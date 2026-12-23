@@ -1572,7 +1572,8 @@ async function draftPicture(): Promise<Blob> {
   return drawOrderPicture({
     ...picHead(), sub: `${t('vo.pic.title')} · ${stamp(new Date(), tz)}`,
     rows,
-    fees: q ? [...totalLines(q.totals, delivery, m, t, appliedPromoName.value), ...creditLines(creditNow.value, collect.value ?? 0, delivery)]
+    fees: q ? [...totalLines(q.totals, delivery, m, t, appliedPromoName.value), ...creditLines(creditNow.value, collect.value ?? 0, delivery),
+      ...changeLines(tender.value, changeWay.value)]
       : delivery ? [{ label: t('delivery_fee'), value: feeText.value }] : [],
     total: { label: t('vo.total'), value: q ? m(q.totals.total) : '—' },
     pay: t(payChannel.value ? 'ck.paid_online' : delivery ? 'cod' : 'pay_at_pickup'),
@@ -1582,6 +1583,14 @@ async function draftPicture(): Promise<Blob> {
 // the balance's lines under the amounts: what it paid, what is left to collect
 function creditLines(paid: number, left: number, delivery: boolean) {
   return paid > 0 ? [{ label: t('bf.balance'), value: '−' + m(paid) }, { label: t(delivery ? 'bf.mo.rider' : 'bf.mo.counter'), value: m(left) }] : []
+}
+// the change kept as a balance, under them (docs/CHANGE_TO_BALANCE_DESIGN.md
+// §4.4): the note the customer pays with, what comes back, what is kept.
+// Nothing when all of it comes back in cash, as before.
+function changeLines(given: number | null | undefined, c: { back: number; store: number } | null | undefined) {
+  if (!given || !c || c.store <= 0) return []
+  return [{ label: t('zl.pic.tender'), value: m(given) }, ...(c.back ? [{ label: t('zl.pic.back'), value: m(c.back) }] : []),
+    { label: t('zl.pic.store'), value: m(c.store) }]
 }
 // whose picture it is: the store with its logo (a brand of several: its
 // name's first character in the circle), the columns
@@ -1611,7 +1620,8 @@ function placedPicture(o: Order, token: string): Promise<Blob> {
       opts: savedRows(i, rowWords()) })),
     fees: [...totalLines(o.totals, delivery, m, t, pick(o.totals.promotion_name, o.totals.promotion_name_en)),
       ...creditLines(o.credit_paid ?? 0, Math.max(0, o.totals.total - (o.credit_paid ?? 0)), delivery),
-      ...(creditPending(o) ? [{ label: t('bf.pending', { s: '' }).trim(), value: m(o.credit_wanted ?? 0) }] : [])],
+      ...(creditPending(o) ? [{ label: t('bf.pending', { s: '' }).trim(), value: m(o.credit_wanted ?? 0) }] : []),
+      ...changeLines(o.cash_tender, o.tender_change && !o.tender_change.why ? o.tender_change : null)],
     total: { label: t('vo.total'), value: m(o.totals.total) },
     pay: t(paid ? 'ck.paid_online' : delivery ? 'cod' : 'pay_at_pickup'),
     info,

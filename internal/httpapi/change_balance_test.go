@@ -529,13 +529,28 @@ func TestChangeBalanceOverHTTPDesk(t *testing.T) {
 	}
 
 	// a key reads on the order what was said and what was done at the door
-	_, token := newOpenKey(t, twoStepOwner(t, f), f.branchID, map[string]any{"perms": []string{app.PermOrderView}})
+	keys := twoStepOwner(t, f)
+	_, token := newOpenKey(t, keys, f.branchID, map[string]any{"perms": []string{app.PermOrderView}})
 	_, got := newOpenCall(t, token).want(200, "", "GET", "/orders/"+orderNo(t, ida))
 	od := got["data"].(map[string]any)
 	if c, _ := od["change"].(map[string]any); od["cash_tender"] != float64(50000) || od["change_to"] != "notes" || c == nil || c["to"] != "notes" ||
 		c["given"] != float64(50000) || c["stored"] != float64(3100) || c["cash_back"] != float64(35000) {
 		t.Fatalf("the key reads %v %v %v; hand-worked ₱500, 31.00 stored, 350.00 back", od["cash_tender"], od["change_to"], od["change"])
 	}
+
+	// a key that takes orders says the note and the way as the desk does: no
+	// code, and no money moved by it (a key without 动钱 places it). Hand-worked:
+	// ₱1,000 for 119.00, all of the 881.00 to be stored, nothing done at the door yet.
+	_, desk := newOpenKey(t, keys, f.branchID, map[string]any{"perms": []string{app.PermOrderView, app.PermOrderManual}})
+	_, placed, _ := newOpenCall(t, desk).write(201, "", "POST", "/stores/"+b+"/manual-orders", body(100000, "credit"), "Idempotency-Key", uniq("idem"))
+	pd := placed["data"].(map[string]any)
+	if pd["cash_tender"] != float64(100000) || pd["change_to"] != "credit" || pd["change"] != nil {
+		t.Fatalf("the key placed %v %v %v; hand-worked ₱1,000, all of the change stored, nothing done yet", pd["cash_tender"], pd["change_to"], pd["change"])
+	}
+	if o, err := a.GetOrder(ctx, openOrderID(t, pd["id"])); err != nil || o.TenderChange == nil || o.TenderChange.Store != 88100 || o.TenderChange.Back != 0 {
+		t.Fatalf("the desk sees %+v, %v; hand-worked 881.00 to store", o.TenderChange, err)
+	}
+	newOpenCall(t, desk).write(422, "VALIDATION", "POST", "/stores/"+b+"/manual-orders", body(100000, "gold"), "Idempotency-Key", uniq("idem"))
 
 	bad, err := a.CheckWallet(ctx)
 	noErr(t, err)

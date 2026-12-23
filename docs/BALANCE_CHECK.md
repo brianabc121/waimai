@@ -48,6 +48,7 @@ make balance-check      # = make pricing-check + 余额接口测试
 | 付款时优先用余额 · 付款码和授权 | `internal/app/balance_consent_test.go`、`internal/httpapi/consent_test.go` | 第 4 节 B-S66 逐分相等（授权自动扣到每单上限、剩下的验证码补扣、顾客收到两条消息），B-S68 后两条（关了授权再按授权下单：照下、标余额待确认、不记；付款码过期、用过、输错都不记）；付款码一分钟一个、新的出来旧的作废、别家店的单不收、输错 5 次锁 10 分钟（`TestBalanceFirstPayCode`）；授权上限不超过门店最高、店主改低按低的扣、门店填 0 不接受、店员能帮关不能帮开（`TestBalanceFirstAutoSpendLimits`）；改授权记录的上限、时间、金额、消息，把付款码的用掉时间往前挪，都能被 W55、W56 抓到（`TestBalanceFirstConsentChecksCatchTampering`）；接口 `TestConsentOverHTTP`（没登录拒、超过门店最高拒、厨房不能关、开放接口的键不能调） |
 | 审查 21f1e0c 第 2 批 | `internal/app/review_r11_b2_test.go`、`balance_limits_internal_test.go` | 第 4 节 B-S71、B-S72 逐分相等（桌台面板按钮上写多少就扣多少、付过的那位顾客由服务器说；借款以后的罚款不再从借款里重复扣）；顾客注销以后 W55 不误报；凭小票结清采购同一个键只记一次；限额默认值按币种（₱2,000.00 约等于 S$47、₫860,000、US$34、¥5,200） |
 | 免找零：找零存进余额 | `internal/app/change_balance_test.go`、`balance_check_test.go`（`TestBalanceSampleChange*`、`TestBalanceChangeCheckCatchesTampering`）、`internal/httpapi/change_balance_test.go` | 第 4 节 ZL-S1–ZL-S7、ZL-S9 逐分相等（全存、找纸币、门口给的不一样、出发后改价、余额先付、存不了、全连锁钱包）；改坏核款记录的存入、给自取单记存入、改坏门店那边、凭证挂不到收过现金的单，能被 LQ13、LQ14、W59、W60、W62 抓到；规则表只让 `change_in` 动顾客储值本金和 `store_change` |
+| 免找零第二批：核款前更正、门口顾客同意、商家替顾客选 | `internal/app/change_fix_test.go`（`TestBalanceSampleZLS8_*`、`TestChangeFixMoreAndWay`、`TestPricingSampleZLS10_StaffOrder`、`…ZLS11_AgreedAtTheDoor`、`TestChangeAgreedForANumberAlone`、`TestChangeWithAnOutsideCourier`）、`balance_check_test.go`（`TestBalanceChangeCheckCatchesTampering` 的 W61 部分）、`internal/httpapi/change_balance_test.go`（`TestChangeBalanceOverHTTPDesk`） | 第 4 节 ZL-S8 逐分相等（收回 500.00；顾客花掉 415.50 以后只收回 154.50、345.50 记骑手名下；连改四次）；没有更正记录的 `change_revoke`、更正记录和凭证金额对不上、最后一条更正和核款记录对不上、核款以后的更正、没有更正却有“收不回”，能被 W61 抓到；没同意就存得比顾客选的多能被 LQ14 抓到 |
 | 接口 | `internal/httpapi/wallet_test.go`、`me_test.go`、`staff_money_test.go`、`staff_money2_test.go` | 流水、日终试算、权限、幂等键；员工付款收钱、往来账、收据照片；采购、付供应商、月结单、离职 |
 
 CI 每个 PR 都跑 `go test ./...`，上面的 Go 部分都在里面。
@@ -97,7 +98,7 @@ DATABASE_URL='postgres://...' make pricing-check-db DAYS=0
 | `store_pack_clawback` | 门店 × 币种 | ≥ 0 | 退卡时扣回的（顾客原因要扣回已享的次卡优惠） |
 | `store_pack_forfeit` | 门店 × 币种 | ≥ 0 | 课包违约收入：课程迟取消、缺课扣掉的那次课的本金（服务第四批，W25）；撤销缺课时退回 |
 | `store_claim` | 门店 × 币种 | ≤ 0 | 集运理赔赔进顾客退款余额的累计，减去之后改成现金给的（快递集运第三批，W26、W27） |
-| `store_change` | 门店 × 币种，或商户 × 币种 | ≤ 0 | 货到付款的找零存进顾客储值本金时收到的现金（免找零，docs/CHANGE_TO_BALANCE_DESIGN.md 第 4.6 节），减去更正的（第二批）。钱先在骑手手里，核款那天进钱箱（PRICING_CHECK.md LQ16）；不是营业额 |
+| `store_change` | 门店 × 币种，或商户 × 币种 | ≤ 0 | 货到付款的找零存进顾客储值本金时收到的现金（免找零，docs/CHANGE_TO_BALANCE_DESIGN.md 第 4.6 节），减去核款前更正收回的（`change_revoke`，W61）。钱先在骑手手里，核款那天进钱箱（PRICING_CHECK.md LQ16）；不是营业额 |
 | `staff_due` | 员工 × 门店 × 币种 | 任意 | 员工往来（docs/STAFF_REQUEST_DESIGN.md 第 7.5 节）：正 = 店里欠员工（报销还没付），负 = 员工欠店里（借钱没还）。账户带 `staff_user_id`，没有 `customer_id`；不算顾客账户，所以可以是负数（W28） |
 | `store_staff_cash` | 门店 × 币种 | 任意 | 钱箱现金和员工之间：从钱箱付给员工 +，员工交回钱箱 −（W29；对账和交班点钞的“付给员工”“员工交回”，PRICING_CHECK.md 规则 P7） |
 | `store_staff_bank` | 门店 × 币种 | 任意 | 钱箱以外（转账、店主自己掏钱付的）：付给员工 +，员工转账交回 −（W29） |
@@ -166,7 +167,7 @@ DATABASE_URL='postgres://...' make pricing-check-db DAYS=0
 | `merge_out` | 改成全连锁通用时（`HQSetWallet`），把一位顾客在一家门店自己账本里的余额搬走（连锁店第五批上；固定幂等键 `wallet_merge:改动号:门店:顾客:币种:out`，按钮另带 `Idempotency-Key`）。凭证在门店账本（`merchant_id` 为空） | 退款余额 −c、本金 −p、赠送 −b；门店的 `store_merge` +(c+p+b) |
 | `merge_in` | 和 `merge_out` 成对：同一位顾客同样的数搬进全连锁钱包（键 `…:in`）。凭证写同一家门店、记在商户账本 | 全连锁钱包里 退款余额 +c、本金 +p、赠送 +b；商户的 `store_merge` −(c+p+b) |
 | `change_in` | 外卖货到付款送达时，顾客给的钱比门口要收多、选了把找零存进余额（免找零第一批，`storeChange`；固定幂等键 `change_in:订单号`，骑手、店员重复确认只记一次）。x 按顾客**实际给的钱**算（PRICING_CHECK.md LQ13、LQ14）；全连锁通用的币种记在商户账本（W49），凭证的门店是送单的门店 | 顾客储值本金 +x，`store_change` −x。没有赠送，也不是充值（没有充值单，储值活动的首充、限充、名额都不算它） |
-| `change_revoke` | 核款前把存错的找零改小（第二批才用，规则表已经放开；`reverses` 指向原凭证） | 顾客储值本金 −y，`store_change` +y |
+| `change_revoke` | 核款前更正（免找零第二批，`FixChange`，W61）：骑手把顾客给的钱或给法填错了、或者顾客说不是他同意的，店里在核款页改成实际的，**存多了的收回**。固定幂等键 `change_revoke:订单号:第几次更正`，按钮带 `Idempotency-Key`。y = min(多存的, 顾客这时还拿着的储值本金)：顾客已经花掉的收不回，那部分留在 `change_in` 里，核款记录记 `change_lost`，骑手照旧欠店里这笔现金。**存少了的补存**是第二张 `change_in`（键 `change_in:订单号:第几次更正`），照 W60 的规则和上限。每次更正在 `cash_change_fixes` 留一行（更正前后的给的、存的、找的、收不回的、给法，原因，谁改的，挂哪张凭证）；核过款的单不能再更正（钱已经进钱箱，要退给顾客走退储值） | 顾客储值本金 −y，`store_change` +y |
 | `reclass` | 只在迁移 00085 用过：把老账按新科目重分类 | 只动门店自己的账户，顾客余额不变 |
 | `platform_adjust` | 平台后台调整平台余额/奖励金 | 平台余额或奖励金 ±x，`platform_issued` ∓x |
 
@@ -264,8 +265,8 @@ W1–W15 原来写在 PRICING_CHECK.md 第 2.3 节，这里是全量；新增的
 | W57 | 扫码买单（付款时优先用余额第一批，docs/BALANCE_FIRST_DESIGN.md 第 4.4 节；Q4、Q5）：顾客本人发起的 `spend`、`stored_spend`（操作人是顾客，结算页、加单、扫码买单）只动这位顾客自己的账户；堂食单上顾客本人发起的，凭证那一刻这桌还开着（会话 `closed_at` 为空或晚于凭证），而且顾客在这桌发过单或扫码用过余额（`table_guests` 有这桌这位顾客、`first_at` 不晚于凭证）。运行时：要同时有顾客登录和这桌的扫码凭证（桌上平板 `FORBIDDEN`），只能付这桌开着的这张单（关了 `TABLE_SESSION_CLOSED`），看到的金额和要扣的不一样回 `CREDIT_CHANGED`、没有能付的回 `CREDIT_NONE`，都不记凭证 | 逐单（`checkOrderPayer`）+ 运行时拦 |
 | W58 | 一张单一位顾客（付款时优先用余额第一批，Q5）：一张单可以分几次用余额，都是同一位顾客的；`credit_paid` > 0 ⇔ `credit_customer_id` 有值（退回到 0 时清掉）；按顾客分，账本上这张单顾客账户的净额（扣的 − 退回的）只有 `credit_customer_id` 这一位不是 0。别的顾客再用回 `CREDIT_OTHER_CUSTOMER`，不记凭证（样例 B-S68）。桌台面板上“谁的余额付过”由服务器说（`TableCreditGuests` 的 `payer`，按 `credit_customer_id`，号码打码），不管这位是扫码顾客还是店员查出来的号码；面板只给这一位留“接着付”的按钮（审查 21f1e0c F02-5，样例 B-S71）。分几次扣的合计 − 退回的 = `credit_paid` 照旧由 W4、W11 查 | 逐单（`checkOrderPayer`）+ 运行时拦 |
 | W59 | 找零存入和账本对得上（免找零第一批，docs/CHANGE_TO_BALANCE_DESIGN.md 第 10.2 节；`checkOrderChange` 逐单、`checkChangeBooks` 全账本）：每条核款记录的 `change_in`（存的）= 账本上这张单 `change_in` − `change_revoke` 凭证记给顾客储值本金的净额，门店那边 `store_change` 是它的负数；凭证的门店是订单的门店、币种是订单的币种、顾客是订单的顾客（`orders.customer_id`）；没收过门口现金的单没有这两种凭证；每张这两种凭证都挂着一张收过门口现金的单；核款记录写了存入的一定有凭证 |
-| W60 | 能存才存（运行时拦 + 逐单查）：记凭证那一刻按规则算（`changeRuleOf`、`ChangeRule.plan`）：国家开了储值和免找零、现金表核对过、门店币种是这个国家的、不在新店期、门店和顾客的账户都没冻结（店铺开关只管新的选择），每单存的 ≤ 每单最多存、存完不超过储值上限，否则整个送达回错、什么都不记（`CHANGE_OFF`、`CHANGE_TOO_BIG`、`STORED_CAP`）。逐单查：只有**外卖、不是外卖平台的、有顾客账号**的单存找零；存的 ≤ 核款记录上记下的那一刻的每单上限（`change_cap`）；门口的给法是找现金的存 0、全存的找 0（PRICING_CHECK.md LQ14） |
-| W61 | （第二批）核款前更正：每张 `change_revoke` 挂一条更正记录 |
+| W60 | 能存才存（运行时拦 + 逐单查）：记凭证那一刻按规则算（`changeRuleOf`、`ChangeRule.plan`）：国家开了储值和免找零、现金表核对过、门店币种是这个国家的、不在新店期、门店和顾客的账户都没冻结（店铺开关只管新的选择），每单存的 ≤ 每单最多存、存完不超过储值上限，否则整个送达回错、什么都不记（`CHANGE_OFF`、`CHANGE_TOO_BIG`、`STORED_CAP`）。逐单查：只有**外卖、不是外卖平台的、有顾客账号**的单存找零；存的（去掉更正时收不回的 `change_lost`）≤ 核款记录上记下的那一刻的每单上限（`change_cap`）；门口的给法是找现金的存 0、全存的找 0（PRICING_CHECK.md LQ14）；存得比顾客下单时选的多，只能是顾客在门口同意过（`change_agreed`）或店里更正过（第二批） |
+| W61 | 核款前更正对得上（免找零第二批，docs/CHANGE_TO_BALANCE_DESIGN.md 第 4.10 节；`checkOrderFixes` 逐单、`checkChangeBooks` 全账本，数据库约束也拦）：每条更正记录（`cash_change_fixes`）存的变了就挂一张凭证、没变就不挂；凭证是这张单的，存多了收回是 `change_revoke`、存少了补存是 `change_in`，金额 = 更正后存的 − 更正前存的；每条都满足 **给的 + 收不回的 = 门口要收 + 存的 + 找的**；一张单的更正一条接一条（后一条的“更正前”= 前一条的“更正后”），最后一条 = 核款记录现在的给的、存的、找的、给法；更正都在核款之前；核款记录上有“收不回”（`change_lost`）的一定更正过，收不回的 ≤ 存的；每张 `change_revoke`、每张不是送达那一刻记的 `change_in`（键不是 `change_in:订单号`）都挂在一条更正记录上 |
 | W62 | 每个账本（门店、全连锁钱包）每种币种：`store_change` 的余额 = −（`change_in`、`change_revoke` 凭证记给顾客储值本金的合计）。W15、W48 照旧加起来 = 0；店间往来（W50）把这两种凭证和充值一样算“收进”（办理门店是送单的门店） |
 
 逐单的规则每个 `checked` 都验；全账本的由 `CheckWallet` 查（测试最后、`make pricing-check-db`、线上每小时/每天）。
@@ -1362,7 +1363,48 @@ B-S39 那样的连锁（比索全连锁通用）。马卡蒂店没有税、服�
 - BGC 自取单 330.00：钱包付 **101.00**（`stored_spend` 本金 −101.00，`store_stored_sales` +101.00），还要付 229.00
 - 店间往来：马卡蒂收进 101.00（往来 **−101.00**），BGC 用掉 101.00（往来 **+101.00**），合计 0；顾客手里 0
 
-### 改坏了能抓到（`TestBalanceChangeCheckCatchesTampering`，规则 LQ13、LQ14、W59、W60、W62）
+### ZL-S8 核款前更正：骑手把 ₱500 填成了 ₱1,000（`TestBalanceSampleZLS8_FixBeforeCount`、`TestBalanceSampleZLS8_SpentMeanwhile`、`TestChangeFixMoreAndWay`，凭证 `change_in`、`change_revoke`，规则 W59–W62；PRICING_CHECK.md LQ13、LQ16）
+
+ZL-S1 的店和单（430.00，顾客选了全存）。顾客实际给的是 ₱500，骑手填成了 ₱1,000。
+
+**一、顾客还没用这笔余额**
+
+| 步骤 | 核款记录：给的 / 存的 / 找的 | 顾客储值本金 | `store_change` | 骑手应交回 |
+|---|---|---|---|---|
+| 送达，骑手填 1,000.00：`change_in` 1,000.00 − 430.00 = **570.00** | 1,000.00 / 570.00 / 0 | 570.00 | −570.00 | 430.00 + 570.00 = 1,000.00 |
+| 先看结果（不落库）：该存 500.00 − 430.00 = 70.00，收回 570.00 − 70.00 = 500.00 | 不变 | 570.00 | −570.00 | 1,000.00 |
+| 确认更正成 500.00、全存：`change_revoke` **500.00** | 500.00 / 70.00 / 0 | **70.00** | **−70.00** | 430.00 + 70.00 = **500.00** |
+| 同一次请求重发、和现在一样的再改（`CHANGE_FIX_SAME`）：什么都不记 | 不变 | 70.00 | −70.00 | 500.00 |
+| 骑手交回 500.00，核款通过；之后再更正回 `CHANGE_FIX_CLOSED` | 不变 | 70.00 | −70.00 | 0 |
+
+- 更正要写原因（其他要写说明）；给的少于门口要收回 422；顾客收到消息：存入改为 70.00（原来记的 570.00），现在余额 70.00
+- 更正记录 1 条：存的 570.00 → 70.00，挂那张 `change_revoke`
+
+**二、顾客已经用掉一部分**：更正前顾客下了第二单 366.50 + 49.00 = **415.50**，全用余额付（`stored_spend`），本金剩 570.00 − 415.50 = **154.50**。
+
+| 步骤 | 核款记录：给的 / 存的 / 找的 / 收不回 | 顾客储值本金 | `store_change` | `store_stored_sales` |
+|---|---|---|---|---|
+| 更正前 | 1,000.00 / 570.00 / 0 / 0 | 154.50 | −570.00 | +415.50 |
+| 更正成 500.00：该收回 500.00，顾客只剩 154.50，`change_revoke` **154.50** | 500.00 / **415.50** / 0 / **345.50** | **0** | **−415.50** | +415.50 |
+
+- 存的 570.00 − 154.50 = **415.50**，其中该存的只有 70.00，**345.50** 收不回（顾客已经花在第二单上）
+- LQ13：给的 500.00 + 收不回的 345.50 = 收的 430.00 + 存的 415.50 + 找的 0
+- 门店那边：`store_change` −415.50 + `store_stored_sales` +415.50 = 0 = 顾客那边 0 的负数
+- 骑手应交回 430.00 + 415.50 = **845.50**，手里只有顾客给的 500.00：交回 500.00 核款记“有差异”，差 **345.50** 是骑手填错造成的，记在骑手名下
+
+**三、同一张单连着更正**（`TestChangeFixMoreAndWay`）：骑手填的是 ₱500、全存（存 70.00）。
+
+| 第几次 | 改成 | 存的 | 凭证 | 顾客储值本金 |
+|---|---|---|---|---|
+| 送达 | 给 500.00、全存 | 70.00 | `change_in` 70.00 | 70.00 |
+| 1 | 其实给了 1,000.00、全存 | 570.00 | 第二张 `change_in` **500.00** | 570.00 |
+| 2 | 找的是纸币：找 550.00、存 20.00 | 20.00 | `change_revoke` **550.00** | 20.00 |
+| 3 | 全找了现金 | 0 | `change_revoke` **20.00** | 0 |
+| 4 | 其实给的刚好 430.00，没有找零 | 0 | 不记凭证 | 0 |
+
+- 4 条更正记录，一条接一条；改成给 ₱2,000、全存（1,570.00 超过每单 999.00）回 `CHANGE_TOO_BIG`，什么都不记；最后骑手应交回 **430.00**
+
+### 改坏了能抓到（`TestBalanceChangeCheckCatchesTampering`，规则 LQ13、LQ14、W59–W62）
 
 ZL-S4 找纸币那张（430.00 给 500.00，找 50.00、存 20.00）：
 
@@ -1371,7 +1413,10 @@ ZL-S4 找纸币那张（430.00 给 500.00，找 50.00、存 20.00）：
 - 把这张单改成自取：W60
 - 把门店的 `store_change` 余额改掉 1.00：W62
 - 让这张单的核款记录消失（凭证挂在没收过门口现金的单上）：W59
-- 规则表：拿充值凭证（`topup`）往 `store_change` 记，数据库拒绝；同样两个账户之间只有 `change_in`、`change_revoke` 记得进去。多记一张 1.00 的 `change_in`（核款记录还是 20.00）：W59；用 `change_revoke` 冲掉以后全部通过
+- 规则表：拿充值凭证（`topup`）往 `store_change` 记，数据库拒绝；同样两个账户之间只有 `change_in`、`change_revoke` 记得进去。多记一张 1.00 的 `change_in`（核款记录还是 20.00）：W59；用 `change_revoke` 冲掉以后 W59、W62 通过，但这两张凭证没有更正记录：**W61**（逐单和全账本都报）；补上两条更正记录（存的 20.00 → 21.00 → 20.00）以后全部通过
+- 顾客选的是找现金、门口却存了 20.00，没有“门口同意”的记号：LQ14；记了“同意”可给法并不比顾客选的存得多：LQ14
+- 更正记录写的金额比它的凭证多、最后一条更正和核款记录对不上、更正记录自己加不起来、核款记录有“收不回”却没有更正、更正记在核款之后：都是 W61
+- 数据库约束直接拒绝：收不回的多于存的、存的变了却不挂凭证的更正记录、不认识的更正原因
 
 ## 5. 运行时的保护（不靠测试也成立的）
 

@@ -57,6 +57,10 @@ extend({
   'zl.mo.sum_notes': ['骑手找纸币 {b}，零头 {s} 存进 {p} 在本店的余额；按顾客在门口实际给的钱算，会发消息告诉顾客', 'The rider gives {b} back in notes and {s} goes to the balance of {p} at this store; worked out from what they really hand over, and they are told'],
   'zl.mo.sum_cash': ['骑手找现金 {s}，照常备零钱', 'The rider gives {s} back in cash: change is carried as usual'],
   'zl.mo.need_phone': ['找零要存进余额，先填顾客带区号的完整手机号', 'To keep the change as balance, enter the customer\'s full number with its country code first'],
+  // the order as a picture for the customer (复制订单图片, 复制告诉客户)
+  'zl.pic.tender': ['顾客用现金付', 'Paying in cash with'],
+  'zl.pic.back': ['骑手找回', 'Back from the rider'],
+  'zl.pic.store': ['找零存进本店余额', 'Change kept as store balance'],
   // the desk's order page: 改给法
   'zl.s.btn': ['改找零给法', 'Change how change is given'],
   'zl.s.title': ['找零怎么给', 'How the change is given'],

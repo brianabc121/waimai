@@ -1,9 +1,10 @@
 # 外卖货到付款“免找零”：找零存进店铺余额 · 设计方案 v0.1
 
-> **状态（2026-12-23）：部分落实** · 方案 PR #614；第一批 PR #620（顾客自己下的单、骑手、交回和对账、平台和店铺设置） · 全部文档见[总目录](README.md)。brian 2026-12-23 选“全部按推荐落实”（Q1–Q15 全 A，两批各一个 PR）。第二批（商家端外卖下单、门口改成存得更多、核款前更正、按骑手统计）还没做。实现时定的细节和改动见第 14 节，以第 14 节为准。
+> **状态（2026-12-23）：已落实** · 方案 PR #614；第一批 PR #620（顾客自己下的单、骑手、交回和对账、平台和店铺设置）；第二批 PR #PR2（商家端外卖下单、门口顾客当面同意存、“不是我同意的”、核款前更正、交给外部跑腿的提醒、平台按骑手统计、开放接口） · 全部文档见[总目录](README.md)。brian 2026-12-23 选“全部按推荐落实”（Q1–Q15 全 A，两批各一个 PR）。实现时定的细节和改动见第 14 节，以第 14 节为准。没做的三小项见第 14.2 节末尾。
 
 - v0.1（2026-12-23）：现状、业内做法和法规、方案、7 张效果图，15 个问题，金额规则 LQ13–LQ16、余额规则 W59–W62、手算样例 ZL-S1–ZL-S8。只有文档，不改代码。
 - v0.2（2026-12-23）：第一批落实，加第 14 节“实现记录”。
+- v0.3（2026-12-23）：第二批落实，加第 14.2 节。
 
 brian 的要求（2026-12-23）：
 
@@ -396,4 +397,39 @@ PRICING_CHECK.md 第 3 节加一格：“货到付款找零存余额：全存、
 11. **对账**多的几格：钱箱一节 `change_taken`、`change_count`（骑手收了多少、几张）、`change_pending`（还在骑手手里）、`change_in`（已交回），储值一节 `change_in`、`change_count`；“骑手已交回”下面分“订单现金”“找零存入”两小行。班次报表、总部财务、导出都带。
 12. **开放接口**：`wallet.changed` 自动带 `kind: change_in`。订单读出 `change_to`、`change_in` 和下单带 `cash_tender` + `change_to` 一起放第二批（开放接口的订单现在本来就不带“用多少钱付”）。
 
-第二批还没做：商家端外卖下单的三个按钮和出发前改、开放接口、门口改成存得更多（顾客当面同意、通知、“不是我同意的”）、核款前更正（`change_revoke`、`cash_change_fixes`、W61、ZL-S8）、交给外部跑腿时的提醒、平台按骑手统计。
+第二批见第 14.2 节。
+
+### 14.2 第二批：商家替顾客选、门口顾客同意、核款前更正（PR #PR2，迁移 00350，2026-12-23）
+
+落在哪：
+
+| 部分 | 代码 |
+|---|---|
+| 商家替顾客选和改、异议、更正、按骑手统计 | `internal/app/change_fix.go`（`staffChangeTo`、`changeCustomer`、`StaffChange`、`StaffSetChange`、`DisputeChange`、`CloseChangeDispute`、`FixChange`、`PreviewChangeFix`、`fixChangeTx`、`ChangeFixes`、`ChangeRiders`、`tellChangeCourier`） |
+| 门口同意、骑手拿到的规则、检查 | `internal/app/change_balance.go`（`changeAtDoor` 的 `agreed`、`doorRules`、`checkOrderChange`、`checkOrderFixes`、`checkChangeBooks`） |
+| 接口 | `GET`、`POST /merchant/orders/:id/change-to`；骑手送达多 `agreed`；`POST /customer/orders/:token/change-dispute`；`POST /merchant/cash-collections/:id/change-fix`、`…/change-fix/preview`、`GET …/change-fixes`、`POST …/change-dispute/done`；`GET /admin/cash-rules/:country/change-riders` |
+| 页面 | 外卖下单 `ManualOrderView.vue`、全部订单 `OrdersView.vue` 和 `ChangeWaySheet.vue`、骑手 `work/WorkRider.vue`、顾客订单页 `ChangeLine.vue`、核款页 `CashView.vue` 和 `ChangeFixSheet.vue`、交给跑腿 `DispatchCourier.vue`、平台 `admin/AdminCashRules.vue`；文字 `web/src/change.ts`、消息 `me/messageStrings.ts` |
+| 测试 | `internal/app/change_fix_test.go`、`balance_check_test.go`（W61）、`internal/httpapi/change_balance_test.go`（`TestChangeBalanceOverHTTPDesk`）、`web/tests/changesplit.test.mjs`、`e2e/change_balance2.cjs` |
+
+编号定下来的：规则 W61（LQ13、LQ14、W60 补了第二批的部分），样例 ZL-S8、ZL-S10、ZL-S11，PRICING_CHECK.md 第 3 节第 128 格。
+
+实现时定的、和正文不一样的：
+
+1. **商家端外卖下单**（第 4.4 节）：三个按钮在“用多少钱付”下面，默认“找现金”；不要验证码。号码要是带区号的完整号码才给选（否则写“先填顾客带区号的完整手机号”）；选了存的，下单时就按号码给顾客建好账号（已有就用已有的），发消息“店铺替你记下了：找零存进余额，不对可以在订单里改”。**按钮下面不写顾客现在的余额**（正文写“现在 ₱0.00 → 送达后 ₱570.00”）：店员看余额要走“付款时优先用余额”那一套（每次查都记审计），这里只写存多少、存给哪个号码。
+2. **下单后店员改给法**：全部订单的订单详情里“改找零给法”（要 `order.handle` 或 `order.manual`），能连顾客说的面额一起改。**订单交给骑手以后就不能改**（派了单、零钱跟着走了，回 409 `CHANGE_WAY_CLOSED`），不是正文写的“骑手出发前”：零钱是派单那一刻按当时的给法备的，之后再改，骑手手里的零钱和订单对不上。要改就先在配送调度把订单从骑手那里收回来，或者让骑手在门口按顾客说的办。
+3. **门口存得更多要顾客当面同意**（第 4.5 节）：骑手点“全部存余额”或“找纸币、零头存”，弹“顾客当面同意了吗”，确认后送达请求带 `agreed`；不带回 409 `CHANGE_NOT_ASKED`。同意算新的选择：店铺开关关了就不行（`CHANGE_OFF`）。顾客下单时什么都没选的单，骑手也拿得到规则（订单上的 `door_rule`，不带顾客手里有多少）；只有手机号、没有账号的单，同意时按号码建账号。核款记录记 `change_agreed`，后来更正了这个记号也留着；全部订单、核款页、顾客订单页都标“门口同意”。
+4. **顾客说不对**（第 4.9 节）：正文是“不对？联系店铺”打开聊天、带一张卡片。实现成顾客订单页“找零”一行下面的 **“不是我同意的”**：存了余额的单都有，送达后 30 天内能点（之后回 409 `CHANGE_DISPUTE_LATE`），点了只记一次、不动钱。全部订单和核款页标出来；店铺要么更正（下一条），要么写下核实结果（`CloseChangeDispute`，必须写说明），顾客收到消息，订单页写“店铺已核实”。**聊天卡片没做**，顾客照常可以点“联系商家”。
+5. **核款前更正**（第 4.10 节）只在核款页做（正文还写了“完成”框，没做：完成框只管确认交回）。先看结果再确认：改顾客实际给了多少、给法，必须选原因（骑手填错金额 / 顾客实际给的不一样 / 找零给法记错 / 顾客说不是他同意的 / 其他，其他要写说明）。只能改骑手全额收了现金、还没核款的单；给的不能比门口要收的少（少收走原来的少收）。
+   - 存多了：`change_revoke` 收回，最多收到顾客这时还拿着的储值本金；顾客已经花掉的那部分**留在原来的 `change_in` 里**，核款记录记 `change_lost`，骑手应交回里照旧算着它，交回时对不上记差异，店里按骑手少交处理（样例 ZL-S8 第二种）。
+   - 存少了：补一张 `change_in`，键是 `change_in:订单号:第几次更正`（正文写的是 `:2`）。
+   - 每次更正一行 `cash_change_fixes`，顾客收到“更正：找零存入改为 …（原来记的 …），现在余额 …”。和现在记的一样回 409 `CHANGE_FIX_SAME`；核过款回 409 `CHANGE_FIX_CLOSED`。
+6. **交给外部跑腿**：选了存的单交给跑腿时，弹窗提醒店员“跑腿不存余额，这单按找现金”；顾客收到消息；订单的给法不改（收回来换自己的骑手送还是按顾客选的存）。
+7. **平台按骑手统计**（Q13）：平台“现金表”页每个国家下面多一张表，7 / 30 / 90 天：每位骑手存余额的单数、存了多少、门口同意的几单、顾客提异议的几单、更正过的几单。正文只说统计“门口改成存余额”，这里把异议和更正一起列，平台一眼看出哪位骑手的记法老被质疑。
+8. **开放接口**（第 8 节）：订单读出来多 `cash_tender`、`change_to`、`change`（送达后：`to`、`given`、`stored`、`cash_back`、`currency`；正文写的是 `change_in` 一个数）。代客下单 `POST /stores/{store}/manual-orders` 带 `cash_tender` + `change_to`，不要验证码、不算动钱；`wallet.changed` 的 `kind` 多 `change_revoke`。核款页更正、核实的几个接口密钥调不了（核款一类的写操作属于“动钱”，只对密钥开了清单里的那几个）。
+9. **外卖下单页“复制订单图片”和下单后的订单图片**：存余额的单在金额下面多三行“顾客用现金付 / 骑手找回 / 找零存进本店余额”。
+
+没做的三小项：
+
+- 小票“付款”一行不写“找零存余额”（小票现在本来就不印“用多少钱付”）。
+- “不对？联系店铺”的聊天卡片（第 4 条）。
+- “完成”框里的更正（第 5 条）。
