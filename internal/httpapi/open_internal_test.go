@@ -107,6 +107,58 @@ func TestOpenLatencyWindow(t *testing.T) {
 	}
 }
 
+// The open API waits for a slow minute only when enough calls were slow
+// (评估 96a6f25 第 4 批): two slow ones among twenty were one caller's.
+func TestEvalOpenBusyNeedsSlowCalls(t *testing.T) {
+	now := time.Unix(1_800_000_000, 0)
+	w := newLatencyWindow()
+	for i := 0; i < 19; i++ {
+		w.observe(now, 20*time.Millisecond)
+	}
+	w.observe(now, 3*time.Second)
+	w.observe(now, 3*time.Second)
+	// 2 of 21 slow: the 95th percentile is slow, as before; that is not busy
+	if p := w.p95(now); p != 5*time.Second {
+		t.Fatalf("p95 %v", p)
+	}
+	if w.slowOver(now, time.Second) {
+		t.Fatal("two slow calls among 21 made the open API wait")
+	}
+	// 9 slow: still not; the 10th makes it
+	for i := 0; i < 7; i++ {
+		w.observe(now, 1500*time.Millisecond)
+	}
+	if w.slowOver(now, time.Second) {
+		t.Fatal("9 slow calls made it wait")
+	}
+	w.observe(now, 1500*time.Millisecond)
+	if !w.slowOver(now, time.Second) {
+		t.Fatal("10 slow calls of 29 did not")
+	}
+	// pushed orders wait for calls over 3 seconds only: 2 here (the bucket
+	// to 2.5 s is under it)
+	if w.slowOver(now, pushShedP95) {
+		t.Fatal("pushes waited for calls of 1.5 s")
+	}
+	for i := 0; i < 8; i++ {
+		w.observe(now, 4*time.Second)
+	}
+	if !w.slowOver(now, pushShedP95) {
+		t.Fatal("10 calls over 3 s of 37: pushes wait too")
+	}
+	// many fast calls beside them: the percentile says it is not slow
+	for i := 0; i < 400; i++ {
+		w.observe(now, 20*time.Millisecond)
+	}
+	if w.slowOver(now, time.Second) {
+		t.Fatal("18 slow calls of 437 are under 5%")
+	}
+	// a minute on they are gone
+	if w.slowOver(now.Add(2*time.Minute), time.Second) {
+		t.Fatal("slow a minute ago")
+	}
+}
+
 func TestOpenCursor(t *testing.T) {
 	at := time.Date(2026, 12, 15, 10, 0, 0, 123456000, time.UTC)
 	no := "2026121510000012345"

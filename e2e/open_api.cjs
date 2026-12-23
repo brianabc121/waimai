@@ -280,6 +280,25 @@ await part('the platform sees the key, pauses it and limits it', async () => {
 
 await part('a key replaced works on a day; revoked it is refused', async () => {
   await desk.goto(BASE + '/merchant/open-api')
+  // a key about to expire is marked (评估 96a6f25 第 4 批): none while its
+  // end is a year off; set to a week from now, "还有 N 天到期"
+  await desk.locator(`tr[data-key="${keyId}"]`).waitFor()
+  if (await desk.locator(`tr[data-key="${keyId}"] ${tid('oa-expiring')}`).count()) throw new Error('a key a year from its end is marked')
+  await desk.click(`tr[data-key="${keyId}"] ${tid('oa-edit')}`)
+  const editing = desk.locator(tid('oa-form'))
+  await editing.waitFor()
+  await desk.selectOption(tid('oa-f-expiry'), 'date')
+  const week = new Date(Date.now() + 7 * 86400000)
+  await desk.fill(tid('oa-f-date'), `${week.getFullYear()}-${String(week.getMonth() + 1).padStart(2, '0')}-${String(week.getDate()).padStart(2, '0')}`)
+  await desk.fill(tid('oa-f-password'), 'demo1234')
+  await editing.locator(tid('oa-f-save')).click()
+  const mark = desk.locator(`tr[data-key="${keyId}"] ${tid('oa-expiring')}`)
+  await mark.waitFor()
+  if (!/还有 [78] 天到期/.test(await mark.textContent())) throw new Error(`the mark of a key a week from its end: ${await mark.textContent()}`)
+  if (await desk.locator(`tr[data-key="${keyId}"] ${tid('oa-unused')}`).count()) throw new Error('a key used today is marked unused')
+  await shot(desk, 'oap08b-expiring')
+  step('a key a week from its end is marked 还有 N 天到期')
+
   await desk.click(`tr[data-key="${keyId}"] ${tid('oa-rotate')}`)
   await desk.fill(tid('oa-ask-password'), 'demo1234')
   await desk.click(tid('oa-ask-go'))

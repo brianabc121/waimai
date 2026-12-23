@@ -327,7 +327,7 @@ func (s *Server) pushBusy() bool {
 	if max := st.MaxConns(); max > 0 && st.AcquiredConns() >= max {
 		return true
 	}
-	return s.open.latency.p95(time.Now()) > pushShedP95
+	return s.open.latency.slowOver(time.Now(), pushShedP95)
 }
 
 // SetPushBusy makes the door act as if the server were very busy (tests).

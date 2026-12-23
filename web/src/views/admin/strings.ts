@@ -388,6 +388,7 @@ extend({
   'ad.task.stock_daily': ['今日限量补货、日均用量', 'Daily refills and daily use'], 'ad.count.stock_daily': ['补货和重算 {n} 处', '{n} refilled or worked out'],
   'ad.task.open_api_roll': ['开放接口统计归并和清理', 'Open API counts folded and pruned'], 'ad.count.open_api_roll': ['{n} 行', '{n} rows'],
   'ad.task.open_alerts': ['开放接口告警检查', 'Open API alerts looked at'], 'ad.count.open_alerts': ['新告警 {n} 条', '{n} new alerts'],
+  'ad.task.open_key_remind': ['开放接口密钥：快到期和 90 天没用的提醒店主', 'Open API keys: owners told of keys expiring or unused'], 'ad.count.open_key_remind': ['提醒 {n} 条', '{n} told'],
   'ad.task.theme_watch': ['店铺模板盯着：出错超线自动停用、转化下降提醒', 'Store templates watched: blocked past the error line, a conversion drop told'], 'ad.count.theme_watch': ['新提醒 {n} 条', '{n} new alerts'],
   'ad.task.parcel_watch': ['平台集运监控提醒', 'Parcel store watch reminders'], 'ad.count.parcel_watch': ['提醒 {n} 家', '{n} reminded'],
   'ad.task.news_sweep': ['新闻授权到期', 'News licences ending'], 'ad.count.news_sweep': ['处理 {n} 项', '{n} handled'],
