@@ -46,6 +46,9 @@ const props = defineProps<{
   // a person posted the job (docs/OPEN_HIRING_DESIGN.md §7.4, §8): their words
   // for the poster, the interview's three places, "想先在见面点见"
   person?: boolean
+  // a private chat of two group mates (dm.ts): locked, the box is closed for a
+  // reason its page says; errorOf, its own words for what the server refuses
+  locked?: boolean; errorOf?: (e: unknown) => string
 }>()
 const emit = defineEmits<{ changed: []; interview: [reply: 'ok' | 'change' | 'meet', note: string]; phone: []; meet: [id: number, ok: boolean] }>()
 
@@ -54,7 +57,8 @@ const reporting = ref<number | null>(null)
 const changeNote = ref(''), askingChange = ref(false)
 const list = ref<HTMLElement | null>(null)
 
-const writable = computed(() => props.deal.open && !props.deal.blocked && !props.deal.blocked_me)
+const writable = computed(() => props.deal.open && !props.deal.blocked && !props.deal.blocked_me && !props.locked)
+const errText = (e: unknown) => props.errorOf ? props.errorOf(e) : jobError(e)
 const lastInterview = computed(() => [...props.deal.messages].reverse().find(m => m.kind === 'interview')?.id ?? 0)
 const say = (s: string) => { note.value = s; window.setTimeout(() => { note.value = '' }, 3200) }
 const hhmm = (iso: string) => new Date(iso).toLocaleTimeString(intlTag(), { hour: '2-digit', minute: '2-digit' })
@@ -93,12 +97,12 @@ async function send() {
     if (quoting.value === quoted) quoting.value = null
     if (r.tips?.length) say(t('dl.tip_sent', { tips: r.tips.map(riskText).join(' ') }))
     emit('changed'); touched()
-  } catch (e) { error.value = jobError(e) }
+  } catch (e) { error.value = errText(e); if (props.errorOf) emit('changed') }
   busy.value = false
 }
 async function block() {
   if (!props.deal.blocked && !confirm(t('dl.block_confirm'))) return
-  try { await blockDeal(props.at, !props.deal.blocked); emit('changed') } catch (e) { error.value = jobError(e) }
+  try { await blockDeal(props.at, !props.deal.blocked); emit('changed') } catch (e) { error.value = errText(e) }
 }
 function changeTime() { emit('interview', 'change', changeNote.value.trim()); askingChange.value = false; changeNote.value = '' }
 
@@ -134,7 +138,7 @@ watch(lastId, (id, was) => {
 const route = useRoute()
 const searching = ref(route.query.search === '1')
 const findIn = computed(() => {
-  const m = /^(deal|job):(\d+)$/.exec(props.typingKey ?? '')
+  const m = /^(deal|job|dm):(\d+)$/.exec(props.typingKey ?? '')
   return m && props.side === 'customer' ? { kind: m[1], id: Number(m[2]) } : null
 })
 function locate(id: string) {

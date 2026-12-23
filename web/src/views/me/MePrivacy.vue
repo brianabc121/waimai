@@ -13,8 +13,9 @@ import { customerMemory, loadCustomerMemory, setRememberNotes } from '../../cust
 import MeIntro from './MeIntro.vue'
 import MePage from './MePage.vue'
 import '../profile/pfStrings'
+import '../../dm' // 允许群友私聊我
 
-const p = reactive<Privacy>({ visibility: 'all', show_city: true, show_stores: false, search: true, shops_see: true })
+const p = reactive<Privacy>({ visibility: 'all', show_city: true, show_stores: false, search: true, shops_see: true, dm: true })
 const blocked = ref(0)
 const ready = ref(false), error = ref(''), saved = ref(false)
 // got: the settings were read. Until they are, their switches are not
@@ -89,6 +90,8 @@ const tiers = ['all', 'month', 'self'] as const
         <label class="sw"><span>{{ t('pz.show_stores') }}<small>{{ t('pz.show_stores_sub') }}</small></span><input v-model="p.show_stores" type="checkbox" role="switch" data-testid="privacy-stores" @change="save" /></label>
         <!-- docs/PROFILE_MOMENTS_DESIGN.md §6.3, §8.4 -->
         <label class="sw"><span>{{ t('pf.shops_see') }}<small>{{ t('pf.shops_see_sub') }}</small></span><input v-model="p.shops_see" type="checkbox" role="switch" data-testid="privacy-shops" @change="save" /></label>
+        <!-- 群友私聊 (docs/USER_GROUP_DESIGN.md §21) -->
+        <label class="sw"><span>{{ t('dm.set') }}<small>{{ t('dm.set_hint') }}</small></span><input v-model="p.dm" type="checkbox" role="switch" data-testid="privacy-dm" @change="save" /></label>
       </div>
       <div v-if="got" class="card me-rows">
         <label class="sw"><span>{{ t('pz.search_ok') }}<small>{{ t('pz.search_ok_sub') }}</small></span><input v-model="p.search" type="checkbox" role="switch" data-testid="privacy-search" @change="save" /></label>

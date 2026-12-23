@@ -72,6 +72,8 @@ type modTarget struct {
 	PostID     int64 // a comment's post
 	// Market: a message of a listing's conversation (its PostID is the conversation)
 	Market bool
+	// DM: a message of two group mates' private chat (dm.go; PostID is the chat)
+	DM bool
 	// Own: a group customers made, or a message in one (owngroups_guard.go);
 	// a group's CustomerID is then its owner
 	Own   bool
@@ -730,6 +732,9 @@ type ModContent struct {
 	// what is around it on the group's page with a reason (ZQ26)
 	Own bool  `json:"own,omitempty"`
 	Seq int64 `json:"seq,omitempty"`
+	// DM: a message of two group mates' private chat; Thread is then what
+	// was reported of it only (dm.go)
+	DM bool `json:"dm,omitempty"`
 	// Gone: deleted for good after 90 days
 	Gone bool `json:"gone,omitempty"`
 	// a job: its page, and why it waits (low_pay, high_pay, new_store, struck, words)
@@ -1654,6 +1659,8 @@ func (a *App) noticeRestored(ctx context.Context, tx pgx.Tx, t *modTarget) error
 		link = fmt.Sprintf("/market/%d", t.ID)
 	case t.Kind == "review":
 		link = fmt.Sprintf("/market/%d", t.PostID)
+	case t.Kind == "deal" && t.DM:
+		link = fmt.Sprintf("/me/chats/%d", t.PostID)
 	case t.Kind == "deal" && t.Market:
 		link = fmt.Sprintf("/me/deals/%d", t.PostID)
 	case t.Kind == "deal":

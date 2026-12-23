@@ -41,6 +41,12 @@ watch([status, kind, source], load)
 const d = reactive({ decision: 'remove', rule: 0, note: '', mute: 0, pause: 0, tr: '' })
 // a listing, or a message of a listing's conversation: the stop is in the market, not the community (§8.6)
 const market = computed(() => cur.value?.kind === 'listing' || !!cur.value?.content?.link?.startsWith('/market/'))
+// a private chat of two group mates (docs/USER_GROUP_DESIGN.md §21): only what
+// was reported of it is here; who wrote a line is the one reported or the other
+const dmSide = (sender: string) => {
+  const hit = cur.value?.content?.thread?.find(m => m.id === cur.value?.target_id)
+  return t(sender === 'system' ? 'cy.side.system' : !hit || hit.sender === sender ? 'cy.side_dm.it' : 'cy.side_dm.them')
+}
 // another case opened meanwhile: what comes back for this one is dropped
 // (review 5b80f72 F07b-5)
 async function read() {
@@ -186,6 +192,7 @@ function keys(e: KeyboardEvent) {
                 <router-link v-if="cur.content.group_id && cur.content.own" class="btn link small" data-testid="cyq-own-group"
                   :to="{ path: '/admin/community/own-groups', query: { id: cur.content.group_id, seq: cur.content.seq || undefined } }">{{ t('cy.see_group') }}</router-link>
                 <router-link v-else-if="cur.content.group_id" class="btn link small" :to="{ path: '/admin/community/groups', query: { id: cur.content.group_id } }" data-testid="cyq-group">{{ t('cy.see_group') }}</router-link></div>
+              <div v-if="cur.content.dm" class="small muted under" data-testid="cyq-dm"><span class="tag">{{ t('cy.dm_tag') }}</span> {{ t('cy.dm_note') }}</div>
               <div class="body" data-testid="cyq-body">{{ cur.content.body }}</div>
               <div v-if="d.tr" class="tr"><b class="small">{{ t('cy.translated') }}</b><div>{{ d.tr }}</div></div>
               <div class="small muted meta">{{ t('cy.kind_' + cur.kind) }} · {{ has('cy.status.' + cur.content.status) ? t('cy.status.' + cur.content.status) : cur.content.status }} · {{ fmtDateTime(cur.content.at) }}
@@ -207,9 +214,9 @@ function keys(e: KeyboardEvent) {
               <a v-if="cur.content.link" :href="cur.content.link" target="_blank" rel="noopener" class="small">{{ market ? t('cy.open_listing') : cur.kind === 'news_comment' ? t('cy.open_news') : t('cy.open_job') }} ↗</a>
             </div>
             <div v-if="cur.content?.thread?.length" class="thread" data-testid="cyq-thread">
-              <h3>{{ t('cy.thread') }}</h3>
+              <h3>{{ t(cur.content.dm ? 'cy.dm_thread' : 'cy.thread') }}</h3>
               <div v-for="m in cur.content.thread" :key="m.id" class="msg" :class="[m.sender, { hit: m.id === cur.target_id }]">
-                <small class="muted">{{ t((market ? 'cy.side_m.' : 'cy.side.') + m.sender) }} · {{ fmtDateTime(m.at) }}<template v-if="m.id === cur.target_id"> · <b>{{ t('cy.reported_msg') }}</b></template></small>
+                <small class="muted">{{ cur.content.dm ? dmSide(m.sender) : t((market ? 'cy.side_m.' : 'cy.side.') + m.sender) }} · {{ fmtDateTime(m.at) }}<template v-if="m.id === cur.target_id"> · <b>{{ t('cy.reported_msg') }}</b></template></small>
                 <div>{{ m.body || m.kind }}</div>
                 <div v-if="m.risk?.length || m.removed" class="small"><span v-for="r in m.risk ?? []" :key="r" class="tag warn">{{ t('cy.risk.' + r) }}</span>
                   <span v-if="m.removed" class="tag bad">{{ t('cy.status.removed') }}</span></div>

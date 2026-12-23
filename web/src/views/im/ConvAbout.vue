@@ -15,6 +15,7 @@ import { convMedia, type ConvMedia } from '../../im/find'
 import { money } from '../../moneyFmt'
 import { storePath } from '../../site'
 import { storeCard, type StoreCard } from '../../profile'
+import { avatarOf } from '../../posts'
 import ChatReport from '../chat/ChatReport.vue'
 import OfficialBadge from './OfficialBadge.vue'
 import MerchantBadge from './MerchantBadge.vue'
@@ -62,7 +63,7 @@ watch(() => [props.kind, props.id], () => void load(), { immediate: true })
 const name = computed(() => row.value ? rowName(row.value) : '')
 // online or how long ago (§6.18): the conversation's own answer where it was read, else the inbox's
 const presence = computed(() => store.value?.presence ?? rider.value?.presence ?? row.value?.presence)
-const face = computed(() => row.value?.face?.logo || row.value?.deal?.other.logo || row.value?.group?.brand?.logo || '')
+const face = computed(() => row.value?.face?.logo || row.value?.deal?.other.logo || row.value?.group?.brand?.logo || (row.value?.dm ? avatarOf(row.value.dm.other) : '') || '')
 const link = computed(() => row.value ? rowLink(row.value) : '/messages')
 const hours = computed(() => store.value?.open_time && store.value.close_time && store.value.open_time !== store.value.close_time ? `${store.value.open_time}–${store.value.close_time}` : '')
 const day = (iso?: string | null) => iso ? new Date(iso).toLocaleString(intlTag(), { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : ''
@@ -87,6 +88,7 @@ const lines = computed<string[]>(() => {
     case 'deal': return r.deal ? [r.deal.listing.title, t(r.deal.side === 'seller' ? 'ix.ab_you_sell' : 'ix.ab_you_buy')] : []
     case 'job': return r.job ? [r.job.job.title] : []
     case 'hiring': return r.hiring ? [r.hiring.job_title] : []
+    case 'dm': return [t('dm.tag')]
     default: return []
   }
 })
@@ -98,6 +100,7 @@ const about = computed(() => {
   if (r.kind === 'deal' && r.deal) return { to: `/market/${r.deal.listing.id}`, label: t('ix.ab_listing'), icon: 'bag' }
   if (r.kind === 'job' && r.job) return { to: `/jobs/${r.job.job.id}`, label: t('ix.ab_job'), icon: 'bag' }
   if (r.kind === 'hiring' && r.hiring) return { to: `/jobs/${r.hiring.job_id}`, label: t('ix.ab_job'), icon: 'bag' }
+  if (r.kind === 'dm' && r.dm?.other.handle) return { to: `/u/${encodeURIComponent(r.dm.other.handle)}`, label: t('dm.page'), icon: 'info' }
   if (r.kind === 'group') return { to: `${link.value}?info=1`, label: t('grp.info'), icon: 'info' }
   if (r.kind === 'rider' && r.rider?.token) return { to: `/o/${r.rider.token}`, label: t('ix.ab_the_order'), icon: 'bag' }
   return null
@@ -189,7 +192,7 @@ const go = (to: string) => { void router.push(to) }
         <button v-if="canDelete(row)" type="button" class="ab-row bad" data-testid="about-delete" @click="remove">
           <span>{{ t('ix.ab_delete') }}</span><span class="muted">{{ t('ix.ab_only_me') }}</span></button>
       </section>
-      <p v-if="row.kind === 'rider' || row.kind === 'deal' || row.kind === 'job' || row.kind === 'hiring'" class="muted small ab-foot">{{ t('ix.ab_block_there') }}</p>
+      <p v-if="row.kind === 'rider' || row.kind === 'deal' || row.kind === 'job' || row.kind === 'hiring' || row.kind === 'dm'" class="muted small ab-foot">{{ t('ix.ab_block_there') }}</p>
     </template>
     <p v-else-if="!error" class="muted ab-gone">{{ t('loading') }}</p>
     <ChatReport v-if="reporting && row?.store?.slug" :path="`/customer/chats/${row.store.slug}/report`" :title="t('ch.report_store')" optout

@@ -263,7 +263,9 @@ type Unread struct {
 	// rest of a group's messages are grey and count nowhere (docs/CUSTOMER_GROUP_DESIGN.md §8.5)
 	Groups int `json:"groups"`
 	// Deals: listings and job applications
-	Deals   int `json:"deals"`
+	Deals int `json:"deals"`
+	// DMs: group mates in private (dm.go)
+	DMs     int `json:"dms"`
 	Notices int `json:"notices"`
 	Total   int `json:"total"`
 }

@@ -2,14 +2,16 @@
 // A customer's card (docs/PROFILE_MOMENTS_DESIGN.md §5.1, §5.2, mockup 02):
 // the picture, the community name, the city if they show it, the line about
 // themselves, their last posts as squares and "看 TA 的主页". Below, "不看
-// TA 的消息" (in a group) · 举报 · 拉黑. Never a way to write to them or add
-// them. A page kept to oneself shows the name and the picture only; one's
-// own card leads to the profile and the privacy settings.
+// TA 的消息" (in a group) · 举报 · 拉黑. "私聊" when the two are in a group
+// together (docs/USER_GROUP_DESIGN.md §21, dm.ts); never a way to add them.
+// A page kept to oneself shows the name and the picture only; one's own
+// card leads to the profile and the privacy settings.
 import { computed, ref, watch } from 'vue'
 import { blocked, unblocked } from '../feed/feed'
 import { useRouter } from 'vue-router'
 import { t } from '../../i18n'
 import { blockPerson, plazaError, reportPerson } from '../../plaza'
+import { dmError, dmPath, startDM } from '../../dm'
 import { avatarOf } from '../../posts'
 import { personCard, type PersonCard } from '../../profile'
 import GroupReport from '../groups/GroupReport.vue'
@@ -51,6 +53,16 @@ async function block() {
   } catch (e) { error.value = plazaError(e) } finally { busy.value = false }
 }
 const sendReport = (reason: string, note: string) => reportPerson(props.handle, reason, note)
+// 私聊: the chat with them, begun if there is none; nothing is sent yet
+async function chat() {
+  if (busy.value) return
+  busy.value = true; error.value = ''
+  try {
+    const r = await startDM(props.handle)
+    emit('close')
+    void router.push(dmPath(r.id))
+  } catch (e) { error.value = dmError(e) } finally { busy.value = false }
+}
 </script>
 
 <template>
@@ -81,6 +93,10 @@ const sendReport = (reason: string, note: string) => reportPerson(props.handle, 
         <p class="pf-foot">{{ t('pf.mine_note') }}</p>
       </template>
       <template v-else>
+        <button v-if="card.dm?.can" type="button" class="pf-btn line" style="margin-top:10px" :disabled="busy" data-testid="pf-chat" @click="chat">
+          <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5.5h16v11H9.500L5.500 20v-3.500H4z" /></svg>
+          {{ t('dm.go') }}</button>
+        <p v-else-if="card.dm?.why === 'off'" class="pf-foot" data-testid="pf-chat-off">{{ t('dm.off') }}</p>
         <div class="pf-acts">
           <template v-if="card.member">
             <button v-if="card.hidden_here" type="button" data-testid="pf-unhide" @click="emit('unhide')">{{ t('pf.unhide_msgs') }}</button>

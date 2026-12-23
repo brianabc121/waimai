@@ -35,7 +35,9 @@ export interface PersonPage {
 }
 // search: search engines may show what they write (docs/SEO_DESIGN.md §8.5)
 // shops_see: stores they deal with see their posts when they tap their picture (docs/PROFILE_MOMENTS_DESIGN.md §6.3)
-export interface Privacy { visibility: 'all' | 'month' | 'self'; show_city: boolean; show_stores: boolean; search: boolean; shops_see: boolean }
+export interface Privacy { visibility: 'all' | 'month' | 'self'; show_city: boolean; show_stores: boolean; search: boolean; shops_see: boolean
+  dm: boolean // group mates may write in private (dm.ts)
+}
 export interface BlockList { people: { handle: string; name: string; avatar: boolean; at: string }[]; brands: { id: number; store: PostFace; at: string }[] }
 
 // the topics of the plaza (§7.2): "" is all of them, "store" the stores' posts
@@ -328,7 +330,7 @@ extend({
   'pz.my_record': ['社区记录', 'Community record'],
   'pz.rules': ['社区规范', 'Community rules'],
   'pz.close': ['注销账号', 'Close my account'],
-  'pz.privacy_note': ['广场不会显示你的位置、手机号和订单信息。顾客之间不能私信', 'The plaza never shows your location, phone number or orders. Customers cannot message each other.'],
+  'pz.privacy_note': ['广场不会显示你的位置、手机号和订单信息。只有同一个群的群友能私聊你，可以在上面关掉', 'The plaza never shows your location, phone number or orders. Only people in a group with you can message you privately, and you can turn that off above.'],
   'pz.privacy_unread': ['隐私设置没有读出来，先不显示开关，免得把你原来的设置改掉。', 'Your privacy settings could not be read. The switches are hidden so that nothing you chose is changed.'],
   'pz.saved': ['已保存', 'Saved'],
   // the block list

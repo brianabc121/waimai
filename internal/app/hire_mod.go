@@ -50,17 +50,20 @@ func loadJobTarget(ctx context.Context, q Querier, t *modTarget, forUpdate strin
 // loadDealTarget reads a message of a conversation: its writer is the
 // customer, or the store (the other side of an application).
 func loadDealTarget(ctx context.Context, q Querier, t *modTarget, forUpdate string) error {
-	var sender string
+	var sender, kind string
 	var customerID, branchID, sellerID int64
 	err := q.QueryRow(ctx, `SELECT m.status, m.sender, m.body, m.sent_at, t.customer_id, coalesce(t.branch_id, 0), coalesce(t.seller_id, 0), m.thread_id,
-			m.sealed
+			m.sealed, t.kind
 		FROM deal_messages m JOIN deal_threads t ON t.id = m.thread_id WHERE m.id=$1`+forUpdate, t.ID).
-		Scan(&t.Status, &sender, &t.Body, &t.At, &customerID, &branchID, &sellerID, &t.PostID, &t.sealed)
+		Scan(&t.Status, &sender, &t.Body, &t.At, &customerID, &branchID, &sellerID, &t.PostID, &t.sealed, &kind)
 	if err != nil {
 		return err
 	}
 	t.sealedTable = "deal_messages"
-	t.Market = sellerID != 0
+	// two group mates in private (dm.go): a mute for it is the community's,
+	// not the market's
+	t.DM = kind == "member"
+	t.Market = sellerID != 0 && !t.DM
 	switch {
 	case sender == "customer":
 		t.Author, t.CustomerID = "customer", customerID
@@ -144,6 +147,9 @@ func (a *App) jobOut(ctx context.Context, tx pgx.Tx, t *modTarget) error {
 
 // hireTargetText is how a job or a message is named in a notice to the store.
 func hireTargetText(t *modTarget) (what, where string) {
+	if t.Kind == "deal" && t.DM {
+		return "群友私聊里的消息", "私聊"
+	}
 	if t.Kind == "deal" && t.Market {
 		return "买卖会话里的消息", "二手"
 	}
@@ -177,13 +183,13 @@ func (a *App) hireModContent(ctx context.Context, kind string, id int64, out *Mo
 		out.Flags = flags
 	case "deal":
 		var thread, sellerID, listingID int64
-		var sender, kind string
+		var sender, kind, threadKind string
 		var data []byte
 		var sealed []byte
 		err = a.DB.QueryRow(ctx, `SELECT m.status, m.body, m.lang, m.sent_at, m.thread_id, m.sender, m.kind, m.data, t.customer_id, coalesce(t.branch_id, 0),
-				coalesce(t.seller_id, 0), coalesce(t.listing_id, 0), m.sealed
+				coalesce(t.seller_id, 0), coalesce(t.listing_id, 0), m.sealed, t.kind
 			FROM deal_messages m JOIN deal_threads t ON t.id = m.thread_id WHERE m.id=$1`, id).
-			Scan(&out.Status, &out.Body, &out.Lang, &out.At, &thread, &sender, &kind, &data, &customerID, &branchID, &sellerID, &listingID, &sealed)
+			Scan(&out.Status, &out.Body, &out.Lang, &out.At, &thread, &sender, &kind, &data, &customerID, &branchID, &sellerID, &listingID, &sealed, &threadKind)
 		if isNoRows(err) {
 			out.Gone = true
 			return 0, 0, 0, nil
@@ -196,6 +202,21 @@ func (a *App) hireModContent(ctx context.Context, kind string, id int64, out *Mo
 		msgs, e := a.dealMessages(ctx, a.DB, thread, "platform", 0)
 		if e != nil {
 			return 0, 0, 0, e
+		}
+		if threadKind == "member" {
+			// two group mates in private: the platform reads what was
+			// reported of it, not the conversation (docs/USER_GROUP_DESIGN.md §21)
+			out.DM = true
+			rs, e := a.DB.Query(ctx, `SELECT DISTINCT r.target_id FROM content_reports r JOIN deal_messages m ON m.id = r.target_id
+				WHERE r.target_kind = 'deal' AND m.thread_id = $1`, thread)
+			if e != nil {
+				return 0, 0, 0, e
+			}
+			reported, e := scanIDs(rs)
+			if e != nil {
+				return 0, 0, 0, e
+			}
+			msgs = slices.DeleteFunc(msgs, func(m DealMessage) bool { return !slices.Contains(reported, m.ID) && m.ID != id })
 		}
 		out.Thread = msgs
 		if kind == "photo" {

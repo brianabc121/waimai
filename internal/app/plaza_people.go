@@ -132,6 +132,9 @@ type Privacy struct {
 	// their picture (docs/PROFILE_MOMENTS_DESIGN.md §6.3, §8.4); left out
 	// of a change, it stays.
 	ShopsSee *bool `json:"shops_see"`
+	// DM: people in a group with them may write to them in private (dm.go);
+	// left out of a change, it stays.
+	DM *bool `json:"dm"`
 }
 
 // PrivacyOf answers a customer's settings.
@@ -139,9 +142,9 @@ func (a *App) PrivacyOf(ctx context.Context, customerID int64) (*Privacy, error)
 	if _, err := communityProfile(ctx, a.DB, customerID); err != nil {
 		return nil, err
 	}
-	p := &Privacy{Search: new(bool), ShopsSee: new(bool)}
-	err := a.DB.QueryRow(ctx, `SELECT visibility, show_city, show_stores, search_ok, shops_see FROM community_profiles WHERE customer_id=$1`, customerID).
-		Scan(&p.Visibility, &p.ShowCity, &p.ShowStores, p.Search, p.ShopsSee)
+	p := &Privacy{Search: new(bool), ShopsSee: new(bool), DM: new(bool)}
+	err := a.DB.QueryRow(ctx, `SELECT visibility, show_city, show_stores, search_ok, shops_see, dm_ok FROM community_profiles WHERE customer_id=$1`, customerID).
+		Scan(&p.Visibility, &p.ShowCity, &p.ShowStores, p.Search, p.ShopsSee, p.DM)
 	return p, err
 }
 
@@ -154,8 +157,8 @@ func (a *App) SavePrivacy(ctx context.Context, customerID int64, in Privacy) (*P
 		return nil, err
 	}
 	if _, err := a.DB.Exec(ctx, `UPDATE community_profiles SET visibility=$2, show_city=$3, show_stores=$4, search_ok=coalesce($5, search_ok),
-		shops_see=coalesce($6, shops_see) WHERE customer_id=$1`,
-		customerID, in.Visibility, in.ShowCity, in.ShowStores, in.Search, in.ShopsSee); err != nil {
+		shops_see=coalesce($6, shops_see), dm_ok=coalesce($7, dm_ok) WHERE customer_id=$1`,
+		customerID, in.Visibility, in.ShowCity, in.ShowStores, in.Search, in.ShopsSee, in.DM); err != nil {
 		return nil, err
 	}
 	return a.PrivacyOf(ctx, customerID)

@@ -34,10 +34,11 @@ export interface OwnRules {
   max_members: number; newbie_days: number; newbie_groups: number; newbie_members: number; max_owned: number; max_in: number; joins_per_day: number
   admins: number; at_all_day: number; per_minute: number; images_hour: number; request_hours: number; reject_days: number; hide_from: number; notify_all_max: number
   link_new_hour: number; joins_hour: number; flood_groups: number; fold_reports: number; stop_reports: number; stop_pct: number; block_after: number; block_days: number
+  dm_first: number; dm_new_day: number // 群友私聊 (docs/USER_GROUP_DESIGN.md §21)
 }
 export const OWN_RULE_KEYS: (keyof OwnRules)[] = ['max_members', 'newbie_days', 'newbie_groups', 'newbie_members', 'max_owned', 'max_in', 'joins_per_day',
   'admins', 'at_all_day', 'per_minute', 'images_hour', 'request_hours', 'reject_days', 'hide_from', 'notify_all_max',
-  'link_new_hour', 'joins_hour', 'flood_groups', 'fold_reports', 'stop_reports', 'stop_pct', 'block_after', 'block_days']
+  'link_new_hour', 'joins_hour', 'flood_groups', 'fold_reports', 'stop_reports', 'stop_pct', 'block_after', 'block_days', 'dm_first', 'dm_new_day']
 export type OwnMode = 'open' | 'join_only' | 'closed'
 export interface OwnCountryRow { country_code: string; name: string; groups: number; own_mode: OwnMode }
 export interface OwnAct { action: string; rule?: number; days?: number; handle?: string; note?: string }
@@ -151,6 +152,8 @@ extend({
   'ad.ug.r.stop_pct': ['或者超过群人数的百分之几（取少的，最少 2 人）', 'Or more than this percent of its members (the fewer; at least 2)'],
   'ad.ug.r.block_after': ['被平台解散几个群后不能建群', 'Closed groups after which the owner makes no more'],
   'ad.ug.r.block_days': ['不能建群几天（再多解散一个就是永久）', 'For this many days (one more closed: for good)'],
+  'ad.ug.r.dm_first': ['群友私聊：对方回复前最多发几条', 'Private chats: messages before the other answers'],
+  'ad.ug.r.dm_new_day': ['群友私聊：新号每天最多主动找几位群友（0 = 新号不能主动找人）', 'Private chats: people a new account may write to first, a day (0 = none)'],
   'ad.ug.save': ['保存', 'Save'], 'ad.ug.saved': ['已保存', 'Saved'],
   'ad.ug.countries_h': ['每个国家单独开关：开放（能建能进）、只能进（不能新建）、关闭（不能建也不能进，已有的群只能看不能发）。',
     'A switch for each country: open (make and join), join only (no new groups), closed (neither; the groups there can be read, not written in).'],
