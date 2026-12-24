@@ -840,6 +840,7 @@ func (s *Server) Router() *gin.Engine {
 	s.meAdminRoutes(admin)
 	s.mallAdminRoutes(admin)
 	s.couponAdminRoutes(admin)
+	s.levelAdminRoutes(admin)
 	s.siteRoutes(r, api, auth, admin)
 	s.platformRoutes(auth, admin)
 	s.riderChatDeskRoutes(auth, admin)

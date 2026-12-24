@@ -67,7 +67,7 @@ func TestWorkerHeartbeatAndTasks(t *testing.T) {
 		{"group_brake", 600}, {"seo_notify", 300}, {"news_fetch", 60}, {"news_sweep", 600}, {"news_push", 60},
 		{"geo_city", 600}, {"geo_check", 600}, {"parcel_clock", 600}, {"parcel_receivers", 600}, {"parcel_watch", 3600}, {"parcel_track", 3600},
 		{"training_clean", 600}, {"checklist_clock", 60}, {"checklist_purge", 600}, {"vision_spent", 600}, {"request_remind", 600}, {"leave_grant", 600}, {"training_due", 600},
-		{"rota_open_notice", 600}, {"stock_alerts", 600}, {"stock_daily", 600}, {"open_api_roll", 600}, {"open_alerts", 60}, {"open_key_remind", 600}, {"theme_watch", 300}, {"post_heat", 300}}
+		{"rota_open_notice", 600}, {"stock_alerts", 600}, {"stock_daily", 600}, {"open_api_roll", 600}, {"open_alerts", 60}, {"open_key_remind", 600}, {"theme_watch", 300}, {"post_heat", 300}, {"level_daily", 60}}
 	ok := len(st.Tasks) == len(want)
 	for i := 0; ok && i < len(want); i++ {
 		ok = st.Tasks[i].Task == want[i].task && st.Tasks[i].IntervalSeconds == want[i].secs
