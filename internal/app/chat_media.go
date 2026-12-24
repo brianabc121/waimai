@@ -162,8 +162,9 @@ func (a *App) ChatMediaPoster(ctx context.Context, token string) (File, error) {
 // chatMediaCleanup goes with the chats' daily clean-up: a recording lasts as
 // long as the pictures of the chats, a video as long as the rules say
 // (cleanChatVideos, docs/CHAT_VIDEO_DESIGN.md Q6); one recorded and never
-// sent goes after a day. A message whose file is gone stays, and says that
-// the file has expired.
+// sent goes after a day (one sent is in chat_messages, support_messages,
+// a group's message or a conversation of two people's, deal_messages). A
+// message whose file is gone stays, and says that the file has expired.
 //
 // A group's voice message (owngroups_voice.go) that was reported stays
 // until the platform has dealt with it, and as long after as what was
@@ -176,5 +177,7 @@ var chatMediaCleanup = []string{
 	`DELETE FROM chat_media f WHERE f.created_at < now() - interval '1 day'
 		AND NOT EXISTS (SELECT 1 FROM chat_messages m WHERE m.kind=f.kind AND m.body=f.token)
 		AND NOT EXISTS (SELECT 1 FROM support_messages m WHERE m.kind=f.kind AND m.body=f.token)
-		AND NOT EXISTS (SELECT 1 FROM chat_group_messages m WHERE m.voice=f.token)`,
+		AND NOT EXISTS (SELECT 1 FROM chat_group_messages m WHERE m.voice=f.token)
+		AND NOT EXISTS (SELECT 1 FROM deal_messages m WHERE m.thread_id = CASE WHEN f.peer ~ '^d_[0-9]+$' THEN substring(f.peer FROM 3)::bigint END
+			AND m.kind='video' AND m.data->>'token'=f.token)`,
 }

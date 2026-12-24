@@ -199,6 +199,15 @@ func TestChatVideoListingDeal(t *testing.T) {
 	if dealVideoMsg(t, ld.Messages, mine).Blur {
 		t.Fatal("covering switched off")
 	}
+	// the daily clean-up keeps a sent video's file as long as the rules say,
+	// not the day a recording never sent is kept
+	peer := "d_" + strconv.FormatInt(st.ID, 10)
+	_, err = a.DB.Exec(ctx, `UPDATE chat_media SET created_at = now() - interval '2 days' WHERE peer = $1`, peer)
+	noErr(t, err)
+	noErr(t, a.Cleanup(ctx))
+	if n := countOf(t, `SELECT count(*) FROM chat_media WHERE peer = $1 AND kind = 'video'`, peer); n != 2 {
+		t.Fatalf("the clean-up took sent videos: %d left", n)
+	}
 	// a kind switched off takes none
 	videoRules(t, func(r *app.VideoRules) {
 		k := r.Chat.Kinds["listing"]
