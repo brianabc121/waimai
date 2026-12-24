@@ -27,6 +27,9 @@ export interface Profile {
   parcels?: boolean
   // the red number on "messages": every conversation and the notices (docs/IM_UX_DESIGN.md §5.4)
   inbox_unread: number
+  // their level where levels are shown to customers (0 where not), its colour, their growth, and a
+  // level they went up to and were not yet cheered for (docs/USER_LEVEL_DESIGN.md §9.1)
+  lv?: number; lv_color?: string; growth?: number; lv_cheer?: number
 }
 export interface StoreRef { slug: string; name: string; name_en: string; logo_url: string }
 export interface MyStore extends StoreRef { phone: string; address: string; currency: string; favorite: boolean; last_order_at: string | null

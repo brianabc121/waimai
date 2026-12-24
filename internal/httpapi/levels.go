@@ -127,3 +127,56 @@ func (s *Server) adminLevelTop(c *gin.Context) {
 	v, err := s.App.ConfirmLevelTop(c, adminActor(c), id, in.Yes)
 	reply(c, v, err)
 }
+
+// 用户等级, the customers' routes (§9, §14.4): their own level in broad
+// strokes and the ladder. Nothing of how points are earned (DJ41).
+func (s *Server) levelRoutes(api *gin.RouterGroup) {
+	api.GET("/customer/level", s.myLevel)
+	api.GET("/customer/level/ladder", s.levelLadder)
+	api.PUT("/customer/level/shown", s.setLevelShown)
+	api.POST("/customer/level/seen", s.levelSeen)
+}
+
+func (s *Server) myLevel(c *gin.Context) {
+	cu, ok := s.me(c)
+	if !ok {
+		return
+	}
+	out, err := s.App.MyLevelOf(c, cu.ID, c.Query("brief") != "")
+	reply(c, out, err)
+}
+
+func (s *Server) levelLadder(c *gin.Context) {
+	if _, ok := s.me(c); !ok {
+		return
+	}
+	out, err := s.App.LevelLadderOf(c)
+	reply(c, out, err)
+}
+
+func (s *Server) setLevelShown(c *gin.Context) {
+	cu, ok := s.me(c)
+	if !ok {
+		return
+	}
+	var in struct {
+		Shown bool `json:"shown"`
+	}
+	if !bind(c, &in) {
+		return
+	}
+	if err := s.App.SetLevelShown(c, cu.ID, in.Shown); err != nil {
+		fail(c, err)
+		return
+	}
+	out, err := s.App.MyLevelOf(c, cu.ID, true)
+	reply(c, out, err)
+}
+
+func (s *Server) levelSeen(c *gin.Context) {
+	cu, ok := s.me(c)
+	if !ok {
+		return
+	}
+	reply(c, gin.H{"ok": true}, s.App.LevelCheered(c, cu.ID))
+}

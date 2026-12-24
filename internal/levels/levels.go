@@ -359,6 +359,27 @@ func ClassOf(kind string) string {
 	return "minus" // KMeetupNoShow, KRemoved, KStrike
 }
 
+// Ways is the classes of things that earn points as the rules stand, in
+// the order they are shown: what a customer is told makes them grow, and no
+// more than that (DJ41). A class with nothing switched on is not theirs to
+// be sent to.
+func (r Rules) Ways() []string {
+	acts := map[string][]string{
+		Spend:  {AOrder, AFirst},
+		Review: {AReviewStar, AReviewWords, AReviewLong},
+		Meetup: {AMeetupHost, AMeetupJoin},
+		Group:  {AGroupHost, AGroupJoin},
+		Plaza:  {APost, APostOrder, ALikes, AComment, AHot},
+	}
+	out := []string{}
+	for _, c := range Classes {
+		if slices.ContainsFunc(acts[c], func(a string) bool { return r.Acts[a].On && r.Acts[a].Pts > 0 }) {
+			out = append(out, c)
+		}
+	}
+	return out
+}
+
 // Fact is one thing a customer did, as the score needs it.
 type Fact struct {
 	ID   int64

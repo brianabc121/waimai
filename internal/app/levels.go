@@ -637,8 +637,15 @@ func recalcLevel(ctx context.Context, tx pgx.Tx, r levels.Rules, ver int, id int
 		sql += fmt.Sprintf(`, reviewed_on = $%d`, len(args)+1)
 		args = append(args, levels.Day(now))
 	}
-	_, err = tx.Exec(ctx, sql+` WHERE customer_id = $1`, args...)
-	return done, err
+	if _, err = tx.Exec(ctx, sql+` WHERE customer_id = $1`, args...); err != nil {
+		return done, err
+	}
+	// what the customer is told (DJ36), where levels are shown to them
+	st.Level, st.HoldUntil = to, row.holdUntil
+	if err := tellLevelMoved(ctx, tx, r, id, done, reason, st, reach, now); err != nil {
+		return done, err
+	}
+	return done, tellLevelMinus(ctx, tx, r, id, now)
 }
 
 // LevelRecalc reads one customer's facts again and works them out at now:

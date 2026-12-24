@@ -30,7 +30,7 @@ func TestLevelsOverHTTP(t *testing.T) {
 		t.Fatalf("the defaults: %v", page)
 	}
 	t.Cleanup(func() {
-		rules["hour"] = 4
+		rules["hour"], rules["mode"] = 4, "watch"
 		lv[1].(map[string]any)["min"] = 50
 		admin.want(200, "", "PUT", "/admin/levels/rules", rules)
 	})
@@ -81,5 +81,47 @@ func TestLevelsOverHTTP(t *testing.T) {
 	u = admin.want(200, "", "GET", "/admin/levels/users/"+id, nil)
 	if u["level"].(float64) != 2 || u["frozen_reason"] != "测试" {
 		t.Fatalf("the customer: %v", u)
+	}
+
+	// the customer's own page: theirs alone, and nothing of it while the switch is "只算不显示"
+	for _, path := range []string{"/customer/level", "/customer/level/ladder"} {
+		anon.want(403, "PHONE_NOT_VERIFIED", "GET", path, nil)
+	}
+	anon.want(403, "PHONE_NOT_VERIFIED", "PUT", "/customer/level/shown", map[string]any{"shown": false})
+	anon.want(403, "PHONE_NOT_VERIFIED", "POST", "/customer/level/seen", map[string]any{})
+	if mine := ann.want(200, "", "GET", "/customer/level", nil); mine["on"] != false || mine["level"].(float64) != 0 || mine["growth"].(float64) != 0 {
+		t.Fatalf("not shown yet: %v", mine)
+	}
+	if ladder := ann.want(200, "", "GET", "/customer/level/ladder", nil); ladder["on"] != false || len(ladder["steps"].([]any)) != 0 {
+		t.Fatalf("no ladder yet: %v", ladder)
+	}
+	rules["mode"] = "on"
+	admin.want(200, "", "PUT", "/admin/levels/rules", rules)
+	mine := ann.want(200, "", "GET", "/customer/level", nil)
+	next := mine["next"].(map[string]any)
+	// Lv2 at 60 here and 70 of the platform's: Lv3 asks for 200, 130 to go; frozen for good
+	if mine["on"] != true || mine["level"].(float64) != 2 || mine["levels"].(float64) != 9 || mine["growth"].(float64) != 70 ||
+		next["level"].(float64) != 3 || next["gap"].(float64) != 130 || mine["frozen"] != true || mine["keep"] != nil ||
+		mine["shown"] != true || mine["cheer"].(float64) != 2 {
+		t.Fatalf("the customer's page: %v", mine)
+	}
+	// 只写大概 (DJ41): no classes, no record, no worth of a thing
+	for _, k := range []string{"score", "classes", "records", "acts", "suspect", "frozen_reason", "changes"} {
+		if _, has := mine[k]; has {
+			t.Fatalf("the customer's page says %q: %v", k, mine)
+		}
+	}
+	ladder := ann.want(200, "", "GET", "/customer/level/ladder", nil)
+	steps := ladder["steps"].([]any)
+	if ladder["on"] != true || len(steps) != 9 || steps[1].(map[string]any)["min"].(float64) != 60 || steps[8].(map[string]any)["confirm"] != true ||
+		ladder["acts"] != nil || ladder["hour"].(float64) != 5 {
+		t.Fatalf("the ladder: %v", ladder)
+	}
+	if out := ann.want(200, "", "PUT", "/customer/level/shown", map[string]any{"shown": false}); out["shown"] != false || out["level"].(float64) != 2 {
+		t.Fatalf("hidden from others: %v", out)
+	}
+	ann.want(200, "", "POST", "/customer/level/seen", map[string]any{})
+	if mine = ann.want(200, "", "GET", "/customer/level?brief=1", nil); mine["cheer"].(float64) != 0 || mine["shown"] != false {
+		t.Fatalf("the card was seen: %v", mine)
 	}
 }
