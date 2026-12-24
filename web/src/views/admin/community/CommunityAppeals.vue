@@ -5,6 +5,7 @@
 import { onMounted, reactive, ref, watch } from 'vue'
 import { t } from '../../../i18n'
 import { communityError, type ModAction } from '../../../posts'
+import { clock } from '../../../video/plan'
 import { fmtDateTime } from '../util'
 import { appeals, decideAppeal } from './community'
 
@@ -37,6 +38,8 @@ const who = (a: ModAction) => a.branch_id && !a.customer_id ? t('cy.who_store', 
       <div class="row between"><b>{{ who(a) }}</b><small class="muted">{{ fmtDateTime(a.appeal_at ?? a.at) }}</small></div>
       <div class="small">
         <span class="tag">{{ t('cy.a.' + a.kind) }}</span> {{ a.rule ? t('cy.ai_rule', { rule: a.rule }) : t('cy.ai_why', { why: a.note ?? '' }) }} · {{ fmtDateTime(a.at) }} · {{ t('cy.ap.by', { who: a.by || '—' }) }}
+        <template v-if="a.copied"> · {{ t('fd.a_copied') }}</template><template v-if="a.at_secs != null"> · {{ t('fd.a_at', { at: clock(a.at_secs) }) }}</template>
+        <RouterLink v-if="a.case_id" :to="`/admin/community?case=${a.case_id}`" data-testid="cya-case">{{ t('cy.ap.case') }}</RouterLink>
       </div>
       <div v-if="a.excerpt" class="ex">“{{ a.excerpt }}”</div>
       <div class="why"><b class="small">{{ t('cy.ap.text') }}</b><div>{{ a.appeal_text }}</div></div>

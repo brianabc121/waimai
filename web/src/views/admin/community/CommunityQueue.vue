@@ -11,7 +11,11 @@ import '../../../hiring'
 import '../channels/channels'
 import { fmtDateTime } from '../util'
 import './groupsAdmin'
-import { caseDetail, cleanSame, decide, MUTE_DAYS, PAUSE_DAYS, queue, rules, RULES, SOURCES, translateCase, waited, type ModCase, type ModCaseDetail } from './community'
+import { caseDetail, cleanSame, decide, MUTE_DAYS, openCase, PAUSE_DAYS, queue, rules, RULES, SOURCES, translateCase, waited, type ModCase, type ModCaseDetail } from './community'
+import { ApiError } from '../../../api'
+import { clock } from '../../../video/plan'
+import VideoFrames from './VideoFrames.vue'
+import VideoWatch from './VideoWatch.vue'
 import { latest } from '../../../retry'
 
 const route = useRoute(), router = useRouter()
@@ -38,7 +42,7 @@ const appealDays = ref(14)
 onMounted(() => { void load(); void rules().then(r => { appealDays.value = r.appeal_days }).catch(() => null) })
 watch([status, kind, source], load)
 
-const d = reactive({ decision: 'remove', rule: 0, note: '', mute: 0, pause: 0, tr: '' })
+const d = reactive({ decision: 'remove', rule: 0, note: '', mute: 0, pause: 0, tr: '', at: null as number | null, copied: false })
 // a listing, or a message of a listing's conversation: the stop is in the market, not the community (§8.6)
 const market = computed(() => cur.value?.kind === 'listing' || !!cur.value?.content?.link?.startsWith('/market/'))
 // a private chat of two group mates (docs/USER_GROUP_DESIGN.md §21): only what
@@ -57,10 +61,31 @@ async function read() {
     const c = await caseDetail(at)
     if (openId.value !== at) return
     cur.value = c
-    Object.assign(d, { decision: c.ai_verdict === 'pass' ? 'keep' : 'remove', rule: c.ai_rule || c.rule || (c.sources.includes('dupe') ? 5 : 0), note: '', mute: 0, pause: 0 })
+    Object.assign(d, { decision: c.ai_verdict === 'pass' ? 'keep' : 'remove', rule: c.ai_rule || c.rule || (c.sources.includes('dupe') ? 5 : 0), note: '', mute: 0, pause: 0, at: null, copied: false })
   } catch (e) { if (openId.value === at) error.value = communityError(e) }
 }
 watch(openId, read, { immediate: true })
+// ---- a long video (docs/PLAZA_VIDEO_DESIGN.md §10.3) ----
+const seek = reactive({ at: 0, n: 0 }), now = ref(0)
+watch(openId, () => { now.value = 0 })
+function playFrom(at: number) { seek.at = at; seek.n++; now.value = at }
+const video = computed(() => cur.value?.video)
+const down = computed(() => d.decision === 'remove' || d.decision === 'severe')
+// a video that is not their own is told about as what did not happen to them
+watch(() => d.copied, on => { if (on && !d.rule) d.rule = 4 })
+const thumb = (c: ModCase) => { const m = c.content?.media[0]; return m?.t === 'video' ? m : null }
+// one a person points out, by its link
+const link = ref('')
+async function openLink() {
+  if (!link.value.trim()) return
+  error.value = ''
+  try {
+    const { id } = await openCase(link.value.trim())
+    link.value = ''
+    if (status.value === 'open') void load(); else status.value = 'open'
+    show(id)
+  } catch (e) { error.value = e instanceof ApiError && e.code === 'POST_GONE' ? t('cy.link_gone') : e instanceof ApiError && e.code === 'VALIDATION' ? t('cy.link_bad') : communityError(e) }
+}
 const show = (id: number) => router.replace({ query: { ...route.query, case: String(id) } })
 
 async function translate() {
@@ -82,6 +107,8 @@ const notice = computed(() => {
   if (!customer.value) return t('cy.notice_store')
   const days = d.decision === 'severe' ? -1 : d.mute
   const mute = days === -1 ? t('cy.notice_forever') : days > 0 ? t('cy.notice_mute', { n: days }) : ''
+  if (video.value && d.copied) return t('cy.notice_copied', { ex: excerpt.value, mute, days: appealDays.value })
+  if (video.value && d.at != null) return t('cy.notice_at', { ex: excerpt.value, at: clock(d.at), rule: d.rule || '?', mute, days: appealDays.value })
   return t('cy.notice_remove', { what: t('cy.kind_' + c.kind), ex: excerpt.value, rule: d.rule || '?', mute, days: appealDays.value })
 })
 // what can be decided: a post can also be kept out of the plaza (§11.4)
@@ -110,7 +137,8 @@ async function go() {
   busy.value = true; error.value = ''
   try {
     await decide(c.id, { decision: d.decision, rule: d.decision === 'keep' ? 0 : d.rule, note: d.note.trim(), mute_days: d.decision === 'remove' && customer.value ? d.mute : 0,
-      pause_days: d.decision !== 'keep' && !customer.value && c.kind !== 'person' ? d.pause : 0 })
+      pause_days: d.decision !== 'keep' && !customer.value && c.kind !== 'person' ? d.pause : 0,
+      ...(video.value && down.value ? { at_secs: d.at ?? undefined, copied: d.copied } : {}) })
     next(c.id)
     await load()
   } catch (e) { error.value = communityError(e) } finally { busy.value = false }
@@ -138,7 +166,8 @@ function keys(e: KeyboardEvent) {
     <p class="muted small" style="margin:0">{{ t('cy.intro') }}</p>
     <div class="cyq-bar">
       <div class="seg">
-        <button type="button" :class="{ on: status === 'open' }" data-testid="cyq-open" @click="status = 'open'">{{ t('cy.open') }} {{ total && status === 'open' ? total : '' }}</button>
+        <button type="button" :class="{ on: status === 'open' && kind !== 'video' }" data-testid="cyq-open" @click="status = 'open'; kind = kind === 'video' ? '' : kind">{{ t('cy.open') }} {{ total && status === 'open' && kind !== 'video' ? total : '' }}</button>
+        <button type="button" :class="{ on: status === 'open' && kind === 'video' }" data-testid="cyq-videos" @click="status = 'open'; kind = 'video'">{{ t('cy.videos') }} {{ counts.video || '' }}</button>
         <button type="button" :class="{ on: status === 'closed' }" data-testid="cyq-closed" @click="status = 'closed'">{{ t('cy.closed') }}</button>
       </div>
       <span class="chips">
@@ -146,13 +175,15 @@ function keys(e: KeyboardEvent) {
         <span class="tag warn">{{ t('cy.p2') }} {{ counts.p2 ?? 0 }}</span>
         <span class="tag">{{ t('cy.p3') }} {{ counts.p3 ?? 0 }}</span>
       </span>
-      <select v-model="kind"><option value="">{{ t('cy.k_all') }}</option><option value="post">{{ t('cy.k_post') }}</option><option value="comment">{{ t('cy.k_comment') }}</option>
+      <select v-model="kind"><option value="">{{ t('cy.k_all') }}</option><option value="post">{{ t('cy.k_post') }}</option><option value="video">{{ t('cy.k_video') }}</option><option value="comment">{{ t('cy.k_comment') }}</option>
         <option value="gmsg">{{ t('cy.k_gmsg') }}</option><option value="group">{{ t('cy.k_group') }}</option>
         <option value="job">{{ t('cy.k_job') }}</option><option value="listing">{{ t('cy.k_listing') }}</option><option value="deal">{{ t('cy.k_deal') }}</option>
         <option value="news_comment">{{ t('cy.k_news_comment') }}</option>
         <option value="review">{{ t('cy.k_review') }}</option></select>
       <select v-model="source"><option v-for="s in SOURCES" :key="s" :value="s">{{ t('cy.src.' + s) }}</option></select>
+      <form class="lk" @submit.prevent="openLink"><input v-model="link" :placeholder="t('cy.link')" data-testid="cyq-link" /><button class="btn small" :disabled="!link.trim()" data-testid="cyq-link-go">{{ t('cy.link_go') }}</button></form>
     </div>
+    <div v-if="counts.video_late" class="banner warn" data-testid="cyq-video-late">{{ t('cy.video_late', { n: counts.video_late }) }}</div>
     <div v-if="error" class="banner bad" data-testid="cyq-error">{{ error }}</div>
 
     <div class="cyq-cols">
@@ -161,7 +192,8 @@ function keys(e: KeyboardEvent) {
         <button v-for="c in list" :key="c.id" type="button" class="it" :class="{ on: openId === c.id, ['p' + c.priority]: true }" data-testid="cyq-case" :data-id="c.id" @click="show(c.id)">
           <span class="row between"><span class="tag" :class="tagCls(c)">{{ head(c) }}</span>
             <small class="muted">{{ status === 'open' ? t('cy.waited', { t: waited(c.opened_at) }) : fmtDateTime(c.closed_at ?? null) }}</small></span>
-          <span class="tx">{{ c.content?.media.length && !c.content.body ? t('cy.pic') : c.content?.body || '—' }}</span>
+          <span v-if="thumb(c)" class="tv"><span class="th"><img v-if="thumb(c)!.poster" :src="thumb(c)!.poster" alt="" loading="lazy" @error="($event.target as HTMLElement).hidden = true" /><b v-if="thumb(c)!.secs">{{ clock(thumb(c)!.secs!) }}</b></span><span class="t2">{{ c.content?.body || '—' }}</span></span>
+          <span v-else class="tx">{{ c.content?.media.length && !c.content.body ? t('cy.pic') : c.content?.body || '—' }}</span>
           <small class="muted">{{ name(c) }} · {{ t('cy.kind_' + c.kind) }}</small>
         </button>
       </div>
@@ -197,7 +229,7 @@ function keys(e: KeyboardEvent) {
               <div v-if="d.tr" class="tr"><b class="small">{{ t('cy.translated') }}</b><div>{{ d.tr }}</div></div>
               <div class="small muted meta">{{ t('cy.kind_' + cur.kind) }} · {{ has('cy.status.' + cur.content.status) ? t('cy.status.' + cur.content.status) : cur.content.status }} · {{ fmtDateTime(cur.content.at) }}
                 <button v-if="cur.content.lang && !cur.content.lang.startsWith('zh') && !d.tr" type="button" class="btn link small" @click="translate">{{ t('cy.translate') }}</button></div>
-              <div v-if="cur.content.media.length" class="pics">
+              <div v-if="cur.content.media.length && !video" class="pics">
                 <template v-for="m in cur.content.media" :key="m.url">
                   <!-- a reported voice message of a group customers made (docs/USER_GROUP_DESIGN.md §7.4) -->
                   <audio v-if="m.t === 'voice'" :src="m.url" controls preload="none" data-testid="cyq-voice"></audio>
@@ -233,6 +265,8 @@ function keys(e: KeyboardEvent) {
             </div>
           </div>
 
+          <VideoFrames v-if="video" :video="video" :now="now" @go="playFrom" />
+
           <div v-if="cur.sources.includes('dupe') && cur.status === 'open'" class="card dupe" data-testid="cyq-dupe">
             <span>{{ t('cy.same_batch') }}</span>
             <button type="button" class="btn small" :disabled="busy" data-testid="cyq-clean-same" @click="cleanBatch">{{ t('cy.clean_same') }}</button>
@@ -253,6 +287,7 @@ function keys(e: KeyboardEvent) {
         </div>
 
         <form class="card cyq-side" data-testid="cyq-decide" @submit.prevent="go">
+          <VideoWatch v-if="video" :video="video" :seek="seek" @now="now = $event" />
           <h3>{{ t('cy.decide') }}</h3>
           <template v-if="cur.status === 'open'">
             <label class="fld"><span class="small">{{ t('cy.rule') }}</span>
@@ -262,6 +297,14 @@ function keys(e: KeyboardEvent) {
                 <input v-model="d.decision" type="radio" :value="x" :data-decision="x" /> {{ t('cy.d.' + x) }}</label>
               <p v-if="d.decision === 'severe'" class="small bad-text">{{ t('cy.severe_hint') }}</p>
             </div>
+            <template v-if="video && down">
+              <div class="fld"><label class="radio"><input v-model="d.copied" type="checkbox" data-testid="cyq-copied" /> {{ t('cy.copied') }}</label>
+                <small class="muted" data-testid="cyq-copied-n">{{ video.stop_until ? t('cy.copied_stop', { day: fmtDateTime(video.stop_until) }) : video.copied ? t('cy.copied_n', { n: video.copied }) : t('cy.copied_first') }}</small></div>
+              <div v-if="!d.copied" class="fld"><span class="small">{{ t('cy.at') }}</span>
+                <span class="atr"><b v-if="d.at != null" data-testid="cyq-at">{{ clock(d.at) }}</b>
+                  <button type="button" class="btn small" data-testid="cyq-at-now" @click="d.at = Math.round(now)">{{ t('cy.at_now', { at: clock(now) }) }}</button>
+                  <button v-if="d.at != null" type="button" class="btn link small" @click="d.at = null">{{ t('cy.at_none') }}</button></span></div>
+            </template>
             <div v-if="customer && d.decision === 'remove'" class="fld"><span class="small">{{ market ? t('cy.mute_market') : t('cy.mute') }}</span>
               <div class="seg">
                 <button v-for="n in MUTE_DAYS" :key="n" type="button" :class="{ on: d.mute === n }" :data-mute="n" @click="d.mute = n">{{ t('cy.mute_' + n) }}</button>
@@ -300,6 +343,13 @@ function keys(e: KeyboardEvent) {
 .none { padding: 24px; text-align: center; }
 .it { display: grid; gap: 4px; text-align: start; border: 0; border-bottom: 1px solid var(--line); background: #fff; padding: 10px 12px; cursor: pointer; font: inherit; }
 .it.on { background: #fff4ef; box-shadow: inset 3px 0 0 var(--brand); }
+.tv { display: flex; gap: 10px; align-items: center; min-width: 0; }
+.tv .th { position: relative; flex: none; width: 84px; height: 54px; border-radius: 6px; overflow: hidden; background: #2b1d16; }
+.tv .th img { width: 100%; height: 100%; object-fit: cover; }
+.tv .th b { position: absolute; inset-inline-end: 3px; bottom: 3px; font-size: 11px; color: #fff; background: rgba(0, 0, 0, .65); border-radius: 3px; padding: 0 4px; }
+.tv .t2 { min-width: 0; display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.lk { display: flex; gap: 6px; margin-inline-start: auto; } .lk input { font: inherit; font-size: 13px; padding: 6px 8px; border: 1px solid var(--line); border-radius: 6px; min-width: 200px; }
+.atr { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; } .atr b { color: var(--bad); font-variant-numeric: tabular-nums; }
 .it .tx { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .row.between { display: flex; justify-content: space-between; gap: 8px; align-items: center; }
 .cyq-main { display: grid; gap: 12px; min-width: 0; }
@@ -338,6 +388,7 @@ h3 { margin: 0 0 8px; font-size: 15px; }
 @media (min-width: 1100px) {
   .cyq-cols { grid-template-columns: 300px minmax(0, 1fr) 320px; }
   .cyq-list { max-height: calc(100vh - 180px); overflow: auto; align-content: start; }
-  .cyq-side { position: sticky; top: 12px; }
+  .cyq-side { position: sticky; top: 12px; max-height: calc(100vh - 24px); overflow: auto; }
+  .cyq-cols:has(.vw) { grid-template-columns: 280px minmax(0, 1fr) 380px; }
 }
 </style>

@@ -95,6 +95,8 @@ var keyWrites = map[string]bool{
 	"PUT /api/v1/merchant/branches/:bid/run-places/:pid":                           true,
 	"DELETE /api/v1/merchant/branches/:bid/run-places/:pid":                        true,
 	"PUT /api/v1/merchant/branches/:bid/run-places/:pid/plan":                      true,
+	"POST /api/v1/merchant/branches/:bid/run-codes/:brand/reset":                   true,
+	"PUT /api/v1/merchant/branches/:bid/run-codes/:brand":                          true,
 	"POST /api/v1/merchant/branches/:bid/group-schedules":                          true,
 	"PUT /api/v1/merchant/branches/:bid/group-schedules/:id":                       true,
 	"POST /api/v1/merchant/branches/:bid/group-schedules/:id/cancel":               true,

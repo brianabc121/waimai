@@ -1,6 +1,8 @@
 <script setup lang="ts">
-// The store's saved places for its group orders (docs/MERCHANT_GROUP_ORDER_DESIGN.md
-// SJ32, SJ33, mockup 08): each place's map point, name and shelf, who
+// The store's 拼单码 and the saved places for its group orders
+// (docs/MERCHANT_GROUP_ORDER_DESIGN.md SJ31–SJ33, mockup 08). The code, one a
+// brand: its poster "扫码一起点", a new code, under the receipts or not, and
+// what it brought in 30 days. The places: each one's map point, name and shelf, who
 // watches it, how many order there, its lasting code's poster for the
 // lobby, and its weekly plan: the days, the times, the groups it is sent
 // to, the rest of the run, the days skipped, paused. Nothing here works
@@ -16,8 +18,8 @@ import type { DeliveryTerms } from '../../addresses'
 import type { Picked } from '../../picked'
 import type { Branch } from '../../types'
 import { get } from '../../api'
-import { addPlace, daysText, listPlaces, nextText, placeError, placeLink, planText, removePlace, savePlace, savePlan,
-  type RunPlace, type RunPlan } from '../../runPlaces'
+import { addPlace, codeLink, daysText, listCodes, listPlaces, nextText, placeError, placeLink, planText, removePlace, resetCode, savePlace, savePlan,
+  setCodeReceipt, type RunCode, type RunPlace, type RunPlan } from '../../runPlaces'
 import { drawRunPoster } from './runPoster'
 import '../../officeStrings'
 import PlaceDesk from '../PlaceDesk.vue'
@@ -45,9 +47,45 @@ onMounted(async () => {
     branch.value = m.branch
     groups.value = (d?.groups ?? []).filter(g => g.status === 'active')
     void payCodes(bid).then(c => { codes.value = c.filter(x => x.file_id) }).catch(() => null)
+    void listCodes(bid).then(c => { storeCodes.value = c; scBrand.value = c[0]?.brand_id ?? 0; codesLoaded.value = true })
+      .catch(e => { error.value = placeError(e) })
     await load()
   } catch (e) { error.value = placeError(e) }
 })
+
+// the store's 拼单码 (SJ31), the brand's picked when there are several
+const storeCodes = ref<RunCode[]>([])
+const scBrand = ref(0), codesLoaded = ref(false)
+const sc = computed(() => storeCodes.value.find(c => c.brand_id === scBrand.value) ?? null)
+const scPoster = ref('')
+watch(() => sc.value && sc.value.brand_id + ':' + sc.value.code, async () => {
+  const c = sc.value
+  scPoster.value = ''
+  if (!c) return
+  try {
+    scPoster.value = await drawRunPoster({ brand: c.brand, logo: c.logo, title: t('gp.sc.ps_title'), line: t('gp.sc.ps_line'), note: t('gp.sc.ps_note'),
+      link: codeLink(c), code: c.code, tag: t('gp.sc.ps_tag'), scan: t('gp.sc.ps_scan'), codeLine: t('gp.sc.ps_code', { code: c.code }) })
+  } catch (e) { error.value = (e as Error).message }
+})
+const putCode = (c: RunCode) => { storeCodes.value = storeCodes.value.map(x => x.brand_id === c.brand_id ? c : x) }
+async function newCode() {
+  const c = sc.value
+  if (!c || !confirm(t('gp.sc.reset_ask'))) return
+  busy.value = true; error.value = ''
+  try { putCode(await resetCode(bid, c.brand_id)); note.value = t('gp.sc.reset_done') } catch (e) { error.value = placeError(e) } finally { busy.value = false }
+}
+async function codeReceipt(on: boolean) {
+  const c = sc.value
+  if (!c) return
+  busy.value = true; error.value = ''
+  try { putCode(await setCodeReceipt(bid, c.brand_id, on)) } catch (e) { error.value = placeError(e) } finally { busy.value = false }
+}
+function saveCodePoster() {
+  const c = sc.value
+  if (!scPoster.value || !c) return
+  const a = document.createElement('a')
+  a.href = scPoster.value; a.download = `group-order-${c.code}.png`; a.click()
+}
 
 // a place: new, or one to change
 const pf = reactive({ on: false, id: 0, brand: 0, name: '', line: '', lat: null as number | null, lng: null as number | null, shelf: '' })
@@ -161,13 +199,39 @@ async function copyLink() {
   <div class="ox warm">
   <div class="page ox-page gpc" data-testid="run-places">
     <div class="ox-head">
-      <div><h1>{{ t('gp.nav') }}</h1><p class="ox-sub"><router-link to="/merchant/group-runs">{{ t('gr.nav') }}</router-link> / {{ t('gp.sub') }}</p></div>
-      <div class="ox-acts"><button type="button" class="btn primary" data-testid="gp-add" :disabled="!brands.length" @click="openPlace()">+ {{ t('gp.add') }}</button></div>
+      <div><h1>{{ t('gp.title') }}</h1><p class="ox-sub"><router-link to="/merchant/group-runs">{{ t('gr.nav') }}</router-link> / {{ t('gp.title_sub') }}</p></div>
     </div>
     <div v-if="error" class="banner bad" data-testid="gp-error" @click="error = ''">{{ error }}</div>
     <div v-if="note" class="banner ok" data-testid="gp-note" @click="note = ''">{{ note }}</div>
 
-    <section class="ox-panel flush">
+    <!-- the store's 拼单码: scanned, a customer starts a group order here -->
+    <section class="ox-panel gpc-store" data-testid="sc-card">
+      <div class="ox-panel-h"><h2>{{ t('gp.sc.title') }} <small class="muted">{{ t('gp.sc.sub') }}</small></h2>
+        <select v-if="storeCodes.length > 1" v-model.number="scBrand" class="gpc-brand" data-testid="sc-brand">
+          <option v-for="c in storeCodes" :key="c.brand_id" :value="c.brand_id">{{ c.brand }}</option></select></div>
+      <p v-if="codesLoaded && !sc" class="small muted" data-testid="sc-none">{{ t('gp.sc.none') }}</p>
+      <div v-else-if="sc" class="gpc-store-b">
+        <div class="gpc-pic sm">
+          <img v-if="scPoster" :src="scPoster" :alt="t('gp.sc.ps_title')" data-testid="sc-poster" :data-link="codeLink(sc)" />
+          <span v-else class="small muted">{{ t('gr.sh.drawing') }}</span>
+        </div>
+        <div class="gpc-store-i">
+          <div class="gpc-link small muted" dir="ltr" data-testid="sc-link" :data-code="sc.code">{{ codeLink(sc) }}</div>
+          <div class="gpc-go start">
+            <button type="button" class="btn primary" :disabled="!scPoster" data-testid="sc-save" @click="saveCodePoster">⤓ {{ t('gr.sh.save') }}</button>
+            <button type="button" class="btn" :disabled="busy" data-testid="sc-reset" @click="newCode">{{ t('gp.sc.reset') }}</button>
+          </div>
+          <label class="check"><input type="checkbox" :checked="sc.receipt" :disabled="busy" data-testid="sc-receipt" @change="codeReceipt(($event.target as HTMLInputElement).checked)" />
+            {{ t('gp.sc.receipt') }}</label>
+          <p class="small muted" data-testid="sc-stats">{{ t('gp.sc.stats', { scans: sc.scans, starts: sc.starts, orders: sc.orders }) }}</p>
+          <p class="small muted">{{ t('gp.sc.hint') }}</p>
+        </div>
+      </div>
+    </section>
+
+    <section class="ox-panel flush gpc-places">
+      <div class="ox-panel-h"><h2>{{ t('gp.nav') }} <small class="muted">{{ t('gp.sub') }}</small></h2>
+        <button type="button" class="btn primary small" data-testid="gp-add" :disabled="!brands.length" @click="openPlace()">+ {{ t('gp.add') }}</button></div>
       <div v-if="loaded && !places.length" class="ox-empty" data-testid="gp-none">{{ t('gp.none') }}</div>
       <div v-else class="ox-scroll">
         <table class="data gpc-table">
@@ -317,6 +381,18 @@ async function copyLink() {
 .gpc-pic { display: grid; place-items: center; min-height: 220px; background: #f6efe4; border-radius: 14px; padding: 10px; }
 .gpc-pic img { display: block; max-width: 100%; max-height: 420px; border-radius: 10px; box-shadow: 0 4px 16px rgba(90, 40, 15, .14); }
 .gpc-link { word-break: break-all; text-align: center; user-select: all; }
+.gpc-store { margin-bottom: 14px; }
+.gpc-store .ox-panel-h, .gpc-places .ox-panel-h { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.gpc-places .ox-panel-h { padding: 12px 16px; }
+.ox-panel-h h2 small { font-weight: 400; font-size: 13px; margin-inline-start: 6px; }
+.gpc-brand { width: auto; }
+.gpc-store-b { display: grid; grid-template-columns: 240px minmax(0, 1fr); gap: 16px; align-items: start; }
+.gpc-pic.sm { min-height: 160px; }
+.gpc-pic.sm img { max-height: 340px; }
+.gpc-store-i { display: grid; gap: 10px; align-content: start; }
+.gpc-store-i .gpc-link { text-align: start; }
+.gpc-store-i p { margin: 0; }
+.gpc-go.start { justify-content: flex-start; }
 .gpc-form { max-width: 460px; }
 .gpc-form-b { padding: 12px 16px 16px; display: grid; gap: 8px; }
 .gpc-form-b label { display: grid; gap: 4px; }
@@ -325,7 +401,7 @@ async function copyLink() {
 .gpc-form-b small.ok { color: #2f7a2a; } .gpc-form-b small.warn { color: #a15c07; }
 .gpc-map { max-width: 720px; height: min(86vh, 760px); }
 @media (max-width: 980px) {
-  .gpc-cols { grid-template-columns: 1fr; }
+  .gpc-cols, .gpc-store-b { grid-template-columns: 1fr; }
   .gpc-row { grid-template-columns: 1fr; gap: 4px; }
   .gpc-row > .l { padding: 0; }
 }

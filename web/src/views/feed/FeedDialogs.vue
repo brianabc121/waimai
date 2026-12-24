@@ -6,7 +6,7 @@ import { computed, nextTick, reactive, ref, watch } from 'vue'
 import { ApiError } from '../../api'
 import { pick, t } from '../../i18n'
 import { blockPerson, plazaError, reportPerson } from '../../plaza'
-import { addComment, COMMENT_MAX, joinCommunity, myCommunity, report, REPORT_REASONS } from '../../posts'
+import { addComment, COMMENT_MAX, joinCommunity, myCommunity, MEDIA_REASONS, report, REPORT_REASONS } from '../../posts'
 import VideoPlayer from '../../video/VideoPlayer.vue'
 import { blocked, fresh, fx, gateOr, note } from './feed'
 
@@ -71,6 +71,7 @@ async function join() {
 }
 
 // ---- a report ----
+const reasons = computed(() => fx.report?.media ? [...MEDIA_REASONS, ...REPORT_REASONS] : REPORT_REASONS)
 const rep = reactive({ reason: '', note: '', block: false, busy: false, error: '' })
 watch(() => fx.report, () => Object.assign(rep, { reason: '', note: '', block: false, busy: false, error: '' }))
 async function sendReport() {
@@ -177,7 +178,7 @@ function keys(e: KeyboardEvent) {
       <div class="sheet-head"><b>{{ t('fd.report_title') }}</b></div>
       <div class="sheet-body">
         <div class="reasons">
-          <label v-for="r in REPORT_REASONS" :key="r" :class="{ on: rep.reason === r }"><input v-model="rep.reason" type="radio" :value="r" :data-reason="r" /> {{ t('fd.r.' + r) }}</label>
+          <label v-for="r in reasons" :key="r" :class="{ on: rep.reason === r }"><input v-model="rep.reason" type="radio" :value="r" :data-reason="r" /> {{ t('fd.r.' + r) }}</label>
         </div>
         <textarea v-model="rep.note" rows="2" maxlength="300" :placeholder="t('fd.report_note')" data-testid="report-note"></textarea>
         <label v-if="fx.report.handle" class="chk"><input v-model="rep.block" type="checkbox" data-testid="report-block" /> {{ t('pz.report_block') }}</label>

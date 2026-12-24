@@ -5,7 +5,7 @@
 // and rn. (runs.ts).
 import { ApiError, del, get, post, put } from './api'
 import { extend, has, money, t, whenText } from './i18n'
-import { storeURL } from './site'
+import { storeStartURL, storeURL } from './site'
 import type { RunItemIn } from './groupRuns'
 import { daysText } from './runs'
 
@@ -32,6 +32,17 @@ export const savePlace = (bid: number, id: number, x: RunPlaceIn) => put<RunPlac
 export const removePlace = (bid: number, id: number) => del(`${P(bid)}/${id}`)
 export const savePlan = (bid: number, id: number, x: RunPlan) => put<RunPlace>(`${P(bid)}/${id}/plan`, x)
 
+// 店铺拼单码 (SJ31): one a brand; scanned, the store's page opens with 发起拼单
+export interface RunCode {
+  brand_id: number; brand: string; code: string; receipt: boolean; slug: string; store_no: number; logo?: string
+  scans: number; starts: number; orders: number
+}
+const C = (bid: number) => `/merchant/branches/${bid}/run-codes`
+export const listCodes = async (bid: number) => (await get<{ codes: RunCode[] }>(C(bid))).codes
+export const resetCode = (bid: number, brand: number) => post<RunCode>(`${C(bid)}/${brand}/reset`, {})
+export const setCodeReceipt = (bid: number, brand: number, receipt: boolean) => put<RunCode>(`${C(bid)}/${brand}`, { receipt })
+export const codeLink = (c: Pick<RunCode, 'store_no' | 'slug' | 'code'>) => storeStartURL({ store_no: c.store_no, slug: c.slug }, c.code)
+
 // the poster's link, on the brand's own page
 export const placeLink = (p: Pick<RunPlace, 'store_no' | 'slug' | 'code'>) => `${storeURL({ store_no: p.store_no, slug: p.slug })}/go/p/${p.code}`
 
@@ -56,6 +67,23 @@ export function placeError(e: unknown): string {
 
 extend({
   'gp.nav': ['常用地点', 'Saved places'],
+  'gp.title': ['拼单码和常用地点', 'Group order codes and places'],
+  'gp.title_sub': ['店铺拼单码让顾客扫码发起拼单；常用地点给商家拼单用', 'The store code lets customers start a group order by scanning; saved places are for the store\'s own group orders'],
+  'gp.sc.title': ['店铺拼单码', 'Store group order code'],
+  'gp.sc.sub': ['扫了在本店发起拼单', 'Scan to start a group order here'],
+  'gp.sc.reset': ['换一个码', 'New code'],
+  'gp.sc.reset_ask': ['换了以后，旧海报和小票上的码扫了只打开店铺页，不再弹出“发起拼单”。要换吗？', 'After this, old posters and receipts only open the store page and no longer start a group order. Change it?'],
+  'gp.sc.reset_done': ['已换成新码，记得重新打印海报', 'New code made; print the poster again'],
+  'gp.sc.receipt': ['印在小票上', 'Print on receipts'],
+  'gp.sc.stats': ['最近 30 天：扫码 {scans} 次，发起 {starts} 张拼单，下单 {orders} 单', 'Last 30 days: scanned {scans} times, {starts} group orders started, {orders} ordered'],
+  'gp.sc.hint': ['一个品牌一张码，贴在店里桌上或写字楼都行。顾客扫了打开店铺页，登录后直接弹出“发起拼单”，大家往一张单里加。', 'One code a brand, for a table in the store or an office. Scanned, the store page opens and, once signed in, starts a group order everyone adds to.'],
+  'gp.sc.none': ['没有外卖品牌，用不了拼单码', 'No delivery brand to make a code for'],
+  'gp.sc.ps_title': ['扫码一起点', 'Scan to order together'],
+  'gp.sc.ps_line': ['一个人发起 · 大家各加各的', 'One starts · everyone adds their own'],
+  'gp.sc.ps_note': ['叫上同事朋友，一张单一起送，配送费大家分', 'Bring colleagues and friends: one order, delivered together, the delivery fee shared'],
+  'gp.sc.ps_tag': ['拼单 · 顾客发起 · 一张单一起送', 'Group order · started by you · one delivery'],
+  'gp.sc.ps_scan': ['手机相机扫一扫，发起拼单', 'Scan with your phone camera to start a group order'],
+  'gp.sc.ps_code': ['拼单码 {code}', 'Code {code}'],
   'gp.sub': ['发起拼单时直接选；每个地点有一张长期的地点码，贴在大堂，扫了看今天送到这里的拼单', 'Pick one when starting a group order; each has a lasting code for the lobby showing today\'s group orders there'],
   'gp.add': ['加地点', 'Add a place'],
   'gp.none': ['还没有常用地点。常送的写字楼、学校、小区存下来，以后发起拼单直接选，还能每周自动发。', 'No saved places yet. Save the offices, schools and estates you often deliver to: pick them when starting, or send each week by themselves.'],
