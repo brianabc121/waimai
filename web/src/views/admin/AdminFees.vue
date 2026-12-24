@@ -8,7 +8,7 @@
 // (FW10).
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { get, post } from '../../api'
+import { ApiError, get, post } from '../../api'
 import { amountMinor } from '../../amountText'
 import { extend, locale, money, t } from '../../i18n'
 import { latest, stableKey } from '../../retry'
@@ -66,7 +66,7 @@ extend({
   'ad.fee.l.merchant': ['商户编号（不填 = 全部）', 'Merchant ID (empty: all)'], 'ad.fee.l.from': ['从', 'From'], 'ad.fee.l.to': ['到', 'To'],
   'ad.fee.l.day_hint': ['按日期筛要先填商户编号（按它的账本时区）', 'Days need a merchant ID (by its book\'s time zone)'],
   'ad.fee.l.time': ['时间', 'Time'], 'ad.fee.l.store': ['门店', 'Store'], 'ad.fee.l.order': ['订单', 'Order'], 'ad.fee.l.base': ['计费金额', 'Charged on'],
-  'ad.fee.l.amount': ['金额', 'Amount'], 'ad.fee.l.after': ['记完后欠', 'Owed after'], 'ad.fee.l.none': ['没有流水', 'No lines'], 'ad.fee.l.more': ['加载更多', 'Load more'],
+  'ad.fee.l.amount': ['金额', 'Amount'], 'ad.fee.l.after': ['记完后欠', 'Owed after'], 'ad.fee.l.none': ['没有流水', 'No lines'], 'ad.fee.l.nobody': ['没有编号是 {n} 的商户', 'No merchant has the ID {n}'], 'ad.fee.l.more': ['加载更多', 'Load more'],
 })
 
 interface AdminFeeRow {
@@ -242,7 +242,9 @@ async function load() {
     if (tab.value === 'merchants') await loadMerchants()
     else if (tab.value === 'rates') await loadRates()
     else if (tab.value === 'lines') await loadLines()
-  } catch (e) { error.value = (e as Error).message }
+  } catch (e) {
+    error.value = tab.value === 'lines' && e instanceof ApiError && e.status === 404 ? t('ad.fee.l.nobody', { n: asked.merchant }) : (e as Error).message
+  }
 }
 onMounted(() => { fromAddress(); void load() })
 watch([tab, () => route.query.merchant, () => route.query.currency], ([k], [was]) => {

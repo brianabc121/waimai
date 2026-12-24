@@ -3,6 +3,7 @@ package app_test
 import (
 	"context"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -472,5 +473,53 @@ func TestReviewR12B1StatementOrdersFee(t *testing.T) {
 	noErr(t, err)
 	if len(list) != 1 || list[0].PlatformFree != 1000 || list[0].PlatformFee != 1950 {
 		t.Fatalf("the orders behind the statement: %+v; hand-worked 10.00 of the platform's, 19.50 of its fee", list)
+	}
+}
+
+// F06…-17: the platform's list of coupon statements holds the newest 500;
+// it says when there are older ones, and a store's or a merchant's name
+// finds all of its own.
+func TestReviewR12B1StatementsOlderThanTheList(t *testing.T) {
+	s := plainFeeStore(t, nil)
+	ctx, a := context.Background(), testApp
+	name := uniq("旧单店")
+	_, err := a.DB.Exec(ctx, `UPDATE branches SET name=$2 WHERE id=$1`, s.branchID, name)
+	noErr(t, err)
+	// 501 months of one store, the newest in 1995: any store's of this century come before them
+	_, err = a.DB.Exec(ctx, `INSERT INTO platform_settlements (branch_id, month, currency, orders, amount)
+		SELECT $1, (date '1995-01-01' - make_interval(months => n))::date, 'PHP', 1, 100 FROM generate_series(0, 500) n`, s.branchID)
+	noErr(t, err)
+	t.Cleanup(func() {
+		_, err := a.DB.Exec(ctx, `DELETE FROM platform_settlements WHERE branch_id=$1 AND month <= '1995-01-01'`, s.branchID)
+		noErr(t, err)
+	})
+	list, more, err := a.ListSettlements(ctx, "")
+	noErr(t, err)
+	if len(list) != 500 || !more {
+		t.Fatalf("all stores: %d statements, more %v; want the newest 500 and that there are more", len(list), more)
+	}
+	// 501 of the store's own: the oldest is left out, and said to be
+	list, more, err = a.ListSettlements(ctx, " "+strings.ToUpper(name)+" ")
+	noErr(t, err)
+	if len(list) != 500 || !more || list[0].Month != "1995-01" || list[499].Month != "1953-06" {
+		t.Fatalf("the store's: %d, more %v, from %s to %s; hand-worked 1995-01 back 499 months = 1953-06", len(list), more, list[0].Month, list[len(list)-1].Month)
+	}
+	_, err = a.DB.Exec(ctx, `DELETE FROM platform_settlements WHERE branch_id=$1 AND month < '1994-11-01'`, s.branchID)
+	noErr(t, err)
+	list, more, err = a.ListSettlements(ctx, name)
+	noErr(t, err)
+	if len(list) != 3 || more {
+		t.Fatalf("three left: %d, more %v", len(list), more)
+	}
+	for _, x := range list {
+		if x.BranchID != s.branchID {
+			t.Fatalf("another store's statement under the name: %+v", x)
+		}
+	}
+	if list, _, err = a.ListSettlements(ctx, uniq("没有这家")); err != nil || len(list) != 0 {
+		t.Fatalf("nobody's name: %v, %v", list, err)
+	}
+	if _, _, err = a.ListSettlements(ctx, strings.Repeat("长", 61)); err == nil {
+		t.Fatal("a search of 61 characters was taken")
 	}
 }

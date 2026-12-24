@@ -4964,7 +4964,7 @@
  "su.e.place": "Choisissez l'emplacement sur la carte",
  "su.e.manual": "Choisissez le pays et saisissez la ville et l'adresse",
  "su.e.country": "Nous n'ouvrons pas encore d'établissements dans ce pays. Contactez-nous.",
- "su.e.where": "La devise et le fuseau horaire de ce lieu n'ont pas pu être lus. Réessayez.",
+ "su.e.where": "La devise, le fuseau horaire et le taux de la plateforme pour ce lieu n'ont pas pu être lus. Réessayez.",
  "su.e.limit": "Trop d'établissements ouverts depuis ce réseau aujourd'hui. Réessayez demain ou contactez-nous.",
  "su.e.try_again": "Veuillez réessayer",
  "su.me_title": "Ouvrez votre établissement sur la plateforme, gratuitement",

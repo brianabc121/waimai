@@ -4964,7 +4964,7 @@
  "su.e.place": "Chọn vị trí cửa hàng trên bản đồ",
  "su.e.manual": "Chọn quốc gia và nhập thành phố, địa chỉ",
  "su.e.country": "Chưa mở cửa hàng ở quốc gia này. Vui lòng liên hệ chúng tôi.",
- "su.e.where": "Chưa đọc được tiền tệ và múi giờ của nơi này, vui lòng thử lại",
+ "su.e.where": "Chưa đọc được tiền tệ, múi giờ và mức phí nền tảng của nơi này, vui lòng thử lại",
  "su.e.limit": "Hôm nay có quá nhiều cửa hàng được mở từ mạng này. Hãy thử lại ngày mai hoặc liên hệ chúng tôi.",
  "su.e.try_again": "Vui lòng thử lại",
  "su.me_title": "Mở cửa hàng trên nền tảng, miễn phí",

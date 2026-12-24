@@ -254,7 +254,11 @@ async function readWhere(cc: string) {
   try {
     const r = await get<Where>('/signup/where?' + q)
     if (seq === whereSeq) setWhere(r)
-  } catch (e) { if (seq === whereSeq) whereLost.value = !refused(e) }
+  } catch (e) {
+    if (seq !== whereSeq) return
+    Object.assign(where, { currency: '', timezone: '', fee: null })
+    whereLost.value = !refused(e)
+  }
 }
 watch(countryCode, cc => {
   if (!cc) { whereSeq++; whereOf = ''; whereLost.value = false; Object.assign(where, { currency: '', timezone: '', fee: null }); return }

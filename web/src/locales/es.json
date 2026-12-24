@@ -4964,7 +4964,7 @@
  "su.e.place": "Elige la tienda en el mapa",
  "su.e.manual": "Elige el país e introduce la ciudad y la dirección",
  "su.e.country": "Todavía no abrimos tiendas en este país. Contáctanos.",
- "su.e.where": "No se pudo leer la moneda ni la zona horaria de este lugar. Inténtalo de nuevo.",
+ "su.e.where": "No se pudo leer la moneda, la zona horaria ni la tarifa de la plataforma de este lugar. Inténtalo de nuevo.",
  "su.e.limit": "Hoy se han abierto demasiadas tiendas desde esta red. Inténtalo mañana o contáctanos.",
  "su.e.try_again": "Inténtalo de nuevo",
  "su.me_title": "Abre tu tienda en la plataforma, gratis",

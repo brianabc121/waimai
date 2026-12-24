@@ -127,9 +127,11 @@ const adjLabel = computed(() => {
   const a = adjust.value, x = adjTotals.value
   if (!a || !x) return t('ck.adj_none')
   const parts: string[] = []
-  if (a.percent_bp) parts.push(`${pctText(a.percent_bp)} −${m(x.staff_discount ?? 0)}`)
-  if (a.mode === 'round') parts.push(`${t('ck.round_off')} −${m(x.round_off ?? 0)}`)
-  if (a.mode === 'set_total') parts.push(a.amount === 0 ? t('ck.free') : `${t('ck.set_off')} −${m(x.round_off ?? 0)}`)
+  // of the bill as it is now, once it is known
+  const off = (v = 0) => repricing.value ? '…' : `−${m(v)}`
+  if (a.percent_bp) parts.push(`${pctText(a.percent_bp)} ${off(x.staff_discount)}`)
+  if (a.mode === 'round') parts.push(`${t('ck.round_off')} ${off(x.round_off)}`)
+  if (a.mode === 'set_total') parts.push(a.amount === 0 ? t('ck.free') : `${t('ck.set_off')} ${off(x.round_off)}`)
   return parts.join(' · ') + (a.reason ? ` · ${a.reason}` : '')
 })
 
@@ -299,12 +301,12 @@ const done = ref(false)
           <button type="button" class="btn small" data-testid="dd-reprice" @click="repreview">{{ t('retry') }}</button></div>
         <PayPicker v-model="choice" :options="payOpts" class="methods" />
         <template v-if="cashLike">
-          <div v-if="cashOff" class="kv cash-off" data-testid="dd-cash-off"><span>{{ cashOffLine(cashOff, currency) }}</span><b data-testid="dd-cash-due">{{ m(cashDue) }}</b></div>
-          <div class="recv"><span class="muted">{{ t('dd.received') }}</span><b data-testid="dd-received">{{ m(received) }}</b></div>
+          <div v-if="cashOff && !repricing" class="kv cash-off" data-testid="dd-cash-off"><span>{{ cashOffLine(cashOff, currency) }}</span><b data-testid="dd-cash-due">{{ m(cashDue) }}</b></div>
+          <div class="recv"><span class="muted">{{ t('dd.received') }}</span><b data-testid="dd-received">{{ repricing && !pay.digits ? '…' : m(received) }}</b></div>
           <div class="quick"><button :class="{ on: !pay.digits }" @click="pay.digits = ''">{{ t('dd.exact') }}</button>
             <button v-for="v in quick" :key="v" :class="{ on: pay.digits === String(v) }" data-testid="dd-quick" @click="pay.digits = String(v)">{{ m(v * 100) }}</button></div>
           <div class="dd-keys"><button v-for="k in ['1','2','3','4','5','6','7','8','9','00','0','⌫']" :key="k" @click="key(k)">{{ k }}</button></div>
-          <div class="chg"><span>{{ t('dd.change') }}</span><b :class="{ bad: change < 0 }" data-testid="dd-change">{{ change < 0 ? t('dd.short') : m(change) }}</b></div>
+          <div class="chg"><span>{{ t('dd.change') }}</span><b v-if="repricing">…</b><b v-else :class="{ bad: change < 0 }" data-testid="dd-change">{{ change < 0 ? t('dd.short') : m(change) }}</b></div>
         </template>
         <div class="pf">
           <div v-if="cooking" class="banner warn small">{{ t('dd.cooking_block', { n: cooking }) }}</div>
