@@ -1,0 +1,912 @@
+package app
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"math"
+	"net/http"
+	"regexp"
+	"slices"
+	"strings"
+	"time"
+	"unicode/utf8"
+
+	"github.com/jackc/pgx/v5"
+
+	"github.com/brianabc121/waimai/internal/media"
+	"github.com/brianabc121/waimai/internal/storage"
+)
+
+// The videos of posts, up to half an hour (docs/PLAZA_VIDEO_DESIGN.md). The
+// phone makes the video to one format and sends it a minute at a time,
+// straight to the object store; a phone that cannot sends the file as it is,
+// in slices. When every piece is there a job has them joined (or the file
+// converted), the model looks at a frame every ten seconds, and the posts
+// that waited for it go out. This file is the way of a video from the phone
+// to the store; videos_make.go is what the server does with it.
+
+const (
+	// videoSegSecs: a piece made on the phone is a minute
+	videoSegSecs = 60
+	// videoPartTTL: how long the address of a piece is good for
+	videoPartTTL = 15 * time.Minute
+	// videoTickets: pieces whose address is given out at once
+	videoTickets = 4
+	// videoPartTries: one piece is asked for this many times at most
+	videoPartTries = 20
+	// videoSendHours: the pieces wait this long for the rest (§6.4)
+	videoSendHours = 24
+	// VideoPlainSecs: the longest video of a store's post without an object
+	// store, sent through this server (Q13)
+	VideoPlainSecs = 60
+	// VideoPartMax is the largest piece
+	VideoPartMax = media.SegMaxBytes
+	videoAudio   = 160_000 // bits a second counted for the sound
+)
+
+// VideoRules are the platform's numbers of the videos (§11, §12).
+type VideoRules struct {
+	// Off: nobody sends a new one (the emergency switch)
+	Off     bool `json:"off"`
+	MaxMins int  `json:"max_mins"`
+	// the format (§5): the short side, frames and kilobits a second
+	Side int `json:"side"`
+	FPS  int `json:"fps"`
+	Kbps int `json:"kbps"`
+	// EverySecs: the model looks at a frame each this many seconds (Q7)
+	EverySecs int `json:"every_secs"`
+	// a store: videos a day, and minutes in all (Q11)
+	StoreCount int `json:"store_count"`
+	StoreMins  int `json:"store_mins"`
+	// what is sent a day, what is sent again too (§7.2): a person, everybody
+	PersonGB   int `json:"person_gb"`
+	PlatformGB int `json:"platform_gb"`
+	// RawGB: the largest file sent as it is (Q3)
+	RawGB int `json:"raw_gb"`
+}
+
+func defaultVideoRules() VideoRules {
+	return VideoRules{MaxMins: media.LongMaxSec / 60, Side: 720, FPS: 30, Kbps: 2000, EverySecs: 10, StoreCount: 5, StoreMins: 120,
+		PersonGB: 10, PlatformGB: 300, RawGB: media.LongRawMaxBytes >> 30}
+}
+
+func (r VideoRules) check() error {
+	in := func(v, lo, hi int) bool { return v >= lo && v <= hi }
+	switch {
+	case !in(r.MaxMins, 1, media.LongMaxSec/60):
+		return ErrValidation("a video is 1 to 30 minutes at most")
+	case !slices.Contains([]int{480, 540, 720}, r.Side):
+		return ErrValidation("the short side is 480, 540 or 720")
+	case !in(r.FPS, 24, 30):
+		return ErrValidation("24 to 30 frames a second")
+	case !in(r.Kbps, 500, 2500):
+		return ErrValidation("500 to 2500 kilobits a second")
+	case !in(r.EverySecs, 5, 60):
+		return ErrValidation("a frame every 5 to 60 seconds")
+	case !in(r.StoreCount, 0, 100) || !in(r.StoreMins, 0, 3000):
+		return ErrValidation("a store: 0 to 100 videos and 0 to 3000 minutes a day")
+	case !in(r.PersonGB, 1, 1000) || !in(r.PlatformGB, 1, 100000):
+		return ErrValidation("a person: 1 to 1000 GB a day; all: 1 to 100000 GB")
+	case !in(r.RawGB, 1, media.LongRawMaxBytes>>30):
+		return ErrValidation("a file sent as it is: 1 to 4 GB")
+	}
+	return nil
+}
+
+func readVideoRules(ctx context.Context, q Querier) (VideoRules, error) {
+	r := defaultVideoRules()
+	var raw []byte
+	err := q.QueryRow(ctx, `SELECT video_rules FROM community_settings`).Scan(&raw)
+	if isNoRows(err) {
+		return r, nil
+	}
+	if err != nil {
+		return r, err
+	}
+	// saved numbers over the defaults: one added later keeps its default
+	_ = json.Unmarshal(raw, &r)
+	return r, nil
+}
+
+// videoFormat is what a video is made to: the rules when it was begun, so
+// that a change meanwhile does not have it converted again.
+type videoFormat struct {
+	Side int `json:"side"`
+	FPS  int `json:"fps"`
+	Kbps int `json:"kbps"`
+}
+
+// VideoSource is the file picked, as the phone read it.
+type VideoSource struct {
+	Name  string  `json:"name,omitempty"`
+	Size  int64   `json:"size"`
+	Secs  float64 `json:"secs"`
+	W     int     `json:"w,omitempty"`
+	H     int     `json:"h,omitempty"`
+	Codec string  `json:"codec,omitempty"`
+	Audio string  `json:"audio,omitempty"`
+	FPS   float64 `json:"fps,omitempty"`
+	HDR   bool    `json:"hdr,omitempty"`
+	// Print tells the same file when it is picked again: its size and its
+	// first and last bytes, hashed on the phone
+	Print string `json:"print"`
+}
+
+// VideoIn begins a video.
+type VideoIn struct {
+	Route  string      `json:"route"` // local, copy, raw
+	Source VideoSource `json:"source"`
+	// the part of it to keep, in seconds
+	Start float64 `json:"start"`
+	End   float64 `json:"end"`
+	Parts int     `json:"parts"`
+	// Replace gives up the one still on its way
+	Replace bool `json:"replace"`
+}
+
+var videoPrintRe = regexp.MustCompile(`^[0-9a-f]{16,64}$`)
+
+func okSecs(v float64) bool { return !math.IsNaN(v) && v >= 0 && v <= 1e6 }
+
+// videoParts is how many pieces a video is sent in.
+func videoParts(route string, size int64, secs float64) int {
+	if route == "local" {
+		return max(1, int(math.Ceil(secs/videoSegSecs-0.001)))
+	}
+	return int((size + media.SliceBytes - 1) / media.SliceBytes)
+}
+
+func (in *VideoIn) clean(r VideoRules) error {
+	s := &in.Source
+	s.Name = firstRunes(strings.TrimSpace(s.Name), 120)
+	s.Codec, s.Audio = firstRunes(s.Codec, 40), firstRunes(s.Audio, 40)
+	if !videoPrintRe.MatchString(s.Print) || s.Size <= 0 || !okSecs(s.Secs) || s.Secs == 0 || !okSecs(s.FPS) || s.W < 0 || s.H < 0 ||
+		s.W > 1<<16 || s.H > 1<<16 || !okSecs(in.Start) || !okSecs(in.End) || in.End <= in.Start || in.End > s.Secs+1 {
+		return ErrValidation("say what the video is")
+	}
+	if !slices.Contains([]string{"local", "copy", "raw"}, in.Route) {
+		return ErrValidation("route: local, copy or raw")
+	}
+	if in.End-in.Start < 1 {
+		return Err(http.StatusUnprocessableEntity, "VIDEO_SHORT", "the video is too short")
+	}
+	if in.End-in.Start > float64(r.MaxMins*60)+1 {
+		e := Err(http.StatusUnprocessableEntity, "VIDEO_LONG", fmt.Sprintf("a video is at most %d minutes", r.MaxMins))
+		e.Details = map[string]any{"mins": r.MaxMins}
+		return e
+	}
+	if in.Route != "local" && s.Size > int64(r.RawGB)<<30 {
+		e := Err(http.StatusRequestEntityTooLarge, "VIDEO_BIG", fmt.Sprintf("a file sent as it is may be %d GB at most", r.RawGB))
+		e.Details = map[string]any{"gb": r.RawGB}
+		return e
+	}
+	if want := videoParts(in.Route, s.Size, in.End-in.Start); in.Parts != want {
+		return ErrValidation(fmt.Sprintf("the video is sent in %d pieces", want))
+	}
+	return nil
+}
+
+// video is a row of videos.
+type video struct {
+	id         int64
+	token      string
+	actorType  string
+	actorID    int64
+	branchID   int64
+	route      string
+	state      string
+	fault      string
+	source     VideoSource
+	start, end float64
+	secs       float64
+	parts      int
+	format     videoFormat
+	object     *string
+	size       int64
+	w, h       int
+	poster     *string
+	verdict    string
+	rule       int
+	reason     string
+	cleared    bool
+	createdAt  time.Time
+}
+
+const videoCols = `id, token, actor_type, actor_id, coalesce(branch_id, 0), route, state, error, source, trim_start, trim_end, secs, parts, format,
+	object, size, width, height, poster_object, ai_verdict, ai_rule, ai_reason, cleared_at IS NOT NULL, created_at`
+
+func scanVideo(row pgx.Row) (*video, error) {
+	var v video
+	var source, format []byte
+	err := row.Scan(&v.id, &v.token, &v.actorType, &v.actorID, &v.branchID, &v.route, &v.state, &v.fault, &source, &v.start, &v.end, &v.secs,
+		&v.parts, &format, &v.object, &v.size, &v.w, &v.h, &v.poster, &v.verdict, &v.rule, &v.reason, &v.cleared, &v.createdAt)
+	if isNoRows(err) {
+		return nil, errVideoNotFound
+	}
+	if err != nil {
+		return nil, err
+	}
+	_ = json.Unmarshal(source, &v.source)
+	_ = json.Unmarshal(format, &v.format)
+	return &v, nil
+}
+
+// raw: the pieces are slices of the file as it was.
+func (v *video) raw() bool { return v.route != "local" }
+
+func (v *video) partKey(n int) string { return fmt.Sprintf("%sv%s/%d", storage.TmpPrefix, v.token, n) }
+
+func (v *video) url() string { return videoPath + v.token }
+
+// held: the model did not let it out, and no person did yet.
+func (v *video) held() bool {
+	return v.state == "ready" && !v.cleared && v.verdict != "pass" && v.verdict != "off"
+}
+
+const videoPath = "/api/v1/videos/"
+
+var (
+	videoRe          = regexp.MustCompile(`^` + regexp.QuoteMeta(videoPath) + `([0-9a-f]{32})$`)
+	errVideoNotFound = Err(http.StatusNotFound, "VIDEO_NOT_FOUND", "no such video")
+	errVideoState    = Err(http.StatusConflict, "VIDEO_STATE", "this video is no longer being sent")
+)
+
+// VideoView is a video as the one who sends it sees it.
+type VideoView struct {
+	ID    int64  `json:"id"`
+	State string `json:"state"`
+	Error string `json:"error,omitempty"`
+	Route string `json:"route"`
+	// the pieces, and those here
+	Parts int   `json:"parts"`
+	Got   []int `json:"got"`
+	// Ahead: how many wait before it to be converted
+	Ahead int     `json:"ahead,omitempty"`
+	Start float64 `json:"start"`
+	End   float64 `json:"end"`
+	Secs  float64 `json:"secs"`
+	// Held: the platform looks at it before it goes out
+	Held   bool        `json:"held,omitempty"`
+	URL    string      `json:"url"`
+	Poster string      `json:"poster,omitempty"`
+	W      int         `json:"w,omitempty"`
+	H      int         `json:"h,omitempty"`
+	Size   int64       `json:"size,omitempty"`
+	Source VideoSource `json:"source"`
+	// Mine: the reader sends it, and may go on with it
+	Mine bool      `json:"mine"`
+	At   time.Time `json:"at"`
+}
+
+func (a *App) videoView(ctx context.Context, q Querier, v *video, actor UploadActor) (*VideoView, error) {
+	out := &VideoView{ID: v.id, State: v.state, Error: v.fault, Route: v.route, Parts: v.parts, Got: []int{}, Start: v.start, End: v.end,
+		Secs: v.secs, Held: v.held(), URL: v.url(), W: v.w, H: v.h, Size: v.size, Source: v.source, At: v.createdAt,
+		Mine: v.actorType == actor.Type && v.actorID == actor.ID}
+	if v.poster != nil {
+		out.Poster = v.url() + "/poster"
+	}
+	switch v.state {
+	case "uploading":
+		if err := rowsEach(ctx, q, `SELECT n FROM video_parts WHERE video_id=$1 AND done_at IS NOT NULL ORDER BY n`, []any{v.id}, func(r pgx.Rows) error {
+			var n int
+			err := r.Scan(&n)
+			out.Got = append(out.Got, n)
+			return err
+		}); err != nil {
+			return nil, err
+		}
+	case "rendering":
+		if err := q.QueryRow(ctx, `SELECT count(*) FROM jobs j WHERE j.status='pending' AND j.kind = ANY($2) AND j.id <
+			(SELECT max(id) FROM jobs WHERE kind='video_render' AND status='pending' AND (payload->>'video')::bigint = $1)`, v.id, mediaJobs).
+			Scan(&out.Ahead); err != nil {
+			return nil, err
+		}
+	}
+	return out, nil
+}
+
+// VideoRoom is what a store may send, for the page that picks a video.
+type VideoRoom struct {
+	// On: there is an object store, so half an hour may be sent; without
+	// one PlainSecs is the longest (Q13)
+	On        bool `json:"on"`
+	PlainSecs int  `json:"plain_secs"`
+	// Off: the platform stopped new videos for now
+	Off      bool  `json:"off"`
+	MaxSecs  int   `json:"max_secs"`
+	Side     int   `json:"side"`
+	FPS      int   `json:"fps"`
+	Kbps     int   `json:"kbps"`
+	RawBytes int64 `json:"raw_bytes"`
+	SegSecs  int   `json:"seg_secs"`
+	SegBytes int64 `json:"seg_bytes"`
+	// SliceBytes: a file sent as it is goes in pieces of this size
+	SliceBytes int64 `json:"slice_bytes"`
+	// what is left of the day
+	Day      int `json:"day"`
+	LeftDay  int `json:"left_day"`
+	DaySecs  int `json:"day_secs"`
+	LeftSecs int `json:"left_secs"`
+	// Open: the one this person has on its way
+	Open *VideoView `json:"open,omitempty"`
+}
+
+// storeVideosToday counts a store's videos of the last 24 hours, those
+// given up or lost left out.
+func storeVideosToday(ctx context.Context, q Querier, branchID int64) (n int, secs float64, err error) {
+	err = q.QueryRow(ctx, `SELECT count(*), coalesce(sum(secs), 0) FROM videos WHERE branch_id=$1 AND actor_type='staff'
+		AND state <> 'failed' AND created_at > now() - interval '1 day'`, branchID).Scan(&n, &secs)
+	return
+}
+
+// StoreVideoRoom answers what a store may send now, and the video this
+// person left half sent.
+func (a *App) StoreVideoRoom(ctx context.Context, branchID int64, actor UploadActor) (*VideoRoom, error) {
+	r, err := readVideoRules(ctx, a.DB)
+	if err != nil {
+		return nil, err
+	}
+	n, secs, err := storeVideosToday(ctx, a.DB, branchID)
+	if err != nil {
+		return nil, err
+	}
+	out := &VideoRoom{On: a.uploadStore() != nil, PlainSecs: VideoPlainSecs, Off: r.Off, MaxSecs: r.MaxMins * 60, Side: r.Side, FPS: r.FPS,
+		Kbps: r.Kbps, RawBytes: int64(r.RawGB) << 30, SegSecs: videoSegSecs, SegBytes: media.SegMaxBytes, SliceBytes: media.SliceBytes,
+		Day: r.StoreCount, LeftDay: max(0, r.StoreCount-n), DaySecs: r.StoreMins * 60, LeftSecs: max(0, r.StoreMins*60-int(math.Ceil(secs)))}
+	v, err := scanVideo(a.DB.QueryRow(ctx, `SELECT `+videoCols+` FROM videos WHERE actor_type=$1 AND actor_id=$2 AND branch_id=$3
+		AND state='uploading' AND created_at > now() - make_interval(hours => $4)`, actor.Type, actor.ID, branchID, videoSendHours))
+	if err == errVideoNotFound {
+		return out, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	out.Open, err = a.videoView(ctx, a.DB, v, actor)
+	return out, err
+}
+
+func errVideoDay(what string, limit int) *Error {
+	e := Err(http.StatusTooManyRequests, "VIDEO_DAY", "no more videos today")
+	e.Details = map[string]any{"what": what, "limit": limit}
+	return e
+}
+
+// BeginStoreVideo writes a store's video down before its first piece is
+// sent. The same file picked again answers the one half sent, to go on with.
+func (a *App) BeginStoreVideo(ctx context.Context, branchID int64, actor UploadActor, in VideoIn) (*VideoView, error) {
+	rules, err := readVideoRules(ctx, a.DB)
+	if err != nil {
+		return nil, err
+	}
+	if rules.Off {
+		return nil, Err(http.StatusForbidden, "VIDEO_OFF", "the platform takes no new videos for now")
+	}
+	if a.uploadStore() == nil {
+		return nil, Err(http.StatusConflict, "VIDEO_NO_STORE", "long videos need the platform's file storage set up")
+	}
+	if err := in.clean(rules); err != nil {
+		return nil, err
+	}
+	var v, dropped *video
+	busy := false
+	err = a.inTx(ctx, func(tx pgx.Tx) error {
+		v, dropped, busy = nil, nil, false
+		tag, err := tx.Exec(ctx, `SELECT 1 FROM branches WHERE id=$1 AND deleted_at IS NULL FOR UPDATE`, branchID)
+		if err != nil {
+			return err
+		}
+		if tag.RowsAffected() == 0 {
+			return ErrNotFound
+		}
+		if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtext('video:' || $1::text || ':' || ($2::bigint)::text))`, actor.Type, actor.ID); err != nil {
+			return err
+		}
+		open, err := scanVideo(tx.QueryRow(ctx, `SELECT `+videoCols+` FROM videos WHERE actor_type=$1 AND actor_id=$2 AND state='uploading' FOR UPDATE`,
+			actor.Type, actor.ID))
+		if err != nil && err != errVideoNotFound {
+			return err
+		}
+		if open != nil {
+			old := time.Since(open.createdAt) > videoSendHours*time.Hour
+			same := open.branchID == branchID && open.source.Print == in.Source.Print && open.source.Size == in.Source.Size &&
+				math.Abs(open.start-in.Start) < 0.05 && math.Abs(open.end-in.End) < 0.05
+			switch {
+			case old:
+				if err := failVideo(ctx, tx, open.id, "expired", ""); err != nil {
+					return err
+				}
+			case same && !in.Replace:
+				v = open
+				return nil
+			case !in.Replace:
+				v, busy = open, true
+				return nil
+			default:
+				if err := failVideo(ctx, tx, open.id, "cancelled", ""); err != nil {
+					return err
+				}
+				dropped = open
+			}
+		}
+		n, secs, err := storeVideosToday(ctx, tx, branchID)
+		if err != nil {
+			return err
+		}
+		long := in.End - in.Start
+		if n >= rules.StoreCount {
+			return errVideoDay("count", rules.StoreCount)
+		}
+		if secs+long > float64(rules.StoreMins*60)+1 {
+			return errVideoDay("mins", rules.StoreMins)
+		}
+		// a new store keeps at most its total (docs/MERCHANT_SIGNUP_DESIGN.md §8.2)
+		if err := checkNewStoreUpload(ctx, tx, branchID, int64(long*float64(rules.Kbps*1000+videoAudio)/8)); err != nil {
+			return err
+		}
+		source, _ := json.Marshal(in.Source)
+		format, _ := json.Marshal(videoFormat{rules.Side, rules.FPS, rules.Kbps})
+		v, err = scanVideo(tx.QueryRow(ctx, `INSERT INTO videos (token, actor_type, actor_id, branch_id, route, source, trim_start, trim_end, secs, parts, format)
+			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING `+videoCols,
+			newUploadToken(), actor.Type, actor.ID, branchID, in.Route, source, in.Start, in.End, long, in.Parts, format))
+		return err
+	})
+	if err != nil {
+		return nil, err
+	}
+	if dropped != nil {
+		a.dropVideoParts(ctx, dropped)
+	}
+	out, err := a.videoView(ctx, a.DB, v, actor)
+	if err != nil {
+		return nil, err
+	}
+	if busy {
+		e := Err(http.StatusConflict, "VIDEO_BUSY", "another video is still being sent")
+		e.Details = map[string]any{"open": out}
+		return nil, e
+	}
+	return out, nil
+}
+
+// sendingVideo finds the video a person sends, still being sent.
+func (a *App) sendingVideo(ctx context.Context, q Querier, actor UploadActor, id int64, lock string) (*video, error) {
+	v, err := scanVideo(q.QueryRow(ctx, `SELECT `+videoCols+` FROM videos WHERE id=$1 AND actor_type=$2 AND actor_id=$3
+		AND ($4::bigint = 0 OR branch_id = $4)`+lock, id, actor.Type, actor.ID, actor.Branch))
+	if err != nil {
+		return nil, err
+	}
+	if v.state != "uploading" {
+		return v, errVideoState
+	}
+	return v, nil
+}
+
+// VideoPart is a piece the phone is about to send.
+type VideoPart struct {
+	N    int   `json:"n"`
+	Size int64 `json:"size"`
+}
+
+// VideoTicket is where a piece goes: PUT to URL with Headers (direct), or to
+// this server (proxy); Done: it is here already.
+type VideoTicket struct {
+	N    int  `json:"n"`
+	Done bool `json:"done,omitempty"`
+	UploadTicket
+}
+
+// partOK checks a piece's number and size.
+func (v *video) partOK(p VideoPart) error {
+	if p.N < 1 || p.N > v.parts || p.Size <= 0 {
+		return ErrValidation("no such piece of the video")
+	}
+	if !v.raw() {
+		if p.Size > media.SegMaxBytes {
+			return Err(http.StatusRequestEntityTooLarge, "FILE_TOO_LARGE", "a piece of the video is too large")
+		}
+		return nil
+	}
+	want := int64(media.SliceBytes)
+	if p.N == v.parts {
+		want = v.source.Size - int64(v.parts-1)*media.SliceBytes
+	}
+	if p.Size != want {
+		return ErrValidation("a piece of the video has the wrong size")
+	}
+	return nil
+}
+
+// takePart writes down that a piece is on its way; done says it is here
+// already. What is sent a day is counted here, a piece sent again too (§7.2).
+func (a *App) takePart(ctx context.Context, actor UploadActor, id int64, parts []VideoPart) (v *video, done map[int]bool, err error) {
+	rules, err := readVideoRules(ctx, a.DB)
+	if err != nil {
+		return nil, nil, err
+	}
+	err = a.inTx(ctx, func(tx pgx.Tx) error {
+		done = map[int]bool{}
+		if v, err = a.sendingVideo(ctx, tx, actor, id, " FOR UPDATE"); err != nil {
+			return err
+		}
+		var bytes int64
+		for _, p := range parts {
+			if err := v.partOK(p); err != nil {
+				return err
+			}
+			var tries int
+			var here bool
+			err := tx.QueryRow(ctx, `INSERT INTO video_parts AS p (video_id, n, size) VALUES ($1,$2,$3)
+				ON CONFLICT (video_id, n) DO UPDATE SET size = CASE WHEN p.done_at IS NULL THEN EXCLUDED.size ELSE p.size END,
+					tries = p.tries + CASE WHEN p.done_at IS NULL THEN 1 ELSE 0 END
+				RETURNING tries, done_at IS NOT NULL`, v.id, p.N, p.Size).Scan(&tries, &here)
+			if err != nil {
+				return err
+			}
+			if tries > videoPartTries {
+				return errUploadLimit
+			}
+			if here {
+				done[p.N] = true
+				continue
+			}
+			bytes += p.Size
+		}
+		var mine, all int64
+		if err := tx.QueryRow(ctx, `SELECT coalesce(sum(sent_bytes) FILTER (WHERE actor_type=$1 AND actor_id=$2), 0)::bigint, coalesce(sum(sent_bytes), 0)::bigint
+			FROM videos WHERE created_at > now() - interval '1 day'`, v.actorType, v.actorID).Scan(&mine, &all); err != nil {
+			return err
+		}
+		if bytes > 0 && mine+bytes > int64(rules.PersonGB)<<30 {
+			return errVideoDay("bytes", rules.PersonGB)
+		}
+		if bytes > 0 && all+bytes > int64(rules.PlatformGB)<<30 {
+			return errVideoDay("all", rules.PlatformGB)
+		}
+		_, err := tx.Exec(ctx, `UPDATE videos SET sent_bytes = sent_bytes + $2, touched_at = now() WHERE id=$1`, v.id, bytes)
+		return err
+	})
+	return v, done, err
+}
+
+// videoPartMime is what a piece is sent as: nothing in tmp/ is ever served.
+const videoPartMime = "application/octet-stream"
+
+// VideoParts gives out where the next pieces go, a few at a time.
+func (a *App) VideoParts(ctx context.Context, actor UploadActor, id int64, parts []VideoPart) ([]VideoTicket, error) {
+	if len(parts) == 0 || len(parts) > videoTickets {
+		return nil, ErrValidation(fmt.Sprintf("ask for 1 to %d pieces", videoTickets))
+	}
+	store := a.objects()
+	if store == nil {
+		return nil, ErrNotFound
+	}
+	v, done, err := a.takePart(ctx, actor, id, parts)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]VideoTicket, 0, len(parts))
+	for _, p := range parts {
+		t := VideoTicket{N: p.N}
+		switch {
+		case done[p.N]:
+			t.Done = true
+		case !a.uploadDirect():
+			t.Mode = "proxy"
+		default:
+			t.Mode, t.ExpiresIn = "direct", int(videoPartTTL.Seconds())
+			if t.URL, t.Headers, err = store.PresignPut(ctx, storage.Private, v.partKey(p.N), videoPartMime, p.Size, videoPartTTL); err != nil {
+				return nil, wrap("presign piece", err)
+			}
+		}
+		out = append(out, t)
+	}
+	return out, nil
+}
+
+// VideoPartDone is called when the phone has sent a piece to the store.
+func (a *App) VideoPartDone(ctx context.Context, actor UploadActor, id int64, n int) error {
+	store := a.objects()
+	if store == nil {
+		return ErrNotFound
+	}
+	v, err := a.sendingVideo(ctx, a.DB, actor, id, "")
+	if err != nil {
+		return err
+	}
+	var size int64
+	err = a.DB.QueryRow(ctx, `SELECT size FROM video_parts WHERE video_id=$1 AND n=$2`, id, n).Scan(&size)
+	if isNoRows(err) {
+		return errVideoNotFound
+	}
+	if err != nil {
+		return err
+	}
+	info, err := store.Head(ctx, storage.Private, v.partKey(n))
+	if errors.Is(err, storage.ErrNotFound) || (err == nil && info.Size != size) {
+		return Err(http.StatusConflict, "UPLOAD_MISSING", "the piece has not arrived yet")
+	}
+	if err != nil {
+		return wrap("look at piece", err)
+	}
+	return a.partHere(ctx, id, n)
+}
+
+func (a *App) partHere(ctx context.Context, id int64, n int) error {
+	return a.inTx(ctx, func(tx pgx.Tx) error {
+		if _, err := tx.Exec(ctx, `UPDATE videos SET touched_at = now() WHERE id=$1`, id); err != nil {
+			return err
+		}
+		_, err := tx.Exec(ctx, `UPDATE video_parts SET done_at = coalesce(done_at, now()) WHERE video_id=$1 AND n=$2`, id, n)
+		return err
+	})
+}
+
+// PutVideoPart takes a piece through this server, for a phone that cannot
+// reach the store.
+func (a *App) PutVideoPart(ctx context.Context, actor UploadActor, id int64, p VideoPart, body io.Reader) error {
+	store := a.objects()
+	if store == nil {
+		return ErrNotFound
+	}
+	v, done, err := a.takePart(ctx, actor, id, []VideoPart{p})
+	if err != nil || done[p.N] {
+		return err
+	}
+	if err := store.PutReader(ctx, storage.Private, v.partKey(p.N), videoPartMime, "", io.LimitReader(body, p.Size), p.Size); err != nil {
+		return wrap("store piece", err)
+	}
+	return a.partHere(ctx, id, p.N)
+}
+
+// VideoSent is what the phone says once every piece is sent: how it went.
+type VideoSent struct {
+	Client json.RawMessage `json:"client"`
+}
+
+// FinishVideo hands the pieces over to be put together. Calling it again
+// answers how far it is.
+func (a *App) FinishVideo(ctx context.Context, actor UploadActor, id int64, in VideoSent) (*VideoView, error) {
+	client := []byte("{}")
+	if len(in.Client) > 0 && len(in.Client) <= 4096 && in.Client[0] == '{' && json.Valid(in.Client) && !strings.Contains(string(in.Client), `\u0000`) {
+		client = in.Client
+	}
+	err := a.inTx(ctx, func(tx pgx.Tx) error {
+		v, err := a.sendingVideo(ctx, tx, actor, id, " FOR UPDATE")
+		if err == errVideoState && v.state != "failed" {
+			return nil // handed over already
+		}
+		if err != nil {
+			return err
+		}
+		missing := []int{}
+		if err := rowsEach(ctx, tx, `SELECT g FROM generate_series(1, $2::int) g WHERE NOT EXISTS (SELECT 1 FROM video_parts
+			WHERE video_id=$1 AND n = g AND done_at IS NOT NULL) ORDER BY g`, []any{id, v.parts}, func(r pgx.Rows) error {
+			var n int
+			err := r.Scan(&n)
+			missing = append(missing, n)
+			return err
+		}); err != nil {
+			return err
+		}
+		if len(missing) > 0 {
+			e := Err(http.StatusConflict, "VIDEO_MISSING", "some pieces of the video are not here")
+			e.Details = map[string]any{"missing": missing}
+			return e
+		}
+		// a file the phone could not make is converted straight away; one to
+		// the format as it is, or made on the phone, is joined first
+		state, job := "joining", "video_join"
+		if v.route == "raw" {
+			state, job = "rendering", "video_render"
+		}
+		if _, err := tx.Exec(ctx, `UPDATE videos SET state=$2, client=$3, sent_at=now(), touched_at=now() WHERE id=$1`, id, state, client); err != nil {
+			return err
+		}
+		return enqueue(ctx, tx, job, videoJob{Video: id})
+	})
+	if err != nil {
+		return nil, err
+	}
+	return a.Video(ctx, actor, id)
+}
+
+// VideoToRaw goes over to sending the file as it is, for a phone that could
+// not make it after all: the same video, so the post that waits for it does
+// not change; its pieces start again.
+func (a *App) VideoToRaw(ctx context.Context, actor UploadActor, id int64) (*VideoView, error) {
+	rules, err := readVideoRules(ctx, a.DB)
+	if err != nil {
+		return nil, err
+	}
+	var old *video
+	if err := a.inTx(ctx, func(tx pgx.Tx) error {
+		v, err := a.sendingVideo(ctx, tx, actor, id, " FOR UPDATE")
+		if err != nil {
+			return err
+		}
+		if v.raw() {
+			return nil
+		}
+		in := VideoIn{Route: "raw", Source: v.source, Start: v.start, End: v.end, Parts: videoParts("raw", v.source.Size, 0)}
+		if err := in.clean(rules); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `DELETE FROM video_parts WHERE video_id=$1`, id); err != nil {
+			return err
+		}
+		old = v
+		_, err = tx.Exec(ctx, `UPDATE videos SET route='raw', parts=$2, touched_at=now() WHERE id=$1`, id, in.Parts)
+		return err
+	}); err != nil {
+		return nil, err
+	}
+	if old != nil {
+		a.dropVideoParts(ctx, old)
+	}
+	return a.Video(ctx, actor, id)
+}
+
+// Video answers how far a video is, to those of its store.
+func (a *App) Video(ctx context.Context, actor UploadActor, id int64) (*VideoView, error) {
+	v, err := scanVideo(a.DB.QueryRow(ctx, `SELECT `+videoCols+` FROM videos WHERE id=$1 AND CASE WHEN $4::bigint <> 0 THEN branch_id = $4
+		ELSE actor_type=$2 AND actor_id=$3 END`, id, actor.Type, actor.ID, actor.Branch))
+	if err != nil {
+		return nil, err
+	}
+	return a.videoView(ctx, a.DB, v, actor)
+}
+
+// CancelVideo gives up a video that is not made yet.
+func (a *App) CancelVideo(ctx context.Context, actor UploadActor, id int64) error {
+	var v *video
+	err := a.inTx(ctx, func(tx pgx.Tx) error {
+		var err error
+		if v, err = a.sendingVideo(ctx, tx, actor, id, " FOR UPDATE"); err != nil && err != errVideoState {
+			return err
+		}
+		return failVideo(ctx, tx, id, "cancelled", "")
+	})
+	if err == nil {
+		a.dropVideoParts(ctx, v)
+	}
+	return err
+}
+
+// dropVideoParts deletes a video's pieces; what is left behind the store's
+// own rule removes within a day or two.
+func (a *App) dropVideoParts(ctx context.Context, v *video) {
+	store := a.objects()
+	if store == nil {
+		return
+	}
+	for n := 1; n <= v.parts; n++ {
+		if store.Delete(ctx, storage.Private, v.partKey(n)) != nil {
+			return
+		}
+	}
+}
+
+// ---- watching it ----
+
+// VideoLocation answers where a finished video, or its cover, is read from.
+func (a *App) VideoLocation(ctx context.Context, token string, poster bool) (string, error) {
+	store := a.objects()
+	if store == nil {
+		return "", errVideoNotFound
+	}
+	var key string
+	err := a.DB.QueryRow(ctx, `SELECT u.key FROM videos v JOIN uploads u ON u.token = CASE WHEN $2 THEN v.poster_object ELSE v.object END
+		WHERE v.token=$1 AND u.state='ready' AND u.bucket='public'`, token, poster).Scan(&key)
+	if isNoRows(err) {
+		return "", errVideoNotFound
+	}
+	if err != nil {
+		return "", err
+	}
+	return store.PublicURL(key), nil
+}
+
+// ---- the platform ----
+
+// VideoRow is a video as the platform's page lists it: which way it went,
+// how long each step took, what went wrong (§12).
+type VideoRow struct {
+	ID       int64           `json:"id"`
+	Store    string          `json:"store"`
+	Route    string          `json:"route"`
+	State    string          `json:"state"`
+	Error    string          `json:"error,omitempty"`
+	Detail   string          `json:"detail,omitempty"`
+	Secs     float64         `json:"secs"`
+	Source   VideoSource     `json:"source"`
+	Size     int64           `json:"size"`
+	Rendered bool            `json:"rendered"`
+	Verdict  string          `json:"verdict"`
+	Reason   string          `json:"reason,omitempty"`
+	Client   json.RawMessage `json:"client"`
+	At       time.Time       `json:"at"`
+	SentAt   *time.Time      `json:"sent_at,omitempty"`
+	MadeAt   *time.Time      `json:"made_at,omitempty"`
+	ReadyAt  *time.Time      `json:"ready_at,omitempty"`
+}
+
+// VideoRulesPage is what the platform's page of the videos shows.
+type VideoRulesPage struct {
+	Rules    VideoRules `json:"rules"`
+	Defaults VideoRules `json:"defaults"`
+	// On: there is an object store, without which stores send a minute at most
+	On bool `json:"on"`
+	// SentToday: bytes sent in the last 24 hours, by everybody
+	SentToday int64      `json:"sent_today"`
+	Latest    []VideoRow `json:"latest"`
+}
+
+// VideoRulesOf answers the numbers and the latest videos.
+func (a *App) VideoRulesOf(ctx context.Context) (*VideoRulesPage, error) {
+	r, err := readVideoRules(ctx, a.DB)
+	if err != nil {
+		return nil, err
+	}
+	out := &VideoRulesPage{Rules: r, Defaults: defaultVideoRules(), On: a.uploadStore() != nil, Latest: []VideoRow{}}
+	if err := a.DB.QueryRow(ctx, `SELECT coalesce(sum(sent_bytes), 0)::bigint FROM videos WHERE created_at > now() - interval '1 day'`).Scan(&out.SentToday); err != nil {
+		return nil, err
+	}
+	err = rowsEach(ctx, a.DB, `SELECT v.id, coalesce(b.name, ''), v.route, v.state, v.error, v.detail, v.secs, v.source, v.size, v.rendered, v.ai_verdict,
+			v.ai_reason, v.client, v.created_at, v.sent_at, v.made_at, v.ready_at
+		FROM videos v LEFT JOIN branches b ON b.id = v.branch_id ORDER BY v.id DESC LIMIT 50`, nil, func(r pgx.Rows) error {
+		var v VideoRow
+		var source []byte
+		if err := r.Scan(&v.ID, &v.Store, &v.Route, &v.State, &v.Error, &v.Detail, &v.Secs, &source, &v.Size, &v.Rendered, &v.Verdict,
+			&v.Reason, &v.Client, &v.At, &v.SentAt, &v.MadeAt, &v.ReadyAt); err != nil {
+			return err
+		}
+		_ = json.Unmarshal(source, &v.Source)
+		out.Latest = append(out.Latest, v)
+		return nil
+	})
+	return out, err
+}
+
+// SaveVideoRules changes the numbers; a video begun before keeps its format.
+func (a *App) SaveVideoRules(ctx context.Context, actor AdminActor, r VideoRules) (VideoRules, error) {
+	if err := r.check(); err != nil {
+		return r, err
+	}
+	err := a.inTx(ctx, func(tx pgx.Tx) error {
+		if err := lockCommunity(ctx, tx); err != nil {
+			return err
+		}
+		old, err := readVideoRules(ctx, tx)
+		if err != nil {
+			return err
+		}
+		b, _ := json.Marshal(r)
+		if _, err := tx.Exec(ctx, `INSERT INTO community_settings (id, video_rules) VALUES (true, $1)
+			ON CONFLICT (id) DO UPDATE SET video_rules=$1`, b); err != nil {
+			return err
+		}
+		return adminAudit(ctx, tx, actor, "community.video_rules", "community_settings", 0, map[string]any{"from": old, "rules": r})
+	})
+	return r, err
+}
+
+// videoClock is a second of a video as people say it: 8:20, 1:02:05.
+func videoClock(secs float64) string {
+	s := int(math.Max(0, math.Round(secs)))
+	if s >= 3600 {
+		return fmt.Sprintf("%d:%02d:%02d", s/3600, s/60%60, s%60)
+	}
+	return fmt.Sprintf("%d:%02d", s/60, s%60)
+}
+
+// postQuote names a store's post in a message to it.
+func postQuote(body string) string {
+	body = strings.Join(strings.Fields(body), " ")
+	if utf8.RuneCountInString(body) == 0 {
+		return "（只有视频，没有文字）"
+	}
+	return "“" + cutText(body, 40) + "”"
+}

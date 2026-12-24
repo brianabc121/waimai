@@ -330,6 +330,20 @@ func (a *App) aiReview(ctx context.Context, r CommunityRules, t *modTarget) aiVe
 			if m.Poster == "" {
 				continue
 			}
+			// a long video's frames were looked at when it was made
+			// (runVideoCheck): here only its cover, the store's own picture too
+			if m.Video != 0 {
+				if b := a.postVideoCover(ctx, m); len(b) > 0 {
+					parts = append(parts, aiPart{Data: b, MediaType: jpegOnly})
+					pics++
+				}
+				continue
+			}
+			if sheets := a.shortVideoSheets(ctx, m); len(sheets) > 0 {
+				parts = append(parts, sheets...)
+				pics++
+				continue
+			}
 			var data []byte
 			var object *string
 			token := strings.TrimPrefix(m.URL, "/api/v1/media/")
@@ -483,6 +497,26 @@ func (a *App) contentOut(ctx context.Context, tx pgx.Tx, t *modTarget) error {
 	}
 	if t.Kind == "group" && t.Own {
 		return a.setOwnGroupStatus(ctx, tx, t, "published")
+	}
+	// a store's post held for its video: it goes out as one whose time came,
+	// not looked at again
+	if t.Kind == "post" && t.Author == "brand" && t.Status == "scheduled" {
+		// given a later time while the platform looked: it goes out then
+		_, err := tx.Exec(ctx, `UPDATE videos SET cleared_at = coalesce(cleared_at, now())
+			WHERE id IN (SELECT (media->0->>'video')::bigint FROM posts WHERE id=$1)`, t.ID)
+		return err
+	}
+	if t.Kind == "post" && t.Author == "brand" && t.Status == "pending" {
+		rules, err := a.communityRules(ctx)
+		if err != nil {
+			return err
+		}
+		p, err := scanDuePost(tx.QueryRow(ctx, `SELECT `+duePostCols+` FROM posts WHERE id=$1 FOR UPDATE`, t.ID))
+		if err != nil {
+			return err
+		}
+		t.Status, err = a.storePostOut(ctx, tx, rules, p, true)
+		return err
 	}
 	if err := setTargetStatus(ctx, tx, t, "published"); err != nil {
 		return err
@@ -2503,16 +2537,15 @@ func (a *App) PublishDuePosts(ctx context.Context) (int, error) {
 		done := false
 		var id int64
 		err := a.inTx(ctx, func(tx pgx.Tx) error {
-			var branchID, brandID int64
-			var body, plaza string
-			var pinned bool
-			err := tx.QueryRow(ctx, `SELECT id, branch_id, brand_id, body, pinned_at IS NOT NULL, plaza FROM posts
-				WHERE status='scheduled' AND publish_at <= now() AND NOT (id = ANY($1))
+			p, err := scanDuePost(tx.QueryRow(ctx, `SELECT `+duePostCols+` FROM posts
+				WHERE (status='scheduled' AND publish_at <= now()
+						-- or its video is made and looked at (docs/PLAZA_VIDEO_DESIGN.md §6.5)
+						OR status='preparing' AND EXISTS (SELECT 1 FROM videos v WHERE v.id = (posts.media->0->>'video')::bigint AND v.state='ready'))
+					AND NOT (id = ANY($1))
 					-- a merchant that can only look for what it owes the platform
 					-- publishes when it works again (docs/PLATFORM_FEE_DESIGN.md §4.9)
 					AND fee_locked((SELECT b.merchant_id FROM branches b WHERE b.id = posts.branch_id)) IS NULL
-				ORDER BY publish_at LIMIT 1 FOR UPDATE SKIP LOCKED`, failed).
-				Scan(&id, &branchID, &brandID, &body, &pinned, &plaza)
+				ORDER BY publish_at LIMIT 1 FOR UPDATE SKIP LOCKED`, failed))
 			if isNoRows(err) {
 				done = true
 				return nil
@@ -2520,33 +2553,9 @@ func (a *App) PublishDuePosts(ctx context.Context) (int, error) {
 			if err != nil {
 				return err
 			}
-			if pinned {
-				if _, err := tx.Exec(ctx, `UPDATE posts SET pinned_at=NULL WHERE brand_id=$1 AND id<>$2 AND pinned_at IS NOT NULL`, brandID, id); err != nil {
-					return err
-				}
-			}
-			if _, err := tx.Exec(ctx, `UPDATE posts SET status='published', pinned_at = CASE WHEN pinned_at IS NOT NULL THEN now() END WHERE id=$1`, id); err != nil {
-				return err
-			}
-			chk, err := a.checkText(ctx, body, true)
-			if err != nil {
-				return err
-			}
-			if err := a.afterStorePost(ctx, tx, rules, id, branchID, chk); err != nil {
-				return err
-			}
-			// a group's own post says so in its groups now (PROFILE_MOMENTS_DESIGN §7.4)
-			if err := a.pingPostGroups(ctx, tx, id); err != nil {
-				return err
-			}
-			if plaza != "ask" {
-				return nil
-			}
-			// the store's posts of the day are decided one at a time
-			if _, err := tx.Exec(ctx, `SELECT 1 FROM branches WHERE id=$1 FOR UPDATE`, branchID); err != nil {
-				return err
-			}
-			return a.storeToPlaza(ctx, tx, rules, id, branchID)
+			id = p.id
+			_, err = a.storePostOut(ctx, tx, rules, p, false)
+			return err
 		})
 		switch {
 		case done:

@@ -843,6 +843,8 @@ func (v *LongVideo) pictures(ctx context.Context, dir string, c *clip, every flo
 	}
 	// a short one is looked at more closely: a sheet of it at least
 	every = math.Min(every, math.Max(1, c.v.secs/sheetFrames))
+	// and a long one no closer than the sheets reach to its end
+	every = math.Max(every, c.v.secs/(sheetFrames*longSheetsMax-sheetFrames))
 	v.Cols, v.Rows, v.CellW, v.CellH = 4, 3, 320, 180
 	if c.v.h > c.v.w {
 		v.Cols, v.Rows, v.CellW, v.CellH = 6, 2, 180, 320

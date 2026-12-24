@@ -121,7 +121,12 @@ var uploadKinds = map[string]uploadKind{
 	"training_image": {storage.Private, TrainingImageMax, []string{"image/jpeg", "image/png", "image/webp", "image/gif"}, photoTTL, []string{"staff"}, true},
 	"training_video": {storage.Private, media.TrainingVideoMaxBytes, []string{"video/mp4", "video/webm", "video/quicktime"}, time.Hour, []string{"staff"}, true},
 	"training_doc":   {storage.Private, media.TrainingPDFMaxBytes, []string{"application/pdf"}, 30 * time.Minute, []string{"staff"}, true},
-	"training_out":   {storage.Private, 1 << 30, []string{"video/mp4", jpegOnly}, photoTTL, nil, false},
+	// a post's video as this server made it (videos_make.go), its cover, and
+	// the sheets of frames the platform looks at: put by this server only
+	"video":        {storage.Public, 2 << 30, []string{"video/mp4"}, photoTTL, nil, false},
+	"video_poster": {storage.Public, 2 << 20, []string{jpegOnly}, photoTTL, nil, false},
+	"video_sheet":  {storage.Private, 2 << 20, []string{jpegOnly}, photoTTL, nil, false},
+	"training_out": {storage.Private, 1 << 30, []string{"video/mp4", jpegOnly}, photoTTL, nil, false},
 }
 
 // maxOf is the largest file of a type the kind takes.
@@ -731,6 +736,9 @@ var objectRefs = [][2]string{
 	{"staff_action_files", "object"},
 	{"fee_files", "object"},
 	{"store_pay_files", "object"},
+	{"videos", "object"},
+	{"videos", "poster_object"},
+	{"video_sheets", "object"},
 }
 
 // imageRefs lists every column that can hold the address of an uploaded
