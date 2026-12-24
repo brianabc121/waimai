@@ -2,6 +2,7 @@ package app_test
 
 import (
 	"context"
+	"sync"
 	"testing"
 
 	"github.com/brianabc121/waimai/internal/app"
@@ -101,6 +102,62 @@ func TestRequiredCategory(t *testing.T) {
 	in.Items = in.Items[:1]
 	_, err = a.CreateQuote(ctx, s.slug, in, "")
 	wantCode(t, err, "REQUIRED_MISSING")
+}
+
+// The sales on the store's page are up to five minutes old, whoever opens it;
+// what is left and what is sold out are not (docs/PERFORMANCE_DESIGN.md P7).
+func TestSalesKept(t *testing.T) {
+	s := newStore(t, false)
+	ctx := context.Background()
+	a := testApp
+	see := func(sales, sold int) *app.Storefront {
+		t.Helper()
+		sf, err := a.Storefront(ctx, s.slug)
+		noErr(t, err)
+		if sf.Sales != sales {
+			t.Fatalf("sales = %d, want %d", sf.Sales, sales)
+		}
+		for _, it := range sf.Categories[0].Items {
+			if it.ID == s.tea && it.Sold != sold {
+				t.Fatalf("tea sold %d, want %d", it.Sold, sold)
+			}
+		}
+		return sf
+	}
+	see(0, 0)
+	s.finishPickup(t) // two teas
+	_, err := testApp.DB.Exec(ctx, `UPDATE menu_items SET sold_out = true WHERE id = $1`, s.tea)
+	noErr(t, err)
+	sf := see(0, 0)
+	for _, it := range sf.Categories[0].Items {
+		if it.ID == s.tea && !it.SoldOut {
+			t.Fatal("the tea is sold out and the page still sells it")
+		}
+	}
+	a.ForgetSales()
+
+	// many at once: one adding up, the same answer for all, and nobody
+	// writes to what they share (-race)
+	var wg sync.WaitGroup
+	for range 8 {
+		wg.Go(func() {
+			sf, err := a.Storefront(ctx, s.slug)
+			if err != nil || sf.Sales != 1 {
+				t.Errorf("together: %v, %v", sf, err)
+			}
+		})
+	}
+	wg.Wait()
+	see(1, 2)
+
+	// one who leaves does not take the answer away
+	a.ForgetSales()
+	gone, cancel := context.WithCancel(ctx)
+	cancel()
+	if _, err := a.Storefront(gone, s.slug); err == nil {
+		t.Fatal("a request that was given up got a page")
+	}
+	see(1, 2)
 }
 
 func TestReviewsAndSales(t *testing.T) {
