@@ -154,7 +154,7 @@ watch(() => o.value.manifest_version, v => {
 // 720.00, and the close was refused with all that was typed thrown away
 // (review 21f1e0c F02-7). What was typed is kept. Only the server's no takes
 // the discount off: an answer that was lost (a weak signal, a deploy) did
-// too, and the guests were asked the full price (review d70f746 F02…-4).
+// too, and the guests were asked the full price (review d70f746 F02+F03+F04-4).
 async function repreview() {
   const a = adjust.value
   if (!a) return

@@ -1085,7 +1085,7 @@ func (a *App) PlaceOrder(ctx context.Context, slug, phone, idemKey string, in Pl
 		var run *runRow
 		if id := quoted.Input.GroupRun; id != 0 {
 			// the run stays as it is from here until the order is written
-			// (runHold): the order is of the run as it says it is
+			// (holdRun): the order is of the run as it says it is
 			if err := runLock(ctx, tx, id); err != nil {
 				return err
 			}

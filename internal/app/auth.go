@@ -891,7 +891,7 @@ func (a *App) VerifyOTP(ctx context.Context, phone, code string) (token string, 
 		// new is who never signed in, not who has no row yet: staff keeping
 		// the change of an order, taking a top-up or handing over a pack make
 		// the row of a customer who then signs in for the first time
-		// (docs/COUPON_DESIGN.md §13.2, review d70f746 B35-2)
+		// (docs/COUPON_DESIGN.md §13.2, review d70f746 B35+B41-2)
 		var customerID int64
 		var isNew bool
 		if err := tx.QueryRow(ctx, `INSERT INTO customers (phone) VALUES ($1)

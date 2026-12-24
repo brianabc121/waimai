@@ -9,14 +9,14 @@
 //  - an own limit, a small amount and a cap typed as "5,000" are refused, not
 //    taken for "none" (F18-2);
 //  - a merchant's timed rate says what counts after it (M3-5);
-//  - 账单: last month's answer, late, does not stand under 今天 (F06…-7);
-//  - checkout: "1,000" as what they pay with is refused, not dropped (F17…-4);
+//  - 账单: last month's answer, late, does not stand under 今天 (F06…F09b-7);
+//  - checkout: "1,000" as what they pay with is refused, not dropped (F17+F01-4);
 //  - 改找零给法 of an order that grew past what the customer said: how much is
 //    missing, not "刚好付清" (F18-18);
 //  - a table's discount stays when asking for it again gets no answer: nothing
-//    is taken until 重试 has the amount (F02…-4);
+//    is taken until 重试 has the amount (F02+F03+F04-4);
 //  - 开店注册: a country's money and rate that could not be read are not the
-//    ones read before (F02…-11).
+//    ones read before (F02+F03+F04-11).
 // The failures are made with page.route. What it changes at the demo store:
 // a waiver of ₱0.01 of its platform fee, an order for a delivery (rejected),
 // a table opened and paid.

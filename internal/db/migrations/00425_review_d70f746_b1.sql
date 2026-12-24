@@ -1,7 +1,7 @@
 -- +goose Up
 -- Fixes of the review of main d70f746, batch 1 (docs/reviews/R12-d70f746.md §7.1).
 
--- B35-2: a customer staff made (change kept, a top-up, a pack) never signed
+-- B35+B41-2: a customer staff made (change kept, a top-up, a pack) never signed
 -- in yet, so the first time they do they are new, and the new customers'
 -- platform coupon is theirs (docs/COUPON_DESIGN.md §13.2). Null: never.
 ALTER TABLE customers ALTER COLUMN last_login_at DROP DEFAULT, ALTER COLUMN last_login_at DROP NOT NULL;

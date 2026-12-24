@@ -376,7 +376,7 @@ const tenderKeys = computed(() => cashKeys(due.value, cashTable.value))
 const tenderAsked = computed(() => delivery.value && !payFirst.value && due.value > 0)
 const tenderValue = computed(() => !tenderAsked.value ? null : tenderOther.value ? amountMinor(tenderText.value) : tender.value)
 // something is written there and it is no amount ("1,000"): it became NaN and
-// went out as nothing, with how they want the change (review d70f746 F17…-4)
+// went out as nothing, with how they want the change (review d70f746 F17+F01-4)
 const tenderBad = computed(() => tenderAsked.value && tenderOther.value && tenderText.value.trim() !== '' && tenderValue.value === null)
 const tenderShort = computed(() => tenderValue.value != null && tenderValue.value < due.value)
 // a note picked before the amount grew no longer covers it: not said any more

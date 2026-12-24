@@ -422,7 +422,7 @@ func replanTimed(ctx context.Context, tx pgx.Tx, b *Branch, orderID int64) error
 	// stretch, was never opened and cost nothing). One stretch a table. A
 	// service at a price of its own that is done in a room charged by the
 	// time never has one, moved or not, as when it was booked
-	// (insertSvcLines; review d70f746 B09…-1: moving it added the room's
+	// (insertSvcLines; review d70f746 B09…B23-1: moving it added the room's
 	// time to the bill).
 	rows, err := tx.Query(ctx, `SELECT oi.id, oi.resource_id, oi.starts_at, oi.ends_at FROM order_items oi
 			JOIN menu_items i ON i.id = oi.item_id AND i.book_shape = 'timed'

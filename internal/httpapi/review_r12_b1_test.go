@@ -136,7 +136,7 @@ func drawerRows(t *testing.T, sheet, col string) (rows map[string]float64, sum, 
 	return nil, 0, 0
 }
 
-// B04…-9 (P3, PS12): the files of the reconciliation and of the shift report
+// B04…B08-9 (P3, PS12): the files of the reconciliation and of the shift report
 // say all the drawer's cash is made of. A tea 69.00 + 50.00 = 119.00, cash
 // on delivery; the outside courier hands 119.00 over as it leaves; moved on
 // the way at 20.00: 89.00. The drawer holds 89.00 of the order and 30.00

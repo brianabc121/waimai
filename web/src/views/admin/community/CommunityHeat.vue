@@ -127,7 +127,7 @@ const cities = computed(() => allCities.value ? out.value?.cities ?? [] : (out.v
 
 // ---- 热门动态 ----
 const list = ref<HeatPostList | null>(null), tier = ref(0), country = ref(''), pageNo = ref(1), state = ref<HeatState>('')
-// the chip, and the post, picked last win, however late an earlier one answers (review d70f746 F06…-7)
+// the chip, and the post, picked last win, however late an earlier one answers (review d70f746 F06…F09b-7)
 const reads = latest(), opens = latest()
 async function loadPosts() {
   const mine = reads.next()

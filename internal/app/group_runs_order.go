@@ -85,7 +85,7 @@ func runQuote(ctx context.Context, q Querier, b *Branch, in *QuoteInput) (*runRo
 }
 
 // runLock queues the orders of one run (SJ40): of two at once, the second
-// counts the first. What changes a run queues here as well (runHold), so an
+// counts the first. What changes a run queues here as well (holdRun), so an
 // order is of the run as it is when the order commits (SJ12, SJ35, SJ38).
 func runLock(ctx context.Context, q Querier, id int64) error {
 	if tx, ok := q.(pgx.Tx); ok {

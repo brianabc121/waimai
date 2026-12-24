@@ -11,7 +11,7 @@ import (
 // cash. Every number is worked by hand (docs/PRICING_CHECK.md §4); each
 // test failed before its fix.
 
-// PS-S19 (PS5, PS6, LQ5; review d70f746 B35-5): 251.40 + 49.00 = 300.40
+// PS-S19 (PS5, PS6, LQ5; review d70f746 B35+B41-5): 251.40 + 49.00 = 300.40
 // cash on delivery, the country's cash to ₱1 down: the courier hands over
 // 300.00 as it leaves, 0.40 rounded off. It was GCash after all: the
 // rounding is taken back, 300.40 came in, and the courier paid 300.40. The
@@ -91,7 +91,7 @@ func TestPricingSamplePSS19_CourierPaidByGCashCalledOff(t *testing.T) {
 	}
 }
 
-// B35-2 (docs/COUPON_DESIGN.md §13.2): the new customers' platform coupon
+// B35+B41-2 (docs/COUPON_DESIGN.md §13.2): the new customers' platform coupon
 // goes to who signs in for the first time, also when staff made their row
 // before: keeping the change of an order, a top-up, a pack. Once only.
 func TestReviewR12B1NewCustomerGiftAfterStaffMadeTheRow(t *testing.T) {

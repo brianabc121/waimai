@@ -627,7 +627,7 @@ func (a *App) SetOrderPayment(ctx context.Context, orderID int64, in PayInput, a
 				// an outside courier that paid as it left paid what the
 				// order now says came in, the rounding too: called off, it
 				// has all of that back, and nothing of it looks paid in
-				// advance by the customer (PS6; review d70f746 B35-5)
+				// advance by the customer (PS6; review d70f746 B35+B41-5)
 				if was != nil && now != nil && *now != *was {
 					if _, err := tx.Exec(ctx, `UPDATE courier_jobs SET cash = cash + $2 WHERE order_id=$1 AND paid_in
 						AND status IN ('active', 'done')`, o.ID, *now-*was); err != nil {

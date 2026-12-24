@@ -627,7 +627,7 @@ func (a *App) SettlementOrders(ctx context.Context, branchID, id int64, brands [
 // ListSettlements lists the stores' statements, newest month first, of the
 // merchants and stores whose name holds q (all, when empty). more says that
 // older ones are not in the list: they were left out without a word
-// (review d70f746 F06…-17).
+// (review d70f746 F06…F09b-17).
 func (a *App) ListSettlements(ctx context.Context, q string) (list []Settlement, more bool, err error) {
 	q = strings.TrimSpace(q)
 	if len([]rune(q)) > 60 {

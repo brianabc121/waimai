@@ -247,7 +247,7 @@ async function readWhere(cc: string) {
   const seq = ++whereSeq
   // what was read is of the place before: until this one's answer is here,
   // and when none comes, no money, clock or rate is said (another country's
-  // rate stayed on the page: review d70f746 F02…-11)
+  // rate stayed on the page: review d70f746 F02+F03+F04-11)
   if (cc !== whereOf) { whereOf = cc; Object.assign(where, { currency: '', timezone: '', fee: null }) }
   where.fee = null; whereLost.value = false
   const q = new URLSearchParams({ cc, lat: String(place.lat ?? 0), lng: String(place.lng ?? 0), modes: modes.value.join(',') })

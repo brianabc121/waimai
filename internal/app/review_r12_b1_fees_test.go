@@ -374,7 +374,7 @@ func TestReviewR12B1ClassMeetupTakenDown(t *testing.T) {
 	}
 }
 
-// S78 (rule G6; review d70f746 B09…-1): a class of 60 minutes at 500.00 is
+// S78 (rule G6; review d70f746 B09…B23-1): a class of 60 minutes at 500.00 is
 // taught in a room charged by the time, 90.00 each 30 minutes. It costs its
 // own price: 500.00 booked, 500.00 moved 30 minutes later (before: 2 ×
 // 90.00 = 180.00 of the room on top, 680.00), 500.00 when they come, and
@@ -412,7 +412,7 @@ func TestPricingSampleS78_OwnPriceInATimedRoom(t *testing.T) {
 	at("到店")
 }
 
-// B04…-9 (P3): every figure the drawer's cash is made of is one of its
+// B04…B08-9 (P3): every figure the drawer's cash is made of is one of its
 // lines, once: what came in added, what went out taken off. Each figure
 // here is another power of two, so that no two mistakes cancel out:
 //
@@ -440,7 +440,7 @@ func TestReviewR12B1DrawerLines(t *testing.T) {
 	}
 }
 
-// B04…-8 (FW6): the orders behind a statement say what each owes the
+// B04…B08-8 (FW6): the orders behind a statement say what each owes the
 // platform, as the bills do: 390.00 + 0 with the platform's coupon of 10.00,
 // 390.00 × 5% = 19.50 (before: 0).
 func TestReviewR12B1StatementOrdersFee(t *testing.T) {
@@ -476,7 +476,7 @@ func TestReviewR12B1StatementOrdersFee(t *testing.T) {
 	}
 }
 
-// F06…-17: the platform's list of coupon statements holds the newest 500;
+// F06…F09b-17: the platform's list of coupon statements holds the newest 500;
 // it says when there are older ones, and a store's or a merchant's name
 // finds all of its own.
 func TestReviewR12B1StatementsOlderThanTheList(t *testing.T) {

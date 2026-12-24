@@ -83,7 +83,7 @@ const error = ref(''), note = ref('')
 const orders = ref<Record<number, BillOrder[]>>({})
 
 // the days or the tab chosen last win: last month's answer, late, stood
-// under "today" (review d70f746 F06…-7)
+// under "today" (review d70f746 F06…F09b-7)
 const reads = latest()
 async function load() {
   const mine = reads.next()
