@@ -218,7 +218,10 @@ await part('three orders pushed: as priced, ₱0.50 short, an item we do not kno
   await pushes.locator(`tr[data-no="${SHOP}-3"]`).waitFor()
   await pushes.locator(`tr[data-no="${SHOP}-2"] ${tid('pp-diff')}`).filter({ hasText: '0.50' }).waitFor()
   await pushes.locator(`tr[data-no="${SHOP}-3"] ${tid('pp-unm')}`).waitFor()
-  expect(await desk.locator(`${tid('pp-shops')} tr[data-platform="${grab.name}"] ${tid('pp-today')}`).textContent(), '3 张', 'today')
+  // the shops' "today" comes with a second request, after the list's: wait
+  // for it rather than read what is there when the rows show
+  const today = desk.locator(`${tid('pp-shops')} tr[data-platform="${grab.name}"] ${tid('pp-today')}`)
+  await until('today: 3 张', async () => (await today.textContent()) === '3 张')
   await desk.click(`${tid('pp-what')} [data-what="mismatch"]`)
   await until('only the short one', async () => (await pushes.locator('tbody tr[data-no]').count()) === 1 &&
     await pushes.locator(`tr[data-no="${SHOP}-2"]`).count() === 1)
