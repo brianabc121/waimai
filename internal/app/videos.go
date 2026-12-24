@@ -77,11 +77,14 @@ type VideoRules struct {
 	RawGB int `json:"raw_gb"`
 	// Small: a copy at 480p is made of one of a minute and more, once it is out
 	Small bool `json:"small"`
+	// Chat: the videos of the chats (videos_chat.go)
+	Chat ChatVideoRules `json:"chat"`
 }
 
 func defaultVideoRules() VideoRules {
 	return VideoRules{MaxMins: media.LongMaxSec / 60, Side: 720, FPS: 30, Kbps: 2000, EverySecs: 10, StoreCount: 5, StoreMins: 120,
-		PersonCount: 3, PersonMins: 60, NewCount: 1, NewMins: 30, HeldFirst: 3, HeldMins: 10, PersonGB: 10, PlatformGB: 300, RawGB: media.LongRawMaxBytes >> 30, Small: true}
+		PersonCount: 3, PersonMins: 60, NewCount: 1, NewMins: 30, HeldFirst: 3, HeldMins: 10, PersonGB: 10, PlatformGB: 300, RawGB: media.LongRawMaxBytes >> 30, Small: true,
+		Chat: defaultChatVideoRules()}
 }
 
 func (r VideoRules) check() error {
@@ -108,7 +111,7 @@ func (r VideoRules) check() error {
 	case !in(r.RawGB, 1, media.LongRawMaxBytes>>30):
 		return ErrValidation("a file sent as it is: 1 to 4 GB")
 	}
-	return nil
+	return r.Chat.check()
 }
 
 func readVideoRules(ctx context.Context, q Querier) (VideoRules, error) {
@@ -233,16 +236,25 @@ type video struct {
 	createdAt  time.Time
 	// small: how large its copy at 480p is, 0: none
 	small int64
+	// use: post or chat; a chat's: where it goes, whether its sender pressed
+	// "send", the file it became and the message that carried it
+	use      string
+	conv     chatVideoConv
+	asked    bool
+	chatFile *string
+	message  *string
 }
 
 const videoCols = `id, token, actor_type, actor_id, coalesce(branch_id, 0), route, state, error, source, trim_start, trim_end, secs, parts, format,
-	object, size, width, height, poster_object, ai_verdict, ai_rule, ai_reason, cleared_at IS NOT NULL, created_at, small_size`
+	object, size, width, height, poster_object, ai_verdict, ai_rule, ai_reason, cleared_at IS NOT NULL, created_at, small_size,
+	use, conv, asked_at IS NOT NULL, chat_file, message`
 
 func scanVideo(row pgx.Row) (*video, error) {
 	var v video
-	var source, format []byte
+	var source, format, conv []byte
 	err := row.Scan(&v.id, &v.token, &v.actorType, &v.actorID, &v.branchID, &v.route, &v.state, &v.fault, &source, &v.start, &v.end, &v.secs,
-		&v.parts, &format, &v.object, &v.size, &v.w, &v.h, &v.poster, &v.verdict, &v.rule, &v.reason, &v.cleared, &v.createdAt, &v.small)
+		&v.parts, &format, &v.object, &v.size, &v.w, &v.h, &v.poster, &v.verdict, &v.rule, &v.reason, &v.cleared, &v.createdAt, &v.small,
+		&v.use, &conv, &v.asked, &v.chatFile, &v.message)
 	if isNoRows(err) {
 		return nil, errVideoNotFound
 	}
@@ -251,13 +263,23 @@ func scanVideo(row pgx.Row) (*video, error) {
 	}
 	_ = json.Unmarshal(source, &v.source)
 	_ = json.Unmarshal(format, &v.format)
+	_ = json.Unmarshal(conv, &v.conv)
 	return &v, nil
 }
 
 // raw: the pieces are slices of the file as it was.
 func (v *video) raw() bool { return v.route != "local" }
 
-func (v *video) partKey(n int) string { return fmt.Sprintf("%sv%s/%d", storage.TmpPrefix, v.token, n) }
+// partKey is where a piece waits in the private bucket; a chat's is sealed.
+func (v *video) partKey(n int) string {
+	if v.chat() {
+		return fmt.Sprintf("%sc%s/%d.bin", storage.TmpPrefix, v.token, n)
+	}
+	return fmt.Sprintf("%sv%s/%d", storage.TmpPrefix, v.token, n)
+}
+
+// chat: the video is sent into a conversation (videos_chat.go).
+func (v *video) chat() bool { return v.use == "chat" }
 
 func (v *video) url() string { return videoPath + v.token }
 
@@ -302,6 +324,8 @@ type VideoView struct {
 	At   time.Time `json:"at"`
 	// Post: of the one on its way (VideoRoom.Open), a post that waits for it
 	Post int64 `json:"post,omitempty"`
+	// Chat: a chat's, where it goes and how far its message is
+	Chat *ChatVideoPlace `json:"chat,omitempty"`
 }
 
 func (a *App) videoView(ctx context.Context, q Querier, v *video, actor UploadActor) (*VideoView, error) {
@@ -310,6 +334,10 @@ func (a *App) videoView(ctx context.Context, q Querier, v *video, actor UploadAc
 		Mine: v.actorType == actor.Type && v.actorID == actor.ID}
 	if v.poster != nil {
 		out.Poster = v.url() + "/poster"
+	}
+	if v.chat() {
+		// a chat's is watched in the conversation, by its message's address
+		out.URL, out.Held, out.Chat = "", false, v.place()
 	}
 	switch v.state {
 	case "uploading":
@@ -322,8 +350,10 @@ func (a *App) videoView(ctx context.Context, q Querier, v *video, actor UploadAc
 			return nil, err
 		}
 	case "rendering":
+		// a chat's waits only for the chats' before it (claimJob)
 		if err := q.QueryRow(ctx, `SELECT count(*) FROM jobs j WHERE j.status='pending' AND j.kind = ANY($2) AND j.kind <> '`+smallJob+`' AND j.id <
-			(SELECT max(id) FROM jobs WHERE kind='video_render' AND status='pending' AND (payload->>'video')::bigint = $1)`, v.id, mediaJobs).
+			(SELECT max(id) FROM jobs WHERE kind='video_render' AND status='pending' AND (payload->>'video')::bigint = $1)
+			AND (NOT $3 OR j.payload->>'chat' IS NOT NULL)`, v.id, mediaJobs, v.chat()).
 			Scan(&out.Ahead); err != nil {
 			return nil, err
 		}
@@ -374,21 +404,22 @@ const postVideoID = `(media->0->>'video')::bigint`
 type videoDay struct{ count, mins int }
 
 // videosToday counts the videos of the last 24 hours of a store, or of a
-// customer, those given up or lost left out.
-func videosToday(ctx context.Context, q Querier, actor UploadActor) (n int, secs float64, err error) {
-	who, id := `actor_type='customer' AND actor_id=$1`, actor.ID
+// person, those given up or lost left out: a post's (use) and a chat's
+// apart.
+func videosToday(ctx context.Context, q Querier, actor UploadActor, use string) (n int, secs float64, err error) {
+	who, id := `actor_type=$3 AND actor_id=$1`, actor.ID
 	if actor.Branch != 0 {
-		who, id = `actor_type='staff' AND branch_id=$1`, actor.Branch
+		who, id = `actor_type=$3 AND branch_id=$1`, actor.Branch
 	}
-	err = q.QueryRow(ctx, `SELECT count(*), coalesce(sum(secs), 0) FROM videos WHERE `+who+`
-		AND state <> 'failed' AND created_at > now() - interval '1 day'`, id).Scan(&n, &secs)
+	err = q.QueryRow(ctx, `SELECT count(*), coalesce(sum(secs), 0) FROM videos WHERE `+who+` AND use=$2
+		AND state <> 'failed' AND created_at > now() - interval '1 day'`, id, use, actor.Type).Scan(&n, &secs)
 	return
 }
 
 // videoRoom answers what is left of a day, and the video this person left
 // half sent.
 func (a *App) videoRoom(ctx context.Context, r VideoRules, actor UploadActor, day videoDay) (*VideoRoom, error) {
-	n, secs, err := videosToday(ctx, a.DB, actor)
+	n, secs, err := videosToday(ctx, a.DB, actor, "post")
 	if err != nil {
 		return nil, err
 	}
@@ -396,7 +427,7 @@ func (a *App) videoRoom(ctx context.Context, r VideoRules, actor UploadActor, da
 		Kbps: r.Kbps, RawBytes: int64(r.RawGB) << 30, SegSecs: videoSegSecs, SegBytes: media.SegMaxBytes, SliceBytes: media.SliceBytes,
 		Day: day.count, LeftDay: max(0, day.count-n), DaySecs: day.mins * 60, LeftSecs: max(0, day.mins*60-int(math.Ceil(secs)))}
 	v, err := scanVideo(a.DB.QueryRow(ctx, `SELECT `+videoCols+` FROM videos WHERE actor_type=$1 AND actor_id=$2 AND coalesce(branch_id, 0)=$3
-		AND state='uploading' AND created_at > now() - make_interval(hours => $4)`, actor.Type, actor.ID, actor.Branch, videoSendHours))
+		AND use='post' AND state='uploading' AND created_at > now() - make_interval(hours => $4)`, actor.Type, actor.ID, actor.Branch, videoSendHours))
 	if err == errVideoNotFound {
 		return out, nil
 	}
@@ -484,7 +515,7 @@ func errVideoDay(what string, limit int) *Error {
 
 // BeginStoreVideo writes a store's video down before its first piece is sent.
 func (a *App) BeginStoreVideo(ctx context.Context, actor UploadActor, in VideoIn) (*VideoView, error) {
-	return a.beginVideo(ctx, actor, in, func(tx pgx.Tx) error {
+	return a.beginVideo(ctx, actor, in, videoBegin{use: "post"}, func(tx pgx.Tx) error {
 		tag, err := tx.Exec(ctx, `SELECT 1 FROM branches WHERE id=$1 AND deleted_at IS NULL FOR UPDATE`, actor.Branch)
 		if err == nil && tag.RowsAffected() == 0 {
 			err = ErrNotFound
@@ -499,24 +530,43 @@ func (a *App) BeginStoreVideo(ctx context.Context, actor UploadActor, in VideoIn
 	})
 }
 
+// videoBegin is what kind of video is begun: a post's, or one sent into a
+// conversation (conv), which may be begun without an object store and has
+// its own longest (maxMins, 0: the rules').
+type videoBegin struct {
+	use     string
+	conv    *chatVideoConv
+	maxMins int
+}
+
 // beginVideo writes a video down before its first piece is sent. The same
 // file picked again answers the one half sent, to go on with. lock keeps the
 // day of who sends it still; may says whether they may send a new one, and
 // what a day takes.
-func (a *App) beginVideo(ctx context.Context, actor UploadActor, in VideoIn, lock func(tx pgx.Tx) error,
+func (a *App) beginVideo(ctx context.Context, actor UploadActor, in VideoIn, b videoBegin, lock func(tx pgx.Tx) error,
 	may func(tx pgx.Tx, r VideoRules) (videoDay, error)) (*VideoView, error) {
 	rules, err := readVideoRules(ctx, a.DB)
 	if err != nil {
 		return nil, err
 	}
-	if rules.Off {
+	if rules.Off || b.use == "chat" && rules.Chat.Off {
 		return nil, errVideosOff
 	}
-	if a.uploadStore() == nil {
+	plain := a.uploadStore() == nil
+	if plain && b.use != "chat" {
 		return nil, Err(http.StatusConflict, "VIDEO_NO_STORE", "long videos need the platform's file storage set up")
+	}
+	if b.maxMins > 0 {
+		rules.MaxMins = b.maxMins
 	}
 	if err := in.clean(rules); err != nil {
 		return nil, err
+	}
+	// a chat's without an object store: a minute, kept in the database (Q10)
+	if plain {
+		if err := in.plainChat(); err != nil {
+			return nil, err
+		}
 	}
 	var v, dropped *video
 	busy := false
@@ -528,15 +578,15 @@ func (a *App) beginVideo(ctx context.Context, actor UploadActor, in VideoIn, loc
 		if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtext('video:' || $1::text || ':' || ($2::bigint)::text))`, actor.Type, actor.ID); err != nil {
 			return err
 		}
-		open, err := scanVideo(tx.QueryRow(ctx, `SELECT `+videoCols+` FROM videos WHERE actor_type=$1 AND actor_id=$2 AND state='uploading' FOR UPDATE`,
-			actor.Type, actor.ID))
+		open, err := scanVideo(tx.QueryRow(ctx, `SELECT `+videoCols+` FROM videos WHERE actor_type=$1 AND actor_id=$2 AND use=$3 AND state='uploading' FOR UPDATE`,
+			actor.Type, actor.ID, b.use))
 		if err != nil && err != errVideoNotFound {
 			return err
 		}
 		if open != nil {
 			old := time.Since(open.createdAt) > videoSendHours*time.Hour
 			same := open.branchID == actor.Branch && open.source.Print == in.Source.Print && open.source.Size == in.Source.Size &&
-				math.Abs(open.start-in.Start) < 0.05 && math.Abs(open.end-in.End) < 0.05
+				math.Abs(open.start-in.Start) < 0.05 && math.Abs(open.end-in.End) < 0.05 && (b.conv == nil || open.conv.Key == b.conv.Key)
 			switch {
 			case old:
 				if err := failVideo(ctx, tx, open.id, "expired", ""); err != nil {
@@ -559,7 +609,7 @@ func (a *App) beginVideo(ctx context.Context, actor UploadActor, in VideoIn, loc
 		if err != nil {
 			return err
 		}
-		n, secs, err := videosToday(ctx, tx, actor)
+		n, secs, err := videosToday(ctx, tx, actor, b.use)
 		if err != nil {
 			return err
 		}
@@ -578,9 +628,14 @@ func (a *App) beginVideo(ctx context.Context, actor UploadActor, in VideoIn, loc
 		}
 		source, _ := json.Marshal(in.Source)
 		format, _ := json.Marshal(videoFormat{rules.Side, rules.FPS, rules.Kbps})
-		v, err = scanVideo(tx.QueryRow(ctx, `INSERT INTO videos (token, actor_type, actor_id, branch_id, route, source, trim_start, trim_end, secs, parts, format)
-			VALUES ($1,$2,$3,nullif($4,0),$5,$6,$7,$8,$9,$10,$11) RETURNING `+videoCols,
-			newUploadToken(), actor.Type, actor.ID, actor.Branch, in.Route, source, in.Start, in.End, long, in.Parts, format))
+		conv := []byte("{}")
+		if b.conv != nil {
+			conv, _ = json.Marshal(b.conv) // lock has found where it goes
+		}
+		v, err = scanVideo(tx.QueryRow(ctx, `INSERT INTO videos (token, actor_type, actor_id, branch_id, route, source, trim_start, trim_end, secs, parts, format,
+				use, conv)
+			VALUES ($1,$2,$3,nullif($4,0),$5,$6,$7,$8,$9,$10,$11,$12,$13) RETURNING `+videoCols,
+			newUploadToken(), actor.Type, actor.ID, actor.Branch, in.Route, source, in.Start, in.End, long, in.Parts, format, b.use, conv))
 		return err
 	})
 	if err != nil {
@@ -713,12 +768,12 @@ func (a *App) VideoParts(ctx context.Context, actor UploadActor, id int64, parts
 		return nil, ErrValidation(fmt.Sprintf("ask for 1 to %d pieces", videoTickets))
 	}
 	store := a.objects()
-	if store == nil {
-		return nil, ErrNotFound
-	}
 	v, done, err := a.takePart(ctx, actor, id, parts)
 	if err != nil {
 		return nil, err
+	}
+	if store == nil && !v.chat() {
+		return nil, ErrNotFound
 	}
 	out := make([]VideoTicket, 0, len(parts))
 	for _, p := range parts {
@@ -726,7 +781,8 @@ func (a *App) VideoParts(ctx context.Context, actor UploadActor, id int64, parts
 		switch {
 		case done[p.N]:
 			t.Done = true
-		case !a.uploadDirect():
+		// a chat's piece is sealed here on its way (docs/CHAT_VIDEO_DESIGN.md §9.1)
+		case !a.uploadDirect() || v.chat():
 			t.Mode = "proxy"
 		default:
 			t.Mode, t.ExpiresIn = "direct", int(videoPartTTL.Seconds())
@@ -749,6 +805,9 @@ func (a *App) VideoPartDone(ctx context.Context, actor UploadActor, id int64, n 
 	if err != nil {
 		return err
 	}
+	if v.chat() {
+		return errChatFileHere
+	}
 	var size int64
 	err = a.DB.QueryRow(ctx, `SELECT size FROM video_parts WHERE video_id=$1 AND n=$2`, id, n).Scan(&size)
 	if isNoRows(err) {
@@ -767,26 +826,76 @@ func (a *App) VideoPartDone(ctx context.Context, actor UploadActor, id int64, n 
 	return a.partHere(ctx, id, n)
 }
 
+// partHere writes a piece down as here. A chat's video whose sender pressed
+// "send" goes on by itself with its last piece.
 func (a *App) partHere(ctx context.Context, id int64, n int) error {
 	return a.inTx(ctx, func(tx pgx.Tx) error {
-		if _, err := tx.Exec(ctx, `UPDATE videos SET touched_at = now() WHERE id=$1`, id); err != nil {
+		var asked bool
+		if err := tx.QueryRow(ctx, `UPDATE videos SET touched_at = now() WHERE id=$1 RETURNING asked_at IS NOT NULL`, id).Scan(&asked); err != nil {
 			return err
 		}
-		_, err := tx.Exec(ctx, `UPDATE video_parts SET done_at = coalesce(done_at, now()) WHERE video_id=$1 AND n=$2`, id, n)
+		if _, err := tx.Exec(ctx, `UPDATE video_parts SET done_at = coalesce(done_at, now()) WHERE video_id=$1 AND n=$2`, id, n); err != nil {
+			return err
+		}
+		if !asked {
+			return nil
+		}
+		v, err := scanVideo(tx.QueryRow(ctx, `SELECT `+videoCols+` FROM videos WHERE id=$1 FOR UPDATE`, id))
+		if err != nil || v.state != "uploading" {
+			return err
+		}
+		missing, err := missingParts(ctx, tx, v)
+		if err != nil || len(missing) > 0 {
+			return err
+		}
+		return handOver(ctx, tx, v, nil)
+	})
+}
+
+// missingParts are the pieces of a video not here yet.
+func missingParts(ctx context.Context, tx pgx.Tx, v *video) ([]int, error) {
+	missing := []int{}
+	err := rowsEach(ctx, tx, `SELECT g FROM generate_series(1, $2::int) g WHERE NOT EXISTS (SELECT 1 FROM video_parts
+		WHERE video_id=$1 AND n = g AND done_at IS NOT NULL) ORDER BY g`, []any{v.id, v.parts}, func(r pgx.Rows) error {
+		var n int
+		err := r.Scan(&n)
+		missing = append(missing, n)
 		return err
 	})
+	return missing, err
+}
+
+// handOver gives a video whose pieces are all here to be put together: a
+// file the phone could not make is converted straight away; one to the
+// format as it is, or made on the phone, is joined first.
+func handOver(ctx context.Context, tx pgx.Tx, v *video, client []byte) error {
+	state, job := "joining", "video_join"
+	if v.route == "raw" {
+		state, job = "rendering", "video_render"
+	}
+	if client == nil {
+		client = []byte("{}")
+	}
+	if _, err := tx.Exec(ctx, `UPDATE videos SET state=$2, client = CASE WHEN $3::jsonb = '{}' THEN client ELSE $3 END, sent_at=now(), touched_at=now()
+		WHERE id=$1`, v.id, state, client); err != nil {
+		return err
+	}
+	return enqueue(ctx, tx, job, videoJob{Video: v.id, Chat: v.chat()})
 }
 
 // PutVideoPart takes a piece through this server, for a phone that cannot
 // reach the store.
 func (a *App) PutVideoPart(ctx context.Context, actor UploadActor, id int64, p VideoPart, body io.Reader) error {
 	store := a.objects()
-	if store == nil {
-		return ErrNotFound
-	}
 	v, done, err := a.takePart(ctx, actor, id, []VideoPart{p})
 	if err != nil || done[p.N] {
 		return err
+	}
+	if store == nil && !v.chat() {
+		return ErrNotFound
+	}
+	if v.chat() {
+		return a.putChatPart(ctx, v, p, body)
 	}
 	if err := store.PutReader(ctx, storage.Private, v.partKey(p.N), videoPartMime, "", io.LimitReader(body, p.Size), p.Size); err != nil {
 		return wrap("store piece", err)
@@ -800,7 +909,8 @@ type VideoSent struct {
 }
 
 // FinishVideo hands the pieces over to be put together. Calling it again
-// answers how far it is.
+// answers how far it is. A chat's is its sender pressing "send": it goes
+// once every piece is here, which may be later (partHere).
 func (a *App) FinishVideo(ctx context.Context, actor UploadActor, id int64, in VideoSent) (*VideoView, error) {
 	client := []byte("{}")
 	if len(in.Client) > 0 && len(in.Client) <= 4096 && in.Client[0] == '{' && json.Valid(in.Client) && !strings.Contains(string(in.Client), `\u0000`) {
@@ -814,31 +924,24 @@ func (a *App) FinishVideo(ctx context.Context, actor UploadActor, id int64, in V
 		if err != nil {
 			return err
 		}
-		missing := []int{}
-		if err := rowsEach(ctx, tx, `SELECT g FROM generate_series(1, $2::int) g WHERE NOT EXISTS (SELECT 1 FROM video_parts
-			WHERE video_id=$1 AND n = g AND done_at IS NOT NULL) ORDER BY g`, []any{id, v.parts}, func(r pgx.Rows) error {
-			var n int
-			err := r.Scan(&n)
-			missing = append(missing, n)
+		if v.chat() {
+			if _, err := tx.Exec(ctx, `UPDATE videos SET asked_at = coalesce(asked_at, now()), touched_at=now() WHERE id=$1`, id); err != nil {
+				return err
+			}
+		}
+		missing, err := missingParts(ctx, tx, v)
+		if err != nil {
 			return err
-		}); err != nil {
-			return err
+		}
+		if len(missing) > 0 && v.chat() {
+			return nil
 		}
 		if len(missing) > 0 {
 			e := Err(http.StatusConflict, "VIDEO_MISSING", "some pieces of the video are not here")
 			e.Details = map[string]any{"missing": missing}
 			return e
 		}
-		// a file the phone could not make is converted straight away; one to
-		// the format as it is, or made on the phone, is joined first
-		state, job := "joining", "video_join"
-		if v.route == "raw" {
-			state, job = "rendering", "video_render"
-		}
-		if _, err := tx.Exec(ctx, `UPDATE videos SET state=$2, client=$3, sent_at=now(), touched_at=now() WHERE id=$1`, id, state, client); err != nil {
-			return err
-		}
-		return enqueue(ctx, tx, job, videoJob{Video: id})
+		return handOver(ctx, tx, v, client)
 	})
 	if err != nil {
 		return nil, err
@@ -892,12 +995,17 @@ func (a *App) Video(ctx context.Context, actor UploadActor, id int64) (*VideoVie
 	return a.videoView(ctx, a.DB, v, actor)
 }
 
-// CancelVideo gives up a video that is not made yet.
+// CancelVideo gives up a video that is not made yet. A chat's that did not
+// go is put away: its bubble is gone from its sender's page.
 func (a *App) CancelVideo(ctx context.Context, actor UploadActor, id int64) error {
 	var v *video
 	err := a.inTx(ctx, func(tx pgx.Tx) error {
 		var err error
 		if v, err = a.sendingVideo(ctx, tx, actor, id, " FOR UPDATE"); err != nil && err != errVideoState {
+			return err
+		}
+		if v.chat() && v.state == "failed" {
+			_, err := tx.Exec(ctx, `UPDATE videos SET put_away_at = coalesce(put_away_at, now()) WHERE id=$1`, id)
 			return err
 		}
 		return failVideo(ctx, tx, id, "cancelled", "")
@@ -911,6 +1019,12 @@ func (a *App) CancelVideo(ctx context.Context, actor UploadActor, id int64) erro
 // dropVideoParts deletes a video's pieces; what is left behind the store's
 // own rule removes within a day or two.
 func (a *App) dropVideoParts(ctx context.Context, v *video) {
+	if v.chat() {
+		// a chat's kept here without an object store
+		if _, err := a.DB.Exec(ctx, `UPDATE video_parts SET content = NULL WHERE video_id=$1 AND content IS NOT NULL`, v.id); err != nil {
+			return
+		}
+	}
 	store := a.objects()
 	if store == nil {
 		return
@@ -937,7 +1051,7 @@ func (a *App) VideoLocation(ctx context.Context, token, file string) (string, er
 	var key string
 	// one whose posts were all taken down is not given out any more
 	err := a.DB.QueryRow(ctx, `SELECT u.key FROM videos v JOIN uploads u ON u.token = v.`+videoFiles[file]+`
-		WHERE v.token=$1 AND u.state='ready' AND u.bucket='public'
+		WHERE v.token=$1 AND v.use='post' AND u.state='ready' AND u.bucket='public'
 			AND (NOT EXISTS (SELECT 1 FROM posts WHERE `+postVideoID+` = v.id)
 				OR EXISTS (SELECT 1 FROM posts WHERE `+postVideoID+` = v.id AND status NOT IN ('deleted', 'removed')))`, token).Scan(&key)
 	if isNoRows(err) {
@@ -999,7 +1113,7 @@ func (a *App) VideoRulesOf(ctx context.Context) (*VideoRulesPage, error) {
 	err = rowsEach(ctx, a.DB, `SELECT v.id, coalesce(b.name, ''), CASE WHEN v.actor_type='customer' THEN coalesce(nullif(c.nickname, ''), '食客') ELSE '' END, v.route, v.state, v.error, v.detail, v.secs, v.source, v.size, v.rendered, v.ai_verdict,
 			v.ai_reason, v.client, v.created_at, v.sent_at, v.made_at, v.ready_at
 		FROM videos v LEFT JOIN branches b ON b.id = v.branch_id LEFT JOIN customers c ON v.actor_type='customer' AND c.id = v.actor_id
-		ORDER BY v.id DESC LIMIT 50`, nil, func(r pgx.Rows) error {
+		WHERE v.use='post' ORDER BY v.id DESC LIMIT 50`, nil, func(r pgx.Rows) error {
 		var v VideoRow
 		var source []byte
 		if err := r.Scan(&v.ID, &v.Store, &v.Customer, &v.Route, &v.State, &v.Error, &v.Detail, &v.Secs, &source, &v.Size, &v.Rendered, &v.Verdict,
@@ -1014,11 +1128,28 @@ func (a *App) VideoRulesOf(ctx context.Context) (*VideoRulesPage, error) {
 }
 
 // SaveVideoRules changes the numbers; a video begun before keeps its format.
+// A page that says nothing of the chats' keeps theirs, and a kind of chat it
+// does not name keeps its own.
 func (a *App) SaveVideoRules(ctx context.Context, actor AdminActor, r VideoRules) (VideoRules, error) {
+	was, err := readVideoRules(ctx, a.DB)
+	if err != nil {
+		return r, err
+	}
+	if r.Chat.Kinds == nil && r.Chat.KeepDays == 0 {
+		r.Chat = was.Chat
+	}
+	for k, v := range was.Chat.Kinds {
+		if _, ok := r.Chat.Kinds[k]; !ok {
+			if r.Chat.Kinds == nil {
+				r.Chat.Kinds = map[string]ChatVideoKind{}
+			}
+			r.Chat.Kinds[k] = v
+		}
+	}
 	if err := r.check(); err != nil {
 		return r, err
 	}
-	err := a.inTx(ctx, func(tx pgx.Tx) error {
+	err = a.inTx(ctx, func(tx pgx.Tx) error {
 		if err := lockCommunity(ctx, tx); err != nil {
 			return err
 		}

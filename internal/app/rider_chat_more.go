@@ -297,19 +297,20 @@ func (a *App) RiderChatReport(ctx context.Context, v RiderChatViewer, orderID in
 
 // ---- what is thrown away ----
 
+// a video is kept as long as the rules of the chats' videos say
+// (cleanChatVideos)
 const (
 	riderChatKeepDays  = 180
 	riderMediaKeepDays = 90
-	riderVideoKeepDays = 30
 )
 
 // riderChatCleanup is run daily with the other clean-ups. A reported
 // conversation is kept until the platform dealt with it, and a while longer.
 // A message whose file is gone stays, and says that the file has expired.
 var riderChatCleanup = []string{
-	fmt.Sprintf(`DELETE FROM rider_media f WHERE f.created_at < now() - CASE WHEN f.kind='video' THEN interval '%d days' ELSE interval '%d days' END
+	fmt.Sprintf(`DELETE FROM rider_media f WHERE f.kind <> 'video' AND f.created_at < now() - interval '%d days'
 		AND NOT EXISTS (SELECT 1 FROM rider_reports r WHERE r.order_id=f.order_id
-			AND (r.resolved_at IS NULL OR r.resolved_at > now() - interval '%d days'))`, riderVideoKeepDays, riderMediaKeepDays, chatReportKeepDays),
+			AND (r.resolved_at IS NULL OR r.resolved_at > now() - interval '%d days'))`, riderMediaKeepDays, chatReportKeepDays),
 	// files that were uploaded and never sent
 	`DELETE FROM rider_media f WHERE f.created_at < now() - interval '1 day'
 		AND NOT EXISTS (SELECT 1 FROM rider_messages m WHERE m.order_id=f.order_id AND m.token=f.token)`,

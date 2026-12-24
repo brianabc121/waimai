@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"errors"
+	"fmt"
 	"net/http"
 	"strconv"
 
@@ -96,8 +97,18 @@ func (s *Server) chatMedia(c *gin.Context) {
 	h.Set("Content-Type", f.Mime)
 	h.Set("Cache-Control", chatFileCache)
 	h.Set("X-Content-Type-Options", "nosniff")
+	saveAs(c, f)
 	// ServeContent answers range requests, which audio players need
 	http.ServeContent(c.Writer, c.Request, "", f.Created, f)
+}
+
+// saveAs: ?save=1 has a video of a conversation downloaded, to keep on the
+// phone (docs/CHAT_VIDEO_DESIGN.md §9.3, Q7); who may read it may keep it.
+func saveAs(c *gin.Context, f *app.MediaFile) {
+	if c.Query("save") != "1" || f.Mime != "video/mp4" {
+		return
+	}
+	c.Writer.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename="video-%s.mp4"`, f.Created.Format("20060102-150405")))
 }
 
 func (s *Server) chatMediaPoster(c *gin.Context) {

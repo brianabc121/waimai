@@ -199,14 +199,18 @@ type RiderMessage struct {
 	ID     int64  `json:"id"`
 	Sender string `json:"sender"` // customer, rider or system
 	// RiderName is set on what an earlier rider of the order wrote.
-	RiderName string    `json:"rider_name,omitempty"`
-	Kind      string    `json:"kind"`
-	Body      string    `json:"body"`
-	URL       string    `json:"url,omitempty"`
-	PosterURL string    `json:"poster_url,omitempty"`
-	Sec       int       `json:"sec,omitempty"`
-	ClientID  string    `json:"client_id,omitempty"`
-	SentAt    time.Time `json:"sent_at"`
+	RiderName string `json:"rider_name,omitempty"`
+	Kind      string `json:"kind"`
+	Body      string `json:"body"`
+	URL       string `json:"url,omitempty"`
+	PosterURL string `json:"poster_url,omitempty"`
+	Sec       int    `json:"sec,omitempty"`
+	// a video's size and picture (docs/CHAT_VIDEO_DESIGN.md §7)
+	Size     int64     `json:"size,omitempty"`
+	W        int       `json:"w,omitempty"`
+	H        int       `json:"h,omitempty"`
+	ClientID string    `json:"client_id,omitempty"`
+	SentAt   time.Time `json:"sent_at"`
 	// Tr is a typed text in the reader's language, when it was written in another.
 	Tr string `json:"tr,omitempty"`
 	// Loc is where a location message was sent from; nil once it was cleared
@@ -370,15 +374,23 @@ func (a *App) riderChatView(t *riderThread, v RiderChatViewer) *RiderChatView {
 var riderMessageCols = `m.id, m.sender, CASE WHEN m.sender='rider' AND m.rider_id IS DISTINCT FROM $2
 		THEN (SELECT COALESCE(NULLIF(x.display_name, ''), x.username) FROM users x WHERE x.id = m.rider_id) ELSE '' END,
 	m.kind, m.body, m.token, m.sec, m.client_id, m.sent_at, m.lang, m.tr, m.recalled_at IS NOT NULL,
-	` + msgQuoteCol("rider_messages") + `, ` + msgReactsCol("rider") + `, m.sealed, m.heard_at IS NOT NULL`
+	` + msgQuoteCol("rider_messages") + `, ` + msgReactsCol("rider") + `, m.sealed, m.heard_at IS NOT NULL,
+	CASE WHEN m.kind = 'video' THEN (SELECT f.size::bigint FROM rider_media f WHERE f.token = m.token) END,
+	CASE WHEN m.kind = 'video' THEN (SELECT f.width FROM rider_media f WHERE f.token = m.token) END,
+	CASE WHEN m.kind = 'video' THEN (SELECT f.height FROM rider_media f WHERE f.token = m.token) END`
 
 func (a *App) scanRiderMessage(ctx context.Context, row pgx.Row) (RiderMessage, error) {
 	var m RiderMessage
 	var token string
 	var quote, reacts, sealed []byte
+	var size *int64
+	var w, h *int
 	if err := row.Scan(&m.ID, &m.Sender, &m.RiderName, &m.Kind, &m.Body, &token, &m.Sec, &m.ClientID, &m.SentAt, &m.lang, &m.tr,
-		&m.Recalled, &quote, &reacts, &sealed, &m.Heard); err != nil {
+		&m.Recalled, &quote, &reacts, &sealed, &m.Heard, &size, &w, &h); err != nil {
 		return m, err
+	}
+	if size != nil && w != nil && h != nil {
+		m.Size, m.W, m.H = *size, *w, *h
 	}
 	m.Body = a.words(ctx, "rider_messages", m.ID, m.Body, sealed)
 	m.Reply, m.Reacts = a.readQuote(ctx, "rider_messages", quote), readReacts(reacts)

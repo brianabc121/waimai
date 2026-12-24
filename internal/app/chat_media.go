@@ -188,18 +188,19 @@ func (a *App) ChatMediaPoster(ctx context.Context, token string) (File, error) {
 }
 
 // chatMediaCleanup goes with the chats' daily clean-up: a recording lasts as
-// long as the pictures of the chats, a video as long as the rider chat's;
-// one recorded and never sent goes after a day. A message whose file is
-// gone stays, and says that the file has expired.
+// long as the pictures of the chats, a video as long as the rules say
+// (cleanChatVideos, docs/CHAT_VIDEO_DESIGN.md Q6); one recorded and never
+// sent goes after a day. A message whose file is gone stays, and says that
+// the file has expired.
 //
 // A group's voice message (owngroups_voice.go) that was reported stays
 // until the platform has dealt with it, and as long after as what was
 // reported is kept.
 var chatMediaCleanup = []string{
-	fmt.Sprintf(`DELETE FROM chat_media f WHERE f.created_at < now() - CASE WHEN f.kind='video' THEN interval '%d days' ELSE interval '%d days' END
+	fmt.Sprintf(`DELETE FROM chat_media f WHERE f.kind <> 'video' AND f.created_at < now() - interval '%d days'
 		AND NOT EXISTS (SELECT 1 FROM chat_group_messages m JOIN moderation_cases c ON c.target_kind = 'gmsg' AND c.target_id = m.id
 			WHERE m.voice = f.token AND (c.status = 'open' OR c.closed_at > now() - interval '%d days'))`,
-		riderVideoKeepDays, chatImageKeepDays, chatReportKeepDays),
+		chatImageKeepDays, chatReportKeepDays),
 	`DELETE FROM chat_media f WHERE f.created_at < now() - interval '1 day'
 		AND NOT EXISTS (SELECT 1 FROM chat_messages m WHERE m.kind=f.kind AND m.body=f.token)
 		AND NOT EXISTS (SELECT 1 FROM support_messages m WHERE m.kind=f.kind AND m.body=f.token)

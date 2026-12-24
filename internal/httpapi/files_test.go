@@ -195,7 +195,7 @@ func TestFilesInObjectStore(t *testing.T) {
 	// 33 kinds of old file: the 29 of PR #468, the fee's two (the photo
 	// of a transfer, the code to pay into) and a group order's two (the
 	// store's codes to pay into, a customer's photo of a transfer)
-	if mv["step"] == nil || len(mv["sources"].([]any)) != 33 || mv["observe_days"] != float64(14) {
+	if mv["step"] == nil || len(mv["sources"].([]any)) != 35 || mv["observe_days"] != float64(14) {
 		t.Fatalf("move: %v", mv)
 	}
 	admin.want(422, "VALIDATION", "POST", "/admin/storage/move/sideways", nil)
