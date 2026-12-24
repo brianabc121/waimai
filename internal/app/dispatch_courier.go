@@ -138,7 +138,10 @@ func (a *App) HandToCourier(ctx context.Context, orderID int64, in CourierInput,
 			Scan(&orderType, &pickup, &currency); err != nil {
 			return err
 		}
-		if o.Acceptance != "accepted" || o.ServiceType != "delivery" || orderType == TypePlatform {
+		// a platform's order the store delivers itself (platform_pickup =
+		// store) is one of its own deliveries; the others a platform's rider
+		// or the customer collects
+		if o.Acceptance != "accepted" || o.ServiceType != "delivery" || (orderType == TypePlatform && pickup != PickupStore) {
 			return ErrInvalidState("only the store's own deliveries go with a courier")
 		}
 		if o.Fulfillment != "awaiting_handoff" && o.Fulfillment != "delivery_failed" {
@@ -598,7 +601,7 @@ type NearOrder struct {
 func nearOrders(ctx context.Context, q Querier, branchID int64) (map[int64]NearOrder, error) {
 	rows, err := q.Query(ctx, `SELECT o.id, o.public_no, COALESCE(o.zone_id, 0), o.dest_lat, o.dest_lng FROM orders o
 		WHERE o.branch_id=$1 AND o.acceptance_status = 'accepted' AND o.service_type = 'delivery'
-			AND o.fulfillment_status = 'awaiting_handoff' AND o.order_type <> 'platform'
+			AND o.fulfillment_status = 'awaiting_handoff'
 			AND NOT EXISTS (SELECT 1 FROM delivery_tasks k WHERE k.order_id = o.id AND k.status IN ('assigned','picked_up','arrived'))
 		ORDER BY o.id`, branchID)
 	if err != nil {

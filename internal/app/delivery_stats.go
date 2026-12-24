@@ -17,9 +17,12 @@ import (
 // Nothing is stored for this: it is all read off the orders.
 
 // countedDelivery is a delivery that went out: not declined, cancelled or
-// failed, and with an address.
+// failed, and with an address. Not a delivery platform's order that the
+// store delivers itself: its customer and address are the platform's, kept
+// to deliver that one order, never the store's to count, rank or map
+// (docs/PLATFORM_ORDER_CHANGES_DESIGN.md §5.5, Q5).
 const countedDelivery = `o.service_type = 'delivery' AND o.acceptance_status NOT IN ('rejected','cancelled')
-	AND o.fulfillment_status <> 'delivery_failed' AND addr_key(o.address_line) <> ''`
+	AND o.fulfillment_status <> 'delivery_failed' AND addr_key(o.address_line) <> '' AND o.order_type <> 'platform'`
 
 // custKey tells customers apart: by phone, else by account, else the order.
 const custKey = `COALESCE(NULLIF(o.customer_phone, ''), 'c' || o.customer_id::text, 'o' || o.id::text)`

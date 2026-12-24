@@ -1055,6 +1055,7 @@ const guideCard = computed(() => {
                   <b v-else-if="contactName(selected)">{{ contactName(selected) }}</b>
                   <a v-if="contactPhone(selected)" :href="telHref(contactPhone(selected))" data-testid="od-phone">{{ shopPhone(contactPhone(selected)) }}</a>
                   <span v-else-if="selected.customer_phone_raw" data-testid="od-phone-raw">{{ selected.customer_phone_raw }}</span>
+                  <span v-if="selected.contact_pin" class="tag" data-testid="od-phone-pin">{{ t('oa.p.o.pin', { pin: selected.contact_pin }) }}</span>
                   <FailRecordTag :record="selected.fail_record" :order-id="selected.id" :tz="selected.timezone" />
                 </div>
                 <div v-if="selected.contact_phone && selected.customer_phone && selected.contact_phone !== selected.customer_phone" class="small muted">{{ t('oc.ordered_by') }} {{ shopPhone(selected.customer_phone) }}</div>

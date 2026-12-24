@@ -68,6 +68,8 @@ var workerTasks = []struct {
 	{"market_sweep", cleanupInterval},
 	{"plaza_merge", cleanupInterval},
 	{"group_clock", workerTick},
+	// meetups' deadlines, reminders and ends (docs/MEETUP_DESIGN.md HZ21, HZ23)
+	{"meetup_clock", workerTick},
 	// the head office's hand-downs set for a time (docs/CHAIN_DESIGN.md §7.5)
 	{"hq_publish", workerTick},
 	{"group_brake", cleanupInterval},
@@ -339,6 +341,7 @@ func (w *Worker) tickSlow(ctx context.Context) {
 		m, err := a.RunGroupSchedules(ctx)
 		return n + m, err
 	})
+	w.runTask(ctx, "meetup_clock", a.RunMeetupClock)
 	if time.Since(w.lastBatches) > aiBatchCheck {
 		w.runTask(ctx, "ai_batch_poll", a.AIBatchPoll)
 		w.lastBatches = time.Now()
@@ -443,7 +446,14 @@ func (w *Worker) tickSlow(ctx context.Context) {
 		w.runTask(ctx, "rota_open_notice", a.RotaOpenNotice)
 		w.runTask(ctx, "stock_daily", a.StockDaily)
 		w.runTask(ctx, "stock_alerts", a.StockAlerts)
-		w.runTask(ctx, "open_api_roll", func(ctx context.Context) (int, error) { return 0, a.RollOpenStats(ctx) })
+		w.runTask(ctx, "open_api_roll", func(ctx context.Context) (int, error) {
+			if err := a.RollOpenStats(ctx); err != nil {
+				return 0, err
+			}
+			// and the platforms' customers' numbers and doors, kept to
+			// deliver their orders, hidden once those are 30 days over
+			return a.MaskPushContacts(ctx)
+		})
 		w.runTask(ctx, "open_key_remind", a.RemindOpenKeys)
 		w.lastCleanup = time.Now()
 	}

@@ -1,0 +1,497 @@
+package app
+
+// Signing up to a meetup (HZ15–HZ20): going, waiting for its host, waiting
+// for a place, interested; leaving, the waiting list moving up, the host
+// letting people in or not.
+
+import (
+	"context"
+	"fmt"
+	"net/http"
+	"slices"
+	"strings"
+	"time"
+	"unicode/utf8"
+
+	"github.com/jackc/pgx/v5"
+)
+
+// MeetupJoinIn is a sign-up: the link's code for a meetup only for those
+// with it, friends brought, answers to its host's questions, kept off its list.
+type MeetupJoinIn struct {
+	Code    string   `json:"code"`
+	Plus    int      `json:"plus"`
+	Answers []string `json:"answers"`
+	Hidden  bool     `json:"hidden"`
+}
+
+// MeetupJoined is where the sign-up stands: going, pending (the host
+// decides), wait (for a place).
+type MeetupJoined struct {
+	Status string `json:"status"`
+}
+
+func answersWhat(meetupID, customerID int64) string {
+	return fmt.Sprintf("meetup_people.answers:%d:%d", meetupID, customerID)
+}
+
+// recountMeetup counts who goes (its host, those going and their friends)
+// and who is interested.
+func recountMeetup(ctx context.Context, tx pgx.Tx, id int64) error {
+	_, err := tx.Exec(ctx, `UPDATE meetups m SET
+			going = CASE m.host_kind WHEN 'customer' THEN 1 ELSE 0 END
+				+ coalesce((SELECT sum(1 + x.plus) FROM meetup_people x WHERE x.meetup_id = m.id AND x.status = 'going'), 0),
+			interested = (SELECT count(*) FROM meetup_people x WHERE x.meetup_id = m.id AND x.status = 'interested'),
+			updated_at = now()
+		WHERE m.id = $1`, id)
+	return err
+}
+
+// meetupFor loads a meetup for one signing up: locked, seen by them, its
+// sign-ups open.
+func meetupFor(ctx context.Context, tx pgx.Tx, customerID, id int64, code string) (*meetupRow, *meetupSeen, error) {
+	m, err := loadMeetup(ctx, tx, id, true)
+	if err != nil {
+		return nil, nil, err
+	}
+	s, err := seesMeetup(ctx, tx, m, CardViewer{Kind: "customer", CustomerID: customerID}, strings.ToUpper(strings.TrimSpace(code)))
+	if err != nil {
+		return nil, nil, err
+	}
+	if !s.ok {
+		if m.Audience == "groups" && m.PostStatus == "published" {
+			return nil, nil, errMeetupGroups
+		}
+		return nil, nil, errMeetupNotFound
+	}
+	return m, s, nil
+}
+
+// JoinMeetup signs the customer up (HZ15, HZ16): going while there is room,
+// else waiting for a place (HZ19); waiting for its host when it asks for
+// that, or when they signed up to many in an hour (HZ63).
+func (a *App) JoinMeetup(ctx context.Context, customerID, id int64, in MeetupJoinIn) (*MeetupJoined, error) {
+	mr, err := a.meetupRules(ctx)
+	if err != nil {
+		return nil, err
+	}
+	answers := []string{}
+	for _, x := range in.Answers {
+		x = strings.TrimSpace(x)
+		if utf8.RuneCountInString(x) > meetupAnswerMax {
+			return nil, ErrValidation(fmt.Sprintf("an answer is %d characters at most", meetupAnswerMax))
+		}
+		answers = append(answers, x)
+	}
+	out := &MeetupJoined{}
+	err = a.inTx(ctx, func(tx pgx.Tx) error {
+		w, err := a.writer(ctx, tx, customerID)
+		if err != nil {
+			return err
+		}
+		switch {
+		case w.off:
+			return errCommunityOff
+		case !w.ageOK || w.ageMin < mr.AgeMin:
+			e := errGate("age")
+			e.Details = map[string]any{"need": []string{"age"}, "age_min": mr.AgeMin}
+			return e
+		}
+		m, s, err := meetupFor(ctx, tx, customerID, id, in.Code)
+		if err != nil {
+			return err
+		}
+		if s.host {
+			return Err(http.StatusConflict, "MEETUP_HOST", "you host it")
+		}
+		if s.in() {
+			out.Status = s.role
+			return nil
+		}
+		if slices.Contains([]string{"declined", "removed"}, s.role) {
+			return Err(http.StatusForbidden, "MEETUP_NOT_LET_IN", "its host did not let you in")
+		}
+		if !m.live() {
+			return errMeetupOver
+		}
+		if !m.StartsAt.After(time.Now()) {
+			return errMeetupStarted
+		}
+		if !m.signing() {
+			return errMeetupClosed
+		}
+		if in.Plus < 0 || in.Plus > m.PlusMax {
+			return ErrValidation(fmt.Sprintf("bring %d friends at most", m.PlusMax))
+		}
+		if len(answers) > len(m.Questions) {
+			answers = answers[:len(m.Questions)]
+		}
+		for i := range m.Questions {
+			if i >= len(answers) || answers[i] == "" {
+				return Err(http.StatusUnprocessableEntity, "MEETUP_ANSWERS", "answer its host's questions")
+			}
+		}
+		// many sign-ups in an hour: the host says for the next (HZ63)
+		var lastHour int
+		if err := tx.QueryRow(ctx, `SELECT count(*) FROM meetup_people WHERE customer_id=$1 AND status IN ('going', 'pending', 'wait')
+			AND asked_at > now() - interval '1 hour'`, customerID).Scan(&lastHour); err != nil {
+			return err
+		}
+		ask := m.Approve || lastHour >= mr.JoinsHour
+		var pendingNeed int
+		if err := tx.QueryRow(ctx, `SELECT coalesce(sum(1 + plus), 0) FROM meetup_people WHERE meetup_id=$1 AND status='pending'`, m.ID).Scan(&pendingNeed); err != nil {
+			return err
+		}
+		var waiting bool
+		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM meetup_people WHERE meetup_id=$1 AND status='wait')`, m.ID).Scan(&waiting); err != nil {
+			return err
+		}
+		need := 1 + in.Plus
+		status := "going"
+		switch {
+		case waiting || m.Going+need > m.MaxPeople || ask && m.Going+pendingNeed+need > m.MaxPeople:
+			status = "wait"
+		case ask:
+			status = "pending"
+		}
+		var sealed []byte
+		if len(answers) > 0 {
+			if sealed, err = a.sealJSON(ctx, "form", answersWhat(m.ID, customerID), answers); err != nil {
+				return err
+			}
+		}
+		if _, err := tx.Exec(ctx, `INSERT INTO meetup_people (meetup_id, customer_id, status, plus, answers, hidden, asked_at, updated_at)
+			VALUES ($1,$2,$3,$4,$5,$6,now(),now())
+			ON CONFLICT (meetup_id, customer_id) DO UPDATE SET status=$3, plus=$4, answers=$5, hidden=$6, asked_at=now(),
+				late_leave=false, moved_ok=NULL, updated_at=now()`, m.ID, customerID, status, in.Plus, sealed, in.Hidden); err != nil {
+			return err
+		}
+		if err := recountMeetup(ctx, tx, m.ID); err != nil {
+			return err
+		}
+		out.Status = status
+		switch status {
+		case "going":
+			if err := tellMeetup(ctx, tx, m.ID, nil, "meetup.joined", "报名成功：%s", "You are going: %s", customerID); err != nil {
+				return err
+			}
+			return fewLeft(ctx, tx, m.ID)
+		case "pending":
+			return tellMeetup(ctx, tx, m.ID, nil, "meetup.ask", "有人申请报名：%s", "Someone asks to join: %s", m.CustomerID)
+		}
+		return nil
+	})
+	return out, err
+}
+
+// fewLeft tells those interested, once, that only a few places are left (HZ23).
+func fewLeft(ctx context.Context, tx pgx.Tx, id int64) error {
+	tag, err := tx.Exec(ctx, `UPDATE meetups SET told = array_append(told, 'few')
+		WHERE id=$1 AND max_people - going BETWEEN 1 AND 3 AND NOT ('few' = ANY(told)) AND closes_at > now()`, id)
+	if err != nil || tag.RowsAffected() == 0 {
+		return err
+	}
+	return tellMeetup(ctx, tx, id, []string{"interested"}, "meetup.few", "只剩几个名额了：%s", "A few places left: %s")
+}
+
+// InterestMeetup marks the meetup "感兴趣", or takes the mark off (HZ15).
+func (a *App) InterestMeetup(ctx context.Context, customerID, id int64, code string, on bool) error {
+	return a.inTx(ctx, func(tx pgx.Tx) error {
+		if _, err := communityProfile(ctx, tx, customerID); err != nil {
+			return err
+		}
+		m, s, err := meetupFor(ctx, tx, customerID, id, code)
+		if err != nil {
+			return err
+		}
+		switch {
+		case s.host, s.in():
+			return nil
+		case !on:
+			if s.role == "interested" {
+				if _, err := tx.Exec(ctx, `DELETE FROM meetup_people WHERE meetup_id=$1 AND customer_id=$2`, m.ID, customerID); err != nil {
+					return err
+				}
+			}
+		case !m.live():
+			return errMeetupOver
+		case s.role == "declined" || s.role == "removed":
+			return nil
+		default:
+			if _, err := tx.Exec(ctx, `INSERT INTO meetup_people (meetup_id, customer_id, status) VALUES ($1,$2,'interested')
+				ON CONFLICT (meetup_id, customer_id) DO UPDATE SET status='interested', plus=0, answers=NULL, updated_at=now()`, m.ID, customerID); err != nil {
+				return err
+			}
+		}
+		return recountMeetup(ctx, tx, m.ID)
+	})
+}
+
+// LeaveMeetup is leaving before it starts (HZ18): after its deadline, or
+// within two hours of its start, it is a late one; the place goes to the
+// first waiting (HZ19).
+func (a *App) LeaveMeetup(ctx context.Context, customerID, id int64) error {
+	return a.inTx(ctx, func(tx pgx.Tx) error {
+		m, err := loadMeetup(ctx, tx, id, true)
+		if err != nil {
+			return err
+		}
+		var status string
+		var movedOK *bool
+		err = tx.QueryRow(ctx, `SELECT status, moved_ok FROM meetup_people WHERE meetup_id=$1 AND customer_id=$2 FOR UPDATE`, id, customerID).Scan(&status, &movedOK)
+		if isNoRows(err) || err == nil && !slices.Contains([]string{"going", "pending", "wait"}, status) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		if !m.StartsAt.After(time.Now()) {
+			return errMeetupStarted
+		}
+		// after its deadline or near its start it is a late one, unless it is
+		// the answer to its moving (HZ20)
+		answering := m.Moves > 0 && movedOK == nil
+		late := status == "going" && !answering && (!m.ClosesAt.After(time.Now()) || time.Until(m.StartsAt) < meetupLeaveLate)
+		if _, err := tx.Exec(ctx, `UPDATE meetup_people SET status='left', late_leave=$3, updated_at=now() WHERE meetup_id=$1 AND customer_id=$2`,
+			id, customerID, late); err != nil {
+			return err
+		}
+		if err := recountMeetup(ctx, tx, id); err != nil {
+			return err
+		}
+		return fillPlaces(ctx, tx, id)
+	})
+}
+
+// AnswerMove is the answer to "活动改了，还去吗？" (HZ20): stay, or leave
+// with no late mark.
+func (a *App) AnswerMove(ctx context.Context, customerID, id int64, stay bool) error {
+	return a.inTx(ctx, func(tx pgx.Tx) error {
+		m, err := loadMeetup(ctx, tx, id, true)
+		if err != nil {
+			return err
+		}
+		if !m.live() || !m.StartsAt.After(time.Now()) {
+			return errMeetupStarted
+		}
+		if stay {
+			_, err := tx.Exec(ctx, `UPDATE meetup_people SET moved_ok=true, updated_at=now() WHERE meetup_id=$1 AND customer_id=$2 AND status='going'`, id, customerID)
+			return err
+		}
+		tag, err := tx.Exec(ctx, `UPDATE meetup_people SET status='left', late_leave=false, moved_ok=false, updated_at=now()
+			WHERE meetup_id=$1 AND customer_id=$2 AND status IN ('going', 'pending', 'wait')`, id, customerID)
+		if err != nil || tag.RowsAffected() == 0 {
+			return err
+		}
+		if err := recountMeetup(ctx, tx, id); err != nil {
+			return err
+		}
+		return fillPlaces(ctx, tx, id)
+	})
+}
+
+// fillPlaces moves the waiting up into the room there is (HZ19), first
+// come first: a group the room cannot take whole is passed over for the
+// next. Asked for the host's yes, they wait for it then.
+func fillPlaces(ctx context.Context, tx pgx.Tx, id int64) error {
+	m, err := loadMeetup(ctx, tx, id, false)
+	if err != nil {
+		return err
+	}
+	if !m.live() || !m.ClosesAt.After(time.Now()) {
+		return nil
+	}
+	var pendingNeed int
+	if err := tx.QueryRow(ctx, `SELECT coalesce(sum(1 + plus), 0) FROM meetup_people WHERE meetup_id=$1 AND status='pending'`, id).Scan(&pendingNeed); err != nil {
+		return err
+	}
+	room := m.MaxPeople - m.Going - pendingNeed
+	if room <= 0 {
+		return nil
+	}
+	rows, err := tx.Query(ctx, `SELECT customer_id, plus FROM meetup_people WHERE meetup_id=$1 AND status='wait' ORDER BY asked_at, customer_id`, id)
+	if err != nil {
+		return err
+	}
+	type one struct {
+		id   int64
+		plus int
+	}
+	list, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (one, error) {
+		var o one
+		return o, r.Scan(&o.id, &o.plus)
+	})
+	if err != nil {
+		return err
+	}
+	to := "going"
+	if m.Approve {
+		to = "pending"
+	}
+	moved := false
+	for _, o := range list {
+		if 1+o.plus > room {
+			continue
+		}
+		room -= 1 + o.plus
+		if _, err := tx.Exec(ctx, `UPDATE meetup_people SET status=$3, updated_at=now() WHERE meetup_id=$1 AND customer_id=$2`, id, o.id, to); err != nil {
+			return err
+		}
+		if to == "going" {
+			if err := tellMeetup(ctx, tx, id, nil, "meetup.in", "候补补上了：%s", "A place came free for you: %s", o.id); err != nil {
+				return err
+			}
+		}
+		moved = true
+		if room <= 0 {
+			break
+		}
+	}
+	if !moved {
+		return nil
+	}
+	if err := recountMeetup(ctx, tx, id); err != nil {
+		return err
+	}
+	if to == "pending" {
+		return tellMeetup(ctx, tx, id, nil, "meetup.ask", "有人申请报名：%s", "Someone asks to join: %s", m.CustomerID)
+	}
+	return nil
+}
+
+// ---- the host's list ----
+
+// MeetupPerson is one in a meetup, as its host sees them (HZ17).
+type MeetupPerson struct {
+	PostFace
+	Status    string    `json:"status"`
+	Plus      int       `json:"plus"`
+	Answers   []string  `json:"answers"`
+	Hidden    bool      `json:"hidden"`
+	AskedAt   time.Time `json:"asked_at"`
+	LateLeave bool      `json:"late_leave,omitempty"`
+	MovedOK   *bool     `json:"moved_ok,omitempty"`
+}
+
+// MeetupPeople is its host's list: going, waiting for them, waiting for a
+// place, and those who left or were not let in.
+func (a *App) MeetupPeople(ctx context.Context, customerID, id int64) ([]MeetupPerson, error) {
+	m, err := loadMeetup(ctx, a.DB, id, false)
+	if err != nil {
+		return nil, err
+	}
+	if m.HostKind != "customer" || m.CustomerID != customerID {
+		return nil, errMeetupNotHost
+	}
+	rows, err := a.DB.Query(ctx, `SELECT customer_id, status, plus, answers, hidden, asked_at, late_leave, moved_ok FROM meetup_people
+		WHERE meetup_id=$1 AND status <> 'interested'
+		ORDER BY array_position(ARRAY['pending', 'going', 'wait', 'left', 'declined', 'removed', 'missed'], status), asked_at, customer_id`, id)
+	if err != nil {
+		return nil, err
+	}
+	type one struct {
+		MeetupPerson
+		id     int64
+		sealed []byte
+	}
+	list, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (one, error) {
+		var o one
+		return o, r.Scan(&o.id, &o.Status, &o.Plus, &o.sealed, &o.Hidden, &o.AskedAt, &o.LateLeave, &o.MovedOK)
+	})
+	if err != nil {
+		return nil, err
+	}
+	ids := make([]int64, len(list))
+	for i, o := range list {
+		ids[i] = o.id
+	}
+	fs, err := customerFaces(ctx, a.DB, ids)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]MeetupPerson, 0, len(list))
+	for _, o := range list {
+		p := o.MeetupPerson
+		p.PostFace, p.Answers = fs[o.id], []string{}
+		if o.sealed != nil {
+			if err := a.openJSON(ctx, answersWhat(id, o.id), o.sealed, &p.Answers); err != nil && !sealUnreadable(err) {
+				return nil, err
+			}
+		}
+		out = append(out, p)
+	}
+	return out, nil
+}
+
+// MeetupDecide is its host letting one in (approve), not (decline, said
+// without a reason, HZ23), or taking one off the list (remove).
+func (a *App) MeetupDecide(ctx context.Context, customerID, id int64, handle, what string) error {
+	return a.inTx(ctx, func(tx pgx.Tx) error {
+		m, err := hostMeetup(ctx, tx, customerID, id)
+		if err != nil {
+			return err
+		}
+		var who int64
+		var status string
+		var plus int
+		err = tx.QueryRow(ctx, `SELECT x.customer_id, x.status, x.plus FROM meetup_people x JOIN community_profiles p ON p.customer_id = x.customer_id
+			WHERE x.meetup_id=$1 AND p.handle=$2 FOR UPDATE OF x`, id, handle).Scan(&who, &status, &plus)
+		if isNoRows(err) {
+			return Err(http.StatusNotFound, "MEETUP_PERSON", "they are not in this meetup")
+		}
+		if err != nil {
+			return err
+		}
+		switch what {
+		case "approve":
+			if status != "pending" {
+				return nil
+			}
+			if m.Going+1+plus > m.MaxPeople {
+				return Err(http.StatusConflict, "MEETUP_FULL", "it is full; take more people first")
+			}
+			if _, err := tx.Exec(ctx, `UPDATE meetup_people SET status='going', updated_at=now() WHERE meetup_id=$1 AND customer_id=$2`, id, who); err != nil {
+				return err
+			}
+			if err := recountMeetup(ctx, tx, id); err != nil {
+				return err
+			}
+			if err := tellMeetup(ctx, tx, id, nil, "meetup.approved", "发起人同意了你的报名：%s", "You are in: %s", who); err != nil {
+				return err
+			}
+			return fewLeft(ctx, tx, id)
+		case "decline":
+			if status != "pending" && status != "wait" {
+				return nil
+			}
+			if _, err := tx.Exec(ctx, `UPDATE meetup_people SET status='declined', updated_at=now() WHERE meetup_id=$1 AND customer_id=$2`, id, who); err != nil {
+				return err
+			}
+			return tellMeetup(ctx, tx, id, nil, "meetup.declined", "报名没有通过：%s", "Your sign-up was not taken: %s", who)
+		case "remove":
+			if status != "going" {
+				return nil
+			}
+			if !m.StartsAt.After(time.Now()) {
+				return errMeetupStarted
+			}
+			if _, err := tx.Exec(ctx, `UPDATE meetup_people SET status='removed', updated_at=now() WHERE meetup_id=$1 AND customer_id=$2`, id, who); err != nil {
+				return err
+			}
+			if err := recountMeetup(ctx, tx, id); err != nil {
+				return err
+			}
+			if err := tellMeetup(ctx, tx, id, nil, "meetup.removed_you", "发起人把你移出了活动：%s", "The host took you off: %s", who); err != nil {
+				return err
+			}
+			return fillPlaces(ctx, tx, id)
+		}
+		return ErrValidation("approve, decline or remove")
+	})
+}
+
+// SetMeetupHidden is "不在名单上显示我" (HZ17) for one in it.
+func (a *App) SetMeetupHidden(ctx context.Context, customerID, id int64, hidden bool) error {
+	_, err := a.DB.Exec(ctx, `UPDATE meetup_people SET hidden=$3, updated_at=now() WHERE meetup_id=$1 AND customer_id=$2`, id, customerID, hidden)
+	return err
+}

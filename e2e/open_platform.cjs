@@ -14,6 +14,10 @@
 //    the platform's amount and the difference, the line not matched;
 //  - the item matched to ours: the order's line is ours now, the number known;
 //  - 对账 lists the order whose amount differs;
+//  - an order the store delivers itself (docs/PLATFORM_ORDER_CHANGES_DESIGN.md
+//    §5): refused (422 STORE_DELIVERY_OFF) until the owner turns on 本店配送的单
+//    for the platform; then taken with its delivery fee in the total, and the
+//    order desk shows 商家配送, the address, the number and its 转接码;
 //  - the platform's 调用监控 › 平台推单: the partner's numbers, the order as it
 //    came; 接入方 lists the order that differs and the callback sent for an
 //    item sold out; paused with a reason, the push is refused; its own limit
@@ -275,12 +279,48 @@ await part('对账 lists the pushed order whose amount differs', async () => {
   step('对账: 平台推单金额不符 lists the one order')
 })
 
+await part('an order the store delivers itself: refused until the owner turns it on, then with its address, number and fee', async () => {
+  // docs/PLATFORM_ORDER_CHANGES_DESIGN.md §5 (mockups 02, 04)
+  const ship = { platform_order_no: `${SHOP}-5`, shop_ref: SHOP, customer: { name: 'A***' },
+    items: [{ ref: 'g-1', code: 'T1', name: 'Lemon tea', qty: 1, unit_price: 8500 }],
+    delivery: { by: 'store', address: { line: 'Ayala Ave 6789, Makati', unit: '12F', note: '前台代收' },
+      recipient: { name: 'Ana', phone: '+639171234567', phone_pin: '8841' }, fee: 4900 }, customer_paid: 13400 }
+  let r = await platform('POST', '/orders', ship)
+  if (r.status !== 422 || r.body?.error?.code !== 'STORE_DELIVERY_OFF') throw new Error('pushed while it is off: ' + JSON.stringify(r))
+  await desk.goto(BASE + '/merchant/open-api?tab=platforms')
+  const row = desk.locator(`${tid('pp-shops')} tr[data-platform="${grab.name}"]`)
+  await row.locator(tid('pp-ship-text')).filter({ hasText: '不接' }).waitFor()
+  await desk.locator(tid('pp-ship-hint')).waitFor()
+  await row.locator(tid('pp-ship')).check()
+  await row.locator(tid('pp-ship-text')).filter({ hasText: /^接$/ }).waitFor()
+  await shot(desk, 'opf11-store-delivery-on')
+  expect(must(await platform('GET', `/stores/${SHOP}/status`), 'the status').data.store_delivery, true, 'the platform reads it is on')
+  // 85.00 + 49.00 the fee = 134.00
+  r = must(await platform('POST', '/orders', ship), 'the order the store delivers')
+  if (r.data.total !== 13400 || r.data.amount_check !== 'ok' || r.data.delivery.by !== 'store' || r.data.delivery.fee !== 4900 || r.data.delivery.status !== 'waiting') {
+    throw new Error('the store delivers: ' + JSON.stringify(r.data))
+  }
+  const hit = must(await api(desk, 'GET', `${B}/order-lookup?q=${r.data.order_id}`), 'it at the desk').orders[0]
+  await desk.goto(BASE + `/merchant/orders?order=${hit.id}`)
+  await desk.locator(tid('platform-block')).filter({ hasText: '商家配送' }).waitFor()
+  await desk.locator(tid('detail-address')).filter({ hasText: 'Ayala Ave 6789' }).waitFor()
+  await desk.locator(tid('od-phone')).filter({ hasText: '0917 123 4567' }).waitFor()
+  await desk.locator(tid('od-phone-pin')).filter({ hasText: '8841' }).waitFor()
+  await desk.locator(tid('pb-no-point')).waitFor()
+  await shot(desk, 'opf12-store-delivery-order')
+  // the platform's own rider has nothing to say of it
+  r = await platform('POST', `/orders/${SHOP}-5/rider`, { status: 'assigned', rider_name: 'Ben' })
+  if (r.status !== 409 || r.body?.error?.code !== 'NOT_PLATFORM_DELIVERY') throw new Error('a rider update of an order the store delivers: ' + JSON.stringify(r))
+  step('the store delivers: 422 while off, the owner’s switch, 134.00 with the fee, the address, the number and its 转接码 at the desk')
+})
+
 await part('the platform: 平台推单 numbers and the order as it came; the partner’s page; a callback; paused', async () => {
   await admin.goto(BASE + '/admin/open-api?tab=pushes')
   const row = admin.locator(`${tid('opp-summary')} tr[data-partner="${PARTNER}"]`)
-  await until('3 pushed, 1 differs', async () => {
+  // three, and the one the store delivers
+  await until('4 pushed, 1 differs', async () => {
     await admin.click(`.tabs [data-hours="24"]`)
-    return (await row.locator(tid('opp-pushed')).textContent()).startsWith('3') && (await row.locator(tid('opp-mismatch')).textContent()).trim() === '1'
+    return (await row.locator(tid('opp-pushed')).textContent()).startsWith('4') && (await row.locator(tid('opp-mismatch')).textContent()).trim() === '1'
   })
   await row.click()
   await admin.locator(`${tid('opp-list')} tr[data-no="${SHOP}-3"]`).click()
@@ -305,7 +345,7 @@ await part('the platform: 平台推单 numbers and the order as it came; the par
   await admin.locator(`${tid('op-list')} tr[data-partner="${PARTNER}"] ${tid('op-state')}`).filter({ hasText: '已暂停' }).waitFor()
   const r = await platform('POST', '/orders', { platform_order_no: `${SHOP}-4`, shop_ref: SHOP, items: [{ ref: 'g-1', code: 'T1', name: 'Lemon tea', qty: 1, unit_price: 8500 }] })
   if (r.status < 400) throw new Error('a paused partner pushed: ' + r.status)
-  step('平台推单: 3 pushed, 1 differs, the order as it came with its line matched later; item.sold_out signed and listed; paused, refused')
+  step('平台推单: 4 pushed, 1 differs, the order as it came with its line matched later; item.sold_out signed and listed; paused, refused')
 })
 
 await part('额度规则: the partner’s own limit for pushes, from its page', async () => {

@@ -1,0 +1,798 @@
+package app
+
+// Who sees a meetup, its card (HZ28, HZ31, HZ33), its page, the plaza's
+// channel "活动" (HZ25–HZ27) and "我的活动" (HZ30).
+
+import (
+	"context"
+	"fmt"
+	"net/http"
+	"regexp"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+)
+
+var meetupCodeRe = regexp.MustCompile(`^[A-Z0-9]{8}$`)
+
+func meetupCodeOK(s string) bool { return meetupCodeRe.MatchString(s) }
+
+// meetupOutSQL: a meetup's post (p) is seen outside its meetup's page only
+// while it is in the plaza's feed (HZ13): not on its writer's page, nor
+// given to search engines, when it is not.
+const meetupOutSQL = `(p.meetup_id IS NULL OR p.plaza = 'in')`
+
+// meetupSendableSQL: a meetup's card goes in a message while it is to come
+// and its post is out; one only for those with its link, with its link now
+// ($2, HZ32). Who may open it is the card's own business (HZ33).
+const meetupSendableSQL = `SELECT EXISTS (SELECT 1 FROM meetups m JOIN posts p ON p.id = m.post_id
+	WHERE m.id = $1 AND m.status IN ('open', 'on') AND m.ends_at > now() AND p.status = 'published'
+		AND (m.audience <> 'link' OR m.code = $2))`
+
+// notMeetupPost refuses to change or take down a meetup's post as a post:
+// it goes with its meetup (changed or called off there).
+func notMeetupPost(ctx context.Context, q Querier, postID int64) error {
+	var is bool
+	if err := q.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM posts WHERE id=$1 AND meetup_id IS NOT NULL)`, postID).Scan(&is); err != nil {
+		return err
+	}
+	if is {
+		return Err(http.StatusConflict, "MEETUP_POST", "a meetup's post changes with its meetup; change or call off the meetup")
+	}
+	return nil
+}
+
+// meetupSeen is what the one looking is to a meetup.
+type meetupSeen struct {
+	ok       bool
+	host     bool
+	role     string // their meetup_people status, "" none
+	plus     int
+	hidden   bool
+	movedOK  *bool
+	platform bool
+	store    bool // the store it is at (HZ49)
+}
+
+// in: they signed up, wait, were let in or wait for the host
+func (s *meetupSeen) in() bool {
+	return slices.Contains([]string{"going", "pending", "wait"}, s.role)
+}
+
+// seesMeetup says who sees a meetup (HZ12, HZ57, §13): its host always;
+// while the platform looks at it, only the host; folded or taken down,
+// those in it; else by who it is for, the link's code (link) or its groups'
+// members (groups), and not one blocked by its host or blocking them.
+func seesMeetup(ctx context.Context, q Querier, m *meetupRow, v CardViewer, code string) (*meetupSeen, error) {
+	s := &meetupSeen{}
+	switch v.Kind {
+	case "platform":
+		s.ok, s.platform = true, true
+		return s, nil
+	case "store":
+		s.store = v.BranchID != 0 && m.AtBranchID == v.BranchID
+		s.ok = s.store || m.PostStatus == "published" && m.Audience == "public" && m.Status != "removed"
+		return s, nil
+	}
+	if v.CustomerID != 0 {
+		if m.HostKind == "customer" && m.CustomerID == v.CustomerID {
+			s.ok, s.host = true, true
+			return s, nil
+		}
+		err := q.QueryRow(ctx, `SELECT status, plus, hidden, moved_ok FROM meetup_people WHERE meetup_id=$1 AND customer_id=$2`, m.ID, v.CustomerID).
+			Scan(&s.role, &s.plus, &s.hidden, &s.movedOK)
+		if err != nil && !isNoRows(err) {
+			return nil, err
+		}
+	}
+	// those who took part in it see it to the end, whatever happens to it
+	been := s.role != "" && s.role != "interested"
+	switch {
+	case m.PostStatus == "pending" || m.PostStatus == "checking":
+		return s, nil
+	case m.Status == "removed" || m.PostStatus == "removed" || m.PostStatus == "deleted" || m.PostStatus == "folded":
+		s.ok = been || s.role == "interested" && m.PostStatus == "folded"
+		return s, nil
+	case m.PostStatus != "published":
+		return s, nil
+	}
+	if been {
+		s.ok = true
+		return s, nil
+	}
+	if m.HostKind == "customer" && v.CustomerID != 0 {
+		var hidden bool
+		if err := q.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM community_profiles WHERE customer_id=$1 AND off_at IS NOT NULL)
+			OR EXISTS (SELECT 1 FROM customer_blocks WHERE (customer_id=$1 AND blocked_id=$2) OR (customer_id=$2 AND blocked_id=$1))`,
+			m.CustomerID, v.CustomerID).Scan(&hidden); err != nil {
+			return nil, err
+		}
+		if hidden {
+			return s, nil
+		}
+	}
+	switch m.Audience {
+	case "public":
+		s.ok = true
+	case "link":
+		s.ok = code == m.Code || s.role == "interested"
+	case "groups":
+		if v.CustomerID != 0 {
+			if err := q.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM meetup_groups mg JOIN chat_group_members cm ON cm.group_id = mg.group_id
+				JOIN chat_groups g ON g.id = mg.group_id
+				WHERE mg.meetup_id=$1 AND cm.customer_id=$2 AND cm.left_at IS NULL AND g.status='active')`, m.ID, v.CustomerID).Scan(&s.ok); err != nil {
+				return nil, err
+			}
+		}
+	}
+	return s, nil
+}
+
+// meetupPostSees: a meetup's post (its talk) is seen by whoever sees the
+// meetup; any other post is not this file's business.
+func meetupPostSees(ctx context.Context, q Querier, postID, customerID, branchID int64) (bool, error) {
+	var id int64
+	var code string
+	err := q.QueryRow(ctx, `SELECT m.id, m.code FROM posts p JOIN meetups m ON m.id = p.meetup_id WHERE p.id=$1`, postID).Scan(&id, &code)
+	if isNoRows(err) {
+		return true, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	m, err := loadMeetup(ctx, q, id, false)
+	if err != nil {
+		return false, err
+	}
+	v := CardViewer{Kind: "customer", CustomerID: customerID}
+	if branchID != 0 {
+		v = CardViewer{Kind: "store", BranchID: branchID}
+	}
+	// a link's meetup: its talk is for those in it (and its host); the page
+	// gives it to whoever has the link
+	if m.Audience == "link" {
+		code = ""
+	}
+	s, err := seesMeetup(ctx, q, m, v, code)
+	if err != nil {
+		return false, err
+	}
+	return s.ok, nil
+}
+
+// MeetupCard is a meetup on a card: in the channel's list (HZ28), on its
+// post and in a chat (HZ31, HZ33). Read as it is now.
+type MeetupCard struct {
+	ID        int64     `json:"id"`
+	Code      string    `json:"code"`
+	Title     string    `json:"title"`
+	Cover     string    `json:"cover,omitempty"`
+	Category  string    `json:"category"`
+	StartsAt  time.Time `json:"starts_at"`
+	EndsAt    time.Time `json:"ends_at"`
+	TZ        string    `json:"tz"`
+	PlaceKind string    `json:"place_kind"`
+	PlaceName string    `json:"place_name"`
+	Area      string    `json:"area"`
+	// DistanceKm from the one looking (or the city's middle)
+	DistanceKm *float64 `json:"distance_km,omitempty"`
+	FeeKind    string   `json:"fee_kind"`
+	FeeText    string   `json:"fee_text,omitempty"`
+	MinPeople  *int     `json:"min_people,omitempty"`
+	MaxPeople  int      `json:"max_people"`
+	Going      int      `json:"going"`
+	Interested int      `json:"interested"`
+	Waiting    int      `json:"waiting"`
+	// Phase: review, signing, full, closed, started, done, cancelled,
+	// removed, folded; On: enough came (成行)
+	Phase    string    `json:"phase"`
+	On       bool      `json:"on"`
+	ClosesAt time.Time `json:"closes_at"`
+	Approve  bool      `json:"approve"`
+	Audience string    `json:"audience"`
+	// the faces of some who go, when its list is shown (HZ17)
+	Faces    []PostFace `json:"faces"`
+	HostKind string     `json:"host_kind"`
+	Host     PostFace   `json:"host"`
+	// HostHeld: how many meetups its host held to their end (HZ28, HZ60)
+	HostHeld int `json:"host_held"`
+	// Mine: host, or the one looking's status in it
+	Mine string `json:"mine,omitempty"`
+}
+
+func (m *meetupRow) phase() string {
+	now := time.Now()
+	switch {
+	case m.Status == "removed" || m.PostStatus == "removed":
+		return "removed"
+	case m.Status == "cancelled":
+		return "cancelled"
+	case m.Status == "done" || !m.EndsAt.After(now):
+		return "done"
+	case !m.StartsAt.After(now):
+		return "started"
+	case m.PostStatus == "pending" || m.PostStatus == "checking":
+		return "review"
+	case m.PostStatus == "folded":
+		return "folded"
+	case !m.ClosesAt.After(now):
+		return "closed"
+	case m.Going >= m.MaxPeople:
+		return "full"
+	}
+	return "signing"
+}
+
+func (m *meetupRow) card() *MeetupCard {
+	c := &MeetupCard{ID: m.ID, Code: m.Code, Title: m.Title, Category: m.Category, StartsAt: m.StartsAt, EndsAt: m.EndsAt, TZ: m.TZ,
+		PlaceKind: m.PlaceKind, PlaceName: m.PlaceName, Area: m.Area, FeeKind: m.FeeKind, FeeText: m.FeeText, MinPeople: m.MinPeople,
+		MaxPeople: m.MaxPeople, Going: m.Going, Interested: m.Interested, Phase: m.phase(), On: m.Status == "on" || m.Status == "done",
+		ClosesAt: m.ClosesAt, Approve: m.Approve, Audience: m.Audience, Faces: []PostFace{}, HostKind: m.HostKind}
+	if len(m.Photos) > 0 {
+		c.Cover = m.Photos[0].URL
+	}
+	if m.PlaceKind == "private" {
+		c.PlaceName = ""
+	}
+	return c
+}
+
+// meetupFaceMax: faces on a card
+const meetupFaceMax = 5
+
+// dressMeetupCards fills in who hosts them, how many wait, some faces and the
+// one looking's own part.
+func dressMeetupCards(ctx context.Context, q Querier, rows []*meetupRow, cards []*MeetupCard, viewer int64) error {
+	if len(rows) == 0 {
+		return nil
+	}
+	ids := make([]int64, len(rows))
+	hosts := []int64{}
+	for i, m := range rows {
+		ids[i] = m.ID
+		if m.HostKind == "customer" {
+			hosts = append(hosts, m.CustomerID)
+		}
+	}
+	byID := map[int64]*MeetupCard{}
+	for i, c := range cards {
+		byID[rows[i].ID] = c
+		if rows[i].HostKind == "customer" && rows[i].CustomerID == viewer && viewer != 0 {
+			c.Mine = "host"
+		}
+	}
+	// waiting, faces (shown lists only, those not hiding), the one looking's part
+	r, err := q.Query(ctx, `SELECT x.meetup_id, x.customer_id, x.status, x.hidden, m.list_shown,
+			row_number() OVER (PARTITION BY x.meetup_id, x.status ORDER BY x.asked_at, x.customer_id)
+		FROM meetup_people x JOIN meetups m ON m.id = x.meetup_id
+		WHERE x.meetup_id = ANY($1) AND (x.status IN ('going', 'wait') OR x.customer_id = $2)`, ids, viewer)
+	if err != nil {
+		return err
+	}
+	faces := map[int64][]int64{}
+	for r.Next() {
+		var mid, cid int64
+		var status string
+		var hidden, shown bool
+		var n int
+		if err := r.Scan(&mid, &cid, &status, &hidden, &shown, &n); err != nil {
+			r.Close()
+			return err
+		}
+		c := byID[mid]
+		if status == "wait" {
+			c.Waiting++
+		}
+		if cid == viewer && viewer != 0 && c.Mine == "" {
+			c.Mine = status
+		}
+		if status == "going" && shown && !hidden && len(faces[mid]) < meetupFaceMax {
+			faces[mid] = append(faces[mid], cid)
+		}
+	}
+	r.Close()
+	if err := r.Err(); err != nil {
+		return err
+	}
+	all := slices.Clone(hosts)
+	for _, f := range faces {
+		all = append(all, f...)
+	}
+	fs, err := customerFaces(ctx, q, all)
+	if err != nil {
+		return err
+	}
+	held, err := hostsHeld(ctx, q, hosts)
+	if err != nil {
+		return err
+	}
+	for i, m := range rows {
+		c := cards[i]
+		if m.HostKind == "customer" {
+			c.Host, c.HostHeld = fs[m.CustomerID], held[m.CustomerID]
+		}
+		for _, id := range faces[m.ID] {
+			c.Faces = append(c.Faces, fs[id])
+		}
+	}
+	return nil
+}
+
+// hostsHeld: how many meetups each of these customers held to their end.
+func hostsHeld(ctx context.Context, q Querier, ids []int64) (map[int64]int, error) {
+	out := map[int64]int{}
+	if len(ids) == 0 {
+		return out, nil
+	}
+	rows, err := q.Query(ctx, `SELECT customer_id, count(*) FROM meetups WHERE customer_id = ANY($1) AND status = 'done' GROUP BY customer_id`, ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id int64
+		var n int
+		if err := rows.Scan(&id, &n); err != nil {
+			return nil, err
+		}
+		out[id] = n
+	}
+	return out, rows.Err()
+}
+
+// viewMeetups is the meetup card (HZ31, HZ33): read now; one the viewer may
+// not see is invalid ("这是群里的活动，你看不到" on the page).
+func (a *App) viewMeetups(ctx context.Context, v CardViewer, cs []*CardView, _ string) error {
+	for _, c := range cs {
+		m, err := loadMeetup(ctx, a.DB, c.ID, false)
+		if err == errMeetupNotFound {
+			continue
+		}
+		if err != nil {
+			return err
+		}
+		s, err := seesMeetup(ctx, a.DB, m, v, c.N)
+		if err != nil {
+			return err
+		}
+		if !s.ok {
+			if m.Audience == "groups" && m.PostStatus == "published" {
+				c.State = "groups"
+			}
+			continue
+		}
+		card := m.card()
+		if err := dressMeetupCards(ctx, a.DB, []*meetupRow{m}, []*MeetupCard{card}, v.CustomerID); err != nil {
+			return err
+		}
+		c.Meetup, c.Name = card, m.Title
+		c.Pic = card.Cover
+		switch card.Phase {
+		case "done":
+			c.State = "ended"
+		case "cancelled", "removed":
+			c.State = "off"
+		default:
+			c.State = "ok"
+		}
+	}
+	return nil
+}
+
+// ---- its page ----
+
+// MeetupPage is a meetup's page (§7, §8): what it is, who goes, its talk.
+type MeetupPage struct {
+	MeetupCard
+	Intro  string      `json:"intro"`
+	Photos []PostMedia `json:"photos"`
+	// PlaceLine: a private place's address, for those let in (HZ58); At its
+	// point, for a private place only some hundred metres near
+	PlaceLine string       `json:"place_line,omitempty"`
+	At        LatLng       `json:"at"`
+	Store     *MeetupStore `json:"store,omitempty"`
+	PlusMax   int          `json:"plus_max"`
+	Questions []string     `json:"questions"`
+	ListShown bool         `json:"list_shown"`
+	EndWhy    string       `json:"end_why,omitempty"`
+	EndNote   string       `json:"end_note,omitempty"`
+	Extended  bool         `json:"extended"`
+	Moves     int          `json:"moves"`
+	// the one looking's own part: friends they bring, hidden from the
+	// list, still going after it moved (nil: not asked)
+	Plus    int   `json:"plus"`
+	Hidden  bool  `json:"hidden"`
+	MovedOK *bool `json:"moved_ok,omitempty"`
+	// People who go, when its list is shown or to its host (HZ17)
+	People []MeetupFace `json:"people"`
+	// HostStats: what the system kept of its host (HZ60)
+	HostStats *MeetupHostStats `json:"host_stats,omitempty"`
+	// Post: its talk, the post with its comments
+	Post *FeedPost `json:"post,omitempty"`
+	// Groups: the groups it is for, to its host
+	Groups []MeetupGroup `json:"groups,omitempty"`
+	// Edit: what its host may still change (HZ14)
+	Taken bool `json:"taken,omitempty"`
+}
+
+// MeetupStore is the store a meetup is at.
+type MeetupStore struct {
+	BranchID int64  `json:"branch_id"`
+	BrandID  int64  `json:"brand_id"`
+	Slug     string `json:"slug"`
+	Name     string `json:"name"`
+	Logo     string `json:"logo,omitempty"`
+}
+
+// MeetupFace is one in its list.
+type MeetupFace struct {
+	PostFace
+	Plus int `json:"plus"`
+	// Hidden: they keep off the list; only its host sees them (HZ17)
+	Hidden bool `json:"hidden,omitempty"`
+}
+
+// MeetupHostStats is "办过 5 次 · 去过的人 42 · 临时取消 0" (HZ60).
+type MeetupHostStats struct {
+	Held        int `json:"held"`
+	People      int `json:"people"`
+	LateCancels int `json:"late_cancels"`
+}
+
+type MeetupGroup struct {
+	ID   int64  `json:"id"`
+	Name string `json:"name"`
+}
+
+// MeetupByCode is a meetup's page as the one looking sees it; viewer 0 is
+// one not signed in.
+func (a *App) MeetupByCode(ctx context.Context, viewer int64, code, lang string, at *LatLng) (*MeetupPage, error) {
+	code = strings.ToUpper(strings.TrimSpace(code))
+	if !meetupCodeOK(code) {
+		return nil, errMeetupNotFound
+	}
+	var id int64
+	err := a.DB.QueryRow(ctx, `SELECT id FROM meetups WHERE code=$1`, code).Scan(&id)
+	if isNoRows(err) {
+		return nil, errMeetupNotFound
+	}
+	if err != nil {
+		return nil, err
+	}
+	return a.meetupPage(ctx, CardViewer{Kind: "customer", CustomerID: viewer}, id, code, lang, at)
+}
+
+// MeetupByID is a meetup's page by its number: for its host, those in it,
+// a store it is at, the platform (a link's meetup needs its code otherwise).
+func (a *App) MeetupByID(ctx context.Context, v CardViewer, id int64, lang string) (*MeetupPage, error) {
+	return a.meetupPage(ctx, v, id, "", lang, nil)
+}
+
+func (a *App) meetupPage(ctx context.Context, v CardViewer, id int64, code, lang string, at *LatLng) (*MeetupPage, error) {
+	m, err := loadMeetup(ctx, a.DB, id, false)
+	if err != nil {
+		return nil, err
+	}
+	s, err := seesMeetup(ctx, a.DB, m, v, code)
+	if err != nil {
+		return nil, err
+	}
+	if !s.ok {
+		if m.Audience == "groups" && m.PostStatus == "published" {
+			return nil, errMeetupGroups
+		}
+		return nil, errMeetupNotFound
+	}
+	card := m.card()
+	if err := dressMeetupCards(ctx, a.DB, []*meetupRow{m}, []*MeetupCard{card}, v.CustomerID); err != nil {
+		return nil, err
+	}
+	out := &MeetupPage{MeetupCard: *card, Intro: m.Intro, Photos: m.Photos, PlusMax: m.PlusMax, Questions: m.Questions,
+		ListShown: m.ListShown, EndWhy: m.EndWhy, EndNote: m.EndNote, Extended: m.Extended, Moves: m.Moves,
+		Plus: s.plus, Hidden: s.hidden, MovedOK: s.movedOK, People: []MeetupFace{}}
+	// a private place: the area and a blurred point, its address only to those let in (HZ58)
+	out.At = LatLng{m.Lat, m.Lng}
+	out.PlaceName = m.PlaceName
+	if m.PlaceKind == "private" {
+		if s.host || s.role == "going" || s.platform {
+			out.PlaceLine = m.PlaceLine
+		} else {
+			out.PlaceName = ""
+			out.At[0], out.At[1] = a.blurPoint(fmt.Sprintf("meetup:%d", m.ID), m.Lat, m.Lng)
+		}
+	} else {
+		out.PlaceLine = m.PlaceLine
+	}
+	if at != nil {
+		d := shownKm(*at, out.At[0], out.At[1])
+		out.DistanceKm = &d
+	}
+	if m.AtBranchID != 0 {
+		st := &MeetupStore{BranchID: m.AtBranchID, BrandID: m.AtBrandID}
+		if err := a.DB.QueryRow(ctx, `SELECT coalesce(nullif(br.slug, ''), b.slug),
+				CASE WHEN br.is_main AND br.chain_brand_id IS NULL THEN b.name ELSE br.name END, coalesce(nullif(br.logo_url, ''), b.logo_url)
+			FROM brands br JOIN branches b ON b.id = br.branch_id WHERE br.id=$1`, m.AtBrandID).Scan(&st.Slug, &st.Name, &st.Logo); err != nil && !isNoRows(err) {
+			return nil, err
+		}
+		out.Store = st
+	}
+	// who goes: to its host and the platform all, with those hiding; to others when it is shown
+	if s.host || s.platform || m.ListShown {
+		rows, err := a.DB.Query(ctx, `SELECT customer_id, plus, hidden FROM meetup_people WHERE meetup_id=$1 AND status='going'
+			AND ($2 OR NOT hidden OR customer_id=$3) ORDER BY asked_at, customer_id LIMIT 500`, m.ID, s.host || s.platform, v.CustomerID)
+		if err != nil {
+			return nil, err
+		}
+		type one struct {
+			id     int64
+			plus   int
+			hidden bool
+		}
+		list, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (one, error) {
+			var o one
+			return o, r.Scan(&o.id, &o.plus, &o.hidden)
+		})
+		if err != nil {
+			return nil, err
+		}
+		ids := make([]int64, len(list))
+		for i, o := range list {
+			ids[i] = o.id
+		}
+		fs, err := customerFaces(ctx, a.DB, ids)
+		if err != nil {
+			return nil, err
+		}
+		for _, o := range list {
+			out.People = append(out.People, MeetupFace{PostFace: fs[o.id], Plus: o.plus, Hidden: o.hidden})
+		}
+	}
+	if m.HostKind == "customer" {
+		st := &MeetupHostStats{}
+		if err := a.DB.QueryRow(ctx, `SELECT count(*) FILTER (WHERE status='done'), coalesce(sum(going - 1) FILTER (WHERE status='done'), 0),
+				count(*) FILTER (WHERE late_cancel)
+			FROM meetups WHERE customer_id=$1`, m.CustomerID).Scan(&st.Held, &st.People, &st.LateCancels); err != nil {
+			return nil, err
+		}
+		out.HostStats = st
+	}
+	if s.host {
+		rows, err := a.DB.Query(ctx, `SELECT g.id, g.name FROM meetup_groups mg JOIN chat_groups g ON g.id = mg.group_id WHERE mg.meetup_id=$1 ORDER BY g.id`, m.ID)
+		if err != nil {
+			return nil, err
+		}
+		if out.Groups, err = pgx.CollectRows(rows, func(r pgx.CollectableRow) (MeetupGroup, error) {
+			var g MeetupGroup
+			return g, r.Scan(&g.ID, &g.Name)
+		}); err != nil {
+			return nil, err
+		}
+		if out.Taken, err = m.signedUp(ctx, a.DB); err != nil {
+			return nil, err
+		}
+	}
+	// its talk: the post and its comments, as the post's page has them
+	if m.PostID != 0 {
+		rows, err := a.DB.Query(ctx, `SELECT `+postCols+` FROM posts p WHERE p.id=$1`, m.PostID)
+		if err != nil {
+			return nil, err
+		}
+		ps, err := pgx.CollectRows(rows, scanPost)
+		if err != nil {
+			return nil, err
+		}
+		if len(ps) == 1 && (ps[0].Status != "deleted" || s.platform) {
+			pv := PostViewer{CustomerID: v.CustomerID, BranchID: v.BranchID, Platform: s.platform, Lang: lang}
+			if err := a.dressPosts(ctx, pv, ps, true); err != nil {
+				return nil, err
+			}
+			out.Post = &ps[0].FeedPost
+		}
+	}
+	return out, nil
+}
+
+// ---- the plaza's channel "活动" ----
+
+// MeetupQuery is what the channel asks for (HZ26, HZ27).
+type MeetupQuery struct {
+	Viewer  int64
+	At      *LatLng
+	PlazaID int64
+	// Sort: soon (default), rec, near
+	Sort string
+	// Day: today, tomorrow, weekend, or a date 2006-01-02
+	Day      string
+	Category string
+	Free     bool
+	// Who: store, people
+	Who string
+	// Open: only those still taking sign-ups
+	Open bool
+	// Past: those over, newest first
+	Past   bool
+	Q      string
+	Offset int
+}
+
+// MeetupList is a page of the channel.
+type MeetupList struct {
+	Meetups []*MeetupCard `json:"meetups"`
+	More    bool          `json:"more"`
+	// Mode: open, stores, off in the city's country (HZ62)
+	Mode string `json:"mode"`
+}
+
+const meetupPageSize = 20
+
+// Meetups lists the channel: public meetups to come in the city's circle.
+func (a *App) Meetups(ctx context.Context, q MeetupQuery) (*MeetupList, error) {
+	if q.Offset < 0 || q.Offset > 2000 {
+		return nil, ErrValidation("offset out of range")
+	}
+	out := &MeetupList{Meetups: []*MeetupCard{}, Mode: "open"}
+	city, err := circleOf(ctx, a.DB, q.PlazaID)
+	if err != nil {
+		return nil, err
+	}
+	args := []any{q.Viewer}
+	arg := func(v any) string { args = append(args, v); return fmt.Sprintf("$%d", len(args)) }
+	where := `m.audience = 'public' AND p.status = 'published' AND p.plaza <> 'out'
+		AND (m.customer_id IS NULL OR NOT EXISTS (SELECT 1 FROM community_profiles cp WHERE cp.customer_id = m.customer_id AND cp.off_at IS NOT NULL))
+		AND ($1::bigint = 0 OR m.customer_id IS NULL OR m.customer_id = $1 OR NOT EXISTS (SELECT 1 FROM customer_blocks k
+			WHERE (k.customer_id = $1 AND k.blocked_id = m.customer_id) OR (k.customer_id = m.customer_id AND k.blocked_id = $1)))`
+	if q.Past {
+		where += ` AND (m.status = 'done' OR (m.status IN ('open', 'on') AND m.ends_at <= now())) AND m.ends_at > now() - interval '90 days'`
+	} else {
+		where += ` AND m.status IN ('open', 'on') AND m.ends_at > now()`
+	}
+	var from *LatLng
+	switch {
+	case city != nil:
+		where += ` AND m.country_code = ` + arg(city.Country) + ` AND ` + circleSQL("m.lat", "m.lng", *city.Center, float64(city.RadiusKm), arg)
+		from = city.origin(q.At)
+		if out.Mode, err = meetupMode(ctx, a.DB, city.Country); err != nil {
+			return nil, err
+		}
+	case q.PlazaID != 0:
+		where += ` AND m.plaza_id = ` + arg(q.PlazaID)
+		from = q.At
+	case q.At != nil:
+		where += ` AND ` + circleSQL("m.lat", "m.lng", *q.At, plazaNearKm, arg)
+		from = q.At
+	default:
+		return out, nil
+	}
+	if slices.Contains(meetupCategories, q.Category) {
+		where += ` AND m.category = ` + arg(q.Category)
+	}
+	if q.Free {
+		where += ` AND m.fee_kind = 'free'`
+	}
+	switch q.Who {
+	case "store":
+		where += ` AND m.host_kind = 'brand'`
+	case "people":
+		where += ` AND m.host_kind = 'customer'`
+	}
+	if q.Open {
+		where += ` AND m.closes_at > now() AND m.going < m.max_people`
+	}
+	local := `(m.starts_at AT TIME ZONE ` + meetupTZ + `)::date`
+	today := `(now() AT TIME ZONE ` + meetupTZ + `)::date`
+	switch q.Day {
+	case "":
+	case "today":
+		where += ` AND ` + local + ` = ` + today
+	case "tomorrow":
+		where += ` AND ` + local + ` = ` + today + ` + 1`
+	case "weekend":
+		// the coming Saturday and Sunday, or today and tomorrow when it is one
+		where += ` AND extract(isodow FROM m.starts_at AT TIME ZONE ` + meetupTZ + `) IN (6, 7) AND ` + local + ` BETWEEN ` + today + ` AND ` + today + ` + 6`
+	default:
+		d, err := time.Parse("2006-01-02", q.Day)
+		if err != nil {
+			return nil, ErrValidation("a day is today, tomorrow, weekend or 2006-01-02")
+		}
+		where += ` AND ` + local + ` = ` + arg(d.Format("2006-01-02")) + `::date`
+	}
+	if s := strings.TrimSpace(q.Q); s != "" {
+		like := "%" + strings.ReplaceAll(strings.ReplaceAll(s, "%", ""), "_", "") + "%"
+		p := arg(like)
+		where += ` AND (m.title ILIKE ` + p + ` OR m.intro ILIKE ` + p + ` OR m.place_name ILIKE ` + p + `)`
+	}
+	order := `m.starts_at, m.id`
+	switch {
+	case q.Past:
+		order = `m.starts_at DESC, m.id DESC`
+	case q.Sort == "rec":
+		// its own heat for now: sign-ups 3, interest 1, likes 1, comments 3
+		// (PLAZA_HEAT_DESIGN §5.5 when the plaza's heat is there)
+		order = `(3 * m.going + m.interested + coalesce(p.likes, 0) + 3 * coalesce(p.comments, 0)) DESC, m.starts_at, m.id`
+	case q.Sort == "near" && from != nil:
+		order = `(m.lat - ` + arg(from[0]) + `::float8) ^ 2 + ((m.lng - ` + arg(from[1]) + `::float8) * cos(radians(m.lat))) ^ 2, m.starts_at, m.id`
+	}
+	rows, err := a.DB.Query(ctx, `SELECT `+meetupCols+meetupFrom+` WHERE `+where+` ORDER BY `+order+
+		fmt.Sprintf(` LIMIT %d OFFSET %d`, meetupPageSize+1, q.Offset), args...)
+	if err != nil {
+		return nil, err
+	}
+	list, err := pgx.CollectRows(rows, scanMeetup)
+	if err != nil {
+		return nil, err
+	}
+	if len(list) > meetupPageSize {
+		list, out.More = list[:meetupPageSize], true
+	}
+	cards := make([]*MeetupCard, len(list))
+	for i, m := range list {
+		cards[i] = m.card()
+		if from != nil {
+			pt := LatLng{m.Lat, m.Lng}
+			if m.PlaceKind == "private" {
+				pt[0], pt[1] = a.blurPoint(fmt.Sprintf("meetup:%d", m.ID), m.Lat, m.Lng)
+			}
+			d := shownKm(*from, pt[0], pt[1])
+			cards[i].DistanceKm = &d
+		}
+	}
+	if err := dressMeetupCards(ctx, a.DB, list, cards, q.Viewer); err != nil {
+		return nil, err
+	}
+	out.Meetups = cards
+	return out, nil
+}
+
+// ---- 我的活动 (HZ30) ----
+
+// MyMeetups lists the customer's meetups: going (to come), interested,
+// hosting (all of theirs), been (over, they went).
+func (a *App) MyMeetups(ctx context.Context, customerID int64, tab string, offset int) (*MeetupList, error) {
+	if offset < 0 || offset > 2000 {
+		return nil, ErrValidation("offset out of range")
+	}
+	var where, order string
+	switch tab {
+	case "", "going":
+		where = `EXISTS (SELECT 1 FROM meetup_people x WHERE x.meetup_id = m.id AND x.customer_id = $1 AND x.status IN ('going', 'pending', 'wait'))
+			AND m.status IN ('open', 'on') AND m.ends_at > now()`
+		order = `m.starts_at, m.id`
+	case "interested":
+		where = `EXISTS (SELECT 1 FROM meetup_people x WHERE x.meetup_id = m.id AND x.customer_id = $1 AND x.status = 'interested')
+			AND m.status IN ('open', 'on') AND m.ends_at > now()`
+		order = `m.starts_at, m.id`
+	case "hosting":
+		where = `m.customer_id = $1`
+		order = `(m.status IN ('open', 'on') AND m.ends_at > now()) DESC, m.starts_at DESC, m.id DESC`
+	case "been":
+		where = `EXISTS (SELECT 1 FROM meetup_people x WHERE x.meetup_id = m.id AND x.customer_id = $1 AND x.status = 'going')
+			AND (m.status = 'done' OR m.ends_at <= now()) AND m.status NOT IN ('cancelled', 'removed')`
+		order = `m.starts_at DESC, m.id DESC`
+	default:
+		return nil, ErrValidation("going, interested, hosting or been")
+	}
+	rows, err := a.DB.Query(ctx, `SELECT `+meetupCols+meetupFrom+` WHERE `+where+` ORDER BY `+order+
+		fmt.Sprintf(` LIMIT %d OFFSET %d`, meetupPageSize+1, offset), customerID)
+	if err != nil {
+		return nil, err
+	}
+	list, err := pgx.CollectRows(rows, scanMeetup)
+	if err != nil {
+		return nil, err
+	}
+	out := &MeetupList{Meetups: []*MeetupCard{}, Mode: "open"}
+	if len(list) > meetupPageSize {
+		list, out.More = list[:meetupPageSize], true
+	}
+	cards := make([]*MeetupCard, len(list))
+	for i, m := range list {
+		cards[i] = m.card()
+	}
+	if err := dressMeetupCards(ctx, a.DB, list, cards, customerID); err != nil {
+		return nil, err
+	}
+	out.Meetups = cards
+	return out, nil
+}

@@ -96,6 +96,13 @@ func TestOpenDeveloperDocs(t *testing.T) {
 	if line := m(m(m(push["properties"])["items"])["items"]); len(line["required"].([]any)) != 4 {
 		t.Fatalf("push line: %v", line)
 	}
+	// who delivers, with the address and the number of an order the store delivers
+	// (docs/PLATFORM_ORDER_CHANGES_DESIGN.md §5.1)
+	dl := m(m(push["properties"])["delivery"])
+	if req, _ := dl["required"].([]any); len(req) != 1 || req[0] != "by" || m(m(dl["properties"])["address"])["properties"] == nil ||
+		m(m(m(dl["properties"])["recipient"])["properties"])["phone_pin"] == nil || m(dl["properties"])["fee"] == nil {
+		t.Fatalf("push delivery: %v", dl)
+	}
 	// a number two platforms gave is told apart with ?platform= (review a8647ba E-1)
 	for _, pth := range []string{"/orders/{no}", "/orders/{no}/cancel", "/orders/{no}/rider", "/orders/{no}/adjustments"} {
 		var names []string
