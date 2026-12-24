@@ -21126,5 +21126,7 @@
  "msg.meetup.group_soon.body":"Si no te inscribes a tiempo, sales automáticamente",
  "msg.meetup.group_out":"No te inscribiste en {hours} h y saliste del grupo del evento: {title}",
  "msg.meetup.group_out.body":"Inscríbete y vuelves al grupo",
- "hz.sm.f.checkin_coupon":"El cupón se da al registrar la llegada, así que el registro queda activado"
+ "hz.sm.f.checkin_coupon":"El cupón se da al registrar la llegada, así que el registro queda activado",
+ "hz.ph.signing":"Inscripciones abiertas",
+ "hz.ph.full":"Completo"
 }

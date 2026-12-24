@@ -21126,5 +21126,7 @@
  "msg.meetup.group_soon.body":"Đến giờ chưa đăng ký sẽ tự bị mời ra",
  "msg.meetup.group_out":"Bạn chưa đăng ký trong {hours} giờ, đã ra khỏi nhóm sự kiện: {title}",
  "msg.meetup.group_out.body":"Đăng ký xong sẽ tự quay lại nhóm",
- "hz.sm.f.checkin_coupon":"Phiếu được tặng khi điểm danh nên điểm danh cũng được bật"
+ "hz.sm.f.checkin_coupon":"Phiếu được tặng khi điểm danh nên điểm danh cũng được bật",
+ "hz.ph.signing":"Đang nhận đăng ký",
+ "hz.ph.full":"Đã đủ người"
 }

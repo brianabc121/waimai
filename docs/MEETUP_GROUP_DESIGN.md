@@ -273,4 +273,4 @@ brian 2026-12-24 的原话：“活动模块的这个签到的功能，给我改
 - **HZ83 那条只有他看得到的灰字**：做成群聊页给本人显示的一行（`gc-pre-line`，按他的 `meetup_until` 算），不存成群消息；群顶上另有倒计时条和“报名”按钮。
 - **我改的一处**：没登录的人点“先进群聊聊”，登录回来直接打开进群弹层（`?group=1`），不是报名弹层。
 - 群资料里活动那一块多 `pre_until`（只给本人）、`pre`、`signed`、`asks`（只给群主）、`private`（方案写的 `until`、`pre_count`）。
-- **测试**：`internal/app/meetup_group_test.go`（先进群、上限、申请和同意拒绝、计时和截止移出、提醒一次、移出后不能再先进、取消）、`meetup_after_test.go` 的 `TestMeetupCheckinChoice`、`levels_meetups_test.go` 的 `TestLevelMeetupWithoutCheckin`、`internal/httpapi/meetups_test.go` 的 `TestMeetupPreGroupOverHTTP`；e2e `e2e/meetup-group.cjs`（第 1 组）。商家开活动群、在客户消息里说话的 e2e 留到第四批②。`e2e/meetup-day.cjs` 改成在管理页先打开签到，`e2e/meetup-again.cjs` 改成看“活动群 · N 人在聊”那一块（原来那句“报名的人会自动进活动群”只在群还没人时出现）。
+- **测试**：`internal/app/meetup_group_test.go`（先进群、上限、申请和同意拒绝、计时和截止移出、提醒一次、移出后不能再先进、取消）、`meetup_after_test.go` 的 `TestMeetupCheckinChoice`、`levels_meetups_test.go` 的 `TestLevelMeetupWithoutCheckin`、`internal/httpapi/meetups_test.go` 的 `TestMeetupPreGroupOverHTTP`；e2e `e2e/meetup-group.cjs`（第 2 组，和别的活动召集脚本一起）。商家开活动群、在客户消息里说话的 e2e 留到第四批②。`e2e/meetup-day.cjs` 改成在管理页先打开签到，`e2e/meetup-again.cjs` 改成看“活动群 · N 人在聊”那一块（原来那句“报名的人会自动进活动群”只在群还没人时出现）。

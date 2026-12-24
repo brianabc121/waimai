@@ -21126,5 +21126,7 @@
  "msg.meetup.group_soon.body":"Pas inscrit à temps, vous êtes retiré",
  "msg.meetup.group_out":"Pas inscrit en {hours} h : vous avez quitté le groupe de l'événement : {title}",
  "msg.meetup.group_out.body":"Inscrivez-vous et vous revenez dans le groupe",
- "hz.sm.f.checkin_coupon":"Le coupon est remis à l'enregistrement, qui est donc activé"
+ "hz.sm.f.checkin_coupon":"Le coupon est remis à l'enregistrement, qui est donc activé",
+ "hz.ph.signing":"Inscriptions ouvertes",
+ "hz.ph.full":"Complet"
 }

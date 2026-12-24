@@ -371,6 +371,7 @@ extend({
   'hz.count': ['{n}/{max} 人', '{n}/{max} going'],
   'hz.pg.need': ['还差 {n} 人成行', '{n} more needed'], 'hz.pg.on': ['已成行', 'It is on'],
   'hz.pg.full': ['已满 · 候补 {n}', 'Full · {n} waiting'], 'hz.pg.left': ['剩 {n} 个名额', '{n} places left'],
+  'hz.ph.signing': ['报名中', 'Signing up'], 'hz.ph.full': ['已满', 'Full'],
   'hz.ph.review': ['审核中', 'Being checked'], 'hz.ph.closed': ['报名已截止', 'Sign-ups closed'], 'hz.ph.started': ['进行中', 'Happening now'],
   'hz.ph.done': ['已结束', 'Over'], 'hz.ph.cancelled': ['已取消', 'Called off'], 'hz.ph.removed': ['已被平台下架', 'Taken down'],
   'hz.ph.folded': ['被举报，暂时隐藏', 'Hidden after reports'],
