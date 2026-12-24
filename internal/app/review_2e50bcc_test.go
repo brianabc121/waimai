@@ -210,8 +210,11 @@ func TestPricingSampleS35_MissedMonthWritten(t *testing.T) {
 		noErr(t, rows.Err())
 		return out
 	}
-	// both are in the merchant's balance, the one already written as it was written
-	want := []row{{3, 2, 800, true}, {2, 1, 400, true}}
+	// neither is booked: a statement is the month's summary, and what the
+	// coupons took off its orders is in the merchant's balance order by order
+	// (docs/PLATFORM_FEE_DESIGN.md §13.7; the orders above, completed by hand,
+	// are put there by this round of the worker)
+	want := []row{{3, 2, 800, false}, {2, 1, 400, false}}
 	_, err = a.MakeSettlements(ctx)
 	noErr(t, err)
 	if got := mine(); !slices.Equal(got, want) {

@@ -132,7 +132,7 @@ type SettlementAuditRow struct {
 	BranchID     int64
 	Month        string
 	Currency     string
-	Booked       bool  // its amount is in the merchant's balance already
+	Booked       bool  // it went into the merchant's balance whole (only statements from before 00401)
 	Amount       int64 // what the statement says
 	Orders       int   // the delivery platforms' orders of its month
 	Right        int64 // what it should say: this platform's coupons only
@@ -140,8 +140,10 @@ type SettlementAuditRow struct {
 
 // SettlementAudit lists the statements that say more than this platform's
 // coupons of their month add up to, because they were written before
-// delivery platform orders were left out. It only reads: a statement is
-// in its merchant's balance as it was written, and is put right by hand.
+// delivery platform orders were left out. It only reads. A statement from
+// before the coupons went into the merchant's balance order by order
+// (00401) went in whole, as it was written, and is put right by hand; one
+// since books nothing, and only says a wrong sum.
 func (a *App) SettlementAudit(ctx context.Context) ([]SettlementAuditRow, error) {
 	rows, err := a.DB.Query(ctx, `SELECT s.id, s.branch_id, to_char(s.month, 'YYYY-MM'), s.currency, s.booked_at IS NOT NULL, s.amount,
 			count(o.id) FILTER (WHERE o.order_type = 'platform'),

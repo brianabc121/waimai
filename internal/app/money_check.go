@@ -486,6 +486,13 @@ func (a *App) checkOrderAmounts(ctx context.Context, orderID int64) ([]string, e
 		return nil, err
 	}
 	bad = append(bad, fees...)
+	// W70 what the platform's coupons took off the order is in its
+	// merchant's balance once it is completed, not before (PLATFORM_FEE_DESIGN.md §13.7)
+	subs, err := checkOrderSubsidy(ctx, a.DB, orderID)
+	if err != nil {
+		return nil, err
+	}
+	bad = append(bad, subs...)
 	// D12 platform coupons are for the mall: an order on the store's own page
 	// has no platform-funded discount (docs/ORDER_TYPES_DESIGN.md §9.4)
 	if o.otype == "web" && (o.platf != 0 || o.platfRows != 0) {

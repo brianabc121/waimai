@@ -2039,7 +2039,8 @@ func TestBalanceSampleFeeChanges(t *testing.T) {
 
 // couponPickup is a mall order of 390.00 with the platform's coupon of
 // 50.00, picked up, and completed last month by the store's calendar: the
-// customer pays 340.00, the platform owes the store the 50.00 in last
+// customer pays 340.00, the platform owes the store the 50.00, which is in
+// the merchant's balance from the moment it is picked up (W70) and on last
 // month's coupon statement, and the fee counts all of it (FW3):
 // 390.00 × 5% = 19.50.
 func (s *feeStore) couponPickup(t *testing.T) *app.Order {
@@ -2047,10 +2048,9 @@ func (s *feeStore) couponPickup(t *testing.T) *app.Order {
 	return s.couponPickupOf(t, 39000, 5000, 1950)
 }
 
-// couponPickupOf is a mall order of one piece at a price with the
-// platform's coupon of so much, picked up, and completed last month by the
-// store's calendar; fee is what was worked out by hand for it.
-func (s *feeStore) couponPickupOf(t *testing.T, price, coupon, fee int64) *app.Order {
+// couponOrderOf is a mall order of one piece at a price with the platform's
+// coupon of so much, placed and not picked up yet.
+func (s *feeStore) couponOrderOf(t *testing.T, price, coupon int64) *app.Order {
 	t.Helper()
 	ctx, a := context.Background(), testApp
 	cust, phone := customer(t)
@@ -2063,7 +2063,22 @@ func (s *feeStore) couponPickupOf(t *testing.T, price, coupon, fee int64) *app.O
 	noErr(t, err)
 	o, err := a.OrderByToken(ctx, p.AccessToken)
 	noErr(t, err)
-	o = finishPickup(t, o, s.staff)
+	if o.Totals.Total != price-coupon || o.Totals.PlatformSubsidy != coupon {
+		t.Fatalf("the order with the platform's coupon: %+v", o.Totals)
+	}
+	return o
+}
+
+// lastMonthSQL is a moment of last month by Manila's calendar.
+const lastMonthSQL = `(date_trunc('month', now() AT TIME ZONE 'Asia/Manila') AT TIME ZONE 'Asia/Manila' - interval '5 days')`
+
+// couponPickupOf is a mall order of one piece at a price with the
+// platform's coupon of so much, picked up, and completed last month by the
+// store's calendar; fee is what was worked out by hand for it.
+func (s *feeStore) couponPickupOf(t *testing.T, price, coupon, fee int64) *app.Order {
+	t.Helper()
+	ctx, a := context.Background(), testApp
+	o := finishPickup(t, s.couponOrderOf(t, price, coupon), s.staff)
 	if o.Totals.Total != price-coupon || o.Totals.PlatformSubsidy != coupon {
 		t.Fatalf("the order with the platform's coupon: %+v", o.Totals)
 	}
@@ -2071,14 +2086,13 @@ func (s *feeStore) couponPickupOf(t *testing.T, price, coupon, fee int64) *app.O
 		t.Fatalf("its fee: %+v", f)
 	}
 	checked(t, "picked up with the platform's coupon", o.ID)
-	const lastMonth = `(date_trunc('month', now() AT TIME ZONE 'Asia/Manila') AT TIME ZONE 'Asia/Manila' - interval '5 days')`
-	_, err = a.DB.Exec(ctx, `UPDATE orders SET completed_at = `+lastMonth+`, created_at = LEAST(created_at, `+lastMonth+`) WHERE id = $1`, o.ID)
+	_, err := a.DB.Exec(ctx, `UPDATE orders SET completed_at = `+lastMonthSQL+`, created_at = LEAST(created_at, `+lastMonthSQL+`) WHERE id = $1`, o.ID)
 	noErr(t, err)
 	return o
 }
 
 // settlementOf is the store's coupon statement: its amount, and whether it
-// is in the merchant's balance.
+// went into the merchant's balance whole (only the ones from before 00401 did).
 func (s *feeStore) settlementOf(t *testing.T) (id, amount int64, booked bool) {
 	t.Helper()
 	noErr(t, testApp.DB.QueryRow(context.Background(), `SELECT id, amount, booked_at IS NOT NULL FROM platform_settlements
@@ -2087,7 +2101,8 @@ func (s *feeStore) settlementOf(t *testing.T) (id, amount int64, booked bool) {
 }
 
 // mbAccts is a merchant's balance with the platform in a currency: its four
-// accounts. Balance is what the platform owes it; Coupon is never above 0,
+// accounts. Balance is what the platform owes it; Coupon (what the
+// platform's coupons on its completed orders brought in) is never above 0,
 // the other three never below; together they are 0 (W70).
 type mbAccts struct{ Balance, Coupon, Paid, Fee int64 }
 
@@ -2138,15 +2153,17 @@ func mbJournals(t *testing.T, merchantID int64) []mbBookLine {
 	return out
 }
 
-// B-S82 (FW-S9): what the platform owes a store for its coupons is the
-// merchant's balance, a book of its own beside the fees (W70): writing the
-// statement takes nothing off what the merchant owes. Only an administrator
-// takes money out of the balance (W71), and a move to the fees writes one
-// line in each book, each with its note (W66).
+// B-S82 (FW-S9): what the platform's coupons took off an order is the
+// merchant's balance from the moment the order is completed, a book of its
+// own beside the fees (W70): it takes nothing off what the merchant owes,
+// and the month's statement is a summary that books nothing. Only an
+// administrator takes money out of the balance (W71), and a move to the
+// fees writes one line in each book, each with its note (W66).
 //
 //	four mall orders of 3,900.00, the first with the platform's coupon of 600.00:
-//	  3,900.00 × 5% = 195.00 each, 195.00 × 4 = 780.00 owed
-//	last month's statement is 600.00: the balance is 600.00; 780.00 is still owed, nothing went against it
+//	  the first is picked up: 3,900.00 × 5% = 195.00 owed, and the same moment its 600.00 is in the balance
+//	  the other three: 195.00 × 4 = 780.00 owed; the balance stays 600.00, nothing went against what is owed
+//	the month over, its statement is written: 600.00 of 1 order; the balance is still 600.00, not 1,200.00
 //	the statements written again: nothing changes
 //	the administrator takes 500.00 out of the balance, note “用于充值商家服务费”;
 //	  the fee book takes 500.00 in, note “商家余额充值”:
@@ -2160,19 +2177,22 @@ func TestBalanceSampleMerchantBalance(t *testing.T) {
 	ctx, a := context.Background(), testApp
 	admin := adminActor(t)
 	o1 := s.couponPickupOf(t, 390000, 60000, 19500)
+	s.book(t, "B-S82 the first order picked up", feeAccts{Due: 19500, Charged: -19500})
+	s.balance(t, "B-S82 the first order picked up", mbAccts{Balance: 60000, Coupon: -60000})
+	checked(t, "B-S82 the first order picked up", o1.ID)
 	o2 := s.pickup(t, false, 390000)
 	o3 := s.pickup(t, false, 390000)
 	o4 := s.pickup(t, false, 390000)
-	s.book(t, "B-S82 before the statement", feeAccts{Due: 78000, Charged: -78000})
-	s.balance(t, "B-S82 before the statement", mbAccts{})
-	checked(t, "B-S82 before the statement", o1.ID)
+	s.book(t, "B-S82 four orders picked up", feeAccts{Due: 78000, Charged: -78000})
+	s.balance(t, "B-S82 four orders picked up", mbAccts{Balance: 60000, Coupon: -60000})
+	checked(t, "B-S82 four orders picked up", o1.ID)
 
-	// the statement goes into the balance; the fees stay as they are
+	// the month's statement is a summary: it books nothing
 	_, err := a.MakeSettlements(ctx)
 	noErr(t, err)
-	sid, amount, booked := s.settlementOf(t)
-	if amount != 60000 || !booked {
-		t.Fatalf("B-S82 the statement: %d, booked %v", amount, booked)
+	_, amount, booked := s.settlementOf(t)
+	if amount != 60000 || booked {
+		t.Fatalf("B-S82 the statement: %d, booked whole %v", amount, booked)
 	}
 	s.balance(t, "B-S82 the statement of 600.00", mbAccts{Balance: 60000, Coupon: -60000})
 	checked(t, "B-S82 the statement of 600.00", o1.ID)
@@ -2238,7 +2258,7 @@ func TestBalanceSampleMerchantBalance(t *testing.T) {
 
 	// each book has its own lines
 	wantMB := []mbBookLine{
-		{"mb_coupon", fmt.Sprintf("mb_coupon:%d", sid), 60000, "mb_coupon", -60000, 60000, "coupon statement " + lastMonthOf(t)},
+		{"mb_coupon", fmt.Sprintf("mb_coupon:o%d", o1.ID), 60000, "mb_coupon", -60000, 60000, ""},
 		{"mb_to_fee", fmt.Sprintf("mb_to_fee:%d", w1.ID), -50000, "mb_fee", 50000, 10000, "用于充值商家服务费"},
 		{"mb_payout", fmt.Sprintf("mb_payout:%d", w2.ID), -10000, "mb_paid", 10000, 0, "十一月平台券补贴"},
 	}
@@ -2259,7 +2279,8 @@ func TestBalanceSampleMerchantBalance(t *testing.T) {
 	// the store reads its statement, the balance and what was taken out of it
 	bills, err := a.BillSummary(ctx, s.branchID, nil, day, day)
 	noErr(t, err)
-	if len(bills.Settlements) != 1 || bills.Settlements[0].Amount != 60000 || bills.Settlements[0].BookedAt == nil {
+	if len(bills.Settlements) != 1 || bills.Settlements[0].Amount != 60000 || bills.Settlements[0].Orders != 1 ||
+		bills.Settlements[0].BookedAt != nil {
 		t.Fatalf("B-S82 the store reads its statement: %+v", bills.Settlements)
 	}
 	if len(bills.Balances) != 1 || bills.Balances[0] != (app.MerchantBalance{MerchantID: s.merchantID, Currency: "PHP", CouponIn: 60000,
@@ -2313,9 +2334,10 @@ func lastMonthOf(t *testing.T) string {
 // a merchant stopped for what it owes (W69); a withdrawal written by mistake
 // is taken back by journals the other way, in both books at once (W66, W71).
 //
-//	the merchant's own limit is 15.00; a mall order of 390.00 with the platform's coupon of 50.00:
-//	  390.00 × 5% = 19.50 owed, at the limit: stopped
-//	last month's statement is 50.00: the balance is 50.00; 19.50 is still owed, still stopped
+//	the merchant's own limit is 15.00; a mall order of 390.00 with the platform's coupon of 50.00 is picked up:
+//	  390.00 × 5% = 19.50 owed, at the limit: stopped; the same moment its 50.00 is in the balance
+//	  the balance is 50.00; 19.50 is still owed, still stopped
+//	the month's statement of 50.00 is written: nothing changes
 //	19.50 moved to the fees: balance 50.00 − 19.50 = 30.50; owed 19.50 − 19.50 = 0: it works again
 //	the move taken back (“转错了商家”): balance 30.50 + 19.50 = 50.00; owed 0 + 19.50 = 19.50: stopped again
 //	taken back once more: refused
@@ -2336,16 +2358,20 @@ func TestBalanceSampleMerchantBalanceRevoke(t *testing.T) {
 		}
 	}
 	stopped("19.50 of a limit of 15.00", true)
+	s.balance(t, "B-S83 picked up: 50.00 in the balance", mbAccts{Balance: 5000, Coupon: -5000})
+	checked(t, "B-S83 picked up: 50.00 in the balance", o.ID)
+	s.book(t, "B-S83 the balance takes nothing off the fees", feeAccts{Due: 1950, Charged: -1950})
+	stopped("50.00 in the balance, 19.50 owed", true)
 	_, err := a.MakeSettlements(ctx)
 	noErr(t, err)
-	sid, amount, booked := s.settlementOf(t)
-	if amount != 5000 || !booked {
-		t.Fatalf("B-S83 the statement: %d, booked %v", amount, booked)
+	_, amount, booked := s.settlementOf(t)
+	if amount != 5000 || booked {
+		t.Fatalf("B-S83 the statement: %d, booked whole %v", amount, booked)
 	}
 	s.balance(t, "B-S83 the statement of 50.00", mbAccts{Balance: 5000, Coupon: -5000})
 	checked(t, "B-S83 the statement of 50.00", o.ID)
 	s.book(t, "B-S83 the statement takes nothing off the fees", feeAccts{Due: 1950, Charged: -1950})
-	stopped("50.00 in the balance, 19.50 owed", true)
+	stopped("the statement written", true)
 
 	// moved by the platform's hand: paid off, it works again
 	w1, err := a.WithdrawMerchantBalance(ctx, admin, s.merchantID, app.MBWithdrawInput{Currency: "PHP", Kind: app.MBToFee, Amount: 1950,
@@ -2397,7 +2423,7 @@ func TestBalanceSampleMerchantBalanceRevoke(t *testing.T) {
 	stopped("at the end", true)
 
 	wantMB := []mbBookLine{
-		{"mb_coupon", fmt.Sprintf("mb_coupon:%d", sid), 5000, "mb_coupon", -5000, 5000, "coupon statement " + lastMonthOf(t)},
+		{"mb_coupon", fmt.Sprintf("mb_coupon:o%d", o.ID), 5000, "mb_coupon", -5000, 5000, ""},
 		{"mb_to_fee", fmt.Sprintf("mb_to_fee:%d", w1.ID), -1950, "mb_fee", 1950, 3050, "用于充值商家服务费"},
 		{"mb_to_fee_revoke", fmt.Sprintf("mb_to_fee_revoke:%d", w1.ID), 1950, "mb_fee", -1950, 5000, "转错了商家"},
 		{"mb_payout", fmt.Sprintf("mb_payout:%d", w2.ID), -5000, "mb_paid", 5000, 0, ""},

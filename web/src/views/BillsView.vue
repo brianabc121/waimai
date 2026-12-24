@@ -234,10 +234,7 @@ async function showSettlement(id: number) {
           <p class="muted small" style="margin:0">{{ t('bl.settle_hint') }}</p>
           <div v-if="!sum.settlements.length" class="muted small">{{ t('bl.settle_none') }}</div>
           <div v-for="s in sum.settlements" :key="s.id" class="settle" data-testid="bill-settlement">
-            <div class="row between wrap" style="gap:6px">
-              <div><b>{{ s.month }}</b> · {{ s.orders }} · <b>{{ money(s.amount, s.currency) }}</b></div>
-              <span class="tag ox-pill" :class="{ ok: !!s.booked_at }" data-testid="bill-settlement-state">{{ t(s.booked_at ? 'mbal.booked' : 'mbal.booking') }}</span>
-            </div>
+            <div><b>{{ s.month }}</b> · {{ s.orders }} · <b>{{ money(s.amount, s.currency) }}</b></div>
             <div v-if="s.part" class="small muted" data-testid="bill-settlement-part">{{ t('bl.settle_part') }}</div>
             <div class="row" style="gap:6px">
               <button class="btn small" @click="showSettlement(s.id)">{{ t('bl.view_orders') }}</button>

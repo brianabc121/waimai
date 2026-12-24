@@ -16,7 +16,7 @@
 - 平台余额、平台奖励金、平台后台“调整钱包”
 - 集运单（快递集运，docs/PARCEL_DESIGN.md 第 10.4 节）：用余额、储值付运费，发出前取消退回；以后的赔付进余额（第三批）
 - 平台服务费（docs/PLATFORM_FEE_DESIGN.md）：商户的服务费账（`fee_due`、`fee_charged`）、订单完成时记、退款退回、费率表 `fee_rates`、`order_fees`、`order_fee_returns`；文件 `internal/app/platform_fee.go`、`platform_fee_views.go`、`web/src/fees.ts`。同时要走 PRICING_CHECK.md 第 2.3a 节（FW 规则）。**付服务费**（第二批）：商家提交的付款 `fee_payments`、平台确认和撤销、平台记收款、减免、更正、退预存、从商家余额转来充服务费的（`fee_offset`，见下一条商家余额）、收款账户 `fee_pay_accounts`、月账单；文件 `internal/app/platform_fee_pay.go`、`platform_fee_pay_check.go`、`platform_fee_notes.go`。**收尾**（第四批）不加账户、不加凭证：总部后台的平台服务费页和付款（`internal/app/platform_fee_hq.go`、`internal/httpapi/platform_fee_hq.go`）、明细 / 月账单 / 付款记录导出（`platform_fee_export.go`），读和提交的还是同一本账。**欠费停用**（第三批）不加账户、不加凭证，但它读 `fee_due` 决定商户能不能用，所以也算：上限 `fee_limits`、商户单独上限 `fee_merchant_limits`、每本账的状态 `fee_book_states`、临时放行、只读拦截；文件 `internal/app/platform_fee_lock.go`、`platform_fee_lock_views.go`、`platform_fee_alert.go`、`internal/httpapi/platform_fee_gate.go`（规则 W69，PRICING_CHECK.md 的 FW12–FW14）
-- 商家余额（docs/PLATFORM_FEE_DESIGN.md 第 13.6 节，brian 2026-12-24 定）：顾客用平台券减掉的钱是平台欠商户的，每月的平台券月结单整张记进商户的**商家余额**（`mb_balance`、`mb_coupon`、`mb_paid`、`mb_fee`），平台管理员从里面打款给商户或手动转去充平台服务费，记错了撤销；表 `merchant_withdrawals`、`platform_settlements.booked_at`；文件 `internal/app/merchant_balance.go`、`merchant_balance_check.go`、`bills.go` 里写月结单的地方、`internal/httpapi/bills.go`、`web/src/views/admin/AdminBills.vue`、`web/src/views/BillsView.vue`（规则 W66、W70、W71）。**商家余额和平台服务费是两本独立的账：任何改动都不能让它们自动互抵，钱从这边到那边只有管理员手动转这一条路。**
+- 商家余额（docs/PLATFORM_FEE_DESIGN.md 第 13.6、13.7 节，brian 2026-12-24 定）：顾客用平台券减掉的钱是平台欠商户的，**订单一完成**，这张单的平台券补贴就记进商户的**商家余额**（`mb_balance`、`mb_coupon`、`mb_paid`、`mb_fee`；每月的平台券月结单只是当月的汇总，用来对账，不入账），平台管理员从里面打款给商户或手动转去充平台服务费，记错了撤销；表 `merchant_withdrawals`、订单上的 `subsidy_booked`、`subsidy_statement_id`、`platform_settlements.booked_at`（只有改成按订单入账以前整张入账的月结单有值）；文件 `internal/app/merchant_balance.go`、`merchant_balance_check.go`、订单完成的六处（都走 `booksOnCompletion`）、`bills.go` 里写月结单的地方、`internal/httpapi/bills.go`、`web/src/views/admin/AdminBills.vue`、`web/src/views/BillsView.vue`（规则 W66、W70、W71）。**商家余额和平台服务费是两本独立的账：任何改动都不能让它们自动互抵，钱从这边到那边只有管理员手动转这一条路。**
 - 账户种类、凭证种类、记账规则表 `wallet_journal_rules`
 - 对账、账单里和余额、储值有关的数（钱箱里的储值现金、储值卡片）
 - 文件：`internal/app/wallet*.go`、`stored.go`、`service_packs*.go`（次卡）、`class_forfeits.go` 和 `classes.go`（课程扣课包）、`voids.go`（退款拆分）、`me.go`、`me_admin.go`（平台钱包）、`reconcile.go`、`bills.go` 里的余额部分，`web/src/walletLedger.ts`、`stored.ts`、`credit.ts`
@@ -53,7 +53,7 @@ make balance-check      # = make pricing-check + 余额接口测试
 | 免找零第二批：核款前更正、门口顾客同意、商家替顾客选 | `internal/app/change_fix_test.go`（`TestBalanceSampleZLS8_*`、`TestChangeFixMoreAndWay`、`TestPricingSampleZLS10_StaffOrder`、`…ZLS11_AgreedAtTheDoor`、`TestChangeAgreedForANumberAlone`、`TestChangeWithAnOutsideCourier`）、`balance_check_test.go`（`TestBalanceChangeCheckCatchesTampering` 的 W61 部分）、`internal/httpapi/change_balance_test.go`（`TestChangeBalanceOverHTTPDesk`） | 第 4 节 ZL-S8 逐分相等（收回 500.00；顾客花掉 415.50 以后只收回 154.50、345.50 记骑手名下；连改四次）；没有更正记录的 `change_revoke`、更正记录和凭证金额对不上、最后一条更正和核款记录对不上、核款以后的更正、没有更正却有“收不回”，能被 W61 抓到；没同意就存得比顾客选的多能被 LQ14 抓到 |
 | 平台服务费第一批：计费和记账 | `internal/app/platform_fee_test.go`、`balance_check_test.go`（`TestBalanceSamplePlatformFee`）、`internal/pricing/fee_test.go`、`internal/httpapi/platform_fee_test.go` | 第 4 节 B-S73 逐分相等（两张记、两张退回，每张凭证、每个账户、记完后欠多少）；PRICING_CHECK.md 的 FW-S1–FW-S6、FW-S10–FW-S14；改坏 `order_fees`、凭证挂错订单、账户余额对不上能被 FW3、FW5、FW6、FW7、W63、W64 抓到（`TestPlatformFeeChecksAndBoard`）；数据库拒绝改删服务费明细和凭证、别的凭证记到服务费账户、不平的凭证、别的商户的门店、改账本时区、改删费率（W68）；接口的权限、幂等键和各页的数（`TestPlatformFeeOverHTTP`） |
 | 平台服务费第二批：付款 | `internal/app/balance_check_test.go`（`TestBalanceSampleFeePay`、`…FeePayTakenBack`、`…FeeChanges`）、`platform_fee_pay_test.go`、`internal/httpapi/platform_fee_pay_test.go` | 第 4 节 B-S74–B-S76 逐分相等（每张凭证、五个账户、记完后欠多少；B-S77 月结款自动抵服务费已取消，换成下面商家余额的 B-S82）；提交、退回、撤回不记账；确认的金额可以和提交的不一样；同一个键再按一次不重记；减免、更正、退预存、撤销各自的上限（多一分就拒绝）；明细和月账单读的就是账本（`TestPlatformFeePayLinesAndStatement`）；涨价通知每个商户只发一次（`TestPlatformFeeRateNote`）；接口的权限（只有店主能提交和撤回）、幂等键（`TestPlatformFeePayOverHTTP`） |
-| 商家余额：平台券补贴和服务费分开记 | `internal/app/balance_check_test.go`（`TestBalanceSampleMerchantBalance`、`…MerchantBalanceRevoke`）、`merchant_balance_test.go`（`TestBalanceSampleMerchantBalanceTwoStores`、`TestMerchantBalanceChecks`、`TestMerchantBalanceRefusals`）、`bill_test.go`、`internal/httpapi/merchant_balance_test.go`（`TestPlatformFeeBalanceOverHTTP`） | 第 4 节 B-S82–B-S84 逐分相等（每张凭证、商家余额的四个账户、服务费的账户、记完后的余额和欠的）；写月结单不动服务费账，再写一遍不重记；打款和转去充服务费多一分就拒绝 `MB_SHORT`；转去充服务费两边各一张凭证、各带备注；撤销时两边一起回去，撤过的不能再撤；同一个键再按一次不重记，换了内容回 `IDEMPOTENCY_CONFLICT`；直接改坏任何一边，W66、W70、W71 都查得出来；只有平台管理员能动（没有平台登录的 401），商家端只能读（收银 403、别的商户 404）；原来的“标记已付款”接口没有了（404） |
+| 商家余额：平台券补贴和服务费分开记 | `internal/app/balance_check_test.go`（`TestBalanceSampleMerchantBalance`、`…MerchantBalanceRevoke`）、`merchant_balance_test.go`（`TestBalanceSampleMerchantBalanceTwoStores`、`TestBalanceSampleMerchantBalanceFromBefore`、`TestMerchantBalanceChecks`、`TestMerchantBalanceRefusals`）、`bill_test.go`、`internal/httpapi/merchant_balance_test.go`（`TestPlatformFeeBalanceOverHTTP`） | 第 4 节 B-S82–B-S85 逐分相等（每张凭证、商家余额的四个账户、服务费的账户、记完后的余额和欠的）；订单完成那一刻补贴就在余额里，不动服务费账；写月结单不入账，再写一遍也不变；以前完成的订单由后台一轮补记一次，以前整张入账的月结单后面的订单不重记；打款和转去充服务费多一分就拒绝 `MB_SHORT`；转去充服务费两边各一张凭证、各带备注；撤销时两边一起回去，撤过的不能再撤；同一个键再按一次不重记，换了内容回 `IDEMPOTENCY_CONFLICT`；直接改坏任何一边（订单上记的数、订单的补贴、月结单标记、凭证），W66、W70、W71 都查得出来；只有平台管理员能动（没有平台登录的 401），商家端只能读（收银 403、别的商户 404）；原来的“标记已付款”接口没有了（404） |
 | 平台服务费第三批：欠费停用 | `internal/app/balance_check_test.go`（`TestBalanceSampleFeeLock`）、`platform_fee_lock_test.go`、`platform_fee_alert_test.go`、`internal/httpapi/platform_fee_gate_internal_test.go`、`platform_fee_lock_test.go` | 第 4 节 B-S78 逐分相等（8 张凭证、每一步欠多少、哪一步提醒、停用、恢复）；停用、放行、恢复都不记凭证，五个账户照旧相加 = 0；付一部分、减免一部分不恢复，付清和全部减免恢复；没设上限不停用、调低上限给 3 天、调高上限恢复、拖满天数停用（`TestPlatformFeeLimitAndStanding`）；正式站建平台管理员时写上限的初始值，那一刻已经欠到上限的不当场停用、给 3 天，已经有上限的站不动，不记凭证（`TestPlatformFeeLimitsBegin`，#653）；状态和账对不上、停用期间有新订单能被 W69 抓到（`TestPlatformFeeLockChecks`）；每一条写路由要么登记放行要么被拦（`TestFeeGateRoutes`、`TestPlatformFeeLockOverHTTP`）；停用和待确认的付款告诉平台、只说一次（`TestPlatformFeeTellsThePlatform`） |
 | 平台服务费第四批：收尾（总部付款、导出） | `internal/app/balance_check_test.go`（`TestBalanceSampleFeeHeadOffice`）、`platform_fee_hq_test.go`、`internal/httpapi/platform_fee_hq_test.go` | 第 4 节 B-S79 逐分相等（两家门店各一单记在商户的一本账上，总部提交、平台确认，3 张凭证、每一步欠多少）；不加账户、不加凭证种类、不改记账：总部的付款走门店那一个函数（`SubmitFeePayment`），到账才记（W65）；只管得到一部分门店的总部角色读不到别的门店订单的服务费行，付款和平台改动的行都读得到；总部的非老板、平台只读、别的商户提交不了付款；停用期间总部的付款接口照常开；导出的 Excel 读的是页面读的同一份明细，金额不重新算 |
 | 商家拼单（不成团、取消拼单） | `internal/app/balance_check_test.go`（`TestBalanceSampleGroupRun`）、`group_runs_test.go`（`TestGroupRunCancel`） | 第 4 节 B-S80 逐分相等：余额付的单下单记 `spend`、不成团拒单记 `return`，C 的余额 300.00 → 110.00 → 300.00；没用余额的单不记凭证；拼单不加新凭证种类；每步 `checked`、`walletClean` |
@@ -114,7 +114,7 @@ DATABASE_URL='postgres://...' make pricing-check-db DAYS=0
 | `fee_offset` | 商户 × 币种 | ≥ 0 | 平台管理员从商家余额转来充服务费的累计，减去撤销的（W66；页面上叫“商家余额充值”）。2026-12-24 以前是“平台券月结款自动抵掉的”，自动抵扣已取消 |
 | `fee_waived` | 商户 × 币种 | ≥ 0 | 平台减免的服务费累计（W67） |
 | `mb_balance` | 商户 × 币种 | ≥ 0 | **商家余额**（docs/PLATFORM_FEE_DESIGN.md 第 13.6 节）：平台欠商户的平台券补贴里，还没打款、也没转去充服务费的部分。是商户自己的钱，和服务费账互不相干（W70） |
-| `mb_coupon` | 商户 × 币种 | ≤ 0 | 记进商家余额的平台券补贴累计：每张月结单整张记一次（W70） |
+| `mb_coupon` | 商户 × 币种 | ≤ 0 | 记进商家余额的平台券补贴累计：每张已完成的订单记一次（W70）；改成按订单入账以前（迁移 00401 之前）整张入账的月结单各一次 |
 | `mb_paid` | 商户 × 币种 | ≥ 0 | 平台从商家余额打款给商户的累计，减去撤销的（W71） |
 | `mb_fee` | 商户 × 币种 | ≥ 0 | 平台管理员从商家余额转去充服务费的累计，减去撤销的（W66、W71）；和服务费账的 `fee_offset` 是同一个数 |
 | `staff_due` | 员工 × 门店 × 币种 | 任意 | 员工往来（docs/STAFF_REQUEST_DESIGN.md 第 7.5 节）：正 = 店里欠员工（报销还没付），负 = 员工欠店里（借钱没还）。账户带 `staff_user_id`，没有 `customer_id`；不算顾客账户，所以可以是负数（W28） |
@@ -146,7 +146,7 @@ DATABASE_URL='postgres://...' make pricing-check-db DAYS=0
 
 **平台服务费账**（平台服务费第一批，docs/PLATFORM_FEE_DESIGN.md 第 4.5、9.2 节）：每个商户每种币种一本，记商户欠平台多少服务费，和顾客的钱没有关系。账户是商户的（`merchant_id`，账本号 `scope_id` = −商户号，和全连锁钱包同一个账本号），所以没有全连锁钱包的商户也会有商户账本；它只有自己的五个账户（第一批 `fee_due`、`fee_charged`，第二批加付款、商家余额充值、减免的 `fee_received`、`fee_offset`、`fee_waived`；五个相加 = 0，所以欠的 = 记的 − 收到的 − 从商家余额充进来的 − 减免的），只有 `fee_` 开头的凭证能动它们，钱包的凭证动不了（规则表），两边各自加起来 = 0（钱包 W48，服务费 W63），互不相干。凭证写订单所在的门店和订单的币种（W47 对服务费凭证只要求是这个商户的门店，见 W47）。**日结的时区**：商户账本以前只有全连锁钱包、用它的时区；现在第一次开服务费账户时把时区写进 `wallet_books`（有全连锁钱包用它的，没有用办理门店的），之后不变（数据库拦改），`wallet_book_tz`、`wallet_close_day`、日终试算都读它。商家后台“余额账本”页是顾客的钱，不列服务费账户；服务费在“财务 → 平台服务费”页。**欠费停用**（第三批，docs/PLATFORM_FEE_DESIGN.md 第 4.4、4.8–4.11、13.3 节）**不动这本账**：没有新账户、没有新凭证，规则表 `wallet_journal_rules` 不变。它只在每次动 `fee_due` 的那个事务最后（锁着 `fee_due` 那一行）把这本账的状态 `fee_book_states` 对一遍：提醒过第几次、是不是停用、为什么（PRICING_CHECK.md 的 FW12、FW14）；状态是从账上的数推出来的，W69 每小时反过来查两边对不对得上。
 
-**商家余额账**（docs/PLATFORM_FEE_DESIGN.md 第 13.6 节，brian 2026-12-24 定）：顾客用平台券减掉的钱是平台欠商户的。每个商户每种币种一本，也在商户账本里（`scope_id` = −商户号），四个账户 `mb_balance`、`mb_coupon`、`mb_paid`、`mb_fee` 相加 = 0，所以 余额 = 入账的 − 打款的 − 转去充服务费的；只有 `mb_` 开头的凭证能动它们（规则表）。**它和平台服务费账是两本独立的账**：写月结单、订单完成、付服务费、欠费停用，都不会让两边互相抵；商户欠着服务费、甚至因为欠费被停用着，余额里的钱也原样留着。唯一把钱从这边挪到那边的是平台管理员手动的“转去充服务费”：同一个事务里两边各记一张凭证、各带一条备注（商家余额这边默认“用于充值商家服务费”，服务费那边默认“商家余额充值”，都能改），转多少由管理员填，最多转完余额，比欠的多的部分在服务费账上算预存。月结单（每家门店每月每种币种一张，`MakeSettlements`）写出来的同一轮整张记进它所在商户的余额（`platform_settlements.booked_at`），不再一张张“标记已付款”；连锁店几家门店共一个余额。每一笔从余额拿出去的钱是 `merchant_withdrawals` 的一行（`kind` = `payout` 打款 / `fee` 转去充服务费），记错了由管理员撤销：加反向凭证，原来的不动。操作在平台后台“账单 → 商家余额”；商家后台“财务 → 账单 → 汇总”只读，显示余额和提现记录。凭证的门店：月结单的那张用月结单的门店，提现的用这个商户用这种币种的门店（和平台自己动服务费账的凭证一样）；W47 对 `mb_` 凭证也只要求是这个商户的门店。商家后台“余额账本”页是顾客的钱，不列这四个账户。
+**商家余额账**（docs/PLATFORM_FEE_DESIGN.md 第 13.6、13.7 节，brian 2026-12-24 定）：顾客用平台券减掉的钱是平台欠商户的。每个商户每种币种一本，也在商户账本里（`scope_id` = −商户号），四个账户 `mb_balance`、`mb_coupon`、`mb_paid`、`mb_fee` 相加 = 0，所以 余额 = 入账的 − 打款的 − 转去充服务费的；只有 `mb_` 开头的凭证能动它们（规则表）。**它和平台服务费账是两本独立的账**：写月结单、订单完成、付服务费、欠费停用，都不会让两边互相抵；商户欠着服务费、甚至因为欠费被停用着，余额里的钱也原样留着。唯一把钱从这边挪到那边的是平台管理员手动的“转去充服务费”：同一个事务里两边各记一张凭证、各带一条备注（商家余额这边默认“用于充值商家服务费”，服务费那边默认“商家余额充值”，都能改），转多少由管理员填，最多转完余额，比欠的多的部分在服务费账上算预存。**入账时间是订单完成那一刻**（brian 2026-12-24 定：“改为订单一完成就进入余额”，第 13.7 节）：订单完成的同一个事务里（六处完成点都走 `booksOnCompletion`，先记商家余额、再记服务费），把这张单的 `platform_subsidy` 记一张 `mb_coupon`，并在订单上记下 `subsidy_booked`。算哪些单和月结单一样（PRICING_CHECK.md 的 P8：已完成、不是外卖平台单）；完成以后退款不退回（完成以后没有代码改订单的 `platform_subsidy`，月结单原来也是这样算）。月结单（每家门店每月每种币种一张，`MakeSettlements`）照旧每月写，只是当月的汇总，用来对账，**不入账**，也不一张张“标记已付款”；连锁店几家门店共一个余额。改成按订单入账以前已经整张入账的月结单（`booked_at` 不空）照旧算数，它后面的订单在迁移 00401 里打了标记 `subsidy_statement_id`，不再按单重复记；那以前完成、补贴还没进余额的订单，由后台任务的下一轮一次补完（`bookMerchantBalances`，和写月结单同一轮，在每小时的全账本检查之前）。每一笔从余额拿出去的钱是 `merchant_withdrawals` 的一行（`kind` = `payout` 打款 / `fee` 转去充服务费），记错了由管理员撤销：加反向凭证，原来的不动。操作在平台后台“账单 → 商家余额”；商家后台“财务 → 账单 → 汇总”只读，显示余额和提现记录。凭证的门店：订单的那张用订单的门店（带 `order_id`），提现的用这个商户用这种币种的门店（和平台自己动服务费账的凭证一样）；W47 对 `mb_` 凭证也只要求是这个商户的门店。商家后台“余额账本”页是顾客的钱，不列这四个账户。
 
 ### 2.3 凭证（每种业务记哪几行）
 
@@ -198,7 +198,7 @@ DATABASE_URL='postgres://...' make pricing-check-db DAYS=0
 | `fee_pay_revoke` | 确认错了，撤销（`RevokeFeePayment`；固定幂等键 `fee_pay_revoke:付款id`，`reverses` 指向那张 `fee_pay`，必写原因）。x = 当初确认的金额，全额撤；`fee_received` 不够 x（一部分后来退给商户了）就拒绝 `FEE_REVOKE_SHORT`。原来那张不动 | `fee_due` +x，`fee_received` −x |
 | `fee_offset` | 平台管理员把商家余额转去充服务费时，服务费账这一边的那张（`WithdrawMerchantBalance`，`kind` = `fee`；固定幂等键 `fee_offset:w提现id`，一条提现恰好一张，W66）。x = 管理员填的金额（≤ 商家余额），可以比欠的多，多的变预存。备注是“服务费那边的备注”（默认“商家余额充值”），操作人是管理员。**没有任何自动抵扣**：2026-12-24 以前写月结单时自动抵的做法取消了（旧键 `fee_offset:月结单id` 只在老库带过来的记录里有） | `fee_due` −x，`fee_offset` +x |
 | `fee_offset_revoke` | 撤销一笔“转去充服务费”时，服务费账这一边的那张（`RevokeMerchantWithdrawal`；固定幂等键 `fee_offset_revoke:提现id`，`reverses` 指向那张 `fee_offset`，必写原因）。全额撤；欠的变回来，到了上限照样停用（W69） | `fee_due` +x，`fee_offset` −x |
-| `mb_coupon` | 平台券月结单记进商家余额（`bookSettlement`，写月结单的同一轮；固定幂等键 `mb_coupon:月结单id`，一张月结单恰好一张，W70）。x = 月结单金额，整张。操作人是系统。不动服务费账 | `mb_balance` +x，`mb_coupon` −x |
+| `mb_coupon` | 订单完成时，这张单的平台券补贴记进商家余额（`bookOrderSubsidy`，订单完成的同一个事务；固定幂等键 `mb_coupon:o订单id`，带 `order_id`，一张订单恰好一张，W70）。x = 订单的 `platform_subsidy`（已完成、不是外卖平台单；是 0 的不记）。操作人是系统。不动服务费账。改成按订单入账以前，是月结单整张记一张（键 `mb_coupon:月结单id`，x = 月结单金额）：那些凭证留着，不再新记 | `mb_balance` +x，`mb_coupon` −x |
 | `mb_payout` | 平台线下把钱转给商户以后，管理员记一笔打款（`WithdrawMerchantBalance`，`kind` = `payout`；固定幂等键 `mb_payout:提现id`）。要付款日期和转账单号；x ≤ 商家余额，多一分拒绝 `MB_SHORT`。不动服务费账 | `mb_balance` −x，`mb_paid` +x |
 | `mb_to_fee` | 管理员把商家余额转去充服务费时，商家余额这一边的那张（固定幂等键 `mb_to_fee:提现id`）；和上面那张 `fee_offset` 在同一个事务里、金额相等（W66）。备注是“商家余额这边的备注”（默认“用于充值商家服务费”）。x ≤ 商家余额，多一分拒绝 `MB_SHORT` | `mb_balance` −x，`mb_fee` +x |
 | `mb_payout_revoke`、`mb_to_fee_revoke` | 撤销一笔打款 / 转去充服务费（`RevokeMerchantWithdrawal`；固定幂等键 `种类:提现id`，`reverses` 指向原凭证，必写原因；撤过的不能再撤 `INVALID_STATE`）。钱回到商家余额；`mb_to_fee_revoke` 的同一个事务里，服务费那边记 `fee_offset_revoke` | `mb_balance` +x，`mb_paid` 或 `mb_fee` −x |
@@ -219,7 +219,7 @@ DATABASE_URL='postgres://...' make pricing-check-db DAYS=0
 - 找零存入：货到付款找零存进储值本金的累计 `store_change`（负数；减去更正的）。它的现金跟着骑手交回进钱箱（对账钱箱一节“找零存入”），不进营业额。
 - 员工往来：员工那边 `staff_due`；门店那边钱箱付出收进 `store_staff_cash`、转账 `store_staff_bank`、报销和采购费用 `store_staff_cost`、工资里结的 `store_staff_payroll`、奖金 `store_staff_reward`、罚款 `store_staff_fine`。罚款、奖金只是“谁欠谁”：现金交的罚款、现金发的奖金另走 `staff_receive` / `staff_pay`（付款记录挂这张单 `action_id`，进钱箱，PRICING_CHECK.md P7），工资里扣的、发的走月结单的 `staff_payroll`。
 - 平台服务费：商户现在欠平台多少 `fee_due`（商户账本，负数是预存）；记的减退回的 `fee_charged`；平台确认收到的 `fee_received`；从商家余额转来充的 `fee_offset`；减免的 `fee_waived`。商家提交了还没确认的付款不在账上，在 `fee_payments`（`status = submitted`）。
-- 商家余额：平台现在欠商户多少平台券补贴 `mb_balance`（商户账本）；入账的 `mb_coupon`；打款的 `mb_paid`；转去充服务费的 `mb_fee`。每一笔拿出去的在 `merchant_withdrawals`，月结单什么时候入的账在 `platform_settlements.booked_at`。
+- 商家余额：平台现在欠商户多少平台券补贴 `mb_balance`（商户账本）；入账的 `mb_coupon`；打款的 `mb_paid`；转去充服务费的 `mb_fee`。每一笔拿出去的在 `merchant_withdrawals`，每张订单入了多少在订单的 `subsidy_booked`（以前整张入账的月结单在 `platform_settlements.booked_at`）。
 - 进货：从供应商进了多少（含杂费、减退回和折让）`store_purchase`，现在欠每个供应商多少 `supplier_due`（后台“库存 → 进货 → 欠供应商”和每个供应商的账本、对账单），付给供应商的钱从钱箱出了多少 `store_supplier_cash`、从别处出了多少 `store_supplier_bank`。一家店一种币种：`store_purchase` + `store_supplier_cash` + `store_supplier_bank` + 各供应商 `supplier_due` = 0。员工采购“一并入库”的入库单不记欠供应商（钱在员工往来）。
 
 ### 2.4 唯一入口
@@ -312,7 +312,7 @@ W1–W15 原来写在 PRICING_CHECK.md 第 2.3 节，这里是全量；新增的
 | W67 | **平台自己动商户的服务费账，每一笔都有原因、有人、有记录**：`fee_waive`、`fee_adjust`、`fee_refund` 的凭证备注不空、操作人是管理员，平台操作记录里恰好一条（`fee.waive`、`fee.adjust`、`fee.refund`，指向这张凭证、同一个管理员）。上限在记之前拦：减免 ≤ 现在欠的，少收 ≤ 记的累计，退预存 ≤ min(预存的, 收到的)，撤销付款时 `fee_received` 要够（所以五个账户都不会越过 0，W63） | 全账本（`checkFeePayBooks`）+ 记账前（`TestBalanceSampleFeeChanges`） |
 | W68 | **平台服务费账只追加**：凭证和明细不能改、不能删（和钱包一样的触发器、哈希链 W18）；`fee_charge`、`fee_return`、`fee_adjust` 只能动 `fee_due`、`fee_charged`，`fee_pay`、`fee_pay_revoke`、`fee_refund` 只能动 `fee_due`、`fee_received`，`fee_offset`、`fee_offset_revoke`、`fee_waive` 只能动 `fee_due` 和各自的账户，钱包的凭证动不了服务费的五个账户（规则表）；商家余额一样：`mb_` 开头的凭证只能动 `mb_balance` 和各自的账户，`fee_` 和钱包的凭证动不了商家余额的四个账户；`order_fees` 的金额自己要对得上（`fee = charged − returned`，没记的各项是 0，没有费率的不能有金额）；费率表 `fee_rates` 只追加（只许在开始前标取消）；账本的时区 `wallet_books` 写下就不能改。记错了只能加新凭证更正 | 数据库拦（`TestBalanceSamplePlatformFee`） |
 | W69 | **谁被停用跟着服务费账走**（平台服务费第三批；PRICING_CHECK.md 的 FW12–FW14）：① 停用着的账（`fee_book_states.locked_at` 不空）欠的一定 > 0：付清了当场恢复，不会留着；② 欠的 ≥ 上限（`fee_limit_of`）的账一定停用着，除非平台刚把上限调低、还在 3 天宽限里，或者商户单独的上限刚到期不到 2 小时（等 `fee_watch` 那一轮）；③ 最早一笔没付清的服务费拖过 `overdue_days` + 1 天、欠的 > `small_amount` 的账一定停用着（多给的一天也是等 `fee_watch`）；④ 停用的商户在停用 1 分钟以后没有新订单（最近 2 天的；平台临时放行的时段除外。1 分钟留给停用那一刻正好在提交的订单）。停用、恢复、放行都不记凭证，所以 W63–W68 照旧 | 全账本（`checkFeeLocks`）+ `TestPlatformFeeLockChecks` |
-| W70 | **商家余额账加起来 = 0，并且和月结单对得上**（docs/PLATFORM_FEE_DESIGN.md 第 13.6 节）：每个商户每种币种，`mb_balance` + `mb_coupon` + `mb_paid` + `mb_fee` = 0，也就是 余额 = 入账的 − 打款的 − 转去充服务费的；`mb_balance` ≥ 0（拿不出比余额多的钱），`mb_coupon` ≤ 0，后两个 ≥ 0；已入账的月结单（`booked_at` 不空）恰好一张 `mb_coupon` 凭证（键 `mb_coupon:月结单id`），记整张月结单的金额，没入账的没有；没有不属于任何月结单的 `mb_coupon`。月结单的金额自己对不对是金额那边的事（PRICING_CHECK.md 的 P8、S12） | 全账本（`checkMerchantBalances`） |
+| W70 | **商家余额账加起来 = 0，并且和订单对得上**（docs/PLATFORM_FEE_DESIGN.md 第 13.6、13.7 节）：每个商户每种币种，`mb_balance` + `mb_coupon` + `mb_paid` + `mb_fee` = 0，也就是 余额 = 入账的 − 打款的 − 转去充服务费的；`mb_balance` ≥ 0（拿不出比余额多的钱），`mb_coupon` ≤ 0，后两个 ≥ 0。**每张已完成、不是外卖平台单、用了平台券的订单恰好一张 `mb_coupon` 凭证**（键 `mb_coupon:o订单id`），金额 = 订单的 `platform_subsidy` = 订单上记的 `subsidy_booked`；没完成的、没用平台券的、外卖平台单没有。每个商户每种币种，`mb_coupon` 账户记的 = 这些订单的 `subsidy_booked` 之和 + 以前整张入账的月结单金额之和。以前整张入账的月结单（`booked_at` 不空）恰好一张 `mb_coupon` 凭证（键 `mb_coupon:月结单id`）、记整张的金额；它后面的订单带着 `subsidy_statement_id`，没有自己的凭证，标记只能指向自己门店、同一种币种、整张入了账的月结单；没入账的月结单没有凭证。没有既不属于订单、也不属于月结单的 `mb_coupon`。月结单的金额自己对不对是金额那边的事（PRICING_CHECK.md 的 P8、S12） | 逐单（`checkOrderSubsidy`，每一步 `checked` 都查）+ 全账本（`checkMerchantBalances`） |
 | W71 | **从商家余额拿钱，每一笔都是管理员做的、对得上凭证、留得下记录**：每条提现（`merchant_withdrawals`）恰好一张自己种类的凭证（`mb_payout` / `mb_to_fee`，键 `种类:提现id`），记在对应的账户上、金额相等；撤销了的恰好再有一张反向凭证指着原来那张，没撤销的没有；管理员记的提现操作人是管理员、平台操作记录里有一行 `mb.withdrawn`，打款有付款日期和转账单号，转去充服务费的两条备注都不空；撤销有原因、有一行 `mb.revoked`；没有不属于任何提现的 `mb_payout`、`mb_to_fee` 和它们的撤销凭证。老库带过来的提现（`carried`）没有操作人和操作记录，别的一样要对上 | 全账本（`checkMerchantBalances`）+ 数据库约束 |
 
 逐单的规则每个 `checked` 都验；全账本的由 `CheckWallet` 查（测试最后、`make pricing-check-db`、线上每小时/每天）。
@@ -1627,16 +1627,17 @@ ZL-S4 找纸币那张（430.00 给 500.00，找 50.00、存 20.00）：
 - D 的 280.00 是转账，不在余额账本里：取消后订单显示“要退给顾客 280.00”，店员退了照 P6 记（不是余额，不记凭证）。
 - 拼单不加新凭证种类；每一步订单 `checked`，自动扣以后、截单以后、取消以后都跑全账本检查（`walletClean`）。
 
-### B-S82 平台券补贴进商家余额，管理员手动提 500.00 充服务费（`TestBalanceSampleMerchantBalance`，凭证 `mb_coupon`、`mb_to_fee`、`fee_offset`、`mb_payout`，规则 W63、W66、W70、W71；docs/PLATFORM_FEE_DESIGN.md 第 13.6 节、第 10 节 FW-S9）
+### B-S82 订单一完成，平台券补贴就进商家余额；管理员手动提 500.00 充服务费（`TestBalanceSampleMerchantBalance`，凭证 `mb_coupon`、`mb_to_fee`、`fee_offset`、`mb_payout`，规则 W63、W66、W70、W71；docs/PLATFORM_FEE_DESIGN.md 第 13.6、13.7 节、第 10 节 FW-S9）
 
-brian 2026-12-24 举的例子：商家提现余额 500 元，备注“用于充值商家服务费”；商家服务费这边入账 500 元，备注“商家余额充值”。
+brian 2026-12-24 举的例子：商家提现余额 500 元，备注“用于充值商家服务费”；商家服务费这边入账 500 元，备注“商家余额充值”。同一天又定：平台券补贴“改为订单一完成就进入余额”（原来是每月写月结单时整张入账）。
 
-一家菲律宾的店，商城单 5%。四张商城自取单，每张商品 3,900.00，第一张用了平台出的 600.00 券（平台券算进计费金额，FW2）：每张服务费 3,900.00 × 5% = **195.00**，四张 195.00 × 4 = **780.00**。上个月的月结单：这一张用券的单，**600.00**。
+一家菲律宾的店，商城单 5%。四张商城自取单，每张商品 3,900.00，第一张用了平台出的 600.00 券（平台券算进计费金额，FW2）：每张服务费 3,900.00 × 5% = **195.00**，四张 195.00 × 4 = **780.00**。
 
 | 步骤 | 凭证 | `mb_balance` | 另一边 | 商家余额 | `fee_due` | `fee_offset` | 欠服务费 |
 |---|---|---|---|---|---|---|---|
-| 四张单完成 | `fee_charge` × 4 | | | 0 | +780.00 | | **780.00** |
-| 写月结单 600.00 | `mb_coupon` | +600.00 | `mb_coupon` −600.00 | **600.00** | 不动 | | **780.00**（一分没抵） |
+| 第一张单取走 | `fee_charge` + `mb_coupon`（键 `mb_coupon:o订单id`） | +600.00 | `mb_coupon` −600.00 | **600.00**（取走那一刻就在） | +195.00 | | **195.00** |
+| 另外三张取走 | `fee_charge` × 3 | | | 600.00 | +585.00 | | 195.00 × 4 = **780.00**（一分没抵） |
+| 这个月过完，写月结单：1 单 600.00 | 没有新凭证（月结单只汇总，不入账） | | | 600.00（不是 1,200.00） | 不动 | | 780.00 |
 | 再写一遍月结单 | 没有新凭证 | | | 600.00 | | | 780.00 |
 | 管理员提 500.00 充服务费 | `mb_to_fee`（备注“用于充值商家服务费”）+ `fee_offset`（备注“商家余额充值”） | −500.00 | `mb_fee` +500.00 | 600.00 − 500.00 = **100.00** | −500.00 | +500.00 | 780.00 − 500.00 = **280.00** |
 | 再提 100.01 | 拒绝 `MB_SHORT`（最多 100.00） | | | 100.00 | | | 280.00 |
@@ -1645,17 +1646,18 @@ brian 2026-12-24 举的例子：商家提现余额 500 元，备注“用于充�
 
 - 商家余额账：`mb_balance` 0、`mb_coupon` −600.00、`mb_paid` +100.00、`mb_fee` +500.00，相加 0（W70）
 - 服务费账：`fee_due` +280.00、`fee_charged` −780.00、`fee_offset` +500.00，相加 0（W63）；`fee_offset` 500.00 = `mb_fee` 500.00（W66）
+- 订单上记着 `subsidy_booked` 600.00；商家账单页的月结单 1 单 600.00，没有“整张入账”的时间
 - 服务费明细多一行“商家余额充值”500.00，备注“商家余额充值”；商家账单页的提现记录里是“提现充平台服务费”500.00，备注“用于充值商家服务费”
 - 同一个幂等键再发一次：还是那一条提现，不多记
 
 ### B-S83 欠费停用着，余额也不自动抵；转错了撤销，两边一起回去（`TestBalanceSampleMerchantBalanceRevoke`，凭证 `mb_coupon`、`mb_to_fee`、`fee_offset`、`mb_to_fee_revoke`、`fee_offset_revoke`、`mb_payout`、`mb_payout_revoke`，规则 W63、W66、W69–W71）
 
-平台给这个商户单独设了欠费上限 **15.00**。一张商城自取单：商品 390.00，用了平台出的 50.00 券，服务费 390.00 × 5% = **19.50**，到上限，停用。上个月的月结单 **50.00**。
+平台给这个商户单独设了欠费上限 **15.00**。一张商城自取单：商品 390.00，用了平台出的 50.00 券，服务费 390.00 × 5% = **19.50**，到上限，停用；取走的同一刻 50.00 进了余额。
 
 | 步骤 | 商家余额 | 欠服务费 | 停用 |
 |---|---|---|---|
-| 订单完成 | 0 | **19.50** | 停用（19.50 ≥ 15.00） |
-| 写月结单 50.00 | **50.00** | 19.50（余额比欠的多，也不抵） | 还停用着 |
+| 订单取走 | **50.00** | **19.50**（余额比欠的多，也不抵） | 停用（19.50 ≥ 15.00） |
+| 这个月过完，写月结单 50.00 | 50.00（月结单不入账） | 19.50 | 还停用着 |
 | 管理员转 19.50 充服务费 | 50.00 − 19.50 = **30.50** | 19.50 − 19.50 = **0** | 恢复 |
 | 撤销这笔（原因“转错了商家”） | 30.50 + 19.50 = **50.00** | 0 + 19.50 = **19.50** | 又停用 |
 | 再撤销一次 | 拒绝 `INVALID_STATE` | | |
@@ -1667,14 +1669,34 @@ brian 2026-12-24 举的例子：商家提现余额 500 元，备注“用于充�
 - 服务费账：`fee_due` +19.50、`fee_charged` −19.50、`fee_offset` 19.50 − 19.50 = **0**，相加 0（W63）
 - 撤销都是加反向凭证，原来那张不动；撤销“转去充服务费”时两边在同一个事务里各记一张（W66）
 
-### B-S84 连锁店：两家门店的月结单进同一个商家余额（`TestBalanceSampleMerchantBalanceTwoStores`，凭证 `mb_coupon`、`mb_payout`，规则 W70、W71）
+### B-S84 连锁店：两家门店的订单进同一个商家余额（`TestBalanceSampleMerchantBalanceTwoStores`，凭证 `mb_coupon`、`mb_payout`，规则 W70、W71）
 
-一个商户两家门店。总店一张商城自取单 390.00、平台券 50.00；二店一张 390.00、平台券 30.00。服务费各 390.00 × 5% = 19.50，共 **39.00**。上个月的月结单：总店 **50.00**，二店 **30.00**。
+一个商户两家门店。总店一张商城自取单 390.00、平台券 50.00；二店一张 390.00、平台券 30.00。服务费各 390.00 × 5% = 19.50，共 **39.00**。
 
-- 写月结单：两张 `mb_coupon`，各写各的门店，进同一个余额：50.00 + 30.00 = **80.00**；服务费还欠 **39.00**，没抵
-- 两家门店的账单页各看到自己那张月结单，读到的是同一个余额 80.00
+- 总店的单取走：`mb_coupon` 50.00，余额 **50.00**；二店的单取走：`mb_coupon` 30.00，各写各的门店，进同一个余额：50.00 + 30.00 = **80.00**；服务费还欠 **39.00**，没抵
+- 这个月过完，写月结单：总店 **50.00**，二店 **30.00**，都不入账，余额还是 80.00
+- 两家门店的账单页各看到自己那张月结单，读到的是同一个余额
 - 平台一次打款 80.00（BDO-80）：`mb_payout`，余额 80.00 − 80.00 = **0**
 - 商家余额账：`mb_balance` 0、`mb_coupon` −80.00、`mb_paid` +80.00，相加 0（W70）
+
+### B-S85 以前完成的订单补记一次；以前整张入账的月结单不重记（`TestBalanceSampleMerchantBalanceFromBefore`，凭证 `mb_coupon`、`mb_payout`，规则 W70、W71；迁移 00401）
+
+改成按订单入账以前（PR #682 是每月写月结单时整张入账），库里可能留着两种订单：完成了、补贴还没进余额的；所在月份的月结单已经整张入了账的。两种都只能进余额一次。
+
+一家菲律宾的店，商城单 5%。两张商城自取单，都是商品 390.00：第一张平台券 **40.00**，是以前完成的，补贴没进余额；第二张平台券 **60.00**，是上个月的，它那张月结单 60.00 以前整张入了账。服务费各 390.00 × 5% = 19.50，共 **39.00**。
+
+| 步骤 | 凭证 | 商家余额 |
+|---|---|---|
+| 第一张是以前完成的 | 没有 `mb_coupon`；逐单检查报 W70（补贴 40.00，余额里 0） | 0 |
+| 后台任务跑一轮 | `mb_coupon` 40.00（键 `mb_coupon:o订单id`） | **40.00** |
+| 再跑一轮 | 没有新凭证 | 40.00 |
+| 第二张的月结单 60.00，以前整张入了账 | `mb_coupon` 60.00（键 `mb_coupon:月结单id`，备注“coupon statement 月份”） | 40.00 + 60.00 = **100.00** |
+| 后台任务再跑 | 没有新凭证（这张单带着月结单的标记） | 100.00（不是 160.00） |
+| 平台打款 100.00（BDO-100） | `mb_payout` | 100.00 − 100.00 = **0** |
+
+- 商家余额账：`mb_balance` 0、`mb_coupon` −100.00（订单记的 40.00 + 月结单记的 60.00）、`mb_paid` +100.00，相加 0（W70）
+- 服务费还欠 **39.00**，没抵
+- 商家账单页上只有那张以前整张入账的月结单带着入账时间
 
 ### HZ-S2 收费活动：报名约名额，到店结账用店铺余额付一部分（`TestBalanceSampleHZS2_ClassMeetup`，凭证 `refund`、`spend`，规则 W1、W4；PRICING_CHECK.md 的 HZ65、样例 HZ-S2；docs/MEETUP_DESIGN.md 第 12 节）
 

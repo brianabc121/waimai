@@ -11,18 +11,19 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
-// 商家余额 (docs/PLATFORM_FEE_DESIGN.md §13.6; docs/BALANCE_CHECK.md W66,
-// W70, W71): what the platform owes a merchant for the platform coupons its
-// customers used. Every month's coupon statement goes into it; money leaves
-// it only by an administrator's hand: a transfer to the merchant, or a move
-// to pay the merchant's platform fees. It is a book of its own beside the
-// fee book, one per merchant and currency in the merchant's book: the two
-// are never set against each other by themselves, and a move between them
-// writes one line in each, each with its note.
+// 商家余额 (docs/PLATFORM_FEE_DESIGN.md §13.6, §13.7; docs/BALANCE_CHECK.md
+// W66, W70, W71): what the platform owes a merchant for the platform coupons
+// its customers used. What the coupons took off an order goes into it the
+// moment the order is completed (bookOrderSubsidy); money leaves it only by
+// an administrator's hand: a transfer to the merchant, or a move to pay the
+// merchant's platform fees. It is a book of its own beside the fee book, one
+// per merchant and currency in the merchant's book: the two are never set
+// against each other by themselves, and a move between them writes one line
+// in each, each with its note.
 
 const (
 	acctMBBalance = "mb_balance" // what the platform owes the merchant now (≥ 0)
-	acctMBCoupon  = "mb_coupon"  // what its coupon statements brought in (≤ 0)
+	acctMBCoupon  = "mb_coupon"  // what the platform's coupons on its orders brought in (≤ 0)
 	acctMBPaid    = "mb_paid"    // what the platform transferred to it (≥ 0)
 	acctMBFee     = "mb_fee"     // what was moved to pay its platform fees (≥ 0)
 )
@@ -59,19 +60,69 @@ func mbPair(ctx context.Context, tx pgx.Tx, other string, merchantID, branchID i
 	return bal, acct, err
 }
 
-// ---- the coupon statements go in ----
+// ---- the platform's coupons go in, order by order ----
 
-// bookSettlements books every coupon statement that is not in its
-// merchant's balance yet, then the withdrawals carried over from before the
-// balance was kept (00400), each once. A statement or withdrawal that fails
-// is logged and left for the next round; the others are still booked.
-func (a *App) bookSettlements(ctx context.Context) error {
+// subsidyBatch is how many orders from before a round of the worker reads
+// at a time.
+const subsidyBatch = 2000
+
+// booksOnCompletion writes what an order that has just been completed
+// brings to its merchant's two books with the platform, each on its own:
+// what the platform's coupons took off it goes into the merchant's balance
+// (bookOrderSubsidy, W70), then the platform's fee on it is charged
+// (chargeOrderFee, FW6). The balance first: its accounts are locked before
+// the fee book's everywhere (mbPair). Called last in the transaction that
+// completes the order, under the order's lock.
+func booksOnCompletion(ctx context.Context, tx pgx.Tx, orderID int64) error {
+	if err := bookOrderSubsidy(ctx, tx, orderID); err != nil {
+		return err
+	}
+	return chargeOrderFee(ctx, tx, orderID)
+}
+
+// bookOrderSubsidy puts what the platform's coupons took off a completed
+// order into its merchant's balance, once (W70): mb_balance +x, mb_coupon
+// −x, under the order's own key. The amount is the one the month's
+// statement counts (P8: a completed order that is not a delivery
+// platform's, its platform_subsidy), which nothing changes after the order
+// is completed. An order not completed, one with nothing from the platform,
+// one booked already, and one whose month's statement went in whole before
+// (00401) are left alone.
+func bookOrderSubsidy(ctx context.Context, tx pgx.Tx, orderID int64) error {
+	var merchantID, branchID, amount int64
+	var currency string
+	err := tx.QueryRow(ctx, `SELECT b.merchant_id, o.branch_id, o.currency, o.platform_subsidy
+		FROM orders o JOIN branches b ON b.id = o.branch_id
+		WHERE o.id = $1 AND o.platform_subsidy > 0 AND o.order_type <> 'platform' AND `+orderDoneSQL+`
+			AND o.subsidy_booked IS NULL AND o.subsidy_statement_id IS NULL FOR UPDATE OF o`, orderID).
+		Scan(&merchantID, &branchID, &currency, &amount)
+	if isNoRows(err) {
+		return nil
+	} else if err != nil {
+		return wrap("order's platform coupon", err)
+	}
+	bal, in, err := mbPair(ctx, tx, acctMBCoupon, merchantID, branchID, currency)
+	if err != nil {
+		return err
+	}
+	if err := postNew(ctx, tx, journal{Kind: "mb_coupon", Idem: fmt.Sprintf("mb_coupon:o%d", orderID), BranchID: branchID,
+		Currency: currency, OrderID: orderID, Actor: Actor{Type: "system"}}, posting{bal.ID, amount}, posting{in.ID, -amount}); err != nil {
+		return err
+	}
+	_, err = tx.Exec(ctx, `UPDATE orders SET subsidy_booked = $2 WHERE id = $1`, orderID, amount)
+	return wrap("order's platform coupon", err)
+}
+
+// bookMerchantBalances books what a round of the worker finds not in the
+// merchants' balances yet: the completed orders from before the coupons
+// went in order by order (00401; none after, an order is booked as it is
+// completed), all of them before the round goes on to the check of the
+// books, then the withdrawals carried over from before the balance was
+// kept (00400), each once. One that fails is logged and left for the next
+// round; the others are still booked.
+func (a *App) bookMerchantBalances(ctx context.Context) error {
 	var first error
-	each := func(what, list string, fn func(tx pgx.Tx, id int64) error) error {
-		var ids []int64
-		if err := pgxCollectInt64(ctx, a.DB, &ids, list); err != nil {
-			return err
-		}
+	each := func(what string, ids []int64, fn func(tx pgx.Tx, id int64) error) {
 		for _, id := range ids {
 			if err := a.inTx(ctx, func(tx pgx.Tx) error { return fn(tx, id) }); err != nil {
 				log.Printf("merchant balance: %s %d: %v", what, id, err)
@@ -80,46 +131,26 @@ func (a *App) bookSettlements(ctx context.Context) error {
 				}
 			}
 		}
-		return nil
 	}
-	if err := each("coupon statement", `SELECT id FROM platform_settlements WHERE booked_at IS NULL ORDER BY id`,
-		func(tx pgx.Tx, id int64) error { return bookSettlement(ctx, tx, id) }); err != nil {
+	for after := int64(0); ; {
+		var ids []int64
+		if err := pgxCollectInt64(ctx, a.DB, &ids, `SELECT o.id FROM orders o WHERE o.platform_subsidy > 0 AND o.subsidy_booked IS NULL
+				AND o.subsidy_statement_id IS NULL AND o.completed_at IS NOT NULL AND o.order_type <> 'platform' AND `+orderDoneSQL+`
+				AND o.id > $1 ORDER BY o.id LIMIT `+fmt.Sprint(subsidyBatch), after); err != nil {
+			return err
+		}
+		each("order", ids, func(tx pgx.Tx, id int64) error { return bookOrderSubsidy(ctx, tx, id) })
+		if len(ids) < subsidyBatch {
+			break
+		}
+		after = ids[len(ids)-1]
+	}
+	var ids []int64
+	if err := pgxCollectInt64(ctx, a.DB, &ids, `SELECT id FROM merchant_withdrawals WHERE booked_at IS NULL ORDER BY id`); err != nil {
 		return err
 	}
-	if err := each("carried withdrawal", `SELECT id FROM merchant_withdrawals WHERE booked_at IS NULL ORDER BY id`,
-		func(tx pgx.Tx, id int64) error { return bookCarriedWithdrawal(ctx, tx, id) }); err != nil {
-		return err
-	}
+	each("carried withdrawal", ids, func(tx pgx.Tx, id int64) error { return bookCarriedWithdrawal(ctx, tx, id) })
 	return first
-}
-
-// bookSettlement puts a coupon statement's amount into its merchant's
-// balance, once (W70): mb_balance +amount, mb_coupon −amount, under the
-// statement's own key.
-func bookSettlement(ctx context.Context, tx pgx.Tx, id int64) error {
-	var merchantID, branchID, amount int64
-	var currency, month string
-	var booked bool
-	err := tx.QueryRow(ctx, `SELECT b.merchant_id, s.branch_id, s.currency, s.amount, to_char(s.month, 'YYYY-MM'), s.booked_at IS NOT NULL
-		FROM platform_settlements s JOIN branches b ON b.id = s.branch_id WHERE s.id = $1 FOR UPDATE OF s`, id).
-		Scan(&merchantID, &branchID, &currency, &amount, &month, &booked)
-	if isNoRows(err) || err == nil && booked {
-		return nil
-	} else if err != nil {
-		return err
-	}
-	if amount > 0 {
-		bal, in, err := mbPair(ctx, tx, acctMBCoupon, merchantID, branchID, currency)
-		if err != nil {
-			return err
-		}
-		if err := postNew(ctx, tx, journal{Kind: "mb_coupon", Idem: fmt.Sprintf("mb_coupon:%d", id), BranchID: branchID, Currency: currency,
-			Actor: Actor{Type: "system"}, Note: "coupon statement " + month}, posting{bal.ID, amount}, posting{in.ID, -amount}); err != nil {
-			return err
-		}
-	}
-	_, err = tx.Exec(ctx, `UPDATE platform_settlements SET booked_at = now() WHERE id = $1`, id)
-	return err
 }
 
 // bookCarriedWithdrawal books the balance's side of a withdrawal the

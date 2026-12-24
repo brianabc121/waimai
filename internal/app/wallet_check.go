@@ -409,6 +409,14 @@ func (a *App) checkWalletSince(ctx context.Context, sinceJ, sinceP int64) ([]str
 		for _, p := range fees {
 			fail("order %d: %s", id, p)
 		}
+		// the platform's coupons on the order in its merchant's balance (W70)
+		subs, err := checkOrderSubsidy(ctx, a.DB, id)
+		if err != nil {
+			return nil, err
+		}
+		for _, p := range subs {
+			fail("order %d: %s", id, p)
+		}
 	}
 	if !full {
 		return bad, nil
