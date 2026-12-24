@@ -33,11 +33,13 @@ type PersonPage struct {
 	Handle string `json:"handle"`
 	Name   string `json:"name"`
 	Avatar bool   `json:"avatar"`
-	City   string `json:"city,omitempty"`
-	Bio    string `json:"bio,omitempty"`
-	Cover  string `json:"cover,omitempty"`
-	Posts  int    `json:"posts"`
-	Likes  int    `json:"likes"`
+	// Lv: their level, where others may see it (DJ37); never more of it
+	Lv    int    `json:"lv,omitempty"`
+	City  string `json:"city,omitempty"`
+	Bio   string `json:"bio,omitempty"`
+	Cover string `json:"cover,omitempty"`
+	Posts int    `json:"posts"`
+	Likes int    `json:"likes"`
 	// Selling: what they have up in the market (docs/SECONDHAND_JOBS_DESIGN.md §13)
 	Selling int `json:"selling"`
 	// Hidden: "TA 没有公开主页" (only their name and picture, the cover and the line)
@@ -61,7 +63,7 @@ func (a *App) PersonPageOf(ctx context.Context, v PostViewer, handle string, off
 	if err != nil {
 		return nil, err
 	}
-	out := &PersonPage{Handle: handle, Name: s.face.Name, Avatar: s.face.Avatar, Bio: s.bio, Cover: s.cover, Visibility: s.vis,
+	out := &PersonPage{Handle: handle, Name: s.face.Name, Avatar: s.face.Avatar, Lv: s.face.Lv, Bio: s.bio, Cover: s.cover, Visibility: s.vis,
 		Stores: []PostFace{}, Grid: []FeedPost{}, Mine: s.mine, Blocked: s.blocked}
 	if s.hidden {
 		out.Hidden, out.Visibility = true, ""

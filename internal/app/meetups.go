@@ -585,6 +585,14 @@ func (a *App) meetupQuota(ctx context.Context, q Querier, customerID int64, coun
 	out.Max, out.MaxPeople = mr.MaxOpen, mr.MaxPeople
 	if out.Newbie {
 		out.Max, out.MaxPeople = min(mr.NewbieOpen, mr.MaxOpen), min(mr.NewbiePeople, mr.MaxPeople)
+	} else if w.level(rules) != "limited" {
+		// a level may give more at once (docs/USER_LEVEL_DESIGN.md §8.1): not
+		// to a new account, nor to one decided against lately
+		perks, _, err := levelPerks(ctx, q, customerID)
+		if err != nil {
+			return nil, nil, mr, err
+		}
+		out.Max = max(out.Max, perks.Meetups)
 	}
 	mode := "open"
 	if country != "" {

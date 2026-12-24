@@ -60,7 +60,8 @@ func (s *Server) pushRoutes(r *gin.Engine) {
 	s.platformHandle(g, "POST", "/orders/:no/cancel", classCalls,
 		"The customer or the platform called the order off (until your rider, or the store's, left with it)", s.platformCancel)
 	s.platformHandle(g, "POST", "/orders/:no/rider", classCalls,
-		"Your rider: assigned, arrived, picked up, delivered or failed (not of an order the store delivers: 409 NOT_PLATFORM_DELIVERY)", s.platformRider)
+		"Your rider: assigned, arrived, picked up, delivered, failed, or unassigned (no longer coming); another rider_ref is another rider "+
+			"(not of an order the store delivers: 409 NOT_PLATFORM_DELIVERY)", s.platformRider)
 	s.platformHandle(g, "PATCH", "/orders/:no/delivery", classCalls,
 		"Change where an order the store delivers goes, who receives it or its delivery fee, until it is delivered "+
 			"(409 NOT_STORE_DELIVERY of an order it does not deliver, 409 EDIT_CLOSED once delivered or called off)", s.platformDelivery)
@@ -140,8 +141,15 @@ func (s *Server) platformBodies() {
 			}, "by"),
 		}, "platform_order_no", "shop_ref", "items")},
 		{"POST", "/orders/:no/cancel", obj(map[string]any{"reason": str("why"), "occurred_at": when("when")}, "reason")},
-		{"POST", "/orders/:no/rider", obj(map[string]any{"status": str("assigned, arrived, picked_up, delivered or failed"),
-			"rider_name": str("your rider's name"), "occurred_at": when("when; an older update than the latest is ignored")}, "status")},
+		{"POST", "/orders/:no/rider", obj(map[string]any{
+			"status": str("assigned, arrived, picked_up, delivered or failed; unassigned when the rider no longer comes and nobody does yet"),
+			"rider_ref": str("your own id of the rider, at most 60 characters: another id is another rider, another spelling of the " +
+				"name is not; without it riders are told apart by name"),
+			"rider_name":  str("your rider's name"),
+			"rider_phone": str("a number the store can reach the rider on, masked or a relay number as you see fit; at most 40 characters"),
+			"plate":       str("the rider's plate, at most 20 characters"),
+			"eta":         when("when the rider is due at the store"),
+			"occurred_at": when("when; an older update than the latest is ignored")}, "status")},
 		{"PATCH", "/orders/:no/delivery", obj(map[string]any{
 			"address": obj(map[string]any{"line": str("the new street address; it comes with its own point (lat, lng), or with none: the old point is not kept"),
 				"unit": str("the unit, floor or room"), "note": str("how to get in, where to leave it"),

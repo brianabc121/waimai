@@ -25,6 +25,8 @@ import { mall } from '../../mall'
 import ListingGrid from '../market/ListingGrid.vue'
 import MomentsAlbum from '../profile/MomentsAlbum.vue'
 import '../profile/pfStrings'
+import LevelBadge from '../../level/LevelBadge.vue'
+import { lvRing } from '../../level/look'
 
 const props = defineProps<{ handle: string }>()
 const router = useRouter()
@@ -121,11 +123,11 @@ watch(() => fx.dropped.length, () => {
             </span>
           </span>
         </div>
-        <b v-if="page && !wide" class="cv-name" data-testid="person-name">{{ page.name }}</b>
-        <span v-if="page" class="av" :class="tone"><img v-if="pic" :src="pic" alt="" /><template v-else>{{ initial }}</template></span>
+        <b v-if="page && !wide" class="cv-name" data-testid="person-name">{{ page.name }} <LevelBadge :lv="page.lv" /></b>
+        <span v-if="page" class="av" :class="tone" :style="lvRing(page.lv)"><img v-if="pic" :src="pic" alt="" /><template v-else>{{ initial }}</template></span>
       </div>
       <div v-if="page" class="who">
-        <b v-if="wide" class="nm" data-testid="person-name">{{ page.name }}</b>
+        <b v-if="wide" class="nm" data-testid="person-name">{{ page.name }} <LevelBadge :lv="page.lv" /></b>
         <p v-if="page.bio || page.city" class="bio"><span v-if="page.bio" data-testid="person-bio">{{ page.bio }}</span><template v-if="page.bio && page.city"> · </template><span v-if="page.city" data-testid="person-city">📍 {{ page.city }}</span></p>
       </div>
       <div v-if="page && !page.hidden" class="stats">

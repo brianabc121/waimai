@@ -18,6 +18,8 @@ import { avatarOf, type FeedPost } from '../../posts'
 import { catLook, meetupPath, progressText, whenText } from '../../meetups'
 import { vPostSeen } from '../../postStats'
 import MerchantBadge from '../im/MerchantBadge.vue'
+import LevelBadge from '../../level/LevelBadge.vue'
+import { lvRing } from '../../level/look'
 
 // src: the plaza, or a person's page (§5.3)
 const props = defineProps<{ post: FeedPost; src?: 'plaza' | 'person'; far?: boolean }>()
@@ -69,10 +71,11 @@ const to = computed(() => meetup.value ? meetupPath(meetup.value) : overTo(route
       <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"><path d="M12 21.5s7-6.2 7-11.5a7 7 0 1 0-14 0c0 5.3 7 11.5 7 11.5z" /><circle cx="12" cy="10" r="2.6" /></svg>
       <span>{{ where }}</span></div>
     <div class="by">
-      <span class="av" :style="p.author.color && !avatarOf(p.author) ? { background: p.author.color } : {}">
+      <span class="av" :style="[p.author.color && !avatarOf(p.author) ? { background: p.author.color } : {}, lvRing(p.author.lv)]">
         <img v-if="avatarOf(p.author)" :src="avatarOf(p.author)" alt="" loading="lazy" /><template v-else>{{ initial }}</template></span>
       <span class="nm">{{ name }}</span>
       <MerchantBadge v-if="p.author.kind === 'brand'" />
+      <LevelBadge v-else :lv="p.author.lv" />
       <span class="grow"></span>
       <span class="lk" :class="{ on: p.liked }"><svg viewBox="0 0 24 24" width="13" height="13"><path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z" :fill="p.liked ? 'currentColor' : 'none'" stroke="currentColor" stroke-width="2" stroke-linejoin="round" /></svg>{{ p.likes }}</span>
     </div>

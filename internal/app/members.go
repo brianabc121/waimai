@@ -53,6 +53,10 @@ type Member struct {
 	PinSource string `json:"pin_source"`
 	// Stats is only filled in when one member is looked up.
 	Stats *MemberStats `json:"stats,omitempty"`
+	// Lv is the level on the platform of the customer account with this
+	// number, as stores see it (0: no account, or none to show; docs/USER_LEVEL_DESIGN.md
+	// §10). Only filled in when one member is looked up.
+	Lv int `json:"lv,omitempty"`
 }
 
 // MemberStats counts the orders of a member, and of the same phone number at
@@ -279,7 +283,12 @@ func (a *App) GetMember(ctx context.Context, branchID, brandID int64, no int) (*
 	if err != nil {
 		return nil, err
 	}
-	m.Stats, err = memberStats(ctx, a.DB, branchID, m)
+	if m.Stats, err = memberStats(ctx, a.DB, branchID, m); err != nil {
+		return nil, err
+	}
+	if m.Phone != "" {
+		err = a.DB.QueryRow(ctx, `SELECT coalesce((SELECT customer_lv(c.id) FROM customers c WHERE c.phone = $1), 0)`, m.Phone).Scan(&m.Lv)
+	}
 	return m, err
 }
 

@@ -95,8 +95,15 @@ func TestLevelsOverHTTP(t *testing.T) {
 	if ladder := ann.want(200, "", "GET", "/customer/level/ladder", nil); ladder["on"] != false || len(ladder["steps"].([]any)) != 0 {
 		t.Fatalf("no ladder yet: %v", ladder)
 	}
+	// how a level looks beside a name is anybody's to read, and nothing while levels are not shown
+	if look := anon.want(200, "", "GET", "/levels/look", nil); look["on"] != false || len(look["colors"].([]any)) != 0 {
+		t.Fatalf("no look yet: %v", look)
+	}
 	rules["mode"] = "on"
 	admin.want(200, "", "PUT", "/admin/levels/rules", rules)
+	if look := anon.want(200, "", "GET", "/levels/look", nil); look["on"] != true || len(look["colors"].([]any)) != 9 || len(look["frames"].([]any)) != 4 {
+		t.Fatalf("the look: %v", look)
+	}
 	mine := ann.want(200, "", "GET", "/customer/level", nil)
 	next := mine["next"].(map[string]any)
 	// Lv2 at 60 here and 70 of the platform's: Lv3 asks for 200, 130 to go; frozen for good

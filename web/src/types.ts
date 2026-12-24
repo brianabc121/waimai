@@ -245,7 +245,9 @@ export interface Review { id: number; display_name: string; rating: number; tast
   // a service order's people and their stars (0 = none given)
   staff?: ReviewStaff[]
   // the viewer wrote it (logged in as the order's customer): token is the order's link, which deletes it (docs/STORE_REVIEW_DESIGN.md §4.3)
-  mine?: boolean; token?: string }
+  mine?: boolean; token?: string
+  // the writer's level on the platform as others see it (docs/USER_LEVEL_DESIGN.md §9.4); none shows nothing
+  lv?: number }
 export interface ReviewStaff { id: number; name: string; photo: string; stars: number }
 export interface ReviewPage { summary: ReviewSummary; reviews: Review[]; more: boolean }
 export interface OrderReview { can_review: boolean; review: Review | null; service?: boolean; staff?: ReviewStaff[]; parcel?: boolean
@@ -608,6 +610,12 @@ export interface PlatformPush {
   typed_first: boolean
   // of an order the store delivers itself: when the platform promised it, when who received it was hidden
   deliver_by?: string | null; contact_masked_at?: string | null
+  // the platform's rider in full (docs/PLATFORM_ORDER_CHANGES_DESIGN.md §8): its own number of them, their number and
+  // plate, when they are due; the rider before; when the rider changed with the bag packed and when the desk saw it
+  rider_ref?: string; rider_phone?: string; rider_plate?: string; rider_eta?: string | null
+  rider_was?: { ref: string; name: string; plate: string } | null
+  rider_swapped_at?: string | null; rider_swap_seen_at?: string | null
+  rider_log?: { status: string; rider_ref?: string; rider_name?: string; eta?: string | null; swapped?: boolean; on_the_way?: boolean; at: string }[]
   unmatched: { order_item_ids: number[]; ref: string; name: string }[]
 }
 export interface PlatformQuote {
@@ -668,6 +676,8 @@ export interface StoreMember {
   place_name?: string; place_id?: string
   // who put the pin where it is (docs/MANUAL_ADDRESS_DESIGN.md 14.1)
   pin_source?: string
+  // looked up alone: the level on the platform of the account with this number (docs/USER_LEVEL_DESIGN.md §10); none shows nothing
+  lv?: number
   expires_at: string | null; created_at: string
   stats?: { week: number; month: number; quarter: number; orders: number; spent: number; last_at: string | null; favorites: string[]
     // the deliveries that failed through the customer's fault, 30 days (docs/DELIVERY_FAIL_DESIGN.md §4.6)

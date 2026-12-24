@@ -26,6 +26,7 @@ import MeetupDay from './MeetupDay.vue'
 import MeetupGate from './MeetupGate.vue'
 import MeetupShare from './MeetupShare.vue'
 import MeetupShots from './MeetupShots.vue'
+import LevelBadge from '../../level/LevelBadge.vue'
 
 const props = defineProps<{ code: string }>()
 const route = useRoute(), router = useRouter()
@@ -231,7 +232,7 @@ const hideMe = (on: boolean) => { const x = m.value; if (x) void act(() => meetu
         <div v-if="m.people.length" class="people" data-testid="meetup-people">
           <router-link v-for="f in m.people" :key="f.handle ?? f.name" :to="faceTo(f) || ''" class="pp" :class="{ hid: f.hidden }">
             <span class="av" :style="f.color && !avatarOf(f) ? { background: f.color } : {}"><img v-if="avatarOf(f)" :src="avatarOf(f)" alt="" /><template v-else>{{ initial(f) }}</template></span>
-            <small>{{ f.name }}<template v-if="f.plus"> {{ t('hz.plus_n', { n: f.plus }) }}</template></small></router-link>
+            <small>{{ f.name }}<template v-if="f.plus"> {{ t('hz.plus_n', { n: f.plus }) }}</template></small><LevelBadge :lv="f.lv" /></router-link>
         </div>
         <p v-else-if="!m.list_shown" class="muted small">{{ t('hz.people_hidden') }}</p>
       </section>

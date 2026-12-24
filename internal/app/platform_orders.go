@@ -170,7 +170,21 @@ type PlatformPushInfo struct {
 	RiderStatus    string     `json:"rider_status"`
 	RiderName      string     `json:"rider_name"`
 	RiderAt        *time.Time `json:"rider_at"`
-	CancelReason   string     `json:"cancel_reason"`
+	// The platform's rider in full (docs/PLATFORM_ORDER_CHANGES_DESIGN.md
+	// §8): its own number of them, their number and plate as the platform
+	// gave them, when they are due at the store; RiderWas the rider before
+	// once the platform changed them; RiderSwappedAt when that happened
+	// with the bag packed and waiting, RiderSwapSeenAt when the desk said
+	// it saw it (Q15); RiderLog the latest steps, oldest first.
+	RiderRef        string           `json:"rider_ref"`
+	RiderPhone      string           `json:"rider_phone"`
+	RiderPlate      string           `json:"rider_plate"`
+	RiderETA        *time.Time       `json:"rider_eta"`
+	RiderWas        *PushRiderWas    `json:"rider_was,omitempty"`
+	RiderSwappedAt  *time.Time       `json:"rider_swapped_at"`
+	RiderSwapSeenAt *time.Time       `json:"rider_swap_seen_at"`
+	RiderLog        []PushRiderEvent `json:"rider_log"`
+	CancelReason    string           `json:"cancel_reason"`
 	// TypedFirst: staff had typed the order in before it was pushed; the
 	// push hangs on it (review a8647ba E-3)
 	TypedFirst bool `json:"typed_first"`
@@ -312,7 +326,8 @@ func platformInfo(ctx context.Context, q Querier, ids []int64) (map[int64]*Platf
 	}
 	rows, err = q.Query(ctx, `SELECT pp.order_id, pp.partner_id, p.name, pp.amount_check, pp.platform_paid, pp.our_total,
 		pp.unmatched_lines, pp.commission_given IS NOT NULL, pp.rider_status, pp.rider_name, pp.rider_at, pp.cancel_reason,
-		pp.typed_first, pp.deliver_by, pp.contact_masked_at
+		pp.typed_first, pp.deliver_by, pp.contact_masked_at, pp.rider_ref, pp.rider_phone, pp.rider_plate, pp.rider_eta,
+		pp.rider_was_ref, pp.rider_was_name, pp.rider_was_plate, pp.rider_swapped_at, pp.rider_swap_seen_at
 		FROM platform_pushes pp JOIN open_partners p ON p.id = pp.partner_id WHERE pp.order_id = ANY($1)`, ids)
 	if err != nil {
 		return nil, err
@@ -321,11 +336,17 @@ func platformInfo(ctx context.Context, q Querier, ids []int64) (map[int64]*Platf
 	for rows.Next() {
 		var oid int64
 		var x PlatformPushInfo
+		var was PushRiderWas
 		if err := rows.Scan(&oid, &x.PartnerID, &x.PartnerName, &x.AmountCheck, &x.PlatformPaid, &x.OurTotal, &x.UnmatchedLines,
 			&x.CommissionSet, &x.RiderStatus, &x.RiderName, &x.RiderAt, &x.CancelReason, &x.TypedFirst, &x.DeliverBy,
-			&x.ContactMaskedAt); err != nil {
+			&x.ContactMaskedAt, &x.RiderRef, &x.RiderPhone, &x.RiderPlate, &x.RiderETA, &was.Ref, &was.Name, &was.Plate,
+			&x.RiderSwappedAt, &x.RiderSwapSeenAt); err != nil {
 			return nil, err
 		}
+		if was.Ref != "" || was.Name != "" {
+			x.RiderWas = &was
+		}
+		x.RiderLog = []PushRiderEvent{}
 		x.Difference = x.OurTotal - x.PlatformPaid
 		x.Unmatched = []PushUnmatched{}
 		if info := out[oid]; info != nil {
@@ -353,7 +374,10 @@ func platformInfo(ctx context.Context, q Querier, ids []int64) (map[int64]*Platf
 		}
 		return nil
 	})
-	return out, err
+	if err != nil {
+		return nil, err
+	}
+	return out, loadPushRiderLogs(ctx, q, ids, out)
 }
 
 // ---- entering an order ----

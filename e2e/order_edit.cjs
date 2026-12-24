@@ -87,6 +87,10 @@ await shot(desk, 'order-edit-01-panel')
 await desk.click(tid('oe-save'))
 await desk.waitForSelector(tid('oe-done'))
 await desk.waitForSelector(tid('oe-panel'), { state: 'detached' })
+// the next popup takes the order as the desk has it: wait for the changed one
+// (its old address shows), or that save is refused as changed meanwhile
+// (VERSION_CONFLICT) when the list answers slowly
+await desk.waitForSelector(`${tid('old-address')}:has-text("12F")`)
 // no note yet: the note line is there with its own 修改, which shows the note and the time alone
 await desk.click(`${tid('ord-order-note')}[data-empty] ${tid('oe-open-order')}`)
 await desk.waitForSelector(tid('oe-note'))

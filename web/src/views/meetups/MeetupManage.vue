@@ -15,6 +15,7 @@ import {
 import { avatarOf } from '../../posts'
 import PlazaPage from '../plaza/PlazaPage.vue'
 import MeetupCheckin from './MeetupCheckin.vue'
+import LevelBadge from '../../level/LevelBadge.vue'
 
 const props = defineProps<{ code: string }>()
 const router = useRouter()
@@ -109,7 +110,7 @@ const initial = (p: MeetupPerson) => [...p.name][0] ?? ''
         <div v-for="p in shown" :key="p.handle" class="person" :data-handle="p.handle" :data-status="p.status">
           <span class="av" :style="p.color && !avatarOf(p) ? { background: p.color } : {}"><img v-if="avatarOf(p)" :src="avatarOf(p)" alt="" /><template v-else>{{ initial(p) }}</template></span>
           <span class="bd">
-            <b>{{ p.name }}<template v-if="p.plus"> {{ t('hz.plus_n', { n: p.plus }) }}</template></b>
+            <b>{{ p.name }}<template v-if="p.plus"> {{ t('hz.plus_n', { n: p.plus }) }}</template> <LevelBadge :lv="p.lv" /></b>
             <small>
               <template v-if="tab === 'out'">{{ t('hz.mine.' + p.status) }}</template>
               <template v-if="p.late_leave"> · {{ t('hz.m.late_leave') }}</template>
