@@ -15,6 +15,7 @@ import (
 func (s *Server) videoRoutes(api, auth, admin *gin.RouterGroup) {
 	api.GET("/videos/:token", s.videoFile)
 	api.GET("/videos/:token/poster", s.videoPoster)
+	api.GET("/videos/:token/small", s.videoSmall)
 
 	// a store's, and a customer's: the same way of a video, begun by its own rules
 	auth.GET("/merchant/branches/:bid/videos", s.storeVideoRoom)
@@ -42,10 +43,11 @@ func (s *Server) videoRoutes(api, auth, admin *gin.RouterGroup) {
 
 	admin.GET("/community/video-rules", s.videoRules)
 	admin.PUT("/community/video-rules", s.saveVideoRules)
+	admin.GET("/community/video-use", s.videoUse)
 }
 
-func (s *Server) videoAt(c *gin.Context, poster bool) {
-	url, err := s.App.VideoLocation(c, c.Param("token"), poster)
+func (s *Server) videoAt(c *gin.Context, file string) {
+	url, err := s.App.VideoLocation(c, c.Param("token"), file)
 	if err != nil {
 		fail(c, err)
 		return
@@ -56,8 +58,9 @@ func (s *Server) videoAt(c *gin.Context, poster bool) {
 	c.Redirect(http.StatusFound, url)
 }
 
-func (s *Server) videoFile(c *gin.Context)   { s.videoAt(c, false) }
-func (s *Server) videoPoster(c *gin.Context) { s.videoAt(c, true) }
+func (s *Server) videoFile(c *gin.Context)   { s.videoAt(c, "") }
+func (s *Server) videoPoster(c *gin.Context) { s.videoAt(c, "poster") }
+func (s *Server) videoSmall(c *gin.Context)  { s.videoAt(c, "small") }
 
 // videoActor answers who sends the video of a request, having refused it otherwise.
 type videoActor func(c *gin.Context) (app.UploadActor, bool)
@@ -234,4 +237,14 @@ func (s *Server) saveVideoRules(c *gin.Context) {
 	}
 	r, err := s.App.SaveVideoRules(c, adminActor(c), in)
 	reply(c, r, err)
+}
+
+func (s *Server) videoUse(c *gin.Context) {
+	days, err := strconv.Atoi(c.DefaultQuery("days", "30"))
+	if err != nil {
+		fail(c, app.ErrValidation("1 to 366 days"))
+		return
+	}
+	u, err := s.App.VideoUseOf(c, days, c.Query("tz"))
+	reply(c, u, err)
 }

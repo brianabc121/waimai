@@ -37,9 +37,9 @@ type videoJob struct {
 // lane of what keeps the media container busy for minutes, one at a time.
 var (
 	videoJobs = []string{"video_join", "video_check"}
-	mediaJobs = slices.Concat(trainingJobs, []string{"video_render"})
+	mediaJobs = slices.Concat(trainingJobs, []string{"video_render", smallJob})
 	// videoKinds are every job of a post's video
-	videoKinds = []string{"video_join", "video_render", "video_check"}
+	videoKinds = []string{"video_join", "video_render", "video_check", smallJob}
 )
 
 // errVideoResend: the job of a video cannot be run again.
@@ -531,8 +531,12 @@ func (a *App) shortVideoSheets(ctx context.Context, m PostMedia) []aiPart {
 // ---- its jobs run again, or given up ----
 
 // retryVideo puts a video whose job is run again back to where the job finds
-// it; false when its pieces are gone, or somebody gave it up.
+// it; false when its pieces are gone, or somebody gave it up. Its copy at
+// 480p is made of the video, which is there.
 func retryVideo(ctx context.Context, tx pgx.Tx, jobID int64, kind string) (bool, error) {
+	if kind == smallJob {
+		return true, nil
+	}
 	var id int64
 	var state, fault string
 	var there bool
@@ -555,6 +559,9 @@ func retryVideo(ctx context.Context, tx pgx.Tx, jobID int64, kind string) (bool,
 // giveUpVideoJob is what a job of a video given up leaves: not "being made"
 // for good. One the model was to look at waits for a person.
 func giveUpVideoJob(ctx context.Context, tx pgx.Tx, jobID int64, kind string) error {
+	if kind == smallJob {
+		return nil // the video is watched as it is
+	}
 	var id int64
 	err := tx.QueryRow(ctx, `SELECT v.id FROM jobs j JOIN videos v ON v.id = (j.payload->>'video')::bigint WHERE j.id=$1`, jobID).Scan(&id)
 	if isNoRows(err) {
@@ -684,7 +691,7 @@ func (a *App) storePostOut(ctx context.Context, tx pgx.Tx, rules CommunityRules,
 		// what it came out as, for the page to lay it out by
 		for i := range p.media {
 			if p.media[i].Video == v.id {
-				p.media[i].W, p.media[i].H, p.media[i].Secs = v.w, v.h, int(math.Round(v.secs))
+				p.media[i] = v.made(p.media[i])
 			}
 		}
 		b, _ := json.Marshal(p.media)
@@ -748,6 +755,9 @@ func (a *App) storePostOut(ctx context.Context, tx pgx.Tx, rules CommunityRules,
 func (a *App) videoOut(ctx context.Context, tx pgx.Tx, postID, branchID int64, v *video, cleared bool) error {
 	if v == nil {
 		return nil
+	}
+	if err := askSmall(ctx, tx, v.id); err != nil {
+		return err
 	}
 	if cleared {
 		_, err := tx.Exec(ctx, `UPDATE videos SET cleared_at = coalesce(cleared_at, now()) WHERE id=$1`, v.id)

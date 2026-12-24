@@ -340,7 +340,7 @@ func (a *App) claimJob(ctx context.Context, lane string) (*claimedJob, error) {
 		locked_until = now() + make_interval(secs => $1)
 		WHERE id = (SELECT id FROM jobs WHERE status='pending' AND run_at <= now()
 			AND (locked_until IS NULL OR locked_until < now()) AND (kind = ANY($3)) = $2
-			ORDER BY run_at LIMIT 1 FOR UPDATE SKIP LOCKED)
+			ORDER BY kind = '`+smallJob+`', run_at LIMIT 1 FOR UPDATE SKIP LOCKED)
 		RETURNING id, kind, payload, attempts, lease_token::text`, a.jobLease().Seconds(), in, kinds).
 		Scan(&j.ID, &j.Kind, &j.Payload, &j.Attempts, &j.Token)
 	if isNoRows(err) {
@@ -576,6 +576,18 @@ func (a *App) runJob(ctx context.Context, j *claimedJob) error {
 			return a.runVideoCheck(ctx, p.Video)
 		}
 		return a.runVideoMake(ctx, p.Video, j.Kind == "video_render")
+	case "video_full":
+		var p videoFullJob
+		if err := json.Unmarshal(j.Payload, &p); err != nil {
+			return err
+		}
+		return a.runVideoFull(ctx, p)
+	case smallJob:
+		var p videoJob
+		if err := json.Unmarshal(j.Payload, &p); err != nil {
+			return err
+		}
+		return a.runVideoSmall(ctx, p.Video)
 	case "translate_platform":
 		a.freshSettings(ctx)
 		ctx, cancel := context.WithTimeout(ctx, 10*time.Minute)
