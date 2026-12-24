@@ -84,6 +84,8 @@ export function couponText(c: { kind: string; value: number; threshold: number }
   const amt = money(c.value, currency), th = money(c.threshold, currency)
   switch (c.kind) {
     case 'store_threshold': return tr('cp.over_off', { th, amt })
+    // a platform coupon with a minimum spend: the level coupons (USER_LEVEL_DESIGN §8.2)
+    case 'platform_free': if (c.threshold > 0) return tr('cp.over_off', { th, amt }); break
     case 'store_delivery':
       if (c.value === 0) return c.threshold > 0 ? tr('cp.fee_over_free', { th }) : tr('cp.fee_free')
       return c.threshold > 0 ? tr('cp.fee_over_off', { th, amt }) : tr('cp.fee_off', { amt })

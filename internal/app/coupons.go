@@ -581,9 +581,13 @@ func quotePriced(q *Quote, lineIDs []int64) *priced {
 // their expiry date; one that expired meanwhile comes back expired.
 func releaseCoupons(ctx context.Context, tx pgx.Tx, orderID int64) error {
 	// a coupon that came with a top-up undone since goes, like the ones the
-	// undoing found unused (codex review 979ad91 M5)
+	// undoing found unused (codex review 979ad91 M5); so does a level coupon
+	// of a customer whose level was frozen since, like those the freeze
+	// found unused (docs/USER_LEVEL_DESIGN.md DJ33)
 	_, err := tx.Exec(ctx, `UPDATE customer_coupons c SET order_id=NULL, used_at=NULL,
 		status = CASE WHEN EXISTS (SELECT 1 FROM topups tp WHERE tp.id = c.topup_id AND tp.status = 'revoked')
+				OR (c.`+levelCouponSQL+` AND EXISTS (SELECT 1 FROM customer_levels l
+					WHERE l.customer_id = c.customer_id AND l.frozen_until > now()))
 			THEN 'void' ELSE 'unused' END
 		WHERE c.order_id=$1 AND c.status='used'`, orderID)
 	return err
@@ -702,6 +706,11 @@ func couponWords(kind string, value, threshold int64, currency string) (string, 
 	case CouponStoreThreshold:
 		// the amount off first, as the delivery ones (review 5b80f72 B01-15)
 		return "满" + th + "减" + v + "券", v + " off over " + th
+	case CouponPlatformFree:
+		// a level coupon may ask for a minimum spend (docs/USER_LEVEL_DESIGN.md DJ35)
+		if threshold > 0 {
+			return "满" + th + "减" + v + "券", v + " off over " + th
+		}
 	case CouponStoreDelivery:
 		if value == 0 {
 			if threshold > 0 {

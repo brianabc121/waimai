@@ -8,7 +8,7 @@ extend({
   'cp.kind.store_threshold': ['商家满减券', 'Store spend-and-save coupon'],
   'cp.kind.store_free': ['商家无门槛券', 'Store coupon, no minimum'],
   'cp.kind.store_delivery': ['满减配送费券', 'Delivery fee coupon'],
-  'cp.kind.platform_free': ['平台无门槛券', 'Platform coupon, no minimum'],
+  'cp.kind.platform_free': ['平台券', 'Platform coupon'],
   'cp.kind.promotion': ['门店活动', 'Store promotion'],
   'cp.kind.dish_promotion': ['商品活动', 'Item promotion'],
   // the two discounts of an order from a delivery platform (docs/ORDER_TYPES_DESIGN.md §9)

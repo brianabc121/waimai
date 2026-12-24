@@ -8,7 +8,7 @@ import { t } from '../i18n'
 import { ownSite } from '../site'
 import { me } from '../views/me/me'
 import LevelBadge from './LevelBadge.vue'
-import { levelSeen, lvNum, myLevel, perkLines, type MyLevel } from './level'
+import { levelSeen, lvCouponText, lvNum, myLevel, perkLines, type MyLevel } from './level'
 
 const router = useRouter()
 const lv = ref<MyLevel | null>(null)
@@ -22,6 +22,8 @@ watch(due, async on => {
   } catch { /* the next page asks again */ }
 }, { immediate: true })
 const perks = computed(() => lv.value ? perkLines(lv.value.level, lv.value.perks).filter(p => p.key !== 'badge') : [])
+// the upgrade coupon that came with the level (DJ35), where their country gives one
+const gift = computed(() => lv.value?.gift && lv.value.currency ? lvCouponText(lv.value.gift, lv.value.currency) : '')
 function close(see: boolean) {
   lv.value = null
   if (me.profile) me.profile.lv_cheer = 0
@@ -43,6 +45,8 @@ function close(see: boolean) {
           <small>{{ t('lv.cheer_perks') }}</small>
           <p class="chips"><span v-for="p in perks" :key="p.key">{{ p.title }}</span></p>
         </template>
+        <p v-if="gift" class="gift" data-testid="lv-cheer-gift"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3.500 6.500h17v3a2.500 2.500 0 0 0 0 5v3h-17v-3a2.500 2.500 0 0 0 0-5zM9.500 7v10" /></svg>
+          <span>{{ t('lv.cheer_gift', { coupon: gift }) }}</span></p>
         <div class="acts">
           <button type="button" class="btn" data-testid="lv-cheer-ok" @click="close(false)">{{ t('lv.cheer_ok') }}</button>
           <button type="button" class="btn primary" data-testid="lv-cheer-see" @click="close(true)">{{ t('lv.cheer_see') }}</button>
@@ -64,6 +68,8 @@ function close(see: boolean) {
 .rest small { color: var(--muted); font-size: 12px; }
 .chips { margin: 0; display: flex; flex-wrap: wrap; gap: 6px; }
 .chips span { background: #fbeed3; color: #9a5b0c; border-radius: 999px; padding: 3px 10px; font-size: 12px; font-weight: 500; }
+.gift { margin: 2px 0 0; display: flex; gap: 8px; align-items: center; padding: 8px 10px; border-radius: 10px; background: #fdf0ee; color: var(--red, #a62b1f); font-size: 13px; font-weight: 500; }
+.gift svg { flex: none; }
 .acts { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 6px; }
 .acts .btn { border-radius: 999px; min-height: 42px; font-weight: 600; border: 1px solid var(--red, #a62b1f); background: #fff; color: var(--red, #a62b1f); }
 .acts .btn.primary { background: var(--red, #a62b1f); color: #fff; }

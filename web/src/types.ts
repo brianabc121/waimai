@@ -926,7 +926,9 @@ export interface RepurchaseRule {
   stats: { issued: number; used: number; open: number; expired: number; cost: number; sales: number }
 }
 export interface CouponBatch {
-  id: number; issuer: 'store' | 'platform' | 'hq'; branch_id: number | null; kind: CouponKind; source: 'repurchase' | 'claim' | 'new_customer' | 'manual' | 'topup' | 'group'
+  id: number; issuer: 'store' | 'platform' | 'hq'; branch_id: number | null; kind: CouponKind
+  // level_up, level_month: the level coupons' two batches of a country, set under 用户等级 (docs/USER_LEVEL_DESIGN.md §8.2)
+  source: 'repurchase' | 'claim' | 'new_customer' | 'manual' | 'topup' | 'group' | 'level_up' | 'level_month'
   name: string; name_en: string; currency: string; value: number; threshold: number; valid_days: number
   total_quota: number | null; per_customer: number | null; budget: number | null
   country_code: string; country: string; province: string; issued_count: number; status: 'active' | 'paused' | 'ended'

@@ -3,7 +3,8 @@
 // by the numbers on the page, saved or not, next to how they stand now.
 // The same code as the day's run; nothing is written.
 import { computed } from 'vue'
-import { t } from '../../../i18n'
+import { countryName } from '../../../coupons'
+import { money, t } from '../../../i18n'
 import { count, ms } from '../util'
 import { LV_CLASSES, lv, lvDirty, lvTried, tryNow } from './levels'
 
@@ -32,6 +33,12 @@ const same = computed(() => {
   return !!o && !o.ups && !o.downs && JSON.stringify(o.classes_now) === JSON.stringify(o.classes_after) && !lvDirty()
 })
 const stale = computed(() => !!out.value && !lvTried())
+// the level coupons of each country the rules tried name: how many and how much at most, and what the rate so far makes of it
+const coupons = computed(() => (out.value?.coupons ?? []).map(c => ({
+  ...c, name: countryName(c.country_code, c.country_code),
+  by: c.month_by.map((n, i) => ({ lv: i + 1, n })).filter(x => x.n > 0),
+  likely: c.used_pct == null ? null : Math.round(c.month_max * c.used_pct / 100),
+})))
 </script>
 
 <template>
@@ -78,6 +85,19 @@ const stale = computed(() => !!out.value && !lvTried())
             </tr>
           </tbody>
         </table>
+      </div>
+      <div v-if="coupons.length" class="card" data-testid="lv-try-coupons">
+        <h3>{{ t('ad.lv.try_coupons') }} <small class="muted">{{ t('ad.lv.try_cp_hint') }}</small></h3>
+        <div v-for="c in coupons" :key="c.country_code" class="cost" data-testid="lv-try-cost" :data-country="c.country_code" :data-on="c.on" :data-month="c.month"
+          :data-month-max="c.month_max" :data-up="c.up" :data-up-max="c.up_max">
+          <div class="row wrap"><b>{{ c.name }}</b><span v-if="!c.on" class="small unsaved">{{ t('ad.lv.try_cp_off') }}</span></div>
+          <div class="tiles">
+            <div class="tile hot"><b>{{ money(c.month_max, c.currency) }}</b><small>{{ t('ad.lv.try_cp_month', { n: count(c.month) }) }}</small>
+              <small v-if="c.by.length" class="muted">{{ c.by.map(x => t('ad.lv.try_cp_by', { lv: x.lv, n: count(x.n) })).join(' · ') }}</small></div>
+            <div class="tile"><b>{{ money(c.up_max, c.currency) }}</b><small>{{ t('ad.lv.try_cp_up', { n: count(c.up) }) }}</small></div>
+          </div>
+          <p class="small muted" data-testid="lv-try-cost-used">{{ c.likely == null ? t('ad.lv.try_cp_no_used') : t('ad.lv.try_cp_used', { pct: c.used_pct ?? 0, amt: money(c.likely, c.currency) }) }}</p>
+        </div>
       </div>
       <div v-if="out.people.length" class="card">
         <h3>{{ t('ad.lv.try_people') }}</h3>

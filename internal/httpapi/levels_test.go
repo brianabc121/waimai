@@ -30,7 +30,7 @@ func TestLevelsOverHTTP(t *testing.T) {
 		t.Fatalf("the defaults: %v", page)
 	}
 	t.Cleanup(func() {
-		rules["hour"], rules["mode"] = 4, "watch"
+		rules["hour"], rules["mode"], rules["coupons"] = 4, "watch", map[string]any{}
 		lv[1].(map[string]any)["min"] = 50
 		admin.want(200, "", "PUT", "/admin/levels/rules", rules)
 	})
@@ -48,6 +48,39 @@ func TestLevelsOverHTTP(t *testing.T) {
 	saved := admin.want(200, "", "PUT", "/admin/levels/rules", rules)
 	if saved["rules"].(map[string]any)["hour"].(float64) != 5 || len(saved["log"].([]any)) == 0 {
 		t.Fatalf("saved: %v", saved)
+	}
+	// level coupons (DJ35) are set by country with the rules: Lv1 has none, a
+	// minimum is no less than the amount; "试算" says what they would come to
+	coupons := func(up, month [3]float64) map[string]any {
+		row := func(x [3]float64) []any {
+			out := make([]any, 9)
+			for i := range out {
+				out[i] = map[string]any{"value": 0, "min": 0}
+			}
+			if x[0] > 0 {
+				out[int(x[0])-1] = map[string]any{"value": x[1], "min": x[2]}
+			}
+			return out
+		}
+		return map[string]any{"PH": map[string]any{"on": false, "days": 30, "up": row(up), "month": row(month)}}
+	}
+	if page["countries"] == nil || rules["coupons"] == nil {
+		t.Fatalf("the countries coupons can be set for, and none set: %v", page)
+	}
+	rules["coupons"] = coupons([3]float64{1, 1000, 0}, [3]float64{})
+	admin.want(422, "VALIDATION", "PUT", "/admin/levels/rules", rules)
+	rules["coupons"] = coupons([3]float64{3, 2000, 1500}, [3]float64{})
+	admin.want(422, "VALIDATION", "POST", "/admin/levels/try", rules)
+	rules["coupons"] = coupons([3]float64{3, 2000, 20000}, [3]float64{5, 3000, 30000})
+	try = admin.want(200, "", "POST", "/admin/levels/try", rules)
+	if costs := try["coupons"].([]any); len(costs) != 1 || costs[0].(map[string]any)["country_code"] != "PH" || costs[0].(map[string]any)["on"] != false ||
+		len(costs[0].(map[string]any)["month_by"].([]any)) != 9 {
+		t.Fatalf("试算 of the coupons: %v", try["coupons"])
+	}
+	saved = admin.want(200, "", "PUT", "/admin/levels/rules", rules)
+	if c := saved["rules"].(map[string]any)["coupons"].(map[string]any)["PH"].(map[string]any); c["on"] != false || c["days"].(float64) != 30 ||
+		c["up"].([]any)[2].(map[string]any)["min"].(float64) != 20000 || c["month"].([]any)[4].(map[string]any)["value"].(float64) != 3000 {
+		t.Fatalf("the coupons saved: %v", c)
 	}
 	// "现在重算" works out whoever waits: here nobody (what the tests before left is put aside)
 	if _, err := a.DB.Exec(context.Background(), `DELETE FROM level_dirty`); err != nil {
@@ -79,7 +112,7 @@ func TestLevelsOverHTTP(t *testing.T) {
 	admin.want(409, "INVALID_STATE", "POST", "/admin/levels/users/"+id+"/top", map[string]any{"yes": true})
 	admin.want(422, "VALIDATION", "POST", "/admin/levels/users/"+id+"/spam", map[string]any{"facts": []int64{}, "reason": "x"})
 	u = admin.want(200, "", "GET", "/admin/levels/users/"+id, nil)
-	if u["level"].(float64) != 2 || u["frozen_reason"] != "测试" {
+	if u["level"].(float64) != 2 || u["frozen_reason"] != "测试" || u["coupons"] == nil || len(u["coupons"].([]any)) != 0 {
 		t.Fatalf("the customer: %v", u)
 	}
 
@@ -123,6 +156,10 @@ func TestLevelsOverHTTP(t *testing.T) {
 	if ladder["on"] != true || len(steps) != 9 || steps[1].(map[string]any)["min"].(float64) != 60 || steps[8].(map[string]any)["confirm"] != true ||
 		ladder["acts"] != nil || ladder["hour"].(float64) != 5 {
 		t.Fatalf("the ladder: %v", ladder)
+	}
+	// the Philippines' coupons are set and not on: the ladder has none, and the customer's page no gift
+	if ladder["currency"] != "" || steps[2].(map[string]any)["up"] != nil || steps[4].(map[string]any)["month"] != nil || mine["gift"] != nil || mine["month"] != nil {
+		t.Fatalf("no level coupons where they are not on: %v %v", ladder, mine)
 	}
 	if out := ann.want(200, "", "PUT", "/customer/level/shown", map[string]any{"shown": false}); out["shown"] != false || out["level"].(float64) != 2 {
 		t.Fatalf("hidden from others: %v", out)

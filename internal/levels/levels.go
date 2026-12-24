@@ -15,6 +15,7 @@ import (
 	"fmt"
 	"slices"
 	"sort"
+	"strings"
 	"time"
 )
 
@@ -121,6 +122,31 @@ type Perks struct {
 	Support bool `json:"support"` // 平台客服优先
 }
 
+// Coupon is one level coupon: Value off an order whose goods come to Min
+// or more, in minor units of the country's money. Value 0: none.
+type Coupon struct {
+	Value int64 `json:"value"`
+	Min   int64 `json:"min"`
+}
+
+// Coupons are the level coupons of one country (§8.2, DJ35). They are
+// platform coupons, which the platform pays for, so each country is
+// switched on by itself; a country the rules do not name gives none.
+type Coupons struct {
+	On bool `json:"on"`
+	// Days: an upgrade coupon lasts so many days (30); the month's coupon
+	// lasts to the end of its month
+	Days int `json:"days"`
+	// Up: given once, the first time a customer goes up to the level;
+	// Month: given each month to those at the level. By level, Lv1 first,
+	// which has none.
+	Up    []Coupon `json:"up"`
+	Month []Coupon `json:"month"`
+}
+
+// CouponDays is how long an upgrade coupon lasts where nothing else is set.
+const CouponDays = 30
+
 // Level is one level of the table (§7.1). Its name is "Lv" and its number
 // (brian 2026-12-24): there is nothing else to name.
 type Level struct {
@@ -189,6 +215,9 @@ type Rules struct {
 	DayCaps map[string]int `json:"day_caps"`
 	Caps    map[string]int `json:"caps"`
 	Suspect Suspect        `json:"suspect"`
+	// Coupons: the level coupons, by the country's code (PH); none before
+	// the platform sets a country's (DJ35)
+	Coupons map[string]Coupons `json:"coupons"`
 }
 
 // Default is the rules before the platform changed anything (§6, §7, §8):
@@ -209,6 +238,7 @@ func Default() Rules {
 			{Min: 12000, Orders: 10, Reviews: 5, Color: "#6d3a8c", Perks: Perks{Frame: true, Posts: 5, Comments: 50, Meetups: 5, Support: true}},
 			{Min: 20000, Orders: 10, Reviews: 5, Confirm: true, Color: "#2b2118", Perks: Perks{Frame: true, Posts: 5, Comments: 50, Meetups: 5, Support: true}},
 		},
+		Coupons: map[string]Coupons{},
 		MaxDown: 1, HoldDays: 60, Notice: true,
 		Acts: map[string]Act{
 			AOrder: {On: true, Pts: 2}, AFirst: {On: true, Pts: 20},
@@ -316,6 +346,31 @@ func (r Rules) Check() error {
 		for _, c := range Classes {
 			if v, ok := m[c]; !ok || v < 0 || v > 10000000 {
 				return fmt.Errorf("the limits name every class, 0 or more")
+			}
+		}
+	}
+	for cc, c := range r.Coupons {
+		if len(cc) != 2 || strings.ToUpper(cc) != cc {
+			return fmt.Errorf("level coupons are set by a country's code, like PH")
+		}
+		if c.Days < 1 || c.Days > 365 {
+			return fmt.Errorf("%s: an upgrade coupon lasts 1 to 365 days", cc)
+		}
+		if len(c.Up) != len(r.Levels) || len(c.Month) != len(r.Levels) {
+			return fmt.Errorf("%s: the level coupons name every level", cc)
+		}
+		for _, list := range [][]Coupon{c.Up, c.Month} {
+			for i, x := range list {
+				switch {
+				case x.Value < 0 || x.Min < 0 || x.Value > 100000000 || x.Min > 1000000000:
+					return fmt.Errorf("%s: a level coupon's amounts are out of range", cc)
+				case i == 0 && x.Value != 0:
+					return fmt.Errorf("%s: Lv1 has no level coupon", cc)
+				case x.Value == 0 && x.Min != 0:
+					return fmt.Errorf("%s: Lv%d has a minimum spend and no amount off", cc, i+1)
+				case x.Min != 0 && x.Min < x.Value:
+					return fmt.Errorf("%s: Lv%d's minimum spend is less than the amount off", cc, i+1)
+				}
 			}
 		}
 	}
