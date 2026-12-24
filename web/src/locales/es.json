@@ -20572,5 +20572,10 @@
  "msg.meetup.series_failed":"No se pudo abrir la siguiente semana: {title}",
  "msg.meetup.series_failed.body":"Abre el evento y usa «Repetir el evento»",
  "msg.meetup.group_keep":"El dueño conserva el grupo. ¿Te quedas? {name}",
- "msg.meetup.group_keep.body":"Abre el grupo y pulsa «Me quedo»"
+ "msg.meetup.group_keep.body":"Abre el grupo y pulsa «Me quedo»",
+ "hz.to_map":"Mapa",
+ "hz.to_list":"Lista",
+ "hz.map.area":"Los círculos son zonas aproximadas; la dirección se ve al apuntarte",
+ "hz.map.none":"Aquí no hay eventos para mostrar en el mapa",
+ "hz.map.here":"{n} eventos aquí"
 }

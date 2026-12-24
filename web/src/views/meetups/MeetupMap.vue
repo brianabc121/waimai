@@ -1,0 +1,98 @@
+<script setup lang="ts">
+// The channel's map (docs/MEETUP_DESIGN.md HZ29, §20.5): the meetups in
+// the city's circle, each a pin of its kind's colour and sign. A private
+// place is never a point (HZ58): only an area round a point some hundred
+// metres off, as its page gives it. Pins crowding at this zoom merge into
+// one with a number; a tap shows the meetup's card over the map (several,
+// for those merged). On a computer the list beside it lights its pin.
+import { computed, ref, watch } from 'vue'
+import { t } from '../../i18n'
+import type { LatLng, Pt } from '../../geo'
+import { catLook, catTint, type MeetupCard } from '../../meetups'
+import { cluster } from '../addresses/heat'
+import MapCanvas from '../MapCanvas.vue'
+import MeetupItem from './MeetupItem.vue'
+
+const props = defineProps<{ mapsKey: string; list: MeetupCard[]; center?: LatLng | null; hot?: number }>()
+
+const DEFAULT_CENTER: LatLng = [14.5547, 121.0244]
+const map = ref<InstanceType<typeof MapCanvas>>()
+const sel = ref<MeetupCard[] | null>(null)
+
+const pinned = computed(() => props.list.filter(m => m.pin))
+const points = computed(() => pinned.value.filter(m => !m.pin!.area_m))
+const areas = computed(() => pinned.value.filter(m => m.pin!.area_m))
+const all = computed<LatLng[]>(() => pinned.value.map(m => [m.pin!.lat, m.pin!.lng]))
+const initial = computed(() => ({ center: all.value[0] ?? props.center ?? DEFAULT_CENTER, zoom: 13 }))
+
+function fitAll() {
+  if (all.value.length > 1) map.value?.fit(all.value, 15)
+  else if (all.value.length === 1) map.value?.setView({ center: all.value[0], zoom: 14 })
+  else if (props.center) map.value?.setView({ center: props.center, zoom: 12 })
+}
+watch(() => props.list, () => { sel.value = null; fitAll() })
+
+type Dot = { x: number; y: number; n: number; m: MeetupCard }
+function dots(px: (l: LatLng) => Pt) {
+  const ds: Dot[] = points.value.map(m => { const q = px([m.pin!.lat, m.pin!.lng]); return { x: q.x, y: q.y, n: 1, m } })
+  return cluster(ds, (map.value?.view.zoom ?? 0) >= 18 ? 1 : 44)
+}
+// an area's radius in pixels; never so small it cannot be tapped
+function areaR(m: MeetupCard) { return Math.max(14, (m.pin!.area_m ?? 0) / (map.value?.mpp() ?? 1)) }
+const lit = (ms: MeetupCard[]) => !!props.hot && ms.some(m => m.id === props.hot)
+const picked = (ms: MeetupCard[]) => !!sel.value && ms.some(m => sel.value!.includes(m))
+const stopped = (m: MeetupCard) => ['done', 'cancelled', 'removed', 'folded'].includes(m.phase)
+const hasArea = computed(() => areas.value.length > 0)
+
+defineExpose({ fitAll })
+</script>
+
+<template>
+  <div class="mm">
+    <MapCanvas ref="map" :maps-key="mapsKey" :initial="initial" class="mm-canvas" data-testid="meetups-map" @ready="fitAll" @click="sel = null">
+      <template #default="{ px }">
+        <g v-for="m in areas" :key="'a' + m.id" class="hit" data-testid="meetup-area" :data-code="m.code" @click.stop="sel = [m]">
+          <circle :cx="px([m.pin!.lat, m.pin!.lng]).x" :cy="px([m.pin!.lat, m.pin!.lng]).y" :r="areaR(m)"
+            :fill="catTint(m.category)" :fill-opacity="lit([m]) || picked([m]) ? 0.34 : 0.2" :stroke="catTint(m.category)"
+            :stroke-width="lit([m]) || picked([m]) ? 3 : 2" stroke-dasharray="5 4" />
+          <text :x="px([m.pin!.lat, m.pin!.lng]).x" :y="px([m.pin!.lat, m.pin!.lng]).y + 6" text-anchor="middle" font-size="17">{{ catLook(m.category).icon }}</text>
+        </g>
+        <g v-for="(c, i) in dots(px)" :key="'p' + i" class="hit" data-testid="meetup-pin" :data-count="c.items.length" :data-code="c.items.length === 1 ? c.items[0].m.code : ''"
+          :class="{ dim: c.items.every(d => stopped(d.m)) }" :transform="`translate(${c.x} ${c.y}) scale(${lit(c.items.map(d => d.m)) || picked(c.items.map(d => d.m)) ? 1.22 : 1})`"
+          @click.stop="sel = c.items.map(d => d.m)">
+          <template v-if="c.items.length === 1">
+            <path d="M0 0C-4 -11 -15 -16 -15 -28A15 15 0 1 1 15 -28C15 -16 4 -11 0 0Z" :fill="catTint(c.items[0].m.category)" stroke="#fff" stroke-width="2" />
+            <text y="-22" text-anchor="middle" font-size="15">{{ catLook(c.items[0].m.category).icon }}</text>
+          </template>
+          <template v-else>
+            <circle r="17" fill="#9b1c1c" fill-opacity="0.9" stroke="#fff" stroke-width="3" />
+            <text y="5" text-anchor="middle" font-size="13" font-weight="700" fill="#fff">{{ c.items.length }}</text>
+          </template>
+        </g>
+      </template>
+      <template #ui>
+        <div v-if="hasArea" class="mapc-float mm-note" data-testid="meetups-map-area-note">{{ t('hz.map.area') }}</div>
+        <div v-if="!pinned.length" class="mapc-float mm-none" data-testid="meetups-map-none">{{ t('hz.map.none') }}</div>
+        <div v-if="sel" class="mapc-float mm-card" data-testid="meetups-map-card" @click.stop>
+          <div class="mm-head"><b>{{ sel.length > 1 ? t('hz.map.here', { n: sel.length }) : '' }}</b>
+            <button type="button" class="mm-x" :aria-label="t('close')" data-testid="meetups-map-close" @click="sel = null">✕</button></div>
+          <div class="mm-list"><MeetupItem v-for="m in sel" :key="m.id" :m="m" /></div>
+        </div>
+      </template>
+    </MapCanvas>
+  </div>
+</template>
+
+<style scoped>
+.mm { position: relative; height: 100%; min-height: 360px; border-radius: 14px; overflow: hidden; box-shadow: 0 2px 10px rgba(90, 40, 15, .08); }
+.mm-canvas { position: absolute; inset: 0; }
+.hit { cursor: pointer; }
+.dim { opacity: .55; }
+.mm-note { top: 10px; inset-inline-start: 10px; max-width: calc(100% - 70px); padding: 5px 10px; font-size: 12px; color: #6f5a4b; background: rgba(255, 250, 242, .95); }
+.mm-none { top: 50%; left: 50%; transform: translate(-50%, -50%); padding: 10px 16px; font-size: 13.5px; color: var(--muted); }
+.mm-card { inset-inline: 10px; bottom: 10px; padding: 6px 6px 8px; background: #fffaf2; max-height: 58%; display: flex; flex-direction: column; }
+.mm-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 0 4px 4px; font-size: 13.5px; }
+.mm-x { border: 0; background: none; font-size: 15px; color: var(--muted); cursor: pointer; width: 30px; height: 26px; padding: 0; }
+.mm-list { display: grid; gap: 8px; overflow-y: auto; }
+@media (min-width: 768px) { .mm-card { inset-inline: auto 12px; width: min(380px, calc(100% - 24px)); } }
+</style>

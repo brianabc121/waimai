@@ -20572,5 +20572,10 @@
  "msg.meetup.series_failed":"La semaine suivante n'a pas pu être ouverte : {title}",
  "msg.meetup.series_failed.body":"Ouvrez l'événement et utilisez « Refaire l'événement »",
  "msg.meetup.group_keep":"Le propriétaire garde le groupe. Restez-vous ? {name}",
- "msg.meetup.group_keep.body":"Ouvrez le groupe et touchez « Je reste »"
+ "msg.meetup.group_keep.body":"Ouvrez le groupe et touchez « Je reste »",
+ "hz.to_map":"Carte",
+ "hz.to_list":"Liste",
+ "hz.map.area":"Les cercles sont des zones approximatives ; l'adresse s'affiche une fois inscrit",
+ "hz.map.none":"Aucun événement à afficher sur la carte ici",
+ "hz.map.here":"{n} événements ici"
 }

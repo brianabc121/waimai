@@ -185,13 +185,16 @@ type MeetupCard struct {
 	Area      string    `json:"area"`
 	// DistanceKm from the one looking (or the city's middle)
 	DistanceKm *float64 `json:"distance_km,omitempty"`
-	FeeKind    string   `json:"fee_kind"`
-	FeeText    string   `json:"fee_text,omitempty"`
-	MinPeople  *int     `json:"min_people,omitempty"`
-	MaxPeople  int      `json:"max_people"`
-	Going      int      `json:"going"`
-	Interested int      `json:"interested"`
-	Waiting    int      `json:"waiting"`
+	// Pin: where the channel's map shows it (HZ29); a private place only
+	// as an area round a point some hundred metres off
+	Pin        *MeetupPin `json:"pin,omitempty"`
+	FeeKind    string     `json:"fee_kind"`
+	FeeText    string     `json:"fee_text,omitempty"`
+	MinPeople  *int       `json:"min_people,omitempty"`
+	MaxPeople  int        `json:"max_people"`
+	Going      int        `json:"going"`
+	Interested int        `json:"interested"`
+	Waiting    int        `json:"waiting"`
 	// Phase: review, signing, full, closed, started, done, cancelled,
 	// removed, folded; On: enough came (成行)
 	Phase    string    `json:"phase"`
@@ -720,7 +723,24 @@ type MeetupQuery struct {
 	Offset int
 	// Country: where one is, for the mode when no city is asked (HZ62)
 	Country string
+	// Map: for the map (HZ29), the first meetupMapSize at once
+	Map bool
 }
+
+// MeetupPin is a meetup on the channel's map: its point, or for a private
+// place (HZ58) the middle of an area AreaM metres round that holds it.
+type MeetupPin struct {
+	Lat   float64 `json:"lat"`
+	Lng   float64 `json:"lng"`
+	AreaM int     `json:"area_m,omitempty"`
+}
+
+// meetupAreaM: how far round a private place's area reaches on the map; the
+// point it is drawn round is at most marketBlurMax off, so it holds the place
+const meetupAreaM = 700
+
+// meetupMapSize: so many on the map at once, the soonest
+const meetupMapSize = 150
 
 // MeetupList is a page of the channel.
 type MeetupList struct {
@@ -824,8 +844,12 @@ func (a *App) Meetups(ctx context.Context, q MeetupQuery) (*MeetupList, error) {
 	case q.Sort == "near" && from != nil:
 		order = `(m.lat - ` + arg(from[0]) + `::float8) ^ 2 + ((m.lng - ` + arg(from[1]) + `::float8) * cos(radians(m.lat))) ^ 2, m.starts_at, m.id`
 	}
+	size, offset := meetupPageSize, q.Offset
+	if q.Map {
+		size, offset = meetupMapSize, 0
+	}
 	rows, err := a.DB.Query(ctx, `SELECT `+meetupCols+meetupFrom+` WHERE `+where+` ORDER BY `+order+
-		fmt.Sprintf(` LIMIT %d OFFSET %d`, meetupPageSize+1, q.Offset), args...)
+		fmt.Sprintf(` LIMIT %d OFFSET %d`, size+1, offset), args...)
 	if err != nil {
 		return nil, err
 	}
@@ -833,18 +857,21 @@ func (a *App) Meetups(ctx context.Context, q MeetupQuery) (*MeetupList, error) {
 	if err != nil {
 		return nil, err
 	}
-	if len(list) > meetupPageSize {
-		list, out.More = list[:meetupPageSize], true
+	if len(list) > size {
+		list, out.More = list[:size], true
 	}
 	cards := make([]*MeetupCard, len(list))
 	for i, m := range list {
 		cards[i] = m.card()
+		pin := &MeetupPin{Lat: m.Lat, Lng: m.Lng}
+		if m.PlaceKind == "private" {
+			// the same point as its page and its post give (HZ58)
+			pin.Lat, pin.Lng = a.blurPoint(fmt.Sprintf("meetup:%d", m.ID), m.Lat, m.Lng)
+			pin.AreaM = meetupAreaM
+		}
+		cards[i].Pin = pin
 		if from != nil {
-			pt := LatLng{m.Lat, m.Lng}
-			if m.PlaceKind == "private" {
-				pt[0], pt[1] = a.blurPoint(fmt.Sprintf("meetup:%d", m.ID), m.Lat, m.Lng)
-			}
-			d := shownKm(*from, pt[0], pt[1])
+			d := shownKm(*from, pin.Lat, pin.Lng)
 			cards[i].DistanceKm = &d
 		}
 	}

@@ -20572,5 +20572,10 @@
  "msg.meetup.series_failed":"Không tự mở được buổi sau: {title}",
  "msg.meetup.series_failed.body":"Mở sự kiện và dùng “Tổ chức lại”",
  "msg.meetup.group_keep":"Trưởng nhóm muốn giữ lại nhóm. Bạn ở lại chứ: {name}",
- "msg.meetup.group_keep.body":"Mở nhóm và bấm “Ở lại”"
+ "msg.meetup.group_keep.body":"Mở nhóm và bấm “Ở lại”",
+ "hz.to_map":"Bản đồ",
+ "hz.to_list":"Danh sách",
+ "hz.map.area":"Vòng tròn là khu vực ước chừng; đăng ký mới thấy địa chỉ",
+ "hz.map.none":"Ở đây chưa có sự kiện nào để hiện trên bản đồ",
+ "hz.map.here":"Có {n} sự kiện ở đây"
 }

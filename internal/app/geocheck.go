@@ -825,6 +825,9 @@ func (s *geoSite) classify(raw string) (GeoOurs, bool) {
 			o.Kind = "city"
 		case slices.Contains([]string{"jobs", "market", "plaza", "news"}, parts[0]):
 			o.Kind = parts[0]
+		case parts[0] == "events":
+			// 活动召集, a channel of the plaza
+			o.Kind = "plaza"
 		default:
 			o.Kind = "mall"
 		}

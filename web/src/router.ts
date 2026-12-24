@@ -158,6 +158,8 @@ export const router = createRouter({
     { path: '/me/listings', component: () => import('./views/market/MyListings.vue') },
     // 活动召集 (docs/MEETUP_DESIGN.md §7, §14.4): the plaza's channel 活动, a meetup by its code
     { path: '/events', component: () => import('./views/meetups/MeetupsHome.vue') },
+    // a city's (HZ68): /events/ph/makati
+    { path: '/events/:cc([a-z]{2})/:city', component: () => import('./views/meetups/MeetupsHome.vue'), props: true },
     { path: '/events/new', component: () => import('./views/meetups/MeetupForm.vue') },
     { path: '/events/:code([A-Za-z0-9]{8})', component: () => import('./views/meetups/MeetupPage.vue'), props: true },
     { path: '/events/:code([A-Za-z0-9]{8})/edit', component: () => import('./views/meetups/MeetupForm.vue'), props: true },

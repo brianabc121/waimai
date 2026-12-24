@@ -22,7 +22,10 @@ export interface MeetupCard {
   mine?: MeetupMine
   // once over (HZ31): how many went, its photos
   went?: number; shot_count?: number
+  // on the channel's map (HZ29): a private place only an area area_m round
+  pin?: MeetupPin
 }
+export interface MeetupPin { lat: number; lng: number; area_m?: number }
 export interface MeetupFace extends PostFace { plus: number; hidden?: boolean }
 export interface MeetupStore { branch_id: number; brand_id: number; slug: string; name: string; logo?: string }
 export interface MeetupPage extends MeetupCard {
@@ -71,6 +74,8 @@ export interface MeetupPerson extends PostFace {
 export interface MeetupAsk {
   lat?: number; lng?: number; plaza?: number; sort?: string; day?: string; cat?: string; free?: boolean; who?: string; open?: boolean
   past?: boolean; q?: string; offset?: number; country?: string
+  // the map's (HZ29): the first 150 at once
+  map?: boolean
 }
 
 // HZ4; 商家活动 is a store's only (the third part)
@@ -141,7 +146,11 @@ export function catLook(c: string): { bg: string; icon: string } {
   const [bg, icon] = (LOOK[c] ?? LOOK.other).split(' ')
   return { bg: `linear-gradient(135deg, ${bg}, ${bg}cc)`, icon }
 }
+// a kind's colour alone, for a pin on the map
+export const catTint = (c: string) => (LOOK[c] ?? LOOK.other).split(' ')[0]
 export const meetupPath = (m: { code: string }) => `/events/${m.code}`
+// a city's page of meetups (HZ68): /events/ph/makati
+export const eventsCityPath = (c: { country: string; slug?: string }) => c.slug ? `/events/${c.country.toLowerCase()}/${c.slug}` : '/events'
 // "每周一次 · 第 2/4 场"
 export const seriesText = (m: { series_no?: number; weeks?: number }) => m.series_no && m.weeks ? t('hz.series', { no: m.series_no, weeks: m.weeks }) : ''
 // "12月26日 周六 15:00"
@@ -262,6 +271,11 @@ extend({
   'hz.off': ['你所在的国家暂时没有开放活动召集', 'Events are not open in your country yet'],
   'hz.stores_only': ['这里暂时只有商家能发起活动', 'Only stores can start events here for now'],
   'hz.more': ['加载更多', 'Load more'],
+  // the map (HZ29)
+  'hz.to_map': ['地图', 'Map'], 'hz.to_list': ['列表', 'List'],
+  'hz.map.area': ['圆圈是大概的位置，报名后才看到地址', 'Circles are rough areas; the address shows once you sign up'],
+  'hz.map.none': ['这里还没有能标在地图上的活动', 'No events to show on the map here'],
+  'hz.map.here': ['这里有 {n} 个活动', '{n} events here'],
   'hz.today': ['今天', 'Today'], 'hz.tomorrow': ['明天', 'Tomorrow'], 'hz.in_days': ['还有 {n} 天', 'In {n} days'],
   'hz.km': ['{n} 公里', '{n} km'], 'hz.m': ['{n} 米', '{n} m'], 'hz.private_at': ['{area}（私人地点）', '{area} (private place)'],
   'hz.count': ['{n}/{max} 人', '{n}/{max} going'],
