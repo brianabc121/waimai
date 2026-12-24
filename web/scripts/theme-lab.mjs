@@ -124,6 +124,8 @@ function api(req, res, path, query, asked) {
       case '/terms': return json(res, 200, { deliverable: false })
       case '/posts': return json(res, 200, { posts: [], more: false })
       case '/outlets': return json(res, 200, { outlets: [] })
+      // its 商家拼单 still taking orders (docs/MERCHANT_GROUP_ORDER_DESIGN.md SJ17): the test stores have none
+      case '/runs': return json(res, 200, { runs: [] })
       case '/booking': return json(res, 200, { staff_word: '', timezone: s.branch.timezone, staff: [{ id: 1, name: 'Amy', photo: '', level_id: 0, level_name: '', bio: '', tags: [], certified: false, stars: 0, reviews: 0 }],
         levels: [], room_kinds: [], settings: { ...(s.branch.booking_settings ?? {}), visit: true, home: false }, licensed: [], card_for: '' })
     }

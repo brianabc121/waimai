@@ -65,7 +65,9 @@ export interface GOrderIn {
 export interface GoLinkView {
   id: number
   // in: of it already; join: may come in; sign_in: may come in once signed in; out: put out; no: why says why
-  seat: 'in' | 'join' | 'sign_in' | 'out' | 'no'
+  // run: the link is a store's 拼单 (docs/MERCHANT_GROUP_ORDER_DESIGN.md SJ14), read in run
+  seat: 'in' | 'join' | 'sign_in' | 'out' | 'no' | 'run'
+  run?: import('./runs').RunPublic
   why?: 'closed' | 'full' | 'link_off' | 'over'
   nick?: string
   order?: GOrderView

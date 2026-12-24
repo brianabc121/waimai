@@ -977,6 +977,29 @@ func loadBatches(ctx context.Context, q Querier, byID map[int64]*Order, ids []in
 	if err := mrows.Err(); err != nil {
 		return err
 	}
+	// an order of a 商家拼单 as addonState says it for one: no more after
+	// the deadline, nor, paid first, once paid or its transfer is being
+	// looked at (SJ22, SJ24, SJ46)
+	runWhy := map[int64]string{}
+	rrows, err := q.Query(ctx, `SELECT o.id, CASE WHEN r.status <> 'open' THEN 'run_closed'
+			WHEN r.pay = 'first' AND (`+runPaidSQL+` OR `+runPayWaitsSQL+`) THEN 'run_paid' ELSE '' END
+		FROM orders o JOIN group_runs r ON r.id = o.group_run_id WHERE o.id = ANY($1)`, ids)
+	if err != nil {
+		return err
+	}
+	for rrows.Next() {
+		var id int64
+		var why string
+		if err := rrows.Scan(&id, &why); err != nil {
+			rrows.Close()
+			return err
+		}
+		runWhy[id] = why
+	}
+	rrows.Close()
+	if err := rrows.Err(); err != nil {
+		return err
+	}
 	for _, o := range byID {
 		if o.Batches == nil {
 			o.Batches = []OrderBatch{}
@@ -987,6 +1010,9 @@ func loadBatches(ctx context.Context, q Querier, byID map[int64]*Order, ids []in
 		lo := &lockedOrder{Kind: o.Kind, ServiceType: o.ServiceType, Acceptance: o.AcceptanceStatus, Packing: o.PackingStatus,
 			Fulfillment: o.FulfillmentStatus}
 		open, why := addonOpen(lo)
+		if w := runWhy[o.ID]; open && w != "" {
+			open, why = false, w
+		}
 		st := &AddonState{Open: open, Why: why, Repack: o.PackingStatus == "packed", ConfirmMinutes: minutes[o.ID]}
 		used := 0
 		for _, b := range o.Batches {

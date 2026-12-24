@@ -303,6 +303,9 @@ type Order struct {
 	// RunPay: of a 商家拼单 paid first, what is left to pay and how, to its
 	// customer (docs/MERCHANT_GROUP_ORDER_DESIGN.md SJ45)
 	RunPay *RunPay `json:"run_pay,omitempty"`
+	// Run: the 商家拼单 it is of, as its customer reads it on the order's
+	// page (where, when, its deadline and how far it is, SJ22, SJ24)
+	Run *GroupRunBrief `json:"run,omitempty"`
 	// The brand the order was placed under (docs/MULTI_BRAND_DESIGN.md §6):
 	// its name then, and the tag colour back-office pages show.
 	BrandID       int64  `json:"brand_id"`

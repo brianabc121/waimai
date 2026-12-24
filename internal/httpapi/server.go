@@ -590,6 +590,8 @@ func (s *Server) Router() *gin.Engine {
 	api.GET("/stock-photos/:id/:until/:sig", s.limit(s.mallLimit), s.sharedStockPhoto)
 	api.GET("/media/:token/poster", s.mediaPoster)
 	api.GET("/stores/:slug/reviews", s.storeReviews)
+	// the store's group orders its page shows (docs/MERCHANT_GROUP_ORDER_DESIGN.md SJ17)
+	api.GET("/stores/:slug/runs", s.limit(s.mallLimit), s.storeRuns)
 	api.GET("/stores/:slug/coupons", s.storeCoupons)
 	api.POST("/stores/:slug/coupons/:id/claim", s.limit(s.publicWrites), s.claimCoupon)
 	api.POST("/stores/:slug/reports", s.limit(s.reportLimit), s.reportStore)

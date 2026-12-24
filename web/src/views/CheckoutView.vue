@@ -11,7 +11,7 @@ import BalanceRow from './BalanceRow.vue'
 import NoteMemoryChips from './NoteMemoryChips.vue'
 import { customerMemory, customerMemoryStale, loadCustomerMemory } from '../customerMemory'
 import { memShown } from '../noteMemory'
-import { computed, defineAsyncComponent, onMounted, ref, watch } from 'vue'
+import { computed, defineAsyncComponent, onMounted, ref, shallowRef, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { endRelay, relayOf } from '../relay'
 import { listAddresses, sorted, usable, whoLine, type Address } from '../addresses'
@@ -30,6 +30,7 @@ import '../hqWallet'
 import { cashKeys, cashRule, type CashRule } from '../cash'
 import { apiChangeError, changeChoices, doorDue, planError, type ChangeTo } from '../change'
 import '../groupOrderStrings'
+import type { RunPublic } from '../runs'
 
 const AddressSheet = defineAsyncComponent(() => import('./AddressSheet.vue'))
 const CustomerMemoryManage = defineAsyncComponent(() => import('./CustomerMemoryManage.vue'))
@@ -44,7 +45,14 @@ const router = useRouter(), route = useRoute()
 // at the store is left as it is.
 const gorderId = Number(route.query.gorder) || 0
 const gorderPath = `/group-orders/${gorderId}`
-const cart = useCart(gorderId ? `${props.slug}#go:${gorderId}` : props.slug)
+// ?run=<code>: an order in a store's 拼单 (docs/MERCHANT_GROUP_ORDER_DESIGN.md
+// SJ18, SJ19). Its way, time, and for a drop its place and fee are the run's:
+// the server puts them in the quote. A drop asks the name and how to find
+// the customer there instead of an address.
+const runCode = !gorderId && typeof route.query.run === 'string' ? route.query.run.trim().toLowerCase().slice(0, 16) : ''
+const runPath = `/go/${runCode}`
+const mode = gorderId ? '#go:' + gorderId : runCode ? '#run:' + runCode : ''
+const cart = useCart(props.slug + mode)
 const gorder = ref<{ group_name: string; people: number; treat: boolean } | null>(null)
 // false: it is not this customer's to order now, and the page goes back to it
 async function loadGOrder(): Promise<boolean> {
@@ -60,8 +68,29 @@ async function loadGOrder(): Promise<boolean> {
     return true
   } catch { void router.replace(gorderPath); return false }
 }
+const run = ref<RunPublic | null>(null)
+const runMod = shallowRef<typeof import('../runs') | null>(null)
+const runDrop = computed(() => run.value?.mode === 'drop')
+const payFirst = computed(() => run.value?.pay === 'first')
+// how to find the customer at the run's place (公司、楼层、工位), at most 50
+const find = ref('')
+// false: the run is not one to order in now, and the page goes where it should
+async function loadRun(): Promise<boolean> {
+  if (!runCode) return true
+  const m = runMod.value ?? (runMod.value = await import('../runs'))
+  try {
+    const v = await m.runByCode(runCode)
+    if (v.slug !== props.slug) { void router.replace(runPath); return false }
+    // one order each: theirs takes more as 加单 (SJ20)
+    if (v.my_token) { void router.replace(`/o/${v.my_token}`); return false }
+    if (!m.runOpen(v)) { void router.replace(runPath); return false }
+    run.value = v
+    cart.service = v.mode === 'pickup' ? 'pickup' : 'delivery'
+    return true
+  } catch { void router.replace(runPath); return false }
+}
 // a relay joined from a group (docs/CUSTOMER_GROUP_DESIGN.md §10.5): its time and service, kept
-const relay = ref(relayOf(props.slug, Number(route.query.relay) || 0))
+const relay = ref(runCode ? null : relayOf(props.slug, Number(route.query.relay) || 0))
 function leaveRelay() { endRelay(props.slug); relay.value = null; scheduled.value = ''; void router.replace({ query: {} }); void requote() }
 
 const quote = ref<Quote | null>(null)
@@ -76,10 +105,12 @@ const scheduled = ref('')
 const tz = computed(() => store.value?.branch.timezone)
 const slots = computed(() => store.value?.slots ?? [])
 const mapMode = computed(() => store.value?.branch.zone_mode === 'map')
-const mustSchedule = computed(() => !!store.value && !store.value.branch.open_now)
+// a run has its time: open then or not now, the store takes its orders (SJ4)
+const mustSchedule = computed(() => !!store.value && !store.value.branch.open_now && !runCode)
 async function loadStore() {
   store.value = await get<Storefront>(`/stores/${props.slug}?lang=${locale.value}`).catch(() => null)
   if (relay.value) { scheduled.value = relay.value.serve_at; cart.service = relay.value.service; return }
+  if (runCode) { scheduled.value = ''; if (run.value) cart.service = run.value.mode === 'pickup' ? 'pickup' : 'delivery'; return }
   if (scheduled.value && !slots.value.includes(scheduled.value)) scheduled.value = ''
   // Fall back to a service the store actually offers.
   const b = store.value?.branch
@@ -99,6 +130,8 @@ async function setService(s: 'delivery' | 'pickup') {
 // time on this device stays chosen; otherwise the default, or the first this
 // store delivers to.
 const delivery = computed(() => cart.service === 'delivery')
+// a delivery to one of the customer's addresses: not one to a run's place
+const toAddress = computed(() => delivery.value && !runDrop.value)
 const addresses = ref<Address[]>([])
 const address = computed(() => addresses.value.find(a => a.id === cart.addressId && usable(a)) ?? null)
 const showSheet = ref(false), startNew = ref(false)
@@ -109,7 +142,7 @@ function use(a: Address | null) {
   if (a && a.lat != null && a.lng != null) Object.assign(cart, { lat: a.lat, lng: a.lng, placeLabel: a.place_name })
 }
 async function loadAddresses() {
-  if (!delivery.value) return
+  if (!toAddress.value) return
   const r = await listAddresses(mapMode.value ? props.slug : undefined).catch(() => null)
   if (!r) return
   addresses.value = sorted(r.addresses)
@@ -132,12 +165,13 @@ function bookChanged(list: Address[]) {
 // choices on this page), not to one price quote: asking the price again
 // after a lost answer, or reloading the page, keeps the key, so the server
 // finds the first try instead of making a second order.
-const keys = stableKey(keeper('session'), 'order-key:' + props.slug + (gorderId ? '#go:' + gorderId : ''))
-const orderPrint = () => ({ service: cart.service, zone: cart.zoneId, address: delivery.value ? cart.addressId : null, items: gorderId ? [] : quoteItems(), gorder: gorderId,
-  when: scheduled.value || null, coupons: couponIds.value, name: delivery.value ? '' : cart.name, note: cart.note, tags: orderTagIds.value, credit: useCredit.value, relay: relay.value?.id ?? 0 })
+const keys = stableKey(keeper('session'), 'order-key:' + props.slug + mode)
+const orderPrint = () => ({ service: cart.service, zone: cart.zoneId, address: toAddress.value ? cart.addressId : null, items: gorderId ? [] : quoteItems(), gorder: gorderId,
+  when: scheduled.value || null, coupons: couponIds.value, name: toAddress.value ? '' : cart.name, note: cart.note, tags: orderTagIds.value, credit: useCredit.value, relay: relay.value?.id ?? 0,
+  run: run.value?.id ?? 0, find: runDrop.value ? find.value.trim() : '' })
 // An order request that was never answered may have gone through. Its key
 // is kept until that is known.
-const pendingName = 'order-pending:' + props.slug + (gorderId ? '#go:' + gorderId : '')
+const pendingName = 'order-pending:' + props.slug + mode
 function placed(token: string) {
   clearLines()
   customerMemoryStale()
@@ -166,6 +200,11 @@ async function confirmPending(sending = ''): Promise<boolean> {
 
 function describe(e: unknown): string {
   if (!(e instanceof ApiError)) return String(e)
+  // a run's own: closed, full, what it sells, its minimum (runs.ts)
+  if (runMod.value && (e.code.startsWith('RUN_') || e.code === 'BELOW_MINIMUM' && run.value && run.value.mode !== 'own')) {
+    if (e.code === 'BELOW_MINIMUM') short.value = (e.details?.minimum ?? 0) - (e.details?.subtotal ?? 0)
+    return runMod.value.runError(e, cur.value)
+  }
   switch (e.code) {
     case 'NETWORK': return t('offline')
     case 'ITEM_UNAVAILABLE': return t('unavailable')
@@ -203,7 +242,7 @@ async function requote() {
   quoting.value = false
   if (!gorderId && cart.lines.length === 0) { router.replace(storePath(props.slug)); return }
   // Without an address there is nothing to price a delivery for yet.
-  if (delivery.value && !address.value) { quote.value = null; return }
+  if (toAddress.value && !address.value) { quote.value = null; return }
   if (mustSchedule.value && !scheduled.value) { quote.value = null; error.value = slots.value.length ? t('pick_time') : t('closed'); return }
   quoting.value = true
   try {
@@ -211,14 +250,16 @@ async function requote() {
     if (await confirmPending()) return
     const q = await post<Quote>(`/stores/${props.slug}/quotes`, {
       service_type: cart.service,
-      zone_id: cart.service === 'delivery' ? cart.zoneId : null,
+      zone_id: toAddress.value ? cart.zoneId : null,
       // Stores that locate customers on a map decide the area from the address's pin.
-      address_id: delivery.value ? cart.addressId : null,
+      address_id: toAddress.value ? cart.addressId : null,
       items: gorderId ? [] : quoteItems(),
       // a group order: its lines are read from it
       group_cart: gorderId || undefined,
       scheduled_for: scheduled.value || null,
       relay_id: relay.value?.id || undefined,
+      // a store's 拼单: the server puts in its way, time, place and fee
+      group_run: run.value?.id || undefined,
       // null lets the server choose the coupons that save most
       coupon_ids: couponIds.value,
       // the order keeps the dishes' names in this language
@@ -235,15 +276,18 @@ async function requote() {
     // The offered times move on; fetch fresh ones when the chosen one is gone.
     if (e instanceof ApiError && (e.code === 'SCHEDULE_INVALID' || e.code === 'STORE_CLOSED')) await loadStore()
     if (e instanceof ApiError && e.code === 'ADDRESS_NOT_FOUND') { use(null); await loadAddresses() }
+    // the run closed, or this customer ordered in it meanwhile: its page says so
+    if (e instanceof ApiError && (e.code === 'RUN_CLOSED' || e.code === 'RUN_ORDERED' || e.code === 'RUN_NOT_FOUND')) await loadRun()
   } finally { if (mine()) quoting.value = false }
 }
 
 // Ordering needs an account: without one, log in first and come back here.
-const toLogin = () => router.replace(loginRoute(checkoutPath(props.slug), props.slug))
+const toLogin = () => router.replace(loginRoute(checkoutPath(props.slug) + (runCode ? `?run=${runCode}` : ''), props.slug))
 onMounted(async () => {
   if (!(await loadCustomer(true))) { toLogin(); return }
   await loadStore()
   if (!(await loadGOrder())) return
+  if (!(await loadRun())) return
   await loadAddresses()
   await requote()
   loaded.value = true
@@ -290,14 +334,14 @@ const baskets = computed(() => {
 const subtotal = computed(() => quote.value?.totals.subtotal ?? lines.value.reduce((s, l) => s + (l.total ?? 0), 0))
 const image = (id: number) => items.value.get(id)?.image_url ?? ''
 // About how long a delivery to the chosen address takes, when the store has said.
-const eta = computed(() => !delivery.value || !address.value ? null
+const eta = computed(() => !toAddress.value || !address.value ? null
   : mapMode.value ? address.value.delivery?.eta_minutes ?? null : store.value?.zones.find(z => z.id === cart.zoneId)?.eta_minutes ?? null)
 const showSlots = ref(false)
-function now() { if (mustSchedule.value || relay.value) return; scheduled.value = ''; void requote() }
+function now() { if (mustSchedule.value || relay.value || runCode) return; scheduled.value = ''; void requote() }
 function later(s: string) { scheduled.value = s; showSlots.value = false; void requote() }
 // The button answers even when the order cannot go yet: it leads to what is missing.
 function press() {
-  if (delivery.value && !address.value) { openSheet(); return }
+  if (toAddress.value && !address.value) { openSheet(); return }
   if (mustSchedule.value && !scheduled.value && slots.value.length) { showSlots.value = true; return }
   void submit()
 }
@@ -331,7 +375,7 @@ const tender = ref<number | null>(null)
 const tenderOther = ref(false)
 const tenderText = ref('')
 const tenderKeys = computed(() => cashKeys(due.value, cashTable.value))
-const tenderValue = computed(() => !delivery.value || due.value <= 0 ? null : tenderOther.value ? (tenderText.value.trim() ? toMinor(tenderText.value) : null) : tender.value)
+const tenderValue = computed(() => !delivery.value || payFirst.value || due.value <= 0 ? null : tenderOther.value ? (tenderText.value.trim() ? toMinor(tenderText.value) : null) : tender.value)
 const tenderShort = computed(() => tenderValue.value != null && tenderValue.value < due.value)
 // a note picked before the amount grew no longer covers it: not said any more
 watch(due, d => { if (tender.value != null && tender.value < d) tender.value = null })
@@ -340,7 +384,7 @@ function pickTender(v: number) { tenderOther.value = false; tender.value = tende
 // the change of that note may go into their balance at the store instead of coming back in cash: all of it, or the
 // notes back and the rest stored (docs/CHANGE_TO_BALANCE_DESIGN.md §4.3, LQ14). Offered only where the quote says
 // it may; back in cash unless they choose, starting from how they had it the last time (Q2).
-const changeRule = computed(() => delivery.value ? quote.value?.change ?? null : null)
+const changeRule = computed(() => delivery.value && !payFirst.value ? quote.value?.change ?? null : null)
 const change = computed(() => tenderValue.value == null || !changeRule.value ? 0 : Math.max(0, tenderValue.value - doorDue(due.value, changeRule.value)))
 const changeWays = computed(() => changeChoices(change.value, changeRule.value))
 const changePick = ref<ChangeTo | null>(null)
@@ -351,7 +395,7 @@ const changeWay = computed(() => {
 // said once, the first time they have change stored
 const changeFirst = computed(() => !!changeWay.value?.store && (changeRule.value?.last ?? 'cash') === 'cash')
 
-const ready = computed(() => !!quote.value && !quoting.value && customer.verified && (delivery.value ? !!address.value : cart.name.trim() !== ''))
+const ready = computed(() => !!quote.value && !quoting.value && customer.verified && (toAddress.value ? !!address.value : cart.name.trim() !== ''))
 
 async function submit() {
   if (!quote.value || busy.value || quoting.value) return
@@ -363,7 +407,9 @@ async function submit() {
     if (await confirmPending(idemKey)) return
     const r = await post(`/stores/${props.slug}/orders`, {
       // a delivery takes the name and the address from the saved address
-      quote_id: quote.value.id, customer_name: delivery.value ? '' : cart.name, note: cart.note, note_tag_ids: orderTagIds.value,
+      quote_id: quote.value.id, customer_name: toAddress.value ? '' : cart.name, note: cart.note, note_tag_ids: orderTagIds.value,
+      // to a run's place: how to find them there (SJ19)
+      address_note: runDrop.value ? find.value.trim() : undefined,
       use_credit: credit.value > 0, credit_expected: credit.value > 0 ? credit.value : undefined,
       cash_tender: tenderValue.value ?? undefined, change_to: changeWay.value?.to,
       came_from: cameFrom() || undefined, came_ai: cameAI() || undefined,
@@ -383,6 +429,9 @@ async function submit() {
     } else if (e instanceof ApiError && e.code === 'TENDER_SHORT') {
       tender.value = null
       error.value = t('cc.err.TENDER_SHORT', { s: money((e.details as { due?: number } | undefined)?.due ?? due.value, cur.value) })
+    } else if (e instanceof ApiError && (e.code === 'RUN_CLOSED' || e.code === 'RUN_ORDERED')) {
+      error.value = describe(e)
+      await loadRun()
     } else if (e instanceof ApiError && e.code === 'PHONE_NOT_VERIFIED') {
       customer.verified = false
       toLogin()
@@ -401,13 +450,13 @@ async function submit() {
 <template>
   <div class="phone wide co warm" :data-ready="loaded || undefined">
     <header class="co-top">
-      <router-link :to="gorderId ? gorderPath : storePath(slug)" :aria-label="t(gorderId ? 'ug.go.back_to' : 'back_to_menu')" class="co-back">
+      <router-link :to="gorderId ? gorderPath : runCode ? `${storePath(slug)}?run=${runCode}` : storePath(slug)" :aria-label="t(gorderId ? 'ug.go.back_to' : 'back_to_menu')" class="co-back">
         <svg class="rtl-flip" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 5-7 7 7 7" /></svg></router-link>
       <h1>{{ t('co.title') }}</h1><span></span>
     </header>
     <div class="section two-cols co-body">
       <div class="stack co-main">
-      <div v-if="bothServices && !relay && !gorderId" class="co-seg" role="tablist" data-testid="service-toggle">
+      <div v-if="bothServices && !relay && !gorderId && !runCode" class="co-seg" role="tablist" data-testid="service-toggle">
         <button type="button" role="tab" :aria-selected="delivery" :class="{ on: delivery }" data-testid="service-delivery" @click="setService('delivery')">{{ t('co.svc_delivery') }}</button>
         <button type="button" role="tab" :aria-selected="!delivery" :class="{ on: !delivery }" data-testid="service-pickup" @click="setService('pickup')">{{ t('co.svc_pickup') }}</button>
       </div>
@@ -417,7 +466,16 @@ async function submit() {
       <!-- where to, and when -->
       <div class="card co-card co-where">
         <div class="co-label">{{ t(delivery ? 'co.deliver_to' : 'co.pickup_at') }}</div>
-        <button v-if="delivery" type="button" class="co-addr" data-testid="checkout-address" :data-empty="!addresses.length || undefined" @click="openSheet">
+        <!-- a run's place: where everyone's goes, and who this one is there -->
+        <div v-if="runDrop && run" class="co-pick" data-testid="checkout-run-place">
+          <div class="co-addr static">
+            <svg class="pin" viewBox="0 0 24 24" width="22" height="22" fill="currentColor"><path d="M12 2a7 7 0 0 0-7 7c0 5 7 13 7 13s7-8 7-13a7 7 0 0 0-7-7zm0 9.5A2.5 2.5 0 1 1 12 6.5a2.5 2.5 0 0 1 0 5z" /></svg>
+            <span class="grow"><b>{{ run.place_name }}</b><span class="sub" v-if="run.place_line && run.place_line !== run.place_name">{{ run.place_line }}</span></span>
+          </div>
+          <label class="field" style="margin:10px 0 0"><span>{{ t('rn.co.name') }}</span><input v-model="cart.name" maxlength="80" autocomplete="name" data-testid="co-run-name" /></label>
+          <label class="field" style="margin:10px 0 0"><span>{{ t('rn.co.find') }}</span><input v-model="find" maxlength="50" :placeholder="t('rn.co.find_ph')" data-testid="co-run-find" /></label>
+        </div>
+        <button v-else-if="delivery" type="button" class="co-addr" data-testid="checkout-address" :data-empty="!addresses.length || undefined" @click="openSheet">
           <svg class="pin" viewBox="0 0 24 24" width="22" height="22" fill="currentColor"><path d="M12 2a7 7 0 0 0-7 7c0 5 7 13 7 13s7-8 7-13a7 7 0 0 0-7-7zm0 9.5A2.5 2.5 0 1 1 12 6.5a2.5 2.5 0 0 1 0 5z" /></svg>
           <span class="grow" v-if="address">
             <b><span v-if="address.label" class="tag brand">{{ t('ad.label_' + address.label) }}</span>{{ address.place_name }}</b>
@@ -428,7 +486,7 @@ async function submit() {
           <span class="chev"><svg class="rtl-flip" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 5 7 7-7 7" /></svg></span>
         </button>
         <!-- a store whose customers pick their area by name -->
-        <label v-if="delivery && store && !mapMode && store.zones.length" class="field" style="margin:12px 0 0">
+        <label v-if="toAddress && store && !mapMode && store.zones.length" class="field" style="margin:12px 0 0">
           <span>{{ t('deliver_to') }}</span>
           <select v-model="cart.zoneId" data-testid="checkout-zone" @change="requote">
             <option :value="null">{{ t('choose_zone') }}</option>
@@ -442,7 +500,13 @@ async function submit() {
           </div>
           <label class="field" style="margin:10px 0 0"><span>{{ t('co.pickup_name') }}</span><input v-model="cart.name" maxlength="80" autocomplete="name" /></label>
         </div>
-        <div v-if="relay" class="co-relay" data-testid="checkout-relay">
+        <!-- the run's time, which nobody here changes -->
+        <div v-if="run" class="co-relay" data-testid="checkout-run">
+          <b>{{ t('rn.co.head', { title: runMod?.runTitle(run, tz) ?? '' }) }}</b>
+          <small>{{ t('rn.closes', { time: whenText(run.closes_at, tz) }) }} · {{ t('rn.co.locked') }}</small>
+          <router-link :to="runPath" class="btn link small" data-testid="checkout-run-page">{{ t('rn.co.back') }}</router-link>
+        </div>
+        <div v-else-if="relay" class="co-relay" data-testid="checkout-relay">
           <b>{{ t('co.relay', { title: relay.title }) }}</b>
           <small>{{ t(delivery ? 'co.relay_delivery' : 'co.relay_pickup', { t: whenText(relay.serve_at, tz) }) }}</small>
           <button type="button" class="btn link small" data-testid="checkout-relay-leave" @click="leaveRelay">{{ t('co.relay_leave') }}</button>
@@ -453,7 +517,7 @@ async function submit() {
             <svg v-else class="ic" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M5 8h14l-1.2 11.2a1 1 0 0 1-1 .8H7.2a1 1 0 0 1-1-.8z" /><path d="M9 8V6a3 3 0 0 1 6 0v2" /></svg>
             <span class="txt"><b>{{ t(delivery ? 'co.now_delivery' : 'co.now_pickup') }}</b>
               <small v-if="mustSchedule">{{ t('co.closed_now') }}</small>
-              <small v-else-if="delivery && !address">{{ t('co.need_address') }}</small>
+              <small v-else-if="toAddress && !address">{{ t('co.need_address') }}</small>
               <small v-else-if="eta" data-testid="eta">{{ t('co.eta', { n: eta }) }}</small></span>
             <svg v-if="!scheduled && !mustSchedule" class="ok" viewBox="0 0 24 24" width="22" height="22"><circle cx="12" cy="12" r="11" fill="currentColor" /><path d="m7 12.5 3.2 3L17 9" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" /></svg>
           </button>
@@ -481,14 +545,23 @@ async function submit() {
           :chain="quote.credit_chain" :off="quote.credit ?? 0" :currency="cur ?? 'PHP'" />
         <router-link v-if="upsell" class="co-upsell" :to="offersPath(slug)" data-testid="co-upsell">
           <span class="grow">{{ t('sv.co.upsell', { pay: money(upsell.pay, cur), bonus: money(upsell.bonus, cur) }) }}</span><b>{{ t('sv.c.go') }} ›</b></router-link>
-        <div class="co-paywith" data-testid="co-paywith">
+        <!-- paid first (SJ44, SJ45): by transfer on the order's page, unless the balance covers it -->
+        <div v-if="payFirst" class="co-paywith" data-testid="co-paywith" data-pay="first">
+          <svg class="ic" viewBox="0 0 32 24" width="36" height="27" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="2" width="14" height="20" rx="2.5" /><path d="M13 6h6M14 18h4" /><path d="m4 12 3-3v2h4v2H7v2z" /></svg>
+          <span class="grow"><b>{{ t('rn.co.pay_transfer') }}</b>
+            <small>{{ quote && !quoting && credit && due <= 0 ? t('bf.paid_all_pickup') : t('rn.co.pay_transfer_h') }}</small></span>
+          <b v-if="quote && !quoting && credit" class="co-rest" data-testid="co-rest">{{ money(Math.max(0, due), cur) }}</b>
+          <svg class="ok" viewBox="0 0 24 24" width="22" height="22"><circle cx="12" cy="12" r="11" fill="currentColor" /><path d="m7 12.5 3.2 3L17 9" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" /></svg>
+        </div>
+        <p v-if="payFirst" class="co-runpay" data-testid="co-run-pay">{{ t('rn.co.pay_first') }}</p>
+        <div v-else class="co-paywith" data-testid="co-paywith">
           <svg class="ic" viewBox="0 0 32 24" width="36" height="27" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><rect x="2" y="4" width="28" height="16" rx="2" /><circle cx="16" cy="12" r="3.5" /><path d="M6 8v8M26 8v8" /></svg>
           <span class="grow"><b>{{ t(delivery ? 'co.cod' : 'pay_at_pickup') }}</b>
             <small>{{ quote && !quoting && credit && due <= 0 ? t(delivery ? 'bf.paid_all_cod' : 'bf.paid_all_pickup') : t('co.pay_cash') }}</small></span>
           <b v-if="quote && !quoting && credit" class="co-rest" data-testid="co-rest">{{ money(Math.max(0, due), cur) }}</b>
           <svg class="ok" viewBox="0 0 24 24" width="22" height="22"><circle cx="12" cy="12" r="11" fill="currentColor" /><path d="m7 12.5 3.2 3L17 9" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" /></svg>
         </div>
-        <div v-if="delivery && quote && !quoting && due > 0" class="co-tender" data-testid="co-tender">
+        <div v-if="delivery && !payFirst && quote && !quoting && due > 0" class="co-tender" data-testid="co-tender">
           <div><b>{{ t('cc.tender') }}</b> <small>{{ t('cc.tender_hint') }}</small></div>
           <div class="co-tchips">
             <button type="button" :class="{ on: !tenderOther && tender === due }" data-testid="co-tender-exact" @click="pickTender(due)">{{ t('cc.exact', { s: money(due, cur) }) }}</button>
@@ -556,7 +629,7 @@ async function submit() {
             <div class="co-row sum"><b>{{ t('total') }}</b><b class="due">{{ money(quote.totals.total, cur) }}</b></div>
             <template v-if="credit">
               <div class="co-row disc hl" data-testid="credit-line"><span>{{ t('co.credit_line') }}</span><span>−{{ money(credit, cur) }}</span></div>
-              <div class="co-row sum"><b>{{ t(delivery ? 'co.due_cod' : 'co.due_pickup') }}</b><b class="due" data-testid="checkout-due">{{ money(due, cur) }}</b></div>
+              <div class="co-row sum"><b>{{ t(payFirst ? 'rn.co.due' : delivery ? 'co.due_cod' : 'co.due_pickup') }}</b><b class="due" data-testid="checkout-due">{{ money(due, cur) }}</b></div>
             </template>
             <div class="small muted" v-if="quote.totals.platform_subsidy">{{ t('cp.platform_note') }}</div>
             <div class="co-row small muted" v-if="quote.totals.tax_amount && quote.totals.tax_inclusive"><span>{{ t('tax_included') }} {{ quote.totals.tax_rate_bp / 100 }}%</span><span>{{ money(quote.totals.tax_amount, cur) }}</span></div>
@@ -603,9 +676,9 @@ async function submit() {
             <div class="line1"><b>{{ money(due, cur) }}</b>
               <span v-if="quote?.totals.discount" class="got">{{ t('co.saved', { amt: money(quote.totals.discount, cur) }) }}</span></div>
             <div class="hint" v-if="promoName">{{ t('sf.got_promo', { name: promoName }) }}</div>
-            <div class="hint" v-else-if="!quote && delivery">{{ t('co.no_fee_yet') }}</div>
+            <div class="hint" v-else-if="!quote && toAddress">{{ t('co.no_fee_yet') }}</div>
           </div>
-          <button class="btn primary go" :class="{ off: !ready }" :disabled="busy || (!ready && !(delivery && !address) && !(mustSchedule && !scheduled && slots.length > 0))" data-testid="place-order" @click="press">{{ buttonText }}</button>
+          <button class="btn primary go" :class="{ off: !ready }" :disabled="busy || (!ready && !(toAddress && !address) && !(mustSchedule && !scheduled && slots.length > 0))" data-testid="place-order" @click="press">{{ buttonText }}</button>
         </div>
       </div></div>
       </aside>
@@ -756,6 +829,7 @@ async function submit() {
 .co-relay { margin-top: 12px; display: grid; gap: 2px; justify-items: start; border: 1.5px solid var(--red); background: var(--gold-soft); border-radius: 12px; padding: 10px 12px; }
 .co-relay b { color: var(--red); }
 .co-relay small { color: var(--muted); }
+.co-runpay { margin: 10px 0 0; padding: 9px 12px; border-radius: 10px; background: var(--gold-soft); color: #6b4a00; font-size: 13px; line-height: 1.5; }
 .co-slots button { padding: 12px 14px; border: 1px solid var(--line); border-radius: 10px; background: #fff; font: inherit; text-align: start; cursor: pointer; }
 .co-slots button.on { border: 1.5px solid var(--red); background: var(--gold-soft); color: var(--red); font-weight: 600; }
 

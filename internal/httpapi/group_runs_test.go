@@ -18,7 +18,7 @@ func TestGroupRunOverHTTP(t *testing.T) {
 	owner, cashier, anon, cust := login(t, f.owner), login(t, f.cashier), newClient(t), verifiedCustomer(t)
 	base := fmt.Sprintf("/merchant/branches/%d/group-runs", f.branchID)
 	serve := time.Now().Add(3 * time.Hour).Truncate(time.Minute).UTC().Format(time.RFC3339)
-	start := map[string]any{"mode": "pickup", "serve_at": serve, "min_order": 0, "note": "十二点取"}
+	start := map[string]any{"mode": "pickup", "serve_at": serve, "min_order": 0, "note": "十二点取", "on_page": true}
 	cashier.want(403, "FORBIDDEN", "POST", base, start)
 	key := uniq("k")
 	run := owner.want(200, "", "POST", base, start, "Idempotency-Key", key)
@@ -34,8 +34,13 @@ func TestGroupRunOverHTTP(t *testing.T) {
 
 	// its link, signed in or not
 	l := anon.want(200, "", "GET", "/go-links/"+code, nil)
-	if l["seat"] != "run" || l["run"].(map[string]any)["note"] != "十二点取" || l["run"].(map[string]any)["slug"] != f.slug {
+	if lr := l["run"].(map[string]any); l["seat"] != "run" || lr["note"] != "十二点取" || lr["slug"] != f.slug || lr["id"] != float64(id) || lr["my_token"] != nil {
 		t.Fatalf("the run's link: %v", l)
+	}
+	// on the store's page (SJ17)
+	if s := list(anon.want(200, "", "GET", "/stores/"+f.slug+"/runs", nil), "runs"); len(s) != 1 || s[0].(map[string]any)["code"] != code ||
+		s[0].(map[string]any)["mode"] != "pickup" {
+		t.Fatalf("the store's page: %v", s)
 	}
 
 	// an order on it
@@ -44,7 +49,16 @@ func TestGroupRunOverHTTP(t *testing.T) {
 	if q["service_type"] != "pickup" || q["run"].(map[string]any)["code"] != code {
 		t.Fatalf("the quote of the run: %v", q)
 	}
-	cust.want(200, "", "POST", "/stores/"+f.slug+"/orders", map[string]any{"quote_id": q["id"], "customer_name": "Ann"}, "Idempotency-Key", uniq("k"))
+	placed := cust.want(200, "", "POST", "/stores/"+f.slug+"/orders", map[string]any{"quote_id": q["id"], "customer_name": "Ann"}, "Idempotency-Key", uniq("k"))
+	tok := placed["access_token"].(string)
+	// the link takes them to their order; the order's page says which run and its number (SJ20, SJ21)
+	if lr := cust.want(200, "", "GET", "/go-links/"+code, nil)["run"].(map[string]any); lr["my_token"] != tok || lr["my_run_no"] != 1.0 {
+		t.Fatalf("the run's link to its customer: %v", lr)
+	}
+	if o := cust.want(200, "", "GET", "/customer/orders/"+tok, nil); o["run_no"] != 1.0 || o["run"].(map[string]any)["code"] != code ||
+		o["run"].(map[string]any)["status"] != "open" || o["run_pay"] != nil {
+		t.Fatalf("the order's page: run_no %v run %v run_pay %v", o["run_no"], o["run"], o["run_pay"])
+	}
 	if o := list(owner.want(200, "", "GET", one+"/orders", nil), "orders"); len(o) != 1 || o[0].(map[string]any)["run_no"] != 1.0 ||
 		o[0].(map[string]any)["status"] != "pending" {
 		t.Fatalf("the run's orders: %v", o)
@@ -59,6 +73,12 @@ func TestGroupRunOverHTTP(t *testing.T) {
 	}
 	if o := list(owner.want(200, "", "GET", one+"/orders", nil), "orders"); o[0].(map[string]any)["status"] != "accepted" {
 		t.Fatalf("after closing: %v", o)
+	}
+	if s := list(anon.want(200, "", "GET", "/stores/"+f.slug+"/runs", nil), "runs"); len(s) != 0 {
+		t.Fatalf("a closed run on the store's page: %v", s)
+	}
+	if o := cust.want(200, "", "GET", "/customer/orders/"+tok, nil); o["run"].(map[string]any)["status"] != "closed" {
+		t.Fatalf("the order's page after closing: %v", o["run"])
 	}
 	owner.want(409, "RUN_CLOSED", "POST", one+"/close", nil)
 	owner.want(409, "RUN_CLOSED", "PATCH", one, start)

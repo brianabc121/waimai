@@ -327,6 +327,9 @@ func TestGroupRunOrders(t *testing.T) {
 	}
 	_, err = a.CustomerAddon(ctx, tok, uniq("k"), app.AddonInput{Items: []app.QuoteLineInput{runLine(r.rice, 1)}})
 	wantCode(t, err, "RUN_CLOSED")
+	if v, err := a.OrderByToken(ctx, tok); err != nil || v.Addon == nil || v.Addon.Open || v.Addon.Why != "run_closed" {
+		t.Fatalf("the order's page after the deadline: %v %s", err, toJSON(t, v.Addon))
+	}
 	_, err = r.runQuote(t, run, cat, nil, runLine(r.rice, 1))
 	wantCode(t, err, "RUN_CLOSED")
 	desk, err = a.ListOrders(ctx, r.branchID, "active")

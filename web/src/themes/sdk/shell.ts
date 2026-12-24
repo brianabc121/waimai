@@ -67,6 +67,22 @@ export interface ShellTable {
   reload: () => Promise<void>
 }
 
+// A store's 拼单 on its page, as the shell words it (the words come with the
+// run, so a template has nothing of it to fetch or work out)
+export interface ShellRun {
+  // ordering in one (?run=<code>); '' not
+  code: string
+  // the bar on top while ordering in one: where, when, the deadline and the
+  // way back to its page (null until it is read)
+  banner: Ref<{ text: string; back: string; to: string } | null>
+  // the runs the page shows when ordering in none (SJ17): their lines and links
+  strips: Ref<{ text: string; to: string }[]>
+  // what the cart bar says with nothing in it ("每人配送费 ₱10 · 起送 ₱0"),
+  // and what its button says once the run takes no more orders
+  hint: Ref<string>
+  closed: Ref<string>
+}
+
 export interface ShellApi {
   slug: string
   channel: Channel
@@ -77,6 +93,10 @@ export interface ShellApi {
   // its number (0: not adding to one), the group's name, whether it still
   // takes goods, and whether the customer has goods in it already
   gorder: { id: number; group: Ref<string>; open: Ref<boolean>; mine: Ref<boolean> }
+  // a store's 拼单 (docs/MERCHANT_GROUP_ORDER_DESIGN.md SJ17, SJ18): ordering
+  // in one (?run=<code>; '' not), the run as read (null until it is), and
+  // the runs the store's page shows; absent on a table's page
+  run?: ShellRun
   cart: typeof cartState
   items: ComputedRef<Map<number, Item>>
   currency: ComputedRef<string>
