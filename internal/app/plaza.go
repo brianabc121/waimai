@@ -177,6 +177,8 @@ type plazaInfo struct {
 	RadiusKm int
 	// HeatIn: its plaza shows hot posts from past its circle (PLAZA_HEAT_DESIGN §6.5)
 	HeatIn bool
+	// whether its country takes customers' and stores' videos (PLAZA_VIDEO_DESIGN §11)
+	CustomerVideo, StoreVideo bool
 }
 
 // plazaInfoCols are a city (p) with its country (c) and its stores (s), as
@@ -184,7 +186,8 @@ type plazaInfo struct {
 // country or the city says otherwise (docs/PLAZA_RADIUS_DESIGN.md §5.2).
 const plazaInfoCols = `p.id, p.country_code, p.name, p.names, p.open, p.state, p.state_until,
 	coalesce(c.mode, 'open'), coalesce(c.age_min, 0), coalesce(c.phone_prefix, ''), s.n, coalesce(p.slug, ''),
-	coalesce(p.center_lat, s.lat), coalesce(p.center_lng, s.lng), coalesce(p.radius_km, c.radius_km, 100), p.heat_in`
+	coalesce(p.center_lat, s.lat), coalesce(p.center_lng, s.lng), coalesce(p.radius_km, c.radius_km, 100), p.heat_in,
+	coalesce(c.customer_video, true), coalesce(c.store_video, true)`
 
 const plazaInfoFrom = ` FROM plazas p LEFT JOIN plaza_countries c ON c.country_code = p.country_code
 	LEFT JOIN LATERAL (SELECT count(*) n, avg(b.lat) lat, avg(b.lng) lng FROM branches b JOIN ` + plazaCityOf + `
@@ -195,7 +198,7 @@ func scanPlaza(r pgx.CollectableRow) (*plazaInfo, error) {
 	var names []byte
 	var lat, lng *float64
 	if err := r.Scan(&p.ID, &p.Country, &p.Name, &names, &p.Open, &p.state, &p.StateUntil, &p.Mode, &p.AgeMin, &p.PhonePrefix, &p.Stores, &p.Slug,
-		&lat, &lng, &p.RadiusKm, &p.HeatIn); err != nil {
+		&lat, &lng, &p.RadiusKm, &p.HeatIn, &p.CustomerVideo, &p.StoreVideo); err != nil {
 		return nil, err
 	}
 	if lat != nil && lng != nil {
@@ -624,8 +627,9 @@ func (a *App) PlazaFeed(ctx context.Context, v PostViewer, plazaID int64, q Plaz
 	if hot {
 		in += ` AND p.heat >= ` + arg(heatHotMin)
 	}
-	// the customer's own posts waiting to be checked show to them in their city
-	mine := ` OR ($4::bigint <> 0 AND p.customer_id = $4 AND p.plaza_id = $1 AND p.status IN ('checking', 'pending', 'folded') AND p.plaza <> '' AND NOT $7)`
+	// the customer's own posts waiting for their video, or to be checked, show
+	// to them in their city
+	mine := ` OR ($4::bigint <> 0 AND p.customer_id = $4 AND p.plaza_id = $1 AND p.status IN ('preparing', 'checking', 'pending', 'folded') AND p.plaza <> '' AND NOT $7)`
 	if far || hot {
 		mine = ""
 	}
@@ -922,8 +926,19 @@ func (a *App) dressPlaza(ctx context.Context, v PostViewer, ps []*postRow) error
 		}
 		p.City = plazas[p.PlazaID]
 		if p.Author.Kind == "customer" && v.CustomerID != 0 && p.customerID == v.CustomerID {
-			if until := p.createdAt.Add(postEditWindow); until.After(time.Now()) && p.Status != "removed" {
+			until := p.createdAt.Add(postEditWindow)
+			if longVideo(p.Media) != 0 {
+				// written before its video was made: as long, once it is out
+				until = p.At.Add(postEditWindow)
+			}
+			if p.Status == "preparing" {
+				until = time.Now().Add(24 * time.Hour)
+			}
+			if until.After(time.Now()) && p.Status != "removed" {
 				p.EditUntil = &until
+			}
+			if err := a.videoWay(ctx, p); err != nil {
+				return err
 			}
 		}
 		if p.tagBrandID == 0 {

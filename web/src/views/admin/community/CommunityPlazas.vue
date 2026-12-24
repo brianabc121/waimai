@@ -27,7 +27,7 @@ const error = ref(''), note = ref(''), busy = ref(false)
 // a country's row changed and not saved stays when the page is read again
 // after another save; saved is the row just saved (review 5b80f72 F07b-7)
 let given: Record<string, string> = {}
-const rowKey = (c: AdminPlazaCountry) => JSON.stringify([c.mode, c.age_min, c.phone_prefix, c.radius_km, c.merge_km])
+const rowKey = (c: AdminPlazaCountry) => JSON.stringify([c.mode, c.age_min, c.phone_prefix, c.radius_km, c.merge_km, c.customer_video, c.store_video])
 async function load(saved: string | number = '') {
   try {
     const x = await adminPlazas()
@@ -69,7 +69,7 @@ function pause(on: boolean) {
 
 // ---- countries ----
 const saveCountry = (c: AdminPlazaCountry) => run(() => savePlazaCountry(c.code, { mode: c.mode, age_min: c.age_min, phone_prefix: c.phone_prefix.trim(),
-  radius_km: c.radius_km, merge_km: c.merge_km }), undefined, c.code)
+  radius_km: c.radius_km, merge_km: c.merge_km, customer_video: c.customer_video, store_video: c.store_video }), undefined, c.code)
 const countryOf = (cc: string) => data.value?.countries.find(c => c.code === cc)
 
 // ---- the circle: middle and reach (docs/PLAZA_RADIUS_DESIGN.md §11) ----
@@ -167,7 +167,7 @@ const lift = (id: number) => run(() => liftPlazaPause(id))
         <h3>{{ t('cy.pz.countries') }}</h3>
         <table class="tbl">
           <thead><tr><th>{{ t('cy.pz.c_code') }}</th><th>{{ t('cy.pz.c_mode') }}</th><th>{{ t('cy.pz.c_age') }}</th><th>{{ t('cy.pz.c_prefix') }}</th>
-            <th>{{ t('cy.pz.c_radius') }}</th><th>{{ t('cy.pz.c_merge') }}</th><th></th></tr></thead>
+            <th>{{ t('cy.pz.c_radius') }}</th><th>{{ t('cy.pz.c_merge') }}</th><th>{{ t('cy.pz.c_video') }}</th><th></th></tr></thead>
           <tbody>
             <tr v-for="c in data.countries" :key="c.code" data-testid="cyp-country" :data-cc="c.code">
               <td>{{ countryName(c.code) }} <small class="muted">{{ c.code }}</small></td>
@@ -176,6 +176,8 @@ const lift = (id: number) => run(() => liftPlazaPause(id))
               <td><input v-model="c.phone_prefix" maxlength="6" placeholder="+84" class="num" /></td>
               <td><input v-model.number="c.radius_km" type="number" min="5" max="500" class="num" data-testid="cyp-country-radius" /></td>
               <td><input v-model.number="c.merge_km" type="number" min="0" max="100" class="num" data-testid="cyp-country-merge" /></td>
+              <td class="vids"><label><input v-model="c.customer_video" type="checkbox" data-testid="cyp-video-customer" /> {{ t('cy.pz.c_video_c') }}</label>
+                <label><input v-model="c.store_video" type="checkbox" data-testid="cyp-video-store" /> {{ t('cy.pz.c_video_s') }}</label></td>
               <td><button type="button" class="btn small" :disabled="busy" data-testid="cyp-country-save" @click="saveCountry(c)">{{ t('cy.s.save') }}</button></td>
             </tr>
           </tbody>
@@ -312,6 +314,7 @@ select { width: auto; font: inherit; padding: 4px 6px; }
 .circle { display: grid; gap: 10px; }
 .circle label { display: grid; gap: 4px; }
 .circle .num { width: 120px; }
+.vids label { display: flex; gap: 6px; align-items: center; white-space: nowrap; font-size: 13px; }
 .gap { gap: 8px; }
 .hours { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; }
 .pause { display: flex; align-items: center; gap: 12px; padding: 8px 0; border-top: 1px solid var(--line); }

@@ -279,7 +279,10 @@ func (a *App) TagOrders(ctx context.Context, customerID int64) ([]TagOrder, erro
 type CustomerPostIn struct {
 	Body   string      `json:"body"`
 	Photos []PostPhoto `json:"photos"`
-	Topic  string      `json:"topic"`
+	// Video instead of pictures: one of theirs, on its way or made, and the
+	// cover they chose (docs/PLAZA_VIDEO_DESIGN.md §8)
+	Video *PostMedia `json:"video"`
+	Topic string     `json:"topic"`
 	// OrderNo tags the post with the store of one of their orders (by its
 	// order number), Items the products they had; OrderID is that order
 	OrderNo string  `json:"order_no"`
@@ -301,8 +304,11 @@ func (in *CustomerPostIn) clean() error {
 	if utf8.RuneCountInString(in.Body) > postBodyMax {
 		return ErrValidation(fmt.Sprintf("a post is at most %d characters", postBodyMax))
 	}
-	if in.Body == "" && len(in.Photos) == 0 && in.NewsID == 0 {
+	if in.Body == "" && len(in.Photos) == 0 && in.Video == nil && in.NewsID == 0 {
 		return ErrValidation("write something or add a picture")
+	}
+	if in.Video != nil && (in.Video.Video <= 0 || len(in.Photos) > 0) {
+		return ErrValidation("a post holds pictures or one video")
 	}
 	if len(in.Photos) > postImagesMax {
 		return ErrValidation(fmt.Sprintf("a post holds at most %d pictures", postImagesMax))
@@ -474,45 +480,40 @@ func (a *App) CreateCustomerPost(ctx context.Context, customerID int64, in Custo
 		case chk.Rude && !in.Anyway:
 			return errKindness
 		}
-		media, tokens, err := readPhotos(ctx, tx, customerID, in.Photos)
+		if in.Video != nil {
+			why, until, err := customerVideoWhy(ctx, tx, rules, w, customerID, place)
+			if err != nil {
+				return err
+			}
+			if why != "" {
+				return errVideoWhy(why, until)
+			}
+		}
+		media, tokens, err := readCustomerMedia(ctx, tx, customerID, 0, in)
 		if err != nil {
 			return err
 		}
 		key := sameKey(in.Body, postSameLeast)
-		seen, err := seenBefore(ctx, tx, key, 0)
-		if err != nil {
-			return err
-		}
-		pics, err := samePhotos(ctx, tx, tokens, 0)
-		if err != nil {
-			return err
-		}
-		dupe := key != "" && seen >= rules.SameCount-1 || pics >= rules.SameCount-1
-		src := ""
-		switch {
-		case chk.Held || chk.Rude:
-			src = "words"
-		case dupe:
-			src = "dupe"
-		case pc.held:
-			src = "strict"
-		case w.level(rules) == "limited", w.posts < rules.NewHeld, w.heldNoOrder(rules):
-			src = "prereview"
-		}
-		held := src != ""
-		status := "published"
-		switch {
-		case held:
-			status = "pending"
-		case a.aiReviewOn(rules):
-			status = "checking"
+		status, src := "preparing", "" // a video is looked at when it is made: customerPostOut
+		if in.Video == nil {
+			if src, err = heldBy(ctx, tx, rules, w, chk, key, tokens, pc.held, 0, 0); err != nil {
+				return err
+			}
+			switch {
+			case src != "":
+				status = "pending"
+			case a.aiReviewOn(rules):
+				status = "checking"
+			default:
+				status = "published"
+			}
 		}
 		mediaJSON, _ := json.Marshal(media)
 		tagJSON, _ := json.Marshal(tag)
 		if err := tx.QueryRow(ctx, `INSERT INTO posts (author, customer_id, body, lang, media, status, held, plaza_id, plaza, topic,
 				tag_brand_id, tag_order_id, tag_items, same_key, lat, lng, area)
 			VALUES ('customer',$1,$2,$3,$4,$5,$6,$7,'in',$8,nullif($9,0),nullif($10,0),$11,$12,$13,$14,left($15, 80)) RETURNING id`,
-			customerID, in.Body, in.Lang, mediaJSON, status, held, plazaID, in.Topic, brandID, in.OrderID, tagJSON, key, pt[0], pt[1], area).Scan(&out.ID); err != nil {
+			customerID, in.Body, in.Lang, mediaJSON, status, src != "", plazaID, in.Topic, brandID, in.OrderID, tagJSON, key, pt[0], pt[1], area).Scan(&out.ID); err != nil {
 			return err
 		}
 		out.Status = status
@@ -522,7 +523,12 @@ func (a *App) CreateCustomerPost(ctx context.Context, customerID int64, in Custo
 		if err := a.attachNews(ctx, tx, out.ID, in.NewsID); err != nil {
 			return err
 		}
-		if err := a.afterCustomerPost(ctx, tx, rules, out.ID, customerID, status, src, chk); err != nil {
+		if in.Video != nil {
+			out.Status, err = a.customerPostOut(ctx, tx, rules, out.ID)
+		} else {
+			err = a.afterCustomerPost(ctx, tx, rules, out.ID, customerID, status, src, chk)
+		}
+		if err != nil {
 			return err
 		}
 		return idemSave(ctx, tx, scope, idemKey, out)
@@ -563,8 +569,11 @@ func countedPost(status string) int {
 // errEditLate: a customer's post is changed within 15 minutes, then only deleted (Q31).
 var errEditLate = Err(http.StatusConflict, "EDIT_LATE", "a post can be changed within 15 minutes; it can still be deleted")
 
-// EditCustomerPost changes a customer's post within 15 minutes: its words,
-// pictures and topic; it is checked again as a new one is (Q31).
+// EditCustomerPost changes a customer's post within 15 minutes of its going
+// out: its words, pictures and topic; it is checked again as a new one is
+// (Q31). One whose video is on its way, or did not come out, is changed at any
+// time, its video too; the video of one that is out stays (§8.4 of
+// docs/PLAZA_VIDEO_DESIGN.md).
 func (a *App) EditCustomerPost(ctx context.Context, customerID, postID int64, in CustomerPostIn) (*SavedPost, error) {
 	// a news passed on stays what it was: an edit neither links one nor
 	// lets a plain post be emptied as if it passed one on (review 5b80f72 B24-14)
@@ -585,18 +594,30 @@ func (a *App) EditCustomerPost(ctx context.Context, customerID, postID int64, in
 	out := &SavedPost{ID: postID}
 	err = a.inTx(ctx, func(tx pgx.Tx) error {
 		var status string
-		var created time.Time
+		var since time.Time
 		var plazaID int64
-		err := tx.QueryRow(ctx, `SELECT status, created_at, coalesce(plaza_id, 0) FROM posts WHERE id=$1 AND customer_id=$2 FOR UPDATE`,
-			postID, customerID).Scan(&status, &created, &plazaID)
+		var raw []byte
+		err := tx.QueryRow(ctx, `SELECT status, CASE WHEN `+postVideoID+` IS NULL THEN created_at ELSE publish_at END,
+				coalesce(plaza_id, 0), media FROM posts WHERE id=$1 AND customer_id=$2 FOR UPDATE`,
+			postID, customerID).Scan(&status, &since, &plazaID, &raw)
 		if isNoRows(err) || err == nil && (status == "deleted" || status == "removed") {
 			return errPostNotFound
 		}
 		if err != nil {
 			return err
 		}
-		if time.Since(created) > postEditWindow {
+		waits := status == "preparing"
+		if !waits && time.Since(since) > postEditWindow {
 			return errEditLate
+		}
+		var had []PostMedia
+		_ = json.Unmarshal(raw, &had)
+		var video int64
+		if in.Video != nil {
+			video = in.Video.Video
+		}
+		if !waits && video != longVideo(had) {
+			return errVideoStays
 		}
 		rules, err := a.communityRules(ctx)
 		if err != nil {
@@ -628,30 +649,32 @@ func (a *App) EditCustomerPost(ctx context.Context, customerID, postID int64, in
 		case chk.Rude && !in.Anyway:
 			return errKindness
 		}
-		media, tokens, err := readPhotos(ctx, tx, customerID, in.Photos)
+		media, tokens, err := readCustomerMedia(ctx, tx, customerID, postID, in)
 		if err != nil {
 			return err
 		}
+		mediaJSON, _ := json.Marshal(media)
 		key := sameKey(in.Body, postSameLeast)
-		seen, err := seenBefore(ctx, tx, key, postID)
+		if waits {
+			if old := longVideo(had); old != video {
+				if err := dropPostVideo(ctx, tx, had); err != nil {
+					return err
+				}
+			}
+			if _, err := tx.Exec(ctx, `UPDATE posts SET body=$2, media=$3, topic=$4, same_key=$5, lang = CASE WHEN $6 = '' THEN lang ELSE $6 END WHERE id=$1`,
+				postID, in.Body, mediaJSON, in.Topic, key, in.Lang); err != nil {
+				return err
+			}
+			out.Status, err = a.customerPostOut(ctx, tx, rules, postID)
+			return err
+		}
+		// one of a new writer's first posts is looked at again after a change,
+		// as it was when first written (review 58fcf7d M5)
+		src, err := heldBy(ctx, tx, rules, w, chk, key, tokens, pc.held, postID, countedPost(status))
 		if err != nil {
 			return err
 		}
-		pics, err := samePhotos(ctx, tx, tokens, postID)
-		if err != nil {
-			return err
-		}
-		src := ""
-		switch {
-		case chk.Held || chk.Rude:
-			src = "words"
-		case key != "" && seen >= rules.SameCount-1 || pics >= rules.SameCount-1:
-			src = "dupe"
-		case pc.held:
-			src = "strict"
-		case status == "pending" || w.level(rules) == "limited" || w.posts-countedPost(status) < rules.NewHeld:
-			// one of a new writer's first posts is looked at again after a
-			// change, as it was when first written (review 58fcf7d M5)
+		if src == "" && status == "pending" {
 			src = "prereview"
 		}
 		next := "published"
@@ -665,7 +688,6 @@ func (a *App) EditCustomerPost(ctx context.Context, customerID, postID int64, in
 		case a.aiReviewOn(rules):
 			next = "checking"
 		}
-		mediaJSON, _ := json.Marshal(media)
 		if _, err := tx.Exec(ctx, `UPDATE posts SET body=$2, media=$3, topic=$4, status=$5, held=$6, same_key=$7, tr='{}', edited_at=now(),
 				lang = CASE WHEN $8 = '' THEN lang ELSE $8 END WHERE id=$1`,
 			postID, in.Body, mediaJSON, in.Topic, next, src != "", key, in.Lang); err != nil {
@@ -694,13 +716,19 @@ func (a *App) DeleteMyPost(ctx context.Context, customerID, postID int64) error 
 		if err := notMeetupPost(ctx, tx, postID); err != nil {
 			return err
 		}
-		tag, err := tx.Exec(ctx, `UPDATE posts SET status='deleted', gone_at=now() WHERE id=$1 AND customer_id=$2 AND status NOT IN ('deleted', 'removed')`,
-			postID, customerID)
+		var raw []byte
+		err := tx.QueryRow(ctx, `UPDATE posts SET status='deleted', gone_at=now() WHERE id=$1 AND customer_id=$2 AND status NOT IN ('deleted', 'removed')
+			RETURNING media`, postID, customerID).Scan(&raw)
+		if isNoRows(err) {
+			return errPostNotFound
+		}
 		if err != nil {
 			return err
 		}
-		if tag.RowsAffected() == 0 {
-			return errPostNotFound
+		var media []PostMedia
+		_ = json.Unmarshal(raw, &media)
+		if err := dropPostVideo(ctx, tx, media); err != nil {
+			return err
 		}
 		return a.contentGone(ctx, tx, "post", postID, "作者已删除")
 	})

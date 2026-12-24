@@ -54,6 +54,7 @@ func (s *Server) postRoutes(api, auth, admin *gin.RouterGroup) {
 
 	// the platform (§11)
 	admin.GET("/community/queue", s.modQueue)
+	admin.POST("/community/cases", s.openPostCase)
 	admin.GET("/community/cases/:id", s.modCase)
 	admin.POST("/community/cases/:id/decide", s.decideCase)
 	admin.GET("/community/cases/:id/translation", s.translateCase)
@@ -435,6 +436,16 @@ func (s *Server) modCase(c *gin.Context) {
 	}
 	out, err := s.App.ModCaseDetail(c, id)
 	reply(c, out, err)
+}
+
+// openPostCase looks at a post by its link, without a report of it.
+func (s *Server) openPostCase(c *gin.Context) {
+	var in app.OpenCaseIn
+	if !bind(c, &in) {
+		return
+	}
+	id, err := s.App.OpenPostCase(c, adminActor(c), in)
+	reply(c, gin.H{"id": id}, err)
 }
 
 func (s *Server) decideCase(c *gin.Context) {

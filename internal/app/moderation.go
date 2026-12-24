@@ -12,6 +12,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
+	"github.com/brianabc121/waimai/internal/media"
 	"github.com/brianabc121/waimai/internal/storage"
 )
 
@@ -460,6 +461,11 @@ func (a *App) applyVerdict(ctx context.Context, tx pgx.Tx, rules CommunityRules,
 		if _, err := tx.Exec(ctx, `UPDATE `+modTable(t.Kind)+` SET status='pending', held=true WHERE id=$1`, t.ID); err != nil {
 			return err
 		}
+		if t.Kind == "post" && t.CustomerID != 0 && longVideo(t.Media) != 0 {
+			if err := tellVideo(ctx, tx, t.CustomerID, t.ID, "held", t.Body, float64(t.Media[0].Secs), nil); err != nil {
+				return err
+			}
+		}
 		return note()
 	case "pending": // already held for the platform: what the model says goes on the case
 		var open bool
@@ -467,8 +473,13 @@ func (a *App) applyVerdict(ctx context.Context, tx pgx.Tx, rules CommunityRules,
 			t.Kind, t.ID).Scan(&open); err != nil || !open {
 			return err
 		}
-		if priority == 0 {
-			priority = 2
+		var err error
+		if v, err = a.withVideo(ctx, tx, t, v); err != nil {
+			return err
+		}
+		priority = 2
+		if v.Verdict == "violation" {
+			priority = 1
 		}
 		return note()
 	case "published": // a store's words, out already
@@ -518,10 +529,14 @@ func (a *App) contentOut(ctx context.Context, tx pgx.Tx, t *modTarget) error {
 		t.Status, err = a.storePostOut(ctx, tx, rules, p, true)
 		return err
 	}
+	was := t.Status
 	if err := setTargetStatus(ctx, tx, t, "published"); err != nil {
 		return err
 	}
 	switch t.Kind {
+	case "post":
+		// pending: a person looked at it, its video too
+		return customerVideoOut(ctx, tx, t.ID, t.CustomerID, t.Body, t.Media, was == "pending")
 	case "comment":
 		return a.commentNotices(ctx, tx, t.ID)
 	case "news_comment":
@@ -536,10 +551,11 @@ func (a *App) contentOut(ctx context.Context, tx pgx.Tx, t *modTarget) error {
 
 // contentReasons are what a report can say (§8.5); the severe ones hide at once (§11.3).
 var (
-	contentReasons = []string{"illegal", "sexual", "violence", "harass", "privacy", "scam", "fake", "spam", "minor", "other"}
-	severeReasons  = []string{"illegal", "violence", "minor"}
-	// reportRule is the rule of the community a reason is about
-	reportRule = map[string]int{"illegal": 1, "sexual": 1, "violence": 1, "minor": 1, "harass": 2, "privacy": 2, "scam": 3, "fake": 4, "spam": 5}
+	contentReasons = []string{"illegal", "sexual", "violence", "harass", "privacy", "scam", "fake", "spam", "minor", "copied", "filmed", "other"}
+	severeReasons  = []string{"illegal", "violence", "minor", "filmed"}
+	// mediaReasons are about a post's pictures or its video: it is not the
+	// writer's own, or the reporter is in it (docs/PLAZA_VIDEO_DESIGN.md §10.4)
+	mediaReasons = []string{"copied", "filmed"}
 )
 
 // Reporter is who reports: a customer, or a store about comments under its posts.
@@ -609,6 +625,9 @@ func (a *App) Report(ctx context.Context, who Reporter, in ReportIn) error {
 		}
 		if err != nil {
 			return err
+		}
+		if slices.Contains(mediaReasons, in.Reason) && (t.Kind != "post" || len(t.Media) == 0) {
+			return ErrValidation("this reason is about a post's pictures or video")
 		}
 		weight := 1.0
 		if who.CustomerID != 0 {
@@ -800,6 +819,9 @@ type ModQueueFilter struct {
 	Page   Page
 }
 
+// videoCaseSQL: a case about a post with a video.
+const videoCaseSQL = `target_kind='post' AND EXISTS (SELECT 1 FROM posts p WHERE p.id = target_id AND p.media->0->>'t' = 'video')`
+
 // ModQueue lists the cases: the hidden first, then what waits to go out,
 // then the rest, each oldest first (§11.7).
 func (a *App) ModQueue(ctx context.Context, f ModQueueFilter) ([]ModCase, int, map[string]int, error) {
@@ -814,7 +836,8 @@ func (a *App) ModQueue(ctx context.Context, f ModQueueFilter) ([]ModCase, int, m
 	if f.Status == "closed" {
 		order = `closed_at DESC`
 	}
-	where := `status=$1 AND ($2 = '' OR target_kind=$2) AND ($3 = '' OR $3 = ANY(sources))`
+	// "video": the posts with one, of a customer or a store
+	where := `status=$1 AND ($2 = '' OR target_kind=$2 OR $2 = 'video' AND ` + videoCaseSQL + `) AND ($3 = '' OR $3 = ANY(sources))`
 	var total int
 	if err := a.DB.QueryRow(ctx, `SELECT count(*) FROM moderation_cases WHERE `+where, f.Status, f.Kind, f.Source).Scan(&total); err != nil {
 		return nil, 0, nil, err
@@ -863,6 +886,15 @@ func (a *App) ModQueue(ctx context.Context, f ModQueueFilter) ([]ModCase, int, m
 		return nil, 0, nil, err
 	}
 	counts["heat_wait"] = heat.Waiting
+	// the posts with a video that wait, and those that do for more than a
+	// day: people are told a day at most (docs/PLAZA_VIDEO_DESIGN.md §18)
+	var videos, late int
+	if err := a.DB.QueryRow(ctx, `SELECT count(*), count(*) FILTER (WHERE opened_at < now() - interval '1 day' AND EXISTS (SELECT 1 FROM posts p
+			WHERE p.id = target_id AND p.status = 'pending'))
+		FROM moderation_cases WHERE status='open' AND `+videoCaseSQL).Scan(&videos, &late); err != nil {
+		return nil, 0, nil, err
+	}
+	counts["video"], counts["video_late"] = videos, late
 	return out, total, counts, crows.Err()
 }
 
@@ -1012,6 +1044,9 @@ type ModCaseDetail struct {
 	// the writer: what was decided against them before
 	Person  *CommunityPerson `json:"person,omitempty"`
 	Actions []ModAction      `json:"actions"`
+	// Video: the long video of a post, a sheet of frames of it to look at
+	// before anything else (docs/PLAZA_VIDEO_DESIGN.md §10.3)
+	Video *ModVideo `json:"video,omitempty"`
 }
 
 func (a *App) ModCaseDetail(ctx context.Context, id int64) (*ModCaseDetail, error) {
@@ -1020,6 +1055,11 @@ func (a *App) ModCaseDetail(ctx context.Context, id int64) (*ModCaseDetail, erro
 		return nil, err
 	}
 	out := &ModCaseDetail{ModCase: *c, ReportList: []ModReport{}, Actions: []ModAction{}}
+	if c.Kind == "post" && c.Content != nil {
+		if out.Video, err = a.modVideo(ctx, c.Content.Media, c.CustomerID, c.BranchID); err != nil {
+			return nil, err
+		}
+	}
 	rows, err := a.DB.Query(ctx, `SELECT r.id, r.reason, r.note, r.weight::float8,
 			coalesce(nullif(cu.nickname, ''), b.name, '食客'), r.created_at
 		FROM content_reports r LEFT JOIN customers cu ON cu.id = r.customer_id LEFT JOIN branches b ON b.id = r.branch_id
@@ -1099,6 +1139,10 @@ type DecideIn struct {
 	MuteDays int `json:"mute_days"`
 	// PauseDays keeps a store out of the plaza: 7 or 30 days (§11.4)
 	PauseDays int `json:"pause_days"`
+	// a post with a video taken down (docs/PLAZA_VIDEO_DESIGN.md §10): the
+	// second it is about, told to the writer, and Copied: it is not their own
+	AtSecs *int `json:"at_secs"`
+	Copied bool `json:"copied"`
 }
 
 var (
@@ -1130,6 +1174,12 @@ func (in *DecideIn) clean() error {
 		in.MuteDays = -1
 	default:
 		return ErrValidation("unknown decision")
+	}
+	if in.Decision != "remove" && in.Decision != "severe" {
+		in.AtSecs, in.Copied = nil, false
+	}
+	if in.AtSecs != nil && (*in.AtSecs < 0 || *in.AtSecs > media.LongMaxSec+60) {
+		return ErrValidation("no such second of the video")
 	}
 	if !slices.Contains(muteDays, in.MuteDays) {
 		return ErrValidation("mute for 1, 7 or 30 days, or for ever")
@@ -1277,9 +1327,19 @@ func (a *App) DecideCase(ctx context.Context, actor AdminActor, id int64, in Dec
 			if in.Decision == "severe" {
 				kindOf = "severe"
 			}
-			act, err := a.recordAction(ctx, tx, actionIn{CaseID: id, Kind: kindOf, Target: t, Rule: in.Rule, Auto: auto, Note: in.Note, By: actor.ID})
+			if t.Kind != "post" || len(t.Media) == 0 || t.Media[0].T != "video" {
+				in.AtSecs, in.Copied = nil, false
+			}
+			act, err := a.recordAction(ctx, tx, actionIn{CaseID: id, Kind: kindOf, Target: t, Rule: in.Rule, Auto: auto, Note: in.Note, By: actor.ID,
+				AtSecs: in.AtSecs, Copied: in.Copied})
 			if err != nil {
 				return err
+			}
+			stopped := ""
+			if in.Copied {
+				if stopped, err = videoStops(ctx, tx, t); err != nil {
+					return err
+				}
 			}
 			if t.CustomerID != 0 {
 				if err := strike(ctx, tx, t.CustomerID); err != nil {
@@ -1300,7 +1360,7 @@ func (a *App) DecideCase(ctx context.Context, actor AdminActor, id int64, in Dec
 					}
 				}
 			} else if t.BranchID != 0 {
-				storeNote = &storeNoteJob{BranchID: t.BranchID, Text: storeRemovedText(t, in.Rule, rules.AppealDays)}
+				storeNote = &storeNoteJob{BranchID: t.BranchID, Text: storeRemovedText(t, in, rules.AppealDays) + stopped}
 				if err := enqueue(ctx, tx, "community_store_note", storeNote); err != nil {
 					return err
 				}
@@ -1320,7 +1380,8 @@ func (a *App) DecideCase(ctx context.Context, actor AdminActor, id int64, in Dec
 			return err
 		}
 		return adminAudit(ctx, tx, actor, "community.decide", "moderation_case", id,
-			map[string]any{"decision": in.Decision, "rule": in.Rule, "kind": kind, "target": target, "mute_days": in.MuteDays, "pause_days": in.PauseDays})
+			map[string]any{"decision": in.Decision, "rule": in.Rule, "kind": kind, "target": target, "mute_days": in.MuteDays, "pause_days": in.PauseDays,
+				"copied": in.Copied, "at_secs": in.AtSecs})
 	})
 	return err
 }
@@ -1349,6 +1410,9 @@ type actionIn struct {
 	Targets    []map[string]any
 	Note       string
 	By         int64
+	// AtSecs and Copied: of a post with a video (DecideIn)
+	AtSecs *int
+	Copied bool
 }
 
 func (a *App) recordAction(ctx context.Context, tx pgx.Tx, in actionIn) (int64, error) {
@@ -1359,6 +1423,9 @@ func (a *App) recordAction(ctx context.Context, tx pgx.Tx, in actionIn) (int64, 
 		tk, tid, excerpt = in.Target.Kind, in.Target.ID, cutText(strings.Join(strings.Fields(in.Target.Body), " "), 60)
 		if in.Target.Kind == "group" && in.Target.Own {
 			excerpt = cutText(strings.SplitN(in.Target.Body, "\n", 2)[0], 60) // its name
+		}
+		if excerpt == "" && len(in.Target.Media) > 0 && in.Target.Media[0].T == "video" {
+			excerpt = videoExcerpt("", float64(in.Target.Media[0].Secs))
 		}
 		if in.Target.CustomerID != 0 {
 			customerID = in.Target.CustomerID
@@ -1373,10 +1440,10 @@ func (a *App) recordAction(ctx context.Context, tx pgx.Tx, in actionIn) (int64, 
 	tj, _ := json.Marshal(targets)
 	var id int64
 	err := tx.QueryRow(ctx, `INSERT INTO moderation_actions (case_id, kind, customer_id, branch_id, brand_id, target_kind, target_id, excerpt,
-			rule, auto, until, days, removed, targets, note, by_admin)
-		VALUES (nullif($1,0),$2,nullif($3,0),nullif($4,0),nullif($5,0),$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,nullif($16,0)) RETURNING id`,
+			rule, auto, until, days, removed, targets, note, by_admin, at_secs, copied)
+		VALUES (nullif($1,0),$2,nullif($3,0),nullif($4,0),nullif($5,0),$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,nullif($16,0),$17,$18) RETURNING id`,
 		in.CaseID, in.Kind, customerID, branchID, brandID, tk, tid, excerpt, in.Rule, in.Auto, in.Until, in.Days, in.Removed, tj,
-		cutText(in.Note, 1000), in.By).Scan(&id)
+		cutText(in.Note, 1000), in.By, in.AtSecs, in.Copied).Scan(&id)
 	return id, err
 }
 
@@ -1545,6 +1612,12 @@ func (a *App) CleanupCustomer(ctx context.Context, actor AdminActor, customerID 
 				}
 			}
 		}
+		// one whose video is on its way never was out: it goes, its video too
+		if _, err := tx.Exec(ctx, `WITH gone AS (UPDATE posts SET status='removed', gone_at=now() WHERE customer_id=$1 AND status='preparing' RETURNING media)
+			UPDATE videos SET state='failed', error='cancelled', touched_at=now() WHERE state NOT IN ('ready', 'failed')
+				AND id IN (SELECT `+postVideoID+` FROM gone)`, customerID); err != nil {
+			return err
+		}
 		n = len(targets)
 		act, err := a.recordAction(ctx, tx, actionIn{Kind: "cleanup", CustomerID: customerID, Rule: in.Rule, Days: in.Days, Removed: n,
 			Targets: targets, Note: strings.TrimSpace(in.Note), By: actor.ID})
@@ -1582,7 +1655,8 @@ func (a *App) runStoreNote(ctx context.Context, j storeNoteJob) error {
 	return a.sendPlatformNote(ctx, j.BranchID, j.Text)
 }
 
-func storeRemovedText(t *modTarget, rule, appealDays int) string {
+func storeRemovedText(t *modTarget, in DecideIn, appealDays int) string {
+	rule := in.Rule
 	what, where := "动态", "店铺动态"
 	switch t.Kind {
 	case "comment":
@@ -1595,8 +1669,15 @@ func storeRemovedText(t *modTarget, rule, appealDays int) string {
 	case "job", "deal":
 		what, where = hireTargetText(t)
 	}
-	return fmt.Sprintf("你的一条%s被平台删除了：“%s”。原因：违反社区规范第 %d 条。觉得处理错了，可以在 %d 天内到“%s”里点“申诉”。",
-		what, cutText(strings.Join(strings.Fields(t.Body), " "), 40), rule, appealDays, where)
+	why := fmt.Sprintf("违反社区规范第 %d 条", rule)
+	if in.Copied {
+		why = "视频被认定不是自己拍的"
+	}
+	if in.AtSecs != nil {
+		why += fmt.Sprintf("（视频第 %s）", videoClock(float64(*in.AtSecs)))
+	}
+	return fmt.Sprintf("你的一条%s被平台删除了：“%s”。原因：%s。觉得处理错了，可以在 %d 天内到“%s”里点“申诉”。",
+		what, cutText(strings.Join(strings.Fields(t.Body), " "), 40), why, appealDays, where)
 }
 
 // noticeAction tells a customer what was done and how to appeal (§11.4).
@@ -1605,8 +1686,10 @@ func (a *App) noticeAction(ctx context.Context, tx pgx.Tx, rules CommunityRules,
 	var customerID *int64
 	var rule, days, removed int
 	var until *time.Time
-	if err := tx.QueryRow(ctx, `SELECT kind, customer_id, excerpt, target_kind, rule, days, removed, until, note FROM moderation_actions WHERE id=$1`, actionID).
-		Scan(&kind, &customerID, &excerpt, &target, &rule, &days, &removed, &until, &why); err != nil {
+	var at *int
+	var copied bool
+	if err := tx.QueryRow(ctx, `SELECT kind, customer_id, excerpt, target_kind, rule, days, removed, until, note, at_secs, copied FROM moderation_actions WHERE id=$1`, actionID).
+		Scan(&kind, &customerID, &excerpt, &target, &rule, &days, &removed, &until, &why, &at, &copied); err != nil {
 		return err
 	}
 	if customerID == nil {
@@ -1652,6 +1735,17 @@ func (a *App) noticeAction(ctx context.Context, tx pgx.Tx, rules CommunityRules,
 		m.Title, m.TitleEn = "你的群已被平台解散", "The platform closed your group"
 		m.Body = fmt.Sprintf("群“%s”违反社区规范第 %d 条。可以在 %d 天内申诉。", excerpt, rule, rules.AppealDays)
 		m.BodyEn = fmt.Sprintf("“%s” breaks rule %d of the community. You can appeal within %d days.", excerpt, rule, rules.AppealDays)
+	case (kind == "remove" || kind == "severe") && copied:
+		m.Key = "community.removed.copied"
+		m.Title, m.TitleEn = "你的视频已被删除", "Your video was taken down"
+		m.Body = fmt.Sprintf("“%s” 被认定不是自己拍的。再有一次，30 天不能发视频。可以在 %d 天内申诉。", excerpt, rules.AppealDays)
+		m.BodyEn = fmt.Sprintf("“%s” was found not to be your own. Once more, and you post no videos for 30 days. You can appeal within %d days.", excerpt, rules.AppealDays)
+	case (kind == "remove" || kind == "severe") && at != nil:
+		m.Key = "community.removed.video"
+		args["at"] = videoClock(float64(*at))
+		m.Title, m.TitleEn = "你的视频已被删除", "Your video was taken down"
+		m.Body = fmt.Sprintf("“%s” 第 %s 处违反社区规范第 %d 条。可以在 %d 天内申诉。", excerpt, args["at"], rule, rules.AppealDays)
+		m.BodyEn = fmt.Sprintf("“%s” breaks rule %d of the community at %s. You can appeal within %d days.", excerpt, rule, args["at"], rules.AppealDays)
 	case kind == "remove" || kind == "severe":
 		m.Key = "community.removed." + target
 		m.Title, m.TitleEn = "你的内容已被删除", "Something you wrote was taken down"
@@ -1791,18 +1885,22 @@ func (a *App) tellReporters(ctx context.Context, tx pgx.Tx, kind string, id int6
 
 // ModAction is a decision as its writer, or the platform, sees it.
 type ModAction struct {
-	ID          int64      `json:"id"`
-	Kind        string     `json:"kind"`
-	Target      string     `json:"target_kind"`
-	TargetID    int64      `json:"target_id"`
-	Excerpt     string     `json:"excerpt"`
-	Rule        int        `json:"rule"`
-	Auto        bool       `json:"auto"`
-	Until       *time.Time `json:"until,omitempty"`
-	Forever     bool       `json:"forever,omitempty"`
-	Days        int        `json:"days"`
-	Removed     int        `json:"removed"`
-	Note        string     `json:"note,omitempty"`
+	ID       int64      `json:"id"`
+	Kind     string     `json:"kind"`
+	Target   string     `json:"target_kind"`
+	TargetID int64      `json:"target_id"`
+	Excerpt  string     `json:"excerpt"`
+	Rule     int        `json:"rule"`
+	Auto     bool       `json:"auto"`
+	Until    *time.Time `json:"until,omitempty"`
+	Forever  bool       `json:"forever,omitempty"`
+	Days     int        `json:"days"`
+	Removed  int        `json:"removed"`
+	Note     string     `json:"note,omitempty"`
+	// AtSecs: the second of the video it is about; Copied: the video was
+	// found not to be the writer's own
+	AtSecs      *int       `json:"at_secs,omitempty"`
+	Copied      bool       `json:"copied,omitempty"`
 	At          time.Time  `json:"at"`
 	Lifted      bool       `json:"lifted,omitempty"`
 	Appeal      string     `json:"appeal"`
@@ -1816,6 +1914,8 @@ type ModAction struct {
 	CustomerID int64  `json:"customer_id,omitempty"`
 	BranchID   int64  `json:"branch_id,omitempty"`
 	Who        string `json:"who,omitempty"`
+	// CaseID is where the platform reads all of it again
+	CaseID int64 `json:"case_id,omitempty"`
 }
 
 func (a *App) modActions(ctx context.Context, where string, args ...any) ([]ModAction, error) {
@@ -1830,7 +1930,8 @@ func (a *App) modActionsBy(ctx context.Context, order, where string, args ...any
 	}
 	rows, err := a.DB.Query(ctx, `SELECT m.id, m.kind, m.target_kind, m.target_id, m.excerpt, m.rule, m.auto, m.until, m.days, m.removed, m.note,
 			m.created_at, m.lifted_at IS NOT NULL, m.appeal, m.appeal_text, m.appeal_at, m.appeal_note, coalesce(u.display_name, ''), coalesce(v.display_name, ''),
-			coalesce(m.customer_id, 0), coalesce(m.branch_id, 0), coalesce(nullif(c.nickname, ''), b.name, '')
+			coalesce(m.customer_id, 0), coalesce(m.branch_id, 0), coalesce(nullif(c.nickname, ''), b.name, ''), m.at_secs, m.copied,
+			coalesce((SELECT max(k.id) FROM moderation_cases k WHERE k.target_kind = m.target_kind AND k.target_id = m.target_id), 0)
 		FROM moderation_actions m LEFT JOIN users u ON u.id = m.by_admin LEFT JOIN users v ON v.id = m.appeal_by
 			LEFT JOIN customers c ON c.id = m.customer_id LEFT JOIN branches b ON b.id = m.branch_id
 		WHERE `+where+` ORDER BY `+order+` LIMIT 100`, args...)
@@ -1840,7 +1941,7 @@ func (a *App) modActionsBy(ctx context.Context, order, where string, args ...any
 	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (ModAction, error) {
 		var m ModAction
 		err := r.Scan(&m.ID, &m.Kind, &m.Target, &m.TargetID, &m.Excerpt, &m.Rule, &m.Auto, &m.Until, &m.Days, &m.Removed, &m.Note,
-			&m.At, &m.Lifted, &m.Appeal, &m.AppealText, &m.AppealAt, &m.AppealNote, &m.By, &m.AppealBy, &m.CustomerID, &m.BranchID, &m.Who)
+			&m.At, &m.Lifted, &m.Appeal, &m.AppealText, &m.AppealAt, &m.AppealNote, &m.By, &m.AppealBy, &m.CustomerID, &m.BranchID, &m.Who, &m.AtSecs, &m.Copied, &m.CaseID)
 		if m.Until != nil && m.Until.Year() >= 9000 {
 			m.Until, m.Forever = nil, true
 		}
@@ -1858,7 +1959,7 @@ func (a *App) modActionsBy(ctx context.Context, order, where string, args ...any
 func (a *App) MyCommunityActions(ctx context.Context, customerID int64) ([]ModAction, error) {
 	list, err := a.modActions(ctx, `m.customer_id=$1`, customerID)
 	for i := range list {
-		list[i].By, list[i].AppealBy, list[i].Who = "", "", ""
+		list[i].By, list[i].AppealBy, list[i].Who, list[i].CaseID = "", "", "", 0
 		// the platform's note is its own, but for what it decided about a hot
 		// post's reach: there it is the reason the writer was told
 		if !slices.Contains(heatActionKinds, list[i].Kind) {
@@ -1872,7 +1973,7 @@ func (a *App) MyCommunityActions(ctx context.Context, customerID int64) ([]ModAc
 func (a *App) StoreCommunityActions(ctx context.Context, branchID int64) ([]ModAction, error) {
 	list, err := a.modActions(ctx, `m.branch_id=$1`, branchID)
 	for i := range list {
-		list[i].By, list[i].AppealBy, list[i].Who = "", "", ""
+		list[i].By, list[i].AppealBy, list[i].Who, list[i].CaseID = "", "", "", 0
 		if !slices.Contains(heatActionKinds, list[i].Kind) {
 			list[i].Note = ""
 		}
@@ -2544,12 +2645,13 @@ func (a *App) PublishDuePosts(ctx context.Context) (int, error) {
 			p, err := scanDuePost(tx.QueryRow(ctx, `SELECT `+duePostCols+` FROM posts
 				WHERE (status='scheduled' AND publish_at <= now()
 						-- or its video is made and looked at (docs/PLAZA_VIDEO_DESIGN.md §6.5)
-						OR status='preparing' AND EXISTS (SELECT 1 FROM videos v WHERE v.id = (posts.media->0->>'video')::bigint AND v.state='ready'))
+						OR status='preparing' AND EXISTS (SELECT 1 FROM videos v WHERE v.id = (posts.media->0->>'video')::bigint AND v.state='ready')
+							AND (author='brand' OR NOT $2))
 					AND NOT (id = ANY($1))
 					-- a merchant that can only look for what it owes the platform
 					-- publishes when it works again (docs/PLATFORM_FEE_DESIGN.md §4.9)
 					AND fee_locked((SELECT b.merchant_id FROM branches b WHERE b.id = posts.branch_id)) IS NULL
-				ORDER BY publish_at LIMIT 1 FOR UPDATE SKIP LOCKED`, failed))
+				ORDER BY publish_at LIMIT 1 FOR UPDATE SKIP LOCKED`, failed, rules.Paused))
 			if isNoRows(err) {
 				done = true
 				return nil
@@ -2558,6 +2660,10 @@ func (a *App) PublishDuePosts(ctx context.Context) (int, error) {
 				return err
 			}
 			id = p.id
+			if p.customers {
+				_, err = a.customerPostOut(ctx, tx, rules, p.id)
+				return err
+			}
 			_, err = a.storePostOut(ctx, tx, rules, p, false)
 			return err
 		})

@@ -83,13 +83,17 @@ export interface ModAction {
   id: number; kind: string; target_kind: string; target_id: number; excerpt: string; rule: number; auto: boolean
   until?: string; forever?: boolean; days: number; removed: number; note?: string; at: string; lifted?: boolean
   appeal: string; appeal_text?: string; appeal_at?: string; appeal_note?: string; appeal_until?: string
-  by?: string; appeal_by?: string; customer_id?: number; branch_id?: number; who?: string
+  // at which second of the video, and that it was found not to be their own
+  at_secs?: number; copied?: boolean
+  by?: string; appeal_by?: string; customer_id?: number; branch_id?: number; who?: string; case_id?: number
 }
 
 export const POST_TEXT_MAX = 1000
 export const COMMENT_MAX = 300
 export const POST_IMAGES_MAX = 9
 export const REPORT_REASONS = ['illegal', 'sexual', 'violence', 'harass', 'privacy', 'scam', 'fake', 'spam', 'minor', 'other'] as const
+// more of them for pictures and a video (docs/PLAZA_VIDEO_DESIGN.md §10.4)
+export const MEDIA_REASONS = ['copied', 'filmed'] as const
 export const TEMPLATES = ['new', 'special', 'event', 'closed', 'soldout', ''] as const
 
 // ---- customers ----
@@ -261,6 +265,7 @@ extend({
   'fd.r.illegal': ['违法', 'Illegal'], 'fd.r.sexual': ['色情', 'Sexual'], 'fd.r.violence': ['暴力或人身安全', 'Violence or safety'],
   'fd.r.harass': ['骚扰或人身攻击', 'Harassment or insults'], 'fd.r.privacy': ['泄露个人信息', 'Personal details'],
   'fd.r.scam': ['诈骗或导流', 'Scam or contacts'], 'fd.r.fake': ['虚假晒单', 'Fake review'], 'fd.r.spam': ['广告刷屏', 'Spam'],
+  'fd.r.copied': ['不是 TA 自己拍的', 'Not their own work'], 'fd.r.filmed': ['拍到我了，我没同意', 'I am in it and did not agree'],
   'fd.r.minor': ['涉及未成年人', 'About a child'], 'fd.r.other': ['其他', 'Other'],
   'fd.report_note': ['补充说明（可不填）', 'Anything to add (optional)'],
   'fd.report_send': ['提交举报', 'Report'],
@@ -303,6 +308,7 @@ extend({
   'fd.a.mute': ['禁言', 'Muted'], 'fd.a.cleanup': ['清理发言', 'Cleaned up'],
   // a person stopped from posting jobs (docs/OPEN_HIRING_DESIGN.md §7.3); ordering goes on
   'fd.a.hire_off_customer': ['停用招聘', 'Stopped from posting jobs'],
+  'fd.a_copied': ['不是自己拍的视频', 'A video not your own'], 'fd.a_at': ['视频 {at} 处', 'At {at} of the video'],
   'fd.a_rule': ['违反社区规范第 {rule} 条', 'Rule {rule} of the community'],
   'fd.a_auto': ['系统发现', 'Found by the system'],
   'fd.a_until': ['到 {day}', 'Until {day}'], 'fd.a_forever': ['永久', 'For good'],

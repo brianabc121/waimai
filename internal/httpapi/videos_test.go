@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"testing"
+	"time"
 
 	"github.com/brianabc121/waimai/internal/storage"
 )
@@ -70,11 +71,12 @@ func TestStoreVideoOverHTTP(t *testing.T) {
 	owner.want(200, "", "DELETE", one, nil)
 
 	// one that is ready is read by anybody, from the store
+	object := fmt.Sprintf("%032x", time.Now().UnixNano())
 	if _, err := a.DB.Exec(t.Context(), `INSERT INTO uploads (token, kind, bucket, key, mime, size, actor_type, direct, state)
-		VALUES ('00112233445566778899aabbccddeeff', 'video', 'public', 'v/00112233445566778899aabbccddeeff.mp4', 'video/mp4', 10, 'system', true, 'ready')`); err != nil {
+		VALUES ($1, 'video', 'public', 'v/' || $1 || '.mp4', 'video/mp4', 10, 'system', true, 'ready')`, object); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := a.DB.Exec(t.Context(), `UPDATE videos SET state='ready', error='', object='00112233445566778899aabbccddeeff', width=1280, height=720 WHERE id=$1`, int64(v["id"].(float64))); err != nil {
+	if _, err := a.DB.Exec(t.Context(), `UPDATE videos SET state='ready', error='', object=$2, width=1280, height=720 WHERE id=$1`, int64(v["id"].(float64)), object); err != nil {
 		t.Fatal(err)
 	}
 	url, _ := owner.want(200, "", "GET", one, nil)["url"].(string)
@@ -87,7 +89,7 @@ func TestStoreVideoOverHTTP(t *testing.T) {
 		t.Fatal(err)
 	}
 	res.Body.Close()
-	if res.StatusCode != http.StatusFound || res.Header.Get("Location") == "" || res.Header.Get("Cache-Control") != "public, max-age=86400" {
+	if res.StatusCode != http.StatusFound || res.Header.Get("Location") == "" || res.Header.Get("Cache-Control") != "private, max-age=300" {
 		t.Fatalf("read: %d %v", res.StatusCode, res.Header)
 	}
 	newClient(t).want(404, "VIDEO_NOT_FOUND", "GET", "/videos/00000000000000000000000000000000", nil)
@@ -130,4 +132,48 @@ func (c *client) putRaw(path string, body []byte) int {
 	}
 	res.Body.Close()
 	return res.StatusCode
+}
+
+// A customer's over HTTP: their own alone, and the platform looks at a post
+// by its link.
+func TestCustomerVideoOverHTTP(t *testing.T) {
+	f := newFixture(t)
+	m := storage.NewMem()
+	a.UseObjects(m)
+	t.Cleanup(func() { a.UseObjects(nil); m.Close() })
+	ann, bob := verifiedCustomer(t), verifiedCustomer(t)
+	const base = "/customer/videos"
+	in := map[string]any{"route": "local", "start": 0, "end": 40, "parts": 1, "source": map[string]any{"name": "clip.mov", "size": 9 << 20, "secs": 40,
+		"w": 1080, "h": 1920, "codec": "hevc", "print": "99112233445566778899"}}
+	newClient(t).want(403, "PHONE_NOT_VERIFIED", "GET", base, nil)
+	newClient(t).want(403, "PHONE_NOT_VERIFIED", "POST", base, in)
+	ann.want(403, "COMMUNITY_GATE", "POST", base, in)
+	ann.want(200, "", "POST", "/customer/community/join", map[string]any{"age_ok": true, "rules_ok": true})
+	if room := ann.want(200, "", "GET", base+"?plaza_id=x", nil); room["on"] != true || room["day"].(float64) != 1 || room["first"].(float64) != 3 {
+		t.Fatalf("what a new customer may send: %v", room)
+	}
+	v := ann.want(200, "", "POST", base, in)
+	one := fmt.Sprintf("%s/%.0f", base, v["id"])
+	for _, r := range [][2]string{{"GET", one}, {"DELETE", one}, {"POST", one + "/parts"}, {"POST", one + "/parts/1/done"}, {"POST", one + "/finish"}, {"POST", one + "/raw"}} {
+		newClient(t).want(403, "PHONE_NOT_VERIFIED", r[0], r[1], map[string]any{})
+		bob.want(404, "VIDEO_NOT_FOUND", r[0], r[1], map[string]any{"parts": []map[string]any{{"n": 1, "size": 64}}})
+	}
+	if st := ann.putRaw(one+"/parts/1", bytes.Repeat([]byte("a"), 64)); st != 200 {
+		t.Fatalf("a piece through the server: %d", st)
+	}
+	if v := ann.want(200, "", "POST", one+"/finish", map[string]any{}); v["state"] != "joining" {
+		t.Fatalf("handed over: %v", v)
+	}
+	ann.want(200, "", "DELETE", one, nil)
+
+	// a post of the store's, by its link
+	owner, admin := login(t, f.owner), adminClient(t)
+	ids := owner.want(200, "", "POST", fmt.Sprintf("/merchant/branches/%d/posts", f.branchID), map[string]any{"body": "看一下这条"})["ids"].([]any)
+	link := map[string]any{"link": fmt.Sprintf("https://example.test/p/%.0f", ids[0])}
+	owner.want(401, "UNAUTHENTICATED", "POST", "/admin/community/cases", link)
+	c := admin.want(200, "", "POST", "/admin/community/cases", link)
+	if d := admin.want(200, "", "GET", fmt.Sprintf("/admin/community/cases/%.0f", c["id"]), nil); d["priority"].(float64) != 1 {
+		t.Fatalf("its case: %v", d)
+	}
+	admin.want(422, "VALIDATION", "POST", "/admin/community/cases", map[string]any{"link": "nothing"})
 }

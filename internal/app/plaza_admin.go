@@ -73,9 +73,12 @@ type AdminPlazaCountry struct {
 	AgeMin      int    `json:"age_min"`
 	PhonePrefix string `json:"phone_prefix"`
 	// the reach of its cities and how close two are to merge by themselves (docs/PLAZA_RADIUS_DESIGN.md §11)
-	RadiusKm  int        `json:"radius_km"`
-	MergeKm   int        `json:"merge_km"`
-	UpdatedAt *time.Time `json:"updated_at,omitempty"`
+	RadiusKm int `json:"radius_km"`
+	MergeKm  int `json:"merge_km"`
+	// whether customers and stores may post videos there (docs/PLAZA_VIDEO_DESIGN.md §11)
+	CustomerVideo bool       `json:"customer_video"`
+	StoreVideo    bool       `json:"store_video"`
+	UpdatedAt     *time.Time `json:"updated_at,omitempty"`
 }
 
 // AdminPlazaPause is a store kept out of the plaza for now (§11.4).
@@ -128,7 +131,7 @@ func (a *App) AdminPlazas(ctx context.Context) (*AdminPlazaList, error) {
 		var x AdminPlaza
 		var lat, lng *float64
 		if err := rows.Scan(&p.ID, &p.Country, &p.Name, &names, &p.Open, &p.state, &p.StateUntil, &p.Mode, &p.AgeMin, &p.PhonePrefix, &p.Stores, &p.Slug,
-			&lat, &lng, &p.RadiusKm, &x.HeatIn, &x.Posts24, &x.StorePosts, &x.OpenCases, &x.CreatedDays, &x.CenterSet, &x.OwnRadius, &x.NoAuto); err != nil {
+			&lat, &lng, &p.RadiusKm, &x.HeatIn, &p.CustomerVideo, &p.StoreVideo, &x.Posts24, &x.StorePosts, &x.OpenCases, &x.CreatedDays, &x.CenterSet, &x.OwnRadius, &x.NoAuto); err != nil {
 			rows.Close()
 			return nil, err
 		}
@@ -187,7 +190,7 @@ func (a *App) AdminPlazas(ctx context.Context) (*AdminPlazaList, error) {
 		return nil, err
 	}
 	crows, err := a.DB.Query(ctx, `SELECT x.code, coalesce(c.mode, 'open'), coalesce(c.age_min, 0), coalesce(c.phone_prefix, ''),
-			coalesce(c.radius_km, 100), coalesce(c.merge_km, `+fmt.Sprint(plazaMergeKm)+`), c.updated_at
+			coalesce(c.radius_km, 100), coalesce(c.merge_km, `+fmt.Sprint(plazaMergeKm)+`), coalesce(c.customer_video, true), coalesce(c.store_video, true), c.updated_at
 		FROM (SELECT DISTINCT country_code AS code FROM plazas UNION SELECT country_code FROM plaza_countries) x
 		LEFT JOIN plaza_countries c ON c.country_code = x.code ORDER BY x.code`)
 	if err != nil {
@@ -195,7 +198,7 @@ func (a *App) AdminPlazas(ctx context.Context) (*AdminPlazaList, error) {
 	}
 	out.Countries, err = pgx.CollectRows(crows, func(r pgx.CollectableRow) (AdminPlazaCountry, error) {
 		var c AdminPlazaCountry
-		return c, r.Scan(&c.Code, &c.Mode, &c.AgeMin, &c.PhonePrefix, &c.RadiusKm, &c.MergeKm, &c.UpdatedAt)
+		return c, r.Scan(&c.Code, &c.Mode, &c.AgeMin, &c.PhonePrefix, &c.RadiusKm, &c.MergeKm, &c.CustomerVideo, &c.StoreVideo, &c.UpdatedAt)
 	})
 	if err != nil {
 		return nil, err
@@ -433,6 +436,10 @@ type PlazaCountryIn struct {
 	// themselves (0–100 km, 0: never), docs/PLAZA_RADIUS_DESIGN.md §11; nil keeps them
 	RadiusKm *int `json:"radius_km,omitempty"`
 	MergeKm  *int `json:"merge_km,omitempty"`
+	// whether customers and stores may post videos there
+	// (docs/PLAZA_VIDEO_DESIGN.md §11); nil keeps them
+	CustomerVideo *bool `json:"customer_video,omitempty"`
+	StoreVideo    *bool `json:"store_video,omitempty"`
 }
 
 var phonePrefixRe = regexp.MustCompile(`^(\+[0-9]{1,4})?$`)
@@ -462,11 +469,13 @@ func (a *App) SavePlazaCountry(ctx context.Context, actor AdminActor, code strin
 		return ErrValidation("cities merge within 0 to 100 km")
 	}
 	return a.inTx(ctx, func(tx pgx.Tx) error {
-		if _, err := tx.Exec(ctx, `INSERT INTO plaza_countries (country_code, mode, age_min, phone_prefix, radius_km, merge_km, updated_at, updated_by)
-			VALUES ($1,$2,nullif($3,0),$4,coalesce($6::int, 100),coalesce($7::int, `+fmt.Sprint(plazaMergeKm)+`),now(),$5)
+		if _, err := tx.Exec(ctx, `INSERT INTO plaza_countries (country_code, mode, age_min, phone_prefix, radius_km, merge_km, customer_video, store_video, updated_at, updated_by)
+			VALUES ($1,$2,nullif($3,0),$4,coalesce($6::int, 100),coalesce($7::int, `+fmt.Sprint(plazaMergeKm)+`),coalesce($8::bool, true),coalesce($9::bool, true),now(),$5)
 			ON CONFLICT (country_code) DO UPDATE SET mode=EXCLUDED.mode, age_min=EXCLUDED.age_min, phone_prefix=EXCLUDED.phone_prefix,
 				radius_km=coalesce($6::int, plaza_countries.radius_km), merge_km=coalesce($7::int, plaza_countries.merge_km),
-				updated_at=now(), updated_by=EXCLUDED.updated_by`, code, in.Mode, in.AgeMin, in.PhonePrefix, actor.ID, in.RadiusKm, in.MergeKm); err != nil {
+				customer_video=coalesce($8::bool, plaza_countries.customer_video), store_video=coalesce($9::bool, plaza_countries.store_video),
+				updated_at=now(), updated_by=EXCLUDED.updated_by`, code, in.Mode, in.AgeMin, in.PhonePrefix, actor.ID, in.RadiusKm, in.MergeKm,
+			in.CustomerVideo, in.StoreVideo); err != nil {
 			return err
 		}
 		// closer cities may merge now
