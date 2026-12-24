@@ -2,6 +2,7 @@
 // the texts of the 平台下单 page and of the platform block on an order. The
 // amounts all come from the server (the quote, the order); the page only shows them.
 import { extend } from './i18n'
+import type { Order } from './types'
 
 extend({
   'po.sub': ['照平台平板抄单：价格按这个平台的平台价自动算，不套本店活动和券。', "Copy the order from the platform's tablet. Prices are the platform prices; the store's own offers and coupons don't apply."],
@@ -90,3 +91,21 @@ extend({
   'po.o.amount_pos': ['金额要大于 0', 'The amount must be more than 0'],
   'po.o.delete_ask': ['删除这笔费用“{s}”{amt}？删了不能恢复，要再记只能重新添加。', 'Delete the charge "{s}" of {amt}? It cannot be brought back, only added again.'],
 })
+
+// ---- the platform's rider (docs/PLATFORM_ORDER_CHANGES_DESIGN.md §8) ----
+// riderNow is who comes for the order: the name and, when the platform gave it, the plate.
+export function riderNow(o: Order): string {
+  const p = o.platform?.push
+  const name = p?.rider_name || p?.rider_ref || ''
+  return name && p?.rider_plate ? `${name} (${p.rider_plate})` : name
+}
+// riderWas is the rider before: name, the platform's number of them, plate.
+export function riderWas(o: Order): string {
+  const w = o.platform?.push?.rider_was
+  return w ? [w.name, w.ref, w.plate].filter(Boolean).join(' · ') : ''
+}
+export const riderWasName = (o: Order) => o.platform?.push?.rider_was?.name || o.platform?.push?.rider_was?.ref || ''
+// riderSwapOpen: the rider changed with the bag packed and waiting, and nobody at the desk said they saw it (Q15)
+export const riderSwapOpen = (o: Order) => o.fulfillment_status === 'awaiting_pickup' && !!o.platform?.push?.rider_swapped_at &&
+  !o.platform.push.rider_swap_seen_at
+

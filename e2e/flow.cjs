@@ -124,7 +124,9 @@ await cook.locator('[data-testid=store-empty]').waitFor()
 await cook.click('[data-testid=tab-done]')
 await cook.locator('[data-ready="盐酥鸡"]').waitFor()
 step('workbench: the cook saw only the fryer dish, started and finished it; the kitchen screen followed')
-await card.locator('button.ok').first().click()   // the drink is finished on the kitchen screen
+// the drink is finished on the kitchen screen: its own button, not the first one on the card,
+// which is still the fried dish's until the screen has read that the cook finished it
+await card.locator('.kline:has-text("冰柠檬茶") button.ok').first().click()
 
 // ---- workbench: 小王 packs in store, then switches to the rider identity ----
 const rider = await open({ width: 390, height: 844 })
