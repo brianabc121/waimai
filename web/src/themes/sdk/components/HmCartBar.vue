@@ -31,6 +31,8 @@ const appendTok = sh.append.tok
 // chosen it takes the customer's own out again)
 const goLabel = computed(() => sh.gorder.id ? t(count.value || !sh.gorder.mine.value ? 'ug.go.bar' : 'ug.go.bar_none') : appendTok ? t('ao.c.go') : t('checkout'))
 const soon = computed(() => sh.soon.value)
+// ordering in a store's 拼单 (SDK 1.2.4): the bar says its fee and minimum, and that it closed
+const run = sh.run
 const canOrder = computed(() => sh.canOrder.value)
 </script>
 
@@ -77,7 +79,7 @@ const canOrder = computed(() => sh.canOrder.value)
           <span v-if="deal.promo || deal.off" class="got" data-testid="cart-deal">{{ deal.off || !deal.promo ? t('sf.saved', { amt: money(deal.off, cur) }) : promoLabel(deal.promo, cur) }}</span>
         </div>
         <div class="hint">
-          <template v-if="!count">{{ t('cart_empty') }}</template>
+          <template v-if="!count">{{ run?.hint.value || t('cart_empty') }}</template>
           <span v-else-if="sh.hasUnavailable.value" class="bad">{{ t('sf.has_unavailable') }}</span>
           <template v-else-if="minimum > subtotal">{{ t('below_min', { amt: money(minimum - subtotal, cur) }) }}</template>
           <template v-else-if="nextPromo">{{ t('more_for_promo', { amt: money(nextPromo.threshold - goods, cur), name: promoLabel(nextPromo, cur) }) }}</template>
@@ -85,7 +87,7 @@ const canOrder = computed(() => sh.canOrder.value)
         </div>
       </div>
       <button v-if="count && missing.length" class="go must" data-testid="required-missing" @click="sh.toRequired()">{{ t('sf.required_pick') }}</button>
-      <button v-else class="btn primary go" :disabled="sh.blocked.value" data-testid="go-checkout-bar" @click="sh.checkout()">{{ !canOrder ? (soon ? t('sf.soon') : store.branch.paused ? t('paused') : t('closed')) : goLabel }}</button>
+      <button v-else class="btn primary go" :disabled="sh.blocked.value" data-testid="go-checkout-bar" @click="sh.checkout()">{{ !canOrder ? (soon ? t('sf.soon') : store.branch.paused ? t('paused') : run?.code && run.closed.value ? run.closed.value : t('closed')) : goLabel }}</button>
     </div>
   </div>
 </template>

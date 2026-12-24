@@ -43,6 +43,8 @@ const slug = sh.slug
 const appendTok = sh.append.tok
 const appendOrder = sh.append.order
 const gorder = sh.gorder
+// a store's 拼单 (SDK 1.2.4): the bar while ordering in one, the runs the page shows otherwise
+const run = sh.run
 const count = computed(() => sh.sums.value.count)
 const mapMode = computed(() => store.value.branch.zone_mode === 'map')
 const shopPin = computed(() => { const b = store.value.branch; return b.lat != null && b.lng != null ? { lat: b.lat, lng: b.lng, name: sn(b), country: b.country_code } : null })
@@ -91,6 +93,7 @@ onBeforeUnmount(() => barSeen?.disconnect())
 
 function exitAppend() { router.replace(`/o/${appendTok}`) }
 function exitGOrder() { router.replace(`/group-orders/${gorder.id}`) }
+function exitRun(to: string) { router.push(to) }
 
 // Choosing options goes on in the options sheet, over the dish page's place.
 function addFromDish() {
@@ -131,6 +134,16 @@ async function sendReport() {
       <span class="grow">{{ gorder.open.value ? t('ug.go.banner', { group: gorder.group.value }) : t('ug.go.banner_closed') }}</span>
       <button class="btn small" data-testid="gorder-exit" @click="exitGOrder">{{ t('ug.go.exit') }}</button>
     </div>
+    <!-- ordering in a store's 拼单: where, when, the deadline, and the way back to its page -->
+    <div v-else-if="run?.code && run.banner.value" ref="bar" class="addbanner" data-testid="run-banner">
+      <span class="grow">{{ run.banner.value.text }}</span>
+      <button class="btn small" data-testid="run-exit" @click="exitRun(run.banner.value.to)">{{ run.banner.value.back }}</button>
+    </div>
+    <!-- the store's 拼单 still taking orders: a line each at the top of the page, not kept in view -->
+    <nav v-else-if="run?.strips.value.length" class="runstrips" data-testid="run-strips">
+      <router-link v-for="x in run.strips.value" :key="x.to" :to="x.to" class="runstrip" data-testid="run-strip">
+        <span class="grow">{{ x.text }}</span><span aria-hidden="true">›</span></router-link>
+    </nav>
     <slot />
 
     <!-- the platform's own layers: what breaks in them is not the template's fault -->
@@ -222,6 +235,10 @@ async function sendReport() {
 </template>
 
 <style scoped>
+.runstrips { display: grid; grid-template-columns: minmax(0, 1fr); }
+.runstrip { display: flex; align-items: center; gap: 8px; padding: 9px 14px; background: linear-gradient(90deg, #f6e2a8, #e9c46a); color: #5a1010;
+  font-weight: 700; font-size: 14px; text-decoration: none; border-bottom: 1px solid rgba(90, 16, 16, .12); }
+.runstrip .grow { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .addbanner { position: sticky; top: 0; z-index: 20; display: flex; align-items: center; gap: 10px; padding: 10px 14px;
   background: linear-gradient(90deg, #f6e2a8, #e9c46a); color: #5a1010; font-weight: 700; font-size: 14px; }
 

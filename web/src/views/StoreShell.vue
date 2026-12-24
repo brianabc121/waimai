@@ -7,14 +7,14 @@
 // gives way to the classic one, with the same data and the same cart (§9).
 import { ownSite, checkoutPath, storePath } from '../site'
 import { canonical, pageTitle } from '../seo'
-import { computed, defineAsyncComponent, onMounted, onUnmounted, provide, reactive, ref, watch } from 'vue'
+import { computed, defineAsyncComponent, onMounted, onUnmounted, provide, reactive, ref, shallowRef, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ApiError, get } from '../api'
 import { latest } from '../retry'
 import { addLine, lineKey, linePrice, pruneNoteTags, useCart } from '../cart'
 import { cartSums } from '../cartSums'
 import { hasChoices } from '../notes'
-import { locale, menuOriginal, pick, t, sn } from '../i18n'
+import { locale, menuOriginal, money, pick, t, sn } from '../i18n'
 import { mallSpot } from '../mall'
 import { customer, customerLogout, loadCustomer, loginRoute } from '../customer'
 import { termsAt, type DeliveryTerms } from '../addresses'
@@ -35,7 +35,8 @@ import { shareUrl } from '../share'
 import './parcel/parcelBrief'
 import type { ParcelStoreInfo } from '../parcel'
 import { topLine } from './parcel/parcelPick'
-import { SHELL, active, type ShellApi, type ShellParcel, type ShellUi } from '../themes/sdk/shell'
+import { SHELL, active, type ShellApi, type ShellParcel, type ShellRun, type ShellUi } from '../themes/sdk/shell'
+import type { RunPublic, RunStrip } from '../runs'
 import type { StoreFacts } from '../themes/sdk/types'
 import { HmPage } from '../themes/sdk'
 import { CLASSIC } from '../themes/registry'
@@ -62,7 +63,13 @@ const previewTok = typeof route.query.preview === 'string' ? route.query.preview
 // the customer has in it, its service, no minimum and no required goods
 // (those are the whole order's, when its starter orders).
 const gorderId = Number(route.query.gorder) || 0
-const cart = useCart(appendTok ? `${props.slug}#add:${appendTok.slice(0, 10)}` : gorderId ? `${props.slug}#go:${gorderId}` : props.slug)
+// ?run=<code> orders in a store's 拼单 (docs/MERCHANT_GROUP_ORDER_DESIGN.md
+// SJ18): a cart of its own, its way of serving, its goods only when it
+// sells some, its fee each and its minimum instead of the area's, and its
+// time whether the store is open now or not.
+const runCode = !appendTok && !gorderId && typeof route.query.run === 'string' ? route.query.run.trim().toLowerCase().slice(0, 16) : ''
+const cart = useCart(appendTok ? `${props.slug}#add:${appendTok.slice(0, 10)}` : gorderId ? `${props.slug}#go:${gorderId}`
+  : runCode ? `${props.slug}#run:${runCode}` : props.slug)
 const gorder = { id: gorderId, group: ref(''), open: ref(false), mine: ref(false) }
 // the rest of group orders (and of groups) is fetched only here
 const gorders = () => import('../groupOrders')
@@ -81,6 +88,77 @@ if (gorderId) void gorders().then(async m => {
     })
   } catch (e) { toast(m.gorderError(e)) }
 })
+// the run, its words (runs.ts) fetched with it; the clock of its deadline
+const runs = () => import('../runs')
+const runView = ref<RunPublic | null>(null)
+const runStrips = ref<RunStrip[]>([])
+const runNow = ref(Date.now())
+let runTick = 0
+if (runCode) {
+  runTick = window.setInterval(() => { runNow.value = Date.now() }, 30000)
+  void runs().then(async m => {
+    try {
+      const v = await m.runByCode(runCode)
+      // a run of another store sells nothing here
+      if (v.slug !== props.slug) return
+      runView.value = v
+      cart.service = v.mode === 'pickup' ? 'pickup' : 'delivery'
+      onlyRun()
+    } catch (e) { toast(m.runError(e)) }
+  })
+}
+onUnmounted(() => window.clearInterval(runTick))
+const runTakes = computed(() => !!runView.value && runView.value.status === 'open' && Date.parse(runView.value.closes_at) > runNow.value)
+// a run that sells only some goods: only those are on the page
+function onlyRun() {
+  const v = runView.value, s = store.value
+  if (!v || !s || !v.items.length) return
+  const sells = new Set(v.items.map(i => i.item_id))
+  s.categories = s.categories.map(c => ({ ...c, items: c.items.filter(i => sells.has(i.id)) })).filter(c => c.items.length)
+}
+// the runs the page shows (SJ17), when ordering in none: read with the page,
+// their words fetched only when there are some
+async function loadStrips() {
+  if (runCode || gorderId || appendTok || previewTok) return
+  const list = (await get<{ runs: RunStrip[] }>(`/stores/${props.slug}/runs`).catch(() => null))?.runs ?? []
+  if (list.length) await runs()
+  runStrips.value = list
+}
+const runShell: ShellRun = {
+  code: runCode,
+  banner: computed(() => {
+    const v = runView.value
+    if (!v) return null
+    // runs.ts is loaded: runView came through it
+    const m = runMod.value
+    if (!m) return null
+    const tz = v.timezone
+    return { to: `/go/${v.code}`, back: t('rn.banner_back'),
+      text: runTakes.value ? t('rn.banner', { title: m.runTitle(v, tz), closes: whenTime(v.closes_at, tz), left: m.runLeft(v.closes_at, runNow.value) }) : t('rn.banner_closed') }
+  }),
+  strips: computed(() => {
+    const m = runMod.value
+    if (!m) return []
+    const tz = store.value?.branch.timezone
+    return runStrips.value.map(r => ({ to: `/go/${r.code}`, text: t('rn.strip', { title: m.runTitle(r, tz), closes: whenTime(r.closes_at, tz) }) }))
+  }),
+  hint: computed(() => {
+    const v = runView.value
+    if (!v || !runMod.value) return ''
+    const min = money(v.mode === 'own' ? minimum.value : v.min_order, v.currency)
+    return v.mode === 'drop' ? t('rn.bar_fee', { fee: money(v.fee, v.currency), min }) : t('rn.bar_min', { min })
+  }),
+  closed: computed(() => runMod.value ? t('rn.closed_short') : ''),
+}
+// the module, once loaded (its words are in then)
+const runMod = shallowRef<typeof import('../runs') | null>(null)
+if (runCode) void runs().then(m => { runMod.value = m })
+watch(runStrips, l => { if (l.length && !runMod.value) void runs().then(m => { runMod.value = m }) })
+// the time of day on the store's clock ("11:00")
+function whenTime(iso: string, tz?: string) {
+  try { return new Intl.DateTimeFormat(locale.value, { hour: '2-digit', minute: '2-digit', hour12: false, timeZone: tz }).format(new Date(iso)) } catch { return iso.slice(11, 16) }
+}
+
 const appendOrder = ref<Order | null>(null)
 if (appendTok) void get<Order>(`/customer/orders/${appendTok}`).then(o => {
   appendOrder.value = o
@@ -169,6 +247,8 @@ async function load() {
     // the template editor beside this page keeps the look it is changing
     if (s.preview === 'on' && liveLook) s.theme = liveLook
     store.value = s
+    onlyRun()
+    void loadStrips()
     if (s.preview === 'on') tellEditor()
     feedUnseen.value = feedIsNew(props.slug, s.feed?.latest)
     if (openItem) {
@@ -186,8 +266,9 @@ async function load() {
     rememberStore({ slug: props.slug, name: sn(s.branch), currency: s.branch.currency, country: s.branch.country_code })
     void isFavorite(props.slug).then(on => { favorite.value = on }).catch(() => null)
     void loadProfile()
-    // Fall back to a service the store actually offers.
-    if (cart.service === 'delivery' && !s.branch.delivery_enabled) cart.service = 'pickup'
+    // Fall back to a service the store actually offers (a run's is the run's).
+    if (runView.value) cart.service = runView.value.mode === 'pickup' ? 'pickup' : 'delivery'
+    else if (cart.service === 'delivery' && !s.branch.delivery_enabled) cart.service = 'pickup'
     if (cart.service === 'pickup' && !s.branch.pickup_enabled) cart.service = 'delivery'
     if (cart.zoneId && !s.zones.some(z => z.id === cart.zoneId)) cart.zoneId = null
     if (s.branch.zone_mode === 'map') await relocate()
@@ -240,7 +321,9 @@ async function checkout() {
   themeCheckout()
   if (appendTok) { router.push(`/o/${appendTok}/append`); return }
   if (gorderId) { await putGOrder(); return }
-  const to = checkoutPath(props.slug)
+  // one with an order of the run already adds to it there (SJ20)
+  if (runView.value?.my_token) { router.push(`/o/${runView.value.my_token}`); return }
+  const to = checkoutPath(props.slug) + (runCode ? `?run=${runCode}` : '')
   // Ordering needs an account; the cart is kept while the customer logs in.
   if (!(await loadCustomer())) router.push(loginRoute(to, props.slug))
   else router.push(to)
@@ -302,8 +385,9 @@ const items = computed(() => new Map((store.value?.categories ?? []).flatMap(c =
 const soon = computed(() => !!store.value?.branch.preparing && !store.value.try_mode)
 // a merchant who only hires sells nothing: its page is its card and jobs
 const hireOnly = computed(() => !!store.value?.branch.service_modes?.includes('hire'))
-const canOrder = computed(() => !!store.value && !soon.value && !store.value.branch.paused && (!!appendTok || !!gorderId || store.value.branch.open_now || store.value.slots.length > 0))
-const ahead = computed(() => canOrder.value && !store.value!.branch.open_now)
+const canOrder = computed(() => !!store.value && !soon.value && !store.value.branch.paused &&
+  (runCode ? runTakes.value : !!appendTok || !!gorderId || store.value.branch.open_now || store.value.slots.length > 0))
+const ahead = computed(() => canOrder.value && !runCode && !store.value!.branch.open_now)
 
 // 拼单 on the store's page (docs/MERCHANT_GROUP_ORDER_DESIGN.md FX1): the
 // shell's own button over whatever template, while the store takes goods
@@ -312,7 +396,7 @@ const GroupOrderForm = defineAsyncComponent(() => import('./groups/GroupOrderFor
 const goStart = reactive({ open: false, busy: false, error: '' })
 const canGroup = computed(() => {
   const s = store.value
-  return !!s && !gorderId && !appendTok && !s.preview && !s.try_mode && !hireOnly.value && !parcelOnly.value && goodsOn.value && !!s.brand?.id &&
+  return !!s && !gorderId && !appendTok && !runCode && !s.preview && !s.try_mode && !hireOnly.value && !parcelOnly.value && goodsOn.value && !!s.brand?.id &&
     !soon.value && !s.branch.paused && s.branch.open_now && (s.branch.delivery_enabled || s.branch.pickup_enabled)
 })
 const goFixed = computed(() => store.value?.brand ? { id: store.value.brand.id, name: pick(store.value.branch.name, store.value.branch.name_en),
@@ -333,7 +417,12 @@ async function startGroup(p: import('../groupOrders').GOrderIn) {
 }
 
 function orderable(it: Item) {
-  return !it.sold_out && (cart.service === 'delivery' ? it.delivery_available : it.pickup_available)
+  if (it.sold_out || !(cart.service === 'delivery' ? it.delivery_available : it.pickup_available)) return false
+  // a run that sells only some, some of them only so many (SJ7)
+  const v = runView.value
+  if (!v || !v.items.length) return true
+  const ri = v.items.find(i => i.item_id === it.id)
+  return !!ri && (ri.cap == null || ri.cap > ri.taken)
 }
 
 const zone = computed(() => store.value?.zones.find(z => z.id === cart.zoneId) ?? null)
@@ -342,11 +431,14 @@ const promos = computed(() => (store.value?.promotions ?? []).filter(p => cart.s
 const livePromos = computed(() => promos.value.filter(p => p.live_now !== false))
 // The delivery fee is known only once there is an address, so free delivery
 // is weighed with the fee of where the customer is.
-const deliveryFee = computed(() => cart.service === 'delivery' ? (mapMode.value ? terms.value?.fee : zone.value?.fee) ?? 0 : 0)
+const deliveryFee = computed(() => cart.service !== 'delivery' ? 0 : runView.value?.mode === 'drop' ? runView.value.fee
+  : (mapMode.value ? terms.value?.fee : zone.value?.fee) ?? 0)
 const sums = computed(() => cartSums({ lines: cart.lines.map(l => ({ item_id: l.item_id, unit: linePrice(l, items.value), qty: l.qty })),
   promos: livePromos.value, deliveryFee: deliveryFee.value, append: !!appendTok || !!gorderId }))
-const minimum = computed(() => cart.service === 'delivery' && store.value && !appendTok && !gorderId
-  ? Math.max(store.value.branch.min_order_amount, (mapMode.value ? terms.value?.min_order : zone.value?.min_order) ?? 0) : 0)
+// a run to one place or at the store has its own minimum (SJ35)
+const minimum = computed(() => runView.value && runView.value.mode !== 'own' ? runView.value.min_order
+  : cart.service === 'delivery' && store.value && !appendTok && !gorderId
+    ? Math.max(store.value.branch.min_order_amount, (mapMode.value ? terms.value?.min_order : zone.value?.min_order) ?? 0) : 0)
 const hasUnavailable = computed(() => cart.lines.some(l => {
   const it = items.value.get(l.item_id)
   return !it || !orderable(it) || linePrice(l, items.value) === null
@@ -401,6 +493,7 @@ const api: ShellApi = {
   slug: props.slug, channel: 'delivery', store: store as ShellApi['store'],
   append: { tok: appendTok, order: appendOrder },
   gorder,
+  run: runShell,
   cart, items, currency: cur, orderable, qtyOf, add, dec, show,
   promos, livePromos, sums, minimum, hasUnavailable, missing, blocked, canOrder, soon, ahead,
   ui, checkout, toRequired, onCategory: fn => { showCategory = fn },

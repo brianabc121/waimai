@@ -4,7 +4,7 @@
 // store, whose group order it is, the place's name (never its unit), when it
 // closes and who added what. To add goods one signs in and takes a name for
 // it; nobody comes into any group. One of it already goes to its page.
-import { computed, onMounted, ref } from 'vue'
+import { computed, defineAsyncComponent, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ApiError } from '../../api'
 import { loginRoute } from '../../customer'
@@ -12,6 +12,9 @@ import { money, mn, t } from '../../i18n'
 import { whenShort } from '../../groups'
 import { GORDER_NICK_MAX, goJoin, goLink, gorderError, gorderLine, type GoLinkView } from '../../groupOrders'
 import './own.css'
+
+// the link of a store's 拼单 (docs/MERCHANT_GROUP_ORDER_DESIGN.md SJ15): its own page
+const RunPage = defineAsyncComponent(() => import('../runs/RunPage.vue'))
 
 const props = defineProps<{ code: string }>()
 const route = useRoute(), router = useRouter()
@@ -24,6 +27,7 @@ async function load() {
   try {
     const v = await goLink(props.code)
     if (v.seat === 'in') { void router.replace(`/group-orders/${v.id}`); return }
+    if (v.seat === 'run') { view.value = v; return }
     view.value = v
     if (!nick.value) nick.value = [...(v.nick ?? '')].slice(0, GORDER_NICK_MAX).join('')
     if (v.order) document.title = `${v.order.store} · ${t('ug.go.title')}`
@@ -83,7 +87,8 @@ function goBack() { if (window.history.state?.back) router.back(); else void rou
 </script>
 
 <template>
-  <div class="phone warm ugj gol" data-testid="go-link" :data-seat="view?.seat ?? (gone ? 'gone' : '')">
+  <RunPage v-if="view?.seat === 'run' && view.run" :run="view.run" />
+  <div v-else class="phone warm ugj gol" data-testid="go-link" :data-seat="view?.seat ?? (gone ? 'gone' : '')">
     <header class="ugj-top">
       <button class="ugj-back" :aria-label="t('back')" data-testid="gol-back" @click="goBack"><svg class="rtl-flip" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 5-7 7 7 7" /></svg></button>
     </header>

@@ -215,3 +215,8 @@ func (s *Server) postponeGroupRun(c *gin.Context) {
 	out, err := s.App.PostponeGroupRun(c, bid, id, currentUser(c), in.ServeAt)
 	reply(c, out, err)
 }
+
+func (s *Server) storeRuns(c *gin.Context) {
+	out, err := s.App.StoreRuns(c, c.Param("slug"))
+	reply(c, gin.H{"runs": out}, err)
+}

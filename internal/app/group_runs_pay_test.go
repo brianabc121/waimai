@@ -171,6 +171,10 @@ func TestGroupRunPayFirst(t *testing.T) {
 	wantCode(t, err, "NOT_FOUND")
 	_, err = a.CustomerAddon(ctx, tok, uniq("k"), app.AddonInput{Items: []app.QuoteLineInput{runLine(r.tea, 1)}})
 	wantCode(t, err, "RUN_PAID")
+	// and her order's page has no 加单 (as it is read with others, loadBatches)
+	if v, err := a.OrderByToken(ctx, tok); err != nil || v.Addon == nil || v.Addon.Open || v.Addon.Why != "run_paid" {
+		t.Fatalf("her page after paying: %v %s", err, toJSON(t, v.Addon))
+	}
 
 	// Bob sends a screenshot the store does not look at before the deadline
 	b := r.place(t, run, bob, runLine(r.tea, 1))
