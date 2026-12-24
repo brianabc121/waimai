@@ -58,6 +58,10 @@ const levelNewDays = 7
 // that just opened is nothing to look into.
 const levelStoreMin = 300
 
+// levelCrowdDays: the people behind the points others brought are looked
+// at over this long (§12.6).
+const levelCrowdDays = 30
+
 // levelOKDays: after the platform's "没问题" a customer is not marked
 // again by the system for this long; a top level turned down is not asked
 // again for as long.
@@ -599,6 +603,18 @@ type LevelSuspect struct {
 	StoreName string `json:"store_name,omitempty"`
 	StoreDays int    `json:"store_days,omitempty"`
 	Share     int    `json:"share,omitempty"`
+	// CrowdNew, CrowdSame: of the times somebody liked their posts, was in
+	// a group order they started or signed in at their meetup in 30 days
+	// (CrowdTimes, by CrowdPeople people, for CrowdPts points), so many
+	// were by accounts new then (CrowdByNew), so many by the few who came
+	// most (CrowdByTop)
+	CrowdNew    bool `json:"crowd_new"`
+	CrowdSame   bool `json:"crowd_same"`
+	CrowdPts    int  `json:"crowd_pts,omitempty"`
+	CrowdTimes  int  `json:"crowd_times,omitempty"`
+	CrowdPeople int  `json:"crowd_people,omitempty"`
+	CrowdByNew  int  `json:"crowd_by_new,omitempty"`
+	CrowdByTop  int  `json:"crowd_by_top,omitempty"`
 }
 
 func (s LevelSuspect) reasons() []string {
@@ -609,15 +625,58 @@ func (s LevelSuspect) reasons() []string {
 	if s.Store {
 		out = append(out, "store")
 	}
+	if s.CrowdNew {
+		out = append(out, "crowd_new")
+	}
+	if s.CrowdSame {
+		out = append(out, "crowd_same")
+	}
 	return out
 }
 
+// levelCrowd reads who was behind the points other people brought a
+// customer since a time: how many times each of them liked a post of
+// theirs, was in a group order they started that was completed, or signed
+// in at a meetup they held; and how many of those times the account was
+// new (levelNewSQL). Most times first.
+func levelCrowd(ctx context.Context, q Querier, id int64, since, now time.Time) (times, byNew []int, err error) {
+	rows, err := q.Query(ctx, `SELECT count(*), count(*) FILTER (WHERE `+levelNewSQL("w.at", 3)+`)
+		FROM (
+			SELECT l.customer_id AS id, l.created_at AS at FROM post_likes l JOIN posts p ON p.id = l.post_id
+				WHERE p.author = 'customer' AND p.customer_id = $1 AND l.customer_id <> $1 AND l.created_at >= $2 AND l.created_at <= $4
+			UNION ALL
+			SELECT gp.customer_id, `+levelDoneAtSQL+` FROM group_carts g JOIN orders o ON o.id = g.order_id
+					JOIN group_cart_payers gp ON gp.cart_id = g.id
+				WHERE g.customer_id = $1 AND gp.customer_id <> $1 AND g.status = 'ordered' AND `+levelDoneSQL+`
+					AND `+levelDoneAtSQL+` >= $2 AND `+levelDoneAtSQL+` <= $4
+			UNION ALL
+			SELECT x.customer_id, x.arrived_at FROM meetups m JOIN meetup_people x ON x.meetup_id = m.id
+				WHERE m.host_kind = 'customer' AND m.customer_id = $1 AND m.status = 'done' AND x.customer_id <> $1
+					AND x.arrived_at >= $2 AND x.arrived_at <= $4
+		) w JOIN customers xc ON xc.id = w.id
+		GROUP BY w.id ORDER BY 1 DESC, w.id`, id, since, levelNewDays, now)
+	if err != nil {
+		return nil, nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var n, fresh int
+		if err := rows.Scan(&n, &fresh); err != nil {
+			return nil, nil, err
+		}
+		times, byNew = append(times, n), append(byNew, fresh)
+	}
+	return times, byNew, rows.Err()
+}
+
 // levelSuspect looks at a score for what the platform wants looked into:
-// points that came much faster than this customer's used to, and spending
-// that is mostly at one store that just opened.
-func levelSuspect(ctx context.Context, q Querier, r levels.Rules, facts []levelFactRow, s levels.Score, now time.Time) (LevelSuspect, error) {
+// points that came much faster than this customer's used to, spending
+// that is mostly at one store that just opened, and points other people
+// brought when those people are mostly new accounts or always the same
+// few.
+func levelSuspect(ctx context.Context, q Querier, r levels.Rules, id int64, facts []levelFactRow, s levels.Score, now time.Time) (LevelSuspect, error) {
 	var out LevelSuspect
-	week, before := now.AddDate(0, 0, -7), now.AddDate(0, 0, -97)
+	week, before, crowd := now.AddDate(0, 0, -7), now.AddDate(0, 0, -97), now.AddDate(0, 0, -levelCrowdDays)
 	prior := 0
 	stores := map[int64]int{}
 	spend := 0
@@ -633,9 +692,14 @@ func levelSuspect(ctx context.Context, q Querier, r levels.Rules, facts []levelF
 		case !f.At.Before(before):
 			prior += pts
 		}
-		if f.Kind == levels.KOrder {
+		switch f.Kind {
+		case levels.KOrder:
 			stores[f.Store] += pts
 			spend += pts
+		case levels.KLikes, levels.KGroupHost, levels.KMeetupHost:
+			if !f.At.Before(crowd) {
+				out.CrowdPts += pts
+			}
 		}
 	}
 	out.Average = float64(prior) * 7 / 90
@@ -660,6 +724,22 @@ func levelSuspect(ctx context.Context, q Querier, r levels.Rules, facts []levelF
 				out.Store, out.StoreID, out.StoreName, out.StoreDays, out.Share = true, top, name, max(days, 0), pts*100/spend
 			}
 		}
+	}
+	if r.Suspect.Crowd && out.CrowdPts >= r.Suspect.CrowdMin {
+		times, byNew, err := levelCrowd(ctx, q, id, crowd, now)
+		if err != nil {
+			return out, err
+		}
+		out.CrowdPeople = len(times)
+		for i, n := range times {
+			out.CrowdTimes += n
+			out.CrowdByNew += byNew[i]
+			if i < r.Suspect.CrowdSame {
+				out.CrowdByTop += n
+			}
+		}
+		out.CrowdNew = out.CrowdByNew*100 > r.Suspect.CrowdShare*out.CrowdTimes
+		out.CrowdSame = r.Suspect.CrowdSame > 0 && out.CrowdByTop*100 > r.Suspect.CrowdShare*out.CrowdTimes
 	}
 	return out, nil
 }
@@ -737,7 +817,7 @@ func recalcLevel(ctx context.Context, tx pgx.Tx, r levels.Rules, ver int, id int
 	if row.suspectAt != nil {
 		suspect = nil // kept as it is
 	} else if step != levelSpam && (row.suspectOK == nil || !now.Before(row.suspectOK.AddDate(0, 0, levelOKDays))) {
-		why, err := levelSuspect(ctx, tx, r, facts, score, now)
+		why, err := levelSuspect(ctx, tx, r, id, facts, score, now)
 		if err != nil {
 			return done, err
 		}

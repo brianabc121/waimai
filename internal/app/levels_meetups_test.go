@@ -2,6 +2,7 @@ package app_test
 
 import (
 	"context"
+	"slices"
 	"testing"
 	"time"
 
@@ -237,5 +238,95 @@ func TestLevelHotPost(t *testing.T) {
 	noErr(t, err)
 	if l := levelLine(t, u, levels.KHot); u.Growth != 33 || l.Void != "gamed" || l.Pts != 0 {
 		t.Fatalf("found made up: %d, by hand 33; %s", u.Growth, toJSON(t, l))
+	}
+}
+
+// §12.6, the third thing the system marks "可疑" for: the people behind the
+// points others brought (likes, those in one's group order, those signed
+// in at one's meetup) are mostly new accounts, or always the same few. It
+// is looked at once those points of 30 days reach a number (200 as it
+// comes; 20 here, a meetup's worth), and "the same few" only where the
+// platform says how many (0 as it comes: not looked at). By hand, more
+// than half each time:
+//
+//	Ann's meetup   3 a month old and 3 of today signed in: 20 points (the 3
+//	               of today are not counted, DJ7). 6 times, 3 by new
+//	               accounts: half, not more: not marked.
+//	Bob's meetup   3 a month old and 4 of today: 20 points. 7 times, 4 by
+//	               new accounts: 400 > 350: marked. Not while the number
+//	               to reach is 200.
+//	Cat's meetup   7 a month old: 20 + 4 × 2 = 28 points. 7 times, the 3
+//	               who came most 3 of them: 300 < 350: not marked.
+//	Dan's meetup   3 a month old: 20 points. 3 times, all by the same 3:
+//	               marked once the platform looks at "the same 3", not
+//	               before.
+func TestLevelSuspectCrowd(t *testing.T) {
+	need(t)
+	ctx := context.Background()
+	c := newMeetupCity(t)
+	crowd := func(n int) []int64 {
+		out := make([]int64, n)
+		for i := range out {
+			out[i] = old(t)
+		}
+		return out
+	}
+	// held with these a month old and those of today (made so once they signed in)
+	held := func(aged, fresh int) int64 {
+		host := meetupHost(t)
+		young := crowd(fresh)
+		meetupHeld(t, c, host, append(crowd(aged), young...), nil)
+		_, err := testApp.DB.Exec(ctx, `UPDATE customers SET created_at = now() WHERE id = ANY($1)`, young)
+		noErr(t, err)
+		return host
+	}
+	why := func(step string, id int64, growth int, marks ...string) *app.LevelSuspect {
+		t.Helper()
+		u := leveled(t, step, id, 1, growth)
+		if !slices.Equal(u.Suspect, marks) && !(len(u.Suspect) == 0 && len(marks) == 0) {
+			t.Fatalf("%s: marked %v, by hand %v (%s)", step, u.Suspect, marks, toJSON(t, u.SuspectWhy))
+		}
+		if u.SuspectWhy == nil {
+			return &app.LevelSuspect{}
+		}
+		return u.SuspectWhy
+	}
+	ann, bob, cat, dan := held(3, 3), held(3, 4), held(7, 0), held(3, 0)
+	all := []int64{ann, bob, cat, dan}
+
+	// as the numbers come: 200 points to reach, nobody is looked at
+	levelRunAt(t, levelClock(1), all...)
+	why("20 of 200 to reach", bob, 20)
+	why("20 of 200 to reach", dan, 20)
+
+	// 20 to reach: Bob's people are mostly new accounts
+	levelRules(t, func(r *levels.Rules) { r.Suspect.CrowdMin = 20 })
+	for _, id := range all {
+		levelTouch(t, id)
+	}
+	levelRunAt(t, levelClock(2), all...)
+	why("half are new, not more", ann, 20)
+	if w := why("4 of 7 are new", bob, 20, "crowd_new"); w.CrowdPts != 20 || w.CrowdTimes != 7 || w.CrowdPeople != 7 || w.CrowdByNew != 4 || w.CrowdSame {
+		t.Fatalf("Bob's numbers: %s", toJSON(t, w))
+	}
+	why("seven a month old", cat, 28)
+	why("the same 3, not looked at", dan, 20)
+
+	// the same 3 looked at: Dan's, not Cat's 3 of 7; Bob stays as marked
+	levelRules(t, func(r *levels.Rules) { r.Suspect.CrowdMin, r.Suspect.CrowdSame = 20, 3 })
+	for _, id := range all {
+		levelTouch(t, id)
+	}
+	levelRunAt(t, levelClock(3), all...)
+	why("half are new, 3 of 6 the same", ann, 20)
+	why("marked before", bob, 20, "crowd_new")
+	why("3 of 7 the same", cat, 28)
+	if w := why("3 of 3 the same", dan, 20, "crowd_same"); w.CrowdTimes != 3 || w.CrowdByTop != 3 || w.CrowdByNew != 0 || w.CrowdNew {
+		t.Fatalf("Dan's numbers: %s", toJSON(t, w))
+	}
+	// marked, Dan does not go up however many points come (§12.6)
+	u := levelPlus(t, dan, 100)
+	if u.Level != 1 || u.Score.Growth != 120 || u.Reach != 2 {
+		t.Fatalf("marked and 100 more: Lv%d, %d, reaches Lv%d", u.Level, u.Score.Growth, u.Reach)
 	}
 }

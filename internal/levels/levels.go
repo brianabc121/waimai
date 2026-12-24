@@ -171,6 +171,16 @@ type Suspect struct {
 	Store     bool `json:"store"`
 	StoreDays int  `json:"store_days"`
 	Share     int  `json:"share"`
+	// Crowd: looked at once the points other people brought in 30 days
+	// (likes, those in a group order one started, those signed in at
+	// one's meetup) reach CrowdMin. Each time one of those people counts
+	// is a time: more than CrowdShare% of the times are by accounts new
+	// then, or by the CrowdSame people who came most (0: the same people
+	// are not looked at)
+	Crowd      bool `json:"crowd"`
+	CrowdMin   int  `json:"crowd_min"`
+	CrowdShare int  `json:"crowd_share"`
+	CrowdSame  int  `json:"crowd_same"`
 }
 
 // Rules are the platform's numbers (§11): every one of them is set in the
@@ -260,7 +270,8 @@ func Default() Rules {
 		GroupMin: 2, LikesPer: 5,
 		DayCaps: map[string]int{Spend: 300, Review: 30, Meetup: 60, Group: 45, Plaza: 40},
 		Caps:    map[string]int{Spend: 0, Review: 3000, Meetup: 2000, Group: 2000, Plaza: 1500},
-		Suspect: Suspect{Gain: true, GainMin: 500, GainTimes: 5, Store: true, StoreDays: 30, Share: 50},
+		Suspect: Suspect{Gain: true, GainMin: 500, GainTimes: 5, Store: true, StoreDays: 30, Share: 50,
+			Crowd: true, CrowdMin: 200, CrowdShare: 50},
 	}
 }
 
@@ -375,7 +386,8 @@ func (r Rules) Check() error {
 	}
 	s := r.Suspect
 	if s.GainMin < 1 || s.GainMin > 1000000 || s.GainTimes < 1 || s.GainTimes > 100 || s.StoreDays < 1 || s.StoreDays > 365 ||
-		s.Share < 1 || s.Share > 100 {
+		s.Share < 1 || s.Share > 100 || s.CrowdMin < 1 || s.CrowdMin > 1000000 || s.CrowdShare < 1 || s.CrowdShare > 100 ||
+		s.CrowdSame < 0 || s.CrowdSame > 20 {
 		return fmt.Errorf("the numbers of 可疑 are out of range")
 	}
 	return nil

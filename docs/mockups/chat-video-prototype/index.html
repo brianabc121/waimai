@@ -1,0 +1,294 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<title>聊天视频 · 效果图</title>
+<link rel="stylesheet" href="../plaza-heat-prototype/proto.css" />
+<link rel="stylesheet" href="../plaza-heat-prototype/radius.css" />
+<link rel="stylesheet" href="../plaza-heat-prototype/heat.css" />
+<link rel="stylesheet" href="../plaza-video-prototype/video.css" />
+<link rel="stylesheet" href="cv.css" />
+</head>
+<body>
+<div id="app"></div>
+<script src="../plaza-video-prototype/scenes.js"></script>
+<script>
+// 聊天视频（docs/CHAT_VIDEO_DESIGN.md）· 效果图原型。?s=1..7 每一张图。
+// 示意：门店一品湘（菲律宾 Makati），顾客陈小姐，店员小林，骑手 Jun。名字、时间、数字都是示意。
+const ic = (d, s = 16, w = 2, fill = 'none') => `<svg viewBox="0 0 24 24" width="${s}" height="${s}" fill="${fill}" stroke="currentColor" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`
+const I = {
+  back: ic('<path d="m15 5-7 7 7 7"/>', 22, 2.4), dots: ic('<circle cx="5" cy="12" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="19" cy="12" r="1.2"/>', 20, 2.4),
+  phone: ic('<path d="M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2"/>', 18, 1.9),
+  smile: ic('<circle cx="12" cy="12" r="8.5"/><path d="M8.5 14.5a4.2 4.2 0 0 0 7 0"/><path d="M9 9.8h.01M15 9.8h.01" stroke-width="2.4"/>', 20, 1.8),
+  plus: ic('<circle cx="12" cy="12" r="9"/><path d="M12 8v8M8 12h8"/>', 21, 1.8), mic: ic('<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21"/>', 20, 1.9),
+  send: ic('<path d="M4 12 20 4l-6 16-3-7z"/>', 20, 2), tick: ic('<path d="m4 12.5 4 4 8-9"/>', 13, 2.2),
+  ticks: `<svg viewBox="0 0 20 16" width="15" height="12" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="m1.5 8.5 3 3 7-7M8.5 11.5l7-7"/></svg>`,
+  photo: ic('<rect x="3.5" y="5" width="17" height="14" rx="2.5"/><circle cx="9" cy="10.5" r="1.7"/><path d="m4 17 5-4 3.5 3 3-2.5 4.5 4"/>', 24, 1.7),
+  video: (s = 24) => ic('<rect x="3" y="6" width="12.5" height="12" rx="2.5"/><path d="m15.5 10.5 5.5-3v9l-5.5-3z"/>', s, 1.7),
+  cam: ic('<path d="M4 8h3l2-2.5h6L17 8h3v11H4z"/><circle cx="12" cy="13" r="3.5"/>', 24, 1.7), order: ic('<rect x="5" y="4" width="14" height="16" rx="2"/><path d="M9 9h6M9 13h6M9 17h3"/>', 24, 1.7),
+  pin: ic('<path d="M12 21.5s7-6.2 7-11.5a7 7 0 1 0-14 0c0 5.3 7 11.5 7 11.5z"/><circle cx="12" cy="10" r="2.6"/>', 24, 1.7), card: ic('<rect x="3.5" y="5" width="17" height="14" rx="2.5"/><path d="M3.5 10h17M7 15h4"/>', 24, 1.7),
+  sticker: ic('<path d="M20 12a8 8 0 1 1-8-8h8z"/><path d="M12 4a8 8 0 0 0 8 8"/>', 24, 1.7), loc: ic('<circle cx="12" cy="12" r="3.5"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3"/>', 24, 1.7),
+  play: (s = 18) => `<svg viewBox="0 0 24 24" width="${s}" height="${s}" fill="currentColor"><path d="M7 4.5v15l12.5-7.5z"/></svg>`,
+  pause: (s = 22) => `<svg viewBox="0 0 24 24" width="${s}" height="${s}" fill="currentColor"><rect x="6" y="5" width="4.2" height="14" rx="1"/><rect x="13.8" y="5" width="4.2" height="14" rx="1"/></svg>`,
+  save: ic('<path d="M12 4v11M7 10l5 5 5-5M5 20h14"/>', 16, 2.2), reply: ic('<path d="M9 7 4 12l5 5M4 12h11a5 5 0 0 1 5 5v1"/>', 18, 1.9),
+  flag: ic('<path d="M5 21V4M5 4h11l-2 4 2 4H5"/>', 18, 1.9), copy: ic('<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3"/>', 18, 1.9),
+  info: ic('<circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/>', 15, 2.1), wifi: ic('<path d="M3 9.5a14 14 0 0 1 18 0M6.5 13.2a8.8 8.8 0 0 1 11 0M10 16.8a3.6 3.6 0 0 1 4 0M12 20h.01"/>', 15, 2.1),
+  check: ic('<path d="m5 12.5 4.5 4.5L19 7.5"/>', 16, 3), lock: ic('<rect x="5" y="10.5" width="14" height="10" rx="2"/><path d="M8 10.5V7.5a4 4 0 0 1 8 0v3"/>', 16, 2),
+  shield: ic('<path d="M12 3 5 6v6c0 4.5 3 7.6 7 9 4-1.4 7-4.5 7-9V6z"/><path d="m9 12 2 2 4-4"/>', 16, 2), eye: ic('<path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>', 16, 2),
+  block: ic('<circle cx="12" cy="12" r="8.5"/><path d="m6 6 12 12"/>', 16, 2), full: ic('<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/>', 17, 2), chev: ic('<path d="m6 9 6 6 6-6"/>', 14, 2.6),
+  x: ic('<path d="M6 6l12 12M18 6 6 18"/>', 16, 2.4), search: ic('<circle cx="11" cy="11" r="6.5"/><path d="m20 20-4.2-4.2"/>', 15, 2),
+}
+const sb = (dark) => dark ? `<div class="sb" style="background:#000"><span>18:31</span><span>5G ▮▮▮</span></div>` : `<div class="sb"><span>18:31</span><span>5G ▮▮▮</span></div>`
+const phone = (inner, cls = '') => `<div class="phone ${cls}">${inner}<div class="homebar"><i></i></div></div>`
+const col = (ph, cap) => `<div class="col">${ph}<div class="caption">${cap}</div></div>`
+const tag = (t, g) => `<span class="tagnew${g ? ' g' : ''}">${t}</span>`
+const shotOf = (k, z = 1, x = 0, y = 0) => shot(k, z, x, y)
+// 聊天头
+const head = (name, sub, o = {}) => `<div class="chd"><span class="ic">${I.back}</span>${o.av || `<span class="bav">${name.slice(-1)}</span>`}<span class="t"><b>${name}${o.badge || ''}</b><small class="${o.typ ? 'typ' : ''}">${sub}</small></span>${o.call === false ? '' : `<span class="ic">${I.phone}</span>`}<span class="ic">${I.dots}</span></div>`
+const strip = () => `<div class="cstrip"><span class="k">#A123</span>备餐中 · 预计 19:30 送达<span class="go">查看 ›</span></div>`
+const tk = (t) => t === 'read' ? `<span class="rd">${I.ticks}</span>` : t === 'sent' ? I.tick : ''
+const cm = (text, at, o = {}) => `<div class="xm ${o.me ? 'me' : ''}"><div class="cb">${text}<span class="cmeta">${at}${o.me ? tk(o.tk) : ''}</span></div></div>`
+const box = (ph = '说点什么…') => `<div class="cbox"><span class="in">${I.smile}<span style="flex:1">${ph}</span>${I.plus}</span><span class="mic">${I.mic}</span></div>`
+// 进度圈
+const ring = (pct, label) => { const r = 27, c = 2 * Math.PI * r; return `<span class="ring"><svg class="r" viewBox="0 0 60 60"><circle cx="30" cy="30" r="${r}" fill="none" stroke="rgba(255,255,255,.25)" stroke-width="4"/><circle cx="30" cy="30" r="${r}" fill="none" stroke="#f4cf73" stroke-width="4" stroke-linecap="round" stroke-dasharray="${c * pct / 100} ${c}"/></svg><b>${label ?? pct + '%'}</b></span>` }
+// 视频气泡：me 自己发的；scene；dur；foot；extra 叠在画面上
+const vbub = (o) => `<div class="xm ${o.me ? 'me' : ''}" ${o.style ? `style="${o.style}"` : ''}><div class="vbub ${o.blur ? 'blurv' : ''}" ${o.w ? `style="width:${o.w}px"` : ''}><div class="pv ${o.tall ? 'tall' : ''}">${shotOf(...o.sc)}${o.over ?? `<span class="pl">${I.play(20)}</span><span class="vd">${o.dur}</span>`}</div>${o.acts ? `<div class="acts">${o.acts}</div>` : ''}${o.ft === false ? '' : `<div class="ft"><span class="sz">${o.size || ''}</span><span>${o.at || ''}</span>${o.me ? `<span class="rd">${tk(o.tk)}</span>` : ''}</div>`}</div></div>`
+const pill = (t, s, pct, sc) => `<div class="pillup"><div class="im">${shotOf(...sc)}</div><div class="grow"><b>${t}</b> <small>${s}</small><div class="bar2"><i class="e" style="width:${Math.min(100, pct + 14)}%"></i><i class="u" style="width:${pct}%"></i></div></div><span class="pct">${pct}%</span></div>`
+
+// ---------- 01 一张图看懂 ----------
+function board1() {
+  const pk = (up, now) => `<div class="pkts">${[...Array(12).keys()].map(i => `<i class="${i < up ? 'up lk' : i === now ? 'now' : ''}"></i>`).join('')}</div>`
+  const kinds = [
+    ['店铺聊天', '顾客 ↔ 店员', '能，30 秒、原片 25 MB<small>要配好对象存储</small>', '30 分钟'],
+    ['平台客服', '顾客、商家 ↔ 平台', '能，同上', '30 分钟'],
+    ['骑手会话', '顾客 ↔ 骑手', '能，30 秒、25 MB', '30 分钟'],
+    ['粉丝群', '群友、店员', '<span class="no">不能</span><small>只有文字、图片</small>', '30 分钟<small>先看画面再发</small>'],
+    ['自建群', '群友', '<span class="no">不能</span><small>有图片、语音</small>', '30 分钟<small>先看画面再发</small>'],
+    ['群友私聊', '顾客 ↔ 顾客', '<span class="no">不能</span><small>有照片</small>', '30 分钟<small>陌生人发的先模糊</small>'],
+    ['二手闲置', '买家 ↔ 卖家', '<span class="no">不能</span><small>有照片</small>', '30 分钟<small>陌生人发的先模糊</small>'],
+    ['求职招聘', '求职 ↔ 招人', '<span class="no">不能</span><small>只有文字</small>', '30 分钟<small>陌生人发的先模糊</small>'],
+  ]
+  return `<div class="board"><h2>01 · 一张图看懂：聊天里的视频也先在手机上统一格式，边压边传，8 种聊天都能发</h2>
+  <p class="lead">和广场同一套处理和上传。不一样的是：聊天视频只给聊天里的人看，每段到了服务器先加密再存；传完由服务器替发的人发进聊天，关了页面也会发</p>
+  <div class="flow">
+    <div class="fs"><h3><i>1</i>在聊天里选视频</h3><div class="im">${shotOf('noodle')}<span class="pl">${I.play(20)}</span><span class="vd">12:40</span></div><p>“＋”里点“视频”，相册里选或现拍。预览页能剪两头，超过 30 分钟就地选一段。</p><span class="wh">例：1080p，12 分 40 秒，<b>1.6 GB</b></span></div>
+    <div class="fs"><h3><i>2</i>手机上先统一格式</h3><div class="im" style="display:grid;place-items:center"><div style="text-align:center;line-height:1.7;font-size:13.5px;color:#5b4638"><b style="font-size:19px;color:#a02c20">720p · 30 帧 · MP4</b><br>和广场一模一样<br>进了预览页就开始压</div></div><p>一分钟约 <b>16 MB</b>。压不动的旧手机改成传原片，服务器统一格式。</p><span class="wh">1.6 GB 变成约 <b>200 MB</b></span></div>
+    <div class="fs"><h3><i>3</i>一段一段传，到了先加密</h3><div class="im">${pk(7, 7)}</div><p>压好一分钟传一分钟。每段到了服务器<b>先加密再存</b>，桶里只有密文。断了只补那一段。</p><div class="lg3"><span><i style="background:#2f7d4f"></i>已传、已加密</span><span><i style="background:#e0682d"></i>正在压</span></div></div>
+    <div class="fs"><h3><i>4</i>接好，替你发出去</h3><div class="im"><div class="mini2">${vbub({ me: true, sc: ['noodle'], dur: '12:40', size: '约 200 MB', at: '18:44', tk: 'sent' })}</div></div><p>服务器把段接起来，整条加密存好，<b>替发的人发进聊天</b>。群里的先看画面。对方传的时候看到“正在发送视频…”。</p></div>
+    <div class="fs"><h3><i>5</i>对方点开就播</h3><div class="im">${shotOf('noodle', 1.5, 10, 0)}<span class="pl">${I.play(20)}</span><span class="vd">12:40</span></div><p>能拖、能调速度、接着上次看；能保存到手机。<b>只有聊天里的人打得开</b>，不进 CDN。</p><span class="wh">默认留 90 天</span></div>
+  </div>
+  <div class="two">
+    <div class="box"><h4>8 种聊天：现在和改完<small>谁和谁聊、能不能发视频</small></h4><table class="kinds"><thead><tr><th>聊天</th><th>谁和谁</th><th>现在</th><th>改完，最长</th></tr></thead><tbody>
+      ${kinds.map(r => `<tr>${r.map(c => `<td>${c}</td>`).join('')}</tr>`).join('')}</tbody></table></div>
+    <div class="box"><h4>同一条视频，差多少<small>安卓手机录的 1080p；上传按菲律宾手机网约 9 Mbps</small></h4><table class="vs"><thead><tr><th></th><th>现在：原片整个传，服务器压</th><th>改完：先统一格式</th></tr></thead><tbody>
+      <tr><td>10 秒</td><td class="bad">传 20 MB，约 18 秒<small>服务器再压一遍</small></td><td class="good">传约 2.7 MB，约 3 秒<small>服务器只接起来</small></td></tr>
+      <tr><td>30 秒</td><td class="bad">原片约 64 MB，<b>超过 25 MB 发不出去</b><small>写着 30 秒，安卓 1080p 实际 12 秒左右就超了</small></td><td class="good">传约 8 MB，约 7 秒</td></tr>
+      <tr><td>12 分 40 秒</td><td class="bad">不能发</td><td class="good">传约 200 MB，约 3 分钟<small>和压缩同时进行；可以去别的页面</small></td></tr>
+      <tr><td>30 分钟</td><td class="bad">不能发</td><td class="good">传约 470 MB，约 7 分钟</td></tr>
+      <tr><td>断网</td><td class="bad">从头再来</td><td class="good">只补断的那一段</td></tr>
+    </tbody></table><p class="ft">主流聊天软件都放得很宽：WhatsApp、Telegram 一条最大 2 GB；LINE 5 分钟；Messenger 100 MB。都会先在手机上压一遍再传。</p></div>
+  </div></div>`
+}
+
+// ---------- 02 发 ----------
+function board2() {
+  const plusp = `<div class="plusp">${[['photo', '照片'], ['video', '视频', true], ['cam', '拍摄'], ['order', '订单'], ['pin', '位置'], ['card', '卡片'], ['sticker', '表情']].map(([k, n, on]) => `<div class="${on ? 'on' : ''}"><i>${typeof I[k] === 'function' ? I[k](24) : I[k]}</i>${n}</div>`).join('')}</div>`
+  const p1 = phone(sb() + head('一品湘', '营业中 · 通常 5 分钟内回复', { badge: '' }) + strip() + `<div class="cmsgs">
+    <span class="cday">今天</span>
+    ${cm('你好，下周六想订 20 人的包间', '18:39', { me: true, tk: 'read' })}
+    ${cm('可以的，您想要什么样的布置？', '18:40')}
+    ${cm('上次在你们店办生日会录了一段，我发给你看，照这个来', '18:41', { me: true, tk: 'read' })}
+    </div>${box()}${plusp}`)
+  const strip2 = `<div class="strip">${[['noodle'], ['street'], ['talk'], ['shop'], ['wok'], ['drink'], ['grill'], ['talk', 1.4]].map(s => `<div>${shotOf(...s)}</div>`).join('')}<span class="out" style="left:0;width:4%"></span><span class="out" style="right:0;width:9%"></span><span class="rng" style="left:4%;right:9%"></span></div><div class="ticks"><span>0:00</span><span>3:39</span><span>7:18</span><span>10:57</span><span>14:36</span></div>`
+  const p2 = phone(sb(true) + `<div class="ed"><div class="eh"><span>取消</span><b>发给 一品湘</b><span></span></div>
+    <div class="pv">${shotOf('noodle')}<span class="pl">${I.play(20)}</span></div>
+    <div class="bd2"><div class="ln"><span>发出去</span><b>12:40</b><span>00:35 到 13:15</span></div>${strip2}
+    <div class="edc"><div class="r"><span>原片</span><b>1080p · 14:36 · 1.6 GB</b></div><div class="r"><span>发出去</span><b>720p · 约 200 MB</b></div><div class="r"><span>大约多久</span><b>3 分钟左右</b></div></div>
+    <div class="edc w" style="display:flex;gap:7px">${I.wifi}<span>用的是手机流量，约 200 MB。<b style="color:#fff">连上 Wi-Fi 再传</b></span></div>
+    <div class="prog2">${I.check}<span>已经开始处理</span><div class="bar2"><i class="e" style="width:22%"></i><i class="u" style="width:9%"></i></div><span>9%</span></div></div>
+    <div class="sendbar"><div class="to"><b>拖两头可以剪掉不要的</b><br>超过 30 分钟的要选一段</div><span class="go">${I.send}</span></div></div>`)
+  const p3 = phone(sb() + head('一品湘', '营业中 · 通常 5 分钟内回复') + strip() + `<div class="cmsgs">
+    <span class="cday">今天</span>
+    ${cm('可以的，您想要什么样的布置？', '18:40')}
+    ${cm('上次在你们店办生日会录了一段，我发给你看，照这个来', '18:41', { me: true, tk: 'read' })}
+    ${vbub({ me: true, sc: ['noodle'], over: `${ring(64)}<div class="vstep"><b>上传中 64%</b> · 还要约 1 分钟<br>已传 128 MB / 约 200 MB</div>`, acts: '<span>暂停</span><span>取消</span>', ft: false })}
+    ${cm('桌布要红色的，气球不用', '18:44', { me: true, tk: 'read' })}
+    ${cm('好的，记下了', '18:44')}
+    </div>${box()}`)
+  return `<div class="board"><h2>02 · 发视频：在预览页就开始处理，按了“发送”就回到聊天，接着打字</h2>
+  <p class="lead">8 种聊天都是这一套。发的人这边，视频气泡上一圈进度，能暂停、取消；中间打的字先到对方那边，视频传完再到</p>
+  <div class="phones">${col(p1, tag('聊天') + '“＋”里点“视频”，相册里选或现拍。现在只有店铺聊天、客服、骑手会话有这个按钮，改完 8 种聊天都有')}${col(p2, tag('预览') + '能剪两头，写清楚发出去多大、多久。<b>进了这一页就开始压、开始传</b>，按“发送”时短视频往往已经传完')}${col(p3, tag('发出去以后') + '气泡上一圈进度。可以接着聊；“桌布要红色的”这句先到对方那里，视频传完再到')}</div></div>`
+}
+
+// ---------- 03 传的时候 ----------
+function board3() {
+  const p1 = phone(sb() + head('一品湘', '正在发送视频…', { typ: true }) + strip() + `<div class="cmsgs">
+    <span class="cday">今天</span>
+    ${cm('你好，下周六想订 20 人的包间', '18:39', { me: true, tk: 'read' })}
+    ${cm('可以的，您想要什么样的布置？', '18:40')}
+    ${cm('我们宴会厅上周刚布置过，我录一段给你看', '18:42')}
+    ${cm('好呀', '18:42', { me: true, tk: 'read' })}
+    </div>${box()}`)
+  const rows = [
+    ['湘', 'linear-gradient(135deg,#d0503c,#7f1d14)', '一品湘', '18:44', `<span class="up">${I.video(14)}发送中 64%</span><span>· 视频 12:40</span>`, 0, true],
+    ['官', '#1f6feb', '河马客服', '18:20', '您好，退款已经原路退回，请留意…', 0, true],
+    ['J', '#1f5e46', '骑手 Jun · #A119', '17:52', '已送到门口，放在保安那里了', 0],
+    ['群', '#b5532a', '马卡蒂吃货群', '17:40', '阿May：明天中午拼单吗', 3],
+    ['K', '#7a4a8c', 'Kiko 妈妈', '昨天', '[视频] 03:12', 0],
+    ['二', '#4f6b7a', '二手 · 婴儿推车', '昨天', '还在的，可以来看', 0],
+  ]
+  const p2 = phone(sb() + `<div class="ihd">消息<span>${I.search}</span></div><div class="ichips"><span class="on">全部</span><span>店铺</span><span>群</span><span>私聊</span><span>二手和招聘</span></div><div class="irows">
+    ${rows.map(([a, bg, n, t, l, u, sq]) => `<div class="irow"><span class="uav" style="background:${bg};${sq ? 'border-radius:10px' : ''}">${a}</span><div class="t"><div class="t1"><span>${n}</span><time>${t}</time></div><div class="t2">${l}</div></div>${u ? `<span class="bdg">${u}</span>` : ''}</div>`).join('')}
+    </div>${pill('给 一品湘 发视频', '还要约 1 分钟', 64, ['noodle'])}<nav class="tabs5" style="margin-top:auto">${['首页', '广场', '消息', '订单', '我的'].map((n, i) => `<a class="${i === 2 ? 'on' : ''}">${['🏠', '🧭', '💬', '🧾', '👤'][i]}<span>${n}</span></a>`).join('')}</nav>`)
+  const p3 = phone(sb() + head('一品湘', '营业中 · 通常 5 分钟内回复') + strip() + `<div class="cmsgs">
+    <span class="cday">今天</span>
+    ${cm('上次在你们店办生日会录了一段，我发给你看，照这个来', '18:41', { me: true, tk: 'read' })}
+    ${vbub({ me: true, w: 250, sc: ['noodle'], over: `<span class="ring x"><svg width="18" height="18" viewBox="0 0 18 18" style="position:relative"><rect x="4" y="3" width="3.5" height="12" rx="1" fill="#fff"/><rect x="10.5" y="3" width="3.5" height="12" rx="1" fill="#fff"/></svg></span><div class="vstep"><b>还没传完</b> · 已传 6 分钟，共 12 分钟<br>传好的保留到明天 18:44</div>`, acts: '<span class="w">重新选这个视频，接着传</span>', ft: false })}
+    <div class="xm me" style="margin-top:-4px"><span style="font-size:11.5px;color:#8a6d4f;padding:0 4px">不发了</span></div>
+    <div class="hint" style="margin-top:4px">${I.info}<span>浏览器关掉以后不能自己再打开相册里的视频，要你再选一次。选同一个就从第 7 分钟接着来，选错了会提醒。</span></div>
+    <div class="hint" style="background:#fff;border-style:solid;border-color:#eadfce">${I.wifi}<span><b>网络断了，等连上</b><br>不是关了页面，只是断网时，气泡上写这个，连上以后自己接着传</span></div>
+    </div>${box()}`)
+  return `<div class="board"><h2>03 · 传的时候：对方知道你在发，你可以去别的页面，关了页面也能接着传</h2>
+  <p class="lead">像 Telegram 一样，对方在顶上看到“正在发送视频…”；发的人离开聊天，底下留一个小条；24 小时内回来，重选同一个视频就从断的地方接着传</p>
+  <div class="phones">${col(p1, tag('对方那边') + '顶上“正在发送视频…”，和“正在输入”同一个位置；不推送。视频传完才出现在聊天里')}${col(p2, tag('去别的页面') + '底下一个小条，点它回到那个聊天；消息列表里这个会话写“发送中 64%”。一次传一条，再选的排队')}${col(p3, tag('关掉了再回来') + '传好的段在服务器上留 24 小时，压好没传的留在这台手机里。最多白做正在压的那一分钟')}</div></div>`
+}
+
+// ---------- 04 看 ----------
+function board4() {
+  const p1 = phone(sb() + head('一品湘', '营业中 · 通常 5 分钟内回复') + strip() + `<div class="cmsgs">
+    <span class="cday">今天</span>
+    ${cm('我们宴会厅上周刚布置过，我录一段给你看', '18:42')}
+    ${vbub({ sc: ['shop'], dur: '08:30', size: '约 135 MB', at: '18:46' })}
+    ${vbub({ sc: ['talk'], dur: '0:24', size: '', at: '18:47' })}
+    ${cm('包间在二楼，这段是门口', '18:47')}
+    ${cm('好的我看看', '18:48', { me: true, tk: 'read' })}
+    <div class="gone2">${I.video(18)}<span>视频已过期<br><small style="color:#a8968a">聊天视频保留 90 天，想留着可以保存到手机</small></span></div>
+    </div>${box()}`)
+  const p2 = phone(sb(true) + `<div class="fsp"><div class="top"><span class="ic">${I.back}</span><span class="who"><b>一品湘</b><small>今天 18:46 · 720p · 约 135 MB</small></span><span class="sv">${I.save}保存</span></div>
+    <div class="stage"><div class="v">${shotOf('shop', 1.1)}<span class="resume">接着上次看到的 03:12</span></div></div>
+    <div class="bot"><div class="sk"><u style="width:52%"></u><i style="width:37.6%"></i><em style="left:37.6%"></em></div>
+    <div class="r1">${I.pause(22)}<span>03:12 / 08:30</span><span class="sp ch">1×</span><span class="ch on">1.5×</span><span class="ch">2×</span>${I.full}</div>
+    <div style="margin-top:12px;font-size:11.5px;opacity:.65;line-height:1.6">点开就播、边下边播；拖到哪里从哪里读。只有聊天里的人打得开，不进 CDN、不留浏览器缓存</div></div></div>`)
+  const p3 = phone(sb() + head('一品湘', '营业中 · 通常 5 分钟内回复') + strip() + `<div class="cmsgs" style="justify-content:flex-start;padding-top:60px">
+    <div class="lift">${vbub({ sc: ['shop'], dur: '08:30', size: '约 135 MB', at: '18:46' })}</div>
+    <div class="lpm" style="left:20px;top:278px"><div>${I.play(17)}播放</div><div>${I.save}保存到手机<small>135 MB</small></div><div>${I.reply}回复</div><div class="r">${I.flag}举报</div></div>
+    </div>${box()}<div class="dim"></div>`)
+  const p3b = phone(sb() + head('一品湘', '营业中 · 通常 5 分钟内回复') + strip() + `<div class="cmsgs">
+    ${vbub({ sc: ['shop'], dur: '08:30', size: '约 135 MB', at: '18:46' })}
+    ${cm('包间在二楼，这段是门口', '18:47')}
+    </div>${box()}<div class="dim"></div><div class="dlg"><h4>用的是手机流量</h4><p>这条视频约 <b>135 MB</b>，从头看完要用这么多流量。要播放吗？</p><div class="ck"><i></i>今天不再问</div><div class="bt"><span class="btn">等会再看</span><span class="btn red">播放</span></div></div>`)
+  return `<div class="board"><h2>04 · 收到的视频：点开就播，能拖能倍速，能保存到手机</h2>
+  <p class="lead">气泡上写时长和大小。全屏用广场的播放器；长按能“保存到手机”。用手机流量时，超过 50 MB 的第一次点开问一句。过了保留期显示“视频已过期”</p>
+  <div class="phones four">${col(p1, tag('聊天里') + '长的写大小，短的不写。过期了只剩一行字')}${col(p2, tag('全屏播放') + '拖、1 / 1.25 / 1.5 / 2 倍速、接着上次看到的地方。右上角“保存”')}${col(p3, tag('长按') + '保存到手机：安卓和电脑直接下载；iPhone 下到“文件”，100 MB 以内能直接存到相册')}${col(p3b, tag('手机流量') + '安卓知道是不是手机流量才问；iPhone 分不出，只看气泡上的大小')}</div></div>`
+}
+
+// ---------- 05 商家后台和骑手 ----------
+function board5() {
+  const rows = [
+    ['陈', '#b5532a', '陈小姐 尾号 4567', '18:46', `<span class="up">发送中 41%</span> · 视频 08:30`, 0, true],
+    ['44', '#2f6b4f', '尾号 4433', '18:45', '请问今天还有卤肉饭吗？', 1],
+    ['M', '#7a4a8c', 'Maria 尾号 6621', '18:31', '[视频] 0:18', 1],
+    ['71', '#3b5b8c', '尾号 9171', '18:20', '你：骑手已经出发，很快送到', 0],
+    ['王', '#9a6a1c', '王先生 尾号 3080', '18:02', '发票抬头写公司名，谢谢', 0],
+    ['12', '#a8456b', '尾号 7712', '17:40', '你：不客气，欢迎下次再来～', 0],
+  ]
+  const nav = `<div class="nav"><div class="st">一品湘 Makati 店</div>${['点单', '订单列表', '客户管理'].map(t => `<a>${t}</a>`).join('')}<a>消息</a>${[['客户消息', '2', true], ['客户群'], ['骑手会话'], ['平台消息']].map(([t, n, on]) => `<a class="sub ${on ? 'on' : ''}">${t}${n ? `<span class="n">${n}</span>` : ''}</a>`).join('')}${['商品', '库存', '财务', '配送管理', '员工'].map(t => `<a>${t}</a>`).join('')}</div>`
+  const lst = `<div class="lst"><div class="hd">客户消息</div><div class="srch">搜索顾客、手机尾号、订单号</div>${rows.map(([a, bg, n, t, l, u, on]) => `<div class="row2 ${on ? 'on' : ''}"><span class="uav" style="background:${bg};width:34px;height:34px;font-size:12.5px">${a}</span><div class="t"><div class="t1"><span>${n}</span><time>${t}</time></div><div class="t2">${l}</div></div>${u ? `<span class="bdg">${u}</span>` : ''}</div>`).join('')}</div>`
+  const chat = `<div class="chat"><div class="ch"><span class="uav" style="background:#b5532a">陈</span><div style="flex:1"><b>陈小姐</b><small>尾号 4567 · 在线 · 本店 8 单</small></div></div>
+    <div class="os"><span class="k">预订</span><b>下周六 20 人包间</b><span style="margin-left:auto;color:var(--red);font-weight:700">查看 ›</span></div>
+    <div class="ms">
+      ${cm('你好，下周六想订 20 人的包间', '18:39')}
+      ${cm('可以的，您想要什么样的布置？<span class="staff">小林</span>', '18:40', { me: true, tk: 'read' })}
+      ${cm('我们宴会厅上周刚布置过，我录一段给您看<span class="staff">小林</span>', '18:42', { me: true, tk: 'read' })}
+      ${vbub({ me: true, w: 260, sc: ['shop'], over: `${ring(41)}<div class="vstep"><b>上传中 41%</b> · 还要约 2 分钟<br>已传 55 MB / 约 135 MB · 已经压完</div>`, acts: '<span>暂停</span><span>取消</span>', ft: false })}
+      ${cm('好呀，等你', '18:46')}
+    </div>
+    <div class="bx"><div class="in"><span style="flex:1">输入消息，回车发送…</span></div><div class="tools">${I.smile}${I.photo}<span class="on">${I.video(22)}</span>${I.mic}</div></div></div>`
+  const dk = `<div class="dk">${nav}${lst}${chat}<div class="toast">${I.check}<span>可以换到别的页面接单，视频会接着传，<b>传完自动发给陈小姐</b></span></div>
+    <div class="pill2" style="display:none"></div></div>`
+  const rp = phone(sb() + `<div class="rbar"><span class="ic">${I.back}</span><span class="uav" style="background:#b5532a;width:34px;height:34px">陈</span><span class="t"><b>陈小姐</b><small>#A123 · 送餐中 · 会话送达 3 小时后关闭</small></span><span class="ic">${I.phone}</span></div>
+    <div class="rstrip"><b>骑手</b>Jun · 河马骑手 App</div><div class="cmsgs">
+    ${cm('到楼下了，是 B 栋吗？', '19:21', { me: true, tk: 'read' })}
+    ${cm('对，B 栋 12 楼，门口有保安', '19:22')}
+    ${cm('保安不让上，我拍一段给你看', '19:24', { me: true, tk: 'read' })}
+    ${vbub({ me: true, sc: ['street', 1.4, -20, 0], dur: '0:24', size: '6.4 MB · 9 秒就发出去了', at: '19:24', tk: 'read' })}
+    ${cm('好的我下来拿 🙏', '19:25')}
+    </div>${box()}`)
+  return `<div class="board"><h2>05 · 商家后台和骑手：一边发视频一边接单，骑手发短视频几秒就到</h2>
+  <p class="lead">商家后台“客户消息”、平台“客服”和顾客端是同一套：电脑上压得快（第三方测 M4 笔记本每秒约 200 帧），基本只等上传。骑手 App 里录的短视频，压完只有几 MB</p>
+  <div class="dkwrap"><div>${dk}<div class="cap2">${tag('商家后台')}店员小林给陈小姐发宴会厅的视频。左边会话写“发送中 41%”，换到订单页也接着传，传完自动发</div></div><div>${rp}<div class="cap2">${tag('骑手 App')}24 秒的视频，原片 50 MB，统一以后 6.4 MB。切到导航时会不会停，要真机试</div></div></div></div>`
+}
+
+// ---------- 06 群和陌生人 ----------
+function board6() {
+  const gav = (t, bg) => `<span class="uav" style="background:${bg}">${t}</span>`
+  const p1 = phone(sb() + head('马卡蒂吃货群', '128 人', { av: `<span class="bav" style="border-radius:50%;background:#b5532a">群</span>`, call: false }) + `<div class="gnote"><b>群公告</b><span>周六晚上一起去岷伦洛夜市，自愿参加</span></div><div class="cmsgs">
+    <div class="gm2">${gav('阿', '#c98b4a')}<div><span class="nm">阿May</span>${vbub({ sc: ['street'], dur: '05:12', size: '约 83 MB', at: '18:30', style: 'max-width:none' }).replace('class="xm "', 'class="xm" style="max-width:none"')}</div></div>
+    <div class="gm2">${gav('王', '#2f7d4f')}<div><span class="nm">吃货老王</span><div class="cb">这家烤串我去过，排队很久</div></div></div>
+    <div class="gm2 me"><div>${vbub({ me: true, sc: ['grill'], over: `${ring(100, '✓')}<div class="vstep"><b>传完了，正在看画面</b><br>群里的视频要先看一遍，没问题就发出去</div>`, ft: false })}</div></div>
+    </div>${box()}`)
+  const N = [['grill'], ['grill', 1.5, 10, 0], ['street'], ['talk'], ['wok'], ['wok', 1.6, 0, 6], ['drink'], ['street', 1.5, -30, 0]]
+  const p2 = phone(sb() + head('马卡蒂吃货群', '128 人', { av: `<span class="bav" style="border-radius:50%;background:#b5532a">群</span>`, call: false }) + `<div class="gnote"><b>群公告</b><span>周六晚上一起去岷伦洛夜市，自愿参加</span></div><div class="cmsgs">
+    <div class="gm2">${gav('王', '#2f7d4f')}<div><span class="nm">吃货老王</span><div class="cb">这家烤串我去过，排队很久</div></div></div>
+    <div class="gm2 me" style="max-width:92%"><div class="nocard"><div class="h">${I.block}这个视频没发出去</div><div>03:20 前后的画面有明火很大的危险动作，不适合在群里发。群里的人看不到它。</div>
+      <div class="sh">${N.map((s, i) => `<div class="${i === 5 ? 'flag' : ''}">${shotOf(...s)}<em>${['02:40', '02:50', '03:00', '03:10', '03:20', '03:20', '03:30', '03:40'][i]}</em></div>`).join('').replace('<em>03:20</em></div><div', '<em>03:20</em></div><div')}</div>
+      <div class="a"><span>剪掉这一段再发</span><span>申诉</span><span>删掉</span></div><div class="only">只有你自己看得到</div></div></div>
+    </div>${box()}`)
+  const p3 = phone(sb() + head('二手 · 婴儿推车', 'Kiko 妈妈 · 卖家', { av: `<span class="uav" style="background:#7a4a8c">K</span>`, call: false }) + `<div class="cstrip" style="background:#fff">${shotOf('talk').replace('class="shot"', 'class="shot" style="width:40px;height:30px;border-radius:5px"')}<b style="margin-left:4px">婴儿推车 · 九成新</b><span style="color:var(--red);font-weight:800;margin-left:auto">₱2,500</span></div><div class="cmsgs">
+    <span class="cday">今天</span>
+    ${cm('你好，推车还在吗？轮子有没有问题', '18:20', { me: true, tk: 'read' })}
+    <div class="xm">${'<div class="vbub blurv" style="width:236px"><div class="pv tall">' + shotOf('talk') + '<div class="bmask"><b>对方发来一个视频（02:10）</b>你们还没聊过，所以先挡住了<i>点了才显示</i></div></div><div class="ft"><span class="sz">约 35 MB</span><span>18:22</span></div></div>'}</div>
+    <div style="display:flex;gap:8px;align-self:flex-start"><span class="btn" style="padding:4px 12px;font-size:12.5px">${I.flag.replace('width="18" height="18"', 'width="14" height="14"').replace('<svg', '<svg style="display:inline;vertical-align:-2px;margin-right:3px"')}举报</span><span class="btn" style="padding:4px 12px;font-size:12.5px">屏蔽</span></div>
+    <div class="hint">${I.shield}<span>群友私聊、二手、招聘里，对方还没回过你，你发的视频在对方那里先模糊。你回一句以后，对方以后发的就正常显示。平台不看私聊内容，被举报的那条才看。</span></div>
+    </div>${box()}`)
+  return `<div class="board"><h2>06 · 群里先看画面再发，陌生人发来的先模糊</h2>
+  <p class="lead">粉丝群、自建群一个群可能几百人，和群图片一样先看再发：每 10 秒一张画面给 AI 看。一对一不看内容，靠举报；陌生人第一次发来的先挡住，点了才显示</p>
+  <div class="phones">${col(p1, tag('群里发') + '能在群里发图片的人就能发视频。传完先看画面，没问题就发出去，一般几秒')}${col(p2, tag('没通过') + '只告诉发的人是第几分钟、为什么；群里的人看不到。能剪掉那段再发、能申诉')}${col(p3, tag('二手闲置') + '对方还没回过你：封面模糊，点了才显示，旁边就是举报和屏蔽')}</div></div>`
+}
+
+// ---------- 07 平台后台 ----------
+const SIDE = ['内容审核', '用户处罚', '客户群', '自建群', '申诉', '视频', '广场城市', '社区总览', '社区设置']
+const admin = (on, tabList, tabOn, body, save = '') => `<div class="admin"><div class="ad-side"><div class="brand">河马点餐系统<small>平台后台</small></div><div class="grp">社区</div>${SIDE.map(x => `<a class="${x === on ? 'on' : ''}">${x}${x === '内容审核' ? '<em>3</em>' : ''}</a>`).join('')}</div>
+  <div class="ad-main"><div class="ad-hd"><div class="ttl"><small>社区</small><h1>${on}</h1></div><div class="ad-tabs">${tabList.map(([t, n]) => `<span class="${t === tabOn ? 'on' : ''}">${t}${n ? `<em>${n}</em>` : ''}</span>`).join('')}</div>${save}</div><div class="ad-body">${body}</div></div></div>`
+function board7() {
+  const num = (v) => `<span class="ninp">${v}</span>`
+  const tg = (on) => `<span class="tog ${on ? 'on' : ''}"></span>`
+  const K = [
+    ['店铺聊天', '顾客、店员', true, '30', false, false],
+    ['平台客服', '顾客、商家、平台', true, '30', false, false],
+    ['骑手会话', '顾客、骑手', true, '30', false, false],
+    ['粉丝群', '能发图片的人', true, '30', true, false],
+    ['自建群', '能发图片的群友', true, '30', true, false],
+    ['群友私聊', '两个人', true, '30', false, true],
+    ['二手闲置', '买家、卖家', true, '30', false, true],
+    ['求职招聘', '两边', true, '30', false, true],
+  ]
+  const L = `<div class="stack"><div class="pcard"><h4>每种聊天 <small>改了只管以后发的</small></h4>
+    <table class="kk"><thead><tr><th>聊天</th><th>谁能发</th><th>开</th><th>最长</th><th>先看画面</th><th>陌生人先模糊</th></tr></thead><tbody>
+    ${K.map(([n, w, on, m, look, blur]) => `<tr><td><b>${n}</b></td><td style="color:#6f5a4b">${w}</td><td>${tg(on)}</td><td>${num(m)} 分钟</td><td>${tg(look)}</td><td>${tg(blur)}</td></tr>`).join('')}</tbody></table>
+    <div class="fixed">保留 ${num('90')} 天，过了显示“视频已过期”（聊天文字 180 天、图片 90 天）。被举报的按举报的保留期另算。</div></div>
+    <div class="pcard"><h4>每天能发多少 <small>按分钟算，和广场的分开</small></h4>
+    <table class="lim"><thead><tr><th>谁</th><th>每天一共</th><th>说明</th></tr></thead><tbody>
+      <tr><td>顾客</td><td>${num('60')} 分钟</td><td>注册 7 天内 ${num('30')} 分钟</td></tr>
+      <tr><td>门店<small>全店的店员加起来</small></td><td>${num('300')} 分钟</td><td></td></tr>
+      <tr><td>骑手</td><td>${num('30')} 分钟</td><td></td></tr>
+      <tr><td>平台客服</td><td>不限</td><td></td></tr></tbody></table>
+    <div class="fixed">另外：每个会话每小时最多 ${num('5')} 条；一个人同时处理 1 条、最多排 3 条；传原片每人每天 10 GB（和广场一样）。</div></div></div>`
+  const R = `<div class="stack"><div class="pcard"><h4>用了多少 <small>最近 24 小时 · 示意数据</small><span class="lnk">看 30 天</span></h4>
+    <div class="kpi"><div><b>286 <small>条</small></b>共 7.1 小时</div><div><b>6.8 <small>GB</small></b>传进服务器</div><div><b>13.2 <small>GB</small></b>播放经过服务器</div></div>
+    <div class="kpi"><div><b>98.1%</b>发出去了</div><div><b>21 秒</b>从点发送到对方收到（中间值）</div><div><b>91%</b>在手机上压的</div></div>
+    <div class="bars" style="margin-top:8px">${[['店铺聊天', 46, 132], ['骑手会话', 18, 51], ['平台客服', 6, 17], ['粉丝群、自建群', 14, 40], ['私聊、二手、招聘', 16, 46]].map(([n, w, c]) => `<div><span>${n}</span><i style="width:${w * 2}%"></i><span>${c} 条</span></div>`).join('')}</div>
+    <div class="fixed">没发出去的：会话关了 2 条、超过今天的量 1 条、群里画面没通过 1 条、视频坏了 1 条。</div></div>
+    <div class="pcard"><h4>隐私</h4><div class="privacy">${I.lock}<span><b>这一页只有数字，没有内容。</b>平台在这里看不到聊天视频的画面，也看不到谁发给谁。要看某一条，只能从被举报的那条进去，选原因、留记录。</span></div></div>
+    <div class="pcard"><h4>前提和紧急开关</h4>
+    <div class="fr"><div class="lb">对象存储<small>没配时所有聊天最多 1 分钟，存数据库</small></div><span style="color:#2f7d4f;font-weight:700">已配好 Cloudflare R2</span></div>
+    <div class="fr"><div class="lb">暂停聊天里发视频<small>已经发出的不受影响，正在传的传完先不发</small></div>${tg(false)}</div></div></div>`
+  return `<div class="board"><h2>07 · 平台后台：“社区 → 视频”多一个“聊天”标签</h2>
+  <p class="lead">每种聊天的开关、最长、先看画面、陌生人先模糊；每天的量和保留天数。所有数字都能改，图里是建议的默认值</p>
+  ${admin('视频', [['广场'], ['聊天']], '聊天', `<div class="set3">${L}${R}</div>`, '<div class="save">上次改：12-24 18:20<span class="abtn red">保存</span></div>')}</div>`
+}
+const s = Number(new URLSearchParams(location.search).get('s') || 1)
+document.getElementById('app').innerHTML = [board1, board2, board3, board4, board5, board6, board7][s - 1]()
+</script>
+</body>
+</html>
