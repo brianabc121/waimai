@@ -116,7 +116,10 @@ const statPath = (p: string) => base() + '/delivery-stats/' + p
 const period = () => ({ from: range.from, to: range.to })
 
 // ---- the address list ----
-const f = reactive({ q: '', source: '', sort: 'recent', page: 1 })
+// The last 90 days unless asked for all: that reads every delivery the store
+// ever made (docs/PERFORMANCE_DESIGN.md P9).
+const DAYS = 90
+const f = reactive({ q: '', source: '', sort: 'recent', days: DAYS, page: 1 })
 const list = reactive({ items: [] as Row[], total: 0, customers: 0, addresses: 0, loaded: false, error: '' })
 const pages = computed(() => Math.max(1, Math.ceil(list.total / SIZE)))
 // Each read takes a ticket: an answer for the filters picked before (a slow
@@ -126,12 +129,16 @@ async function loadList() {
   const mine = listTurn.next()
   try {
     const r = await get<{ items: Row[]; total: number; customers: number; addresses: number }>(
-      listPath() + qs({ q: f.q.trim(), source: f.source, sort: f.sort, page: f.page, page_size: SIZE }))
+      listPath() + qs({ q: f.q.trim(), source: f.source, sort: f.sort, days: f.days, page: f.page, page_size: SIZE }))
     if (mine()) Object.assign(list, r, { loaded: true, error: '' })
   } catch (e) { if (mine()) { list.error = errText(e); stale.list = true } }
 }
 function search() { f.page = 1; void loadList() }
 function go(p: number) { f.page = p; void loadList() }
+function allDays() { f.days = 0; search() }
+// the numbers are of the days looked at: the list says so when it is not all
+const colOrders = computed(() => f.days ? t('da.col.orders_days', { n: f.days }) : t('da.col.orders'))
+const colFirst = computed(() => f.days ? t('da.col.first_days', { n: f.days }) : t('da.col.first'))
 
 // orders at one row's address
 const ord = reactive({ row: null as Row | null, items: [] as Order[], total: 0, error: '' })
@@ -297,6 +304,9 @@ const filtered = computed(() => !!(f.q || f.source))
     <div v-if="tab === 'list'" class="ox-panel">
       <form class="ox-tools dab-filters" @submit.prevent="search">
         <label class="ox-search"><input v-model="f.q" type="search" :placeholder="t('da.search_ph')" data-testid="dab-search" /></label>
+        <select v-model.number="f.days" data-testid="dab-days" @change="search">
+          <option :value="DAYS">{{ t('da.days', { n: DAYS }) }}</option><option :value="0">{{ t('da.days_all') }}</option>
+        </select>
         <select v-model="f.source" data-testid="dab-source" @change="search">
           <option value="">{{ t('da.src.all') }}</option>
           <option value="staff">{{ t('da.src.staff') }}</option><option value="customer">{{ t('da.src.customer') }}</option>
@@ -311,8 +321,8 @@ const filtered = computed(() => !!(f.q || f.source))
         <table class="data manycols">
           <thead><tr>
             <th>{{ t('da.col.address') }}</th><th>{{ t('da.col.unit') }}</th><th>{{ t('da.col.customer') }}</th><th>{{ t('da.col.source') }}</th>
-            <th v-if="admin">{{ t('da.col.store') }}</th><th class="num">{{ t('da.col.orders') }}</th>
-            <th>{{ t('da.col.first') }}</th><th>{{ t('da.col.last') }}</th><th class="right">{{ t('ox.ops') }}</th>
+            <th v-if="admin">{{ t('da.col.store') }}</th><th class="num">{{ colOrders }}</th>
+            <th>{{ colFirst }}</th><th>{{ t('da.col.last') }}</th><th class="right">{{ t('ox.ops') }}</th>
           </tr></thead>
           <tbody>
             <tr v-for="r in list.items" :key="r.branch_id + r.cust + r.key + r.unit_key" data-testid="dab-row">
@@ -321,14 +331,15 @@ const filtered = computed(() => !!(f.q || f.source))
               <td :data-label="t('da.col.customer')">{{ r.name || '—' }}<div class="small muted nowrap">{{ r.phone }}<template v-if="r.member_no != null"> · <span class="mono dab-no">{{ String(r.member_no).padStart(6, '0') }}</span></template></div></td>
               <td :data-label="t('da.col.source')"><span v-if="r.by_staff" class="ox-tag brand">{{ t('da.src.staff') }}</span> <span v-if="r.by_customer" class="ox-tag gold">{{ t('da.src.customer') }}</span></td>
               <td v-if="admin" :data-label="t('da.col.store')">{{ r.branch_name }}<div v-if="r.merchant_name !== r.branch_name" class="small muted">{{ r.merchant_name }}</div></td>
-              <td class="num" :data-label="t('da.col.orders')"><b>{{ r.orders }}</b></td>
-              <td class="nowrap muted" :data-label="t('da.col.first')">{{ day(r.first_at) }}</td>
+              <td class="num" :data-label="colOrders"><b>{{ r.orders }}</b></td>
+              <td class="nowrap muted" :data-label="colFirst">{{ day(r.first_at) }}</td>
               <td class="nowrap" :data-label="t('da.col.last')">{{ when(r.last_at) }}</td>
               <td class="right nowrap"><span class="ox-ops acts">
                 <button class="op red" data-testid="dab-orders" @click="showOrders(r)">{{ t('da.orders') }}</button>
                 <a v-if="r.lat != null" class="op" :href="gmaps(r)" target="_blank" rel="noopener" data-testid="dab-view">{{ t('da.view') }}</a></span></td>
             </tr>
-            <tr v-if="list.loaded && !list.items.length"><td :colspan="admin ? 9 : 8" class="ox-empty dab-empty">{{ t(filtered ? 'da.no_match' : 'da.empty') }}</td></tr>
+            <tr v-if="list.loaded && !list.items.length"><td :colspan="admin ? 9 : 8" class="ox-empty dab-empty">{{ t(filtered ? 'da.no_match' : f.days ? 'da.empty_days' : 'da.empty', { n: f.days }) }}
+              <button v-if="f.days" type="button" class="btn small" data-testid="dab-all-days" @click="allDays">{{ t('da.look_all') }}</button></td></tr>
           </tbody>
         </table>
       </div>

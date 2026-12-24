@@ -546,5 +546,8 @@ func (s *Server) keyAtBackOffice(c *gin.Context, token string) {
 	if !s.feeGate(c) {
 		return
 	}
+	if writes(c) {
+		defer s.App.StaffWriting(oc.caller.User)()
+	}
 	c.Next()
 }

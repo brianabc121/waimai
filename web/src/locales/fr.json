@@ -21220,5 +21220,11 @@
  "grp.e.APPEALED":"Cette vidéo a déjà fait l'objet d'un appel : la plateforme la vérifie",
  "cv.e.NOT_MEMBER":"Vous n'êtes plus dans ce groupe : la vidéo n'a pas été envoyée.",
  "cv.e.GROUP_CANT_SPEAK":"Vous ne pouvez pas parler dans ce groupe pour le moment : la vidéo n'a pas été envoyée.",
- "cv.e.GROUP_GONE":"Ce groupe a été fermé : la vidéo n'a pas été envoyée."
+ "cv.e.GROUP_GONE":"Ce groupe a été fermé : la vidéo n'a pas été envoyée.",
+ "da.days":"{n} derniers jours",
+ "da.days_all":"Depuis le début",
+ "da.col.orders_days":"Commandes, {n} jours",
+ "da.col.first_days":"Première en {n} jours",
+ "da.empty_days":"Aucune livraison ces {n} derniers jours.",
+ "da.look_all":"Voir depuis le début"
 }

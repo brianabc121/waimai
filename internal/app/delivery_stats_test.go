@@ -3,6 +3,7 @@ package app_test
 import (
 	"context"
 	"testing"
+	"time"
 
 	"github.com/brianabc121/waimai/internal/app"
 )
@@ -124,6 +125,26 @@ func TestDeliveryStats(t *testing.T) {
 	noErr(t, err)
 	if l.Items[0].Orders != 4 {
 		t.Fatalf("by orders: %+v", l.Items)
+	}
+	// the last so many days: since the 9th everything, since the 15th the
+	// two of the 20th and 21st to one customer
+	for day, want := range map[int][3]int{9: {3, 3, 2}, 15: {1, 1, 1}} {
+		days := int(time.Since(time.Date(2026, 11, day, 0, 0, 0, 0, time.UTC)).Hours() / 24)
+		l, err = a.CustomerAddresses(ctx, app.CustomerAddressFilter{DeliveryScope: own, Days: days})
+		noErr(t, err)
+		if got := [3]int{l.Total, l.Customers, l.Addresses}; got != want {
+			t.Fatalf("since November %d: %v, want %v", day, got, want)
+		}
+	}
+	if l, err = a.CustomerAddresses(ctx, app.CustomerAddressFilter{DeliveryScope: own, Days: int(time.Since(
+		time.Date(2026, 11, 15, 0, 0, 0, 0, time.UTC)).Hours() / 24)}); err != nil || l.Items[0].Orders != 2 {
+		t.Fatalf("orders since November 15: %+v, %v", l, err)
+	}
+	// a page past the end still says how many there are
+	l, err = a.CustomerAddresses(ctx, app.CustomerAddressFilter{DeliveryScope: own, Page: app.Page{Page: 9}})
+	noErr(t, err)
+	if l.Total != 3 || l.Customers != 3 || l.Addresses != 2 || len(l.Items) != 0 {
+		t.Fatalf("past the end: %+v", l)
 	}
 	h, err := a.AddressOrders(ctx, s.branchID, nil, row.Cust, row.Key, row.UnitKey, app.Page{})
 	noErr(t, err)

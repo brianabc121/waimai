@@ -484,12 +484,16 @@ func (a *App) SwitchEntry(ctx context.Context, token, entry, password string) (*
 // tracked.
 func (a *App) Logout(ctx context.Context, token string) error {
 	th := hashToken(token)
+	defer a.forgetSession(token)
 	return a.inTx(ctx, func(tx pgx.Tx) error {
 		var userID int64
 		err := tx.QueryRow(ctx, `DELETE FROM sessions WHERE token_hash=$1 RETURNING user_id`, th).Scan(&userID)
 		if isNoRows(err) {
 			return nil
 		} else if err != nil {
+			return err
+		}
+		if err := signedOut(ctx, tx, userID); err != nil {
 			return err
 		}
 		if _, err := tx.Exec(ctx, `DELETE FROM rider_devices WHERE session_hash=$1`, th); err != nil {
@@ -517,8 +521,9 @@ func (a *App) Logout(ctx context.Context, token string) error {
 	})
 }
 
-// UserBySession re-reads the user and roles on every request, so that a role
-// change or deactivation takes effect immediately.
+// UserBySession reads the user and roles afresh, as every request that changes
+// something does, so that a role change or deactivation takes effect
+// immediately. Those that only read use UserToRead.
 func (a *App) UserBySession(ctx context.Context, token string) (*User, error) {
 	var id int64
 	var entry string

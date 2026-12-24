@@ -21220,5 +21220,11 @@
  "grp.e.APPEALED":"Video này đã được khiếu nại: nền tảng đang xem",
  "cv.e.NOT_MEMBER":"Bạn không còn trong nhóm này nên video không gửi được.",
  "cv.e.GROUP_CANT_SPEAK":"Hiện bạn không thể nói trong nhóm này nên video không gửi được.",
- "cv.e.GROUP_GONE":"Nhóm này đã giải tán nên video không gửi được."
+ "cv.e.GROUP_GONE":"Nhóm này đã giải tán nên video không gửi được.",
+ "da.days":"{n} ngày qua",
+ "da.days_all":"Toàn bộ thời gian",
+ "da.col.orders_days":"Đơn trong {n} ngày",
+ "da.col.first_days":"Đơn đầu trong {n} ngày",
+ "da.empty_days":"Không giao đơn nào trong {n} ngày qua.",
+ "da.look_all":"Xem toàn bộ thời gian"
 }

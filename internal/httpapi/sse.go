@@ -106,6 +106,10 @@ func (s *subscription) matches(ev app.Event) bool {
 type Hub struct {
 	mu   sync.Mutex
 	subs map[*subscription]struct{}
+	// heard is told of each event before the pages are, and that events may
+	// have been missed: what this process keeps of people is forgotten
+	// before a page asks again (app.HeardUsers)
+	heard func(ev app.Event, missed bool)
 	// closing ends the open streams when the server shuts down
 	closing   chan struct{}
 	closeOnce sync.Once
@@ -117,6 +121,12 @@ func NewHub() *Hub { return &Hub{subs: map[*subscription]struct{}{}, closing: ma
 // reconnect (to the next server) while the requests at work finish (review
 // 58fcf7d M38).
 func (h *Hub) Close() { h.closeOnce.Do(func() { close(h.closing) }) }
+
+func (h *Hub) tell(heard func(ev app.Event, missed bool)) {
+	h.mu.Lock()
+	h.heard = heard
+	h.mu.Unlock()
+}
 
 func (h *Hub) add(s *subscription) {
 	h.mu.Lock()
@@ -139,6 +149,9 @@ type sseData struct {
 func (h *Hub) publish(ev app.Event, all bool) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
+	if h.heard != nil {
+		h.heard(ev, all)
+	}
 	if ev.Typing != nil || ev.Chat != nil {
 		// a hint with data: "正在输入…", which a page that misses it misses
 		// for a moment; or which conversation to fetch, which the page also

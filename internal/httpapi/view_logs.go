@@ -83,12 +83,12 @@ func (s *Server) fileViewer(c *gin.Context) app.FileViewer {
 		v.CustomerID = cu.ID
 	}
 	if token := sessionToken(c); token != "" {
-		if u, err := s.App.UserBySession(c, token); err == nil && u.Entry != app.EntryAdmin {
+		if u, err := s.App.UserToRead(c, token); err == nil && u.Entry != app.EntryAdmin {
 			v.Staff = u
 		}
 	}
 	if token, _ := readCookie(c, adminCookie); token != "" {
-		if u, err := s.App.UserBySession(c, token); err == nil && u.Entry == app.EntryAdmin && u.IsPlatformAdmin {
+		if u, err := s.App.UserToRead(c, token); err == nil && u.Entry == app.EntryAdmin && u.IsPlatformAdmin {
 			v.Platform = true
 		}
 	}
