@@ -7,7 +7,8 @@
 import { ref } from 'vue'
 import { get, newKey, post, put } from './api'
 import { extend } from './i18n'
-import type { MeetupCard, MeetupIn, SavedMeetup } from './meetups'
+import type { MeetupCard, MeetupGroupPeople, MeetupIn, SavedMeetup } from './meetups'
+import type { OwnRequest } from './ownGroups'
 
 export const STORE_MEETUP_TABS = ['open', 'on', 'done', 'cancelled', 'here'] as const
 export type StoreMeetupTab = typeof STORE_MEETUP_TABS[number]
@@ -35,6 +36,13 @@ export const storeReportMeetup = (bid: number, id: number, reason: string, note:
 // the dot on the menu (HZ49): customers' meetups at the store since it last looked
 export const meetupsHereNew = ref(0)
 export const storeMeetupBadge = (bid: number) => get<{ here_new: number }>(`${S(bid)}/meetup-badge`)
+// its group, the brand's (docs/MEETUP_GROUP_DESIGN.md HZ89)
+export const setStoreMeetupGroup = (bid: number, id: number, on: boolean, how: { ask?: boolean; hours?: number } = {}) =>
+  post(`${B(bid)}/${id}/group`, { on, ...how }, { 'Idempotency-Key': newKey() })
+export const storeMeetupGroupPeople = (bid: number, id: number) => get<MeetupGroupPeople>(`${B(bid)}/${id}/group/people`)
+export const storeMeetupGroupAsks = (bid: number, id: number) => get<{ asks: OwnRequest[] }>(`${B(bid)}/${id}/group/asks`)
+export const storeDecideMeetupGroupAsk = (bid: number, id: number, rid: number, approve: boolean) =>
+  post(`${B(bid)}/${id}/group/asks/${rid}/${approve ? 'approve' : 'decline'}`, {}, { 'Idempotency-Key': newKey() })
 export const storeMeetupsSeen = (bid: number) => post(`${S(bid)}/meetup-seen`, {})
 
 extend({
@@ -90,6 +98,26 @@ extend({
   'hz.sm.f.fans_none': ['本品牌还没有粉丝群', 'The brand has no fans\' group'],
   'hz.sm.f.checkin': ['当天签到', 'Check in on the day'], 'hz.sm.f.checkin_sub': ['店里出示签到码，顾客扫一下', 'Show a code at the store for those coming to scan'],
   'hz.sm.f.checkin_coupon': ['送券要签到，签到跟着打开', 'The coupon is given at check-in, so check-in is on'],
+  // its group (docs/MEETUP_GROUP_DESIGN.md HZ89)
+  'hz.sm.f.group': ['活动群', 'Event group'],
+  'hz.sm.f.group_on': ['给这场活动开一个群', 'Open a group for this event'],
+  'hz.sm.f.group_sub': ['报名的人自动进群，想来的人也能先进群问问；店员在“客户消息”里用店铺身份回', 'Those signed up are in it, and those who want to come may join first to ask; staff answer as the store in Customer messages'],
+  'hz.sm.f.group_ask': ['进群要店里同意', 'The store lets people in'],
+  'hz.sm.f.group_note': ['活动群不算品牌的粉丝群：没有群码、进群礼和群专享券，活动结束 7 天后解散，不能留下。想长期留住顾客，就勾上面的“进店铺粉丝群”', 'An event group is none of the brand\'s fan groups: no group code, joining gift or group coupons, and it closes 7 days after the event; it cannot be kept. To keep customers for good, tick "Join the store\'s fan group" above'],
+  // its group on the manage page
+  'hz.sm.g.chat': ['去群里聊', 'Open the chat'],
+  'hz.sm.g.count': ['{signed} 人报了名在群里 · {pre} 人还没报名', '{signed} signed up in it · {pre} not yet'],
+  'hz.sm.g.ask_on': ['进群要店里同意，没报名的 {h} 小时后移出', 'The store lets people in; those not signed up go after {h} h'],
+  'hz.sm.g.ask_off': ['想来的人直接进群，没报名的 {h} 小时后移出', 'Those who want to come join straight in; those not signed up go after {h} h'],
+  'hz.sm.g.new': ['新号', 'New'], 'hz.sm.g.no_note': ['没写留言', 'No note'],
+  'hz.sm.g.pre': ['还没报名的', 'Not signed up yet'],
+  'hz.sm.g.until': ['{at} 前没报名就移出', 'Let go at {at} unless they sign up'],
+  'hz.sm.g.ask_to_off': ['改成直接进', 'Let them straight in'], 'hz.sm.g.ask_to_on': ['改成要同意', 'Ask the store first'],
+  'hz.sm.g.off': ['关掉活动群', 'Close the group'],
+  'hz.sm.g.off_ok': ['关掉以后群就解散了，群里的人都会出群。确定吗？', 'Closing it dissolves the group and everyone leaves it. Close it?'],
+  'hz.sm.g.on': ['开活动群', 'Open a group'],
+  'hz.sm.g.on_done': ['活动群开好了，报了名的人已经在群里', 'The group is open; those signed up are in it'],
+  'hz.sm.g.off_done': ['活动群已关掉', 'The group is closed'],
   'hz.sm.f.intro': ['介绍', 'About'], 'hz.sm.f.intro_ph': ['做什么、适合谁、要带什么', 'What happens, who it suits, what to bring'],
   'hz.sm.f.publish': ['发出活动', 'Publish'], 'hz.sm.f.save': ['保存', 'Save'], 'hz.sm.f.cancel': ['取消', 'Cancel'],
   'hz.sm.f.promo_ask': ['这看起来是优惠。“满减”“第二杯半价”请到“优惠活动”里发。还要发成活动吗？', 'This looks like an offer: those go in Offers. Publish it as an event anyway?'],

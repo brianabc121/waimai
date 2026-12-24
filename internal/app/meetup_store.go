@@ -78,7 +78,8 @@ func (a *App) storeMeetupIn(ctx context.Context, q Querier, branchID int64, m *m
 	if in.Weeks >= 2 {
 		return ErrValidation("a store's meetup is held again from its list, not every week")
 	}
-	in.Weeks, in.AgainOf, in.Group = 0, 0, nil
+	// its group is the brand's (HZ89): on the form as a customer's
+	in.Weeks, in.AgainOf = 0, 0
 	if in.FeeKind != "class" {
 		in.ClassID = 0
 		return nil
@@ -212,7 +213,7 @@ func (a *App) meetupExtrasOK(ctx context.Context, tx pgx.Tx, h meetupHost, brand
 	}
 	if in.FanGroup {
 		var ok bool
-		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM chat_groups WHERE brand_id=$1 AND kind='fan' AND status='active')`,
+		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM chat_groups WHERE brand_id=$1 AND kind='fan' AND status='active' AND meetup_id IS NULL)`,
 			brandID).Scan(&ok); err != nil {
 			return err
 		}
@@ -380,6 +381,7 @@ func (a *App) StoreCreateMeetup(ctx context.Context, branchID, userID int64, in 
 			return err
 		}
 		listShown := in.ListShown == nil || *in.ListShown
+		groupAsk, groupHours := in.groupSet(mr)
 		photos, _ := json.Marshal(media)
 		questions, _ := json.Marshal(in.Questions)
 		ends := in.StartsAt.Add(time.Duration(in.Minutes) * time.Minute)
@@ -388,13 +390,14 @@ func (a *App) StoreCreateMeetup(ctx context.Context, branchID, userID int64, in 
 		err = tx.QueryRow(ctx, `INSERT INTO meetups (code, host_kind, brand_id, branch_id, by_user_id, title, intro, lang, category, photos,
 				starts_at, ends_at, tz, place_kind, place_name, place_line, lat, lng, area, plaza_id, country_code, at_branch_id, at_brand_id,
 				min_people, max_people, plus_max, closes_at, approve, questions, fee_kind, fee_text, audience, list_shown, checkin, going,
-				class_id, coupon_batch_id, items, go_code, fan_group)
+				class_id, coupon_batch_id, items, go_code, fan_group, group_ask, group_hours)
 			VALUES ($1,'brand',$2,$3,nullif($4,0),$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,left($18, 80),nullif($19,0),$20,
-				nullif($21,0),nullif($22,0),$23,$24,$25,$26,$27,$28,$29,$30,$31,$32,$33,0,nullif($34,0),nullif($35,0),coalesce($36::bigint[], '{}'),$37,$38) RETURNING id`,
+				nullif($21,0),nullif($22,0),$23,$24,$25,$26,$27,$28,$29,$30,$31,$32,$33,0,nullif($34,0),nullif($35,0),coalesce($36::bigint[], '{}'),$37,$38,
+				$39,$40) RETURNING id`,
 			code, in.BrandID, branchID, userID, in.Title, in.Intro, in.Lang, in.Category, photos,
 			in.StartsAt, ends, tz, in.PlaceKind, place.name, in.PlaceLine, place.at[0], place.at[1], place.area, place.plazaID, place.country,
 			place.branchID, place.brandID, in.MinPeople, in.MaxPeople, in.PlusMax, in.closes(), in.Approve, questions, in.FeeKind, in.FeeText,
-			in.Audience, listShown, in.checkinOn(), in.ClassID, in.CouponBatch, in.Items, in.GoCode, in.FanGroup).Scan(&out.ID)
+			in.Audience, listShown, in.checkinOn(), in.ClassID, in.CouponBatch, in.Items, in.GoCode, in.FanGroup, groupAsk, groupHours).Scan(&out.ID)
 		if isUnique(err, "meetups_one_a_class") {
 			return Err(http.StatusConflict, "MEETUP_CLASS_TAKEN", "this session has a meetup already")
 		}
@@ -423,6 +426,15 @@ func (a *App) StoreCreateMeetup(ctx context.Context, branchID, userID int64, in 
 		}
 		if in.ToFeed && in.Audience == "public" {
 			if out.Feed, err = a.meetupToPlaza(ctx, tx, rules, mr, out.PostID, branchID, in.BrandID, place.plazaID); err != nil {
+				return err
+			}
+		}
+		if in.Group != nil && *in.Group {
+			m, err := loadMeetup(ctx, tx, out.ID, true)
+			if err != nil {
+				return err
+			}
+			if err := a.openMeetupGroup(ctx, tx, m, userID); err != nil {
 				return err
 			}
 		}
@@ -702,7 +714,7 @@ func (a *App) StoreMeetupPicks(ctx context.Context, branchID, brandID int64) (*M
 	if out.Runs, err = pgx.CollectRows(rows, pgx.RowToStructByPos[MeetupPickRun]); err != nil {
 		return nil, err
 	}
-	err = a.DB.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM chat_groups WHERE brand_id=$1 AND kind='fan' AND status='active')`, br.ID).Scan(&out.Fans)
+	err = a.DB.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM chat_groups WHERE brand_id=$1 AND kind='fan' AND status='active' AND meetup_id IS NULL)`, br.ID).Scan(&out.Fans)
 	return out, err
 }
 
@@ -988,7 +1000,7 @@ func (a *App) storeMeetupPage(ctx context.Context, m *meetupRow, s *meetupSeen, 
 		// the brand's code (/g/<code>): its group as the store's page gives it
 		var code string
 		err := a.DB.QueryRow(ctx, `SELECT c.code FROM group_codes c WHERE c.brand_id=$1 AND c.group_id IS NULL
-			AND EXISTS (SELECT 1 FROM chat_groups g WHERE g.brand_id=$1 AND g.kind='fan' AND g.status='active')`, m.BrandID).Scan(&code)
+			AND EXISTS (SELECT 1 FROM chat_groups g WHERE g.brand_id=$1 AND g.kind='fan' AND g.status='active' AND g.meetup_id IS NULL)`, m.BrandID).Scan(&code)
 		if err != nil && !isNoRows(err) {
 			return err
 		}

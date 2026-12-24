@@ -81,7 +81,7 @@ func (a *App) meetupMade(ctx context.Context, tx pgx.Tx, customerID, id int64, i
 		if err != nil {
 			return err
 		}
-		return a.openMeetupGroup(ctx, tx, m)
+		return a.openMeetupGroup(ctx, tx, m, 0)
 	}
 	return nil
 }
@@ -353,7 +353,7 @@ func (a *App) meetupPageMore(ctx context.Context, m *meetupRow, s *meetupSeen, v
 		if err != nil && !isNoRows(err) {
 			return err
 		}
-		out.GroupPre, out.GroupFull = pre, pre >= max(m.MaxPeople, meetupPreMin)
+		out.GroupLive, out.GroupPre, out.GroupFull = gid != 0, pre, pre >= max(m.MaxPeople, meetupPreMin)
 		if gid != 0 && viewer != 0 {
 			mb, err := loadMember(ctx, a.DB, gid, viewer)
 			if err != nil {

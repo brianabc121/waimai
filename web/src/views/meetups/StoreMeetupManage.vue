@@ -7,15 +7,18 @@
 // class's: its people and check-in are at the desk (HZ51, HZ52).
 import { computed, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { t } from '../../i18n'
+import { intlTag, t } from '../../i18n'
 import {
   cancelMeetup, catLook, classFeeText, countText, couponText, extendMeetup, feeText, goAnyway, meetupDecide, meetupError, meetupPath, meetupPeople,
-  newMeetupLink, ownMeetup, progressText, setMeetupCheckin, spanText, type MeetupPage, type MeetupPerson,
+  newMeetupLink, ownMeetup, progressText, setMeetupCheckin, spanText, type MeetupGroupPeople, type MeetupPage, type MeetupPerson,
 } from '../../meetups'
 import { money } from '../../moneyFmt'
 import { avatarOf } from '../../posts'
 import { session } from '../../session'
-import { storeMeetupFeed, storeMeetupStats, type MeetupStats } from '../../storeMeetups'
+import type { OwnRequest } from '../../ownGroups'
+import {
+  setStoreMeetupGroup, storeDecideMeetupGroupAsk, storeMeetupFeed, storeMeetupGroupAsks, storeMeetupGroupPeople, storeMeetupStats, type MeetupStats,
+} from '../../storeMeetups'
 import MeetupCheckin from './MeetupCheckin.vue'
 import '../../officeStrings'
 
@@ -26,6 +29,8 @@ const id = computed(() => Number(props.id))
 const TABS = ['going', 'pending', 'wait', 'out'] as const
 type Tab = typeof TABS[number]
 const m = ref<MeetupPage | null>(null), people = ref<MeetupPerson[]>([]), stats = ref<MeetupStats | null>(null)
+// its group (docs/MEETUP_GROUP_DESIGN.md HZ89): who is in it not signed up, who asks to come in
+const group = ref<MeetupGroupPeople | null>(null), asks = ref<OwnRequest[]>([])
 const tab = ref<Tab>('going'), error = ref(''), note = ref(''), busy = ref(false)
 const cancelling = ref(false), why = ref(''), extending = ref(false), until = ref(''), checking = ref(false)
 
@@ -36,6 +41,10 @@ async function load() {
     m.value = x
     const [p, st] = await Promise.all([x.class ? Promise.resolve({ people: [] as MeetupPerson[] }) : meetupPeople(x.id, bid), storeMeetupStats(bid, x.id).catch(() => null)])
     people.value = p.people; stats.value = st
+    if (x.group_on) {
+      const [g, a] = await Promise.all([storeMeetupGroupPeople(bid, x.id).catch(() => null), storeMeetupGroupAsks(bid, x.id).catch(() => ({ asks: [] }))])
+      group.value = g; asks.value = a.asks
+    } else { group.value = null; asks.value = [] }
   } catch (e) { error.value = meetupError(e) }
 }
 onMounted(async () => {
@@ -80,6 +89,15 @@ const checkin = (on: boolean) => {
   void act(() => setMeetupCheckin(x.id, on, bid))
 }
 const go = () => { if (m.value && confirm(t('hz.m.go_ok', { n: m.value.going }))) void act(() => goAnyway(m.value!.id, bid), t('hz.pg.on')) }
+// its group: on or off, asking or straight in; the asks one by one
+const groupLive = computed(() => !!m.value && !over.value)
+const groupOn = (on: boolean) => {
+  if (!m.value || (!on && !confirm(t('hz.sm.g.off_ok')))) return
+  void act(() => setStoreMeetupGroup(bid, m.value!.id, on), t(on ? 'hz.sm.g.on_done' : 'hz.sm.g.off_done'))
+}
+const groupAsk = (ask: boolean) => { if (m.value) void act(() => setStoreMeetupGroup(bid, m.value!.id, true, { ask })) }
+const answer = (r: OwnRequest, approve: boolean) => { if (m.value) void act(() => storeDecideMeetupGroupAsk(bid, m.value!.id, r.id, approve)) }
+const at = (iso: string) => new Date(iso).toLocaleString(intlTag(), { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })
 const extend = () => { if (m.value && until.value) void act(async () => { await extendMeetup(m.value!.id, new Date(until.value).toISOString(), bid); extending.value = false }) }
 const relink = () => { if (m.value && confirm(t('hz.m.link_ok'))) void act(() => newMeetupLink(m.value!.id, bid), t('hz.m.link_done')) }
 const feed = () => {
@@ -185,6 +203,39 @@ const about = (p: MeetupPerson) => [tab.value === 'out' ? t('hz.mine.' + p.statu
               <small class="muted">{{ t('hz.sm.m.buyers_sub', { days: 7, orders: stats.orders, amount: money(stats.amount, stats.currency) }) }}</small></div>
           </div>
           <p class="muted small">{{ t('hz.sm.m.stats_note') }}</p>
+        </section>
+        <section v-if="m.group_on || groupLive" class="ox-panel" data-testid="sm-group" :data-on="m.group_on">
+          <div class="ox-panel-h"><h2>{{ t('hz.sm.f.group') }}</h2>
+            <router-link v-if="group" :to="`/merchant/groups?g=${group.group_id}`" class="btn small" data-testid="sm-group-chat">{{ t('hz.sm.g.chat') }}</router-link></div>
+          <template v-if="m.group_on">
+            <p class="muted small" data-testid="sm-group-count">{{ t('hz.sm.g.count', { signed: group?.signed ?? 0, pre: group?.pre.length ?? 0 }) }}
+              · {{ t(m.group_ask ? 'hz.sm.g.ask_on' : 'hz.sm.g.ask_off', { h: m.group_hours ?? 24 }) }}</p>
+            <div v-if="asks.length" class="list" data-testid="sm-group-asks">
+              <div v-for="r in asks" :key="r.id" class="person" :data-handle="r.who.handle">
+                <span class="av"><img v-if="r.who.avatar && r.who.handle" :src="`/api/v1/people/${r.who.handle}/avatar`" alt="" /><template v-else>{{ [...r.who.name][0] ?? '' }}</template></span>
+                <span class="bd"><b>{{ r.who.name }}<small v-if="r.new" class="ox-tag">{{ t('hz.sm.g.new') }}</small></b>
+                  <small class="muted">{{ r.note || t('hz.sm.g.no_note') }}</small></span>
+                <span class="ops">
+                  <button type="button" class="btn small primary" :disabled="busy" data-testid="sm-group-let" @click="answer(r, true)">{{ t('hz.m.approve') }}</button>
+                  <button type="button" class="btn small" :disabled="busy" data-testid="sm-group-no" @click="answer(r, false)">{{ t('hz.m.decline') }}</button></span>
+              </div>
+            </div>
+            <div v-if="group?.pre.length" class="list" data-testid="sm-group-pre">
+              <small class="muted">{{ t('hz.sm.g.pre') }}</small>
+              <div v-for="p in group.pre" :key="p.who.handle" class="person" :data-handle="p.who.handle">
+                <span class="av"><img v-if="p.who.avatar && p.who.handle" :src="`/api/v1/people/${p.who.handle}/avatar`" alt="" /><template v-else>{{ [...p.who.name][0] ?? '' }}</template></span>
+                <span class="bd"><b>{{ p.who.name }}</b><small v-if="p.until" class="muted">{{ t('hz.sm.g.until', { at: at(p.until) }) }}</small></span>
+              </div>
+            </div>
+            <div v-if="groupLive" class="tools">
+              <button v-if="m.group_ask" type="button" class="btn small" :disabled="busy" data-testid="sm-group-ask-off" @click="groupAsk(false)">{{ t('hz.sm.g.ask_to_off') }}</button>
+              <button v-else type="button" class="btn small" :disabled="busy" data-testid="sm-group-ask-on" @click="groupAsk(true)">{{ t('hz.sm.g.ask_to_on') }}</button>
+              <button type="button" class="btn small danger" :disabled="busy" data-testid="sm-group-off" @click="groupOn(false)">{{ t('hz.sm.g.off') }}</button></div>
+          </template>
+          <template v-else>
+            <p class="muted small">{{ t('hz.sm.f.group_sub') }}</p>
+            <div class="tools"><button type="button" class="btn small" :disabled="busy" data-testid="sm-group-on" @click="groupOn(true)">{{ t('hz.sm.g.on') }}</button></div>
+          </template>
         </section>
         <section v-if="m.items?.length || m.go_code || m.fan_group" class="ox-panel">
           <div v-if="m.items?.length" class="kv"><span class="muted">{{ t('hz.sm.f.items') }}</span><span>{{ m.items.map(i => i.name).join('、') }}</span></div>

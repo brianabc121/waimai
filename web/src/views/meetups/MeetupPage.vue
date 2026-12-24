@@ -113,7 +113,7 @@ const dayShown = computed(() => {
 })
 const shotsShown = computed(() => !!m.value && (m.value.phase === 'done' || m.value.shots.length > 0))
 // its group's line for one not going (HZ78): who talks in it, and what the one looking may do there
-const preShown = computed(() => !!m.value?.group_on && !!m.value.group_members && !host.value && !inIt.value && !over.value &&
+const preShown = computed(() => !!m.value?.group_on && !!m.value.group_live && !host.value && !inIt.value && !over.value &&
   (canJoin.value || !!m.value.my_group))
 const signedIn = computed(() => (m.value?.group_members ?? 0) - (m.value?.group_pre ?? 0))
 const until = computed(() => m.value ? preUntilOf(m.value) : { at: '', close: false })

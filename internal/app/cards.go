@@ -262,7 +262,7 @@ func (a *App) cardSendable(ctx context.Context, q Querier, s cardScope, r CardRe
 	case "group":
 		// a store's own open group (docs/CUSTOMER_GROUP_DESIGN.md §7.1)
 		err = q.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM chat_groups g JOIN branches b ON b.id = g.branch_id
-			WHERE g.id=$1 AND `+branchMatch("g.branch_id", 2)+` AND g.status='active' AND b.deleted_at IS NULL
+			WHERE g.id=$1 AND `+branchMatch("g.branch_id", 2)+` AND g.status='active' AND b.deleted_at IS NULL AND g.meetup_id IS NULL
 			AND coalesce((SELECT mode FROM group_countries WHERE country_code = b.country_code), 'open') <> 'closed')`, r.ID, scope).Scan(&ok)
 	case "listing": // cards_market.go
 		err = q.QueryRow(ctx, listingSendableSQL, r.ID).Scan(&ok)

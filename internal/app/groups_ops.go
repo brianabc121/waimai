@@ -70,7 +70,7 @@ func (a *App) GroupReceipt(ctx context.Context, branchID, brandID int64) (*Group
 		return nil, err
 	}
 	var on, open bool
-	if err := a.DB.QueryRow(ctx, `SELECT group_receipt_qr, EXISTS (SELECT 1 FROM chat_groups g WHERE g.brand_id = $1 AND g.status = 'active'),
+	if err := a.DB.QueryRow(ctx, `SELECT group_receipt_qr, EXISTS (SELECT 1 FROM chat_groups g WHERE g.brand_id = $1 AND g.status = 'active' AND g.meetup_id IS NULL),
 			coalesce((SELECT code FROM group_codes WHERE brand_id = $1 AND group_id IS NULL), '')
 		FROM brands WHERE id=$1`, br.ID).Scan(&on, &open, &out.Code); err != nil {
 		return nil, err

@@ -37,6 +37,51 @@ func (s *Server) storeMeetupRoutes(auth *gin.RouterGroup) {
 	auth.POST(b+"/:id/pass", s.storeMeetupPass)
 	auth.PUT(b+"/:id/shots/:post/fold", s.storeMeetupFoldShot)
 	auth.POST(b+"/:id/report", s.storeReportMeetup)
+	// its group (docs/MEETUP_GROUP_DESIGN.md HZ89): the brand's, talked in on 客户消息
+	auth.POST(b+"/:id/group", s.storeMeetupGroup)
+	auth.GET(b+"/:id/group/people", s.storeMeetupGroupPeople)
+	auth.GET(b+"/:id/group/asks", s.storeMeetupGroupAsks)
+	auth.POST(b+"/:id/group/asks/:rid/:what", s.storeMeetupGroupAskDecide)
+}
+
+func (s *Server) storeMeetupGroup(c *gin.Context) {
+	bid, id, ok := s.storeMeetupScope(c)
+	var in app.MeetupGroupSet
+	if !ok || !bind(c, &in) {
+		return
+	}
+	reply(c, gin.H{"ok": true}, s.App.SetStoreMeetupGroup(c, bid, currentUser(c).ID, id, in))
+}
+
+func (s *Server) storeMeetupGroupPeople(c *gin.Context) {
+	if bid, id, ok := s.storeMeetupScope(c); ok {
+		out, err := s.App.StoreMeetupGroupPeople(c, bid, id)
+		reply(c, out, err)
+	}
+}
+
+func (s *Server) storeMeetupGroupAsks(c *gin.Context) {
+	if bid, id, ok := s.storeMeetupScope(c); ok {
+		list, err := s.App.StoreMeetupGroupAsks(c, bid, id)
+		reply(c, gin.H{"asks": list}, err)
+	}
+}
+
+func (s *Server) storeMeetupGroupAskDecide(c *gin.Context) {
+	bid, id, ok := s.storeMeetupScope(c)
+	if !ok {
+		return
+	}
+	rid, ok := idParam(c, "rid")
+	if !ok {
+		return
+	}
+	what := c.Param("what")
+	if what != "approve" && what != "decline" {
+		fail(c, app.ErrValidation("approve or decline"))
+		return
+	}
+	reply(c, gin.H{"ok": true}, s.App.StoreDecideMeetupGroupAsk(c, bid, currentUser(c).ID, id, rid, what == "approve"))
 }
 
 // storeMeetupScope is the store and the meetup of the path, for one who writes its posts.
