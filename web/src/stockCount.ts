@@ -6,7 +6,7 @@ export interface RouteItem { id: number; name: string; unit: string }
 export interface RoutePlace { place_id: number; name: string; user_id: number | null; items: RouteItem[] }
 export interface CountRoute { places: RoutePlace[] }
 
-export { PAD, press, hasOp, type PadKey } from './countPad'
+export { PAD, press, hasOp, inOrder, type PadKey } from './countPad'
 
 extend({
   'kc.cr.none': ['没有了', 'None left'],
