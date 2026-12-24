@@ -39,7 +39,7 @@ import { whoLetter } from '../groupOrderStrings'
 import '../dispatch'
 import TotalsTable from './TotalsTable.vue'
 import PlatformBlock from './PlatformBlock.vue'
-import { riderNow, riderSwapOpen, riderWasName } from '../platformOrders'
+import { changeOpen, changesUnseen, changeWhat, riderNow, riderSwapOpen, riderWasName } from '../platformOrders'
 import './openapi/platformStrings'
 import ApproveDialog from './ApproveDialog.vue'
 import OrderCustomerTag from './im/OrderCustomerTag.vue'
@@ -274,7 +274,9 @@ async function load() {
   if (scope.value === 'active') {
     // a new order, or a customer's add-on waiting to be confirmed, rings
     const pending = new Set([...r.orders.filter(o => o.acceptance_status === 'pending').map(o => o.id),
-      ...r.orders.flatMap(o => (o.batches ?? []).filter(b => b.status === 'pending').map(b => `${o.id}:${b.seq}`))])
+      ...r.orders.flatMap(o => (o.batches ?? []).filter(b => b.status === 'pending').map(b => `${o.id}:${b.seq}`)),
+      // and an order its platform changed, once a change, until someone here saw it
+      ...r.orders.filter(changeOpen).map(o => `${o.id}:v${o.platform?.push?.revision}`)])
     if (!first && [...pending].some(id => !knownPending.has(id))) chime()
     knownPending = pending; first = false
   }
@@ -354,6 +356,14 @@ function setScope(s: 'active' | 'history') {
 
 // the platform orders whose rider changed with the bag packed, not yet seen by the desk
 const riderSwaps = computed(() => orders.value.filter(riderSwapOpen))
+// the pushed orders their platform changed (lines, prices, offers), not yet seen by the desk
+const platformChanges = computed(() => orders.value.filter(changeOpen))
+function changeBar(o: Order): string {
+  const vs = changesUnseen(o)
+  if (!vs.length) return ''
+  return t('oa.p.o.chg_bar', { why: vs.map(v => v.reason).join('；'), what: vs.map(v => changeWhat(v, o.currency)).join('；'),
+    from: money(vs[0].total_from, o.currency), to: money(vs[vs.length - 1].total_to, o.currency) })
+}
 async function act(o: Order, action: string, body: Record<string, unknown> = {}, headers?: Record<string, string>) {
   error.value = ''
   try {
@@ -813,6 +823,13 @@ const guideCard = computed(() => {
         data-testid="rider-swap-bar" :data-order="o.public_no">
         <span class="grow"><b>{{ o.public_no }}</b> {{ t('oa.p.o.swap_bar', { now: riderNow(o), was: riderWasName(o) }) }}</span>
         <button type="button" class="btn small" data-testid="rider-swap-ok" @click="act(o, 'platform-rider/seen')">{{ t('oa.p.o.swap_ok') }}</button>
+      </div>
+      <!-- a platform changed an order it pushed: in red, what was added and taken off and the amount, until someone here
+           saw it (docs/PLATFORM_ORDER_CHANGES_DESIGN.md §7.2) -->
+      <div v-for="o in platformChanges" :key="'pc' + o.id" class="banner bad row" style="margin-bottom:12px;gap:10px" role="alert"
+        data-testid="platform-change-bar" :data-order="o.public_no">
+        <span class="grow"><b>{{ o.public_no }}</b> {{ changeBar(o) }}</span>
+        <button type="button" class="btn small" data-testid="platform-change-ok" @click="act(o, 'platform-change/seen')">{{ t('oa.p.o.swap_ok') }}</button>
       </div>
       <template v-if="!selected">
         <div v-if="error" class="banner bad" style="margin-bottom:12px" role="alert">{{ error }}</div>

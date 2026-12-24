@@ -14,6 +14,7 @@ import {
 } from '../../meetups'
 import { avatarOf } from '../../posts'
 import PlazaPage from '../plaza/PlazaPage.vue'
+import MeetupCheckin from './MeetupCheckin.vue'
 import LevelBadge from '../../level/LevelBadge.vue'
 
 const props = defineProps<{ code: string }>()
@@ -23,7 +24,7 @@ type Tab = typeof TABS[number]
 const m = ref<MeetupPage | null>(null), people = ref<MeetupPerson[]>([])
 const tab = ref<Tab>('going'), error = ref(''), note = ref(''), busy = ref(false)
 const cancelling = ref(false), why = ref(''), extending = ref(false), until = ref('')
-const open = ref<string>('')
+const open = ref<string>(''), checking = ref(false)
 
 async function load() {
   error.value = ''
@@ -57,8 +58,9 @@ async function act(f: () => Promise<unknown>, done = '') {
   try { await f(); if (done) say(done); await load() } catch (e) { say(meetupError(e)) }
   busy.value = false
 }
-const decide = (p: MeetupPerson, what: 'approve' | 'decline' | 'remove') => {
+const decide = (p: MeetupPerson, what: 'approve' | 'decline' | 'remove' | 'noshow' | 'clear') => {
   if (what === 'remove' && !confirm(t('hz.m.remove_ok', { name: p.name }))) return
+  if (what === 'noshow' && !confirm(t('hz.ns.ok', { name: p.name }))) return
   void act(() => meetupDecide(m.value!.id, p.handle ?? '', what))
 }
 const go = () => { if (m.value && confirm(t('hz.m.go_ok', { n: m.value.going }))) void act(() => goAnyway(m.value!.id), t('hz.pg.on')) }
@@ -85,6 +87,10 @@ const initial = (p: MeetupPerson) => [...p.name][0] ?? ''
         <router-link :to="`/events/${m.code}`" class="tt"><b>{{ m.title }}</b> ›</router-link>
         <small>{{ spanText(m) }}</small>
         <span>{{ countText(m) }}<template v-if="progressText(m)"> · {{ progressText(m) }}</template></span>
+        <button v-if="m.checkin && m.checkin_open" type="button" class="btn primary" data-testid="meetup-checkin-open" @click="checking = true">
+          {{ t('hz.ci.open') }}</button>
+        <small v-else-if="m.checkin && !['done', 'cancelled', 'removed'].includes(m.phase)" class="muted">{{ t('hz.ci.shut') }}</small>
+        <p v-if="m.noshow_open" class="warn small" data-testid="meetup-noshow-tip">{{ t('hz.ns.tip') }}</p>
       </section>
       <section v-if="live" class="card tools">
         <button v-if="canGo" type="button" class="btn primary" :disabled="busy" data-testid="meetup-go" @click="go">{{ t('hz.m.go') }}</button>
@@ -109,7 +115,10 @@ const initial = (p: MeetupPerson) => [...p.name][0] ?? ''
               <template v-if="tab === 'out'">{{ t('hz.mine.' + p.status) }}</template>
               <template v-if="p.late_leave"> · {{ t('hz.m.late_leave') }}</template>
               <template v-if="p.moved_ok === false"> · {{ t('hz.m.said_no') }}</template>
-              <template v-if="p.hidden"> · {{ t('hz.m.hidden') }}</template></small>
+              <template v-if="p.hidden"> · {{ t('hz.m.hidden') }}</template>
+              <template v-if="p.status === 'going' && p.arrived_at"> · ✓ {{ t('hz.ci.mark') }}</template>
+              <template v-if="p.noshow_at"> · {{ t('hz.ns.marked') }}</template></small>
+            <small v-if="p.status === 'pending' && p.noshows" class="noshows" data-testid="meetup-noshows">{{ t('hz.ns.noshows', { n: p.noshows }) }}</small>
             <button v-if="p.answers.length" type="button" class="linkish small" @click="open = open === p.handle ? '' : (p.handle ?? '')">{{ t('hz.m.answers') }} ▾</button>
             <ol v-if="open === p.handle" class="ans"><li v-for="(a, i) in p.answers" :key="i"><small>{{ m.questions[i] }}</small><span>{{ a }}</span></li></ol>
           </span>
@@ -119,6 +128,10 @@ const initial = (p: MeetupPerson) => [...p.name][0] ?? ''
               <button type="button" class="btn small" :disabled="busy" data-testid="meetup-decline" @click="decide(p, 'decline')">{{ t('hz.m.decline') }}</button>
             </template>
             <button v-else-if="p.status === 'going' && live" type="button" class="btn small" :disabled="busy" data-testid="meetup-remove" @click="decide(p, 'remove')">{{ t('hz.m.remove') }}</button>
+            <template v-else-if="p.status === 'going' && m.noshow_open && !p.arrived_at">
+              <button v-if="p.noshow_at" type="button" class="btn small" :disabled="busy" @click="decide(p, 'clear')">{{ t('hz.ci.undo') }}</button>
+              <button v-else type="button" class="btn small" :disabled="busy" data-testid="meetup-mark-noshow" @click="decide(p, 'noshow')">{{ t('hz.ns.mark') }}</button>
+            </template>
           </span>
         </div>
       </div>
@@ -135,6 +148,7 @@ const initial = (p: MeetupPerson) => [...p.name][0] ?? ''
         <div class="sheet-foot"><button class="btn primary block" :disabled="!why.trim() || busy" data-testid="meetup-cancel-go">{{ t('hz.m.cancel_go') }}</button></div>
       </form>
     </div>
+    <MeetupCheckin v-if="checking && m" :m="m" :people="people" @close="checking = false; load()" @changed="load" />
   </PlazaPage>
 </template>
 
@@ -164,5 +178,7 @@ const initial = (p: MeetupPerson) => [...p.name][0] ?? ''
 .toast { position: fixed; left: 50%; bottom: 100px; transform: translateX(-50%); background: rgba(40, 28, 20, .88); color: #fff; padding: 8px 14px; border-radius: 10px; font-size: 14px; z-index: 90; }
 .mc { z-index: 85; }
 .mc textarea { width: 100%; box-sizing: border-box; font: inherit; border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; }
+.noshows { color: #a14a2a !important; font-weight: 600; }
+.sum .btn { justify-self: start; margin-top: 4px; }
 .warn { background: #fff8e8; border: 1px solid #f0d49a; border-radius: 10px; padding: 8px 10px; color: #7a4c00; }
 </style>

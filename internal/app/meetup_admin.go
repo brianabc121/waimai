@@ -44,6 +44,8 @@ type AdminMeetupList struct {
 	// how many wait for a look, and are reported (the tabs' numbers)
 	Review   int `json:"review"`
 	Reported int `json:"reported"`
+	// NoShows: those marked 没来 who said why, waiting for the platform (HZ35)
+	NoShows int `json:"noshows"`
 }
 
 // AdminMeetups lists the tab: review (its post waits), reported (an open
@@ -117,7 +119,8 @@ func (a *App) AdminMeetups(ctx context.Context, tab, q, country string, offset i
 	if err := a.DB.QueryRow(ctx, `SELECT
 			(SELECT count(*) FROM meetups m JOIN posts p ON p.id = m.post_id WHERE p.status IN ('pending', 'checking') AND m.status IN ('open', 'on')),
 			(SELECT count(*) FROM meetups m WHERE EXISTS (SELECT 1 FROM moderation_cases c WHERE c.target_kind = 'post' AND c.target_id = m.post_id
-				AND c.status = 'open' AND 'report' = ANY(c.sources)))`).Scan(&out.Review, &out.Reported); err != nil {
+				AND c.status = 'open' AND 'report' = ANY(c.sources))),
+			(SELECT count(*) FROM meetup_people WHERE noshow_state = 'said')`).Scan(&out.Review, &out.Reported, &out.NoShows); err != nil {
 		return nil, err
 	}
 	return out, nil

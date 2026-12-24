@@ -333,7 +333,8 @@ func (a *App) checkText(ctx context.Context, text string, phoneOK bool) (*TextCh
 	n := normText(text)
 	var hit []int64
 	for _, w := range words {
-		if w.norm == "" || !strings.Contains(n, w.norm) {
+		// "heat" words stop nothing from being written (heatFlags reads them)
+		if w.norm == "" || w.Kind == "heat" || !strings.Contains(n, w.norm) {
 			continue
 		}
 		out.Hits = append(out.Hits, w.Word)
@@ -721,9 +722,9 @@ func (a *App) mayWrite(ctx context.Context, tx pgx.Tx, customerID int64, kind st
 			return nil, rules, errTooSoon(gap - time.Since(*last))
 		}
 	case "post":
-		// a meetup's post counts when it goes to the feed (docs/MEETUP_DESIGN.md HZ13)
+		// a meetup's post, and a 晒一晒, counts when it goes to the feed (docs/MEETUP_DESIGN.md HZ13, HZ37)
 		if err := tx.QueryRow(ctx, `SELECT count(*), max(created_at) FROM posts WHERE customer_id=$1 AND created_at > now() - interval '1 day'
-				AND (meetup_id IS NULL OR plaza <> '')`,
+				AND (meetup_id IS NULL AND shot_of IS NULL OR plaza <> '')`,
 			customerID).Scan(&today, &last); err != nil {
 			return nil, rules, err
 		}

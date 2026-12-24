@@ -79,6 +79,18 @@ func TestPlatformCommission(t *testing.T) {
 		// delivery fee 49.00 not in the base: 60.00; the platform owes 329.00 + 20.00 = 349.00,
 		// payout 289.00. (Were the fee in the base it would be 20% × 349.00 = 69.80.)
 		{30000, 2000, 6000},
+		// KF-S10 (KF10): the platform changed KF-S9's order to 奶茶 × 3: 20% of 360.00 − 30.00 =
+		// 330.00 is 66.00; the platform owes 359.00 + 20.00 = 379.00, payout 313.00 (and 333.00
+		// once the delivery fee is 69.00: the fee is not in the base). The other changed orders:
+		// 20% × (210.00 − 30.00) = 36.00; 20% × (215.00 − 25.00) = 38.00; 20% × (185.00 − 25.00)
+		// = 32.00; 20% × (125.00 − 20.00) = 21.00; before the store accepts 20% × 180.00 = 36.00
+		{33000, 2000, 6600},
+		{18000, 2000, 3600},
+		{19000, 2000, 3800},
+		{16000, 2000, 3200},
+		{10500, 2000, 2100},
+		// over HTTP (TestPlatformPushAPI): 30% × 255.00 = 76.50, payout 178.50
+		{25500, 3000, 7650},
 	} {
 		if got := Commission(c.base, c.rate); got != c.want {
 			t.Errorf("Commission(%d, %d) = %d, want %d", c.base, c.rate, got, c.want)
@@ -237,6 +249,85 @@ func TestPricingCheckSamples(t *testing.T) {
 				{Kind: "platform_merchant_promo", FundedBy: "store", Stage: StageOrder, Amount: 3000}}},
 			want{goods: 3000, tax: 3214, platform: 2000, total: 33900,
 				disc: []int64{2182, 818}, svcs: []int64{0, 0}, taxs: []int64{2337, 877}}},
+		// KF-S10 (docs/PLATFORM_ORDER_CHANGES_DESIGN.md §7, rule KF10): the platform changes
+		// KF-S9's order while the kitchen works on it: 奶茶 × 3, the 蛋糕 gone. The order is two
+		// lines of 奶茶 now, the 2 pushed (240.00) and the 1 added (120.00): 360.00. The store's
+		// 30.00 by line: 30 × 240/360 = 20.00, 30 × 120/360 = 10.00, to the cent. Tax on 330.00
+		// × 12/112 = 35.3571 → 35.36; by weight 220.00 : 110.00 → 23.5733 (rest 1/3), 11.7866
+		// (rest 2/3): 23.57 + 11.78 = 35.35, the cent to the added line: 23.57, 11.79. To pay
+		// 360.00 − 30.00 − 20.00 + 49.00 = 359.00: what the same order pushed anew comes to.
+		{"KF-S10 平台改单：奶茶 ×3、去掉蛋糕", Input{
+			Lines: []Line{{Key: "tea", Amount: 24000}, {Key: "tea+1", Amount: 12000}},
+			Fees:  Fees{TaxRateBP: 1200, TaxInclusive: true, Delivery: 4900},
+			Adjustments: []Adjustment{
+				{Kind: "platform_promo", FundedBy: "platform", Stage: StagePlatform, Amount: 2000},
+				{Kind: "platform_merchant_promo", FundedBy: "store", Stage: StageOrder, Amount: 3000}}},
+			want{goods: 3000, tax: 3536, platform: 2000, total: 35900,
+				disc: []int64{2000, 1000}, svcs: []int64{0, 0}, taxs: []int64{2357, 1179}}},
+		// The design's KF-S11, on KF-S10's order once its rider has left: the fee 49.00 → 69.00
+		// and nothing else, 360.00 − 30.00 − 20.00 + 69.00 = 379.00, the tax the same.
+		{"KF-S11 接着 KF-S10：配送费 49 → 69", Input{
+			Lines: []Line{{Key: "tea", Amount: 24000}, {Key: "tea+1", Amount: 12000}},
+			Fees:  Fees{TaxRateBP: 1200, TaxInclusive: true, Delivery: 6900},
+			Adjustments: []Adjustment{
+				{Kind: "platform_promo", FundedBy: "platform", Stage: StagePlatform, Amount: 2000},
+				{Kind: "platform_merchant_promo", FundedBy: "store", Stage: StageOrder, Amount: 3000}}},
+			want{goods: 3000, tax: 3536, platform: 2000, total: 37900,
+				disc: []int64{2000, 1000}, svcs: []int64{0, 0}, taxs: []int64{2357, 1179}}},
+		// KF-S10's other changes, on an order the platform's rider comes for (no delivery fee).
+		// One 奶茶 fewer (it was being made): 120.00 + 90.00 = 210.00. The store's 30.00: 30 ×
+		// 120/210 = 17.1428 → 17.14, 30 × 90/210 = 12.8571 → 12.85, the cent to the 蛋糕: 17.14,
+		// 12.86. Tax on 180.00 × 12/112 = 19.2857 → 19.29; by weight 102.86 : 77.14 → 11.0231
+		// (rest 5,694), 8.2668 (rest 12,306): 11.02 + 8.26, the cent to the 蛋糕: 11.02, 8.27.
+		// To pay 210.00 − 30.00 − 20.00 = 160.00.
+		{"KF-S10 减一杯已经在做的奶茶", Input{
+			Lines: []Line{{Key: "tea", Amount: 12000}, {Key: "cake", Amount: 9000}},
+			Fees:  Fees{TaxRateBP: 1200, TaxInclusive: true},
+			Adjustments: []Adjustment{
+				{Kind: "platform_promo", FundedBy: "platform", Stage: StagePlatform, Amount: 2000},
+				{Kind: "platform_merchant_promo", FundedBy: "store", Stage: StageOrder, Amount: 3000}}},
+			want{goods: 3000, tax: 1929, platform: 2000, total: 16000,
+				disc: []int64{1714, 1286}, svcs: []int64{0, 0}, taxs: []int64{1102, 827}}},
+		// A new price alone, other offers and a packing fee: 奶茶 125.00 + 蛋糕 90.00 = 215.00,
+		// the store gives 25.00, the platform 10.00, packing 5.00. The 25.00: 25 × 125/215 =
+		// 14.5348 → 14.53, 25 × 90/215 = 10.4651 → 10.46, the cent to the 蛋糕 (the larger rest):
+		// 14.53, 10.47. Tax on (190.00 + 5.00) × 12/112 = 20.8928 → 20.89; by weight 110.47 :
+		// 79.53 : 5.00 → 11.8344 (rest 8,683), 8.5199 (rest 19,317), 0.5356 (rest 11,000): 11.83
+		// + 8.51 + 0.53 = 20.87, a cent each to the 蛋糕 and the packing: 11.83, 8.52. To pay
+		// 215.00 + 5.00 − 25.00 − 10.00 = 185.00.
+		{"KF-S10 只改单价、优惠和包装费", Input{
+			Lines: []Line{{Key: "tea", Amount: 12500}, {Key: "cake", Amount: 9000}},
+			Fees:  Fees{TaxRateBP: 1200, TaxInclusive: true, Packaging: 500},
+			Adjustments: []Adjustment{
+				{Kind: "platform_promo", FundedBy: "platform", Stage: StagePlatform, Amount: 1000},
+				{Kind: "platform_merchant_promo", FundedBy: "store", Stage: StageOrder, Amount: 2500}}},
+			want{goods: 2500, tax: 2089, platform: 1000, total: 18500,
+				disc: []int64{1453, 1047}, svcs: []int64{0, 0}, taxs: []int64{1183, 852}}},
+		// The 蛋糕 gone, a 椰子冻 at 60.00 we do not know: 125.00 + 60.00 = 185.00. The 25.00:
+		// 25 × 125/185 = 16.8918 → 16.89, 25 × 60/185 = 8.1081 → 8.10, the cent to the 椰子冻:
+		// 16.89, 8.11. Tax on (160.00 + 5.00) × 12/112 = 17.6785 → 17.68; by weight 108.11 :
+		// 51.89 : 5.00 → 11.5841 (rest 6,848), 5.5600 (rest 152), 0.5357 (rest 9,500): 11.58 +
+		// 5.56 + 0.53 = 17.67, the cent to the packing: 11.58, 5.56. To pay 185.00 + 5.00 −
+		// 25.00 − 10.00 = 155.00 (the platform says 150.00: 5.00 apart).
+		{"KF-S10 加一行对不上的商品", Input{
+			Lines: []Line{{Key: "tea", Amount: 12500}, {Key: "jelly", Amount: 6000}},
+			Fees:  Fees{TaxRateBP: 1200, TaxInclusive: true, Packaging: 500},
+			Adjustments: []Adjustment{
+				{Kind: "platform_promo", FundedBy: "platform", Stage: StagePlatform, Amount: 1000},
+				{Kind: "platform_merchant_promo", FundedBy: "store", Stage: StageOrder, Amount: 2500}}},
+			want{goods: 2500, tax: 1768, platform: 1000, total: 15500,
+				disc: []int64{1689, 811}, svcs: []int64{0, 0}, taxs: []int64{1158, 556}}},
+		// The 奶茶 alone, the store gives 20.00: tax on (105.00 + 5.00) × 12/112 = 11.7857 →
+		// 11.79; by weight 105.00 : 5.00 → 11.2540 (rest 4,500), 0.5359 (rest 6,500): 11.25 +
+		// 0.53, the cent to the packing: 11.25. To pay 125.00 + 5.00 − 20.00 − 10.00 = 100.00.
+		{"KF-S10 只剩一杯奶茶", Input{
+			Lines: []Line{{Key: "tea", Amount: 12500}},
+			Fees:  Fees{TaxRateBP: 1200, TaxInclusive: true, Packaging: 500},
+			Adjustments: []Adjustment{
+				{Kind: "platform_promo", FundedBy: "platform", Stage: StagePlatform, Amount: 1000},
+				{Kind: "platform_merchant_promo", FundedBy: "store", Stage: StageOrder, Amount: 2000}}},
+			want{goods: 2000, tax: 1179, platform: 1000, total: 10000,
+				disc: []int64{2000}, svcs: []int64{0}, taxs: []int64{1125}}},
 		// KF-S5 (审查 a8647ba C2-2): a pickup at a store with no tax, service or packaging, tea
 		// 120.00 + water 180.00 = 300.00, the key's half off: 150.00 off, 120 × 0.5 = 60.00 and
 		// 180 × 0.5 = 90.00 by line, 150.00 to pay.

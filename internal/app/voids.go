@@ -89,6 +89,12 @@ type VoidInput struct {
 	// tableOnly: the table bill's void takes only a dine-in line, refused
 	// before anything is written (review 5b80f72 B02-8, B30-2)
 	tableOnly bool
+	// noPrice: the caller prices the order itself once every line is as it
+	// is to be (the platform changing its order, PushReplace): the line is
+	// taken off, its stock and the kitchen dealt with, the amounts left
+	// alone and no customer told. voidID is the return it made.
+	noPrice bool
+	voidID  *int64
 }
 
 // VoidQuote is what a void would do, before it is done.
@@ -375,7 +381,7 @@ func (a *App) voidLine(ctx context.Context, tx pgx.Tx, itemID int64, in VoidInpu
 	// priced again (a round-off given at checkout stays; D16).
 	after := before.Totals
 	switch {
-	case isGift:
+	case isGift, in.noPrice:
 	case o.ServiceType == "dine_in":
 		if err := moneyEvent(ctx, tx, "void", itemID, actor); err != nil {
 			return nil, err
@@ -431,6 +437,9 @@ func (a *App) voidLine(ctx context.Context, tx pgx.Tx, itemID int64, in VoidInpu
 	if _, err := tx.Exec(ctx, `UPDATE order_items SET void_id=$2 WHERE id=$1`, voidedLine, voidID); err != nil {
 		return nil, err
 	}
+	if in.voidID != nil {
+		*in.voidID = voidID
+	}
 	// a table's bill moved on when it was priced again; a gift taken off a
 	// table is not priced again, and the bill changed all the same (review
 	// 5b80f72 B02-10)
@@ -474,8 +483,10 @@ func (a *App) voidLine(ctx context.Context, tx pgx.Tx, itemID int64, in VoidInpu
 		} else if !isNoRows(err) {
 			return nil, err
 		}
-		if err := a.notifyCustomer(ctx, tx, o.ID, "item_voided"); err != nil {
-			return nil, err
+		if !in.noPrice {
+			if err := a.notifyCustomer(ctx, tx, o.ID, "item_voided"); err != nil {
+				return nil, err
+			}
 		}
 	}
 	// what a key's void took off the order counts against its cap (KF6);

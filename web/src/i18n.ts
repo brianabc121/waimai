@@ -295,7 +295,7 @@ const dict: Record<string, [string, string]> = {
   // dine-in
   dine_in: ['堂食', 'Dine-in'], tables: ['桌台', 'Tables'], table: ['桌', 'Table'], free: ['空闲', 'Free'], occupied: ['用餐中', 'Occupied'],
   open_table: ['开台', 'Open table'], n_guests: ['{n} 人', '{n} guests'], guests: ['人数', 'Guests'], bill: ['账单', 'Bill'], add_dishes: ['加单', 'Add items'],
-  batch_n: ['第 {n} 批', 'Round {n}'], 'src.qr': ['手机扫码', 'Phone'], 'src.ipad': ['平板', 'Tablet'], 'src.staff': ['店员', 'Staff'],
+  batch_n: ['第 {n} 批', 'Round {n}'], 'src.qr': ['手机扫码', 'Phone'], 'src.ipad': ['平板', 'Tablet'], 'src.staff': ['店员', 'Staff'], 'src.platform': ['平台改单', 'Platform change'],
   served: ['已上桌', 'Served'], serve: ['上桌', 'Serve'], to_serve: ['上桌', 'Serving'], void_item: ['退货', 'Void'], voided: ['已退', 'Voided'],
   void_reason: ['退货原因', 'Reason for voiding'], close_table: ['结账关台', 'Pay & close'], amount_received: ['实收金额', 'Amount received'],
   change_due: ['找零', 'Change'], payment_note: ['收款备注', 'Payment note'], confirm_close: ['确认收款并关台', 'Confirm payment & close'],

@@ -3,6 +3,7 @@ package app_test
 import (
 	"context"
 	"fmt"
+	"strings"
 	"testing"
 	"time"
 
@@ -94,5 +95,41 @@ func TestOrderTypesAndNumbers(t *testing.T) {
 	// The other store numbers its own orders from 1.
 	if o := other.place(t, "pickup", other.cart()); o.PublicNo != "Hippo-1" {
 		t.Fatalf("other store: %s", o.PublicNo)
+	}
+}
+
+// A store without a code takes one with its first staff order: the first
+// letters and digits of its link, else those and its id. Both can be taken
+// already: a store that signed up by itself has "S" and its store number for
+// a code, which spells the same as the link's "S10" and the id 674 (a test
+// run met exactly that). The order was refused, "no free store code"; now a
+// letter and the id is tried, down the alphabet.
+func TestStoreCodeWhenBothAreTaken(t *testing.T) {
+	a, ctx := need(t), context.Background()
+	s, one, two := newStore(t, false), newStore(t, false), newStore(t, false)
+	base := strings.Map(func(r rune) rune {
+		switch {
+		case r >= 'a' && r <= 'z':
+			return r - 'a' + 'A'
+		case r >= '0' && r <= '9':
+			return r
+		}
+		return -1
+	}, s.slug)[:3]
+	byID := fmt.Sprintf("%s%d", base, s.branchID)
+	// two other stores hold them (the first may be another test's store already)
+	for o, code := range map[*store]string{one: base, two: byID} {
+		_, err := a.DB.Exec(ctx, `UPDATE branches SET store_code=$2 WHERE id=$1
+			AND NOT EXISTS (SELECT 1 FROM branches x WHERE x.store_code=$2)`, o.branchID, code)
+		noErr(t, err)
+	}
+	p, err := a.PlaceStaffOrder(ctx, s.branchID, s.staff, uniq("k"), app.StaffOrderInput{
+		Member:      app.MemberInput{Phone: fmt.Sprintf("+63917%07d", time.Now().UnixNano()%1e7), Source: "wechat", AddressLine: "1 Code St"},
+		ServiceType: "delivery", ZoneID: &s.zoneID, Items: []app.StaffLine{{ItemID: s.tea, Qty: 1}}})
+	noErr(t, err)
+	var code string
+	noErr(t, a.DB.QueryRow(ctx, `SELECT store_code FROM branches WHERE id=$1`, s.branchID).Scan(&code))
+	if want := fmt.Sprintf("A%d", s.branchID); code != want || !strings.HasPrefix(p.Order.PublicNo, want) {
+		t.Fatalf("the store's code %q and the order %q, want %q", code, p.Order.PublicNo, want)
 	}
 }

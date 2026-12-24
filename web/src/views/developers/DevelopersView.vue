@@ -120,7 +120,7 @@ const firstCall = computed(() => {
 // ---- changelog, newest first ----
 // a third value marks a change that was not compatible (before the freeze)
 const changes: [string, string, boolean?][] = [
-  ['2026-12-24', 'dv.c.25'], ['2026-12-24', 'dv.c.24'], ['2026-12-24', 'dv.c.23'], ['2026-12-24', 'dv.c.22'], ['2026-12-23', 'dv.c.21'], ['2026-12-23', 'dv.c.20'], ['2026-12-23', 'dv.c.19'], ['2026-12-23', 'dv.c.18'], ['2026-12-23', 'dv.c.17'], ['2026-12-23', 'dv.c.16'], ['2026-12-23', 'dv.c.15'], ['2026-12-22', 'dv.c.14'], ['2026-12-21', 'dv.c.13'], ['2026-12-18', 'dv.c.12', true], ['2026-12-17', 'dv.c.11', true], ['2026-12-17', 'dv.c.10'], ['2026-12-16', 'dv.c.9'], ['2026-12-16', 'dv.c.8'], ['2026-12-16', 'dv.c.7'], ['2026-12-16', 'dv.c.6'], ['2026-12-16', 'dv.c.5'], ['2026-12-16', 'dv.c.4'],
+  ['2026-12-24', 'dv.c.26'], ['2026-12-24', 'dv.c.25'], ['2026-12-24', 'dv.c.24'], ['2026-12-24', 'dv.c.23'], ['2026-12-24', 'dv.c.22'], ['2026-12-23', 'dv.c.21'], ['2026-12-23', 'dv.c.20'], ['2026-12-23', 'dv.c.19'], ['2026-12-23', 'dv.c.18'], ['2026-12-23', 'dv.c.17'], ['2026-12-23', 'dv.c.16'], ['2026-12-23', 'dv.c.15'], ['2026-12-22', 'dv.c.14'], ['2026-12-21', 'dv.c.13'], ['2026-12-18', 'dv.c.12', true], ['2026-12-17', 'dv.c.11', true], ['2026-12-17', 'dv.c.10'], ['2026-12-16', 'dv.c.9'], ['2026-12-16', 'dv.c.8'], ['2026-12-16', 'dv.c.7'], ['2026-12-16', 'dv.c.6'], ['2026-12-16', 'dv.c.5'], ['2026-12-16', 'dv.c.4'],
   ['2026-12-15', 'dv.c.3'], ['2026-12-15', 'dv.c.2'], ['2026-12-15', 'dv.c.1'],
 ]
 
@@ -303,6 +303,8 @@ onMounted(async () => {
             <li data-testid="dv-p-delivery"><b>{{ t('dv.p.5') }}</b> {{ t('dv.p.5_text') }}</li>
             <li data-testid="dv-p-address"><b>{{ t('dv.p.6') }}</b> {{ t('dv.p.6_text') }}</li>
             <li data-testid="dv-p-rider"><b>{{ t('dv.p.7') }}</b> {{ t('dv.p.7_text') }}</li>
+            <li data-testid="dv-p-change"><b>{{ t('dv.p.8') }}</b> {{ t('dv.p.8_text') }}</li>
+            <li data-testid="dv-p-credit"><b>{{ t('dv.p.9') }}</b> {{ t('dv.p.9_text') }}</li>
           </ol>
           <p class="dv-try" data-testid="dv-sim">{{ t('dv.p.sim') }}
             <a v-if="sandboxURL" :href="sandboxURL + '/developers#platform'" rel="noopener">{{ sandboxURL }}</a></p>

@@ -175,6 +175,8 @@ type plazaInfo struct {
 	Center *LatLng
 	// RadiusKm: what is this far from the middle is read in the city (§5.2)
 	RadiusKm int
+	// HeatIn: its plaza shows hot posts from past its circle (PLAZA_HEAT_DESIGN §6.5)
+	HeatIn bool
 }
 
 // plazaInfoCols are a city (p) with its country (c) and its stores (s), as
@@ -182,7 +184,7 @@ type plazaInfo struct {
 // country or the city says otherwise (docs/PLAZA_RADIUS_DESIGN.md §5.2).
 const plazaInfoCols = `p.id, p.country_code, p.name, p.names, p.open, p.state, p.state_until,
 	coalesce(c.mode, 'open'), coalesce(c.age_min, 0), coalesce(c.phone_prefix, ''), s.n, coalesce(p.slug, ''),
-	coalesce(p.center_lat, s.lat), coalesce(p.center_lng, s.lng), coalesce(p.radius_km, c.radius_km, 100)`
+	coalesce(p.center_lat, s.lat), coalesce(p.center_lng, s.lng), coalesce(p.radius_km, c.radius_km, 100), p.heat_in`
 
 const plazaInfoFrom = ` FROM plazas p LEFT JOIN plaza_countries c ON c.country_code = p.country_code
 	LEFT JOIN LATERAL (SELECT count(*) n, avg(b.lat) lat, avg(b.lng) lng FROM branches b JOIN ` + plazaCityOf + `
@@ -193,7 +195,7 @@ func scanPlaza(r pgx.CollectableRow) (*plazaInfo, error) {
 	var names []byte
 	var lat, lng *float64
 	if err := r.Scan(&p.ID, &p.Country, &p.Name, &names, &p.Open, &p.state, &p.StateUntil, &p.Mode, &p.AgeMin, &p.PhonePrefix, &p.Stores, &p.Slug,
-		&lat, &lng, &p.RadiusKm); err != nil {
+		&lat, &lng, &p.RadiusKm, &p.HeatIn); err != nil {
 		return nil, err
 	}
 	if lat != nil && lng != nil {
@@ -601,19 +603,22 @@ func (a *App) PlazaFeed(ctx context.Context, v PostViewer, plazaID int64, q Plaz
 		}
 		// the same country only (§6.6); a customer's where the country lets
 		// them write, a store's while it is in the mall (the city's own stores are)
-		own := `EXISTS (SELECT 1 FROM plazas z WHERE z.id = p.plaza_id AND z.country_code = (SELECT x.country_code FROM plazas x WHERE x.id = $1))
-			AND ((p.author = 'customer' AND $3) OR (p.author = 'brand' AND (p.branch_id = ANY($2)
+		home := `EXISTS (SELECT 1 FROM plazas z WHERE z.id = p.plaza_id AND z.country_code = (SELECT x.country_code FROM plazas x WHERE x.id = $1))`
+		who := `((p.author = 'customer' AND $3) OR (p.author = 'brand' AND (p.branch_id = ANY($2)
 				OR EXISTS (SELECT 1 FROM branches b WHERE b.id = p.branch_id AND ` + plazaStoreSQL + `))))`
-		// a hot post is read as far past the circle as its reach (PLAZA_HEAT_DESIGN §6.2)
+		// a hot post is read as far past the circle as its reach
+		// (PLAZA_HEAT_DESIGN §6.2), in a city that takes posts from afar, and
+		// across a border only where both countries have it open (§6.5)
 		reached := `false`
-		if heatOn {
-			reached = `(p.reach_km > 0 AND p.lat IS NOT NULL AND ` + circleDistSQL("p.lat", "p.lng", *p.Center, arg) + ` <= ` + arg(float64(p.RadiusKm)) + `::float8 + p.reach_km)`
+		if heatOn && p.HeatIn {
+			reached = `(p.reach_km > 0 AND p.lat IS NOT NULL AND ` + circleDistSQL("p.lat", "p.lng", *p.Center, arg) + ` <= ` + arg(float64(p.RadiusKm)) + `::float8 + p.reach_km
+				AND EXISTS (SELECT 1 FROM plazas z WHERE z.id = p.plaza_id AND z.country_code = ANY(` + arg(hr.sources(p.Country)) + `)))`
 		}
 		if far {
 			// what was in the city's own list as hot is not again here (§7.1)
-			in = `(p.lat IS NOT NULL AND NOT ` + inCircle + ` AND NOT ` + reached + ` AND p.publish_at > now() - make_interval(days => ` + arg(plazaFarDays) + `) AND ` + own + `)`
+			in = `(p.lat IS NOT NULL AND NOT ` + inCircle + ` AND NOT ` + reached + ` AND p.publish_at > now() - make_interval(days => ` + arg(plazaFarDays) + `) AND ` + home + ` AND ` + who + `)`
 		} else {
-			in = `((` + inCircle + ` OR ` + reached + `) AND ` + own + `)`
+			in = `(((` + inCircle + ` AND ` + home + `) OR ` + reached + `) AND ` + who + `)`
 		}
 	}
 	if hot {

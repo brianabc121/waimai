@@ -1,8 +1,8 @@
 // Orders from delivery platforms, entered by staff (docs/ORDER_TYPES_DESIGN.md §7):
 // the texts of the 平台下单 page and of the platform block on an order. The
 // amounts all come from the server (the quote, the order); the page only shows them.
-import { extend } from './i18n'
-import type { Order } from './types'
+import { extend, money, t } from './i18n'
+import type { Order, PlatformChangedLine, PlatformRevision } from './types'
 
 extend({
   'po.sub': ['照平台平板抄单：价格按这个平台的平台价自动算，不套本店活动和券。', "Copy the order from the platform's tablet. Prices are the platform prices; the store's own offers and coupons don't apply."],
@@ -76,6 +76,8 @@ extend({
   'po.o.no': ['平台单号', 'Platform order no.'],
   'po.o.fees': ['其他扣费', 'Other charges'],
   'po.o.deducted': ['平台扣款', 'Taken back by the platform'],
+  'po.o.credited': ['平台补款', 'Added by the platform'],
+  'po.o.credited_in': ['含平台补款 {a}', 'incl. {a} added by the platform'],
   'po.o.add_fee': ['加其他扣费', 'Add a charge'],
   'po.o.fee_ph': ['如“广告费”“活动服务费”', 'e.g. "ads", "promotion fee"'],
   'po.o.deduct': ['记录平台扣款', 'Record a deduction'],
@@ -109,3 +111,20 @@ export const riderWasName = (o: Order) => o.platform?.push?.rider_was?.name || o
 export const riderSwapOpen = (o: Order) => o.fulfillment_status === 'awaiting_pickup' && !!o.platform?.push?.rider_swapped_at &&
   !o.platform.push.rider_swap_seen_at
 
+// changeOpen: the platform changed the order and nobody at the desk said they saw it (docs/PLATFORM_ORDER_CHANGES_DESIGN.md §7.2)
+export const changeOpen = (o: Order) => (o.platform?.push?.revision ?? 1) > (o.platform?.push?.revision_seen ?? 1) &&
+  (o.acceptance_status === 'pending' || o.acceptance_status === 'accepted')
+// changesUnseen are the platform's changes of the order the desk has not seen yet, oldest first
+export const changesUnseen = (o: Order): PlatformRevision[] =>
+  (o.platform?.push?.revisions ?? []).filter(v => v.revision > (o.platform?.push?.revision_seen ?? 1))
+// changeWhat says what a change did, in the desk's words: 加 珍珠奶茶 ×1；减 芒果蛋糕 ×1（已做，记损耗）
+export function changeWhat(v: PlatformRevision, currency: string): string {
+  const list = (ls: PlatformChangedLine[], price: boolean) => ls.map(l => `${l.name} ×${l.qty}` +
+    (price ? ` ${money(l.from ?? 0, currency)} → ${money(l.unit_price, currency)}` : '') + (l.made ? t('oa.p.o.chg_made') : '')).join('、')
+  const parts: string[] = []
+  if (v.added.length) parts.push(t('oa.p.o.chg_added', { list: list(v.added, false) }))
+  if (v.removed.length) parts.push(t('oa.p.o.chg_removed', { list: list(v.removed, false) }))
+  if (v.repriced.length) parts.push(t('oa.p.o.chg_repriced', { list: list(v.repriced, true) }))
+  if (v.fee_to !== v.fee_from) parts.push(t('oa.p.o.chg_fee', { from: money(v.fee_from, currency), to: money(v.fee_to, currency) }))
+  return parts.length ? parts.join('；') : t('oa.p.o.chg_money')
+}

@@ -594,15 +594,23 @@ export interface OrderLogEntry {
 export interface PlatformFee { id: number; kind: 'commission' | 'other'; rate_bp: number; base_kind: string; base: number; amount: number; manual: boolean; reason: string }
 // receivable = what the platform owes the store (the total and the platform's own discount, less what it took back);
 // payout = receivable less commission and other charges
+export interface PlatformCredit { ref: string; amount: number; reason: string; at: string }
 export interface PlatformInfo {
   platform_id: number; name: string; names: Record<string, string>; prefix: string; color: string; logo_url: string
   order_no: string; pickup: 'rider' | 'customer' | 'store'; markup_bp: number; fees: PlatformFee[]
   receivable: number; commission: number; other_fees: number; deducted: number; payout: number
+  // what the platform added to what it owes the store since (平台补款, already in receivable), and each one
+  credited: number; credits?: PlatformCredit[]
   // pushed by a platform through the open API (docs/OPEN_API_DESIGN.md §5.4, mockup 06)
   push?: PlatformPush
 }
 // What a platform said when it pushed the order, and what we make of it: the amount check
 // (KF3), the lines on 未对应商品, the platform's rider and why it called the order off.
+export interface PlatformChangedLine { name: string; qty: number; unit_price: number; from?: number; made?: boolean }
+export interface PlatformRevision {
+  revision: number; reason: string; added: PlatformChangedLine[]; removed: PlatformChangedLine[]; repriced: PlatformChangedLine[]
+  total_from: number; total_to: number; fee_from: number; fee_to: number; at: string
+}
 export interface PlatformPush {
   partner_id: number; partner_name: string; amount_check: 'ok' | 'mismatch'; platform_paid: number; our_total: number; difference: number
   unmatched_lines: number; commission_given: boolean; rider_status: string; rider_name: string; rider_at: string | null; cancel_reason: string
@@ -616,6 +624,9 @@ export interface PlatformPush {
   rider_was?: { ref: string; name: string; plate: string } | null
   rider_swapped_at?: string | null; rider_swap_seen_at?: string | null
   rider_log?: { status: string; rider_ref?: string; rider_name?: string; eta?: string | null; swapped?: boolean; on_the_way?: boolean; at: string }[]
+  // the version the order stands at (1: as pushed), the one the desk has seen, and what each change of the platform's did
+  revision?: number; revision_seen?: number
+  revisions?: PlatformRevision[]
   unmatched: { order_item_ids: number[]; ref: string; name: string }[]
 }
 export interface PlatformQuote {

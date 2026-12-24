@@ -359,6 +359,11 @@ extend({
   'msg.meetup.removed': ['活动被平台取消了：{title}', 'The platform called the event off: {title}'], 'msg.meetup.removed.body': ['违反社区规范', 'It broke the community rules'],
   'msg.meetup.removed.rule': ['违反社区规范第 {rule} 条', 'It broke community rule {rule}'],
   'msg.meetup.removed_you': ['发起人把你移出了活动：{title}', 'The host took you off: {title}'], 'msg.meetup.removed_you.body': ['{when}', '{when}'],
+  'msg.meetup.after': ['活动结束了，晒一晒照片吧：{title}', 'It is over. Share some photos: {title}'], 'msg.meetup.after.body': ['点开活动页晒一晒', 'Open the event to share photos'],
+  'msg.meetup.noshow': ['发起人标了你“没来”：{title}', 'The host marked you as a no-show: {title}'],
+  'msg.meetup.noshow.body': ['7 天内可以点开说明', 'Open it to say why within 7 days'],
+  'msg.meetup.noshow_lifted': ['平台撤销了你的“没来”：{title}', 'The platform took back your no-show: {title}'], 'msg.meetup.noshow_lifted.body': ['{when}', '{when}'],
+  'msg.meetup.noshow_kept': ['平台看了你的说明，“没来”保留：{title}', 'Your no-show stays: {title}'], 'msg.meetup.noshow_kept.body': ['{when}', '{when}'],
   // 用户等级 (docs/USER_LEVEL_DESIGN.md §9.3, DJ36): told after the day's run, or when the platform acts by
   // hand. Content taken down is named, never how much growth it cost (DJ41).
   'me.level': ['我的等级', 'My level'], 'mm.kind_level': ['等级', 'Level'],

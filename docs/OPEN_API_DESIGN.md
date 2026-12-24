@@ -2,7 +2,7 @@
 
 > **状态（2026-12-17 整理）：已落实** · PR #436、#438–#441、#443、#446、#448、#450、#451、#453、#455、#467、#470–#472，审查修复 #474–#476 · 全部文档见[总目录](README.md)。正文是当时写的，和这一格不一样的地方以这一格为准。
 >
-> 还没做：沙箱站要照 [DEPLOY.md](DEPLOY.md) 第 27 节自己搭；平台推单（第 7 节）补齐“谁配送、平台改地址、平台改单改金额、换骑手”分批落实中（“谁配送”已落实，PR #661；“平台改地址”已落实，PR #669；“换骑手补全”已落实，PR #674；改单和补款还没做），见 [PLATFORM_ORDER_CHANGES_DESIGN.md](PLATFORM_ORDER_CHANGES_DESIGN.md)（方案 PR #654），第 16 节“平台改单这一版不做”由它接着做
+> 还没做：沙箱站要照 [DEPLOY.md](DEPLOY.md) 第 27 节自己搭；平台推单（第 7 节）补齐“谁配送、平台改地址、平台改单改金额、换骑手”四批都已落实（“谁配送”PR #661；“平台改地址”PR #669；“换骑手补全”PR #674；“改单和补款”PR #677），见 [PLATFORM_ORDER_CHANGES_DESIGN.md](PLATFORM_ORDER_CHANGES_DESIGN.md)（方案 PR #654），第 16 节“平台改单这一版不做”由它接着做
 >
 > 后来改过：
 > - 出发前核对订单号（2026-12-18）：门店开着这项时，`POST /orders/{order}/handoff` 交出外卖单要带 `check_digits`（袋子上小票的订单编号后 3 位）；错误码 `CHECK_REQUIRED`、`CHECK_DIGITS`、`CHECK_WRONG`（422）、`CHECK_WAIT`（429），不说是哪一单的袋子。见 [HANDOFF_CHECK_DESIGN.md](HANDOFF_CHECK_DESIGN.md)（PR #514）
@@ -502,7 +502,8 @@ Content-Type: application/json
 | `GET /platform/v1/orders/{平台单号}` | 查单 |
 | `POST /platform/v1/orders/{平台单号}/cancel` | 平台取消（顾客取消、平台取消），带原因 |
 | `POST /platform/v1/orders/{平台单号}/rider` | 骑手状态：已派、到店、取走、送达、失败、取消指派（`unassigned`）；可带骑手编号、电话、车牌、预计到店时间，换了人门店看得到“原来是谁”（[PLATFORM_ORDER_CHANGES_DESIGN.md](PLATFORM_ORDER_CHANGES_DESIGN.md) 第 8 节） |
-| `POST /platform/v1/orders/{平台单号}/adjustments` | 平台事后扣商家的钱（带金额、原因、平台的扣款编号） |
+| `PUT /platform/v1/orders/{平台单号}` | 平台改单：带版本号（`revision`）把改后的整张单再发一次，交出去之前；每一行带平台的行编号 `line_ref`（[PLATFORM_ORDER_CHANGES_DESIGN.md](PLATFORM_ORDER_CHANGES_DESIGN.md) 第 7 节） |
+| `POST /platform/v1/orders/{平台单号}/adjustments` | 平台事后扣商家的钱，或者补给商家一笔（`kind: credit`，平台补款）；带金额、原因、平台的编号，一个编号只记一次 |
 | 回调（我们发给平台） | `order.accepted`、`order.rejected`（Q10 选“在河马接单”时）、`order.ready`、`order.cancelled_by_store`、`catalog.changed`、`item.sold_out`、`item.back_in_stock`、`store.status_changed` |
 
 回调和商家的 Webhook 用同一个发送器、同一种签名，只是重试更急：5 秒、15 秒、1 分钟、5 分钟、15 分钟、1 小时，之后每小时一次到 24 小时（单子的事过了一天就没意义了）。

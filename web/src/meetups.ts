@@ -19,6 +19,8 @@ export interface MeetupCard {
   going: number; interested: number; waiting: number; phase: MeetupPhase; on: boolean; closes_at: string; approve: boolean
   audience: 'public' | 'groups' | 'link'; faces: PostFace[]; host_kind: 'customer' | 'brand'; host: PostFace; host_held: number
   mine?: MeetupMine
+  // once over (HZ31): how many went, its photos
+  went?: number; shot_count?: number
 }
 export interface MeetupFace extends PostFace { plus: number; hidden?: boolean }
 export interface MeetupStore { branch_id: number; brand_id: number; slug: string; name: string; logo?: string }
@@ -28,7 +30,16 @@ export interface MeetupPage extends MeetupCard {
   plus: number; hidden: boolean; moved_ok?: boolean; people: MeetupFace[]
   host_stats?: { held: number; people: number; late_cancels: number }
   post?: FeedPost; groups?: { id: number; name: string }[]; taken?: boolean; lang?: string; in_feed?: boolean
+  // the day and after (HZ34–HZ37)
+  checkin: boolean; checkin_open: boolean; noshow_open?: boolean; pass?: string; arrived_at?: string
+  noshow?: { at: string; state: '' | 'said' | 'kept' | 'lifted'; note?: string; say_until: string }
+  shots: MeetupShot[]; may_shoot: boolean; shot_to_feed?: boolean
 }
+export interface MeetupShot {
+  post_id: number; face: PostFace; body: string; media: PostMedia[]; at: string; status: string
+  in_feed?: boolean; folded?: boolean; mine?: boolean
+}
+export interface MeetupCheckinCode { token: string; path: string; left: number; arrived: number; going: number }
 export interface MeetupList { meetups: MeetupCard[]; more: boolean; mode: 'open' | 'stores' | 'off' }
 export interface MeetupQuota {
   why?: '' | 'gate' | 'muted' | 'off' | 'paused' | 'closed' | 'blocked' | 'limit'; gate?: string[]; blocked_until?: string
@@ -40,12 +51,13 @@ export interface MeetupIn {
   place_kind: 'public' | 'store' | 'private'; place_name: string; place_line: string; at: [number, number] | null; store_brand: number; store_slug: string
   min_people: number | null; max_people: number; plus_max: number; close_minutes: number; approve: boolean; questions: string[]
   fee_kind: 'free' | 'aa' | 'pay'; fee_text: string; audience: 'public' | 'groups' | 'link'; groups: number[]; list_shown: boolean
-  to_feed: boolean; words: string; lang: string; notes_ok: boolean; anyway: boolean
+  to_feed: boolean; words: string; lang: string; notes_ok: boolean; anyway: boolean; checkin: boolean
 }
 export interface SavedMeetup { id: number; code: string; status: string; post_id: number }
 export interface MeetupPerson extends PostFace {
   status: 'going' | 'pending' | 'wait' | 'interested' | 'left' | 'declined' | 'removed' | 'missed'
   plus: number; answers: string[]; hidden: boolean; asked_at: string; late_leave?: boolean; moved_ok?: boolean
+  arrived_at?: string; arrived_how?: 'scan' | 'pass' | 'list'; noshow_at?: string; noshows?: number
 }
 export interface MeetupAsk {
   lat?: number; lng?: number; plaza?: number; sort?: string; day?: string; cat?: string; free?: boolean; who?: string; open?: boolean
@@ -89,8 +101,16 @@ export const leaveMeetup = (id: number) => post(`${C}/${id}/leave`, {}, { 'Idemp
 export const answerMove = (id: number, stay: boolean) => post(`${C}/${id}/move`, { stay }, { 'Idempotency-Key': newKey() })
 export const meetupHidden = (id: number, hidden: boolean) => put(`${C}/${id}/hidden`, { hidden })
 export const meetupPeople = (id: number) => get<{ people: MeetupPerson[] }>(`${C}/${id}/people`)
-export const meetupDecide = (id: number, handle: string, what: 'approve' | 'decline' | 'remove') =>
+export const meetupDecide = (id: number, handle: string, what: 'approve' | 'decline' | 'remove' | 'arrived' | 'noshow' | 'clear') =>
   post(`${C}/${id}/people/${encodeURIComponent(handle)}/${what}`, {}, { 'Idempotency-Key': newKey() })
+// the day and after (HZ34–HZ37)
+export const checkinCode = (id: number) => get<MeetupCheckinCode>(`${C}/${id}/checkin-code`)
+export const checkIn = (id: number, token: string) => post(`${C}/${id}/checkin`, { token }, { 'Idempotency-Key': newKey() })
+export const checkInPass = (id: number, pass: string) => post<PostFace & { plus: number }>(`${C}/${id}/pass`, { pass }, { 'Idempotency-Key': newKey() })
+export const sayNoShow = (id: number, note: string) => post(`${C}/${id}/noshow-note`, { note }, { 'Idempotency-Key': newKey() })
+export const shootMeetup = (id: number, s: { body: string; photos: MeetupPhoto[]; to_feed: boolean; lang: string }, key = newKey()) =>
+  post<{ id: number; status: string }>(`${C}/${id}/shots`, s, { 'Idempotency-Key': key })
+export const foldShot = (id: number, postID: number, folded: boolean) => put(`${C}/${id}/shots/${postID}/fold`, { folded })
 
 // ---- in words ----
 export const catName = (c: string) => t('hz.cat.' + c)
@@ -143,6 +163,11 @@ export function phaseText(m: MeetupCard): string {
     default: return t('hz.ph.' + m.phase)
   }
 }
+// once over (HZ31): "已结束 · 去了 18 人 · 看照片"
+export function doneText(m: MeetupCard): string {
+  if (m.phase !== 'done') return ''
+  return [t('hz.ph.done'), m.went ? t('hz.went', { n: m.went }) : '', m.shot_count ? t('hz.see_shots') : ''].filter(Boolean).join(' · ')
+}
 // the one looking's place in it
 export const mineText = (m: MeetupCard) => m.mine ? t('hz.mine.' + m.mine) : ''
 export const hostName = (m: MeetupCard) => m.host?.name ?? ''
@@ -184,6 +209,15 @@ export function meetupError(e: unknown): string {
     case 'MEETUP_EXTENDED': return t('hz.e.extended')
     case 'MEETUP_NOT_LINK': return t('hz.e.not_link')
     case 'MEETUP_POST': return t('hz.e.post')
+    case 'MEETUP_CHECKIN_SHUT': return t('hz.e.checkin_shut')
+    case 'MEETUP_CHECKIN_OFF': return t('hz.e.checkin_off')
+    case 'MEETUP_CHECKIN_CODE': return t('hz.e.checkin_code')
+    case 'MEETUP_NOT_GOING': return t('hz.e.not_going')
+    case 'MEETUP_NOSHOW_SHUT': return t('hz.e.noshow_shut')
+    case 'MEETUP_ARRIVED': return t('hz.e.arrived')
+    case 'MEETUP_PASS': return t('hz.e.pass')
+    case 'MEETUP_NOSHOW_SAID': return t('hz.e.noshow_said')
+    case 'MEETUP_NO_SHOT': return t('hz.e.no_shot')
     case 'DAILY_LIMIT': if (d.what === 'meetups') return t('hz.e.daily', { n: d.limit ?? 0 }); break
   }
   return plazaError(e)
@@ -360,4 +394,55 @@ extend({
   'hz.e.not_link': ['只有“拿到链接的人”的活动能换链接', 'Only an event for those with its link gets a new link'],
   'hz.e.post': ['活动帖跟着活动走，要改就改活动', 'The event\'s post goes with it; change the event'],
   'hz.e.daily': ['今天发起的活动到上限了（{n} 个）', 'You started {n} events today, the most'],
+  'hz.e.checkin_shut': ['签到时间是开始前 1 小时到结束后 24 小时', 'Check-in is from an hour before the start to a day after the end'],
+  'hz.e.checkin_off': ['这个活动没开签到', 'This event has no check-in'],
+  'hz.e.checkin_code': ['签到码过期了，再扫一次发起人的码', 'The code is old. Scan the host\'s code again'],
+  'hz.e.not_going': ['只有已报名的人能签到', 'Only people going can check in'],
+  'hz.e.noshow_shut': ['结束后 24 小时内才能标“没来”', 'No-shows are marked within a day after the end'],
+  'hz.e.arrived': ['这个人已经签到了', 'They checked in'], 'hz.e.pass': ['没有人是这个签到码', 'Nobody going has this code'],
+  'hz.e.noshow_said': ['已经说明过了，或者超过了 7 天', 'Said already, or 7 days went by'],
+  'hz.e.no_shot': ['去了的人和发起人才能晒，结束后 30 天内', 'Those who went and the host share photos, within 30 days of the end'],
+  // the day and after (HZ24, HZ34–HZ37, HZ60)
+  'hz.first_host': ['第一次发起', 'First event'],
+  'hz.went': ['去了 {n} 人', '{n} went'], 'hz.see_shots': ['看照片', 'See photos'],
+  'hz.cal': ['加到日历', 'Add to calendar'], 'hz.cal.ics': ['日历文件（苹果、Outlook 等）', 'Calendar file (Apple, Outlook and others)'],
+  'hz.cal.google': ['Google 日历', 'Google Calendar'],
+  'hz.cal.note': ['改了时间以后再加一次，日历里的会跟着更新', 'Add it again after a change and your calendar updates'],
+  'hz.ci.my': ['我的签到码', 'My check-in code'],
+  'hz.ci.my_note': ['到了扫{name}的签到码，或者给{name}扫这个', 'When you get there, scan {name}\'s code or let {name} scan this'],
+  'hz.ci.from': ['{when} 起能签到', 'Check-in opens {when}'], 'hz.ci.here': ['已签到 {time}', 'Checked in {time}'],
+  'hz.ci.im_here': ['我到了', 'I am here'], 'hz.ci.done': ['签到成功', 'Checked in'],
+  'hz.ci.scanned': ['你扫了发起人的签到码', 'You scanned the host\'s code'],
+  'hz.ci.not_going': ['你没有报名这个活动，不能签到', 'You are not going, so you cannot check in'],
+  'hz.ci.sign_in': ['登录后签到', 'Sign in to check in'],
+  'hz.ci.open': ['签到', 'Check-in'], 'hz.ci.title': ['签到 · 已到 {n} / {all}', 'Check-in · {n} of {all} here'],
+  'hz.ci.code': ['签到码', 'Check-in code'], 'hz.ci.left': ['{s} 秒后换一个码', 'A new code in {s}s'],
+  'hz.ci.code_note': ['到了的人用手机相机扫这个码，点“我到了”。每 60 秒换一次，拍照转发没用。', 'People scan this with their phone camera and tap “I am here”. It changes every 60 seconds, so a photo of it is no use.'],
+  'hz.ci.list': ['名单', 'List'], 'hz.ci.counts': ['已到 {n} · 没到 {m}', '{n} here · {m} not yet'],
+  'hz.ci.scan': ['扫大家的码', 'Scan their codes'], 'hz.ci.pass_ph': ['输入 4 位签到码', 'Type a 4-digit code'], 'hz.ci.take': ['签到', 'Check in'],
+  'hz.ci.mark': ['到了', 'Here'], 'hz.ci.not_yet': ['还没到', 'Not here yet'], 'hz.ci.undo': ['撤销', 'Undo'],
+  'hz.ci.how.scan': ['{time} 扫码', '{time} scanned'], 'hz.ci.how.pass': ['{time} 签到码', '{time} by code'], 'hz.ci.how.list': ['{time} 点了到了', '{time} ticked'],
+  'hz.ci.passed': ['{name} 签到了', '{name} checked in'], 'hz.ci.no_camera': ['打不开相机，输入签到码吧', 'No camera. Type the code instead'],
+  'hz.ci.shut': ['签到时间：开始前 1 小时到结束后 24 小时', 'Check-in: from an hour before the start to a day after the end'],
+  'hz.ci.off_note': ['这个活动没开签到', 'This event has no check-in'],
+  'hz.ns.mark': ['没来', 'No-show'], 'hz.ns.marked': ['已标没来', 'Marked no-show'],
+  'hz.ns.ok': ['把 {name} 标成“没来”？会通知 TA，TA 可以说明。', 'Mark {name} as a no-show? They are told and may say why.'],
+  'hz.ns.tip': ['结束后 24 小时内，可以把“报名了、没签到、也没退出”的人标“没来”。最近多次没来的人，之后一段时间报名都要发起人同意。', 'Within a day after the end you may mark people who signed up, did not check in and did not leave as no-shows. Those who miss often must be let in by hosts for a while.'],
+  'hz.ns.noshows': ['近期没来 {n} 次', '{n} recent no-shows'],
+  'hz.ns.you': ['发起人标了你“没来”', 'The host marked you as a no-show'],
+  'hz.ns.say_ph': ['比如：我到了，发起人没看到我', 'For example: I was there; the host did not see me'],
+  'hz.ns.say_go': ['提交说明', 'Send'], 'hz.ns.say_until': ['{day} 前可以说明，平台会看', 'You may say why until {day}; the platform reads it'],
+  'hz.ns.said': ['已提交说明，等平台处理', 'Sent. The platform will look at it'],
+  'hz.ns.lifted': ['平台看了你的说明，撤销了“没来”', 'The platform read it and took the no-show back'],
+  'hz.ns.kept': ['平台看了你的说明，“没来”保留', 'The platform read it; the no-show stays'],
+  'hz.ns.late': ['说明的时间已经过了', 'The time to say why is over'],
+  'hz.sh.title': ['活动照片', 'Photos'], 'hz.sh.none': ['还没有照片', 'No photos yet'], 'hz.sh.go': ['晒一晒', 'Share photos'],
+  'hz.sh.sheet': ['晒一晒 · {title}', 'Share photos · {title}'], 'hz.sh.body_ph': ['说一句（选填）', 'Say something (optional)'],
+  'hz.sh.feed': ['同时发到动态', 'Post in the feed too'], 'hz.sh.feed_sub': ['带活动卡，算今天的一条发言', 'With the event\'s card; counts as one of today\'s posts'],
+  'hz.sh.send': ['发出', 'Share'], 'hz.sh.sent': ['已发出', 'Shared'], 'hz.sh.checking': ['审核中', 'Being checked'],
+  'hz.sh.fold': ['折叠', 'Fold'], 'hz.sh.unfold': ['展开', 'Show'], 'hz.sh.folded': ['已折叠，只有你和作者看得到', 'Folded: only you and its writer see it'],
+  'hz.sh.who': ['去了的人和发起人能晒照片', 'Those who went and the host share photos'],
+  'hz.sh.badge': ['活动照片 · {title}', 'Event photos · {title}'],
+  'hz.f.checkin': ['当天签到', 'Check-in on the day'],
+  'hz.f.checkin_sub': ['到了的人扫你的签到码；结束后能标“没来”', 'People scan your code when they arrive; after it you may mark no-shows'],
 })

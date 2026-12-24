@@ -1,6 +1,7 @@
 package app
 
 import (
+	"slices"
 	"testing"
 	"time"
 )
@@ -133,8 +134,23 @@ func TestHeatReach(t *testing.T) {
 		{name: "only watched", rules: func(r *HeatRules) { r.Mode = "watch" }, s: reachState{Mode: "auto", Km: 100, Sticky: 1}, f: ok, c: counts(34, 0, 0), sticky: 1},
 		{name: "the whole country", rules: func(r *HeatRules) { r.Tiers = []HeatTier{{Heat: 50, All: true, Gate: "auto"}} }, s: reachState{Mode: "auto"}, f: ok, c: counts(34, 0, 0), km: heatAllKm, sticky: 1},
 		{name: "a tier taken away", rules: func(r *HeatRules) { r.Tiers = r.Tiers[:1] }, s: reachState{Mode: "auto", Km: 300, Sticky: 2}, f: ok, c: counts(100, 0, 0), km: 100, sticky: 1},
+		// a tier moved further out while the post is read: it waits for the
+		// new distance and keeps where it is, or what the platform let through
+		{name: "mostly new, out already, the tier moved out", rules: func(r *HeatRules) { r.Tiers[0].Km = 150 }, s: reachState{Mode: "auto", Km: 100, Sticky: 1}, f: ok, c: counts(80, 60, 0), km: 100, sticky: 1, wait: "new"},
+		{name: "let through, the tier moved out", rules: func(r *HeatRules) { r.Tiers[2].Km = 1500 }, s: reachState{Mode: "auto", Km: 1000, Sticky: 3, OkKm: 1000}, f: ok, c: counts(334, 0, 0), km: 1000, sticky: 3, wait: "review"},
+		{name: "let through, the tier moved in", rules: func(r *HeatRules) { r.Tiers[2].Km = 800 }, s: reachState{Mode: "auto", Km: 1000, Sticky: 3, OkKm: 1000}, f: ok, c: counts(334, 0, 0), km: 800, sticky: 3},
+		{name: "a tier now waits, never let through", rules: func(r *HeatRules) { r.Tiers[0].Gate = "review" }, s: reachState{Mode: "auto", Km: 100, Sticky: 1}, f: ok, c: counts(34, 0, 0), sticky: 1, wait: "review"},
+		// what looks made up waits for the platform, and stays where it is (§10)
+		{name: "doubtful", s: reachState{Mode: "auto"}, f: reachFacts{live: true, takes: true, farOK: true, flag: "surge"}, c: counts(34, 0, 0), sticky: 1, wait: "suspect"},
+		{name: "doubtful, looked at", s: reachState{Mode: "auto"}, f: reachFacts{live: true, takes: true, farOK: true, flag: "surge", flagOK: true}, c: counts(34, 0, 0), km: 100, sticky: 1},
+		{name: "doubtful, out already", s: reachState{Mode: "auto", Km: 100, Sticky: 1}, f: reachFacts{live: true, takes: true, farOK: true, flag: "bait"}, c: counts(34, 0, 0), km: 100, sticky: 1},
+		{name: "doubtful, out already, a tier more", s: reachState{Mode: "auto", Km: 100, Sticky: 1}, f: reachFacts{live: true, takes: true, farOK: true, flag: "mutual"}, c: counts(100, 0, 0), km: 100, sticky: 2, wait: "suspect"},
+		{name: "doubtful, out already, the tier moved out", rules: func(r *HeatRules) { r.Tiers[0].Km = 150 }, s: reachState{Mode: "auto", Km: 100, Sticky: 1}, f: reachFacts{live: true, takes: true, farOK: true, flag: "bait"}, c: counts(34, 0, 0), km: 100, sticky: 1, wait: "suspect"},
+		{name: "doubtful and at a tier that waits", s: reachState{Mode: "auto", Km: 300, Sticky: 2}, f: reachFacts{live: true, takes: true, farOK: true, flag: "surge"}, c: counts(334, 0, 0), km: 300, sticky: 3, wait: "review"},
 	} {
 		rules := r
+		// a case changes its own table, not the next one's
+		rules.Tiers = slices.Clone(r.Tiers)
 		if c.rules != nil {
 			c.rules(&rules)
 		}

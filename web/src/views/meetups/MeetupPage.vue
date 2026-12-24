@@ -21,15 +21,20 @@ import {
 import { avatarOf, type PostFace } from '../../posts'
 import { storePath } from '../../site'
 import PlazaPage from '../plaza/PlazaPage.vue'
+import MeetupCalendar from './MeetupCalendar.vue'
+import MeetupDay from './MeetupDay.vue'
 import MeetupGate from './MeetupGate.vue'
 import MeetupShare from './MeetupShare.vue'
+import MeetupShots from './MeetupShots.vue'
 import LevelBadge from '../../level/LevelBadge.vue'
 
 const props = defineProps<{ code: string }>()
 const route = useRoute(), router = useRouter()
 const m = ref<MeetupPage | null>(null)
 const error = ref(''), gone = ref(''), busy = ref(false), note = ref('')
-const sharing = ref(false), joining = ref(false), gating = ref(false)
+const sharing = ref(false), joining = ref(false), gating = ref(false), calOpen = ref(false)
+// opened from the host's check-in code (HZ34): /events/<code>?ci=<token>
+const token = computed(() => typeof route.query.ci === 'string' ? route.query.ci : '')
 const j = reactive({ plus: 0, answers: [] as string[], hidden: false, promise: false, error: '' })
 
 async function load() {
@@ -75,6 +80,16 @@ const faceName = (f: PostFace) => f.name
 const initial = (f: PostFace) => [...f.name][0] ?? ''
 const faceTo = (f: PostFace) => f.kind === 'brand' ? (f.slug ? storePath(f.slug) : '') : f.handle ? `/u/${f.handle}` : ''
 const comments = computed(() => (m.value?.post?.comments ?? []).slice(0, 3))
+// the day and after for one going: their code, checked in, 没来 (HZ34, HZ35)
+const dayFirst = computed(() => m.value?.checkin_open === true && m.value.phase !== 'done')
+const dayShown = computed(() => {
+  const x = m.value
+  if (!x) return false
+  if (token.value) return true
+  return mine.value === 'going' && (!!x.arrived_at || !!x.noshow || x.checkin && !!x.pass && !over.value)
+})
+const shotsShown = computed(() => !!m.value && (m.value.phase === 'done' || m.value.shots.length > 0))
+async function changed(s: string) { if (s) say(s); await load() }
 
 function say(s: string) { note.value = s; window.setTimeout(() => { if (note.value === s) note.value = '' }, 2600) }
 async function signIn() { await router.push(loginRoute(route.path + '?join=1')) }
@@ -144,7 +159,8 @@ const hideMe = (on: boolean) => { const x = m.value; if (x) void act(() => meetu
           <span v-if="m.host_kind === 'brand'" class="tg store">{{ t('hz.store_mark') }}</span></div>
         <h1 data-testid="meetup-title">{{ m.title }}</h1>
         <div class="row"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="4" y="5.5" width="16" height="14.5" rx="2" /><path d="M4 10h16M8.5 3.5v4M15.5 3.5v4" /></svg>
-          <span><b data-testid="meetup-when">{{ spanText(m) }}</b><small>{{ over ? '' : soonText(m) + ' · ' + closesText(m) }}</small></span></div>
+          <span><b data-testid="meetup-when">{{ spanText(m) }}</b><small>{{ over ? '' : soonText(m) + ' · ' + closesText(m) }}</small></span>
+          <button v-if="!over" type="button" class="side" data-testid="meetup-cal-open" @click="calOpen = true">{{ t('hz.cal') }}</button></div>
         <div class="row"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M12 21.5s7-6.2 7-11.5a7 7 0 1 0-14 0c0 5.3 7 11.5 7 11.5z" /><circle cx="12" cy="10" r="2.6" /></svg>
           <span><b>{{ m.place_kind === 'private' ? t('hz.private') : m.place_name }}</b>
             <small>{{ [m.area, m.distance_km != null ? t('hz.km', { n: m.distance_km.toFixed(1) }) : ''].filter(Boolean).join(' · ') }}</small>
@@ -161,9 +177,15 @@ const hideMe = (on: boolean) => { const x = m.value; if (x) void act(() => meetu
           <small>{{ t('hz.going_n', { n: m.going }) }} · {{ t('hz.interested_n', { n: m.interested }) }}</small></div>
       </section>
 
+      <!-- on the day, before it ends, check-in comes first -->
+      <section v-if="dayShown && dayFirst" class="card">
+        <button v-if="token && !customer.verified" type="button" class="btn primary block" data-testid="meetup-ci-sign-in"
+          @click="router.push(loginRoute(route.fullPath))">{{ t('hz.ci.sign_in') }}</button>
+        <MeetupDay v-else :m="m" :token="token" @changed="changed" />
+      </section>
       <!-- where the one looking stands -->
       <section v-if="m.phase === 'cancelled' || m.phase === 'removed'" class="card state bad" data-testid="meetup-ended"><b>{{ t('hz.cancelled') }}</b><small v-if="why">{{ why }}</small></section>
-      <section v-else-if="m.phase === 'done'" class="card state" data-testid="meetup-ended"><b>{{ t('hz.ended') }}</b></section>
+      <section v-else-if="m.phase === 'done'" class="card state" data-testid="meetup-ended"><b>{{ t('hz.ended') }}<template v-if="m.went"> · {{ t('hz.went', { n: m.went }) }}</template></b></section>
       <section v-else-if="host" class="card state" data-testid="meetup-host-note"><b>{{ t('hz.you_host') }}</b>
         <small v-if="m.phase === 'review'">{{ t('hz.you_review') }}</small></section>
       <section v-else-if="inIt" class="card state ok" data-testid="meetup-mine">
@@ -183,12 +205,18 @@ const hideMe = (on: boolean) => { const x = m.value; if (x) void act(() => meetu
         </div>
       </section>
       <section v-else-if="mine === 'declined' || mine === 'removed' || mine === 'missed'" class="card state" data-testid="meetup-mine"><b>{{ t('hz.mine.' + mine) }}</b></section>
+      <section v-if="dayShown && !dayFirst" class="card">
+        <button v-if="token && !customer.verified" type="button" class="btn primary block" data-testid="meetup-ci-sign-in"
+          @click="router.push(loginRoute(route.fullPath))">{{ t('hz.ci.sign_in') }}</button>
+        <MeetupDay v-else :m="m" :token="token" @changed="changed" />
+      </section>
 
       <section v-if="m.host_kind === 'customer' || m.host" class="card hostc">
         <router-link :to="faceTo(m.host) || ''" class="who" data-testid="meetup-host">
           <span class="av big" :style="m.host.color && !avatarOf(m.host) ? { background: m.host.color } : {}"><img v-if="avatarOf(m.host)" :src="avatarOf(m.host)" alt="" /><template v-else>{{ initial(m.host) }}</template></span>
           <span><b>{{ faceName(m.host) }}</b>
-            <small v-if="m.host_stats">{{ t('hz.stats', { held: m.host_stats.held, people: m.host_stats.people, late: m.host_stats.late_cancels }) }}</small>
+            <small v-if="m.host_stats && !m.host_stats.held && !m.host_stats.late_cancels" data-testid="meetup-first-host">{{ t('hz.first_host') }}</small>
+            <small v-else-if="m.host_stats">{{ t('hz.stats', { held: m.host_stats.held, people: m.host_stats.people, late: m.host_stats.late_cancels }) }}</small>
             <small v-else>{{ t('hz.host_store') }}</small></span>
         </router-link>
       </section>
@@ -208,6 +236,8 @@ const hideMe = (on: boolean) => { const x = m.value; if (x) void act(() => meetu
         </div>
         <p v-else-if="!m.list_shown" class="muted small">{{ t('hz.people_hidden') }}</p>
       </section>
+
+      <MeetupShots v-if="shotsShown" :m="m" @changed="changed" />
 
       <section v-if="m.post" class="card talk">
         <h3>{{ t('hz.talk') }} <small>{{ m.post.comment_count }}</small>
@@ -266,6 +296,7 @@ const hideMe = (on: boolean) => { const x = m.value; if (x) void act(() => meetu
       </form>
     </div>
     <MeetupShare v-if="sharing && m" :m="m" @close="sharing = false" />
+    <MeetupCalendar v-if="calOpen && m" :m="m" @close="calOpen = false" />
   </PlazaPage>
 </template>
 
@@ -288,7 +319,7 @@ h1 { margin: 0; font-size: 21px; line-height: 1.35; overflow-wrap: anywhere; }
 .row > span { flex: 1; display: grid; gap: 2px; min-width: 0; }
 .row b { font-weight: 600; font-size: 15px; }
 .row small { color: var(--muted); font-size: 12.5px; }
-.side { flex: none; color: var(--red); font-size: 13px; text-decoration: none; }
+.side { flex: none; color: var(--red); font-size: 13px; text-decoration: none; border: 0; background: none; padding: 0; cursor: pointer; font-family: inherit; }
 .bar { position: relative; height: 6px; border-radius: 3px; background: #efe3d0; margin-top: 4px; }
 .bar span { position: absolute; inset-block: 0; inset-inline-start: 0; border-radius: 3px; background: var(--red); }
 .bar i { position: absolute; top: -4px; width: 2px; height: 14px; background: var(--ink); }

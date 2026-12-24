@@ -45,6 +45,29 @@ type OverviewQueue struct {
 	Oldest  *time.Time `json:"oldest,omitempty"`
 }
 
+// OverviewHeat is how the hot posts stand now (docs/PLAZA_HEAT_DESIGN.md
+// §9.4): On: they are read further away at all; Far: posts read past
+// their city; Waiting: those that wait for the platform to go further.
+type OverviewHeat struct {
+	On      bool `json:"on"`
+	Far     int  `json:"far"`
+	Waiting int  `json:"waiting"`
+}
+
+// heatStanding counts the posts read past their city now and those that
+// wait for the platform: for "社区总览" and the menu's number.
+func heatStanding(ctx context.Context, q Querier) (OverviewHeat, error) {
+	var h OverviewHeat
+	rules, err := readHeatRules(ctx, q)
+	if err != nil || rules.Mode != "on" {
+		return h, err
+	}
+	h.On = true
+	err = q.QueryRow(ctx, `SELECT count(*) FILTER (WHERE p.reach_km > 0), count(*) FILTER (WHERE `+heatStates["wait"]+`)
+		FROM posts p WHERE (p.reach_km > 0 OR p.reach_wait <> '') AND `+heatLiveSQL).Scan(&h.Far, &h.Waiting)
+	return h, err
+}
+
 // OverviewDay is one of the last 30 days: cases opened and closed; and
 // the second-hand market's and the jobs' day (docs/SECONDHAND_JOBS_DESIGN.md
 // §12): listings put up, sold, conversations started, warnings shown; jobs
@@ -100,6 +123,7 @@ type CommunityOverview struct {
 	Months []string       `json:"months"`
 	Counts OverviewCounts `json:"counts"`
 	Queue  OverviewQueue  `json:"queue"`
+	Heat   OverviewHeat   `json:"heat"`
 	Days   []OverviewDay  `json:"days"`
 	Cities []OverviewCity `json:"cities"`
 	Market OverviewMarket `json:"market"`
@@ -161,6 +185,10 @@ func (a *App) CommunityOverview(ctx context.Context, month string) (*CommunityOv
 	if err := a.DB.QueryRow(ctx, `SELECT count(*) FILTER (WHERE priority = 1), count(*) FILTER (WHERE priority = 2),
 		count(*) FILTER (WHERE priority >= 3), min(opened_at), (SELECT count(*) FROM moderation_actions WHERE appeal = 'open')
 		FROM moderation_cases WHERE status = 'open'`).Scan(&q.P1, &q.P2, &q.P3, &q.Oldest, &q.Appeals); err != nil {
+		return nil, err
+	}
+	var err error
+	if out.Heat, err = heatStanding(ctx, a.DB); err != nil {
 		return nil, err
 	}
 	mk := &out.Market

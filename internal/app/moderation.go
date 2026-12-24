@@ -818,6 +818,13 @@ func (a *App) ModQueue(ctx context.Context, f ModQueueFilter) ([]ModCase, int, m
 		return nil, 0, nil, err
 	}
 	counts["appeals"] = appeals
+	// hot posts that wait for the platform to go further: the number on
+	// the menu's "热度和跨地区" (docs/PLAZA_HEAT_DESIGN.md §9.4)
+	heat, err := heatStanding(ctx, a.DB)
+	if err != nil {
+		return nil, 0, nil, err
+	}
+	counts["heat_wait"] = heat.Waiting
 	return out, total, counts, crows.Err()
 }
 
@@ -2308,8 +2315,14 @@ type WordIn struct {
 }
 
 func (a *App) AddCommunityWords(ctx context.Context, actor AdminActor, in WordIn) (int, error) {
-	if in.Kind != "block" && in.Kind != "watch" && in.Kind != "rude" {
+	// heat: words that trade something for likes and comments; a post with
+	// one waits for the platform before it is read further away
+	// (docs/PLAZA_HEAT_DESIGN.md §10). They break no rule.
+	if in.Kind != "block" && in.Kind != "watch" && in.Kind != "rude" && in.Kind != "heat" {
 		return 0, ErrValidation("unknown kind")
+	}
+	if in.Kind == "heat" {
+		in.Rule = 0
 	}
 	if in.Rule < 0 || in.Rule > 6 {
 		return 0, ErrValidation("unknown rule")
@@ -2375,7 +2388,7 @@ func (a *App) ScanWords(ctx context.Context, actor AdminActor, ids []int64) (int
 	}
 	var pick []communityWord
 	for _, w := range words {
-		if (len(ids) == 0 || slices.Contains(ids, w.ID)) && w.Kind != "rude" && w.norm != "" {
+		if (len(ids) == 0 || slices.Contains(ids, w.ID)) && w.Kind != "rude" && w.Kind != "heat" && w.norm != "" {
 			pick = append(pick, w)
 		}
 	}
