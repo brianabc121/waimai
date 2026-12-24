@@ -139,8 +139,12 @@ await reader.click(tid('news-like'))
 await signUp(reader)
 await reader.waitForSelector(tid('news-article'))
 await api(reader, 'POST', '/customer/devices', { token: JSON.stringify({ endpoint: `https://fcm.googleapis.com/fcm/send/e2e-news-${stamp}`, keys: { p256dh: 'x', auth: 'y' } }) }, null)
+// the country whose news a reader reads is kept by the home's first page of
+// news; the page's frame (news-home) shows before it comes back
+const homeRead = reader.waitForResponse(r => /\/api\/v1\/news\/home\?.*offset=0/.test(r.url()) && r.ok())
 await reader.goto(BASE + '/news')
 await reader.waitForSelector(tid('news-home'))
+await homeRead
 let prefs = await api(reader, 'GET', '/customer/news/prefs', undefined, null)
 expect(prefs.country === 'PH' && prefs.alert && !prefs.daily && prefs.devices === 1, `the reader's pushes: ${JSON.stringify(prefs)}`)
 step('the reader signs up, has reminders on and reads the Philippines\' news: safety alerts on, morning news off')

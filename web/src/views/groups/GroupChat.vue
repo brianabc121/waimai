@@ -19,7 +19,6 @@ import { t } from '../../i18n'
 import { useLive } from '../../live'
 import { communityError, joinCommunity, myCommunity } from '../../posts'
 import { checkoutPath, storePath } from '../../site'
-import { startRelay } from '../../relay'
 import { noteSent, seedStickers, stickerPicked, type StickerSide, type StickerView } from '../../stickers'
 import { couponTitle } from '../../coupons'
 import {
@@ -685,10 +684,9 @@ async function perkAct(m: GroupMsg, what: string, arg?: unknown) {
   }
   tap(m)
   if (what === 'use') { void router.push(storePath(p.slug)); return }
-  if (what === 'relay') {
-    // the goods into the store's cart, then its checkout with the relay's time (§10.5)
-    startRelay(p.slug, { id: p.id, title: p.question ?? '', service: p.service ?? 'delivery', serve_at: p.serve_at ?? '' }, arg as { item_id: number; qty: number }[])
-    void router.push({ path: checkoutPath(p.slug), query: { relay: p.id } })
+  if (what === 'run') {
+    // a 商家拼单: its page, where one orders in it or sees one's order (SJ13, SJ15)
+    if (p.run) void router.push(`/go/${p.run.code}`)
     return
   }
   perkBusy.value = p.id

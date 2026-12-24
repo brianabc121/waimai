@@ -25,7 +25,7 @@ const views = computed(() => Object.fromEntries((m.value.cards ?? []).map(v => [
 const perkLine = computed(() => {
   const p = m.value.perk
   if (!p) return ''
-  return p.kind === 'poll' || p.kind === 'relay' ? p.question ?? '' : p.name ?? ''
+  return p.kind === 'poll' || p.kind === 'run' ? p.question ?? '' : p.name ?? ''
 })
 </script>
 

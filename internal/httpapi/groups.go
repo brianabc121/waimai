@@ -88,7 +88,6 @@ func (s *Server) groupRoutes(api, auth, admin *gin.RouterGroup) {
 	auth.POST("/merchant/branches/:bid/group-perks", s.sendGroupPerk)
 	auth.POST("/merchant/branches/:bid/group-perks/:id/end", s.endGroupPerk)
 	auth.POST("/merchant/branches/:bid/group-perks/:id/result", s.pollResult)
-	auth.GET("/merchant/branches/:bid/group-perks/:id/orders", s.relayOrders)
 	auth.GET("/merchant/branches/:bid/group-receipt", s.groupReceipt)
 	auth.PUT("/merchant/branches/:bid/group-receipt", s.setGroupReceipt)
 	auth.GET("/merchant/branches/:bid/group-schedules", s.groupSchedules)
@@ -760,13 +759,6 @@ func (s *Server) endGroupPerk(c *gin.Context) {
 func (s *Server) pollResult(c *gin.Context) {
 	if bid, id, ok := storeGroupScope(c, pGroupManage); ok {
 		reply(c, gin.H{"ok": true}, s.App.PostPollResult(c, bid, currentUser(c), id, reqLang(c)))
-	}
-}
-
-func (s *Server) relayOrders(c *gin.Context) {
-	if bid, id, ok := storeGroupScope(c, pGroupManage); ok {
-		lines, err := s.App.RelayOrders(c, bid, currentUser(c), id)
-		reply(c, gin.H{"orders": lines}, err)
 	}
 }
 

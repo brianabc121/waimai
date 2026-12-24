@@ -285,10 +285,6 @@ type Order struct {
 	ShiftID    int64  `json:"shift_id,omitempty"`
 	ShiftName  string `json:"shift_name,omitempty"`
 	ShiftColor string `json:"shift_color,omitempty"`
-	// RelayID: the order joined this relay of the brand's groups
-	// (docs/CUSTOMER_GROUP_DESIGN.md §10.5); RelayTitle is its title.
-	RelayID    int64  `json:"relay_id,omitempty"`
-	RelayTitle string `json:"relay_title,omitempty"`
 	// GroupCartID: the order is a group order of a group customers made
 	// (docs/USER_GROUP_DESIGN.md §11.2), placed by the one who started it;
 	// GroupPeople is how many people have goods on it. The store sees that
@@ -622,7 +618,7 @@ const orderCols = `o.id, o.merchant_id, o.branch_id, o.order_no, o.public_no, o.
 	COALESCE(to_char(o.shift_day, 'YYYY-MM-DD'), ''), COALESCE(o.shift_def_id, 0),
 	COALESCE((SELECT d.name FROM work_shift_defs d WHERE d.id = o.shift_def_id), ''),
 	COALESCE((SELECT d.color FROM work_shift_defs d WHERE d.id = o.shift_def_id), ''),
-	COALESCE(o.relay_id, 0), COALESCE((SELECT p.question FROM group_perks p WHERE p.id = o.relay_id), ''), o.kind, o.note_tags,
+	o.kind, o.note_tags,
 	o.service_status, o.starts_at, o.ends_at, o.guests, o.checked_in_at, o.no_show_at, o.cancel_by, o.cancel_reason,
 	o.pack_paid, o.pack_principal_paid, o.pack_discount_paid,
 	COALESCE((SELECT CASE WHEN t.state = 'ended' AND t.end_reason = 'pause' THEN 'paused' WHEN t.state = 'ended' THEN 'stopped'
@@ -655,7 +651,7 @@ func scanOrder(row interface{ Scan(...any) error }) (*Order, error) {
 		&o.PayType, &o.PayChannelID, &o.PayCheck, &o.PayCheckNote, &o.OrderType, &o.DineSource,
 		&o.BrandID, &o.BrandName, &o.BrandColor, &o.CreditPaid,
 		&o.StoredPrincipalPaid, &o.StoredBonusPaid, &o.PlaceName, &o.PlaceID,
-		&o.ShiftDay, &o.ShiftID, &o.ShiftName, &o.ShiftColor, &o.RelayID, &o.RelayTitle, &o.Kind, &noteTags,
+		&o.ShiftDay, &o.ShiftID, &o.ShiftName, &o.ShiftColor, &o.Kind, &noteTags,
 		&svcStatus, &svcFrom, &svcTo, &svc.Guests, &svc.CheckedInAt, &svc.NoShowAt, &svc.CancelBy, &svc.CancelReason,
 		&o.PackPaid, &o.PackPrincipalPaid, &o.PackDiscountPaid, &svc.Table, &svc.ClassID, &o.DetailsChangedAt, &o.CashTender, &o.TicketPrintedAt, &o.CustomerPhoneRaw, &o.ContactPin,
 		&o.FailFault, &o.RedeliverAskedAt, &o.FailKept, &o.CreditWanted, &o.CreditVerifyID,
@@ -1179,11 +1175,11 @@ func (a *App) PlaceOrder(ctx context.Context, slug, phone, idemKey string, in Pl
 			service_charge, tax_amount, tax_inclusive, tax_rate_bp, discount, total, payment_method, accept_deadline,
 			promotion_id, promotion_name, promotion_name_en, scheduled_for, release_at, dest_lat, dest_lng,
 			zone_distance_m, address_id, contact_phone, contact_title, contact_wechat, contact_telegram,
-			contact_line, contact_whatsapp, customer_lang, brand_id, place_name, relay_id, place_id)
+			contact_line, contact_whatsapp, customer_lang, brand_id, place_name, place_id)
 			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,
 				now() + make_interval(mins => $26), NULLIF($27, 0), $28, $29,
 				$30::timestamptz, $30::timestamptz - make_interval(mins => $31), $32, $33, $34, $35, $36, $37, $38, $39,
-				$40, $41, $42, NULLIF($43, 0), $44, NULLIF($45, 0), $46)
+				$40, $41, $42, NULLIF($43, 0), $44, $45)
 			RETURNING id, order_no`,
 			b.MerchantID, b.ID, publicNo, hashToken(token), nonce, cur.ServiceType, in.CustomerName,
 			phone, cur.ZoneID, cur.ZoneName, in.AddressLine, in.AddressUnit, in.AddressNote, in.Note, b.Currency,
@@ -1191,7 +1187,7 @@ func (a *App) PlaceOrder(ctx context.Context, slug, phone, idemKey string, in Pl
 			t.Discount, t.Total, payMethod, b.AcceptTimeoutMinutes, t.PromotionID, t.PromotionName,
 			t.PromotionNameEn, cur.ScheduledFor, b.PrepMinutes, destLat, destLng, cur.ZoneDistanceM,
 			addressID, contact.Phone, contact.Title, contact.Wechat, contact.Telegram,
-			contact.Line, contact.Whatsapp, langOrEmpty(cur.Input.Lang), cur.Input.BrandID, placeName, cur.Input.RelayID, placeID).Scan(&orderID, &orderNo)
+			contact.Line, contact.Whatsapp, langOrEmpty(cur.Input.Lang), cur.Input.BrandID, placeName, placeID).Scan(&orderID, &orderNo)
 		if err != nil {
 			return wrap("insert order", err)
 		}

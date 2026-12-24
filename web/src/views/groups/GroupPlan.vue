@@ -114,7 +114,7 @@ function when(at: string | null): string {
 }
 // an offer in the numbers: a perk says which, a message what it said
 const offerLine = (kind: string, text: string) =>
-  ['coupon', 'rush', 'poll'].includes(kind) ? `[${t('grpd.pl.w.' + kind)}] ${text}`.trim() : text || t('grp.kind_' + kind)
+  ['coupon', 'rush', 'poll', 'run'].includes(kind) ? `[${t('grpd.pl.w.' + kind)}] ${text}`.trim() : text || t('grp.kind_' + kind)
 const groupNames = (ids: number[]) => ids.map(id => desk.value?.groups.find(g => g.id === id)?.name ?? '#' + id).join('、')
 
 // ---- the form ----
@@ -140,7 +140,7 @@ function toggleDay(d: number) { form.weekdays = form.weekdays.includes(d) ? form
 function what(): ScheduleWhat {
   if (form.what === 'text') return { kind: 'text', body: form.body.trim() }
   if (form.what === 'cards') return { kind: 'cards', cards: keptCards }
-  return { kind: 'perk', perk: perkIn(form.what, draft.value, brand.value, form.groups, tz.value) as GroupPerkIn }
+  return { kind: 'perk', perk: perkIn(form.what, draft.value, brand.value, form.groups) as GroupPerkIn }
 }
 function scheduleError(e: unknown): string {
   if (e instanceof ApiError && (e.code === 'SCHEDULE_QUIET' || e.code === 'SCHEDULE_TOO_MANY')) {

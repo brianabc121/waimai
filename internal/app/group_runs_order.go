@@ -64,7 +64,7 @@ func runQuote(ctx context.Context, q Querier, b *Branch, in *QuoteInput) (*runRo
 	if r.branchID != b.ID || br.ID != r.brandID {
 		return nil, errRunNotFound
 	}
-	if in.GroupCart != 0 || in.RelayID != 0 {
+	if in.GroupCart != 0 {
 		return nil, ErrValidation("an order of a group order is nobody else's")
 	}
 	if !r.open(time.Now()) {

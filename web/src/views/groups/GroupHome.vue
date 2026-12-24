@@ -12,6 +12,7 @@ import { cardLink, type CardView } from '../../cards'
 import { couponTitle } from '../../coupons'
 import { byMonth, groupHome, groupMoments, type GroupHome, type GroupPhoto, type HomeItem, type HomePerk, type HomeTab } from '../../groupHome'
 import { groupError, speakLine, whenShort } from '../../groups'
+import { runTitle } from '../../runs'
 import { loadCustomer, loginRoute } from '../../customer'
 import { addPage } from '../../im/pageMerge'
 import { intlTag, t } from '../../i18n'
@@ -103,16 +104,17 @@ const tabs = computed(() => [
 
 // a perk in one line: what it is, and how it stands
 function perkKind(p: HomePerk) {
-  return p.kind === 'relay' ? t('grp.rl.tag') : t('grp.pk.' + p.kind)
+  return p.kind === 'run' ? t('rn.tag') : t('grp.pk.' + p.kind)
 }
 function perkWhat(p: HomePerk) {
-  if (p.kind === 'poll' || p.kind === 'relay') return p.question ?? ''
+  if (p.kind === 'run' && p.run) return runTitle(p.run, p.run.timezone)
+  if (p.kind === 'poll') return p.question ?? ''
   return p.name || couponTitle({ kind: p.coupon_kind ?? 'store_free', value: p.value ?? 0, threshold: p.threshold ?? 0 }, p.currency ?? '')
 }
 function perkState(p: HomePerk) {
   if (p.state === 'gone') return t('grp.pk.gone_short')
   if (p.kind === 'poll') return t('grp.pk.voters', { n: p.voters ?? 0 })
-  if (p.kind === 'relay') return p.ends_at ? t('grp.pk.until', { t: whenShort(p.ends_at) }) : ''
+  if (p.kind === 'run') return p.run && p.state === 'ok' ? t('rn.closes', { time: whenShort(p.run.closes_at) }) : t('grp.pk.ended_short')
   if (p.kind === 'rush' && p.state === 'early' && p.starts_at) return t('grp.pk.starts', { t: whenShort(p.starts_at), n: p.total ?? '∞' })
   if (p.kind === 'rush') return t('grp.pk.rushing', { n: p.left ?? 0 })
   return p.claimed ? t('grp.pk.got_use') : ''
@@ -248,7 +250,7 @@ function goBack() { if (window.history.state?.back) router.back(); else void toC
 .gh-perk { flex: none; width: 140px; display: grid; gap: 2px; text-align: start; border: 1px solid var(--line); background: #fff; border-radius: 12px; padding: 8px 10px; font: inherit; cursor: pointer; }
 .gh-perk.rush, .gh-perk.coupon { background: #fff1ec; border-color: #f3c3b4; }
 .gh-perk i { font-style: normal; font-size: 11.5px; font-weight: 700; color: var(--red); }
-.gh-perk.poll i { color: #2f6ea3; } .gh-perk.relay i { color: #8a5a00; }
+.gh-perk.poll i { color: #2f6ea3; } .gh-perk.run i { color: #8a5a00; }
 .gh-perk b { font-size: 13.5px; color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .gh-perk small { font-size: 12px; color: var(--muted); }
 /* a post brought into view (from its line in the chat) stops under the tabs, which stay at the top */

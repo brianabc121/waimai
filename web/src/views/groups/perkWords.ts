@@ -4,11 +4,12 @@
 import { couponTitle } from '../../coupons'
 import { extend, money, t } from '../../i18n'
 import { whenShort, type OfferRoom, type PerkCheck, type PerkView } from '../../groups'
+import { runTitle } from '../../runs'
 
 // perkLine names a perk in one line: "群专享 满₱250减₱30", "抢券 ₱50 · 30 张", "投票：下周新品选哪个"
 export function perkLine(p: PerkView): string {
   if (p.kind === 'poll') return t('grpd.pk.line_poll', { q: p.question ?? '' })
-  if (p.kind === 'relay') return t('grpd.rl.line', { q: p.question ?? '', t: p.serve_at ? whenShort(p.serve_at) : '' })
+  if (p.kind === 'run') return t('grpd.run.line', { q: p.run ? runTitle(p.run, p.run.timezone) : p.question ?? '' })
   const what = p.name || couponTitle({ kind: p.coupon_kind ?? 'store_free', value: p.value ?? 0, threshold: p.threshold ?? 0 }, p.currency ?? '')
   return t(p.kind === 'rush' ? 'grpd.pk.line_rush' : 'grpd.pk.line_coupon', { what, n: p.total ?? '∞' })
 }
@@ -38,28 +39,19 @@ extend({
   'grpd.pk.t_coupon': ['群专享券', 'Group coupon'],
   'grpd.pk.t_rush': ['限时抢券', 'Flash coupon'],
   'grpd.pk.t_poll': ['投票', 'Poll'],
-  'grpd.pk.t_relay': ['预订接龙', 'Pre-order relay'],
-  // a pre-order relay (§10.5)
-  'grpd.rl.line': ['接龙：{q} · {t}', 'Relay: {q} · {t}'],
-  'grpd.rl.title': ['标题', 'Title'],
-  'grpd.rl.title_ph': ['例如：周五午市 · 剁椒鱼头限量', 'e.g. Friday lunch · limited fish head'],
-  'grpd.rl.goods': ['商品', 'Goods'],
-  'grpd.rl.add_goods': ['选商品', 'Choose goods'],
-  'grpd.rl.goods_h': ['1–6 件本品牌商品，价格和活动按平时算；要选规格或必选加料的商品不能接龙', '1 to 6 of the brand\'s goods at their usual prices and offers; goods with choices to make cannot be in a relay'],
-  'grpd.rl.service': ['外卖还是自取', 'Delivery or pickup'],
-  'grpd.rl.serve_delivery': ['送达时间', 'Delivered at'],
-  'grpd.rl.serve_pickup': ['取餐时间', 'Picked up at'],
-  'grpd.rl.serve_h': ['要是店铺能接预约单的时间', 'A time the store takes scheduled orders for'],
-  'grpd.rl.ends': ['截止时间', 'Closes at'],
-  'grpd.rl.ends_h': ['到时自动结束', 'It ends by itself then'],
-  'grpd.rl.cap': ['最多几份', 'At most'],
-  'grpd.rl.cap_ph': ['不限', 'No limit'],
-  'grpd.rl.cap_h': ['所有人加起来，取消和退货的份数退回', 'All orders together; cancelled and returned ones count again'],
-  'grpd.rl.tip': ['每个人接龙下的是自己的一张预约单：配送费、活动、用券和平时一样，后厨照常收到。接龙算今天的一条优惠，不能定时发。', 'Each customer who joins places their own scheduled order: delivery fee, offers and coupons as usual, and the kitchen gets it as usual. A relay counts as one of the day\'s offers and cannot be scheduled.'],
-  'grpd.rl.taken': ['已接 {n} 份', '{n} taken'],
-  'grpd.rl.orders': ['订单', 'Orders'],
-  'grpd.rl.no_orders': ['还没有人接龙', 'No one has joined yet'],
-  'grpd.rl.qty': ['{n} 份', '×{n}'],
+  'grpd.pk.t_run': ['拼单', 'Group order'],
+  // a 商家拼单 sent to the groups (docs/MERCHANT_GROUP_ORDER_DESIGN.md SJ10, SJ13)
+  'grpd.run.line': ['拼单：{q}', 'Group order: {q}'],
+  'grpd.run.pick': ['发哪个拼单', 'Which group order'],
+  'grpd.run.pick_h': ['先选一个进行中的拼单', 'Pick an open group order first'],
+  'grpd.run.none': ['这个品牌没有进行中的拼单，先发起一个', 'This brand has no open group order. Start one first'],
+  'grpd.run.new': ['发起拼单', 'Start a group order'],
+  'grpd.run.orders': ['{n} 单', '{n} orders'],
+  'grpd.run.tip': ['群里的人点卡片进拼单页，各点各的、各付各的。拼单卡算今天的一条优惠，夜里不发，不能定时发；截单、取消、推迟送达在拼单页做，群里的卡跟着变。', 'Members tap the card to open its page and each orders and pays on their own. The card counts as one of the day\'s offers, is not sent at night and cannot be scheduled; close, call off or postpone it on its page, and the card follows.'],
+  'grpd.run.st.closed': ['已截单', 'Closed'],
+  'grpd.run.st.failed': ['没成团', 'Not enough'],
+  'grpd.run.st.cancelled': ['已取消', 'Called off'],
+  'grpd.run.st.done': ['已送完', 'Done'],
   'grpd.pk.send': ['发福利', 'Send a perk'],
   'grpd.pk.plan': ['福利日历和数据', 'Calendar and numbers'],
   'grpd.pk.none': ['还没有发过福利', 'No perks yet'],
@@ -165,6 +157,7 @@ extend({
   'grpd.pl.w.coupon': ['群专享券', 'Group coupon'],
   'grpd.pl.w.rush': ['限时抢券', 'Flash coupon'],
   'grpd.pl.w.poll': ['投票', 'Poll'],
+  'grpd.pl.w.run': ['拼单', 'Group order'],
   'grpd.pl.body': ['内容', 'Text'],
   'grpd.pl.at': ['时间（店铺时间）', 'Time (store time)'],
   'grpd.pl.once': ['只发一次', 'Once'],
