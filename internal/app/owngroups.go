@@ -1043,6 +1043,7 @@ func (a *App) ownGroupOf(ctx context.Context, g *chatGroup, customerID, after, b
 		return nil, err
 	}
 	out := &GroupView{Group: faces[0], Messages: []GroupMsg{}, Gone: []int64{}, Hidden: []GroupWho{}, HistoryDays: g.NewSeeDays}
+	_, out.Video = a.ChatMediaOn()
 	if out.State, err = groupState(ctx, a.DB, g.ID, customerID); err != nil {
 		return nil, err
 	}

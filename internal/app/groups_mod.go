@@ -61,7 +61,7 @@ var groupCleanup = []string{
 	fmt.Sprintf(`DELETE FROM chat_media f USING chat_groups g WHERE f.peer = 'g_' || g.id::text AND g.kind = 'own' AND g.status = 'dissolved'
 		AND g.dissolved_at < now() - interval '%d days'
 		AND NOT EXISTS (SELECT 1 FROM chat_group_messages m JOIN moderation_cases c ON c.target_kind = 'gmsg' AND c.target_id = m.id
-			WHERE m.voice = f.token AND (c.status = 'open' OR c.closed_at > now() - interval '%d days'))
+			WHERE (m.voice = f.token OR m.video = f.token) AND (c.status = 'open' OR c.closed_at > now() - interval '%d days'))
 		AND NOT EXISTS (SELECT 1 FROM moderation_cases c WHERE c.target_kind = 'group' AND c.target_id = g.id AND c.status = 'open')`,
 		ownGoneDays, chatReportKeepDays),
 	fmt.Sprintf(`DELETE FROM chat_group_messages m USING chat_groups g WHERE g.id = m.group_id AND g.kind = 'own' AND g.status = 'dissolved'
@@ -130,8 +130,10 @@ func setGroupMsgStatus(ctx context.Context, q Querier, t *modTarget, status stri
 	extra := ""
 	switch status {
 	case "published":
-		// put back as it was: a later delete by its author reads as theirs (B21-13)
-		extra = ", gone_at=NULL, deleted_by=''"
+		// put back as it was: a later delete by its author reads as theirs
+		// (B21-13); changed, so that the page of its sender, which showed it
+		// held, reads it out now (docs/CHAT_VIDEO_DESIGN.md 第 26 节)
+		extra = ", gone_at=NULL, deleted_by='', changed_at=now()"
 	case "removed":
 		extra = ", gone_at=now(), deleted_by='platform'"
 	case "deleted":
@@ -347,6 +349,12 @@ func (a *App) groupModContent(ctx context.Context, kind string, id int64) (*grou
 		if image != "" {
 			c.Media = append(c.Media, PostMedia{T: "image", URL: groupImagePath + image})
 		}
+		if msgKind == "video" {
+			// the platform plays the one it looks at (videos_group.go)
+			if c.Body, err = "[视频]", a.groupVideoMedia(ctx, id, c); err != nil {
+				return nil, err
+			}
+		}
 		var refs []CardRef
 		_ = json.Unmarshal(cards, &refs)
 		if len(refs) > 0 {
@@ -444,6 +452,12 @@ func (a *App) ownModContent(ctx context.Context, kind string, id int64, out *gro
 			c.Body = "[语音]"
 			if voice != "" {
 				c.Media = append(c.Media, PostMedia{T: "voice", URL: chatMediaPath + voice})
+			}
+		}
+		if msgKind == "video" {
+			// the platform plays the one it looks at (videos_group.go)
+			if c.Body, err = "[视频]", a.groupVideoMedia(ctx, id, c); err != nil {
+				return true, err
 			}
 		}
 		var refs []CardRef

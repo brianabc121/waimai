@@ -12,6 +12,8 @@ COPY internal/app/systexts /internal/app/systexts
 # limit is set to those same 4 GB (docs/DEPLOY.md section 2).
 ARG WEB_BUILD_HEAP_MB=4096
 RUN NODE_OPTIONS=--max-old-space-size=$WEB_BUILD_HEAP_MB npm run build:pages
+# the scripts and styles compressed once here, not at each request
+RUN node scripts/precompress.mjs dist
 
 FROM nginx:1.30-alpine
 COPY deploy/nginx.conf /etc/nginx/conf.d/default.conf
