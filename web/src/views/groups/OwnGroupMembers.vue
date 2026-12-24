@@ -6,9 +6,13 @@
 // them back) or ban (no way back into this group); the owner also names the
 // admins and hands the group over, which holds once the other says yes. A
 // group that hides its members shows a plain member its owner and admins.
+// A meetup's group with some not signed up shows those going and those not
+// apart, "还没报名" by their names; the time each has left only to its owner
+// and to each one (docs/MEETUP_GROUP_DESIGN.md HZ85).
 import { computed, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { forever, whenShort } from '../../groups'
+import { leftText } from '../../meetups'
 import { t } from '../../i18n'
 import {
   dayOf, muteName, muteOwnMember, offerOwnGroup, OWN_MUTE, ownBans, ownError, ownMembers, removeOwnMember, reopenOwnLink, revokeOwnLink, roleName, setOwnRole, unbanOwnMember,
@@ -32,6 +36,12 @@ const shown = computed(() => {
   return (data.value?.members ?? []).filter(m => !s || m.name.toLowerCase().includes(s))
 })
 // whom the reader may manage: the owner everyone else, an admin the plain members
+// a meetup's group: those going, then those not signed up (HZ85)
+const preList = computed(() => shown.value.filter(m => m.pre))
+const parts = computed(() => preList.value.length
+  ? [{ key: 'signed', title: t('ug.mt.signed', { n: shown.value.length - preList.value.length }), note: t('ug.mt.signed_note'), list: shown.value.filter(m => !m.pre) },
+      { key: 'pre', title: t('ug.mt.pre_n', { n: preList.value.length }), note: t('ug.mt.pre_note'), list: preList.value }]
+  : [{ key: 'all', title: '', note: '', list: shown.value }])
 const manageable = (m: OwnMember) => !m.me && (owner.value || (admin.value && m.role === 'member'))
 const muted = (m: OwnMember) => !!m.muted_until && new Date(m.muted_until) > new Date()
 const mutedLine = (m: OwnMember) => forever(m.muted_until) ? t('ug.muted_always') : t('ug.muted_until', { t: whenShort(m.muted_until!) })
@@ -85,17 +95,21 @@ function tap(m: OwnMember) {
       <div v-if="transfer" class="banner" data-testid="ugm-transfer">{{ t('ug.transfer_pick') }}</div>
       <div v-else-if="data.hidden" class="banner" data-testid="ugm-hidden">{{ t('ug.members_hidden_note') }}</div>
       <input v-model="q" type="search" maxlength="20" class="ugm-q" :placeholder="t('ug.at_search')" data-testid="ugm-q" />
-      <div class="card me-rows ugm-list" data-testid="ug-members" :data-role="data.role">
-        <div v-for="m in shown" :key="m.handle" class="ugm-row" :class="{ can: manageable(m) || (transfer && !m.me) }" data-testid="ugm-row" :data-handle="m.handle" :data-role="m.role" :data-muted="muted(m) || null" @click="tap(m)">
+      <template v-for="part in parts" :key="part.key">
+      <div v-if="part.title" class="me-sec ugm-sec" :data-part="part.key"><span>{{ part.title }}</span><small class="muted">{{ part.note }}</small></div>
+      <div class="card me-rows ugm-list" data-testid="ug-members" :data-role="data.role" :data-part="part.key">
+        <div v-for="m in part.list" :key="m.handle" class="ugm-row" :class="{ can: manageable(m) || (transfer && !m.me) }" data-testid="ugm-row" :data-handle="m.handle" :data-role="m.role" :data-muted="muted(m) || null" @click="tap(m)">
           <span class="ug-face">{{ [...m.name][0] }}</span>
           <span class="ugs-two"><b>{{ m.name }}<LevelBadge :lv="m.lv" /><i v-if="m.role !== 'member'" class="ug-role" :class="m.role">{{ roleName(m.role) }}</i><i v-if="m.me" class="ug-tag">{{ t('ix.me') }}</i>
-            <i v-if="m.new" class="ug-tag new" data-testid="ugm-new">{{ t('ug.newbie') }}</i><i v-if="muted(m)" class="ug-tag bad" data-testid="ugm-muted">{{ mutedLine(m) }}</i><i v-if="m.link_stopped" class="ug-tag bad" data-testid="ugm-link-stopped">{{ t('ug.link_stopped_tag') }}</i></b>
+            <i v-if="m.new" class="ug-tag new" data-testid="ugm-new">{{ t('ug.newbie') }}</i><i v-if="muted(m)" class="ug-tag bad" data-testid="ugm-muted">{{ mutedLine(m) }}</i><i v-if="m.link_stopped" class="ug-tag bad" data-testid="ugm-link-stopped">{{ t('ug.link_stopped_tag') }}</i>
+            <i v-if="m.pre" class="ug-tag bad" data-testid="ugm-pre">{{ t('ug.mt.pre_tag') }}</i><i v-if="m.pre_until" class="ugm-left" data-testid="ugm-left">{{ leftText(m.pre_until) }}</i></b>
             <small>{{ m.role === 'owner' ? t('ug.made_on', { d: dayOf(m.joined_at) }) : m.invited_by ? t('ug.invited_by', { name: m.invited_by, d: dayOf(m.joined_at) }) : t('ug.joined_on', { d: dayOf(m.joined_at) }) }}</small></span>
           <button v-if="manageable(m) && !transfer" type="button" class="v ugm-more" :aria-label="t('ug.manage_member')" data-testid="ugm-more" @click.stop="open(m)">
             <svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor"><circle cx="5" cy="12" r="1.8" /><circle cx="12" cy="12" r="1.8" /><circle cx="19" cy="12" r="1.8" /></svg></button>
         </div>
-        <div v-if="!shown.length" class="muted">{{ t('ug.none') }}</div>
+        <div v-if="!part.list.length" class="muted">{{ t('ug.none') }}</div>
       </div>
+      </template>
       <template v-if="bans.length && !transfer">
         <div class="me-sec">{{ t('ug.bans') }}</div>
         <div class="card me-rows" data-testid="ug-bans">
@@ -132,5 +146,8 @@ function tap(m: OwnMember) {
 .ugm-q { font: inherit; padding: 9px 14px; border: 1px solid var(--line); border-radius: 999px !important; width: 100%; box-sizing: border-box; }
 .ugm-list > .ugm-row { cursor: default; } .ugm-list > .ugm-row.can { cursor: pointer; }
 .ugm-row .ugs-two { flex: 1; } .ugm-row .ugs-two b { display: flex; flex-wrap: wrap; gap: 3px 6px; align-items: center; }
+.ugm-sec { display: flex; justify-content: space-between; gap: 8px; align-items: baseline; }
+.ugm-sec small { font-size: 12px; font-weight: 400; }
+.ugm-left { font-style: normal; font-size: 12px; color: var(--red, #9b1c1c); margin-inline-start: auto; }
 .ugm-more { border: 0; background: none; color: #a8937b; padding: 6px; cursor: pointer; flex: none; }
 </style>

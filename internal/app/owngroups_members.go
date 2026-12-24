@@ -31,6 +31,10 @@ type OwnMember struct {
 	New        bool       `json:"new,omitempty"`
 	// LinkStopped: the brake stopped their link (ZQ17) and nobody opened it again
 	LinkStopped bool `json:"link_stopped,omitempty"`
+	// in a meetup's group: Pre, not signed up yet; PreUntil, let go then
+	// unless they sign up, to themselves and its owner (MEETUP_GROUP_DESIGN HZ85)
+	Pre      bool       `json:"pre,omitempty"`
+	PreUntil *time.Time `json:"pre_until,omitempty"`
 }
 
 // OwnMembers is the list of a group's members (ZQ14).
@@ -65,7 +69,8 @@ func (a *App) OwnGroupMembers(ctx context.Context, customerID, groupID int64) (*
 	rows, err := a.DB.Query(ctx, `SELECT m.customer_id, m.role, m.nick, m.joined_at, m.muted_until, coalesce(m.invited_by, 0),
 			c.created_at > now() - make_interval(days => $3) AND NOT EXISTS (SELECT 1 FROM orders o WHERE o.customer_id = c.id
 				AND o.fulfillment_status IN ('delivered', 'picked_up')),
-			EXISTS (SELECT 1 FROM group_links l WHERE l.group_id = m.group_id AND l.customer_id = m.customer_id AND l.revoked_how = 'auto' AND l.reopened_at IS NULL)
+			EXISTS (SELECT 1 FROM group_links l WHERE l.group_id = m.group_id AND l.customer_id = m.customer_id AND l.revoked_how = 'auto' AND l.reopened_at IS NULL),
+			m.meetup_until
 		FROM chat_group_members m JOIN customers c ON c.id = m.customer_id
 		WHERE m.group_id=$1 AND m.left_at IS NULL AND ($2 OR m.role <> 'member')
 		ORDER BY (m.role = 'owner') DESC, (m.role = 'admin') DESC, m.joined_at, m.customer_id LIMIT 600`, groupID, !out.Hidden, rules.NewbieDays)
@@ -79,7 +84,7 @@ func (a *App) OwnGroupMembers(ctx context.Context, customerID, groupID int64) (*
 	}
 	list, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (row, error) {
 		var x row
-		return x, r.Scan(&x.id, &x.Role, &x.nick, &x.JoinedAt, &x.MutedUntil, &x.inviter, &x.New, &x.LinkStopped)
+		return x, r.Scan(&x.id, &x.Role, &x.nick, &x.JoinedAt, &x.MutedUntil, &x.inviter, &x.New, &x.LinkStopped, &x.PreUntil)
 	})
 	if err != nil {
 		return nil, err
@@ -104,6 +109,10 @@ func (a *App) OwnGroupMembers(ctx context.Context, customerID, groupID int64) (*
 		}
 		if x.MutedUntil != nil && !x.MutedUntil.After(time.Now()) {
 			x.MutedUntil = nil
+		}
+		x.Pre = x.PreUntil != nil
+		if x.id != customerID && me.Role != "owner" {
+			x.PreUntil = nil
 		}
 		if !me.admin() {
 			x.MutedUntil, x.New, x.LinkStopped = nil, false, false
@@ -426,13 +435,18 @@ func ownLeave(ctx context.Context, tx pgx.Tx, g *chatGroup, customerID int64, ho
 
 // ownLeaveAs is ownLeave, in the platform's name when it took them out (ZQ27).
 func ownLeaveAs(ctx context.Context, tx pgx.Tx, g *chatGroup, customerID int64, how string, by int64, platform bool) error {
-	tag, err := tx.Exec(ctx, `UPDATE chat_group_members SET left_at=now(), left_how=$3, notify=false, role='member'
-		WHERE group_id=$1 AND customer_id=$2 AND left_at IS NULL`, g.ID, customerID, how)
+	// one in a meetup's group before signing up: signing up brings them back (MEETUP_GROUP_DESIGN HZ77, HZ84)
+	var pre bool
+	err := tx.QueryRow(ctx, `UPDATE chat_group_members x SET left_at=now(), left_how=$3, notify=false, role='member', meetup_until=NULL,
+			meetup_warned=false
+		FROM chat_group_members was WHERE was.group_id = x.group_id AND was.customer_id = x.customer_id
+			AND x.group_id=$1 AND x.customer_id=$2 AND x.left_at IS NULL
+		RETURNING was.meetup_until IS NOT NULL`, g.ID, customerID, how).Scan(&pre)
+	if isNoRows(err) {
+		return nil
+	}
 	if err != nil {
 		return err
-	}
-	if tag.RowsAffected() == 0 {
-		return nil
 	}
 	if _, err := tx.Exec(ctx, `UPDATE chat_groups SET members = greatest(members - 1, 0),
 		transfer_to = CASE WHEN transfer_to = $2 THEN NULL ELSE transfer_to END,
@@ -445,12 +459,12 @@ func ownLeaveAs(ctx context.Context, tx pgx.Tx, g *chatGroup, customerID int64, 
 		return err
 	}
 	// out of a meetup's group, by themselves or its owner: the meetup's next change does not put them back (HZ40)
-	if g.meetupLive() {
+	if g.meetupLive() && !pre {
 		if _, err := tx.Exec(ctx, `UPDATE meetup_people SET no_group=true WHERE meetup_id=$1 AND customer_id=$2`, g.MeetupID, customerID); err != nil {
 			return err
 		}
 	}
-	action := map[string]string{"self": "leave", "removed": "remove", "banned": "ban", "meetup": "leave"}[how]
+	action := map[string]string{"self": "leave", "removed": "remove", "banned": "ban", "meetup": "leave", "meetup_pre": "leave"}[how]
 	return groupLog(ctx, tx, groupLogIn{GroupID: g.ID, CustomerID: customerID, Action: action, ByCustomer: by, Platform: platform})
 }
 

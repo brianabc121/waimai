@@ -141,7 +141,7 @@ func TestMeetupDayOverHTTP(t *testing.T) {
 	}
 	m := host.want(200, "", "POST", "/customer/meetups", map[string]any{"title": "周日公园羽毛球", "category": "sport",
 		"starts_at": time.Now().Add(30 * time.Hour).Format(time.RFC3339), "place_kind": "public", "place_name": "公园球场",
-		"at": []float64{lat + 0.01, lng}, "max_people": 8, "fee_kind": "free", "notes_ok": true}, "Idempotency-Key", uniq("k"))
+		"at": []float64{lat + 0.01, lng}, "max_people": 8, "fee_kind": "free", "notes_ok": true, "checkin": true}, "Idempotency-Key", uniq("k"))
 	code, mid := m["code"].(string), int64(m["id"].(float64))
 	u := fmt.Sprintf("/customer/meetups/%d", mid)
 	for _, c := range []*client{bob, carl, dave} {
@@ -309,5 +309,117 @@ func TestMeetupAgainOverHTTP(t *testing.T) {
 	bob.want(200, "", "PUT", u2+"/again-off", map[string]any{"off": true})
 	if q := bob.want(200, "", "GET", "/meetups/"+m2["code"].(string), nil); q["again_off"] != true {
 		t.Fatalf("no more: %v", q["again_off"])
+	}
+}
+
+// 活动群先进群聊 over HTTP (docs/MEETUP_GROUP_DESIGN.md HZ76–HZ91): the
+// host's switch of asking and hours, coming in before signing up, the
+// host's list of those not signed up and of those asking, private chats
+// shut until one signs up; check-in turned on after.
+func TestMeetupPreGroupOverHTTP(t *testing.T) {
+	ctx := context.Background()
+	f := newFixture(t)
+	cc := fmt.Sprintf("Y%c", 'A'+rand.IntN(26))
+	lat, lng := -60+rand.Float64()*30, -170+rand.Float64()*40
+	if _, err := a.DB.Exec(ctx, `UPDATE branches SET country_code=$2, province='P', city=$3, lat=$4, lng=$5, opened_at=now(),
+		mall_listed=true, mall_hidden=false WHERE id=$1`, f.branchID, cc, uniq("City"), lat, lng); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.DB.Exec(ctx, `INSERT INTO plaza_countries (country_code, merge_km) VALUES ($1, 0) ON CONFLICT (country_code) DO NOTHING`, cc); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		_, _ = a.DB.Exec(context.Background(), `DELETE FROM plaza_countries WHERE country_code=$1`, cc)
+	})
+	host, ann, bob, carl := verifiedCustomer(t), verifiedCustomer(t), verifiedCustomer(t), verifiedCustomer(t)
+	id := func(c *client) int64 { return int64(c.want(200, "", "GET", "/customer/me", nil)["id"].(float64)) }
+	for _, c := range []*client{host, ann, bob, carl} {
+		c.want(200, "", "POST", "/customer/community/join", map[string]any{"age_ok": true, "rules_ok": true})
+		if _, err := a.DB.Exec(ctx, `UPDATE customers SET created_at = now() - interval '30 days' WHERE id=$1`, id(c)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var hostHandle string
+	if err := a.DB.QueryRow(ctx, `SELECT handle FROM community_profiles WHERE customer_id=$1`, id(host)).Scan(&hostHandle); err != nil {
+		t.Fatal(err)
+	}
+	m := host.want(200, "", "POST", "/customer/meetups", map[string]any{"title": "周日公园羽毛球", "category": "sport",
+		"starts_at": time.Now().Add(30 * time.Hour).Format(time.RFC3339), "place_kind": "public", "place_name": "公园球场",
+		"at": []float64{lat + 0.01, lng}, "max_people": 8, "fee_kind": "free", "notes_ok": true,
+		"group": true, "group_ask": true, "group_hours": 48}, "Idempotency-Key", uniq("k"))
+	code, mid := m["code"].(string), int64(m["id"].(float64))
+	u := fmt.Sprintf("/customer/meetups/%d", mid)
+	if p := host.want(200, "", "GET", "/meetups/"+code, nil); p["group_ask"] != true || p["group_hours"].(float64) != 48 || p["checkin"] != false {
+		t.Fatalf("asking, 48 hours, no check-in: %v %v %v", p["group_ask"], p["group_hours"], p["checkin"])
+	}
+	// straight in, for 6 hours; 5 is none of the choices
+	host.want(422, "VALIDATION", "POST", u+"/group", map[string]any{"on": true, "ask": false, "hours": 5})
+	ann.want(403, "MEETUP_NOT_HOST", "POST", u+"/group", map[string]any{"on": true, "ask": false, "hours": 6})
+	host.want(200, "", "POST", u+"/group", map[string]any{"on": true, "ask": false, "hours": 6})
+
+	j := ann.want(200, "", "POST", u+"/group/join", map[string]any{})
+	if j["group_id"] == nil || j["until"] == nil || j["asked"] == true {
+		t.Fatalf("ann is in it: %v", j)
+	}
+	gid := int64(j["group_id"].(float64))
+	if p := ann.want(200, "", "GET", "/meetups/"+code, nil); p["my_group"] != "pre" || p["group_until"] == nil || p["group_pre"].(float64) != 1 {
+		t.Fatalf("her page: %v %v %v", p["my_group"], p["group_until"], p["group_pre"])
+	}
+	if mt := ann.want(200, "", "GET", fmt.Sprintf("/customer/groups/%d", gid), nil)["own"].(map[string]any)["meetup"].(map[string]any); mt["pre_until"] == nil || mt["pre"].(float64) != 1 || mt["signed"].(float64) != 1 {
+		t.Fatalf("the group says her time: %v", mt)
+	}
+	ann.want(403, "MEETUP_NOT_HOST", "GET", u+"/group/people", nil)
+	if pp := host.want(200, "", "GET", u+"/group/people", nil); len(pp["pre"].([]any)) != 1 || pp["signed"].(float64) != 1 {
+		t.Fatalf("the host's list: %v", pp)
+	}
+	ann.want(403, "DM_MEETUP_PRE", "POST", "/customer/dms", map[string]any{"handle": hostHandle})
+
+	// asking again: bob asks, takes it back, asks; carl is told no
+	host.want(200, "", "POST", u+"/group", map[string]any{"on": true, "ask": true, "hours": 6})
+	if j := bob.want(200, "", "POST", u+"/group/join", map[string]any{"note": "想先问问"}); j["asked"] != true || j["group_id"] != nil {
+		t.Fatalf("bob asks: %v", j)
+	}
+	bob.want(200, "", "POST", u+"/group/ask/withdraw", map[string]any{})
+	if p := bob.want(200, "", "GET", "/meetups/"+code, nil); p["my_group"] != nil {
+		t.Fatalf("taken back: %v", p["my_group"])
+	}
+	bob.want(200, "", "POST", u+"/group/join", map[string]any{"note": "想先问问"})
+	carl.want(200, "", "POST", u+"/group/join", map[string]any{})
+	if p := host.want(200, "", "GET", "/meetups/"+code, nil); p["group_asks"].(float64) != 2 {
+		t.Fatalf("two ask: %v", p["group_asks"])
+	}
+	bob.want(403, "NOT_MEMBER", "GET", u+"/group/asks", nil)
+	asks := host.want(200, "", "GET", u+"/group/asks", nil)["asks"].([]any)
+	if len(asks) != 2 {
+		t.Fatalf("its host's list: %v", asks)
+	}
+	for _, x := range asks {
+		r := x.(map[string]any)
+		what := "decline"
+		if r["note"] == "想先问问" {
+			what = "approve"
+		}
+		host.want(422, "VALIDATION", "POST", fmt.Sprintf("%s/group/asks/%d/maybe", u, int64(r["id"].(float64))), map[string]any{})
+		host.want(200, "", "POST", fmt.Sprintf("%s/group/asks/%d/%s", u, int64(r["id"].(float64)), what), map[string]any{})
+	}
+	if p := bob.want(200, "", "GET", "/meetups/"+code, nil); p["my_group"] != "pre" {
+		t.Fatalf("bob let in: %v", p["my_group"])
+	}
+	if p := carl.want(200, "", "GET", "/meetups/"+code, nil); p["my_group"] != nil || p["group_id"] != nil {
+		t.Fatalf("carl not let in: %v", p["my_group"])
+	}
+
+	// signed up: in it for good, private chats open
+	ann.want(200, "", "POST", u+"/join", map[string]any{})
+	if p := ann.want(200, "", "GET", "/meetups/"+code, nil); p["my_group"] != "in" || p["group_until"] != nil {
+		t.Fatalf("signed up: %v", p["my_group"])
+	}
+	ann.want(200, "", "POST", "/customer/dms", map[string]any{"handle": hostHandle})
+
+	// check-in turned on by its host
+	ann.want(403, "MEETUP_NOT_HOST", "PUT", u+"/checkin-on", map[string]any{"on": true})
+	host.want(200, "", "PUT", u+"/checkin-on", map[string]any{"on": true})
+	if p := ann.want(200, "", "GET", "/meetups/"+code, nil); p["checkin"] != true || p["pass"] == nil {
+		t.Fatalf("check-in on, her code: %v %v", p["checkin"], p["pass"])
 	}
 }

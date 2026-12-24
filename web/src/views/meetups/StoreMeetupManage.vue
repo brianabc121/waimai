@@ -10,7 +10,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { t } from '../../i18n'
 import {
   cancelMeetup, catLook, classFeeText, countText, couponText, extendMeetup, feeText, goAnyway, meetupDecide, meetupError, meetupPath, meetupPeople,
-  newMeetupLink, ownMeetup, progressText, spanText, type MeetupPage, type MeetupPerson,
+  newMeetupLink, ownMeetup, progressText, setMeetupCheckin, spanText, type MeetupPage, type MeetupPerson,
 } from '../../meetups'
 import { money } from '../../moneyFmt'
 import { avatarOf } from '../../posts'
@@ -70,6 +70,15 @@ const decide = (p: MeetupPerson, what: 'approve' | 'decline' | 'remove' | 'nosho
   if (what === 'noshow' && !confirm(t('hz.ns.ok', { name: p.name }))) return
   void act(() => meetupDecide(m.value!.id, p.handle ?? '', what, bid))
 }
+// check-in turned on, or off while nobody checked in and no coupon wants it (HZ69, HZ73)
+const ciLive = computed(() => !!m.value && !m.value.class && !['cancelled', 'removed'].includes(m.value.phase) &&
+  Date.now() < Date.parse(m.value.ends_at) + 24 * 3600e3)
+const anyHere = computed(() => people.value.some(p => !!p.arrived_at))
+const checkin = (on: boolean) => {
+  const x = m.value
+  if (!x || (!on && !confirm(t('hz.m.ci_stop_ok')))) return
+  void act(() => setMeetupCheckin(x.id, on, bid))
+}
 const go = () => { if (m.value && confirm(t('hz.m.go_ok', { n: m.value.going }))) void act(() => goAnyway(m.value!.id, bid), t('hz.pg.on')) }
 const extend = () => { if (m.value && until.value) void act(async () => { await extendMeetup(m.value!.id, new Date(until.value).toISOString(), bid); extending.value = false }) }
 const relink = () => { if (m.value && confirm(t('hz.m.link_ok'))) void act(() => newMeetupLink(m.value!.id, bid), t('hz.m.link_done')) }
@@ -126,6 +135,11 @@ const about = (p: MeetupPerson) => [tab.value === 'out' ? t('hz.mine.' + p.statu
           <div v-if="extending" class="ext"><label>{{ t('hz.m.extend_to') }} <input v-model="until" type="datetime-local" :min="extendMin" :max="extendMax" data-testid="sm-extend-at" /></label>
             <button type="button" class="btn small primary" :disabled="busy || !until" data-testid="sm-extend-go" @click="extend">{{ t('hz.m.done') }}</button>
             <small class="muted">{{ t('hz.m.extend_note') }}</small></div>
+          <div v-if="!m.checkin && ciLive" class="ext" data-testid="sm-ci-off"><small class="muted">{{ t('hz.m.ci_off') }}</small>
+            <button type="button" class="btn small" :disabled="busy" data-testid="sm-ci-on" @click="checkin(true)">{{ t('hz.m.ci_on') }}</button></div>
+          <small v-else-if="m.checkin && ciLive && m.coupon" class="ext muted">{{ t('hz.m.ci_coupon') }}</small>
+          <div v-else-if="m.checkin && ciLive && !anyHere" class="ext"><button type="button" class="btn small" :disabled="busy" data-testid="sm-ci-stop" @click="checkin(false)">{{ t('hz.m.ci_stop') }}</button></div>
+          <p v-if="m.noshow_open && !m.class" class="ext muted" data-testid="sm-noshow-tip">{{ t(m.checkin ? 'hz.ns.tip' : 'hz.ns.tip_free') }}</p>
         </section>
 
         <section v-if="m.class" class="ox-panel" data-testid="sm-class">

@@ -34,12 +34,18 @@ export interface OwnInfo {
 }
 // the meetup of a meetup's group, on the group's page: live, or keep (its host keeps it, and who does
 // not stay goes at until); until, once the meetup is over; may_keep, for its host until then
-export interface OwnMeetupInfo { id: number; code: string; title: string; state: 'live' | 'keep'; until?: string; stay?: boolean; may_keep?: boolean }
+export interface OwnMeetupInfo {
+  id: number; code: string; title: string; state: 'live' | 'keep'; until?: string; stay?: boolean; may_keep?: boolean
+  // before signing up (docs/MEETUP_GROUP_DESIGN.md HZ85, HZ86): pre_until, the reader is let go then unless they sign up;
+  // pre and signed, how many are not signed up and are; to its host, asks waiting, private: its address is not for all here
+  pre_until?: string; pre: number; signed: number; asks?: number; private?: boolean
+}
 // a grey line: create (who made the group), join (who came, by by's link), owner (who owns it now), name (by named it text)
-// and of a meetup's group: meetup_keep (by keeps it), meetup_soon (it closes tomorrow), meetup_keep_soon (who does not stay goes tomorrow), meetup_kept;
+// and of a meetup's group: meetup_keep (by keeps it), meetup_soon (it closes tomorrow), meetup_keep_soon (who does not stay goes tomorrow), meetup_kept,
+// meetup_off (the meetup was called off: it closes in three days, HZ90);
 // run_*: of a 商家拼单 sent to a 粉丝群 (docs/MERCHANT_GROUP_ORDER_DESIGN.md SJ23, SJ29)
 export interface GroupSys {
-  type: 'create' | 'join' | 'owner' | 'name' | 'meetup_keep' | 'meetup_soon' | 'meetup_keep_soon' | 'meetup_kept'
+  type: 'create' | 'join' | 'owner' | 'name' | 'meetup_keep' | 'meetup_soon' | 'meetup_keep_soon' | 'meetup_kept' | 'meetup_off'
     | 'run_closed' | 'run_failed' | 'run_cancelled' | 'run_arrived'
   by?: string; who?: string; text?: string
 }
@@ -53,7 +59,11 @@ export interface OwnJoinGroup {
 }
 // state: ok, gone, full, closed (not in this country), paused, nojoin (takes nobody in for now), banned, member, pending (asked, waiting), wait (refused lately)
 export interface OwnJoinInfo { code: string; state: string; signed_in: boolean; group?: OwnJoinGroup; group_id?: number; wait_days?: number }
-export interface OwnMember { handle: string; name: string; avatar?: boolean; lv?: number; role: OwnRole; me?: boolean; joined_at: string; muted_until?: string; invited_by?: string; new?: boolean; link_stopped?: boolean }
+export interface OwnMember {
+  handle: string; name: string; avatar?: boolean; lv?: number; role: OwnRole; me?: boolean; joined_at: string; muted_until?: string; invited_by?: string; new?: boolean; link_stopped?: boolean
+  // in a meetup's group (HZ85): pre, not signed up yet; pre_until, let go then (to themself and its owner only)
+  pre?: boolean; pre_until?: string
+}
 // hidden: the group hides its members, and a plain member gets its owner and admins only
 export interface OwnMembers { members: OwnMember[]; total: number; hidden: boolean; role: OwnRole }
 export interface OwnBan { handle: string; name: string; avatar?: boolean; at: string }
@@ -164,6 +174,7 @@ export function sysLine(s?: GroupSys): string {
     case 'meetup_soon': return t('ug.sys_mt_soon')
     case 'meetup_keep_soon': return t('ug.sys_mt_keep_soon')
     case 'meetup_kept': return t('ug.sys_mt_kept')
+    case 'meetup_off': return t('ug.sys_mt_off')
     // a 商家拼单 sent to the group (docs/MERCHANT_GROUP_ORDER_DESIGN.md SJ23, SJ29)
     case 'run_closed': return t('ug.sys_run_closed', { n: Number(s.text) || 0 })
     case 'run_failed': return t('ug.sys_run_failed')
@@ -329,6 +340,19 @@ extend({
   'ug.mt.staying': ['你会留下。{day} 以后它是普通的群', 'You stay. After {day} it is an ordinary group'],
   'ug.mt.kept': ['你留下了这个群，点了“留下”的群友 {day} 以后还在', 'You keep the group: members who stay are still in after {day}'],
   'ug.mt.keep': ['留下这个群', 'Keep the group'],
+  // before signing up (docs/MEETUP_GROUP_DESIGN.md HZ83–HZ86, HZ90)
+  'ug.sys_mt_off': ['活动取消了，这个群 3 天后解散', 'The event was called off: the group closes in 3 days'],
+  'ug.mt.pre': ['{left} · 报名后留在群里', '{left} · sign up to stay'],
+  'ug.mt.pre_sub': ['到{until}没报名会自动移出', 'Not signed up by {until}, you are let go'],
+  'ug.mt.pre_line': ['{until}前报名就能留在群里，不然会自动移出 · 只有你看得到这一条', 'Sign up before {until} to stay in the group, else you are let go · only you see this'],
+  'ug.mt.pre_go': ['报名', 'Sign up'],
+  'ug.mt.host': ['{pre} 人还没报名 · {asks} 人申请进群', '{pre} not signed up · {asks} asking to join'],
+  'ug.mt.host_go': ['管理', 'Manage'],
+  'ug.mt.private': ['群里有人还没报名，详细地址别发在群里，报了名的人在活动页能看到', 'Some here have not signed up: keep the address out of the group; those going see it on the event page'],
+  'ug.mt.signed': ['已报名 {n}', 'Going {n}'], 'ug.mt.pre_n': ['还没报名 {n}', 'Not signed up {n}'],
+  'ug.mt.signed_note': ['报名的人一直在群里', 'Those going stay in the group'],
+  'ug.mt.pre_note': ['剩多少时间只有群主和自己看得到', 'Only the owner and each one see the time left'],
+  'ug.mt.pre_tag': ['还没报名', 'Not signed up'],
   'ug.why_admins': ['现在只有群主和管理员可以发言', 'Only the owner and admins can speak now'],
   'ug.why_all_muted': ['全员禁言中，到 {t}', 'Everyone is muted until {t}'],
   'ug.why_all_muted_forever': ['全员禁言中', 'Everyone is muted for now'],

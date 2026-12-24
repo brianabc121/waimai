@@ -99,6 +99,9 @@ async function chat() {
           <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5.5h16v11H9.500L5.500 20v-3.500H4z" /></svg>
           {{ t('dm.go') }}</button>
         <p v-else-if="card.dm?.why === 'off'" class="pf-foot" data-testid="pf-chat-off">{{ t('dm.off') }}</p>
+        <template v-else-if="card.dm?.why === 'meetup_pre'">
+          <button type="button" class="pf-btn line" style="margin-top:10px" disabled data-testid="pf-chat-pre">🔒 {{ t('dm.go') }}</button>
+          <p class="pf-foot">{{ t('dm.w.meetup_pre') }}</p></template>
         <div class="pf-acts">
           <template v-if="card.member">
             <button v-if="card.hidden_here" type="button" data-testid="pf-unhide" @click="emit('unhide')">{{ t('pf.unhide_msgs') }}</button>

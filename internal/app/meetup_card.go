@@ -346,9 +346,11 @@ func dressMeetupCards(ctx context.Context, q Querier, rows []*meetupRow, cards [
 		return nil
 	}
 	// once over: how many went (checked in, with the host, when any did; else
-	// all going) and its 晒一晒 out (HZ31)
+	// all going but those marked 没来, HZ71) and its 晒一晒 out (HZ31)
 	r, err = q.Query(ctx, `SELECT m.id,
 			coalesce((SELECT sum(1 + x.plus) FROM meetup_people x WHERE x.meetup_id = m.id AND x.status = 'going' AND x.arrived_at IS NOT NULL), 0),
+			coalesce((SELECT sum(1 + x.plus) FROM meetup_people x WHERE x.meetup_id = m.id AND x.status = 'going' AND x.noshow_at IS NOT NULL
+				AND x.noshow_state <> 'lifted'), 0),
 			(SELECT count(*) FROM posts p WHERE p.shot_of = m.id AND p.status = 'published' AND NOT p.shot_folded)
 		FROM meetups m WHERE m.id = ANY($1)`, done)
 	if err != nil {
@@ -357,12 +359,12 @@ func dressMeetupCards(ctx context.Context, q Querier, rows []*meetupRow, cards [
 	defer r.Close()
 	for r.Next() {
 		var id int64
-		var arrived, shots int
-		if err := r.Scan(&id, &arrived, &shots); err != nil {
+		var arrived, missed, shots int
+		if err := r.Scan(&id, &arrived, &missed, &shots); err != nil {
 			return err
 		}
 		c := byID[id]
-		c.Went, c.ShotCount = c.Going, shots
+		c.Went, c.ShotCount = max(c.Going-missed, 0), shots
 		if arrived > 0 {
 			c.Went = arrived
 			if c.HostKind == "customer" {
@@ -487,6 +489,20 @@ type MeetupPage struct {
 	// its group (HZ40): on; the group, to its host and those in it
 	GroupOn bool  `json:"group_on"`
 	GroupID int64 `json:"group_id,omitempty"`
+	// before signing up (MEETUP_GROUP_DESIGN HZ76–HZ87): who is not signed
+	// up asks to come in, stays so many hours; how many are in it, how
+	// many of them not signed up, and none more of those (GroupFull).
+	// MyGroup is the one looking's: in (signed up, or its host), pre (in
+	// it, let go at GroupUntil unless they sign up), asked, out (let go:
+	// back by signing up), "" none; GroupAsks waiting, to its host
+	GroupAsk     bool       `json:"group_ask,omitempty"`
+	GroupHours   int        `json:"group_hours,omitempty"`
+	GroupMembers int        `json:"group_members,omitempty"`
+	GroupPre     int        `json:"group_pre,omitempty"`
+	GroupFull    bool       `json:"group_full,omitempty"`
+	MyGroup      string     `json:"my_group,omitempty"`
+	GroupUntil   *time.Time `json:"group_until,omitempty"`
+	GroupAsks    int        `json:"group_asks,omitempty"`
 	// every week (HZ39): the week it is of so many; to its host the series
 	SeriesNo int           `json:"series_no,omitempty"`
 	Weeks    int           `json:"weeks,omitempty"`
@@ -595,7 +611,11 @@ func (a *App) meetupPage(ctx context.Context, v CardViewer, id int64, code, lang
 	now := time.Now()
 	out.Checkin, out.CheckinOpen = m.Checkin, m.checkinOpen(now)
 	if s.role == "going" {
-		out.Pass, out.ArrivedAt = s.pass, s.arrivedAt
+		// one's code is for check-in only: none while it is not held (HZ70)
+		if m.Checkin {
+			out.Pass = s.pass
+		}
+		out.ArrivedAt = s.arrivedAt
 		if s.noshowAt != nil {
 			out.NoShow = &MeetupNoShow{At: *s.noshowAt, State: s.noshowState, Note: s.noshowNote,
 				SayUntil: s.noshowAt.Add(meetupNoShowSayDays * 24 * time.Hour)}
@@ -678,9 +698,13 @@ func (a *App) meetupPage(ctx context.Context, v CardViewer, id int64, code, lang
 	}
 	if m.HostKind == "customer" {
 		st := &MeetupHostStats{}
-		if err := a.DB.QueryRow(ctx, `SELECT count(*) FILTER (WHERE status='done'), coalesce(sum(going - 1) FILTER (WHERE status='done'), 0),
-				count(*) FILTER (WHERE late_cancel)
-			FROM meetups WHERE customer_id=$1`, m.CustomerID).Scan(&st.Held, &st.People, &st.LateCancels); err != nil {
+		// those who went of each held (HZ71): checked in when any did, else going but those marked 没来
+		if err := a.DB.QueryRow(ctx, `SELECT count(*) FILTER (WHERE m.status='done'),
+				coalesce(sum((SELECT CASE WHEN bool_or(x.arrived_at IS NOT NULL) THEN sum(1 + x.plus) FILTER (WHERE x.arrived_at IS NOT NULL)
+						ELSE sum(1 + x.plus) FILTER (WHERE x.noshow_at IS NULL OR x.noshow_state = 'lifted') END
+					FROM meetup_people x WHERE x.meetup_id = m.id AND x.status = 'going')) FILTER (WHERE m.status='done'), 0),
+				count(*) FILTER (WHERE m.late_cancel)
+			FROM meetups m WHERE m.customer_id=$1`, m.CustomerID).Scan(&st.Held, &st.People, &st.LateCancels); err != nil {
 			return nil, err
 		}
 		out.HostStats = st

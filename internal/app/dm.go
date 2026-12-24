@@ -33,8 +33,10 @@ import (
 var (
 	errDMNoGroup = Err(http.StatusForbidden, "DM_NO_GROUP", "you two are not in a group together now")
 	errDMOff     = Err(http.StatusForbidden, "DM_OFF", "they do not take private messages from the groups they are in")
-	errDMGone    = Err(http.StatusConflict, "DM_GONE", "this account is closed")
-	errNotDM     = Err(http.StatusNotFound, "DEAL_NOT_FOUND", "no such conversation")
+	// in a meetup's group only, one of the two not signed up (MEETUP_GROUP_DESIGN HZ86)
+	errDMMeetupPre = Err(http.StatusForbidden, "DM_MEETUP_PRE", "in an event's group, people write in private once they signed up")
+	errDMGone      = Err(http.StatusConflict, "DM_GONE", "this account is closed")
+	errNotDM       = Err(http.StatusNotFound, "DEAL_NOT_FOUND", "no such conversation")
 )
 
 func errDMWait(limit int) *Error {
@@ -52,6 +54,9 @@ type dmState struct {
 	ok bool
 	// gone: the other's account is closed
 	gone bool
+	// pre: the two are in a meetup's group only, and one of them is in it
+	// before signing up (HZ86): no group for this
+	pre bool
 }
 
 func dmStateOf(ctx context.Context, q Querier, me, other int64) (dmState, error) {
@@ -59,9 +64,15 @@ func dmStateOf(ctx context.Context, q Querier, me, other int64) (dmState, error)
 	err := q.QueryRow(ctx, `SELECT coalesce((SELECT g.id FROM chat_group_members a
 				JOIN chat_group_members b ON b.group_id = a.group_id AND b.customer_id = $2 AND b.left_at IS NULL
 				JOIN chat_groups g ON g.id = a.group_id AND g.status = 'active'
-			WHERE a.customer_id = $1 AND a.left_at IS NULL ORDER BY g.kind = 'own' DESC, g.id DESC LIMIT 1), 0),
+			WHERE a.customer_id = $1 AND a.left_at IS NULL AND a.meetup_until IS NULL AND b.meetup_until IS NULL
+			ORDER BY g.kind = 'own' DESC, g.id DESC LIMIT 1), 0),
+			EXISTS (SELECT 1 FROM chat_group_members a
+				JOIN chat_group_members b ON b.group_id = a.group_id AND b.customer_id = $2 AND b.left_at IS NULL
+				JOIN chat_groups g ON g.id = a.group_id AND g.status = 'active'
+			WHERE a.customer_id = $1 AND a.left_at IS NULL AND (a.meetup_until IS NOT NULL OR b.meetup_until IS NOT NULL)),
 			coalesce((SELECT p.dm_ok FROM community_profiles p WHERE p.customer_id = $2), true),
-			coalesce((SELECT c.closed_at IS NOT NULL FROM customers c WHERE c.id = $2), true)`, me, other).Scan(&s.group, &s.ok, &s.gone)
+			coalesce((SELECT c.closed_at IS NOT NULL FROM customers c WHERE c.id = $2), true)`, me, other).Scan(&s.group, &s.pre, &s.ok, &s.gone)
+	s.pre = s.pre && s.group == 0
 	return s, err
 }
 
@@ -156,6 +167,8 @@ func (a *App) StartDM(ctx context.Context, customerID int64, handle string) (*St
 			return err
 		}
 		switch {
+		case st.pre:
+			return errDMMeetupPre
 		case st.group == 0:
 			return errDMNoGroup
 		case !st.ok:
@@ -209,6 +222,8 @@ func (a *App) mayDM(ctx context.Context, tx pgx.Tx, t *dealThread, me int64, w *
 		return err
 	}
 	switch {
+	case st.pre:
+		return errDMMeetupPre
 	case st.group == 0:
 		return errDMNoGroup
 	case !st.ok:
@@ -361,7 +376,8 @@ type DMView struct {
 	First int `json:"first"`
 	// Wait: why the reader cannot write now, beyond a block: wait (the other
 	// has not answered), off (they take no private messages), no_group (not
-	// in a group together), gone (their account is closed), muted
+	// in a group together), meetup_pre (in an event's group only, one of the
+	// two not signed up), gone (their account is closed), muted
 	Wait string `json:"wait,omitempty"`
 }
 
@@ -415,6 +431,8 @@ func (a *App) DMOf(ctx context.Context, customerID, threadID, before int64) (*DM
 		out.Left = max(0, rules.DMFirst-mine)
 		switch {
 		case out.Wait != "":
+		case st.pre:
+			out.Wait = "meetup_pre"
 		case st.group == 0:
 			out.Wait = "no_group"
 		case !st.ok:
@@ -489,7 +507,8 @@ func (a *App) MyDMs(ctx context.Context, customerID int64) ([]*DMRow, error) {
 type PersonDM struct {
 	// Can: the reader may write now (or go on with the chat they have)
 	Can bool `json:"can"`
-	// Why not: off (they take no private messages from group mates)
+	// Why not: off (they take no private messages from group mates),
+	// meetup_pre (in an event's group only, one of the two not signed up)
 	Why string `json:"why,omitempty"`
 }
 
@@ -509,7 +528,11 @@ func (a *App) personDM(ctx context.Context, me, other int64) (*PersonDM, error) 
 		return nil, err
 	}
 	switch {
-	case st.gone || st.group == 0:
+	case st.gone:
+		return nil, nil
+	case st.pre:
+		return &PersonDM{Why: "meetup_pre"}, nil
+	case st.group == 0:
 		return nil, nil
 	case !st.ok:
 		return &PersonDM{Why: "off"}, nil

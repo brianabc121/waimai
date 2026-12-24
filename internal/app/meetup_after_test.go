@@ -44,7 +44,8 @@ func TestMeetupCheckIn(t *testing.T) {
 	admin := adminActor(t)
 	c := newMeetupCity(t)
 	host := meetupHost(t)
-	m, err := c.start(t, host, func(in *app.MeetupIn) { in.MaxPeople = 6 })
+	on := true
+	m, err := c.start(t, host, func(in *app.MeetupIn) { in.MaxPeople, in.Checkin = 6, &on })
 	noErr(t, err)
 	ann, bob, cat, dan := old(t), old(t), old(t), old(t)
 	for _, who := range []int64{ann, bob, cat} {
@@ -199,8 +200,9 @@ func TestMeetupNoShowsAsk(t *testing.T) {
 		t.Fatal("the number is shown while they wait for the host alone")
 	}
 
-	// held without check-in: no codes to scan, no 没来
-	free, err := c.start(t, host, func(in *app.MeetupIn) { off := false; in.Checkin = &off })
+	// held without check-in (the default now, HZ69): no codes to scan,
+	// nobody ticked as here; 没来 marked all the same (HZ72), with what follows
+	free, err := c.start(t, host, nil)
 	noErr(t, err)
 	_, err = testApp.JoinMeetup(ctx, dan, free.ID, app.MeetupJoinIn{})
 	noErr(t, err)
@@ -210,8 +212,13 @@ func TestMeetupNoShowsAsk(t *testing.T) {
 	}
 	_, err = testApp.CheckinCode(ctx, host, free.ID)
 	wantCode(t, err, "MEETUP_CHECKIN_OFF")
+	wantCode(t, testApp.MeetupMark(ctx, host, free.ID, handleOf(t, dan), "arrived"), "MEETUP_CHECKIN_OFF")
 	meetupAt(t, free.ID, -3*time.Hour)
-	wantCode(t, testApp.MeetupMark(ctx, host, free.ID, handleOf(t, dan), "noshow"), "MEETUP_CHECKIN_OFF")
+	noErr(t, testApp.MeetupMark(ctx, host, free.ID, handleOf(t, dan), "noshow"))
+	if p := meetupPage(t, dan, free.Code); p.NoShow == nil || msgs(t, dan, "meetup.noshow") != 3 {
+		t.Fatalf("marked 没来 without check-in, told as ever: %+v", p.NoShow)
+	}
+	noErr(t, testApp.MeetupMark(ctx, host, free.ID, handleOf(t, dan), "clear"))
 }
 
 // 晒一晒 (HZ37): those who went and the host, after its end; to the feed
@@ -221,7 +228,8 @@ func TestMeetupShots(t *testing.T) {
 	ctx := context.Background()
 	c := newMeetupCity(t)
 	host := meetupHost(t)
-	m, err := c.start(t, host, nil)
+	on := true
+	m, err := c.start(t, host, func(in *app.MeetupIn) { in.Checkin = &on })
 	noErr(t, err)
 	ann, bob, eve := old(t), old(t), old(t)
 	for _, who := range []int64{ann, bob} {
@@ -300,4 +308,68 @@ func TestMeetupShots(t *testing.T) {
 	if has(feedIDs(t, app.PostViewer{}, c.plaza, app.PlazaQuery{Tab: "new"}), sp.ID) {
 		t.Fatal("a link's meetup's photos stay off the feed")
 	}
+}
+
+// Check-in is the host's choice, off unless they say (HZ69–HZ75). By hand,
+// without it: the host and Ann, Bob, Cat going (4), Cat marked 没来 after
+// its end, so 4 − 1 = 3 went; Cat writes no 晒一晒, Ann does. The host turns
+// it on and off until a day after its end, not off once someone checked in,
+// nor for a meetup with a coupon of checking in.
+func TestMeetupCheckinChoice(t *testing.T) {
+	need(t)
+	ctx := context.Background()
+	c := newMeetupCity(t)
+	meetupRules(t, func(r *app.MeetupRules) { r.PerDay, r.MaxOpen = 20, 20 })
+	host := meetupHost(t)
+	m, err := c.start(t, host, nil)
+	noErr(t, err)
+	ann, bob, cat := old(t), old(t), old(t)
+	for _, who := range []int64{ann, bob, cat} {
+		_, err := testApp.JoinMeetup(ctx, who, m.ID, app.MeetupJoinIn{})
+		noErr(t, err)
+	}
+	if p := meetupPage(t, ann, m.Code); p.Checkin || p.Pass != "" {
+		t.Fatalf("off unless its host says: %v %q", p.Checkin, p.Pass)
+	}
+	meetupAt(t, m.ID, -3*time.Hour)
+	_, err = testApp.RunMeetupClock(ctx)
+	noErr(t, err)
+	noErr(t, testApp.MeetupMark(ctx, host, m.ID, handleOf(t, cat), "noshow"))
+	if p := meetupPage(t, ann, m.Code); p.Going != 4 || p.Went != 3 || !p.MayShoot {
+		t.Fatalf("went: the host, Ann and Bob: %d of %d, Ann shoots %v", p.Went, p.Going, p.MayShoot)
+	}
+	if meetupPage(t, cat, m.Code).MayShoot {
+		t.Fatal("Cat did not come: no 晒一晒")
+	}
+
+	// on and off before it; not off once one checked in
+	x, err := c.start(t, host, nil)
+	noErr(t, err)
+	_, err = testApp.JoinMeetup(ctx, ann, x.ID, app.MeetupJoinIn{})
+	noErr(t, err)
+	wantCode(t, testApp.SetMeetupCheckin(ctx, ann, x.ID, true), "MEETUP_NOT_HOST")
+	noErr(t, testApp.SetMeetupCheckin(ctx, host, x.ID, true))
+	if p := meetupPage(t, ann, x.Code); !p.Checkin || len(p.Pass) != 4 {
+		t.Fatalf("on: her code: %v %q", p.Checkin, p.Pass)
+	}
+	noErr(t, testApp.SetMeetupCheckin(ctx, host, x.ID, false))
+	noErr(t, testApp.SetMeetupCheckin(ctx, host, x.ID, true))
+	meetupAt(t, x.ID, 30*time.Minute)
+	code, err := testApp.CheckinCode(ctx, host, x.ID)
+	noErr(t, err)
+	noErr(t, testApp.CheckIn(ctx, ann, x.ID, code.Token))
+	wantCode(t, testApp.SetMeetupCheckin(ctx, host, x.ID, false), "MEETUP_CHECKIN_TAKEN")
+	// a day after its end: as it is
+	y, err := c.start(t, host, nil)
+	noErr(t, err)
+	meetupAt(t, y.ID, -27*time.Hour)
+	wantCode(t, testApp.SetMeetupCheckin(ctx, host, y.ID, true), "MEETUP_CHECKIN_SHUT")
+	// turned on after its end, 没来 still marked
+	z, err := c.start(t, host, nil)
+	noErr(t, err)
+	_, err = testApp.JoinMeetup(ctx, bob, z.ID, app.MeetupJoinIn{})
+	noErr(t, err)
+	meetupAt(t, z.ID, -3*time.Hour)
+	noErr(t, testApp.SetMeetupCheckin(ctx, host, z.ID, true))
+	noErr(t, testApp.MeetupMark(ctx, host, z.ID, handleOf(t, bob), "noshow"))
 }

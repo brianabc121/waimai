@@ -206,6 +206,9 @@ func (a *App) classMeetupOff(ctx context.Context, tx pgx.Tx, sessionID int64, re
 		return err
 	}
 	for _, id := range ids {
+		if err := a.meetupGroupOff(ctx, tx, id, false); err != nil {
+			return err
+		}
 		if err := tellMeetup(ctx, tx, id, []string{"interested"}, "meetup.cancelled", "活动取消了：%s", "The meetup was called off: %s"); err != nil {
 			return err
 		}

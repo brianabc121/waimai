@@ -85,6 +85,7 @@ var keyWrites = map[string]bool{
 	"POST /api/v1/merchant/branches/:bid/meetups/:id/feed":                         true,
 	"POST /api/v1/merchant/branches/:bid/meetups/:id/people/:handle/:what":         true,
 	"POST /api/v1/merchant/branches/:bid/meetups/:id/pass":                         true,
+	"PUT /api/v1/merchant/branches/:bid/meetups/:id/checkin-on":                    true,
 	"PUT /api/v1/merchant/branches/:bid/meetups/:id/shots/:post/fold":              true,
 	"POST /api/v1/merchant/branches/:bid/meetup-seen":                              true,
 	"PATCH /api/v1/merchant/branches/:bid/group-runs/:id":                          true,

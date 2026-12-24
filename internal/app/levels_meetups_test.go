@@ -10,13 +10,14 @@ import (
 	"github.com/brianabc121/waimai/internal/levels"
 )
 
-// meetupHeld has a customer hold a meetup that these people signed in at
-// (ticked on the host's list) and those signed up for without coming, and
-// ends it: an hour after its end, done by the meetups' clock.
+// meetupHeld has a customer hold a meetup with check-in that these people
+// signed in at (ticked on the host's list) and those signed up for without
+// coming, and ends it: an hour after its end, done by the meetups' clock.
 func meetupHeld(t *testing.T, c *meetupCity, host int64, here, away []int64) *app.SavedMeetup {
 	t.Helper()
 	ctx := context.Background()
-	m, err := c.start(t, host, func(in *app.MeetupIn) { in.MaxPeople = 12 })
+	on := true
+	m, err := c.start(t, host, func(in *app.MeetupIn) { in.MaxPeople, in.Checkin = 12, &on })
 	noErr(t, err)
 	for _, who := range append(append([]int64{}, here...), away...) {
 		_, err := testApp.JoinMeetup(ctx, who, m.ID, app.MeetupJoinIn{})
@@ -163,6 +164,42 @@ func TestLevelMeetups(t *testing.T) {
 	if u = leveled(t, "meetups switched off", host, 1, 0); len(u.Records) == 0 {
 		t.Fatal("the facts stay in the record")
 	}
+}
+
+// Only a meetup held with check-in counts (DJ9 with HZ74): without it
+// nobody signed in, so nothing for being there or holding it, and 没来 takes
+// nothing away. By hand: the first, with check-in, Ann signed in: Ann 8; the
+// host 0 (one other, under 3). The second, without, Ann, Bob, Cat and Dan
+// going, Ann marked 没来: Ann still 8, the host still 0, Bob 0.
+func TestLevelMeetupWithoutCheckin(t *testing.T) {
+	need(t)
+	ctx := context.Background()
+	c := newMeetupCity(t)
+	host := meetupHost(t)
+	ann, bob, cat, dan := old(t), old(t), old(t), old(t)
+	meetupHeld(t, c, host, []int64{ann}, nil)
+	m, err := c.start(t, host, func(in *app.MeetupIn) { in.MaxPeople = 12 })
+	noErr(t, err)
+	for _, who := range []int64{ann, bob, cat, dan} {
+		_, err := testApp.JoinMeetup(ctx, who, m.ID, app.MeetupJoinIn{})
+		noErr(t, err)
+	}
+	meetupAt(t, m.ID, -3*time.Hour)
+	_, err = testApp.RunMeetupClock(ctx)
+	noErr(t, err)
+	noErr(t, testApp.MeetupMark(ctx, host, m.ID, handleOf(t, ann), "noshow"))
+	levelRunAt(t, levelClock(1), host, ann, bob, cat, dan)
+	u := leveled(t, "Ann: 8 of the first, nothing taken", ann, 1, 8)
+	for _, r := range u.Records {
+		if r.Kind == levels.KMeetupNoShow || r.Ref == "meetup:"+itoa(m.ID) {
+			t.Fatalf("nothing of the second: %s", toJSON(t, r))
+		}
+	}
+	if u.Score.Minus != 0 {
+		t.Fatalf("nothing taken away: %+v", u.Score)
+	}
+	leveled(t, "the host: none signed in at the second", host, 1, 0)
+	leveled(t, "Bob: nobody signed in", bob, 1, 0)
 }
 
 // A store's meetup one signed in at counts like anybody else's (DJ8), but

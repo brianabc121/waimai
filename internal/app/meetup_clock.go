@@ -73,6 +73,12 @@ func (a *App) RunMeetupClock(ctx context.Context) (int, error) {
 	if err != nil {
 		return n, err
 	}
+	// those in them before signing up, on their time (MEETUP_GROUP_DESIGN HZ81–HZ83)
+	m, err = a.meetupPreClock(ctx)
+	n += m
+	if err != nil {
+		return n, err
+	}
 	// the answers to hosts' questions, 90 days after
 	tag, err := a.DB.Exec(ctx, `UPDATE meetup_people x SET answers = NULL FROM meetups m
 		WHERE m.id = x.meetup_id AND x.answers IS NOT NULL AND coalesce(m.ended_at, m.ends_at) < now() - make_interval(days => $1)`, meetupAnswersDays)
@@ -130,9 +136,15 @@ func (a *App) closeMeetup(ctx context.Context, id int64) error {
 			if _, err := tx.Exec(ctx, `UPDATE meetups SET status='cancelled', end_why='nobody', ended_at=now(), updated_at=now() WHERE id=$1`, id); err != nil {
 				return err
 			}
+			if err := a.meetupGroupOff(ctx, tx, id, false); err != nil {
+				return err
+			}
 			return tellMeetup(ctx, tx, id, []string{"interested"}, "meetup.nobody", "没有人报名，活动取消了：%s", "Nobody signed up; it was called off: %s")
 		case m.MinPeople != nil && m.Going < *m.MinPeople:
 			if _, err := tx.Exec(ctx, `UPDATE meetups SET status='cancelled', end_why='few', ended_at=now(), updated_at=now() WHERE id=$1`, id); err != nil {
+				return err
+			}
+			if err := a.meetupGroupOff(ctx, tx, id, false); err != nil {
 				return err
 			}
 			return tellMeetup(ctx, tx, id, []string{"going", "interested"}, "meetup.few_off",
@@ -183,7 +195,7 @@ func (a *App) meetupDone(ctx context.Context, id int64) error {
 		// those who went (checked in, or all going when it was held without
 		// check-in) and its host: 晒一晒 (HZ37), when anyone went
 		rows, err := tx.Query(ctx, `SELECT x.customer_id FROM meetup_people x JOIN meetups m ON m.id = x.meetup_id
-			WHERE x.meetup_id=$1 AND x.status='going' AND (x.arrived_at IS NOT NULL OR NOT m.checkin) ORDER BY x.customer_id`, id)
+			WHERE x.meetup_id=$1 AND `+wentSQL+` ORDER BY x.customer_id`, id)
 		if err != nil {
 			return err
 		}
@@ -217,6 +229,9 @@ func (a *App) meetupTakenDown(ctx context.Context, id int64) error {
 			if _, err := tx.Exec(ctx, `UPDATE meetups SET status='cancelled', end_why='host', ended_at=now(), updated_at=now() WHERE id=$1`, id); err != nil {
 				return err
 			}
+			if err := a.meetupGroupOff(ctx, tx, id, false); err != nil {
+				return err
+			}
 			return tellMeetup(ctx, tx, id, states, "meetup.cancelled", "活动取消了：%s", "The meetup was called off: %s")
 		}
 		var rule int
@@ -225,6 +240,9 @@ func (a *App) meetupTakenDown(ctx context.Context, id int64) error {
 			return err
 		}
 		if _, err := tx.Exec(ctx, `UPDATE meetups SET status='removed', end_why='platform', ended_at=now(), updated_at=now() WHERE id=$1`, id); err != nil {
+			return err
+		}
+		if err := a.meetupGroupOff(ctx, tx, id, true); err != nil {
 			return err
 		}
 		if err := tellMeetupRule(ctx, tx, id, states, rule); err != nil {
