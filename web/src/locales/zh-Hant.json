@@ -19891,6 +19891,8 @@
 "rn.e.BELOW_MINIMUM":"還沒到起送 {s}",
 "msg.order.run_paid":"商家收到你的轉賬了，拼單的訂單已付清",
 "msg.order.run_paid.body":"{store} · {no}",
+"msg.order.run_paid_closed":"商家收到你的轉賬了，但這張拼單的訂單已經取消，商家會把錢退給你",
+"msg.order.run_paid_closed.body":"{store} · {no}",
 "msg.order.run_pay_refused":"商家說沒有收到你的轉賬，請到訂單頁看看",
 "msg.order.run_pay_refused.body":"{store} · {no}",
 "gr.sh.groups":"發到客戶群",

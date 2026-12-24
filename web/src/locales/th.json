@@ -19890,6 +19890,8 @@
  "rn.e.BELOW_MINIMUM":"ยังไม่ถึงขั้นต่ำ {s}",
  "msg.order.run_paid":"ร้านได้รับเงินโอนแล้ว ออเดอร์สั่งรวมของคุณจ่ายครบแล้ว",
  "msg.order.run_paid.body":"{store} · {no}",
+ "msg.order.run_paid_closed":"ร้านได้รับเงินโอนแล้ว แต่ออเดอร์สั่งรวมถูกยกเลิก ร้านจะคืนเงินให้คุณ",
+ "msg.order.run_paid_closed.body":"{store} · {no}",
  "msg.order.run_pay_refused":"ร้านแจ้งว่าไม่ได้รับเงินโอนของคุณ กรุณาดูที่หน้าออเดอร์",
  "msg.order.run_pay_refused.body":"{store} · {no}",
  "gr.sh.groups":"ส่งไปกลุ่มลูกค้า",

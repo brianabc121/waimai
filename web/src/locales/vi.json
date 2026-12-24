@@ -19890,6 +19890,8 @@
  "rn.e.BELOW_MINIMUM":"Chưa đủ tối thiểu {s}",
  "msg.order.run_paid":"Cửa hàng đã nhận tiền chuyển khoản; đơn nhóm của bạn đã thanh toán",
  "msg.order.run_paid.body":"{store} · {no}",
+ "msg.order.run_paid_closed":"Cửa hàng đã nhận tiền chuyển khoản, nhưng đơn đặt chung đã bị hủy; cửa hàng sẽ hoàn tiền cho bạn",
+ "msg.order.run_paid_closed.body":"{store} · {no}",
  "msg.order.run_pay_refused":"Cửa hàng báo chưa nhận được tiền chuyển khoản; vui lòng xem đơn",
  "msg.order.run_pay_refused.body":"{store} · {no}",
  "gr.sh.groups":"Gửi vào nhóm khách",

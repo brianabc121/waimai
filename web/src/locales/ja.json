@@ -19890,6 +19890,8 @@
  "rn.e.BELOW_MINIMUM":"最低注文額 {s} に届いていません",
  "msg.order.run_paid":"お店が振込を受け取りました。グループ注文は支払い済みです",
  "msg.order.run_paid.body":"{store} · {no}",
+ "msg.order.run_paid_closed":"お店が振込を受け取りましたが、まとめ注文は取り消されました。お店から返金されます",
+ "msg.order.run_paid_closed.body":"{store} · {no}",
  "msg.order.run_pay_refused":"お店は振込を確認できませんでした。注文ページをご確認ください",
  "msg.order.run_pay_refused.body":"{store} · {no}",
  "gr.sh.groups":"お客さまグループに送る",

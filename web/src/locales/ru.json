@@ -19890,6 +19890,8 @@
  "rn.e.BELOW_MINIMUM":"Меньше минимума {s}",
  "msg.order.run_paid":"Заведение получило ваш перевод; групповой заказ оплачен",
  "msg.order.run_paid.body":"{store} · {no}",
+ "msg.order.run_paid_closed":"Заведение получило ваш перевод, но совместный заказ отменён: деньги вернут",
+ "msg.order.run_paid_closed.body":"{store} · {no}",
  "msg.order.run_pay_refused":"Заведение не получило ваш перевод; посмотрите заказ",
  "msg.order.run_pay_refused.body":"{store} · {no}",
  "gr.sh.groups":"Отправить в группы клиентов",

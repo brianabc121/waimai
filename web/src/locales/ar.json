@@ -19890,6 +19890,8 @@
  "rn.e.BELOW_MINIMUM":"أقل من الحد الأدنى {s}",
  "msg.order.run_paid":"استلم المتجر تحويلك؛ تم دفع طلبك الجماعي",
  "msg.order.run_paid.body":"{store} · {no}",
+ "msg.order.run_paid_closed":"استلم المتجر تحويلك، لكن الطلب الجماعي أُلغي؛ سيعيد المتجر المبلغ إليك",
+ "msg.order.run_paid_closed.body":"{store} · {no}",
  "msg.order.run_pay_refused":"لم يستلم المتجر تحويلك؛ يرجى مراجعة طلبك",
  "msg.order.run_pay_refused.body":"{store} · {no}",
  "gr.sh.groups":"أرسله إلى مجموعات العملاء",

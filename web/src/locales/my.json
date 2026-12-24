@@ -19890,6 +19890,8 @@
 "rn.e.BELOW_MINIMUM":"အနည်းဆုံး {s} မပြည့်သေးပါ",
 "msg.order.run_paid":"ဆိုင်က သင့်ငွေလွှဲကို ရရှိပါပြီ၊ အုပ်စုလိုက်မှာယူမှု ငွေပေးချေပြီးပါပြီ",
 "msg.order.run_paid.body":"{store} · {no}",
+"msg.order.run_paid_closed":"ဆိုင်က သင့်ငွေလွှဲကို ရရှိပါပြီ၊ သို့သော် အတူမှာသည့် အော်ဒါ ပယ်ဖျက်ထားသဖြင့် ဆိုင်က ငွေပြန်အမ်းပါမည်",
+"msg.order.run_paid_closed.body":"{store} · {no}",
 "msg.order.run_pay_refused":"ဆိုင်က သင့်ငွေလွှဲကို မရရှိပါဟု ဆိုသည်၊ အော်ဒါကို ကြည့်ပါ",
 "msg.order.run_pay_refused.body":"{store} · {no}",
 "gr.sh.groups":"ဖောက်သည်အုပ်စုများသို့ ပို့ရန်",

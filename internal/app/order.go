@@ -1084,6 +1084,11 @@ func (a *App) PlaceOrder(ctx context.Context, slug, phone, idemKey string, in Pl
 		// an order to a run's place goes to the place (SJ19)
 		var run *runRow
 		if id := quoted.Input.GroupRun; id != 0 {
+			// the run stays as it is from here until the order is written
+			// (runHold): the order is of the run as it says it is
+			if err := runLock(ctx, tx, id); err != nil {
+				return err
+			}
 			if run, err = loadRun(ctx, tx, id, false); err != nil {
 				return err
 			}

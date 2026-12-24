@@ -85,7 +85,8 @@ func runQuote(ctx context.Context, q Querier, b *Branch, in *QuoteInput) (*runRo
 }
 
 // runLock queues the orders of one run (SJ40): of two at once, the second
-// counts the first.
+// counts the first. What changes a run queues here as well (runHold), so an
+// order is of the run as it is when the order commits (SJ12, SJ35, SJ38).
 func runLock(ctx context.Context, q Querier, id int64) error {
 	if tx, ok := q.(pgx.Tx); ok {
 		_, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended($1, 0))`, "group_run:"+strconv.FormatInt(id, 10))
@@ -104,10 +105,14 @@ func checkRun(ctx context.Context, q Querier, r *runRow, phone string, orderID i
 		return err
 	}
 	// read again behind the lock: a deadline the clock or the store took
-	// while this waited is the run's (closeRun takes the lock too)
-	if err := q.QueryRow(ctx, `SELECT status, closes_at FROM group_runs WHERE id=$1`, r.id).Scan(&r.status, &r.closesAt); err != nil {
+	// while this waited is the run's (closeRun takes the lock too), and so
+	// are the goods and how many of each as the store has them now
+	// (EditGroupRun)
+	now, err := loadRun(ctx, q, r.id, false)
+	if err != nil {
 		return err
 	}
+	*r = *now
 	if !r.open(time.Now()) {
 		return errRunClosed
 	}
@@ -291,34 +296,37 @@ type GroupRunLine struct {
 // GroupRunPublic is a run as anyone with its link sees it.
 type GroupRunPublic struct {
 	// ID is what an order of it is quoted with (group_run)
-	ID         int64          `json:"id"`
-	Code       string         `json:"code"`
-	Slug       string         `json:"slug"`
-	Store      string         `json:"store"`
-	Logo       string         `json:"logo"`
-	Mode       string         `json:"mode"`
-	PlaceName  string         `json:"place_name,omitempty"`
-	PlaceLine  string         `json:"place_line,omitempty"`
-	PlaceLat   *float64       `json:"place_lat,omitempty"`
-	PlaceLng   *float64       `json:"place_lng,omitempty"`
-	ServeAt    time.Time      `json:"serve_at"`
-	ClosesAt   time.Time      `json:"closes_at"`
-	Fee        int64          `json:"fee"`
-	MinOrder   int64          `json:"min_order"`
-	Currency   string         `json:"currency"`
-	Timezone   string         `json:"timezone"`
-	NeedOrders *int           `json:"need_orders,omitempty"`
-	NeedAmount *int64         `json:"need_amount,omitempty"`
-	MaxOrders  *int           `json:"max_orders,omitempty"`
-	Orders     int            `json:"orders"`
-	Goods      int64          `json:"goods"`
-	Items      []GroupRunItem `json:"items"`
-	Note       string         `json:"note,omitempty"`
-	Status     string         `json:"status"`
-	EndReason  string         `json:"end_reason,omitempty"`
-	Lines      []GroupRunLine `json:"lines"`
-	MyOrder    int64          `json:"my_order,omitempty"`
-	MyRunNo    int            `json:"my_run_no,omitempty"`
+	ID         int64     `json:"id"`
+	Code       string    `json:"code"`
+	Slug       string    `json:"slug"`
+	Store      string    `json:"store"`
+	Logo       string    `json:"logo"`
+	Mode       string    `json:"mode"`
+	PlaceName  string    `json:"place_name,omitempty"`
+	PlaceLine  string    `json:"place_line,omitempty"`
+	PlaceLat   *float64  `json:"place_lat,omitempty"`
+	PlaceLng   *float64  `json:"place_lng,omitempty"`
+	ServeAt    time.Time `json:"serve_at"`
+	ClosesAt   time.Time `json:"closes_at"`
+	Fee        int64     `json:"fee"`
+	MinOrder   int64     `json:"min_order"`
+	Currency   string    `json:"currency"`
+	Timezone   string    `json:"timezone"`
+	NeedOrders *int      `json:"need_orders,omitempty"`
+	NeedAmount *int64    `json:"need_amount,omitempty"`
+	MaxOrders  *int      `json:"max_orders,omitempty"`
+	Orders     int       `json:"orders"`
+	// Counted, CountedGoods: what counts for 成团 (GroupRun)
+	Counted      int            `json:"counted"`
+	CountedGoods int64          `json:"counted_goods"`
+	Goods        int64          `json:"goods"`
+	Items        []GroupRunItem `json:"items"`
+	Note         string         `json:"note,omitempty"`
+	Status       string         `json:"status"`
+	EndReason    string         `json:"end_reason,omitempty"`
+	Lines        []GroupRunLine `json:"lines"`
+	MyOrder      int64          `json:"my_order,omitempty"`
+	MyRunNo      int            `json:"my_run_no,omitempty"`
 	// MyToken opens the customer's own order of it (/o/<token>, SJ20)
 	MyToken     string `json:"my_token,omitempty"`
 	BrandID     int64  `json:"brand_id"`
@@ -358,6 +366,7 @@ func (a *App) GroupRunByCode(ctx context.Context, code string, customerID int64)
 	v := &GroupRunPublic{ID: id, Code: r.code, Slug: br.Slug, Store: br.Name, Mode: r.mode, PlaceName: r.placeName, PlaceLine: r.placeLine,
 		PlaceLat: r.lat, PlaceLng: r.lng, ServeAt: r.serveAt, ClosesAt: r.closesAt, Fee: r.fee, MinOrder: r.minOrder,
 		Currency: full.Currency, NeedOrders: r.needOrders, NeedAmount: r.needAmount, MaxOrders: r.maxOrders, Orders: full.Orders,
+		Counted: full.Counted, CountedGoods: full.CountedGoods,
 		Goods: full.Goods, Items: full.Items, Note: r.note, Status: r.status, EndReason: r.endReason, BrandID: r.brandID,
 		WaitMinutes: r.wait, Pay: r.pay}
 	if err := a.DB.QueryRow(ctx, `SELECT timezone, logo_url FROM branches WHERE id=$1`, r.branchID).Scan(&v.Timezone, &v.Logo); err != nil {

@@ -19890,6 +19890,8 @@
 "rn.e.BELOW_MINIMUM":"មិនទាន់ដល់អប្បបរមា {s}",
 "msg.order.run_paid":"ហាងបានទទួលប្រាក់ផ្ទេររបស់អ្នកហើយ ការកុម្ម៉ង់ជាក្រុមរបស់អ្នកបានបង់រួច",
 "msg.order.run_paid.body":"{store} · {no}",
+"msg.order.run_paid_closed":"ហាងបានទទួលប្រាក់ផ្ទេររបស់អ្នកហើយ ប៉ុន្តែការកម្ម៉ង់រួមត្រូវបានលុបចោល ហាងនឹងសងប្រាក់ជូនអ្នកវិញ",
+"msg.order.run_paid_closed.body":"{store} · {no}",
 "msg.order.run_pay_refused":"ហាងថាមិនបានទទួលប្រាក់ផ្ទេររបស់អ្នក សូមមើលការកុម្ម៉ង់",
 "msg.order.run_pay_refused.body":"{store} · {no}",
 "gr.sh.groups":"ផ្ញើទៅក្រុមអតិថិជន",

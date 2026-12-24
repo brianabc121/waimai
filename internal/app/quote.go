@@ -738,6 +738,12 @@ func quoteDishLines(lines []QuoteLine) []dishLine {
 
 // sameQuote reports whether a re-priced quote still matches what the customer confirmed.
 func sameQuote(old, cur *Quote) bool {
+	// of a 商家拼单: its place, its time and its way of paying, too, are what
+	// they ordered on (SJ12; review d70f746 B43-1)
+	if a, b := old.Run, cur.Run; a != nil && b != nil && (a.Mode != b.Mode || a.PlaceName != b.PlaceName || a.Pay != b.Pay ||
+		!a.ServeAt.Equal(b.ServeAt)) {
+		return false
+	}
 	if old.Totals != cur.Totals || len(old.Lines) != len(cur.Lines) || len(old.Coupons) != len(cur.Coupons) {
 		return false
 	}

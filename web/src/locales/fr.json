@@ -19890,6 +19890,8 @@
  "rn.e.BELOW_MINIMUM":"Sous le minimum de {s}",
  "msg.order.run_paid":"Le restaurant a reçu votre virement ; votre commande groupée est payée",
  "msg.order.run_paid.body":"{store} · {no}",
+ "msg.order.run_paid_closed":"Le restaurant a reçu votre virement, mais la commande groupée a été annulée : il vous remboursera",
+ "msg.order.run_paid_closed.body":"{store} · {no}",
  "msg.order.run_pay_refused":"Le restaurant n'a pas reçu votre virement ; voyez votre commande",
  "msg.order.run_pay_refused.body":"{store} · {no}",
  "gr.sh.groups":"Envoyer aux groupes de clients",

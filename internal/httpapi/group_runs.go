@@ -223,9 +223,7 @@ func (s *Server) customerRunPayRoutes(api *gin.RouterGroup) {
 
 func (s *Server) decideRunPay(c *gin.Context) {
 	bid, id, ok := storeGroupScope(c, pGroupManage)
-	var in struct {
-		OK bool `json:"ok"`
-	}
+	var in app.RunPayDecision
 	if !ok || !bind(c, &in) {
 		return
 	}
@@ -233,7 +231,7 @@ func (s *Server) decideRunPay(c *gin.Context) {
 	if !ok {
 		return
 	}
-	_, err := s.App.DecideRunPay(c, bid, id, oid, in.OK, currentUser(c))
+	_, err := s.App.DecideRunPay(c, bid, id, oid, in, currentUser(c))
 	if err != nil {
 		fail(c, err)
 		return

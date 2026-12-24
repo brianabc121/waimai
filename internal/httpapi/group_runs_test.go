@@ -155,7 +155,10 @@ func TestGroupRunPayOverHTTP(t *testing.T) {
 	}
 	oid := int64(row["order_id"].(float64))
 	cashier.want(403, "FORBIDDEN", "POST", fmt.Sprintf("%s/%d/orders/%d/pay", base, id, oid), map[string]any{"ok": true})
-	after := list(owner.want(200, "", "POST", fmt.Sprintf("%s/%d/orders/%d/pay", base, id, oid), map[string]any{"ok": true}), "orders")
+	// the word is of the transfer looked at: which one goes with it
+	owner.want(422, "VALIDATION", "POST", fmt.Sprintf("%s/%d/orders/%d/pay", base, id, oid), map[string]any{"ok": true})
+	owner.want(409, "RUN_PAY_OTHER", "POST", fmt.Sprintf("%s/%d/orders/%d/pay", base, id, oid), map[string]any{"ok": true, "claim": 1 << 40})
+	after := list(owner.want(200, "", "POST", fmt.Sprintf("%s/%d/orders/%d/pay", base, id, oid), map[string]any{"ok": true, "claim": claim["id"]}), "orders")
 	if r := after[0].(map[string]any); r["paid"] != true || r["claim"].(map[string]any)["status"] != "confirmed" {
 		t.Fatalf("seen: %v", r)
 	}

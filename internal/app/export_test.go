@@ -841,3 +841,13 @@ func (a *App) SubsidyReturnBeforeCompletion(ctx context.Context, orderID, now in
 	}
 	return &out, err
 }
+
+// ChangeCustomerForTest is the account the change of an order is kept for,
+// made when the number has none.
+func (a *App) ChangeCustomerForTest(ctx context.Context, orderID int64) (id int64, err error) {
+	err = a.inTx(ctx, func(tx pgx.Tx) error {
+		id, err = a.changeCustomer(ctx, tx, orderID)
+		return err
+	})
+	return id, err
+}

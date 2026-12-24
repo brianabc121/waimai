@@ -70,6 +70,10 @@ var groupCleanup = []string{
 			AND (c.status = 'open' OR c.closed_at > now() - interval '%d days'))
 		AND NOT EXISTS (SELECT 1 FROM moderation_cases c WHERE c.target_kind = 'group' AND c.target_id = g.id AND c.status = 'open')`,
 		ownGoneDays, chatReportKeepDays),
+	// a group order goes with its message, unless it was placed: the order,
+	// who added what to it, what each one owes and who paid stay, as the
+	// order does (docs/USER_GROUP_DESIGN.md §12, HD2; review d70f746 B42-6)
+	`DELETE FROM group_carts WHERE group_id IS NOT NULL AND msg_id IS NULL AND status <> 'ordered'`,
 	fmt.Sprintf(`UPDATE chat_groups SET last_kind='', last_text='', last_sealed=NULL WHERE kind = 'own' AND status = 'dissolved'
 		AND dissolved_at < now() - interval '%d days' AND (last_text <> '' OR last_sealed IS NOT NULL)`, ownGoneDays),
 }

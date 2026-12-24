@@ -91,8 +91,14 @@ func (a *App) runArriveTx(ctx context.Context, tx pgx.Tx, o *lockedOrder, riderI
 		if err != nil {
 			return err
 		}
-		if _, err := tx.Exec(ctx, `UPDATE delivery_tasks SET status='arrived', arrived_at=now() WHERE id=$1 AND status='picked_up'`, b.task); err != nil {
+		tag, err := tx.Exec(ctx, `UPDATE delivery_tasks SET status='arrived', arrived_at=now() WHERE id=$1 AND status='picked_up'`, b.task)
+		if err != nil {
 			return err
+		}
+		// handed over or closed while this waited for its order: it stays as
+		// it is, and nobody is told to come for it (review d70f746 B43-6)
+		if tag.RowsAffected() == 0 {
+			continue
 		}
 		if _, err := tx.Exec(ctx, `UPDATE orders SET fulfillment_status='arrived', version=version+1, updated_at=now() WHERE id=$1`, x.ID); err != nil {
 			return err

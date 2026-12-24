@@ -138,10 +138,14 @@ type GroupRun struct {
 	StoreNo   int    `json:"store_no"`
 	Slug      string `json:"slug"`
 	Logo      string `json:"logo,omitempty"`
-	// Orders: its live orders; Goods: their goods before discounts (成团)
-	Orders    int       `json:"orders"`
-	Goods     int64     `json:"goods"`
-	CreatedAt time.Time `json:"created_at"`
+	// Orders: its live orders; Goods: their goods before discounts. Counted,
+	// CountedGoods: those of them that count for 成团 at the deadline
+	// (runCountsMet), the ones to say what it still needs by
+	Orders       int       `json:"orders"`
+	Goods        int64     `json:"goods"`
+	Counted      int       `json:"counted"`
+	CountedGoods int64     `json:"counted_goods"`
+	CreatedAt    time.Time `json:"created_at"`
 }
 
 // runRow is a run as the code reads it.
@@ -242,8 +246,22 @@ const runLive = `o.acceptance_status IN ('pending', 'accepted')`
 // runCounts is how many live orders a run has and their goods before
 // discounts (SJ7).
 func runCounts(ctx context.Context, q Querier, id int64) (n int, goods int64, err error) {
+	return runCountsOf(ctx, q, id, runLive)
+}
+
+// runCountsMet is what of them counts for the run to go ahead at its
+// deadline: of one paid first, the orders that are paid or whose transfer
+// the store is to look at; the rest go then (SJ47).
+func runCountsMet(ctx context.Context, q Querier, id int64, pay string) (n int, goods int64, err error) {
+	if pay == "first" {
+		return runCountsOf(ctx, q, id, runLive+` AND (`+runPaidSQL+` OR `+runPayWaitsSQL+`)`)
+	}
+	return runCountsOf(ctx, q, id, runLive)
+}
+
+func runCountsOf(ctx context.Context, q Querier, id int64, where string) (n int, goods int64, err error) {
 	err = q.QueryRow(ctx, `SELECT count(*)::int, coalesce(sum(o.subtotal), 0)::bigint FROM orders o
-		WHERE o.group_run_id=$1 AND `+runLive, id).Scan(&n, &goods)
+		WHERE o.group_run_id=$1 AND `+where, id).Scan(&n, &goods)
 	return
 }
 
@@ -541,6 +559,29 @@ func storeRun(ctx context.Context, tx pgx.Tx, branchID, id int64, u *User) (*run
 	return r, nil
 }
 
+// holdRun is storeRun with the run to itself: behind every order being
+// placed on it, which then is one of its orders, and ahead of the next ones,
+// which read the run as it is after (review d70f746 B43-1: a run changed
+// while an order was being placed left that order at the old fee, time or
+// way of paying). The orders' locks come first, as lines being added take
+// the order's and then the run's.
+func holdRun(ctx context.Context, tx pgx.Tx, branchID, id int64, u *User) (*runRow, error) {
+	r, err := loadRun(ctx, tx, id, false)
+	if err != nil {
+		return nil, err
+	}
+	if r.branchID != branchID || groupMayUse(u, branchID, r.brandID) != nil {
+		return nil, errRunNotFound
+	}
+	if _, err := tx.Exec(ctx, `SELECT 1 FROM orders o WHERE o.group_run_id=$1 AND `+runLive+` ORDER BY o.id FOR UPDATE`, id); err != nil {
+		return nil, err
+	}
+	if err := runLock(ctx, tx, id); err != nil {
+		return nil, err
+	}
+	return storeRun(ctx, tx, branchID, id, u)
+}
+
 // EditGroupRun changes a run (SJ12). Before anyone ordered anything may
 // change; after, only its note, more goods, more of them, more orders and a
 // later deadline: the place, the fee, the minimum, what it needs and the
@@ -548,7 +589,7 @@ func storeRun(ctx context.Context, tx pgx.Tx, branchID, id int64, u *User) (*run
 // for moves only by PostponeGroupRun.
 func (a *App) EditGroupRun(ctx context.Context, branchID, id int64, u *User, in GroupRunIn) (*GroupRun, error) {
 	err := a.inTx(ctx, func(tx pgx.Tx) error {
-		r, err := storeRun(ctx, tx, branchID, id, u)
+		r, err := holdRun(ctx, tx, branchID, id, u)
 		if err != nil {
 			return err
 		}
@@ -646,7 +687,7 @@ func (a *App) EditGroupRun(ctx context.Context, branchID, id int64, u *User, in 
 func (a *App) PostponeGroupRun(ctx context.Context, branchID, id int64, u *User, serveAt time.Time) (*GroupRun, error) {
 	serveAt = serveAt.UTC().Truncate(time.Minute)
 	err := a.inTx(ctx, func(tx pgx.Tx) error {
-		r, err := storeRun(ctx, tx, branchID, id, u)
+		r, err := holdRun(ctx, tx, branchID, id, u)
 		if err != nil {
 			return err
 		}
@@ -699,7 +740,7 @@ func (a *App) CloseGroupRunNow(ctx context.Context, branchID, id int64, u *User)
 	if err != nil {
 		return nil, err
 	}
-	if _, err := a.closeRun(ctx, id); err != nil {
+	if _, err := a.closeRun(context.WithoutCancel(ctx), id); err != nil {
 		return nil, err
 	}
 	return a.GroupRunOf(ctx, branchID, id)
@@ -742,7 +783,9 @@ func (a *App) CancelGroupRun(ctx context.Context, branchID, id int64, u *User, r
 	if err != nil {
 		return nil, err
 	}
-	if _, err := a.closeRun(ctx, id); err != nil {
+	// each of its orders, whether the one who called it off still waits or
+	// not; what is left all the same the clock takes (RunGroupRunClock)
+	if _, err := a.closeRun(context.WithoutCancel(ctx), id); err != nil {
 		return nil, err
 	}
 	return a.GroupRunOf(ctx, branchID, id)
@@ -808,6 +851,9 @@ func (a *App) GroupRunOf(ctx context.Context, branchID, id int64) (*GroupRun, er
 		return nil, err
 	}
 	if v.Orders, v.Goods, err = runCounts(ctx, a.DB, id); err != nil {
+		return nil, err
+	}
+	if v.Counted, v.CountedGoods, err = runCountsMet(ctx, a.DB, id, r.pay); err != nil {
 		return nil, err
 	}
 	for _, it := range r.items {

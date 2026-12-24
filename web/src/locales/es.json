@@ -19890,6 +19890,8 @@
  "rn.e.BELOW_MINIMUM":"Por debajo del mínimo de {s}",
  "msg.order.run_paid":"La tienda recibió tu transferencia; tu pedido grupal está pagado",
  "msg.order.run_paid.body":"{store} · {no}",
+ "msg.order.run_paid_closed":"La tienda recibió tu transferencia, pero el pedido grupal se canceló: te devolverá el dinero",
+ "msg.order.run_paid_closed.body":"{store} · {no}",
  "msg.order.run_pay_refused":"La tienda no recibió tu transferencia; revisa tu pedido",
  "msg.order.run_pay_refused.body":"{store} · {no}",
  "gr.sh.groups":"Enviar a los grupos de clientes",
