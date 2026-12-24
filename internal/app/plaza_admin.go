@@ -55,13 +55,15 @@ type AdminPlaza struct {
 	// it has none), whether the platform set it; the reach, and the city's
 	// own (nil: the country's); never merged into another by itself; the
 	// stores in the circle and the posts there in the last 30 days
-	Center       *LatLng `json:"center"`
-	CenterSet    bool    `json:"center_set"`
-	RadiusKm     int     `json:"radius_km"`
-	OwnRadius    *int    `json:"own_radius_km"`
-	NoAuto       bool    `json:"no_auto"`
-	CircleStores int     `json:"circle_stores"`
-	Posts30      int     `json:"posts_30d"`
+	Center    *LatLng `json:"center"`
+	CenterSet bool    `json:"center_set"`
+	RadiusKm  int     `json:"radius_km"`
+	OwnRadius *int    `json:"own_radius_km"`
+	NoAuto    bool    `json:"no_auto"`
+	// HeatIn: the city's plaza shows hot posts from past its circle (docs/PLAZA_HEAT_DESIGN.md §6.5)
+	HeatIn       bool `json:"heat_in"`
+	CircleStores int  `json:"circle_stores"`
+	Posts30      int  `json:"posts_30d"`
 }
 
 // AdminPlazaCountry is a country's rules (§13.3).
@@ -126,7 +128,7 @@ func (a *App) AdminPlazas(ctx context.Context) (*AdminPlazaList, error) {
 		var x AdminPlaza
 		var lat, lng *float64
 		if err := rows.Scan(&p.ID, &p.Country, &p.Name, &names, &p.Open, &p.state, &p.StateUntil, &p.Mode, &p.AgeMin, &p.PhonePrefix, &p.Stores, &p.Slug,
-			&lat, &lng, &p.RadiusKm, &x.Posts24, &x.StorePosts, &x.OpenCases, &x.CreatedDays, &x.CenterSet, &x.OwnRadius, &x.NoAuto); err != nil {
+			&lat, &lng, &p.RadiusKm, &x.HeatIn, &x.Posts24, &x.StorePosts, &x.OpenCases, &x.CreatedDays, &x.CenterSet, &x.OwnRadius, &x.NoAuto); err != nil {
 			rows.Close()
 			return nil, err
 		}
@@ -220,6 +222,9 @@ type PlazaIn struct {
 	// Slug changes the city's address; "" keeps it. The old one leads to
 	// the new (301).
 	Slug string `json:"slug"`
+	// HeatIn: the city's plaza shows hot posts from past its circle
+	// (docs/PLAZA_HEAT_DESIGN.md §6.5); nil keeps it
+	HeatIn *bool `json:"heat_in,omitempty"`
 }
 
 var plazaSlugRe = regexp.MustCompile(`^[a-z0-9]+(-[a-z0-9]+)*$`)
@@ -271,7 +276,8 @@ func (a *App) SavePlaza(ctx context.Context, actor AdminActor, id int64, in Plaz
 				return errPlazaSlugTaken
 			}
 		}
-		if _, err := tx.Exec(ctx, `UPDATE plazas SET name=$2, names=$3, open=$4, slug=$5 WHERE id=$1`, id, in.Name, nj, in.Open, in.Slug); err != nil {
+		if _, err := tx.Exec(ctx, `UPDATE plazas SET name=$2, names=$3, open=$4, slug=$5, heat_in=coalesce($6, heat_in) WHERE id=$1`,
+			id, in.Name, nj, in.Open, in.Slug, in.HeatIn); err != nil {
 			return err
 		}
 		return adminAudit(ctx, tx, actor, "plaza.save", "plaza", id, in)

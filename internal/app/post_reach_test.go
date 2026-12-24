@@ -236,7 +236,7 @@ func TestReachTiers(t *testing.T) {
 		t.Fatalf("等放行: waiting %d, %+v", list.Waiting, list.Posts)
 	}
 	for _, r := range list.Posts {
-		if r.Wait != "review" && r.Wait != "new" {
+		if r.Wait != "review" && r.Wait != "new" && r.Wait != "suspect" {
 			t.Fatalf("等放行 lists a post that does not wait: %+v", r)
 		}
 	}

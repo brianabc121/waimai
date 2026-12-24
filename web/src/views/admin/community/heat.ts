@@ -6,6 +6,9 @@ import { extend } from '../../../i18n'
 import { qs } from '../util'
 
 export interface HeatTier { heat: number; km: number; all?: boolean; gate: 'auto' | 'review' }
+// what a country sets apart (§6.5): its own tiers (none: the platform's),
+// whether its hot posts are read abroad, whether its cities read those of others
+export interface HeatCountry { tiers?: HeatTier[]; out?: boolean; in?: boolean }
 export interface HeatRules {
   mode: 'off' | 'watch' | 'on'
   points: Record<string, number>
@@ -18,10 +21,16 @@ export interface HeatRules {
   // than new_share in a hundred: the platform looks first (0: never); changed
   // while hot it goes back to its city; a writer whose heat was made up stays local gamed_days
   hold_reports: boolean; new_share: number; edit_back: boolean; gamed_days: number
+  countries: Record<string, HeatCountry>
+  // what makes the platform look before a post goes further (§10): this many
+  // people within an hour, more than surge_cold in a hundred of whom never
+  // ordered; this many who like each other's posts, more than mutual_share in
+  // a hundred of those behind the post. 0 people: not looked at
+  surge_people: number; surge_cold: number; mutual_people: number; mutual_share: number
 }
 export interface HeatDiff { k: string; from: unknown; to: unknown }
 export interface HeatChange { at: string; by: string; changes: HeatDiff[] }
-export interface HeatRulesPage { rules: HeatRules; defaults: HeatRules; log: HeatChange[]; hot: number; ran_at?: string }
+export interface HeatRulesPage { rules: HeatRules; defaults: HeatRules; log: HeatChange[]; hot: number; ran_at?: string; countries: string[] }
 
 export interface HeatPostRow {
   id: number; body: string; thumb?: string; author: string; store: boolean; city: string; country: string; topic: string; at: string
@@ -30,14 +39,19 @@ export interface HeatPostRow {
   // country), the tier that is, in how many cities from afar; mode: by its
   // heat, held, pushed by hand, kept local; wait: why it is not as far as its tier
   reach_km: number; reach_all?: boolean; reach_tier: number; cities: number
-  mode: HeatMode; until?: string; wait?: '' | 'review' | 'new' | 'reports'; gamed?: boolean
+  mode: HeatMode; until?: string; wait?: '' | 'review' | 'new' | 'reports' | 'suspect'; gamed?: boolean
+  // flag: why the platform should look at it (its heat rose fast from people
+  // who never ordered, people who like each other, words that ask for likes);
+  // flag_ok: it did
+  flag?: HeatFlag; flag_ok?: boolean
 }
+export type HeatFlag = 'surge' | 'mutual' | 'bait'
 export type HeatMode = 'auto' | 'held' | 'manual' | 'local'
-export type HeatState = '' | 'wait' | 'far' | 'manual' | 'local' | 'held'
-export interface HeatPostList { posts: HeatPostRow[]; total: number; all: number; tiered: number; waiting: number; far: number; hand: number; local: number; held: number
+export type HeatState = '' | 'wait' | 'suspect' | 'far' | 'manual' | 'local' | 'held'
+export interface HeatPostList { posts: HeatPostRow[]; total: number; all: number; tiered: number; waiting: number; suspect: number; far: number; hand: number; local: number; held: number
   rules: HeatRules; countries: string[]; ran_at?: string }
 export interface HeatCity { id: number; name: string; home?: boolean; now?: boolean; km?: number; views: number; opens: number; enters: number }
-export type HeatLogWhat = 'up' | 'down' | 'out' | 'in' | 'pass' | 'hold' | 'manual' | 'local' | 'auto' | 'gamed' | 'expire' | 'edit' | 'far_off'
+export type HeatLogWhat = 'up' | 'down' | 'out' | 'in' | 'pass' | 'hold' | 'manual' | 'local' | 'auto' | 'gamed' | 'expire' | 'edit' | 'far_off' | 'flag'
 export interface ReachIn { do: 'pass' | 'hold' | 'auto' | 'local' | 'manual' | 'gamed'; km?: number; all?: boolean; days?: number; until?: string; note?: string }
 export interface HeatLine { kind: string; people: number; new: number; counted: number; points: number; heat: number }
 export interface HeatPostDetail extends HeatPostRow {
@@ -77,13 +91,35 @@ export function cleanRules(r: HeatRules): HeatRules {
   const n = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : 0)
   const points: Record<string, number> = {}
   for (const k of [...HEAT_KINDS, 'report']) points[k] = n(r.points[k])
+  const tiers = (list: HeatTier[]) => list.map(x => ({ heat: Math.round(n(x.heat)), km: x.all ? 0 : Math.round(n(x.km)), all: !!x.all, gate: x.gate }))
+  // a country that sets nothing apart is not sent
+  const countries: Record<string, HeatCountry> = {}
+  for (const cc of Object.keys(r.countries ?? {}).sort()) {
+    const c = r.countries[cc], own = tiers(c.tiers ?? [])
+    if (!own.length && !c.out && !c.in) continue
+    countries[cc] = { ...(own.length ? { tiers: own } : {}), ...(c.out ? { out: true } : {}), ...(c.in ? { in: true } : {}) }
+  }
   return {
     mode: r.mode, points, window_days: Math.round(n(r.window_days)), new_factor: n(r.new_factor),
-    tiers: r.tiers.map(x => ({ heat: Math.round(n(x.heat)), km: x.all ? 0 : Math.round(n(x.km)), all: !!x.all, gate: x.gate })),
+    tiers: tiers(r.tiers),
     topics: HEAT_TOPICS.filter(x => r.topics.includes(x)),
     far_max: Math.round(n(r.far_max)), hot_tab: !!r.hot_tab, show_heat: !!r.show_heat,
     hold_reports: !!r.hold_reports, new_share: Math.round(n(r.new_share)), edit_back: !!r.edit_back, gamed_days: Math.round(n(r.gamed_days)),
+    countries,
+    surge_people: Math.round(n(r.surge_people)), surge_cold: Math.round(n(r.surge_cold)),
+    mutual_people: Math.round(n(r.mutual_people)), mutual_share: Math.round(n(r.mutual_share)),
   }
+}
+
+// flagNote takes a flagged post's note apart: "surge 23 20" (people within
+// the hour, those of them who never ordered), "mutual 6 9" (those who like
+// each other's posts, the people behind the post), "bait 点赞抽奖" (the word).
+export function flagNote(note: string): { kind: HeatFlag | ''; a: number; b: number; word: string } {
+  const i = note.indexOf(' '), kind = i < 0 ? note : note.slice(0, i), rest = i < 0 ? '' : note.slice(i + 1)
+  if (kind === 'bait') return { kind, a: 0, b: 0, word: rest }
+  if (kind !== 'surge' && kind !== 'mutual') return { kind: '', a: 0, b: 0, word: '' }
+  const [a, b] = rest.split(' ').map(Number)
+  return { kind, a: a || 0, b: b || 0, word: '' }
 }
 
 extend({
@@ -113,6 +149,27 @@ extend({
   'cy.ht.new_share': ['新顾客的互动超过这个比例，先放行再扩', 'More new customers than this: the platform first'], 'cy.ht.new_share_hint': ['防小号刷热度；0 = 不看这一条', 'Against made-up accounts; 0: not looked at'],
   'cy.ht.edit_back': ['上热门以后改了正文或图片，回到本城', 'Changed while hot, back to its city'], 'cy.ht.edit_back_hint': ['自动的档位下一轮恢复，要放行的档位重新等放行', 'Tiers that go by themselves return at the next count; those that wait, wait again'],
   'cy.ht.gamed_days': ['刷热度被认定以后，只在本城', 'After heat is found made up, local for'], 'cy.ht.gamed_days_hint': ['这条热度清零；这个账号（商家按品牌）的动态这段时间只在本城显示', 'That post\'s heat is zero; the account\'s posts (a store\'s by brand) stay in their city this long'],
+  // what makes the platform look first (§10)
+  'cy.ht.guard': ['可疑提醒', 'What the platform looks at first'],
+  'cy.ht.guard_hint': ['下面任何一条中了，这条动态标“可疑”，停在现在的范围，等平台看过再继续往外扩。只看热度到第 1 档一半以上的动态。',
+    'A post that meets one of these is marked doubtful and goes no further than it is until the platform has looked. Only posts at half the first tier\'s heat or more are looked at.'],
+  'cy.ht.surge_people': ['一小时内点赞或评论的人数达到', 'People who liked or commented within an hour'], 'cy.ht.surge_people_hint': ['短时间涨得很快；0 = 不看这一条', 'A fast rise; 0: not looked at'],
+  'cy.ht.surge_cold': ['并且其中没下过单的超过', 'and more of them never ordered than'], 'cy.ht.surge_cold_hint': ['下过单的顾客多，涨得快也不算可疑', 'Fast from people who ordered is not doubtful'],
+  'cy.ht.mutual_people': ['和作者互相点赞的人达到', 'People who like each other\'s posts with the writer'], 'cy.ht.mutual_people_hint': ['最近几天作者也给他们的动态点过赞；0 = 不看这一条', 'The writer liked their posts too in the last days; 0: not looked at'],
+  'cy.ht.mutual_share': ['并且占点赞评论人数超过', 'and they are more of those behind the post than'], 'cy.ht.mutual_share_hint': ['朋友之间互相点赞很正常，占比高才提醒', 'Friends like each other\'s posts: only a large part is doubtful'],
+  'cy.ht.bait_words': ['诱导互动的词（“点赞抽奖”“评论送”这类）在“词库”里维护，正文里有这些词的动态也会标“可疑”。', 'Words that ask for likes ("like and win") are kept under "Words": a post with one is marked doubtful too.'],
+  'cy.ht.persons': ['人', 'people'],
+  // by country (§6.5)
+  'cy.ht.by_country': ['按国家', 'By country'],
+  'cy.ht.by_country_hint': ['默认动态不出国，各国都用上面的档位表。某个国家地方小或地方大，可以单独设档位；出的一头和收的一头都打开，热门动态才会出国，出国以后照样按公里数算（到了“全国”档的，对方国家的城市都能看到）。',
+    'Posts stay in their country by default and every country goes by the tiers above. A country may have its own tiers; a hot post crosses a border only where the one lets it out and the other takes it in, and is then read by its km as at home (one at "the whole country", in every city over there).'],
+  'cy.ht.cc_tiers': ['档位', 'Tiers'], 'cy.ht.cc_same': ['用平台的档位表', 'The platform\'s'], 'cy.ht.cc_own': ['单独设', 'Its own'],
+  'cy.ht.cc_out': ['热门动态可以出国', 'Its hot posts are read abroad'], 'cy.ht.cc_in': ['接收别国的热门动态', 'Reads hot posts from abroad'],
+  'cy.ht.cc_none': ['还没有国家开了广场城市', 'No country has a city in the plaza yet'],
+  'cy.ht.cc_cross': ['现在会出国的：{list}', 'Crossing now: {list}'], 'cy.ht.cc_cross_none': ['现在没有哪两个国家互相打开，动态都不出国。', 'No two countries are open to each other: no post leaves its country.'],
+  'cy.ht.cc_pair': ['{from} → {to}', '{from} → {to}'],
+  'cy.ht.cc_tiers_of': ['{name}的档位表', 'Tiers of {name}'],
+  'cy.ht.cc_city': ['单个城市不想接收外地热门，在“广场城市”里关。', 'A single city that should read none from afar is switched off under "Plaza cities".'],
   'cy.ht.fixed2': ['先固定的三个数：降档等 6 小时、发出满 30 天不再跨地区、进“热门”标签页最低热度 20。', 'Fixed for now: a tier lost after 6 hours below it, nothing further after 30 days, at least a heat of 20 for the tab "Hot".'],
   'cy.ht.now': ['现在有 {n} 条动态过了第 1 档', '{n} posts are past the first tier now'],
   'cy.ht.ran': ['上次计算 {t}', 'Last worked out {t}'], 'cy.ht.never': ['还没算过', 'Not worked out yet'],
@@ -156,7 +213,10 @@ extend({
   'cy.ht.d.tiers': ['档位表', 'The tiers'], 'cy.ht.d.topics': ['可以跨地区的内容', 'What may be read further away'], 'cy.ht.d.points': ['{k}的分数', 'Points of {k}'],
   'cy.ht.d.far_max': ['外地热门最多占多少', 'How many from afar'], 'cy.ht.d.hot_tab': ['“热门”标签页', 'The tab "Hot"'], 'cy.ht.d.show_heat': ['卡片上显示热度数字', 'The number on a hot card'],
   'cy.ht.d.hold_reports': ['有举报先不往外扩', 'Reports hold it'], 'cy.ht.d.new_share': ['新顾客比例', 'Share of new customers'], 'cy.ht.d.edit_back': ['改了正文回本城', 'Changed, back home'],
-  'cy.ht.d.gamed_days': ['刷热度后限本城天数', 'Days local after made-up heat'], 'cy.ht.d.yes': ['开', 'on'], 'cy.ht.d.no': ['关', 'off'],
+  'cy.ht.d.gamed_days': ['刷热度后限本城天数', 'Days local after made-up heat'],
+  'cy.ht.d.surge_people': ['一小时内人数', 'People within an hour'], 'cy.ht.d.surge_cold': ['其中没下过单的比例', 'Share who never ordered'],
+  'cy.ht.d.mutual_people': ['互相点赞的人数', 'People who like each other'], 'cy.ht.d.mutual_share': ['互相点赞的比例', 'Share who like each other'],
+  'cy.ht.d.countries': ['{name}的单独设置', 'What {name} sets apart'], 'cy.ht.d.yes': ['开', 'on'], 'cy.ht.d.no': ['关', 'off'],
   'cy.ht.d.fromto': ['{k}：{from} → {to}', '{k}: {from} → {to}'], 'cy.ht.d.changed': ['改了{k}', '{k} changed'],
   'cy.ht.try_btn': ['先试算', 'Try first'], 'cy.ht.save': ['保存', 'Save'], 'cy.ht.saved': ['已保存，5 分钟内生效', 'Saved: in force within 5 minutes'],
   'cy.ht.reset': ['恢复默认', 'Defaults'], 'cy.ht.dirty': ['有没保存的改动', 'Changes not saved'],
@@ -184,14 +244,20 @@ extend({
   // the posts
   'cy.ht.p_intro': ['所有有热度的动态，按热度从高到低，每 5 分钟更新。现在是观察阶段，这里只看不扩。',
     'Every post with a heat, the hottest first, every 5 minutes. Watching for now: nothing here is read further away yet.'],
-  'cy.ht.p_intro_on': ['所有有热度的动态和平台手动处理过的动态，等放行的排最前，其余按热度从高到低，每 5 分钟更新。',
-    'Every post with a heat or in the platform\'s hand: those waiting first, then the hottest, every 5 minutes.'],
-  'cy.ht.f_wait': ['等放行 {n}', 'Waiting {n}'], 'cy.ht.f_far': ['已在外地 {n}', 'Read further {n}'], 'cy.ht.f_manual': ['平台推荐 {n}', 'Pushed {n}'],
+  'cy.ht.p_intro_on': ['所有有热度的动态和平台手动处理过的动态，等放行的排最前，然后是可疑的，其余按热度从高到低，每 5 分钟更新。',
+    'Every post with a heat or in the platform\'s hand: those waiting first, then the doubtful, then the hottest, every 5 minutes.'],
+  'cy.ht.f_wait': ['等放行 {n}', 'Waiting {n}'], 'cy.ht.f_suspect': ['可疑 {n}', 'Doubtful {n}'], 'cy.ht.f_far': ['已在外地 {n}', 'Read further {n}'], 'cy.ht.f_manual': ['平台推荐 {n}', 'Pushed {n}'],
   'cy.ht.f_local': ['限本城 {n}', 'Kept local {n}'], 'cy.ht.f_held': ['不放 {n}', 'Held {n}'],
   'cy.ht.find': ['按编号找动态', 'Find a post by number'], 'cy.ht.find_go': ['打开', 'Open'],
   'cy.ht.h_reach': ['展示范围', 'Read'],
   'cy.ht.r_home': ['只在本城', 'In its city only'], 'cy.ht.r_km': ['多 {km} 公里', '{km} km further'], 'cy.ht.r_all': ['全国', 'The whole country'],
   'cy.ht.r_cities': ['{n} 个外地城市', '{n} cities from afar'], 'cy.ht.r_until': ['到 {t}', 'until {t}'],
+  'cy.ht.s_wait_suspect': ['可疑，等平台看', 'Doubtful: waiting'],
+  'cy.ht.s_flag_surge': ['可疑：短时间涨得快', 'Doubtful: a fast rise'], 'cy.ht.s_flag_mutual': ['可疑：互相点赞', 'Doubtful: likes traded'], 'cy.ht.s_flag_bait': ['可疑：诱导互动', 'Doubtful: asks for likes'],
+  'cy.ht.s_flag_ok': ['可疑提醒，平台已看过', 'Was doubtful; looked at'],
+  'cy.ht.pass_ok': ['没问题', 'Nothing wrong'],
+  'cy.ht.x_flag_hint': ['平台没看之前，这条动态停在现在的范围。点“没问题”就照热度继续；有问题可以“不放”“只在本城”或“认定刷热度”。',
+    'Until the platform has looked, the post goes no further than it is. "Nothing wrong" lets it go by its heat; otherwise hold it, keep it local or find its heat made up.'],
   'cy.ht.s_wait_review': ['等放行', 'Waiting'], 'cy.ht.s_wait_new': ['等放行：新顾客多', 'Waiting: mostly new'], 'cy.ht.s_wait_reports': ['有举报，先不扩', 'Reports: no further'],
   'cy.ht.s_manual': ['平台推荐', 'Pushed'], 'cy.ht.s_local': ['限本城', 'Kept local'], 'cy.ht.s_held': ['不放', 'Held'], 'cy.ht.s_gamed': ['认定刷热度', 'Heat made up'],
   'cy.ht.s_far_off': ['作者关了跨地区', 'Writer says no'],
@@ -222,6 +288,10 @@ extend({
   'cy.ht.l.manual': ['{by} 手动推远', '{by} pushed it further'], 'cy.ht.l.local': ['{by} 限本城：{note}', '{by} kept it local: {note}'],
   'cy.ht.l.auto': ['{by} 改回跟着热度走', '{by} gave it back to its heat'], 'cy.ht.l.gamed': ['{by} 认定刷热度：{note}', '{by} found its heat made up: {note}'],
   'cy.ht.l.expire': ['平台设的期限到了，回到跟着热度走', 'The platform\'s time is over: by its heat again'], 'cy.ht.l.edit': ['作者改了内容，回到本城', 'Changed by its writer: back in its city'],
+  'cy.ht.l.flag': ['标为可疑', 'Marked doubtful'],
+  'cy.ht.l.flag_surge': ['标为可疑：一小时内 {a} 人点赞或评论，其中 {b} 人没下过单', 'Marked doubtful: {a} people liked or commented within an hour, {b} of whom never ordered'],
+  'cy.ht.l.flag_mutual': ['标为可疑：点赞评论的 {b} 人里，{a} 人和作者互相点赞', 'Marked doubtful: of the {b} people behind it, {a} and the writer like each other\'s posts'],
+  'cy.ht.l.flag_bait': ['标为可疑：正文里有诱导互动的词“{word}”', 'Marked doubtful: the text has "{word}", a word that asks for likes'],
   'cy.ht.l.far_off': ['作者关了“热门时让更远的城市看到”，回到本城', 'Its writer switched "let cities further away read it" off: back in its city'],
   'cy.ht.f_all': ['全部 {n}', 'All {n}'], 'cy.ht.f_tier': ['过了第 1 档 {n}', 'Past the first tier {n}'], 'cy.ht.f_country': ['国家', 'Country'], 'cy.ht.f_any': ['所有国家', 'Every country'],
   'cy.ht.h_post': ['动态', 'Post'], 'cy.ht.h_from': ['来自', 'From'], 'cy.ht.h_heat': ['热度', 'Heat'], 'cy.ht.h_tier': ['档位', 'Tier'], 'cy.ht.h_note': ['情况', 'Notes'],

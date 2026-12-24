@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"math"
 	"slices"
 	"time"
@@ -60,6 +61,16 @@ type HeatTier struct {
 	Gate string `json:"gate"` // auto, review
 }
 
+// HeatCountry is what a country sets apart from the rest (§6.5): its own
+// table of tiers (none: the platform's), whether its hot posts are read in
+// other countries (Out) and whether its cities read those of others (In).
+// A post crosses a border only where the one lets it out and the other in.
+type HeatCountry struct {
+	Tiers []HeatTier `json:"tiers,omitempty"`
+	Out   bool       `json:"out,omitempty"`
+	In    bool       `json:"in,omitempty"`
+}
+
 // HeatRules are the platform's numbers of the heat (§9.1).
 type HeatRules struct {
 	// Mode: off (nothing is worked out), watch (the heat is worked out and
@@ -93,6 +104,48 @@ type HeatRules struct {
 	// GamedDays: once the platform found a post's heat made up, what its
 	// writer posts stays in their city for this long
 	GamedDays int `json:"gamed_days"`
+	// Countries: what a country sets apart, by its code (§6.5)
+	Countries map[string]HeatCountry `json:"countries"`
+	// SurgePeople, SurgeCold: a post this many people liked or commented
+	// within an hour, more than SurgeCold in a hundred of whom never
+	// finished an order, looks made up: the platform looks before it goes
+	// further (§10); 0 people: never
+	SurgePeople int `json:"surge_people"`
+	SurgeCold   int `json:"surge_cold"`
+	// MutualPeople, MutualShare: so does a post behind which this many
+	// people stand whose own posts its writer liked or commented back, when
+	// they are more than MutualShare in a hundred of those who liked or
+	// commented; 0 people: never
+	MutualPeople int `json:"mutual_people"`
+	MutualShare  int `json:"mutual_share"`
+}
+
+// in is the rules as they are for a country's posts: with its own table
+// of tiers where it has one.
+func (r HeatRules) in(country string) HeatRules {
+	if c, ok := r.Countries[country]; ok && len(c.Tiers) > 0 {
+		r.Tiers = c.Tiers
+	}
+	return r
+}
+
+// crosses says whether a hot post of one country is read in the cities of
+// another (§6.5): not unless the one lets its posts out and the other in.
+func (r HeatRules) crosses(from, to string) bool {
+	return from == to || (from != "" && to != "" && r.Countries[from].Out && r.Countries[to].In)
+}
+
+// sources are the countries whose hot posts a country's cities read: its
+// own, and those the borders are open with.
+func (r HeatRules) sources(to string) []string {
+	out := []string{to}
+	for cc := range r.Countries {
+		if cc != to && r.crosses(cc, to) {
+			out = append(out, cc)
+		}
+	}
+	slices.Sort(out[1:])
+	return out
 }
 
 func defaultHeatRules() HeatRules {
@@ -104,6 +157,8 @@ func defaultHeatRules() HeatRules {
 		Topics: []string{"show", "new", "deal", "store"},
 		FarMax: 2, HotTab: true, ShowHeat: true,
 		HoldReports: true, NewShare: 60, EditBack: true, GamedDays: 30,
+		Countries:   map[string]HeatCountry{},
+		SurgePeople: 20, SurgeCold: 70, MutualPeople: 5, MutualShare: 50,
 	}
 }
 
@@ -130,27 +185,8 @@ func (r HeatRules) check() error {
 	if math.IsNaN(r.NewFactor) || r.NewFactor < 0 || r.NewFactor > 1 {
 		return ErrValidation("a new customer counts as 0 to 1 person")
 	}
-	if len(r.Tiers) > heatTiersMax {
-		return ErrValidation(fmt.Sprintf("at most %d tiers", heatTiersMax))
-	}
-	for i, t := range r.Tiers {
-		if t.Heat < 1 || t.Heat > 1000000 {
-			return ErrValidation("a tier starts at a heat of 1 to 1000000")
-		}
-		if t.Gate != "auto" && t.Gate != "review" {
-			return ErrValidation("a tier goes out by itself or after the platform looked")
-		}
-		if t.All != (t.Km == 0) || t.Km < 0 || t.Km > 5000 {
-			return ErrValidation("a tier reaches 1 to 5000 km, or the whole country")
-		}
-		if i == 0 {
-			continue
-		}
-		last := r.Tiers[i-1]
-		// each tier asks for more and reaches further than the one before
-		if t.Heat <= last.Heat || last.All || (!t.All && t.Km <= last.Km) {
-			return ErrValidation("each tier needs a higher heat and reaches further than the one before")
-		}
+	if err := checkHeatTiers(r.Tiers); err != nil {
+		return err
 	}
 	seen := map[string]bool{}
 	for _, t := range r.Topics {
@@ -167,6 +203,50 @@ func (r HeatRules) check() error {
 	}
 	if r.GamedDays < 1 || r.GamedDays > 365 {
 		return ErrValidation("a writer whose heat was made up stays in their city 1 to 365 days")
+	}
+	if len(r.Countries) > 100 {
+		return ErrValidation("too many countries")
+	}
+	for cc, c := range r.Countries {
+		if !countryCodeRe.MatchString(cc) {
+			return ErrValidation("unknown country")
+		}
+		if err := checkHeatTiers(c.Tiers); err != nil {
+			return err
+		}
+	}
+	if r.SurgePeople < 0 || r.SurgePeople > 100000 || r.MutualPeople < 0 || r.MutualPeople > 100000 {
+		return ErrValidation("the people a post is looked at from are 0 to 100000")
+	}
+	if r.SurgeCold < 0 || r.SurgeCold > 100 || r.MutualShare < 0 || r.MutualShare > 100 {
+		return ErrValidation("a part is 0 to 100 in a hundred")
+	}
+	return nil
+}
+
+// checkHeatTiers says whether a table of tiers can be saved (§6.1).
+func checkHeatTiers(tiers []HeatTier) error {
+	if len(tiers) > heatTiersMax {
+		return ErrValidation(fmt.Sprintf("at most %d tiers", heatTiersMax))
+	}
+	for i, t := range tiers {
+		if t.Heat < 1 || t.Heat > 1000000 {
+			return ErrValidation("a tier starts at a heat of 1 to 1000000")
+		}
+		if t.Gate != "auto" && t.Gate != "review" {
+			return ErrValidation("a tier goes out by itself or after the platform looked")
+		}
+		if t.All != (t.Km == 0) || t.Km < 0 || t.Km > 5000 {
+			return ErrValidation("a tier reaches 1 to 5000 km, or the whole country")
+		}
+		if i == 0 {
+			continue
+		}
+		last := tiers[i-1]
+		// each tier asks for more and reaches further than the one before
+		if t.Heat <= last.Heat || last.All || (!t.All && t.Km <= last.Km) {
+			return ErrValidation("each tier needs a higher heat and reaches further than the one before")
+		}
 	}
 	return nil
 }
@@ -226,6 +306,9 @@ func readHeatRules(ctx context.Context, q Querier) (HeatRules, error) {
 	}
 	// saved numbers over the defaults: a kind added later keeps its points
 	_ = json.Unmarshal(raw, &r)
+	if r.Countries == nil {
+		r.Countries = map[string]HeatCountry{}
+	}
 	return r, nil
 }
 
@@ -260,6 +343,20 @@ func heatDiff(old, r HeatRules) []HeatDiff {
 	add("new_share", old.NewShare, r.NewShare)
 	add("edit_back", old.EditBack, r.EditBack)
 	add("gamed_days", old.GamedDays, r.GamedDays)
+	ccs := map[string]bool{}
+	for cc := range old.Countries {
+		ccs[cc] = true
+	}
+	for cc := range r.Countries {
+		ccs[cc] = true
+	}
+	for _, cc := range slices.Sorted(maps.Keys(ccs)) {
+		add("countries."+cc, old.Countries[cc], r.Countries[cc])
+	}
+	add("surge_people", old.SurgePeople, r.SurgePeople)
+	add("surge_cold", old.SurgeCold, r.SurgeCold)
+	add("mutual_people", old.MutualPeople, r.MutualPeople)
+	add("mutual_share", old.MutualShare, r.MutualShare)
 	return out
 }
 
@@ -278,6 +375,8 @@ type HeatRulesPage struct {
 	// Hot: posts past the first tier now; RanAt: when the heat was last worked out
 	Hot   int        `json:"hot"`
 	RanAt *time.Time `json:"ran_at,omitempty"`
+	// Countries: those with a city in the plaza, for what each sets apart (§6.5)
+	Countries []string `json:"countries"`
 }
 
 // heatLiveSQL is a post (p) that has a heat: out in the plaza, for everyone,
@@ -291,11 +390,20 @@ func (a *App) HeatRulesOf(ctx context.Context) (*HeatRulesPage, error) {
 	if err != nil {
 		return nil, err
 	}
-	out := &HeatRulesPage{Rules: r, Defaults: defaultHeatRules(), Log: []HeatChange{}}
+	out := &HeatRulesPage{Rules: r, Defaults: defaultHeatRules(), Log: []HeatChange{}, Countries: []string{}}
 	if err := a.DB.QueryRow(ctx, `SELECT (SELECT count(*) FROM posts p WHERE p.heat_tier > 0 AND `+heatLiveSQL+`),
-		(SELECT last_ok_at FROM worker_tasks WHERE task = 'post_heat')`).Scan(&out.Hot, &out.RanAt); err != nil {
+		(SELECT last_ok_at FROM worker_tasks WHERE task = 'post_heat'),
+		(SELECT coalesce(array_agg(DISTINCT z.country_code ORDER BY z.country_code), '{}') FROM plazas z)`).
+		Scan(&out.Hot, &out.RanAt, &out.Countries); err != nil {
 		return nil, err
 	}
+	// a country that sets something apart and has no city left is still listed
+	for cc := range r.Countries {
+		if !slices.Contains(out.Countries, cc) {
+			out.Countries = append(out.Countries, cc)
+		}
+	}
+	slices.Sort(out.Countries)
 	err = rowsEach(ctx, a.DB, `SELECT l.created_at, u.username, l.detail->'changes' FROM admin_audit_logs l JOIN users u ON u.id = l.admin_id
 		WHERE l.action = 'community.heat_rules' ORDER BY l.id DESC LIMIT 10`, nil, func(rows pgx.Rows) error {
 		var c HeatChange
@@ -324,6 +432,14 @@ func (a *App) SaveHeatRules(ctx context.Context, actor AdminActor, r HeatRules) 
 	if r.Topics == nil {
 		r.Topics = []string{}
 	}
+	// a country that sets nothing apart is not kept
+	kept := map[string]HeatCountry{}
+	for cc, c := range r.Countries {
+		if len(c.Tiers) > 0 || c.Out || c.In {
+			kept[cc] = c
+		}
+	}
+	r.Countries = kept
 	err := a.inTx(ctx, func(tx pgx.Tx) error {
 		if err := lockCommunity(ctx, tx); err != nil {
 			return err
@@ -462,6 +578,12 @@ type HeatPostRow struct {
 	Wait string `json:"wait,omitempty"`
 	// Gamed: its heat was found made up
 	Gamed bool `json:"gamed,omitempty"`
+	// Flag: why it looks made up, as the worker found it: surge (many
+	// people within an hour, most of whom never ordered), mutual (people
+	// its writer liked back), bait (words that ask for likes); FlagOK: the
+	// platform looked at it since
+	Flag   string `json:"flag,omitempty"`
+	FlagOK bool   `json:"flag_ok,omitempty"`
 }
 
 // HeatPostList is a page of them.
@@ -474,19 +596,22 @@ type HeatPostList struct {
 	Tiered int `json:"tiered"`
 	// Waiting: those waiting for the platform; Far: read past their city
 	// now; Hand, Local, Held: pushed, kept in their city, held by the platform
-	Waiting   int        `json:"waiting"`
-	Far       int        `json:"far"`
-	Hand      int        `json:"hand"`
-	Local     int        `json:"local"`
-	Held      int        `json:"held"`
+	Waiting int `json:"waiting"`
+	Far     int `json:"far"`
+	Hand    int `json:"hand"`
+	Local   int `json:"local"`
+	Held    int `json:"held"`
+	// Suspect: those that look made up and the platform has not looked at
+	Suspect   int        `json:"suspect"`
 	Rules     HeatRules  `json:"rules"`
 	Countries []string   `json:"countries"`
 	RanAt     *time.Time `json:"ran_at,omitempty"`
 }
 
 // HeatPostQuery picks the posts: of a country, past a tier, in a state
-// (wait: waiting for the platform; far: read past their city by their heat;
-// manual, local, held: by the platform's hand).
+// (wait: waiting for the platform; suspect: looking made up, not looked at
+// yet; far: read past their city by their heat; manual, local, held: by
+// the platform's hand).
 type HeatPostQuery struct {
 	Country string
 	Tier    int
@@ -496,18 +621,20 @@ type HeatPostQuery struct {
 
 // heatStates are the states "热门动态" can be asked for, as SQL over a post p.
 var heatStates = map[string]string{
-	"":       `true`,
-	"wait":   `p.reach_wait IN ('review', 'new')`,
-	"far":    `p.reach_km > 0 AND p.reach_mode <> 'manual'`,
-	"manual": `p.reach_mode = 'manual'`,
-	"local":  `p.reach_mode = 'local'`,
-	"held":   `p.reach_mode = 'held'`,
+	"":        `true`,
+	"wait":    `p.reach_wait IN ('review', 'new', 'suspect')`,
+	"suspect": `p.heat_flag <> '' AND NOT p.heat_flag_ok AND p.heat_gamed_at IS NULL`,
+	"far":     `p.reach_km > 0 AND p.reach_mode <> 'manual'`,
+	"manual":  `p.reach_mode = 'manual'`,
+	"local":   `p.reach_mode = 'local'`,
+	"held":    `p.reach_mode = 'held'`,
 }
 
 const heatPostCols = `p.id, left(p.body, 120), coalesce(CASE WHEN p.media->0->>'t' = 'image' THEN p.media->0->>'url' ELSE p.media->0->>'poster' END, ''), p.author,
 	coalesce(p.brand_id, 0), coalesce(p.customer_id, 0), coalesce(z.name, ''), coalesce(z.country_code, ''),
 	CASE WHEN p.author = 'brand' THEN 'store' ELSE p.topic END, p.publish_at, p.heat, p.heat_tier,
-	p.reach_km, p.reach_mode, p.reach_until, p.reach_wait, p.heat_gamed_at IS NOT NULL, coalesce(p.plaza_id, 0), p.lat, p.lng`
+	p.reach_km, p.reach_mode, p.reach_until, p.reach_wait, p.heat_gamed_at IS NOT NULL, coalesce(p.plaza_id, 0), p.lat, p.lng,
+	p.heat_flag, p.heat_flag_ok`
 
 type heatPostRow struct {
 	HeatPostRow
@@ -520,7 +647,7 @@ func scanHeatPost(r pgx.CollectableRow) (*heatPostRow, error) {
 	var author string
 	var lat, lng *float64
 	err := r.Scan(&p.ID, &p.Body, &p.Thumb, &author, &p.brandID, &p.customerID, &p.City, &p.Country, &p.Topic, &p.At, &p.Heat, &p.Tier,
-		&p.ReachKm, &p.Mode, &p.Until, &p.Wait, &p.Gamed, &p.plazaID, &lat, &lng)
+		&p.ReachKm, &p.Mode, &p.Until, &p.Wait, &p.Gamed, &p.plazaID, &lat, &lng, &p.Flag, &p.FlagOK)
 	p.Store = author == "brand"
 	if lat != nil && lng != nil {
 		p.at = &LatLng{*lat, *lng}
@@ -565,10 +692,10 @@ func (a *App) dressHeatPosts(ctx context.Context, rules HeatRules, ps []*heatPos
 	nowOf := map[int64]*heatCounts{}
 	for _, p := range ps {
 		// how far it is read, by the tier that is, and in how many cities
-		p.ReachAll, p.ReachTier = p.ReachKm >= heatAllKm, rules.tierOfKm(p.ReachKm)
+		p.ReachAll, p.ReachTier = p.ReachKm >= heatAllKm, rules.in(p.Country).tierOfKm(p.ReachKm)
 		if p.ReachKm > 0 {
 			if book == nil {
-				if book, err = a.cityBook(ctx, cr); err != nil {
+				if book, err = a.cityBook(ctx, cr, rules); err != nil {
 					return nil, err
 				}
 			}
@@ -608,9 +735,10 @@ func (a *App) HeatPosts(ctx context.Context, q HeatPostQuery) (*HeatPostList, er
 	if err := a.DB.QueryRow(ctx, `SELECT count(*) FILTER (WHERE p.heat_tier >= $2 AND `+state+`), count(*), count(*) FILTER (WHERE p.heat_tier >= 1),
 			count(*) FILTER (WHERE `+heatStates["wait"]+`), count(*) FILTER (WHERE `+heatStates["far"]+`), count(*) FILTER (WHERE `+heatStates["manual"]+`),
 			count(*) FILTER (WHERE `+heatStates["local"]+`), count(*) FILTER (WHERE `+heatStates["held"]+`),
+			count(*) FILTER (WHERE `+heatStates["suspect"]+`),
 			(SELECT last_ok_at FROM worker_tasks WHERE task = 'post_heat')
 		FROM posts p LEFT JOIN plazas z ON z.id = p.plaza_id WHERE `+where, q.Country, q.Tier).
-		Scan(&out.Total, &out.All, &out.Tiered, &out.Waiting, &out.Far, &out.Hand, &out.Local, &out.Held, &out.RanAt); err != nil {
+		Scan(&out.Total, &out.All, &out.Tiered, &out.Waiting, &out.Far, &out.Hand, &out.Local, &out.Held, &out.Suspect, &out.RanAt); err != nil {
 		return nil, err
 	}
 	if err := rowsEach(ctx, a.DB, `SELECT DISTINCT z.country_code FROM posts p JOIN plazas z ON z.id = p.plaza_id
@@ -627,7 +755,7 @@ func (a *App) HeatPosts(ctx context.Context, q HeatPostQuery) (*HeatPostList, er
 	limit, offset := q.limitOffset()
 	rows, err := a.DB.Query(ctx, `SELECT `+heatPostCols+` FROM posts p LEFT JOIN plazas z ON z.id = p.plaza_id
 		WHERE `+where+` AND p.heat_tier >= $2 AND `+state+`
-		ORDER BY (p.reach_wait IN ('review', 'new')) DESC, p.heat DESC, p.id DESC LIMIT $3 OFFSET $4`, q.Country, q.Tier, limit, offset)
+		ORDER BY (`+heatStates["wait"]+`) DESC, (`+heatStates["suspect"]+`) DESC, p.heat DESC, p.id DESC LIMIT $3 OFFSET $4`, q.Country, q.Tier, limit, offset)
 	if err != nil {
 		return nil, err
 	}

@@ -253,7 +253,15 @@ func ensureStoreCode(ctx context.Context, tx pgx.Tx, b *Branch) (string, error) 
 	if len(base) < 2 {
 		base = "S" + base
 	}
-	for _, c := range []string{base, fmt.Sprintf("%s%d", base, b.ID)} {
+	// the link's first letters, else those and the id. Another store or brand
+	// can hold both (a store that signed up by itself has "S" and its store
+	// number, which can spell the same as "S10" and the id 674), so a letter
+	// and the id follow, down the alphabet: the order is not refused for it
+	cands := []string{base, fmt.Sprintf("%s%d", base, b.ID)}
+	for c := 'A'; c <= 'Z'; c++ {
+		cands = append(cands, fmt.Sprintf("%c%d", c, b.ID))
+	}
+	for _, c := range cands {
 		tag, err := tx.Exec(ctx, `UPDATE branches SET store_code=$2 WHERE id=$1 AND NOT EXISTS
 			(SELECT 1 FROM branches o WHERE o.store_code=$2 AND o.id<>$1)
 			AND NOT EXISTS (SELECT 1 FROM brands br WHERE br.code=$2 AND br.branch_id<>$1)

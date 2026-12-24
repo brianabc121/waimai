@@ -4,7 +4,7 @@
 // person, brand and words, and the order on the right. The brand is a filter
 // like the goods orders' (docs/MULTI_BRAND_DESIGN.md §12), not a permission.
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { useRoute, useRouter } from 'vue-router'
+import { isNavigationFailure, NavigationFailureType, onBeforeRouteLeave, useRoute, useRouter, type LocationQueryRaw } from 'vue-router'
 import { get } from '../../api'
 import { money, t } from '../../i18n'
 import { brandsHere, multiBrand, useBrandPick } from '../../brands'
@@ -41,8 +41,16 @@ onBeforeUnmount(() => clearInterval(timer))
 let typing = 0
 watch([status, staffId], load)
 watch(q, () => { clearTimeout(typing); typing = window.setTimeout(load, 300) })
-watch(day, d => { void router.replace({ query: { ...route.query, day: d } }); void load() })
-watch(picked, id => { void router.replace({ query: { ...route.query, o: id || undefined } }) })
+// Once another page is asked for, the address is no longer this page's to
+// write: the day that comes with the first answer used to start a navigation
+// of its own, which called off a click on the menu made while that answer was
+// on its way, and the page stayed where it was (e2e/venues.cjs timed out so).
+let leaving = false
+onBeforeRouteLeave(() => { leaving = true })
+onBeforeUnmount(router.afterEach((_to, _from, failure) => { if (isNavigationFailure(failure, NavigationFailureType.aborted)) leaving = false }))
+const keep = (query: LocationQueryRaw) => { if (!leaving) void router.replace({ query }) }
+watch(day, d => { keep({ ...route.query, day: d }); void load() })
+watch(picked, id => { keep({ ...route.query, o: id || undefined }) })
 
 const TILES = ['pending', 'booked', 'arrived', 'in_service', 'to_pay', 'done', 'closed']
 const count = (s: string) => s === 'closed' ? (data.value?.counts.cancelled ?? 0) + (data.value?.counts.no_show ?? 0) : data.value?.counts[s] ?? 0
