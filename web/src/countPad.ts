@@ -13,3 +13,27 @@ export function press(text: string, key: PadKey): string {
   return text + key
 }
 export const hasOp = (text: string) => /[+×x*−-]/.test(text.replace(/^-/, ''))
+
+// inOrder: the keypad's presses one after another, each when the one before
+// is done; with nothing before it a press goes in at once (a digit lands in
+// the box before the next tap). 下一个 and 没有了 send the row in hand and
+// then move to the next one, which on a slow line takes a while: the keys
+// pressed meanwhile went into the row being left, its number grew by them
+// and the next row missed them, with nothing said (2026-12-24). Held here,
+// they go in their order into the row moved to. A press that fails does not
+// stop the ones after it.
+export function inOrder<K>(run: (k: K) => unknown): (k: K) => Promise<void> {
+  const held: K[] = []
+  let going: Promise<void> | null = null
+  return (k: K) => {
+    held.push(k)
+    going ??= (async () => {
+      try {
+        while (held.length) {
+          try { await run(held.shift()!) } catch (e) { console.error(e) }
+        }
+      } finally { going = null }
+    })()
+    return going
+  }
+}

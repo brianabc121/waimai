@@ -6,7 +6,8 @@
 // places: hers is 吧台; on the keypad 杯盖 is 3×3 packs and 93 loose
 // (993), 果糖 none left (0), 红茶叶 500; 吧台 counted, back to the places.
 // 干货架: 我来盘这里, its second line put first for this count only, both
-// counted. The owner, at the counter on the computer's cards, puts 冷藏柜's
+// counted on a slow line, the keys pressed at once after 下一个 going into
+// the next line. The owner, at the counter on the computer's cards, puts 冷藏柜's
 // second line first and keeps it for the sheet. 阿明 counts 冷藏柜 on his phone and
 // hands it in: nothing left, no question.
 // Usage: BASE_URL=http://localhost:8080 node e2e/stock_countsplit.cjs   (needs seed data)
@@ -183,21 +184,25 @@ expect((await names(run)).join(','), [shelfWas[1], shelfWas[0]].join(','), 'the 
 await shot(hong, 'kcr04-reorder')
 await run.locator(tid('count-reorder')).click()
 await run.locator(`${tid('count-note')}:has-text("只改了这一次")`).waitFor()
+// a slow line: each line written answers 1.5 s late. 下一个 moves on once the
+// line in hand is taken; the keys pressed right after it wait and go into
+// the next line, not into the one on its way (they went into 杯子 before:
+// "2000+" there and 生珍珠 left with 500, 2026-12-24)
+let slow = 0
+await hong.route('**/stock/counts/*/lines/*', async (r) => { slow++; await new Promise(s => setTimeout(s, 1500)); await r.continue() })
 await line('杯子').locator('input').first().click()
 await keys('120')
 await run.locator(tid('count-next')).click()
-// 下一个 moves on once the line in hand was taken by the server: until then the
-// pad still writes into that line, so wait for the next one to be in hand
-// (a slow answer put "2000+" into 杯子 and left 生珍珠 with 500)
-await hong.waitForFunction((s) => document.activeElement?.closest('[data-line]')?.getAttribute('data-stock') === s, `生珍珠 ${tag}`)
-  .catch(() => { throw new Error('下一个: 生珍珠') })
 await keys('2000+500')
 await run.locator(tid('count-next')).click()
 await card('干货架').and(run.locator('[data-state=done]')).waitFor()
+await hong.unroute('**/stock/counts/*/lines/*')
+ok(slow >= 2, 'both lines went through the slow line: ' + slow)
 count = must(await api(hong, 'GET', `/work/branches/${bid}/stock/counts/${count.id}`), 'the count')
 const shelf = count.places.find(p => p.name === '干货架')
 ok(shelf.by_id === staff['小红'] && shelf.counted === 2, '干货架 taken by 小红 and counted: ' + JSON.stringify(shelf))
-expect(lineQty('生珍珠'), 2500 * M, '生珍珠 2000+500 = 2500 g')
+expect(lineQty('生珍珠'), 2500 * M, '生珍珠 2000+500 = 2500 g, pressed at once after 下一个 on a slow line')
+expect(lineQty('杯子'), 120 * M, '杯子 120: nothing pressed after 下一个 went into it')
 const order = count.lines.map(l => l.stock_item_id)
 ok(order.indexOf(idOf(shelfWas[1])) < order.indexOf(idOf(shelfWas[0])), 'the count has the moved line first')
 route = must(await api(owner, 'GET', `${base}/stock/count-sheets/${sheet.id}/route`), 'the route').places
@@ -241,10 +246,8 @@ await mcard.click()
 const mpad = mrun.locator(tid('count-pad'))
 await mrun.locator(`[data-stock="熟珍珠 ${tag}"] input`).first().click()
 for (const k of '800') await mpad.locator(`[data-key="${k}"]`).click()
+// the next key pressed at once after 下一个 (it waits for 下一个, whatever the line)
 await mrun.locator(tid('count-next')).click()
-// as above: the next line in hand before the pad is pressed again
-await ming.waitForFunction((s) => document.activeElement?.closest('[data-line]')?.getAttribute('data-stock') === s, `鲜奶 ${tag}`)
-  .catch(() => { throw new Error('下一个: 鲜奶') })
 for (const k of '9') await mpad.locator(`[data-key="${k}"]`).click()
 await mrun.locator(tid('count-next')).click()
 await mrun.locator(`${tid('count-place')}[data-place="冷藏柜"][data-state=done]`).waitFor()
@@ -254,6 +257,7 @@ await ming.locator(`${tid('work-stock-notice')}:has-text("已交上")`).waitFor(
 count = must(await api(owner, 'GET', `${base}/stock/counts/${count.id}`), 'the count')
 expect(count.status, 'submitted', 'handed in')
 expect(lineQty('鲜奶'), 9000 * M, '鲜奶 9 盒')
+expect(lineQty('熟珍珠'), 800 * M, '熟珍珠 800 g: the 9 pressed after 下一个 went into 鲜奶')
 ok(count.lines.filter(l => l.qty != null).length === 7, 'all seven counted')
 step('阿明 counted 冷藏柜 (熟珍珠 800, 鲜奶 9 盒) and handed it in: all counted, no question')
 

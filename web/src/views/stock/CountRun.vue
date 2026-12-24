@@ -23,7 +23,7 @@ import StockGrid from './StockGrid.vue'
 import StockPage, { type Watch } from './StockPage.vue'
 import '../../stockGridMore'
 import { calcQty } from '../../gridCalc'
-import { PAD, hasOp, press, type PadKey } from '../../stockCount'
+import { PAD, hasOp, inOrder, press, type PadKey } from '../../stockCount'
 import { agoOf, countRows, hintText, inTime, inTurn, LATE, lostNet, otherPlaces, parseKey, rowRefused, scanRow, walkRows, type CountRow } from '../../stockCountLive'
 
 // a row: a line, or one place of a line kept in several (keyed "item:place")
@@ -201,18 +201,26 @@ async function key(k: PadKey) {
   if (k === 'none') {
     boxes[l.key] = { 0: '0' }
     calcNote[l.key] = t('kc.cr.calc_none')
-    await save(l)
-    await next()
+    await goOn()
     return
   }
   const b = (boxes[l.key] ??= {})
   b[act.value.unit] = press(String(b[act.value.unit] ?? ''), k)
 }
-async function padNext() {
+// 下一个 and 没有了: the row in hand sent, then on to the next row. It waits
+// so long and no longer: a row whose answer has not come by then is kept on
+// the phone, as with no network, and goes when the line is back. A box
+// tapped meanwhile is where the person went: no moving on from it.
+async function goOn() {
   const l = act.value ? lineOf(act.value.key) : null
-  if (l) await save(l)
+  if (l && await inTime(save(l), HAND_WAIT) === LATE) keepOnPhone(l.key)
+  if (l && act.value?.key !== l.key) return
   await next()
 }
+// the keypad's presses go one after another (countPad.ts inOrder): a digit
+// pressed right after 下一个 waits for it, and goes into the row moved to,
+// not into the one being sent (2026-12-24)
+const tap = inOrder((k: PadKey | 'next') => k === 'next' ? goOn() : key(k))
 const keyText = (k: PadKey) => k === 'none' ? t('kc.cr.none') : k === 'back' ? '⌫' : k
 
 const offline = lostNet
@@ -292,6 +300,11 @@ async function inHand(): Promise<boolean> {
   })()
   const got = await inTime(sent, HAND_WAIT)
   if (got !== LATE) return got
+  return keepOnPhone(key)
+}
+// a row whose write is still on its way after HAND_WAIT: what is in its boxes
+// kept on the phone (the write on its way takes it off when it gets there)
+function keepOnPhone(key: string): boolean {
   const l = lineOf(key)
   if (l && editable(l)) {
     if (!workOut(l)) return false
@@ -612,13 +625,13 @@ const alsoText = (l: Row) => t('kc.lv.also', { list: otherPlaces(l).map(p => p.q
       <!-- the keypad (Q9): a key keeps the box in hand -->
       <div v-if="pad && !(split && view === null)" class="pad" data-testid="count-pad">
         <button v-for="k in PAD" :key="k" type="button" class="pk" :class="{ op: '+×−'.includes(k) && k.length === 1, none: k === 'none' }" :data-key="k"
-          :aria-label="k === 'back' ? t('kc.cr.back') : undefined" @mousedown.prevent @click="key(k)">{{ keyText(k) }}</button>
+          :aria-label="k === 'back' ? t('kc.cr.back') : undefined" @mousedown.prevent @click="tap(k)">{{ keyText(k) }}</button>
       </div>
       <div v-if="counting" class="sheet-foot row foot">
         <input v-model="code" class="scan" :placeholder="'⌗ ' + t('kc.rc.scan')" :aria-label="t('kc.rc.scan')" data-testid="count-scan"
           @keydown.enter.prevent="scan" />
         <button v-if="done < mine.length && !(split && view === null)" class="btn" :class="{ primary: pad, grow: pad }" data-testid="count-next"
-          @mousedown.prevent @click="pad ? padNext() : next()">{{ t('kc.ct.r.next') }}</button>
+          @mousedown.prevent @click="pad ? tap('next') : next()">{{ t('kc.ct.r.next') }}</button>
         <button class="btn" :class="{ primary: !pad }" :disabled="busy || !done" data-testid="count-submit" @click="submit">
           {{ split && placesLeft ? t('kc.cr.submit_left', { n: placesLeft }) : t('kc.ct.r.submit') }}</button>
       </div>
