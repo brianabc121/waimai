@@ -9,7 +9,8 @@ import (
 )
 
 // The heat of posts in the plaza (docs/PLAZA_HEAT_DESIGN.md): the
-// platform's rules, their "试算" and the posts with a heat; the writer's own.
+// platform's rules, their "试算", the posts with a heat and what the
+// platform does to how far one is read; the writer's own.
 func (s *Server) heatRoutes(api, admin *gin.RouterGroup) {
 	api.GET("/customer/community/heat", s.myHeat)
 
@@ -19,6 +20,7 @@ func (s *Server) heatRoutes(api, admin *gin.RouterGroup) {
 	admin.POST("/community/heat/run", s.runHeat)
 	admin.GET("/community/heat/posts", s.heatPosts)
 	admin.GET("/community/heat/posts/:id", s.heatPost)
+	admin.POST("/community/heat/posts/:id/reach", s.setPostReach)
 }
 
 func (s *Server) myHeat(c *gin.Context) {
@@ -62,13 +64,29 @@ func (s *Server) runHeat(c *gin.Context) {
 
 func (s *Server) heatPosts(c *gin.Context) {
 	out, err := s.App.HeatPosts(c, app.HeatPostQuery{Country: strings.ToUpper(strings.TrimSpace(c.Query("country"))),
-		Tier: int(queryInt(c, "tier")), Page: queryPage(c)})
+		Tier: int(queryInt(c, "tier")), State: c.Query("state"), Page: queryPage(c)})
 	reply(c, out, err)
 }
 
 func (s *Server) heatPost(c *gin.Context) {
 	id, ok := idParam(c, "id")
 	if !ok {
+		return
+	}
+	out, err := s.App.HeatPostOf(c, id)
+	reply(c, out, err)
+}
+
+// setPostReach is the platform's hand on how far one post is read (§9.3):
+// 放行, 不放, 跟着热度走, 只在本城, 推远, 认定刷热度.
+func (s *Server) setPostReach(c *gin.Context) {
+	id, ok := idParam(c, "id")
+	var in app.ReachIn
+	if !ok || !bind(c, &in) {
+		return
+	}
+	if err := s.App.SetPostReach(c, adminActor(c), id, in); err != nil {
+		reply(c, nil, err)
 		return
 	}
 	out, err := s.App.HeatPostOf(c, id)

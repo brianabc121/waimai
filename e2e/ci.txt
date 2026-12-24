@@ -85,7 +85,7 @@ openhiring.cjs  Jobs for every industry: sign up only to hire, a one-off job, th
 personhiring.cjs  Jobs posted by people: post, the door kept, apply, meet, hire, stop
 plaza.cjs  The plaza nearby
 plazapc.cjs  The plaza on a computer: left column, posts over the list, the way back
-plaza-heat.cjs  热度和跨地区, the heat of posts: a post two new customers like, comment and pass on (one with 复制链接) is 6 by hand; the platform lowers the first tier on the page, 试算 lists the post before saving, 现在重算 and 热门动态 has it in tier 1 taken apart kind by kind; the writer reads 热度 6 in 社区记录, the store's list shows its own post's heat; switched off, nobody is shown one
+plaza-heat.cjs  热度和跨地区, the heat of posts: a post two new customers like, comment and pass on (one with 复制链接) is 6 by hand; the platform lowers the first tier on the page, 试算 lists the post before saving, 现在重算 and 热门动态 has it in tier 1 taken apart kind by kind; the writer reads 热度 6 in 社区记录, the store's list shows its own post's heat; then a second city 150 km away and 打开: the post waits (new customers behind it), 放行 and a reader there sees 热门 23 · 来自 Makati, the tab 热门 and the line on the post's page; the writer's switch takes it back and gives it out; 手动推远 on the store's post reads 平台推荐 with the city's numbers in the store's list; 只在本城 with a reason the writer reads and may appeal; switched off, nobody is shown one
 market.cjs  Second-hand: list, find, chat, meet, sold
 groups.cjs  Customer groups
 group-perks.cjs  Group perks, the calendar and the numbers

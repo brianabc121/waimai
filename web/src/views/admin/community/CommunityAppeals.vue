@@ -36,7 +36,7 @@ const who = (a: ModAction) => a.branch_id && !a.customer_id ? t('cy.who_store', 
     <div v-for="a in list" :key="a.id" class="card ap" data-testid="cya-appeal" :data-id="a.id">
       <div class="row between"><b>{{ who(a) }}</b><small class="muted">{{ fmtDateTime(a.appeal_at ?? a.at) }}</small></div>
       <div class="small">
-        <span class="tag">{{ t('cy.a.' + a.kind) }}</span> {{ t('cy.ai_rule', { rule: a.rule }) }} · {{ fmtDateTime(a.at) }} · {{ t('cy.ap.by', { who: a.by || '—' }) }}
+        <span class="tag">{{ t('cy.a.' + a.kind) }}</span> {{ a.rule ? t('cy.ai_rule', { rule: a.rule }) : t('cy.ai_why', { why: a.note ?? '' }) }} · {{ fmtDateTime(a.at) }} · {{ t('cy.ap.by', { who: a.by || '—' }) }}
       </div>
       <div v-if="a.excerpt" class="ex">“{{ a.excerpt }}”</div>
       <div class="why"><b class="small">{{ t('cy.ap.text') }}</b><div>{{ a.appeal_text }}</div></div>
