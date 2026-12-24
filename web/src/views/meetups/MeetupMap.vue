@@ -22,7 +22,13 @@ const sel = ref<MeetupCard[] | null>(null)
 const pinned = computed(() => props.list.filter(m => m.pin))
 const points = computed(() => pinned.value.filter(m => !m.pin!.area_m))
 const areas = computed(() => pinned.value.filter(m => m.pin!.area_m))
-const all = computed<LatLng[]>(() => pinned.value.map(m => [m.pin!.lat, m.pin!.lng]))
+const all = computed<LatLng[]>(() => pinned.value.flatMap(m => {
+  const { lat, lng, area_m: r = 0 } = m.pin!
+  if (!r) return [[lat, lng] as LatLng]
+  // an area: its whole circle in view, not only its middle
+  const dLat = r / 111320, dLng = r / (111320 * Math.max(Math.cos(lat * Math.PI / 180), 0.2))
+  return [[lat + dLat, lng], [lat - dLat, lng], [lat, lng + dLng], [lat, lng - dLng]] as LatLng[]
+}))
 const initial = computed(() => ({ center: all.value[0] ?? props.center ?? DEFAULT_CENTER, zoom: 13 }))
 
 function fitAll() {
@@ -74,7 +80,7 @@ defineExpose({ fitAll })
         <div v-if="hasArea" class="mapc-float mm-note" data-testid="meetups-map-area-note">{{ t('hz.map.area') }}</div>
         <div v-if="!pinned.length" class="mapc-float mm-none" data-testid="meetups-map-none">{{ t('hz.map.none') }}</div>
         <div v-if="sel" class="mapc-float mm-card" data-testid="meetups-map-card" @click.stop>
-          <div class="mm-head"><b>{{ sel.length > 1 ? t('hz.map.here', { n: sel.length }) : '' }}</b>
+          <div class="mm-head" :class="{ one: sel.length === 1 }"><b v-if="sel.length > 1">{{ t('hz.map.here', { n: sel.length }) }}</b>
             <button type="button" class="mm-x" :aria-label="t('close')" data-testid="meetups-map-close" @click="sel = null">✕</button></div>
           <div class="mm-list"><MeetupItem v-for="m in sel" :key="m.id" :m="m" /></div>
         </div>
@@ -90,9 +96,11 @@ defineExpose({ fitAll })
 .dim { opacity: .55; }
 .mm-note { top: 10px; inset-inline-start: 10px; max-width: calc(100% - 70px); padding: 5px 10px; font-size: 12px; color: #6f5a4b; background: rgba(255, 250, 242, .95); }
 .mm-none { top: 50%; left: 50%; transform: translate(-50%, -50%); padding: 10px 16px; font-size: 13.5px; color: var(--muted); }
-.mm-card { inset-inline: 10px; bottom: 10px; padding: 6px 6px 8px; background: #fffaf2; max-height: 58%; display: flex; flex-direction: column; }
+.mm-card { inset-inline: 10px; bottom: 10px; z-index: 4; padding: 6px; background: #fffaf2; max-height: 58%; display: flex; flex-direction: column; }
 .mm-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 0 4px 4px; font-size: 13.5px; }
-.mm-x { border: 0; background: none; font-size: 15px; color: var(--muted); cursor: pointer; width: 30px; height: 26px; padding: 0; }
+/* one: only its ✕, over the card's corner */
+.mm-head.one { position: absolute; top: 4px; inset-inline-end: 4px; z-index: 1; padding: 0; }
+.mm-x { border: 0; background: rgba(255, 250, 242, .9); border-radius: 50%; font-size: 15px; color: var(--muted); cursor: pointer; width: 28px; height: 28px; padding: 0; }
 .mm-list { display: grid; gap: 8px; overflow-y: auto; }
 @media (min-width: 768px) { .mm-card { inset-inline: auto 12px; width: min(380px, calc(100% - 24px)); } }
 </style>

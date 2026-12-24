@@ -78,7 +78,8 @@ async function host(name, m) {
   await p.waitForSelector(tid('meetup-form'))
   const made = await api(p, 'POST', '/customer/meetups', { category: 'outdoor', intro: `周末一起走走，${word}。`,
     starts_at: new Date(Date.now() + 40 * 3600e3).toISOString(), max_people: 8, fee_kind: 'free', notes_ok: true, ...m })
-  sql(`UPDATE posts SET status = 'published' WHERE meetup_id = ${made.id}`)
+  // as the platform's pass does: out, no longer held
+  sql(`UPDATE posts SET status = 'published', held = false WHERE meetup_id = ${made.id}`)
   await p.close()
   return made
 }

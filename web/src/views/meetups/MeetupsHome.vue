@@ -223,7 +223,7 @@ onMounted(async () => {
 .maponly .mh-map { height: max(360px, calc(100dvh - var(--tabbar-h, 56px) - 250px)); }
 /* a computer: the list, and the map beside it all the way down (HZ29) */
 .split { display: grid; grid-template-columns: minmax(0, 1fr) minmax(320px, 42%); gap: 16px; align-items: start; }
-.split .mh-map { position: sticky; top: 12px; height: calc(100vh - 140px); min-height: 420px; }
+.split .mh-map { position: sticky; top: 12px; height: calc(100vh - 220px); min-height: 420px; }
 .split .grid { grid-template-columns: minmax(0, 1fr); }
 .ml { display: grid; gap: 6px; }
 .day h3 { display: flex; align-items: baseline; gap: 8px; margin: 10px 2px 8px; font-size: 15px; }
