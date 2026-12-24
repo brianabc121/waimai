@@ -193,7 +193,7 @@ function keys(e: KeyboardEvent) {
     <button type="button" class="x" :aria-label="t('fd.close')" data-testid="media-close" @click="fx.view = null">✕</button>
     <div ref="strip" class="strip" @scroll.passive="scrolled">
       <div v-for="(m, i) in fx.view.media" :key="i" class="slide" @click.self="fx.view = null">
-        <VideoPlayer v-if="m.t === 'video'" class="vid" :src="m.url" :poster="m.poster" :secs="m.secs" :autoplay="i === fx.view.at" />
+        <VideoPlayer v-if="m.t === 'video'" class="vid" :m="m" :autoplay="i === fx.view.at" />
         <img v-else :src="m.url" alt="" />
       </div>
     </div>

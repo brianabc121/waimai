@@ -20848,5 +20848,14 @@
  "msg.community.video_expired": "Ваше видео не опубликовано",
  "msg.community.video_expired.body": "{excerpt}. За 24 часа оно не отправилось полностью: выберите видео ещё раз.",
  "msg.community.video_stop": "Без видео 30 дней",
- "msg.community.video_stop.body": "Ваших видео, снятых не вами: {n}. Текст и фото работают, видео вернутся через 30 дней."
+ "msg.community.video_stop.body": "Ваших видео, снятых не вами: {n}. Текст и фото работают, видео вернутся через 30 дней.",
+ "pz.topic.video": "Видео",
+ "vdo.q": "Качество",
+ "vdo.q.auto": "Авто",
+ "vdo.q.now": "сейчас {p}",
+ "vdo.q.full": "Чёткое {p}",
+ "vdo.q.small": "Лёгкое {p}",
+ "vdo.q.about": "около {size}",
+ "vdo.q.down": "Сеть медленная: продолжаем в {p}",
+ "vdo.jump": "Перейти к {at}"
 }

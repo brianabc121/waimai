@@ -839,7 +839,7 @@ func (p *page) person(handle string) (*PageHead, error) {
 
 // postLD is a post as a discussion (§8.7): its writer, its words and
 // pictures, the store it is about, its likes and comments; not the comments.
-func (p *page) postLD(h *PageHead, fp *FeedPost, author map[string]any, about map[string]any, pics []string) any {
+func (p *page) postLD(h *PageHead, fp *FeedPost, author map[string]any, about map[string]any, pics []string, film map[string]any) any {
 	text := oneLine(fp.Body)
 	ld := map[string]any{"@context": "https://schema.org", "@type": "DiscussionForumPosting", "url": h.Canonical,
 		"datePublished": fp.At.Format(time.RFC3339), "author": author, "inLanguage": hreflang(firstOf(fp.Lang, p.lang)),
@@ -859,6 +859,9 @@ func (p *page) postLD(h *PageHead, fp *FeedPost, author map[string]any, about ma
 	if len(pics) > 0 {
 		ld["image"] = pics
 	}
+	if film != nil {
+		ld["video"] = film
+	}
 	if about != nil {
 		ld["about"] = about
 	}
@@ -866,6 +869,39 @@ func (p *page) postLD(h *PageHead, fp *FeedPost, author map[string]any, about ma
 		ld["inLanguage"] = hreflang(p.lang)
 	}
 	return ld
+}
+
+// pageVideo is where a post's long video and its cover are kept: straight
+// from the file storage, as search engines are kept out of /api/. nil: the
+// entry is not one, or its files are not there.
+func (a *App) pageVideo(ctx context.Context, m PostMedia) (*fsVideo, error) {
+	token, ok := strings.CutPrefix(m.URL, videoPath)
+	if !ok || m.T != "video" || m.Secs == 0 {
+		return nil, nil
+	}
+	out := &fsVideo{}
+	for file, to := range map[string]*string{"": &out.URL, "poster": &out.Poster} {
+		url, err := a.VideoLocation(ctx, token, file)
+		if err == errVideoNotFound {
+			return nil, nil
+		}
+		if err != nil {
+			return nil, err
+		}
+		*to = url
+	}
+	return out, nil
+}
+
+// videoLD is a post's video for the search of videos (docs/
+// PLAZA_VIDEO_DESIGN.md §9): what it is called, its cover, when it went out,
+// how long it is and its file.
+func videoLD(fp *FeedPost, f *fsVideo, h *PageHead, author map[string]any) map[string]any {
+	secs := fp.Media[0].Secs
+	return map[string]any{"@type": "VideoObject", "name": firstOf(ellipsis(oneLine(fp.Body), 60), h.Title), "description": h.Description,
+		"thumbnailUrl": []string{f.Poster}, "contentUrl": f.URL, "uploadDate": fp.At.Format(time.RFC3339),
+		"duration": fmt.Sprintf("PT%dM%dS", secs/60, secs%60), "width": fp.Media[0].W, "height": fp.Media[0].H, "author": author,
+		"interactionStatistic": map[string]any{"@type": "InteractionCounter", "interactionType": "https://schema.org/LikeAction", "userInteractionCount": fp.Likes}}
 }
 
 // ---- the sitemaps ----

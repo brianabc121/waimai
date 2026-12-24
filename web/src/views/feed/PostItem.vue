@@ -14,19 +14,22 @@ import { avatarOf, communityError, deleteMyComment, translatePost, when, type Fe
 import { postEvent, reading, vPostSeen, type PostSrc } from '../../postStats'
 import { storePath } from '../../site'
 import { clock } from '../../video/plan'
+import TimedText from '../../video/TimedText.vue'
 import { videoMoved } from '../../video/shown'
 import { wayText } from '../../video/strings'
 import CardMessage from '../chat/CardMessage.vue'
 import MerchantBadge from '../im/MerchantBadge.vue'
 import LevelBadge from '../../level/LevelBadge.vue'
 import { lvRing } from '../../level/look'
-import { blocked, dropped, fresh, fx, hidBrand, note, reportIt, signedIn, toggleLike, writeComment } from './feed'
+import { blocked, dropped, fresh, fx, hidBrand, jump, note, reportIt, signedIn, toggleLike, writeComment } from './feed'
 import { toClipboard } from '../../cardClip'
 import '../../groupHome' // 群专享
 
 // src: where the post is shown, for what it brings (§5.3)
 // split: the pictures are shown beside it, large (PostPanes on a computer)
-const props = defineProps<{ post: FeedPost; slug: string; detail?: boolean; split?: boolean; src?: PostSrc }>()
+// part: only what it says, or only who says it and what others say: under
+// and beside a wide video (docs/PLAZA_VIDEO_DESIGN.md §9, 效果图 05)
+const props = defineProps<{ post: FeedPost; slug: string; detail?: boolean; split?: boolean; src?: PostSrc; part?: 'says' | 'talk' }>()
 const emit = defineEmits<{ card: [v: CardView]; open: []; gone: [] }>()
 const router = useRouter()
 const p = computed(() => props.post)
@@ -79,6 +82,9 @@ const oneRatio = computed(() => {
   const m = pics.value[0]
   return m?.w && m?.h ? Math.max(m.w / m.h, 0.75) : 1
 })
+// on the post's page a time in a text ("08:20") is a place in the video
+const timed = computed(() => props.detail && !way.value ? video.value?.secs ?? 0 : 0)
+const to = (at: number) => jump(p.value.id, at)
 // a video as it was taken, once that is known: 3:4 to 16:9
 const wide = computed(() => video.value?.w && video.value.h ? Math.min(Math.max(video.value.w / video.value.h, 0.75), 16 / 9) : 0)
 const view = (i: number) => { postEvent(p.value.id, 'open', props.src ?? ''); fx.view = { media: p.value.media, at: i } }
@@ -178,12 +184,13 @@ async function remove() {
 </script>
 
 <template>
-  <article v-post-seen="[p.id, src ?? '']" class="fp" :class="{ detail }" data-testid="post" :data-id="p.id">
-    <div v-if="farNote" class="farnote" :class="{ pick: farNote.pick }" data-testid="post-far">
+  <article v-post-seen="[p.id, src ?? '']" class="fp" :class="{ detail, says: part === 'says' }" :data-testid="part === 'says' ? 'post-says' : 'post'" :data-id="p.id">
+    <div v-if="farNote && part !== 'says'" class="farnote" :class="{ pick: farNote.pick }" data-testid="post-far">
       <b>{{ farNote.title }}</b><span>{{ farNote.text }}</span></div>
-    <span class="av" :style="[p.author.color && !avatarOf(p.author) ? { background: p.author.color } : {}, lvRing(p.author.lv)]">
+    <span v-if="part !== 'says'" class="av" :style="[p.author.color && !avatarOf(p.author) ? { background: p.author.color } : {}, lvRing(p.author.lv)]">
       <img v-if="avatarOf(p.author)" :src="avatarOf(p.author)" alt="" loading="lazy" /><i v-else>{{ initial(p.author) }}</i></span>
     <div class="fp-main">
+      <template v-if="part !== 'says'">
       <div class="fp-head">
         <router-link v-if="authorTo(p.author)" :to="authorTo(p.author)" class="nm" data-testid="post-author">{{ nameOf(p.author) }}</router-link>
         <b v-else class="nm">{{ nameOf(p.author) }}</b>
@@ -198,8 +205,10 @@ async function remove() {
         <button v-if="way.state === 'failed' && isCustomer" type="button" class="link" data-testid="post-way-edit" @click="edit">{{ t('vdo.b.again') }}</button></p>
       <p v-else-if="p.mine && p.status === 'pending'" class="held" data-testid="post-checking">{{ t(video ? 'vdo.held' : 'pz.posted_check') }}</p>
       <p v-else-if="p.mine && p.plaza === 'held'" class="held" data-testid="post-plaza-held">{{ t('pz.plaza_held') }}</p>
+      </template>
 
-      <p ref="textEl" class="tx" :class="{ clip: !detail && !full }" data-testid="post-text">{{ textOf('post', p.id, p.body) }}</p>
+      <template v-if="part !== 'talk'">
+      <p ref="textEl" class="tx" :class="{ clip: !detail && !full }" data-testid="post-text"><TimedText :text="textOf('post', p.id, p.body)" :secs="timed" @jump="to" /></p>
       <span v-if="p.topic" class="topic" data-testid="post-topic">#{{ topicName(p.topic) }}</span>
       <div class="tx-ops" v-if="long || foreign(p.lang)">
         <button v-if="long" type="button" class="link" data-testid="post-full" @click="full = !full">{{ full ? t('fd.less') : t('fd.full') }}</button>
@@ -238,8 +247,9 @@ async function remove() {
 
       <CardMessage v-if="p.cards.length" class="fp-cards" :refs="refs" :views="views" viewer="customer" :mine="false" :busy="claiming"
         @go="v => { entered(); emit('card', v) }" @claim="claim" />
+      </template>
 
-      <div class="meta">
+      <div v-if="part !== 'says'" class="meta">
         <i v-if="p.pinned" class="pin">{{ t('fd.pinned') }}</i>
         <time v-if="!detail">{{ when(p.at) }}<template v-if="p.edited"> · {{ t('fd.edited') }}</template></time>
         <span class="grow"></span>
@@ -278,7 +288,7 @@ async function remove() {
 
     </div>
     <!-- the post's page: every comment, answers under each -->
-    <section v-if="detail" class="cms" data-testid="post-comments">
+    <section v-if="detail && part !== 'says'" class="cms" data-testid="post-comments">
       <div v-if="p.likers.length" class="likers">♡ {{ likersText }}</div>
       <h3>{{ t('fd.comments_n', { n: p.comment_count }) }}</h3>
       <p v-if="!p.comments_on" class="sub">{{ t('fd.comments_off') }}</p>
@@ -287,7 +297,7 @@ async function remove() {
         <span class="av sm"><img v-if="avatarOf(c.author)" :src="avatarOf(c.author)" alt="" /><i v-else>{{ initial(c.author) }}</i></span>
         <div class="dc-main">
           <div class="who"><router-link v-if="authorTo(c.author)" :to="authorTo(c.author)">{{ nameOf(c.author) }}</router-link><template v-else>{{ nameOf(c.author) }}</template><MerchantBadge v-if="c.author.kind === 'brand'" class="cm-mb" /><LevelBadge v-else :lv="c.author.lv" class="cm-mb" /><em v-if="c.folded" class="fmark">{{ t('fd.folded_mark') }}</em></div>
-          <p>{{ textOf('comment', c.id, c.body) }}</p>
+          <p><TimedText :text="textOf('comment', c.id, c.body)" :secs="timed" @jump="to" /></p>
           <div class="dc-ops">
             <time>{{ when(c.at) }}</time>
             <em v-if="c.status !== 'published'" class="wait">{{ t('fd.checking') }}</em>
@@ -301,7 +311,7 @@ async function remove() {
           </div>
           <div v-for="a in answers(c)" :key="a.id" class="ans" data-testid="post-cm" :data-id="a.id">
             <b class="who" :class="{ store: a.author.kind === 'brand' }">{{ nameOf(a.author) }}</b><MerchantBadge v-if="a.author.kind === 'brand'" class="cm-mb" /><LevelBadge v-else :lv="a.author.lv" class="cm-mb" />
-            <template v-if="a.reply_to"> {{ t('fd.reply_to') }} <b class="who">{{ a.reply_to }}</b></template>：{{ textOf('comment', a.id, a.body) }}
+            <template v-if="a.reply_to"> {{ t('fd.reply_to') }} <b class="who">{{ a.reply_to }}</b></template>：<TimedText :text="textOf('comment', a.id, a.body)" :secs="timed" @jump="to" />
             <span class="dc-ops">
               <time>{{ when(a.at) }}</time>
               <em v-if="a.status !== 'published'" class="wait">{{ t('fd.checking') }}</em>
@@ -323,6 +333,7 @@ async function remove() {
 
 <style scoped>
 .fp { display: grid; grid-template-columns: 44px minmax(0, 1fr); gap: 12px; padding: 16px; border-bottom: 1px solid #f1e7da; background: var(--paper, #fff); }
+.fp.says { grid-template-columns: minmax(0, 1fr); border-bottom: 0; }
 .farnote { grid-column: 1 / -1; display: grid; gap: 2px; background: #fff1e6; border: 1px solid #f6cfae; border-radius: 10px; padding: 8px 12px; font-size: 12.5px; line-height: 1.5; color: #7a4a2b; }
 .farnote b { color: #b3401f; font-size: 13px; }
 .farnote.pick { background: #fdf4dc; border-color: #ecd596; }

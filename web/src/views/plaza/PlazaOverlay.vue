@@ -12,6 +12,7 @@ import { t } from '../../i18n'
 import { closeOver, over, overAt, stepOver, type OverKind } from '../../plazaOverlay'
 import { communityError, postDetail, type FeedPost } from '../../posts'
 import { postEvent, type PostSrc } from '../../postStats'
+import { wideVideo } from '../../video/watch'
 import FeedDialogs from '../feed/FeedDialogs.vue'
 import { fx } from '../feed/feed'
 import PostPanes from '../feed/PostPanes.vue'
@@ -24,6 +25,7 @@ const error = ref('')
 const from = String(route.query.from ?? '')
 const src: PostSrc = from === 'plaza' || from === 'person' || from === 'store' ? from : 'detail'
 const slug = computed(() => post.value?.author.slug ?? '')
+const film = computed(() => props.kind === 'p' && !!post.value && wideVideo(post.value.media))
 const solo = computed(() => props.kind === 'p' && !!post.value && !post.value.media.length)
 
 let seq = 0
@@ -85,7 +87,7 @@ onBeforeUnmount(() => {
 <template>
   <div class="ov-mask mepage warm" :data-testid="kind === 'p' ? 'post-overlay' : 'listing-overlay'" :data-id="id" @click.self="close">
     <button v-if="hasPrev" type="button" class="ov-nav prev" :aria-label="t('pz.ov_prev')" :title="t('pz.ov_prev')" data-testid="overlay-prev" @click="step(-1)">‹</button>
-    <div ref="win" class="ov-win" :class="{ solo }" role="dialog" aria-modal="true" tabindex="-1">
+    <div ref="win" class="ov-win" :class="{ solo, film }" role="dialog" aria-modal="true" tabindex="-1">
       <ListingBody v-if="kind === 'market'" :id="id" split />
       <PostPanes v-else-if="post" :post="post" :slug="slug" :src="src" @card="card" @gone="close" />
       <div v-else-if="error" class="ov-msg" data-testid="post-error">{{ error }}</div>
@@ -100,6 +102,7 @@ onBeforeUnmount(() => {
 <style scoped>
 .ov-mask { position: fixed; inset: 0; z-index: 60; background: rgba(36, 20, 12, .62); display: flex; align-items: center; justify-content: center; gap: 20px; padding: 32px 24px; }
 .ov-win { width: min(1040px, calc(100vw - 160px)); height: min(780px, calc(100vh - 64px)); border-radius: 16px; overflow: hidden; background: var(--paper); box-shadow: 0 24px 60px rgba(30, 12, 4, .35); outline: none; display: grid; }
+.ov-win.film { width: min(1320px, calc(100vw - 160px)); height: min(780px, calc(100vh - 64px)); }
 .ov-win.solo { width: min(640px, calc(100vw - 160px)); }
 .ov-msg { display: grid; place-items: center; padding: 40px; color: var(--muted); }
 .ov-nav { flex: none; width: 44px; height: 44px; border: 0; border-radius: 50%; background: rgba(255, 250, 242, .92); color: var(--ink); font-size: 28px; line-height: 1; cursor: pointer; display: grid; place-items: center; box-shadow: 0 4px 12px rgba(0, 0, 0, .25); }

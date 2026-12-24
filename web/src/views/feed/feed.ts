@@ -18,6 +18,8 @@ export const fx = reactive({
   // the first time someone writes (§8.1): then is what they were doing
   gate: null as null | { age_min: number; then: () => void },
   view: null as null | { media: PostMedia[]; at: number },
+  // a time of its video pressed in a post or a comment: its player goes there
+  seek: null as null | { post: number; at: number; n: number },
   note: '',
   // the last person blocked here: the lists take their posts out
   blocked: '',
@@ -27,6 +29,7 @@ export const fx = reactive({
   hiddenBrands: [] as number[],
 })
 
+export function jump(post: number, at: number) { fx.seek = { post, at, n: (fx.seek?.n ?? 0) + 1 } }
 export function blocked(handle: string) { fx.blocked = handle }
 // unblocked, a store shown again: their posts are no longer taken out (gone.ts)
 export function unblocked(handle: string) { unblock(fx, handle) }

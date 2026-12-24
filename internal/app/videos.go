@@ -75,11 +75,13 @@ type VideoRules struct {
 	PlatformGB int `json:"platform_gb"`
 	// RawGB: the largest file sent as it is (Q3)
 	RawGB int `json:"raw_gb"`
+	// Small: a copy at 480p is made of one of a minute and more, once it is out
+	Small bool `json:"small"`
 }
 
 func defaultVideoRules() VideoRules {
 	return VideoRules{MaxMins: media.LongMaxSec / 60, Side: 720, FPS: 30, Kbps: 2000, EverySecs: 10, StoreCount: 5, StoreMins: 120,
-		PersonCount: 3, PersonMins: 60, NewCount: 1, NewMins: 30, HeldFirst: 3, HeldMins: 10, PersonGB: 10, PlatformGB: 300, RawGB: media.LongRawMaxBytes >> 30}
+		PersonCount: 3, PersonMins: 60, NewCount: 1, NewMins: 30, HeldFirst: 3, HeldMins: 10, PersonGB: 10, PlatformGB: 300, RawGB: media.LongRawMaxBytes >> 30, Small: true}
 }
 
 func (r VideoRules) check() error {
@@ -229,16 +231,18 @@ type video struct {
 	reason     string
 	cleared    bool
 	createdAt  time.Time
+	// small: how large its copy at 480p is, 0: none
+	small int64
 }
 
 const videoCols = `id, token, actor_type, actor_id, coalesce(branch_id, 0), route, state, error, source, trim_start, trim_end, secs, parts, format,
-	object, size, width, height, poster_object, ai_verdict, ai_rule, ai_reason, cleared_at IS NOT NULL, created_at`
+	object, size, width, height, poster_object, ai_verdict, ai_rule, ai_reason, cleared_at IS NOT NULL, created_at, small_size`
 
 func scanVideo(row pgx.Row) (*video, error) {
 	var v video
 	var source, format []byte
 	err := row.Scan(&v.id, &v.token, &v.actorType, &v.actorID, &v.branchID, &v.route, &v.state, &v.fault, &source, &v.start, &v.end, &v.secs,
-		&v.parts, &format, &v.object, &v.size, &v.w, &v.h, &v.poster, &v.verdict, &v.rule, &v.reason, &v.cleared, &v.createdAt)
+		&v.parts, &format, &v.object, &v.size, &v.w, &v.h, &v.poster, &v.verdict, &v.rule, &v.reason, &v.cleared, &v.createdAt, &v.small)
 	if isNoRows(err) {
 		return nil, errVideoNotFound
 	}
@@ -318,7 +322,7 @@ func (a *App) videoView(ctx context.Context, q Querier, v *video, actor UploadAc
 			return nil, err
 		}
 	case "rendering":
-		if err := q.QueryRow(ctx, `SELECT count(*) FROM jobs j WHERE j.status='pending' AND j.kind = ANY($2) AND j.id <
+		if err := q.QueryRow(ctx, `SELECT count(*) FROM jobs j WHERE j.status='pending' AND j.kind = ANY($2) AND j.kind <> '`+smallJob+`' AND j.id <
 			(SELECT max(id) FROM jobs WHERE kind='video_render' AND status='pending' AND (payload->>'video')::bigint = $1)`, v.id, mediaJobs).
 			Scan(&out.Ahead); err != nil {
 			return nil, err
@@ -691,6 +695,9 @@ func (a *App) takePart(ctx context.Context, actor UploadActor, id int64, parts [
 		if bytes > 0 && all+bytes > int64(rules.PlatformGB)<<30 {
 			return errVideoDay("all", rules.PlatformGB)
 		}
+		if err := nearlyFull(ctx, tx, all+bytes, rules.PlatformGB); err != nil {
+			return err
+		}
 		_, err := tx.Exec(ctx, `UPDATE videos SET sent_bytes = sent_bytes + $2, touched_at = now() WHERE id=$1`, v.id, bytes)
 		return err
 	})
@@ -917,18 +924,22 @@ func (a *App) dropVideoParts(ctx context.Context, v *video) {
 
 // ---- watching it ----
 
-// VideoLocation answers where a finished video, or its cover, is read from.
-func (a *App) VideoLocation(ctx context.Context, token string, poster bool) (string, error) {
+// videoFiles are the files of a video people read: itself, its cover, its
+// copy at 480p.
+var videoFiles = map[string]string{"": "object", "poster": "poster_object", "small": "small_object"}
+
+// VideoLocation answers where a file of a finished video (videoFiles) is read from.
+func (a *App) VideoLocation(ctx context.Context, token, file string) (string, error) {
 	store := a.objects()
 	if store == nil {
 		return "", errVideoNotFound
 	}
 	var key string
 	// one whose posts were all taken down is not given out any more
-	err := a.DB.QueryRow(ctx, `SELECT u.key FROM videos v JOIN uploads u ON u.token = CASE WHEN $2 THEN v.poster_object ELSE v.object END
+	err := a.DB.QueryRow(ctx, `SELECT u.key FROM videos v JOIN uploads u ON u.token = v.`+videoFiles[file]+`
 		WHERE v.token=$1 AND u.state='ready' AND u.bucket='public'
 			AND (NOT EXISTS (SELECT 1 FROM posts WHERE `+postVideoID+` = v.id)
-				OR EXISTS (SELECT 1 FROM posts WHERE `+postVideoID+` = v.id AND status NOT IN ('deleted', 'removed')))`, token, poster).Scan(&key)
+				OR EXISTS (SELECT 1 FROM posts WHERE `+postVideoID+` = v.id AND status NOT IN ('deleted', 'removed')))`, token).Scan(&key)
 	if isNoRows(err) {
 		return "", errVideoNotFound
 	}

@@ -367,11 +367,11 @@ func TestVideoCopied(t *testing.T) {
 	}
 	sec := 83
 	first := send("a.mov")
-	if _, err := a.VideoLocation(ctx, tokens[0], false); err != nil {
+	if _, err := a.VideoLocation(ctx, tokens[0], ""); err != nil {
 		t.Fatalf("given out: %v", err)
 	}
 	down(first, app.DecideIn{Decision: "remove", Rule: 1, AtSecs: &sec})
-	_, err := a.VideoLocation(ctx, tokens[0], false)
+	_, err := a.VideoLocation(ctx, tokens[0], "")
 	wantCode(t, err, "VIDEO_NOT_FOUND")
 	var key, body string
 	noErr(t, a.DB.QueryRow(ctx, `SELECT msg_key, body FROM customer_messages WHERE customer_id=$1 ORDER BY id DESC LIMIT 1`, ann).Scan(&key, &body))

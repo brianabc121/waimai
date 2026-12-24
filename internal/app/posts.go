@@ -61,6 +61,10 @@ type PostMedia struct {
 	// it is
 	Video int64 `json:"video,omitempty"`
 	Secs  int   `json:"secs,omitempty"`
+	// Size is how many bytes it is, and Small its copy at 480p (0: none yet),
+	// at the same address and /small
+	Size  int64 `json:"size,omitempty"`
+	Small int64 `json:"small,omitempty"`
 	// Way: how far a video still on its way is, for the store's own list
 	// (never kept)
 	Way *VideoView `json:"way,omitempty"`
@@ -312,7 +316,7 @@ func (a *App) readPostVideo(ctx context.Context, q Querier, branchID int64, m Po
 	out := &PostMedia{T: "video", URL: v.url(), Poster: v.url() + "/poster", Video: v.id, Secs: int(math.Round(v.secs)),
 		W: min(max(m.W, 0), 1<<16), H: min(max(m.H, 0), 1<<16)}
 	if v.state == "ready" {
-		out.W, out.H = v.w, v.h
+		*out = v.made(*out)
 	}
 	if postImageRe.MatchString(m.Poster) {
 		pic, err := a.readPostMedia(ctx, q, branchID, []PostMedia{{T: "image", URL: m.Poster}})
@@ -724,7 +728,7 @@ func videoForOut(ctx context.Context, tx pgx.Tx, was []byte, media []PostMedia) 
 	case "pending":
 		return Err(http.StatusConflict, "VIDEO_HELD", "the platform looks at this video first: write a new post with it")
 	}
-	return nil
+	return askSmall(ctx, tx, v.id)
 }
 
 // DeletePost takes a store's post down; the platform keeps it 90 days. A

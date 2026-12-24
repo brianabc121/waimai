@@ -218,10 +218,10 @@ func TestStoreVideoSentAndOut(t *testing.T) {
 		t.Fatalf("case: %s", source)
 	}
 	// what it is watched from, and nothing of the pieces is left
-	for _, poster := range []bool{false, true} {
-		url, err := a.VideoLocation(ctx, strings.TrimPrefix(v.URL, "/api/v1/videos/"), poster)
+	for file, want := range map[string]string{"": ".mp4", "poster": ".jpg"} {
+		url, err := a.VideoLocation(ctx, strings.TrimPrefix(v.URL, "/api/v1/videos/"), file)
 		noErr(t, err)
-		if want := map[bool]string{true: ".jpg", false: ".mp4"}[poster]; !strings.HasSuffix(url, want) {
+		if !strings.HasSuffix(url, want) {
 			t.Fatalf("read from %s", url)
 		}
 	}

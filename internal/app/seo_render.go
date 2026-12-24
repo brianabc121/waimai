@@ -117,10 +117,14 @@ type fsPost struct {
 	Author          fsLink
 	At, Body        string
 	Pics            []string
+	Video           *fsVideo
 	Likes, Comments string
 	// About is the store a customer's post is about (晒单)
 	About *fsLink
 }
+
+// fsVideo is a post's long video: its file and its cover, where they are kept.
+type fsVideo struct{ URL, Poster string }
 
 // fsListing is a second-hand listing's first screen (docs/SEO_DESIGN.md §8.6).
 type fsListing struct {
@@ -269,7 +273,7 @@ var fsPostTpl = fsTemplate("post", `
 <main class="fs">
 <p class="fs-sub">{{if .Author.Href}}<a href="{{.Author.Href}}">{{.Author.Text}}</a>{{else}}{{.Author.Text}}{{end}} · <time>{{.At}}</time></p>
 <p class="fs-text fs-pre">{{.Body}}</p>
-{{range .Pics}}<img class="fs-pic" src="{{.}}" alt="" loading="lazy">{{end}}
+{{with .Video}}<video class="fs-pic" src="{{.URL}}" poster="{{.Poster}}" controls playsinline preload="none"></video>{{else}}{{range .Pics}}<img class="fs-pic" src="{{.}}" alt="" loading="lazy">{{end}}{{end}}
 {{with .About}}<p class="fs-sub">@ <a href="{{.Href}}">{{.Text}}</a></p>{{end}}
 <p class="fs-sub">{{.Likes}} · {{.Comments}}</p>
 </main>`)

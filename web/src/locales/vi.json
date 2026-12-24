@@ -20848,5 +20848,14 @@
  "msg.community.video_expired": "Video của bạn chưa được đăng",
  "msg.community.video_expired.body": "{excerpt}. Sau 24 giờ vẫn chưa gửi xong: hãy chọn lại video.",
  "msg.community.video_stop": "Không đăng được video trong 30 ngày",
- "msg.community.video_stop.body": "Bạn có {n} video được xác định không phải tự quay. Bạn vẫn đăng được chữ và ảnh; video mở lại sau 30 ngày."
+ "msg.community.video_stop.body": "Bạn có {n} video được xác định không phải tự quay. Bạn vẫn đăng được chữ và ảnh; video mở lại sau 30 ngày.",
+ "pz.topic.video": "Video",
+ "vdo.q": "Chất lượng",
+ "vdo.q.auto": "Tự động",
+ "vdo.q.now": "đang là {p}",
+ "vdo.q.full": "Nét {p}",
+ "vdo.q.small": "Nhẹ {p}",
+ "vdo.q.about": "khoảng {size}",
+ "vdo.q.down": "Mạng chậm, phát tiếp ở {p}",
+ "vdo.jump": "Đến {at}"
 }

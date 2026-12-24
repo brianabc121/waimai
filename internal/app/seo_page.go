@@ -1353,6 +1353,10 @@ func (p *page) post(id int64) (*PageHead, error) {
 		}
 		if m.T == "image" {
 			v.Pics = append(v.Pics, p.abs(m.URL))
+		} else if v.Video, err = a.pageVideo(ctx, m); err != nil {
+			return nil, err
+		} else if v.Video != nil {
+			v.Pics = append(v.Pics, v.Video.Poster)
 		} else if m.Poster != "" {
 			v.Pics = append(v.Pics, p.abs(m.Poster))
 		}
@@ -1363,8 +1367,14 @@ func (p *page) post(id int64) (*PageHead, error) {
 		h.OGImage = p.abs(fp.Author.Logo)
 	}
 	h.Body = render(fsPostTpl, v)
+	var film map[string]any
+	if v.Video != nil {
+		// shared, the card says it is a video and how long
+		h.OGDescription = "▶ " + videoClock(float64(fp.Media[0].Secs)) + " · " + h.Description
+		film = videoLD(fp, v.Video, h, ldAuthor)
+	}
 	if h.Robots == "" {
-		h.JSONLD = p.postLD(h, fp, ldAuthor, about, v.Pics)
+		h.JSONLD = p.postLD(h, fp, ldAuthor, about, v.Pics, film)
 	}
 	return h, nil
 }

@@ -20848,5 +20848,14 @@
  "msg.community.video_expired": "動画は公開されませんでした",
  "msg.community.video_expired.body": "{excerpt}。24 時間以内に送信が終わりませんでした。もう一度動画を選んでください。",
  "msg.community.video_stop": "30 日間、動画を投稿できません",
- "msg.community.video_stop.body": "{n} 本の動画が自分で撮ったものではないと判断されました。文章と写真は投稿できます。動画は 30 日後に再開できます。"
+ "msg.community.video_stop.body": "{n} 本の動画が自分で撮ったものではないと判断されました。文章と写真は投稿できます。動画は 30 日後に再開できます。",
+ "pz.topic.video": "動画",
+ "vdo.q": "画質",
+ "vdo.q.auto": "自動",
+ "vdo.q.now": "現在 {p}",
+ "vdo.q.full": "高画質 {p}",
+ "vdo.q.small": "軽め {p}",
+ "vdo.q.about": "約 {size}",
+ "vdo.q.down": "通信が遅いため {p} で続けます",
+ "vdo.jump": "{at} へ移動"
 }

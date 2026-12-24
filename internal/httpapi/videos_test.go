@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"fmt"
 	"net/http"
+	"strings"
 	"testing"
 	"time"
 
@@ -93,11 +94,29 @@ func TestStoreVideoOverHTTP(t *testing.T) {
 		t.Fatalf("read: %d %v", res.StatusCode, res.Header)
 	}
 	newClient(t).want(404, "VIDEO_NOT_FOUND", "GET", "/videos/00000000000000000000000000000000", nil)
+	// its copy at 480p, once there is one
+	small := strings.TrimPrefix(url, "/api/v1") + "/small"
+	newClient(t).want(404, "VIDEO_NOT_FOUND", "GET", small, nil)
+	if _, err := a.DB.Exec(t.Context(), `UPDATE videos SET small_object=object, small_size=5 WHERE id=$1`, int64(v["id"].(float64))); err != nil {
+		t.Fatal(err)
+	}
+	if res, err = noFollow.Get(server.URL + "/api/v1" + small); err != nil {
+		t.Fatal(err)
+	}
+	res.Body.Close()
+	if res.StatusCode != http.StatusFound || !strings.HasSuffix(res.Header.Get("Location"), ".mp4") {
+		t.Fatalf("read at 480p: %d %v", res.StatusCode, res.Header)
+	}
 
 	// the platform's page
 	admin := adminClient(t)
 	owner.want(401, "UNAUTHENTICATED", "GET", "/admin/community/video-rules", nil)
 	owner.want(401, "UNAUTHENTICATED", "PUT", "/admin/community/video-rules", map[string]any{})
+	owner.want(401, "UNAUTHENTICATED", "GET", "/admin/community/video-use", nil)
+	if u := admin.want(200, "", "GET", "/admin/community/video-use?days=7&tz=Asia/Manila", nil); u["days"] != 7.0 || u["store"].(float64) < 1 || u["kept"] == nil {
+		t.Fatalf("how much is used: %v", u)
+	}
+	admin.want(422, "VALIDATION", "GET", "/admin/community/video-use?days=x", nil)
 	page := admin.want(200, "", "GET", "/admin/community/video-rules", nil)
 	rules := page["defaults"].(map[string]any)
 	t.Cleanup(func() {

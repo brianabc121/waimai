@@ -48,7 +48,7 @@ const (
 // posts are the topic "store", and "deal" too when they carry offers.
 var customerTopics = []string{"show", "ask", "new", "deal"}
 
-var plazaTopics = []string{"", "show", "ask", "new", "deal", "store"}
+var plazaTopics = []string{"", "video", "show", "ask", "new", "deal", "store"}
 
 // plazaStoreSQL is a store (b) shown in a city of the plaza and counted in it.
 const plazaStoreSQL = `b.deleted_at IS NULL AND b.opened_at IS NOT NULL AND b.mall_listed AND NOT b.mall_hidden
@@ -756,6 +756,7 @@ const plazaFreshSQL = `100 * power(0.5, greatest(extract(epoch FROM now() - p.pu
 // with offers on it, and "new" from a store open less than 30 days.
 const plazaTopicSQL = `$5 = ''
 	OR ($5 = 'store' AND p.author = 'brand')
+	OR ($5 = 'video' AND p.media->0->>'t' = 'video')
 	OR (p.author = 'customer' AND p.topic = $5)
 	OR ($5 = 'deal' AND p.author = 'brand' AND (p.cards @> '[{"k":"coupon"}]' OR p.cards @> '[{"k":"promo"}]' OR p.template = 'special'))
 	OR ($5 = 'new' AND p.author = 'brand' AND EXISTS (SELECT 1 FROM branches b WHERE b.id = p.branch_id AND b.opened_at > now() - interval '30 days'))`

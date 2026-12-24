@@ -179,7 +179,7 @@ func (v *video) mediaOf(m PostMedia, cover string) PostMedia {
 	out := PostMedia{T: "video", URL: v.url(), Poster: v.url() + "/poster", Video: v.id, Secs: int(math.Round(v.secs)),
 		W: min(max(m.W, 0), 1<<16), H: min(max(m.H, 0), 1<<16)}
 	if v.state == "ready" {
-		out.W, out.H = v.w, v.h
+		out = v.made(out)
 	}
 	if cover != "" {
 		out.Poster = cover
@@ -370,7 +370,7 @@ func (a *App) customerPostOut(ctx context.Context, tx pgx.Tx, rules CommunityRul
 			return "preparing", nil
 		}
 		// what it came out as, for the page to lay it out by
-		media[0].W, media[0].H, media[0].Secs = v.w, v.h, int(math.Round(v.secs))
+		media[0] = v.made(media[0])
 		raw, _ = json.Marshal(media)
 	}
 	w, err := a.writer(ctx, tx, customerID)
@@ -484,6 +484,9 @@ func customerVideoOut(ctx context.Context, tx pgx.Tx, postID, customerID int64, 
 		return err
 	}
 	if _, err := tx.Exec(ctx, `UPDATE posts SET publish_at=now() WHERE id=$1`, postID); err != nil {
+		return err
+	}
+	if err := askSmall(ctx, tx, id); err != nil {
 		return err
 	}
 	return tellVideo(ctx, tx, customerID, postID, "out", body, float64(media[0].Secs), nil)

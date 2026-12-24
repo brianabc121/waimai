@@ -7,6 +7,7 @@ import { t } from '../../../i18n'
 import { communityError } from '../../../posts'
 import { bytesOf, bytesText, clock } from '../../../video/plan'
 import { fmtDateTime } from '../util'
+import VideoUse from './VideoUse.vue'
 import { saveVideoRules, videoRules, type VideoRow, type VideoRules, type VideoRulesPage } from './videos'
 
 const page = ref<VideoRulesPage | null>(null)
@@ -21,6 +22,8 @@ async function load() {
   try { page.value = await videoRules(); Object.assign(r, page.value.rules) } catch (e) { error.value = communityError(e) }
 }
 onMounted(load)
+// the platform is told at the same share (videos_use.go videoFullPct)
+const near = computed(() => !!page.value && page.value.sent_today >= page.value.rules.platform_gb * 2 ** 30 * 0.8)
 const dirty = computed(() => !!page.value && JSON.stringify(r) !== JSON.stringify(page.value.rules))
 async function save() {
   busy.value = true; error.value = ''; saved.value = false
@@ -40,10 +43,12 @@ const tag = (v: VideoRow) => v.state === 'ready' ? ['pass', 'off'].includes(v.ve
     <div v-if="error" class="banner bad" data-testid="vd-error">{{ error }}</div>
     <template v-if="page">
       <div v-if="!page.on" class="banner warn" data-testid="vd-no-store">{{ t('cy.vd.no_store') }} <router-link to="/admin/storage">{{ t('cy.vd.no_store_go') }} ›</router-link></div>
-      <p class="muted small" data-testid="vd-today">{{ t('cy.vd.today', { a: bytesText(page.sent_today), b: page.rules.platform_gb + ' GB' }) }}</p>
+      <div v-if="near" class="banner warn" data-testid="vd-near">{{ t('cy.vd.near', { a: bytesText(page.sent_today), b: page.rules.platform_gb + ' GB' }) }}</div>
+      <p v-else class="muted small" data-testid="vd-today">{{ t('cy.vd.today', { a: bytesText(page.sent_today), b: page.rules.platform_gb + ' GB' }) }}</p>
       <form class="panel rules" @submit.prevent="save">
         <h2>{{ t('cy.vd.r') }}</h2>
         <label class="line"><input v-model="r.off" type="checkbox" data-testid="vd-off" /> <span>{{ t('cy.vd.off') }} <small class="muted">{{ t('cy.vd.off_h') }}</small></span></label>
+        <label class="line"><input v-model="r.small" type="checkbox" data-testid="vd-small" /> <span>{{ t('cy.vd.small') }} <small class="muted">{{ t('cy.vd.small_h') }}</small></span></label>
         <template v-for="[g, nums] in GROUPS" :key="g">
         <h3>{{ t('cy.vd.g.' + g) }}</h3>
         <div class="grid">
@@ -56,6 +61,7 @@ const tag = (v: VideoRow) => v.state === 'ready' ? ['pass', 'off'].includes(v.ve
           <button type="button" class="btn" @click="Object.assign(r, page.defaults)">{{ t('cy.vd.reset') }}</button>
           <span v-if="saved && !dirty" class="good" data-testid="vd-saved">{{ t('cy.vd.saved') }}</span><small class="muted">{{ t('cy.vd.note') }}</small></div>
       </form>
+      <VideoUse />
       <section class="panel">
         <h2>{{ t('cy.vd.latest') }}</h2>
         <p v-if="!page.latest.length" class="muted">{{ t('cy.vd.none') }}</p>
