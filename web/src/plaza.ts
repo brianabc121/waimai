@@ -29,6 +29,8 @@ export interface CustomerPostIn {
 }
 export interface PersonPage {
   handle: string; name: string; avatar: boolean; city?: string; posts: number; likes: number; hidden: boolean
+  // their level as others see it (docs/USER_LEVEL_DESIGN.md §9.4); none shows nothing
+  lv?: number
   // the line about themselves and the cover of the page (docs/PROFILE_MOMENTS_DESIGN.md §6.2)
   bio?: string; cover?: string
   visibility: 'all' | 'month' | 'self'; stores: PostFace[]; grid: FeedPost[]; more: boolean; mine?: boolean; blocked?: boolean

@@ -20,10 +20,8 @@ export type LvWay = 'spend' | 'review' | 'meetup' | 'group' | 'plaza'
 export interface LvStep { level: number; color: string; min: number; orders: number; reviews: number; confirm: boolean; perks: LvPerks }
 export interface LvLadder { on: boolean; window: 'rolling' | 'total'; hour: number; steps: LvStep[]; max_down: number; hold_days: number; notice: boolean; ways: LvWay[] }
 
-// The colour of a level's badge where the page was not told one: the
-// platform's defaults (internal/levels Default).
-const COLORS = ['#8a8f98', '#3f8f5a', '#2a8584', '#3b6fb6', '#d79a2c', '#b0700e', '#c0392b', '#6d3a8c', '#2b2118']
-export const lvColor = (lv: number) => COLORS[Math.min(Math.max(lv, 1), COLORS.length) - 1]
+// The colour of a level's badge where the page was not told one (look.ts).
+export { lvColor } from './look'
 
 export const myLevel = (brief = false) => get<MyLevel>('/customer/level' + (brief ? '?brief=1' : ''))
 export const levelLadder = () => get<LvLadder>('/customer/level/ladder')

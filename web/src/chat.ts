@@ -32,6 +32,7 @@ export interface DeskStep { at?: string; by?: string; kind: string; text: string
 export interface DeskReads { steps: DeskStep[]; peer?: DeskStep; unseen?: DeskStep }
 export interface ChatThread {
   id: number; branch_id: number; slug?: string; store_name?: string; customer_id?: number; customer?: string; phone_tail?: string
+  lv?: number // for the store: the customer's level on the platform (docs/USER_LEVEL_DESIGN.md §10); none shows nothing
   peer: string; last_kind: string; last_text: string; last_sender: 'customer' | 'store' | 'system'; last_at: string
   unread: number; count: number; order: OrderTag | null
   peer_read_id: number // the other side read up to this message (docs/READ_RECEIPT_DESIGN.md §12.1)
@@ -155,6 +156,7 @@ export interface SupportRow {
   peer_read_id: number; last_id: number; resolved_at: string | null; resolved_by?: string
   marked?: ReadMark // an administrator marked it unread (§6.3)
   brand_id?: number; brand_name?: string; brand_color?: string; store_name?: string // the brand the latest message was about
+  lv?: number; first?: boolean // a customer's level (the real one), and that it is answered first (docs/USER_LEVEL_DESIGN.md §8.1)
   assist?: ThreadAssist
   presence?: Presence // the customer, or the store's "平台消息" desk (§6.18)
   seen?: DeskSeen // which administrator saw it, 已读未回 (§6.1, §6.2)

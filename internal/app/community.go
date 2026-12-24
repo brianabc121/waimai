@@ -673,6 +673,15 @@ func (a *App) mayWrite(ctx context.Context, tx pgx.Tx, customerID int64, kind st
 		return nil, rules, errMuted(*w.muted)
 	}
 	lvl := rules.of(w.level(rules))
+	if w.level(rules) == "normal" {
+		// a level adds to what a day allows, on top of "普通" only: never for
+		// one decided against lately (docs/USER_LEVEL_DESIGN.md §8.1)
+		perks, _, err := levelPerks(ctx, tx, customerID)
+		if err != nil {
+			return nil, rules, err
+		}
+		lvl.Posts, lvl.Comments = lvl.Posts+perks.Posts, lvl.Comments+perks.Comments
+	}
 	var today, perPost int
 	var last *time.Time
 	switch kind {

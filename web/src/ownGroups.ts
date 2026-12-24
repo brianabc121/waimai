@@ -42,7 +42,7 @@ export interface OwnJoinGroup {
 }
 // state: ok, gone, full, closed (not in this country), paused, nojoin (takes nobody in for now), banned, member, pending (asked, waiting), wait (refused lately)
 export interface OwnJoinInfo { code: string; state: string; signed_in: boolean; group?: OwnJoinGroup; group_id?: number; wait_days?: number }
-export interface OwnMember { handle: string; name: string; avatar?: boolean; role: OwnRole; me?: boolean; joined_at: string; muted_until?: string; invited_by?: string; new?: boolean; link_stopped?: boolean }
+export interface OwnMember { handle: string; name: string; avatar?: boolean; lv?: number; role: OwnRole; me?: boolean; joined_at: string; muted_until?: string; invited_by?: string; new?: boolean; link_stopped?: boolean }
 // hidden: the group hides its members, and a plain member gets its owner and admins only
 export interface OwnMembers { members: OwnMember[]; total: number; hidden: boolean; role: OwnRole }
 export interface OwnBan { handle: string; name: string; avatar?: boolean; at: string }

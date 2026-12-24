@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"log"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 
@@ -703,6 +704,11 @@ type SupportRow struct {
 	Presence *Presence `json:"presence,omitempty"`
 	// Marked: an administrator marked it unread (docs/READ_RECEIPT_DESIGN.md §6.3)
 	Marked *ReadMark `json:"marked,omitempty"`
+	// Lv is a customer's level (the real one, whatever they show others; 0
+	// while the levels are not on), First that it is answered first
+	// (docs/USER_LEVEL_DESIGN.md §8.1 "平台客服优先")
+	Lv    int  `json:"lv,omitempty"`
+	First bool `json:"first,omitempty"`
 	// Seen: which administrator saw the customer's or the store's last
 	// message, and whether it waits for an answer (§6.1, §6.2)
 	Seen *DeskSeen `json:"seen,omitempty"`
@@ -765,7 +771,8 @@ const supportCols = `t.id, t.party, COALESCE(t.customer_id,0), COALESCE(t.branch
 	COALESCE(c.phone, b.phone, ''), COALESCE(m.name, ''), t.last_kind, t.last_text, t.last_sender, t.last_at,
 	t.platform_unread, t.msg_count, t.party_read_id, COALESCE((SELECT max(lm.id) FROM support_messages lm WHERE lm.thread_id = t.id), 0), t.resolved_at, COALESCE(NULLIF(ru.display_name,''), ru.username, ''),
 	COALESCE(tb.id,0), COALESCE(tb.name,''), COALESCE(tb.color,''), COALESCE(tbb.name,''), t.last_sealed,
-	t.platform_marked_at, (SELECT COALESCE(NULLIF(mu.display_name,''), mu.username, '') FROM users mu WHERE mu.id = t.platform_marked_by)`
+	t.platform_marked_at, (SELECT COALESCE(NULLIF(mu.display_name,''), mu.username, '') FROM users mu WHERE mu.id = t.platform_marked_by),
+	CASE WHEN t.customer_id IS NULL THEN 0 ELSE customer_level(t.customer_id) END`
 
 const supportFrom = ` FROM support_threads t LEFT JOIN customers c ON c.id=t.customer_id LEFT JOIN branches b ON b.id=t.branch_id
 	LEFT JOIN merchants m ON m.id=b.merchant_id LEFT JOIN users ru ON ru.id=t.resolved_by
@@ -777,7 +784,7 @@ func (a *App) scanSupport(ctx context.Context, row interface{ Scan(...any) error
 	var mark markRow
 	err := row.Scan(&r.ID, &r.Party, &r.CustomerID, &r.BranchID, &r.Name, &r.Phone, &r.Merchant, &r.LastKind, &r.LastText,
 		&r.LastSender, &r.LastAt, &r.Unread, &r.Count, &r.PeerReadID, &r.LastID, &r.ResolvedAt, &r.Resolver,
-		&r.BrandID, &r.BrandName, &r.BrandColor, &r.StoreName, &sealed, &mark.at, &mark.by)
+		&r.BrandID, &r.BrandName, &r.BrandColor, &r.StoreName, &sealed, &mark.at, &mark.by, &r.Lv)
 	r.Marked = mark.mark()
 	r.LastText = a.lastWords(ctx, "support_threads", r.ID, r.LastText, sealed)
 	r.Kind = "customer"
@@ -835,10 +842,19 @@ func (a *App) AdminSupport(ctx context.Context, f SupportFilter) (*SupportList, 
 		FROM support_threads`).Scan(&out.Unread, &out.Open, &out.Needs); err != nil {
 		return nil, err
 	}
+	// among the unread, the customers whose level is answered first come
+	// first (docs/USER_LEVEL_DESIGN.md §8.1); the rest as before
+	first, err := supportFirstLevels(ctx, a.DB)
+	if err != nil {
+		return nil, err
+	}
+	args = append(args, first)
+	levelFirst := fmt.Sprintf(`CASE WHEN t.customer_id IS NOT NULL AND (t.platform_unread > 0 OR t.platform_marked_at IS NOT NULL)
+		THEN customer_level(t.customer_id) = ANY($%d::int[]) ELSE false END DESC`, len(args))
 	limit, offset := f.limitOffset()
 	args = append(args, limit, offset)
 	rows, err := a.DB.Query(ctx, `SELECT `+supportCols+supportFrom+` WHERE `+where+
-		fmt.Sprintf(` ORDER BY `+assistFirstOrder("support")+`, (t.platform_unread > 0 OR t.platform_marked_at IS NOT NULL) DESC, t.last_at DESC, t.id DESC LIMIT $%d OFFSET $%d`,
+		fmt.Sprintf(` ORDER BY `+assistFirstOrder("support")+`, (t.platform_unread > 0 OR t.platform_marked_at IS NOT NULL) DESC, `+levelFirst+`, t.last_at DESC, t.id DESC LIMIT $%d OFFSET $%d`,
 			len(args)-1, len(args)), args...)
 	if err != nil {
 		return nil, err
@@ -849,6 +865,7 @@ func (a *App) AdminSupport(ctx context.Context, f SupportFilter) (*SupportList, 
 		if err != nil {
 			return nil, err
 		}
+		r.First = slices.Contains(first, int32(r.Lv))
 		out.Chats = append(out.Chats, r)
 	}
 	if err := rows.Err(); err != nil {

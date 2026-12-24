@@ -3,7 +3,7 @@
 // shown here and nowhere else (DJ41). Texts are [zh, en].
 import { reactive } from 'vue'
 import { get, post, put } from '../../../api'
-import { extend } from '../../../i18n'
+import { extend, t } from '../../../i18n'
 import { qs } from '../util'
 
 export interface LvAct { on: boolean; pts: number; day_max?: number }
@@ -138,6 +138,8 @@ export async function tryNow() {
 }
 export async function saveNow() {
   if (!lv.r || lv.busy) return
+  // "打开" shows at once what was worked out so far: asked once more
+  if (lv.r.mode === 'on' && lv.page?.rules.mode !== 'on' && !window.confirm(t('ad.lv.mode_on_ask'))) return
   lv.busy = true; lv.error = ''; lv.saved = false
   try { take(await saveLevelRules(cleanRules(lv.r))); lv.saved = true } catch (e) { say(e) } finally { lv.busy = false }
 }
@@ -152,7 +154,8 @@ extend({
   'ad.lv.mode': ['总开关', 'Switch'], 'ad.lv.mode_off': ['关闭', 'Off'], 'ad.lv.mode_watch': ['只算不显示', 'Worked out, not shown'], 'ad.lv.mode_on': ['打开', 'On'],
   'ad.lv.mode_off_hint': ['不算成长值，谁也看不到等级。', 'Nothing is worked out; nobody sees a level.'],
   'ad.lv.mode_watch_hint': ['成长值和等级照算，只有平台在这里看得到；顾客和商家看不到。', 'Worked out and seen here only: customers and stores see nothing.'],
-  'ad.lv.mode_on_soon': ['“打开”要等顾客端的“我的等级”上线（下一批）。', '"On" comes with the customers\' own page (the next part).'],
+  'ad.lv.mode_on_hint': ['顾客在“我的”里看到自己的等级，别人和商家看到 Lv 徽章，等级带的权益（头像框、发言额度、活动个数、客服优先）生效。', 'Customers see their level under "Me", others and stores see the Lv badge, and what a level gives (ring, more posts a day, more meetups, support first) is in force.'],
+  'ad.lv.mode_on_ask': ['打开以后，顾客马上能看到自己的等级（按上一次计算的结果），别人和商家能看到 Lv 徽章，等级带的权益开始生效。要打开吗？', 'Once on, customers see their level at once (as last worked out), others and stores see the Lv badge, and what levels give is in force. Switch it on?'],
   'ad.lv.window': ['算法', 'Counted'], 'ad.lv.window_rolling': ['最近 12 个月滚动', 'The last 12 months'], 'ad.lv.window_total': ['累计，不降级', 'Everything, never down'],
   'ad.lv.hour': ['每天算一次', 'Once a day at'], 'ad.lv.hour_unit': ['点（马尼拉时间）', 'h (Manila)'],
   'ad.lv.daily_hint': ['等级每天这个钟点统一算一次，不是事情一发生就变。平台在“用户”里对一个人的操作当场生效。',

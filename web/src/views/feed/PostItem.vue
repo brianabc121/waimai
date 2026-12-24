@@ -15,6 +15,8 @@ import { postEvent, reading, vPostSeen, type PostSrc } from '../../postStats'
 import { storePath } from '../../site'
 import CardMessage from '../chat/CardMessage.vue'
 import MerchantBadge from '../im/MerchantBadge.vue'
+import LevelBadge from '../../level/LevelBadge.vue'
+import { lvRing } from '../../level/look'
 import { blocked, dropped, fresh, fx, hidBrand, note, reportIt, signedIn, toggleLike, writeComment } from './feed'
 import { toClipboard } from '../../cardClip'
 import '../../groupHome' // 群专享
@@ -170,13 +172,14 @@ async function remove() {
   <article v-post-seen="[p.id, src ?? '']" class="fp" :class="{ detail }" data-testid="post" :data-id="p.id">
     <div v-if="farNote" class="farnote" :class="{ pick: farNote.pick }" data-testid="post-far">
       <b>{{ farNote.title }}</b><span>{{ farNote.text }}</span></div>
-    <span class="av" :style="p.author.color && !avatarOf(p.author) ? { background: p.author.color } : {}">
+    <span class="av" :style="[p.author.color && !avatarOf(p.author) ? { background: p.author.color } : {}, lvRing(p.author.lv)]">
       <img v-if="avatarOf(p.author)" :src="avatarOf(p.author)" alt="" loading="lazy" /><i v-else>{{ initial(p.author) }}</i></span>
     <div class="fp-main">
       <div class="fp-head">
         <router-link v-if="authorTo(p.author)" :to="authorTo(p.author)" class="nm" data-testid="post-author">{{ nameOf(p.author) }}</router-link>
         <b v-else class="nm">{{ nameOf(p.author) }}</b>
         <MerchantBadge v-if="detail && p.author.kind === 'brand'" />
+        <LevelBadge v-if="p.author.kind === 'customer'" :lv="p.author.lv" />
         <i v-if="p.audience === 'groups'" class="gonly" data-testid="post-group-only">{{ t('gh.group_only') }}</i>
         <span class="grow"></span>
         <button v-if="detail && p.author.slug" type="button" class="btn small enter" data-testid="post-enter" @click="enter">{{ t('fd.enter_store') }}</button>
@@ -272,7 +275,7 @@ async function remove() {
       <div v-for="c in tops" :key="c.id" class="dc" data-testid="post-cm" :data-id="c.id">
         <span class="av sm"><img v-if="avatarOf(c.author)" :src="avatarOf(c.author)" alt="" /><i v-else>{{ initial(c.author) }}</i></span>
         <div class="dc-main">
-          <div class="who"><router-link v-if="authorTo(c.author)" :to="authorTo(c.author)">{{ nameOf(c.author) }}</router-link><template v-else>{{ nameOf(c.author) }}</template><MerchantBadge v-if="c.author.kind === 'brand'" class="cm-mb" /><em v-if="c.folded" class="fmark">{{ t('fd.folded_mark') }}</em></div>
+          <div class="who"><router-link v-if="authorTo(c.author)" :to="authorTo(c.author)">{{ nameOf(c.author) }}</router-link><template v-else>{{ nameOf(c.author) }}</template><MerchantBadge v-if="c.author.kind === 'brand'" class="cm-mb" /><LevelBadge v-else :lv="c.author.lv" class="cm-mb" /><em v-if="c.folded" class="fmark">{{ t('fd.folded_mark') }}</em></div>
           <p>{{ textOf('comment', c.id, c.body) }}</p>
           <div class="dc-ops">
             <time>{{ when(c.at) }}</time>
@@ -286,7 +289,7 @@ async function remove() {
             </template>
           </div>
           <div v-for="a in answers(c)" :key="a.id" class="ans" data-testid="post-cm" :data-id="a.id">
-            <b class="who" :class="{ store: a.author.kind === 'brand' }">{{ nameOf(a.author) }}</b><MerchantBadge v-if="a.author.kind === 'brand'" class="cm-mb" />
+            <b class="who" :class="{ store: a.author.kind === 'brand' }">{{ nameOf(a.author) }}</b><MerchantBadge v-if="a.author.kind === 'brand'" class="cm-mb" /><LevelBadge v-else :lv="a.author.lv" class="cm-mb" />
             <template v-if="a.reply_to"> {{ t('fd.reply_to') }} <b class="who">{{ a.reply_to }}</b></template>：{{ textOf('comment', a.id, a.body) }}
             <span class="dc-ops">
               <time>{{ when(a.at) }}</time>

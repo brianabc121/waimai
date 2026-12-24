@@ -154,13 +154,16 @@ type OrderTag struct {
 // who is looking: a customer sees the store, a store the customer, the
 // platform both.
 type ChatThread struct {
-	ID         int64     `json:"id"`
-	BranchID   int64     `json:"branch_id"`
-	Slug       string    `json:"slug,omitempty"`
-	StoreName  string    `json:"store_name,omitempty"`
-	CustomerID int64     `json:"customer_id,omitempty"`
-	Customer   string    `json:"customer,omitempty"`
-	PhoneTail  string    `json:"phone_tail,omitempty"`
+	ID         int64  `json:"id"`
+	BranchID   int64  `json:"branch_id"`
+	Slug       string `json:"slug,omitempty"`
+	StoreName  string `json:"store_name,omitempty"`
+	CustomerID int64  `json:"customer_id,omitempty"`
+	Customer   string `json:"customer,omitempty"`
+	PhoneTail  string `json:"phone_tail,omitempty"`
+	// Lv is the customer's level on the platform as the store sees it (0:
+	// none to show, docs/USER_LEVEL_DESIGN.md §10); the customer's own side has none
+	Lv         int       `json:"lv,omitempty"`
 	Peer       string    `json:"peer"` // the other side's account (c_1, b_2)
 	LastKind   string    `json:"last_kind"`
 	LastText   string    `json:"last_text"`
@@ -304,7 +307,7 @@ func (a *App) scanStoreThread(ctx context.Context, rows pgx.Rows) (ChatThread, e
 	var sealed []byte
 	var mark markRow
 	err := rows.Scan(&t.ID, &t.BranchID, &t.CustomerID, &t.Customer, &t.PhoneTail, &t.LastKind, &t.LastText, &t.LastSender, &t.LastAt,
-		&t.Unread, &t.Count, &t.PeerReadID, &t.LastID, &oid, &no, &acc, &ful, &t.BrandID, &t.BrandName, &t.BrandColor, &sealed, &mark.at, &mark.by)
+		&t.Unread, &t.Count, &t.PeerReadID, &t.LastID, &oid, &no, &acc, &ful, &t.BrandID, &t.BrandName, &t.BrandColor, &sealed, &mark.at, &mark.by, &t.Lv)
 	t.Marked = mark.mark()
 	t.LastText = a.lastWords(ctx, "chat_threads", t.ID, t.LastText, sealed)
 	t.Peer, t.Order = customerIM(t.CustomerID), orderTag(oid, no, acc, ful)
@@ -314,7 +317,8 @@ func (a *App) scanStoreThread(ctx context.Context, rows pgx.Rows) (ChatThread, e
 const storeThreadCols = `t.id, t.branch_id, t.customer_id, ` + customerName + `, right(c.phone, 4), t.last_kind, t.last_text,
 	t.last_sender, t.last_at, t.store_unread, t.msg_count, t.customer_read_id, COALESCE((SELECT max(lm.id) FROM chat_messages lm WHERE lm.thread_id = t.id), 0), ao.id, ao.public_no, ao.acceptance_status, ao.fulfillment_status,
 	COALESCE(tb.id, 0), COALESCE(tb.name, ''), COALESCE(tb.color, ''), t.last_sealed,
-	t.store_marked_at, (SELECT COALESCE(NULLIF(mu.display_name,''), mu.username, '') FROM users mu WHERE mu.id = t.store_marked_by)`
+	t.store_marked_at, (SELECT COALESCE(NULLIF(mu.display_name,''), mu.username, '') FROM users mu WHERE mu.id = t.store_marked_by),
+	customer_lv(t.customer_id)`
 
 // StoreChats lists a store's conversations: the ones with an open order
 // first, then the latest.
@@ -574,8 +578,8 @@ func (a *App) StoreChatWith(ctx context.Context, branchID, customerID int64, bra
 			WHERE o.branch_id=$1 AND o.customer_id=c.id ORDER BY o.id DESC LIMIT 1), ''),
 			(SELECT count(*) FROM orders o WHERE o.branch_id=$1 AND o.customer_id=c.id AND o.channel <> 'dine_in'
 				AND ($3::bigint[] IS NULL OR o.brand_id = ANY($3))),
-			EXISTS (SELECT 1 FROM chat_blocks k WHERE k.branch_id=$1 AND k.customer_id=c.id)
-		FROM customers c WHERE c.id=$2`, branchID, customerID, brands).Scan(&phone, &out.Customer, &out.Total, &out.Blocked)
+			EXISTS (SELECT 1 FROM chat_blocks k WHERE k.branch_id=$1 AND k.customer_id=c.id), customer_lv(c.id)
+		FROM customers c WHERE c.id=$2`, branchID, customerID, brands).Scan(&phone, &out.Customer, &out.Total, &out.Blocked, &out.Lv)
 	if isNoRows(err) {
 		return nil, ErrNotFound
 	}

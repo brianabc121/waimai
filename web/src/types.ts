@@ -245,7 +245,9 @@ export interface Review { id: number; display_name: string; rating: number; tast
   // a service order's people and their stars (0 = none given)
   staff?: ReviewStaff[]
   // the viewer wrote it (logged in as the order's customer): token is the order's link, which deletes it (docs/STORE_REVIEW_DESIGN.md §4.3)
-  mine?: boolean; token?: string }
+  mine?: boolean; token?: string
+  // the writer's level on the platform as others see it (docs/USER_LEVEL_DESIGN.md §9.4); none shows nothing
+  lv?: number }
 export interface ReviewStaff { id: number; name: string; photo: string; stars: number }
 export interface ReviewPage { summary: ReviewSummary; reviews: Review[]; more: boolean }
 export interface OrderReview { can_review: boolean; review: Review | null; service?: boolean; staff?: ReviewStaff[]; parcel?: boolean
@@ -668,6 +670,8 @@ export interface StoreMember {
   place_name?: string; place_id?: string
   // who put the pin where it is (docs/MANUAL_ADDRESS_DESIGN.md 14.1)
   pin_source?: string
+  // looked up alone: the level on the platform of the account with this number (docs/USER_LEVEL_DESIGN.md §10); none shows nothing
+  lv?: number
   expires_at: string | null; created_at: string
   stats?: { week: number; month: number; quarter: number; orders: number; spent: number; last_at: string | null; favorites: string[]
     // the deliveries that failed through the customer's fault, 30 days (docs/DELIVERY_FAIL_DESIGN.md §4.6)

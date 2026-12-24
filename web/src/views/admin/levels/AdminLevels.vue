@@ -118,14 +118,14 @@ const logLine = (c: LvLog) => (c.changes.length > 4 && !open.value.includes(c.ve
           <div class="seg light">
             <button type="button" :class="{ on: r.mode === 'off' }" data-testid="lv-mode-off" @click="r.mode = 'off'">{{ t('ad.lv.mode_off') }}</button>
             <button type="button" :class="{ on: r.mode === 'watch' }" data-testid="lv-mode-watch" @click="r.mode = 'watch'">{{ t('ad.lv.mode_watch') }}</button>
-            <button type="button" :class="{ on: r.mode === 'on' }" disabled :title="t('ad.lv.mode_on_soon')" data-testid="lv-mode-on">{{ t('ad.lv.mode_on') }}</button>
+            <button type="button" :class="{ on: r.mode === 'on' }" data-testid="lv-mode-on" @click="r.mode = 'on'">{{ t('ad.lv.mode_on') }}</button>
           </div>
           <b>{{ t('ad.lv.window') }}</b>
           <div class="seg light">
             <button type="button" :class="{ on: r.window === 'rolling' }" data-testid="lv-window-rolling" @click="r.window = 'rolling'">{{ t('ad.lv.window_rolling') }}</button>
             <button type="button" :class="{ on: r.window === 'total' }" data-testid="lv-window-total" @click="r.window = 'total'">{{ t('ad.lv.window_total') }}</button>
           </div>
-          <p class="small muted wide">{{ r.mode === 'off' ? t('ad.lv.mode_off_hint') : t('ad.lv.mode_watch_hint') }} {{ t('ad.lv.mode_on_soon') }}</p>
+          <p class="small muted wide" data-testid="lv-mode-hint">{{ t(`ad.lv.mode_${r.mode}_hint`) }}</p>
         </div>
         <div class="bar">
           <label class="inline"><b>{{ t('ad.lv.hour') }}</b>

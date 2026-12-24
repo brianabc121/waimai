@@ -6222,6 +6222,8 @@
  "lv.load_failed":"No se pudo cargar. Inténtalo de nuevo",
  "lv.off":"Los niveles aún no están abiertos",
  "me.level":"Mi nivel",
+ "lv.shop":"Nivel en la plataforma",
+ "lv.shop_hint":"El nivel de este cliente en la plataforma, según sus pedidos y su participación en toda la plataforma durante el último año. Aquí solo se muestra el nivel, nunca lo que gastó en otras tiendas.",
  "mm.kind_level":"Nivel",
  "msg.level.up":"Ahora eres Lv{lv}",
  "msg.level.up.body":"Mira lo que te da tu nuevo nivel",

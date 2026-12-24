@@ -30,7 +30,8 @@ export interface GOrderLine {
 }
 export interface GOrderPerson {
   // pos: where they stand in it (0 is its starter), for the starter's buttons; handle: their community page (to its group alone)
-  pos: number; handle?: string; name: string; avatar?: boolean; me?: boolean; starter?: boolean
+  // lv: their level as others see it (docs/USER_LEVEL_DESIGN.md §9.4), to its group alone like the handle
+  pos: number; handle?: string; name: string; avatar?: boolean; lv?: number; me?: boolean; starter?: boolean
   lines: GOrderLine[]; subtotal: number
   // once ordered: their goods after the offers shared onto them, their part of the fees, what they owe now, and what it was when placed (when it changed)
   goods: number; share: number; due: number; was?: number

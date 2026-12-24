@@ -72,6 +72,10 @@ type Review struct {
 	// is set on the customer's own list.
 	Mine  bool   `json:"mine,omitempty"`
 	Token string `json:"token,omitempty"`
+	// Lv: the level of who wrote it, where others may see it
+	// (docs/USER_LEVEL_DESIGN.md §9.4, DJ37); it changes neither the
+	// store's stars nor the order of the list (Q13)
+	Lv int `json:"lv,omitempty"`
 }
 
 // ReviewStaff is a person of a service order and their stars (0 = none given).
@@ -240,7 +244,8 @@ func (a *App) StoreReviewsFor(ctx context.Context, slug, filter string, offset i
 	}
 	out := &ReviewPage{Summary: *sum, Reviews: []Review{}}
 	rows, err := a.DB.Query(ctx, `SELECT r.id, r.order_id, r.display_name, r.rating, COALESCE(r.taste, 0), COALESCE(r.packaging, 0), r.delivery,
-		r.speed, r.service, r.comment, r.created_at FROM reviews r WHERE r.branch_id=$1 AND r.brand_id=$4 AND `+cond+`
+		r.speed, r.service, r.comment, r.created_at, customer_lv((SELECT o.customer_id FROM orders o WHERE o.id = r.order_id))
+		FROM reviews r WHERE r.branch_id=$1 AND r.brand_id=$4 AND `+cond+`
 		ORDER BY r.created_at DESC, r.id DESC LIMIT $2 OFFSET $3`, b.ID, reviewPageSize+1, offset, br.ID)
 	if err != nil {
 		return nil, err
@@ -251,7 +256,7 @@ func (a *App) StoreReviewsFor(ctx context.Context, slug, filter string, offset i
 		r := Review{Items: []ReviewItem{}}
 		var orderID int64
 		if err := rows.Scan(&r.ID, &orderID, &r.DisplayName, &r.Rating, &r.Taste, &r.Packaging, &r.Delivery,
-			&r.Speed, &r.Service, &r.Comment, &r.CreatedAt); err != nil {
+			&r.Speed, &r.Service, &r.Comment, &r.CreatedAt, &r.Lv); err != nil {
 			rows.Close()
 			return nil, err
 		}

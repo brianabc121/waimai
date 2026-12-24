@@ -6222,6 +6222,8 @@
  "lv.load_failed":"Không tải được. Vui lòng thử lại",
  "lv.off":"Cấp độ chưa mở",
  "me.level":"Cấp độ của tôi",
+ "lv.shop":"Cấp độ trên nền tảng",
+ "lv.shop_hint":"Cấp độ của khách hàng này trên nền tảng, tính theo việc đặt hàng và tham gia trên toàn nền tảng trong một năm qua. Ở đây chỉ hiện cấp độ, không hiện số tiền khách đã chi ở quán khác.",
  "mm.kind_level":"Cấp độ",
  "msg.level.up":"Bạn đã lên Lv{lv}",
  "msg.level.up.body":"Xem quyền lợi của cấp mới",

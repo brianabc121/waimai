@@ -6,6 +6,7 @@ import { onBeforeUnmount, ref, watch } from 'vue'
 import { get } from '../../api'
 import { extend, t } from '../../i18n'
 import { now, presenceText, type Presence } from '../../presence'
+import ShopLevel from '../../level/ShopLevel.vue'
 
 extend({
   'onl.registered': ['已注册', 'Has an account'],
@@ -16,12 +17,13 @@ const props = defineProps<{ bid: number; order: number }>()
 // got: whether the order was placed with an account (the order popup lets
 // the store open the customer's card then)
 const emit = defineEmits<{ got: [registered: boolean] }>()
-const got = ref<{ registered: boolean; presence?: Presence } | null>(null)
+// lv: their level on the platform as stores see it (docs/USER_LEVEL_DESIGN.md §10)
+const got = ref<{ registered: boolean; presence?: Presence; lv?: number } | null>(null)
 // numbered: the answer for an order shown before is dropped
 let seq = 0
 async function load() {
   const n = ++seq
-  const r = await get<{ registered: boolean; presence?: Presence }>(`/merchant/branches/${props.bid}/orders/${props.order}/presence`).catch(() => null)
+  const r = await get<{ registered: boolean; presence?: Presence; lv?: number }>(`/merchant/branches/${props.bid}/orders/${props.order}/presence`).catch(() => null)
   if (n === seq && r) {
     if (!got.value || got.value.registered !== r.registered) emit('got', r.registered)
     got.value = r
@@ -35,11 +37,14 @@ const state = () => !got.value?.registered ? 'none' : got.value.presence?.online
 </script>
 
 <template>
-  <span v-if="got" class="oct" :class="state()" data-testid="order-cust-tag" :data-state="state()">
-    <template v-if="!got.registered">{{ t('onl.unregistered') }}</template>
-    <template v-else-if="got.presence">{{ presenceText(got.presence, '', now) }}</template>
-    <template v-else>{{ t('onl.registered') }}</template>
-  </span>
+  <template v-if="got">
+    <span class="oct" :class="state()" data-testid="order-cust-tag" :data-state="state()">
+      <template v-if="!got.registered">{{ t('onl.unregistered') }}</template>
+      <template v-else-if="got.presence">{{ presenceText(got.presence, '', now) }}</template>
+      <template v-else>{{ t('onl.registered') }}</template>
+    </span>
+    <ShopLevel :lv="got.lv" />
+  </template>
 </template>
 
 <style scoped>
