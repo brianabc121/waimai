@@ -291,7 +291,8 @@ func TestGroupRunOrders(t *testing.T) {
 	// the store's list names who and where; anyone's names a first letter and the goods
 	rows, err := a.GroupRunOrders(ctx, r.branchID, run.ID, r.owner)
 	noErr(t, err)
-	if len(rows) != 2 || rows[0].RunNo != 1 || rows[1].RunNo != 2 || rows[1].Unit != "" {
+	if len(rows) != 2 || rows[0].RunNo != 1 || rows[1].RunNo != 2 || rows[0].Unit != "" || rows[1].Unit != "18F 前台找 Ann" ||
+		len(rows[1].Goods) != 1 || rows[1].Goods[0].Name != "卤肉饭" || rows[1].Goods[0].Qty != 1 {
 		t.Fatalf("the store's list: %s", toJSON(t, rows))
 	}
 	pub, err := a.GroupRunByCode(ctx, run.Code, 0)

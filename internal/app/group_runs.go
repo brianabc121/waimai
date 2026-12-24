@@ -123,6 +123,13 @@ type GroupRun struct {
 	EndReason   string         `json:"end_reason,omitempty"`
 	EndedAt     *time.Time     `json:"ended_at,omitempty"`
 	Currency    string         `json:"currency"`
+	// the store's clock, and the brand's page the link and the poster lead
+	// to (SJ14): <store_no>.<site domain>/go/<code>
+	Timezone  string `json:"timezone"`
+	BrandName string `json:"brand_name"`
+	StoreNo   int    `json:"store_no"`
+	Slug      string `json:"slug"`
+	Logo      string `json:"logo,omitempty"`
 	// Orders: its live orders; Goods: their goods before discounts (成团)
 	Orders    int       `json:"orders"`
 	Goods     int64     `json:"goods"`
@@ -756,7 +763,9 @@ func (a *App) GroupRunOf(ctx context.Context, branchID, id int64) (*GroupRun, er
 		MinOrder: r.minOrder, NeedOrders: r.needOrders, NeedAmount: r.needAmount, MaxOrders: r.maxOrders, Note: r.note,
 		OnPage: r.onPage, WaitMinutes: r.wait, Pay: r.pay, Status: r.status, EndReason: r.endReason, EndedAt: r.endedAt, CreatedAt: r.createdAt,
 		Items: []GroupRunItem{}}
-	if err := a.DB.QueryRow(ctx, `SELECT currency FROM branches WHERE id=$1`, branchID).Scan(&v.Currency); err != nil {
+	if err := a.DB.QueryRow(ctx, `SELECT b.currency, b.timezone, br.name, br.store_no, br.slug, COALESCE(NULLIF(br.logo_url, ''), b.logo_url)
+		FROM branches b JOIN brands br ON br.id=$2 AND br.branch_id=b.id WHERE b.id=$1`, branchID, r.brandID).Scan(
+		&v.Currency, &v.Timezone, &v.BrandName, &v.StoreNo, &v.Slug, &v.Logo); err != nil {
 		return nil, err
 	}
 	if v.Orders, v.Goods, err = runCounts(ctx, a.DB, id); err != nil {
@@ -784,11 +793,22 @@ type GroupRunOrder struct {
 	Status   string `json:"status"`
 	Total    int64  `json:"total"`
 	Unit     string `json:"unit"`
-	// of a run paid first (SJ45): what is left to pay by transfer, whether
-	// nothing is, and the latest transfer the customer said they made
+	// what is left to pay (at the door, or of a run paid first by transfer)
+	// and whether nothing is; of a run paid first, the latest transfer the
+	// customer said they made (SJ45)
 	Due   int64     `json:"due"`
 	Paid  bool      `json:"paid"`
 	Claim *PayClaim `json:"claim,omitempty"`
+	// Goods: what it holds now, for the list and the kitchen's sum
+	Goods []RunGood `json:"goods"`
+}
+
+// RunGood is one line of a run's order: the goods, what was chosen of them
+// ("大份 · 加卤蛋"), how many.
+type RunGood struct {
+	Name string `json:"name"`
+	Opts string `json:"opts,omitempty"`
+	Qty  int    `json:"qty"`
 }
 
 // GroupRunOrders lists a run's orders by their number (SJ21): the store's
@@ -797,7 +817,9 @@ func (a *App) GroupRunOrders(ctx context.Context, branchID, id int64, u *User) (
 	if _, err := a.StoreGroupRun(ctx, branchID, id, u); err != nil {
 		return nil, err
 	}
-	rows, err := a.DB.Query(ctx, `SELECT o.id, o.public_no, o.run_no, o.customer_name, o.acceptance_status, o.total, o.address_unit,
+	// where to find each one: what they wrote for the place (SJ19), or their own address's unit and note
+	rows, err := a.DB.Query(ctx, `SELECT o.id, o.public_no, o.run_no, o.customer_name, o.acceptance_status, o.total,
+			CASE WHEN r.mode = 'drop' THEN o.address_note ELSE concat_ws(' · ', NULLIF(o.address_unit, ''), NULLIF(o.address_note, '')) END,
 			`+runDueSQL+`, `+runPaidSQL+`, r.pay = 'first'
 		FROM orders o JOIN group_runs r ON r.id = o.group_run_id WHERE o.group_run_id=$1 AND r.branch_id=$2 ORDER BY o.run_no`, id, branchID)
 	if err != nil {
@@ -815,16 +837,38 @@ func (a *App) GroupRunOrders(ctx context.Context, branchID, id int64, u *User) (
 	if out == nil {
 		out = []GroupRunOrder{}
 	}
+	at := map[int64]int{}
 	for i := range out {
+		at[out[i].OrderID] = i
+		out[i].Goods = []RunGood{}
 		if !first {
-			out[i].Due, out[i].Paid = 0, false
 			continue
 		}
 		if out[i].Claim, err = lastPayClaim(ctx, a.DB, out[i].OrderID); err != nil {
 			return nil, err
 		}
 	}
-	return out, nil
+	// the lines not taken back: of a cancelled order, what it had
+	rows, err = a.DB.Query(ctx, `SELECT oi.order_id, oi.name, oi.qty,
+			COALESCE((SELECT string_agg(x->>'name', ' · ') FROM jsonb_array_elements(oi.options) x), '')
+		FROM order_items oi JOIN orders o ON o.id = oi.order_id
+		WHERE o.group_run_id=$1 AND o.branch_id=$2 AND oi.void_id IS NULL AND oi.void_reason = '' AND (oi.prep_status <> 'cancelled' OR o.acceptance_status NOT IN ('pending','accepted'))
+		ORDER BY oi.order_id, oi.id`, id, branchID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var oid int64
+		var g RunGood
+		if err := rows.Scan(&oid, &g.Name, &g.Qty, &g.Opts); err != nil {
+			return nil, err
+		}
+		if i, ok := at[oid]; ok {
+			out[i].Goods = append(out[i].Goods, g)
+		}
+	}
+	return out, rows.Err()
 }
 
 // notifyRun tells the store's pages that a run changed.
