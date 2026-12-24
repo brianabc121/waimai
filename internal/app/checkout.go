@@ -629,8 +629,8 @@ func (a *App) SetOrderPayment(ctx context.Context, orderID int64, in PayInput, a
 				// has all of that back, and nothing of it looks paid in
 				// advance by the customer (PS6; review d70f746 B35+B41-5)
 				if was != nil && now != nil && *now != *was {
-					if _, err := tx.Exec(ctx, `UPDATE courier_jobs SET cash = cash + $2 WHERE order_id=$1 AND paid_in
-						AND status IN ('active', 'done')`, o.ID, *now-*was); err != nil {
+					if _, err := tx.Exec(ctx, `UPDATE courier_jobs j SET cash = j.cash + $2 FROM orders o WHERE j.order_id=$1 AND o.id = j.order_id
+						AND j.paid_in AND j.status IN ('active', 'done') AND o.topup_cash = 0`, o.ID, *now-*was); err != nil {
 						return err
 					}
 				}
