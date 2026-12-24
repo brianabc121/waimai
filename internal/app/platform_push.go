@@ -830,6 +830,10 @@ func (a *App) MaskPushContacts(ctx context.Context) (int, error) {
 	if err != nil {
 		return 0, wrap("mask pushed contacts", err)
 	}
+	// and the platforms' own riders, of every pushed order (§8)
+	if err := a.maskPushRiders(ctx); err != nil {
+		return 0, err
+	}
 	return int(tag.RowsAffected()), nil
 }
 
@@ -1073,108 +1077,6 @@ func (a *App) PushCancel(ctx context.Context, p *OpenPartner, no PushRef, reason
 		return nil, err
 	}
 	return a.pushResult(ctx, a.DB, p, id)
-}
-
-// PushRiderInput is what the platform says of its rider (§7.2 ④).
-type PushRiderInput struct {
-	Status     string     `json:"status"` // assigned, arrived, picked_up, delivered, failed
-	RiderName  string     `json:"rider_name"`
-	OccurredAt *time.Time `json:"occurred_at"`
-}
-
-var pushRiderOrder = map[string]int{"assigned": 1, "arrived": 2, "picked_up": 3, "delivered": 4, "failed": 4}
-
-// pushClockSkew is how far ahead of ours a platform's clock may be.
-const pushClockSkew = 2 * time.Minute
-
-// riderBehind says a rider update at at is behind the one kept: older
-// (but a status further on within pushClockSkew of it is two clocks a
-// little apart: it stands, at the kept time); at the same time and not
-// further on; or going back from taken away. It returns the time to keep.
-func riderBehind(status string, at time.Time, kept string, keptAt time.Time) (bool, time.Time) {
-	rank, keptRank := pushRiderOrder[status], pushRiderOrder[kept]
-	switch {
-	case (kept == "picked_up" || kept == "delivered") && rank < keptRank:
-		return true, at
-	case at.Before(keptAt) && rank > keptRank && keptAt.Sub(at) <= pushClockSkew:
-		return false, keptAt
-	case at.Before(keptAt):
-		return true, at
-	case at.Equal(keptAt) && rank < keptRank:
-		return true, at
-	}
-	return false, at
-}
-
-// PushRider notes the platform's rider. An update older than the newest
-// one kept is ignored (§7.7). A time ahead of ours by more than
-// pushClockSkew is taken as now; a status further on stands at the same
-// time or up to pushClockSkew before the kept one (one update with the
-// platform's time, the next without, ours); and once the rider took the
-// order away (picked_up, delivered) no earlier status goes back over it
-// (review a8647ba E-6). When the rider
-// took a packed order away the order is handed over, as staff would tap it.
-func (a *App) PushRider(ctx context.Context, p *OpenPartner, no PushRef, in PushRiderInput) (*PushResult, error) {
-	if _, ok := pushRiderOrder[in.Status]; !ok {
-		return nil, OpenFieldError("status", "assigned, arrived, picked_up, delivered or failed")
-	}
-	name, err := pushText(in.RiderName, 60, "rider_name")
-	if err != nil {
-		return nil, err
-	}
-	id, err := pushOrderOf(ctx, a.DB, p, no)
-	if err != nil {
-		return nil, err
-	}
-	at := time.Now()
-	if in.OccurredAt != nil && !in.OccurredAt.After(at.Add(pushClockSkew)) {
-		at = *in.OccurredAt
-	}
-	ignored := false
-	err = a.inTx(ctx, func(tx pgx.Tx) error {
-		o, err := lockOrder(ctx, tx, id)
-		if err != nil {
-			return err
-		}
-		// the store delivers this one itself: there is no rider of the
-		// platform's to speak of, the store's rider comes in delivery.*
-		if o.ServiceType == "delivery" {
-			return Err(http.StatusConflict, "NOT_PLATFORM_DELIVERY", "the store delivers this order itself: there is no rider of yours to report")
-		}
-		var last *time.Time
-		var kept string
-		if err := tx.QueryRow(ctx, `SELECT rider_at, rider_status FROM platform_pushes WHERE order_id=$1 FOR UPDATE`, id).Scan(&last, &kept); err != nil {
-			return err
-		}
-		if last != nil {
-			var behind bool
-			if behind, at = riderBehind(in.Status, at, kept, *last); behind {
-				ignored = true
-				return nil
-			}
-		}
-		if _, err := tx.Exec(ctx, `UPDATE platform_pushes SET rider_status=$2, rider_name=CASE WHEN $3 <> '' THEN $3 ELSE rider_name END,
-			rider_at=$4 WHERE order_id=$1`, id, in.Status, name, at); err != nil {
-			return err
-		}
-		if err := audit(ctx, tx, o.BranchID, id, partnerActor(p), "order.platform_rider",
-			map[string]any{"status": in.Status, "rider": name}); err != nil {
-			return err
-		}
-		if (in.Status == "picked_up" || in.Status == "delivered") && o.Acceptance == "accepted" && o.Fulfillment == "awaiting_pickup" {
-			return a.handoff(ctx, tx, o, partnerActor(p))
-		}
-		return notify(ctx, tx, Event{BranchID: o.BranchID, OrderID: id})
-	})
-	if err != nil {
-		return nil, err
-	}
-	r, err := a.pushResult(ctx, a.DB, p, id)
-	if err != nil {
-		return nil, err
-	}
-	r.Ignored = ignored
-	return r, nil
 }
 
 // PushAdjustInput is money the platform took back from the store after the

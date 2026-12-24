@@ -183,6 +183,37 @@ func TestPlatformPushAPI(t *testing.T) {
 		t.Fatalf("rider: %v", got)
 	}
 	pc.want(422, "VALIDATION", "POST", "/orders/"+no+"/rider", map[string]any{"status": "lost"})
+	// the rider in full (docs/PLATFORM_ORDER_CHANGES_DESIGN.md §8): the platform's number of them, how to reach them,
+	// the plate, when they are due; "unassigned", then another rider. The desk reads who comes now and who came
+	// before, and may say it saw the change (nothing to see here: the bag is not packed, the call changes nothing).
+	_, longPlate := pc.want(422, "VALIDATION", "POST", "/orders/"+no+"/rider", map[string]any{"status": "assigned", "plate": strings.Repeat("9", 21)})
+	if d, _ := longPlate["error"].(map[string]any)["details"].(map[string]any); d["field"] != "plate" {
+		t.Fatalf("a plate too long: %v", longPlate)
+	}
+	pc.want(200, "", "POST", "/orders/"+no+"/rider", map[string]any{"status": "assigned", "rider_ref": "R-7", "rider_name": "Ben",
+		"rider_phone": "+639170000007", "plate": "NAB 1234", "eta": time.Now().Add(10 * time.Minute).UTC().Format(time.RFC3339)})
+	_, got = pc.want(200, "", "POST", "/orders/"+no+"/rider", map[string]any{"status": "unassigned"})
+	if dataOf(got)["rider_status"] != "unassigned" {
+		t.Fatalf("the rider dropped it: %v", got)
+	}
+	pc.want(200, "", "POST", "/orders/"+no+"/rider", map[string]any{"status": "assigned", "rider_ref": "R-9", "rider_name": "Juan", "plate": "XYZ 987"})
+	var deskID int64
+	if err := a.DB.QueryRow(ctx, `SELECT order_id FROM platform_pushes WHERE partner_id=$1 AND platform_order_no=$2`, pid, no).Scan(&deskID); err != nil {
+		t.Fatal(err)
+	}
+	seenURL := "/merchant/orders/" + fmt.Sprint(deskID) + "/platform-rider/seen"
+	newClient(t).want(401, "UNAUTHENTICATED", "POST", seenURL, map[string]any{})
+	desk := login(t, f.cashier).want(200, "", "POST", seenURL, map[string]any{})
+	dp, _ := desk["platform"].(map[string]any)["push"].(map[string]any)
+	was, _ := dp["rider_was"].(map[string]any)
+	steps, _ := dp["rider_log"].([]any)
+	if dp["rider_ref"] != "R-9" || dp["rider_name"] != "Juan" || dp["rider_plate"] != "XYZ 987" || dp["rider_status"] != "assigned" ||
+		was["ref"] != "R-7" || was["name"] != "Ben" || was["plate"] != "NAB 1234" || dp["rider_swapped_at"] != nil || len(steps) != 3 {
+		t.Fatalf("the desk's rider: %v", dp)
+	}
+	if last, _ := steps[len(steps)-1].(map[string]any); last["rider_name"] != "Juan" || last["swapped"] != true {
+		t.Fatalf("the rider's steps: %v", steps)
+	}
 
 	// an order the store delivers itself (docs/PLATFORM_ORDER_CHANGES_DESIGN.md §5): refused until the owner turns it
 	// on for this shop (the owner only); then it comes with the address, the number to call and the fee

@@ -20,6 +20,9 @@
 //    order desk shows 商家配送, the address, the number and its 转接码;
 //  - the platform changes that order's address and fee (§6): the desk has the
 //    new address, the one before, and the change as the platform's;
+//  - the platform's rider in full (§8): the number, the plate, when they are
+//    due; another rider sent for a packed order puts a bar before the desk
+//    (知道了), the order keeps who came before and says whom to hand it to;
 //  - the platform's 调用监控 › 平台推单: the partner's numbers, the order as it
 //    came; 接入方 lists the order that differs and the callback sent for an
 //    item sold out; paused with a reason, the push is refused; its own limit
@@ -339,6 +342,48 @@ await part('the platform changes that order’s address and fee: the desk has th
   await row.filter({ hasText: '顾客在平台改了地址' }).waitFor()
   await shot(desk, 'opf13-platform-address-change')
   step('the platform changed the address: 154.00 with the new fee; the desk shows the new address, the one before, and the change as the platform’s')
+})
+
+await part('the platform’s rider in full, and another rider for a packed order: who comes, who came before, 知道了 at the desk', async () => {
+  // docs/PLATFORM_ORDER_CHANGES_DESIGN.md §8 (mockup 03): the first order, which the platform's rider collects
+  const eta = new Date(Date.now() + 12 * 60000).toISOString()
+  let r = must(await platform('POST', `/orders/${SHOP}-1/rider`, { status: 'assigned', rider_ref: 'R-7', rider_name: 'Pedro S.', rider_phone: '+639170000007',
+    plate: 'NAB 1234', eta }), 'the rider assigned')
+  expect(r.data.rider_status, 'assigned', 'the rider’s status')
+  await desk.goto(BASE + `/merchant/orders?order=${orders.ok}`)
+  await desk.locator(tid('pb-rider')).filter({ hasText: 'Pedro S.' }).filter({ hasText: 'R-7' }).waitFor()
+  await desk.locator(tid('pb-rider-eta')).waitFor()
+  await desk.locator(tid('pb-rider-plate')).filter({ hasText: 'NAB 1234' }).waitFor()
+  await desk.locator(tid('pb-rider-phone')).filter({ hasText: '+639170000007' }).waitFor()
+  expect(await desk.locator(tid('pb-rider-was')).count(), 0, 'no rider before the first')
+  // the store makes and packs it; the platform takes Pedro off and sends Juan: the bag is waiting, the desk is told
+  let o = must(await api(desk, 'GET', `/merchant/orders/${orders.ok}`), 'the order')
+  if (o.acceptance_status !== 'accepted') o = must(await api(desk, 'POST', `/merchant/orders/${o.id}/accept`, { expected_version: o.version }), 'accepted')
+  for (const it of o.items.filter(i => i.needs_prep)) o = must(await api(desk, 'POST', `/kitchen/items/${it.id}/ready`, {}), 'made')
+  o = must(await api(desk, 'POST', `/kitchen/orders/${o.id}/pack`, { bags: 1, manifest_version: o.manifest_version }), 'packed')
+  expect(o.fulfillment_status, 'awaiting_pickup', 'packed and waiting')
+  r = must(await platform('POST', `/orders/${SHOP}-1/rider`, { status: 'unassigned' }), 'the rider dropped it')
+  expect(r.data.rider_status, 'unassigned', 'the rider’s status')
+  must(await platform('POST', `/orders/${SHOP}-1/rider`, { status: 'assigned', rider_ref: 'R-9', rider_name: 'Juan D.', plate: 'XYZ 987' }), 'another rider')
+  await desk.goto(BASE + '/merchant/orders')
+  const bar = desk.locator(`${tid('rider-swap-bar')}[data-order="${o.public_no}"]`)
+  await bar.filter({ hasText: 'Juan D.' }).filter({ hasText: 'XYZ 987' }).filter({ hasText: 'Pedro S.' }).waitFor()
+  await shot(desk, 'opf14-rider-swap-bar')
+  await bar.locator(tid('rider-swap-ok')).click()
+  await bar.waitFor({ state: 'detached' })
+  await desk.goto(BASE + `/merchant/orders?order=${orders.ok}`)
+  await desk.locator(tid('pb-rider')).filter({ hasText: 'Juan D.' }).locator(tid('pb-rider-swapped')).waitFor()
+  await desk.locator(tid('pb-rider-was')).filter({ hasText: 'Pedro S.' }).filter({ hasText: 'NAB 1234' }).waitFor()
+  expect(await desk.locator(`${tid('pb-rider-log')} [data-status]`).count(), 3, 'the rider’s steps')
+  await desk.locator(tid('hand-to')).filter({ hasText: 'Juan D.' }).waitFor()
+  await desk.locator(tid('hand-not')).filter({ hasText: 'Pedro S.' }).waitFor()
+  expect(await desk.locator(tid('rider-swap-bar')).count(), 0, 'the bar after 知道了')
+  await shot(desk, 'opf15-rider-swapped')
+  // Juan takes it: handed over as staff would tap it; nothing left to mind
+  must(await platform('POST', `/orders/${SHOP}-1/rider`, { status: 'picked_up', rider_ref: 'R-9', rider_name: 'Juan D.' }), 'picked up')
+  o = must(await api(desk, 'GET', `/merchant/orders/${orders.ok}`), 'the order after pickup')
+  expect(o.fulfillment_status, 'picked_up', 'handed over')
+  step('the rider in full: Pedro S. R-7 with plate, number and when due; packed, then Juan D. instead: the desk is told once, 知道了, 原来 Pedro S. kept, 交给 Juan D.')
 })
 
 await part('the platform: 平台推单 numbers and the order as it came; the partner’s page; a callback; paused', async () => {
