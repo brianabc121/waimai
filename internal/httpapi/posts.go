@@ -131,7 +131,9 @@ func (s *Server) postDetail(c *gin.Context) {
 	if !ok {
 		return
 	}
-	out, err := s.App.PostDetail(c, s.viewer(c), id)
+	// ?plaza=: the city whose plaza it is opened from, for a hot post read
+	// there from afar (docs/PLAZA_HEAT_DESIGN.md §7.3)
+	out, err := s.App.PostDetailIn(c, s.viewer(c), id, queryInt(c, "plaza"), position(c))
 	reply(c, out, err)
 }
 

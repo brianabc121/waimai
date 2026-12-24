@@ -1,0 +1,865 @@
+package app_test
+
+import (
+	"context"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/brianabc121/waimai/internal/app"
+	"github.com/brianabc121/waimai/internal/levels"
+)
+
+// 用户等级 against the real database (docs/USER_LEVEL_DESIGN.md §14.5): what
+// customers do goes through the real orders, refunds, reviews, posts and
+// group orders, the day's run is run as if the clock were at its hour, and
+// the numbers were worked out by hand. The sums themselves (the limits of a
+// day, the currencies, the samples DJ-S1–DJ-S4) are internal/levels' tests.
+//
+// 成长值 reads what was paid and writes no amount: every step that writes
+// an order's money is still checked with CheckOrderMoney.
+
+// levelClock is the clock ten minutes after a day's run: the next one from
+// now for 0, n days later for n. Never a Monday's, when everyone is worked
+// out again and other tests' customers would be too.
+func levelClock(n int) time.Time {
+	now := time.Now().In(levels.Manila)
+	run := time.Date(now.Year(), now.Month(), now.Day(), levels.Default().Hour, 0, 0, 0, levels.Manila)
+	if !run.After(now) {
+		run = run.AddDate(0, 0, 1)
+	}
+	for run = run.AddDate(0, 0, n); run.Weekday() == time.Monday; {
+		run = run.AddDate(0, 0, 1)
+	}
+	return run.Add(10 * time.Minute)
+}
+
+// levelMonth is the clock ten minutes after the run of a 1st: the first 1st
+// that is at least so many days (and an hour) from now for 0, a month later
+// for each n.
+func levelMonth(days, n int) time.Time {
+	from := time.Now().In(levels.Manila).AddDate(0, 0, days).Add(time.Hour)
+	first := time.Date(from.Year(), from.Month(), 1, levels.Default().Hour, 0, 0, 0, levels.Manila)
+	if first.Before(from) {
+		first = first.AddDate(0, 1, 0)
+	}
+	return first.AddDate(0, n, 0).Add(10 * time.Minute)
+}
+
+// levelRunAt is the worker's task as if the clock were then, for these
+// customers: what other tests left to work out is put aside, and a run of
+// that day an earlier test did is forgotten.
+func levelRunAt(t *testing.T, clock time.Time, ids ...int64) app.LevelRunResult {
+	t.Helper()
+	ctx := context.Background()
+	if ids == nil {
+		ids = []int64{}
+	}
+	_, err := testApp.DB.Exec(ctx, `DELETE FROM level_dirty WHERE NOT (customer_id = ANY($1))`, ids)
+	noErr(t, err)
+	_, err = testApp.DB.Exec(ctx, `DELETE FROM level_runs WHERE day = $1::date`, levels.Day(levels.Default().LastRun(clock)))
+	noErr(t, err)
+	res, err := testApp.LevelDailyAt(ctx, clock)
+	noErr(t, err)
+	if res.Left != 0 {
+		t.Fatalf("the run left %d to work out", res.Left)
+	}
+	return res
+}
+
+// levelTouch puts a customer with those to work out, as a change to one
+// of their things does.
+func levelTouch(t *testing.T, id int64) {
+	t.Helper()
+	_, err := testApp.DB.Exec(context.Background(), `INSERT INTO level_dirty (customer_id) VALUES ($1) ON CONFLICT DO NOTHING`, id)
+	noErr(t, err)
+}
+
+// levelRules saves the platform's rules changed for a test and puts the
+// defaults back after it.
+func levelRules(t *testing.T, mod func(*levels.Rules)) *app.LevelRulesView {
+	t.Helper()
+	admin := adminActor(t)
+	r := levels.Default()
+	mod(&r)
+	v, err := testApp.SaveLevelRules(context.Background(), admin, r)
+	noErr(t, err)
+	t.Cleanup(func() {
+		_, err := testApp.SaveLevelRules(context.Background(), admin, levels.Default())
+		noErr(t, err)
+	})
+	return v
+}
+
+// leveled reads a customer as the platform's page has them and says so
+// when their level or 成长值 is not what was worked out by hand: both what
+// the last run kept and what their record comes to line by line.
+func leveled(t *testing.T, step string, id int64, level, growth int) *app.LevelUser {
+	t.Helper()
+	u, err := testApp.LevelUserOf(context.Background(), id)
+	noErr(t, err)
+	if u.Level != level || u.Growth != growth || u.Score.Growth != growth {
+		t.Fatalf("%s: Lv%d with %d (the record comes to %d), by hand Lv%d with %d\n%s", step, u.Level, u.Growth, u.Score.Growth, level, growth, toJSON(t, u))
+	}
+	return u
+}
+
+// levelLine is the line of a customer's record for a thing.
+func levelLine(t *testing.T, u *app.LevelUser, kind string) app.LevelRecord {
+	t.Helper()
+	for _, r := range u.Records {
+		if r.Kind == kind {
+			return r
+		}
+	}
+	t.Fatalf("no %s in the record: %s", kind, toJSON(t, u.Records))
+	return app.LevelRecord{}
+}
+
+// levelOrder is a customer's order for pickup, picked up: the order and
+// the token its review is written with. Each step that writes its money is
+// checked.
+func levelOrder(t *testing.T, s *store, phone string, lines ...app.QuoteLineInput) (*app.Order, string) {
+	t.Helper()
+	ctx, a := context.Background(), testApp
+	q, err := a.CreateQuote(ctx, s.slug, app.QuoteInput{ServiceType: "pickup", Items: lines}, phone)
+	noErr(t, err)
+	p, err := a.PlaceOrder(ctx, s.slug, phone, uniq("k"), app.PlaceOrderInput{QuoteID: q.ID, CustomerName: "Ann"})
+	noErr(t, err)
+	o, err := a.OrderByToken(ctx, p.AccessToken)
+	noErr(t, err)
+	checked(t, "placed", o.ID)
+	o = finishPickup(t, o, s.staff)
+	checked(t, "picked up", o.ID)
+	return o, p.AccessToken
+}
+
+// levelRefund refunds so many of an order's line to the customer and says
+// so when the refund is not what was worked out by hand.
+func levelRefund(t *testing.T, s *store, o *app.Order, item int64, qty int, want int64) {
+	t.Helper()
+	ctx, a := context.Background(), testApp
+	in := app.RefundInput{ReasonKind: "customer", Dry: true}
+	in.Lines = append(in.Lines, struct {
+		ItemID int64 `json:"item_id"`
+		Qty    int   `json:"qty"`
+	}{item, qty})
+	rq, _, err := a.Refund(ctx, o.ID, in, s.staff)
+	noErr(t, err)
+	if rq.Suggested != want {
+		t.Fatalf("the refund suggests %d, by hand %d", rq.Suggested, want)
+	}
+	in.Dry, in.Method, in.Reason = false, "现金", "x"
+	_, _, err = a.Refund(ctx, o.ID, in, s.staff)
+	noErr(t, err)
+	checked(t, "refunded", o.ID)
+}
+
+// DJ30, DJ1–DJ6: nothing moves when the customer does a thing; the day's
+// run works it out. An order, its review, a refund of part and of all of
+// it, and the next order.
+func TestLevelDailyRun(t *testing.T) {
+	need(t)
+	ctx, a := context.Background(), testApp
+	s := newStore(t, true)
+	cust, phone := customer(t)
+
+	// five teas at 69.00 with tax in the price: 345.00, the store's service charge of 5% 17.25,
+	// the packaging 10.00: 372.25
+	o, token := levelOrder(t, s, phone, app.QuoteLineInput{ItemID: s.tea, Qty: 5})
+	if o.Totals.Total != 37225 {
+		t.Fatalf("the order comes to %d, by hand 37225", o.Totals.Total)
+	}
+	// picked up, and nothing moved: they wait for the day's run
+	u := leveled(t, "an order, before the run", cust, 1, 0)
+	if !u.Waiting || u.ComputedAt != nil || len(u.Records) != 0 {
+		t.Fatalf("before the run: %s", toJSON(t, u))
+	}
+	// the run of a day before the order was completed is not theirs either
+	levelRunAt(t, time.Now().Add(-24*time.Hour), cust)
+	leveled(t, "an order, after yesterday's run", cust, 1, 0)
+
+	// the day's run. ⌊372.25 ÷ 10⌋ + 2 = 39, the first order ever 20: 59, Lv2 (50)
+	if res := levelRunAt(t, levelClock(0), cust); res.People < 1 || res.Ups < 1 {
+		t.Fatalf("the run: %+v", res)
+	}
+	u = leveled(t, "an order", cust, 2, 59)
+	if u.Waiting || u.Score.Orders != 1 || u.Score.Classes[levels.Spend] != 59 || levelLine(t, u, levels.KOrder).Pts != 39 ||
+		levelLine(t, u, levels.KOrder).Amount != 37225 || levelLine(t, u, levels.KFirst).Pts != 20 {
+		t.Fatalf("after the run: %s", toJSON(t, u))
+	}
+	if len(u.Changes) != 1 || u.Changes[0].From != 1 || u.Changes[0].To != 2 || u.Changes[0].Reason != "up" || u.Changes[0].Growth != 59 {
+		t.Fatalf("the level's changes: %s", toJSON(t, u.Changes))
+	}
+	// the same run again does nothing: it is done for the day
+	if res, err := a.LevelDailyAt(ctx, levelClock(0)); err != nil || res.People != 0 {
+		t.Fatalf("the day's run a second time: %+v %v", res, err)
+	}
+
+	// a review of 120 characters: 5 for its words and 5 for their length, at the next run
+	_, err := a.SubmitReview(ctx, token, app.ReviewInput{Rating: 5, Taste: 5, Packaging: 5, Comment: strings.Repeat("好", 120)})
+	noErr(t, err)
+	if u = leveled(t, "a review, before the run", cust, 2, 59); !u.Waiting {
+		t.Fatal("a review puts its writer with those to work out")
+	}
+	levelRunAt(t, levelClock(1), cust)
+	u = leveled(t, "a review", cust, 2, 69)
+	if u.Score.Reviews != 1 || u.Score.Classes[levels.Review] != 10 {
+		t.Fatalf("a review: %s", toJSON(t, u.Score))
+	}
+
+	// two of the teas back, 138.00 and their 6.90 of the service charge: 144.90. What was paid is
+	// 227.35: ⌊22.735⌋ + 2 = 24; 24 + 20 + 10 = 54
+	levelRefund(t, s, o, o.Items[0].ID, 2, 14490)
+	leveled(t, "two teas back, before the run", cust, 2, 69)
+	levelRunAt(t, levelClock(2), cust)
+	u = leveled(t, "two teas back", cust, 2, 54)
+	if l := levelLine(t, u, levels.KOrder); l.Pts != 24 || l.Amount != 22735 {
+		t.Fatalf("the order's line: %+v", l)
+	}
+
+	// the rest back, with the packaging: nothing was paid, so the order, "the first order" and the
+	// order's review are worth nothing. Nobody goes down at a day's run: still Lv2.
+	levelRefund(t, s, o, o.Items[0].ID, 3, 22735)
+	levelRunAt(t, levelClock(3), cust)
+	u = leveled(t, "all of it back", cust, 2, 0)
+	if l := levelLine(t, u, levels.KOrder); l.Void != "refunded" || l.Pts != 0 || u.Score.Orders != 0 || u.Score.Reviews != 0 || u.Reach != 1 ||
+		levelLine(t, u, levels.KReview).Void != "refunded" || levelLine(t, u, levels.KFirst).Void != "gone" {
+		t.Fatalf("all of it back: %s", toJSON(t, u))
+	}
+
+	// the next order is their first that was paid for: one tea, 69.00 + 3.45 + 10.00 = 82.45,
+	// 8 + 2 + 20 = 30.
+	// "现在重算" is the platform not waiting for the hour.
+	_, token2 := levelOrder(t, s, phone, app.QuoteLineInput{ItemID: s.tea, Qty: 1})
+	leveled(t, "the next order, before the run", cust, 2, 0)
+	_, err = a.DB.Exec(ctx, `DELETE FROM level_dirty WHERE customer_id <> $1`, cust)
+	noErr(t, err)
+	now, err := a.LevelRunNow(ctx, adminActor(t))
+	noErr(t, err)
+	if now.People != 1 || now.Left != 0 {
+		t.Fatalf("现在重算: %+v", now)
+	}
+	leveled(t, "the next order", cust, 2, 30)
+
+	// its review, stars and two words: 1 (DJ3). Deleted, it leaves the record (DJ17).
+	_, err = a.SubmitReview(ctx, token2, app.ReviewInput{Rating: 4, Taste: 4, Packaging: 4, Comment: "好喝"})
+	noErr(t, err)
+	noErr(t, a.LevelRecalc(ctx, cust, time.Now()))
+	if u = leveled(t, "stars and two words", cust, 2, 31); u.Score.Reviews != 0 {
+		t.Fatalf("a review of two words is not one of the reviews a level asks for: %s", toJSON(t, u.Score))
+	}
+	_, err = a.RemoveReview(ctx, token2, cust)
+	noErr(t, err)
+	if u = leveled(t, "the review deleted, before the run", cust, 2, 31); !u.Waiting {
+		t.Fatal("deleting a review puts its writer with those to work out")
+	}
+	noErr(t, a.LevelRecalc(ctx, cust, time.Now()))
+	u = leveled(t, "the review deleted", cust, 2, 30)
+	if !slices.ContainsFunc(u.Records, func(r app.LevelRecord) bool { return r.Kind == levels.KReview && r.Void == "gone" && r.N == 2 }) {
+		t.Fatalf("the review deleted: %s", toJSON(t, u.Records))
+	}
+}
+
+// DJ22: an order at the customer's own store is worth nothing, and so is
+// its review; an order a member of staff placed for the customer counts,
+// unless the platform says it does not.
+func TestLevelOwnStoreAndStaffOrders(t *testing.T) {
+	need(t)
+	ctx, a := context.Background(), testApp
+	own, other := newStore(t, true), newStore(t, true)
+	cust, phone := customer(t)
+	// the number of the store's owner is the customer's
+	_, err := a.DB.Exec(ctx, `UPDATE users SET phone = $2 WHERE username = $1`, own.ownerName, phone)
+	noErr(t, err)
+	_, token := levelOrder(t, own, phone, app.QuoteLineInput{ItemID: own.tea, Qty: 5})
+	_, err = a.SubmitReview(ctx, token, app.ReviewInput{Rating: 5, Taste: 5, Packaging: 5, Comment: strings.Repeat("好", 120)})
+	noErr(t, err)
+	levelRunAt(t, levelClock(0), cust)
+	u := leveled(t, "an order at their own store", cust, 1, 0)
+	if levelLine(t, u, levels.KOrder).Void != "own_store" || levelLine(t, u, levels.KReview).Void != "own_store" || len(u.Records) != 2 ||
+		u.Score.Orders != 0 {
+		t.Fatalf("an order at their own store: %s", toJSON(t, u))
+	}
+	// at somebody else's store: one tea, 82.45, 8 + 2, and it is their first: 30
+	o, _ := levelOrder(t, other, phone, app.QuoteLineInput{ItemID: other.tea, Qty: 1})
+	levelRunAt(t, levelClock(1), cust)
+	leveled(t, "an order at another store", cust, 1, 30)
+
+	// the same order as one the store's staff placed for them (代客单): it counts (Q9) …
+	// (an order's type never changes in the store's hands, so nothing tells of it here)
+	_, err = a.DB.Exec(ctx, `UPDATE orders SET order_type = 'staff' WHERE id = $1`, o.ID)
+	noErr(t, err)
+	levelTouch(t, cust)
+	levelRunAt(t, levelClock(2), cust)
+	if u = leveled(t, "an order placed for them", cust, 1, 30); !levelLine(t, u, levels.KOrder).Flag {
+		t.Fatalf("an order placed for them: %s", toJSON(t, u.Records))
+	}
+	// … until the platform switches that off: the rules saved move nobody, the next run does.
+	// "The first order" is still theirs: 20.
+	levelRules(t, func(r *levels.Rules) { r.Staff = false })
+	// Until then the platform's page has what the last run kept, and the record by the new rules.
+	u, err = a.LevelUserOf(ctx, cust)
+	noErr(t, err)
+	if !u.Waiting || u.Growth != 30 || u.Score.Growth != 20 {
+		t.Fatalf("the rules saved: %s", toJSON(t, u))
+	}
+	levelRunAt(t, levelClock(3), cust)
+	u = leveled(t, "orders placed for them switched off", cust, 1, 20)
+	if l := levelLine(t, u, levels.KOrder); l.Why != levels.WhyStaff || l.Pts != 0 || u.Score.Orders != 0 {
+		t.Fatalf("orders placed for them switched off: %s", toJSON(t, u))
+	}
+}
+
+// DJ10, DJ11: the one who started a group order two others ordered in, and
+// the others. The order is HD-S1 of docs/USER_GROUP_DESIGN.md:
+// 439.00, paid by Ann.
+func TestLevelGroupOrder(t *testing.T) {
+	g := newGShop(t, 4900, nil)
+	rice, noodles, tea := g.goods(t, "卤肉饭", 15000), g.goods(t, "牛肉面", 18000), g.goods(t, "奶茶", 9000)
+	g.promo(t, app.PromotionInput{Name: "满300减30", Kind: "amount_off", Threshold: 30000, Value: 3000})
+	cart := g.start(t)
+	g.add(t, g.ann, cart, one(rice))
+	g.add(t, g.bob, cart, one(noodles))
+	g.add(t, g.cat, cart, one(tea))
+	o := g.order(t, cart)
+	if o.Totals.Total != 43900 {
+		t.Fatalf("HD-S1 comes to %d", o.Totals.Total)
+	}
+	// ordered and not delivered yet: nothing for anyone
+	levelRunAt(t, levelClock(0), g.ann, g.bob, g.cat)
+	leveled(t, "ordered, not delivered", g.ann, 1, 0)
+	o = deliver(t, g.store, o)
+	checked(t, "delivered", o.ID)
+	leveled(t, "delivered, before the run", g.ann, 1, 0)
+
+	// Ann paid 439.00: ⌊43.9⌋ + 2 = 45, her first order 20, and 15 for the group order she started
+	// that two others ordered in: 80, Lv2. Bob and Cat: 3 each for ordering in it; the order's
+	// points of spending are the payer's.
+	levelRunAt(t, levelClock(1), g.ann, g.bob, g.cat)
+	u := leveled(t, "the one who started it", g.ann, 2, 80)
+	if u.Score.Classes[levels.Spend] != 65 || u.Score.Classes[levels.Group] != 15 || levelLine(t, u, levels.KGroupHost).N != 2 {
+		t.Fatalf("the one who started it: %s", toJSON(t, u))
+	}
+	for _, who := range []int64{g.bob, g.cat} {
+		u = leveled(t, "one who ordered in it", who, 1, 3)
+		if u.Score.Classes[levels.Group] != 3 || u.Score.Orders != 0 || len(u.Records) != 1 {
+			t.Fatalf("one who ordered in it: %s", toJSON(t, u))
+		}
+	}
+	// HD-S6: Cat's tea goes back, 90.00. Ann paid 349.00 in the end: 34 + 2 + 20 + 15 = 71
+	refundOf(t, g.store, o, "customer", 9000, nil, itemByName(o, "奶茶"))
+	levelRunAt(t, levelClock(2), g.ann, g.bob, g.cat)
+	leveled(t, "the tea back", g.ann, 2, 71)
+}
+
+// DJ12–DJ15, DJ17–DJ19: posts in the plaza, the people who liked them,
+// comments on other people's posts; a post the platform took down and one
+// its writer deleted.
+func TestLevelPlaza(t *testing.T) {
+	need(t)
+	ctx, a := context.Background(), testApp
+	communityRules(t, func(r *app.CommunityRules) {
+		r.PostGapMinutes, r.NewHeld, r.New.Posts, r.Limited.Posts = 0, 0, 20, 20
+	})
+	p := newPlace(t)
+	s := newStore(t, true)
+	p.in(t, s, 0)
+	for range 2 {
+		p.in(t, newStore(t, false), 0.01)
+	}
+	p.mode(t, "open", "")
+	// each had one tea at the store: 82.45, 8 + 2 and their first order 20: 30
+	ann, bob := eater(t, s), eater(t, s)
+
+	// (short words: the same longer words three times in a day, by anyone, are held)
+	plain, err := customerPost(t, ann, s, "奶茶不错")
+	noErr(t, err)
+	var orderNo string
+	noErr(t, a.DB.QueryRow(ctx, `SELECT order_no FROM orders WHERE customer_id = $1`, ann).Scan(&orderNo))
+	show, err := a.CreateCustomerPost(ctx, ann, app.CustomerPostIn{Body: "晒这一单", Topic: "show", OrderNo: orderNo, Items: []int64{s.tea}}, uniq("k"))
+	noErr(t, err)
+	if plain.Status != "published" || show.Status != "published" {
+		t.Fatalf("the posts are out: %s %s", plain.Status, show.Status)
+	}
+	// Bob's comment on Ann's post is his; Ann's answer under her own post is nothing
+	_, err = a.AddComment(ctx, bob, plain.ID, app.CommentIn{Body: "看着不错"})
+	noErr(t, err)
+	_, err = a.AddComment(ctx, ann, plain.ID, app.CommentIn{Body: "谢谢"})
+	noErr(t, err)
+	// five people who ordered before like the post with the order, and one who signed up
+	// today and never ordered: five count; and Ann herself, who does not
+	likers := []int64{bob, eater(t, s), eater(t, s), eater(t, s), eater(t, s)}
+	fresh, _ := customer(t)
+	_, err = a.JoinCommunity(ctx, fresh, app.CommunityJoin{AgeOK: true, RulesOK: true})
+	noErr(t, err)
+	for _, who := range append(likers, fresh, ann) {
+		_, err = a.LikePost(ctx, who, show.ID, true)
+		noErr(t, err)
+	}
+
+	// the likes of a day count once the day is over: the run after the next.
+	// Ann: 30, a post 2, a post with her order 2 + 3, five likes 1: 38. Bob: 30 and a comment 1: 31.
+	levelRunAt(t, levelClock(1), ann, bob)
+	u := leveled(t, "posts and likes", ann, 1, 38)
+	if u.Score.Classes[levels.Plaza] != 8 || levelLine(t, u, levels.KLikes).N != 5 || levelLine(t, u, levels.KLikes).Pts != 1 ||
+		slices.ContainsFunc(u.Records, func(r app.LevelRecord) bool { return r.Kind == levels.KComment }) {
+		t.Fatalf("posts and likes: %s", toJSON(t, u))
+	}
+	if u = leveled(t, "a comment", bob, 1, 31); u.Score.Classes[levels.Plaza] != 1 {
+		t.Fatalf("a comment: %s", toJSON(t, u))
+	}
+
+	// the platform takes the plain post down: its 2 are gone, 10 more for the post taken down and 50
+	// for being dealt with (DJ18, DJ19). 30 + 5 + 1 − 60 is under 0: 0 (DJ21).
+	noErr(t, a.Report(ctx, app.Reporter{CustomerID: bob}, app.ReportIn{Kind: "post", ID: plain.ID, Reason: "spam"}))
+	noErr(t, a.DecideCase(ctx, adminActor(t), openCaseOf(t, "post", plain.ID), app.DecideIn{Decision: "remove", Rule: 3}))
+	levelRunAt(t, levelClock(2), ann, bob)
+	u = leveled(t, "a post taken down", ann, 1, 0)
+	if u.Score.Classes[levels.Plaza] != 6 || u.Score.Classes[levels.Spend] != 30 || u.Score.Minus != 60 ||
+		levelLine(t, u, levels.KRemoved).Pts != -10 || levelLine(t, u, levels.KStrike).Pts != -50 {
+		t.Fatalf("a post taken down: %s", toJSON(t, u))
+	}
+	// Bob's comment under it is still his
+	leveled(t, "a comment under a post taken down", bob, 1, 31)
+
+	// Ann deletes the other post: its 5 and its likes' 1 are gone, nothing more (DJ17)
+	noErr(t, a.DeleteMyPost(ctx, ann, show.ID))
+	levelRunAt(t, levelClock(3), ann)
+	u = leveled(t, "a post deleted", ann, 1, 0)
+	if u.Score.Classes[levels.Plaza] != 0 || u.Score.Minus != 60 || levelLine(t, u, levels.KLikes).Void != "gone" {
+		t.Fatalf("a post deleted: %s", toJSON(t, u))
+	}
+}
+
+// levelPlus is the platform adding to or taking from a customer's 成长值:
+// it counts at once.
+func levelPlus(t *testing.T, id int64, points int) *app.LevelUser {
+	t.Helper()
+	u, err := testApp.AdjustLevel(context.Background(), adminActor(t), id, app.LevelAdjustIn{Points: points, Note: "测试"})
+	noErr(t, err)
+	return u
+}
+
+// DJ31: nobody goes down but at the month's review, a level at a time, told
+// a month before; not within the days after going up; not when frozen.
+func TestLevelMonthlyReview(t *testing.T) {
+	need(t)
+	ctx, a := context.Background(), testApp
+	// three reviews a month apart, none of them 28 days after the one before
+	first := levelMonth(0, 0)
+	for m := first.In(levels.Manila).Month(); m == time.January || m == time.February; m = first.In(levels.Manila).Month() {
+		first = first.AddDate(0, 1, 0)
+	}
+	month := func(n int) time.Time { return first.AddDate(0, n, 0) }
+	run := func(n int) time.Time { return levels.Default().LastRun(month(n)) }
+
+	// 250 is Lv3 (200) at once; 220 taken away again leaves 30, which reaches Lv1: still Lv3
+	fall := func() int64 {
+		id, _ := customer(t)
+		if u := levelPlus(t, id, 250); u.Level != 3 || u.HoldUntil == nil || u.HoldUntil.Before(time.Now().AddDate(0, 0, 59)) {
+			t.Fatalf("250 by the platform: %s", toJSON(t, u))
+		}
+		if u := levelPlus(t, id, -220); u.Level != 3 || u.Reach != 1 || u.Score.Growth != 30 || u.WarnAt != nil {
+			t.Fatalf("220 taken away: %s", toJSON(t, u))
+		}
+		return id
+	}
+	hold := func(id int64, until time.Time) {
+		_, err := a.DB.Exec(ctx, `UPDATE customer_levels SET hold_until = $2 WHERE customer_id = $1`, id, until)
+		noErr(t, err)
+	}
+	// long: went up long ago. fresh: went up of late, held until a day after the second review.
+	// frozen: went up long ago, frozen for good.
+	long, fresh, frozen := fall(), fall(), fall()
+	hold(long, time.Now())
+	hold(fresh, run(1).AddDate(0, 0, 1))
+	hold(frozen, time.Now())
+	_, err := a.FreezeLevel(ctx, adminActor(t), frozen, app.LevelFreezeIn{Days: -1, Reason: "测试"})
+	noErr(t, err)
+
+	// a day's run that is not the 1st's reviews nobody
+	levelRunAt(t, levelClock(0), long, fresh, frozen)
+	if u := leveled(t, "a day's run", long, 3, 30); u.WarnAt != nil {
+		t.Fatalf("a day's run told them: %s", toJSON(t, u))
+	}
+
+	// the first review. long: told, not down (nobody told them before). fresh: nothing, the next
+	// review is still within their hold. frozen: nothing, ever.
+	res := levelRunAt(t, month(0), long, fresh, frozen)
+	if res.Warned < 1 {
+		t.Fatalf("the first review: %+v", res)
+	}
+	if u := leveled(t, "the first review, long", long, 3, 30); u.WarnAt == nil || !u.WarnAt.Equal(run(0)) {
+		t.Fatalf("the first review, long: %s", toJSON(t, u))
+	}
+	if u := leveled(t, "the first review, fresh", fresh, 3, 30); u.WarnAt != nil {
+		t.Fatalf("the first review, fresh: %s", toJSON(t, u))
+	}
+	// the same review again does nothing
+	if res, err := a.LevelDailyAt(ctx, month(0)); err != nil || res.People != 0 || res.Warned != 0 {
+		t.Fatalf("the review a second time: %+v %v", res, err)
+	}
+
+	// the second, a month on. long: down one level, to Lv2, and 30 does not reach Lv2 (50): told
+	// again. fresh: still held, but the next review is past it: told.
+	res = levelRunAt(t, month(1), long, fresh, frozen)
+	if res.Downs < 1 || res.Warned < 2 {
+		t.Fatalf("the second review: %+v", res)
+	}
+	u := leveled(t, "the second review, long", long, 2, 30)
+	if u.WarnAt == nil || !u.WarnAt.Equal(run(1)) || u.Changes[0].From != 3 || u.Changes[0].To != 2 || u.Changes[0].Reason != "review" {
+		t.Fatalf("the second review, long: %s", toJSON(t, u))
+	}
+	if u = leveled(t, "the second review, fresh", fresh, 3, 30); u.WarnAt == nil || !u.WarnAt.Equal(run(1)) {
+		t.Fatalf("the second review, fresh: %s", toJSON(t, u))
+	}
+
+	// the third. long: Lv1, nothing more to tell. fresh: down one level. frozen: Lv3 as ever.
+	levelRunAt(t, month(2), long, fresh, frozen)
+	if u = leveled(t, "the third review, long", long, 1, 30); u.WarnAt != nil || len(u.Changes) != 3 {
+		t.Fatalf("the third review, long: %s", toJSON(t, u))
+	}
+	leveled(t, "the third review, fresh", fresh, 2, 30)
+	if u = leveled(t, "the third review, frozen", frozen, 3, 30); u.WarnAt != nil || !u.Forever || len(u.Changes) != 1 {
+		t.Fatalf("the third review, frozen: %s", toJSON(t, u))
+	}
+}
+
+// DJ32: rules saved move nobody; at the next run those who reach more go
+// up and those who reach less are told, and go down no sooner than a
+// review 30 days on. DJ40: switched off, nothing is worked out.
+func TestLevelRulesChange(t *testing.T) {
+	need(t)
+	ctx, a := context.Background(), testApp
+	admin := adminActor(t)
+	high, _ := customer(t)
+	low, _ := customer(t)
+	levelPlus(t, high, 250) // Lv3 (200)
+	levelPlus(t, low, 40)   // Lv1 (Lv2 is 50)
+	_, err := a.DB.Exec(ctx, `UPDATE customer_levels SET hold_until = now() WHERE customer_id = $1`, high)
+	noErr(t, err)
+
+	// rules that are not rules are not saved
+	bad := levels.Default()
+	bad.Levels[2].Min = 10
+	_, err = a.SaveLevelRules(ctx, admin, bad)
+	wantCode(t, err, "VALIDATION")
+	_, err = a.TryLevels(ctx, bad)
+	wantCode(t, err, "VALIDATION")
+
+	// Lv2 from 40 and Lv3 from 300
+	before, err := a.LevelRulesOf(ctx)
+	noErr(t, err)
+	v := levelRules(t, func(r *levels.Rules) { r.Levels[1].Min, r.Levels[2].Min = 40, 300 })
+	if v.Version != before.Version+1 || v.Rules.Levels[2].Min != 300 || v.Defaults.Levels[2].Min != 200 || len(v.Log) == 0 ||
+		v.Log[0].Version != v.Version {
+		t.Fatalf("the rules saved: %s", toJSON(t, v))
+	}
+	var paths []string
+	for _, c := range v.Log[0].Changes {
+		paths = append(paths, c.Path)
+	}
+	if !slices.Contains(paths, "levels.2.min") || !slices.Contains(paths, "levels.3.min") {
+		t.Fatalf("what changed: %s", toJSON(t, v.Log[0]))
+	}
+	// nobody moved
+	if u := leveled(t, "the rules saved, high", high, 3, 250); !u.Waiting || u.WarnAt != nil {
+		t.Fatalf("the rules saved, high: %s", toJSON(t, u))
+	}
+	leveled(t, "the rules saved, low", low, 1, 40)
+
+	// the next run: low reaches Lv2 and is there; high reaches Lv2 only and is told
+	clock := levelClock(0)
+	if res := levelRunAt(t, clock, high, low); res.People < 2 || res.Ups < 1 {
+		t.Fatalf("the run after the rules: %+v", res)
+	}
+	leveled(t, "the run after the rules, low", low, 2, 40)
+	u := leveled(t, "the run after the rules, high", high, 3, 250)
+	if u.Reach != 2 || u.WarnAt == nil || !u.WarnAt.Equal(levels.Default().LastRun(clock)) {
+		t.Fatalf("the run after the rules, high: %s", toJSON(t, u))
+	}
+	// a review less than 30 days after they were told leaves them; one after takes a level
+	if soon := levelMonth(0, 0); soon.Before(clock.AddDate(0, 0, 30)) {
+		levelRunAt(t, soon, high)
+		leveled(t, "a review too soon", high, 3, 250)
+	}
+	levelRunAt(t, levelMonth(33, 0), high)
+	if u = leveled(t, "a review 30 days on", high, 2, 250); u.WarnAt != nil || u.Changes[0].Reason != "review" {
+		t.Fatalf("a review 30 days on: %s", toJSON(t, u))
+	}
+
+	// "试算" writes nothing: spending switched off, all the points of spending are gone
+	try := levels.Default()
+	try.Acts[levels.AOrder], try.Acts[levels.AFirst] = levels.Act{Pts: 2}, levels.Act{Pts: 20}
+	out, err := a.TryLevels(ctx, try)
+	noErr(t, err)
+	sum := 0
+	for _, n := range out.Now {
+		sum += n
+	}
+	if out.ClassesAfter[levels.Spend] != 0 || len(out.Now) != 9 || len(out.After) != 9 || sum != out.Total || out.Customers == 0 {
+		t.Fatalf("试算: %s", toJSON(t, out))
+	}
+	// "变化最大的" are people something moves for
+	for _, p := range out.People {
+		if p.Growth == p.GrowthAfter && p.Level == p.LevelAfter {
+			t.Fatalf("试算 lists someone nothing moves for: %s", toJSON(t, out))
+		}
+	}
+	if len(out.People) == 0 {
+		t.Fatalf("试算 lists nobody: %s", toJSON(t, out))
+	}
+	if after, err := a.LevelRulesOf(ctx); err != nil || after.Version != v.Version {
+		t.Fatalf("试算 saved something: %v", err)
+	}
+
+	// switched off: the day's run works nothing out, "现在重算" says so
+	levelRules(t, func(r *levels.Rules) { r.Mode = "off" })
+	if res := levelRunAt(t, levelClock(1), high, low); res.People != 0 {
+		t.Fatalf("switched off, the run worked out %d", res.People)
+	}
+	if u = leveled(t, "switched off", low, 2, 40); !u.Waiting {
+		t.Fatal("switched off: they wait")
+	}
+	_, err = a.LevelRunNow(ctx, admin)
+	wantCode(t, err, "INVALID_STATE")
+}
+
+// §11.4, §12.6, §12.7, DJ30, DJ33: what the platform does to one customer
+// counts at once: plus and minus, freezing, "没问题" and "确认刷分" for the
+// ones the system marked, yes and no to the top level.
+func TestLevelPlatformActs(t *testing.T) {
+	need(t)
+	ctx, a := context.Background(), testApp
+	admin := adminActor(t)
+	has := func(list []app.LevelUserRow, id int64) bool {
+		return slices.ContainsFunc(list, func(r app.LevelUserRow) bool { return r.CustomerID == id })
+	}
+	users := func(q, filter string) []app.LevelUserRow {
+		t.Helper()
+		list, err := a.LevelUsers(ctx, q, filter)
+		noErr(t, err)
+		return list
+	}
+
+	// plus and minus say why
+	cust, phone := customer(t)
+	_, err := a.AdjustLevel(ctx, admin, cust, app.LevelAdjustIn{Points: 0, Note: "x"})
+	wantCode(t, err, "VALIDATION")
+	_, err = a.AdjustLevel(ctx, admin, cust, app.LevelAdjustIn{Points: 10})
+	wantCode(t, err, "VALIDATION")
+	_, err = a.AdjustLevel(ctx, admin, 999999999, app.LevelAdjustIn{Points: 10, Note: "x"})
+	wantCode(t, err, "NOT_FOUND")
+	if u := levelPlus(t, cust, 60); u.Level != 2 || u.Score.Adjust != 60 || u.Changes[0].By == "" || u.Records[0].Note != "测试" {
+		t.Fatalf("60 by the platform: %s", toJSON(t, u))
+	}
+	// frozen for 7 days: the 成长值 is still worked out, the level does not go up
+	_, err = a.FreezeLevel(ctx, admin, cust, app.LevelFreezeIn{Days: 7})
+	wantCode(t, err, "VALIDATION")
+	_, err = a.FreezeLevel(ctx, admin, cust, app.LevelFreezeIn{Days: 5000, Reason: "x"})
+	wantCode(t, err, "VALIDATION")
+	u, err := a.FreezeLevel(ctx, admin, cust, app.LevelFreezeIn{Days: 7, Reason: "查一下"})
+	noErr(t, err)
+	if u.FrozenUntil == nil || u.Forever || u.FrozenNote != "查一下" || !has(users("", "frozen"), cust) {
+		t.Fatalf("frozen: %s", toJSON(t, u))
+	}
+	if u = levelPlus(t, cust, 200); u.Level != 2 || u.Reach != 3 || u.Score.Growth != 260 {
+		t.Fatalf("200 more while frozen: %s", toJSON(t, u))
+	}
+	if list := users(phone, "all"); len(list) != 1 || list[0].Level != 2 || list[0].Growth != 260 || list[0].FrozenUntil == nil {
+		t.Fatalf("found by their number: %s", toJSON(t, list))
+	}
+	// the 7 days over, the run of the day after lets them go, with nothing else having touched them
+	levelRunAt(t, levelClock(9))
+	if u = leveled(t, "the freeze ended", cust, 3, 260); u.FrozenUntil != nil || has(users("", "frozen"), cust) {
+		t.Fatalf("the freeze ended: %s", toJSON(t, u))
+	}
+	// frozen again and let go by the platform: up at once
+	twice, _ := customer(t)
+	levelPlus(t, twice, 60)
+	_, err = a.FreezeLevel(ctx, admin, twice, app.LevelFreezeIn{Days: -1, Reason: "查一下"})
+	noErr(t, err)
+	if u = levelPlus(t, twice, 200); u.Level != 2 || !u.Forever {
+		t.Fatalf("frozen for good: %s", toJSON(t, u))
+	}
+	u, err = a.FreezeLevel(ctx, admin, twice, app.LevelFreezeIn{})
+	noErr(t, err)
+	if u.Level != 3 || u.Forever || u.FrozenUntil != nil || u.FrozenNote != "" {
+		t.Fatalf("let go: %s", toJSON(t, u))
+	}
+
+	// 可疑. Three orders on three days at a store that opened today: 29 teas are 2,001.00, the
+	// service charge 100.05, the packaging 10.00: 2,111.05, which is 211 + 2 and an order's most
+	// is 200. 3 × 200 + 20 = 620 with 3 orders reaches Lv4 (600, 3 orders): but 620 in a week
+	// from nothing, all of it at a store 0 days old, is marked, and marked they do not go up.
+	s := newStore(t, true)
+	sus, susPhone := customer(t)
+	var orderIDs []int64
+	for day := 1; day <= 3; day++ {
+		o, _ := levelOrder(t, s, susPhone, app.QuoteLineInput{ItemID: s.tea, Qty: 29})
+		if o.Totals.Total != 211105 {
+			t.Fatalf("29 teas come to %d, by hand 211105", o.Totals.Total)
+		}
+		_, err = a.DB.Exec(ctx, `UPDATE orders SET completed_at = now() - make_interval(days => $2) WHERE id = $1`, o.ID, day)
+		noErr(t, err)
+		orderIDs = append(orderIDs, o.ID)
+	}
+	levelRunAt(t, levelClock(0), sus)
+	u = leveled(t, "marked", sus, 1, 620)
+	if u.Reach != 4 || !slices.Equal(u.Suspect, []string{"gain", "store"}) || u.SuspectWhy == nil || u.SuspectWhy.Week != 620 ||
+		u.SuspectWhy.StoreID != s.branchID || u.SuspectWhy.Share != 100 || !has(users("", "suspect"), sus) {
+		t.Fatalf("marked: %s", toJSON(t, u))
+	}
+	// what the platform adds by hand is not "points that came fast"
+	if u = levelPlus(t, twice, 600); len(u.Suspect) != 0 || u.Score.Growth != 860 {
+		t.Fatalf("600 by the platform: %s", toJSON(t, u))
+	}
+	// "确认刷分": two of the orders are taken out for good. What is left, 200 + 20, is Lv3 … they
+	// were Lv1, so there they go at once, the mark gone; frozen 30 days, they stay Lv1.
+	u, err = a.LevelUserOf(ctx, sus)
+	noErr(t, err)
+	var lines []int64
+	for _, r := range u.Records {
+		if r.Kind == levels.KOrder && r.Ref != "order:"+itoa(orderIDs[0]) {
+			lines = append(lines, r.ID)
+		}
+	}
+	_, err = a.ConfirmLevelSpam(ctx, admin, sus, app.LevelSpamIn{Facts: lines})
+	wantCode(t, err, "VALIDATION")
+	_, err = a.ConfirmLevelSpam(ctx, admin, sus, app.LevelSpamIn{Facts: []int64{lines[0], 999999999}, Reason: "x"})
+	wantCode(t, err, "VALIDATION")
+	u, err = a.ConfirmLevelSpam(ctx, admin, sus, app.LevelSpamIn{Facts: lines, Reason: "和店铺串通", Shown: "订单异常", Freeze: 30})
+	noErr(t, err)
+	if u.Level != 1 || u.Score.Growth != 220 || u.Score.Orders != 1 || len(u.Suspect) != 0 || u.FrozenUntil == nil || has(users("", "suspect"), sus) {
+		t.Fatalf("确认刷分: %s", toJSON(t, u))
+	}
+	if n := slices.IndexFunc(u.Records, func(r app.LevelRecord) bool {
+		return r.Struck && r.Note == "和店铺串通" && r.Shown == "订单异常" && r.Pts == 0
+	}); n < 0 {
+		t.Fatalf("the lines taken out: %s", toJSON(t, u.Records))
+	}
+	_, err = a.ConfirmLevelSpam(ctx, admin, sus, app.LevelSpamIn{Facts: lines, Reason: "x"})
+	wantCode(t, err, "VALIDATION")
+	// they stay out when the orders are read again
+	levelTouch(t, sus)
+	levelRunAt(t, levelClock(1), sus)
+	leveled(t, "the lines taken out stay out", sus, 1, 220)
+
+	// 确认刷分 for one above what is left: down at once, however many levels, held or not
+	gamer, gamerPhone := customer(t)
+	for day := 1; day <= 3; day++ {
+		o, _ := levelOrder(t, s, gamerPhone, app.QuoteLineInput{ItemID: s.tea, Qty: 29})
+		_, err = a.DB.Exec(ctx, `UPDATE orders SET completed_at = now() - make_interval(days => $2) WHERE id = $1`, o.ID, day)
+		noErr(t, err)
+	}
+	levelRunAt(t, levelClock(0), gamer)
+	leveled(t, "marked", gamer, 1, 620)
+	// "没问题": they go up at once, to Lv4, and are not marked again at the next runs
+	_, err = a.ClearLevelSuspect(ctx, admin, cust)
+	wantCode(t, err, "INVALID_STATE")
+	u, err = a.ClearLevelSuspect(ctx, admin, gamer)
+	noErr(t, err)
+	if u.Level != 4 || len(u.Suspect) != 0 || u.SuspectOKAt == nil {
+		t.Fatalf("没问题: %s", toJSON(t, u))
+	}
+	levelTouch(t, gamer)
+	levelRunAt(t, levelClock(1), gamer)
+	if u = leveled(t, "not marked again", gamer, 4, 620); len(u.Suspect) != 0 {
+		t.Fatalf("not marked again: %s", toJSON(t, u))
+	}
+	// and then the platform finds all three orders gamed after all: only the first order's 20 is
+	// left. Lv4 to Lv1 at once: no review, not a level at a time, not held for 60 days.
+	lines = nil
+	for _, r := range u.Records {
+		if r.Kind == levels.KOrder {
+			lines = append(lines, r.ID)
+		}
+	}
+	u, err = a.ConfirmLevelSpam(ctx, admin, gamer, app.LevelSpamIn{Facts: lines, Reason: "和店铺串通"})
+	noErr(t, err)
+	if u.Level != 1 || u.Score.Growth != 20 || u.Changes[0].Reason != "spam" || u.Changes[0].From != 4 || u.Changes[0].To != 1 || u.FrozenUntil != nil {
+		t.Fatalf("确认刷分 from Lv4: %s", toJSON(t, u))
+	}
+
+	// a level the platform confirms (Lv9 by default; here Lv3): reached, it waits
+	levelRules(t, func(r *levels.Rules) { r.Levels[2].Confirm = true })
+	yes, _ := customer(t)
+	no, _ := customer(t)
+	for _, id := range []int64{yes, no} {
+		if u = levelPlus(t, id, 250); u.Level != 2 || u.Reach != 3 || !u.TopWait || !has(users("", "top"), id) {
+			t.Fatalf("reached a level the platform confirms: %s", toJSON(t, u))
+		}
+	}
+	u, err = a.ConfirmLevelTop(ctx, admin, yes, true)
+	noErr(t, err)
+	if u.Level != 3 || u.TopWait || u.TopOKAt == nil || u.Changes[0].Reason != "top" || has(users("", "top"), yes) {
+		t.Fatalf("confirmed: %s", toJSON(t, u))
+	}
+	_, err = a.ConfirmLevelTop(ctx, admin, yes, false)
+	wantCode(t, err, "INVALID_STATE")
+	u, err = a.ConfirmLevelTop(ctx, admin, no, false)
+	noErr(t, err)
+	if u.Level != 2 || u.TopWait || has(users("", "top"), no) {
+		t.Fatalf("turned down: %s", toJSON(t, u))
+	}
+	// turned down, they are not asked about again at the next runs
+	if u = levelPlus(t, no, 10); u.Level != 2 || u.TopWait {
+		t.Fatalf("turned down, and 10 more: %s", toJSON(t, u))
+	}
+}
+
+// DJ28: what was done more than 12 months ago no longer counts, and the
+// day's run finds those it left without anything having touched them.
+func TestLevelWindow(t *testing.T) {
+	need(t)
+	ctx, a := context.Background(), testApp
+	s := newStore(t, true)
+	cust, phone := customer(t)
+	// the run of 5 or 6 days from now, not a Monday's; the order was completed 366 days before it
+	in := 6
+	now := time.Now().In(levels.Manila)
+	if now.AddDate(0, 0, in).Weekday() == time.Monday {
+		in = 5
+	}
+	later := time.Date(now.Year(), now.Month(), now.Day()+in, levels.Default().Hour, 10, 0, 0, levels.Manila)
+	o, _ := levelOrder(t, s, phone, app.QuoteLineInput{ItemID: s.tea, Qty: 5})
+	_, err := a.DB.Exec(ctx, `UPDATE orders SET completed_at = now() - make_interval(days => $2) WHERE id = $1`, o.ID, 366-in)
+	noErr(t, err)
+	// 372.25: 37 + 2 and their first order 20
+	levelRunAt(t, levelClock(0), cust)
+	leveled(t, "an order of almost a year ago", cust, 2, 59)
+	// 366 days after it: out of the 12 months. Nobody goes down at a day's run.
+	levelRunAt(t, later)
+	u := leveled(t, "an order of more than a year ago", cust, 2, 0)
+	if l := levelLine(t, u, levels.KOrder); l.Why != levels.WhyOut || u.Reach != 1 || u.Score.Orders != 0 {
+		t.Fatalf("an order of more than a year ago: %s", toJSON(t, u))
+	}
+}
+
+// A meetup's own post (docs/MEETUP_DESIGN.md: one post a meetup, also in the
+// plaza's feed) is the meetup, not a post of its host's: it earns nothing
+// as "发动态". The points of meetups are their own class's (DJ7), once
+// signing in is there.
+func TestLevelMeetupPost(t *testing.T) {
+	need(t)
+	ctx, a := context.Background(), testApp
+	c := newMeetupCity(t)
+	host := meetupHost(t)
+	m, err := c.start(t, host, nil)
+	noErr(t, err)
+	var plaza, status string
+	noErr(t, a.DB.QueryRow(ctx, `SELECT plaza, status FROM posts WHERE id = $1 AND meetup_id = $2`, m.PostID, m.ID).Scan(&plaza, &status))
+	if plaza != "in" || status != "published" {
+		t.Fatalf("the meetup's post is out in the plaza: %s %s", plaza, status)
+	}
+	// a post of their own beside it: 2
+	_, err = customerPost(t, host, c.s, "周六见")
+	noErr(t, err)
+	levelRunAt(t, levelClock(0), host)
+	u := leveled(t, "a meetup and a post", host, 1, 2)
+	if len(u.Records) != 1 || u.Records[0].Kind != levels.KPost || u.Score.Classes[levels.Plaza] != 2 {
+		t.Fatalf("the record has the post alone: %s", toJSON(t, u))
+	}
+}

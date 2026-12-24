@@ -17,8 +17,9 @@ import (
 // once for each kind. A heat past a tier the platform set is to show the
 // post in cities further away (the second part; until then the heat and its
 // tier are only worked out and shown to the platform, the writer and the
-// store). Every number is the platform's to set, and can be tried on the
-// last 30 days before it is saved. No money, no balance.
+// store; the second part is post_reach.go). Every number is the platform's
+// to set, and can be tried on the last 30 days before it is saved. No
+// money, no balance.
 
 const (
 	// heatInterval is how often the heat is worked out (§5.4)
@@ -74,6 +75,24 @@ type HeatRules struct {
 	Tiers     []HeatTier `json:"tiers"`
 	// Topics: the posts that may be read further away (§6.4)
 	Topics []string `json:"topics"`
+	// FarMax: of any six posts in a row of a city's list, at most this many
+	// are from past its circle (§7.1)
+	FarMax int `json:"far_max"`
+	// HotTab: the plaza has the tab "热门" (§7.2); ShowHeat: a hot post's
+	// card says its number
+	HotTab   bool `json:"hot_tab"`
+	ShowHeat bool `json:"show_heat"`
+	// HoldReports: a post with reports not decided goes no further (§10)
+	HoldReports bool `json:"hold_reports"`
+	// NewShare: when more than this many in a hundred of the people behind a
+	// post are new customers, the platform looks before it goes further; 0: never
+	NewShare int `json:"new_share"`
+	// EditBack: changed while hot, a post goes back to its city, and what
+	// the platform let through is asked again
+	EditBack bool `json:"edit_back"`
+	// GamedDays: once the platform found a post's heat made up, what its
+	// writer posts stays in their city for this long
+	GamedDays int `json:"gamed_days"`
 }
 
 func defaultHeatRules() HeatRules {
@@ -83,18 +102,15 @@ func defaultHeatRules() HeatRules {
 		WindowDays: 7, NewFactor: 0.5,
 		Tiers:  []HeatTier{{Heat: 100, Km: 100, Gate: "auto"}, {Heat: 300, Km: 300, Gate: "auto"}, {Heat: 1000, Km: 1000, Gate: "review"}},
 		Topics: []string{"show", "new", "deal", "store"},
+		FarMax: 2, HotTab: true, ShowHeat: true,
+		HoldReports: true, NewShare: 60, EditBack: true, GamedDays: 30,
 	}
 }
 
-// check says whether the numbers can be saved; try: for "试算", where the
-// switch does not matter.
-func (r HeatRules) check(try bool) error {
+// check says whether the numbers can be saved.
+func (r HeatRules) check() error {
 	if !slices.Contains([]string{"off", "watch", "on"}, r.Mode) {
 		return ErrValidation("unknown switch")
-	}
-	// reading posts further away comes with the second part
-	if !try && r.Mode == "on" {
-		return ErrValidation("the heat is off or only worked out: reading posts further away is not there yet")
 	}
 	if len(r.Points) != len(heatKinds)+1 {
 		return ErrValidation("the points of the heat are those of likes, comments, shares, opens and reports")
@@ -142,6 +158,15 @@ func (r HeatRules) check(try bool) error {
 			return ErrValidation("unknown topic")
 		}
 		seen[t] = true
+	}
+	if r.FarMax < 0 || r.FarMax > 3 {
+		return ErrValidation("of six posts in a row 0 to 3 are from further away")
+	}
+	if r.NewShare < 0 || r.NewShare > 100 {
+		return ErrValidation("the part of new customers is 0 to 100 in a hundred")
+	}
+	if r.GamedDays < 1 || r.GamedDays > 365 {
+		return ErrValidation("a writer whose heat was made up stays in their city 1 to 365 days")
 	}
 	return nil
 }
@@ -228,6 +253,13 @@ func heatDiff(old, r HeatRules) []HeatDiff {
 	add("new_factor", old.NewFactor, r.NewFactor)
 	add("tiers", old.Tiers, r.Tiers)
 	add("topics", old.Topics, r.Topics)
+	add("far_max", old.FarMax, r.FarMax)
+	add("hot_tab", old.HotTab, r.HotTab)
+	add("show_heat", old.ShowHeat, r.ShowHeat)
+	add("hold_reports", old.HoldReports, r.HoldReports)
+	add("new_share", old.NewShare, r.NewShare)
+	add("edit_back", old.EditBack, r.EditBack)
+	add("gamed_days", old.GamedDays, r.GamedDays)
 	return out
 }
 
@@ -283,7 +315,7 @@ func (a *App) HeatRulesOf(ctx context.Context) (*HeatRulesPage, error) {
 // SaveHeatRules changes the heat's numbers; the next run of the worker
 // (five minutes at most) works every post out again by them.
 func (a *App) SaveHeatRules(ctx context.Context, actor AdminActor, r HeatRules) (HeatRules, error) {
-	if err := r.check(false); err != nil {
+	if err := r.check(); err != nil {
 		return r, err
 	}
 	if r.Tiers == nil {
@@ -392,82 +424,6 @@ func heatCountsAt(ctx context.Context, q Querier, ids []int64, ats []time.Time, 
 	return out, nil
 }
 
-// RunPostHeat works out the heat of every post in the plaza again (§5.4):
-// those out for 30 days at most by what people did in the rules' last days,
-// and back to 0 those that are no longer there. Only what changed is
-// written; a post that reaches a tier, or falls back from one, is noted.
-// Answers how many posts changed. Run by the worker every five minutes.
-func (a *App) RunPostHeat(ctx context.Context) (int, error) {
-	rules, err := readHeatRules(ctx, a.DB)
-	if err != nil {
-		return 0, err
-	}
-	if rules.Mode == "off" {
-		// switched off: no post keeps a heat
-		tag, err := a.DB.Exec(ctx, `UPDATE posts SET heat=0, heat_tier=0, heat_at=now() WHERE heat > 0 OR heat_tier > 0`)
-		return int(tag.RowsAffected()), err
-	}
-	cr, err := a.communityRules(ctx)
-	if err != nil {
-		return 0, err
-	}
-	type was struct {
-		heat, tier int
-		live       bool
-	}
-	old := map[int64]was{}
-	var live []int64
-	err = rowsEach(ctx, a.DB, `SELECT p.id, p.heat, p.heat_tier, (`+heatLiveSQL+`) FROM posts p
-		WHERE (`+heatLiveSQL+`) OR p.heat > 0 OR p.heat_tier > 0 ORDER BY p.id`, nil, func(rows pgx.Rows) error {
-		var id int64
-		var w was
-		if err := rows.Scan(&id, &w.heat, &w.tier, &w.live); err != nil {
-			return err
-		}
-		old[id] = w
-		if w.live {
-			live = append(live, id)
-		}
-		return nil
-	})
-	if err != nil {
-		return 0, err
-	}
-	counts, err := heatCountsAt(ctx, a.DB, live, []time.Time{time.Now()}, rules, cr)
-	if err != nil {
-		return 0, err
-	}
-	changed := 0
-	for id, w := range old {
-		heat := 0
-		if w.live {
-			heat = rules.score(counts[heatKey{id, 0}])
-		}
-		tier := rules.tierOf(heat)
-		if heat == w.heat && tier == w.tier {
-			continue
-		}
-		err := a.inTx(ctx, func(tx pgx.Tx) error {
-			tag, err := tx.Exec(ctx, `UPDATE posts SET heat=$2, heat_tier=$3, heat_at=now() WHERE id=$1 AND heat=$4 AND heat_tier=$5`,
-				id, heat, tier, w.heat, w.tier)
-			if err != nil || tag.RowsAffected() == 0 || tier == w.tier {
-				return err
-			}
-			what := "up"
-			if tier < w.tier {
-				what = "down"
-			}
-			_, err = tx.Exec(ctx, `INSERT INTO post_heat_log (post_id, heat, tier, what) VALUES ($1, $2, $3, $4)`, id, heat, tier, what)
-			return err
-		})
-		if err != nil {
-			return changed, err
-		}
-		changed++
-	}
-	return changed, nil
-}
-
 // ---- the platform's pages ----
 
 // HeatPostRow is a post of "热门动态" (§9.3).
@@ -491,6 +447,21 @@ type HeatPostRow struct {
 	Reports float64 `json:"reports"`
 	// Takes: its topic is one that may be read further away
 	Takes bool `json:"takes"`
+	// how far it is read now (§6): ReachKm past a city's circle (ReachAll:
+	// in its whole country), the tier that is, and in how many cities from afar
+	ReachKm   int  `json:"reach_km"`
+	ReachAll  bool `json:"reach_all,omitempty"`
+	ReachTier int  `json:"reach_tier"`
+	Cities    int  `json:"cities"`
+	// Mode: auto (by its heat), held (不放), manual (平台推荐), local (限本城);
+	// Until: what the platform set lasts until then
+	Mode  string     `json:"mode"`
+	Until *time.Time `json:"until,omitempty"`
+	// Wait: why it is not as far as its tier says: review and new wait for
+	// the platform, reports for the reports to be decided
+	Wait string `json:"wait,omitempty"`
+	// Gamed: its heat was found made up
+	Gamed bool `json:"gamed,omitempty"`
 }
 
 // HeatPostList is a page of them.
@@ -498,35 +469,62 @@ type HeatPostList struct {
 	Posts []HeatPostRow `json:"posts"`
 	// Total: the posts picked; All: every post with a heat (of the country);
 	// Tiered: those of them past the first tier
-	Total     int        `json:"total"`
-	All       int        `json:"all"`
-	Tiered    int        `json:"tiered"`
+	Total  int `json:"total"`
+	All    int `json:"all"`
+	Tiered int `json:"tiered"`
+	// Waiting: those waiting for the platform; Far: read past their city
+	// now; Hand, Local, Held: pushed, kept in their city, held by the platform
+	Waiting   int        `json:"waiting"`
+	Far       int        `json:"far"`
+	Hand      int        `json:"hand"`
+	Local     int        `json:"local"`
+	Held      int        `json:"held"`
 	Rules     HeatRules  `json:"rules"`
 	Countries []string   `json:"countries"`
 	RanAt     *time.Time `json:"ran_at,omitempty"`
 }
 
-// HeatPostQuery picks the posts: of a country, past a tier.
+// HeatPostQuery picks the posts: of a country, past a tier, in a state
+// (wait: waiting for the platform; far: read past their city by their heat;
+// manual, local, held: by the platform's hand).
 type HeatPostQuery struct {
 	Country string
 	Tier    int
+	State   string
 	Page
+}
+
+// heatStates are the states "热门动态" can be asked for, as SQL over a post p.
+var heatStates = map[string]string{
+	"":       `true`,
+	"wait":   `p.reach_wait IN ('review', 'new')`,
+	"far":    `p.reach_km > 0 AND p.reach_mode <> 'manual'`,
+	"manual": `p.reach_mode = 'manual'`,
+	"local":  `p.reach_mode = 'local'`,
+	"held":   `p.reach_mode = 'held'`,
 }
 
 const heatPostCols = `p.id, left(p.body, 120), coalesce(CASE WHEN p.media->0->>'t' = 'image' THEN p.media->0->>'url' ELSE p.media->0->>'poster' END, ''), p.author,
 	coalesce(p.brand_id, 0), coalesce(p.customer_id, 0), coalesce(z.name, ''), coalesce(z.country_code, ''),
-	CASE WHEN p.author = 'brand' THEN 'store' ELSE p.topic END, p.publish_at, p.heat, p.heat_tier`
+	CASE WHEN p.author = 'brand' THEN 'store' ELSE p.topic END, p.publish_at, p.heat, p.heat_tier,
+	p.reach_km, p.reach_mode, p.reach_until, p.reach_wait, p.heat_gamed_at IS NOT NULL, coalesce(p.plaza_id, 0), p.lat, p.lng`
 
 type heatPostRow struct {
 	HeatPostRow
-	brandID, customerID int64
+	brandID, customerID, plazaID int64
+	at                           *LatLng
 }
 
 func scanHeatPost(r pgx.CollectableRow) (*heatPostRow, error) {
 	p := &heatPostRow{}
 	var author string
-	err := r.Scan(&p.ID, &p.Body, &p.Thumb, &author, &p.brandID, &p.customerID, &p.City, &p.Country, &p.Topic, &p.At, &p.Heat, &p.Tier)
+	var lat, lng *float64
+	err := r.Scan(&p.ID, &p.Body, &p.Thumb, &author, &p.brandID, &p.customerID, &p.City, &p.Country, &p.Topic, &p.At, &p.Heat, &p.Tier,
+		&p.ReachKm, &p.Mode, &p.Until, &p.Wait, &p.Gamed, &p.plazaID, &lat, &lng)
 	p.Store = author == "brand"
+	if lat != nil && lng != nil {
+		p.at = &LatLng{*lat, *lng}
+	}
 	return p, err
 }
 
@@ -563,8 +561,19 @@ func (a *App) dressHeatPosts(ctx context.Context, rules HeatRules, ps []*heatPos
 	if err != nil {
 		return nil, err
 	}
+	var book *cityBook
 	nowOf := map[int64]*heatCounts{}
 	for _, p := range ps {
+		// how far it is read, by the tier that is, and in how many cities
+		p.ReachAll, p.ReachTier = p.ReachKm >= heatAllKm, rules.tierOfKm(p.ReachKm)
+		if p.ReachKm > 0 {
+			if book == nil {
+				if book, err = a.cityBook(ctx, cr); err != nil {
+					return nil, err
+				}
+			}
+			p.Cities = len(book.far(p.plazaID, p.at, p.ReachKm))
+		}
 		if p.brandID != 0 {
 			p.Author = bf[p.brandID].Name
 		} else {
@@ -578,20 +587,15 @@ func (a *App) dressHeatPosts(ctx context.Context, rules HeatRules, ps []*heatPos
 		nowOf[p.ID] = c
 		p.Today = rules.score(c) - rules.score(counts[heatKey{p.ID, 1}])
 		p.Reports = c.reports
-		people, fresh := 0, 0
-		for _, k := range heatKinds {
-			people, fresh = people+c.kinds[k].People+c.kinds[k].New, fresh+c.kinds[k].New
-		}
-		if people > 0 {
-			p.NewPct = int(math.Round(float64(fresh) * 100 / float64(people)))
-		}
+		p.NewPct = c.newPct()
 	}
 	return nowOf, nil
 }
 
 // HeatPosts lists the posts with a heat, the hottest first (§9.3).
 func (a *App) HeatPosts(ctx context.Context, q HeatPostQuery) (*HeatPostList, error) {
-	if q.Tier < 0 || q.Tier > heatTiersMax || (q.Country != "" && !countryCodeRe.MatchString(q.Country)) {
+	state, ok := heatStates[q.State]
+	if q.Tier < 0 || q.Tier > heatTiersMax || !ok || (q.Country != "" && !countryCodeRe.MatchString(q.Country)) {
 		return nil, ErrValidation("unknown filter")
 	}
 	rules, err := readHeatRules(ctx, a.DB)
@@ -599,10 +603,14 @@ func (a *App) HeatPosts(ctx context.Context, q HeatPostQuery) (*HeatPostList, er
 		return nil, err
 	}
 	out := &HeatPostList{Posts: []HeatPostRow{}, Rules: rules, Countries: []string{}}
-	const where = `p.heat > 0 AND ` + heatLiveSQL + ` AND ($1 = '' OR z.country_code = $1)`
-	if err := a.DB.QueryRow(ctx, `SELECT count(*) FILTER (WHERE p.heat_tier >= $2), count(*), count(*) FILTER (WHERE p.heat_tier >= 1),
+	// with a heat, or in the platform's hand whatever its heat
+	const where = `(p.heat > 0 OR p.reach_mode <> 'auto' OR p.heat_gamed_at IS NOT NULL) AND ` + heatLiveSQL + ` AND ($1 = '' OR z.country_code = $1)`
+	if err := a.DB.QueryRow(ctx, `SELECT count(*) FILTER (WHERE p.heat_tier >= $2 AND `+state+`), count(*), count(*) FILTER (WHERE p.heat_tier >= 1),
+			count(*) FILTER (WHERE `+heatStates["wait"]+`), count(*) FILTER (WHERE `+heatStates["far"]+`), count(*) FILTER (WHERE `+heatStates["manual"]+`),
+			count(*) FILTER (WHERE `+heatStates["local"]+`), count(*) FILTER (WHERE `+heatStates["held"]+`),
 			(SELECT last_ok_at FROM worker_tasks WHERE task = 'post_heat')
-		FROM posts p LEFT JOIN plazas z ON z.id = p.plaza_id WHERE `+where, q.Country, q.Tier).Scan(&out.Total, &out.All, &out.Tiered, &out.RanAt); err != nil {
+		FROM posts p LEFT JOIN plazas z ON z.id = p.plaza_id WHERE `+where, q.Country, q.Tier).
+		Scan(&out.Total, &out.All, &out.Tiered, &out.Waiting, &out.Far, &out.Hand, &out.Local, &out.Held, &out.RanAt); err != nil {
 		return nil, err
 	}
 	if err := rowsEach(ctx, a.DB, `SELECT DISTINCT z.country_code FROM posts p JOIN plazas z ON z.id = p.plaza_id
@@ -618,7 +626,8 @@ func (a *App) HeatPosts(ctx context.Context, q HeatPostQuery) (*HeatPostList, er
 	}
 	limit, offset := q.limitOffset()
 	rows, err := a.DB.Query(ctx, `SELECT `+heatPostCols+` FROM posts p LEFT JOIN plazas z ON z.id = p.plaza_id
-		WHERE `+where+` AND p.heat_tier >= $2 ORDER BY p.heat DESC, p.id DESC LIMIT $3 OFFSET $4`, q.Country, q.Tier, limit, offset)
+		WHERE `+where+` AND p.heat_tier >= $2 AND `+state+`
+		ORDER BY (p.reach_wait IN ('review', 'new')) DESC, p.heat DESC, p.id DESC LIMIT $3 OFFSET $4`, q.Country, q.Tier, limit, offset)
 	if err != nil {
 		return nil, err
 	}

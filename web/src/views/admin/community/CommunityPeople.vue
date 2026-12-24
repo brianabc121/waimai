@@ -124,7 +124,7 @@ const state = (r: { muted_until?: string; muted_forever?: boolean }) => r.muted_
           <h3>{{ t('cy.history') }}</h3>
           <div v-if="!cur.actions.length" class="small muted">—</div>
           <div v-for="a in cur.actions" :key="a.id" class="line small">
-            <span>{{ fmtDateTime(a.at) }}</span><span class="tag">{{ t('cy.a.' + a.kind) }}</span><span>{{ t('cy.ai_rule', { rule: a.rule }) }}</span>
+            <span>{{ fmtDateTime(a.at) }}</span><span class="tag">{{ t('cy.a.' + a.kind) }}</span><span>{{ a.rule ? t('cy.ai_rule', { rule: a.rule }) : t('cy.ai_why', { why: a.note ?? '' }) }}</span>
             <span v-if="a.appeal" class="tag">{{ t('fd.ap.' + a.appeal) }}</span><span class="muted">{{ a.excerpt }}</span>
           </div>
         </div>

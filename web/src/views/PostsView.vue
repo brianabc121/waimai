@@ -3,15 +3,18 @@
 // posts with this week's numbers, writing and editing one, pinning, and a
 // drawer with each post's comments, where the store answers in its brand's
 // name, folds a comment or reports it. A store cannot delete a customer's
-// comment. A post the platform took down shows why, with an appeal.
+// comment. A post the platform took down shows why, with an appeal. A post
+// in the plaza shows its heat, how far it is read and what each city saw of
+// it, and what the platform decided about its reach, with an appeal too
+// (docs/PLAZA_HEAT_DESIGN.md §8).
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { intlTag, t } from '../i18n'
 import { money } from '../moneyFmt'
 import { currentRole, session } from '../session'
 import { brandsHere, multiBrand, useBrandPick } from '../brands'
-import { appealStore, communityError, deletePost, deleteStoreComment, foldComment, pinPost, postsNew, REPORT_REASONS, reportComment, seenComments,
-  storeComments, storePosts, storeReply, type FeedPost, type PostComment, type StorePostList } from '../posts'
+import { appealStore, communityError, deletePost, deleteStoreComment, foldComment, pinPost, postsNew, reachWords, REPORT_REASONS, reportComment, seenComments,
+  storeComments, storePosts, storeReply, type FeedPost, type PostAction, type PostComment, type StorePostList } from '../posts'
 import BrandSeg from './brands/BrandSeg.vue'
 import PostCompose from './feed/PostCompose.vue'
 import '../officeStrings'
@@ -72,14 +75,23 @@ async function run(f: () => Promise<unknown>) {
 const pin = (p: FeedPost) => run(() => pinPost(bid, p.id, !p.pinned))
 const remove = (p: FeedPost) => { if (confirm(t('ps.delete_confirm'))) void run(() => deletePost(bid, p.id)) }
 
-// ---- an appeal ----
-const appeal = reactive({ id: 0, text: '' })
+// ---- an appeal: against a post taken down, or (heat) against what the platform decided about its reach ----
+const appeal = reactive({ id: 0, text: '', heat: false })
 async function sendAppeal(p: FeedPost) {
-  if (!p.action || !appeal.text.trim()) return
-  await run(() => appealStore(bid, p.action!.id, appeal.text.trim()))
+  const a = appeal.heat ? p.heat_action : p.action
+  if (!a || !appeal.text.trim()) return
+  await run(() => appealStore(bid, a.id, appeal.text.trim()))
   if (!error.value) { appeal.id = 0; appeal.text = ''; note.value = t('ps.appeal_sent') }
 }
-const canAppeal = (p: FeedPost) => !!p.action && !p.action.appeal && !!p.action.appeal_until && new Date(p.action.appeal_until).getTime() > Date.now()
+const canAppeal = (a?: PostAction) => !!a && !a.appeal && !!a.appeal_until && new Date(a.appeal_until).getTime() > Date.now()
+
+// ---- how far a post is read, and what each city saw of it ----
+const cityOpen = ref(0)
+function reachOf(p: FeedPost) {
+  const r = p.reach!
+  const far = r.cities.filter(c => c.now)
+  return reachWords({ tier: r.tier, next: r.next, home: r.cities.find(c => c.home)?.name, cities: far.slice(0, 3).map(c => c.name), city_n: r.city_n, all: r.all, pick: r.pick, stay: r.stay })
+}
 
 // ---- the comments drawer ----
 const drawer = ref<FeedPost | null>(null)
@@ -189,11 +201,35 @@ const cur = computed(() => currentRole()?.currency || 'PHP')
               <span>{{ t('ps.stats', { views: p.stats.views, opens: p.stats.opens, enters: p.stats.enters }) }}</span>
               <b v-if="p.stats.orders" class="got">{{ t('ps.stats_orders', { n: p.stats.orders, amount: money(p.stats.amount, cur) }) }}</b>
             </div>
+            <div v-if="p.reach && p.status === 'published'" class="reach" data-testid="post-reach" :data-tier="p.reach.tier" :data-cities="p.reach.city_n" :data-stay="p.reach.stay || undefined">
+              <span :class="{ far: p.reach.city_n > 0 || p.reach.all }">{{ reachOf(p).where }}</span>
+              <span v-if="reachOf(p).note" class="rn" :class="{ stay: !!p.reach.stay }">{{ reachOf(p).note }}</span>
+              <button v-if="p.reach.cities.length > 1" type="button" class="link" data-testid="post-cities-open" @click="cityOpen = cityOpen === p.id ? 0 : p.id">{{ t('ps.rc_cities') }} {{ cityOpen === p.id ? '▴' : '▾' }}</button>
+            </div>
+            <table v-if="p.reach && cityOpen === p.id" class="cities" data-testid="post-cities">
+              <thead><tr><th>{{ t('ps.rc_city') }}</th><th>{{ t('ps.rc_views') }}</th><th>{{ t('ps.rc_opens') }}</th><th>{{ t('ps.rc_enters') }}</th></tr></thead>
+              <tbody>
+                <tr v-for="c in p.reach.cities" :key="c.id" :class="{ past: !c.home && !c.now }" :data-city="c.id">
+                  <td>{{ c.name }} <small class="muted">{{ c.home ? t('ps.rc_home') : c.now ? t('ps.rc_km', { km: c.km ?? 0 }) : t('ps.rc_past') }}</small></td>
+                  <td>{{ c.views }}</td><td>{{ c.opens }}</td><td>{{ c.enters }}</td>
+                </tr>
+              </tbody>
+              <tfoot><tr><td colspan="4" class="muted">{{ t('ps.rc_hint') }}</td></tr></tfoot>
+            </table>
+            <div v-if="p.heat_action && p.status === 'published'" class="why warn" data-testid="post-heat-action" :data-kind="p.heat_action.kind">
+              {{ t('ps.ha', { what: t('fd.a.' + p.heat_action.kind) }) }} · {{ t('fd.a_why', { why: p.heat_action.note ?? '' }) }}
+              <span v-if="p.heat_action.appeal" class="ox-tag">{{ t('fd.ap.' + p.heat_action.appeal) }}</span>
+              <button v-else-if="canAppeal(p.heat_action) && !(appeal.id === p.id && appeal.heat)" type="button" class="btn small" data-testid="post-heat-appeal" @click="appeal.id = p.id; appeal.heat = true; appeal.text = ''">{{ t('ps.appeal') }}</button>
+              <div v-if="appeal.id === p.id && appeal.heat" class="apl">
+                <textarea v-model="appeal.text" rows="2" maxlength="500" :placeholder="t('ps.appeal_ph')" data-testid="post-heat-appeal-text"></textarea>
+                <button type="button" class="btn primary small" :disabled="busy || !appeal.text.trim()" data-testid="post-heat-appeal-send" @click="sendAppeal(p)">{{ t('fd.appeal_send') }}</button>
+              </div>
+            </div>
             <div v-if="p.status === 'removed' && p.action" class="why" data-testid="post-removed">
               {{ t('ps.removed_why', { rule: p.action.rule }) }}
               <span v-if="p.action.appeal" class="ox-tag">{{ t('fd.ap.' + p.action.appeal) }}</span>
-              <button v-else-if="canAppeal(p) && appeal.id !== p.id" type="button" class="btn small" data-testid="post-appeal" @click="appeal.id = p.id; appeal.text = ''">{{ t('ps.appeal') }}</button>
-              <div v-if="appeal.id === p.id" class="apl">
+              <button v-else-if="canAppeal(p.action) && appeal.id !== p.id" type="button" class="btn small" data-testid="post-appeal" @click="appeal.id = p.id; appeal.heat = false; appeal.text = ''">{{ t('ps.appeal') }}</button>
+              <div v-if="appeal.id === p.id && !appeal.heat" class="apl">
                 <textarea v-model="appeal.text" rows="2" maxlength="500" :placeholder="t('ps.appeal_ph')" data-testid="post-appeal-text"></textarea>
                 <button type="button" class="btn primary small" :disabled="busy || !appeal.text.trim()" data-testid="post-appeal-send" @click="sendAppeal(p)">{{ t('fd.appeal_send') }}</button>
               </div>
@@ -287,6 +323,18 @@ const cur = computed(() => currentRole()?.currency || 'PHP')
 .nums { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 13px; color: #6f5a4b; }
 .nums .got { color: var(--brand); }
 .nums .heat { color: #c0561b; cursor: help; }
+.reach { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: center; font-size: 13px; color: #6f5a4b; }
+.reach .far { color: #b3401f; font-weight: 600; }
+.reach .rn { color: var(--muted); }
+.reach .rn.stay { color: #b7791f; }
+.reach .link { color: var(--brand); }
+.cities { border-collapse: collapse; font-size: 13px; width: 100%; max-width: 520px; background: #fbf6ee; border-radius: 8px; overflow: hidden; }
+.cities th, .cities td { padding: 5px 10px; text-align: start; border-bottom: 1px solid var(--line); font-weight: 400; }
+.cities th { color: #6f5a4b; font-size: 12px; }
+.cities th:not(:first-child), .cities td:not(:first-child) { text-align: end; font-variant-numeric: tabular-nums; width: 64px; }
+.cities tr.past td { color: var(--muted); }
+.cities tfoot td { border-bottom: 0; font-size: 12px; text-align: start !important; width: auto !important; }
+.why.warn { color: #9a5b12; }
 .why { color: var(--bad); font-size: 13.5px; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .apl { flex-basis: 100%; display: flex; gap: 8px; align-items: flex-start; }
 .apl textarea { flex: 1; font: inherit; border: 1px solid var(--line); border-radius: 8px; padding: 6px 8px; }

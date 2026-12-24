@@ -2,7 +2,8 @@
 // "我的 → 隐私设置" (docs/FEED_PLAZA_DESIGN.md §9.2, 效果图 05): who sees the
 // customer's page, whether it shows their city and the stores they ordered
 // from; whether search engines may show what they write (docs/SEO_DESIGN.md
-// §8.5); whether the notes they write are kept to tap again (常用备注,
+// §8.5); whether their hot posts are read in cities further away
+// (docs/PLAZA_HEAT_DESIGN.md §8); whether the notes they write are kept to tap again (常用备注,
 // docs/NOTE_MEMORY_DESIGN.md §7, Q10); the block list, the community record
 // and rules, closing the account.
 import { computed, onMounted, reactive, ref } from 'vue'
@@ -15,7 +16,7 @@ import MePage from './MePage.vue'
 import '../profile/pfStrings'
 import '../../dm' // 允许群友私聊我
 
-const p = reactive<Privacy>({ visibility: 'all', show_city: true, show_stores: false, search: true, shops_see: true, dm: true })
+const p = reactive<Privacy>({ visibility: 'all', show_city: true, show_stores: false, search: true, shops_see: true, dm: true, far: true })
 const blocked = ref(0)
 const ready = ref(false), error = ref(''), saved = ref(false)
 // got: the settings were read. Until they are, their switches are not
@@ -92,6 +93,9 @@ const tiers = ['all', 'month', 'self'] as const
         <label class="sw"><span>{{ t('pf.shops_see') }}<small>{{ t('pf.shops_see_sub') }}</small></span><input v-model="p.shops_see" type="checkbox" role="switch" data-testid="privacy-shops" @change="save" /></label>
         <!-- 群友私聊 (docs/USER_GROUP_DESIGN.md §21) -->
         <label class="sw"><span>{{ t('dm.set') }}<small>{{ t('dm.set_hint') }}</small></span><input v-model="p.dm" type="checkbox" role="switch" data-testid="privacy-dm" @change="save" /></label>
+      </div>
+      <div v-if="got && p.far_on" class="card me-rows">
+        <label class="sw"><span>{{ t('pz.far_ok') }}<small>{{ t('pz.far_ok_sub') }}</small></span><input v-model="p.far" type="checkbox" role="switch" data-testid="privacy-far" @change="save" /></label>
       </div>
       <div v-if="got" class="card me-rows">
         <label class="sw"><span>{{ t('pz.search_ok') }}<small>{{ t('pz.search_ok_sub') }}</small></span><input v-model="p.search" type="checkbox" role="switch" data-testid="privacy-search" @change="save" /></label>

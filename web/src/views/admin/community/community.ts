@@ -225,6 +225,9 @@ extend({
   'cy.ap.same': ['最好由另一位管理员复核；只有一位管理员时也可以，会记录在案。', 'Best reviewed by another administrator; with one administrator it is fine, and it is recorded.'],
   'cy.ap.none': ['没有申诉', 'No appeals'],
   'cy.ap.upheld': ['维持', 'Kept'], 'cy.ap.overturned': ['已改判', 'Undone'],
+  // what the platform decided about how far a hot post is read (docs/PLAZA_HEAT_DESIGN.md §9.3): no rule, a reason in words
+  'cy.a.reach_hold': ['热门不放', 'Hot post held'], 'cy.a.reach_local': ['限本城', 'Kept local'], 'cy.a.heat_gamed': ['认定刷热度', 'Heat made up'],
+  'cy.ai_why': ['原因：{why}', 'Why: {why}'],
   'cy.a.remove': ['删除', 'Taken down'], 'cy.a.severe': ['严重违法', 'Serious crime'], 'cy.a.mute': ['禁言', 'Muted'], 'cy.a.cleanup': ['清理', 'Cleaned up'],
   'cy.who_store': ['店铺：{name}', 'Store: {name}'],
   // words

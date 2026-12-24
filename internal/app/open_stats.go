@@ -381,6 +381,7 @@ func (a *App) RollOpenStats(ctx context.Context) error {
 		`DELETE FROM api_pii_reads WHERE day < current_date - 400`,
 		// what a platform pushed is kept a month (its vault key goes then too)
 		`UPDATE platform_pushes SET body = NULL WHERE body IS NOT NULL AND created_at < now() - interval '31 days'`,
+		`UPDATE platform_push_changes SET body = NULL WHERE body IS NOT NULL AND created_at < now() - interval '31 days'`,
 		`DELETE FROM open_partner_tokens WHERE expires_at < now() - interval '1 day'`,
 		`DELETE FROM open_binding_codes WHERE expires_at < now() - interval '30 days'`,
 		`DELETE FROM partner_callbacks WHERE created_at < now() - interval '30 days' AND status <> 'pending'`,

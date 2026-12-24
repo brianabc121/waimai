@@ -5,6 +5,10 @@
 // store's cards puts "券" in the corner, a store a customer ordered from
 // "已下单 · 店名". In the plaza a line says where it is and how far: "Makati ·
 // 3 公里" (docs/PLAZA_RADIUS_DESIGN.md §6.3), grey past the city's circle.
+// A hot post read here from a city further away says "热门" (with its heat
+// when the platform shows it) or "平台推荐" in the corner, and "来自大马尼拉 ·
+// 572 公里" (docs/PLAZA_HEAT_DESIGN.md §7.1); in the tab "热门" every card
+// has the mark.
 import { computed } from 'vue'
 import { useRoute } from 'vue-router'
 import { pick, t } from '../../i18n'
@@ -31,14 +35,16 @@ const meetupCard = computed(() => p.value.cards.find(c => c.k === 'meetup')?.mee
 const meetup = computed(() => p.value.media.length ? undefined : meetupCard.value)
 const shotOf = computed(() => p.value.media.length ? meetupCard.value : undefined)
 const look = computed(() => meetup.value ? catLook(meetup.value.category) : null)
-const where = computed(() => [p.value.area, p.value.km != null ? kmName(p.value.km) : ''].filter(Boolean).join(' · '))
+const where = computed(() => [p.value.far ? t('pz.from', { city: p.value.city || p.value.area || '' }) : p.value.area, p.value.km != null ? kmName(p.value.km) : ''].filter(Boolean).join(' · '))
+const hot = computed(() => p.value.hot === 'pick' ? t('pz.pick') : p.value.hot ? (p.value.heat ? t('pz.hot_n', { n: p.value.heat }) : t('pz.hot')) : '')
+const checking = computed(() => p.value.status !== 'published' && !!p.value.mine)
 // on a computer it opens over the list (docs/PLAZA_PC_DESIGN.md §7)
 const route = useRoute()
 const to = computed(() => meetup.value ? meetupPath(meetup.value) : overTo(route, `/p/${p.value.id}`, { from: props.src ?? 'plaza' }))
 </script>
 
 <template>
-  <router-link v-post-seen="[p.id, src ?? 'plaza']" :to="to" class="pc" data-testid="plaza-card" :data-id="p.id" :data-kind="p.author.kind">
+  <router-link v-post-seen="[p.id, src ?? 'plaza']" :to="to" class="pc" :class="{ marked: hot && !checking }" data-testid="plaza-card" :data-id="p.id" :data-kind="p.author.kind" :data-far="p.far ? '1' : undefined">
     <div v-if="meetup && look" class="mtp" data-testid="card-meetup" :data-code="meetup.code">
       <span class="mcv" :style="meetup.cover ? {} : { background: look.bg }"><img v-if="meetup.cover" :src="meetup.cover" alt="" loading="lazy" decoding="async" /><i v-else aria-hidden="true">{{ look.icon }}</i>
         <em>{{ t('hz.nav') }}</em></span>
@@ -57,7 +63,9 @@ const to = computed(() => meetup.value ? meetupPath(meetup.value) : overTo(route
       <span v-if="tagName" class="ordered in" data-testid="card-ordered">{{ t('pz.ordered', { name: tagName }) }}</span></div>
     <i v-if="p.coupon" class="coupon" data-testid="card-coupon">{{ t('pz.coupon') }}</i>
     <p v-if="(cover || news || meetup) && p.body" class="title">{{ p.body }}</p>
-    <div v-if="where" class="loc" :class="{ far }" data-testid="card-where">
+    <span v-if="hot && !checking" class="hotb" :class="p.hot" data-testid="card-hot">
+      <svg v-if="p.hot === 'hot'" viewBox="0 0 24 24" width="11" height="11" aria-hidden="true"><path fill-rule="evenodd" clip-rule="evenodd" d="M12.963 2.286a.75.75 0 0 0-1.071-.136 9.742 9.742 0 0 0-3.539 6.177A7.547 7.547 0 0 1 6.648 6.61a.75.75 0 0 0-1.152-.082A9 9 0 1 0 15.68 4.534a7.46 7.46 0 0 1-2.717-2.248zM15.75 14.25a3.75 3.75 0 1 1-7.313-1.172c.628.465 1.35.81 2.133 1a5.99 5.99 0 0 1 1.925-3.545 3.75 3.75 0 0 1 3.255 3.717z" fill="currentColor" /></svg>{{ hot }}</span>
+    <div v-if="where" class="loc" :class="{ far, from: p.far }" data-testid="card-where">
       <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"><path d="M12 21.5s7-6.2 7-11.5a7 7 0 1 0-14 0c0 5.3 7 11.5 7 11.5z" /><circle cx="12" cy="10" r="2.6" /></svg>
       <span>{{ where }}</span></div>
     <div class="by">
@@ -68,7 +76,7 @@ const to = computed(() => meetup.value ? meetupPath(meetup.value) : overTo(route
       <span class="grow"></span>
       <span class="lk" :class="{ on: p.liked }"><svg viewBox="0 0 24 24" width="13" height="13"><path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z" :fill="p.liked ? 'currentColor' : 'none'" stroke="currentColor" stroke-width="2" stroke-linejoin="round" /></svg>{{ p.likes }}</span>
     </div>
-    <span v-if="p.status !== 'published' && p.mine" class="wait" data-testid="card-checking">{{ t('ps.st.checking') }}</span>
+    <span v-if="checking" class="wait" data-testid="card-checking">{{ t('ps.st.checking') }}</span>
     <span class="hint" aria-hidden="true">{{ t('pz.open_hint') }}</span>
   </router-link>
 </template>
@@ -103,6 +111,15 @@ const to = computed(() => meetup.value ? meetupPath(meetup.value) : overTo(route
 .loc svg { flex: none; color: #c9962b; }
 .loc.far { color: #5b6474; }
 .loc.far svg { color: #8b95a5; }
+.loc.from { color: #b3401f; }
+.loc.from svg { color: #d9603a; }
+/* "热门" and "平台推荐", in the corner where a video's mark is: that one goes under it */
+.hotb { position: absolute; top: 8px; inset-inline-start: 8px; display: inline-flex; align-items: center; gap: 3px; max-width: calc(100% - 56px); background: linear-gradient(90deg, #ee6a2f, #cf3a1f); color: #fff; font-size: 11px; font-weight: 700; line-height: 20px; padding: 0 7px 0 5px; border-radius: 999px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; box-shadow: 0 1px 4px rgba(120, 40, 10, .3); }
+.hotb svg { flex: none; }
+.hotb.pick { background: var(--gold); color: var(--red-deep); padding: 0 8px; }
+.pc.marked .play { top: 34px; }
+.pc.marked .txt { padding-top: 36px; }
+.pc.marked .nws { padding-top: 0; }
 .by { display: flex; align-items: center; gap: 5px; padding: 8px 10px 10px; font-size: 12px; color: var(--muted); min-width: 0; }
 .av { width: 20px; height: 20px; border-radius: 50%; background: #c98b4a; color: #fff; display: grid; place-items: center; font-size: 11px; overflow: hidden; flex: none; }
 .av img { width: 100%; height: 100%; object-fit: cover; }

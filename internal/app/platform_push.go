@@ -206,6 +206,10 @@ type PushedDelivery struct {
 	PickedUpAt  *time.Time `json:"picked_up_at,omitempty"`
 	DeliveredAt *time.Time `json:"delivered_at,omitempty"`
 	FailReason  string     `json:"fail_reason,omitempty"`
+	// ChangedAt is when the platform last changed the delivery (its own
+	// occurred_at of the latest change we made, §6): an older change than
+	// this is ignored.
+	ChangedAt *time.Time `json:"changed_at,omitempty"`
 }
 
 func pushText(s string, max int, field string) (string, error) {
@@ -817,7 +821,11 @@ func (a *App) MaskPushContacts(ctx context.Context) (int, error) {
 			ORDER BY pp.order_id LIMIT 2000 FOR UPDATE OF pp SKIP LOCKED),
 		hid AS (UPDATE orders o SET contact_phone = '', customer_phone_raw = '', contact_pin = '', address_unit = '',
 				address_note = '', customer_name = CASE WHEN o.customer_name = '' THEN '' ELSE left(o.customer_name, 1) || '**' END
-			FROM due WHERE o.id = due.order_id)
+			FROM due WHERE o.id = due.order_id),
+		-- and what the platform changed of them since (§6): the same parts
+		-- of each change it made
+		was AS (UPDATE order_changes c SET fields = order_change_masked(c.fields)
+			FROM due WHERE c.order_id = due.order_id AND c.actor_type = 'platform' AND c.fields <> order_change_masked(c.fields))
 		UPDATE platform_pushes pp SET contact_masked_at = now() FROM due WHERE pp.order_id = due.order_id`, pushBodyDays)
 	if err != nil {
 		return 0, wrap("mask pushed contacts", err)
@@ -887,7 +895,8 @@ func (a *App) pushResult(ctx context.Context, q Querier, p *OpenPartner, orderID
 		phone_masked(COALESCE(u.phone, '')), COALESCE(k.assigned_at, c.created_at), COALESCE(k.picked_up_at, o.handed_off_at),
 		COALESCE(k.delivered_at, o.completed_at),
 		COALESCE(NULLIF(k.fail_code, ''), (SELECT j.fail_code FROM courier_jobs j WHERE j.order_id = o.id AND j.status = 'failed'
-			ORDER BY j.id DESC LIMIT 1), ''), c.service IS NOT NULL, COALESCE(c.track_url, '')
+			ORDER BY j.id DESC LIMIT 1), ''), c.service IS NOT NULL, COALESCE(c.track_url, ''),
+		(SELECT max(x.occurred_at) FROM platform_push_changes x WHERE x.order_id = o.id AND x.kind = 'delivery' AND x.outcome = 'applied')
 		FROM platform_pushes pp JOIN orders o ON o.id = pp.order_id
 		LEFT JOIN delivery_tasks k ON k.order_id = o.id AND k.status <> 'cancelled' AND o.platform_pickup = 'store'
 		LEFT JOIN users u ON u.id = k.rider_id
@@ -898,7 +907,7 @@ func (a *App) pushResult(ctx context.Context, q Querier, p *OpenPartner, orderID
 		Scan(&r.orderID, &r.OrderID, &r.PublicNo, &r.PlatformOrderNo, &r.ShopRef, &r.AmountCheck, &r.PlatformPaid, &r.OurTotal, &r.Total,
 			&r.Currency, &r.UnmatchedLines, &r.RiderStatus, &r.CancelReason, &r.CreatedAt, &r.ReadyAt, &acc, &ful, &pack, &r.BranchID,
 			&r.TypedFirst, &r.DaySeq, &pickup, &d.Fee, &d.DeliverBy, &task, &d.RiderName, &d.RiderPhone, &d.AssignedAt,
-			&d.PickedUpAt, &d.DeliveredAt, &failCode, &d.Courier, &d.TrackURL)
+			&d.PickedUpAt, &d.DeliveredAt, &failCode, &d.Courier, &d.TrackURL, &d.ChangedAt)
 	if isNoRows(err) {
 		return nil, ErrNotFound
 	} else if err != nil {

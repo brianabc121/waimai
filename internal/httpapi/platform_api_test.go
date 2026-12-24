@@ -218,6 +218,33 @@ func TestPlatformPushAPI(t *testing.T) {
 		t.Fatalf("the store delivers: %v", sd)
 	}
 	pc.want(409, "NOT_PLATFORM_DELIVERY", "POST", "/orders/"+shipNo+"/rider", map[string]any{"status": "assigned"})
+	// the platform changes where it goes (§6): the unit alone moves no money; another address with another fee does.
+	// 2 × 85.00 + 69.00 = 239.00; the 30% is still of the goods, 51.00; payout 239.00 − 51.00 = 188.00
+	pc.want(409, "NOT_STORE_DELIVERY", "PATCH", "/orders/"+no+"/delivery", map[string]any{"address": map[string]any{"unit": "3F"}})
+	_, refused = pc.want(422, "VALIDATION", "PATCH", "/orders/"+shipNo+"/delivery", map[string]any{"reason": "x"})
+	if d, _ := refused["error"].(map[string]any)["details"].(map[string]any); d["field"] != "address" {
+		t.Fatalf("nothing to change: %v", refused)
+	}
+	_, refused = pc.want(422, "VALIDATION", "PATCH", "/orders/"+shipNo+"/delivery", map[string]any{"fee": 6900})
+	if d, _ := refused["error"].(map[string]any)["details"].(map[string]any); d["field"] != "customer_paid" {
+		t.Fatalf("a fee without what was paid: %v", refused)
+	}
+	_, moved := pc.want(200, "", "PATCH", "/orders/"+shipNo+"/delivery", map[string]any{"address": map[string]any{"unit": "15C"}})
+	if md := dataOf(moved); md["total"].(float64) != 21900 || md["payout"].(float64) != 16800 || md["delivery"].(map[string]any)["changed_at"] == nil {
+		t.Fatalf("the unit changed: %v", moved)
+	}
+	_, moved = pc.want(200, "", "PATCH", "/orders/"+shipNo+"/delivery", map[string]any{
+		"address": map[string]any{"line": "Paseo de Roxas 8747", "unit": "3F"}, "recipient": map[string]any{"phone": "+639171230000"},
+		"fee": 6900, "customer_paid": 23900, "reason": "the customer moved"})
+	md := dataOf(moved)
+	if dl, _ := md["delivery"].(map[string]any); md["total"].(float64) != 23900 || md["amount_check"] != "ok" || md["commission"].(float64) != 5100 ||
+		md["payout"].(float64) != 18800 || dl["fee"].(float64) != 6900 {
+		t.Fatalf("another address: %v", md)
+	}
+	_, got = pc.want(200, "", "GET", "/orders/"+shipNo, nil)
+	if dataOf(got)["total"].(float64) != 23900 || dataOf(got)["payout"].(float64) != 18800 {
+		t.Fatalf("read back after the change: %v", got)
+	}
 	// the older field may not say another thing; an address is needed
 	ship["platform_order_no"], ship["pickup"] = uniq("GF-"), "customer"
 	_, refused = pc.want(422, "VALIDATION", "POST", "/orders", ship)
@@ -243,6 +270,7 @@ func TestPlatformPushAPI(t *testing.T) {
 	other.token = tok["access_token"].(string)
 	other.want(404, "ORDER_NOT_FOUND", "GET", "/orders/"+no, nil)
 	other.want(404, "ORDER_NOT_FOUND", "POST", "/orders/"+no+"/cancel", map[string]any{"reason": "x"})
+	other.want(404, "ORDER_NOT_FOUND", "PATCH", "/orders/"+shipNo+"/delivery", map[string]any{"address": map[string]any{"unit": "9Z"}})
 	other.want(403, "STORE_NOT_BOUND", "GET", "/stores/"+shop+"/status", nil)
 
 	// a partner's layers are its own: a key's read is not one, nor a push a merchant's

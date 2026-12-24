@@ -479,7 +479,7 @@ func plazaStores(ctx context.Context, q Querier, plazaID int64) ([]int64, *LatLn
 
 // PlazaQuery is what a page of the plaza asks for.
 type PlazaQuery struct {
-	Tab    string // rec (推荐, the default), new (最新), follow (关注)
+	Tab    string // rec (推荐, the default), new (最新), hot (热门, PLAZA_HEAT_DESIGN §7.2), follow (关注)
 	Topic  string
 	Q      string
 	Offset int
@@ -498,12 +498,18 @@ type PlazaPage struct {
 	// NeedLogin: the "关注" tab is for those signed in
 	NeedLogin bool `json:"need_login,omitempty"`
 	Paused    bool `json:"paused,omitempty"`
+	// HotTab: the plaza has the tab "热门" (PLAZA_HEAT_DESIGN §7.2)
+	HotTab bool `json:"hot_tab,omitempty"`
 }
 
 // PlazaFeed is a page of a city's plaza (§7.2, §7.5, §18.5): what is in the
 // circle around the city's middle, in its country (PLAZA_RADIUS_DESIGN §6),
 // or with Far what is past it. A city with no middle yet (none of its
-// stores is on the map) has what is its own.
+// stores is on the map) has what is its own. With the heat switched on
+// (PLAZA_HEAT_DESIGN §6.2, §7) a hot post is in the list of every city whose
+// circle it is no further past than its reach: marked, and at most the
+// rules' few of any six in a row; the tab "热门" is the hottest of the
+// city's list.
 func (a *App) PlazaFeed(ctx context.Context, v PostViewer, plazaID int64, q PlazaQuery) (*PlazaPage, error) {
 	if q.Offset < 0 || q.Offset > plazaFetchMax {
 		return nil, ErrValidation("offset out of range")
@@ -511,7 +517,7 @@ func (a *App) PlazaFeed(ctx context.Context, v PostViewer, plazaID int64, q Plaz
 	if q.Tab == "" {
 		q.Tab = "rec"
 	}
-	if !slices.Contains([]string{"rec", "new", "follow"}, q.Tab) {
+	if !slices.Contains([]string{"rec", "new", "hot", "follow"}, q.Tab) {
 		return nil, ErrValidation("unknown tab")
 	}
 	if !slices.Contains(plazaTopics, q.Topic) {
@@ -542,9 +548,21 @@ func (a *App) PlazaFeed(ctx context.Context, v PostViewer, plazaID int64, q Plaz
 	if (p.Mode == "closed" || p.Open == "off") && !v.Platform {
 		return nil, errPlazaClosedOut
 	}
-	out := &PlazaPage{Posts: []FeedPost{}, City: p.city(rules, q.Lang), Paused: rules.Paused}
+	hr, err := readHeatRules(ctx, a.DB)
+	if err != nil {
+		return nil, err
+	}
+	// the heat shows to readers only once it is switched on: while the
+	// platform only watches it, the plaza is as it was
+	heatOn := hr.Mode == "on"
+	hot := q.Tab == "hot"
+	out := &PlazaPage{Posts: []FeedPost{}, City: p.city(rules, q.Lang), Paused: rules.Paused, HotTab: heatOn && hr.HotTab}
 	if q.Tab == "follow" && v.CustomerID == 0 {
 		out.NeedLogin = true
+		return out, nil
+	}
+	// the tab the platform took away, or what is past its 50: nothing
+	if hot && (!out.HotTab || q.Far || q.Offset >= heatHotMax) {
 		return out, nil
 	}
 	// "关注" is the stores the customer keeps, wherever they are; nothing is past it
@@ -586,15 +604,24 @@ func (a *App) PlazaFeed(ctx context.Context, v PostViewer, plazaID int64, q Plaz
 		own := `EXISTS (SELECT 1 FROM plazas z WHERE z.id = p.plaza_id AND z.country_code = (SELECT x.country_code FROM plazas x WHERE x.id = $1))
 			AND ((p.author = 'customer' AND $3) OR (p.author = 'brand' AND (p.branch_id = ANY($2)
 				OR EXISTS (SELECT 1 FROM branches b WHERE b.id = p.branch_id AND ` + plazaStoreSQL + `))))`
-		if far {
-			in = `(p.lat IS NOT NULL AND NOT ` + inCircle + ` AND p.publish_at > now() - make_interval(days => ` + arg(plazaFarDays) + `) AND ` + own + `)`
-		} else {
-			in = `(` + inCircle + ` AND ` + own + `)`
+		// a hot post is read as far past the circle as its reach (PLAZA_HEAT_DESIGN §6.2)
+		reached := `false`
+		if heatOn {
+			reached = `(p.reach_km > 0 AND p.lat IS NOT NULL AND ` + circleDistSQL("p.lat", "p.lng", *p.Center, arg) + ` <= ` + arg(float64(p.RadiusKm)) + `::float8 + p.reach_km)`
 		}
+		if far {
+			// what was in the city's own list as hot is not again here (§7.1)
+			in = `(p.lat IS NOT NULL AND NOT ` + inCircle + ` AND NOT ` + reached + ` AND p.publish_at > now() - make_interval(days => ` + arg(plazaFarDays) + `) AND ` + own + `)`
+		} else {
+			in = `((` + inCircle + ` OR ` + reached + `) AND ` + own + `)`
+		}
+	}
+	if hot {
+		in += ` AND p.heat >= ` + arg(heatHotMin)
 	}
 	// the customer's own posts waiting to be checked show to them in their city
 	mine := ` OR ($4::bigint <> 0 AND p.customer_id = $4 AND p.plaza_id = $1 AND p.status IN ('checking', 'pending', 'folded') AND p.plaza <> '' AND NOT $7)`
-	if far {
+	if far || hot {
 		mine = ""
 	}
 	// num_nulls names each of $1–$7 with its type, whichever of them the tab
@@ -613,6 +640,8 @@ func (a *App) PlazaFeed(ctx context.Context, v PostViewer, plazaID int64, q Plaz
 				AND strpos(lower(CASE WHEN br.is_main AND br.chain_brand_id IS NULL THEN b.name || ' ' || b.name_en ELSE br.name || ' ' || br.name_en END), lower($6)) > 0))`
 	order := `p.publish_at DESC, p.id DESC`
 	switch {
+	case hot:
+		order = `p.heat DESC, p.id DESC`
 	case far:
 		// nearest first, then the newest
 		order = dist + `, p.publish_at DESC, p.id DESC`
@@ -635,6 +664,9 @@ func (a *App) PlazaFeed(ctx context.Context, v PostViewer, plazaID int64, q Plaz
 		order = `(` + score + `) DESC, p.id DESC`
 	}
 	limit := min(q.Offset+plazaPageSize*3, plazaFetchMax)
+	if hot {
+		limit = heatHotMax
+	}
 	rows, err := a.DB.Query(ctx, `SELECT `+postCols+` FROM posts p WHERE `+where+` ORDER BY `+order+` LIMIT `+arg(limit+1), args...)
 	if err != nil {
 		return nil, err
@@ -647,8 +679,16 @@ func (a *App) PlazaFeed(ctx context.Context, v PostViewer, plazaID int64, q Plaz
 	if !complete {
 		ps = ps[:limit]
 	}
-	if q.Tab != "follow" {
-		ps = plazaAssemble(ps, complete)
+	// the hottest 50 and no more
+	complete = complete || hot
+	// from past the city's circle: here because it is hot
+	if circle && !far {
+		for _, r := range ps {
+			r.far = r.lat != nil && r.lng != nil && circleKm(*p.Center, LatLng{*r.lat, *r.lng}) > float64(p.RadiusKm)
+		}
+	}
+	if q.Tab != "follow" && !hot {
+		ps = plazaAssemble(ps, complete, hr.FarMax)
 	}
 	if q.Offset >= len(ps) {
 		return out, nil
@@ -664,19 +704,40 @@ func (a *App) PlazaFeed(ctx context.Context, v PostViewer, plazaID int64, q Plaz
 	}
 	// where each is, and how far: from the reader, or for what is past the
 	// circle from the city's middle when the reader is not known (§6.3, §6.4)
-	from := q.At
-	if from == nil && far {
-		from = p.Center
-	}
 	for _, r := range ps {
 		r.Area = r.area
+		from := q.At
+		if from == nil && (far || r.far) {
+			from = p.Center
+		}
 		if from != nil && r.lat != nil && r.lng != nil {
 			km := plazaKm(*from, LatLng{*r.lat, *r.lng})
 			r.Km = &km
 		}
+		hr.mark(r, hot)
 	}
 	out.Posts = postsOf(ps)
 	return out, nil
+}
+
+// mark says on a post read in a city what its heat brought it (PLAZA_HEAT_DESIGN
+// §7.1): one from past the city's circle is there as "热门", or as "平台推荐"
+// when the platform pushed it by hand; in the tab "热门" every post is
+// marked. The number shows when the platform lets it, on one past the first
+// tier and on every post of the tab.
+func (hr HeatRules) mark(r *postRow, hotTab bool) {
+	r.Far = r.far
+	switch {
+	case r.far && r.reachMode == "manual":
+		r.Hot = "pick"
+	case r.far || hotTab:
+		r.Hot = "hot"
+	default:
+		return
+	}
+	if hr.ShowHeat && r.Hot == "hot" && (hotTab || r.heatTier >= 1) {
+		r.Heat = r.heatNow
+	}
 }
 
 // plazaFreshSQL: a post loses half its freshness each 12 hours, so after two days little is left (§7.5).
@@ -691,41 +752,84 @@ const plazaTopicSQL = `$5 = ''
 	OR ($5 = 'new' AND p.author = 'brand' AND EXISTS (SELECT 1 FROM branches b WHERE b.id = p.branch_id AND b.opened_at > now() - interval '30 days'))`
 
 // plazaAssemble puts the posts in the order shown: of any six in a row at
-// most three are stores' (Q6); a store's post waits for the customers' to
-// come first, and once they are all shown (complete), the stores' follow.
-// When plazaStoreWait wait, there are too few customers' to fill in: the
-// waiting go on (review 5b80f72 B24-1: a city of stores only showed three
-// and stopped). Each step goes by what came before it only, so a longer
-// window starts as a shorter one did: the pages, read by offset, fit.
-func plazaAssemble(ps []*postRow, complete bool) []*postRow {
+// most three are stores' (Q6), and at most farMax are from past the city's
+// circle (PLAZA_HEAT_DESIGN §7.1). One too many waits for others to come
+// first, and goes on as soon as it fits. When plazaStoreWait of the city's
+// own stores' wait, there are too few customers' to fill in: the waiting go
+// on (review 5b80f72 B24-1: a city of stores only showed three and
+// stopped). Once all are shown (complete), the city's stores' still waiting
+// follow, and then what is from afar, the first of them marked: "外地热门"
+// is a line over them. Each step goes by what came before it only, so a
+// longer window starts as a shorter one did: the pages, read by offset, fit.
+func plazaAssemble(ps []*postRow, complete bool, farMax int) []*postRow {
 	out := make([]*postRow, 0, len(ps))
 	var waiting []*postRow
-	storesIn := func() int {
+	last := func(is func(*postRow) bool) int {
 		n := 0
 		for _, p := range out[max(0, len(out)-(plazaStoreRun-1)):] {
-			if p.brandID != 0 {
+			if is(p) {
 				n++
 			}
 		}
 		return n
 	}
-	for _, p := range ps {
-		for len(waiting) > 0 && storesIn() < plazaStoreMax {
-			out, waiting = append(out, waiting[0]), waiting[1:]
-		}
-		if p.brandID != 0 && storesIn() >= plazaStoreMax {
-			if waiting = append(waiting, p); len(waiting) >= plazaStoreWait {
-				out, waiting = append(out, waiting...), nil
+	store := func(p *postRow) bool { return p.brandID != 0 }
+	far := func(p *postRow) bool { return p.far }
+	fits := func(p *postRow) bool {
+		return (!store(p) || last(store) < plazaStoreMax) && (!p.far || last(far) < farMax)
+	}
+	// those waiting go on as soon as they fit, the longest waiting first
+	release := func() {
+		for i := 0; i < len(waiting); {
+			if !fits(waiting[i]) {
+				i++
+				continue
 			}
+			out = append(out, waiting[i])
+			waiting = slices.Delete(waiting, i, i+1)
+			i = 0
+		}
+	}
+	for _, p := range ps {
+		release()
+		if fits(p) {
+			out = append(out, p)
 			continue
 		}
-		out = append(out, p)
+		waiting = append(waiting, p)
+		own := 0
+		for _, w := range waiting {
+			if !w.far {
+				own++
+			}
+		}
+		if own >= plazaStoreWait {
+			kept := waiting[:0:0]
+			for _, w := range waiting {
+				if w.far {
+					kept = append(kept, w)
+				} else {
+					out = append(out, w)
+				}
+			}
+			waiting = kept
+		}
 	}
-	for len(waiting) > 0 && storesIn() < plazaStoreMax {
-		out, waiting = append(out, waiting[0]), waiting[1:]
+	release()
+	if !complete {
+		return out
 	}
-	if complete {
-		out = append(out, waiting...)
+	for _, w := range waiting {
+		if !w.far {
+			out = append(out, w)
+		}
+	}
+	head := true
+	for _, w := range waiting {
+		if w.far {
+			w.FarHead, head = head, false
+			out = append(out, w)
+		}
 	}
 	return out
 }

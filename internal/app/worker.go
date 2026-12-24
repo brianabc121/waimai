@@ -123,7 +123,15 @@ var workerTasks = []struct {
 	{"theme_watch", themeWatchInterval},
 	// the heat of the posts in the plaza worked out again (docs/PLAZA_HEAT_DESIGN.md §5.4)
 	{"post_heat", heatInterval},
+	// 用户等级: once a day everyone something changed for is worked out, on
+	// the 1st the month's review (docs/USER_LEVEL_DESIGN.md §7.2, DJ30)
+	{"level_daily", levelDailyInterval},
 }
+
+// levelDailyInterval is how often the worker looks whether the day's run
+// of the levels is due (and goes on with one that did not finish): the run
+// itself is once a day, at the rules' hour.
+const levelDailyInterval = time.Minute
 
 // themeWatchInterval is how often the store templates' numbers are looked
 // at: a template more than 1% of whose opens broke is blocked within minutes.
@@ -168,6 +176,7 @@ type Worker struct {
 	lastOpenAlerts  time.Time
 	lastThemeWatch  time.Time
 	lastHeat        time.Time
+	lastLevels      time.Time
 }
 
 // NewWorker prepares a worker loop. embedded says that it runs inside the api process.
@@ -359,6 +368,10 @@ func (w *Worker) tickSlow(ctx context.Context) {
 	if time.Since(w.lastHeat) > heatInterval {
 		w.runTask(ctx, "post_heat", a.RunPostHeat)
 		w.lastHeat = time.Now()
+	}
+	if time.Since(w.lastLevels) > levelDailyInterval {
+		w.runTask(ctx, "level_daily", a.LevelDaily)
+		w.lastLevels = time.Now()
 	}
 	if time.Since(w.lastSEO) > seoNotifyInterval {
 		w.runTask(ctx, "seo_notify", a.SEONotify)

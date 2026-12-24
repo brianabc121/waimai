@@ -235,6 +235,10 @@ export const router = createRouter({
         { path: 'brand-menu/:id', component: () => import('./views/brands/BrandMenuView.vue') },
         { path: 'promos', component: () => import('./views/PromosView.vue') },
         { path: 'item-promos', component: () => import('./views/PromosView.vue'), props: { items: true } },
+        // 商家拼单 (docs/MERCHANT_GROUP_ORDER_DESIGN.md §5, §14.4): the list and one run, starting one, changing one
+        { path: 'group-runs', component: () => import('./views/runs/GroupRunsView.vue') },
+        { path: 'group-runs/new', component: () => import('./views/runs/GroupRunForm.vue') },
+        { path: 'group-runs/:id(\\d+)/edit', component: () => import('./views/runs/GroupRunForm.vue'), props: true },
         // the store's posts (docs/FEED_PLAZA_DESIGN.md §5)
         { path: 'posts', component: () => import('./views/PostsView.vue') },
         { path: 'card-sends', component: () => import('./views/CardSendsView.vue') },
@@ -331,6 +335,7 @@ export const router = createRouter({
         { path: 'training', component: () => import('./views/admin/AdminTraining.vue'), meta: { title: 'ad.trn.nav' } },
         { path: 'items', component: () => import('./views/admin/AdminItems.vue'), meta: { title: 'ad.items' } },
         { path: 'customers', component: () => import('./views/admin/AdminCustomers.vue'), meta: { title: 'ad.customers' } },
+        { path: 'levels', component: () => import('./views/admin/levels/AdminLevels.vue'), meta: { title: 'ad.lv.nav' } },
         { path: 'members', component: () => import('./views/admin/AdminMembers.vue'), meta: { title: 'ad.members' } },
         { path: 'addresses', component: () => import('./views/admin/AdminAddresses.vue'), meta: { title: 'ad.addresses' } },
         { path: 'delivery-addresses', component: () => import('./views/admin/AdminDeliveryAddresses.vue'), meta: { title: 'ad.delivery' } },

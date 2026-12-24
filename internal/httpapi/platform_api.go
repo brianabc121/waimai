@@ -61,6 +61,9 @@ func (s *Server) pushRoutes(r *gin.Engine) {
 		"The customer or the platform called the order off (until your rider, or the store's, left with it)", s.platformCancel)
 	s.platformHandle(g, "POST", "/orders/:no/rider", classCalls,
 		"Your rider: assigned, arrived, picked up, delivered or failed (not of an order the store delivers: 409 NOT_PLATFORM_DELIVERY)", s.platformRider)
+	s.platformHandle(g, "PATCH", "/orders/:no/delivery", classCalls,
+		"Change where an order the store delivers goes, who receives it or its delivery fee, until it is delivered "+
+			"(409 NOT_STORE_DELIVERY of an order it does not deliver, 409 EDIT_CLOSED once delivered or called off)", s.platformDelivery)
 	s.platformHandle(g, "POST", "/orders/:no/adjustments", classCalls, "Money you took back from the store after the order", s.platformAdjust)
 	// the sandbox only: the store's side played, for the callbacks (§10);
 	// 404 and out of the description on the live site
@@ -139,6 +142,20 @@ func (s *Server) platformBodies() {
 		{"POST", "/orders/:no/cancel", obj(map[string]any{"reason": str("why"), "occurred_at": when("when")}, "reason")},
 		{"POST", "/orders/:no/rider", obj(map[string]any{"status": str("assigned, arrived, picked_up, delivered or failed"),
 			"rider_name": str("your rider's name"), "occurred_at": when("when; an older update than the latest is ignored")}, "status")},
+		{"PATCH", "/orders/:no/delivery", obj(map[string]any{
+			"address": obj(map[string]any{"line": str("the new street address; it comes with its own point (lat, lng), or with none: the old point is not kept"),
+				"unit": str("the unit, floor or room"), "note": str("how to get in, where to leave it"),
+				"lat": map[string]any{"type": "number", "description": "the point (lat and lng together); alone, it moves the pin of the same address"},
+				"lng": map[string]any{"type": "number"}}),
+			"recipient": obj(map[string]any{"name": str("who receives it now"),
+				"phone":     str("the number the rider calls now; it comes with its own phone_pin, or with none"),
+				"phone_pin": str("what to type after a relay number")}),
+			"fee":           cents("the delivery fee your customer pays now, when it changed: part of the order's total; left out, the fee stays whatever the new address"),
+			"customer_paid": cents("what your customer paid in all now: needed with a new fee, and checked against our total again"),
+			"deliver_by":    str("when you promised it now (RFC 3339), \"\" for no promise; only until the kitchen starts (409 EDIT_CLOSED after)"),
+			"reason":        str("why, shown to the store"),
+			"occurred_at":   when("when it changed on your side; a change older than the latest we made is ignored (ignored: true)"),
+		})},
 		{"POST", "/sandbox/orders/:no/reject", obj(map[string]any{"reason": str("why, at most 200 characters; “sandbox” when left out")})},
 		{"POST", "/sandbox/orders/:no/cancel", obj(map[string]any{"reason": str("why, at most 200 characters; “sandbox” when left out")})},
 		{"POST", "/sandbox/orders/:no/deliver-fail", obj(map[string]any{"reason": str("unreachable (default), refused, address or vehicle")})},
@@ -686,6 +703,24 @@ func (s *Server) platformRider(c *gin.Context) {
 		return
 	}
 	r, err := s.App.PushRider(c, partnerOf(c), pushRef(c), in)
+	s.pushReply(c, r, err)
+}
+
+// platformDelivery changes the delivery of an order the store delivers
+// (docs/PLATFORM_ORDER_CHANGES_DESIGN.md §6): what came is kept as it came.
+func (s *Server) platformDelivery(c *gin.Context) {
+	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 64<<10)
+	raw, err := io.ReadAll(c.Request.Body)
+	if err != nil {
+		fail(c, app.Err(http.StatusRequestEntityTooLarge, "TOO_LARGE", "the change is at most 64 KB"))
+		return
+	}
+	var in app.PushDeliveryChange
+	if err := json.Unmarshal(raw, &in); err != nil {
+		fail(c, app.Err(http.StatusUnprocessableEntity, "VALIDATION", "invalid JSON body"))
+		return
+	}
+	r, err := s.App.PushChangeDelivery(c, partnerOf(c), pushRef(c), in, raw)
 	s.pushReply(c, r, err)
 }
 

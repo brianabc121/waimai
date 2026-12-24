@@ -8,13 +8,15 @@ import { extend, intlTag, locale, t } from './i18n'
 import { mall } from './mall'
 import type { CardView } from './cards'
 import { communityError, type FeedPost, type PostFace } from './posts'
+import { readingCity } from './postStats'
 
 // radius_km: the city is read with what is this far from its middle (docs/PLAZA_RADIUS_DESIGN.md §5.2)
 // places: the cities of the addresses merged into it, when more than one (§5.5)
 export interface PlazaCity { id: number; name: string; country: string; stores: number; open: boolean; mode: 'open' | 'stores' | 'closed'; state: string; age_min: number; phone?: string; slug: string; radius_km: number; places?: string[]; center?: [number, number] }
 export interface PlazaCountry { code: string; cities: PlazaCity[] }
 export interface PlazaCityList { countries: PlazaCountry[]; current: PlazaCity | null; by: '' | 'position' | 'order' | 'last'; paused?: boolean }
-export interface PlazaPage { posts: FeedPost[]; more: boolean; city: PlazaCity; need_login?: boolean; paused?: boolean }
+// hot_tab: the city has the tab "热门" (docs/PLAZA_HEAT_DESIGN.md §7.2)
+export interface PlazaPage { posts: FeedPost[]; more: boolean; city: PlazaCity; need_login?: boolean; paused?: boolean; hot_tab?: boolean }
 export interface PostPhoto { url: string; w: number; h: number }
 export interface TagOrderItem { id: number; name: string; name_en?: string }
 // open: its city's plaza takes posts now, for "晒一晒" on the order (§15)
@@ -37,6 +39,8 @@ export interface PersonPage {
 // shops_see: stores they deal with see their posts when they tap their picture (docs/PROFILE_MOMENTS_DESIGN.md §6.3)
 export interface Privacy { visibility: 'all' | 'month' | 'self'; show_city: boolean; show_stores: boolean; search: boolean; shops_see: boolean
   dm: boolean // group mates may write in private (dm.ts)
+  far: boolean // their hot posts are read in cities further away (docs/PLAZA_HEAT_DESIGN.md §8)
+  far_on?: boolean // the platform has hot posts read further away: the switch shows
 }
 export interface BlockList { people: { handle: string; name: string; avatar: boolean; at: string }[]; brands: { id: number; store: PostFace; at: string }[] }
 
@@ -59,8 +63,10 @@ const lang = () => `lang=${encodeURIComponent(locale.value)}`
 // ---- the city the customer looks at: chosen here, kept on this device ----
 const KEY = 'plaza_city'
 export const plaza = reactive<{ city: number }>({ city: (() => { try { return Number(localStorage.getItem(KEY)) || 0 } catch { return 0 } })() })
+readingCity(plaza.city)
 export function chooseCity(id: number) {
   plaza.city = id
+  readingCity(id, here())
   try { localStorage.setItem(KEY, String(id)) } catch { /* a private window */ }
 }
 
@@ -79,11 +85,13 @@ export async function chosenCity(): Promise<PlazaCity | null> {
 }
 // far: what is past the city's circle, in its country (PLAZA_RADIUS_DESIGN §6.4)
 export function plazaFeed(id: number, q: { tab: string; topic: string; q: string; offset: number; far?: boolean }) {
+  // the city read now: what is seen and opened is counted for it (postStats.ts)
+  readingCity(id, here())
   const p = new URLSearchParams({ tab: q.tab, topic: q.topic, q: q.q, offset: String(q.offset), lang: locale.value })
   if (q.far) p.set('far', '1')
   const h = here()
   if (h) { p.set('lat', String(h[0])); p.set('lng', String(h[1])) }
-  return get<PlazaPage>(`/plaza/${id}/feed?${p}`)
+  return get<PlazaPage>(`/plaza/${id}/feed?${p}`).then(page => { readingCity(id, here(), page.city.name); return page })
 }
 // where a post would go (PLAZA_RADIUS_DESIGN §7): about the store of an order,
 // or from a point of the customer's, or the city they look at
@@ -209,6 +217,19 @@ extend({
   'hp.nav': ['我的招聘', 'My hiring'],
   // the top (§7.2)
   'pz.t.rec': ['推荐', 'For you'], 'pz.t.new': ['最新', 'Latest'], 'pz.t.follow': ['关注', 'Following'],
+  // hot posts read in cities further away (docs/PLAZA_HEAT_DESIGN.md §7)
+  'pz.t.hot': ['热门', 'Hot'],
+  'pz.hot': ['热门', 'Hot'], 'pz.hot_n': ['热门 {n}', 'Hot {n}'], 'pz.pick': ['平台推荐', 'Featured'],
+  'pz.from': ['来自{city}', 'From {city}'],
+  'pz.far_hot': ['外地热门', 'Hot from other cities'],
+  'pz.none_hot': ['这里最近还没有热门动态', 'No hot posts here lately'],
+  'pz.far_t': ['外地热门 · 来自{city}', 'Hot from elsewhere · {city}'],
+  'pz.far_pick_t': ['平台推荐 · 来自{city}', 'Featured · from {city}'],
+  'pz.far_s': ['离这里约 {km} 公里。很多人点赞和评论，所以{here}也能看到', 'About {km} km from here. Many people liked and commented, so {here} sees it too'],
+  'pz.far_s0': ['很多人点赞和评论，所以{here}也能看到', 'Many people liked and commented, so {here} sees it too'],
+  'pz.far_pick_s': ['离这里约 {km} 公里。平台推荐给{here}的读者', 'About {km} km from here. Featured by the platform for readers in {here}'],
+  'pz.far_pick_s0': ['平台推荐给{here}的读者', 'Featured by the platform for readers in {here}'],
+  'pz.far_here': ['这里', 'this city'],
   'pz.topic.all': ['全部', 'All'], 'pz.topic.show': ['晒单', 'Show & tell'], 'pz.topic.ask': ['求推荐', 'Ask'],
   'pz.topic.new': ['新店', 'New places'], 'pz.topic.deal': ['优惠', 'Deals'], 'pz.topic.store': ['商家动态', 'From stores'],
   'pz.search': ['搜索', 'Search'], 'pz.search_ph': ['搜店名、商品、话题', 'Stores, items or topics'],
@@ -324,6 +345,9 @@ extend({
   'pz.show_stores': ['主页显示“吃过的店”', 'Show the stores I ordered from'],
   'pz.show_stores_sub': ['只显示店名，不显示订单', 'Their names only, never the orders'],
   // docs/SEO_DESIGN.md §8.5 point 3 (Q11)
+  'pz.far_ok': ['热门时让更远的城市看到', 'Let cities further away see my hot posts'],
+  'pz.far_ok_sub': ['你的动态点赞和评论的人多了，附近城市的广场也能看到。关掉后只在你所在的城市附近显示，已经传到外地的马上收回；热度照样算，照样能进本城的“热门”',
+    'When many people like and comment on a post of yours, the plazas of cities nearby show it too. Once off, it shows around your own city only, and what went further comes back at once; its heat is still counted and it can still be in your city\'s "Hot"'],
   'pz.search_ok': ['让搜索引擎（如 Google）显示我发的内容', 'Let search engines (such as Google) show what I post'],
   'pz.search_ok_sub': ['包括广场动态、二手闲置和个人主页。关掉后不再给搜索引擎，已被收录的要等它们重新抓取才消失，通常几天到几周', 'Your plaza posts, second-hand listings and page. Once off, they are no longer given to search engines; what they already have goes when they look again, usually in days to weeks'],
   'pz.blocklist': ['黑名单', 'Blocked'], 'pz.people_n': ['{n} 人', '{n}'],
@@ -339,6 +363,9 @@ extend({
   'pz.show_again': ['恢复显示', 'Show again'],
   // the rules, in full (§8.3)
   'pz.rules_intro': ['广场是大家分享吃喝的地方。请遵守下面几条，违反的内容会被删除，严重的会被禁言。', 'The plaza is for sharing food and drink. Please keep to these; what breaks them is taken down, serious cases are muted.'],
+  'pz.rules_hot_t': ['“热门”是怎么来的', 'How a post gets to "Hot"'],
+  'pz.rules_hot': ['动态的热度按最近几天点赞、评论、分享和点开的人数算，每人只算一次；热度高的会标“热门”，附近城市的广场也能看到。热度不能花钱买。找人互相点赞、用多个账号给自己刷、用“点赞抽奖”换互动，都算刷热度：平台认定后这条动态的热度清零，一段时间内你的动态只在本城显示，可以申诉一次。',
+    'A post\'s heat counts the people who liked, commented on, shared and opened it in the last days, each of them once. Hot posts are marked "Hot", and the plazas of cities nearby show them too. Heat cannot be bought. Trading likes, using several accounts on your own post, or asking for likes in return for a prize all count as pushing the heat up: once the platform finds that, the post\'s heat is set to zero and for a while your posts show in your own city only. You may appeal once.'],
   'pz.rules_appeal': ['觉得处理错了，可以在“我的 → 社区记录”里申诉一次。', 'If a decision was wrong, appeal once under My > Community record.'],
   'pz.rules_report': ['看到违规内容，点“…”举报。举报是匿名的，结果会发到“我的 → 消息”。', 'Seen something wrong? Tap "…" to report it. Reports are anonymous; the outcome comes to My > Messages.'],
   // closing an account (§9.4)

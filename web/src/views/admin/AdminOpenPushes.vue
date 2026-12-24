@@ -19,7 +19,8 @@ interface Push { order_id: number; public_no: string; platform: string; brand: s
   our_total: number; difference: number; amount_check: string; unmatched_lines: number; deducted: number; status: string; currency: string; created_at: string
   partner_id: number; partner: string; branch_id: number; store: string }
 interface Line { seq: number; ref: string; code: string; name: string; qty: number; unit_price: number; matched: string; matched_at?: string; item_id: number; item: string }
-interface Detail extends Push { commission_given: number | null; rider_status: string; cancel_reason: string; accept_mode: string; body: unknown; lines: Line[] }
+interface Change { id: number; kind: string; occurred_at: string; created_at: string; outcome: string; reason: string; fee: number | null; paid: number | null; body: unknown }
+interface Detail extends Push { commission_given: number | null; rider_status: string; cancel_reason: string; accept_mode: string; body: unknown; lines: Line[]; changes: Change[] }
 
 const route = useRoute(), router = useRouter()
 const HOURS = [1, 24, 168, 720]
@@ -153,6 +154,18 @@ const mTone: Record<string, string> = { code: 'ok', map: 'ok', name: 'ok', later
           <h3>{{ t('ad.opp.body') }}</h3>
           <pre v-if="one.body" class="opp-pre" data-testid="opp-body">{{ JSON.stringify(one.body, null, 2) }}</pre>
           <p v-else class="muted small">{{ t('ad.opp.body_gone') }}</p>
+          <!-- what the platform sent since to change its delivery (docs/PLATFORM_ORDER_CHANGES_DESIGN.md §6) -->
+          <template v-if="one.changes?.length">
+            <h3>{{ t('ad.opp.changes') }}</h3>
+            <div v-for="c in one.changes" :key="c.id" class="opp-chg" :data-outcome="c.outcome" data-testid="opp-change">
+              <div class="small"><span class="tag" :class="c.outcome === 'applied' ? 'ok' : ''">{{ t('ad.opp.chg.' + c.outcome) }}</span>
+                {{ fmtDateTime(c.occurred_at) }}<template v-if="c.reason"> · {{ c.reason }}</template>
+                <template v-if="c.fee != null"> · {{ t('ad.opp.chg.fee', { a: money(c.fee, one.currency) }) }}</template>
+                <template v-if="c.paid != null"> · {{ t('ad.opp.chg.paid', { a: money(c.paid, one.currency) }) }}</template></div>
+              <pre v-if="c.body" class="opp-pre">{{ JSON.stringify(c.body, null, 2) }}</pre>
+              <p v-else class="muted small">{{ t('ad.opp.body_gone') }}</p>
+            </div>
+          </template>
           <p class="small muted">{{ t('ad.opp.logged') }}</p>
         </div>
       </aside>

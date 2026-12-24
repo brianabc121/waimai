@@ -18,6 +18,7 @@ import LangsButton from './LangsButton.vue'
 import LangsCard from './LangsCard.vue'
 import './langsStrings'
 import PaySettingsCard from './checkout/PaySettingsCard.vue'
+import PayCodesCard from './runs/PayCodesCard.vue'
 import OrderNumberingCard from './OrderNumberingCard.vue'
 import MeetSpotCard from './MeetSpotCard.vue'
 import WorkShiftsCard from './WorkShiftsCard.vue'
@@ -200,6 +201,7 @@ const sections = computed(() => [
   { id: 'set-store', label: t('store_settings'), on: can('settings') },
   { id: 'set-pictures', label: t('spic.title'), on: can('settings') || can('store.design') },
   { id: 'set-pay', label: t('ox.set.pay'), on: can('settings') },
+  { id: 'set-paycodes', label: t('gr.pk.title'), on: can('settings') },
   { id: 'set-facts', label: t('sfc.title'), on: can('settings') },
   { id: 'set-numbers', label: t('ot.set.title'), on: can('settings') },
   { id: 'set-shifts', label: t('ws.title'), on: can('settings') },
@@ -308,6 +310,7 @@ function jump(id: string) { at.value = id; document.getElementById(id)?.scrollIn
     <div v-if="branch && (can('settings') || can('store.design'))" id="set-pictures"><StorePicturesCard :branch-id="bid" :logo="branch.logo_url ?? ''"
       :cover="branch.cover_url ?? ''" @saved="picturesSaved" /></div>
     <div v-if="can('settings')" id="set-pay"><PaySettingsCard :branch-id="bid" /></div>
+    <div v-if="can('settings')" id="set-paycodes"><PayCodesCard :branch-id="bid" /></div>
     <div v-if="can('settings')" id="set-facts"><StoreFactsCard :branch-id="bid" /></div>
 
     <div v-if="can('settings')" id="set-numbers"><OrderNumberingCard :branch="branch" @saved="b => branch = b" /></div>
