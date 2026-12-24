@@ -1,0 +1,263 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<title>广场长视频 · 效果图</title>
+<link rel="stylesheet" href="../plaza-heat-prototype/proto.css" />
+<link rel="stylesheet" href="../plaza-heat-prototype/radius.css" />
+<link rel="stylesheet" href="../plaza-heat-prototype/heat.css" />
+<link rel="stylesheet" href="video.css" />
+</head>
+<body>
+<div id="app"></div>
+<script src="scenes.js"></script>
+<script>
+// 广场长视频（先统一格式再上传、30 分钟、所有人能发）· 效果图原型。?s=1..7 每一张图。图里的动态、人名都是示意。
+const ic = (d, s = 16, w = 2, fill = 'none') => `<svg viewBox="0 0 24 24" width="${s}" height="${s}" fill="${fill}" stroke="currentColor" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`
+const I = {
+  chev: ic('<path d="m6 9 6 6 6-6"/>', 15, 2.6), right: ic('<path d="m9 6 6 6-6 6"/>', 14, 2.4), left: ic('<path d="m15 6-6 6 6 6"/>', 20, 2.4),
+  search: ic('<circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.5 15.5 5 5"/>', 15, 2.1),
+  pin: ic('<path d="M12 21.5s7-6.2 7-11.5a7 7 0 1 0-14 0c0 5.3 7 11.5 7 11.5z"/><circle cx="12" cy="10" r="2.6"/>'),
+  loc: ic('<path d="M12 21.5s7-6.2 7-11.5a7 7 0 1 0-14 0c0 5.3 7 11.5 7 11.5z"/><circle cx="12" cy="10" r="2.4"/>', 12, 2.2),
+  gps: ic('<circle cx="12" cy="12" r="4"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3"/><circle cx="12" cy="12" r="7.5"/>', 18),
+  heart: (on, s = 13) => `<svg viewBox="0 0 24 24" width="${s}" height="${s}"><path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z" fill="${on ? 'currentColor' : 'none'}" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg>`,
+  pen: ic('<path d="M4 20h4L19 9l-4-4L4 16z"/><path d="m13.5 6.5 4 4"/>', 17, 2.2), info: ic('<circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/>'),
+  more: ic('<circle cx="5" cy="12" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="19" cy="12" r="1.2"/>', 20, 2, 'currentColor'),
+  play: (s = 18) => `<svg viewBox="0 0 24 24" width="${s}" height="${s}" fill="currentColor"><path d="M7 4.5v15l12.5-7.5z"/></svg>`,
+  pause: (s = 24) => `<svg viewBox="0 0 24 24" width="${s}" height="${s}" fill="currentColor"><rect x="6" y="5" width="4.2" height="14" rx="1"/><rect x="13.8" y="5" width="4.2" height="14" rx="1"/></svg>`,
+  full: ic('<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/>', 17), photo: ic('<rect x="3.5" y="5" width="17" height="14" rx="2.5"/><circle cx="9" cy="10.5" r="1.7"/><path d="m4 17 5-4 3.5 3 3-2.5 4.5 4"/>', 26, 1.7),
+  video: (s = 26) => ic('<rect x="3" y="6" width="12.5" height="12" rx="2.5"/><path d="m15.5 10.5 5.5-3v9l-5.5-3z"/>', s, 1.7), check: ic('<path d="m5 12.5 4.5 4.5L19 7.5"/>', 16, 3), plus: ic('<path d="M12 5v14M5 12h14"/>', 15, 2.8), wifi: ic('<path d="M3 9.5a14 14 0 0 1 18 0M6.5 13.2a8.8 8.8 0 0 1 11 0M10 16.8a3.6 3.6 0 0 1 4 0M12 20h.01"/>'),
+}
+const tabIcons = {
+  home: '<path d="M4 11 12 4l8 7v9h-5v-6H9v6H4z"/>', plaza: '<circle cx="12" cy="12" r="8.5"/><path d="m15.5 8.5-2 5-5 2 2-5z"/>',
+  msg: '<path d="M12 4.5c4.7 0 8.5 3.1 8.5 7s-3.8 7-8.5 7c-1 0-2-.150-2.9-.400L5 20l.900-3.3C4.4 15.4 3.5 13.6 3.5 11.5c0-3.9 3.8-7 8.5-7z"/>',
+  orders: '<rect x="5" y="4.5" width="14" height="16" rx="2"/><path d="M9 3v3M15 3v3M8.5 11h7M8.5 15h5"/>', me: '<circle cx="12" cy="8.5" r="3.8"/><path d="M4.5 20c1.2-3.6 4-5.4 7.5-5.4s6.3 1.8 7.5 5.4"/>',
+}
+const tabs = (on, unread = 0) => `<nav class="tabs5">${[['home', '首页'], ['plaza', '广场'], ['msg', '消息'], ['orders', '订单'], ['me', '我的']].map(([k, n]) => `<a class="${k === on ? 'on' : ''}">${ic(tabIcons[k], 22, 1.7)}${n}${k === 'msg' && unread ? `<i>${unread}</i>` : ''}</a>`).join('')}</nav>`
+const sb = (light) => `<div class="sb${light ? ' light' : ''}"><span>18:31</span><span>5G ▮▮▮</span></div>`
+const sbDark = `<div class="sb" style="background:#15100e"><span>18:31</span><span>5G ▮▮▮</span></div>`
+const phone = (inner, cls = '') => `<div class="phone ${cls}">${inner}</div>`
+const col = (ph, cap) => `<div class="col">${ph}<div class="caption">${cap}</div></div>`
+const tag = (t) => `<span class="tagnew">${t}</span>`
+// 一条长视频里的镜头，按时间排
+const SEQ = [['street', 1, 0, 0], ['street', 1.7, 30, -14], ['talk', 1, 0, 0], ['shop', 1, 0, 0], ['noodle', 1, 0, 0], ['noodle', 1.7, 8, 0], ['talk', 1.5, 4, 8], ['wok', 1, 0, 0], ['wok', 1.5, 0, 6], ['grill', 1, 0, 0], ['grill', 1.6, 20, 0], ['street', 1.5, -40, -10], ['drink', 1, 0, 0], ['drink', 1.5, 0, 0], ['shop', 1.6, 20, -8], ['talk', 1.2, -14, 2], ['noodle', 1.4, -20, 6], ['street', 1.3, 20, -6]]
+const sq = (i) => shot(...SEQ[i % SEQ.length])
+const TITLE = '马尼拉唐人街夜市逛吃一整晚，8 家摊子从头吃到尾'
+const wh = (pub) => `<div class="wh"><span>取消</span><b>发言</b><span class="pub">${pub}</span></div>`
+const TEXT = '周六晚上带大家逛岷伦洛夜市，从面摊吃到烤串再到奶茶，一共 8 家，每家花了多少都说清楚。最后一家要排队 20 分钟，值得！'
+const TPS = `<div class="tps"><span class="on">#探店</span><span>#晒单</span><span>#求推荐</span><span>#新店</span></div>`
+
+// ---------- 01 ----------
+function board1() {
+  const segs = (up, enc) => `<div class="segs">${[...Array(30).keys()].map(i => `<i class="${i < up ? 'up' : i < enc ? 'enc' : i === enc ? 'now' : ''}"></i>`).join('')}</div>`
+  return `<div class="board"><h2>01 · 一张图看懂：先在手机上统一格式，压好一段传一段，30 分钟的视频也传得动</h2>
+  <p class="lead">谁都能发，最长 30 分钟。原片多大都能选，因为原片不用传，传的是统一好的小文件</p>
+  <div class="flow">
+    <div class="fs"><h3><i>1</i>选视频</h3><div class="im">${sq(0)}<span class="pl">${I.play(20)}</span><span class="vd">30:00</span></div><p>苹果、安卓、相机、电脑里的视频都能选。超过 30 分钟的拖两头选一段，再挑一张封面。</p><span class="wh">例：1080p，30 分钟，<b>3.9 GB</b></span></div>
+    <div class="fs"><h3><i>2</i>手机上先统一格式</h3><div class="im" style="display:grid;place-items:center"><div style="text-align:center;line-height:1.7;font-size:13.5px;color:#5b4638"><b style="font-size:19px;color:#a02c20">720p · 30 帧 · MP4</b><br>H.264 画面 + AAC 声音<br>拍摄位置自动去掉</div></div><p>用手机自带的视频芯片压，一次只压一分钟，不会越压越占内存。压完每分钟约 <b>15.6 MB</b>，手机上看足够清楚。</p><span class="wh">3.9 GB 变成约 <b>470 MB</b></span></div>
+    <div class="fs"><h3><i>3</i>压好一段传一段</h3><div class="im">${segs(12, 17)}</div><p>一分钟一段，不等全部压完。断网、来电话都只重传那一段；可以一边写文字、逛广场。</p><div class="lg3"><span><i style="background:#2f7d4f"></i>已传</span><span><i style="background:#e9b44c"></i>压好了</span><span><i style="background:#e0682d"></i>正在压</span></div></div>
+    <div class="fs"><h3><i>4</i>服务器拼好、抽画面检查</h3><div class="im"><div class="sheet12">${[0, 2, 3, 4, 5, 7, 8, 9, 10, 12, 13, 14].map(i => `<div>${sq(i)}</div>`).join('')}</div></div><p>30 段直接接起来，不再压一遍。每 10 秒抽一张画面给 AI 看，拿不准的和新人的先给平台看。</p><span class="wh">现在 AI 只看封面，长视频不够</span></div>
+    <div class="fs"><h3><i>5</i>发出去，随便看</h3><div class="im">${sq(4)}<span class="pl">${I.play(20)}</span><span class="vd">28:16</span></div><p>点开就播，能拖、能调速度。网慢时选“流畅”，流量少一半多。不自动播放，省大家流量。</p><span class="wh">手机、电脑、微信里都能看</span></div>
+  </div>
+  <div class="two">
+    <div class="box"><h4>同一条 30 分钟的视频，差多少<small>实测：1080p、30 帧、3.9 GB 的原片</small></h4><table class="vs"><thead><tr><th></th><th>直接传原片</th><th>先统一格式再传</th></tr></thead><tbody>
+      <tr><td>要传多少</td><td class="bad">3.9 GB</td><td class="good">约 470 MB，少 88%</td></tr>
+      <tr><td>传多久<small>菲律宾手机网，上传约 9 Mbps</small></td><td class="bad">约 57 分钟</td><td class="good">约 7 分钟<small>和压缩同时进行，不是压完再传</small></td></tr>
+      <tr><td>服务器要做的</td><td class="bad">整条重新压一遍，约 6 分钟<small>占满处理器，同时几个人发就要排队</small></td><td class="good">接起来、抽画面，约 10 秒</td></tr>
+      <tr><td>断网</td><td class="bad">从头再来</td><td class="good">只重传断的那一分钟</td></tr>
+    </tbody></table></div>
+    <div class="box"><h4>不是每台手机都压得动，所以有三条路<small>系统自己选，用户不用管</small></h4><table class="vs"><thead><tr><th>什么情况</th><th>怎么走</th></tr></thead><tbody>
+      <tr><td>本来就是合适的格式<small>比如微信里存下来的</small></td><td>不压，直接分段传</td></tr>
+      <tr><td>手机压得动<small>先真压几秒试试速度</small></td><td><b class="good">在手机上统一格式，边压边传</b><small>大多数安卓和电脑；苹果手机看系统和速度，要真机试</small></td></tr>
+      <tr><td>手机太旧、太慢，或者不支持</td><td>原片切成小块传上来，服务器排队统一格式<small>会先告诉用户要传多大、大概多久，建议连 Wi-Fi；原片最大 4 GB</small></td></tr>
+    </tbody></table><p class="ft">Facebook 也是这么做的：文件大、网络慢、手机压得动这三条都满足才在手机上压，其余交给服务器。</p></div>
+  </div></div>`
+}
+
+// ---------- 02 选、剪、封面 ----------
+function board2() {
+  const p1 = phone(sb(true) + wh('发布') + `<div class="wbody">
+    <div class="wcard">${TEXT}<div class="cnt">58 / 1000</div></div>
+    <div class="pick"><div>${I.photo}照片<small>最多 9 张</small></div><div class="on">${I.video()}视频<small>1 条，最长 30 分钟</small></div></div>
+    <div class="hint">${I.info}<span>原片多大都能选。会先在手机上统一格式再上传，拍摄位置自动去掉。</span></div>
+    ${TPS}
+    <div class="wrow"><span>标记店铺</span><span class="v">选点过的店 ${I.right}</span></div>
+    <div class="wrow"><span>会出现在</span><span class="v"><b>大马尼拉广场</b> ${I.right}</span></div>
+    <div class="hint" style="background:none;border:0;padding:0 2px">${I.info}<span>只发自己拍的。电影、电视剧、直播录像和别人的视频会被删掉。</span></div></div>`)
+  const strip = `<div class="strip">${[0, 2, 3, 4, 7, 9, 12, 14].map(i => `<div>${sq(i)}</div>`).join('')}<span class="out" style="left:0;width:5.1%"></span><span class="out" style="right:0;width:23.9%"></span><span class="rng" style="left:5.1%;right:23.9%"></span></div><div class="ticks"><span>0:00</span><span>10:35</span><span>21:09</span><span>31:44</span><span>42:18</span></div>`
+  const p2 = phone(sbDark + `<div class="ed"><div class="eh"><span>取消</span><b>选一段</b><span class="nx">下一步</span></div>
+    <div class="pv">${sq(0)}<span class="pl">${I.play(20)}</span></div>
+    <div class="bd2"><div class="ln"><span>已选</span><b>30:00</b><span>02:10 到 32:10</span></div>${strip}
+    <div class="edc w">原片 42:18，超过 30 分钟，要选一段。拖两头，或者按住中间整段挪。</div>
+    <div class="edc"><div class="r"><span>原片</span><b>4K · 60 帧 · 16.9 GB</b></div><div class="r"><span>发出去</span><b>720p · 30 帧 · 约 470 MB</b></div><div class="r"><span>要用多少流量</span><b class="g">约 470 MB，不是 16.9 GB</b></div><div class="r"><span>大约多久</span><b>8 到 12 分钟</b></div></div></div></div>`)
+  const p3 = phone(sb(true) + `<div class="wh"><span>上一步</span><b>选封面</b><span class="pub">完成</span></div><div class="wbody">
+    <div class="cvbig">${sq(4)}<span class="vd">30:00</span></div>
+    <div style="font-size:13px;color:#8a6d4f">自动挑了 8 张清楚的，点一张当封面</div>
+    <div class="cvg">${[0, 2, 3, 4, 7, 9, 12, 14].map(i => `<div class="${i === 4 ? 'on' : ''}">${sq(i)}</div>`).join('')}</div>
+    <div class="half"><span class="btn">从视频里挑一帧</span><span class="btn">从相册选一张</span></div>
+    <div class="tick"><span style="color:#2f7d4f">${I.check}</span><div>已经开始处理了<small>选封面、写文字的时候，后面已经在压、在传</small></div></div>
+    <div class="hint">${I.wifi}<span>现在用的是手机流量，约 470 MB。<b style="color:#a02c20">等连上 Wi-Fi 再传</b></span></div></div>`)
+  return `<div class="board"><h2>02 · 选视频：原片多大都能选，超过 30 分钟就地选一段</h2>
+  <p class="lead">顾客的发言页多了“视频”，商家后台用同一套。选完马上开始处理，不用等按“发布”，写文字、选封面的时候后面已经在传</p>
+  <div class="phones">${col(p1, tag('发言页') + '照片和视频二选一。视频 1 条，最长 30 分钟')}${col(p2, tag('选一段') + '只有超过 30 分钟才一定要选；没超过的也能剪掉两头。写清楚要用多少流量、大约多久')}${col(p3, tag('选封面') + '自动挑 8 张，也能自己挑。用手机流量时提醒一次，可以等 Wi-Fi')}</div></div>`
+}
+
+// ---------- 03 边压边传 ----------
+function upCard(o) {
+  return `<div class="upc"><div class="t"><div class="im">${sq(o.i ?? 4)}<span class="vd">${o.d || '28:16'}</span></div><div class="grow"><b>${o.t}</b><small>${o.s}</small></div></div>
+    <div class="bar2"><i class="e" style="width:${o.e}%"></i><i class="u" style="width:${o.u}%"></i></div>
+    <div class="m">${o.m}</div>${o.a ? `<div class="a">${o.a}</div>` : ''}</div>`
+}
+function vcard(c) {
+  const by = `<div class="by"><span class="av" style="background:${c.ac}">${c.a}</span><span class="ell">${c.who}</span>${c.mb ? '<span class="mb">商家</span>' : ''}<span class="lk">${I.heart(false)}${c.lk}</span></div>`
+  const loc = `<div class="loc">${I.loc}<span>${c.at}</span><span class="dot">·</span><span>${c.km}</span></div>`
+  if (c.text) return `<div class="card txc"><div class="tx">${c.text}</div>${loc}${by}</div>`
+  return `<div class="card"><div class="cv" style="height:${c.h}px">${shot(...c.sc)}${c.ord ? `<span class="ord">${c.ord}</span>` : ''}${c.d ? `<span class="pl" style="width:34px;height:34px;margin:-17px 0 0 -17px">${I.play(15)}</span><span class="vd">${c.d}</span>` : ''}</div><div class="tt">${c.title}</div>${loc}${by}</div>`
+}
+const wf = (l, r) => `<div class="wf"><div class="wcol">${l.map(vcard).join('')}</div><div class="wcol">${r.map(vcard).join('')}</div></div>`
+const head = `<div class="ph"><div class="ph-row"><span class="city">${I.pin}大马尼拉 ${I.chev}</span><span class="ph-search">${I.search}搜动态、店铺</span></div><div class="chtabs" style="gap:17px"><b>动态</b><span>新闻</span><span>活动</span><span>二手闲置</span><span>求职招聘</span></div><div class="ph-curve"></div></div>`
+const sub = `<div class="subbar"><div class="seg four"><span class="on">推荐</span><span>最新</span><span>热门</span><span>关注</span></div><span class="range">${I.gps}<span>中心 100 公里内</span></span></div>`
+const FL = [
+  { sc: SEQ[4], h: 118, d: '28:16', title: TITLE, a: '阿', ac: '#c98b4a', who: '阿May', lk: 128, at: 'Binondo', km: '6 公里' },
+  { sc: SEQ[9], h: 104, title: '夜市新开的烤串摊，羊肉串 25 比索一串', a: '吴', ac: '#c2541c', who: '吴先生', lk: 18, at: 'Pasay', km: '4 公里' },
+  { sc: SEQ[14], h: 100, d: '1:05', title: '新店试营业，后厨全程公开', a: '湘', ac: '#a02c20', who: '一品湘 Makati 店', mb: true, lk: 46, at: 'Makati', km: '2 公里' },
+]
+const FR = [
+  { text: '马卡蒂哪里能买到老干妈和火锅底料？🙏', a: 'J', ac: '#3f7f8f', who: 'Jason', lk: 12, at: 'Makati', km: '1 公里' },
+  { sc: ['sea', 1, 0, 0], h: 122, d: '12:40', title: '八打雁两天一夜，海边烤鱼怎么点不踩坑', a: 'K', ac: '#8a5a9e', who: 'Kiko 妈妈', lk: 87, at: 'Batangas', km: '82 公里' },
+  { sc: SEQ[12], h: 110, d: '0:38', ord: '已下单 · 茶语', title: '这家奶茶的珍珠是现煮的', a: '陈', ac: '#3f6fa6', who: '陈太太', lk: 34, at: 'BGC', km: '3 公里' },
+]
+function board3() {
+  const p1 = phone(sb(true) + wh('发布') + `<div class="wbody">
+    <div class="wcard">${TEXT}<div class="cnt">58 / 1000</div></div>
+    ${upCard({ t: '正在处理并上传', s: '已传 12 分钟，共 28 分钟<br>大约还要 5 分钟', e: 61, u: 43, m: '<span>已传 <b>187 MB</b> / 约 441 MB</span><span>上传 9.2 Mbps</span>'.replace('9.2', '9.2'), a: '<span class="btn">暂停</span><span class="btn">换封面</span><span class="btn">删掉</span>' })}
+    <div class="tick"><div class="grow">传完自动发布<small>现在就能按“发布”，传完检查好就出现在广场</small></div><span class="tog on"></span></div>
+    ${TPS}
+    <div class="wrow"><span>标记店铺</span><span class="v">选点过的店 ${I.right}</span></div>
+    <div class="hint">${I.info}<span>可以去逛别的页面，会接着传。别关掉浏览器，屏幕会保持亮着。</span></div></div>`)
+  const p2 = phone(sb() + head + `<div class="pbody">${sub}
+    <div class="topics">${['全部', '晒单', '求推荐', '新店', '优惠', '商家动态'].map((x, i) => `<span class="${i ? '' : 'on'}">${x}</span>`).join('')}</div>${wf(FL.slice(1), [FR[0], FR[1], FR[2]])}</div>
+    <div class="pillup"><div class="im">${sq(4)}</div><div class="grow"><b>视频上传中</b> <small>还要约 3 分钟</small><div class="bar2"><i class="e" style="width:82%"></i><i class="u" style="width:64%"></i></div></div><span class="pct">64%</span></div>` + tabs('plaza', 2))
+  const p3 = phone(sb(true) + wh('发布') + `<div class="wbody">
+    <div class="wcard">${TEXT}<div class="cnt">58 / 1000</div></div>
+    ${upCard({ t: '上次还没传完', s: '已传 18 分钟，还差 10 分钟<br>已经传好的保留到明天 18:20', e: 64, u: 64, m: '<span>前面 <b>281 MB</b> 不用再传</span><span></span>' })}
+    <div style="display:grid;gap:9px"><span class="btn red" style="text-align:center;padding:11px 0;font-size:15px">重新选这个视频，接着传</span><span class="btn" style="text-align:center;padding:10px 0">不要了，删掉</span></div>
+    <div class="hint">${I.info}<span>浏览器关掉以后不能自己再打开相册里的视频，所以要你再选一次。选同一个就从第 19 分钟接着来，选错了会提醒。</span></div>
+    <div style="font-size:12.5px;color:#a8968a;border-top:1px solid #eadfce;padding-top:10px">没关页面，只是断网的时候显示这个：</div><div class="tick" style="background:#fdf0d3"><span style="color:#8a5a00">${I.wifi}</span><div>网络断了，等连上<small>连上以后自己接着传，不用管。写好的文字一直存着</small></div></div></div>`)
+  return `<div class="board"><h2>03 · 边压边传：可以先写字、先逛，断了能接着来</h2>
+  <p class="lead">绿色是已经传好的，黄色是压好等着传的。一分钟一段，掉线、来电话、不小心关掉页面，最多白做一分钟</p>
+  <div class="phones">${col(p1, tag('发言页') + '写清楚传了几分钟、还要多久。先按“发布”也行，传完自动发')}${col(p2, tag('逛别的页面') + '底下留一个小条，点它回到发言页。商家后台也一样')}${col(p3, tag('接着传') + '页面关掉了，24 小时内回来重新选同一个视频就能接着传')}</div></div>`
+}
+
+// ---------- 04 看 ----------
+function board4() {
+  const p1 = phone(sb() + head + `<div class="pbody">${sub}
+    <div class="topics">${['全部', '视频', '晒单', '求推荐', '新店', '优惠'].map((x, i) => `<span class="${i ? '' : 'on'}">${x}</span>`).join('')}</div>${wf(FL, FR)}</div><div class="fab">${I.pen}发言</div>` + tabs('plaza', 2))
+  const p2 = phone(sbDark + `<div class="plr" style="height:211px">${sq(5)}<span class="resume">从上次看到的 11:42 接着看</span>
+      <div class="menu"><div class="on"><span>自动</span><small>现在 720p</small></div><div><span>高清 720p</span><small>约 440 MB</small></div><div><span>流畅 480p</span><small>约 170 MB</small></div></div>
+      <div class="ctl"><div class="sk"><u style="width:58%"></u><i style="width:41.5%"></i><em style="left:41.5%"></em></div><div class="r1">${I.pause(18)}<span>11:44 / 28:16</span><span class="sp ch">1.5×</span><span class="ch">自动</span>${I.full}</div></div></div>
+    <div class="dbody"><div class="dauth"><span class="av">阿</span><div><b>阿May</b><small>今天 17:40 · 探店 · Binondo</small></div></div>
+      <div class="dtext" style="font-size:14.5px">${TEXT}</div>
+      <div class="dstore"><span class="lg">湘</span><div><b>一品湘 · 已下单</b><small>Makati · 离你 2 公里</small></div><span class="go">进店看看</span></div>
+      <div class="dstat"><span>128 赞</span><span>41 条评论</span><span>看过 1,860</span></div>
+      <div class="cm"><span class="av" style="background:#3f6fa6">陈</span><div><b>陈太太<small>Makati</small></b><p>面摊是哪一家？<span style="color:#a02c20;font-weight:600">08:20</span> 那个看着好香</p></div></div>
+      <div class="cm"><span class="av" style="background:#2f7d4f">王</span><div><b>吃货老王<small>Pasay</small></b><p>花了多少都说清楚，这种视频多发</p></div></div></div>
+    <div class="dinput"><span class="box">说点什么…</span><span class="lk">${I.heart(true, 15)}128</span></div>`)
+  const st = (i, d, t, c, s, p) => `<div class="sti"><div class="t"><div class="im">${sq(i)}<span class="vd">${d}</span></div><div class="grow"><b>${t}</b><span class="st ${c}">${s}</span></div></div>${p ? `<p>${p}</p>` : ''}</div>`
+  const p3 = phone(sb() + `<div class="mh2"><div class="r1">${I.left}我的发言</div></div><div class="mbody"><div class="stl">
+    ${st(4, '28:16', TITLE, 'wait', '正在准备 · 不到 1 分钟', '传完了，正在接起来、抽画面检查。可以关掉页面，好了会通知你。')}
+    ${st(7, '16:30', '在家复刻饭店的小炒黄牛肉', 'look', '平台在看', '前 3 条视频和超过 10 分钟的要平台先看一下，一般当天看完。现在只有你自己能看到。')}
+    ${st(12, '0:38', '这家奶茶的珍珠是现煮的', 'ok', '已发布')}
+    ${st(2, '24:10', '追剧必看！第 5 集', 'no', '没通过', '从 00:00 到 24:10 是电视剧。只能发自己拍的视频。你可以换一条，或者 <span style="color:#a02c20;font-weight:700">申诉</span>')}
+    </div></div>` + tabs('me', 2))
+  return `<div class="board"><h2>04 · 看视频：点开就播，能拖、能加速、能省流量</h2>
+  <p class="lead">列表里只显示封面和时长，不自动播放。点开以后长视频该有的都有：接着上次看、调速度、换清晰度</p>
+  <div class="phones">${col(p1, tag('广场') + '视频卡片右下角写时长；话题那一行多一个“视频”，只看视频')}${col(p2, tag('播放') + '网慢自动用 480p，也能自己选，旁边写要用多少流量。评论里写 08:20，点一下就跳过去')}${col(p3, tag('我的发言') + '每一步都看得到：正在准备、平台在看、已发布、没通过（写清楚第几分钟、为什么）')}</div></div>`
+}
+
+// ---------- 05 电脑 ----------
+function board5() {
+  const desk = `<div class="desk" style="width:100%"><div class="dk-hd"><span class="crumb">一品湘 Makati 店 › 店铺动态</span><b>写动态</b></div><div class="dk-body">
+    <div class="dk-form"><div class="dk-ta">后厨全程公开！从早上收货、洗菜、熬汤到出餐，跟着我们师傅走一天。</div>
+      ${upCard({ i: 7, d: '26:05', t: '正在处理并上传', s: '后厨一天.MOV · 原片 3.1 GB · 发出去约 407 MB', e: 88, u: 71, m: '<span>已传 <b>289 MB</b> / 约 407 MB</span><span>还要约 2 分钟</span>', a: '<span class="btn">暂停</span><span class="btn">选一段</span><span class="btn">换封面</span><span class="btn">删掉</span>' })}
+      <div class="dk-to">${I.pin}会出现在 <span class="on">店铺页</span><span class="on">大马尼拉广场</span><span>粉丝群</span></div></div>
+    <div class="dk-warn">${I.info}<div><b>可以换到别的页面接单，视频会接着传</b><small>别关掉浏览器。发出去以后，顾客在店铺页、广场和粉丝群都能看</small></div></div>
+    <div style="display:flex;justify-content:flex-end;gap:9px"><span class="btn">存草稿</span><span class="btn">定时发</span><span class="btn red">发布（传完自动发）</span></div></div></div>`
+  const win = `<div class="win"><div><div class="plr" style="height:324px">${sq(9)}
+      <div class="ctl" style="padding:34px 16px 13px;font-size:13px"><div class="sk"><u style="width:46%"></u><i style="width:29%"></i><em style="left:29%"></em></div><div class="r1">${I.pause(20)}<span>08:12 / 28:16</span><span class="sp ch">1×</span><span class="ch">高清 720p</span>${I.full}</div></div></div>
+      <div style="padding:14px 18px 18px"><div style="font-size:17px;font-weight:700;margin-bottom:6px">${TITLE}</div><div style="font-size:14px;color:#6f5a4b;line-height:1.7">${TEXT}</div>
+      <div class="dstore" style="margin:12px 0 0"><span class="lg">湘</span><div><b>一品湘 · 已下单</b><small>Makati · 离你 2 公里</small></div><span class="go">进店看看</span></div></div></div>
+    <div class="side" style="border-left:1px solid #eadfce;background:#fffaf2"><div class="dauth" style="padding:0"><span class="av">阿</span><div><b>阿May</b><small>今天 17:40 · Binondo</small></div></div>
+      <div class="dstat" style="margin:0;padding:0 0 9px"><span>128 赞</span><span>41 条评论</span></div>
+      <div class="cm"><span class="av" style="background:#3f6fa6">陈</span><div><b>陈太太<small>Makati</small></b><p>面摊是哪一家？<span style="color:#a02c20;font-weight:600">08:20</span> 那个看着好香</p></div></div>
+      <div class="cm"><span class="av" style="background:#c98b4a">阿</span><div><b>阿May<small>作者</small></b><p>巷子口第二家，下午 5 点开</p></div></div>
+      <div class="cm"><span class="av" style="background:#2f7d4f">王</span><div><b>吃货老王<small>Pasay</small></b><p>花了多少都说清楚，这种视频多发</p></div></div>
+      <div class="cm"><span class="av" style="background:#8a5a9e">K</span><div><b>Kiko 妈妈<small>Quezon City</small></b><p><span style="color:#a02c20;font-weight:600">21:05</span> 这家奶茶我也常去</p></div></div>
+      <div style="margin-top:auto;background:#f3e8d8;border-radius:999px;padding:8px 14px;color:#a8968a;font-size:13px">说点什么…</div></div></div>`
+  return `<div class="board"><h2>05 · 电脑上：商家后台发长视频，广场大窗口看</h2>
+  <p class="lead">商家原来只能发 30 秒、20 MB，这次和顾客一样改成 30 分钟。电脑上压得更快；广场电脑版点开视频是大窗口，评论在右边</p>
+  <div class="pcrow"><div>${desk}<div class="cap2">${tag('商家后台')}发动态。同一套处理和上传，换页面也接着传</div></div><div>${win}<div class="cap2">${tag('广场电脑版')}看视频。空格暂停，左右键快退快进 10 秒</div></div></div></div>`
+}
+
+// ---------- 06、07 平台后台 ----------
+const SIDE = ['内容审核', '用户处罚', '客户群', '自建群', '申诉', '词库', '广场城市', '热度和跨地区', '活动', '社区总览', '社区设置']
+const admin = (on, tabList, tabOn, body, save = '') => `<div class="admin"><div class="ad-side"><div class="brand">河马点餐系统<small>平台后台</small></div><div class="grp">社区</div>${SIDE.map(x => `<a class="${x === on ? 'on' : ''}">${x}${x === '内容审核' ? '<em>5</em>' : ''}</a>`).join('')}</div>
+  <div class="ad-main"><div class="ad-hd"><div class="ttl"><small>社区</small><h1>${on}</h1></div><div class="ad-tabs">${tabList.map(([t, n]) => `<span class="${t === tabOn ? 'on' : ''}">${t}${n ? `<em>${n}</em>` : ''}</span>`).join('')}</div>${save}</div><div class="ad-body">${body}</div></div></div>`
+function board6() {
+  const mm = (s) => `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`
+  const qi = (i, d, t, s, on) => `<div class="qi${on ? ' on' : ''}"><div class="im">${sq(i)}<span class="vd" style="right:3px;bottom:3px;font-size:10px;line-height:15px;padding:0 4px">${d}</span></div><div class="grow"><b>${t}</b><small>${s}</small></div></div>`
+  const q = `<div class="pcard"><h4>等着看 <small>5 条视频</small></h4><div class="q">
+    ${qi(7, '16:30', '在家复刻饭店的小炒黄牛肉', '超过 10 分钟 · 3 小时前')}
+    ${qi(4, '28:16', TITLE, 'AI 拿不准 2 处 · 1 小时前', true)}
+    ${qi(3, '2:20', '第一次发，拍了楼下的小店', '第 1 条视频 · 50 分钟前')}
+    ${qi(9, '6:45', '自己在家烤串，配方分享', '有人举报 08:10 · 30 分钟前')}
+    ${qi(15, '24:10', '追剧必看！第 5 集', 'AI：像电视剧 · 12 分钟前')}</div></div>`
+  const N = [0, 1, 0, 2, 3, 14, 4, 5, 16, 6, 2, 15, 7, 8, 7, 8, 9, 10, 9, 11, 17, 12, 13, 12]
+  const mid = `<div class="pcard" style="gap:11px"><h4>${TITLE}</h4>
+    <div class="aib">${I.info}<div><b>AI 看了 170 张画面，拿不准 2 张</b>：06:20 明火很大，是不是危险动作；21:40 有小孩的正脸，要不要提醒作者。文字没有问题。声音没有检查。</div></div>
+    <div style="display:flex;justify-content:space-between;font-size:12.5px;color:#8a6d4f"><span>每 10 秒一张，点哪张右边就跳到那里 · 现在显示 04:00 到 07:50</span><span>第 2 页，共 8 页</span></div>
+    <div class="sht">${N.map((n, i) => `<div class="${i === 14 ? 'flag' : ''}">${sq(n)}<em>${mm(240 + i * 10)}</em></div>`).join('')}</div>
+    <div class="rs" style="align-items:center"><span class="on">每 10 秒</span><span>每 30 秒</span><span>只看 AI 标出来的 2 张</span><span style="margin-left:auto">上一页</span><span>下一页</span></div></div>`
+  const right = `<div class="drawer" style="padding:0;overflow:hidden;gap:0"><div class="plr" style="height:182px">${sq(7)}<div class="ctl"><div class="sk"><i style="width:22.4%"></i><em style="left:22.4%"></em><span style="position:absolute;left:22.4%;top:-3px;width:3px;height:10px;background:#ff5a4e"></span><span style="position:absolute;left:76.6%;top:-3px;width:3px;height:10px;background:#ff5a4e"></span></div><div class="r1">${I.pause(16)}<span>06:20 / 28:16</span><span class="sp ch">1×</span><span class="ch" style="background:#f4cf73;color:#3b1f14;border-color:#f4cf73">2×</span><span class="ch">4×</span></div></div></div>
+    <div style="padding:13px 15px 15px;display:grid;gap:10px"><div style="display:flex;gap:9px;align-items:center"><span class="av" style="width:34px;height:34px;border-radius:50%;background:#c98b4a;color:#fff;display:grid;place-items:center;font-weight:700">阿</span><div style="font-size:13px"><b style="font-size:14px">阿May</b> · 顾客<br><span style="color:#8a6d4f">下过 23 单 · 发过 41 条 · 没有违规</span></div></div>
+    <div class="sec" style="font-size:12.5px;color:#8a6d4f">不通过的理由（会告诉作者，写上第几分钟）</div>
+    <div class="rs"><span>不是自己拍的</span><span>色情</span><span>暴力血腥</span><span>危险动作</span><span>广告引流</span><span>别人的隐私</span><span>其他</span></div>
+    <div class="half"><span class="abtn ok" style="justify-content:center">通过</span><span class="abtn" style="justify-content:center">不通过</span></div>
+    <div class="half"><span class="abtn sm" style="justify-content:center">看 TA 发过的</span><span class="abtn sm" style="justify-content:center">处罚这个用户</span></div>
+    <div style="font-size:12px;color:#9b8b7b;line-height:1.6">从头看完 28 分钟，2× 也要 14 分钟。先扫一遍画面表，再点开拿不准的地方。</div></div></div>`
+  return `<div class="board"><h2>06 · 平台审核长视频：不用从头看到尾，先看画面表</h2>
+  <p class="lead">一条视频每 10 秒一张小图铺开，AI 拿不准的标红。点哪张就跳到哪里放。排队的有三种：新人的前 3 条、超过 10 分钟的、AI 拿不准或被举报的</p>
+  ${admin('内容审核', [['文字和图片'], ['视频', 5], ['已处理']], '视频', `<div class="rv">${q}${mid}${right}</div>`)}</div>`
+}
+function board7() {
+  const num = (v, cls = '') => `<span class="ninp ${cls}">${v}</span>`
+  const fr = (lb, small, right) => `<div class="fr"><div class="lb">${lb}${small ? `<small>${small}</small>` : ''}</div>${right}</div>`
+  const L = `<div class="stack"><div class="pcard"><h4>谁能发、能发多少</h4>
+    ${fr('最长', '所有人一样，最多可以设到 30', `${num('30')}<span class="u">分钟</span>`)}
+    <table class="lim"><thead><tr><th>谁</th><th>每天几条</th><th>每天一共</th><th>先给平台看</th></tr></thead><tbody>
+      <tr><td>新用户<small>注册 7 天内</small></td><td>${num('1')}</td><td>${num('30')} 分钟</td><td>前 3 条，和超过 10 分钟的</td></tr>
+      <tr><td>普通用户</td><td>${num('3')}</td><td>${num('60')} 分钟</td><td>前 3 条，和超过 ${num('10')} 分钟的</td></tr>
+      <tr><td>受限用户</td><td>${num('0')}</td><td>不能发视频</td><td></td></tr>
+      <tr><td>商家<small>每个门店</small></td><td>${num('5')}</td><td>${num('120')} 分钟</td><td>AI 拿不准的</td></tr></tbody></table>
+    <div class="fixed">AI 看画面：每 ${num('10')} 秒一张，拿不准的都先给平台看。一条 30 分钟的视频，AI 费用不到 1 美分。</div></div>
+    <div class="pcard"><h4>按国家</h4><table class="lim"><thead><tr><th>国家</th><th>顾客能发视频</th><th>商家能发视频</th></tr></thead><tbody>
+      <tr><td>菲律宾</td><td><span class="tog on"></span></td><td><span class="tog on"></span></td></tr><tr><td>越南<small>照旧，只有 +84 的手机号能发言</small></td><td><span class="tog on"></span></td><td><span class="tog on"></span></td></tr><tr><td>其他国家</td><td><span class="tog on"></span></td><td><span class="tog on"></span></td></tr></tbody></table></div></div>`
+  const R = `<div class="stack"><div class="pcard"><h4>统一成什么格式 <small>改了只管以后发的</small></h4>
+    ${fr('清晰度', '短的一边最多多少像素，原片更小就不放大', '<span class="sel">720p ' + I.chev + '</span>')}
+    ${fr('画面大小', '越大越清楚，也越占流量', `${num('2.0')}<span class="u">Mbps，30 分钟约 470 MB</span>`)}
+    ${fr('多做一份 480p“流畅”', '后台慢慢做，网慢的人用', '<span class="tog on"></span>')}
+    ${fr('手机压不动时，收原片', '最大多少，超过的请用户换台手机或电脑', `${num('4')}<span class="u">GB</span>`)}</div>
+    <div class="pcard"><h4>用了多少 <small>最近 30 天</small><span class="lnk">看明细</span></h4>
+    <div class="kpi"><div><b>412 <small>条</small></b>发出的视频，共 61 小时</div><div><b>79 <small>GB</small></b>现在占的空间</div><div><b>$1.3 <small>/ 月</small></b>存储费（流出不收费）</div></div>
+    <div class="kpi"><div><b>97.4%</b>上传成功</div><div><b>4 分 10 秒</b>从选好到能看，中间值</div><div><b>83%</b>在手机上压的，其余服务器压</div></div>
+    <div class="fixed">存放在 Cloudflare R2。<b>没有配置对象存储时，只能发 1 分钟以内的，顾客不能发视频。</b></div></div>
+    <div class="pcard"><h4>出事的时候</h4>${fr('全部暂停发视频', '已经发出的不受影响，正在传的传完先不发', '<span class="tog"></span>')}</div></div>`
+  return `<div class="board"><h2>07 · 平台设置：最长几分钟、每天几条、谁先审、用了多少</h2>
+  <p class="lead">所有数字都能在后台改，图里是建议的默认值；“用了多少”是示意数据</p>
+  ${admin('社区设置', [['发言'], ['视频'], ['AI 审核'], ['国家']], '视频', `<div class="set3">${L}${R}</div>`, '<div class="save">上次改：12-24 18:20<span class="abtn red">保存</span></div>')}</div>`
+}
+const s = Number(new URLSearchParams(location.search).get('s') || 1)
+document.getElementById('app').innerHTML = [board1, board2, board3, board4, board5, board6, board7][s - 1]()
+</script>
+</body>
+</html>

@@ -20,14 +20,13 @@ func at(day string, hour int) time.Time {
 
 func php(major int64) int64 { return major * 100 }
 
-// withMeetups is the defaults with the meetups' three acts on, as the
-// design's samples assume (the sign-in is not there yet, so they are off
-// by default, §15).
-func withMeetups() Rules {
+// withoutMeetups is the defaults with the meetups' three acts off, as they
+// were before the meetups' sign-in was there.
+func withoutMeetups() Rules {
 	r := Default()
 	for _, k := range []string{AMeetupHost, AMeetupJoin, AMeetupNo} {
 		a := r.Acts[k]
-		a.On = true
+		a.On = false
 		r.Acts[k] = a
 	}
 	return r
@@ -53,7 +52,7 @@ func TestSampleDJS1(t *testing.T) {
 		{ID: 8, Kind: KLikes, At: at("2026-12-07", 12), N: 23},
 	}
 	now := at("2026-12-08", 9)
-	s := withMeetups().Score(facts, now)
+	s := Default().Score(facts, now)
 	// 36 + 20 + 10 + 15 + 23 + 8 + 5 + 4 = 121
 	want := map[string]int{Spend: 79, Review: 10, Meetup: 8, Group: 15, Plaza: 9}
 	for c, v := range want {
@@ -64,13 +63,13 @@ func TestSampleDJS1(t *testing.T) {
 	if s.Growth != 121 || s.Orders != 2 || s.Reviews != 1 {
 		t.Fatalf("growth %d orders %d reviews %d, want 121, 2, 1", s.Growth, s.Orders, s.Reviews)
 	}
-	r := withMeetups()
+	r := Default()
 	// 121 ≥ 50, < 200: Lv2, 79 short of Lv3
 	if n := r.Reach(s); n != 2 {
 		t.Fatalf("level %d, want 2", n)
 	}
-	// with the defaults the meetup's 8 is not there yet: 113
-	if g := Default().Score(facts, now).Growth; g != 113 {
+	// with the meetups switched off the meetup's 8 is not there: 113
+	if g := withoutMeetups().Score(facts, now).Growth; g != 113 {
 		t.Fatalf("meetups off: %d, want 113", g)
 	}
 }
@@ -294,19 +293,20 @@ func TestDefaultRulesCheck(t *testing.T) {
 }
 
 // What customers are told makes them grow is the classes with something
-// switched on that gives points (DJ41): the meetups' are off until their
-// sign-in is there.
+// switched on that gives points (DJ41).
 func TestWays(t *testing.T) {
 	r := Default()
-	if got := r.Ways(); !slices.Equal(got, []string{Spend, Review, Group, Plaza}) {
+	if got := r.Ways(); !slices.Equal(got, []string{Spend, Review, Meetup, Group, Plaza}) {
 		t.Fatalf("the defaults: %v", got)
 	}
-	r.Acts[AMeetupJoin] = Act{On: true, Pts: 8}
 	r.Acts[AGroupHost], r.Acts[AGroupJoin] = Act{Pts: 15}, Act{Pts: 3}
-	// a no-show only takes away: it is no way to grow
-	r.Acts[AMeetupNo] = Act{On: true, Pts: -5}
 	if got := r.Ways(); !slices.Equal(got, []string{Spend, Review, Meetup, Plaza}) {
-		t.Fatalf("meetups on, group orders off: %v", got)
+		t.Fatalf("group orders off: %v", got)
+	}
+	// a no-show only takes away: it is no way to grow
+	r.Acts[AMeetupHost], r.Acts[AMeetupJoin] = Act{Pts: 20}, Act{Pts: 8}
+	if got := r.Ways(); !slices.Equal(got, []string{Spend, Review, Plaza}) {
+		t.Fatalf("meetups off but for the no-show: %v", got)
 	}
 }
 

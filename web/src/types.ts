@@ -454,8 +454,6 @@ export interface Order {
   trouble?: TroubleBrief
   dest_lat: number | null; dest_lng: number | null; zone_distance_m: number | null
   accept_deadline: string; scheduled_for: string | null; release_at: string | null; timezone: string; created_at: string; items: OrderItem[]; delivery: DeliveryTask | null; cash: Cash | null
-  // the pre-order relay of a customer group this order joined (docs/CUSTOMER_GROUP_DESIGN.md §10.5)
-  relay_id?: number; relay_title?: string
   // a group order of a group customers made (docs/USER_GROUP_DESIGN.md §11.2): its number, and how many people have goods on it
   group_cart_id?: number; group_people?: number
   // a store's 拼单 (docs/MERCHANT_GROUP_ORDER_DESIGN.md SJ21–SJ24): its number in it (the 取餐号), the run, and, paid

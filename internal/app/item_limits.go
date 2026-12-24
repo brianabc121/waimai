@@ -206,10 +206,6 @@ func checkOrderLimits(ctx context.Context, q Querier, b *Branch, orderID int64, 
 	if err := checkItemLimits(ctx, q, b, brandID, service, phone, orderID, lines); err != nil {
 		return err
 	}
-	// an order of a relay takes more of its goods only while it is open and has room
-	if err := checkOrderRelay(ctx, q, b, orderID, lines); err != nil {
-		return err
-	}
 	// an order of a 商家拼单 takes more only before its deadline (SJ22, SJ24)
 	return checkOrderRun(ctx, q, orderID, lines)
 }

@@ -38,7 +38,7 @@ const props = defineProps<{
   seen?: boolean // the reader's own, seen at the store: ✓✓ (docs/READ_RECEIPT_DESIGN.md §7)
   links?: boolean // a group customers made: a web address in the words can be tapped (docs/USER_GROUP_DESIGN.md §7.3)
 }>()
-// perk: what was done on a perk's card (claim, use, remind, vote, due, end, result, relay)
+// perk: what was done on a perk's card (claim, use, remind, vote, due, end, result, run)
 // poll: what was done on the poll of a group customers made (vote, end, due)
 // react: a reaction pill tapped ("" takes mine back); reedit: the recalled words back to the box
 // post: the line telling of the store's post to the group was tapped (docs/PROFILE_MOMENTS_DESIGN.md §7.4)
@@ -93,7 +93,7 @@ const tone = (s: string) => [...s].reduce((n, c) => n + c.charCodeAt(0), 0) % 6
         <div v-if="m.body" class="gm-bub" role="button" tabindex="0" @click="emit('pick')" @keydown.enter="emit('pick')"><span class="gm-text">{{ m.body }}</span></div>
         <PerkCard v-if="m.perk" :p="m.perk" :viewer="viewer" :busy="perkBusy" @claim="emit('perk', 'claim')" @use="emit('perk', 'use')"
           @remind="on => emit('perk', 'remind', on)" @vote="c => emit('perk', 'vote', c)" @due="emit('perk', 'due')" @end="emit('perk', 'end')" @result="emit('perk', 'result')"
-          @relay="g => emit('perk', 'relay', g)" />
+          @run="emit('perk', 'run')" />
         <div v-else class="gm-tip" data-testid="gm-perk-gone">{{ t('grp.pk.gone_msg') }}</div>
       </template>
       <!-- a poll of a group customers made (docs/USER_GROUP_DESIGN.md §11.1); the platform reads a reported one as words -->

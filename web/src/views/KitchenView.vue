@@ -2,6 +2,7 @@
 import { useNow } from '../now'
 import { colorOf, typeLabel } from '../orderTypes'
 import { seqText } from '../seq'
+import { runTag } from '../runTag'
 import '../seqWords'
 import './dine/strings'
 import '../officeStrings'
@@ -230,7 +231,7 @@ const extrasOf = (it: OrderItem) => [...it.options.map(o => both(o.name, o.name_
       <div class="cols">
         <div v-for="o in shown" :key="o.id" class="card stack" :class="{ kfresh: freshAdd(o), kvoid: hasUnacked(o) }">
           <div class="row between">
-            <h2><template v-if="dine(o)"><span v-if="o.day_seq" data-testid="k-seq">{{ seqText(o) }} · </span>{{ t('table') }} {{ o.table_name }}<span v-for="g in o.table_tags ?? []" :key="g" class="tag warn" style="margin-inline-start:4px">{{ g }}</span></template><template v-else><b v-if="o.day_seq" class="kseq" data-testid="k-seq">{{ seqText(o) }}</b><span :class="{ ksub: o.day_seq }">{{ o.public_no }}</span> <span class="tag" style="color:#fff;border:0" :style="{ background: colorOf(o) }">{{ typeLabel(o) }}</span></template>
+            <h2><template v-if="dine(o)"><span v-if="o.day_seq" data-testid="k-seq">{{ seqText(o) }} · </span>{{ t('table') }} {{ o.table_name }}<span v-for="g in o.table_tags ?? []" :key="g" class="tag warn" style="margin-inline-start:4px">{{ g }}</span></template><template v-else><b v-if="o.day_seq" class="kseq" data-testid="k-seq">{{ seqText(o) }}</b><span :class="{ ksub: o.day_seq }">{{ o.public_no }}</span> <span class="tag" style="color:#fff;border:0" :style="{ background: colorOf(o) }">{{ typeLabel(o) }}</span> <span v-if="runTag(o)" class="tag warn" data-testid="k-run">{{ runTag(o) }}</span></template>
               <span class="tag brand" style="margin-inline-start:4px">{{ t(o.service_type) }}</span>
               <span v-if="addedTo(o)" class="tag kaddtag" style="margin-inline-start:4px" data-testid="k-addon">{{ t('ao.tag') }}</span>
               <span v-if="o.swap?.mode === 'remake'" class="tag bad" style="margin-inline-start:4px" data-testid="k-remake">{{ t('jj.k.remake_hint') }}</span>
@@ -290,7 +291,7 @@ const extrasOf = (it: OrderItem) => [...it.options.map(o => both(o.name, o.name_
       <div class="cols">
         <div v-for="o in packing" :key="o.id" class="card stack" :data-k-order="o.public_no">
           <div class="row between">
-            <h2><b v-if="o.day_seq" class="kseq" data-testid="k-seq">{{ seqText(o) }}</b><span :class="{ ksub: o.day_seq }">{{ o.public_no }}</span> <span class="tag brand">{{ t(o.service_type) }}</span>
+            <h2><b v-if="o.day_seq" class="kseq" data-testid="k-seq">{{ seqText(o) }}</b><span :class="{ ksub: o.day_seq }">{{ o.public_no }}</span> <span class="tag brand">{{ t(o.service_type) }}</span> <span v-if="runTag(o)" class="tag warn" data-testid="k-run">{{ runTag(o) }}</span>
               <span v-if="o.swap?.mode === 'remake'" class="tag bad" style="margin-inline-start:4px" data-testid="k-remake">{{ t('jj.k.remake') }}</span>
               <span class="tag info" v-if="o.scheduled_for" style="margin-inline-start:4px">{{ t('scheduled') }} {{ whenText(o.scheduled_for, o.timezone) }}</span></h2>
             <span class="tag" :class="{ ok: o.packing_status === 'packed', warn: o.packing_status === 'ready_to_pack' }">{{ t('p.' + o.packing_status) }}</span>

@@ -80,7 +80,7 @@ await shot(admin, 'lv-01-levels')
 await admin.click(tid('lv-tab-acts'))
 await admin.waitForSelector(tid('lv-class-spend'))
 expect(await admin.inputValue(tid('lv-pts-order')) === '2' && await admin.inputValue(tid('lv-pts-first')) === '20' && await admin.inputValue(tid('lv-per-PHP')) === '10', '₱10 a point, 2 an order, 20 the first')
-expect(await admin.inputValue(tid('lv-pts-strike')) === '50' && !(await admin.isChecked(tid('lv-on-meetup_host'))), 'what is taken away reads as a plain number; meetups are off')
+expect(await admin.inputValue(tid('lv-pts-strike')) === '50' && await admin.isChecked(tid('lv-on-meetup_host')) && await admin.isChecked(tid('lv-on-post_hot')), 'what is taken away reads as a plain number; meetups and hot posts are on')
 await shot(admin, 'lv-02-acts')
 step('"用户等级" is under 商家: nine levels, "只算不显示", the points of each thing')
 

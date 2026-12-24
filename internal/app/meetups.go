@@ -1099,6 +1099,9 @@ func (a *App) EditMeetup(ctx context.Context, customerID, id int64, in MeetupIn)
 			return ErrValidation(fmt.Sprintf("%d people at most", quota.MaxPeople))
 		}
 		timeMoved := !in.StartsAt.Equal(m.StartsAt) || !ends.Equal(m.EndsAt)
+		// a start seen already is kept: search engines are told it was
+		// rescheduled, and from when (HZ67); the last five
+		startMoved := !in.StartsAt.Equal(m.StartsAt) && m.PostStatus == "published"
 		placeMoved := in.PlaceKind != m.PlaceKind || place.name != m.PlaceName || in.PlaceLine != m.PlaceLine ||
 			metresBetween(place.at, LatLng{m.Lat, m.Lng}) > 50 || place.branchID != m.AtBranchID
 		if timeMoved && (time.Until(in.StartsAt) < meetupLeadMin || time.Until(in.StartsAt) > meetupAheadMax) {
@@ -1163,11 +1166,14 @@ func (a *App) EditMeetup(ctx context.Context, customerID, id int64, in MeetupIn)
 				at_branch_id=nullif($18,0), at_brand_id=nullif($19,0), min_people=$20, max_people=$21, plus_max=$22, closes_at=$23,
 				approve=$24, questions=$25, fee_kind=$26, fee_text=$27, audience=$28, list_shown=$29, moves=$30,
 				told = CASE WHEN $31 THEN array_remove(array_remove(told, 'eve'), 'soon') ELSE told END,
-				checkin = coalesce($32, checkin), updated_at=now()
+				checkin = coalesce($32, checkin),
+				was_starts = CASE WHEN $33 THEN (was_starts || $34::timestamptz)[greatest(1, cardinality(was_starts) - 3):] ELSE was_starts END,
+				updated_at=now()
 			WHERE id=$1`, id, in.Title, in.Intro, in.Lang, in.Category, photos, in.StartsAt, ends, tz,
 			in.PlaceKind, place.name, in.PlaceLine, place.at[0], place.at[1], place.area, place.plazaID, place.country,
 			place.branchID, place.brandID, in.MinPeople, in.MaxPeople, in.PlusMax, closes,
-			in.Approve, questions, in.FeeKind, in.FeeText, in.Audience, listShown, moves, timeMoved, in.Checkin); err != nil {
+			in.Approve, questions, in.FeeKind, in.FeeText, in.Audience, listShown, moves, timeMoved, in.Checkin,
+			startMoved, m.StartsAt); err != nil {
 			return err
 		}
 		// its post follows: the place, the feed (once there it stays), its words held when they need a look

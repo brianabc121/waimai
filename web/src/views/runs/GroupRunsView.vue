@@ -13,7 +13,7 @@ import { session } from '../../session'
 import { multiBrand } from '../../brands'
 import { useLive } from '../../live'
 import { addDays, atZone, dayOf, hm } from '../../service'
-import { cancelRun, closeRun, codeName, decidePay, listRuns, liveOrder, payCodes, payFilePath, postponeRun, runError, runNeeds,
+import { cancelRun, closeRun, codeName, decidePay, listRuns, liveOrder, payCodes, payFilePath, postponeRun, runError, runNeeds, runPrep, runPrintPath,
   runOrders, runState, runTitle, runWhen, type GroupRun, type PayCode, type RunOrder, type RunStatus } from '../../groupRuns'
 import '../../officeStrings'
 import RunShare from './RunShare.vue'
@@ -120,20 +120,11 @@ const bar = computed(() => {
 const itemsLine = computed(() => (run.value?.items ?? []).map(it => it.cap != null
   ? t('gr.items_left', { name: it.name, n: Math.max(0, it.cap - it.taken) }) : t('gr.items_taken', { name: it.name, n: it.taken })))
 
-// what the kitchen makes in all, of the orders still on (the bags and
-// printing come with the kitchen batch)
-const prep = computed(() => {
-  const sum = new Map<string, { name: string; opts: string; qty: number }>()
-  for (const o of live2.value) for (const g of o.goods) {
-    const k = g.name + '\u0000' + (g.opts ?? '')
-    const x = sum.get(k) ?? { name: g.name, opts: g.opts ?? '', qty: 0 }
-    x.qty += g.qty; sum.set(k, x)
-  }
-  return [...sum.values()].sort((a, b) => b.qty - a.qty || a.name.localeCompare(b.name))
-})
+// what the kitchen makes in all, of the orders still on (SJ25)
+const prep = computed(() => runPrep(orders.value))
 const view = ref<'list' | 'prep'>('list')
 
-const goodsLines = (o: RunOrder) => o.goods.map(g => `${g.name}${g.opts ? ' ' + g.opts : ''} ×${g.qty}`)
+const goodsLines = (o: RunOrder) => o.goods.map(g => `${g.name}${g.opts ? ' ' + g.opts : ''} ×${g.qty}${g.note ? ' · ' + g.note : ''}`)
 const way = (id: number) => { const c = codes.value.find(x => x.channel_id === id); return c ? codeName(c) : '' }
 // how an order stands with paying
 function payCell(o: RunOrder): { text: string; tone: string } {
@@ -296,16 +287,23 @@ function decide(ok: boolean) {
               <p v-if="orders.length" class="small muted grv-foot">{{ t('gr.list_foot') }}</p>
             </div>
             <div v-else class="grv-prep-wide">
-              <div v-for="p in prep" :key="p.name + p.opts" class="grv-prep-row"><span>{{ p.name }} <small class="muted">{{ p.opts }}</small></span><b>×{{ p.qty }}</b></div>
+              <div v-for="p in prep" :key="p.name + p.opts" class="grv-prep-row"><span>{{ p.name }} <small class="muted">{{ p.opts }}</small><small v-if="p.notes" class="grv-prep-n">{{ p.notes }}</small></span><b>×{{ p.qty }}</b></div>
               <div v-if="!prep.length" class="ox-empty">{{ t('gr.prep_none') }}</div>
+              <div v-else class="grv-print">
+                <a class="btn small" :href="runPrintPath(bid, run.id, 'prep')" target="_blank" rel="noopener" data-testid="gr-print-prep">{{ t('gr.print.prep') }}</a>
+                <a class="btn small" :href="runPrintPath(bid, run.id, 'labels')" target="_blank" rel="noopener" data-testid="gr-print-labels">{{ t('gr.print.labels') }}</a>
+              </div>
             </div>
           </div>
           <aside class="grv-side">
             <div v-if="!gone" class="grv-prep" data-testid="gr-prep">
               <div class="grv-prep-h"><b>{{ t('gr.tab.prep') }}</b> <small class="muted">{{ t('gr.prep_h', { n: live2.length }) }}</small></div>
-              <div v-for="p in prep" :key="p.name + p.opts" class="grv-prep-row" data-testid="gr-prep-row"><span>{{ p.name }} <small class="muted">{{ p.opts }}</small></span><b>×{{ p.qty }}</b></div>
+              <div v-for="p in prep" :key="p.name + p.opts" class="grv-prep-row" data-testid="gr-prep-row"><span>{{ p.name }} <small class="muted">{{ p.opts }}</small><small v-if="p.notes" class="grv-prep-n" data-testid="gr-prep-notes">{{ p.notes }}</small></span><b>×{{ p.qty }}</b></div>
               <div v-if="!prep.length" class="small muted">{{ t('gr.prep_none') }}</div>
-              <p class="small muted grv-prep-note">{{ t('gr.prep_note') }}</p>
+              <div v-else class="grv-print">
+                <a class="btn small" :href="runPrintPath(bid, run.id, 'prep')" target="_blank" rel="noopener" data-testid="gr-side-prep">{{ t('gr.print.prep') }}</a>
+                <a class="btn small" :href="runPrintPath(bid, run.id, 'labels')" target="_blank" rel="noopener" :title="t('gr.print.labels_h')" data-testid="gr-side-labels">{{ t('gr.print.labels') }}</a>
+              </div>
             </div>
             <div v-if="run.status === 'open'" class="ox-tip small">ⓘ {{ tipText }}</div>
           </aside>
@@ -412,7 +410,9 @@ function decide(ok: boolean) {
 .grv-prep-h { margin-bottom: 6px; }
 .grv-prep-row { display: flex; justify-content: space-between; gap: 10px; padding: 7px 0; border-bottom: 1px dashed var(--line); }
 .grv-prep-row:last-of-type { border-bottom: 0; }
-.grv-prep-note { margin: 8px 0 0; }
+.grv-prep-row > span { min-width: 0; }
+.grv-prep-n { display: block; color: var(--brand); }
+.grv-print { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
 .grv-prep-wide { padding: 6px 4px; }
 .grv-dlg { max-width: 420px; }
 .grv-dlg-b { padding: 12px 16px 16px; display: grid; gap: 12px; overflow-y: auto; }
