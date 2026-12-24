@@ -613,13 +613,17 @@ func (a *App) Report(ctx context.Context, who Reporter, in ReportIn) error {
 				return Err(http.StatusNotFound, "NOT_FOUND", "nothing to report")
 			}
 		} else {
-			// a store reports comments under its own posts
-			var own bool
-			if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM posts WHERE id=$1 AND branch_id=$2 AND author='brand')`, t.PostID, who.BranchID).
-				Scan(&own); err != nil {
+			// a store reports comments under its own posts; and a meetup held
+			// at it by a customer, with what is said under it, which it may
+			// not change or call off (docs/MEETUP_DESIGN.md HZ49)
+			var own, here bool
+			if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM posts WHERE id=$1 AND branch_id=$2 AND author='brand'),
+					EXISTS (SELECT 1 FROM posts p JOIN meetups m ON m.id = p.meetup_id WHERE p.id=$1 AND m.at_branch_id=$2)`,
+				t.PostID, who.BranchID).Scan(&own, &here); err != nil {
 				return err
 			}
-			if in.Kind != "comment" || !own || t.Author != "customer" {
+			ok := t.Author == "customer" && (in.Kind == "comment" && (own || here) || in.Kind == "post" && here)
+			if !ok {
 				return Err(http.StatusNotFound, "NOT_FOUND", "nothing to report")
 			}
 		}
