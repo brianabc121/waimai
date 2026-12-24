@@ -41,7 +41,7 @@ jobs:
 
       - name: Server with demo data
         run: |
-          (cd web && npm ci --no-audit --no-fund && npm run build)
+          (cd web && npm ci --no-audit --no-fund && NODE_OPTIONS=--max-old-space-size=6144 npm run build:pages)
           go build -o bin/ ./cmd/...
           ./bin/migrate && ./bin/seed
           STATIC_DIR=web/dist EMBED_WORKER=true OTP_DEV_ECHO=true GOOGLE_MAPS_API_KEY=stub nohup ./bin/api > "$RUNNER_TEMP/api.log" 2>&1 &

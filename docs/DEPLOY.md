@@ -22,6 +22,11 @@
 ## 2. 准备
 
 - 一台 Linux 服务器。试点规模 2 核 CPU、2 GB 内存、20 GB 硬盘够用。
+- **构建前端页面要约 4 GB 内存**（`docker compose up -d --build` 里 web 镜像那一步；2026-12-24 量的，页面越多越大）。镜像里只打包页面，不做类型检查（合并前 CI 查过，类型检查要 4 GB 以上）；Node 的内存上限在 `deploy/Dockerfile.web` 设成 4 GB（构建参数 `WEB_BUILD_HEAP_MB`）。2 GB 的服务器先加 4 GB 交换空间再构建，慢一些但能过；不加的话构建会因内存不够失败：
+  ```bash
+  sudo fallocate -l 4G /swapfile && sudo chmod 600 /swapfile && sudo mkswap /swapfile && sudo swapon /swapfile
+  echo '/swapfile none swap sw 0 0' | sudo tee -a /etc/fstab   # 重启后还在
+  ```
 - 一个域名（下面用 `order.example.com` 举例），A 记录指向服务器。
 - 防火墙放行 80 和 443，其他端口不对外。
 - 服务器上装好 Git、Docker Engine 和 Compose 插件（`docker compose version` 能输出版本）。
@@ -998,7 +1003,7 @@ docker compose exec postgres psql -U waimai -d waimai -c 'VACUUM FULL store_imag
 
 ### 27.2 搭起来
 
-一台小服务器就够（2 核 2 GB，和第 2 节一样；构建时要用内存）。也可以和正式站放在同一台，但要用另一个目录、另一个项目名和端口（下面的 `.env` 已经写好）。
+一台小服务器就够（2 核 2 GB，和第 2 节一样；构建前端要约 4 GB 内存，照第 2 节先加交换空间）。也可以和正式站放在同一台，但要用另一个目录、另一个项目名和端口（下面的 `.env` 已经写好）。
 
 ```bash
 git clone https://github.com/brianabc121/waimai.git /srv/waimai-sandbox
