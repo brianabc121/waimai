@@ -41,8 +41,13 @@ type ReconPlatform struct {
 	Subsidy    int64 `json:"subsidy"`
 	Paid       int64 `json:"paid"`
 	Receivable int64 `json:"receivable"`
-	Commission int64 `json:"commission"`
-	OtherFees  int64 `json:"other_fees"`
+	// DeliveryFee is the part of Paid, and so of Receivable, that is the
+	// delivery fee of the orders the store delivered itself
+	// (docs/PLATFORM_ORDER_CHANGES_DESIGN.md §5.6, KF8): no commission is
+	// figured on it (KF9).
+	DeliveryFee int64 `json:"delivery_fee"`
+	Commission  int64 `json:"commission"`
+	OtherFees   int64 `json:"other_fees"`
 	// Deducted is what the platform took back in the period (recorded deductions).
 	Deducted int64 `json:"deducted"`
 	// Payout = Receivable − Commission − OtherFees − Deducted.
@@ -100,7 +105,7 @@ func platformRecon(ctx context.Context, q Querier, branchID int64, brands []int6
 	}
 	rows, err := q.Query(ctx, `SELECT br.id, br.name, p.id, p.name, p.names::text, p.prefix, p.color, count(*), COALESCE(sum(o.subtotal), 0),
 			COALESCE(sum(d.amount), 0), COALESCE(sum(o.platform_subsidy), 0), COALESCE(sum(o.total), 0),
-			COALESCE(sum(f.commission), 0), COALESCE(sum(f.other), 0)
+			COALESCE(sum(f.commission), 0), COALESCE(sum(f.other), 0), COALESCE(sum(o.delivery_fee), 0)
 		FROM orders o JOIN branches b ON b.id = o.branch_id JOIN delivery_platforms p ON p.id = o.platform_id
 			JOIN brands br ON br.id = o.brand_id
 			LEFT JOIN LATERAL (SELECT sum(x.amount) AS amount FROM order_discounts x
@@ -117,13 +122,13 @@ func platformRecon(ctx context.Context, q Querier, branchID int64, brands []int6
 		var brandName, name, names, prefix, color string
 		var r ReconPlatform
 		if err := rows.Scan(&brand, &brandName, &id, &name, &names, &prefix, &color, &r.Count, &r.Subtotal, &r.Merchant, &r.Subsidy, &r.Paid,
-			&r.Commission, &r.OtherFees); err != nil {
+			&r.Commission, &r.OtherFees, &r.DeliveryFee); err != nil {
 			rows.Close()
 			return nil, err
 		}
 		x := row(brand, brandName, id, name, names, prefix, color)
 		x.Count, x.Subtotal, x.Merchant, x.Subsidy, x.Paid = r.Count, r.Subtotal, r.Merchant, r.Subsidy, r.Paid
-		x.Commission, x.OtherFees = r.Commission, r.OtherFees
+		x.Commission, x.OtherFees, x.DeliveryFee = r.Commission, r.OtherFees, r.DeliveryFee
 	}
 	rows.Close()
 	if err := rows.Err(); err != nil {
@@ -274,8 +279,10 @@ type PlatformReconOrder struct {
 	Subsidy    int64     `json:"subsidy"`
 	Paid       int64     `json:"paid"`
 	Receivable int64     `json:"receivable"`
-	Commission int64     `json:"commission"`
-	OtherFees  int64     `json:"other_fees"`
+	// DeliveryFee is the delivery fee in Paid, of an order the store delivered itself.
+	DeliveryFee int64 `json:"delivery_fee"`
+	Commission  int64 `json:"commission"`
+	OtherFees   int64 `json:"other_fees"`
 	// Deducted is everything the platform took back on the order, whenever.
 	Deducted int64 `json:"deducted"`
 	Payout   int64 `json:"payout"`
@@ -292,7 +299,8 @@ func (a *App) PlatformReconOrders(ctx context.Context, branchID int64, brands []
 			o.platform_subsidy, o.total,
 			COALESCE((SELECT sum(x.amount) FROM order_platform_fees x WHERE x.order_id = o.id AND x.kind = 'commission'), 0),
 			COALESCE((SELECT sum(x.amount) FROM order_platform_fees x WHERE x.order_id = o.id AND x.kind = 'other'), 0),
-			COALESCE((SELECT sum(x.amount) FROM order_refunds x WHERE x.order_id = o.id AND x.pay_type = 'platform'), 0)
+			COALESCE((SELECT sum(x.amount) FROM order_refunds x WHERE x.order_id = o.id AND x.pay_type = 'platform'), 0),
+			o.delivery_fee
 		FROM orders o JOIN branches b ON b.id = o.branch_id
 		WHERE `+paidInPeriod+` AND o.order_type = 'platform' AND ($5::bigint = 0 OR o.platform_id = $5)
 		ORDER BY o.paid_at, o.id LIMIT 5000`, branchID, from, to, brands, platformID)
@@ -304,7 +312,7 @@ func (a *App) PlatformReconOrders(ctx context.Context, branchID int64, brands []
 	for rows.Next() {
 		var r PlatformReconOrder
 		if err := rows.Scan(&r.OrderID, &r.BrandID, &r.OrderNo, &r.PublicNo, &r.PlatformID, &r.PaidAt, &r.Status, &r.Subtotal, &r.Merchant, &r.Subsidy,
-			&r.Paid, &r.Commission, &r.OtherFees, &r.Deducted); err != nil {
+			&r.Paid, &r.Commission, &r.OtherFees, &r.Deducted, &r.DeliveryFee); err != nil {
 			return nil, err
 		}
 		r.Receivable = platformReceivable(r.Paid, r.Subsidy, 0)

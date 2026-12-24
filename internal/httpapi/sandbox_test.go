@@ -52,7 +52,8 @@ func TestSandboxOverHTTP(t *testing.T) {
 	// the sandbox
 	a.OpenSandbox = true
 	t.Cleanup(func() { a.OpenSandbox = false })
-	if n, _ := sandboxPaths(); n != 4 {
+	// accept, reject, ready, cancel; and of an order the store delivers: rider-assign, rider-pickup, deliver, deliver-fail
+	if n, _ := sandboxPaths(); n != 8 {
 		t.Fatalf("the sandbox describes %d of the store's actions", n)
 	}
 	if cfg() != true {
@@ -60,6 +61,8 @@ func TestSandboxOverHTTP(t *testing.T) {
 	}
 	pc.want(404, "ORDER_NOT_FOUND", "POST", "/sandbox/orders/GF-1/accept", nil)
 	pc.want(404, "ORDER_NOT_FOUND", "POST", "/sandbox/orders/GF-1/reject", map[string]any{"reason": "缺货"})
+	pc.want(404, "ORDER_NOT_FOUND", "POST", "/sandbox/orders/GF-1/rider-assign", nil)
+	pc.want(404, "ORDER_NOT_FOUND", "POST", "/sandbox/orders/GF-1/deliver-fail", map[string]any{"reason": "refused"})
 	pc.want(422, "VALIDATION", "POST", "/sandbox/orders/GF-1/cancel", map[string]any{"reason": strings.Repeat("x", 201)})
 	if st, _, _ := pc.raw("POST", "/sandbox/orders/GF-1/cancel", strings.NewReader("{"), "Content-Type", "application/json"); st != 422 {
 		t.Fatalf("a broken body: %d", st)

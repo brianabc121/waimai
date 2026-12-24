@@ -30,6 +30,7 @@ extend({
   'rc.pf.note_ph': ['备注，如结算单号', 'Note, e.g. statement number'],
   'rc.pf.detail': ['逐单明细', 'Orders'],
   'rc.pf.detail_hint': ['逐单的平台扣款是这张单的全部扣款，不分日期', "Taken back per order is all of that order's deductions, whatever the date"],
+  'rc.pf.of_delivery': ['其中配送费 {a}', 'incl. delivery fee {a}'],
   'rc.pf.del_q': ['删除结算周期 {f} ~ {t} 填的实际到账 {a}？', 'Delete the payout of {a} typed for {f} ~ {t}?'],
 })
 
@@ -37,11 +38,12 @@ interface Payout { id: number; brand_id: number; platform_id: number; from: stri
 export interface ReconPlatform {
   brand_id: number; brand_name: string; platform_id: number; name: string; names: Record<string, string>; prefix: string; color: string; count: number
   subtotal: number; merchant: number; subsidy: number; paid: number; receivable: number; commission: number; other_fees: number
+  delivery_fee?: number
   deducted: number; payout: number; actual: number | null; diff: number | null; payouts: Payout[]
 }
 export interface ReconType { kind?: string; type: string; source: string; platform_id: number; name: string; names: Record<string, string>; color: string; count: number; amount: number }
 interface POrder { order_id: number; public_no: string; paid_at: string; status: string; subtotal: number; merchant: number; subsidy: number
-  paid: number; receivable: number; commission: number; other_fees: number; deducted: number; payout: number }
+  paid: number; receivable: number; delivery_fee?: number; commission: number; other_fees: number; deducted: number; payout: number }
 
 // several: the store has more than one brand, so a row is a brand's shop on a platform ("一品湘 Grab")
 const props = defineProps<{ bid: number; from: string; to: string; currency: string; tz: string; total: number; platforms: ReconPlatform[]; types: ReconType[]
@@ -179,7 +181,8 @@ async function drop(x: Payout) {
           <tr :data-platform="p.prefix" :data-brand="p.brand_id" class="prow" @click="toggle(p)">
             <td><span class="pname" :style="{ background: p.color }">{{ shopName(p) }}</span> <span class="caret" :class="{ on: open === shopKey(p) }">›</span></td>
             <td class="r">{{ p.count }}</td><td class="r">{{ m(p.subtotal) }}</td><td class="r neg">{{ p.merchant ? '−' + m(p.merchant) : '—' }}</td>
-            <td class="r">{{ p.subsidy ? m(p.subsidy) : '—' }}</td><td class="r"><b data-testid="rc-pf-receivable">{{ m(p.receivable) }}</b></td>
+            <td class="r">{{ p.subsidy ? m(p.subsidy) : '—' }}</td><td class="r"><b data-testid="rc-pf-receivable">{{ m(p.receivable) }}</b>
+              <div v-if="p.delivery_fee" class="small muted" data-testid="rc-pf-delivery">{{ t('rc.pf.of_delivery', { a: m(p.delivery_fee) }) }}</div></td>
             <td class="r neg">−{{ m(p.commission) }}</td><td class="r neg">{{ p.other_fees ? '−' + m(p.other_fees) : '—' }}</td>
             <td class="r neg">{{ p.deducted ? '−' + m(p.deducted) : '—' }}</td>
             <td class="r"><b data-testid="rc-pf-payout">{{ m(p.payout) }}</b></td>
@@ -210,7 +213,8 @@ async function drop(x: Payout) {
                   <td class="nowrap">{{ dayOf(o.paid_at, tz).slice(5) }} {{ clock(o.paid_at, tz) }}</td>
                   <td><router-link :to="`/merchant/orders?order=${o.order_id}`">{{ o.public_no }}</router-link></td>
                   <td class="r">{{ m(o.subtotal) }}</td><td class="r">{{ o.merchant ? '−' + m(o.merchant) : '—' }}</td><td class="r">{{ o.subsidy ? m(o.subsidy) : '—' }}</td>
-                  <td class="r">{{ m(o.receivable) }}</td><td class="r">−{{ m(o.commission) }}</td><td class="r">{{ o.other_fees ? '−' + m(o.other_fees) : '—' }}</td>
+                  <td class="r">{{ m(o.receivable) }}<div v-if="o.delivery_fee" class="small muted">{{ t('rc.pf.of_delivery', { a: m(o.delivery_fee) }) }}</div></td>
+                  <td class="r">−{{ m(o.commission) }}</td><td class="r">{{ o.other_fees ? '−' + m(o.other_fees) : '—' }}</td>
                   <td class="r">{{ o.deducted ? '−' + m(o.deducted) : '—' }}</td><td class="r"><b>{{ m(o.payout) }}</b></td>
                 </tr>
               </tbody>

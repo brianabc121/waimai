@@ -193,6 +193,9 @@ var keyNeverRoutes = map[string]bool{
 	"PUT /api/v1/merchant/branches/:bid/credit-limits":                         true,
 	"POST /api/v1/merchant/branches/:bid/parcel/warehouses":                    true,
 	"PUT /api/v1/merchant/branches/:bid/parcel/warehouses/:id":                 true,
+	// whether the store takes a platform's orders that it delivers itself:
+	// the owner's switch (docs/PLATFORM_ORDER_CHANGES_DESIGN.md §5.4)
+	"PUT /api/v1/merchant/branches/:bid/platform-bindings/:brand/:platform/store-delivery": true,
 	// a code that signs a device in (a table's tablet, a queue screen): the
 	// device stays signed in after the key is gone, so a person standing at
 	// it pairs it. Taking a device off stays a key's.

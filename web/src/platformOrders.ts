@@ -15,6 +15,7 @@ extend({
   'po.pickup': ['取餐方式', 'Collected by'],
   'po.pk.rider': ['平台骑手取餐', "Platform's rider"],
   'po.pk.customer': ['顾客到店自取', 'Customer picks up'],
+  'po.pk.store': ['商家配送', 'Store delivers'],
   'po.when': ['预计取餐', 'Pickup time'],
   'po.asap': ['尽快', 'As soon as possible'],
   'po.customer': ['顾客称呼', 'Customer name'],

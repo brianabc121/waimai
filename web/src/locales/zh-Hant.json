@@ -19547,5 +19547,18 @@
 "fd.ht.nums":"{likes} 贊 · {comments} 評論",
 "fd.ht.none":"最近 30 天沒有發到廣場的動態",
 "ps.heat":"熱度 {n}",
-"ps.heat_tip":"廣場裡的熱度：按最近幾天點贊、評論、分享和點開的人數算，每人只算一次；不能花錢買。"
+"ps.heat_tip":"廣場裡的熱度：按最近幾天點贊、評論、分享和點開的人數算，每人只算一次；不能花錢買。",
+"oa.p.col.ship":"本店配送的單",
+"oa.p.ship.on":"接",
+"oa.p.ship.off":"不接",
+"oa.p.ship_hint":"“本店配送的單”開啟後，這個平臺可以推由本店自己送的單：帶顧客地址和電話，打包好進配送排程，派本店的騎手或外部跑腿，配送費歸本店。關著時這種單會被拒掉。只有店主能改。",
+"oa.p.ship_owner":"只有店主能改這個開關",
+"oa.p.st.delivering":"配送中",
+"oa.p.o.deliver_by":"平臺答應 {at} 前送到",
+"oa.p.o.pin":"轉接碼 {pin}",
+"oa.p.o.masked":"這張單結束已過 30 天，收貨人電話和門牌已隱去",
+"oa.p.o.no_point":"平臺沒給座標，按地址文字送",
+"po.pk.store":"商家配送",
+"wk.platform_paid":"平臺已收款，不收錢",
+"rc.pf.of_delivery":"其中配送費 {a}"
 }
