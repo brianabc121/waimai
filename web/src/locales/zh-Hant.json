@@ -20537,5 +20537,10 @@
 "msg.meetup.series_failed":"下一場沒能自動開：{title}",
 "msg.meetup.series_failed.body":"點開活動，用“再辦一次”自己開",
 "msg.meetup.group_keep":"群主想留下這個群，你要留下嗎：{name}",
-"msg.meetup.group_keep.body":"點開群，點“留下”"
+"msg.meetup.group_keep.body":"點開群，點“留下”",
+"hz.to_map":"地圖",
+"hz.to_list":"列表",
+"hz.map.area":"圓圈是大概的位置，報名後才看到地址",
+"hz.map.none":"這裡還沒有能標在地圖上的活動",
+"hz.map.here":"這裡有 {n} 個活動"
 }

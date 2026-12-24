@@ -20536,5 +20536,10 @@
  "msg.meetup.series_failed":"تعذّر فتح الأسبوع التالي: {title}",
  "msg.meetup.series_failed.body":"افتح الفعالية واستخدم «إقامتها مرة أخرى»",
  "msg.meetup.group_keep":"المالك يحتفظ بالمجموعة. هل ستبقى؟ {name}",
- "msg.meetup.group_keep.body":"افتح المجموعة واضغط «أبقى»"
+ "msg.meetup.group_keep.body":"افتح المجموعة واضغط «أبقى»",
+ "hz.to_map":"الخريطة",
+ "hz.to_list":"القائمة",
+ "hz.map.area":"الدوائر مناطق تقريبية، ويظهر العنوان بعد التسجيل",
+ "hz.map.none":"لا توجد فعاليات لعرضها على الخريطة هنا",
+ "hz.map.here":"{n} فعاليات هنا"
 }

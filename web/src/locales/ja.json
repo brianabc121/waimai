@@ -20536,5 +20536,10 @@
  "msg.meetup.series_failed":"次の回を自動で作れませんでした：{title}",
  "msg.meetup.series_failed.body":"イベントを開いて「もう一度開催」から作ってください",
  "msg.meetup.group_keep":"グループ主がこのグループを残します。残りますか：{name}",
- "msg.meetup.group_keep.body":"グループを開いて「残る」を押してください"
+ "msg.meetup.group_keep.body":"グループを開いて「残る」を押してください",
+ "hz.to_map":"地図",
+ "hz.to_list":"リスト",
+ "hz.map.area":"円はおおよその場所です。住所は申し込むと表示されます",
+ "hz.map.none":"ここには地図に表示できるイベントがまだありません",
+ "hz.map.here":"ここに {n} 件のイベント"
 }
