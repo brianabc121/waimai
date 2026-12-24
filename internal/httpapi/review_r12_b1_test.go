@@ -6,7 +6,11 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"regexp"
+	"strconv"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/brianabc121/waimai/internal/app"
 )
@@ -94,5 +98,90 @@ func TestReviewR12B1KeyBodyReadAsTheHandlerDoes(t *testing.T) {
 	st, out := sendText(t, key, "POST", back, `{"refund":null}`, "Idempotency-Key", uniq("b34"))
 	if st != 200 || out["status"] != "returned" {
 		t.Fatalf("sent back without money: %d %v (goods-in %v)", st, out, rk["no"])
+	}
+}
+
+// drawerRows are the figures of an exported sheet between the drawer's
+// heading and what it should hold, and that figure; col is the column
+// (B: the first after the names).
+func drawerRows(t *testing.T, sheet, col string) (rows map[string]float64, sum, hold float64) {
+	t.Helper()
+	cell := func(row, ref string) string {
+		m := regexp.MustCompile(`<c r="` + ref + `[0-9]+"[^>]*>(?:<is><t[^>]*>([^<]*)</t></is>|<v>([^<]*)</v>)</c>`).FindStringSubmatch(row)
+		if m == nil {
+			return ""
+		}
+		return m[1] + m[2]
+	}
+	rows = map[string]float64{}
+	in := false
+	for _, r := range regexp.MustCompile(`(?s)<row .*?</row>`).FindAllString(sheet, -1) {
+		name := cell(r, "A")
+		if strings.HasPrefix(name, "钱箱（") {
+			in = true
+			continue
+		}
+		if !in {
+			continue
+		}
+		n, err := strconv.ParseFloat(cell(r, col), 64)
+		noErr(t, err)
+		if name == "钱箱应有现金" {
+			return rows, sum, n
+		}
+		rows[name] = n
+		sum += n
+	}
+	t.Fatalf("no drawer in the sheet: %s", sheet)
+	return nil, 0, 0
+}
+
+// B04…-9 (P3, PS12): the files of the reconciliation and of the shift report
+// say all the drawer's cash is made of. A tea 69.00 + 50.00 = 119.00, cash
+// on delivery; the outside courier hands 119.00 over as it leaves; moved on
+// the way at 20.00: 89.00. The drawer holds 89.00 of the order and 30.00
+// that goes back to the courier: 119.00 (before: the lines came to 89.00 and
+// the file said 119.00).
+func TestReviewR12B1DrawerExportsAddUp(t *testing.T) {
+	ctx := context.Background()
+	f := newFixture(t)
+	_, err := a.DB.Exec(ctx, `UPDATE branches SET tax_rate_bp=0 WHERE id=$1`, f.branchID)
+	noErr(t, err)
+	near, err := a.SaveZone(ctx, f.branchID, 0, app.ZoneInput{Name: "Near", Fee: 2000, Active: true})
+	noErr(t, err)
+	owner, desk := login(t, f.owner), login(t, f.cashier)
+	store := fmt.Sprintf("/merchant/branches/%d", f.branchID)
+	ws := owner.want(200, "", "PUT", store+"/work-shifts", map[string]any{"on": true, "shifts": []map[string]any{
+		{"name": "早班", "start": "09:00", "end": "21:00"}, {"name": "晚班", "start": "21:00", "end": "09:00"}}})
+	id, _ := f.order(t, verifiedCustomer(t))
+	base := fmt.Sprintf("/merchant/orders/%d", id)
+	desk.want(200, "", "POST", base+"/accept", map[string]any{})
+	packed(t, id)
+	desk.want(200, "", "POST", base+"/courier", map[string]any{"service": "Lalamove", "rider": "Rico", "fee": 0,
+		"check_digits": ticketTail(a, ctx, id), "due": 11900})
+	owner.want(200, "", "POST", base+"/details", map[string]any{"address_line": "2 Near Rd", "zone_id": near, "delivery_fee": 2000,
+		"reason": "call"}, "Idempotency-Key", uniq("k"))
+	moneyOK(t, "moved on the way", id)
+
+	day := func(d int) string { return time.Now().UTC().AddDate(0, 0, d).Format("2006-01-02") }
+	shiftDay := ws["now"].(map[string]any)["shift_day"].(string)
+	for _, x := range []struct{ url, col string }{
+		{fmt.Sprintf("%s/reconcile?from=%s&to=%s&format=xlsx&lang=zh", store, day(-1), day(1)), "B"},
+		{store + "/shift-report/day?day=" + shiftDay + "&format=xlsx&lang=zh", ""},
+	} {
+		st, _, body := owner.raw(x.url)
+		if st != 200 {
+			t.Fatalf("%s: %d", x.url, st)
+		}
+		_, sh := sheets(t, body)
+		// the shift report has a column a shift; the last is all of them
+		if x.col == "" {
+			head := regexp.MustCompile(`<c r="([A-Z]+)1"`).FindAllStringSubmatch(sh[0], -1)
+			x.col = head[len(head)-1][1]
+		}
+		rows, sum, hold := drawerRows(t, sh[0], x.col)
+		if rows["店里收的现金"] != 89 || rows["跑腿多交的现金（减已退跑腿的）"] != 30 || sum != 119 || hold != 119 {
+			t.Fatalf("%s: %v come to %v, the drawer should hold %v; hand-worked 89.00 + 30.00 = 119.00", x.url, rows, sum, hold)
+		}
 	}
 }

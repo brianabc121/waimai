@@ -410,3 +410,67 @@ func TestPricingSampleS78_OwnPriceInATimedRoom(t *testing.T) {
 	noErr(t, testApp.ArriveService(ctx, o.ID, s.staff0()))
 	at("到店")
 }
+
+// B04…-9 (P3): every figure the drawer's cash is made of is one of its
+// lines, once: what came in added, what went out taken off. Each figure
+// here is another power of two, so that no two mistakes cancel out:
+//
+//	in 1 + 2 + 4 + 16 + 64 + 128 + 256 + 1024 + 8192 + 32768 + 131072 = 173527
+//	out 8 + 32 + 512 + 2048 + 4096 + 16384 + 65536 = 88616
+//	173527 − 88616 = 84911
+func TestReviewR12B1DrawerLines(t *testing.T) {
+	c := app.ReconCash{Counter: 1, RiderReturned: 2, ChangeIn: 4, Refunded: 8, StoredIn: 16, StoredOut: 32, Overpaid: 64, CourierOver: 128,
+		PacksIn: 256, PacksOut: 512, Tips: 1024, ClaimsOut: 2048, StaffOut: 4096, StaffIn: 8192, SupplierOut: 16384, SupplierIn: 32768,
+		FloatOut: 65536, FloatIn: 131072,
+		// said on the page, and in the lines above already or no cash of the drawer's
+		RiderCollected: 1 << 20, RiderEarlier: 1 << 20, RiderPending: 1 << 20, ChangeTaken: 1 << 20, ChangePending: 1 << 20,
+		TopUp: 1 << 20, LateCash: 1 << 20, Waived: 1 << 20, RiderShort: 1 << 20, FloatOwed: 1 << 20}
+	var sum int64
+	seen := map[string]bool{}
+	for _, l := range c.Drawer() {
+		if seen[l.Kind] {
+			t.Fatalf("%s twice", l.Kind)
+		}
+		seen[l.Kind] = true
+		sum += l.Amount
+	}
+	if sum != 84911 {
+		t.Fatalf("the lines come to %d; hand-worked 173527 − 88616 = 84911", sum)
+	}
+}
+
+// B04…-8 (FW6): the orders behind a statement say what each owes the
+// platform, as the bills do: 390.00 + 0 with the platform's coupon of 10.00,
+// 390.00 × 5% = 19.50 (before: 0).
+func TestReviewR12B1StatementOrdersFee(t *testing.T) {
+	s := plainFeeStore(t, nil)
+	ctx, a := context.Background(), testApp
+	cust, phone := customer(t)
+	coupon := s.give(t, cust, app.CouponPlatformFree, 1000, 0, 30)
+	item := s.goods(t, uniq("g"), 39000)
+	q, err := a.CreateQuote(ctx, s.slug, app.QuoteInput{ServiceType: "pickup", Items: []app.QuoteLineInput{{ItemID: item, Qty: 1}},
+		CouponIDs: &[]int64{coupon}}, phone)
+	noErr(t, err)
+	p, err := a.PlaceOrder(ctx, s.slug, phone, uniq("k"), app.PlaceOrderInput{QuoteID: q.ID, CustomerName: "Ann"})
+	noErr(t, err)
+	o, err := a.OrderByToken(ctx, p.AccessToken)
+	noErr(t, err)
+	o = finishPickup(t, o, s.staff)
+	checked(t, "with the platform's coupon", o.ID)
+	if f := feeOf(t, o.ID); o.Totals.Total != 38000 || f.Fee != 1950 {
+		t.Fatalf("the order: %d, its fee %+v; hand-worked 390.00 − 10.00, 390.00 × 5%% = 19.50", o.Totals.Total, f)
+	}
+	// last month's, so that the month's statement is written
+	_, err = a.DB.Exec(ctx, `UPDATE orders SET completed_at = date_trunc('month', now() AT TIME ZONE 'Asia/Manila') AT TIME ZONE 'Asia/Manila' - interval '5 days'
+		WHERE id=$1`, o.ID)
+	noErr(t, err)
+	_, err = a.MakeSettlements(ctx)
+	noErr(t, err)
+	var id int64
+	noErr(t, a.DB.QueryRow(ctx, `SELECT id FROM platform_settlements WHERE branch_id=$1`, s.branchID).Scan(&id))
+	list, err := a.SettlementOrders(ctx, s.branchID, id, nil)
+	noErr(t, err)
+	if len(list) != 1 || list[0].PlatformFree != 1000 || list[0].PlatformFee != 1950 {
+		t.Fatalf("the orders behind the statement: %+v; hand-worked 10.00 of the platform's, 19.50 of its fee", list)
+	}
+}

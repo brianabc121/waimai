@@ -595,9 +595,10 @@ func (a *App) SettlementOrders(ctx context.Context, branchID, id int64, brands [
 		return nil, err
 	}
 	rows, err := a.DB.Query(ctx, `SELECT o.id, o.order_no, o.public_no, o.created_at, o.completed_at, o.kind, o.service_type, o.subtotal, o.delivery_fee,
-			o.total, o.platform_subsidy
+			o.total, o.platform_subsidy, COALESCE(pf.fee, 0)
 		FROM platform_settlements s JOIN branches b ON b.id = s.branch_id
 		JOIN orders o ON o.branch_id = s.branch_id AND o.currency = s.currency
+		LEFT JOIN order_fees pf ON pf.order_id = o.id
 		WHERE s.id=$1 AND ($2::bigint[] IS NULL OR o.brand_id = ANY($2)) AND `+settlementOrderSQL+`
 		ORDER BY o.completed_at`, id, brands)
 	if err != nil {
@@ -608,7 +609,7 @@ func (a *App) SettlementOrders(ctx context.Context, branchID, id int64, brands [
 	for rows.Next() {
 		o := BillOrder{State: "completed", Discounts: []BillDiscount{}}
 		if err := rows.Scan(&o.ID, &o.OrderNo, &o.PublicNo, &o.CreatedAt, &o.At, &o.Kind, &o.ServiceType, &o.Food, &o.DeliveryFee, &o.Paid,
-			&o.PlatformFree); err != nil {
+			&o.PlatformFree, &o.PlatformFee); err != nil {
 			return nil, err
 		}
 		o.Takings = o.Paid + o.PlatformFree
