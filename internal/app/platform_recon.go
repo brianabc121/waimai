@@ -50,7 +50,10 @@ type ReconPlatform struct {
 	OtherFees   int64 `json:"other_fees"`
 	// Deducted is what the platform took back in the period (recorded deductions).
 	Deducted int64 `json:"deducted"`
-	// Payout = Receivable − Commission − OtherFees − Deducted.
+	// Credited is what the platform added in the period (平台补款, rule
+	// KF12), whenever the order was.
+	Credited int64 `json:"credited"`
+	// Payout = Receivable − Commission − OtherFees − Deducted + Credited.
 	Payout int64 `json:"payout"`
 	// Actual is what the platform paid for statements inside the period, as
 	// typed in; Diff is Actual − Payout. Both are absent when nothing was typed.
@@ -158,6 +161,30 @@ func platformRecon(ctx context.Context, q Querier, branchID int64, brands []int6
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
+	// what the platforms added in the period (平台补款, KF12), whenever the
+	// order was; of an order called off too: the store made it
+	rows, err = q.Query(ctx, `SELECT br.id, br.name, p.id, p.name, p.names::text, p.prefix, p.color, COALESCE(sum(r.amount), 0)
+		FROM platform_credits r JOIN orders o ON o.id = r.order_id JOIN branches b ON b.id = r.branch_id
+			JOIN delivery_platforms p ON p.id = o.platform_id JOIN brands br ON br.id = o.brand_id
+		WHERE r.branch_id = $1 AND (r.created_at AT TIME ZONE b.timezone)::date BETWEEN $2::date AND $3::date
+			AND ($4::bigint[] IS NULL OR o.brand_id = ANY($4))
+		GROUP BY br.id, p.id`, branchID, from, to, brands)
+	if err != nil {
+		return nil, err
+	}
+	for rows.Next() {
+		var brand, id, amt int64
+		var brandName, name, names, prefix, color string
+		if err := rows.Scan(&brand, &brandName, &id, &name, &names, &prefix, &color, &amt); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		row(brand, brandName, id, name, names, prefix, color).Credited = amt
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
 	// statements typed in for periods inside this one
 	rows, err = q.Query(ctx, `SELECT x.id, br.id, br.name, p.id, p.name, p.names::text, p.prefix, p.color, to_char(x.period_from, 'YYYY-MM-DD'),
 			to_char(x.period_to, 'YYYY-MM-DD'), x.amount, x.note, COALESCE(u.display_name, ''), x.updated_at
@@ -188,8 +215,8 @@ func platformRecon(ctx context.Context, q Querier, branchID int64, brands []int6
 		x := &out[i]
 		// the same sums as on the order (platformReceivable, platformPayout),
 		// only here what the platform took back is its own column
-		x.Receivable = platformReceivable(x.Paid, x.Subsidy, 0)
-		x.Payout = platformPayout(platformReceivable(x.Paid, x.Subsidy, x.Deducted), x.Commission+x.OtherFees)
+		x.Receivable = platformReceivable(x.Paid, x.Subsidy, 0, 0)
+		x.Payout = platformPayout(platformReceivable(x.Paid, x.Subsidy, x.Deducted, x.Credited), x.Commission+x.OtherFees)
 		if len(x.Payouts) > 0 {
 			var actual int64
 			for _, p := range x.Payouts {
@@ -283,8 +310,10 @@ type PlatformReconOrder struct {
 	DeliveryFee int64 `json:"delivery_fee"`
 	Commission  int64 `json:"commission"`
 	OtherFees   int64 `json:"other_fees"`
-	// Deducted is everything the platform took back on the order, whenever.
+	// Deducted is everything the platform took back on the order, whenever;
+	// Credited everything it added (平台补款).
 	Deducted int64 `json:"deducted"`
+	Credited int64 `json:"credited"`
 	Payout   int64 `json:"payout"`
 }
 
@@ -300,7 +329,7 @@ func (a *App) PlatformReconOrders(ctx context.Context, branchID int64, brands []
 			COALESCE((SELECT sum(x.amount) FROM order_platform_fees x WHERE x.order_id = o.id AND x.kind = 'commission'), 0),
 			COALESCE((SELECT sum(x.amount) FROM order_platform_fees x WHERE x.order_id = o.id AND x.kind = 'other'), 0),
 			COALESCE((SELECT sum(x.amount) FROM order_refunds x WHERE x.order_id = o.id AND x.pay_type = 'platform'), 0),
-			o.delivery_fee
+			o.delivery_fee, COALESCE((SELECT sum(x.amount) FROM platform_credits x WHERE x.order_id = o.id), 0)
 		FROM orders o JOIN branches b ON b.id = o.branch_id
 		WHERE `+paidInPeriod+` AND o.order_type = 'platform' AND ($5::bigint = 0 OR o.platform_id = $5)
 		ORDER BY o.paid_at, o.id LIMIT 5000`, branchID, from, to, brands, platformID)
@@ -312,11 +341,11 @@ func (a *App) PlatformReconOrders(ctx context.Context, branchID int64, brands []
 	for rows.Next() {
 		var r PlatformReconOrder
 		if err := rows.Scan(&r.OrderID, &r.BrandID, &r.OrderNo, &r.PublicNo, &r.PlatformID, &r.PaidAt, &r.Status, &r.Subtotal, &r.Merchant, &r.Subsidy,
-			&r.Paid, &r.Commission, &r.OtherFees, &r.Deducted, &r.DeliveryFee); err != nil {
+			&r.Paid, &r.Commission, &r.OtherFees, &r.Deducted, &r.DeliveryFee, &r.Credited); err != nil {
 			return nil, err
 		}
-		r.Receivable = platformReceivable(r.Paid, r.Subsidy, 0)
-		r.Payout = platformPayout(platformReceivable(r.Paid, r.Subsidy, r.Deducted), r.Commission+r.OtherFees)
+		r.Receivable = platformReceivable(r.Paid, r.Subsidy, 0, 0)
+		r.Payout = platformPayout(platformReceivable(r.Paid, r.Subsidy, r.Deducted, r.Credited), r.Commission+r.OtherFees)
 		out = append(out, r)
 	}
 	return out, rows.Err()

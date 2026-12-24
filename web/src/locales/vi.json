@@ -3767,7 +3767,7 @@
  "rc.ty.hint": "Đơn nền tảng tính số cửa hàng được nhận (khách trả + nền tảng chi)",
  "rc.ty.share": "Tỷ lệ",
  "rc.pf.title": "Đơn nền tảng",
- "rc.pf.hint": "Dự kiến nhận = được nhận − hoa hồng − phí khác − nền tảng trừ. Nhập số thực nhận theo bảng quyết toán; chỉ tính các kỳ nằm trong khoảng ngày đã chọn.",
+ "rc.pf.hint": "Dự kiến nhận = được nhận − hoa hồng − phí khác − nền tảng trừ + nền tảng bù thêm. Nhập số thực nhận theo bảng quyết toán; chỉ tính các kỳ nằm trong khoảng ngày đã chọn.",
  "rc.pf.orders": "Số đơn",
  "rc.pf.subtotal": "Doanh thu giá nền tảng",
  "rc.pf.actual": "Thực nhận",
@@ -20316,5 +20316,18 @@
  "oa.p.o.swap_bar":"đã đổi tài xế: bây giờ là {now}, trước đó là {was}. Đơn đã đóng gói và đang chờ lấy, đừng giao nhầm người.",
  "oa.p.o.swap_ok":"Đã biết",
  "oa.p.o.hand_to":"Giao cho: {name}",
- "oa.p.o.swap_note":"Đơn này đã đổi tài xế: trước đó là {was}. Nếu {was} đến lấy thì đừng giao."
+ "oa.p.o.swap_note":"Đơn này đã đổi tài xế: trước đó là {was}. Nếu {was} đến lấy thì đừng giao.",
+ "oa.p.o.chg_bar":"đã được nền tảng sửa ({why}): {what}. Phải trả {from} → {to}.",
+ "oa.p.o.chg_added":"thêm {list}",
+ "oa.p.o.chg_removed":"bớt {list}",
+ "oa.p.o.chg_repriced":"giá mới {list}",
+ "oa.p.o.chg_fee":"phí giao {from} → {to}",
+ "oa.p.o.chg_made":" (đã làm: tính hao hụt)",
+ "oa.p.o.chg_money":"chỉ sửa số tiền",
+ "oa.p.o.chg_log":"Các lần nền tảng sửa đơn",
+ "oa.p.o.chg_rev":"Bản {n} · {why}",
+ "src.platform":"Nền tảng sửa đơn",
+ "po.o.credited":"Nền tảng bù thêm",
+ "oa.p.credited":"bù thêm {d}",
+ "po.o.credited_in":"gồm {a} nền tảng bù thêm"
 }

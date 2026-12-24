@@ -3767,7 +3767,7 @@
  "rc.ty.hint": "プラットフォーム注文は店舗の受取額（支払額＋PF負担）で計上",
  "rc.ty.share": "割合",
  "rc.pf.title": "プラットフォーム注文",
- "rc.pf.hint": "入金予定 = 受取額 − 手数料 − その他費用 − 差し引き。実際の入金は精算書どおりに入力し、選んだ期間内の精算分だけ数えます。",
+ "rc.pf.hint": "入金予定 = 受取額 − 手数料 − その他費用 − 差し引き + 補填。実際の入金は精算書どおりに入力し、選んだ期間内の精算分だけ数えます。",
  "rc.pf.orders": "件数",
  "rc.pf.subtotal": "PF価格の売上",
  "rc.pf.actual": "実際の入金",
@@ -20316,5 +20316,18 @@
  "oa.p.o.swap_bar":"配達員が交代しました：現在は {now}、以前は {was}。この注文は梱包済みで受け取り待ちです。渡す相手にご注意ください。",
  "oa.p.o.swap_ok":"確認しました",
  "oa.p.o.hand_to":"渡す相手：{name}",
- "oa.p.o.swap_note":"この注文は配達員が交代しました：以前は {was}。{was} が来ても渡さないでください。"
+ "oa.p.o.swap_note":"この注文は配達員が交代しました：以前は {was}。{was} が来ても渡さないでください。",
+ "oa.p.o.chg_bar":"プラットフォームが注文を変更しました（{why}）：{what}。お支払い {from} → {to}。",
+ "oa.p.o.chg_added":"追加 {list}",
+ "oa.p.o.chg_removed":"取消 {list}",
+ "oa.p.o.chg_repriced":"価格変更 {list}",
+ "oa.p.o.chg_fee":"配送料 {from} → {to}",
+ "oa.p.o.chg_made":"（調理済み・ロス計上）",
+ "oa.p.o.chg_money":"金額のみ変更",
+ "oa.p.o.chg_log":"プラットフォームによる変更履歴",
+ "oa.p.o.chg_rev":"第 {n} 版 · {why}",
+ "src.platform":"プラットフォーム変更",
+ "po.o.credited":"プラットフォームからの補填",
+ "oa.p.credited":"補填 {d}",
+ "po.o.credited_in":"プラットフォーム補填 {a} を含む"
 }

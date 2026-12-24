@@ -26,11 +26,20 @@ func (s *Server) platformRoutes(auth, admin *gin.RouterGroup) {
 	auth.POST("/merchant/orders/:id/platform-deductions", s.platformDeduction)
 	// the desk saw that the platform sent another rider for a packed order (docs/PLATFORM_ORDER_CHANGES_DESIGN.md §8, Q15)
 	auth.POST("/merchant/orders/:id/platform-rider/seen", s.platformRiderSeen)
+	auth.POST("/merchant/orders/:id/platform-change/seen", s.platformChangeSeen)
 }
 
 func (s *Server) platformRiderSeen(c *gin.Context) {
 	s.orderCmd(c, pHandoff, func(id int64, _ orderCommand) (*app.Order, error) {
 		return s.App.PlatformRiderSeen(c, id, staffActor(c))
+	})
+}
+
+// platformChangeSeen is the order desk saying it saw what the platform
+// changed on the order (docs/PLATFORM_ORDER_CHANGES_DESIGN.md §7.2).
+func (s *Server) platformChangeSeen(c *gin.Context) {
+	s.orderCmd(c, pHandle, func(id int64, _ orderCommand) (*app.Order, error) {
+		return s.App.PlatformRevisionSeen(c, id, staffActor(c))
 	})
 }
 

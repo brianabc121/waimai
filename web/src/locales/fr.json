@@ -3767,7 +3767,7 @@
  "rc.ty.hint": "Les commandes plateforme comptent ce que doit la plateforme (payé + financé par la plateforme)",
  "rc.ty.share": "Part",
  "rc.pf.title": "Commandes plateforme",
- "rc.pf.hint": "Prévu = dû − commission − autres frais − retenues. Saisissez le versement réel d'après le relevé ; seuls les relevés compris dans les dates choisies comptent.",
+ "rc.pf.hint": "Prévu = dû − commission − autres frais − retenues + crédits de la plateforme. Saisissez le versement réel d'après le relevé ; seuls les relevés compris dans les dates choisies comptent.",
  "rc.pf.orders": "Commandes",
  "rc.pf.subtotal": "Aux prix plateforme",
  "rc.pf.actual": "Versement réel",
@@ -20316,5 +20316,18 @@
  "oa.p.o.swap_bar":"a un autre livreur : {now} maintenant, {was} avant. La commande est emballée et attend : attention à qui la prend.",
  "oa.p.o.swap_ok":"Compris",
  "oa.p.o.hand_to":"Remettre à : {name}",
- "oa.p.o.swap_note":"Le livreur de cette commande a changé : c’était {was}. Ne la remettez pas à {was}."
+ "oa.p.o.swap_note":"Le livreur de cette commande a changé : c’était {was}. Ne la remettez pas à {was}.",
+ "oa.p.o.chg_bar":"a été modifiée par la plateforme ({why}) : {what}. À payer {from} → {to}.",
+ "oa.p.o.chg_added":"ajouté {list}",
+ "oa.p.o.chg_removed":"retiré {list}",
+ "oa.p.o.chg_repriced":"nouveau prix {list}",
+ "oa.p.o.chg_fee":"frais de livraison {from} → {to}",
+ "oa.p.o.chg_made":" (déjà préparé : compté en perte)",
+ "oa.p.o.chg_money":"montants uniquement",
+ "oa.p.o.chg_log":"Modifications de la plateforme",
+ "oa.p.o.chg_rev":"Version {n} · {why}",
+ "src.platform":"Modification de la plateforme",
+ "po.o.credited":"Crédité par la plateforme",
+ "oa.p.credited":"crédité {d}",
+ "po.o.credited_in":"dont {a} crédité par la plateforme"
 }

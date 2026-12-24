@@ -144,12 +144,16 @@ type PlatformInfo struct {
 	Fees       []PlatformFee     `json:"fees"`
 	// Receivable is what the platform owes the store for the order: what the
 	// customer paid and the platform's own discount, less what the platform
-	// took back (Deducted). Payout is Receivable less the charges.
+	// took back (Deducted), and what it added since (Credited: 平台补款,
+	// rule KF12). Payout is Receivable less the charges.
 	Receivable int64 `json:"receivable"`
 	Commission int64 `json:"commission"`
 	OtherFees  int64 `json:"other_fees"`
 	Deducted   int64 `json:"deducted"`
+	Credited   int64 `json:"credited"`
 	Payout     int64 `json:"payout"`
+	// Credits are the platform's credits on the order, oldest first.
+	Credits []PlatformCredit `json:"credits,omitempty"`
 	// Push is how the order came when a partner pushed it
 	// (docs/OPEN_API_DESIGN.md §7): nil when staff typed it in.
 	Push *PlatformPushInfo `json:"push,omitempty"`
@@ -197,6 +201,13 @@ type PlatformPushInfo struct {
 	// Unmatched are the lines on 未对应商品 (their order items, a void's
 	// split parts too), for the order desk to mark and match.
 	Unmatched []PushUnmatched `json:"unmatched"`
+	// Revision is the version the order stands at (1: as pushed),
+	// RevisionSeen the one the order desk has seen (知道了): a change newer
+	// than that is in red on the desk. Revisions are the changes the
+	// platform made, oldest first (docs/PLATFORM_ORDER_CHANGES_DESIGN.md §7.2).
+	Revision     int            `json:"revision"`
+	RevisionSeen int            `json:"revision_seen"`
+	Revisions    []PushRevision `json:"revisions"`
 }
 
 // PushUnmatched is a line of the order that hangs on 未对应商品: the
@@ -212,8 +223,8 @@ type PushUnmatched struct {
 // took back. platformPayout is that less the platform's charges. The block on
 // the order, the quote when it is entered and the check on a new charge all
 // count it here (review 58fcf7d J16).
-func platformReceivable(total, platformSubsidy, deducted int64) int64 {
-	return total + platformSubsidy - deducted
+func platformReceivable(total, platformSubsidy, deducted, credited int64) int64 {
+	return total + platformSubsidy - deducted + credited
 }
 
 func platformPayout(receivable, charges int64) int64 {
@@ -271,7 +282,8 @@ func platformInfo(ctx context.Context, q Querier, ids []int64) (map[int64]*Platf
 	}
 	rows, err := q.Query(ctx, `SELECT o.id, p.id, p.name, p.names, p.prefix, p.color, p.logo_url, o.platform_order_no,
 		o.platform_pickup, o.platform_markup_bp, o.total, o.platform_subsidy,
-		COALESCE((SELECT sum(r.amount) FROM order_refunds r WHERE r.order_id = o.id), 0)
+		COALESCE((SELECT sum(r.amount) FROM order_refunds r WHERE r.order_id = o.id), 0),
+		COALESCE((SELECT sum(c.amount) FROM platform_credits c WHERE c.order_id = o.id), 0)
 		FROM orders o JOIN delivery_platforms p ON p.id = o.platform_id WHERE o.id = ANY($1)`, ids)
 	if err != nil {
 		return nil, err
@@ -282,13 +294,13 @@ func platformInfo(ctx context.Context, q Querier, ids []int64) (map[int64]*Platf
 		var names []byte
 		var total, subsidy int64
 		if err := rows.Scan(&id, &x.PlatformID, &x.Name, &names, &x.Prefix, &x.Color, &x.LogoURL, &x.OrderNo, &x.Pickup,
-			&x.MarkupBP, &total, &subsidy, &x.Deducted); err != nil {
+			&x.MarkupBP, &total, &subsidy, &x.Deducted, &x.Credited); err != nil {
 			rows.Close()
 			return nil, err
 		}
 		x.Names = map[string]string{}
 		_ = json.Unmarshal(names, &x.Names)
-		x.Receivable = platformReceivable(total, subsidy, x.Deducted)
+		x.Receivable = platformReceivable(total, subsidy, x.Deducted, x.Credited)
 		x.Fees = []PlatformFee{}
 		out[id] = &x
 	}
@@ -327,7 +339,8 @@ func platformInfo(ctx context.Context, q Querier, ids []int64) (map[int64]*Platf
 	rows, err = q.Query(ctx, `SELECT pp.order_id, pp.partner_id, p.name, pp.amount_check, pp.platform_paid, pp.our_total,
 		pp.unmatched_lines, pp.commission_given IS NOT NULL, pp.rider_status, pp.rider_name, pp.rider_at, pp.cancel_reason,
 		pp.typed_first, pp.deliver_by, pp.contact_masked_at, pp.rider_ref, pp.rider_phone, pp.rider_plate, pp.rider_eta,
-		pp.rider_was_ref, pp.rider_was_name, pp.rider_was_plate, pp.rider_swapped_at, pp.rider_swap_seen_at
+		pp.rider_was_ref, pp.rider_was_name, pp.rider_was_plate, pp.rider_swapped_at, pp.rider_swap_seen_at,
+		pp.revision, pp.revision_seen
 		FROM platform_pushes pp JOIN open_partners p ON p.id = pp.partner_id WHERE pp.order_id = ANY($1)`, ids)
 	if err != nil {
 		return nil, err
@@ -340,13 +353,14 @@ func platformInfo(ctx context.Context, q Querier, ids []int64) (map[int64]*Platf
 		if err := rows.Scan(&oid, &x.PartnerID, &x.PartnerName, &x.AmountCheck, &x.PlatformPaid, &x.OurTotal, &x.UnmatchedLines,
 			&x.CommissionSet, &x.RiderStatus, &x.RiderName, &x.RiderAt, &x.CancelReason, &x.TypedFirst, &x.DeliverBy,
 			&x.ContactMaskedAt, &x.RiderRef, &x.RiderPhone, &x.RiderPlate, &x.RiderETA, &was.Ref, &was.Name, &was.Plate,
-			&x.RiderSwappedAt, &x.RiderSwapSeenAt); err != nil {
+			&x.RiderSwappedAt, &x.RiderSwapSeenAt, &x.Revision, &x.RevisionSeen); err != nil {
 			return nil, err
 		}
 		if was.Ref != "" || was.Name != "" {
 			x.RiderWas = &was
 		}
 		x.RiderLog = []PushRiderEvent{}
+		x.Revisions = []PushRevision{}
 		x.Difference = x.OurTotal - x.PlatformPaid
 		x.Unmatched = []PushUnmatched{}
 		if info := out[oid]; info != nil {
@@ -375,6 +389,12 @@ func platformInfo(ctx context.Context, q Querier, ids []int64) (map[int64]*Platf
 		return nil
 	})
 	if err != nil {
+		return nil, err
+	}
+	if err := loadPushRevisions(ctx, q, ids, out); err != nil {
+		return nil, err
+	}
+	if err := loadPlatformCredits(ctx, q, ids, out); err != nil {
 		return nil, err
 	}
 	return out, loadPushRiderLogs(ctx, q, ids, out)
@@ -576,23 +596,9 @@ func platformMoney(b *Branch, bp *BranchPlatform, brand *Brand, pp *platformPric
 	if in.MerchantPromo > sub {
 		return nil, ErrValidation("the store's offer is more than the dishes")
 	}
-	cfg := TaxConfig{TaxRateBP: b.TaxRateBP, TaxInclusive: true, PackagingFee: in.PackagingFee}
-	mi := moneyIn{Fees: cfg}
-	if in.Delivery != nil {
-		mi.Delivery = in.Delivery.Fee
-	}
+	mi := platformMoneyIn(b, bp, in)
 	for i, l := range lines {
 		mi.Lines = append(mi.Lines, pricing.Line{Key: strconv.Itoa(i), Amount: l.LineTotal})
-	}
-	name := platformOfferName(bp)
-	if in.MerchantPromo > 0 {
-		mi.Promo = &Promotion{Kind: KindPlatformMerchantPromo, Name: name, NameEn: bp.Name + " offer", Value: in.MerchantPromo,
-			Status: "active"}
-		mi.PromoOff = Discount{Goods: in.MerchantPromo}
-	}
-	if in.PlatformPromo > 0 {
-		mi.Coupons = []orderCoupon{{Kind: KindPlatformPromo, FundedBy: "platform", Name: bp.Name,
-			NameEn: bp.Name, Amount: in.PlatformPromo}}
 	}
 	p, err := priceMoney(mi)
 	if err != nil {
@@ -602,7 +608,7 @@ func platformMoney(b *Branch, bp *BranchPlatform, brand *Brand, pp *platformPric
 	if t.PlatformSubsidy != in.PlatformPromo {
 		return nil, ErrValidation("the platform's discount is more than the order")
 	}
-	out := &PlatformQuote{Currency: b.Currency, Lines: lines, Totals: t, Receivable: platformReceivable(t.Total, t.PlatformSubsidy, 0),
+	out := &PlatformQuote{Currency: b.Currency, Lines: lines, Totals: t, Receivable: platformReceivable(t.Total, t.PlatformSubsidy, 0, 0),
 		CommissionRate: bp.Commission, CommissionBase: bp.CommissionBase, platform: bp, pr: p, pricer: pp, no: in.PlatformNo,
 		brand: brand}
 	out.CommissionAuto = pricing.Commission(commissionBase(bp.CommissionBase, t.Subtotal, t.MerchantDiscount), bp.Commission)
@@ -612,6 +618,29 @@ func platformMoney(b *Branch, bp *BranchPlatform, brand *Brand, pp *platformPric
 	}
 	out.Payout = platformPayout(out.Receivable, out.Commission)
 	return out, nil
+}
+
+// platformMoneyIn is a platform order as the engine takes it, its lines
+// still to be put in: the store's tax, the packing fee the platform lets it
+// charge, the delivery fee of an order the store delivers itself (KF8), the
+// store's own offer on the platform as the order's promotion and the
+// platform's as a coupon it pays for. One place for the order when it is
+// made (platformMoney) and when the platform changes it (PushReplace, KF10).
+func platformMoneyIn(b *Branch, bp *BranchPlatform, in PlatformOrderInput) moneyIn {
+	mi := moneyIn{Fees: TaxConfig{TaxRateBP: b.TaxRateBP, TaxInclusive: true, PackagingFee: in.PackagingFee}}
+	if in.Delivery != nil {
+		mi.Delivery = in.Delivery.Fee
+	}
+	if in.MerchantPromo > 0 {
+		mi.Promo = &Promotion{Kind: KindPlatformMerchantPromo, Name: platformOfferName(bp), NameEn: bp.Name + " offer", Value: in.MerchantPromo,
+			Status: "active"}
+		mi.PromoOff = Discount{Goods: in.MerchantPromo}
+	}
+	if in.PlatformPromo > 0 {
+		mi.Coupons = []orderCoupon{{Kind: KindPlatformPromo, FundedBy: "platform", Name: bp.Name,
+			NameEn: bp.Name, Amount: in.PlatformPromo}}
+	}
+	return mi
 }
 
 // platformOfferName is how the store's offer on a platform is named on the order.
@@ -863,7 +892,7 @@ func checkPayout(ctx context.Context, tx pgx.Tx, orderID int64) error {
 		FROM orders o WHERE o.id=$1`, orderID).Scan(&total, &subsidy, &charges); err != nil {
 		return err
 	}
-	if platformPayout(platformReceivable(total, subsidy, 0), charges) < 0 {
+	if platformPayout(platformReceivable(total, subsidy, 0, 0), charges) < 0 {
 		return ErrValidation("the charges are more than the store receives for this order")
 	}
 	return nil

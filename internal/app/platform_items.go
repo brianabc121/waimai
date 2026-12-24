@@ -256,21 +256,25 @@ func (a *App) ForgetPlatformItemMap(ctx context.Context, u *User, branchID, bran
 // PlatformPushRow is a pushed order on the store's list of 金额不符 and 有
 // 未对应商品 (对账, §7.6).
 type PlatformPushRow struct {
-	OrderID         int64     `json:"order_id"`
-	PublicNo        string    `json:"public_no"`
-	Platform        string    `json:"platform"`
-	Brand           string    `json:"brand"`
-	PlatformOrderNo string    `json:"platform_order_no"`
-	ShopRef         string    `json:"shop_ref"`
-	PlatformPaid    int64     `json:"platform_paid"`
-	OurTotal        int64     `json:"our_total"`
-	Difference      int64     `json:"difference"`
-	AmountCheck     string    `json:"amount_check"`
-	UnmatchedLines  int       `json:"unmatched_lines"`
-	Deducted        int64     `json:"deducted"`
-	Status          string    `json:"status"`
-	Currency        string    `json:"currency"`
-	CreatedAt       time.Time `json:"created_at"`
+	OrderID         int64  `json:"order_id"`
+	PublicNo        string `json:"public_no"`
+	Platform        string `json:"platform"`
+	Brand           string `json:"brand"`
+	PlatformOrderNo string `json:"platform_order_no"`
+	ShopRef         string `json:"shop_ref"`
+	PlatformPaid    int64  `json:"platform_paid"`
+	OurTotal        int64  `json:"our_total"`
+	Difference      int64  `json:"difference"`
+	AmountCheck     string `json:"amount_check"`
+	UnmatchedLines  int    `json:"unmatched_lines"`
+	Deducted        int64  `json:"deducted"`
+	// Credited is what the platform added since (平台补款); Revision its
+	// version of the order (1: as pushed, never changed).
+	Credited  int64     `json:"credited"`
+	Revision  int       `json:"revision"`
+	Status    string    `json:"status"`
+	Currency  string    `json:"currency"`
+	CreatedAt time.Time `json:"created_at"`
 }
 
 // PlatformPushesMax is how many pushed orders one list holds.
@@ -338,7 +342,8 @@ func (a *App) PlatformPushes(ctx context.Context, branchID int64, what, fromDay,
 	err = rowsEach(ctx, a.DB, `SELECT pp.order_id, o.public_no, d.name, COALESCE(br.name, ''), pp.platform_order_no, pp.shop_ref,
 			pp.platform_paid, pp.our_total, pp.amount_check, pp.unmatched_lines,
 			COALESCE((SELECT sum(r.amount) FROM order_refunds r WHERE r.order_id = pp.order_id), 0),
-			o.acceptance_status, o.fulfillment_status, o.packing_status, o.currency, pp.created_at
+			o.acceptance_status, o.fulfillment_status, o.packing_status, o.currency, pp.created_at,
+			COALESCE((SELECT sum(c.amount) FROM platform_credits c WHERE c.order_id = pp.order_id), 0), pp.revision
 		FROM platform_pushes pp JOIN orders o ON o.id = pp.order_id JOIN delivery_platforms d ON d.id = pp.platform_id
 		LEFT JOIN brands br ON br.id = o.brand_id
 		WHERE pp.branch_id=$1 AND pp.created_at >= $2 AND pp.created_at < $3
@@ -347,7 +352,7 @@ func (a *App) PlatformPushes(ctx context.Context, branchID int64, what, fromDay,
 		var p PlatformPushRow
 		var acc, ful, pack string
 		err := r.Scan(&p.OrderID, &p.PublicNo, &p.Platform, &p.Brand, &p.PlatformOrderNo, &p.ShopRef, &p.PlatformPaid, &p.OurTotal,
-			&p.AmountCheck, &p.UnmatchedLines, &p.Deducted, &acc, &ful, &pack, &p.Currency, &p.CreatedAt)
+			&p.AmountCheck, &p.UnmatchedLines, &p.Deducted, &acc, &ful, &pack, &p.Currency, &p.CreatedAt, &p.Credited, &p.Revision)
 		p.Difference = p.OurTotal - p.PlatformPaid
 		p.Status = pushStatus(acc, ful, pack)
 		out = append(out, p)

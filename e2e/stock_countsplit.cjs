@@ -186,6 +186,11 @@ await run.locator(`${tid('count-note')}:has-text("只改了这一次")`).waitFor
 await line('杯子').locator('input').first().click()
 await keys('120')
 await run.locator(tid('count-next')).click()
+// 下一个 moves on once the line in hand was taken by the server: until then the
+// pad still writes into that line, so wait for the next one to be in hand
+// (a slow answer put "2000+" into 杯子 and left 生珍珠 with 500)
+await hong.waitForFunction((s) => document.activeElement?.closest('[data-line]')?.getAttribute('data-stock') === s, `生珍珠 ${tag}`)
+  .catch(() => { throw new Error('下一个: 生珍珠') })
 await keys('2000+500')
 await run.locator(tid('count-next')).click()
 await card('干货架').and(run.locator('[data-state=done]')).waitFor()
@@ -237,6 +242,9 @@ const mpad = mrun.locator(tid('count-pad'))
 await mrun.locator(`[data-stock="熟珍珠 ${tag}"] input`).first().click()
 for (const k of '800') await mpad.locator(`[data-key="${k}"]`).click()
 await mrun.locator(tid('count-next')).click()
+// as above: the next line in hand before the pad is pressed again
+await ming.waitForFunction((s) => document.activeElement?.closest('[data-line]')?.getAttribute('data-stock') === s, `鲜奶 ${tag}`)
+  .catch(() => { throw new Error('下一个: 鲜奶') })
 for (const k of '9') await mpad.locator(`[data-key="${k}"]`).click()
 await mrun.locator(tid('count-next')).click()
 await mrun.locator(`${tid('count-place')}[data-place="冷藏柜"][data-state=done]`).waitFor()
