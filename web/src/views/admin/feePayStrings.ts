@@ -62,6 +62,6 @@ extend({
   'ad.fee.e.FEE_REVOKE_SHORT': ['这笔付款的一部分后来已经退给商家了，先更正那一笔：现在最多能撤销 {v}', 'Part of this payment was paid back to the merchant since; correct that first: at most {v} can be taken back'],
   'ad.fee.e.FEE_PAY_DECIDED': ['这笔付款已经处理过了，刷新看看。', 'This payment is not waiting any more: look again.'],
   // the kinds of line, for the filter and the table
-  'ad.fee.l.fee_pay': ['付款', 'Payment'], 'ad.fee.l.fee_pay_revoke': ['撤销付款', 'Payment taken back'], 'ad.fee.l.fee_offset': ['平台券月结款抵扣', 'Set against a coupon statement'],
+  'ad.fee.l.fee_pay': ['付款', 'Payment'], 'ad.fee.l.fee_pay_revoke': ['撤销付款', 'Payment taken back'], 'ad.fee.l.fee_offset': ['商家余额充值', 'Paid in from the balance'], 'ad.fee.l.fee_offset_revoke': ['撤销商家余额充值', 'Payment from the balance taken back'],
   'ad.fee.l.fee_waive': ['减免', 'Taken off'], 'ad.fee.l.fee_adjust': ['更正', 'Corrected'], 'ad.fee.l.fee_refund': ['退预存', 'Paid back'],
 })

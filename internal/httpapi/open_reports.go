@@ -232,18 +232,27 @@ func openBillOf(l *app.BillList) gin.H {
 }
 
 // openBillSummaryOf: the summary as the page reads it; of the platform's
-// monthly statements only what is the store's own business.
+// monthly statements only what is the store's own business, and of the
+// merchant's balance with the platform the numbers, not each withdrawal's
+// notes.
 func openBillSummaryOf(sum *app.BillSummary) any {
-	v, ok := openBackView(sum, storeLoc(sum.Timezone)).(map[string]any)
+	loc := storeLoc(sum.Timezone)
+	v, ok := openBackView(sum, loc).(map[string]any)
 	if !ok {
 		return sum
 	}
 	list := make([]gin.H, len(sum.Settlements))
 	for i, x := range sum.Settlements {
 		list[i] = gin.H{"id": sid(x.ID), "month": x.Month, "currency": x.Currency, "orders": x.Orders, "amount": x.Amount,
-			"status": x.Status, "paid_on": x.PaidOn, "fee_offset": x.FeeOffset, "transfer": x.Transfer}
+			"booked": x.BookedAt != nil}
 	}
 	v["settlements"] = list
+	bals := make([]gin.H, len(sum.Balances))
+	for i, x := range sum.Balances {
+		bals[i] = gin.H{"currency": x.Currency, "balance": x.Balance, "coupon_in": x.CouponIn, "paid_out": x.PaidOut, "to_fee": x.ToFee}
+	}
+	v["balances"] = bals
+	delete(v, "withdrawals")
 	return v
 }
 

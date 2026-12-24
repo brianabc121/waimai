@@ -29,18 +29,27 @@ extend({
   'bl.who.store': ['商家', 'Store'], 'bl.who.platform': ['平台', 'Platform'],
   'bl.rep': ['复购礼券效果', 'Welcome-back coupon'], 'bl.rep_line': ['这段时间送出 {issued} 张，已用 {used} 张（{rate}%），用券订单商品 {sales}', '{issued} given in this period, {used} used ({rate}%), food sold with them {sales}'],
   'bl.settle': ['平台券补贴结算', 'Platform coupon statements'],
-  'bl.settle_hint': ['每月 1 号按上个月已完成订单出结算单，平台线下转账后标记已付款。', 'On the 1st, last month\'s completed orders make a statement; the platform marks it paid after the transfer.'],
+  'bl.settle_hint': ['每月 1 号按上个月已完成订单出结算单，整张记进商家余额。', 'On the 1st, last month\'s completed orders make a statement, and the whole of it goes into your balance.'],
   'bl.settle_none': ['还没有结算单。', 'No statements yet.'], 'bl.month': ['月份', 'Month'], 'bl.amount': ['金额', 'Amount'],
-  'bl.s.pending': ['待付款', 'To be paid'], 'bl.s.paid': ['已付款', 'Paid'], 'bl.paid_on': ['{d} 付款 · {ref}', 'Paid {d} · {ref}'],
-  'bl.paid_day': ['{d} 付款', 'Paid {d}'],
-  'bl.settle_part': ['只算这些品牌的订单；平台按整店打款', 'These brands\' orders only; the platform pays the whole store'],
+  'bl.settle_part': ['只算这些品牌的订单；商家余额按整个商户算', 'These brands\' orders only; the balance is the whole merchant\'s'],
+  // the merchant's balance: what the platform owes it for its coupons, kept
+  // apart from the platform service fees (docs/PLATFORM_FEE_DESIGN.md §13.6)
+  'mbal.title': ['商家余额', 'Merchant balance'],
+  'mbal.hint': ['平台欠你的平台券补贴。它和平台服务费是两本独立的账，不会自动抵扣服务费；要提现打款，或转去充服务费，请联系平台。',
+    'What the platform owes you for its coupons. It is kept apart from the platform service fees and is never set against them by itself: ask the platform to transfer it to you, or to move some of it to your fees.'],
+  'mbal.balance': ['余额', 'Balance'],
+  'mbal.sums': ['平台券补贴入账 {c} · 已打款 {p} · 转去充服务费 {f}', 'Coupon discounts in {c} · transferred {p} · moved to fees {f}'],
+  'mbal.booked': ['已入商家余额', 'In your balance'], 'mbal.booking': ['入账中', 'Going in'],
+  'mbal.k.payout': ['提现打款', 'Transferred to you'], 'mbal.k.fee': ['提现充平台服务费', 'Moved to platform fees'],
+  'mbal.ref': ['{d} 转账 · {ref}', 'Transferred {d} · {ref}'], 'mbal.note': ['备注：{v}', 'Note: {v}'],
+  'mbal.revoked': ['已撤销', 'Taken back'], 'mbal.revoked_why': ['撤销原因：{v}', 'Why it was taken back: {v}'],
+  'mbal.carried': ['之前的结算', 'Settled earlier'],
   'bl.ask': ['有疑问', 'Question'], 'bl.view_orders': ['看订单', 'Orders'], 'bl.days': ['每天', 'By day'], 'bl.day': ['日期', 'Day'],
   // the platform's page
-  'abl.stores': ['各店账单', 'Stores'], 'abl.settle': ['平台券结算单', 'Coupon statements'], 'abl.store': ['店铺', 'Store'],
+  'abl.stores': ['各店账单', 'Stores'], 'abl.store': ['店铺', 'Store'],
   'abl.mdisc': ['商家承担优惠', 'Store discounts'], 'abl.pdisc': ['平台承担优惠', 'Platform discounts'],
-  'abl.open_store': ['看账单', 'Bill'], 'abl.mark': ['标记已付款', 'Mark paid'], 'abl.paid_on': ['付款日期', 'Date paid'],
-  'abl.ref': ['转账单号', 'Transfer reference'], 'abl.f.all': ['全部', 'All'],
-  'abl.pending_sum': ['待付款合计', 'To be paid'], 'abl.none': ['这段时间没有完成的订单。', 'No completed orders in this period.'],
+  'abl.open_store': ['看账单', 'Bill'], 'abl.paid_on': ['付款日期', 'Date paid'],
+  'abl.ref': ['转账单号', 'Transfer reference'], 'abl.none': ['这段时间没有完成的订单。', 'No completed orders in this period.'],
 })
 
 export const sourceName = (s: string) => s ? t('bl.src.' + s) : ''

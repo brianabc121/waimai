@@ -196,7 +196,7 @@ func feeStatementText(s *FeeStatement) string {
 	}
 	add(s.Returned, "退回", "given back")
 	add(s.Paid, "付款", "paid")
-	add(s.Offset, "平台券月结款抵扣", "set against coupon statements")
+	add(s.Offset, "商家余额充值", "paid in out of your balance")
 	add(s.Waived, "减免", "taken off")
 	add(s.Adjusted, "更正", "corrected")
 	dz, de := "月底欠平台 "+m(s.Closing), "owed at the end of the month: "+m(s.Closing)

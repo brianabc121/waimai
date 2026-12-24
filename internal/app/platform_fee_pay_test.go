@@ -14,10 +14,11 @@ import (
 
 // Paying the platform's fees (docs/PLATFORM_FEE_DESIGN.md §4.5, §4.7; the
 // second batch): what a merchant says it sent is booked when the platform
-// confirms it, the platform's own changes carry their reason, a coupon
-// statement goes against what is owed. The samples worked by hand are in
-// balance_check_test.go (B-S74 to B-S77); here the helpers and what is
-// refused.
+// confirms it, the platform's own changes carry their reason. What the
+// platform owes for its coupons is another book, the merchant's balance
+// (merchant_balance.go), never set against the fees by itself. The samples
+// worked by hand are in balance_check_test.go (B-S74 to B-S76, B-S82,
+// B-S83); here the helpers and what is refused.
 
 // feeAccts is a merchant's fee book of a currency: its five accounts.
 // Due is what it owes (below 0: paid ahead); Charged is never above 0, the

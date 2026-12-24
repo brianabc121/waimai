@@ -551,7 +551,8 @@ func bookKindsSQL() string {
 // checkWalletBooks checks which book each journal written after sinceJ is
 // in: a journal of a merchant's shared wallet is done at one of the
 // merchant's stores of its currency (W47; a platform fee's journal follows
-// its order's money and is only asked whose store it is, FW6), and a journal that moves a
+// its order's money and is only asked whose store it is, FW6, and so is a
+// journal of the merchant's balance, W70), and a journal that moves a
 // refund balance or stored value is in the book its store's balances were
 // kept in when it was written (W49): the merchant's after the wallets were
 // put together, the store's own before and after they went apart.
@@ -560,7 +561,8 @@ func checkWalletBooks(ctx context.Context, q Querier, sinceJ int64) ([]string, e
 	fail := func(f string, v ...any) { bad = append(bad, fmt.Sprintf(f, v...)) }
 	if err := rowsEach(ctx, q, `SELECT j.id, j.merchant_id, COALESCE(j.branch_id, 0), j.currency FROM wallet_journals j
 		WHERE j.id > $1 AND j.merchant_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM branches b WHERE b.id = j.branch_id
-			AND b.merchant_id = j.merchant_id AND (b.currency = j.currency OR starts_with(j.kind, 'fee_')))`, []any{sinceJ}, func(r pgx.Rows) error {
+			AND b.merchant_id = j.merchant_id AND (b.currency = j.currency OR starts_with(j.kind, 'fee_')
+				OR starts_with(j.kind, 'mb_')))`, []any{sinceJ}, func(r pgx.Rows) error {
 		var id, m, b int64
 		var cur string
 		if err := r.Scan(&id, &m, &b, &cur); err != nil {

@@ -1,0 +1,598 @@
+package app
+
+import (
+	"context"
+	"fmt"
+	"log"
+	"net/http"
+	"strings"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+)
+
+// 商家余额 (docs/PLATFORM_FEE_DESIGN.md §13.6; docs/BALANCE_CHECK.md W66,
+// W70, W71): what the platform owes a merchant for the platform coupons its
+// customers used. Every month's coupon statement goes into it; money leaves
+// it only by an administrator's hand: a transfer to the merchant, or a move
+// to pay the merchant's platform fees. It is a book of its own beside the
+// fee book, one per merchant and currency in the merchant's book: the two
+// are never set against each other by themselves, and a move between them
+// writes one line in each, each with its note.
+
+const (
+	acctMBBalance = "mb_balance" // what the platform owes the merchant now (≥ 0)
+	acctMBCoupon  = "mb_coupon"  // what its coupon statements brought in (≤ 0)
+	acctMBPaid    = "mb_paid"    // what the platform transferred to it (≥ 0)
+	acctMBFee     = "mb_fee"     // what was moved to pay its platform fees (≥ 0)
+)
+
+// The two ways out of a merchant's balance.
+const (
+	MBPayout = "payout" // the platform transferred it to the merchant
+	MBToFee  = "fee"    // moved to pay the merchant's platform fees
+)
+
+// merchantBookZone writes down the zone a merchant's book closes its days
+// in, with its first account there: its shared wallet's when it has one,
+// else this store's.
+func merchantBookZone(ctx context.Context, tx pgx.Tx, merchantID, branchID int64) error {
+	_, err := tx.Exec(ctx, `INSERT INTO wallet_books (scope_id, timezone)
+		SELECT -$1::bigint, COALESCE((SELECT mw.timezone FROM merchant_wallets mw WHERE mw.merchant_id = $1
+				ORDER BY mw.created_at, mw.currency LIMIT 1), (SELECT b.timezone FROM branches b WHERE b.id = $2), 'UTC')
+		ON CONFLICT (scope_id) DO NOTHING`, merchantID, branchID)
+	return wrap("merchant book", err)
+}
+
+// mbPair opens (and locks) mb_balance and one more account of a merchant's
+// balance of a currency, at one of its stores. mb_balance is locked first,
+// and before any account of the fee book (feePair), so that two changes to
+// one merchant's money wait for each other and never both ways.
+func mbPair(ctx context.Context, tx pgx.Tx, other string, merchantID, branchID int64, currency string) (bal, acct *walletAcct, err error) {
+	if err := merchantBookZone(ctx, tx, merchantID, branchID); err != nil {
+		return nil, nil, err
+	}
+	if bal, err = bookAccount(ctx, tx, acctMBBalance, branchID, merchantID, 0, currency); err != nil {
+		return nil, nil, err
+	}
+	acct, err = bookAccount(ctx, tx, other, branchID, merchantID, 0, currency)
+	return bal, acct, err
+}
+
+// ---- the coupon statements go in ----
+
+// bookSettlements books every coupon statement that is not in its
+// merchant's balance yet, then the withdrawals carried over from before the
+// balance was kept (00400), each once. A statement or withdrawal that fails
+// is logged and left for the next round; the others are still booked.
+func (a *App) bookSettlements(ctx context.Context) error {
+	var first error
+	each := func(what, list string, fn func(tx pgx.Tx, id int64) error) error {
+		var ids []int64
+		if err := pgxCollectInt64(ctx, a.DB, &ids, list); err != nil {
+			return err
+		}
+		for _, id := range ids {
+			if err := a.inTx(ctx, func(tx pgx.Tx) error { return fn(tx, id) }); err != nil {
+				log.Printf("merchant balance: %s %d: %v", what, id, err)
+				if first == nil {
+					first = fmt.Errorf("%s %d: %w", what, id, err)
+				}
+			}
+		}
+		return nil
+	}
+	if err := each("coupon statement", `SELECT id FROM platform_settlements WHERE booked_at IS NULL ORDER BY id`,
+		func(tx pgx.Tx, id int64) error { return bookSettlement(ctx, tx, id) }); err != nil {
+		return err
+	}
+	if err := each("carried withdrawal", `SELECT id FROM merchant_withdrawals WHERE booked_at IS NULL ORDER BY id`,
+		func(tx pgx.Tx, id int64) error { return bookCarriedWithdrawal(ctx, tx, id) }); err != nil {
+		return err
+	}
+	return first
+}
+
+// bookSettlement puts a coupon statement's amount into its merchant's
+// balance, once (W70): mb_balance +amount, mb_coupon −amount, under the
+// statement's own key.
+func bookSettlement(ctx context.Context, tx pgx.Tx, id int64) error {
+	var merchantID, branchID, amount int64
+	var currency, month string
+	var booked bool
+	err := tx.QueryRow(ctx, `SELECT b.merchant_id, s.branch_id, s.currency, s.amount, to_char(s.month, 'YYYY-MM'), s.booked_at IS NOT NULL
+		FROM platform_settlements s JOIN branches b ON b.id = s.branch_id WHERE s.id = $1 FOR UPDATE OF s`, id).
+		Scan(&merchantID, &branchID, &currency, &amount, &month, &booked)
+	if isNoRows(err) || err == nil && booked {
+		return nil
+	} else if err != nil {
+		return err
+	}
+	if amount > 0 {
+		bal, in, err := mbPair(ctx, tx, acctMBCoupon, merchantID, branchID, currency)
+		if err != nil {
+			return err
+		}
+		if err := postNew(ctx, tx, journal{Kind: "mb_coupon", Idem: fmt.Sprintf("mb_coupon:%d", id), BranchID: branchID, Currency: currency,
+			Actor: Actor{Type: "system"}, Note: "coupon statement " + month}, posting{bal.ID, amount}, posting{in.ID, -amount}); err != nil {
+			return err
+		}
+	}
+	_, err = tx.Exec(ctx, `UPDATE platform_settlements SET booked_at = now() WHERE id = $1`, id)
+	return err
+}
+
+// bookCarriedWithdrawal books the balance's side of a withdrawal the
+// migration wrote for a statement paid or set against the fees before
+// (00400). The fee book's side of such a move is the journal already there.
+func bookCarriedWithdrawal(ctx context.Context, tx pgx.Tx, id int64) error {
+	var merchantID, branchID, amount int64
+	var currency, kind, note string
+	var booked bool
+	err := tx.QueryRow(ctx, `SELECT merchant_id, branch_id, currency, kind, amount, note, booked_at IS NOT NULL
+		FROM merchant_withdrawals WHERE id = $1 FOR UPDATE`, id).Scan(&merchantID, &branchID, &currency, &kind, &amount, &note, &booked)
+	if isNoRows(err) || err == nil && booked {
+		return nil
+	} else if err != nil {
+		return err
+	}
+	if err := postWithdrawal(ctx, tx, id, kind, merchantID, branchID, currency, amount, Actor{Type: "system"}, note); err != nil {
+		return err
+	}
+	_, err = tx.Exec(ctx, `UPDATE merchant_withdrawals SET booked_at = now() WHERE id = $1`, id)
+	return err
+}
+
+// mbKinds are, for each way out of a balance, the journal that books it, the
+// one that takes it back, and the account beside mb_balance that they move.
+var mbKinds = map[string]struct{ post, revoke, acct string }{
+	MBPayout: {"mb_payout", "mb_payout_revoke", acctMBPaid},
+	MBToFee:  {"mb_to_fee", "mb_to_fee_revoke", acctMBFee},
+}
+
+// postWithdrawal books the balance's side of a withdrawal, once (W71):
+// mb_balance −x, and mb_paid or mb_fee +x, under the withdrawal's own key.
+func postWithdrawal(ctx context.Context, tx pgx.Tx, id int64, kind string, merchantID, branchID int64, currency string, x int64,
+	actor Actor, note string) error {
+	k := mbKinds[kind]
+	bal, acct, err := mbPair(ctx, tx, k.acct, merchantID, branchID, currency)
+	if err != nil {
+		return err
+	}
+	return postNew(ctx, tx, journal{Kind: k.post, Idem: fmt.Sprintf("%s:%d", k.post, id), BranchID: branchID, Currency: currency,
+		Actor: actor, Note: note}, posting{bal.ID, -x}, posting{acct.ID, x})
+}
+
+// ---- what the platform does with a balance ----
+
+// MerchantWithdrawal is money taken out of a merchant's balance.
+type MerchantWithdrawal struct {
+	ID           int64  `json:"id"`
+	MerchantID   int64  `json:"merchant_id"`
+	MerchantName string `json:"merchant_name,omitempty"`
+	Currency     string `json:"currency"`
+	Kind         string `json:"kind"` // payout, fee
+	Amount       int64  `json:"amount"`
+	// PaidOn and TransferRef: a payout's day and the transfer's reference.
+	PaidOn      *string `json:"paid_on,omitempty"`
+	TransferRef string  `json:"transfer_ref,omitempty"`
+	// Note is what the balance's line says; FeeNote what the fee book's
+	// line of a move to the fees says.
+	Note       string     `json:"note"`
+	FeeNote    string     `json:"fee_note,omitempty"`
+	Status     string     `json:"status"` // done, revoked
+	RevokedAt  *time.Time `json:"revoked_at,omitempty"`
+	RevokeNote string     `json:"revoke_note,omitempty"`
+	// Carried: written for a statement paid or set against the fees before
+	// the balance was kept.
+	Carried bool `json:"carried,omitempty"`
+	// By is the administrator, to the platform only.
+	By        string    `json:"by,omitempty"`
+	CreatedAt time.Time `json:"created_at"`
+}
+
+const mbWithdrawalCols = `x.id, x.merchant_id, m.name, x.currency, x.kind, x.amount, to_char(x.paid_on, 'YYYY-MM-DD'), x.transfer_ref, x.note,
+	x.fee_note, x.status, x.revoked_at, x.revoke_note, x.carried, COALESCE(u.display_name, ''), x.created_at`
+
+const mbWithdrawalFrom = ` FROM merchant_withdrawals x JOIN merchants m ON m.id = x.merchant_id LEFT JOIN users u ON u.id = x.created_by`
+
+func scanMBWithdrawal(r pgx.Row, platform bool) (*MerchantWithdrawal, error) {
+	var x MerchantWithdrawal
+	err := r.Scan(&x.ID, &x.MerchantID, &x.MerchantName, &x.Currency, &x.Kind, &x.Amount, &x.PaidOn, &x.TransferRef, &x.Note, &x.FeeNote,
+		&x.Status, &x.RevokedAt, &x.RevokeNote, &x.Carried, &x.By, &x.CreatedAt)
+	if !platform {
+		// the merchant sees that the platform did it, not which administrator
+		x.By, x.MerchantName = "", ""
+	}
+	return &x, err
+}
+
+const mbWithdrawalPage = 100
+
+func (a *App) listMBWithdrawals(ctx context.Context, platform bool, where string, args ...any) ([]*MerchantWithdrawal, bool, error) {
+	out := []*MerchantWithdrawal{}
+	err := rowsEach(ctx, a.DB, `SELECT `+mbWithdrawalCols+mbWithdrawalFrom+` WHERE `+where+` ORDER BY x.id DESC LIMIT `+
+		fmt.Sprint(mbWithdrawalPage+1), args, func(r pgx.Rows) error {
+		x, err := scanMBWithdrawal(r, platform)
+		if err == nil {
+			out = append(out, x)
+		}
+		return err
+	})
+	if len(out) > mbWithdrawalPage {
+		return out[:mbWithdrawalPage], true, err
+	}
+	return out, false, err
+}
+
+func (a *App) mbWithdrawal(ctx context.Context, id int64) (*MerchantWithdrawal, error) {
+	x, err := scanMBWithdrawal(a.DB.QueryRow(ctx, `SELECT `+mbWithdrawalCols+mbWithdrawalFrom+` WHERE x.id = $1`, id), true)
+	if isNoRows(err) {
+		return nil, ErrNotFound
+	}
+	return x, err
+}
+
+// MBWithdrawInput is what an administrator takes out of a merchant's
+// balance: so much of a currency, transferred to the merchant (payout: the
+// day and the transfer's reference) or moved to pay its platform fees (fee:
+// what the fee book's line says besides).
+type MBWithdrawInput struct {
+	Currency    string `json:"currency"`
+	Kind        string `json:"kind"`
+	Amount      int64  `json:"amount"`
+	PaidOn      string `json:"paid_on"`
+	TransferRef string `json:"transfer_ref"`
+	Note        string `json:"note"`
+	FeeNote     string `json:"fee_note"`
+}
+
+func errMBShort(most int64, currency string) *Error {
+	return ErrD(http.StatusConflict, "MB_SHORT", "more than the merchant's balance holds cannot be taken out of it",
+		map[string]any{"most": max(most, 0), "currency": currency})
+}
+
+// WithdrawMerchantBalance takes money out of a merchant's balance by the
+// platform's hand (W71), at most what it holds. A payout is the platform's
+// transfer to the merchant. A move to the fees (W66) writes two lines in one
+// transaction, each with its own note: the balance −x (mb_to_fee), and the
+// fee book as a payment in of x (fee_offset: fee_due −x; more than is owed
+// stays there paid ahead). Nothing else ever moves money between the two.
+func (a *App) WithdrawMerchantBalance(ctx context.Context, actor AdminActor, merchantID int64, in MBWithdrawInput,
+	idemKey string) (*MerchantWithdrawal, error) {
+	in.Currency = strings.ToUpper(strings.TrimSpace(in.Currency))
+	in.TransferRef, in.Note, in.FeeNote = strings.TrimSpace(in.TransferRef), strings.TrimSpace(in.Note), strings.TrimSpace(in.FeeNote)
+	if _, ok := mbKinds[in.Kind]; !ok {
+		return nil, ErrValidation("kind is payout (transferred to the merchant) or fee (moved to pay its platform fees)")
+	}
+	if in.Amount <= 0 || in.Amount > moneyMax {
+		return nil, ErrValidation("say how much is taken out")
+	}
+	if len([]rune(in.Note)) > 200 {
+		return nil, ErrValidation("the note is at most 200 characters")
+	}
+	var paidOn *string
+	switch in.Kind {
+	case MBPayout:
+		if _, err := time.Parse("2006-01-02", in.PaidOn); err != nil {
+			return nil, ErrValidation("the date paid must be like 2026-12-05")
+		}
+		if in.TransferRef == "" || len([]rune(in.TransferRef)) > 100 {
+			return nil, ErrValidation("give the transfer reference")
+		}
+		paidOn, in.FeeNote = &in.PaidOn, ""
+	case MBToFee:
+		// both lines say why (W66): the balance's and the fee book's
+		var err error
+		if in.Note, err = feeReason(in.Note); err != nil {
+			return nil, err
+		}
+		if in.FeeNote, err = feeReason(in.FeeNote); err != nil {
+			return nil, err
+		}
+		in.PaidOn, in.TransferRef = "", ""
+	}
+	if idemKey == "" || len(idemKey) > 100 {
+		return nil, ErrValidation("Idempotency-Key header is required")
+	}
+	var id int64
+	var fresh bool
+	err := a.inTx(ctx, func(tx pgx.Tx) error {
+		scope := fmt.Sprintf("admin-mb-withdraw:%d", merchantID)
+		if replayed, err := idemBegin(ctx, tx, scope, idemKey, hashJSON(in), &id); err != nil || replayed {
+			return err
+		}
+		var there bool
+		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM merchants WHERE id = $1)`, merchantID).Scan(&there); err != nil {
+			return err
+		}
+		if !there {
+			return ErrNotFound
+		}
+		// the store named on the journals: one of the merchant's that keeps
+		// the currency when there is one
+		branchID, err := feeStore(ctx, tx, merchantID, in.Currency)
+		if err != nil {
+			return err
+		}
+		k := mbKinds[in.Kind]
+		bal, _, err := mbPair(ctx, tx, k.acct, merchantID, branchID, in.Currency)
+		if err != nil {
+			return err
+		}
+		if in.Amount > bal.Balance {
+			return errMBShort(bal.Balance, in.Currency)
+		}
+		var feeKey *string
+		if err := tx.QueryRow(ctx, `SELECT nextval(pg_get_serial_sequence('merchant_withdrawals', 'id'))`).Scan(&id); err != nil {
+			return err
+		}
+		if in.Kind == MBToFee {
+			if ok, err := feeBookOf(ctx, tx, merchantID, in.Currency); err != nil {
+				return err
+			} else if !ok {
+				return ErrValidation("the merchant keeps no fees in that currency")
+			}
+			// the fee book's journal of this move (W66); the statements set
+			// against the fees before 00400 keep theirs, fee_offset:<statement>
+			key := fmt.Sprintf("fee_offset:w%d", id)
+			feeKey = &key
+		}
+		if _, err := tx.Exec(ctx, `INSERT INTO merchant_withdrawals (id, merchant_id, branch_id, currency, kind, amount, paid_on,
+			transfer_ref, note, fee_note, fee_key, booked_at, created_by)
+			VALUES ($1, $2, $3, $4, $5, $6, $7::date, $8, $9, $10, $11, now(), $12)`, id, merchantID, branchID, in.Currency, in.Kind,
+			in.Amount, paidOn, in.TransferRef, in.Note, in.FeeNote, feeKey, actor.ID); err != nil {
+			return wrap("merchant withdrawal", err)
+		}
+		who := Actor{Type: "admin", ID: actor.ID}
+		if err := postWithdrawal(ctx, tx, id, in.Kind, merchantID, branchID, in.Currency, in.Amount, who, in.Note); err != nil {
+			return err
+		}
+		entry := map[string]any{"merchant": merchantID, "currency": in.Currency, "kind": in.Kind, "amount": in.Amount, "note": in.Note,
+			"balance_before": bal.Balance, "balance_after": bal.Balance - in.Amount}
+		if feeKey != nil {
+			// the fee book's own line, after the balance's (mbPair)
+			due, off, err := feePair(ctx, tx, acctFeeOffset, merchantID, branchID, in.Currency)
+			if err != nil {
+				return err
+			}
+			if err := postNew(ctx, tx, journal{Kind: "fee_offset", Idem: *feeKey, BranchID: branchID, Currency: in.Currency, Actor: who,
+				Note: in.FeeNote}, posting{due.ID, -in.Amount}, posting{off.ID, in.Amount}); err != nil {
+				return err
+			}
+			// paid off, a stopped merchant works again (FW14)
+			if err := feeBookSync(ctx, tx, merchantID, in.Currency, feeSync{By: actor}); err != nil {
+				return err
+			}
+			entry["fee_note"], entry["fee_due_before"], entry["fee_due_after"] = in.FeeNote, due.Balance, due.Balance-in.Amount
+		} else {
+			entry["paid_on"], entry["ref"] = in.PaidOn, in.TransferRef
+		}
+		if err := adminAudit(ctx, tx, actor, "mb.withdrawn", "merchant_withdrawal", id, entry); err != nil {
+			return err
+		}
+		fresh = true
+		return idemSave(ctx, tx, scope, idemKey, id)
+	})
+	if err != nil {
+		return nil, err
+	}
+	x, err := a.mbWithdrawal(ctx, id)
+	if err == nil && fresh {
+		// told once: the same key sent again finds it done and says nothing more
+		a.mbNote(ctx, x)
+	}
+	return x, err
+}
+
+// RevokeMerchantWithdrawal takes back a withdrawal that was written by
+// mistake (W71): journals the other way, the first ones stay as they were.
+// The money is in the balance again; a move to the fees is taken back in
+// both books at once (W66), so the merchant owes that much again.
+func (a *App) RevokeMerchantWithdrawal(ctx context.Context, actor AdminActor, id int64, note, idemKey string) (*MerchantWithdrawal, error) {
+	note, err := feeReason(note)
+	if err != nil {
+		return nil, err
+	}
+	if idemKey == "" || len(idemKey) > 100 {
+		return nil, ErrValidation("Idempotency-Key header is required")
+	}
+	var fresh bool
+	err = a.inTx(ctx, func(tx pgx.Tx) error {
+		var merchantID, branchID, x int64
+		var currency, kind, status string
+		var feeKey *string
+		var booked bool
+		err := tx.QueryRow(ctx, `SELECT merchant_id, branch_id, currency, kind, amount, status, fee_key, booked_at IS NOT NULL
+			FROM merchant_withdrawals WHERE id = $1 FOR UPDATE`, id).Scan(&merchantID, &branchID, &currency, &kind, &x, &status, &feeKey, &booked)
+		if isNoRows(err) {
+			return ErrNotFound
+		} else if err != nil {
+			return err
+		}
+		scope := fmt.Sprintf("admin-mb-revoke:%d", id)
+		var done bool
+		if replayed, err := idemBegin(ctx, tx, scope, idemKey, hashJSON(note), &done); err != nil || replayed {
+			return err
+		}
+		fresh = true
+		if status != "done" {
+			return ErrInvalidState("this withdrawal was already taken back")
+		}
+		if !booked {
+			return ErrInvalidState("this withdrawal is not booked yet: try again in a little while")
+		}
+		k := mbKinds[kind]
+		var first int64
+		if err := tx.QueryRow(ctx, `SELECT id FROM wallet_journals WHERE idem_key = $1`, fmt.Sprintf("%s:%d", k.post, id)).Scan(&first); err != nil {
+			return wrap("the withdrawal's journal", err)
+		}
+		bal, acct, err := mbPair(ctx, tx, k.acct, merchantID, branchID, currency)
+		if err != nil {
+			return err
+		}
+		who := Actor{Type: "admin", ID: actor.ID}
+		if err := postNew(ctx, tx, journal{Kind: k.revoke, Idem: fmt.Sprintf("%s:%d", k.revoke, id), BranchID: branchID, Currency: currency,
+			Actor: who, Note: note, Reverses: first}, posting{bal.ID, x}, posting{acct.ID, -x}); err != nil {
+			return err
+		}
+		if kind == MBToFee {
+			var paid int64
+			if feeKey == nil {
+				return fmt.Errorf("withdrawal %d to the fees names no fee journal", id)
+			}
+			if err := tx.QueryRow(ctx, `SELECT id FROM wallet_journals WHERE idem_key = $1`, *feeKey).Scan(&paid); err != nil {
+				return wrap("the move's fee journal", err)
+			}
+			due, off, err := feePair(ctx, tx, acctFeeOffset, merchantID, branchID, currency)
+			if err != nil {
+				return err
+			}
+			if err := postNew(ctx, tx, journal{Kind: "fee_offset_revoke", Idem: fmt.Sprintf("fee_offset_revoke:%d", id), BranchID: branchID,
+				Currency: currency, Actor: who, Note: note, Reverses: paid}, posting{due.ID, x}, posting{off.ID, -x}); err != nil {
+				return err
+			}
+			// what is owed is back: at the limit the merchant can only look again
+			if err := feeBookSync(ctx, tx, merchantID, currency, feeSync{By: actor}); err != nil {
+				return err
+			}
+		}
+		if _, err := tx.Exec(ctx, `UPDATE merchant_withdrawals SET status = 'revoked', revoked_by = $2, revoked_at = now(), revoke_note = $3
+			WHERE id = $1`, id, actor.ID, note); err != nil {
+			return err
+		}
+		if err := adminAudit(ctx, tx, actor, "mb.revoked", "merchant_withdrawal", id, map[string]any{"merchant": merchantID,
+			"currency": currency, "kind": kind, "amount": x, "note": note}); err != nil {
+			return err
+		}
+		return idemSave(ctx, tx, scope, idemKey, true)
+	})
+	if err != nil {
+		return nil, err
+	}
+	x, err := a.mbWithdrawal(ctx, id)
+	if err == nil && fresh {
+		a.mbNote(ctx, x)
+	}
+	return x, err
+}
+
+// mbNote tells the merchant what was taken out of its balance, or put back.
+func (a *App) mbNote(ctx context.Context, x *MerchantWithdrawal) {
+	var bal, due int64
+	if err := a.DB.QueryRow(ctx, `SELECT COALESCE((SELECT w.balance FROM wallet_accounts w WHERE w.merchant_id = $1 AND w.kind = 'mb_balance'
+			AND w.currency = $2), 0), COALESCE((SELECT w.balance FROM wallet_accounts w WHERE w.merchant_id = $1 AND w.kind = 'fee_due'
+			AND w.currency = $2), 0)`, x.MerchantID, x.Currency).Scan(&bal, &due); err != nil {
+		log.Printf("merchant balance: note of withdrawal %d: %v", x.ID, err)
+		return
+	}
+	amt, left := fmtMoney(x.Amount, x.Currency), fmtMoney(bal, x.Currency)
+	dz, de := feeDueText(due, x.Currency)
+	var zh, en string
+	switch {
+	case x.Status == "revoked" && x.Kind == MBToFee:
+		zh = fmt.Sprintf("【商家余额】之前从商家余额转去充平台服务费的 %s 已撤销：%s。商家余额现在 %s；平台服务费%s。", amt, x.RevokeNote, left, dz)
+		en = fmt.Sprintf("[Merchant balance] The %s moved from your balance to your platform service fees was taken back: %s. Your balance is %s now; platform service fees %s.",
+			amt, x.RevokeNote, left, de)
+	case x.Status == "revoked":
+		zh = fmt.Sprintf("【商家余额】之前记的打款 %s 已撤销：%s。商家余额现在 %s。", amt, x.RevokeNote, left)
+		en = fmt.Sprintf("[Merchant balance] The transfer of %s written before was taken back: %s. Your balance is %s now.", amt, x.RevokeNote, left)
+	case x.Kind == MBToFee:
+		zh = fmt.Sprintf("【商家余额】平台从商家余额提出 %s（%s），充进平台服务费（%s）。商家余额还有 %s；平台服务费%s。", amt, x.Note, x.FeeNote, left, dz)
+		en = fmt.Sprintf("[Merchant balance] The platform took %s out of your balance (%s) and paid it into your platform service fees (%s). Your balance is %s; platform service fees %s.",
+			amt, x.Note, x.FeeNote, left, de)
+	default:
+		day := ""
+		if x.PaidOn != nil {
+			day = *x.PaidOn
+		}
+		zh = fmt.Sprintf("【商家余额】平台已从商家余额打款 %s（%s，流水号 %s）。商家余额还有 %s。", amt, day, x.TransferRef, left)
+		en = fmt.Sprintf("[Merchant balance] The platform transferred %s out of your balance (%s, reference %s). Your balance is %s.",
+			amt, day, x.TransferRef, left)
+	}
+	a.feeNote(ctx, x.MerchantID, zh+"\n"+en)
+}
+
+// ---- reading the balances ----
+
+// MerchantBalance is a merchant's balance of one currency, from the books.
+type MerchantBalance struct {
+	MerchantID   int64  `json:"merchant_id"`
+	MerchantName string `json:"merchant_name,omitempty"`
+	Currency     string `json:"currency"`
+	// Balance is what the platform owes the merchant now: CouponIn − PaidOut − ToFee.
+	Balance  int64 `json:"balance"`
+	CouponIn int64 `json:"coupon_in"`
+	PaidOut  int64 `json:"paid_out"`
+	ToFee    int64 `json:"to_fee"`
+	// FeeDue is what the merchant owes in platform fees now (below 0: paid
+	// ahead), another book: shown to the platform beside the balance, never
+	// taken off it.
+	FeeDue *int64 `json:"fee_due,omitempty"`
+}
+
+func (a *App) merchantBalances(ctx context.Context, platform bool, where string, args ...any) ([]MerchantBalance, error) {
+	out := []MerchantBalance{}
+	err := rowsEach(ctx, a.DB, `SELECT w.merchant_id, m.name, w.currency,
+			COALESCE(sum(w.balance) FILTER (WHERE w.kind = 'mb_balance'), 0), -COALESCE(sum(w.balance) FILTER (WHERE w.kind = 'mb_coupon'), 0),
+			COALESCE(sum(w.balance) FILTER (WHERE w.kind = 'mb_paid'), 0), COALESCE(sum(w.balance) FILTER (WHERE w.kind = 'mb_fee'), 0),
+			(SELECT d.balance FROM wallet_accounts d WHERE d.merchant_id = w.merchant_id AND d.kind = 'fee_due' AND d.currency = w.currency)
+		FROM wallet_accounts w JOIN merchants m ON m.id = w.merchant_id
+		WHERE w.kind IN ('mb_balance', 'mb_coupon', 'mb_paid', 'mb_fee') AND `+where+`
+		GROUP BY w.merchant_id, m.name, w.currency ORDER BY 4 DESC, m.name, w.merchant_id, w.currency LIMIT 1000`, args, func(r pgx.Rows) error {
+		var b MerchantBalance
+		if err := r.Scan(&b.MerchantID, &b.MerchantName, &b.Currency, &b.Balance, &b.CouponIn, &b.PaidOut, &b.ToFee, &b.FeeDue); err != nil {
+			return err
+		}
+		if !platform {
+			b.MerchantName, b.FeeDue = "", nil
+		}
+		out = append(out, b)
+		return nil
+	})
+	return out, err
+}
+
+// MerchantBalanceBoard is the platform's page of the merchants' balances.
+type MerchantBalanceBoard struct {
+	Balances    []MerchantBalance     `json:"balances"`
+	Withdrawals []*MerchantWithdrawal `json:"withdrawals"`
+	More        bool                  `json:"more"`
+}
+
+// AdminMerchantBalances lists every merchant's balance, the largest first,
+// and what was taken out of them, newest first; q: merchants whose name has
+// it. merchantID above 0: that merchant's only.
+func (a *App) AdminMerchantBalances(ctx context.Context, q string, merchantID int64) (*MerchantBalanceBoard, error) {
+	q = strings.TrimSpace(q)
+	if len([]rune(q)) > 60 {
+		return nil, ErrValidation("the search is at most 60 characters")
+	}
+	out := &MerchantBalanceBoard{}
+	var err error
+	if out.Balances, err = a.merchantBalances(ctx, true, `($1 = '' OR strpos(lower(m.name), lower($1)) > 0) AND ($2 = 0 OR m.id = $2)`,
+		q, merchantID); err != nil {
+		return nil, err
+	}
+	out.Withdrawals, out.More, err = a.listMBWithdrawals(ctx, true,
+		`($1 = '' OR strpos(lower(m.name), lower($1)) > 0) AND ($2 = 0 OR m.id = $2)`, q, merchantID)
+	return out, err
+}
+
+// storeMerchantBalance is what a store's bill page shows of its merchant's
+// balance: the balance of each currency and what was taken out of it. It is
+// the merchant's, whichever store asks.
+func (a *App) storeMerchantBalance(ctx context.Context, branchID int64) ([]MerchantBalance, []*MerchantWithdrawal, error) {
+	var merchantID int64
+	if err := a.DB.QueryRow(ctx, `SELECT merchant_id FROM branches WHERE id = $1`, branchID).Scan(&merchantID); isNoRows(err) {
+		return nil, nil, ErrNotFound
+	} else if err != nil {
+		return nil, nil, err
+	}
+	bals, err := a.merchantBalances(ctx, false, `w.merchant_id = $1`, merchantID)
+	if err != nil {
+		return nil, nil, err
+	}
+	list, _, err := a.listMBWithdrawals(ctx, false, `x.merchant_id = $1`, merchantID)
+	return bals, list, err
+}

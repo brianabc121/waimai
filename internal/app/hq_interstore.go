@@ -513,9 +513,10 @@ func checkInterstore(ctx context.Context, q Querier) ([]string, error) {
 		currency string
 	}
 	var books []book
-	// (a merchant's platform fees are in its book too: no customer's money)
+	// (a merchant's platform fees and what the platform owes it for its
+	// coupons are in its book too: no customer's money)
 	if err := rowsEach(ctx, q, `SELECT DISTINCT merchant_id, currency FROM wallet_accounts WHERE merchant_id IS NOT NULL
-		AND left(kind, 4) <> 'fee_' ORDER BY 1, 2`, nil, func(r pgx.Rows) error {
+		AND left(kind, 4) <> 'fee_' AND left(kind, 3) <> 'mb_' ORDER BY 1, 2`, nil, func(r pgx.Rows) error {
 		var b book
 		if err := r.Scan(&b.merchant, &b.currency); err != nil {
 			return err

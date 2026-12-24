@@ -132,7 +132,7 @@ type SettlementAuditRow struct {
 	BranchID     int64
 	Month        string
 	Currency     string
-	Status       string
+	Booked       bool  // its amount is in the merchant's balance already
 	Amount       int64 // what the statement says
 	Orders       int   // the delivery platforms' orders of its month
 	Right        int64 // what it should say: this platform's coupons only
@@ -140,10 +140,10 @@ type SettlementAuditRow struct {
 
 // SettlementAudit lists the statements that say more than this platform's
 // coupons of their month add up to, because they were written before
-// delivery platform orders were left out. It only reads: a statement
-// already paid is put right by hand.
+// delivery platform orders were left out. It only reads: a statement is
+// in its merchant's balance as it was written, and is put right by hand.
 func (a *App) SettlementAudit(ctx context.Context) ([]SettlementAuditRow, error) {
-	rows, err := a.DB.Query(ctx, `SELECT s.id, s.branch_id, to_char(s.month, 'YYYY-MM'), s.currency, s.status, s.amount,
+	rows, err := a.DB.Query(ctx, `SELECT s.id, s.branch_id, to_char(s.month, 'YYYY-MM'), s.currency, s.booked_at IS NOT NULL, s.amount,
 			count(o.id) FILTER (WHERE o.order_type = 'platform'),
 			COALESCE(sum(o.platform_subsidy) FILTER (WHERE o.order_type <> 'platform'), 0)
 		FROM platform_settlements s JOIN branches b ON b.id = s.branch_id
@@ -162,7 +162,7 @@ func (a *App) SettlementAudit(ctx context.Context) ([]SettlementAuditRow, error)
 	out := []SettlementAuditRow{}
 	for rows.Next() {
 		var r SettlementAuditRow
-		if err := rows.Scan(&r.SettlementID, &r.BranchID, &r.Month, &r.Currency, &r.Status, &r.Amount, &r.Orders, &r.Right); err != nil {
+		if err := rows.Scan(&r.SettlementID, &r.BranchID, &r.Month, &r.Currency, &r.Booked, &r.Amount, &r.Orders, &r.Right); err != nil {
 			return nil, err
 		}
 		out = append(out, r)

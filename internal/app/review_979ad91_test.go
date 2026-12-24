@@ -158,7 +158,7 @@ func TestSettlementLeavesOutDeliveryPlatforms(t *testing.T) {
 
 	_, err = a.MakeSettlements(ctx)
 	noErr(t, err)
-	all, err := a.ListSettlements(ctx, "pending")
+	all, err := a.ListSettlements(ctx)
 	noErr(t, err)
 	var st *app.Settlement
 	for i := range all {
@@ -190,7 +190,7 @@ func TestSettlementLeavesOutDeliveryPlatforms(t *testing.T) {
 	// what the old code wrote
 	_, err = a.DB.Exec(ctx, `UPDATE platform_settlements SET orders=2, amount=1500 WHERE id=$1`, st.ID)
 	noErr(t, err)
-	if r := audit(); r == nil || r.Amount != 1500 || r.Right != 500 || r.Orders != 1 || r.Status != "pending" {
+	if r := audit(); r == nil || r.Amount != 1500 || r.Right != 500 || r.Orders != 1 || !r.Booked {
 		t.Fatalf("the old statement: %+v, hand-worked 15.00 where 5.00 is right, 1 Grab order", r)
 	}
 	_, err = a.DB.Exec(ctx, `UPDATE platform_settlements SET orders=1, amount=500 WHERE id=$1`, st.ID)

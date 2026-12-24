@@ -642,7 +642,8 @@ type FeeLine struct {
 }
 
 // feeLineKinds are the kinds of journal that move what a merchant owes.
-var feeLineKinds = []string{"fee_charge", "fee_return", "fee_pay", "fee_pay_revoke", "fee_offset", "fee_waive", "fee_adjust", "fee_refund"}
+var feeLineKinds = []string{"fee_charge", "fee_return", "fee_pay", "fee_pay_revoke", "fee_offset", "fee_offset_revoke", "fee_waive",
+	"fee_adjust", "fee_refund"}
 
 // FeeLineFilter says which lines: a merchant's (0: every merchant's, for the
 // platform), those booked at one store, one currency, one kind, between two

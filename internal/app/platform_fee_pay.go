@@ -894,78 +894,13 @@ func (a *App) RefundFeePrepaid(ctx context.Context, actor AdminActor, merchantID
 	})
 }
 
-// ---- what the platform owes for its coupons, set against the fees ----
-
-// offsetSettlements looks at every coupon statement that was not looked
-// at yet and sets it against what its merchant owes in fees then (§4.7,
-// W66): the platform transfers only the rest. A statement is looked at
-// once, when it is written; what the merchant comes to owe later is paid
-// the usual way.
-func (a *App) offsetSettlements(ctx context.Context) error {
-	var ids []int64
-	if err := pgxCollectInt64(ctx, a.DB, &ids, `SELECT id FROM platform_settlements WHERE fee_offset_at IS NULL ORDER BY id`); err != nil {
-		return err
-	}
-	for _, id := range ids {
-		if err := a.inTx(ctx, func(tx pgx.Tx) error { return offsetSettlement(ctx, tx, id) }); err != nil {
-			return fmt.Errorf("coupon statement %d against the fees: %w", id, err)
-		}
-	}
-	return nil
-}
-
-// offsetSettlement is offsetSettlements for one statement, under its lock.
-func offsetSettlement(ctx context.Context, tx pgx.Tx, id int64) error {
-	var branchID, merchantID, amount int64
-	var currency, status, month string
-	var looked bool
-	err := tx.QueryRow(ctx, `SELECT s.branch_id, b.merchant_id, s.amount, s.currency, s.status, to_char(s.month, 'YYYY-MM'),
-		s.fee_offset_at IS NOT NULL FROM platform_settlements s JOIN branches b ON b.id = s.branch_id WHERE s.id = $1 FOR UPDATE OF s`, id).
-		Scan(&branchID, &merchantID, &amount, &currency, &status, &month, &looked)
-	if isNoRows(err) {
-		return ErrNotFound
-	} else if err != nil {
-		return err
-	}
-	if looked {
-		return nil
-	}
-	var x int64
-	if status == "pending" && amount > 0 {
-		due, off, err := feePair(ctx, tx, acctFeeOffset, merchantID, branchID, currency)
-		if err != nil {
-			return err
-		}
-		if x = min(amount, due.Balance); x > 0 {
-			if err := postNew(ctx, tx, journal{Kind: "fee_offset", Idem: fmt.Sprintf("fee_offset:%d", id), BranchID: branchID,
-				Currency: currency, Actor: Actor{Type: "system"}, Note: "coupon statement " + month},
-				posting{due.ID, -x}, posting{off.ID, x}); err != nil {
-				return err
-			}
-			if err := feeBookSync(ctx, tx, merchantID, currency, feeSync{}); err != nil {
-				return err
-			}
-		} else {
-			x = 0
-		}
-	}
-	// set against in full: nothing is left to transfer, the statement is settled
-	_, err = tx.Exec(ctx, `UPDATE platform_settlements s SET fee_offset = $2, fee_offset_at = now(),
-			status = CASE WHEN $2 = s.amount AND $2 > 0 THEN 'paid' ELSE s.status END,
-			paid_on = CASE WHEN $2 = s.amount AND $2 > 0 THEN (now() AT TIME ZONE (SELECT b.timezone FROM branches b WHERE b.id = s.branch_id))::date
-				ELSE s.paid_on END,
-			paid_at = CASE WHEN $2 = s.amount AND $2 > 0 THEN now() ELSE s.paid_at END
-		WHERE s.id = $1`, id, x)
-	return err
-}
-
 // ---- the month's statement (§4.5) ----
 
 // FeeStatement is a month of a merchant's fee book in one currency, from
 // the books: what it opened with, what was charged (by where the orders
-// were placed), given back, paid, set against coupon statements, taken off
-// and corrected, and what it closed with. It is for checking, not another
-// amount to pay.
+// were placed), given back, paid, paid in out of the merchant's balance by
+// the platform (Offset, less what was taken back), taken off and corrected,
+// and what it closed with. It is for checking, not another amount to pay.
 type FeeStatement struct {
 	Month    string        `json:"month"` // 2026-12
 	Currency string        `json:"currency"`
@@ -1029,7 +964,7 @@ func (a *App) feeStatements(ctx context.Context, merchantID int64, currency stri
 				s.Returned -= sum
 			case "fee_pay", "fee_pay_revoke", "fee_refund":
 				s.Paid -= sum
-			case "fee_offset":
+			case "fee_offset", "fee_offset_revoke":
 				s.Offset -= sum
 			case "fee_waive":
 				s.Waived -= sum

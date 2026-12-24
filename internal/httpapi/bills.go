@@ -11,7 +11,10 @@ import (
 )
 
 // Bills: the store's orders with their discounts, sums per kind of discount,
-// and the platform's monthly coupon statements (docs/COUPON_DESIGN.md §8, §9).
+// the platform's monthly coupon statements (docs/COUPON_DESIGN.md §8, §9)
+// and the merchants' balances they go into (docs/PLATFORM_FEE_DESIGN.md
+// §13.6): what the platform owes each merchant for its coupons, and what an
+// administrator took out of it.
 
 func (s *Server) billRoutes(auth, admin *gin.RouterGroup) {
 	auth.GET("/merchant/branches/:bid/bills", s.bills)
@@ -20,7 +23,9 @@ func (s *Server) billRoutes(auth, admin *gin.RouterGroup) {
 	admin.GET("/bills", s.adminBills)
 	admin.GET("/settlements", s.adminSettlements)
 	admin.GET("/settlements/:id/orders", s.adminSettlementOrders)
-	admin.POST("/settlements/:id/paid", s.adminSettlementPaid)
+	admin.GET("/merchant-balances", s.adminMerchantBalances)
+	admin.POST("/merchant-balances/:mid/withdraw", s.adminMerchantWithdraw)
+	admin.POST("/merchant-withdrawals/:id/revoke", s.adminRevokeMerchantWithdrawal)
 }
 
 func (s *Server) bills(c *gin.Context) {
@@ -157,7 +162,7 @@ func (s *Server) adminBills(c *gin.Context) {
 }
 
 func (s *Server) adminSettlements(c *gin.Context) {
-	l, err := s.App.ListSettlements(c, c.Query("status"))
+	l, err := s.App.ListSettlements(c)
 	reply(c, gin.H{"settlements": l}, err)
 }
 
@@ -170,17 +175,39 @@ func (s *Server) adminSettlementOrders(c *gin.Context) {
 	reply(c, gin.H{"orders": l}, err)
 }
 
-func (s *Server) adminSettlementPaid(c *gin.Context) {
+// adminMerchantBalances: every merchant's balance and what was taken out
+// of them; ?q= a name, ?merchant= one merchant.
+func (s *Server) adminMerchantBalances(c *gin.Context) {
+	out, err := s.App.AdminMerchantBalances(c, c.Query("q"), queryInt(c, "merchant"))
+	reply(c, out, err)
+}
+
+// adminMerchantWithdraw takes money out of a merchant's balance: a transfer
+// to the merchant, or a move to pay its platform fees. Done once per key.
+func (s *Server) adminMerchantWithdraw(c *gin.Context) {
+	mid, ok := idParam(c, "mid")
+	if !ok {
+		return
+	}
+	var in app.MBWithdrawInput
+	if !bind(c, &in) {
+		return
+	}
+	out, err := s.App.WithdrawMerchantBalance(c, adminActor(c), mid, in, c.GetHeader("Idempotency-Key"))
+	reply(c, gin.H{"withdrawal": out}, err)
+}
+
+func (s *Server) adminRevokeMerchantWithdrawal(c *gin.Context) {
 	id, ok := idParam(c, "id")
 	if !ok {
 		return
 	}
 	var in struct {
-		PaidOn      string `json:"paid_on"`
-		TransferRef string `json:"transfer_ref"`
+		Note string `json:"note"`
 	}
 	if !bind(c, &in) {
 		return
 	}
-	reply(c, gin.H{"ok": true}, s.App.MarkSettlementPaid(c, adminActor(c), id, in.PaidOn, in.TransferRef, c.GetHeader("Idempotency-Key")))
+	out, err := s.App.RevokeMerchantWithdrawal(c, adminActor(c), id, in.Note, c.GetHeader("Idempotency-Key"))
+	reply(c, gin.H{"withdrawal": out}, err)
 }

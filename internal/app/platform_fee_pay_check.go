@@ -8,8 +8,8 @@ import (
 )
 
 // checkFeePayBooks checks what moves a merchant's fee book besides its
-// orders (docs/BALANCE_CHECK.md W65–W67): the payments, the coupon
-// statements set against the fees, and the platform's own changes.
+// orders (docs/BALANCE_CHECK.md W65–W67): the payments, what was paid in
+// out of the merchant's balance, and the platform's own changes.
 func checkFeePayBooks(ctx context.Context, q Querier) ([]string, error) {
 	var bad []string
 	fail := func(f string, v ...any) { bad = append(bad, fmt.Sprintf(f, v...)) }
@@ -62,41 +62,14 @@ func checkFeePayBooks(ctx context.Context, q Querier) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	// W66 a coupon statement is set against the fees at most once, by what
-	// the statement says, never more than was owed then (fee_due stays ≥ 0
-	// after it)
-	err = rowsEach(ctx, q, `SELECT s.id, s.amount, s.fee_offset, s.fee_offset_at IS NOT NULL, x.n, x.posted, x.due_after
-		FROM platform_settlements s JOIN branches b ON b.id = s.branch_id CROSS JOIN LATERAL (SELECT count(DISTINCT j.id) AS n,
-				COALESCE(sum(g.amount) FILTER (WHERE w.kind = 'fee_offset'), 0) AS posted,
-				COALESCE(min(g.balance_after) FILTER (WHERE w.kind = 'fee_due'), 0) AS due_after
-			FROM wallet_journals j JOIN wallet_postings g ON g.journal_id = j.id JOIN wallet_accounts w ON w.id = g.account_id
-			WHERE j.kind = 'fee_offset' AND j.idem_key = 'fee_offset:' || s.id AND w.merchant_id = b.merchant_id AND w.currency = s.currency) x
-		WHERE x.n <> CASE WHEN s.fee_offset > 0 THEN 1 ELSE 0 END OR x.posted <> s.fee_offset OR s.fee_offset > s.amount OR x.due_after < 0
-		ORDER BY s.id`, nil, func(r pgx.Rows) error {
-		var id, amount, off, n, posted, after int64
-		var looked bool
-		if err := r.Scan(&id, &amount, &off, &looked, &n, &posted, &after); err != nil {
-			return err
-		}
-		fail("W66 coupon statement %d of %d says %d went against the fees: %d fee_offset of %d, owed %d after it", id, amount, off, n, posted, after)
-		return nil
-	})
+	// W66 nothing moves between a merchant's balance and its fees by
+	// itself: every fee_offset is the fee book's side of one move an
+	// administrator made out of the balance (checkMerchantBalances)
+	more, err := checkMerchantBalances(ctx, q)
 	if err != nil {
 		return nil, err
 	}
-	err = rowsEach(ctx, q, `SELECT j.id, j.idem_key FROM wallet_journals j WHERE j.kind = 'fee_offset'
-		AND NOT EXISTS (SELECT 1 FROM platform_settlements s WHERE j.idem_key = 'fee_offset:' || s.id) ORDER BY j.id`, nil, func(r pgx.Rows) error {
-		var id int64
-		var key string
-		if err := r.Scan(&id, &key); err != nil {
-			return err
-		}
-		fail("W66 fee_offset journal %d (%s) is of no coupon statement", id, key)
-		return nil
-	})
-	if err != nil {
-		return nil, err
-	}
+	bad = append(bad, more...)
 	// W67 what the platform takes off, corrects or pays back carries its
 	// reason and who did it, and has its line in the platform's log
 	err = rowsEach(ctx, q, `SELECT j.id, j.kind, j.note <> '', j.actor_type = 'admin' AND j.actor_id IS NOT NULL,
