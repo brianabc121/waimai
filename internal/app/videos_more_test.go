@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/brianabc121/waimai/internal/app"
 	"github.com/brianabc121/waimai/internal/config"
@@ -217,5 +218,46 @@ func TestVideoDayNearlyFull(t *testing.T) {
 	noErr(t, a.RunJobs(ctx))
 	if body := hook.wait(t, 1); !strings.Contains(body, "video_full") || !strings.Contains(body, fmt.Sprintf("%d GB", 2)) {
 		t.Fatalf("the webhook: %s", body)
+	}
+}
+
+// A post with a video tells search engines of the video: its name, its cover,
+// how long, when it went out, and its file, none of them under /api/, which
+// robots.txt keeps closed. Shared, its card says how long it is.
+func TestVideoSearched(t *testing.T) {
+	useMem(t)
+	ctx, a := context.Background(), testApp
+	was, domain := a.PublicBaseURL, a.SiteDomain
+	a.PublicBaseURL, a.SiteDomain = "https://order.test", "shops.test"
+	t.Cleanup(func() { a.PublicBaseURL, a.SiteDomain = was, domain })
+	communityRules(t, func(r *app.CommunityRules) { r.PostGapMinutes, r.NewHeld, r.Normal.Posts, r.New.Posts = 0, 0, 50, 50 })
+	videoRules(t, func(r *app.VideoRules) { r.HeldFirst, r.PersonCount = 0, 20 })
+	ann, s, plaza := watcher(t)
+	body := letters(uniq("马尼拉唐人街夜市逛吃一整晚"))
+	post, err := peoplePost(t, ann, s, body, peopleVideo(t, ann, plaza, "one.mov", true))
+	noErr(t, err)
+	noErr(t, a.RunJobs(ctx))
+	cid, _ := caseFor(t, post.ID)
+	noErr(t, a.DecideCase(ctx, adminActor(t), cid, app.DecideIn{Decision: "keep"}))
+	_, err = a.DB.Exec(ctx, `UPDATE posts SET media = jsonb_set(media, '{0,secs}', '1696') WHERE id=$1`, post.ID)
+	noErr(t, err)
+
+	h := pageAt(t, a, fmt.Sprintf("/p/%d", post.ID))
+	if h.Status != 200 || h.Robots != "" || !strings.HasPrefix(h.OGDescription, "▶ 28:16 · ") {
+		t.Fatalf("the page: %d %q %q", h.Status, h.Robots, h.OGDescription)
+	}
+	film, _ := pageLD(t, h)["video"].(map[string]any)
+	if film == nil || film["@type"] != "VideoObject" || film["name"] != body || film["duration"] != "PT28M16S" {
+		t.Fatalf("its video: %v", film)
+	}
+	if at, err := time.Parse(time.RFC3339, film["uploadDate"].(string)); err != nil || time.Since(at) > time.Minute {
+		t.Fatalf("when it went out: %v", film["uploadDate"])
+	}
+	file, cover := film["contentUrl"].(string), film["thumbnailUrl"].([]any)[0].(string)
+	if !strings.HasSuffix(file, ".mp4") || !strings.HasSuffix(cover, ".jpg") || strings.Contains(file+cover, "/api/") || h.OGImage != cover {
+		t.Fatalf("its files: %s, %s, %s", file, cover, h.OGImage)
+	}
+	if !strings.Contains(h.Body, `<video class="fs-pic" src="`+file+`"`) {
+		t.Fatalf("on the page itself: %s", h.Body)
 	}
 }

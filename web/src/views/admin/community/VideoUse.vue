@@ -20,7 +20,7 @@ async function load() {
 onMounted(load)
 watch(days, load)
 const pct = (a: number, b: number) => b ? Math.round(a * 1000 / b) / 10 + '%' : '—'
-const hours = (h: number) => t('cy.vu.h', { n: h >= 100 ? Math.round(h) : Math.round(h * 10) / 10 })
+const hours = (h: number) => h < 0.95 ? t('cy.vu.m', { n: Math.round(h * 60) }) : t('cy.vu.h', { n: h >= 100 ? Math.round(h) : Math.round(h * 10) / 10 })
 const all = computed(() => u.value ? u.value.store + u.value.customer : 0)
 const top = computed(() => Math.max(1, ...(u.value?.by_day ?? []).map(d => d.n)))
 // every day of the span, those with none too, on the reader's clock
@@ -48,7 +48,7 @@ const short = (d: string) => d.slice(5).replace('-', '/')
         <div class="tile"><span>{{ t('cy.vu.hours') }}</span><b>{{ hours(u.hours) }}</b><small>{{ t('cy.vu.sent', { size: bytesText(u.sent_bytes) }) }}</small></div>
         <div class="tile"><span>{{ t('cy.vu.wait') }}</span><b data-testid="vu-wait">{{ u.ready ? clock(u.wait_half) : '—' }}</b><small v-if="u.ready">{{ t('cy.vu.wait_s', { t: clock(u.wait_most) }) }}</small></div>
         <div class="tile"><span>{{ t('cy.vu.kept') }}</span><b data-testid="vu-kept">{{ bytesText(u.kept.bytes) }}</b><small>{{ t('cy.vu.kept_s', { n: u.kept.videos, h: hours(u.kept.hours), m: u.kept.small }) }}</small></div>
-        <div class="tile"><span>{{ t('cy.vu.cost') }}</span><b>{{ t('cy.vu.usd', { n: u.kept.usd.toFixed(2) }) }}</b><small>{{ t('cy.vu.cost_s') }}</small></div>
+        <div class="tile"><span>{{ t('cy.vu.cost') }}</span><b>{{ u.kept.bytes && u.kept.usd < 0.01 ? t('cy.vu.usd0') : t('cy.vu.usd', { n: u.kept.usd.toFixed(2) }) }}</b><small>{{ t('cy.vu.cost_s') }}</small></div>
       </div>
       <p v-if="!all" class="muted">{{ t('cy.vu.none') }}</p>
       <template v-else>

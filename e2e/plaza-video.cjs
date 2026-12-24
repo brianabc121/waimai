@@ -268,6 +268,17 @@ await admin.click(tid('vd-save'))
 await admin.waitForSelector(tid('vd-saved'))
 step('the platform sees how each was made; 暂停收新视频 is said to the store')
 
+// ---- how much is used ----
+await admin.reload()
+await admin.waitForSelector(`${tid('vu-way')}[data-route=local]`)
+expect(Number(await admin.innerText(tid('vu-n'))) >= 3, 'the videos are counted: ' + await admin.innerText(tid('vu-n')))
+expect(/^\d+(\.\d)?%$/.test(await admin.innerText(tid('vu-ok'))) && /^\d+ [MG]B$/.test(await admin.innerText(tid('vu-kept'))), 'how many came out, and the room they take')
+expect(await admin.locator(tid('vu-heavy')).count() >= 1 && await admin.locator(tid('vd-near')).count() === 0, 'who sent most; far from the limit')
+await admin.click('[data-days="7"]')
+await admin.waitForSelector('[data-days="7"].on')
+await shot(admin, 'pv12-use', true)
+step('用了多少: how many, how many came out, the room and about what it costs, which ways, who sent most')
+
 // ---- how fast is this phone ----
 await owner.goto(BASE + '/merchant/video-test')
 await owner.setInputFiles(tid('vt-input'), mid)
