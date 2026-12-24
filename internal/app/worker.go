@@ -62,6 +62,8 @@ var workerTasks = []struct {
 	{"jobs_long", workerTick},
 	// the training videos and documents, a lane of their own (docs/TRAINING_DESIGN.md §12.4)
 	{"jobs_media", workerTick},
+	// the posts' videos joined and looked at (docs/PLAZA_VIDEO_DESIGN.md §14.3)
+	{"jobs_video", workerTick},
 	{"publish_posts", workerTick},
 	{"post_orders", attributionInterval},
 	{"hire_sweep", cleanupInterval},
@@ -248,6 +250,7 @@ func SearchText(q string, n int) string {
 func (w *Worker) Tick(ctx context.Context) {
 	w.tickLong(ctx)
 	w.tickMedia(ctx)
+	w.tickVideo(ctx)
 	w.tickJobs(ctx)
 	w.tickSlow(ctx)
 	w.tickOrders(ctx)
@@ -271,6 +274,13 @@ func (w *Worker) tickLong(ctx context.Context) {
 // their own so that a translation never waits behind a video.
 func (w *Worker) tickMedia(ctx context.Context) {
 	w.runTask(ctx, "jobs_media", w.app.runMediaJobs)
+}
+
+// tickVideo is the lane of the posts' videos (docs/PLAZA_VIDEO_DESIGN.md
+// §14.3): joined and looked at in seconds, two at a time, never behind one
+// that is converted.
+func (w *Worker) tickVideo(ctx context.Context) {
+	w.runTask(ctx, "jobs_video", w.app.runVideoJobs)
 }
 
 // tickOrders is the fast loop: the order timers (accept timeout, add-on
@@ -480,7 +490,7 @@ func (w *Worker) Stop() {
 func (a *App) RunWorker(ctx context.Context, logf func(string, ...any), embedded bool) {
 	w := a.NewWorker(logf, embedded)
 	defer w.Stop()
-	jobs, slow, long, files := make(chan struct{}), make(chan struct{}), make(chan struct{}), make(chan struct{})
+	jobs, slow, long, files, videos := make(chan struct{}), make(chan struct{}), make(chan struct{}), make(chan struct{}), make(chan struct{})
 	go func() {
 		defer close(jobs)
 		loop(ctx, w.tickJobs)
@@ -497,11 +507,16 @@ func (a *App) RunWorker(ctx context.Context, logf func(string, ...any), embedded
 		defer close(files)
 		loop(ctx, w.tickMedia)
 	}()
+	go func() {
+		defer close(videos)
+		loop(ctx, w.tickVideo)
+	}()
 	loop(ctx, w.tickOrders)
 	<-jobs
 	<-slow
 	<-long
 	<-files
+	<-videos
 }
 
 func loop(ctx context.Context, turn func(context.Context)) {

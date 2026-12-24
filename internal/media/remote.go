@@ -23,8 +23,9 @@ import (
 type Remote struct {
 	base string // scheme://host[:port], checked by NewRemote; "" when MEDIA_URL is not one
 	http *http.Client
-	// long carries the training videos and PDFs, which take minutes
-	long *http.Client
+	// long carries the training videos and PDFs, which take minutes; plaza the
+	// plaza's videos, which may take an hour and a half (long.go)
+	long, plaza *http.Client
 
 	mu      sync.Mutex
 	ok      bool
@@ -43,8 +44,12 @@ func NewRemote(base string) *Remote {
 	tr := &http.Transport{Proxy: nil, MaxIdleConnsPerHost: 4, ResponseHeaderTimeout: 2 * time.Minute}
 	// a video may wait its turn there (videoWait) before its work begins
 	ltr := &http.Transport{Proxy: nil, MaxIdleConnsPerHost: 2, ResponseHeaderTimeout: videoWait + videoTimeout + 5*time.Minute}
+	// a plaza's video waits for a join and for its turn to be drawn again
+	const plazaWait = 2*videoWait + joinTimeout + renderTimeout
+	ptr := &http.Transport{Proxy: nil, MaxIdleConnsPerHost: 2, ResponseHeaderTimeout: plazaWait}
 	return &Remote{base: mediaBase(base), http: &http.Client{Transport: tr, Timeout: 3 * time.Minute},
-		long: &http.Client{Transport: ltr, Timeout: videoWait + videoTimeout + 15*time.Minute}}
+		plaza: &http.Client{Transport: ptr, Timeout: plazaWait + time.Hour},
+		long:  &http.Client{Transport: ltr, Timeout: videoWait + videoTimeout + 15*time.Minute}}
 }
 
 // mediaBase is MEDIA_URL as scheme://host[:port], or "" when it is not that.
@@ -99,7 +104,7 @@ func (r *Remote) postWith(ctx context.Context, client *http.Client, path string,
 	var e Error
 	if err := json.NewDecoder(io.LimitReader(res.Body, 1<<16)).Decode(&e); err == nil && e.Code != "" {
 		switch e.Code {
-		case CodeNoTools, CodeBad, CodeShort, CodeLong, CodeNotSheet, CodeNoSheets, CodeSheet, CodeRow, CodeBig:
+		case CodeNoTools, CodeBad, CodeShort, CodeLong, CodeNotSheet, CodeNoSheets, CodeSheet, CodeRow, CodeBig, CodeRender:
 			return nil, &Error{Code: e.Code, Msg: cut(e.Msg, 200), Row: e.Row}
 		}
 	}
@@ -338,6 +343,29 @@ func (r *Remote) Video(ctx context.Context, in io.Reader, maxSec int) (*Video, e
 		return nil, err
 	}
 	ok = true
+	return v, nil
+}
+
+// Long sends the pieces as they are read from the store and answers the
+// video as it comes back: neither is kept here.
+func (r *Remote) Long(ctx context.Context, pieces io.Reader, in LongIn) (*LongVideo, error) {
+	in, err := in.clean()
+	if err != nil {
+		return nil, err
+	}
+	q, err := json.Marshal(in)
+	if err != nil {
+		return nil, err
+	}
+	res, err := r.postWith(ctx, r.plaza, "/long?in="+url.QueryEscape(string(q)), pieces)
+	if err != nil {
+		return nil, err
+	}
+	v, err := readLong(res.Body, in)
+	if err != nil {
+		res.Body.Close()
+		return nil, err
+	}
 	return v, nil
 }
 

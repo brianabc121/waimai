@@ -49,6 +49,24 @@ func Handler(w Worker) http.Handler {
 		h.Set("X-Media-Poster", base64.StdEncoding.EncodeToString(v.Poster))
 		_, _ = io.Copy(rw, v.File)
 	})
+	// a video of the plaza: its pieces in, the video, its still and its
+	// sheets of frames out (long.go)
+	mux.HandleFunc("POST /long", func(rw http.ResponseWriter, r *http.Request) {
+		longer(rw, 2*videoWait+joinTimeout+renderTimeout+time.Hour)
+		var in LongIn
+		if err := json.Unmarshal([]byte(r.URL.Query().Get("in")), &in); err != nil {
+			writeJSON(rw, http.StatusBadRequest, map[string]string{"code": "bad_request", "msg": "in is not JSON"})
+			return
+		}
+		v, err := w.Long(r.Context(), http.MaxBytesReader(rw, r.Body, LongRawMaxBytes+8*SliceMaxParts), in)
+		if err != nil {
+			answerError(rw, err)
+			return
+		}
+		defer v.Close()
+		rw.Header().Set("Content-Type", "application/octet-stream")
+		_ = writeLong(rw, v)
+	})
 	mux.HandleFunc("POST /pdf", func(rw http.ResponseWriter, r *http.Request) {
 		longer(rw, pdfTimeout+5*time.Minute)
 		maxPages, _ := strconv.Atoi(r.URL.Query().Get("max"))

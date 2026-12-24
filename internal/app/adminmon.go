@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"encoding/json"
+	"maps"
 	"regexp"
 	"slices"
 	"strconv"
@@ -286,6 +287,15 @@ func (a *App) RetryJob(ctx context.Context, actor AdminActor, id int64) error {
 				return errTrainingReupload
 			}
 		}
+		if slices.Contains(videoKinds, kind) {
+			ok, err := retryVideo(ctx, tx, id, kind)
+			if err != nil {
+				return err
+			}
+			if !ok {
+				return errVideoResend
+			}
+		}
 		if _, err := tx.Exec(ctx, `UPDATE jobs SET status='pending', attempts=0, run_at=now(), locked_until=NULL,
 			lease_token=NULL, finished_at=NULL WHERE id=$1`, id); err != nil {
 			return err
@@ -306,10 +316,33 @@ func (a *App) RetryFailedJobs(ctx context.Context, actor AdminActor, kind string
 				AND f.state='failed' AND `+trainingSrcThereSQL, kind, trainingJobs); err != nil {
 			return err
 		}
+		// a post's video goes back to where its job finds it, while its
+		// pieces are there; one to be sent again is left as it is
+		var left []int64
+		videos := map[int64]string{}
+		if err := rowsEach(ctx, tx, `SELECT id, kind FROM jobs WHERE status='failed' AND ($1 = '' OR kind = $1) AND kind = ANY($2) ORDER BY id FOR UPDATE`,
+			[]any{kind, videoKinds}, func(r pgx.Rows) error {
+				var id int64
+				var k string
+				err := r.Scan(&id, &k)
+				videos[id] = k
+				return err
+			}); err != nil {
+			return err
+		}
+		for _, id := range slices.Sorted(maps.Keys(videos)) {
+			ok, err := retryVideo(ctx, tx, id, videos[id])
+			if err != nil {
+				return err
+			}
+			if !ok {
+				left = append(left, id)
+			}
+		}
 		tag, err := tx.Exec(ctx, `UPDATE jobs SET status='pending', attempts=0, run_at=now(), locked_until=NULL,
-			lease_token=NULL, finished_at=NULL WHERE status='failed' AND ($1 = '' OR kind = $1)
+			lease_token=NULL, finished_at=NULL WHERE status='failed' AND ($1 = '' OR kind = $1) AND NOT (id = ANY(coalesce($3::bigint[], '{}')))
 			AND NOT (kind = ANY($2) AND NOT EXISTS (SELECT 1 FROM training_files f
-				WHERE f.id = (jobs.payload->>'file')::bigint AND f.state IN ('processing', 'ready')))`, kind, trainingJobs)
+				WHERE f.id = (jobs.payload->>'file')::bigint AND f.state IN ('processing', 'ready')))`, kind, trainingJobs, left)
 		if err != nil {
 			return err
 		}
@@ -330,6 +363,8 @@ func discardJobMarks(ctx context.Context, tx pgx.Tx, kind string, id int64) erro
 		_, err := tx.Exec(ctx, `UPDATE training_files SET state='failed', error='the file could not be processed, upload it again'
 			WHERE id = (SELECT (payload->>'file')::bigint FROM jobs WHERE id=$1) AND state='processing'`, id)
 		return err
+	case slices.Contains(videoKinds, kind):
+		return giveUpVideoJob(ctx, tx, id, kind)
 	case kind == "chat_tr":
 		var j chatTrJob
 		if err := tx.QueryRow(ctx, `SELECT payload FROM jobs WHERE id=$1`, id).Scan(&j); err != nil {

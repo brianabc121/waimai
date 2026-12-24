@@ -249,6 +249,8 @@ export const router = createRouter({
         { path: 'group-runs/places', component: () => import('./views/runs/GroupRunCodes.vue') },
         // the store's posts (docs/FEED_PLAZA_DESIGN.md §5)
         { path: 'posts', component: () => import('./views/PostsView.vue') },
+        // how fast this phone makes a video (docs/PLAZA_VIDEO_DESIGN.md §16)
+        { path: 'video-test', component: () => import('./views/VideoTestView.vue') },
         { path: 'card-sends', component: () => import('./views/CardSendsView.vue') },
         { path: 'marketing', component: () => import('./views/marketing/MarketingView.vue') },
         { path: 'packs', component: () => import('./views/marketing/PacksView.vue') },
@@ -393,6 +395,7 @@ export const router = createRouter({
         { path: 'community/plazas', component: () => import('./views/admin/community/CommunityPlazas.vue'), meta: { title: 'cy.plazas' } },
         { path: 'community/overview', component: () => import('./views/admin/community/CommunityOverview.vue'), meta: { title: 'cy.overview' } },
         // the posts' heat (docs/PLAZA_HEAT_DESIGN.md §9)
+        { path: 'community/videos', component: () => import('./views/admin/community/CommunityVideos.vue'), meta: { title: 'cy.vd' } },
         { path: 'community/heat', component: () => import('./views/admin/community/CommunityHeat.vue'), meta: { title: 'cy.heat' } },
         { path: 'worker', component: () => import('./views/admin/AdminWorker.vue'), meta: { title: 'ad.worker' } },
         { path: 'settings', component: () => import('./views/admin/AdminSettings.vue'), meta: { title: 'ad.settings' } },

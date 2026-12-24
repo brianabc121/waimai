@@ -17,6 +17,7 @@ import { overTo } from '../../plazaOverlay'
 import { avatarOf, type FeedPost } from '../../posts'
 import { catLook, meetupPath, progressText, whenText } from '../../meetups'
 import { vPostSeen } from '../../postStats'
+import { clock } from '../../video/plan'
 import MerchantBadge from '../im/MerchantBadge.vue'
 import LevelBadge from '../../level/LevelBadge.vue'
 import { lvRing } from '../../level/look'
@@ -55,6 +56,7 @@ const to = computed(() => meetup.value ? meetupPath(meetup.value) : overTo(route
     <div v-else-if="cover" class="cv" :style="{ aspectRatio: String(cover.ratio) }">
       <img :src="cover.url" alt="" loading="lazy" decoding="async" />
       <i v-if="p.media[0]?.t === 'video'" class="play" aria-hidden="true"><svg viewBox="0 0 24 24" width="18" height="18"><path d="M8 5.5v13l11-6.5z" fill="currentColor" /></svg></i>
+      <span v-if="p.media[0]?.secs" class="secs" data-testid="card-secs">{{ clock(p.media[0].secs) }}</span>
       <span v-if="tagName" class="ordered" data-testid="card-ordered">{{ t('pz.ordered', { name: tagName }) }}</span>
       <span v-else-if="shotOf" class="ordered" data-testid="card-shot">{{ t('hz.sh.badge', { title: shotOf.title }) }}</span>
     </div>
@@ -120,6 +122,7 @@ const to = computed(() => meetup.value ? meetupPath(meetup.value) : overTo(route
 .hotb { position: absolute; top: 8px; inset-inline-start: 8px; display: inline-flex; align-items: center; gap: 3px; max-width: calc(100% - 56px); background: linear-gradient(90deg, #ee6a2f, #cf3a1f); color: #fff; font-size: 11px; font-weight: 700; line-height: 20px; padding: 0 7px 0 5px; border-radius: 999px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; box-shadow: 0 1px 4px rgba(120, 40, 10, .3); }
 .hotb svg { flex: none; }
 .hotb.pick { background: var(--gold); color: var(--red-deep); padding: 0 8px; }
+.secs { position: absolute; bottom: 8px; inset-inline-end: 8px; color: #fff; font-size: 12px; font-weight: 600; background: rgba(0, 0, 0, .6); border-radius: 5px; padding: 1px 6px; font-variant-numeric: tabular-nums; }
 .pc.marked .play { top: 34px; }
 .pc.marked .txt { padding-top: 36px; }
 .pc.marked .nws { padding-top: 0; }

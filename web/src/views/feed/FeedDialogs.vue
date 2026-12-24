@@ -7,6 +7,7 @@ import { ApiError } from '../../api'
 import { pick, t } from '../../i18n'
 import { blockPerson, plazaError, reportPerson } from '../../plaza'
 import { addComment, COMMENT_MAX, joinCommunity, myCommunity, report, REPORT_REASONS } from '../../posts'
+import VideoPlayer from '../../video/VideoPlayer.vue'
 import { blocked, fresh, fx, gateOr, note } from './feed'
 
 // ---- a comment ----
@@ -191,7 +192,7 @@ function keys(e: KeyboardEvent) {
     <button type="button" class="x" :aria-label="t('fd.close')" data-testid="media-close" @click="fx.view = null">✕</button>
     <div ref="strip" class="strip" @scroll.passive="scrolled">
       <div v-for="(m, i) in fx.view.media" :key="i" class="slide" @click.self="fx.view = null">
-        <video v-if="m.t === 'video'" :src="m.url" :poster="m.poster" controls playsinline :autoplay="i === fx.view.at"></video>
+        <VideoPlayer v-if="m.t === 'video'" class="vid" :src="m.url" :poster="m.poster" :secs="m.secs" :autoplay="i === fx.view.at" />
         <img v-else :src="m.url" alt="" />
       </div>
     </div>
@@ -223,7 +224,7 @@ h4 { margin: 0; font-size: 15px; }
 .strip { display: flex; width: 100%; height: 100%; overflow-x: auto; scroll-snap-type: x mandatory; scrollbar-width: none; }
 .strip::-webkit-scrollbar { display: none; }
 .slide { flex: 0 0 100%; height: 100%; display: grid; place-items: center; scroll-snap-align: center; }
-.slide img, .slide video { max-width: 100%; max-height: 100%; object-fit: contain; }
+.slide img { max-width: 100%; max-height: 100%; object-fit: contain; }
 .x { position: absolute; top: calc(10px + env(safe-area-inset-top)); inset-inline-end: 12px; z-index: 2; width: 40px; height: 40px; border-radius: 50%; border: 0; background: rgba(255, 255, 255, .15); color: #fff; font-size: 18px; cursor: pointer; }
 .nav { position: absolute; top: 50%; z-index: 2; width: 44px; height: 64px; margin-top: -32px; border: 0; background: rgba(255, 255, 255, .12); color: #fff; font-size: 30px; cursor: pointer; display: none; }
 .prev { inset-inline-start: 8px; }
