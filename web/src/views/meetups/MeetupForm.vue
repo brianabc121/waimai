@@ -194,7 +194,8 @@ const look = computed(() => catLook(f.category || 'other'))
         <div class="steps"><span v-for="n in 3" :key="n" :class="{ on: step >= n }" /></div>
         <p class="small muted sttl">{{ t('hz.f.step' + step) }}</p>
         <p v-if="taken" class="note small" data-testid="meetup-form-fixed">{{ t('hz.f.fixed') }}</p>
-        <p v-if="again && step === 1" class="note small" data-testid="meetup-form-again">{{ t('hz.f.again_note') }}</p>
+        <!-- once the earlier one is filled in: until then the form is empty -->
+        <p v-if="again && againOf && step === 1" class="note small" data-testid="meetup-form-again">{{ t('hz.f.again_note') }}</p>
 
         <template v-if="step === 1">
           <div class="fld col"><span>{{ t('hz.f.category') }}</span>
