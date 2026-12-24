@@ -48,6 +48,13 @@ type Profile struct {
 	// Parcels: they joined a parcel forwarder ("我的集运" shows,
 	// docs/PARCEL_DESIGN.md §4.3)
 	Parcels bool `json:"parcels"`
+	// Lv: their level where levels are shown to customers, 0 where they
+	// are not; its colour, their points all together, and a level they went
+	// up to and were not yet cheered for (docs/USER_LEVEL_DESIGN.md §9.1)
+	Lv      int    `json:"lv"`
+	LvColor string `json:"lv_color"`
+	Growth  int    `json:"growth"`
+	LvCheer int    `json:"lv_cheer"`
 }
 
 // wallets is what the customer holds on the platform's own balance and
@@ -87,6 +94,11 @@ func (a *App) CustomerProfile(ctx context.Context, customerID int64) (*Profile, 
 		return nil, err
 	}
 	p.ChatUnread, p.InboxUnread = u.Chats, u.Total
+	lv, err := a.MyLevelOf(ctx, customerID, true)
+	if err != nil {
+		return nil, err
+	}
+	p.Lv, p.LvColor, p.Growth, p.LvCheer = lv.Level, lv.Color, lv.Growth, lv.Cheer
 	p.Wallets, err = wallets(ctx, a.DB, customerID)
 	if p.Wallets == nil {
 		p.Wallets = []Wallet{}

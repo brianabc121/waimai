@@ -15,6 +15,7 @@ import MeIntro from './MeIntro.vue'
 import MePage from './MePage.vue'
 import '../profile/pfStrings'
 import '../../dm' // 允许群友私聊我
+import { myLevel, setLevelShown } from '../../level/level'
 
 const p = reactive<Privacy>({ visibility: 'all', show_city: true, show_stores: false, search: true, shops_see: true, dm: true, far: true })
 const blocked = ref(0)
@@ -43,9 +44,26 @@ onMounted(async () => {
     blocked.value = bl.people.length + bl.brands.length
   } catch (e) { error.value ||= plazaError(e) }
   if (await loadCustomer()) await loadCustomerMemory(true)
+  // the level's switch is its own too
+  try {
+    const lv = await myLevel(true)
+    if (lv.on) levelShown.value = lv.shown
+  } catch { /* shown without it */ }
   ready.value = true
 })
 const keepNotes = computed(() => customerMemory.value?.remember !== false)
+// "别人能看到我的等级" (docs/USER_LEVEL_DESIGN.md §9.5, DJ38): there once the
+// platform shows levels to customers. null: not there, or not read.
+const levelShown = ref<boolean | null>(null)
+async function saveLevel(e: Event) {
+  const box = e.target as HTMLInputElement
+  error.value = ''
+  try {
+    levelShown.value = (await setLevelShown(box.checked)).shown
+    saved.value = true
+    clearTimeout(timer); timer = window.setTimeout(() => { saved.value = false }, 1600)
+  } catch (err) { box.checked = !!levelShown.value; error.value = plazaError(err) }
+}
 async function saveNotes(e: Event) {
   const box = e.target as HTMLInputElement
   error.value = ''
@@ -85,6 +103,9 @@ const tiers = ['all', 'month', 'self'] as const
           <input v-model="p.visibility" type="radio" :value="v" @change="save" />
           <span><b>{{ t('pz.v.' + v) }}</b><small>{{ t('pz.v.' + v + '_sub') }}</small></span>
         </label>
+      </div>
+      <div v-if="levelShown !== null" class="card me-rows">
+        <label class="sw"><span>{{ t('lv.shown') }}<small>{{ t('lv.shown_sub') }}</small></span><input :checked="levelShown" type="checkbox" role="switch" data-testid="privacy-level" @change="saveLevel" /></label>
       </div>
       <div v-if="got" class="card me-rows">
         <label class="sw"><span>{{ t('pz.show_city') }}</span><input v-model="p.show_city" type="checkbox" role="switch" data-testid="privacy-city" @change="save" /></label>

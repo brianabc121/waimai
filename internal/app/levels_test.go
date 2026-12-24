@@ -863,3 +863,224 @@ func TestLevelMeetupPost(t *testing.T) {
 		t.Fatalf("the record has the post alone: %s", toJSON(t, u))
 	}
 }
+
+// §9, DJ36, DJ38, DJ41 (brian 2026-12-24: 顾客端只写大概): while the switch
+// is "只算不显示" customers are given and told nothing. Switched on, a
+// customer reads their level, their points all together, how far the next
+// level is and whether the level is safe; never what a thing is worth, the
+// five classes or the lines of their record. They are told when they go
+// up, when a review to come would take the level (with the day), when it
+// did, and what the platform did to them by hand.
+func TestLevelCustomerSide(t *testing.T) {
+	need(t)
+	ctx, a := context.Background(), testApp
+	admin := adminActor(t)
+	s := newStore(t, true)
+	early, earlyPhone := customer(t)
+
+	// 只算不显示: worked out, and nothing for the customer
+	levelRules(t, func(*levels.Rules) {})
+	levelOrder(t, s, earlyPhone, app.QuoteLineInput{ItemID: s.tea, Qty: 5})
+	levelRunAt(t, levelClock(0), early)
+	leveled(t, "not shown yet", early, 2, 59)
+	v, err := a.MyLevelOf(ctx, early, false)
+	noErr(t, err)
+	ladder, err := a.LevelLadderOf(ctx)
+	noErr(t, err)
+	if v.On || v.Level != 0 || v.Growth != 0 || ladder.On || len(ladder.Steps) != 0 || msgs(t, early, "level.up") != 0 {
+		t.Fatalf("not shown yet: %s %s", toJSON(t, v), toJSON(t, ladder))
+	}
+	if p, err := a.CustomerProfile(ctx, early); err != nil || p.Lv != 0 || p.Growth != 0 || p.LvCheer != 0 {
+		t.Fatalf("not shown yet, the profile: %v %s", err, toJSON(t, p))
+	}
+
+	// 打开. Who went up before is Lv2 with no message about it, and is shown the card once
+	levelRules(t, func(r *levels.Rules) { r.Mode = "on" })
+	clock := levelClock(1)
+	levelRunAt(t, clock, early)
+	v, err = a.MyLevelAt(ctx, early, true, clock)
+	noErr(t, err)
+	if !v.On || v.Level != 2 || v.Growth != 59 || v.Cheer != 2 || !v.Shown || msgs(t, early, "level.up") != 0 {
+		t.Fatalf("switched on, the early one: %s", toJSON(t, v))
+	}
+
+	// a new customer: five teas, 372.25 by hand (TestLevelDailyRun): 39 + 20 = 59
+	cust, phone := customer(t)
+	levelOrder(t, s, phone, app.QuoteLineInput{ItemID: s.tea, Qty: 5})
+	v, err = a.MyLevelAt(ctx, cust, false, clock)
+	noErr(t, err)
+	if !v.On || v.Level != 1 || v.Levels != 9 || v.Growth != 0 || v.UpdatedAt != nil || v.Cheer != 0 ||
+		v.Next == nil || v.Next.Level != 2 || v.Next.Min != 50 || v.Next.Gap != 50 || v.Next.Orders != 0 {
+		t.Fatalf("before the day's run: %s", toJSON(t, v))
+	}
+	clock = levelClock(2)
+	levelRunAt(t, clock, cust)
+	u := leveled(t, "the day's run", cust, 2, 59)
+	v, err = a.MyLevelAt(ctx, cust, false, clock)
+	noErr(t, err)
+	// Lv3 asks for 200: 141 to go; the level is safe at the review to come
+	if v.Level != 2 || v.Growth != 59 || v.Cheer != 2 || v.UpdatedAt == nil || v.Next.Level != 3 || v.Next.Gap != 141 || v.Next.Confirm ||
+		v.Keep == nil || !v.Keep.Safe || v.Keep.DownAt != nil || v.Expiring != 0 || v.Frozen || v.TopWait {
+		t.Fatalf("after the day's run: %s", toJSON(t, v))
+	}
+	if msgs(t, cust, "level.up") != 1 {
+		t.Fatalf("told once that they went up: %d", msgs(t, cust, "level.up"))
+	}
+	// their one order counts toward the levels that ask for orders; what makes them grow is named
+	// by its kind and no more (the meetups' are off until their sign-in is there)
+	if v.Orders != 1 || v.Reviews != 0 || !slices.Equal(v.Ways, []string{levels.Spend, levels.Review, levels.Group, levels.Plaza}) {
+		t.Fatalf("their orders and the ways to grow: %s", toJSON(t, v))
+	}
+	// the "我的" page has the level with the profile
+	p, err := a.CustomerProfile(ctx, cust)
+	noErr(t, err)
+	if p.Lv != 2 || p.Growth != 59 || p.LvCheer != 2 || p.LvColor != levels.Default().Levels[1].Color {
+		t.Fatalf("the profile: %s", toJSON(t, p))
+	}
+	// DJ41: nothing of how the points came about
+	raw := toJSON(t, v)
+	for _, k := range []string{"classes", "records", "scores", "pts", "day_caps", "acts", `"per"`, "minus", "over"} {
+		if strings.Contains(raw, k) {
+			t.Fatalf("the customer's page says %q: %s", k, raw)
+		}
+	}
+	// the card that cheers the level is shown once
+	noErr(t, a.LevelCheered(ctx, cust))
+	if v, err = a.MyLevelAt(ctx, cust, true, clock); err != nil || v.Cheer != 0 {
+		t.Fatalf("cheered: %v %s", err, toJSON(t, v))
+	}
+	// the ladder: thresholds and perks, Lv9 the platform's to confirm
+	ladder, err = a.LevelLadderOf(ctx)
+	noErr(t, err)
+	if !ladder.On || len(ladder.Steps) != 9 || ladder.Steps[1].Min != 50 || ladder.Steps[3].Orders != 3 || !ladder.Steps[8].Confirm ||
+		!ladder.Steps[5].Perks.Frame || ladder.MaxDown != 1 || ladder.HoldDays != 60 {
+		t.Fatalf("the ladder: %s", toJSON(t, ladder))
+	}
+	// DJ38: the badge is theirs to hide
+	noErr(t, a.SetLevelShown(ctx, cust, false))
+	if v, err = a.MyLevelAt(ctx, cust, true, clock); err != nil || v.Shown || v.Level != 2 {
+		t.Fatalf("hidden from others: %v %s", err, toJSON(t, v))
+	}
+
+	// points a year old: 30 the platform gave 365 days and an hour before the review to come.
+	// 59 + 30 = 89 now, and 30 of them are gone by then
+	review := levels.Default().NextReview(clock)
+	_, err = a.DB.Exec(ctx, `INSERT INTO growth_facts (customer_id, kind, ref, at, n, note) VALUES ($1, 'adjust', 'adjust:old', $2, 30, '测试')`,
+		cust, review.AddDate(0, 0, -levels.WindowDays).Add(-time.Hour))
+	noErr(t, err)
+	levelTouch(t, cust)
+	clock = levelClock(3)
+	if !clock.Before(review) {
+		// the run fell on the review's day: the 30 are gone already; put them an hour inside the next window
+		review = levels.Default().NextReview(clock)
+		_, err = a.DB.Exec(ctx, `UPDATE growth_facts SET at = $2 WHERE customer_id = $1 AND ref = 'adjust:old'`, cust,
+			review.AddDate(0, 0, -levels.WindowDays).Add(-time.Hour))
+		noErr(t, err)
+	}
+	levelRunAt(t, clock, cust)
+	leveled(t, "points a year old", cust, 2, 89)
+	if v, err = a.MyLevelAt(ctx, cust, false, clock); err != nil || v.Growth != 89 || v.Expiring != 30 {
+		t.Fatalf("30 are gone by the review: %v %s", err, toJSON(t, v))
+	}
+	if v, err = a.MyLevelAt(ctx, cust, true, clock); err != nil || v.Expiring != 0 {
+		t.Fatalf("the brief page does not read the record: %v %s", err, toJSON(t, v))
+	}
+	_, err = a.DB.Exec(ctx, `DELETE FROM growth_facts WHERE customer_id = $1 AND ref = 'adjust:old'`, cust)
+	noErr(t, err)
+
+	// the platform's own doings are told: points with words for the customer, a freeze, its end
+	u, err = a.AdjustLevel(ctx, admin, cust, app.LevelAdjustIn{Points: 10, Note: "测试"})
+	noErr(t, err)
+	if u.Growth != 69 || msgs(t, cust, "level.adjust") != 0 {
+		t.Fatalf("points without words are not told: %d %d", u.Growth, msgs(t, cust, "level.adjust"))
+	}
+	_, err = a.AdjustLevel(ctx, admin, cust, app.LevelAdjustIn{Points: 10, Note: "测试", Shown: "平台活动奖励"})
+	noErr(t, err)
+	_, err = a.FreezeLevel(ctx, admin, cust, app.LevelFreezeIn{Days: 30, Reason: "观察"})
+	noErr(t, err)
+	v, err = a.MyLevelOf(ctx, cust, true)
+	noErr(t, err)
+	if v.Growth != 79 || !v.Frozen || v.FrozenUntil == nil || v.Keep != nil || msgs(t, cust, "level.adjust") != 1 || msgs(t, cust, "level.frozen") != 1 {
+		t.Fatalf("frozen: %s", toJSON(t, v))
+	}
+	_, err = a.FreezeLevel(ctx, admin, cust, app.LevelFreezeIn{})
+	noErr(t, err)
+	if v, err = a.MyLevelOf(ctx, cust, true); err != nil || v.Frozen || v.Keep == nil || msgs(t, cust, "level.unfrozen") != 1 {
+		t.Fatalf("let go: %v %s", err, toJSON(t, v))
+	}
+
+	// content the platform took down: told once which, never how many points (10 by the defaults)
+	_, err = a.DB.Exec(ctx, `INSERT INTO growth_facts (customer_id, kind, ref, at, title) VALUES ($1, 'removed', 'post:0', $2, '违规的一条')`, cust, time.Now())
+	noErr(t, err)
+	// the platform's decision against a customer alone (50): told without a name for it. 59 − 50 = 9
+	_, err = a.DB.Exec(ctx, `INSERT INTO growth_facts (customer_id, kind, ref, at) VALUES ($1, 'strike', 'strike:1', $2)`, early, time.Now())
+	noErr(t, err)
+	levelTouch(t, early)
+	levelTouch(t, cust)
+	clock = levelClock(4)
+	levelRunAt(t, clock, cust, early)
+	leveled(t, "content taken down", cust, 2, 69)
+	leveled(t, "dealt with by the platform", early, 2, 9)
+	if msgs(t, early, "level.minus_strike") != 1 || msgs(t, early, "level.minus") != 0 {
+		t.Fatalf("dealt with: %d %d", msgs(t, early, "level.minus_strike"), msgs(t, early, "level.minus"))
+	}
+	// content taken down and the decision that came with it are one message, which names the content.
+	// 9 − 10 − 50 is under 0: 0 (DJ21)
+	_, err = a.DB.Exec(ctx, `INSERT INTO growth_facts (customer_id, kind, ref, at, title) VALUES ($1, 'removed', 'post:0', $2, '另一条'),
+		($1, 'strike', 'strike:2', $2, '')`, early, time.Now())
+	noErr(t, err)
+	levelTouch(t, early)
+	levelTouch(t, cust)
+	levelRunAt(t, levelClock(5), cust, early)
+	leveled(t, "taken down and dealt with", early, 2, 0)
+	if msgs(t, early, "level.minus_strike") != 1 || msgs(t, early, "level.minus") != 1 {
+		t.Fatalf("taken down and dealt with: %d %d", msgs(t, early, "level.minus_strike"), msgs(t, early, "level.minus"))
+	}
+	var body, args string
+	noErr(t, a.DB.QueryRow(ctx, `SELECT body, msg_args::text FROM customer_messages WHERE customer_id = $1 AND msg_key = 'level.minus'`, cust).Scan(&body, &args))
+	if msgs(t, cust, "level.minus") != 1 || !strings.Contains(args, "违规的一条") || strings.Contains(args, "10") || strings.Contains(body, "10") {
+		t.Fatalf("told once, which and not how many: %d %s %s", msgs(t, cust, "level.minus"), args, body)
+	}
+
+	// Lv2 now asks for 100: 69 reach less. Told at the next run, with the day of the review that
+	// takes the level: the first one once the 60 days after going up are over
+	levelRules(t, func(r *levels.Rules) { r.Mode, r.Levels[1].Min = "on", 100 })
+	clock = levelClock(6)
+	levelRunAt(t, clock, cust)
+	u = leveled(t, "the rules ask for more", cust, 2, 69)
+	if u.WarnAt == nil || u.HoldUntil == nil || msgs(t, cust, "level.warn") != 1 {
+		t.Fatalf("told that the level is at risk: %s", toJSON(t, u))
+	}
+	hold := u.HoldUntil.In(levels.Manila)
+	down := time.Date(hold.Year(), hold.Month(), 1, levels.Default().Hour, 0, 0, 0, levels.Manila)
+	if down.Before(hold) {
+		down = down.AddDate(0, 1, 0)
+	}
+	noErr(t, a.DB.QueryRow(ctx, `SELECT msg_args->>'day' FROM customer_messages WHERE customer_id = $1 AND msg_key = 'level.warn'`, cust).Scan(&args))
+	v, err = a.MyLevelAt(ctx, cust, true, clock)
+	noErr(t, err)
+	if args != levels.Day(down) || v.Keep == nil || v.Keep.Safe || v.Keep.Gap != 31 || v.Keep.DownAt == nil || !v.Keep.DownAt.Equal(down) ||
+		v.Next.Level != 3 || v.Next.Gap != 131 {
+		t.Fatalf("at risk: the day is %s, by hand %s; %s", args, levels.Day(down), toJSON(t, v))
+	}
+	// that review: down to Lv1, and told
+	levelRunAt(t, down.Add(10*time.Minute), cust)
+	leveled(t, "the review", cust, 1, 69)
+	v, err = a.MyLevelAt(ctx, cust, true, down.Add(time.Hour))
+	noErr(t, err)
+	if v.Level != 1 || v.Next.Level != 2 || v.Next.Gap != 31 || !v.Keep.Safe || msgs(t, cust, "level.down") != 1 || msgs(t, cust, "level.up") != 1 {
+		t.Fatalf("after the review: %s", toJSON(t, v))
+	}
+
+	// 确认刷分 is told with the platform's words, not as a review's "down"
+	levelRules(t, func(r *levels.Rules) { r.Mode = "on" })
+	levelRunAt(t, down.AddDate(0, 0, 2).Add(20*time.Minute), cust)
+	u = leveled(t, "Lv2 at 50 again", cust, 2, 69)
+	_, err = a.ConfirmLevelSpam(ctx, admin, cust, app.LevelSpamIn{Facts: []int64{levelLine(t, u, levels.KOrder).ID, levelLine(t, u, levels.KFirst).ID},
+		Reason: "自买自卖", Shown: "订单经核实不符合规则"})
+	noErr(t, err)
+	leveled(t, "确认刷分", cust, 1, 10)
+	if msgs(t, cust, "level.spam") != 1 || msgs(t, cust, "level.down") != 1 || msgs(t, cust, "level.up") != 2 {
+		t.Fatalf("确认刷分 is told once: %d %d %d", msgs(t, cust, "level.spam"), msgs(t, cust, "level.down"), msgs(t, cust, "level.up"))
+	}
+}
