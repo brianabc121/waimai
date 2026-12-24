@@ -17,6 +17,7 @@
     "@fontsource/noto-sans-myanmar": "^5.2.6",
     "libphonenumber-js": "1.13.19",
     "livekit-client": "^2.25.0",
+    "mediabunny": "1.66.8",
     "myanmar-tools": "1.1.3",
     "polygon-clipping": "^0.15.7",
     "qrcode": "^1.5.4",
