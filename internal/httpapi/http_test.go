@@ -199,10 +199,14 @@ func login(t *testing.T, user string) *client {
 // be asked for a number once a minute (OTP_WAIT), and numbers made from the
 // clock alone met now and then (TestOpenMoneyWrites on CI, 2026-12-23). They
 // start where the clock says, so that a run after another on the same
-// database does not ask for the last run's numbers again.
+// database does not ask for the last run's numbers again. Their last 8
+// digits never start with 0: typed alone, "00080474" reads as the
+// international prefix and 5 digits, and the search by a number's ending
+// answered PHONE_WHOLE where the test waited for nothing found, one run in
+// a hundred (TestReview4985AdminFindsByWholePhone, 2026-12-24).
 func newPhone() string {
 	phoneSeq++
-	return fmt.Sprintf("+6392%08d", (phoneStart+phoneSeq)%1e8)
+	return fmt.Sprintf("+6392%08d", 1e7+(phoneStart+phoneSeq)%9e7)
 }
 
 var phoneStart, phoneSeq = time.Now().UnixNano() / 1e3 % 1e8, int64(0)

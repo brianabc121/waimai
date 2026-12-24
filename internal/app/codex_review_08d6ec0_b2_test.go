@@ -265,11 +265,19 @@ func TestReviewStatementByBrand(t *testing.T) {
 		t.Fatalf("M05 the store's statement: %+v", whole.Settlements)
 	}
 	st := whole.Settlements[0]
-	noErr(t, a.MarkSettlementPaid(ctx, adminActor(t), st.ID, time.Now().Format("2006-01-02"), "BDO-777", uniq("paid")))
+	// the platform transfers it out of the merchant's balance
+	var mid int64
+	noErr(t, a.DB.QueryRow(ctx, `SELECT merchant_id FROM branches WHERE id=$1`, b.branchID).Scan(&mid))
+	_, err = a.WithdrawMerchantBalance(ctx, adminActor(t), mid, app.MBWithdrawInput{Currency: "PHP", Kind: app.MBPayout, Amount: 1100,
+		PaidOn: time.Now().Format("2006-01-02"), TransferRef: "BDO-777"}, uniq("paid"))
+	noErr(t, err)
+	if len(whole.Balances) != 1 || whole.Balances[0].Balance != 1100 {
+		t.Fatalf("M05 the merchant's balance before the transfer: %+v", whole.Balances)
+	}
 	part, err := a.BillSummary(ctx, b.branchID, []int64{b.hcd}, today, today)
 	noErr(t, err)
 	if len(part.Settlements) != 1 || part.Settlements[0].Orders != 1 || part.Settlements[0].Amount != 300 ||
-		!part.Settlements[0].Part || part.Settlements[0].TransferRef != "" || part.Settlements[0].Status != "paid" {
+		!part.Settlements[0].Part || part.Balances != nil || part.Withdrawals != nil {
 		t.Fatalf("M05 好吃党's part: %+v", part.Settlements)
 	}
 	behind, err := a.SettlementOrders(ctx, b.branchID, st.ID, []int64{b.hcd})
@@ -289,8 +297,9 @@ func TestReviewStatementByBrand(t *testing.T) {
 	}
 	whole, err = a.BillSummary(ctx, b.branchID, nil, today, today)
 	noErr(t, err)
-	if whole.Settlements[0].TransferRef != "BDO-777" || whole.Settlements[0].Amount != 1100 {
-		t.Fatalf("M05 the owner's statement: %+v", whole.Settlements[0])
+	if whole.Settlements[0].Amount != 1100 || len(whole.Balances) != 1 || whole.Balances[0].Balance != 0 || len(whole.Withdrawals) != 1 ||
+		whole.Withdrawals[0].TransferRef != "BDO-777" {
+		t.Fatalf("M05 the owner's statement and the transfer: %+v, %+v", whole.Settlements[0], whole.Withdrawals)
 	}
 }
 

@@ -249,7 +249,9 @@ func TestGroupRunOrders(t *testing.T) {
 	if errs[0] != nil {
 		who, other = bob, ann
 	}
-	o2 := r.place(t, run, other, runLine(r.rice, 1))
+	riceNote := runLine(r.rice, 1)
+	riceNote.Note = "不要葱"
+	o2 := r.place(t, run, other, riceNote)
 	tok := r.token
 	_, err = r.runQuote(t, run, who, nil, runLine(r.rice, 1))
 	wantCode(t, err, "RUN_ORDERED")
@@ -294,6 +296,10 @@ func TestGroupRunOrders(t *testing.T) {
 	if len(rows) != 2 || rows[0].RunNo != 1 || rows[1].RunNo != 2 || rows[0].Unit != "" || rows[1].Unit != "18F 前台找 Ann" ||
 		len(rows[1].Goods) != 1 || rows[1].Goods[0].Name != "卤肉饭" || rows[1].Goods[0].Qty != 1 {
 		t.Fatalf("the store's list: %s", toJSON(t, rows))
+	}
+	// the kitchen's sum lists the note after (SJ25); the label prints the order number's last 3 (SJ26)
+	if rows[1].Goods[0].Note != "不要葱" || rows[0].Goods[0].Note != "" || rows[1].OrderNo != so.OrderNo || len(so.OrderNo) != 20 {
+		t.Fatalf("the store's list, its notes and numbers: %s (order %s)", toJSON(t, rows), so.OrderNo)
 	}
 	pub, err := a.GroupRunByCode(ctx, run.Code, 0)
 	noErr(t, err)

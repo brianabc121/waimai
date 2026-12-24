@@ -31,7 +31,8 @@ func feeWordsOf(c *gin.Context) feeWords {
 	return feeWords{w: w,
 		kind: map[string]string{"fee_charge": w("订单服务费", "Order fee"), "fee_return": w("退款退回", "Given back on a refund"),
 			"fee_pay": w("付款", "Payment"), "fee_pay_revoke": w("付款被平台撤销", "Payment taken back by the platform"),
-			"fee_offset": w("平台券月结款抵扣", "Set against a coupon statement"), "fee_waive": w("平台减免", "Taken off by the platform"),
+			"fee_offset":        w("商家余额充值", "Paid in out of the merchant's balance"),
+			"fee_offset_revoke": w("商家余额充值被平台撤销", "Payment out of the balance taken back by the platform"), "fee_waive": w("平台减免", "Taken off by the platform"),
 			"fee_adjust": w("平台更正", "Corrected by the platform"), "fee_refund": w("预存退回", "Paid-ahead money paid back")},
 		source: map[string]string{"mall": w("商城单", "Mall order"), "web": w("店铺链接单", "Store-link order"), "dine_in": w("堂食", "Dine-in"),
 			"staff": w("店员下的单", "Entered by staff"), "walk_in": w("直接到店的服务单", "Walk-in service order"),
@@ -115,7 +116,7 @@ func sendFeeStatements(c *gin.Context, sts []app.FeeStatement) {
 	w := fw.w
 	sources := []string{"mall", "web", "dine_in", "staff", "walk_in", "platform"}
 	head := []any{w("月份", "Month"), w("货币", "Currency"), w("月初欠", "Owed at the start"), w("本月记的", "Charged"),
-		w("退款退回", "Given back"), w("付款", "Paid"), w("平台券月结款抵扣", "Set against coupon statements"), w("平台减免", "Taken off"),
+		w("退款退回", "Given back"), w("付款", "Paid"), w("商家余额充值", "Paid in out of the balance"), w("平台减免", "Taken off"),
 		w("平台更正", "Corrected"), w("月底欠", "Owed at the end"), w("说明", "Note")}
 	for _, s := range sources {
 		head = append(head, fw.source[s]+w(" 单数", ": orders"), fw.source[s]+w(" 服务费", ": fees"))

@@ -929,8 +929,8 @@ func TestLevelCustomerSide(t *testing.T) {
 		t.Fatalf("told once that they went up: %d", msgs(t, cust, "level.up"))
 	}
 	// their one order counts toward the levels that ask for orders; what makes them grow is named
-	// by its kind and no more (the meetups' are off until their sign-in is there)
-	if v.Orders != 1 || v.Reviews != 0 || !slices.Equal(v.Ways, []string{levels.Spend, levels.Review, levels.Group, levels.Plaza}) {
+	// by its kind and no more
+	if v.Orders != 1 || v.Reviews != 0 || !slices.Equal(v.Ways, []string{levels.Spend, levels.Review, levels.Meetup, levels.Group, levels.Plaza}) {
 		t.Fatalf("their orders and the ways to grow: %s", toJSON(t, v))
 	}
 	// the "我的" page has the level with the profile

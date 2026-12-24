@@ -74,8 +74,6 @@ export const LV_ACTS: Record<string, string[]> = {
 }
 // acts with a number of their own a day
 export const LV_DAY_MAX = 'post likes comment'.split(' ')
-// acts nothing writes a fact for yet (§22.1)
-export const LV_LATER = 'meetup_host meetup_join meetup_noshow post_hot'.split(' ')
 export const LV_MIN_LEVELS = 3, LV_MAX_LEVELS = 12
 export const LV_COUPON_DAYS = 30
 // the amounts the plan suggests for the Philippines (§8.2), [level, off, over] in pesos
@@ -259,17 +257,16 @@ extend({
   'ad.lv.a.review_long': ['写到 100 字以上', 'Of 100 characters'], 'ad.lv.ah.review_long': ['再加', 'On top'],
   'ad.lv.a.meetup_host': ['发起的活动成行', 'A meetup of theirs took place'], 'ad.lv.ah.meetup_host': ['到场签到的人够数才算', 'With enough people signed in'],
   'ad.lv.a.meetup_join': ['参加别人的活动并签到', 'Went to a meetup, signed in'], 'ad.lv.ah.meetup_join': ['到场签到才算', 'Once signed in there'],
-  'ad.lv.a.meetup_noshow': ['报名了没去', 'Did not come'], 'ad.lv.ah.meetup_noshow': ['被发起人标“没来”', 'Marked by the host'],
+  'ad.lv.a.meetup_noshow': ['报名了没去', 'Did not come'], 'ad.lv.ah.meetup_noshow': ['被发起人标“没来”；平台撤销的不扣', 'Marked by the host; not one the platform lifted'],
   'ad.lv.a.gorder_host': ['发起的拼单完成', 'A group order of theirs completed'], 'ad.lv.ah.gorder_host': ['别人下单的人数够才算；同一家店一天算一次', 'With enough others in it; a store once a day'],
   'ad.lv.a.gorder_join': ['参加别人的拼单', 'Ordered in a group order'], 'ad.lv.ah.gorder_join': ['拼的那一单完成才算', 'Once that order is completed'],
   'ad.lv.a.post': ['发动态', 'A post'], 'ad.lv.ah.post': ['审核后出现在广场才算', 'Once it is out in the plaza'],
   'ad.lv.a.post_order': ['晒单', 'A post with their order'], 'ad.lv.ah.post_order': ['动态挂着自己完成的订单，再加', 'On top, for a post that shows an order of theirs'],
   'ad.lv.a.likes': ['动态收到赞', 'Likes'], 'ad.lv.ah.likes': ['每多少个人点赞算一次，见下面', 'For every so many people, below'],
   'ad.lv.a.comment': ['评论别人的动态', 'A comment on another\'s post'], 'ad.lv.ah.comment': ['显示出来才算；自己的动态下面不算', 'Once it shows; not under their own posts'],
-  'ad.lv.a.post_hot': ['动态上热门', 'A post got hot'], 'ad.lv.ah.post_hot': ['一条只给一次', 'Once a post'],
+  'ad.lv.a.post_hot': ['动态上热门', 'A post got hot'], 'ad.lv.ah.post_hot': ['热度过了第一档，一条只给一次', 'Its heat passed the first tier; once a post'],
   'ad.lv.a.removed': ['内容被平台以违规删除', 'Taken down by the platform'], 'ad.lv.ah.removed': ['这条得的分作废，再扣', 'Its points are gone, and this more'],
   'ad.lv.a.strike': ['被平台处理一次', 'Dealt with by the platform'], 'ad.lv.ah.strike': ['删除或禁言，社区变“受限”', 'Removed or muted: "limited" in the community'],
-  'ad.lv.later': ['还没接上', 'Not yet'], 'ad.lv.later_hint': ['这一项现在还不会产生记录（等活动签到、热度档位上线），先设好分值。', 'Nothing is noted for this yet (it waits for the meetups\' sign-in, the heat\'s tiers): set its points for then.'],
   'ad.lv.pts': ['分', 'pts'], 'ad.lv.minus_pts': ['扣', 'Takes'], 'ad.lv.day_max': ['每天最多算', 'A day at most'], 'ad.lv.day_max_posts': ['条', 'of them'], 'ad.lv.day_max_pts': ['分', 'pts'],
   'ad.lv.day_cap': ['这一类每天最多', 'The class, a day at most'], 'ad.lv.cap': ['这一类 12 个月最多', 'The class, in 12 months at most'], 'ad.lv.cap0': ['0 = 不封顶', '0: no limit'],
   'ad.lv.per': ['多少钱算 1 分', 'Money for 1 point'], 'ad.lv.per_hint': ['按订单的币种；没列的币种每单只得“完成一单”的分', 'By the order\'s currency; one not listed gets the order\'s own points only'],
@@ -339,6 +336,8 @@ extend({
   'ad.lv.v.refunded': ['整单退款，不算', 'Refunded in full'], 'ad.lv.v.own_store': ['自己店的单，不算', 'Their own store'], 'ad.lv.v.deleted': ['自己删除了', 'Deleted by them'],
   'ad.lv.v.removed': ['被平台删除', 'Taken down'], 'ad.lv.v.gone': ['已经不在了', 'No longer there'], 'ad.lv.v.restored': ['申诉成功，已恢复', 'Put back on appeal'],
   'ad.lv.v.appeal': ['申诉成功，撤销', 'Undone on appeal'], 'ad.lv.v.struck': ['确认刷分，扣掉', 'Gamed: taken out'],
+  'ad.lv.v.repeat': ['一周里同一批人又办的，只算第一次', 'The same people again within a week: only the first counts'],
+  'ad.lv.v.gamed': ['平台认定刷热度，不算', 'The heat was found made up'],
   'ad.lv.shown': ['给顾客看的：{s}', 'For the customer: {s}'],
   // the dialogs
   'ad.lv.d_adjust': ['手动加减分', 'Add or take points'], 'ad.lv.d_points': ['加多少分（要扣就写负数）', 'Points (a minus to take away)'],

@@ -1,7 +1,8 @@
 <script setup lang="ts">
 // The store's bill (docs/COUPON_DESIGN.md §8): every delivery, pickup and
 // service order of a period with what each discount took off, and a summary
-// with the sums per kind of discount and the platform's coupon statements.
+// with the sums per kind of discount, the platform's coupon statements and
+// the merchant's balance they go into (docs/PLATFORM_FEE_DESIGN.md §13.6).
 import '../stored'
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
@@ -32,6 +33,9 @@ const list = ref<BillList | null>(null)
 const sum = ref<BillSummary | null>(null)
 const error = ref(''), open = ref<number | null>(null)
 const settleOrders = ref<Record<number, BillOrder[]>>({})
+// the merchant's balance with the platform, per currency: nothing in it yet reads as 0 of the store's money
+const balanceRows = computed(() => sum.value?.balances?.length ? sum.value.balances
+  : [{ merchant_id: 0, currency: sum.value?.currency ?? '', balance: 0, coupon_in: 0, paid_out: 0, to_fee: 0 }])
 
 function choose(p: Preset) {
   const d = today.value
@@ -207,17 +211,34 @@ async function showSettlement(id: number) {
           <p class="small" style="margin:0">{{ t('bl.rep_line', { issued: sum.repurchase.issued, used: sum.repurchase.used, rate, sales: money(sum.repurchase.sales, cur) }) }}</p>
         </div>
         <div class="ox-panel stack">
-          <h2>{{ t('bl.settle') }}</h2>
+          <!-- what the platform owes the merchant for its coupons: its own book, never set against the platform fees by itself -->
+          <template v-if="sum.balances">
+            <h2>{{ t('mbal.title') }}</h2>
+            <p class="muted small" style="margin:0">{{ t('mbal.hint') }}</p>
+            <div v-for="b in balanceRows" :key="b.currency" class="settle" data-testid="bill-balance" :data-currency="b.currency">
+              <div class="row between wrap" style="gap:6px"><span>{{ t('mbal.balance') }}</span><b class="mb-now" data-testid="bill-balance-now">{{ money(b.balance, b.currency) }}</b></div>
+              <div class="small muted" data-testid="bill-balance-sums">{{ t('mbal.sums', { c: money(b.coupon_in, b.currency), p: money(b.paid_out, b.currency), f: money(b.to_fee, b.currency) }) }}</div>
+            </div>
+            <div v-for="w in sum.withdrawals ?? []" :key="w.id" class="settle" data-testid="bill-withdrawal" :data-kind="w.kind" :data-status="w.status">
+              <div class="row between wrap" style="gap:6px">
+                <div>{{ dayOf(w.created_at, tz) }} · {{ t('mbal.k.' + w.kind) }} · <b :class="{ struck: w.status === 'revoked' }">{{ money(w.amount, w.currency) }}</b></div>
+                <span v-if="w.status === 'revoked'" class="tag ox-pill">{{ t('mbal.revoked') }}</span>
+                <span v-else-if="w.carried" class="tag ox-pill">{{ t('mbal.carried') }}</span>
+              </div>
+              <div v-if="w.kind === 'payout' && w.paid_on" class="small muted">{{ t('mbal.ref', { d: w.paid_on, ref: w.transfer_ref ?? '' }) }}</div>
+              <div v-if="w.note" class="small muted">{{ t('mbal.note', { v: w.note }) }}</div>
+              <div v-if="w.status === 'revoked' && w.revoke_note" class="small muted">{{ t('mbal.revoked_why', { v: w.revoke_note }) }}</div>
+            </div>
+          </template>
+          <h2 :style="sum.balances ? 'margin-top:10px' : ''">{{ t('bl.settle') }}</h2>
           <p class="muted small" style="margin:0">{{ t('bl.settle_hint') }}</p>
           <div v-if="!sum.settlements.length" class="muted small">{{ t('bl.settle_none') }}</div>
           <div v-for="s in sum.settlements" :key="s.id" class="settle" data-testid="bill-settlement">
             <div class="row between wrap" style="gap:6px">
               <div><b>{{ s.month }}</b> · {{ s.orders }} · <b>{{ money(s.amount, s.currency) }}</b></div>
-              <span class="tag ox-pill" :class="{ ok: s.status === 'paid' }">{{ t('bl.s.' + s.status) }}</span>
+              <span class="tag ox-pill" :class="{ ok: !!s.booked_at }" data-testid="bill-settlement-state">{{ t(s.booked_at ? 'mbal.booked' : 'mbal.booking') }}</span>
             </div>
             <div v-if="s.part" class="small muted" data-testid="bill-settlement-part">{{ t('bl.settle_part') }}</div>
-            <div v-else-if="s.fee_offset" class="small" data-testid="bill-settlement-offset">{{ t('fw.bl.offset', { v: money(s.fee_offset, s.currency), p: money(s.transfer ?? 0, s.currency) }) }}</div>
-            <div v-if="s.status === 'paid'" class="small muted">{{ s.transfer_ref ? t('bl.paid_on', { d: s.paid_on ?? '', ref: s.transfer_ref }) : t('bl.paid_day', { d: s.paid_on ?? '' }) }}</div>
             <div class="row" style="gap:6px">
               <button class="btn small" @click="showSettlement(s.id)">{{ t('bl.view_orders') }}</button>
               <router-link class="btn small" to="/merchant/support">{{ t('bl.ask') }}</router-link>
@@ -251,6 +272,8 @@ async function showSettlement(id: number) {
 .bill td, .bill th { white-space: nowrap; }
 .bill tr.has { cursor: pointer; } .bill tr.off td { color: var(--muted); } .bill tr.opened td { background: #fff8f1; }
 .neg { color: #b8392a; } .plat { color: #6d28d9; }
+.mb-now { font-size: 18px; font-variant-numeric: tabular-nums; }
+.struck { text-decoration: line-through; color: var(--muted); }
 .chev { margin-inline-start: 6px; color: var(--muted); }
 .detail td { background: #fffaf2; padding: 6px 12px 10px; }
 .dline { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 3px 0; }

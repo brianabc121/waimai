@@ -98,7 +98,7 @@ func TestBills(t *testing.T) {
 	if n != 0 {
 		t.Fatalf("made %d statements twice", n)
 	}
-	all, err := a.ListSettlements(ctx, "pending")
+	all, err := a.ListSettlements(ctx)
 	noErr(t, err)
 	var st *app.Settlement
 	for i := range all {
@@ -117,17 +117,40 @@ func TestBills(t *testing.T) {
 	other := newStore(t, false)
 	_, err = a.SettlementOrders(ctx, other.branchID, st.ID, nil)
 	wantCode(t, err, "NOT_FOUND")
-	wantCode(t, a.MarkSettlementPaid(ctx, admin, st.ID, "2026-12-05", "", ""), "VALIDATION")
+	// the statement is in the merchant's balance; the platform's transfer is
+	// taken out of there, once per key
+	if st.BookedAt == nil {
+		t.Fatalf("the statement is not in the merchant's balance: %+v", st)
+	}
+	var mid int64
+	noErr(t, a.DB.QueryRow(ctx, `SELECT merchant_id FROM branches WHERE id=$1`, s.branchID).Scan(&mid))
+	pay := func(day, ref, key string) (*app.MerchantWithdrawal, error) {
+		return a.WithdrawMerchantBalance(ctx, admin, mid, app.MBWithdrawInput{Currency: "PHP", Kind: app.MBPayout, Amount: 500,
+			PaidOn: day, TransferRef: ref}, key)
+	}
+	_, err = pay("2026-12-05", "", uniq("paid"))
+	wantCode(t, err, "VALIDATION")
+	_, err = pay("2026-12-05", "BDO-123", "")
+	wantCode(t, err, "VALIDATION")
 	key := uniq("paid")
-	noErr(t, a.MarkSettlementPaid(ctx, admin, st.ID, "2026-12-05", "BDO-123", key))
-	// a double click or a lost answer sends the same key again: done, not "already paid" (J24)
-	noErr(t, a.MarkSettlementPaid(ctx, admin, st.ID, "2026-12-05", "BDO-123", key))
-	wantCode(t, a.MarkSettlementPaid(ctx, admin, st.ID, "2026-12-06", "BDO-123", key), "IDEMPOTENCY_CONFLICT")
-	wantCode(t, a.MarkSettlementPaid(ctx, admin, st.ID, "2026-12-05", "BDO-123", ""), "INVALID_STATE")
+	w, err := pay("2026-12-05", "BDO-123", key)
+	noErr(t, err)
+	// a double click or a lost answer sends the same key again: done, not "nothing left" (J24)
+	again, err := pay("2026-12-05", "BDO-123", key)
+	noErr(t, err)
+	if again.ID != w.ID {
+		t.Fatalf("the same key wrote another transfer: %d, %d", w.ID, again.ID)
+	}
+	_, err = pay("2026-12-06", "BDO-123", key)
+	wantCode(t, err, "IDEMPOTENCY_CONFLICT")
+	_, err = pay("2026-12-05", "BDO-123", uniq("paid"))
+	wantCode(t, err, "MB_SHORT")
 	sum, err = a.BillSummary(ctx, s.branchID, nil, today, today)
 	noErr(t, err)
-	if len(sum.Settlements) != 1 || sum.Settlements[0].Status != "paid" || *sum.Settlements[0].PaidOn != "2026-12-05" {
-		t.Fatalf("store sees: %+v", sum.Settlements)
+	if len(sum.Settlements) != 1 || sum.Settlements[0].BookedAt == nil || len(sum.Balances) != 1 || sum.Balances[0].Balance != 0 ||
+		sum.Balances[0].CouponIn != 500 || sum.Balances[0].PaidOut != 500 || len(sum.Withdrawals) != 1 ||
+		*sum.Withdrawals[0].PaidOn != "2026-12-05" || sum.Withdrawals[0].TransferRef != "BDO-123" {
+		t.Fatalf("store sees: %+v, %+v, %+v", sum.Settlements, sum.Balances, sum.Withdrawals)
 	}
 
 	sb, err := a.StoreBills(ctx, today, today)

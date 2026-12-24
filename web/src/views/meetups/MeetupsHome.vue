@@ -5,13 +5,16 @@
 // today, tomorrow, this weekend, free, a kind, who hosts, still open; 往期
 // for those over. "发起活动" at the corner (on a computer in the first row).
 // A country that turned meetups off has no channel; one where only stores
-// start them shows them without the button.
+// start them shows them without the button. The map (HZ29): 地图 at the
+// corner on a phone, beside the list on a computer, when the platform has a
+// map key. /events/ph/makati is a city's channel (HZ68).
 import { computed, onMounted, reactive, ref, watch } from 'vue'
-import { useRouter } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { loadCustomer, loginRoute } from '../../customer'
 import { intlTag, t } from '../../i18n'
 import { mall, mallCountry, regionName, shortPlace, start } from '../../mall'
-import { MEETUP_CATS, MEETUP_DAYS, MEETUP_SORTS, catName, meetupError, meetupList, type MeetupCard } from '../../meetups'
+import { mapsKey } from '../../maps'
+import { MEETUP_CATS, MEETUP_DAYS, MEETUP_SORTS, catName, eventsCityPath, meetupError, meetupList, type MeetupAsk, type MeetupCard } from '../../meetups'
 import { byDay, dateOf, weekdayOf } from '../../meetupWhen'
 import { channelCity, type PlazaCity } from '../../plaza'
 import { wide } from '../../wide'
@@ -20,8 +23,10 @@ import PlazaCities from '../plaza/PlazaCities.vue'
 import PlazaFrame from '../plaza/PlazaFrame.vue'
 import PzPick from '../plaza/PzPick.vue'
 import MeetupItem from './MeetupItem.vue'
+import MeetupMap from './MeetupMap.vue'
 
-const router = useRouter()
+const props = defineProps<{ cc?: string; city?: string }>()
+const router = useRouter(), route = useRoute()
 const WHO = ['', 'store', 'people'] as const
 const ask = reactive({ sort: 'soon' as string, day: '' as string, cat: '', free: false, who: '' as string, open: false, past: false, q: '' })
 const typed = ref('')
@@ -29,6 +34,10 @@ const list = ref<MeetupCard[] | null>(null)
 const more = ref(false), busy = ref(false), error = ref(''), mode = ref<'open' | 'stores' | 'off'>('open')
 const showLoc = ref(false), showFilter = ref(false)
 const { list: cityList, city, choosing, init: initCity, pick } = channelCity()
+// the map: its key ('' for none), shown (always on a computer), its pins, the one the list points at
+const key = ref(''), showMap = ref(false), pins = ref<MeetupCard[]>([]), hot = ref(0)
+const mapOn = computed(() => !!key.value && (wide.value || showMap.value))
+const mapCenter = computed<[number, number] | null>(() => city.value?.center ?? (spot.value ? [spot.value.lat, spot.value.lng] : null))
 
 const spot = computed(() => {
   const l = mall.loc
@@ -39,23 +48,35 @@ const filters = computed(() => (ask.cat ? 1 : 0) + (ask.who ? 1 : 0) + (ask.open
 const narrowed = computed(() => !!(ask.day || ask.q || ask.free || filters.value))
 const groups = computed(() => ask.past || ask.sort !== 'soon' ? null : byDay(list.value ?? []))
 
+const asked = (): MeetupAsk => ({
+  lat: spot.value?.lat, lng: spot.value?.lng, plaza: city.value?.id, sort: ask.sort, day: ask.day, cat: ask.cat, free: ask.free,
+  who: ask.who, open: ask.open, past: ask.past, q: ask.q, country: city.value ? undefined : mallCountry() || undefined,
+})
 let seq = 0
 async function load(reset = true) {
   const n = ++seq
   busy.value = true; error.value = ''
   try {
-    const p = await meetupList({
-      lat: spot.value?.lat, lng: spot.value?.lng, plaza: city.value?.id, sort: ask.sort, day: ask.day, cat: ask.cat, free: ask.free,
-      who: ask.who, open: ask.open, past: ask.past, q: ask.q, offset: reset ? 0 : list.value?.length ?? 0,
-      country: city.value ? undefined : mallCountry() || undefined,
-    })
+    const p = await meetupList({ ...asked(), offset: reset ? 0 : list.value?.length ?? 0 })
     if (n !== seq) return
     list.value = reset ? p.meetups : [...(list.value ?? []), ...p.meetups]
     more.value = p.more; mode.value = p.mode
   } catch (e) { if (n === seq) error.value = meetupError(e) }
   if (n === seq) busy.value = false
+  if (reset) void loadPins()
+}
+// the map's own list: the first 150 the same ask gives, read while it shows
+let pinSeq = 0
+async function loadPins() {
+  if (!mapOn.value) return
+  const n = ++pinSeq
+  try {
+    const p = await meetupList({ ...asked(), map: true })
+    if (n === pinSeq) pins.value = p.meetups
+  } catch { /* the list says what went wrong */ }
 }
 watch(() => [spot.value?.lat, spot.value?.lng, city.value?.id, ask.sort, ask.day, ask.cat, ask.free, ask.who, ask.open, ask.past, ask.q].join('|'), () => void load())
+watch(mapOn, on => { if (on) void loadPins() })
 
 // a day's heading: "明天 12月24日 周四", "周五 12月25日"
 function dayName(g: { d: number; first: MeetupCard }): [string, string] {
@@ -67,11 +88,28 @@ function dayName(g: { d: number; first: MeetupCard }): [string, string] {
 }
 function search() { ask.q = typed.value.trim() }
 function resetFilter() { Object.assign(ask, { cat: '', who: '', open: false }) }
-function pickCity(c: PlazaCity) { pick(c) }
+// a city's address keeps the city chosen: another one leads to its own
+function pickCity(c: PlazaCity) {
+  pick(c)
+  if (props.cc && c.slug) void router.replace({ path: eventsCityPath(c), query: route.query })
+}
+// the city the address names, when customers see it
+function named(): PlazaCity | null {
+  const l = cityList.value
+  if (!l || !props.cc || !props.city) return null
+  return l.countries.flatMap(c => c.cities).find(x => x.open && x.country.toLowerCase() === props.cc && x.slug === props.city) ?? null
+}
+watch(() => [props.cc, props.city].join('/'), () => { const c = named(); if (c && c.id !== city.value?.id) pick(c) })
 // the session is read first, as "发闲置" does
 async function create() { void router.push((await loadCustomer()) ? '/events/new' : loginRoute('/events/new')) }
 
-onMounted(async () => { void start(); if (!(await initCity())) void load() })
+onMounted(async () => {
+  void start()
+  void mapsKey().then(k => { key.value = k })
+  const c = await initCity(), at = named()
+  if (at && at.id !== c?.id) pick(at)
+  else if (!c) void load()
+})
 </script>
 
 <template>
@@ -115,6 +153,10 @@ onMounted(async () => { void start(); if (!(await initCity())) void load() })
         <button type="button" role="tab" :aria-selected="ask.past" :class="{ on: ask.past }" data-sort="past" data-testid="meetups-past" @click="ask.past = true">{{ t('hz.past') }}</button>
       </div>
       <div class="pz-end">
+        <button v-if="key" type="button" class="pz-filter" :class="{ on: showMap }" :aria-pressed="showMap" data-testid="meetups-map-toggle" @click="showMap = !showMap">
+          <svg v-if="!showMap" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="m3.5 6.5 5-2 7 2.5 5-2v13l-5 2-7-2.5-5 2z" /><path d="M8.5 4.5v13M15.5 7v13" /></svg>
+          <svg v-else viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01" /></svg>
+          {{ showMap ? t('hz.to_list') : t('hz.to_map') }}</button>
         <button type="button" class="pz-filter" :class="{ on: filters }" data-testid="meetups-filter" @click="showFilter = true">{{ t('jb.filter') }}<template v-if="filters"> {{ filters }}</template>
           <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 8h9M19 8h1M4 16h1M11 16h9" /><circle cx="16" cy="8" r="2.4" /><circle cx="8" cy="16" r="2.4" /></svg></button>
       </div>
@@ -129,17 +171,22 @@ onMounted(async () => { void start(); if (!(await initCity())) void load() })
     <div v-else-if="!list" class="muted">{{ t('loading') }}</div>
     <template v-else>
       <p v-if="mode === 'stores'" class="pz-note">{{ t('hz.stores_only') }}</p>
-      <div class="ml" :class="{ dim: busy }" data-testid="meetups-list">
-        <template v-if="groups">
-          <section v-for="g in groups" :key="g.day" class="day" :data-day="g.day">
-            <h3><b>{{ dayName(g)[0] }}</b><small>{{ dayName(g)[1] }}</small></h3>
-            <div class="grid"><MeetupItem v-for="m in g.items" :key="m.id" :m="m" /></div>
-          </section>
-        </template>
-        <div v-else class="grid"><MeetupItem v-for="m in list" :key="m.id" :m="m" /></div>
+      <div class="mh" :class="{ split: mapOn && wide, maponly: mapOn && !wide }">
+        <div v-show="!(mapOn && !wide)" class="mh-list">
+          <div class="ml" :class="{ dim: busy }" data-testid="meetups-list">
+            <template v-if="groups">
+              <section v-for="g in groups" :key="g.day" class="day" :data-day="g.day">
+                <h3><b>{{ dayName(g)[0] }}</b><small>{{ dayName(g)[1] }}</small></h3>
+                <div class="grid"><MeetupItem v-for="m in g.items" :key="m.id" :m="m" @mouseenter="hot = m.id" @mouseleave="hot = 0" /></div>
+              </section>
+            </template>
+            <div v-else class="grid"><MeetupItem v-for="m in list" :key="m.id" :m="m" @mouseenter="hot = m.id" @mouseleave="hot = 0" /></div>
+          </div>
+          <div v-if="!list.length" class="card empty" data-testid="meetups-none">{{ ask.past ? t('hz.none_past') : narrowed ? t('hz.none_filtered') : t('hz.none') }}</div>
+          <button v-if="more" type="button" class="btn block" :disabled="busy" data-testid="meetups-more" @click="load(false)">{{ t('hz.more') }}</button>
+        </div>
+        <div v-if="mapOn" class="mh-map"><MeetupMap :maps-key="key" :list="pins" :center="mapCenter" :hot="hot" /></div>
       </div>
-      <div v-if="!list.length" class="card empty" data-testid="meetups-none">{{ ask.past ? t('hz.none_past') : narrowed ? t('hz.none_filtered') : t('hz.none') }}</div>
-      <button v-if="more" type="button" class="btn block" :disabled="busy" data-testid="meetups-more" @click="load(false)">{{ t('hz.more') }}</button>
     </template>
 
     <template v-if="mode === 'open'" #act>
@@ -172,12 +219,18 @@ onMounted(async () => { void start(); if (!(await initCity())) void load() })
 
 <style scoped>
 .dim { opacity: .6; }
+.mh-list { display: grid; gap: 10px; align-content: start; min-width: 0; }
+.maponly .mh-map { height: max(360px, calc(100dvh - var(--tabbar-h, 56px) - 250px)); }
+/* a computer: the list, and the map beside it all the way down (HZ29) */
+.split { display: grid; grid-template-columns: minmax(0, 1fr) minmax(320px, 42%); gap: 16px; align-items: start; }
+.split .mh-map { position: sticky; top: 12px; height: calc(100vh - 220px); min-height: 420px; }
+.split .grid { grid-template-columns: minmax(0, 1fr); }
 .ml { display: grid; gap: 6px; }
 .day h3 { display: flex; align-items: baseline; gap: 8px; margin: 10px 2px 8px; font-size: 15px; }
 .day h3 small { font-size: 12.5px; color: var(--muted); font-weight: 400; }
 .grid { display: grid; gap: 10px; grid-template-columns: minmax(0, 1fr); }
 @media (min-width: 768px) { .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-@media (min-width: 1280px) { .grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@media (min-width: 1280px) { .grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } .split .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 .empty { text-align: center; color: var(--muted); padding: 28px 12px; }
 .mfilt { z-index: 80; }
 .mfilt h4 { margin: 12px 0 6px; font-size: 14px; }

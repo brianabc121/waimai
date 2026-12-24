@@ -27,9 +27,9 @@ export interface GroupRunIn {
   items: RunItemIn[]; note: string; on_page: boolean; wait_minutes: number; pay: 'any' | 'first'
 }
 export interface PayClaim { id: number; channel_id: number; method: string; amount: number; ref: string; file_id: number; status: 'submitted' | 'confirmed' | 'refused'; created_at: string; decided_at?: string }
-export interface RunGood { name: string; opts?: string; qty: number }
+export interface RunGood { name: string; opts?: string; qty: number; note?: string }
 export interface RunOrder {
-  order_id: number; public_no: string; run_no: number; name: string; status: string; total: number; unit: string
+  order_id: number; public_no: string; order_no: string; run_no: number; name: string; status: string; total: number; unit: string
   due: number; paid: boolean; claim?: PayClaim; goods: RunGood[]
 }
 export interface PayCode { channel_id: number; name: string; names?: Record<string, string>; icon_url?: string; file_id: number; holder: string; account: string; updated_at?: string }
@@ -80,6 +80,29 @@ export function runState(r: GroupRun): { text: string; tone: '' | 'ok' | 'warn' 
   return { text: t('gr.st.' + r.status), tone: r.status === 'cancelled' ? 'bad' : r.status === 'closed' ? 'ok' : '' }
 }
 export const liveOrder = (o: RunOrder) => o.status === 'pending' || o.status === 'accepted'
+
+// What the kitchen makes in all, of the orders still on (SJ25): by goods
+// and what was chosen of them, most first; the flavours and notes written
+// for them after, each with how many ("少糖 ×2 · 不要葱 ×1").
+export interface PrepRow { name: string; opts: string; qty: number; notes: string }
+export function runPrep(orders: RunOrder[]): PrepRow[] {
+  const sum = new Map<string, { name: string; opts: string; qty: number; notes: Map<string, number> }>()
+  for (const o of orders) if (liveOrder(o)) for (const g of o.goods) {
+    const k = g.name + '\u0000' + (g.opts ?? '')
+    const x = sum.get(k) ?? { name: g.name, opts: g.opts ?? '', qty: 0, notes: new Map<string, number>() }
+    x.qty += g.qty
+    if (g.note) x.notes.set(g.note, (x.notes.get(g.note) ?? 0) + g.qty)
+    sum.set(k, x)
+  }
+  return [...sum.values()].sort((a, b) => b.qty - a.qty || a.name.localeCompare(b.name))
+    .map(x => ({ name: x.name, opts: x.opts, qty: x.qty, notes: [...x.notes].map(([n, q]) => `${n} ×${q}`).join(' · ') }))
+}
+// "07": a run's number as it is called out and printed
+export const runNoText = (n: number) => String(n).padStart(2, '0')
+// the bag's name (SJ26): the first letter and two stars, "王**"
+export const bagName = (name: string) => name ? [...name.trim()][0] + '**' : ''
+// the page that prints the run's list to make, or its bags' labels
+export const runPrintPath = (bid: number, id: number, what: 'prep' | 'labels') => `/run-print/${id}?b=${bid}&what=${what}`
 
 // runError says what the server refused, in the page's words.
 export function runError(e: unknown): string {
@@ -139,7 +162,11 @@ extend({
   'gr.list_foot': ['取消了的号不补、不重排', 'Numbers of cancelled orders are not reused'],
   'gr.prep_h': ['到现在 {n} 单', '{n} orders so far'],
   'gr.prep_none': ['还没有要做的', 'Nothing to make yet'],
-  'gr.prep_note': ['袋子标签和打印在出餐那一批做。', 'Bag labels and printing come with the kitchen batch.'],
+  'gr.print.prep': ['打印备餐单', 'Print the list to make'], 'gr.print.labels': ['打印袋子标签', 'Print the bag labels'],
+  'gr.print.labels_h': ['每单一张，贴在袋子上；骑手照着取餐号核对', 'One for each order, on its bag; the rider checks the numbers'],
+  'gr.pr.prep_h': ['备餐单', 'To make'], 'gr.pr.orders': ['{n} 单', '{n} orders'], 'gr.pr.closes': ['{at} 截单', 'closes {at}'],
+  'gr.pr.nos': ['取餐号：{list}', 'Numbers: {list}'], 'gr.pr.tag': ['拼单', 'Group order'],
+  'gr.pr.paid': ['已付清', 'Paid'], 'gr.pr.take': ['到了收 {s}', 'Take {s}'], 'gr.pr.go': ['打印', 'Print'],
   'gr.tip': ['截单前这些单不进“待接单”、不响铃。{t} 截单：{rule}', 'Until it closes these orders stay out of "new orders" and do not ring. At {t}: {rule}'],
   'gr.items_left': ['{name} 还剩 {n} 份', '{name}: {n} left'],
   'gr.items_taken': ['{name} 已点 {n} 份', '{name}: {n} ordered'],

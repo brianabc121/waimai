@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strconv"
 	"time"
 
@@ -105,7 +106,61 @@ type levelFact struct {
 // of them that is no longer there is undone. The rest are written where
 // they happen (a strike, the platform's adjustment) and stay.
 var levelSourceKinds = []string{levels.KOrder, levels.KFirst, levels.KReview, levels.KPost, levels.KComment, levels.KLikes,
-	levels.KGroupHost, levels.KGroupJoin}
+	levels.KGroupHost, levels.KGroupJoin, levels.KMeetupHost, levels.KMeetupJoin, levels.KMeetupNoShow, levels.KHot}
+
+// levelMeetupWeekDays: a meetup of mostly the people of one its host held
+// fewer than this many days before is the same meetup held again, and
+// only the first counts (§12.3). Days of the calendar where the meetup
+// is, so that one held every Saturday counts every week, whatever the
+// hour it starts at.
+const levelMeetupWeekDays = 7
+
+// levelMeetupDay is the day a meetup starts on by its own clock, as the
+// midnight of that date in UTC: two of them are whole days apart.
+func levelMeetupDay(at time.Time, tz string) time.Time {
+	loc := levels.Manila
+	if l, err := time.LoadLocation(tz); err == nil && tz != "" {
+		loc = l
+	}
+	y, m, d := at.In(loc).Date()
+	return time.Date(y, m, d, 0, 0, 0, 0, time.UTC)
+}
+
+// levelNewSQL: the account (xc) was new when the thing happened (at the
+// time given) and never completed an order: its being at a meetup is not
+// counted, as its like is not (§12.3). The argument arg is levelNewDays.
+func levelNewSQL(at string, arg int) string {
+	return `(xc.created_at > ` + at + ` - make_interval(days => $` + strconv.Itoa(arg) + `)
+		AND NOT EXISTS (SELECT 1 FROM orders o WHERE o.customer_id = xc.id AND ` + levelDoneSQL + `))`
+}
+
+// levelMeetupRepeats says which of a host's meetups, oldest first, are one
+// of the week before held again: at least half of its people were at an
+// earlier one that counts, held fewer than levelMeetupWeekDays days before
+// it. days are levelMeetupDay's; people are those who signed in and count
+// (not the host, not new accounts); a meetup nobody counts at is neither a
+// repeat nor a first.
+func levelMeetupRepeats(days []time.Time, people [][]int64) []bool {
+	out := make([]bool, len(days))
+	for i := range days {
+		if len(people[i]) == 0 {
+			continue
+		}
+		for j := 0; j < i && !out[i]; j++ {
+			if out[j] || len(people[j]) == 0 || days[i].Sub(days[j]) >= levelMeetupWeekDays*24*time.Hour {
+				continue
+			}
+			same := 0
+			for _, who := range people[i] {
+				if slices.Contains(people[j], who) {
+					same++
+				}
+			}
+			out[i] = same*2 >= len(people[i])
+		}
+	}
+	return out
+}
 
 // syncLevelFacts reads what a customer did in the last levelFactDays from
 // the orders, reviews, posts, comments, likes and group orders, and makes
@@ -330,6 +385,117 @@ func syncLevelFacts(ctx context.Context, tx pgx.Tx, id int64, now time.Time) err
 			return err
 		}
 		f.ref = "run:" + strconv.FormatInt(run, 10)
+		facts = append(facts, f)
+		return nil
+	}, id, since)
+	if err != nil {
+		return err
+	}
+
+	// a meetup of theirs that was held (DJ7): how many others signed in.
+	// New accounts are not counted, and the same people again within a
+	// week only the first time (§12.3). Read some days further back, so
+	// that the first of the window knows of the one before it.
+	var hostDays []time.Time
+	var hostPeople [][]int64
+	var hosted []levelFact
+	err = collect(`SELECT m.id, m.ends_at, m.title, m.starts_at, m.tz,
+			ARRAY(SELECT x.customer_id FROM meetup_people x JOIN customers xc ON xc.id = x.customer_id
+				WHERE x.meetup_id = m.id AND x.arrived_at IS NOT NULL AND x.customer_id <> m.customer_id
+					AND NOT `+levelNewSQL("x.arrived_at", 3)+` ORDER BY x.customer_id)
+		FROM meetups m WHERE m.host_kind = 'customer' AND m.customer_id = $1 AND m.status = 'done'
+			AND m.ends_at >= $2::timestamptz - interval '10 days' AND m.ends_at <= $4
+		ORDER BY m.starts_at, m.id`, func(r pgx.Rows) error {
+		f := levelFact{kind: levels.KMeetupHost}
+		var mid int64
+		var starts time.Time
+		var tz string
+		var people []int64
+		if err := r.Scan(&mid, &f.at, &f.title, &starts, &tz, &people); err != nil {
+			return err
+		}
+		f.ref, f.n = "meetup:"+strconv.FormatInt(mid, 10), len(people)
+		hosted, hostDays, hostPeople = append(hosted, f), append(hostDays, levelMeetupDay(starts, tz)), append(hostPeople, people)
+		return nil
+	}, id, since, levelNewDays, now)
+	if err != nil {
+		return err
+	}
+	for i, again := range levelMeetupRepeats(hostDays, hostPeople) {
+		if hosted[i].at.Before(since) {
+			continue // only read for the ones after it
+		}
+		if again {
+			hosted[i].void = "repeat"
+		}
+		facts = append(facts, hosted[i])
+	}
+	// somebody else's meetup they signed in at (DJ8); a store's too, unless
+	// the store is their own (DJ22)
+	err = collect(`SELECT m.id, x.arrived_at, m.title, coalesce(m.branch_id, 0),
+			m.host_kind = 'brand' AND EXISTS (SELECT 1 FROM users u JOIN user_branch_roles ur ON ur.user_id = u.id
+				JOIN branches ub ON ub.id = ur.branch_id JOIN branches mb ON mb.id = m.branch_id
+				WHERE u.phone = c.phone AND u.phone <> '' AND u.deleted_at IS NULL AND ub.merchant_id = mb.merchant_id)
+		FROM meetup_people x JOIN meetups m ON m.id = x.meetup_id JOIN customers c ON c.id = x.customer_id
+		WHERE x.customer_id = $1 AND x.arrived_at >= $2 AND m.customer_id IS DISTINCT FROM $1
+			AND m.status NOT IN ('cancelled', 'removed')`, func(r pgx.Rows) error {
+		f := levelFact{kind: levels.KMeetupJoin}
+		var mid int64
+		var own bool
+		if err := r.Scan(&mid, &f.at, &f.title, &f.branch, &own); err != nil {
+			return err
+		}
+		f.ref = "meetup:" + strconv.FormatInt(mid, 10)
+		if own {
+			f.void = "own_store"
+		}
+		facts = append(facts, f)
+		return nil
+	}, id, since)
+	if err != nil {
+		return err
+	}
+	// one they signed up for and were marked 没来 at by its host (DJ9): not
+	// while the platform has their word on it to answer, nor one it lifted
+	err = collect(`SELECT m.id, x.noshow_at, m.title
+		FROM meetup_people x JOIN meetups m ON m.id = x.meetup_id
+		WHERE x.customer_id = $1 AND x.noshow_at >= $2 AND x.noshow_state IN ('', 'kept')
+			AND m.status NOT IN ('cancelled', 'removed')`, func(r pgx.Rows) error {
+		f := levelFact{kind: levels.KMeetupNoShow}
+		var mid int64
+		if err := r.Scan(&mid, &f.at, &f.title); err != nil {
+			return err
+		}
+		f.ref = "meetup:" + strconv.FormatInt(mid, 10)
+		facts = append(facts, f)
+		return nil
+	}, id, since)
+	if err != nil {
+		return err
+	}
+	// a post of theirs whose heat reached the first tier (DJ16): once, when
+	// it first did. Not one the platform found the heat of made up, nor
+	// one it has yet to look at (§12.3); deleted or taken down, undone like
+	// the post itself.
+	err = collect(`SELECT p.id, h.at, left(p.body, 40), p.status, p.heat_gamed_at IS NOT NULL
+		FROM posts p JOIN LATERAL (SELECT min(l.at) AS at FROM post_heat_log l WHERE l.post_id = p.id AND l.what = 'up' AND l.tier >= 1) h
+			ON h.at IS NOT NULL
+		WHERE p.author = 'customer' AND p.customer_id = $1 AND p.meetup_id IS NULL AND h.at >= $2
+			AND p.status IN ('published', 'folded', 'removed', 'deleted') AND (p.heat_flag = '' OR p.heat_flag_ok)`, func(r pgx.Rows) error {
+		f := levelFact{kind: levels.KHot}
+		var pid int64
+		var status string
+		var gamed bool
+		if err := r.Scan(&pid, &f.at, &f.title, &status, &gamed); err != nil {
+			return err
+		}
+		f.ref = "post:" + strconv.FormatInt(pid, 10)
+		switch {
+		case gamed:
+			f.void = "gamed"
+		case status == "deleted" || status == "removed":
+			f.void = status
+		}
 		facts = append(facts, f)
 		return nil
 	}, id, since)

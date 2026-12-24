@@ -140,7 +140,7 @@ expect((await cust.locator(tid('lv-updated')).innerText()).includes('每天更�
 expect(await cust.getAttribute(tid('lv-keep'), 'data-safe') === 'true', 'the level is safe at the review to come')
 expect(await cust.locator(`${tid('lv-perks')} [data-perk]`).count() === 1, 'Lv1 has its badge and nothing more')
 const ways = await cust.locator(`${tid('lv-how')} [data-way]`).evaluateAll(es => es.map(e => e.getAttribute('data-way')))
-expect(ways.join() === 'spend,review,group,plaza', `the ways to grow, without the meetups that are not there yet: ${ways}`)
+expect(ways.join() === 'spend,review,meetup,group,plaza', `the five ways to grow: ${ways}`)
 // 只写大概 (DJ41): neither the page nor the server says what a thing is worth
 const mine = await api(cust, 'GET', '/customer/level')
 for (const k of ['score', 'scores', 'classes', 'records', 'acts', 'per', 'caps', 'day_caps', 'suspect']) expect(!(k in mine), `the server's answer has "${k}"`)
@@ -149,13 +149,13 @@ expect(!/[+＋]\s*\d|₱|每单|上限|分值/.test(text), 'the page says what a
 await shot(cust, 'lvme-02-level')
 await cust.evaluate(() => window.scrollTo(0, document.body.scrollHeight))
 await shot(cust, 'lvme-03-how')
-step(`"打开": Lv1 and ${first} on "我的", the card says ${50 - first} to Lv2 and "每天更新一次"; four ways to grow and no worth of anything`)
+step(`"打开": Lv1 and ${first} on "我的", the card says ${50 - first} to Lv2 and "每天更新一次"; five ways to grow and no worth of anything`)
 
 // ---- 等级说明 ----
 await cust.click(tid('lv-rules'))
 await cust.waitForURL(u => u.pathname === '/me/level/rules')
 await cust.waitForSelector(tid('lvr-from'))
-expect(await cust.locator(`${tid('lvr-from')} [data-way]`).count() === 4, 'the same four ways')
+expect(await cust.locator(`${tid('lvr-from')} [data-way]`).count() === 5, 'the same five ways')
 const about = await cust.locator('.mp-body').innerText()
 expect(about.includes('60') && about.includes('每月 1 号') && about.includes('提前一个月'), 'the review: the 1st of the month, 60 days after going up, told a month before')
 expect(!/[+＋]\s*\d|₱|每单|上限|分值/.test(about), '"等级说明" says what a thing is worth')

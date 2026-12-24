@@ -570,14 +570,14 @@ tr.tot td{background:#fbf4e8;font-size:14px}
         <tr><th>提交时间</th><th>方式</th><th class="r">金额</th><th>状态</th></tr>
         <tr><td class="num">12-23 20:05</td><td>GCash · 8841</td><td class="r num">₱2,010.20</td><td><span class="tag warn">等平台确认</span></td></tr>
         <tr><td class="num">11-03 09:30</td><td>BDO · 5513</td><td class="r num">₱1,800.00</td><td><span class="tag ok">已确认</span> <span class="muted small">11-03 11:05</span></td></tr>
-        <tr><td class="num">11-01 00:10</td><td>平台券 10 月月结款</td><td class="r num">₱450.00</td><td><span class="tag blue">自动抵服务费</span></td></tr>
+        <tr><td class="num">11-01 00:10</td><td>商家余额充值</td><td class="r num">₱450.00</td><td><span class="tag blue">平台从商家余额转入</span></td></tr>
         <tr><td class="num">10-05 10:12</td><td>GCash · 2207</td><td class="r num">₱1,650.00</td><td><span class="tag ok">已确认</span> <span class="muted small">10-05 10:40</span></td></tr>
         <tr><td class="num">09-28 21:44</td><td>GCash · 0096</td><td class="r num">₱900.00</td><td><span class="tag red">已退回</span> <span class="muted small">金额和截图对不上</span></td></tr>
       </table>
     </div>
   </div>
 </div>
-<div class="cap">⑤ <b>三步付款：</b>选金额（默认全部欠费，可以多付做预存）、照着平台的账户转账（备注写商户号）、回来填金额和流水号后 4 位并传截图。提交后等平台确认，没确认前可以撤回重填。平台欠商家的平台券月结款会自动先抵服务费。以后接了线上支付，这一步变成直接付、马上恢复。</div>
+<div class="cap">⑤ <b>三步付款：</b>选金额（默认全部欠费，可以多付做预存）、照着平台的账户转账（备注写商户号）、回来填金额和流水号后 4 位并传截图。提交后等平台确认，没确认前可以撤回重填。平台券补贴进的是商家余额，不会自动抵服务费；要抵由平台管理员手动从商家余额转（记录里那行“商家余额充值”）。以后接了线上支付，这一步变成直接付、马上恢复。</div>
 </div>
 
 <!-- 06 merchant: locked -->
@@ -775,13 +775,13 @@ tr.tot td{background:#fbf4e8;font-size:14px}
     <div class="fb"><h4>① 顾客从哪进来</h4><span class="src mall">商城单</span> 平台主站里下的<br><span class="src link">链接单</span> 店铺专属页面下的<br><span class="src none">其他</span> 店员下的、堂食、外卖平台<br><span class="muted small">服务器按网址认，页面改不了</span></div><span class="ar">→</span>
     <div class="fb"><h4>② 下单：定费率</h4>商城单 <b>5%</b><br>链接单 <b>0.5%</b><br>其他 <b>不收</b><br><span class="muted small">费率存在订单上，之后平台改费率不影响它</span></div><span class="ar">→</span>
     <div class="fb y"><h4>③ 订单完成：记服务费</h4>计费金额 = 商品 + 包装费 − 商家出的优惠<br>（不含配送费、另加的税）<br>₱390.00 × 5% = <b>₱19.50</b><br><span class="muted small">取消的不记；完成后退款按比例退回</span></div><span class="ar">→</span>
-    <div class="fb b"><h4>④ 服务费账</h4>每个商户一本账，先欠着<br>欠费 = 记的 − 退回的 − 付的 − 抵的 − 免的<br><span class="muted small">负数就是预存</span></div><span class="ar">→</span>
+    <div class="fb b"><h4>④ 服务费账</h4>每个商户一本账，先欠着<br>欠费 = 记的 − 退回的 − 付的 − 余额充的 − 免的<br><span class="muted small">负数就是预存</span></div><span class="ar">→</span>
     <div class="fb"><h4>⑤ 提醒</h4>到 <b>70%</b>（₱1,400）黄条<br>到 <b>90%</b>（₱1,800）橙条 + 推送<br><span class="muted small">拖欠快满 60 天也提醒</span></div>
   </div>
   <div class="down">↓</div>
   <div class="fl">
     <div class="fb r"><h4>⑥ 到上限：停用</h4>欠费 ≥ ₱2,000，当场停用<br>整个商户<b>只能查看</b><br>顾客看到“本店暂停接单”<br><span class="muted small">停用前的单照常做完、能给顾客退钱</span></div><span class="ar">→</span>
-    <div class="fb"><h4>⑦ 商家付款</h4>转账给平台<br>填金额、流水号，传截图<br><span class="muted small">平台券月结款自动先抵</span></div><span class="ar">→</span>
+    <div class="fb"><h4>⑦ 商家付款</h4>转账给平台<br>填金额、流水号，传截图<br><span class="muted small">平台券补贴进商家余额，不自动抵</span></div><span class="ar">→</span>
     <div class="fb"><h4>⑧ 平台确认</h4>核对到账，点“确认到账”<br>或者退回、减免、临时放行<br><span class="muted small">每样都写原因、进操作日志</span></div><span class="ar">→</span>
     <div class="fb g"><h4>⑨ 付清：自动恢复</h4>欠费清零的那一刻恢复<br>只付一部分<b>不恢复</b><br><span class="muted small">数据一样不少</span></div>
   </div>

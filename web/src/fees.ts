@@ -33,7 +33,7 @@ export interface FeeLine {
   order_kind: string; source: string; rate_bp: number; base: number; refund_id?: number; note?: string
 }
 // what moves a merchant's fee book: its orders' fees and what refunds give back, payments, and the platform's own changes
-export const FEE_LINE_KINDS = ['fee_charge', 'fee_return', 'fee_pay', 'fee_pay_revoke', 'fee_offset', 'fee_waive', 'fee_adjust', 'fee_refund'] as const
+export const FEE_LINE_KINDS = ['fee_charge', 'fee_return', 'fee_pay', 'fee_pay_revoke', 'fee_offset', 'fee_offset_revoke', 'fee_waive', 'fee_adjust', 'fee_refund'] as const
 export type FeeLineKind = typeof FEE_LINE_KINDS[number]
 // a line of an order: the others have no order, source, rate or base
 export const ofOrder = (l: FeeLine) => l.kind === 'fee_charge' || l.kind === 'fee_return'
@@ -123,7 +123,8 @@ extend({
   'fw.tab.lines': ['明细', 'Lines'], 'fw.tab.statements': ['月账单', 'Statements'], 'fw.tab.payments': ['付款记录', 'Payments'],
   'fw.f.fee_pay': ['付款', 'Payments'],
   'fw.k.fee_pay': ['付款', 'Payment'], 'fw.k.fee_pay_revoke': ['付款被平台撤销', 'Payment taken back by the platform'],
-  'fw.k.fee_offset': ['平台券月结款抵扣', 'Set against a coupon statement'], 'fw.k.fee_waive': ['平台减免', 'Taken off by the platform'],
+  'fw.k.fee_offset': ['商家余额充值', 'Paid in from your balance'], 'fw.k.fee_offset_revoke': ['商家余额充值被平台撤销', 'Payment from your balance taken back by the platform'],
+  'fw.k.fee_waive': ['平台减免', 'Taken off by the platform'],
   'fw.k.fee_adjust': ['平台更正', 'Corrected by the platform'], 'fw.k.fee_refund': ['预存退回', 'Paid-ahead money paid back'],
   'fw.p.title': ['付平台服务费', 'Pay the platform service fee'],
   'fw.p.step1': ['第 1 步：转账给平台', 'Step 1: transfer to the platform'],
@@ -154,7 +155,7 @@ extend({
   'fw.st.hint': ['月账单只是对账用的，不是另一笔要付的钱。每月 1 号可以看上个月的。', 'Statements are for checking, not another amount to pay. Last month\'s is ready on the 1st.'],
   'fw.st.none': ['还没有月账单', 'No statements yet'],
   'fw.st.c.month': ['月份', 'Month'], 'fw.st.c.opening': ['月初欠', 'Owed at the start'], 'fw.st.c.charged': ['本月记的', 'Charged'],
-  'fw.st.c.returned': ['退款退回', 'Given back'], 'fw.st.c.paid': ['付款', 'Paid'], 'fw.st.c.offset': ['平台券月结款抵扣', 'Set against coupon statements'],
+  'fw.st.c.returned': ['退款退回', 'Given back'], 'fw.st.c.paid': ['付款', 'Paid'], 'fw.st.c.offset': ['商家余额充值', 'From your balance'],
   'fw.st.c.waived': ['平台减免', 'Taken off'], 'fw.st.c.adjusted': ['平台更正', 'Corrected'], 'fw.st.c.closing': ['月底欠', 'Owed at the end'],
   'fw.st.open': ['本月还没结束', 'Month not over yet'],
   'fw.e.FEE_PAY_ACCOUNT': ['这个收款方式平台已经停用了，请换一个。', 'The platform does not offer that way to pay any more: pick another.'],
@@ -184,7 +185,6 @@ extend({
   'fw.ev.pass_off': ['平台结束了临时放行', 'The platform stopped letting the store through'],
   'fw.ev.pass_end': ['临时放行到期', 'The time the store was let through ran out'],
   'fw.ev.limit_down': ['上限调为 {limit}，低于欠的 {due}：{time} 前要付到上限以下', 'The limit became {limit}, below the {due} owed: to be under it before {time}'],
-  'fw.bl.offset': ['其中 {v} 抵了平台服务费，实付 {p}', '{v} of it set against the platform service fee, {p} transferred'],
 })
 
 export { rateText } from './feeRate'
