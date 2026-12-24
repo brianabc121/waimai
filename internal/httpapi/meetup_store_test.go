@@ -89,6 +89,13 @@ func TestStoreMeetupsOverHTTP(t *testing.T) {
 		t.Fatalf("the dot: %v", n)
 	}
 	owner.want(200, "", "POST", fmt.Sprintf("/merchant/branches/%d/meetup-seen", f.branchID), map[string]any{})
+	// check-in is off unless the store turns it on (HZ69)
+	owner.want(409, "MEETUP_CHECKIN_OFF", "GET", u+"/checkin-code", nil)
+	kitchen.want(403, "FORBIDDEN", "PUT", u+"/checkin-on", map[string]any{"on": true})
+	owner.want(200, "", "PUT", u+"/checkin-on", map[string]any{"on": true})
+	if p := anon.want(200, "", "GET", "/meetups/"+code, nil); p["checkin"] != true {
+		t.Fatalf("check-in turned on: %v", p["checkin"])
+	}
 	owner.want(409, "MEETUP_CHECKIN_SHUT", "GET", u+"/checkin-code", nil)
 	// called off: bob is told, the cancelled tab has it
 	owner.want(422, "VALIDATION", "POST", u+"/cancel", map[string]any{"note": ""})

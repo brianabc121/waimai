@@ -703,6 +703,16 @@ func (a *App) DecideOwnRequest(ctx context.Context, customerID, groupID, request
 		status, action := "rejected", "reject"
 		if approve {
 			status, action = "approved", "approve"
+		}
+		if g.meetupLive() {
+			// into a meetup's group before signing up (MEETUP_GROUP_DESIGN HZ79)
+			if approve && g.PlatformStaffOnly {
+				return errOwnPaused
+			}
+			if err := a.meetupAskDecide(ctx, tx, g, who, approve); err != nil {
+				return err
+			}
+		} else if approve {
 			if g.PlatformStaffOnly {
 				return errOwnPaused
 			}

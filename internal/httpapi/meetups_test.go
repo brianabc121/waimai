@@ -141,7 +141,7 @@ func TestMeetupDayOverHTTP(t *testing.T) {
 	}
 	m := host.want(200, "", "POST", "/customer/meetups", map[string]any{"title": "周日公园羽毛球", "category": "sport",
 		"starts_at": time.Now().Add(30 * time.Hour).Format(time.RFC3339), "place_kind": "public", "place_name": "公园球场",
-		"at": []float64{lat + 0.01, lng}, "max_people": 8, "fee_kind": "free", "notes_ok": true}, "Idempotency-Key", uniq("k"))
+		"at": []float64{lat + 0.01, lng}, "max_people": 8, "fee_kind": "free", "notes_ok": true, "checkin": true}, "Idempotency-Key", uniq("k"))
 	code, mid := m["code"].(string), int64(m["id"].(float64))
 	u := fmt.Sprintf("/customer/meetups/%d", mid)
 	for _, c := range []*client{bob, carl, dave} {

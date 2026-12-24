@@ -460,11 +460,12 @@ func syncLevelFacts(ctx context.Context, tx pgx.Tx, id int64, now time.Time) err
 		return err
 	}
 	// one they signed up for and were marked 没来 at by its host (DJ9): not
-	// while the platform has their word on it to answer, nor one it lifted
+	// while the platform has their word on it to answer, nor one it lifted;
+	// only where check-in was held (HZ74: else 没来 is the meetup's own matter)
 	err = collect(`SELECT m.id, x.noshow_at, m.title
 		FROM meetup_people x JOIN meetups m ON m.id = x.meetup_id
 		WHERE x.customer_id = $1 AND x.noshow_at >= $2 AND x.noshow_state IN ('', 'kept')
-			AND m.status NOT IN ('cancelled', 'removed')`, func(r pgx.Rows) error {
+			AND m.status NOT IN ('cancelled', 'removed') AND m.checkin`, func(r pgx.Rows) error {
 		f := levelFact{kind: levels.KMeetupNoShow}
 		var mid int64
 		if err := r.Scan(&mid, &f.at, &f.title); err != nil {

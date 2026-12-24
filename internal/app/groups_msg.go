@@ -464,6 +464,8 @@ type groupMember struct {
 	NotifyMode string // "", all, mention, off
 	Nick       string
 	InvitedBy  int64
+	// MeetupUntil: in a meetup's group before signing up, let go then (HZ81)
+	MeetupUntil *time.Time
 }
 
 // admin: the owner or an admin of an own group.
@@ -473,10 +475,10 @@ func (m *groupMember) admin() bool { return m.in() && (m.Role == "owner" || m.Ro
 func loadMember(ctx context.Context, q Querier, groupID, customerID int64) (*groupMember, error) {
 	var m groupMember
 	err := q.QueryRow(ctx, `SELECT joined_at, left_at, left_how, muted_until, read_seq, alert_seq, notify, last_spoke_at, notice_seen_at,
-			role, notify_mode, nick, coalesce(invited_by, 0)
+			role, notify_mode, nick, coalesce(invited_by, 0), meetup_until
 		FROM chat_group_members WHERE group_id=$1 AND customer_id=$2`, groupID, customerID).
 		Scan(&m.JoinedAt, &m.LeftAt, &m.LeftHow, &m.MutedUntil, &m.ReadSeq, &m.AlertSeq, &m.Notify, &m.LastSpokeAt, &m.NoticeSeenAt,
-			&m.Role, &m.NotifyMode, &m.Nick, &m.InvitedBy)
+			&m.Role, &m.NotifyMode, &m.Nick, &m.InvitedBy, &m.MeetupUntil)
 	if isNoRows(err) {
 		return nil, nil
 	}

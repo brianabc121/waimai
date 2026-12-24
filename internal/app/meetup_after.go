@@ -45,7 +45,63 @@ var (
 	errCheckinCode = Err(http.StatusUnprocessableEntity, "MEETUP_CHECKIN_CODE", "this code is old or not this meetup's: scan the host's code again")
 	errNotGoing    = Err(http.StatusConflict, "MEETUP_NOT_GOING", "only those going check in")
 	errNoShowShut  = Err(http.StatusConflict, "MEETUP_NOSHOW_SHUT", "没来 is marked within a day of its end")
+	// check-in stays on once anyone checked in, and while a coupon is given for it (HZ69, HZ73)
+	errCheckinTaken  = Err(http.StatusConflict, "MEETUP_CHECKIN_TAKEN", "people checked in already: check-in stays on")
+	errCheckinCoupon = Err(http.StatusConflict, "MEETUP_COUPON_CHECKIN", "its coupon is given at check-in: take the coupon off first")
 )
+
+// checkinMayStop: check-in may be turned off, nobody having checked in (HZ69).
+func checkinMayStop(ctx context.Context, q Querier, id int64) error {
+	var any bool
+	if err := q.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM meetup_people WHERE meetup_id=$1 AND arrived_at IS NOT NULL)`, id).Scan(&any); err != nil {
+		return err
+	}
+	if any {
+		return errCheckinTaken
+	}
+	return nil
+}
+
+// SetMeetupCheckin is its host turning check-in on or off (HZ69): until
+// check-in would shut, a day after its end; not off once anyone checked in
+// or while its coupon is given for it (HZ73); a class's is its desk's.
+// Those in it are not told: the page says.
+func (a *App) SetMeetupCheckin(ctx context.Context, customerID, id int64, on bool) error {
+	return a.setMeetupCheckin(ctx, asCustomer(customerID), id, on)
+}
+
+func (a *App) setMeetupCheckin(ctx context.Context, h meetupHost, id int64, on bool) error {
+	return a.inTx(ctx, func(tx pgx.Tx) error {
+		m, err := hostOwn(ctx, tx, h, id)
+		if err != nil {
+			return err
+		}
+		if m.ClassID != 0 {
+			return errCheckinClass
+		}
+		if !time.Now().Before(m.EndsAt.Add(meetupCheckinAfter)) {
+			return errCheckinShut
+		}
+		if on == m.Checkin {
+			return nil
+		}
+		if !on {
+			if m.CouponBatch != 0 {
+				return errCheckinCoupon
+			}
+			if err := checkinMayStop(ctx, tx, m.ID); err != nil {
+				return err
+			}
+		}
+		_, err = tx.Exec(ctx, `UPDATE meetups SET checkin=$2, updated_at=now() WHERE id=$1`, m.ID, on)
+		return err
+	})
+}
+
+// wentSQL is one of x (meetup_people) of m (meetups) who went (HZ71):
+// checked in where check-in was held; else going, and not marked 没来
+// (or the platform lifted it).
+const wentSQL = `x.status = 'going' AND (x.arrived_at IS NOT NULL OR NOT m.checkin AND (x.noshow_at IS NULL OR x.noshow_state = 'lifted'))`
 
 // checkinOpen: check-in is taken now (HZ34).
 func (m *meetupRow) checkinOpen(now time.Time) bool {
@@ -53,9 +109,9 @@ func (m *meetupRow) checkinOpen(now time.Time) bool {
 		!now.Before(m.StartsAt.Add(-meetupCheckinBefore)) && now.Before(m.EndsAt.Add(meetupCheckinAfter))
 }
 
-// noShowOpen: its host marks 没来 now (HZ35).
+// noShowOpen: its host marks 没来 now (HZ35), check-in held or not (HZ72).
 func (m *meetupRow) noShowOpen(now time.Time) bool {
-	return m.Checkin && (m.Status == "on" || m.Status == "done" || m.Status == "open") &&
+	return (m.Status == "on" || m.Status == "done" || m.Status == "open") &&
 		!now.Before(m.EndsAt) && now.Before(m.EndsAt.Add(meetupNoShowFor))
 }
 
@@ -268,7 +324,8 @@ func (a *App) checkInPass(ctx context.Context, h meetupHost, id int64, pass stri
 
 // MeetupMark is its host ticking one on the list (HZ34, HZ35): arrived
 // while check-in is open; noshow within a day of its end, of one going who
-// did not check in; clear takes either back while it could be marked.
+// did not check in, or of anyone going where check-in was not held (HZ72);
+// clear takes either back while it could be marked.
 func (a *App) MeetupMark(ctx context.Context, customerID, id int64, handle, what string) error {
 	return a.meetupMark(ctx, asCustomer(customerID), id, handle, what)
 }
@@ -283,7 +340,7 @@ func (a *App) meetupMark(ctx context.Context, h meetupHost, id int64, handle, wh
 		if err != nil {
 			return err
 		}
-		if !m.Checkin {
+		if !m.Checkin && what == "arrived" {
 			return errCheckinOff
 		}
 		if m.ClassID != 0 {
@@ -553,8 +610,7 @@ type MeetupShot struct {
 	Mine   bool `json:"mine,omitempty"`
 }
 
-// shotsFrom: the host, or one who went (checked in; any going when it was
-// held without check-in), within 30 days of its end.
+// shotsFrom: the host, or one who went (HZ71), within 30 days of its end.
 func (m *meetupRow) shotsOpen(now time.Time) bool {
 	return (m.Status == "done" || m.Status == "on" || m.Status == "open") && !now.Before(m.EndsAt) && now.Before(m.EndsAt.Add(meetupShotFor))
 }
@@ -564,7 +620,7 @@ func (m *meetupRow) mayShoot(s *meetupSeen, now time.Time) bool {
 	if !m.shotsOpen(now) || m.PostStatus == "removed" {
 		return false
 	}
-	return s.host || s.role == "going" && (s.arrivedAt != nil || !m.Checkin)
+	return s.host || s.role == "going" && (s.arrivedAt != nil || !m.Checkin && (s.noshowAt == nil || s.noshowState == "lifted"))
 }
 
 // ShootMeetup writes a 晒一晒 (HZ37): a post of the customer's about it,
