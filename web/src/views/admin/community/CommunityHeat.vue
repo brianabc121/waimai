@@ -273,20 +273,20 @@ const who = (p: HeatPostRow | { store: boolean }) => p.store ? t('cy.ht.store') 
               <span>{{ t('cy.ht.far_max') }}<small class="muted">{{ t('cy.ht.far_max_hint') }}</small></span>
               <input v-model.number="r.far_max" type="number" min="0" max="3" data-testid="cyh-far-max" /><em>{{ t('cy.ht.per_six') }}</em>
             </label>
-            <label class="fld sw"><span>{{ t('cy.ht.hot_tab') }}<small class="muted">{{ t('cy.ht.hot_tab_hint') }}</small></span>
+            <label class="fld tick"><span>{{ t('cy.ht.hot_tab') }}<small class="muted">{{ t('cy.ht.hot_tab_hint') }}</small></span>
               <input v-model="r.hot_tab" type="checkbox" data-testid="cyh-hot-tab" /></label>
-            <label class="fld sw"><span>{{ t('cy.ht.show_heat') }}<small class="muted">{{ t('cy.ht.show_heat_hint') }}</small></span>
+            <label class="fld tick"><span>{{ t('cy.ht.show_heat') }}<small class="muted">{{ t('cy.ht.show_heat_hint') }}</small></span>
               <input v-model="r.show_heat" type="checkbox" data-testid="cyh-show-heat" /></label>
           </div>
           <div class="card" data-testid="cyh-safe">
             <h3>{{ t('cy.ht.safe') }}</h3>
-            <label class="fld sw"><span>{{ t('cy.ht.hold_reports') }}<small class="muted">{{ t('cy.ht.hold_reports_hint') }}</small></span>
+            <label class="fld tick"><span>{{ t('cy.ht.hold_reports') }}<small class="muted">{{ t('cy.ht.hold_reports_hint') }}</small></span>
               <input v-model="r.hold_reports" type="checkbox" data-testid="cyh-hold-reports" /></label>
             <label class="fld">
               <span>{{ t('cy.ht.new_share') }}<small class="muted">{{ t('cy.ht.new_share_hint') }}</small></span>
               <input v-model.number="r.new_share" type="number" min="0" max="100" data-testid="cyh-new-share" /><em>%</em>
             </label>
-            <label class="fld sw"><span>{{ t('cy.ht.edit_back') }}<small class="muted">{{ t('cy.ht.edit_back_hint') }}</small></span>
+            <label class="fld tick"><span>{{ t('cy.ht.edit_back') }}<small class="muted">{{ t('cy.ht.edit_back_hint') }}</small></span>
               <input v-model="r.edit_back" type="checkbox" data-testid="cyh-edit-back" /></label>
             <label class="fld">
               <span>{{ t('cy.ht.gamed_days') }}<small class="muted">{{ t('cy.ht.gamed_days_hint') }}</small></span>
@@ -619,8 +619,8 @@ select { width: auto; }
 .pcell { display: flex; gap: 10px; align-items: center; min-width: 0; }
 .pcell img { width: 40px; height: 40px; border-radius: 8px; object-fit: cover; flex: none; }
 .notes .tag { margin-inline-end: 4px; }
-.fld.sw { grid-template-columns: minmax(0, 1fr) auto; }
-.fld.sw input { width: 18px; height: 18px; accent-color: var(--brand, #a02c20); }
+.fld.tick { grid-template-columns: minmax(0, 1fr) auto; }
+.fld.tick input { width: 18px; height: 18px; accent-color: var(--brand, #a02c20); }
 .seg.light button.hot:not(.on) { color: #b3401f; font-weight: 600; }
 .find { display: inline-flex; gap: 6px; align-items: center; }
 .find input { font: inherit; padding: 5px 8px; border: 1px solid var(--line); border-radius: 6px; width: 150px; }

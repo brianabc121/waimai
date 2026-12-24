@@ -104,7 +104,7 @@ extend({
   // in the cities that read them
   'cy.ht.show': ['在别的城市怎么出现', 'In the cities that read them'],
   'cy.ht.far_max': ['外地热门最多占多少', 'How many from afar'], 'cy.ht.far_max_hint': ['每 6 条里最多几条外地的；平台手动推的也算在里面。0 = 只接在本地的后面', 'Of six posts in a row; those pushed by hand count too. 0: only after the city\'s own'],
-  'cy.ht.per_six': ['条 / 每 6 条', 'of six'],
+  'cy.ht.per_six': ['条', 'of six'],
   'cy.ht.hot_tab': ['“热门”标签页', 'The tab "Hot"'], 'cy.ht.hot_tab_hint': ['推荐 · 最新 · 热门 · 关注；列这个城市能看到的热度最高的 50 条', 'For you · Latest · Hot · Following: the 50 hottest the city reads'],
   'cy.ht.show_heat': ['卡片上显示热度数字', 'The number on a hot card'], 'cy.ht.show_heat_hint': ['关掉就只显示“热门”两个字', 'Off: the card only says "Hot"'],
   // safety
