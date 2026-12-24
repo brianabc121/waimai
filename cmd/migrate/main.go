@@ -18,6 +18,14 @@ func main() {
 		log.Fatalf("migrate: %v", err)
 	}
 	log.Print("migrations applied")
+	// The database's own settings; none of them stops a deploy.
+	notes, err := db.Tune(ctx, cfg.MigrateDatabaseURL)
+	for _, n := range notes {
+		log.Print("database: " + n)
+	}
+	if err != nil {
+		log.Printf("database: settings not checked: %v", err)
+	}
 	// The app's restricted role (00085). Its rights were just granted again
 	// by Migrate, so a role created by hand after the first deploy works too.
 	exists, err := db.AppRoleExists(ctx, cfg.MigrateDatabaseURL)

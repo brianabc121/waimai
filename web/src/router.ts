@@ -403,6 +403,7 @@ export const router = createRouter({
         { path: 'community/videos', component: () => import('./views/admin/community/CommunityVideos.vue'), meta: { title: 'cy.vd' } },
         { path: 'community/heat', component: () => import('./views/admin/community/CommunityHeat.vue'), meta: { title: 'cy.heat' } },
         { path: 'worker', component: () => import('./views/admin/AdminWorker.vue'), meta: { title: 'ad.worker' } },
+        { path: 'slow-queries', component: () => import('./views/admin/AdminSlowQueries.vue'), meta: { title: 'ad.sq.nav' } },
         { path: 'settings', component: () => import('./views/admin/AdminSettings.vue'), meta: { title: 'ad.settings' } },
         { path: 'ai-relays', component: () => import('./views/admin/AdminAIRelays.vue'), meta: { title: 'ad.ai_relays' } },
         { path: 'ai-usage', component: () => import('./views/admin/AdminAIUsage.vue'), meta: { title: 'ad.ai_usage' } },

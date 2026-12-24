@@ -114,6 +114,7 @@ func (s *Server) adminRoutes(admin *gin.RouterGroup) {
 	s.openAdminRoutes(admin)
 	s.partnerAdminRoutes(admin)
 	admin.GET("/worker", s.adminWorker)
+	admin.GET("/slow-queries", s.adminSlowQueries)
 	admin.GET("/jobs", s.adminListJobs)
 	admin.POST("/jobs/retry-failed", s.adminRetryFailedJobs)
 	admin.GET("/jobs/:id", s.adminGetJob)
@@ -541,6 +542,15 @@ func (s *Server) adminWorker(c *gin.Context) {
 		return
 	}
 	c.JSON(200, w)
+}
+
+func (s *Server) adminSlowQueries(c *gin.Context) {
+	q, err := s.App.SlowQueries(c, c.Query("by"))
+	if err != nil {
+		fail(c, err)
+		return
+	}
+	c.JSON(200, q)
 }
 
 func (s *Server) adminListJobs(c *gin.Context) {
