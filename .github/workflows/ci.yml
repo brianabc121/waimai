@@ -125,6 +125,10 @@ jobs:
         working-directory: web
         env:
           NODE_OPTIONS: --max-old-space-size=6144
+      # deploy/nginx.conf in the real Nginx image, on the pages just built:
+      # compressed behind Caddy, connections to the api used again, a recreated
+      # api found (docs/PERFORMANCE_DESIGN.md P1, P3, P4)
+      - run: deploy/check-nginx.sh web/dist
 
   # Known holes in what the code calls, risky code, keys committed by mistake
   # and holes in the packages the pages ship (docs/SECURITY_DESIGN.md SEC-14).
