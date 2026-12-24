@@ -62,6 +62,8 @@ export function waitLeft(until: string | null | undefined, now: number): string 
 export interface HandoffOrder {
   task_id?: number; order_id?: number; public_no: string; day_seq?: number | null; seq_day?: string; seq_today?: boolean
   state?: 'rider' | 'none' | 'gone'; rider_name?: string; bags?: number
+  // of a 商家拼单: its number, which its bag's label shows big ("拼单 07")
+  run_no?: number
 }
 // What the server answers 3 digits with (internal/app HandoffCheckResult).
 export interface HandoffCheckResult {
