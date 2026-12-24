@@ -15,11 +15,12 @@ import { computed, defineAsyncComponent, onMounted, ref, shallowRef, watch } fro
 import { useRoute, useRouter } from 'vue-router'
 import { listAddresses, sorted, usable, whoLine, type Address } from '../addresses'
 import { api, ApiError, get, post } from '../api'
-import { latest, stableKey } from '../retry'
+import { latest, refused, stableKey } from '../retry'
+import { amountMinor } from '../amountText'
 import { keepDrop, keeper, keepGet, keepSet } from '../keep'
 import { clearLines, linePrice, quoteItems, useCart } from '../cart'
 import { customer, loadCustomer, loginRoute, prettyPhone } from '../customer'
-import { locale, money, pick, t, toMinor, whenText, mn, sn } from '../i18n'
+import { locale, money, pick, t, whenText, mn, sn } from '../i18n'
 import { mallAddressId } from '../mall'
 import { cameAI, cameFrom } from '../cameFrom'
 import type { Item, Quote, Storefront } from '../types'
@@ -86,7 +87,11 @@ async function loadRun(): Promise<boolean> {
     run.value = v
     cart.service = v.mode === 'pickup' ? 'pickup' : 'delivery'
     return true
-  } catch { void router.replace(runPath); return false }
+  } catch (e) {
+    // read before, and only this answer was lost: it goes on with what it has
+    if (run.value && !refused(e)) return true
+    void router.replace(runPath); return false
+  }
 }
 
 const quote = ref<Quote | null>(null)
@@ -368,7 +373,11 @@ const tender = ref<number | null>(null)
 const tenderOther = ref(false)
 const tenderText = ref('')
 const tenderKeys = computed(() => cashKeys(due.value, cashTable.value))
-const tenderValue = computed(() => !delivery.value || payFirst.value || due.value <= 0 ? null : tenderOther.value ? (tenderText.value.trim() ? toMinor(tenderText.value) : null) : tender.value)
+const tenderAsked = computed(() => delivery.value && !payFirst.value && due.value > 0)
+const tenderValue = computed(() => !tenderAsked.value ? null : tenderOther.value ? amountMinor(tenderText.value) : tender.value)
+// something is written there and it is no amount ("1,000"): it became NaN and
+// went out as nothing, with how they want the change (review d70f746 F17…-4)
+const tenderBad = computed(() => tenderAsked.value && tenderOther.value && tenderText.value.trim() !== '' && tenderValue.value === null)
 const tenderShort = computed(() => tenderValue.value != null && tenderValue.value < due.value)
 // a note picked before the amount grew no longer covers it: not said any more
 watch(due, d => { if (tender.value != null && tender.value < d) tender.value = null })
@@ -392,6 +401,7 @@ const ready = computed(() => !!quote.value && !quoting.value && customer.verifie
 
 async function submit() {
   if (!quote.value || busy.value || quoting.value) return
+  if (tenderBad.value) { error.value = t('cc.unread'); return }
   if (tenderShort.value) { error.value = t('cc.short', { s: money(due.value, cur.value) }); return }
   busy.value = true
   error.value = ''; notice.value = ''
@@ -410,7 +420,9 @@ async function submit() {
     placed(r.access_token)
   } catch (e) {
     if (e instanceof ApiError && (e.code === 'QUOTE_CHANGED' || e.code === 'QUOTE_EXPIRED' || e.code === 'QUOTE_USED' || e.code === 'CREDIT_CHANGED')) {
-      // Show the new amount first; the customer confirms again.
+      // Show the new amount first; the customer confirms again. Of a run, the
+      // run too: its place, time or way changed while they were ordering
+      if (runCode && !(await loadRun())) return
       await requote()
       notice.value = t(e.code === 'CREDIT_CHANGED' ? 'co.credit_changed' : 'amount_changed')
     } else if (e instanceof ApiError && apiChangeError(e.code, e.details, cur.value)) {
@@ -557,6 +569,7 @@ async function submit() {
             <button type="button" :class="{ on: tenderOther }" data-testid="co-tender-other" @click="tenderOther = !tenderOther; tender = null">{{ t('cc.other') }}</button>
           </div>
           <input v-if="tenderOther" v-model="tenderText" class="co-tin" inputmode="decimal" :placeholder="t('cc.other_ph', { s: money(due, cur) })" data-testid="co-tender-input" />
+          <small v-if="tenderBad" class="co-tshort" data-testid="co-tender-bad">{{ t('cc.unread') }}</small>
           <small v-if="tenderShort" class="co-tshort" data-testid="co-tender-short">{{ t('cc.short', { s: money(due, cur) }) }}</small>
         </div>
         <div v-if="delivery && quote && !quoting && changeWays.length && changeWay" class="co-change" data-testid="co-change" :data-change="change">

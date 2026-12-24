@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"strconv"
 	"strings"
 	"time"
 
@@ -465,7 +466,7 @@ func (a *App) BillSummary(ctx context.Context, branchID int64, brands []int64, f
 // it — their orders and the platform's coupons on them — and the statements
 // with none of their orders are left out (codex review 08d6ec0 M05).
 func settlementsOf(ctx context.Context, q Querier, branchID int64, brands []int64) ([]Settlement, error) {
-	all, err := listSettlements(ctx, q, `s.branch_id=$1`, branchID)
+	all, err := listSettlements(ctx, q, settlementsShown, `s.branch_id=$1`, branchID)
 	if err != nil || brands == nil {
 		return all, err
 	}
@@ -528,11 +529,14 @@ type Settlement struct {
 	Part bool `json:"part,omitempty"`
 }
 
-func listSettlements(ctx context.Context, q Querier, where string, args ...any) ([]Settlement, error) {
+// settlementsShown is how many statements a list holds at most.
+const settlementsShown = 500
+
+func listSettlements(ctx context.Context, q Querier, limit int, where string, args ...any) ([]Settlement, error) {
 	rows, err := q.Query(ctx, `SELECT s.id, s.branch_id, b.name, b.slug, to_char(s.month, 'YYYY-MM'), s.currency, s.orders,
 			s.amount, s.booked_at
-		FROM platform_settlements s JOIN branches b ON b.id = s.branch_id
-		WHERE `+where+` ORDER BY s.month DESC, b.name, s.id LIMIT 500`, args...)
+		FROM platform_settlements s JOIN branches b ON b.id = s.branch_id JOIN merchants m ON m.id = b.merchant_id
+		WHERE `+where+` ORDER BY s.month DESC, b.name, s.id LIMIT `+strconv.Itoa(limit), args...)
 	if err != nil {
 		return nil, err
 	}
@@ -620,9 +624,21 @@ func (a *App) SettlementOrders(ctx context.Context, branchID, id int64, brands [
 
 // ---- the platform's side ----
 
-// ListSettlements lists every store's statements, newest month first.
-func (a *App) ListSettlements(ctx context.Context) ([]Settlement, error) {
-	return listSettlements(ctx, a.DB, `true`)
+// ListSettlements lists the stores' statements, newest month first, of the
+// merchants and stores whose name holds q (all, when empty). more says that
+// older ones are not in the list: they were left out without a word
+// (review d70f746 F06…-17).
+func (a *App) ListSettlements(ctx context.Context, q string) (list []Settlement, more bool, err error) {
+	q = strings.TrimSpace(q)
+	if len([]rune(q)) > 60 {
+		return nil, false, ErrValidation("the search is at most 60 characters")
+	}
+	list, err = listSettlements(ctx, a.DB, settlementsShown+1,
+		`$1 = '' OR strpos(lower(m.name || ' ' || b.name || ' ' || b.slug), lower($1)) > 0`, q)
+	if len(list) > settlementsShown {
+		list, more = list[:settlementsShown], true
+	}
+	return list, more, err
 }
 
 // StoreBill is one store's line on the platform's bill page.

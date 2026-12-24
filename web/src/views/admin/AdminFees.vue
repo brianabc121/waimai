@@ -9,8 +9,9 @@
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { get, post } from '../../api'
-import { extend, locale, money, t, toMinor } from '../../i18n'
-import { stableKey } from '../../retry'
+import { amountMinor } from '../../amountText'
+import { extend, locale, money, t } from '../../i18n'
+import { latest, stableKey } from '../../retry'
 import { FEE_LINE_KINDS, type FeeBook, type FeeLine, type FeeLineList, type FeeSummary, feeSourceName, ofOrder, rateText } from '../../fees'
 import FeeStatements from '../FeeStatements.vue'
 import { clock, dayOf, fromInput } from '../staff/time'
@@ -38,14 +39,14 @@ extend({
   'ad.fee.c.n': ['{n} 笔 {v}', '{n}, {v}'], 'ad.fee.prepaid': ['预存 {v}', 'Paid ahead {v}'], 'ad.fee.own': ['单独费率', 'Own rate'], 'ad.fee.deleted': ['已删除', 'Deleted'],
   'ad.fee.other': ['其他来源 {v}', 'Other sources {v}'],
   'ad.fee.book': ['看账', 'Lines'], 'ad.fee.none': ['还没有商户有平台服务费', 'No merchant owes a platform fee yet'],
-  'ad.fee.r.hint': ['找费率的顺序：商户单独设的（有效期内）→ 国家的 → 平台默认。只对保存以后新下的单生效；涨价最早 {n} 天后生效，降价可以马上生效。费率只能加新的，不能改旧的。',
-    'The rate for an order: the merchant\'s own (while it lasts), else its country\'s, else the platform\'s. A rate counts for orders placed after it begins; a higher one begins {n} days from now at the earliest, a lower one may begin at once. Rates are only added, never rewritten.'],
+  'ad.fee.r.hint': ['找费率的顺序：商户单独设的 → 国家的 → 平台默认；同一层里算最后生效、还没到期的那条。商户的限时费率到期后，回到它自己之前的长期费率，没有才用国家或平台的。只对保存以后新下的单生效；涨价最早 {n} 天后生效，降价可以马上生效。费率只能加新的，不能改旧的。',
+    'The rate for an order: the merchant\'s own, else its country\'s, else the platform\'s; of several, the one that began last and has not run out. When a merchant\'s rate runs out, its own lasting rate from before counts again; without one, its country\'s or the platform\'s. A rate counts for orders placed after it begins; a higher one begins {n} days from now at the earliest, a lower one may begin at once. Rates are only added, never rewritten.'],
   'ad.fee.r.now': ['现在的和即将生效的', 'Now and to come'], 'ad.fee.r.past': ['以前的（最近 100 条）', 'Past (latest 100)'],
   'ad.fee.r.scope': ['范围', 'For'], 'ad.fee.r.default': ['平台默认', 'Platform'], 'ad.fee.r.country': ['国家 {c}', 'Country {c}'], 'ad.fee.r.merchant': ['商户 {m}', 'Merchant {m}'],
   'ad.fee.r.kind': ['订单种类', 'Orders'], 'ad.fee.r.source': ['来源', 'Placed'], 'ad.fee.r.rate': ['费率', 'Rate'], 'ad.fee.r.cap': ['每单封顶', 'Cap an order'],
   'ad.fee.r.from': ['生效', 'From'], 'ad.fee.r.until': ['到期', 'Until'], 'ad.fee.r.note': ['备注', 'Note'], 'ad.fee.r.by': ['谁设的', 'By'], 'ad.fee.r.state': ['状态', 'State'],
   'ad.fee.r.back': ['回到上一层', 'Back to the wider rate'],
-  'ad.fee.st.now': ['生效中', 'Counts now'], 'ad.fee.st.next': ['还没开始', 'To come'], 'ad.fee.st.over': ['已结束', 'Over'], 'ad.fee.st.off': ['已取消', 'Called off'],
+  'ad.fee.st.now': ['生效中', 'Counts now'], 'ad.fee.st.wait': ['限时的到期后再生效', 'Again once the timed one ends'], 'ad.fee.st.next': ['还没开始', 'To come'], 'ad.fee.st.over': ['已结束', 'Over'], 'ad.fee.st.off': ['已取消', 'Called off'],
   'ad.fee.r.cancel': ['取消', 'Call off'], 'ad.fee.r.cancel_ask': ['取消这条还没开始的费率？', 'Call off this rate before it begins?'],
   'ad.fee.r.add': ['设一个费率', 'Set a rate'],
   'ad.fee.f.scope': ['给谁', 'For'], 'ad.fee.f.country': ['国家代码（两位字母，如 PH）', 'Country code (two letters, like PH)'], 'ad.fee.f.merchant': ['商户编号', 'Merchant ID'],
@@ -53,8 +54,14 @@ extend({
   'ad.fee.f.rate': ['费率 %（0 = 不收）', 'Rate % (0: none)'], 'ad.fee.f.back': ['不设费率：从生效时间起回到上一层的费率', 'No rate: the wider rate counts again from then on'],
   'ad.fee.f.cap': ['每单封顶（不填 = 不封顶）', 'Cap an order (empty: none)'], 'ad.fee.f.cap_cur': ['封顶的货币', 'Cap currency'],
   'ad.fee.f.from': ['生效时间（不填 = 马上；按马尼拉时间）', 'Begins (empty: now; Manila time)'], 'ad.fee.f.until': ['到期时间（只有商户单独的费率能设）', 'Runs out (a merchant\'s own rate only)'],
+  'ad.fee.f.until_hint': ['到期后回到商户自己之前的长期费率；它没有单独的长期费率，就用国家或平台的。保存后会写明是多少。',
+    'After that the merchant\'s own lasting rate from before counts again; without one, its country\'s or the platform\'s. Once saved, the page says which.'],
+  'ad.fee.r.after': ['之后 {rate}（{whose}）', 'then {rate} ({whose})'],
+  'ad.fee.r.after_merchant': ['商户自己的', 'its own'], 'ad.fee.r.after_country': ['国家的', 'its country\'s'], 'ad.fee.r.after_default': ['平台默认', 'the platform\'s'], 'ad.fee.r.after_none': ['没设费率，不收', 'none set: not charged'],
+  'ad.fee.f.saved_after': ['已保存。{until} 到期，{after}', 'Saved. It runs out {until}, {after}'],
   'ad.fee.f.note': ['备注', 'Note'], 'ad.fee.f.save': ['保存', 'Save'], 'ad.fee.f.saved': ['已保存', 'Saved'],
   'ad.fee.f.bad_rate': ['费率填 0 到 100 之间的数', 'The rate is a number between 0 and 100'],
+  'ad.fee.f.bad_cap': ['每单封顶只写数字，要大于 0，不带逗号和货币符号；不封顶就留空', 'The cap is digits only and above 0, with no comma or currency sign; leave it empty for none'],
   'ad.fee.l.kind': ['种类', 'Kind'], 'ad.fee.l.all': ['全部', 'All'], 'ad.fee.l.charge': ['记服务费', 'Charged'], 'ad.fee.l.return': ['退款退回', 'Given back'],
   'ad.fee.l.merchant': ['商户编号（不填 = 全部）', 'Merchant ID (empty: all)'], 'ad.fee.l.from': ['从', 'From'], 'ad.fee.l.to': ['到', 'To'],
   'ad.fee.l.day_hint': ['按日期筛要先填商户编号（按它的账本时区）', 'Days need a merchant ID (by its book\'s time zone)'],
@@ -72,7 +79,9 @@ interface AdminFeeTotal { currency: string; merchants: number; month_fee: number
 interface FeeRate {
   id: number; scope: 'default' | 'country' | 'merchant'; country?: string; merchant_id?: number; merchant_name?: string; kind: string; source: string
   rate_bp: number | null; cap: number; cap_currency?: string; starts_at: string; ends_at?: string; note: string; by: string; created_at: string
-  state: 'now' | 'next' | 'over' | 'off'
+  state: 'now' | 'wait' | 'next' | 'over' | 'off'
+  // what counts once a rate with an end runs out, and whose it is
+  after_bp?: number; after_scope?: '' | 'merchant' | 'country' | 'default'
 }
 
 const route = useRoute(), router = useRouter()
@@ -102,11 +111,18 @@ const book = ref<FeeSummary | null>(null)
 function openLines(r: AdminFeeRow) { setTab('lines', { merchant: String(r.merchant_id), currency: r.currency }) }
 // the platform's own change to the merchant whose book is open, and its months
 const hand = ref<{ what: FeeHandKind; book: FeeBook } | null>(null)
+const handKeys = stableKey()
 const months = ref('')
 const lineKind = (k: string) => t('ad.fee.l.' + (k === 'fee_charge' ? 'charge' : k === 'fee_return' ? 'return' : k))
 async function handDone() {
   hand.value = null; notice.value = t('ad.fee.h.done')
   try { await loadLines() } catch (e) { error.value = (e as Error).message }
+}
+// put away after a try whose answer was lost: what is owed is read again, so
+// that the person sees whether it was booked
+async function handClosed(unsure: boolean) {
+  hand.value = null
+  if (unsure) try { await loadLines() } catch (e) { error.value = (e as Error).message }
 }
 
 // ---- rates ----
@@ -115,6 +131,9 @@ async function loadRates() {
   const r = await get<{ rates: FeeRate[]; past: FeeRate[]; raise_days: number }>('/admin/fees/rates')
   rates.value = r.rates; past.value = r.past; raiseDays.value = r.raise_days
 }
+// what counts once a rate with an end runs out (decision of 2026-12-25: the
+// merchant's own lasting rate, not the platform's)
+const afterText = (r: FeeRate) => !r.ends_at ? '' : t('ad.fee.r.after', { rate: rateText(r.after_bp ?? 0), whose: t('ad.fee.r.after_' + (r.after_scope || 'none')) })
 const scopeName = (r: FeeRate) => r.scope === 'default' ? t('ad.fee.r.default') : r.scope === 'country' ? t('ad.fee.r.country', { c: r.country ?? '' })
   : t('ad.fee.r.merchant', { m: `${r.merchant_name} #${r.merchant_id}` })
 const SOURCES = ['mall', 'web', 'dine_in', 'staff', 'walk_in', 'platform'], KINDS = ['goods', 'service', 'parcel']
@@ -131,15 +150,26 @@ async function saveRate() {
     rate_bp: f.back ? null : Math.round(pct * 100) }
   if (f.scope === 'country') body.country = f.country.trim().toUpperCase()
   if (f.scope === 'merchant') body.merchant_id = Number(f.merchant) || 0
-  if (!f.back && f.cap.trim() !== '') { body.cap = toMinor(f.cap); body.cap_currency = f.capCur.trim().toUpperCase() }
+  if (!f.back && f.cap.trim() !== '') {
+    // only an empty box is no cap (review d70f746 F18-2)
+    const cap = amountMinor(f.cap)
+    if (!cap) { error.value = t('ad.fee.f.bad_cap'); return }
+    body.cap = cap; body.cap_currency = f.capCur.trim().toUpperCase()
+  }
   if (f.from) body.starts_at = fromInput(f.from, TZ)
   if (f.until && f.scope === 'merchant' && !f.back) body.ends_at = fromInput(f.until, TZ)
   saving.value = true
   try {
-    await post('/admin/fees/rates', body, { 'Idempotency-Key': keys.for(body) })
-    keys.done(); notice.value = t('ad.fee.f.saved'); f.rate = ''; f.cap = ''; f.from = ''; f.until = ''; f.note = ''; f.back = false
+    const out = await post<{ rates: FeeRate[] }>('/admin/fees/rates', body, { 'Idempotency-Key': keys.for(body) })
+    keys.done(); f.rate = ''; f.cap = ''; f.from = ''; f.until = ''; f.note = ''; f.back = false
+    notice.value = savedText(out.rates)
     await loadRates()
   } catch (e) { error.value = (e as Error).message } finally { saving.value = false }
+}
+// one with an end says what follows it: the kinds of order may differ, each its own line
+function savedText(saved: FeeRate[]) {
+  const said = saved.filter(r => r.ends_at).map(r => t('ad.fee.f.saved_after', { until: when(r.ends_at!), after: afterText(r) }))
+  return [...new Set(said)].join('\n') || t('ad.fee.f.saved')
 }
 async function cancelRate(r: FeeRate) {
   if (!confirm(t('ad.fee.r.cancel_ask'))) return
@@ -149,30 +179,61 @@ async function cancelRate(r: FeeRate) {
 
 // ---- lines ----
 const lines = ref<FeeLine[]>([]), more = ref(false)
+// lf: the form; asked: what the lists on the page were read with. The two
+// differ while something is typed and not looked for yet.
 const lf = reactive({ merchant: '', currency: '', kind: '', from: '', to: '' })
+const asked = reactive({ ...lf })
 const lineQuery = (before = 0) => {
   const p = new URLSearchParams()
-  if (Number(lf.merchant) > 0) p.set('merchant_id', String(Number(lf.merchant)))
-  if (lf.currency) p.set('currency', lf.currency)
-  if (lf.kind) p.set('kind', lf.kind)
-  if (Number(lf.merchant) > 0 && lf.from && lf.to) { p.set('from', lf.from); p.set('to', lf.to) }
+  if (Number(asked.merchant) > 0) p.set('merchant_id', String(Number(asked.merchant)))
+  if (asked.currency) p.set('currency', asked.currency)
+  if (asked.kind) p.set('kind', asked.kind)
+  if (Number(asked.merchant) > 0 && asked.from && asked.to) { p.set('from', asked.from); p.set('to', asked.to) }
   if (before) p.set('before', String(before))
   const s = p.toString()
   return '/admin/fees/lines' + (s ? '?' + s : '')
 }
 const linesFile = computed(() => { const u = lineQuery(); return `/api/v1${u}${u.includes('?') ? '&' : '?'}${xlsx()}` })
+const reads = latest()
+// how often the lists were read: the months under the book are read again with them
+const read = ref(0)
+// The lines and the book are of one merchant and arrive together. The book
+// of the one looked at before goes first: it stayed when the new number was
+// nobody's, with its buttons still working (review d70f746 F18-4).
 async function loadLines() {
-  const l = await get<FeeLineList>(lineQuery())
-  lines.value = l.lines; more.value = l.more
-  book.value = Number(lf.merchant) > 0 ? await get<FeeSummary>(`/admin/fees/merchants/${Number(lf.merchant)}`) : null
+  const mine = reads.next(), m = Number(asked.merchant) > 0 ? Number(asked.merchant) : 0
+  if (book.value && book.value.merchant_id !== m) { book.value = null; lines.value = []; more.value = false }
+  const [l, b] = await Promise.all([get<FeeLineList>(lineQuery()), m ? get<FeeSummary>(`/admin/fees/merchants/${m}`) : null])
+  if (!mine()) return
+  lines.value = l.lines; more.value = l.more; book.value = b; read.value++
 }
 async function moreLines() {
   if (!lines.value.length) return
   error.value = ''
+  const mine = reads.next()
   try {
     const l = await get<FeeLineList>(lineQuery(lines.value[lines.value.length - 1].id))
+    if (!mine()) return
     lines.value = [...lines.value, ...l.lines]; more.value = l.more
-  } catch (e) { error.value = (e as Error).message }
+  } catch (e) { if (mine()) error.value = (e as Error).message }
+}
+// what the address asks for ("看账", a reload, back): true when it is not what is shown
+function fromAddress(): boolean {
+  const { merchant, currency } = route.query
+  const m = typeof merchant === 'string' ? merchant : asked.merchant, c = typeof currency === 'string' ? currency : asked.currency
+  if (m === asked.merchant && c === asked.currency) return false
+  lf.merchant = asked.merchant = m; lf.currency = asked.currency = c
+  return true
+}
+// 查找: by what is typed, never by the address, which is written to match
+// (it won over the number just typed: review d70f746 F18-1). Another
+// merchant's lines are of every currency again.
+function find() {
+  const m = Number(lf.merchant) > 0 ? String(Number(lf.merchant)) : ''
+  if (m !== asked.merchant) lf.currency = ''
+  Object.assign(asked, lf, { merchant: m })
+  void setTab('lines', { ...(m ? { merchant: m } : {}), ...(asked.currency ? { currency: asked.currency } : {}) })
+  void load()
 }
 
 async function load() {
@@ -180,15 +241,14 @@ async function load() {
   try {
     if (tab.value === 'merchants') await loadMerchants()
     else if (tab.value === 'rates') await loadRates()
-    else if (tab.value === 'lines') {
-      if (typeof route.query.merchant === 'string') lf.merchant = route.query.merchant
-      if (typeof route.query.currency === 'string') lf.currency = route.query.currency
-      await loadLines()
-    }
+    else if (tab.value === 'lines') await loadLines()
   } catch (e) { error.value = (e as Error).message }
 }
-onMounted(load)
-watch(tab, load)
+onMounted(() => { fromAddress(); void load() })
+watch([tab, () => route.query.merchant, () => route.query.currency], ([k], [was]) => {
+  const other = k === 'lines' && fromAddress()
+  if (k !== was || other) void load()
+})
 </script>
 
 <template>
@@ -199,7 +259,7 @@ watch(tab, load)
         @click="setTab(k)">{{ t('ad.fee.t.' + k) }}<span v-if="k === 'payments' && monitor.feePayWaiting" class="badge" data-testid="afee-waiting">{{ monitor.feePayWaiting }}</span></button>
     </div>
     <div v-if="error" class="banner bad" data-testid="afee-error">{{ error }}</div>
-    <div v-if="notice" class="banner ok" @click="notice = ''">{{ notice }}</div>
+    <div v-if="notice" class="banner ok" style="white-space:pre-line" data-testid="afee-notice" @click="notice = ''">{{ notice }}</div>
 
     <template v-if="tab === 'merchants'">
       <div class="sums" data-testid="afee-totals">
@@ -270,7 +330,7 @@ watch(tab, load)
           <label>{{ t('ad.fee.f.cap') }}<input v-model="f.cap" inputmode="decimal" :disabled="f.back" data-testid="afee-f-cap" /></label>
           <label v-if="f.cap.trim() !== ''">{{ t('ad.fee.f.cap_cur') }}<input v-model="f.capCur" maxlength="3" placeholder="PHP" data-testid="afee-f-capcur" /></label>
           <label>{{ t('ad.fee.f.from') }}<input v-model="f.from" type="datetime-local" data-testid="afee-f-from" /></label>
-          <label v-if="f.scope === 'merchant' && !f.back">{{ t('ad.fee.f.until') }}<input v-model="f.until" type="datetime-local" data-testid="afee-f-until" /></label>
+          <label v-if="f.scope === 'merchant' && !f.back">{{ t('ad.fee.f.until') }}<input v-model="f.until" type="datetime-local" data-testid="afee-f-until" /><span class="small" data-testid="afee-f-until-hint">{{ t('ad.fee.f.until_hint') }}</span></label>
           <label class="wide">{{ t('ad.fee.f.note') }}<input v-model="f.note" maxlength="200" data-testid="afee-f-note" /></label>
         </div>
         <div><button class="btn primary" :disabled="saving || !f.kinds.length" data-testid="afee-f-save" @click="saveRate">{{ t('ad.fee.f.save') }}</button></div>
@@ -286,7 +346,7 @@ watch(tab, load)
               <td>{{ scopeName(r) }}</td><td>{{ feeSourceName(r.source) }}</td><td>{{ t('fw.kind.' + r.kind) }}</td>
               <td class="r"><b>{{ r.rate_bp == null ? t('ad.fee.r.back') : rateText(r.rate_bp) }}</b></td>
               <td class="r">{{ r.cap ? money(r.cap, r.cap_currency) : '—' }}</td>
-              <td>{{ when(r.starts_at) }}</td><td>{{ r.ends_at ? when(r.ends_at) : '—' }}</td><td>{{ r.note }}</td><td>{{ r.by }}</td>
+              <td>{{ when(r.starts_at) }}</td><td>{{ r.ends_at ? when(r.ends_at) : '—' }}<div v-if="r.ends_at && r.state !== 'over' && r.state !== 'off'" class="small muted" data-testid="afee-rate-after">{{ afterText(r) }}</div></td><td>{{ r.note }}</td><td>{{ r.by }}</td>
               <td><span class="tag" :class="{ ok: r.state === 'now', warn: r.state === 'next' }">{{ t('ad.fee.st.' + r.state) }}</span></td>
               <td class="r"><button v-if="r.state === 'next'" class="btn small" data-testid="afee-rate-cancel" @click="cancelRate(r)">{{ t('ad.fee.r.cancel') }}</button></td>
             </tr>
@@ -296,7 +356,7 @@ watch(tab, load)
     </template>
 
     <template v-if="tab === 'lines'">
-      <form class="row wrap" style="gap:8px;align-items:flex-end" @submit.prevent="load">
+      <form class="row wrap" style="gap:8px;align-items:flex-end" @submit.prevent="find">
         <label>{{ t('ad.fee.l.merchant') }}<input v-model="lf.merchant" inputmode="numeric" style="width:150px" data-testid="afee-l-merchant" /></label>
         <label>{{ t('ad.fee.l.kind') }}
           <select v-model="lf.kind" data-testid="afee-l-kind"><option value="">{{ t('ad.fee.l.all') }}</option>
@@ -320,10 +380,10 @@ watch(tab, load)
             <button type="button" class="btn small" :class="{ primary: months === b.currency }" data-testid="afee-months" @click="months = months === b.currency ? '' : b.currency">{{ t('ad.fee.h.statements') }}</button>
           </span>
         </div>
-        <FeeStatements v-if="months" :key="months + ':' + book.merchant_id + ':' + lines.length" :currency="months" :path="`/admin/fees/merchants/${book.merchant_id}/statements`" style="margin-top:10px" />
+        <FeeStatements v-if="months" :key="months + ':' + book.merchant_id + ':' + read" :currency="months" :path="`/admin/fees/merchants/${book.merchant_id}/statements`" style="margin-top:10px" />
         <AdminFeeLock :summary="book" @changed="book = $event; notice = t('ad.fee.k.done')" />
       </div>
-      <AdminFeeHand v-if="hand && book" :what="hand.what" :summary="book" :book="hand.book" @close="hand = null" @done="handDone" />
+      <AdminFeeHand v-if="hand && book" :what="hand.what" :summary="book" :book="hand.book" :keys="handKeys" @close="handClosed" @done="handDone" />
       <div class="card" style="padding:0;overflow:auto">
         <table class="data" data-testid="afee-lines">
           <thead><tr><th>{{ t('ad.fee.l.time') }}</th><th>{{ t('ad.fee.c.merchant') }}</th><th>{{ t('ad.fee.l.store') }}</th><th>{{ t('ad.fee.l.order') }}</th>

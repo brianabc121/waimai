@@ -98,7 +98,7 @@ func TestBills(t *testing.T) {
 	if n != 0 {
 		t.Fatalf("made %d statements twice", n)
 	}
-	all, err := a.ListSettlements(ctx)
+	all, _, err := a.ListSettlements(ctx, "")
 	noErr(t, err)
 	var st *app.Settlement
 	for i := range all {

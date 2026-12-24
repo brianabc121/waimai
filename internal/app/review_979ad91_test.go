@@ -158,7 +158,7 @@ func TestSettlementLeavesOutDeliveryPlatforms(t *testing.T) {
 
 	_, err = a.MakeSettlements(ctx)
 	noErr(t, err)
-	all, err := a.ListSettlements(ctx)
+	all, _, err := a.ListSettlements(ctx, "")
 	noErr(t, err)
 	var st *app.Settlement
 	for i := range all {
