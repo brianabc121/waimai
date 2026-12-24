@@ -22,6 +22,8 @@ import '../../video/strings'
 import MerchantBadge from '../im/MerchantBadge.vue'
 import LevelBadge from '../../level/LevelBadge.vue'
 import { lvRing } from '../../level/look'
+import { runLeft, runOpen, runTitle } from '../../runs'
+import '../../plazaRuns'
 
 // src: the plaza, or a person's page (§5.3)
 const props = defineProps<{ post: FeedPost; src?: 'plaza' | 'person'; far?: boolean }>()
@@ -39,6 +41,28 @@ const meetupCard = computed(() => p.value.cards.find(c => c.k === 'meetup')?.mee
 const meetup = computed(() => p.value.media.length ? undefined : meetupCard.value)
 const shotOf = computed(() => p.value.media.length ? meetupCard.value : undefined)
 const look = computed(() => meetup.value ? catLook(meetup.value.category) : null)
+// a group order passed on to the plaza (docs/MERCHANT_GROUP_ORDER_DESIGN.md
+// GC7): its picture, where and when, how it goes now; over, greyed
+const goCard = computed(() => p.value.cards.find(c => c.k === 'run' || c.k === 'gorder'))
+const goOn = computed(() => {
+  const c = goCard.value
+  if (!c || c.state !== 'ok') return false
+  return c.run ? runOpen(c.run) : !!c.gorder && Date.parse(c.gorder.closes_at) > Date.now()
+})
+const goPic = computed(() => goCard.value?.run?.pic || goCard.value?.logo || goCard.value?.gorder?.logo || '')
+const goTitle = computed(() => {
+  const c = goCard.value
+  if (c?.run) return runTitle(c.run, c.run.timezone)
+  if (c?.gorder) return `${c.store || c.gorder.store} · ${c.gorder.service_type === 'pickup' ? t('cm.pickup') : t('cm.delivery')}`
+  return ''
+})
+const goLine = computed(() => {
+  const c = goCard.value
+  if (!c) return ''
+  if (!goOn.value) return c.state === 'off' ? t('gc.link_off') : c.run?.status === 'closed' ? t('rn.st_closed', { n: c.run.orders }) : t('gc.over')
+  if (c.run) return `${t('rn.orders', { n: c.run.orders })} · ${t('rn.left', { s: runLeft(c.run.closes_at) })}`
+  return c.gorder ? `${t('gc.people', { n: c.gorder.people })} · ${t('rn.left', { s: runLeft(c.gorder.closes_at) })}` : ''
+})
 const where = computed(() => [p.value.far ? t('pz.from', { city: p.value.city || p.value.area || '' }) : p.value.area, p.value.km != null ? kmName(p.value.km) : ''].filter(Boolean).join(' · '))
 const hot = computed(() => p.value.hot === 'pick' ? t('pz.pick') : p.value.hot ? (p.value.heat ? t('pz.hot_n', { n: p.value.heat }) : t('pz.hot')) : '')
 const checking = computed(() => p.value.status !== 'published' && !!p.value.mine)
@@ -64,10 +88,15 @@ const to = computed(() => meetup.value ? meetupPath(meetup.value) : overTo(route
     <div v-else-if="news" class="nws" data-testid="card-news" :class="{ off: news.state !== 'ok' }">
       <img v-if="news.pic && news.state === 'ok'" :src="news.pic" alt="" loading="lazy" decoding="async" />
       <span><i>{{ t('nw.title') }}</i>{{ news.name }}</span></div>
+    <div v-else-if="goCard" class="nws gor" data-testid="card-go" :data-kind="goCard.k" :data-state="goCard.state" :class="{ off: !goOn }">
+      <img v-if="goPic" :src="goPic" alt="" loading="lazy" decoding="async" />
+      <span><i>{{ t('gc.kind') }}</i>{{ goTitle }}</span>
+      <small data-testid="card-go-line">{{ goLine }}</small></div>
     <div v-else class="txt"><p>{{ p.body }}</p>
       <span v-if="tagName" class="ordered in" data-testid="card-ordered">{{ t('pz.ordered', { name: tagName }) }}</span></div>
     <i v-if="p.coupon" class="coupon" data-testid="card-coupon">{{ t('pz.coupon') }}</i>
-    <p v-if="(cover || news || meetup) && p.body" class="title">{{ p.body }}</p>
+    <i v-else-if="goCard && cover" class="coupon" data-testid="card-go-mark">{{ t('gc.kind') }}</i>
+    <p v-if="(cover || news || meetup || goCard) && p.body" class="title">{{ p.body }}</p>
     <span v-if="hot && !checking" class="hotb" :class="p.hot" data-testid="card-hot">
       <svg v-if="p.hot === 'hot'" viewBox="0 0 24 24" width="11" height="11" aria-hidden="true"><path fill-rule="evenodd" clip-rule="evenodd" d="M12.963 2.286a.75.75 0 0 0-1.071-.136 9.742 9.742 0 0 0-3.539 6.177A7.547 7.547 0 0 1 6.648 6.61a.75.75 0 0 0-1.152-.082A9 9 0 1 0 15.68 4.534a7.46 7.46 0 0 1-2.717-2.248zM15.75 14.25a3.75 3.75 0 1 1-7.313-1.172c.628.465 1.35.81 2.133 1a5.99 5.99 0 0 1 1.925-3.545 3.75 3.75 0 0 1 3.255 3.717z" fill="currentColor" /></svg>{{ hot }}</span>
     <div v-if="where" class="loc" :class="{ far, from: p.far }" data-testid="card-where">
@@ -106,6 +135,10 @@ const to = computed(() => meetup.value ? meetupPath(meetup.value) : overTo(route
 .nws span { display: block; padding: 8px 10px; font-size: 14px; font-weight: 600; line-height: 1.45; display: -webkit-box; -webkit-line-clamp: 3; line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
 .nws i { font-style: normal; font-size: 11px; color: #fff; background: var(--red); border-radius: 3px; padding: 0 4px; margin-inline-end: 5px; vertical-align: 1px; font-weight: 600; }
 .nws.off span { color: #9b8b7d; }
+.gor img { aspect-ratio: 16 / 9; }
+.gor small { display: block; padding: 0 10px 9px; margin-top: -4px; font-size: 12px; color: #a02c20; font-weight: 600; }
+.gor.off small { color: #9b8b7d; font-weight: 400; }
+.gor.off img { filter: grayscale(.6); opacity: .85; }
 .txt { background: linear-gradient(180deg, #fbefdc, #f6e6cc); padding: 14px 12px 12px; position: relative; }
 .txt p { margin: 0; font-size: 15px; line-height: 1.55; display: -webkit-box; -webkit-line-clamp: 5; line-clamp: 5; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; white-space: pre-wrap; }
 .ordered { position: absolute; inset-inline-start: 8px; bottom: 8px; max-width: calc(100% - 16px); background: #2f7d4f; color: #fff; font-size: 11px; line-height: 18px; padding: 0 6px; border-radius: 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

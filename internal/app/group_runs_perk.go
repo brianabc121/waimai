@@ -76,9 +76,25 @@ func (a *App) perkRunView(ctx context.Context, r groupReader, p *perkRow, v *Per
 		v.State = "ended"
 		return nil
 	}
-	run, err := a.GroupRunOf(ctx, p.branchID, *p.runID)
+	pr, state, err := a.perkRunOf(ctx, p.branchID, p.brandID, *p.runID, r.CustomerID, r.Lang, now)
 	if err != nil {
 		return err
+	}
+	v.Run, v.Question = pr, p.question
+	if state != "" {
+		v.State = state
+	}
+	return nil
+}
+
+// perkRunOf is a run as its card shows it to a reader (customerID, 0 for
+// none): in a fan group (SJ13) and in the plaza (GC7). state is "" while it
+// takes orders, gone when it has all it takes, ended once it closed or was
+// called off.
+func (a *App) perkRunOf(ctx context.Context, branchID, brandID, runID, customerID int64, lang string, now time.Time) (*PerkRun, string, error) {
+	run, err := a.GroupRunOf(ctx, branchID, runID)
+	if err != nil {
+		return nil, "", err
 	}
 	pr := &PerkRun{ID: run.ID, Code: run.Code, Mode: run.Mode, PlaceName: run.PlaceName, ServeAt: run.ServeAt, ClosesAt: run.ClosesAt,
 		Fee: run.Fee, MinOrder: run.MinOrder, Currency: run.Currency, Timezone: run.Timezone, Orders: run.Orders,
@@ -86,12 +102,12 @@ func (a *App) perkRunView(ctx context.Context, r groupReader, p *perkRow, v *Per
 	var items []CardRef
 	for _, it := range run.Items {
 		pr.Goods = append(pr.Goods, it.Name)
-		items = append(items, CardRef{K: "item", ID: it.ItemID, B: p.brandID})
+		items = append(items, CardRef{K: "item", ID: it.ItemID, B: brandID})
 	}
 	if len(items) > 0 {
-		cs, err := a.cardViewsAll(ctx, CardViewer{Kind: "store", BranchID: p.branchID}, items, r.Lang)
+		cs, err := a.cardViewsAll(ctx, CardViewer{Kind: "store", BranchID: branchID}, items, lang)
 		if err != nil {
-			return err
+			return nil, "", err
 		}
 		names := map[int64]string{}
 		for _, c := range cs {
@@ -113,21 +129,20 @@ func (a *App) perkRunView(ctx context.Context, r groupReader, p *perkRow, v *Per
 			}
 		}
 	}
-	if r.CustomerID != 0 {
+	if customerID != 0 {
 		err := a.DB.QueryRow(ctx, `SELECT o.run_no FROM orders o WHERE o.group_run_id=$1 AND o.customer_id=$2 AND `+runLive+`
-			ORDER BY o.id DESC LIMIT 1`, run.ID, r.CustomerID).Scan(&pr.MyRunNo)
+			ORDER BY o.id DESC LIMIT 1`, run.ID, customerID).Scan(&pr.MyRunNo)
 		if err != nil && !isNoRows(err) {
-			return err
+			return nil, "", err
 		}
 	}
-	v.Run, v.Question = pr, p.question
 	switch {
 	case run.Status != "open" || !run.ClosesAt.After(now):
-		v.State = "ended"
+		return pr, "ended", nil
 	case run.MaxOrders != nil && run.Orders >= *run.MaxOrders:
-		v.State = "gone"
+		return pr, "gone", nil
 	}
-	return nil
+	return pr, "", nil
 }
 
 // notifyRunGroups tells the groups a run was sent to that its card changed:

@@ -41,8 +41,9 @@ const (
 )
 
 // postCardKinds are the cards a post carries (§5.2): products, offers,
-// coupons to claim and top-up tiers.
-var postCardKinds = []string{"item", "promo", "coupon", "tier"}
+// coupons to claim and top-up tiers; and one of the store's runs, alone
+// (docs/MERCHANT_GROUP_ORDER_DESIGN.md GC1).
+var postCardKinds = []string{"item", "promo", "coupon", "tier", "run"}
 
 // postTemplates are where a post starts (§5.2).
 var postTemplates = []string{"", "new", "special", "event", "closed", "soldout"}
@@ -491,6 +492,10 @@ func (a *App) CreatePosts(ctx context.Context, branchID, userID int64, in PostIn
 			if err != nil {
 				return err
 			}
+			runID, err := postRun(ctx, tx, br, cards)
+			if err != nil {
+				return err
+			}
 			cardsJSON, _ := json.Marshal(cards)
 			var pin *time.Time
 			if in.Pin {
@@ -506,9 +511,9 @@ func (a *App) CreatePosts(ctx context.Context, branchID, userID int64, in PostIn
 			}
 			var id int64
 			if err := tx.QueryRow(ctx, `INSERT INTO posts (author, branch_id, brand_id, by_user_id, body, lang, template, media, cards, status,
-					comments_on, pinned_at, publish_at, audience, held)
-				VALUES ('brand',$1,$2,nullif($3,0),$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$9 = 'pending') RETURNING id`,
-				branchID, br.ID, userID, in.Body, in.Lang, in.Template, mediaJSON, cardsJSON, status, comments, pin, at, in.Audience).Scan(&id); err != nil {
+					comments_on, pinned_at, publish_at, audience, held, run_id)
+				VALUES ('brand',$1,$2,nullif($3,0),$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$9 = 'pending',nullif($14,0)) RETURNING id`,
+				branchID, br.ID, userID, in.Body, in.Lang, in.Template, mediaJSON, cardsJSON, status, comments, pin, at, in.Audience, runID).Scan(&id); err != nil {
 				return err
 			}
 			out.IDs = append(out.IDs, id)
@@ -604,8 +609,9 @@ func (a *App) EditPost(ctx context.Context, branchID, postID int64, in PostIn) e
 		var brandID int64
 		var status, audience, wasBody string
 		var wasMedia []byte
-		err := tx.QueryRow(ctx, `SELECT brand_id, status, audience, body, media FROM posts WHERE id=$1 AND branch_id=$2 AND author='brand' FOR UPDATE`,
-			postID, branchID).Scan(&brandID, &status, &audience, &wasBody, &wasMedia)
+		var runID *int64
+		err := tx.QueryRow(ctx, `SELECT brand_id, status, audience, body, media, run_id FROM posts WHERE id=$1 AND branch_id=$2 AND author='brand' FOR UPDATE`,
+			postID, branchID).Scan(&brandID, &status, &audience, &wasBody, &wasMedia, &runID)
 		if isNoRows(err) {
 			return errPostNotFound
 		}
@@ -632,8 +638,14 @@ func (a *App) EditPost(ctx context.Context, branchID, postID int64, in PostIn) e
 		if err != nil {
 			return err
 		}
-		cards, err := a.readPostCards(ctx, tx, branchID, br, in.Cards)
-		if err != nil {
+		// a run's post keeps its run, closed or not; no other post takes one
+		// on in an edit (docs/MERCHANT_GROUP_ORDER_DESIGN.md GC9)
+		var cards []CardRef
+		if runID != nil {
+			cards = []CardRef{{K: "run", ID: *runID}}
+		} else if len(in.Cards) > 0 && in.Cards[0].K == "run" {
+			return ErrValidation("a group order is posted from its own page")
+		} else if cards, err = a.readPostCards(ctx, tx, branchID, br, in.Cards); err != nil {
 			return err
 		}
 		mediaJSON, _ := json.Marshal(media)

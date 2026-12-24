@@ -700,6 +700,7 @@ R 这一组是最重要的：任何一条改金额的路径如果绕开了 `load
 | 151 | 活动召集收费活动挂课程名额（规则 HZ50–HZ52、HZ65、HZ66，样例 HZ-S2，BALANCE_CHECK.md HZ-S2；docs/MEETUP_DESIGN.md 第 9 节）。活动页报名 = 在店铺页约这节课（`bookSeat`，算商城单）：一个名额一张服务单，价钱是课程的；页面上的价钱、剩几个名额都是后端从课程读的。课 800.00（价内税 12%，税 85.71）：报名后订单应付 **800.00**，不收钱；到店前台签到 = 活动签到；结账店铺余额 300.00 + 现金 500.00 = 800.00。另一节课 3 个名额满了、第四个人选了等候补：第一位报名的人开课前退出 → 订单照约课取消，没收过钱，余额和账本都不动；候补第一位自动补上，补上时才建单（800.00，那一刻的价钱），活动报名又是 3 / 3。店员在前台取消某人的名额、课程取消、改线上名额，活动的报名、人数、名额跟着变（`class_seats` 触发器）；课程取消时活动一起取消。流瑜伽 450.00 的课三个人从活动报名，每张单 450.00。每步 `checked` | `internal/pricing` `TestPricingCheckSamples`（HZ-S2）；真库 `TestBalanceSampleHZS2_ClassMeetup`、`TestStoreMeetupClass`、`TestStoreMeetupClassArrives` |
 | 152 | 平台券补贴订单一完成就进商家余额（brian 2026-12-24 定：“改为订单一完成就进入余额”，docs/PLATFORM_FEE_DESIGN.md 第 13.7 节；BALANCE_CHECK.md 规则 W70 改写，样例 B-S82–B-S85；订单金额、每张单的服务费、平台券补贴和月结单的金额怎么算都不变，规则 P8、FW9–FW11，改的只是补贴什么时候进余额）。用了 600.00 平台券的商城自取单 3,900.00 取走：同一刻商家余额 600.00、欠服务费 195.00；四张都取走欠 780.00，余额还是 600.00，一分没抵；这个月过完写月结单 1 单 600.00，余额不变（不是 1,200.00），再写一遍也不变；提 500.00 充服务费、打款 100.00 同第 150 格。欠 19.50 到上限停用着的店，取走那一刻余额就有 50.00，也不自动抵。两家门店的单先后取走，余额 50.00、80.00。以前完成的一张 40.00 由后台一轮补记一次，再跑不重记；以前整张入账的 60.00 月结单后面的单不重记：余额 100.00，不是 160.00。接口上：69.00 的茶用 50.00 平台券送达，余额 50.00、欠 3.45，月结单写出来余额不变。直接改坏订单上记的数、订单的补贴、月结单标记，逐单检查和全账本检查都查得出来。每一步订单的应付不变（每步 `checked`，现在连 W70 一起查），最后 `walletClean`；页面上的余额和月结单都是接口给的，页面不加减 | `TestBalanceSampleMerchantBalance`、`TestBalanceSampleMerchantBalanceRevoke`、`TestBalanceSampleMerchantBalanceTwoStores`、`TestBalanceSampleMerchantBalanceFromBefore`、`TestMerchantBalanceChecks`、`TestBills`、httpapi `TestPlatformFeeBalanceOverHTTP`、`e2e/bills.cjs` |
 | 153 | 订单完成后又退款，平台券补贴从商家余额收回（brian 2026-12-24 定，docs/PLATFORM_FEE_DESIGN.md 第 13.8 节；规则 BT1，BALANCE_CHECK.md 规则 W72、W70、W71，样例 BT-S1、B-S86、B-S87；订单金额、退款的建议金额、服务费的退回、月结单的金额怎么算都不变，规则 D7a、FW7、P8）。A 单 380.00 用 50.00 平台券、B 单 230.00 用 50.00 平台券，都取走：余额 100.00。A 退饭 120.00：剩下的还够抵，补贴不动；A 再退两份面（最后的商品）：收回 50.00，余额 50.00。B 先试算，再退蛋糕：只剩茶 30.00，平台券只抵 30.00，收回 20.00，余额 30.00；月结单还是 2 单 100.00。余额已经打款的 C 单整单退：余额 −50.00，打款和转去充服务费都拒绝；后面两张单的补贴 30.00、50.00 先补上，余额 30.00，最多打款 30.00；服务费账一分没被抵。以前完成没入账的订单、以前整张入账的月结单后面的订单、以前整单退过没收回的订单，都只收回一次。接口上：69.00 的茶整单退，试算和实记都说收回 50.00，余额 46.55 − 50.00 = −3.45。直接改坏收回记录、凭证、余额，逐单检查和全账本检查都查得出来。每一步 `checked`，最后 `walletClean`；页面上的“会收回多少”“退款收回”“还差多少”都是接口给的 | `TestPricingCheckSamples`（BT-S1）、`TestPricingCheckSubsidyKept`、`TestBalanceSampleMerchantBalanceRefund`、`TestBalanceSampleMerchantBalanceRefundShort`、`TestMerchantBalanceRefundFromBefore`、`TestMerchantBalanceRefundChecks`、httpapi `TestPlatformFeeBalanceOverHTTP`、`e2e/bills.cjs` |
+| 154 | 拼单发到广场（docs/MERCHANT_GROUP_ORDER_DESIGN.md 第 21 节，GC1–GC12；样例 SJ-S8）。商家拼单、顾客拼单发成广场帖子，卡片每次从拼单现读（每人配送费、已有几单、我的取餐号都是拼单的数，顾客拼单的卡片不写谁欠谁多少），帖子不算钱；广场上的人点卡片进拼单页下单，钱就是拼单的单：卤肉饭 150.00 × 2 + 每人配送费 20.00 = **320.00**，同一购物车不在拼单里照区域配送费 49.00 = **349.00**；截单后卡片写“已截单”、帖子留着 `checked` | `TestPricingCheckSamples`（SJ-S8 两条）、`TestPlazaGroupOrders`、`TestPlazaCustomerGroupOrder`；`e2e/group-run-plaza.cjs` |
 
 ---
 
@@ -3560,6 +3561,15 @@ ZL-S1 的单（430.00，说用 ₱1,000，选的是找现金）。骑手没带�
 - 应付 = 240.00 + 15.00 = **255.00**（货到付款）。
 - 同一购物车不在拼单里：小计 240.00、配送费照区域 49.00，应付 240.00 + 49.00 = **289.00**。
 - 自动建的拼单和商家手动建的走同一个发起（`StartGroupRun`），每人配送费照第 2.2q 节 SJ35 进报价，计价引擎不改。
+
+### SJ-S8 从广场上的拼单帖加入的单，钱和从链接进来的一样（规则 GC12、SJ35，样例在 `TestPricingCheckSamples`，真库测试 `TestPlazaGroupOrders`；docs/MERCHANT_GROUP_ORDER_DESIGN.md 第 21 节）
+
+菲律宾比索，不含税，没有包装费和服务费，没有活动。店铺区域配送费 49.00、起送 150.00。商家拼单送到 Ayala Tower One，每人配送费 20.00、不设每单起送；商家把它发到广场，广场上的顾客点帖子里拼单卡的“我也要”进拼单页下单。
+
+- 卤肉饭 150.00 × 2：小计 150.00 × 2 = 300.00。配送费 = 拼单的每人配送费 **20.00**（不是区域的 49.00）。
+- 应付 = 300.00 + 20.00 = **320.00**（货到付款）。
+- 同一购物车不在拼单里：小计 300.00、配送费照区域 49.00，应付 300.00 + 49.00 = **349.00**。
+- 帖子和卡片不算钱，卡片上的每人配送费、已有几单都是拼单自己的数；从广场进去的是拼单的链接（店铺自己的网址），下的就是这个拼单的单，计价引擎不改。
 
 ## 5. 改动流程（每个涉及金额的 PR 都要做）
 
