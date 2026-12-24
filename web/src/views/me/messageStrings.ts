@@ -398,6 +398,13 @@ extend({
   'msg.meetup.series_failed.body': ['点开活动，用“再办一次”自己开', 'Open the event and use “Hold it again”'],
   'msg.meetup.group_keep': ['群主想留下这个群，你要留下吗：{name}', 'The owner keeps the group. Will you stay? {name}'],
   'msg.meetup.group_keep.body': ['点开群，点“留下”', 'Open the group and tap “Stay”'],
+  // the group before signing up (docs/MEETUP_GROUP_DESIGN.md HZ79, HZ83, HZ84, HZ91)
+  'msg.meetup.group_in': ['可以进活动群了：{title}', 'You are in the event group: {title}'], 'msg.meetup.group_in.body': ['报名后一直留在群里', 'Sign up to stay in it'],
+  'msg.meetup.group_no': ['没能进活动群：{title}', 'Not let into the event group: {title}'], 'msg.meetup.group_no.body': ['想去可以直接报名，报名后自动进群', 'You may still sign up: then you are in it'],
+  'msg.meetup.group_soon': ['还有 {hours} 小时，报名后留在活动群：{title}', '{hours} h left: sign up to stay in the event group: {title}'],
+  'msg.meetup.group_soon.body': ['到点没报名会自动移出', 'Not signed up in time, you are let go'],
+  'msg.meetup.group_out': ['你在 {hours} 小时内没报名，已移出活动群：{title}', 'Not signed up in {hours} h: out of the event group: {title}'],
+  'msg.meetup.group_out.body': ['报名后会自动回到群里', 'Sign up and you are back in it'],
   // 用户等级 (docs/USER_LEVEL_DESIGN.md §9.3, DJ36): told after the day's run, or when the platform acts by
   // hand. Content taken down is named, never how much growth it cost (DJ41).
   'me.level': ['我的等级', 'My level'], 'mm.kind_level': ['等级', 'Level'],

@@ -7,7 +7,7 @@ import { ApiError, get, newKey, patch, post, put } from './api'
 import { extend, intlTag, t } from './i18n'
 import { money } from './moneyFmt'
 import { clockOf, dayOf, daysBetween, localDay, minutesBetween, progressOf } from './meetupWhen'
-import { ownError } from './ownGroups'
+import { ownError, type OwnRequest } from './ownGroups'
 import { plazaError } from './plaza'
 import type { CardView } from './cards'
 import { classErr } from './classes'
@@ -49,6 +49,11 @@ export interface MeetupPage extends MeetupCard {
   // again and its group (HZ38–HZ42): group_id when the one looking is in its group; series for its host;
   // again_off: held again by its host, and one not its host said no more of theirs
   group_on: boolean; group_id?: number; series_no?: number; weeks?: number; series?: MeetupSeries; again_off?: boolean
+  // the group before signing up (docs/MEETUP_GROUP_DESIGN.md HZ76–HZ88): its host's asking and hours; how many in it,
+  // how many not signed up, full of those; the one looking: in it, in it not signed up (until when), asking, let go;
+  // to its host, how many ask
+  group_ask?: boolean; group_hours?: number; group_members?: number; group_pre?: number; group_full?: boolean
+  my_group?: 'in' | 'pre' | 'asked' | 'out'; group_until?: string; group_asks?: number
   // a group order hung on it (HZ53), /go/<code>
   go_code?: string
   // a store's (§9): its goods (HZ46), the coupon of checking in (HZ47), its fans' group with the brand's code for
@@ -78,6 +83,8 @@ export interface MeetupIn {
   to_feed: boolean; words: string; lang: string; notes_ok: boolean; anyway: boolean; checkin: boolean
   // its group (HZ40); held again from one over (HZ38); every week for so many weeks (HZ39), on starting only
   group?: boolean; again_of?: number; weeks?: number
+  // its group's asking and hours for those not signed up (HZ76)
+  group_ask?: boolean; group_hours?: number
   // a group order's link to hang on it (HZ53)
   go_code?: string
   // a store's (§9): the brand holding it, a class's session (fee class), the coupon of checking in, goods shown, "进店铺粉丝群"
@@ -89,6 +96,10 @@ export interface MeetupPerson extends PostFace {
   plus: number; answers: string[]; hidden: boolean; asked_at: string; late_leave?: boolean; moved_ok?: boolean
   arrived_at?: string; arrived_how?: 'scan' | 'pass' | 'list' | 'class'; noshow_at?: string; noshows?: number
 }
+// those in a meetup's group not signed up, to its host (HZ77)
+export interface MeetupGroupPerson { who: { kind: string; handle?: string; name: string; avatar?: string }; joined_at: string; until?: string }
+export interface MeetupGroupPeople { group_id: number; signed: number; pre: MeetupGroupPerson[]; asks: number }
+export interface MeetupGroupJoined { group_id?: number; until?: string; asked?: boolean }
 export interface MeetupAsk {
   lat?: number; lng?: number; plaza?: number; sort?: string; day?: string; cat?: string; free?: boolean; who?: string; open?: boolean
   past?: boolean; q?: string; offset?: number; country?: string
@@ -107,6 +118,8 @@ export const MY_MEETUP_TABS = ['going', 'interested', 'hosting', 'been'] as cons
 export const MEETUP_PHOTOS_MAX = 10
 export const MEETUP_QUESTIONS_MAX = 3
 export const MEETUP_WEEKS = [0, 2, 3, 4, 6, 8, 12] as const
+// hours one not signed up stays in its group (HZ76)
+export const MEETUP_GROUP_HOURS = [2, 6, 12, 24, 48, 72] as const
 
 function query(a: Record<string, unknown>): string {
   const p = new URLSearchParams()
@@ -151,7 +164,18 @@ export const shootMeetup = (id: number, s: { body: string; photos: MeetupPhoto[]
   post<{ id: number; status: string }>(`${C}/${id}/shots`, s, { 'Idempotency-Key': key })
 export const foldShot = (id: number, postID: number, folded: boolean, bid = 0) => put(`${H(bid)}/${id}/shots/${postID}/fold`, { folded })
 // again and its group (HZ38–HZ42)
-export const setMeetupGroup = (id: number, on: boolean) => post(`${C}/${id}/group`, { on }, { 'Idempotency-Key': newKey() })
+export const setMeetupGroup = (id: number, on: boolean, how: { ask?: boolean; hours?: number } = {}) =>
+  post(`${C}/${id}/group`, { on, ...how }, { 'Idempotency-Key': newKey() })
+// check-in turned on or off after (HZ69)
+export const setMeetupCheckin = (id: number, on: boolean, bid = 0) => put(`${H(bid)}/${id}/checkin-on`, { on })
+// the group before signing up (HZ78–HZ80)
+export const joinMeetupGroup = (id: number, code: string, note = '') =>
+  post<MeetupGroupJoined>(`${C}/${id}/group/join`, { code, note }, { 'Idempotency-Key': newKey() })
+export const withdrawMeetupGroupAsk = (id: number) => post(`${C}/${id}/group/ask/withdraw`, {}, { 'Idempotency-Key': newKey() })
+export const meetupGroupAsks = (id: number) => get<{ asks: OwnRequest[] }>(`${C}/${id}/group/asks`)
+export const decideMeetupGroupAsk = (id: number, rid: number, approve: boolean) =>
+  post(`${C}/${id}/group/asks/${rid}/${approve ? 'approve' : 'decline'}`, {}, { 'Idempotency-Key': newKey() })
+export const meetupGroupPeople = (id: number) => get<MeetupGroupPeople>(`${C}/${id}/group/people`)
 export const keepMeetupGroup = (id: number) => post(`${C}/${id}/group/keep`, {}, { 'Idempotency-Key': newKey() })
 export const stayInMeetupGroup = (groupID: number, stay: boolean) => post(`/customer/own-groups/${groupID}/meetup-stay`, { stay }, { 'Idempotency-Key': newKey() })
 export const setAgainOff = (id: number, off: boolean) => put(`${C}/${id}/again-off`, { off })
@@ -234,6 +258,17 @@ export const hostName = (m: MeetupCard) => m.host?.name ?? ''
 // the deadline: "周六 13:00 报名截止"
 export const closesText = (m: MeetupCard) => t('hz.closes', { when: whenText({ starts_at: m.closes_at, tz: m.tz }) })
 export const lastsMinutes = (m: { starts_at: string; ends_at: string }) => minutesBetween(m.starts_at, m.ends_at)
+// how long one not signed up stays in its group: "还有 18 小时", under an hour "还有 40 分钟" (HZ85)
+export function leftText(until?: string): string {
+  if (!until) return ''
+  const mins = Math.max(0, Math.round((Date.parse(until) - Date.now()) / 60e3))
+  return mins < 60 ? t('hz.pg.left_m', { n: Math.max(mins, 1) }) : t('hz.pg.left_h', { n: Math.round(mins / 60) })
+}
+// one coming into its group now stays until the host's hours, or the close if sooner (HZ81)
+export function preUntilOf(m: Pick<MeetupPage, 'closes_at' | 'group_hours'>): { at: string; close: boolean } {
+  const u = Date.now() + (m.group_hours || 24) * 3600e3, c = Date.parse(m.closes_at)
+  return c < u ? { at: m.closes_at, close: true } : { at: new Date(u).toISOString(), close: false }
+}
 
 export function meetupError(e: unknown): string {
   if (!(e instanceof ApiError)) return (e as Error)?.message ?? String(e)
@@ -284,6 +319,12 @@ export function meetupError(e: unknown): string {
     case 'MEETUP_GROUP_LINK': case 'MEETUP_GROUP_OWNER': return t('hz.e.group_fixed')
     case 'MEETUP_GROUP_KEEP': return t('hz.e.group_keep')
     case 'MEETUP_GROUP_NONE': return t('hz.e.group_none')
+    case 'MEETUP_PRE_OUT': return t('hz.e.pre_out')
+    case 'MEETUP_PRE_FULL': return t('hz.e.pre_full')
+    case 'MEETUP_PRE_MANY': return t('hz.e.pre_many', { n: d.limit ?? 0 })
+    case 'MEETUP_CHECKIN_TAKEN': return t('hz.e.checkin_taken')
+    case 'MEETUP_COUPON_CHECKIN': return t('hz.e.coupon_checkin')
+    case 'JOIN_WAIT': case 'GROUP_BANNED': case 'NOT_MEMBER': return ownError(e)
     case 'OWN_GROUP_LIMIT': case 'GROUPS_CLOSED': case 'GROUP_BLOCKED': return ownError(e)
     case 'DAILY_LIMIT': if (d.what === 'meetups') return t('hz.e.daily', { n: d.limit ?? 0 }); break
     // a store's (§9)
@@ -532,25 +573,26 @@ extend({
   'hz.sh.who': ['去了的人和发起人能晒照片', 'Those who went and the host share photos'],
   'hz.sh.badge': ['活动照片 · {title}', 'Event photos · {title}'],
   'hz.f.checkin': ['当天签到', 'Check-in on the day'],
-  'hz.f.checkin_sub': ['到了的人扫你的签到码；结束后能标“没来”', 'People scan your code when they arrive; after it you may mark no-shows'],
+  'hz.f.checkin_sub': ['到场的人扫你的签到码点“我到了”。开了能知道谁真的来了、能送签到券', 'People who come scan your code and tap "I am here". With it you know who really came, and can give a coupon for coming'],
+  'hz.f.checkin_sub_lv': ['到场的人扫你的签到码点“我到了”。开了能知道谁真的来了、能送签到券，去过的人和你才会涨成长值', 'People who come scan your code and tap "I am here". With it you know who really came, can give a coupon for coming, and those who came and you grow in level'],
   // again and its group (HZ38–HZ42)
   'hz.f.weeks': ['每周重复', 'Every week'],
   'hz.f.weeks_none': ['不重复', 'Just once'],
   'hz.f.weeks_n': ['每周一次，共 {n} 周', 'Weekly, for {n} weeks'],
   'hz.f.weeks_note': ['每一场都是单独的活动、单独报名。每场开始前 7 天自动开下一场的报名，你可以跳过某一周或停掉', 'Each week is its own event with its own sign-ups. The next one opens 7 days before it starts; you may skip a week or stop'],
   'hz.f.group': ['开活动群', 'Event group'],
-  'hz.f.group_sub': ['报名去的人自动进群，活动结束 7 天后群自动解散', 'Those going are in it; it closes by itself 7 days after the event'],
+  'hz.f.group_sub': ['报名的人自动进；想来的人也能先进群问问', 'Those going are in it; those who want to come may join first and ask'],
   'hz.f.title_again': ['再办一次', 'Hold it again'],
   'hz.f.again_note': ['照上次的填好了，选个新时间就行。发出后，上次去的人会收到通知', 'Filled in from last time: pick a new time. Those who went last time will hear of it'],
   'hz.series': ['每周一次 · 第 {no}/{weeks} 场', 'Weekly · {no} of {weeks}'],
   'hz.group_go': ['进活动群', 'Open the event group'],
-  'hz.group_note': ['报名去的人会自动进活动群', 'Those going are in its group'],
+  'hz.group_note': ['报名的人会自动进活动群', 'Those going are in its group'],
   'hz.again_tell': ['{name} 再办活动时通知我', 'Tell me when {name} holds one again'],
   'hz.j.group': ['进活动群', 'Join the event group'],
   'hz.j.group_note': ['报名去了就进群，退出活动就退出群', 'In once you are going; leaving the event leaves the group'],
   'hz.m.again': ['再办一次', 'Hold it again'],
   'hz.m.group': ['活动群', 'Event group'],
-  'hz.m.group_note': ['报名去的人自动进群。活动结束 7 天后群自动解散，在那之前你可以留下这个群', 'Those going are in it. It closes 7 days after the event; before then you may keep it'],
+  'hz.m.group_note': ['报名的人自动进群；想来的人也能先进群问问，到点没报名自动移出。活动结束 7 天后群自动解散，在那之前你可以留下这个群', 'Those going are in it; those who want to come may join first, and are let go if they have not signed up in time. It closes 7 days after the event; before then you may keep it'],
   'hz.m.group_on': ['开活动群', 'Open a group'],
   'hz.m.group_off': ['关掉活动群', 'Close the group'],
   'hz.m.group_off_ok': ['关掉活动群？群会马上解散，群里的人不能再发言', 'Close the group? It closes at once and nobody can speak in it'],
@@ -568,7 +610,7 @@ extend({
   'hz.e.again': ['只能再办一次自己发起的、已经结束或取消的活动', 'Only one of yours that is over or called off can be held again'],
   'hz.e.series_done': ['每周重复的场次都开完了', 'All the weeks are out'],
   'hz.e.group_store': ['店铺的活动没有活动群，请用店铺的粉丝群', "A store's event has no group of its own: use the store's fan group"],
-  'hz.e.group_fixed': ['活动群只有报名去的人能进，不能发邀请链接或转让', 'Only those going are in an event group: no invite links and no handing it over'],
+  'hz.e.group_fixed': ['活动群不能发邀请链接，也不能转让', 'An event group has no invite links and is not handed over'],
   'hz.e.group_keep': ['活动结束后、群解散前才能留下这个群', 'The group is kept after the event and before it closes'],
   'hz.e.group_none': ['这个活动没有活动群', 'This event has no group'],
 })
@@ -608,4 +650,59 @@ extend({
   'hz.e.class_desk': ['课程活动的名单在“服务 → 课程”里管', 'A class\'s people are managed in Services → Classes'],
   'hz.e.checkin_class': ['课程活动在前台给课程签到', 'A class\'s check-in is at the class desk'],
   'hz.e.brand': ['这个品牌不能发活动', 'This brand cannot hold events'],
+})
+
+// v0.2 (docs/MEETUP_GROUP_DESIGN.md): check-in the host's choice (HZ69–HZ75), the group before signing up (HZ76–HZ91)
+extend({
+  // the form (HZ69, HZ76)
+  'hz.f.group_card': ['活动群', 'Event group'], 'hz.f.optional': ['选填', 'optional'],
+  'hz.f.group_ask': ['进群要我同意', 'I let people in'],
+  'hz.f.group_ask_sub': ['报名的人不用同意，直接进', 'Those who sign up come in without asking'],
+  'hz.f.group_hours': ['几小时内没报名就移出', 'Hours to sign up before being let go'],
+  'hz.f.group_hour': ['{n} 小时', '{n} h'],
+  'hz.f.group_note': ['先进群的人到点没报名会自动移出，报名截止时没报名的也一起移出。在家里办的、报名要同意的活动，“进群要我同意”默认打开。', 'Those who join first and do not sign up in time are let go, and all not signed up go when sign-ups close. For an event at home or one you approve, "I let people in" is on unless you turn it off.'],
+  // the page (HZ78–HZ85)
+  'hz.pg.group': ['活动群 · {n} 人在聊', 'Event group · {n} talking'],
+  'hz.pg.group_sub': ['{signed} 人已报名 · 想来的人能先进群问问，{hours} 小时内报名就能留下', '{signed} going · join first and ask; sign up within {hours} h to stay'],
+  'hz.pg.group_join': ['先进群聊聊', 'Join the chat first'], 'hz.pg.group_ask': ['申请进群', 'Ask to join'],
+  'hz.pg.group_asked': ['已申请，等{name}同意 · 也可以直接报名', 'Asked; {name} decides · or just sign up'],
+  'hz.pg.group_withdraw': ['撤回', 'Take back'],
+  'hz.pg.group_out': ['报名后自动进群', 'Sign up and you are in it'],
+  'hz.pg.group_full': ['群里人满了，报名就能进群', 'The group is full: sign up to come in'],
+  'hz.pg.group_pre': ['你在活动群里，还没报名 · {left}', 'In the event group, not signed up · {left}'],
+  'hz.pg.group_pre_go': ['去群里', 'Open it'],
+  'hz.pg.left_h': ['还有 {n} 小时', '{n} h left'], 'hz.pg.left_m': ['还有 {n} 分钟', '{n} min left'],
+  'hz.gs.who': ['活动群 · {n} 人（{signed} 人已报名）· 群主 {name}', 'Event group · {n} people ({signed} going) · host {name}'],
+  'hz.gs.time': ['进群 {hours} 小时内报名，就能留在群里（到{until}）；不然会自动移出。报名截止（{closes}）时没报名的也会移出。', 'Sign up within {hours} h of joining to stay (until {until}); else you are let go. All not signed up go when sign-ups close ({closes}).'],
+  'hz.gs.time_close': ['报名截止（{closes}）前报名，就能留在群里；不然截止时会自动移出。', 'Sign up before sign-ups close ({closes}) to stay; else you are let go then.'],
+  'hz.gs.talk': ['能看进群以后的聊天、能说话；报名以后才能私聊群友。', 'You read what is said after you join and may speak; private chats with members come once you sign up.'],
+  'hz.gs.seen': ['群友看得到你“还没报名”，看不到你的手机号。', 'Members see you have not signed up, never your number.'],
+  'hz.gs.safe': ['这是顾客自己发起的活动群，不是平台的群。不要在群里转账，AA 的钱到了现场再给。', 'This group is a customer\'s, not the platform\'s. Never send money in it: split costs on the day.'],
+  'hz.gs.ask': ['这个群进群要{name}同意。同意以后 {hours} 小时内报名就能留下。', '{name} lets people into this group. Once in, sign up within {hours} h to stay.'],
+  'hz.gs.note': ['写一句话，让{name}知道你是谁（50 字内，选填）', 'A line so {name} knows who you are (50 characters, optional)'],
+  'hz.gs.go': ['进群', 'Join'], 'hz.gs.ask_go': ['申请进群', 'Ask to join'],
+  'hz.gs.direct': ['不想等？直接报名', 'Rather not wait? Sign up'],
+  'hz.gs.direct_sub': ['报名就算“报了名”，以后自动进群，不用再申请', 'Signed up, you are in the group without asking'],
+  'hz.gs.asked': ['已申请，等发起人同意', 'Asked. The host decides'],
+  // the host's page (HZ70, HZ72, HZ77, HZ79)
+  'hz.m.ci_off': ['当天签到 · 没开', 'Check-in · off'], 'hz.m.ci_on': ['打开', 'Turn on'],
+  'hz.m.ci_stop': ['关掉签到', 'Turn check-in off'], 'hz.m.ci_stop_ok': ['关掉签到？报名的人不会收到通知', 'Turn check-in off? Nobody is told'],
+  'hz.m.ci_coupon': ['送券要签到，去掉券才能关', 'The coupon needs check-in: take the coupon off to turn it off'],
+  'hz.ns.tip_free': ['没开签到：结束后 24 小时内，在名单里把报了名却没来的人标“没来”（默认大家都算去了）。最近多次没来的人，之后一段时间报名都要发起人同意。', 'No check-in: within a day after the end, mark those who signed up and did not come as no-shows (everyone else counts as there). Those who miss often must be let in by hosts for a while.'],
+  'hz.m.g.signed': ['已报名', 'Going'], 'hz.m.g.pre': ['还没报名', 'Not signed up'], 'hz.m.g.asks': ['进群申请', 'Asking'],
+  'hz.m.g.ask': ['进群要我同意', 'I let people in'],
+  'hz.m.g.hours': ['几小时内没报名就移出', 'Hours to sign up'], 'hz.m.g.hours_sub': ['改了只管以后进群的人', 'A change counts for those who join after it'],
+  'hz.m.g.pre_sub': ['只有你和他自己看得到剩多少时间', 'Only you and they see the time left'],
+  'hz.m.g.joined': ['{when} 进群', 'joined {when}'],
+  'hz.m.g.remove': ['移出', 'Remove'],
+  'hz.m.g.remove_ok': ['把 {name} 移出活动群？这个活动 TA 不能再先进群，报名了会自动回来', 'Remove {name}? They cannot join this event\'s group first again; signing up brings them back'],
+  'hz.m.g.asks_sub': ['48 小时或报名截止没处理自动作废', 'Lapses after 48 hours or when sign-ups close'],
+  'hz.m.g.approve': ['同意', 'Let in'], 'hz.m.g.decline': ['不同意', 'Decline'],
+  'hz.m.g.ask_note': ['同意以后 TA 进群，从那一刻起 {hours} 小时内要报名。不同意不告诉原因，7 天内不能再申请这个群。TA 也可以不等你，直接报名：报名的人自动进群，不用申请。', 'Let in, they have {hours} h from then to sign up. A no is not explained, and they cannot ask again for 7 days. They may also just sign up: those going are in it without asking.'],
+  'hz.m.g.none': ['群里的人都报名了', 'Everyone in the group is going'],
+  'hz.e.pre_out': ['你被移出过这个活动群，报名后会自动进群', 'You were let go from this group: sign up and you are in it'],
+  'hz.e.pre_full': ['群里还没报名的人满了，报名就能进群', 'The group has as many not signed up as it takes: sign up to come in'],
+  'hz.e.pre_many': ['你已经在 {n} 个活动群里还没报名，先报名或退出别的活动群', 'You are in {n} event groups without signing up: sign up or leave one first'],
+  'hz.e.checkin_taken': ['已经有人签到了，签到不能关', 'People checked in already: check-in stays on'],
+  'hz.e.coupon_checkin': ['送券要签到，先去掉签到送券才能关', 'The coupon is given at check-in: take the coupon off first'],
 })

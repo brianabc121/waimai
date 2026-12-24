@@ -11,7 +11,7 @@ import { communityError, type PostFace } from './posts'
 
 // left: what may still be sent before the other answers, -1 once they have;
 // wait: why nothing can be written now, beyond a block
-export type DMWait = '' | 'wait' | 'off' | 'no_group' | 'gone' | 'muted'
+export type DMWait = '' | 'wait' | 'off' | 'no_group' | 'gone' | 'muted' | 'meetup_pre'
 export interface DMView extends DealView {
   other: PostFace; group?: string; group_kind?: 'own' | 'fan'
   left: number; first: number; wait?: DMWait
@@ -19,8 +19,9 @@ export interface DMView extends DealView {
 export interface DMRow {
   id: number; other: PostFace; last_text: string; last_sender: 'me' | 'them' | ''; last_at: string; unread: number; blocked: boolean
 }
-// what a person's card says about writing to them (profile.ts)
-export interface PersonDM { can: boolean; why?: 'off' }
+// what a person's card says about writing to them (profile.ts); meetup_pre: the only group the two share is a
+// meetup's one of them is in without signing up (docs/MEETUP_GROUP_DESIGN.md HZ86)
+export interface PersonDM { can: boolean; why?: 'off' | 'meetup_pre' }
 
 const D = '/customer/dms'
 export const dmPath = (id: number) => `/me/chats/${id}`
@@ -48,6 +49,7 @@ export function dmError(e: unknown): string {
     case 'DM_WAIT': return t('dm.w.wait', { n: d.limit ?? 0 })
     case 'DM_OFF': return t('dm.w.off')
     case 'DM_NO_GROUP': return t('dm.w.no_group')
+    case 'DM_MEETUP_PRE': return t('dm.w.meetup_pre')
     case 'DM_GONE': return t('dm.w.gone')
     case 'PERSON_NOT_FOUND': return t('dm.e.nobody')
     case 'DAILY_LIMIT': if (d.what === 'dms') return t('dm.e.daily', { n: d.limit ?? 0 }); break
@@ -71,6 +73,7 @@ extend({
   'dm.w.no_group': ['你们已经不在同一个群里，对方回复前不能再发消息', 'You are no longer in a group together, so you cannot write until they answer'],
   'dm.w.gone': ['对方的账号已注销，不能再发消息', 'Their account is closed'],
   'dm.w.muted': ['你在社区被禁言了，暂时不能发私聊', 'You are muted in the community and cannot write for now'],
+  'dm.w.meetup_pre': ['你们只在活动群里见过，有人还没报名：报名以后才能私聊', 'You share only an event group, and one of you has not signed up: private chats come once you do'],
   'dm.safety': ['私聊只有你们两个人能看到。别向不认识的人转账或给验证码；被骚扰可以屏蔽或举报，平台只看被举报的那条消息。',
     'Only the two of you see this chat. Never send money or codes to people you do not know. Block or report anyone who bothers you: the platform reads only the reported message.'],
   'dm.photo': ['图片', 'Photo'],

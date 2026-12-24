@@ -10,6 +10,10 @@
 // its host: manage and edit. A store's (§9): a class's price and places,
 // signing up being booking a place (HZ51); its goods, the coupon of checking
 // in, its fans' group (HZ43, HZ46, HZ47); a group order hung on it (HZ53).
+// Its group takes those who only want to come first (docs/MEETUP_GROUP_DESIGN.md
+// HZ78–HZ84): "先进群聊聊" or "申请进群" with a page saying how long they
+// stay unless they sign up; asking, they may take it back or sign up; let go,
+// they come back by signing up.
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ApiError } from '../../api'
@@ -18,8 +22,8 @@ import { customer, loadCustomer, loginRoute } from '../../customer'
 import { t } from '../../i18n'
 import { mall } from '../../mall'
 import {
-  answerMove, catLook, catName, closesText, countText, couponText, feeText, joinMeetup, leaveMeetup, meetupError, meetupHidden, meetupInterest, meetupPage,
-  phaseText, progressText, seriesText, setAgainOff, soonText, spanText, whenText, type MeetupPage,
+  answerMove, catLook, catName, closesText, countText, couponText, feeText, joinMeetup, joinMeetupGroup, leaveMeetup, leftText, meetupError, meetupHidden,
+  meetupInterest, meetupPage, phaseText, preUntilOf, progressText, seriesText, setAgainOff, soonText, spanText, whenText, withdrawMeetupGroupAsk, type MeetupPage,
 } from '../../meetups'
 import { money } from '../../moneyFmt'
 import { avatarOf, type PostFace } from '../../posts'
@@ -42,6 +46,8 @@ const token = computed(() => typeof route.query.ci === 'string' ? route.query.ci
 const j = reactive({ plus: 0, answers: [] as string[], hidden: false, promise: false, group: true, error: '', name: '', wait: false })
 // a class's seat just booked: its order (HZ51)
 const orderTo = ref('')
+// the group before signing up (HZ78, HZ79): its page, a line to its host where it asks
+const grouping = ref(false), gGating = ref(false), gNote = ref(''), gError = ref('')
 
 async function load() {
   error.value = ''
@@ -100,6 +106,31 @@ const dayShown = computed(() => {
   return mine.value === 'going' && (!!x.arrived_at || !!x.noshow || x.checkin && !!x.pass && !over.value)
 })
 const shotsShown = computed(() => !!m.value && (m.value.phase === 'done' || m.value.shots.length > 0))
+// its group's line for one not going (HZ78): who talks in it, and what the one looking may do there
+const preShown = computed(() => !!m.value?.group_on && !!m.value.group_members && !host.value && !inIt.value && !over.value &&
+  (canJoin.value || !!m.value.my_group))
+const signedIn = computed(() => (m.value?.group_members ?? 0) - (m.value?.group_pre ?? 0))
+const until = computed(() => m.value ? preUntilOf(m.value) : { at: '', close: false })
+const clock = (iso: string) => m.value ? whenText({ starts_at: iso, tz: m.value.tz }) : ''
+function openGroup() {
+  if (!customer.verified) { void signIn(); return }
+  gNote.value = ''; gError.value = ''; gGating.value = false; grouping.value = true
+}
+async function joinGroup() {
+  const x = m.value
+  if (!x || busy.value) return
+  busy.value = true; gError.value = ''
+  try {
+    const r = await joinMeetupGroup(x.id, props.code.toUpperCase(), gNote.value.trim())
+    grouping.value = false
+    if (r.asked) { say(t('hz.gs.asked')); await load() } else if (r.group_id) await router.push(`/groups/${r.group_id}`)
+  } catch (e) {
+    if (e instanceof ApiError && e.code === 'COMMUNITY_GATE') gGating.value = true
+    else gError.value = meetupError(e)
+  }
+  busy.value = false
+}
+const withdrawAsk = () => { const x = m.value; if (x) void act(() => withdrawMeetupGroupAsk(x.id)) }
 async function changed(s: string) { if (s) say(s); await load() }
 
 function say(s: string) { note.value = s; window.setTimeout(() => { if (note.value === s) note.value = '' }, 2600) }
@@ -193,7 +224,7 @@ const againTell = (on: boolean) => { const x = m.value; if (x) void act(() => se
         <div class="faces"><span v-for="f in m.faces" :key="f.handle ?? f.name" class="av" :style="f.color && !avatarOf(f) ? { background: f.color } : {}">
           <img v-if="avatarOf(f)" :src="avatarOf(f)" alt="" /><template v-else>{{ initial(f) }}</template></span>
           <small>{{ t('hz.going_n', { n: m.going }) }} · {{ t('hz.interested_n', { n: m.interested }) }}</small></div>
-        <small v-if="m.group_on && !m.group_id && !host && !inIt && !over" class="muted" data-testid="meetup-group-note">💬 {{ t('hz.group_note') }}</small>
+        <small v-if="m.group_on && !m.group_id && !host && !inIt && !over && !preShown" class="muted" data-testid="meetup-group-note">💬 {{ t('hz.group_note') }}</small>
       </section>
 
       <!-- on the day, before it ends, check-in comes first -->
@@ -232,8 +263,21 @@ const againTell = (on: boolean) => { const x = m.value; if (x) void act(() => se
         <MeetupDay v-else :m="m" :token="token" @changed="changed" />
       </section>
 
-      <router-link v-if="m.group_id" :to="`/groups/${m.group_id}`" class="card grp" data-testid="meetup-group">
+      <router-link v-if="m.group_id && m.my_group !== 'pre'" :to="`/groups/${m.group_id}`" class="card grp" data-testid="meetup-group">
         <span>💬 <b>{{ t('hz.group_go') }}</b></span><b class="rtl-flip" aria-hidden="true">›</b></router-link>
+      <section v-if="preShown" class="card pre" data-testid="meetup-pre" :data-state="m.my_group || (m.group_full ? 'full' : 'open')">
+        <i aria-hidden="true">💬</i>
+        <span class="bd"><b>{{ t('hz.pg.group', { n: m.group_members ?? 0 }) }}</b>
+          <small v-if="m.my_group === 'pre'" data-testid="meetup-pre-left">{{ t('hz.pg.group_pre', { left: leftText(m.group_until) }) }}</small>
+          <small v-else-if="m.my_group === 'asked'">{{ t('hz.pg.group_asked', { name: m.host.name }) }}</small>
+          <small v-else-if="m.my_group === 'out'">{{ t('hz.pg.group_out') }}</small>
+          <small v-else-if="m.group_full">{{ t('hz.pg.group_full') }}</small>
+          <small v-else>{{ t('hz.pg.group_sub', { signed: signedIn, hours: m.group_hours ?? 24 }) }}</small></span>
+        <router-link v-if="m.my_group === 'pre' && m.group_id" :to="`/groups/${m.group_id}`" class="btn small" data-testid="meetup-pre-open">{{ t('hz.pg.group_pre_go') }}</router-link>
+        <button v-else-if="m.my_group === 'asked'" type="button" class="btn small" :disabled="busy" data-testid="meetup-pre-withdraw" @click="withdrawAsk">{{ t('hz.pg.group_withdraw') }}</button>
+        <button v-else-if="!m.my_group && !m.group_full && canJoin" type="button" class="btn small" :disabled="busy" data-testid="meetup-pre-join" @click="openGroup">
+          {{ m.group_ask ? t('hz.pg.group_ask') : t('hz.pg.group_join') }}</button>
+      </section>
 
       <router-link v-if="m.go_code && !over" :to="`/go/${m.go_code}`" class="card grp" data-testid="meetup-go-order">
         <span>🛒 <b>{{ t('hz.go_order') }}</b><small class="muted">{{ t('hz.go_order_sub') }}</small></span><b class="rtl-flip" aria-hidden="true">›</b></router-link>
@@ -335,6 +379,33 @@ const againTell = (on: boolean) => { const x = m.value; if (x) void act(() => se
         </div>
       </form>
     </div>
+    <!-- before signing up, its group (HZ78, HZ79) -->
+    <div v-if="grouping && m" class="sheet-mask mj" @click.self="grouping = false">
+      <form class="sheet" data-testid="meetup-pre-sheet" :data-ask="!!m.group_ask" @submit.prevent="joinGroup">
+        <div class="sheet-head"><b>{{ m.title }}</b><small class="muted">{{ t('hz.gs.who', { n: m.group_members ?? 0, signed: signedIn, name: m.host.name }) }}</small></div>
+        <div class="sheet-body gs">
+          <MeetupGate v-if="gGating" @done="gGating = false; joinGroup()" />
+          <template v-else-if="m.group_ask">
+            <p class="ln">🔒 {{ t('hz.gs.ask', { name: m.host.name, hours: m.group_hours ?? 24 }) }}</p>
+            <label class="q"><span class="small muted">{{ t('hz.gs.note', { name: m.host.name }) }}</span>
+              <textarea v-model="gNote" rows="2" maxlength="50" data-testid="meetup-pre-note"></textarea></label>
+          </template>
+          <template v-else>
+            <p class="ln" data-testid="meetup-pre-time">🕒 {{ until.close ? t('hz.gs.time_close', { closes: clock(m.closes_at) })
+              : t('hz.gs.time', { hours: m.group_hours ?? 24, until: clock(until.at), closes: clock(m.closes_at) }) }}</p>
+            <p class="ln">💬 {{ t('hz.gs.talk') }}</p>
+            <p class="ln">👥 {{ t('hz.gs.seen') }}</p>
+            <p class="fee small">{{ t('hz.gs.safe') }}</p>
+          </template>
+          <div v-if="gError" class="banner bad small" data-testid="meetup-pre-error">{{ gError }}</div>
+        </div>
+        <div v-if="!gGating" class="sheet-foot">
+          <button class="btn primary block" :disabled="busy" data-testid="meetup-pre-go">{{ m.group_ask ? t('hz.gs.ask_go') : t('hz.gs.go') }}</button>
+          <button v-if="m.group_ask" type="button" class="direct" data-testid="meetup-pre-direct" @click="grouping = false; openJoin()">
+            <b>{{ t('hz.gs.direct') }}</b><small>{{ t('hz.gs.direct_sub') }}</small></button>
+        </div>
+      </form>
+    </div>
     <MeetupShare v-if="sharing && m" :m="m" @close="sharing = false" />
     <MeetupCalendar v-if="calOpen && m" :m="m" @close="calOpen = false" />
   </PlazaPage>
@@ -432,5 +503,17 @@ h3 .all { margin-inline-start: auto; font-size: 13px; color: var(--muted); font-
 .pm button { border: 0; background: none; font-size: 20px; color: var(--red); cursor: pointer; width: 24px; }
 .pm button:disabled { opacity: .3; }
 .fee { background: #fff8e8; border: 1px solid #f0d49a; border-radius: 10px; padding: 8px 10px; color: #7a4c00; line-height: 1.6; }
-.sheet-foot { padding-top: 8px; }
+.sheet-foot { padding-top: 8px; display: grid; gap: 10px; }
+.pre { display: flex; align-items: center; gap: 10px; }
+.pre > i { font-style: normal; font-size: 20px; width: 36px; height: 36px; border-radius: 10px; background: #fdeee8; display: grid; place-items: center; flex: none; }
+.pre .bd { flex: 1; min-width: 0; display: grid; gap: 2px; }
+.pre .bd b { font-weight: 600; font-size: 14.5px; }
+.pre .bd small { color: var(--muted); font-size: 12.5px; line-height: 1.5; }
+.pre .btn { flex: none; color: var(--red); border-color: var(--red); text-decoration: none; }
+.sheet-head small { display: block; font-weight: 400; font-size: 12.5px; margin-top: 2px; }
+.gs { display: grid; gap: 10px; }
+.gs .ln { margin: 0; font-size: 14px; line-height: 1.6; }
+.gs textarea { font: inherit; font-size: 15px; border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; resize: none; }
+.direct { display: grid; gap: 2px; text-align: start; border: 1px solid var(--line); border-radius: 12px; background: #fff; padding: 10px 12px; cursor: pointer; font: inherit; color: var(--ink); }
+.direct small { color: var(--muted); font-size: 12px; }
 </style>
