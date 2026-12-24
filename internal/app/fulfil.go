@@ -709,6 +709,10 @@ func (a *App) RiderArrive(ctx context.Context, taskID, riderID int64) (*Order, e
 		if err := a.swapLeftTx(ctx, tx, o.ID, riderID, Actor{Type: "rider", ID: riderID}); err != nil {
 			return err
 		}
+		// at a 商家拼单's place: all its bags are, and everyone is told (SJ29)
+		if err := a.runArriveTx(ctx, tx, o, riderID); err != nil {
+			return err
+		}
 		return notify(ctx, tx, Event{BranchID: o.BranchID, OrderID: o.ID, RiderIDs: []int64{riderID}})
 	})
 }

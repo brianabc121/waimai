@@ -16,6 +16,7 @@ import { addDays, atZone, dayOf, hm } from '../../service'
 import { cancelRun, closeRun, codeName, decidePay, listRuns, liveOrder, payCodes, payFilePath, postponeRun, runError, runNeeds, runPrep, runPrintPath,
   runOrders, runState, runTitle, runWhen, type GroupRun, type PayCode, type RunOrder, type RunStatus } from '../../groupRuns'
 import '../../officeStrings'
+import '../../runPlaces'
 import RunShare from './RunShare.vue'
 
 const bid = session.branchId!
@@ -206,6 +207,7 @@ function decide(ok: boolean) {
     <div class="ox-head">
       <div><h1>{{ t('gr.nav') }} <small class="grv-n">{{ t('gr.head_n', { n: count('open') }) }}</small></h1><p class="ox-sub">{{ t('gr.sub') }}</p></div>
       <div class="ox-acts">
+        <router-link class="btn" to="/merchant/group-runs/places" data-testid="gr-to-places">{{ t('gp.nav') }}</router-link>
         <router-link class="btn" to="/merchant/settings#set-paycodes" data-testid="gr-to-codes">{{ t('gr.pay_codes') }}</router-link>
         <router-link class="btn primary" to="/merchant/group-runs/new" data-testid="gr-new">+ {{ t('gr.new') }}</router-link>
       </div>
@@ -246,6 +248,7 @@ function decide(ok: boolean) {
         <p class="grv-meta small">
           <span v-if="run.status === 'open'" class="grv-left">⏱ {{ t('gr.closes', { t: hm(run.closes_at, tz) }) }} · {{ leftText(run.closes_at) }}</span>
           <span v-for="m in meta" :key="m">{{ m }}</span>
+          <span v-if="run.plan_day" class="ox-tag" data-testid="gr-by-plan">{{ t('gp.col.plan') }}</span>
           <span class="ox-tag" :class="run.pay === 'first' ? 'gold' : ''" data-testid="gr-pay">{{ t(run.pay === 'first' ? 'gr.pay_first_tag' : 'gr.pay_any_tag') }}</span>
         </p>
         <p v-if="run.end_reason" class="small bad" data-testid="gr-why">{{ t('gr.end_why', { s: run.end_reason }) }}</p>

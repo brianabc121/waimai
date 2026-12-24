@@ -2,7 +2,7 @@
 // Writing a store post (docs/FEED_PLAZA_DESIGN.md §5.2): the brand, a
 // template that fills in a text, the text, pictures or a video, cards, when
 // it goes out, pinning and comments; the customer's view beside it.
-import { computed, onMounted, reactive, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { ApiError } from '../../api'
 import { cardKey, type CardRef, type CardView } from '../../cards'
 import { t } from '../../i18n'
@@ -12,7 +12,11 @@ import type { BrandRef } from '../../types'
 import { deskGroups, groupError, type GroupDeskItem } from '../../groups'
 import CardPicker from '../chat/CardPicker.vue'
 import PostItem from './PostItem.vue'
-import { uploadPostImage, uploadPostVideo, VIDEO_MAX_MB, VIDEO_MAX_SECS, videoInfo } from './postUpload'
+import { uploadPostImage } from './postUpload'
+import { adopt, clear, job, mediaOf, onItsWay, pick, roomOf } from '../../video/send'
+import { clock, secsOf, type Room } from '../../video/plan'
+import '../../video/strings'
+import VideoCard from '../../video/VideoCard.vue'
 
 // aiWrite: "帮我写" is set up (Q20); reach: where its posts show in the
 // plaza, or that the store is not on the map (docs/PLAZA_RADIUS_DESIGN.md §12)
@@ -96,23 +100,60 @@ async function addPics(e: Event) {
     } catch (err) { error.value = (err as Error).message } finally { uploading.value-- }
   }
 }
-async function addVideo(e: Event) {
+
+// ---- a video of up to half an hour (docs/PLAZA_VIDEO_DESIGN.md §6): it is
+// sent while the rest is written, and goes on when this page is left ----
+const at = `/merchant/branches/${props.bid}`
+const room = ref<Room | null>(null)
+const own = ref(false) // the video on its way is this post's
+const waits = computed(() => editing && ['scheduled', 'preparing', 'pending'].includes(props.post!.status))
+const canVideo = computed(() => !f.media.length && !own.value && uploading.value === 0)
+onMounted(async () => {
+  room.value = await roomOf(at).catch(() => null)
+  if (editing || !room.value) return
+  // written and not posted: the one on its way, or one half sent before the browser was closed
+  if (job.step && job.base === at && !job.used) own.value = true
+  else if (room.value.open && !room.value.open.post) { void adopt(at, room.value); own.value = !!job.step }
+  if (own.value) restore()
+})
+function addVideo(e: Event) {
   const input = e.target as HTMLInputElement
   const file = input.files?.[0]
   input.value = ''
-  if (!file) return
-  error.value = ''
-  if (file.size > VIDEO_MAX_MB * 1024 * 1024) { error.value = t('ps.e_video_big', { n: VIDEO_MAX_MB }); return }
-  uploading.value++
-  try {
-    const info = await videoInfo(file)
-    if (info.secs > VIDEO_MAX_SECS + 0.5) { error.value = t('ps.e_video_long', { n: VIDEO_MAX_SECS }); return }
-    const m = await uploadPostVideo(props.bid, file, info)
-    if (!f.media.length) f.media = [m]
-  } catch (err) {
-    error.value = err instanceof ApiError ? err.message : t('ps.e_type')
-  } finally { uploading.value-- }
+  if (!file || !room.value) return
+  own.value = true; f.media = []; error.value = ''
+  void pick(at, file, room.value)
 }
+async function askVideo() {
+  error.value = ''
+  if (onItsWay() && !own.value) { error.value = t('vdo.other', { p: Math.floor(job.sent * 100 / (secsOf(job.cut) || 1)) }); return }
+  // what is left of the day may have changed since
+  room.value = await roomOf(at).catch(() => room.value)
+  if (!room.value) { error.value = t('vdo.e.OTHER'); return }
+  if (room.value.off) { error.value = t('vdo.off'); return }
+  videoInput.value?.click()
+}
+const dropped = () => { own.value = false; forget() }
+// a post that is out changes to a video once that one is ready, not before
+const videoOk = computed(() => !own.value || (job.plain ? true : job.id > 0 && ['run', 'sent', 'ready'].includes(job.step) && (!editing || waits.value || (job.step === 'ready' && !job.way?.held))))
+
+// what is written is kept on this device while its video is on its way
+const DRAFT = 'post-draft:' + props.bid
+const forget = () => { try { localStorage.removeItem(DRAFT) } catch { /* not allowed */ } }
+function store() {
+  if (editing || !own.value || !job.step) return
+  try { localStorage.setItem(DRAFT, JSON.stringify({ f, views, video: job.id })) } catch { /* no room */ }
+}
+function restore() {
+  try {
+    const d = JSON.parse(localStorage.getItem(DRAFT) ?? 'null')
+    if (!d?.f || (d.video && job.id && d.video !== job.id)) return
+    Object.assign(views, d.views); Object.assign(f, d.f, { media: [] })
+    if (!props.brands.some(b => b.id === f.brand)) f.brand = props.brands[0]?.id ?? 0
+  } catch { /* nothing kept */ }
+}
+watch([f, () => job.id], store, { deep: true })
+onBeforeUnmount(() => { if (own.value && !job.used && ['failed', 'cut', 'ask', 'busy', 'look', 'try'].includes(job.step) && !job.id) { clear(); forget() } })
 const removeMedia = (m: PostMedia) => { f.media = f.media.filter(x => x !== m) }
 function move(m: PostMedia, by: number) {
   const i = f.media.indexOf(m), j = i + by
@@ -144,7 +185,7 @@ if (props.post?.status === 'scheduled') { f.later = true; f.at = local(new Date(
 const brandRef = computed(() => props.brands.find(b => b.id === f.brand) ?? props.brands[0])
 const preview = computed<FeedPost>(() => ({
   id: 0, author: { kind: 'brand', name: brandRef.value?.name ?? '', color: brandRef.value?.color }, body: f.body, lang: '',
-  media: f.media, cards: f.cards.map(c => views[cardKey(c)]).filter(Boolean), status: 'published', pinned: f.pin,
+  media: own.value ? [{ ...mediaOf(job), poster: job.cover?.url }] : f.media, cards: f.cards.map(c => views[cardKey(c)]).filter(Boolean), status: 'published', pinned: f.pin,
   comments_on: f.comments, at: new Date().toISOString(), likes: 0, comment_count: 0, likers: [], comments: [], folded: 0,
   audience: f.audience === 'groups' ? 'groups' : undefined,
 }))
@@ -165,24 +206,24 @@ const pickedGroups = computed(() => brandGroups.value.filter(g => f.groups.inclu
 function pickGroup(id: number, on: boolean) { f.groups = on ? [...f.groups.filter(x => x !== id), id] : f.groups.filter(x => x !== id) }
 const roomLine = computed(() => pickedGroups.value.map(g => t('gh.room_one', { name: g.name, n: g.posts?.left ?? 3, p: g.posts?.pings ?? 1 })).join('；'))
 
-const can = computed(() => !busy.value && !uploading.value && (f.body.trim() || f.media.length) && (!f.later || !!f.at) && (editing || !toGroups.value || f.groups.length > 0))
+const can = computed(() => !busy.value && !uploading.value && (f.body.trim() || f.media.length || own.value) && videoOk.value && (!f.later || !!f.at) && (editing || !toGroups.value || f.groups.length > 0))
 async function save() {
   if (!can.value) return
   busy.value = true; error.value = ''
   const others = f.also && !toGroups.value ? props.brands.filter(b => b.id !== f.brand && b.active).map(b => b.id) : []
+  const media = own.value ? [mediaOf(job)] : f.media.map(({ way: _, ...m }) => m)
   const body: PostIn = {
-    brand_ids: [f.brand, ...others], template: f.template, body: f.body.trim(), media: f.media, cards: f.cards,
+    brand_ids: [f.brand, ...others], template: f.template, body: f.body.trim(), media, cards: f.cards,
     publish_at: f.later && f.at ? new Date(f.at).toISOString() : null, pin: f.pin && !toGroups.value, comments_on: f.comments, plaza: f.plaza && !toGroups.value,
     audience: f.audience, groups: toGroups.value ? f.groups : [], ping: f.ping,
   }
   try {
     if (editing) {
       await editPost(props.bid, props.post!.id, body)
-      emit('done', t('ps.saved'))
-    } else {
-      await createPosts(props.bid, body, key)
-      emit('done', f.later ? t('ps.scheduled_ok') : t('ps.posted'))
-    }
+    } else await createPosts(props.bid, body, key)
+    const later = own.value && !job.plain && job.step !== 'ready'
+    if (own.value) { forget(); job.used = true; if (job.step === 'ready') clear() }
+    emit('done', editing ? t('ps.saved') : f.later ? t('ps.scheduled_ok') : later ? t('ps.posted_video') : t('ps.posted'))
   } catch (e) {
     error.value = e instanceof ApiError && e.code === 'CARD_NOT_HERE' ? t('ps.e_card')
       : e instanceof ApiError && (e.code === 'GROUP_POSTS_DAY' || e.code === 'GROUP_GONE') ? t('gh.e.' + e.code, { group: String(e.details?.group ?? '') })
@@ -230,22 +271,25 @@ async function save() {
           <small v-if="ai.error" class="bad" data-testid="pc-ai-error">{{ ai.error }}</small>
         </div>
         <div class="fld">
-          <span class="lb">{{ t('ps.media') }} <small class="muted">{{ t('ps.media_hint') }}</small></span>
-          <div class="media">
+          <span class="lb">{{ t('ps.media') }} <small class="muted">{{ room?.on ? t('ps.media_hint', { n: Math.round(room.max_secs / 60) }) : t('ps.media_hint0') }}</small></span>
+          <VideoCard v-if="own" test-url="/merchant/video-test" @another="askVideo" @dropped="dropped" />
+          <div v-else class="media">
             <div v-for="(m, i) in f.media" :key="m.url" class="thumb" data-testid="pc-media">
               <img v-if="m.t === 'image'" :src="m.url" alt="" />
-              <img v-else-if="m.poster" :src="m.poster" alt="" /><span v-if="m.t === 'video'" class="vtag">▶ {{ t('fd.video') }}</span>
+              <img v-else-if="m.poster" :src="m.poster" alt="" /><span v-if="m.t === 'video'" class="vtag">▶ {{ m.secs ? clock(m.secs) : t('fd.video') }}</span>
               <button type="button" class="rm" :aria-label="t('ps.remove')" @click="removeMedia(m)">✕</button>
               <span v-if="m.t === 'image' && pics.length > 1" class="mv">
                 <button type="button" :disabled="i === 0" @click="move(m, -1)">‹</button><button type="button" :disabled="i === f.media.length - 1" @click="move(m, 1)">›</button></span>
             </div>
             <!-- nothing more while something is still going up (F11a-9) -->
             <button v-if="!hasVideo && pics.length < POST_IMAGES_MAX" type="button" class="add" data-testid="pc-add-pic" :disabled="uploading > 0" @click="picInput?.click()">＋<small>{{ t('ps.add_pic') }}</small></button>
-            <button v-if="!f.media.length" type="button" class="add" data-testid="pc-add-video" :disabled="uploading > 0" @click="videoInput?.click()">▶<small>{{ t('ps.add_video') }}</small></button>
+            <button v-if="canVideo" type="button" class="add" data-testid="pc-add-video" @click="askVideo">▶<small>{{ t('ps.add_video') }}</small></button>
             <span v-if="uploading" class="muted small up">{{ t('ps.uploading') }}</span>
           </div>
           <input ref="picInput" type="file" accept="image/*" multiple hidden data-testid="pc-pic-input" @change="addPics" />
-          <input ref="videoInput" type="file" accept="video/mp4,video/webm,video/quicktime" hidden data-testid="pc-video-input" @change="addVideo" />
+          <input ref="videoInput" type="file" accept="video/*,.mov,.mkv,.m4v" hidden data-testid="pc-video-input" @change="addVideo" />
+          <small v-if="canVideo && room && !room.on" class="muted" data-testid="pc-video-short">{{ t('vdo.short_only', { n: room.plain_secs }) }}</small>
+          <small v-else-if="own || canVideo" class="muted">{{ own ? t('vdo.own') : t('vdo.any') }}</small>
         </div>
         <div class="fld">
           <span class="lb">{{ t('ps.cards') }} <small class="muted">{{ t('ps.cards_hint') }}</small></span>
@@ -307,7 +351,7 @@ async function save() {
       <div v-if="error" class="banner bad" data-testid="pc-error">{{ error }}</div>
       <div class="pc-foot">
         <button type="button" class="btn" @click="emit('cancel')">{{ t('ps.cancel') }}</button>
-        <button type="button" class="btn primary" :disabled="!can" data-testid="pc-publish" @click="save">{{ editing ? t('ps.save') : toGroups && f.groups.length ? t('gh.send_n', { n: f.groups.length }) : t('ps.publish') }}</button>
+        <button type="button" class="btn primary" :disabled="!can" data-testid="pc-publish" @click="save">{{ own && !editing && !f.later && !toGroups && ['run', 'sent'].includes(job.step) && !job.plain ? t('ps.publish_video') : editing ? t('ps.save') : toGroups && f.groups.length ? t('gh.send_n', { n: f.groups.length }) : t('ps.publish') }}</button>
       </div>
     </div>
 

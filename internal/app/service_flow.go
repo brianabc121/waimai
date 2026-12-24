@@ -1094,6 +1094,10 @@ func (a *App) checkIn(ctx context.Context, tx pgx.Tx, b *Branch, s *lockedServic
 		s.ID); err != nil {
 		return err
 	}
+	// a seat a meetup booked: checked in there too, with its coupon (docs/MEETUP_DESIGN.md HZ47, HZ51)
+	if err := a.classMeetupArrived(ctx, tx, s.ID); err != nil {
+		return err
+	}
 	if err := moneyEvent(ctx, tx, "service_arrived", 0, actor); err != nil {
 		return err
 	}

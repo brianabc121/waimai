@@ -195,14 +195,16 @@ services:
     tmpfs:
       - /tmp:size=256m
     # a training video of up to 500 MB and what it becomes do not fit in
-    # memory: they are turned on this disk (docs/TRAINING_DESIGN.md §12)
+    # memory: they are turned on this disk (docs/TRAINING_DESIGN.md §12); a
+    # post's video sent as it was, up to 4 GB, and what it becomes need some
+    # 10 GB free there (docs/PLAZA_VIDEO_DESIGN.md §8)
     volumes:
       - media-work:/work
     cap_drop: [ALL]
     security_opt:
       - no-new-privileges:true
-    pids_limit: 128
-    mem_limit: 1g
+    pids_limit: 256
+    mem_limit: 2g
     environment:
       GOMEMLIMIT: 768MiB
       TMPDIR: /work

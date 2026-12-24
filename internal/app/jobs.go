@@ -327,12 +327,14 @@ var longJobs = []string{"menu_import", "menu_image_read", "translate_menu", "tra
 func (a *App) claimJob(ctx context.Context, lane string) (*claimedJob, error) {
 	var j claimedJob
 	// the quick lane takes every kind the other lanes do not
-	kinds, in := slices.Concat(longJobs, trainingJobs), false
+	kinds, in := slices.Concat(longJobs, mediaJobs, videoJobs), false
 	switch lane {
 	case laneLong:
 		kinds, in = longJobs, true
 	case laneMedia:
-		kinds, in = trainingJobs, true
+		kinds, in = mediaJobs, true
+	case laneVideo:
+		kinds, in = videoJobs, true
 	}
 	err := a.DB.QueryRow(ctx, `UPDATE jobs SET attempts = attempts + 1, lease_token = gen_random_uuid(),
 		locked_until = now() + make_interval(secs => $1)
@@ -410,6 +412,12 @@ func (a *App) runJob(ctx context.Context, j *claimedJob) error {
 			return err
 		}
 		return a.runStoreNote(ctx, p)
+	case "run_place_push":
+		var p runPlacePushJob
+		if err := json.Unmarshal(j.Payload, &p); err != nil {
+			return err
+		}
+		return a.runRunPlacePush(ctx, p)
 	case "order_push":
 		var p orderPushJob
 		if err := json.Unmarshal(j.Payload, &p); err != nil {
@@ -559,6 +567,15 @@ func (a *App) runJob(ctx context.Context, j *claimedJob) error {
 			return a.runTrainingPDF(ctx, p)
 		}
 		return a.runTrainingVideo(ctx, p)
+	case "video_join", "video_render", "video_check":
+		var p videoJob
+		if err := json.Unmarshal(j.Payload, &p); err != nil {
+			return err
+		}
+		if j.Kind == "video_check" {
+			return a.runVideoCheck(ctx, p.Video)
+		}
+		return a.runVideoMake(ctx, p.Video, j.Kind == "video_render")
 	case "translate_platform":
 		a.freshSettings(ctx)
 		ctx, cancel := context.WithTimeout(ctx, 10*time.Minute)
@@ -582,19 +599,25 @@ func (a *App) RunJobs(ctx context.Context) error {
 			return err
 		}
 		k, err := a.runMediaJobs(ctx)
-		if err != nil || n+m+k == 0 {
+		if err != nil {
+			return err
+		}
+		v, err := a.runVideoJobs(ctx)
+		if err != nil || n+m+k+v == 0 {
 			return err
 		}
 	}
 }
 
-// The lanes of jobs: quick ones, long ones (longJobs), and the training
-// videos and documents (trainingJobs), which take minutes of the media
-// container each.
+// The lanes of jobs: quick ones, long ones (longJobs), the training videos
+// and documents and the posts' videos that are converted (mediaJobs), which
+// take minutes of the media container each, and the posts' videos that are
+// joined and looked at (videoJobs), which take seconds.
 const (
 	laneQuick = "quick"
 	laneLong  = "long"
 	laneMedia = "media"
+	laneVideo = "video"
 )
 
 // runJobs runs a turn of the quick lane and reports how many jobs it ran.
@@ -603,7 +626,7 @@ func (a *App) runJobs(ctx context.Context) (int, error) { return a.runLane(ctx, 
 // runLongJobs runs a turn of the lane of long jobs.
 func (a *App) runLongJobs(ctx context.Context) (int, error) { return a.runLane(ctx, laneLong) }
 
-// runMediaJobs runs a turn of the lane of training videos and documents.
+// runMediaJobs runs a turn of the lane of what is converted (mediaJobs).
 func (a *App) runMediaJobs(ctx context.Context) (int, error) { return a.runLane(ctx, laneMedia) }
 
 func (a *App) runLane(ctx context.Context, lane string) (int, error) {

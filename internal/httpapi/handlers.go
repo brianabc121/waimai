@@ -1887,6 +1887,9 @@ func (s *Server) riderAction(c *gin.Context) {
 		o, err = s.App.RiderPickupChecked(c, taskID, riderID, in.CheckDigits)
 	case "arrive":
 		o, err = s.App.RiderArrive(c, taskID, riderID)
+	case "leave":
+		// a 商家拼单's paid bag nobody came for, left at its shelf (SJ30)
+		o, err = s.App.RunLeave(c, taskID, riderID)
 	case "deliver":
 		// a rider app that does not say what it collects is out of date (Q7)
 		if in.ExpectDue == nil {

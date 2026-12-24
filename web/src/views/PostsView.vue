@@ -18,6 +18,10 @@ import { appealStore, communityError, deletePost, deleteStoreComment, foldCommen
 import BrandSeg from './brands/BrandSeg.vue'
 import PostCompose from './feed/PostCompose.vue'
 import '../officeStrings'
+import { adopt, clear, job, roomOf } from '../video/send'
+import type { Way } from '../video/plan'
+import { videoError } from '../video/strings'
+import VideoCard from '../video/VideoCard.vue'
 import '../groupHome' // 群专享 (docs/PROFILE_MOMENTS_DESIGN.md §7.4)
 
 const bid = session.branchId!
@@ -35,9 +39,35 @@ async function load(more = false) {
     data.value = more && data.value ? { ...r, posts: [...data.value.posts, ...r.posts] } : r
   } catch (e) { error.value = communityError(e) }
 }
+// ---- a video on its way (docs/PLAZA_VIDEO_DESIGN.md §6): its card stands
+// over the list once the post is written, and one half sent before the
+// browser was closed goes on from here ----
+const videoBase = `/merchant/branches/${bid}`
+const videoHere = computed(() => !!job.step && job.used && job.base === videoBase)
+const unwritten = ref(false) // one half sent whose post is not written yet
+async function lookForVideo() {
+  if (job.step) { unwritten.value = !job.used && job.base === videoBase; return }
+  const room = await roomOf(videoBase).catch(() => null)
+  if (!room?.open || job.step) return
+  if (room.open.post) void adopt(videoBase, room); else unwritten.value = true
+}
+watch(() => job.step, (now, was) => {
+  if (job.used && now !== was && ['sent', 'ready', 'failed'].includes(now)) void load()
+  if (now === 'ready' && job.used && !compose.value) { say(job.way?.held ? t('vdo.held') : t('vdo.p.out')); clear() }
+})
+function wayText(w: Way): string {
+  if (w.state === 'failed') return videoError('WAY_' + w.error)
+  if (w.state === 'uploading') return t('ps.way_sent', { a: w.got.length, b: w.parts })
+  return t(w.state === 'joining' ? 'vdo.s.sent' : 'vdo.s.' + w.state) + (w.ahead ? ' · ' + t('vdo.ahead', { n: w.ahead }) : '')
+}
+const wayOf = (p: FeedPost) => p.media.find(m => m.way)?.way
+
 const newComments = ref(0)
 const route = useRoute()
+watch(() => route.query.video, v => { if (v && job.step && !job.used) compose.value ??= { post: null } })
 onMounted(async () => {
+  if (route.query.video && job.step && !job.used) compose.value = { post: null }
+  void lookForVideo()
   // from a fans' group's desk (docs/PROFILE_MOMENTS_DESIGN.md §9): ?group= writes to it, ?comments= opens a post's comments
   const g = Number(route.query.group)
   if (g > 0) compose.value = { post: null, group: g }
@@ -52,18 +82,22 @@ watch([filter, brand], () => load())
 
 // ---- writing ----
 const compose = ref<{ post: FeedPost | null; group?: number } | null>(null)
-function done(msg: string) {
-  compose.value = null
+function say(msg: string) {
   note.value = msg
   setTimeout(() => { note.value = '' }, 4000)
+}
+function done(msg: string) {
+  compose.value = null; unwritten.value = false
+  say(msg)
   void load()
 }
+function closed() { compose.value = null; void lookForVideo() }
 
 // ---- a row ----
 const brandName = (p: FeedPost) => brands.value.find(b => b.id === p.brand_id)?.name ?? p.author.name
 const when = (at: string) => new Date(at).toLocaleString(intlTag(), { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })
 const thumb = (p: FeedPost) => p.media[0]?.t === 'video' ? p.media[0].poster ?? '' : p.media[0]?.url ?? ''
-const stCls: Record<string, string> = { published: 'ok', scheduled: 'info', checking: 'warn', pending: 'warn', folded: 'warn', removed: 'bad' }
+const stCls: Record<string, string> = { published: 'ok', scheduled: 'info', checking: 'warn', pending: 'warn', preparing: 'info', folded: 'warn', removed: 'bad' }
 function stText(p: FeedPost) {
   return p.status === 'scheduled' ? t('ps.st.scheduled', { day: when(p.at) }) : t('ps.st.' + p.status)
 }
@@ -160,10 +194,13 @@ const cur = computed(() => currentRole()?.currency || 'PHP')
 
     <template v-if="compose">
       <h2 class="ps-h2">{{ compose.post ? t('ps.edit') : t('ps.new') }}</h2>
-      <PostCompose :bid="bid" :brands="brands" :brand="brand" :post="compose.post" :group="compose.group" :ai-write="!!data?.ai_write" :reach="data?.reach" @done="done" @cancel="compose = null" />
+      <PostCompose :bid="bid" :brands="brands" :brand="brand" :post="compose.post" :group="compose.group" :ai-write="!!data?.ai_write" :reach="data?.reach" @done="done" @cancel="closed" />
     </template>
 
     <template v-else>
+      <VideoCard v-if="videoHere" test-url="/merchant/video-test" @another="clear()" @dropped="load()" />
+      <div v-else-if="unwritten" class="banner warn row between" data-testid="posts-unwritten"><span>{{ t('ps.unwritten') }}</span>
+        <button type="button" class="btn small" @click="compose = { post: null }">{{ t('ps.unwritten_go') }}</button></div>
       <div v-if="data" class="ox-stats" data-testid="posts-week" :title="t('ps.stats_hint')">
         <div class="ox-stat"><span class="l">{{ t('ps.w_posts') }}</span><span class="v">{{ data.week.posts }}</span>
           <small class="muted">{{ t('ps.w_last', { n: data.last_week.posts }) }}</small></div>
@@ -196,7 +233,10 @@ const cur = computed(() => currentRole()?.currency || 'PHP')
               <span v-if="p.status !== 'scheduled'" class="muted small">{{ when(p.at) }}</span>
               <span class="muted small">♡ {{ p.likes }} · {{ t('fd.comment') }} {{ p.comment_count }}</span>
             </div>
-            <div v-if="p.stats && p.status !== 'scheduled' && p.status !== 'removed'" class="nums" data-testid="post-stats" :data-views="p.stats.views" :data-orders="p.stats.orders">
+            <div v-if="wayOf(p)" class="reach way" :class="{ stay: wayOf(p)!.state === 'failed' }" data-testid="post-way" :data-state="wayOf(p)!.state">
+              <span>{{ wayText(wayOf(p)!) }}</span></div>
+            <div v-else-if="p.status === 'pending' && p.media[0]?.video" class="reach way" data-testid="post-way" data-state="held">{{ t('vdo.held') }}</div>
+            <div v-if="p.stats && p.status !== 'preparing' && p.status !== 'scheduled' && p.status !== 'removed'" class="nums" data-testid="post-stats" :data-views="p.stats.views" :data-orders="p.stats.orders">
               <b v-if="data?.heat && p.plaza === 'in' && p.status === 'published'" class="heat" :title="t('ps.heat_tip')" data-testid="post-heat" :data-heat="p.heat ?? 0">🔥 {{ t('ps.heat', { n: p.heat ?? 0 }) }}</b>
               <span>{{ t('ps.stats', { views: p.stats.views, opens: p.stats.opens, enters: p.stats.enters }) }}</span>
               <b v-if="p.stats.orders" class="got">{{ t('ps.stats_orders', { n: p.stats.orders, amount: money(p.stats.amount, cur) }) }}</b>
@@ -236,7 +276,7 @@ const cur = computed(() => currentRole()?.currency || 'PHP')
             </div>
           </div>
           <span class="ox-ops">
-            <button v-if="p.status !== 'removed' && p.status !== 'scheduled'" class="op red" data-testid="post-comments" @click="openComments(p)">{{ t('ps.comments', { n: p.comment_count }) }}</button>
+            <button v-if="p.status !== 'removed' && p.status !== 'scheduled' && p.status !== 'preparing'" class="op red" data-testid="post-comments" @click="openComments(p)">{{ t('ps.comments', { n: p.comment_count }) }}</button>
             <button v-if="p.status !== 'removed'" class="op" data-testid="post-edit" @click="compose = { post: p }">{{ t('ps.do_edit') }}</button>
             <button v-if="p.status === 'published' && p.audience !== 'groups'" class="op" :disabled="busy" data-testid="post-pin" @click="pin(p)">{{ p.pinned ? t('ps.pin_off') : t('ps.pin_on') }}</button>
             <button class="op bad" :disabled="busy" data-testid="post-delete" @click="remove(p)">{{ t('ps.delete') }}</button>
@@ -328,6 +368,7 @@ const cur = computed(() => currentRole()?.currency || 'PHP')
 .reach .rn { color: var(--muted); }
 .reach .rn.stay { color: #b7791f; }
 .reach .link { color: var(--brand); }
+.way { color: #7a5b1d; } .way.stay { color: var(--bad); }
 .cities { border-collapse: collapse; font-size: 13px; width: 100%; max-width: 520px; background: #fbf6ee; border-radius: 8px; overflow: hidden; }
 .cities th, .cities td { padding: 5px 10px; text-align: start; border-bottom: 1px solid var(--line); font-weight: 400; }
 .cities th { color: #6f5a4b; font-size: 12px; }

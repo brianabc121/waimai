@@ -79,6 +79,9 @@ type HandoffOrder struct {
 	State     string `json:"state,omitempty"`
 	RiderName string `json:"rider_name,omitempty"`
 	Bags      int    `json:"bags,omitempty"`
+	// RunNo: of a 商家拼单's order, its number on the bag's label ("拼单 07",
+	// docs/MERCHANT_GROUP_ORDER_DESIGN.md SJ28)
+	RunNo int `json:"run_no,omitempty"`
 }
 
 // checkTail reads 3 typed digits, of any script the order number is read
@@ -135,6 +138,10 @@ func (a *App) ForRider(ctx context.Context, orders ...*Order) error {
 	if err := a.doorRules(ctx, orders); err != nil {
 		return err
 	}
+	// a bag of a 商家拼单 to one place: where it goes and is left (SJ29, SJ30)
+	if err := a.runTrips(ctx, orders); err != nil {
+		return err
+	}
 	var branches []int64
 	for _, o := range orders {
 		if riderCheckable(o) {
@@ -178,7 +185,7 @@ type ownTask struct {
 }
 
 const handoffSeqCols = `o.public_no, o.day_seq, COALESCE(to_char(o.seq_day, 'YYYY-MM-DD'), ''),
-	COALESCE(o.seq_day = branch_biz_day(o.branch_id, now()), false), COALESCE(o.bags, 0)`
+	COALESCE(o.seq_day = branch_biz_day(o.branch_id, now()), false), COALESCE(o.bags, 0), COALESCE(o.run_no, 0)`
 
 func ownCheckTasks(ctx context.Context, q Querier, riderID int64) ([]ownTask, error) {
 	rows, err := q.Query(ctx, `SELECT t.id, o.id, o.branch_id, o.order_no, t.checked_at IS NOT NULL, `+handoffSeqCols+`
@@ -194,7 +201,7 @@ func ownCheckTasks(ctx context.Context, q Querier, riderID int64) ([]ownTask, er
 		var t ownTask
 		var no string
 		if err := rows.Scan(&t.TaskID, &t.OrderID, &t.branchID, &no, &t.checked,
-			&t.PublicNo, &t.DaySeq, &t.SeqDay, &t.SeqToday, &t.Bags); err != nil {
+			&t.PublicNo, &t.DaySeq, &t.SeqDay, &t.SeqToday, &t.Bags, &t.RunNo); err != nil {
 			return nil, err
 		}
 		t.tail = noTail(no)
@@ -226,7 +233,7 @@ func whoseDigits(ctx context.Context, q Querier, branches []int64, tail string, 
 		var id, branch, rider int64
 		var acc, ful, task string
 		if err := rows.Scan(&id, &branch, &acc, &ful, &task, &rider, &h.RiderName,
-			&h.PublicNo, &h.DaySeq, &h.SeqDay, &h.SeqToday, &h.Bags); err != nil {
+			&h.PublicNo, &h.DaySeq, &h.SeqDay, &h.SeqToday, &h.Bags, &h.RunNo); err != nil {
 			return nil, 0, 0, err
 		}
 		r := 2
@@ -759,7 +766,7 @@ func (a *App) staffCheckAs(ctx context.Context, picks []checkPick, rider int64, 
 		var no string
 		var taskRider int64
 		if err := r.Scan(&n.OrderID, &n.branchID, &no, &n.taskID, &taskRider, &n.checked,
-			&n.PublicNo, &n.DaySeq, &n.SeqDay, &n.SeqToday, &n.Bags); err != nil {
+			&n.PublicNo, &n.DaySeq, &n.SeqDay, &n.SeqToday, &n.Bags, &n.RunNo); err != nil {
 			return err
 		}
 		switch {

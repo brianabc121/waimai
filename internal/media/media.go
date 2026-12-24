@@ -32,6 +32,9 @@ type Worker interface {
 	// Video turns a training video of at most maxSec seconds into an MP4
 	// of at most 720p (docs/TRAINING_DESIGN.md §12); Done removes it.
 	Video(ctx context.Context, in io.Reader, maxSec int) (*Video, error)
+	// Long makes a video of the plaza of its pieces, as Pieces reads them
+	// (long.go); Close it.
+	Long(ctx context.Context, pieces io.Reader, in LongIn) (*LongVideo, error)
 	// PDF draws the first maxPages pages of a PDF as JPEG pictures.
 	PDF(ctx context.Context, in io.Reader, maxPages int) (*Pages, error)
 	// Documents says whether PDFs can be drawn (poppler is there).

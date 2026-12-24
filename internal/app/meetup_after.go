@@ -94,14 +94,14 @@ func meetupPass(ctx context.Context, tx pgx.Tx, id int64) (string, error) {
 	return "", nil // so many in it: no code, the host ticks them on the list
 }
 
-// hostOwn loads a meetup of the customer's own, locked, whatever its time:
+// hostOwn loads a meetup of the host's own, locked, whatever its time:
 // not one called off or taken down.
-func hostOwn(ctx context.Context, tx pgx.Tx, customerID, id int64) (*meetupRow, error) {
+func hostOwn(ctx context.Context, tx pgx.Tx, h meetupHost, id int64) (*meetupRow, error) {
 	m, err := loadMeetup(ctx, tx, id, true)
 	if err != nil {
 		return nil, err
 	}
-	if m.HostKind != "customer" || m.CustomerID != customerID {
+	if !h.hosts(m) {
 		return nil, errMeetupNotHost
 	}
 	if m.Status == "cancelled" || m.Status == "removed" {
@@ -122,15 +122,22 @@ type MeetupCheckinCode struct {
 
 // CheckinCode is the host's code of this minute, and how many are here.
 func (a *App) CheckinCode(ctx context.Context, customerID, id int64) (*MeetupCheckinCode, error) {
+	return a.checkinCode(ctx, asCustomer(customerID), id)
+}
+
+func (a *App) checkinCode(ctx context.Context, h meetupHost, id int64) (*MeetupCheckinCode, error) {
 	m, err := loadMeetup(ctx, a.DB, id, false)
 	if err != nil {
 		return nil, err
 	}
-	if m.HostKind != "customer" || m.CustomerID != customerID {
+	if !h.hosts(m) {
 		return nil, errMeetupNotHost
 	}
 	if !m.Checkin {
 		return nil, errCheckinOff
+	}
+	if m.ClassID != 0 {
+		return nil, errCheckinClass
 	}
 	now := time.Now()
 	if !m.checkinOpen(now) {
@@ -146,13 +153,17 @@ func (a *App) CheckinCode(ctx context.Context, customerID, id int64) (*MeetupChe
 	return out, nil
 }
 
-// arrive marks one going here, and not a no-show.
-func arrive(ctx context.Context, tx pgx.Tx, id, who int64, how string) error {
-	_, err := tx.Exec(ctx, `UPDATE meetup_people SET arrived_at = coalesce(arrived_at, now()),
+// arrive marks one going here, and not a no-show; a store's meetup gives
+// its coupon now, once (HZ47). how: scan, pass, list, or class (checked in
+// at the store's desk for the class, HZ51).
+func (a *App) arrive(ctx context.Context, tx pgx.Tx, id, who int64, how string) error {
+	if _, err := tx.Exec(ctx, `UPDATE meetup_people SET arrived_at = coalesce(arrived_at, now()),
 			arrived_how = CASE WHEN arrived_at IS NULL THEN $3 ELSE arrived_how END,
 			noshow_at = NULL, noshow_note = '', noshow_said_at = NULL, noshow_state = '', updated_at = now()
-		WHERE meetup_id=$1 AND customer_id=$2`, id, who, how)
-	return err
+		WHERE meetup_id=$1 AND customer_id=$2`, id, who, how); err != nil {
+		return err
+	}
+	return a.meetupCoupon(ctx, tx, id, who)
 }
 
 // CheckIn is "我到了" (HZ34): one going, with the host's code of this minute.
@@ -168,6 +179,9 @@ func (a *App) CheckIn(ctx context.Context, customerID, id int64, token string) e
 		}
 		if !m.Checkin {
 			return errCheckinOff
+		}
+		if m.ClassID != 0 {
+			return errCheckinClass
 		}
 		if !m.checkinOpen(time.Now()) {
 			return errCheckinShut
@@ -185,7 +199,7 @@ func (a *App) CheckIn(ctx context.Context, customerID, id int64, token string) e
 		if err != nil {
 			return err
 		}
-		if err := arrive(ctx, tx, id, customerID, "scan"); err != nil {
+		if err := a.arrive(ctx, tx, id, customerID, "scan"); err != nil {
 			return err
 		}
 		if noshow {
@@ -203,18 +217,25 @@ type MeetupPassed struct {
 
 // CheckInPass is the host taking one's own code (HZ34), scanned or typed.
 func (a *App) CheckInPass(ctx context.Context, customerID, id int64, pass string) (*MeetupPassed, error) {
+	return a.checkInPass(ctx, asCustomer(customerID), id, pass)
+}
+
+func (a *App) checkInPass(ctx context.Context, h meetupHost, id int64, pass string) (*MeetupPassed, error) {
 	mr, err := a.meetupRules(ctx)
 	if err != nil {
 		return nil, err
 	}
 	out := &MeetupPassed{}
 	err = a.inTx(ctx, func(tx pgx.Tx) error {
-		m, err := hostOwn(ctx, tx, customerID, id)
+		m, err := hostOwn(ctx, tx, h, id)
 		if err != nil {
 			return err
 		}
 		if !m.Checkin {
 			return errCheckinOff
+		}
+		if m.ClassID != 0 {
+			return errCheckinClass
 		}
 		if !m.checkinOpen(time.Now()) {
 			return errCheckinShut
@@ -229,7 +250,7 @@ func (a *App) CheckInPass(ctx context.Context, customerID, id int64, pass string
 		if err != nil {
 			return err
 		}
-		if err := arrive(ctx, tx, id, who, "pass"); err != nil {
+		if err := a.arrive(ctx, tx, id, who, "pass"); err != nil {
 			return err
 		}
 		fs, err := customerFaces(ctx, tx, []int64{who})
@@ -249,17 +270,24 @@ func (a *App) CheckInPass(ctx context.Context, customerID, id int64, pass string
 // while check-in is open; noshow within a day of its end, of one going who
 // did not check in; clear takes either back while it could be marked.
 func (a *App) MeetupMark(ctx context.Context, customerID, id int64, handle, what string) error {
+	return a.meetupMark(ctx, asCustomer(customerID), id, handle, what)
+}
+
+func (a *App) meetupMark(ctx context.Context, h meetupHost, id int64, handle, what string) error {
 	mr, err := a.meetupRules(ctx)
 	if err != nil {
 		return err
 	}
 	return a.inTx(ctx, func(tx pgx.Tx) error {
-		m, err := hostOwn(ctx, tx, customerID, id)
+		m, err := hostOwn(ctx, tx, h, id)
 		if err != nil {
 			return err
 		}
 		if !m.Checkin {
 			return errCheckinOff
+		}
+		if m.ClassID != 0 {
+			return errCheckinClass
 		}
 		var who int64
 		var status string
@@ -282,7 +310,7 @@ func (a *App) MeetupMark(ctx context.Context, customerID, id int64, handle, what
 			if !m.checkinOpen(now) {
 				return errCheckinShut
 			}
-			if err := arrive(ctx, tx, id, who, "list"); err != nil {
+			if err := a.arrive(ctx, tx, id, who, "list"); err != nil {
 				return err
 			}
 			if noshow {
@@ -656,11 +684,15 @@ func (a *App) ShootMeetup(ctx context.Context, customerID, id int64, in MeetupSh
 
 // FoldShot is the host folding a 晒一晒 on the page, or showing it again.
 func (a *App) FoldShot(ctx context.Context, customerID, id, postID int64, folded bool) error {
+	return a.foldShot(ctx, asCustomer(customerID), id, postID, folded)
+}
+
+func (a *App) foldShot(ctx context.Context, h meetupHost, id, postID int64, folded bool) error {
 	m, err := loadMeetup(ctx, a.DB, id, false)
 	if err != nil {
 		return err
 	}
-	if m.HostKind != "customer" || m.CustomerID != customerID {
+	if !h.hosts(m) {
 		return errMeetupNotHost
 	}
 	tag, err := a.DB.Exec(ctx, `UPDATE posts SET shot_folded=$3 WHERE id=$2 AND shot_of=$1`, id, postID, folded)

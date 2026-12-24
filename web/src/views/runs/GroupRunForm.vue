@@ -7,7 +7,7 @@
 // but locked, and the server says so too.
 // The groups it is sent to come with the group cards (第三批下).
 import { computed, onMounted, reactive, ref, watch } from 'vue'
-import { useRouter } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { get, newKey } from '../../api'
 import { money, t, toMajor, toMinor } from '../../i18n'
 import { session } from '../../session'
@@ -18,12 +18,13 @@ import type { Picked } from '../../picked'
 import type { Branch, Category, Item } from '../../types'
 import { codeName, editRun, getRun, payCodes, runError, runOrders, runTitle, startRun, type GroupRun, type GroupRunIn, type PayCode, type RunMode } from '../../groupRuns'
 import { storeURL } from '../../site'
+import { listPlaces, type RunPlace } from '../../runPlaces'
 import '../../officeStrings'
 import PlaceDesk from '../PlaceDesk.vue'
 
 const props = defineProps<{ id?: string }>()
 const bid = session.branchId!
-const router = useRouter()
+const router = useRouter(), route = useRoute()
 const editing = computed(() => !!props.id)
 
 const branch = ref<Branch | null>(null)
@@ -44,7 +45,19 @@ const f = reactive({
   fee: 0, min: 0, need: 'none' as 'none' | 'orders' | 'amount', needOrders: 5, needAmount: 0, max: '' as number | '',
   some: false, items: [] as { item_id: number; name: string; cap: number | '' }[],
   note: '', onPage: false, pay: 'any' as 'any' | 'first', wait: 15,
+  // a saved place (SJ32): its name, point and shelf are the place's; its watchers may be told
+  place: 0, tell: true,
 })
+const places = ref<RunPlace[]>([])
+const myPlaces = computed(() => places.value.filter(p => p.brand_id === f.brand))
+const place = computed(() => myPlaces.value.find(p => p.id === f.place) ?? null)
+function usePlace(id: number) {
+  f.place = id
+  const p = place.value
+  if (!p) return
+  Object.assign(f, { lat: p.lat, lng: p.lng, line: p.line, name: p.name, shelf: p.shelf, tell: p.watchers > 0 })
+  terms.value = null
+}
 const terms = ref<DeliveryTerms | null>(null)
 const picking = ref(false)
 const ways = computed(() => codes.value.filter(c => c.file_id))
@@ -76,6 +89,7 @@ onMounted(async () => {
     branch.value = m.branch
     goods.value = m.categories.flatMap(c => c.items).filter(i => i.published)
     void payCodes(bid).then(c => { codes.value = c }).catch(() => null)
+    places.value = await listPlaces(bid).catch(() => [])
     if (props.id) {
       const r = await getRun(bid, Number(props.id))
       was.value = r
@@ -86,13 +100,16 @@ onMounted(async () => {
         fee: toMajor(r.fee), min: toMajor(r.min_order), need: r.need_orders != null ? 'orders' : r.need_amount != null ? 'amount' : 'none',
         needOrders: r.need_orders ?? 5, needAmount: r.need_amount != null ? toMajor(r.need_amount) : 0, max: r.max_orders ?? '',
         some: r.items.length > 0, items: r.items.map(i => ({ item_id: i.item_id, name: i.name, cap: i.cap ?? '' })),
-        note: r.note, onPage: r.on_page, pay: r.pay, wait: r.wait_minutes,
+        note: r.note, onPage: r.on_page, pay: r.pay, wait: r.wait_minutes, place: r.place_id ?? 0, tell: false,
       })
     } else {
       const s = firstSlot()
       f.brand = (brands.value.find(b => b.delivery) ?? brands.value[0])?.id ?? 0
       if (!m.branch.delivery_enabled && m.branch.pickup_enabled) f.mode = 'pickup'
       f.day = s.day; f.time = s.time
+      // started from a saved place
+      const want = places.value.find(p => p.id === Number(route.query.place))
+      if (want) { f.brand = want.brand_id; f.mode = 'drop'; usePlace(want.id) }
     }
   } catch (e) { error.value = runError(e) }
 })
@@ -101,7 +118,7 @@ onMounted(async () => {
 function placed(p: Picked, tm: DeliveryTerms | null) {
   f.lat = p.lat; f.lng = p.lng; f.line = p.address || p.name
   if (!f.name.trim()) f.name = (p.name || p.address).slice(0, 30)
-  terms.value = tm; picking.value = false
+  terms.value = tm; picking.value = false; f.place = 0
 }
 
 // what it sells: everything, or only these, each perhaps with a limit
@@ -127,6 +144,7 @@ const input = computed<GroupRunIn>(() => ({
   max_orders: f.max === '' ? null : Number(f.max),
   items: f.some ? f.items.map(i => ({ item_id: i.item_id, cap: i.cap === '' ? null : Number(i.cap) })) : [],
   note: f.note.trim(), on_page: f.onPage, wait_minutes: f.wait, pay: f.pay,
+  place_id: f.mode === 'drop' ? f.place : 0, tell: f.mode === 'drop' && !!f.place && f.tell,
 }))
 // the card customers see, as it will look
 const shown = computed(() => ({
@@ -167,12 +185,17 @@ async function submit() {
             <select v-model.number="f.brand" data-testid="grf-brand"><option v-for="b in brands" :key="b.id" :value="b.id">{{ b.name }}</option></select></div>
           <div v-if="f.mode === 'drop'" class="grf-row"><span class="l">{{ t('gr.f.place') }} *</span>
             <div class="grf-place">
-              <button type="button" class="btn small" data-testid="grf-pick" @click="picking = true">📍 {{ f.lat == null ? t('gr.f.pick') : t('gr.f.repick') }}</button>
+              <select v-if="myPlaces.length" :value="f.place" data-testid="grf-places" @change="usePlace(Number(($event.target as HTMLSelectElement).value))">
+                <option :value="0">{{ t('gp.from_map') }}</option>
+                <option v-for="p in myPlaces" :key="p.id" :value="p.id">{{ p.name }}</option>
+              </select>
+              <button v-if="!place" type="button" class="btn small" data-testid="grf-pick" @click="picking = true">📍 {{ f.lat == null ? t('gr.f.pick') : t('gr.f.repick') }}</button>
               <span v-if="f.line" class="small muted" data-testid="grf-line">{{ f.line }}</span>
-              <input v-model="f.name" maxlength="30" :placeholder="t('gr.f.place_name_ph')" data-testid="grf-name" />
+              <input v-model="f.name" maxlength="30" :placeholder="t('gr.f.place_name_ph')" :readonly="!!place" data-testid="grf-name" />
               <small class="muted">{{ t('gr.f.place_name') }}</small>
-              <input v-model="f.shelf" maxlength="50" :placeholder="t('gr.f.shelf_ph')" data-testid="grf-shelf" />
+              <input v-model="f.shelf" maxlength="50" :placeholder="t('gr.f.shelf_ph')" :readonly="!!place" data-testid="grf-shelf" />
               <small class="muted">{{ t('gr.f.shelf') }}</small>
+              <label v-if="place && !editing" class="check" data-testid="grf-tell-row"><input v-model="f.tell" type="checkbox" data-testid="grf-tell" /> {{ t('gp.tell', { n: place.watchers }) }}</label>
               <small v-if="terms" :class="terms.deliverable ? 'ok' : 'warn'" data-testid="grf-terms">{{ terms.deliverable
                 ? t('gr.f.terms_in', { fee: money(terms.fee, cur), min: money(terms.min_order, cur) }) : t('gr.f.terms_out') }}</small>
             </div></div>

@@ -8959,6 +8959,48 @@
   "my": "{why}။ ဆိုင်က {name} ကို လွှဲယူဖို့ စေလွှတ်ထားပါတယ်၊ {time} လောက် ရောက်မယ်၊ မူလထက် {late} မိနစ် နောက်ကျပါမယ်။ တောင်းပန်ပါတယ်။",
   "km": "{why}។ ហាងបានបញ្ជូន {name} ទៅទទួលបន្ត រំពឹងថានឹងដល់ម៉ោង {time} យឺតជាងមុន {late} នាទី។ សូមអភ័យទោស។"
  },
+ "sys.order.run_arrived": {
+  "zh": "拼单已送到 {place}，凭取餐号 {num} 来拿",
+  "en": "Your group order is at {place}: come with number {num}",
+  "zh-Hant": "拼單已送到 {place}，憑取餐號 {num} 來拿",
+  "th": "สั่งรวมมาถึง {place} แล้ว มารับด้วยหมายเลข {num}",
+  "vi": "Đơn nhóm đã đến {place}: mang số {num} đến nhận",
+  "fr": "Votre commande groupée est à {place} : venez avec le numéro {num}",
+  "ar": "وصل طلبك الجماعي إلى {place}: تعال بالرقم {num}",
+  "es": "Tu pedido grupal está en {place}: ven con el número {num}",
+  "ru": "Общий заказ уже в {place}: подходите с номером {num}",
+  "ja": "まとめ注文が {place} に届きました。受取番号 {num} で受け取ってください",
+  "my": "အုပ်စုအော်ဒါ {place} သို့ရောက်ပါပြီ၊ နံပါတ် {num} ဖြင့် လာယူပါ",
+  "km": "ការបញ្ជាទិញជាក្រុមបានមកដល់ {place} សូមមកយកដោយលេខ {num}"
+ },
+ "sys.order.run_left": {
+  "zh": "拼单的袋子已放在 {shelf}，取餐号 {num}，记得去拿",
+  "en": "Your group order bag is at {shelf}, number {num}: remember to collect it",
+  "zh-Hant": "拼單的袋子已放在 {shelf}，取餐號 {num}，記得去拿",
+  "th": "ถุงสั่งรวมของคุณวางไว้ที่ {shelf} หมายเลข {num} อย่าลืมไปรับ",
+  "vi": "Túi đơn nhóm của bạn đã để ở {shelf}, số {num}: nhớ đến lấy",
+  "fr": "Le sac de votre commande groupée est à {shelf}, numéro {num} : pensez à le récupérer",
+  "ar": "كيس طلبك الجماعي موضوع في {shelf}، الرقم {num}: لا تنسَ استلامه",
+  "es": "La bolsa de tu pedido grupal está en {shelf}, número {num}: recuerda recogerla",
+  "ru": "Пакет вашего общего заказа оставлен: {shelf}, номер {num}. Не забудьте забрать",
+  "ja": "まとめ注文の袋を {shelf} に置きました。受取番号 {num}、お忘れなく",
+  "my": "သင့်အုပ်စုအော်ဒါအိတ်ကို {shelf} တွင် ထားပါပြီ၊ နံပါတ် {num}၊ လာယူရန် မမေ့ပါနှင့်",
+  "km": "កាបូបការបញ្ជាទិញជាក្រុមរបស់អ្នកដាក់នៅ {shelf} លេខ {num} កុំភ្លេចមកយក"
+ },
+ "sys.push.run.place": {
+  "zh": "{place} 有拼单了：{time} 送到",
+  "en": "Group order to {place}: delivered at {time}",
+  "zh-Hant": "{place} 有拼單了：{time} 送到",
+  "th": "มีสั่งรวมส่งที่ {place}: ส่งถึงเวลา {time}",
+  "vi": "Có đơn nhóm giao đến {place}: giao lúc {time}",
+  "fr": "Commande groupée pour {place} : livrée à {time}",
+  "ar": "طلب جماعي إلى {place}: يصل الساعة {time}",
+  "es": "Pedido grupal a {place}: se entrega a las {time}",
+  "ru": "Общий заказ в {place}: доставка в {time}",
+  "ja": "{place} 行きのまとめ注文：{time} にお届け",
+  "my": "{place} သို့ အုပ်စုအော်ဒါ ရှိပါပြီ၊ {time} တွင် ပို့ပါမည်",
+  "km": "មានការបញ្ជាទិញជាក្រុមទៅ {place}៖ ដឹកដល់ម៉ោង {time}"
+ },
  "sys.order.run_paid": {
   "zh": "商家收到你的转账了，拼单的订单已付清",
   "en": "The store received your transfer; your group order is paid",

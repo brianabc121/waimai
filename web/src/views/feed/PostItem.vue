@@ -13,6 +13,7 @@ import { blockPerson, canEdit, deleteCommentOnMine, deleteMyPost, hideBrand, ite
 import { avatarOf, communityError, deleteMyComment, translatePost, when, type FeedPost, type PostComment, type PostFace } from '../../posts'
 import { postEvent, reading, vPostSeen, type PostSrc } from '../../postStats'
 import { storePath } from '../../site'
+import { clock } from '../../video/plan'
 import CardMessage from '../chat/CardMessage.vue'
 import MerchantBadge from '../im/MerchantBadge.vue'
 import LevelBadge from '../../level/LevelBadge.vue'
@@ -202,7 +203,7 @@ async function remove() {
       <button v-else-if="video && !split" type="button" class="vid" data-testid="post-video" @click="view(p.media.indexOf(video))">
         <img v-if="video.poster" :src="video.poster" alt="" loading="lazy" />
         <i class="play" aria-hidden="true"><svg viewBox="0 0 24 24" width="26" height="26"><path d="M8 5.5v13l11-6.5z" fill="currentColor" /></svg></i>
-        <span class="vh">{{ t('fd.video') }}</span>
+        <span class="vh" data-testid="post-video-secs">{{ video.secs ? clock(video.secs) : t('fd.video') }}</span>
       </button>
 
       <div v-if="tag" class="tagbar" data-testid="post-tag">

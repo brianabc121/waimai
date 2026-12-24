@@ -182,6 +182,8 @@ export const router = createRouter({
     { path: '/j/:code', component: () => import('./views/groups/OwnGroupJoin.vue'), props: true },
     // a group order's link, for anyone who has it (docs/MERCHANT_GROUP_ORDER_DESIGN.md FX5, FX8)
     { path: '/go/:code', component: () => import('./views/groups/GroupOrderLink.vue'), props: true },
+    // a store's saved place by its lasting code: the runs there (docs/MERCHANT_GROUP_ORDER_DESIGN.md SJ32)
+    { path: '/go/p/:code', component: () => import('./views/runs/PlacePage.vue'), props: true },
     { path: '/me/help', component: () => import('./views/me/MeHelp.vue') },
     {
       path: '/merchant', component: () => import('./views/StaffLayout.vue'), meta: { staff: true },
@@ -244,8 +246,11 @@ export const router = createRouter({
         { path: 'group-runs', component: () => import('./views/runs/GroupRunsView.vue') },
         { path: 'group-runs/new', component: () => import('./views/runs/GroupRunForm.vue') },
         { path: 'group-runs/:id(\\d+)/edit', component: () => import('./views/runs/GroupRunForm.vue'), props: true },
+        { path: 'group-runs/places', component: () => import('./views/runs/GroupRunCodes.vue') },
         // the store's posts (docs/FEED_PLAZA_DESIGN.md §5)
         { path: 'posts', component: () => import('./views/PostsView.vue') },
+        // how fast this phone makes a video (docs/PLAZA_VIDEO_DESIGN.md §16)
+        { path: 'video-test', component: () => import('./views/VideoTestView.vue') },
         { path: 'card-sends', component: () => import('./views/CardSendsView.vue') },
         { path: 'marketing', component: () => import('./views/marketing/MarketingView.vue') },
         { path: 'packs', component: () => import('./views/marketing/PacksView.vue') },
@@ -390,6 +395,7 @@ export const router = createRouter({
         { path: 'community/plazas', component: () => import('./views/admin/community/CommunityPlazas.vue'), meta: { title: 'cy.plazas' } },
         { path: 'community/overview', component: () => import('./views/admin/community/CommunityOverview.vue'), meta: { title: 'cy.overview' } },
         // the posts' heat (docs/PLAZA_HEAT_DESIGN.md §9)
+        { path: 'community/videos', component: () => import('./views/admin/community/CommunityVideos.vue'), meta: { title: 'cy.vd' } },
         { path: 'community/heat', component: () => import('./views/admin/community/CommunityHeat.vue'), meta: { title: 'cy.heat' } },
         { path: 'worker', component: () => import('./views/admin/AdminWorker.vue'), meta: { title: 'ad.worker' } },
         { path: 'settings', component: () => import('./views/admin/AdminSettings.vue'), meta: { title: 'ad.settings' } },

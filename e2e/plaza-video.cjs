@@ -1,0 +1,261 @@
+// A store's long video in a real browser (docs/PLAZA_VIDEO_DESIGN.md): made to
+// one standard on this computer a minute at a time, sent piece by piece while
+// the post is written, joined by the server and out by itself.
+// Files in the database to begin with: a video of a minute at most, made here
+// and sent through the server; a longer one asks for a part to be chosen.
+// Then an object store (MinIO): 75 seconds at 60 frames a second go in two
+// pieces; paused and gone on; the cover changed; posted before it is all
+// there ("视频准备中" in the list, on this computer's pill on another page),
+// and out by itself with its length on the picture; a customer plays it at
+// 1.5 times and is asked nothing. A part of 20 seconds chosen before posting.
+// The browser closed half way: the post and its pieces are there again, a
+// different file is refused, the same one goes on with what is missing. The
+// platform's "社区 → 视频" lists them, and "暂停收新视频" is said to the store.
+// The page that tries how fast a phone is gives a result to copy.
+// Needs seed data, ffmpeg, OTP_DEV_ECHO=true and for all but the first part an
+// S3-compatible server with its two buckets made (MinIO: "admin buckets"):
+//   BASE_URL=http://localhost:8080 E2E_S3_ENDPOINT=http://127.0.0.1:9000 E2E_S3_KEY=minioadmin E2E_S3_SECRET=minioadmin \
+//     E2E_S3_PUBLIC=e2e-public E2E_S3_PRIVATE=e2e-private node e2e/plaza-video.cjs
+const { chromium } = require('playwright')
+const { execFileSync } = require('node:child_process')
+const { mkdirSync, mkdtempSync, rmSync } = require('node:fs')
+const { tmpdir } = require('node:os')
+const { join } = require('node:path')
+const { randomUUID } = require('node:crypto')
+
+;(async () => {
+
+const BASE = process.env.BASE_URL || 'http://localhost:8080'
+const S3 = process.env.E2E_S3_ENDPOINT
+const PUB = process.env.E2E_S3_PUBLIC || 'e2e-public', PRIV = process.env.E2E_S3_PRIVATE || 'e2e-private'
+const SHOTS = process.env.SHOTS_DIR || 'e2e/shots'
+mkdirSync(SHOTS, { recursive: true })
+const files = mkdtempSync(join(tmpdir(), 'plaza-video-'))
+const errors = []
+const step = (s) => console.log(`✓ ${s} (${Math.round((Date.now() - t0) / 1000)} s)`)
+const t0 = Date.now()
+const expect = (ok, what) => { if (!ok) throw new Error(what) }
+const tid = (id) => `[data-testid=${id}]`
+
+// clip draws a video as a phone would film it: frames a second, a tone
+function clip(name, secs, size, fps) {
+  const to = join(files, name)
+  execFileSync('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', `testsrc2=s=${size}:r=${fps}:d=${secs}`, '-f', 'lavfi', '-i', `sine=frequency=440:beep_factor=4:d=${secs}`,
+    '-c:v', 'libx264', '-preset', 'ultrafast', '-crf', '23', '-g', String(fps * 2), '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-b:a', '96k', to])
+  return to
+}
+
+const browser = await chromium.launch()
+const watch = (page) => {
+  page.on('pageerror', e => errors.push(`pageerror: ${e.message}`))
+  page.on('console', m => { if (m.type() === 'error' && !/favicon|Failed to load resource|net::ERR/.test(m.text())) errors.push(`console: ${m.text()}`) })
+  page.on('dialog', d => d.accept())
+  return page
+}
+async function open(viewport = { width: 1280, height: 900 }) {
+  const ctx = await browser.newContext({ viewport, locale: 'zh-CN', deviceScaleFactor: 2, permissions: ['clipboard-read', 'clipboard-write'] })
+  return watch(await ctx.newPage())
+}
+const shot = (page, name) => page.screenshot({ path: `${SHOTS}/${name}.png` })
+async function login(p, user) {
+  await p.goto(BASE + (user === 'admin' ? '/admin/login' : '/login'))
+  await p.fill('input[autocomplete=username]', user)
+  await p.fill('input[type=password]', 'demo1234')
+  await p.click('button.primary')
+  await p.waitForURL(u => !/\/login$/.test(u.pathname))
+}
+const api = async (page, method, path, data) => {
+  const r = await page.request.fetch(BASE + '/api/v1' + path, { method, data, headers: { 'X-Requested-With': 'e2e', 'Idempotency-Key': randomUUID() } })
+  if (!r.ok()) throw new Error(`${method} ${path}: ${r.status()} ${await r.text()}`)
+  return r.status() === 204 ? null : r.json()
+}
+// the card is at one of the steps; a failure says why at once
+async function at(page, steps, ms = 90000) {
+  const list = [].concat(steps)
+  await page.waitForFunction(l => { const s = document.querySelector('[data-testid=video-card]')?.dataset.step; return s && (l.includes(s) || s === 'failed') }, list, { timeout: ms })
+  const s = await page.getAttribute(tid('video-card'), 'data-step')
+  if (!list.includes(s)) throw new Error(`the video is at "${s}": ${await page.innerText(tid('video-card'))}`)
+  return s
+}
+const stamp = Date.now() % 100000
+
+const admin = await open()
+await login(admin, 'admin')
+const owner = await open()
+await login(owner, 'owner1')
+const compose = async () => {
+  await owner.goto(BASE + '/merchant/posts')
+  await owner.click(tid('post-new'))
+  await owner.waitForSelector(tid('pc-add-video'))
+}
+const row = (text) => owner.locator(tid('store-post'), { hasText: text })
+const rowState = (text, state, ms = 60000) => owner.waitForFunction(([x, s]) => [...document.querySelectorAll('[data-testid=store-post]')].some(r => r.innerText.includes(x) && r.dataset.status === s), [text, state], { timeout: ms })
+
+// ---- files in the database: a minute at most ----
+const short = clip('short.mp4', 8, '640x360', 60), long = clip('long.mp4', 75, '960x540', 60)
+const was = await api(admin, 'GET', '/admin/storage')
+if (was.driver === 's3') await api(admin, 'PUT', '/admin/storage', { driver: 'db' })
+await compose()
+expect(/60 秒|1 分钟/.test(await owner.innerText(tid('pc-video-short'))), 'the page says a minute is the most')
+await owner.setInputFiles(tid('pc-video-input'), long)
+await at(owner, 'cut')
+await owner.click(tid('video-drop'))
+await owner.waitForSelector(tid('pc-add-video'))
+await owner.setInputFiles(tid('pc-video-input'), short)
+await at(owner, 'ready')
+await owner.fill(tid('pc-text'), `短视频 ${stamp}`)
+await owner.click(tid('pc-publish'))
+await row(`短视频 ${stamp}`).waitFor()
+expect(await row(`短视频 ${stamp}`).getAttribute('data-status') === 'published', 'the short one is out at once')
+expect(await row(`短视频 ${stamp}`).locator('img').count() === 1, 'with a cover')
+step('with files in the database: a longer video asks for a part, one of 8 seconds goes out at once')
+if (!S3) { console.log('skipped the rest: E2E_S3_ENDPOINT is not set'); await browser.close(); rmSync(files, { recursive: true }); return }
+
+// ---- an object store: half an hour, in pieces ----
+await api(admin, 'PUT', '/admin/storage', { driver: 's3', provider: 'minio', endpoint: S3, access_key_id: process.env.E2E_S3_KEY || 'minioadmin', secret: process.env.E2E_S3_SECRET || 'minioadmin',
+  public_bucket: PUB, private_bucket: PRIV, cdn_base: `${S3}/${PUB}` })
+try {
+await compose()
+expect(/30 分钟/.test(await owner.innerText('body')), 'the page says half an hour')
+const puts = []
+owner.on('request', r => { if (r.method() === 'PUT' && r.url().startsWith(S3) && r.url().includes('/tmp/v')) puts.push(r.url()) })
+await owner.setInputFiles(tid('pc-video-input'), long)
+await at(owner, 'run')
+await owner.click(tid('video-pause'))
+expect(/暂停/.test(await owner.innerText(tid('video-title'))), 'it says it is paused')
+await shot(owner, 'pv1-paused')
+await owner.click(tid('video-go'))
+// a cover of one's own choice
+await owner.waitForSelector(`${tid('video-thumb')} img`)
+await owner.click(tid('video-cover'))
+await owner.locator(tid('cover-pick')).nth(3).click()
+await shot(owner, 'pv2-cover')
+await owner.click(tid('cover-done'))
+await owner.fill(tid('pc-text'), `一分多钟的视频 ${stamp}`)
+await shot(owner, 'pv3-compose')
+await owner.click(tid('pc-publish'))
+await rowState(`一分多钟的视频 ${stamp}`, 'preparing')
+expect((await row(`一分多钟的视频 ${stamp}`).innerText()).includes('视频准备中'), 'the list says the video is being prepared')
+await shot(owner, 'pv4-list')
+// on another page it goes on, in the pill
+await owner.click('a[href="/merchant/menu"]')
+await owner.waitForSelector(tid('video-pill'))
+await shot(owner, 'pv5-pill')
+await owner.click(tid('video-pill-open'))
+await rowState(`一分多钟的视频 ${stamp}`, 'published', 90000)
+expect(puts.length >= 2 && new Set(puts.map(u => u.split('?')[0])).size === 2, `two pieces went straight to the store: ${puts.length}`)
+step('75 seconds at 60 frames go in two pieces: paused, gone on, posted before it is there, and out by itself')
+
+// ---- a customer plays it ----
+const bid = await owner.evaluate(() => localStorage.getItem('branch_id'))
+const posts = async () => (await api(owner, 'GET', `/merchant/branches/${bid}/posts?status=all`)).posts
+const post = (await posts()).find(p => p.body.includes(`一分多钟的视频 ${stamp}`))
+expect(post.media[0].secs === 75 && post.media[0].w === 960 && post.media[0].h === 540, `the post has the video's own numbers: ${JSON.stringify(post.media[0])}`)
+const reader = await open({ width: 390, height: 844 })
+await reader.goto(`${BASE}/p/${post.id}`)
+await reader.waitForSelector(tid('post-video-secs'))
+expect((await reader.innerText(tid('post-video-secs'))).trim() === '1:15', 'its length is on the picture')
+await reader.locator(tid('post-video-secs')).click()
+await reader.waitForSelector(tid('player-video'))
+await reader.waitForFunction(() => { const v = document.querySelector('[data-testid=player-video]'); return v && v.videoWidth === 960 && v.duration > 74.5 && v.duration < 75.5 })
+await reader.click(tid('player-speed'))
+await reader.locator('[data-speed="1.5"]').click()
+await reader.waitForFunction(() => { const v = document.querySelector('[data-testid=player-video]'); return !v.paused && v.currentTime > 0.5 && v.playbackRate === 1.5 })
+await reader.locator(tid('player-seek')).fill('60')
+await reader.waitForFunction(() => document.querySelector('[data-testid=player-video]').currentTime >= 60)
+await shot(reader, 'pv6-player')
+step('a customer opens it: 1:15 long, played at 1.5 times, and on from 1:00')
+
+// ---- a part of it, and pieces kept while the browser is closed ----
+const mid = clip('mid.mp4', 64, '480x270', 60), other = clip('other.mp4', 5, '480x270', 60)
+await compose()
+await owner.setInputFiles(tid('pc-video-input'), long)
+await at(owner, 'run')
+await owner.click(tid('video-recut'))
+await owner.waitForSelector(tid('trim-secs'))
+await owner.locator(tid('trim-start')).focus()
+await owner.keyboard.press('Shift+ArrowRight')
+await owner.locator(tid('trim-end')).focus()
+for (let i = 0; i < 5; i++) await owner.keyboard.press('Shift+ArrowLeft')
+expect((await owner.innerText(tid('trim-secs'))).trim() === '0:15', 'from 0:10 to 0:25: ' + await owner.innerText(tid('trim-secs')))
+await shot(owner, 'pv7-trim')
+await owner.click(tid('trim-use'))
+await at(owner, 'run')
+await owner.fill(tid('pc-text'), `只发 15 秒 ${stamp}`)
+await at(owner, ['sent', 'ready'])
+await owner.click(tid('pc-publish'))
+await rowState(`只发 15 秒 ${stamp}`, 'published')
+const cutPost = (await posts()).find(p => p.body.includes(`只发 15 秒 ${stamp}`))
+expect(cutPost.media[0].secs === 15, `15 seconds of it: ${cutPost.media[0].secs}`)
+step('a part of 15 seconds chosen before posting: only that goes out')
+
+// the second piece cannot get through, neither to the store nor through the
+// server; then the browser is closed, and what it kept of the piece is gone
+const second = (u) => /\/tmp\/v[^/]+\/2$/.test(u.pathname) || /\/videos\/\d+\/parts\/2$/.test(u.pathname)
+await compose()
+await owner.context().route(second, r => r.request().method() === 'PUT' ? r.abort() : r.continue())
+await owner.setInputFiles(tid('pc-video-input'), mid)
+await at(owner, 'run')
+await owner.fill(tid('pc-text'), `关掉再接着传 ${stamp}`)
+const videos = () => api(owner, 'GET', `/merchant/branches/${bid}/videos`)
+for (let i = 0; ; i++) {
+  const o = (await videos()).open
+  if (o && o.got.length === 1 && /网/.test(await owner.innerText(tid('video-title')))) break
+  if (i > 90) throw new Error('the first piece did not arrive: ' + JSON.stringify(o))
+  await owner.waitForTimeout(500)
+}
+await shot(owner, 'pv8-offline')
+await owner.evaluate(async () => { const d = await navigator.storage.getDirectory(); await d.removeEntry('post-videos', { recursive: true }) })
+await owner.context().unroute(second)
+await owner.goto(BASE + '/merchant/posts')
+await owner.waitForSelector(tid('posts-unwritten'))
+await owner.click(`${tid('posts-unwritten')} button`)
+await at(owner, 'left')
+expect((await owner.inputValue(tid('pc-text'))) === `关掉再接着传 ${stamp}`, 'what was written is there again')
+await shot(owner, 'pv9-left')
+await owner.setInputFiles(tid('video-again-input'), other)
+await owner.waitForSelector(tid('video-wrong'))
+puts.length = 0
+await owner.setInputFiles(tid('video-again-input'), mid)
+await at(owner, ['sent', 'ready'])
+expect(puts.length === 1 && /\/2\?/.test(puts[0]), 'only the piece that was missing is sent: ' + puts.map(u => u.split('?')[0].slice(-4)))
+await owner.click(tid('pc-publish'))
+await rowState(`关掉再接着传 ${stamp}`, 'published')
+step('closed half way: the words and the first piece are kept, a different file is refused, the same one sends only what is missing')
+
+// ---- the platform's page ----
+await admin.goto(BASE + '/admin/community/videos')
+await admin.waitForSelector(tid('vd-row'))
+expect(await admin.locator(`${tid('vd-row')}[data-state=ready]`).count() >= 3, 'the three are listed as ready')
+await shot(admin, 'pv10-admin')
+await admin.check(tid('vd-off'))
+await admin.click(tid('vd-save'))
+await admin.waitForSelector(tid('vd-saved'))
+await compose()
+await owner.click(tid('pc-add-video'))
+await owner.waitForSelector(tid('pc-error'))
+expect(/视频/.test(await owner.innerText(tid('pc-error'))), 'the store reads that no videos are taken')
+await admin.uncheck(tid('vd-off'))
+await admin.click(tid('vd-save'))
+await admin.waitForSelector(tid('vd-saved'))
+step('the platform sees how each was made; 暂停收新视频 is said to the store')
+
+// ---- how fast is this phone ----
+await owner.goto(BASE + '/merchant/video-test')
+await owner.setInputFiles(tid('vt-input'), mid)
+await owner.waitForSelector(tid('vt-verdict'), { timeout: 60000 })
+expect(await owner.getAttribute(tid('vt-verdict'), 'data-ok') === '1', 'this browser can: ' + await owner.innerText(tid('vt-lines')))
+await owner.click(tid('vt-copy'))
+expect(/piece 1: 1:00 in/.test(await owner.evaluate(() => navigator.clipboard.readText())), 'the result is on the clipboard')
+await shot(owner, 'pv11-test')
+step('the page that tries how fast a phone is gives a result to copy')
+} finally {
+  await api(admin, 'PUT', '/admin/storage', { driver: 'db' }).catch(e => console.log(String(e)))
+}
+
+if (errors.length) throw new Error('errors on the pages:\n' + errors.join('\n'))
+await browser.close()
+rmSync(files, { recursive: true })
+console.log('plaza video: all good')
+
+})().catch(e => { console.error(e); process.exit(1) })

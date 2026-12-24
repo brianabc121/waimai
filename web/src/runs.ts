@@ -20,6 +20,7 @@ export interface RunPublic {
   status: RunStatus; end_reason?: string; lines: RunLine[]
   my_order?: number; my_run_no?: number; my_token?: string
   brand_id: number; wait_minutes: number; pay: 'any' | 'first'
+  place_code?: string
 }
 // a run on the store's page (SJ17)
 export interface RunStrip { code: string; mode: RunMode; place_name?: string; serve_at: string; closes_at: string; fee: number }
@@ -28,6 +29,16 @@ export interface RunBrief { id: number; code: string; mode: RunMode; place_name?
 export interface RunPayWay { channel_id: number; name: string; names?: Record<string, string>; icon_url?: string; holder: string; account: string }
 export interface RunClaim { id: number; channel_id: number; method: string; amount: number; ref: string; file_id: number; status: 'submitted' | 'confirmed' | 'refused'; created_at: string }
 export interface RunPay { due: number; paid: boolean; ways: RunPayWay[]; claim?: RunClaim; closes_at: string }
+
+// a store's saved place by its lasting code, /go/p/<code> (SJ32): the runs
+// there now, when the next is, and whether one is told; never its address
+export interface PlacePublic {
+  code: string; name: string; store: string; slug: string; store_no: number; logo?: string; currency: string; timezone: string
+  runs: RunStrip[]; days: number[]; next?: string; watching: boolean; watchers: number
+}
+export const placeByCode = (code: string) => get<PlacePublic>(`/run-places/${encodeURIComponent(code)}`)
+export const watchPlace = async (code: string, on: boolean) =>
+  (await post<{ watching: boolean }>(`/customer/run-places/${encodeURIComponent(code)}/watch`, { on })).watching
 
 export async function runByCode(code: string): Promise<RunPublic> {
   const v = await get<{ seat: string; run?: RunPublic }>(`/go-links/${encodeURIComponent(code)}`)
@@ -40,6 +51,17 @@ export const runCodePath = (token: string, channel: number) => `/customer/orders
 export const sendRunProof = (token: string, jpeg: Blob) => upload<{ id: number }>(`/customer/orders/${token}/run-pay/proofs`, jpeg)
 export const claimRunPay = (token: string, x: { channel_id: number; proof_id: number; ref: string; amount: number }) =>
   post(`/customer/orders/${token}/run-pay`, x)
+
+// a weekly plan's days: "周一到周五", "周二、周四", "每天"
+export function daysText(days: number[]): string {
+  const d = [...days].sort((a, b) => a - b)
+  if (!d.length) return ''
+  if (d.length === 7) return t('rn.pl.every_day')
+  const wd = t('rn.pl.wd').split(',')
+  const run = d.every((x, i) => i === 0 || x === d[i - 1] + 1)
+  if (run && d.length >= 3) return t('rn.pl.days_range', { a: wd[d[0] - 1], b: wd[d[d.length - 1] - 1] })
+  return d.map(x => t('rn.pl.day', { d: wd[x - 1] })).join(t('rn.pl.sep'))
+}
 
 // still taking orders: open, and its deadline not passed (the clock closes it a little after)
 export const runOpen = (r: { status?: RunStatus; closes_at: string }, now = Date.now()) => (r.status ?? 'open') === 'open' && Date.parse(r.closes_at) > now
@@ -123,6 +145,7 @@ extend({
   'rn.bar_min': ['起送 {min}', 'Minimum {min}'],
   'rn.strip': ['拼单 · {title} · {closes} 截单', 'Group order · {title} · closes {closes}'],
   'rn.closed_short': ['已截单', 'Closed'],
+  'rn.o.arrived': ['已送到 {place}，凭取餐号 {no} 来拿', 'At {place}: come with number {no}'], 'rn.o.delivered': ['已送达', 'Delivered'],
   // checkout
   'rn.co.head': ['拼单 · {title}', 'Group order · {title}'],
   'rn.co.locked': ['地点和时间是拼单定的，不能改', 'The place and time are the group order\'s'],
@@ -171,4 +194,24 @@ extend({
   'rn.e.RUN_PAY_WAITING': ['商家正在看你上一张截图', 'The store is checking your last screenshot'],
   'rn.e.PAY_CHANGED': ['订单金额变了，请按新的金额转账', 'The amount changed: transfer the new amount'],
   'rn.e.BELOW_MINIMUM': ['还没到起送 {s}', 'Below the minimum of {s}'],
+  // a saved place's page, /go/p/<code> (SJ32)
+  'rn.pl.wd': ['一,二,三,四,五,六,日', 'Mon,Tue,Wed,Thu,Fri,Sat,Sun'],
+  'rn.pl.day': ['周{d}', '{d}'],
+  'rn.pl.sep': ['、', ', '],
+  'rn.pl.days_range': ['周{a}到周{b}', '{a}–{b}'],
+  'rn.pl.every_day': ['每天', 'Every day'],
+  'rn.pl.title': ['送到 {place} 的拼单', 'Group orders to {place}'],
+  'rn.pl.today': ['现在可以加入', 'Open now'],
+  'rn.pl.go': ['去点单', 'Order'],
+  'rn.pl.closes': ['{t} 截单', 'closes {t}'],
+  'rn.pl.none': ['现在没有送到这里的拼单', 'No group order to here right now'],
+  'rn.pl.next': ['下一次：{t} 送到', 'Next: delivered {t}'],
+  'rn.pl.days': ['{days}都有', 'Every week: {days}'],
+  'rn.pl.watch': ['有拼单时提醒我', 'Tell me when there is one'],
+  'rn.pl.watching': ['有拼单时会提醒你 · 取消', 'You will be told · Stop'],
+  'rn.pl.watch_h': ['{n} 人在关注这里', '{n} watching this place'],
+  'rn.pl.watch_tip': ['商家在这里发起拼单时，发消息和推送给你；随时可以取消。', 'When the store starts one here you get a message and a notification; stop any time.'],
+  'rn.pl.gone': ['这个地点码已经失效了', 'This place code no longer works'],
+  'rn.pl.store': ['去店铺看看', 'See the store'],
+  'rn.pl.place_link': ['{place} 的地点码 · 有拼单时提醒我', '{place}: tell me when there is one'],
 })

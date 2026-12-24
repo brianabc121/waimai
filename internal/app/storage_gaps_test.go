@@ -22,8 +22,9 @@ func TestMoveSourcesComplete(t *testing.T) {
 	for _, c := range cols {
 		moved[c] = true
 	}
-	// only ever in the object store: a chat video's still (a video needs one)
-	storeOnly := map[string]bool{"chat_media.poster_object": true}
+	// only ever in the object store: a chat video's still (a video needs one),
+	// and the long videos of posts, which need the store to be sent at all
+	storeOnly := map[string]bool{"chat_media.poster_object": true, "videos.object": true, "videos.poster_object": true, "video_sheets.object": true}
 	for _, c := range app.ObjectRefColumns() {
 		if !moved[c] && !storeOnly[c] {
 			t.Errorf("%s holds files the move does not copy: add it to moveSources in internal/app/storage_move.go", c)

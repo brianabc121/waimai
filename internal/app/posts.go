@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"math"
 	"net/http"
 	"regexp"
 	"slices"
@@ -53,8 +54,16 @@ type PostMedia struct {
 	Poster string `json:"poster,omitempty"`
 	W      int    `json:"w,omitempty"`
 	H      int    `json:"h,omitempty"`
-	// Media is the store_media row of a video
+	// Media is the store_media row of a video of a minute at most, sent
+	// through this server
 	Media int64 `json:"media,omitempty"`
+	// Video is a video of up to half an hour (videos.go), and Secs how long
+	// it is
+	Video int64 `json:"video,omitempty"`
+	Secs  int   `json:"secs,omitempty"`
+	// Way: how far a video still on its way is, for the store's own list
+	// (never kept)
+	Way *VideoView `json:"way,omitempty"`
 }
 
 // sameMedia says the pictures and videos kept (as JSON) are those given, in order.
@@ -65,7 +74,7 @@ func sameMedia(kept []byte, media []PostMedia) bool {
 		return false
 	}
 	for i := range was {
-		if was[i].URL != media[i].URL {
+		if was[i].URL != media[i].URL || was[i].Poster != media[i].Poster {
 			return false
 		}
 	}
@@ -250,6 +259,14 @@ func (a *App) readPostMedia(ctx context.Context, q Querier, branchID int64, in [
 			out = append(out, PostMedia{T: "image", URL: m.URL, W: max(m.W, 0), H: max(m.H, 0)})
 		case "video":
 			videos++
+			if m.Video != 0 {
+				v, err := a.readPostVideo(ctx, q, branchID, m)
+				if err != nil {
+					return nil, err
+				}
+				out = append(out, *v)
+				continue
+			}
 			var token string
 			var poster bool
 			err := q.QueryRow(ctx, `SELECT token, (poster IS NOT NULL OR poster_object IS NOT NULL) FROM store_media
@@ -260,7 +277,8 @@ func (a *App) readPostMedia(ctx context.Context, q Querier, branchID int64, in [
 			if err != nil {
 				return nil, err
 			}
-			v := PostMedia{T: "video", URL: "/api/v1/media/" + token, Media: m.Media, W: max(m.W, 0), H: max(m.H, 0)}
+			v := PostMedia{T: "video", URL: "/api/v1/media/" + token, Media: m.Media, W: max(m.W, 0), H: max(m.H, 0),
+				Secs: min(max(m.Secs, 0), VideoPlainSecs)}
 			if poster {
 				v.Poster = v.URL + "/poster"
 			}
@@ -274,6 +292,34 @@ func (a *App) readPostMedia(ctx context.Context, q Querier, branchID int64, in [
 	}
 	if len(out) > postImagesMax {
 		return nil, ErrValidation(fmt.Sprintf("a post holds at most %d pictures", postImagesMax))
+	}
+	return out, nil
+}
+
+// readPostVideo checks a long video of a post is the store's own, on its way
+// or made, and its cover, when it is a picture the store chose, too.
+func (a *App) readPostVideo(ctx context.Context, q Querier, branchID int64, m PostMedia) (*PostMedia, error) {
+	v, err := scanVideo(q.QueryRow(ctx, `SELECT `+videoCols+` FROM videos WHERE id=$1 AND branch_id=$2 AND actor_type='staff' FOR SHARE`, m.Video, branchID))
+	if err == errVideoNotFound {
+		return nil, ErrValidation("the video of the post is not one uploaded here")
+	}
+	if err != nil {
+		return nil, err
+	}
+	if v.state == "failed" {
+		return nil, Err(http.StatusConflict, "VIDEO_FAILED", "the video did not come out, pick another")
+	}
+	out := &PostMedia{T: "video", URL: v.url(), Poster: v.url() + "/poster", Video: v.id, Secs: int(math.Round(v.secs)),
+		W: min(max(m.W, 0), 1<<16), H: min(max(m.H, 0), 1<<16)}
+	if v.state == "ready" {
+		out.W, out.H = v.w, v.h
+	}
+	if postImageRe.MatchString(m.Poster) {
+		pic, err := a.readPostMedia(ctx, q, branchID, []PostMedia{{T: "image", URL: m.Poster}})
+		if err != nil {
+			return nil, err
+		}
+		out.Poster = pic[0].URL
 	}
 	return out, nil
 }
@@ -395,6 +441,15 @@ func (a *App) CreatePosts(ctx context.Context, branchID, userID int64, in PostIn
 		mediaJSON, _ := json.Marshal(media)
 		status, at := postStatusFor(in.PublishAt)
 		comments := in.CommentsOn == nil || *in.CommentsOn
+		// one whose video is on its way goes out by itself once it is ready;
+		// one whose video the model did not let out waits for the platform
+		video, err := postVideoOf(ctx, tx, media)
+		if err != nil {
+			return err
+		}
+		if w := video.waits(); w != "" && status == "published" {
+			status = w
+		}
 		// to fans' groups only: one post, of the groups' brand (§7.4)
 		var groups []*chatGroup
 		if in.toGroups() {
@@ -419,8 +474,10 @@ func (a *App) CreatePosts(ctx context.Context, branchID, userID int64, in PostIn
 			if br.Status != "active" {
 				return Err(http.StatusUnprocessableEntity, "BRAND_UNKNOWN", "the brand is switched off")
 			}
+			// a meetup's post is the brand's own beside these (docs/MEETUP_DESIGN.md HZ13)
 			var today int
-			if err := tx.QueryRow(ctx, `SELECT count(*) FROM posts WHERE brand_id=$1 AND created_at > now() - interval '1 day'`, br.ID).Scan(&today); err != nil {
+			if err := tx.QueryRow(ctx, `SELECT count(*) FROM posts WHERE brand_id=$1 AND created_at > now() - interval '1 day' AND meetup_id IS NULL`,
+				br.ID).Scan(&today); err != nil {
 				return err
 			}
 			if today >= rules.BrandPostsDay {
@@ -445,8 +502,8 @@ func (a *App) CreatePosts(ctx context.Context, branchID, userID int64, in PostIn
 			}
 			var id int64
 			if err := tx.QueryRow(ctx, `INSERT INTO posts (author, branch_id, brand_id, by_user_id, body, lang, template, media, cards, status,
-					comments_on, pinned_at, publish_at, audience)
-				VALUES ('brand',$1,$2,nullif($3,0),$4,$5,$6,$7,$8,$9,$10,$11,$12,$13) RETURNING id`,
+					comments_on, pinned_at, publish_at, audience, held)
+				VALUES ('brand',$1,$2,nullif($3,0),$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$9 = 'pending') RETURNING id`,
 				branchID, br.ID, userID, in.Body, in.Lang, in.Template, mediaJSON, cardsJSON, status, comments, pin, at, in.Audience).Scan(&id); err != nil {
 				return err
 			}
@@ -460,6 +517,9 @@ func (a *App) CreatePosts(ctx context.Context, branchID, userID int64, in PostIn
 				if err := a.afterStorePost(ctx, tx, rules, id, branchID, chk); err != nil {
 					return err
 				}
+				if err := a.videoOut(ctx, tx, id, branchID, video, false); err != nil {
+					return err
+				}
 				if err := a.pingPostGroups(ctx, tx, id); err != nil {
 					return err
 				}
@@ -470,6 +530,11 @@ func (a *App) CreatePosts(ctx context.Context, branchID, userID int64, in PostIn
 				}
 			} else if in.toPlaza() {
 				if _, err := tx.Exec(ctx, `UPDATE posts SET plaza='ask' WHERE id=$1`, id); err != nil {
+					return err
+				}
+			}
+			if status == "pending" {
+				if err := a.holdForVideo(ctx, tx, id, branchID, in.Body, video); err != nil {
 					return err
 				}
 			}
@@ -512,6 +577,9 @@ func (a *App) afterStorePost(ctx context.Context, tx pgx.Tx, rules CommunityRule
 // still waiting may have its time changed too.
 func (a *App) EditPost(ctx context.Context, branchID, postID int64, in PostIn) error {
 	if err := in.clean(); err != nil {
+		return err
+	}
+	if err := notMeetupPost(ctx, a.DB, postID); err != nil {
 		return err
 	}
 	chk, err := a.checkText(ctx, in.Body, true)
@@ -568,17 +636,23 @@ func (a *App) EditPost(ctx context.Context, branchID, postID int64, in PostIn) e
 		cardsJSON, _ := json.Marshal(cards)
 		comments := in.CommentsOn == nil || *in.CommentsOn
 		next, at := status, (*time.Time)(nil)
-		if status == "scheduled" {
+		// one not out yet: waiting for its time, for its video, or for the
+		// platform to look at its video. Changed, it is decided again
+		waiting := status == "scheduled" || status == "preparing" || status == "pending"
+		if waiting {
 			s, t := postStatusFor(in.PublishAt)
 			next, at = s, &t
+		} else if err := videoForOut(ctx, tx, wasMedia, media); err != nil {
+			return err
 		}
 		// the language it is written in now, as a customer's edit keeps it
 		// (review 5b80f72 B24-26: rewritten in English, it was still "zh")
 		if _, err := tx.Exec(ctx, `UPDATE posts SET body=$2, media=$3, cards=$4, comments_on=$5, template=$6, tr='{}',
-				status=$7, publish_at=coalesce($8, publish_at), edited_at = CASE WHEN status='scheduled' THEN NULL ELSE now() END,
-				plaza = CASE WHEN status='scheduled' THEN (CASE WHEN $9 THEN 'ask' ELSE '' END) ELSE plaza END,
+				status=$7, publish_at=coalesce($8, publish_at), edited_at = CASE WHEN $11 THEN NULL ELSE now() END,
+				plaza = CASE WHEN $11 THEN (CASE WHEN $9 THEN 'ask' ELSE '' END) ELSE plaza END,
 				lang = coalesce(nullif($10, ''), lang)
-			WHERE id=$1`, postID, in.Body, mediaJSON, cardsJSON, comments, in.Template, next, at, in.toPlaza(), in.Lang); err != nil {
+			WHERE id=$1`, postID, in.Body, mediaJSON, cardsJSON, comments, in.Template, map[bool]string{true: status, false: next}[waiting && next == "published"],
+			at, in.toPlaza(), in.Lang, waiting); err != nil {
 			return err
 		}
 		// a hot post that says something else now goes back to its city
@@ -588,41 +662,69 @@ func (a *App) EditPost(ctx context.Context, branchID, postID int64, in PostIn) e
 				return err
 			}
 		}
-		// set to go out now with the pin it was given: it takes the pin as one
-		// whose time came does (PublishDuePosts), the one pinned before gives
-		// it up (review 21f1e0c B22b…B27-5: the brand had two pinned)
-		if status == "scheduled" && next == "published" {
-			if _, err := tx.Exec(ctx, `UPDATE posts SET pinned_at=NULL WHERE brand_id=$1 AND id<>$2 AND pinned_at IS NOT NULL
-				AND EXISTS (SELECT 1 FROM posts WHERE id=$2 AND pinned_at IS NOT NULL)`, brandID, postID); err != nil {
-				return err
-			}
-			if _, err := tx.Exec(ctx, `UPDATE posts SET pinned_at=now() WHERE id=$1 AND pinned_at IS NOT NULL`, postID); err != nil {
-				return err
-			}
-		}
 		// one still waiting, set for another time or given a coupon: its
 		// groups are asked again for that day (review 21f1e0c B38-4)
-		if status == "scheduled" && audience == "groups" {
+		if waiting && audience == "groups" {
 			if err := a.movePostGroups(ctx, tx, branchID, postID, cardsAreOffer(cards), *at); err != nil {
 				return err
 			}
 		}
-		if next == "published" {
-			if err := a.afterStorePost(ctx, tx, rules, postID, branchID, chk); err != nil {
-				return err
-			}
-			// set to go out now, it says so in its groups as one whose time came
-			if status == "scheduled" && audience == "groups" {
-				if err := a.pingPostGroups(ctx, tx, postID); err != nil {
+		if waiting {
+			// the platform was asked about a video it no longer has
+			if status == "pending" && !sameMedia(wasMedia, media) {
+				if _, err := tx.Exec(ctx, `UPDATE moderation_cases SET status='closed', closed_at=now(), note='作者换了视频'
+					WHERE target_kind='post' AND target_id=$1 AND status='open'`, postID); err != nil {
+					return err
+				}
+				if _, err := tx.Exec(ctx, `UPDATE posts SET status='preparing', held=false WHERE id=$1 AND status='pending'`, postID); err != nil {
 					return err
 				}
 			}
-			if status == "scheduled" && in.toPlaza() {
-				return a.storeToPlaza(ctx, tx, rules, postID, branchID)
+			if next != "published" {
+				_, err := tx.Exec(ctx, `UPDATE posts SET held=false WHERE id=$1`, postID)
+				return err
 			}
+			// set to go out now it goes as one whose time came does, the pin
+			// it was given with it (review 21f1e0c B22b…B27-5: the brand had
+			// two pinned), or waits for its video
+			p, err := scanDuePost(tx.QueryRow(ctx, `SELECT `+duePostCols+` FROM posts WHERE id=$1`, postID))
+			if err != nil {
+				return err
+			}
+			_, err = a.storePostOut(ctx, tx, rules, p, false)
+			return err
+		}
+		if next == "published" {
+			return a.afterStorePost(ctx, tx, rules, postID, branchID, chk)
 		}
 		return nil
 	})
+}
+
+// videoForOut checks what a post that is out is given: a video that is made
+// and may be read, unless it had it before.
+func videoForOut(ctx context.Context, tx pgx.Tx, was []byte, media []PostMedia) error {
+	if sameMedia(was, media) {
+		return nil
+	}
+	v, err := postVideoOf(ctx, tx, media)
+	if err != nil || v == nil {
+		return err
+	}
+	var had []PostMedia
+	_ = json.Unmarshal(was, &had)
+	for _, m := range had {
+		if m.Video == v.id {
+			return nil // another cover
+		}
+	}
+	switch v.waits() {
+	case "preparing":
+		return Err(http.StatusConflict, "VIDEO_NOT_READY", "the video is still being made: wait for it, or write a new post")
+	case "pending":
+		return Err(http.StatusConflict, "VIDEO_HELD", "the platform looks at this video first: write a new post with it")
+	}
+	return nil
 }
 
 // DeletePost takes a store's post down; the platform keeps it 90 days. A
@@ -630,13 +732,35 @@ func (a *App) EditPost(ctx context.Context, branchID, postID int64, in PostIn) e
 // is gone no longer waits in the queue.
 func (a *App) DeletePost(ctx context.Context, branchID, postID int64) error {
 	return a.inTx(ctx, func(tx pgx.Tx) error {
-		tag, err := tx.Exec(ctx, `UPDATE posts SET status='deleted', gone_at=now(), pinned_at=NULL
-			WHERE id=$1 AND branch_id=$2 AND author='brand' AND status NOT IN ('deleted', 'removed')`, postID, branchID)
+		if err := notMeetupPost(ctx, tx, postID); err != nil {
+			return err
+		}
+		var raw []byte
+		err := tx.QueryRow(ctx, `UPDATE posts SET status='deleted', gone_at=now(), pinned_at=NULL
+			WHERE id=$1 AND branch_id=$2 AND author='brand' AND status NOT IN ('deleted', 'removed') RETURNING media`, postID, branchID).Scan(&raw)
+		if isNoRows(err) {
+			return errPostNotFound
+		}
 		if err != nil {
 			return err
 		}
-		if tag.RowsAffected() == 0 {
-			return errPostNotFound
+		// its video still on its way is given up, unless another post waits for it
+		var media []PostMedia
+		_ = json.Unmarshal(raw, &media)
+		for _, m := range media {
+			if m.Video == 0 {
+				continue
+			}
+			var other bool
+			if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM posts WHERE status NOT IN ('deleted', 'removed')
+				AND media @> jsonb_build_array(jsonb_build_object('video', $1::bigint)))`, m.Video).Scan(&other); err != nil {
+				return err
+			}
+			if !other {
+				if err := failVideo(ctx, tx, m.Video, "cancelled", ""); err != nil {
+					return err
+				}
+			}
 		}
 		return a.contentGone(ctx, tx, "post", postID, "作者已删除")
 	})
@@ -1176,6 +1300,24 @@ type StorePostList struct {
 	Heat bool `json:"heat"`
 }
 
+// videoWay fills in how far the video of a store's post is while it is not out.
+func (a *App) videoWay(ctx context.Context, p *postRow) error {
+	if p.Status != "preparing" && p.Status != "scheduled" && p.Status != "pending" {
+		return nil
+	}
+	for i := range p.Media {
+		if p.Media[i].Video == 0 {
+			continue
+		}
+		way, err := a.Video(ctx, UploadActor{Branch: p.branchID}, p.Media[i].Video)
+		if err != nil && err != errVideoNotFound {
+			return err
+		}
+		p.Media[i].Way = way
+	}
+	return nil
+}
+
 // StorePostWeek is a week of a store's posts: written, liked, commented on;
 // people who saw them and the finished orders they brought, with their
 // total in the store's money (§5.3).
@@ -1200,14 +1342,14 @@ func (a *App) StorePosts(ctx context.Context, branchID, brandID int64, status st
 	case "scheduled", "published":
 		where += ` AND p.status = '` + status + `'`
 	case "held":
-		where += ` AND p.status IN ('checking', 'pending', 'folded')`
+		where += ` AND p.status IN ('preparing', 'checking', 'pending', 'folded')`
 	case "removed":
 		where += ` AND p.status = 'removed'`
 	default:
 		return nil, ErrValidation("unknown status")
 	}
 	rows, err := a.DB.Query(ctx, `SELECT `+postCols+` FROM posts p WHERE `+where+`
-		ORDER BY CASE WHEN p.status='scheduled' THEN 0 ELSE 1 END, p.publish_at DESC, p.id DESC LIMIT $3 OFFSET $4`,
+		ORDER BY CASE WHEN p.status IN ('scheduled', 'preparing') THEN 0 ELSE 1 END, p.publish_at DESC, p.id DESC LIMIT $3 OFFSET $4`,
 		branchID, brandID, postPageSize*2+1, offset)
 	if err != nil {
 		return nil, err
@@ -1229,6 +1371,9 @@ func (a *App) StorePosts(ctx context.Context, branchID, brandID int64, status st
 	}
 	for _, p := range ps {
 		p.BrandID, p.CardRefs = p.brandID, p.cards
+		if err := a.videoWay(ctx, p); err != nil {
+			return nil, err
+		}
 		if p.CardRefs == nil {
 			p.CardRefs = []CardRef{}
 		}
@@ -1708,8 +1853,10 @@ func (a *App) DeleteMyComment(ctx context.Context, customerID, id int64) error {
 
 // ---- the store's side of the comments ----
 
-// StoreComment answers under one of the store's posts, as the brand (§5.3).
-// What a store writes goes out straight away and is read afterwards, as its posts are.
+// StoreComment answers under one of the store's posts, as the brand (§5.3),
+// and under a meetup's post held at the store, as the brand it is at
+// (docs/MEETUP_DESIGN.md HZ49: "已为大家留好 8 人桌"). What a store writes
+// goes out straight away and is read afterwards, as its posts are.
 func (a *App) StoreComment(ctx context.Context, branchID, userID, postID int64, in CommentIn) (*SavedComment, error) {
 	in.Anyway = true
 	if err := in.clean(); err != nil {
@@ -1733,8 +1880,10 @@ func (a *App) StoreComment(ctx context.Context, branchID, userID, postID int64, 
 	err = a.inTx(ctx, func(tx pgx.Tx) error {
 		var brandID int64
 		var status string
-		err := tx.QueryRow(ctx, `SELECT brand_id, status FROM posts WHERE id=$1 AND branch_id=$2 AND author='brand' FOR UPDATE`, postID, branchID).
-			Scan(&brandID, &status)
+		err := tx.QueryRow(ctx, `SELECT CASE WHEN p.author = 'brand' THEN p.brand_id ELSE m.at_brand_id END, p.status
+			FROM posts p LEFT JOIN meetups m ON m.id = p.meetup_id
+			WHERE p.id=$1 AND ((p.branch_id=$2 AND p.author='brand') OR (m.at_branch_id=$2 AND m.at_brand_id IS NOT NULL))
+			FOR UPDATE OF p`, postID, branchID).Scan(&brandID, &status)
 		if isNoRows(err) || err == nil && status == "deleted" || err == nil && status == "removed" {
 			return errPostNotFound
 		}

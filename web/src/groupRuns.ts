@@ -18,6 +18,8 @@ export interface GroupRun {
   status: RunStatus; end_reason?: string; ended_at?: string
   currency: string; timezone: string; brand_name: string; store_no: number; slug: string; logo?: string
   orders: number; goods: number; created_at: string
+  // its saved place, and the day of the place's weekly plan that started it (SJ32, SJ33)
+  place_id?: number; plan_day?: string
 }
 export interface RunItemIn { item_id: number; cap: number | null }
 export interface GroupRunIn {
