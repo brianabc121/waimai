@@ -1082,7 +1082,7 @@ func (a *App) storeToPlaza(ctx context.Context, tx pgx.Tx, rules CommunityRules,
 	var city string
 	if err := tx.QueryRow(ctx, `SELECT b.lat, b.lng, b.city, `+plazaDaySQL+`,
 			EXISTS (SELECT 1 FROM posts x WHERE x.branch_id = b.id AND x.id <> $3 AND x.plaza IN ('in', 'held') AND x.status NOT IN ('deleted', 'removed')
-				AND x.plaza_day = `+plazaDaySQL+`),
+				AND x.meetup_id IS NULL AND x.plaza_day = `+plazaDaySQL+`),
 			EXISTS (SELECT 1 FROM moderation_actions ma WHERE ma.kind = 'plaza_pause' AND ma.branch_id = b.id AND ma.until > now()
 				AND ma.lifted_at IS NULL AND ma.appeal <> 'overturned'),
 			EXISTS (SELECT 1 FROM moderation_actions ma WHERE ma.branch_id = b.id AND ma.kind IN ('remove', 'severe', 'plaza_out', 'plaza_pause')

@@ -238,7 +238,7 @@ func (a *App) meetupGroupAdmit(ctx context.Context, tx pgx.Tx, g *chatGroup, cus
 // SetMeetupGroup is its host turning the group on or off (HZ40).
 func (a *App) SetMeetupGroup(ctx context.Context, customerID, id int64, on bool) error {
 	return a.inTx(ctx, func(tx pgx.Tx) error {
-		m, err := hostOwn(ctx, tx, customerID, id)
+		m, err := hostOwn(ctx, tx, asCustomer(customerID), id)
 		if err != nil {
 			return err
 		}

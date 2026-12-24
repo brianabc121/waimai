@@ -607,6 +607,9 @@ func (a *App) editClass(ctx context.Context, tx pgx.Tx, b *Branch, id int64, in 
 		c.ID, in.StaffID, in.ResourceID, in.Seats, in.OnlineSeats, in.Note); err != nil {
 		return err
 	}
+	if err := classMeetupSeats(ctx, tx, c.ID, in.OnlineSeats); err != nil {
+		return err
+	}
 	if err := audit(ctx, tx, b.ID, 0, actor, "class.changed", map[string]any{"session": c.ID, "staff": in.StaffID,
 		"room": in.ResourceID, "seats": in.Seats, "online": in.OnlineSeats}); err != nil {
 		return err
@@ -724,6 +727,10 @@ func (a *App) CancelClass(ctx context.Context, branchID, id int64, reason string
 		if err := a.tellClass(ctx, tx, c, waiting, "class_cancelled", "这节课取消了", "This class was cancelled"); err != nil {
 			return err
 		}
+		// a meetup of the session is called off with it (docs/MEETUP_DESIGN.md HZ52)
+		if err := a.classMeetupOff(ctx, tx, c.ID, reason); err != nil {
+			return err
+		}
 		return audit(ctx, tx, branchID, 0, actor, "class.cancelled", map[string]any{"session": c.ID, "reason": reason,
 			"seats": len(orders), "waiting": len(waiting)})
 	})
@@ -817,70 +824,7 @@ func (a *App) BookClass(ctx context.Context, slug, phone, idemKey string, sessio
 		if err != nil {
 			return err
 		}
-		// a seat is a booking: one at a time per guest, as many ahead as the
-		// store takes, and a guest who often missed asks the store, so one
-		// number does not take a seat of every class
-		// (docs/SECURITY_REVIEW_NEW_MODULES.md R8)
-		if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtext($1))`, bookingScope(b.ID, phone)); err != nil {
-			return err
-		}
-		c, err := lockClass(ctx, tx, b.ID, sessionID)
-		if err != nil {
-			return err
-		}
-		it, err := classItem(ctx, tx, b.ID, c.ItemID)
-		if err != nil {
-			return err
-		}
-		if !it.Published || it.SoldOut || !it.Service.OnlineBookable || c.OnlineSeats == 0 {
-			return errClassNotOnline
-		}
-		if err := bookingsAheadOK(ctx, tx, b, phone); err != nil {
-			return err
-		}
-		if ask, err := missesOften(ctx, tx, b, phone); err != nil {
-			return err
-		} else if ask {
-			// a seat is not held for the store to confirm: the store books it
-			return errClassAskStore
-		}
-		c.item = it
-		set := b.booking()
-		now := time.Now()
-		switch {
-		case c.Cancelled:
-			return errClassGone
-		case !now.Before(c.StartsAt):
-			return errClassStarted
-		case c.StartsAt.After(now.AddDate(0, 0, set.AheadDays+1)):
-			return Err(http.StatusConflict, "TOO_FAR", "this time is too far ahead to book")
-		}
-		if err := noSeatYet(ctx, tx, c.ID, phone); err != nil {
-			return err
-		}
-		typ := TypeMall
-		if in.OwnSite {
-			typ = TypeWeb
-		}
-		if !c.full(true) {
-			if err := a.takeSeat(ctx, tx, b, br, c, phone, in.CustomerName, nil, typ, in.Lang, true, false,
-				Actor{Type: "customer"}, &out); err != nil {
-				return err
-			}
-			if from := cameFrom(in.CameFrom); from != "" && out.Order != nil {
-				ai := ""
-				if from == "ai" {
-					ai = cameAI(in.CameAI)
-				}
-				if _, err := tx.Exec(ctx, `UPDATE orders SET came_from=$2, came_ai=$3 WHERE id=$1`, out.Order.OrderID, from, ai); err != nil {
-					return err
-				}
-			}
-		} else if !in.Waitlist {
-			return ErrD(http.StatusConflict, "CLASS_FULL", "this class is full", map[string]any{"wait_open": c.waitOpen(set, now)})
-		} else if !c.waitOpen(set, now) {
-			return errClassWaitShut
-		} else if err := a.waitSeat(ctx, tx, b, br, c, phone, in.CustomerName, nil, in.Lang, true, false, &out); err != nil {
+		if err := a.bookSeat(ctx, tx, b, br, sessionID, phone, in, &out); err != nil {
 			return err
 		}
 		return idemSave(ctx, tx, scope, idemKey, out)
@@ -889,6 +833,81 @@ func (a *App) BookClass(ctx context.Context, slug, phone, idemKey string, sessio
 		return nil, wrap("book class", err)
 	}
 	return &out, nil
+}
+
+// bookSeat is a guest asking online for a seat of a session: booked while
+// one is left online, else on the waitlist when they said they would wait.
+// The store's page books so, and a meetup of the class (docs/MEETUP_DESIGN.md
+// HZ51); the store says it takes orders before.
+func (a *App) bookSeat(ctx context.Context, tx pgx.Tx, b *Branch, br *Brand, sessionID int64, phone string, in SeatInput,
+	out *SeatResult) error {
+	// a seat is a booking: one at a time per guest, as many ahead as the
+	// store takes, and a guest who often missed asks the store, so one
+	// number does not take a seat of every class
+	// (docs/SECURITY_REVIEW_NEW_MODULES.md R8)
+	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtext($1))`, bookingScope(b.ID, phone)); err != nil {
+		return err
+	}
+	c, err := lockClass(ctx, tx, b.ID, sessionID)
+	if err != nil {
+		return err
+	}
+	it, err := classItem(ctx, tx, b.ID, c.ItemID)
+	if err != nil {
+		return err
+	}
+	if !it.Published || it.SoldOut || !it.Service.OnlineBookable || c.OnlineSeats == 0 {
+		return errClassNotOnline
+	}
+	if err := bookingsAheadOK(ctx, tx, b, phone); err != nil {
+		return err
+	}
+	if ask, err := missesOften(ctx, tx, b, phone); err != nil {
+		return err
+	} else if ask {
+		// a seat is not held for the store to confirm: the store books it
+		return errClassAskStore
+	}
+	c.item = it
+	set := b.booking()
+	now := time.Now()
+	switch {
+	case c.Cancelled:
+		return errClassGone
+	case !now.Before(c.StartsAt):
+		return errClassStarted
+	case c.StartsAt.After(now.AddDate(0, 0, set.AheadDays+1)):
+		return Err(http.StatusConflict, "TOO_FAR", "this time is too far ahead to book")
+	}
+	if err := noSeatYet(ctx, tx, c.ID, phone); err != nil {
+		return err
+	}
+	typ := TypeMall
+	if in.OwnSite {
+		typ = TypeWeb
+	}
+	switch {
+	case !c.full(true):
+		if err := a.takeSeat(ctx, tx, b, br, c, phone, in.CustomerName, nil, typ, in.Lang, true, false,
+			Actor{Type: "customer"}, out); err != nil {
+			return err
+		}
+		if from := cameFrom(in.CameFrom); from != "" && out.Order != nil {
+			ai := ""
+			if from == "ai" {
+				ai = cameAI(in.CameAI)
+			}
+			if _, err := tx.Exec(ctx, `UPDATE orders SET came_from=$2, came_ai=$3 WHERE id=$1`, out.Order.OrderID, from, ai); err != nil {
+				return err
+			}
+		}
+		return nil
+	case !in.Waitlist:
+		return ErrD(http.StatusConflict, "CLASS_FULL", "this class is full", map[string]any{"wait_open": c.waitOpen(set, now)})
+	case !c.waitOpen(set, now):
+		return errClassWaitShut
+	}
+	return a.waitSeat(ctx, tx, b, br, c, phone, in.CustomerName, nil, in.Lang, true, false, out)
 }
 
 // noSeatYet refuses a second seat of the same guest in a session.
