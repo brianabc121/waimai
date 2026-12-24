@@ -452,8 +452,17 @@ func TestPlatformStoreDeliveryCourier(t *testing.T) {
 		told[0].data["courier"] != true || told[0].data["track_url"] != "https://share.lalamove.com/x" || told[0].data["rider_phone"] != "" {
 		t.Fatalf("told of the courier: %s %v", cbTypes(told), told)
 	}
-	if s := fmt.Sprint(told[0].data); strings.Contains(s, "Rico") || strings.Contains(s, "0917") {
-		t.Fatalf("what staff typed about the courier's rider left the store: %s", s)
+	// what staff typed about the courier's rider does not leave the store. The
+	// platform's own number of the order and the time are not searched: both
+	// carry digits of their own, which spelled "0917" by chance (KN-218609173-7994)
+	rest := map[string]any{}
+	for k, v := range told[0].data {
+		if k != "platform_order_no" && k != "at" {
+			rest[k] = v
+		}
+	}
+	if s := fmt.Sprint(rest); told[0].data["platform_order_no"] != no || strings.Contains(s, "Rico") || strings.Contains(s, "0917") {
+		t.Fatalf("what staff typed about the courier's rider left the store: %v", told[0].data)
 	}
 	r, err = a.PushedOrder(ctx, p, app.PushRef{No: no})
 	noErr(t, err)
