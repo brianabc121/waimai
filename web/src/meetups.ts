@@ -52,7 +52,7 @@ export interface MeetupPage extends MeetupCard {
   // the group before signing up (docs/MEETUP_GROUP_DESIGN.md HZ76–HZ88): its host's asking and hours; how many in it,
   // how many not signed up, full of those; the one looking: in it, in it not signed up (until when), asking, let go;
   // to its host, how many ask
-  group_ask?: boolean; group_hours?: number; group_members?: number; group_pre?: number; group_full?: boolean
+  group_ask?: boolean; group_hours?: number; group_live?: boolean; group_members?: number; group_pre?: number; group_full?: boolean
   my_group?: 'in' | 'pre' | 'asked' | 'out'; group_until?: string; group_asks?: number
   // a group order hung on it (HZ53), /go/<code>
   go_code?: string
@@ -610,7 +610,7 @@ extend({
   'hz.m.series_done': ['每周重复的场次都开完了', 'All the weeks are out'],
   'hz.e.again': ['只能再办一次自己发起的、已经结束或取消的活动', 'Only one of yours that is over or called off can be held again'],
   'hz.e.series_done': ['每周重复的场次都开完了', 'All the weeks are out'],
-  'hz.e.group_store': ['店铺的活动没有活动群，请用店铺的粉丝群', "A store's event has no group of its own: use the store's fan group"],
+  'hz.e.group_store': ['活动群只给这场活动用：不能设成默认群，也没有群码', "An event group is the event's alone: it cannot be the default and has no group code"],
   'hz.e.group_fixed': ['活动群不能发邀请链接，也不能转让', 'An event group has no invite links and is not handed over'],
   'hz.e.group_keep': ['活动结束后、群解散前才能留下这个群', 'The group is kept after the event and before it closes'],
   'hz.e.group_none': ['这个活动没有活动群', 'This event has no group'],

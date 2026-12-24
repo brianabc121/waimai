@@ -58,6 +58,19 @@ type GroupDeskItem struct {
 	// docs/READ_RECEIPT_DESIGN.md §6.2, §6.3, §7)
 	Marked  *ReadMark `json:"marked,omitempty"`
 	Waiting *DeskSeen `json:"waiting,omitempty"`
+	// Meetup: a meetup's group (MEETUP_GROUP_DESIGN HZ89), under the
+	// brand's 粉丝群 as "活动群 · its title"
+	Meetup *DeskMeetup `json:"meetup,omitempty"`
+}
+
+// DeskMeetup is the meetup of a group on the store's desk: Pre how many are
+// in it not signed up yet, Asks how many wait to come in.
+type DeskMeetup struct {
+	ID    int64  `json:"id"`
+	Code  string `json:"code"`
+	Title string `json:"title"`
+	Pre   int    `json:"pre"`
+	Asks  int    `json:"asks"`
 }
 
 // GroupDesk is the store's group page.
@@ -110,7 +123,8 @@ func (a *App) StoreGroups(ctx context.Context, branchID int64, u *User) (*GroupD
 				OR c.target_kind = 'gmsg' AND c.target_id IN (SELECT id FROM chat_group_messages WHERE group_id = g.id))),
 			coalesce((SELECT code FROM group_codes WHERE group_id = g.id), ''), g.news_on,
 			g.store_marked_at, (SELECT COALESCE(NULLIF(mu.display_name,''), mu.username, '') FROM users mu WHERE mu.id = g.store_marked_by)
-		`+groupFrom+` WHERE g.branch_id=$1 ORDER BY g.status = 'dissolved', g.brand_id, g.is_default DESC, g.id`, branchID)
+		`+groupFrom+` WHERE g.branch_id=$1 AND (g.meetup_id IS NULL OR g.status = 'active' OR g.dissolved_at > now() - interval '7 days')
+		ORDER BY g.status = 'dissolved', g.brand_id, g.meetup_id IS NOT NULL, g.is_default DESC, g.id`, branchID)
 	if err != nil {
 		return nil, err
 	}
@@ -125,7 +139,7 @@ func (a *App) StoreGroups(ctx context.Context, branchID int64, u *User) (*GroupD
 		if err := rows.Scan(&g.ID, &g.BranchID, &g.BrandID, &g.Name, &g.Intro, &g.Notice, &nc, &g.NoticeAt, &g.Welcome, &wc,
 			&g.Speak, &g.SlowSecs, &g.MutedUntil, &g.IsDefault, &g.Status, &g.DissolvedAt, &g.DissolvedNote, &g.PlatformStaffOnly,
 			&g.OffersPausedUntil, &g.PausedNote, &g.StaffOnlyNote, &g.Members, &g.LastSeq, &g.LastAt, &g.LastKind, &g.LastText, &g.lastSealed, &g.StoreReadSeq, &g.CreatedAt,
-			&g.Country, &g.Timezone, &it.Unread, &it.Ats, &it.Reports, &it.Code, &it.NewsOn, &mark.at, &mark.by); err != nil {
+			&g.Country, &g.Timezone, &g.MeetupID, &g.MeetupState, &it.Unread, &it.Ats, &it.Reports, &it.Code, &it.NewsOn, &mark.at, &mark.by); err != nil {
 			return nil, err
 		}
 		if !u.MayUseBrand(branchID, g.BrandID) {
@@ -171,8 +185,23 @@ func (a *App) StoreGroups(ctx context.Context, branchID int64, u *User) (*GroupD
 		return nil, err
 	}
 	now := time.Now()
+	ownR, err := a.ownRules(ctx)
+	if err != nil {
+		return nil, err
+	}
 	for i, g := range live {
 		out.Groups[i].Waiting = waiting[g.ID]
+		if g.MeetupID != 0 {
+			d := &DeskMeetup{ID: g.MeetupID}
+			if err := a.DB.QueryRow(ctx, `SELECT m.code, m.title,
+					(SELECT count(*) FROM chat_group_members x WHERE x.group_id = $2 AND x.left_at IS NULL AND x.meetup_until IS NOT NULL),
+					(SELECT count(*) FROM group_join_requests r WHERE r.group_id = $2 AND r.status = 'pending'
+						AND r.created_at > now() - make_interval(hours => $3))
+				FROM meetups m WHERE m.id = $1`, g.MeetupID, g.ID, ownR.RequestHours).Scan(&d.Code, &d.Title, &d.Pre, &d.Asks); err != nil {
+				return nil, err
+			}
+			out.Groups[i].Meetup = d
+		}
 		if g.active() {
 			if out.Groups[i].Offers, err = a.offerRoom(ctx, a.DB, g, rules, now); err != nil {
 				return nil, err
@@ -371,7 +400,7 @@ func (a *App) CreateGroup(ctx context.Context, branchID int64, u *User, in Group
 			return err
 		}
 		var n int
-		if err := tx.QueryRow(ctx, `SELECT count(*) FROM chat_groups WHERE brand_id=$1 AND status='active'`, br.ID).Scan(&n); err != nil {
+		if err := tx.QueryRow(ctx, `SELECT count(*) FROM chat_groups WHERE brand_id=$1 AND status='active' AND meetup_id IS NULL`, br.ID).Scan(&n); err != nil {
 			return err
 		}
 		if n >= limits.MaxGroups {
@@ -495,6 +524,9 @@ func (a *App) UpdateGroup(ctx context.Context, branchID int64, u *User, id int64
 			set("notice_cards", b)
 		}
 		if in.IsDefault != nil && *in.IsDefault && !g.IsDefault {
+			if g.MeetupID != 0 {
+				return errMeetupGroupStore
+			}
 			if _, err := tx.Exec(ctx, `UPDATE chat_groups SET is_default=false WHERE brand_id=$1 AND is_default`, g.BrandID); err != nil {
 				return err
 			}
@@ -563,6 +595,9 @@ func (a *App) ResetGroupCode(ctx context.Context, branchID int64, u *User, id, b
 			}
 			if err := groupMayUse(u, branchID, g.BrandID); err != nil {
 				return err
+			}
+			if g.MeetupID != 0 {
+				return errMeetupGroupStore
 			}
 			if code, err = putGroupCode(ctx, tx, g.BrandID, id); err != nil {
 				return err
@@ -868,7 +903,9 @@ func (a *App) BanGroupMember(ctx context.Context, branchID int64, u *User, id, c
 			g.BrandID, customerID, u.ID); err != nil {
 			return err
 		}
-		rows, err := tx.Query(ctx, `SELECT group_id FROM chat_group_members WHERE brand_id=$1 AND customer_id=$2 AND left_at IS NULL`, g.BrandID, customerID)
+		// out of the brand's groups, its meetups' too (HZ89)
+		rows, err := tx.Query(ctx, `SELECT m.group_id FROM chat_group_members m JOIN chat_groups g ON g.id = m.group_id AND g.kind = 'fan'
+			WHERE g.brand_id=$1 AND m.customer_id=$2 AND m.left_at IS NULL ORDER BY m.group_id`, g.BrandID, customerID)
 		if err != nil {
 			return err
 		}
@@ -951,7 +988,7 @@ func (a *App) UnbanGroupMember(ctx context.Context, branchID int64, u *User, bra
 			return ErrNotFound
 		}
 		var gid int64
-		if err := tx.QueryRow(ctx, `SELECT id FROM chat_groups WHERE brand_id=$1 ORDER BY status='active' DESC, is_default DESC, id LIMIT 1`, br.ID).
+		if err := tx.QueryRow(ctx, `SELECT id FROM chat_groups WHERE brand_id=$1 AND meetup_id IS NULL ORDER BY status='active' DESC, is_default DESC, id LIMIT 1`, br.ID).
 			Scan(&gid); err != nil && !isNoRows(err) {
 			return err
 		}

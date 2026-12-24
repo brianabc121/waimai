@@ -598,7 +598,7 @@ const editRefs = (k: 'notice_cards' | 'welcome_cards') => edit[k]
         :data-marked="g.marked ? 1 : null" @click="pick(g)" @contextmenu="openRowMenu($event, g)">
         <span class="dk-ava gd-ava" :style="{ background: groupColor(g) }">{{ groupLetter(g) }}<b>{{ t('grp.mark') }}</b></span>
         <span class="grow">
-          <span class="dk-r1"><span class="nm"><BrandTag v-if="multiBrand()" :name="brandOf(g)?.name" :color="brandOf(g)?.color" /> {{ g.name }}</span><time>{{ g.last_at ? whenShort(g.last_at) : '' }}</time></span>
+          <span class="dk-r1"><span class="nm" :data-meetup="g.meetup?.id"><BrandTag v-if="multiBrand()" :name="brandOf(g)?.name" :color="brandOf(g)?.color" /> {{ g.meetup ? t('grpd.mt.name', { title: g.name }) : g.name }}</span><time>{{ g.last_at ? whenShort(g.last_at) : '' }}</time></span>
           <span class="dk-r2"><span class="last">{{ groupLastLine(g.last_kind, g.last_text) }}</span><i v-if="g.unread" class="num" data-testid="gd-row-unread">{{ g.unread > 99 ? '99+' : g.unread }}</i><i v-else-if="g.marked" class="num dot" :title="markTitle(g.marked)" data-testid="gd-row-marked"></i></span>
           <span class="dk-r3 gd-tags">
             <span class="dk-chip quiet">{{ t('grp.members', { n: g.members }) }}</span>
@@ -611,6 +611,7 @@ const editRefs = (k: 'notice_cards' | 'welcome_cards') => edit[k]
             <span v-if="g.reports" class="dk-chip amber">{{ t('grpd.reports', { n: g.reports }) }}</span>
             <span v-if="statusTag(g)" class="dk-chip amber">{{ t(statusTag(g)) }}</span>
             <span v-if="g.is_default && g.status === 'active'" class="dk-chip blue">{{ t('grpd.default') }}</span>
+            <span v-if="g.meetup?.asks && g.status === 'active'" class="dk-chip red" data-testid="gd-row-asks">{{ t('grpd.mt.asks', { n: g.meetup.asks }) }}</span>
           </span>
         </span>
       </button>
@@ -651,9 +652,9 @@ const editRefs = (k: 'notice_cards' | 'welcome_cards') => edit[k]
         <header class="ms-head dk-head gd-head">
           <button type="button" class="dk-back" data-testid="gd-back" :aria-label="t('back')" @click="router.replace({ query: {} })"><DeskIcon name="back" :size="22" /></button>
           <button type="button" class="dk-ava gd-ava gd-ava-btn" :style="{ background: groupColor(cur) }" :title="t('gh.d.tab')" data-testid="gd-head-ava" @click="openMoments"><img v-if="brandLogo" :src="brandLogo" alt="" /><template v-else>{{ groupLetter(cur) }}</template><b>{{ t('grp.mark') }}</b></button>
-          <span class="dk-ttl gd-ttl"><span class="l1"><b data-testid="gd-name">{{ cur.name }}</b><i v-if="cur.is_default" class="dk-chip blue">{{ t('grpd.default') }}</i></span>
+          <span class="dk-ttl gd-ttl"><span class="l1"><b data-testid="gd-name">{{ cur.meetup ? t('grpd.mt.name', { title: cur.name }) : cur.name }}</b><i v-if="cur.is_default" class="dk-chip blue">{{ t('grpd.default') }}</i></span>
             <span class="dk-l2"><span>{{ t('grp.members', { n: cur.members }) }}</span><span>{{ speakLine(cur.speak) }}</span><span>{{ cur.slow_secs ? t('grpd.slow_n', { n: cur.slow_secs }) : t('grpd.slow_off') }}</span><span v-if="allMuted" class="bad" data-testid="gd-muted-line">{{ t('grpd.muted_all_until', { t: whenShort(cur.muted_until!) }) }}</span></span></span>
-          <button v-if="cur.status === 'active'" type="button" class="dk-ib gd-share-btn" data-testid="gd-share" :title="t('grpd.share')" :aria-label="t('grpd.share')" @click="openShare()"><DeskIcon name="qr" :size="18" /><span>{{ t('grpd.share_short') }}</span></button>
+          <button v-if="cur.status === 'active' && !cur.meetup" type="button" class="dk-ib gd-share-btn" data-testid="gd-share" :title="t('grpd.share')" :aria-label="t('grpd.share')" @click="openShare()"><DeskIcon name="qr" :size="18" /><span>{{ t('grpd.share_short') }}</span></button>
           <button type="button" class="dk-ib ms-info-open" data-testid="gd-info-open" :title="t('grpd.t_info')" :aria-label="t('grpd.t_info')" @click="infoOpen = !infoOpen"><DeskIcon name="user" :size="18" /></button>
           <span class="dk-more">
             <button type="button" class="dk-ib" :class="{ on: moreMenu }" data-testid="gd-more" :title="t('grpd.more')" :aria-label="t('grpd.more')" @click="moreMenu = !moreMenu; allMenu = false"><DeskIcon name="dots" :size="18" /></button>
@@ -674,6 +675,8 @@ const editRefs = (k: 'notice_cards' | 'welcome_cards') => edit[k]
             </template>
           </span>
         </header>
+        <div v-if="cur.meetup && cur.status === 'active'" class="gd-strip gd-banner" data-testid="gd-meetup-strip">{{ t('grpd.mt.strip', { title: cur.meetup.title }) }}
+          <router-link :to="`/merchant/meetups/${cur.meetup.id}`" data-testid="gd-meetup-go">{{ cur.meetup.asks ? t('grpd.mt.asks_go', { n: cur.meetup.asks }) : t('grpd.mt.manage') }}</router-link></div>
         <div v-if="cur.status === 'dissolved'" class="gd-strip warn gd-banner">{{ t('grpd.dissolved_note') }}<template v-if="cur.dissolved_note"> · {{ cur.dissolved_note }}</template></div>
         <div v-if="cur.platform_staff_only" class="gd-strip warn gd-banner">{{ t('grpd.platform_staff') }}<template v-if="cur.staff_only_note"> · {{ cur.staff_only_note }}</template></div>
         <div v-if="cur.offers_paused_until && new Date(cur.offers_paused_until) > new Date()" class="gd-strip warn gd-banner">{{ t('grpd.offers_paused', { t: whenShort(cur.offers_paused_until) }) }}</div>
@@ -750,7 +753,7 @@ const editRefs = (k: 'notice_cards' | 'welcome_cards') => edit[k]
       <div class="ms-info-top"><h4>{{ t('grpd.t_info') }}</h4><button type="button" class="btn link small" @click="infoOpen = false">{{ t('close') }}</button></div>
       <div class="dk-card" data-testid="gd-card">
         <div class="dk-who"><button type="button" class="dk-ava gd-ava gd-ava-btn" :style="{ background: groupColor(cur) }" :title="t('gh.d.tab')" data-testid="gd-card-ava" @click="openMoments">{{ groupLetter(cur) }}<b>{{ t('grp.mark') }}</b></button>
-          <div><b>{{ cur.name }}</b><small><template v-if="multiBrand() && brandName">{{ brandName }} · </template>{{ t('grpd.code') }} {{ cur.code }}</small></div></div>
+          <div><b>{{ cur.name }}</b><small><template v-if="multiBrand() && brandName">{{ brandName }} · </template>{{ cur.meetup ? t('grpd.mt.kind') : `${t('grpd.code')} ${cur.code}` }}</small></div></div>
         <div class="dk-stats">
           <div><b>{{ cur.members }}</b><span>{{ t('grpd.st_members') }}</span></div>
           <div><b :class="{ red: cur.ats > 0 }">{{ cur.ats }}</b><span>{{ t('grpd.f_at') }}</span></div>
@@ -796,13 +799,15 @@ const editRefs = (k: 'notice_cards' | 'welcome_cards') => edit[k]
             <select v-model="edit.speak" data-testid="gd-speak"><option v-for="s in ['all', 'ordered', 'staff']" :key="s" :value="s">{{ speakLine(s as Speak) }}</option></select></label>
           <label><span>{{ t('grpd.slow') }}</span>
             <select v-model.number="edit.slow_secs" data-testid="gd-slow"><option v-for="s in desk?.slow_steps ?? [0, 10, 30, 60, 300]" :key="s" :value="s">{{ s ? t('grpd.slow_n', { n: s }) : t('grpd.slow_off') }}</option></select></label>
-          <label class="chk"><input v-model="edit.is_default" type="checkbox" /> {{ t('grpd.is_default') }}</label>
+          <label v-if="!cur?.meetup" class="chk"><input v-model="edit.is_default" type="checkbox" /> {{ t('grpd.is_default') }}</label>
           <label class="chk"><input v-model="edit.news_on" type="checkbox" data-testid="gd-news-on" /> {{ t('grpd.news_on') }}</label>
           <small class="muted">{{ t('grpd.history', { n: desk?.history_days ?? 3 }) }}</small>
           </section>
           <div v-if="manage" class="gd-savebar"><button class="btn primary block" :disabled="saving || filledFor !== cur?.id" data-testid="gd-save">{{ t('grpd.save') }}</button></div>
         </fieldset>
         <template v-if="cur.status === 'active'">
+          <!-- a meetup's group has no code nor poster: those going are in it (HZ89) -->
+          <template v-if="!cur.meetup">
           <section class="dk-sec gd-sec">
           <h4>{{ t('grpd.code') }}</h4>
           <div class="gd-code"><code data-testid="gd-code">{{ cur.code }}</code>
@@ -829,6 +834,7 @@ const editRefs = (k: 'notice_cards' | 'welcome_cards') => edit[k]
           <label v-if="manage" class="chk gd-receipt"><input type="checkbox" :checked="receiptOn" data-testid="gd-receipt-qr" @change="toggleReceipt" /> {{ t('grpd.ps.receipt') }}</label>
           <small v-if="manage" class="muted">{{ t('grpd.ps.receipt_h') }}</small>
           </section>
+          </template>
           <button v-if="manage" type="button" class="btn block gd-dissolve" data-testid="gd-dissolve" @click="dissolve">{{ t('grpd.dissolve') }}</button>
         </template>
       </form>

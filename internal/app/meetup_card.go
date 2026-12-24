@@ -495,8 +495,11 @@ type MeetupPage struct {
 	// MyGroup is the one looking's: in (signed up, or its host), pre (in
 	// it, let go at GroupUntil unless they sign up), asked, out (let go:
 	// back by signing up), "" none; GroupAsks waiting, to its host
+	// GroupLive: its group is there to join (a store's has none of its
+	// staff among the members, so GroupMembers may be 0, HZ89)
 	GroupAsk     bool       `json:"group_ask,omitempty"`
 	GroupHours   int        `json:"group_hours,omitempty"`
+	GroupLive    bool       `json:"group_live,omitempty"`
 	GroupMembers int        `json:"group_members,omitempty"`
 	GroupPre     int        `json:"group_pre,omitempty"`
 	GroupFull    bool       `json:"group_full,omitempty"`

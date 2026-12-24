@@ -195,7 +195,7 @@ const claimsCell = (p: PerkView) => p.kind === 'poll' ? t('grp.pk.voters', { n: 
           <div class="gpk-groups">
             <span v-if="!groups.length" class="small muted">{{ t('grpd.pk.no_groups') }}</span>
             <label v-for="g in groups" :key="g.id" class="chk" data-testid="gpk-group" :data-id="g.id">
-              <input v-model="chosen" type="checkbox" :value="g.id" /> {{ g.name }}
+              <input v-model="chosen" type="checkbox" :value="g.id" /> {{ g.meetup ? t('grpd.mt.name', { title: g.name }) : g.name }}
               <small v-if="kind !== 'poll' && g.offers" class="gpk-room" :class="{ bad: !!g.offers.why }">{{ g.offers.why ? whyNot(g.offers.why, g.offers.until, g.offers.day) : t('grpd.pk.offer_room', { n: g.offers.left }) }}</small>
             </label>
           </div>

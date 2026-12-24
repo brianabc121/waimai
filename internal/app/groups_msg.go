@@ -624,6 +624,9 @@ type GroupView struct {
 	StoreRead int64 `json:"store_read"`
 	// Own: the rest of a group customers made (owngroups.go)
 	Own *OwnGroupInfo `json:"own,omitempty"`
+	// Meetup: a store's group of its meetup, for now (MEETUP_GROUP_DESIGN
+	// HZ89): what a customer meetup's group has under Own
+	Meetup *OwnMeetupInfo `json:"meetup,omitempty"`
 }
 
 // GroupNews is what a member's page fetches on each hint (§17.6): the new
@@ -653,7 +656,7 @@ func groupState(ctx context.Context, q Querier, groupID, customerID int64) (stri
 	err := q.QueryRow(ctx, `SELECT md5(concat_ws('|', g.name, g.intro, g.notice, g.notice_cards::text, g.notice_at, g.speak, g.slow_secs,
 			g.muted_until, g.status, g.platform_staff_only, g.offers_paused_until, m.left_at, m.left_how, m.muted_until, m.notify,
 			gc.mode, gc.local_only, gc.own_mode, g.avatar, g.join_approval, g.members_hidden, g.new_see_days, g.invite_by_members,
-			g.link_days, g.link_max, g.owner_id, g.transfer_to, m.role, m.notify_mode, m.nick,
+			g.link_days, g.link_max, g.owner_id, g.transfer_to, m.role, m.notify_mode, m.nick, m.meetup_until, g.meetup_state,
 			CASE WHEN m.role <> 'member' THEN (SELECT count(*) FROM group_join_requests r WHERE r.group_id = g.id AND r.status = 'pending') END,
 			CASE WHEN g.kind = 'own' THEN (SELECT string_agg(x.customer_id::text, ',' ORDER BY x.customer_id) FROM chat_group_members x
 				WHERE x.group_id = g.id AND x.left_at IS NULL AND x.role = 'admin') END))
@@ -846,11 +849,20 @@ func (a *App) GroupOf(ctx context.Context, customerID, groupID, after, before in
 	if out.Welcome, err = a.groupNote(ctx, viewer, g.Welcome, g.WelcomeCards, &joined, lang); err != nil {
 		return nil, err
 	}
-	if out.Gift, err = giftGot(ctx, a.DB, g.BrandID, customerID); err != nil {
-		return nil, err
-	}
-	if out.JoinGift, err = giftOffer(ctx, a.DB, g.BrandID, 0); err != nil {
-		return nil, err
+	if g.MeetupID != 0 {
+		// the meetup's: no gift of the brand's with it, none to pass on (HZ89)
+		if g.meetupLive() {
+			if out.Meetup, err = a.ownMeetupInfo(ctx, g, customerID); err != nil {
+				return nil, err
+			}
+		}
+	} else {
+		if out.Gift, err = giftGot(ctx, a.DB, g.BrandID, customerID); err != nil {
+			return nil, err
+		}
+		if out.JoinGift, err = giftOffer(ctx, a.DB, g.BrandID, 0); err != nil {
+			return nil, err
+		}
 	}
 	if after == 0 && before == 0 {
 		if out.HomeNew, err = homeNew(ctx, a.DB, g, customerID); err != nil {

@@ -130,7 +130,8 @@ func (a *App) GroupStatsOf(ctx context.Context, branchID int64, u *User, in Grou
 		}
 		groups = []int64{g.ID}
 	} else {
-		rows, err := a.DB.Query(ctx, `SELECT id FROM chat_groups WHERE branch_id=$1 AND brand_id=$2`, branchID, br.ID)
+		// the brand's groups: not its meetups' (HZ89)
+		rows, err := a.DB.Query(ctx, `SELECT id FROM chat_groups WHERE branch_id=$1 AND brand_id=$2 AND meetup_id IS NULL`, branchID, br.ID)
 		if err != nil {
 			return nil, err
 		}

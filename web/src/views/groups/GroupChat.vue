@@ -81,6 +81,8 @@ const signedIn = ref(false)
 // a group customers made: what the member is in it
 const own = computed(() => view.value?.group.kind === 'own')
 const ownInfo = computed(() => view.value?.own)
+// a meetup's group: its host's own group, or a store's 粉丝群 of it (HZ89)
+const meetupInfo = computed(() => view.value?.own?.meetup ?? view.value?.meetup)
 // one in a meetup's group not signed up: when they are let go, for their line alone (docs/MEETUP_GROUP_DESIGN.md HZ83)
 const preAt = (iso: string) => new Date(iso).toLocaleString(intlTag(), { month: 'short', day: 'numeric', weekday: 'short', hour: '2-digit', minute: '2-digit' })
 const isAdmin = computed(() => own.value && !!ownInfo.value && ownInfo.value.role !== 'member')
@@ -954,7 +956,7 @@ async function refuse(m: GroupMsg) {
         <button type="button" class="btn small" :disabled="offerBusy" data-testid="gc-offer-back" @click="takeBackOffer">{{ t('ug.offer_back') }}</button>
       </template>
     </div>
-    <MeetupGroupBar v-if="ownInfo?.meetup" :gid="gid" :info="ownInfo.meetup" :owner="ownInfo.role === 'owner'"
+    <MeetupGroupBar v-if="meetupInfo" :gid="gid" :info="meetupInfo" :owner="ownInfo?.role === 'owner'"
       @changed="meetupChanged" @left="router.replace('/messages')" @say="notice = $event" />
     <div v-if="error || (!ready && live.error.value)" class="banner bad" style="margin:12px" data-testid="gc-error">{{ error || live.error.value }}</div>
     <div v-if="notice" class="banner" style="margin:8px 12px 0" data-testid="gc-notice-line" @click="notice = ''">{{ notice }}</div>
@@ -965,7 +967,7 @@ async function refuse(m: GroupMsg) {
         <button v-if="more" type="button" class="btn link small gc-older" data-testid="gc-older" @click="scroll.older()">{{ t('grp.more') }}</button>
         <div v-else-if="own" class="gm-tip" data-testid="gc-own-tip">{{ view.history_days > 0 ? t('grp.history_note', { n: view.history_days }) : t('ug.history_none') }} · {{ t('ug.own_tip') }}</div>
         <div v-else class="gm-tip">{{ t('grp.history_note', { n: view.history_days }) }}</div>
-        <div v-if="ownInfo?.meetup?.pre_until" class="gm-tip gc-pre-line" data-testid="gc-pre-line">{{ t('ug.mt.pre_line', { until: preAt(ownInfo.meetup.pre_until) }) }}</div>
+        <div v-if="meetupInfo?.pre_until" class="gm-tip gc-pre-line" data-testid="gc-pre-line">{{ t('ug.mt.pre_line', { until: preAt(meetupInfo.pre_until) }) }}</div>
         <template v-for="(m, i) in list" :key="m.seq">
           <div v-if="i === welcomeAt" class="gc-welcome" data-testid="gc-welcome">
             <small>{{ t('grp.welcome_tip') }}</small><p v-if="view.welcome">{{ view.welcome.text }}</p>

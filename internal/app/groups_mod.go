@@ -171,10 +171,11 @@ func setGroupStatus(ctx context.Context, q Querier, t *modTarget, status string)
 // dissolveGroup closes a group (§9.1, §12.5): its members are out, its
 // messages are kept for the platform until they expire.
 func dissolveGroup(ctx context.Context, q Querier, groupID, by int64, platform bool, note string) error {
-	var branchID, brandID int64
+	var branchID, brandID, meetupID int64
 	var wasDefault bool
-	err := q.QueryRow(ctx, `SELECT branch_id, brand_id, is_default FROM chat_groups WHERE id=$1 AND kind='fan' AND status='active' FOR UPDATE`, groupID).
-		Scan(&branchID, &brandID, &wasDefault)
+	err := q.QueryRow(ctx, `SELECT branch_id, brand_id, is_default, CASE WHEN meetup_state = 'live' THEN coalesce(meetup_id, 0) ELSE 0 END
+		FROM chat_groups WHERE id=$1 AND kind='fan' AND status='active' FOR UPDATE`, groupID).
+		Scan(&branchID, &brandID, &wasDefault, &meetupID)
 	if isNoRows(err) {
 		return nil
 	}
@@ -185,9 +186,28 @@ func dissolveGroup(ctx context.Context, q Querier, groupID, by int64, platform b
 		is_default=false, muted_until=NULL WHERE id=$1`, groupID, cutText(note, 300)); err != nil {
 		return err
 	}
-	if _, err := q.Exec(ctx, `UPDATE chat_group_members SET left_at=now(), left_how='dissolved', notify=false WHERE group_id=$1 AND left_at IS NULL`,
-		groupID); err != nil {
+	rows, err := q.Query(ctx, `UPDATE chat_group_members SET left_at=now(), left_how='dissolved', notify=false WHERE group_id=$1 AND left_at IS NULL
+		RETURNING customer_id`, groupID)
+	if err != nil {
 		return err
+	}
+	people, err := pgx.CollectRows(rows, pgx.RowTo[int64])
+	if err != nil {
+		return err
+	}
+	// a store meetup's group closed: the meetup has none now (MEETUP_GROUP_DESIGN HZ89)
+	if meetupID != 0 {
+		if _, err := q.Exec(ctx, `UPDATE meetups SET group_on=false, updated_at=now() WHERE id=$1 AND group_on`, meetupID); err != nil {
+			return err
+		}
+		if _, err := q.Exec(ctx, `UPDATE group_join_requests SET status='expired', decided_at=now() WHERE group_id=$1 AND status='pending'`, groupID); err != nil {
+			return err
+		}
+		for _, c := range people {
+			if err := notify(ctx, q, Event{CustomerID: c}); err != nil {
+				return err
+			}
+		}
 	}
 	if wasDefault {
 		if err := nextDefault(ctx, q, brandID); err != nil {
@@ -209,7 +229,7 @@ func dissolveGroup(ctx context.Context, q Querier, groupID, by int64, platform b
 // nextDefault makes the brand's oldest open group its default when it has none.
 func nextDefault(ctx context.Context, q Querier, brandID int64) error {
 	_, err := q.Exec(ctx, `UPDATE chat_groups SET is_default=true WHERE id = (SELECT id FROM chat_groups WHERE brand_id=$1 AND status='active'
-		ORDER BY id LIMIT 1) AND NOT EXISTS (SELECT 1 FROM chat_groups WHERE brand_id=$1 AND status='active' AND is_default)`, brandID)
+		AND meetup_id IS NULL ORDER BY id LIMIT 1) AND NOT EXISTS (SELECT 1 FROM chat_groups WHERE brand_id=$1 AND status='active' AND is_default)`, brandID)
 	return err
 }
 
@@ -218,8 +238,9 @@ func nextDefault(ctx context.Context, q Querier, brandID int64) error {
 func restoreGroup(ctx context.Context, q Querier, groupID, by int64, platform, pastLimit bool) error {
 	var branchID, brandID int64
 	var at time.Time
-	err := q.QueryRow(ctx, `SELECT branch_id, brand_id, coalesce(dissolved_at, now()) FROM chat_groups WHERE id=$1 AND kind='fan' AND status='dissolved' FOR UPDATE`,
-		groupID).Scan(&branchID, &brandID, &at)
+	// a meetup's group is not opened again: the meetup makes a new one (HZ89)
+	err := q.QueryRow(ctx, `SELECT branch_id, brand_id, coalesce(dissolved_at, now()) FROM chat_groups WHERE id=$1 AND kind='fan' AND status='dissolved'
+		AND meetup_id IS NULL FOR UPDATE`, groupID).Scan(&branchID, &brandID, &at)
 	if isNoRows(err) {
 		return nil
 	}
@@ -236,11 +257,11 @@ func restoreGroup(ctx context.Context, q Querier, groupID, by int64, platform, p
 	if err != nil {
 		return err
 	}
-	if _, err := q.Exec(ctx, `SELECT 1 FROM chat_groups WHERE brand_id=$1 AND status='active' ORDER BY id FOR UPDATE`, brandID); err != nil {
+	if _, err := q.Exec(ctx, `SELECT 1 FROM chat_groups WHERE brand_id=$1 AND status='active' AND meetup_id IS NULL ORDER BY id FOR UPDATE`, brandID); err != nil {
 		return err
 	}
 	var n int
-	if err := q.QueryRow(ctx, `SELECT count(*) FROM chat_groups WHERE brand_id=$1 AND status='active'`, brandID).Scan(&n); err != nil {
+	if err := q.QueryRow(ctx, `SELECT count(*) FROM chat_groups WHERE brand_id=$1 AND status='active' AND meetup_id IS NULL`, brandID).Scan(&n); err != nil {
 		return err
 	}
 	// pastLimit: a review's decision gives back a group that should not have
