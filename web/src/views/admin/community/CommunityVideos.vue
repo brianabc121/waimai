@@ -1,0 +1,82 @@
+<script setup lang="ts">
+// "视频" (docs/PLAZA_VIDEO_DESIGN.md §12): the numbers of the posts' long
+// videos, how much was sent today, and the latest ones: which way each went,
+// how long each step took and what went wrong.
+import { computed, onMounted, reactive, ref } from 'vue'
+import { t } from '../../../i18n'
+import { communityError } from '../../../posts'
+import { bytesOf, bytesText, clock } from '../../../video/plan'
+import { fmtDateTime } from '../util'
+import { saveVideoRules, videoRules, type VideoRow, type VideoRules, type VideoRulesPage } from './videos'
+
+const page = ref<VideoRulesPage | null>(null)
+const r = reactive({} as VideoRules)
+const error = ref(''), saved = ref(false), busy = ref(false)
+const NUMS = [['max_mins', 1, 30], ['kbps', 500, 2500], ['fps', 24, 30], ['every_secs', 5, 60], ['store_count', 0, 100], ['store_mins', 0, 3000], ['person_gb', 1, 1000], ['platform_gb', 1, 100000], ['raw_gb', 1, 4]] as const
+async function load() {
+  try { page.value = await videoRules(); Object.assign(r, page.value.rules) } catch (e) { error.value = communityError(e) }
+}
+onMounted(load)
+const dirty = computed(() => !!page.value && JSON.stringify(r) !== JSON.stringify(page.value.rules))
+async function save() {
+  busy.value = true; error.value = ''; saved.value = false
+  try { await saveVideoRules({ ...r }); await load(); saved.value = true } catch (e) { error.value = communityError(e) } finally { busy.value = false }
+}
+const span = (a?: string, b?: string) => a && b ? clock(Math.max(0, (new Date(b).getTime() - new Date(a).getTime()) / 1000)) : ''
+const took = (v: VideoRow) => [['sent', span(v.at, v.sent_at)], ['made', span(v.sent_at, v.made_at)], ['looked', span(v.made_at, v.ready_at)]]
+  .filter(x => x[1]).map(x => t('cy.vd.k.' + x[0], { t: x[1] })).join(' · ')
+const way = (v: VideoRow) => [t('cy.vd.w.' + v.route), v.client?.x ? t('cy.vd.w.x', { x: v.client.x }) : '', v.client?.around ? t('cy.vd.w.around') : '', v.rendered ? t('cy.vd.w.rendered') : ''].filter(Boolean).join(' · ')
+const pill = (v: VideoRow) => v.state === 'ready' ? ['pass', 'off'].includes(v.verdict) ? 'ok' : 'warn' : v.state === 'failed' ? v.error === 'cancelled' ? '' : 'bad' : 'info'
+</script>
+
+<template>
+  <div class="adm-page cvd" data-testid="community-videos">
+    <h1>{{ t('cy.vd') }}</h1>
+    <p class="muted">{{ t('cy.vd.sub') }}</p>
+    <div v-if="error" class="banner bad" data-testid="vd-error">{{ error }}</div>
+    <template v-if="page">
+      <div v-if="!page.on" class="banner warn" data-testid="vd-no-store">{{ t('cy.vd.no_store') }} <router-link to="/admin/storage">{{ t('cy.vd.no_store_go') }} ›</router-link></div>
+      <p class="muted small" data-testid="vd-today">{{ t('cy.vd.today', { a: bytesText(page.sent_today), b: page.rules.platform_gb + ' GB' }) }}</p>
+      <form class="panel rules" @submit.prevent="save">
+        <h2>{{ t('cy.vd.r') }}</h2>
+        <label class="line"><input v-model="r.off" type="checkbox" data-testid="vd-off" /> <span>{{ t('cy.vd.off') }} <small class="muted">{{ t('cy.vd.off_h') }}</small></span></label>
+        <div class="grid">
+          <label>{{ t('cy.vd.side') }}<select v-model.number="r.side" data-testid="vd-side"><option v-for="s in [480, 540, 720]" :key="s" :value="s">{{ s }}p</option></select></label>
+          <label v-for="[k, lo, hi] in NUMS" :key="k">{{ t('cy.vd.' + k) }}<input v-model.number="r[k]" type="number" :min="lo" :max="hi" step="1" required :data-testid="'vd-' + k" />
+            <small v-if="k === 'kbps'" class="muted">{{ t('cy.vd.kbps_h', { size: bytesText(bytesOf({ kbps: Number(r.kbps) || 0 }, 1800)) }) }}</small></label>
+        </div>
+        <div class="foot"><button class="btn primary" :disabled="busy || !dirty" data-testid="vd-save">{{ t('cy.vd.save') }}</button>
+          <button type="button" class="btn" @click="Object.assign(r, page.defaults)">{{ t('cy.vd.reset') }}</button>
+          <span v-if="saved && !dirty" class="good" data-testid="vd-saved">{{ t('cy.vd.saved') }}</span><small class="muted">{{ t('cy.vd.note') }}</small></div>
+      </form>
+      <section class="panel">
+        <h2>{{ t('cy.vd.latest') }}</h2>
+        <p v-if="!page.latest.length" class="muted">{{ t('cy.vd.none') }}</p>
+        <div v-else class="scroll"><table class="table">
+          <thead><tr><th v-for="c in ['when', 'store', 'file', 'way', 'out', 'took', 'state']" :key="c">{{ t('cy.vd.c.' + c) }}</th></tr></thead>
+          <tbody><tr v-for="v in page.latest" :key="v.id" data-testid="vd-row" :data-id="v.id" :data-state="v.state">
+            <td class="nw">{{ fmtDateTime(v.at) }}</td><td>{{ v.store }}</td>
+            <td>{{ v.source.w }}×{{ v.source.h }} {{ v.source.codec }}<br /><small class="muted">{{ clock(v.source.secs) }} · {{ bytesText(v.source.size) }}</small></td>
+            <td>{{ way(v) }}</td>
+            <td class="nw">{{ clock(v.secs) }}<br /><small class="muted">{{ v.size ? bytesText(v.size) : '' }}</small></td>
+            <td><small>{{ took(v) }}</small></td>
+            <td><span class="pill" :class="pill(v)">{{ t('cy.vd.s.' + v.state) }}</span>
+              <small v-if="v.error" class="muted"> {{ t('cy.vd.e.' + v.error) }}</small><small v-else-if="v.verdict" class="muted"> {{ t('cy.vd.v.' + v.verdict) }}</small>
+              <small v-if="v.detail || v.reason" class="why">{{ v.detail || v.reason }}</small></td>
+          </tr></tbody></table></div>
+      </section>
+    </template>
+  </div>
+</template>
+
+<style scoped>
+.cvd { display: grid; gap: 12px; align-content: start; }
+.cvd h1, .cvd p { margin: 0; } h2 { font-size: 16px; margin: 0 0 10px; }
+.panel { background: #fff; border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; min-width: 0; }
+.line { display: flex; gap: 8px; align-items: center; margin-bottom: 12px; }
+.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 12px 16px; }
+.grid label { display: grid; gap: 4px; align-content: start; font-size: 14px; }
+.grid input, .grid select { font: inherit; padding: 6px 10px; border: 1px solid var(--line); border-radius: 8px; width: 100%; box-sizing: border-box; }
+.foot { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-top: 14px; } .good { color: #2f7d4f; }
+.scroll { overflow-x: auto; } td { vertical-align: top; } .nw { white-space: nowrap; } .why { display: block; max-width: 280px; color: #8b5b1d; overflow-wrap: anywhere; }
+</style>

@@ -13,6 +13,7 @@ import type { FeedPost } from '../../posts'
 import { postEvent, type PostSrc } from '../../postStats'
 import { storePath } from '../../site'
 import { fx, toggleLike, writeComment } from './feed'
+import VideoPlayer from '../../video/VideoPlayer.vue'
 import PostItem from './PostItem.vue'
 
 const props = defineProps<{ post: FeedPost; slug: string; src: PostSrc }>()
@@ -30,7 +31,7 @@ const order = () => { if (props.slug) { postEvent(props.post.id, 'enter', props.
 <template>
   <div class="pp" :class="{ solo: !media.length }" data-testid="post-panes" :data-id="post.id">
     <div v-if="media.length && shown" class="pp-media" data-testid="post-media">
-      <video v-if="shown.t === 'video'" :key="shown.url" :src="shown.url" :poster="shown.poster" controls playsinline preload="metadata"></video>
+      <VideoPlayer v-if="shown.t === 'video'" :key="shown.url" :src="shown.url" :poster="shown.poster" :secs="shown.secs" />
       <button v-else type="button" class="pp-pic" :aria-label="t('pz.zoom')" @click="zoom"><img :src="shown.url" alt="" /></button>
       <template v-if="media.length > 1">
         <button type="button" class="pp-turn prev" aria-label="‹" data-testid="post-media-prev" @click="turn(-1)">‹</button>
@@ -57,7 +58,6 @@ const order = () => { if (props.slug) { postEvent(props.post.id, 'enter', props.
 .pp { display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(360px, 1fr); height: 100%; min-height: 0; background: var(--paper); }
 .pp.solo { grid-template-columns: minmax(0, 1fr); }
 .pp-media { position: relative; min-height: 0; background: #2b1d16; display: grid; place-items: center; overflow: hidden; }
-.pp-media video { width: 100%; height: 100%; object-fit: contain; background: #000; }
 .pp-pic { border: 0; padding: 0; background: none; width: 100%; height: 100%; cursor: zoom-in; display: grid; place-items: center; }
 .pp-pic img { max-width: 100%; max-height: 100%; object-fit: contain; display: block; }
 .pp-turn { position: absolute; top: 50%; width: 38px; height: 38px; margin-top: -19px; border: 0; border-radius: 50%; background: rgba(255, 250, 242, .9); color: var(--ink); font-size: 24px; line-height: 1; cursor: pointer; display: grid; place-items: center; box-shadow: 0 2px 8px rgba(0, 0, 0, .2); }

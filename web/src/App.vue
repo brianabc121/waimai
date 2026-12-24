@@ -21,6 +21,7 @@ import { viewAsk } from './viewReason'
 import { imPop, popped } from './imPop'
 import { get } from './api'
 import { feeRefused } from './feeRefused'
+import { videoOn } from './video/shown'
 
 const CallLayer = defineAsyncComponent(() => import('./views/chat/CallLayer.vue'))
 const ClipToast = defineAsyncComponent(() => import('./views/chat/ClipToast.vue'))
@@ -33,6 +34,8 @@ const ViewReasonDialog = defineAsyncComponent(() => import('./views/admin/ViewRe
 const SandboxBar = defineAsyncComponent(() => import('./views/sandbox/SandboxBar.vue'))
 // a write refused while the merchant can only look for its platform fees (docs/PLATFORM_FEE_DESIGN.md §4.9)
 const FeeLockDialog = defineAsyncComponent(() => import('./views/FeeLockDialog.vue'))
+// a video on its way, on whichever page (docs/PLAZA_VIDEO_DESIGN.md §6.3)
+const VideoPill = defineAsyncComponent(() => import('./video/VideoPill.vue'))
 const sandbox = ref(false)
 get<{ sandbox?: boolean }>('/config').then(c => { sandbox.value = !!c.sandbox }, () => {})
 
@@ -88,4 +91,5 @@ function freshKey(r: RouteLocationNormalizedLoaded): string | undefined {
   <CallLayer /><ClipToast /><HomeGuide />
   <SandboxBar v-if="sandbox" />
   <FeeLockDialog v-if="feeRefused.lock" />
+  <VideoPill v-if="videoOn" />
 </template>

@@ -279,6 +279,8 @@ type VideoView struct {
 	// Mine: the reader sends it, and may go on with it
 	Mine bool      `json:"mine"`
 	At   time.Time `json:"at"`
+	// Post: of the one on its way (VideoRoom.Open), a post that waits for it
+	Post int64 `json:"post,omitempty"`
 }
 
 func (a *App) videoView(ctx context.Context, q Querier, v *video, actor UploadActor) (*VideoView, error) {
@@ -364,7 +366,14 @@ func (a *App) StoreVideoRoom(ctx context.Context, branchID int64, actor UploadAc
 	if err != nil {
 		return nil, err
 	}
-	out.Open, err = a.videoView(ctx, a.DB, v, actor)
+	if out.Open, err = a.videoView(ctx, a.DB, v, actor); err != nil {
+		return nil, err
+	}
+	err = a.DB.QueryRow(ctx, `SELECT id FROM posts WHERE status IN ('preparing', 'scheduled') AND media @> jsonb_build_array(jsonb_build_object('video', $1::bigint))
+		ORDER BY id LIMIT 1`, v.id).Scan(&out.Open.Post)
+	if isNoRows(err) {
+		err = nil
+	}
 	return out, err
 }
 

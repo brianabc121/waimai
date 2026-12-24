@@ -173,7 +173,7 @@ func TestStoreVideoSentAndOut(t *testing.T) {
 	}
 	room, err = a.StoreVideoRoom(ctx, s.branchID, by)
 	noErr(t, err)
-	if room.Open == nil || room.Open.ID != v.ID || room.LeftDay != 4 || room.Open.Source.Name != "clip.mov" {
+	if room.Open == nil || room.Open.ID != v.ID || room.Open.Post != post || room.LeftDay != 4 || room.Open.Source.Name != "clip.mov" {
 		t.Fatalf("room with one half sent: %+v", room)
 	}
 	// not before every piece is here

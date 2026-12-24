@@ -277,7 +277,8 @@ func (a *App) readPostMedia(ctx context.Context, q Querier, branchID int64, in [
 			if err != nil {
 				return nil, err
 			}
-			v := PostMedia{T: "video", URL: "/api/v1/media/" + token, Media: m.Media, W: max(m.W, 0), H: max(m.H, 0)}
+			v := PostMedia{T: "video", URL: "/api/v1/media/" + token, Media: m.Media, W: max(m.W, 0), H: max(m.H, 0),
+				Secs: min(max(m.Secs, 0), VideoPlainSecs)}
 			if poster {
 				v.Poster = v.URL + "/poster"
 			}

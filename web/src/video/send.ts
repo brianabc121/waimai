@@ -8,6 +8,7 @@ import { sendFile, uploadImage } from '../directUpload'
 import type { PostMedia } from '../posts'
 import { knownSecs } from '../mediaTime'
 import { dropKept, kept, keptName, openDesk, sweep, type Desk } from './desk'
+import { videoOn } from './shown'
 import { asIs, best, bytesOf, here, left, makeOf, outSize, partsOf, rawSecs, secsOf, segOf, whole, type Cut, type Info, type Make, type Room, type Route, type Way } from './plan'
 
 // look: reading the file; cut: longer than may be sent, a part has to be
@@ -447,7 +448,7 @@ async function plainly(me: number) {
     mine(me)
     job.plain = { t: 'video', url: m.url, poster: m.poster_url || undefined, media: m.id, ...outOf(job), secs: Math.round(secsOf(job.cut)) }
     job.sent = job.made = secsOf(job.cut); job.step = 'ready'
-    if (job.cover && !job.cover.saved) await saveCover(me)
+    await saveCover(me)
   } catch (e) { if (!(e instanceof Over) && me === run) failBy(e) }
 }
 const PLAIN_MAX = 20 * 1024 * 1024
@@ -494,9 +495,11 @@ export async function coverOf(b: Blob, at: number) {
 let covering: Blob | null = null
 async function saveCover(me: number) {
   const b = covering, c = job.cover
-  if (!b || !c) return
+  if (!b || !c || (!job.room?.on && !job.plain)) return
   // without one the server takes a still of its own
-  const url = await uploadImage(job.base, b).catch(() => '')
+  const url = job.plain
+    ? await sendFile<{ poster_url?: string }>(`${job.base}/post-videos/${job.plain.media}/poster`, 'poster', b).then(m => m.poster_url ?? '').catch(() => '')
+    : await uploadImage(job.base, b).catch(() => '')
   if (me === run && job.cover?.url === c.url) job.cover.saved = url
 }
 
@@ -588,6 +591,7 @@ async function awake() {
 }
 const asks = (e: BeforeUnloadEvent) => { e.preventDefault(); e.returnValue = '' }
 if (typeof window !== 'undefined') {
+  watch(() => !!job.step, on => { videoOn.value = on })
   watch(() => [job.step, job.paused], () => {
     void awake()
     if (job.step === 'run' || job.step === 'try') window.addEventListener('beforeunload', asks); else window.removeEventListener('beforeunload', asks)
