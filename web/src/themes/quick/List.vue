@@ -23,6 +23,41 @@ const shown = computed<ThemeCategory[]>(() => {
   return catalog.categories.map(c => ({ ...c, items: c.items.filter(i => named.has(i.id) || i.code.toLowerCase().startsWith(s)) })).filter(c => c.items.length)
 })
 
+// ---- the first screen first ----
+// A phone shows a dozen lines; the page draws those at once and the rest
+// right after it has shown, a growing batch a frame, so the search and the
+// first goods come without waiting for every line of a long list (MB9: the
+// largest content on a phone within 2.5 s). A search, a tab or the platform
+// asking for a category draws them all at once.
+const FIRST = 16
+const drawn = ref(FIRST)
+const total = computed(() => catalog.categories.reduce((n, c) => n + c.items.length, 0))
+const all = computed(() => drawn.value >= total.value)
+// the categories drawn so far, each with its goods drawn so far
+const listed = computed<{ cat: ThemeCategory; items: ThemeItem[] }[]>(() => {
+  const out: { cat: ThemeCategory; items: ThemeItem[] }[] = []
+  let left = q.value.trim() ? Infinity : drawn.value
+  for (const c of shown.value) {
+    if (left <= 0) break
+    out.push({ cat: c, items: left >= c.items.length ? c.items : c.items.slice(0, left) })
+    left -= c.items.length
+  }
+  return out
+})
+let frame = 0, timer = 0
+// after the next frame is drawn: a timer set in a frame's callback runs once that frame is on the screen
+function afterPaint(f: () => void) { frame = requestAnimationFrame(() => { timer = window.setTimeout(f, 0) }) }
+function more() {
+  if (all.value) return
+  drawn.value *= 2
+  afterPaint(more)
+}
+function drawAll() {
+  cancelAnimationFrame(frame)
+  clearTimeout(timer)
+  drawn.value = Infinity
+}
+
 // ---- the usual goods: how often each was added here ----
 const MOST = 24
 const counts = ref<Map<number, number>>(oftenRead(remember('often')))
@@ -53,10 +88,12 @@ function to(id: number) {
   document.getElementById('qk-cat-' + id)?.scrollIntoView({ behavior: 'smooth', block: 'start' })
 }
 // a tab leaves the search: the category may have nothing of what was
-// searched for, and was then not on the page to go to (review 21f1e0c F15-21)
+// searched for, and was then not on the page to go to (review 21f1e0c F15-21);
+// and it draws every line first, so the category is there to go to
 function go(id: number) {
-  if (!q.value) { to(id); return }
+  if (!q.value && all.value) { to(id); return }
   q.value = ''
+  drawAll()
   nextTick(() => to(id))
 }
 onShowCategory(go)
@@ -78,9 +115,12 @@ function watchCats() {
   }, { rootMargin: '-60px 0px -70% 0px' })
   document.querySelectorAll('.qk-list [data-hm="cat-items"]').forEach(el => seen!.observe(el))
 }
-onMounted(() => { current.value = catalog.categories[0]?.id ?? 0; watchCats() })
+onMounted(() => { current.value = catalog.categories[0]?.id ?? 0; watchCats(); afterPaint(more) })
+// a search draws its finds all at once, and the list after it every line
+watch(q, s => { if (s.trim()) drawAll() })
+watch(() => listed.value.length, () => nextTick(watchCats))
 watch(shown, () => nextTick(watchCats))
-onBeforeUnmount(() => seen?.disconnect())
+onBeforeUnmount(() => { seen?.disconnect(); cancelAnimationFrame(frame); clearTimeout(timer) })
 watch(current, id => showChip(tabs.value, tabs.value?.querySelector<HTMLElement>(`[data-hm="cat"][data-id="${id}"]`)))
 </script>
 
@@ -107,9 +147,9 @@ watch(current, id => showChip(tabs.value, tabs.value?.querySelector<HTMLElement>
     <main id="qk-goods" class="qk-goods">
       <p v-if="!catalog.categories.length" class="qk-empty">{{ t('quick.empty') }}</p>
       <p v-else-if="!shown.length" class="qk-empty">{{ t('sf.search_none') }}</p>
-      <section v-for="c in shown" :id="'qk-cat-' + c.id" :key="c.id" data-hm="cat-items" :data-id="c.id">
+      <section v-for="{ cat: c, items } in listed" :id="'qk-cat-' + c.id" :key="c.id" data-hm="cat-items" :data-id="c.id">
         <h2>{{ c.name }} · {{ c.items.length }}<small v-if="c.required"> · {{ t('required') }}</small></h2>
-        <article v-for="it in c.items" :key="it.id" class="qk-item" :class="{ off: !it.available, coded: codes, pic: pictures }" data-hm="item" :data-id="it.id">
+        <article v-for="it in items" :key="it.id" class="qk-item" :class="{ off: !it.available, coded: codes, pic: pictures }" data-hm="item" :data-id="it.id">
           <span v-if="codes" class="qk-code" :class="{ none: !it.code }">{{ it.code }}</span>
           <HmImg v-if="pictures" class="qk-pic" :src="it.image" :alt="it.name" ratio="1" />
           <div class="qk-text">

@@ -482,14 +482,14 @@ web/src/themes/<key>/
 6. **跑检查**：`make theme-check THEME=night`，有不过的改到全过。一个命令跑四关：
    1. 只看文件：`theme.json`、配色对比度、文案、只用 SDK、金额不自己算、体积；
    2. 渲染测试：16 家测试店 × 手机/平板/电脑（第一家店再 × 每种配色、区块全开；做平板渠道的模板，第一家店再在平板和电脑上按平板预览画一遍，报告写 `T01·iPad`）都打开一遍，看有没有报错、横向撑破、商品和价格对不对、加购物车金额、去结算、必选没选、售罄、关店/暂停/筹备中、阿拉伯文从右往左、键盘能走到“加入”；
-   3. 质量分：Lighthouse 在模拟 4G 手机和电脑上量性能、无障碍、最佳做法、LCP、CLS，性能平均 ≥ 60、无障碍和最佳做法 ≥ 90、手机最大内容出来 ≤ 2.5 秒、布局跳动 ≤ 0.1，也不能比经典外卖低 10 分以上（方案 MB9）；
+   3. 质量分：Lighthouse 在模拟 4G 手机和电脑上（实验室用 HTTP/2，和正式环境一样）量性能、无障碍、最佳做法、LCP、CLS，性能平均 ≥ 60、无障碍和最佳做法 ≥ 90、手机最大内容出来 ≤ 2.5 秒、布局跳动 ≤ 0.1，也不能比经典外卖低 10 分以上（方案 MB9）；
    4. 截图对比：给了 `BASE=上次的报告文件夹` 就逐张比，变了多少、差异图在哪。
    结果在 `web/theme-report/report.html`（能按模板、设备、配色、测试店筛，只看有问题的）。先看个大概用 `make theme-check THEME=night QUICK=1`（只跑两家店的手机，不量分）。
 7. **平台自带的模板要登记两处**：`internal/app/store_themes.go` 的 `Themes`（从 `DevThemes` 挪过来，定义写在 `store_themes_builtin.go`，照大图橱窗、速点、品牌故事那几个写；中文名、版本、渠道、配色方案的设计变量、设置、区块，`go test -run TestThemesMatchTheirFiles ./internal/app/` 逐项对照 `theme.json`），和 `web/src/themes/registry.ts` 的 `THEMES`（按需加载）：
 
    ```ts
    export const THEMES: Record<string, () => Promise<ThemeEntry>> = {
-     night: async () => ({ key: 'night', home: (await import('./night/Home.vue')).default, strings: (await import('./night/strings.json')).default }),
+     night: () => both('night', import('./night/Home.vue'), import('./night/strings.json')),
    }
    ```
 

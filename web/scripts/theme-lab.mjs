@@ -11,8 +11,12 @@
 // /t/t15~classic~orange. Leave out the template for the classic one.
 // The pages ask the lab what they would ask the server; it answers only
 // what a store page needs and says which other addresses were asked.
+import { execFileSync } from 'node:child_process'
+import { createHash, X509Certificate } from 'node:crypto'
 import { createServer } from 'node:http'
-import { existsSync, readFileSync, statSync } from 'node:fs'
+import { createSecureServer } from 'node:http2'
+import { existsSync, mkdirSync, readFileSync, statSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { extname, join, normalize, resolve, sep, dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { gzipSync } from 'node:zlib'
@@ -154,13 +158,45 @@ function api(req, res, path, query, asked) {
   return notFound(res)
 }
 
+// ---- HTTP/2, as the customers' phones get the pages ----
+
+// A store page asks for about 120 files before its goods show. Over HTTP/1.1
+// a browser opens six connections to a site and those files queue on them
+// (about 1.5 s on the phone Lighthouse plays); the platform's Caddy serves
+// HTTP/2 (docs/DEPLOY.md §5), where they share one connection and do not
+// queue. The quality scores (MB9) are taken over HTTP/2 so that they say how
+// fast the page is where it runs (2026-12-24: the quick template's phone
+// 2.6–3.0 s over HTTP/1.1, 1.7 s over HTTP/2). HTTP/2 in a browser needs TLS:
+// a certificate for 127.0.0.1 made with openssl, kept in the system's temporary
+// folder, that the browser trusts by its key (chromeArgs) and nothing else.
+function labTls() {
+  const dir = join(tmpdir(), 'hm-theme-lab-tls')
+  const key = join(dir, 'key.pem'), cert = join(dir, 'cert.pem')
+  if (!existsSync(cert) || statSync(cert).mtimeMs < Date.now() - 300 * 86400e3) {
+    mkdirSync(dir, { recursive: true })
+    try {
+      execFileSync('openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-keyout', key, '-out', cert, '-days', '365',
+        '-subj', '/CN=127.0.0.1', '-addext', 'subjectAltName=IP:127.0.0.1'], { stdio: 'ignore' })
+    } catch (e) {
+      throw new Error(`the lab serves HTTP/2 for the quality scores and needs openssl to make its certificate: ${e.message}`)
+    }
+  }
+  const pem = readFileSync(cert)
+  const spki = new X509Certificate(pem).publicKey.export({ type: 'spki', format: 'der' })
+  return { key: readFileSync(key), cert: pem, pin: createHash('sha256').update(spki).digest('base64') }
+}
+
 // startLab serves the lab; port 0 takes a free one
 // extra serves more folders, by the address they start at ({'/__report/': dir})
-export function startLab({ port = 0, dist = DIST, extra = {} } = {}) {
+// h2 serves HTTPS and HTTP/2 (theme-render.mjs); a browser opening it is
+// launched with the lab's chromeArgs
+export function startLab({ port = 0, dist = DIST, extra = {}, h2 = false } = {}) {
   if (!existsSync(join(dist, 'index.html'))) throw new Error(`${dist}/index.html is missing: npm run build first`)
   const index = join(dist, 'index.html')
   const asked = new Set()
-  const server = createServer((req, res) => {
+  const tls = h2 ? labTls() : null
+  const serve = tls ? (fn) => createSecureServer({ key: tls.key, cert: tls.cert, allowHTTP1: true }, fn) : createServer
+  const server = serve((req, res) => {
     const u = new URL(req.url ?? '/', 'http://lab')
     if (u.pathname.startsWith('/api/')) return api(req, res, u.pathname, u.searchParams, asked)
     for (const [at, dir] of Object.entries(extra)) {
@@ -175,9 +211,15 @@ export function startLab({ port = 0, dist = DIST, extra = {} } = {}) {
     if (extname(u.pathname)) { res.writeHead(404, { 'Content-Type': 'text/plain' }); return res.end('not found') }
     return sendFile(req, res, index)
   })
+  // the open connections, ended at close (an HTTP/2 server has no closeAllConnections; a table's stream stays open)
+  const open = new Set()
+  server.on(tls ? 'secureConnection' : 'connection', c => { open.add(c); c.on('close', () => open.delete(c)) })
   return new Promise(ok => server.listen(port, '127.0.0.1', () => {
     const { port: p } = server.address()
-    ok({ url: `http://127.0.0.1:${p}`, asked, close: () => new Promise(done => { server.closeAllConnections?.(); server.close(() => done()) }) })
+    ok({ url: `${tls ? 'https' : 'http'}://127.0.0.1:${p}`, asked, http: tls ? 'h2' : 'http/1.1',
+      // what a browser opening the lab is launched with: the lab's certificate trusted by its key
+      chromeArgs: tls ? [`--ignore-certificate-errors-spki-list=${tls.pin}`] : [],
+      close: () => new Promise(done => { server.close(() => done()); for (const c of open) c.destroy() }) })
   }))
 }
 
