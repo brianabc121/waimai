@@ -46,6 +46,7 @@ type LevelRunRow struct {
 	Ups        int        `json:"ups"`
 	Downs      int        `json:"downs"`
 	Warned     int        `json:"warned"`
+	Coupons    int        `json:"coupons"`
 }
 
 // LevelRulesView is the rules in force and what goes with them on the
@@ -65,12 +66,17 @@ type LevelRulesView struct {
 	Suspect int `json:"suspect"`
 	Frozen  int `json:"frozen"`
 	// Dirty: customers something changed for, waiting for the next run
-	Dirty      int            `json:"dirty"`
-	LastRun    *LevelRunRow   `json:"last_run"`
-	LastReview *LevelRunRow   `json:"last_review"`
-	NextRun    time.Time      `json:"next_run"`
-	NextReview time.Time      `json:"next_review"`
-	Log        []LevelRuleLog `json:"log"`
+	Dirty      int          `json:"dirty"`
+	LastRun    *LevelRunRow `json:"last_run"`
+	LastReview *LevelRunRow `json:"last_review"`
+	// LastCoupons: the last month whose coupons were given (DJ35)
+	LastCoupons *LevelRunRow   `json:"last_coupons"`
+	NextRun     time.Time      `json:"next_run"`
+	NextReview  time.Time      `json:"next_review"`
+	Log         []LevelRuleLog `json:"log"`
+	// Countries with stores, each with its money: where level coupons can
+	// be set (DJ35)
+	Countries []CouponCountry `json:"countries"`
 }
 
 // levelPeople counts the customers at each level: those never worked out
@@ -120,9 +126,9 @@ func (a *App) LevelRulesOf(ctx context.Context) (*LevelRulesView, error) {
 	}
 	last := func(kind string) (*LevelRunRow, error) {
 		var x LevelRunRow
-		err := a.DB.QueryRow(ctx, `SELECT kind, day::text, started_at, finished_at, people, ups, downs, warned FROM level_runs
+		err := a.DB.QueryRow(ctx, `SELECT kind, day::text, started_at, finished_at, people, ups, downs, warned, coupons FROM level_runs
 			WHERE kind = ANY($1) ORDER BY started_at DESC, id DESC LIMIT 1`, strings.Split(kind, ",")).
-			Scan(&x.Kind, &x.Day, &x.StartedAt, &x.FinishedAt, &x.People, &x.Ups, &x.Downs, &x.Warned)
+			Scan(&x.Kind, &x.Day, &x.StartedAt, &x.FinishedAt, &x.People, &x.Ups, &x.Downs, &x.Warned, &x.Coupons)
 		if isNoRows(err) {
 			return nil, nil
 		}
@@ -132,6 +138,12 @@ func (a *App) LevelRulesOf(ctx context.Context) (*LevelRulesView, error) {
 		return nil, err
 	}
 	if v.LastReview, err = last("review"); err != nil {
+		return nil, err
+	}
+	if v.LastCoupons, err = last("coupons"); err != nil {
+		return nil, err
+	}
+	if v.Countries, err = a.CouponCountries(ctx); err != nil {
 		return nil, err
 	}
 	now := time.Now()
@@ -234,6 +246,10 @@ func (a *App) SaveLevelRules(ctx context.Context, actor AdminActor, in levels.Ru
 		if _, err := tx.Exec(ctx, `INSERT INTO level_dirty (customer_id) SELECT customer_id FROM customer_levels ON CONFLICT DO NOTHING`); err != nil {
 			return err
 		}
+		// the level coupons' batches follow the countries the rules name (DJ35)
+		if err := syncLevelBatches(ctx, tx, in); err != nil {
+			return err
+		}
 		return adminAudit(ctx, tx, actor, "level.rules", "level_rules", 0, map[string]any{"version": ver, "changes": changes})
 	})
 	if err != nil {
@@ -259,11 +275,12 @@ func (a *App) LevelRunNow(ctx context.Context, actor AdminActor) (LevelRunResult
 		return res, err
 	}
 	return res, a.inTx(ctx, func(tx pgx.Tx) error {
-		if _, err := tx.Exec(ctx, `INSERT INTO level_runs (kind, day, started_at, finished_at, people, ups, by_admin)
-			VALUES ('manual', $1, $2, now(), $3, $4, $5)`, levels.Day(now), now, res.People, res.Ups, actor.ID); err != nil {
+		if _, err := tx.Exec(ctx, `INSERT INTO level_runs (kind, day, started_at, finished_at, people, ups, coupons, by_admin)
+			VALUES ('manual', $1, $2, now(), $3, $4, $6, $5)`, levels.Day(now), now, res.People, res.Ups, actor.ID, res.Coupons); err != nil {
 			return err
 		}
-		return adminAudit(ctx, tx, actor, "level.run", "level_rules", 0, map[string]any{"people": res.People, "ups": res.Ups, "left": res.Left})
+		return adminAudit(ctx, tx, actor, "level.run", "level_rules", 0,
+			map[string]any{"people": res.People, "ups": res.Ups, "coupons": res.Coupons, "left": res.Left})
 	})
 }
 
@@ -300,7 +317,9 @@ type LevelTry struct {
 	ClassesNow   map[string]int   `json:"classes_now"`
 	ClassesAfter map[string]int   `json:"classes_after"`
 	People       []LevelTryPerson `json:"people"`
-	Ms           int              `json:"ms"`
+	// Coupons: what each country's level coupons would cost (DJ35)
+	Coupons []LevelCouponCost `json:"coupons"`
+	Ms      int               `json:"ms"`
 }
 
 // levelTryMax: more customers than this are tried by a sample.
@@ -334,14 +353,28 @@ func (a *App) TryLevels(ctx context.Context, in levels.Rules) (*LevelTry, error)
 	if with > levelTryMax {
 		out.Sampled, out.Every = true, (with+levelTryMax-1)/levelTryMax
 	}
+	// the level coupons of each country the rules tried name: the month's
+	// by the levels people would have, the upgrade ones of those who go up
+	costs, err := levelCouponCosts(ctx, a.DB, in)
+	if err != nil {
+		return nil, err
+	}
+	costCodes := []string{}
+	for cc := range costs {
+		costCodes = append(costCodes, cc)
+	}
+	sort.Strings(costCodes)
 	type state struct {
 		level             int
 		hold              time.Time
 		topOK, frozen, sp bool
+		// cc: the country whose level coupons they get, "" for none
+		cc string
 	}
 	states := map[int64]state{}
-	rows, err := a.DB.Query(ctx, `SELECT customer_id, level, hold_until, top_ok_at IS NOT NULL, frozen_until > now(), suspect_at IS NOT NULL
-		FROM customer_levels WHERE customer_id % $1 = 0`, out.Every)
+	rows, err := a.DB.Query(ctx, `SELECT l.customer_id, l.level, l.hold_until, l.top_ok_at IS NOT NULL, l.frozen_until > now(), l.suspect_at IS NOT NULL,
+			c.phone, c.closed_at IS NULL
+		FROM customer_levels l JOIN customers c ON c.id = l.customer_id WHERE l.customer_id % $1 = 0`, out.Every)
 	if err != nil {
 		return nil, err
 	}
@@ -349,16 +382,48 @@ func (a *App) TryLevels(ctx context.Context, in levels.Rules) (*LevelTry, error)
 		var id int64
 		var s state
 		var frozen *bool
-		if err := rows.Scan(&id, &s.level, &s.hold, &s.topOK, &frozen, &s.sp); err != nil {
+		var phone string
+		var open bool
+		if err := rows.Scan(&id, &s.level, &s.hold, &s.topOK, &frozen, &s.sp, &phone, &open); err != nil {
 			rows.Close()
 			return nil, err
 		}
 		s.frozen = frozen != nil && *frozen
+		if open && !s.frozen && !s.sp {
+			s.cc = levelCostCountry(costCodes, phone)
+		}
+		if c := costs[s.cc]; c != nil {
+			c.MonthBy[min(max(s.level, 1), len(in.Levels))-1] += out.Every
+		}
 		states[id] = s
 	}
 	rows.Close()
 	if err := rows.Err(); err != nil {
 		return nil, err
+	}
+	// the upgrade coupons given before: a level's is given once (DJ35)
+	hadUp := map[int64]map[int]bool{}
+	if len(costs) > 0 {
+		rows, err := a.DB.Query(ctx, `SELECT customer_id, level FROM level_grants WHERE kind = 'up' AND customer_id % $1 = 0`, out.Every)
+		if err != nil {
+			return nil, err
+		}
+		for rows.Next() {
+			var id int64
+			var lv int
+			if err := rows.Scan(&id, &lv); err != nil {
+				rows.Close()
+				return nil, err
+			}
+			if hadUp[id] == nil {
+				hadUp[id] = map[int]bool{}
+			}
+			hadUp[id][lv] = true
+		}
+		rows.Close()
+		if err := rows.Err(); err != nil {
+			return nil, err
+		}
 	}
 	type moved struct {
 		LevelTryPerson
@@ -382,6 +447,16 @@ func (a *App) TryLevels(ctx context.Context, in levels.Rules) (*LevelTry, error)
 			out.Ups += out.Every
 			out.After[st.level-1] -= out.Every
 			out.After[to-1] += out.Every
+			if c := costs[st.cc]; c != nil {
+				c.MonthBy[st.level-1] -= out.Every
+				c.MonthBy[to-1] += out.Every
+				for lv := st.level + 1; lv <= to; lv++ {
+					if v := in.Coupons[st.cc].Up[lv-1].Value; v > 0 && !hadUp[id][lv] {
+						c.Up += out.Every
+						c.UpMax += v * int64(out.Every)
+					}
+				}
+			}
 		}
 		if wait {
 			out.TopWait += out.Every
@@ -456,6 +531,17 @@ func (a *App) TryLevels(ctx context.Context, in levels.Rules) (*LevelTry, error)
 	for i := range out.After {
 		out.After[i] = max(out.After[i], 0)
 	}
+	for cc, c := range costs {
+		for i, x := range in.Coupons[cc].Month {
+			n := max(c.MonthBy[i], 0)
+			if x.Value <= 0 {
+				n = 0
+			}
+			c.MonthBy[i], c.MonthMaxBy[i] = n, x.Value*int64(n)
+			c.Month, c.MonthMax = c.Month+n, c.MonthMax+x.Value*int64(n)
+		}
+	}
+	out.Coupons = sortedCosts(costs)
 	out.Ms = int(time.Since(start).Milliseconds())
 	return out, nil
 }
@@ -589,6 +675,8 @@ type LevelUser struct {
 	Waiting    bool             `json:"waiting"`
 	Changes    []LevelChangeRow `json:"changes"`
 	Records    []LevelRecord    `json:"records"`
+	// Coupons: the level coupons they were given (DJ35), newest first
+	Coupons []LevelGrantRow `json:"coupons"`
 }
 
 // levelRecordsMax: the lines of a record shown, the latest first.
@@ -601,7 +689,8 @@ func (a *App) LevelUserOf(ctx context.Context, id int64) (*LevelUser, error) {
 	if err != nil {
 		return nil, err
 	}
-	u := &LevelUser{CustomerID: id, Level: 1, Reach: 1, Suspect: []string{}, Changes: []LevelChangeRow{}, Records: []LevelRecord{}}
+	u := &LevelUser{CustomerID: id, Level: 1, Reach: 1, Suspect: []string{}, Changes: []LevelChangeRow{}, Records: []LevelRecord{},
+		Coupons: []LevelGrantRow{}}
 	err = a.DB.QueryRow(ctx, `SELECT c.nickname, c.phone, coalesce(p.handle, ''), c.created_at,
 			EXISTS (SELECT 1 FROM level_dirty d WHERE d.customer_id = c.id)
 		FROM customers c LEFT JOIN community_profiles p ON p.customer_id = c.id WHERE c.id = $1`, id).
@@ -659,6 +748,10 @@ func (a *App) LevelUserOf(ctx context.Context, id int64) (*LevelUser, error) {
 		var g LevelChangeRow
 		return g, row.Scan(&g.At, &g.From, &g.To, &g.Growth, &g.Reason, &g.By)
 	})
+	if err != nil {
+		return nil, err
+	}
+	u.Coupons, err = levelGrants(ctx, a.DB, id)
 	return u, err
 }
 
@@ -773,9 +866,20 @@ func (a *App) FreezeLevel(ctx context.Context, actor AdminActor, id int64, in Le
 	if until == nil {
 		action, in.Reason = "level.unfreeze", ""
 	}
-	return a.levelAct(ctx, actor, id, action, map[string]any{"days": in.Days, "reason": in.Reason}, levelRun,
+	detail := map[string]any{"days": in.Days, "reason": in.Reason}
+	return a.levelAct(ctx, actor, id, action, detail, levelRun,
 		func(tx pgx.Tx, _ levelRow, _ time.Time) error {
-			_, err := tx.Exec(ctx, `UPDATE customer_levels SET frozen_until = $2, frozen_reason = $3 WHERE customer_id = $1`, id, until, in.Reason)
+			if _, err := tx.Exec(ctx, `UPDATE customer_levels SET frozen_until = $2, frozen_reason = $3 WHERE customer_id = $1`, id, until, in.Reason); err != nil {
+				return err
+			}
+			if until == nil {
+				return nil
+			}
+			// frozen: the level coupons not used yet are taken back (DJ33)
+			n, err := voidLevelCoupons(ctx, tx, id)
+			if n > 0 {
+				detail["coupons_void"] = n
+			}
 			return err
 		})
 }

@@ -82,6 +82,9 @@ func levelRules(ctx context.Context, q Querier) (levels.Rules, int, error) {
 	if err := json.Unmarshal(raw, &r); err != nil {
 		return levels.Default(), ver, nil
 	}
+	if r.Coupons == nil {
+		r.Coupons = map[string]levels.Coupons{}
+	}
 	return r, ver, nil
 }
 
@@ -538,6 +541,8 @@ type levelDone struct {
 	From, To int
 	Growth   int
 	Warned   bool
+	// Coupons: upgrade coupons given with the levels gone up (DJ35)
+	Coupons int
 }
 
 // recalcLevel works a customer's 成长值 and level out at now from their
@@ -645,6 +650,13 @@ func recalcLevel(ctx context.Context, tx pgx.Tx, r levels.Rules, ver int, id int
 	if err := tellLevelMoved(ctx, tx, r, id, done, reason, st, reach, now); err != nil {
 		return done, err
 	}
+	// the upgrade coupons of the levels gone up through (DJ35), after the
+	// message that says so
+	if to > row.level {
+		if done.Coupons, err = giveLevelUps(ctx, tx, r, id, row.level, to, now); err != nil {
+			return done, err
+		}
+	}
 	return done, tellLevelMinus(ctx, tx, r, id, now)
 }
 
@@ -676,6 +688,8 @@ type LevelRunResult struct {
 	Ups    int `json:"ups"`
 	Downs  int `json:"downs"`
 	Warned int `json:"warned"`
+	// Coupons: level coupons given, those of going up and the month's (DJ35)
+	Coupons int `json:"coupons"`
 	// Left: still to work out (a run stops after a while and goes on at
 	// the worker's next turn)
 	Left int `json:"left"`
@@ -687,8 +701,9 @@ const levelRunFor = 30 * time.Second
 
 // LevelDaily is the worker's task (level_daily): once a day, at the
 // rules' hour in Manila, everyone something changed for is worked out
-// (DJ30); after the run of the 1st of a month, the review (DJ31). A turn
-// that could not finish goes on at the next.
+// (DJ30); after the run of the 1st of a month, the review (DJ31); after the
+// month's first run, the month's coupons (DJ35). A turn that could not
+// finish goes on at the next.
 func (a *App) LevelDaily(ctx context.Context) (int, error) {
 	res, err := a.LevelDailyAt(ctx, time.Now())
 	return res.People, err
@@ -727,9 +742,9 @@ func (a *App) LevelDailyAt(ctx context.Context, clock time.Time) (LevelRunResult
 	}
 	if finished == nil {
 		res, err = a.runLevels(ctx, r, ver, run, time.Now().Add(levelRunFor))
-		if _, e := a.DB.Exec(ctx, `UPDATE level_runs SET people = people + $2, ups = ups + $3,
+		if _, e := a.DB.Exec(ctx, `UPDATE level_runs SET people = people + $2, ups = ups + $3, coupons = coupons + $5,
 			finished_at = CASE WHEN $4 THEN now() ELSE NULL END WHERE id = $1 AND finished_at IS NULL`,
-			runID, res.People, res.Ups, err == nil && res.Left == 0); e != nil && err == nil {
+			runID, res.People, res.Ups, err == nil && res.Left == 0, res.Coupons); e != nil && err == nil {
 			err = e
 		}
 		if err != nil || res.Left > 0 {
@@ -737,11 +752,16 @@ func (a *App) LevelDailyAt(ctx context.Context, clock time.Time) (LevelRunResult
 		}
 	}
 	// the review follows the run of the 1st
-	if run.In(levels.Manila).Day() != 1 || r.Window != "rolling" {
-		return res, nil
+	if run.In(levels.Manila).Day() == 1 && r.Window == "rolling" {
+		rev, err := a.reviewLevels(ctx, r, ver, run, time.Now().Add(levelRunFor))
+		res.People, res.Downs, res.Warned, res.Left = res.People+rev.People, rev.Downs, rev.Warned, rev.Left
+		if err != nil || rev.Left > 0 {
+			return res, err
+		}
 	}
-	rev, err := a.reviewLevels(ctx, r, ver, run, time.Now().Add(levelRunFor))
-	res.People, res.Downs, res.Warned, res.Left = res.People+rev.People, rev.Downs, rev.Warned, rev.Left
+	// the month's coupons follow, for the levels as the review left them
+	given, left, err := a.monthLevelCoupons(ctx, r, run, time.Now().Add(levelRunFor))
+	res.Coupons, res.Left = res.Coupons+given, left
 	return res, err
 }
 
@@ -790,6 +810,7 @@ func (a *App) runLevels(ctx context.Context, r levels.Rules, ver int, run, stop 
 			done, err := recalcLevel(ctx, tx, r, ver, id, run, levelRun, 0)
 			if err == nil && done.To > done.From {
 				res.Ups++
+				res.Coupons += done.Coupons
 			}
 			return err
 		})

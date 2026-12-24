@@ -1120,6 +1120,38 @@ func TestPricingCheckSamples(t *testing.T) {
 		{"KF-S8 报表样例的自取单：茶 69.00 × 2", Input{
 			Lines: []Line{{Key: "tea", Amount: 13800}}},
 			want{total: 13800, disc: []int64{0}, svcs: []int64{0}, taxs: []int64{0}}},
+		// docs/USER_LEVEL_DESIGN.md §8.2 (DJ35): a level coupon is a platform coupon that may ask for a
+		// minimum spend. The minimum is judged once, at checkout; in the engine the coupon is the
+		// platform's amount after tax, as S3's. DJ-S5: "满 200 减 20" on chicken 169.00 + tea 69.00,
+		// pickup, tax on top: service 238.00 × 5% = 11.90; tax (238.00 + 10.00 + 11.90) × 12% =
+		// 31.188 → 31.19; 291.09 − 20.00 = 271.09. The tax is shared by the largest remainder over
+		// chicken 177.45, tea 72.45 (each with its service) and the packaging 10.00: 21.295 / 8.694 /
+		// 1.200 → 21.29 + 8.69 + 1.20 = 31.18, the cent left to the chicken (.5 is the largest): 21.30.
+		{"DJ-S5 等级券 满200减20：鸡 + 茶 238.00 自取", Input{Lines: []Line{{Key: "chicken", Amount: 16900}, {Key: "tea", Amount: 6900}}, Fees: pickup,
+			Adjustments: []Adjustment{{Kind: "platform_free", FundedBy: "platform", Stage: StagePlatform, Amount: 2000}}},
+			want{svc: 1190, tax: 3119, platform: 2000, total: 27109, disc: []int64{0, 0}, svcs: []int64{845, 345}, taxs: []int64{2130, 869}}},
+		// The tea refunded: the order without it is chicken 169.00, service 8.45, tax (169.00 + 10.00 +
+		// 8.45) × 12% = 22.494 → 22.49; 209.94 − 20.00 = 189.94: the refund is 271.09 − 189.94 = 81.15.
+		{"DJ-S5 退掉茶以后的单", Input{Lines: []Line{{Key: "chicken", Amount: 16900}}, Fees: pickup,
+			Adjustments: []Adjustment{{Kind: "platform_free", FundedBy: "platform", Stage: StagePlatform, Amount: 2000}}},
+			want{svc: 845, tax: 2249, platform: 2000, total: 18994, disc: []int64{0}, svcs: []int64{845}, taxs: []int64{2129}}},
+		// DJ-S6: "满 400 减 50" on 2 chicken 338.00 + tea 69.00 + water 30.00 = 437.00: service 21.85; tax
+		// (437.00 + 10.00 + 21.85) × 12% = 56.262 → 56.26; 525.11 − 50.00 = 475.11.
+		{"DJ-S6 等级券 满400减50：437.00 自取", Input{Lines: []Line{{Key: "chicken", Amount: 33800}, {Key: "tea", Amount: 6900}, {Key: "water", Amount: 3000}},
+			Fees:        pickup,
+			Adjustments: []Adjustment{{Kind: "platform_free", FundedBy: "platform", Stage: StagePlatform, Amount: 5000}}},
+			want{svc: 2185, tax: 5626, platform: 5000, total: 47511, disc: []int64{0, 0, 0}, svcs: []int64{1690, 345, 150},
+				taxs: []int64{4259, 869, 378}}},
+		// The chicken returned (the customer's change of mind): tea + water 99.00, service 4.95, tax
+		// (99.00 + 10.00 + 4.95) × 12% = 13.674 → 13.67; 127.62 − 50.00 = 77.62. The coupon stays whole.
+		{"DJ-S6 顾客原因退掉鸡：不到门槛，券照旧", Input{Lines: []Line{{Key: "tea", Amount: 6900}, {Key: "water", Amount: 3000}}, Fees: pickup,
+			Adjustments: []Adjustment{{Kind: "platform_free", FundedBy: "platform", Stage: StagePlatform, Amount: 5000}}},
+			want{svc: 495, tax: 1367, platform: 5000, total: 7762, disc: []int64{0, 0}, svcs: []int64{345, 150}, taxs: []int64{869, 378}}},
+		// The tea too: water 30.00, service 1.50, tax (30.00 + 10.00 + 1.50) × 12% = 4.98; 46.48 is less
+		// than the coupon, which takes 46.48 and no more: nothing to pay.
+		{"DJ-S6 再退掉茶：券封顶到还剩的应付", Input{Lines: []Line{{Key: "water", Amount: 3000}}, Fees: pickup,
+			Adjustments: []Adjustment{{Kind: "platform_free", FundedBy: "platform", Stage: StagePlatform, Amount: 5000}}},
+			want{svc: 150, tax: 498, platform: 4648, total: 0, disc: []int64{0}, svcs: []int64{150}, taxs: []int64{378}}},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {

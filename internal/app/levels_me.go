@@ -77,6 +77,12 @@ type MyLevel struct {
 	// Ways: the kinds of things that make them grow now (levels.Classes);
 	// never what each is worth
 	Ways []string `json:"ways"`
+	// Gift: the upgrade coupon that came with the level to cheer (DJ35);
+	// Month: the coupon their level gets each month in their country, nil
+	// for none or while frozen (not asked for in brief). Both in Currency.
+	Gift     *LevelCouponView `json:"gift"`
+	Month    *LevelCouponView `json:"month"`
+	Currency string           `json:"currency,omitempty"`
 }
 
 // MyLevelOf answers a customer's level page. brief leaves out what takes
@@ -117,6 +123,25 @@ func (a *App) MyLevelAt(ctx context.Context, customerID int64, brief bool, now t
 	out.Frozen = out.Frozen || out.FrozenUntil != nil
 	if lv > cheered {
 		out.Cheer = lv
+		var g LevelCouponView
+		err := a.DB.QueryRow(ctx, `SELECT c.value, c.threshold, c.currency FROM level_grants g JOIN customer_coupons c ON c.id = g.coupon_id
+			WHERE g.customer_id = $1 AND g.kind = 'up' AND g.level = $2`, customerID, lv).Scan(&g.Value, &g.Min, &out.Currency)
+		if err == nil {
+			out.Gift = &g
+		} else if !isNoRows(err) {
+			return nil, err
+		}
+	}
+	if !brief && !out.Frozen {
+		cp, cur, ok, err := levelCouponLook(ctx, a.DB, r, customerID)
+		if err != nil {
+			return nil, err
+		}
+		if ok {
+			if out.Month = levelCouponView(cp.Month, lv); out.Month != nil {
+				out.Currency = cur
+			}
+		}
 	}
 	if lv < n {
 		l := r.Levels[lv]
@@ -165,6 +190,9 @@ type LevelStep struct {
 	Reviews int          `json:"reviews"`
 	Confirm bool         `json:"confirm"`
 	Perks   levels.Perks `json:"perks"`
+	// Up, Month: the level's coupons in the reader's country, nil for none (DJ35)
+	Up    *LevelCouponView `json:"up"`
+	Month *LevelCouponView `json:"month"`
 }
 
 // LevelLadder is every level, for "全部权益" and "等级说明".
@@ -179,10 +207,15 @@ type LevelLadder struct {
 	Notice   bool `json:"notice"`
 	// Ways: the kinds of things that make a customer grow now
 	Ways []string `json:"ways"`
+	// Currency: the money of the level coupons of the reader's country, ""
+	// where it has none; CouponDays: how long an upgrade coupon lasts
+	Currency   string `json:"currency"`
+	CouponDays int    `json:"coupon_days"`
 }
 
-// LevelLadderOf answers the ladder; nothing of it when the levels are not shown.
-func (a *App) LevelLadderOf(ctx context.Context) (*LevelLadder, error) {
+// LevelLadderOf answers the ladder as a customer reads it, with the level
+// coupons of their country; nothing of it when the levels are not shown.
+func (a *App) LevelLadderOf(ctx context.Context, customerID int64) (*LevelLadder, error) {
 	r, _, err := levelRules(ctx, a.DB)
 	if err != nil {
 		return nil, err
@@ -193,8 +226,19 @@ func (a *App) LevelLadderOf(ctx context.Context) (*LevelLadder, error) {
 	}
 	out.Ways = r.Ways()
 	out.Window, out.Hour, out.MaxDown, out.HoldDays, out.Notice = r.Window, r.Hour, r.MaxDown, r.HoldDays, r.Notice
+	cp, cur, ok, err := levelCouponLook(ctx, a.DB, r, customerID)
+	if err != nil {
+		return nil, err
+	}
+	if ok {
+		out.Currency, out.CouponDays = cur, cp.Days
+	}
 	for i, l := range r.Levels {
-		out.Steps = append(out.Steps, LevelStep{Level: i + 1, Color: l.Color, Min: l.Min, Orders: l.Orders, Reviews: l.Reviews, Confirm: l.Confirm, Perks: l.Perks})
+		st := LevelStep{Level: i + 1, Color: l.Color, Min: l.Min, Orders: l.Orders, Reviews: l.Reviews, Confirm: l.Confirm, Perks: l.Perks}
+		if ok {
+			st.Up, st.Month = levelCouponView(cp.Up, i+1), levelCouponView(cp.Month, i+1)
+		}
+		out.Steps = append(out.Steps, st)
 	}
 	return out, nil
 }

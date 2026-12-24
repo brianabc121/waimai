@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -680,13 +681,17 @@ func (a *App) SavePlatformBatch(ctx context.Context, actor AdminActor, id int64,
 				return err
 			}
 		} else {
-			var status string
-			err := tx.QueryRow(ctx, `SELECT status FROM coupon_batches WHERE id=$1 AND issuer='platform'
-				FOR UPDATE`, id).Scan(&status)
+			var status, source string
+			err := tx.QueryRow(ctx, `SELECT status, source FROM coupon_batches WHERE id=$1 AND issuer='platform'
+				FOR UPDATE`, id).Scan(&status, &source)
 			if isNoRows(err) {
 				return ErrNotFound
 			} else if err != nil {
 				return err
+			}
+			// a level coupon's batch follows the levels' rules (DJ35)
+			if slices.Contains(levelCouponSources, source) {
+				return errLevelBatch
 			}
 			if status == "ended" {
 				return ErrInvalidState("an ended batch cannot be edited")
@@ -713,6 +718,15 @@ func (a *App) SavePlatformBatch(ctx context.Context, actor AdminActor, id int64,
 
 func (a *App) SetPlatformBatchStatus(ctx context.Context, actor AdminActor, id int64, to string) error {
 	return a.inTx(ctx, func(tx pgx.Tx) error {
+		// a level coupon's batch runs or pauses with its country's switch
+		// in the levels' rules (DJ35)
+		var level bool
+		if err := tx.QueryRow(ctx, `SELECT `+levelCouponSQL+` FROM coupon_batches WHERE id=$1 AND issuer='platform'`, id).Scan(&level); err != nil && !isNoRows(err) {
+			return err
+		}
+		if level {
+			return errLevelBatch
+		}
 		from, err := setBatchStatus(ctx, tx, `issuer='platform'`, id, to)
 		if err != nil || from == to {
 			return err
