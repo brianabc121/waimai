@@ -941,8 +941,9 @@ func (a *App) CloseTable(ctx context.Context, sessionID int64, in CloseInput, ac
 				return err
 			}
 		}
-		// completed: the platform's fee is booked (FW6), last
-		if err := chargeOrderFee(ctx, tx, o.ID); err != nil {
+		// completed: the platform's coupon goes into the merchant's balance
+		// (W70) and the platform's fee is booked (FW6), last
+		if err := booksOnCompletion(ctx, tx, o.ID); err != nil {
 			return err
 		}
 		return notify(ctx, tx, Event{BranchID: s.BranchID, OrderID: o.ID})

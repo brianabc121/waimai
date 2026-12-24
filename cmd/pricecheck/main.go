@@ -60,9 +60,9 @@ func main() {
 			log.Fatalf("settlement audit: %v", err)
 		}
 		for _, r := range rows {
-			state := "还没入商家余额"
+			state := "月结单只是汇总，商家余额按订单记，不受影响"
 			if r.Booked {
-				state = "已入商家余额，要手动更正"
+				state = "这张以前整张入了商家余额，要手动更正"
 			}
 			diff, word := r.Amount-r.Right, "多算"
 			if diff < 0 {

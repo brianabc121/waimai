@@ -117,15 +117,17 @@ func TestBills(t *testing.T) {
 	other := newStore(t, false)
 	_, err = a.SettlementOrders(ctx, other.branchID, st.ID, nil)
 	wantCode(t, err, "NOT_FOUND")
-	// the statement is in the merchant's balance; the platform's transfer is
-	// taken out of there, once per key
-	if st.BookedAt == nil {
-		t.Fatalf("the statement is not in the merchant's balance: %+v", st)
+	// the statement is the month's summary and books nothing: the coupons
+	// are in the merchant's balance order by order (the two completed by
+	// hand above were put there by the worker's round, 1000 + 500); the
+	// platform's transfer is taken out of there, once per key
+	if st.BookedAt != nil {
+		t.Fatalf("the statement went into the merchant's balance whole: %+v", st)
 	}
 	var mid int64
 	noErr(t, a.DB.QueryRow(ctx, `SELECT merchant_id FROM branches WHERE id=$1`, s.branchID).Scan(&mid))
 	pay := func(day, ref, key string) (*app.MerchantWithdrawal, error) {
-		return a.WithdrawMerchantBalance(ctx, admin, mid, app.MBWithdrawInput{Currency: "PHP", Kind: app.MBPayout, Amount: 500,
+		return a.WithdrawMerchantBalance(ctx, admin, mid, app.MBWithdrawInput{Currency: "PHP", Kind: app.MBPayout, Amount: 1500,
 			PaidOn: day, TransferRef: ref}, key)
 	}
 	_, err = pay("2026-12-05", "", uniq("paid"))
@@ -147,8 +149,8 @@ func TestBills(t *testing.T) {
 	wantCode(t, err, "MB_SHORT")
 	sum, err = a.BillSummary(ctx, s.branchID, nil, today, today)
 	noErr(t, err)
-	if len(sum.Settlements) != 1 || sum.Settlements[0].BookedAt == nil || len(sum.Balances) != 1 || sum.Balances[0].Balance != 0 ||
-		sum.Balances[0].CouponIn != 500 || sum.Balances[0].PaidOut != 500 || len(sum.Withdrawals) != 1 ||
+	if len(sum.Settlements) != 1 || sum.Settlements[0].BookedAt != nil || len(sum.Balances) != 1 || sum.Balances[0].Balance != 0 ||
+		sum.Balances[0].CouponIn != 1500 || sum.Balances[0].PaidOut != 1500 || len(sum.Withdrawals) != 1 ||
 		*sum.Withdrawals[0].PaidOn != "2026-12-05" || sum.Withdrawals[0].TransferRef != "BDO-123" {
 		t.Fatalf("store sees: %+v, %+v, %+v", sum.Settlements, sum.Balances, sum.Withdrawals)
 	}

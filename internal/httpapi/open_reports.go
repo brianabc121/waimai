@@ -243,8 +243,9 @@ func openBillSummaryOf(sum *app.BillSummary) any {
 	}
 	list := make([]gin.H, len(sum.Settlements))
 	for i, x := range sum.Settlements {
-		list[i] = gin.H{"id": sid(x.ID), "month": x.Month, "currency": x.Currency, "orders": x.Orders, "amount": x.Amount,
-			"booked": x.BookedAt != nil}
+		// a statement is the month's summary: its orders' amounts went into
+		// the merchant's balance (balances) as each was completed
+		list[i] = gin.H{"id": sid(x.ID), "month": x.Month, "currency": x.Currency, "orders": x.Orders, "amount": x.Amount}
 	}
 	v["settlements"] = list
 	bals := make([]gin.H, len(sum.Balances))

@@ -1,15 +1,12 @@
 // Bills (docs/COUPON_DESIGN.md §8, §9): an order paid partly by a platform
 // coupon shows on the store's bill with each discount, the summary sums each
 // kind, the bill downloads as Excel, and the platform sees the store's line.
-// The coupon statements go into the merchant's balance, which is kept apart
-// from the platform service fees (docs/PLATFORM_FEE_DESIGN.md §13.6): when the
-// merchant has one, an administrator moves some of it to the merchant's fees
-// with a note on each side, takes that back, and records a transfer.
+// The platform's coupon on an order goes into the merchant's balance the
+// moment the order is completed (docs/PLATFORM_FEE_DESIGN.md §13.7), and the
+// balance is kept apart from the platform service fees (§13.6): an
+// administrator moves some of it to the merchant's fees with a note on each
+// side, takes that back, and records a transfer.
 // Usage: BASE_URL=http://localhost:8080 node e2e/bills.cjs   (needs seed data and OTP_DEV_ECHO=true)
-// A balance needs a statement, which is written on the 1st for last month's
-// orders. To have one on new demo data, before the server starts:
-//   psql "$DATABASE_URL" -c "INSERT INTO platform_settlements (branch_id, month, currency, orders, amount)
-//     SELECT id, (date_trunc('month', now() AT TIME ZONE timezone) - interval '1 month')::date, currency, 3, 60000 FROM branches WHERE slug = 'makati'"
 const { chromium } = require('playwright')
 const { customerLogin } = require('./lib.cjs')
 const { mkdirSync } = require('node:fs')
@@ -52,6 +49,11 @@ try {
   const admin = await open({ width: 1366, height: 900 })
   const adminApi = await signIn(admin, 'admin')
   const store = await ownerApi('GET', '/stores/makati')
+  const mid = (await ownerApi('GET', `/merchant/branches/${store.branch.id}/fees`)).merchant_id
+  const none = { balance: 0, coupon_in: 0, paid_out: 0, to_fee: 0, fee_due: 0 }
+  const board = async () => (await adminApi('GET', `/admin/merchant-balances?merchant=${mid}`)).balances.find(b => b.currency === 'PHP') ?? none
+  const owed = async () => ((await ownerApi('GET', `/merchant/branches/${store.branch.id}/fees`)).books.find(b => b.currency === 'PHP') ?? { due: 0 }).due
+  const before = await board(), owedBefore = await owed()
 
   // a platform coupon for a new customer, who orders with it
   const { id: batch } = await adminApi('POST', '/admin/coupons', { name: '账单测试券', value: 1000, valid_days: 7, source: 'manual', country_code: 'PH' })
@@ -78,21 +80,26 @@ try {
   o = await ownerApi('POST', `/kitchen/orders/${o.id}/pack`, { bags: 1, manifest_version: o.manifest_version })
   await ownerApi('POST', `/merchant/orders/${o.id}/handoff`, { expected_version: 0 })
   step(`order ${no} used a ₱10 platform coupon and was picked up`)
+  // its ₱10 is in the merchant's balance already, and took nothing off the fees
+  const b0 = await board()
+  expect([b0.balance - before.balance, b0.coupon_in - before.coupon_in].join(), '1000,1000', 'the coupon is in the balance as the order is picked up')
+  expect(await owed() >= owedBefore, true, 'the coupon took something off the fees')
+  step('the ₱10 is in the merchant\'s balance the moment the order is picked up; the fees owed did not go down')
 
   // ---- the store's bill ----
   await owner.goto(BASE + '/merchant/bills')
   await owner.waitForSelector(tid('bill-table'))
   await owner.selectOption(tid('bill-filter'), 'platform_free')
-  const row = owner.locator(`${tid('bill-row')}:has-text("${no}")`)
+  const row = owner.locator(`${tid('bill-row')}[data-order="${o.id}"]`)
   await row.waitFor()
   expect((await row.innerText()).includes('+₱10'), true, 'platform coupon column')
   await row.click()
   await owner.waitForSelector(tid('bill-detail'))
   const detail = await text(owner, tid('bill-detail'))
-  expect(detail.includes('平台无门槛券') && detail.includes('平台发放'), true, 'detail: ' + detail)
+  expect(detail.includes('平台券') && detail.includes('平台发放') && detail.includes('−₱10'), true, 'detail: ' + detail)
   await owner.selectOption(tid('bill-filter'), '')
-  await owner.waitForSelector(`${tid('bill-row')}:has-text("${no}")`)
-  await owner.locator(`${tid('bill-row')}:has-text("${no}")`).click()
+  await row.waitFor()
+  await row.click()
   await owner.waitForSelector(tid('bill-sum'))
   await shot(owner, 'c12-bill-orders')
   const href = await owner.getAttribute(tid('bill-export'), 'href')
@@ -105,7 +112,11 @@ try {
   const plat = await text(owner, `${tid('bill-kinds')} [data-kind=platform_free]`)
   expect(/平台\s*\d+\s*₱/.test(plat), true, 'platform coupon row: ' + plat)
   await shot(owner, 'c13-bill-summary')
-  step('the summary sums each kind of discount and who pays for it')
+  const mine0 = owner.locator(`${tid('bill-balance')}[data-currency=PHP]`)
+  await mine0.waitFor()
+  const shown = await text(owner, `${tid('bill-balance')}[data-currency=PHP] ${tid('bill-balance-now')}`)
+  expect(Math.round(Number(shown.replace(/[^0-9.]/g, '')) * 100), b0.balance, 'the balance on the store\'s bill: ' + shown)
+  step('the summary sums each kind of discount and who pays for it, and shows the merchant\'s balance')
 
   // ---- the platform ----
   await admin.goto(BASE + '/admin/bills')
@@ -119,21 +130,16 @@ try {
 
   // ---- the merchant's balance and its platform fees: two books ----
   const day = new Date().toISOString().slice(0, 10)
-  const mid = (await ownerApi('GET', `/merchant/branches/${store.branch.id}/fees`)).merchant_id
-  const board = async () => (await adminApi('GET', `/admin/merchant-balances?merchant=${mid}`)).balances.find(b => b.currency === 'PHP')
-  const b0 = await board()
-  if (!b0 || !(b0.balance >= 200)) step('no statement has gone into this merchant\'s balance yet: nothing to take out of it (see Usage)')
-  else {
+  {
     const mine = admin.locator(`${tid('amb-balance')}[data-merchant="${mid}"][data-currency=PHP]`)
-    // the order above owes its fee, and the balance did nothing about it
-    expect(b0.fee_due > 0, true, 'the merchant owes fees while it has a balance: ' + JSON.stringify(b0))
     // moved by hand, with a note on each side
     await mine.locator(tid('amb-fee')).click()
     await admin.waitForSelector(`${tid('amb-form')}[data-kind=fee]`)
     expect(await admin.inputValue(tid('amb-note')), '用于充值商家服务费', 'the note on the balance\'s line')
     expect(await admin.inputValue(tid('amb-fee-note')), '商家余额充值', 'the note on the fee book\'s line')
-    const moved = Math.min(b0.balance, b0.fee_due)
-    expect(Math.round(Number(await admin.inputValue(tid('amb-amount'))) * 100), moved, 'the amount starts at what is owed')
+    // the form starts at what is owed, or at the whole balance when nothing is
+    const moved = b0.fee_due > 0 ? Math.min(b0.balance, b0.fee_due) : b0.balance
+    expect(Math.round(Number(await admin.inputValue(tid('amb-amount'))) * 100), moved, 'the amount the form starts at')
     await shot(admin, 'c16-admin-balance-to-fee')
     await admin.click(tid('amb-save'))
     await admin.waitForSelector(tid('amb-form'), { state: 'detached' })

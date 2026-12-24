@@ -7,12 +7,61 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
+// subsidyWantSQL: order o is one whose platform coupons are in its
+// merchant's balance by the order's own journal (W70): completed, not a
+// delivery platform's, with something from the platform, and not of a month
+// whose statement went in whole before (00401).
+// (COALESCE: an order of goods has no service_status, and "not delivered OR
+// NULL" is NULL.)
+const subsidyWantSQL = `COALESCE(o.platform_subsidy > 0 AND o.order_type <> 'platform' AND ` + orderDoneSQL + ` AND o.subsidy_statement_id IS NULL, false)`
+
+// subsidyJournalSQL: what the order's own mb_coupon journal put into its
+// merchant's balance, and how many such journals there are.
+const subsidyJournalSQL = `(SELECT count(DISTINCT j.id) AS n,
+		COALESCE(sum(g.amount) FILTER (WHERE w.kind = 'mb_balance' AND w.merchant_id = b.merchant_id AND w.currency = o.currency), 0) AS posted
+	FROM wallet_journals j JOIN wallet_postings g ON g.journal_id = j.id JOIN wallet_accounts w ON w.id = g.account_id
+	WHERE j.kind = 'mb_coupon' AND j.idem_key = 'mb_coupon:o' || o.id AND j.order_id = o.id)`
+
+// checkOrderSubsidy checks one order against its merchant's balance (W70):
+// what the platform's coupons took off a completed order is in the balance
+// once, by the order's own journal, at that amount; nothing of an order not
+// completed, of a delivery platform's, or of one whose month's statement
+// went in whole before.
+func checkOrderSubsidy(ctx context.Context, q Querier, orderID int64) ([]string, error) {
+	var subsidy, n, posted int64
+	var booked *int64
+	var want bool
+	err := q.QueryRow(ctx, `SELECT o.platform_subsidy, o.subsidy_booked, `+subsidyWantSQL+`, x.n, x.posted
+		FROM orders o JOIN branches b ON b.id = o.branch_id CROSS JOIN LATERAL `+subsidyJournalSQL+` x WHERE o.id = $1`, orderID).
+		Scan(&subsidy, &booked, &want, &n, &posted)
+	if isNoRows(err) {
+		return nil, nil
+	} else if err != nil {
+		return nil, err
+	}
+	var is int64
+	if booked != nil {
+		is = *booked
+	}
+	var should int64
+	if want {
+		should = subsidy
+	}
+	if is == should && posted == should && n == min(should, 1) {
+		return nil, nil
+	}
+	return []string{fmt.Sprintf("W70 the platform's coupons took %d off the order (in the merchant's balance as it is completed: %v): the order says %d is there, %d mb_coupon of %d",
+		subsidy, want, is, n, posted)}, nil
+}
+
 // checkMerchantBalances checks the merchants' balances with the platform
-// (docs/BALANCE_CHECK.md W66, W70, W71): each book adds up and is what its
-// coupon statements brought in less what was taken out; every statement is
-// booked once, whole; every withdrawal is booked once, as it says, and a
-// revoked one taken back once; and nothing moved between a balance and the
-// fees but what an administrator moved, the same amount in both books.
+// (docs/BALANCE_CHECK.md W66, W70, W71): each book adds up and is what the
+// platform's coupons on its completed orders brought in less what was taken
+// out; every such order is booked once, at its amount (and a statement from
+// before, which went in whole, once); every withdrawal is booked once, as it
+// says, and a revoked one taken back once; and nothing moved between a
+// balance and the fees but what an administrator moved, the same amount in
+// both books.
 func checkMerchantBalances(ctx context.Context, q Querier) ([]string, error) {
 	var bad []string
 	fail := func(f string, v ...any) { bad = append(bad, fmt.Sprintf(f, v...)) }
@@ -32,15 +81,75 @@ func checkMerchantBalances(ctx context.Context, q Querier) ([]string, error) {
 		if err := r.Scan(&m, &cur, &bal, &in, &paid, &fee); err != nil {
 			return err
 		}
-		fail("W70 merchant %d's balance (%s): holds %d, coupon statements brought in %d, transferred %d, moved to the fees %d", m, cur, bal,
+		fail("W70 merchant %d's balance (%s): holds %d, the platform's coupons brought in %d, transferred %d, moved to the fees %d", m, cur, bal,
 			-in, paid, fee)
 		return nil
 	})
 	if err != nil {
 		return nil, err
 	}
-	// W70 a booked statement is in its merchant's balance once, whole; one
-	// not booked yet not at all
+	// W70 what the coupons brought into a balance is what its orders say is
+	// there, and the statements that went in whole before (00401)
+	err = rowsEach(ctx, q, `SELECT COALESCE(a.merchant_id, o.merchant_id), COALESCE(a.currency, o.currency), COALESCE(a.brought, 0),
+			COALESCE(o.orders, 0), COALESCE(o.statements, 0)
+		FROM (SELECT w.merchant_id, w.currency, -sum(w.balance) AS brought FROM wallet_accounts w WHERE w.kind = 'mb_coupon' GROUP BY 1, 2) a
+		FULL JOIN (SELECT u.merchant_id, u.currency, sum(u.orders) AS orders, sum(u.statements) AS statements
+			FROM (SELECT b.merchant_id, o.currency, sum(o.subsidy_booked) AS orders, 0::bigint AS statements
+					FROM orders o JOIN branches b ON b.id = o.branch_id WHERE o.subsidy_booked IS NOT NULL GROUP BY 1, 2
+				UNION ALL SELECT b.merchant_id, s.currency, 0, sum(s.amount)
+					FROM platform_settlements s JOIN branches b ON b.id = s.branch_id WHERE s.booked_at IS NOT NULL GROUP BY 1, 2) u
+			GROUP BY 1, 2) o ON o.merchant_id = a.merchant_id AND o.currency = a.currency
+		WHERE COALESCE(a.brought, 0) <> COALESCE(o.orders, 0) + COALESCE(o.statements, 0) ORDER BY 1, 2`, nil, func(r pgx.Rows) error {
+		var m, brought, orders, statements int64
+		var cur string
+		if err := r.Scan(&m, &cur, &brought, &orders, &statements); err != nil {
+			return err
+		}
+		fail("W70 merchant %d's balance (%s): the platform's coupons brought in %d; its orders say %d, the statements booked whole before %d",
+			m, cur, brought, orders, statements)
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	// W70 every completed order's coupons are in the balance once, at
+	// their amount, and no other order's (the ones that are not are looked
+	// at one by one). The orders from before the coupons went in order by
+	// order are booked by the worker's round just before this check
+	// (bookMerchantBalances).
+	var orders []int64
+	if err := pgxCollectInt64(ctx, q, &orders, `SELECT o.id FROM orders o JOIN branches b ON b.id = o.branch_id
+		CROSS JOIN LATERAL `+subsidyJournalSQL+` x
+		WHERE (o.platform_subsidy > 0 OR o.subsidy_booked IS NOT NULL)
+			AND (COALESCE(o.subsidy_booked, 0) <> CASE WHEN `+subsidyWantSQL+` THEN o.platform_subsidy ELSE 0 END
+				OR x.posted <> COALESCE(o.subsidy_booked, 0) OR x.n <> CASE WHEN o.subsidy_booked IS NULL THEN 0 ELSE 1 END)
+		ORDER BY 1`); err != nil {
+		return nil, err
+	}
+	for _, id := range orders {
+		more, err := checkOrderSubsidy(ctx, q, id)
+		if err != nil {
+			return nil, err
+		}
+		for _, p := range more {
+			fail("order %d: %s", id, p)
+		}
+	}
+	// ... an order marked as of a statement booked whole is of one that was
+	err = rowsEach(ctx, q, `SELECT o.id, o.subsidy_statement_id FROM orders o JOIN platform_settlements s ON s.id = o.subsidy_statement_id
+		WHERE s.booked_at IS NULL OR s.branch_id <> o.branch_id OR s.currency <> o.currency ORDER BY 1`, nil, func(r pgx.Rows) error {
+		var id, st int64
+		if err := r.Scan(&id, &st); err != nil {
+			return err
+		}
+		fail("W70 order %d is marked as of coupon statement %d, which did not go into the balance whole or is not its store's", id, st)
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	// W70 a statement that went in whole before is in its merchant's
+	// balance once, at its amount; every other statement not at all
 	err = rowsEach(ctx, q, `SELECT s.id, s.amount, s.booked_at IS NOT NULL, x.n, x.posted
 		FROM platform_settlements s JOIN branches b ON b.id = s.branch_id CROSS JOIN LATERAL (SELECT count(DISTINCT j.id) AS n,
 				COALESCE(sum(g.amount) FILTER (WHERE w.kind = 'mb_balance' AND w.merchant_id = b.merchant_id AND w.currency = s.currency), 0)
@@ -119,6 +228,7 @@ func checkMerchantBalances(ctx context.Context, q Querier) ([]string, error) {
 				AND d.kind = CASE WHEN j.kind IN ('mb_payout', 'mb_payout_revoke') THEN 'payout' ELSE 'fee' END)
 		UNION ALL SELECT j.id, j.kind, j.idem_key FROM wallet_journals j WHERE j.kind = 'mb_coupon'
 			AND NOT EXISTS (SELECT 1 FROM platform_settlements s WHERE j.idem_key = 'mb_coupon:' || s.id)
+			AND NOT EXISTS (SELECT 1 FROM orders o WHERE o.id = j.order_id AND j.idem_key = 'mb_coupon:o' || o.id)
 		ORDER BY 1`, nil, func(r pgx.Rows) error {
 		var id int64
 		var kind, key string
@@ -126,7 +236,7 @@ func checkMerchantBalances(ctx context.Context, q Querier) ([]string, error) {
 			return err
 		}
 		if kind == "mb_coupon" {
-			fail("W70 mb_coupon journal %d (%s) is of no coupon statement", id, key)
+			fail("W70 mb_coupon journal %d (%s) is of no order and of no coupon statement", id, key)
 		} else {
 			fail("W71 %s journal %d (%s) is of no withdrawal of its kind", kind, id, key)
 		}

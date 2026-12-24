@@ -20,8 +20,8 @@ import '../../bills'
 // The back office is Chinese and English only.
 extend({
   'ad.mb.tab': ['商家余额', 'Merchant balances'],
-  'ad.mb.hint': ['平台券补贴每月记进商家余额，是平台欠商户的钱。它和平台服务费是两本独立的账，不会自动抵扣：要么打款给商户，要么在这里手动转去充服务费（两边各记一笔，各带备注）。',
-    'Each month the platform coupon discounts go into the merchant\'s balance: money the platform owes it. The balance and the platform service fees are two books kept apart, and nothing is set against the fees by itself: transfer the money to the merchant, or move some to its fees here by hand (one line on each side, each with its note).'],
+  'ad.mb.hint': ['平台券补贴在订单完成时记进商家余额，是平台欠商户的钱。它和平台服务费是两本独立的账，不会自动抵扣：要么打款给商户，要么在这里手动转去充服务费（两边各记一笔，各带备注）。',
+    'The platform coupon discounts of an order go into the merchant\'s balance as the order is completed: money the platform owes it. The balance and the platform service fees are two books kept apart, and nothing is set against the fees by itself: transfer the money to the merchant, or move some to its fees here by hand (one line on each side, each with its note).'],
   'ad.mb.search': ['搜商户名', 'Merchant name'], 'ad.mb.go': ['搜索', 'Search'], 'ad.mb.saved': ['已记下', 'Recorded'], 'ad.mb.undone': ['已撤销', 'Taken back'],
   'ad.mb.c.merchant': ['商户', 'Merchant'], 'ad.mb.c.balance': ['商家余额', 'Balance'], 'ad.mb.c.in': ['平台券补贴入账', 'Coupon discounts in'],
   'ad.mb.c.paid': ['已打款', 'Transferred'], 'ad.mb.c.to_fee': ['已转去充服务费', 'Moved to fees'], 'ad.mb.c.fee_due': ['现在欠服务费', 'Fees owed now'],
@@ -50,8 +50,8 @@ extend({
   'ad.mb.revoke': ['撤销', 'Take back'], 'ad.mb.revoke_why': ['撤销原因', 'Why it is taken back'],
   'ad.mb.revoke_hint': ['撤销会记一张反向凭证：钱回到商家余额；转去充服务费的，服务费那边同时改回去。', 'Taking it back writes a reversing entry: the money returns to the balance, and a move to the fees is undone in the fee book too.'],
   'ad.mb.carried': ['之前的结算带过来的', 'Carried over from earlier statements'],
-  'ad.mb.statements': ['平台券结算单', 'Coupon statements'], 'ad.mb.statements_hint': ['每月 1 号按上个月已完成订单出结算单，整张记进商家余额。', 'On the 1st, last month\'s completed orders make a statement, and the whole of it goes into the merchant\'s balance.'],
-  'ad.mb.booked': ['已入商家余额 · {d}', 'In the balance · {d}'], 'ad.mb.booking': ['入账中', 'Going in'],
+  'ad.mb.statements': ['平台券结算单', 'Coupon statements'], 'ad.mb.statements_hint': ['每月 1 号把上个月已完成订单的平台券补贴汇总成一张结算单，用来对账；这些钱在订单完成时已经进了商家余额。',
+    'On the 1st, last month\'s completed orders are summed up in a statement to check against. Their amounts went into the merchant\'s balance as each order was completed.'],
 })
 
 interface StoreBill { branch_id: number; name: string; slug: string; currency: string; orders: number; food: number
@@ -287,20 +287,19 @@ async function showOrders(s: Settlement) {
       <div class="card" style="padding:0;overflow:auto">
         <table class="data" data-testid="abl-settlements">
           <thead><tr><th>{{ t('bl.month') }}</th><th>{{ t('abl.store') }}</th><th class="r">{{ t('bl.c.orders') }}</th><th class="r">{{ t('bl.amount') }}</th>
-            <th>{{ t('bl.state') }}</th><th></th></tr></thead>
+            <th></th></tr></thead>
           <tbody>
             <template v-for="s in settlements" :key="s.id">
               <tr data-testid="abl-settlement">
                 <td>{{ s.month }}</td><td><b>{{ s.store_name }}</b><div class="small muted">{{ s.store_slug }}</div></td>
                 <td class="r">{{ s.orders }}</td><td class="r"><b>{{ money(s.amount, s.currency) }}</b></td>
-                <td><span class="tag" :class="{ ok: !!s.booked_at }">{{ s.booked_at ? t('ad.mb.booked', { d: dayOf(s.booked_at, 'Asia/Manila') }) : t('ad.mb.booking') }}</span></td>
                 <td class="r nowrap"><button class="btn small" @click="showOrders(s)">{{ t('bl.view_orders') }}</button></td>
               </tr>
-              <tr v-if="orders[s.id]"><td colspan="6">
+              <tr v-if="orders[s.id]"><td colspan="5">
                 <div v-for="o in orders[s.id]" :key="o.id" class="small row between"><span>{{ o.public_no }} · {{ dayOf(o.created_at, 'Asia/Manila') }}</span>
                   <span>{{ money(o.platform_free, s.currency) }}</span></div></td></tr>
             </template>
-            <tr v-if="!settlements.length"><td colspan="6" class="muted">{{ t('bl.settle_none') }}</td></tr>
+            <tr v-if="!settlements.length"><td colspan="5" class="muted">{{ t('bl.settle_none') }}</td></tr>
           </tbody>
         </table>
       </div>

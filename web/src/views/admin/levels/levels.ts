@@ -13,7 +13,10 @@ export interface LvLevel { min: number; orders: number; reviews: number; confirm
 // level coupons (§8.2, DJ35): by country, what going up to a level gives once and what each month at a level gives; money in minor units
 export interface LvCoupon { value: number; min: number }
 export interface LvCoupons { on: boolean; days: number; up: LvCoupon[]; month: LvCoupon[] }
-export interface LvSuspectRules { gain: boolean; gain_min: number; gain_times: number; store: boolean; store_days: number; share: number }
+export interface LvSuspectRules {
+  gain: boolean; gain_min: number; gain_times: number; store: boolean; store_days: number; share: number
+  crowd: boolean; crowd_min: number; crowd_share: number; crowd_same: number
+}
 export interface LvRules {
   mode: 'off' | 'watch' | 'on'; window: 'rolling' | 'total'; hour: number
   levels: LvLevel[]; max_down: number; hold_days: number; notice: boolean
@@ -57,7 +60,10 @@ export interface LvGrant {
   status: 'available' | 'used' | 'expired' | 'void'; at: string; expires_at: string; order_id: number | null
 }
 export interface LvScore { growth: number; classes: Record<string, number>; over: Record<string, number>; minus: number; adjust: number; orders: number; reviews: number }
-export interface LvWhy { gain: boolean; week: number; average: number; store: boolean; store_id?: number; store_name?: string; store_days?: number; share?: number }
+export interface LvWhy {
+  gain: boolean; week: number; average: number; store: boolean; store_id?: number; store_name?: string; store_days?: number; share?: number
+  crowd_new?: boolean; crowd_same?: boolean; crowd_pts?: number; crowd_times?: number; crowd_people?: number; crowd_by_new?: number; crowd_by_top?: number
+}
 export interface LvUser {
   customer_id: number; nickname: string; phone: string; handle: string; country: string; joined_at: string
   level: number; growth: number; reach: number; score: LvScore; level_at: string | null; hold_until: string | null; warn_at: string | null
@@ -119,7 +125,8 @@ export function cleanRules(r: LvRules): LvRules {
     meetup_min: int(r.meetup_min), meetup_each: int(r.meetup_each), meetup_each_max: int(r.meetup_each_max),
     group_min: int(r.group_min), likes_per: int(r.likes_per), day_caps: nums(r.day_caps), caps: nums(r.caps),
     suspect: { gain: !!r.suspect.gain, gain_min: int(r.suspect.gain_min), gain_times: int(r.suspect.gain_times), store: !!r.suspect.store,
-      store_days: int(r.suspect.store_days), share: int(r.suspect.share) },
+      store_days: int(r.suspect.store_days), share: int(r.suspect.share),
+      crowd: !!r.suspect.crowd, crowd_min: int(r.suspect.crowd_min), crowd_share: int(r.suspect.crowd_share), crowd_same: int(r.suspect.crowd_same) },
     coupons: Object.fromEntries(Object.keys(r.coupons ?? {}).sort().map(cc => {
       const c = r.coupons[cc], row = (list: LvCoupon[]) => r.levels.map((_, i) => ({ value: int(list?.[i]?.value), min: int(list?.[i]?.min) }))
       return [cc, { on: !!c.on, days: int(c.days), up: row(c.up), month: row(c.month) }]
@@ -278,6 +285,11 @@ extend({
   'ad.lv.suspect': ['自动标可疑', 'Marked by the system'], 'ad.lv.suspect_hint': ['标了的人先不升级，等平台在“用户”里看过', 'Marked, they do not go up until the platform has looked'],
   'ad.lv.s_gain': ['涨得太快', 'Points that came fast'], 'ad.lv.s_gain_min': ['7 天涨了', 'In 7 days'], 'ad.lv.s_gain_times': ['而且是之前 90 天周均的', 'and of a week of the 90 days before'], 'ad.lv.times': ['倍以上', 'times'],
   'ad.lv.s_store': ['消费分集中在一家新店', 'Spending at one new store'], 'ad.lv.s_share': ['消费分超过', 'More than'], 'ad.lv.s_share_unit': ['% 来自一家', '% from a store'],
+  'ad.lv.s_crowd': ['捧场的人不对劲', 'The people behind the points'],
+  'ad.lv.s_crowd_hint': ['看最近 30 天给他点赞、在他发起的拼单里下单、在他的活动签到的人，每出现一次算一人次。', 'Those who liked their posts, were in a group order they started or signed in at their meetup in the last 30 days; each time one of them counts is a time.'],
+  'ad.lv.s_crowd_min': ['这 30 天靠别人得的分到', 'Once the points others brought in 30 days reach'], 'ad.lv.s_crowd_min_unit': ['分才看', 'points'],
+  'ad.lv.s_crowd_share': ['人次里新号超过', 'More than'], 'ad.lv.s_crowd_share_unit': ['%', '% of the times by new accounts'],
+  'ad.lv.s_crowd_same': ['或者总是同一批人：来得最多的', 'Or always the same few: the'], 'ad.lv.s_crowd_same_unit': ['个人占的人次也超过这个比例（0 = 不看）', 'who came most make up more than that too (0: not looked at)'],
   'ad.lv.s_store_days': ['开店不满', 'open for under'], 'ad.lv.days': ['天', 'days'], 'ad.lv.s_fixed': ['固定不算的：没完成的单、整单退款的单和它的评价、自己店的单、新号和被处理过的号点的赞。',
     'Never counted: orders not completed, orders refunded in full and their reviews, orders at one\'s own store, likes of new accounts and of accounts dealt with.'],
   // 试算
@@ -307,6 +319,8 @@ extend({
   'ad.lv.reach': ['按现在的分够得上 Lv{n}', 'The points reach Lv{n}'], 'ad.lv.hold_until': ['{d} 前不降', 'Not down before {d}'], 'ad.lv.warned': ['{d} 提醒过会降级', 'Told on {d} the level would go down'],
   'ad.lv.why': ['为什么可疑', 'Why marked'], 'ad.lv.why_gain': ['7 天涨了 {week} 分，之前 90 天平均每周 {avg} 分', '{week} points in 7 days; {avg} a week in the 90 days before'],
   'ad.lv.why_store': ['{share}% 的消费分来自“{name}”，这家店开了 {days} 天', '{share}% of the spending is at "{name}", open for {days} days'],
+  'ad.lv.why_crowd_new': ['最近 30 天靠别人得了 {pts} 分；点赞、一起拼单、来签到的 {times} 人次里，{n} 人次是新号', '{pts} points from others in 30 days; of the {times} times somebody liked, joined or signed in, {n} were by new accounts'],
+  'ad.lv.why_crowd_same': ['最近 30 天靠别人得了 {pts} 分；点赞、一起拼单、来签到的 {times} 人次里，{n} 人次是来得最多的那几个人（一共 {people} 个人）', '{pts} points from others in 30 days; of the {times} times somebody liked, joined or signed in, {n} were by the few who came most ({people} people in all)'],
   'ad.lv.why_stop': ['成长值照算，现在不升级。', 'Still worked out; no going up for now.'],
   'ad.lv.frozen_why': ['冻结原因：{r}', 'Frozen: {r}'], 'ad.lv.top_why': ['成长值到了 Lv{n}，这一级要平台确认才亮。', 'Reached Lv{n}, which the platform confirms.'],
   'ad.lv.act_ok': ['没问题', 'Nothing wrong'], 'ad.lv.act_spam': ['确认刷分…', 'Gamed…'], 'ad.lv.act_adjust': ['手动加减分', 'Add or take'], 'ad.lv.act_freeze': ['冻结', 'Freeze'],

@@ -16,8 +16,14 @@ import (
 // door: 69.00 × 5% = 3.45 of platform fee owed by the store's merchant.
 func feeDelivered(t *testing.T, f *fixture) (orderID, merchantID int64) {
 	t.Helper()
+	return feeDeliveredTo(t, f, verifiedCustomer(t))
+}
+
+// feeDeliveredTo is feeDelivered for a customer the caller signed in.
+func feeDeliveredTo(t *testing.T, f *fixture, c *client) (orderID, merchantID int64) {
+	t.Helper()
 	ctx := context.Background()
-	id, _ := f.order(t, verifiedCustomer(t))
+	id, _ := f.order(t, c)
 	staff := app.Actor{Type: "staff", ID: 1}
 	o, err := a.Accept(ctx, id, 0, staff)
 	noErr(t, err)

@@ -463,9 +463,7 @@ func (a *App) BillSummary(ctx context.Context, branchID int64, brands []int64, f
 // settlementsOf are a store's statements; with brands (a person working on
 // some brands, or the bill of some brands), each is those brands' part of
 // it — their orders and the platform's coupons on them — and the statements
-// with none of their orders are left out. The statement is still the
-// store's: its amount goes into the merchant's balance whole (codex review
-// 08d6ec0 M05).
+// with none of their orders are left out (codex review 08d6ec0 M05).
 func settlementsOf(ctx context.Context, q Querier, branchID int64, brands []int64) ([]Settlement, error) {
 	all, err := listSettlements(ctx, q, `s.branch_id=$1`, branchID)
 	if err != nil || brands == nil {
@@ -519,10 +517,11 @@ type Settlement struct {
 	Currency  string `json:"currency"`
 	Orders    int    `json:"orders"`
 	Amount    int64  `json:"amount"`
-	// BookedAt is when the statement's amount went into the merchant's
-	// balance (docs/PLATFORM_FEE_DESIGN.md §13.6, W70): from then on the
-	// platform owes it there, and pays it out of there (merchant_balance.go).
-	// nil: just written, the same round books it.
+	// BookedAt: a statement from before the coupons went into the
+	// merchant's balance order by order (00401) says when its amount went
+	// in whole. nil for every statement since: its orders went in one by
+	// one as they were completed (docs/PLATFORM_FEE_DESIGN.md §13.7, W70),
+	// and the statement is their summary.
 	BookedAt *time.Time `json:"booked_at"`
 	// Part: Orders and Amount are some brands' part of the store's
 	// statement (settlementsOf)
@@ -561,10 +560,12 @@ const settlementMonthsBack = 12
 // is written when it runs again; a statement already written is never
 // touched (review 2e50bcc M03). It is safe to run any number of times. A
 // delivery platform's order is left out: what that platform paid towards it,
-// it pays the store itself (docs/ORDER_TYPES_DESIGN.md §9.1). A statement's
-// amount goes into its merchant's balance (W70), which is the merchant's
-// own money: it is never set against the platform fees the merchant owes by
-// itself (docs/PLATFORM_FEE_DESIGN.md §13.6).
+// it pays the store itself (docs/ORDER_TYPES_DESIGN.md §9.1). A statement
+// books nothing: what the platform's coupons took off an order went into
+// its merchant's balance when the order was completed (bookOrderSubsidy,
+// W70; docs/PLATFORM_FEE_DESIGN.md §13.7), and the statement is the month's
+// summary of it, to check against. The round also books what is not in the
+// balances yet from before that (bookMerchantBalances).
 func (a *App) MakeSettlements(ctx context.Context) (int, error) {
 	tag, err := a.DB.Exec(ctx, `INSERT INTO platform_settlements (branch_id, month, currency, orders, amount)
 		SELECT b.id, date_trunc('month', o.completed_at AT TIME ZONE b.timezone)::date AS month, o.currency,
@@ -579,7 +580,7 @@ func (a *App) MakeSettlements(ctx context.Context) (int, error) {
 	if err != nil {
 		return 0, err
 	}
-	return int(tag.RowsAffected()), a.bookSettlements(ctx)
+	return int(tag.RowsAffected()), a.bookMerchantBalances(ctx)
 }
 
 // SettlementOrders lists the orders behind a statement. branchID 0 is the

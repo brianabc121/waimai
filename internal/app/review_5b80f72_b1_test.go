@@ -383,11 +383,12 @@ func TestBillKeepsADeliveryPlatformsDiscountApart(t *testing.T) {
 	g, err := a.PlacePlatformOrder(ctx, s.branchID, s.staff, uniq("k"), app.PlatformOrderInput{PlatformID: grab,
 		PlatformNo: uniq("GF-"), CustomerName: "Ann", Items: []app.StaffLine{{ItemID: s.tea, Qty: 1}}, PlatformPromo: 1000})
 	noErr(t, err)
-	for id, state := range map[int64]string{p.OrderID: "picked_up", g.ID: "delivered"} {
-		_, err := a.DB.Exec(ctx, `UPDATE orders SET acceptance_status='accepted', fulfillment_status=$2, completed_at=now() WHERE id=$1`, id, state)
-		noErr(t, err)
-	}
+	// the pickup goes through the counter (its coupon goes into the
+	// merchant's balance as it is picked up, W70); Grab's is delivered by hand
 	mine, err := a.GetOrder(ctx, p.OrderID)
+	noErr(t, err)
+	mine = finishPickup(t, mine, s.staff)
+	_, err = a.DB.Exec(ctx, `UPDATE orders SET acceptance_status='accepted', fulfillment_status='delivered', completed_at=now() WHERE id=$1`, g.ID)
 	noErr(t, err)
 	g, err = a.GetOrder(ctx, g.ID)
 	noErr(t, err)
