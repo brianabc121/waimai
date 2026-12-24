@@ -5,7 +5,7 @@
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { intlTag, t } from '../i18n'
 import { bytesText, clock, secsOf } from './plan'
-import { again, askedSecs, clear, cutTo, drop, holdForWifi, job, onCellular, outOf, pause, sendRaw, takeOver, toGo, toSend } from './send'
+import { again, askedSecs, clear, cutTo, drop, holdForWifi, job, onCellular, outOf, pause, PERSON, sendRaw, takeOver, toGo, toSend } from './send'
 import { shownCards } from './shown'
 import { timeText, videoError } from './strings'
 import VideoCover from './VideoCover.vue'
@@ -62,6 +62,15 @@ function picked(e: Event) {
   if (f) void again(f, print.value)
 }
 const print = computed(() => job.room?.open?.source.print ?? '')
+const person = computed(() => job.base === PERSON)
+// a customer's first ones, and long ones, wait for the platform: said before
+// they are posted rather than after
+const look = computed(() => {
+  const r = job.room
+  if (!person.value || !r || job.used || !['run', 'sent', 'ready'].includes(job.step) || job.way?.held) return ''
+  if (r.first) return t('vdo.first', { n: r.first })
+  return r.held_secs && secs.value > r.held_secs ? t('vdo.long', { n: Math.round(r.held_secs / 60) }) : ''
+})
 const askCut = computed(() => job.step === 'cut')
 </script>
 
@@ -114,8 +123,9 @@ const askCut = computed(() => job.step === 'cut')
       <button v-if="job.step !== 'busy'" type="button" class="btn small" data-testid="video-drop" @click="remove">{{ job.step === 'left' ? t('vdo.left_drop') : t('vdo.b.drop') }}</button>
     </div>
     <p v-if="job.step === 'left'" class="tip">{{ t('vdo.left_why') }}</p>
-    <p v-else-if="job.step === 'run' && !job.off && !job.plain" class="tip">{{ job.used ? '' : t('vdo.first_post') + ' ' }}{{ t('vdo.go_on') }}</p>
+    <p v-else-if="job.step === 'run' && !job.off && !job.plain" class="tip">{{ job.used ? '' : t('vdo.first_post') + ' ' }}{{ t(person ? 'vdo.go_on_me' : 'vdo.go_on') }}</p>
     <p v-else-if="job.step === 'sent' && job.used" class="tip">{{ t('vdo.may_close') }}</p>
+    <p v-if="look" class="tip" data-testid="video-look">{{ look }}</p>
     <router-link v-if="testUrl && (job.step === 'ask' || job.step === 'failed')" class="test" :to="testUrl">{{ t('vdo.b.test') }} ›</router-link>
     <VideoTrim v-if="trim || (askCut && trim)" :most="most" @use="useCut" @close="trim = false" />
     <VideoCover v-if="cover" @close="cover = false" />

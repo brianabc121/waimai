@@ -7,7 +7,7 @@ import { sendFile } from './directUpload'
 import { extend, intlTag, locale, t } from './i18n'
 import { mall } from './mall'
 import type { CardView } from './cards'
-import { communityError, type FeedPost, type PostFace } from './posts'
+import { communityError, type FeedPost, type PostFace, type PostMedia } from './posts'
 import { readingCity } from './postStats'
 
 // radius_km: the city is read with what is this far from its middle (docs/PLAZA_RADIUS_DESIGN.md §5.2)
@@ -22,7 +22,8 @@ export interface TagOrderItem { id: number; name: string; name_en?: string }
 // open: its city's plaza takes posts now, for "晒一晒" on the order (§15)
 export interface TagOrder { order_no: string; store: PostFace; brand_id: number; plaza_id: number; at: string; items: TagOrderItem[]; open?: boolean }
 export interface CustomerPostIn {
-  body: string; photos: PostPhoto[]; topic: string; order_no: string; items: number[]
+  // photos, or a video of theirs (docs/PLAZA_VIDEO_DESIGN.md)
+  body: string; photos: PostPhoto[]; video?: PostMedia; topic: string; order_no: string; items: number[]
   at?: [number, number] | null; plaza_id: number; anyway?: boolean; lang?: string
   // a news passed on (docs/NEWS_DESIGN.md §5.5)
   news_id?: number
@@ -177,7 +178,8 @@ export async function postPhoto(file: File): Promise<PostPhoto> {
 export function coverOf(p: FeedPost): { url: string; ratio: number } | null {
   const m = p.media[0]
   if (!m) return null
-  const url = m.t === 'video' ? m.poster ?? '' : m.url
+  // a video on its way has no still of its own yet, only a cover they chose
+  const url = m.t !== 'video' ? m.url : m.way && m.way.state !== 'ready' && m.poster === m.url + '/poster' ? '' : m.poster ?? ''
   if (!url) return null
   const r = m.w && m.h ? m.w / m.h : 1
   return { url, ratio: Math.max(r, 0.8) }
@@ -301,6 +303,10 @@ extend({
   'pz.same_pick': ['同款', 'What you had'], 'pz.same_hint': ['最多选 6 件', '6 at most'],
   'pz.to': ['发到', 'Posts to'], 'pz.to_store_city': ['店铺所在城市', 'The store\'s city'], 'pz.to_here': ['你所在的城市', 'Where you are'],
   'pz.write_note': ['不能留手机号、微信号、链接。照片里的拍摄位置会自动去掉', 'No phone numbers, WeChat or links. Where a photo was taken is removed.'],
+  // a video (docs/PLAZA_VIDEO_DESIGN.md §6, 效果图 02)
+  'pz.pick_photo': ['照片', 'Pictures'], 'pz.pick_photo_n': ['最多 {n} 张', 'Up to {n}'],
+  'pz.pick_video': ['视频', 'Video'], 'pz.pick_video_n': ['1 条，最长 {n} 分钟', 'One, up to {n} minutes'],
+  'pz.posted_video': ['写好了，视频好了就自动发出去', 'Saved: it goes out once the video is ready'],
   'pz.need_body': ['写点什么，或者加一张图片', 'Write something or add a picture'],
   'pz.need_topic': ['选一个话题', 'Pick a topic'],
   'pz.posted': ['已发布', 'Posted'],

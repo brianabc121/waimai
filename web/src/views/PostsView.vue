@@ -19,8 +19,7 @@ import BrandSeg from './brands/BrandSeg.vue'
 import PostCompose from './feed/PostCompose.vue'
 import '../officeStrings'
 import { adopt, clear, job, roomOf } from '../video/send'
-import type { Way } from '../video/plan'
-import { videoError } from '../video/strings'
+import { wayText } from '../video/strings'
 import VideoCard from '../video/VideoCard.vue'
 import '../groupHome' // 群专享 (docs/PROFILE_MOMENTS_DESIGN.md §7.4)
 
@@ -55,11 +54,6 @@ watch(() => job.step, (now, was) => {
   if (job.used && now !== was && ['sent', 'ready', 'failed'].includes(now)) void load()
   if (now === 'ready' && job.used && !compose.value) { say(job.way?.held ? t('vdo.held') : t('vdo.p.out')); clear() }
 })
-function wayText(w: Way): string {
-  if (w.state === 'failed') return videoError('WAY_' + w.error)
-  if (w.state === 'uploading') return t('ps.way_sent', { a: w.got.length, b: w.parts })
-  return t(w.state === 'joining' ? 'vdo.s.sent' : 'vdo.s.' + w.state) + (w.ahead ? ' · ' + t('vdo.ahead', { n: w.ahead }) : '')
-}
 const wayOf = (p: FeedPost) => p.media.find(m => m.way)?.way
 
 const newComments = ref(0)

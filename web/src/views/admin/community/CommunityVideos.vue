@@ -12,7 +12,11 @@ import { saveVideoRules, videoRules, type VideoRow, type VideoRules, type VideoR
 const page = ref<VideoRulesPage | null>(null)
 const r = reactive({} as VideoRules)
 const error = ref(''), saved = ref(false), busy = ref(false)
-const NUMS = [['max_mins', 1, 30], ['kbps', 500, 2500], ['fps', 24, 30], ['every_secs', 5, 60], ['store_count', 0, 100], ['store_mins', 0, 3000], ['person_gb', 1, 1000], ['platform_gb', 1, 100000], ['raw_gb', 1, 4]] as const
+const GROUPS = [
+  ['all', [['max_mins', 1, 30], ['kbps', 500, 2500], ['fps', 24, 30], ['every_secs', 5, 60], ['person_gb', 1, 1000], ['platform_gb', 1, 100000], ['raw_gb', 1, 4]]],
+  ['person', [['person_count', 0, 100], ['person_mins', 0, 3000], ['new_count', 0, 100], ['new_mins', 0, 3000], ['held_first', 0, 100], ['held_mins', 0, 30]]],
+  ['store', [['store_count', 0, 100], ['store_mins', 0, 3000]]],
+] as const
 async function load() {
   try { page.value = await videoRules(); Object.assign(r, page.value.rules) } catch (e) { error.value = communityError(e) }
 }
@@ -40,11 +44,14 @@ const tag = (v: VideoRow) => v.state === 'ready' ? ['pass', 'off'].includes(v.ve
       <form class="panel rules" @submit.prevent="save">
         <h2>{{ t('cy.vd.r') }}</h2>
         <label class="line"><input v-model="r.off" type="checkbox" data-testid="vd-off" /> <span>{{ t('cy.vd.off') }} <small class="muted">{{ t('cy.vd.off_h') }}</small></span></label>
+        <template v-for="[g, nums] in GROUPS" :key="g">
+        <h3>{{ t('cy.vd.g.' + g) }}</h3>
         <div class="grid">
-          <label>{{ t('cy.vd.side') }}<select v-model.number="r.side" data-testid="vd-side"><option v-for="s in [480, 540, 720]" :key="s" :value="s">{{ s }}p</option></select></label>
-          <label v-for="[k, lo, hi] in NUMS" :key="k">{{ t('cy.vd.' + k) }}<input v-model.number="r[k]" type="number" :min="lo" :max="hi" step="1" required :data-testid="'vd-' + k" />
+          <label v-if="g === 'all'">{{ t('cy.vd.side') }}<select v-model.number="r.side" data-testid="vd-side"><option v-for="s in [480, 540, 720]" :key="s" :value="s">{{ s }}p</option></select></label>
+          <label v-for="[k, lo, hi] in nums" :key="k">{{ t('cy.vd.' + k) }}<input v-model.number="r[k]" type="number" :min="lo" :max="hi" step="1" required :data-testid="'vd-' + k" />
             <small v-if="k === 'kbps'" class="muted">{{ t('cy.vd.kbps_h', { size: bytesText(bytesOf({ kbps: Number(r.kbps) || 0 }, 1800)) }) }}</small></label>
         </div>
+        </template>
         <div class="foot"><button class="btn primary" :disabled="busy || !dirty" data-testid="vd-save">{{ t('cy.vd.save') }}</button>
           <button type="button" class="btn" @click="Object.assign(r, page.defaults)">{{ t('cy.vd.reset') }}</button>
           <span v-if="saved && !dirty" class="good" data-testid="vd-saved">{{ t('cy.vd.saved') }}</span><small class="muted">{{ t('cy.vd.note') }}</small></div>
@@ -55,7 +62,7 @@ const tag = (v: VideoRow) => v.state === 'ready' ? ['pass', 'off'].includes(v.ve
         <div v-else class="scroll"><table class="data">
           <thead><tr><th v-for="c in ['when', 'store', 'file', 'way', 'out', 'took', 'state']" :key="c">{{ t('cy.vd.c.' + c) }}</th></tr></thead>
           <tbody><tr v-for="v in page.latest" :key="v.id" data-testid="vd-row" :data-id="v.id" :data-state="v.state">
-            <td class="nw">{{ fmtDateTime(v.at) }}</td><td>{{ v.store }}</td>
+            <td class="nw">{{ fmtDateTime(v.at) }}</td><td>{{ v.customer || v.store }}<br v-if="v.customer" /><small v-if="v.customer" class="muted">{{ t('cy.vd.customer') }}</small></td>
             <td>{{ v.source.w }}×{{ v.source.h }} {{ v.source.codec }}<br /><small class="muted">{{ clock(v.source.secs) }} · {{ bytesText(v.source.size) }}</small></td>
             <td>{{ way(v) }}</td>
             <td class="nw">{{ clock(v.secs) }}<br /><small class="muted">{{ v.size ? bytesText(v.size) : '' }}</small></td>
@@ -71,7 +78,7 @@ const tag = (v: VideoRow) => v.state === 'ready' ? ['pass', 'off'].includes(v.ve
 
 <style scoped>
 .cvd { display: grid; gap: 12px; align-content: start; }
-.cvd h1, .cvd p { margin: 0; } h2 { font-size: 16px; margin: 0 0 10px; }
+.cvd h1, .cvd p { margin: 0; } h2 { font-size: 16px; margin: 0 0 10px; } h3 { font-size: 14px; margin: 16px 0 8px; }
 .panel { background: #fff; border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; min-width: 0; }
 .line { display: flex; gap: 8px; align-items: center; margin-bottom: 12px; }
 .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 12px 16px; }

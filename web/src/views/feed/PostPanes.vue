@@ -11,7 +11,9 @@ import type { CardView } from '../../cards'
 import { t } from '../../i18n'
 import type { FeedPost } from '../../posts'
 import { postEvent, type PostSrc } from '../../postStats'
+import { coverOf } from '../../plaza'
 import { storePath } from '../../site'
+import { wayText } from '../../video/strings'
 import { fx, toggleLike, writeComment } from './feed'
 import VideoPlayer from '../../video/VideoPlayer.vue'
 import PostItem from './PostItem.vue'
@@ -23,6 +25,7 @@ const media = computed(() => props.post.media)
 const at = ref(0)
 watch(() => props.post.id, () => { at.value = 0 })
 const shown = computed(() => media.value[Math.min(at.value, media.value.length - 1)])
+const waiting = computed(() => props.post.status === 'preparing' ? shown.value?.way : undefined)
 const turn = (d: number) => { at.value = (at.value + d + media.value.length) % media.value.length }
 const zoom = () => { postEvent(props.post.id, 'open', props.src); fx.view = { media: media.value, at: at.value } }
 const order = () => { if (props.slug) { postEvent(props.post.id, 'enter', props.src); void router.push(storePath(props.slug)) } }
@@ -31,7 +34,9 @@ const order = () => { if (props.slug) { postEvent(props.post.id, 'enter', props.
 <template>
   <div class="pp" :class="{ solo: !media.length }" data-testid="post-panes" :data-id="post.id">
     <div v-if="media.length && shown" class="pp-media" data-testid="post-media">
-      <VideoPlayer v-if="shown.t === 'video'" :key="shown.url" :src="shown.url" :poster="shown.poster" :secs="shown.secs" />
+      <!-- one's own, not made yet -->
+      <div v-if="waiting" class="pp-wait" data-testid="post-media-wait"><img v-if="coverOf(post)" :src="coverOf(post)!.url" alt="" /><span>{{ wayText(waiting) }}</span></div>
+      <VideoPlayer v-else-if="shown.t === 'video'" :key="shown.url" :src="shown.url" :poster="shown.poster" :secs="shown.secs" />
       <button v-else type="button" class="pp-pic" :aria-label="t('pz.zoom')" @click="zoom"><img :src="shown.url" alt="" /></button>
       <template v-if="media.length > 1">
         <button type="button" class="pp-turn prev" aria-label="‹" data-testid="post-media-prev" @click="turn(-1)">‹</button>
@@ -60,6 +65,8 @@ const order = () => { if (props.slug) { postEvent(props.post.id, 'enter', props.
 .pp-media { position: relative; min-height: 0; background: #2b1d16; display: grid; place-items: center; overflow: hidden; }
 .pp-pic { border: 0; padding: 0; background: none; width: 100%; height: 100%; cursor: zoom-in; display: grid; place-items: center; }
 .pp-pic img { max-width: 100%; max-height: 100%; object-fit: contain; display: block; }
+.pp-wait { display: grid; justify-items: center; align-content: center; gap: 16px; width: 100%; height: 100%; min-height: 0; color: #f6e6cc; padding: 24px; box-sizing: border-box; text-align: center; line-height: 1.6; }
+.pp-wait img { max-width: 80%; max-height: 60%; border-radius: 10px; object-fit: contain; }
 .pp-turn { position: absolute; top: 50%; width: 38px; height: 38px; margin-top: -19px; border: 0; border-radius: 50%; background: rgba(255, 250, 242, .9); color: var(--ink); font-size: 24px; line-height: 1; cursor: pointer; display: grid; place-items: center; box-shadow: 0 2px 8px rgba(0, 0, 0, .2); }
 .pp-turn.prev { inset-inline-start: 12px; }
 .pp-turn.next { inset-inline-end: 12px; }

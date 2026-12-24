@@ -5,7 +5,7 @@ import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { t } from '../i18n'
 import { clock, secsOf } from './plan'
-import { clear, job, toGo } from './send'
+import { clear, job, PERSON, toGo } from './send'
 import { shownCards } from './shown'
 import { timeText, videoError } from './strings'
 
@@ -25,7 +25,10 @@ const text = computed(() => {
   }
 })
 const more = computed(() => job.step === 'run' && !job.paused && !job.off && !job.hold ? toGo(job) < 30 ? t('vdo.togo1') : t('vdo.togo', { time: timeText(toGo(job)) }) : '')
-const go = () => { void router.push(job.used ? '/merchant/posts' : '/merchant/posts?video=1') }
+const go = () => {
+  if (job.base === PERSON) void router.push(!job.used ? '/plaza/write' + (job.plaza ? '?city=' + job.plaza : '') : job.way?.post ? `/p/${job.way.post}` : '/plaza')
+  else void router.push(job.used ? '/merchant/posts' : '/merchant/posts?video=1')
+}
 // out and done: it says so for a while
 const timer = ref(0)
 watch(() => job.step === 'ready' && job.used, v => { clearTimeout(timer.value); if (v) timer.value = window.setTimeout(clear, 12000) }, { immediate: true })
