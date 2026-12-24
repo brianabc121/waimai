@@ -739,3 +739,35 @@ func FeeRateText(source string, kinds []string, bp *int, cap int64, capCur strin
 func BeginFeeLimitsTx(ctx context.Context, tx pgx.Tx, username string) ([]FeeLimit, error) {
 	return beginFeeLimits(ctx, tx, username)
 }
+
+// BookStatementWhole puts a coupon statement into its merchant's balance
+// whole and marks its orders, as it was before the coupons went in order by
+// order: the journal 00400 wrote for every statement (mb_coupon:<id>), and
+// the mark 00401 put on the orders behind a statement booked so. For the
+// tests of what was there before.
+func (a *App) BookStatementWhole(ctx context.Context, id int64) error {
+	return a.inTx(ctx, func(tx pgx.Tx) error {
+		var merchantID, branchID, amount int64
+		var currency, month string
+		if err := tx.QueryRow(ctx, `SELECT b.merchant_id, s.branch_id, s.currency, s.amount, to_char(s.month, 'YYYY-MM')
+			FROM platform_settlements s JOIN branches b ON b.id = s.branch_id WHERE s.id = $1 AND s.booked_at IS NULL FOR UPDATE OF s`, id).
+			Scan(&merchantID, &branchID, &currency, &amount, &month); err != nil {
+			return err
+		}
+		bal, in, err := mbPair(ctx, tx, acctMBCoupon, merchantID, branchID, currency)
+		if err != nil {
+			return err
+		}
+		if err := postNew(ctx, tx, journal{Kind: "mb_coupon", Idem: fmt.Sprintf("mb_coupon:%d", id), BranchID: branchID, Currency: currency,
+			Actor: Actor{Type: "system"}, Note: "coupon statement " + month}, posting{bal.ID, amount}, posting{in.ID, -amount}); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `UPDATE platform_settlements SET booked_at = now() WHERE id = $1`, id); err != nil {
+			return err
+		}
+		_, err = tx.Exec(ctx, `UPDATE orders o SET subsidy_statement_id = s.id
+			FROM platform_settlements s JOIN branches b ON b.id = s.branch_id
+			WHERE s.id = $1 AND o.branch_id = s.branch_id AND o.currency = s.currency AND `+settlementOrderSQL, id)
+		return err
+	})
+}

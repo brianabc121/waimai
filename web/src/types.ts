@@ -972,8 +972,10 @@ export interface BillOrder {
 export interface BillList { timezone: string; from: string; to: string; currency: string; orders: BillOrder[]; sum: BillOrder; count: number; shown: number }
 export interface Settlement {
   id: number; branch_id: number; store_name: string; store_slug: string; month: string; currency: string; orders: number; amount: number
-  // booked_at: when the whole amount went into the merchant's balance
-  // (docs/PLATFORM_FEE_DESIGN.md §13.6); null for a moment after it is written
+  // a statement is the month's summary: its orders' amounts went into the
+  // merchant's balance as each was completed (docs/PLATFORM_FEE_DESIGN.md
+  // §13.7). booked_at is set only on the statements from before that, which
+  // went into the balance whole
   booked_at: string | null
   // part: orders and amount are the picked brands' part of the store's statement
   part?: boolean

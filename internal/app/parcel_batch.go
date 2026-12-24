@@ -795,8 +795,9 @@ func (a *App) CourierDelivered(ctx context.Context, branchID, orderID int64, act
 		if err := a.notifyCustomer(ctx, tx, orderID, "delivered"); err != nil {
 			return err
 		}
-		// completed: the platform's fee is booked (FW6), last
-		if err := chargeOrderFee(ctx, tx, orderID); err != nil {
+		// completed: the platform's coupon goes into the merchant's balance
+		// (W70) and the platform's fee is booked (FW6), last
+		if err := booksOnCompletion(ctx, tx, orderID); err != nil {
 			return err
 		}
 		return notify(ctx, tx, Event{BranchID: branchID, OrderID: orderID})
