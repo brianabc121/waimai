@@ -137,7 +137,13 @@ func (a *App) JoinMeetup(ctx context.Context, customerID, id int64, in MeetupJoi
 			AND asked_at > now() - interval '1 hour'`, customerID).Scan(&lastHour); err != nil {
 			return err
 		}
-		ask := m.Approve || lastHour >= mr.JoinsHour
+		// missed many lately: the host says too (HZ36)
+		var probation bool
+		if err := tx.QueryRow(ctx, `SELECT coalesce((SELECT meetup_ask_until > now() FROM community_profiles WHERE customer_id=$1), false)`,
+			customerID).Scan(&probation); err != nil {
+			return err
+		}
+		ask := m.Approve || lastHour >= mr.JoinsHour || probation
 		var pendingNeed int
 		if err := tx.QueryRow(ctx, `SELECT coalesce(sum(1 + plus), 0) FROM meetup_people WHERE meetup_id=$1 AND status='pending'`, m.ID).Scan(&pendingNeed); err != nil {
 			return err
@@ -166,10 +172,16 @@ func (a *App) JoinMeetup(ctx context.Context, customerID, id int64, in MeetupJoi
 			movedOK = new(bool)
 			*movedOK = true
 		}
-		if _, err := tx.Exec(ctx, `INSERT INTO meetup_people (meetup_id, customer_id, status, plus, answers, hidden, asked_at, updated_at, moved_ok)
-			VALUES ($1,$2,$3,$4,$5,$6,now(),now(),$7)
+		// their own check-in code (HZ34), kept when they sign up again
+		pass, err := meetupPass(ctx, tx, m.ID)
+		if err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `INSERT INTO meetup_people (meetup_id, customer_id, status, plus, answers, hidden, asked_at, updated_at, moved_ok, pass)
+			VALUES ($1,$2,$3,$4,$5,$6,now(),now(),$7,nullif($8,''))
 			ON CONFLICT (meetup_id, customer_id) DO UPDATE SET status=$3, plus=$4, answers=$5, hidden=$6, asked_at=now(),
-				late_leave=false, moved_ok=$7, updated_at=now()`, m.ID, customerID, status, in.Plus, sealed, in.Hidden, movedOK); err != nil {
+				late_leave=false, moved_ok=$7, pass=coalesce(meetup_people.pass, EXCLUDED.pass), updated_at=now()`,
+			m.ID, customerID, status, in.Plus, sealed, in.Hidden, movedOK, pass); err != nil {
 			return err
 		}
 		if err := recountMeetup(ctx, tx, m.ID); err != nil {
@@ -377,6 +389,13 @@ type MeetupPerson struct {
 	AskedAt   time.Time `json:"asked_at"`
 	LateLeave bool      `json:"late_leave,omitempty"`
 	MovedOK   *bool     `json:"moved_ok,omitempty"`
+	// the day and after (HZ34, HZ35): here (how: scan, pass, list), marked 没来
+	ArrivedAt  *time.Time `json:"arrived_at,omitempty"`
+	ArrivedHow string     `json:"arrived_how,omitempty"`
+	NoShowAt   *time.Time `json:"noshow_at,omitempty"`
+	// NoShows: one waiting for the host who missed so many lately (HZ36),
+	// shown to the host there alone
+	NoShows int `json:"noshows,omitempty"`
 }
 
 // MeetupPeople is its host's list: going, waiting for them, waiting for a
@@ -389,7 +408,12 @@ func (a *App) MeetupPeople(ctx context.Context, customerID, id int64) ([]MeetupP
 	if m.HostKind != "customer" || m.CustomerID != customerID {
 		return nil, errMeetupNotHost
 	}
-	rows, err := a.DB.Query(ctx, `SELECT customer_id, status, plus, answers, hidden, asked_at, late_leave, moved_ok FROM meetup_people
+	mr, err := a.meetupRules(ctx)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := a.DB.Query(ctx, `SELECT customer_id, status, plus, answers, hidden, asked_at, late_leave, moved_ok, arrived_at, arrived_how, noshow_at
+		FROM meetup_people
 		WHERE meetup_id=$1 AND status <> 'interested'
 		ORDER BY array_position(ARRAY['pending', 'going', 'wait', 'left', 'declined', 'removed', 'missed'], status), asked_at, customer_id`, id)
 	if err != nil {
@@ -402,7 +426,7 @@ func (a *App) MeetupPeople(ctx context.Context, customerID, id int64) ([]MeetupP
 	}
 	list, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (one, error) {
 		var o one
-		return o, r.Scan(&o.id, &o.Status, &o.Plus, &o.sealed, &o.Hidden, &o.AskedAt, &o.LateLeave, &o.MovedOK)
+		return o, r.Scan(&o.id, &o.Status, &o.Plus, &o.sealed, &o.Hidden, &o.AskedAt, &o.LateLeave, &o.MovedOK, &o.ArrivedAt, &o.ArrivedHow, &o.NoShowAt)
 	})
 	if err != nil {
 		return nil, err
@@ -419,6 +443,11 @@ func (a *App) MeetupPeople(ctx context.Context, customerID, id int64) ([]MeetupP
 	for _, o := range list {
 		p := o.MeetupPerson
 		p.PostFace, p.Answers = fs[o.id], []string{}
+		if p.Status == "pending" {
+			if err := a.DB.QueryRow(ctx, noShowsSQL, o.id, mr.NoShowDays).Scan(&p.NoShows); err != nil {
+				return nil, err
+			}
+		}
 		if o.sealed != nil {
 			if err := a.openJSON(ctx, answersWhat(id, o.id), o.sealed, &p.Answers); err != nil && !sealUnreadable(err) {
 				return nil, err

@@ -31,8 +31,11 @@ const initial = computed(() => [...name.value][0] ?? '')
 // a news passed on to the plaza (docs/NEWS_DESIGN.md §5.5): its picture
 // and title stand for the post
 const news = computed(() => p.value.cards.find(c => c.k === 'news'))
-// a meetup's post (docs/MEETUP_DESIGN.md HZ31): the meetup stands for it, and opens its page
-const meetup = computed(() => p.value.cards.find(c => c.k === 'meetup')?.meetup)
+// a meetup's post (docs/MEETUP_DESIGN.md HZ31): the meetup stands for it, and opens its page;
+// a 晒一晒 of one (HZ37) has pictures, which stand for it, with the meetup named on them
+const meetupCard = computed(() => p.value.cards.find(c => c.k === 'meetup')?.meetup)
+const meetup = computed(() => p.value.media.length ? undefined : meetupCard.value)
+const shotOf = computed(() => p.value.media.length ? meetupCard.value : undefined)
 const look = computed(() => meetup.value ? catLook(meetup.value.category) : null)
 const where = computed(() => [p.value.far ? t('pz.from', { city: p.value.city || p.value.area || '' }) : p.value.area, p.value.km != null ? kmName(p.value.km) : ''].filter(Boolean).join(' · '))
 const hot = computed(() => p.value.hot === 'pick' ? t('pz.pick') : p.value.hot ? (p.value.heat ? t('pz.hot_n', { n: p.value.heat }) : t('pz.hot')) : '')
@@ -53,6 +56,7 @@ const to = computed(() => meetup.value ? meetupPath(meetup.value) : overTo(route
       <img :src="cover.url" alt="" loading="lazy" decoding="async" />
       <i v-if="p.media[0]?.t === 'video'" class="play" aria-hidden="true"><svg viewBox="0 0 24 24" width="18" height="18"><path d="M8 5.5v13l11-6.5z" fill="currentColor" /></svg></i>
       <span v-if="tagName" class="ordered" data-testid="card-ordered">{{ t('pz.ordered', { name: tagName }) }}</span>
+      <span v-else-if="shotOf" class="ordered" data-testid="card-shot">{{ t('hz.sh.badge', { title: shotOf.title }) }}</span>
     </div>
     <div v-else-if="news" class="nws" data-testid="card-news" :class="{ off: news.state !== 'ok' }">
       <img v-if="news.pic && news.state === 'ok'" :src="news.pic" alt="" loading="lazy" decoding="async" />

@@ -13,7 +13,8 @@ const emit = defineEmits<{ done: [] }>()
 const g = reactive({ nickname: '', age: false, rules: false, busy: false, error: '' })
 onMounted(async () => {
   const me = await myCommunity().catch(() => null)
-  g.nickname = me?.nickname ?? ''
+  // a name typed while it was read stays
+  if (!g.nickname) g.nickname = me?.nickname ?? ''
 })
 async function go() {
   if (!g.age || !g.rules || !g.nickname.trim() || g.busy) return

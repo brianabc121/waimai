@@ -6,6 +6,7 @@
 import { get, post, put } from '../../../api'
 import { extend } from '../../../i18n'
 import type { MeetupCard, MeetupPage } from '../../../meetups'
+import type { PostFace } from '../../../posts'
 
 export type AdminMeetupTab = 'review' | 'reported' | 'live' | 'all'
 export const ADMIN_MEETUP_TABS: AdminMeetupTab[] = ['review', 'reported', 'live', 'all']
@@ -17,14 +18,21 @@ export interface AdminMeetup extends MeetupCard {
   // its host's record: taken down in 90 days, kept from meetups until
   host_removed: number; blocked_until?: string
 }
-export interface AdminMeetupList { meetups: AdminMeetup[]; more: boolean; review: number; reported: number }
+export interface AdminMeetupList { meetups: AdminMeetup[]; more: boolean; review: number; reported: number; noshows: number }
+// one marked 没来 who said why (HZ35)
+export interface AdminNoShow {
+  meetup_id: number; code: string; title: string; starts_at: string; ends_at: string; tz: string
+  customer_id: number; who: PostFace; host: PostFace; noshow_at: string; note: string; said_at?: string
+  state: 'said' | 'kept' | 'lifted'; count: number
+}
 export interface MeetupRules {
   max_open: number; per_day: number; newbie_days: number; newbie_open: number; newbie_people: number; max_people: number; store_max_people: number
   age_min: number; joins_hour: number; same_day: number; removed_max: number; block_days: number; block_words: string[]; held_words: string[]
+  noshow_max: number; noshow_days: number; ask_days: number
 }
 export type MeetupRuleNumber = Exclude<keyof MeetupRules, 'block_words' | 'held_words'>
 export const MEETUP_RULE_KEYS: MeetupRuleNumber[] = ['max_open', 'per_day', 'newbie_days', 'newbie_open', 'newbie_people', 'max_people', 'store_max_people',
-  'age_min', 'joins_hour', 'same_day', 'removed_max', 'block_days']
+  'age_min', 'joins_hour', 'same_day', 'removed_max', 'block_days', 'noshow_max', 'noshow_days', 'ask_days']
 export type MeetupMode = 'open' | 'stores' | 'off'
 export const MEETUP_MODES: MeetupMode[] = ['open', 'stores', 'off']
 export interface MeetupCountry { country: string; mode: MeetupMode }
@@ -39,6 +47,9 @@ export const meetupRules = () => get<MeetupRules>(`${A}/meetup-rules`)
 export const saveMeetupRules = (r: MeetupRules) => put<MeetupRules>(`${A}/meetup-rules`, r)
 export const meetupCountries = () => get<{ countries: MeetupCountry[] }>(`${A}/meetup-countries`)
 export const setMeetupCountry = (c: MeetupCountry) => put(`${A}/meetup-countries`, { country_code: c.country, mode: c.mode })
+export const adminNoShows = (tab: 'said' | 'done', offset = 0) => get<{ noshows: AdminNoShow[]; more: boolean }>(`${A}/meetup-noshows?tab=${tab}&offset=${offset}`)
+export const decideNoShow = (meetupID: number, customerID: number, lift: boolean, note: string) =>
+  post(`${A}/meetup-noshows/${meetupID}/${customerID}`, { lift, note })
 
 extend({
   'ad.hz.nav': ['活动', 'Events'],
@@ -96,4 +107,17 @@ extend({
   'ad.hz.m.open': ['开放', 'Open'], 'ad.hz.m.stores': ['只有店铺', 'Stores only'], 'ad.hz.m.off': ['关闭', 'Off'],
   'ad.hz.add_country': ['加一个国家', 'Add a country'], 'ad.hz.add': ['加上', 'Add'],
   'ad.hz.ph.signing': ['报名中', 'Signing up'], 'ad.hz.ph.full': ['已满', 'Full'], 'ad.hz.on': ['已成行', 'On'],
+  'ad.hz.r.noshow_max': ['近期被标“没来”几次以后，报名要发起人同意', 'No-shows before sign-ups need the host\'s yes'],
+  'ad.hz.r.noshow_days': ['“没来”算最近几天的', 'Days the no-shows are counted over'],
+  'ad.hz.r.ask_days': ['之后几天报名要发起人同意', 'Days sign-ups then need the host\'s yes'],
+  // 没来 said why (HZ35)
+  'ad.hz.t.noshows': ['没来申诉', 'No-show appeals'],
+  'ad.hz.ns.intro': ['发起人在活动结束后把没签到的人标成“没来”，被标的人 7 天内可以说明。撤销以后这次不算；保留就照算。',
+    'After a meetup its host marks those who did not check in as no-shows; they may say why within 7 days. Lifted, it does not count; kept, it does.'],
+  'ad.hz.ns.said': ['待处理', 'Waiting'], 'ad.hz.ns.done': ['已处理', 'Answered'], 'ad.hz.ns.none': ['没有要处理的', 'Nothing here'],
+  'ad.hz.ns.who': ['被标的人', 'Marked'], 'ad.hz.ns.when': ['标没来', 'Marked at'], 'ad.hz.ns.note': ['TA 的说明', 'What they said'],
+  'ad.hz.ns.count': ['近期没来 {n} 次', '{n} recent no-shows'],
+  'ad.hz.ns.lift': ['撤销没来', 'Lift it'], 'ad.hz.ns.keep': ['保留', 'Keep it'],
+  'ad.hz.ns.note_ph': ['处理说明（留痕，选填）', 'Note (kept, optional)'],
+  'ad.hz.ns.st.lifted': ['已撤销', 'Lifted'], 'ad.hz.ns.st.kept': ['已保留', 'Kept'],
 })

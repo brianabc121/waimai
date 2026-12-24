@@ -155,10 +155,27 @@ func (a *App) meetupRemind(ctx context.Context, id int64, mark string, states []
 	})
 }
 
-// meetupDone: it is over (a meetup still open at its end had its deadline already).
+// meetupDone: it is over (a meetup still open at its end had its deadline
+// already); those who went are asked for photos (HZ37).
 func (a *App) meetupDone(ctx context.Context, id int64) error {
-	_, err := a.DB.Exec(ctx, `UPDATE meetups SET status='done', ended_at=now(), updated_at=now() WHERE id=$1 AND status IN ('open', 'on') AND ends_at <= now()`, id)
-	return err
+	return a.inTx(ctx, func(tx pgx.Tx) error {
+		tag, err := tx.Exec(ctx, `UPDATE meetups SET status='done', ended_at=now(), updated_at=now() WHERE id=$1 AND status IN ('open', 'on') AND ends_at <= now()`, id)
+		if err != nil || tag.RowsAffected() == 0 {
+			return err
+		}
+		// those who went (checked in, or all going when it was held without
+		// check-in) and its host: 晒一晒 (HZ37), when anyone went
+		rows, err := tx.Query(ctx, `SELECT x.customer_id FROM meetup_people x JOIN meetups m ON m.id = x.meetup_id
+			WHERE x.meetup_id=$1 AND x.status='going' AND (x.arrived_at IS NOT NULL OR NOT m.checkin) ORDER BY x.customer_id`, id)
+		if err != nil {
+			return err
+		}
+		went, err := pgx.CollectRows(rows, pgx.RowTo[int64])
+		if err != nil || len(went) == 0 {
+			return err
+		}
+		return tellMeetup(ctx, tx, id, nil, "meetup.after", "活动结束了，晒一晒照片吧：%s", "It is over. Share some photos: %s", went...)
+	})
 }
 
 // meetupTakenDown ends a meetup whose post the platform took down (HZ57):

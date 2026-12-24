@@ -13,13 +13,13 @@ import { latest } from '../../../retry'
 import { fmtDate } from '../util'
 import './community'
 import {
-  ADMIN_MEETUP_TABS, adminMeetup, adminMeetups, blockMeetupHost, MEETUP_MODES, MEETUP_RULE_KEYS, meetupCountries, meetupRules, saveMeetupRules, setMeetupCountry,
-  type AdminMeetup, type AdminMeetupTab, type MeetupCountry, type MeetupMode, type MeetupRules,
+  ADMIN_MEETUP_TABS, adminMeetup, adminMeetups, adminNoShows, blockMeetupHost, decideNoShow, MEETUP_MODES, MEETUP_RULE_KEYS, meetupCountries, meetupRules, saveMeetupRules, setMeetupCountry,
+  type AdminMeetup, type AdminMeetupTab, type AdminNoShow, type MeetupCountry, type MeetupMode, type MeetupRules,
 } from './meetupsAdmin'
 
 const route = useRoute(), router = useRouter()
-type Tab = AdminMeetupTab | 'rules' | 'countries'
-const TABS: Tab[] = [...ADMIN_MEETUP_TABS, 'rules', 'countries']
+type Tab = AdminMeetupTab | 'noshows' | 'rules' | 'countries'
+const TABS: Tab[] = [...ADMIN_MEETUP_TABS, 'noshows', 'rules', 'countries']
 const tabOf = (q: unknown): Tab => TABS.includes(q as Tab) ? q as Tab : 'review'
 const tab = ref<Tab>(tabOf(route.query.tab))
 watch(tab, v => void router.replace({ query: { ...route.query, tab: v === 'review' ? undefined : v, id: undefined } }))
@@ -30,7 +30,7 @@ const say = (e: unknown) => e instanceof ApiError ? e.message : String(e)
 
 // ---- the list ----
 const f = reactive({ q: '', country: '' })
-const list = ref<AdminMeetup[]>([]), more = ref(false), counts = reactive({ review: 0, reported: 0 })
+const list = ref<AdminMeetup[]>([]), more = ref(false), counts = reactive({ review: 0, reported: 0, noshows: 0 })
 const turn = latest()
 async function load(next = false) {
   const lt = listTab.value
@@ -41,7 +41,7 @@ async function load(next = false) {
     const r = await adminMeetups({ tab: lt, q: f.q.trim(), country: f.country.trim(), offset: next ? list.value.length : 0 })
     if (!mine()) return
     list.value = next ? [...list.value, ...r.meetups] : r.meetups
-    more.value = r.more; counts.review = r.review; counts.reported = r.reported
+    more.value = r.more; counts.review = r.review; counts.reported = r.reported; counts.noshows = r.noshows
   } catch (e) { if (mine()) error.value = say(e) }
 }
 let typing = 0
@@ -101,6 +101,26 @@ async function block(days: number) {
   } catch (e) { note.value = say(e) } finally { busy.value = false }
 }
 
+// ---- 没来 said why (HZ35) ----
+const nsTab = ref<'said' | 'done'>('said'), noshows = ref<AdminNoShow[]>([]), nsMore = ref(false), nsNote = reactive<Record<string, string>>({})
+const nsKey = (x: AdminNoShow) => `${x.meetup_id}:${x.customer_id}`
+async function loadNoShows(next = false) {
+  try {
+    const r = await adminNoShows(nsTab.value, next ? noshows.value.length : 0)
+    noshows.value = next ? [...noshows.value, ...r.noshows] : r.noshows; nsMore.value = r.more
+  } catch (e) { error.value = say(e) }
+}
+watch([tab, nsTab], ([v]) => { if (v === 'noshows') void loadNoShows() }, { immediate: true })
+async function decideNs(x: AdminNoShow, lift: boolean) {
+  note.value = ''
+  try {
+    await decideNoShow(x.meetup_id, x.customer_id, lift, nsNote[nsKey(x)] ?? '')
+    noshows.value = noshows.value.filter(y => nsKey(y) !== nsKey(x))
+    counts.noshows = Math.max(0, counts.noshows - 1)
+    note.value = t('ad.hz.saved')
+  } catch (e) { note.value = say(e) }
+}
+
 // ---- the numbers ----
 const rules = ref<MeetupRules | null>(null)
 const words = reactive({ block: '', held: '' })
@@ -148,7 +168,8 @@ async function addCountry() {
     <p class="muted small" style="margin:0">{{ t('ad.hz.intro') }}</p>
     <div class="seg">
       <button v-for="k in TABS" :key="k" type="button" :class="{ on: tab === k }" :data-testid="'cyh-t-' + k" @click="tab = k">{{ t('ad.hz.t.' + k) }}
-        <i v-if="k === 'review' && counts.review" class="n">{{ counts.review }}</i><i v-if="k === 'reported' && counts.reported" class="n hot">{{ counts.reported }}</i></button>
+        <i v-if="k === 'review' && counts.review" class="n">{{ counts.review }}</i><i v-if="k === 'reported' && counts.reported" class="n hot">{{ counts.reported }}</i>
+        <i v-if="k === 'noshows' && counts.noshows" class="n">{{ counts.noshows }}</i></button>
     </div>
     <div v-if="error" class="banner bad">{{ error }}</div>
     <div v-if="note" class="banner ok" data-testid="cyh-note" @click="note = ''">{{ note }}</div>
@@ -219,6 +240,30 @@ async function addCountry() {
       </div>
     </template>
 
+    <div v-else-if="tab === 'noshows'" class="card cyh-ns" data-testid="cyh-noshows">
+      <p class="small muted">{{ t('ad.hz.ns.intro') }}</p>
+      <div class="seg sm">
+        <button type="button" :class="{ on: nsTab === 'said' }" @click="nsTab = 'said'">{{ t('ad.hz.ns.said') }}</button>
+        <button type="button" :class="{ on: nsTab === 'done' }" @click="nsTab = 'done'">{{ t('ad.hz.ns.done') }}</button>
+      </div>
+      <p v-if="!noshows.length" class="muted small">{{ t('ad.hz.ns.none') }}</p>
+      <div v-for="x in noshows" :key="nsKey(x)" class="ns-row" data-testid="cyh-noshow" :data-meetup="x.meetup_id" :data-customer="x.customer_id">
+        <div class="ns-h"><a :href="`/events/${x.code}`" target="_blank" rel="noopener"><b>{{ x.title }}</b></a>
+          <small class="muted">{{ whenText(x) }}</small></div>
+        <div class="small">{{ t('ad.hz.ns.who') }}：<b>{{ x.who.name }}</b> <small class="muted">@{{ x.who.handle }} · {{ t('ad.hz.ns.count', { n: x.count }) }}</small>
+          · {{ t('ad.hz.host') }}：{{ x.host.name }} <small class="muted">@{{ x.host.handle }}</small></div>
+        <div class="small">{{ t('ad.hz.ns.when') }}：{{ whenText({ starts_at: x.noshow_at, tz: x.tz }) }}</div>
+        <blockquote class="small">{{ t('ad.hz.ns.note') }}：{{ x.note }}</blockquote>
+        <div v-if="x.state === 'said'" class="ns-ops">
+          <input v-model="nsNote[nsKey(x)]" maxlength="200" :placeholder="t('ad.hz.ns.note_ph')" />
+          <button type="button" class="btn small primary" data-testid="cyh-ns-lift" @click="decideNs(x, true)">{{ t('ad.hz.ns.lift') }}</button>
+          <button type="button" class="btn small" data-testid="cyh-ns-keep" @click="decideNs(x, false)">{{ t('ad.hz.ns.keep') }}</button>
+        </div>
+        <small v-else class="muted">{{ t('ad.hz.ns.st.' + x.state) }}</small>
+      </div>
+      <button v-if="nsMore" type="button" class="btn small" @click="loadNoShows(true)">{{ t('ad.hz.more', { n: 20 }) }}</button>
+    </div>
+
     <form v-else-if="tab === 'rules'" class="card cyh-rules" data-testid="cyh-rules" @submit.prevent="saveRules">
       <template v-if="rules">
         <label v-for="k in MEETUP_RULE_KEYS" :key="k" class="fld"><span class="small">{{ t('ad.hz.r.' + k) }}</span><input v-model.number="rules[k]" type="number" min="0" :data-key="k" /></label>
@@ -250,6 +295,13 @@ async function addCountry() {
 
 <style scoped>
 .cyh { display: grid; gap: 12px; }
+.cyh-ns { display: grid; gap: 10px; }
+.seg.sm button { padding: 4px 12px; }
+.ns-row { display: grid; gap: 4px; border-top: 1px solid var(--line); padding-top: 10px; }
+.ns-h { display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; }
+.ns-row blockquote { margin: 2px 0; padding: 6px 10px; background: #faf6ef; border-radius: 8px; white-space: pre-wrap; }
+.ns-ops { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.ns-ops input { flex: 1 1 200px; padding: 4px 8px; }
 .seg { display: inline-flex; flex-wrap: wrap; justify-self: start; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; background: #fff; padding: 0; }
 .seg button { border: 0; border-inline-end: 1px solid var(--line); border-radius: 0; background: none; color: var(--ink); padding: 6px 14px; cursor: pointer; font: inherit; font-size: 13px; }
 .seg button:last-child { border-inline-end: 0; }

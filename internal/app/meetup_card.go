@@ -19,10 +19,10 @@ var meetupCodeRe = regexp.MustCompile(`^[A-Z0-9]{8}$`)
 
 func meetupCodeOK(s string) bool { return meetupCodeRe.MatchString(s) }
 
-// meetupOutSQL: a meetup's post (p) is seen outside its meetup's page only
-// while it is in the plaza's feed (HZ13): not on its writer's page, nor
-// given to search engines, when it is not.
-const meetupOutSQL = `(p.meetup_id IS NULL OR p.plaza = 'in')`
+// meetupOutSQL: a meetup's post (p), and a 晒一晒 of one (HZ37), is seen
+// outside its meetup's page only while it is in the plaza's feed (HZ13): not
+// on its writer's page, nor given to search engines, when it is not.
+const meetupOutSQL = `(p.meetup_id IS NULL AND p.shot_of IS NULL OR p.plaza = 'in')`
 
 // meetupSendableSQL: a meetup's card goes in a message while it is to come
 // and its post is out; one only for those with its link, with its link now
@@ -54,6 +54,12 @@ type meetupSeen struct {
 	movedOK  *bool
 	platform bool
 	store    bool // the store it is at (HZ49)
+	// the day and after (HZ34, HZ35): their own code, here, marked 没来
+	pass        string
+	arrivedAt   *time.Time
+	noshowAt    *time.Time
+	noshowState string
+	noshowNote  string
 }
 
 // in: they signed up, wait, were let in or wait for the host
@@ -81,8 +87,9 @@ func seesMeetup(ctx context.Context, q Querier, m *meetupRow, v CardViewer, code
 			s.ok, s.host = true, true
 			return s, nil
 		}
-		err := q.QueryRow(ctx, `SELECT status, plus, hidden, moved_ok FROM meetup_people WHERE meetup_id=$1 AND customer_id=$2`, m.ID, v.CustomerID).
-			Scan(&s.role, &s.plus, &s.hidden, &s.movedOK)
+		err := q.QueryRow(ctx, `SELECT status, plus, hidden, moved_ok, coalesce(pass, ''), arrived_at, noshow_at, noshow_state, noshow_note
+			FROM meetup_people WHERE meetup_id=$1 AND customer_id=$2`, m.ID, v.CustomerID).
+			Scan(&s.role, &s.plus, &s.hidden, &s.movedOK, &s.pass, &s.arrivedAt, &s.noshowAt, &s.noshowState, &s.noshowNote)
 		if err != nil && !isNoRows(err) {
 			return nil, err
 		}
@@ -130,12 +137,12 @@ func seesMeetup(ctx context.Context, q Querier, m *meetupRow, v CardViewer, code
 	return s, nil
 }
 
-// meetupPostSees: a meetup's post (its talk) is seen by whoever sees the
-// meetup; any other post is not this file's business.
+// meetupPostSees: a meetup's post (its talk), and a 晒一晒 of it, is seen by
+// whoever sees the meetup; any other post is not this file's business.
 func meetupPostSees(ctx context.Context, q Querier, postID, customerID, branchID int64) (bool, error) {
 	var id int64
 	var code string
-	err := q.QueryRow(ctx, `SELECT m.id, m.code FROM posts p JOIN meetups m ON m.id = p.meetup_id WHERE p.id=$1`, postID).Scan(&id, &code)
+	err := q.QueryRow(ctx, `SELECT m.id, m.code FROM posts p JOIN meetups m ON m.id = coalesce(p.meetup_id, p.shot_of) WHERE p.id=$1`, postID).Scan(&id, &code)
 	if isNoRows(err) {
 		return true, nil
 	}
@@ -200,6 +207,10 @@ type MeetupCard struct {
 	HostHeld int `json:"host_held"`
 	// Mine: host, or the one looking's status in it
 	Mine string `json:"mine,omitempty"`
+	// once over (HZ31): how many went (those who checked in, when any did),
+	// and its 晒一晒
+	Went      int `json:"went,omitempty"`
+	ShotCount int `json:"shot_count,omitempty"`
 }
 
 func (m *meetupRow) phase() string {
@@ -308,6 +319,7 @@ func dressMeetupCards(ctx context.Context, q Querier, rows []*meetupRow, cards [
 	if err != nil {
 		return err
 	}
+	done := []int64{}
 	for i, m := range rows {
 		c := cards[i]
 		if m.HostKind == "customer" {
@@ -316,8 +328,39 @@ func dressMeetupCards(ctx context.Context, q Querier, rows []*meetupRow, cards [
 		for _, id := range faces[m.ID] {
 			c.Faces = append(c.Faces, fs[id])
 		}
+		if c.Phase == "done" {
+			done = append(done, m.ID)
+		}
 	}
-	return nil
+	if len(done) == 0 {
+		return nil
+	}
+	// once over: how many went (checked in, with the host, when any did; else
+	// all going) and its 晒一晒 out (HZ31)
+	r, err = q.Query(ctx, `SELECT m.id,
+			coalesce((SELECT sum(1 + x.plus) FROM meetup_people x WHERE x.meetup_id = m.id AND x.status = 'going' AND x.arrived_at IS NOT NULL), 0),
+			(SELECT count(*) FROM posts p WHERE p.shot_of = m.id AND p.status = 'published' AND NOT p.shot_folded)
+		FROM meetups m WHERE m.id = ANY($1)`, done)
+	if err != nil {
+		return err
+	}
+	defer r.Close()
+	for r.Next() {
+		var id int64
+		var arrived, shots int
+		if err := r.Scan(&id, &arrived, &shots); err != nil {
+			return err
+		}
+		c := byID[id]
+		c.Went, c.ShotCount = c.Going, shots
+		if arrived > 0 {
+			c.Went = arrived
+			if c.HostKind == "customer" {
+				c.Went++
+			}
+		}
+	}
+	return r.Err()
 }
 
 // hostsHeld: how many meetups each of these customers held to their end.
@@ -419,6 +462,27 @@ type MeetupPage struct {
 	// whether its post is in the plaza's feed (HZ13)
 	Lang   string `json:"lang,omitempty"`
 	InFeed bool   `json:"in_feed,omitempty"`
+	// the day and after (HZ34–HZ37): check-in is held, open now; the host
+	// marks 没来 now; the one looking's own code, when they arrived, their
+	// 没来; its 晒一晒, and whether they may post one
+	Checkin     bool          `json:"checkin"`
+	CheckinOpen bool          `json:"checkin_open"`
+	NoShowOpen  bool          `json:"noshow_open,omitempty"`
+	Pass        string        `json:"pass,omitempty"`
+	ArrivedAt   *time.Time    `json:"arrived_at,omitempty"`
+	NoShow      *MeetupNoShow `json:"noshow,omitempty"`
+	Shots       []MeetupShot  `json:"shots"`
+	MayShoot    bool          `json:"may_shoot"`
+	ShotToFeed  bool          `json:"shot_to_feed,omitempty"`
+}
+
+// MeetupNoShow is the one looking marked 没来 (HZ35): what they said, the
+// platform's answer, until when they may say why.
+type MeetupNoShow struct {
+	At       time.Time `json:"at"`
+	State    string    `json:"state"`
+	Note     string    `json:"note,omitempty"`
+	SayUntil time.Time `json:"say_until"`
 }
 
 // MeetupStore is the store a meetup is at.
@@ -496,6 +560,23 @@ func (a *App) meetupPage(ctx context.Context, v CardViewer, id int64, code, lang
 	out := &MeetupPage{MeetupCard: *card, Intro: m.Intro, Photos: m.Photos, PlusMax: m.PlusMax, Questions: m.Questions,
 		ListShown: m.ListShown, EndWhy: m.EndWhy, EndNote: m.EndNote, Extended: m.Extended, Moves: m.Moves,
 		Plus: s.plus, Hidden: s.hidden, MovedOK: s.movedOK, People: []MeetupFace{}}
+	now := time.Now()
+	out.Checkin, out.CheckinOpen = m.Checkin, m.checkinOpen(now)
+	if s.role == "going" {
+		out.Pass, out.ArrivedAt = s.pass, s.arrivedAt
+		if s.noshowAt != nil {
+			out.NoShow = &MeetupNoShow{At: *s.noshowAt, State: s.noshowState, Note: s.noshowNote,
+				SayUntil: s.noshowAt.Add(meetupNoShowSayDays * 24 * time.Hour)}
+		}
+	}
+	if s.host {
+		out.NoShowOpen = m.noShowOpen(now)
+	}
+	out.MayShoot = v.Kind == "customer" && m.mayShoot(s, now)
+	out.ShotToFeed = out.MayShoot && m.Audience == "public" && m.PostStatus == "published"
+	if out.Shots, err = meetupShots(ctx, a.DB, m.ID, v.CustomerID, s.host || s.platform); err != nil {
+		return nil, err
+	}
 	// a private place: the area and a blurred point, its address only to those let in (HZ58)
 	out.At = LatLng{m.Lat, m.Lng}
 	out.PlaceName = m.PlaceName
