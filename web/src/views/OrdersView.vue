@@ -863,7 +863,7 @@ const guideCard = computed(() => {
               </tr>
             </thead>
             <tbody>
-              <tr v-for="(o, oi) in shown" :key="o.id" :data-guide="oi === 0 ? 'ord-card' : undefined" class="ord"
+              <tr v-for="(o, oi) in shown" :key="o.id" :data-guide="oi === 0 ? 'ord-card' : undefined" :data-order="o.id" class="ord"
                 :class="{ sel: o.id === selectedId, pend: o.acceptance_status === 'pending' }" @click="openOrder(o.id, $event)">
                 <td class="order-time">
                   <time :datetime="o.created_at" data-testid="ord-time"><span class="order-clock">{{ placedAt(o).clock }}</span><span class="order-date">{{ placedAt(o).date }}</span></time>

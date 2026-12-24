@@ -250,7 +250,8 @@ func openBillSummaryOf(sum *app.BillSummary) any {
 	v["settlements"] = list
 	bals := make([]gin.H, len(sum.Balances))
 	for i, x := range sum.Balances {
-		bals[i] = gin.H{"currency": x.Currency, "balance": x.Balance, "coupon_in": x.CouponIn, "paid_out": x.PaidOut, "to_fee": x.ToFee}
+		bals[i] = gin.H{"currency": x.Currency, "balance": x.Balance, "coupon_in": x.CouponIn, "taken_back": x.TakenBack,
+			"paid_out": x.PaidOut, "to_fee": x.ToFee}
 	}
 	v["balances"] = bals
 	delete(v, "withdrawals")

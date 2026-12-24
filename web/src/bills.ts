@@ -40,6 +40,8 @@ extend({
     'What the platform owes you for its coupons, added as each order is completed. It is kept apart from the platform service fees and is never set against them by itself: ask the platform to transfer it to you, or to move some of it to your fees.'],
   'mbal.balance': ['余额', 'Balance'],
   'mbal.sums': ['平台券补贴入账 {c} · 已打款 {p} · 转去充服务费 {f}', 'Coupon discounts in {c} · transferred {p} · moved to fees {f}'],
+  'mbal.back': ['退款收回 {b}：订单完成后又退款，平台券不再补的部分', 'Refunds took back {b}: what the platform\'s coupons no longer pay for after orders were refunded'],
+  'mbal.neg': ['余额不够收回，还差 {v}：以后进来的平台券补贴先补上这部分。', 'The balance did not hold what refunds took back: {v} short. What the platform\'s coupons bring in next fills this first.'],
   'mbal.k.payout': ['提现打款', 'Transferred to you'], 'mbal.k.fee': ['提现充平台服务费', 'Moved to platform fees'],
   'mbal.ref': ['{d} 转账 · {ref}', 'Transferred {d} · {ref}'], 'mbal.note': ['备注：{v}', 'Note: {v}'],
   'mbal.revoked': ['已撤销', 'Taken back'], 'mbal.revoked_why': ['撤销原因：{v}', 'Why it was taken back: {v}'],

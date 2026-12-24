@@ -50,7 +50,7 @@ try {
   const adminApi = await signIn(admin, 'admin')
   const store = await ownerApi('GET', '/stores/makati')
   const mid = (await ownerApi('GET', `/merchant/branches/${store.branch.id}/fees`)).merchant_id
-  const none = { balance: 0, coupon_in: 0, paid_out: 0, to_fee: 0, fee_due: 0 }
+  const none = { balance: 0, coupon_in: 0, taken_back: 0, paid_out: 0, to_fee: 0, fee_due: 0 }
   const board = async () => (await adminApi('GET', `/admin/merchant-balances?merchant=${mid}`)).balances.find(b => b.currency === 'PHP') ?? none
   const owed = async () => ((await ownerApi('GET', `/merchant/branches/${store.branch.id}/fees`)).books.find(b => b.currency === 'PHP') ?? { due: 0 }).due
   const before = await board(), owedBefore = await owed()
@@ -191,6 +191,46 @@ try {
     expect((await board()).balance, b0.balance, 'after taking the transfer back')
     await shot(admin, 'c18-admin-balance-log')
     step('a transfer out of the balance leaves the fees alone; taken back, the balance is whole again (' + day + ')')
+  }
+
+  // ---- the order is given back afterwards: what the coupon no longer pays for comes back out of the balance ----
+  {
+    const b4 = await board(), owed4 = await owed()
+    await owner.goto(BASE + '/merchant/orders')
+    await owner.click('button:has-text("历史")')
+    await owner.click(`.ord[data-order="${o.id}"]`)
+    await owner.click(tid('refund-btn'))
+    await owner.waitForSelector(tid('refund-sheet'))
+    await owner.click(`${tid('refund-reason')} >> nth=-1`)
+    // one bowl of rice: the ₱10 coupon still fits what is left, nothing is taken back
+    const rice = `${tid('refund-line')}:has-text("卤肉饭") ${tid('refund-more')}`
+    await owner.click(rice)
+    await owner.locator(`${tid('refund-ok')}:not([disabled])`).waitFor()
+    expect(await owner.locator(tid('refund-subsidy')).count(), 0, 'one dish back: the coupon still fits the rest')
+    // everything: the coupon's ₱10 comes back out
+    await owner.click(rice)
+    await owner.click(`${tid('refund-line')}:has-text("冰柠檬茶") ${tid('refund-more')}`)
+    await owner.waitForSelector(tid('refund-subsidy'))
+    const told = await text(owner, tid('refund-subsidy'))
+    expect(told.includes('₱10') && told.includes('商家余额'), true, 'the refund says what it takes back: ' + told)
+    await shot(owner, 'c19-refund-subsidy-back')
+    await owner.locator(`${tid('refund-ok')}:not([disabled])`).click()
+    await owner.waitForSelector(tid('refund-sheet'), { state: 'detached' })
+    const b5 = await board()
+    expect([b5.balance, b5.taken_back, b5.coupon_in].join(), [b4.balance - 1000, b4.taken_back + 1000, b4.coupon_in].join(), 'the refund took the coupon back out of the balance')
+    expect(await owed() <= owed4, true, 'the refund gave the order\'s fee back in its own book')
+    step('the order given back whole: its ₱10 of platform coupon left the merchant\'s balance with the refund')
+
+    await owner.goto(BASE + '/merchant/bills?tab=summary')
+    const back = await text(owner, `${tid('bill-balance')}[data-currency=PHP] ${tid('bill-balance-back')}`)
+    expect(back.includes('退款收回') && Math.round(Number(back.replace(/：.*$/, '').replace(/[^0-9.]/g, '')) * 100) === b5.taken_back, true, 'the store\'s bill: ' + back)
+    await shot(owner, 'c20-bill-balance-back')
+    await admin.goto(BASE + '/admin/bills')
+    await admin.click(tid('abl-tab-settle'))
+    const cell = await text(admin, `${tid('amb-balance')}[data-merchant="${mid}"][data-currency=PHP] ${tid('amb-back')}`)
+    expect(Math.round(Number(cell.replace(/[^0-9.]/g, '')) * 100), b5.taken_back, 'the platform\'s page: ' + cell)
+    await shot(admin, 'c21-admin-balance-back')
+    step('the store\'s bill and the platform\'s page both show what refunds took back')
   }
 } finally {
   for (const f of cleanup) await f().catch(e => errors.push('cleanup: ' + e.message))

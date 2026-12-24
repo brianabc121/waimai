@@ -671,7 +671,9 @@ export interface RefundQuote { lines: RefundLine[]; dishes: number; suggested: n
   // and how the suggested (or given) amount splits between the money paid and the balance
   credit_paid?: number; can_credit?: boolean; cash_part?: number; credit_part?: number; stored_part?: number; refund_id?: number
   // what session cards paid for the lines: it goes back to the cards as uses (BK6)
-  pack_part?: number }
+  pack_part?: number
+  // what the refund takes back, out of the merchant's balance, of what the platform's coupons paid for the order (BT1)
+  subsidy_back?: number }
 export interface QuoteLine { item_id: number; name: string; name_en: string; name_tr?: string; unit_price: number; qty: number; line_total: number
   options: LineOption[]; note: string; note_tags?: LineNoteTag[]; needs_prep?: boolean; basket?: number
   // a line given free with another (买赠); gift_value is what one of it sells for
@@ -989,7 +991,7 @@ export interface Settlement {
 // to the merchant's platform fees go out. fee_due (to the platform only) is
 // the other book: what the merchant owes in fees now, below 0 paid ahead.
 export interface MerchantBalance {
-  merchant_id: number; merchant_name?: string; currency: string; balance: number; coupon_in: number; paid_out: number; to_fee: number; fee_due?: number
+  merchant_id: number; merchant_name?: string; currency: string; balance: number; coupon_in: number; taken_back?: number; paid_out: number; to_fee: number; fee_due?: number
 }
 export interface MerchantWithdrawal {
   id: number; merchant_id: number; merchant_name?: string; currency: string; kind: 'payout' | 'fee'; amount: number

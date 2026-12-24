@@ -2100,11 +2100,13 @@ func (s *feeStore) settlementOf(t *testing.T) (id, amount int64, booked bool) {
 	return
 }
 
-// mbAccts is a merchant's balance with the platform in a currency: its four
-// accounts. Balance is what the platform owes it; Coupon (what the
-// platform's coupons on its completed orders brought in) is never above 0,
-// the other three never below; together they are 0 (W70).
-type mbAccts struct{ Balance, Coupon, Paid, Fee int64 }
+// mbAccts is a merchant's balance with the platform in a currency: its five
+// accounts. Balance is what the platform owes it (below 0: what the
+// merchant owes, after a refund took back coupons whose money had left the
+// balance, W72); Coupon (what the platform's coupons on its completed
+// orders brought in) is never above 0; Paid, Fee and Back (what refunds by
+// dish took back of the coupons) never below; together they are 0 (W70).
+type mbAccts struct{ Balance, Coupon, Paid, Fee, Back int64 }
 
 // balance checks the merchant's balance with the platform in pesos.
 func (s *feeStore) balance(t *testing.T, step string, want mbAccts) {
@@ -2112,13 +2114,13 @@ func (s *feeStore) balance(t *testing.T, step string, want mbAccts) {
 	var got mbAccts
 	noErr(t, testApp.DB.QueryRow(context.Background(), `SELECT COALESCE(sum(balance) FILTER (WHERE kind = 'mb_balance'), 0),
 			COALESCE(sum(balance) FILTER (WHERE kind = 'mb_coupon'), 0), COALESCE(sum(balance) FILTER (WHERE kind = 'mb_paid'), 0),
-			COALESCE(sum(balance) FILTER (WHERE kind = 'mb_fee'), 0)
+			COALESCE(sum(balance) FILTER (WHERE kind = 'mb_fee'), 0), COALESCE(sum(balance) FILTER (WHERE kind = 'mb_back'), 0)
 		FROM wallet_accounts WHERE merchant_id = $1 AND currency = 'PHP' AND starts_with(kind, 'mb_')`, s.merchantID).
-		Scan(&got.Balance, &got.Coupon, &got.Paid, &got.Fee))
+		Scan(&got.Balance, &got.Coupon, &got.Paid, &got.Fee, &got.Back))
 	if got != want {
 		t.Fatalf("%s: the merchant's balance is %+v, want %+v", step, got, want)
 	}
-	if sum := got.Balance + got.Coupon + got.Paid + got.Fee; sum != 0 {
+	if sum := got.Balance + got.Coupon + got.Paid + got.Fee + got.Back; sum != 0 {
 		t.Fatalf("%s: the merchant's balance adds up to %d", step, sum)
 	}
 }

@@ -20,6 +20,8 @@ import (
 //	46.56 cannot be transferred (46.55 at most); 46.55 transferred: balance 0
 //	that transfer taken back: balance 46.55
 //	the round of the worker afterwards books nothing more: balance 46.55
+//	the tea goes back: the coupon's 50.00 comes back out, 46.55 − 50.00 = −3.45;
+//	its fee of 3.45 comes back in the fee book: −3.45 owed (paid ahead)
 func TestPlatformFeeBalanceOverHTTP(t *testing.T) {
 	f := newFixture(t)
 	ctx := context.Background()
@@ -163,4 +165,38 @@ func TestPlatformFeeBalanceOverHTTP(t *testing.T) {
 		t.Fatal("the platform does not read the store's statement as the month's summary")
 	}
 	admin.want(404, "NOT_FOUND", "POST", "/admin/settlements/1/paid", map[string]any{"paid_on": day, "transfer_ref": "BDO-1"}, "Idempotency-Key", uniq("k"))
+
+	// the tea goes back afterwards (§13.8): asked first, the answer says the
+	// coupon's 50.00 comes back out of the balance, and nothing is written;
+	// the refund takes it out of the 46.55 there: 3.45 short, which the
+	// store and the platform read, and nothing leaves the balance. The fee
+	// of 3.45 comes back in its own book: paid ahead
+	var line int64
+	noErr(t, a.DB.QueryRow(ctx, `SELECT id FROM order_items WHERE order_id = $1`, order).Scan(&line))
+	refunds := fmt.Sprintf("/merchant/orders/%d/refunds", order)
+	tea := []map[string]any{{"item_id": line, "qty": 1}}
+	q := owner.want(200, "", "POST", refunds, map[string]any{"lines": tea, "reason_kind": "store", "dry": true})["quote"].(map[string]any)
+	if q["subsidy_back"].(float64) != 5000 {
+		t.Fatalf("asked what giving the tea back takes back: %v, want 50.00", q["subsidy_back"])
+	}
+	balance("asked only", 4655)
+	done := owner.want(200, "", "POST", refunds, map[string]any{"lines": tea, "reason_kind": "store", "reason": "洒了", "method": "现金",
+		"amount": q["suggested"]}, "Idempotency-Key", uniq("k"))["quote"].(map[string]any)
+	if done["subsidy_back"].(float64) != 5000 {
+		t.Fatalf("the tea given back takes back %v, want 50.00", done["subsidy_back"])
+	}
+	sum = balance("the tea given back", -345)
+	if b := sum["balances"].([]any)[0].(map[string]any); b["taken_back"].(float64) != 5000 || b["coupon_in"].(float64) != 5000 {
+		t.Fatalf("the store reads what the refund took back: %v", b)
+	}
+	owed("the fee comes back in its own book", -345)
+	board = admin.want(200, "", "GET", list, nil)
+	if b := board["balances"].([]any); len(b) != 1 || b[0].(map[string]any)["balance"].(float64) != -345 || b[0].(map[string]any)["taken_back"].(float64) != 5000 {
+		t.Fatalf("the platform reads what the refund took back: %v", b)
+	}
+	short = admin.want(409, "MB_SHORT", "POST", take, map[string]any{"currency": "PHP", "kind": "payout", "amount": 1, "paid_on": day, "transfer_ref": "BDO-1"},
+		"Idempotency-Key", uniq("k"))
+	if most := short["error"].(map[string]any)["details"].(map[string]any)["most"].(float64); most != 0 {
+		t.Fatalf("at most %v can be transferred out of a balance below 0, want 0", most)
+	}
 }

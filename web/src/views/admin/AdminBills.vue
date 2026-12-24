@@ -20,10 +20,11 @@ import '../../bills'
 // The back office is Chinese and English only.
 extend({
   'ad.mb.tab': ['商家余额', 'Merchant balances'],
-  'ad.mb.hint': ['平台券补贴在订单完成时记进商家余额，是平台欠商户的钱。它和平台服务费是两本独立的账，不会自动抵扣：要么打款给商户，要么在这里手动转去充服务费（两边各记一笔，各带备注）。',
-    'The platform coupon discounts of an order go into the merchant\'s balance as the order is completed: money the platform owes it. The balance and the platform service fees are two books kept apart, and nothing is set against the fees by itself: transfer the money to the merchant, or move some to its fees here by hand (one line on each side, each with its note).'],
+  'ad.mb.hint': ['平台券补贴在订单完成时记进商家余额，是平台欠商户的钱。它和平台服务费是两本独立的账，不会自动抵扣：要么打款给商户，要么在这里手动转去充服务费（两边各记一笔，各带备注）。订单完成后又退款，平台券不再补的部分跟着退款从余额收回；余额已经打款或转走、不够收回时记成负数，以后进来的补贴先补上，补平之前不能打款或转出。',
+    'The platform coupon discounts of an order go into the merchant\'s balance as the order is completed: money the platform owes it. The balance and the platform service fees are two books kept apart, and nothing is set against the fees by itself: transfer the money to the merchant, or move some to its fees here by hand (one line on each side, each with its note). When a completed order is refunded, what the platform\'s coupons no longer pay for comes back out of the balance with the refund; a balance already transferred or moved goes below 0 by it, is filled first by what comes in next, and nothing leaves it until then.'],
   'ad.mb.search': ['搜商户名', 'Merchant name'], 'ad.mb.go': ['搜索', 'Search'], 'ad.mb.saved': ['已记下', 'Recorded'], 'ad.mb.undone': ['已撤销', 'Taken back'],
-  'ad.mb.c.merchant': ['商户', 'Merchant'], 'ad.mb.c.balance': ['商家余额', 'Balance'], 'ad.mb.c.in': ['平台券补贴入账', 'Coupon discounts in'],
+  'ad.mb.c.merchant': ['商户', 'Merchant'], 'ad.mb.c.balance': ['商家余额', 'Balance'], 'ad.mb.c.in': ['平台券补贴入账', 'Coupon discounts in'], 'ad.mb.c.back': ['退款收回', 'Taken back by refunds'],
+  'ad.mb.neg': ['退款收回时余额不够，欠 {v}；以后进来的补贴先补上', 'Refunds took back more than it held: {v} short, filled first by what comes in next'],
   'ad.mb.c.paid': ['已打款', 'Transferred'], 'ad.mb.c.to_fee': ['已转去充服务费', 'Moved to fees'], 'ad.mb.c.fee_due': ['现在欠服务费', 'Fees owed now'],
   'ad.mb.prepaid': ['预存 {v}', '{v} paid ahead'],
   'ad.mb.payout': ['打款', 'Transfer'], 'ad.mb.fee': ['转去充服务费', 'Move to fees'],
@@ -211,19 +212,21 @@ async function showOrders(s: Settlement) {
       </form>
       <div class="card" style="padding:0;overflow:auto">
         <table class="data" data-testid="amb-balances">
-          <thead><tr><th>{{ t('ad.mb.c.merchant') }}</th><th class="r">{{ t('ad.mb.c.balance') }}</th><th class="r">{{ t('ad.mb.c.in') }}</th><th class="r">{{ t('ad.mb.c.paid') }}</th>
+          <thead><tr><th>{{ t('ad.mb.c.merchant') }}</th><th class="r">{{ t('ad.mb.c.balance') }}</th><th class="r">{{ t('ad.mb.c.in') }}</th><th class="r">{{ t('ad.mb.c.back') }}</th><th class="r">{{ t('ad.mb.c.paid') }}</th>
             <th class="r">{{ t('ad.mb.c.to_fee') }}</th><th class="r">{{ t('ad.mb.c.fee_due') }}</th><th></th></tr></thead>
           <tbody>
             <template v-for="b in balances" :key="b.merchant_id + b.currency">
               <tr data-testid="amb-balance" :data-merchant="b.merchant_id" :data-currency="b.currency">
                 <td><b>{{ b.merchant_name }}</b><div class="small muted">#{{ b.merchant_id }} · {{ b.currency }}</div></td>
-                <td class="r"><b data-testid="amb-now">{{ money(b.balance, b.currency) }}</b></td>
-                <td class="r">{{ money(b.coupon_in, b.currency) }}</td><td class="r">{{ money(b.paid_out, b.currency) }}</td>
+                <td class="r"><b :class="{ owed: b.balance < 0 }" data-testid="amb-now">{{ money(b.balance, b.currency) }}</b>
+                  <div v-if="b.balance < 0" class="small owed" data-testid="amb-owed">{{ t('ad.mb.neg', { v: money(-b.balance, b.currency) }) }}</div></td>
+                <td class="r">{{ money(b.coupon_in, b.currency) }}</td><td class="r" data-testid="amb-back">{{ money(b.taken_back ?? 0, b.currency) }}</td>
+                <td class="r">{{ money(b.paid_out, b.currency) }}</td>
                 <td class="r">{{ money(b.to_fee, b.currency) }}</td><td class="r" data-testid="amb-fee-due">{{ feeDue(b) }}</td>
                 <td class="r nowrap"><button class="btn small primary" :disabled="!(b.balance > 0)" data-testid="amb-payout" @click="take(b, 'payout')">{{ t('ad.mb.payout') }}</button>
                   <button class="btn small" :disabled="!(b.balance > 0)" data-testid="amb-fee" @click="take(b, 'fee')">{{ t('ad.mb.fee') }}</button></td>
               </tr>
-              <tr v-if="taking?.b.merchant_id === b.merchant_id && taking?.b.currency === b.currency"><td colspan="7">
+              <tr v-if="taking?.b.merchant_id === b.merchant_id && taking?.b.currency === b.currency"><td colspan="8">
                 <form class="stack" style="gap:8px" data-testid="amb-form" :data-kind="taking.kind" @submit.prevent="saveTake">
                   <div><b>{{ t('ad.mb.f.' + taking.kind, { m: b.merchant_name ?? '' }) }}</b>
                     <div class="small muted">{{ t(`ad.mb.f.${taking.kind}_hint`) }}</div>
@@ -313,4 +316,5 @@ async function showOrders(s: Settlement) {
 .nowrap { white-space: nowrap; } .nowrap .btn { margin-inline-start: 6px; }
 .pay { align-items: flex-end; } .pay .field { margin: 0; }
 .struck { text-decoration: line-through; color: var(--muted); }
+.owed { color: var(--bad, #b3261e); }
 </style>

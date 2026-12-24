@@ -11,21 +11,28 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
-// 商家余额 (docs/PLATFORM_FEE_DESIGN.md §13.6, §13.7; docs/BALANCE_CHECK.md
-// W66, W70, W71): what the platform owes a merchant for the platform coupons
+// 商家余额 (docs/PLATFORM_FEE_DESIGN.md §13.6–§13.8; docs/BALANCE_CHECK.md
+// W66, W70–W72): what the platform owes a merchant for the platform coupons
 // its customers used. What the coupons took off an order goes into it the
-// moment the order is completed (bookOrderSubsidy); money leaves it only by
-// an administrator's hand: a transfer to the merchant, or a move to pay the
+// moment the order is completed (bookOrderSubsidy), and what a refund by
+// dish leaves them no more to take off comes back out with the refund
+// (returnOrderSubsidy). Besides that, money leaves it only by an
+// administrator's hand: a transfer to the merchant, or a move to pay the
 // merchant's platform fees. It is a book of its own beside the fee book, one
 // per merchant and currency in the merchant's book: the two are never set
 // against each other by themselves, and a move between them writes one line
 // in each, each with its note.
 
 const (
-	acctMBBalance = "mb_balance" // what the platform owes the merchant now (≥ 0)
-	acctMBCoupon  = "mb_coupon"  // what the platform's coupons on its orders brought in (≤ 0)
-	acctMBPaid    = "mb_paid"    // what the platform transferred to it (≥ 0)
-	acctMBFee     = "mb_fee"     // what was moved to pay its platform fees (≥ 0)
+	// what the platform owes the merchant now; below 0 when a refund took
+	// back coupons whose money was transferred or moved to the fees
+	// already: the merchant owes that much, and what its next orders bring
+	// in fills it first (W72)
+	acctMBBalance = "mb_balance"
+	acctMBCoupon  = "mb_coupon" // what the platform's coupons on its orders brought in (≤ 0)
+	acctMBPaid    = "mb_paid"   // what the platform transferred to it (≥ 0)
+	acctMBFee     = "mb_fee"    // what was moved to pay its platform fees (≥ 0)
+	acctMBBack    = "mb_back"   // what refunds took back of what the coupons brought in (≥ 0)
 )
 
 // The two ways out of a merchant's balance.
@@ -87,7 +94,9 @@ func booksOnCompletion(ctx context.Context, tx pgx.Tx, orderID int64) error {
 // platform's, its platform_subsidy), which nothing changes after the order
 // is completed. An order not completed, one with nothing from the platform,
 // one booked already, and one whose month's statement went in whole before
-// (00401) are left alone.
+// (00401) are left alone. What refunds took back of the coupons before
+// they went in (rows that waited, returnOrderSubsidy) comes back out right
+// after, each by its own journal (W72).
 func bookOrderSubsidy(ctx context.Context, tx pgx.Tx, orderID int64) error {
 	var merchantID, branchID, amount int64
 	var currency string
@@ -109,8 +118,104 @@ func bookOrderSubsidy(ctx context.Context, tx pgx.Tx, orderID int64) error {
 		Currency: currency, OrderID: orderID, Actor: Actor{Type: "system"}}, posting{bal.ID, amount}, posting{in.ID, -amount}); err != nil {
 		return err
 	}
-	_, err = tx.Exec(ctx, `UPDATE orders SET subsidy_booked = $2 WHERE id = $1`, orderID, amount)
-	return wrap("order's platform coupon", err)
+	if _, err := tx.Exec(ctx, `UPDATE orders SET subsidy_booked = $2 WHERE id = $1`, orderID, amount); err != nil {
+		return wrap("order's platform coupon", err)
+	}
+	// what refunds from before it was completed left the coupons no more
+	// to take off leaves the balance at once (W72), each by its refund's
+	// own journal
+	var waiting []struct{ refund, back int64 }
+	if err := rowsEach(ctx, tx, `SELECT refund_id, subsidy_before - subsidy_after FROM order_subsidy_returns
+		WHERE order_id = $1 AND booked_at IS NULL ORDER BY refund_id`, []any{orderID}, func(r pgx.Rows) error {
+		var w struct{ refund, back int64 }
+		if err := r.Scan(&w.refund, &w.back); err != nil {
+			return err
+		}
+		waiting = append(waiting, w)
+		return nil
+	}); err != nil {
+		return wrap("order's platform coupon", err)
+	}
+	for _, w := range waiting {
+		if err := postSubsidyReturn(ctx, tx, w.refund, orderID, merchantID, branchID, currency, w.back, Actor{Type: "system"}); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// ---- and come back out with a refund ----
+
+// orderSubsidyNow is what the platform's coupons take off an order as its
+// refunds have left it (BT1): its platform_subsidy, or what the last refund
+// that took some of it back left. Nothing for an order the platform's
+// coupons took nothing off, and for a delivery platform's.
+func orderSubsidyNow(ctx context.Context, q Querier, orderID int64) (int64, error) {
+	var now int64
+	err := q.QueryRow(ctx, `SELECT `+subsidyKeptSQL+`
+		FROM orders o WHERE o.id = $1 AND o.platform_subsidy > 0 AND o.order_type <> 'platform'`, orderID).Scan(&now)
+	if isNoRows(err) {
+		return 0, nil
+	}
+	return now, wrap("order's platform coupon", err)
+}
+
+// returnOrderSubsidy follows a refund by dish (BT1, W72): now is what the
+// platform's coupons still take off the order priced without everything
+// given back (pricing.SubsidyKept). What that is less than before leaves
+// the merchant's balance in the refund's transaction, by the refund's own
+// journal: mb_balance −x, mb_back +x. A balance transferred or moved to the
+// fees already goes below 0 by it; nothing else does that. The coupons of
+// an order from before they went in order by order (00401) which the worker
+// has not reached go in first; those of an order not completed are not in
+// the balance: the row waits, and leaves it as they go in (bookOrderSubsidy).
+// Called in the refund's transaction under the order's lock, before the fee
+// book is touched (mbPair).
+func returnOrderSubsidy(ctx context.Context, tx pgx.Tx, orderID, refundID, now int64, actor Actor) error {
+	if err := bookOrderSubsidy(ctx, tx, orderID); err != nil {
+		return err
+	}
+	var merchantID, branchID, before int64
+	var currency string
+	var in bool
+	err := tx.QueryRow(ctx, `SELECT b.merchant_id, o.branch_id, o.currency, `+subsidyKeptSQL+`,
+			o.subsidy_booked IS NOT NULL OR o.subsidy_statement_id IS NOT NULL
+		FROM orders o JOIN branches b ON b.id = o.branch_id
+		WHERE o.id = $1 AND o.platform_subsidy > 0 AND o.order_type <> 'platform'`, orderID).
+		Scan(&merchantID, &branchID, &currency, &before, &in)
+	if isNoRows(err) {
+		return nil
+	} else if err != nil {
+		return wrap("order's platform coupon after refund", err)
+	}
+	now = max(0, min(now, before))
+	if now == before {
+		return nil
+	}
+	if _, err := tx.Exec(ctx, `INSERT INTO order_subsidy_returns (refund_id, order_id, subsidy_before, subsidy_after) VALUES ($1, $2, $3, $4)`,
+		refundID, orderID, before, now); err != nil {
+		return wrap("order's platform coupon after refund", err)
+	}
+	if !in {
+		return nil
+	}
+	return postSubsidyReturn(ctx, tx, refundID, orderID, merchantID, branchID, currency, before-now, actor)
+}
+
+// postSubsidyReturn books what a refund took back of an order's platform
+// coupons, once (W72): mb_balance −x, mb_back +x, under the refund's own key.
+func postSubsidyReturn(ctx context.Context, tx pgx.Tx, refundID, orderID, merchantID, branchID int64, currency string, x int64,
+	actor Actor) error {
+	bal, back, err := mbPair(ctx, tx, acctMBBack, merchantID, branchID, currency)
+	if err != nil {
+		return err
+	}
+	if err := postNew(ctx, tx, journal{Kind: "mb_coupon_back", Idem: fmt.Sprintf("mb_coupon_back:%d", refundID), BranchID: branchID,
+		Currency: currency, OrderID: orderID, RefundID: refundID, Actor: actor}, posting{bal.ID, -x}, posting{back.ID, x}); err != nil {
+		return err
+	}
+	_, err = tx.Exec(ctx, `UPDATE order_subsidy_returns SET booked_at = now() WHERE refund_id = $1`, refundID)
+	return wrap("order's platform coupon after refund", err)
 }
 
 // bookMerchantBalances books what a round of the worker finds not in the
@@ -118,8 +223,9 @@ func bookOrderSubsidy(ctx context.Context, tx pgx.Tx, orderID int64) error {
 // went in order by order (00401; none after, an order is booked as it is
 // completed), all of them before the round goes on to the check of the
 // books, then the withdrawals carried over from before the balance was
-// kept (00400), each once. One that fails is logged and left for the next
-// round; the others are still booked.
+// kept (00400), each once; and the platform's coupons of the orders given
+// back whole before refunds took them back (00402). One that fails is
+// logged and left for the next round; the others are still booked.
 func (a *App) bookMerchantBalances(ctx context.Context) error {
 	var first error
 	each := func(what string, ids []int64, fn func(tx pgx.Tx, id int64) error) {
@@ -145,6 +251,29 @@ func (a *App) bookMerchantBalances(ctx context.Context) error {
 		}
 		after = ids[len(ids)-1]
 	}
+	// the orders every dish of which was given back before refunds took
+	// the platform's coupons back with them (00402; none after, a refund
+	// takes them back as it is made): all of them come back out, under the
+	// order's last refund
+	var emptied []int64
+	if err := pgxCollectInt64(ctx, a.DB, &emptied, `SELECT o.id FROM orders o WHERE o.platform_subsidy > 0 AND o.order_type <> 'platform'
+			AND `+subsidyKeptSQL+` > 0 AND `+orderEmptiedSQL+`
+			AND NOT EXISTS (SELECT 1 FROM order_subsidy_returns r
+				WHERE r.refund_id = (SELECT max(f.id) FROM order_refunds f WHERE f.order_id = o.id))
+		ORDER BY o.id`); err != nil {
+		return err
+	}
+	each("emptied order", emptied, func(tx pgx.Tx, id int64) error {
+		var refundID int64
+		err := tx.QueryRow(ctx, `SELECT f.id FROM orders o JOIN order_refunds f ON f.order_id = o.id WHERE o.id = $1
+			ORDER BY f.id DESC LIMIT 1 FOR UPDATE OF o`, id).Scan(&refundID)
+		if isNoRows(err) {
+			return nil
+		} else if err != nil {
+			return err
+		}
+		return returnOrderSubsidy(ctx, tx, id, refundID, 0, Actor{Type: "system"})
+	})
 	var ids []int64
 	if err := pgxCollectInt64(ctx, a.DB, &ids, `SELECT id FROM merchant_withdrawals WHERE booked_at IS NULL ORDER BY id`); err != nil {
 		return err
@@ -551,11 +680,15 @@ type MerchantBalance struct {
 	MerchantID   int64  `json:"merchant_id"`
 	MerchantName string `json:"merchant_name,omitempty"`
 	Currency     string `json:"currency"`
-	// Balance is what the platform owes the merchant now: CouponIn − PaidOut − ToFee.
+	// Balance is what the platform owes the merchant now: CouponIn −
+	// TakenBack − PaidOut − ToFee. Below 0, the merchant owes it: refunds
+	// took back coupons whose money had left the balance already.
 	Balance  int64 `json:"balance"`
 	CouponIn int64 `json:"coupon_in"`
-	PaidOut  int64 `json:"paid_out"`
-	ToFee    int64 `json:"to_fee"`
+	// TakenBack is what refunds by dish took back of CouponIn (W72).
+	TakenBack int64 `json:"taken_back"`
+	PaidOut   int64 `json:"paid_out"`
+	ToFee     int64 `json:"to_fee"`
 	// FeeDue is what the merchant owes in platform fees now (below 0: paid
 	// ahead), another book: shown to the platform beside the balance, never
 	// taken off it.
@@ -566,13 +699,15 @@ func (a *App) merchantBalances(ctx context.Context, platform bool, where string,
 	out := []MerchantBalance{}
 	err := rowsEach(ctx, a.DB, `SELECT w.merchant_id, m.name, w.currency,
 			COALESCE(sum(w.balance) FILTER (WHERE w.kind = 'mb_balance'), 0), -COALESCE(sum(w.balance) FILTER (WHERE w.kind = 'mb_coupon'), 0),
+			COALESCE(sum(w.balance) FILTER (WHERE w.kind = 'mb_back'), 0),
 			COALESCE(sum(w.balance) FILTER (WHERE w.kind = 'mb_paid'), 0), COALESCE(sum(w.balance) FILTER (WHERE w.kind = 'mb_fee'), 0),
 			(SELECT d.balance FROM wallet_accounts d WHERE d.merchant_id = w.merchant_id AND d.kind = 'fee_due' AND d.currency = w.currency)
 		FROM wallet_accounts w JOIN merchants m ON m.id = w.merchant_id
-		WHERE w.kind IN ('mb_balance', 'mb_coupon', 'mb_paid', 'mb_fee') AND `+where+`
+		WHERE w.kind IN ('mb_balance', 'mb_coupon', 'mb_back', 'mb_paid', 'mb_fee') AND `+where+`
 		GROUP BY w.merchant_id, m.name, w.currency ORDER BY 4 DESC, m.name, w.merchant_id, w.currency LIMIT 1000`, args, func(r pgx.Rows) error {
 		var b MerchantBalance
-		if err := r.Scan(&b.MerchantID, &b.MerchantName, &b.Currency, &b.Balance, &b.CouponIn, &b.PaidOut, &b.ToFee, &b.FeeDue); err != nil {
+		if err := r.Scan(&b.MerchantID, &b.MerchantName, &b.Currency, &b.Balance, &b.CouponIn, &b.TakenBack, &b.PaidOut, &b.ToFee,
+			&b.FeeDue); err != nil {
 			return err
 		}
 		if !platform {

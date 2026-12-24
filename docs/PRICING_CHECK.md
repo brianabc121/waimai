@@ -187,7 +187,17 @@ R 这一组是最重要的：任何一条改金额的路径如果绕开了 `load
 | FW13 | **停用期间不开始新的生意；已经开始的照常做完、照常算钱**（第三批）。顾客这边：新报价、下单、扫码开桌、预约、取号、充值、集运新申请都回 `STORE_CLOSED`（`Branch.takesOrders`，不说原因），商城不列这家店，店铺页写“暂停接单”；已有的订单和已开的桌还能加单（`takesMore`）。商户这边（门店后台、总部、员工工作台、骑手、后厨屏、开放接口的密钥）：写接口**默认拦**，回 `402 FEE_LOCKED`（带欠的、上限、货币、原因），只有登记表里的放行（`internal/httpapi/platform_fee_gate.go` 的 `feeOpen`、`feeOpenUnder`）：付服务费和联系平台、把停用前的订单 / 桌台 / 预约 / 集运单做完（接单、出餐、配送、结账、核款、取消）、给顾客退钱、文字回复顾客、标已读这类不改生意的。外卖平台往这家店推单也拒绝。**钱照原来的规则算**：停用前下的单在停用期间完成，照 FW3–FW6 记服务费（欠的继续涨）；退款照 FW7 退回；订单的应付、分摊、流水不变（FW9）。验：`TestFeeGateRoutes` 把服务器的每一条写路由过一遍（要么在放行表里、要么被拦，新路由不登记就是被拦；放行表里不存在的路由报错；一批“必须被拦”的路由点名检查），`TestPlatformFeeLockOverHTTP` 逐个调用，`TestPlatformFeeLockOnlyLooks`；每小时的 `checkFeeLocks` 查停用 1 分钟以后有没有新订单（放行的时段除外） |
 | FW14 | **付清才恢复，付一部分不恢复**（第三批，和 FW12 同一个地方、同一个事务）：停用的账在下面两种情况当场恢复（事件 `unlocked`，原因 `paid`）：欠的 ≤ 0（付清、全部减免、全部退回）；或者平台确认的这笔付款 ≥ 商家提交那一刻欠的（`fee_payments.due_then`：等平台确认的工夫，手上的单做完又记了服务费，不算没付清），并且剩下的 < 上限。部分付款、减免一部分、退款退回一部分，**哪怕回到上限以下也不恢复**。平台调高上限（或给商户单独设上限）以后，因为上限停用的、欠的 < 新上限、也没拖过天数的恢复（原因 `limit_up`）。恢复不记任何凭证，只改状态；`checkFeeLocks`：停用着的账欠的一定 > 0 |
 
-每一步怎么验：app 包的 `checked(t, "步骤", orderID)` 现在也跑 `checkOrderFee`（FW3、FW5、FW6、FW7、W64）和 `checkOrderSubsidy`（BALANCE_CHECK.md 的 W70：订单完成那一刻它的平台券补贴进商家余额，恰好一张凭证、金额相等，没完成的没有；docs/PLATFORM_FEE_DESIGN.md 第 13.7 节），`walletClean` 的全账本检查跑 `checkFeeBooks`（W63–W67）和 `checkFeeLocks`（W69：FW12、FW14 的状态对得上账，FW13 停用期间没有新订单）；`TestPlatformFeeChecksAndBoard`、`TestPlatformFeeLockChecks` 故意改账、改状态，确认每一条都能查出来。FW13 的“哪些写接口放行”由 httpapi 的 `TestFeeGateRoutes` 逐条路由验（见 FW13）。
+每一步怎么验：app 包的 `checked(t, "步骤", orderID)` 现在也跑 `checkOrderFee`（FW3、FW5、FW6、FW7、W64）和 `checkOrderSubsidy`（BALANCE_CHECK.md 的 W70：订单完成那一刻它的平台券补贴进商家余额，恰好一张凭证、金额相等，没完成的没有；docs/PLATFORM_FEE_DESIGN.md 第 13.7 节；还有下面的 BT1 和 W72：完成后退款收回的补贴），`walletClean` 的全账本检查跑 `checkFeeBooks`（W63–W67）和 `checkFeeLocks`（W69：FW12、FW14 的状态对得上账，FW13 停用期间没有新订单）；`TestPlatformFeeChecksAndBoard`、`TestPlatformFeeLockChecks` 故意改账、改状态，确认每一条都能查出来。FW13 的“哪些写接口放行”由 httpapi 的 `TestFeeGateRoutes` 逐条路由验（见 FW13）。
+
+### 2.3b 平台券补贴（编号 BT，“补贴”的拼音；`pricing.SubsidyKept`、`returnOrderSubsidy`，逐单 `checkOrderSubsidy`；docs/PLATFORM_FEE_DESIGN.md 第 13.8 节）
+
+顾客用平台券减掉的钱由平台补给商家（订单的 `platform_subsidy`，引擎第 7 步平台出资抵掉的）。订单完成时它进商家余额（BALANCE_CHECK.md 的 W70）。brian 2026-12-24 定：订单完成后又退款，平台补的钱要收回。
+
+| 编号 | 规则 |
+|---|---|
+| BT1 | **完成后按商品退款，平台券补贴跟着重算后的订单走，只减不增**（`Refund` 里和建议退款金额用的是同一次重算，没有另算一份）：退款以后平台券还补的 = min(退款前还补的, 去掉所有已退商品后把订单重算一遍、平台出资那一步抵掉的 `PlatformDiscount`)；这次退的是订单最后的商品时 = 0。重算里平台券照原来的面额抵、门槛不重新看，只封顶到还剩的应付（C10、D17），所以：剩下的商品还够券抵，补贴不变、一分不收回；不够抵，只补到剩下的应付；退完，全部收回。这样“顾客为剩下的商品付的 + 平台补的 = 剩下的商品按这张单的规则算出来的价钱”，商家不多拿也不少拿。退到最后一定是 0，所以不管分几次退，整单退完收回的合计 = 当初补的。收回的 = 退款前 − 退款后，在退款的同一个事务里从商家余额拿（BALANCE_CHECK.md 的 W72），每笔让补贴变少的退款在 `order_subsidy_returns` 记一行。**不改订单金额**：订单的 `platform_subsidy`、合计、每行分摊、金额流水、退款的建议金额（D7a）、服务费的退回（FW7）、月结单的金额（P8，订单完成时的数）都和以前一样。退款试算（`dry`）回的 `subsidy_back` 就是这次会收回的数，页面不自己算 |
+
+怎么验：引擎样例 `TestPricingCheckSamples` 的 BT-S1 四条（退之前、退之后平台出资各抵多少）、`TestPricingCheckSubsidyKept`（只减不增、退完是 0）；真库 `TestBalanceSampleMerchantBalanceRefund`、`…RefundShort` 每一步 `checked`：`checkOrderSubsidy` 查收回记录从订单的 `platform_subsidy` 起一条只减不增的链、商品全退完的订单最后是 0、每一行恰好一张凭证；`TestMerchantBalanceRefundChecks` 故意改坏，确认查得出来。
 
 ### 2.2b 班次报表（编号 SH；`App.ShiftDay`、`App.ShiftRange`，docs/SHIFT_DESIGN.md 第 5、6 节）
 
@@ -689,6 +699,7 @@ R 这一组是最重要的：任何一条改金额的路径如果绕开了 `load
 | 150 | 商家余额：平台券补贴和平台服务费分开记（brian 2026-12-24 改方案 Q14，docs/PLATFORM_FEE_DESIGN.md 第 13.6 节；BALANCE_CHECK.md 规则 W66、W70、W71，样例 B-S82–B-S84，B-S82 就是方案的 FW-S9；订单金额、每张单的服务费、月结单的金额怎么算都不变，规则 P8、FW9–FW11）。四张商城自取单 3,900.00 各记 195.00，欠 780.00；月结单 600.00 整张进商家余额（当时的做法；第 152 格改成订单一完成就进，月结单不入账），欠的还是 780.00，再写一遍不变；管理员提 500.00 充服务费，两边各一张凭证、各带备注：余额 100.00、欠 280.00；再提 100.01 拒绝；打款 100.00，余额 0。欠 19.50 到上限停用着的店，余额 50.00 也不自动抵；转 19.50 恢复，撤销后又停用；打款、撤销、重打。两家门店 50.00 + 30.00 进同一个余额 80.00。每一步订单的应付不变（每步 `checked`），最后 `walletClean`；账单汇总的月结单、商家余额、提现记录都是接口给的，页面不加减 | `TestBalanceSampleMerchantBalance`、`TestBalanceSampleMerchantBalanceRevoke`、`TestBalanceSampleMerchantBalanceTwoStores`、`TestMerchantBalanceChecks`、`TestMerchantBalanceRefusals`、`TestBills`、httpapi `TestPlatformFeeBalanceOverHTTP`、`e2e/bills.cjs` |
 | 151 | 活动召集收费活动挂课程名额（规则 HZ50–HZ52、HZ65、HZ66，样例 HZ-S2，BALANCE_CHECK.md HZ-S2；docs/MEETUP_DESIGN.md 第 9 节）。活动页报名 = 在店铺页约这节课（`bookSeat`，算商城单）：一个名额一张服务单，价钱是课程的；页面上的价钱、剩几个名额都是后端从课程读的。课 800.00（价内税 12%，税 85.71）：报名后订单应付 **800.00**，不收钱；到店前台签到 = 活动签到；结账店铺余额 300.00 + 现金 500.00 = 800.00。另一节课 3 个名额满了、第四个人选了等候补：第一位报名的人开课前退出 → 订单照约课取消，没收过钱，余额和账本都不动；候补第一位自动补上，补上时才建单（800.00，那一刻的价钱），活动报名又是 3 / 3。店员在前台取消某人的名额、课程取消、改线上名额，活动的报名、人数、名额跟着变（`class_seats` 触发器）；课程取消时活动一起取消。流瑜伽 450.00 的课三个人从活动报名，每张单 450.00。每步 `checked` | `internal/pricing` `TestPricingCheckSamples`（HZ-S2）；真库 `TestBalanceSampleHZS2_ClassMeetup`、`TestStoreMeetupClass`、`TestStoreMeetupClassArrives` |
 | 152 | 平台券补贴订单一完成就进商家余额（brian 2026-12-24 定：“改为订单一完成就进入余额”，docs/PLATFORM_FEE_DESIGN.md 第 13.7 节；BALANCE_CHECK.md 规则 W70 改写，样例 B-S82–B-S85；订单金额、每张单的服务费、平台券补贴和月结单的金额怎么算都不变，规则 P8、FW9–FW11，改的只是补贴什么时候进余额）。用了 600.00 平台券的商城自取单 3,900.00 取走：同一刻商家余额 600.00、欠服务费 195.00；四张都取走欠 780.00，余额还是 600.00，一分没抵；这个月过完写月结单 1 单 600.00，余额不变（不是 1,200.00），再写一遍也不变；提 500.00 充服务费、打款 100.00 同第 150 格。欠 19.50 到上限停用着的店，取走那一刻余额就有 50.00，也不自动抵。两家门店的单先后取走，余额 50.00、80.00。以前完成的一张 40.00 由后台一轮补记一次，再跑不重记；以前整张入账的 60.00 月结单后面的单不重记：余额 100.00，不是 160.00。接口上：69.00 的茶用 50.00 平台券送达，余额 50.00、欠 3.45，月结单写出来余额不变。直接改坏订单上记的数、订单的补贴、月结单标记，逐单检查和全账本检查都查得出来。每一步订单的应付不变（每步 `checked`，现在连 W70 一起查），最后 `walletClean`；页面上的余额和月结单都是接口给的，页面不加减 | `TestBalanceSampleMerchantBalance`、`TestBalanceSampleMerchantBalanceRevoke`、`TestBalanceSampleMerchantBalanceTwoStores`、`TestBalanceSampleMerchantBalanceFromBefore`、`TestMerchantBalanceChecks`、`TestBills`、httpapi `TestPlatformFeeBalanceOverHTTP`、`e2e/bills.cjs` |
+| 153 | 订单完成后又退款，平台券补贴从商家余额收回（brian 2026-12-24 定，docs/PLATFORM_FEE_DESIGN.md 第 13.8 节；规则 BT1，BALANCE_CHECK.md 规则 W72、W70、W71，样例 BT-S1、B-S86、B-S87；订单金额、退款的建议金额、服务费的退回、月结单的金额怎么算都不变，规则 D7a、FW7、P8）。A 单 380.00 用 50.00 平台券、B 单 230.00 用 50.00 平台券，都取走：余额 100.00。A 退饭 120.00：剩下的还够抵，补贴不动；A 再退两份面（最后的商品）：收回 50.00，余额 50.00。B 先试算，再退蛋糕：只剩茶 30.00，平台券只抵 30.00，收回 20.00，余额 30.00；月结单还是 2 单 100.00。余额已经打款的 C 单整单退：余额 −50.00，打款和转去充服务费都拒绝；后面两张单的补贴 30.00、50.00 先补上，余额 30.00，最多打款 30.00；服务费账一分没被抵。以前完成没入账的订单、以前整张入账的月结单后面的订单、以前整单退过没收回的订单，都只收回一次。接口上：69.00 的茶整单退，试算和实记都说收回 50.00，余额 46.55 − 50.00 = −3.45。直接改坏收回记录、凭证、余额，逐单检查和全账本检查都查得出来。每一步 `checked`，最后 `walletClean`；页面上的“会收回多少”“退款收回”“还差多少”都是接口给的 | `TestPricingCheckSamples`（BT-S1）、`TestPricingCheckSubsidyKept`、`TestBalanceSampleMerchantBalanceRefund`、`TestBalanceSampleMerchantBalanceRefundShort`、`TestMerchantBalanceRefundFromBefore`、`TestMerchantBalanceRefundChecks`、httpapi `TestPlatformFeeBalanceOverHTTP`、`e2e/bills.cjs` |
 
 ---
 
@@ -3484,6 +3495,17 @@ ZL-S1 的单（430.00，说用 ₱1,000，选的是找现金）。骑手没带�
 - F 珍珠奶茶 90.00 + 10.00 = **100.00**。F 有余额 50.00 < 100.00：不自动扣，F 没勾，还要付 100.00；F 一直没付。
 - G 卤肉饭 150.00 + 10.00 = **160.00**（不满 300 没有满减）。G 传了 160.00 的截图（GC-1002），截单时店员还没看。
 - 现在截单：D、E 付清了，自动接单；F 没付也没传截图，取消（“拼单要先付款：截单时还没付”），余额一分没动，还是 **50.00**；G 留着等店员。店员看了 G 的截图点没收到：G 取消（“拼单要先付款：商家没收到转账”）。
+
+### BT-S1 订单完成后退款，平台券还补多少（规则 BT1、C10、D7a；引擎样例 `TestPricingCheckSamples` 的四条 BT-S1，真库测试 `TestBalanceSampleMerchantBalanceRefund`；记账在 BALANCE_CHECK.md 的 B-S86）
+
+店：没有税、服务费、包装费，没有别的活动，自取。平台券是无门槛的 50.00（平台出资，最后从应付里减，封顶到还剩的应付）。
+
+- A：饭 120.00 + 面 130.00 × 2 = **380.00**，平台券抵 **50.00**，顾客付 380.00 − 50.00 = **330.00**，平台补商家 50.00。
+- A 退掉饭：剩下面 260.00，平台券照抵 **50.00**，应付 260.00 − 50.00 = **210.00**；退给顾客 330.00 − 210.00 = **120.00**（就是饭的钱）。平台还补 min(50.00, 50.00) = **50.00**，收回 **0**。商家手里：顾客的 210.00 + 平台的 50.00 = 260.00 = 两份面的钱。
+- A 再退两份面（最后的商品）：退给顾客剩下的 **210.00**；平台还补 **0**，收回 **50.00**。两次合计收回 50.00 = 当初补的。
+- B：茶 30.00 + 蛋糕 200.00 = **230.00**，平台券抵 **50.00**，顾客付 **180.00**，平台补 50.00。
+- B 退掉蛋糕：剩下茶 30.00，平台券最多抵到应付为 0：抵 **30.00**，应付 **0**；退给顾客 180.00 − 0 = **180.00**。平台还补 min(50.00, 30.00) = **30.00**，收回 50.00 − 30.00 = **20.00**。商家手里：顾客的 0 + 平台的 30.00 = 30.00 = 茶的钱。
+- 要是不收回这 20.00：商家退了 180.00、留着平台的 50.00，手里是 50.00，比茶的 30.00 多 20.00；要是按退款比例收回（A 退饭时就收 50.00 × 120/380）：商家手里 210.00 + 34.21 = 244.21，比两份面的 260.00 少。所以跟着重算后的订单走，不按比例。
 
 ### DJ-S5 等级券：满 200 减 20 的升级券，下单、退一件、全退（规则 D17、C10，真库测试 `TestLevelCoupons`；docs/USER_LEVEL_DESIGN.md 第 8.2 节）
 

@@ -12,6 +12,8 @@ import (
 	"unicode/utf8"
 
 	"github.com/jackc/pgx/v5"
+
+	"github.com/brianabc121/waimai/internal/pricing"
 )
 
 // Voiding dishes on any order, and refunds by dish once paid
@@ -751,6 +753,10 @@ type RefundQuote struct {
 	// PackPart is what session cards paid for the lines: it goes back to
 	// the cards as uses, besides the money (BK6).
 	PackPart int64 `json:"pack_part"`
+	// SubsidyBack is what this refund takes back of what the platform's
+	// coupons paid the merchant for the order: it leaves the merchant's
+	// balance with the refund (BT1, W72).
+	SubsidyBack int64 `json:"subsidy_back"`
 	// Refund is the refund recorded (not on a dry run).
 	RefundID int64 `json:"refund_id,omitempty"`
 }
@@ -971,6 +977,14 @@ func (a *App) Refund(ctx context.Context, orderID int64, in RefundInput, actor A
 		if last {
 			q.Suggested = max(0, q.Left)
 		}
+		// what the platform's coupons still take off the order priced
+		// without these dishes stays the merchant's; the rest goes back (BT1)
+		subsidy, err := orderSubsidyNow(ctx, tx, o.ID)
+		if err != nil {
+			return err
+		}
+		subsidyNow := pricing.SubsidyKept(subsidy, p.Result.Totals, last)
+		q.SubsidyBack = subsidy - subsidyNow
 		out = q
 		oc, err := readOrderCredit(ctx, tx, o.ID)
 		if err != nil {
@@ -1117,6 +1131,11 @@ func (a *App) Refund(ctx context.Context, orderID int64, in RefundInput, actor A
 			if err := a.notifyCustomer(ctx, tx, o.ID, "refunded"); err != nil {
 				return err
 			}
+		}
+		// what the platform's coupons paid for the dishes given back leaves
+		// the merchant's balance (W72): before the fee book, as everywhere
+		if err := returnOrderSubsidy(ctx, tx, o.ID, refundID, subsidyNow, actor); err != nil {
+			return err
 		}
 		// the platform's fee follows what is left of the order (FW7), last
 		if err := refundOrderFee(ctx, tx, o.ID, refundID, m.refundFeeBase(p.Result.Totals, last), actor); err != nil {
