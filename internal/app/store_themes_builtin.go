@@ -35,7 +35,7 @@ var galleryTheme = ThemeDef{
 // customer's usual goods, one good a line with its code and stepper
 // (web/src/themes/quick).
 var quickTheme = ThemeDef{
-	Key: "quick", Version: "1.0.1", Name: "速点", Channels: []string{"delivery", "qr"}, Kinds: []string{"goods"},
+	Key: "quick", Version: "1.0.2", Name: "速点", Channels: []string{"delivery", "qr"}, Kinds: []string{"goods"},
 	Fit: []string{"quick"}, Fonts: []string{"system", "condensed"},
 	Presets: []ThemePreset{
 		{Key: "orange", Tokens: themeTokens("#f6f6f4", "#ffffff", "#1f1f1f", "#5c6066", "#e5e5e1", "#c2410c", "#a34a06", 10, "system")},
