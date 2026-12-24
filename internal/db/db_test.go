@@ -102,6 +102,81 @@ func TestMigrateGrantsAppRoleEveryRun(t *testing.T) {
 	}
 }
 
+// TestTune: migrate turns the database's JIT off and adds the counting of
+// its queries, once; a user who may not is told what to run, and the deploy
+// goes on (docs/PERFORMANCE_DESIGN.md P2, P5).
+func TestTune(t *testing.T) {
+	base := os.Getenv("TEST_DATABASE_URL")
+	if base == "" {
+		t.Skip("TEST_DATABASE_URL not set")
+	}
+	ctx := context.Background()
+	admin, err := sql.Open("pgx", base)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer admin.Close()
+	var may bool
+	if err := admin.QueryRowContext(ctx, `SELECT rolsuper FROM pg_roles WHERE rolname = current_user`).Scan(&may); err != nil {
+		t.Fatal(err)
+	}
+	if !may {
+		t.Skip("the test user is not a superuser")
+	}
+	const name, other = "waimai_tune_test", "waimai_tune_other"
+	run := func(q string) {
+		t.Helper()
+		if _, err := admin.ExecContext(context.Background(), q); err != nil {
+			t.Fatalf("%s: %v", q, err)
+		}
+	}
+	drop := func() {
+		run(`DROP DATABASE IF EXISTS ` + name + ` WITH (FORCE)`)
+		run(`DROP ROLE IF EXISTS ` + other)
+	}
+	drop()
+	defer drop()
+	run(`CREATE DATABASE ` + name)
+	run(`CREATE ROLE ` + other + ` LOGIN PASSWORD 'tune'`)
+	u, err := url.Parse(base)
+	if err != nil {
+		t.Fatal(err)
+	}
+	u.Path = "/" + name
+	owner := u.String()
+	u.User = url.UserPassword(other, "tune")
+	guest := u.String()
+	jit := func() (v string) {
+		t.Helper()
+		d, err := sql.Open("pgx", owner)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer d.Close()
+		if err := d.QueryRowContext(ctx, `SHOW jit`).Scan(&v); err != nil {
+			t.Fatal(err)
+		}
+		return v
+	}
+	run(`ALTER DATABASE ` + name + ` SET jit = on`)
+	notes, err := Tune(ctx, guest)
+	if err != nil || len(notes) < 2 || !strings.Contains(notes[0], "ALTER DATABASE "+name+" SET jit = off") {
+		t.Fatalf("as a user who may not: %q %v", notes, err)
+	}
+	if jit() != "on" {
+		t.Fatal("a user who may not turned jit off")
+	}
+	if notes, err = Tune(ctx, owner); err != nil || len(notes) != 2 {
+		t.Fatalf("as the owner: %q %v", notes, err)
+	}
+	if jit() != "off" {
+		t.Fatal("jit is still on")
+	}
+	if notes, err = Tune(ctx, owner); err != nil || len(notes) != 0 {
+		t.Fatalf("a second time: %q %v", notes, err)
+	}
+}
+
 // TestConnectMax: a process may open 20 connections unless told otherwise
 // (DB_MAX_CONNS), and an address that says pool_max_conns keeps its own
 // number (docs/DEPLOY.md §10.5).
