@@ -18,6 +18,7 @@ export interface PersonCard {
   posts: number; thumbs: MomentThumb[]; hidden: boolean; visibility?: 'month'
   blocked?: boolean; mine?: boolean; member?: boolean; hidden_here?: boolean
   dm?: PersonDM // writing to them in private, as a group mate (dm.ts)
+  lv?: number // their level as others see it (docs/USER_LEVEL_DESIGN.md §9.4); none shows nothing
 }
 export interface StoreGroupEntry { code: string; name: string; members: number; mine?: number }
 // A store's card: the brand, open or not, rating, how far, its last posts, its fans' group.

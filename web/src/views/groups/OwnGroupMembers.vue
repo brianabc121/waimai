@@ -16,6 +16,7 @@ import {
 } from '../../ownGroups'
 import MePage from '../me/MePage.vue'
 import './own.css'
+import LevelBadge from '../../level/LevelBadge.vue'
 
 const props = defineProps<{ id: string }>()
 const route = useRoute(), router = useRouter()
@@ -87,7 +88,7 @@ function tap(m: OwnMember) {
       <div class="card me-rows ugm-list" data-testid="ug-members" :data-role="data.role">
         <div v-for="m in shown" :key="m.handle" class="ugm-row" :class="{ can: manageable(m) || (transfer && !m.me) }" data-testid="ugm-row" :data-handle="m.handle" :data-role="m.role" :data-muted="muted(m) || null" @click="tap(m)">
           <span class="ug-face">{{ [...m.name][0] }}</span>
-          <span class="ugs-two"><b>{{ m.name }}<i v-if="m.role !== 'member'" class="ug-role" :class="m.role">{{ roleName(m.role) }}</i><i v-if="m.me" class="ug-tag">{{ t('ix.me') }}</i>
+          <span class="ugs-two"><b>{{ m.name }}<LevelBadge :lv="m.lv" /><i v-if="m.role !== 'member'" class="ug-role" :class="m.role">{{ roleName(m.role) }}</i><i v-if="m.me" class="ug-tag">{{ t('ix.me') }}</i>
             <i v-if="m.new" class="ug-tag new" data-testid="ugm-new">{{ t('ug.newbie') }}</i><i v-if="muted(m)" class="ug-tag bad" data-testid="ugm-muted">{{ mutedLine(m) }}</i><i v-if="m.link_stopped" class="ug-tag bad" data-testid="ugm-link-stopped">{{ t('ug.link_stopped_tag') }}</i></b>
             <small>{{ m.role === 'owner' ? t('ug.made_on', { d: dayOf(m.joined_at) }) : m.invited_by ? t('ug.invited_by', { name: m.invited_by, d: dayOf(m.joined_at) }) : t('ug.joined_on', { d: dayOf(m.joined_at) }) }}</small></span>
           <button v-if="manageable(m) && !transfer" type="button" class="v ugm-more" :aria-label="t('ug.manage_member')" data-testid="ugm-more" @click.stop="open(m)">

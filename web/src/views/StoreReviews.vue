@@ -14,6 +14,7 @@ import ReviewStars from './review/ReviewStars.vue'
 import './parcel/parcelBrief'
 import './review/reviewStrings'
 import './review/review.css'
+import LevelBadge from '../level/LevelBadge.vue'
 
 // only those who delete a review download the sheet
 const ReviewRemoveSheet = defineAsyncComponent(() => import('./review/ReviewRemoveSheet.vue'))
@@ -115,7 +116,7 @@ async function removed(_: OrderReview) {
             <div class="who">
               <span class="avatar" aria-hidden="true"><svg viewBox="0 0 24 24" width="24" height="24"><circle cx="12" cy="9" r="4.2" fill="currentColor" /><path d="M3.5 21c.8-4.6 4.3-7 8.5-7s7.7 2.4 8.5 7z" fill="currentColor" /></svg></span>
               <div class="grow">
-                <div class="nm"><span>{{ r.display_name }}</span><span v-if="r.mine" class="rv-mine-tag" data-testid="review-mine">{{ t('rv.mine') }}</span></div>
+                <div class="nm"><span>{{ r.display_name }}</span><LevelBadge :lv="r.lv" /><span v-if="r.mine" class="rv-mine-tag" data-testid="review-mine">{{ t('rv.mine') }}</span></div>
                 <div class="st"><ReviewStars :value="r.rating" :size="14" :gap="2" />
                   <time :datetime="r.created_at"><span class="t-short">{{ shortWhen(when(r.created_at)) }}</span><span class="t-full">{{ when(r.created_at) }}</span></time></div>
               </div>

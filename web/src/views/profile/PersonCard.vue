@@ -17,6 +17,8 @@ import { personCard, type PersonCard } from '../../profile'
 import GroupReport from '../groups/GroupReport.vue'
 import ProfileSheet from './ProfileSheet.vue'
 import ThumbStrip from './ThumbStrip.vue'
+import LevelBadge from '../../level/LevelBadge.vue'
+import { lvRing } from '../../level/look'
 
 // name and avatar: as the message showed them, until the card is read;
 // group: the group it was opened from (its members see "不看 TA 的消息")
@@ -68,8 +70,8 @@ async function chat() {
 <template>
   <ProfileSheet v-if="!reporting" testid="person-card" :label="name" @close="emit('close')">
     <div class="pf-who" :data-handle="handle">
-      <span class="pf-ava" :class="tone"><img v-if="pic" :src="pic" alt="" /><template v-else>{{ [...name][0] ?? '' }}</template></span>
-      <span class="pf-nm"><b><span data-testid="pf-name">{{ name }}</span></b><small v-if="sub" data-testid="pf-sub">{{ sub }}</small></span>
+      <span class="pf-ava" :class="tone" :style="lvRing(card?.lv)"><img v-if="pic" :src="pic" alt="" /><template v-else>{{ [...name][0] ?? '' }}</template></span>
+      <span class="pf-nm"><b><span data-testid="pf-name">{{ name }}</span><LevelBadge :lv="card?.lv" /></b><small v-if="sub" data-testid="pf-sub">{{ sub }}</small></span>
     </div>
     <div v-if="error" class="banner bad small" style="margin-top:10px" data-testid="pf-error">{{ error }}</div>
     <template v-if="card">

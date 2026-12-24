@@ -7,7 +7,8 @@ import type { CardRef, CardView } from './cards'
 import { reading } from './postStats'
 
 export interface PostMedia { t: 'image' | 'video'; url: string; poster?: string; w?: number; h?: number; media?: number }
-export interface PostFace { kind: 'brand' | 'customer'; slug?: string; name: string; name_en?: string; logo?: string; color?: string; handle?: string; avatar?: boolean }
+// lv: a customer's level as others see it (docs/USER_LEVEL_DESIGN.md §9.4); none or 0 shows nothing
+export interface PostFace { kind: 'brand' | 'customer'; slug?: string; name: string; name_en?: string; logo?: string; color?: string; handle?: string; avatar?: boolean; lv?: number }
 export interface PostComment {
   id: number; post_id: number; parent_id?: number; author: PostFace; reply_to?: string; body: string; lang: string
   status: string; folded?: boolean; at: string; mine?: boolean

@@ -24,6 +24,7 @@ import { clientId } from '../../riderChat'
 import { signedIn } from '../feed/feed'
 import JobReport from '../jobs/JobReport.vue'
 import SoldSheet from './SoldSheet.vue'
+import LevelBadge from '../../level/LevelBadge.vue'
 
 const props = defineProps<{ id: string; split?: boolean }>()
 const router = useRouter()
@@ -170,7 +171,7 @@ async function remove() {
           <div v-if="split" class="lb-head">
             <template v-if="face">
               <img v-if="pic" :src="pic" alt="" class="ava sm" /><span v-else class="ava sm ph">{{ [...face.name][0] }}</span>
-              <span class="grow"><b>{{ face.name }} <span v-if="face.real" class="real">✓ {{ t('xz.real') }}</span></b>
+              <span class="grow"><b>{{ face.name }} <LevelBadge :lv="face.lv" /> <span v-if="face.real" class="real">✓ {{ t('xz.real') }}</span></b>
                 <small class="muted">{{ sellerLine }}</small></span>
               <router-link v-if="face.handle" :to="personPath(face.handle) + '?tab=selling'" class="btn small">{{ t('xz.seller_all') }}</router-link>
             </template>
@@ -220,7 +221,7 @@ async function remove() {
 
           <div v-if="face && !split" class="card seller" data-testid="listing-seller">
             <img v-if="pic" :src="pic" alt="" class="ava" /><span v-else class="ava ph">{{ [...face.name][0] }}</span>
-            <span class="grow"><b>{{ face.name }} <span v-if="face.real" class="real">✓ {{ t('xz.real') }}</span></b>
+            <span class="grow"><b>{{ face.name }} <LevelBadge :lv="face.lv" /> <span v-if="face.real" class="real">✓ {{ t('xz.real') }}</span></b>
               <small class="muted">{{ sellerLine }}<template v-if="face.reviews"> · <span class="good" data-testid="seller-good">{{ t('xz.good_n', { n: face.good }) }}</span></template></small>
               <small v-if="face.reply_mins !== undefined" class="muted">{{ replyText(face.reply_mins) }}</small>
               <small v-if="face.leaving_on" class="leave">{{ leavingText(face.leaving_on) }}</small></span>

@@ -2,6 +2,8 @@ package app_test
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -1082,5 +1084,236 @@ func TestLevelCustomerSide(t *testing.T) {
 	leveled(t, "确认刷分", cust, 1, 10)
 	if msgs(t, cust, "level.spam") != 1 || msgs(t, cust, "level.down") != 1 || msgs(t, cust, "level.up") != 2 {
 		t.Fatalf("确认刷分 is told once: %d %d %d", msgs(t, cust, "level.spam"), msgs(t, cust, "level.down"), msgs(t, cust, "level.up"))
+	}
+}
+
+// limitOf is the number a "that is all for today" names.
+func limitOf(t *testing.T, err error) int {
+	t.Helper()
+	wantCode(t, err, "DAILY_LIMIT")
+	var ae *app.Error
+	errors.As(err, &ae)
+	d, _ := ae.Details.(map[string]any)
+	n, _ := d["limit"].(int)
+	return n
+}
+
+// DJ37, DJ38, §8.1, §10: the level beside a customer's name, for other
+// customers and for stores, and nothing else of it; the customer's own
+// switch; what a level gives that costs nothing, where it takes effect.
+func TestLevelSeenByOthers(t *testing.T) {
+	need(t)
+	ctx, a := context.Background(), testApp
+	admin := adminActor(t)
+	// everybody is "普通" from the start, with 1 post and 1 comment a day
+	communityRules(t, func(r *app.CommunityRules) {
+		r.PostGapMinutes, r.NewHeld, r.NewDays, r.NewWrites = 0, 0, 0, 0
+		r.Normal, r.Limited = app.CommunityLevel{Posts: 1, Comments: 1, Likes: 300}, app.CommunityLevel{Posts: 1, Comments: 1, Likes: 100}
+	})
+	// Lv3 gives 1 more post and 1 more comment a day, 5 meetups at once, a ring and support first
+	levelRules(t, func(r *levels.Rules) {
+		r.Mode = "on"
+		r.Levels[2].Perks = levels.Perks{Frame: true, Posts: 1, Comments: 1, Meetups: 5, Support: true}
+	})
+	p := newPlace(t)
+	s := newStore(t, true)
+	p.in(t, s, 0)
+	for range 2 {
+		p.in(t, newStore(t, false), 0.01)
+	}
+	p.mode(t, "open", "")
+
+	// Ann: five teas, 372.25 by hand (TestLevelDailyRun): 39 + 20 = 59, Lv2; the platform adds
+	// 141: 200, Lv3 at once. Bob had one tea and nothing was worked out for him: Lv1.
+	ann, annPhone := customer(t)
+	o, token := levelOrder(t, s, annPhone, app.QuoteLineInput{ItemID: s.tea, Qty: 5})
+	levelRunAt(t, levelClock(0), ann)
+	leveled(t, "the day's run", ann, 2, 59)
+	levelPlus(t, ann, 141)
+	leveled(t, "the platform added", ann, 3, 200)
+	_, err := a.JoinCommunity(ctx, ann, app.CommunityJoin{AgeOK: true, RulesOK: true})
+	noErr(t, err)
+	bob := eater(t, s)
+
+	look, err := a.LevelLookOf(ctx)
+	noErr(t, err)
+	if !look.On || len(look.Colors) != 9 || look.Colors[2] != "#2a8584" || !slices.Equal(look.Frames, []int{3, 6, 7, 8, 9}) {
+		t.Fatalf("how the levels look: %s", toJSON(t, look))
+	}
+
+	// what others see: her posts and comments, her card and page, her review; the store sees
+	// it on her order, in its conversation with her and on the member with her number
+	post, err := customerPost(t, ann, s, "奶茶不错")
+	noErr(t, err)
+	bobPost, err := customerPost(t, bob, s, "真好喝")
+	noErr(t, err)
+	_, err = a.AddComment(ctx, ann, bobPost.ID, app.CommentIn{Body: "同感"})
+	noErr(t, err)
+	_, err = a.SubmitReview(ctx, token, app.ReviewInput{Rating: 5, Taste: 5, Packaging: 5, Comment: "好喝"})
+	noErr(t, err)
+	me, err := a.CommunityOf(ctx, ann)
+	noErr(t, err)
+	m, err := a.NewMember(ctx, s.branchID, 0, 0)
+	noErr(t, err)
+	_, err = a.SaveMember(ctx, s.branchID, 0, 0, app.MemberInput{No: m.No, Phone: annPhone, Source: "wechat", Contact: "ann"})
+	noErr(t, err)
+	seen := func(step string, want, bobs int) {
+		t.Helper()
+		viewer := app.PostViewer{CustomerID: bob}
+		d, err := a.PostDetail(ctx, viewer, post.ID)
+		noErr(t, err)
+		theirs, err := a.PostDetail(ctx, viewer, bobPost.ID)
+		noErr(t, err)
+		card, err := a.PersonCardOf(ctx, viewer, me.Handle, 0)
+		noErr(t, err)
+		page, err := a.PersonPageOf(ctx, viewer, me.Handle, 0)
+		noErr(t, err)
+		revs, err := a.StoreReviews(ctx, s.slug, "all", 0)
+		noErr(t, err)
+		oc, err := a.OrderCustomerPresence(ctx, s.branchID, o.ID, nil)
+		noErr(t, err)
+		chat, err := a.StoreChatWith(ctx, s.branchID, ann, nil)
+		noErr(t, err)
+		mem, err := a.GetMember(ctx, s.branchID, 0, m.No)
+		noErr(t, err)
+		if len(theirs.Shown) < 1 || len(revs.Reviews) != 1 {
+			t.Fatalf("%s: her comment and her review: %s %s", step, toJSON(t, theirs.Shown), toJSON(t, revs.Reviews))
+		}
+		got := []int{d.Author.Lv, theirs.Shown[0].Author.Lv, card.Lv, page.Lv, revs.Reviews[0].Lv, oc.Lv, chat.Lv, mem.Lv}
+		if !slices.Equal(got, []int{want, want, want, want, want, want, want, want}) {
+			t.Fatalf("%s: her level on her post, comment, card, page and review, and for the store on her order, conversation and member: %v, want %d", step, got, want)
+		}
+		// Lv1 is shown like any level
+		if theirs.Author.Lv != bobs {
+			t.Fatalf("%s: Bob's level on his post: %d", step, theirs.Author.Lv)
+		}
+		// and nothing else of it goes with the number
+		for _, v := range []any{d.Author, card, oc, mem} {
+			if js := toJSON(t, v); strings.Contains(js, `"growth"`) || strings.Contains(js, `"reach"`) {
+				t.Fatalf("%s: more than the level: %s", step, js)
+			}
+		}
+	}
+	seen("shown", 3, 1)
+
+	// more a day on top of "普通": Ann 1 + 1 posts and comments, Bob 1
+	_, err = customerPost(t, ann, s, "再来一杯")
+	noErr(t, err)
+	_, err = customerPost(t, ann, s, "第三条")
+	if n := limitOf(t, err); n != 2 {
+		t.Fatalf("Ann's posts a day: %d", n)
+	}
+	_, err = customerPost(t, bob, s, "第二条")
+	if n := limitOf(t, err); n != 1 {
+		t.Fatalf("Bob's posts a day: %d", n)
+	}
+	_, err = a.AddComment(ctx, ann, bobPost.ID, app.CommentIn{Body: "还有"})
+	noErr(t, err)
+	_, err = a.AddComment(ctx, ann, bobPost.ID, app.CommentIn{Body: "第三句"})
+	if n := limitOf(t, err); n != 2 {
+		t.Fatalf("Ann's comments a day: %d", n)
+	}
+	_, err = a.AddComment(ctx, bob, post.ID, app.CommentIn{Body: "谢谢"})
+	noErr(t, err)
+	_, err = a.AddComment(ctx, bob, post.ID, app.CommentIn{Body: "第二句"})
+	if n := limitOf(t, err); n != 1 {
+		t.Fatalf("Bob's comments a day: %d", n)
+	}
+	// more meetups at once: 5 for Ann, the meetups' own 3 for Bob
+	open := func(id int64) int {
+		t.Helper()
+		q, err := a.MeetupQuotaOf(ctx, id, "")
+		noErr(t, err)
+		return q.Max
+	}
+	if open(ann) != 5 || open(bob) != 3 {
+		t.Fatalf("meetups at once: Ann %d, Bob %d", open(ann), open(bob))
+	}
+
+	// the platform's support answers her first: Bob wrote after her and is below her; it sees
+	// the level of each
+	party := func(id int64) string { return fmt.Sprintf("c_%d", id) }
+	_, err = a.ChatSend(ctx, party(ann), app.PlatformParty, nil, app.ChatSendIn{Text: "退款没到", ClientID: uniq("lv")})
+	noErr(t, err)
+	_, err = a.ChatSend(ctx, party(bob), app.PlatformParty, nil, app.ChatSendIn{Text: "怎么改号码", ClientID: uniq("lv")})
+	noErr(t, err)
+	exec := func(sql string, args ...any) {
+		t.Helper()
+		_, err := a.DB.Exec(ctx, sql, args...)
+		noErr(t, err)
+	}
+	exec(`UPDATE support_threads SET last_at = last_at + interval '1 minute' WHERE party = $1`, party(bob))
+	inbox := func(step string) (annAt, bobAt int, annRow, bobRow app.SupportRow) {
+		t.Helper()
+		l, err := a.AdminSupport(ctx, app.SupportFilter{Who: "customer"})
+		noErr(t, err)
+		annAt, bobAt = -1, -1
+		for i, r := range l.Chats {
+			switch r.Party {
+			case party(ann):
+				annAt, annRow = i, r
+			case party(bob):
+				bobAt, bobRow = i, r
+			}
+		}
+		if annAt < 0 || bobAt < 0 {
+			t.Fatalf("%s: both are in the inbox: %d %d", step, annAt, bobAt)
+		}
+		return
+	}
+	annAt, bobAt, annRow, bobRow := inbox("unread")
+	if annAt > bobAt || annRow.Lv != 3 || !annRow.First || bobRow.Lv != 1 || bobRow.First {
+		t.Fatalf("support first: Ann at %d %s, Bob at %d %s", annAt, toJSON(t, annRow), bobAt, toJSON(t, bobRow))
+	}
+	// read, hers is a conversation like the others: the unread one is above it
+	_, err = a.ReadSupport(ctx, party(ann), true, 0, admin.ID)
+	noErr(t, err)
+	if annAt, bobAt, _, _ = inbox("read"); annAt < bobAt {
+		t.Fatalf("read, hers is not kept on top: Ann at %d, Bob at %d", annAt, bobAt)
+	}
+	noErr(t, a.MarkSupport(ctx, party(ann), admin.ID, true))
+
+	// she keeps her level to herself: nobody sees it, the store neither; she does, and what
+	// it gives stays hers; the platform's support sees it as before
+	noErr(t, a.SetLevelShown(ctx, ann, false))
+	seen("kept to herself", 0, 1)
+	v, err := a.MyLevelOf(ctx, ann, true)
+	noErr(t, err)
+	if v.Level != 3 || v.Shown || open(ann) != 5 {
+		t.Fatalf("kept to herself, hers all the same: %s, %d meetups", toJSON(t, v), open(ann))
+	}
+	if annAt, bobAt, annRow, _ = inbox("kept to herself"); annAt > bobAt || annRow.Lv != 3 || !annRow.First {
+		t.Fatalf("kept to herself, support first all the same: Ann at %d %s, Bob at %d", annAt, toJSON(t, annRow), bobAt)
+	}
+	noErr(t, a.SetLevelShown(ctx, ann, true))
+	seen("shown again", 3, 1)
+
+	// decided against lately ("受限"): the day's numbers are the limited ones with nothing
+	// on top, and the meetups' own number
+	exec(`UPDATE community_profiles SET struck_at = now() WHERE customer_id = $1`, ann)
+	_, err = customerPost(t, ann, s, "第三条")
+	if n := limitOf(t, err); n != 1 {
+		t.Fatalf("limited, Ann's posts a day: %d", n)
+	}
+	if open(ann) != 3 {
+		t.Fatalf("limited, Ann's meetups at once: %d", open(ann))
+	}
+	exec(`UPDATE community_profiles SET struck_at = NULL WHERE customer_id = $1`, ann)
+
+	// 只算不显示: no level anywhere, and nothing of what the levels give
+	levelRules(t, func(r *levels.Rules) { r.Mode = "watch" })
+	seen("not shown to anybody", 0, 0)
+	if look, err = a.LevelLookOf(ctx); err != nil || look.On || len(look.Colors) != 0 || len(look.Frames) != 0 {
+		t.Fatalf("not shown to anybody, the look: %v %s", err, toJSON(t, look))
+	}
+	_, err = customerPost(t, ann, s, "第三条")
+	if n := limitOf(t, err); n != 1 {
+		t.Fatalf("not on, Ann's posts a day: %d", n)
+	}
+	if open(ann) != 3 {
+		t.Fatalf("not on, Ann's meetups at once: %d", open(ann))
+	}
+	if annAt, bobAt, annRow, _ = inbox("not on"); annAt < bobAt || annRow.Lv != 0 || annRow.First {
+		t.Fatalf("not on, support as before: Ann at %d %s, Bob at %d", annAt, toJSON(t, annRow), bobAt)
 	}
 }

@@ -6511,6 +6511,8 @@
 "lv.load_failed":"沒讀到，請重試",
 "lv.off":"等級還沒有開放",
 "me.level":"我的等級",
+"lv.shop":"平臺等級",
+"lv.shop_hint":"這位顧客在平臺上的使用者等級，按最近一年在全平臺的消費和參與算。這裡只顯示等級，看不到顧客在別的店的消費。",
 "mm.kind_level":"等級",
 "msg.level.up":"你升到 Lv{lv} 了",
 "msg.level.up.body":"看看新等級的權益",

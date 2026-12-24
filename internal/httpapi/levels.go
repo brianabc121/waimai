@@ -135,6 +135,13 @@ func (s *Server) levelRoutes(api *gin.RouterGroup) {
 	api.GET("/customer/level/ladder", s.levelLadder)
 	api.PUT("/customer/level/shown", s.setLevelShown)
 	api.POST("/customer/level/seen", s.levelSeen)
+	// how a level looks beside a name: anyone may read it, it names nobody
+	api.GET("/levels/look", s.levelLook)
+}
+
+func (s *Server) levelLook(c *gin.Context) {
+	out, err := s.App.LevelLookOf(c)
+	reply(c, out, err)
 }
 
 func (s *Server) myLevel(c *gin.Context) {

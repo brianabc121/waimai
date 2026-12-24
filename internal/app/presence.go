@@ -356,6 +356,9 @@ func (a *App) applicantsPresence(ctx context.Context, p Poster, list []*StoreApp
 type OrderCustomer struct {
 	Registered bool      `json:"registered"`
 	Presence   *Presence `json:"presence,omitempty"`
+	// Lv is their level on the platform as stores see it (0: none to show,
+	// docs/USER_LEVEL_DESIGN.md §10)
+	Lv int `json:"lv,omitempty"`
 }
 
 // OrderCustomerPresence answers for an order of the store; brands as in
@@ -370,5 +373,10 @@ func (a *App) OrderCustomerPresence(ctx context.Context, branchID, orderID int64
 		return nil, err
 	}
 	p, err := a.customerPresence(ctx, id, presenceViewer{})
-	return &OrderCustomer{Registered: true, Presence: p}, err
+	if err != nil {
+		return nil, err
+	}
+	out := &OrderCustomer{Registered: true, Presence: p}
+	out.Lv, err = customerLv(ctx, a.DB, id)
+	return out, err
 }

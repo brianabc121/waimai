@@ -18,6 +18,7 @@ import { customerWords } from '../../itemWords'
 import ItemRows from '../ItemRows.vue'
 import MePage from '../me/MePage.vue'
 import './own.css'
+import LevelBadge from '../../level/LevelBadge.vue'
 
 const props = defineProps<{ id: string }>()
 const router = useRouter()
@@ -111,7 +112,7 @@ async function rename() {
       <div v-for="p in v.people_list" :key="p.pos" class="card gop-person" data-testid="gop-person" :data-me="p.me || null">
         <div class="gop-who">
           <span class="ug-face">{{ [...p.name][0] }}</span>
-          <span class="gop-name"><b>{{ p.name }}</b><i v-if="p.starter" class="ug-role owner">{{ t('ug.go.starter') }}</i><i v-if="p.me" class="ug-tag">{{ t('ix.me') }}</i></span>
+          <span class="gop-name"><b>{{ p.name }}</b><LevelBadge :lv="p.lv" /><i v-if="p.starter" class="ug-role owner">{{ t('ug.go.starter') }}</i><i v-if="p.me" class="ug-tag">{{ t('ix.me') }}</i></span>
           <span v-if="ordered && !dead && v.treat" class="gop-amt" data-testid="gop-person-due">
             <b v-if="p.spent != null">{{ t('ug.go.spent', { amt: money(p.spent, cur) }) }}</b>
           </span>

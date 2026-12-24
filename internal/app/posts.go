@@ -84,6 +84,9 @@ type PostFace struct {
 	// a customer: their page's number, and whether they have a picture
 	Handle string `json:"handle,omitempty"`
 	Avatar bool   `json:"avatar,omitempty"`
+	// Lv: their level, where others may see it (docs/USER_LEVEL_DESIGN.md
+	// §9.4, DJ37, DJ38); 0 shows nothing
+	Lv int `json:"lv,omitempty"`
 }
 
 // FeedPost is one post as its reader sees it.
@@ -757,7 +760,7 @@ func customerFaces(ctx context.Context, q Querier, ids []int64) (map[int64]PostF
 	if len(ids) == 0 {
 		return out, nil
 	}
-	rows, err := q.Query(ctx, `SELECT c.id, coalesce(nullif(c.nickname, ''), '食客'), c.avatar_at IS NOT NULL, coalesce(p.handle, '')
+	rows, err := q.Query(ctx, `SELECT c.id, coalesce(nullif(c.nickname, ''), '食客'), c.avatar_at IS NOT NULL, coalesce(p.handle, ''), customer_lv(c.id)
 		FROM customers c LEFT JOIN community_profiles p ON p.customer_id = c.id WHERE c.id = ANY($1)`, ids)
 	if err != nil {
 		return nil, err
@@ -766,7 +769,7 @@ func customerFaces(ctx context.Context, q Querier, ids []int64) (map[int64]PostF
 	for rows.Next() {
 		var id int64
 		f := PostFace{Kind: "customer"}
-		if err := rows.Scan(&id, &f.Name, &f.Avatar, &f.Handle); err != nil {
+		if err := rows.Scan(&id, &f.Name, &f.Avatar, &f.Handle, &f.Lv); err != nil {
 			return nil, err
 		}
 		out[id] = f

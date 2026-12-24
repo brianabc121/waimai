@@ -16,9 +16,11 @@ import (
 
 // OwnMember is one of a group's members as another member sees them.
 type OwnMember struct {
-	Handle   string    `json:"handle"`
-	Name     string    `json:"name"`
-	Avatar   bool      `json:"avatar,omitempty"`
+	Handle string `json:"handle"`
+	Name   string `json:"name"`
+	Avatar bool   `json:"avatar,omitempty"`
+	// Lv: their level, where others may see it (DJ37)
+	Lv       int       `json:"lv,omitempty"`
 	Role     string    `json:"role"` // owner, admin, member
 	Me       bool      `json:"me,omitempty"`
 	JoinedAt time.Time `json:"joined_at"`
@@ -96,7 +98,7 @@ func (a *App) OwnGroupMembers(ctx context.Context, customerID, groupID int64) (*
 	}
 	for _, x := range list {
 		f := faces[x.id]
-		x.Handle, x.Name, x.Avatar, x.Me = f.Handle, f.Name, f.Avatar, x.id == customerID
+		x.Handle, x.Name, x.Avatar, x.Lv, x.Me = f.Handle, f.Name, f.Avatar, f.Lv, x.id == customerID
 		if x.nick != "" {
 			x.Name = x.nick
 		}
