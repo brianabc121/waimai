@@ -64,6 +64,9 @@ func (a *App) OwnGroupLink(ctx context.Context, customerID, groupID int64) (*Own
 		if err != nil {
 			return err
 		}
+		if g.meetupLive() {
+			return errMeetupGroupLink
+		}
 		if !m.admin() && !g.InviteByMembers {
 			return errInviteOff
 		}

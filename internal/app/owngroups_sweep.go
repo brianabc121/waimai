@@ -49,7 +49,9 @@ func ownCountryCloses(ctx context.Context, q Querier, cc string) (*time.Time, er
 func (a *App) OwnGroupSweep(ctx context.Context) (int, error) {
 	n := 0
 	// alone and silent
+	// (a meetup's group waits for its sign-ups: it closes with the meetup, meetup_group.go)
 	idle := `g.kind='own' AND g.status='active' AND g.members <= 1 AND g.created_at < now() - make_interval(days => $1)
+		AND g.meetup_state NOT IN ('live', 'keep')
 		AND NOT EXISTS (SELECT 1 FROM chat_group_messages x WHERE x.group_id = g.id AND x.created_at > now() - make_interval(days => $1))
 		AND NOT EXISTS (SELECT 1 FROM chat_group_log l WHERE l.group_id = g.id AND l.at > now() - make_interval(days => $1))`
 	m, err := a.ownSweepClose(ctx, idle, ownIdleDays, "idle", "群里只有群主一个人，30 天没有动静", func(name string) Message {

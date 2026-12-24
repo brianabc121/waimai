@@ -148,7 +148,7 @@ async function dissolve() {
                 <input class="v" type="checkbox" :checked="own.new_see_days > 0" :disabled="busy" data-testid="ugs-see" @change="set({ new_see_days: ($event.target as HTMLInputElement).checked ? OWN_SEE_DAYS : 0 })" /></label>
               <label :class="{ off: !own.can_hide }"><span class="ugs-two"><b>{{ t('ug.hide_members') }}</b><small>{{ t(own.can_hide ? 'ug.hide_members_h' : 'ug.hide_members_small') }}</small></span>
                 <input class="v" type="checkbox" :checked="own.members_hidden" :disabled="busy || !own.can_hide" data-testid="ugs-hide" @change="set({ members_hidden: ($event.target as HTMLInputElement).checked })" /></label>
-              <router-link :to="{ path: `/groups/${id}/members`, query: { transfer: '1' } }" data-testid="ugs-transfer"><span>{{ t('ug.transfer') }}</span>
+              <router-link v-if="!own.meetup" :to="{ path: `/groups/${id}/members`, query: { transfer: '1' } }" data-testid="ugs-transfer"><span>{{ t('ug.transfer') }}</span>
                 <span class="v"><template v-if="own.transfer && !own.transfer.to_me">{{ t('ug.offer_wait', { name: own.transfer.name }) }}</template><i class="chev rtl-flip">›</i></span></router-link>
             </template>
           </div>

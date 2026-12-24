@@ -29,9 +29,15 @@ export interface OwnInfo {
   no_join?: 'reports' | 'platform'; link_stopped?: boolean
   // voice: the page may record voice messages
   voice?: boolean
+  // a meetup's group (docs/MEETUP_DESIGN.md HZ40–HZ42): its meetup, while it is one
+  meetup?: OwnMeetupInfo
 }
+// the meetup of a meetup's group, on the group's page: live, or keep (its host keeps it, and who does
+// not stay goes at until); until, once the meetup is over; may_keep, for its host until then
+export interface OwnMeetupInfo { id: number; code: string; title: string; state: 'live' | 'keep'; until?: string; stay?: boolean; may_keep?: boolean }
 // a grey line: create (who made the group), join (who came, by by's link), owner (who owns it now), name (by named it text)
-export interface GroupSys { type: 'create' | 'join' | 'owner' | 'name'; by?: string; who?: string; text?: string }
+// and of a meetup's group: meetup_keep (by keeps it), meetup_soon (it closes tomorrow), meetup_keep_soon (who does not stay goes tomorrow), meetup_kept
+export interface GroupSys { type: 'create' | 'join' | 'owner' | 'name' | 'meetup_keep' | 'meetup_soon' | 'meetup_keep_soon' | 'meetup_kept'; by?: string; who?: string; text?: string }
 // what the "new group" page knows before anything is typed; why: gate, muted, off, closed, limit, blocked (until blocked_until, for good without)
 export interface OwnQuota { why?: string; gate?: string[]; owned: number; max: number; newbie: boolean; max_members: number; need_notes: boolean; blocked_until?: string }
 export interface OwnLink { code: string; expires_at?: string; max_uses: number; uses: number }
@@ -149,6 +155,10 @@ export function sysLine(s?: GroupSys): string {
     case 'join': return s.by ? t('ug.sys_join_by', { by: s.by, who: s.who ?? '' }) : t('ug.sys_join', { who: s.who ?? '' })
     case 'owner': return t('ug.sys_owner', { who: s.who ?? '' })
     case 'name': return t('ug.sys_name', { by: s.by ?? '', name: s.text ?? '' })
+    case 'meetup_keep': return t('ug.sys_mt_keep', { by: s.by ?? '' })
+    case 'meetup_soon': return t('ug.sys_mt_soon')
+    case 'meetup_keep_soon': return t('ug.sys_mt_keep_soon')
+    case 'meetup_kept': return t('ug.sys_mt_kept')
   }
   return ''
 }
@@ -291,6 +301,20 @@ extend({
   'ug.sys_join_by': ['{by} 邀请 {who} 加入了群聊', '{who} joined by {by}’s invitation'],
   'ug.sys_owner': ['{who} 成为新群主', '{who} is the owner now'],
   'ug.sys_name': ['{by} 把群名改为“{name}”', '{by} named the group “{name}”'],
+  'ug.sys_mt_keep': ['{by} 想留下这个群，要留下的请点上面的“留下”', '{by} keeps the group: tap “Stay” above to stay'],
+  'ug.sys_mt_soon': ['活动结束快 7 天了，这个群明天解散', 'The event was almost a week ago: the group closes tomorrow'],
+  'ug.sys_mt_keep_soon': ['明天起群里只留下点了“留下”的人', 'From tomorrow only those who stay are in the group'],
+  'ug.sys_mt_kept': ['这个群留下了，现在是普通的群', 'The group is kept: it is an ordinary group now'],
+  'ug.mt.bar': ['活动群 · {title}', 'Event group · {title}'],
+  'ug.mt.live': ['报名去的人自动进群，活动结束 7 天后解散', 'Those going are in it; it closes 7 days after the event'],
+  'ug.mt.until': ['这个群 {day} 解散', 'The group closes on {day}'],
+  'ug.mt.ask': ['群主想留下这个群，你要留下吗？没点“留下”的 {day} 退出', 'The owner keeps the group. Will you stay? Who does not by {day} leaves'],
+  'ug.mt.stay': ['留下', 'Stay'],
+  'ug.mt.go': ['不了', 'No thanks'],
+  'ug.mt.go_ok': ['退出这个群？', 'Leave the group?'],
+  'ug.mt.staying': ['你会留下。{day} 以后它是普通的群', 'You stay. After {day} it is an ordinary group'],
+  'ug.mt.kept': ['你留下了这个群，点了“留下”的群友 {day} 以后还在', 'You keep the group: members who stay are still in after {day}'],
+  'ug.mt.keep': ['留下这个群', 'Keep the group'],
   'ug.why_admins': ['现在只有群主和管理员可以发言', 'Only the owner and admins can speak now'],
   'ug.why_all_muted': ['全员禁言中，到 {t}', 'Everyone is muted until {t}'],
   'ug.why_all_muted_forever': ['全员禁言中', 'Everyone is muted for now'],
