@@ -210,3 +210,104 @@ func TestMeetupDayOverHTTP(t *testing.T) {
 	}
 	dave.want(409, "MEETUP_NOSHOW_SAID", "POST", u+"/noshow-note", map[string]any{"note": "再说一次"})
 }
+
+// Again and its group over HTTP (HZ38–HZ42): every week with a group, those
+// going in it but who said no, its link refused; a week skipped; after it
+// its host keeps the group and a member stays; held again, one says no more.
+func TestMeetupAgainOverHTTP(t *testing.T) {
+	ctx := context.Background()
+	f := newFixture(t)
+	cc := fmt.Sprintf("Y%c", 'A'+rand.IntN(26))
+	lat, lng := -60+rand.Float64()*30, -170+rand.Float64()*40
+	if _, err := a.DB.Exec(ctx, `UPDATE branches SET country_code=$2, province='P', city=$3, lat=$4, lng=$5, opened_at=now(),
+		mall_listed=true, mall_hidden=false WHERE id=$1`, f.branchID, cc, uniq("City"), lat, lng); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.DB.Exec(ctx, `INSERT INTO plaza_countries (country_code, merge_km) VALUES ($1, 0) ON CONFLICT (country_code) DO NOTHING`, cc); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		_, _ = a.DB.Exec(context.Background(), `DELETE FROM plaza_countries WHERE country_code=$1`, cc)
+	})
+	host, bob, carl := verifiedCustomer(t), verifiedCustomer(t), verifiedCustomer(t)
+	id := func(c *client) int64 { return int64(c.want(200, "", "GET", "/customer/me", nil)["id"].(float64)) }
+	for _, c := range []*client{host, bob, carl} {
+		c.want(200, "", "POST", "/customer/community/join", map[string]any{"age_ok": true, "rules_ok": true})
+		if _, err := a.DB.Exec(ctx, `UPDATE customers SET created_at = now() - interval '30 days' WHERE id=$1`, id(c)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	start := func(more map[string]any) map[string]any {
+		in := map[string]any{"title": "周日公园羽毛球", "category": "sport",
+			"starts_at": time.Now().Add(30 * time.Hour).Format(time.RFC3339), "place_kind": "public", "place_name": "公园球场",
+			"at": []float64{lat + 0.01, lng}, "max_people": 8, "fee_kind": "free", "notes_ok": true}
+		for k, v := range more {
+			in[k] = v
+		}
+		return host.want(200, "", "POST", "/customer/meetups", in, "Idempotency-Key", uniq("k"))
+	}
+	host.want(422, "VALIDATION", "POST", "/customer/meetups", map[string]any{"title": "周日公园羽毛球", "category": "sport", "weeks": 13,
+		"starts_at": time.Now().Add(30 * time.Hour).Format(time.RFC3339), "place_kind": "public", "place_name": "公园球场",
+		"at": []float64{lat + 0.01, lng}, "max_people": 8, "fee_kind": "free", "notes_ok": true}, "Idempotency-Key", uniq("k"))
+	m := start(map[string]any{"group": true, "weeks": 3})
+	code, mid := m["code"].(string), int64(m["id"].(float64))
+	u := fmt.Sprintf("/customer/meetups/%d", mid)
+	bob.want(200, "", "POST", u+"/join", map[string]any{})
+	carl.want(200, "", "POST", u+"/join", map[string]any{"no_group": true})
+
+	p := host.want(200, "", "GET", "/meetups/"+code, nil)
+	ser, _ := p["series"].(map[string]any)
+	if p["group_on"] != true || p["group_id"] == nil || p["series_no"].(float64) != 1 || p["weeks"].(float64) != 3 || ser == nil || ser["next_no"].(float64) != 2 {
+		t.Fatalf("the host's page: group %v %v, series %v %v %v", p["group_on"], p["group_id"], p["series_no"], p["weeks"], ser)
+	}
+	gid := int64(bob.want(200, "", "GET", "/meetups/"+code, nil)["group_id"].(float64))
+	if q := carl.want(200, "", "GET", "/meetups/"+code, nil); q["group_id"] != nil || q["series"] != nil || q["series_no"].(float64) != 1 {
+		t.Fatalf("carl said no to the group, and sees no series: %v %v", q["group_id"], q["series"])
+	}
+	g := fmt.Sprintf("/customer/groups/%d", gid)
+	if own := bob.want(200, "", "GET", g, nil)["own"].(map[string]any); own["meetup"].(map[string]any)["code"] != code || own["can_invite"] == true {
+		t.Fatalf("bob's group: %v", own)
+	}
+	host.want(409, "MEETUP_GROUP_LINK", "GET", fmt.Sprintf("/customer/own-groups/%d/link", gid), nil)
+
+	// the next week skipped; not by bob; nor done anyhow
+	bob.want(403, "MEETUP_NOT_HOST", "POST", u+"/series", map[string]any{"do": "skip"})
+	host.want(422, "VALIDATION", "POST", u+"/series", map[string]any{"do": "later"})
+	host.want(200, "", "POST", u+"/series", map[string]any{"do": "skip"}, "Idempotency-Key", uniq("k"))
+	if s := host.want(200, "", "GET", "/meetups/"+code, nil)["series"].(map[string]any); s["skipped"] != true {
+		t.Fatalf("skipped: %v", s)
+	}
+
+	// over: its host keeps the group, bob stays
+	if _, err := a.DB.Exec(ctx, `UPDATE meetups SET starts_at = now() - interval '3 hours', ends_at = now() - interval '1 hour',
+		closes_at = now() - interval '4 hours', told = array_append(told, 'closed'), status = 'on' WHERE id=$1`, mid); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.RunMeetupClock(ctx); err != nil {
+		t.Fatal(err)
+	}
+	bob.want(403, "MEETUP_NOT_HOST", "POST", u+"/group/keep", map[string]any{})
+	if own := host.want(200, "", "GET", g, nil)["own"].(map[string]any); own["meetup"].(map[string]any)["may_keep"] != true {
+		t.Fatalf("the host may keep it: %v", own["meetup"])
+	}
+	host.want(200, "", "POST", u+"/group/keep", map[string]any{}, "Idempotency-Key", uniq("k"))
+	host.want(409, "MEETUP_GROUP_KEEP", "POST", u+"/group/keep", map[string]any{}, "Idempotency-Key", uniq("k"))
+	if mt := bob.want(200, "", "GET", g, nil)["own"].(map[string]any)["meetup"].(map[string]any); mt["state"] != "keep" || mt["stay"] == true || mt["until"] == nil {
+		t.Fatalf("bob is asked: %v", mt)
+	}
+	bob.want(200, "", "POST", fmt.Sprintf("/customer/own-groups/%d/meetup-stay", gid), map[string]any{"stay": true}, "Idempotency-Key", uniq("k"))
+	if mt := bob.want(200, "", "GET", g, nil)["own"].(map[string]any)["meetup"].(map[string]any); mt["stay"] != true {
+		t.Fatalf("bob stays: %v", mt)
+	}
+
+	// held again: bob, who went, may say no more of this host's
+	m2 := start(map[string]any{"again_of": mid})
+	u2 := fmt.Sprintf("/customer/meetups/%d", int64(m2["id"].(float64)))
+	if q := bob.want(200, "", "GET", "/meetups/"+m2["code"].(string), nil); q["again_off"] != false {
+		t.Fatalf("bob may say no more: %v", q["again_off"])
+	}
+	bob.want(200, "", "PUT", u2+"/again-off", map[string]any{"off": true})
+	if q := bob.want(200, "", "GET", "/meetups/"+m2["code"].(string), nil); q["again_off"] != true {
+		t.Fatalf("no more: %v", q["again_off"])
+	}
+}
