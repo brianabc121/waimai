@@ -243,8 +243,7 @@ func Default() Rules {
 		Acts: map[string]Act{
 			AOrder: {On: true, Pts: 2}, AFirst: {On: true, Pts: 20},
 			AReviewStar: {On: true, Pts: 1}, AReviewWords: {On: true, Pts: 5}, AReviewLong: {On: true, Pts: 5},
-			// the meetups' sign-in is not there yet (§15): off until it is
-			AMeetupHost: {On: false, Pts: 20}, AMeetupJoin: {On: false, Pts: 8}, AMeetupNo: {On: false, Pts: -5},
+			AMeetupHost: {On: true, Pts: 20}, AMeetupJoin: {On: true, Pts: 8}, AMeetupNo: {On: true, Pts: -5},
 			AGroupHost: {On: true, Pts: 15}, AGroupJoin: {On: true, Pts: 3},
 			APost: {On: true, Pts: 2, DayMax: 3}, APostOrder: {On: true, Pts: 3},
 			ALikes: {On: true, Pts: 1, DayMax: 10}, AComment: {On: true, Pts: 1, DayMax: 5},
