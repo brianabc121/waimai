@@ -100,7 +100,8 @@ func (a *App) VideoUseOf(ctx context.Context, days int, tz string) (*VideoUse, e
 		return nil, ErrValidation("1 to 366 days")
 	}
 	out := &VideoUse{Days: days, Routes: []VideoUseWay{}, Faults: []VideoFault{}, ByDay: []VideoUseDay{}, Heavy: []VideoUseWho{}}
-	const since = `created_at > now() - make_interval(days => $1)`
+	// a post's: the chats' are counted apart (docs/CHAT_VIDEO_DESIGN.md §13)
+	const since = `use = 'post' AND created_at > now() - make_interval(days => $1)`
 	const failed = `state = 'failed' AND error <> 'cancelled'`
 	const wait = `extract(epoch FROM ready_at - created_at) `
 	if err := a.DB.QueryRow(ctx, `SELECT count(*) FILTER (WHERE actor_type='staff'), count(*) FILTER (WHERE actor_type='customer'),
@@ -117,7 +118,7 @@ func (a *App) VideoUseOf(ctx context.Context, days int, tz string) (*VideoUse, e
 	// the files themselves: the video, its small copy, its cover, its sheets
 	if err := a.DB.QueryRow(ctx, `SELECT count(*), coalesce(sum(secs), 0) / 3600, count(*) FILTER (WHERE small_object IS NOT NULL),
 			(SELECT coalesce(sum(u.size), 0)::bigint FROM uploads u WHERE u.kind IN ('video', 'video_poster', 'video_sheet') AND u.state='ready')
-		FROM videos WHERE state='ready'`).Scan(&out.Kept.Videos, &out.Kept.Hours, &out.Kept.Small, &out.Kept.Bytes); err != nil {
+		FROM videos WHERE use = 'post' AND state='ready'`).Scan(&out.Kept.Videos, &out.Kept.Hours, &out.Kept.Small, &out.Kept.Bytes); err != nil {
 		return nil, err
 	}
 	out.Kept.USD = math.Round(float64(out.Kept.Bytes)/1e9*storeUSDPerGB*100) / 100
@@ -154,7 +155,7 @@ func (a *App) VideoUseOf(ctx context.Context, days int, tz string) (*VideoUse, e
 	err := rowsEach(ctx, a.DB, `SELECT coalesce(b.name, ''), CASE WHEN v.actor_type='customer' THEN coalesce(nullif(c.nickname, ''), '食客') ELSE '' END,
 			count(*), sum(v.sent_bytes)::bigint
 		FROM videos v LEFT JOIN branches b ON b.id = v.branch_id LEFT JOIN customers c ON v.actor_type='customer' AND c.id = v.actor_id
-		WHERE v.created_at > now() - make_interval(days => $1)
+		WHERE v.use = 'post' AND v.created_at > now() - make_interval(days => $1)
 		GROUP BY v.branch_id, b.name, v.actor_type, CASE WHEN v.actor_type='customer' THEN v.actor_id END, c.nickname
 		HAVING sum(v.sent_bytes) > 0 ORDER BY 4 DESC, 3 DESC LIMIT 10`, []any{days}, func(r pgx.Rows) error {
 		var w VideoUseWho

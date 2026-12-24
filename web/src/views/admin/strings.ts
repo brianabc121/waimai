@@ -176,7 +176,7 @@ extend({
   'ad.sf.kind.support': ['客服图片', 'Support pictures'], 'ad.sf.kind.proof': ['送达照片', 'Delivery photos'], 'ad.sf.kind.door': ['门口照片', 'Door photos'],
   'ad.sf.kind.avatar': ['顾客头像', 'Customer pictures'], 'ad.sf.kind.post_photo': ['广场图片', 'Plaza pictures'],
   'ad.sf.kind.group': ['粉丝群图片', 'Fan group pictures'], 'ad.sf.kind.sticker': ['表情和动图', 'Stickers'], 'ad.sf.kind.sticker_orig': ['表情原图', 'Sticker originals'],
-  'ad.sf.kind.chat_video': ['聊天视频', 'Chat videos'], 'ad.sf.kind.chat_voice': ['聊天语音', 'Chat voice messages'],
+  'ad.sf.kind.chat_video': ['聊天视频', 'Chat videos'], 'ad.sf.kind.chat_poster': ['聊天视频封面', 'Chat video covers'], 'ad.sf.kind.chat_voice': ['聊天语音', 'Chat voice messages'],
   'ad.sf.kind.rider_media': ['骑手会话的图片、语音和视频', 'Rider chat pictures, voice and videos'], 'ad.sf.kind.rider_poster': ['骑手会话视频封面', 'Rider chat video covers'],
   'ad.sf.kind.news': ['新闻图片', 'News pictures'], 'ad.sf.kind.news_doc': ['新闻授权书', 'News licences'],
   'ad.sf.kind.svc_photo': ['服务前后照片', 'Service photos'], 'ad.sf.kind.licence': ['证照照片', 'Licence photos'],

@@ -340,7 +340,7 @@ func (a *App) claimJob(ctx context.Context, lane string) (*claimedJob, error) {
 		locked_until = now() + make_interval(secs => $1)
 		WHERE id = (SELECT id FROM jobs WHERE status='pending' AND run_at <= now()
 			AND (locked_until IS NULL OR locked_until < now()) AND (kind = ANY($3)) = $2
-			ORDER BY kind = '`+smallJob+`', run_at LIMIT 1 FOR UPDATE SKIP LOCKED)
+			ORDER BY kind = '`+smallJob+`', payload->>'chat' IS NULL, run_at LIMIT 1 FOR UPDATE SKIP LOCKED)
 		RETURNING id, kind, payload, attempts, lease_token::text`, a.jobLease().Seconds(), in, kinds).
 		Scan(&j.ID, &j.Kind, &j.Payload, &j.Attempts, &j.Token)
 	if isNoRows(err) {
@@ -567,13 +567,16 @@ func (a *App) runJob(ctx context.Context, j *claimedJob) error {
 			return a.runTrainingPDF(ctx, p)
 		}
 		return a.runTrainingVideo(ctx, p)
-	case "video_join", "video_render", "video_check":
+	case "video_join", "video_render", "video_check", "video_send":
 		var p videoJob
 		if err := json.Unmarshal(j.Payload, &p); err != nil {
 			return err
 		}
-		if j.Kind == "video_check" {
+		switch j.Kind {
+		case "video_check":
 			return a.runVideoCheck(ctx, p.Video)
+		case "video_send":
+			return a.runVideoSend(ctx, p.Video)
 		}
 		return a.runVideoMake(ctx, p.Video, j.Kind == "video_render")
 	case "video_full":

@@ -265,6 +265,7 @@ func (s *Server) riderMedia(c *gin.Context) {
 	h.Set("Content-Type", f.Mime)
 	h.Set("Cache-Control", chatFileCache)
 	h.Set("X-Content-Type-Options", "nosniff")
+	saveAs(c, f)
 	// ServeContent answers range requests, which audio and video players need.
 	http.ServeContent(c.Writer, c.Request, "", f.Created, f)
 }

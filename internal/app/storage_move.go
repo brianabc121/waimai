@@ -62,9 +62,12 @@ var moveSources = []moveSource{
 	{"post_photo", "post_photos", "token", "image", "object", "post_photo", "'image/jpeg'", "0", ""},
 	{"sticker", "sticker_files", "id", "data", "object", "sticker", "mime", "0", ""},
 	{"sticker_orig", "sticker_originals", "sticker_id", "data", "object", "sticker_orig", "mime", "0", ""},
-	// the conversations' recordings (a voice message: a video is only ever
-	// in the store) and the rider chat's files, sealed as they are
-	{"chat_voice", "chat_media", "token", "content", "object", "chat_voice", "'" + sealedMime + "'", "0", ""},
+	// the conversations' recordings and videos (a video of a minute is kept
+	// here without an object store: docs/CHAT_VIDEO_DESIGN.md Q10) and the
+	// rider chat's files, sealed as they are
+	{"chat_voice", "chat_media", "token", "content", "object", "chat_voice", "'" + sealedMime + "'", "0", "t.kind = 'voice'"},
+	{"chat_video", "chat_media", "token", "content", "object", "chat_video", "'" + sealedMime + "'", "0", "t.kind = 'video'"},
+	{"chat_poster", "chat_media", "token", "poster", "poster_object", "chat_video", "'" + sealedMime + "'", "0", ""},
 	{"rider_media", "rider_media", "token", "content", "object", "rider_media", "'" + sealedMime + "'",
 		"(SELECT o.branch_id FROM orders o WHERE o.id = t.order_id)", ""},
 	{"rider_poster", "rider_media", "token", "poster", "poster_object", "rider_media", "'" + sealedMime + "'",

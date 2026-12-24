@@ -278,7 +278,9 @@ func (a *App) ChatMessages(ctx context.Context, self, peer string, q ChatQuery) 
 		COALESCE((SELECT json_agg(json_build_object('e', x.emoji, 'w', x.who, 'n', x.seen_at IS NULL) ORDER BY x.at) FROM msg_reactions x
 			WHERE x.kind='` + kind + `' AND x.msg_id=m.id), '[]'),
 		CASE WHEN m.kind IN ('voice','video') THEN COALESCE((SELECT f.sec FROM chat_media f WHERE f.token=m.body), -1) ELSE 0 END,
-		COALESCE(m.ex->>'lang', ''), m.tr::text, COALESCE((SELECT o.order_no FROM orders o WHERE o.id = m.order_id), ''), m.heard_at IS NOT NULL`
+		COALESCE(m.ex->>'lang', ''), m.tr::text, COALESCE((SELECT o.order_no FROM orders o WHERE o.id = m.order_id), ''), m.heard_at IS NOT NULL,
+		CASE WHEN m.kind = 'video' THEN COALESCE((SELECT json_build_object('size', f.size, 'w', f.width, 'h', f.height)::text
+			FROM chat_media f WHERE f.token=m.body), '') ELSE '' END`
 	table += " LEFT JOIN " + msgs + " r ON r.id = m.reply_to"
 	limit := chatPage
 	order := "DESC"
@@ -321,12 +323,12 @@ func (a *App) ChatMessages(ctx context.Context, self, peer string, q ChatQuery) 
 			reGone                         bool
 			reacts                         []byte
 			sec                            int
-			lang, tr, orderNo              string
+			lang, tr, orderNo, film        string
 			sealed, reSealed               []byte
 			reRow                          int64
 		)
 		if err := rows.Scan(&w.Seq, &w.ClientMsgID, &sender, &kind, &body, &orderID, &at, &bot, &ex, &recalled,
-			&reID, &reSender, &reKind, &reBody, &reGone, &sealed, &reRow, &reSealed, &reacts, &sec, &lang, &tr, &orderNo, &w.Heard); err != nil {
+			&reID, &reSender, &reKind, &reBody, &reGone, &sealed, &reRow, &reSealed, &reacts, &sec, &lang, &tr, &orderNo, &w.Heard, &film); err != nil {
 			return nil, false, err
 		}
 		body = a.words(ctx, msgs, w.Seq, body, sealed)
@@ -352,7 +354,7 @@ func (a *App) ChatMessages(ctx context.Context, self, peer string, q ChatQuery) 
 			// the words stay for the platform only (§6.9)
 			kind, body, orderID, orderNo, w.Ex = "text", "", 0, "", ""
 		}
-		w.ContentType, w.TextElem, w.CustomElem = wireContent(kind, body, orderID, orderNo, customerSide, sec)
+		w.ContentType, w.TextElem, w.CustomElem = wireContent(kind, body, orderID, orderNo, customerSide, sec, film)
 		// a message taken back shows nothing of it: not what it quoted, not
 		// the reactions it had (review 58fcf7d L4); the platform sees all
 		hide := recalled && !platform
@@ -387,8 +389,8 @@ func (a *App) ChatMessages(ctx context.Context, self, peer string, q ChatQuery) 
 }
 
 // wireContent is a kept message as the pages read it: a text, or one of
-// this system's cards.
-func wireContent(kind, body string, orderID int64, orderNo string, customer bool, sec int) (int, *wireText, *wireCustom) {
+// this system's cards. film is a video's size and picture, as JSON.
+func wireContent(kind, body string, orderID int64, orderNo string, customer bool, sec int, film string) (int, *wireText, *wireCustom) {
 	var card any
 	switch kind {
 	case "voice", "video":
@@ -397,7 +399,17 @@ func wireContent(kind, body string, orderID int64, orderNo string, customer bool
 			card = map[string]any{"t": kind, "gone": true}
 			break
 		}
-		card = map[string]any{"t": kind, "token": body, "sec": sec}
+		c := map[string]any{"t": kind, "token": body, "sec": sec}
+		// a video's bubble says how large it is (docs/CHAT_VIDEO_DESIGN.md §7)
+		var f struct {
+			Size int64 `json:"size"`
+			W    int   `json:"w"`
+			H    int   `json:"h"`
+		}
+		if film != "" && json.Unmarshal([]byte(film), &f) == nil {
+			c["size"], c["w"], c["h"] = f.Size, f.W, f.H
+		}
+		card = c
 	case "text", "system":
 		return imText, &wireText{Content: body}, nil
 	case "quick":

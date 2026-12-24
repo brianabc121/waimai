@@ -1,6 +1,8 @@
 package httpapi
 
 import (
+	"context"
+
 	"github.com/gin-gonic/gin"
 
 	"github.com/brianabc121/waimai/internal/app"
@@ -28,6 +30,9 @@ func (s *Server) typingRoutes(api, auth, admin *gin.RouterGroup) {
 	admin.GET("/support/events", s.adminSupportEvents)
 }
 
+// typingCtx: ?act=video while a video is on its way (docs/CHAT_VIDEO_DESIGN.md §6.6)
+func typingCtx(c *gin.Context) context.Context { return app.WithTypingAct(c, c.Query("act")) }
+
 func (s *Server) customerTyping(c *gin.Context) {
 	cu, ok := s.me(c)
 	var in struct {
@@ -37,24 +42,24 @@ func (s *Server) customerTyping(c *gin.Context) {
 	if !ok || !bind(c, &in) {
 		return
 	}
-	reply(c, gin.H{"ok": true}, s.App.CustomerTyping(c, cu.ID, in.Kind, in.ID))
+	reply(c, gin.H{"ok": true}, s.App.CustomerTyping(typingCtx(c), cu.ID, in.Kind, in.ID))
 }
 
 func (s *Server) customerChatTyping(c *gin.Context) {
 	if cu, ok := s.me(c); ok {
-		reply(c, gin.H{"ok": true}, s.App.CustomerChatTyping(c, cu.ID, c.Param("slug")))
+		reply(c, gin.H{"ok": true}, s.App.CustomerChatTyping(typingCtx(c), cu.ID, c.Param("slug")))
 	}
 }
 
 func (s *Server) myListingTyping(c *gin.Context) {
 	if cu, id, ok := s.myDealID(c); ok {
-		reply(c, gin.H{"ok": true}, s.App.CustomerTyping(c, cu, app.InboxDeal, id))
+		reply(c, gin.H{"ok": true}, s.App.CustomerTyping(typingCtx(c), cu, app.InboxDeal, id))
 	}
 }
 
 func (s *Server) myJobTyping(c *gin.Context) {
 	if p, t, ok := s.myThread(c); ok {
-		reply(c, gin.H{"ok": true}, s.App.DealTyping(c, p, t))
+		reply(c, gin.H{"ok": true}, s.App.DealTyping(typingCtx(c), p, t))
 	}
 }
 
@@ -64,30 +69,30 @@ func (s *Server) storeTyping(c *gin.Context) {
 		return
 	}
 	if cid, ok := idParam(c, "cid"); ok && s.chatInView(c, bid, cid) {
-		reply(c, gin.H{"ok": true}, s.App.StoreTyping(c, bid, cid))
+		reply(c, gin.H{"ok": true}, s.App.StoreTyping(typingCtx(c), bid, cid))
 	}
 }
 
 func (s *Server) storeSupportTyping(c *gin.Context) {
 	if bid, ok := branchScope(c, pSupport); ok {
-		reply(c, gin.H{"ok": true}, s.App.StoreSupportTyping(c, bid))
+		reply(c, gin.H{"ok": true}, s.App.StoreSupportTyping(typingCtx(c), bid))
 	}
 }
 
 func (s *Server) storeDealTyping(c *gin.Context) {
 	if p, t, ok := s.storeThread(c); ok {
-		reply(c, gin.H{"ok": true}, s.App.DealTyping(c, p, t))
+		reply(c, gin.H{"ok": true}, s.App.DealTyping(typingCtx(c), p, t))
 	}
 }
 
 func (s *Server) riderChatTyping(c *gin.Context) {
 	if v, id, ok := s.riderChatAs(c); ok {
-		reply(c, gin.H{"ok": true}, s.App.RiderChatTyping(c, v, id))
+		reply(c, gin.H{"ok": true}, s.App.RiderChatTyping(typingCtx(c), v, id))
 	}
 }
 
 func (s *Server) adminSupportTyping(c *gin.Context) {
-	reply(c, gin.H{"ok": true}, s.App.PlatformTyping(c, c.Param("party")))
+	reply(c, gin.H{"ok": true}, s.App.PlatformTyping(typingCtx(c), c.Param("party")))
 }
 
 func (s *Server) adminSupportEvents(c *gin.Context) {

@@ -140,7 +140,7 @@ func (a *App) CustomerVideoRoom(ctx context.Context, customerID, plazaID int64) 
 // is sent. They pass what a post of theirs does, so that nobody sends half
 // an hour of video for a post they may not write.
 func (a *App) BeginCustomerVideo(ctx context.Context, customerID int64, in VideoIn) (*VideoView, error) {
-	return a.beginVideo(ctx, UploadActor{Type: "customer", ID: customerID}, in, func(tx pgx.Tx) error {
+	return a.beginVideo(ctx, UploadActor{Type: "customer", ID: customerID}, in, videoBegin{use: "post"}, func(tx pgx.Tx) error {
 		return lockWriter(ctx, tx, customerID)
 	}, func(tx pgx.Tx, r VideoRules) (videoDay, error) {
 		w, rules, err := a.mayWrite(ctx, tx, customerID, "video", 0)
@@ -199,7 +199,7 @@ func longVideo(media []PostMedia) int64 {
 // their own, on its way or made, and in no other post of theirs; a cover
 // they chose is a picture of theirs.
 func readCustomerVideo(ctx context.Context, q Querier, customerID, postID int64, m PostMedia) ([]PostMedia, error) {
-	v, err := scanVideo(q.QueryRow(ctx, `SELECT `+videoCols+` FROM videos WHERE id=$1 AND actor_type='customer' AND actor_id=$2 FOR SHARE`,
+	v, err := scanVideo(q.QueryRow(ctx, `SELECT `+videoCols+` FROM videos WHERE id=$1 AND actor_type='customer' AND actor_id=$2 AND use='post' FOR SHARE`,
 		m.Video, customerID))
 	if err == errVideoNotFound {
 		return nil, ErrValidation("the video of the post is not one uploaded here")

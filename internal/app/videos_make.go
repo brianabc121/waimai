@@ -30,16 +30,19 @@ import (
 // videoJob is a step of a video.
 type videoJob struct {
 	Video int64 `json:"video"`
+	// Chat: a chat's, which goes before the posts' (claimJob): somebody waits for it
+	Chat bool `json:"chat,omitempty"`
 }
 
 // videoJobs have a lane of their own, two at a time: joining takes seconds
 // and must not wait behind a file being converted (§14.3). mediaJobs are the
 // lane of what keeps the media container busy for minutes, one at a time.
 var (
-	videoJobs = []string{"video_join", "video_check"}
+	videoJobs = []string{"video_join", "video_check", "video_send"}
 	mediaJobs = slices.Concat(trainingJobs, []string{"video_render", smallJob})
-	// videoKinds are every job of a post's video
-	videoKinds = []string{"video_join", "video_render", "video_check", smallJob}
+	// videoKinds are every job of a video; video_send sends a chat's into
+	// its conversation (videos_chat.go)
+	videoKinds = []string{"video_join", "video_render", "video_check", "video_send", smallJob}
 )
 
 // errVideoResend: the job of a video cannot be run again.
@@ -133,11 +136,16 @@ func (a *App) runVideoMake(ctx context.Context, id int64, render bool) error {
 		return err
 	}
 	store := a.objects()
-	if store == nil {
+	if store == nil && !v.chat() {
 		return a.videoJobError(ctx, id, fmt.Errorf("video %d: the object store is not set up", id))
 	}
 	var pieces []media.Piece
-	if err := rowsEach(ctx, a.DB, `SELECT n, size FROM video_parts WHERE video_id=$1 ORDER BY n`, []any{id}, func(r pgx.Rows) error {
+	if v.chat() {
+		// sealed on their way here, opened as they are read
+		if pieces, err = a.chatPieces(ctx, v); err != nil {
+			return err
+		}
+	} else if err := rowsEach(ctx, a.DB, `SELECT n, size FROM video_parts WHERE video_id=$1 ORDER BY n`, []any{id}, func(r pgx.Rows) error {
 		var n int
 		p := media.Piece{}
 		if err := r.Scan(&n, &p.Size); err != nil {
@@ -155,6 +163,9 @@ func (a *App) runVideoMake(ctx context.Context, id int64, render bool) error {
 	}
 	in := media.LongIn{Segs: !v.raw(), Render: render, MaxSec: media.LongMaxSec, Side: v.format.Side, FPS: v.format.FPS, Kbps: v.format.Kbps,
 		Every: float64(rules.EverySecs)}
+	if v.chat() {
+		in.Every = 0 // a conversation of two is not looked at (Q8)
+	}
 	// a file sent whole is not cut when all of it is kept: it may be copied then
 	if v.raw() && (v.start > 0.05 || v.end < v.source.Secs-0.1) {
 		in.Start, in.End = v.start, v.end
@@ -168,13 +179,16 @@ func (a *App) runVideoMake(ctx context.Context, id int64, render bool) error {
 			if err != nil || tag.RowsAffected() == 0 {
 				return err
 			}
-			return enqueue(ctx, tx, "video_render", videoJob{Video: id})
+			return enqueue(ctx, tx, "video_render", videoJob{Video: id, Chat: v.chat()})
 		})
 	}
 	if err != nil {
 		return a.videoJobError(ctx, id, err)
 	}
 	defer out.Close()
+	if v.chat() {
+		return a.chatVideoMade(ctx, v, state, out)
+	}
 	object, err := a.keepVideoFile(ctx, store, "video", v.branchID, "video/mp4", out.Body, out.Size)
 	if err != nil {
 		return a.videoJobError(ctx, id, err)
@@ -552,7 +566,9 @@ func retryVideo(ctx context.Context, tx pgx.Tx, jobID int64, kind string) (bool,
 	case fault != "server" || !there || kind == "video_check":
 		return false, nil
 	}
-	_, err = tx.Exec(ctx, `UPDATE videos SET state=$2, error='', detail='' WHERE id=$1`, id, map[string]string{"video_join": "joining", "video_render": "rendering"}[kind])
+	// a chat's made already is only sent again
+	_, err = tx.Exec(ctx, `UPDATE videos SET state=$2, error='', detail='' WHERE id=$1`, id,
+		map[string]string{"video_join": "joining", "video_render": "rendering", "video_send": "sending"}[kind])
 	return err == nil, err
 }
 
@@ -581,8 +597,13 @@ func giveUpVideoJob(ctx context.Context, tx pgx.Tx, jobID int64, kind string) er
 
 // cleanVideos is part of the clean-up: a video not all sent in a day is
 // given up, one no post uses goes after a week (its files follow, through
-// the uploads), one that failed after a month.
+// the uploads), one that failed after a month. A chat's goes so too: what
+// it became is kept with its conversation's files, for as long as the
+// rules say (cleanChatVideos).
 func (a *App) cleanVideos(ctx context.Context) error {
+	if err := a.cleanChatVideos(ctx); err != nil {
+		return err
+	}
 	rows, err := a.DB.Query(ctx, `SELECT `+videoCols+` FROM videos WHERE state='uploading' AND created_at < now() - make_interval(hours => $1)
 		ORDER BY id LIMIT 500`, videoSendHours)
 	if err != nil {

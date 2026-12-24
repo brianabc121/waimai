@@ -303,7 +303,7 @@ func (a *App) readPostMedia(ctx context.Context, q Querier, branchID int64, in [
 // readPostVideo checks a long video of a post is the store's own, on its way
 // or made, and its cover, when it is a picture the store chose, too.
 func (a *App) readPostVideo(ctx context.Context, q Querier, branchID int64, m PostMedia) (*PostMedia, error) {
-	v, err := scanVideo(q.QueryRow(ctx, `SELECT `+videoCols+` FROM videos WHERE id=$1 AND branch_id=$2 AND actor_type='staff' FOR SHARE`, m.Video, branchID))
+	v, err := scanVideo(q.QueryRow(ctx, `SELECT `+videoCols+` FROM videos WHERE id=$1 AND branch_id=$2 AND actor_type='staff' AND use='post' FOR SHARE`, m.Video, branchID))
 	if err == errVideoNotFound {
 		return nil, ErrValidation("the video of the post is not one uploaded here")
 	}

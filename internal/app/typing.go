@@ -25,6 +25,37 @@ type Typing struct {
 	Party string `json:"p,omitempty"` // support, for the platform: c_<id> or s_<id>
 	Who   string `json:"w"`           // customer, store, platform, rider, bot
 	Secs  int    `json:"s,omitempty"` // how long it holds; 6 when 0
+	// Act: video while a video is on its way ("正在发送视频…",
+	// docs/CHAT_VIDEO_DESIGN.md §6.6); "" while writing
+	Act string `json:"a,omitempty"`
+}
+
+// typingActKey carries what the writer does (Typing.Act).
+type typingActKey struct{}
+
+// WithTypingAct says what the writer of a typing hint does: "video" sends a
+// video; anything else writes.
+func WithTypingAct(ctx context.Context, act string) context.Context {
+	if act != "video" {
+		return ctx
+	}
+	return context.WithValue(ctx, typingActKey{}, act)
+}
+
+func typingActOf(ctx context.Context) string {
+	act, _ := ctx.Value(typingActKey{}).(string)
+	return act
+}
+
+// acting puts what the writer does on the hint, and answers the key of its
+// own once-a-second: a video's is heard at once after a word.
+func acting(ctx context.Context, key string, t *Typing) string {
+	act := typingActOf(ctx)
+	if t != nil && act != "" {
+		// the page says it every 5 seconds while the pieces go
+		t.Act, t.Secs = act, 8
+	}
+	return key + act
 }
 
 // TypingGap is how often a page may say it is still writing. Pages say it
@@ -87,7 +118,7 @@ func typingSent(send, recv string) {
 }
 
 func (a *App) tellTyping(ctx context.Context, key string, ev Event) error {
-	if typingSoon(key) {
+	if typingSoon(acting(ctx, key, ev.Typing)) {
 		return nil
 	}
 	return notify(ctx, a.DB, ev)
@@ -145,20 +176,21 @@ func (a *App) CustomerTyping(ctx context.Context, customerID int64, kind string,
 // CustomerChatTyping: the customer writes on a store's chat page, which has
 // no conversation yet before the first message.
 func (a *App) CustomerChatTyping(ctx context.Context, customerID int64, slug string) error {
-	if typingSoon("c" + idStr(customerID) + "s" + slug) {
+	ty := &Typing{Kind: InboxStore, ID: customerID, Who: "customer"}
+	if typingSoon(acting(ctx, "c"+idStr(customerID)+"s"+slug, ty)) {
 		return nil
 	}
 	b, err := branchBySlug(ctx, a.DB, slug)
 	if err != nil {
 		return err
 	}
-	return notify(ctx, a.DB, Event{BranchID: b.ID, Brand: chatBrandOf(ctx, a.DB, b.ID, customerID),
-		Typing: &Typing{Kind: InboxStore, ID: customerID, Who: "customer"}})
+	return notify(ctx, a.DB, Event{BranchID: b.ID, Brand: chatBrandOf(ctx, a.DB, b.ID, customerID), Typing: ty})
 }
 
 // StoreTyping: someone at the store's desk writes to a customer.
 func (a *App) StoreTyping(ctx context.Context, branchID, customerID int64) error {
-	if typingSoon("b" + idStr(branchID) + "c" + idStr(customerID)) {
+	var act Typing
+	if typingSoon(acting(ctx, "b"+idStr(branchID)+"c"+idStr(customerID), &act)) {
 		return nil
 	}
 	rows, err := a.DB.Query(ctx, `SELECT id FROM chat_threads WHERE branch_id=$1 AND customer_id=$2`, branchID, customerID)
@@ -170,7 +202,7 @@ func (a *App) StoreTyping(ctx context.Context, branchID, customerID int64) error
 		return err
 	}
 	for _, id := range ids {
-		if err := notify(ctx, a.DB, Event{CustomerID: customerID, Typing: &Typing{Kind: InboxStore, ID: id, Who: "store"}}); err != nil {
+		if err := notify(ctx, a.DB, Event{CustomerID: customerID, Typing: &Typing{Kind: InboxStore, ID: id, Who: "store", Act: act.Act, Secs: act.Secs}}); err != nil {
 			return err
 		}
 	}
