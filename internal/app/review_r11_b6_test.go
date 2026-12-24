@@ -385,7 +385,7 @@ func TestReviewR11B6OneLeadDoesNotHoldTheInbox(t *testing.T) {
 		var id int64
 		noErr(t, a.DB.QueryRow(ctx, `INSERT INTO news_leads (title, country) VALUES ($1, '') RETURNING id`, title).Scan(&id))
 		_, err := a.DB.Exec(ctx, `INSERT INTO news_feed_items (source_id, lead_id, url, title, lang) VALUES ($1,$2,$3,$4,'en')`,
-			src, id, "https://example.com/"+word("u"), title)
+			src, id, "https://example.com/"+uniq("u"), title)
 		noErr(t, err)
 		ids = append(ids, id)
 		if i == 2 {

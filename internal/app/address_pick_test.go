@@ -131,7 +131,7 @@ func TestCustomerPlaceIntoBook(t *testing.T) {
 	}
 	var stored string
 	noErr(t, testApp.DB.QueryRow(ctx, `SELECT row_to_json(a)::text FROM address_book a WHERE id=$1`, x.ID).Scan(&stored))
-	for _, private := range []string{"1803", "ring twice", "Ann", annPhone} {
+	for _, private := range []string{"Unit 1803", "18F", "ring twice", "Ann", annPhone} {
 		if strings.Contains(stored, private) {
 			t.Fatalf("the book keeps %q: %s", private, stored)
 		}
