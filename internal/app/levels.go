@@ -108,10 +108,23 @@ type levelFact struct {
 var levelSourceKinds = []string{levels.KOrder, levels.KFirst, levels.KReview, levels.KPost, levels.KComment, levels.KLikes,
 	levels.KGroupHost, levels.KGroupJoin, levels.KMeetupHost, levels.KMeetupJoin, levels.KMeetupNoShow, levels.KHot}
 
-// levelMeetupWeek: a meetup of mostly the people of one its host held
-// within this long before is the same meetup held again, and only the
-// first counts (§12.3).
-const levelMeetupWeek = 7 * 24 * time.Hour
+// levelMeetupWeekDays: a meetup of mostly the people of one its host held
+// fewer than this many days before is the same meetup held again, and
+// only the first counts (§12.3). Days of the calendar where the meetup
+// is, so that one held every Saturday counts every week, whatever the
+// hour it starts at.
+const levelMeetupWeekDays = 7
+
+// levelMeetupDay is the day a meetup starts on by its own clock, as the
+// midnight of that date in UTC: two of them are whole days apart.
+func levelMeetupDay(at time.Time, tz string) time.Time {
+	loc := levels.Manila
+	if l, err := time.LoadLocation(tz); err == nil && tz != "" {
+		loc = l
+	}
+	y, m, d := at.In(loc).Date()
+	return time.Date(y, m, d, 0, 0, 0, 0, time.UTC)
+}
 
 // levelNewSQL: the account (xc) was new when the thing happened (at the
 // time given) and never completed an order: its being at a meetup is not
@@ -123,17 +136,18 @@ func levelNewSQL(at string, arg int) string {
 
 // levelMeetupRepeats says which of a host's meetups, oldest first, are one
 // of the week before held again: at least half of its people were at an
-// earlier one that counts, which ended less than a week before it did.
-// people are those who signed in and count (not the host, not new
-// accounts); a meetup nobody counts at is neither a repeat nor a first.
-func levelMeetupRepeats(ends []time.Time, people [][]int64) []bool {
-	out := make([]bool, len(ends))
-	for i := range ends {
+// earlier one that counts, held fewer than levelMeetupWeekDays days before
+// it. days are levelMeetupDay's; people are those who signed in and count
+// (not the host, not new accounts); a meetup nobody counts at is neither a
+// repeat nor a first.
+func levelMeetupRepeats(days []time.Time, people [][]int64) []bool {
+	out := make([]bool, len(days))
+	for i := range days {
 		if len(people[i]) == 0 {
 			continue
 		}
 		for j := 0; j < i && !out[i]; j++ {
-			if out[j] || len(people[j]) == 0 || !ends[j].After(ends[i].Add(-levelMeetupWeek)) {
+			if out[j] || len(people[j]) == 0 || days[i].Sub(days[j]) >= levelMeetupWeekDays*24*time.Hour {
 				continue
 			}
 			same := 0
@@ -380,32 +394,34 @@ func syncLevelFacts(ctx context.Context, tx pgx.Tx, id int64, now time.Time) err
 
 	// a meetup of theirs that was held (DJ7): how many others signed in.
 	// New accounts are not counted, and the same people again within a
-	// week only the first time (§12.3). Read a week further back, so that
-	// the first of the window knows of the one before it.
-	var hostEnds []time.Time
+	// week only the first time (§12.3). Read some days further back, so
+	// that the first of the window knows of the one before it.
+	var hostDays []time.Time
 	var hostPeople [][]int64
 	var hosted []levelFact
-	err = collect(`SELECT m.id, m.ends_at, m.title,
+	err = collect(`SELECT m.id, m.ends_at, m.title, m.starts_at, m.tz,
 			ARRAY(SELECT x.customer_id FROM meetup_people x JOIN customers xc ON xc.id = x.customer_id
 				WHERE x.meetup_id = m.id AND x.arrived_at IS NOT NULL AND x.customer_id <> m.customer_id
 					AND NOT `+levelNewSQL("x.arrived_at", 3)+` ORDER BY x.customer_id)
 		FROM meetups m WHERE m.host_kind = 'customer' AND m.customer_id = $1 AND m.status = 'done'
-			AND m.ends_at >= $2::timestamptz - interval '7 days' AND m.ends_at <= $4
-		ORDER BY m.ends_at, m.id`, func(r pgx.Rows) error {
+			AND m.ends_at >= $2::timestamptz - interval '10 days' AND m.ends_at <= $4
+		ORDER BY m.starts_at, m.id`, func(r pgx.Rows) error {
 		f := levelFact{kind: levels.KMeetupHost}
 		var mid int64
+		var starts time.Time
+		var tz string
 		var people []int64
-		if err := r.Scan(&mid, &f.at, &f.title, &people); err != nil {
+		if err := r.Scan(&mid, &f.at, &f.title, &starts, &tz, &people); err != nil {
 			return err
 		}
 		f.ref, f.n = "meetup:"+strconv.FormatInt(mid, 10), len(people)
-		hosted, hostEnds, hostPeople = append(hosted, f), append(hostEnds, f.at), append(hostPeople, people)
+		hosted, hostDays, hostPeople = append(hosted, f), append(hostDays, levelMeetupDay(starts, tz)), append(hostPeople, people)
 		return nil
 	}, id, since, levelNewDays, now)
 	if err != nil {
 		return err
 	}
-	for i, again := range levelMeetupRepeats(hostEnds, hostPeople) {
+	for i, again := range levelMeetupRepeats(hostDays, hostPeople) {
 		if hosted[i].at.Before(since) {
 			continue // only read for the ones after it
 		}
