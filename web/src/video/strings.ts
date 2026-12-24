@@ -3,8 +3,7 @@
 import { extend, t } from '../i18n'
 
 extend({
-  'vdo.add': ['视频', 'Video'],
-  'vdo.add_hint': ['1 条，最长 {n} 分钟', 'One, up to {n} min'],
+ 
   'vdo.any': ['原片多大都能选，会先在这台设备上统一格式再上传，拍摄位置自动去掉。', 'Pick a file of any size: it is made to one format on this device before it is sent, and where it was filmed is left out.'],
   'vdo.own': ['只发自己拍的。电影、电视剧、直播录像和别人的视频会被删掉。', 'Post only what you filmed yourself. Films, series, recorded streams and other people\'s videos are taken down.'],
   'vdo.short_only': ['现在只能发 {n} 秒以内的视频。平台配好文件存放位置后，最长能发 30 分钟。', 'Only videos of up to {n} seconds for now. Once the platform has set up its file storage, they may be up to 30 minutes.'],
@@ -37,6 +36,7 @@ extend({
   'vdo.what_raw': ['{name} · {size}', '{name} · {size}'],
   'vdo.sent': ['已传 {a} / 约 {b}', '{a} of about {b} sent'],
   'vdo.togo': ['还要约 {time}', 'About {time} left'],
+  'vdo.togo1': ['不到 1 分钟就好', 'Less than a minute left'],
   'vdo.off_note': ['连上以后自己接着传，不用管。写好的文字一直存着。', 'It goes on by itself once you are connected. What you wrote is kept.'],
   'vdo.go_on': ['可以换到别的页面接单，视频会接着传。别关掉浏览器，屏幕会保持亮着。', 'You can go to other pages and take orders, the video goes on. Do not close the browser; the screen stays on.'],
   'vdo.may_close': ['可以关掉页面了，好了自动发出去。', 'You may close the page now; it goes out by itself when ready.'],
@@ -102,7 +102,6 @@ extend({
   // the pill
   'vdo.p.run': ['视频上传中', 'Sending the video'],
   'vdo.p.out': ['视频好了，已经发出去', 'The video is ready and out'],
-  'vdo.p.open': ['看看', 'Open'],
   'vdo.p.ready': ['视频好了，去发布', 'The video is ready: publish it'],
   'vdo.p.close': ['关掉', 'Dismiss'],
   // the player

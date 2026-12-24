@@ -28,7 +28,7 @@ async function own(e: Event) {
 
 <template>
   <Teleport to="body">
-    <div class="vk-mask" @click.self="emit('close')">
+    <div class="vk-mask warm" @click.self="emit('close')">
       <div ref="box" class="vk" role="dialog" aria-modal="true" :aria-label="t('vdo.k.title')" tabindex="-1" data-testid="video-covers" @keydown.esc="emit('close')">
         <header><b>{{ t('vdo.k.title') }}</b><button type="button" class="btn primary small" data-testid="cover-done" @click="emit('close')">{{ t('vdo.k.done') }}</button></header>
         <div class="big" :class="{ busy }"><img v-if="job.cover" :src="job.cover.url" alt="" data-testid="cover-now" /><b>{{ clock(secsOf(job.cut)) }}</b></div>

@@ -34,7 +34,7 @@ const what = computed(() => job.route === 'local' && job.make && !job.plain ? t(
 const all = computed(() => secsOf(job.cut) || 1)
 const pct = (v: number) => Math.min(100, v * 100 / all.value) + '%'
 const sentText = computed(() => t('vdo.sent', { a: bytesText(out.value * job.sent / all.value), b: bytesText(out.value) }))
-const goText = computed(() => job.step === 'run' && !job.paused && !job.off && !job.hold && job.sent < all.value ? t('vdo.togo', { time: timeText(toGo(job)) }) : '')
+const goText = computed(() => job.step === 'run' && !job.paused && !job.off && !job.hold && job.sent < all.value ? toGo(job) < 30 ? t('vdo.togo1') : t('vdo.togo', { time: timeText(toGo(job)) }) : '')
 const cell = computed(() => job.step === 'run' && !job.hold && onCellular() && out.value > 30e6 && !told.value)
 const told = ref(false)
 const most = computed(() => job.room ? job.room.on ? Math.min(job.room.max_secs, job.room.left_secs) : job.room.plain_secs : 0)
@@ -78,7 +78,7 @@ const askCut = computed(() => job.step === 'cut')
         <small v-else-if="job.step === 'cut'">{{ cutWhy }}</small>
         <small v-else-if="job.step === 'ask'">{{ t('vdo.ask', { size: bytesText(job.size), time: timeText(askedSecs(job)) }) }}</small>
         <small v-else-if="job.step === 'busy'">{{ t('vdo.busy', { name: busyPct }) }}</small>
-        <small v-else-if="job.step === 'left'">{{ t('vdo.left', { a: timeText(job.sent), b: timeText(all - job.sent), at: keptTill }) }}</small>
+        <small v-else-if="job.step === 'left'">{{ t('vdo.left', { a: clock(job.sent), b: clock(all - job.sent), at: keptTill }) }}</small>
         <small v-else-if="job.step === 'ready' && job.way?.held">{{ t('vdo.held') }}</small>
         <small v-else class="what">{{ what }}</small>
         <small v-if="job.step === 'sent' && (job.way?.ahead ?? 0) > 0">{{ t('vdo.ahead', { n: job.way?.ahead ?? 0 }) }}</small>

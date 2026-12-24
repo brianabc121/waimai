@@ -26,7 +26,7 @@ const span = (a?: string, b?: string) => a && b ? clock(Math.max(0, (new Date(b)
 const took = (v: VideoRow) => [['sent', span(v.at, v.sent_at)], ['made', span(v.sent_at, v.made_at)], ['looked', span(v.made_at, v.ready_at)]]
   .filter(x => x[1]).map(x => t('cy.vd.k.' + x[0], { t: x[1] })).join(' · ')
 const way = (v: VideoRow) => [t('cy.vd.w.' + v.route), v.client?.x ? t('cy.vd.w.x', { x: v.client.x }) : '', v.client?.around ? t('cy.vd.w.around') : '', v.rendered ? t('cy.vd.w.rendered') : ''].filter(Boolean).join(' · ')
-const pill = (v: VideoRow) => v.state === 'ready' ? ['pass', 'off'].includes(v.verdict) ? 'ok' : 'warn' : v.state === 'failed' ? v.error === 'cancelled' ? '' : 'bad' : 'info'
+const tag = (v: VideoRow) => v.state === 'ready' ? ['pass', 'off'].includes(v.verdict) ? 'ok' : 'warn' : v.state === 'failed' ? v.error === 'cancelled' ? '' : 'bad' : 'brand'
 </script>
 
 <template>
@@ -52,7 +52,7 @@ const pill = (v: VideoRow) => v.state === 'ready' ? ['pass', 'off'].includes(v.v
       <section class="panel">
         <h2>{{ t('cy.vd.latest') }}</h2>
         <p v-if="!page.latest.length" class="muted">{{ t('cy.vd.none') }}</p>
-        <div v-else class="scroll"><table class="table">
+        <div v-else class="scroll"><table class="data">
           <thead><tr><th v-for="c in ['when', 'store', 'file', 'way', 'out', 'took', 'state']" :key="c">{{ t('cy.vd.c.' + c) }}</th></tr></thead>
           <tbody><tr v-for="v in page.latest" :key="v.id" data-testid="vd-row" :data-id="v.id" :data-state="v.state">
             <td class="nw">{{ fmtDateTime(v.at) }}</td><td>{{ v.store }}</td>
@@ -60,7 +60,7 @@ const pill = (v: VideoRow) => v.state === 'ready' ? ['pass', 'off'].includes(v.v
             <td>{{ way(v) }}</td>
             <td class="nw">{{ clock(v.secs) }}<br /><small class="muted">{{ v.size ? bytesText(v.size) : '' }}</small></td>
             <td><small>{{ took(v) }}</small></td>
-            <td><span class="pill" :class="pill(v)">{{ t('cy.vd.s.' + v.state) }}</span>
+            <td><span class="tag" :class="tag(v)">{{ t('cy.vd.s.' + v.state) }}</span>
               <small v-if="v.error" class="muted"> {{ t('cy.vd.e.' + v.error) }}</small><small v-else-if="v.verdict" class="muted"> {{ t('cy.vd.v.' + v.verdict) }}</small>
               <small v-if="v.detail || v.reason" class="why">{{ v.detail || v.reason }}</small></td>
           </tr></tbody></table></div>

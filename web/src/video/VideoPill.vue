@@ -24,7 +24,7 @@ const text = computed(() => {
     default: return t('vdo.s.' + job.step)
   }
 })
-const more = computed(() => job.step === 'run' && !job.paused && !job.off && !job.hold ? t('vdo.togo', { time: timeText(toGo(job)) }) : '')
+const more = computed(() => job.step === 'run' && !job.paused && !job.off && !job.hold ? toGo(job) < 30 ? t('vdo.togo1') : t('vdo.togo', { time: timeText(toGo(job)) }) : '')
 const go = () => { void router.push(job.used ? '/merchant/posts' : '/merchant/posts?video=1') }
 // out and done: it says so for a while
 const timer = ref(0)

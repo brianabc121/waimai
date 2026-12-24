@@ -94,5 +94,6 @@ test('how it is written', () => {
   assert.equal(clock(3661), '1:01:01')
   assert.equal(bytesText(3.86e9), '3.9 GB')
   assert.equal(bytesText(478.8e6), '479 MB')
+  assert.equal(bytesText(0), '0 MB')
   assert.equal(bytesText(16.9e9), '17 GB')
 })

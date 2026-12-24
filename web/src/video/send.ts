@@ -442,13 +442,16 @@ async function plainly(me: number) {
       } else if (i.size > PLAIN_MAX || !whole(i, job.cut)) return fail('CANNOT', { gb: 0 })
     }
     if (body.size > PLAIN_MAX) return fail('CANNOT', { gb: 0 })
-    void looks(me)
+    const looked = looks(me)
     job.step = 'run'
     const m = await sendFile<{ id: number; url: string; poster_url?: string }>(at, 'media', body)
     mine(me)
     job.plain = { t: 'video', url: m.url, poster: m.poster_url || undefined, media: m.id, ...outOf(job), secs: Math.round(secsOf(job.cut)) }
-    job.sent = job.made = secsOf(job.cut); job.step = 'ready'
-    await saveCover(me)
+    job.sent = job.made = secsOf(job.cut)
+    // its cover with it: nothing on the server draws one for it later
+    await Promise.race([looked.then(() => saveCover(me)), wait(8000)])
+    mine(me)
+    job.step = 'ready'
   } catch (e) { if (!(e instanceof Over) && me === run) failBy(e) }
 }
 const PLAIN_MAX = 20 * 1024 * 1024

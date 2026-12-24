@@ -124,5 +124,5 @@ export function clock(secs: number): string {
 export function bytesText(n: number): string {
   if (n >= 999.5e6) return (n / 1e9).toFixed(n >= 99.5e8 ? 0 : 1) + ' GB'
   if (n >= 1e6) return Math.round(n / 1e6) + ' MB'
-  return Math.max(1, Math.round(n / 1e3)) + ' KB'
+  return n > 0 ? Math.max(1, Math.round(n / 1e3)) + ' KB' : '0 MB'
 }
