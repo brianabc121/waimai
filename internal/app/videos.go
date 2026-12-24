@@ -243,18 +243,20 @@ type video struct {
 	asked    bool
 	chatFile *string
 	message  *string
+	// detail: more on why it failed (a chat's: the code the conversation said no with)
+	detail string
 }
 
 const videoCols = `id, token, actor_type, actor_id, coalesce(branch_id, 0), route, state, error, source, trim_start, trim_end, secs, parts, format,
 	object, size, width, height, poster_object, ai_verdict, ai_rule, ai_reason, cleared_at IS NOT NULL, created_at, small_size,
-	use, conv, asked_at IS NOT NULL, chat_file, message`
+	use, conv, asked_at IS NOT NULL, chat_file, message, detail`
 
 func scanVideo(row pgx.Row) (*video, error) {
 	var v video
 	var source, format, conv []byte
 	err := row.Scan(&v.id, &v.token, &v.actorType, &v.actorID, &v.branchID, &v.route, &v.state, &v.fault, &source, &v.start, &v.end, &v.secs,
 		&v.parts, &format, &v.object, &v.size, &v.w, &v.h, &v.poster, &v.verdict, &v.rule, &v.reason, &v.cleared, &v.createdAt, &v.small,
-		&v.use, &conv, &v.asked, &v.chatFile, &v.message)
+		&v.use, &conv, &v.asked, &v.chatFile, &v.message, &v.detail)
 	if isNoRows(err) {
 		return nil, errVideoNotFound
 	}

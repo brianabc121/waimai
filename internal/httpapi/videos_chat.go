@@ -1,6 +1,8 @@
 package httpapi
 
 import (
+	"strings"
+
 	"github.com/gin-gonic/gin"
 
 	"github.com/brianabc121/waimai/internal/app"
@@ -27,16 +29,43 @@ func (s *Server) chatVideoRoutes(api, auth, admin *gin.RouterGroup) {
 		{admin, "/support/:party", platformIMVideo, pass, pass},
 		{api, "/customer/rider-chat/:order", s.riderChatVideoTo, w, pieces},
 		{auth, "/rider/chat/:order", s.riderChatVideoTo, pass, pass},
+		// the conversations of two people (第 2 批): the address names the
+		// conversation :id, so a video there is :video
+		{api, "/customer/dms/:id", s.dealVideoTo("member", s.dmThread), w, pieces},
+		{api, "/customer/deals/:id", s.dealVideoTo("listing", s.listingThread), w, pieces},
+		{api, "/customer/job-applications/:id", s.dealVideoTo("application", s.myThread), w, pieces},
+		{api, "/customer/hire/applications/:id", s.dealVideoTo("application", s.hiringThread), w, pieces},
+		{auth, "/merchant/branches/:bid/hire/applications/:id", s.dealVideoTo("application", s.storeThread), pass, pass},
 	} {
 		who, b := r.to.actor(), r.base+"/videos"
+		v := b + "/:id"
+		if strings.HasSuffix(r.base, "/:id") {
+			v = b + "/:video"
+		}
 		r.g.GET(b, s.chatVideoRoom(r.to))
 		r.g.POST(b, r.write, s.beginChatVideo(r.to))
-		r.g.GET(b+"/:id", s.videoOf(who))
-		r.g.DELETE(b+"/:id", r.write, s.cancelVideo(who))
-		r.g.POST(b+"/:id/parts", r.part, s.videoParts(who))
-		r.g.PUT(b+"/:id/parts/:n", r.part, s.putVideoPart(who))
-		r.g.POST(b+"/:id/finish", r.write, s.finishVideo(who))
-		r.g.POST(b+"/:id/raw", r.write, s.videoToRaw(who))
+		r.g.GET(v, s.videoOf(who))
+		r.g.DELETE(v, r.write, s.cancelVideo(who))
+		r.g.POST(v+"/parts", r.part, s.videoParts(who))
+		r.g.PUT(v+"/parts/:n", r.part, s.putVideoPart(who))
+		r.g.POST(v+"/finish", r.write, s.finishVideo(who))
+		r.g.POST(v+"/raw", r.write, s.videoToRaw(who))
+	}
+}
+
+// dealVideoTo: a conversation of two people, as its own pages find it for
+// the one signed in (a customer, or a member of the store's staff who hires).
+func (s *Server) dealVideoTo(kind string, thread func(c *gin.Context) (app.DealParty, int64, bool)) chatTo {
+	return func(c *gin.Context) (app.ChatVideoTo, bool) {
+		p, id, ok := thread(c)
+		if !ok {
+			return app.ChatVideoTo{}, false
+		}
+		by := app.UploadActor{Type: "customer", ID: p.CustomerID}
+		if p.BranchID != 0 {
+			by = app.UploadActor{Type: "staff", ID: p.UserID, Branch: p.BranchID}
+		}
+		return app.ChatVideoTo{Kind: kind, By: by, Deal: p, Thread: id}, true
 	}
 }
 

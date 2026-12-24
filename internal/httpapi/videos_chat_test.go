@@ -118,3 +118,66 @@ func sentVideo(t *testing.T, c *client, base string, clip []byte, cid string) st
 	}
 	return token
 }
+
+// A video in a conversation of two people over HTTP (第 2 批): a private chat
+// of group mates at its own address (the conversation :id, its video
+// :video); the one who never wrote reads it covered, opens it, reports it as
+// a video not fit; nobody else has it.
+func TestChatVideoDealsOverHTTP(t *testing.T) {
+	m := storage.NewMem()
+	a.UseObjects(m)
+	t.Cleanup(func() { a.UseObjects(nil); m.Close() })
+	ctx := context.Background()
+	ann, bob, cat := verifiedCustomer(t), verifiedCustomer(t), verifiedCustomer(t)
+	id := func(c *client) int64 { return int64(c.want(200, "", "GET", "/customer/me", nil)["id"].(float64)) }
+	for _, c := range []*client{ann, bob, cat} {
+		c.want(200, "", "POST", "/customer/community/join", map[string]any{"age_ok": true, "rules_ok": true})
+		if _, err := a.DB.Exec(ctx, `UPDATE customers SET created_at = now() - interval '30 days' WHERE id=$1`, id(c)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var handle string
+	if err := a.DB.QueryRow(ctx, `SELECT handle FROM community_profiles WHERE customer_id=$1`, id(bob)).Scan(&handle); err != nil {
+		t.Fatal(err)
+	}
+	name := "qun " + strings.ReplaceAll(uniq("g"), "-", " ")
+	gid := int64(ann.want(200, "", "POST", "/customer/own-groups", map[string]any{"name": name, "notes_ok": true, "anyway": true})["id"].(float64))
+	code := ann.want(200, "", "GET", fmt.Sprintf("/customer/own-groups/%d/link", gid), nil)["code"].(string)
+	bob.want(200, "", "POST", "/customer/own-groups/join", map[string]any{"code": code})
+	chat := int64(ann.want(200, "", "POST", "/customer/dms", map[string]any{"handle": handle})["id"].(float64))
+	at := fmt.Sprintf("/customer/dms/%d", chat)
+	ann.want(200, "", "POST", at+"/messages", map[string]any{"body": "你好", "client_id": uniq("c")})
+	clip := recording(t, "-f", "lavfi", "-i", "testsrc2=s=320x180:r=15:d=2", "-f", "lavfi", "-i", "sine=frequency=440:duration=2",
+		"-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", "-shortest", "-movflags", "+faststart", "clip.mp4")
+
+	cat.want(404, "DEAL_NOT_FOUND", "GET", at+"/videos", nil)
+	if room := ann.want(200, "", "GET", at+"/videos", nil); room["off"] == true || room["max_secs"].(float64) != 1800 {
+		t.Fatalf("what ann may send: %v", room)
+	}
+	token := sentVideo(t, ann, at, clip, uniq("dv"))
+	v := bob.want(200, "", "GET", at, nil)
+	if v["video"] != true {
+		t.Fatalf("the chat takes videos: %v", v["video"])
+	}
+	msgs := v["messages"].([]any)
+	last := msgs[len(msgs)-1].(map[string]any)
+	if d, _ := last["data"].(map[string]any); last["kind"] != "video" || last["blur"] != true || d["token"] != token {
+		t.Fatalf("bob reads: %v", last)
+	}
+	if st, _, b := bob.raw("/chat-media/" + token); st != 200 || string(b[4:8]) != "ftyp" {
+		t.Fatalf("bob opens it: %d", st)
+	}
+	if st, _, _ := bob.raw("/chat-media/" + token + "/poster"); st != 200 {
+		t.Fatalf("its still: %d", st)
+	}
+	if st, _, _ := cat.raw("/chat-media/" + token); st != 404 {
+		t.Fatalf("someone else opens it: %d", st)
+	}
+	bob.want(200, "", "POST", at+"/report", map[string]any{"message_id": last["id"], "reason": "video", "note": ""})
+	// "正在发送视频…" at the chat's own address
+	ann.want(200, "", "POST", at+"/typing?act=video", nil)
+	// the other conversations of two people take videos at their addresses
+	cat.want(404, "DEAL_NOT_FOUND", "GET", "/customer/deals/999999999/videos", nil)
+	cat.want(404, "APPLICATION_NOT_FOUND", "GET", "/customer/job-applications/999999999/videos", nil)
+	cat.want(404, "APPLICATION_NOT_FOUND", "GET", "/customer/hire/applications/999999999/videos", nil)
+}

@@ -34,8 +34,11 @@ onMounted(async () => {
   const kept = await cached<DMView>('dm:' + id)
   if (kept && !v.value) v.value = kept
   await load(); ready.value = true
+  // the stream opens once the page is read: useLive asked before that and
+  // heard nothing (the page only read itself every 30 s)
+  live.reconnect()
 })
-useLive(() => ready.value ? '/customer/events' : null, load)
+const live = useLive(() => ready.value ? '/customer/events' : null, load)
 
 const pic = computed(() => v.value ? avatarOf(v.value.other) : '')
 const blocked = computed(() => !!v.value && (v.value.blocked || v.value.blocked_me))
@@ -78,7 +81,7 @@ async function addPhoto(e: Event) {
       </div>
       <div class="card chat">
         <p v-if="empty && writable" class="hello muted small" data-testid="dm-hello">{{ t('dm.hello') }}</p>
-        <DealChat :deal="v" side="customer" :at="at" :draft-key="`dm:${id}`" :typing-key="`dm:${id}`" :locked="!!v.wait" :error-of="dmError" @changed="load" />
+        <DealChat :deal="v" side="customer" :at="at" :draft-key="`dm:${id}`" :typing-key="`dm:${id}`" :locked="!!v.wait" :error-of="dmError" :title="v.other.name" @changed="load" />
         <div v-if="wait" class="banner info small" data-testid="dm-wait" :data-why="v.wait">{{ wait }}</div>
         <p v-else-if="left >= 0" class="left small muted" data-testid="dm-left">{{ left === v.first ? t('dm.first_note', { n: v.first }) : t('dm.left', { n: left }) }}</p>
         <div v-if="writable" class="tools">

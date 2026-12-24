@@ -714,6 +714,6 @@ func (s *Server) dmReport(c *gin.Context) {
 
 func (s *Server) dmTyping(c *gin.Context) {
 	if cu, id, ok := s.myDealID(c); ok {
-		reply(c, gin.H{"ok": true}, s.App.CustomerTyping(c, cu, app.InboxDM, id))
+		reply(c, gin.H{"ok": true}, s.App.CustomerTyping(typingCtx(c), cu, app.InboxDM, id))
 	}
 }

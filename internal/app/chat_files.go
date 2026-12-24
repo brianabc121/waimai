@@ -108,6 +108,10 @@ func (a *App) mayOpenChatMedia(ctx context.Context, token string, v FileViewer) 
 	if g := groupOfPeer(peer); g != 0 {
 		return a.mayOpenGroupVoice(ctx, token, owner, g, v)
 	}
+	// a video of a conversation of two people: its sides' (videos_deal.go)
+	if d := dealOfPeer(peer); d != 0 {
+		return a.mayOpenDealMedia(ctx, token, d, v)
+	}
 	if v.Platform {
 		return nil
 	}

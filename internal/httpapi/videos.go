@@ -87,7 +87,12 @@ func (who videoActor) scope(c *gin.Context) (app.UploadActor, int64, bool) {
 	if !ok {
 		return by, 0, false
 	}
-	id, ok := idParam(c, "id")
+	// a conversation of two people names itself :id: its video is :video
+	p := "id"
+	if c.Param("video") != "" {
+		p = "video"
+	}
+	id, ok := idParam(c, p)
 	return by, id, ok
 }
 

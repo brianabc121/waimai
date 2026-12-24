@@ -112,7 +112,7 @@ async function hire() {
           <template v-else>{{ t('hr.a.no_phone') }} <button v-if="!ended" type="button" class="btn link small" :disabled="busy" data-testid="hd-ask-phone" @click="act(() => myHiringAskPhone(id))">{{ t('hr.a.ask_phone') }}</button></template></dd>
         <template v-if="app.permit === 'have' && app.permit_ok"><dt></dt><dd class="small okc">✓ {{ t('hr.a.permit_ok') }}</dd></template>
       </dl>
-      <DealChat v-if="app.deal" :deal="app.deal" side="store" person :at="at" :typing-key="`hiring:${app.id}`" @changed="load" />
+      <DealChat v-if="app.deal" :deal="app.deal" side="store" person :at="at" :typing-key="`hiring:${app.id}`" :title="card?.name" @changed="load" />
     </template>
 
     <div v-if="iv.open" class="sheet-mask hdm" @click.self="iv.open = false">

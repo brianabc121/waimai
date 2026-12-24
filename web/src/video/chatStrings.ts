@@ -36,13 +36,20 @@ extend({
   'cv.stop_ask': ['不发这条视频了吗？传了的也会删掉。', 'Not send this video? What was sent is removed too.'],
   'cv.put_away': ['收起', 'Dismiss'],
   'cv.e.refused': ['会话已经关了，视频没发出去。', 'The chat is closed, so the video was not sent.'],
+  'cv.e.DEAL_BLOCKED': ['对方不再接收这里的消息，视频没发出去。', 'They no longer take messages here, so the video was not sent.'],
+  'cv.e.DM_WAIT': ['对方回复以前不能再发了，视频没发出去。', 'Nothing more can be sent until they answer, so the video was not sent.'],
   'cv.e.CHAT_TOO_FAST': ['这个聊天这一小时发的视频太多了，过一会儿再发。', 'Too many videos in this chat this hour. Wait a while.'],
   'cv.e.VIDEO_BIG': ['原片太大，不能直接传，最大 {size}。', 'The file is too large to be sent as it is: {size} at most.'],
   // the one received
   'cv.cell_ask': ['这条约 {size}，用的是手机流量，要播放吗？', 'This one is about {size}, and you are on mobile data. Play it?'],
   'cv.cell_today': ['今天不再问', 'Do not ask again today'],
   'cv.save': ['保存', 'Save'],
+  'cv.gone': ['视频已过期', 'Video expired'],
   'cv.close': ['关闭', 'Close'],
+  // covered: sent by someone the reader never wrote to (§11)
+  'cv.b.title': ['对方发来一个视频（{len}）', 'A video from them ({len})'],
+  'cv.b.why': ['你们还没聊过，所以先挡住了', 'You have not talked yet, so it is covered'],
+  'cv.b.show': ['点了才显示', 'Tap to show'],
   // the pill at the bottom of other pages
   'cv.p.to': ['给 {name} 发视频', 'Sending a video to {name}'],
   'cv.p.failed': ['给 {name} 的视频没发出去', 'The video to {name} was not sent'],
@@ -52,7 +59,8 @@ extend({
 // where it has some.
 export function chatVideoError(code: string, d?: any): string {
   if (code === 'CHAT_VIDEO_OFF') return t('cv.off')
-  if (code === 'WAY_refused') return t('cv.e.refused')
+  // what the conversation said no with, where it has words of its own
+  if (code === 'WAY_refused') return d?.why && has('cv.e.' + d.why) ? t('cv.e.' + d.why) : t('cv.e.refused')
   if (code === 'VIDEO_BIG') return t('cv.e.VIDEO_BIG', { size: d?.mb ? d.mb + ' MB' : (d?.gb ?? 4) + ' GB' })
   if (has('cv.e.' + code)) return t('cv.e.' + code)
   if (has('rc.err_' + code) && code.startsWith('RIDER')) return t('rc.err_' + code)

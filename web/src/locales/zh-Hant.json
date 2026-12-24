@@ -21164,5 +21164,13 @@
 "cv.close":"關閉",
 "cv.p.to":"給 {name} 發影片",
 "cv.p.failed":"給 {name} 的影片沒發出去",
-"cv.cut_to":"選了 {secs}"
+"cv.cut_to":"選了 {secs}",
+"dl.video":"[影片]",
+"jb.r.video":"影片內容不當",
+"cv.e.DEAL_BLOCKED":"對方不再接收這裡的訊息，影片沒發出去。",
+"cv.e.DM_WAIT":"對方回覆以前不能再發了，影片沒發出去。",
+"cv.gone":"影片已過期",
+"cv.b.title":"對方發來一段影片（{len}）",
+"cv.b.why":"你們還沒聊過，所以先擋住了",
+"cv.b.show":"點了才顯示"
 }

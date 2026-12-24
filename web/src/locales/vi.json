@@ -21163,5 +21163,13 @@
  "cv.p.to":"Đang gửi video cho {name}",
  "cv.p.failed":"Video cho {name} chưa gửi được",
  "ix.typing_video":"đang gửi video…",
- "cv.cut_to":"đã chọn {secs}"
+ "cv.cut_to":"đã chọn {secs}",
+ "dl.video":"[Video]",
+ "jb.r.video":"Video không phù hợp",
+ "cv.e.DEAL_BLOCKED":"Người kia không nhận tin nhắn ở đây nữa nên video không gửi được.",
+ "cv.e.DM_WAIT":"Không gửi thêm được cho tới khi người kia trả lời nên video không gửi được.",
+ "cv.gone":"Video đã hết hạn",
+ "cv.b.title":"Người kia gửi một video ({len})",
+ "cv.b.why":"Hai bạn chưa trò chuyện nên video được che lại",
+ "cv.b.show":"Chạm để hiện"
 }

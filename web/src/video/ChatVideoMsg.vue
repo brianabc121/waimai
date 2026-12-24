@@ -3,27 +3,49 @@
 // and how long (bottom left: the time of the message is over the bottom
 // right); how large, when it is a big one. A press plays it full
 // screen, where it can be dragged, played faster and kept on the phone.
+// blur: sent by someone the reader never wrote to (§11, 效果图 06): covered,
+// the first press shows it (remembered on this device), the next plays it.
 import { computed, ref } from 'vue'
 import { t } from '../i18n'
 import { bytesText, clock } from './plan'
 import ChatVideoView from './ChatVideoView.vue'
 import './chatStrings'
 
-const props = defineProps<{ src: string; poster?: string; sec?: number; size?: number; w?: number; h?: number; heard?: boolean; testid?: string }>()
+const props = defineProps<{ src: string; poster?: string; sec?: number; size?: number; w?: number; h?: number; heard?: boolean; testid?: string; blur?: boolean }>()
 const emit = defineEmits<{ play: []; gone: [] }>()
 const open = ref(false)
+const shown = ref(wasShown(props.src))
+const covered = computed(() => !!props.blur && !shown.value)
 // a short one says no size
 const big = computed(() => (props.size ?? 0) >= 10e6)
 const ratio = computed(() => props.w && props.h ? `${props.w} / ${props.h}` : '16 / 9')
-function play() { open.value = true; emit('play') }
+function play() {
+  if (covered.value) { shown.value = true; keepShown(props.src); return }
+  open.value = true; emit('play')
+}
+</script>
+
+<script lang="ts">
+// the covered videos shown on this device, the latest 200
+const SHOWN = 'cv_shown'
+function shownList(): string[] {
+  try { const v = JSON.parse(localStorage.getItem(SHOWN) ?? '[]'); return Array.isArray(v) ? v : [] } catch { return [] }
+}
+function wasShown(src: string) { return shownList().includes(src) }
+function keepShown(src: string) {
+  try { localStorage.setItem(SHOWN, JSON.stringify([...shownList().filter(s => s !== src), src].slice(-200))) } catch { /* private mode */ }
+}
 </script>
 
 <template>
-  <button type="button" class="cvm" :style="{ aspectRatio: ratio }" :aria-label="t('vdo.y.play')" :data-testid="testid || 'chat-video'" :data-heard="heard ? '' : null"
-    :data-size="size || null" @click.stop="play">
+  <button type="button" class="cvm" :class="{ blur: covered }" :style="{ aspectRatio: ratio }" :aria-label="covered ? t('cv.b.show') : t('vdo.y.play')"
+    :data-testid="testid || 'chat-video'" :data-heard="heard ? '' : null" :data-size="size || null" :data-blur="covered ? '' : null" @click.stop="play">
     <img v-if="poster" :src="poster" alt="" loading="lazy" @error="emit('gone')" />
-    <i class="pl" aria-hidden="true">▶</i>
-    <b class="len">{{ clock(sec ?? 0) }}</b>
+    <span v-if="covered" class="mask" data-testid="chat-video-blur"><b>{{ t('cv.b.title', { len: clock(sec ?? 0) }) }}</b>{{ t('cv.b.why') }}<i>{{ t('cv.b.show') }}</i></span>
+    <template v-else>
+      <i class="pl" aria-hidden="true">▶</i>
+      <b class="len">{{ clock(sec ?? 0) }}</b>
+    </template>
   </button>
   <small v-if="big" class="cvm-size" data-testid="chat-video-size">{{ t('vdo.q.about', { size: bytesText(size ?? 0) }) }}</small>
   <ChatVideoView v-if="open" :src="src" :poster="poster" :sec="sec" :size="size" :w="w" :h="h" @close="open = false" @gone="open = false; emit('gone')" />
@@ -35,4 +57,10 @@ function play() { open.value = true; emit('play') }
 .pl { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); width: 46px; height: 46px; border-radius: 50%; background: rgba(0, 0, 0, .5); color: #fff; font-style: normal; font-size: 18px; display: grid; place-items: center; padding-inline-start: 4px; }
 .len { position: absolute; inset-inline-start: 6px; bottom: 6px; color: #fff; font-size: 12px; background: rgba(0, 0, 0, .6); border-radius: 4px; padding: 0 5px; font-variant-numeric: tabular-nums; }
 .cvm-size { display: block; font-size: 12px; color: #6f5a4b; padding: 3px 4px 0; }
+.cvm.blur { min-height: 150px; }
+.cvm.blur img { filter: blur(22px) saturate(.7); transform: scale(1.15); }
+.mask { position: absolute; inset: 0; display: grid; align-content: center; justify-items: center; gap: 6px; padding: 12px; background: rgba(40, 28, 20, .35);
+  color: #fff; font-size: 12px; line-height: 1.4; text-align: center; }
+.mask b { font-size: 14px; font-weight: 600; }
+.mask i { font-style: normal; margin-top: 4px; padding: 3px 14px; border: 1px solid rgba(255, 255, 255, .75); border-radius: 999px; font-size: 13px; }
 </style>

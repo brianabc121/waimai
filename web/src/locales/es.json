@@ -21163,5 +21163,13 @@
  "cv.p.to":"Enviando un vídeo a {name}",
  "cv.p.failed":"El vídeo a {name} no se envió",
  "ix.typing_video":"enviando un vídeo…",
- "cv.cut_to":"{secs} elegidos"
+ "cv.cut_to":"{secs} elegidos",
+ "dl.video":"[Vídeo]",
+ "jb.r.video":"El vídeo no es apropiado",
+ "cv.e.DEAL_BLOCKED":"Ya no acepta mensajes aquí, así que el vídeo no se envió.",
+ "cv.e.DM_WAIT":"No se puede enviar nada más hasta que responda, así que el vídeo no se envió.",
+ "cv.gone":"Vídeo caducado",
+ "cv.b.title":"Te envió un vídeo ({len})",
+ "cv.b.why":"Aún no habéis hablado, así que está tapado",
+ "cv.b.show":"Toca para verlo"
 }

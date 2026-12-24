@@ -414,6 +414,7 @@ extend({
   // the comments under the news (docs/NEWS_DESIGN.md §6.7)
   'cy.k_news_comment': ['新闻评论', 'News comments'], 'cy.kind_news_comment': ['新闻评论', 'News comment'],
   'cy.under_news': ['新闻：', 'On the news: '], 'cy.open_news': ['打开新闻', 'Open the news'], 'cy.src.risk': ['会话风险', 'Chat risk'],
+  'cy.rr.video': ['视频内容不当', 'The video is not fit to send'],
   'cy.rr.banned': ['禁售品', 'Not allowed'], 'cy.rr.fake': ['假货', 'Fake'], 'cy.rr.untrue': ['价格或描述不实', 'Untrue'], 'cy.rr.sold': ['已卖了还挂着', 'Already sold'],
   'cy.a.market_off': ['停用二手', 'Market stopped'], 'cy.open_listing': ['打开闲置页', 'Open the listing'],
   'cy.side_m.customer': ['买家', 'Buyer'], 'cy.side_m.other': ['卖家', 'Seller'], 'cy.side_m.system': ['系统', 'System'],

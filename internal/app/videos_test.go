@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"os"
 	"os/exec"
@@ -63,6 +64,8 @@ func videoRules(t *testing.T, mod func(*app.VideoRules)) {
 	p, err := testApp.VideoRulesOf(ctx)
 	noErr(t, err)
 	r := p.Defaults
+	// its own map: the one put back after the test stays as it was
+	r.Chat.Kinds = maps.Clone(r.Chat.Kinds)
 	mod(&r)
 	_, err = testApp.SaveVideoRules(ctx, adminActor(t), r)
 	noErr(t, err)

@@ -33,11 +33,14 @@ import (
 // store a video of a minute is kept in the database (Q10).
 //
 // The first part has the chats that took short videos already: a store's
-// chat, the platform's support and the rider chat (§17).
+// chat, the platform's support and the rider chat (§17). The second has the
+// conversations of two people (videos_deal.go): a private chat of two group
+// mates, a listing's and an application's.
 
 // chatVideoKinds are the chats a video goes into: a store and its customer,
-// the platform's support (with a customer or a store), the rider chat.
-var chatVideoKinds = []string{"store", "support", "rider"}
+// the platform's support (with a customer or a store), the rider chat, and
+// the three kinds of deal_threads (member, listing, application).
+var chatVideoKinds = []string{"store", "support", "rider", "member", "listing", "application"}
 
 const (
 	// chatVideoDayCount: a chat counts minutes a day, not videos (§12)
@@ -53,6 +56,9 @@ const (
 type ChatVideoKind struct {
 	On      bool `json:"on"`
 	MaxMins int  `json:"max_mins"`
+	// Blur: a video comes covered to one who never wrote to its sender, and
+	// shows when they tap it (陌生人先模糊, §11); a conversation of two people
+	Blur bool `json:"blur"`
 }
 
 // ChatVideoRules are the platform's numbers of the chats' videos (§12, §13).
@@ -75,7 +81,7 @@ type ChatVideoRules struct {
 func defaultChatVideoRules() ChatVideoRules {
 	kinds := map[string]ChatVideoKind{}
 	for _, k := range chatVideoKinds {
-		kinds[k] = ChatVideoKind{On: true, MaxMins: media.LongMaxSec / 60}
+		kinds[k] = ChatVideoKind{On: true, MaxMins: media.LongMaxSec / 60, Blur: dealVideoKind(k)}
 	}
 	return ChatVideoRules{Kinds: kinds, KeepDays: 90, PersonMins: 60, NewMins: 30, StoreMins: 300, RiderMins: 30, HourCount: 5}
 }
@@ -88,6 +94,9 @@ func (r ChatVideoRules) check() error {
 		}
 		if !in(v.MaxMins, 1, media.LongMaxSec/60) {
 			return ErrValidation("a chat's video is 1 to 30 minutes at most")
+		}
+		if v.Blur && !dealVideoKind(k) {
+			return ErrValidation("only a conversation of two people covers a stranger's video")
 		}
 	}
 	switch {
@@ -107,7 +116,7 @@ func (r ChatVideoRules) kind(k string) ChatVideoKind { return r.Kinds[k] }
 // ChatVideoTo is where a chat's video goes, as the address and the sign-in
 // say: the page that begins it was let into the conversation already.
 type ChatVideoTo struct {
-	// Kind: store, support, rider
+	// Kind: store, support, rider; member, listing, application
 	Kind string
 	// By sends it; Staff writes for a store or for the platform
 	By    UploadActor
@@ -117,6 +126,9 @@ type ChatVideoTo struct {
 	// the rider chat: who of its two sides sends, about which order
 	Rider RiderChatViewer
 	Order int64
+	// a conversation of two people: who of its sides sends, in which
+	Deal   DealParty
+	Thread int64
 }
 
 // ChatVideoKindOf is the kind of chat of a conversation of ChatSend.
@@ -144,6 +156,10 @@ type chatVideoConv struct {
 	OrderNo  string `json:"order_no,omitempty"`
 	Customer int64  `json:"customer,omitempty"`
 	Rider    int64  `json:"rider,omitempty"`
+	// a conversation of two people (deal_threads), and the member of a
+	// store's staff who sends for it
+	Thread   int64  `json:"thread,omitempty"`
+	User     int64  `json:"user,omitempty"`
 	ClientID string `json:"client_id"`
 	Reply    string `json:"reply,omitempty"`
 }
@@ -172,6 +188,8 @@ type ChatVideoPlace struct {
 	Asked    bool   `json:"asked"`
 	// Message: the message it went in, once it went
 	Message string `json:"message,omitempty"`
+	// Why: the conversation would not take it (its error "refused"): what it said
+	Why string `json:"why,omitempty"`
 }
 
 func (v *video) place() *ChatVideoPlace {
@@ -179,6 +197,9 @@ func (v *video) place() *ChatVideoPlace {
 	out := &ChatVideoPlace{Kind: c.Kind, Peer: c.Peer, Order: c.Order, OrderNo: c.OrderNo, ClientID: c.ClientID, Asked: v.asked}
 	if v.message != nil {
 		out.Message = *v.message
+	}
+	if v.fault == "refused" {
+		out.Why = v.detail
 	}
 	return out
 }
@@ -200,6 +221,9 @@ func (a *App) chatConv(ctx context.Context, tx pgx.Tx, to ChatVideoTo, in ChatVi
 	}
 	if to.Staff != nil {
 		c.StaffID, c.Staff = to.Staff.ID, to.Staff.Name
+	}
+	if dealVideoKind(to.Kind) {
+		return c, a.dealVideoConv(ctx, tx, to, c)
 	}
 	if to.Kind == "rider" {
 		if c.Reply != "" {
@@ -721,6 +745,9 @@ func (a *App) runVideoSend(ctx context.Context, id int64) error {
 // sendChatVideo sends the message of a chat's video, and answers its id.
 func (a *App) sendChatVideo(ctx context.Context, v *video) (string, error) {
 	c := v.conv
+	if dealVideoKind(c.Kind) {
+		return a.sendDealVideo(ctx, v)
+	}
 	if c.Kind == "rider" {
 		reply, _ := strconv.ParseInt(c.Reply, 10, 64)
 		m, err := a.RiderChatSend(ctx, RiderChatViewer{CustomerID: c.Customer, RiderID: c.Rider}, c.Order,
@@ -750,6 +777,11 @@ func (a *App) cleanChatVideos(ctx context.Context) error {
 		return err
 	}
 	if _, err := a.DB.Exec(ctx, `DELETE FROM chat_media WHERE kind='video' AND created_at < now() - make_interval(days => $1)`, r.Chat.KeepDays); err != nil {
+		return err
+	}
+	// a conversation of two people that was deleted takes its videos along
+	if _, err := a.DB.Exec(ctx, `DELETE FROM chat_media f WHERE f.kind='video' AND f.peer ~ '^d_[0-9]+$'
+		AND NOT EXISTS (SELECT 1 FROM deal_threads t WHERE t.id = substring(f.peer FROM 3)::bigint)`); err != nil {
 		return err
 	}
 	_, err = a.DB.Exec(ctx, `DELETE FROM rider_media f WHERE f.kind='video' AND f.created_at < now() - make_interval(days => $1)
