@@ -78,6 +78,12 @@ function dropFee(f: { id: number; reason: string; amount: number }) {
       <div class="kv small muted" data-testid="pb-push"><span>{{ t('oa.p.o.source', { partner: order.platform.push.partner_name }) }}</span>
         <span v-if="order.platform.push.commission_given">{{ t('oa.p.o.given') }}</span></div>
       <div v-if="order.platform.push.typed_first" class="banner small" data-testid="pb-typed-first">{{ t('oa.p.o.typed_first') }}</div>
+      <!-- an order the store delivers itself: when the platform promised it, an address without a point, who received it hidden after 30 days -->
+      <template v-if="order.platform.pickup === 'store'">
+        <div v-if="order.platform.push.deliver_by" class="kv small" data-testid="pb-deliver-by"><span>{{ t('oa.p.o.deliver_by', { at: whenText(order.platform.push.deliver_by, order.timezone) }) }}</span></div>
+        <div v-if="order.dest_lat == null && !order.platform.push.contact_masked_at" class="banner warn small" data-testid="pb-no-point">{{ t('oa.p.o.no_point') }}</div>
+        <div v-if="order.platform.push.contact_masked_at" class="banner small" data-testid="pb-masked">{{ t('oa.p.o.masked') }}</div>
+      </template>
       <div class="kv"><span>{{ t('oa.p.o.paid') }}</span><b data-testid="pb-push-paid">{{ m(order.platform.push.platform_paid) }}
         <span v-if="order.platform.push.amount_check === 'mismatch'" class="tag bad">{{ t('oa.p.diff', { d: m(Math.abs(order.platform.push.difference)) }) }}</span>
         <span v-else class="tag ok">{{ t('oa.p.ok') }}</span></b></div>

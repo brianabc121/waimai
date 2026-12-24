@@ -311,6 +311,10 @@ type Order struct {
 	ServiceType   string `json:"service_type"`
 	CustomerName  string `json:"customer_name"`
 	CustomerPhone string `json:"customer_phone"`
+	// ContactPin is what to type after the number of an order a platform
+	// pushed for the store to deliver, when the platform gave a relay
+	// number (delivery.recipient.phone_pin).
+	ContactPin string `json:"contact_pin,omitempty"`
 	// CustomerPhoneRaw is the number a delivery platform pushed, as it came
 	// (often hidden in part, a relay number or with an extension;
 	// docs/PHONE_CHECK_DESIGN.md §10): the order is never refused for it,
@@ -620,7 +624,7 @@ const orderCols = `o.id, o.merchant_id, o.branch_id, o.order_no, o.public_no, o.
 	o.pack_paid, o.pack_principal_paid, o.pack_discount_paid,
 	COALESCE((SELECT CASE WHEN t.state = 'ended' AND t.end_reason = 'pause' THEN 'paused' WHEN t.state = 'ended' THEN 'stopped'
 		ELSE t.state END FROM timed_sessions t WHERE t.order_id = o.id AND t.state <> 'cancelled' ORDER BY t.id DESC LIMIT 1), ''),
-	o.class_session_id, o.details_changed_at, o.cash_tender, o.ticket_printed_at, o.customer_phone_raw,
+	o.class_session_id, o.details_changed_at, o.cash_tender, o.ticket_printed_at, o.customer_phone_raw, o.contact_pin,
 	o.fail_fault, o.redeliver_asked_at, o.fail_kept, o.credit_wanted, COALESCE(o.credit_verify_id, 0),
 	COALESCE(o.group_cart_id, 0), CASE WHEN o.group_cart_id IS NULL THEN 0 ELSE GREATEST(1, (SELECT count(DISTINCT COALESCE(gi.added_by, gc.customer_id))
 		FROM order_items gi JOIN group_carts gc ON gc.id = o.group_cart_id WHERE gi.order_id = o.id AND gi.prep_status <> 'cancelled')) END,
@@ -650,7 +654,7 @@ func scanOrder(row interface{ Scan(...any) error }) (*Order, error) {
 		&o.StoredPrincipalPaid, &o.StoredBonusPaid, &o.PlaceName, &o.PlaceID,
 		&o.ShiftDay, &o.ShiftID, &o.ShiftName, &o.ShiftColor, &o.RelayID, &o.RelayTitle, &o.Kind, &noteTags,
 		&svcStatus, &svcFrom, &svcTo, &svc.Guests, &svc.CheckedInAt, &svc.NoShowAt, &svc.CancelBy, &svc.CancelReason,
-		&o.PackPaid, &o.PackPrincipalPaid, &o.PackDiscountPaid, &svc.Table, &svc.ClassID, &o.DetailsChangedAt, &o.CashTender, &o.TicketPrintedAt, &o.CustomerPhoneRaw,
+		&o.PackPaid, &o.PackPrincipalPaid, &o.PackDiscountPaid, &svc.Table, &svc.ClassID, &o.DetailsChangedAt, &o.CashTender, &o.TicketPrintedAt, &o.CustomerPhoneRaw, &o.ContactPin,
 		&o.FailFault, &o.RedeliverAskedAt, &o.FailKept, &o.CreditWanted, &o.CreditVerifyID,
 		&o.GroupCartID, &o.GroupPeople, &o.GroupRunID, &o.RunNo)
 	if err != nil {

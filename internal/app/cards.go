@@ -53,11 +53,16 @@ func cardOK(r CardRef) bool {
 }
 
 // cardTidy keeps only what a card of its kind has: an order card its number,
-// the others no number.
+// a meetup's card the code of its link (HZ32), the others no number.
 func cardTidy(r *CardRef) {
-	if r.K == "order" {
+	switch {
+	case r.K == "order":
 		r.ID, r.B = 0, 0
-	} else {
+	case r.K == "meetup":
+		if !meetupCodeOK(r.N) {
+			r.N = ""
+		}
+	default:
 		r.N = ""
 	}
 }
@@ -89,6 +94,8 @@ var cardKinds = map[string]bool{
 	// a booking card (docs/BOOKING_DESIGN.md §13): a service, with the
 	// person (B) when the store means them, and its next free times
 	"svc": true,
+	// a meetup (docs/MEETUP_DESIGN.md HZ31), read as it is now
+	"meetup": true,
 }
 
 // cardsFor says which cards each side may send (§5.1): a customer their
@@ -96,9 +103,9 @@ var cardKinds = map[string]bool{
 // what a store sells; the platform also a platform coupon it has just
 // given the customer (§7.4).
 var cardsFor = map[string][]string{
-	"customer": {"item", "coupon", "mycoupon", "order", "loc", "listing", "news"},
-	"store":    {"item", "promo", "coupon", "tier", "store", "order", "group", "job", "svc"},
-	"platform": {"item", "promo", "coupon", "tier", "store", "order", "pcoupon", "listing", "job", "news", "svc"},
+	"customer": {"item", "coupon", "mycoupon", "order", "loc", "listing", "news", "meetup"},
+	"store":    {"item", "promo", "coupon", "tier", "store", "order", "group", "job", "svc", "meetup"},
+	"platform": {"item", "promo", "coupon", "tier", "store", "order", "pcoupon", "listing", "job", "news", "svc", "meetup"},
 }
 
 // readCards checks a message's cards have the shape this system knows: 1 to
@@ -262,6 +269,8 @@ func (a *App) cardSendable(ctx context.Context, q Querier, s cardScope, r CardRe
 		err = q.QueryRow(ctx, newsSendableSQL, r.ID).Scan(&ok)
 	case "svc": // a service on sale, and the person when named (cards_service.go)
 		err = q.QueryRow(ctx, svcSendableSQL, r.ID, scope, r.B).Scan(&ok)
+	case "meetup": // meetups.go
+		err = q.QueryRow(ctx, meetupSendableSQL, r.ID, r.N).Scan(&ok)
 	case "pcoupon":
 		// the platform tells a customer about a coupon of a manual batch it
 		// gave them (GivePlatformCoupon): the card never gives one itself
@@ -384,6 +393,8 @@ type CardView struct {
 	// Class: the service is a class; Slots are its sessions with places,
 	// and a tap opens the store's timetable on the day
 	Class bool `json:"class,omitempty"`
+	// a meetup (meetup_card.go)
+	Meetup *MeetupCard `json:"meetup,omitempty"`
 }
 
 // cardViewMax is how many cards one look-up reads (a page of messages).
@@ -430,7 +441,7 @@ func (a *App) cardViewsAll(ctx context.Context, v CardViewer, refs []CardRef, la
 		{"item", a.viewItems}, {"promo", a.viewPromos}, {"coupon", a.viewClaims}, {"tier", a.viewTiers},
 		{"store", a.viewStores}, {"order", a.viewOrders}, {"mycoupon", a.viewMyCoupons}, {"pcoupon", a.viewPlatformCoupons}, {"loc", a.viewLocations},
 		{"group", a.viewGroupCards}, {"listing", a.viewListings}, {"job", a.viewJobs}, {"news", a.viewNews},
-		{"svc", a.viewServiceCards},
+		{"svc", a.viewServiceCards}, {"meetup", a.viewMeetups},
 	}
 	for _, s := range steps {
 		if cs := byKind[s.k]; len(cs) > 0 {

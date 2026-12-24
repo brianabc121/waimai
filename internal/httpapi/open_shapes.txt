@@ -275,6 +275,7 @@
   $.platform object|null
   $.platform.commission integer
   $.platform.currency string
+  $.platform.delivery_by string
   $.platform.name string
   $.platform.order_no string
   $.platform.other_fees integer

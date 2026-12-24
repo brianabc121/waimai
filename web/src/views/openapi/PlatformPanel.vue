@@ -6,13 +6,15 @@
 // what the platform said they came to; the platform's items we did not know,
 // matched to ours once (their stock taken then), and the numbers known.
 import { computed, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
-import { ApiError, del, get, post } from '../../api'
+import { ApiError, del, get, post, put } from '../../api'
 import { money, t, whenText } from '../../i18n'
 import './platformStrings'
 
 interface Binding {
   brand_id: number; brand_name: string; platform_id: number; platform_name: string; enabled: boolean; shop_ref: string
   partner_id: number | null; partner_name: string; accept_mode: string; bound_at: string | null; code_until: string | null
+  // the platform may push orders the store delivers itself (docs/PLATFORM_ORDER_CHANGES_DESIGN.md §5.4)
+  store_delivery: boolean
 }
 interface Push {
   order_id: number; public_no: string; platform: string; brand: string; platform_order_no: string; shop_ref: string; platform_paid: number
@@ -143,6 +145,15 @@ async function disconnect(b: Binding) {
   try { await del(`/merchant/branches/${props.bid}/platform-bindings/${b.brand_id}/${b.platform_id}`); await loadShops() } catch (e) { error.value = errText(e) }
 }
 
+// orders the store delivers itself, taken from this platform or not: the owner's switch (mockup 04)
+const shipBusy = ref('')
+async function setShip(b: Binding, on: boolean) {
+  error.value = ''; shipBusy.value = `${b.brand_id}:${b.platform_id}`
+  try {
+    shops.value = (await put<{ bindings: Binding[] }>(`/merchant/branches/${props.bid}/platform-bindings/${b.brand_id}/${b.platform_id}/store-delivery`, { on })).bindings
+  } catch (e) { error.value = e instanceof ApiError && e.code === 'OWNER_ONLY' ? t('oa.p.ship_owner') : errText(e) } finally { shipBusy.value = '' }
+}
+
 onMounted(() => { void loadShops(); void loadPushes(); void loadUnmatched(); void loadGoods() })
 </script>
 
@@ -156,10 +167,11 @@ onMounted(() => { void loadShops(); void loadPushes(); void loadUnmatched(); voi
       <div class="ox-panel-h row between wrap"><h2>{{ t('oa.p.shops') }}</h2>
         <button class="btn primary" data-testid="pp-connect" :disabled="!twoStep || !shops.some(b => b.enabled)" @click="connect(null)">＋ {{ t('oa.p.connect') }}</button></div>
       <p class="muted small">{{ t('oa.p.shops_hint') }}</p>
+      <p v-if="shops.some(b => b.partner_id)" class="muted small" data-testid="pp-ship-hint">{{ t('oa.p.ship_hint') }}</p>
       <div class="ox-scroll">
         <table class="data" data-testid="pp-shops">
           <thead><tr><th>{{ t('oa.p.col.platform') }}</th><th v-if="several">{{ t('oa.p.col.brand') }}</th><th>{{ t('oa.p.col.shop') }}</th>
-            <th>{{ t('oa.p.col.accept') }}</th><th>{{ t('oa.p.col.today') }}</th><th class="right"></th></tr></thead>
+            <th>{{ t('oa.p.col.accept') }}</th><th>{{ t('oa.p.col.ship') }}</th><th>{{ t('oa.p.col.today') }}</th><th class="right"></th></tr></thead>
           <tbody>
             <tr v-for="b in shops" :key="b.brand_id + ':' + b.platform_id" :data-shop="b.shop_ref" :data-platform="b.platform_name">
               <td><b>{{ b.platform_name }}</b></td>
@@ -169,6 +181,11 @@ onMounted(() => { void loadShops(); void loadPushes(); void loadUnmatched(); voi
                 <template v-else><span class="muted" data-testid="pp-not-bound">{{ t('oa.p.not_bound') }}</span>
                   <div v-if="b.code_until" class="muted small">{{ t('oa.p.code_waiting', { at: whenText(b.code_until) }) }}</div></template></td>
               <td>{{ b.accept_mode ? t('oa.p.accept.' + b.accept_mode) : '—' }}</td>
+              <td><label v-if="b.partner_id" class="pp-ship" :class="{ on: b.store_delivery }">
+                <input type="checkbox" :checked="b.store_delivery" :disabled="shipBusy === b.brand_id + ':' + b.platform_id" data-testid="pp-ship"
+                  @change="setShip(b, ($event.target as HTMLInputElement).checked)">
+                <span data-testid="pp-ship-text">{{ t(b.store_delivery ? 'oa.p.ship.on' : 'oa.p.ship.off') }}</span></label>
+                <span v-else class="muted">—</span></td>
               <td><template v-if="b.partner_id"><b data-testid="pp-today">{{ t('oa.p.today', { n: today(b).n + (todaysCut ? '+' : '') }) }}</b>
                 <span v-if="today(b).mis || today(b).unm" class="muted small pp-bad">{{ t('oa.p.today_bad', { m: today(b).mis, u: today(b).unm }) }}</span></template>
                 <span v-else class="muted">—</span></td>
@@ -176,7 +193,7 @@ onMounted(() => { void loadShops(); void loadPushes(); void loadUnmatched(); voi
                 <button v-if="b.enabled" class="op" :disabled="!twoStep" data-testid="pp-code" @click="connect(b)">{{ b.partner_id ? t('oa.p.new_code') : t('oa.p.connect') }}</button>
                 <button v-if="b.partner_id" class="op bad" data-testid="pp-disconnect" @click="disconnect(b)">{{ t('oa.p.disconnect') }}</button></span></td>
             </tr>
-            <tr v-if="loaded && !shops.length"><td :colspan="several ? 6 : 5" class="ox-empty">{{ t('oa.p.none') }}</td></tr>
+            <tr v-if="loaded && !shops.length"><td :colspan="several ? 7 : 6" class="ox-empty">{{ t('oa.p.none') }}</td></tr>
           </tbody>
         </table>
       </div>
@@ -296,4 +313,6 @@ tr.bad td { background: #fdf0ee; }
 .pp-steps { margin: 0; padding-inline-start: 20px; display: grid; gap: 6px; }
 .center { text-align: center; }
 .pp-bad { margin-inline-start: 8px; }
+.pp-ship { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; color: var(--muted); }
+.pp-ship.on { color: var(--ok); font-weight: 600; }
 </style>

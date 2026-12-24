@@ -712,7 +712,9 @@ func (a *App) mayWrite(ctx context.Context, tx pgx.Tx, customerID int64, kind st
 			return nil, rules, errTooSoon(gap - time.Since(*last))
 		}
 	case "post":
-		if err := tx.QueryRow(ctx, `SELECT count(*), max(created_at) FROM posts WHERE customer_id=$1 AND created_at > now() - interval '1 day'`,
+		// a meetup's post counts when it goes to the feed (docs/MEETUP_DESIGN.md HZ13)
+		if err := tx.QueryRow(ctx, `SELECT count(*), max(created_at) FROM posts WHERE customer_id=$1 AND created_at > now() - interval '1 day'
+				AND (meetup_id IS NULL OR plaza <> '')`,
 			customerID).Scan(&today, &last); err != nil {
 			return nil, rules, err
 		}

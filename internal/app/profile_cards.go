@@ -121,9 +121,9 @@ func (a *App) seePerson(ctx context.Context, v PostViewer, handle string) (*pers
 	if s.plain {
 		s.bio, s.cover = "", ""
 	}
-	s.status = `p.status = 'published'`
+	s.status = `p.status = 'published' AND ` + meetupOutSQL
 	if s.mine {
-		s.status = `p.status IN ('published', 'checking', 'pending', 'folded')`
+		s.status = `p.status IN ('published', 'checking', 'pending', 'folded') AND ` + meetupOutSQL
 	}
 	if s.vis == "month" && !s.mine && !v.Platform {
 		s.window = ` AND p.publish_at > now() - interval '30 days'`

@@ -1,8 +1,9 @@
 # 活动召集（附近活动）· 设计方案 v0.1
 
-> **状态（2026-12-23）：只有方案**，brian 2026-12-23 选第 18 节 Q1–Q18 全部按推荐，分三批落实中（第 16 节） · 方案 PR #655 · 全部文档见[总目录](README.md)。
+> **状态（2026-12-23）：部分落实**，brian 2026-12-23 选第 18 节 Q1–Q18 全部按推荐，分三批落实中（第 16 节）：第一批上（后端）PR #658；第一批下（页面）、第二批、第三批还没做；和方案不一样的地方见第 20 节 · 方案 PR #655 · 全部文档见[总目录](README.md)。
 
 - v0.1（2026-12-23）：现状、业内做法、规则 HZ1–HZ68、手算样例 HZ-S1、HZ-S2、8 张效果图、18 个问题。只有文档，不改代码。
+- 第一批上（2026-12-23）：后端落实，加第 20 节实现记录。
 
 brian 2026-12-23 的原话：“再给我新增一个活动召集的功能，类型拼单一样，用户/商家均可以发布，也可以将其分享到广场上。类似facebook的附近活动的功能。先给我调研下业内专家的做法，再给我写一份设计方案和效果图。”
 
@@ -498,3 +499,23 @@ brian 2026-12-23 的原话：“再给我新增一个活动召集的功能，类
 - 小红书“找搭子”的问题：[人人都是产品经理](https://www.woshipm.com/it/5819481.html)、[虎嗅](https://www.huxiu.com/article/2066403.html)、[36 氪](https://www.36kr.com/p/3243626981261314)
 - Timeleft：[Timeleft 官方博客](https://timeleft.com/blog/dinner-with-strangers/)、[Axios](https://www.axios.com/local/denver/2024/08/28/timeleft-app-denver-dinner-friends)、[Star Tribune](https://www.startribune.com/timeleft-app-dinner-minneapolis-new-friends/601071425)
 - Google 活动结构化数据：[Event structured data](https://developers.google.com/search/docs/appearance/structured-data/event)
+
+## 20. 实现记录（和方案不一样的地方）
+
+### 20.1 第一批上：后端（PR #658，2026-12-23）
+
+第一批拆成两个 PR：**上**是后端（表、发起和报名、候补和成行、截止和提醒、活动卡、平台“活动”标签的接口），**下**是页面（广场“活动”频道、活动页、发起页、我的活动、平台“活动”标签、e2e、12 种语言文案）。
+
+- **迁移 00380**：`meetups`、`meetup_people`、`meetup_groups`、`meetup_settings`（平台的数字，一行 JSON），`posts.meetup_id`（一个活动只有一条没删的帖子），`plaza_countries.meetup_mode`，`community_profiles.meetup_ok_at`（读过发起人须知）和 `meetup_blocked_until`（平台不让他发活动到什么时候）。拼单线的 `posts.run_id`、`gorder_id`（00371）还没合并，三个最多一个的 CHECK 由后合并的那个 PR 加。
+- **审核跟着活动帖走**（第 14.1 节说的 `meetups.status = review`、举报对象加 `meetup` 都没做）：活动“审核中”就是它的帖子在 pending，只有发起人看得到；平台在原来的审核单里点“保留”就放出来。举报的也是这条帖子（举报原因照帖子的那几种），3 人举报折叠照帖子的规矩，折叠了只有报名的人和感兴趣的人还看得到。平台下架帖子以后，后台任务几秒内把活动标“被平台取消”、通知所有报名、候补、待同意、感兴趣的人和发起人（写社区规范第几条）；90 天内被下架 2 次，30 天不能发活动（HZ54 ④）。帖子申诉成功恢复了，活动不会跟着恢复（大家已经收到取消通知）。
+- **活动帖**：发起时建一条顾客帖（话题 `meetup`，卡片 `[{k:"meetup", id, n:链接码}]`，正文是发起人写的那一句）。不勾“同时发到动态”的，帖子不进动态流，也不出现在个人主页、不给搜索引擎；帖子本身不能单独改、删，跟着活动改、取消。勾了的照发帖算当天的一条，要城市已经对顾客开放、过城市的限制（手机号前缀、年龄、严格模式先审）。
+- **谁看得到**：只给链接的活动凭链接码看；卡片带着链接码，**换链接以后旧卡片也打不开**（HZ32）。只给链接、只发到群里的活动，讨论区（帖子评论）只有报名的人、群友和发起人能看、能说；活动页本身凭链接码或群友身份看。只发到群里的活动发到别的地方，别人打开是“这是群里的活动，你看不到”（接口回 `MEETUP_GROUPS_ONLY`，卡片状态 `groups`）。
+- **人数**：“已报名几人”含发起人和带的朋友。“待同意”的人不占名额；同意时满了会提示先加人数。要同意的活动，候补补上的人进“待同意”（HZ19）。同一个人 1 小时内报名超过 10 个，之后的进“待同意”（HZ63）。“就这些人，去！”至少要 3 人（含发起人，HZ56）。
+- **截止**：截止时活动还在审核中，算没人报名、自动取消。截止以后待同意的算没通过、候补的收到“没补上”。
+- **提醒**（站内通知 kind `community`，文案键 `meetup.*`）：joined 报名成功、ask 有人申请（给发起人）、approved 同意了、declined 没通过、missed 候补没补上、in 候补补上、moved 改了时间地点、cancelled 取消、on 已成行、few_off 没凑够取消、nobody 没人报名取消、few 只剩几个名额（给感兴趣的人，一次）、eve 前一天晚上 8 点、soon 开始前 2 小时、removed 被平台取消、removed_you 被发起人移出。“每个活动每人每天最多 3 条”只管 few、eve、soon、on 这几条提醒；取消、改时间地点、下架一定发。
+- **推荐排序**先用活动自己的分：报名 3、感兴趣 1、点赞 1、评论 3（广场热度方案第 5.5 节的口径）；热度方案落实（`posts.heat`、`reach_km`）以后改读帖子的热度，热门活动跨地区（HZ26 后半句）也等那时候。
+- **报名**要确认满 16 岁（社区资料里的，HZ59），不用先同意社区规则，没有社区资料的自动建一个（和拼单昵称同一套）。签到码入口（HZ16 后半句）是第二批。
+- **发起人资料**（HZ60：办过几次、去过的人、临时取消几次）在活动页接口里先给了，页面第一批下显示。
+- **接口**（第 14.3 节写的以这里为准）：`GET /meetups`、`GET /meetups/:code`；顾客 `GET /customer/meetups/quota`、`POST /customer/meetups`（带 `Idempotency-Key`）、`GET/PATCH /customer/meetups/:id`、`POST .../cancel`、`.../go`、`.../extend`、`.../link`（换链接）、`.../join`、`PUT .../interest`、`POST .../leave`、`.../move`（改时间地点后点“还去 / 退出”）、`PUT .../hidden`（不在名单上显示我）、`GET .../people`、`POST .../people/:handle/approve|decline|remove`（按社区主页号，不给顾客编号）、`GET /customer/my-meetups?tab=going|interested|hosting|been`；平台 `GET /admin/community/meetups?tab=review|reported|live|all`、`GET .../:id`、`POST .../:id/block-host`、`GET/PUT /admin/community/meetup-rules`、`GET/PUT /admin/community/meetup-countries`。报名重复点还是同一个报名，不用幂等键。
+- **后台任务** `meetup_clock`（每 5 秒）：下架和帖子没了的先处理、截止、前一天晚上 8 点、开始前 2 小时、结束；回答结束 90 天后清掉。后台任务从 59 个变 60 个。
+- 测试：`internal/app/meetups_test.go`（报名和候补、截止成行和取消、要同意和私人地点、谁看得到、平台审核下架和按国家关）、`internal/httpapi/meetups_test.go`。

@@ -26,6 +26,7 @@ extend({
   'wk.new_task': ['新任务', 'New'], 'wk.to_pickup': ['待取餐', 'To pick up'], 'wk.go_pickup': ['去取餐', 'Pick up'], 'wk.continue': ['继续配送', 'Continue'],
   'wk.pickup_at': ['取餐点', 'Pick up at'], 'wk.brand_bag': ['认准袋上的品牌', 'The bag is labelled'], 'wk.items': ['餐品', 'Items'], 'wk.payment': ['收款', 'Payment'],
   'wk.cod': ['货到付款，向顾客收', 'Cash on delivery'], 'wk.cod_short': ['货到付款', 'Cash on delivery'], 'wk.prepaid': ['已付款', 'Paid'], 'wk.no_cash': ['不用收钱', 'Nothing to collect'],
+  'wk.platform_paid': ['平台已收款，不收钱', 'Paid on the platform: collect nothing'],
   'wk.packed_n': ['已打包，共 {n} 袋。请和柜台核对袋数', 'Packed, {n} bag(s). Check the count at the counter'],
   'wk.confirm_pickup_n': ['确认取餐（{n} 袋）', 'Confirm pickup ({n} bags)'],
   'wk.customer_note': ['顾客备注', 'Customer note'], 'wk.i_arrived': ['我已到达', "I've arrived"],

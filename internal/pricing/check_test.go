@@ -75,6 +75,10 @@ func TestPlatformCommission(t *testing.T) {
 		// 椰子冻: 30% × 410.00 = 123.00, payout 287.00
 		{36404, 3000, 10921},
 		{41000, 3000, 12300},
+		// KF-S9 (KF9): 20% of the goods less the store's offer, 330.00 − 30.00 = 300.00, the
+		// delivery fee 49.00 not in the base: 60.00; the platform owes 329.00 + 20.00 = 349.00,
+		// payout 289.00. (Were the fee in the base it would be 20% × 349.00 = 69.80.)
+		{30000, 2000, 6000},
 	} {
 		if got := Commission(c.base, c.rate); got != c.want {
 			t.Errorf("Commission(%d, %d) = %d, want %d", c.base, c.rate, got, c.want)
@@ -180,6 +184,36 @@ func TestPricingCheckSamples(t *testing.T) {
 			Lines: []Line{{Key: "chicken", Amount: 41000}, {Key: "unmatched", Amount: 4500}},
 			Fees:  Fees{TaxRateBP: 1200, TaxInclusive: true}},
 			want{tax: 4875, total: 45500, disc: []int64{0, 0}, svcs: []int64{0, 0}, taxs: []int64{4393, 482}}},
+		// KF-S9 (docs/PLATFORM_ORDER_CHANGES_DESIGN.md §10.3, rules KF8, KF9): a pushed order
+		// the store delivers itself, milk tea 120.00 × 2 and a cake 90.00, the store's offer
+		// 30.00, the platform's 20.00, the delivery fee 49.00 the customer paid the platform.
+		// The store's 30.00 by line: 30 × 240 / 330 = 21.8181 and 30 × 90 / 330 = 8.1818, 21.81 +
+		// 8.18 leaves a cent for the larger fraction, the tea: 21.82 / 8.18. Tax included on
+		// the goods less the store's offer, the delivery fee carries none (C7): 300.00 × 12 / 112
+		// = 32.1428 → 32.14; the 32.14 by line as 218.18 : 81.82 of 300.00 (GZ-S1's way, the
+		// whole tax split, not each line's own): 3214 × 21818 / 30000 = 2337.4350 (left 13,052)
+		// and 3214 × 8182 / 30000 = 876.5649 (left 16,948), 23.37 + 8.76 leaves a cent for the
+		// larger remainder, the cake: 23.37 / 8.77. To pay 330.00 − 30.00 − 20.00 + 49.00 =
+		// 329.00, as the platform said.
+		{"KF-S9 商家配送的平台单：商家出资30 + 平台出资20 + 配送费49，含税", Input{
+			Lines: []Line{{Key: "tea", Amount: 24000}, {Key: "cake", Amount: 9000}},
+			Fees:  Fees{TaxRateBP: 1200, TaxInclusive: true, Delivery: 4900},
+			Adjustments: []Adjustment{
+				{Kind: "platform_promo", FundedBy: "platform", Stage: StagePlatform, Amount: 2000},
+				{Kind: "platform_merchant_promo", FundedBy: "store", Stage: StageOrder, Amount: 3000}}},
+			want{goods: 3000, tax: 3214, platform: 2000, total: 32900,
+				disc: []int64{2182, 818}, svcs: []int64{0, 0}, taxs: []int64{2337, 877}}},
+		// KF-S9 without the fee (the same order for the platform's rider, or a store-delivered
+		// one the platform charges nothing for): 330.00 − 30.00 − 20.00 = 280.00, the tax and
+		// the split by line the same, since the delivery fee is in neither.
+		{"KF-S9 同一张单没有配送费", Input{
+			Lines: []Line{{Key: "tea", Amount: 24000}, {Key: "cake", Amount: 9000}},
+			Fees:  Fees{TaxRateBP: 1200, TaxInclusive: true},
+			Adjustments: []Adjustment{
+				{Kind: "platform_promo", FundedBy: "platform", Stage: StagePlatform, Amount: 2000},
+				{Kind: "platform_merchant_promo", FundedBy: "store", Stage: StageOrder, Amount: 3000}}},
+			want{goods: 3000, tax: 3214, platform: 2000, total: 28000,
+				disc: []int64{2182, 818}, svcs: []int64{0, 0}, taxs: []int64{2337, 877}}},
 		// KF-S5 (审查 a8647ba C2-2): a pickup at a store with no tax, service or packaging, tea
 		// 120.00 + water 180.00 = 300.00, the key's half off: 150.00 off, 120 × 0.5 = 60.00 and
 		// 180 × 0.5 = 90.00 by line, 150.00 to pay.

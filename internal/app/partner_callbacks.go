@@ -20,7 +20,9 @@ import (
 
 // PartnerCallbackTypes are what a partner hears.
 var PartnerCallbackTypes = []string{"order.accepted", "order.rejected", "order.ready", "order.cancelled_by_store",
-	"catalog.changed", "item.sold_out", "item.back_in_stock", "store.status_changed"}
+	"catalog.changed", "item.sold_out", "item.back_in_stock", "store.status_changed",
+	// of an order the store delivers itself (docs/PLATFORM_ORDER_CHANGES_DESIGN.md §5.3)
+	"delivery.assigned", "delivery.picked_up", "delivery.delivered", "delivery.failed"}
 
 const (
 	// PartnerCallbackHours is how long a callback is tried.

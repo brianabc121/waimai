@@ -12,6 +12,11 @@ extend({
   'oa.p.col.platform': ['平台', 'Platform'], 'oa.p.col.brand': ['品牌', 'Brand'], 'oa.p.col.shop': ['平台店号', 'Shop number'],
   'oa.p.col.accept': ['接单方式', 'Accepting'], 'oa.p.col.today': ['今天推单', 'Pushed today'],
   'oa.p.accept.auto': ['自动接单', 'Accepted at once'], 'oa.p.accept.store': ['在河马接单', 'Accepted here'],
+  // orders the store delivers itself (docs/PLATFORM_ORDER_CHANGES_DESIGN.md §5.4, mockup 04)
+  'oa.p.col.ship': ['本店配送的单', 'Orders we deliver'], 'oa.p.ship.on': ['接', 'Taken'], 'oa.p.ship.off': ['不接', 'Not taken'],
+  'oa.p.ship_hint': ['“本店配送的单”打开后，这个平台可以推由本店自己送的单：带顾客地址和电话，打包好进配送调度，派本店的骑手或外部跑腿，配送费归本店。关着时这种单会被拒掉。只有店主能改。',
+    'With “Orders we deliver” on, this platform may push orders the store delivers itself: they come with the customer’s address and number, go to dispatch once packed, and the delivery fee is the store’s. While it is off such orders are refused. Only the owner changes it.'],
+  'oa.p.ship_owner': ['只有店主能改这个开关', 'Only the owner changes this'],
   'oa.p.not_bound': ['还没连接', 'Not connected'], 'oa.p.by': ['经由 {name}', 'through {name}'],
   'oa.p.since': ['{at} 连上', 'connected {at}'], 'oa.p.code_waiting': ['绑定码 {at} 前有效', 'code works until {at}'],
   'oa.p.today': ['{n} 张', '{n}'], 'oa.p.today_bad': ['金额不符 {m} · 未对应 {u}', '{m} amounts differ · {u} not matched'],
@@ -42,6 +47,7 @@ extend({
   'oa.p.deducted': ['平台扣款 {d}', 'taken back {d}'],
   'oa.p.st.pending': ['待接单', 'Waiting'], 'oa.p.st.accepted': ['已接单', 'Accepted'], 'oa.p.st.ready': ['已出餐', 'Ready'],
   'oa.p.st.completed': ['已取走', 'Picked up'], 'oa.p.st.rejected': ['已拒单', 'Refused'], 'oa.p.st.cancelled': ['已取消', 'Called off'],
+  'oa.p.st.delivering': ['配送中', 'On the way'],
   'oa.p.pushes_none': ['这几天没有推来的单', 'No orders pushed these days'],
   // 未对应商品
   'oa.p.unmatched': ['未对应商品', 'Items not matched'],
@@ -68,6 +74,11 @@ extend({
   'oa.p.o.rider_st.assigned': ['已派', 'assigned'], 'oa.p.o.rider_st.arrived': ['到店', 'at the store'],
   'oa.p.o.rider_st.picked_up': ['已取走', 'picked up'], 'oa.p.o.rider_st.delivered': ['已送达', 'delivered'], 'oa.p.o.rider_st.failed': ['送不到', 'failed'],
   'oa.p.o.cancelled': ['平台取消：{why}', 'Called off by the platform: {why}'],
+  // an order the store delivers itself
+  'oa.p.o.deliver_by': ['平台答应 {at} 前送到', 'The platform promised it by {at}'],
+  'oa.p.o.pin': ['转接码 {pin}', 'then dial {pin}'],
+  'oa.p.o.masked': ['这张单结束已过 30 天，收货人电话和门牌已隐去', 'Over 30 days since the order ended: the number and the unit are hidden'],
+  'oa.p.o.no_point': ['平台没给坐标，按地址文字送', 'No map point from the platform: go by the address as written'],
   'oa.p.o.given': ['佣金由平台推来', 'commission given by the platform'],
   'oa.p.o.typed_first': ['这张单店员先手录过，平台推来时挂到了这张单上，没有再建一张；商品和金额按手录的算。',
     'Staff typed this order in before the platform pushed it: the push was attached to it and no second order was made; its goods and amounts are as typed.'],

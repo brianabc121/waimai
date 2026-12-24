@@ -428,7 +428,7 @@ export interface Order {
   shift_day?: string; shift_id?: number; shift_name?: string; shift_color?: string
   // the brand it was placed under (docs/MULTI_BRAND_DESIGN.md §6)
   brand_id?: number; brand_name?: string; brand_color?: string
-  customer_name: string; customer_phone: string; customer_phone_raw?: string; zone_name: string; zone_color?: string; address_line: string; address_unit: string
+  customer_name: string; customer_phone: string; customer_phone_raw?: string; contact_pin?: string; zone_name: string; zone_color?: string; address_line: string; address_unit: string
   // the leading part of address_line that names the place (a tower, a mall), and Google's id of it
   place_name?: string; place_id?: string
   // from the saved address: who to call (may differ from the account that ordered), other ways to reach them, a photo of the door
@@ -594,7 +594,7 @@ export interface PlatformFee { id: number; kind: 'commission' | 'other'; rate_bp
 // payout = receivable less commission and other charges
 export interface PlatformInfo {
   platform_id: number; name: string; names: Record<string, string>; prefix: string; color: string; logo_url: string
-  order_no: string; pickup: 'rider' | 'customer'; markup_bp: number; fees: PlatformFee[]
+  order_no: string; pickup: 'rider' | 'customer' | 'store'; markup_bp: number; fees: PlatformFee[]
   receivable: number; commission: number; other_fees: number; deducted: number; payout: number
   // pushed by a platform through the open API (docs/OPEN_API_DESIGN.md §5.4, mockup 06)
   push?: PlatformPush
@@ -606,6 +606,8 @@ export interface PlatformPush {
   unmatched_lines: number; commission_given: boolean; rider_status: string; rider_name: string; rider_at: string | null; cancel_reason: string
   // staff typed the order in before it was pushed: the push hangs on it
   typed_first: boolean
+  // of an order the store delivers itself: when the platform promised it, when who received it was hidden
+  deliver_by?: string | null; contact_masked_at?: string | null
   unmatched: { order_item_ids: number[]; ref: string; name: string }[]
 }
 export interface PlatformQuote {
