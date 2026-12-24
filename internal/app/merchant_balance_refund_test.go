@@ -259,6 +259,8 @@ func TestBalanceSampleMerchantBalanceRefundShort(t *testing.T) {
 	checked(t, "B-S87 C back whole", oc.ID)
 	s.balance(t, "B-S87 C back whole", mbAccts{Balance: -5000, Coupon: -5000, Paid: 5000, Back: 5000})
 	s.owes(t, "B-S87 C back whole", 0)
+	// a balance below 0 by what a refund took back is as the books should be
+	walletClean(t)
 	_, err = payout(100, "BDO-1")
 	wantCode(t, err, "MB_SHORT")
 	_, err = a.WithdrawMerchantBalance(ctx, admin, s.merchantID, app.MBWithdrawInput{Currency: "PHP", Kind: app.MBToFee, Amount: 100,
