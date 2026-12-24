@@ -771,3 +771,73 @@ func (a *App) BookStatementWhole(ctx context.Context, id int64) error {
 		return err
 	})
 }
+
+// SubsidyWaits is what SubsidyReturnBeforeCompletion saw.
+type SubsidyWaits struct {
+	// Waited: the refund's row was written and not booked while the order
+	// was not completed; BalanceThen is the merchant's balance at that moment.
+	Waited      bool
+	BalanceThen int64
+	// Once the order is completed: the merchant's balance, what the coupons
+	// brought in and what refunds took back, whether the row is booked, and
+	// what the order's check says.
+	Balance, Brought, Back int64
+	Booked                 bool
+	Problems               []string
+}
+
+// SubsidyReturnBeforeCompletion runs, in a transaction that is rolled back,
+// a refund that leaves the platform's coupons only now of an order that is
+// not completed yet, and then the order's completion (W72): the refund's
+// row waits, and leaves the merchant's balance the moment the coupons go
+// in. No order with platform coupons is refunded by dish before it is
+// completed today (only a shipment lost on the way is, and shipments take
+// no platform coupons, D12); the books are ready for one all the same.
+func (a *App) SubsidyReturnBeforeCompletion(ctx context.Context, orderID, now int64) (*SubsidyWaits, error) {
+	var out SubsidyWaits
+	undo := errors.New("undo")
+	err := a.inTx(ctx, func(tx pgx.Tx) error {
+		var refundID, merchantID int64
+		if err := tx.QueryRow(ctx, `INSERT INTO order_refunds (order_id, branch_id, lines, amount, method, reason, reason_kind, cash_part)
+			SELECT o.id, o.branch_id, '[]', 1, 'x', 'x', 'store', 1 FROM orders o WHERE o.id = $1 RETURNING id`, orderID).Scan(&refundID); err != nil {
+			return err
+		}
+		if err := returnOrderSubsidy(ctx, tx, orderID, refundID, now, Actor{Type: "system"}); err != nil {
+			return err
+		}
+		if err := tx.QueryRow(ctx, `SELECT b.merchant_id, (SELECT r.booked_at IS NULL FROM order_subsidy_returns r WHERE r.refund_id = $2)
+			FROM orders o JOIN branches b ON b.id = o.branch_id WHERE o.id = $1`, orderID, refundID).Scan(&merchantID, &out.Waited); err != nil {
+			return err
+		}
+		read := func(bal, in, back *int64) error {
+			return tx.QueryRow(ctx, `SELECT COALESCE(sum(balance) FILTER (WHERE kind = 'mb_balance'), 0),
+					-COALESCE(sum(balance) FILTER (WHERE kind = 'mb_coupon'), 0), COALESCE(sum(balance) FILTER (WHERE kind = 'mb_back'), 0)
+				FROM wallet_accounts WHERE merchant_id = $1 AND starts_with(kind, 'mb_')`, merchantID).Scan(bal, in, back)
+		}
+		var in, back int64
+		if err := read(&out.BalanceThen, &in, &back); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `UPDATE orders SET fulfillment_status = 'picked_up', completed_at = now() WHERE id = $1`, orderID); err != nil {
+			return err
+		}
+		if err := bookOrderSubsidy(ctx, tx, orderID); err != nil {
+			return err
+		}
+		if err := read(&out.Balance, &out.Brought, &out.Back); err != nil {
+			return err
+		}
+		if err := tx.QueryRow(ctx, `SELECT booked_at IS NOT NULL FROM order_subsidy_returns WHERE refund_id = $1`, refundID).Scan(&out.Booked); err != nil {
+			return err
+		}
+		var err error
+		if out.Problems, err = checkOrderSubsidy(ctx, tx, orderID); err != nil {
+			return err
+		}
+		return undo
+	})
+	if errors.Is(err, undo) {
+		err = nil
+	}
+	return &out, err
+}

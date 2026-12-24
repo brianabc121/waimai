@@ -1120,6 +1120,29 @@ func TestPricingCheckSamples(t *testing.T) {
 		{"KF-S8 报表样例的自取单：茶 69.00 × 2", Input{
 			Lines: []Line{{Key: "tea", Amount: 13800}}},
 			want{total: 13800, disc: []int64{0}, svcs: []int64{0}, taxs: []int64{0}}},
+		// BT-S1 (docs/PLATFORM_FEE_DESIGN.md §13.8, rule BT1): what the platform's coupon takes off an order
+		// priced again without the dishes a refund gave back is what the platform still owes the merchant
+		// for it. A store without tax, service charge or packaging, pickup. Order A: rice 120.00 + noodles
+		// 130.00 × 2 = 380.00, the platform's coupon 50.00: 330.00 to pay.
+		{"BT-S1 A 自取 380.00，平台券 50.00", Input{
+			Lines:       []Line{{Key: "rice", Amount: 12000}, {Key: "noodle", Amount: 26000}},
+			Adjustments: []Adjustment{{Kind: "platform_free", FundedBy: "platform", Stage: StagePlatform, Amount: 5000}}},
+			want{platform: 5000, total: 33000, disc: []int64{0, 0}, svcs: []int64{0, 0}, taxs: []int64{0, 0}}},
+		// the rice given back: 260.00 − 50.00 = 210.00; the coupon still takes its 50.00
+		{"BT-S1 A 退掉饭，平台券照抵 50.00", Input{
+			Lines:       []Line{{Key: "noodle", Amount: 26000}},
+			Adjustments: []Adjustment{{Kind: "platform_free", FundedBy: "platform", Stage: StagePlatform, Amount: 5000}}},
+			want{platform: 5000, total: 21000, disc: []int64{0}, svcs: []int64{0}, taxs: []int64{0}}},
+		// Order B: tea 30.00 + cake 200.00 = 230.00, the platform's coupon 50.00: 180.00 to pay.
+		{"BT-S1 B 自取 230.00，平台券 50.00", Input{
+			Lines:       []Line{{Key: "tea", Amount: 3000}, {Key: "cake", Amount: 20000}},
+			Adjustments: []Adjustment{{Kind: "platform_free", FundedBy: "platform", Stage: StagePlatform, Amount: 5000}}},
+			want{platform: 5000, total: 18000, disc: []int64{0, 0}, svcs: []int64{0, 0}, taxs: []int64{0, 0}}},
+		// the cake given back: the tea's 30.00 is all that is left for the coupon to take off (C10)
+		{"BT-S1 B 退掉蛋糕只剩茶 30.00，平台券只抵 30.00", Input{
+			Lines:       []Line{{Key: "tea", Amount: 3000}},
+			Adjustments: []Adjustment{{Kind: "platform_free", FundedBy: "platform", Stage: StagePlatform, Amount: 5000}}},
+			want{platform: 3000, total: 0, disc: []int64{0}, svcs: []int64{0}, taxs: []int64{0}}},
 		// docs/USER_LEVEL_DESIGN.md §8.2 (DJ35): a level coupon is a platform coupon that may ask for a
 		// minimum spend. The minimum is judged once, at checkout; in the engine the coupon is the
 		// platform's amount after tax, as S3's. DJ-S5: "满 200 减 20" on chicken 169.00 + tea 69.00,

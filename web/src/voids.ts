@@ -64,6 +64,7 @@ extend({
   'vd.r.pick': ['退哪些商品', 'Which items'],
   'vd.r.amount': ['退款金额', 'Amount'],
   'vd.r.suggested': ['建议 {s}（最多）', 'Suggested {s} (at most)'],
+  'vd.r.subsidy_back': ['这张单用了平台券：退掉这些以后，平台少补 {s}，从商家余额里收回。', 'This order used a platform coupon: without these the platform pays {s} less for it, taken back out of the merchant balance.'],
   'vd.r.method': ['退款方式', 'How it is given back'],
   'vd.r.methods': ['现金|转账|电子钱包|其他', 'Cash|Transfer|E-wallet|Other'],
   'vd.r.ok': ['记录退款 {s}', 'Record refund {s}'],

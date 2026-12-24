@@ -184,6 +184,7 @@ async function go(headers?: Record<string, string>) {
             {{ t('sc.r.split', { cash: m(quote.cash_part ?? 0), credit: m(quote.credit_part) }) }}</div>
           <div v-if="quote.stored_part" class="banner info small" data-testid="refund-stored">{{ t('sv.r.split', { s: m(quote.stored_part) }) }}</div>
           <div v-if="packPart" class="banner info small" data-testid="refund-pack">{{ t('pk.r.back', { s: m(packPart) }) }}</div>
+          <div v-if="quote.subsidy_back" class="banner info small" data-testid="refund-subsidy">{{ t('vd.r.subsidy_back', { s: m(quote.subsidy_back) }) }}</div>
         </template>
         <div v-if="error" class="banner bad small">{{ error }}</div>
       </div>
