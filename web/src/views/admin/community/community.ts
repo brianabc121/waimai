@@ -176,7 +176,7 @@ extend({
   'cy.src.report': ['举报', 'Reports'], 'cy.src.words': ['词库', 'Words'], 'cy.src.ai': ['AI', 'AI'], 'cy.src.prereview': ['新用户先审', 'New writer'],
   'cy.src.sample': ['抽检', 'Sample'], 'cy.src.rescan': ['词库回查', 'Word check'], 'cy.src.': ['全部来源', 'Any source'],
   'cy.src.video_new': ['新人的视频', 'A new writer\'s video'], 'cy.src.video_long': ['长视频', 'Long video'], 'cy.src.video_unseen': ['视频 AI 没看', 'Video not looked at by AI'],
-  'cy.src.stopped': ['处罚期间的视频', 'Video while limited'], 'cy.src.manual': ['手工打开', 'Opened by hand'],
+  'cy.src.stopped': ['处罚期间的视频', 'Video while limited'], 'cy.src.manual': ['手工打开', 'Opened by hand'], 'cy.src.appeal': ['群视频申诉', 'Appeal of a group video'],
   'cy.src.dupe': ['疑似刷屏', 'Same again'], 'cy.src.strict': ['城市严格模式', 'Strict city'], 'cy.src.plaza': ['进广场前审核', 'Before the plaza'], 'cy.src.industry': ['按摩类店铺', 'Massage store'],
   'cy.waited': ['等了 {t}', 'Waiting {t}'],
   'cy.none': ['没有要处理的内容', 'Nothing to review'],

@@ -17,12 +17,14 @@ export interface VideoRules {
 // ChatVideoRules: each chat's switch and longest, how long they are kept,
 // minutes a day (the platform's support has no limit) and videos an hour
 export interface ChatVideoRules {
-  off: boolean; kinds: Record<string, { on: boolean; max_mins: number; blur: boolean }>; keep_days: number
+  off: boolean; kinds: Record<string, { on: boolean; max_mins: number; blur: boolean; look: boolean }>; keep_days: number
   person_mins: number; new_mins: number; store_mins: number; rider_mins: number; hour_count: number
 }
-export const CHAT_VIDEO_KINDS = ['store', 'support', 'rider', 'member', 'listing', 'application']
+export const CHAT_VIDEO_KINDS = ['store', 'support', 'rider', 'fan', 'own', 'member', 'listing', 'application']
 // the conversations of two people: a stranger's video may come covered (docs/CHAT_VIDEO_DESIGN.md §11)
 export const CHAT_BLUR_KINDS = ['member', 'listing', 'application']
+// the groups: the model looks at a member's video first (§11)
+export const CHAT_LOOK_KINDS = ['fan', 'own']
 export interface VideoRow {
   id: number; store: string; customer?: string; route: 'local' | 'copy' | 'raw'; state: string; error?: string; detail?: string; secs: number; source: Source; size: number
   rendered: boolean; verdict: string; reason?: string; client?: { x?: number; mbps?: number; around?: boolean } | null
@@ -43,9 +45,31 @@ export interface VideoUse {
   heavy: { store?: string; customer?: string; n: number; bytes: number }[]
   looked: { pass: number; doubt: number; unlooked: number; cleared: number }
 }
+// ChatVideoUse is the chats' videos of the last 24 hours, numbers only (GET …/video-use?use=chat, §13)
+export interface ChatVideoUseKind {
+  kind: string; n: number; ready: number; failed: number; mins: number; bytes: number; local: number; copy: number; raw: number; wait_half: number
+  pass: number; held: number; doubt: number; unlooked: number
+}
+export interface ChatVideoUse { all: ChatVideoUseKind; kinds: ChatVideoUseKind[]; faults: { error: string; why?: string; n: number }[] }
+export const chatVideoUse = () => get<ChatVideoUse>('/admin/community/video-use?use=chat')
 export const videoUse = (days: number) => get<VideoUse>(`/admin/community/video-use?days=${days}&tz=${encodeURIComponent(Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC')}`)
 
 extend({
+  'cy.vc.k.fan': ['粉丝群（顾客和店员）', 'Store customer groups (customers and staff)'], 'cy.vc.k.own': ['自建群（顾客自己建的群）', 'Groups customers made'],
+  'cy.vc.c.look': ['先看画面', 'Look first'],
+  'cy.vc.look_h': ['先看画面：群里的人发的视频传完以后，每 {n} 秒取一张画面给 AI 看；没通过的不发出去，只有发的人看得到第几分钟、为什么，能申诉；拿不准的先发出去，同时进审核队列。没开“AI 看内容”时照旧直接发。店员在粉丝群发的不看。',
+    'Look first: once a member\'s video is sent, the model sees a frame every {n} seconds; one it will not let out stays with its sender, who sees the minute and why and may appeal; one it is unsure of goes out and into the queue. With the model off they go out as before. The staff\'s in their groups are not looked at.'],
+  'cy.vc.u': ['用了多少', 'How much is used'], 'cy.vc.u.sub': ['最近 24 小时', 'Last 24 hours'],
+  'cy.vc.u.n': ['条视频', 'videos'], 'cy.vc.u.mins': ['发出去的共 {n} 分钟', '{n} minutes went out'],
+  'cy.vc.u.bytes': ['传进服务器', 'Sent to the server'], 'cy.vc.u.ok': ['发出去了', 'Went out'], 'cy.vc.u.ok_s': ['发出去 {a}，没发出去 {b}', '{a} went, {b} did not'],
+  'cy.vc.u.wait': ['从按“发送”到对方收到（中间值）', 'From "send" to in the chat (median)'], 'cy.vc.u.secs': ['{n} 秒', '{n} s'],
+  'cy.vc.u.local': ['在手机上压的', 'Made on the phone'], 'cy.vc.u.ways': ['原样接上 {c}，传原片 {r}', 'as they were {c}, the file itself {r}'],
+  'cy.vc.u.c.kind': ['聊天', 'Chat'], 'cy.vc.u.c.n': ['条数', 'Videos'], 'cy.vc.u.c.ok': ['发出去', 'Went out'], 'cy.vc.u.c.mins': ['分钟', 'Minutes'],
+  'cy.vc.u.c.bytes': ['传了多少', 'Sent'], 'cy.vc.u.c.wait': ['中间值', 'Median'],
+  'cy.vc.u.look': ['群里先看画面：通过 {pass}，没通过 {held}，拿不准先发出去 {doubt}，没看（AI 没开） {unlooked}', 'Looked at first in groups: let out {pass}, kept back {held}, out and queued {doubt}, not looked at (model off) {unlooked}'],
+  'cy.vc.u.faults': ['没发出去的：', 'Did not go: '], 'cy.vc.u.fault': ['{what} {n} 条', '{what} {n}'],
+  'cy.vc.u.none': ['最近 24 小时还没有人在聊天里发视频。', 'No videos were sent in chats in the last 24 hours.'],
+  'cy.vc.u.private': ['这里只有数字，没有内容：看不到聊天视频的画面，也看不到谁发给谁。要看某一条，只能从被举报的那条进去。', 'Numbers only: neither the pictures of the chats\' videos nor who sent them to whom. A video is seen only through its report.'],
   'cy.vd': ['视频', 'Videos'],
   'cy.vd.sub': ['动态里的长视频：最长多久、统一成什么样、一天能发多少，和最近的视频走到哪一步。', 'Long videos in posts: how long, what they are made to, how many a day, and how far the latest ones are.'],
   'cy.vd.no_store': ['还没有配置文件存放位置，商家只能发 1 分钟以内的视频，顾客不能发。', 'No file storage is set up: stores can post videos of a minute at most, customers none.'],

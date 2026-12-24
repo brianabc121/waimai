@@ -166,6 +166,90 @@ func (a *App) VideoUseOf(ctx context.Context, days int, tz string) (*VideoUse, e
 	return out, err
 }
 
+// ---- the chats' (docs/CHAT_VIDEO_DESIGN.md §13) ----
+
+// ChatVideoUse is the chats' videos of the last 24 hours, by kind of chat.
+// Numbers only: nothing of who sent what to whom, nor what is in them (that
+// the platform sees from a report alone).
+type ChatVideoUse struct {
+	All   ChatVideoUseKind   `json:"all"`
+	Kinds []ChatVideoUseKind `json:"kinds"`
+	// Faults: why videos did not go, most first; Why, of one a chat would
+	// not take, the code it said (blocked, muted)
+	Faults []ChatVideoFault `json:"faults"`
+}
+
+// ChatVideoUseKind is one kind of chat's (all of them for All).
+type ChatVideoUseKind struct {
+	Kind   string  `json:"kind"`
+	N      int     `json:"n"` // begun
+	Ready  int     `json:"ready"`
+	Failed int     `json:"failed"`
+	Mins   float64 `json:"mins"`  // of those that went
+	Bytes  int64   `json:"bytes"` // sent for them, what was sent again too
+	// the ways they went (§6.2): made on the phone, copied as they were, the file as it is
+	Local int `json:"local"`
+	Copy  int `json:"copy"`
+	Raw   int `json:"raw"`
+	// WaitHalf: from "send" pressed to in the chat, seconds, half of them
+	WaitHalf float64 `json:"wait_half"`
+	// the groups' (先看画面): let out, kept with the sender, out and looked at after, not looked at
+	Pass     int `json:"pass"`
+	Held     int `json:"held"`
+	Doubt    int `json:"doubt"`
+	Unlooked int `json:"unlooked"`
+}
+
+// ChatVideoFault is a reason chats' videos did not go.
+type ChatVideoFault struct {
+	Error string `json:"error"`
+	Why   string `json:"why,omitempty"`
+	N     int    `json:"n"`
+}
+
+// ChatVideoUseOf counts the chats' videos of the last 24 hours.
+func (a *App) ChatVideoUseOf(ctx context.Context) (*ChatVideoUse, error) {
+	out := &ChatVideoUse{All: ChatVideoUseKind{Kind: "all"}, Kinds: []ChatVideoUseKind{}, Faults: []ChatVideoFault{}}
+	const failed = `state = 'failed' AND error <> 'cancelled'`
+	const ready = `state = 'ready'`
+	if err := rowsEach(ctx, a.DB, `SELECT coalesce(grouping(conv->>'kind'), 0) = 1, coalesce(conv->>'kind', ''), count(*),
+			count(*) FILTER (WHERE `+ready+`), count(*) FILTER (WHERE `+failed+`), coalesce(sum(secs) FILTER (WHERE `+ready+`), 0) / 60,
+			coalesce(sum(sent_bytes), 0)::bigint, count(*) FILTER (WHERE route='local'), count(*) FILTER (WHERE route='copy'),
+			count(*) FILTER (WHERE route='raw'),
+			coalesce(percentile_cont(0.5) WITHIN GROUP (ORDER BY extract(epoch FROM ready_at - coalesce(asked_at, created_at)))
+				FILTER (WHERE `+ready+` AND ready_at IS NOT NULL), 0),
+			count(*) FILTER (WHERE `+ready+` AND ai_verdict='pass'), count(*) FILTER (WHERE `+ready+` AND ai_verdict='violation'),
+			count(*) FILTER (WHERE `+ready+` AND ai_verdict IN ('suspect', 'error')),
+			count(*) FILTER (WHERE `+ready+` AND conv->>'kind' IN ('fan', 'own') AND ai_verdict IN ('', 'off'))
+		FROM videos WHERE use = 'chat' AND created_at > now() - interval '24 hours'
+		GROUP BY ROLLUP (conv->>'kind') ORDER BY 1, 3 DESC, 2`, nil, func(r pgx.Rows) error {
+		var all bool
+		var k ChatVideoUseKind
+		if err := r.Scan(&all, &k.Kind, &k.N, &k.Ready, &k.Failed, &k.Mins, &k.Bytes, &k.Local, &k.Copy, &k.Raw, &k.WaitHalf,
+			&k.Pass, &k.Held, &k.Doubt, &k.Unlooked); err != nil {
+			return err
+		}
+		k.Mins, k.WaitHalf = math.Round(k.Mins*10)/10, math.Round(k.WaitHalf)
+		if all {
+			k.Kind, out.All = "all", k
+		} else {
+			out.Kinds = append(out.Kinds, k)
+		}
+		return nil
+	}); err != nil {
+		return nil, err
+	}
+	err := rowsEach(ctx, a.DB, `SELECT error, CASE WHEN error = 'refused' THEN detail ELSE '' END, count(*)
+		FROM videos WHERE use = 'chat' AND created_at > now() - interval '24 hours' AND `+failed+`
+		GROUP BY 1, 2 ORDER BY 3 DESC, 1, 2 LIMIT 10`, nil, func(r pgx.Rows) error {
+		var f ChatVideoFault
+		err := r.Scan(&f.Error, &f.Why, &f.N)
+		out.Faults = append(out.Faults, f)
+		return err
+	})
+	return out, err
+}
+
 // ---- a day's sending nearly full (§7.2) ----
 
 // videoFullPct of the day's limit for everybody, the platform is told.

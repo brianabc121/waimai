@@ -97,12 +97,16 @@ func (a *App) ChatImageFor(ctx context.Context, token string, v FileViewer) (Fil
 
 // mayOpenChatMedia: a voice message or a video, between whom it was recorded.
 func (a *App) mayOpenChatMedia(ctx context.Context, token string, v FileViewer) error {
-	var owner, peer string
-	err := a.DB.QueryRow(ctx, `SELECT owner, peer FROM chat_media WHERE token=$1`, token).Scan(&owner, &peer)
+	var owner, peer, kind string
+	err := a.DB.QueryRow(ctx, `SELECT owner, peer, kind FROM chat_media WHERE token=$1`, token).Scan(&owner, &peer, &kind)
 	if isNoRows(err) {
 		return ErrNotFound
 	} else if err != nil {
 		return err
+	}
+	// a group's video: its sender's, its members' once out (videos_group.go)
+	if g := groupOfPeer(peer); g != 0 && kind == "video" {
+		return a.mayOpenGroupVideo(ctx, token, owner, g, v)
 	}
 	// recorded for a group customers made: its members' (owngroups_voice.go)
 	if g := groupOfPeer(peer); g != 0 {

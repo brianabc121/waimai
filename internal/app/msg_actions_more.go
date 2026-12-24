@@ -340,7 +340,8 @@ func (a *App) GroupRecall(ctx context.Context, customerID, groupID, seq int64) e
 			return nil
 		case status == "removed" || status == "deleted":
 			return ErrNotFound
-		case time.Since(at) > RecallWindow:
+		case time.Since(at) > RecallWindow && !(kind == "video" && status == "pending"):
+			// a video the model kept from the group is its sender's to delete at any time (docs/CHAT_VIDEO_DESIGN.md 第 26 节)
 			return errRecallLate
 		}
 		if _, err := tx.Exec(ctx, `UPDATE chat_group_messages SET status='deleted', deleted_by='self', gone_at=now(), recalled_at=now(), changed_at=now()

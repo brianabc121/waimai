@@ -38,6 +38,9 @@ import StickerLock from '../chat/StickerLock.vue'
 import StickerPanel from '../chat/StickerPanel.vue'
 import GroupBubble from './GroupBubble.vue'
 import GroupReport from './GroupReport.vue'
+import ChatVideoBubble from '../../video/ChatVideoBubble.vue'
+import ChatVideoPick from '../../video/ChatVideoPick.vue'
+import { useChatVideos } from '../../video/useChatVideos'
 import GroupShare, { type ShareCode } from './GroupShare.vue'
 import './deskStrings'
 import '../chat/chatpane.css'
@@ -263,6 +266,18 @@ function pickImage(e: Event) {
     })
   }
 }
+// a video into the group (docs/CHAT_VIDEO_DESIGN.md 第 26 节): the staff's go
+// out once made, without the model looking first
+const videos = useChatVideos({
+  base: () => cur.value && desk.value?.video ? `/merchant/branches/${bid}/groups/${cur.value.id}` : '',
+  title: () => cur.value?.name ?? '',
+  ping: () => undefined,
+  reply: () => { const q = answering.value; answering.value = null; return q ? String(q.seq) : '' },
+  blocked: () => !canWrite.value,
+  say: s => { note.value = s },
+  on: () => !!desk.value?.video,
+})
+const videoIn = videos.input
 const stk = ref(false), lockOpen = ref(false), bigMsg = ref<StickerView | null>(null)
 function sendStk(v: StickerView) { queue({ kind: 'sticker', body: String(v.id) }, { sticker: v }); noteSent(side, v) }
 function putEmoji(e: string) {
@@ -714,6 +729,7 @@ const editRefs = (k: 'notice_cards' | 'welcome_cards') => edit[k]
           </template>
           <GroupBubble v-for="p in pendingHere" :key="p.m.client_id" :m="p.m" viewer="store" :side="side" :brand="brandName" :logo="brandLogo" :state="p.state"
             @pick="p.state === 'failed' && post(p)" />
+          <div v-for="it in videos.going.value" :key="it.cid" class="gd-going" data-testid="gd-video-going"><ChatVideoBubble :it="it" /></div>
         </div>
         <template v-if="canWrite">
           <div v-if="answering || mentions.length" class="gc-answering" data-testid="gd-answering">
@@ -741,6 +757,9 @@ const editRefs = (k: 'notice_cards' | 'welcome_cards') => edit[k]
               <label class="gd-ico" :title="t('grpd.pic')" :aria-label="t('grpd.pic')"><input type="file" accept="image/*" multiple hidden data-testid="gd-file" @change="pickImage" />
                 <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="5" width="17" height="14" rx="2.5" /><circle cx="9" cy="10" r="1.6" /><path d="m20.5 16-5-5-8 8" /></svg>
               </label>
+              <button v-if="desk?.video" type="button" class="gd-ico" :title="t('cv.title')" :aria-label="t('cv.title')" data-testid="gd-video" @click="videos.ask()">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="6" width="12.5" height="12" rx="2.5" /><path d="m15.5 10.5 5-3v9l-5-3z" /></svg>
+              </button>
             </div>
             <button class="gd-send" :disabled="!draft.trim()" data-testid="gd-send">{{ t('ch.send') }}</button>
           </form>
@@ -955,7 +974,9 @@ const editRefs = (k: 'notice_cards' | 'welcome_cards') => edit[k]
   <CardPicker v-if="picking && cur" mode="desk" :bid="bid" :brand="cur.brand_id" :post="picking !== 'msg'" @send="cardsPicked" @close="picking = ''" />
   <StickerBig v-if="bigMsg" :view="bigMsg" :side="side" :send="canWrite" :send-label="t('stk.send_same')" @send="v => { bigMsg = null; sendStk(v) }" @locked="bigMsg = null; lockOpen = true" @close="bigMsg = null" />
   <StickerLock v-if="lockOpen" :bid="bid" :owner="owner" @close="lockOpen = false" />
-  <GroupReport v-if="reporting" :title="t('grpd.report_title')" :send="sendReport" @close="reporting = null" @done="reporting = null; note = t('grpd.reported')" />
+  <input ref="videoIn" type="file" accept="video/*,.mov,.mkv,.m4v" hidden data-testid="gd-video-file" @change="videos.picked" />
+  <ChatVideoPick v-if="videos.looking.value" :it="videos.looking.value" @close="videos.looking.value = null" />
+  <GroupReport v-if="reporting" :title="t('grpd.report_title')" :video="reporting.kind === 'video'" :send="sendReport" @close="reporting = null" @done="reporting = null; note = t('grpd.reported')" />
   <GroupShare v-if="sharing && cur" :key="cur.id" :brand="brandName || cur.name" :logo="brandLogo" :group="cur.name" :line="shareLine" :gift="shareGift"
     :codes="shareCodes" :start="shareStart" @close="sharing = false" v-slot="{ code }">
     <div class="gsh-print">
@@ -1039,6 +1060,7 @@ button.gd-ava-btn { border: 0; padding: 0; cursor: pointer; font: inherit; font-
 .cp-box.gd-box textarea { background: none; border-radius: 0; padding: 8px 4px; min-height: 36px; outline: none; }
 /* a long hint stays on one line, so the empty box is not two lines high on a phone */
 .cp-box.gd-box textarea:placeholder-shown { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.gd-going { align-self: flex-end; max-width: 80%; }
 .gd-ico { flex: none; width: 34px; height: 36px; display: grid; place-items: center; border: 0; background: none; color: #8a7464; cursor: pointer; padding: 0; border-radius: 50%; }
 .gd-ico:hover, .gd-ico.on { color: var(--brand); }
 .gd-send { flex: none; height: 42px; min-width: 64px; padding: 0 18px; border: 0; border-radius: 21px; background: var(--brand, #a02c20); color: #fff8f2; font: inherit; font-weight: 700; cursor: pointer; }

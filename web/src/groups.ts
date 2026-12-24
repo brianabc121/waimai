@@ -25,7 +25,7 @@ export interface GroupWho { kind: 'customer' | 'staff'; handle?: string; name: s
 export interface GroupQuote { seq: number; name: string; kind: string; text: string }
 export interface GroupMsg {
   id: number; seq: number; who: GroupWho; mine?: boolean
-  kind: 'text' | 'sticker' | 'image' | 'cards' | 'perk' | 'post' | 'deleted' | 'sys' | 'voice' | 'poll' | 'gorder'
+  kind: 'text' | 'sticker' | 'image' | 'cards' | 'perk' | 'post' | 'deleted' | 'sys' | 'voice' | 'poll' | 'gorder' | 'video'
   // in a group customers made: its owner or an admin @-ed everyone; a grey line (kind sys)
   at_all?: boolean; sys?: GroupSys
   // a poll (kind poll) a member of a group customers made started (ownPolls.ts)
@@ -34,6 +34,8 @@ export interface GroupMsg {
   gorder?: GOrderCard
   // a voice message (kind voice) of a group customers made; gone: its file was kept as long as files are
   voice?: { src?: string; sec: number; gone?: boolean }
+  // a video (kind video, docs/CHAT_VIDEO_DESIGN.md 第 26 节)
+  video?: GroupVideo
   // kind post: the store's post to the group it tells of (docs/PROFILE_MOMENTS_DESIGN.md §7.4)
   post?: number
   body?: string; sticker?: StickerView; image?: string; cards?: CardView[]
@@ -50,6 +52,11 @@ export interface GroupMsg {
   // of a customer's, when someone at the store first saw it and who (§6.1)
   views?: GroupViews; read_at?: string; read_by?: string
 }
+// A video sent in a group. gone: its file was kept as long as the chats'
+// videos are; held: the reader's own, which the model kept from the group
+// (pending): the minute it saw and why; appealed, the platform looks at it.
+export interface GroupVideo { src?: string; poster?: string; sec: number; size?: number; w?: number; h?: number; gone?: boolean; held?: GroupVideoHeld }
+export interface GroupVideoHeld { rule: number; why: string; marks: { t: number; note: string }[]; appealed?: boolean }
 // of the members in the group when the store's message went out who are still in it, how many read it
 export interface GroupViews { read: number; of: number }
 export interface GroupMe {
@@ -71,6 +78,7 @@ export interface GroupView {
   store_read: number // the store's desk saw up to this message: the member's own are ✓✓ "店员看过" (READ_RECEIPT_DESIGN §7)
   own?: OwnInfo // the rest of a group customers made
   meetup?: OwnMeetupInfo // a store's group of its meetup, for now (docs/MEETUP_GROUP_DESIGN.md HZ89)
+  video?: boolean // this server makes videos: "视频" in the "+" (docs/CHAT_VIDEO_DESIGN.md 第 26 节)
 }
 // what the page fetches on a hint (§17.6): only the new; a new state means read the whole group again
 export interface GroupNews { messages: GroupMsg[]; gone: number[]; folded?: number[]; state: string; changed?: GroupMsg[]; now?: number; store_read: number }
@@ -121,6 +129,9 @@ export const GROUP_TEXT_MAX = 500
 // where a customer joined from; share is a QR card or link a member passed on
 export const GROUP_SOURCES = ['store', 'order', 'qr', 'invite', 'post', 'share'] as const
 export const GROUP_REPORT_REASONS = ['spam', 'scam', 'harass', 'fake', 'sexual', 'privacy', 'other'] as const
+// a video's own two, before "other" (docs/CHAT_VIDEO_DESIGN.md §11)
+export const GROUP_VIDEO_REASONS = ['spam', 'scam', 'harass', 'fake', 'sexual', 'privacy', 'copied', 'video', 'other'] as const
+export const groupReasonLine = (r: string) => t(r === 'copied' || r === 'video' ? 'grp.r.' + r : 'fd.r.' + r)
 
 // ---- customers ----
 const C = '/customer/groups'
@@ -145,6 +156,8 @@ export const groupNotify = (id: number, on: boolean) => post(`${C}/${id}/notify`
 export const hideInGroup = (id: number, seq: number) => post(`${C}/${id}/hide`, { seq })
 export const unhideInGroup = (id: number, handle: string) => del(`${C}/${id}/hide/${encodeURIComponent(handle)}`)
 export const reportInGroup = (id: number, seq: number, reason: string, note: string) => post(`${C}/${id}/report`, { seq, reason, note })
+// the sender of a video the model kept from the group asks the platform to look at it, once
+export const appealGroupVideo = (id: number, seq: number, text: string) => post(`${C}/${id}/messages/${seq}/appeal`, { text })
 
 // What a customer or the store sends: words (with an answer, an @), a sticker, a picture or cards.
 export interface GroupSend {
@@ -197,6 +210,7 @@ export interface GroupDesk {
   // the joining gift each brand gives someone new now, by brand id; none when
   // it is off or the last one was given: what the QR cards and posters say
   join_gifts?: Record<string, GiftOffer>
+  video?: boolean // this server makes videos: the staff may send one (docs/CHAT_VIDEO_DESIGN.md 第 26 节)
 }
 export interface GroupIn {
   brand_id?: number; name?: string; intro?: string; speak?: Speak; slow_secs?: number
@@ -354,6 +368,7 @@ export function groupLastLine(kind: string, text: string): string {
   if (kind.startsWith('sticker')) return stickerLine(kind, text)
   if (kind === 'image') return t('grp.kind_image')
   if (kind === 'voice') return t('grp.kind_voice')
+  if (kind === 'video') return t('grp.kind_video')
   if (kind === 'poll') return t('grp.kind_poll') + (text ? ' ' + text : '')
   if (kind === 'gorder') return t('grp.kind_gorder') + (text ? ' ' + text : '')
   if (kind === 'cards') return t('grp.kind_cards') + (text ? ' ' + text : '')
@@ -371,6 +386,7 @@ export function quoteLine(q: GroupQuote): string {
   if (q.kind === 'sticker') return t('stk.kind_static')
   if (q.kind === 'image') return t('grp.kind_image')
   if (q.kind === 'voice') return t('grp.kind_voice')
+  if (q.kind === 'video') return t('grp.kind_video')
   if (q.kind === 'poll') return t('grp.kind_poll') + (q.text ? ' ' + q.text : '')
   if (q.kind === 'gorder') return t('grp.kind_gorder') + (q.text ? ' ' + q.text : '')
   if (q.kind === 'cards') return t('grp.kind_cards')
@@ -512,7 +528,7 @@ extend({
   'grp.alert.at': ['[有人@我]', '[You were mentioned]'],
   'grp.alert.reply': ['[店员回复了你]', '[Staff replied to you]'],
   'grp.none_yet': ['还没有消息', 'No messages yet'],
-  'grp.kind_image': ['[图片]', '[Picture]'], 'grp.kind_voice': ['[语音]', '[Voice message]'], 'grp.kind_poll': ['[投票]', '[Poll]'], 'grp.kind_gorder': ['[拼单]', '[Group order]'],
+  'grp.kind_image': ['[图片]', '[Picture]'], 'grp.kind_voice': ['[语音]', '[Voice message]'], 'grp.kind_video': ['[视频]', '[Video]'], 'grp.kind_poll': ['[投票]', '[Poll]'], 'grp.kind_gorder': ['[拼单]', '[Group order]'],
   'grp.kind_cards': ['[卡片]', '[Card]'],
   'grp.kind_perk': ['[福利]', '[Perk]'],
   'grp.alert.rush': ['[抢券开始了]', '[Flash coupons are on]'],
@@ -585,4 +601,23 @@ extend({
   'grp.e.RUN_PERK_ENDS': ['拼单要在拼单页截单或取消，群里的卡会跟着变', 'Close or call off a group order on its page; its card follows'],
   'grp.e.RUN_CLOSED': ['这个拼单已经截单了', 'This group order has closed'],
   'grp.e.RUN_NOT_FOUND': ['找不到这个拼单', 'This group order cannot be found'],
+  // videos in groups (docs/CHAT_VIDEO_DESIGN.md 第 26 节)
+  'grp.r.copied': ['不是自己拍的、搬运影视剧', 'Not their own: copied, or from a film or show'],
+  'grp.r.video': ['视频内容不当', 'The video is not fit to send'],
+  'grp.v.menu': ['视频', 'Video'],
+  'grp.v.held': ['这个视频没发出去', 'This video was not sent'],
+  'grp.v.held_at': ['{at} 前后的画面：{why}。群里的人看不到它。', 'Around {at}: {why}. The group cannot see it.'],
+  'grp.v.held_why': ['{why}。群里的人看不到它。', '{why}. The group cannot see it.'],
+  'grp.v.held_none': ['画面不适合在群里发', 'It is not fit for the group'],
+  'grp.v.appeal': ['申诉', 'Appeal'],
+  'grp.v.appealed': ['已申诉，平台在看', 'Appealed: the platform is looking at it'],
+  'grp.v.drop': ['删掉', 'Delete'],
+  'grp.v.drop_ask': ['删掉这个视频吗？', 'Delete this video?'],
+  'grp.v.only_you': ['只有你自己看得到', 'Only you can see this'],
+  'grp.v.appeal_title': ['申诉这个视频', 'Appeal this video'],
+  'grp.v.appeal_hint': ['平台的人会看一遍，没问题就发到群里。每个视频只能申诉一次。', 'Someone at the platform will watch it; if it is fine, it goes to the group. Each video can be appealed once.'],
+  'grp.v.appeal_ph': ['说说这个视频拍的是什么（可以不写）', 'What the video shows (optional)'],
+  'grp.v.appeal_send': ['提交申诉', 'Send the appeal'],
+  'grp.v.appeal_done': ['已提交申诉，平台看过没问题就会发到群里', 'Appeal sent: once the platform finds it fine, it goes to the group'],
+  'grp.e.APPEALED': ['这个视频已经申诉过了，平台在看', 'This video was appealed already: the platform is looking at it'],
 })

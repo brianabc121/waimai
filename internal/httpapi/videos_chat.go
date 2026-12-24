@@ -36,6 +36,9 @@ func (s *Server) chatVideoRoutes(api, auth, admin *gin.RouterGroup) {
 		{api, "/customer/job-applications/:id", s.dealVideoTo("application", s.myThread), w, pieces},
 		{api, "/customer/hire/applications/:id", s.dealVideoTo("application", s.hiringThread), w, pieces},
 		{auth, "/merchant/branches/:bid/hire/applications/:id", s.dealVideoTo("application", s.storeThread), pass, pass},
+		// the groups: a store's customer group, a group customers made
+		{api, "/customer/groups/:id", s.groupVideoTo, w, pieces},
+		{auth, "/merchant/branches/:bid/groups/:id", s.storeGroupVideoTo, pass, pass},
 	} {
 		who, b := r.to.actor(), r.base+"/videos"
 		v := b + "/:id"
@@ -67,6 +70,30 @@ func (s *Server) dealVideoTo(kind string, thread func(c *gin.Context) (app.DealP
 		}
 		return app.ChatVideoTo{Kind: kind, By: by, Deal: p, Thread: id}, true
 	}
+}
+
+// groupVideoTo: a member's video in a group, of either kind.
+func (s *Server) groupVideoTo(c *gin.Context) (app.ChatVideoTo, bool) {
+	cu, id, ok := s.myGroup(c)
+	if !ok {
+		return app.ChatVideoTo{}, false
+	}
+	kind, err := s.App.GroupVideoKind(c, id)
+	if err != nil {
+		fail(c, err)
+		return app.ChatVideoTo{}, false
+	}
+	return app.ChatVideoTo{Kind: kind, By: app.UploadActor{Type: "customer", ID: cu.ID}, Group: id}, true
+}
+
+// storeGroupVideoTo: the store's staff in its customer group.
+func (s *Server) storeGroupVideoTo(c *gin.Context) (app.ChatVideoTo, bool) {
+	bid, id, ok := storeGroupScope(c, pChat)
+	if !ok {
+		return app.ChatVideoTo{}, false
+	}
+	u := currentUser(c)
+	return app.ChatVideoTo{Kind: "fan", By: app.UploadActor{Type: "staff", ID: u.ID, Branch: bid}, Staff: app.ChatStaffOf(u), Group: id, User: u}, true
 }
 
 // chatTo answers where a video of a request goes and who sends it, having

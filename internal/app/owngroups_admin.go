@@ -359,6 +359,8 @@ func (a *App) AdminOwnContext(ctx context.Context, groupID, seq int64) ([]GroupA
 			x.Body = "[图片]"
 		case "voice":
 			x.Body = "[语音]"
+		case "video":
+			x.Body = "[视频]"
 		case "cards":
 			x.Body = "[卡片]"
 		}

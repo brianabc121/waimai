@@ -194,6 +194,11 @@ func (a *App) ownGroupSend(ctx context.Context, customerID, groupID int64, in Gr
 				return err
 			}
 		}
+		if in.Kind == "video" {
+			if err := groupVideoSent(ctx, tx, in.video, customerIM(customerID), groupID); err != nil {
+				return err
+			}
+		}
 		var cards []CardRef
 		if in.Kind == "cards" {
 			if cards, err = a.ownCardsOK(ctx, tx, in.Cards); err != nil {
@@ -279,6 +284,12 @@ func (a *App) ownGroupSend(ctx context.Context, customerID, groupID int64, in Gr
 			return err
 		}
 		msgID = id
+		if in.Kind == "video" && in.video.doubt() {
+			// out, and the platform looks at it after (先看画面: the model was not sure)
+			if err := groupVideoCase(ctx, tx, in.video, id, customerID, 0); err != nil {
+				return err
+			}
+		}
 		if in.Kind == "poll" {
 			if err := ownPollStarted(ctx, tx, customerID, groupID, id, in.Poll); err != nil {
 				return err

@@ -245,6 +245,12 @@ func (s *Server) saveVideoRules(c *gin.Context) {
 }
 
 func (s *Server) videoUse(c *gin.Context) {
+	if c.Query("use") == "chat" {
+		// the chats' last 24 hours, numbers only (docs/CHAT_VIDEO_DESIGN.md §13)
+		u, err := s.App.ChatVideoUseOf(c)
+		reply(c, u, err)
+		return
+	}
 	days, err := strconv.Atoi(c.DefaultQuery("days", "30"))
 	if err != nil {
 		fail(c, app.ErrValidation("1 to 366 days"))

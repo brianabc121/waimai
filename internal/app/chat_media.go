@@ -178,6 +178,7 @@ var chatMediaCleanup = []string{
 		AND NOT EXISTS (SELECT 1 FROM chat_messages m WHERE m.kind=f.kind AND m.body=f.token)
 		AND NOT EXISTS (SELECT 1 FROM support_messages m WHERE m.kind=f.kind AND m.body=f.token)
 		AND NOT EXISTS (SELECT 1 FROM chat_group_messages m WHERE m.voice=f.token)
+		AND NOT EXISTS (SELECT 1 FROM chat_group_messages m WHERE m.video=f.token)
 		AND NOT EXISTS (SELECT 1 FROM deal_messages m WHERE m.thread_id = CASE WHEN f.peer ~ '^d_[0-9]+$' THEN substring(f.peer FROM 3)::bigint END
 			AND m.kind='video' AND m.data->>'token'=f.token)`,
 }

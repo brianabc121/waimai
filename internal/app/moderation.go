@@ -127,15 +127,23 @@ func readTarget(ctx context.Context, q Querier, kind string, id int64, lock bool
 			Scan(&t.Status, &t.Held, &t.Author, &t.CustomerID, &t.BranchID, &t.BrandID, &t.PostID, &t.Body, &t.At)
 	case "gmsg":
 		// a message of a customer group (docs/CUSTOMER_GROUP_DESIGN.md §12.3); PostID is its group
-		var image string
+		var image, video string
+		var sec, w, h int
 		// (a grey line of an own group is nobody's words)
 		err = q.QueryRow(ctx, `SELECT m.status, m.status = 'pending', CASE WHEN m.author = 'staff' THEN 'brand' ELSE 'customer' END,
-				coalesce(m.customer_id, 0), coalesce(g.branch_id, 0), coalesce(g.brand_id, 0), m.group_id, m.body, m.image, m.created_at, m.sealed, g.kind = 'own'
-			FROM chat_group_messages m JOIN chat_groups g ON g.id = m.group_id WHERE m.id=$1 AND m.kind <> 'sys'`+forUpdate+map[bool]string{true: " OF m", false: ""}[lock], id).
-			Scan(&t.Status, &t.Held, &t.Author, &t.CustomerID, &t.BranchID, &t.BrandID, &t.PostID, &t.Body, &image, &t.At, &t.sealed, &t.Own)
+				coalesce(m.customer_id, 0), coalesce(g.branch_id, 0), coalesce(g.brand_id, 0), m.group_id, m.body, m.image, m.created_at, m.sealed, g.kind = 'own',
+				m.video, coalesce(f.sec, 0), coalesce(f.width, 0), coalesce(f.height, 0)
+			FROM chat_group_messages m JOIN chat_groups g ON g.id = m.group_id LEFT JOIN chat_media f ON m.video <> '' AND f.token = m.video
+			WHERE m.id=$1 AND m.kind <> 'sys'`+forUpdate+map[bool]string{true: " OF m", false: ""}[lock], id).
+			Scan(&t.Status, &t.Held, &t.Author, &t.CustomerID, &t.BranchID, &t.BrandID, &t.PostID, &t.Body, &image, &t.At, &t.sealed, &t.Own,
+				&video, &sec, &w, &h)
 		t.sealedTable = "chat_group_messages"
 		if err == nil && image != "" {
 			t.Media = []PostMedia{{T: "image", URL: groupImagePath + image}}
+		}
+		if err == nil && video != "" {
+			// a group's video (videos_group.go): the platform opens it once it looks at the message
+			t.Media = []PostMedia{{T: "video", URL: chatMediaPath + video, Poster: chatMediaPath + video + "/poster", W: w, H: h, Secs: sec}}
 		}
 	case "group":
 		// a customer group itself: its name, introduction and notice; one
@@ -551,7 +559,8 @@ func (a *App) contentOut(ctx context.Context, tx pgx.Tx, t *modTarget) error {
 
 // contentReasons are what a report can say (§8.5); the severe ones hide at once (§11.3).
 var (
-	contentReasons = []string{"illegal", "sexual", "violence", "harass", "privacy", "scam", "fake", "spam", "minor", "copied", "filmed", "other"}
+	// video: what a video shows is not fit (视频内容不当, docs/CHAT_VIDEO_DESIGN.md §11)
+	contentReasons = []string{"illegal", "sexual", "violence", "harass", "privacy", "scam", "fake", "spam", "minor", "copied", "filmed", "video", "other"}
 	severeReasons  = []string{"illegal", "violence", "minor", "filmed"}
 	// mediaReasons are about a post's pictures or its video: it is not the
 	// writer's own, or the reporter is in it (docs/PLAZA_VIDEO_DESIGN.md §10.4)
@@ -626,7 +635,7 @@ func (a *App) Report(ctx context.Context, who Reporter, in ReportIn) error {
 		if err != nil {
 			return err
 		}
-		if slices.Contains(mediaReasons, in.Reason) && (t.Kind != "post" || len(t.Media) == 0) {
+		if slices.Contains(mediaReasons, in.Reason) && (t.Kind != "post" || len(t.Media) == 0) && !(t.Kind == "gmsg" && len(t.Media) > 0 && t.Media[0].T == "video") {
 			return ErrValidation("this reason is about a post's pictures or video")
 		}
 		weight := 1.0
