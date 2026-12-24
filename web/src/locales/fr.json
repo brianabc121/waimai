@@ -20848,5 +20848,14 @@
  "msg.community.video_expired": "Votre vidéo n'a pas été publiée",
  "msg.community.video_expired.body": "{excerpt}. L'envoi n'était pas terminé au bout de 24 heures : choisissez à nouveau la vidéo.",
  "msg.community.video_stop": "Pas de vidéos pendant 30 jours",
- "msg.community.video_stop.body": "{n} de vos vidéos n'ont pas été filmées par vous. Le texte et les photos restent possibles ; les vidéos reviennent dans 30 jours."
+ "msg.community.video_stop.body": "{n} de vos vidéos n'ont pas été filmées par vous. Le texte et les photos restent possibles ; les vidéos reviennent dans 30 jours.",
+ "pz.topic.video": "Vidéos",
+ "vdo.q": "Qualité",
+ "vdo.q.auto": "Auto",
+ "vdo.q.now": "en ce moment {p}",
+ "vdo.q.full": "Net {p}",
+ "vdo.q.small": "Léger {p}",
+ "vdo.q.about": "environ {size}",
+ "vdo.q.down": "Réseau lent : la lecture continue en {p}",
+ "vdo.jump": "Aller à {at}"
 }

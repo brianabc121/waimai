@@ -128,6 +128,15 @@ extend({
   'vdo.y.seek': ['拖动进度', 'Seek'],
   'vdo.y.from': ['从上次看到的 {at} 接着看', 'Going on from {at}, where you stopped'],
   'vdo.y.start': ['从头看', 'From the start'],
+  // which file is watched
+  'vdo.q': ['清晰度', 'Quality'],
+  'vdo.q.auto': ['自动', 'Auto'],
+  'vdo.q.now': ['现在 {p}', 'now {p}'],
+  'vdo.q.full': ['高清 {p}', 'Sharp {p}'],
+  'vdo.q.small': ['流畅 {p}', 'Light {p}'],
+  'vdo.q.about': ['约 {size}', 'about {size}'],
+  'vdo.q.down': ['网络慢，换成 {p} 接着放', 'Slow network: going on at {p}'],
+  'vdo.jump': ['跳到 {at}', 'Go to {at}'],
   'vdo.y.bad': ['视频放不出来，检查一下网络再试。', 'The video cannot be played. Check your connection and try again.'],
   'vdo.y.again': ['再试一次', 'Try again'],
 })

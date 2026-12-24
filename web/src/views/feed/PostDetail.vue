@@ -1,7 +1,8 @@
 <script setup lang="ts">
 // One post on its own page (docs/FEED_PLAZA_DESIGN.md §6.2, §7.4, /p/:id):
 // every comment with answers under it, and a box at the bottom to write; a
-// store's post has "进店点单" there too. Notices about comments link here,
+// store's post has "进店点单" there too. A video plays at the top and stays
+// there while the comments are read (docs/PLAZA_VIDEO_DESIGN.md §9, 效果图 04). Notices about comments link here,
 // and so does a shared link, which opens without signing in.
 // On an iPad or a computer it is the plaza's page with the post in two
 // halves, pictures on the left (PostPanes, docs/PLAZA_PC_DESIGN.md §7); a
@@ -14,9 +15,11 @@ import { communityError, postDetail, type FeedPost } from '../../posts'
 import { postEvent, type PostSrc } from '../../postStats'
 import { storePath } from '../../site'
 import { tablet } from '../../wide'
+import VideoPlayer from '../../video/VideoPlayer.vue'
+import { wideVideo } from '../../video/watch'
 import PlazaPage from '../plaza/PlazaPage.vue'
 import FeedDialogs from './FeedDialogs.vue'
-import { toggleLike, writeComment } from './feed'
+import { fx, toggleLike, writeComment } from './feed'
 import PostItem from './PostItem.vue'
 import PostPanes from './PostPanes.vue'
 
@@ -44,6 +47,10 @@ watch(() => props.id, async id => {
     postEvent(p.id, 'open', src.value)
   } catch (e) { if (n === seq) error.value = communityError(e) }
 }, { immediate: true })
+// the video, once there is something to play; its shape, no taller than 4:5
+const video = computed(() => { const m = post.value?.media[0]; return m?.t === 'video' && !(post.value?.status === 'preparing' && m.way) ? m : null })
+const shape = computed(() => video.value?.w && video.value.h ? Math.max(video.value.w / video.value.h, 0.8) : 16 / 9)
+const seek = computed(() => fx.seek && fx.seek.post === post.value?.id ? fx.seek : null)
 const slug = computed(() => post.value?.author.slug ?? '')
 // a customer's post comes from the plaza; a store's from its page
 const back = computed(() => post.value?.author.kind === 'customer' ? '/plaza' : slug.value ? storePath(slug.value) : '/')
@@ -60,9 +67,10 @@ function card(v: CardView) {
   <PlazaPage channel="feed" :title="t('fd.detail')" :back="back">
     <div v-if="error" class="banner bad" data-testid="post-error">{{ error }}</div>
     <div v-else-if="!post" class="muted">{{ t('loading') }}</div>
-    <div v-else-if="tablet" class="pd-two card" :class="{ solo: !post.media.length }"><PostPanes :post="post" :slug="slug" :src="src" @card="card" @gone="gone" /></div>
+    <div v-else-if="tablet" class="pd-two card" :class="{ solo: !post.media.length, film: wideVideo(post.media) }"><PostPanes :post="post" :slug="slug" :src="src" @card="card" @gone="gone" /></div>
     <template v-else>
-      <div class="pd card"><PostItem :post="post" :slug="slug" detail :src="src" @card="card" @gone="gone" /></div>
+      <div v-if="video" class="pd-video" :style="{ aspectRatio: String(shape) }"><VideoPlayer :key="video.url" :m="video" :autoplay="src !== 'detail'" :seek="seek" /></div>
+      <div class="pd card" :class="{ under: video }"><PostItem :post="post" :slug="slug" detail :split="!!video" :src="src" @card="card" @gone="gone" /></div>
       <div class="pd-bar">
         <button type="button" class="ph" data-testid="detail-write" @click="writeComment(router, post, slug)">{{ post.comments_on ? t('fd.comment_ph') : t('fd.comments_off') }}</button>
         <button type="button" class="lk" :class="{ on: post.liked }" data-testid="detail-like" @click="toggleLike(router, post, slug)">
@@ -77,6 +85,7 @@ function card(v: CardView) {
 
 <style scoped>
 .pd.card { padding: 0; overflow: hidden; margin-bottom: 64px; }
+.pd-video { position: sticky; top: 52px; z-index: 9; width: 100%; max-height: 56vh; background: #000; overflow: hidden; border-radius: 12px; }
 .pd-bar { position: fixed; left: 0; right: 0; bottom: 0; z-index: 30; display: flex; gap: 12px; align-items: center; padding: 10px 14px calc(10px + env(safe-area-inset-bottom)); background: var(--paper, #fff); border-top: 1px solid #efe3d1; }
 .ph { flex: 1; text-align: start; border: 0; background: #f4ede3; color: var(--muted); border-radius: 999px; padding: 10px 16px; font-size: 14px; cursor: text; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .lk { display: inline-flex; align-items: center; gap: 4px; border: 0; background: none; color: var(--muted); cursor: pointer; font-size: 14px; }
@@ -88,5 +97,6 @@ function card(v: CardView) {
 }
 /* the plaza's page is the whole width now (docs/PLAZA_PC_DESIGN.md §21): the post in the middle */
 .pd-two.card { padding: 0; overflow: hidden; height: min(780px, calc(100vh - 120px)); min-height: 520px; display: grid; width: 100%; max-width: 1120px; justify-self: center; }
+.pd-two.card.film { max-width: 1320px; height: min(780px, calc(100vh - 172px)); }
 .pd-two.card.solo { max-width: 680px; }
 </style>

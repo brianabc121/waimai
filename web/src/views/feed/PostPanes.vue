@@ -3,8 +3,10 @@
 // 03): the pictures or the video large on the left, turned one by one; on
 // the right who wrote it, the text, the store and "同款", where, and the
 // comments, which scroll on their own; liking, writing and "进店点单" stay
-// at the bottom right. A post with no picture is one column. Both the window
-// over the plaza and the post's page on a computer show it.
+// at the bottom right. A post with no picture is one column. Under a wide
+// video is what the post says, and only the talk beside it (docs/
+// PLAZA_VIDEO_DESIGN.md §9, 效果图 05). Both the window over the plaza and
+// the post's page on a computer show it.
 import { computed, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import type { CardView } from '../../cards'
@@ -12,6 +14,7 @@ import { t } from '../../i18n'
 import type { FeedPost } from '../../posts'
 import { postEvent, type PostSrc } from '../../postStats'
 import { coverOf } from '../../plaza'
+import { wideVideo } from '../../video/watch'
 import { storePath } from '../../site'
 import { wayText } from '../../video/strings'
 import { fx, toggleLike, writeComment } from './feed'
@@ -26,17 +29,22 @@ const at = ref(0)
 watch(() => props.post.id, () => { at.value = 0 })
 const shown = computed(() => media.value[Math.min(at.value, media.value.length - 1)])
 const waiting = computed(() => props.post.status === 'preparing' ? shown.value?.way : undefined)
+const film = computed(() => wideVideo(media.value))
+// opened here from a list it plays, and the keys are the player's
+const opened = computed(() => props.src !== 'detail')
+const seek = computed(() => fx.seek?.post === props.post.id ? fx.seek : null)
 const turn = (d: number) => { at.value = (at.value + d + media.value.length) % media.value.length }
 const zoom = () => { postEvent(props.post.id, 'open', props.src); fx.view = { media: media.value, at: at.value } }
 const order = () => { if (props.slug) { postEvent(props.post.id, 'enter', props.src); void router.push(storePath(props.slug)) } }
 </script>
 
 <template>
-  <div class="pp" :class="{ solo: !media.length }" data-testid="post-panes" :data-id="post.id">
-    <div v-if="media.length && shown" class="pp-media" data-testid="post-media">
+  <div class="pp" :class="{ solo: !media.length, film }" data-testid="post-panes" :data-id="post.id">
+    <div v-if="media.length && shown" class="pp-left">
+    <div class="pp-media" data-testid="post-media">
       <!-- one's own, not made yet -->
       <div v-if="waiting" class="pp-wait" data-testid="post-media-wait"><img v-if="coverOf(post)" :src="coverOf(post)!.url" alt="" /><span>{{ wayText(waiting) }}</span></div>
-      <VideoPlayer v-else-if="shown.t === 'video'" :key="shown.url" :src="shown.url" :poster="shown.poster" :secs="shown.secs" />
+      <VideoPlayer v-else-if="shown.t === 'video'" :key="shown.url" :m="shown" :autoplay="opened" :hold="opened" :seek="seek" />
       <button v-else type="button" class="pp-pic" :aria-label="t('pz.zoom')" @click="zoom"><img :src="shown.url" alt="" /></button>
       <template v-if="media.length > 1">
         <button type="button" class="pp-turn prev" aria-label="‹" data-testid="post-media-prev" @click="turn(-1)">‹</button>
@@ -44,9 +52,11 @@ const order = () => { if (props.slug) { postEvent(props.post.id, 'enter', props.
         <span class="pp-dots"><i v-for="(m, i) in media" :key="i" :class="{ on: i === at }"></i></span>
       </template>
     </div>
+    <div v-if="film" class="pp-says"><PostItem :post="post" :slug="slug" detail split part="says" :src="src" @card="v => emit('card', v)" /></div>
+    </div>
     <div class="pp-side">
       <div class="pp-scroll">
-        <PostItem :post="post" :slug="slug" detail split :src="src" @card="v => emit('card', v)" @gone="emit('gone')" />
+        <PostItem :post="post" :slug="slug" detail split :part="film ? 'talk' : undefined" :src="src" @card="v => emit('card', v)" @gone="emit('gone')" />
       </div>
       <div class="pp-bar">
         <button type="button" class="ph" data-testid="detail-write" @click="writeComment(router, post, slug)">{{ post.comments_on ? t('fd.comment_ph') : t('fd.comments_off') }}</button>
@@ -62,6 +72,11 @@ const order = () => { if (props.slug) { postEvent(props.post.id, 'enter', props.
 <style scoped>
 .pp { display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(360px, 1fr); height: 100%; min-height: 0; background: var(--paper); }
 .pp.solo { grid-template-columns: minmax(0, 1fr); }
+.pp.film { grid-template-columns: minmax(0, 1fr) minmax(320px, 380px); }
+.pp-left { display: grid; grid-template-rows: minmax(0, 1fr); min-height: 0; min-width: 0; }
+.film .pp-left { grid-template-rows: auto minmax(0, 1fr); }
+.film .pp-media { aspect-ratio: 16 / 9; max-height: 72vh; width: 100%; }
+.pp-says { overflow-y: auto; min-height: 0; overscroll-behavior: contain; }
 .pp-media { position: relative; min-height: 0; background: #2b1d16; display: grid; place-items: center; overflow: hidden; }
 .pp-pic { border: 0; padding: 0; background: none; width: 100%; height: 100%; cursor: zoom-in; display: grid; place-items: center; }
 .pp-pic img { max-width: 100%; max-height: 100%; object-fit: contain; display: block; }

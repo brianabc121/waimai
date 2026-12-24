@@ -9,6 +9,8 @@ export interface VideoRules {
   // customers: a day, who signed up this week a day, and what a person looks at first
   person_count: number; person_mins: number; new_count: number; new_mins: number; held_first: number; held_mins: number
   person_gb: number; platform_gb: number; raw_gb: number
+  // a copy at 480p made of each
+  small: boolean
 }
 export interface VideoRow {
   id: number; store: string; customer?: string; route: 'local' | 'copy' | 'raw'; state: string; error?: string; detail?: string; secs: number; source: Source; size: number
@@ -19,6 +21,19 @@ export interface VideoRulesPage { rules: VideoRules; defaults: VideoRules; on: b
 export const videoRules = () => get<VideoRulesPage>('/admin/community/video-rules')
 export const saveVideoRules = (r: VideoRules) => put<VideoRules>('/admin/community/video-rules', r)
 
+// VideoUse is the videos of the last days (GET …/video-use): seconds, bytes, hours.
+export interface VideoUse {
+  days: number; store: number; customer: number; ready: number; failed: number; cancelled: number; active: number; hours: number; sent_bytes: number
+  kept: { videos: number; hours: number; bytes: number; small: number; usd: number }
+  wait_half: number; wait_most: number
+  routes: { route: string; n: number; ready: number; failed: number; wait_half: number; speed: number }[]
+  faults: { error: string; detail: string; n: number }[]
+  by_day: { day: string; n: number; hours: number; bytes: number }[]
+  heavy: { store?: string; customer?: string; n: number; bytes: number }[]
+  looked: { pass: number; doubt: number; unlooked: number; cleared: number }
+}
+export const videoUse = (days: number) => get<VideoUse>(`/admin/community/video-use?days=${days}&tz=${encodeURIComponent(Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC')}`)
+
 extend({
   'cy.vd': ['视频', 'Videos'],
   'cy.vd.sub': ['动态里的长视频：最长多久、统一成什么样、一天能发多少，和最近的视频走到哪一步。', 'Long videos in posts: how long, what they are made to, how many a day, and how far the latest ones are.'],
@@ -27,6 +42,20 @@ extend({
   'cy.vd.today': ['最近 24 小时传了 {a}，上限 {b}', '{a} sent in the last 24 hours, of {b}'],
   'cy.vd.r': ['规则', 'Rules'],
   'cy.vd.off': ['暂停收新视频', 'Take no new videos'], 'cy.vd.off_h': ['已经发出去的不受影响', 'Those already out stay'],
+  'cy.vd.small': ['另外做一份 480p', 'Make a copy at 480p too'], 'cy.vd.small_h': ['给网慢的人看，30 分钟约 180 MB。发出去以后在服务器空闲时做', 'For slow networks, about 180 MB for half an hour. Made after the post is out, when the server is free'],
+  'cy.vd.near': ['快到上限了：最近 24 小时传了 {a}，上限 {b}。到了上限，大家就发不了视频，要等前面的过 24 小时。看看下面是谁传得多，或者调高上限。', 'Near the limit: {a} sent in the last 24 hours, of {b}. Past it nobody can post a video until the first ones are 24 hours old. See below who sends most, or raise the limit.'],
+  'cy.vu': ['用了多少', 'How much is used'], 'cy.vu.days': ['最近 {n} 天', 'Last {n} days'], 'cy.vu.h': ['{n} 小时', '{n} h'],
+  'cy.vu.n': ['发了几条', 'Videos'], 'cy.vu.who': ['商家 {s}，顾客 {c}', '{s} stores\', {c} customers\''],
+  'cy.vu.ok': ['成功率', 'Came out'], 'cy.vu.ok_s': ['成了 {a}，没成 {b}，自己取消 {c}', '{a} did, {b} did not, {c} given up'],
+  'cy.vu.hours': ['一共多长', 'Length in all'], 'cy.vu.sent': ['上传 {size}', '{size} sent'],
+  'cy.vu.wait': ['从选好到能看（中间值）', 'Picked to watchable (median)'], 'cy.vu.wait_s': ['十条里九条在 {t} 以内', 'nine of ten within {t}'],
+  'cy.vu.kept': ['现在占的空间', 'Room taken now'], 'cy.vu.kept_s': ['{n} 条，{h}，{m} 条有 480p', '{n} videos, {h}, {m} with 480p'],
+  'cy.vu.cost': ['存放费用（估算）', 'Storage cost (estimate)'], 'cy.vu.usd': ['每月 ${n}', '${n} a month'], 'cy.vu.cost_s': ['按 Cloudflare R2 每 GB 每月 $0.0185，看视频不另收流量费', 'At Cloudflare R2\'s $0.0185 a GB a month; watching costs nothing more'],
+  'cy.vu.none': ['这段时间没有人发视频', 'No videos in this time'], 'cy.vu.by_day': ['每天几条', 'Videos a day'], 'cy.vu.tip': ['{day}：{n} 条，{h}，传了 {size}', '{day}: {n}, {h}, {size} sent'],
+  'cy.vu.ways': ['走了哪条路', 'Which way they went'], 'cy.vu.c.way': ['怎么处理', 'Way'], 'cy.vu.c.n': ['条数', 'Videos'], 'cy.vu.c.ok': ['成功率', 'Came out'], 'cy.vu.c.wait': ['到能看', 'To watchable'], 'cy.vu.c.speed': ['处理速度', 'Speed'],
+  'cy.vu.looked': ['画面检查：AI 通过 {a}，拿不准或违规 {b}，AI 没看 {c}；人工放行 {d}', 'Frames: AI fine {a}, unsure or against the rules {b}, AI did not look {c}; let out by a person {d}'],
+  'cy.vu.faults': ['没成的原因', 'What stopped them'], 'cy.vu.no_faults': ['没有失败的', 'None failed'],
+  'cy.vu.heavy': ['谁传得最多', 'Who sent most'], 'cy.vu.items': ['{n} 条', '{n}'],
   'cy.vd.max_mins': ['最长（分钟）', 'Longest (minutes)'],
   'cy.vd.side': ['清晰度（短边）', 'Size (short side)'],
   'cy.vd.fps': ['每秒最多几帧', 'Frames a second, at most'],

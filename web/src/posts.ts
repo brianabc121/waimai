@@ -9,7 +9,9 @@ import type { Way } from './video/plan'
 
 // video: one of the long videos (docs/PLAZA_VIDEO_DESIGN.md), secs long; way:
 // how far it is, in the store's own list only
-export interface PostMedia { t: 'image' | 'video'; url: string; poster?: string; w?: number; h?: number; media?: number; video?: number; secs?: number; way?: Way }
+export interface PostMedia { t: 'image' | 'video'; url: string; poster?: string; w?: number; h?: number; media?: number; video?: number; secs?: number; way?: Way
+  // a video's bytes, and those of its copy at 480p, where it has one
+  size?: number; small?: number }
 // lv: a customer's level as others see it (docs/USER_LEVEL_DESIGN.md §9.4); none or 0 shows nothing
 export interface PostFace { kind: 'brand' | 'customer'; slug?: string; name: string; name_en?: string; logo?: string; color?: string; handle?: string; avatar?: boolean; lv?: number }
 export interface PostComment {
