@@ -13,6 +13,7 @@ import { drawInvite, inviteQR } from '../../ownGroups'
 import MePage from '../me/MePage.vue'
 import GroupAva from './GroupAva.vue'
 import './own.css'
+import { canPostToPlaza, plazaWritePath } from '../../plazaRuns'
 
 const props = defineProps<{ id: string }>()
 const route = useRoute(), router = useRouter()
@@ -102,6 +103,8 @@ async function sendTo(g: MyGroup) {
         <button type="button" class="btn" data-testid="goi-save" @click="save">{{ t('gsh.save') }}</button>
       </div>
       <button v-if="open && !v.group_id" type="button" class="btn block goi-group" :disabled="busy" data-testid="goi-to-group" @click="pickGroup">💬 {{ t('ug.go.inv_to_group') }}</button>
+      <!-- the starter passes it on to the plaza (docs/MERCHANT_GROUP_ORDER_DESIGN.md GC4) -->
+      <router-link v-if="open && v.link_on && v.code && canPostToPlaza()" class="btn block goi-group" :to="plazaWritePath(v.code)" data-testid="goi-to-plaza">📣 {{ t('gc.to_plaza') }}</router-link>
 
       <template v-if="open">
         <div class="card me-rows" data-testid="goi-set">

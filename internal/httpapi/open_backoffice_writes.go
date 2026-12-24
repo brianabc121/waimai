@@ -90,6 +90,7 @@ var keyWrites = map[string]bool{
 	"PATCH /api/v1/merchant/branches/:bid/group-runs/:id":                          true,
 	"POST /api/v1/merchant/branches/:bid/group-runs/:id/close":                     true,
 	"POST /api/v1/merchant/branches/:bid/group-runs/:id/cancel":                    true,
+	"POST /api/v1/merchant/branches/:bid/group-runs/:id/plaza":                     true,
 	"POST /api/v1/merchant/branches/:bid/group-runs/:id/postpone":                  true,
 	"POST /api/v1/merchant/branches/:bid/run-places":                               true,
 	"PUT /api/v1/merchant/branches/:bid/run-places/:pid":                           true,

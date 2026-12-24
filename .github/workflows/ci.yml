@@ -117,8 +117,14 @@ jobs:
         working-directory: web
       - run: npm test
         working-directory: web
+      # the only job that checks the types (vue-tsc). Node's own heap limit is 4 GB
+      # on this 16 GB runner and vue-tsc needs about 4.1 GB (2026-12-24, it ran
+      # out in the e2e groups); 6 GB leaves room. Not in package.json: the Docker
+      # build on a small server must not take that much (docs/DEPLOY.md section 2)
       - run: npm run build
         working-directory: web
+        env:
+          NODE_OPTIONS: --max-old-space-size=6144
 
   # Known holes in what the code calls, risky code, keys committed by mistake
   # and holes in the packages the pages ship (docs/SECURITY_DESIGN.md SEC-14).
@@ -215,9 +221,12 @@ jobs:
           node-version: 22
           cache: npm
           cache-dependency-path: web/package-lock.json
+      # pages only: the web job checks the types, which takes over 4 GB of memory
       - name: Build the pages
         working-directory: web
-        run: npm ci --no-audit --no-fund && npm run build
+        run: npm ci --no-audit --no-fund && npm run build:pages
+        env:
+          NODE_OPTIONS: --max-old-space-size=6144
       - name: ffmpeg and poppler (voice messages, videos, the pages of training PDFs)
         # not plain apt-get: on 2026-12-22 it sat on a mirror for 58 minutes and the
         # group was cancelled at its time limit; ci-apt.sh gives up and tries again

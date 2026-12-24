@@ -7,6 +7,8 @@ import { extend, money, t } from './i18n'
 import { bookPath, offersPath, ownSite, ownSlug, storePath } from './site'
 import type { SlotDay } from './service'
 import type { MeetupCard } from './meetups'
+import type { PerkRun } from './groups'
+import type { GOrderCard } from './groupOrders'
 
 import { CARD_MAX, cardKey, cardKinds, readRefs, type CardKind, type CardRef } from './cardRefs'
 import './locations' // [位置] in the lists
@@ -35,6 +37,9 @@ export interface CardView {
   order_kind?: string; staff?: string; minutes?: number; slots?: SlotDay[]
   class?: boolean // a booking card of a class: its slots are sessions with places
   meetup?: MeetupCard // a meetup as it is now (docs/MEETUP_DESIGN.md HZ31)
+  // a group order on a post in the plaza (docs/MERCHANT_GROUP_ORDER_DESIGN.md GC7): a 商家拼单 as
+  // the fan groups' card shows it, a 顾客拼单 (code: its link, while it lets people in)
+  run?: PerkRun; gorder?: GOrderCard; store_no?: number
 }
 // What a card message has beside its cards: the prices it was sent with, and
 // for the store that sent it, what the customer did (Q15).
@@ -93,6 +98,9 @@ export function cardLink(v: CardView): string {
     case 'news': return `/news/${v.id}`
     case 'svc': return slug ? bookLink(slug, v) : ''
     case 'meetup': return v.meetup ? `/events/${v.meetup.code}` : v.n ? `/events/${v.n}` : ''
+    // its page, as the fan groups' card opens it (GC8)
+    case 'run': return v.run?.code ? `/go/${v.run.code}` : ''
+    case 'gorder': return v.code ? `/go/${v.code}` : v.gorder?.starter || v.gorder?.mine ? `/group-orders/${v.id}` : ''
   }
   return ''
 }
@@ -143,6 +151,7 @@ extend({
   'cm.kind_listing': ['[闲置]', '[Second-hand]'], 'cm.kind_job': ['[职位]', '[Job]'],
   'cm.kind_news': ['[新闻]', '[News]'], 'cm.kind_svc': ['[预约]', '[Booking]'], 'cm.kind_meetup': ['[活动]', '[Event]'],
   'cm.state_groups': ['这是群里的活动，你看不到', 'For some groups only'],
+  'cm.kind_run': ['[拼单]', '[Group order]'], 'cm.kind_gorder': ['[拼单]', '[Group order]'],
   'cm.svc_staff': ['找 {name}', 'With {name}'], 'cm.svc_free': ['最近有空', 'Next free times'], 'cm.svc_full': ['这几天约满了，点开看更多时间', 'Fully booked for now; open it for more times'],
   'cm.book': ['可预约', 'Bookings'],
   'cm.svc_class_free': ['有名额的课', 'Classes with places'], 'cm.svc_class_full': ['这几天的课满了，点开看课程表', 'Classes full for now; open the timetable'],

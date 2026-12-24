@@ -27,6 +27,8 @@ export interface CustomerPostIn {
   at?: [number, number] | null; plaza_id: number; anyway?: boolean; lang?: string
   // a news passed on (docs/NEWS_DESIGN.md §5.5)
   news_id?: number
+  // a group order passed on, by its link's code (docs/MERCHANT_GROUP_ORDER_DESIGN.md GC3, GC4)
+  go_code?: string
 }
 export interface PersonPage {
   handle: string; name: string; avatar: boolean; city?: string; posts: number; likes: number; hidden: boolean
@@ -48,7 +50,8 @@ export interface Privacy { visibility: 'all' | 'month' | 'self'; show_city: bool
 export interface BlockList { people: { handle: string; name: string; avatar: boolean; at: string }[]; brands: { id: number; store: PostFace; at: string }[] }
 
 // the topics of the plaza (§7.2): "" is all of them, "store" the stores' posts
-export const PLAZA_TOPICS = ['', 'video', 'show', 'ask', 'new', 'deal', 'store'] as const
+// "run": the posts of group orders one may still join (docs/MERCHANT_GROUP_ORDER_DESIGN.md GC9)
+export const PLAZA_TOPICS = ['', 'video', 'show', 'ask', 'new', 'deal', 'store', 'run'] as const
 // what a customer picks when writing
 export const WRITE_TOPICS = ['show', 'ask', 'new', 'deal'] as const
 export const PHOTOS_MAX = 9
@@ -238,6 +241,7 @@ extend({
   'pz.topic.new': ['新店', 'New places'], 'pz.topic.deal': ['优惠', 'Deals'], 'pz.topic.store': ['商家动态', 'From stores'],
   // a meetup's post (docs/MEETUP_DESIGN.md HZ13)
   'pz.topic.meetup': ['活动', 'Events'],
+  'pz.topic.run': ['拼单', 'Group orders'],
   'pz.search': ['搜索', 'Search'], 'pz.search_ph': ['搜店名、商品、话题', 'Stores, items or topics'],
   'pz.choose_city': ['选择城市', 'Choose a city'],
   'pz.write': ['发言', 'Post'],

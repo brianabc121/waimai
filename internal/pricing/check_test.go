@@ -1197,6 +1197,15 @@ func TestPricingCheckSamples(t *testing.T) {
 		{"SJ-S7 同一购物车不在拼单里，区域配送费 49", Input{
 			Lines: []Line{{Key: "rice", Amount: 15000}, {Key: "tea", Amount: 9000}}, Fees: Fees{Delivery: 4900}},
 			want{total: 28900, disc: []int64{0, 0}, svcs: []int64{0, 0}, taxs: []int64{0, 0}}},
+		// SJ-S8 (docs/MERCHANT_GROUP_ORDER_DESIGN.md GC12): an order of a run one came into from its
+		// post in the plaza is the run's: 卤肉饭 150.00 × 2 = 300.00, the run's fee each 20.00:
+		// 320.00; the same cart outside the run, the area's 49.00: 349.00.
+		{"SJ-S8 从广场加入的拼单，每人配送费 20", Input{
+			Lines: []Line{{Key: "rice", Amount: 30000}}, Fees: Fees{Delivery: 2000}},
+			want{total: 32000, disc: []int64{0}, svcs: []int64{0}, taxs: []int64{0}}},
+		{"SJ-S8 同一购物车不在拼单里，区域配送费 49", Input{
+			Lines: []Line{{Key: "rice", Amount: 30000}}, Fees: Fees{Delivery: 4900}},
+			want{total: 34900, disc: []int64{0}, svcs: []int64{0}, taxs: []int64{0}}},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
