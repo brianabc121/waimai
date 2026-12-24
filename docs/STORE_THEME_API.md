@@ -120,7 +120,7 @@ import { HmPage, HmStatusBar, HmCartBar, HmLangButton, HmImg, HmMoney, HmAdd } f
 | `t(key, vars?)` | 文案：先找模板自己的 `strings.json`，再找平台的；`{name}` 换成 `vars.name` |
 | `remember(key, value?)` | 在顾客这台设备上记一点东西（例如上次选的分类），每个值 2 KB 以内；不给 `value` 是读。每套模板、每家店各记各的（SDK 1.2 起按店分开，原来用同一套模板的店共用一份） |
 | `oftenRead(kept)` / `oftenBump(counts, id, most)` / `oftenOrder(counts)` / `oftenText(counts)` | “常买”“常点”这类货架用（SDK 1.2）：`oftenRead(remember('usual') ?? '')` 读出每个商品点过几次，`oftenBump` 给一个商品加一次、最多留 `most` 个（满了去掉点得最少、最久没点的，刚点的不会被挤掉），`oftenOrder` 按点得多少排出商品编号，`oftenText` 变回文字交给 `remember` 存。照 mart 的 `state.ts` 用 |
-| `SDK_VERSION` | `'1.2.4'` |
+| `SDK_VERSION` | `'1.2.5'` |
 | `ThemeError` | SDK 抛的错：`code` 和顾客语言的 `text`，只显示 `text` |
 
 ### 4.5 平台组件
@@ -514,6 +514,7 @@ web/src/themes/<key>/
 - SDK 1.2.2（自建群拼单，[USER_GROUP_DESIGN.md](USER_GROUP_DESIGN.md) 第 11.2 节）：顾客从拼单页点“加我的”进店铺页（网址带 `?gorder=`）时，`<HmPage>` 顶上多一条“正在给「群名」的拼单加商品”的提示条（和加单提示条同一个位置，高度同样算进 `--hm-top`），`<HmCartBar>` 的结算按钮写“加进拼单”，点了把选好的商品放进拼单、回拼单页；这时不算起送价、必选分类和优惠（那些是整张单的，发起人结算时算）。模板不用改，也没有新的导出。
 - SDK 1.2.3（用户等级，[USER_LEVEL_DESIGN.md](USER_LEVEL_DESIGN.md) 第 9.4 节）：`<HmReviews>` 每条评价的名字后面多一个平台的 Lv 徽章（“Lv5”，颜色按等级，是平台定的，不跟配色方案走）；平台的等级总开关没打开、或者写评价的顾客在隐私设置里关了“别人能看到我的等级”时不显示，版面和以前一样。模板不用改；`GET /stores/{slug}/reviews` 的每条评价多一个可选的 `lv`（没有或 0 就是不显示）。
 - SDK 1.2.4（商家拼单，[MERCHANT_GROUP_ORDER_DESIGN.md](MERCHANT_GROUP_ORDER_DESIGN.md) SJ17、SJ18）：顾客从拼单页点“我也要”进店铺页（网址带 `?run=拼单码`）时，`<HmPage>` 顶上多一条“拼单 · 时间地点 · 几点截单（还剩多久）”的提示条（同一个位置，高度算进 `--hm-top`），右边“拼单页”回去；页面只列这个拼单卖的商品，卖完份数的点不了；`<HmCartBar>` 空的时候写“每人配送费 · 起送”，截单后按钮写“已截单”，结算去这个拼单的结算页。不在拼单里时，店铺有在店铺页显示的拼单，`<HmPage>` 顶上列一行一个（最多 3 个，不吸顶），点了进拼单页。模板不用改，也没有新的导出。
+- SDK 1.2.5（活动召集，[MEETUP_DESIGN.md](MEETUP_DESIGN.md) 第 9 节；1.2.3 是用户等级，1.2.4 是商家拼单）：`<HmFeed>` 第一页顶上多一栏“近期活动”：这个品牌自己办的、公开的、还没结束的活动（最多 6 个，按开始时间），横着滑，点了进活动页；没有就不出这一栏。接口 `GET /api/stores/:slug/posts` 第一页（`offset=0`）多一个 `meetups`。模板不用改，也没有新的导出。
 - 要删或改意思：先在 SDK 里标“将废弃”（检查时出黄色提示），这份文档写清楚换成什么，**留 6 个月**，再在下一个主版本删。
 - **模板的版本号（MB14，`make theme-check` 查）**：文件夹里改了什么都要升版本号：修问题升修订号（1.0.0 → 1.0.1），加设置、加区块（新区块默认关）升次版本号（1.0 → 1.1）；删设置、删下拉选项、删区块（店主可能存过）是主版本。
 - **平台自带的模板不在原文件夹里出主版本**：部署包里每套模板只有一份代码，已经在用的店会马上换成新代码、存的设置对不上。要出主版本就另起一套新的 key（比如 `night2`），旧的留着，店主在市场里自己换（[STORE_THEME_DESIGN.md](STORE_THEME_DESIGN.md) 第 17.11 节）。`theme.json` 的 `migrate`（旧设置怎么搬）现在平台不会搬，留空 `{}`。

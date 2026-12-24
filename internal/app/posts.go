@@ -1138,6 +1138,9 @@ type FeedPage struct {
 	More  bool       `json:"more"`
 	// the brand of the store page
 	Brand *PostFace `json:"brand,omitempty"`
+	// Meetups: on the store page's first page, the brand's own meetups to
+	// come that anyone may see, the soonest first (近期活动, docs/MEETUP_DESIGN.md §15)
+	Meetups []*MeetupCard `json:"meetups,omitempty"`
 }
 
 func postsOf(ps []*postRow) []FeedPost {
@@ -1193,6 +1196,11 @@ func (a *App) StoreFeed(ctx context.Context, slug string, brandID int64, v PostV
 	}
 	f := faces[br.ID]
 	out.Brand = &f
+	if offset == 0 {
+		if out.Meetups, err = a.brandMeetups(ctx, br.ID, v.CustomerID); err != nil {
+			return nil, err
+		}
+	}
 	return out, nil
 }
 

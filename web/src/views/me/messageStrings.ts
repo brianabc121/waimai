@@ -391,6 +391,7 @@ extend({
   'msg.meetup.noshow.body': ['7 天内可以点开说明', 'Open it to say why within 7 days'],
   'msg.meetup.noshow_lifted': ['平台撤销了你的“没来”：{title}', 'The platform took back your no-show: {title}'], 'msg.meetup.noshow_lifted.body': ['{when}', '{when}'],
   'msg.meetup.noshow_kept': ['平台看了你的说明，“没来”保留：{title}', 'Your no-show stays: {title}'], 'msg.meetup.noshow_kept.body': ['{when}', '{when}'],
+  'msg.meetup.coupon': ['签到领到一张券：{title}', 'You checked in and got a coupon: {title}'], 'msg.meetup.coupon.body': ['在“我的优惠”里，下单时就能用', 'It is in My coupons, ready for your next order'],
   'msg.meetup.again': ['{host} 又办了：{title}', '{host} holds it again: {title}'], 'msg.meetup.again.body': ['{when} 开始', 'Starts {when}'],
   'msg.meetup.series_made': ['下一场开始报名了：{title}', 'The next week is open: {title}'], 'msg.meetup.series_made.body': ['{when} 开始', 'Starts {when}'],
   'msg.meetup.series_failed': ['下一场没能自动开：{title}', 'The next week could not be set up: {title}'],

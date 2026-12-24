@@ -31,6 +31,12 @@ func TestStoreMeetupsOverHTTP(t *testing.T) {
 	owner, kitchen, anon, bob := login(t, f.owner), login(t, f.kitchen), newClient(t), verifiedCustomer(t)
 	bob.want(200, "", "POST", "/customer/community/join", map[string]any{"age_ok": true, "rules_ok": true})
 	b := fmt.Sprintf("/merchant/branches/%d/meetups", f.branchID)
+	// what the form may hang on one: the brand's coupons, classes' sessions, group orders, its fans' group
+	picks := owner.want(200, "", "GET", fmt.Sprintf("/merchant/branches/%d/meetup-picks", f.branchID), nil)
+	if picks["brand_id"].(float64) == 0 || picks["batches"] == nil || picks["classes"] == nil || picks["runs"] == nil {
+		t.Fatalf("picks: %v", picks)
+	}
+	kitchen.want(403, "FORBIDDEN", "GET", fmt.Sprintf("/merchant/branches/%d/meetup-picks", f.branchID), nil)
 
 	in := map[string]any{"title": "周六试吃新品", "intro": "店里请大家尝新茶", "category": "store",
 		"starts_at": time.Now().Add(30 * time.Hour).Format(time.RFC3339), "minutes": 90, "max_people": 10, "fee_kind": "free",

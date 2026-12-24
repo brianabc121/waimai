@@ -6,6 +6,7 @@ import { extend, intlTag, t } from './i18n'
 import type { CardRef, CardView } from './cards'
 import { reading } from './postStats'
 import type { Way } from './video/plan'
+import type { MeetupCard } from './meetups'
 
 // video: one of the long videos (docs/PLAZA_VIDEO_DESIGN.md), secs long; way:
 // how far it is, in the store's own list only
@@ -63,7 +64,8 @@ export interface FeedPost {
 }
 // people who saw, opened, went to the store; finished orders within 24 hours and their total
 export interface PostStats { views: number; opens: number; enters: number; orders: number; amount: number }
-export interface FeedPage { posts: FeedPost[]; more: boolean; brand?: PostFace }
+// meetups: the store page's first page, the brand's own meetups to come (docs/MEETUP_DESIGN.md §9, at most 6)
+export interface FeedPage { posts: FeedPost[]; more: boolean; brand?: PostFace; meetups?: MeetupCard[] }
 export interface StorePostWeek { posts: number; likes: number; comments: number; views: number; orders: number; amount: number }
 // reach: where its posts show in the plaza, or that the store is not on the map (PLAZA_RADIUS_DESIGN §12)
 export interface PlazaReach { city: string; radius_km: number; located: boolean }

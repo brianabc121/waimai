@@ -4,17 +4,19 @@
 // how far, how many go and how far it got, the cost. A store's has "商家" on
 // its cover; the one looking's place in it is a tag.
 import { computed } from 'vue'
+import { RouterLink } from 'vue-router'
 import { t } from '../../i18n'
 import { catLook, countText, doneText, feeText, meetupPath, mineText, phaseText, placeText, progressText, whenText, type MeetupCard } from '../../meetups'
 
-const props = defineProps<{ m: MeetupCard; to?: string }>()
+// still: not a link (the back office's preview of one being written)
+const props = defineProps<{ m: MeetupCard; to?: string; still?: boolean }>()
 const look = computed(() => catLook(props.m.category))
 const stopped = computed(() => ['done', 'cancelled', 'removed', 'folded'].includes(props.m.phase))
 const note = computed(() => doneText(props.m) || phaseText(props.m) || progressText(props.m))
 </script>
 
 <template>
-  <router-link :to="to ?? meetupPath(m)" class="mi" :class="{ stopped }" data-testid="meetup-item" :data-code="m.code" :data-phase="m.phase">
+  <component :is="still ? 'div' : RouterLink" :to="still ? undefined : to ?? meetupPath(m)" class="mi" :class="{ stopped }" data-testid="meetup-item" :data-code="m.code" :data-phase="m.phase">
     <span class="cv" :style="m.cover ? {} : { background: look.bg }">
       <img v-if="m.cover" :src="m.cover" alt="" loading="lazy" decoding="async" /><i v-else aria-hidden="true">{{ look.icon }}</i>
       <em v-if="m.host_kind === 'brand'" class="store">{{ t('hz.store_mark') }}</em>
@@ -26,7 +28,7 @@ const note = computed(() => doneText(props.m) || phaseText(props.m) || progressT
       <span class="pg"><b>{{ countText(m) }}</b><span v-if="note" :class="{ on: m.on, need: !m.on && !stopped }" data-testid="meetup-item-note">· {{ note }}</span></span>
       <small class="fee">{{ feeText(m) }}<template v-if="m.mine"> · <i class="mine" data-testid="meetup-item-mine">{{ mineText(m) }}</i></template></small>
     </span>
-  </router-link>
+  </component>
 </template>
 
 <style scoped>

@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"strconv"
 	"time"
 
 	"github.com/gin-gonic/gin"
@@ -20,6 +21,7 @@ func (s *Server) storeMeetupRoutes(auth *gin.RouterGroup) {
 	auth.POST(b, s.storeCreateMeetup)
 	auth.GET("/merchant/branches/:bid/meetup-badge", s.storeMeetupBadge)
 	auth.POST("/merchant/branches/:bid/meetup-seen", s.storeMeetupsSeen)
+	auth.GET("/merchant/branches/:bid/meetup-picks", s.storeMeetupPicks)
 	auth.GET(b+"/:id", s.storeMeetup)
 	auth.PUT(b+"/:id", s.storeEditMeetup)
 	auth.GET(b+"/:id/stats", s.storeMeetupStats)
@@ -63,6 +65,15 @@ func (s *Server) storeMeetupBadge(c *gin.Context) {
 func (s *Server) storeMeetupsSeen(c *gin.Context) {
 	if bid, ok := branchScope(c, pPost); ok {
 		reply(c, gin.H{"ok": true}, s.App.StoreMeetupsSeen(c, bid))
+	}
+}
+
+// storeMeetupPicks: what the form may hang on a meetup of ?brand= (0 the main one)
+func (s *Server) storeMeetupPicks(c *gin.Context) {
+	if bid, ok := branchScope(c, pPost); ok {
+		brand, _ := strconv.ParseInt(c.Query("brand"), 10, 64)
+		out, err := s.App.StoreMeetupPicks(c, bid, brand)
+		reply(c, out, err)
 	}
 }
 

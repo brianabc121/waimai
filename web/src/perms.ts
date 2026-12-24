@@ -50,6 +50,7 @@ const pages: [string, string[]][] = [
   ['/merchant/group-runs', ['group.manage']],
   ['/merchant/card-sends', ['chat.reply']],
   ['/merchant/posts', ['post.write']],
+  ['/merchant/meetups', ['post.write']],
   ['/merchant/marketing', ['promo', 'wallet.view']],
   ['/merchant/packs', ['promo', 'stored.topup', 'wallet.view']],
   ['/merchant/cash', ['cash']],

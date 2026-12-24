@@ -10,7 +10,8 @@ import { clockOf } from '../../meetupWhen'
 import { avatarOf } from '../../posts'
 import { meetupQR } from './meetupPoster'
 
-const props = defineProps<{ m: MeetupPage; people: MeetupPerson[] }>()
+// bid: a store's meetup, from its back office (§9)
+const props = defineProps<{ m: MeetupPage; people: MeetupPerson[]; bid?: number }>()
 const emit = defineEmits<{ close: []; changed: [] }>()
 const code = ref<MeetupCheckinCode | null>(null), qr = ref(''), left = ref(0), error = ref(''), note = ref(''), pass = ref(''), busy = ref(false)
 const going = computed(() => props.people.filter(p => p.status === 'going'))
@@ -19,7 +20,7 @@ let tick = 0
 
 async function fetchCode() {
   try {
-    const c = await checkinCode(props.m.id)
+    const c = await checkinCode(props.m.id, props.bid)
     code.value = c; left.value = c.left
     qr.value = await meetupQR(location.origin + c.path)
     error.value = ''
@@ -39,13 +40,13 @@ async function take(p = pass.value) {
   const v = p.replace(/\D/g, '')
   if (v.length !== 4 || busy.value) return
   busy.value = true
-  try { const who = await checkInPass(props.m.id, v); pass.value = ''; say(t('hz.ci.passed', { name: who.name })); emit('changed') } catch (e) { say(meetupError(e)) }
+  try { const who = await checkInPass(props.m.id, v, props.bid); pass.value = ''; say(t('hz.ci.passed', { name: who.name })); emit('changed') } catch (e) { say(meetupError(e)) }
   busy.value = false
 }
 async function mark(p: MeetupPerson, what: 'arrived' | 'clear') {
   if (busy.value) return
   busy.value = true
-  try { await meetupDecide(props.m.id, p.handle ?? '', what); emit('changed') } catch (e) { say(meetupError(e)) }
+  try { await meetupDecide(props.m.id, p.handle ?? '', what, props.bid); emit('changed') } catch (e) { say(meetupError(e)) }
   busy.value = false
 }
 const how = (p: MeetupPerson) => p.arrived_at ? t('hz.ci.how.' + (p.arrived_how || 'list'), { time: clockOf(p.arrived_at, props.m.tz, intlTag()) }) : t('hz.ci.not_yet')
