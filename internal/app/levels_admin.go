@@ -394,6 +394,12 @@ func (a *App) TryLevels(ctx context.Context, in levels.Rules) (*LevelTry, error)
 		if by < 0 {
 			by = -by
 		}
+		// a level that moves comes before points that do; those nothing
+		// moves for are not among "变化最大的"
+		by += 1000000 * (to - st.level)
+		if by == 0 {
+			return
+		}
 		movers = append(movers, moved{LevelTryPerson{CustomerID: id, Growth: before.Growth, Level: st.level,
 			GrowthAfter: after.Growth, LevelAfter: to}, by})
 		if len(movers) > 400 {

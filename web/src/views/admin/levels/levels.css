@@ -1,0 +1,65 @@
+/* 用户等级 (/admin/levels): what its four tabs share. Everything sits under .lvp. */
+.lvp { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; max-width: 1280px; }
+.lvp .head { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; }
+.lvp .grow { flex: 1; min-width: 0; }
+.lvp .intro { margin: 0; }
+.lvp .ok { color: var(--ok); }
+.lvp .unsaved { color: #b26a00; }
+.lvp h3 { margin: 0 0 10px; font-size: 15px; }
+.lvp h3 small { font-weight: 400; font-size: 12px; margin-inline-start: 6px; }
+.lvp .bar { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; }
+.lvp .bar .wide { flex-basis: 100%; margin: 0; }
+.lvp .bar + .bar { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--line); }
+.lvp .seg.light button:disabled { opacity: .45; cursor: not-allowed; }
+.lvp .cols { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 12px; align-items: start; }
+.lvp .cols.wide-left { grid-template-columns: minmax(0, 5fr) minmax(0, 4fr); }
+.lvp .col { display: grid; gap: 12px; min-width: 0; }
+.lvp .fld { display: grid; grid-template-columns: minmax(0, 1fr) 84px 44px; gap: 8px; align-items: center; padding: 8px 0; border-bottom: 1px solid var(--line); }
+.lvp .fld:last-of-type { border-bottom: 0; }
+.lvp .fld > span { display: grid; gap: 2px; min-width: 0; }
+.lvp .fld small { font-size: 12px; }
+.lvp .fld em, .lvp .inline em { font-style: normal; color: var(--muted); font-size: 13px; white-space: nowrap; }
+.lvp .fld.off > span, .lvp .fld.off em { opacity: .5; }
+.lvp .act { grid-template-columns: 22px minmax(0, 1fr) 84px 44px; }
+.lvp .act .sub { grid-column: 2 / -1; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; font-size: 13px; color: var(--muted); }
+.lvp .act .sub input { width: 76px; }
+.lvp input[type='number'], .lvp input[type='text'], .lvp input[type='search'], .lvp select, .lvp textarea {
+  font: inherit; padding: 5px 8px; border: 1px solid var(--line); border-radius: 6px; width: 100%; box-sizing: border-box; background: #fff; }
+.lvp select { width: auto; }
+.lvp input[type='color'] { width: 34px; height: 28px; padding: 0; border: 1px solid var(--line); border-radius: 6px; background: #fff; }
+.lvp .inline { display: inline-flex; gap: 6px; align-items: center; white-space: nowrap; }
+.lvp .inline input[type='number'] { width: 76px; }
+.lvp .note { background: #f6f4ee; border-radius: 8px; padding: 8px 10px; margin: 10px 0 0; color: #5d5646; }
+.lvp .logline { display: grid; grid-template-columns: 92px minmax(0, 1fr); gap: 8px; padding: 4px 0; }
+.lvp .scroll { overflow-x: auto; }
+.lvp .tbl { width: 100%; border-collapse: collapse; font-size: 14px; font-variant-numeric: tabular-nums; }
+.lvp .tbl th, .lvp .tbl td { text-align: start; padding: 7px 8px; border-bottom: 1px solid var(--line); white-space: nowrap; vertical-align: middle; }
+.lvp .tbl th { font-weight: 500; color: var(--muted); font-size: 12px; }
+.lvp .tbl td.wrap { white-space: normal; min-width: 160px; }
+.lvp .tbl td small { display: block; font-size: 12px; }
+.lvp .tbl td.num, .lvp .tbl th.num { text-align: end; }
+.lvp .tbl input[type='number'] { width: 84px; }
+.lvp .tbl tr.gone td { color: var(--muted); }
+.lvp .tbl tr.gone td.what b { text-decoration: line-through; font-weight: 400; }
+.lvp .chk { display: inline-flex; gap: 6px; align-items: center; white-space: nowrap; }
+.lvp .foot { justify-content: flex-end; }
+/* the level's badge: "Lv3" on the level's colour */
+.lvp .lvb { display: inline-block; min-width: 34px; text-align: center; padding: 2px 8px; border-radius: 999px; color: #fff; font-weight: 700; font-size: 12px; line-height: 18px; white-space: nowrap; }
+.lvp .lvb.big { font-size: 15px; padding: 4px 12px; line-height: 20px; }
+.lvp .meter { display: flex; gap: 8px; align-items: center; min-width: 150px; }
+.lvp .meter i { display: block; height: 8px; border-radius: 4px; background: #d9cfbf; min-width: 2px; }
+.lvp .meter i.after { background: #e8893a; }
+.lvp .meter span { font-size: 12px; color: var(--muted); }
+.lvp .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 8px; }
+.lvp .tile { background: #f6f4ee; border-radius: 10px; padding: 10px 12px; display: grid; gap: 2px; min-width: 0; align-content: start; }
+.lvp .tile.hot { background: #fdebd8; }
+.lvp .tile.cool { background: #e9f0fb; }
+.lvp .tile b { font-size: 20px; font-variant-numeric: tabular-nums; }
+.lvp .tile small { font-size: 12px; color: #5d5646; }
+.lvp .shade { position: fixed; inset: 0; background: rgba(0, 0, 0, .35); z-index: 60; display: flex; justify-content: center; align-items: center; padding: 12px; }
+.lvp .dialog { width: min(460px, 100%); max-height: 100%; overflow-y: auto; background: var(--card, #fff); border-radius: 12px; padding: 16px; display: grid; gap: 10px; box-shadow: 0 12px 32px rgba(0, 0, 0, .2); }
+.lvp .dialog h3 { margin: 0; }
+.lvp .dialog label { display: grid; gap: 4px; font-size: 13px; }
+.lvp .dialog textarea { min-height: 64px; resize: vertical; }
+@media (max-width: 1100px) { .lvp .cols, .lvp .cols.wide-left { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 600px) { .lvp .fld { grid-template-columns: minmax(0, 1fr) 72px 36px; } .lvp .act { grid-template-columns: 22px minmax(0, 1fr) 72px 36px; } }

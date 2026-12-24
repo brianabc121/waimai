@@ -602,6 +602,15 @@ func TestLevelRulesChange(t *testing.T) {
 	if out.ClassesAfter[levels.Spend] != 0 || len(out.Now) != 9 || len(out.After) != 9 || sum != out.Total || out.Customers == 0 {
 		t.Fatalf("试算: %s", toJSON(t, out))
 	}
+	// "变化最大的" are people something moves for
+	for _, p := range out.People {
+		if p.Growth == p.GrowthAfter && p.Level == p.LevelAfter {
+			t.Fatalf("试算 lists someone nothing moves for: %s", toJSON(t, out))
+		}
+	}
+	if len(out.People) == 0 {
+		t.Fatalf("试算 lists nobody: %s", toJSON(t, out))
+	}
 	if after, err := a.LevelRulesOf(ctx); err != nil || after.Version != v.Version {
 		t.Fatalf("试算 saved something: %v", err)
 	}
@@ -826,5 +835,31 @@ func TestLevelWindow(t *testing.T) {
 	u := leveled(t, "an order of more than a year ago", cust, 2, 0)
 	if l := levelLine(t, u, levels.KOrder); l.Why != levels.WhyOut || u.Reach != 1 || u.Score.Orders != 0 {
 		t.Fatalf("an order of more than a year ago: %s", toJSON(t, u))
+	}
+}
+
+// A meetup's own post (docs/MEETUP_DESIGN.md: one post a meetup, also in the
+// plaza's feed) is the meetup, not a post of its host's: it earns nothing
+// as "发动态". The points of meetups are their own class's (DJ7), once
+// signing in is there.
+func TestLevelMeetupPost(t *testing.T) {
+	need(t)
+	ctx, a := context.Background(), testApp
+	c := newMeetupCity(t)
+	host := meetupHost(t)
+	m, err := c.start(t, host, nil)
+	noErr(t, err)
+	var plaza, status string
+	noErr(t, a.DB.QueryRow(ctx, `SELECT plaza, status FROM posts WHERE id = $1 AND meetup_id = $2`, m.PostID, m.ID).Scan(&plaza, &status))
+	if plaza != "in" || status != "published" {
+		t.Fatalf("the meetup's post is out in the plaza: %s %s", plaza, status)
+	}
+	// a post of their own beside it: 2
+	_, err = customerPost(t, host, c.s, "周六见")
+	noErr(t, err)
+	levelRunAt(t, levelClock(0), host)
+	u := leveled(t, "a meetup and a post", host, 1, 2)
+	if len(u.Records) != 1 || u.Records[0].Kind != levels.KPost || u.Score.Classes[levels.Plaza] != 2 {
+		t.Fatalf("the record has the post alone: %s", toJSON(t, u))
 	}
 }

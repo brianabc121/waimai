@@ -212,7 +212,7 @@ func syncLevelFacts(ctx context.Context, tx pgx.Tx, id int64, now time.Time) err
 	}
 	err = collect(`SELECT p.id, p.status, p.held, p.plaza, p.publish_at, p.gone_at, left(p.body, 40),
 			p.tag_order_id IS NOT NULL AND EXISTS (SELECT 1 FROM orders o WHERE o.id = p.tag_order_id AND o.customer_id = $1 AND `+levelDoneSQL+`)
-		FROM posts p WHERE p.author = 'customer' AND p.customer_id = $1 AND p.publish_at >= $2
+		FROM posts p WHERE p.author = 'customer' AND p.customer_id = $1 AND p.publish_at >= $2 AND p.meetup_id IS NULL
 			AND p.status IN ('published', 'folded', 'removed', 'deleted')`, func(r pgx.Rows) error {
 		var pid int64
 		var status, plaza, title string
