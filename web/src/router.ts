@@ -439,6 +439,7 @@ export const router = createRouter({
       ],
     },
     { path: '/ticket/:id', component: () => import('./views/TicketView.vue'), props: true, meta: { staff: true } },
+    { path: '/run-print/:id(\\d+)', component: () => import('./views/runs/RunPrint.vue'), props: true, meta: { staff: true } },
     { path: '/:rest(.*)*', component: () => import('./views/NotFound.vue') },
   ],
 })
