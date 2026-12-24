@@ -364,6 +364,12 @@ extend({
   'msg.meetup.noshow.body': ['7 天内可以点开说明', 'Open it to say why within 7 days'],
   'msg.meetup.noshow_lifted': ['平台撤销了你的“没来”：{title}', 'The platform took back your no-show: {title}'], 'msg.meetup.noshow_lifted.body': ['{when}', '{when}'],
   'msg.meetup.noshow_kept': ['平台看了你的说明，“没来”保留：{title}', 'Your no-show stays: {title}'], 'msg.meetup.noshow_kept.body': ['{when}', '{when}'],
+  'msg.meetup.again': ['{host} 又办了：{title}', '{host} holds it again: {title}'], 'msg.meetup.again.body': ['{when} 开始', 'Starts {when}'],
+  'msg.meetup.series_made': ['下一场开始报名了：{title}', 'The next week is open: {title}'], 'msg.meetup.series_made.body': ['{when} 开始', 'Starts {when}'],
+  'msg.meetup.series_failed': ['下一场没能自动开：{title}', 'The next week could not be set up: {title}'],
+  'msg.meetup.series_failed.body': ['点开活动，用“再办一次”自己开', 'Open the event and use “Hold it again”'],
+  'msg.meetup.group_keep': ['群主想留下这个群，你要留下吗：{name}', 'The owner keeps the group. Will you stay? {name}'],
+  'msg.meetup.group_keep.body': ['点开群，点“留下”', 'Open the group and tap “Stay”'],
   // 用户等级 (docs/USER_LEVEL_DESIGN.md §9.3, DJ36): told after the day's run, or when the platform acts by
   // hand. Content taken down is named, never how much growth it cost (DJ41).
   'me.level': ['我的等级', 'My level'], 'mm.kind_level': ['等级', 'Level'],

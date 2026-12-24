@@ -45,6 +45,11 @@ func (a *App) RunMeetupClock(ctx context.Context) (int, error) {
 			AND NOT ('soon' = ANY(m.told)) AND m.created_at < m.starts_at - interval '2 hours' ORDER BY m.starts_at LIMIT $1`, a.meetupSoon},
 		// over
 		{`SELECT m.id FROM meetups m WHERE m.status IN ('open', 'on') AND m.ends_at <= now() ORDER BY m.ends_at LIMIT $1`, a.meetupDone},
+		// held again, out now: those of the last one are told (HZ38)
+		{`SELECT m.id FROM meetups m JOIN posts p ON p.id = m.post_id WHERE m.again_of IS NOT NULL AND m.status IN ('open', 'on')
+			AND p.status = 'published' AND NOT ('again' = ANY(m.told)) ORDER BY m.id LIMIT $1`, a.meetupAgainTell},
+		// every week: the next a week before it starts (HZ39)
+		{meetupSeriesDue, a.meetupSeriesNext},
 	}
 	for _, s := range steps {
 		rows, err := a.DB.Query(ctx, s.sql, meetupsPerTick)
@@ -61,6 +66,12 @@ func (a *App) RunMeetupClock(ctx context.Context) (int, error) {
 			}
 			n++
 		}
+	}
+	// the meetups' groups a week after (HZ42)
+	m, err := a.meetupGroupsClock(ctx)
+	n += m
+	if err != nil {
+		return n, err
 	}
 	// the answers to hosts' questions, 90 days after
 	tag, err := a.DB.Exec(ctx, `UPDATE meetup_people x SET answers = NULL FROM meetups m

@@ -8,14 +8,17 @@
 // The first time the community's profile comes first, and "发起人须知" once.
 // The server checks it all again. Once people signed up, what was promised
 // stays (HZ14): the page says so and the server refuses the rest.
+// ?again=<code>, from the host's page of one that is over (HZ38): filled in
+// from it but its time, and sent as held again. Starting one it may be held
+// every week (HZ39) and have its group (HZ40).
 import { computed, onMounted, reactive, ref } from 'vue'
-import { useRouter } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { ApiError, newKey } from '../../api'
 import { myGroups, type MyGroup } from '../../groups'
 import { intlTag, locale, t } from '../../i18n'
 import { mall, mallCountry, mallStores, shortPlace, type MallStore } from '../../mall'
 import {
-  MEETUP_CATS, MEETUP_PHOTOS_MAX, MEETUP_QUESTIONS_MAX, catLook, catName, createMeetup, editMeetup, meetupError, meetupPage, meetupQuota,
+  MEETUP_CATS, MEETUP_PHOTOS_MAX, MEETUP_QUESTIONS_MAX, MEETUP_WEEKS, catLook, catName, createMeetup, editMeetup, meetupError, meetupPage, meetupQuota,
   ownMeetup, type MeetupIn, type MeetupPhoto, type MeetupQuota,
 } from '../../meetups'
 import { minutesBetween } from '../../meetupWhen'
@@ -26,14 +29,15 @@ import PlazaPage from '../plaza/PlazaPage.vue'
 import MeetupGate from './MeetupGate.vue'
 
 const props = defineProps<{ code?: string }>()
-const router = useRouter()
+const route = useRoute(), router = useRouter()
 const editing = computed(() => !!props.code)
+const again = computed(() => !props.code && typeof route.query.again === 'string' ? route.query.again : '')
 const LONGS = [30, 60, 90, 120, 180, 240, 360, 1440, 2880, 4320]
 const CLOSES = [30, 60, 120, 240, 720, 1440, 2880, 4320, 10080]
 
 const quota = ref<MeetupQuota | null>(null)
 const step = ref(1), error = ref(''), busy = ref(false), uploading = ref(0), picking = ref(false), notes = ref(false), askAnyway = ref(false)
-const id = ref(0), taken = ref(false), code = ref('')
+const id = ref(0), taken = ref(false), code = ref(''), againOf = ref(0), groupWas = ref(false)
 const groups = ref<MyGroup[] | null>(null)
 const storeQ = ref(''), stores = ref<MallStore[] | null>(null), storeName = ref('')
 const f = reactive({
@@ -43,7 +47,7 @@ const f = reactive({
   max: 10, min_on: false, min: 3, plus_max: 0, close_minutes: 120,
   fee_kind: 'free' as MeetupIn['fee_kind'], fee_text: '', approve: false, questions: [] as string[],
   audience: 'public' as MeetupIn['audience'], groups: [] as number[], to_feed: true, words: '', list_shown: true, lang: '',
-  checkin: true,
+  checkin: true, group: false, weeks: 0,
 })
 let key = newKey()
 
@@ -68,20 +72,23 @@ async function loadQuota() {
 onMounted(async () => {
   await loadQuota()
   void myGroups().then(r => { groups.value = r.groups.filter(g => g.kind === 'own' && g.status === 'active') }).catch(() => { groups.value = [] })
-  if (!props.code) return
+  const from = props.code || again.value
+  if (!from) return
   try {
-    const pg = await meetupPage(props.code)
+    const pg = await meetupPage(from)
     const x = await ownMeetup(pg.id)
-    id.value = x.id; taken.value = !!x.taken; code.value = x.code
+    if (props.code) { id.value = x.id; taken.value = !!x.taken; code.value = x.code } else againOf.value = x.id
+    groupWas.value = x.group_on
     const s = new Date(x.starts_at)
     Object.assign(f, {
       category: x.category, photos: x.photos.map(p => ({ url: p.url, w: p.w ?? 0, h: p.h ?? 0 })), title: x.title, intro: x.intro,
-      starts: localInput(s), minutes: minutesBetween(x.starts_at, x.ends_at), place_kind: x.place_kind, place_name: x.place_name,
+      // held again: all but its time
+      starts: props.code ? localInput(s) : '', minutes: minutesBetween(x.starts_at, x.ends_at), place_kind: x.place_kind, place_name: x.place_name,
       place_line: x.place_line ?? '', at: x.place_kind === 'store' ? null : x.at, area: x.area, store_brand: x.store?.brand_id ?? 0,
       max: x.max_people, min_on: !!x.min_people, min: x.min_people ?? 3, plus_max: x.plus_max, close_minutes: minutesBetween(x.closes_at, x.starts_at),
       fee_kind: x.fee_kind === 'class' ? 'pay' : x.fee_kind, fee_text: x.fee_text ?? '', approve: x.approve, questions: [...x.questions],
       audience: x.audience, groups: (x.groups ?? []).map(g => g.id), to_feed: !!x.in_feed, words: x.post?.body ?? '', list_shown: x.list_shown, lang: x.lang ?? '',
-      checkin: x.checkin,
+      checkin: x.checkin, group: x.group_on, weeks: 0,
     })
     storeName.value = x.store?.name ?? ''
   } catch (e) { error.value = meetupError(e) }
@@ -131,6 +138,8 @@ function body(notesOK = false, anyway = false): MeetupIn {
     audience: f.audience, groups: f.audience === 'groups' ? f.groups : [], list_shown: f.list_shown,
     to_feed: f.audience === 'public' && f.to_feed, words: f.words.trim(), lang: f.lang || locale.value, notes_ok: notesOK, anyway,
     checkin: f.checkin,
+    // the group only when it changes, so a group closed from its page stays closed on an edit
+    ...(editing.value ? (f.group !== groupWas.value ? { group: f.group } : {}) : { group: f.group, again_of: againOf.value || undefined, weeks: f.weeks || undefined }),
   }
 }
 async function publish(anyway = false) {
@@ -169,7 +178,7 @@ const look = computed(() => catLook(f.category || 'other'))
 </script>
 
 <template>
-  <PlazaPage channel="events" :title="editing ? t('hz.f.title_edit') : t('hz.f.title_new')" back="/events" :open="false" narrow tab="me">
+  <PlazaPage channel="events" :title="editing ? t('hz.f.title_edit') : again ? t('hz.f.title_again') : t('hz.f.title_new')" back="/events" :open="false" narrow tab="me">
     <div v-if="!quota && !error" class="muted">{{ t('loading') }}</div>
     <div v-if="error && !quota" class="banner bad">{{ error }}</div>
     <template v-if="quota">
@@ -183,6 +192,7 @@ const look = computed(() => catLook(f.category || 'other'))
         <div class="steps"><span v-for="n in 3" :key="n" :class="{ on: step >= n }" /></div>
         <p class="small muted sttl">{{ t('hz.f.step' + step) }}</p>
         <p v-if="taken" class="note small" data-testid="meetup-form-fixed">{{ t('hz.f.fixed') }}</p>
+        <p v-if="again && step === 1" class="note small" data-testid="meetup-form-again">{{ t('hz.f.again_note') }}</p>
 
         <template v-if="step === 1">
           <div class="fld col"><span>{{ t('hz.f.category') }}</span>
@@ -210,7 +220,12 @@ const look = computed(() => catLook(f.category || 'other'))
             <small class="muted">{{ t('hz.f.when_note') }}</small>
             <span>{{ t('hz.f.long') }}</span>
             <select v-model.number="f.minutes" data-testid="meetup-f-minutes"><option v-for="n in LONGS" :key="n" :value="n">{{ longName(n) }}</option>
-              <option v-if="!LONGS.includes(f.minutes)" :value="f.minutes">{{ longName(f.minutes) }}</option></select></div>
+              <option v-if="!LONGS.includes(f.minutes)" :value="f.minutes">{{ longName(f.minutes) }}</option></select>
+            <template v-if="!editing">
+              <span>{{ t('hz.f.weeks') }}</span>
+              <select v-model.number="f.weeks" data-testid="meetup-f-weeks"><option v-for="n in MEETUP_WEEKS" :key="n" :value="n">{{ n ? t('hz.f.weeks_n', { n }) : t('hz.f.weeks_none') }}</option></select>
+              <small v-if="f.weeks" class="muted">{{ t('hz.f.weeks_note') }}</small>
+            </template></div>
           <div class="fld col"><span>{{ t('hz.f.place') }}</span>
             <div class="seg3"><button v-for="k in (['public', 'store', 'private'] as const)" :key="k" type="button" :class="{ on: f.place_kind === k }" :disabled="taken" :data-pk="k" @click="f.place_kind = k">
               {{ t('hz.f.pk.' + k) }}<small v-if="k === 'private'">{{ t('hz.f.pk.private_sub') }}</small></button></div>
@@ -266,6 +281,7 @@ const look = computed(() => catLook(f.category || 'other'))
             <input v-if="f.audience === 'public' && f.to_feed" v-model="f.words" maxlength="300" :placeholder="t('hz.f.words')" data-testid="meetup-f-words" />
             <label class="ck sw"><span>{{ t('hz.f.list_shown') }}<small>{{ t('hz.f.list_shown_sub') }}</small></span><input v-model="f.list_shown" type="checkbox" /></label>
             <label class="ck sw"><span>{{ t('hz.f.checkin') }}<small>{{ t('hz.f.checkin_sub') }}</small></span><input v-model="f.checkin" type="checkbox" data-testid="meetup-f-checkin" /></label>
+            <label class="ck sw"><span>{{ t('hz.f.group') }}<small>{{ t('hz.f.group_sub') }}</small></span><input v-model="f.group" type="checkbox" data-testid="meetup-f-group" /></label>
             <small class="muted">{{ t('hz.f.au_note') }}</small></div>
           <p v-if="!editing" class="small muted">{{ t('hz.f.quota', { open: quota.open, max: quota.max }) }}</p>
         </template>

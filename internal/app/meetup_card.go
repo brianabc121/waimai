@@ -474,6 +474,15 @@ type MeetupPage struct {
 	Shots       []MeetupShot  `json:"shots"`
 	MayShoot    bool          `json:"may_shoot"`
 	ShotToFeed  bool          `json:"shot_to_feed,omitempty"`
+	// its group (HZ40): on; the group, to its host and those in it
+	GroupOn bool  `json:"group_on"`
+	GroupID int64 `json:"group_id,omitempty"`
+	// every week (HZ39): the week it is of so many; to its host the series
+	SeriesNo int           `json:"series_no,omitempty"`
+	Weeks    int           `json:"weeks,omitempty"`
+	Series   *MeetupSeries `json:"series,omitempty"`
+	// held again (HZ38): the one looking said no more of its host's
+	AgainOff *bool `json:"again_off,omitempty"`
 }
 
 // MeetupNoShow is the one looking marked 没来 (HZ35): what they said, the
@@ -571,6 +580,9 @@ func (a *App) meetupPage(ctx context.Context, v CardViewer, id int64, code, lang
 	}
 	if s.host {
 		out.NoShowOpen = m.noShowOpen(now)
+	}
+	if err := a.meetupPageMore(ctx, m, s, v.CustomerID, out); err != nil {
+		return nil, err
 	}
 	out.MayShoot = v.Kind == "customer" && m.mayShoot(s, now)
 	out.ShotToFeed = out.MayShoot && m.Audience == "public" && m.PostStatus == "published"

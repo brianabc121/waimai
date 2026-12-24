@@ -41,6 +41,12 @@ func (s *Server) meetupRoutes(api, admin *gin.RouterGroup) {
 	api.POST("/customer/meetups/:id/noshow-note", w, s.meetupNoShowNote)
 	api.POST("/customer/meetups/:id/shots", w, s.meetupShoot)
 	api.PUT("/customer/meetups/:id/shots/:post/fold", w, s.meetupFoldShot)
+	// held again, every week, its group (第二批②)
+	api.POST("/customer/meetups/:id/group", w, s.meetupGroup)
+	api.POST("/customer/meetups/:id/group/keep", w, s.meetupGroupKeep)
+	api.POST("/customer/own-groups/:id/meetup-stay", w, s.meetupGroupStay)
+	api.PUT("/customer/meetups/:id/again-off", w, s.meetupAgainOff)
+	api.POST("/customer/meetups/:id/series", w, s.meetupSeries)
 
 	admin.GET("/community/meetups", s.adminMeetups)
 	admin.GET("/community/meetups/:id", s.adminMeetup)
@@ -366,4 +372,54 @@ func (s *Server) setMeetupCountry(c *gin.Context) {
 		return
 	}
 	reply(c, gin.H{"ok": true}, s.App.SetMeetupCountry(c, adminActor(c), strings.TrimSpace(in.CountryCode), in.Mode))
+}
+
+func (s *Server) meetupGroup(c *gin.Context) {
+	cid, id, ok := s.myMeetup(c)
+	var in struct {
+		On bool `json:"on"`
+	}
+	if !ok || !bind(c, &in) {
+		return
+	}
+	reply(c, gin.H{"ok": true}, s.App.SetMeetupGroup(c, cid, id, in.On))
+}
+
+func (s *Server) meetupGroupKeep(c *gin.Context) {
+	if cid, id, ok := s.myMeetup(c); ok {
+		reply(c, gin.H{"ok": true}, s.App.KeepMeetupGroup(c, cid, id))
+	}
+}
+
+func (s *Server) meetupGroupStay(c *gin.Context) {
+	cu, id, ok := s.myGroup(c)
+	var in struct {
+		Stay bool `json:"stay"`
+	}
+	if !ok || !bind(c, &in) {
+		return
+	}
+	reply(c, gin.H{"ok": true}, s.App.StayInMeetupGroup(c, cu.ID, id, in.Stay))
+}
+
+func (s *Server) meetupAgainOff(c *gin.Context) {
+	cid, id, ok := s.myMeetup(c)
+	var in struct {
+		Off bool `json:"off"`
+	}
+	if !ok || !bind(c, &in) {
+		return
+	}
+	reply(c, gin.H{"ok": true}, s.App.SetMeetupAgainOff(c, cid, id, in.Off))
+}
+
+func (s *Server) meetupSeries(c *gin.Context) {
+	cid, id, ok := s.myMeetup(c)
+	var in struct {
+		Do string `json:"do"`
+	}
+	if !ok || !bind(c, &in) {
+		return
+	}
+	reply(c, gin.H{"ok": true}, s.App.MeetupSeriesDo(c, cid, id, in.Do))
 }
