@@ -32,6 +32,7 @@ import { cashKeys, cashOffLine, cashRule, tenderLine, type CashRule } from '../.
 import { amountLine } from '../../cashChange'
 import { apiChangeError, changeSplit, planAtDoor, riderChangeLine, storesMore, type ChangeTo } from '../../change'
 import { seqText } from '../../seq'
+import { runTag } from '../../runTag'
 import '../../seqWords'
 import '../../riderFloat'
 import HandoffDigits from '../HandoffDigits.vue'
@@ -146,7 +147,10 @@ async function act(o: Order, action: string, body: Record<string, unknown> = {})
       : zl ? zl
       // the wait at the door, the photo (docs/DELIVERY_FAIL_DESIGN.md §4.1)
       : code === 'WAIT_NOT_OVER' ? t('sb.r.not_over', { time: mmss(Number((e as ApiError).details?.left ?? 0) * 1000) })
-      : code === 'PHOTO_REQUIRED' ? t('sb.r.photo_need') : (e as Error).message
+      : code === 'PHOTO_REQUIRED' ? t('sb.r.photo_need')
+      // a 商家拼单's bag nobody came for (SJ30)
+      : code === 'RUN_WAIT' ? t('rk.r.wait', { time: mmss(new Date(String((e as ApiError).details?.from ?? '')).getTime() - Date.now()) })
+      : code === 'RUN_PHOTO' ? t('rk.r.photo') : code === 'RUN_NO_SHELF' ? t('rk.r.no_shelf') : (e as Error).message
   }
   await refreshNow()
   busy.value = false
@@ -164,7 +168,7 @@ const isChecked = (o: Order) => !!o.check?.checked || !!typedOff[o.id]
 // the bags at the counter: this rider's packed orders to check (§5.2)
 const counter = computed(() => current.value.filter(o => checking(o) && o.packing_status === 'packed'))
 const counterChecked = computed(() => counter.value.filter(isChecked))
-const seqOf = (h: HandoffOrder | Order) => seqText(h) || h.public_no
+const seqOf = (h: HandoffOrder | Order) => runTag(h) || seqText(h) || h.public_no
 const goText = computed(() => {
   const ok = counterChecked.value, bags = ok.reduce((n, o) => n + (o.bags ?? 0), 0)
   if (ok.length < counter.value.length) return t('hc.go_some', { seqs: ok.map(seqOf).join('、') })
@@ -396,6 +400,9 @@ const now = useNow(1000)
 const waitFor = (o: Order) => o.delivery?.wait_for || 10
 const waitEndAt = computed(() => waitEnd(cur.value?.delivery))
 const waitLeftMs = computed(() => waitEndAt.value == null ? null : waitEndAt.value - now.value)
+// a bag of a 商家拼单 to one place: how long until one nobody came for may be left (SJ30)
+const runLeftMs = (o: Order) => !o.run_trip || !o.delivery?.arrived_at ? 0
+  : Math.max(0, new Date(o.delivery.arrived_at).getTime() + o.run_trip.wait * 60000 - now.value)
 const waitOver = computed(() => waitLeftMs.value != null && waitLeftMs.value <= 0)
 const waitShare = computed(() => waitLeftMs.value == null || !cur.value ? 0 : Math.min(1, 1 - waitLeftMs.value / (waitFor(cur.value) * 60000)))
 const canReport = computed(() => {
@@ -477,7 +484,7 @@ const geoText = computed(() => !duty.on ? t('wk.duty.off_hint') : !props.active 
     <!-- one delivery -->
     <template v-if="cur">
       <div class="subbar row between" :data-task-page="st(cur)">
-        <button class="back" data-testid="task-back" @click="back">‹ <template v-if="cur.day_seq">{{ seqText(cur) }} · </template>{{ cur.public_no }} <i v-if="brandOf(cur)" class="wbrand" :style="{ background: brandOf(cur)!.color }">{{ brandOf(cur)!.name }}</i></button>
+        <button class="back" data-testid="task-back" @click="back">‹ <template v-if="runTag(cur)">{{ runTag(cur) }} · </template><template v-else-if="cur.day_seq">{{ seqText(cur) }} · </template>{{ cur.public_no }} <i v-if="brandOf(cur)" class="wbrand" :style="{ background: brandOf(cur)!.color }">{{ brandOf(cur)!.name }}</i></button>
         <span class="tag" :class="st(cur) === 'assigned' ? 'brand' : 'info'">{{ st(cur) === 'assigned' ? t('wk.to_pickup') : t('f.' + cur.fulfillment_status) }}</span>
       </div>
       <div class="section stack">
@@ -627,6 +634,17 @@ const geoText = computed(() => !duty.on ? t('wk.duty.off_hint') : !props.active 
               </template>
             </div>
             <div v-else class="banner ok">{{ cur.order_type === 'platform' ? t('wk.platform_paid') : t('wk.prepaid') + ' · ' + t('wk.no_cash') }}</div>
+            <!-- a 商家拼单 to one place: hand over by number, a paid bag nobody came for left at the shelf (SJ29, SJ30) -->
+            <div v-if="cur.run_trip" class="card stack wk-run" data-testid="rider-run-trip">
+              <div class="row between"><b class="rseq">{{ runTag(cur) }}</b><span class="small muted">{{ cur.run_trip.place }}</span></div>
+              <div class="small">{{ t('rk.r.hand') }}</div>
+              <template v-if="!due(cur) && cur.run_trip.shelf">
+                <div class="small muted">{{ t('rk.r.shelf', { n: cur.run_trip.wait, shelf: cur.run_trip.shelf }) }}</div>
+                <button class="btn block" :disabled="busy || runLeftMs(cur) > 0 || !cur.delivery?.proof_at" data-act="run-leave" @click="act(cur, 'leave')">
+                  {{ runLeftMs(cur) > 0 ? t('rk.r.wait', { time: mmss(runLeftMs(cur)) }) : !cur.delivery?.proof_at ? t('rk.r.photo') : t('rk.r.leave') }}</button>
+              </template>
+              <div v-else class="small muted" data-testid="rider-run-back">{{ t('rk.r.back', { n: cur.run_trip.wait }) }}</div>
+            </div>
             <div class="card stack" data-testid="proof">
               <div class="row between">
                 <span>{{ t('wk.photo') }} <span v-if="cur.delivery?.proof_at" class="tag ok" data-testid="proof-done">{{ t('wk.photo_done') }}</span></span>
@@ -733,7 +751,7 @@ const geoText = computed(() => !duty.on ? t('wk.duty.off_hint') : !props.active 
         </div>
         <div v-if="!current.length && !carrying.length" class="card muted" data-testid="rider-empty">{{ t('no_tasks') }}</div>
         <div v-for="o in current" :key="o.id" class="card stack" :class="{ fresh: st(o) === 'assigned' }" :data-delivery="o.public_no">
-          <div class="row between"><b class="no"><span v-if="o.day_seq" class="rseq" data-testid="rider-seq">{{ seqText(o) }}</span>{{ o.public_no }} <i v-if="brandOf(o)" class="wbrand" data-testid="rider-brand" :style="{ background: brandOf(o)!.color }">{{ brandOf(o)!.name }}</i> <span v-if="o.scheduled_for" class="tag info">{{ whenText(o.scheduled_for, o.timezone) }}</span>
+          <div class="row between"><b class="no"><span v-if="o.day_seq" class="rseq" data-testid="rider-seq">{{ seqText(o) }}</span>{{ o.public_no }} <i v-if="brandOf(o)" class="wbrand" data-testid="rider-brand" :style="{ background: brandOf(o)!.color }">{{ brandOf(o)!.name }}</i> <span v-if="runTag(o)" class="tag warn" data-testid="rider-run">{{ runTag(o) }}</span> <span v-if="o.scheduled_for" class="tag info">{{ whenText(o.scheduled_for, o.timezone) }}</span>
             <span v-if="addons(o).length" class="tag addon">{{ t('ao.tag') }}</span></b>
             <span class="tag" :class="st(o) === 'assigned' ? 'brand' : 'info'">{{ st(o) === 'assigned' ? t('wk.to_pickup') : t('f.' + o.fulfillment_status) }}</span></div>
           <div v-if="st(o) === 'assigned'" class="line"><span class="pt s"></span><span>{{ branchName }} ·

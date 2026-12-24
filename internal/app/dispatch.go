@@ -190,6 +190,10 @@ func (a *App) assignTx(ctx context.Context, tx pgx.Tx, o *lockedOrder, riderID i
 	if o.Fulfillment != "awaiting_handoff" {
 		return false, errNotPacked
 	}
+	// a 商家拼单 to one place leaves together (SJ27)
+	if err := runReadyTx(ctx, tx, o.ID); err != nil {
+		return false, err
+	}
 	var ok bool
 	if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM staff_posts p JOIN users u ON u.id = p.user_id
 		WHERE p.user_id=$1 AND p.branch_id=$2 AND p.kind='rider' AND u.active)`, riderID, o.BranchID).Scan(&ok); err != nil {

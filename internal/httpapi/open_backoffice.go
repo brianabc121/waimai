@@ -207,6 +207,7 @@ var keyNeverRoutes = map[string]bool{
 	"POST /api/v1/merchant/branches/:bid/hire/applications/:id/report": true,
 	"POST /api/v1/merchant/branches/:bid/hire/actions/:id/appeal":      true,
 	"POST /api/v1/merchant/branches/:bid/post-comments/:id/report":     true,
+	"POST /api/v1/merchant/branches/:bid/meetups/:id/report":           true,
 	"POST /api/v1/merchant/branches/:bid/post-actions/:id/appeal":      true,
 	// a person's own stickers (the ones they keep and used last), like the
 	// notes they write often

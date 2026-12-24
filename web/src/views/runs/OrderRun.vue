@@ -24,6 +24,10 @@ const gone = computed(() => ['cancelled', 'rejected'].includes(o.value.display_s
 const closesAt = computed(() => whenText(run.value.closes_at, tz.value))
 const state = computed(() => {
   const s = run.value.status ?? 'open'
+  // the rider at the place: come with the number (SJ29)
+  const f = o.value.fulfillment_status
+  if (!gone.value && f === 'arrived' && run.value.mode === 'drop') return t('rn.o.arrived', { place: run.value.place_name ?? '', no: no.value })
+  if (!gone.value && f === 'delivered') return t('rn.o.delivered')
   if (s === 'failed') return t('rn.o.failed')
   if (s === 'cancelled') return t('rn.o.cancelled')
   if (s === 'open' && !gone.value) return t('rn.o.wait', { closes: closesAt.value })

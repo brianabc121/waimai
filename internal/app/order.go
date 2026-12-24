@@ -296,6 +296,12 @@ type Order struct {
 	// (docs/MERCHANT_GROUP_ORDER_DESIGN.md SJ21); no amount reads them (SJ39)
 	GroupRunID int64 `json:"group_run_id,omitempty"`
 	RunNo      int   `json:"run_no,omitempty"`
+	// RunMode: how its run is brought (drop, pickup, own): a run to one
+	// place goes out as one on the dispatch desk (SJ27)
+	RunMode string `json:"run_mode,omitempty"`
+	// RunTrip: to the rider carrying it, where its run goes, where a bag
+	// nobody came for is left and after how long (SJ29, SJ30)
+	RunTrip *RunTrip `json:"run_trip,omitempty"`
 	// RunPay: of a 商家拼单 paid first, what is left to pay and how, to its
 	// customer (docs/MERCHANT_GROUP_ORDER_DESIGN.md SJ45)
 	RunPay *RunPay `json:"run_pay,omitempty"`
@@ -627,7 +633,7 @@ const orderCols = `o.id, o.merchant_id, o.branch_id, o.order_no, o.public_no, o.
 	o.fail_fault, o.redeliver_asked_at, o.fail_kept, o.credit_wanted, COALESCE(o.credit_verify_id, 0),
 	COALESCE(o.group_cart_id, 0), CASE WHEN o.group_cart_id IS NULL THEN 0 ELSE GREATEST(1, (SELECT count(DISTINCT COALESCE(gi.added_by, gc.customer_id))
 		FROM order_items gi JOIN group_carts gc ON gc.id = o.group_cart_id WHERE gi.order_id = o.id AND gi.prep_status <> 'cancelled')) END,
-	COALESCE(o.group_run_id, 0), COALESCE(o.run_no, 0)`
+	COALESCE(o.group_run_id, 0), COALESCE(o.run_no, 0), COALESCE((SELECT gr.mode FROM group_runs gr WHERE gr.id = o.group_run_id), '')`
 
 func scanOrder(row interface{ Scan(...any) error }) (*Order, error) {
 	o := &Order{Items: []OrderItem{}, Discounts: []OrderDiscount{}, Voids: []OrderVoid{}, Refunds: []OrderRefund{}}
@@ -655,7 +661,7 @@ func scanOrder(row interface{ Scan(...any) error }) (*Order, error) {
 		&svcStatus, &svcFrom, &svcTo, &svc.Guests, &svc.CheckedInAt, &svc.NoShowAt, &svc.CancelBy, &svc.CancelReason,
 		&o.PackPaid, &o.PackPrincipalPaid, &o.PackDiscountPaid, &svc.Table, &svc.ClassID, &o.DetailsChangedAt, &o.CashTender, &o.TicketPrintedAt, &o.CustomerPhoneRaw, &o.ContactPin,
 		&o.FailFault, &o.RedeliverAskedAt, &o.FailKept, &o.CreditWanted, &o.CreditVerifyID,
-		&o.GroupCartID, &o.GroupPeople, &o.GroupRunID, &o.RunNo)
+		&o.GroupCartID, &o.GroupPeople, &o.GroupRunID, &o.RunNo, &o.RunMode)
 	if err != nil {
 		return nil, err
 	}

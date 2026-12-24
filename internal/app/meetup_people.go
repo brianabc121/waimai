@@ -25,12 +25,19 @@ type MeetupJoinIn struct {
 	Hidden  bool     `json:"hidden"`
 	// NoGroup: unticked “进活动群” (HZ40)
 	NoGroup bool `json:"no_group"`
+	// a class's (HZ51): the name the seat is booked in (their community
+	// name when none), Wait on its waitlist when it is full. A meetup's
+	// page is the platform's: its seats are the mall's bookings
+	Name string `json:"name"`
+	Wait bool   `json:"wait"`
 }
 
 // MeetupJoined is where the sign-up stands: going, pending (the host
 // decides), wait (for a place).
 type MeetupJoined struct {
 	Status string `json:"status"`
+	// Seat: a class's seat, booked (with its order) or waiting (HZ51)
+	Seat *SeatResult `json:"seat,omitempty"`
 }
 
 func answersWhat(meetupID, customerID int64) string {
@@ -73,6 +80,12 @@ func meetupFor(ctx context.Context, tx pgx.Tx, customerID, id int64, code string
 // else waiting for a place (HZ19); waiting for its host when it asks for
 // that, or when they signed up to many in an hour (HZ63).
 func (a *App) JoinMeetup(ctx context.Context, customerID, id int64, in MeetupJoinIn) (*MeetupJoined, error) {
+	// a class's: a seat of its session (meetup_class.go)
+	if m, err := loadMeetup(ctx, a.DB, id, false); err != nil {
+		return nil, err
+	} else if m.ClassID != 0 {
+		return a.joinClassMeetup(ctx, customerID, m, in)
+	}
 	mr, err := a.meetupRules(ctx)
 	if err != nil {
 		return nil, err
@@ -91,13 +104,8 @@ func (a *App) JoinMeetup(ctx context.Context, customerID, id int64, in MeetupJoi
 		if err != nil {
 			return err
 		}
-		switch {
-		case w.off:
-			return errCommunityOff
-		case !w.ageOK || w.ageMin < mr.AgeMin:
-			e := errGate("age")
-			e.Details = map[string]any{"need": []string{"age"}, "age_min": mr.AgeMin}
-			return e
+		if err := joinGate(mr, w); err != nil {
+			return err
 		}
 		m, s, err := meetupFor(ctx, tx, customerID, id, in.Code)
 		if err != nil {
@@ -254,6 +262,12 @@ func (a *App) InterestMeetup(ctx context.Context, customerID, id int64, code str
 // within two hours of its start, it is a late one; the place goes to the
 // first waiting (HZ19).
 func (a *App) LeaveMeetup(ctx context.Context, customerID, id int64) error {
+	// a class's: the seat is given up (meetup_class.go)
+	if m, err := loadMeetup(ctx, a.DB, id, false); err != nil {
+		return err
+	} else if m.ClassID != 0 {
+		return a.leaveClassMeetup(ctx, customerID, m)
+	}
 	return a.inTx(ctx, func(tx pgx.Tx) error {
 		m, err := loadMeetup(ctx, tx, id, true)
 		if err != nil {
@@ -414,11 +428,15 @@ type MeetupPerson struct {
 // MeetupPeople is its host's list: going, waiting for them, waiting for a
 // place, and those who left or were not let in.
 func (a *App) MeetupPeople(ctx context.Context, customerID, id int64) ([]MeetupPerson, error) {
+	return a.meetupPeople(ctx, asCustomer(customerID), id)
+}
+
+func (a *App) meetupPeople(ctx context.Context, h meetupHost, id int64) ([]MeetupPerson, error) {
 	m, err := loadMeetup(ctx, a.DB, id, false)
 	if err != nil {
 		return nil, err
 	}
-	if m.HostKind != "customer" || m.CustomerID != customerID {
+	if !h.hosts(m) {
 		return nil, errMeetupNotHost
 	}
 	mr, err := a.meetupRules(ctx)
@@ -474,10 +492,18 @@ func (a *App) MeetupPeople(ctx context.Context, customerID, id int64) ([]MeetupP
 // MeetupDecide is its host letting one in (approve), not (decline, said
 // without a reason, HZ23), or taking one off the list (remove).
 func (a *App) MeetupDecide(ctx context.Context, customerID, id int64, handle, what string) error {
+	return a.meetupDecide(ctx, asCustomer(customerID), id, handle, what)
+}
+
+func (a *App) meetupDecide(ctx context.Context, h meetupHost, id int64, handle, what string) error {
 	return a.inTx(ctx, func(tx pgx.Tx) error {
-		m, err := hostMeetup(ctx, tx, customerID, id)
+		m, err := hostMeetup(ctx, tx, h, id)
 		if err != nil {
 			return err
+		}
+		// a class's seats are the class's: given up or cancelled at the desk (HZ51)
+		if m.ClassID != 0 {
+			return errMeetupClassDesk
 		}
 		var who int64
 		var status string

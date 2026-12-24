@@ -459,6 +459,10 @@ export interface Order {
   // a store's 拼单 (docs/MERCHANT_GROUP_ORDER_DESIGN.md SJ21–SJ24): its number in it (the 取餐号), the run, and, paid
   // first, what is left to transfer and how (customer page only)
   group_run_id?: number; run_no?: number; run?: import('./runs').RunBrief; run_pay?: import('./runs').RunPay
+  // how the run is brought: one sent to one place goes out as one (SJ27)
+  run_mode?: 'drop' | 'pickup' | 'own'
+  // to the rider carrying it: the place, the shelf a paid bag nobody came for is left at, the minutes to wait first (SJ29, SJ30)
+  run_trip?: { place: string; shelf?: string; wait: number }
   session_id: number | null; table_name: string; amount_received: number | null; payment_note: string
   // what the customer said they will pay the rider with (docs/CASH_CHANGE_DESIGN.md §5.3)
   cash_tender?: number

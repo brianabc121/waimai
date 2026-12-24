@@ -114,6 +114,12 @@ func (a *App) closeMeetup(ctx context.Context, id int64) error {
 		if m.Status == "on" {
 			return nil
 		}
+		// a class's closes as it starts, held whoever came: its seats are
+		// the class's, with no fewest (HZ52)
+		if m.ClassID != 0 {
+			_, err := tx.Exec(ctx, `UPDATE meetups SET status='on', updated_at=now() WHERE id=$1`, id)
+			return err
+		}
 		base := 0
 		if m.HostKind == "customer" {
 			base = 1
