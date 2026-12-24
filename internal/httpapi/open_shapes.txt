@@ -1147,6 +1147,7 @@ GET /stores/:store/reports/bills
 GET /stores/:store/reports/bills/summary
   $ object
   $.data object
+  $.data.balances array
   $.data.by_kind array
   $.data.by_kind[] object
   $.data.by_kind[].discount integer

@@ -1,7 +1,15 @@
 // Bills (docs/COUPON_DESIGN.md §8, §9): an order paid partly by a platform
 // coupon shows on the store's bill with each discount, the summary sums each
 // kind, the bill downloads as Excel, and the platform sees the store's line.
+// The coupon statements go into the merchant's balance, which is kept apart
+// from the platform service fees (docs/PLATFORM_FEE_DESIGN.md §13.6): when the
+// merchant has one, an administrator moves some of it to the merchant's fees
+// with a note on each side, takes that back, and records a transfer.
 // Usage: BASE_URL=http://localhost:8080 node e2e/bills.cjs   (needs seed data and OTP_DEV_ECHO=true)
+// A balance needs a statement, which is written on the 1st for last month's
+// orders. To have one on new demo data, before the server starts:
+//   psql "$DATABASE_URL" -c "INSERT INTO platform_settlements (branch_id, month, currency, orders, amount)
+//     SELECT id, (date_trunc('month', now() AT TIME ZONE timezone) - interval '1 month')::date, currency, 3, 60000 FROM branches WHERE slug = 'makati'"
 const { chromium } = require('playwright')
 const { customerLogin } = require('./lib.cjs')
 const { mkdirSync } = require('node:fs')
@@ -104,15 +112,80 @@ try {
   await admin.waitForSelector(`${tid('abl-store')}:has-text("makati")`)
   await shot(admin, 'c14-admin-bills')
   await admin.click(tid('abl-tab-settle'))
+  await admin.waitForSelector(tid('amb-balances'))
   await admin.waitForSelector(`${tid('abl-settlement')}, ${tid('abl-settlements')} td.muted`)
-  if (await admin.locator(tid('abl-mark')).count()) {
-    await admin.locator(tid('abl-mark')).first().click()
-    await admin.fill(tid('abl-ref'), 'BDO-' + Date.now())
-    await shot(admin, 'c15-admin-settlements')
-    await admin.click(tid('abl-pay'))
-    await admin.waitForSelector(tid('abl-pay-form'), { state: 'detached' })
+  await shot(admin, 'c15-admin-balances')
+  step('the platform sees each store, the merchants\' balances and the coupon statements')
+
+  // ---- the merchant's balance and its platform fees: two books ----
+  const day = new Date().toISOString().slice(0, 10)
+  const mid = (await ownerApi('GET', `/merchant/branches/${store.branch.id}/fees`)).merchant_id
+  const board = async () => (await adminApi('GET', `/admin/merchant-balances?merchant=${mid}`)).balances.find(b => b.currency === 'PHP')
+  const b0 = await board()
+  if (!b0 || !(b0.balance >= 200)) step('no statement has gone into this merchant\'s balance yet: nothing to take out of it (see Usage)')
+  else {
+    const mine = admin.locator(`${tid('amb-balance')}[data-merchant="${mid}"][data-currency=PHP]`)
+    // the order above owes its fee, and the balance did nothing about it
+    expect(b0.fee_due > 0, true, 'the merchant owes fees while it has a balance: ' + JSON.stringify(b0))
+    // moved by hand, with a note on each side
+    await mine.locator(tid('amb-fee')).click()
+    await admin.waitForSelector(`${tid('amb-form')}[data-kind=fee]`)
+    expect(await admin.inputValue(tid('amb-note')), '用于充值商家服务费', 'the note on the balance\'s line')
+    expect(await admin.inputValue(tid('amb-fee-note')), '商家余额充值', 'the note on the fee book\'s line')
+    const moved = Math.min(b0.balance, b0.fee_due)
+    expect(Math.round(Number(await admin.inputValue(tid('amb-amount'))) * 100), moved, 'the amount starts at what is owed')
+    await shot(admin, 'c16-admin-balance-to-fee')
+    await admin.click(tid('amb-save'))
+    await admin.waitForSelector(tid('amb-form'), { state: 'detached' })
+    const b1 = await board()
+    expect([b1.balance, b1.to_fee, b1.fee_due].join(), [b0.balance - moved, b0.to_fee + moved, b0.fee_due - moved].join(), 'after the move')
+    const w1 = admin.locator(`${tid('amb-withdrawal')}[data-kind=fee][data-status=done]`).first()
+    await w1.waitFor()
+    expect(await text(admin, `${tid('amb-withdrawal')}[data-kind=fee][data-status=done] ${tid('amb-w-note')}`), '商家余额：用于充值商家服务费', 'the balance\'s note')
+    expect(await text(admin, `${tid('amb-withdrawal')}[data-kind=fee][data-status=done] ${tid('amb-w-fee-note')}`), '服务费：商家余额充值', 'the fee book\'s note')
+    step(`an administrator moved ${moved / 100} of the balance to the merchant's fees: one line on each side, each with its note`)
+
+    // the store reads both: its fee book has the payment in, its bill the withdrawal
+    await owner.goto(BASE + '/merchant/fees')
+    await owner.waitForSelector(tid('fees-lines'))
+    const line = await text(owner, `${tid('fees-line')}[data-kind=fee_offset]`)
+    expect(line.includes('商家余额充值'), true, 'the fee line: ' + line)
+    await owner.goto(BASE + '/merchant/bills?tab=summary')
+    await owner.waitForSelector(tid('bill-balance'))
+    const out = await text(owner, `${tid('bill-withdrawal')}[data-kind=fee]`)
+    expect(out.includes('提现充平台服务费') && out.includes('用于充值商家服务费'), true, 'the withdrawal on the bill: ' + out)
+    await shot(owner, 'c17-bill-balance')
+    step('the store sees the payment in its fee book and the withdrawal on its bill')
+
+    // taken back: both books as before
+    const id1 = await w1.getAttribute('data-id')
+    await w1.locator(tid('amb-revoke')).click()
+    await admin.fill(tid('amb-why'), 'e2e：转错了')
+    await admin.click(tid('amb-revoke-save'))
+    await admin.waitForSelector(`${tid('amb-withdrawal')}[data-id="${id1}"][data-status=revoked]`)
+    const b2 = await board()
+    expect([b2.balance, b2.to_fee, b2.fee_due].join(), [b0.balance, b0.to_fee, b0.fee_due].join(), 'after taking the move back')
+    step('taken back with its reason: the balance and the fees are as before')
+
+    // a transfer to the merchant, recorded with its reference, and taken back so the run can repeat
+    await mine.locator(tid('amb-payout')).click()
+    await admin.waitForSelector(`${tid('amb-form')}[data-kind=payout]`)
+    await admin.fill(tid('amb-amount'), '1')
+    await admin.fill(tid('amb-ref'), 'BDO-' + Date.now())
+    await admin.click(tid('amb-save'))
+    await admin.waitForSelector(tid('amb-form'), { state: 'detached' })
+    const b3 = await board()
+    expect([b3.balance, b3.paid_out, b3.fee_due].join(), [b0.balance - 100, b0.paid_out + 100, b0.fee_due].join(), 'after the transfer: the fees are not touched')
+    const w2 = admin.locator(`${tid('amb-withdrawal')}[data-kind=payout][data-status=done]`).first()
+    const id2 = await w2.getAttribute('data-id')
+    await w2.locator(tid('amb-revoke')).click()
+    await admin.fill(tid('amb-why'), 'e2e：流水号记错了')
+    await admin.click(tid('amb-revoke-save'))
+    await admin.waitForSelector(`${tid('amb-withdrawal')}[data-id="${id2}"][data-status=revoked]`)
+    expect((await board()).balance, b0.balance, 'after taking the transfer back')
+    await shot(admin, 'c18-admin-balance-log')
+    step('a transfer out of the balance leaves the fees alone; taken back, the balance is whole again (' + day + ')')
   }
-  step('the platform sees each store and its coupon statements')
 } finally {
   for (const f of cleanup) await f().catch(e => errors.push('cleanup: ' + e.message))
 }

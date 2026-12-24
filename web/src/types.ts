@@ -972,14 +972,25 @@ export interface BillOrder {
 export interface BillList { timezone: string; from: string; to: string; currency: string; orders: BillOrder[]; sum: BillOrder; count: number; shown: number }
 export interface Settlement {
   id: number; branch_id: number; store_name: string; store_slug: string; month: string; currency: string; orders: number; amount: number
-  status: 'pending' | 'paid'; paid_on: string | null; transfer_ref: string; paid_at: string | null
+  // booked_at: when the whole amount went into the merchant's balance
+  // (docs/PLATFORM_FEE_DESIGN.md §13.6); null for a moment after it is written
+  booked_at: string | null
   // part: orders and amount are the picked brands' part of the store's statement
   part?: boolean
-  // fee_offset: how much of the statement went against the platform service
-  // fees the merchant owed (docs/PLATFORM_FEE_DESIGN.md §4.7); transfer is what
-  // the platform transfers, as the server worked it out (amount − fee_offset)
-  fee_offset?: number
-  transfer?: number
+}
+// What the platform owes a merchant for its coupons, per currency: the
+// statements go in, the platform's transfers and what an administrator moved
+// to the merchant's platform fees go out. fee_due (to the platform only) is
+// the other book: what the merchant owes in fees now, below 0 paid ahead.
+export interface MerchantBalance {
+  merchant_id: number; merchant_name?: string; currency: string; balance: number; coupon_in: number; paid_out: number; to_fee: number; fee_due?: number
+}
+export interface MerchantWithdrawal {
+  id: number; merchant_id: number; merchant_name?: string; currency: string; kind: 'payout' | 'fee'; amount: number
+  paid_on?: string; transfer_ref?: string; note: string; fee_note?: string
+  status: 'done' | 'revoked'; revoked_at?: string; revoke_note?: string
+  carried?: boolean // written for a statement settled before the balance was kept
+  by?: string; created_at: string
 }
 export interface BillSummary {
   from: string; to: string; currency: string; timezone?: string; orders: number; cancelled: number; food: number; merchant_discount: number
@@ -989,5 +1000,8 @@ export interface BillSummary {
   repurchase: { issued: number; used: number; sales: number }
   days: { day: string; orders: number; food: number; discount: number; paid: number; takings: number }[]
   settlements: Settlement[]
+  // the merchant's balance with the platform and what was taken out of it; not there in a view by brand
+  balances?: MerchantBalance[] | null
+  withdrawals?: MerchantWithdrawal[] | null
   by_kind?: { kind: 'goods' | 'service' | 'parcel'; orders: number; food: number; discount: number; paid: number; takings: number }[]
 }

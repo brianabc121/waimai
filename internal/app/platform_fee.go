@@ -44,7 +44,7 @@ const (
 	acctFeeDue      = "fee_due"      // what the merchant owes the platform; below 0: paid ahead
 	acctFeeCharged  = "fee_charged"  // what was charged less what was given back (≤ 0)
 	acctFeeReceived = "fee_received" // what the platform confirmed it got, less what it paid back (≥ 0)
-	acctFeeOffset   = "fee_offset"   // what coupon statements were set against (≥ 0)
+	acctFeeOffset   = "fee_offset"   // what the platform paid in out of the merchant's balance, by hand (≥ 0; merchant_balance.go)
 	acctFeeWaived   = "fee_waived"   // what the platform took off (≥ 0)
 )
 
@@ -334,8 +334,9 @@ func checkOrderFee(ctx context.Context, q Querier, orderID int64) ([]string, err
 // merchant's accounts of a currency add up to 0, are on their side of 0 and
 // hold what its orders owe now and what was corrected; every order a fee
 // journal names agrees with it; no fee journal is without its order; the
-// payments, the coupon statements set against the fees and the platform's
-// own changes are each booked once and as they say (checkFeePayBooks).
+// payments, what was paid in out of the merchant's balance and the
+// platform's own changes are each booked once and as they say
+// (checkFeePayBooks).
 func checkFeeBooks(ctx context.Context, q Querier) ([]string, error) {
 	var bad []string
 	fail := func(f string, v ...any) { bad = append(bad, fmt.Sprintf(f, v...)) }

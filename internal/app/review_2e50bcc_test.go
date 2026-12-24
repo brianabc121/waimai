@@ -183,34 +183,35 @@ func TestPricingSampleS35_MissedMonthWritten(t *testing.T) {
 	completed(300, 3)
 	completed(400, 2)
 	completed(200, 14)
-	// what the worker wrote two months ago, and the platform paid
-	_, err = a.DB.Exec(ctx, `INSERT INTO platform_settlements (branch_id, month, currency, orders, amount, status, paid_on)
-		VALUES ($1, (date_trunc('month', now() AT TIME ZONE $2) - interval '2 months')::date, $3, 1, 400, 'paid', current_date)`,
+	// what the worker wrote two months ago
+	_, err = a.DB.Exec(ctx, `INSERT INTO platform_settlements (branch_id, month, currency, orders, amount)
+		VALUES ($1, (date_trunc('month', now() AT TIME ZONE $2) - interval '2 months')::date, $3, 1, 400)`,
 		s.branchID, b.Timezone, b.Currency)
 	noErr(t, err)
 
 	type row struct {
 		ago            int
 		orders, amount int64
-		status         string
+		booked         bool
 	}
 	mine := func() []row {
 		t.Helper()
 		rows, err := a.DB.Query(ctx, `SELECT (extract(year FROM age(date_trunc('month', now() AT TIME ZONE $2)::date, month)) * 12
-				+ extract(month FROM age(date_trunc('month', now() AT TIME ZONE $2)::date, month)))::int, orders, amount, status
+				+ extract(month FROM age(date_trunc('month', now() AT TIME ZONE $2)::date, month)))::int, orders, amount, booked_at IS NOT NULL
 			FROM platform_settlements WHERE branch_id=$1 ORDER BY month`, s.branchID, b.Timezone)
 		noErr(t, err)
 		defer rows.Close()
 		var out []row
 		for rows.Next() {
 			var r row
-			noErr(t, rows.Scan(&r.ago, &r.orders, &r.amount, &r.status))
+			noErr(t, rows.Scan(&r.ago, &r.orders, &r.amount, &r.booked))
 			out = append(out, r)
 		}
 		noErr(t, rows.Err())
 		return out
 	}
-	want := []row{{3, 2, 800, "pending"}, {2, 1, 400, "paid"}}
+	// both are in the merchant's balance, the one already written as it was written
+	want := []row{{3, 2, 800, true}, {2, 1, 400, true}}
 	_, err = a.MakeSettlements(ctx)
 	noErr(t, err)
 	if got := mine(); !slices.Equal(got, want) {

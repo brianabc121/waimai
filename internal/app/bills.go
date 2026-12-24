@@ -2,8 +2,6 @@ package app
 
 import (
 	"context"
-	"fmt"
-	"net/http"
 	"strings"
 	"time"
 
@@ -311,6 +309,12 @@ type BillSummary struct {
 	} `json:"repurchase"`
 	Days        []BillDay    `json:"days"`
 	Settlements []Settlement `json:"settlements"`
+	// Balances is the merchant's balance of each currency — what the
+	// platform owes it for its coupons — and Withdrawals what the platform
+	// took out of it, newest first (merchant_balance.go). The merchant's,
+	// whichever store asks; left out for who sees some brands only.
+	Balances    []MerchantBalance     `json:"balances"`
+	Withdrawals []*MerchantWithdrawal `json:"withdrawals"`
 	// ByKind is the completed orders by kind of order — goods, service,
 	// parcel, those there are — adding up to the totals above
 	// (docs/ORDER_KIND_DESIGN.md §8.4: the two kinds apart).
@@ -447,6 +451,12 @@ func (a *App) BillSummary(ctx context.Context, branchID int64, brands []int64, f
 		return nil, err
 	}
 	s.Settlements, err = settlementsOf(ctx, a.DB, branchID, brands)
+	if err != nil || brands != nil {
+		// the balance is the merchant's, not a brand's: who sees some
+		// brands only is not shown it
+		return s, err
+	}
+	s.Balances, s.Withdrawals, err = a.storeMerchantBalance(ctx, branchID)
 	return s, err
 }
 
@@ -454,8 +464,8 @@ func (a *App) BillSummary(ctx context.Context, branchID int64, brands []int64, f
 // some brands, or the bill of some brands), each is those brands' part of
 // it — their orders and the platform's coupons on them — and the statements
 // with none of their orders are left out. The statement is still the
-// store's, paid to the store: the transfer's reference is left out of a part
-// (codex review 08d6ec0 M05).
+// store's: its amount goes into the merchant's balance whole (codex review
+// 08d6ec0 M05).
 func settlementsOf(ctx context.Context, q Querier, branchID int64, brands []int64) ([]Settlement, error) {
 	all, err := listSettlements(ctx, q, `s.branch_id=$1`, branchID)
 	if err != nil || brands == nil {
@@ -487,9 +497,7 @@ func settlementsOf(ctx context.Context, q Querier, branchID int64, brands []int6
 		if !ok {
 			continue
 		}
-		st.Orders, st.Amount, st.TransferRef, st.Part = p.orders, p.amount, "", true
-		// what went against the platform fees is of the whole statement, not of a part of it
-		st.FeeOffset, st.Transfer = 0, 0
+		st.Orders, st.Amount, st.Part = p.orders, p.amount, true
 		out = append(out, st)
 	}
 	return out, nil
@@ -503,24 +511,19 @@ const settlementOrderSQL = `o.platform_subsidy > 0 AND o.order_type <> 'platform
 // ---- what the platform owes for its coupons ----
 
 type Settlement struct {
-	ID          int64      `json:"id"`
-	BranchID    int64      `json:"branch_id"`
-	StoreName   string     `json:"store_name"`
-	StoreSlug   string     `json:"store_slug"`
-	Month       string     `json:"month"` // 2026-10
-	Currency    string     `json:"currency"`
-	Orders      int        `json:"orders"`
-	Amount      int64      `json:"amount"`
-	Status      string     `json:"status"` // pending, paid
-	PaidOn      *string    `json:"paid_on"`
-	TransferRef string     `json:"transfer_ref"`
-	PaidAt      *time.Time `json:"paid_at"`
-	// FeeOffset is how much of the statement was set against the platform
-	// fees the merchant owed when it was written (docs/PLATFORM_FEE_DESIGN.md
-	// §4.7). Transfer is what the platform transfers: Amount − FeeOffset,
-	// worked out here and only shown by the pages.
-	FeeOffset int64 `json:"fee_offset"`
-	Transfer  int64 `json:"transfer"`
+	ID        int64  `json:"id"`
+	BranchID  int64  `json:"branch_id"`
+	StoreName string `json:"store_name"`
+	StoreSlug string `json:"store_slug"`
+	Month     string `json:"month"` // 2026-10
+	Currency  string `json:"currency"`
+	Orders    int    `json:"orders"`
+	Amount    int64  `json:"amount"`
+	// BookedAt is when the statement's amount went into the merchant's
+	// balance (docs/PLATFORM_FEE_DESIGN.md §13.6, W70): from then on the
+	// platform owes it there, and pays it out of there (merchant_balance.go).
+	// nil: just written, the same round books it.
+	BookedAt *time.Time `json:"booked_at"`
 	// Part: Orders and Amount are some brands' part of the store's
 	// statement (settlementsOf)
 	Part bool `json:"part,omitempty"`
@@ -528,9 +531,9 @@ type Settlement struct {
 
 func listSettlements(ctx context.Context, q Querier, where string, args ...any) ([]Settlement, error) {
 	rows, err := q.Query(ctx, `SELECT s.id, s.branch_id, b.name, b.slug, to_char(s.month, 'YYYY-MM'), s.currency, s.orders,
-			s.amount, s.status, to_char(s.paid_on, 'YYYY-MM-DD'), s.transfer_ref, s.paid_at, s.fee_offset
+			s.amount, s.booked_at
 		FROM platform_settlements s JOIN branches b ON b.id = s.branch_id
-		WHERE `+where+` ORDER BY s.month DESC, s.status, b.name LIMIT 500`, args...)
+		WHERE `+where+` ORDER BY s.month DESC, b.name, s.id LIMIT 500`, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -539,10 +542,9 @@ func listSettlements(ctx context.Context, q Querier, where string, args ...any) 
 	for rows.Next() {
 		var s Settlement
 		if err := rows.Scan(&s.ID, &s.BranchID, &s.StoreName, &s.StoreSlug, &s.Month, &s.Currency, &s.Orders, &s.Amount,
-			&s.Status, &s.PaidOn, &s.TransferRef, &s.PaidAt, &s.FeeOffset); err != nil {
+			&s.BookedAt); err != nil {
 			return nil, err
 		}
-		s.Transfer = s.Amount - s.FeeOffset
 		out = append(out, s)
 	}
 	return out, rows.Err()
@@ -556,10 +558,13 @@ const settlementMonthsBack = 12
 // platform coupons on completed orders, once the store's month is over. It
 // writes each month of the last twelve that has none yet (one per store,
 // month and currency), so a month missed while the worker was down or failing
-// is written when it runs again; a statement already written, pending or
-// paid, is never touched (review 2e50bcc M03). It is safe to run any number
-// of times. A delivery platform's order is left out: what that platform paid
-// towards it, it pays the store itself (docs/ORDER_TYPES_DESIGN.md §9.1).
+// is written when it runs again; a statement already written is never
+// touched (review 2e50bcc M03). It is safe to run any number of times. A
+// delivery platform's order is left out: what that platform paid towards it,
+// it pays the store itself (docs/ORDER_TYPES_DESIGN.md §9.1). A statement's
+// amount goes into its merchant's balance (W70), which is the merchant's
+// own money: it is never set against the platform fees the merchant owes by
+// itself (docs/PLATFORM_FEE_DESIGN.md §13.6).
 func (a *App) MakeSettlements(ctx context.Context) (int, error) {
 	tag, err := a.DB.Exec(ctx, `INSERT INTO platform_settlements (branch_id, month, currency, orders, amount)
 		SELECT b.id, date_trunc('month', o.completed_at AT TIME ZONE b.timezone)::date AS month, o.currency,
@@ -574,8 +579,7 @@ func (a *App) MakeSettlements(ctx context.Context) (int, error) {
 	if err != nil {
 		return 0, err
 	}
-	// a merchant that owes platform fees is paid the rest only (W66)
-	return int(tag.RowsAffected()), a.offsetSettlements(ctx)
+	return int(tag.RowsAffected()), a.bookSettlements(ctx)
 }
 
 // SettlementOrders lists the orders behind a statement. branchID 0 is the
@@ -614,66 +618,9 @@ func (a *App) SettlementOrders(ctx context.Context, branchID, id int64, brands [
 
 // ---- the platform's side ----
 
-func (a *App) ListSettlements(ctx context.Context, status string) ([]Settlement, error) {
-	switch status {
-	case "":
-		return listSettlements(ctx, a.DB, `true`)
-	case "pending", "paid":
-		return listSettlements(ctx, a.DB, `s.status=$1`, status)
-	}
-	return nil, ErrValidation("status must be pending or paid")
-}
-
-// MarkSettlementPaid records the platform's transfer to the store. Sent
-// again with the same Idempotency-Key (a double click, a lost answer) it
-// finds the first one done instead of saying it is already paid (review
-// 58fcf7d J24).
-func (a *App) MarkSettlementPaid(ctx context.Context, actor AdminActor, id int64, paidOn, ref, idemKey string) error {
-	if _, err := time.Parse("2006-01-02", paidOn); err != nil {
-		return ErrValidation("the date paid must be like 2026-12-05")
-	}
-	ref = strings.TrimSpace(ref)
-	if ref == "" || len(ref) > 100 {
-		return ErrValidation("give the transfer reference")
-	}
-	// what is transferred is what the fees did not take (W66): looked at
-	// before it is paid, when the round that writes the statements did not
-	// get to it. On its own, so that it stays when all of the statement
-	// went against the fees and there is nothing left to mark paid.
-	if err := a.inTx(ctx, func(tx pgx.Tx) error { return offsetSettlement(ctx, tx, id) }); err != nil {
-		return err
-	}
-	return a.inTx(ctx, func(tx pgx.Tx) error {
-		var status string
-		var amount, offset int64
-		err := tx.QueryRow(ctx, `SELECT status, amount, fee_offset FROM platform_settlements WHERE id=$1 FOR UPDATE`, id).
-			Scan(&status, &amount, &offset)
-		if isNoRows(err) {
-			return ErrNotFound
-		} else if err != nil {
-			return err
-		}
-		scope := fmt.Sprintf("settlement-paid:%d", id)
-		var done bool
-		if replayed, err := idemBegin(ctx, tx, scope, idemKey, hashJSON([]string{paidOn, ref}), &done); err != nil || replayed {
-			return err
-		}
-		if status == "paid" && offset > 0 && offset == amount {
-			return Err(http.StatusConflict, "SETTLEMENT_OFFSET",
-				"all of this statement went against the platform fees the merchant owed: nothing is left to transfer")
-		}
-		if status == "paid" {
-			return ErrInvalidState("this statement is already paid")
-		}
-		if _, err := tx.Exec(ctx, `UPDATE platform_settlements SET status='paid', paid_on=$2, transfer_ref=$3, paid_by=$4,
-			paid_at=now() WHERE id=$1`, id, paidOn, ref, actor.ID); err != nil {
-			return err
-		}
-		if err := adminAudit(ctx, tx, actor, "settlement.paid", "platform_settlement", id, map[string]any{"paid_on": paidOn, "ref": ref}); err != nil {
-			return err
-		}
-		return idemSave(ctx, tx, scope, idemKey, true)
-	})
+// ListSettlements lists every store's statements, newest month first.
+func (a *App) ListSettlements(ctx context.Context) ([]Settlement, error) {
+	return listSettlements(ctx, a.DB, `true`)
 }
 
 // StoreBill is one store's line on the platform's bill page.
