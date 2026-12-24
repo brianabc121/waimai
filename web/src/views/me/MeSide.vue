@@ -11,6 +11,7 @@ import { inboxCount } from '../../inboxBadge'
 import '../jobs/jobNav'
 import '../market/marketNav'
 import '../meetups/meetupNav'
+import '../../level/level'
 
 const route = useRoute()
 interface Link { to: string; key: string; icon: string; dot?: boolean }
@@ -26,6 +27,7 @@ const allGroups = computed<{ key: string; links: Link[] }[]>(() => [
     { to: '/orders', key: 'cn.orders', icon: 'M6.5 4.5h11a1.5 1.5 0 0 1 1.5 1.500v13a1.5 1.5 0 0 1-1.500 1.500h-11A1.5 1.5 0 0 1 5 19V6a1.5 1.5 0 0 1 1.500-1.500zM9 9.500h6M9 13.500h4' },
   ] },
   { key: 'cn.g_wallet', links: [
+    ...(me.profile?.lv ? [{ to: '/me/level', key: 'me.level', icon: 'M6 4.500h12l3 4.500-9 10.500L3 9zM3 9h18M9.500 4.500 8 9l4 10.500L16 9l-1.500-4.500' }] : []),
     { to: '/me/coupons', key: 'mo.title', icon: 'M3.5 6.500h17v3a2.5 2.5 0 0 0 0 5v3h-17v-3a2.5 2.5 0 0 0 0-5zM9.5 7v10' },
     ...(legacy.value ? [{ to: '/me/wallet/balance', key: 'me.balance', icon: 'M4 7.500A2.5 2.5 0 0 1 6.500 5H18v3M4 7.500V17a2 2 0 0 0 2 2h14V8H6.500A2.5 2.5 0 0 1 4 7.500zM16 13.500h.01' },
     { to: '/me/wallet/bonus', key: 'me.bonus', icon: 'M12 3.500l2.500 5 5.500.8-4 3.900.9 5.500L12 16.100l-4.900 2.600.9-5.500-4-3.900 5.500-.8z' }] : []),

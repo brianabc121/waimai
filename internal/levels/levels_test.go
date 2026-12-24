@@ -1,6 +1,7 @@
 package levels
 
 import (
+	"slices"
 	"testing"
 	"time"
 )
@@ -289,6 +290,23 @@ func TestDefaultRulesCheck(t *testing.T) {
 	bad.Acts[AStrike] = Act{On: true, Pts: 5}
 	if bad.Check() == nil {
 		t.Fatal("a strike that gives points was taken")
+	}
+}
+
+// What customers are told makes them grow is the classes with something
+// switched on that gives points (DJ41): the meetups' are off until their
+// sign-in is there.
+func TestWays(t *testing.T) {
+	r := Default()
+	if got := r.Ways(); !slices.Equal(got, []string{Spend, Review, Group, Plaza}) {
+		t.Fatalf("the defaults: %v", got)
+	}
+	r.Acts[AMeetupJoin] = Act{On: true, Pts: 8}
+	r.Acts[AGroupHost], r.Acts[AGroupJoin] = Act{Pts: 15}, Act{Pts: 3}
+	// a no-show only takes away: it is no way to grow
+	r.Acts[AMeetupNo] = Act{On: true, Pts: -5}
+	if got := r.Ways(); !slices.Equal(got, []string{Spend, Review, Meetup, Plaza}) {
+		t.Fatalf("meetups on, group orders off: %v", got)
 	}
 }
 

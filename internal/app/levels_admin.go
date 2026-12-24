@@ -700,6 +700,9 @@ func (a *App) levelAct(ctx context.Context, actor AdminActor, id int64, action s
 			detail = map[string]any{}
 		}
 		detail["level_from"], detail["level_to"], detail["growth"] = done.From, done.To, done.Growth
+		if err := tellLevelAct(ctx, tx, r, id, action, detail, done, now); err != nil {
+			return err
+		}
 		return adminAudit(ctx, tx, actor, action, "customer", id, detail)
 	})
 	if err != nil {
