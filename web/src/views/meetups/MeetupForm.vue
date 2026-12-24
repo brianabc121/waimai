@@ -10,15 +10,19 @@
 // stays (HZ14): the page says so and the server refuses the rest.
 // ?again=<code>, from the host's page of one that is over (HZ38): filled in
 // from it but its time, and sent as held again. Starting one it may be held
-// every week (HZ39) and have its group (HZ40).
-import { computed, onMounted, reactive, ref } from 'vue'
+// every week (HZ39) and have its group (HZ40). Check-in is off unless the
+// host says (docs/MEETUP_GROUP_DESIGN.md HZ69); its group lets those who
+// only want to come in first, straight or asking the host, for so many hours
+// (HZ76): asking is on for a private place or one the host approves, until
+// the host says otherwise.
+import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ApiError, newKey } from '../../api'
 import { myGroups, type MyGroup } from '../../groups'
 import { intlTag, locale, t } from '../../i18n'
 import { mall, mallCountry, mallStores, shortPlace, type MallStore } from '../../mall'
 import {
-  MEETUP_CATS, MEETUP_PHOTOS_MAX, MEETUP_QUESTIONS_MAX, MEETUP_WEEKS, catLook, catName, createMeetup, editMeetup, meetupError, meetupPage, meetupQuota,
+  MEETUP_CATS, MEETUP_GROUP_HOURS, MEETUP_PHOTOS_MAX, MEETUP_QUESTIONS_MAX, MEETUP_WEEKS, catLook, catName, createMeetup, editMeetup, meetupError, meetupPage, meetupQuota,
   ownMeetup, type MeetupIn, type MeetupPhoto, type MeetupQuota,
 } from '../../meetups'
 import { minutesBetween } from '../../meetupWhen'
@@ -27,6 +31,7 @@ import type { Picked } from '../../picked'
 import PlacePicker from '../PlacePicker.vue'
 import PlazaPage from '../plaza/PlazaPage.vue'
 import MeetupGate from './MeetupGate.vue'
+import { levelsShown, needLook } from '../../level/look'
 
 const props = defineProps<{ code?: string }>()
 const route = useRoute(), router = useRouter()
@@ -47,8 +52,12 @@ const f = reactive({
   max: 10, min_on: false, min: 3, plus_max: 0, close_minutes: 120,
   fee_kind: 'free' as MeetupIn['fee_kind'], fee_text: '', approve: false, questions: [] as string[],
   audience: 'public' as MeetupIn['audience'], groups: [] as number[], to_feed: true, words: '', list_shown: true, lang: '',
-  checkin: true, group: false, weeks: 0, go: '',
+  checkin: false, group: false, group_ask: false, group_hours: 24, weeks: 0, go: '',
 })
+// asking follows the place and signing up until the host picks (HZ76)
+const askPicked = ref(false)
+watch(() => [f.place_kind, f.approve], () => { if (!askPicked.value) f.group_ask = f.place_kind === 'private' || f.approve })
+const pickAsk = (on: boolean) => { askPicked.value = true; f.group_ask = on }
 // a group order of one's own hung on it (HZ53): its link pasted, /go/<code>, or the code
 const goCode = computed(() => { const v = f.go.trim(); const m = v.match(/\/go\/([A-Za-z0-9]+)/); return (m ? m[1] : /^[A-Za-z0-9]{4,16}$/.test(v) ? v : '') })
 let key = newKey()
@@ -72,6 +81,7 @@ async function loadQuota() {
   try { quota.value = await meetupQuota(mallCountry()) } catch (e) { error.value = meetupError(e) }
 }
 onMounted(async () => {
+  needLook()
   await loadQuota()
   void myGroups().then(r => { groups.value = r.groups.filter(g => g.kind === 'own' && g.status === 'active') }).catch(() => { groups.value = [] })
   const from = props.code || again.value
@@ -92,6 +102,7 @@ onMounted(async () => {
       audience: x.audience, groups: (x.groups ?? []).map(g => g.id), to_feed: !!x.in_feed, words: x.post?.body ?? '', list_shown: x.list_shown, lang: x.lang ?? '',
       checkin: x.checkin, group: x.group_on, weeks: 0, go: props.code ? x.go_code ?? '' : '',
     })
+    if (x.group_hours) { f.group_ask = !!x.group_ask; f.group_hours = x.group_hours; askPicked.value = true }
     storeName.value = x.store?.name ?? ''
   } catch (e) { error.value = meetupError(e) }
 })
@@ -139,7 +150,7 @@ function body(notesOK = false, anyway = false): MeetupIn {
     questions: f.questions.map(q => q.trim()).filter(Boolean), fee_kind: f.fee_kind, fee_text: f.fee_kind === 'free' ? '' : f.fee_text.trim(),
     audience: f.audience, groups: f.audience === 'groups' ? f.groups : [], list_shown: f.list_shown,
     to_feed: f.audience === 'public' && f.to_feed, words: f.words.trim(), lang: f.lang || locale.value, notes_ok: notesOK, anyway,
-    checkin: f.checkin, go_code: goCode.value,
+    checkin: f.checkin, go_code: goCode.value, group_ask: f.group_ask, group_hours: f.group_hours,
     // the group only when it changes, so a group closed from its page stays closed on an edit
     ...(editing.value ? (f.group !== groupWas.value ? { group: f.group } : {}) : { group: f.group, again_of: againOf.value || undefined, weeks: f.weeks || undefined }),
   }
@@ -283,9 +294,18 @@ const look = computed(() => catLook(f.category || 'other'))
             <label v-if="f.audience === 'public'" class="ck sw"><span>{{ t('hz.f.to_feed') }}<small>{{ t('hz.f.to_feed_sub') }}</small></span><input v-model="f.to_feed" type="checkbox" data-testid="meetup-f-feed" /></label>
             <input v-if="f.audience === 'public' && f.to_feed" v-model="f.words" maxlength="300" :placeholder="t('hz.f.words')" data-testid="meetup-f-words" />
             <label class="ck sw"><span>{{ t('hz.f.list_shown') }}<small>{{ t('hz.f.list_shown_sub') }}</small></span><input v-model="f.list_shown" type="checkbox" /></label>
-            <label class="ck sw"><span>{{ t('hz.f.checkin') }}<small>{{ t('hz.f.checkin_sub') }}</small></span><input v-model="f.checkin" type="checkbox" data-testid="meetup-f-checkin" /></label>
-            <label class="ck sw"><span>{{ t('hz.f.group') }}<small>{{ t('hz.f.group_sub') }}</small></span><input v-model="f.group" type="checkbox" data-testid="meetup-f-group" /></label>
+            <label class="ck sw"><span>{{ t('hz.f.checkin') }}<small>{{ t(levelsShown() ? 'hz.f.checkin_sub_lv' : 'hz.f.checkin_sub') }}</small></span><input v-model="f.checkin" type="checkbox" data-testid="meetup-f-checkin" /></label>
             <small class="muted">{{ t('hz.f.au_note') }}</small></div>
+          <div class="fld col" data-testid="meetup-f-group-card"><span>{{ t('hz.f.group_card') }} <small class="muted">{{ t('hz.f.optional') }}</small></span>
+            <label class="ck sw"><span>{{ t('hz.f.group') }}<small>{{ t('hz.f.group_sub') }}</small></span><input v-model="f.group" type="checkbox" data-testid="meetup-f-group" /></label>
+            <div v-if="f.group" class="grp-sub">
+              <label class="ck sw"><span>{{ t('hz.f.group_ask') }}<small>{{ t('hz.f.group_ask_sub') }}</small></span>
+                <input :checked="f.group_ask" type="checkbox" data-testid="meetup-f-group-ask" @change="pickAsk(($event.target as HTMLInputElement).checked)" /></label>
+              <span class="sub">{{ t('hz.f.group_hours') }}</span>
+              <div class="chips"><button v-for="h in MEETUP_GROUP_HOURS" :key="h" type="button" :class="{ on: f.group_hours === h }" :data-hours="h"
+                @click="f.group_hours = h">{{ f.group_hours === h ? t('hz.f.group_hour', { n: h }) : h }}</button></div>
+              <p class="note small">ⓘ {{ t('hz.f.group_note') }}</p>
+            </div></div>
           <div class="fld col"><span>{{ t('hz.f.go') }}</span>
             <input v-model="f.go" maxlength="120" :placeholder="t('hz.f.go_ph')" data-testid="meetup-f-go" />
             <small :class="f.go.trim() && !goCode ? 'bad' : 'muted'">{{ f.go.trim() && !goCode ? t('hz.f.go_bad') : t('hz.f.go_note') }}</small></div>
@@ -356,6 +376,7 @@ const look = computed(() => catLook(f.category || 'other'))
 .ck.sw { justify-content: space-between; }
 .ck.sw > span { display: grid; }
 .ck.sw small { color: var(--muted); font-size: 12px; }
+.grp-sub { display: grid; gap: 8px; border-inline-start: 2px solid #eadbc6; padding-inline-start: 12px; }
 .row { display: flex; gap: 8px; align-items: center; }
 .picked { margin: 0; }
 .stores { display: grid; gap: 4px; max-height: 260px; overflow-y: auto; }

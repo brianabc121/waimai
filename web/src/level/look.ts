@@ -24,6 +24,9 @@ export function needLook() {
   }).catch(() => { asked = false })
 }
 
+// levelsShown: the platform shows levels (its look said so); false until read
+export const levelsShown = () => look.on
+
 export const lvColor = (lv: number) => look.colors[lv - 1] || COLORS[Math.min(Math.max(lv, 1), COLORS.length) - 1]
 
 // lvRing is the ring (头像框) around the round picture of someone whose

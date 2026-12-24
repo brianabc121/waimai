@@ -15,7 +15,7 @@ import { ApiError } from '../../api'
 import '../../chat' // its words: send, sending, a picture
 import { cardKey, cardLink, claimFromCard, lookCards, type CardRef, type CardView } from '../../cards'
 import { loadCustomer, loginRoute } from '../../customer'
-import { t } from '../../i18n'
+import { intlTag, t } from '../../i18n'
 import { useLive } from '../../live'
 import { communityError, joinCommunity, myCommunity } from '../../posts'
 import { checkoutPath, storePath } from '../../site'
@@ -81,6 +81,8 @@ const signedIn = ref(false)
 // a group customers made: what the member is in it
 const own = computed(() => view.value?.group.kind === 'own')
 const ownInfo = computed(() => view.value?.own)
+// one in a meetup's group not signed up: when they are let go, for their line alone (docs/MEETUP_GROUP_DESIGN.md HZ83)
+const preAt = (iso: string) => new Date(iso).toLocaleString(intlTag(), { month: 'short', day: 'numeric', weekday: 'short', hour: '2-digit', minute: '2-digit' })
 const isAdmin = computed(() => own.value && !!ownInfo.value && ownInfo.value.role !== 'member')
 const oops = (e: unknown) => own.value ? ownError(e) : groupError(e)
 
@@ -963,6 +965,7 @@ async function refuse(m: GroupMsg) {
         <button v-if="more" type="button" class="btn link small gc-older" data-testid="gc-older" @click="scroll.older()">{{ t('grp.more') }}</button>
         <div v-else-if="own" class="gm-tip" data-testid="gc-own-tip">{{ view.history_days > 0 ? t('grp.history_note', { n: view.history_days }) : t('ug.history_none') }} · {{ t('ug.own_tip') }}</div>
         <div v-else class="gm-tip">{{ t('grp.history_note', { n: view.history_days }) }}</div>
+        <div v-if="ownInfo?.meetup?.pre_until" class="gm-tip gc-pre-line" data-testid="gc-pre-line">{{ t('ug.mt.pre_line', { until: preAt(ownInfo.meetup.pre_until) }) }}</div>
         <template v-for="(m, i) in list" :key="m.seq">
           <div v-if="i === welcomeAt" class="gc-welcome" data-testid="gc-welcome">
             <small>{{ t('grp.welcome_tip') }}</small><p v-if="view.welcome">{{ view.welcome.text }}</p>
@@ -1182,6 +1185,7 @@ async function refuse(m: GroupMsg) {
 .gc-notice-cards { flex: none; padding: 6px 14px 10px; background: var(--paper); border-bottom: 1px solid var(--line); }
 .gc-list { background: var(--bg); gap: 12px; }
 .gc-older { align-self: center; }
+.gc-pre-line { background: #fdeee8; color: #a0412a; }
 .gc-welcome { align-self: stretch; background: #fffaf0; border: 1px dashed #e6c36a; border-radius: 12px; padding: 8px 12px; display: grid; gap: 6px; }
 .gc-welcome small { color: #9a6700; font-size: 11.5px; } .gc-welcome p { margin: 0; white-space: pre-wrap; }
 .gc-gift { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; background: #fff; border: 1px solid #f0c9bc; border-radius: 10px; padding: 8px 10px; font-size: 13px; }

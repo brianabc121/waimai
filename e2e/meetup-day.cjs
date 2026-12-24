@@ -85,7 +85,7 @@ const m = await api(host, 'POST', '/customer/meetups', { title, category: 'sport
   starts_at: new Date(Date.now() + 30 * 3600e3).toISOString(), place_kind: 'public', place_name: '罗哈斯公园球场',
   at: [MAKATI.latitude + 0.002, MAKATI.longitude], max_people: 8, fee_kind: 'free', notes_ok: true })
 sql(`UPDATE posts SET status = 'published' WHERE meetup_id = ${m.id}`)
-expect((await api(host, 'GET', `/meetups/${m.code}`)).checkin === true, 'check-in is on by default')
+expect((await api(host, 'GET', `/meetups/${m.code}`)).checkin === false, 'check-in is off unless the host turns it on (HZ69)')
 const people = {}
 for (const who of ['小安', '小博', '小晨']) {
   const p = await open()
@@ -113,6 +113,10 @@ step('three sign up from its page; 加到日历 gives Google\'s link and an .ics
 // ---- an hour before: the host's code of the minute, 我到了, the four digits ----
 startsIn(m.id, 30)
 await host.goto(`${BASE}/events/${m.code}/manage`)
+// check-in was left off: the host turns it on from managing it (HZ73)
+await host.click(tid('meetup-ci-on'))
+await host.waitForSelector(tid('meetup-ci-off'), { state: 'detached' })
+expect((await api(host, 'GET', `/meetups/${m.code}`)).checkin === true, 'the host turned check-in on')
 await host.click(tid('meetup-checkin-open'))
 await host.waitForSelector(tid('meetup-checkin-qr'))
 const path = await host.getAttribute(tid('meetup-checkin-qr'), 'data-path')

@@ -45,6 +45,13 @@ func (s *Server) meetupRoutes(api, admin *gin.RouterGroup) {
 	api.POST("/customer/meetups/:id/group", w, s.meetupGroup)
 	api.POST("/customer/meetups/:id/group/keep", w, s.meetupGroupKeep)
 	api.POST("/customer/own-groups/:id/meetup-stay", w, s.meetupGroupStay)
+	// check-in the host's choice, its group before signing up (第四批①)
+	api.PUT("/customer/meetups/:id/checkin-on", w, s.meetupCheckinOn)
+	api.POST("/customer/meetups/:id/group/join", w, s.meetupGroupJoin)
+	api.POST("/customer/meetups/:id/group/ask/withdraw", w, s.meetupGroupWithdraw)
+	api.GET("/customer/meetups/:id/group/asks", s.meetupGroupAsks)
+	api.POST("/customer/meetups/:id/group/asks/:rid/:what", w, s.meetupGroupAskDecide)
+	api.GET("/customer/meetups/:id/group/people", s.meetupGroupPeople)
 	api.PUT("/customer/meetups/:id/again-off", w, s.meetupAgainOff)
 	api.POST("/customer/meetups/:id/series", w, s.meetupSeries)
 
@@ -376,13 +383,69 @@ func (s *Server) setMeetupCountry(c *gin.Context) {
 
 func (s *Server) meetupGroup(c *gin.Context) {
 	cid, id, ok := s.myMeetup(c)
+	var in app.MeetupGroupSet
+	if !ok || !bind(c, &in) {
+		return
+	}
+	reply(c, gin.H{"ok": true}, s.App.SetMeetupGroupWith(c, cid, id, in))
+}
+
+func (s *Server) meetupCheckinOn(c *gin.Context) {
+	cid, id, ok := s.myMeetup(c)
 	var in struct {
 		On bool `json:"on"`
 	}
 	if !ok || !bind(c, &in) {
 		return
 	}
-	reply(c, gin.H{"ok": true}, s.App.SetMeetupGroup(c, cid, id, in.On))
+	reply(c, gin.H{"ok": true}, s.App.SetMeetupCheckin(c, cid, id, in.On))
+}
+
+func (s *Server) meetupGroupJoin(c *gin.Context) {
+	cid, id, ok := s.myMeetup(c)
+	var in app.MeetupGroupIn
+	if !ok || !bind(c, &in) {
+		return
+	}
+	out, err := s.App.JoinMeetupGroup(c, cid, id, in)
+	reply(c, out, err)
+}
+
+func (s *Server) meetupGroupWithdraw(c *gin.Context) {
+	if cid, id, ok := s.myMeetup(c); ok {
+		reply(c, gin.H{"ok": true}, s.App.WithdrawMeetupGroupAsk(c, cid, id))
+	}
+}
+
+func (s *Server) meetupGroupAsks(c *gin.Context) {
+	if cid, id, ok := s.myMeetup(c); ok {
+		list, err := s.App.MeetupGroupAsks(c, cid, id)
+		reply(c, gin.H{"asks": list}, err)
+	}
+}
+
+func (s *Server) meetupGroupAskDecide(c *gin.Context) {
+	cid, id, ok := s.myMeetup(c)
+	if !ok {
+		return
+	}
+	rid, ok := idParam(c, "rid")
+	if !ok {
+		return
+	}
+	what := c.Param("what")
+	if what != "approve" && what != "decline" {
+		fail(c, app.ErrValidation("approve or decline"))
+		return
+	}
+	reply(c, gin.H{"ok": true}, s.App.DecideMeetupGroupAsk(c, cid, id, rid, what == "approve"))
+}
+
+func (s *Server) meetupGroupPeople(c *gin.Context) {
+	if cid, id, ok := s.myMeetup(c); ok {
+		out, err := s.App.MeetupGroupPeopleOf(c, cid, id)
+		reply(c, out, err)
+	}
 }
 
 func (s *Server) meetupGroupKeep(c *gin.Context) {

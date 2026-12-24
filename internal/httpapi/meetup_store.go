@@ -33,6 +33,7 @@ func (s *Server) storeMeetupRoutes(auth *gin.RouterGroup) {
 	auth.GET(b+"/:id/people", s.storeMeetupPeople)
 	auth.POST(b+"/:id/people/:handle/:what", s.storeMeetupDecide)
 	auth.GET(b+"/:id/checkin-code", s.storeMeetupCheckinCode)
+	auth.PUT(b+"/:id/checkin-on", s.storeMeetupCheckinOn)
 	auth.POST(b+"/:id/pass", s.storeMeetupPass)
 	auth.PUT(b+"/:id/shots/:post/fold", s.storeMeetupFoldShot)
 	auth.POST(b+"/:id/report", s.storeReportMeetup)
@@ -119,6 +120,17 @@ func (s *Server) storeCancelMeetup(c *gin.Context) {
 		return
 	}
 	reply(c, gin.H{"ok": true}, s.App.StoreCancelMeetup(c, bid, currentUser(c).ID, id, in.Note))
+}
+
+func (s *Server) storeMeetupCheckinOn(c *gin.Context) {
+	bid, id, ok := s.storeMeetupScope(c)
+	var in struct {
+		On bool `json:"on"`
+	}
+	if !ok || !bind(c, &in) {
+		return
+	}
+	reply(c, gin.H{"ok": true}, s.App.StoreMeetupCheckin(c, bid, currentUser(c).ID, id, in.On))
 }
 
 func (s *Server) storeMeetupGo(c *gin.Context) {

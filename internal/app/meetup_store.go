@@ -394,7 +394,7 @@ func (a *App) StoreCreateMeetup(ctx context.Context, branchID, userID int64, in 
 			code, in.BrandID, branchID, userID, in.Title, in.Intro, in.Lang, in.Category, photos,
 			in.StartsAt, ends, tz, in.PlaceKind, place.name, in.PlaceLine, place.at[0], place.at[1], place.area, place.plazaID, place.country,
 			place.branchID, place.brandID, in.MinPeople, in.MaxPeople, in.PlusMax, in.closes(), in.Approve, questions, in.FeeKind, in.FeeText,
-			in.Audience, listShown, in.Checkin == nil || *in.Checkin, in.ClassID, in.CouponBatch, in.Items, in.GoCode, in.FanGroup).Scan(&out.ID)
+			in.Audience, listShown, in.checkinOn(), in.ClassID, in.CouponBatch, in.Items, in.GoCode, in.FanGroup).Scan(&out.ID)
 		if isUnique(err, "meetups_one_a_class") {
 			return Err(http.StatusConflict, "MEETUP_CLASS_TAKEN", "this session has a meetup already")
 		}
@@ -479,6 +479,11 @@ func (a *App) StoreCheckInPass(ctx context.Context, branchID, userID, id int64, 
 
 func (a *App) StoreMeetupMark(ctx context.Context, branchID, userID, id int64, handle, mark string) error {
 	return a.meetupMark(ctx, asStore(branchID, userID), id, handle, mark)
+}
+
+// StoreMeetupCheckin turns check-in on or off for a store's (HZ69, HZ73).
+func (a *App) StoreMeetupCheckin(ctx context.Context, branchID, userID, id int64, on bool) error {
+	return a.setMeetupCheckin(ctx, asStore(branchID, userID), id, on)
 }
 
 func (a *App) StoreFoldShot(ctx context.Context, branchID, userID, id, postID int64, on bool) error {
@@ -767,13 +772,13 @@ func (a *App) StoreMeetupStats(ctx context.Context, branchID, id int64) (*Meetup
 		WHERE p.meetup_id=$1 AND p.status = 'going'`, id).Scan(&out.Arrived, &out.Coupons, &out.Used); err != nil {
 		return nil, err
 	}
-	// who went: checked in, or all going when it had no check-in
+	// who went: checked in, or all going not marked 没来 when it had no check-in (HZ71)
 	if err := a.DB.QueryRow(ctx, `SELECT b.currency, count(DISTINCT o.customer_id)::int, count(o.id)::int,
 			coalesce(sum(o.total) FILTER (WHERE o.currency = b.currency), 0)::bigint
 		FROM branches b LEFT JOIN orders o ON o.branch_id = b.id AND o.brand_id = $3 AND o.completed_at IS NOT NULL
 			AND o.created_at >= $4 AND o.created_at < $5 AND o.class_session_id IS DISTINCT FROM nullif($6, 0)
 			AND o.customer_id IN (SELECT x.customer_id FROM meetup_people x WHERE x.meetup_id = $2 AND x.status = 'going'
-				AND (x.arrived_at IS NOT NULL OR NOT $7))
+				AND (x.arrived_at IS NOT NULL OR NOT $7 AND (x.noshow_at IS NULL OR x.noshow_state = 'lifted')))
 		WHERE b.id = $1 GROUP BY b.currency`, branchID, id, m.BrandID, m.StartsAt, m.EndsAt.AddDate(0, 0, meetupOrderDays), m.ClassID,
 		m.Checkin && out.Arrived > 0).Scan(&out.Currency, &out.Buyers, &out.Orders, &out.Amount); err != nil {
 		return nil, err

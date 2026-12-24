@@ -313,7 +313,8 @@ func (a *App) meetupInOf(ctx context.Context, id int64) (*MeetupIn, error) {
 		Minutes: int(m.EndsAt.Sub(m.StartsAt).Minutes()), CloseMinutes: int(m.StartsAt.Sub(m.ClosesAt).Minutes()),
 		PlaceKind: m.PlaceKind, PlaceName: m.PlaceName, PlaceLine: m.PlaceLine, StoreBrand: m.AtBrandID,
 		MinPeople: m.MinPeople, MaxPeople: m.MaxPeople, PlusMax: m.PlusMax, Approve: m.Approve, Questions: m.Questions,
-		FeeKind: m.FeeKind, FeeText: m.FeeText, Audience: m.Audience, ListShown: &m.ListShown, Checkin: &m.Checkin, Group: &m.GroupOn}
+		FeeKind: m.FeeKind, FeeText: m.FeeText, Audience: m.Audience, ListShown: &m.ListShown, Checkin: &m.Checkin, Group: &m.GroupOn,
+		GroupAsk: &m.GroupAsk, GroupHours: m.GroupHours}
 	if m.PlaceKind != "store" {
 		in.At = &LatLng{m.Lat, m.Lng}
 	}
@@ -340,11 +341,53 @@ func (a *App) meetupInOf(ctx context.Context, id int64) (*MeetupIn, error) {
 // "又办了" off switch, for the one looking.
 func (a *App) meetupPageMore(ctx context.Context, m *meetupRow, s *meetupSeen, viewer int64, out *MeetupPage) error {
 	out.GroupOn = m.GroupOn
-	if m.GroupOn && viewer != 0 {
-		err := a.DB.QueryRow(ctx, `SELECT g.id FROM chat_groups g JOIN chat_group_members x ON x.group_id = g.id AND x.customer_id=$2 AND x.left_at IS NULL
-			WHERE g.meetup_id=$1 AND g.status='active' AND g.meetup_state IN ('live', 'keep')`, m.ID, viewer).Scan(&out.GroupID)
+	if m.GroupOn || s.host {
+		out.GroupAsk, out.GroupHours = m.GroupAsk, m.GroupHours
+	}
+	if m.GroupOn {
+		var gid int64
+		var pre int
+		err := a.DB.QueryRow(ctx, `SELECT g.id, g.members, (SELECT count(*) FROM chat_group_members x WHERE x.group_id = g.id AND x.left_at IS NULL
+				AND x.meetup_until IS NOT NULL)
+			FROM chat_groups g WHERE g.meetup_id=$1 AND g.status='active' AND g.meetup_state IN ('live', 'keep')`, m.ID).Scan(&gid, &out.GroupMembers, &pre)
 		if err != nil && !isNoRows(err) {
 			return err
+		}
+		out.GroupPre, out.GroupFull = pre, pre >= max(m.MaxPeople, meetupPreMin)
+		if gid != 0 && viewer != 0 {
+			mb, err := loadMember(ctx, a.DB, gid, viewer)
+			if err != nil {
+				return err
+			}
+			switch {
+			case mb.in():
+				out.GroupID, out.MyGroup = gid, "in"
+				if mb.MeetupUntil != nil {
+					out.MyGroup, out.GroupUntil = "pre", mb.MeetupUntil
+				}
+			case mb != nil && (mb.LeftHow == "meetup_pre" || mb.LeftHow == "removed" || mb.LeftHow == "banned"):
+				out.MyGroup = "out"
+			}
+			if out.MyGroup == "" {
+				var asked bool
+				if err := a.DB.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM group_join_requests WHERE group_id=$1 AND customer_id=$2 AND status='pending')`,
+					gid, viewer).Scan(&asked); err != nil {
+					return err
+				}
+				if asked {
+					out.MyGroup = "asked"
+				}
+			}
+			if s.host {
+				rules, err := a.ownRules(ctx)
+				if err != nil {
+					return err
+				}
+				if err := a.DB.QueryRow(ctx, `SELECT count(*) FROM group_join_requests WHERE group_id=$1 AND status='pending'
+					AND created_at > now() - make_interval(hours => $2)`, gid, rules.RequestHours).Scan(&out.GroupAsks); err != nil {
+					return err
+				}
+			}
 		}
 	}
 	if m.SeriesID != 0 {

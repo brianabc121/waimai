@@ -29,10 +29,14 @@ export interface MeetupRules {
   max_open: number; per_day: number; newbie_days: number; newbie_open: number; newbie_people: number; max_people: number; store_max_people: number
   age_min: number; joins_hour: number; same_day: number; removed_max: number; block_days: number; block_words: string[]; held_words: string[]
   noshow_max: number; noshow_days: number; ask_days: number
+  // the group before signing up (docs/MEETUP_GROUP_DESIGN.md HZ83, HZ87): how many groups one is in not signed up
+  // (a new account), minutes before their time they are told, the hours a host's group gives by default
+  pre_groups: number; pre_groups_new: number; pre_warn_mins: number; group_hours: number
 }
 export type MeetupRuleNumber = Exclude<keyof MeetupRules, 'block_words' | 'held_words'>
 export const MEETUP_RULE_KEYS: MeetupRuleNumber[] = ['max_open', 'per_day', 'newbie_days', 'newbie_open', 'newbie_people', 'max_people', 'store_max_people',
-  'age_min', 'joins_hour', 'same_day', 'removed_max', 'block_days', 'noshow_max', 'noshow_days', 'ask_days']
+  'age_min', 'joins_hour', 'same_day', 'removed_max', 'block_days', 'noshow_max', 'noshow_days', 'ask_days',
+  'pre_groups', 'pre_groups_new', 'pre_warn_mins', 'group_hours']
 export type MeetupMode = 'open' | 'stores' | 'off'
 export const MEETUP_MODES: MeetupMode[] = ['open', 'stores', 'off']
 export interface MeetupCountry { country: string; mode: MeetupMode }
@@ -110,6 +114,10 @@ extend({
   'ad.hz.r.noshow_max': ['近期被标“没来”几次以后，报名要发起人同意', 'No-shows before sign-ups need the host\'s yes'],
   'ad.hz.r.noshow_days': ['“没来”算最近几天的', 'Days the no-shows are counted over'],
   'ad.hz.r.ask_days': ['之后几天报名要发起人同意', 'Days sign-ups then need the host\'s yes'],
+  'ad.hz.r.pre_groups': ['每人同时最多在几个活动群里“还没报名”', 'Event groups one may be in at once without signing up'],
+  'ad.hz.r.pre_groups_new': ['新号同时最多在几个活动群里“还没报名”', 'The same for a new account'],
+  'ad.hz.r.pre_warn_mins': ['到点前几分钟提醒还没报名的人', 'Minutes before their time those not signed up are told'],
+  'ad.hz.r.group_hours': ['活动群默认几小时内没报名就移出（2/6/12/24/48/72）', 'Default hours in an event group before signing up (2/6/12/24/48/72)'],
   // 没来 said why (HZ35)
   'ad.hz.t.noshows': ['没来申诉', 'No-show appeals'],
   'ad.hz.ns.intro': ['发起人在活动结束后把没签到的人标成“没来”，被标的人 7 天内可以说明。撤销以后这次不算；保留就照算。',
