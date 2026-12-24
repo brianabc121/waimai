@@ -1,8 +1,9 @@
 # 活动召集 v0.2：签到改成可选、活动群“先进群聊聊” · 设计方案
 
-> **状态（2026-12-24）：方案，等 brian 定**（第 10 节 Q19–Q26）· 改的是 [MEETUP_DESIGN.md](MEETUP_DESIGN.md) 的签到（HZ34–HZ37）、签到送券（HZ47）和活动群（HZ40–HZ43），新规则 HZ69–HZ91 · 只有文档和效果图，不改代码 · 全部文档见[总目录](README.md)。
+> **状态（2026-12-24）：部分落实**，brian 2026-12-24 选第 10 节 Q19–Q26 全部按推荐，排在活动召集第三批下之后分两个 PR：第四批①（签到可选、顾客活动的“先进群”）PR #702 已落实；第四批②（商家活动的活动群，HZ89）还没做。和方案不一样的地方见第 12 节 · 改的是 [MEETUP_DESIGN.md](MEETUP_DESIGN.md) 的签到（HZ34–HZ37）、签到送券（HZ47）和活动群（HZ40–HZ43），新规则 HZ69–HZ91 · 全部文档见[总目录](README.md)。
 
 - v0.1（2026-12-24）：现状、业内做法、规则 HZ69–HZ91、7 张效果图、8 个问题。
+- 第四批①（2026-12-24）：签到可选和顾客活动的“先进群”落实，加第 12 节落实记录。
 
 brian 2026-12-24 的原话：“活动模块的这个签到的功能，给我改为 可选项，默认不开启。因为这个功能不是所有发起活动的人都需要的。接着再给我为每个活动新增一个，临时群组的功能（由活动发起人设置是否创建，非必需的），有意愿参加活动的人，可以先加入到群组里进行提前沟通（活动发起人可以设置加入群组时是否需要申请）。加入群组后如果在活动发起人规定的时间内（如24小时内）没有选择参加活动的话，则会被自动移除这个群组。给我根据以上需求，先写一份设计方案和效果图。”
 
@@ -260,3 +261,16 @@ brian 2026-12-24 的原话：“活动模块的这个签到的功能，给我改
 - WhatsApp：[Approve new participants](https://beebom.com/how-approve-new-participants-whatsapp-groups/)
 - 微信：[Add friends into a group chat（微信帮助）](https://cs.help.wechat.com/hc/en-us/articles/11917722718351-Add-friends-into-a-group-chat)
 - 我们自己的：[MEETUP_DESIGN.md](MEETUP_DESIGN.md) 第 8.1、8.4、9.2、20.3、20.4 节；[USER_GROUP_DESIGN.md](USER_GROUP_DESIGN.md) ZQ10、ZQ12、ZQ13、第 21 节；[USER_LEVEL_DESIGN.md](USER_LEVEL_DESIGN.md) DJ7–DJ9、DJ41、第 22.6 节
+
+## 12. 落实记录
+
+### 12.1 第四批①：签到可选、顾客活动的“先进群”（PR #702）
+
+- **表**（迁移 00385）：照第 7.1 节，`meetups.checkin` 默认 `false`，`meetups.group_ask`、`group_hours`，`chat_group_members.meetup_until`、`meetup_warned`，`source` 和 `left_how` 多 `meetup_pre`。商家那边的 `chat_groups_meetup` 约束留到第四批②。平台数字叫 `pre_groups`、`pre_groups_new`、`pre_warn_mins`、`group_hours`（方案写的 `group_hours_default`），在“社区 → 活动 → 规则数字”。
+- **签到**（HZ69–HZ75）：发起页（顾客第三步、商家表单）“当天签到”默认不勾；管理页“当天签到 · 没开 [打开]”，没人签到、没挂券时能“关掉签到”（`PUT …/checkin-on`，顾客和商家各一个；已有人签到回 `MEETUP_CHECKIN_TAKEN`，挂了券回 `MEETUP_COUPON_CHECKIN`，结束 24 小时后回 `MEETUP_CHECKIN_SHUT`）。商家表单勾了签到送券，签到跟着勾上、灰掉。没开签到也能标“没来”，“去了的人”= 报名的人减掉标了没来的。**签到关着时活动页不给自己的 4 位签到码**（码只用来签到）。用户等级 DJ9 只数开了签到的活动（加了 `AND m.checkin`）。
+- **先进群**（HZ76–HZ88）：`JoinMeetupGroup` 直接进或进申请（自建群的 `group_join_requests`），同意时从那一刻起计时；移出、截止一起移出、到点前 2 小时提醒都在活动的钟（`meetupPreClock`，跟着 `meetup_clock` 每几秒跑一次）。HZ88 的防刷照写：1 小时内先进或申请满 10 个、30 天内被 3 个以上发起人移出的，一律要同意。
+- **有人申请进群告诉发起人**（HZ91 的 `group_ask`）：用自建群原有的“进群申请”提醒（群上红点 + 每小时最多一条通知），没另加 `meetup.group_ask`；`group_in`、`group_no`、`group_soon`、`group_out` 照方案加了。
+- **HZ83 那条只有他看得到的灰字**：做成群聊页给本人显示的一行（`gc-pre-line`，按他的 `meetup_until` 算），不存成群消息；群顶上另有倒计时条和“报名”按钮。
+- **我改的一处**：没登录的人点“先进群聊聊”，登录回来直接打开进群弹层（`?group=1`），不是报名弹层。
+- 群资料里活动那一块多 `pre_until`（只给本人）、`pre`、`signed`、`asks`（只给群主）、`private`（方案写的 `until`、`pre_count`）。
+- **测试**：`internal/app/meetup_group_test.go`（先进群、上限、申请和同意拒绝、计时和截止移出、提醒一次、移出后不能再先进、取消）、`meetup_after_test.go` 的 `TestMeetupCheckinChoice`、`levels_meetups_test.go` 的 `TestLevelMeetupWithoutCheckin`、`internal/httpapi/meetups_test.go` 的 `TestMeetupPreGroupOverHTTP`；e2e `e2e/meetup-group.cjs`（第 1 组）。商家开活动群、在客户消息里说话的 e2e 留到第四批②。`e2e/meetup-day.cjs` 改成在管理页先打开签到，`e2e/meetup-again.cjs` 改成看“活动群 · N 人在聊”那一块（原来那句“报名的人会自动进活动群”只在群还没人时出现）。
