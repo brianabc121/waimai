@@ -21125,5 +21125,6 @@
  "msg.meetup.group_soon":"あと {hours} 時間です。申し込むとイベントグループに残れます：{title}",
  "msg.meetup.group_soon.body":"時間までに申し込まないと自動で退出になります",
  "msg.meetup.group_out":"{hours} 時間以内に申し込まなかったため、イベントグループから退出しました：{title}",
- "msg.meetup.group_out.body":"申し込むと自動でグループに戻ります"
+ "msg.meetup.group_out.body":"申し込むと自動でグループに戻ります",
+ "hz.sm.f.checkin_coupon":"クーポンはチェックインで配るため、チェックインもオンになります"
 }

@@ -60,7 +60,13 @@ async function load() {
     else error.value = meetupError(e)
   }
 }
-onMounted(async () => { await loadCustomer(); await load(); if (route.query.join === '1' && canJoin.value && customer.verified) openJoin() })
+onMounted(async () => {
+  await loadCustomer(); await load()
+  if (!customer.verified || !canJoin.value) return
+  // back from signing in: the sheet one was opening (?join=1 signing up, ?group=1 its group first)
+  if (route.query.join === '1') openJoin()
+  else if (route.query.group === '1' && preShown.value && !m.value?.my_group && !m.value?.group_full) openGroup()
+})
 watch(() => props.code, () => { m.value = null; gone.value = ''; void load() })
 
 const look = computed(() => m.value ? catLook(m.value.category) : { bg: '', icon: '' })
@@ -113,7 +119,7 @@ const signedIn = computed(() => (m.value?.group_members ?? 0) - (m.value?.group_
 const until = computed(() => m.value ? preUntilOf(m.value) : { at: '', close: false })
 const clock = (iso: string) => m.value ? whenText({ starts_at: iso, tz: m.value.tz }) : ''
 function openGroup() {
-  if (!customer.verified) { void signIn(); return }
+  if (!customer.verified) { void router.push(loginRoute(route.path + '?group=1')); return }
   gNote.value = ''; gError.value = ''; gGating.value = false; grouping.value = true
 }
 async function joinGroup() {

@@ -89,6 +89,7 @@ extend({
   'hz.sm.f.fans': ['报名成功页给“进店铺粉丝群”', 'Offer the store\'s fans\' group once signed up'],
   'hz.sm.f.fans_none': ['本品牌还没有粉丝群', 'The brand has no fans\' group'],
   'hz.sm.f.checkin': ['当天签到', 'Check in on the day'], 'hz.sm.f.checkin_sub': ['店里出示签到码，顾客扫一下', 'Show a code at the store for those coming to scan'],
+  'hz.sm.f.checkin_coupon': ['送券要签到，签到跟着打开', 'The coupon is given at check-in, so check-in is on'],
   'hz.sm.f.intro': ['介绍', 'About'], 'hz.sm.f.intro_ph': ['做什么、适合谁、要带什么', 'What happens, who it suits, what to bring'],
   'hz.sm.f.publish': ['发出活动', 'Publish'], 'hz.sm.f.save': ['保存', 'Save'], 'hz.sm.f.cancel': ['取消', 'Cancel'],
   'hz.sm.f.promo_ask': ['这看起来是优惠。“满减”“第二杯半价”请到“优惠活动”里发。还要发成活动吗？', 'This looks like an offer: those go in Offers. Publish it as an event anyway?'],

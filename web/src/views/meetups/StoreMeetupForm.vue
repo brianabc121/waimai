@@ -50,7 +50,7 @@ const f = reactive({
   max: 20, min_on: false, min: 3, plus_max: 1, close_minutes: 120,
   fee_kind: 'free' as MeetupIn['fee_kind'], fee_text: '', class_id: 0,
   coupon_on: false, coupon_batch: 0, items: [] as number[], go_code: '', fan_group: false,
-  audience: 'public' as MeetupIn['audience'], groups: [] as number[], to_feed: true, words: '', checkin: true,
+  audience: 'public' as MeetupIn['audience'], groups: [] as number[], to_feed: true, words: '', checkin: false,
 })
 let key = newKey()
 
@@ -144,7 +144,7 @@ function body(anyway: boolean): MeetupIn {
     plus_max: isClass.value ? 0 : f.plus_max, close_minutes: f.close_minutes, approve: false, questions: [],
     fee_kind: f.fee_kind, fee_text: f.fee_kind === 'free' || isClass.value ? '' : f.fee_text.trim(),
     audience: f.audience, groups: f.audience === 'groups' ? f.groups : [], list_shown: true,
-    to_feed: f.audience === 'public' && f.to_feed, words: f.words.trim(), lang: locale.value, notes_ok: true, anyway, checkin: f.checkin,
+    to_feed: f.audience === 'public' && f.to_feed, words: f.words.trim(), lang: locale.value, notes_ok: true, anyway, checkin: f.checkin || f.coupon_on,
     brand_id: f.brand, class_id: isClass.value ? f.class_id : 0, coupon_batch: f.coupon_on ? f.coupon_batch : 0, items: f.items,
     fan_group: f.fan_group, go_code: f.go_code,
   }
@@ -295,7 +295,8 @@ const couponLine = (b: MeetupPickBatch) => `${b.name} · ${couponText(b)} · ${t
             <input v-if="f.audience === 'public' && f.to_feed" v-model="f.words" maxlength="300" :placeholder="t('hz.sm.f.words')" data-testid="smf-words" />
             <label class="ck"><input v-model="f.fan_group" type="checkbox" :disabled="!picks?.fans && !f.fan_group" data-testid="smf-fans" />{{ t('hz.sm.f.fans') }}
               <small v-if="picks && !picks.fans" class="muted">{{ t('hz.sm.f.fans_none') }}</small></label>
-            <label v-if="!isClass" class="ck"><input v-model="f.checkin" type="checkbox" data-testid="smf-checkin" />{{ t('hz.sm.f.checkin') }} <small class="muted">{{ t('hz.sm.f.checkin_sub') }}</small></label></div></div>
+            <label v-if="!isClass" class="ck"><input :checked="f.checkin || f.coupon_on" type="checkbox" :disabled="f.coupon_on" data-testid="smf-checkin" @change="f.checkin = ($event.target as HTMLInputElement).checked" />{{ t('hz.sm.f.checkin') }}
+              <small class="muted">{{ t(f.coupon_on ? 'hz.sm.f.checkin_coupon' : 'hz.sm.f.checkin_sub') }}</small></label></div></div>
 
         <label class="row"><span class="k">{{ t('hz.sm.f.intro') }}</span>
           <textarea v-model="f.intro" rows="4" maxlength="1000" :placeholder="t('hz.sm.f.intro_ph')" data-testid="smf-intro"></textarea></label>

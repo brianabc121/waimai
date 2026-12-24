@@ -21125,5 +21125,6 @@
  "msg.meetup.group_soon":"باقٍ {hours} ساعة: سجّل لتبقى في مجموعة الفعالية: {title}",
  "msg.meetup.group_soon.body":"إن لم تسجّل في الوقت تُخرج تلقائيًا",
  "msg.meetup.group_out":"لم تسجّل خلال {hours} ساعة، فأُخرجت من مجموعة الفعالية: {title}",
- "msg.meetup.group_out.body":"سجّل وستعود إلى المجموعة تلقائيًا"
+ "msg.meetup.group_out.body":"سجّل وستعود إلى المجموعة تلقائيًا",
+ "hz.sm.f.checkin_coupon":"القسيمة تُمنح عند تسجيل الحضور، لذا يبقى تسجيل الحضور مفعّلًا"
 }

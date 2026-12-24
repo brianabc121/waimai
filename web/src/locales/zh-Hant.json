@@ -21126,5 +21126,6 @@
 "msg.meetup.group_soon":"還有 {hours} 小時，報名後留在活動群：{title}",
 "msg.meetup.group_soon.body":"到點沒報名會自動移出",
 "msg.meetup.group_out":"你在 {hours} 小時內沒報名，已移出活動群：{title}",
-"msg.meetup.group_out.body":"報名後會自動回到群裡"
+"msg.meetup.group_out.body":"報名後會自動回到群裡",
+"hz.sm.f.checkin_coupon":"送券要簽到，簽到跟著打開"
 }

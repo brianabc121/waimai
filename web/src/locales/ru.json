@@ -21125,5 +21125,6 @@
  "msg.meetup.group_soon":"Осталось {hours} ч: запишитесь, чтобы остаться в группе события: {title}",
  "msg.meetup.group_soon.body":"Не запишетесь вовремя — вас удалят",
  "msg.meetup.group_out":"Вы не записались за {hours} ч и удалены из группы события: {title}",
- "msg.meetup.group_out.body":"Запишитесь, и вы вернётесь в группу"
+ "msg.meetup.group_out.body":"Запишитесь, и вы вернётесь в группу",
+ "hz.sm.f.checkin_coupon":"Купон выдаётся при отметке, поэтому отметка включена"
 }

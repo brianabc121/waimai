@@ -100,7 +100,8 @@ const people = {}
 for (const who of ['小安', '小博']) {
   const p = await open()
   await p.goto(`${BASE}/events/${m.code}`)
-  await p.waitForSelector(tid('meetup-group-note'))
+  // its group is there to join first (MEETUP_GROUP_DESIGN HZ78); signing up puts one in it
+  await p.waitForSelector(`${tid('meetup-pre')}[data-state=open]`)
   await p.click(tid('meetup-join'))
   await signIn(p)
   await p.waitForSelector(tid('meetup-join-sheet'))
