@@ -1,0 +1,351 @@
+<script setup lang="ts">
+// A meetup's page, /events/<code> (docs/MEETUP_DESIGN.md §6, HZ15–HZ23,
+// HZ60, 效果图 02): the plaza's cards, the cards in posts and chats, links
+// and QR codes all come here. Anyone may look; signing up and "感兴趣" want
+// one signed in. When, on its place's clock; where and how far (a private
+// place's address only for those let in); the cost, said only, with "平台
+// 不经手钱"; how far it got; who goes; its host and what the system kept of
+// them; its talk, which is its post's comments. At the bottom what the one
+// looking can do: sign up, ask to join or wait, interested; going: leave;
+// its host: manage and edit.
+import { computed, onMounted, reactive, ref, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
+import { ApiError } from '../../api'
+import { customer, loadCustomer, loginRoute } from '../../customer'
+import { t } from '../../i18n'
+import { mall } from '../../mall'
+import {
+  answerMove, catLook, catName, closesText, countText, feeText, joinMeetup, leaveMeetup, meetupError, meetupHidden, meetupInterest, meetupPage,
+  phaseText, progressText, soonText, spanText, whenText, type MeetupPage,
+} from '../../meetups'
+import { avatarOf, type PostFace } from '../../posts'
+import { storePath } from '../../site'
+import PlazaPage from '../plaza/PlazaPage.vue'
+import MeetupGate from './MeetupGate.vue'
+import MeetupShare from './MeetupShare.vue'
+
+const props = defineProps<{ code: string }>()
+const route = useRoute(), router = useRouter()
+const m = ref<MeetupPage | null>(null)
+const error = ref(''), gone = ref(''), busy = ref(false), note = ref('')
+const sharing = ref(false), joining = ref(false), gating = ref(false)
+const j = reactive({ plus: 0, answers: [] as string[], hidden: false, promise: false, error: '' })
+
+async function load() {
+  error.value = ''
+  try {
+    const l = mall.loc
+    m.value = await meetupPage(props.code, l?.lat ?? undefined, l?.lng ?? undefined)
+    document.title = m.value.title
+  } catch (e) {
+    if (e instanceof ApiError && (e.status === 404 || e.code === 'MEETUP_GROUPS_ONLY')) gone.value = meetupError(e)
+    else error.value = meetupError(e)
+  }
+}
+onMounted(async () => { await loadCustomer(); await load(); if (route.query.join === '1' && canJoin.value && customer.verified) openJoin() })
+watch(() => props.code, () => { m.value = null; gone.value = ''; void load() })
+
+const look = computed(() => m.value ? catLook(m.value.category) : { bg: '', icon: '' })
+const mine = computed(() => m.value?.mine ?? '')
+const host = computed(() => mine.value === 'host')
+const inIt = computed(() => ['going', 'pending', 'wait'].includes(mine.value))
+const over = computed(() => !!m.value && ['done', 'cancelled', 'removed'].includes(m.value.phase))
+const canJoin = computed(() => !!m.value && (m.value.phase === 'signing' || m.value.phase === 'full') && !host.value && !inIt.value &&
+  !['declined', 'removed'].includes(mine.value))
+const joinWord = computed(() => !m.value ? '' : m.value.phase === 'full' ? t('hz.wait_join') : m.value.approve ? t('hz.ask_join') : t('hz.join'))
+const bar = computed(() => {
+  const x = m.value
+  if (!x) return 0
+  return Math.min(100, Math.round(x.going / x.max_people * 100))
+})
+const minMark = computed(() => m.value?.min_people ? Math.round(m.value.min_people / m.value.max_people * 100) : 0)
+const navLink = computed(() => {
+  const x = m.value
+  if (!x || (x.place_kind === 'private' && !x.place_line)) return ''
+  return `https://www.google.com/maps/dir/?api=1&destination=${x.at[0]},${x.at[1]}`
+})
+const why = computed(() => {
+  const x = m.value
+  if (!x?.end_why) return ''
+  return x.end_why === 'host' ? t('hz.why.host', { note: x.end_note ?? '' }) : t('hz.why.' + x.end_why)
+})
+const asked = computed(() => mine.value === 'going' && !!m.value && m.value.moves > 0 && m.value.moved_ok == null && !over.value)
+const faceName = (f: PostFace) => f.name
+const initial = (f: PostFace) => [...f.name][0] ?? ''
+const faceTo = (f: PostFace) => f.kind === 'brand' ? (f.slug ? storePath(f.slug) : '') : f.handle ? `/u/${f.handle}` : ''
+const comments = computed(() => (m.value?.post?.comments ?? []).slice(0, 3))
+
+function say(s: string) { note.value = s; window.setTimeout(() => { if (note.value === s) note.value = '' }, 2600) }
+async function signIn() { await router.push(loginRoute(route.path + '?join=1')) }
+function openJoin() {
+  const x = m.value
+  if (!x) return
+  if (!customer.verified) { void signIn(); return }
+  Object.assign(j, { plus: 0, answers: x.questions.map(() => ''), hidden: false, promise: false, error: '' })
+  joining.value = true
+}
+const ready = computed(() => j.promise && (m.value?.questions ?? []).every((_, i) => (j.answers[i] ?? '').trim()))
+async function join() {
+  const x = m.value
+  if (!x || !ready.value || busy.value) return
+  busy.value = true; j.error = ''
+  try {
+    const r = await joinMeetup(x.id, { code: props.code.toUpperCase(), plus: j.plus, answers: j.answers.map(a => a.trim()), hidden: j.hidden })
+    joining.value = false
+    say(t('hz.j.done.' + r.status))
+    await load()
+  } catch (e) {
+    if (e instanceof ApiError && e.code === 'COMMUNITY_GATE') gating.value = true
+    else j.error = meetupError(e)
+  }
+  busy.value = false
+}
+async function act(f: () => Promise<unknown>) {
+  if (busy.value) return
+  busy.value = true
+  try { await f(); await load() } catch (e) { say(meetupError(e)) }
+  busy.value = false
+}
+async function interest() {
+  if (!customer.verified) { void signIn(); return }
+  const x = m.value
+  if (x) await act(() => meetupInterest(x.id, mine.value !== 'interested', props.code.toUpperCase()))
+}
+function leave() {
+  const x = m.value
+  if (!x) return
+  const late = Date.parse(x.closes_at) <= Date.now() || Date.parse(x.starts_at) - Date.now() <= 2 * 3600e3
+  if (!confirm(t(late && !asked.value ? 'hz.leave_late' : 'hz.leave_ok'))) return
+  void act(() => leaveMeetup(x.id))
+}
+const move = (stay: boolean) => { const x = m.value; if (x) void act(() => answerMove(x.id, stay)) }
+const hideMe = (on: boolean) => { const x = m.value; if (x) void act(() => meetupHidden(x.id, on)) }
+</script>
+
+<template>
+  <PlazaPage channel="events" :title="m?.title ?? t('hz.page')" back="/events">
+    <template v-if="m && !gone" #right>
+      <button type="button" class="ic" :aria-label="t('hz.share')" data-testid="meetup-share-open" @click="sharing = true">
+        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><circle cx="18" cy="5.5" r="2.5" /><circle cx="6" cy="12" r="2.5" /><circle cx="18" cy="18.5" r="2.5" /><path d="m8.2 10.8 7.6-4.1M8.2 13.2l7.6 4.1" /></svg></button>
+    </template>
+    <div v-if="gone" class="card empty" data-testid="meetup-gone">{{ gone }}<br /><router-link to="/events" class="linkish">{{ t('hz.title') }} ›</router-link></div>
+    <div v-else-if="error" class="banner bad">{{ error }}</div>
+    <div v-else-if="!m" class="muted">{{ t('loading') }}</div>
+    <div v-else class="mp" data-testid="meetup-page" :data-code="m.code" :data-phase="m.phase" :data-mine="m.mine || null">
+      <div class="hero" :style="m.cover ? {} : { background: look.bg }">
+        <img v-if="m.cover" :src="m.cover" alt="" /><i v-else aria-hidden="true">{{ look.icon }}</i>
+      </div>
+
+      <section class="card head">
+        <div class="tags"><span class="tg">{{ catName(m.category) }}</span>
+          <span v-if="phaseText(m)" class="tg st" data-testid="meetup-phase">{{ phaseText(m) }}</span>
+          <span v-else-if="progressText(m)" class="tg pg" :class="{ on: m.on }" data-testid="meetup-progress">{{ progressText(m) }}</span>
+          <span v-if="m.host_kind === 'brand'" class="tg store">{{ t('hz.store_mark') }}</span></div>
+        <h1 data-testid="meetup-title">{{ m.title }}</h1>
+        <div class="row"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="4" y="5.5" width="16" height="14.5" rx="2" /><path d="M4 10h16M8.5 3.5v4M15.5 3.5v4" /></svg>
+          <span><b data-testid="meetup-when">{{ spanText(m) }}</b><small>{{ over ? '' : soonText(m) + ' · ' + closesText(m) }}</small></span></div>
+        <div class="row"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M12 21.5s7-6.2 7-11.5a7 7 0 1 0-14 0c0 5.3 7 11.5 7 11.5z" /><circle cx="12" cy="10" r="2.6" /></svg>
+          <span><b>{{ m.place_kind === 'private' ? t('hz.private') : m.place_name }}</b>
+            <small>{{ [m.area, m.distance_km != null ? t('hz.km', { n: m.distance_km.toFixed(1) }) : ''].filter(Boolean).join(' · ') }}</small>
+            <small v-if="m.place_kind === 'private'" data-testid="meetup-address">{{ m.place_line ? t('hz.address') + '：' + m.place_line : t('hz.address_later') }}</small>
+            <router-link v-if="m.store" :to="storePath(m.store.slug)" class="linkish small">{{ t('hz.store_page') }} ›</router-link></span>
+          <a v-if="navLink" :href="navLink" target="_blank" rel="noopener" class="side">{{ t('hz.navigate') }}</a></div>
+        <div class="row"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="8.5" /><path d="M9.5 9.5h4a1.8 1.8 0 0 1 0 3.6h-3a1.8 1.8 0 0 0 0 3.6h4M12 7.5v1.8M12 16.7v1.8" /></svg>
+          <span><b data-testid="meetup-fee">{{ feeText(m) }}</b><small>{{ t('hz.no_money') }}</small></span></div>
+        <div class="bar"><span :style="{ width: bar + '%' }" /><i v-if="minMark" :style="{ insetInlineStart: minMark + '%' }" /></div>
+        <div class="cnt"><span data-testid="meetup-count">{{ countText(m) }}<template v-if="m.min_people"> · {{ t('hz.at_least', { n: m.min_people }) }}</template></span>
+          <span v-if="m.waiting" class="muted">{{ t('hz.pg.full', { n: m.waiting }) }}</span></div>
+        <div class="faces"><span v-for="f in m.faces" :key="f.handle ?? f.name" class="av" :style="f.color && !avatarOf(f) ? { background: f.color } : {}">
+          <img v-if="avatarOf(f)" :src="avatarOf(f)" alt="" /><template v-else>{{ initial(f) }}</template></span>
+          <small>{{ t('hz.going_n', { n: m.going }) }} · {{ t('hz.interested_n', { n: m.interested }) }}</small></div>
+      </section>
+
+      <!-- where the one looking stands -->
+      <section v-if="m.phase === 'cancelled' || m.phase === 'removed'" class="card state bad" data-testid="meetup-ended"><b>{{ t('hz.cancelled') }}</b><small v-if="why">{{ why }}</small></section>
+      <section v-else-if="m.phase === 'done'" class="card state" data-testid="meetup-ended"><b>{{ t('hz.ended') }}</b></section>
+      <section v-else-if="host" class="card state" data-testid="meetup-host-note"><b>{{ t('hz.you_host') }}</b>
+        <small v-if="m.phase === 'review'">{{ t('hz.you_review') }}</small></section>
+      <section v-else-if="inIt" class="card state ok" data-testid="meetup-mine">
+        <b>{{ mine === 'going' ? (m.plus ? t('hz.you_going_plus', { n: m.plus }) : t('hz.you_going')) : t('hz.you_' + mine) }}</b>
+        <small v-if="m.place_kind === 'private' && m.place_line">{{ t('hz.address') }}：{{ m.place_line }}</small>
+        <div v-if="asked" class="moved" data-testid="meetup-moved"><span>{{ t('hz.moved', { when: whenText(m) }) }}</span>
+          <button type="button" class="btn small primary" :disabled="busy" data-testid="meetup-stay" @click="move(true)">{{ t('hz.still_go') }}</button>
+          <button type="button" class="btn small" :disabled="busy" data-testid="meetup-go-away" @click="move(false)">{{ t('hz.not_go') }}</button></div>
+        <div v-if="mine === 'going'" class="next">
+          <h4>{{ t('hz.next') }}</h4>
+          <ol>
+            <li v-if="!m.on"><span>{{ t('hz.next.close') }}<small v-if="m.min_people">{{ t('hz.next.close_sub', { n: m.min_people }) }}</small></span><time>{{ whenText({ starts_at: m.closes_at, tz: m.tz }) }}</time></li>
+            <li><span>{{ t('hz.next.eve') }}</span></li>
+            <li><span>{{ t('hz.next.soon') }}</span><time>{{ whenText({ starts_at: new Date(Date.parse(m.starts_at) - 2 * 3600e3).toISOString(), tz: m.tz }) }}</time></li>
+          </ol>
+          <label class="ck"><input type="checkbox" :checked="m.hidden" :disabled="busy" data-testid="meetup-hide-me" @change="hideMe(($event.target as HTMLInputElement).checked)" />{{ t('hz.hide_me') }}</label>
+        </div>
+      </section>
+      <section v-else-if="mine === 'declined' || mine === 'removed' || mine === 'missed'" class="card state" data-testid="meetup-mine"><b>{{ t('hz.mine.' + mine) }}</b></section>
+
+      <section v-if="m.host_kind === 'customer' || m.host" class="card hostc">
+        <router-link :to="faceTo(m.host) || ''" class="who" data-testid="meetup-host">
+          <span class="av big" :style="m.host.color && !avatarOf(m.host) ? { background: m.host.color } : {}"><img v-if="avatarOf(m.host)" :src="avatarOf(m.host)" alt="" /><template v-else>{{ initial(m.host) }}</template></span>
+          <span><b>{{ faceName(m.host) }}</b>
+            <small v-if="m.host_stats">{{ t('hz.stats', { held: m.host_stats.held, people: m.host_stats.people, late: m.host_stats.late_cancels }) }}</small>
+            <small v-else>{{ t('hz.host_store') }}</small></span>
+        </router-link>
+      </section>
+
+      <section v-if="m.intro || m.photos.length > 1" class="card">
+        <h3>{{ t('hz.about') }}</h3>
+        <p class="intro" data-testid="meetup-intro">{{ m.intro }}</p>
+        <div v-if="m.photos.length > 1" class="pics"><img v-for="p in m.photos.slice(1)" :key="p.url" :src="p.url" alt="" loading="lazy" /></div>
+      </section>
+
+      <section class="card">
+        <h3>{{ t('hz.people') }} <small>{{ countText(m) }}</small></h3>
+        <div v-if="m.people.length" class="people" data-testid="meetup-people">
+          <router-link v-for="f in m.people" :key="f.handle ?? f.name" :to="faceTo(f) || ''" class="pp" :class="{ hid: f.hidden }">
+            <span class="av" :style="f.color && !avatarOf(f) ? { background: f.color } : {}"><img v-if="avatarOf(f)" :src="avatarOf(f)" alt="" /><template v-else>{{ initial(f) }}</template></span>
+            <small>{{ f.name }}<template v-if="f.plus"> {{ t('hz.plus_n', { n: f.plus }) }}</template></small></router-link>
+        </div>
+        <p v-else-if="!m.list_shown" class="muted small">{{ t('hz.people_hidden') }}</p>
+      </section>
+
+      <section v-if="m.post" class="card talk">
+        <h3>{{ t('hz.talk') }} <small>{{ m.post.comment_count }}</small>
+          <router-link :to="`/p/${m.post.id}`" class="all" data-testid="meetup-talk">{{ t('hz.talk_all') }} ›</router-link></h3>
+        <div v-for="c in comments" :key="c.id" class="cm">
+          <span class="av sm" :style="c.author.color && !avatarOf(c.author) ? { background: c.author.color } : {}"><img v-if="avatarOf(c.author)" :src="avatarOf(c.author)" alt="" /><template v-else>{{ initial(c.author) }}</template></span>
+          <span><small>{{ c.author.name }}</small><p>{{ c.body }}</p></span>
+        </div>
+        <router-link v-if="!comments.length" :to="`/p/${m.post.id}`" class="muted small">{{ t('hz.talk_none') }} ›</router-link>
+      </section>
+      <p class="safe small muted">{{ t('hz.no_money') }}</p>
+
+      <div class="acts" data-testid="meetup-acts">
+        <template v-if="host">
+          <router-link :to="`/events/${m.code}/manage`" class="btn" data-testid="meetup-manage">{{ t('hz.manage') }}</router-link>
+          <router-link v-if="!over" :to="`/events/${m.code}/edit`" class="btn" data-testid="meetup-edit">{{ t('hz.edit') }}</router-link>
+          <button type="button" class="btn primary grow" @click="sharing = true">{{ t('hz.share') }}</button>
+        </template>
+        <template v-else-if="inIt && !over">
+          <button type="button" class="btn" :disabled="busy || m.phase === 'started'" data-testid="meetup-leave" @click="leave">{{ t('hz.leave') }}</button>
+          <button type="button" class="btn primary grow" @click="sharing = true">{{ t('hz.share') }}</button>
+        </template>
+        <template v-else-if="!over">
+          <button type="button" class="btn" :class="{ on: mine === 'interested' }" :disabled="busy" data-testid="meetup-interest" @click="interest">
+            {{ mine === 'interested' ? '★ ' + t('hz.interest_on') : '☆ ' + t('hz.interest') }}</button>
+          <button v-if="canJoin" type="button" class="btn primary grow" :disabled="busy" data-testid="meetup-join" @click="openJoin">{{ customer.verified ? joinWord : t('hz.sign_in') }}</button>
+          <button v-else type="button" class="btn grow" disabled data-testid="meetup-join-off">{{ phaseText(m) || t('hz.mine.' + (mine || 'declined')) }}</button>
+        </template>
+      </div>
+      <p v-if="note" class="toast" data-testid="meetup-note">{{ note }}</p>
+    </div>
+
+    <!-- signing up (HZ16) -->
+    <div v-if="joining && m" class="sheet-mask mj" @click.self="joining = false">
+      <form class="sheet" data-testid="meetup-join-sheet" @submit.prevent="join">
+        <div class="sheet-head"><b>{{ t('hz.j.title', { title: m.title }) }}</b></div>
+        <div class="sheet-body">
+          <MeetupGate v-if="gating" @done="gating = false; join()" />
+          <template v-else>
+            <label v-for="(q, i) in m.questions" :key="i" class="q"><span>{{ t('hz.j.asks', { name: m.host.name, q }) }}</span>
+              <input v-model="j.answers[i]" maxlength="200" :placeholder="t('hz.j.answer_ph')" :data-testid="'meetup-answer-' + i" /></label>
+            <small v-if="m.questions.length" class="muted">{{ t('hz.j.answers_note') }}</small>
+            <div v-if="m.plus_max" class="step"><span>{{ t('hz.j.plus') }}<small>{{ t('hz.j.plus_note', { n: m.plus_max }) }}</small></span>
+              <span class="pm"><button type="button" :disabled="j.plus <= 0" @click="j.plus--">−</button><b data-testid="meetup-plus">{{ j.plus }}</b>
+                <button type="button" :disabled="j.plus >= m.plus_max" data-testid="meetup-plus-add" @click="j.plus++">+</button></span></div>
+            <p class="fee small">{{ t('hz.j.fee', { fee: feeText(m) }) }}</p>
+            <label class="ck"><input v-model="j.promise" type="checkbox" data-testid="meetup-promise" />{{ t('hz.j.promise') }}</label>
+            <label v-if="m.list_shown" class="ck"><input v-model="j.hidden" type="checkbox" />{{ t('hz.hide_me') }}</label>
+            <div v-if="j.error" class="banner bad small" data-testid="meetup-join-error">{{ j.error }}</div>
+          </template>
+        </div>
+        <div v-if="!gating" class="sheet-foot">
+          <button class="btn primary block" :disabled="!ready || busy" data-testid="meetup-join-go">
+            {{ m.phase === 'full' ? t('hz.j.wait') : m.approve ? t('hz.j.ask') : j.plus ? t('hz.j.go_plus', { n: j.plus }) : t('hz.j.go') }}</button>
+        </div>
+      </form>
+    </div>
+    <MeetupShare v-if="sharing && m" :m="m" @close="sharing = false" />
+  </PlazaPage>
+</template>
+
+<style scoped>
+.mp { display: grid; gap: 10px; padding-bottom: 76px; }
+.ic { border: 0; background: none; color: inherit; width: 36px; height: 36px; display: grid; place-items: center; cursor: pointer; border-radius: 50%; }
+.hero { position: relative; aspect-ratio: 16 / 9; max-height: 360px; border-radius: 14px; overflow: hidden; display: grid; place-items: center; background: #f1e3cf; }
+.hero img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.hero i { font-style: normal; font-size: 84px; filter: drop-shadow(0 4px 6px rgba(0, 0, 0, .25)); }
+.head { display: grid; gap: 10px; }
+.tags { display: flex; flex-wrap: wrap; gap: 6px; }
+.tg { font-size: 12px; padding: 1px 8px; border-radius: 6px; background: #f3ebe0; color: #6f5a4b; }
+.tg.pg { background: #fdeae4; color: var(--red); }
+.tg.pg.on { background: #e6f3ea; color: #23784b; }
+.tg.st { background: #eee; color: #555; }
+.tg.store { background: var(--gold); color: var(--red-deep); font-weight: 700; }
+h1 { margin: 0; font-size: 21px; line-height: 1.35; overflow-wrap: anywhere; }
+.row { display: flex; gap: 10px; align-items: flex-start; }
+.row > svg { flex: none; margin-top: 2px; color: var(--red); }
+.row > span { flex: 1; display: grid; gap: 2px; min-width: 0; }
+.row b { font-weight: 600; font-size: 15px; }
+.row small { color: var(--muted); font-size: 12.5px; }
+.side { flex: none; color: var(--red); font-size: 13px; text-decoration: none; }
+.bar { position: relative; height: 6px; border-radius: 3px; background: #efe3d0; margin-top: 4px; }
+.bar span { position: absolute; inset-block: 0; inset-inline-start: 0; border-radius: 3px; background: var(--red); }
+.bar i { position: absolute; top: -4px; width: 2px; height: 14px; background: var(--ink); }
+.cnt { display: flex; justify-content: space-between; gap: 8px; font-size: 13px; }
+.faces { display: flex; align-items: center; }
+.faces small { margin-inline-start: 8px; color: var(--muted); font-size: 12.5px; }
+.av { flex: none; width: 28px; height: 28px; border-radius: 50%; background: #c8b39a; color: #fff; display: grid; place-items: center; font-size: 12px; overflow: hidden; border: 2px solid var(--paper); }
+.faces .av + .av { margin-inline-start: -8px; }
+.av img { width: 100%; height: 100%; object-fit: cover; }
+.av.big { width: 44px; height: 44px; font-size: 18px; }
+.av.sm { width: 26px; height: 26px; }
+.state { display: grid; gap: 6px; }
+.state.ok { box-shadow: inset 4px 0 0 #23784b, 0 3px 12px rgba(90, 40, 15, .08); }
+.state.bad { box-shadow: inset 4px 0 0 var(--red), 0 3px 12px rgba(90, 40, 15, .08); }
+.state small { color: var(--muted); }
+.moved { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; background: #fff8e8; border-radius: 10px; padding: 8px 10px; font-size: 14px; }
+.next h4 { margin: 6px 0; font-size: 14px; }
+.next ol { margin: 0; padding: 0; list-style: none; display: grid; gap: 8px; }
+.next li { display: flex; justify-content: space-between; gap: 10px; font-size: 13.5px; padding-inline-start: 14px; position: relative; }
+.next li::before { content: ''; position: absolute; inset-inline-start: 0; top: 6px; width: 7px; height: 7px; border-radius: 50%; background: #d9c6a8; }
+.next li span { display: grid; }
+.next li small, .next time { color: var(--muted); font-size: 12px; }
+.ck { display: flex; align-items: center; gap: 8px; font-size: 14px; }
+.ck input { width: 18px; height: 18px; accent-color: var(--red, #9b1c1c); }
+.hostc .who { display: flex; gap: 10px; align-items: center; color: var(--ink); text-decoration: none; }
+.hostc .who > span:last-child { display: grid; }
+.hostc small { color: var(--muted); font-size: 12.5px; }
+h3 { margin: 0 0 8px; font-size: 15px; display: flex; align-items: baseline; gap: 6px; }
+h3 small { color: var(--muted); font-weight: 400; font-size: 12.5px; }
+h3 .all { margin-inline-start: auto; font-size: 13px; color: var(--muted); font-weight: 400; text-decoration: none; }
+.intro { margin: 0; white-space: pre-wrap; line-height: 1.65; overflow-wrap: anywhere; }
+.pics { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin-top: 10px; }
+.pics img { width: 100%; aspect-ratio: 1; object-fit: cover; border-radius: 8px; }
+.people { display: flex; flex-wrap: wrap; gap: 12px; }
+.pp { display: grid; justify-items: center; gap: 2px; width: 56px; color: var(--ink); text-decoration: none; }
+.pp .av { width: 40px; height: 40px; }
+.pp small { font-size: 11.5px; max-width: 56px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pp.hid { opacity: .5; }
+.talk .cm { display: flex; gap: 8px; padding: 6px 0; }
+.talk .cm small { color: var(--muted); font-size: 12px; }
+.talk .cm p { margin: 2px 0 0; font-size: 14px; overflow-wrap: anywhere; }
+.safe { text-align: center; }
+.acts { position: sticky; bottom: calc(var(--tabbar-h, 0px) + 8px + env(safe-area-inset-bottom)); z-index: 10; display: flex; gap: 10px; padding: 10px; background: var(--paper); border-radius: 14px; box-shadow: 0 -2px 14px rgba(90, 40, 15, .12); }
+.acts .btn { min-height: 42px; display: inline-flex; align-items: center; justify-content: center; text-decoration: none; }
+.acts .grow { flex: 1; }
+.acts .btn.on { color: var(--red); border-color: var(--red); }
+.toast { position: fixed; left: 50%; bottom: 120px; transform: translateX(-50%); background: rgba(40, 28, 20, .88); color: #fff; padding: 8px 14px; border-radius: 10px; font-size: 14px; z-index: 90; }
+.empty { text-align: center; color: var(--muted); padding: 28px 12px; line-height: 1.8; }
+.linkish { color: var(--red, #9b1c1c); }
+.mj { z-index: 85; }
+.q { display: grid; gap: 6px; margin-bottom: 10px; font-size: 14px; }
+.q input { font: inherit; font-size: 15px; border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; }
+.step { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 12px 0; }
+.step > span:first-child { display: grid; font-size: 14px; }
+.step small { color: var(--muted); font-size: 12px; }
+.pm { display: inline-flex; align-items: center; gap: 12px; border: 1px solid var(--line); border-radius: 10px; padding: 4px 8px; }
+.pm button { border: 0; background: none; font-size: 20px; color: var(--red); cursor: pointer; width: 24px; }
+.pm button:disabled { opacity: .3; }
+.fee { background: #fff8e8; border: 1px solid #f0d49a; border-radius: 10px; padding: 8px 10px; color: #7a4c00; line-height: 1.6; }
+.sheet-foot { padding-top: 8px; }
+</style>
