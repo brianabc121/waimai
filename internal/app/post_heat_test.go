@@ -445,6 +445,24 @@ func TestHeatRules(t *testing.T) {
 	}
 }
 
+// placeAbroad is a city of another of the tests' countries, dLat degrees north
+// of the place, with none of that country's stores around it: newPlace keeps a
+// new place away from the stores of its own country only, and what an earlier
+// test left there would be counted as the city's own.
+func placeAbroad(t *testing.T, p plazaPlace, dLat float64) plazaPlace {
+	t.Helper()
+	for try := 0; ; try++ {
+		a := newPlace(t)
+		a.lat, a.lng = p.lat+dLat, p.lng
+		var near bool
+		noErr(t, testApp.DB.QueryRow(context.Background(), `SELECT EXISTS (SELECT 1 FROM branches WHERE country_code=$1
+			AND abs(lat - $2) < 4 AND abs(lng - $3) < 6)`, a.cc, a.lat, a.lng).Scan(&near))
+		if a.cc != p.cc && (!near || try == 30) {
+			return a
+		}
+	}
+}
+
 // "试算" says what each city would read from further away (§9.2): a post
 // past a tier reaches the cities whose circle, grown by the tier's km, holds
 // it; of its own country only; "求推荐" stays at home.
@@ -524,9 +542,8 @@ func TestHeatTryCities(t *testing.T) {
 	}
 	// another country's city reads none of it (what other tests left hot in
 	// that country is read there, by "全国": only this test's city is looked for)
-	abroad := newPlace(t)
+	abroad := placeAbroad(t, p, 0.5)
 	other := newStore(t, false)
-	abroad.lat, abroad.lng = p.lat+0.5, p.lng
 	abroad.in(t, other, 0)
 	abroad.mode(t, "open", "")
 	openCity(t, other, abroad)
