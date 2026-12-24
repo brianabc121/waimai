@@ -2,7 +2,7 @@
 // The plaza's first row on a computer (docs/PLAZA_PC_DESIGN.md §21, brian
 // chose direction A on 2026-12-16, 效果图 plaza-simple-screens/03): where
 // one is looking (the city, with the way to change it), the four channels
-// side by side with the one open underlined, then the search, the page's
+// side by side (活动 since docs/MEETUP_DESIGN.md HZ25) with the one open underlined, then the search, the page's
 // button to write (发言 · 发闲置 · 发招聘; the news has none) and "我的".
 // It took the place of the column on the left, whose city card, channels,
 // filters and "mine" made the page too busy. Each channel keeps its own
@@ -13,10 +13,11 @@ import { t } from '../../i18n'
 import { channels } from '../../plazaChannels'
 import PlazaMine from './PlazaMine.vue'
 
-const props = defineProps<{ channel: 'feed' | 'news' | 'market' | 'jobs'; where: string; whereId?: string; whereNote?: string }>()
+const props = defineProps<{ channel: 'feed' | 'events' | 'news' | 'market' | 'jobs'; where: string; whereId?: string; whereNote?: string }>()
 const emit = defineEmits<{ where: [] }>()
 const shown = computed(() => [
   { k: 'feed', to: '/plaza', label: t('fd.tab'), id: 'plaza-ch-feed', on: true },
+  { k: 'events', to: '/events', label: t('hz.nav'), id: 'plaza-ch-events', on: channels.events },
   { k: 'news', to: '/news', label: t('nw.nav'), id: 'plaza-ch-news', on: channels.news },
   { k: 'market', to: '/market', label: t('xz.nav'), id: 'plaza-ch-market', on: channels.market },
   { k: 'jobs', to: '/jobs', label: t('jb.nav'), id: 'plaza-ch-jobs', on: channels.jobs },

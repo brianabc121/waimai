@@ -128,6 +128,9 @@ func (a *App) AdminMeetupOf(ctx context.Context, id int64) (*MeetupPage, error) 
 	return a.MeetupByID(ctx, CardViewer{Kind: "platform"}, id, "zh")
 }
 
+// meetupForever is "for good" of a host kept from holding meetups.
+var meetupForever = time.Date(9999, 12, 31, 0, 0, 0, 0, time.UTC)
+
 // BlockMeetupHost keeps the host of a meetup from holding meetups for so
 // many days (-1: for good, 0: no longer): what they hold now goes on.
 func (a *App) BlockMeetupHost(ctx context.Context, actor AdminActor, meetupID int64, days int, note string) error {
@@ -150,7 +153,8 @@ func (a *App) BlockMeetupHost(ctx context.Context, actor AdminActor, meetupID in
 		var until any
 		switch {
 		case days == -1:
-			until = "infinity"
+			// for good: a day no meetup reaches (a timestamptz of infinity does not scan into time.Time)
+			until = meetupForever
 		case days > 0:
 			until = time.Now().Add(time.Duration(days) * 24 * time.Hour)
 		}

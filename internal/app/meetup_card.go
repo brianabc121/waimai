@@ -415,6 +415,10 @@ type MeetupPage struct {
 	Groups []MeetupGroup `json:"groups,omitempty"`
 	// Edit: what its host may still change (HZ14)
 	Taken bool `json:"taken,omitempty"`
+	// to its host, for changing it: the language it is written in, and
+	// whether its post is in the plaza's feed (HZ13)
+	Lang   string `json:"lang,omitempty"`
+	InFeed bool   `json:"in_feed,omitempty"`
 }
 
 // MeetupStore is the store a meetup is at.
@@ -572,6 +576,12 @@ func (a *App) meetupPage(ctx context.Context, v CardViewer, id int64, code, lang
 		if out.Taken, err = m.signedUp(ctx, a.DB); err != nil {
 			return nil, err
 		}
+		out.Lang = m.Lang
+		if m.PostID != 0 {
+			if err := a.DB.QueryRow(ctx, `SELECT coalesce((SELECT plaza = 'in' FROM posts WHERE id=$1), false)`, m.PostID).Scan(&out.InFeed); err != nil {
+				return nil, err
+			}
+		}
 	}
 	// its talk: the post and its comments, as the post's page has them
 	if m.PostID != 0 {
@@ -615,6 +625,8 @@ type MeetupQuery struct {
 	Past   bool
 	Q      string
 	Offset int
+	// Country: where one is, for the mode when no city is asked (HZ62)
+	Country string
 }
 
 // MeetupList is a page of the channel.
@@ -647,6 +659,11 @@ func (a *App) Meetups(ctx context.Context, q MeetupQuery) (*MeetupList, error) {
 		where += ` AND (m.status = 'done' OR (m.status IN ('open', 'on') AND m.ends_at <= now())) AND m.ends_at > now() - interval '90 days'`
 	} else {
 		where += ` AND m.status IN ('open', 'on') AND m.ends_at > now()`
+	}
+	if city == nil && q.Country != "" {
+		if out.Mode, err = meetupMode(ctx, a.DB, strings.ToUpper(strings.TrimSpace(q.Country))); err != nil {
+			return nil, err
+		}
 	}
 	var from *LatLng
 	switch {

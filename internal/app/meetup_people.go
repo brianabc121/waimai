@@ -160,10 +160,16 @@ func (a *App) JoinMeetup(ctx context.Context, customerID, id int64, in MeetupJoi
 				return err
 			}
 		}
-		if _, err := tx.Exec(ctx, `INSERT INTO meetup_people (meetup_id, customer_id, status, plus, answers, hidden, asked_at, updated_at)
-			VALUES ($1,$2,$3,$4,$5,$6,now(),now())
+		// one signing up after a move signed up for it as it is now: nothing to ask them (HZ20)
+		var movedOK *bool
+		if m.Moves > 0 {
+			movedOK = new(bool)
+			*movedOK = true
+		}
+		if _, err := tx.Exec(ctx, `INSERT INTO meetup_people (meetup_id, customer_id, status, plus, answers, hidden, asked_at, updated_at, moved_ok)
+			VALUES ($1,$2,$3,$4,$5,$6,now(),now(),$7)
 			ON CONFLICT (meetup_id, customer_id) DO UPDATE SET status=$3, plus=$4, answers=$5, hidden=$6, asked_at=now(),
-				late_leave=false, moved_ok=NULL, updated_at=now()`, m.ID, customerID, status, in.Plus, sealed, in.Hidden); err != nil {
+				late_leave=false, moved_ok=$7, updated_at=now()`, m.ID, customerID, status, in.Plus, sealed, in.Hidden, movedOK); err != nil {
 			return err
 		}
 		if err := recountMeetup(ctx, tx, m.ID); err != nil {

@@ -156,6 +156,13 @@ export const router = createRouter({
     { path: '/market/:id(\\d+)', component: () => import('./views/market/ListingView.vue'), props: true },
     { path: '/market/:id(\\d+)/edit', component: () => import('./views/market/ListingForm.vue'), props: true },
     { path: '/me/listings', component: () => import('./views/market/MyListings.vue') },
+    // 活动召集 (docs/MEETUP_DESIGN.md §7, §14.4): the plaza's channel 活动, a meetup by its code
+    { path: '/events', component: () => import('./views/meetups/MeetupsHome.vue') },
+    { path: '/events/new', component: () => import('./views/meetups/MeetupForm.vue') },
+    { path: '/events/:code([A-Za-z0-9]{8})', component: () => import('./views/meetups/MeetupPage.vue'), props: true },
+    { path: '/events/:code([A-Za-z0-9]{8})/edit', component: () => import('./views/meetups/MeetupForm.vue'), props: true },
+    { path: '/events/:code([A-Za-z0-9]{8})/manage', component: () => import('./views/meetups/MeetupManage.vue'), props: true },
+    { path: '/me/events', component: () => import('./views/meetups/MyMeetups.vue') },
     { path: '/me/privacy', component: () => import('./views/me/MePrivacy.vue') },
     { path: '/me/blocks', component: () => import('./views/me/MeBlocks.vue') },
     { path: '/me/rules', component: () => import('./views/me/MeRules.vue') },
@@ -351,6 +358,7 @@ export const router = createRouter({
         { path: 'community/groups', component: () => import('./views/admin/community/CommunityGroups.vue'), meta: { title: 'ad.grp.nav' } },
         // the groups customers made (docs/USER_GROUP_DESIGN.md §10)
         { path: 'community/own-groups', component: () => import('./views/admin/community/CommunityOwnGroups.vue'), meta: { title: 'ad.ug.nav' } },
+        { path: 'community/meetups', component: () => import('./views/admin/community/CommunityMeetups.vue'), meta: { title: 'ad.hz.nav' } },
         { path: 'community/appeals', component: () => import('./views/admin/community/CommunityAppeals.vue'), meta: { title: 'cy.appeals' } },
         { path: 'community/words', component: () => import('./views/admin/community/CommunityWords.vue'), meta: { title: 'cy.words' } },
         { path: 'community/settings', component: () => import('./views/admin/community/CommunitySettings.vue'), meta: { title: 'cy.settings' } },

@@ -96,6 +96,10 @@ func TestMeetupsOverHTTP(t *testing.T) {
 	admin.want(200, "", "PUT", "/admin/community/meetup-rules", map[string]any{"max_open": rules["max_open"]})
 	admin.want(200, "", "PUT", "/admin/community/meetup-countries", map[string]any{"country_code": cc, "mode": "stores"})
 	host.want(403, "MEETUP_OFF", "POST", "/customer/meetups", in)
+	// the plaza's menu asks the country's switch with no city
+	if l := anon.want(200, "", "GET", "/meetups?country="+cc, nil); l["mode"] != "stores" {
+		t.Fatalf("stores only: %v", l["mode"])
+	}
 	admin.want(200, "", "PUT", "/admin/community/meetup-countries", map[string]any{"country_code": cc, "mode": "open"})
 
 	// called off with a reason: bob is told, his list is empty

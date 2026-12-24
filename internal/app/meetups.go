@@ -275,12 +275,14 @@ type MeetupIn struct {
 	// Minutes it lasts (HZ5)
 	Minutes int `json:"minutes"`
 	// PlaceKind public, store or private (HZ6); At its point on the map
-	// (public, private); StoreBrand the store it is at (store), as one of its brands
+	// (public, private); StoreBrand the store it is at (store), as one of its
+	// brands, or StoreSlug its page's name in the mall
 	PlaceKind  string  `json:"place_kind"`
 	PlaceName  string  `json:"place_name"`
 	PlaceLine  string  `json:"place_line"`
 	At         *LatLng `json:"at"`
 	StoreBrand int64   `json:"store_brand"`
+	StoreSlug  string  `json:"store_slug"`
 	// MinPeople: at least so many, or it is called off at the deadline (HZ21)
 	MinPeople *int `json:"min_people"`
 	MaxPeople int  `json:"max_people"`
@@ -355,9 +357,9 @@ func (in *MeetupIn) clean() error {
 		if in.PlaceKind == "private" && in.PlaceLine == "" {
 			return ErrValidation("write the address: those let in see it")
 		}
-		in.StoreBrand = 0
+		in.StoreBrand, in.StoreSlug = 0, ""
 	case "store":
-		if in.StoreBrand <= 0 {
+		if in.StoreSlug = strings.TrimSpace(in.StoreSlug); in.StoreBrand <= 0 && in.StoreSlug == "" {
 			return ErrValidation("pick the store")
 		}
 		in.At = nil
@@ -465,6 +467,16 @@ type meetupPlace struct {
 func (a *App) placeOf(ctx context.Context, q Querier, rules CommunityRules, in *MeetupIn) (*meetupPlace, error) {
 	p := &meetupPlace{name: in.PlaceName}
 	if in.PlaceKind == "store" {
+		if in.StoreBrand <= 0 {
+			// the store picked in the mall's list: its brand's page name
+			err := q.QueryRow(ctx, `SELECT id FROM brands WHERE slug=$1 AND status='active'`, in.StoreSlug).Scan(&in.StoreBrand)
+			if isNoRows(err) {
+				return nil, Err(http.StatusUnprocessableEntity, "MEETUP_STORE", "that store cannot be picked")
+			}
+			if err != nil {
+				return nil, err
+			}
+		}
 		var name string
 		err := q.QueryRow(ctx, `SELECT b.id, br.id, CASE WHEN br.is_main AND br.chain_brand_id IS NULL THEN b.name ELSE br.name END
 			FROM brands br JOIN branches b ON b.id = br.branch_id
@@ -1242,6 +1254,13 @@ func meetupWhen(t time.Time, tz string) string {
 // hosts are told of; the title of the meetup fills the words in. Reminders
 // are 3 a day at most for one meetup (HZ23).
 func tellMeetup(ctx context.Context, tx pgx.Tx, id int64, states []string, key, zh, en string, to ...int64) error {
+	return tellMeetupWith(ctx, tx, id, states, key, zh, en, nil, to...)
+}
+
+// tellMeetupWith is tellMeetup with more for the message's words (the rule
+// a meetup taken down broke). The pages say the time in the reader's
+// language from at and tz; when is the Chinese and English of it.
+func tellMeetupWith(ctx context.Context, tx pgx.Tx, id int64, states []string, key, zh, en string, more map[string]string, to ...int64) error {
 	var title, code, tz string
 	var starts time.Time
 	var host int64
@@ -1280,8 +1299,12 @@ func tellMeetup(ctx context.Context, tx pgx.Tx, id int64, states []string, key, 
 				continue
 			}
 		}
+		args := map[string]string{"title": title, "when": when, "at": starts.UTC().Format(time.RFC3339), "tz": tz}
+		for k, v := range more {
+			args[k] = v
+		}
 		if err := tell(ctx, tx, c, Message{Kind: "community", Title: fmt.Sprintf(zh, title), TitleEn: fmt.Sprintf(en, title),
-			Body: when, BodyEn: when, Link: "/events/" + code, Key: key, Args: map[string]string{"title": title, "when": when}}); err != nil {
+			Body: when, BodyEn: when, Link: "/events/" + code, Key: key, Args: args}); err != nil {
 			return err
 		}
 	}

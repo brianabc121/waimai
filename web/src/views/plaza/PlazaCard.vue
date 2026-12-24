@@ -11,6 +11,7 @@ import { pick, t } from '../../i18n'
 import { coverOf, kmName } from '../../plaza'
 import { overTo } from '../../plazaOverlay'
 import { avatarOf, type FeedPost } from '../../posts'
+import { catLook, meetupPath, progressText, whenText } from '../../meetups'
 import { vPostSeen } from '../../postStats'
 import MerchantBadge from '../im/MerchantBadge.vue'
 
@@ -24,15 +25,23 @@ const initial = computed(() => [...name.value][0] ?? '')
 // a news passed on to the plaza (docs/NEWS_DESIGN.md §5.5): its picture
 // and title stand for the post
 const news = computed(() => p.value.cards.find(c => c.k === 'news'))
+// a meetup's post (docs/MEETUP_DESIGN.md HZ31): the meetup stands for it, and opens its page
+const meetup = computed(() => p.value.cards.find(c => c.k === 'meetup')?.meetup)
+const look = computed(() => meetup.value ? catLook(meetup.value.category) : null)
 const where = computed(() => [p.value.area, p.value.km != null ? kmName(p.value.km) : ''].filter(Boolean).join(' · '))
 // on a computer it opens over the list (docs/PLAZA_PC_DESIGN.md §7)
 const route = useRoute()
-const to = computed(() => overTo(route, `/p/${p.value.id}`, { from: props.src ?? 'plaza' }))
+const to = computed(() => meetup.value ? meetupPath(meetup.value) : overTo(route, `/p/${p.value.id}`, { from: props.src ?? 'plaza' }))
 </script>
 
 <template>
   <router-link v-post-seen="[p.id, src ?? 'plaza']" :to="to" class="pc" data-testid="plaza-card" :data-id="p.id" :data-kind="p.author.kind">
-    <div v-if="cover" class="cv" :style="{ aspectRatio: String(cover.ratio) }">
+    <div v-if="meetup && look" class="mtp" data-testid="card-meetup" :data-code="meetup.code">
+      <span class="mcv" :style="meetup.cover ? {} : { background: look.bg }"><img v-if="meetup.cover" :src="meetup.cover" alt="" loading="lazy" decoding="async" /><i v-else aria-hidden="true">{{ look.icon }}</i>
+        <em>{{ t('hz.nav') }}</em></span>
+      <span class="mtx"><small>{{ whenText(meetup) }}</small><b>{{ meetup.title }}</b><small v-if="progressText(meetup)" class="pg">{{ progressText(meetup) }}</small></span>
+    </div>
+    <div v-else-if="cover" class="cv" :style="{ aspectRatio: String(cover.ratio) }">
       <img :src="cover.url" alt="" loading="lazy" decoding="async" />
       <i v-if="p.media[0]?.t === 'video'" class="play" aria-hidden="true"><svg viewBox="0 0 24 24" width="18" height="18"><path d="M8 5.5v13l11-6.5z" fill="currentColor" /></svg></i>
       <span v-if="tagName" class="ordered" data-testid="card-ordered">{{ t('pz.ordered', { name: tagName }) }}</span>
@@ -43,7 +52,7 @@ const to = computed(() => overTo(route, `/p/${p.value.id}`, { from: props.src ??
     <div v-else class="txt"><p>{{ p.body }}</p>
       <span v-if="tagName" class="ordered in" data-testid="card-ordered">{{ t('pz.ordered', { name: tagName }) }}</span></div>
     <i v-if="p.coupon" class="coupon" data-testid="card-coupon">{{ t('pz.coupon') }}</i>
-    <p v-if="(cover || news) && p.body" class="title">{{ p.body }}</p>
+    <p v-if="(cover || news || meetup) && p.body" class="title">{{ p.body }}</p>
     <div v-if="where" class="loc" :class="{ far }" data-testid="card-where">
       <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"><path d="M12 21.5s7-6.2 7-11.5a7 7 0 1 0-14 0c0 5.3 7 11.5 7 11.5z" /><circle cx="12" cy="10" r="2.6" /></svg>
       <span>{{ where }}</span></div>
@@ -66,6 +75,15 @@ const to = computed(() => overTo(route, `/p/${p.value.id}`, { from: props.src ??
 .cv img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .play { position: absolute; top: 8px; inset-inline-start: 8px; width: 28px; height: 28px; border-radius: 50%; background: rgba(0, 0, 0, .45); color: #fff; display: grid; place-items: center; }
 .nws { background: #fbefdc; }
+.mtp { background: #fbefdc; }
+.mcv { position: relative; display: grid; place-items: center; aspect-ratio: 4 / 3; overflow: hidden; }
+.mcv img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.mcv i { font-style: normal; font-size: 48px; }
+.mcv em { position: absolute; top: 8px; inset-inline-start: 8px; font-style: normal; font-size: 11px; font-weight: 700; color: var(--red-deep); background: var(--gold); border-radius: 4px; padding: 0 6px; line-height: 18px; }
+.mtx { display: grid; gap: 2px; padding: 8px 10px; }
+.mtx small { font-size: 12px; color: var(--red); font-weight: 600; }
+.mtx small.pg { color: #8a6d4f; font-weight: 400; }
+.mtx b { font-size: 14px; line-height: 1.45; display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .nws img { display: block; width: 100%; aspect-ratio: 16 / 9; object-fit: cover; }
 .nws span { display: block; padding: 8px 10px; font-size: 14px; font-weight: 600; line-height: 1.45; display: -webkit-box; -webkit-line-clamp: 3; line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
 .nws i { font-style: normal; font-size: 11px; color: #fff; background: var(--red); border-radius: 3px; padding: 0 4px; margin-inline-end: 5px; vertical-align: 1px; font-weight: 600; }

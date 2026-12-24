@@ -15,6 +15,7 @@ import { useRouter } from 'vue-router'
 import { bookLink } from '../../cards'
 import { dayLabel } from '../../service'
 import '../service/svcStrings'
+import { catLook, countText, phaseText, placeText, progressText, whenText } from '../../meetups'
 
 const props = defineProps<{
   refs: CardRef[]
@@ -60,6 +61,8 @@ function bookAt(v: CardView, d: string, time: string) {
   if (props.viewer !== 'customer' || v.state !== 'ok' || !v.slug) return
   void router.push(bookLink(v.slug, v, d, time))
 }
+// a meetup's card says when it no longer takes sign-ups: "已截止", "已取消"…
+const meetupWord = (v: CardView) => v.meetup ? phaseText(v.meetup) : ''
 const svcStatus = (v: CardView) => v.status?.startsWith('svc_') ? t('bk.st.' + v.status.slice(4)) : t('s.' + (v.status ?? ''))
 </script>
 
@@ -183,6 +186,22 @@ const svcStatus = (v: CardView) => v.status?.startsWith('svc_') ? t('bk.st.' + v
             <span v-if="!many && viewer === 'customer' && v.state === 'ok'" class="btn small primary go">{{ t('cm.read_news') }}</span>
           </span>
         </button>
+        <!-- a meetup (docs/MEETUP_DESIGN.md HZ31, HZ33): read as it is now; a group's one is not for others -->
+        <button v-else-if="v.k === 'meetup'" type="button" class="cm-card cm-item cm-meetup" :class="{ off: v.state !== 'ok' }" data-testid="card-meetup" :data-state="v.state" @click="go(v)">
+          <span class="pic" :style="v.meetup && !v.pic ? { background: catLook(v.meetup.category).bg } : {}"><img v-if="v.pic" :src="v.pic" alt="" loading="lazy" /><i v-else>{{ v.meetup ? catLook(v.meetup.category).icon : '' }}</i>
+            <em v-if="meetupWord(v)" class="st">{{ meetupWord(v) }}</em></span>
+          <span class="body">
+            <i class="kd">{{ t('cm.kind_meetup').replace(/[[\]]/g, '') }}</i>
+            <template v-if="v.meetup">
+              <b class="nm">{{ v.meetup.title }}</b>
+              <small class="when">{{ whenText(v.meetup) }}</small>
+              <small class="sub">{{ placeText(v.meetup) }}</small>
+              <small class="sub">{{ [countText(v.meetup), progressText(v.meetup)].filter(Boolean).join(' · ') }}</small>
+              <span v-if="!many && viewer === 'customer' && v.state === 'ok'" class="btn small primary go">{{ t('hz.card.see') }}</span>
+            </template>
+            <b v-else class="nm">{{ t(v.state === 'groups' ? 'cm.state_groups' : 'cm.gone') }}</b>
+          </span>
+        </button>
         <!-- a store's job -->
         <button v-else-if="v.k === 'job'" type="button" class="cm-card cm-promo cm-job" :class="{ off: v.state !== 'ok' }" data-testid="card-job" :data-state="v.state" @click="go(v)">
           <i class="badge">{{ t('cm.kind_job').replace(/[[\]]/g, '') }}</i>
@@ -288,6 +307,9 @@ const svcStatus = (v: CardView) => v.status?.startsWith('svc_') ? t('bk.st.' + v
 .cm-job .badge { background: #e7eefb; color: #2f5fa8; }
 .cm-news .kd { font-style: normal; font-size: 11px; color: var(--red, #a02c20); display: inline-flex; align-items: center; gap: 4px; width: fit-content; }
 .cm-news .pic i { font-size: 13px; }
+.cm-meetup .kd { font-style: normal; font-size: 11px; color: #7a4c00; background: #fbe7b3; border-radius: 5px; padding: 0 6px; width: fit-content; }
+.cm-meetup .pic i { font-size: 34px; font-weight: 400; }
+.cm-meetup .when { color: #a02c20; font-weight: 600; }
 .cm-order .go-l { color: #a02c20; }
 /* small: the card waiting above the box, or the one just copied — a line, no buttons */
 .small .cm-card { cursor: default; }
