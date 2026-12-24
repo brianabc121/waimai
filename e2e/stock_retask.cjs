@@ -172,6 +172,8 @@ await asks.waitFor()
 expect(await li.locator(`${tid('buy-panel')} .ox-tabs.sub button`).count(), 1, 'only 退回供应商')
 await li.locator(tid('return-no-buy')).waitFor()
 ok(await li.locator(tid('return-new')).count() === 0, 'no return of his own')
+// the list is read after the panel shows: wait for the third before counting
+await asks.locator(tid('return-ask')).nth(2).waitFor()
 expect(await asks.locator(tid('return-ask')).count(), 3, 'three asks')
 ok(!(await asks.innerText()).includes('₱'), 'no amounts for him')
 const row1 = asks.locator(`${tid('return-ask')}[data-ask="${a1.id}"]`)
