@@ -60,6 +60,8 @@ export interface GOrderIn {
   store: number; service_type: 'delivery' | 'pickup'; address_id?: number | null; minutes: number; note: string
   // 我请客 and the most each other one adds (docs/MERCHANT_GROUP_ORDER_DESIGN.md FX9)
   treat?: boolean; cap?: number
+  // started from the store's 拼单码 (SJ31): counted on its desk
+  code?: string
 }
 // a group order's link as the one who opens it reads it (FX5, FX8)
 export interface GoLinkView {

@@ -53,6 +53,12 @@ export function storeURL(b: { store_no?: number; slug: string }): string {
   return `${location.origin}/s/${b.slug}`
 }
 
+// the store's page that opens with 发起拼单: its 拼单码 (docs/MERCHANT_GROUP_ORDER_DESIGN.md SJ31)
+export function storeStartURL(b: { store_no?: number; slug: string }, code: string): string {
+  const u = storeURL(b)
+  return `${u}${/^https?:\/\/[^/]+$/.test(u) ? '/' : ''}?start=${code}`
+}
+
 // The customer's pages of the platform rather than of one store, which a
 // store's own page does not have. Its messages keep to the store and the
 // platform's support (docs/IM_UX_DESIGN.md §5.9).

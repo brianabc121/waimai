@@ -44,6 +44,9 @@ extend({
     'It is your treat: nobody owes you anything. Below is what each person\'s part comes to; only you see it.'],
   'ug.go.spent': ['点了 {amt}', 'Ordered {amt}'],
   'ug.go.start_here': ['和朋友拼单', 'Order with friends'],
+  // the store's 拼单码 scanned (docs/MERCHANT_GROUP_ORDER_DESIGN.md SJ31)
+  'ug.go.code_old': ['这个拼单码已经换了。想拼单的话，点店铺页上的“和朋友拼单”', 'This code was changed. To start a group order, tap "Order with friends" on the store page'],
+  'ug.go.code_closed': ['店铺现在不接单，营业时再扫码发起拼单', 'The store is not taking orders now; scan again when it is open'],
   'ug.go.e.GORDER_CAP': ['发起人设的每人最多 {amt}', 'The starter set {amt} at most per person'],
   'ug.go.e.GORDER_MANY': ['你已经有 2 张拼单还没结算，先结算或取消一张', 'You have 2 group orders open; order or cancel one first'],
   'ug.go.e.GORDER_OUT': ['发起人把你移出了这张拼单', 'The starter took you out of this group order'],

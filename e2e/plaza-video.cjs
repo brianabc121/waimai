@@ -87,6 +87,8 @@ const compose = async () => {
   await owner.goto(BASE + '/merchant/posts')
   await owner.click(tid('post-new'))
   await owner.waitForSelector(tid('pc-add-video'))
+  // the page asks how long a video may be once it is shown: until it knows, it says no minutes and takes no file
+  await owner.locator(tid('pc-video-short')).or(owner.getByText(/最长 \d+ 分钟/)).first().waitFor()
 }
 const row = (text) => owner.locator(tid('store-post'), { hasText: text })
 const rowState = (text, state, ms = 60000) => owner.waitForFunction(([x, s]) => [...document.querySelectorAll('[data-testid=store-post]')].some(r => r.innerText.includes(x) && r.dataset.status === s), [text, state], { timeout: ms })
