@@ -727,7 +727,7 @@ func (a *App) LevelUserOf(ctx context.Context, id int64) (*LevelUser, error) {
 		u.Reach = r.Reach(u.Score)
 	}
 	if u.SuspectAt != nil {
-		why, err := levelSuspect(ctx, a.DB, r, facts, u.Score, at)
+		why, err := levelSuspect(ctx, a.DB, r, id, facts, u.Score, at)
 		if err != nil {
 			return nil, err
 		}

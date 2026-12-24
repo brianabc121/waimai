@@ -290,6 +290,22 @@ func TestDefaultRulesCheck(t *testing.T) {
 	if bad.Check() == nil {
 		t.Fatal("a strike that gives points was taken")
 	}
+	// §12.6: the people behind the points are looked at from 200 points of
+	// 30 days on, for more than half new accounts; "the same few" only
+	// where the platform says how many
+	if s := r.Suspect; !s.Crowd || s.CrowdMin != 200 || s.CrowdShare != 50 || s.CrowdSame != 0 {
+		t.Fatalf("the people behind the points, as they come: %+v", s)
+	}
+	for _, mod := range []func(*Suspect){
+		func(s *Suspect) { s.CrowdMin = 0 }, func(s *Suspect) { s.CrowdShare = 101 }, func(s *Suspect) { s.CrowdSame = -1 },
+		func(s *Suspect) { s.CrowdSame = 21 },
+	} {
+		bad = Default()
+		mod(&bad.Suspect)
+		if bad.Check() == nil {
+			t.Fatalf("numbers out of range were taken: %+v", bad.Suspect)
+		}
+	}
 }
 
 // What customers are told makes them grow is the classes with something
