@@ -62,9 +62,6 @@ func (r VideoRules) day(rules CommunityRules, w *writerState) videoDay {
 
 // customerVideoWhy says why a customer may send no video now, "" when they may.
 func customerVideoWhy(ctx context.Context, q Querier, rules CommunityRules, w *writerState, customerID int64, p *plazaInfo) (string, *time.Time, error) {
-	if w.level(rules) == "limited" {
-		return "limited", nil, nil
-	}
 	until, err := videoStop(ctx, q, customerID, 0)
 	if err != nil {
 		return "", nil, err
@@ -72,6 +69,8 @@ func customerVideoWhy(ctx context.Context, q Querier, rules CommunityRules, w *w
 	switch {
 	case until != nil:
 		return "copied", until, nil
+	case w.level(rules) == "limited":
+		return "limited", nil, nil
 	case p != nil && !p.CustomerVideo:
 		return "country", nil, nil
 	}
@@ -128,7 +127,7 @@ func (a *App) CustomerVideoRoom(ctx context.Context, customerID, plazaID int64) 
 	if err != nil {
 		return nil, err
 	}
-	out.First = max(0, r.HeldFirst-n)
+	out.First, out.Unseen = max(0, r.HeldFirst-n), !a.aiReviewOn(rules)
 	p, err := videoPlaza(ctx, a.DB, customerID, plazaID)
 	if err != nil {
 		return nil, err

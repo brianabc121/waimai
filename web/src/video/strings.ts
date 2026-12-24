@@ -17,6 +17,7 @@ extend({
   'vdo.no.country': ['这个国家的广场暂时不收视频，文字和照片照常能发。', 'The plaza of this country takes no videos for now. Words and pictures still work.'],
   // some are looked at before they go out
   'vdo.first': ['前 {n} 条视频平台看过才公开，一般当天看完。', 'Your first {n} videos are looked at by the platform before they go out, mostly the same day.'],
+  'vdo.unseen': ['视频平台看过才公开，一般当天看完。', 'The platform looks at your video before it goes out, mostly the same day.'],
   'vdo.long': ['这条超过 {n} 分钟，平台看过才公开，一般当天看完。', 'It is longer than {n} minutes, so the platform looks at it before it goes out, mostly the same day.'],
   'vdo.other': ['上一条视频还在传（{p}%），传完再加下一条。', 'Your last video is still being sent ({p}%). Add the next one when it is done.'],
   'vdo.s.look': ['正在看这个视频…', 'Reading the video…'],

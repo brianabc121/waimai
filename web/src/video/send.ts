@@ -397,7 +397,7 @@ async function finish(me: number) {
     try {
       const w = await post<Way>(`${job.base}/videos/${job.id}/finish`, { client: { x: Math.round(job.x * 100) / 100, mbps: Math.round(job.bps * 8 / 1e4) / 100, around } })
       if (me !== run) return
-      look?.end(); look = null
+      if (!looking) lookedAll() // a short one is sent before its cover is found
       Object.assign(job, { step: 'sent', way: w, off: false })
       void follow(me)
       return
@@ -464,8 +464,16 @@ async function plainly(me: number) {
 const PLAIN_MAX = 20 * 1024 * 1024
 
 // ---- the cover ----
-let lookingAt = 0
+let lookingAt = 0, looking = 0
+const lookedAll = () => { look?.end(); look = null }
 async function looks(me: number) {
+  looking++
+  try { await findCover(me) } finally {
+    looking--
+    if (me === run && !looking && ['sent', 'ready'].includes(job.step)) lookedAll()
+  }
+}
+async function findCover(me: number) {
   if (job.covers || !job.info?.can || !look) { if (!job.cover) void fromPlayer(me); return }
   const n = ++lookingAt, long = secsOf(job.cut), many = 16
   const list = await look.ask('stills', { times: Array.from({ length: many }, (_, i) => job.cut.start + long * (i + 0.5) / many), wide: 200 }).catch(() => [])

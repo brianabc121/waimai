@@ -11,7 +11,7 @@ export interface Room {
   open?: Way | null
   // why this customer or store sends none now; how many of a customer's are
   // looked at before they go out, and from what length one is anyway
-  why?: Why; until?: string | null; first?: number; held_secs?: number
+  why?: Why; until?: string | null; first?: number; unseen?: boolean; held_secs?: number
 }
 export type Why = '' | 'limited' | 'copied' | 'country'
 export type Route = 'local' | 'copy' | 'raw'

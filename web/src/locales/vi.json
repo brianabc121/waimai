@@ -20809,6 +20809,7 @@
  "vdo.no.copied": "Bạn từng có video bị xóa vì không phải tự quay, nên chưa đăng được video cho đến {day}. Chữ và ảnh vẫn đăng bình thường.",
  "vdo.no.country": "Quảng trường của quốc gia này tạm thời chưa nhận video. Chữ và ảnh vẫn đăng bình thường.",
  "vdo.first": "{n} video đầu tiên được nền tảng xem trước khi công khai, thường trong ngày.",
+ "vdo.unseen": "Video được nền tảng xem trước khi công khai, thường trong ngày.",
  "vdo.long": "Video dài hơn {n} phút nên nền tảng xem trước khi công khai, thường trong ngày.",
  "vdo.go_on_me": "Bạn có thể xem trang khác, video vẫn gửi tiếp. Đừng đóng trình duyệt; màn hình sẽ luôn sáng.",
  "vdo.e.COMMUNITY_GATE": "Lần đầu cần xác nhận tuổi và quy tắc cộng đồng, sau đó video gửi tiếp.",

@@ -20809,6 +20809,7 @@
  "vdo.no.copied": "Des vidéos ont été supprimées car vous ne les aviez pas filmées vous-même. Vous pourrez publier à nouveau des vidéos après le {day} ; le texte et les photos restent possibles.",
  "vdo.no.country": "L'espace public de ce pays n'accepte pas de vidéos pour l'instant. Le texte et les photos restent possibles.",
  "vdo.first": "Vos {n} premières vidéos sont vérifiées par la plateforme avant d'être publiées, en général le jour même.",
+ "vdo.unseen": "La vidéo est vérifiée par la plateforme avant d'être publiée, en général le jour même.",
  "vdo.long": "Elle dépasse {n} minutes : la plateforme la vérifie avant sa publication, en général le jour même.",
  "vdo.go_on_me": "Vous pouvez naviguer ailleurs, l'envoi continue. Ne fermez pas le navigateur ; l'écran reste allumé.",
  "vdo.e.COMMUNITY_GATE": "La première fois, confirmez votre âge et les règles de la communauté ; l'envoi reprend ensuite.",

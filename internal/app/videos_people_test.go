@@ -92,7 +92,7 @@ func TestCustomerVideoOut(t *testing.T) {
 
 	room, err := a.CustomerVideoRoom(ctx, ann, plaza)
 	noErr(t, err)
-	if !room.On || room.Why != "" || room.First != 1 || room.HeldSecs != 600 || room.PlainSecs != 0 || room.Day != 20 || room.LeftDay != 20 {
+	if !room.On || room.Why != "" || room.First != 1 || !room.Unseen || room.HeldSecs != 600 || room.PlainSecs != 0 || room.Day != 20 || room.LeftDay != 20 {
 		t.Fatalf("what they may send: %+v", room)
 	}
 	id := peopleVideo(t, ann, plaza, "one.mov", false)
@@ -299,7 +299,7 @@ func TestCustomerVideoChanged(t *testing.T) {
 		t.Fatalf("why: %v", src)
 	}
 	noErr(t, a.DecideCase(ctx, adminActor(t), cid, app.DecideIn{Decision: "keep"}))
-	if got, err := edit(post.ID, app.CustomerPostIn{Body: "出去以后改字", Video: of(two)}); err != nil || got.Status != "published" {
+	if got, err := edit(post.ID, app.CustomerPostIn{Body: fmt.Sprintf("出去以后改字 %d", post.ID), Video: of(two)}); err != nil || got.Status != "published" {
 		t.Fatalf("its words: %+v %v", got, err)
 	}
 	three := peopleVideo(t, ann, plaza, "three.mov", false)

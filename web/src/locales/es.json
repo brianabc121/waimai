@@ -20809,6 +20809,7 @@
  "vdo.no.copied": "Se eliminaron vídeos tuyos porque no los grabaste tú. Podrás volver a publicar vídeos después del {day}; el texto y las fotos siguen funcionando.",
  "vdo.no.country": "La plaza de este país no admite vídeos por ahora. El texto y las fotos siguen funcionando.",
  "vdo.first": "La plataforma revisa tus primeros {n} vídeos antes de publicarlos, normalmente el mismo día.",
+ "vdo.unseen": "La plataforma revisa el vídeo antes de publicarlo, normalmente el mismo día.",
  "vdo.long": "Dura más de {n} minutos, así que la plataforma lo revisa antes de publicarlo, normalmente el mismo día.",
  "vdo.go_on_me": "Puedes ver otras páginas, el vídeo sigue enviándose. No cierres el navegador; la pantalla se queda encendida.",
  "vdo.e.COMMUNITY_GATE": "La primera vez, confirma tu edad y las normas de la comunidad; después el vídeo continúa.",

@@ -193,7 +193,7 @@ watch(() => [props.country, mall.loc?.lat, mall.loc?.lng, mall.loc?.region?.coun
 .pzf .pz-chips::-webkit-scrollbar { display: none; }
 .pzf .pz-chips button { flex: none; border: 0; background: none; min-height: 0; color: #6f5a4b; font-size: 14px; line-height: 1.4; padding: 4px 12px; border-radius: 999px; cursor: pointer; white-space: nowrap; }
 .pzf .pz-chips button.on { background: var(--gold-soft); color: var(--red-deep); font-weight: 700; }
-.pzf .pz-fab { position: fixed; inset-inline-end: 16px; bottom: calc(var(--tabbar-h) + 18px + env(safe-area-inset-bottom)); z-index: 24; display: inline-flex; align-items: center; gap: 5px; border: 0; border-radius: 999px; background: var(--red); color: #fff; font-size: 15px; font-weight: 700; padding: 10px 17px 10px 14px; box-shadow: 0 6px 16px rgba(143, 37, 27, .35), inset 0 0 0 1.5px rgba(244, 207, 115, .6); cursor: pointer; }
+.pzf .pz-fab { position: fixed; inset-inline-end: 16px; bottom: calc(var(--tabbar-h) + 18px + var(--video-pill, 0px) + env(safe-area-inset-bottom)); z-index: 24; display: inline-flex; align-items: center; gap: 5px; border: 0; border-radius: 999px; background: var(--red); color: #fff; font-size: 15px; font-weight: 700; padding: 10px 17px 10px 14px; box-shadow: 0 6px 16px rgba(143, 37, 27, .35), inset 0 0 0 1.5px rgba(244, 207, 115, .6); cursor: pointer; }
 .pzf .pz-note { display: flex; align-items: center; gap: 8px; font-size: 12.5px; color: #8a6d4f; padding: 7px 10px; border-radius: 10px; background: rgba(251, 231, 179, .45); border: 1px dashed #e7c98e; }
 .pzf .pz-note svg { flex: none; color: #c9962b; }
 .pzf .pz-empty { display: grid; justify-items: center; text-align: center; gap: 6px; padding: 26px 18px 10px; color: var(--muted); font-size: 13px; line-height: 1.6; }
@@ -219,7 +219,7 @@ watch(() => [props.country, mall.loc?.lat, mall.loc?.lng, mall.loc?.region?.coun
 .pzf .btn.link { border: 0; min-height: 0; padding: 4px; }
 .pzf .banner { font-size: 13px; }
 @media (min-width: 768px) {
-  .pzf .pz-fab { bottom: 32px; inset-inline-end: max(24px, calc((100vw - 1240px) / 2 + 24px)); }
+  .pzf .pz-fab { bottom: calc(32px + var(--video-pill, 0px)); inset-inline-end: max(24px, calc((100vw - 1240px) / 2 + 24px)); }
 }
 /* a computer: the button to write sits in the first row, beside the search */
 .pzf .pzt-act .pz-fab { position: static; height: 38px; padding: 0 18px 0 14px; font-size: 15px; box-shadow: 0 3px 10px rgba(143, 37, 27, .22), inset 0 0 0 1.5px rgba(244, 207, 115, .55); white-space: nowrap; }

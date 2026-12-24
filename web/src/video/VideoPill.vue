@@ -32,7 +32,9 @@ const go = () => {
 // out and done: it says so for a while
 const timer = ref(0)
 watch(() => job.step === 'ready' && job.used, v => { clearTimeout(timer.value); if (v) timer.value = window.setTimeout(clear, 12000) }, { immediate: true })
-onBeforeUnmount(() => clearTimeout(timer.value))
+// what floats at the bottom of a page moves up by as much (PlazaFrame.vue)
+watch(on, v => document.documentElement.style.setProperty('--video-pill', v ? '78px' : '0px'), { immediate: true })
+onBeforeUnmount(() => { clearTimeout(timer.value); document.documentElement.style.removeProperty('--video-pill') })
 </script>
 
 <template>

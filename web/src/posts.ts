@@ -85,7 +85,7 @@ export interface ModAction {
   appeal: string; appeal_text?: string; appeal_at?: string; appeal_note?: string; appeal_until?: string
   // at which second of the video, and that it was found not to be their own
   at_secs?: number; copied?: boolean
-  by?: string; appeal_by?: string; customer_id?: number; branch_id?: number; who?: string
+  by?: string; appeal_by?: string; customer_id?: number; branch_id?: number; who?: string; case_id?: number
 }
 
 export const POST_TEXT_MAX = 1000

@@ -341,6 +341,8 @@ type VideoRoom struct {
 	Until *time.Time `json:"until,omitempty"`
 	// First: so many videos of this customer are still looked at first, and
 	// HeldSecs: so is one longer than this; 0: not for that
+	// Unseen: so is every one of theirs, the model being switched off
+	Unseen   bool  `json:"unseen,omitempty"`
 	First    int   `json:"first,omitempty"`
 	HeldSecs int   `json:"held_secs,omitempty"`
 	MaxSecs  int   `json:"max_secs"`

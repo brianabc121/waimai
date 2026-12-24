@@ -1914,6 +1914,8 @@ type ModAction struct {
 	CustomerID int64  `json:"customer_id,omitempty"`
 	BranchID   int64  `json:"branch_id,omitempty"`
 	Who        string `json:"who,omitempty"`
+	// CaseID is where the platform reads all of it again
+	CaseID int64 `json:"case_id,omitempty"`
 }
 
 func (a *App) modActions(ctx context.Context, where string, args ...any) ([]ModAction, error) {
@@ -1928,7 +1930,8 @@ func (a *App) modActionsBy(ctx context.Context, order, where string, args ...any
 	}
 	rows, err := a.DB.Query(ctx, `SELECT m.id, m.kind, m.target_kind, m.target_id, m.excerpt, m.rule, m.auto, m.until, m.days, m.removed, m.note,
 			m.created_at, m.lifted_at IS NOT NULL, m.appeal, m.appeal_text, m.appeal_at, m.appeal_note, coalesce(u.display_name, ''), coalesce(v.display_name, ''),
-			coalesce(m.customer_id, 0), coalesce(m.branch_id, 0), coalesce(nullif(c.nickname, ''), b.name, ''), m.at_secs, m.copied
+			coalesce(m.customer_id, 0), coalesce(m.branch_id, 0), coalesce(nullif(c.nickname, ''), b.name, ''), m.at_secs, m.copied,
+			coalesce((SELECT max(k.id) FROM moderation_cases k WHERE k.target_kind = m.target_kind AND k.target_id = m.target_id), 0)
 		FROM moderation_actions m LEFT JOIN users u ON u.id = m.by_admin LEFT JOIN users v ON v.id = m.appeal_by
 			LEFT JOIN customers c ON c.id = m.customer_id LEFT JOIN branches b ON b.id = m.branch_id
 		WHERE `+where+` ORDER BY `+order+` LIMIT 100`, args...)
@@ -1938,7 +1941,7 @@ func (a *App) modActionsBy(ctx context.Context, order, where string, args ...any
 	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (ModAction, error) {
 		var m ModAction
 		err := r.Scan(&m.ID, &m.Kind, &m.Target, &m.TargetID, &m.Excerpt, &m.Rule, &m.Auto, &m.Until, &m.Days, &m.Removed, &m.Note,
-			&m.At, &m.Lifted, &m.Appeal, &m.AppealText, &m.AppealAt, &m.AppealNote, &m.By, &m.AppealBy, &m.CustomerID, &m.BranchID, &m.Who, &m.AtSecs, &m.Copied)
+			&m.At, &m.Lifted, &m.Appeal, &m.AppealText, &m.AppealAt, &m.AppealNote, &m.By, &m.AppealBy, &m.CustomerID, &m.BranchID, &m.Who, &m.AtSecs, &m.Copied, &m.CaseID)
 		if m.Until != nil && m.Until.Year() >= 9000 {
 			m.Until, m.Forever = nil, true
 		}
@@ -1956,7 +1959,7 @@ func (a *App) modActionsBy(ctx context.Context, order, where string, args ...any
 func (a *App) MyCommunityActions(ctx context.Context, customerID int64) ([]ModAction, error) {
 	list, err := a.modActions(ctx, `m.customer_id=$1`, customerID)
 	for i := range list {
-		list[i].By, list[i].AppealBy, list[i].Who = "", "", ""
+		list[i].By, list[i].AppealBy, list[i].Who, list[i].CaseID = "", "", "", 0
 		// the platform's note is its own, but for what it decided about a hot
 		// post's reach: there it is the reason the writer was told
 		if !slices.Contains(heatActionKinds, list[i].Kind) {
@@ -1970,7 +1973,7 @@ func (a *App) MyCommunityActions(ctx context.Context, customerID int64) ([]ModAc
 func (a *App) StoreCommunityActions(ctx context.Context, branchID int64) ([]ModAction, error) {
 	list, err := a.modActions(ctx, `m.branch_id=$1`, branchID)
 	for i := range list {
-		list[i].By, list[i].AppealBy, list[i].Who = "", "", ""
+		list[i].By, list[i].AppealBy, list[i].Who, list[i].CaseID = "", "", "", 0
 		if !slices.Contains(heatActionKinds, list[i].Kind) {
 			list[i].Note = ""
 		}

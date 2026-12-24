@@ -68,6 +68,7 @@ const person = computed(() => job.base === PERSON)
 const look = computed(() => {
   const r = job.room
   if (!person.value || !r || job.used || !['run', 'sent', 'ready'].includes(job.step) || job.way?.held) return ''
+  if (r.unseen) return t('vdo.unseen')
   if (r.first) return t('vdo.first', { n: r.first })
   return r.held_secs && secs.value > r.held_secs ? t('vdo.long', { n: Math.round(r.held_secs / 60) }) : ''
 })

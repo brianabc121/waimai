@@ -175,7 +175,7 @@ extend({
   'cy.k_all': ['全部', 'All'], 'cy.k_post': ['动态', 'Posts'], 'cy.k_comment': ['评论', 'Comments'],
   'cy.src.report': ['举报', 'Reports'], 'cy.src.words': ['词库', 'Words'], 'cy.src.ai': ['AI', 'AI'], 'cy.src.prereview': ['新用户先审', 'New writer'],
   'cy.src.sample': ['抽检', 'Sample'], 'cy.src.rescan': ['词库回查', 'Word check'], 'cy.src.': ['全部来源', 'Any source'],
-  'cy.src.video_new': ['新人的视频', 'A new writer\'s video'], 'cy.src.video_long': ['长视频', 'Long video'], 'cy.src.video_unseen': ['视频没过 AI', 'Video not checked by AI'],
+  'cy.src.video_new': ['新人的视频', 'A new writer\'s video'], 'cy.src.video_long': ['长视频', 'Long video'], 'cy.src.video_unseen': ['视频 AI 没看', 'Video not looked at by AI'],
   'cy.src.stopped': ['处罚期间的视频', 'Video while limited'], 'cy.src.manual': ['手工打开', 'Opened by hand'],
   'cy.src.dupe': ['疑似刷屏', 'Same again'], 'cy.src.strict': ['城市严格模式', 'Strict city'], 'cy.src.plaza': ['进广场前审核', 'Before the plaza'], 'cy.src.industry': ['按摩类店铺', 'Massage store'],
   'cy.waited': ['等了 {t}', 'Waiting {t}'],
@@ -268,7 +268,7 @@ extend({
   'cy.ap.overturn': ['改判：恢复', 'Undo it'], 'cy.ap.uphold': ['维持原处理', 'Keep it'],
   'cy.ap.note': ['给作者的一句话', 'A line for the writer'],
   'cy.ap.same': ['最好由另一位管理员复核；只有一位管理员时也可以，会记录在案。', 'Best reviewed by another administrator; with one administrator it is fine, and it is recorded.'],
-  'cy.ap.none': ['没有申诉', 'No appeals'],
+  'cy.ap.case': ['看原来的内容', 'See what it was'], 'cy.ap.none': ['没有申诉', 'No appeals'],
   'cy.ap.upheld': ['维持', 'Kept'], 'cy.ap.overturned': ['已改判', 'Undone'],
   // what the platform decided about how far a hot post is read (docs/PLAZA_HEAT_DESIGN.md §9.3): no rule, a reason in words
   'cy.a.reach_hold': ['热门不放', 'Hot post held'], 'cy.a.reach_local': ['限本城', 'Kept local'], 'cy.a.heat_gamed': ['认定刷热度', 'Heat made up'],

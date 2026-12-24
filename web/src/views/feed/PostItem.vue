@@ -79,6 +79,8 @@ const oneRatio = computed(() => {
   const m = pics.value[0]
   return m?.w && m?.h ? Math.max(m.w / m.h, 0.75) : 1
 })
+// a video as it was taken, once that is known: 3:4 to 16:9
+const wide = computed(() => video.value?.w && video.value.h ? Math.min(Math.max(video.value.w / video.value.h, 0.75), 16 / 9) : 0)
 const view = (i: number) => { postEvent(p.value.id, 'open', props.src ?? ''); fx.view = { media: p.value.media, at: i } }
 
 // cards: what they are now; a coupon is claimed right here
@@ -208,7 +210,7 @@ async function remove() {
         <button v-for="(m, i) in pics" :key="m.url" type="button" class="pic" :style="grid === 'one' ? { aspectRatio: String(oneRatio) } : {}" @click="view(p.media.indexOf(m))">
           <img :src="m.url" alt="" loading="lazy" /></button>
       </div>
-      <button v-else-if="video && !split" type="button" class="vid" data-testid="post-video" :disabled="!!way" @click="view(p.media.indexOf(video))">
+      <button v-else-if="video && !split" type="button" class="vid" :class="{ wide: wide > 1 }" :style="wide ? { aspectRatio: String(wide) } : {}" data-testid="post-video" :disabled="!!way" @click="view(p.media.indexOf(video))">
         <img v-if="cover" :src="cover" alt="" loading="lazy" />
         <i v-if="!way" class="play" aria-hidden="true"><svg viewBox="0 0 24 24" width="26" height="26"><path d="M8 5.5v13l11-6.5z" fill="currentColor" /></svg></i>
         <span class="vh" data-testid="post-video-secs">{{ video.secs ? clock(video.secs) : t('fd.video') }}</span>
@@ -371,6 +373,7 @@ async function remove() {
 .pic { border: 0; padding: 0; background: #f1e7da; aspect-ratio: 1; overflow: hidden; cursor: zoom-in; border-radius: 4px; }
 .pic img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .vid { position: relative; display: block; width: 62%; max-width: 260px; aspect-ratio: 3 / 4; margin-top: 10px; border: 0; padding: 0; border-radius: 6px; background: #3b2a20; overflow: hidden; cursor: pointer; }
+.vid.wide { width: 100%; max-width: 420px; }
 .vid img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .play { position: absolute; left: 50%; top: 50%; width: 52px; height: 52px; margin: -26px 0 0 -26px; border-radius: 50%; background: rgba(0, 0, 0, .45); color: #fff; display: grid; place-items: center; }
 .vh { position: absolute; inset-inline-end: 8px; bottom: 8px; color: #fff; font-size: 12px; background: rgba(0, 0, 0, .45); border-radius: 4px; padding: 0 6px; }
