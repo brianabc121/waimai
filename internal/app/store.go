@@ -711,7 +711,7 @@ func (a *App) StorefrontFor(ctx context.Context, slug string, brandID int64, ser
 		}
 	}
 	cats = shown
-	sold, sales, err := salesCounts(ctx, a.DB, b.ID, brand.ID)
+	sold, sales, err := a.storeSales(ctx, b.ID, brand.ID)
 	if err != nil {
 		return nil, err
 	}

@@ -143,6 +143,8 @@ type App struct {
 
 	// fixed caches the language page's corrections of system texts.
 	fixed *sysFixCache
+	// sales keeps the sales shown on the stores' pages.
+	sales *salesCache
 
 	// JobLease and JobRenewEvery override how long a claimed job is held and
 	// how often a running one renews; zero means the defaults. Tests shorten them.
@@ -160,7 +162,7 @@ func (a *App) forCustomer(b *Branch) *Branch {
 // New makes the App; the stored data is sealed with a master key made from
 // the secret until UseDataKey sets DATA_KEY.
 func New(pool *pgxpool.Pool, secret string) *App {
-	a := &App{DB: pool, Secret: []byte(secret), SMS: LogSMS{}, mu: &sync.RWMutex{}, fixed: &sysFixCache{},
+	a := &App{DB: pool, Secret: []byte(secret), SMS: LogSMS{}, mu: &sync.RWMutex{}, fixed: &sysFixCache{}, sales: &salesCache{},
 		relayRT: newRelayRuntime(), media: media.Local{}}
 	a.UseDataKey("", "")
 	return a

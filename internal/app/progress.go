@@ -122,8 +122,7 @@ func (a *App) doneDay(ctx context.Context, b *Branch, at time.Time) (*DoneDay, e
 	at = at.In(loc)
 	from := time.Date(at.Year(), at.Month(), at.Day(), 0, 0, 0, 0, loc)
 	to := from.AddDate(0, 0, 1)
-	orders, err := queryOrders(ctx, a.DB, `o.branch_id=$1 AND EXISTS (SELECT 1 FROM order_items i
-		WHERE i.order_id = o.id AND i.ready_at >= $2 AND i.ready_at < $3) ORDER BY o.id`, b.ID, from, to)
+	orders, err := a.ordersMade(ctx, b.ID, from, to)
 	if err != nil {
 		return nil, err
 	}
@@ -134,6 +133,13 @@ func (a *App) doneDay(ctx context.Context, b *Branch, at time.Time) (*DoneDay, e
 	sort.Slice(out.Batches, func(i, j int) bool { return out.Batches[i].DoneAt.After(out.Batches[j].DoneAt) })
 	out.Summary = summarize(out.Batches)
 	return out, nil
+}
+
+// ordersMade are the orders with something the kitchen finished within
+// [from, to).
+func (a *App) ordersMade(ctx context.Context, branchID int64, from, to time.Time) ([]*Order, error) {
+	return queryOrders(ctx, a.DB, `o.branch_id=$1 AND o.id IN (SELECT i.order_id FROM order_items i
+		WHERE i.branch_id = $1 AND i.ready_at >= $2 AND i.ready_at < $3) ORDER BY o.id`, branchID, from, to)
 }
 
 // doneBatches splits an order into its batches and keeps those whose dishes

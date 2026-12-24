@@ -39,6 +39,24 @@ func (a *App) MakeCityReportsAt(ctx context.Context, now time.Time, orders, stor
 	return a.makeCityReports(ctx, now, cityDataNeed{orders, stores})
 }
 
+// OrdersOut and OrdersMade are the orders behind the riders' bar and the
+// finished tab of the kitchen's progress.
+func (a *App) OrdersOut(ctx context.Context, branchID int64) ([]*Order, error) {
+	return a.ordersOut(ctx, branchID)
+}
+
+func (a *App) OrdersMade(ctx context.Context, branchID int64, from, to time.Time) ([]*Order, error) {
+	return a.ordersMade(ctx, branchID, from, to)
+}
+
+// ForgetSales is what happens to the sales shown on the stores' pages when
+// they are too old.
+func (a *App) ForgetSales() {
+	a.sales.mu.Lock()
+	defer a.sales.mu.Unlock()
+	clear(a.sales.m)
+}
+
 // SetAIRetryWait shortens the wait before the model gateway sends again.
 func SetAIRetryWait(d time.Duration) { aiRetryWait = d }
 

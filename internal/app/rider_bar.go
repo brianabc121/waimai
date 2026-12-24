@@ -118,9 +118,7 @@ func (a *App) RiderBar(ctx context.Context, branchID int64, riders []QueuedRider
 		ids[i], at[r.ID] = r.ID, i
 	}
 	// the store's orders on riders' hands and with outside couriers
-	orders, err := queryOrders(ctx, a.DB, `o.branch_id=$1 AND (
-		EXISTS (SELECT 1 FROM delivery_tasks k WHERE k.order_id = o.id AND k.status IN ('assigned','picked_up','arrived'))
-		OR EXISTS (SELECT 1 FROM courier_jobs c WHERE c.order_id = o.id AND c.status = 'active')) ORDER BY o.id`, branchID)
+	orders, err := a.ordersOut(ctx, branchID)
 	if err != nil {
 		return nil, err
 	}
@@ -271,4 +269,13 @@ func (a *App) RiderBar(ctx context.Context, branchID int64, riders []QueuedRider
 		riders[i].Lane = laneOf(&riders[i])
 	}
 	return bar, nil
+}
+
+// ordersOut are the store's orders on its riders' hands and with outside
+// couriers. The two are looked up apart: joined by OR, all the orders the
+// store ever had were read (docs/PERFORMANCE_DESIGN.md P6).
+func (a *App) ordersOut(ctx context.Context, branchID int64) ([]*Order, error) {
+	return queryOrders(ctx, a.DB, `o.branch_id=$1 AND o.id IN (
+		SELECT k.order_id FROM delivery_tasks k WHERE k.branch_id = $1 AND k.status IN ('assigned','picked_up','arrived')
+		UNION ALL SELECT c.order_id FROM courier_jobs c WHERE c.branch_id = $1 AND c.status = 'active') ORDER BY o.id`, branchID)
 }
