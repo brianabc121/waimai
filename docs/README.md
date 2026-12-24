@@ -256,7 +256,7 @@
 |---|---|---|---|---|
 | [CODE_REVIEW_FIX_PLAN.md](CODE_REVIEW_FIX_PLAN.md) | codex 第一次全仓库审查（基线 bd3a6ed，31 项）的核对和修复方案 | **历史记录** | #159、#161、#162 | 后来改过：文中提到 OpenIM 的地方已过时：OpenIM 在 2026-12-05 删掉了，聊天都走本系统自己的接口（[SECURITY_DESIGN.md](SECURITY_DESIGN.md) SEC-12，PR #307）<br>还没做：员工独立聊天身份另出方案，还没做 |
 | [SECURITY_REVIEW_NEW_MODULES.md](SECURITY_REVIEW_NEW_MODULES.md) | 新模块安全专项审查（安全方案第 0 批） | **历史记录** | #287、#288 |  |
-| [CODE_REVIEW_DESIGN.md](CODE_REVIEW_DESIGN.md) | 以后怎么做代码审查：审查台账（每次审了哪个提交、哪些代码、总结）、按“PR × 文件”算哪些没审过、发起时选“只审新增”或“全局重审”、分块和档位、工具 `tools/reviewscope` | **已落实** | 方案 #507、实现 #508 | 台账在 [reviews/](reviews/README.md)：总表、R1–R11 每次一页总结、覆盖清单、已定的事 [KNOWN.md](reviews/KNOWN.md)、审查和核实简报；`make review-status` 看还有多少没审。实现时改的细节见方案第 15 节；第一次“只审新增”是 R11（2026-12-22），分块规则加到 71 块，见方案第 16 节；代码审查 21f1e0c 第 7 批（PR #622）：工具修了 13 处（改过名的文件、空计划、`record` 的参数等） |
+| [CODE_REVIEW_DESIGN.md](CODE_REVIEW_DESIGN.md) | 以后怎么做代码审查：审查台账（每次审了哪个提交、哪些代码、总结）、按“PR × 文件”算哪些没审过、发起时选“只审新增”或“全局重审”、分块和档位、工具 `tools/reviewscope` | **已落实** | 方案 #507、实现 #508 | 台账在 [reviews/](reviews/README.md)：总表、R1–R12 每次一页总结、覆盖清单、已定的事 [KNOWN.md](reviews/KNOWN.md)、审查和核实简报；`make review-status` 看还有多少没审。实现时改的细节见方案第 15 节；第一次“只审新增”是 R11（2026-12-22），分块规则加到 71 块，见方案第 16 节；第二次是 R12（2026-12-25），加到 88 块，见第 17 节；代码审查 21f1e0c 第 7 批（PR #622）：工具修了 13 处（改过名的文件、空计划、`record` 的参数等） |
 
 ## 没有单独方案文档的改动
 

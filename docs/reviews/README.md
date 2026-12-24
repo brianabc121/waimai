@@ -29,26 +29,27 @@
 | R8 | 2026-12-16 | Claude `/code-review`，后端 high、前端 medium | 指定 PR | `a8647ba` | 开放接口 #438–#472：新文件整份、老文件只看改动 | 48 个问题 | #474–#476 | [有](coverage/R8.json) | [R8-a8647ba.md](R8-a8647ba.md) |
 | R9 | 2026-12-17 | Claude | 指定分支 | `8b8779f` | brian 的订单页改版分支 | 没有金额余额错误，问题在合并时修了 | #504 | 没有（合并时又改过，#504 在 R10 里审过） | [R9-8b8779f.md](R9-8b8779f.md) |
 | R10 | 2026-12-17 | Claude `/code-review`，后端 high、前端 medium | 指定 PR | `4985cb9` | 提交范围 `e9affd2..4985cb9`（#473、#477–#506），8 块，新文件整份、老文件只看改动 | 26 个问题 | 3 批全部修完：#509（第 1 批）、#510（第 2 批）、#511（第 3 批） | [有](coverage/R10.json) | [R10-4985cb9.md](R10-4985cb9.md) |
-| R11 | 2026-12-22 | Claude `/code-review`（Fable 5.2），20 块 high、14 块 medium | 只审新增 | `21f1e0c` | R7、R8、R10 之后没审过的全部代码：34 块、1,305 个文件、77,847 行，来自 209 个 PR | 493 条（重要 223、小 270） | 分 8 批修（brian 2026-12-22 选）：第 1 批 #608、第 2 批 #610、第 3 批 #613，其余在修 | [有](coverage/R11.json) | [R11-21f1e0c.md](R11-21f1e0c.md) |
+| R11 | 2026-12-22 | Claude `/code-review`（Fable 5.2），20 块 high、14 块 medium | 只审新增 | `21f1e0c` | R7、R8、R10 之后没审过的全部代码：34 块、1,305 个文件、77,847 行，来自 209 个 PR | 493 条（重要 223、小 270） | 分 8 批全部修完（brian 2026-12-22 选）：#608、#610、#613、#615、#617、#618、#622、#624 | [有](coverage/R11.json) | [R11-21f1e0c.md](R11-21f1e0c.md) |
+| R12 | 2026-12-25 | Claude `/code-review`（Opus 5.6），27 块 high、11 块 medium | 只审新增 | `d70f746` | R11 之后没审过的全部代码：38 块、1,018 个文件、99,471 行，来自 85 个 PR | 704 条（重要 431、小 269、没分级 4） | 还没修，等 brian 选 | [有](coverage/R12.json) | [R12-d70f746.md](R12-d70f746.md) |
 
 ## 怎么发起
 
 brian 说要审查，就开一个审查线程，照下面做（详细见方案第 8 节）：
 
-1. `make review-status`（默认看 `HEAD`，在最新 main 上跑；浅克隆先 `git fetch --unshallow origin`，要跑两分多钟）：看还有多少没审、两种方式各多大、粗估要几个 5 小时额度。发一张卡让 brian 选：只审新增、全局重审、只审某几块或某几个 PR。
-2. `make review-plan MODE=new ID=R12 PLAN=/tmp/review/R12`（全局重审 `MODE=full`；指定 `MODE=pick CHUNKS=B01,F02` 或 `PRS=483-493`）。排完先看兜底块（B36、F12、F01）多大：超过 5,000 行说明有新功能没归块，先在 [chunks.json](chunks.json) 按功能加块再重排（R11 加过 7 块）。把计划目录复制到项目文件 `code-review/R12-<基线>/plan/`。
+1. `make review-status`（默认看 `HEAD`，在最新 main 上跑；浅克隆先 `git fetch --unshallow origin`，要跑三四分钟）：看还有多少没审、两种方式各多大、粗估要几个 5 小时额度。发一张卡让 brian 选：只审新增、全局重审、只审某几块或某几个 PR。
+2. `make review-plan MODE=new ID=R13 PLAN=/tmp/review/R13`（全局重审 `MODE=full`；指定 `MODE=pick CHUNKS=B01,F02` 或 `PRS=483-493`）。排完先看兜底块（B36、F12、F01）多大：超过 5,000 行说明有新功能没归块，先在 [chunks.json](chunks.json) 按功能加块再重排（R11 加过 7 块，R12 加过 17 块）。把计划目录复制到项目文件 `code-review/R13-<基线>/plan/`。
 3. 每块一个 Agent，各用一个 git worktree（检出计划的基线），照 [AGENT_BRIEF.md](AGENT_BRIEF.md) 跑一次 `/code-review`；遍数是 2 的块跑两次。一个 5 小时窗口里 high 不超过 7 块，同时跑 4–6 个。
 4. 金额、余额、库存类的重要条目照 [VERIFY_BRIEF.md](VERIFY_BRIEF.md) 核实；**发现现有金额余额错误，按铁规则先报 brian**。
 5. 出报告（Claude 文档 + 项目文件里的全部条目），对一遍 [KNOWN.md](KNOWN.md)。
-6. `make review-record PLAN=/tmp/review/R12 DONE=all FINISH=1` 写覆盖清单（一个窗口跑不完就先登记跑完的块，不加 `FINISH`，下个窗口接着跑）；照 [TEMPLATE.md](TEMPLATE.md) 写总结页，总表加一行，更新下面“现在还有多少没审”，开一个只改 `docs/` 的 PR。
+6. `make review-record PLAN=/tmp/review/R13 DONE=all FINISH=1` 写覆盖清单（一个窗口跑不完就先登记跑完的块，不加 `FINISH`，下个窗口接着跑）；照 [TEMPLATE.md](TEMPLATE.md) 写总结页，总表加一行，更新下面“现在还有多少没审”，开一个只改 `docs/` 的 PR。
 7. brian 选怎么修；修复 PR 合并后在总结页“修复”一节补 PR 号。修复 PR 本身留给下一次“只审新增”。
 
 ## 现在还有多少没审
 
-2026-12-22 按 main `21f1e0c`（#603）算，登记 R11 以后，台账里有 R7、R8、R10、R11 四份覆盖清单：
+2026-12-25 按 main `d5b2a80`（#707）算，登记 R12 以后，台账里有 R7、R8、R10、R11、R12 五份覆盖清单：
 
-- **只审新增**：0 行。R11 把之前没审过的都审了（77,847 行、1,305 个文件、209 个 PR）。`21f1e0c` 之后合并的 PR，包括 R11 的修复 PR，留给下一次。
-- **全局重审**：2,164 个文件、541,481 行，76 块（high 39、medium 37，其中 17 块动钱、审两遍），粗估 10.6 个 5 小时额度。
-- 上次全局重审：R7（`5b80f72`，2026-12-14），之后合并了 172 个 PR。
+- **只审新增**：0 行。R12 把 R11 之后没审过的都审了（99,471 行、1,018 个文件、85 个 PR）。`d5b2a80` 之后合并的 PR，包括以后 R12 的修复 PR，留给下一次。
+- **全局重审**：2,508 个文件、636,176 行，95 块（high 53、medium 42，其中 24 块动钱、审两遍），粗估 12.9 个 5 小时额度。
+- 上次全局重审：R7（`5b80f72`，2026-12-14），之后合并了 274 个 PR。
 
 粗估额度按 R7 的经验（high 档约 8 块用完一个 5 小时额度）和块的大小算，只用来比两种方式差多少。每次登记新审查后，用 `make review-status` 的结果更新这一节。

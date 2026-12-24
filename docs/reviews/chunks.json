@@ -47,7 +47,7 @@
       "level": "high",
       "money": true,
       "match": [
-        "^internal/app/(?:open_[^/]*|platform_push[^/]*|partner_callbacks|platform_catalog|platform_items|sandbox)\\.go$",
+        "^internal/app/(?:open_[^/]*|platform_push[^/]*|partner_callbacks|platform_catalog|platform_items|platform_rider|sandbox)\\.go$",
         "^internal/httpapi/(?:open[^/]*|platform_api)\\.go$",
         "^deploy/(?:sandbox-rebuild\\.sh|env\\.sandbox\\.example)$"
       ]
@@ -61,6 +61,100 @@
         "^internal/app/(?:order_edit|order_change_requests|dispatch[^/]*|cash_[^/]*|rider_float|order_no|admin_orders)\\.go$",
         "^internal/httpapi/(?:order_edit|dispatch|admin_orders)\\.go$",
         "^internal/orderno/"
+      ]
+    },
+    {
+      "code": "B41",
+      "title": "免找零：货到付款的找零存进店铺余额、门口更正",
+      "level": "high",
+      "money": true,
+      "match": [
+        "^internal/app/change_[^/]*\\.go$"
+      ]
+    },
+    {
+      "code": "B42",
+      "title": "自建群里的拼单：开单、分账、付款、拼单链接",
+      "level": "high",
+      "money": true,
+      "match": [
+        "^internal/app/group_order[^/]*\\.go$"
+      ]
+    },
+    {
+      "code": "B43",
+      "title": "商家拼单：发起、截单、每人一张预约单、团长优惠、取餐点、付款码",
+      "level": "high",
+      "money": true,
+      "match": [
+        "^internal/app/group_run[^/]*\\.go$",
+        "^internal/httpapi/group_run[^/]*\\.go$"
+      ]
+    },
+    {
+      "code": "B44",
+      "title": "平台服务费：计费记账、付款、欠费停用、账单",
+      "level": "high",
+      "money": true,
+      "match": [
+        "^internal/app/platform_fee[^/]*\\.go$",
+        "^internal/httpapi/platform_fee[^/]*\\.go$"
+      ]
+    },
+    {
+      "code": "B45",
+      "title": "商家余额：平台券补贴入账、退款收回、每日检查",
+      "level": "high",
+      "money": true,
+      "match": [
+        "^internal/app/merchant_balance[^/]*\\.go$"
+      ]
+    },
+    {
+      "code": "B46",
+      "title": "用户等级：成长值、每月复核、等级券、平台后台",
+      "level": "high",
+      "match": [
+        "^internal/app/levels[^/]*\\.go$",
+        "^internal/httpapi/levels\\.go$",
+        "^internal/levels/"
+      ]
+    },
+    {
+      "code": "B47a",
+      "title": "活动召集（上）：发起、报名和候补、截止提醒、活动卡、平台接口、SEO",
+      "level": "high",
+      "match": [
+        "^internal/app/(?:meetups|meetup_(?:people|clock|card|again|admin|seo))\\.go$",
+        "^internal/httpapi/meetups\\.go$"
+      ]
+    },
+    {
+      "code": "B47b",
+      "title": "活动召集（下）：商家活动、课程名额、签到送券、活动群、活动后",
+      "level": "high",
+      "match": [
+        "^internal/app/meetup[^/]*\\.go$",
+        "^internal/httpapi/meetup[^/]*\\.go$"
+      ]
+    },
+    {
+      "code": "B48",
+      "title": "顾客自己建群和群友私聊",
+      "level": "high",
+      "match": [
+        "^internal/app/(?:owngroups[^/]*|dm)\\.go$",
+        "^internal/httpapi/owngroups\\.go$"
+      ]
+    },
+    {
+      "code": "B49",
+      "title": "视频：分段上传、转码、广场和聊天视频、权限和清理",
+      "level": "high",
+      "match": [
+        "^internal/app/videos[^/]*\\.go$",
+        "^internal/httpapi/videos[^/]*\\.go$",
+        "^internal/media/long\\.go$"
       ]
     },
     {
@@ -97,7 +191,7 @@
       "level": "high",
       "money": true,
       "match": [
-        "^internal/app/(?:wallet[^/]*|stored|chain_wallet|hq_stored|hq_interstore|hq_finance|membership|members|members_list|balance_consent|desk_credit|table_credit)\\.go$"
+        "^internal/app/(?:wallet[^/]*|stored|chain_wallet|hq_stored|hq_interstore|hq_finance|membership|members|members_list|balance_consent|desk_credit|table_credit|balance_limits|code_gate)\\.go$"
       ]
     },
     {
@@ -294,7 +388,7 @@
       "title": "动态、广场、社区审核、评价",
       "level": "medium",
       "match": [
-        "^internal/app/(?:posts|post_[^/]*|plaza[^/]*|community[^/]*|moderation|reviews)\\.go$"
+        "^internal/app/(?:posts|post_[^/]*|plaza[^/]*|community[^/]*|moderation|reviews|rating)\\.go$"
       ]
     },
     {
@@ -310,7 +404,8 @@
       "title": "新闻",
       "level": "medium",
       "match": [
-        "^internal/app/(?:news[^/]*)\\.go$"
+        "^internal/app/(?:news[^/]*)\\.go$",
+        "^internal/newsstyle/"
       ]
     },
     {
@@ -416,6 +511,79 @@
       ]
     },
     {
+      "code": "F18",
+      "title": "平台服务费、免找零页面（商家和平台后台）",
+      "level": "high",
+      "money": true,
+      "match": [
+        "^web/src/(?:fee[A-Z]\\w*|fees|change|changeSplit|deskChange|deskPay)\\.ts$",
+        "^web/src/views/(?:Fee\\w*|OrderFee|ReconFees|Change\\w*Sheet|ChangeLine)\\.vue$",
+        "^web/src/views/admin/(?:AdminFee\\w*\\.vue|fee\\w*\\.ts)$",
+        "^web/src/views/hq/HqFees\\.vue$"
+      ]
+    },
+    {
+      "code": "F19",
+      "title": "拼单页面：自建群拼单、商家拼单、取餐点、付款码、广场拼单",
+      "level": "high",
+      "money": true,
+      "match": [
+        "^web/src/(?:groupOrders|groupOrderStrings|groupRuns|runs|runTag|runPlaces|plazaRuns)\\.ts$",
+        "^web/src/views/groups/GroupOrder\\w*\\.vue$",
+        "^web/src/views/runs/"
+      ]
+    },
+    {
+      "code": "F20",
+      "title": "活动召集页面：顾客、商家、平台后台",
+      "level": "medium",
+      "match": [
+        "^web/src/(?:meetup\\w*|storeMeetups)\\.ts$",
+        "^web/src/views/meetups/",
+        "^web/src/views/groups/Meetup\\w*\\.vue$",
+        "^web/src/views/admin/community/(?:CommunityMeetups\\.vue|meetupsAdmin\\.ts)$"
+      ]
+    },
+    {
+      "code": "F21",
+      "title": "顾客自己建群、投票、群友私聊页面",
+      "level": "medium",
+      "match": [
+        "^web/src/(?:ownGroups|ownPolls|dm|sendGroupStrings)\\.ts$",
+        "^web/src/views/groups/(?:Own\\w*|GroupAva|MemberChatPage|SendToGroup)\\.vue$",
+        "^web/src/views/admin/community/(?:CommunityOwnGroups\\.vue|ownGroupsAdmin\\.ts)$"
+      ]
+    },
+    {
+      "code": "F22",
+      "title": "视频页面：设备上转码、分段上传、播放、聊天视频",
+      "level": "high",
+      "match": [
+        "^web/src/video/",
+        "^web/src/views/VideoTestView\\.vue$",
+        "^web/src/views/admin/community/(?:CommunityVideos|Video\\w*)\\.vue$",
+        "^web/src/views/admin/community/videos\\.ts$"
+      ]
+    },
+    {
+      "code": "F23",
+      "title": "用户等级页面",
+      "level": "medium",
+      "match": [
+        "^web/src/level/",
+        "^web/src/views/me/MyLevel\\w*\\.vue$",
+        "^web/src/views/admin/levels/"
+      ]
+    },
+    {
+      "code": "F24",
+      "title": "平台后台新闻写稿页",
+      "level": "medium",
+      "match": [
+        "^web/src/views/admin/news/"
+      ]
+    },
+    {
       "code": "F13",
       "title": "开放接口页面、开发者页、沙箱提示",
       "level": "medium",
@@ -458,7 +626,7 @@
       "level": "high",
       "money": true,
       "match": [
-        "^web/src/(?:deliveryFail|handoffCheck|handoffStaff|handoffWords|riderBar|riderBarStrings|riderSwap|stats|reasonPicks|reasonWords|writeOff|zoneColor|zoneTime)\\.ts$",
+        "^web/src/(?:deliveryFail|handoffCheck|handoffStaff|handoffWords|riderBar|riderBarStrings|riderSwap|stats|reasonPicks|reasonWords|writeOff|failAlarm|swapPlan|statsMath|zoneColor|zoneTime)\\.ts$",
         "^web/src/views/(?:CourierFailSheet|DeliveredSheet|FailAlarm|FailCloseSheet|FailInfo|FailRecordTag|HandoffCheckRow|HandoffCheckSheet|HandoffDigits|OrdersRiderBar|ReasonSheet|StatsView|SwapSheet|TroubleAlarm|TroubleDesk|ZoneTag)\\.vue$"
       ]
     },
@@ -582,7 +750,7 @@
       "title": "广场、动态、新闻、商城",
       "level": "medium",
       "match": [
-        "^web/src/views/(plaza|feed|news|mall)/|^web/src/(plaza\\w*|posts|postStats|news|mall|mallBrand|homeApp|seo|site|cities|cameFrom)\\.ts$|^web/src/views/HomeView\\."
+        "^web/src/views/(plaza|feed|news|mall)/|^web/src/(plaza\\w*|posts|postStats|news|mall|mallBrand|homeApp|seo|site|cities|cameFrom)\\.ts$|^web/src/views/HomeView\\.|^web/src/review\\.ts$|^web/src/views/review/"
       ]
     },
     {

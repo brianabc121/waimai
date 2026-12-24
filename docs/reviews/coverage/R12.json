@@ -1,0 +1,4881 @@
+{
+  "id": "R12",
+  "date": "2026-12-24",
+  "tool": "claude /code-review",
+  "mode": "new",
+  "status": "done",
+  "base": "d70f7464251738c19b0acd2592a4258a07d17839",
+  "chunks": [
+    {
+      "code": "B34",
+      "level": "high",
+      "passes": 1,
+      "flags": "--max-findings all --include-nits",
+      "whole": [
+        "internal/app/open_exports.go",
+        "internal/app/open_key_remind.go",
+        "internal/app/platform_push_edit.go",
+        "internal/app/platform_push_replace.go",
+        "internal/app/platform_rider.go",
+        "internal/httpapi/open_backoffice_writes.go",
+        "internal/httpapi/open_body.go",
+        "internal/httpapi/open_errors_zh.go",
+        "internal/httpapi/open_reports.go",
+        "internal/httpapi/open_retire.go",
+        "internal/httpapi/open_shapes.go",
+        "internal/httpapi/open_zh.go"
+      ],
+      "diffs": [
+        {
+          "commit": "676cbe65abd935ba500c3547c0c4ca9f8d96e05c",
+          "pr": 613,
+          "files": [
+            "internal/app/open_keys.go",
+            "internal/app/open_webhooks.go",
+            "internal/httpapi/open_backoffice.go"
+          ]
+        },
+        {
+          "commit": "9cfabbc2b0a4c05689cec87ea808dde3a804561f",
+          "pr": 615,
+          "files": [
+            "internal/app/open_webhooks.go",
+            "internal/app/partner_callbacks.go",
+            "internal/httpapi/open_webhooks.go"
+          ]
+        },
+        {
+          "commit": "0f2694ac8630767a2b47cf3961de5a8f2f196113",
+          "pr": 619,
+          "files": [
+            "internal/app/open_webhooks.go"
+          ]
+        },
+        {
+          "commit": "eab7c0240b9dc31b25f6d1f88481ab2d9c9d18e3",
+          "pr": 625,
+          "files": [
+            "internal/httpapi/open_reads.go"
+          ]
+        },
+        {
+          "commit": "d9384afc8153c4ef69e92f46d4b7f8392079cf38",
+          "pr": 624,
+          "files": [
+            "internal/app/open_monitor.go",
+            "internal/app/platform_items.go",
+            "internal/httpapi/open_monitor.go",
+            "internal/httpapi/platform_api.go"
+          ]
+        },
+        {
+          "commit": "96a6f25259c5939e63ff4a4f94727587082e6365",
+          "pr": 638,
+          "files": [
+            "internal/httpapi/open_backoffice.go"
+          ]
+        },
+        {
+          "commit": "6397e88b1a8cffcb0ccc5cac9d2ba5080e86cf45",
+          "pr": 640,
+          "files": [
+            "internal/app/open_keys.go",
+            "internal/app/open_webhooks.go",
+            "internal/app/platform_push.go",
+            "internal/httpapi/open.go",
+            "internal/httpapi/open_backoffice.go"
+          ]
+        },
+        {
+          "commit": "a95f869efd36e1808ef1a3447e6124ff1f24857d",
+          "pr": 641,
+          "files": [
+            "internal/app/open_keys.go",
+            "internal/httpapi/open_backoffice.go"
+          ]
+        },
+        {
+          "commit": "6447829b2cee2bdf95a51e1e24277777c7f3f11c",
+          "pr": 642,
+          "files": [
+            "internal/app/open_reads.go",
+            "internal/httpapi/open_backoffice.go",
+            "internal/httpapi/open_reads.go"
+          ]
+        },
+        {
+          "commit": "ebbfc4bc5787d8e9d4b9ed0b21f8f9845ad07927",
+          "pr": 643,
+          "files": [
+            "internal/httpapi/open_backoffice.go",
+            "internal/httpapi/open_writes3.go"
+          ]
+        },
+        {
+          "commit": "aa053158cb5a3e92723876fb66afbc8cdefcf491",
+          "pr": 646,
+          "files": [
+            "internal/httpapi/open_reads.go",
+            "internal/httpapi/open_webhooks.go",
+            "internal/httpapi/open_writes2.go",
+            "internal/httpapi/open_writes3.go",
+            "internal/httpapi/open_writes4.go"
+          ]
+        },
+        {
+          "commit": "752ba23d3cb1bb32e1793ca91466e9d2224f4fce",
+          "pr": 647,
+          "files": [
+            "internal/app/open_keys.go",
+            "internal/httpapi/open.go",
+            "internal/httpapi/platform_api.go"
+          ]
+        },
+        {
+          "commit": "8547065949f468020cdf27df548968ae7390fec8",
+          "pr": 649,
+          "files": [
+            "internal/httpapi/open.go",
+            "internal/httpapi/open_reads.go"
+          ]
+        },
+        {
+          "commit": "45d4f729fd4b49a4928d7e5f0f90539299b6fd7a",
+          "pr": 650,
+          "files": [
+            "internal/app/open_keys.go",
+            "internal/httpapi/open.go",
+            "internal/httpapi/open_backoffice.go",
+            "internal/httpapi/open_reads.go",
+            "internal/httpapi/platform_api.go"
+          ]
+        },
+        {
+          "commit": "3e526c0e764214f8b6007f368b544a99f490b65d",
+          "pr": 651,
+          "files": [
+            "internal/app/open_stats.go",
+            "internal/app/open_webhooks.go",
+            "internal/httpapi/open.go",
+            "internal/httpapi/open_docs.go",
+            "internal/httpapi/open_reads.go",
+            "internal/httpapi/open_webhooks.go"
+          ]
+        },
+        {
+          "commit": "eee039dd8aae824029c981bf98aff945d69df66a",
+          "pr": 652,
+          "files": [
+            "internal/httpapi/open_backoffice.go"
+          ]
+        },
+        {
+          "commit": "e16147dd138325eaf66723826301b8fbca8c40bf",
+          "pr": 661,
+          "files": [
+            "internal/app/open_partners.go",
+            "internal/app/partner_callbacks.go",
+            "internal/app/platform_push.go",
+            "internal/app/sandbox.go",
+            "internal/httpapi/open_backoffice.go",
+            "internal/httpapi/open_reads.go",
+            "internal/httpapi/platform_api.go"
+          ]
+        },
+        {
+          "commit": "1622efed7df4f4e3b715171fc3d88d473b8aacec",
+          "pr": 667,
+          "files": [
+            "internal/httpapi/open.go",
+            "internal/httpapi/platform_api.go"
+          ]
+        },
+        {
+          "commit": "620ee6372ebb00fdf7b8a4c5308ef52a74ef89f1",
+          "pr": 669,
+          "files": [
+            "internal/app/open_stats.go",
+            "internal/app/platform_push.go",
+            "internal/app/platform_push_admin.go",
+            "internal/httpapi/platform_api.go"
+          ]
+        },
+        {
+          "commit": "32dbe462661ba350c24db031617e6193d05dac9f",
+          "pr": 674,
+          "files": [
+            "internal/app/platform_push.go",
+            "internal/httpapi/platform_api.go"
+          ]
+        },
+        {
+          "commit": "95738f8039c57d908b31462678855fdf08806137",
+          "pr": 677,
+          "files": [
+            "internal/app/open_stats.go",
+            "internal/app/platform_items.go",
+            "internal/app/platform_push.go",
+            "internal/app/platform_push_admin.go",
+            "internal/httpapi/open_reads.go",
+            "internal/httpapi/platform_api.go"
+          ]
+        },
+        {
+          "commit": "9284233371993ca15540abe954d45531467eff43",
+          "pr": 685,
+          "files": [
+            "internal/httpapi/open_backoffice.go"
+          ]
+        }
+      ]
+    },
+    {
+      "code": "B35+B41",
+      "level": "high",
+      "passes": 1,
+      "flags": "--max-findings all --include-nits",
+      "whole": [
+        "internal/app/change_balance.go",
+        "internal/app/change_fix.go"
+      ],
+      "diffs": [
+        {
+          "commit": "2cbf00d314367e4dde7227923943953d007de187",
+          "pr": 608,
+          "files": [
+            "internal/app/cash_round.go",
+            "internal/app/dispatch.go",
+            "internal/app/dispatch_courier.go",
+            "internal/app/rider_float.go",
+            "internal/httpapi/dispatch.go"
+          ]
+        },
+        {
+          "commit": "9cfabbc2b0a4c05689cec87ea808dde3a804561f",
+          "pr": 615,
+          "files": [
+            "internal/app/dispatch.go",
+            "internal/app/dispatch_delivered.go",
+            "internal/app/dispatch_queue.go",
+            "internal/app/order_change_requests.go",
+            "internal/app/rider_float.go"
+          ]
+        },
+        {
+          "commit": "0b713f84b6553d2ecc05e9bae55a9d2632700ff8",
+          "pr": 620,
+          "files": [
+            "internal/app/cash_change.go",
+            "internal/app/cash_rules.go",
+            "internal/app/dispatch.go",
+            "internal/app/dispatch_back.go",
+            "internal/app/dispatch_courier.go",
+            "internal/app/rider_float.go"
+          ]
+        },
+        {
+          "commit": "eab7c0240b9dc31b25f6d1f88481ab2d9c9d18e3",
+          "pr": 625,
+          "files": [
+            "internal/app/dispatch_courier.go"
+          ]
+        },
+        {
+          "commit": "db28b29eb7596c30dd5ba191f237f34253cea019",
+          "pr": 629,
+          "files": [
+            "internal/app/cash_change.go",
+            "internal/app/dispatch_courier.go",
+            "internal/app/order_edit.go"
+          ]
+        },
+        {
+          "commit": "9b51c8c378d2d6812f3f2a09c85d61dc11785c79",
+          "pr": 648,
+          "files": [
+            "internal/app/dispatch.go",
+            "internal/app/order_edit.go"
+          ]
+        },
+        {
+          "commit": "e16147dd138325eaf66723826301b8fbca8c40bf",
+          "pr": 661,
+          "files": [
+            "internal/app/dispatch_courier.go"
+          ]
+        },
+        {
+          "commit": "620ee6372ebb00fdf7b8a4c5308ef52a74ef89f1",
+          "pr": 669,
+          "files": [
+            "internal/app/order_edit.go"
+          ]
+        },
+        {
+          "commit": "ea0aeb946586f84daefda9eae6ed6bdaebb1c6eb",
+          "pr": 687,
+          "files": [
+            "internal/app/dispatch.go"
+          ]
+        }
+      ]
+    },
+    {
+      "code": "B42",
+      "level": "high",
+      "passes": 1,
+      "flags": "--max-findings all --include-nits",
+      "whole": [
+        "internal/app/group_order_links.go",
+        "internal/app/group_orders.go"
+      ]
+    },
+    {
+      "code": "B43",
+      "level": "high",
+      "passes": 1,
+      "flags": "--max-findings all --include-nits",
+      "whole": [
+        "internal/app/group_run_codes.go",
+        "internal/app/group_run_places.go",
+        "internal/app/group_runs.go",
+        "internal/app/group_runs_clock.go",
+        "internal/app/group_runs_order.go",
+        "internal/app/group_runs_pay.go",
+        "internal/app/group_runs_perk.go",
+        "internal/app/group_runs_trip.go",
+        "internal/httpapi/group_runs.go"
+      ]
+    },
+    {
+      "code": "B44",
+      "level": "high",
+      "passes": 1,
+      "flags": "--max-findings all --include-nits",
+      "whole": [
+        "internal/app/platform_fee.go",
+        "internal/app/platform_fee_alert.go",
+        "internal/app/platform_fee_hq.go",
+        "internal/app/platform_fee_lock.go",
+        "internal/app/platform_fee_lock_views.go",
+        "internal/app/platform_fee_notes.go",
+        "internal/app/platform_fee_pay.go",
+        "internal/app/platform_fee_pay_check.go",
+        "internal/app/platform_fee_sources.go",
+        "internal/app/platform_fee_views.go",
+        "internal/httpapi/platform_fee.go",
+        "internal/httpapi/platform_fee_export.go",
+        "internal/httpapi/platform_fee_gate.go",
+        "internal/httpapi/platform_fee_hq.go"
+      ]
+    },
+    {
+      "code": "B45",
+      "level": "high",
+      "passes": 1,
+      "flags": "--max-findings all --include-nits",
+      "whole": [
+        "internal/app/merchant_balance.go",
+        "internal/app/merchant_balance_check.go"
+      ]
+    },
+    {
+      "code": "B46",
+      "level": "high",
+      "passes": 1,
+      "flags": "--max-findings all --include-nits",
+      "whole": [
+        "internal/app/levels.go",
+        "internal/app/levels_admin.go",
+        "internal/app/levels_coupons.go",
+        "internal/app/levels_look.go",
+        "internal/app/levels_me.go",
+        "internal/httpapi/levels.go",
+        "internal/levels/levels.go"
+      ]
+    },
+    {
+      "code": "B47a",
+      "level": "high",
+      "passes": 1,
+      "flags": "--max-findings all --include-nits",
+      "whole": [
+        "internal/app/meetup_admin.go",
+        "internal/app/meetup_again.go",
+        "internal/app/meetup_card.go",
+        "internal/app/meetup_clock.go",
+        "internal/app/meetup_people.go",
+        "internal/app/meetup_seo.go",
+        "internal/app/meetups.go",
+        "internal/httpapi/meetups.go"
+      ]
+    },
+    {
+      "code": "B47b",
+      "level": "high",
+      "passes": 1,
+      "flags": "--max-findings all --include-nits",
+      "whole": [
+        "internal/app/meetup_after.go",
+        "internal/app/meetup_class.go",
+        "internal/app/meetup_group.go",
+        "internal/app/meetup_group_store.go",
+        "internal/app/meetup_store.go",
+        "internal/httpapi/meetup_store.go"
+      ]
+    },
+    {
+      "code": "B48",
+      "level": "high",
+      "passes": 1,
+      "flags": "--max-findings all --include-nits",
+      "whole": [
+        "internal/app/dm.go",
+        "internal/app/owngroups.go",
+        "internal/app/owngroups_admin.go",
+        "internal/app/owngroups_guard.go",
+        "internal/app/owngroups_links.go",
+        "internal/app/owngroups_members.go",
+        "internal/app/owngroups_msg.go",
+        "internal/app/owngroups_poll.go",
+        "internal/app/owngroups_sweep.go",
+        "internal/app/owngroups_voice.go",
+        "internal/httpapi/owngroups.go"
+      ]
+    },
+    {
+      "code": "B49",
+      "level": "high",
+      "passes": 1,
+      "flags": "--max-findings all --include-nits",
+      "whole": [
+        "internal/app/videos.go",
+        "internal/app/videos_chat.go",
+        "internal/app/videos_make.go",
+        "internal/app/videos_people.go",
+        "internal/app/videos_small.go",
+        "internal/app/videos_use.go",
+        "internal/httpapi/videos.go",
+        "internal/httpapi/videos_chat.go",
+        "internal/media/long.go"
+      ]
+    },
+    {
+      "code": "B01+B02+B03",
+      "level": "high",
+      "passes": 1,
+      "flags": "--max-findings all --include-nits",
+      "whole": [
+        "internal/pricing/fee.go",
+        "internal/pricing/group.go",
+        "internal/pricing/subsidy.go"
+      ],
+      "diffs": [
+        {
+          "commit": "2cbf00d314367e4dde7227923943953d007de187",
+          "pr": 608,
+          "files": [
+            "internal/app/dinein.go",
+            "internal/app/fulfil.go",
+            "internal/app/money.go",
+            "internal/app/money_check.go",
+            "internal/app/order.go",
+            "internal/app/quote.go",
+            "internal/app/voids.go",
+            "internal/pricing/freight.go",
+            "internal/pricing/pricing.go"
+          ]
+        },
+        {
+          "commit": "676cbe65abd935ba500c3547c0c4ca9f8d96e05c",
+          "pr": 613,
+          "files": [
+            "internal/app/dinedesk.go",
+            "internal/app/voids.go"
+          ]
+        },
+        {
+          "commit": "9cfabbc2b0a4c05689cec87ea808dde3a804561f",
+          "pr": 615,
+          "files": [
+            "internal/app/fulfil.go"
+          ]
+        },
+        {
+          "commit": "0f2694ac8630767a2b47cf3961de5a8f2f196113",
+          "pr": 619,
+          "files": [
+            "internal/app/customer_orders.go"
+          ]
+        },
+        {
+          "commit": "fec1c89930a6fadff54bb097ba7b27e302bb9ff0",
+          "pr": 622,
+          "files": [
+            "internal/app/checkout.go",
+            "internal/app/coupon_batches.go",
+            "internal/app/coupons.go",
+            "internal/app/promos.go",
+            "internal/app/trips.go"
+          ]
+        },
+        {
+          "commit": "0b713f84b6553d2ecc05e9bae55a9d2632700ff8",
+          "pr": 620,
+          "files": [
+            "internal/app/checkout.go",
+            "internal/app/customer_orders.go",
+            "internal/app/fulfil.go",
+            "internal/app/money_check.go",
+            "internal/app/order.go",
+            "internal/app/quote.go",
+            "internal/pricing/pricing.go"
+          ]
+        },
+        {
+          "commit": "eab7c0240b9dc31b25f6d1f88481ab2d9c9d18e3",
+          "pr": 625,
+          "files": [
+            "internal/app/fulfil.go",
+            "internal/app/order.go"
+          ]
+        },
+        {
+          "commit": "7f0dc292892b4e9815831c4440cc905c859aed0b",
+          "pr": 628,
+          "files": [
+            "internal/app/deals.go"
+          ]
+        },
+        {
+          "commit": "db28b29eb7596c30dd5ba191f237f34253cea019",
+          "pr": 629,
+          "files": [
+            "internal/app/money_check.go",
+            "internal/app/order.go",
+            "internal/app/overpaid.go"
+          ]
+        },
+        {
+          "commit": "c8a5c37358592463b684e1e5d08b625dd07ad67b",
+          "pr": 634,
+          "files": [
+            "internal/app/customer_orders.go",
+            "internal/app/money_check.go",
+            "internal/app/order.go",
+            "internal/app/quote.go",
+            "internal/app/voids.go"
+          ]
+        },
+        {
+          "commit": "1e2881d76c1bab9f3f59245f397bdd13d907e10b",
+          "pr": 635,
+          "files": [
+            "internal/app/dinein.go",
+            "internal/app/fulfil.go",
+            "internal/app/money.go",
+            "internal/app/money_check.go",
+            "internal/app/order_numbers.go",
+            "internal/app/voids.go",
+            "internal/pricing/check.go"
+          ]
+        },
+        {
+          "commit": "6397e88b1a8cffcb0ccc5cac9d2ba5080e86cf45",
+          "pr": 640,
+          "files": [
+            "internal/app/addon.go",
+            "internal/app/dinein.go",
+            "internal/app/platform_orders.go"
+          ]
+        },
+        {
+          "commit": "3c5f503c2bff0008f7793e2baaf49c94ab13d9c7",
+          "pr": 639,
+          "files": [
+            "internal/app/money_check.go"
+          ]
+        },
+        {
+          "commit": "9b51c8c378d2d6812f3f2a09c85d61dc11785c79",
+          "pr": 648,
+          "files": [
+            "internal/app/addon.go",
+            "internal/app/fulfil.go",
+            "internal/app/item_limits.go",
+            "internal/app/money_check.go",
+            "internal/app/order.go",
+            "internal/app/quote.go"
+          ]
+        },
+        {
+          "commit": "eee039dd8aae824029c981bf98aff945d69df66a",
+          "pr": 652,
+          "files": [
+            "internal/app/addon.go",
+            "internal/app/customer_orders.go",
+            "internal/app/fulfil.go",
+            "internal/app/money_check.go",
+            "internal/app/order.go"
+          ]
+        },
+        {
+          "commit": "e16147dd138325eaf66723826301b8fbca8c40bf",
+          "pr": 661,
+          "files": [
+            "internal/app/delivery_stats.go",
+            "internal/app/money_check.go",
+            "internal/app/order.go",
+            "internal/app/platform_orders.go",
+            "internal/app/platform_recon.go",
+            "internal/app/platforms.go"
+          ]
+        },
+        {
+          "commit": "620ee6372ebb00fdf7b8a4c5308ef52a74ef89f1",
+          "pr": 669,
+          "files": [
+            "internal/app/money_check.go"
+          ]
+        },
+        {
+          "commit": "32dbe462661ba350c24db031617e6193d05dac9f",
+          "pr": 674,
+          "files": [
+            "internal/app/platform_orders.go"
+          ]
+        },
+        {
+          "commit": "b0d043eaa09174e64a8356acd33ef81cad1c3ba6",
+          "pr": 673,
+          "files": [
+            "internal/app/order_numbers.go"
+          ]
+        },
+        {
+          "commit": "95738f8039c57d908b31462678855fdf08806137",
+          "pr": 677,
+          "files": [
+            "internal/app/money_check.go",
+            "internal/app/platform_orders.go",
+            "internal/app/platform_recon.go",
+            "internal/app/voids.go"
+          ]
+        },
+        {
+          "commit": "642122f74bb08a452146638f601d01f06c3ef07f",
+          "pr": 671,
+          "files": [
+            "internal/app/addon.go",
+            "internal/app/customer_orders.go",
+            "internal/app/order.go"
+          ]
+        },
+        {
+          "commit": "4c58f40b4f08d3d39cb8e3f96c803e3575663600",
+          "pr": 676,
+          "files": [
+            "internal/app/coupon_batches.go",
+            "internal/app/coupons.go",
+            "internal/app/money_check.go",
+            "internal/app/offer_text.go"
+          ]
+        },
+        {
+          "commit": "1b4134c1a0bc01b4743bb6c8bbe1b58249bc4d49",
+          "pr": 679,
+          "files": [
+            "internal/app/item_limits.go",
+            "internal/app/order.go",
+            "internal/app/quote.go"
+          ]
+        },
+        {
+          "commit": "81d4b9d781978593858cfc275ad674795ba720ef",
+          "pr": 682,
+          "files": [
+            "internal/app/refund_audit.go"
+          ]
+        },
+        {
+          "commit": "ea0aeb946586f84daefda9eae6ed6bdaebb1c6eb",
+          "pr": 687,
+          "files": [
+            "internal/app/fulfil.go",
+            "internal/app/order.go"
+          ]
+        },
+        {
+          "commit": "364b75b3d8c82a132bc59d8049c9a52e7ad29fa5",
+          "pr": 693,
+          "files": [
+            "internal/app/dinein.go",
+            "internal/app/fulfil.go",
+            "internal/app/money_check.go",
+            "internal/app/refund_audit.go"
+          ]
+        },
+        {
+          "commit": "30914af2bfb9b5840b70ce8cfcbf1248aafd6db7",
+          "pr": 696,
+          "files": [
+            "internal/app/voids.go"
+          ]
+        }
+      ]
+    },
+    {
+      "code": "B04+B05+B06+B07+B08",
+      "level": "high",
+      "passes": 1,
+      "flags": "--max-findings all --include-nits",
+      "whole": [
+        "internal/app/balance_limits.go",
+        "internal/app/code_gate.go"
+      ],
+      "diffs": [
+        {
+          "commit": "2cbf00d314367e4dde7227923943953d007de187",
+          "pr": 608,
+          "files": [
+            "internal/app/members.go"
+          ]
+        },
+        {
+          "commit": "437ce4d4f16831a5d3ed05931a6d267bcccf997e",
+          "pr": 610,
+          "files": [
+            "internal/app/balance_consent.go",
+            "internal/app/desk_credit.go",
+            "internal/app/staff_payroll.go",
+            "internal/app/staff_purchase.go",
+            "internal/app/stock_batches.go",
+            "internal/app/stock_goods_off.go",
+            "internal/app/stock_receive.go",
+            "internal/app/stock_returns.go",
+            "internal/app/stock_transfers.go",
+            "internal/app/stock_waste.go",
+            "internal/app/stored.go",
+            "internal/app/wallet.go",
+            "internal/app/wallet_check.go",
+            "internal/app/wallet_verify.go",
+            "internal/app/wallet_views.go"
+          ]
+        },
+        {
+          "commit": "676cbe65abd935ba500c3547c0c4ca9f8d96e05c",
+          "pr": 613,
+          "files": [
+            "internal/app/balance_consent.go",
+            "internal/app/members.go",
+            "internal/app/stored.go",
+            "internal/app/wallet_verify.go"
+          ]
+        },
+        {
+          "commit": "9cfabbc2b0a4c05689cec87ea808dde3a804561f",
+          "pr": 615,
+          "files": [
+            "internal/app/balance_consent.go",
+            "internal/app/stock_waste.go",
+            "internal/app/wallet_views.go"
+          ]
+        },
+        {
+          "commit": "fec1c89930a6fadff54bb097ba7b27e302bb9ff0",
+          "pr": 622,
+          "files": [
+            "internal/app/staff_money_remind.go",
+            "internal/app/stock_paste.go"
+          ]
+        },
+        {
+          "commit": "0b713f84b6553d2ecc05e9bae55a9d2632700ff8",
+          "pr": 620,
+          "files": [
+            "internal/app/hq_finance.go",
+            "internal/app/hq_interstore.go",
+            "internal/app/reconcile.go",
+            "internal/app/shift_report.go",
+            "internal/app/wallet_check.go"
+          ]
+        },
+        {
+          "commit": "eab7c0240b9dc31b25f6d1f88481ab2d9c9d18e3",
+          "pr": 625,
+          "files": [
+            "internal/app/members.go"
+          ]
+        },
+        {
+          "commit": "d9384afc8153c4ef69e92f46d4b7f8392079cf38",
+          "pr": 624,
+          "files": [
+            "internal/app/stock_paste.go"
+          ]
+        },
+        {
+          "commit": "db28b29eb7596c30dd5ba191f237f34253cea019",
+          "pr": 629,
+          "files": [
+            "internal/app/reconcile.go"
+          ]
+        },
+        {
+          "commit": "1e2881d76c1bab9f3f59245f397bdd13d907e10b",
+          "pr": 635,
+          "files": [
+            "internal/app/bills.go",
+            "internal/app/chain_wallet.go",
+            "internal/app/hq_interstore.go",
+            "internal/app/wallet_check.go",
+            "internal/app/wallet_ledger.go"
+          ]
+        },
+        {
+          "commit": "96a6f25259c5939e63ff4a4f94727587082e6365",
+          "pr": 638,
+          "files": [
+            "internal/app/bills.go"
+          ]
+        },
+        {
+          "commit": "6397e88b1a8cffcb0ccc5cac9d2ba5080e86cf45",
+          "pr": 640,
+          "files": [
+            "internal/app/stored.go"
+          ]
+        },
+        {
+          "commit": "da215973ac8dfc2dd692904dcacd22b34c274f83",
+          "pr": 675,
+          "files": [
+            "internal/app/members.go"
+          ]
+        },
+        {
+          "commit": "81d4b9d781978593858cfc275ad674795ba720ef",
+          "pr": 682,
+          "files": [
+            "internal/app/bills.go",
+            "internal/app/chain_wallet.go",
+            "internal/app/hq_interstore.go",
+            "internal/app/wallet_ledger.go"
+          ]
+        },
+        {
+          "commit": "364b75b3d8c82a132bc59d8049c9a52e7ad29fa5",
+          "pr": 693,
+          "files": [
+            "internal/app/bills.go",
+            "internal/app/wallet_check.go"
+          ]
+        }
+      ]
+    },
+    {
+      "code": "B09+B10+B11+B12a+B12b+B13+B14+B15a+B15b+B16+B17a+B17b+B18+B19+B20+B21+B22a+B22b+B23",
+      "level": "high",
+      "passes": 1,
+      "flags": "--max-findings all --include-nits",
+      "diffs": [
+        {
+          "commit": "2cbf00d314367e4dde7227923943953d007de187",
+          "pr": 608,
+          "files": [
+            "internal/app/hq_open.go",
+            "internal/app/hq_store_items.go",
+            "internal/app/imgimport_match.go",
+            "internal/app/parcel_market.go",
+            "internal/app/timed.go"
+          ]
+        },
+        {
+          "commit": "ea5f67205320b930ef10034c1e34ef866bda4f1f",
+          "pr": 612,
+          "files": [
+            "internal/app/booking_slots.go",
+            "internal/app/service_flow.go"
+          ]
+        },
+        {
+          "commit": "86e188f7112fa185466935741b0ac8dc5cf60af0",
+          "pr": 611,
+          "files": [
+            "internal/app/parcel_market.go",
+            "internal/app/store_themes.go"
+          ]
+        },
+        {
+          "commit": "676cbe65abd935ba500c3547c0c4ca9f8d96e05c",
+          "pr": 613,
+          "files": [
+            "internal/app/auth.go",
+            "internal/app/groups_desk.go",
+            "internal/app/groups_perks.go",
+            "internal/app/mail.go",
+            "internal/app/newstore.go",
+            "internal/app/rider_chat.go",
+            "internal/app/rota.go",
+            "internal/app/service_packs.go"
+          ]
+        },
+        {
+          "commit": "9cfabbc2b0a4c05689cec87ea808dde3a804561f",
+          "pr": 615,
+          "files": [
+            "internal/app/vault.go"
+          ]
+        },
+        {
+          "commit": "ddb517730462d51a111d261f0c66a03f5f1e9195",
+          "pr": 617,
+          "files": [
+            "internal/app/hq_settings.go",
+            "internal/app/settings.go",
+            "internal/app/store_themes.go"
+          ]
+        },
+        {
+          "commit": "dc252a9a25a951cc52f699224dd779bba9c42137",
+          "pr": 618,
+          "files": [
+            "internal/app/ai_batch.go",
+            "internal/app/ai_gateway.go",
+            "internal/app/aisearch.go",
+            "internal/app/assist_weekly.go",
+            "internal/app/checklist_platform.go",
+            "internal/app/checklist_run.go",
+            "internal/app/groups_admin.go",
+            "internal/app/groups_desk.go",
+            "internal/app/groups_mod.go",
+            "internal/app/groups_perks.go",
+            "internal/app/stickers.go",
+            "internal/app/training.go",
+            "internal/app/training_ai.go",
+            "internal/app/training_bank_more.go",
+            "internal/app/training_exam.go",
+            "internal/app/training_files.go",
+            "internal/app/training_items.go"
+          ]
+        },
+        {
+          "commit": "0f2694ac8630767a2b47cf3961de5a8f2f196113",
+          "pr": 619,
+          "files": [
+            "internal/app/store_themes.go"
+          ]
+        },
+        {
+          "commit": "fec1c89930a6fadff54bb097ba7b27e302bb9ff0",
+          "pr": 622,
+          "files": [
+            "internal/app/approvals.go",
+            "internal/app/groups_msg.go",
+            "internal/app/hq_publish_more.go",
+            "internal/app/hq_settings.go",
+            "internal/app/hq_templates.go",
+            "internal/app/imgimport.go",
+            "internal/app/imports.go",
+            "internal/app/leave.go",
+            "internal/app/mail.go",
+            "internal/app/menu.go",
+            "internal/app/parcel_batch.go",
+            "internal/app/parcel_desk.go",
+            "internal/app/parcel_import.go",
+            "internal/app/parcel_market.go",
+            "internal/app/parcel_members.go",
+            "internal/app/parcel_ship.go",
+            "internal/app/service_setup.go",
+            "internal/app/staff_request.go",
+            "internal/app/store_themes.go",
+            "internal/app/timed.go",
+            "internal/app/worker.go"
+          ]
+        },
+        {
+          "commit": "e2c21fec7ee08c8f946302652e397bb2aad66208",
+          "pr": 623,
+          "files": [
+            "internal/app/chat_files.go",
+            "internal/app/conv_find.go",
+            "internal/app/groups.go",
+            "internal/app/groups_mod.go",
+            "internal/app/groups_msg.go",
+            "internal/app/groups_perks.go",
+            "internal/app/inbox.go",
+            "internal/app/msg_actions_more.go"
+          ]
+        },
+        {
+          "commit": "d9384afc8153c4ef69e92f46d4b7f8392079cf38",
+          "pr": 624,
+          "files": [
+            "internal/app/staff_request.go"
+          ]
+        },
+        {
+          "commit": "2b22e72262bc70b8faf3a42a5be9ec5fae4a805c",
+          "pr": 627,
+          "files": [
+            "internal/app/chat_files.go",
+            "internal/app/groups.go",
+            "internal/app/groups_mod.go",
+            "internal/app/groups_msg.go"
+          ]
+        },
+        {
+          "commit": "7f0dc292892b4e9815831c4440cc905c859aed0b",
+          "pr": 628,
+          "files": [
+            "internal/app/chat.go",
+            "internal/app/conv_find.go",
+            "internal/app/inbox.go",
+            "internal/app/typing.go"
+          ]
+        },
+        {
+          "commit": "63a816d6962ac0e2bb7021a44e75fe349f4cbed8",
+          "pr": 630,
+          "files": [
+            "internal/app/groups_mod.go",
+            "internal/app/worker.go"
+          ]
+        },
+        {
+          "commit": "7c35e6faccab0786a0f21e86c71e00b2b5082c51",
+          "pr": 631,
+          "files": [
+            "internal/app/chat_files.go",
+            "internal/app/chat_media.go",
+            "internal/app/conv_find.go",
+            "internal/app/groups_mod.go",
+            "internal/app/groups_msg.go"
+          ]
+        },
+        {
+          "commit": "194efd04c2948ff87e58b5d48c339ef16cf04f9f",
+          "pr": 633,
+          "files": [
+            "internal/app/chat_seal.go",
+            "internal/app/groups_mod.go",
+            "internal/app/groups_msg.go"
+          ]
+        },
+        {
+          "commit": "c8a5c37358592463b684e1e5d08b625dd07ad67b",
+          "pr": 634,
+          "files": [
+            "internal/app/chat_seal.go",
+            "internal/app/groups_mod.go",
+            "internal/app/groups_msg.go",
+            "internal/app/worker.go"
+          ]
+        },
+        {
+          "commit": "1e2881d76c1bab9f3f59245f397bdd13d907e10b",
+          "pr": 635,
+          "files": [
+            "internal/app/parcel_aftersale.go",
+            "internal/app/parcel_batch.go",
+            "internal/app/parcel_ship.go",
+            "internal/app/service_flow.go"
+          ]
+        },
+        {
+          "commit": "96a6f25259c5939e63ff4a4f94727587082e6365",
+          "pr": 638,
+          "files": [
+            "internal/app/worker.go"
+          ]
+        },
+        {
+          "commit": "6397e88b1a8cffcb0ccc5cac9d2ba5080e86cf45",
+          "pr": 640,
+          "files": [
+            "internal/app/admin.go",
+            "internal/app/assist_run.go",
+            "internal/app/auth.go",
+            "internal/app/groups_plan.go",
+            "internal/app/hq_roles.go",
+            "internal/app/parcel_aftersale.go",
+            "internal/app/parcel_market.go",
+            "internal/app/parcel_ship.go",
+            "internal/app/queue.go",
+            "internal/app/queue_service.go",
+            "internal/app/service_comeback.go",
+            "internal/app/service_orders.go",
+            "internal/app/worker.go"
+          ]
+        },
+        {
+          "commit": "752ba23d3cb1bb32e1793ca91466e9d2224f4fce",
+          "pr": 647,
+          "files": [
+            "internal/app/worker.go"
+          ]
+        },
+        {
+          "commit": "9b51c8c378d2d6812f3f2a09c85d61dc11785c79",
+          "pr": 648,
+          "files": [
+            "internal/app/menu.go",
+            "internal/app/worker.go"
+          ]
+        },
+        {
+          "commit": "4e05ea33b323c207a09d8d861a1f7f385aff7151",
+          "pr": 657,
+          "files": [
+            "internal/app/onboarding.go"
+          ]
+        },
+        {
+          "commit": "2553f8bb56eb630a839fc90b37c2e8facf8fc80f",
+          "pr": 659,
+          "files": [
+            "internal/app/worker.go"
+          ]
+        },
+        {
+          "commit": "c23a8311ee4684f77b0e8aeb2fbade5931d7e573",
+          "pr": 658,
+          "files": [
+            "internal/app/cards.go",
+            "internal/app/worker.go"
+          ]
+        },
+        {
+          "commit": "e16147dd138325eaf66723826301b8fbca8c40bf",
+          "pr": 661,
+          "files": [
+            "internal/app/worker.go"
+          ]
+        },
+        {
+          "commit": "a0a5b1f91f7ea7da0e95012ec763724041cc3324",
+          "pr": 668,
+          "files": [
+            "internal/app/worker.go"
+          ]
+        },
+        {
+          "commit": "da215973ac8dfc2dd692904dcacd22b34c274f83",
+          "pr": 675,
+          "files": [
+            "internal/app/chat.go",
+            "internal/app/support.go"
+          ]
+        },
+        {
+          "commit": "7cee1a1b8d95373bad3a1e728c95fe2da7c7f1fe",
+          "pr": 678,
+          "files": [
+            "internal/app/groups.go"
+          ]
+        },
+        {
+          "commit": "1b4134c1a0bc01b4743bb6c8bbe1b58249bc4d49",
+          "pr": 679,
+          "files": [
+            "internal/app/groups_perks.go",
+            "internal/app/groups_plan.go"
+          ]
+        },
+        {
+          "commit": "9284233371993ca15540abe954d45531467eff43",
+          "pr": 685,
+          "files": [
+            "internal/app/classes.go",
+            "internal/app/service_flow.go"
+          ]
+        },
+        {
+          "commit": "ea0aeb946586f84daefda9eae6ed6bdaebb1c6eb",
+          "pr": 687,
+          "files": [
+            "internal/app/groups_msg.go"
+          ]
+        },
+        {
+          "commit": "be149d09b6a19b29c52ebe4699a500fd1fdc9f17",
+          "pr": 688,
+          "files": [
+            "internal/app/adminmon.go",
+            "internal/app/menu.go",
+            "internal/app/worker.go"
+          ]
+        },
+        {
+          "commit": "364b75b3d8c82a132bc59d8049c9a52e7ad29fa5",
+          "pr": 693,
+          "files": [
+            "internal/app/parcel_aftersale.go",
+            "internal/app/parcel_batch.go",
+            "internal/app/service_flow.go"
+          ]
+        },
+        {
+          "commit": "60c3824b716045bd9a971770cf58772a4220d6f1",
+          "pr": 701,
+          "files": [
+            "internal/app/chat_engine.go",
+            "internal/app/chat_media.go",
+            "internal/app/rider_chat.go",
+            "internal/app/rider_chat_more.go",
+            "internal/app/typing.go"
+          ]
+        },
+        {
+          "commit": "39dfd2d328b3a97d84a01fd7e573a26a22bae095",
+          "pr": 698,
+          "files": [
+            "internal/app/cards.go"
+          ]
+        },
+        {
+          "commit": "798c18bc1e82f9e98de2e6ca76475d92085c99aa",
+          "pr": 702,
+          "files": [
+            "internal/app/groups_msg.go"
+          ]
+        },
+        {
+          "commit": "ce8051c71fdf67b6cb5f3df5a902c5ee685cc324",
+          "pr": 704,
+          "files": [
+            "internal/app/chat_media.go",
+            "internal/app/rider_media.go"
+          ]
+        },
+        {
+          "commit": "d70f7464251738c19b0acd2592a4258a07d17839",
+          "pr": 705,
+          "files": [
+            "internal/app/cards.go",
+            "internal/app/cards_chat.go",
+            "internal/app/groups.go",
+            "internal/app/groups_desk.go",
+            "internal/app/groups_mod.go",
+            "internal/app/groups_msg.go",
+            "internal/app/groups_ops.go",
+            "internal/app/groups_perks.go",
+            "internal/app/groups_stats.go",
+            "internal/app/onboarding.go"
+          ]
+        }
+      ]
+    },
+    {
+      "code": "B24",
+      "level": "medium",
+      "passes": 1,
+      "flags": "--max-findings all --include-nits",
+      "whole": [
+        "internal/app/plaza_runs.go",
+        "internal/app/post_heat.go",
+        "internal/app/post_heat_try.go",
+        "internal/app/post_reach.go",
+        "internal/app/rating.go"
+      ],
+      "diffs": [
+        {
+          "commit": "86e188f7112fa185466935741b0ac8dc5cf60af0",
+          "pr": 611,
+          "files": [
+            "internal/app/reviews.go"
+          ]
+        },
+        {
+          "commit": "676cbe65abd935ba500c3547c0c4ca9f8d96e05c",
+          "pr": 613,
+          "files": [
+            "internal/app/plaza_people.go",
+            "internal/app/posts.go"
+          ]
+        },
+        {
+          "commit": "dc252a9a25a951cc52f699224dd779bba9c42137",
+          "pr": 618,
+          "files": [
+            "internal/app/moderation.go",
+            "internal/app/plaza_people.go",
+            "internal/app/posts.go"
+          ]
+        },
+        {
+          "commit": "0f2694ac8630767a2b47cf3961de5a8f2f196113",
+          "pr": 619,
+          "files": [
+            "internal/app/reviews.go"
+          ]
+        },
+        {
+          "commit": "e2c21fec7ee08c8f946302652e397bb2aad66208",
+          "pr": 623,
+          "files": [
+            "internal/app/moderation.go",
+            "internal/app/plaza_people.go"
+          ]
+        },
+        {
+          "commit": "2b22e72262bc70b8faf3a42a5be9ec5fae4a805c",
+          "pr": 627,
+          "files": [
+            "internal/app/moderation.go"
+          ]
+        },
+        {
+          "commit": "7f0dc292892b4e9815831c4440cc905c859aed0b",
+          "pr": 628,
+          "files": [
+            "internal/app/moderation.go",
+            "internal/app/plaza_people.go"
+          ]
+        },
+        {
+          "commit": "63a816d6962ac0e2bb7021a44e75fe349f4cbed8",
+          "pr": 630,
+          "files": [
+            "internal/app/moderation.go"
+          ]
+        },
+        {
+          "commit": "6397e88b1a8cffcb0ccc5cac9d2ba5080e86cf45",
+          "pr": 640,
+          "files": [
+            "internal/app/moderation.go"
+          ]
+        },
+        {
+          "commit": "2553f8bb56eb630a839fc90b37c2e8facf8fc80f",
+          "pr": 659,
+          "files": [
+            "internal/app/moderation.go",
+            "internal/app/post_stats.go",
+            "internal/app/posts.go"
+          ]
+        },
+        {
+          "commit": "c23a8311ee4684f77b0e8aeb2fbade5931d7e573",
+          "pr": 658,
+          "files": [
+            "internal/app/community.go",
+            "internal/app/plaza.go",
+            "internal/app/plaza_write.go",
+            "internal/app/posts.go"
+          ]
+        },
+        {
+          "commit": "1f2a0f6a9d40999fe755095508cfbf3207b2936a",
+          "pr": 665,
+          "files": [
+            "internal/app/moderation.go",
+            "internal/app/plaza.go",
+            "internal/app/plaza_people.go",
+            "internal/app/plaza_write.go",
+            "internal/app/post_stats.go",
+            "internal/app/posts.go"
+          ]
+        },
+        {
+          "commit": "da215973ac8dfc2dd692904dcacd22b34c274f83",
+          "pr": 675,
+          "files": [
+            "internal/app/community.go",
+            "internal/app/plaza_people.go",
+            "internal/app/posts.go",
+            "internal/app/reviews.go"
+          ]
+        },
+        {
+          "commit": "b0d043eaa09174e64a8356acd33ef81cad1c3ba6",
+          "pr": 673,
+          "files": [
+            "internal/app/community.go",
+            "internal/app/community_overview.go",
+            "internal/app/moderation.go",
+            "internal/app/plaza.go",
+            "internal/app/plaza_admin.go"
+          ]
+        },
+        {
+          "commit": "feaa4db95af58b7a9642a80e7d2ca27fded1a118",
+          "pr": 670,
+          "files": [
+            "internal/app/community.go"
+          ]
+        },
+        {
+          "commit": "9284233371993ca15540abe954d45531467eff43",
+          "pr": 685,
+          "files": [
+            "internal/app/moderation.go",
+            "internal/app/plaza.go",
+            "internal/app/posts.go"
+          ]
+        },
+        {
+          "commit": "be149d09b6a19b29c52ebe4699a500fd1fdc9f17",
+          "pr": 688,
+          "files": [
+            "internal/app/moderation.go",
+            "internal/app/posts.go"
+          ]
+        },
+        {
+          "commit": "a2c46fce66dccb0d8e42fea80f98ce5b0fd0ae2a",
+          "pr": 692,
+          "files": [
+            "internal/app/community.go",
+            "internal/app/moderation.go",
+            "internal/app/plaza.go",
+            "internal/app/plaza_admin.go",
+            "internal/app/plaza_people.go",
+            "internal/app/plaza_write.go",
+            "internal/app/posts.go"
+          ]
+        },
+        {
+          "commit": "23fa5e65da01098ac2667a4e0edb8e264d46c023",
+          "pr": 699,
+          "files": [
+            "internal/app/plaza.go",
+            "internal/app/posts.go"
+          ]
+        },
+        {
+          "commit": "b2040b2373d4f8e8d0f19bd692d7dd488c5d2f55",
+          "pr": 689,
+          "files": [
+            "internal/app/posts.go"
+          ]
+        },
+        {
+          "commit": "60c3824b716045bd9a971770cf58772a4220d6f1",
+          "pr": 701,
+          "files": [
+            "internal/app/posts.go"
+          ]
+        },
+        {
+          "commit": "39dfd2d328b3a97d84a01fd7e573a26a22bae095",
+          "pr": 698,
+          "files": [
+            "internal/app/plaza.go",
+            "internal/app/plaza_write.go",
+            "internal/app/posts.go"
+          ]
+        }
+      ]
+    },
+    {
+      "code": "B25+B26+B27",
+      "level": "medium",
+      "passes": 1,
+      "flags": "--max-findings all --include-nits",
+      "whole": [
+        "internal/app/news_check.go",
+        "internal/app/news_people.go",
+        "internal/newsstyle/style.go"
+      ],
+      "diffs": [
+        {
+          "commit": "18b23f78c370e3fd584e18979bfb876f5e333df6",
+          "pr": 606,
+          "files": [
+            "internal/app/news_extra.go",
+            "internal/app/news_write.go"
+          ]
+        },
+        {
+          "commit": "0c149c2f1791ed973d8c1e5972f375ed91b3fc88",
+          "pr": 607,
+          "files": [
+            "internal/app/citydata.go",
+            "internal/app/news_extra.go",
+            "internal/app/news_kinds.go",
+            "internal/app/news_ops.go",
+            "internal/app/news_read.go",
+            "internal/app/news_write.go"
+          ]
+        },
+        {
+          "commit": "87972bb8f4e0328ce32876454a128897fad18c63",
+          "pr": 609,
+          "files": [
+            "internal/app/news.go",
+            "internal/app/news_read.go",
+            "internal/app/news_write.go"
+          ]
+        },
+        {
+          "commit": "86e188f7112fa185466935741b0ac8dc5cf60af0",
+          "pr": 611,
+          "files": [
+            "internal/app/hire.go"
+          ]
+        },
+        {
+          "commit": "676cbe65abd935ba500c3547c0c4ca9f8d96e05c",
+          "pr": 613,
+          "files": [
+            "internal/app/hire_words.go"
+          ]
+        },
+        {
+          "commit": "dc252a9a25a951cc52f699224dd779bba9c42137",
+          "pr": 618,
+          "files": [
+            "internal/app/hire_words.go",
+            "internal/app/news_collect.go",
+            "internal/app/timezones.go"
+          ]
+        },
+        {
+          "commit": "7f0dc292892b4e9815831c4440cc905c859aed0b",
+          "pr": 628,
+          "files": [
+            "internal/app/hire_mod.go",
+            "internal/app/market.go"
+          ]
+        },
+        {
+          "commit": "a95f869efd36e1808ef1a3447e6124ff1f24857d",
+          "pr": 641,
+          "files": [
+            "internal/app/hire_apply.go"
+          ]
+        },
+        {
+          "commit": "e16147dd138325eaf66723826301b8fbca8c40bf",
+          "pr": 661,
+          "files": [
+            "internal/app/address_suggest.go",
+            "internal/app/pin_drop.go"
+          ]
+        },
+        {
+          "commit": "78f9340b7f903b81ae040833e1f8f706a3a397f9",
+          "pr": 681,
+          "files": [
+            "internal/app/geocheck.go"
+          ]
+        },
+        {
+          "commit": "5baa2b3e6f74e3c0b47c54b7b74b5a65eae3478a",
+          "pr": 690,
+          "files": [
+            "internal/app/jobs.go"
+          ]
+        },
+        {
+          "commit": "be149d09b6a19b29c52ebe4699a500fd1fdc9f17",
+          "pr": 688,
+          "files": [
+            "internal/app/jobs.go"
+          ]
+        },
+        {
+          "commit": "23fa5e65da01098ac2667a4e0edb8e264d46c023",
+          "pr": 699,
+          "files": [
+            "internal/app/jobs.go"
+          ]
+        },
+        {
+          "commit": "60c3824b716045bd9a971770cf58772a4220d6f1",
+          "pr": 701,
+          "files": [
+            "internal/app/jobs.go"
+          ]
+        }
+      ]
+    },
+    {
+      "code": "B28a+B28b+B29+B30+B31+B32",
+      "level": "high",
+      "passes": 1,
+      "flags": "--max-findings all --include-nits",
+      "whole": [
+        "internal/httpapi/bind_field.go",
+        "internal/httpapi/heat.go",
+        "internal/httpapi/rating.go"
+      ],
+      "diffs": [
+        {
+          "commit": "0c149c2f1791ed973d8c1e5972f375ed91b3fc88",
+          "pr": 607,
+          "files": [
+            "internal/httpapi/news.go"
+          ]
+        },
+        {
+          "commit": "2cbf00d314367e4dde7227923943953d007de187",
+          "pr": 608,
+          "files": [
+            "internal/httpapi/handlers.go"
+          ]
+        },
+        {
+          "commit": "87972bb8f4e0328ce32876454a128897fad18c63",
+          "pr": 609,
+          "files": [
+            "internal/app/seo.go",
+            "internal/app/uploads.go",
+            "internal/httpapi/news.go"
+          ]
+        },
+        {
+          "commit": "437ce4d4f16831a5d3ed05931a6d267bcccf997e",
+          "pr": 610,
+          "files": [
+            "internal/httpapi/requests.go",
+            "internal/httpapi/wallet.go"
+          ]
+        },
+        {
+          "commit": "86e188f7112fa185466935741b0ac8dc5cf60af0",
+          "pr": 611,
+          "files": [
+            "internal/app/mall.go",
+            "internal/app/mall_brand.go",
+            "internal/app/mall_services.go",
+            "internal/app/seo_brand.go",
+            "internal/app/seo_city.go",
+            "internal/app/seo_page.go",
+            "internal/app/storefacts.go",
+            "internal/httpapi/server.go"
+          ]
+        },
+        {
+          "commit": "676cbe65abd935ba500c3547c0c4ca9f8d96e05c",
+          "pr": 613,
+          "files": [
+            "internal/httpapi/customer_card.go",
+            "internal/httpapi/handlers.go",
+            "internal/httpapi/rider_swap.go",
+            "internal/httpapi/server.go",
+            "internal/httpapi/store_themes.go",
+            "internal/httpapi/wallet.go"
+          ]
+        },
+        {
+          "commit": "9cfabbc2b0a4c05689cec87ea808dde3a804561f",
+          "pr": 615,
+          "files": [
+            "internal/httpapi/handlers.go",
+            "internal/httpapi/store_stats.go"
+          ]
+        },
+        {
+          "commit": "dc252a9a25a951cc52f699224dd779bba9c42137",
+          "pr": 618,
+          "files": [
+            "internal/httpapi/presence.go"
+          ]
+        },
+        {
+          "commit": "0f2694ac8630767a2b47cf3961de5a8f2f196113",
+          "pr": 619,
+          "files": [
+            "internal/app/me.go",
+            "internal/httpapi/handlers.go",
+            "internal/httpapi/server.go"
+          ]
+        },
+        {
+          "commit": "fec1c89930a6fadff54bb097ba7b27e302bb9ff0",
+          "pr": 622,
+          "files": [
+            "internal/app/image_links.go",
+            "internal/app/leads.go",
+            "internal/app/me.go",
+            "internal/app/seo_merchant.go",
+            "internal/app/seo_notify.go",
+            "internal/app/seo_page.go",
+            "internal/app/seo_render.go",
+            "internal/app/site.go",
+            "internal/httpapi/option_templates.go",
+            "internal/httpapi/rider_swap.go",
+            "internal/httpapi/store_themes.go",
+            "internal/httpapi/voids.go",
+            "internal/media/picture.go"
+          ]
+        },
+        {
+          "commit": "0b713f84b6553d2ecc05e9bae55a9d2632700ff8",
+          "pr": 620,
+          "files": [
+            "internal/httpapi/handlers.go",
+            "internal/httpapi/reconcile.go",
+            "internal/httpapi/server.go",
+            "internal/httpapi/shift_report.go"
+          ]
+        },
+        {
+          "commit": "eab7c0240b9dc31b25f6d1f88481ab2d9c9d18e3",
+          "pr": 625,
+          "files": [
+            "internal/httpapi/checkout.go",
+            "internal/httpapi/handlers.go",
+            "internal/httpapi/server.go"
+          ]
+        },
+        {
+          "commit": "e2c21fec7ee08c8f946302652e397bb2aad66208",
+          "pr": 623,
+          "files": [
+            "internal/httpapi/groups.go",
+            "internal/httpapi/server.go"
+          ]
+        },
+        {
+          "commit": "ffa6ac2029e25250acceefd2a8f2821bb65e862a",
+          "pr": 626,
+          "files": [
+            "internal/app/seo.go"
+          ]
+        },
+        {
+          "commit": "db28b29eb7596c30dd5ba191f237f34253cea019",
+          "pr": 629,
+          "files": [
+            "internal/httpapi/handlers.go",
+            "internal/httpapi/voids.go"
+          ]
+        },
+        {
+          "commit": "1e2881d76c1bab9f3f59245f397bdd13d907e10b",
+          "pr": 635,
+          "files": [
+            "internal/httpapi/bills.go",
+            "internal/httpapi/parcel.go",
+            "internal/httpapi/parcel_aftersale.go",
+            "internal/httpapi/server.go"
+          ]
+        },
+        {
+          "commit": "96a6f25259c5939e63ff4a4f94727587082e6365",
+          "pr": 638,
+          "files": [
+            "internal/app/storage_move.go",
+            "internal/app/uploads.go"
+          ]
+        },
+        {
+          "commit": "6397e88b1a8cffcb0ccc5cac9d2ba5080e86cf45",
+          "pr": 640,
+          "files": [
+            "internal/app/mall.go",
+            "internal/app/mall_brand.go",
+            "internal/app/mall_services.go",
+            "internal/app/store.go",
+            "internal/httpapi/chat_own.go",
+            "internal/httpapi/server.go"
+          ]
+        },
+        {
+          "commit": "6447829b2cee2bdf95a51e1e24277777c7f3f11c",
+          "pr": 642,
+          "files": [
+            "internal/httpapi/signup.go"
+          ]
+        },
+        {
+          "commit": "ebbfc4bc5787d8e9d4b9ed0b21f8f9845ad07927",
+          "pr": 643,
+          "files": [
+            "internal/httpapi/handlers.go"
+          ]
+        },
+        {
+          "commit": "3c5f503c2bff0008f7793e2baaf49c94ab13d9c7",
+          "pr": 639,
+          "files": [
+            "internal/app/seo.go"
+          ]
+        },
+        {
+          "commit": "45d4f729fd4b49a4928d7e5f0f90539299b6fd7a",
+          "pr": 650,
+          "files": [
+            "internal/httpapi/server.go"
+          ]
+        },
+        {
+          "commit": "9b51c8c378d2d6812f3f2a09c85d61dc11785c79",
+          "pr": 648,
+          "files": [
+            "internal/httpapi/server.go"
+          ]
+        },
+        {
+          "commit": "eee039dd8aae824029c981bf98aff945d69df66a",
+          "pr": 652,
+          "files": [
+            "internal/app/storage_move.go",
+            "internal/app/uploads.go",
+            "internal/httpapi/server.go"
+          ]
+        },
+        {
+          "commit": "2553f8bb56eb630a839fc90b37c2e8facf8fc80f",
+          "pr": 659,
+          "files": [
+            "internal/httpapi/server.go"
+          ]
+        },
+        {
+          "commit": "c23a8311ee4684f77b0e8aeb2fbade5931d7e573",
+          "pr": 658,
+          "files": [
+            "internal/app/seo_community.go",
+            "internal/app/uploads.go",
+            "internal/httpapi/server.go"
+          ]
+        },
+        {
+          "commit": "a0a5b1f91f7ea7da0e95012ec763724041cc3324",
+          "pr": 668,
+          "files": [
+            "internal/httpapi/server.go"
+          ]
+        },
+        {
+          "commit": "1f2a0f6a9d40999fe755095508cfbf3207b2936a",
+          "pr": 665,
+          "files": [
+            "internal/httpapi/posts.go"
+          ]
+        },
+        {
+          "commit": "c6ca94c1438e101b62152f1993fca5997b5bf647",
+          "pr": 672,
+          "files": [
+            "internal/app/me.go",
+            "internal/httpapi/server.go"
+          ]
+        },
+        {
+          "commit": "32dbe462661ba350c24db031617e6193d05dac9f",
+          "pr": 674,
+          "files": [
+            "internal/httpapi/platforms.go"
+          ]
+        },
+        {
+          "commit": "95738f8039c57d908b31462678855fdf08806137",
+          "pr": 677,
+          "files": [
+            "internal/httpapi/platforms.go",
+            "internal/httpapi/reconcile.go"
+          ]
+        },
+        {
+          "commit": "642122f74bb08a452146638f601d01f06c3ef07f",
+          "pr": 671,
+          "files": [
+            "internal/httpapi/server.go"
+          ]
+        },
+        {
+          "commit": "1b4134c1a0bc01b4743bb6c8bbe1b58249bc4d49",
+          "pr": 679,
+          "files": [
+            "internal/httpapi/groups.go"
+          ]
+        },
+        {
+          "commit": "78f9340b7f903b81ae040833e1f8f706a3a397f9",
+          "pr": 681,
+          "files": [
+            "internal/app/seo.go",
+            "internal/app/seo_community.go",
+            "internal/app/seo_page.go",
+            "internal/httpapi/seo.go"
+          ]
+        },
+        {
+          "commit": "81d4b9d781978593858cfc275ad674795ba720ef",
+          "pr": 682,
+          "files": [
+            "internal/httpapi/bills.go"
+          ]
+        },
+        {
+          "commit": "9284233371993ca15540abe954d45531467eff43",
+          "pr": 685,
+          "files": [
+            "internal/httpapi/server.go"
+          ]
+        },
+        {
+          "commit": "ea0aeb946586f84daefda9eae6ed6bdaebb1c6eb",
+          "pr": 687,
+          "files": [
+            "internal/httpapi/handlers.go"
+          ]
+        },
+        {
+          "commit": "5baa2b3e6f74e3c0b47c54b7b74b5a65eae3478a",
+          "pr": 690,
+          "files": [
+            "internal/httpapi/server.go"
+          ]
+        },
+        {
+          "commit": "be149d09b6a19b29c52ebe4699a500fd1fdc9f17",
+          "pr": 688,
+          "files": [
+            "internal/app/uploads.go",
+            "internal/httpapi/server.go",
+            "internal/media/media.go",
+            "internal/media/remote.go",
+            "internal/media/server.go"
+          ]
+        },
+        {
+          "commit": "a2c46fce66dccb0d8e42fea80f98ce5b0fd0ae2a",
+          "pr": 692,
+          "files": [
+            "internal/app/media.go",
+            "internal/httpapi/posts.go"
+          ]
+        },
+        {
+          "commit": "23fa5e65da01098ac2667a4e0edb8e264d46c023",
+          "pr": 699,
+          "files": [
+            "internal/app/seo_community.go",
+            "internal/app/seo_page.go",
+            "internal/app/seo_render.go",
+            "internal/app/uploads.go"
+          ]
+        },
+        {
+          "commit": "60c3824b716045bd9a971770cf58772a4220d6f1",
+          "pr": 701,
+          "files": [
+            "internal/app/storage_move.go",
+            "internal/httpapi/chat_own.go",
+            "internal/httpapi/rider_chat.go",
+            "internal/httpapi/server.go",
+            "internal/httpapi/typing.go"
+          ]
+        },
+        {
+          "commit": "ce8051c71fdf67b6cb5f3df5a902c5ee685cc324",
+          "pr": 704,
+          "files": [
+            "internal/app/uploads.go",
+            "internal/httpapi/chat_own.go",
+            "internal/httpapi/rider_chat.go"
+          ]
+        }
+      ]
+    },
+    {
+      "code": "B37",
+      "level": "high",
+      "passes": 1,
+      "flags": "--max-findings all --include-nits",
+      "diffs": [
+        {
+          "commit": "2cbf00d314367e4dde7227923943953d007de187",
+          "pr": 608,
+          "files": [
+            "internal/app/delivery_close.go",
+            "internal/app/delivery_fail.go",
+            "internal/app/fail_waste.go",
+            "internal/app/rider_swap.go",
+            "internal/app/store_stats.go"
+          ]
+        },
+        {
+          "commit": "676cbe65abd935ba500c3547c0c4ca9f8d96e05c",
+          "pr": 613,
+          "files": [
+            "internal/app/handoff_check.go",
+            "internal/app/rider_swap.go",
+            "internal/app/store_stats.go"
+          ]
+        },
+        {
+          "commit": "9cfabbc2b0a4c05689cec87ea808dde3a804561f",
+          "pr": 615,
+          "files": [
+            "internal/app/delivery_close.go",
+            "internal/app/delivery_fail.go",
+            "internal/app/handoff_check.go",
+            "internal/app/rider_bar.go",
+            "internal/app/rider_swap.go",
+            "internal/app/store_stats.go"
+          ]
+        },
+        {
+          "commit": "fec1c89930a6fadff54bb097ba7b27e302bb9ff0",
+          "pr": 622,
+          "files": [
+            "internal/app/handoff_check.go",
+            "internal/app/rider_swap.go"
+          ]
+        },
+        {
+          "commit": "eab7c0240b9dc31b25f6d1f88481ab2d9c9d18e3",
+          "pr": 625,
+          "files": [
+            "internal/app/handoff_check.go"
+          ]
+        },
+        {
+          "commit": "ea0aeb946586f84daefda9eae6ed6bdaebb1c6eb",
+          "pr": 687,
+          "files": [
+            "internal/app/delivery_fail.go",
+            "internal/app/handoff_check.go"
+          ]
+        }
+      ]
+    },
+    {
+      "code": "B38+B39+B40",
+      "level": "high",
+      "passes": 1,
+      "flags": "--max-findings all --include-nits",
+      "diffs": [
+        {
+          "commit": "2cbf00d314367e4dde7227923943953d007de187",
+          "pr": 608,
+          "files": [
+            "internal/app/store_themes_builtin.go"
+          ]
+        },
+        {
+          "commit": "86e188f7112fa185466935741b0ac8dc5cf60af0",
+          "pr": 611,
+          "files": [
+            "internal/app/store_themes_builtin.go"
+          ]
+        },
+        {
+          "commit": "676cbe65abd935ba500c3547c0c4ca9f8d96e05c",
+          "pr": 613,
+          "files": [
+            "internal/app/customer_card.go",
+            "internal/app/group_posts.go",
+            "internal/app/notememory.go",
+            "internal/app/read_heard.go",
+            "internal/app/read_receipt.go",
+            "internal/app/store_themes_stats.go"
+          ]
+        },
+        {
+          "commit": "ddb517730462d51a111d261f0c66a03f5f1e9195",
+          "pr": 617,
+          "files": [
+            "internal/app/store_themes_builtin.go",
+            "internal/app/store_themes_hq.go",
+            "internal/app/store_themes_owner.go",
+            "internal/app/store_themes_presets.go",
+            "internal/app/store_themes_review.go",
+            "internal/app/store_themes_sections.go",
+            "internal/app/store_themes_stats.go"
+          ]
+        },
+        {
+          "commit": "dc252a9a25a951cc52f699224dd779bba9c42137",
+          "pr": 618,
+          "files": [
+            "internal/app/customer_card.go",
+            "internal/app/group_home.go",
+            "internal/app/presence.go",
+            "internal/app/profile_cards.go",
+            "internal/app/read_desk.go"
+          ]
+        },
+        {
+          "commit": "0f2694ac8630767a2b47cf3961de5a8f2f196113",
+          "pr": 619,
+          "files": [
+            "internal/app/store_themes_builtin.go"
+          ]
+        },
+        {
+          "commit": "fec1c89930a6fadff54bb097ba7b27e302bb9ff0",
+          "pr": 622,
+          "files": [
+            "internal/app/notememory.go",
+            "internal/app/phone.go",
+            "internal/app/store_themes_owner.go",
+            "internal/phone/phone.go"
+          ]
+        },
+        {
+          "commit": "7f0dc292892b4e9815831c4440cc905c859aed0b",
+          "pr": 628,
+          "files": [
+            "internal/app/profile_cards.go"
+          ]
+        },
+        {
+          "commit": "1e2881d76c1bab9f3f59245f397bdd13d907e10b",
+          "pr": 635,
+          "files": [
+            "internal/app/phone.go"
+          ]
+        },
+        {
+          "commit": "c23a8311ee4684f77b0e8aeb2fbade5931d7e573",
+          "pr": 658,
+          "files": [
+            "internal/app/profile_cards.go"
+          ]
+        },
+        {
+          "commit": "da215973ac8dfc2dd692904dcacd22b34c274f83",
+          "pr": 675,
+          "files": [
+            "internal/app/presence.go",
+            "internal/app/profile_cards.go"
+          ]
+        },
+        {
+          "commit": "a2c46fce66dccb0d8e42fea80f98ce5b0fd0ae2a",
+          "pr": 692,
+          "files": [
+            "internal/app/profile_cards.go"
+          ]
+        },
+        {
+          "commit": "6f440cb2a6709418df736dee6860393fc3591972",
+          "pr": 697,
+          "files": [
+            "internal/app/store_themes_builtin.go"
+          ]
+        },
+        {
+          "commit": "d70f7464251738c19b0acd2592a4258a07d17839",
+          "pr": 705,
+          "files": [
+            "internal/app/customer_card.go"
+          ]
+        }
+      ]
+    },
+    {
+      "code": "F18",
+      "level": "high",
+      "passes": 1,
+      "flags": "--max-findings all --include-nits",
+      "whole": [
+        "web/src/change.ts",
+        "web/src/changeSplit.ts",
+        "web/src/deskChange.ts",
+        "web/src/deskPay.ts",
+        "web/src/feeBar.ts",
+        "web/src/feeLock.ts",
+        "web/src/feeRate.ts",
+        "web/src/feeRefused.ts",
+        "web/src/fees.ts",
+        "web/src/views/ChangeFixSheet.vue",
+        "web/src/views/ChangeLine.vue",
+        "web/src/views/ChangeWaySheet.vue",
+        "web/src/views/FeeLockBar.vue",
+        "web/src/views/FeeLockDialog.vue",
+        "web/src/views/FeePay.vue",
+        "web/src/views/FeePayments.vue",
+        "web/src/views/FeeStatements.vue",
+        "web/src/views/FeesView.vue",
+        "web/src/views/OrderFee.vue",
+        "web/src/views/ReconFees.vue",
+        "web/src/views/admin/AdminFeeAccounts.vue",
+        "web/src/views/admin/AdminFeeHand.vue",
+        "web/src/views/admin/AdminFeeLimits.vue",
+        "web/src/views/admin/AdminFeeLock.vue",
+        "web/src/views/admin/AdminFeePayments.vue",
+        "web/src/views/admin/AdminFeeSources.vue",
+        "web/src/views/admin/AdminFees.vue",
+        "web/src/views/admin/feeLockStrings.ts",
+        "web/src/views/admin/feePayStrings.ts",
+        "web/src/views/hq/HqFees.vue"
+      ]
+    },
+    {
+      "code": "F19",
+      "level": "high",
+      "passes": 1,
+      "flags": "--max-findings all --include-nits",
+      "whole": [
+        "web/src/groupOrderStrings.ts",
+        "web/src/groupOrders.ts",
+        "web/src/groupRuns.ts",
+        "web/src/plazaRuns.ts",
+        "web/src/runPlaces.ts",
+        "web/src/runTag.ts",
+        "web/src/runs.ts",
+        "web/src/views/groups/GroupOrderCard.vue",
+        "web/src/views/groups/GroupOrderForm.vue",
+        "web/src/views/groups/GroupOrderInvite.vue",
+        "web/src/views/groups/GroupOrderLink.vue",
+        "web/src/views/groups/GroupOrderPage.vue",
+        "web/src/views/runs/GroupRunCodes.vue",
+        "web/src/views/runs/GroupRunForm.vue",
+        "web/src/views/runs/GroupRunsView.vue",
+        "web/src/views/runs/OrderRun.vue",
+        "web/src/views/runs/PayCodesCard.vue",
+        "web/src/views/runs/PlacePage.vue",
+        "web/src/views/runs/RunPage.vue",
+        "web/src/views/runs/RunPostCard.vue",
+        "web/src/views/runs/RunPrint.vue",
+        "web/src/views/runs/RunShare.vue",
+        "web/src/views/runs/runPoster.ts"
+      ]
+    },
+    {
+      "code": "F20",
+      "level": "medium",
+      "passes": 1,
+      "flags": "--max-findings all --include-nits",
+      "whole": [
+        "web/src/meetupCal.ts",
+        "web/src/meetupWhen.ts",
+        "web/src/meetups.ts",
+        "web/src/storeMeetups.ts",
+        "web/src/views/admin/community/CommunityMeetups.vue",
+        "web/src/views/admin/community/meetupsAdmin.ts",
+        "web/src/views/groups/MeetupGroupBar.vue",
+        "web/src/views/meetups/MeetupCalendar.vue",
+        "web/src/views/meetups/MeetupCheckin.vue",
+        "web/src/views/meetups/MeetupDay.vue",
+        "web/src/views/meetups/MeetupForm.vue",
+        "web/src/views/meetups/MeetupGate.vue",
+        "web/src/views/meetups/MeetupItem.vue",
+        "web/src/views/meetups/MeetupManage.vue",
+        "web/src/views/meetups/MeetupMap.vue",
+        "web/src/views/meetups/MeetupPage.vue",
+        "web/src/views/meetups/MeetupShare.vue",
+        "web/src/views/meetups/MeetupShots.vue",
+        "web/src/views/meetups/MeetupsHome.vue",
+        "web/src/views/meetups/MyMeetups.vue",
+        "web/src/views/meetups/StoreMeetupForm.vue",
+        "web/src/views/meetups/StoreMeetupManage.vue",
+        "web/src/views/meetups/StoreMeetupsView.vue",
+        "web/src/views/meetups/meetupNav.ts",
+        "web/src/views/meetups/meetupPoster.ts"
+      ]
+    },
+    {
+      "code": "F21",
+      "level": "medium",
+      "passes": 1,
+      "flags": "--max-findings all --include-nits",
+      "whole": [
+        "web/src/dm.ts",
+        "web/src/ownGroups.ts",
+        "web/src/ownPolls.ts",
+        "web/src/sendGroupStrings.ts",
+        "web/src/views/admin/community/CommunityOwnGroups.vue",
+        "web/src/views/admin/community/ownGroupsAdmin.ts",
+        "web/src/views/groups/GroupAva.vue",
+        "web/src/views/groups/MemberChatPage.vue",
+        "web/src/views/groups/OwnGroupInvite.vue",
+        "web/src/views/groups/OwnGroupJoin.vue",
+        "web/src/views/groups/OwnGroupLog.vue",
+        "web/src/views/groups/OwnGroupMembers.vue",
+        "web/src/views/groups/OwnGroupNew.vue",
+        "web/src/views/groups/OwnGroupRequests.vue",
+        "web/src/views/groups/OwnGroupSettings.vue",
+        "web/src/views/groups/OwnPollCard.vue",
+        "web/src/views/groups/OwnPollForm.vue",
+        "web/src/views/groups/SendToGroup.vue"
+      ]
+    },
+    {
+      "code": "F22",
+      "level": "high",
+      "passes": 1,
+      "flags": "--max-findings all --include-nits",
+      "whole": [
+        "web/src/video/ChatVideoBubble.vue",
+        "web/src/video/ChatVideoMsg.vue",
+        "web/src/video/ChatVideoPick.vue",
+        "web/src/video/ChatVideoPill.vue",
+        "web/src/video/ChatVideoView.vue",
+        "web/src/video/TimedText.vue",
+        "web/src/video/VideoCard.vue",
+        "web/src/video/VideoCover.vue",
+        "web/src/video/VideoPill.vue",
+        "web/src/video/VideoPlayer.vue",
+        "web/src/video/VideoTrim.vue",
+        "web/src/video/chatSend.ts",
+        "web/src/video/chatStrings.ts",
+        "web/src/video/desk.ts",
+        "web/src/video/ours.ts",
+        "web/src/video/plan.ts",
+        "web/src/video/quality.ts",
+        "web/src/video/send.ts",
+        "web/src/video/sender.ts",
+        "web/src/video/shown.ts",
+        "web/src/video/strings.ts",
+        "web/src/video/useChatVideos.ts",
+        "web/src/video/watch.ts",
+        "web/src/video/worker.ts",
+        "web/src/views/VideoTestView.vue",
+        "web/src/views/admin/community/CommunityVideos.vue",
+        "web/src/views/admin/community/VideoFrames.vue",
+        "web/src/views/admin/community/VideoUse.vue",
+        "web/src/views/admin/community/VideoWatch.vue",
+        "web/src/views/admin/community/videos.ts"
+      ]
+    },
+    {
+      "code": "F23",
+      "level": "medium",
+      "passes": 1,
+      "flags": "--max-findings all --include-nits",
+      "whole": [
+        "web/src/level/LevelBadge.vue",
+        "web/src/level/LevelCheer.vue",
+        "web/src/level/ShopLevel.vue",
+        "web/src/level/level.ts",
+        "web/src/level/look.ts",
+        "web/src/views/admin/levels/AdminLevels.vue",
+        "web/src/views/admin/levels/LevelsActs.vue",
+        "web/src/views/admin/levels/LevelsCoupons.vue",
+        "web/src/views/admin/levels/LevelsTry.vue",
+        "web/src/views/admin/levels/LevelsUsers.vue",
+        "web/src/views/admin/levels/levels.ts",
+        "web/src/views/me/MyLevel.vue",
+        "web/src/views/me/MyLevelPerks.vue",
+        "web/src/views/me/MyLevelRules.vue"
+      ]
+    },
+    {
+      "code": "F24",
+      "level": "medium",
+      "passes": 1,
+      "flags": "--max-findings all --include-nits",
+      "whole": [
+        "web/src/views/admin/news/MarkCard.vue",
+        "web/src/views/admin/news/NewsComments.vue",
+        "web/src/views/admin/news/NewsDiff.vue",
+        "web/src/views/admin/news/NewsEdit.vue",
+        "web/src/views/admin/news/NewsPreviews.vue",
+        "web/src/views/admin/news/NewsStyle.vue",
+        "web/src/views/admin/news/PaperEditor.vue",
+        "web/src/views/admin/news/PublishSheet.vue",
+        "web/src/views/admin/news/SideAi.vue",
+        "web/src/views/admin/news/SideCheck.vue",
+        "web/src/views/admin/news/SideNotes.vue",
+        "web/src/views/admin/news/SideReview.vue",
+        "web/src/views/admin/news/SideSettings.vue",
+        "web/src/views/admin/news/SideVersions.vue",
+        "web/src/views/admin/news/newsWriteStrings.ts",
+        "web/src/views/admin/news/paperText.ts"
+      ],
+      "diffs": [
+        {
+          "commit": "18b23f78c370e3fd584e18979bfb876f5e333df6",
+          "pr": 606,
+          "files": [
+            "web/src/views/admin/news/newsAdmin.ts"
+          ]
+        },
+        {
+          "commit": "0c149c2f1791ed973d8c1e5972f375ed91b3fc88",
+          "pr": 607,
+          "files": [
+            "web/src/views/admin/news/NewsDesk.vue",
+            "web/src/views/admin/news/newsAdmin.ts"
+          ]
+        },
+        {
+          "commit": "87972bb8f4e0328ce32876454a128897fad18c63",
+          "pr": 609,
+          "files": [
+            "web/src/views/admin/news/NewsDesk.vue",
+            "web/src/views/admin/news/newsAdmin.ts"
+          ]
+        },
+        {
+          "commit": "d9384afc8153c4ef69e92f46d4b7f8392079cf38",
+          "pr": 624,
+          "files": [
+            "web/src/views/admin/news/NewsTopics.vue",
+            "web/src/views/admin/news/newsAdmin.ts"
+          ]
+        }
+      ]
+    },
+    {
+      "code": "F13",
+      "level": "medium",
+      "passes": 1,
+      "flags": "--max-findings all --include-nits",
+      "diffs": [
+        {
+          "commit": "676cbe65abd935ba500c3547c0c4ca9f8d96e05c",
+          "pr": 613,
+          "files": [
+            "web/src/views/openapi/OpenApiView.vue",
+            "web/src/views/openapi/WebhooksPanel.vue",
+            "web/src/views/openapi/openApiStrings.ts",
+            "web/src/views/openapi/webhookStrings.ts"
+          ]
+        },
+        {
+          "commit": "0f2694ac8630767a2b47cf3961de5a8f2f196113",
+          "pr": 619,
+          "files": [
+            "web/src/views/openapi/webhookStrings.ts"
+          ]
+        },
+        {
+          "commit": "d9384afc8153c4ef69e92f46d4b7f8392079cf38",
+          "pr": 624,
+          "files": [
+            "web/src/views/admin/AdminOpenApi.vue",
+            "web/src/views/admin/AdminOpenLimits.vue",
+            "web/src/views/admin/AdminOpenPartners.vue",
+            "web/src/views/admin/openAdminStrings.ts",
+            "web/src/views/developers/DevelopersView.vue",
+            "web/src/views/developers/devStrings.ts",
+            "web/src/views/openapi/OpenApiView.vue",
+            "web/src/views/openapi/PlatformPanel.vue",
+            "web/src/views/openapi/openApiStrings.ts",
+            "web/src/views/openapi/platformStrings.ts"
+          ]
+        },
+        {
+          "commit": "6397e88b1a8cffcb0ccc5cac9d2ba5080e86cf45",
+          "pr": 640,
+          "files": [
+            "web/src/views/developers/DevelopersView.vue",
+            "web/src/views/developers/devStrings.ts",
+            "web/src/views/openapi/WebhooksPanel.vue",
+            "web/src/views/openapi/webhookStrings.ts"
+          ]
+        },
+        {
+          "commit": "6447829b2cee2bdf95a51e1e24277777c7f3f11c",
+          "pr": 642,
+          "files": [
+            "web/src/views/developers/DevelopersView.vue",
+            "web/src/views/developers/devStrings.ts"
+          ]
+        },
+        {
+          "commit": "ebbfc4bc5787d8e9d4b9ed0b21f8f9845ad07927",
+          "pr": 643,
+          "files": [
+            "web/src/views/developers/DevelopersView.vue",
+            "web/src/views/developers/devStrings.ts"
+          ]
+        },
+        {
+          "commit": "aa053158cb5a3e92723876fb66afbc8cdefcf491",
+          "pr": 646,
+          "files": [
+            "web/src/views/developers/DevelopersView.vue",
+            "web/src/views/developers/OpBlock.vue",
+            "web/src/views/developers/devCode.ts",
+            "web/src/views/developers/devStrings.ts"
+          ]
+        },
+        {
+          "commit": "752ba23d3cb1bb32e1793ca91466e9d2224f4fce",
+          "pr": 647,
+          "files": [
+            "web/src/views/openapi/OpenApiView.vue",
+            "web/src/views/openapi/openApiStrings.ts"
+          ]
+        },
+        {
+          "commit": "8547065949f468020cdf27df548968ae7390fec8",
+          "pr": 649,
+          "files": [
+            "web/src/views/developers/DevelopersView.vue",
+            "web/src/views/developers/OpBlock.vue",
+            "web/src/views/developers/devCode.ts",
+            "web/src/views/developers/devStrings.ts"
+          ]
+        },
+        {
+          "commit": "45d4f729fd4b49a4928d7e5f0f90539299b6fd7a",
+          "pr": 650,
+          "files": [
+            "web/src/views/developers/DevelopersView.vue",
+            "web/src/views/developers/OpBlock.vue",
+            "web/src/views/developers/devCode.ts",
+            "web/src/views/developers/devStrings.ts",
+            "web/src/views/openapi/OpenApiView.vue",
+            "web/src/views/openapi/openApiStrings.ts"
+          ]
+        },
+        {
+          "commit": "3e526c0e764214f8b6007f368b544a99f490b65d",
+          "pr": 651,
+          "files": [
+            "web/src/views/developers/DevelopersView.vue",
+            "web/src/views/developers/devCode.ts",
+            "web/src/views/developers/devStrings.ts",
+            "web/src/views/openapi/WebhooksPanel.vue",
+            "web/src/views/openapi/webhookStrings.ts"
+          ]
+        },
+        {
+          "commit": "e16147dd138325eaf66723826301b8fbca8c40bf",
+          "pr": 661,
+          "files": [
+            "web/src/views/developers/DevelopersView.vue",
+            "web/src/views/developers/devStrings.ts",
+            "web/src/views/openapi/PlatformPanel.vue",
+            "web/src/views/openapi/platformStrings.ts"
+          ]
+        },
+        {
+          "commit": "620ee6372ebb00fdf7b8a4c5308ef52a74ef89f1",
+          "pr": 669,
+          "files": [
+            "web/src/views/admin/AdminOpenPushes.vue",
+            "web/src/views/admin/openAdminStrings.ts",
+            "web/src/views/developers/DevelopersView.vue",
+            "web/src/views/developers/devStrings.ts"
+          ]
+        },
+        {
+          "commit": "32dbe462661ba350c24db031617e6193d05dac9f",
+          "pr": 674,
+          "files": [
+            "web/src/views/developers/DevelopersView.vue",
+            "web/src/views/developers/devStrings.ts",
+            "web/src/views/openapi/platformStrings.ts"
+          ]
+        },
+        {
+          "commit": "95738f8039c57d908b31462678855fdf08806137",
+          "pr": 677,
+          "files": [
+            "web/src/views/admin/AdminOpenPushes.vue",
+            "web/src/views/admin/openAdminStrings.ts",
+            "web/src/views/developers/DevelopersView.vue",
+            "web/src/views/developers/devStrings.ts",
+            "web/src/views/openapi/PlatformPanel.vue",
+            "web/src/views/openapi/platformStrings.ts"
+          ]
+        }
+      ]
+    },
+    {
+      "code": "F14",
+      "level": "high",
+      "passes": 1,
+      "flags": "--max-findings all --include-nits",
+      "diffs": [
+        {
+          "commit": "2cbf00d314367e4dde7227923943953d007de187",
+          "pr": 608,
+          "files": [
+            "web/src/riderFloat.ts",
+            "web/src/views/DispatchBack.vue",
+            "web/src/views/DispatchCourier.vue",
+            "web/src/views/DispatchView.vue"
+          ]
+        },
+        {
+          "commit": "9cfabbc2b0a4c05689cec87ea808dde3a804561f",
+          "pr": 615,
+          "files": [
+            "web/src/dispatch.ts",
+            "web/src/orderEdit.ts",
+            "web/src/views/CustomerEditSheet.vue",
+            "web/src/views/DispatchBack.vue",
+            "web/src/views/DispatchCourier.vue",
+            "web/src/views/DispatchQueue.vue",
+            "web/src/views/DispatchView.vue",
+            "web/src/views/OrderChangeLog.vue",
+            "web/src/views/OrderEditPanel.vue"
+          ]
+        },
+        {
+          "commit": "0b713f84b6553d2ecc05e9bae55a9d2632700ff8",
+          "pr": 620,
+          "files": [
+            "web/src/cashKeys.ts",
+            "web/src/views/DispatchBack.vue",
+            "web/src/views/DispatchView.vue",
+            "web/src/views/admin/AdminCashRules.vue"
+          ]
+        },
+        {
+          "commit": "eab7c0240b9dc31b25f6d1f88481ab2d9c9d18e3",
+          "pr": 625,
+          "files": [
+            "web/src/views/DispatchCourier.vue",
+            "web/src/views/admin/AdminCashRules.vue"
+          ]
+        },
+        {
+          "commit": "db28b29eb7596c30dd5ba191f237f34253cea019",
+          "pr": 629,
+          "files": [
+            "web/src/cashChange.ts",
+            "web/src/dispatch.ts",
+            "web/src/orderEdit.ts",
+            "web/src/views/DispatchView.vue",
+            "web/src/views/OrderEditPanel.vue"
+          ]
+        },
+        {
+          "commit": "9b51c8c378d2d6812f3f2a09c85d61dc11785c79",
+          "pr": 648,
+          "files": [
+            "web/src/orderEdit.ts"
+          ]
+        },
+        {
+          "commit": "620ee6372ebb00fdf7b8a4c5308ef52a74ef89f1",
+          "pr": 669,
+          "files": [
+            "web/src/orderEdit.ts",
+            "web/src/orderFields.ts",
+            "web/src/views/OrderChangeLog.vue"
+          ]
+        },
+        {
+          "commit": "ea0aeb946586f84daefda9eae6ed6bdaebb1c6eb",
+          "pr": 687,
+          "files": [
+            "web/src/views/DispatchView.vue"
+          ]
+        }
+      ]
+    },
+    {
+      "code": "F15+F16",
+      "level": "high",
+      "passes": 1,
+      "flags": "--max-findings all --include-nits",
+      "whole": [
+        "web/src/themes/sdk/ago.ts",
+        "web/src/themes/sdk/guard.ts",
+        "web/src/themes/sdk/often.ts"
+      ],
+      "diffs": [
+        {
+          "commit": "2cbf00d314367e4dde7227923943953d007de187",
+          "pr": 608,
+          "files": [
+            "web/src/themes/night/clock.ts",
+            "web/src/themes/night/sections/Tonight.vue",
+            "web/src/themes/sdk/index.ts",
+            "web/src/themes/sdk/types.ts"
+          ]
+        },
+        {
+          "commit": "437ce4d4f16831a5d3ed05931a6d267bcccf997e",
+          "pr": 610,
+          "files": [
+            "web/src/themes/sdk/blocks.ts",
+            "web/src/themes/sdk/index.ts"
+          ]
+        },
+        {
+          "commit": "86e188f7112fa185466935741b0ac8dc5cf60af0",
+          "pr": 611,
+          "files": [
+            "web/src/themes/classic/StorePage.vue",
+            "web/src/themes/fixtures/stores.mjs",
+            "web/src/themes/gallery/StorePage.vue",
+            "web/src/themes/sdk/index.ts",
+            "web/src/themes/sdk/types.ts",
+            "web/src/themes/story/Home.vue"
+          ]
+        },
+        {
+          "commit": "ddb517730462d51a111d261f0c66a03f5f1e9195",
+          "pr": 617,
+          "files": [
+            "web/src/themes/classic/StorePage.vue",
+            "web/src/themes/classic/sections/MenuList.vue",
+            "web/src/themes/fixtures/stores.mjs",
+            "web/src/themes/gallery/Shelf.vue",
+            "web/src/themes/mart/Home.vue",
+            "web/src/themes/mart/sections/Goods.vue",
+            "web/src/themes/mart/sections/Usual.vue",
+            "web/src/themes/mart/state.ts",
+            "web/src/themes/night/Menu.vue",
+            "web/src/themes/night/StorePage.vue",
+            "web/src/themes/night/TablePage.vue",
+            "web/src/themes/night/clock.ts",
+            "web/src/themes/night/sections/Tonight.vue",
+            "web/src/themes/pick.ts",
+            "web/src/themes/quick/List.vue",
+            "web/src/themes/quick/StorePage.vue",
+            "web/src/themes/sdk/components/HmCartBar.vue",
+            "web/src/themes/sdk/components/HmPage.vue",
+            "web/src/themes/sdk/index.ts",
+            "web/src/themes/starter/sections/Goods.vue",
+            "web/src/themes/stats.ts",
+            "web/src/themes/story/Home.vue",
+            "web/src/themes/story/sections/Menu.vue",
+            "web/src/themes/story/sections/Quote.vue",
+            "web/src/themes/tablet/Home.vue",
+            "web/src/views/themes/SectionsPanel.vue",
+            "web/src/views/themes/ThemeDetail.vue",
+            "web/src/views/themes/ThemeEditor.vue",
+            "web/src/views/themes/ThemeQr.vue",
+            "web/src/views/themes/bridge.ts",
+            "web/src/views/themes/catalog.ts",
+            "web/src/views/themes/themeLook.ts",
+            "web/src/views/themes/themeStrings.ts"
+          ]
+        },
+        {
+          "commit": "0f2694ac8630767a2b47cf3961de5a8f2f196113",
+          "pr": 619,
+          "files": [
+            "web/src/themes/classic/StorePage.vue",
+            "web/src/themes/night/sections/Reviews.vue",
+            "web/src/themes/sdk/components/HmReviews.vue",
+            "web/src/themes/sdk/index.ts"
+          ]
+        },
+        {
+          "commit": "6524ab8cba5890d2bda0d784e581260b331fd50b",
+          "pr": 636,
+          "files": [
+            "web/src/themes/sdk/components/HmCartBar.vue",
+            "web/src/themes/sdk/components/HmPage.vue",
+            "web/src/themes/sdk/index.ts",
+            "web/src/themes/sdk/shell.ts"
+          ]
+        },
+        {
+          "commit": "da215973ac8dfc2dd692904dcacd22b34c274f83",
+          "pr": 675,
+          "files": [
+            "web/src/themes/sdk/index.ts"
+          ]
+        },
+        {
+          "commit": "642122f74bb08a452146638f601d01f06c3ef07f",
+          "pr": 671,
+          "files": [
+            "web/src/themes/sdk/components/HmCartBar.vue",
+            "web/src/themes/sdk/components/HmPage.vue",
+            "web/src/themes/sdk/index.ts",
+            "web/src/themes/sdk/shell.ts"
+          ]
+        },
+        {
+          "commit": "6f440cb2a6709418df736dee6860393fc3591972",
+          "pr": 697,
+          "files": [
+            "web/src/themes/quick/List.vue",
+            "web/src/themes/registry.ts"
+          ]
+        },
+        {
+          "commit": "b2040b2373d4f8e8d0f19bd692d7dd488c5d2f55",
+          "pr": 689,
+          "files": [
+            "web/src/themes/sdk/index.ts"
+          ]
+        }
+      ]
+    },
+    {
+      "code": "F17+F01",
+      "level": "high",
+      "passes": 1,
+      "flags": "--max-findings all --include-nits",
+      "whole": [
+        "web/src/failAlarm.ts",
+        "web/src/statsMath.ts",
+        "web/src/swapPlan.ts",
+        "web/src/writeOff.ts",
+        "web/src/views/StoreReviews.vue",
+        "web/src/views/me/MeReviews.vue"
+      ],
+      "diffs": [
+        {
+          "commit": "2cbf00d314367e4dde7227923943953d007de187",
+          "pr": 608,
+          "files": [
+            "web/src/amountText.ts",
+            "web/src/payDefault.ts",
+            "web/src/riderSwap.ts",
+            "web/src/views/FailCloseSheet.vue"
+          ]
+        },
+        {
+          "commit": "437ce4d4f16831a5d3ed05931a6d267bcccf997e",
+          "pr": 610,
+          "files": [
+            "web/src/deskCredit.ts",
+            "web/src/views/CreditSpend.vue",
+            "web/src/views/me/BalanceConsent.vue"
+          ]
+        },
+        {
+          "commit": "86e188f7112fa185466935741b0ac8dc5cf60af0",
+          "pr": 611,
+          "files": [
+            "web/src/views/storeStrings.ts"
+          ]
+        },
+        {
+          "commit": "676cbe65abd935ba500c3547c0c4ca9f8d96e05c",
+          "pr": 613,
+          "files": [
+            "web/src/deskCredit.ts",
+            "web/src/riderSwap.ts",
+            "web/src/views/TroubleDesk.vue",
+            "web/src/views/me/MeClose.vue",
+            "web/src/views/me/MeMessageSettings.vue",
+            "web/src/views/me/MePrivacy.vue"
+          ]
+        },
+        {
+          "commit": "9cfabbc2b0a4c05689cec87ea808dde3a804561f",
+          "pr": 615,
+          "files": [
+            "web/src/deliveryFail.ts",
+            "web/src/handoffStaff.ts",
+            "web/src/riderBar.ts",
+            "web/src/riderBarStrings.ts",
+            "web/src/riderSwap.ts",
+            "web/src/stats.ts",
+            "web/src/views/CourierFailSheet.vue",
+            "web/src/views/DeliveredSheet.vue",
+            "web/src/views/FailAlarm.vue",
+            "web/src/views/FailCloseSheet.vue",
+            "web/src/views/FailRecordTag.vue",
+            "web/src/views/HandoffCheckSheet.vue",
+            "web/src/views/ReasonSheet.vue",
+            "web/src/views/StatsView.vue",
+            "web/src/views/SwapSheet.vue"
+          ]
+        },
+        {
+          "commit": "ddb517730462d51a111d261f0c66a03f5f1e9195",
+          "pr": 617,
+          "files": [
+            "web/src/views/CreditSpend.vue",
+            "web/src/views/OrderView.vue",
+            "web/src/views/StoreShell.vue",
+            "web/src/views/me/BalanceConsent.vue"
+          ]
+        },
+        {
+          "commit": "dc252a9a25a951cc52f699224dd779bba9c42137",
+          "pr": 618,
+          "files": [
+            "web/src/views/me/MeBlocks.vue"
+          ]
+        },
+        {
+          "commit": "0f2694ac8630767a2b47cf3961de5a8f2f196113",
+          "pr": 619,
+          "files": [
+            "web/src/orders.ts",
+            "web/src/views/CustomerOrders.vue",
+            "web/src/views/OrderView.vue",
+            "web/src/views/me/me.ts",
+            "web/src/views/storeStrings.ts"
+          ]
+        },
+        {
+          "commit": "0b713f84b6553d2ecc05e9bae55a9d2632700ff8",
+          "pr": 620,
+          "files": [
+            "web/src/stored.ts",
+            "web/src/views/CheckoutView.vue",
+            "web/src/views/OrderView.vue",
+            "web/src/views/checkout/PaySettingsCard.vue",
+            "web/src/views/me/MeStoreCredit.vue",
+            "web/src/views/me/messageStrings.ts",
+            "web/src/walletLedger.ts"
+          ]
+        },
+        {
+          "commit": "eab7c0240b9dc31b25f6d1f88481ab2d9c9d18e3",
+          "pr": 625,
+          "files": [
+            "web/src/views/me/messageStrings.ts"
+          ]
+        },
+        {
+          "commit": "2b22e72262bc70b8faf3a42a5be9ec5fae4a805c",
+          "pr": 627,
+          "files": [
+            "web/src/views/me/messageStrings.ts"
+          ]
+        },
+        {
+          "commit": "7f0dc292892b4e9815831c4440cc905c859aed0b",
+          "pr": 628,
+          "files": [
+            "web/src/views/me/MePrivacy.vue"
+          ]
+        },
+        {
+          "commit": "63a816d6962ac0e2bb7021a44e75fe349f4cbed8",
+          "pr": 630,
+          "files": [
+            "web/src/views/DishDetail.vue",
+            "web/src/views/me/messageStrings.ts"
+          ]
+        },
+        {
+          "commit": "db28b29eb7596c30dd5ba191f237f34253cea019",
+          "pr": 629,
+          "files": [
+            "web/src/overpaid.ts",
+            "web/src/views/OverpaidSheet.vue",
+            "web/src/views/checkout/AdjustSheet.vue"
+          ]
+        },
+        {
+          "commit": "6524ab8cba5890d2bda0d784e581260b331fd50b",
+          "pr": 636,
+          "files": [
+            "web/src/views/CheckoutView.vue",
+            "web/src/views/CustomerOrders.vue",
+            "web/src/views/OrderView.vue",
+            "web/src/views/StoreShell.vue"
+          ]
+        },
+        {
+          "commit": "3c5f503c2bff0008f7793e2baaf49c94ab13d9c7",
+          "pr": 639,
+          "files": [
+            "web/src/views/CheckoutView.vue",
+            "web/src/views/CustomerOrders.vue",
+            "web/src/views/StoreShell.vue"
+          ]
+        },
+        {
+          "commit": "2553f8bb56eb630a839fc90b37c2e8facf8fc80f",
+          "pr": 659,
+          "files": [
+            "web/src/views/me/MeCommunity.vue"
+          ]
+        },
+        {
+          "commit": "6f5db8cee91025a9b58c07877b9cd400e4fbb4d2",
+          "pr": 666,
+          "files": [
+            "web/src/views/me/MeHome.vue",
+            "web/src/views/me/MeSide.vue",
+            "web/src/views/me/me.ts",
+            "web/src/views/me/messageStrings.ts"
+          ]
+        },
+        {
+          "commit": "1f2a0f6a9d40999fe755095508cfbf3207b2936a",
+          "pr": 665,
+          "files": [
+            "web/src/views/me/MeCommunity.vue",
+            "web/src/views/me/MePrivacy.vue",
+            "web/src/views/me/MeRules.vue",
+            "web/src/views/me/messageStrings.ts"
+          ]
+        },
+        {
+          "commit": "c6ca94c1438e101b62152f1993fca5997b5bf647",
+          "pr": 672,
+          "files": [
+            "web/src/views/me/CustomerFrame.vue",
+            "web/src/views/me/MeHome.vue",
+            "web/src/views/me/MePrivacy.vue",
+            "web/src/views/me/MeSide.vue",
+            "web/src/views/me/me.ts",
+            "web/src/views/me/messageStrings.ts"
+          ]
+        },
+        {
+          "commit": "95738f8039c57d908b31462678855fdf08806137",
+          "pr": 677,
+          "files": [
+            "web/src/views/MoneyLog.vue"
+          ]
+        },
+        {
+          "commit": "feaa4db95af58b7a9642a80e7d2ca27fded1a118",
+          "pr": 670,
+          "files": [
+            "web/src/views/me/messageStrings.ts"
+          ]
+        },
+        {
+          "commit": "642122f74bb08a452146638f601d01f06c3ef07f",
+          "pr": 671,
+          "files": [
+            "web/src/views/CheckoutView.vue",
+            "web/src/views/OrderView.vue",
+            "web/src/views/StoreShell.vue",
+            "web/src/views/me/messageStrings.ts"
+          ]
+        },
+        {
+          "commit": "4c58f40b4f08d3d39cb8e3f96c803e3575663600",
+          "pr": 676,
+          "files": [
+            "web/src/coupons.ts",
+            "web/src/offerText.ts",
+            "web/src/views/me/messageStrings.ts"
+          ]
+        },
+        {
+          "commit": "7cee1a1b8d95373bad3a1e728c95fe2da7c7f1fe",
+          "pr": 678,
+          "files": [
+            "web/src/views/me/messageStrings.ts"
+          ]
+        },
+        {
+          "commit": "1b4134c1a0bc01b4743bb6c8bbe1b58249bc4d49",
+          "pr": 679,
+          "files": [
+            "web/src/orders.ts",
+            "web/src/views/CheckoutView.vue",
+            "web/src/views/OrderView.vue"
+          ]
+        },
+        {
+          "commit": "ea0aeb946586f84daefda9eae6ed6bdaebb1c6eb",
+          "pr": 687,
+          "files": [
+            "web/src/handoffCheck.ts",
+            "web/src/views/me/messageStrings.ts"
+          ]
+        },
+        {
+          "commit": "5baa2b3e6f74e3c0b47c54b7b74b5a65eae3478a",
+          "pr": 690,
+          "files": [
+            "web/src/views/me/messageStrings.ts"
+          ]
+        },
+        {
+          "commit": "50b455a2b832be86647ffbef42608bf0c3cd35c1",
+          "pr": 691,
+          "files": [
+            "web/src/views/StoreShell.vue"
+          ]
+        },
+        {
+          "commit": "a2c46fce66dccb0d8e42fea80f98ce5b0fd0ae2a",
+          "pr": 692,
+          "files": [
+            "web/src/views/me/MeCommunity.vue",
+            "web/src/views/me/messageStrings.ts"
+          ]
+        },
+        {
+          "commit": "b2040b2373d4f8e8d0f19bd692d7dd488c5d2f55",
+          "pr": 689,
+          "files": [
+            "web/src/views/me/messageStrings.ts"
+          ]
+        },
+        {
+          "commit": "30914af2bfb9b5840b70ce8cfcbf1248aafd6db7",
+          "pr": 696,
+          "files": [
+            "web/src/views/RefundSheet.vue",
+            "web/src/voids.ts"
+          ]
+        },
+        {
+          "commit": "798c18bc1e82f9e98de2e6ca76475d92085c99aa",
+          "pr": 702,
+          "files": [
+            "web/src/views/me/messageStrings.ts"
+          ]
+        }
+      ]
+    },
+    {
+      "code": "F02+F03+F04",
+      "level": "high",
+      "passes": 1,
+      "flags": "--max-findings all --include-nits",
+      "whole": [
+        "web/src/views/work/laterPhoto.ts",
+        "web/src/views/work/photoKeys.ts"
+      ],
+      "diffs": [
+        {
+          "commit": "2cbf00d314367e4dde7227923943953d007de187",
+          "pr": 608,
+          "files": [
+            "web/src/views/CashView.vue",
+            "web/src/views/CouponRules.vue",
+            "web/src/views/ManualOrderView.vue",
+            "web/src/views/dine/DineBill.vue",
+            "web/src/views/work/RiderTakeover.vue",
+            "web/src/views/work/RiderTrouble.vue"
+          ]
+        },
+        {
+          "commit": "437ce4d4f16831a5d3ed05931a6d267bcccf997e",
+          "pr": 610,
+          "files": [
+            "web/src/views/ManualOrderView.vue",
+            "web/src/views/dine/DineBill.vue",
+            "web/src/views/dine/TableBalance.vue"
+          ]
+        },
+        {
+          "commit": "676cbe65abd935ba500c3547c0c4ca9f8d96e05c",
+          "pr": 613,
+          "files": [
+            "web/src/customerMemory.ts",
+            "web/src/session.ts"
+          ]
+        },
+        {
+          "commit": "9cfabbc2b0a4c05689cec87ea808dde3a804561f",
+          "pr": 615,
+          "files": [
+            "web/src/handNote.ts",
+            "web/src/views/CashView.vue",
+            "web/src/views/CustomerMemoryManage.vue",
+            "web/src/views/ManualOrderView.vue",
+            "web/src/views/OrdersView.vue",
+            "web/src/views/ShiftCountSheet.vue",
+            "web/src/views/TableShell.vue",
+            "web/src/views/dine/DineOrder.vue",
+            "web/src/views/dine/TableBalance.vue",
+            "web/src/views/manual/LineChoiceGroup.vue",
+            "web/src/views/manual/useLineReorder.ts",
+            "web/src/views/members/MemberBook.vue",
+            "web/src/views/queue/ScreenView.vue",
+            "web/src/views/rota/RotaView.vue",
+            "web/src/views/staff/time.ts",
+            "web/src/views/work/MyServiceDay.vue",
+            "web/src/views/work/RiderTakeover.vue",
+            "web/src/views/work/RiderTrouble.vue",
+            "web/src/views/work/WorkChecklist.vue",
+            "web/src/views/work/WorkRider.vue"
+          ]
+        },
+        {
+          "commit": "ddb517730462d51a111d261f0c66a03f5f1e9195",
+          "pr": 617,
+          "files": [
+            "web/src/views/StaffLayout.vue",
+            "web/src/views/TableShell.vue"
+          ]
+        },
+        {
+          "commit": "fec1c89930a6fadff54bb097ba7b27e302bb9ff0",
+          "pr": 622,
+          "files": [
+            "web/src/i18n.ts"
+          ]
+        },
+        {
+          "commit": "0b713f84b6553d2ecc05e9bae55a9d2632700ff8",
+          "pr": 620,
+          "files": [
+            "web/src/views/CashView.vue",
+            "web/src/views/OrdersView.vue",
+            "web/src/views/ReconcileView.vue",
+            "web/src/views/ShiftReportView.vue",
+            "web/src/views/work/WorkRider.vue",
+            "web/src/workShifts.ts"
+          ]
+        },
+        {
+          "commit": "eab7c0240b9dc31b25f6d1f88481ab2d9c9d18e3",
+          "pr": 625,
+          "files": [
+            "web/src/views/CashView.vue",
+            "web/src/views/ManualOrderView.vue",
+            "web/src/views/OrdersView.vue",
+            "web/src/views/work/WorkRider.vue"
+          ]
+        },
+        {
+          "commit": "d9384afc8153c4ef69e92f46d4b7f8392079cf38",
+          "pr": 624,
+          "files": [
+            "web/src/views/ItemForm.vue",
+            "web/src/views/MediaCropper.vue",
+            "web/src/views/MediaView.vue",
+            "web/src/views/MenuStationSale.vue",
+            "web/src/views/OptionTemplates.vue",
+            "web/src/views/SettingsView.vue",
+            "web/src/views/TemplatesView.vue",
+            "web/src/views/brands/BrandMenuView.vue",
+            "web/src/views/work/WorkRequests.vue"
+          ]
+        },
+        {
+          "commit": "db28b29eb7596c30dd5ba191f237f34253cea019",
+          "pr": 629,
+          "files": [
+            "web/src/views/CashView.vue",
+            "web/src/views/OrdersView.vue",
+            "web/src/views/ReconcileView.vue",
+            "web/src/views/ShiftReportView.vue",
+            "web/src/workShifts.ts"
+          ]
+        },
+        {
+          "commit": "6524ab8cba5890d2bda0d784e581260b331fd50b",
+          "pr": 636,
+          "files": [
+            "web/src/views/OrdersView.vue",
+            "web/src/views/TableShell.vue",
+            "web/src/views/TicketView.vue"
+          ]
+        },
+        {
+          "commit": "1e2881d76c1bab9f3f59245f397bdd13d907e10b",
+          "pr": 635,
+          "files": [
+            "web/src/perms.ts",
+            "web/src/views/BillsView.vue",
+            "web/src/views/OrdersView.vue",
+            "web/src/views/ReconcileView.vue",
+            "web/src/views/StaffLayout.vue"
+          ]
+        },
+        {
+          "commit": "96a6f25259c5939e63ff4a4f94727587082e6365",
+          "pr": 638,
+          "files": [
+            "web/src/views/BillsView.vue"
+          ]
+        },
+        {
+          "commit": "6397e88b1a8cffcb0ccc5cac9d2ba5080e86cf45",
+          "pr": 640,
+          "files": [
+            "web/src/views/StaffLayout.vue",
+            "web/src/views/WorkView.vue"
+          ]
+        },
+        {
+          "commit": "6447829b2cee2bdf95a51e1e24277777c7f3f11c",
+          "pr": 642,
+          "files": [
+            "web/src/views/SiteLinkView.vue",
+            "web/src/views/signup/SignupView.vue",
+            "web/src/views/signup/signupStrings.ts"
+          ]
+        },
+        {
+          "commit": "a4b8bbc2503193302bf0fb3113f59e94ae36e96f",
+          "pr": 645,
+          "files": [
+            "web/src/views/BillsView.vue"
+          ]
+        },
+        {
+          "commit": "4e05ea33b323c207a09d8d861a1f7f385aff7151",
+          "pr": 657,
+          "files": [
+            "web/src/guide.ts",
+            "web/src/onboarding.ts",
+            "web/src/views/MenuView.vue",
+            "web/src/views/SettingsView.vue",
+            "web/src/views/start/StartView.vue",
+            "web/src/views/start/startStrings.ts"
+          ]
+        },
+        {
+          "commit": "2553f8bb56eb630a839fc90b37c2e8facf8fc80f",
+          "pr": 659,
+          "files": [
+            "web/src/views/PostsView.vue"
+          ]
+        },
+        {
+          "commit": "e16147dd138325eaf66723826301b8fbca8c40bf",
+          "pr": 661,
+          "files": [
+            "web/src/platformOrders.ts",
+            "web/src/views/OrdersView.vue",
+            "web/src/views/PlatformBlock.vue",
+            "web/src/views/ReconPlatforms.vue",
+            "web/src/views/TicketView.vue",
+            "web/src/views/work/WorkRider.vue",
+            "web/src/views/work/strings.ts"
+          ]
+        },
+        {
+          "commit": "bc335393e8499a50a0e29ef635ac495a15b6153b",
+          "pr": 663,
+          "files": [
+            "web/src/perms.ts",
+            "web/src/views/SettingsView.vue",
+            "web/src/views/StaffLayout.vue"
+          ]
+        },
+        {
+          "commit": "1f2a0f6a9d40999fe755095508cfbf3207b2936a",
+          "pr": 665,
+          "files": [
+            "web/src/views/PostsView.vue"
+          ]
+        },
+        {
+          "commit": "620ee6372ebb00fdf7b8a4c5308ef52a74ef89f1",
+          "pr": 669,
+          "files": [
+            "web/src/views/work/WorkRider.vue"
+          ]
+        },
+        {
+          "commit": "da215973ac8dfc2dd692904dcacd22b34c274f83",
+          "pr": 675,
+          "files": [
+            "web/src/views/ManualOrderView.vue"
+          ]
+        },
+        {
+          "commit": "32dbe462661ba350c24db031617e6193d05dac9f",
+          "pr": 674,
+          "files": [
+            "web/src/platformOrders.ts",
+            "web/src/views/OrdersView.vue",
+            "web/src/views/PlatformBlock.vue"
+          ]
+        },
+        {
+          "commit": "95738f8039c57d908b31462678855fdf08806137",
+          "pr": 677,
+          "files": [
+            "web/src/i18n.ts",
+            "web/src/platformOrders.ts",
+            "web/src/views/OrdersView.vue",
+            "web/src/views/PlatformBlock.vue",
+            "web/src/views/ReconPlatforms.vue"
+          ]
+        },
+        {
+          "commit": "4c58f40b4f08d3d39cb8e3f96c803e3575663600",
+          "pr": 676,
+          "files": [
+            "web/src/views/work/WorkChecklist.vue"
+          ]
+        },
+        {
+          "commit": "1b4134c1a0bc01b4743bb6c8bbe1b58249bc4d49",
+          "pr": 679,
+          "files": [
+            "web/src/views/OrdersView.vue",
+            "web/src/views/TicketView.vue"
+          ]
+        },
+        {
+          "commit": "81d4b9d781978593858cfc275ad674795ba720ef",
+          "pr": 682,
+          "files": [
+            "web/src/bills.ts",
+            "web/src/views/BillsView.vue"
+          ]
+        },
+        {
+          "commit": "50304ef7c73eabbca94a882b0e29aa2deecddf17",
+          "pr": 684,
+          "files": [
+            "web/src/views/KitchenView.vue",
+            "web/src/views/TicketView.vue"
+          ]
+        },
+        {
+          "commit": "ea0aeb946586f84daefda9eae6ed6bdaebb1c6eb",
+          "pr": 687,
+          "files": [
+            "web/src/views/work/WorkRider.vue"
+          ]
+        },
+        {
+          "commit": "be149d09b6a19b29c52ebe4699a500fd1fdc9f17",
+          "pr": 688,
+          "files": [
+            "web/src/views/PostsView.vue"
+          ]
+        },
+        {
+          "commit": "364b75b3d8c82a132bc59d8049c9a52e7ad29fa5",
+          "pr": 693,
+          "files": [
+            "web/src/bills.ts",
+            "web/src/views/BillsView.vue"
+          ]
+        },
+        {
+          "commit": "50b455a2b832be86647ffbef42608bf0c3cd35c1",
+          "pr": 691,
+          "files": [
+            "web/src/views/TicketView.vue"
+          ]
+        },
+        {
+          "commit": "a2c46fce66dccb0d8e42fea80f98ce5b0fd0ae2a",
+          "pr": 692,
+          "files": [
+            "web/src/views/PostsView.vue"
+          ]
+        },
+        {
+          "commit": "23fa5e65da01098ac2667a4e0edb8e264d46c023",
+          "pr": 699,
+          "files": [
+            "web/src/views/AccountLogin.vue"
+          ]
+        },
+        {
+          "commit": "b2040b2373d4f8e8d0f19bd692d7dd488c5d2f55",
+          "pr": 689,
+          "files": [
+            "web/src/perms.ts",
+            "web/src/views/StaffLayout.vue"
+          ]
+        },
+        {
+          "commit": "30914af2bfb9b5840b70ce8cfcbf1248aafd6db7",
+          "pr": 696,
+          "files": [
+            "web/src/bills.ts",
+            "web/src/views/BillsView.vue",
+            "web/src/views/OrdersView.vue"
+          ]
+        }
+      ]
+    },
+    {
+      "code": "F05a+F05b",
+      "level": "high",
+      "passes": 1,
+      "flags": "--max-findings all --include-nits",
+      "whole": [
+        "web/src/countPad.ts"
+      ],
+      "diffs": [
+        {
+          "commit": "437ce4d4f16831a5d3ed05931a6d267bcccf997e",
+          "pr": 610,
+          "files": [
+            "web/src/stock.ts",
+            "web/src/stockExpiry.ts",
+            "web/src/stockGridMore.ts",
+            "web/src/stockGridTools.ts",
+            "web/src/views/stock/CountRun.vue",
+            "web/src/views/stock/ReceiveForm.vue",
+            "web/src/views/stock/ReturnForm.vue",
+            "web/src/views/stock/StockGrid.vue",
+            "web/src/views/stock/StockView.vue",
+            "web/src/views/stock/TransferForm.vue",
+            "web/src/views/stock/WasteForm.vue"
+          ]
+        },
+        {
+          "commit": "fec1c89930a6fadff54bb097ba7b27e302bb9ff0",
+          "pr": 622,
+          "files": [
+            "web/src/stockGridTools.ts",
+            "web/src/views/stock/StockPaste.vue"
+          ]
+        },
+        {
+          "commit": "d9384afc8153c4ef69e92f46d4b7f8392079cf38",
+          "pr": 624,
+          "files": [
+            "web/src/countRows.ts",
+            "web/src/gridPaste.ts",
+            "web/src/stock.ts",
+            "web/src/stockBuy.ts",
+            "web/src/stockTemplates.ts",
+            "web/src/views/stock/BuyPanel.vue",
+            "web/src/views/stock/CountRun.vue",
+            "web/src/views/stock/OrderSheet.vue",
+            "web/src/views/stock/ReceiveForm.vue",
+            "web/src/views/stock/StockGrid.vue",
+            "web/src/views/stock/StockPage.vue",
+            "web/src/views/stock/TemplateEditor.vue",
+            "web/src/views/stock/WastePanel.vue"
+          ]
+        },
+        {
+          "commit": "1e2881d76c1bab9f3f59245f397bdd13d907e10b",
+          "pr": 635,
+          "files": [
+            "web/src/countRows.ts",
+            "web/src/views/stock/CountRun.vue"
+          ]
+        },
+        {
+          "commit": "ba8ed92ba53812505ff7d38a3068fe2d4a687e3d",
+          "pr": 695,
+          "files": [
+            "web/src/stockCount.ts",
+            "web/src/views/stock/CountRun.vue"
+          ]
+        }
+      ]
+    },
+    {
+      "code": "F06+F07a+F07b+F08+F09a+F09b",
+      "level": "high",
+      "passes": 1,
+      "flags": "--max-findings all --include-nits",
+      "whole": [
+        "web/src/views/admin/AdminBills.vue",
+        "web/src/views/admin/AdminRatings.vue",
+        "web/src/views/admin/community/CommunityHeat.vue",
+        "web/src/views/admin/community/HeatTiers.vue",
+        "web/src/views/admin/community/heat.ts",
+        "web/src/views/admin/ratingStrings.ts"
+      ],
+      "diffs": [
+        {
+          "commit": "18b23f78c370e3fd584e18979bfb876f5e333df6",
+          "pr": 606,
+          "files": [
+            "web/src/views/admin/AdminLayout.vue"
+          ]
+        },
+        {
+          "commit": "0c149c2f1791ed973d8c1e5972f375ed91b3fc88",
+          "pr": 607,
+          "files": [
+            "web/src/views/admin/AdminLayout.vue"
+          ]
+        },
+        {
+          "commit": "2cbf00d314367e4dde7227923943953d007de187",
+          "pr": 608,
+          "files": [
+            "web/src/parcel.ts",
+            "web/src/views/parcel/ParcelHome.vue",
+            "web/src/views/parcel/parcelPick.ts",
+            "web/src/views/request/MoneyBox.vue"
+          ]
+        },
+        {
+          "commit": "87972bb8f4e0328ce32876454a128897fad18c63",
+          "pr": 609,
+          "files": [
+            "web/src/views/admin/AdminLayout.vue"
+          ]
+        },
+        {
+          "commit": "437ce4d4f16831a5d3ed05931a6d267bcccf997e",
+          "pr": 610,
+          "files": [
+            "web/src/views/request/RequestView.vue"
+          ]
+        },
+        {
+          "commit": "86e188f7112fa185466935741b0ac8dc5cf60af0",
+          "pr": 611,
+          "files": [
+            "web/src/service.ts",
+            "web/src/views/admin/AdminLayout.vue",
+            "web/src/views/parcel/ShipView.vue"
+          ]
+        },
+        {
+          "commit": "676cbe65abd935ba500c3547c0c4ca9f8d96e05c",
+          "pr": 613,
+          "files": [
+            "web/src/views/admin/strings.ts",
+            "web/src/views/admin/themeAdmin.ts",
+            "web/src/views/admin/themeAdminStrings.ts"
+          ]
+        },
+        {
+          "commit": "ddb517730462d51a111d261f0c66a03f5f1e9195",
+          "pr": 617,
+          "files": [
+            "web/src/views/admin/AdminThemeDetail.vue",
+            "web/src/views/admin/themeAdminStrings.ts"
+          ]
+        },
+        {
+          "commit": "dc252a9a25a951cc52f699224dd779bba9c42137",
+          "pr": 618,
+          "files": [
+            "web/src/views/admin/AdminSupport.vue"
+          ]
+        },
+        {
+          "commit": "fec1c89930a6fadff54bb097ba7b27e302bb9ff0",
+          "pr": 622,
+          "files": [
+            "web/src/parcel.ts",
+            "web/src/views/admin/AdminCustomers.vue",
+            "web/src/views/admin/AdminMerchants.vue",
+            "web/src/views/admin/AdminPayMethods.vue",
+            "web/src/views/admin/strings.ts",
+            "web/src/views/parcel/ShipView.vue",
+            "web/src/views/parcel/parcelMarket.ts"
+          ]
+        },
+        {
+          "commit": "d9384afc8153c4ef69e92f46d4b7f8392079cf38",
+          "pr": 624,
+          "files": [
+            "web/src/checklist.ts",
+            "web/src/hqSettings.ts",
+            "web/src/requests.ts",
+            "web/src/views/admin/AdminCoupons.vue",
+            "web/src/views/admin/AdminSEOCheck.vue",
+            "web/src/views/admin/AdminStickers.vue",
+            "web/src/views/admin/AdminSupport.vue",
+            "web/src/views/admin/AdminThemeDetail.vue",
+            "web/src/views/admin/AdminThemePresets.vue",
+            "web/src/views/admin/AdminThemes.vue",
+            "web/src/views/admin/themeAdmin.ts",
+            "web/src/views/admin/themeAdminStrings.ts",
+            "web/src/views/checklist/ChecklistBoard.vue",
+            "web/src/views/checklist/CkRecords.vue",
+            "web/src/views/hq/HqSettings.vue",
+            "web/src/views/parcel/ParcelHome.vue",
+            "web/src/views/parcel/ParcelImportSheet.vue",
+            "web/src/views/request/MoneyBlock.vue",
+            "web/src/views/request/RequestBody.vue",
+            "web/src/views/request/RequestView.vue",
+            "web/src/views/request/moneyStrings.ts",
+            "web/src/views/service/ServicePaySheet.vue",
+            "web/src/views/training/TrainingView.vue"
+          ]
+        },
+        {
+          "commit": "2b22e72262bc70b8faf3a42a5be9ec5fae4a805c",
+          "pr": 627,
+          "files": [
+            "web/src/views/admin/AdminLayout.vue",
+            "web/src/views/admin/community/CommunityQueue.vue",
+            "web/src/views/admin/community/community.ts"
+          ]
+        },
+        {
+          "commit": "7f0dc292892b4e9815831c4440cc905c859aed0b",
+          "pr": 628,
+          "files": [
+            "web/src/views/admin/community/CommunityQueue.vue",
+            "web/src/views/admin/community/community.ts"
+          ]
+        },
+        {
+          "commit": "7c35e6faccab0786a0f21e86c71e00b2b5082c51",
+          "pr": 631,
+          "files": [
+            "web/src/views/admin/community/CommunityQueue.vue",
+            "web/src/views/admin/community/community.ts"
+          ]
+        },
+        {
+          "commit": "1e2881d76c1bab9f3f59245f397bdd13d907e10b",
+          "pr": 635,
+          "files": [
+            "web/src/views/admin/AdminLayout.vue",
+            "web/src/views/admin/strings.ts"
+          ]
+        },
+        {
+          "commit": "96a6f25259c5939e63ff4a4f94727587082e6365",
+          "pr": 638,
+          "files": [
+            "web/src/views/admin/AdminLayout.vue",
+            "web/src/views/admin/monitor.ts",
+            "web/src/views/admin/strings.ts"
+          ]
+        },
+        {
+          "commit": "6397e88b1a8cffcb0ccc5cac9d2ba5080e86cf45",
+          "pr": 640,
+          "files": [
+            "web/src/views/admin/strings.ts",
+            "web/src/views/hq/HqLayout.vue"
+          ]
+        },
+        {
+          "commit": "6447829b2cee2bdf95a51e1e24277777c7f3f11c",
+          "pr": 642,
+          "files": [
+            "web/src/views/hq/HqLayout.vue"
+          ]
+        },
+        {
+          "commit": "752ba23d3cb1bb32e1793ca91466e9d2224f4fce",
+          "pr": 647,
+          "files": [
+            "web/src/views/admin/strings.ts"
+          ]
+        },
+        {
+          "commit": "9b51c8c378d2d6812f3f2a09c85d61dc11785c79",
+          "pr": 648,
+          "files": [
+            "web/src/views/admin/strings.ts"
+          ]
+        },
+        {
+          "commit": "eee039dd8aae824029c981bf98aff945d69df66a",
+          "pr": 652,
+          "files": [
+            "web/src/views/admin/strings.ts"
+          ]
+        },
+        {
+          "commit": "2553f8bb56eb630a839fc90b37c2e8facf8fc80f",
+          "pr": 659,
+          "files": [
+            "web/src/views/admin/AdminLayout.vue",
+            "web/src/views/admin/strings.ts"
+          ]
+        },
+        {
+          "commit": "c23a8311ee4684f77b0e8aeb2fbade5931d7e573",
+          "pr": 658,
+          "files": [
+            "web/src/views/admin/strings.ts"
+          ]
+        },
+        {
+          "commit": "6f5db8cee91025a9b58c07877b9cd400e4fbb4d2",
+          "pr": 666,
+          "files": [
+            "web/src/views/admin/AdminLayout.vue"
+          ]
+        },
+        {
+          "commit": "a0a5b1f91f7ea7da0e95012ec763724041cc3324",
+          "pr": 668,
+          "files": [
+            "web/src/views/admin/AdminLayout.vue",
+            "web/src/views/admin/strings.ts"
+          ]
+        },
+        {
+          "commit": "1f2a0f6a9d40999fe755095508cfbf3207b2936a",
+          "pr": 665,
+          "files": [
+            "web/src/views/admin/community/CommunityAppeals.vue",
+            "web/src/views/admin/community/CommunityPeople.vue",
+            "web/src/views/admin/community/CommunityQueue.vue",
+            "web/src/views/admin/community/community.ts"
+          ]
+        },
+        {
+          "commit": "da215973ac8dfc2dd692904dcacd22b34c274f83",
+          "pr": 675,
+          "files": [
+            "web/src/views/admin/AdminSupport.vue"
+          ]
+        },
+        {
+          "commit": "b0d043eaa09174e64a8356acd33ef81cad1c3ba6",
+          "pr": 673,
+          "files": [
+            "web/src/views/admin/AdminLayout.vue",
+            "web/src/views/admin/community/CommunityOverview.vue",
+            "web/src/views/admin/community/CommunityPlazas.vue",
+            "web/src/views/admin/community/CommunityWords.vue",
+            "web/src/views/admin/community/community.ts",
+            "web/src/views/admin/monitor.ts",
+            "web/src/views/service/ServiceOrdersView.vue"
+          ]
+        },
+        {
+          "commit": "4c58f40b4f08d3d39cb8e3f96c803e3575663600",
+          "pr": 676,
+          "files": [
+            "web/src/views/admin/AdminCoupons.vue"
+          ]
+        },
+        {
+          "commit": "be149d09b6a19b29c52ebe4699a500fd1fdc9f17",
+          "pr": 688,
+          "files": [
+            "web/src/views/admin/AdminLayout.vue",
+            "web/src/views/admin/strings.ts"
+          ]
+        },
+        {
+          "commit": "a2c46fce66dccb0d8e42fea80f98ce5b0fd0ae2a",
+          "pr": 692,
+          "files": [
+            "web/src/views/admin/community/CommunityAppeals.vue",
+            "web/src/views/admin/community/CommunityPlazas.vue",
+            "web/src/views/admin/community/CommunityQueue.vue",
+            "web/src/views/admin/community/community.ts"
+          ]
+        },
+        {
+          "commit": "60c3824b716045bd9a971770cf58772a4220d6f1",
+          "pr": 701,
+          "files": [
+            "web/src/views/admin/strings.ts"
+          ]
+        }
+      ]
+    },
+    {
+      "code": "F10a+F10b",
+      "level": "medium",
+      "passes": 1,
+      "flags": "--max-findings all --include-nits",
+      "whole": [
+        "web/src/im/afterSend.ts",
+        "web/src/im/groupLine.ts",
+        "web/src/im/pageMerge.ts",
+        "web/src/im/reconnect.ts",
+        "web/src/im/seenCore.ts"
+      ],
+      "diffs": [
+        {
+          "commit": "86e188f7112fa185466935741b0ac8dc5cf60af0",
+          "pr": 611,
+          "files": [
+            "web/src/views/chat/CardMessage.vue",
+            "web/src/views/profile/StoreCard.vue"
+          ]
+        },
+        {
+          "commit": "676cbe65abd935ba500c3547c0c4ca9f8d96e05c",
+          "pr": 613,
+          "files": [
+            "web/src/presence.ts",
+            "web/src/views/groups/GroupJoin.vue"
+          ]
+        },
+        {
+          "commit": "dc252a9a25a951cc52f699224dd779bba9c42137",
+          "pr": 618,
+          "files": [
+            "web/src/chat.ts",
+            "web/src/groupHome.ts",
+            "web/src/groups.ts",
+            "web/src/im/reactsNew.ts",
+            "web/src/im/seen.ts",
+            "web/src/imPop.ts",
+            "web/src/presence.ts",
+            "web/src/profile.ts",
+            "web/src/views/MessagesView.vue",
+            "web/src/views/RiderChatsView.vue",
+            "web/src/views/SupportDesk.vue",
+            "web/src/views/assist/WeeklyTab.vue",
+            "web/src/views/assist/kb.ts",
+            "web/src/views/chat/ChatPane.vue",
+            "web/src/views/chat/ChatView.vue",
+            "web/src/views/chat/CustomerMoments.vue",
+            "web/src/views/chat/LocationPick.vue",
+            "web/src/views/chat/RiderChat.vue",
+            "web/src/views/chat/StickerBig.vue",
+            "web/src/views/chat/StickerPanel.vue",
+            "web/src/views/chat/SupportChat.vue",
+            "web/src/views/groups/GroupChat.vue",
+            "web/src/views/groups/GroupDesk.vue",
+            "web/src/views/groups/GroupHome.vue",
+            "web/src/views/groups/GroupPickItem.vue",
+            "web/src/views/groups/GroupShare.vue",
+            "web/src/views/im/ConvAbout.vue",
+            "web/src/views/im/ConvFindBar.vue",
+            "web/src/views/im/InboxView.vue",
+            "web/src/views/im/MediaViewer.vue",
+            "web/src/views/im/MessagesPopup.vue",
+            "web/src/views/im/MsgMenu.vue",
+            "web/src/views/im/VoiceBubble.vue",
+            "web/src/views/profile/PersonCard.vue",
+            "web/src/views/profile/pfStrings.ts"
+          ]
+        },
+        {
+          "commit": "ffa6ac2029e25250acceefd2a8f2821bb65e862a",
+          "pr": 626,
+          "files": [
+            "web/src/groups.ts",
+            "web/src/inbox.ts",
+            "web/src/views/groups/GroupBubble.vue",
+            "web/src/views/groups/GroupChat.vue",
+            "web/src/views/im/InboxView.vue",
+            "web/src/views/profile/PersonCard.vue"
+          ]
+        },
+        {
+          "commit": "d9384afc8153c4ef69e92f46d4b7f8392079cf38",
+          "pr": 624,
+          "files": [
+            "web/src/riderCall.ts"
+          ]
+        },
+        {
+          "commit": "2b22e72262bc70b8faf3a42a5be9ec5fae4a805c",
+          "pr": 627,
+          "files": [
+            "web/src/groups.ts",
+            "web/src/views/groups/GroupChat.vue"
+          ]
+        },
+        {
+          "commit": "7f0dc292892b4e9815831c4440cc905c859aed0b",
+          "pr": 628,
+          "files": [
+            "web/src/inbox.ts",
+            "web/src/profile.ts",
+            "web/src/views/im/ConvAbout.vue",
+            "web/src/views/im/InboxView.vue",
+            "web/src/views/profile/PersonCard.vue",
+            "web/src/views/profile/pfStrings.ts"
+          ]
+        },
+        {
+          "commit": "7c35e6faccab0786a0f21e86c71e00b2b5082c51",
+          "pr": 631,
+          "files": [
+            "web/src/groups.ts",
+            "web/src/views/groups/GroupBubble.vue",
+            "web/src/views/groups/GroupChat.vue"
+          ]
+        },
+        {
+          "commit": "194efd04c2948ff87e58b5d48c339ef16cf04f9f",
+          "pr": 633,
+          "files": [
+            "web/src/groups.ts",
+            "web/src/views/groups/GroupBubble.vue",
+            "web/src/views/groups/GroupChat.vue"
+          ]
+        },
+        {
+          "commit": "6524ab8cba5890d2bda0d784e581260b331fd50b",
+          "pr": 636,
+          "files": [
+            "web/src/groups.ts",
+            "web/src/views/groups/GroupBubble.vue",
+            "web/src/views/groups/GroupChat.vue"
+          ]
+        },
+        {
+          "commit": "3c5f503c2bff0008f7793e2baaf49c94ab13d9c7",
+          "pr": 639,
+          "files": [
+            "web/src/groups.ts"
+          ]
+        },
+        {
+          "commit": "6f5db8cee91025a9b58c07877b9cd400e4fbb4d2",
+          "pr": 666,
+          "files": [
+            "web/src/cardRefs.ts",
+            "web/src/cards.ts",
+            "web/src/views/chat/CardMessage.vue"
+          ]
+        },
+        {
+          "commit": "c6ca94c1438e101b62152f1993fca5997b5bf647",
+          "pr": 672,
+          "files": [
+            "web/src/views/im/NoticesView.vue"
+          ]
+        },
+        {
+          "commit": "da215973ac8dfc2dd692904dcacd22b34c274f83",
+          "pr": 675,
+          "files": [
+            "web/src/chat.ts",
+            "web/src/profile.ts",
+            "web/src/views/MessagesView.vue",
+            "web/src/views/im/OrderCustomerTag.vue",
+            "web/src/views/profile/PersonCard.vue"
+          ]
+        },
+        {
+          "commit": "7cee1a1b8d95373bad3a1e728c95fe2da7c7f1fe",
+          "pr": 678,
+          "files": [
+            "web/src/views/groups/GroupChat.vue"
+          ]
+        },
+        {
+          "commit": "1b4134c1a0bc01b4743bb6c8bbe1b58249bc4d49",
+          "pr": 679,
+          "files": [
+            "web/src/groups.ts",
+            "web/src/views/groups/GroupBubble.vue",
+            "web/src/views/groups/GroupChat.vue",
+            "web/src/views/groups/GroupHome.vue",
+            "web/src/views/groups/GroupPerks.vue",
+            "web/src/views/groups/GroupPickItem.vue",
+            "web/src/views/groups/GroupPlan.vue",
+            "web/src/views/groups/PerkCard.vue",
+            "web/src/views/groups/PerkForm.vue",
+            "web/src/views/groups/perkDraft.ts",
+            "web/src/views/groups/perkWords.ts"
+          ]
+        },
+        {
+          "commit": "a2c46fce66dccb0d8e42fea80f98ce5b0fd0ae2a",
+          "pr": 692,
+          "files": [
+            "web/src/views/profile/MomentsAlbum.vue"
+          ]
+        },
+        {
+          "commit": "39dfd2d328b3a97d84a01fd7e573a26a22bae095",
+          "pr": 698,
+          "files": [
+            "web/src/cardRefs.ts",
+            "web/src/cards.ts",
+            "web/src/views/chat/CardMessage.vue"
+          ]
+        },
+        {
+          "commit": "798c18bc1e82f9e98de2e6ca76475d92085c99aa",
+          "pr": 702,
+          "files": [
+            "web/src/views/groups/GroupChat.vue",
+            "web/src/views/profile/PersonCard.vue"
+          ]
+        },
+        {
+          "commit": "ce8051c71fdf67b6cb5f3df5a902c5ee685cc324",
+          "pr": 704,
+          "files": [
+            "web/src/chat.ts",
+            "web/src/im/typing.ts",
+            "web/src/riderChat.ts",
+            "web/src/views/chat/ChatPane.vue",
+            "web/src/views/chat/RiderChat.vue"
+          ]
+        },
+        {
+          "commit": "d70f7464251738c19b0acd2592a4258a07d17839",
+          "pr": 705,
+          "files": [
+            "web/src/groups.ts",
+            "web/src/views/groups/GroupChat.vue",
+            "web/src/views/groups/GroupDesk.vue",
+            "web/src/views/groups/GroupPerks.vue",
+            "web/src/views/groups/GroupPlan.vue",
+            "web/src/views/groups/deskStrings.ts",
+            "web/src/views/groups/perkWords.ts"
+          ]
+        }
+      ]
+    },
+    {
+      "code": "F11a+F11b+F12",
+      "level": "medium",
+      "passes": 1,
+      "flags": "--max-findings all --include-nits",
+      "whole": [
+        "web/src/review.ts",
+        "web/src/views/feed/gone.ts",
+        "web/src/views/review/ReviewRemoveSheet.vue",
+        "web/src/views/review/ReviewSheet.vue",
+        "web/src/views/review/ReviewStars.vue",
+        "web/src/views/review/reviewStrings.ts",
+        "web/src/albumDay.ts",
+        "web/src/canvasText.ts",
+        "web/src/dealMark.ts",
+        "web/src/fileName.ts",
+        "web/src/gridMarks.ts",
+        "web/src/ime.ts",
+        "web/src/leadPage.ts",
+        "web/src/sentRows.ts",
+        "web/src/serverClock.ts",
+        "web/src/suggestTicks.ts",
+        "web/src/swGo.ts",
+        "web/src/takeover.ts",
+        "web/src/tplKind.ts"
+      ],
+      "diffs": [
+        {
+          "commit": "18b23f78c370e3fd584e18979bfb876f5e333df6",
+          "pr": 606,
+          "files": [
+            "web/src/router.ts"
+          ]
+        },
+        {
+          "commit": "0c149c2f1791ed973d8c1e5972f375ed91b3fc88",
+          "pr": 607,
+          "files": [
+            "web/src/news.ts",
+            "web/src/router.ts",
+            "web/src/views/news/NewsArticle.vue"
+          ]
+        },
+        {
+          "commit": "2cbf00d314367e4dde7227923943953d007de187",
+          "pr": 608,
+          "files": [
+            "web/src/retry.ts",
+            "web/src/types.ts"
+          ]
+        },
+        {
+          "commit": "87972bb8f4e0328ce32876454a128897fad18c63",
+          "pr": 609,
+          "files": [
+            "web/src/news.ts",
+            "web/src/router.ts",
+            "web/src/views/news/NewsArticle.vue"
+          ]
+        },
+        {
+          "commit": "86e188f7112fa185466935741b0ac8dc5cf60af0",
+          "pr": 611,
+          "files": [
+            "web/src/mall.ts",
+            "web/src/mallBrand.ts",
+            "web/src/router.ts",
+            "web/src/types.ts",
+            "web/src/views/mall/StoreCard.vue"
+          ]
+        },
+        {
+          "commit": "676cbe65abd935ba500c3547c0c4ca9f8d96e05c",
+          "pr": 613,
+          "files": [
+            "web/src/plaza.ts"
+          ]
+        },
+        {
+          "commit": "9cfabbc2b0a4c05689cec87ea808dde3a804561f",
+          "pr": 615,
+          "files": [
+            "web/src/retry.ts",
+            "web/src/types.ts"
+          ]
+        },
+        {
+          "commit": "ddb517730462d51a111d261f0c66a03f5f1e9195",
+          "pr": 617,
+          "files": [
+            "web/src/api.ts",
+            "web/src/router.ts"
+          ]
+        },
+        {
+          "commit": "dc252a9a25a951cc52f699224dd779bba9c42137",
+          "pr": 618,
+          "files": [
+            "web/src/market.ts",
+            "web/src/views/feed/feed.ts",
+            "web/src/views/hiring/ApplicationsDesk.vue",
+            "web/src/views/jobs/DealChat.vue",
+            "web/src/views/jobs/PersonJobForm.vue",
+            "web/src/views/jobs/PersonJobPage.vue",
+            "web/src/views/mall/BrandView.vue",
+            "web/src/views/news/NewsHome.vue",
+            "web/src/views/plaza/PersonPage.vue",
+            "web/src/views/plaza/PlazaHome.vue",
+            "web/src/views/plaza/PzPick.vue",
+            "web/src/views/plaza/pop.ts"
+          ]
+        },
+        {
+          "commit": "0f2694ac8630767a2b47cf3961de5a8f2f196113",
+          "pr": 619,
+          "files": [
+            "web/src/types.ts"
+          ]
+        },
+        {
+          "commit": "fec1c89930a6fadff54bb097ba7b27e302bb9ff0",
+          "pr": 622,
+          "files": [
+            "web/src/phone.ts",
+            "web/src/phoneMsg.ts"
+          ]
+        },
+        {
+          "commit": "0b713f84b6553d2ecc05e9bae55a9d2632700ff8",
+          "pr": 620,
+          "files": [
+            "web/src/types.ts"
+          ]
+        },
+        {
+          "commit": "eab7c0240b9dc31b25f6d1f88481ab2d9c9d18e3",
+          "pr": 625,
+          "files": [
+            "web/src/types.ts"
+          ]
+        },
+        {
+          "commit": "ffa6ac2029e25250acceefd2a8f2821bb65e862a",
+          "pr": 626,
+          "files": [
+            "web/src/router.ts",
+            "web/src/seo.ts"
+          ]
+        },
+        {
+          "commit": "d9384afc8153c4ef69e92f46d4b7f8392079cf38",
+          "pr": 624,
+          "files": [
+            "web/src/clockTimes.ts",
+            "web/src/contacts.ts",
+            "web/src/dial.ts",
+            "web/src/geo.ts",
+            "web/src/keep.ts",
+            "web/src/main.ts",
+            "web/src/tones.ts",
+            "web/src/views/AddressForm.vue",
+            "web/src/views/DeliveryMapView.vue",
+            "web/src/views/PhoneInput.vue",
+            "web/src/views/StorePicturesCard.vue"
+          ]
+        },
+        {
+          "commit": "2b22e72262bc70b8faf3a42a5be9ec5fae4a805c",
+          "pr": 627,
+          "files": [
+            "web/src/router.ts"
+          ]
+        },
+        {
+          "commit": "7f0dc292892b4e9815831c4440cc905c859aed0b",
+          "pr": 628,
+          "files": [
+            "web/src/plaza.ts",
+            "web/src/router.ts",
+            "web/src/views/jobs/DealChat.vue"
+          ]
+        },
+        {
+          "commit": "63a816d6962ac0e2bb7021a44e75fe349f4cbed8",
+          "pr": 630,
+          "files": [
+            "web/src/news.ts",
+            "web/src/router.ts",
+            "web/src/views/jobs/JobBody.vue",
+            "web/src/views/market/ListingBody.vue",
+            "web/src/views/news/NewsShare.vue"
+          ]
+        },
+        {
+          "commit": "db28b29eb7596c30dd5ba191f237f34253cea019",
+          "pr": 629,
+          "files": [
+            "web/src/types.ts"
+          ]
+        },
+        {
+          "commit": "6524ab8cba5890d2bda0d784e581260b331fd50b",
+          "pr": 636,
+          "files": [
+            "web/src/router.ts",
+            "web/src/types.ts"
+          ]
+        },
+        {
+          "commit": "1e2881d76c1bab9f3f59245f397bdd13d907e10b",
+          "pr": 635,
+          "files": [
+            "web/src/router.ts",
+            "web/src/types.ts"
+          ]
+        },
+        {
+          "commit": "96a6f25259c5939e63ff4a4f94727587082e6365",
+          "pr": 638,
+          "files": [
+            "web/src/types.ts"
+          ]
+        },
+        {
+          "commit": "6397e88b1a8cffcb0ccc5cac9d2ba5080e86cf45",
+          "pr": 640,
+          "files": [
+            "web/src/App.vue",
+            "web/src/api.ts",
+            "web/src/types.ts"
+          ]
+        },
+        {
+          "commit": "6447829b2cee2bdf95a51e1e24277777c7f3f11c",
+          "pr": 642,
+          "files": [
+            "web/src/router.ts"
+          ]
+        },
+        {
+          "commit": "3c5f503c2bff0008f7793e2baaf49c94ab13d9c7",
+          "pr": 639,
+          "files": [
+            "web/src/router.ts",
+            "web/src/seo.ts",
+            "web/src/types.ts"
+          ]
+        },
+        {
+          "commit": "4e05ea33b323c207a09d8d861a1f7f385aff7151",
+          "pr": 657,
+          "files": [
+            "web/src/views/DeliveryMapView.vue"
+          ]
+        },
+        {
+          "commit": "2553f8bb56eb630a839fc90b37c2e8facf8fc80f",
+          "pr": 659,
+          "files": [
+            "web/src/postStats.ts",
+            "web/src/posts.ts",
+            "web/src/router.ts",
+            "web/src/views/feed/PostItem.vue"
+          ]
+        },
+        {
+          "commit": "e16147dd138325eaf66723826301b8fbca8c40bf",
+          "pr": 661,
+          "files": [
+            "web/src/addresses.ts",
+            "web/src/types.ts"
+          ]
+        },
+        {
+          "commit": "6f5db8cee91025a9b58c07877b9cd400e4fbb4d2",
+          "pr": 666,
+          "files": [
+            "web/src/plazaChannels.ts",
+            "web/src/router.ts",
+            "web/src/views/plaza/PlazaCard.vue",
+            "web/src/views/plaza/PlazaFrame.vue",
+            "web/src/views/plaza/PlazaMine.vue",
+            "web/src/views/plaza/PlazaPage.vue",
+            "web/src/views/plaza/PlazaTop.vue"
+          ]
+        },
+        {
+          "commit": "a0a5b1f91f7ea7da0e95012ec763724041cc3324",
+          "pr": 668,
+          "files": [
+            "web/src/router.ts"
+          ]
+        },
+        {
+          "commit": "bc335393e8499a50a0e29ef635ac495a15b6153b",
+          "pr": 663,
+          "files": [
+            "web/src/router.ts"
+          ]
+        },
+        {
+          "commit": "1f2a0f6a9d40999fe755095508cfbf3207b2936a",
+          "pr": 665,
+          "files": [
+            "web/src/plaza.ts",
+            "web/src/postStats.ts",
+            "web/src/posts.ts",
+            "web/src/views/feed/PostItem.vue",
+            "web/src/views/plaza/PlazaCard.vue",
+            "web/src/views/plaza/PlazaHome.vue"
+          ]
+        },
+        {
+          "commit": "c6ca94c1438e101b62152f1993fca5997b5bf647",
+          "pr": 672,
+          "files": [
+            "web/src/router.ts",
+            "web/src/site.ts"
+          ]
+        },
+        {
+          "commit": "da215973ac8dfc2dd692904dcacd22b34c274f83",
+          "pr": 675,
+          "files": [
+            "web/src/plaza.ts",
+            "web/src/posts.ts",
+            "web/src/types.ts",
+            "web/src/views/feed/PostItem.vue",
+            "web/src/views/market/ListingBody.vue",
+            "web/src/views/plaza/PersonPage.vue",
+            "web/src/views/plaza/PlazaCard.vue"
+          ]
+        },
+        {
+          "commit": "32dbe462661ba350c24db031617e6193d05dac9f",
+          "pr": 674,
+          "files": [
+            "web/src/types.ts"
+          ]
+        },
+        {
+          "commit": "95738f8039c57d908b31462678855fdf08806137",
+          "pr": 677,
+          "files": [
+            "web/src/types.ts"
+          ]
+        },
+        {
+          "commit": "feaa4db95af58b7a9642a80e7d2ca27fded1a118",
+          "pr": 670,
+          "files": [
+            "web/src/views/plaza/PlazaCard.vue"
+          ]
+        },
+        {
+          "commit": "642122f74bb08a452146638f601d01f06c3ef07f",
+          "pr": 671,
+          "files": [
+            "web/src/types.ts"
+          ]
+        },
+        {
+          "commit": "4c58f40b4f08d3d39cb8e3f96c803e3575663600",
+          "pr": 676,
+          "files": [
+            "web/src/types.ts"
+          ]
+        },
+        {
+          "commit": "1b4134c1a0bc01b4743bb6c8bbe1b58249bc4d49",
+          "pr": 679,
+          "files": [
+            "web/src/types.ts"
+          ]
+        },
+        {
+          "commit": "78f9340b7f903b81ae040833e1f8f706a3a397f9",
+          "pr": 681,
+          "files": [
+            "web/src/router.ts"
+          ]
+        },
+        {
+          "commit": "81d4b9d781978593858cfc275ad674795ba720ef",
+          "pr": 682,
+          "files": [
+            "web/src/types.ts"
+          ]
+        },
+        {
+          "commit": "50304ef7c73eabbca94a882b0e29aa2deecddf17",
+          "pr": 684,
+          "files": [
+            "web/src/router.ts"
+          ]
+        },
+        {
+          "commit": "ea0aeb946586f84daefda9eae6ed6bdaebb1c6eb",
+          "pr": 687,
+          "files": [
+            "web/src/types.ts"
+          ]
+        },
+        {
+          "commit": "5baa2b3e6f74e3c0b47c54b7b74b5a65eae3478a",
+          "pr": 690,
+          "files": [
+            "web/src/router.ts"
+          ]
+        },
+        {
+          "commit": "be149d09b6a19b29c52ebe4699a500fd1fdc9f17",
+          "pr": 688,
+          "files": [
+            "web/src/App.vue",
+            "web/src/posts.ts",
+            "web/src/router.ts",
+            "web/src/views/feed/FeedDialogs.vue",
+            "web/src/views/feed/PostCompose.vue",
+            "web/src/views/feed/PostItem.vue",
+            "web/src/views/feed/PostPanes.vue",
+            "web/src/views/feed/postUpload.ts",
+            "web/src/views/plaza/PlazaCard.vue"
+          ]
+        },
+        {
+          "commit": "364b75b3d8c82a132bc59d8049c9a52e7ad29fa5",
+          "pr": 693,
+          "files": [
+            "web/src/types.ts"
+          ]
+        },
+        {
+          "commit": "50b455a2b832be86647ffbef42608bf0c3cd35c1",
+          "pr": 691,
+          "files": [
+            "web/src/site.ts"
+          ]
+        },
+        {
+          "commit": "a2c46fce66dccb0d8e42fea80f98ce5b0fd0ae2a",
+          "pr": 692,
+          "files": [
+            "web/src/plaza.ts",
+            "web/src/posts.ts",
+            "web/src/views/feed/FeedDialogs.vue",
+            "web/src/views/feed/PostCompose.vue",
+            "web/src/views/feed/PostItem.vue",
+            "web/src/views/feed/PostPanes.vue",
+            "web/src/views/feed/feed.ts",
+            "web/src/views/plaza/PlazaCard.vue",
+            "web/src/views/plaza/PlazaCompose.vue",
+            "web/src/views/plaza/PlazaFrame.vue"
+          ]
+        },
+        {
+          "commit": "23fa5e65da01098ac2667a4e0edb8e264d46c023",
+          "pr": 699,
+          "files": [
+            "web/src/plaza.ts",
+            "web/src/posts.ts",
+            "web/src/views/feed/FeedDialogs.vue",
+            "web/src/views/feed/PostDetail.vue",
+            "web/src/views/feed/PostItem.vue",
+            "web/src/views/feed/PostPanes.vue",
+            "web/src/views/feed/feed.ts",
+            "web/src/views/plaza/PlazaOverlay.vue"
+          ]
+        },
+        {
+          "commit": "b2040b2373d4f8e8d0f19bd692d7dd488c5d2f55",
+          "pr": 689,
+          "files": [
+            "web/src/plaza.ts",
+            "web/src/posts.ts",
+            "web/src/router.ts",
+            "web/src/views/feed/StoreFeed.vue"
+          ]
+        },
+        {
+          "commit": "30914af2bfb9b5840b70ce8cfcbf1248aafd6db7",
+          "pr": 696,
+          "files": [
+            "web/src/types.ts"
+          ]
+        },
+        {
+          "commit": "39dfd2d328b3a97d84a01fd7e573a26a22bae095",
+          "pr": 698,
+          "files": [
+            "web/src/plaza.ts",
+            "web/src/views/plaza/PlazaCard.vue",
+            "web/src/views/plaza/PlazaCompose.vue"
+          ]
+        },
+        {
+          "commit": "ce8051c71fdf67b6cb5f3df5a902c5ee685cc324",
+          "pr": 704,
+          "files": [
+            "web/src/App.vue"
+          ]
+        }
+      ]
+    },
+    {
+      "code": "M3",
+      "level": "high",
+      "passes": 1,
+      "flags": "--max-findings all --include-nits",
+      "whole": [
+        "internal/db/migrations/00339_news_rev.sql",
+        "internal/db/migrations/00340_news_check.sql",
+        "internal/db/migrations/00341_news_desk_people.sql",
+        "internal/db/migrations/00342_review_21f1e0c_b2.sql",
+        "internal/db/migrations/00343_rating_rules.sql",
+        "internal/db/migrations/00344_review_21f1e0c_b3.sql",
+        "internal/db/migrations/00345_review_21f1e0c_b4.sql",
+        "internal/db/migrations/00346_review_21f1e0c_b6.sql",
+        "internal/db/migrations/00347_review_removals.sql",
+        "internal/db/migrations/00348_change_to_balance.sql",
+        "internal/db/migrations/00349_review_21f1e0c_b7.sql",
+        "internal/db/migrations/00350_own_groups.sql",
+        "internal/db/migrations/00351_change_to_balance2.sql",
+        "internal/db/migrations/00352_own_group_guard.sql",
+        "internal/db/migrations/00353_member_chat.sql",
+        "internal/db/migrations/00354_courier_over.sql",
+        "internal/db/migrations/00355_own_group_sweep.sql",
+        "internal/db/migrations/00356_own_group_voice.sql",
+        "internal/db/migrations/00357_own_polls.sql",
+        "internal/db/migrations/00358_group_orders.sql",
+        "internal/db/migrations/00359_platform_fee.sql",
+        "internal/db/migrations/00360_platform_fee_pay.sql",
+        "internal/db/migrations/00361_group_order_links.sql",
+        "internal/db/migrations/00362_platform_fee_lock.sql",
+        "internal/db/migrations/00363_open_key_reminders.sql",
+        "internal/db/migrations/00364_open_key_read_only.sql",
+        "internal/db/migrations/00365_open_exports.sql",
+        "internal/db/migrations/00366_group_runs.sql",
+        "internal/db/migrations/00367_group_run_pay.sql",
+        "internal/db/migrations/00368_post_heat.sql",
+        "internal/db/migrations/00369_post_reach.sql",
+        "internal/db/migrations/00370_post_heat_guard.sql",
+        "internal/db/migrations/00371_platform_store_delivery.sql",
+        "internal/db/migrations/00372_platform_address_change.sql",
+        "internal/db/migrations/00373_platform_rider_changes.sql",
+        "internal/db/migrations/00374_platform_order_revisions.sql",
+        "internal/db/migrations/00380_meetups.sql",
+        "internal/db/migrations/00381_meetup_checkin.sql",
+        "internal/db/migrations/00382_meetup_again.sql",
+        "internal/db/migrations/00383_meetup_seo.sql",
+        "internal/db/migrations/00384_meetup_stores.sql",
+        "internal/db/migrations/00385_meetup_pre_group.sql",
+        "internal/db/migrations/00386_meetup_store_group.sql",
+        "internal/db/migrations/00390_user_levels.sql",
+        "internal/db/migrations/00391_level_customers.sql",
+        "internal/db/migrations/00392_level_badge.sql",
+        "internal/db/migrations/00393_level_coupons.sql",
+        "internal/db/migrations/00395_level_meetups.sql",
+        "internal/db/migrations/00400_merchant_balance.sql",
+        "internal/db/migrations/00401_merchant_balance_orders.sql",
+        "internal/db/migrations/00402_merchant_balance_refunds.sql",
+        "internal/db/migrations/00410_group_run_perks.sql",
+        "internal/db/migrations/00411_group_run_places.sql",
+        "internal/db/migrations/00412_group_run_codes.sql",
+        "internal/db/migrations/00413_plaza_group_orders.sql",
+        "internal/db/migrations/00420_videos.sql",
+        "internal/db/migrations/00421_videos_people.sql",
+        "internal/db/migrations/00422_videos_more.sql",
+        "internal/db/migrations/00423_chat_video.sql"
+      ]
+    },
+    {
+      "code": "X1",
+      "level": "medium",
+      "passes": 1,
+      "flags": "--max-findings all --include-nits",
+      "whole": [
+        "site/src/pages/robots.txt.ts",
+        "site/src/siteAddress.ts"
+      ],
+      "diffs": [
+        {
+          "commit": "676cbe65abd935ba500c3547c0c4ca9f8d96e05c",
+          "pr": 613,
+          "files": [
+            "mobile/android/app/src/main/java/app/waimai/workbench/MainActivity.java"
+          ]
+        },
+        {
+          "commit": "d9384afc8153c4ef69e92f46d4b7f8392079cf38",
+          "pr": 624,
+          "files": [
+            "mobile/android/app/src/main/java/app/waimai/workbench/CallPlugin.java",
+            "site/astro.config.mjs",
+            "site/src/layouts/Base.astro",
+            "site/src/pages/[lang]/demo.astro",
+            "web/public/sw.js"
+          ]
+        },
+        {
+          "commit": "6447829b2cee2bdf95a51e1e24277777c7f3f11c",
+          "pr": 642,
+          "files": [
+            "site/src/copy/en.ts",
+            "site/src/copy/zh-Hant.ts",
+            "site/src/copy/zh.ts",
+            "site/src/pages/[lang]/pricing.astro"
+          ]
+        }
+      ]
+    },
+    {
+      "code": "B33",
+      "level": "medium",
+      "passes": 1,
+      "flags": "--max-findings all --include-nits",
+      "diffs": [
+        {
+          "commit": "87972bb8f4e0328ce32876454a128897fad18c63",
+          "pr": 609,
+          "files": [
+            "deploy/nginx.conf"
+          ]
+        },
+        {
+          "commit": "437ce4d4f16831a5d3ed05931a6d267bcccf997e",
+          "pr": 610,
+          "files": [
+            ".github/workflows/ci.yml"
+          ]
+        },
+        {
+          "commit": "676cbe65abd935ba500c3547c0c4ca9f8d96e05c",
+          "pr": 613,
+          "files": [
+            "cmd/media/main.go"
+          ]
+        },
+        {
+          "commit": "0f2694ac8630767a2b47cf3961de5a8f2f196113",
+          "pr": 619,
+          "files": [
+            "Makefile"
+          ]
+        },
+        {
+          "commit": "fec1c89930a6fadff54bb097ba7b27e302bb9ff0",
+          "pr": 622,
+          "files": [
+            "Makefile",
+            "tools/reviewscope/git.go",
+            "tools/reviewscope/ledger.go",
+            "tools/reviewscope/main.go",
+            "tools/reviewscope/plan.go",
+            "tools/reviewscope/record.go",
+            "tools/reviewscope/scan.go"
+          ]
+        },
+        {
+          "commit": "0b713f84b6553d2ecc05e9bae55a9d2632700ff8",
+          "pr": 620,
+          "files": [
+            "Makefile"
+          ]
+        },
+        {
+          "commit": "ffa6ac2029e25250acceefd2a8f2821bb65e862a",
+          "pr": 626,
+          "files": [
+            "deploy/nginx.conf"
+          ]
+        },
+        {
+          "commit": "d9384afc8153c4ef69e92f46d4b7f8392079cf38",
+          "pr": 624,
+          "files": [
+            "deploy/Dockerfile.site"
+          ]
+        },
+        {
+          "commit": "db28b29eb7596c30dd5ba191f237f34253cea019",
+          "pr": 629,
+          "files": [
+            "Makefile"
+          ]
+        },
+        {
+          "commit": "1e2881d76c1bab9f3f59245f397bdd13d907e10b",
+          "pr": 635,
+          "files": [
+            "Makefile"
+          ]
+        },
+        {
+          "commit": "96a6f25259c5939e63ff4a4f94727587082e6365",
+          "pr": 638,
+          "files": [
+            "Makefile"
+          ]
+        },
+        {
+          "commit": "6397e88b1a8cffcb0ccc5cac9d2ba5080e86cf45",
+          "pr": 640,
+          "files": [
+            ".github/workflows/ci.yml",
+            "Makefile"
+          ]
+        },
+        {
+          "commit": "ebbfc4bc5787d8e9d4b9ed0b21f8f9845ad07927",
+          "pr": 643,
+          "files": [
+            "Makefile"
+          ]
+        },
+        {
+          "commit": "aa053158cb5a3e92723876fb66afbc8cdefcf491",
+          "pr": 646,
+          "files": [
+            "Makefile"
+          ]
+        },
+        {
+          "commit": "3c5f503c2bff0008f7793e2baaf49c94ab13d9c7",
+          "pr": 639,
+          "files": [
+            "deploy/nginx.conf"
+          ]
+        },
+        {
+          "commit": "3e526c0e764214f8b6007f368b544a99f490b65d",
+          "pr": 651,
+          "files": [
+            "Makefile"
+          ]
+        },
+        {
+          "commit": "316bfc52c2570d2912b46212b247e4c294e25f9a",
+          "pr": 653,
+          "files": [
+            "cmd/admin/main.go"
+          ]
+        },
+        {
+          "commit": "1622efed7df4f4e3b715171fc3d88d473b8aacec",
+          "pr": 667,
+          "files": [
+            "cmd/api/main.go",
+            "cmd/worker/main.go",
+            "deploy/env.production.example",
+            "docker-compose.yml",
+            "internal/config/config.go",
+            "internal/db/db.go"
+          ]
+        },
+        {
+          "commit": "78f9340b7f903b81ae040833e1f8f706a3a397f9",
+          "pr": 681,
+          "files": [
+            "deploy/nginx.conf"
+          ]
+        },
+        {
+          "commit": "81d4b9d781978593858cfc275ad674795ba720ef",
+          "pr": 682,
+          "files": [
+            "cmd/pricecheck/main.go"
+          ]
+        },
+        {
+          "commit": "be149d09b6a19b29c52ebe4699a500fd1fdc9f17",
+          "pr": 688,
+          "files": [
+            ".github/workflows/ci.yml",
+            "deploy/nginx.conf",
+            "docker-compose.yml"
+          ]
+        },
+        {
+          "commit": "364b75b3d8c82a132bc59d8049c9a52e7ad29fa5",
+          "pr": 693,
+          "files": [
+            "cmd/pricecheck/main.go"
+          ]
+        },
+        {
+          "commit": "a2c46fce66dccb0d8e42fea80f98ce5b0fd0ae2a",
+          "pr": 692,
+          "files": [
+            "deploy/nginx.conf"
+          ]
+        },
+        {
+          "commit": "55a47b3934b1f66e7586444baf24987dc1e3154b",
+          "pr": 703,
+          "files": [
+            ".github/workflows/android-emulator.yml",
+            ".github/workflows/ci.yml",
+            "deploy/Dockerfile.web"
+          ]
+        },
+        {
+          "commit": "ce8051c71fdf67b6cb5f3df5a902c5ee685cc324",
+          "pr": 704,
+          "files": [
+            "deploy/nginx.conf"
+          ]
+        }
+      ]
+    }
+  ]
+}
