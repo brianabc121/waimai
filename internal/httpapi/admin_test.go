@@ -132,6 +132,34 @@ func TestAdminBackOffice(t *testing.T) {
 	}
 }
 
+// The slow queries (docs/PERFORMANCE_DESIGN.md P5): the platform's only, with
+// or without the database counting them.
+func TestAdminSlowQueries(t *testing.T) {
+	f := newFixture(t)
+	login(t, f.owner).want(401, "UNAUTHENTICATED", "GET", "/admin/slow-queries", nil)
+	admin := adminClient(t)
+	admin.want(422, "VALIDATION", "GET", "/admin/slow-queries?by=name", nil)
+	for _, by := range []string{"total", "mean"} {
+		out := admin.want(200, "", "GET", "/admin/slow-queries?by="+by, nil)
+		items := out["items"].([]any)
+		if out["on"] != true {
+			if len(items) != 0 {
+				t.Fatalf("not counted, yet listed: %v", out)
+			}
+			continue
+		}
+		if len(items) == 0 || len(items) > 20 || out["since"] == nil {
+			t.Fatalf("by %s: %d queries since %v", by, len(items), out["since"])
+		}
+		for _, it := range items {
+			q := it.(map[string]any)
+			if strings.Contains(strings.ToLower(q["query"].(string)), "password '") || q["calls"].(float64) < 1 {
+				t.Fatalf("by %s: %v", by, q)
+			}
+		}
+	}
+}
+
 func TestAdminWorkerAndJobs(t *testing.T) {
 	f := newFixture(t)
 	admin, owner := adminClient(t), login(t, f.owner)

@@ -399,6 +399,29 @@ api 台数 × (DB_MAX_CONNS + 1) + worker 台数 × DB_MAX_CONNS + 5  ≤  max_c
 
 `DATABASE_URL` 经过事务级连接池（10.1）时，`DB_MAX_CONNS` 是每个进程到**连接池**的连接数，要对的是连接池自己的上限（PgBouncer 的 `max_client_conn`），连接池到数据库那一段由连接池的 `default_pool_size` 管。
 
+### 10.6 数据库设置（JIT、内存、慢查询）
+
+**JIT 要关。** PostgreSQL 默认会把“估计很费时”的查询先编译再执行。订单页一次读一百多列，一家店累计几千单以后就会触发，打开一次多等两三秒（docs/PERFORMANCE_DESIGN.md P2，6 万单的店实测 2.7 秒，关掉后 0.3 秒）。`migrate` 每次运行都会对本数据库执行 `ALTER DATABASE … SET jit = off`，自带的和托管的都管用，备份恢复到新库以后再跑一次 `migrate` 也会补上。检查：
+
+```bash
+docker compose exec postgres psql -U waimai -c 'SHOW jit'    # 要显示 off
+```
+
+托管数据库不许改的话，`docker compose logs migrate` 里会有一行 `database: jit is on and could not be turned off`，照它给的那条语句，用数据库所有者在控制台执行。
+
+**内存。** 自带的 postgres 容器按 2 GB 内存的服务器设。服务器更大就在 `.env` 里调，然后 `docker compose up -d`（数据库会重启，停几秒）：
+
+| 服务器内存 | `PG_SHARED_BUFFERS`（约四分之一） | `PG_CACHE_SIZE`（约一半，只是告诉数据库系统缓存有多大，不占内存） |
+|---|---|---|
+| 2 GB（默认） | `256MB` | `1GB` |
+| 4 GB | `1GB` | `2GB` |
+| 8 GB | `2GB` | `4GB` |
+| 16 GB | `4GB` | `8GB` |
+
+托管数据库自己会按规格设好，不用管。
+
+**慢查询。** 平台后台“系统 → 慢查询”列出数据库花时间最多的 20 条查询，用来决定下一步优化哪里。它靠 PostgreSQL 自带的 `pg_stat_statements`：自带的容器已经打开；托管数据库要在控制台把 `pg_stat_statements` 加进 `shared_preload_libraries`（多数云厂商默认就有），重启数据库，再跑一次 `docker compose up -d migrate`。统计里只有查询的写法，具体的值都换成 `$1`、`$2`，不含顾客资料；没打开也不影响其他功能。
+
 ## 11. 常见问题
 
 | 现象 | 排查 |
