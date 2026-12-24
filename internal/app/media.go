@@ -220,6 +220,9 @@ func (a *App) AddMedia(ctx context.Context, branchID int64, up Upload, in MediaI
 // AddPostVideo keeps the video of a post (docs/FEED_PLAZA_DESIGN.md §5.2):
 // stored as promotional media are, but not one of the store page's.
 func (a *App) AddPostVideo(ctx context.Context, branchID int64, up Upload) (*Media, error) {
+	if err := a.mayPostVideo(ctx, branchID); err != nil {
+		return nil, err
+	}
 	return a.addMedia(ctx, branchID, up, MediaInput{}, "post")
 }
 

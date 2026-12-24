@@ -1,6 +1,9 @@
 // What a long video's card, its dialogs, its player and the pill say
 // (docs/PLAZA_VIDEO_DESIGN.md §6, §9).
-import { extend, t } from '../i18n'
+import { extend, intlTag, t } from '../i18n'
+import { ApiError } from '../api'
+import { plazaError } from '../plaza'
+import type { Way, Why } from './plan'
 
 extend({
  
@@ -8,6 +11,14 @@ extend({
   'vdo.own': ['只发自己拍的。电影、电视剧、直播录像和别人的视频会被删掉。', 'Post only what you filmed yourself. Films, series, recorded streams and other people\'s videos are taken down.'],
   'vdo.short_only': ['现在只能发 {n} 秒以内的视频。平台配好文件存放位置后，最长能发 30 分钟。', 'Only videos of up to {n} seconds for now. Once the platform has set up its file storage, they may be up to 30 minutes.'],
   'vdo.off': ['平台暂停了发视频，过一会儿再来。', 'The platform takes no videos for now. Try again later.'],
+  // why somebody sends none now
+  'vdo.no.limited': ['你的账号现在受限，发不了视频，文字和照片照常能发。之后没有违规，过一段时间自动恢复。', 'Your account is limited and cannot post videos for now. Words and pictures still work, and videos come back by themselves after some time without breaking the rules.'],
+  'vdo.no.copied': ['你有视频因为不是自己拍的被删掉过，{day} 之前不能发视频。文字和照片照常能发。', 'Videos of yours were taken down because you did not film them. You can post videos again after {day}; words and pictures still work.'],
+  'vdo.no.country': ['这个国家的广场暂时不收视频，文字和照片照常能发。', 'The plaza of this country takes no videos for now. Words and pictures still work.'],
+  // some are looked at before they go out
+  'vdo.first': ['前 {n} 条视频平台看过才公开，一般当天看完。', 'Your first {n} videos are looked at by the platform before they go out, mostly the same day.'],
+  'vdo.unseen': ['视频平台看过才公开，一般当天看完。', 'The platform looks at your video before it goes out, mostly the same day.'],
+  'vdo.long': ['这条超过 {n} 分钟，平台看过才公开，一般当天看完。', 'It is longer than {n} minutes, so the platform looks at it before it goes out, mostly the same day.'],
   'vdo.other': ['上一条视频还在传（{p}%），传完再加下一条。', 'Your last video is still being sent ({p}%). Add the next one when it is done.'],
   'vdo.s.look': ['正在看这个视频…', 'Reading the video…'],
   'vdo.s.cut': ['先选一段', 'Choose a part first'],
@@ -39,6 +50,7 @@ extend({
   'vdo.togo1': ['不到 1 分钟就好', 'Less than a minute left'],
   'vdo.off_note': ['连上以后自己接着传，不用管。写好的文字一直存着。', 'It goes on by itself once you are connected. What you wrote is kept.'],
   'vdo.go_on': ['可以换到别的页面接单，视频会接着传。别关掉浏览器，屏幕会保持亮着。', 'You can go to other pages and take orders, the video goes on. Do not close the browser; the screen stays on.'],
+  'vdo.go_on_me': ['可以去看别的，视频会接着传。别关掉浏览器，屏幕会保持亮着。', 'You can look around, the video goes on. Do not close the browser; the screen stays on.'],
   'vdo.may_close': ['可以关掉页面了，好了自动发出去。', 'You may close the page now; it goes out by itself when ready.'],
   'vdo.first_post': ['现在就能按“发布”，传完自动发出去。', 'You can press "Publish" now: it goes out once the video is there.'],
   'vdo.ahead': ['前面还有 {n} 条在排队。', '{n} ahead of it in the queue.'],
@@ -73,6 +85,8 @@ extend({
   'vdo.e.day_bytes': ['今天传得太多了，明天再来。', 'Too much was sent today. Go on tomorrow.'],
   'vdo.e.VIDEO_STATE': ['这条视频已经取消或者过期了。', 'This video was cancelled or has expired.'],
   'vdo.e.VIDEO_NO_STORE': ['平台还没配好文件存放位置，暂时不能发长视频。', 'The platform has not set up its file storage: no long videos for now.'],
+  'vdo.e.COMMUNITY_GATE': ['第一次发要先确认年龄和社区规则，确认完接着传。', 'The first time, confirm your age and the community rules; the video goes on after that.'],
+  'vdo.e.STAYS': ['已经发出去的视频不能换，可以删掉重新发。', 'The video of a post that is out cannot be changed. Delete the post and write a new one.'],
   'vdo.e.WAY_bad': ['服务器读不出这个视频，换一个试试。', 'The server cannot read this video. Try another one.'],
   'vdo.e.WAY_expired': ['24 小时没有传完，已经清掉了，重新选一次。', 'Not all sent within 24 hours, so it was removed. Pick it again.'],
   'vdo.e.WAY_cancelled': ['这条视频已经取消了。', 'This video was cancelled.'],
@@ -118,12 +132,28 @@ extend({
   'vdo.y.again': ['再试一次', 'Try again'],
 })
 
-const CODES = ['BAD', 'VIDEO_SHORT', 'VIDEO_LONG', 'CANNOT', 'VIDEO_STATE', 'VIDEO_NO_STORE', 'WAY_bad', 'WAY_expired', 'WAY_cancelled', 'WAY_server']
+const CODES = ['COMMUNITY_GATE', 'BAD', 'VIDEO_SHORT', 'VIDEO_LONG', 'CANNOT', 'VIDEO_STATE', 'VIDEO_NO_STORE', 'WAY_bad', 'WAY_expired', 'WAY_cancelled', 'WAY_server']
+// videoWhy says why somebody sends no videos now.
+export function videoWhy(why: Why, until?: string | null): string {
+  return t('vdo.no.' + (why === 'limited' || why === 'copied' ? why : 'country'), { day: until ? new Date(until).toLocaleDateString(intlTag()) : '' })
+}
 export function videoError(code: string, d?: any): string {
+  if (code === 'VIDEO_WHY') return videoWhy(d?.why, d?.until)
+  if (code === 'VIDEO_STAYS') return t('vdo.e.STAYS')
+  if (code === 'VIDEO_FAILED') code = 'WAY_' + (d?.error || 'server')
   if (code === 'VIDEO_OFF') return t('vdo.off')
   if (code === 'VIDEO_DAY') return t('vdo.e.day_' + (d?.what === 'count' || d?.what === 'mins' ? d.what : 'bytes'), { limit: d?.limit ?? 0 })
   if (code === 'VIDEO_NOT_FOUND') code = 'VIDEO_STATE'
-  return t('vdo.e.' + (CODES.includes(code) ? code : 'OTHER'), { mins: d?.mins ?? 30 })
+  if (CODES.includes(code)) return t('vdo.e.' + code, { mins: d?.mins ?? 30 })
+  // what stops a customer's post stops their video too: a rule of the
+  // community, of the city they write in
+  return plazaError(new ApiError(0, code, '', d)) || t('vdo.e.OTHER')
+}
+// wayText is where the video of a post not out yet is, for the one who wrote it.
+export function wayText(w: Way): string {
+  if (w.state === 'failed') return videoError('WAY_' + w.error)
+  if (w.state === 'uploading') return t('ps.way_sent', { a: w.got.length, b: w.parts })
+  return t(w.state === 'joining' ? 'vdo.s.sent' : 'vdo.s.' + w.state) + (w.ahead ? ' · ' + t('vdo.ahead', { n: w.ahead }) : '')
 }
 export function timeText(secs: number): string {
   const m = Math.round(secs / 60)

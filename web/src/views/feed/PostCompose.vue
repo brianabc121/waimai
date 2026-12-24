@@ -2,7 +2,7 @@
 // Writing a store post (docs/FEED_PLAZA_DESIGN.md §5.2): the brand, a
 // template that fills in a text, the text, pictures or a video, cards, when
 // it goes out, pinning and comments; the customer's view beside it.
-import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
+import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { ApiError } from '../../api'
 import { cardKey, type CardRef, type CardView } from '../../cards'
 import { t } from '../../i18n'
@@ -13,9 +13,9 @@ import { deskGroups, groupError, type GroupDeskItem } from '../../groups'
 import CardPicker from '../chat/CardPicker.vue'
 import PostItem from './PostItem.vue'
 import { uploadPostImage } from './postUpload'
-import { adopt, clear, job, mediaOf, onItsWay, pick, roomOf } from '../../video/send'
-import { clock, secsOf, type Room } from '../../video/plan'
-import '../../video/strings'
+import { useOwnVideo } from '../../video/ours'
+import { job, mediaOf } from '../../video/send'
+import { clock } from '../../video/plan'
 import VideoCard from '../../video/VideoCard.vue'
 
 // aiWrite: "帮我写" is set up (Q20); reach: where its posts show in the
@@ -84,7 +84,7 @@ async function write() {
 // ---- pictures or a video ----
 const pics = computed(() => f.media.filter(m => m.t === 'image'))
 const hasVideo = computed(() => f.media.some(m => m.t === 'video'))
-const picInput = ref<HTMLInputElement | null>(null), videoInput = ref<HTMLInputElement | null>(null)
+const picInput = ref<HTMLInputElement | null>(null)
 async function addPics(e: Event) {
   const input = e.target as HTMLInputElement
   const files = [...(input.files ?? [])].slice(0, POST_IMAGES_MAX - pics.value.length)
@@ -103,57 +103,19 @@ async function addPics(e: Event) {
 
 // ---- a video of up to half an hour (docs/PLAZA_VIDEO_DESIGN.md §6): it is
 // sent while the rest is written, and goes on when this page is left ----
-const at = `/merchant/branches/${props.bid}`
-const room = ref<Room | null>(null)
-const own = ref(false) // the video on its way is this post's
-const waits = computed(() => editing && ['scheduled', 'preparing', 'pending'].includes(props.post!.status))
-const canVideo = computed(() => !f.media.length && !own.value && uploading.value === 0)
-onMounted(async () => {
-  room.value = await roomOf(at).catch(() => null)
-  if (editing || !room.value) return
-  // written and not posted: the one on its way, or one half sent before the browser was closed
-  if (job.step && job.base === at && !job.used) own.value = true
-  else if (room.value.open && !room.value.open.post) { void adopt(at, room.value); own.value = !!job.step }
-  if (own.value) restore()
-})
-function addVideo(e: Event) {
-  const input = e.target as HTMLInputElement
-  const file = input.files?.[0]
-  input.value = ''
-  if (!file || !room.value) return
-  own.value = true; f.media = []; error.value = ''
-  void pick(at, file, room.value)
-}
-async function askVideo() {
-  error.value = ''
-  if (onItsWay() && !own.value) { error.value = t('vdo.other', { p: Math.floor(job.sent * 100 / (secsOf(job.cut) || 1)) }); return }
-  // what is left of the day may have changed since
-  room.value = await roomOf(at).catch(() => room.value)
-  if (!room.value) { error.value = t('vdo.e.OTHER'); return }
-  if (room.value.off) { error.value = t('vdo.off'); return }
-  videoInput.value?.click()
-}
-const dropped = () => { own.value = false; forget() }
-// a post that is out changes to a video once that one is ready, not before
-const videoOk = computed(() => !own.value || (job.plain ? true : job.id > 0 && ['run', 'sent', 'ready'].includes(job.step) && (!editing || waits.value || (job.step === 'ready' && !job.way?.held))))
-
-// what is written is kept on this device while its video is on its way
-const DRAFT = 'post-draft:' + props.bid
-const forget = () => { try { localStorage.removeItem(DRAFT) } catch { /* not allowed */ } }
-function store() {
-  if (editing || !own.value || !job.step) return
-  try { localStorage.setItem(DRAFT, JSON.stringify({ f, views, video: job.id })) } catch { /* no room */ }
-}
-function restore() {
-  try {
-    const d = JSON.parse(localStorage.getItem(DRAFT) ?? 'null')
-    if (!d?.f || (d.video && job.id && d.video !== job.id)) return
+const { room, own, input: videoInput, ask: askVideo, picked: videoPicked, dropped, ok: videoOk, later: videoLater, posted: videoPosted } = useOwnVideo({
+  base: `/merchant/branches/${props.bid}`, draft: 'post-draft:' + props.bid, editing,
+  waits: () => ['scheduled', 'preparing', 'pending'].includes(props.post!.status), had: () => props.post?.media[0]?.video ?? 0,
+  words: () => ({ f, views }),
+  put: d => {
     Object.assign(views, d.views); Object.assign(f, d.f, { media: [] })
     if (!props.brands.some(b => b.id === f.brand)) f.brand = props.brands[0]?.id ?? 0
-  } catch { /* nothing kept */ }
-}
-watch([f, () => job.id], store, { deep: true })
-onBeforeUnmount(() => { if (own.value && !job.used && ['failed', 'cut', 'ask', 'busy', 'look', 'try'].includes(job.step) && !job.id) { clear(); forget() } })
+  },
+  say: e => { error.value = e },
+})
+const canVideo = computed(() => !f.media.length && !own.value && uploading.value === 0)
+function addVideo(e: Event) { if (videoPicked(e)) f.media = [] }
+
 const removeMedia = (m: PostMedia) => { f.media = f.media.filter(x => x !== m) }
 function move(m: PostMedia, by: number) {
   const i = f.media.indexOf(m), j = i + by
@@ -221,8 +183,8 @@ async function save() {
     if (editing) {
       await editPost(props.bid, props.post!.id, body)
     } else await createPosts(props.bid, body, key)
-    const later = own.value && !job.plain && job.step !== 'ready'
-    if (own.value) { forget(); job.used = true; if (job.step === 'ready') clear() }
+    const later = videoLater.value
+    videoPosted()
     emit('done', editing ? t('ps.saved') : f.later ? t('ps.scheduled_ok') : later ? t('ps.posted_video') : t('ps.posted'))
   } catch (e) {
     error.value = e instanceof ApiError && e.code === 'CARD_NOT_HERE' ? t('ps.e_card')

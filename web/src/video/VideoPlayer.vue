@@ -130,7 +130,7 @@ video { width: 100%; height: 100%; object-fit: contain; display: block; min-heig
 .from button { padding: 1px 10px; }
 .bar { position: absolute; inset-inline: 0; bottom: 0; padding: 22px 12px calc(8px + env(safe-area-inset-bottom)); background: linear-gradient(transparent, rgba(0, 0, 0, .72)); color: #fff; transition: opacity .25s; }
 .quiet .bar:not(:focus-within) { opacity: 0; pointer-events: none; } .quiet { cursor: none; }
-.seek { -webkit-appearance: none; appearance: none; width: 100%; height: 22px; margin: 0; background: none; cursor: pointer; display: block; }
+.seek { -webkit-appearance: none; appearance: none; width: 100%; height: 22px; margin: 0; padding: 0; border: 0; border-radius: 0; background: none; cursor: pointer; display: block; }
 .seek::-webkit-slider-runnable-track { height: 4px; border-radius: 4px; background: linear-gradient(to right, #f5cd6a var(--at), rgba(255, 255, 255, .55) var(--at), rgba(255, 255, 255, .55) var(--got), rgba(255, 255, 255, .25) var(--got)); }
 .seek::-moz-range-track { height: 4px; border-radius: 4px; background: linear-gradient(to right, #f5cd6a var(--at), rgba(255, 255, 255, .55) var(--at), rgba(255, 255, 255, .55) var(--got), rgba(255, 255, 255, .25) var(--got)); }
 .seek::-webkit-slider-thumb { -webkit-appearance: none; width: 14px; height: 14px; margin-top: -5px; border-radius: 50%; background: #fff; border: 0; }

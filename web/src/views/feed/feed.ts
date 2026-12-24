@@ -13,7 +13,8 @@ export const fx = reactive({
   // the box to write a comment, or an answer to one
   write: null as null | { post: FeedPost; reply?: PostComment; slug: string },
   // handle: the writer, whom the reporter may block at the same time (a person: their page)
-  report: null as null | { kind: 'post' | 'comment' | 'news_comment' | 'person'; id: number; handle?: string },
+  // media: a post with pictures or a video, which may not be the writer's own
+  report: null as null | { kind: 'post' | 'comment' | 'news_comment' | 'person'; id: number; handle?: string; media?: boolean },
   // the first time someone writes (§8.1): then is what they were doing
   gate: null as null | { age_min: number; then: () => void },
   view: null as null | { media: PostMedia[]; at: number },
@@ -80,9 +81,9 @@ export async function writeComment(router: Router, p: FeedPost, slug: string, re
   fx.write = { post: p, reply, slug }
 }
 
-export async function reportIt(router: Router, kind: 'post' | 'comment' | 'news_comment' | 'person', id: number, slug = '', handle = '') {
+export async function reportIt(router: Router, kind: 'post' | 'comment' | 'news_comment' | 'person', id: number, slug = '', handle = '', media = false) {
   if (!(await signedIn(router, slug))) return
-  fx.report = { kind, id, handle: handle || undefined }
+  fx.report = { kind, id, handle: handle || undefined, media }
 }
 
 // gateOr opens the first-time sheet when that is what stopped the writing,

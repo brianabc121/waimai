@@ -3,17 +3,19 @@
 // who wrote it, the text folded after six lines, the pictures in a grid, a
 // video behind its poster, the cards, the time, likes and comments. On the
 // post's own page (detail) every comment shows, with answers under it.
-import { computed, nextTick, onMounted, reactive, ref } from 'vue'
+import { computed, nextTick, onMounted, reactive, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { post as send } from '../../api'
 import { cardKey, cardLink, type CardView } from '../../cards'
 import { locale, pick, t } from '../../i18n'
 import { money } from '../../moneyFmt'
-import { blockPerson, canEdit, deleteCommentOnMine, deleteMyPost, hideBrand, itemName, personPath, plazaError, topicName } from '../../plaza'
+import { blockPerson, canEdit, coverOf, deleteCommentOnMine, deleteMyPost, hideBrand, itemName, personPath, plazaError, topicName } from '../../plaza'
 import { avatarOf, communityError, deleteMyComment, translatePost, when, type FeedPost, type PostComment, type PostFace } from '../../posts'
 import { postEvent, reading, vPostSeen, type PostSrc } from '../../postStats'
 import { storePath } from '../../site'
 import { clock } from '../../video/plan'
+import { videoMoved } from '../../video/shown'
+import { wayText } from '../../video/strings'
 import CardMessage from '../chat/CardMessage.vue'
 import MerchantBadge from '../im/MerchantBadge.vue'
 import LevelBadge from '../../level/LevelBadge.vue'
@@ -68,11 +70,17 @@ const textOf = (kind: 'post' | 'comment', id: number, body: string) => showTr.ha
 // pictures: one as it is (at most 3:4 tall), two or four two by two, else three a row
 const pics = computed(() => p.value.media.filter(m => m.t === 'image'))
 const video = computed(() => p.value.media.find(m => m.t === 'video'))
+// one's own post whose video is on its way: how far it is, read again as it goes on
+const way = computed(() => p.value.mine && p.value.status === 'preparing' ? video.value?.way : undefined)
+watch(videoMoved, () => { if (way.value) void fresh(p.value) })
+const cover = computed(() => coverOf(p.value)?.url ?? '')
 const grid = computed(() => pics.value.length === 1 ? 'one' : pics.value.length === 2 || pics.value.length === 4 ? 'two' : 'three')
 const oneRatio = computed(() => {
   const m = pics.value[0]
   return m?.w && m?.h ? Math.max(m.w / m.h, 0.75) : 1
 })
+// a video as it was taken, once that is known: 3:4 to 16:9
+const wide = computed(() => video.value?.w && video.value.h ? Math.min(Math.max(video.value.w / video.value.h, 0.75), 16 / 9) : 0)
 const view = (i: number) => { postEvent(p.value.id, 'open', props.src ?? ''); fx.view = { media: p.value.media, at: i } }
 
 // cards: what they are now; a coupon is claimed right here
@@ -114,7 +122,7 @@ async function removeMine(c: PostComment) {
 }
 
 const menu = ref(false)
-function reportPost() { menu.value = false; void reportIt(router, 'post', p.value.id, props.slug, p.value.author.kind === 'customer' ? p.value.author.handle : '') }
+function reportPost() { menu.value = false; void reportIt(router, 'post', p.value.id, props.slug, p.value.author.kind === 'customer' ? p.value.author.handle : '', p.value.media.length > 0) }
 const entered = () => postEvent(p.value.id, 'enter', props.src ?? '')
 const enter = () => { if (p.value.author.slug) { entered(); void router.push(storePath(p.value.author.slug)) } }
 
@@ -186,7 +194,9 @@ async function remove() {
         <button v-if="detail && p.author.slug" type="button" class="btn small enter" data-testid="post-enter" @click="enter">{{ t('fd.enter_store') }}</button>
       </div>
       <time v-if="detail" class="sub">{{ when(p.at) }}<template v-if="p.city"> · {{ p.city }}</template><template v-if="p.edited"> · {{ t('fd.edited') }}</template></time>
-      <p v-if="p.mine && p.status === 'pending'" class="held" data-testid="post-checking">{{ t('pz.posted_check') }}</p>
+      <p v-if="way" class="held" :class="{ bad: way.state === 'failed' }" data-testid="post-way" :data-state="way.state">{{ wayText(way) }}
+        <button v-if="way.state === 'failed' && isCustomer" type="button" class="link" data-testid="post-way-edit" @click="edit">{{ t('vdo.b.again') }}</button></p>
+      <p v-else-if="p.mine && p.status === 'pending'" class="held" data-testid="post-checking">{{ t(video ? 'vdo.held' : 'pz.posted_check') }}</p>
       <p v-else-if="p.mine && p.plaza === 'held'" class="held" data-testid="post-plaza-held">{{ t('pz.plaza_held') }}</p>
 
       <p ref="textEl" class="tx" :class="{ clip: !detail && !full }" data-testid="post-text">{{ textOf('post', p.id, p.body) }}</p>
@@ -200,9 +210,9 @@ async function remove() {
         <button v-for="(m, i) in pics" :key="m.url" type="button" class="pic" :style="grid === 'one' ? { aspectRatio: String(oneRatio) } : {}" @click="view(p.media.indexOf(m))">
           <img :src="m.url" alt="" loading="lazy" /></button>
       </div>
-      <button v-else-if="video && !split" type="button" class="vid" data-testid="post-video" @click="view(p.media.indexOf(video))">
-        <img v-if="video.poster" :src="video.poster" alt="" loading="lazy" />
-        <i class="play" aria-hidden="true"><svg viewBox="0 0 24 24" width="26" height="26"><path d="M8 5.5v13l11-6.5z" fill="currentColor" /></svg></i>
+      <button v-else-if="video && !split" type="button" class="vid" :class="{ wide: wide > 1 }" :style="wide ? { aspectRatio: String(wide) } : {}" data-testid="post-video" :disabled="!!way" @click="view(p.media.indexOf(video))">
+        <img v-if="cover" :src="cover" alt="" loading="lazy" />
+        <i v-if="!way" class="play" aria-hidden="true"><svg viewBox="0 0 24 24" width="26" height="26"><path d="M8 5.5v13l11-6.5z" fill="currentColor" /></svg></i>
         <span class="vh" data-testid="post-video-secs">{{ video.secs ? clock(video.secs) : t('fd.video') }}</span>
       </button>
 
@@ -326,6 +336,7 @@ async function remove() {
 .nm { color: var(--red, #9b1c1c); font-size: 15px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .gonly { font-style: normal; font-size: 11px; line-height: 16px; padding: 0 6px; border-radius: 4px; background: #fbe7b3; color: #8a5a00; border: 1px solid #ecc86f; flex: none; }
 .held { margin: 4px 0 0; font-size: 12px; color: #b7791f; }
+.held.bad { color: var(--bad); }
 .topic { display: inline-block; margin-top: 4px; color: #3d5f8f; font-size: 14px; }
 .tagbar { display: flex; align-items: center; gap: 10px; margin-top: 10px; padding: 10px 12px; background: #fdf6ea; border: 1px solid #f0dcc0; border-radius: 12px; max-width: 460px; }
 .tlogo { width: 40px; height: 40px; border-radius: 10px; background: var(--red, #9b1c1c); color: #fff; display: grid; place-items: center; overflow: hidden; flex: none; font-weight: 700; }
@@ -362,6 +373,7 @@ async function remove() {
 .pic { border: 0; padding: 0; background: #f1e7da; aspect-ratio: 1; overflow: hidden; cursor: zoom-in; border-radius: 4px; }
 .pic img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .vid { position: relative; display: block; width: 62%; max-width: 260px; aspect-ratio: 3 / 4; margin-top: 10px; border: 0; padding: 0; border-radius: 6px; background: #3b2a20; overflow: hidden; cursor: pointer; }
+.vid.wide { width: 100%; max-width: 420px; }
 .vid img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .play { position: absolute; left: 50%; top: 50%; width: 52px; height: 52px; margin: -26px 0 0 -26px; border-radius: 50%; background: rgba(0, 0, 0, .45); color: #fff; display: grid; place-items: center; }
 .vh { position: absolute; inset-inline-end: 8px; bottom: 8px; color: #fff; font-size: 12px; background: rgba(0, 0, 0, .45); border-radius: 4px; padding: 0 6px; }

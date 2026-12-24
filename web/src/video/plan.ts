@@ -9,7 +9,11 @@ export interface Room {
   raw_bytes: number; seg_secs: number; seg_bytes: number; slice_bytes: number
   day: number; left_day: number; day_secs: number; left_secs: number
   open?: Way | null
+  // why this customer or store sends none now; how many of a customer's are
+  // looked at before they go out, and from what length one is anyway
+  why?: Why; until?: string | null; first?: number; unseen?: boolean; held_secs?: number
 }
+export type Why = '' | 'limited' | 'copied' | 'country'
 export type Route = 'local' | 'copy' | 'raw'
 export interface Source { name?: string; size: number; secs: number; w?: number; h?: number; codec?: string; audio?: string; fps?: number; hdr?: boolean; print: string }
 // Way is a video as the server sees it, for the one who sends it.

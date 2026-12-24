@@ -9,6 +9,7 @@ import { nextTick, onMounted, reactive, ref } from 'vue'
 import { useRoute } from 'vue-router'
 import { intlTag, t } from '../../i18n'
 import { appealMine, communityError, HEAT_ACTIONS, myActions, myHeat, reachWords, type ModAction, type MyHeat } from '../../posts'
+import { clock } from '../../video/plan'
 import MeIntro from './MeIntro.vue'
 import PlazaPage from '../plaza/PlazaPage.vue'
 
@@ -74,7 +75,7 @@ async function send(a: ModAction) {
       <p v-if="a.excerpt" class="ex">“{{ a.excerpt }}”</p>
       <!-- what the platform decided about a post's reach breaks no rule: it says why in its own words -->
       <div v-if="HEAT_ACTIONS.includes(a.kind)" class="small muted" data-testid="action-why">{{ t('fd.a_why', { why: a.note ?? '' }) }}<template v-if="a.lifted"> · {{ t('fd.lifted') }}</template></div>
-      <div v-else class="small muted">{{ t('fd.a_rule', { rule: a.rule }) }}<template v-if="a.auto"> · {{ t('fd.a_auto') }}</template><template v-if="a.lifted"> · {{ t('fd.lifted') }}</template></div>
+      <div v-else class="small muted">{{ t('fd.a_rule', { rule: a.rule }) }}<template v-if="a.copied"> · {{ t('fd.a_copied') }}</template><template v-if="a.at_secs != null"> · {{ t('fd.a_at', { at: clock(a.at_secs) }) }}</template><template v-if="a.auto"> · {{ t('fd.a_auto') }}</template><template v-if="a.lifted"> · {{ t('fd.lifted') }}</template></div>
       <div v-if="a.appeal" class="ap" :data-appeal="a.appeal">
         <span class="tag" :class="a.appeal === 'overturned' ? 'ok' : a.appeal === 'open' ? 'info' : ''">{{ t('fd.ap.' + a.appeal) }}</span>
         <span v-if="a.appeal_note" class="small">{{ a.appeal_note }}</span>

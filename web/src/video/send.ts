@@ -8,7 +8,7 @@ import { sendFile, uploadImage } from '../directUpload'
 import type { PostMedia } from '../posts'
 import { knownSecs } from '../mediaTime'
 import { dropKept, kept, keptName, openDesk, sweep, type Desk } from './desk'
-import { videoOn } from './shown'
+import { videoMoved, videoOn } from './shown'
 import { asIs, best, bytesOf, here, left, makeOf, outSize, partsOf, rawSecs, secsOf, segOf, whole, type Cut, type Info, type Make, type Room, type Route, type Way } from './plan'
 
 // look: reading the file; cut: longer than may be sent, a part has to be
@@ -21,13 +21,16 @@ export interface Cover { at: number; url: string; saved: string }
 export interface Candidate { at: number; url: string }
 
 const blank = () => ({
-  step: '' as Step, base: '', room: null as Room | null, name: '', size: 0, info: null as Info | null, cut: { start: 0, end: 0 } as Cut,
+  // plaza: the city a customer writes in, whose country may take no videos
+  step: '' as Step, base: '', plaza: 0, room: null as Room | null, name: '', size: 0, info: null as Info | null, cut: { start: 0, end: 0 } as Cut,
   make: null as Make | null, route: 'local' as Route, id: 0, parts: 0, got: [] as number[], error: '', details: null as any, why: '',
   // the seconds made and sent, how fast, and what is known of the net
   made: 0, sent: 0, x: 0, bps: 0, paused: false, hold: false, off: false,
   covers: null as Candidate[] | null, cover: null as Cover | null,
   way: null as Way | null, plain: null as PostMedia | null, used: false, wrong: false, at: '',
 })
+// where a customer's videos go; a store's go to /merchant/branches/7
+export const PERSON = '/customer'
 export const job = reactive(blank())
 export type Job = typeof job
 
@@ -78,14 +81,14 @@ function fail(code: string, details: any = null) {
 }
 const failBy = (e: unknown) => e instanceof ApiError ? fail(e.code, e.details) : fail('OTHER')
 
-export const roomOf = (base: string) => get<Room>(`${base}/videos`)
+export const roomOf = (base: string, plaza = 0) => get<Room>(`${base}/videos${plaza ? `?plaza_id=${plaza}` : ''}`)
 
-// pick begins with a file; base is /merchant/branches/7.
-export async function pick(base: string, f: File, room: Room) {
+// pick begins with a file; base is /merchant/branches/7, or /customer.
+export async function pick(base: string, f: File, room: Room, plaza = 0) {
   clear()
   const me = run
   file = f
-  Object.assign(job, { base, room, name: f.name, size: f.size, step: 'look' })
+  Object.assign(job, { base, plaza, room, name: f.name, size: f.size, step: 'look' })
   let i: Info
   try {
     look = openDesk()
@@ -106,14 +109,18 @@ export async function pick(base: string, f: File, room: Room) {
   await choose(me)
 }
 
+// oncemore: what the server did not take before the first piece, asked again
+// (the community rules agreed to meanwhile).
+export const oncemore = () => { if (job.step === 'failed' && !job.id) void cutTo(job.cut) }
+
 // cutTo keeps a part of the file; what was sent of another part is given up.
 export async function cutTo(c: Cut) {
   if (!file || !job.info) return
   const again = !!job.id
   stopAll()
   const me = run
-  const { base, room, name, size, info, cover, covers } = job
-  Object.assign(job, blank(), { base, room, name, size, info, covers, cover, cut: c, step: 'try' })
+  const { base, plaza, room, name, size, info, cover, covers } = job
+  Object.assign(job, blank(), { base, plaza, room, name, size, info, covers, cover, cut: c, step: 'try' })
   look = openDesk()
   await look.ask('open', { file }).catch(() => null)
   if (me !== run) return
@@ -149,7 +156,7 @@ async function begin(me: number, route: Route, replace: boolean) {
       const w = await post<Way>(`${job.base}/videos/${job.id}/raw`)
       if (me === run) take(w)
     } else {
-      const w = await post<Way>(`${job.base}/videos`, { route, source: sourceOf(i, job.name), ...job.cut, parts: partsOf(route, i.size, secsOf(job.cut), room), replace })
+      const w = await post<Way>(`${job.base}/videos`, { route, source: sourceOf(i, job.name), ...job.cut, parts: partsOf(route, i.size, secsOf(job.cut), room), replace, plaza_id: job.plaza || undefined })
       if (me !== run) return
       take(w)
     }
@@ -390,7 +397,7 @@ async function finish(me: number) {
     try {
       const w = await post<Way>(`${job.base}/videos/${job.id}/finish`, { client: { x: Math.round(job.x * 100) / 100, mbps: Math.round(job.bps * 8 / 1e4) / 100, around } })
       if (me !== run) return
-      look?.end(); look = null
+      if (!looking) lookedAll() // a short one is sent before its cover is found
       Object.assign(job, { step: 'sent', way: w, off: false })
       void follow(me)
       return
@@ -457,8 +464,16 @@ async function plainly(me: number) {
 const PLAIN_MAX = 20 * 1024 * 1024
 
 // ---- the cover ----
-let lookingAt = 0
+let lookingAt = 0, looking = 0
+const lookedAll = () => { look?.end(); look = null }
 async function looks(me: number) {
+  looking++
+  try { await findCover(me) } finally {
+    looking--
+    if (me === run && !looking && ['sent', 'ready'].includes(job.step)) lookedAll()
+  }
+}
+async function findCover(me: number) {
   if (job.covers || !job.info?.can || !look) { if (!job.cover) void fromPlayer(me); return }
   const n = ++lookingAt, long = secsOf(job.cut), many = 16
   const list = await look.ask('stills', { times: Array.from({ length: many }, (_, i) => job.cut.start + long * (i + 0.5) / many), wide: 200 }).catch(() => [])
@@ -502,8 +517,14 @@ async function saveCover(me: number) {
   // without one the server takes a still of its own
   const url = job.plain
     ? await sendFile<{ poster_url?: string }>(`${job.base}/post-videos/${job.plain.media}/poster`, 'poster', b).then(m => m.poster_url ?? '').catch(() => '')
-    : await uploadImage(job.base, b).catch(() => '')
+    : job.base === PERSON ? await sendFile<{ url: string }>(`${PERSON}/post-photos?${await sizeOf(b)}`, 'post_photo', b).then(p => p.url).catch(() => '')
+      : await uploadImage(job.base, b).catch(() => '')
   if (me === run && job.cover?.url === c.url) job.cover.saved = url
+}
+
+async function sizeOf(b: Blob) {
+  const p = await createImageBitmap(b).catch(() => null)
+  return `w=${p?.width ?? 0}&h=${p?.height ?? 0}`
 }
 
 // bare is what the browser's own player says of a file.
@@ -532,10 +553,10 @@ function bare(f: File, at = 0.5, ms = 8000): Promise<{ secs: number; w: number; 
 // ---- going on with one begun earlier (§6.4) ----
 // adopt shows what the server says is still on its way, and sends what this
 // browser still has of it; the rest needs the file again.
-export async function adopt(base: string, room: Room) {
+export async function adopt(base: string, room: Room, plaza = 0) {
   const w = room.open
   if (job.step || !w || !w.mine) return
-  Object.assign(job, blank(), { base, room, name: w.source.name ?? '', size: w.source.size, cut: { start: w.start, end: w.end }, step: 'left', used: !!w.post,
+  Object.assign(job, blank(), { base, plaza, room, name: w.source.name ?? '', size: w.source.size, cut: { start: w.start, end: w.end }, step: 'left', used: !!w.post,
     make: makeOf({ ...bareInfo, ...w.source, w: w.source.w ?? 0, h: w.source.h ?? 0, fps: w.source.fps ?? 0, codec: w.source.codec ?? '', audio: w.source.audio ?? '', hdr: !!w.source.hdr }, room) })
   take(w)
   const me = run
@@ -595,6 +616,7 @@ async function awake() {
 const asks = (e: BeforeUnloadEvent) => { e.preventDefault(); e.returnValue = '' }
 if (typeof window !== 'undefined') {
   watch(() => !!job.step, on => { videoOn.value = on })
+  watch(() => job.used ? `${job.step} ${job.way?.state ?? ''}` : '', now => { if (now) videoMoved.value++ })
   watch(() => [job.step, job.paused], () => {
     void awake()
     if (job.step === 'run' || job.step === 'try') window.addEventListener('beforeunload', asks); else window.removeEventListener('beforeunload', asks)

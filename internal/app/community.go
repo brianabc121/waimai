@@ -638,6 +638,13 @@ func errTooSoon(wait time.Duration) *Error {
 	return e
 }
 
+// lockWriter has one writer's checks and writes go one at a time: two quick
+// comments are counted as two.
+func lockWriter(ctx context.Context, tx pgx.Tx, customerID int64) error {
+	_, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtext('community:' || $1::bigint::text))`, customerID)
+	return err
+}
+
 // mayWrite checks the customer can write now: the gate (§8.1), mutes, and
 // how much they wrote today. What is "a comment" or "a post" is the caller's.
 // No order is needed (brian, 2026-12-01): a customer who has had none has
@@ -650,8 +657,7 @@ func (a *App) mayWrite(ctx context.Context, tx pgx.Tx, customerID int64, kind st
 	if rules.Paused {
 		return nil, rules, errCommunityPaused
 	}
-	// one writer's checks and writes one at a time: two quick comments are counted as two
-	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtext('community:' || $1::bigint::text))`, customerID); err != nil {
+	if err := lockWriter(ctx, tx, customerID); err != nil {
 		return nil, rules, err
 	}
 	w, err := a.writer(ctx, tx, customerID)
@@ -721,7 +727,9 @@ func (a *App) mayWrite(ctx context.Context, tx pgx.Tx, customerID int64, kind st
 		if gap := time.Duration(rules.CommentGapSecs) * time.Second; last != nil && time.Since(*last) < gap {
 			return nil, rules, errTooSoon(gap - time.Since(*last))
 		}
-	case "post":
+	case "post", "video":
+		// (a video is for a post of the day: begun, its post follows, so the
+		// pause between two posts is for the post)
 		// a meetup's post, and a 晒一晒, counts when it goes to the feed (docs/MEETUP_DESIGN.md HZ13, HZ37)
 		if err := tx.QueryRow(ctx, `SELECT count(*), max(created_at) FROM posts WHERE customer_id=$1 AND created_at > now() - interval '1 day'
 				AND (meetup_id IS NULL AND shot_of IS NULL OR plaza <> '')`,
@@ -731,7 +739,7 @@ func (a *App) mayWrite(ctx context.Context, tx pgx.Tx, customerID int64, kind st
 		if today >= lvl.Posts {
 			return nil, rules, errDailyLimit("posts", lvl.Posts)
 		}
-		if gap := time.Duration(rules.PostGapMinutes) * time.Minute; last != nil && time.Since(*last) < gap {
+		if gap := time.Duration(rules.PostGapMinutes) * time.Minute; kind == "post" && last != nil && time.Since(*last) < gap {
 			return nil, rules, errTooSoon(gap - time.Since(*last))
 		}
 	}

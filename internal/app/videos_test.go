@@ -139,13 +139,13 @@ func TestStoreVideoSentAndOut(t *testing.T) {
 	communityRules(t, nil)
 	one, two := vidClip(t, 3), vidClip(t, 2)
 
-	room, err := a.StoreVideoRoom(ctx, s.branchID, by)
+	room, err := a.StoreVideoRoom(ctx, by)
 	noErr(t, err)
 	if !room.On || room.MaxSecs != 1800 || room.LeftDay != 5 || room.LeftSecs != 7200 || room.Open != nil {
 		t.Fatalf("room: %+v", room)
 	}
 	in := vidIn("local", 500<<20, 118.2, 2)
-	v, err := a.BeginStoreVideo(ctx, s.branchID, by, in)
+	v, err := a.BeginStoreVideo(ctx, by, in)
 	noErr(t, err)
 	if v.State != "uploading" || v.Parts != 2 || len(v.Got) != 0 || !v.Mine {
 		t.Fatalf("begun: %+v", v)
@@ -166,12 +166,12 @@ func TestStoreVideoSentAndOut(t *testing.T) {
 
 	// one piece, then the page is closed; the same file picked again goes on
 	sendPieces(t, by, v.ID, one)
-	again, err := a.BeginStoreVideo(ctx, s.branchID, by, in)
+	again, err := a.BeginStoreVideo(ctx, by, in)
 	noErr(t, err)
 	if again.ID != v.ID || len(again.Got) != 1 || again.Got[0] != 1 {
 		t.Fatalf("picked again: %+v", again)
 	}
-	room, err = a.StoreVideoRoom(ctx, s.branchID, by)
+	room, err = a.StoreVideoRoom(ctx, by)
 	noErr(t, err)
 	if room.Open == nil || room.Open.ID != v.ID || room.Open.Post != post || room.LeftDay != 4 || room.Open.Source.Name != "clip.mov" {
 		t.Fatalf("room with one half sent: %+v", room)
@@ -254,7 +254,7 @@ func TestStoreVideoSentWhole(t *testing.T) {
 	file := vidClip(t, 5, "-c:v", "mpeg4")
 	in := vidIn("raw", int64(len(file)), 5, 1)
 	in.Start, in.End = 1, 4
-	v, err := a.BeginStoreVideo(ctx, s.branchID, by, in)
+	v, err := a.BeginStoreVideo(ctx, by, in)
 	noErr(t, err)
 	sendPieces(t, by, v.ID, file)
 	v, err = a.FinishVideo(ctx, by, v.ID, app.VideoSent{})
@@ -274,7 +274,7 @@ func TestStoreVideoSentWhole(t *testing.T) {
 	}
 
 	file = vidClip(t, 4)
-	v, err = a.BeginStoreVideo(ctx, s.branchID, by, vidIn("copy", int64(len(file)), 4, 1))
+	v, err = a.BeginStoreVideo(ctx, by, vidIn("copy", int64(len(file)), 4, 1))
 	noErr(t, err)
 	sendPieces(t, by, v.ID, file)
 	_, err = a.FinishVideo(ctx, by, v.ID, app.VideoSent{})
@@ -287,7 +287,7 @@ func TestStoreVideoSentWhole(t *testing.T) {
 	}
 	// said to be to the format and is not: the job goes on to convert it
 	file = vidClip(t, 4, "-c:v", "mpeg4")
-	v, err = a.BeginStoreVideo(ctx, s.branchID, by, vidIn("copy", int64(len(file)), 4, 1))
+	v, err = a.BeginStoreVideo(ctx, by, vidIn("copy", int64(len(file)), 4, 1))
 	noErr(t, err)
 	sendPieces(t, by, v.ID, file)
 	_, err = a.FinishVideo(ctx, by, v.ID, app.VideoSent{})
@@ -311,7 +311,7 @@ func TestStoreVideoLookedAt(t *testing.T) {
 	send := func(name string) int64 {
 		in := vidIn("local", 1<<20, 3, 1)
 		in.Source.Name = name
-		v, err := a.BeginStoreVideo(ctx, s.branchID, by, in)
+		v, err := a.BeginStoreVideo(ctx, by, in)
 		noErr(t, err)
 		sendPieces(t, by, v.ID, clip)
 		_, err = a.FinishVideo(ctx, by, v.ID, app.VideoSent{})
@@ -393,7 +393,7 @@ func TestStoreVideoModelDown(t *testing.T) {
 	communityRules(t, func(r *app.CommunityRules) { r.AIOn, r.AIModel = true, "stub" })
 	in := vidIn("local", 1<<20, 3, 1)
 	in.Source.Name = "stuberror.mov"
-	v, err := a.BeginStoreVideo(ctx, s.branchID, by, in)
+	v, err := a.BeginStoreVideo(ctx, by, in)
 	noErr(t, err)
 	sendPieces(t, by, v.ID, vidClip(t, 3))
 	_, err = a.FinishVideo(ctx, by, v.ID, app.VideoSent{})
@@ -420,7 +420,7 @@ func TestStoreVideoLimits(t *testing.T) {
 	m := useMem(t)
 	s := newStore(t, false)
 	ctx, a, by := context.Background(), testApp, sender(t, s)
-	begin := func(in app.VideoIn) (*app.VideoView, error) { return a.BeginStoreVideo(ctx, s.branchID, by, in) }
+	begin := func(in app.VideoIn) (*app.VideoView, error) { return a.BeginStoreVideo(ctx, by, in) }
 	for _, c := range []struct {
 		code string
 		mod  func(*app.VideoIn)
@@ -508,7 +508,7 @@ func TestStoreVideoLimits(t *testing.T) {
 	}
 	_, err = begin(vidIn("local", 1<<30, 10, 1))
 	wantCode(t, err, "VIDEO_DAY")
-	room, err := a.StoreVideoRoom(ctx, s.branchID, by)
+	room, err := a.StoreVideoRoom(ctx, by)
 	noErr(t, err)
 	if room.LeftDay != 0 || room.LeftSecs != 60 {
 		t.Fatalf("left: %+v", room)
@@ -520,7 +520,7 @@ func TestStoreVideoLimits(t *testing.T) {
 	testApp.UseObjects(nil)
 	_, err = begin(vidIn("local", 1<<30, 10, 1))
 	wantCode(t, err, "VIDEO_NO_STORE")
-	if room, err = a.StoreVideoRoom(ctx, s.branchID, by); err != nil || room.On || room.PlainSecs != 60 {
+	if room, err = a.StoreVideoRoom(ctx, by); err != nil || room.On || room.PlainSecs != 60 {
 		t.Fatalf("room without a store: %+v %v", room, err)
 	}
 	// numbers that make no sense
@@ -544,7 +544,7 @@ func TestStoreVideoFails(t *testing.T) {
 	communityRules(t, nil)
 	send := func(b []byte) int64 {
 		t.Helper()
-		v, err := a.BeginStoreVideo(ctx, s.branchID, by, vidIn("raw", int64(len(b)), 5, 1))
+		v, err := a.BeginStoreVideo(ctx, by, vidIn("raw", int64(len(b)), 5, 1))
 		noErr(t, err)
 		sendPieces(t, by, v.ID, b)
 		_, err = a.FinishVideo(ctx, by, v.ID, app.VideoSent{})
@@ -596,7 +596,7 @@ func TestStoreVideoFails(t *testing.T) {
 	}
 
 	// not all sent in a day
-	v, err := a.BeginStoreVideo(ctx, s.branchID, by, vidIn("local", 1<<30, 60, 1))
+	v, err := a.BeginStoreVideo(ctx, by, vidIn("local", 1<<30, 60, 1))
 	noErr(t, err)
 	late := videoPost(t, s, "没有传完", v.ID, nil)
 	_, err = a.DB.Exec(ctx, `UPDATE videos SET created_at = now() - interval '25 hours' WHERE id=$1`, v.ID)
@@ -640,7 +640,7 @@ func TestStoreVideoScheduled(t *testing.T) {
 	s := newStore(t, false)
 	ctx, a, by := context.Background(), testApp, sender(t, s)
 	communityRules(t, nil)
-	v, err := a.BeginStoreVideo(ctx, s.branchID, by, vidIn("local", 1<<30, 3, 1))
+	v, err := a.BeginStoreVideo(ctx, by, vidIn("local", 1<<30, 3, 1))
 	noErr(t, err)
 	cover, err := a.AddImage(ctx, app.UploadActor{Type: "staff"}, s.branchID, realJPEG(t, 640, 360))
 	noErr(t, err)
@@ -674,7 +674,7 @@ func TestStoreVideoScheduled(t *testing.T) {
 		t.Fatalf("out: %+v", p)
 	}
 	// a post that is out does not take one still on its way
-	w, err := a.BeginStoreVideo(ctx, s.branchID, by, vidIn("local", 1<<30, 3, 1))
+	w, err := a.BeginStoreVideo(ctx, by, vidIn("local", 1<<30, 3, 1))
 	noErr(t, err)
 	wantCode(t, a.EditPost(ctx, s.branchID, post, app.PostIn{Body: "换", Media: []app.PostMedia{{T: "video", Video: w.ID}}}), "VIDEO_NOT_READY")
 	// words changed, the same video: fine

@@ -6,6 +6,7 @@ import { extend } from '../../../i18n'
 import type { CardView } from '../../../cards'
 import type { DealMessage } from '../../../jobs'
 import type { ModAction, PostFace, PostMedia } from '../../../posts'
+import type { Source, Way } from '../../../video/plan'
 
 // what a case shows: pictures and videos, and the voice message of a group customers made that was reported
 export type ModMedia = PostMedia | { t: 'voice'; url: string; poster?: undefined }
@@ -26,6 +27,14 @@ export interface ModCase {
   opened_at: string; closed_at?: string; decision: string; rule: number; note: string; closed_by?: string
   content: ModContent | null; customer_id?: number; branch_id?: number
 }
+// ModVideo is the long video of a case's post (docs/PLAZA_VIDEO_DESIGN.md
+// §10.3): its frames on sheets, what the model marked (t: seconds), and how
+// many of the writer's videos were found not to be their own
+export interface ModVideo {
+  id: number; state: Way['state']; error?: string; secs: number; w: number; h: number; size: number; url?: string; poster?: string
+  grid: { cols: number; rows: number; cell_w: number; cell_h: number; times: number[] }; sheets: string[]; marks: { t: number; note: string }[]
+  verdict: string; rule: number; reason: string; rendered: boolean; cleared: boolean; source: Source; copied: number; stop_until?: string
+}
 export interface ModReport { id: number; reason: string; note: string; weight: number; by: string; at: string }
 export interface CommunityPerson {
   customer_id: number; handle: string; nickname: string; phone: string; avatar: boolean; joined: string; level: string; strikes: number
@@ -34,7 +43,7 @@ export interface CommunityPerson {
   // the second-hand channel (docs/SECONDHAND_JOBS_DESIGN.md §8.6)
   market_off_until?: string; market_off_forever?: boolean; listings: number
 }
-export interface ModCaseDetail extends ModCase { report_list: ModReport[]; person?: CommunityPerson; actions: ModAction[] }
+export interface ModCaseDetail extends ModCase { report_list: ModReport[]; person?: CommunityPerson; actions: ModAction[]; video?: ModVideo }
 export interface PeopleRow { customer_id: number; handle: string; nickname: string; phone: string; strikes: number; muted_until?: string; muted_forever?: boolean; writes: number; last?: string }
 // kind heat: words that ask for likes; they break no rule (rule 0) and only
 // mark a hot post doubtful (docs/PLAZA_HEAT_DESIGN.md §10)
@@ -66,7 +75,9 @@ export interface AdminPlaza {
   // heat_in: its plaza shows hot posts from past its circle (docs/PLAZA_HEAT_DESIGN.md §6.5)
   heat_in: boolean
 }
-export interface AdminPlazaCountry { code: string; mode: 'open' | 'stores' | 'closed'; age_min: number; phone_prefix: string; radius_km: number; merge_km: number; updated_at?: string }
+export interface AdminPlazaCountry { code: string; mode: 'open' | 'stores' | 'closed'; age_min: number; phone_prefix: string; radius_km: number; merge_km: number; updated_at?: string
+  // customers', and stores', videos (docs/PLAZA_VIDEO_DESIGN.md §11)
+  customer_video: boolean; store_video: boolean }
 // two cities close enough to merge that are not (docs/PLAZA_RADIUS_DESIGN.md §11)
 export interface PlazaMergeHint { into: number; into_name: string; from: number; from_name: string; km: number; restricted?: boolean }
 export interface AdminPlazaPause { id: number; branch_id: number; store: string; rule: number; until: string; note: string }
@@ -98,7 +109,7 @@ export interface OverviewDay extends Partial<OverviewMarket> { day: string; open
 
 export const RULES = [1, 2, 3, 4, 5, 6] as const
 export const MUTE_DAYS = [0, 1, 7, 30, -1] as const
-export const SOURCES = ['', 'report', 'words', 'ai', 'prereview', 'risk', 'dupe', 'strict', 'plaza', 'industry', 'sample', 'rescan'] as const
+export const SOURCES = ['', 'report', 'words', 'ai', 'prereview', 'video_new', 'video_long', 'video_unseen', 'stopped', 'risk', 'dupe', 'strict', 'plaza', 'industry', 'sample', 'rescan', 'manual'] as const
 export const PAUSE_DAYS = [0, 7, 30] as const
 export const PLAZA_STATES = ['normal', 'slow', 'strict', 'readonly'] as const
 
@@ -106,7 +117,9 @@ const A = '/admin/community'
 export const queue = (status: 'open' | 'closed', kind = '', source = '', page = 1) =>
   get<{ cases: ModCase[]; total: number; counts: Record<string, number> }>(`${A}/queue?status=${status}&kind=${kind}&source=${source}&page=${page}&page_size=30`)
 export const caseDetail = (id: number) => get<ModCaseDetail>(`${A}/cases/${id}`)
-export const decide = (id: number, d: { decision: string; rule: number; note: string; mute_days: number; pause_days?: number }) => post(`${A}/cases/${id}/decide`, d)
+export const decide = (id: number, d: { decision: string; rule: number; note: string; mute_days: number; pause_days?: number; at_secs?: number; copied?: boolean }) => post(`${A}/cases/${id}/decide`, d)
+// a post by its link, looked at without waiting for a report
+export const openCase = (link: string, note = '') => post<{ id: number }>(`${A}/cases`, { link, note })
 export const cleanSame = (id: number, rule: number) => post<{ removed: number }>(`${A}/cases/${id}/clean-same`, { rule })
 // the plaza's cities, countries and the switch (§10.2, §12.4, §12.5, §13.3)
 export const adminPlazas = () => get<AdminPlazaList>(`${A}/plazas`)
@@ -115,7 +128,7 @@ export const setPlazaState = (id: number, state: string, hours: number) => post(
 export const mergePlazas = (into: number, from: number[]) => post(`${A}/plazas/${into}/merge`, { from })
 export const splitPlaza = (id: number, place: { country: string; province: string; city: string }) => post<{ id: number }>(`${A}/plazas/${id}/split`, place)
 export const translatePlazaName = (name: string) => post<{ names: Record<string, string> }>(`${A}/plazas/translate`, { name })
-export const savePlazaCountry = (cc: string, c: { mode: string; age_min: number; phone_prefix: string; radius_km?: number; merge_km?: number }) => put(`${A}/countries/${cc}`, c)
+export const savePlazaCountry = (cc: string, c: { mode: string; age_min: number; phone_prefix: string; radius_km?: number; merge_km?: number; customer_video?: boolean; store_video?: boolean }) => put(`${A}/countries/${cc}`, c)
 // a city's middle (null: the middle of its stores) and reach (0: the country's), docs/PLAZA_RADIUS_DESIGN.md §11
 export const savePlazaCircle = (id: number, c: { center: [number, number] | null; radius_km: number }) => put(`${A}/plazas/${id}/circle`, c)
 export const communityPause = (on: boolean) => post<{ paused: boolean }>(`${A}/pause`, { on })
@@ -162,6 +175,8 @@ extend({
   'cy.k_all': ['全部', 'All'], 'cy.k_post': ['动态', 'Posts'], 'cy.k_comment': ['评论', 'Comments'],
   'cy.src.report': ['举报', 'Reports'], 'cy.src.words': ['词库', 'Words'], 'cy.src.ai': ['AI', 'AI'], 'cy.src.prereview': ['新用户先审', 'New writer'],
   'cy.src.sample': ['抽检', 'Sample'], 'cy.src.rescan': ['词库回查', 'Word check'], 'cy.src.': ['全部来源', 'Any source'],
+  'cy.src.video_new': ['新人的视频', 'A new writer\'s video'], 'cy.src.video_long': ['长视频', 'Long video'], 'cy.src.video_unseen': ['视频 AI 没看', 'Video not looked at by AI'],
+  'cy.src.stopped': ['处罚期间的视频', 'Video while limited'], 'cy.src.manual': ['手工打开', 'Opened by hand'],
   'cy.src.dupe': ['疑似刷屏', 'Same again'], 'cy.src.strict': ['城市严格模式', 'Strict city'], 'cy.src.plaza': ['进广场前审核', 'Before the plaza'], 'cy.src.industry': ['按摩类店铺', 'Massage store'],
   'cy.waited': ['等了 {t}', 'Waiting {t}'],
   'cy.none': ['没有要处理的内容', 'Nothing to review'],
@@ -172,6 +187,29 @@ extend({
   'cy.hits': ['命中词', 'Words found'],
   'cy.kind_post': ['动态', 'Post'], 'cy.kind_comment': ['评论', 'Comment'], 'cy.kind_person': ['个人主页（昵称和头像）', 'Page (name and picture)'],
   'cy.under': ['在这条动态下：', 'Under the post:'],
+  'cy.status.preparing': ['视频准备中', 'Video on its way'],
+  // a post's long video (docs/PLAZA_VIDEO_DESIGN.md §10.3)
+  'cy.k_video': ['视频', 'Videos'], 'cy.videos': ['视频', 'Videos'],
+  'cy.video_late': ['{n} 条视频等了超过 24 小时', '{n} videos have waited for more than 24 hours'],
+  'cy.vf.pass': ['AI 看了 {n} 张画面，没发现问题', 'AI looked at {n} frames and found nothing'],
+  'cy.vf.off': ['AI 检查没开，{n} 张画面都要人看', 'The AI check is off: look through all {n} frames'],
+  'cy.vf.error': ['AI 没看成，要人看', 'AI could not look at it: a person has to'],
+  'cy.vf.said': ['AI 看了 {n} 张画面，标出 {m} 处', 'AI looked at {n} frames and marked {m}'],
+  'cy.vf.no_sound': ['声音没有检查。', 'The sound was not checked.'],
+  'cy.vf.hint': ['点哪张就从哪里放', 'Press a frame to play from there'], 'cy.vf.page': ['第 {a} 页，共 {b} 页', 'Page {a} of {b}'],
+  'cy.vf.each': ['每 {n} 秒', 'Every {n} s'], 'cy.vf.marks': ['只看标出来的 {n} 张', 'Only the {n} marked'],
+  'cy.vf.prev': ['上一页', 'Back'], 'cy.vf.next': ['下一页', 'Next'], 'cy.vf.none': ['还没有画面表，视频处理好才有。', 'No frames yet: they come once the video is made.'],
+  'cy.vw.bad': ['视频放不出来，刷新页面再试。', 'The video cannot be played. Reload the page and try again.'],
+  'cy.vw.wait': ['视频还没处理好。', 'The video is not made yet.'], 'cy.vw.failed': ['视频处理失败，没有可以放的文件。', 'The video did not come out: there is nothing to play.'],
+  'cy.copied': ['不是自己拍的', 'Not their own work'],
+  'cy.copied_n': ['已经有 {n} 条被认定不是自己拍的，再有 1 条就 30 天不能发视频', '{n} found not to be their own already; one more and they post no videos for 30 days'],
+  'cy.copied_first': ['第 2 条起 30 天不能发视频，文字和图片照常', 'From the 2nd one on: no videos for 30 days, words and pictures as before'],
+  'cy.copied_stop': ['到 {day} 之前已经不能发视频', 'They post no videos until {day} already'],
+  'cy.at': ['第几分钟（会告诉作者）', 'Where in the video (the writer is told)'], 'cy.at_now': ['用现在放到的 {at}', 'Where it plays now: {at}'], 'cy.at_none': ['不写', 'Leave out'],
+  'cy.notice_copied': ['你的视频（“{ex}”）被认定不是自己拍的，已删除。{mute}可以在 {days} 天内申诉一次。', 'Your video ("{ex}") was found not to be your own and was taken down. {mute}You can appeal once within {days} days.'],
+  'cy.notice_at': ['你的视频（“{ex}”）第 {at} 处违反社区规范第 {rule} 条，已删除。{mute}可以在 {days} 天内申诉一次。', 'Your video ("{ex}") breaks rule {rule} of the community at {at} and was taken down. {mute}You can appeal once within {days} days.'],
+  'cy.link': ['贴动态链接，直接打开', 'Paste a post\'s link to open it'], 'cy.link_go': ['打开', 'Open'],
+  'cy.link_bad': ['这不是动态的链接，应该像 /p/123', 'Not the link of a post: it looks like /p/123'], 'cy.link_gone': ['这条动态不在了，或者已经删掉了', 'This post is not there, or was taken down already'],
   'cy.status.published': ['显示中', 'Shown'], 'cy.status.checking': ['审核中', 'Being checked'], 'cy.status.pending': ['等审核，未发出', 'Held, not out'],
   'cy.status.folded': ['已折叠', 'Hidden'], 'cy.status.removed': ['已删除', 'Taken down'], 'cy.status.deleted': ['作者已删', 'Deleted by the writer'],
   'cy.gone': ['已超过 90 天，原文已彻底删除', 'Past 90 days; the words are gone for good'],
@@ -230,7 +268,7 @@ extend({
   'cy.ap.overturn': ['改判：恢复', 'Undo it'], 'cy.ap.uphold': ['维持原处理', 'Keep it'],
   'cy.ap.note': ['给作者的一句话', 'A line for the writer'],
   'cy.ap.same': ['最好由另一位管理员复核；只有一位管理员时也可以，会记录在案。', 'Best reviewed by another administrator; with one administrator it is fine, and it is recorded.'],
-  'cy.ap.none': ['没有申诉', 'No appeals'],
+  'cy.ap.case': ['看原来的内容', 'See what it was'], 'cy.ap.none': ['没有申诉', 'No appeals'],
   'cy.ap.upheld': ['维持', 'Kept'], 'cy.ap.overturned': ['已改判', 'Undone'],
   // what the platform decided about how far a hot post is read (docs/PLAZA_HEAT_DESIGN.md §9.3): no rule, a reason in words
   'cy.a.reach_hold': ['热门不放', 'Hot post held'], 'cy.a.reach_local': ['限本城', 'Kept local'], 'cy.a.heat_gamed': ['认定刷热度', 'Heat made up'],
@@ -327,7 +365,7 @@ extend({
   'cy.pz.paused_short': ['社区紧急开关已打开：顾客只能看，不能发言和评论。点这里关闭', 'The community emergency switch is on: customers can only read. Click here to turn it off'],
   'cy.pz.paused_bar': ['紧急开关已打开（{at} 起）：顾客只能看，不能发言和评论', 'The emergency switch is on (since {at}): customers can read but not write'],
   'cy.pz.countries': ['国家规则', 'Countries'],
-  'cy.pz.c_code': ['国家', 'Country'], 'cy.pz.c_mode': ['开放程度', 'Open to'], 'cy.pz.c_age': ['最低年龄（0 = 平台）', 'Age (0 = the platform\'s)'], 'cy.pz.c_prefix': ['只许这个区号发言', 'Only this number prefix writes'],
+  'cy.pz.c_code': ['国家', 'Country'], 'cy.pz.c_mode': ['开放程度', 'Open to'], 'cy.pz.c_age': ['最低年龄（0 = 平台）', 'Age (0 = the platform\'s)'], 'cy.pz.c_video': ['谁能发视频', 'Videos from'], 'cy.pz.c_video_c': ['顾客', 'customers'], 'cy.pz.c_video_s': ['商家', 'stores'], 'cy.pz.c_prefix': ['只许这个区号发言', 'Only this number prefix writes'],
   'cy.pz.mode.open': ['顾客和商家都能发', 'Customers and stores'], 'cy.pz.mode.stores': ['只开放商家动态', 'Stores only'], 'cy.pz.mode.closed': ['不开放广场', 'Closed'],
   'cy.pz.cities': ['城市', 'Cities'],
   'cy.pz.name': ['名字', 'Name'], 'cy.pz.places': ['包含的市', 'Places'], 'cy.pz.stores': ['店铺', 'Stores'], 'cy.pz.open': ['开放', 'Open'],
