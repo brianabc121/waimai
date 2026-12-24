@@ -35,12 +35,15 @@ import (
 // The first part has the chats that took short videos already: a store's
 // chat, the platform's support and the rider chat (§17). The second has the
 // conversations of two people (videos_deal.go): a private chat of two group
-// mates, a listing's and an application's.
+// mates, a listing's and an application's; and the groups (videos_group.go):
+// a store's customer group and a group customers made, whose videos the
+// model looks at before they go (先看画面).
 
 // chatVideoKinds are the chats a video goes into: a store and its customer,
-// the platform's support (with a customer or a store), the rider chat, and
-// the three kinds of deal_threads (member, listing, application).
-var chatVideoKinds = []string{"store", "support", "rider", "member", "listing", "application"}
+// the platform's support (with a customer or a store), the rider chat, the
+// three kinds of deal_threads (member, listing, application), and the two
+// kinds of groups (fan: a store's; own: one customers made).
+var chatVideoKinds = []string{"store", "support", "rider", "member", "listing", "application", "fan", "own"}
 
 const (
 	// chatVideoDayCount: a chat counts minutes a day, not videos (§12)
@@ -59,6 +62,10 @@ type ChatVideoKind struct {
 	// Blur: a video comes covered to one who never wrote to its sender, and
 	// shows when they tap it (陌生人先模糊, §11); a conversation of two people
 	Blur bool `json:"blur"`
+	// Look: the model looks at a frame every 10 seconds of a customer's
+	// video before it goes (先看画面, §11), while the community's AI review
+	// is on; a group
+	Look bool `json:"look"`
 }
 
 // ChatVideoRules are the platform's numbers of the chats' videos (§12, §13).
@@ -81,7 +88,7 @@ type ChatVideoRules struct {
 func defaultChatVideoRules() ChatVideoRules {
 	kinds := map[string]ChatVideoKind{}
 	for _, k := range chatVideoKinds {
-		kinds[k] = ChatVideoKind{On: true, MaxMins: media.LongMaxSec / 60, Blur: dealVideoKind(k)}
+		kinds[k] = ChatVideoKind{On: true, MaxMins: media.LongMaxSec / 60, Blur: dealVideoKind(k), Look: groupVideoKind(k)}
 	}
 	return ChatVideoRules{Kinds: kinds, KeepDays: 90, PersonMins: 60, NewMins: 30, StoreMins: 300, RiderMins: 30, HourCount: 5}
 }
@@ -97,6 +104,9 @@ func (r ChatVideoRules) check() error {
 		}
 		if v.Blur && !dealVideoKind(k) {
 			return ErrValidation("only a conversation of two people covers a stranger's video")
+		}
+		if v.Look && !groupVideoKind(k) {
+			return ErrValidation("only a group's videos are looked at before they go")
 		}
 	}
 	switch {
@@ -129,6 +139,10 @@ type ChatVideoTo struct {
 	// a conversation of two people: who of its sides sends, in which
 	Deal   DealParty
 	Thread int64
+	// a group: which (By says who: a member, or the store's staff of its
+	// customer group, Staff their name, User their sign-in)
+	Group int64
+	User  *User
 }
 
 // ChatVideoKindOf is the kind of chat of a conversation of ChatSend.
@@ -158,8 +172,10 @@ type chatVideoConv struct {
 	Rider    int64  `json:"rider,omitempty"`
 	// a conversation of two people (deal_threads), and the member of a
 	// store's staff who sends for it
-	Thread   int64  `json:"thread,omitempty"`
-	User     int64  `json:"user,omitempty"`
+	Thread int64 `json:"thread,omitempty"`
+	User   int64 `json:"user,omitempty"`
+	// a group
+	Group    int64  `json:"group,omitempty"`
 	ClientID string `json:"client_id"`
 	Reply    string `json:"reply,omitempty"`
 }
@@ -224,6 +240,9 @@ func (a *App) chatConv(ctx context.Context, tx pgx.Tx, to ChatVideoTo, in ChatVi
 	}
 	if dealVideoKind(to.Kind) {
 		return c, a.dealVideoConv(ctx, tx, to, c)
+	}
+	if groupVideoKind(to.Kind) {
+		return c, a.groupVideoConv(ctx, tx, to, c)
 	}
 	if to.Kind == "rider" {
 		if c.Reply != "" {
@@ -687,11 +706,18 @@ func (a *App) chatVideoMade(ctx context.Context, v *video, state string, out *me
 		return a.videoJobError(ctx, v.id, err)
 	}
 	sec := int(math.Round(out.Seconds))
+	// a group's: what the model says of its frames, before it goes (先看画面)
+	said, marks := aiVerdict{Verdict: "off"}, []videoMark{}
+	if len(out.Sheets) > 0 {
+		said, marks = a.lookAtChatVideo(ctx, v, out)
+	}
+	mb, _ := json.Marshal(marks)
 	made := false
 	if err := a.inTx(ctx, func(tx pgx.Tx) error {
 		made = false
-		tag, err := tx.Exec(ctx, `UPDATE videos SET state='sending', ai_verdict='off', chat_file=$3, size=$4, width=$5, height=$6, secs=$7, rendered=$8,
-				made_at=now(), error='', detail='' WHERE id=$1 AND state=$2`, v.id, state, token, out.Size, out.Width, out.Height, out.Seconds, out.Rendered)
+		tag, err := tx.Exec(ctx, `UPDATE videos SET state='sending', ai_verdict=$9, ai_rule=$10, ai_reason=$11, ai_marks=$12, chat_file=$3, size=$4,
+				width=$5, height=$6, secs=$7, rendered=$8, made_at=now(), error='', detail='' WHERE id=$1 AND state=$2`,
+			v.id, state, token, out.Size, out.Width, out.Height, out.Seconds, out.Rendered, said.Verdict, said.Rule, said.Reason, mb)
 		if err != nil || tag.RowsAffected() == 0 {
 			return err // given up meanwhile: the files are swept away unused
 		}
@@ -748,6 +774,9 @@ func (a *App) sendChatVideo(ctx context.Context, v *video) (string, error) {
 	if dealVideoKind(c.Kind) {
 		return a.sendDealVideo(ctx, v)
 	}
+	if groupVideoKind(c.Kind) {
+		return a.sendGroupVideo(ctx, v)
+	}
 	if c.Kind == "rider" {
 		reply, _ := strconv.ParseInt(c.Reply, 10, 64)
 		m, err := a.RiderChatSend(ctx, RiderChatViewer{CustomerID: c.Customer, RiderID: c.Rider}, c.Order,
@@ -770,13 +799,17 @@ func (a *App) sendChatVideo(ctx context.Context, v *video) (string, error) {
 }
 
 // cleanChatVideos is part of the clean-up: a chat's video is kept as long as
-// the rules say (Q6); a rider chat's reported is kept as its other files are.
+// the rules say (Q6); a rider chat's and a group's reported are kept as their
+// other files are.
 func (a *App) cleanChatVideos(ctx context.Context) error {
 	r, err := readVideoRules(ctx, a.DB)
 	if err != nil {
 		return err
 	}
-	if _, err := a.DB.Exec(ctx, `DELETE FROM chat_media WHERE kind='video' AND created_at < now() - make_interval(days => $1)`, r.Chat.KeepDays); err != nil {
+	// a group's that was reported or held stays while the platform deals with it, and a while after (as its voice messages do)
+	if _, err := a.DB.Exec(ctx, `DELETE FROM chat_media f WHERE f.kind='video' AND f.created_at < now() - make_interval(days => $1)
+		AND NOT EXISTS (SELECT 1 FROM chat_group_messages m JOIN moderation_cases c ON c.target_kind = 'gmsg' AND c.target_id = m.id
+			WHERE m.video = f.token AND (c.status = 'open' OR c.closed_at > now() - make_interval(days => $2)))`, r.Chat.KeepDays, chatReportKeepDays); err != nil {
 		return err
 	}
 	// a conversation of two people that was deleted takes its videos along

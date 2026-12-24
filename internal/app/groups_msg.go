@@ -90,6 +90,8 @@ type GroupMsg struct {
 	Sys   *GroupSys `json:"sys,omitempty"`
 	// Voice: a voice message (kind voice) of a group customers made (owngroups_voice.go)
 	Voice *GroupVoice `json:"voice,omitempty"`
+	// Video: a video (kind video), which the server sent for its sender (videos_group.go)
+	Video *GroupVideo `json:"video,omitempty"`
 	// Poll: a poll (kind poll) of a group customers made (owngroups_poll.go)
 	Poll *OwnPollView `json:"poll,omitempty"`
 	// GOrder: a group order (kind gorder) of a group customers made (group_orders.go)
@@ -104,6 +106,8 @@ type GroupMsg struct {
 	customerID, userID, replyID, perkID int64
 	voice                               string
 	voiceSec                            int
+	video                               string
+	videoInfo                           []byte
 	mentionIDs                          []int64
 	cardRefs                            []CardRef
 	sealed                              []byte
@@ -113,14 +117,15 @@ const groupMsgCols = `m.id, m.seq, m.author, coalesce(m.customer_id, 0), coalesc
 	m.kind, m.body, m.image, m.cards, coalesce(m.reply_to, 0), m.mentions, m.at_store, m.client_id, m.status, m.deleted_by, m.created_at,
 	(SELECT count(*) FROM content_reports r WHERE r.target_kind = 'gmsg' AND r.target_id = m.id), coalesce(m.perk_id, 0), m.offer,
 	m.recalled_at IS NOT NULL, m.sealed, coalesce(m.post_id, 0), m.at_all, m.voice,
-	CASE WHEN m.kind = 'voice' THEN coalesce((SELECT f.sec FROM chat_media f WHERE f.token = m.voice), -1) ELSE 0 END`
+	CASE WHEN m.kind = 'voice' THEN coalesce((SELECT f.sec FROM chat_media f WHERE f.token = m.voice), -1) ELSE 0 END, m.video,
+	CASE WHEN m.kind = 'video' THEN (SELECT json_build_object('sec', f.sec, 'size', f.size, 'w', f.width, 'h', f.height) FROM chat_media f WHERE f.token = m.video) END`
 
 func scanGroupMsg(row pgx.Row) (*GroupMsg, error) {
 	var m GroupMsg
 	var cards []byte
 	err := row.Scan(&m.ID, &m.Seq, &m.Who.Kind, &m.customerID, &m.userID, &m.Who.Name, &m.Who.Owner, &m.Kind, &m.Body, &m.Image,
 		&cards, &m.replyID, &m.mentionIDs, &m.AtStore, &m.ClientID, &m.Status, &m.DeletedBy, &m.SentAt, &m.Reports, &m.perkID, &m.Offer, &m.Recalled,
-		&m.sealed, &m.Post, &m.AtAll, &m.voice, &m.voiceSec)
+		&m.sealed, &m.Post, &m.AtAll, &m.voice, &m.voiceSec, &m.video, &m.videoInfo)
 	if err != nil {
 		return nil, err
 	}
@@ -337,6 +342,11 @@ func (a *App) dressGroupMsgs(ctx context.Context, g *chatGroup, r groupReader, m
 	if err != nil {
 		return err
 	}
+	// the reader's own videos that the model would not let out (先看画面)
+	held, err := heldGroupVideos(ctx, a.DB, r, ms)
+	if err != nil {
+		return err
+	}
 	for _, m := range ms {
 		m.Who = who(m)
 		m.Reacts = reacts[m.ID]
@@ -387,6 +397,9 @@ func (a *App) dressGroupMsgs(ctx context.Context, g *chatGroup, r groupReader, m
 		}
 		if m.Kind == "voice" {
 			m.Voice = groupVoiceOf(m.voice, m.voiceSec)
+		}
+		if m.Kind == "video" {
+			m.Video = groupVideoOf(m.video, m.videoInfo, held[m.ID])
 		}
 		if m.Kind == "poll" {
 			if p := polls[m.ID]; p != nil {
@@ -627,6 +640,8 @@ type GroupView struct {
 	// Meetup: a store's group of its meetup, for now (MEETUP_GROUP_DESIGN
 	// HZ89): what a customer meetup's group has under Own
 	Meetup *OwnMeetupInfo `json:"meetup,omitempty"`
+	// Video: this server makes videos, so "视频" is in the "+" (docs/CHAT_VIDEO_DESIGN.md 第 26 节)
+	Video bool `json:"video,omitempty"`
 }
 
 // GroupNews is what a member's page fetches on each hint (§17.6): the new
@@ -810,6 +825,7 @@ func (a *App) GroupOf(ctx context.Context, customerID, groupID, after, before in
 	}
 	out := &GroupView{Group: faces[0], Messages: []GroupMsg{}, Gone: []int64{}, Hidden: []GroupWho{}, HistoryDays: rules.HistoryDays,
 		Slug: faces[0].Brand.Slug, StoreRead: g.StoreReadSeq}
+	_, out.Video = a.ChatMediaOn()
 	if out.State, err = groupState(ctx, a.DB, groupID, customerID); err != nil {
 		return nil, err
 	}
@@ -960,6 +976,9 @@ type GroupSendIn struct {
 	// numbers; AtAll, everyone (its owner and admins only)
 	At    []string `json:"at"`
 	AtAll bool     `json:"at_all"`
+	// video: a video the server sends for its sender (videos_group.go); a
+	// page never sends one itself
+	video *groupVideoSend
 }
 
 func (in *GroupSendIn) clean() error {
@@ -991,6 +1010,11 @@ func (in *GroupSendIn) clean() error {
 			return ErrValidation("no recording")
 		}
 		in.Body, in.Image, in.Cards = "", "", nil
+	case "video":
+		if in.video == nil {
+			return ErrValidation("unknown kind")
+		}
+		in.Body, in.Image, in.Cards, in.Voice = "", "", nil, ""
 	case "cards":
 		refs, err := readCards(in.Cards)
 		if err != nil {
@@ -1163,11 +1187,16 @@ func (a *App) putGroupMsg(ctx context.Context, tx pgx.Tx, r groupMsgRow) (id, se
 	if mentions == nil {
 		mentions = []int64{}
 	}
+	video := ""
+	if r.In.video != nil {
+		video = r.In.video.token
+	}
 	_, err = tx.Exec(ctx, `INSERT INTO chat_group_messages (id, group_id, seq, author, customer_id, user_id, staff_name, staff_owner, kind, body,
-			image, cards, reply_to, mentions, at_store, norm_hash, lang, client_id, status, perk_id, offer, sealed, has_link, post_id, at_all, voice)
-		VALUES ($21,$1,$2,$3,nullif($4,0),nullif($5,0),$6,$7,$8,$9,$10,$11,nullif($12,0),$13,$14,$15,$16,$17,$18,nullif($19,0),$20,$22,$23,nullif($24,0),$25,$26)`,
+			image, cards, reply_to, mentions, at_store, norm_hash, lang, client_id, status, perk_id, offer, sealed, has_link, post_id, at_all, voice, video)
+		VALUES ($21,$1,$2,$3,nullif($4,0),nullif($5,0),$6,$7,$8,$9,$10,$11,nullif($12,0),$13,$14,$15,$16,$17,$18,nullif($19,0),$20,$22,$23,nullif($24,0),$25,$26,$27)`,
 		r.GroupID, seq, r.Author, r.CustomerID, r.UserID, r.StaffName, r.StaffOwner, r.In.Kind, body, r.In.Image, cb, r.ReplyID,
-		mentions, r.In.AtStore, r.Hash, r.In.Lang, r.In.ClientID, r.Status, r.PerkID, r.Offer, id, sealed, r.In.Kind == "text" && hasLink(r.In.Body), r.PostID, r.AtAll, r.In.Voice)
+		mentions, r.In.AtStore, r.Hash, r.In.Lang, r.In.ClientID, r.Status, r.PerkID, r.Offer, id, sealed, r.In.Kind == "text" && hasLink(r.In.Body), r.PostID, r.AtAll, r.In.Voice,
+		video)
 	return id, seq, err
 }
 
@@ -1332,6 +1361,11 @@ func (a *App) GroupSend(ctx context.Context, customerID, groupID int64, in Group
 				status = "pending"
 			}
 		}
+		if in.Kind == "video" {
+			if err := groupVideoSent(ctx, tx, in.video, customerIM(customerID), groupID); err != nil {
+				return err
+			}
+		}
 		var cards []CardRef
 		if in.Kind == "cards" {
 			if cards, err = a.groupCardsOK(ctx, tx, g, "customer", customerID, in.Cards); err != nil {
@@ -1378,7 +1412,12 @@ func (a *App) GroupSend(ctx context.Context, customerID, groupID int64, in Group
 			}
 			return nil // the sender alone sees it until the platform decides
 		}
-		if chk != nil && chk.Held {
+		if in.Kind == "video" && in.video.doubt() {
+			// out, and the platform looks at it after (先看画面: the model was not sure)
+			if err := groupVideoCase(ctx, tx, in.video, id, customerID, g.BranchID); err != nil {
+				return err
+			}
+		} else if chk != nil && chk.Held {
 			if _, err := openCase(ctx, tx, caseIn{Kind: "gmsg", ID: id, CustomerID: customerID, BranchID: g.BranchID, Source: "words",
 				Priority: 3, Words: chk.Hits}); err != nil {
 				return err
@@ -1522,6 +1561,11 @@ func (a *App) GroupStaffSend(ctx context.Context, branchID int64, u *User, group
 				return ErrValidation("send the picture again")
 			}
 			if err != nil {
+				return err
+			}
+		}
+		if in.Kind == "video" {
+			if err := groupVideoSent(ctx, tx, in.video, branchIM(branchID), groupID); err != nil {
 				return err
 			}
 		}

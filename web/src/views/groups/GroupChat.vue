@@ -22,7 +22,7 @@ import { checkoutPath, storePath } from '../../site'
 import { noteSent, seedStickers, stickerPicked, type StickerSide, type StickerView } from '../../stickers'
 import { couponTitle } from '../../coupons'
 import {
-  claimGroupPerk, clientId, groupError, groupImageUrl, groupLive, groupNews, groupNotify, groupPage, groupPerks, groupPicture, groupRead, groupReactsSeen, GROUP_TEXT_MAX, hideInGroup,
+  appealGroupVideo, claimGroupPerk, clientId, groupError, groupImageUrl, groupLive, groupNews, groupNotify, groupPage, groupPerks, groupPicture, groupRead, groupReactsSeen, GROUP_TEXT_MAX, hideInGroup,
   leaveGroup, quoteLine, quoteOf, reactGroupMsg, recallGroupMsg, remindGroupPerk, reportInGroup, sendToGroup, speakLine, tapGroupMsg, unhideInGroup, voteGroupPoll, whyLine, type GroupMsg, type GroupSend,
   type GroupView, type PerkView,
 } from '../../groups'
@@ -39,6 +39,9 @@ import { canRecord, mmss, recordVoice, riderVoiceMaxSec, type Recording } from '
 import GroupAva from './GroupAva.vue'
 import GroupBubble from './GroupBubble.vue'
 import GroupReport from './GroupReport.vue'
+import ChatVideoBubble from '../../video/ChatVideoBubble.vue'
+import ChatVideoPick from '../../video/ChatVideoPick.vue'
+import { useChatVideos } from '../../video/useChatVideos'
 import PersonCard from '../profile/PersonCard.vue'
 import StoreCard from '../profile/StoreCard.vue'
 import '../profile/pfStrings'
@@ -475,6 +478,43 @@ function sendCards(refs: CardRef[], note: string, views: CardView[]) {
   if (note) queue({ kind: 'text', body: note })
 }
 
+// ---- videos (docs/CHAT_VIDEO_DESIGN.md 第 26 节): "视频" in the "+" picks
+// one; those on their way show as bubbles at the bottom. The model looks at
+// a member's first: one it keeps from the group stays with its sender, who
+// may appeal it once or delete it. ----
+const videos = useChatVideos({
+  base: () => gid.value && view.value?.video && me.value?.member ? `/customer/groups/${gid.value}` : '',
+  title: () => view.value?.group.name ?? '',
+  ping: () => undefined, // a group says nobody is "sending a video"
+  reply: () => { const q = answering.value; answering.value = null; return q ? String(q.seq) : '' },
+  blocked: () => !canSend.value || wait.value > 0,
+  say: s => { notice.value = s },
+  on: () => !!view.value?.video,
+})
+const videoIn = videos.input
+function askVideo() {
+  plus.value = false
+  if (me.value?.gate?.length) { gateThen = () => videos.ask(); void openGate(); return }
+  videos.ask()
+}
+const appealing = ref<GroupMsg | null>(null), appealText = ref(''), appealBusy = ref(false)
+function appeal(m: GroupMsg) { appealing.value = m; appealText.value = '' }
+async function sendAppeal() {
+  const m = appealing.value
+  if (!m || appealBusy.value) return
+  appealBusy.value = true
+  try {
+    await appealGroupVideo(gid.value, m.seq, appealText.value.trim())
+    appealing.value = null
+    notice.value = t('grp.v.appeal_done')
+    if (m.video?.held) m.video.held.appealed = true
+  } catch (e) { notice.value = oops(e) } finally { appealBusy.value = false }
+}
+async function dropVideo(m: GroupMsg) {
+  if (!confirm(t('grp.v.drop_ask'))) return
+  try { await recallGroupMsg(gid.value, m.seq); await load() } catch (e) { notice.value = oops(e) }
+}
+
 // ---- a voice message, in a group customers made (docs/USER_GROUP_DESIGN.md §7.4) ----
 // the round button records when the box is empty: tap, speak, tap send; a minute at most
 const canVoice = computed(() => own.value && !!ownInfo.value?.voice && canRecord())
@@ -564,8 +604,8 @@ async function refreshHidden() {
   const v = await groupPage(gid.value).catch(() => null)
   if (v && view.value) view.value.hidden = v.hidden
 }
-const reporting = ref<{ seq: number; title: string } | null>(null)
-function report(m: GroupMsg) { picked.value = 0; reporting.value = { seq: m.seq, title: t('grp.report_title') } }
+const reporting = ref<{ seq: number; title: string; video?: boolean } | null>(null)
+function report(m: GroupMsg) { picked.value = 0; reporting.value = { seq: m.seq, title: t('grp.report_title'), video: m.kind === 'video' } }
 const sendReport = (reason: string, note: string) => reportInGroup(gid.value, reporting.value?.seq ?? 0, reason, note)
 
 // ---- the menu of a message (docs/IM_UX_DESIGN.md §6.6–§6.9): held on a phone,
@@ -983,7 +1023,7 @@ async function refuse(m: GroupMsg) {
           <GroupBubble :m="m" viewer="customer" :side="side" :brand="brand" :logo="view.group.brand.logo" :on="picked === m.seq" :busy="claiming" :cont="!lay.head[i]" :links="own" @link="openOutside"
             :seen="!!m.mine && m.seq <= storeRead" :data-react-new="m.mine && reactsNew(m.reacts) ? m.seq : null"
             :perk-busy="(!!m.perk && perkBusy === m.perk.id) || (!!m.poll && pollBusy === m.poll.id)" :reedit="!!unsentWords[m.seq]" @pick="pick(m)" @who="who(m)" @go="v => { tap(m); go(v) }" @claim="v => claim(m, v)"
-            @sticker="v => (bigMsg = v)" @perk="(w, a) => perkAct(m, w, a)" @poll="(w, a) => pollAct(m, w, a)" @gorder="w => gorderAct(m, w)" @view="viewPic(m)" @react="e => acts.react(m, e)" @reedit="reedit(m)" @post="id => toHome(id)" @refuse="refuse(m)"
+            @sticker="v => (bigMsg = v)" @perk="(w, a) => perkAct(m, w, a)" @poll="(w, a) => pollAct(m, w, a)" @gorder="w => gorderAct(m, w)" @view="viewPic(m)" @react="e => acts.react(m, e)" @reedit="reedit(m)" @post="id => toHome(id)" @refuse="refuse(m)" @appeal="appeal(m)" @drop="dropVideo(m)"
             @contextmenu="acts.hasMenu(m) && press.menu($event, m)" @touchstart.passive="acts.hasMenu(m) && press.start($event, m)" @touchmove.passive="press.move($event)"
             @touchend="press.end($event)" @touchcancel="press.end()">
             <div v-if="picked === m.seq" class="gc-acts" data-testid="gc-acts">
@@ -1007,6 +1047,7 @@ async function refuse(m: GroupMsg) {
         </div>
         <GroupBubble v-for="p in pendingHere" :key="p.m.client_id" :m="p.m" viewer="customer" :side="side" :brand="brand" :state="p.state"
           @pick="p.state === 'failed' && post(p)" />
+        <div v-for="it in videos.going.value" :key="it.cid" class="gc-going" data-testid="gc-video-going"><ChatVideoBubble :it="it" /></div>
         <div v-if="canSend && view.me.slow_secs > 0" class="gm-tip gc-slow">{{ t(own ? 'ug.slow_tip' : 'grp.slow_tip', { n: view.me.slow_secs }) }}</div>
       </div>
       <div v-if="scroll.floatDay.value" class="ix-day ix-float" aria-hidden="true">{{ scroll.floatDay.value }}</div>
@@ -1032,6 +1073,7 @@ async function refuse(m: GroupMsg) {
         <div v-if="stk" class="cp-stkwrap"><StickerPanel :side="side" @send="sendStk" @emoji="putEmoji" @locked="stkLocked" @close="stk = false" /></div>
         <div v-if="plus" class="gc-plus" data-testid="gc-plus-menu">
           <label class="gc-plus-it"><input type="file" accept="image/*" multiple hidden data-testid="gc-file" @change="pickImage" />🖼 {{ t('ch.pic') }}</label>
+          <button v-if="view.video" type="button" class="gc-plus-it" data-testid="gc-video" @click="askVideo">🎬 {{ t('grp.v.menu') }}</button>
           <button v-if="view.slug" type="button" class="gc-plus-it" data-testid="gc-cards" @click="plus = false; picking = true">🛍 {{ t('cm.tab_item') }}</button>
           <button v-if="own" type="button" class="gc-plus-it" data-testid="gc-at" @click="openAt()">@ {{ t('ug.at_member') }}</button>
           <button v-if="own" type="button" class="gc-plus-it" data-testid="gc-poll" @click="openPoll">📊 {{ t('grp.pk.poll') }}</button>
@@ -1142,7 +1184,19 @@ async function refuse(m: GroupMsg) {
     <GroupShare v-if="sharing && view && canShareGroup" :brand="view.group.brand.name" :logo="view.group.brand.logo" :group="view.group.name"
       :line="t('grp.entry_members', { n: view.group.members })" :gift="view.join_gift ? couponTitle(view.join_gift, view.join_gift.currency) : ''"
       :codes="[{ code: view.code, label: '', hint: '' }]" from="share" @close="sharing = false" />
-    <GroupReport v-if="reporting" :title="reporting.title" :send="sendReport" @close="reporting = null" @done="reporting = null; notice = t('grp.report_done')" />
+    <input ref="videoIn" type="file" accept="video/*,.mov,.mkv,.m4v" hidden data-testid="gc-video-file" @change="videos.picked" />
+    <ChatVideoPick v-if="videos.looking.value" :it="videos.looking.value" @close="videos.looking.value = null" />
+    <div v-if="appealing" class="sheet-mask" @click.self="appealing = null">
+      <form class="sheet grp-report" data-testid="gc-appeal" @submit.prevent="sendAppeal">
+        <div class="sheet-head row between"><b>{{ t('grp.v.appeal_title') }}</b><button type="button" class="btn link" @click="appealing = null">{{ t('close') }}</button></div>
+        <div class="grp-report-body">
+          <p class="muted small" style="margin:0">{{ t('grp.v.appeal_hint') }}</p>
+          <textarea v-model="appealText" rows="3" maxlength="300" :placeholder="t('grp.v.appeal_ph')" data-testid="gc-appeal-text"></textarea>
+          <button class="btn primary block" :disabled="appealBusy" data-testid="gc-appeal-send">{{ t('grp.v.appeal_send') }}</button>
+        </div>
+      </form>
+    </div>
+    <GroupReport v-if="reporting" :title="reporting.title" :video="reporting.video" :send="sendReport" @close="reporting = null" @done="reporting = null; notice = t('grp.report_done')" />
     <StoreCard v-if="cardOf?.kind === 'store' && view" :slug="view.slug" :brand="view.group.brand_id" :name="brand" :logo="view.group.brand.logo" @close="cardOf = null" />
     <PersonCard v-if="cardOf?.kind === 'person'" :handle="cardOf.m.who.handle!" :name="cardOf.m.who.name" :avatar="cardOf.m.who.avatar" :group="gid" :own="own"
       @close="cardOf = null" @hide="cardHide" @unhide="cardUnhide" @note="v => (notice = v)">
@@ -1204,6 +1258,7 @@ async function refuse(m: GroupMsg) {
 .gc-plus { flex: none; display: flex; gap: 10px; padding: 10px 12px; background: #fff; border-top: 1px solid #eee; flex-wrap: wrap; }
 .gc-plus-it { display: inline-flex; gap: 6px; align-items: center; border: 1px solid var(--line); border-radius: 10px; background: var(--paper); padding: 8px 12px; font: inherit; font-size: 14px; cursor: pointer; color: var(--ink); }
 .gc-plus-it.on { border-color: var(--red); color: var(--red); }
+.gc-going { align-self: flex-end; max-width: 88%; }
 .gc-box textarea.waiting::placeholder { color: #a06a12; }
 .gc-info-body { padding: 12px 16px 20px; display: grid; gap: 8px; overflow-y: auto; max-height: 75vh; }
 .gc-info-body h4 { margin: 8px 0 0; font-size: 14px; }

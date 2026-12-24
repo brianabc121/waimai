@@ -164,7 +164,13 @@ func (a *App) runVideoMake(ctx context.Context, id int64, render bool) error {
 	in := media.LongIn{Segs: !v.raw(), Render: render, MaxSec: media.LongMaxSec, Side: v.format.Side, FPS: v.format.FPS, Kbps: v.format.Kbps,
 		Every: float64(rules.EverySecs)}
 	if v.chat() {
-		in.Every = 0 // a conversation of two is not looked at (Q8)
+		// a conversation of two is not looked at, a group's is (Q8)
+		in.Every = 0
+		if look, err := a.chatLooks(ctx, v); err != nil {
+			return err
+		} else if look {
+			in.Every = float64(rules.EverySecs)
+		}
 	}
 	// a file sent whole is not cut when all of it is kept: it may be copied then
 	if v.raw() && (v.start > 0.05 || v.end < v.source.Secs-0.1) {
@@ -429,10 +435,16 @@ func (a *App) lookAtVideo(ctx context.Context, r CommunityRules, v *video) (aiVe
 		}
 		sheets = append(sheets, b)
 	}
-	parts := append([]aiPart{{Text: fmt.Sprintf("A video of %s.", videoClock(v.secs))}}, sheetParts(sheets, g)...)
+	return a.askAboutSheets(ctx, r, videoPrompt, v.id, v.secs, sheets, g)
+}
+
+// askAboutSheets asks the model, with a prompt, what the sheets of frames
+// of a video of secs show.
+func (a *App) askAboutSheets(ctx context.Context, r CommunityRules, prompt string, id int64, secs float64, sheets [][]byte, g videoGrid) (aiVerdict, []videoMark, error) {
+	parts := append([]aiPart{{Text: fmt.Sprintf("A video of %s.", videoClock(secs))}}, sheetParts(sheets, g)...)
 	cctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
 	defer cancel()
-	res, err := a.aiGateway().Call(cctx, aiRequest{Model: r.AIModel, System: videoPrompt, Parts: parts, MaxTokens: 1000,
+	res, err := a.aiGateway().Call(cctx, aiRequest{Model: r.AIModel, System: prompt, Parts: parts, MaxTokens: 1000,
 		Schema: videoSchema, SchemaName: "video_review", Retries: 1})
 	if err != nil {
 		return aiVerdict{}, nil, err
@@ -442,7 +454,7 @@ func (a *App) lookAtVideo(ctx context.Context, r CommunityRules, v *video) (aiVe
 	}
 	var ans videoAnswer
 	if err := json.Unmarshal([]byte(replyJSON(res.Text)), &ans); err != nil || !slices.Contains([]string{"pass", "suspect", "violation"}, ans.Verdict) {
-		return aiVerdict{}, nil, fmt.Errorf("video %d: the model's answer cannot be read", v.id)
+		return aiVerdict{}, nil, fmt.Errorf("video %d: the model's answer cannot be read", id)
 	}
 	if ans.Rule < 0 || ans.Rule > 6 {
 		ans.Rule = 0
@@ -450,7 +462,7 @@ func (a *App) lookAtVideo(ctx context.Context, r CommunityRules, v *video) (aiVe
 	ans.Reason = cutText(ans.Reason, 300)
 	var marks []videoMark
 	for _, m := range ans.Marks {
-		if len(marks) < 8 && m.Second >= 0 && float64(m.Second) <= v.secs+1 && ans.Verdict != "pass" {
+		if len(marks) < 8 && m.Second >= 0 && float64(m.Second) <= secs+1 && ans.Verdict != "pass" {
 			marks = append(marks, videoMark{T: m.Second, Note: cutText(m.Note, 100)})
 		}
 	}

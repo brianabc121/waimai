@@ -88,6 +88,8 @@ type GroupDesk struct {
 	MaxPolls  int `json:"max_polls"`
 	// Timezone: the store's, so times on the plan page read in store time
 	Timezone string `json:"timezone"`
+	// Video: this server makes videos (docs/CHAT_VIDEO_DESIGN.md 第 26 节)
+	Video bool `json:"video,omitempty"`
 	// ReceiptQR: the brands whose receipts print their group code (§16)
 	ReceiptQR map[int64]bool `json:"receipt_qr"`
 	// JoinGifts: the joining gift each brand gives someone new now, by brand
@@ -104,6 +106,7 @@ func (a *App) StoreGroups(ctx context.Context, branchID int64, u *User) (*GroupD
 	}
 	out := &GroupDesk{Groups: []GroupDeskItem{}, BrandCodes: map[int64]string{}, ReceiptQR: map[int64]bool{}, JoinGifts: map[int64]*GiftOffer{}, HistoryDays: rules.HistoryDays, SlowSteps: groupSlowSteps,
 		QuietFrom: rules.QuietFrom, QuietTo: rules.QuietTo, MaxPolls: rules.MaxPolls}
+	_, out.Video = a.ChatMediaOn()
 	if out.Limits, err = storeGroupLimits(ctx, a.DB, rules, branchID); err != nil {
 		return nil, err
 	}

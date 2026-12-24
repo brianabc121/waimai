@@ -34,6 +34,7 @@ func (s *Server) groupRoutes(api, auth, admin *gin.RouterGroup) {
 	api.POST("/customer/groups/:id/picks/:seq/refuse", w, s.groupRefusePick)
 	api.POST("/customer/groups/:id/messages", w, s.groupSend)
 	api.POST("/customer/groups/:id/messages/:seq/recall", w, s.groupRecall)
+	api.POST("/customer/groups/:id/messages/:seq/appeal", w, s.groupVideoAppeal)
 	api.PUT("/customer/groups/:id/messages/:seq/reaction", w, s.groupReact)
 	api.POST("/customer/groups/:id/images", w, s.groupImageUp)
 	api.POST("/customer/groups/:id/read", s.groupRead)
@@ -273,6 +274,23 @@ func (s *Server) groupSend(c *gin.Context) {
 	}
 	out, err := s.App.GroupSend(c, cu.ID, id, in)
 	reply(c, out, err)
+}
+
+// groupVideoAppeal: the sender of a video the model would not let out asks
+// the platform to look at it (docs/CHAT_VIDEO_DESIGN.md §11).
+func (s *Server) groupVideoAppeal(c *gin.Context) {
+	cu, id, ok := s.myGroup(c)
+	if !ok {
+		return
+	}
+	seq, ok := idParam(c, "seq")
+	var in struct {
+		Text string `json:"text"`
+	}
+	if !ok || !bind(c, &in) {
+		return
+	}
+	reply(c, gin.H{"ok": true}, s.App.AppealGroupVideo(c, cu.ID, id, seq, in.Text))
 }
 
 func (s *Server) groupImageUp(c *gin.Context) {

@@ -21,6 +21,9 @@ import MsgMeta from '../im/MsgMeta.vue'
 import MsgReacts from '../im/MsgReacts.vue'
 import MerchantBadge from '../im/MerchantBadge.vue'
 import VoiceBubble from '../im/VoiceBubble.vue'
+import ChatVideoMsg from '../../video/ChatVideoMsg.vue'
+import { clock } from '../../video/plan'
+import '../../video/chatStrings' // cv.*: a video's words
 import '../../im/receipt' // the words of reading (rcp.*)
 
 const props = defineProps<{
@@ -43,7 +46,8 @@ const props = defineProps<{
 // react: a reaction pill tapped ("" takes mine back); reedit: the recalled words back to the box
 // post: the line telling of the store's post to the group was tapped (docs/PROFILE_MOMENTS_DESIGN.md §7.4)
 // refuse: its writer's "不同意" to the store picking it (精华, §7.5)
-const emit = defineEmits<{ link: [url: string]; pick: []; go: [v: CardView]; claim: [v: CardView]; sticker: [v: StickerView]; who: [e: MouseEvent]; perk: [what: string, arg?: unknown]; poll: [what: string, arg?: unknown]; gorder: [what: 'open' | 'due']; view: []; react: [emoji: string]; reedit: []; post: [id: number]; refuse: [] }>()
+// appeal, drop: of the reader's own video the model kept from the group (docs/CHAT_VIDEO_DESIGN.md §11)
+const emit = defineEmits<{ appeal: []; drop: []; link: [url: string]; pick: []; go: [v: CardView]; claim: [v: CardView]; sticker: [v: StickerView]; who: [e: MouseEvent]; perk: [what: string, arg?: unknown]; poll: [what: string, arg?: unknown]; gorder: [what: 'open' | 'due']; view: []; react: [emoji: string]; reedit: []; post: [id: number]; refuse: [] }>()
 
 const staff = computed(() => props.m.who.kind === 'staff')
 // the customer's own on the right; at the desk and on the platform, the staff's
@@ -55,6 +59,14 @@ const refs = computed(() => (props.m.cards ?? []).map(v => ({ k: v.k, id: v.id, 
 const views = computed(() => Object.fromEntries((props.m.cards ?? []).map(v => [cardKey(v), v])))
 // an @ of the store, or of the reader, stands out
 const lit = computed(() => props.viewer === 'customer' ? !!props.m.at_me : !!props.m.at_store)
+// why the reader's own video stays with them: the minute the model saw, and why
+const held = computed(() => props.viewer === 'customer' ? props.m.video?.held : undefined)
+const heldLine = computed(() => {
+  const h = held.value
+  if (!h) return ''
+  const at = h.marks[0]?.t
+  return t(at != null ? 'grp.v.held_at' : 'grp.v.held_why', { at: clock(at ?? 0), why: h.why || t('grp.v.held_none') })
+})
 const tone = (s: string) => [...s].reduce((n, c) => n + c.charCodeAt(0), 0) % 6
 </script>
 
@@ -115,13 +127,30 @@ const tone = (s: string) => [...s].reduce((n, c) => n + c.charCodeAt(0), 0) % 6
           <span v-if="!m.voice?.src || m.voice.gone" class="cp-gone" data-testid="gm-voice-gone">{{ t('grp.kind_voice') }} {{ t('rc.gone') }}</span>
           <VoiceBubble v-else :src="m.voice.src" :sec="m.voice.sec" :mine="right" @click.stop @gone="m.voice.gone = true" />
         </template>
+        <!-- a video (docs/CHAT_VIDEO_DESIGN.md §7): its file is kept as long as the chats' videos are -->
+        <template v-else-if="m.kind === 'video'">
+          <span v-if="!m.video?.src || m.video.gone" class="cp-gone" data-testid="gm-video-gone">{{ t('cv.gone') }}</span>
+          <ChatVideoMsg v-else :src="m.video.src" :poster="m.video.poster" :sec="m.video.sec" :size="m.video.size" :w="m.video.w" :h="m.video.h" testid="gm-video"
+            @gone="m.video.gone = true" />
+        </template>
         <button v-else-if="m.kind === 'image' && m.image" type="button" class="gm-img" data-testid="gm-image" :aria-label="t('grp.kind_image')" @click.stop="m.image.startsWith('blob:') ? emit('pick') : emit('view')">
           <img :src="m.image.startsWith('blob:') ? m.image : groupImageUrl(m.image)" :alt="t('grp.kind_image')" loading="lazy" /></button>
         <span v-else class="gm-text"><b v-if="m.at_all" class="gm-at" data-testid="gm-at-all">@{{ t('ug.everyone') }}</b><b v-if="m.at_store" class="gm-at">@{{ brand }}</b><b v-for="n in m.mentions ?? []" :key="n" class="gm-at">@{{ n }}</b><template v-if="links"><template v-for="(p, i) in textPieces(m.body ?? '')" :key="i"><a v-if="p.url" class="gm-link" :href="p.url" target="_blank" rel="noopener noreferrer nofollow" data-testid="gm-link" @click.stop.prevent="emit('link', p.url as string)">{{ p.t }}</a><template v-else>{{ p.t }}</template></template></template><template v-else>{{ m.body }}</template></span>
-        <MsgMeta v-if="viewer === 'customer'" :over="m.kind === 'image'" :at="m.sent_at"
+        <MsgMeta v-if="viewer === 'customer'" :over="m.kind === 'image' || (m.kind === 'video' && !!m.video?.src && !m.video.gone)" :at="m.sent_at"
           :tick="state === 'failed' ? 'failed' : state === 'sending' ? 'sending' : m.mine && m.status === 'published' ? (seen ? 'read' : 'sent') : ''" />
       </div>
-      <small v-if="m.status === 'pending'" class="gm-note" data-testid="gm-pending">{{ t('grp.pending') }}</small>
+      <!-- the reader's own video the model kept from the group: why, and what they may do (效果图 06) -->
+      <div v-if="held" class="gm-held" data-testid="gm-video-held" :data-appealed="held.appealed ? '' : null">
+        <b>{{ t('grp.v.held') }}</b>
+        <p data-testid="gm-video-why">{{ heldLine }}</p>
+        <div class="gm-held-acts">
+          <span v-if="held.appealed" data-testid="gm-video-appealed">{{ t('grp.v.appealed') }}</span>
+          <button v-else type="button" data-testid="gm-video-appeal" @click="emit('appeal')">{{ t('grp.v.appeal') }}</button>
+          <button type="button" data-testid="gm-video-drop" @click="emit('drop')">{{ t('grp.v.drop') }}</button>
+        </div>
+        <small>{{ t('grp.v.only_you') }}</small>
+      </div>
+      <small v-else-if="m.status === 'pending'" class="gm-note" data-testid="gm-pending">{{ t('grp.pending') }}</small>
       <small v-else-if="m.status === 'folded'" class="gm-note" data-testid="gm-folded">{{ t('grp.folded') }}</small>
       <small v-if="state" class="gm-note" :class="{ bad: state === 'failed' }">{{ t(state === 'failed' ? 'ch.failed' : 'ch.sending') }}</small>
       <!-- the store picked the reader's own message: they alone see this, and may say no (§7.5) -->
@@ -181,6 +210,14 @@ const tone = (s: string) => [...s].reduce((n, c) => n + c.charCodeAt(0), 0) % 6
 .gm-img { display: block; border: 0; padding: 0; background: none; cursor: zoom-in; }
 .gm-img img { display: block; max-width: min(220px, 60vw); max-height: 260px; border-radius: 10px; }
 .gm-bub:has(.gm-img) { position: relative; }
+.gm-bub:has(.cvm) { position: relative; padding: 4px; background: #fff !important; }
+.gm-held { max-width: min(300px, 76vw); background: #fff; border: 1px solid #f3c7bf; border-radius: 12px; padding: 10px 12px; display: grid; gap: 6px; text-align: start; }
+.gm-held b { color: #b42318; font-size: 14px; }
+.gm-held p { margin: 0; font-size: 13.5px; line-height: 1.5; color: var(--ink, #2f1810); white-space: pre-wrap; }
+.gm-held-acts { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.gm-held-acts button { border: 1px solid var(--line, #e6d8c4); background: #fff; border-radius: 999px; padding: 3px 12px; font: inherit; font-size: 13px; cursor: pointer; color: var(--ink, #2f1810); }
+.gm-held-acts span { font-size: 12.5px; color: #9a6700; }
+.gm-held small { justify-self: end; font-size: 11.5px; color: var(--muted, #8a7768); }
 .gm.cont { margin-top: -5px; }
 .gm-ava.gap { visibility: hidden; height: 1px; }
 .gm.right .ix-meta { color: rgba(255, 246, 227, .78); }

@@ -9,13 +9,19 @@ import { communityError } from '../../../posts'
 import { bytesOf, bytesText, clock } from '../../../video/plan'
 import { fmtDateTime } from '../util'
 import VideoUse from './VideoUse.vue'
-import { CHAT_BLUR_KINDS, CHAT_VIDEO_KINDS, saveVideoRules, videoRules, type VideoRow, type VideoRules, type VideoRulesPage } from './videos'
+import { CHAT_BLUR_KINDS, CHAT_LOOK_KINDS, CHAT_VIDEO_KINDS, chatVideoUse, saveVideoRules, videoRules, type ChatVideoUse, type VideoRow, type VideoRules, type VideoRulesPage } from './videos'
 
 const page = ref<VideoRulesPage | null>(null)
 // two tabs: the posts' videos, and the chats' (docs/CHAT_VIDEO_DESIGN.md §13)
 const route = useRoute(), router = useRouter()
 const tab = ref(route.query.tab === 'chat' ? 'chat' : 'post')
 watch(tab, v => { void router.replace({ query: { ...route.query, tab: v === 'chat' ? 'chat' : undefined } }) })
+// the chats' last 24 hours, numbers only (docs/CHAT_VIDEO_DESIGN.md §13)
+const use = ref<ChatVideoUse | null>(null)
+watch(tab, v => { if (v === 'chat' && !use.value) chatVideoUse().then(u => { use.value = u }, e => { error.value = communityError(e) }) }, { immediate: true })
+const pct = (a: number, b: number) => b > 0 ? `${Math.round(a * 1000 / b) / 10}%` : '—'
+const faultLine = (f: ChatVideoUse['faults'][number]) => t('cy.vd.e.' + f.error) + (f.why ? `（${f.why}）` : '')
+const lookedAny = computed(() => !!use.value && use.value.all.pass + use.value.all.held + use.value.all.doubt + use.value.all.unlooked > 0)
 const CHAT_NUMS = [['person_mins', 0, 3000], ['new_mins', 0, 3000], ['store_mins', 0, 30000], ['rider_mins', 0, 3000], ['hour_count', 1, 100], ['keep_days', 7, 365]] as const
 const r = reactive({} as VideoRules)
 const error = ref(''), saved = ref(false), busy = ref(false)
@@ -57,14 +63,16 @@ const tag = (v: VideoRow) => v.state === 'ready' ? ['pass', 'off'].includes(v.ve
         <label class="line"><input v-model="r.chat.off" type="checkbox" data-testid="vc-off" /> <span>{{ t('cy.vc.off') }} <small class="muted">{{ t('cy.vc.off_h') }}</small></span></label>
         <h3>{{ t('cy.vc.kinds') }}</h3>
         <table class="data kinds">
-          <thead><tr><th>{{ t('cy.vc.c.kind') }}</th><th>{{ t('cy.vc.c.on') }}</th><th>{{ t('cy.vc.c.mins') }}</th><th>{{ t('cy.vc.c.blur') }}</th></tr></thead>
+          <thead><tr><th>{{ t('cy.vc.c.kind') }}</th><th>{{ t('cy.vc.c.on') }}</th><th>{{ t('cy.vc.c.mins') }}</th><th>{{ t('cy.vc.c.look') }}</th><th>{{ t('cy.vc.c.blur') }}</th></tr></thead>
           <tbody><tr v-for="k in CHAT_VIDEO_KINDS" :key="k" :data-kind="k" data-testid="vc-kind">
             <td>{{ t('cy.vc.k.' + k) }}</td>
             <td><input v-if="r.chat.kinds[k]" v-model="r.chat.kinds[k].on" type="checkbox" :data-testid="'vc-on-' + k" /></td>
             <td><input v-if="r.chat.kinds[k]" v-model.number="r.chat.kinds[k].max_mins" type="number" min="1" max="30" step="1" required :data-testid="'vc-mins-' + k" /></td>
+            <td><input v-if="r.chat.kinds[k] && CHAT_LOOK_KINDS.includes(k)" v-model="r.chat.kinds[k].look" type="checkbox" :data-testid="'vc-look-' + k" /><span v-else class="muted">—</span></td>
             <td><input v-if="r.chat.kinds[k] && CHAT_BLUR_KINDS.includes(k)" v-model="r.chat.kinds[k].blur" type="checkbox" :data-testid="'vc-blur-' + k" /><span v-else class="muted">—</span></td>
           </tr></tbody>
         </table>
+        <p class="small muted">{{ t('cy.vc.look_h', { n: r.every_secs }) }}</p>
         <p class="small muted">{{ t('cy.vc.blur_h') }}</p>
         <h3>{{ t('cy.vc.day') }}</h3>
         <div class="grid">
@@ -76,6 +84,28 @@ const tag = (v: VideoRow) => v.state === 'ready' ? ['pass', 'off'].includes(v.ve
           <button type="button" class="btn" @click="r.chat = JSON.parse(JSON.stringify(page.defaults.chat))">{{ t('cy.vd.reset') }}</button>
           <span v-if="saved && !dirty" class="good" data-testid="vc-saved">{{ t('cy.vd.saved') }}</span><small class="muted">{{ t('cy.vd.note') }}</small></div>
       </form>
+      <section v-if="use" class="panel" data-testid="vc-use">
+        <h2>{{ t('cy.vc.u') }} <small class="muted">{{ t('cy.vc.u.sub') }}</small></h2>
+        <p v-if="!use.all.n" class="muted" data-testid="vc-use-none">{{ t('cy.vc.u.none') }}</p>
+        <template v-else>
+          <div class="tiles">
+            <div data-testid="vc-use-n"><b>{{ use.all.n }}</b><span>{{ t('cy.vc.u.n') }}</span><small>{{ t('cy.vc.u.mins', { n: use.all.mins }) }}</small></div>
+            <div data-testid="vc-use-bytes"><b>{{ bytesText(use.all.bytes) }}</b><span>{{ t('cy.vc.u.bytes') }}</span></div>
+            <div data-testid="vc-use-ok"><b>{{ pct(use.all.ready, use.all.ready + use.all.failed) }}</b><span>{{ t('cy.vc.u.ok') }}</span><small>{{ t('cy.vc.u.ok_s', { a: use.all.ready, b: use.all.failed }) }}</small></div>
+            <div data-testid="vc-use-wait"><b>{{ t('cy.vc.u.secs', { n: use.all.wait_half }) }}</b><span>{{ t('cy.vc.u.wait') }}</span></div>
+            <div data-testid="vc-use-local"><b>{{ pct(use.all.local, use.all.local + use.all.copy + use.all.raw) }}</b><span>{{ t('cy.vc.u.local') }}</span><small>{{ t('cy.vc.u.ways', { c: use.all.copy, r: use.all.raw }) }}</small></div>
+          </div>
+          <div class="scroll"><table class="data">
+            <thead><tr><th v-for="c in ['kind', 'n', 'ok', 'mins', 'bytes', 'wait']" :key="c">{{ t('cy.vc.u.c.' + c) }}</th></tr></thead>
+            <tbody><tr v-for="k in use.kinds" :key="k.kind" data-testid="vc-use-kind" :data-kind="k.kind" :data-n="k.n">
+              <td>{{ t('cy.vc.k.' + k.kind) }}</td><td>{{ k.n }}</td><td>{{ pct(k.ready, k.ready + k.failed) }}</td><td>{{ k.mins }}</td><td class="nw">{{ bytesText(k.bytes) }}</td>
+              <td class="nw">{{ t('cy.vc.u.secs', { n: k.wait_half }) }}</td>
+            </tr></tbody></table></div>
+          <p v-if="lookedAny" class="small" data-testid="vc-use-look">{{ t('cy.vc.u.look', use.all) }}</p>
+          <p v-if="use.faults.length" class="small fault" data-testid="vc-use-faults">{{ t('cy.vc.u.faults') }}{{ use.faults.map(f => t('cy.vc.u.fault', { what: faultLine(f), n: f.n })).join('、') }}</p>
+        </template>
+        <p class="private small">🔒 {{ t('cy.vc.u.private') }}</p>
+      </section>
     </template>
     <template v-if="page && tab === 'post'">
       <p class="muted">{{ t('cy.vd.sub') }}</p>
@@ -132,5 +162,10 @@ const tag = (v: VideoRow) => v.state === 'ready' ? ['pass', 'off'].includes(v.ve
 .grid label { display: grid; gap: 4px; align-content: start; font-size: 14px; }
 .grid input, .grid select { font: inherit; padding: 6px 10px; border: 1px solid var(--line); border-radius: 8px; width: 100%; box-sizing: border-box; }
 .foot { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-top: 14px; } .good { color: #2f7d4f; }
+.tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 10px; margin-bottom: 12px; }
+.tiles div { display: grid; gap: 2px; background: #faf5ee; border-radius: 10px; padding: 10px 12px; }
+.tiles b { font-size: 22px; } .tiles span { font-size: 13px; color: #6b5a4c; } .tiles small { font-size: 12px; color: #8a7768; }
+.fault { background: #faf5ee; border-radius: 8px; padding: 8px 10px; margin-top: 10px !important; }
+.private { background: #eef6f1; border: 1px solid #cfe5d7; border-radius: 8px; padding: 8px 10px; margin-top: 12px !important; color: #2f5d43; }
 .scroll { overflow-x: auto; } td { vertical-align: top; } .nw { white-space: nowrap; } .why { display: block; max-width: 280px; color: #8b5b1d; overflow-wrap: anywhere; }
 </style>
