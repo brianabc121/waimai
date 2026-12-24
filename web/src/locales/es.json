@@ -21190,5 +21190,13 @@
  "grpd.mt.manage":"Gestionar el evento",
  "grpd.mt.asks_go":"{n} piden entrar · responder",
  "grpd.pk.why.meetup":"En un grupo de evento no se envían cupones del grupo",
- "grpd.mt.kind":"Grupo del evento"
+ "grpd.mt.kind":"Grupo del evento",
+ "dl.video":"[Vídeo]",
+ "jb.r.video":"El vídeo no es apropiado",
+ "cv.e.DEAL_BLOCKED":"Ya no acepta mensajes aquí, así que el vídeo no se envió.",
+ "cv.e.DM_WAIT":"No se puede enviar nada más hasta que responda, así que el vídeo no se envió.",
+ "cv.gone":"Vídeo caducado",
+ "cv.b.title":"Te envió un vídeo ({len})",
+ "cv.b.why":"Aún no habéis hablado, así que está tapado",
+ "cv.b.show":"Toca para verlo"
 }

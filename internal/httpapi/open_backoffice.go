@@ -73,6 +73,8 @@ var keyNeverParts = []string{
 	// customers' and staff's chats: their words stay out of the API
 	"/chats", "/im/", "/support", "/rider-chats", "/messages", "/typing", "/chat-location", "/chat-order",
 	"/chat-unfurl", "/chat-cards", "/memories", "/assist-cases",
+	// the videos sent in a job application's conversation, as its words (docs/CHAT_VIDEO_DESIGN.md 第 25 节)
+	"/hire/applications/:id/videos",
 	// whether a number has a customer account: no list to check numbers against
 	"/phone-account",
 	// what spends the platform's AI tokens

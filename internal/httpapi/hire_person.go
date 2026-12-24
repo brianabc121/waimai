@@ -223,7 +223,7 @@ func (s *Server) hiringDealRead(c *gin.Context) {
 
 func (s *Server) hiringDealTyping(c *gin.Context) {
 	if p, t, ok := s.hiringThread(c); ok {
-		reply(c, gin.H{"ok": true}, s.App.DealTyping(c, p, t))
+		reply(c, gin.H{"ok": true}, s.App.DealTyping(typingCtx(c), p, t))
 	}
 }
 

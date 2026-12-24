@@ -67,6 +67,8 @@ export interface DealMessage {
   data: Record<string, any>; risk?: string[]; lang?: string; at: string; removed?: boolean; by?: string
   // the message it quotes, whether its sender took it back, the reactions, w being the side (docs/IM_UX_DESIGN.md §6.7–§6.9)
   reply?: DealQuote; recalled?: boolean; reacts?: { e: string; w: string; n?: boolean }[] // n: new to the message's writer (docs/READ_RECEIPT_DESIGN.md §9)
+  // a video sent before the reader ever wrote here: covered until tapped (docs/CHAT_VIDEO_DESIGN.md §11)
+  blur?: boolean
 }
 export interface DealQuote { id: number; sender: string; kind: string; text?: string; recalled?: boolean }
 export interface DealView {
@@ -74,6 +76,7 @@ export interface DealView {
   messages: DealMessage[]; other_read_id: number
   me?: 'customer' | 'other' // the reader's side
   presence?: Presence // the other side (docs/IM_UX_DESIGN.md §6.18)
+  video?: boolean // this server makes the chats' videos (docs/CHAT_VIDEO_DESIGN.md)
 }
 export interface MyApplication {
   id: number; status: string; job: JobCard; thread_id: number; unread: number; last_text: string; last_at: string
@@ -96,7 +99,7 @@ export const HIRE_LANGS = ['zh', 'yue', 'nan', 'hak', 'en', 'tl', 'th', 'vi', 'm
 // the perks the channel's filter offers (every country has them)
 export const FILTER_PERKS = ['meals', 'housing', 'transport', 'tips'] as const
 export const JOB_REPORT_REASONS = ['fee', 'place', 'pay', 'discrim', 'harass', 'scam', 'impersonate', 'filled', 'other'] as const
-export const DEAL_REPORT_REASONS = ['scam', 'harass', 'sexual', 'privacy', 'other'] as const
+export const DEAL_REPORT_REASONS = ['scam', 'harass', 'sexual', 'privacy', 'video', 'other'] as const
 
 // ---- anyone ----
 export interface JobAsk { lat?: number; lng?: number; cat?: string; ind?: string; poster?: string; q?: string; sort?: string; kind?: string; perks?: string[]; lang?: string; min_pay?: number; min_unit?: string; km?: number; offset?: number
@@ -562,7 +565,7 @@ extend({
   'jb.r.done': ['已收到举报，平台会尽快处理', 'Thank you. We will look at it soon'],
   'jb.r.fee': ['向我收费', 'Asked me for money'], 'jb.r.place': ['工作地点不符', 'Not at this store'], 'jb.r.pay': ['工资和写的不一样', 'Pay is not as written'],
   'jb.r.discrim': ['歧视', 'Discrimination'], 'jb.r.harass': ['骚扰', 'Harassment'], 'jb.r.scam': ['可能是传销或诈骗', 'Looks like a scam'],
-  'jb.r.filled': ['已招满还挂着', 'Already filled'], 'jb.r.other': ['其他', 'Other'], 'jb.r.sexual': ['色情低俗', 'Sexual content'], 'jb.r.privacy': ['泄露隐私', 'Privacy'],
+  'jb.r.filled': ['已招满还挂着', 'Already filled'], 'jb.r.other': ['其他', 'Other'], 'jb.r.sexual': ['色情低俗', 'Sexual content'], 'jb.r.privacy': ['泄露隐私', 'Privacy'], 'jb.r.video': ['视频内容不当', 'The video is not fit to send'],
   // errors
   'jb.e.contact': ['不能写联系方式（{found}），店家和你在应聘会话里沟通', 'No contacts ({found}): the store talks to you in the application'],
   'jb.e.words': ['有不允许的内容，请改一下', 'Something there is not allowed; please change it'],

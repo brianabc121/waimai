@@ -3,8 +3,9 @@
 // §7.5, §8.4), from either side: words, the interview card, the request for
 // a phone number, the platform's warnings. A link is never sent; a contact
 // goes with a warning to the other side. Each message of the other side can
-// be reported.
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+// be reported. Videos go as in the other chats (docs/CHAT_VIDEO_DESIGN.md
+// 第 2 批): one sent before the reader ever wrote comes covered.
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { has, intlTag, locale, t } from '../../i18n'
 import {
@@ -25,7 +26,11 @@ import { leftAfter } from '../../im/afterSend'
 import { draftOf, setDraft, touched } from '../../im/local'
 import { heard, pinger, typingAt, typingOf, typingText } from '../../im/typing'
 import '../im/im.css'
-import { reactsOf } from '../../chat'
+import { chatMediaUrl, reactsOf } from '../../chat'
+import { useChatVideos } from '../../video/useChatVideos'
+import ChatVideoBubble from '../../video/ChatVideoBubble.vue'
+import ChatVideoMsg from '../../video/ChatVideoMsg.vue'
+import ChatVideoPick from '../../video/ChatVideoPick.vue'
 import { RECALL_MS, quoteText } from '../../im/press'
 import { sideReacts, useMsgActions, useUnsent } from '../../im/actions'
 import MsgMenu from '../im/MsgMenu.vue'
@@ -49,6 +54,7 @@ const props = defineProps<{
   // a private chat of two group mates (dm.ts): locked, the box is closed for a
   // reason its page says; errorOf, its own words for what the server refuses
   locked?: boolean; errorOf?: (e: unknown) => string
+  title?: string // who a video goes to, for the pill on other pages
 }>()
 const emit = defineEmits<{ changed: []; interview: [reply: 'ok' | 'change' | 'meet', note: string]; phone: []; meet: [id: number, ok: boolean] }>()
 
@@ -64,7 +70,7 @@ const say = (s: string) => { note.value = s; window.setTimeout(() => { note.valu
 const hhmm = (iso: string) => new Date(iso).toLocaleTimeString(intlTag(), { hour: '2-digit', minute: '2-digit' })
 const dayOf = (iso: string) => new Date(iso).toLocaleDateString(intlTag(), { month: 'short', day: 'numeric' })
 // the days and the runs of one sender (docs/IM_UX_DESIGN.md §6.3)
-const lay = computed(() => layout(props.deal.messages, m => Date.parse(m.at), m => m.sender === 'system' || !['text', 'phone', 'photo'].includes(m.kind) ? '' : m.mine ? 'me' : 'them'))
+const lay = computed(() => layout(props.deal.messages, m => Date.parse(m.at), m => m.sender === 'system' || !['text', 'phone', 'photo', 'video'].includes(m.kind) ? '' : m.mine ? 'me' : 'them'))
 const tick = (m: { mine: boolean; id: number }) => m.mine ? (m.id <= props.deal.other_read_id ? 'read' : 'sent') : ''
 // the first new message when it opened (§6.4)
 const newId = ref(0)
@@ -162,7 +168,7 @@ onBeforeUnmount(() => { if (props.draftKey) { clearTimeout(draftTimer); setDraft
 // ---- a message's menu, quoting, reactions and recalling (docs/IM_UX_DESIGN.md §6.6–§6.9) ----
 // words and photos; the cards and the platform's lines have their own buttons
 const me = computed(() => props.deal.me ?? (props.side === 'store' ? 'other' : 'customer'))
-const plain = (m: DealMessage) => m.sender !== 'system' && !m.removed && !m.recalled && (m.kind === 'text' || m.kind === 'photo')
+const plain = (m: DealMessage) => m.sender !== 'system' && !m.removed && !m.recalled && (m.kind === 'text' || m.kind === 'photo' || m.kind === 'video')
 const actsOn = (m: DealMessage) => writable.value && plain(m)
 const recallable = (m: DealMessage) => plain(m) && m.mine && Date.now() - Date.parse(m.at) < RECALL_MS
 const copyOf = (m: DealMessage) => plain(m) && m.kind === 'text' ? m.body : ''
@@ -177,6 +183,21 @@ const acts = useMsgActions<DealMessage>({
   quoted() { void nextTick(() => input.value?.focus()) },
 })
 const { menu: msgMenu, quoting, toast, press } = acts
+
+// ---- videos (docs/CHAT_VIDEO_DESIGN.md 第 2 批) ----
+const videos = useChatVideos({
+  base: () => props.at.base,
+  title: () => props.title || t('dl.them'),
+  ping: () => props.typingKey ? () => typingAt(props.at.base)('video') : undefined,
+  reply: () => { const q = quoting.value; quoting.value = null; return q ? String(q.id) : '' },
+  blocked: () => !writable.value,
+  say,
+  on: () => !!props.deal.video,
+})
+const videoIn = videos.input
+// past the days a video is kept: its file is gone
+const gone = reactive(new Set<number>())
+const videoSrc = (m: DealMessage) => typeof m.data?.token === 'string' ? chatMediaUrl(m.data.token) : ''
 // the grey line on top of the menu: when one's own message was read, and at
 // a store who of them read the other side's (docs/READ_RECEIPT_DESIGN.md §5.2)
 const menuNote = ref('')
@@ -297,6 +318,11 @@ function key(e: KeyboardEvent) {
             <template v-if="m.removed">{{ t('dl.removed') }}</template>
             <template v-else-if="m.kind === 'phone'">📞 {{ t('dl.phone', { phone: m.data.phone }) }}</template>
             <button v-else-if="m.kind === 'photo'" type="button" class="pic" data-testid="deal-photo" @click="picAt = pics.findIndex(p => p.key === String(m.id))"><img :src="m.data.url" alt="" /></button>
+            <template v-else-if="m.kind === 'video'">
+              <ChatVideoMsg v-if="videoSrc(m) && !gone.has(m.id)" :src="videoSrc(m)" :poster="videoSrc(m) + '/poster'" :sec="m.data.sec" :size="m.data.size" :w="m.data.w" :h="m.data.h"
+                :blur="m.blur" testid="deal-video" @gone="gone.add(m.id)" />
+              <span v-else class="muted" data-testid="deal-video-gone">{{ t('cv.gone') }}</span>
+            </template>
             <template v-else><QuoteBlock v-if="m.reply" :name="quoteName(m.reply)" :text="quoteLine(m.reply)" :mine="m.mine" @go="m.reply && goQuote(m.reply)" />{{ m.body }}</template>
             <small v-if="m.by || (!m.mine && m.sender !== 'system' && !m.removed)" class="meta">
               <template v-if="m.by">{{ m.by }}</template>
@@ -315,6 +341,8 @@ function key(e: KeyboardEvent) {
         <MsgReacts v-if="m.reacts?.length" :reacts="reactsOf(m.reacts, me)" :mine="m.mine" @toggle="e => acts.react(m, e)" />
         </template>
       </template>
+      <!-- my videos on their way (docs/CHAT_VIDEO_DESIGN.md §6.3) -->
+      <div v-for="it in videos.going.value" :key="it.cid" class="row mine" data-testid="deal-video-going"><ChatVideoBubble :it="it" /></div>
     </div>
     <div v-if="scroll.floatDay.value" class="ix-day ix-float" aria-hidden="true">{{ scroll.floatDay.value }}</div>
     <JumpDown :show="!scroll.atBottom.value" :count="scroll.unseen.value" :reacts="newReacts" @down="scroll.toBottom(true)" @react="rx.go()" />
@@ -324,6 +352,12 @@ function key(e: KeyboardEvent) {
     <div v-if="error" class="banner bad small" data-testid="deal-error">{{ error }}</div>
     <QuoteBlock v-if="writable && quoting" bar :name="quoteName(quoteOf(quoting))" :text="quoteLine(quoteOf(quoting))" @close="quoting = null" />
     <form v-if="writable" class="dbox" @submit.prevent="send">
+      <template v-if="deal.video">
+        <button type="button" class="vtool" :title="t('cv.title')" :aria-label="t('cv.title')" data-testid="deal-video-pick" @click="videos.ask()">
+          <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="6" width="12.500" height="12" rx="2.500" /><path d="m15.500 10.500 5-3v9l-5-3z" /></svg>
+        </button>
+        <input ref="videoIn" type="file" accept="video/*,.mov,.mkv,.m4v" hidden data-testid="deal-video-file" @change="videos.picked" />
+      </template>
       <textarea ref="input" v-model="body" rows="1" maxlength="1000" :placeholder="t('dl.ph')" data-testid="deal-input" @keydown="key" @input="typed"></textarea>
       <button class="btn primary small" :disabled="busy || !body.trim()" data-testid="deal-send">{{ t('dl.send') }}</button>
       <slot name="tools" />
@@ -336,6 +370,7 @@ function key(e: KeyboardEvent) {
       @react="e => msgMenu && acts.react(msgMenu.m, e)" @reply="msgMenu && acts.quote(msgMenu.m)" @copy="msgMenu && acts.copy(msgMenu.m)" @recall="msgMenu && acts.recall(msgMenu.all)"
       @close="msgMenu = null" />
     <div v-if="toast" class="ix-toast" role="status" data-testid="deal-toast">{{ toast }}</div>
+    <ChatVideoPick v-if="videos.looking.value" :it="videos.looking.value" @close="videos.looking.value = null" />
   </div>
 </template>
 
@@ -362,6 +397,11 @@ function key(e: KeyboardEvent) {
 .dwrap .msgs { max-height: none; }
 .mine .meta, .mine .rep { color: rgba(255, 246, 227, .78); }
 .pic { display: block; border: 0; padding: 0; background: none; cursor: zoom-in; }
+/* a video: the still fills the bubble, a white frame round it (as in the store's chat) */
+.bub:has(.cvm) { position: relative; padding: 4px; background: #fff; border-color: #efe3d1; color: inherit; }
+.mine .bub:has(.cvm) .meta, .mine .bub:has(.cvm) .rep { color: var(--muted); }
+.vtool { flex: none; display: grid; place-items: center; width: 38px; height: 38px; border: 0; border-radius: 50%; background: none; color: #8a6a4f; cursor: pointer; }
+.vtool:hover { background: #f5ecdf; }
 .bub.gone { color: var(--muted); font-style: italic; }
 .meta { display: flex; gap: 4px; align-items: center; margin-top: 2px; color: var(--muted); font-size: 11px; }
 .rep { border: 0; background: none; color: var(--muted); font-size: 11px; cursor: pointer; padding: 0; margin-inline-start: 6px; text-decoration: underline; }

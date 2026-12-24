@@ -21190,5 +21190,13 @@
  "grpd.mt.manage":"Đến trang quản lý sự kiện",
  "grpd.mt.asks_go":"{n} người xin vào nhóm · xử lý",
  "grpd.pk.why.meetup":"Nhóm sự kiện không gửi phiếu giảm giá riêng của nhóm",
- "grpd.mt.kind":"Nhóm sự kiện"
+ "grpd.mt.kind":"Nhóm sự kiện",
+ "dl.video":"[Video]",
+ "jb.r.video":"Video không phù hợp",
+ "cv.e.DEAL_BLOCKED":"Người kia không nhận tin nhắn ở đây nữa nên video không gửi được.",
+ "cv.e.DM_WAIT":"Không gửi thêm được cho tới khi người kia trả lời nên video không gửi được.",
+ "cv.gone":"Video đã hết hạn",
+ "cv.b.title":"Người kia gửi một video ({len})",
+ "cv.b.why":"Hai bạn chưa trò chuyện nên video được che lại",
+ "cv.b.show":"Chạm để hiện"
 }

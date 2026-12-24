@@ -27,8 +27,9 @@ export interface Way {
   chat?: ChatPlace
 }
 // ChatPlace is where a chat's video goes: its message's id on the page that
-// sent it, whether "send" was pressed, and the message it went in
-export interface ChatPlace { kind: string; peer?: string; order?: number; order_no?: string; client_id: string; asked: boolean; message?: string }
+// sent it, whether "send" was pressed, and the message it went in (why: what
+// the conversation said no with, when it would not take it)
+export interface ChatPlace { kind: string; peer?: string; order?: number; order_no?: string; client_id: string; asked: boolean; message?: string; why?: string }
 // Info is the file picked, as this browser reads it. mp4: an MP4 or MOV;
 // can: this browser can draw its frames.
 export interface Info {

@@ -17,10 +17,12 @@ export interface VideoRules {
 // ChatVideoRules: each chat's switch and longest, how long they are kept,
 // minutes a day (the platform's support has no limit) and videos an hour
 export interface ChatVideoRules {
-  off: boolean; kinds: Record<string, { on: boolean; max_mins: number }>; keep_days: number
+  off: boolean; kinds: Record<string, { on: boolean; max_mins: number; blur: boolean }>; keep_days: number
   person_mins: number; new_mins: number; store_mins: number; rider_mins: number; hour_count: number
 }
-export const CHAT_VIDEO_KINDS = ['store', 'support', 'rider']
+export const CHAT_VIDEO_KINDS = ['store', 'support', 'rider', 'member', 'listing', 'application']
+// the conversations of two people: a stranger's video may come covered (docs/CHAT_VIDEO_DESIGN.md §11)
+export const CHAT_BLUR_KINDS = ['member', 'listing', 'application']
 export interface VideoRow {
   id: number; store: string; customer?: string; route: 'local' | 'copy' | 'raw'; state: string; error?: string; detail?: string; secs: number; source: Source; size: number
   rendered: boolean; verdict: string; reason?: string; client?: { x?: number; mbps?: number; around?: boolean } | null
@@ -103,6 +105,10 @@ extend({
   'cy.vc.off': ['所有聊天暂停收新视频', 'No chat takes new videos'], 'cy.vc.off_h': ['已经发出去的照常能看', 'Those already sent can still be watched'],
   'cy.vc.kinds': ['每种聊天', 'Each chat'], 'cy.vc.c.kind': ['聊天', 'Chat'], 'cy.vc.c.on': ['能发视频', 'Takes videos'], 'cy.vc.c.mins': ['最长（分钟）', 'Longest (minutes)'],
   'cy.vc.k.store': ['店铺聊天（顾客和店员）', 'Store chats (customers and staff)'], 'cy.vc.k.support': ['平台客服（顾客、商家和平台）', 'Platform support (customers, stores and the platform)'], 'cy.vc.k.rider': ['骑手会话（顾客和骑手）', 'Rider chats (customers and riders)'],
+  'cy.vc.k.member': ['群友私聊（顾客和顾客）', 'Private chats of group mates'], 'cy.vc.k.listing': ['二手闲置（买家和卖家）', 'Second-hand (buyers and sellers)'],
+  'cy.vc.k.application': ['求职招聘（求职的人和招人的）', 'Jobs (applicants and those who hire)'],
+  'cy.vc.c.blur': ['陌生人先模糊', 'Cover a stranger\'s'],
+  'cy.vc.blur_h': ['陌生人先模糊：对方还没回过你，你发的视频在对方那里先挡住，点了才显示。平台不看一对一聊天的内容，被举报的那条才看。', 'Cover a stranger\'s: until someone has written back, the videos sent to them come covered and show when tapped. The platform does not look into one-to-one chats, only at what is reported.'],
   'cy.vc.day': ['每天能发多少', 'How much a day'],
   'cy.vc.person_mins': ['每个顾客每天一共几分钟', 'Minutes a customer may send a day, in all'], 'cy.vc.new_mins': ['注册 7 天内的顾客每天几分钟', 'Minutes a day for customers of the last 7 days'],
   'cy.vc.store_mins': ['每家店每天一共几分钟（全店店员加起来）', 'Minutes a store may send a day (all its staff together)'], 'cy.vc.rider_mins': ['每个骑手每天一共几分钟', 'Minutes a rider may send a day, in all'],

@@ -37,8 +37,11 @@ onMounted(async () => {
   const kept = await cached<ListingDealView>('ldeal:' + id)
   if (kept && !v.value) v.value = kept
   await load(); ready.value = true
+  // the stream opens once the page is read: useLive asked before that and
+  // heard nothing (the page only read itself every 30 s)
+  live.reconnect()
 })
-useLive(() => ready.value ? '/customer/events' : null, load)
+const live = useLive(() => ready.value ? '/customer/events' : null, load)
 
 const writable = computed(() => !!v.value && v.value.open && !v.value.blocked && !v.value.blocked_me)
 const pin = computed(() => v.value?.listing)
@@ -128,7 +131,7 @@ const answerMeet = (msg: number, ok: boolean) => act(() => replyMeet(id, msg, ok
         <span class="side small muted">{{ v.side === 'seller' ? t('xz.you_seller') : '' }}</span>
       </div>
       <div class="card chat">
-        <DealChat :deal="v" side="customer" :at="at" :draft-key="`deal:${id}`" :typing-key="`deal:${id}`" @changed="load" @meet="answerMeet" />
+        <DealChat :deal="v" side="customer" :at="at" :draft-key="`deal:${id}`" :typing-key="`deal:${id}`" :title="v.other.name" @changed="load" @meet="answerMeet" />
         <div v-if="writable" class="tools">
           <label class="tool" data-testid="ldeal-photo"><input type="file" accept="image/*" hidden data-testid="ldeal-photo-input" :disabled="busy" @change="addPhoto" />🖼 <span>{{ t('xz.photo') }}</span></label>
           <button type="button" class="tool" :disabled="busy" data-testid="ldeal-meet" @click="openMeet">📅 <span>{{ t('xz.meet') }}</span></button>

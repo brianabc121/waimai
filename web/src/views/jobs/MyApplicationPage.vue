@@ -36,8 +36,11 @@ onMounted(async () => {
   const kept = await cached<MyApplicationView>('japp:' + id)
   if (kept && !app.value) app.value = kept
   await load(); ready.value = true
+  // the stream opens once the page is read: useLive asked before that and
+  // heard nothing (the page only read itself every 30 s)
+  live.reconnect()
 })
-useLive(() => ready.value ? '/customer/events' : null, load)
+const live = useLive(() => ready.value ? '/customer/events' : null, load)
 
 const STEPS = ['new', 'seen', 'talking', 'interview', 'hired']
 const step = computed(() => STEPS.indexOf(app.value?.status ?? ''))
@@ -79,7 +82,7 @@ const answer = (reply: 'ok' | 'change' | 'meet', note: string) => act(() => repl
       </div>
       <div v-if="app.deal" class="card">
         <DealChat :deal="app.deal" side="customer" :at="at" :draft-key="`job:${app.id}`" :typing-key="`job:${app.id}`" :unread="app.unread" :interview="app.interview" :status="app.status" :phone-sent="app.phone_sent"
-          :person="!!app.job.store.person" @changed="load" @interview="answer" @phone="givePhone" />
+          :person="!!app.job.store.person" :title="brandName(app.job.store.brand)" @changed="load" @interview="answer" @phone="givePhone" />
       </div>
       <p class="small muted pr">{{ promiseText(app.job.store) }}</p>
     </template>

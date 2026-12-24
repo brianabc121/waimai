@@ -9,7 +9,7 @@ import { communityError } from '../../../posts'
 import { bytesOf, bytesText, clock } from '../../../video/plan'
 import { fmtDateTime } from '../util'
 import VideoUse from './VideoUse.vue'
-import { CHAT_VIDEO_KINDS, saveVideoRules, videoRules, type VideoRow, type VideoRules, type VideoRulesPage } from './videos'
+import { CHAT_BLUR_KINDS, CHAT_VIDEO_KINDS, saveVideoRules, videoRules, type VideoRow, type VideoRules, type VideoRulesPage } from './videos'
 
 const page = ref<VideoRulesPage | null>(null)
 // two tabs: the posts' videos, and the chats' (docs/CHAT_VIDEO_DESIGN.md §13)
@@ -57,13 +57,15 @@ const tag = (v: VideoRow) => v.state === 'ready' ? ['pass', 'off'].includes(v.ve
         <label class="line"><input v-model="r.chat.off" type="checkbox" data-testid="vc-off" /> <span>{{ t('cy.vc.off') }} <small class="muted">{{ t('cy.vc.off_h') }}</small></span></label>
         <h3>{{ t('cy.vc.kinds') }}</h3>
         <table class="data kinds">
-          <thead><tr><th>{{ t('cy.vc.c.kind') }}</th><th>{{ t('cy.vc.c.on') }}</th><th>{{ t('cy.vc.c.mins') }}</th></tr></thead>
+          <thead><tr><th>{{ t('cy.vc.c.kind') }}</th><th>{{ t('cy.vc.c.on') }}</th><th>{{ t('cy.vc.c.mins') }}</th><th>{{ t('cy.vc.c.blur') }}</th></tr></thead>
           <tbody><tr v-for="k in CHAT_VIDEO_KINDS" :key="k" :data-kind="k" data-testid="vc-kind">
             <td>{{ t('cy.vc.k.' + k) }}</td>
             <td><input v-if="r.chat.kinds[k]" v-model="r.chat.kinds[k].on" type="checkbox" :data-testid="'vc-on-' + k" /></td>
             <td><input v-if="r.chat.kinds[k]" v-model.number="r.chat.kinds[k].max_mins" type="number" min="1" max="30" step="1" required :data-testid="'vc-mins-' + k" /></td>
+            <td><input v-if="r.chat.kinds[k] && CHAT_BLUR_KINDS.includes(k)" v-model="r.chat.kinds[k].blur" type="checkbox" :data-testid="'vc-blur-' + k" /><span v-else class="muted">—</span></td>
           </tr></tbody>
         </table>
+        <p class="small muted">{{ t('cy.vc.blur_h') }}</p>
         <h3>{{ t('cy.vc.day') }}</h3>
         <div class="grid">
           <label v-for="[k, lo, hi] in CHAT_NUMS" :key="k">{{ t('cy.vc.' + k) }}<input v-model.number="r.chat[k]" type="number" :min="lo" :max="hi" step="1" required :data-testid="'vc-' + k" />

@@ -21,11 +21,12 @@ import (
 // morning round-up, interviews soon, and what is kept no longer.
 
 var (
-	jobReasons  = []string{"fee", "place", "pay", "discrim", "harass", "scam", "impersonate", "filled", "other"}
-	dealReasons = []string{"scam", "harass", "sexual", "privacy", "other"}
+	jobReasons = []string{"fee", "place", "pay", "discrim", "harass", "scam", "impersonate", "filled", "other"}
+	// video: what a video shows is not fit (视频内容不当, docs/CHAT_VIDEO_DESIGN.md §11)
+	dealReasons = []string{"scam", "harass", "sexual", "privacy", "video", "other"}
 	// the rule of the community a reason of a job or a message is about
 	hireReasonRule = map[string]int{"fee": 3, "place": 3, "scam": 3, "pay": 3, "discrim": 1, "harass": 2, "sexual": 1, "privacy": 2, "filled": 5,
-		"banned": 1, "fake": 3, "untrue": 3, "sold": 5, "impersonate": 3}
+		"banned": 1, "fake": 3, "untrue": 3, "sold": 5, "impersonate": 3, "video": 1}
 )
 
 // loadJobTarget reads a job as the queue handles it.
@@ -224,6 +225,20 @@ func (a *App) hireModContent(ctx context.Context, kind string, id int64, out *Mo
 			_ = json.Unmarshal(data, &ph)
 			if ph.URL != "" {
 				out.Media = append(out.Media, PostMedia{URL: ph.URL, W: ph.W, H: ph.H})
+			}
+		}
+		if kind == "video" {
+			// opened for the platform as it was reported (videos_deal.go)
+			var vd struct {
+				Token string `json:"token"`
+				Sec   int    `json:"sec"`
+				W     int    `json:"w"`
+				H     int    `json:"h"`
+			}
+			_ = json.Unmarshal(data, &vd)
+			if vd.Token != "" {
+				u := "/api/v1/chat-media/" + vd.Token
+				out.Media = append(out.Media, PostMedia{T: "video", URL: u, Poster: u + "/poster", W: vd.W, H: vd.H, Secs: vd.Sec})
 			}
 		}
 		if listingID != 0 {

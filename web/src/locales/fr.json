@@ -21190,5 +21190,13 @@
  "grpd.mt.manage":"Gérer l'événement",
  "grpd.mt.asks_go":"{n} demandent à entrer · répondre",
  "grpd.pk.why.meetup":"Pas de coupons du groupe dans un groupe d'événement",
- "grpd.mt.kind":"Groupe de l'événement"
+ "grpd.mt.kind":"Groupe de l'événement",
+ "dl.video":"[Vidéo]",
+ "jb.r.video":"Vidéo inappropriée",
+ "cv.e.DEAL_BLOCKED":"Cette personne n'accepte plus de messages ici : la vidéo n'a pas été envoyée.",
+ "cv.e.DM_WAIT":"Rien d'autre ne peut être envoyé avant sa réponse : la vidéo n'a pas été envoyée.",
+ "cv.gone":"Vidéo expirée",
+ "cv.b.title":"Une vidéo de sa part ({len})",
+ "cv.b.why":"Vous n'avez pas encore échangé, elle est donc masquée",
+ "cv.b.show":"Toucher pour afficher"
 }

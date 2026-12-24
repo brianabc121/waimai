@@ -21191,5 +21191,13 @@
 "grpd.mt.manage":"去活動管理頁",
 "grpd.mt.asks_go":"{n} 人申請進群 · 去處理",
 "grpd.pk.why.meetup":"活動群裡不發群專享券和搶券",
-"grpd.mt.kind":"活動群"
+"grpd.mt.kind":"活動群",
+"dl.video":"[影片]",
+"jb.r.video":"影片內容不當",
+"cv.e.DEAL_BLOCKED":"對方不再接收這裡的訊息，影片沒發出去。",
+"cv.e.DM_WAIT":"對方回覆以前不能再發了，影片沒發出去。",
+"cv.gone":"影片已過期",
+"cv.b.title":"對方發來一段影片（{len}）",
+"cv.b.why":"你們還沒聊過，所以先擋住了",
+"cv.b.show":"點了才顯示"
 }

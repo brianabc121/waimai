@@ -36,7 +36,7 @@ const line = computed(() => {
   return ''
 })
 const more = computed(() => {
-  if (job.step === 'failed') return chatVideoError(job.error, job.details)
+  if (job.step === 'failed') return chatVideoError(job.error, job.way?.chat?.why ? { why: job.way.chat.why } : job.details)
   if (job.step === 'run' && !job.paused && !job.off && !job.hold) return toGo(job) < 30 ? t('vdo.togo1') : t('vdo.togo', { time: timeText(toGo(job)) })
   if (job.step === 'left' && job.at) return t('cv.kept', { at: new Date(new Date(job.at).getTime() + 86400000).toLocaleString(intlTag(), { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' }) })
   return ''

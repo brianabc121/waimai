@@ -171,7 +171,7 @@ func (a *App) RiderChatReact(ctx context.Context, v RiderChatViewer, orderID, ms
 
 // ---- second-hand and jobs ----
 
-// DealRecall takes back one of the side's words or photos within 15 minutes.
+// DealRecall takes back one of the side's words, photos or videos within 15 minutes.
 // A store's side is the store's: any of its people who hire can take back
 // what the store wrote, as in a store's chat.
 func (a *App) DealRecall(ctx context.Context, p DealParty, threadID, msgID int64) error {
@@ -196,7 +196,7 @@ func (a *App) DealRecall(ctx context.Context, p DealParty, threadID, msgID int64
 			return err
 		}
 		switch {
-		case sender != side || forSide != "" || (kind != "text" && kind != "photo"):
+		case sender != side || forSide != "" || (kind != "text" && kind != "photo" && kind != "video"):
 			return errNotYours
 		case recalled:
 			return nil

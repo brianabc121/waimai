@@ -234,6 +234,9 @@ type DealMessage struct {
 	Recalled bool `json:"recalled,omitempty"`
 	// Reacts: one reaction from each side, w being the side (§6.8).
 	Reacts []Reaction `json:"reacts,omitempty"`
+	// Blur: a video sent before the reader ever wrote here, covered until
+	// tapped (docs/CHAT_VIDEO_DESIGN.md §11)
+	Blur bool `json:"blur,omitempty"`
 }
 
 // dealMessages reads a side's messages, oldest first, up to 200 before an id.
@@ -281,7 +284,7 @@ func (a *App) dealMessages(ctx context.Context, q Querier, threadID int64, side 
 		return nil, err
 	}
 	slices.Reverse(list)
-	return list, nil
+	return list, a.coverStrangers(ctx, q, threadID, side, list)
 }
 
 // DealIn is a message a side writes.
@@ -380,8 +383,23 @@ func (a *App) SendDeal(ctx context.Context, p DealParty, threadID int64, in Deal
 // mayDeal says whether a side may write in a conversation now: open, not
 // blocked either way, not too fast.
 func (a *App) mayDeal(ctx context.Context, tx pgx.Tx, rules ChannelRules, p DealParty, t *dealThread) error {
+	struck, err := a.dealWritable(ctx, tx, p, t)
+	if err != nil {
+		return err
+	}
+	perMinute := rules.MsgsMinute
+	if struck {
+		perMinute = rules.MsgsMinuteLimited
+	}
+	return dealRate(ctx, tx, t, t.sideOf(p), perMinute)
+}
+
+// dealWritable is mayDeal but for the pace: open, blocked neither way, a
+// private chat's own checks. struck: a decision against the customer slows
+// them down.
+func (a *App) dealWritable(ctx context.Context, tx pgx.Tx, p DealParty, t *dealThread) (struck bool, err error) {
 	if !t.open() {
-		return errDealClosed
+		return false, errDealClosed
 	}
 	side := t.sideOf(p)
 	mine, theirs := t.CustBlocked, t.OtherBlocked
@@ -389,31 +407,28 @@ func (a *App) mayDeal(ctx context.Context, tx pgx.Tx, rules ChannelRules, p Deal
 		mine, theirs = theirs, mine
 	}
 	if theirs {
-		return errDealBlocked
+		return false, errDealBlocked
 	}
 	if mine {
-		return Err(http.StatusConflict, "DEAL_YOU_BLOCKED", "you blocked this conversation: unblock it to write")
+		return false, Err(http.StatusConflict, "DEAL_YOU_BLOCKED", "you blocked this conversation: unblock it to write")
 	}
-	perMinute := rules.MsgsMinute
-	if p.CustomerID != 0 {
-		w, err := a.writer(ctx, tx, p.CustomerID)
-		if err != nil {
-			return err
-		}
-		if t.Kind == "member" {
-			// group mates in private: in a group together, the few first
-			// messages, the community's mute (dm.go)
-			if err := a.mayDM(ctx, tx, t, p.CustomerID, w); err != nil {
-				return err
-			}
-		}
-		// a mute of the community does not reach a conversation about a job
-		// or a listing; a decision against the customer slows them down (§9)
-		if w.struckAt != nil && time.Since(*w.struckAt) < 30*24*time.Hour {
-			perMinute = rules.MsgsMinuteLimited
+	if p.CustomerID == 0 {
+		return false, nil
+	}
+	w, err := a.writer(ctx, tx, p.CustomerID)
+	if err != nil {
+		return false, err
+	}
+	if t.Kind == "member" {
+		// group mates in private: in a group together, the few first
+		// messages, the community's mute (dm.go)
+		if err := a.mayDM(ctx, tx, t, p.CustomerID, w); err != nil {
+			return false, err
 		}
 	}
-	return dealRate(ctx, tx, t, side, perMinute)
+	// a mute of the community does not reach a conversation about a job
+	// or a listing; a decision against the customer slows them down (§9)
+	return w.struckAt != nil && time.Since(*w.struckAt) < 30*24*time.Hour, nil
 }
 
 // sendDealIn writes a side's message in the caller's transaction: the
@@ -748,11 +763,14 @@ type DealView struct {
 	Me string `json:"me"`
 	// Presence: the other side (presence.go)
 	Presence *Presence `json:"presence,omitempty"`
+	// Video: this server makes videos for the chats (docs/CHAT_VIDEO_DESIGN.md)
+	Video bool `json:"video"`
 }
 
 func (a *App) dealView(ctx context.Context, p DealParty, t *dealThread, before int64) (*DealView, error) {
 	side := t.sideOf(p)
 	v := &DealView{ID: t.ID, Kind: t.Kind, Open: t.open(), ClosesAt: t.ClosesAt, Me: side}
+	_, v.Video = a.ChatMediaOn()
 	v.Blocked, v.BlockedMe = t.CustBlocked, t.OtherBlocked
 	if side == "other" {
 		v.Blocked, v.BlockedMe = t.OtherBlocked, t.CustBlocked
