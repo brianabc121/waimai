@@ -19,8 +19,15 @@ const runsPerTick = 20
 
 // RunGroupRunClock closes the runs whose deadline came and finishes those
 // whose orders were not all answered yet (one the store's accept refused
-// is left to the order desk: it is answered by hand there).
+// is left to the order desk: it is answered by hand there). A closed run
+// whose orders are all finished, handed over, left at the shelf or brought
+// back and closed, is done (送完, SJ29–SJ30).
 func (a *App) RunGroupRunClock(ctx context.Context) (int, error) {
+	if _, err := a.DB.Exec(ctx, `UPDATE group_runs r SET status='done', updated_at=now()
+		WHERE r.status = 'closed' AND NOT EXISTS (SELECT 1 FROM orders o WHERE o.group_run_id = r.id
+		  AND o.acceptance_status IN ('pending', 'accepted') AND o.completed_at IS NULL)`); err != nil {
+		return 0, err
+	}
 	rows, err := a.DB.Query(ctx, `SELECT r.id FROM group_runs r
 		WHERE (r.status = 'open' AND r.closes_at <= now())
 		   OR (r.status IN ('closed', 'failed', 'cancelled') AND r.ended_at > now() - interval '1 day' AND EXISTS (
@@ -99,6 +106,10 @@ func (a *App) closeRun(ctx context.Context, id int64) (int, error) {
 		if _, err := tx.Exec(ctx, `UPDATE orders SET accept_deadline = now() + make_interval(mins => b.accept_timeout_minutes)
 			FROM branches b WHERE b.id = orders.branch_id AND orders.id IN (SELECT x.id FROM orders x
 				WHERE x.group_run_id=$1 AND x.acceptance_status='pending' FOR UPDATE SKIP LOCKED)`, id); err != nil {
+			return err
+		}
+		// a grey line in the groups it was sent to (SJ23)
+		if err := a.runEndLine(ctx, tx, r, n); err != nil {
 			return err
 		}
 		return notifyRun(ctx, tx, r)

@@ -474,8 +474,10 @@ func (a *App) CreatePosts(ctx context.Context, branchID, userID int64, in PostIn
 			if br.Status != "active" {
 				return Err(http.StatusUnprocessableEntity, "BRAND_UNKNOWN", "the brand is switched off")
 			}
+			// a meetup's post is the brand's own beside these (docs/MEETUP_DESIGN.md HZ13)
 			var today int
-			if err := tx.QueryRow(ctx, `SELECT count(*) FROM posts WHERE brand_id=$1 AND created_at > now() - interval '1 day'`, br.ID).Scan(&today); err != nil {
+			if err := tx.QueryRow(ctx, `SELECT count(*) FROM posts WHERE brand_id=$1 AND created_at > now() - interval '1 day' AND meetup_id IS NULL`,
+				br.ID).Scan(&today); err != nil {
 				return err
 			}
 			if today >= rules.BrandPostsDay {
@@ -575,6 +577,9 @@ func (a *App) afterStorePost(ctx context.Context, tx pgx.Tx, rules CommunityRule
 // still waiting may have its time changed too.
 func (a *App) EditPost(ctx context.Context, branchID, postID int64, in PostIn) error {
 	if err := in.clean(); err != nil {
+		return err
+	}
+	if err := notMeetupPost(ctx, a.DB, postID); err != nil {
 		return err
 	}
 	chk, err := a.checkText(ctx, in.Body, true)
@@ -727,6 +732,9 @@ func videoForOut(ctx context.Context, tx pgx.Tx, was []byte, media []PostMedia) 
 // is gone no longer waits in the queue.
 func (a *App) DeletePost(ctx context.Context, branchID, postID int64) error {
 	return a.inTx(ctx, func(tx pgx.Tx) error {
+		if err := notMeetupPost(ctx, tx, postID); err != nil {
+			return err
+		}
 		var raw []byte
 		err := tx.QueryRow(ctx, `UPDATE posts SET status='deleted', gone_at=now(), pinned_at=NULL
 			WHERE id=$1 AND branch_id=$2 AND author='brand' AND status NOT IN ('deleted', 'removed') RETURNING media`, postID, branchID).Scan(&raw)
@@ -1845,8 +1853,10 @@ func (a *App) DeleteMyComment(ctx context.Context, customerID, id int64) error {
 
 // ---- the store's side of the comments ----
 
-// StoreComment answers under one of the store's posts, as the brand (§5.3).
-// What a store writes goes out straight away and is read afterwards, as its posts are.
+// StoreComment answers under one of the store's posts, as the brand (§5.3),
+// and under a meetup's post held at the store, as the brand it is at
+// (docs/MEETUP_DESIGN.md HZ49: "已为大家留好 8 人桌"). What a store writes
+// goes out straight away and is read afterwards, as its posts are.
 func (a *App) StoreComment(ctx context.Context, branchID, userID, postID int64, in CommentIn) (*SavedComment, error) {
 	in.Anyway = true
 	if err := in.clean(); err != nil {
@@ -1870,8 +1880,10 @@ func (a *App) StoreComment(ctx context.Context, branchID, userID, postID int64, 
 	err = a.inTx(ctx, func(tx pgx.Tx) error {
 		var brandID int64
 		var status string
-		err := tx.QueryRow(ctx, `SELECT brand_id, status FROM posts WHERE id=$1 AND branch_id=$2 AND author='brand' FOR UPDATE`, postID, branchID).
-			Scan(&brandID, &status)
+		err := tx.QueryRow(ctx, `SELECT CASE WHEN p.author = 'brand' THEN p.brand_id ELSE m.at_brand_id END, p.status
+			FROM posts p LEFT JOIN meetups m ON m.id = p.meetup_id
+			WHERE p.id=$1 AND ((p.branch_id=$2 AND p.author='brand') OR (m.at_branch_id=$2 AND m.at_brand_id IS NOT NULL))
+			FOR UPDATE OF p`, postID, branchID).Scan(&brandID, &status)
 		if isNoRows(err) || err == nil && status == "deleted" || err == nil && status == "removed" {
 			return errPostNotFound
 		}

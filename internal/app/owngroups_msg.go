@@ -25,7 +25,9 @@ import (
 // GroupSys is a grey line of an own group as its reader sees it.
 type GroupSys struct {
 	// Type: create (Who made the group), join (Who came, by By's link),
-	// owner (Who owns it now), name (By named it Text)
+	// owner (Who owns it now), name (By named it Text); in a 粉丝群, of a
+	// 商家拼单 sent to it: run_closed (Text: how many orders), run_failed,
+	// run_cancelled, run_arrived (Text: the place)
 	Type string `json:"type"`
 	By   string `json:"by,omitempty"`
 	Who  string `json:"who,omitempty"`

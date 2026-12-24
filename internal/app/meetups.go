@@ -43,6 +43,7 @@ const (
 	meetupNoteMax     = 200
 	meetupWordsMax    = 300
 	meetupGroupsMax   = 10
+	meetupItemsMax    = 6 // 本店推荐 (HZ46)
 	// HZ5: it starts an hour on at least and within 90 days; it lasts 30 minutes to 3 days
 	meetupLeadMin   = time.Hour
 	meetupAheadMax  = 90 * 24 * time.Hour
@@ -90,11 +91,19 @@ type MeetupRules struct {
 	NoShowMax  int `json:"noshow_max"`
 	NoShowDays int `json:"noshow_days"`
 	AskDays    int `json:"ask_days"`
+	// a store's (§9): StoreOpen meetups of one brand not over yet;
+	// StorePostsDay of their posts to the feed a day, the brand's own beside
+	// its one plaza post (HZ13); CouponsDay coupons one customer is given a
+	// day for checking in (HZ47, §11: against farming them)
+	StoreOpen     int `json:"store_open"`
+	StorePostsDay int `json:"store_posts_day"`
+	CouponsDay    int `json:"coupons_day"`
 }
 
 func defaultMeetupRules() MeetupRules {
 	return MeetupRules{MaxOpen: 3, PerDay: 2, NewbieDays: 7, NewbieOpen: 1, NewbiePeople: 10, MaxPeople: 200, StoreMaxPeople: 500,
 		AgeMin: 16, JoinsHour: 10, SameDay: 3, RemovedMax: 2, BlockDays: 30, NoShowMax: 3, NoShowDays: 90, AskDays: 30,
+		StoreOpen: 20, StorePostsDay: 2, CouponsDay: 3,
 		// what may not be held (HZ55): money, gambling, selling people's time
 		BlockWords: []string{"投资理财", "理财课", "虚拟币", "加密货币", "比特币", "币圈", "炒币", "传销", "招商加盟", "代理加盟", "贷款", "网贷",
 			"赌博", "博彩", "带彩", "百家乐", "陪玩", "陪聊", "约会", "一对一", "色情", "援交", "包养"},
@@ -110,7 +119,8 @@ func (r MeetupRules) check() error {
 	case !in(r.MaxOpen, 1, 50), !in(r.PerDay, 1, 50), !in(r.NewbieDays, 0, 90), !in(r.NewbieOpen, 0, 50), !in(r.NewbiePeople, 3, 500),
 		!in(r.MaxPeople, 3, 500), !in(r.StoreMaxPeople, 3, 500), !in(r.AgeMin, 13, 21), !in(r.JoinsHour, 1, 200),
 		!in(r.SameDay, 2, 50), !in(r.RemovedMax, 1, 20), !in(r.BlockDays, 1, 365), len(r.BlockWords) > 500, len(r.HeldWords) > 500,
-		!in(r.NoShowMax, 1, 20), !in(r.NoShowDays, 7, 365), !in(r.AskDays, 1, 365):
+		!in(r.NoShowMax, 1, 20), !in(r.NoShowDays, 7, 365), !in(r.AskDays, 1, 365),
+		!in(r.StoreOpen, 1, 200), !in(r.StorePostsDay, 0, 20), !in(r.CouponsDay, 1, 50):
 		return ErrValidation("a number of the meetups' rules is out of range")
 	}
 	for _, w := range slices.Concat(r.BlockWords, r.HeldWords) {
@@ -323,8 +333,23 @@ type MeetupIn struct {
 	// series: the week of a series the clock makes (meetup_again.go)
 	series *meetupWeek
 	// Anyway: send it though the community's words say it may upset, or a
-	// question looks like it asks for a number (HZ10)
+	// question looks like it asks for a number (HZ10), or its title reads
+	// as an offer (HZ45)
 	Anyway bool `json:"anyway"`
+	// a store's (§9, meetup_store.go): BrandID the brand that holds it;
+	// ClassID the session of a class whose seats are its sign-ups (fee
+	// class, HZ50); CouponBatch a coupon of the store's given at check-in
+	// (HZ47); Items goods shown on its page (HZ46); FanGroup "进店铺粉丝群"
+	// once one signed up (HZ43)
+	BrandID     int64   `json:"brand_id"`
+	ClassID     int64   `json:"class_id"`
+	CouponBatch int64   `json:"coupon_batch"`
+	Items       []int64 `json:"items"`
+	FanGroup    bool    `json:"fan_group"`
+	// GoCode: a group order's or a store's run's link, /go/<code> (HZ53)
+	GoCode string `json:"go_code"`
+	// byStore: a store's, which may be a 商家活动 and a class
+	byStore bool
 }
 
 func (in *MeetupIn) clean() error {
@@ -337,7 +362,7 @@ func (in *MeetupIn) clean() error {
 		return ErrValidation(fmt.Sprintf("a title is %d to %d characters", meetupTitleMin, meetupTitleMax))
 	case n(in.Intro) > meetupIntroMax:
 		return ErrValidation(fmt.Sprintf("the words about it are at most %d characters", meetupIntroMax))
-	case !slices.Contains(meetupCategories, in.Category) || in.Category == "store":
+	case !slices.Contains(meetupCategories, in.Category) || in.Category == "store" && !in.byStore:
 		return ErrValidation("pick what kind of meetup it is")
 	case len(in.Photos) > meetupPhotosMax:
 		return ErrValidation(fmt.Sprintf("at most %d pictures", meetupPhotosMax))
@@ -418,8 +443,27 @@ func (in *MeetupIn) clean() error {
 		if in.FeeText == "" {
 			return ErrValidation("say about how much")
 		}
+	case "class":
+		// a store's class (HZ50): the price is the class's, read where shown
+		if !in.byStore || in.ClassID <= 0 {
+			return ErrValidation("a class's seats are a store's: pick its session")
+		}
+		in.FeeText = ""
 	default:
 		return ErrValidation("free, AA or paid there")
+	}
+	if in.FeeKind != "class" {
+		in.ClassID = 0
+	}
+	if !in.byStore {
+		in.BrandID, in.ClassID, in.CouponBatch, in.Items, in.FanGroup = 0, 0, 0, nil, false
+	}
+	slices.Sort(in.Items)
+	if in.Items = slices.Compact(in.Items); len(in.Items) > meetupItemsMax {
+		return ErrValidation(fmt.Sprintf("%d goods at most", meetupItemsMax))
+	}
+	if in.GoCode = strings.ToLower(strings.TrimSpace(in.GoCode)); !goCodeRe.MatchString(in.GoCode) {
+		return ErrValidation("a group order's link is its code")
 	}
 	switch in.Audience {
 	case "", "public":
@@ -646,6 +690,8 @@ type SavedMeetup struct {
 	Code   string `json:"code"`
 	Status string `json:"status"`
 	PostID int64  `json:"post_id"`
+	// Feed: where a store's post went (HZ13): in, held, out
+	Feed string `json:"feed,omitempty"`
 }
 
 func newMeetupCode(ctx context.Context, q Querier) (string, error) {
@@ -687,7 +733,12 @@ func (a *App) meetupChecks(ctx context.Context, mr MeetupRules, in *MeetupIn) (c
 	if asksContact(in.Questions) && !in.Anyway {
 		return nil, "", errMeetupAsk
 	}
-	if chk, err = a.checkText(ctx, text, false); err != nil {
+	// an offer is no meetup: it goes in the store's offers (HZ45)
+	if in.byStore && !in.Anyway && promoRe.MatchString(in.Title+"\n"+in.Intro) {
+		return nil, "", errMeetupPromo
+	}
+	// a store may give its own number, as on its posts
+	if chk, err = a.checkText(ctx, text, in.byStore); err != nil {
 		return nil, "", err
 	}
 	switch {
@@ -825,6 +876,9 @@ func (a *App) CreateMeetup(ctx context.Context, customerID int64, in MeetupIn, i
 				return err
 			}
 		}
+		if err := goCodeOK(ctx, tx, asCustomer(customerID), in.GoCode); err != nil {
+			return err
+		}
 		media, _, err := readPhotos(ctx, tx, customerID, in.Photos)
 		if err != nil {
 			return err
@@ -841,13 +895,13 @@ func (a *App) CreateMeetup(ctx context.Context, customerID int64, in MeetupIn, i
 		tz := TimezoneOf(place.country, place.at[0], place.at[1])
 		if err := tx.QueryRow(ctx, `INSERT INTO meetups (code, host_kind, customer_id, title, intro, lang, category, photos, starts_at, ends_at, tz,
 				place_kind, place_name, place_line, lat, lng, area, plaza_id, country_code, at_branch_id, at_brand_id,
-				min_people, max_people, plus_max, closes_at, approve, questions, fee_kind, fee_text, audience, list_shown, checkin)
+				min_people, max_people, plus_max, closes_at, approve, questions, fee_kind, fee_text, audience, list_shown, checkin, go_code)
 			VALUES ($1,'customer',$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,left($16, 80),nullif($17,0),$18,nullif($19,0),nullif($20,0),
-				$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31) RETURNING id`,
+				$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31,$32) RETURNING id`,
 			code, customerID, in.Title, in.Intro, in.Lang, in.Category, photos, in.StartsAt, ends, tz,
 			in.PlaceKind, place.name, in.PlaceLine, place.at[0], place.at[1], place.area, place.plazaID, place.country, place.branchID, place.brandID,
 			in.MinPeople, in.MaxPeople, in.PlusMax, closes, in.Approve, questions, in.FeeKind, in.FeeText, in.Audience, listShown,
-			in.Checkin == nil || *in.Checkin).Scan(&out.ID); err != nil {
+			in.Checkin == nil || *in.Checkin, in.GoCode).Scan(&out.ID); err != nil {
 			return err
 		}
 		out.Code = code
@@ -958,6 +1012,14 @@ type meetupRow struct {
 	AgainOf  int64
 	SeriesID int64
 	SeriesNo int
+	// a store's (§9): the class's session (HZ50), the coupon of check-in
+	// (HZ47), the goods shown (HZ46), "进店铺粉丝群" (HZ43); a group
+	// order's link (HZ53)
+	ClassID     int64
+	CouponBatch int64
+	Items       []int64
+	FanGroup    bool
+	GoCode      string
 }
 
 const meetupCols = `m.id, m.code, m.host_kind, coalesce(m.customer_id, 0), coalesce(m.brand_id, 0), coalesce(m.branch_id, 0),
@@ -966,7 +1028,8 @@ const meetupCols = `m.id, m.code, m.host_kind, coalesce(m.customer_id, 0), coale
 	m.min_people, m.max_people, m.plus_max, m.closes_at, m.approve, m.questions, m.fee_kind, m.fee_text, m.audience, m.list_shown,
 	m.status, m.end_why, m.end_note, m.ended_at, m.late_cancel, coalesce(m.post_id, 0), m.going, m.interested, m.moves, m.extended,
 	m.told, m.created_at, m.checkin, coalesce(p.status, 'deleted'), coalesce(p.plaza = 'out', false),
-	m.group_on, coalesce(m.again_of, 0), coalesce(m.series_id, 0), coalesce(m.series_no, 0)`
+	m.group_on, coalesce(m.again_of, 0), coalesce(m.series_id, 0), coalesce(m.series_no, 0),
+	coalesce(m.class_id, 0), coalesce(m.coupon_batch_id, 0), m.items, m.fan_group, m.go_code`
 
 const meetupFrom = ` FROM meetups m LEFT JOIN posts p ON p.id = m.post_id`
 
@@ -978,7 +1041,7 @@ func scanMeetup(r pgx.CollectableRow) (*meetupRow, error) {
 		&m.AtBranchID, &m.AtBrandID, &m.MinPeople, &m.MaxPeople, &m.PlusMax, &m.ClosesAt, &m.Approve, &questions, &m.FeeKind, &m.FeeText,
 		&m.Audience, &m.ListShown, &m.Status, &m.EndWhy, &m.EndNote, &m.EndedAt, &m.LateCancel, &m.PostID, &m.Going, &m.Interested,
 		&m.Moves, &m.Extended, &m.Told, &m.CreatedAt, &m.Checkin, &m.PostStatus, &m.PostOut,
-		&m.GroupOn, &m.AgainOf, &m.SeriesID, &m.SeriesNo); err != nil {
+		&m.GroupOn, &m.AgainOf, &m.SeriesID, &m.SeriesNo, &m.ClassID, &m.CouponBatch, &m.Items, &m.FanGroup, &m.GoCode); err != nil {
 		return nil, err
 	}
 	_ = json.Unmarshal(photos, &m.Photos)
@@ -1032,13 +1095,34 @@ func (m *meetupRow) signedUp(ctx context.Context, q Querier) (bool, error) {
 	return any, err
 }
 
-// hostMeetup loads a meetup of the customer's own, locked, still to come.
-func hostMeetup(ctx context.Context, tx pgx.Tx, customerID, id int64) (*meetupRow, error) {
+// meetupHost is who acts as a meetup's host: a customer, or a store for
+// its brands (its staff who may write its posts, HZ44).
+type meetupHost struct {
+	customerID int64
+	branchID   int64
+	userID     int64
+}
+
+func asCustomer(id int64) meetupHost { return meetupHost{customerID: id} }
+func asStore(branchID, userID int64) meetupHost {
+	return meetupHost{branchID: branchID, userID: userID}
+}
+
+// hosts: the meetup is theirs.
+func (h meetupHost) hosts(m *meetupRow) bool {
+	if h.branchID != 0 {
+		return m.HostKind == "brand" && m.BranchID == h.branchID
+	}
+	return h.customerID != 0 && m.HostKind == "customer" && m.CustomerID == h.customerID
+}
+
+// hostMeetup loads a meetup of the host's own, locked, still to come.
+func hostMeetup(ctx context.Context, tx pgx.Tx, h meetupHost, id int64) (*meetupRow, error) {
 	m, err := loadMeetup(ctx, tx, id, true)
 	if err != nil {
 		return nil, err
 	}
-	if m.HostKind != "customer" || m.CustomerID != customerID {
+	if !h.hosts(m) {
 		return nil, errMeetupNotHost
 	}
 	if !m.live() || m.PostStatus == "removed" || m.PostStatus == "deleted" {
@@ -1053,6 +1137,23 @@ var audienceWidth = map[string]int{"groups": 0, "link": 1, "public": 2}
 // nobody signed up; after, what does not take back what was promised, and
 // the time or the place twice at most, each move told to everyone in it (HZ20).
 func (a *App) EditMeetup(ctx context.Context, customerID, id int64, in MeetupIn) error {
+	return a.editMeetup(ctx, asCustomer(customerID), id, in)
+}
+
+func (a *App) editMeetup(ctx context.Context, h meetupHost, id int64, in MeetupIn) error {
+	// a store's: as one of its brands, a class's held as its session (HZ50)
+	if h.branchID != 0 {
+		m, err := loadMeetup(ctx, a.DB, id, false)
+		if err != nil {
+			return err
+		}
+		if !h.hosts(m) {
+			return errMeetupNotHost
+		}
+		if err := a.storeMeetupIn(ctx, a.DB, h.branchID, m, &in); err != nil {
+			return err
+		}
+	}
 	if err := in.clean(); err != nil {
 		return err
 	}
@@ -1074,9 +1175,12 @@ func (a *App) EditMeetup(ctx context.Context, customerID, id int64, in MeetupIn)
 	var moved bool
 	var grew int
 	err = a.inTx(ctx, func(tx pgx.Tx) error {
-		m, err := hostMeetup(ctx, tx, customerID, id)
+		m, err := hostMeetup(ctx, tx, h, id)
 		if err != nil {
 			return err
+		}
+		if in.ClassID != m.ClassID {
+			return Err(http.StatusConflict, "MEETUP_FIXED", "a class's meetup stays its session's")
 		}
 		if !m.StartsAt.After(time.Now()) {
 			return errMeetupStarted
@@ -1091,12 +1195,20 @@ func (a *App) EditMeetup(ctx context.Context, customerID, id int64, in MeetupIn)
 		}
 		ends := in.StartsAt.Add(time.Duration(in.Minutes) * time.Minute)
 		closes := in.StartsAt.Add(-time.Duration(in.CloseMinutes) * time.Minute)
-		quota, _, _, err := a.meetupQuota(ctx, tx, customerID, place.country)
-		if err != nil {
-			return err
+		most := mr.StoreMaxPeople
+		if h.branchID != 0 {
+			if err := storeMeetupPlace(h.branchID, &in, place); err != nil {
+				return err
+			}
+		} else {
+			quota, _, _, err := a.meetupQuota(ctx, tx, h.customerID, place.country)
+			if err != nil {
+				return err
+			}
+			most = quota.MaxPeople
 		}
-		if in.MaxPeople > quota.MaxPeople {
-			return ErrValidation(fmt.Sprintf("%d people at most", quota.MaxPeople))
+		if in.MaxPeople > most {
+			return ErrValidation(fmt.Sprintf("%d people at most", most))
 		}
 		timeMoved := !in.StartsAt.Equal(m.StartsAt) || !ends.Equal(m.EndsAt)
 		// a start seen already is kept: search engines are told it was
@@ -1139,7 +1251,7 @@ func (a *App) EditMeetup(ctx context.Context, customerID, id int64, in MeetupIn)
 			return ErrValidation("its deadline would be gone already")
 		}
 		if in.Audience == "groups" {
-			if err := meetupGroupsOK(ctx, tx, customerID, in.Groups); err != nil {
+			if err := a.hostGroupsOK(ctx, tx, h, m.BrandID, in.Groups); err != nil {
 				return err
 			}
 			if _, err := tx.Exec(ctx, `DELETE FROM meetup_groups WHERE meetup_id=$1`, id); err != nil {
@@ -1153,7 +1265,10 @@ func (a *App) EditMeetup(ctx context.Context, customerID, id int64, in MeetupIn)
 		} else if _, err := tx.Exec(ctx, `DELETE FROM meetup_groups WHERE meetup_id=$1`, id); err != nil {
 			return err
 		}
-		media, _, err := readPhotos(ctx, tx, customerID, in.Photos)
+		if err := a.meetupExtrasOK(ctx, tx, h, m.BrandID, &in); err != nil {
+			return err
+		}
+		media, err := a.hostPhotos(ctx, tx, h, in.Photos)
 		if err != nil {
 			return err
 		}
@@ -1168,12 +1283,12 @@ func (a *App) EditMeetup(ctx context.Context, customerID, id int64, in MeetupIn)
 				told = CASE WHEN $31 THEN array_remove(array_remove(told, 'eve'), 'soon') ELSE told END,
 				checkin = coalesce($32, checkin),
 				was_starts = CASE WHEN $33 THEN (was_starts || $34::timestamptz)[greatest(1, cardinality(was_starts) - 3):] ELSE was_starts END,
-				updated_at=now()
+				go_code=$35, coupon_batch_id=nullif($36, 0), items=coalesce($37::bigint[], '{}'), fan_group=$38, updated_at=now()
 			WHERE id=$1`, id, in.Title, in.Intro, in.Lang, in.Category, photos, in.StartsAt, ends, tz,
 			in.PlaceKind, place.name, in.PlaceLine, place.at[0], place.at[1], place.area, place.plazaID, place.country,
 			place.branchID, place.brandID, in.MinPeople, in.MaxPeople, in.PlusMax, closes,
 			in.Approve, questions, in.FeeKind, in.FeeText, in.Audience, listShown, moves, timeMoved, in.Checkin,
-			startMoved, m.StartsAt); err != nil {
+			startMoved, m.StartsAt, in.GoCode, in.CouponBatch, in.Items, in.FanGroup); err != nil {
 			return err
 		}
 		// its post follows: the place, the feed (once there it stays), its words held when they need a look
@@ -1181,16 +1296,32 @@ func (a *App) EditMeetup(ctx context.Context, customerID, id int64, in MeetupIn)
 		if in.PlaceKind == "private" {
 			pt[0], pt[1] = a.blurPoint(fmt.Sprintf("meetup:%d", id), pt[0], pt[1])
 		}
+		// a customer's goes to the feed with the post; a store's as its brand's own (HZ13)
+		feedNow := in.ToFeed && in.Audience == "public"
 		if _, err := tx.Exec(ctx, `UPDATE posts SET body=$2, lang=$3, lat=$4, lng=$5, area=left($6, 80), plaza_id=nullif($7,0), edited_at=now(),
 				plaza = CASE WHEN $8 AND plaza = '' THEN 'in' ELSE plaza END
-			WHERE id=$1`, m.PostID, in.Words, in.Lang, pt[0], pt[1], place.area, place.plazaID, in.ToFeed && in.Audience == "public"); err != nil {
+			WHERE id=$1`, m.PostID, in.Words, in.Lang, pt[0], pt[1], place.area, place.plazaID, feedNow && h.branchID == 0); err != nil {
 			return err
+		}
+		if h.branchID != 0 {
+			if feedNow && m.PostID != 0 {
+				if _, err := a.meetupToPlaza(ctx, tx, rules, mr, m.PostID, h.branchID, m.BrandID, place.plazaID); err != nil {
+					return err
+				}
+			}
+			// a store's words go out and are read after, as its posts are
+			if chk.Held || chk.Rude {
+				if _, err := openCase(ctx, tx, caseIn{Kind: "post", ID: m.PostID, BranchID: h.branchID, Source: "words", Priority: 2, Words: chk.Hits}); err != nil {
+					return err
+				}
+			}
+			held = ""
 		}
 		if held != "" && m.PostStatus == "published" {
 			if _, err := tx.Exec(ctx, `UPDATE posts SET status='pending', held=true WHERE id=$1`, m.PostID); err != nil {
 				return err
 			}
-			if _, err := openCase(ctx, tx, caseIn{Kind: "post", ID: m.PostID, CustomerID: customerID, Source: held, Priority: 2, Words: chk.Hits}); err != nil {
+			if _, err := openCase(ctx, tx, caseIn{Kind: "post", ID: m.PostID, CustomerID: h.customerID, Source: held, Priority: 2, Words: chk.Hits}); err != nil {
 				return err
 			}
 		}
@@ -1203,7 +1334,7 @@ func (a *App) EditMeetup(ctx context.Context, customerID, id int64, in MeetupIn)
 				return err
 			}
 		}
-		if in.Group != nil && *in.Group != m.GroupOn {
+		if in.Group != nil && *in.Group != m.GroupOn && h.branchID == 0 {
 			if *in.Group {
 				err = a.openMeetupGroup(ctx, tx, m)
 			} else {
@@ -1225,14 +1356,23 @@ func (a *App) EditMeetup(ctx context.Context, customerID, id int64, in MeetupIn)
 // CancelMeetup is its host calling it off (HZ22): with a reason everyone in
 // it reads; within a day of its start it is a late one on the host's record.
 func (a *App) CancelMeetup(ctx context.Context, customerID, id int64, note string) error {
+	return a.cancelMeetup(ctx, asCustomer(customerID), id, note)
+}
+
+func (a *App) cancelMeetup(ctx context.Context, h meetupHost, id int64, note string) error {
 	note = strings.TrimSpace(note)
 	if note == "" || utf8.RuneCountInString(note) > meetupNoteMax {
 		return ErrValidation(fmt.Sprintf("say why, in %d characters at most", meetupNoteMax))
 	}
 	return a.inTx(ctx, func(tx pgx.Tx) error {
-		m, err := hostMeetup(ctx, tx, customerID, id)
+		m, err := hostMeetup(ctx, tx, h, id)
 		if err != nil {
 			return err
+		}
+		// a class's: the session is called off on the timetable, its seats
+		// with it, as any class's (HZ52)
+		if m.ClassID != 0 {
+			return errMeetupClassOff
 		}
 		late := time.Until(m.StartsAt) < meetupLateHours*time.Hour
 		if _, err := tx.Exec(ctx, `UPDATE meetups SET status='cancelled', end_why='host', end_note=$2, ended_at=now(), late_cancel=$3, updated_at=now()
@@ -1246,15 +1386,20 @@ func (a *App) CancelMeetup(ctx context.Context, customerID, id int64, note strin
 
 // GoAnyway is "就这些人，去！" (HZ21): those signed up are enough, it is on now.
 func (a *App) GoAnyway(ctx context.Context, customerID, id int64) error {
+	return a.goAnyway(ctx, asCustomer(customerID), id)
+}
+
+func (a *App) goAnyway(ctx context.Context, h meetupHost, id int64) error {
 	return a.inTx(ctx, func(tx pgx.Tx) error {
-		m, err := hostMeetup(ctx, tx, customerID, id)
+		m, err := hostMeetup(ctx, tx, h, id)
 		if err != nil {
 			return err
 		}
 		if m.Status != "open" {
 			return Err(http.StatusConflict, "MEETUP_ON", "it is on already")
 		}
-		if m.Going < 3 {
+		// three at least, the host one of them: a store's staff is (HZ56)
+		if need := map[string]int{"customer": 3, "brand": 2}[m.HostKind]; m.Going < need {
 			return Err(http.StatusConflict, "MEETUP_TOO_FEW", "a meetup is for 3 people at least")
 		}
 		if _, err := tx.Exec(ctx, `UPDATE meetups SET status='on', min_people = least(coalesce(min_people, going), going), updated_at=now()
@@ -1267,12 +1412,18 @@ func (a *App) GoAnyway(ctx context.Context, customerID, id int64) error {
 
 // ExtendMeetup puts the deadline off, once, to half an hour before the start at the latest (HZ21).
 func (a *App) ExtendMeetup(ctx context.Context, customerID, id int64, closesAt time.Time) error {
+	return a.extendMeetup(ctx, asCustomer(customerID), id, closesAt)
+}
+
+func (a *App) extendMeetup(ctx context.Context, h meetupHost, id int64, closesAt time.Time) error {
 	return a.inTx(ctx, func(tx pgx.Tx) error {
-		m, err := hostMeetup(ctx, tx, customerID, id)
+		m, err := hostMeetup(ctx, tx, h, id)
 		if err != nil {
 			return err
 		}
 		switch {
+		case m.ClassID != 0:
+			return Err(http.StatusConflict, "MEETUP_CLASS", "a class's seats are taken until it starts")
 		case m.Extended:
 			return Err(http.StatusConflict, "MEETUP_EXTENDED", "its deadline was put off once already")
 		case !closesAt.After(m.ClosesAt), closesAt.After(m.StartsAt.Add(-meetupCloseMin * time.Minute)):
@@ -1287,9 +1438,13 @@ func (a *App) ExtendMeetup(ctx context.Context, customerID, id int64, closesAt t
 // NewMeetupLink gives a meetup only for whoever has its link a new one:
 // the old one stops at once (HZ32).
 func (a *App) NewMeetupLink(ctx context.Context, customerID, id int64) (string, error) {
+	return a.newMeetupLink(ctx, asCustomer(customerID), id)
+}
+
+func (a *App) newMeetupLink(ctx context.Context, h meetupHost, id int64) (string, error) {
 	var code string
 	err := a.inTx(ctx, func(tx pgx.Tx) error {
-		m, err := hostMeetup(ctx, tx, customerID, id)
+		m, err := hostMeetup(ctx, tx, h, id)
 		if err != nil {
 			return err
 		}

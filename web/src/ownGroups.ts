@@ -36,8 +36,13 @@ export interface OwnInfo {
 // not stay goes at until); until, once the meetup is over; may_keep, for its host until then
 export interface OwnMeetupInfo { id: number; code: string; title: string; state: 'live' | 'keep'; until?: string; stay?: boolean; may_keep?: boolean }
 // a grey line: create (who made the group), join (who came, by by's link), owner (who owns it now), name (by named it text)
-// and of a meetup's group: meetup_keep (by keeps it), meetup_soon (it closes tomorrow), meetup_keep_soon (who does not stay goes tomorrow), meetup_kept
-export interface GroupSys { type: 'create' | 'join' | 'owner' | 'name' | 'meetup_keep' | 'meetup_soon' | 'meetup_keep_soon' | 'meetup_kept'; by?: string; who?: string; text?: string }
+// and of a meetup's group: meetup_keep (by keeps it), meetup_soon (it closes tomorrow), meetup_keep_soon (who does not stay goes tomorrow), meetup_kept;
+// run_*: of a 商家拼单 sent to a 粉丝群 (docs/MERCHANT_GROUP_ORDER_DESIGN.md SJ23, SJ29)
+export interface GroupSys {
+  type: 'create' | 'join' | 'owner' | 'name' | 'meetup_keep' | 'meetup_soon' | 'meetup_keep_soon' | 'meetup_kept'
+    | 'run_closed' | 'run_failed' | 'run_cancelled' | 'run_arrived'
+  by?: string; who?: string; text?: string
+}
 // what the "new group" page knows before anything is typed; why: gate, muted, off, closed, limit, blocked (until blocked_until, for good without)
 export interface OwnQuota { why?: string; gate?: string[]; owned: number; max: number; newbie: boolean; max_members: number; need_notes: boolean; blocked_until?: string }
 export interface OwnLink { code: string; expires_at?: string; max_uses: number; uses: number }
@@ -159,6 +164,11 @@ export function sysLine(s?: GroupSys): string {
     case 'meetup_soon': return t('ug.sys_mt_soon')
     case 'meetup_keep_soon': return t('ug.sys_mt_keep_soon')
     case 'meetup_kept': return t('ug.sys_mt_kept')
+    // a 商家拼单 sent to the group (docs/MERCHANT_GROUP_ORDER_DESIGN.md SJ23, SJ29)
+    case 'run_closed': return t('ug.sys_run_closed', { n: Number(s.text) || 0 })
+    case 'run_failed': return t('ug.sys_run_failed')
+    case 'run_cancelled': return t('ug.sys_run_cancelled')
+    case 'run_arrived': return t('ug.sys_run_arrived', { place: s.text ?? '' })
   }
   return ''
 }
@@ -300,6 +310,10 @@ extend({
   'ug.sys_join': ['{who} 加入了群聊', '{who} joined'],
   'ug.sys_join_by': ['{by} 邀请 {who} 加入了群聊', '{who} joined by {by}’s invitation'],
   'ug.sys_owner': ['{who} 成为新群主', '{who} is the owner now'],
+  'ug.sys_run_closed': ['拼单已截单 · {n} 单，到点一起做、一起送', 'The group order closed with {n} orders: all are made and sent together'],
+  'ug.sys_run_failed': ['拼单没凑够，这次取消了', 'The group order did not come together: it is off'],
+  'ug.sys_run_cancelled': ['这次拼单取消了', 'This group order is off'],
+  'ug.sys_run_arrived': ['拼单送到 {place} 了，凭取餐号来拿', 'The group order is at {place}: come with your number'],
   'ug.sys_name': ['{by} 把群名改为“{name}”', '{by} named the group “{name}”'],
   'ug.sys_mt_keep': ['{by} 想留下这个群，要留下的请点上面的“留下”', '{by} keeps the group: tap “Stay” above to stay'],
   'ug.sys_mt_soon': ['活动结束快 7 天了，这个群明天解散', 'The event was almost a week ago: the group closes tomorrow'],

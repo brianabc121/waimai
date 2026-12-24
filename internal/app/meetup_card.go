@@ -79,7 +79,8 @@ func seesMeetup(ctx context.Context, q Querier, m *meetupRow, v CardViewer, code
 		return s, nil
 	case "store":
 		s.store = v.BranchID != 0 && m.AtBranchID == v.BranchID
-		s.ok = s.store || m.PostStatus == "published" && m.Audience == "public" && m.Status != "removed"
+		s.host = v.BranchID != 0 && m.HostKind == "brand" && m.BranchID == v.BranchID
+		s.ok = s.store || s.host || m.PostStatus == "published" && m.Audience == "public" && m.Status != "removed"
 		return s, nil
 	}
 	if v.CustomerID != 0 {
@@ -214,6 +215,9 @@ type MeetupCard struct {
 	// and its 晒一晒
 	Went      int `json:"went,omitempty"`
 	ShotCount int `json:"shot_count,omitempty"`
+	// Class: a store's class whose seats are its sign-ups (HZ51): the
+	// price, the seats left
+	Class *MeetupClass `json:"class,omitempty"`
 }
 
 func (m *meetupRow) phase() string {
@@ -320,6 +324,9 @@ func dressMeetupCards(ctx context.Context, q Querier, rows []*meetupRow, cards [
 	}
 	held, err := hostsHeld(ctx, q, hosts)
 	if err != nil {
+		return err
+	}
+	if err := dressStoreCards(ctx, q, rows, cards); err != nil {
 		return err
 	}
 	done := []int64{}
@@ -486,6 +493,19 @@ type MeetupPage struct {
 	Series   *MeetupSeries `json:"series,omitempty"`
 	// held again (HZ38): the one looking said no more of its host's
 	AgainOff *bool `json:"again_off,omitempty"`
+	// a group order hung on it (HZ53): /go/<code>
+	GoCode string `json:"go_code,omitempty"`
+	// a store's (§9): its goods shown (HZ46), the coupon of checking in
+	// (HZ47), its fans' group, with the brand's code for those going
+	// (HZ43); to the store, what it set, for changing it
+	Items       []CardView    `json:"items,omitempty"`
+	Coupon      *MeetupCoupon `json:"coupon,omitempty"`
+	FanGroup    bool          `json:"fan_group,omitempty"`
+	FanCode     string        `json:"fan_code,omitempty"`
+	ItemIDs     []int64       `json:"item_ids,omitempty"`
+	CouponBatch int64         `json:"coupon_batch,omitempty"`
+	ClassID     int64         `json:"class_id,omitempty"`
+	BrandID     int64         `json:"brand_id,omitempty"`
 }
 
 // MeetupNoShow is the one looking marked 没来 (HZ35): what they said, the
@@ -586,6 +606,13 @@ func (a *App) meetupPage(ctx context.Context, v CardViewer, id int64, code, lang
 	}
 	if err := a.meetupPageMore(ctx, m, s, v.CustomerID, out); err != nil {
 		return nil, err
+	}
+	if err := a.storeMeetupPage(ctx, m, s, v, lang, out); err != nil {
+		return nil, err
+	}
+	if s.host && m.HostKind == "brand" {
+		out.Mine = "host"
+		out.ItemIDs, out.CouponBatch, out.ClassID, out.BrandID = m.Items, m.CouponBatch, m.ClassID, m.BrandID
 	}
 	out.MayShoot = v.Kind == "customer" && m.mayShoot(s, now)
 	out.ShotToFeed = out.MayShoot && m.Audience == "public" && m.PostStatus == "published"

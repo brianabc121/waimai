@@ -215,18 +215,21 @@ func (a *App) dressGroupMsgs(ctx context.Context, g *chatGroup, r groupReader, m
 			}
 		}
 	}
-	// a grey line of an own group names people too
+	// a grey line names people too; a 粉丝群 has them of a 商家拼单 sent to it
+	// (docs/MERCHANT_GROUP_ORDER_DESIGN.md SJ23, SJ29), naming no one
 	sys := map[int64]*ownSysLine{}
 	polls := map[int64]*ownPoll{}
 	gorders := map[int64]*GOrderCard{}
+	for _, m := range ms {
+		if m.Kind == "sys" {
+			l := readOwnSys(m.Body)
+			sys[m.ID] = l
+			people = append(people, l.By, l.Who)
+		}
+	}
 	if g.own() {
 		var pollMsgs []int64
 		for _, m := range ms {
-			if m.Kind == "sys" {
-				l := readOwnSys(m.Body)
-				sys[m.ID] = l
-				people = append(people, l.By, l.Who)
-			}
 			if m.Kind == "poll" && m.Status != "removed" && m.Status != "deleted" {
 				pollMsgs = append(pollMsgs, m.ID)
 				refs = append(refs, readOwnPoll(m.Body).cards()...)

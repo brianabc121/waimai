@@ -123,6 +123,7 @@ extend({
   'rn.bar_min': ['起送 {min}', 'Minimum {min}'],
   'rn.strip': ['拼单 · {title} · {closes} 截单', 'Group order · {title} · closes {closes}'],
   'rn.closed_short': ['已截单', 'Closed'],
+  'rn.o.arrived': ['已送到 {place}，凭取餐号 {no} 来拿', 'At {place}: come with number {no}'], 'rn.o.delivered': ['已送达', 'Delivered'],
   // checkout
   'rn.co.head': ['拼单 · {title}', 'Group order · {title}'],
   'rn.co.locked': ['地点和时间是拼单定的，不能改', 'The place and time are the group order\'s'],
