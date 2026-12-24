@@ -23,7 +23,7 @@ func (a *App) ListStations(ctx context.Context, branchID int64) ([]Station, erro
 	rows, err := a.DB.Query(ctx, `SELECT s.id, s.name, s.name_en, s.active, s.sort,
 		(SELECT count(*) FROM menu_items m WHERE m.station_id = s.id AND NOT m.archived),
 		(SELECT count(*) FROM order_items oi JOIN orders o ON o.id = oi.order_id
-			WHERE oi.station_id = s.id AND oi.prep_status IN ('pending','preparing') AND o.acceptance_status = 'accepted')
+			WHERE oi.branch_id = s.branch_id AND oi.station_id = s.id AND oi.prep_status IN ('pending','preparing') AND o.acceptance_status = 'accepted')
 		FROM kitchen_stations s WHERE s.branch_id=$1 ORDER BY s.active DESC, s.sort, s.id`, branchID)
 	if err != nil {
 		return nil, err

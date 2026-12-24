@@ -15,9 +15,12 @@ import (
 // progress, and orders with an after-sales request the store has not answered;
 // "history" is the most recent finished or closed orders.
 func (a *App) ListOrders(ctx context.Context, branchID int64, scope string) ([]*Order, error) {
-	active := `o.acceptance_status = 'pending' OR (o.acceptance_status = 'accepted'
-		AND o.fulfillment_status NOT IN ('delivered','picked_up'))
-		OR EXISTS (SELECT 1 FROM order_aftersales s WHERE s.order_id = o.id AND s.status = 'open')`
+	// The two kinds are looked up apart, each in its small index
+	// (orders_live, order_aftersales_open_idx). Joined by OR in one
+	// condition, neither could be used and all the orders the store ever had
+	// were read at each opening (docs/PERFORMANCE_DESIGN.md P6).
+	active := `o.id IN (SELECT l.id FROM orders l WHERE l.branch_id = $1 AND ` + liveOrder("l") + `
+		UNION ALL SELECT s.order_id FROM order_aftersales s WHERE s.branch_id = $1 AND s.status = 'open')`
 	// Dine-in bills live on the tables screen, not in the delivery/pickup
 	// desk; service orders on their own page (docs/ORDER_KIND_DESIGN.md §8).
 	// the orders of a 商家拼单 wait on its page until its deadline, in
@@ -34,6 +37,14 @@ func (a *App) ListOrders(ctx context.Context, branchID int64, scope string) ([]*
 	// a customer whose deliveries failed through their fault before
 	// (docs/DELIVERY_FAIL_DESIGN.md §4.6)
 	return orders, failRecords(ctx, a.DB, orders)
+}
+
+// liveOrder is an order still being worked on: waiting to be accepted, or
+// accepted and not yet with the customer. The index orders_live (migration 00426)
+// holds just these, so it has the same words.
+func liveOrder(o string) string {
+	return `(` + o + `.acceptance_status = 'pending' OR (` + o + `.acceptance_status = 'accepted'
+		AND ` + o + `.fulfillment_status NOT IN ('delivered','picked_up')))`
 }
 
 // FailRecords works out, for the store, each delivery's customer's failed
