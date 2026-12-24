@@ -333,7 +333,8 @@ func (a *App) checkText(ctx context.Context, text string, phoneOK bool) (*TextCh
 	n := normText(text)
 	var hit []int64
 	for _, w := range words {
-		if w.norm == "" || !strings.Contains(n, w.norm) {
+		// "heat" words stop nothing from being written (heatFlags reads them)
+		if w.norm == "" || w.Kind == "heat" || !strings.Contains(n, w.norm) {
 			continue
 		}
 		out.Hits = append(out.Hits, w.Word)

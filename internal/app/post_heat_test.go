@@ -16,6 +16,10 @@ func heatRules(t *testing.T, mod func(*app.HeatRules)) app.HeatRules {
 	page, err := testApp.HeatRulesOf(ctx)
 	noErr(t, err)
 	r := page.Defaults
+	// the crowds of these tests never ordered and all do their thing within
+	// the hour: what looks made up is looked for where a test asks for it
+	// (TestReachGuards), not everywhere
+	r.SurgePeople, r.MutualPeople = 0, 0
 	if mod != nil {
 		mod(&r)
 	}
@@ -518,16 +522,57 @@ func TestHeatTryCities(t *testing.T) {
 	if c := city(out, away); whole < 1 || c.Gain <= whole {
 		t.Fatalf("the whole country: %d, with 求推荐 %+v", whole, c)
 	}
-	// another country's city reads none of it
+	// another country's city reads none of it (what other tests left hot in
+	// that country is read there, by "全国": only this test's city is looked for)
 	abroad := newPlace(t)
 	other := newStore(t, false)
 	abroad.lat, abroad.lng = p.lat+0.5, p.lng
 	abroad.in(t, other, 0)
 	abroad.mode(t, "open", "")
 	openCity(t, other, abroad)
+	fromHere := func(c app.HeatTryCity) int {
+		for _, f := range c.From {
+			if f.Name == p.city {
+				return f.Posts
+			}
+		}
+		return 0
+	}
 	out, err = testApp.TryHeatRules(ctx, rules)
 	noErr(t, err)
-	if c := city(out, plazaOf(t, other)); c.Own != 0 || c.Gain != 0 {
+	if c := city(out, plazaOf(t, other)); c.Own != 0 || fromHere(c) != 0 {
 		t.Fatalf("another country: %+v", c)
+	}
+	// unless the one country lets its hot posts out and the other lets them in
+	// (§6.5). By a tier of kilometres, which only this test's city is within:
+	// with "全国" the other tests' cities of the country are read there too,
+	// and only the three with the most posts are named
+	rules.Tiers = []app.HeatTier{{Heat: 100, Km: 100, Gate: "auto"}}
+	rules.Countries = map[string]app.HeatCountry{p.cc: {Out: true}}
+	out, err = testApp.TryHeatRules(ctx, rules)
+	noErr(t, err)
+	if c := city(out, plazaOf(t, other)); fromHere(c) != 0 {
+		t.Fatalf("let out, not let in: %+v", c)
+	}
+	rules.Countries[abroad.cc] = app.HeatCountry{In: true}
+	out, err = testApp.TryHeatRules(ctx, rules)
+	noErr(t, err)
+	near := city(out, plazaOf(t, other))
+	if near.Own != 0 || fromHere(near) != 2 {
+		t.Fatalf("the border open both ways: %+v", near)
+	}
+	// "全国" over the open border is every city there: no fewer than by kilometres
+	rules.Tiers = []app.HeatTier{{Heat: 100, All: true, Gate: "auto"}}
+	out, err = testApp.TryHeatRules(ctx, rules)
+	noErr(t, err)
+	if c := city(out, plazaOf(t, other)); c.Gain < near.Gain || c.Gain < 2 {
+		t.Fatalf("the whole country over the border: %+v, by kilometres %+v", c, near)
+	}
+	// a country's own table: with a first tier nothing of the test reaches, its city gives none
+	rules.Countries[p.cc] = app.HeatCountry{Out: true, Tiers: []app.HeatTier{{Heat: 100000, Km: 50, Gate: "auto"}}}
+	out, err = testApp.TryHeatRules(ctx, rules)
+	noErr(t, err)
+	if c := city(out, away); fromHere(c) != 0 {
+		t.Fatalf("the country's own table: %+v", c)
 	}
 }

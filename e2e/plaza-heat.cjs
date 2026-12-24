@@ -22,6 +22,14 @@
 // pushes the store's post by hand: "平台推荐" to the reader, the city's
 // numbers in the store's list. "只在本城" with a reason takes the customer's
 // post back, and the writer reads the reason with an appeal to make.
+// The third part: a word that asks for likes is added in "词库"; a post with
+// it, liked and commented on by three new customers ((0.5 + 10) × 3 = 31.5,
+// heat 32), is marked "可疑：诱导互动" and waits, counted on the menu and in
+// the overview, until the platform says "没问题". The other city switched off
+// in "广场城市" reads nothing from afar. The Philippines given its own table
+// (250 km where the platform's says 200) on the rules page: the post stays
+// at its 200 km and waits (those behind it are new customers); let through,
+// it is read 250 km further.
 // Usage: BASE_URL=http://localhost:8080 node e2e/plaza-heat.cjs   (needs seed data and OTP_DEV_ECHO=true)
 const { chromium } = require('playwright')
 const { mkdirSync } = require('node:fs')
@@ -350,6 +358,101 @@ expect(await stay.getAttribute('data-stay') === 'local', 'the post says it is ke
 await shot(writer, 'heat-14-mine-local')
 step('"只在本城" with a reason: gone from the other city at once; the writer reads the reason in "社区记录" and may appeal')
 
+// ---- the third part: what looks made up waits for the platform; a country's own tiers; a city that reads none ----
+// words that ask for likes are a fourth kind in "词库": they break no rule
+await admin.goto(BASE + '/admin/community/words')
+await admin.waitForSelector(tid('community-words'))
+await admin.locator(`.grp[data-kind=heat] ${tid('cyw-word')}[data-word="点赞抽奖"]`).waitFor()
+await admin.check('input[data-kind=heat]')
+expect(await admin.locator(tid('cyw-rule')).count() === 0 && (await admin.locator(tid('cyw-heat-hint')).innerText()).includes('不算违规'), 'a word that asks for likes has no rule to pick')
+const ask = `集满${stamp}赞`
+await admin.fill(tid('cyw-words'), ask)
+await admin.click(tid('cyw-add'))
+await admin.locator(`.grp[data-kind=heat] ${tid('cyw-word')}[data-word="${ask}"]`).waitFor()
+await shot(admin, 'heat-15-words')
+// a post with that word goes out as written; three new customers like it and comment: (0.5 + 10) × 3 = 31.5, heat 32
+const bait = await api(writer, 'POST', '/customer/posts', { body: `${ask}送一杯奶茶，评论区见`, topic: 'show', plaza_id: makati.id, anyway: true })
+expect(bait.status === 'published', `a word that asks for likes stops nothing: ${bait.status}`)
+for (const [i, fan] of [fan1, fan2, reader].entries()) {
+  await api(fan, 'POST', `/posts/${bait.id}/like`, { on: true })
+  await api(fan, 'POST', `/posts/${bait.id}/comments`, { body: `我也来一个 ${stamp}-${i}`, anyway: true })
+}
+await api(admin, 'POST', '/admin/community/heat/run', {})
+expect((await api(admin, 'GET', '/admin/community/overview')).heat.waiting === 1, 'the overview counts one post waiting')
+await admin.goto(BASE + '/admin/community/heat')
+await admin.waitForSelector(tid('community-heat'))
+expect((await admin.locator(tid('heat-waiting-badge')).innerText()).trim() === '1', 'the menu says one post waits')
+await admin.click(tid('cyh-tab-posts'))
+await admin.waitForSelector(`${tid('cyh-f-suspect')}[data-n="1"]`)
+await admin.click(tid('cyh-f-suspect'))
+const doubt = admin.locator(`${tid('cyh-post')}[data-id="${bait.id}"][data-flag="bait"][data-wait="suspect"]`)
+await doubt.waitFor()
+expect(await doubt.getAttribute('data-heat') === '32' && await doubt.getAttribute('data-reach') === '0' && (await doubt.locator(tid('cyh-post-flag')).innerText()).includes('诱导互动'),
+  `doubtful at 32, in its city: ${await doubt.innerText()}`)
+await doubt.locator(tid('cyh-post-open')).click()
+await admin.waitForSelector(`${tid('cyh-detail')}[data-id="${bait.id}"]`)
+const flagLine = await admin.locator(`${tid('cyh-logline')}[data-what=flag]`).innerText()
+expect(flagLine.includes(ask) && (await admin.locator(tid('cyh-x-pass')).innerText()).trim() === '没问题', `the drawer says why: ${flagLine}`)
+await shot(admin, 'heat-16-doubtful')
+await admin.click(tid('cyh-x-pass'))
+await admin.waitForSelector(`${tid('cyh-reach')}[data-km="200"]`)
+await admin.click(tid('cyh-detail-close'))
+await admin.waitForSelector(tid('heat-waiting-badge'), { state: 'detached' })
+step(`a post with "${ask}" (a word that asks for likes, added in "词库") goes out, and at heat 32 is marked "可疑：诱导互动" and waits; the menu and the overview count it; "没问题" and it is read 200 km further`)
+
+// a city that reads nothing from afar: switched off in "广场城市", on again
+await reader.goto(BASE + farPath)
+await reader.locator(`${tid('plaza-card')}[data-id="${bait.id}"][data-far="1"]`).waitFor()
+await admin.goto(BASE + '/admin/community/plazas')
+const qcRow = admin.locator(`${tid('cyp-city')}[data-id="${qc}"]`)
+await qcRow.waitFor()
+expect(await qcRow.locator(tid('cyp-heat-in')).isChecked(), 'a city reads hot posts from afar unless told not to')
+const savedCity = () => admin.waitForResponse(r => r.url().endsWith(`/admin/community/plazas/${qc}`) && r.request().method() === 'PUT' && r.ok())
+let put = savedCity()
+await qcRow.locator(tid('cyp-heat-in')).click()
+await put
+await admin.waitForSelector(tid('cyp-note'))
+await shot(admin, 'heat-17-city-switch')
+await reader.reload()
+await reader.waitForSelector(`${tid('plaza')}[data-city="${qc}"]`)
+await reader.waitForSelector(`${tid('plaza-empty')}, ${tid('plaza-cards')}`)
+expect(await reader.locator(`${tid('plaza-card')}[data-far="1"]`).count() === 0, 'switched off for the city, its plaza has nothing from afar')
+put = savedCity()
+await admin.locator(`${tid('cyp-city')}[data-id="${qc}"] ${tid('cyp-heat-in')}`).click()
+await put
+await reader.reload()
+await reader.locator(`${tid('plaza-card')}[data-id="${bait.id}"][data-far="1"]`).waitFor()
+step('"接收外地热门" off for the other city: its plaza has nothing from afar; on again, the post is back')
+
+// a country's own tiers: the Philippines 250 km further where the platform's table says 200
+await admin.goto(BASE + '/admin/community/heat')
+await admin.waitForSelector(tid('cyh-countries'))
+expect(await admin.inputValue(tid('cyh-surge-people')) === '20' && await admin.inputValue(tid('cyh-surge-cold')) === '70' &&
+  await admin.inputValue(tid('cyh-mutual-people')) === '5' && await admin.inputValue(tid('cyh-mutual-share')) === '50', 'what makes the platform look: the defaults are on the page')
+await admin.click(tid('cyh-cc-own-PH'))
+expect(await admin.inputValue(tid('cyh-cc-PH-tier-km-0')) === '200' && await admin.inputValue(tid('cyh-cc-PH-tier-heat-0')) === '5', 'its own table starts as the platform\'s')
+await admin.fill(tid('cyh-cc-PH-tier-km-0'), '250')
+await admin.check(tid('cyh-cc-out-PH'))
+expect((await admin.locator(tid('cyh-cc-cross')).innerText()).includes('都不出国'), 'out of one country and into none: nothing crosses a border')
+await admin.locator(tid('cyh-countries')).scrollIntoViewIfNeeded()
+await shot(admin, 'heat-18-by-country')
+await admin.click(tid('cyh-save'))
+await admin.waitForSelector(tid('cyh-saved'))
+expect((await admin.locator(tid('cyh-log')).first().innerText()).includes('单独设置'), `the change is noted: ${await admin.locator(tid('cyh-log')).first().innerText()}`)
+await api(admin, 'POST', '/admin/community/heat/run', {})
+// the tier moved out under a post that is read: it stays at its 200 km and,
+// those behind it being new customers, waits for the platform before the 250
+detail = await api(admin, 'GET', `/admin/community/heat/posts/${bait.id}`)
+expect(detail.reach_km === 200 && detail.wait === 'new' && detail.flag === 'bait' && detail.flag_ok === true, `the tier moved out: the post stays where it is and waits: ${detail.reach_km} ${detail.wait}`)
+detail = await api(admin, 'POST', `/admin/community/heat/posts/${bait.id}/reach`, { do: 'pass' })
+expect(detail.reach_km === 250 && !detail.wait, `let through, by its country's table the post is read 250 km further: ${detail.reach_km}`)
+await admin.goto(BASE + '/admin/community/overview')
+const standing = admin.locator(tid('cyo-heat'))
+await standing.waitFor()
+expect(Number(await standing.getAttribute('data-far')) >= 1 && await standing.getAttribute('data-waiting') === '0', `the overview: ${await standing.innerText()}`)
+await shot(admin, 'heat-19-overview')
+step('the Philippines with its own table (250 km where the platform says 200): saved and noted; the post stays at 200 km until the platform lets it through, then is read 250 km further; the overview says how many are read past their city')
+
 // ---- switched off: nobody is shown a heat ----
 await api(admin, 'PUT', '/admin/community/heat/rules', { ...heatBefore.defaults, mode: 'off' })
 await api(admin, 'POST', '/admin/community/heat/run', {})
@@ -365,6 +468,8 @@ step('switched off, the heat is gone from "社区记录", and the other city has
 
 // clean up: the posts go; the rules, the country and the city as they were
 await api(writer, 'DELETE', `/customer/posts/${post.id}`)
+await api(writer, 'DELETE', `/customer/posts/${bait.id}`)
+for (const w of (await api(admin, 'GET', '/admin/community/words')).words) if (w.word === ask) await api(admin, 'DELETE', `/admin/community/words/${w.id}`)
 await api(owner, 'DELETE', `/merchant/branches/${bid}/posts/${storePost}`)
 await api(admin, 'PUT', '/admin/community/heat/rules', heatBefore.rules)
 await api(admin, 'POST', '/admin/community/heat/run', {})

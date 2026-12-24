@@ -127,6 +127,8 @@ const states = reactive<Record<number, { state: string; hours: number }>>({})
 const stateOf = (p: AdminPlaza) => (states[p.id] ??= { state: p.state, hours: 0 })
 const saveState = (p: AdminPlaza) => run(() => setPlazaState(p.id, stateOf(p).state, stateOf(p).hours), undefined, p.id)
 const setOpen = (p: AdminPlaza, open: string) => run(() => savePlaza(p.id, { name: p.name, names: p.names, open }))
+// whether the city's plaza shows hot posts from past its circle (docs/PLAZA_HEAT_DESIGN.md §6.5)
+const setHeatIn = (p: AdminPlaza, on: boolean) => run(() => savePlaza(p.id, { name: p.name, names: p.names, open: p.open, heat_in: on }))
 
 // ---- names ----
 const others = LANGS.map(l => l.code).filter(c => c !== 'zh')
@@ -223,6 +225,7 @@ const lift = (id: number) => run(() => liftPlazaPause(id))
                 <select v-model="stateOf(p).state" data-testid="cyp-state"><option v-for="s in PLAZA_STATES" :key="s" :value="s">{{ t('cy.pz.st.' + s) }}</option></select>
                 <label v-if="stateOf(p).state !== 'normal'" class="hours">{{ t('cy.pz.hours') }} <input v-model.number="stateOf(p).hours" type="number" min="0" max="720" class="num" /></label>
                 <button type="button" class="btn small" :disabled="busy" data-testid="cyp-state-save" @click="saveState(p)">{{ t('cy.s.save') }}</button>
+                <label class="heatin small" :title="t('cy.pz.heat_in_hint')"><input type="checkbox" :checked="p.heat_in" :disabled="busy" data-testid="cyp-heat-in" @change="setHeatIn(p, ($event.target as HTMLInputElement).checked)" /> {{ t('cy.pz.heat_in') }}</label>
                 <button v-if="ticked.size && (ticked.size > 1 || !ticked.has(p.id))" type="button" class="btn small primary" :disabled="busy" data-testid="cyp-merge" @click="mergeHere(p)">{{ t('cy.pz.merge_here') }}</button>
               </div>
             </div>
@@ -282,6 +285,8 @@ const lift = (id: number) => run(() => liftPlazaPause(id))
 
 <style scoped>
 .cyp { display: grid; gap: 12px; max-width: 1100px; }
+.heatin { display: inline-flex; gap: 6px; align-items: center; white-space: nowrap; }
+.heatin input { width: auto; }
 h3 { margin: 0 0 8px; font-size: 15px; }
 h4 { margin: 14px 0 6px; font-size: 14px; color: var(--muted); font-weight: 500; }
 .switch { display: flex; align-items: center; gap: 16px; }

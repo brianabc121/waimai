@@ -159,7 +159,8 @@ func (a *App) HeatPostOf(ctx context.Context, id int64) (*HeatPostDetail, error)
 	if err != nil {
 		return nil, err
 	}
-	out := &HeatPostDetail{HeatPostRow: ps[0].HeatPostRow, Rules: rules, Curve: []HeatDay{}, Log: []HeatLogLine{}}
+	// the table of tiers as it is for the post's country
+	out := &HeatPostDetail{HeatPostRow: ps[0].HeatPostRow, Rules: rules.in(ps[0].Country), Curve: []HeatDay{}, Log: []HeatLogLine{}}
 	c := now[id]
 	out.Lines = rules.lines(c)
 	out.ReportHeat = math.Round(c.reports*rules.Points[heatReport]*10) / 10
@@ -200,7 +201,7 @@ func (a *App) HeatPostOf(ctx context.Context, id int64) (*HeatPostDetail, error)
 		FROM posts p LEFT JOIN community_profiles cp ON cp.customer_id = p.customer_id WHERE p.id=$1`, id).Scan(&out.OkKm, &out.SetKm, &out.FarOK); err != nil {
 		return nil, err
 	}
-	book, err := a.cityBook(ctx, cr)
+	book, err := a.cityBook(ctx, cr, rules)
 	if err != nil {
 		return nil, err
 	}
@@ -353,10 +354,12 @@ func (a *App) TryHeatRules(ctx context.Context, r HeatRules) (*HeatTry, error) {
 				p.Peak, p.PeakAt = h, t
 			}
 		}
-		p.Tier = r.tierOf(p.Peak)
+		// by the table of its country where it has one (§6.5)
+		p.Tier = r.in(p.country).tierOf(p.Peak)
 	}
 
-	// the bands: three below the first tier, then each tier
+	// the bands: three below the first tier, then each tier (by the
+	// platform's table; a country's own is counted in the tiers below)
 	t1 := 100
 	if len(r.Tiers) > 0 {
 		t1 = r.Tiers[0].Heat
@@ -393,7 +396,7 @@ func (a *App) TryHeatRules(ctx context.Context, r HeatRules) (*HeatTry, error) {
 		}
 		if p.Tier > 0 && p.Takes {
 			out.Far++
-			if r.Tiers[p.Tier-1].Gate == "review" {
+			if r.in(p.country).Tiers[p.Tier-1].Gate == "review" {
 				out.Review++
 			}
 		}
@@ -425,14 +428,20 @@ func (a *App) TryHeatRules(ctx context.Context, r HeatRules) (*HeatTry, error) {
 		city := HeatTryCity{ID: z.ID, Name: z.Name, Country: z.Country, From: []HeatTryFrom{}}
 		from := map[string]int{}
 		for _, p := range ps {
-			if p.at == nil || p.country != z.Country {
+			// its own country's, and those of a country the border is open with (§6.5)
+			if p.at == nil || !r.crosses(p.country, z.Country) {
 				continue
 			}
 			km := circleKm(*z.Center, *p.at)
-			switch {
-			case km <= float64(z.RadiusKm):
+			if km <= float64(z.RadiusKm) && p.country == z.Country {
 				city.Own++
-			case p.Tier > 0 && p.Takes && (r.Tiers[p.Tier-1].All || km <= float64(z.RadiusKm+r.Tiers[p.Tier-1].Km)):
+				continue
+			}
+			// a city that takes none from afar gains none
+			if !z.HeatIn || p.Tier == 0 || !p.Takes {
+				continue
+			}
+			if t := r.in(p.country).Tiers[p.Tier-1]; t.All || km <= float64(z.RadiusKm+t.Km) {
 				city.Gain++
 				from[p.City]++
 			}
@@ -563,7 +572,7 @@ func (a *App) MyHeatOf(ctx context.Context, customerID int64) (*MyHeat, error) {
 	}
 	var book *cityBook
 	if out.Far {
-		if book, err = a.cityBook(ctx, cr); err != nil {
+		if book, err = a.cityBook(ctx, cr, rules); err != nil {
 			return nil, err
 		}
 	}
@@ -584,11 +593,14 @@ func (a *App) MyHeatOf(ctx context.Context, customerID int64) (*MyHeat, error) {
 			}
 			if out.Far {
 				p.Tier = tier
-				if tier < len(rules.Tiers) {
-					p.Next = rules.Tiers[tier].Heat - p.Heat
-				}
+				tiers := rules.Tiers
 				if z := book.byID[plazaID]; z != nil {
 					p.Home = z.nameIn(lang)
+					// by the table of its country where it has one
+					tiers = rules.in(z.Country).Tiers
+				}
+				if tier < len(tiers) {
+					p.Next = tiers[tier].Heat - p.Heat
 				}
 				if km > 0 && lat != nil && lng != nil {
 					far := book.far(plazaID, &LatLng{*lat, *lng}, km)
@@ -603,7 +615,7 @@ func (a *App) MyHeatOf(ctx context.Context, customerID int64) (*MyHeat, error) {
 					p.Stay = "off"
 				case mode != "manual" && !slices.Contains(rules.Topics, topic):
 					p.Stay = "topic"
-				case wait == "review" || wait == "new":
+				case wait == "review" || wait == "new" || wait == "suspect":
 					p.Stay = "wait"
 				case wait == "reports":
 					p.Stay = "reports"
