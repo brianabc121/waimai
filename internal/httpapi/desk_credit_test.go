@@ -3,7 +3,6 @@ package httpapi_test
 import (
 	"fmt"
 	"testing"
-	"time"
 )
 
 // The store balance at the desk and the table over HTTP
@@ -15,7 +14,7 @@ func TestDeskCreditOverHTTP(t *testing.T) {
 	f := newFixture(t)
 	b := fmt.Sprint(f.branchID)
 	owner, cashier, kitchen := login(t, f.owner), login(t, f.cashier), login(t, f.kitchen)
-	phone := fmt.Sprintf("+6392%08d", time.Now().UnixNano()%1e8)
+	phone := newPhone()
 	guest := newClient(t)
 	sent := guest.want(200, "", "POST", "/otp/request", map[string]string{"phone": phone})
 	guest.want(200, "", "POST", "/otp/verify", map[string]string{"phone": phone, "code": sent["dev_code"].(string)})

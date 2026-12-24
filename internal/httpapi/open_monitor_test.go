@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/brianabc121/waimai/internal/app"
 )
@@ -26,6 +27,10 @@ func TestOpenMonitor(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	// the key's count of these 15 minutes starts again on the quarter hour: what the usage says of it is only
+	// asked when the calls and the reading fell in the same quarter (the test failed when a run crossed :00, :15,
+	// :30 or :45 between them, reading the new quarter's count)
+	quarterEnds := httpSrv.OpenStats.QuarterEnds()
 	erp := newOpenCall(t, token)
 	erp.want(200, "", "GET", "/me")
 	erp.want(200, "", "GET", "/stores/"+b+"/orders")
@@ -102,7 +107,7 @@ func TestOpenMonitor(t *testing.T) {
 	login(t, f.cashier).want(403, "OWNER_ONLY", "GET", "/merchant/branches/"+b+"/open-requests", nil)
 	use := owner.want(200, "", "GET", "/merchant/branches/"+b+"/open-usage", nil)
 	if k := use["keys"].([]any); len(k) != 1 || k[0].(map[string]any)["calls"].(float64) != 4 ||
-		use["use"].(map[string]any)[fmt.Sprint(kid)].(map[string]any)["quarter_used"].(float64) < 4 {
+		time.Now().Before(quarterEnds) && use["use"].(map[string]any)[fmt.Sprint(kid)].(map[string]any)["quarter_used"].(float64) < 4 {
 		t.Fatalf("usage: %v", use)
 	}
 	newClient(t).want(401, "UNAUTHENTICATED", "GET", "/admin/open-api/overview", nil)

@@ -79,6 +79,9 @@ services:
       LIVEKIT_API_KEY: ${LIVEKIT_API_KEY:-}
       LIVEKIT_API_SECRET: ${LIVEKIT_API_SECRET:-}
       DIRECT_DATABASE_URL: ${DIRECT_DATABASE_URL:-}
+      # How many connections each of api and worker may open (20 when empty); all
+      # of them together must stay under the database's max_connections (docs/DEPLOY.md §10.5)
+      DB_MAX_CONNS: ${DB_MAX_CONNS:-}
       LISTEN_DATABASE_URL: ${LISTEN_DATABASE_URL:-}
       # The balance books (docs/BALANCE_CHECK.md §5, docs/DEPLOY.md §8)
       MIGRATE_DATABASE_URL: ${MIGRATE_DATABASE_URL:-}

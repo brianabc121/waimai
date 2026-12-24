@@ -101,3 +101,44 @@ func TestMigrateGrantsAppRoleEveryRun(t *testing.T) {
 		}
 	}
 }
+
+// TestConnectMax: a process may open 20 connections unless told otherwise
+// (DB_MAX_CONNS), and an address that says pool_max_conns keeps its own
+// number (docs/DEPLOY.md §10.5).
+func TestConnectMax(t *testing.T) {
+	url := os.Getenv("TEST_DATABASE_URL")
+	if url == "" {
+		t.Skip("TEST_DATABASE_URL not set")
+	}
+	ctx := context.Background()
+	own := url + "?pool_max_conns=3"
+	if strings.Contains(url, "?") {
+		own = url + "&pool_max_conns=3"
+	}
+	for _, c := range []struct {
+		url  string
+		max  int
+		want int32
+	}{{url, 0, DefaultMaxConns}, {url, -1, DefaultMaxConns}, {url, 7, 7}, {own, 7, 3}, {own, 0, 3}} {
+		pool, err := ConnectMax(ctx, c.url, c.max)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := pool.Config().MaxConns; got != c.want {
+			t.Errorf("max %d (pool_max_conns in the address: %v): %d connections, want %d", c.max, c.url == own, got, c.want)
+		}
+		pool.Close()
+	}
+	pool, err := Connect(ctx, url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pool.Close()
+	if pool.Config().MaxConns != DefaultMaxConns || DefaultMaxConns != 20 {
+		t.Fatalf("Connect: %d connections", pool.Config().MaxConns)
+	}
+	// what the database lets in: its max_connections less the reserved ones
+	if room, ok := Room(ctx, pool); !ok || room < int(DefaultMaxConns) {
+		t.Fatalf("the database's room: %d %v", room, ok)
+	}
+}

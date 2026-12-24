@@ -12,7 +12,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgxpool"
+
 	"github.com/brianabc121/waimai/internal/app"
+	"github.com/brianabc121/waimai/internal/httpapi"
 )
 
 // The delivery platforms' API (docs/OPEN_API_DESIGN.md §5.3, §5.4, §7):
@@ -292,6 +295,46 @@ func TestPlatformPushAPI(t *testing.T) {
 		t.Fatalf("Retry-After %q", h.Get("Retry-After"))
 	}
 
+	// Every connection of the database in use for a moment, as while a page of the back office loads: the pushed
+	// order waits for one and comes in (one look at the pool turned it away: CI 2026-12-24, e2e/open_platform.cjs).
+	// In use and staying so: 503 once it waited, the next told at once; free again, pushes come in.
+	back := httpapi.SetPoolWaits(150*time.Millisecond, 300*time.Millisecond, 400*time.Millisecond)
+	defer back()
+	holdAll := func(d time.Duration) {
+		t.Helper()
+		var held []*pgxpool.Conn
+		for i := 0; i < int(a.DB.Config().MaxConns); i++ {
+			conn, err := a.DB.Acquire(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			held = append(held, conn)
+		}
+		time.AfterFunc(d, func() {
+			for _, conn := range held {
+				conn.Release()
+			}
+		})
+	}
+	holdAll(100 * time.Millisecond)
+	push["platform_order_no"] = uniq("GF-")
+	pc.want(201, "", "POST", "/orders", push)
+	holdAll(600 * time.Millisecond)
+	push["platform_order_no"] = uniq("GF-")
+	began := time.Now()
+	h, _ = pc.want(503, "SERVER_BUSY", "POST", "/orders", push)
+	if d := time.Since(began); h.Get("Retry-After") != "5" || d < 300*time.Millisecond || d > 550*time.Millisecond {
+		t.Fatalf("very busy: Retry-After %q after %v", h.Get("Retry-After"), d)
+	}
+	began = time.Now()
+	pc.want(503, "SERVER_BUSY", "POST", "/orders", push)
+	if d := time.Since(began); d > 100*time.Millisecond {
+		t.Fatalf("the next push waited %v to be told", d)
+	}
+	time.Sleep(700 * time.Millisecond)
+	pc.want(201, "", "POST", "/orders", push)
+	back()
+
 	// the request log keeps the partner's calls with their store
 	if err := httpSrv.OpenStats.Flush(ctx); err != nil {
 		t.Fatal(err)
@@ -302,8 +345,8 @@ func TestPlatformPushAPI(t *testing.T) {
 		Scan(&pushes, &stored); err != nil {
 		t.Fatal(err)
 	}
-	// (five as the platform's rider collects, one the store delivers)
-	if pushes != 6 || stored != 6 {
+	// (five as the platform's rider collects, one the store delivers, two that waited for a connection)
+	if pushes != 8 || stored != 8 {
 		t.Fatalf("logged %d pushes, %d with the store", pushes, stored)
 	}
 

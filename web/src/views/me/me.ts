@@ -7,6 +7,7 @@ import { sendFile } from '../../directUpload'
 import { customer, loadCustomer } from '../../customer'
 import { currencySymbol, extend, has, intlTag, money, pick, t } from '../../i18n'
 import { couponTitle } from '../../coupons'
+import { clockOf, dayOf } from '../../meetupWhen'
 import { offerParts as offerSplit } from '../../offerText'
 import { HOME_DIAL, splitPhone } from '../../dial'
 import './messageStrings'
@@ -68,6 +69,11 @@ export function messageText(m: Message): { title: string; body: string } {
   if (m.key === 'order.delivery_failed') a.why = t('sb.c.code.' + (a.code || 'other'))
   // why the rider was changed on the way (docs/RIDER_SWAP_DESIGN.md §4.6)
   if (m.key.startsWith('order.rider_swap')) a.why = t('jj.c.kind.' + (a.trouble || 'other'))
+  // a meetup's time on its place's clock, in the reader's language (docs/MEETUP_DESIGN.md HZ5)
+  if (m.key.startsWith('meetup.') && a.at) {
+    a.when = `${dayOf(a.at, a.tz ?? '', intlTag())} ${clockOf(a.at, a.tz ?? '', intlTag())}`
+    if (m.key === 'meetup.removed' && a.rule) a._body = 'msg.meetup.removed.rule'
+  }
   const bodyKey = a._body ?? 'msg.' + m.key + '.body'
   return { title: t('msg.' + m.key, a), body: has(bodyKey) ? t(bodyKey, a) : plain.body }
 }

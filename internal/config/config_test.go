@@ -193,3 +193,17 @@ func TestProductionProblems(t *testing.T) {
 		t.Fatal("not on http")
 	}
 }
+
+// DB_MAX_CONNS: each process's connections (docs/DEPLOY.md §10.5); 0, the
+// default of the pool, when it is empty or not a number above zero.
+func TestDBMaxConns(t *testing.T) {
+	for in, want := range map[string]int{"": 0, "abc": 0, "-3": 0, "0": 0, " 12 ": 12, "20": 20} {
+		if got := dbMaxConns(in); got != want {
+			t.Errorf("DB_MAX_CONNS=%q: %d, want %d", in, got, want)
+		}
+	}
+	t.Setenv("DB_MAX_CONNS", "15")
+	if c := Load(); c.DBMaxConns != 15 {
+		t.Fatalf("loaded %d", c.DBMaxConns)
+	}
+}

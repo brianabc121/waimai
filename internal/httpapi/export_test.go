@@ -2,9 +2,19 @@ package httpapi
 
 import (
 	"strings"
+	"time"
 
 	"github.com/gin-gonic/gin"
 )
+
+// SetPoolWaits sets how long the open API's door waits for a connection of
+// the database (a call with a key, a pushed order) and how long it keeps
+// saying busy after waiting in vain; the answer puts them back.
+func SetPoolWaits(open, push, stuckFor time.Duration) (back func()) {
+	o, p, f := openPoolWait, pushPoolWait, poolStuckFor
+	openPoolWait, pushPoolWait, poolStuckFor = open, push, stuckFor
+	return func() { openPoolWait, pushPoolWait, poolStuckFor = o, p, f }
+}
 
 // Test hooks: the pieces a test needs to build a small router of its own
 // around the metrics middleware.
