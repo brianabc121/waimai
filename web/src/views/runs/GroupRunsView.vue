@@ -207,7 +207,7 @@ function decide(ok: boolean) {
     <div class="ox-head">
       <div><h1>{{ t('gr.nav') }} <small class="grv-n">{{ t('gr.head_n', { n: count('open') }) }}</small></h1><p class="ox-sub">{{ t('gr.sub') }}</p></div>
       <div class="ox-acts">
-        <router-link class="btn" to="/merchant/group-runs/places" data-testid="gr-to-places">{{ t('gp.nav') }}</router-link>
+        <router-link class="btn" to="/merchant/group-runs/places" data-testid="gr-to-places">{{ t('gp.title') }}</router-link>
         <router-link class="btn" to="/merchant/settings#set-paycodes" data-testid="gr-to-codes">{{ t('gr.pay_codes') }}</router-link>
         <router-link class="btn primary" to="/merchant/group-runs/new" data-testid="gr-new">+ {{ t('gr.new') }}</router-link>
       </div>

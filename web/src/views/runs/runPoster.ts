@@ -13,6 +13,8 @@ export interface RunPosterIn {
   brand: string; logo?: string; title: string; line: string; note: string; link: string; code: string
   // a place's poster (SJ32) says what its QR is for in its own words
   scan?: string; codeLine?: string
+  // the store's 拼单码 (SJ31) is the customers' own group order: its line under the brand
+  tag?: string
 }
 
 // lines: the text broken where it no longer fits, at most max lines (the
@@ -87,7 +89,7 @@ function draw(p: RunPosterIn, qr: HTMLImageElement, logo: HTMLImageElement | nul
     c.fillStyle = RED; fit(c, [...p.brand][0] ?? '', W / 2, ly + side / 2 + 2, side, 52, 700)
   }
   c.fillStyle = '#fff'; fit(c, p.brand, W / 2, 164, W - 80, 40, 700)
-  c.fillStyle = GOLD; fit(c, t('gr.ps.tag'), W / 2, 212, W - 80, 26, 600)
+  c.fillStyle = GOLD; fit(c, p.tag ?? t('gr.ps.tag'), W / 2, 212, W - 80, 26, 600)
   // the time and the place, as big as they go
   c.fillStyle = INK; c.font = `700 58px ${FONT}`
   title.forEach((l, i) => c.fillText(l, W / 2, titleTop + i * 74 + 30, W - 100))

@@ -9,7 +9,7 @@ import { ownSite, checkoutPath, storePath } from '../site'
 import { canonical, pageTitle } from '../seo'
 import { computed, defineAsyncComponent, onMounted, onUnmounted, provide, reactive, ref, shallowRef, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { ApiError, get } from '../api'
+import { ApiError, get, post } from '../api'
 import { latest } from '../retry'
 import { addLine, lineKey, linePrice, pruneNoteTags, useCart } from '../cart'
 import { cartSums } from '../cartSums'
@@ -272,6 +272,7 @@ async function load() {
     if (cart.service === 'pickup' && !s.branch.pickup_enabled) cart.service = 'delivery'
     if (cart.zoneId && !s.zones.some(z => z.id === cart.zoneId)) cart.zoneId = null
     if (s.branch.zone_mode === 'map') await relocate()
+    void scanStart()
   } catch (e) {
     if (mine()) error.value = e instanceof ApiError && e.status === 404 ? t('not_found') : t('offline')
   }
@@ -402,15 +403,40 @@ const canGroup = computed(() => {
 const goFixed = computed(() => store.value?.brand ? { id: store.value.brand.id, name: pick(store.value.branch.name, store.value.branch.name_en),
   pic: store.value.logo || undefined, delivery: store.value.branch.delivery_enabled, pickup: store.value.branch.pickup_enabled } : null)
 async function openGroupStart() {
-  if (!(await loadCustomer())) { router.push(loginRoute(storePath(props.slug), props.slug)); return }
+  // from the store's 拼单码, it opens again once signed in
+  const back = codeFrom ? `${storePath(props.slug)}?start=${codeFrom}` : storePath(props.slug)
+  if (!(await loadCustomer())) { router.push(loginRoute(back, props.slug)); return }
   goStart.error = ''; goStart.open = true
+}
+// ?start=<code>: the store's 拼单码 scanned (docs/MERCHANT_GROUP_ORDER_DESIGN.md
+// SJ31): counted once a visit, and 发起拼单 opens when it is this brand's
+// code as it is now; an old code leaves the page as it is, with a word
+const startCode = !appendTok && !gorderId && !runCode && typeof route.query.start === 'string'
+  ? route.query.start.trim().toLowerCase().slice(0, 16) : ''
+let codeFrom = '', codeDone = false
+async function scanStart() {
+  const s = store.value
+  if (!startCode || codeDone || !s?.brand?.id || s.preview) return
+  codeDone = true
+  const seen = `run-code:${startCode}`
+  let again = false
+  try { again = !!sessionStorage.getItem(seen) } catch { /* no storage */ }
+  let brand = 0
+  try {
+    brand = (await post<{ brand_id: number }>(`/run-codes/${encodeURIComponent(startCode)}/scan`, { again })).brand_id
+    try { sessionStorage.setItem(seen, '1') } catch { /* no storage */ }
+  } catch { toast(t('ug.go.code_old')); return }
+  if (brand !== s.brand.id) return
+  if (!canGroup.value) { toast(t('ug.go.code_closed')); return }
+  codeFrom = startCode
+  await openGroupStart()
 }
 async function startGroup(p: import('../groupOrders').GOrderIn) {
   if (goStart.busy) return
   goStart.busy = true; goStart.error = ''
   const m = await gorders()
   try {
-    const v = await m.startGroupOrder(p)
+    const v = await m.startGroupOrder(codeFrom ? { ...p, code: codeFrom } : p)
     goStart.open = false
     void router.push({ path: `/group-orders/${v.id}/invite`, query: { new: '1' } })
   } catch (e) { goStart.error = m.gorderError(e, cur.value) } finally { goStart.busy = false }
