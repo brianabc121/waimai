@@ -16,7 +16,8 @@ import { currentRole, reloadUser, session } from '../../session'
 import { multiBrand } from '../../brands'
 import type { MyCash, Order, PayChannel, PayOptions } from '../../types'
 import { channelName } from '../../checkout'
-import { contactApps, contactName, contactPhone } from '../../addresses'
+import { callPhone, contactApps, contactName } from '../../addresses'
+import '../openapi/platformStrings'
 import { telHref } from '../../dial'
 import { shopPhone } from '../../phoneText'
 import { shrink } from '../../photo'
@@ -26,6 +27,7 @@ import { askNotifications } from './push'
 import '../../riderChat'
 import { enqueue, overlay, queue, send, useQueue } from './offline'
 import { addrMarked, changedFields, diffLine, oldAddrText } from '../../orderEdit'
+import { MONEY_FIELDS } from '../../orderFields'
 import { cashKeys, cashOffLine, cashRule, tenderLine, type CashRule } from '../../cash'
 import { amountLine } from '../../cashChange'
 import { apiChangeError, changeSplit, planAtDoor, riderChangeLine, storesMore, type ChangeTo } from '../../change'
@@ -496,11 +498,12 @@ const geoText = computed(() => !duty.on ? t('wk.duty.off_hint') : !props.active 
         <div v-if="mine(cur)" class="banner stack wk-changed" :class="addrChanged(cur) ? 'bad' : 'warn'" data-testid="rider-changed">
           <b>{{ t('oe.rd.bar', { fields: changedFields(cur), time: changeTime(cur) }) }}</b>
           <div v-if="addrChanged(cur)" data-testid="rider-addr-changed">{{ t('oe.rd.addr') }}</div>
-          <div v-for="d in (cur.changed!.diff ?? []).filter(x => x.field !== 'amount')" :key="d.field" class="small">{{ diffLine(d, cur.timezone) }}</div>
+          <div v-for="d in (cur.changed!.diff ?? []).filter(x => !MONEY_FIELDS.includes(x.field))" :key="d.field" class="small">{{ diffLine(d, cur.timezone) }}</div>
           <!-- a new discount on the way: what to collect at the door now, and why (mockup 02) -->
           <div v-if="cur.changed!.amount" class="small" data-testid="rider-amount-changed"><b>{{ amountLine(cur.changed!.amount, cur.currency, 'lq.rd.amount') }}</b>
             <div>{{ t('lq.rd.why', { s: cur.changed!.amount.why }) }}</div></div>
-          <div v-if="cur.changed!.money" class="small" data-testid="rider-fee-changed"><b>{{ t('oe.rd.money', { from: money(cur.changed!.money.fee_from, cur.currency), to: money(cur.changed!.money.fee_to, cur.currency) }) }}</b></div>
+          <!-- a delivery platform's order is paid on the platform: its fee is none of the rider's to collect -->
+          <div v-if="cur.changed!.money && cur.order_type !== 'platform'" class="small" data-testid="rider-fee-changed"><b>{{ t('oe.rd.money', { from: money(cur.changed!.money.fee_from, cur.currency), to: money(cur.changed!.money.fee_to, cur.currency) }) }}</b></div>
           <button v-if="unseen(cur)" class="btn primary block" :disabled="seeing" data-testid="rider-changes-ok" @click="gotIt(cur)">{{ t('oe.rd.ok') }}</button>
           <span v-else class="small" data-testid="rider-changes-seen">✓ {{ t('oe.rd.seen') }}</span>
         </div>
@@ -515,7 +518,7 @@ const geoText = computed(() => !duty.on ? t('wk.duty.off_hint') : !props.active 
             <div v-for="i in cur.items" :key="i.id" style="padding:3px 0">{{ i.qty }} × {{ both(i.name, i.name_en) }}<span v-if="i.batch_seq > 1" class="small" style="color:#b45309"> · {{ t('ao.n', { n: i.batch_seq - 1 }) }}</span></div></div>
           <div class="card"><div class="k">{{ t('wk.payment') }}</div>
             <div class="row between"><span>{{ due(cur) ? t('wk.cod') : t('wk.prepaid') }}</span>
-              <span v-if="due(cur)"><span v-if="was(cur)" class="small muted" data-testid="rider-was">{{ was(cur) }} </span><b class="amt">{{ money(collect(cur), cur.currency) }}</b></span><b v-else style="color:var(--ok)">{{ t('wk.no_cash') }}</b></div></div>
+              <span v-if="due(cur)"><span v-if="was(cur)" class="small muted" data-testid="rider-was">{{ was(cur) }} </span><b class="amt">{{ money(collect(cur), cur.currency) }}</b></span><b v-else style="color:var(--ok)" data-testid="rider-no-cash">{{ t(cur.order_type === 'platform' ? 'wk.platform_paid' : 'wk.no_cash') }}</b></div></div>
           <!-- the ticket's last 3 digits first (docs/HANDOFF_CHECK_DESIGN.md §5.3, mockup 03) -->
           <template v-if="cur.check">
             <div v-if="!cur.check.printed" class="banner warn small" data-testid="hc-not-printed">{{ t('hc.not_printed') }}</div>
@@ -540,7 +543,9 @@ const geoText = computed(() => !duty.on ? t('wk.duty.off_hint') : !props.active 
         <!-- on the way, then at the door -->
         <template v-else>
           <div class="card stack">
-            <div><b style="font-size:16px">{{ contactName(cur) }}</b> <span v-if="contactPhone(cur)" class="muted" data-testid="rider-phone">{{ shopPhone(contactPhone(cur)) }}</span>
+            <div><b style="font-size:16px">{{ contactName(cur) }}</b> <span v-if="callPhone(cur)" class="muted" data-testid="rider-phone">{{ shopPhone(callPhone(cur)) }}</span>
+              <span v-if="cur.contact_pin" class="tag" data-testid="rider-pin">{{ t('oa.p.o.pin', { pin: cur.contact_pin }) }}</span>
+              <div v-if="cur.platform?.push?.deliver_by" class="small muted" data-testid="rider-deliver-by">{{ t('oa.p.o.deliver_by', { at: whenText(cur.platform.push.deliver_by, cur.timezone) }) }}</div>
               <div class="wk-addr"><AddrText :o="cur" />
                 <ZoneTag v-if="cur.zone_name" :name="cur.zone_name" :color="cur.zone_color" />
                 <span v-if="cur.zone_distance_m" class="tag warn">{{ t('outside_zone', { n: cur.zone_distance_m }) }}</span></div>
@@ -549,7 +554,7 @@ const geoText = computed(() => !duty.on ? t('wk.duty.off_hint') : !props.active 
               <div v-if="cur.address_note" class="banner warn small" style="margin-top:6px">{{ t('wk.customer_note') }}：{{ cur.address_note }}</div></div>
             <div class="row">
               <a class="btn grow" :href="mapUrl(cur)" target="_blank" rel="noopener" data-act="navigate">{{ t('navigate') }}</a>
-              <a class="btn grow" :href="telHref(contactPhone(cur))" data-act="call" @click="contact(cur, 'call')">{{ t('call') }}</a>
+              <a class="btn grow" :href="telHref(callPhone(cur))" data-act="call" @click="contact(cur, 'call')">{{ t('call') }}</a>
             </div>
             <div v-if="contactApps(cur).length || cur.address_photo" class="small" data-testid="rider-contact">
               <span v-for="c in contactApps(cur)" :key="c.field">{{ c.label }} <b>{{ c.value }}</b>　</span>
@@ -566,7 +571,7 @@ const geoText = computed(() => !duty.on ? t('wk.duty.off_hint') : !props.active 
             <div class="wk-bar"><i :style="{ width: Math.round(waitShare * 100) + '%' }"></i></div>
             <div class="small muted">{{ t('sb.r.told', { n: cur.delivery!.wait_minutes || waitFor(cur) }) }} · {{ t('sb.r.came') }}</div>
             <div class="row">
-              <a class="btn grow" :href="telHref(contactPhone(cur))" data-act="wait-call" @click="contact(cur, 'call')">{{ t('sb.r.call') }}</a>
+              <a class="btn grow" :href="telHref(callPhone(cur))" data-act="wait-call" @click="contact(cur, 'call')">{{ t('sb.r.call') }}</a>
               <router-link v-if="cur.rider_chat" class="btn grow" data-act="wait-text" :to="`/work/chat/${cur.id}`" @click="contact(cur, 'text')">{{ t('sb.r.text') }}</router-link>
             </div>
             <div class="small muted" data-testid="rider-wait-counts">{{ t('sb.r.counts', { c: cur.delivery!.calls ?? 0, m: cur.delivery!.texts ?? 0 }) }}</div>
@@ -621,7 +626,7 @@ const geoText = computed(() => !duty.on ? t('wk.duty.off_hint') : !props.active 
               <div v-else-if="diff < 0" class="small" style="color:var(--warn)">{{ t('wk.short', { amt: money(-diff, cur.currency) }) }}</div>
               </template>
             </div>
-            <div v-else class="banner ok">{{ t('wk.prepaid') }} · {{ t('wk.no_cash') }}</div>
+            <div v-else class="banner ok">{{ cur.order_type === 'platform' ? t('wk.platform_paid') : t('wk.prepaid') + ' · ' + t('wk.no_cash') }}</div>
             <div class="card stack" data-testid="proof">
               <div class="row between">
                 <span>{{ t('wk.photo') }} <span v-if="cur.delivery?.proof_at" class="tag ok" data-testid="proof-done">{{ t('wk.photo_done') }}</span></span>

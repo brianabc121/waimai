@@ -51,6 +51,72 @@ type PushInput struct {
 	// Commission is what the platform takes, when it says (KF5).
 	Commission *int64 `json:"commission"`
 	Note       string `json:"note"`
+	// Delivery says who delivers the order and, when the store does, where
+	// to (docs/PLATFORM_ORDER_CHANGES_DESIGN.md §5.1). Without it Pickup says
+	// who comes for it, as before.
+	Delivery *PushDelivery `json:"delivery"`
+	// change: this is the order as the platform changed it (PushReplace):
+	// the shop is the order's, and of the delivery only who delivers and
+	// the fee are read, where it goes is changed on its own (§6).
+	change bool
+}
+
+// PushDelivery is who delivers a pushed order: the platform's rider
+// (platform, the default), the store itself (store) or nobody, the customer
+// comes for it (customer). Only of an order the store delivers are the
+// address, who receives it and the fee the customer paid for the delivery
+// kept (§5.1, Q5): the fee is the store's (rule KF8).
+type PushDelivery struct {
+	By        string        `json:"by"`
+	Address   PushAddress   `json:"address"`
+	Recipient PushRecipient `json:"recipient"`
+	Fee       *int64        `json:"fee"`
+	// DeliverBy is when the platform promised the customer the order.
+	DeliverBy *time.Time `json:"deliver_by"`
+	// Payment is how the customer pays an order the store delivers: prepaid
+	// (the platform has the money; the default and the only one taken) or
+	// cod, which is refused: the store's rider collects nothing for a
+	// platform (Q3).
+	Payment string `json:"payment"`
+}
+
+// PushAddress is where a store-delivered order goes: the street address,
+// the unit or floor, how to get in, and the point when the platform has it.
+type PushAddress struct {
+	Line string   `json:"line"`
+	Unit string   `json:"unit"`
+	Note string   `json:"note"`
+	Lat  *float64 `json:"lat"`
+	Lng  *float64 `json:"lng"`
+}
+
+// PushRecipient is who receives a store-delivered order: the number the
+// rider calls, the platform's relay number and its extension (PhonePin) when
+// it gives one instead of the customer's own.
+type PushRecipient struct {
+	Name     string `json:"name"`
+	Phone    string `json:"phone"`
+	PhonePin string `json:"phone_pin"`
+}
+
+// Who delivers a pushed order, as the order keeps it (orders.platform_pickup)
+// and as the partner says it (delivery.by).
+const (
+	PickupRider    = "rider"
+	PickupCustomer = "customer"
+	PickupStore    = "store"
+)
+
+// PushDeliveryBy is orders.platform_pickup in the partner's words (and the
+// merchants' API's: an order's platform.delivery_by).
+func PushDeliveryBy(pickup string) string {
+	switch pickup {
+	case PickupStore:
+		return "store"
+	case PickupCustomer:
+		return "customer"
+	}
+	return "platform"
 }
 
 // PushCustomer is who ordered, as the platform shows them (masked).
@@ -62,6 +128,10 @@ type PushCustomer struct {
 // PushLine is one line as pushed: UnitPrice is one of it, the options'
 // extra prices in it already.
 type PushLine struct {
+	// LineRef is the platform's own number of the line in this order: a
+	// changed order (PUT, PushReplace) names by it the line that is still
+	// the same one. Every line has one, each its own, or none has.
+	LineRef   string       `json:"line_ref"`
 	Ref       string       `json:"ref"`
 	Code      string       `json:"code"`
 	Name      string       `json:"name"`
@@ -101,6 +171,7 @@ type PushResult struct {
 	Currency        string     `json:"currency"`
 	Commission      int64      `json:"commission"`
 	Deducted        int64      `json:"deducted"`
+	Credited        int64      `json:"credited"`
 	Payout          int64      `json:"payout"`
 	UnmatchedLines  int        `json:"unmatched_lines"`
 	RiderStatus     string     `json:"rider_status"`
@@ -108,15 +179,50 @@ type PushResult struct {
 	CreatedAt       time.Time  `json:"created_at"`
 	ReadyAt         *time.Time `json:"ready_at"`
 	Replayed        bool       `json:"replayed"`
+	// Revision is the version the order stands at: 1 as it was pushed, then
+	// the number the platform gave its latest change that was made
+	// (docs/PLATFORM_ORDER_CHANGES_DESIGN.md §7.1).
+	Revision int `json:"revision"`
 	// TypedFirst: the store had typed this order in from the platform's
 	// tablet before it came: the push hangs on that order, nothing new was
 	// made, the amounts are the store's (review a8647ba E-3).
 	TypedFirst bool `json:"typed_first"`
 	Ignored    bool `json:"ignored,omitempty"`
+	// Delivery is who delivers the order, and of one the store delivers
+	// itself how far its rider is (docs/PLATFORM_ORDER_CHANGES_DESIGN.md
+	// §5.3): what the delivery.* callbacks say, to be read when one was lost.
+	Delivery PushedDelivery `json:"delivery"`
 	// BranchID is the store's, for the request log only.
 	BranchID int64 `json:"-"`
 
 	orderID int64
+}
+
+// PushedDelivery is a pushed order's delivery as its partner sees it. By is
+// platform, store or customer. The rest is of an order the store delivers:
+// the fee the customer paid for it, when the platform promised it, and the
+// store's rider: Status is waiting (nobody has it yet), assigned,
+// picked_up (on the way), delivered or failed; the rider's name, and the
+// number with its middle hidden (Q13). Courier says the store handed it to
+// an outside courier: RiderName is then the service's name, TrackURL its
+// tracking link when the store has one.
+type PushedDelivery struct {
+	By          string     `json:"by"`
+	Fee         int64      `json:"fee"`
+	DeliverBy   *time.Time `json:"deliver_by,omitempty"`
+	Status      string     `json:"status,omitempty"`
+	RiderName   string     `json:"rider_name,omitempty"`
+	RiderPhone  string     `json:"rider_phone,omitempty"`
+	Courier     bool       `json:"courier,omitempty"`
+	TrackURL    string     `json:"track_url,omitempty"`
+	AssignedAt  *time.Time `json:"assigned_at,omitempty"`
+	PickedUpAt  *time.Time `json:"picked_up_at,omitempty"`
+	DeliveredAt *time.Time `json:"delivered_at,omitempty"`
+	FailReason  string     `json:"fail_reason,omitempty"`
+	// ChangedAt is when the platform last changed the delivery (its own
+	// occurred_at of the latest change we made, §6): an older change than
+	// this is ignored.
+	ChangedAt *time.Time `json:"changed_at,omitempty"`
 }
 
 func pushText(s string, max int, field string) (string, error) {
@@ -135,15 +241,19 @@ func (in *PushInput) check() error {
 		return OpenFieldError("platform_order_no", "the platform's number of the order: 1 to 40 letters, digits or - _ # . and spaces")
 	}
 	in.ShopRef = strings.TrimSpace(in.ShopRef)
-	if in.ShopRef == "" {
+	if in.ShopRef == "" && !in.change {
 		return OpenFieldError("shop_ref", "the platform's number of the shop")
 	}
+	said := in.Pickup != ""
 	switch in.Pickup {
 	case "", "platform_rider", "rider":
-		in.Pickup = "rider"
+		in.Pickup = PickupRider
 	case "customer":
 	default:
 		return OpenFieldError("pickup", "platform_rider or customer")
+	}
+	if err := in.checkDelivery(said); err != nil {
+		return err
 	}
 	var err error
 	if in.Customer.Name, err = pushText(in.Customer.Name, 60, "customer.name"); err != nil {
@@ -161,9 +271,20 @@ func (in *PushInput) check() error {
 	if len(in.Items) > pushMaxLines {
 		return OpenFieldError("items", fmt.Sprintf("at most %d lines", pushMaxLines))
 	}
+	refs := map[string]bool{}
 	for i := range in.Items {
 		l := &in.Items[i]
 		f := fmt.Sprintf("items[%d].", i)
+		if l.LineRef, err = pushText(l.LineRef, 60, f+"line_ref"); err != nil {
+			return err
+		}
+		switch {
+		case (l.LineRef == "") != (in.Items[0].LineRef == ""):
+			return OpenFieldError(f+"line_ref", "every line has its line_ref, or none has")
+		case l.LineRef != "" && refs[l.LineRef]:
+			return OpenFieldError(f+"line_ref", "two lines have the same line_ref")
+		}
+		refs[l.LineRef] = true
 		if l.Ref, err = pushText(l.Ref, 80, f+"ref"); err != nil {
 			return err
 		}
@@ -219,6 +340,86 @@ func (in *PushInput) check() error {
 	}
 	if in.Commission != nil && (*in.Commission < 0 || *in.Commission > 100_000_000) {
 		return OpenFieldError("commission", "0 to 100000000 cents")
+	}
+	return nil
+}
+
+// checkDelivery puts delivery in shape and Pickup after it. pickupSaid: the
+// old pickup field came too, it may not say otherwise. A store-delivered
+// order needs the address, the number to call and the fee (0 for none); of
+// any other order the address is dropped here, never kept (Q5).
+func (in *PushInput) checkDelivery(pickupSaid bool) error {
+	d := in.Delivery
+	if d == nil {
+		return nil
+	}
+	by := PickupRider
+	switch strings.TrimSpace(d.By) {
+	case "", "platform":
+	case "store":
+		by = PickupStore
+	case "customer":
+		by = PickupCustomer
+	default:
+		return OpenFieldError("delivery.by", "platform, store or customer")
+	}
+	if pickupSaid && by != in.Pickup {
+		return OpenFieldError("delivery.by", "pickup says otherwise: send delivery alone")
+	}
+	in.Pickup = by
+	if by != PickupStore {
+		in.Delivery = &PushDelivery{By: PushDeliveryBy(by)}
+		return nil
+	}
+	d.By = "store"
+	switch d.Payment = strings.TrimSpace(d.Payment); d.Payment {
+	case "", "prepaid":
+		d.Payment = "prepaid"
+	case "cod":
+		return OpenFieldError("delivery.payment", "prepaid only: an order the customer pays for at the door is not taken")
+	default:
+		return OpenFieldError("delivery.payment", "prepaid (cod is not taken)")
+	}
+	if in.change {
+		if d.Fee == nil || *d.Fee < 0 || *d.Fee > 100_000_000 {
+			return OpenFieldError("delivery.fee", "what the customer paid for the delivery, in cents: 0 for none")
+		}
+		in.Delivery = &PushDelivery{By: "store", Fee: d.Fee, Payment: d.Payment}
+		return nil
+	}
+	var err error
+	if d.Address.Line, err = pushText(d.Address.Line, 200, "delivery.address.line"); err != nil {
+		return err
+	}
+	if d.Address.Line == "" {
+		return OpenFieldError("delivery.address.line", "where the store delivers the order to")
+	}
+	if d.Address.Unit, err = pushText(d.Address.Unit, 60, "delivery.address.unit"); err != nil {
+		return err
+	}
+	if d.Address.Note, err = pushText(d.Address.Note, 200, "delivery.address.note"); err != nil {
+		return err
+	}
+	if (d.Address.Lat == nil) != (d.Address.Lng == nil) {
+		return OpenFieldError("delivery.address.lat", "lat and lng together, or neither")
+	}
+	if d.Address.Lat != nil && (*d.Address.Lat < -90 || *d.Address.Lat > 90 || *d.Address.Lng < -180 || *d.Address.Lng > 180 ||
+		(*d.Address.Lat == 0 && *d.Address.Lng == 0)) {
+		return OpenFieldError("delivery.address.lat", "the point of the address: lat -90 to 90, lng -180 to 180")
+	}
+	if d.Recipient.Name, err = pushText(d.Recipient.Name, 60, "delivery.recipient.name"); err != nil {
+		return err
+	}
+	// the number as it came, as customer.phone: a relay number is common
+	d.Recipient.Phone = truncRunes(strings.TrimSpace(d.Recipient.Phone), 40)
+	if d.Recipient.Phone == "" {
+		return OpenFieldError("delivery.recipient.phone", "the number the store's rider calls")
+	}
+	if d.Recipient.PhonePin, err = pushText(d.Recipient.PhonePin, 12, "delivery.recipient.phone_pin"); err != nil {
+		return err
+	}
+	if d.Fee == nil || *d.Fee < 0 || *d.Fee > 100_000_000 {
+		return OpenFieldError("delivery.fee", "what the customer paid for the delivery, in cents: 0 for none")
 	}
 	return nil
 }
@@ -461,6 +662,15 @@ func (a *App) PushOrder(ctx context.Context, p *OpenPartner, in PushInput, raw [
 			return ErrD(http.StatusUnprocessableEntity, "PLATFORM_OFF", "the store does not sell on "+bp.Name+" now",
 				map[string]any{"shop_ref": shop.ShopRef})
 		}
+		// an order the store is to deliver itself is only taken when the
+		// store said it takes them from this platform (设置 › 开放接口 ›
+		// 外卖平台接入, Q2): a store without riders must never find one on
+		// its desk. The partner reads the switch in the store's status.
+		if in.Pickup == PickupStore && !bp.StoreDelivery {
+			return ErrD(http.StatusUnprocessableEntity, "STORE_DELIVERY_OFF",
+				"the store does not deliver "+bp.Name+" orders itself: push it for your rider or the customer to come for",
+				map[string]any{"field": "delivery.by", "shop_ref": shop.ShopRef})
+		}
 		// staff typed this order in from the platform's tablet already (the
 		// same number of the platform the same business day): the push hangs
 		// on that order instead of making a second one (review a8647ba E-3).
@@ -517,6 +727,20 @@ func (a *App) PushOrder(ctx context.Context, p *OpenPartner, in PushInput, raw [
 		if in.Commission != nil {
 			po.CommissionReason = PushCommissionReason
 		}
+		var deliverBy *time.Time
+		if in.Pickup == PickupStore {
+			if po.Delivery, err = pushDelivery(ctx, tx, b, in.Delivery); err != nil {
+				return err
+			}
+			// who receives it and the number the rider calls are the
+			// delivery's; the customer's above stand when it names none
+			if in.Delivery.Recipient.Name != "" {
+				po.CustomerName = in.Delivery.Recipient.Name
+			}
+			po.CustomerPhoneRaw = in.Delivery.Recipient.Phone
+			po.ContactPhone = keptPhone(in.Delivery.Recipient.Phone, b.CountryCode)
+			deliverBy = in.Delivery.DeliverBy
+		}
 		cur, err := platformMoney(b, bp, brand, pp, po, lines)
 		if err != nil {
 			if ae, ok := err.(*Error); ok && ae.Code == "VALIDATION" && strings.Contains(ae.Message, "platform's discount") {
@@ -540,22 +764,25 @@ func (a *App) PushOrder(ctx context.Context, p *OpenPartner, in PushInput, raw [
 			return err
 		}
 		if _, err := tx.Exec(ctx, `INSERT INTO platform_pushes (order_id, partner_id, branch_id, platform_id, platform_order_no,
-			shop_ref, platform_paid, our_total, amount_check, unmatched_lines, commission_given, body, accept_mode)
-			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)`, orderID, p.ID, b.ID, bp.ID, in.PlatformOrderNo, shop.ShopRef,
-			*in.CustomerPaid, cur.Totals.Total, check, unmatched, in.Commission, body, p.AcceptMode); err != nil {
+			shop_ref, platform_paid, our_total, amount_check, unmatched_lines, commission_given, body, accept_mode, deliver_by,
+			delivery_fee)
+			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15)`, orderID, p.ID, b.ID, bp.ID, in.PlatformOrderNo, shop.ShopRef,
+			*in.CustomerPaid, cur.Totals.Total, check, unmatched, in.Commission, body, p.AcceptMode, deliverBy,
+			cur.Totals.DeliveryFee); err != nil {
 			return err
 		}
 		for i, l := range pushed {
 			if _, err := tx.Exec(ctx, `INSERT INTO platform_push_lines (order_item_id, order_id, seq, ref, code, name, qty,
-				unit_price, matched) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`, lineIDs[i], orderID, i+1, l.in.Ref, l.in.Code, l.in.Name,
-				l.in.Qty, *l.in.UnitPrice, l.matched); err != nil {
+				unit_price, matched, line_ref) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`, lineIDs[i], orderID, i+1, l.in.Ref, l.in.Code, l.in.Name,
+				l.in.Qty, *l.in.UnitPrice, l.matched, l.in.LineRef); err != nil {
 				return err
 			}
 		}
 		if err := audit(ctx, tx, b.ID, orderID, actor, "order.platform_pushed", map[string]any{"partner_id": p.ID,
 			"partner": p.Name, "platform": bp.Name, "platform_no": in.PlatformOrderNo, "total": cur.Totals.Total,
 			"platform_paid": *in.CustomerPaid, "amount_check": check, "unmatched_lines": unmatched,
-			"commission": cur.Commission, "commission_given": in.Commission != nil}); err != nil {
+			"commission": cur.Commission, "commission_given": in.Commission != nil,
+			"delivery_by": PushDeliveryBy(in.Pickup), "delivery_fee": cur.Totals.DeliveryFee}); err != nil {
 			return err
 		}
 		// auto: taken on the platform already, straight to the kitchen; store:
@@ -579,6 +806,66 @@ func (a *App) PushOrder(ctx context.Context, p *OpenPartner, in PushInput, raw [
 	}
 	r.Replayed = replayed
 	return r, nil
+}
+
+// pushDelivery is where a pushed order the store delivers itself goes, as
+// the order keeps it. With the platform's point it is put in the store's
+// delivery area it falls in, for the dispatch desk's colours and minutes;
+// outside every area, or without a point, the order is taken all the same
+// and the desk says so (Q4): where a shop delivers to is set on the
+// platform, the customer chose and paid there.
+func pushDelivery(ctx context.Context, q Querier, b *Branch, d *PushDelivery) (*platformDelivery, error) {
+	out := &platformDelivery{Line: d.Address.Line, Unit: d.Address.Unit, Note: d.Address.Note, Lat: d.Address.Lat,
+		Lng: d.Address.Lng, Pin: d.Recipient.PhonePin, Fee: *d.Fee}
+	if out.Lat == nil {
+		return out, nil
+	}
+	zones, err := loadZones(ctx, q, b.ID, true)
+	if err != nil {
+		return nil, err
+	}
+	hit, nearest := matchZone(zones, LatLng{*out.Lat, *out.Lng}, b.ZoneToleranceM)
+	switch {
+	case hit != nil:
+		out.ZoneID, out.ZoneName, out.ZoneDistanceM = &hit.Zone.ID, hit.Zone.Name, &hit.DistanceM
+	case nearest != nil:
+		// how far outside the nearest area it is, for the desk's mark
+		out.ZoneDistanceM = &nearest.DistanceM
+	}
+	return out, nil
+}
+
+// MaskPushContacts hides who received the pushed orders the store delivered
+// itself once they are pushBodyDays over (delivered, or called off): the
+// number to call, its extension, the unit and the way in are blanked and the
+// name cut to its first letter (docs/PLATFORM_ORDER_CHANGES_DESIGN.md §5.5,
+// Q5). They were the platform's customers, kept to deliver one order, like
+// what was pushed (sealed, the same 30 days). The street address, the point
+// and the amounts stay for the store's accounts with the platform. The
+// worker's daily part; it returns how many orders it hid.
+func (a *App) MaskPushContacts(ctx context.Context) (int, error) {
+	tag, err := a.DB.Exec(ctx, `WITH due AS (
+			SELECT pp.order_id FROM platform_pushes pp JOIN orders o ON o.id = pp.order_id
+			WHERE pp.contact_masked_at IS NULL AND o.platform_pickup = 'store'
+				AND (o.fulfillment_status = 'delivered' OR o.acceptance_status IN ('cancelled', 'rejected'))
+				AND COALESCE(o.closed_at, o.completed_at, o.updated_at) < now() - make_interval(days => $1)
+			ORDER BY pp.order_id LIMIT 2000 FOR UPDATE OF pp SKIP LOCKED),
+		hid AS (UPDATE orders o SET contact_phone = '', customer_phone_raw = '', contact_pin = '', address_unit = '',
+				address_note = '', customer_name = CASE WHEN o.customer_name = '' THEN '' ELSE left(o.customer_name, 1) || '**' END
+			FROM due WHERE o.id = due.order_id),
+		-- and what the platform changed of them since (§6): the same parts
+		-- of each change it made
+		was AS (UPDATE order_changes c SET fields = order_change_masked(c.fields)
+			FROM due WHERE c.order_id = due.order_id AND c.actor_type = 'platform' AND c.fields <> order_change_masked(c.fields))
+		UPDATE platform_pushes pp SET contact_masked_at = now() FROM due WHERE pp.order_id = due.order_id`, pushBodyDays)
+	if err != nil {
+		return 0, wrap("mask pushed contacts", err)
+	}
+	// and the platforms' own riders, of every pushed order (§8)
+	if err := a.maskPushRiders(ctx); err != nil {
+		return 0, err
+	}
+	return int(tag.RowsAffected()), nil
 }
 
 // hangPushOn records a push of an order staff typed in already: the order
@@ -631,14 +918,32 @@ func pushBodyWhat(orderID int64) string {
 // pushResult is a pushed order as its partner sees it.
 func (a *App) pushResult(ctx context.Context, q Querier, p *OpenPartner, orderID int64) (*PushResult, error) {
 	var r PushResult
-	var acc, ful, pack string
+	var acc, ful, pack, pickup, task, failCode string
+	d := &r.Delivery
+	// the store's rider of an order it delivers itself: the task as it is
+	// now (a rider taken off it leaves a cancelled one), or the outside
+	// courier that has it
 	err := q.QueryRow(ctx, `SELECT pp.order_id, o.order_no, o.public_no, pp.platform_order_no, pp.shop_ref, pp.amount_check, pp.platform_paid,
 		pp.our_total, o.total, o.currency, pp.unmatched_lines, pp.rider_status, pp.cancel_reason, pp.created_at, o.packed_at,
-		o.acceptance_status, o.fulfillment_status, o.packing_status, o.branch_id, pp.typed_first, o.day_seq
-		FROM platform_pushes pp JOIN orders o ON o.id = pp.order_id WHERE pp.order_id=$1 AND pp.partner_id=$2`, orderID, p.ID).
+		o.acceptance_status, o.fulfillment_status, o.packing_status, o.branch_id, pp.typed_first, o.day_seq,
+		o.platform_pickup, o.delivery_fee, pp.deliver_by, COALESCE(k.status, ''), COALESCE(u.display_name, c.service, ''),
+		phone_masked(COALESCE(u.phone, '')), COALESCE(k.assigned_at, c.created_at), COALESCE(k.picked_up_at, o.handed_off_at),
+		COALESCE(k.delivered_at, o.completed_at),
+		COALESCE(NULLIF(k.fail_code, ''), (SELECT j.fail_code FROM courier_jobs j WHERE j.order_id = o.id AND j.status = 'failed'
+			ORDER BY j.id DESC LIMIT 1), ''), c.service IS NOT NULL, COALESCE(c.track_url, ''),
+		(SELECT max(x.occurred_at) FROM platform_push_changes x WHERE x.order_id = o.id AND x.kind = 'delivery' AND x.outcome = 'applied'),
+		pp.revision
+		FROM platform_pushes pp JOIN orders o ON o.id = pp.order_id
+		LEFT JOIN delivery_tasks k ON k.order_id = o.id AND k.status <> 'cancelled' AND o.platform_pickup = 'store'
+		LEFT JOIN users u ON u.id = k.rider_id
+		LEFT JOIN LATERAL (SELECT j.service, j.track_url, j.created_at FROM courier_jobs j
+			WHERE j.order_id = o.id AND j.status IN ('active', 'done') AND o.platform_pickup = 'store'
+			ORDER BY j.id DESC LIMIT 1) c ON k.id IS NULL
+		WHERE pp.order_id=$1 AND pp.partner_id=$2`, orderID, p.ID).
 		Scan(&r.orderID, &r.OrderID, &r.PublicNo, &r.PlatformOrderNo, &r.ShopRef, &r.AmountCheck, &r.PlatformPaid, &r.OurTotal, &r.Total,
 			&r.Currency, &r.UnmatchedLines, &r.RiderStatus, &r.CancelReason, &r.CreatedAt, &r.ReadyAt, &acc, &ful, &pack, &r.BranchID,
-			&r.TypedFirst, &r.DaySeq)
+			&r.TypedFirst, &r.DaySeq, &pickup, &d.Fee, &d.DeliverBy, &task, &d.RiderName, &d.RiderPhone, &d.AssignedAt,
+			&d.PickedUpAt, &d.DeliveredAt, &failCode, &d.Courier, &d.TrackURL, &d.ChangedAt, &r.Revision)
 	if isNoRows(err) {
 		return nil, ErrNotFound
 	} else if err != nil {
@@ -646,12 +951,29 @@ func (a *App) pushResult(ctx context.Context, q Querier, p *OpenPartner, orderID
 	}
 	r.Difference = r.OurTotal - r.PlatformPaid
 	r.Status = pushStatus(acc, ful, pack)
+	d.By = PushDeliveryBy(pickup)
+	if pickup != PickupStore {
+		*d = PushedDelivery{By: d.By}
+	} else if acc == "accepted" || acc == "pending" {
+		d.Status = pushDeliveryStatus(ful, task)
+		if d.Status == "waiting" || d.Status == "assigned" {
+			d.PickedUpAt = nil
+		}
+		if d.Status != "delivered" {
+			d.DeliveredAt = nil
+		}
+		if d.Status == "failed" {
+			if d.FailReason = failCode; d.FailReason == "" {
+				d.FailReason = "other"
+			}
+		}
+	}
 	info, err := platformInfo(ctx, q, []int64{orderID})
 	if err != nil {
 		return nil, err
 	}
 	if x := info[orderID]; x != nil {
-		r.Commission, r.Deducted, r.Payout = x.Commission, x.Deducted, x.Payout
+		r.Commission, r.Deducted, r.Credited, r.Payout = x.Commission, x.Deducted, x.Credited, x.Payout
 	}
 	return &r, nil
 }
@@ -665,12 +987,34 @@ func pushStatus(acceptance, fulfillment, packing string) string {
 		return "rejected"
 	case acceptance == "cancelled":
 		return "cancelled"
-	case fulfillment == "picked_up":
+	case fulfillment == "picked_up", fulfillment == "delivered":
 		return "completed"
+	// of an order the store delivers itself: its rider has it
+	case fulfillment == "out_for_delivery", fulfillment == "arrived", fulfillment == "delivery_failed":
+		return "delivering"
 	case packing == "packed":
 		return "ready"
 	}
 	return "accepted"
+}
+
+// pushDeliveryStatus is how far the store's rider is with an order the
+// store delivers itself, from the order and the rider's task: waiting until
+// a rider has it, assigned, picked_up once they left with it, delivered, or
+// failed (brought back; given out again it is assigned once more).
+func pushDeliveryStatus(fulfillment, task string) string {
+	switch fulfillment {
+	case "delivered":
+		return "delivered"
+	case "delivery_failed":
+		return "failed"
+	case "out_for_delivery", "arrived":
+		return "picked_up"
+	}
+	if task == "assigned" {
+		return "assigned"
+	}
+	return "waiting"
 }
 
 // PushRef names a partner's order: its number, and the platform when the
@@ -748,6 +1092,11 @@ func (a *App) PushCancel(ctx context.Context, p *OpenPartner, no PushRef, reason
 			return nil
 		case o.Fulfillment == "picked_up" || rider == "picked_up" || rider == "delivered":
 			return Err(http.StatusConflict, "ALREADY_DELIVERED", "the order was handed over already; take the money back with an adjustment")
+		// an order the store delivers itself: its rider left with it, or
+		// delivered it (docs/PLATFORM_ORDER_CHANGES_DESIGN.md §9). Brought
+		// back undelivered it is at the store again and can be called off.
+		case o.Fulfillment == "out_for_delivery" || o.Fulfillment == "arrived" || o.Fulfillment == "delivered":
+			return Err(http.StatusConflict, "ALREADY_DELIVERED", "the store's rider has left with the order; take the money back with an adjustment")
 		}
 		// first: the platform called it off, it is not told back (order.cancelled_by_store)
 		if _, err := tx.Exec(ctx, `UPDATE platform_pushes SET cancelled_at=COALESCE($2, now()), cancel_reason=$3 WHERE order_id=$1`,
@@ -762,103 +1111,6 @@ func (a *App) PushCancel(ctx context.Context, p *OpenPartner, no PushRef, reason
 	return a.pushResult(ctx, a.DB, p, id)
 }
 
-// PushRiderInput is what the platform says of its rider (§7.2 ④).
-type PushRiderInput struct {
-	Status     string     `json:"status"` // assigned, arrived, picked_up, delivered, failed
-	RiderName  string     `json:"rider_name"`
-	OccurredAt *time.Time `json:"occurred_at"`
-}
-
-var pushRiderOrder = map[string]int{"assigned": 1, "arrived": 2, "picked_up": 3, "delivered": 4, "failed": 4}
-
-// pushClockSkew is how far ahead of ours a platform's clock may be.
-const pushClockSkew = 2 * time.Minute
-
-// riderBehind says a rider update at at is behind the one kept: older
-// (but a status further on within pushClockSkew of it is two clocks a
-// little apart: it stands, at the kept time); at the same time and not
-// further on; or going back from taken away. It returns the time to keep.
-func riderBehind(status string, at time.Time, kept string, keptAt time.Time) (bool, time.Time) {
-	rank, keptRank := pushRiderOrder[status], pushRiderOrder[kept]
-	switch {
-	case (kept == "picked_up" || kept == "delivered") && rank < keptRank:
-		return true, at
-	case at.Before(keptAt) && rank > keptRank && keptAt.Sub(at) <= pushClockSkew:
-		return false, keptAt
-	case at.Before(keptAt):
-		return true, at
-	case at.Equal(keptAt) && rank < keptRank:
-		return true, at
-	}
-	return false, at
-}
-
-// PushRider notes the platform's rider. An update older than the newest
-// one kept is ignored (§7.7). A time ahead of ours by more than
-// pushClockSkew is taken as now; a status further on stands at the same
-// time or up to pushClockSkew before the kept one (one update with the
-// platform's time, the next without, ours); and once the rider took the
-// order away (picked_up, delivered) no earlier status goes back over it
-// (review a8647ba E-6). When the rider
-// took a packed order away the order is handed over, as staff would tap it.
-func (a *App) PushRider(ctx context.Context, p *OpenPartner, no PushRef, in PushRiderInput) (*PushResult, error) {
-	if _, ok := pushRiderOrder[in.Status]; !ok {
-		return nil, OpenFieldError("status", "assigned, arrived, picked_up, delivered or failed")
-	}
-	name, err := pushText(in.RiderName, 60, "rider_name")
-	if err != nil {
-		return nil, err
-	}
-	id, err := pushOrderOf(ctx, a.DB, p, no)
-	if err != nil {
-		return nil, err
-	}
-	at := time.Now()
-	if in.OccurredAt != nil && !in.OccurredAt.After(at.Add(pushClockSkew)) {
-		at = *in.OccurredAt
-	}
-	ignored := false
-	err = a.inTx(ctx, func(tx pgx.Tx) error {
-		o, err := lockOrder(ctx, tx, id)
-		if err != nil {
-			return err
-		}
-		var last *time.Time
-		var kept string
-		if err := tx.QueryRow(ctx, `SELECT rider_at, rider_status FROM platform_pushes WHERE order_id=$1 FOR UPDATE`, id).Scan(&last, &kept); err != nil {
-			return err
-		}
-		if last != nil {
-			var behind bool
-			if behind, at = riderBehind(in.Status, at, kept, *last); behind {
-				ignored = true
-				return nil
-			}
-		}
-		if _, err := tx.Exec(ctx, `UPDATE platform_pushes SET rider_status=$2, rider_name=CASE WHEN $3 <> '' THEN $3 ELSE rider_name END,
-			rider_at=$4 WHERE order_id=$1`, id, in.Status, name, at); err != nil {
-			return err
-		}
-		if err := audit(ctx, tx, o.BranchID, id, partnerActor(p), "order.platform_rider",
-			map[string]any{"status": in.Status, "rider": name}); err != nil {
-			return err
-		}
-		if (in.Status == "picked_up" || in.Status == "delivered") && o.Acceptance == "accepted" && o.Fulfillment == "awaiting_pickup" {
-			return a.handoff(ctx, tx, o, partnerActor(p))
-		}
-		return notify(ctx, tx, Event{BranchID: o.BranchID, OrderID: id})
-	})
-	if err != nil {
-		return nil, err
-	}
-	r, err := a.pushResult(ctx, a.DB, p, id)
-	if err != nil {
-		return nil, err
-	}
-	r.Ignored = ignored
-	return r, nil
-}
-
 // PushAdjustInput is money the platform took back from the store after the
 // order (§7.2 ⑥): Ref is the platform's number of it, so that it is
 // recorded once.
@@ -866,6 +1118,37 @@ type PushAdjustInput struct {
 	Amount int64  `json:"amount"`
 	Reason string `json:"reason"`
 	Ref    string `json:"ref"`
+	// Kind: deduction (the default: money taken back) or credit (money the
+	// platform adds to what it owes the store: 平台补款, rule KF12).
+	Kind string `json:"kind"`
+}
+
+// PushCreditsAnOrder is how many credits a platform gives one order: a
+// platform whose code loops with a new number each time stops here.
+const PushCreditsAnOrder = 20
+
+// PlatformCredit is a credit of the platform's on an order.
+type PlatformCredit struct {
+	Ref    string    `json:"ref"`
+	Amount int64     `json:"amount"`
+	Reason string    `json:"reason"`
+	At     time.Time `json:"at"`
+}
+
+// loadPlatformCredits puts the platforms' credits on the orders of out.
+func loadPlatformCredits(ctx context.Context, q Querier, ids []int64, out map[int64]*PlatformInfo) error {
+	return rowsEach(ctx, q, `SELECT order_id, ref, amount, reason, created_at FROM platform_credits WHERE order_id = ANY($1)
+		ORDER BY order_id, id`, []any{ids}, func(r pgx.Rows) error {
+		var oid int64
+		var c PlatformCredit
+		if err := r.Scan(&oid, &c.Ref, &c.Amount, &c.Reason, &c.At); err != nil {
+			return err
+		}
+		if info := out[oid]; info != nil {
+			info.Credits = append(info.Credits, c)
+		}
+		return nil
+	})
 }
 
 // PushAdjust records what the platform took back as a platform deduction
@@ -891,6 +1174,14 @@ func (a *App) PushAdjust(ctx context.Context, p *OpenPartner, no PushRef, in Pus
 	if in.Amount <= 0 || in.Amount > 100_000_000 {
 		return nil, OpenFieldError("amount", "more than 0, in cents")
 	}
+	credit := false
+	switch strings.TrimSpace(in.Kind) {
+	case "", "deduction":
+	case "credit":
+		credit = true
+	default:
+		return nil, OpenFieldError("kind", "deduction (the default) or credit")
+	}
 	id, err := pushOrderOf(ctx, a.DB, p, no)
 	if err != nil {
 		return nil, err
@@ -901,7 +1192,55 @@ func (a *App) PushAdjust(ctx context.Context, p *OpenPartner, no PushRef, in Pus
 		if err != nil {
 			return err
 		}
-		var had int64
+		// one number is one adjustment of one kind, for ever (KF12, KF5):
+		// the same again is answered with the order as it is, another
+		// amount or the other kind is a conflict
+		var had, hadCredit int64
+		err = tx.QueryRow(ctx, `SELECT amount FROM platform_credits WHERE order_id=$1 AND ref=$2`, id, ref).Scan(&hadCredit)
+		if err != nil && !isNoRows(err) {
+			return err
+		}
+		if err == nil {
+			if !credit || hadCredit != in.Amount {
+				return ErrD(http.StatusConflict, "IDEMPOTENCY_CONFLICT", "this adjustment number was recorded as a credit of another amount, or as a credit",
+					map[string]any{"field": "ref", "amount": hadCredit, "kind": "credit"})
+			}
+			return nil
+		}
+		if credit {
+			if err := tx.QueryRow(ctx, `SELECT amount FROM platform_adjust_refs WHERE order_id=$1 AND ref=$2`, id, ref).Scan(&had); err == nil {
+				return ErrD(http.StatusConflict, "IDEMPOTENCY_CONFLICT", "this adjustment number was recorded as a deduction",
+					map[string]any{"field": "ref", "amount": had, "kind": "deduction"})
+			} else if !isNoRows(err) {
+				return err
+			}
+			// the order's own amounts do not move (KF13): the platform owes
+			// the store this much more, whatever became of the order (it
+			// may have been called off with the food made); not of one the
+			// store never took
+			if o.Acceptance == "rejected" {
+				return ErrInvalidState("the store did not take this order")
+			}
+			var credits int
+			if err := tx.QueryRow(ctx, `SELECT count(*) FROM platform_credits WHERE order_id=$1`, id).Scan(&credits); err != nil {
+				return err
+			}
+			if credits >= PushCreditsAnOrder {
+				return OpenFieldError("ref", fmt.Sprintf("an order takes at most %d credits", PushCreditsAnOrder))
+			}
+			if _, err := tx.Exec(ctx, `INSERT INTO platform_credits (order_id, branch_id, partner_id, ref, amount, reason)
+				VALUES ($1,$2,$3,$4,$5,$6)`, id, o.BranchID, p.ID, ref, in.Amount, reason); err != nil {
+				return wrap("record the platform's credit", err)
+			}
+			if err := bump(ctx, tx, id); err != nil {
+				return err
+			}
+			if err := audit(ctx, tx, o.BranchID, id, actor, "order.platform_credit", map[string]any{"partner_id": p.ID, "partner": p.Name,
+				"amount": in.Amount, "reason": reason, "ref": ref}); err != nil {
+				return err
+			}
+			return notify(ctx, tx, Event{BranchID: o.BranchID, OrderID: id})
+		}
 		err = tx.QueryRow(ctx, `SELECT amount FROM platform_adjust_refs WHERE order_id=$1 AND ref=$2`, id, ref).Scan(&had)
 		if err == nil {
 			if had != in.Amount {

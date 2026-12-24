@@ -9,8 +9,11 @@ import './stickerAdminStrings'
 import './trainingAdminStrings'
 import './stockAdminStrings'
 import './community/community'
+import './community/heat'
+import './levels/levels'
 import './community/groupsAdmin'
 import './community/ownGroupsAdmin'
+import './community/meetupsAdmin'
 import './openAdminStrings'
 import './themeAdminStrings'
 import './channels/channels'
@@ -78,6 +81,7 @@ async function out() { if (!(await logout())) return; session.loaded = true; rou
       <router-link to="/admin/merchants">{{ t('ad.merchants') }}<span v-if="monitor.newStores" class="badge" data-testid="new-stores-badge">{{ monitor.newStores }}</span></router-link>
       <router-link to="/admin/items">{{ t('ad.items') }}</router-link>
       <router-link to="/admin/customers">{{ t('ad.customers') }}<span v-if="monitor.newApplications" class="badge" data-testid="applications-badge">{{ monitor.newApplications }}</span></router-link>
+      <router-link to="/admin/levels" data-testid="nav-levels">{{ t('ad.lv.nav') }}</router-link>
       <router-link to="/admin/members" data-testid="nav-members">{{ t('ad.members') }}</router-link>
       <router-link to="/admin/memberships" data-testid="nav-memberships">{{ t('ad.mbs.nav') }}</router-link>
       <router-link to="/admin/training" data-testid="nav-training">{{ t('ad.trn.nav') }}</router-link>
@@ -113,9 +117,11 @@ async function out() { if (!(await logout())) return; session.loaded = true; rou
       <router-link to="/admin/community/people" data-testid="nav-community-people">{{ t('cy.people') }}</router-link>
       <router-link to="/admin/community/groups" data-testid="nav-community-groups">{{ t('ad.grp.nav') }}</router-link>
       <router-link to="/admin/community/own-groups" data-testid="nav-community-own-groups">{{ t('ad.ug.nav') }}</router-link>
+      <router-link to="/admin/community/meetups" data-testid="nav-community-meetups">{{ t('ad.hz.nav') }}</router-link>
       <router-link to="/admin/community/appeals" data-testid="nav-community-appeals">{{ t('cy.appeals') }}<span v-if="monitor.appeals" class="badge">{{ monitor.appeals }}</span></router-link>
       <router-link to="/admin/community/words" data-testid="nav-community-words">{{ t('cy.words') }}</router-link>
       <router-link to="/admin/community/plazas" data-testid="nav-community-plazas">{{ t('cy.plazas') }}<span v-if="monitor.communityPaused" class="badge" data-testid="community-paused-badge">!</span></router-link>
+      <router-link to="/admin/community/heat" data-testid="nav-community-heat">{{ t('cy.heat') }}<span v-if="monitor.heatWaiting" class="badge" data-testid="heat-waiting-badge">{{ monitor.heatWaiting > 99 ? '99+' : monitor.heatWaiting }}</span></router-link>
       <router-link to="/admin/community/overview" data-testid="nav-community-overview">{{ t('cy.overview') }}</router-link>
       <router-link to="/admin/community/settings" data-testid="nav-community-settings">{{ t('cy.settings') }}</router-link>
       <router-link to="/admin/hire-stores" data-testid="nav-hire-stores">{{ t('ad.hs.nav') }}</router-link>

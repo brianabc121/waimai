@@ -6,6 +6,7 @@ import { get, post } from './api'
 import { extend, money, t } from './i18n'
 import { bookPath, offersPath, ownSite, ownSlug, storePath } from './site'
 import type { SlotDay } from './service'
+import type { MeetupCard } from './meetups'
 
 import { CARD_MAX, cardKey, cardKinds, readRefs, type CardKind, type CardRef } from './cardRefs'
 import './locations' // [位置] in the lists
@@ -15,8 +16,9 @@ export const NOTE_MAX = 200
 
 // One card as the person looking at it sees it now (internal/app/cards.go).
 export interface CardView {
-  k: CardKind; id: number; b?: number; d?: string
-  state: 'ok' | 'off' | 'sold_out' | 'paused' | 'early' | 'ended' | 'gone' | 'used' | 'expired' | 'invalid' | 'full'
+  k: CardKind; id: number; n?: string; b?: number; d?: string
+  // groups: a meetup for some groups only, which the one looking is not in (HZ33)
+  state: 'ok' | 'off' | 'sold_out' | 'paused' | 'early' | 'ended' | 'gone' | 'used' | 'expired' | 'invalid' | 'full' | 'groups'
   name?: string; pic?: string; price?: number; from?: boolean; currency?: string; tag?: string; text?: string
   for?: 'both' | 'delivery' | 'pickup'; hours?: string; starts_at?: string; expires_at?: string
   coupon_kind?: string; value?: number; threshold?: number; valid_days?: number; left?: number; claimed?: boolean; mine_id?: number; issuer?: string
@@ -32,6 +34,7 @@ export interface CardView {
   // a service order (order_kind service, starts_at, name its services); a booking card (staff, minutes, its next free times)
   order_kind?: string; staff?: string; minutes?: number; slots?: SlotDay[]
   class?: boolean // a booking card of a class: its slots are sessions with places
+  meetup?: MeetupCard // a meetup as it is now (docs/MEETUP_DESIGN.md HZ31)
 }
 // What a card message has beside its cards: the prices it was sent with, and
 // for the store that sent it, what the customer did (Q15).
@@ -50,8 +53,11 @@ const lookPath = (s: CardSide) => s.kind === 'customer' ? '/customer/chat-cards'
   : s.support ? `/merchant/branches/${s.bid}/support/cards` : `/merchant/branches/${s.bid}/chat-cards`
 const unfurlPath = (s: CardSide) => s.kind === 'customer' ? '/customer/chat-unfurl' : s.kind === 'platform' ? '/admin/chat-unfurl'
   : `/merchant/branches/${s.bid}/chat-unfurl`
+// a meetup's card goes with the code of its link (n), which lets one see it
 export const lookCards = (s: CardSide, cards: CardRef[], msgs: string[]) =>
-  post<{ cards: CardView[]; msgs: Record<string, CardMsg> }>(lookPath(s), { cards: cards.map(({ k, id, b, d }) => (d ? { k, id, b, d } : { k, id, b })), msgs })
+  post<{ cards: CardView[]; msgs: Record<string, CardMsg> }>(lookPath(s), {
+    cards: cards.map(({ k, id, b, d, n }) => (k === 'meetup' && n ? { k, id, n } : d ? { k, id, b, d } : { k, id, b })), msgs,
+  })
 export const unfurl = (s: CardSide, url: string) => get<Unfurled>(`${unfurlPath(s)}?url=${encodeURIComponent(url)}`)
 export const cardOpened = (chat: 'chat' | 'support', slug: string, msg: string, c: CardRef) =>
   post('/customer/chat-cards/open', { chat, slug, msg, k: c.k, id: c.id })
@@ -86,6 +92,7 @@ export function cardLink(v: CardView): string {
     case 'job': return `/jobs/${v.id}`
     case 'news': return `/news/${v.id}`
     case 'svc': return slug ? bookLink(slug, v) : ''
+    case 'meetup': return v.meetup ? `/events/${v.meetup.code}` : v.n ? `/events/${v.n}` : ''
   }
   return ''
 }
@@ -134,7 +141,8 @@ extend({
   'cm.group_invite': ['邀请你加入粉丝群', 'Join our customer group'], 'cm.group_mark': ['群', 'G'],
   'cm.group_members': ['{n} 人在群里', '{n} members'], 'cm.group_join': ['加入', 'Join'], 'cm.group_open': ['进群聊聊', 'Open'],
   'cm.kind_listing': ['[闲置]', '[Second-hand]'], 'cm.kind_job': ['[职位]', '[Job]'],
-  'cm.kind_news': ['[新闻]', '[News]'], 'cm.kind_svc': ['[预约]', '[Booking]'],
+  'cm.kind_news': ['[新闻]', '[News]'], 'cm.kind_svc': ['[预约]', '[Booking]'], 'cm.kind_meetup': ['[活动]', '[Event]'],
+  'cm.state_groups': ['这是群里的活动，你看不到', 'For some groups only'],
   'cm.svc_staff': ['找 {name}', 'With {name}'], 'cm.svc_free': ['最近有空', 'Next free times'], 'cm.svc_full': ['这几天约满了，点开看更多时间', 'Fully booked for now; open it for more times'],
   'cm.book': ['可预约', 'Bookings'],
   'cm.svc_class_free': ['有名额的课', 'Classes with places'], 'cm.svc_class_full': ['这几天的课满了，点开看课程表', 'Classes full for now; open the timetable'],

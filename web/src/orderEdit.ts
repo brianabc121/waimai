@@ -46,6 +46,7 @@ extend({
   'oe.r.other': ['其他', 'Other'],
   'oe.r.note': ['写一句为什么', 'Say why'],
   'oe.r.customer': ['顾客自己改的', 'Changed by the customer'],
+  'oe.r.platform': ['外卖平台改的', 'Changed by the delivery platform'],
   'oe.r.pick': ['先选为什么改', 'Pick why first'],
   'oe.sum': ['改了 {n} 项，金额不变', '{n} changed; the amount stays'],
   'oe.sum_none': ['还没改什么', 'Nothing changed yet'],
@@ -123,6 +124,7 @@ extend({
   // the change log
   'oe.l.empty': ['还没有记录', 'Nothing yet'],
   'oe.l.by.customer': ['顾客', 'Customer'],
+  'oe.l.by.platform': ['外卖平台', 'Delivery platform'],
   // a guest at a table adding to its bill by the table's code (review 21f1e0c F14-18: the line showed "oe.l.by.guest")
   'oe.l.by.guest': ['客人扫码', 'Guest (table code)'],
   'oe.l.by.key': ['开放接口', 'Open API'],
@@ -218,6 +220,7 @@ export function whyText(o: Pick<Order, 'service_type' | 'kind'>, field: string, 
 // time zone, "as soon as possible" for none, "(empty)" for an empty text.
 export function valueText(field: string, v: string, tz?: string): string {
   if (field === 'scheduled_for') return v ? whenText(v, tz) : t('oe.asap')
+  if (field === 'deliver_by') return v ? whenText(v, tz) : t('oe.empty')
   return v || t('oe.empty')
 }
 

@@ -2,7 +2,7 @@
 // How the customer's own pages sit on a wider screen. A phone sees only the
 // page. An iPad adds the red top bar and centres the page. A computer adds the
 // list of every page of "me" on the left, and the page fills the rest.
-import { onMounted } from 'vue'
+import { defineAsyncComponent, onMounted } from 'vue'
 import { inPane } from '../../im/pane'
 import CustomerNav from './CustomerNav.vue'
 import MeSide from './MeSide.vue'
@@ -13,6 +13,8 @@ defineProps<{ active: 'home' | 'plaza' | 'messages' | 'orders' | 'me' }>()
 onMounted(() => { if (!me.profile && window.matchMedia('(min-width: 768px)').matches) void loadProfile().catch(() => null) })
 // in the messages' two halves the bar is already above and the inbox on the left
 const pane = inPane()
+// a level they went up to is cheered once (docs/USER_LEVEL_DESIGN.md §9.3); loaded only then
+const LevelCheer = defineAsyncComponent(() => import('../../level/LevelCheer.vue'))
 </script>
 
 <template>
@@ -23,6 +25,7 @@ const pane = inPane()
       <MeSide />
       <div class="cf-main"><slot /></div>
     </div>
+    <LevelCheer v-if="me.profile?.lv_cheer" />
   </template>
 </template>
 

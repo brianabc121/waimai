@@ -818,6 +818,13 @@ func (a *App) ModQueue(ctx context.Context, f ModQueueFilter) ([]ModCase, int, m
 		return nil, 0, nil, err
 	}
 	counts["appeals"] = appeals
+	// hot posts that wait for the platform to go further: the number on
+	// the menu's "热度和跨地区" (docs/PLAZA_HEAT_DESIGN.md §9.4)
+	heat, err := heatStanding(ctx, a.DB)
+	if err != nil {
+		return nil, 0, nil, err
+	}
+	counts["heat_wait"] = heat.Waiting
 	return out, total, counts, crows.Err()
 }
 
@@ -1556,12 +1563,12 @@ func storeRemovedText(t *modTarget, rule, appealDays int) string {
 
 // noticeAction tells a customer what was done and how to appeal (§11.4).
 func (a *App) noticeAction(ctx context.Context, tx pgx.Tx, rules CommunityRules, actionID int64) error {
-	var kind, excerpt, target string
+	var kind, excerpt, target, why string
 	var customerID *int64
 	var rule, days, removed int
 	var until *time.Time
-	if err := tx.QueryRow(ctx, `SELECT kind, customer_id, excerpt, target_kind, rule, days, removed, until FROM moderation_actions WHERE id=$1`, actionID).
-		Scan(&kind, &customerID, &excerpt, &target, &rule, &days, &removed, &until); err != nil {
+	if err := tx.QueryRow(ctx, `SELECT kind, customer_id, excerpt, target_kind, rule, days, removed, until, note FROM moderation_actions WHERE id=$1`, actionID).
+		Scan(&kind, &customerID, &excerpt, &target, &rule, &days, &removed, &until, &why); err != nil {
 		return err
 	}
 	if customerID == nil {
@@ -1571,6 +1578,26 @@ func (a *App) noticeAction(ctx context.Context, tx pgx.Tx, rules CommunityRules,
 		"appeal_days": fmt.Sprint(rules.AppealDays), "what": target}
 	m := Message{Kind: "community", Link: fmt.Sprintf("/me/community?action=%d", actionID), Args: args}
 	switch {
+	case slices.Contains(heatActionKinds, kind):
+		// what the platform decided about a hot post's reach, and why
+		// (docs/PLAZA_HEAT_DESIGN.md §8, §11)
+		args["why"] = why
+		m.Key = "community." + kind
+		switch kind {
+		case "reach_hold":
+			m.Title, m.TitleEn = "你的一条热门动态暂时不再往更远的城市展示", "A trending post of yours is not shown to cities further away for now"
+			m.Body = fmt.Sprintf("“%s”。原因：%s。可以在 %d 天内申诉。", excerpt, why, rules.AppealDays)
+			m.BodyEn = fmt.Sprintf("“%s”. Why: %s. You can appeal within %d days.", excerpt, why, rules.AppealDays)
+		case "reach_local":
+			m.Title, m.TitleEn = "你的一条动态现在只在本城展示", "A post of yours is now shown in its own city only"
+			m.Body = fmt.Sprintf("“%s”。原因：%s。可以在 %d 天内申诉。", excerpt, why, rules.AppealDays)
+			m.BodyEn = fmt.Sprintf("“%s”. Why: %s. You can appeal within %d days.", excerpt, why, rules.AppealDays)
+		default:
+			m.Title, m.TitleEn = "你的一条动态被认定刷热度", "The heat of a post of yours was found to be made up"
+			m.Body = fmt.Sprintf("“%s” 的热度已清零，%d 天内你的动态只在本城展示。原因：%s。可以在 %d 天内申诉。", excerpt, days, why, rules.AppealDays)
+			m.BodyEn = fmt.Sprintf("“%s” has no heat any more, and for %d days your posts are shown in your own city only. Why: %s. You can appeal within %d days.",
+				excerpt, days, why, rules.AppealDays)
+		}
 	case kind == "plaza_out":
 		m.Key = "community.plaza_out"
 		m.Title, m.TitleEn = "你的一条动态不进附近广场了", "A post of yours is no longer shown in the plaza"
@@ -1793,7 +1820,12 @@ func (a *App) modActionsBy(ctx context.Context, order, where string, args ...any
 func (a *App) MyCommunityActions(ctx context.Context, customerID int64) ([]ModAction, error) {
 	list, err := a.modActions(ctx, `m.customer_id=$1`, customerID)
 	for i := range list {
-		list[i].By, list[i].AppealBy, list[i].Note, list[i].Who = "", "", "", ""
+		list[i].By, list[i].AppealBy, list[i].Who = "", "", ""
+		// the platform's note is its own, but for what it decided about a hot
+		// post's reach: there it is the reason the writer was told
+		if !slices.Contains(heatActionKinds, list[i].Kind) {
+			list[i].Note = ""
+		}
 	}
 	return list, err
 }
@@ -1802,7 +1834,10 @@ func (a *App) MyCommunityActions(ctx context.Context, customerID int64) ([]ModAc
 func (a *App) StoreCommunityActions(ctx context.Context, branchID int64) ([]ModAction, error) {
 	list, err := a.modActions(ctx, `m.branch_id=$1`, branchID)
 	for i := range list {
-		list[i].By, list[i].AppealBy, list[i].Note, list[i].Who = "", "", "", ""
+		list[i].By, list[i].AppealBy, list[i].Who = "", "", ""
+		if !slices.Contains(heatActionKinds, list[i].Kind) {
+			list[i].Note = ""
+		}
 	}
 	return list, err
 }
@@ -1877,6 +1912,8 @@ func (a *App) DecideAppeal(ctx context.Context, actor AdminActor, actionID int64
 		return ErrValidation("the note is at most 500 characters")
 	}
 	var note *storeNoteJob
+	// a post whose reach the appeal gave back: worked out again at once
+	var heatBack int64
 	err := a.inTx(ctx, func(tx pgx.Tx) error {
 		var kind, appeal, tk, excerpt string
 		var customerID, branchID *int64
@@ -1960,6 +1997,15 @@ func (a *App) DecideAppeal(ctx context.Context, actor AdminActor, actionID int64
 				}
 				afterCommit(tx, forgetJobsHome)
 			}
+			if slices.Contains(heatActionKinds, kind) {
+				if err := heatAppealWon(ctx, tx, kind, tid); err != nil {
+					return err
+				}
+				if _, err := tx.Exec(ctx, `UPDATE moderation_actions SET lifted_at=now() WHERE id=$1`, actionID); err != nil {
+					return err
+				}
+				heatBack = tid
+			}
 			if kind == "market_off" {
 				if _, err := tx.Exec(ctx, `UPDATE community_profiles SET market_off_until=NULL WHERE customer_id=$1`, customerID); err != nil {
 					return err
@@ -1981,7 +2027,8 @@ func (a *App) DecideAppeal(ctx context.Context, actor AdminActor, actionID int64
 					}
 				}
 			}
-			if customerID != nil && kind != "mute" && kind != "market_off" && kind != "plaza_out" {
+			// (a decision about a hot post's reach never counted against them)
+			if customerID != nil && kind != "mute" && kind != "market_off" && kind != "plaza_out" && !slices.Contains(heatActionKinds, kind) {
 				if _, err := tx.Exec(ctx, `UPDATE community_profiles SET strikes = greatest(strikes - 1, 0),
 					struck_at = CASE WHEN strikes <= 1 THEN NULL ELSE struck_at END WHERE customer_id=$1`, *customerID); err != nil {
 					return err
@@ -2013,6 +2060,8 @@ func (a *App) DecideAppeal(ctx context.Context, actor AdminActor, actionID int64
 				text = "你的申诉通过了，门店可以照常进附近广场。"
 			case in.Overturn && kind == "plaza_out":
 				text = "你的申诉通过了，动态回到附近广场。"
+			case in.Overturn && slices.Contains(heatActionKinds, kind):
+				text = "你的申诉通过了，动态恢复按热度展示。"
 			case in.Overturn && tk == "job":
 				text = "你的申诉通过了，职位已恢复显示。"
 			case in.Overturn && tk == "deal":
@@ -2032,6 +2081,9 @@ func (a *App) DecideAppeal(ctx context.Context, actor AdminActor, actionID int64
 		return adminAudit(ctx, tx, actor, "community.appeal", "moderation_action", actionID,
 			map[string]any{"result": result, "same_admin": same})
 	})
+	if err == nil && heatBack != 0 {
+		_, err = a.runHeat(ctx, []int64{heatBack})
+	}
 	return err
 }
 
@@ -2263,8 +2315,14 @@ type WordIn struct {
 }
 
 func (a *App) AddCommunityWords(ctx context.Context, actor AdminActor, in WordIn) (int, error) {
-	if in.Kind != "block" && in.Kind != "watch" && in.Kind != "rude" {
+	// heat: words that trade something for likes and comments; a post with
+	// one waits for the platform before it is read further away
+	// (docs/PLAZA_HEAT_DESIGN.md §10). They break no rule.
+	if in.Kind != "block" && in.Kind != "watch" && in.Kind != "rude" && in.Kind != "heat" {
 		return 0, ErrValidation("unknown kind")
+	}
+	if in.Kind == "heat" {
+		in.Rule = 0
 	}
 	if in.Rule < 0 || in.Rule > 6 {
 		return 0, ErrValidation("unknown rule")
@@ -2330,7 +2388,7 @@ func (a *App) ScanWords(ctx context.Context, actor AdminActor, ids []int64) (int
 	}
 	var pick []communityWord
 	for _, w := range words {
-		if (len(ids) == 0 || slices.Contains(ids, w.ID)) && w.Kind != "rude" && w.norm != "" {
+		if (len(ids) == 0 || slices.Contains(ids, w.ID)) && w.Kind != "rude" && w.Kind != "heat" && w.norm != "" {
 			pick = append(pick, w)
 		}
 	}
@@ -2414,8 +2472,10 @@ var communityCleanup = []string{
 	`DELETE FROM store_media m WHERE m.purpose = 'post' AND m.created_at < now() - interval '7 days'
 		AND NOT EXISTS (SELECT 1 FROM posts p WHERE p.media @> jsonb_build_array(jsonb_build_object('media', m.id)))`,
 	`DELETE FROM content_reports WHERE created_at < now() - interval '400 days'`,
-	// the raw marks behind the posts' numbers (post_stats.go)
-	`DELETE FROM post_seen WHERE day < current_date - 7`,
+	// the raw marks behind the posts' numbers (post_stats.go); who opened
+	// and shared a post is kept for its heat and the heat's "试算" (post_heat.go)
+	`DELETE FROM post_seen WHERE kind NOT IN ('open', 'share') AND day < current_date - 7`,
+	fmt.Sprintf(`DELETE FROM post_seen WHERE day < current_date - %d`, heatSeenDays),
 	`DELETE FROM post_touches WHERE at < now() - interval '7 days'`,
 	`DELETE FROM post_writes WHERE day < current_date - 7`,
 	// whom a store opened, kept the day only; how many, 90 days (docs/PROFILE_MOMENTS_DESIGN.md §8.4)

@@ -68,6 +68,8 @@ var workerTasks = []struct {
 	{"market_sweep", cleanupInterval},
 	{"plaza_merge", cleanupInterval},
 	{"group_clock", workerTick},
+	// meetups' deadlines, reminders and ends (docs/MEETUP_DESIGN.md HZ21, HZ23)
+	{"meetup_clock", workerTick},
 	// the head office's hand-downs set for a time (docs/CHAIN_DESIGN.md §7.5)
 	{"hq_publish", workerTick},
 	{"group_brake", cleanupInterval},
@@ -119,7 +121,17 @@ var workerTasks = []struct {
 	{"open_key_remind", cleanupInterval},
 	// the store templates stores show, watched (docs/STORE_THEME_DESIGN.md §9)
 	{"theme_watch", themeWatchInterval},
+	// the heat of the posts in the plaza worked out again (docs/PLAZA_HEAT_DESIGN.md §5.4)
+	{"post_heat", heatInterval},
+	// 用户等级: once a day everyone something changed for is worked out, on
+	// the 1st the month's review (docs/USER_LEVEL_DESIGN.md §7.2, DJ30)
+	{"level_daily", levelDailyInterval},
 }
+
+// levelDailyInterval is how often the worker looks whether the day's run
+// of the levels is due (and goes on with one that did not finish): the run
+// itself is once a day, at the rules' hour.
+const levelDailyInterval = time.Minute
 
 // themeWatchInterval is how often the store templates' numbers are looked
 // at: a template more than 1% of whose opens broke is blocked within minutes.
@@ -163,6 +175,8 @@ type Worker struct {
 	lastChecklists  time.Time
 	lastOpenAlerts  time.Time
 	lastThemeWatch  time.Time
+	lastHeat        time.Time
+	lastLevels      time.Time
 }
 
 // NewWorker prepares a worker loop. embedded says that it runs inside the api process.
@@ -327,6 +341,7 @@ func (w *Worker) tickSlow(ctx context.Context) {
 		m, err := a.RunGroupSchedules(ctx)
 		return n + m, err
 	})
+	w.runTask(ctx, "meetup_clock", a.RunMeetupClock)
 	if time.Since(w.lastBatches) > aiBatchCheck {
 		w.runTask(ctx, "ai_batch_poll", a.AIBatchPoll)
 		w.lastBatches = time.Now()
@@ -349,6 +364,14 @@ func (w *Worker) tickSlow(ctx context.Context) {
 	if time.Since(w.lastThemeWatch) > themeWatchInterval {
 		w.runTask(ctx, "theme_watch", a.ThemeWatch)
 		w.lastThemeWatch = time.Now()
+	}
+	if time.Since(w.lastHeat) > heatInterval {
+		w.runTask(ctx, "post_heat", a.RunPostHeat)
+		w.lastHeat = time.Now()
+	}
+	if time.Since(w.lastLevels) > levelDailyInterval {
+		w.runTask(ctx, "level_daily", a.LevelDaily)
+		w.lastLevels = time.Now()
 	}
 	if time.Since(w.lastSEO) > seoNotifyInterval {
 		w.runTask(ctx, "seo_notify", a.SEONotify)
@@ -423,7 +446,14 @@ func (w *Worker) tickSlow(ctx context.Context) {
 		w.runTask(ctx, "rota_open_notice", a.RotaOpenNotice)
 		w.runTask(ctx, "stock_daily", a.StockDaily)
 		w.runTask(ctx, "stock_alerts", a.StockAlerts)
-		w.runTask(ctx, "open_api_roll", func(ctx context.Context) (int, error) { return 0, a.RollOpenStats(ctx) })
+		w.runTask(ctx, "open_api_roll", func(ctx context.Context) (int, error) {
+			if err := a.RollOpenStats(ctx); err != nil {
+				return 0, err
+			}
+			// and the platforms' customers' numbers and doors, kept to
+			// deliver their orders, hidden once those are 30 days over
+			return a.MaskPushContacts(ctx)
+		})
 		w.runTask(ctx, "open_key_remind", a.RemindOpenKeys)
 		w.lastCleanup = time.Now()
 	}

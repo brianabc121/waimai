@@ -3,7 +3,6 @@ package httpapi_test
 import (
 	"fmt"
 	"testing"
-	"time"
 )
 
 // The balance pay code and the standing yes over HTTP
@@ -16,7 +15,7 @@ func TestConsentOverHTTP(t *testing.T) {
 	f := newFixture(t)
 	b := fmt.Sprint(f.branchID)
 	cashier, kitchen := login(t, f.cashier), login(t, f.kitchen)
-	phone := fmt.Sprintf("+6392%08d", time.Now().UnixNano()%1e8)
+	phone := newPhone()
 	cust := newClient(t)
 	sent := cust.want(200, "", "POST", "/otp/request", map[string]string{"phone": phone})
 	cust.want(200, "", "POST", "/otp/verify", map[string]string{"phone": phone, "code": sent["dev_code"].(string)})

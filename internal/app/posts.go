@@ -57,6 +57,21 @@ type PostMedia struct {
 	Media int64 `json:"media,omitempty"`
 }
 
+// sameMedia says the pictures and videos kept (as JSON) are those given, in order.
+func sameMedia(kept []byte, media []PostMedia) bool {
+	var was []PostMedia
+	_ = json.Unmarshal(kept, &was)
+	if len(was) != len(media) {
+		return false
+	}
+	for i := range was {
+		if was[i].URL != media[i].URL {
+			return false
+		}
+	}
+	return true
+}
+
 // PostFace is who a post or a comment is by, as customers see them.
 type PostFace struct {
 	Kind string `json:"kind"` // brand, customer
@@ -69,6 +84,9 @@ type PostFace struct {
 	// a customer: their page's number, and whether they have a picture
 	Handle string `json:"handle,omitempty"`
 	Avatar bool   `json:"avatar,omitempty"`
+	// Lv: their level, where others may see it (docs/USER_LEVEL_DESIGN.md
+	// §9.4, DJ37, DJ38); 0 shows nothing
+	Lv int `json:"lv,omitempty"`
 }
 
 // FeedPost is one post as its reader sees it.
@@ -98,6 +116,13 @@ type FeedPost struct {
 	Action *PostAction `json:"action,omitempty"`
 	// Stats: what it brought, for its store's list (§5.3)
 	Stats *PostStats `json:"stats,omitempty"`
+	// Heat: its heat in the plaza, for its store's list (PLAZA_HEAT_DESIGN
+	// §8), and in the plaza on a hot post's card (§7.1)
+	Heat int `json:"heat,omitempty"`
+	// Reach: how far it is read and what each city saw of it, and
+	// HeatAction: what the platform decided about that, for its store's list (§8)
+	Reach      *PostReach  `json:"reach,omitempty"`
+	HeatAction *PostAction `json:"heat_action,omitempty"`
 	// Template it started from, for the store's own list
 	Template string    `json:"template,omitempty"`
 	BrandID  int64     `json:"brand_id,omitempty"`
@@ -123,6 +148,14 @@ type FeedPost struct {
 	// (docs/PLAZA_RADIUS_DESIGN.md §6.3)
 	Area string `json:"area,omitempty"`
 	Km   *int   `json:"km,omitempty"`
+	// in a city's plaza, a post read there from past the city's circle
+	// because it is hot (docs/PLAZA_HEAT_DESIGN.md §7): Far; Hot says how it
+	// got there, "hot" by its heat or "pick" by the platform's hand ("平台
+	// 推荐"), and marks every post of the tab "热门"; FarHead: the first of
+	// those that follow the city's own posts under a line ("外地热门")
+	Far     bool   `json:"far,omitempty"`
+	Hot     string `json:"hot,omitempty"`
+	FarHead bool   `json:"far_head,omitempty"`
 }
 
 // PostTag is the store a customer's post is about: one they ordered from
@@ -157,6 +190,8 @@ type PostAction struct {
 	At     time.Time  `json:"at"`
 	Appeal string     `json:"appeal"`
 	Until  *time.Time `json:"appeal_until,omitempty"`
+	// Note: why, for a decision about a hot post's reach
+	Note string `json:"note,omitempty"`
 }
 
 // PostIn is a post a store writes.
@@ -495,9 +530,10 @@ func (a *App) EditPost(ctx context.Context, branchID, postID int64, in PostIn) e
 	}
 	return a.inTx(ctx, func(tx pgx.Tx) error {
 		var brandID int64
-		var status, audience string
-		err := tx.QueryRow(ctx, `SELECT brand_id, status, audience FROM posts WHERE id=$1 AND branch_id=$2 AND author='brand' FOR UPDATE`,
-			postID, branchID).Scan(&brandID, &status, &audience)
+		var status, audience, wasBody string
+		var wasMedia []byte
+		err := tx.QueryRow(ctx, `SELECT brand_id, status, audience, body, media FROM posts WHERE id=$1 AND branch_id=$2 AND author='brand' FOR UPDATE`,
+			postID, branchID).Scan(&brandID, &status, &audience, &wasBody, &wasMedia)
 		if isNoRows(err) {
 			return errPostNotFound
 		}
@@ -544,6 +580,13 @@ func (a *App) EditPost(ctx context.Context, branchID, postID int64, in PostIn) e
 				lang = coalesce(nullif($10, ''), lang)
 			WHERE id=$1`, postID, in.Body, mediaJSON, cardsJSON, comments, in.Template, next, at, in.toPlaza(), in.Lang); err != nil {
 			return err
+		}
+		// a hot post that says something else now goes back to its city
+		// (docs/PLAZA_HEAT_DESIGN.md §10)
+		if in.Body != wasBody || !sameMedia(wasMedia, media) {
+			if err := heatEdited(ctx, tx, postID); err != nil {
+				return err
+			}
 		}
 		// set to go out now with the pin it was given: it takes the pin as one
 		// whose time came does (PublishDuePosts), the one pinned before gives
@@ -646,6 +689,12 @@ type postRow struct {
 	// where it is (PLAZA_RADIUS_DESIGN §7): a customer's some hundred metres off
 	lat, lng *float64
 	area     string
+	// its heat, the tier of it, how far past a city's circle it is read and
+	// by whose doing (PLAZA_HEAT_DESIGN §6); far: past the circle of the
+	// city it is read in
+	heatNow, heatTier, reachKm int
+	reachMode                  string
+	far                        bool
 }
 
 // tagItem is a product of a customer's post ("同款"): its name as it was, to search by.
@@ -656,14 +705,16 @@ type tagItem struct {
 
 const postCols = `p.id, p.author, coalesce(p.branch_id, 0), coalesce(p.brand_id, 0), coalesce(p.customer_id, 0), p.body, p.lang, p.media, p.cards,
 	p.status, p.pinned_at IS NOT NULL, p.comments_on, p.publish_at, p.edited_at IS NOT NULL, p.likes, p.comments, p.template, p.held,
-	coalesce(p.plaza_id, 0), p.plaza, p.topic, coalesce(p.tag_brand_id, 0), p.tag_items, p.created_at, p.lat, p.lng, p.area, p.audience`
+	coalesce(p.plaza_id, 0), p.plaza, p.topic, coalesce(p.tag_brand_id, 0), p.tag_items, p.created_at, p.lat, p.lng, p.area, p.audience,
+	p.heat, p.heat_tier, p.reach_km, p.reach_mode`
 
 func scanPost(row pgx.CollectableRow) (*postRow, error) {
 	var p postRow
 	var media, cards, items []byte
 	if err := row.Scan(&p.ID, &p.Author.Kind, &p.branchID, &p.brandID, &p.customerID, &p.Body, &p.Lang, &media, &cards,
 		&p.Status, &p.Pinned, &p.CommentsOn, &p.At, &p.Edited, &p.Likes, &p.Comments, &p.Template, &p.held,
-		&p.PlazaID, &p.Plaza, &p.Topic, &p.tagBrandID, &items, &p.createdAt, &p.lat, &p.lng, &p.area, &p.Audience); err != nil {
+		&p.PlazaID, &p.Plaza, &p.Topic, &p.tagBrandID, &items, &p.createdAt, &p.lat, &p.lng, &p.area, &p.Audience,
+		&p.heatNow, &p.heatTier, &p.reachKm, &p.reachMode); err != nil {
 		return nil, err
 	}
 	p.Media = []PostMedia{}
@@ -709,7 +760,7 @@ func customerFaces(ctx context.Context, q Querier, ids []int64) (map[int64]PostF
 	if len(ids) == 0 {
 		return out, nil
 	}
-	rows, err := q.Query(ctx, `SELECT c.id, coalesce(nullif(c.nickname, ''), '食客'), c.avatar_at IS NOT NULL, coalesce(p.handle, '')
+	rows, err := q.Query(ctx, `SELECT c.id, coalesce(nullif(c.nickname, ''), '食客'), c.avatar_at IS NOT NULL, coalesce(p.handle, ''), customer_lv(c.id)
 		FROM customers c LEFT JOIN community_profiles p ON p.customer_id = c.id WHERE c.id = ANY($1)`, ids)
 	if err != nil {
 		return nil, err
@@ -718,7 +769,7 @@ func customerFaces(ctx context.Context, q Querier, ids []int64) (map[int64]PostF
 	for rows.Next() {
 		var id int64
 		f := PostFace{Kind: "customer"}
-		if err := rows.Scan(&id, &f.Name, &f.Avatar, &f.Handle); err != nil {
+		if err := rows.Scan(&id, &f.Name, &f.Avatar, &f.Handle, &f.Lv); err != nil {
 			return nil, err
 		}
 		out[id] = f
@@ -1052,6 +1103,13 @@ func (a *App) visiblePost(ctx context.Context, v PostViewer, id int64) (*postRow
 	case p.Status != "published":
 		return nil, errPostNotFound
 	}
+	// a meetup's post: whoever sees the meetup (docs/MEETUP_DESIGN.md §14.2)
+	if ok, err := meetupPostSees(ctx, a.DB, p.ID, v.CustomerID, v.BranchID); err != nil || !ok {
+		if err == nil {
+			err = errPostNotFound
+		}
+		return nil, err
+	}
 	// a group's own post: its groups' members alone (PROFILE_MOMENTS_DESIGN §7.8, §11.2)
 	if p.Audience == "groups" {
 		ok, err := groupPostSees(ctx, a.DB, p.ID, v.CustomerID)
@@ -1079,12 +1137,24 @@ func (a *App) visiblePost(ctx context.Context, v PostViewer, id int64) (*postRow
 
 // PostDetail is one post with all its comments.
 func (a *App) PostDetail(ctx context.Context, v PostViewer, id int64) (*FeedPost, error) {
+	return a.PostDetailIn(ctx, v, id, 0, nil)
+}
+
+// PostDetailIn is PostDetail for one who reads the plaza of a city (0:
+// none), at a place when known: a post that city reads from afar because it
+// is hot says so, as its card in the list did (docs/PLAZA_HEAT_DESIGN.md §7.3).
+func (a *App) PostDetailIn(ctx context.Context, v PostViewer, id, plazaID int64, at *LatLng) (*FeedPost, error) {
 	p, err := a.visiblePost(ctx, v, id)
 	if err != nil {
 		return nil, err
 	}
 	if err := a.dressPosts(ctx, v, []*postRow{p}, true); err != nil {
 		return nil, err
+	}
+	if plazaID != 0 {
+		if err := a.markFarPost(ctx, p, plazaID, at); err != nil {
+			return nil, err
+		}
 	}
 	return &p.FeedPost, nil
 }
@@ -1102,6 +1172,8 @@ type StorePostList struct {
 	AIWrite bool `json:"ai_write"`
 	// Reach: where its posts show in the plaza (PLAZA_RADIUS_DESIGN §12)
 	Reach *PlazaReach `json:"reach"`
+	// Heat: the platform works out the heat of posts in the plaza (PLAZA_HEAT_DESIGN §8)
+	Heat bool `json:"heat"`
 }
 
 // StorePostWeek is a week of a store's posts: written, liked, commented on;
@@ -1213,8 +1285,17 @@ func (a *App) StorePosts(ctx context.Context, branchID, brandID int64, status st
 	if err != nil {
 		return nil, err
 	}
+	heats, on, err := a.postHeats(ctx, ids)
+	if err != nil {
+		return nil, err
+	}
+	out.Heat = on
 	for i := range out.Posts {
 		out.Posts[i].Stats = stats[out.Posts[i].ID]
+		out.Posts[i].Heat = heats[out.Posts[i].ID]
+	}
+	if err := a.storeReach(ctx, branchID, rules, ps, out.Posts); err != nil {
+		return nil, err
 	}
 	return out, nil
 }

@@ -14,8 +14,11 @@ import CustomerFrame from './CustomerFrame.vue'
 import CustomerTabs from './CustomerTabs.vue'
 import '../jobs/jobNav'
 import '../market/marketNav'
+import '../meetups/meetupNav'
 import '../parcel/parcelBrief'
 import { avatarUrl, displayName, homeStore, loadProfile, me, myOffers, plain, type StoreOffers } from './me'
+import LevelBadge from '../../level/LevelBadge.vue'
+import { lvNum } from '../../level/level'
 
 const router = useRouter()
 const ready = ref(false)
@@ -34,6 +37,8 @@ const wallet = computed(() => {
 const legacyWallet = computed(() => !ownSite() && (profile.value?.wallets ?? []).some(w => w.balance !== 0 || w.bonus !== 0))
 const symbol = computed(() => currencySymbol(wallet.value.currency))
 const offerCount = computed(() => offers.value.reduce((n, o) => n + o.promotions.length, 0))
+// The level is the platform's (docs/USER_LEVEL_DESIGN.md §9.1): a store's own page says nothing of it.
+const lv = computed(() => ownSite() ? 0 : profile.value?.lv ?? 0)
 // A computer has room for the latest orders; on a phone they are one tap away at the bottom.
 const wide = window.matchMedia('(min-width: 1024px)').matches
 const recent = ref<OrderCard[] | null>(null)
@@ -75,9 +80,11 @@ const allCommon = computed<Entry[]>(() => [
 ])
 // the rest, as rows
 const allMore = computed<Entry[]>(() => [
+  ...(lv.value ? [{ key: 'level', to: '/me/level', icon: 'M6 4.500h12l3 4.500-9 10.500L3 9zM3 9h18M9.500 4.500 8 9l4 10.500L16 9l-1.500-4.500' }] : []),
   ...(profile.value?.parcels ? [{ key: 'parcels', to: '/me/parcels', icon: 'M3.5 7.5 12 3l8.5 4.5v9L12 21l-8.5-4.5zM3.5 7.5 12 12l8.5-4.5M12 12v9' }] : []),
   { key: 'store_credit', to: '/me/store-credit', icon: 'M4 8.500h16V19H4zM4 8.500 6 5h12l2 3.500M15.500 13.500h2' },
   { key: 'reviews', to: '/me/reviews', icon: 'M19 12v5.500a2 2 0 0 1-2 2H6.500a2 2 0 0 1-2-2v-11a2 2 0 0 1 2-2H14M8 10h4M8 14h3M14.5 13.500l6-6-2-2-6 6-.5 2.500z' },
+  { key: 'events', to: '/me/events', icon: 'M4 5.5h16V20H4zM4 10h16M8.5 3.5v4M15.5 3.5v4' },
   { key: 'listings', to: '/me/listings', icon: 'M5 8h14l-1.2 11.5H6.2zM9 8V6.5a3 3 0 0 1 6 0V8' },
   { key: 'jobs', to: '/me/jobs', icon: 'M4 8h16v11H4zM9 8V5.5h6V8M4 13h16' },
   ...(profile.value?.hiring ? [{ key: 'hiring', to: '/me/hiring', dot: (profile.value.hiring_new ?? 0) > 0, icon: 'M9 11a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7zM2.5 20a6.5 6.5 0 0 1 13 0M17 8v6M14 11h6' }] : []),
@@ -106,6 +113,9 @@ const allMore = computed<Entry[]>(() => [
         <span v-else class="avatar ph"><svg viewBox="0 0 24 24" width="30" height="30" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><circle cx="12" cy="9" r="4" /><path d="M4.5 20.500c1.2-3.7 4-5.5 7.5-5.500s6.3 1.8 7.5 5.500z" stroke-linejoin="round" /></svg></span>
         <span v-if="profile" class="names">
           <b data-testid="me-name">{{ displayName(profile) }}</b>
+          <span v-if="lv" class="lvpill" role="link" data-testid="me-lv" :data-lv="lv" @click.stop="go('/me/level')">
+            <LevelBadge :lv="lv" :color="profile.lv_color" />{{ t('lv.growth', { n: lvNum(profile.growth ?? 0) }) }}
+            <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="m9 5 7 7-7 7" /></svg></span>
           <span data-testid="me-member">{{ t('me.member_no', { no: profile.member_no }) }}</span>
         </span>
         <span v-else class="names">
@@ -182,6 +192,7 @@ const allMore = computed<Entry[]>(() => [
 .names { display: grid; gap: 1px; min-width: 0; flex: 1; }
 .names b { font-size: 18px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .names span { font-size: 12px; opacity: .85; }
+.names .lvpill { justify-self: start; display: inline-flex; align-items: center; gap: 6px; margin: 3px 0 2px; padding: 2px 6px 2px 3px; border-radius: 999px; background: rgba(0, 0, 0, .18); border: 1px solid rgba(255, 220, 160, .35); opacity: 1; cursor: pointer; }
 .who .chev { flex: none; }
 
 .body { margin-top: -48px; padding: 0 12px; display: grid; gap: 16px; }

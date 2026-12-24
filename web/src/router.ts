@@ -156,6 +156,16 @@ export const router = createRouter({
     { path: '/market/:id(\\d+)', component: () => import('./views/market/ListingView.vue'), props: true },
     { path: '/market/:id(\\d+)/edit', component: () => import('./views/market/ListingForm.vue'), props: true },
     { path: '/me/listings', component: () => import('./views/market/MyListings.vue') },
+    // 活动召集 (docs/MEETUP_DESIGN.md §7, §14.4): the plaza's channel 活动, a meetup by its code
+    { path: '/events', component: () => import('./views/meetups/MeetupsHome.vue') },
+    { path: '/events/new', component: () => import('./views/meetups/MeetupForm.vue') },
+    { path: '/events/:code([A-Za-z0-9]{8})', component: () => import('./views/meetups/MeetupPage.vue'), props: true },
+    { path: '/events/:code([A-Za-z0-9]{8})/edit', component: () => import('./views/meetups/MeetupForm.vue'), props: true },
+    { path: '/events/:code([A-Za-z0-9]{8})/manage', component: () => import('./views/meetups/MeetupManage.vue'), props: true },
+    { path: '/me/events', component: () => import('./views/meetups/MyMeetups.vue') },
+    { path: '/me/level', component: () => import('./views/me/MyLevel.vue') },
+    { path: '/me/level/perks', component: () => import('./views/me/MyLevelPerks.vue') },
+    { path: '/me/level/rules', component: () => import('./views/me/MyLevelRules.vue') },
     { path: '/me/privacy', component: () => import('./views/me/MePrivacy.vue') },
     { path: '/me/blocks', component: () => import('./views/me/MeBlocks.vue') },
     { path: '/me/rules', component: () => import('./views/me/MeRules.vue') },
@@ -228,6 +238,10 @@ export const router = createRouter({
         { path: 'brand-menu/:id', component: () => import('./views/brands/BrandMenuView.vue') },
         { path: 'promos', component: () => import('./views/PromosView.vue') },
         { path: 'item-promos', component: () => import('./views/PromosView.vue'), props: { items: true } },
+        // 商家拼单 (docs/MERCHANT_GROUP_ORDER_DESIGN.md §5, §14.4): the list and one run, starting one, changing one
+        { path: 'group-runs', component: () => import('./views/runs/GroupRunsView.vue') },
+        { path: 'group-runs/new', component: () => import('./views/runs/GroupRunForm.vue') },
+        { path: 'group-runs/:id(\\d+)/edit', component: () => import('./views/runs/GroupRunForm.vue'), props: true },
         // the store's posts (docs/FEED_PLAZA_DESIGN.md §5)
         { path: 'posts', component: () => import('./views/PostsView.vue') },
         { path: 'card-sends', component: () => import('./views/CardSendsView.vue') },
@@ -324,6 +338,7 @@ export const router = createRouter({
         { path: 'training', component: () => import('./views/admin/AdminTraining.vue'), meta: { title: 'ad.trn.nav' } },
         { path: 'items', component: () => import('./views/admin/AdminItems.vue'), meta: { title: 'ad.items' } },
         { path: 'customers', component: () => import('./views/admin/AdminCustomers.vue'), meta: { title: 'ad.customers' } },
+        { path: 'levels', component: () => import('./views/admin/levels/AdminLevels.vue'), meta: { title: 'ad.lv.nav' } },
         { path: 'members', component: () => import('./views/admin/AdminMembers.vue'), meta: { title: 'ad.members' } },
         { path: 'addresses', component: () => import('./views/admin/AdminAddresses.vue'), meta: { title: 'ad.addresses' } },
         { path: 'delivery-addresses', component: () => import('./views/admin/AdminDeliveryAddresses.vue'), meta: { title: 'ad.delivery' } },
@@ -351,6 +366,7 @@ export const router = createRouter({
         { path: 'community/groups', component: () => import('./views/admin/community/CommunityGroups.vue'), meta: { title: 'ad.grp.nav' } },
         // the groups customers made (docs/USER_GROUP_DESIGN.md §10)
         { path: 'community/own-groups', component: () => import('./views/admin/community/CommunityOwnGroups.vue'), meta: { title: 'ad.ug.nav' } },
+        { path: 'community/meetups', component: () => import('./views/admin/community/CommunityMeetups.vue'), meta: { title: 'ad.hz.nav' } },
         { path: 'community/appeals', component: () => import('./views/admin/community/CommunityAppeals.vue'), meta: { title: 'cy.appeals' } },
         { path: 'community/words', component: () => import('./views/admin/community/CommunityWords.vue'), meta: { title: 'cy.words' } },
         { path: 'community/settings', component: () => import('./views/admin/community/CommunitySettings.vue'), meta: { title: 'cy.settings' } },
@@ -371,6 +387,8 @@ export const router = createRouter({
         { path: 'hire-stores', component: () => import('./views/admin/channels/AdminHireStores.vue'), meta: { title: 'ad.hs.nav' } },
         { path: 'community/plazas', component: () => import('./views/admin/community/CommunityPlazas.vue'), meta: { title: 'cy.plazas' } },
         { path: 'community/overview', component: () => import('./views/admin/community/CommunityOverview.vue'), meta: { title: 'cy.overview' } },
+        // the posts' heat (docs/PLAZA_HEAT_DESIGN.md §9)
+        { path: 'community/heat', component: () => import('./views/admin/community/CommunityHeat.vue'), meta: { title: 'cy.heat' } },
         { path: 'worker', component: () => import('./views/admin/AdminWorker.vue'), meta: { title: 'ad.worker' } },
         { path: 'settings', component: () => import('./views/admin/AdminSettings.vue'), meta: { title: 'ad.settings' } },
         { path: 'ai-relays', component: () => import('./views/admin/AdminAIRelays.vue'), meta: { title: 'ad.ai_relays' } },

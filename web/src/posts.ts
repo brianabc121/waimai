@@ -4,14 +4,39 @@ import { ref } from 'vue'
 import { ApiError, del, get, newKey, post, put } from './api'
 import { extend, intlTag, t } from './i18n'
 import type { CardRef, CardView } from './cards'
+import { reading } from './postStats'
 
 export interface PostMedia { t: 'image' | 'video'; url: string; poster?: string; w?: number; h?: number; media?: number }
-export interface PostFace { kind: 'brand' | 'customer'; slug?: string; name: string; name_en?: string; logo?: string; color?: string; handle?: string; avatar?: boolean }
+// lv: a customer's level as others see it (docs/USER_LEVEL_DESIGN.md §9.4); none or 0 shows nothing
+export interface PostFace { kind: 'brand' | 'customer'; slug?: string; name: string; name_en?: string; logo?: string; color?: string; handle?: string; avatar?: boolean; lv?: number }
 export interface PostComment {
   id: number; post_id: number; parent_id?: number; author: PostFace; reply_to?: string; body: string; lang: string
   status: string; folded?: boolean; at: string; mine?: boolean
 }
-export interface PostAction { id: number; kind: string; rule: number; at: string; appeal: string; appeal_until?: string }
+// note: why, on what the platform decided about how far a post is read (reach_hold, reach_local, heat_gamed)
+export interface PostAction { id: number; kind: string; rule: number; at: string; appeal: string; appeal_until?: string; note?: string }
+// what a city saw of a post: its own city (home), or one that reads it from afar, km from its middle (now: at this time)
+export interface HeatCity { id: number; name: string; home?: boolean; now?: boolean; km?: number; views: number; opens: number; enters: number }
+// how far a store's post is read (docs/PLAZA_HEAT_DESIGN.md §8): the tier its
+// heat reached, the heat missing to the next, in how many cities from afar
+// (all: its whole country; pick: by the platform's hand), and why it stays in
+// its city when it does
+export interface PostReach { tier: number; next?: number; city_n: number; all?: boolean; pick?: boolean; stay?: HeatStay; cities: HeatCity[] }
+export type HeatStay = '' | 'off' | 'topic' | 'wait' | 'reports' | 'held' | 'local' | 'gamed'
+export const HEAT_ACTIONS = ['reach_hold', 'reach_local', 'heat_gamed']
+// how far a post of one's own is read, in words: its tier and the cities, or
+// its own city and what is missing; second, why it stays (社区记录 and the store's list)
+export function reachWords(r: { tier?: number; next?: number; home?: string; cities?: string[]; city_n?: number; all?: boolean; pick?: boolean; stay?: HeatStay }): { where: string; note: string } {
+  const tier = r.tier ?? 0, n = r.city_n ?? 0
+  const head = r.pick ? t('fd.ht.pick') : tier > 0 ? t('fd.ht.tier', { n: tier }) : ''
+  const list = (r.cities ?? []).join(t('fd.ht.sep'))
+  const reach = r.all ? t('fd.ht.all')
+    : n > 0 ? (n > (r.cities ?? []).length ? t('fd.ht.cities_n', { list, n }) : t('fd.ht.cities', { list }))
+    : (tier > 0 || r.pick) && !r.stay ? t('fd.ht.no_city')
+    : r.home ? t('fd.ht.home', { city: r.home }) : t('fd.ht.home0')
+  const note = r.stay ? t('fd.ht.stay.' + r.stay) : (r.next ?? 0) > 0 ? t('fd.ht.next', { tier: tier + 1, n: r.next ?? 0 }) : ''
+  return { where: [head, reach].filter(Boolean).join(' · '), note }
+}
 export interface FeedPost {
   id: number; author: PostFace; body: string; lang: string; media: PostMedia[]; cards: CardView[]; status: string
   pinned?: boolean; comments_on: boolean; at: string; edited?: boolean; likes: number; comment_count: number; liked?: boolean
@@ -19,8 +44,13 @@ export interface FeedPost {
   action?: PostAction; template?: string; brand_id?: number; card_refs?: CardRef[]
   // the plaza (§7): topic, city, whether it is in the plaza, the store a customer tagged and "同款"
   topic?: string; plaza_id?: number; city?: string; plaza?: 'in' | 'held' | 'out' | 'ask'; tag?: { store: CardView; items: CardView[] }; coupon?: boolean; edit_until?: string
-  // the store's own list: what it brought (§5.3)
-  stats?: PostStats
+  // the store's own list: what it brought (§5.3), and its heat in the plaza (PLAZA_HEAT_DESIGN §8)
+  stats?: PostStats; heat?: number; reach?: PostReach; heat_action?: PostAction
+  // in a city's plaza, one read there from past the city's circle because it
+  // is hot (PLAZA_HEAT_DESIGN §7): hot says how, by its heat or by the
+  // platform's hand ("平台推荐"), and marks every post of the tab "热门";
+  // far_head: the first of those under the line "外地热门"
+  far?: boolean; hot?: 'hot' | 'pick'; far_head?: boolean
   // in the plaza's list: the city of the address where it is, and how far in whole km, 0 within one (PLAZA_RADIUS_DESIGN §6.3)
   area?: string; km?: number
   // a store's post to some of its fans' groups only, and (the store's own list) which (PROFILE_MOMENTS_DESIGN §7.4)
@@ -32,7 +62,7 @@ export interface FeedPage { posts: FeedPost[]; more: boolean; brand?: PostFace }
 export interface StorePostWeek { posts: number; likes: number; comments: number; views: number; orders: number; amount: number }
 // reach: where its posts show in the plaza, or that the store is not on the map (PLAZA_RADIUS_DESIGN §12)
 export interface PlazaReach { city: string; radius_km: number; located: boolean }
-export interface StorePostList { posts: FeedPost[]; more: boolean; new_comments: number; week: StorePostWeek; last_week: StorePostWeek; ai_write: boolean; reach?: PlazaReach | null }
+export interface StorePostList { posts: FeedPost[]; more: boolean; new_comments: number; week: StorePostWeek; last_week: StorePostWeek; ai_write: boolean; reach?: PlazaReach | null; heat?: boolean }
 // the line on the orders page (§5.1): no post yet, or none for some days
 export interface PostNudge { kind: '' | 'first' | 'quiet'; days?: number; new?: boolean }
 export interface PostIn {
@@ -62,7 +92,9 @@ export const TEMPLATES = ['new', 'special', 'event', 'closed', 'soldout', ''] as
 // ---- customers ----
 export const storeFeed = (slug: string, offset = 0, brand = 0) =>
   get<FeedPage>(`/stores/${encodeURIComponent(slug)}/posts?offset=${offset}${brand ? '&brand=' + brand : ''}&lang=${encodeURIComponent(document.documentElement.lang || '')}`)
-export const postDetail = (id: number) => get<FeedPost>(`/posts/${id}`)
+// opened from a city's plaza, it says when it is there from afar (PLAZA_HEAT_DESIGN §7.3)
+export const postDetail = (id: number) =>
+  get<FeedPost>(`/posts/${id}${reading.city ? `?plaza=${reading.city}${reading.at ? `&lat=${reading.at[0]}&lng=${reading.at[1]}` : ''}` : ''}`)
 export const likePost = (id: number, on: boolean) => post<{ likes: number; liked: boolean }>(`/posts/${id}/like`, { on })
 export const addComment = (id: number, body: string, replyTo = 0, anyway = false) =>
   post<{ id: number; status: string }>(`/posts/${id}/comments`, { body, reply_to: replyTo, anyway })
@@ -73,6 +105,15 @@ export const report = (kind: 'post' | 'comment' | 'news_comment', id: number, re
 export const myCommunity = () => get<CommunityMe>('/customer/community')
 export const joinCommunity = (nickname: string, ageMin = 0) => post<CommunityMe>('/customer/community/join', { age_ok: true, rules_ok: true, nickname, age_min: ageMin })
 export const myActions = () => get<{ actions: ModAction[] }>('/customer/community/actions')
+// the heat of my posts in the plaza (docs/PLAZA_HEAT_DESIGN.md §8); on: the platform works it out
+// far: hot posts are read in cities further away, and then of each post: the
+// tier its heat reached, the heat missing to the next, its own city, the
+// first cities that read it from afar (city_n of them; all: its whole
+// country; pick: by the platform's hand), and why it stays in its city
+export interface MyHeatPost { id: number; body: string; thumb?: string; at: string; heat: number; likes: number; comments: number
+  tier?: number; next?: number; home?: string; cities?: string[]; city_n?: number; all?: boolean; pick?: boolean; stay?: HeatStay }
+export interface MyHeat { on: boolean; posts: MyHeatPost[]; points: Record<string, number>; days: number; far: boolean; far_ok: boolean }
+export const myHeat = () => get<MyHeat>('/customer/community/heat')
 export const appealMine = (id: number, text: string) => post(`/customer/community/actions/${id}/appeal`, { text })
 export const avatarOf = (f: PostFace) => f.kind === 'brand' ? f.logo ?? '' : f.avatar && f.handle ? `/api/v1/people/${f.handle}/avatar` : ''
 
@@ -225,6 +266,36 @@ extend({
   // my record in the community (§11.4, §11.5)
   'fd.me_title': ['社区记录', 'Community record'],
   'fd.me_none': ['没有处理记录', 'Nothing here'],
+  // the heat of my posts (docs/PLAZA_HEAT_DESIGN.md §8)
+  'fd.ht.title': ['我的动态热度', 'The heat of my posts'],
+  'fd.ht.sub': ['最近 30 天发到广场的动态。热度按最近 {days} 天点赞、评论、分享和点开的人数算，每人只算一次，大约每 5 分钟更新；热度不能花钱买。',
+    'Your posts in the plaza of the last 30 days. The heat counts the people who liked, commented on, shared and opened a post in the last {days} days, each of them once, and is worked out about every 5 minutes. It cannot be bought.'],
+  'fd.ht.heat': ['热度 {n}', 'Heat {n}'],
+  'fd.ht.nums': ['{likes} 赞 · {comments} 评论', '{likes} likes · {comments} comments'],
+  'fd.ht.none': ['最近 30 天没有发到广场的动态', 'No posts in the plaza in the last 30 days'],
+  // read in cities further away (§8): the tier, where, and why not
+  'fd.ht.far_sub': ['热度到了档位，附近城市的广场也能看到你的动态。', 'Once its heat reaches a tier, the plazas of cities nearby show your post too.'],
+  'fd.ht.tier': ['第 {n} 档', 'Tier {n}'], 'fd.ht.pick': ['平台推荐', 'Featured'],
+  'fd.ht.cities': ['{list}也能看到', 'Also shown in {list}'],
+  'fd.ht.cities_n': ['{list}等 {n} 个城市也能看到', 'Also shown in {list} and more, {n} cities in all'],
+  'fd.ht.all': ['全国的广场都能看到', 'Shown in every plaza of the country'],
+  'fd.ht.no_city': ['这个范围里暂时没有别的城市', 'No other city within its range yet'],
+  'fd.ht.home': ['只在{city}', 'In {city} only'], 'fd.ht.home0': ['只在本城', 'In its own city only'],
+  'fd.ht.next': ['离第 {tier} 档还差 {n}', '{n} more to tier {tier}'],
+  'fd.ht.stay.off': ['你关了“热门时让更远的城市看到”', 'You switched off "Let cities further away see my hot posts"'],
+  'fd.ht.stay.topic': ['这个话题只在本城显示', 'Posts of this topic stay in their own city'],
+  'fd.ht.stay.wait': ['热度够了，平台看过以后再放到更远的城市', 'Hot enough; it goes further once the platform has looked at it'],
+  'fd.ht.stay.reports': ['有举报还没处理完，暂时不再往外扩', 'Reports on it are not settled yet, so it goes no further for now'],
+  'fd.ht.stay.held': ['平台决定先不往更远的城市放，原因见下面的记录', 'The platform holds it where it is; see the record below for why'],
+  'fd.ht.stay.local': ['平台限定只在本城显示，原因见下面的记录', 'The platform keeps it in its own city; see the record below for why'],
+  'fd.ht.stay.gamed': ['平台认定有刷热度的情况，暂时只在本城显示，原因见下面的记录', 'The platform found heat pushed up, so it stays in its own city for now; see the record below for why'],
+  'fd.ht.off_hint': ['你关了“热门时让更远的城市看到”，动态只在所在城市附近显示。', 'You switched off "Let cities further away see my hot posts": your posts show around your own city only.'],
+  'fd.ht.off_go': ['去隐私设置打开', 'Switch it on in Privacy'],
+  'fd.ht.sep': ['、', ', '],
+  'fd.a.reach_hold': ['热门动态先不往更远的城市放', 'Hot post held where it is'],
+  'fd.a.reach_local': ['动态只在本城显示', 'Post kept in its own city'],
+  'fd.a.heat_gamed': ['认定刷热度', 'Heat found to be pushed up'],
+  'fd.a_why': ['原因：{why}', 'Why: {why}'],
   'fd.a.remove': ['删除内容', 'Taken down'], 'fd.a.severe': ['删除并永久禁言', 'Taken down and muted for good'],
   'fd.a.mute': ['禁言', 'Muted'], 'fd.a.cleanup': ['清理发言', 'Cleaned up'],
   // a person stopped from posting jobs (docs/OPEN_HIRING_DESIGN.md §7.3); ordering goes on
@@ -309,6 +380,15 @@ extend({
   'ps.vs_last': ['比上周 {d}', '{d} on last week'],
   'ps.stats': ['看过 {views} · 点开 {opens} · 进店 {enters}', 'Seen {views} · opened {opens} · to the store {enters}'],
   'ps.stats_orders': ['带来 {n} 单 · {amount}', '{n} orders · {amount}'],
+  // how far it is read, and what each city saw of it (docs/PLAZA_HEAT_DESIGN.md §8)
+  'ps.rc_cities': ['按城市看', 'By city'], 'ps.rc_city': ['城市', 'City'], 'ps.rc_home': ['本城', 'own city'],
+  'ps.rc_km': ['{km} 公里外', '{km} km away'], 'ps.rc_past': ['现在不再展示', 'no longer shown'],
+  'ps.rc_views': ['看过', 'Seen'], 'ps.rc_opens': ['点开', 'Opened'], 'ps.rc_enters': ['进店', 'To the store'],
+  'ps.rc_hint': ['热度高的动态，附近城市的广场也能看到。热度不能花钱买，商家也不能自己把动态推远。', 'Hot posts show in the plazas of cities nearby too. Heat cannot be bought, and a store cannot push a post further itself.'],
+  'ps.ha': ['平台处理：{what}', 'The platform: {what}'],
+  'ps.heat': ['热度 {n}', 'Heat {n}'],
+  'ps.heat_tip': ['广场里的热度：按最近几天点赞、评论、分享和点开的人数算，每人只算一次；不能花钱买。',
+    'Its heat in the plaza: the people who liked, commented on, shared and opened it in the last days, each of them once. It cannot be bought.'],
   'ps.stats_hint': ['按人数算，同一人一天算一次。带来订单：看过或点过之后 24 小时内在这家店完成的订单，一张单只算给最后接触的一条动态。', 'Counted in people, once a person a day. Orders: finished at this store within 24 hours of seeing or opening a post; each order goes to the last post the customer touched.'],
   // "帮我写" (Q20)
   'ps.ai': ['帮我写', 'Write it for me'],

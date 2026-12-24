@@ -32,6 +32,7 @@ import { assistTag, deleteStoreMemory, intentName, isFact, memoryDay, storeAssis
   type AssistCase, type AssistDo, type AssistMemory } from '../assist'
 import type { AssistNeeds } from '../chat'
 import { leaveUnread } from '../im/seen'
+import ShopLevel from '../level/ShopLevel.vue'
 
 const route = useRoute(), router = useRouter()
 const bid = session.branchId!
@@ -407,7 +408,7 @@ const pushTitle = computed(() => t(chatPush.on ? 'ch.push_is_on' : chatPush.deni
           <span class="dk-ava cc-tap" role="button" tabindex="0" :class="{ dg: ava(current).digits }" :style="{ background: avaColour(current.customer_id) }" :title="t('ccd.label')"
             data-testid="chat-ava" @click="openCard" @keydown.enter="openCard">{{ ava(current).text }}<i v-if="presence?.online" class="ix-on" aria-hidden="true"></i></span>
           <div class="dk-ttl">
-            <b class="cc-tap-name" data-testid="chat-with" @click="openCard"><BrandTag :name="current.brand_name" :color="current.brand_color" /> {{ who(current) }}<small v-if="current.customer">{{ t('ch.tail', { n: current.phone_tail ?? '' }) }}</small></b>
+            <b class="cc-tap-name" data-testid="chat-with" @click="openCard"><BrandTag :name="current.brand_name" :color="current.brand_color" /> {{ who(current) }}<small v-if="current.customer">{{ t('ch.tail', { n: current.phone_tail ?? '' }) }}</small> <ShopLevel :lv="current.lv" /></b>
             <span v-if="theyType" class="dk-l2"><span class="ix-typing" data-testid="chat-typing">{{ typingText(theyType, true) }}</span></span>
             <span v-else class="dk-l2"><PresenceText v-if="presence" :p="presence" /><span>{{ t('ch.orders_here', { n: current.order_count }) }}</span><span v-if="current.phone_masked" class="dk-phone">{{ current.phone_masked }}</span></span>
           </div>

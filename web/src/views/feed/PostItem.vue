@@ -11,10 +11,12 @@ import { locale, pick, t } from '../../i18n'
 import { money } from '../../moneyFmt'
 import { blockPerson, canEdit, deleteCommentOnMine, deleteMyPost, hideBrand, itemName, personPath, plazaError, topicName } from '../../plaza'
 import { avatarOf, communityError, deleteMyComment, translatePost, when, type FeedPost, type PostComment, type PostFace } from '../../posts'
-import { postEvent, vPostSeen, type PostSrc } from '../../postStats'
+import { postEvent, reading, vPostSeen, type PostSrc } from '../../postStats'
 import { storePath } from '../../site'
 import CardMessage from '../chat/CardMessage.vue'
 import MerchantBadge from '../im/MerchantBadge.vue'
+import LevelBadge from '../../level/LevelBadge.vue'
+import { lvRing } from '../../level/look'
 import { blocked, dropped, fresh, fx, hidBrand, note, reportIt, signedIn, toggleLike, writeComment } from './feed'
 import { toClipboard } from '../../cardClip'
 import '../../groupHome' // 群专享
@@ -27,6 +29,16 @@ const router = useRouter()
 const p = computed(() => props.post)
 
 const nameOf = (f: PostFace) => f.kind === 'brand' ? pick(f.name, f.name_en || f.name) : f.name
+// opened from a city's plaza where it is read from afar (docs/PLAZA_HEAT_DESIGN.md
+// §7.3): where it is from, how far, and why this city sees it
+const farNote = computed(() => {
+  if (!props.detail || !p.value.far) return null
+  const pick = p.value.hot === 'pick', km = p.value.km, here = reading.name || t('pz.far_here')
+  return {
+    pick, title: t(pick ? 'pz.far_pick_t' : 'pz.far_t', { city: p.value.city || p.value.area || '' }),
+    text: km != null && km >= 1 ? t(pick ? 'pz.far_pick_s' : 'pz.far_s', { km, here }) : t(pick ? 'pz.far_pick_s0' : 'pz.far_s0', { here }),
+  }
+})
 const initial = (f: PostFace) => [...nameOf(f)][0] ?? ''
 
 // the text: six lines, then "全文"
@@ -124,14 +136,16 @@ const link = () => `${location.origin}/p/${p.value.id}`
 async function share() {
   menu.value = false
   const url = link()
+  // passed on: a part of the post's heat (docs/PLAZA_HEAT_DESIGN.md §5.1)
+  const shared = () => postEvent(p.value.id, 'share', props.src ?? '')
   if (navigator.share && matchMedia('(pointer: coarse)').matches) {
-    try { await navigator.share({ url }); return } catch (e) {
+    try { await navigator.share({ url }); shared(); return } catch (e) {
       // the reader closed the sheet; anything else falls back to copying (F11a-20)
       if (e instanceof DOMException && e.name === 'AbortError') return
     }
   }
   // the clipboard, or the old way where there is none; a note either way
-  if (await toClipboard(url)) note(t('pz.copied'))
+  if (await toClipboard(url)) { shared(); note(t('pz.copied')) }
   else note(t('pz.copy_failed', { url }))
 }
 async function block() {
@@ -156,13 +170,16 @@ async function remove() {
 
 <template>
   <article v-post-seen="[p.id, src ?? '']" class="fp" :class="{ detail }" data-testid="post" :data-id="p.id">
-    <span class="av" :style="p.author.color && !avatarOf(p.author) ? { background: p.author.color } : {}">
+    <div v-if="farNote" class="farnote" :class="{ pick: farNote.pick }" data-testid="post-far">
+      <b>{{ farNote.title }}</b><span>{{ farNote.text }}</span></div>
+    <span class="av" :style="[p.author.color && !avatarOf(p.author) ? { background: p.author.color } : {}, lvRing(p.author.lv)]">
       <img v-if="avatarOf(p.author)" :src="avatarOf(p.author)" alt="" loading="lazy" /><i v-else>{{ initial(p.author) }}</i></span>
     <div class="fp-main">
       <div class="fp-head">
         <router-link v-if="authorTo(p.author)" :to="authorTo(p.author)" class="nm" data-testid="post-author">{{ nameOf(p.author) }}</router-link>
         <b v-else class="nm">{{ nameOf(p.author) }}</b>
         <MerchantBadge v-if="detail && p.author.kind === 'brand'" />
+        <LevelBadge v-if="p.author.kind === 'customer'" :lv="p.author.lv" />
         <i v-if="p.audience === 'groups'" class="gonly" data-testid="post-group-only">{{ t('gh.group_only') }}</i>
         <span class="grow"></span>
         <button v-if="detail && p.author.slug" type="button" class="btn small enter" data-testid="post-enter" @click="enter">{{ t('fd.enter_store') }}</button>
@@ -258,7 +275,7 @@ async function remove() {
       <div v-for="c in tops" :key="c.id" class="dc" data-testid="post-cm" :data-id="c.id">
         <span class="av sm"><img v-if="avatarOf(c.author)" :src="avatarOf(c.author)" alt="" /><i v-else>{{ initial(c.author) }}</i></span>
         <div class="dc-main">
-          <div class="who"><router-link v-if="authorTo(c.author)" :to="authorTo(c.author)">{{ nameOf(c.author) }}</router-link><template v-else>{{ nameOf(c.author) }}</template><MerchantBadge v-if="c.author.kind === 'brand'" class="cm-mb" /><em v-if="c.folded" class="fmark">{{ t('fd.folded_mark') }}</em></div>
+          <div class="who"><router-link v-if="authorTo(c.author)" :to="authorTo(c.author)">{{ nameOf(c.author) }}</router-link><template v-else>{{ nameOf(c.author) }}</template><MerchantBadge v-if="c.author.kind === 'brand'" class="cm-mb" /><LevelBadge v-else :lv="c.author.lv" class="cm-mb" /><em v-if="c.folded" class="fmark">{{ t('fd.folded_mark') }}</em></div>
           <p>{{ textOf('comment', c.id, c.body) }}</p>
           <div class="dc-ops">
             <time>{{ when(c.at) }}</time>
@@ -272,7 +289,7 @@ async function remove() {
             </template>
           </div>
           <div v-for="a in answers(c)" :key="a.id" class="ans" data-testid="post-cm" :data-id="a.id">
-            <b class="who" :class="{ store: a.author.kind === 'brand' }">{{ nameOf(a.author) }}</b><MerchantBadge v-if="a.author.kind === 'brand'" class="cm-mb" />
+            <b class="who" :class="{ store: a.author.kind === 'brand' }">{{ nameOf(a.author) }}</b><MerchantBadge v-if="a.author.kind === 'brand'" class="cm-mb" /><LevelBadge v-else :lv="a.author.lv" class="cm-mb" />
             <template v-if="a.reply_to"> {{ t('fd.reply_to') }} <b class="who">{{ a.reply_to }}</b></template>：{{ textOf('comment', a.id, a.body) }}
             <span class="dc-ops">
               <time>{{ when(a.at) }}</time>
@@ -295,6 +312,10 @@ async function remove() {
 
 <style scoped>
 .fp { display: grid; grid-template-columns: 44px minmax(0, 1fr); gap: 12px; padding: 16px; border-bottom: 1px solid #f1e7da; background: var(--paper, #fff); }
+.farnote { grid-column: 1 / -1; display: grid; gap: 2px; background: #fff1e6; border: 1px solid #f6cfae; border-radius: 10px; padding: 8px 12px; font-size: 12.5px; line-height: 1.5; color: #7a4a2b; }
+.farnote b { color: #b3401f; font-size: 13px; }
+.farnote.pick { background: #fdf4dc; border-color: #ecd596; }
+.farnote.pick b { color: var(--red-deep, #7a1f17); }
 .av { width: 44px; height: 44px; border-radius: 10px; background: var(--red, #9b1c1c); color: #fff; display: grid; place-items: center; overflow: hidden; flex: none; font-weight: 700; font-size: 18px; }
 .av img { width: 100%; height: 100%; object-fit: cover; }
 .av i { font-style: normal; }

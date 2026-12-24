@@ -710,7 +710,7 @@ async function fbSave() {
         <div v-if="!readOnly" class="mapc-float dmap-tools">
           <button :class="{ on: mode === 'browse' || mode === 'gaps' }" data-testid="tool-browse" @click="cancelEdit()">✋ {{ t('mz.browse') }}</button>
           <button class="wide" :class="{ on: ['draw', 'overlap', 'edit'].includes(mode) }" :disabled="!store" data-testid="tool-draw" data-guide="map-draw" @click="startDraw()">✏️ {{ t('mz.draw') }}</button>
-          <button class="wide" :class="{ on: mode === 'circle' }" :disabled="!store" data-testid="tool-circle" @click="startCircle()">◯ {{ t('mz.circle') }}</button>
+          <button class="wide" :class="{ on: mode === 'circle' }" :disabled="!store" data-testid="tool-circle" data-guide="map-circle" @click="startCircle()">◯ {{ t('mz.circle') }}</button>
           <button :class="{ on: mode === 'location' }" data-testid="tool-location" data-guide="map-loc" @click="startLocation()">📍 {{ t('mz.store_loc') }}</button>
         </div>
         <div v-if="map?.adapter?.kind === 'google'" class="mapc-float dmap-type">

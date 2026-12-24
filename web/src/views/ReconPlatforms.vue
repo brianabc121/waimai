@@ -19,8 +19,8 @@ extend({
   'rc.ty.hint': ['平台单按商家应收算（顾客实付 + 平台出资）', 'Platform orders count what the platform owes (paid + platform-funded)'],
   'rc.ty.share': ['占比', 'Share'],
   'rc.pf.title': ['平台订单', 'Platform orders'],
-  'rc.pf.hint': ['预计到账 = 商家应收 − 佣金 − 其他扣费 − 平台扣款。实际到账照平台结算单填，只算结算周期在所选日期内的。',
-    'Expected = owed − commission − other charges − taken back. Type the actual payout from the platform\'s statement; only statements inside the chosen dates count.'],
+  'rc.pf.hint': ['预计到账 = 商家应收 − 佣金 − 其他扣费 − 平台扣款 + 平台补款。实际到账照平台结算单填，只算结算周期在所选日期内的。',
+    'Expected = owed − commission − other charges − taken back + added by the platform. Type the actual payout from the platform\'s statement; only statements inside the chosen dates count.'],
   'rc.pf.orders': ['单数', 'Orders'],
   'rc.pf.subtotal': ['平台价营业额', 'At platform prices'],
   'rc.pf.actual': ['实际到账', 'Actual payout'],
@@ -30,6 +30,7 @@ extend({
   'rc.pf.note_ph': ['备注，如结算单号', 'Note, e.g. statement number'],
   'rc.pf.detail': ['逐单明细', 'Orders'],
   'rc.pf.detail_hint': ['逐单的平台扣款是这张单的全部扣款，不分日期', "Taken back per order is all of that order's deductions, whatever the date"],
+  'rc.pf.of_delivery': ['其中配送费 {a}', 'incl. delivery fee {a}'],
   'rc.pf.del_q': ['删除结算周期 {f} ~ {t} 填的实际到账 {a}？', 'Delete the payout of {a} typed for {f} ~ {t}?'],
 })
 
@@ -37,11 +38,12 @@ interface Payout { id: number; brand_id: number; platform_id: number; from: stri
 export interface ReconPlatform {
   brand_id: number; brand_name: string; platform_id: number; name: string; names: Record<string, string>; prefix: string; color: string; count: number
   subtotal: number; merchant: number; subsidy: number; paid: number; receivable: number; commission: number; other_fees: number
-  deducted: number; payout: number; actual: number | null; diff: number | null; payouts: Payout[]
+  delivery_fee?: number
+  deducted: number; credited?: number; payout: number; actual: number | null; diff: number | null; payouts: Payout[]
 }
 export interface ReconType { kind?: string; type: string; source: string; platform_id: number; name: string; names: Record<string, string>; color: string; count: number; amount: number }
 interface POrder { order_id: number; public_no: string; paid_at: string; status: string; subtotal: number; merchant: number; subsidy: number
-  paid: number; receivable: number; commission: number; other_fees: number; deducted: number; payout: number }
+  paid: number; receivable: number; delivery_fee?: number; commission: number; other_fees: number; deducted: number; credited?: number; payout: number }
 
 // several: the store has more than one brand, so a row is a brand's shop on a platform ("一品湘 Grab")
 const props = defineProps<{ bid: number; from: string; to: string; currency: string; tz: string; total: number; platforms: ReconPlatform[]; types: ReconType[]
@@ -173,21 +175,23 @@ async function drop(x: Payout) {
       <thead><tr><th>{{ t('po.platform') }}</th><th class="r">{{ t('rc.pf.orders') }}</th><th class="r">{{ t('rc.pf.subtotal') }}</th>
         <th class="r">{{ t('po.merchant') }}</th><th class="r">{{ t('po.platform_funded') }}</th><th class="r">{{ t('po.receivable') }}</th>
         <th class="r">{{ t('po.commission') }}</th><th class="r">{{ t('po.o.fees') }}</th><th class="r">{{ t('po.o.deducted') }}</th>
-        <th class="r">{{ t('po.payout') }}</th><th class="r">{{ t('rc.pf.actual') }}</th><th class="r">{{ t('rc.pf.diff') }}</th></tr></thead>
+        <th class="r">{{ t('po.o.credited') }}</th><th class="r">{{ t('po.payout') }}</th><th class="r">{{ t('rc.pf.actual') }}</th><th class="r">{{ t('rc.pf.diff') }}</th></tr></thead>
       <tbody>
         <template v-for="p in platforms" :key="shopKey(p)">
           <tr :data-platform="p.prefix" :data-brand="p.brand_id" class="prow" @click="toggle(p)">
             <td><span class="pname" :style="{ background: p.color }">{{ shopName(p) }}</span> <span class="caret" :class="{ on: open === shopKey(p) }">›</span></td>
             <td class="r">{{ p.count }}</td><td class="r">{{ m(p.subtotal) }}</td><td class="r neg">{{ p.merchant ? '−' + m(p.merchant) : '—' }}</td>
-            <td class="r">{{ p.subsidy ? m(p.subsidy) : '—' }}</td><td class="r"><b data-testid="rc-pf-receivable">{{ m(p.receivable) }}</b></td>
+            <td class="r">{{ p.subsidy ? m(p.subsidy) : '—' }}</td><td class="r"><b data-testid="rc-pf-receivable">{{ m(p.receivable) }}</b>
+              <div v-if="p.delivery_fee" class="small muted" data-testid="rc-pf-delivery">{{ t('rc.pf.of_delivery', { a: m(p.delivery_fee) }) }}</div></td>
             <td class="r neg">−{{ m(p.commission) }}</td><td class="r neg">{{ p.other_fees ? '−' + m(p.other_fees) : '—' }}</td>
             <td class="r neg">{{ p.deducted ? '−' + m(p.deducted) : '—' }}</td>
+            <td class="r" data-testid="rc-pf-credited">{{ p.credited ? '+' + m(p.credited) : '—' }}</td>
             <td class="r"><b data-testid="rc-pf-payout">{{ m(p.payout) }}</b></td>
             <td class="r" @click.stop><b v-if="p.actual != null" data-testid="rc-pf-actual">{{ m(p.actual) }}</b>
               <button class="btn small" data-testid="rc-pf-enter" @click="enter(p)">{{ p.actual != null ? t('edit') : t('rc.pf.enter') }}</button></td>
             <td class="r"><b v-if="p.diff != null" :class="{ neg: p.diff !== 0 }" data-testid="rc-pf-diff">{{ signed(p.diff) }}</b><span v-else class="muted">—</span></td>
           </tr>
-          <tr v-if="form.key === shopKey(p)"><td colspan="12">
+          <tr v-if="form.key === shopKey(p)"><td colspan="13">
             <form class="row wrap" style="gap:8px" @submit.prevent="save">
               <span class="small muted">{{ t('rc.pf.period', { f: from, t: to }) }}</span>
               <input v-model="form.amount" inputmode="decimal" style="width:130px" :placeholder="t('rc.pf.actual')" data-testid="rc-pf-amount" />
@@ -196,22 +200,25 @@ async function drop(x: Payout) {
               <button type="button" class="btn" @click="form.key = ''">{{ t('ck.cancel') }}</button>
             </form>
             <div v-if="form.error" class="banner bad small">{{ form.error }}</div></td></tr>
-          <tr v-for="x in p.payouts" :key="'x' + x.id" class="sub"><td colspan="10" class="small muted">{{ t('rc.pf.period', { f: x.from, t: x.to }) }}
+          <tr v-for="x in p.payouts" :key="'x' + x.id" class="sub"><td colspan="11" class="small muted">{{ t('rc.pf.period', { f: x.from, t: x.to }) }}
             · {{ m(x.amount) }}<template v-if="x.note"> · {{ x.note }}</template><template v-if="x.by"> · {{ x.by }}</template></td>
             <td colspan="2" class="r"><button class="btn link small" data-testid="rc-pf-del" @click="drop(x)">{{ t('po.o.delete') }}</button></td></tr>
-          <tr v-if="open === shopKey(p)"><td colspan="12" class="detail">
+          <tr v-if="open === shopKey(p)"><td colspan="13" class="detail">
             <div class="small muted">{{ t('rc.pf.detail') }} · {{ t('rc.pf.detail_hint') }}</div>
             <table class="data inner" data-testid="rc-pf-orders">
               <thead><tr><th>{{ t('rc.col.time') }}</th><th>{{ t('rc.col.order') }}</th><th class="r">{{ t('rc.pf.subtotal') }}</th><th class="r">{{ t('po.merchant') }}</th>
                 <th class="r">{{ t('po.platform_funded') }}</th><th class="r">{{ t('po.receivable') }}</th><th class="r">{{ t('po.commission') }}</th>
-                <th class="r">{{ t('po.o.fees') }}</th><th class="r">{{ t('po.o.deducted') }}</th><th class="r">{{ t('po.payout') }}</th></tr></thead>
+                <th class="r">{{ t('po.o.fees') }}</th><th class="r">{{ t('po.o.deducted') }}</th><th class="r">{{ t('po.o.credited') }}</th>
+                <th class="r">{{ t('po.payout') }}</th></tr></thead>
               <tbody>
                 <tr v-for="o in orders" :key="o.order_id" :data-order="o.public_no">
                   <td class="nowrap">{{ dayOf(o.paid_at, tz).slice(5) }} {{ clock(o.paid_at, tz) }}</td>
                   <td><router-link :to="`/merchant/orders?order=${o.order_id}`">{{ o.public_no }}</router-link></td>
                   <td class="r">{{ m(o.subtotal) }}</td><td class="r">{{ o.merchant ? '−' + m(o.merchant) : '—' }}</td><td class="r">{{ o.subsidy ? m(o.subsidy) : '—' }}</td>
-                  <td class="r">{{ m(o.receivable) }}</td><td class="r">−{{ m(o.commission) }}</td><td class="r">{{ o.other_fees ? '−' + m(o.other_fees) : '—' }}</td>
-                  <td class="r">{{ o.deducted ? '−' + m(o.deducted) : '—' }}</td><td class="r"><b>{{ m(o.payout) }}</b></td>
+                  <td class="r">{{ m(o.receivable) }}<div v-if="o.delivery_fee" class="small muted">{{ t('rc.pf.of_delivery', { a: m(o.delivery_fee) }) }}</div></td>
+                  <td class="r">−{{ m(o.commission) }}</td><td class="r">{{ o.other_fees ? '−' + m(o.other_fees) : '—' }}</td>
+                  <td class="r">{{ o.deducted ? '−' + m(o.deducted) : '—' }}</td><td class="r">{{ o.credited ? '+' + m(o.credited) : '—' }}</td>
+                  <td class="r"><b>{{ m(o.payout) }}</b></td>
                 </tr>
               </tbody>
             </table></td></tr>

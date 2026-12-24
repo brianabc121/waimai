@@ -10,6 +10,8 @@ import { onOwnSite } from '../../site'
 import { inboxCount } from '../../inboxBadge'
 import '../jobs/jobNav'
 import '../market/marketNav'
+import '../meetups/meetupNav'
+import '../../level/level'
 
 const route = useRoute()
 interface Link { to: string; key: string; icon: string; dot?: boolean }
@@ -25,6 +27,7 @@ const allGroups = computed<{ key: string; links: Link[] }[]>(() => [
     { to: '/orders', key: 'cn.orders', icon: 'M6.5 4.5h11a1.5 1.5 0 0 1 1.5 1.500v13a1.5 1.5 0 0 1-1.500 1.500h-11A1.5 1.5 0 0 1 5 19V6a1.5 1.5 0 0 1 1.500-1.500zM9 9.500h6M9 13.500h4' },
   ] },
   { key: 'cn.g_wallet', links: [
+    ...(me.profile?.lv ? [{ to: '/me/level', key: 'me.level', icon: 'M6 4.500h12l3 4.500-9 10.500L3 9zM3 9h18M9.500 4.500 8 9l4 10.500L16 9l-1.500-4.500' }] : []),
     { to: '/me/coupons', key: 'mo.title', icon: 'M3.5 6.500h17v3a2.5 2.5 0 0 0 0 5v3h-17v-3a2.5 2.5 0 0 0 0-5zM9.5 7v10' },
     ...(legacy.value ? [{ to: '/me/wallet/balance', key: 'me.balance', icon: 'M4 7.500A2.5 2.5 0 0 1 6.500 5H18v3M4 7.500V17a2 2 0 0 0 2 2h14V8H6.500A2.5 2.5 0 0 1 4 7.500zM16 13.500h.01' },
     { to: '/me/wallet/bonus', key: 'me.bonus', icon: 'M12 3.500l2.500 5 5.500.8-4 3.900.9 5.500L12 16.100l-4.900 2.600.9-5.500-4-3.900 5.500-.8z' }] : []),
@@ -37,6 +40,7 @@ const allGroups = computed<{ key: string; links: Link[] }[]>(() => [
   ] },
   { key: 'cn.g_more', links: [
     { to: '/me/reviews', key: 'me.reviews', icon: 'M19 12v5.5a2 2 0 0 1-2 2H6.5a2 2 0 0 1-2-2v-11a2 2 0 0 1 2-2H14M8 10h4M8 14h3M14.5 13.5l6-6-2-2-6 6-.5 2.5z' },
+    { to: '/me/events', key: 'me.events', icon: 'M4 5.5h16V20H4zM4 10h16M8.5 3.5v4M15.5 3.5v4' },
     { to: '/me/listings', key: 'me.listings', icon: 'M5 8h14l-1.2 11.5H6.2zM9 8V6.5a3 3 0 0 1 6 0V8' },
     { to: '/me/jobs', key: 'me.jobs', icon: 'M4 8h16v11H4zM9 8V5.5h6V8M4 13h16' },
     { to: '/me/news', key: 'me.news', icon: 'M5 4h11l3 3v13H5zM8 9h8M8 13h8M8 17h5' },

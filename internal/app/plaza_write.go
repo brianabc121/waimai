@@ -572,6 +572,9 @@ func (a *App) EditCustomerPost(ctx context.Context, customerID, postID int64, in
 	if err := a.DB.QueryRow(ctx, `SELECT coalesce(news_id, 0) FROM posts WHERE id=$1 AND customer_id=$2`, postID, customerID).Scan(&in.NewsID); err != nil && !isNoRows(err) {
 		return nil, err
 	}
+	if err := notMeetupPost(ctx, a.DB, postID); err != nil {
+		return nil, err
+	}
 	if err := in.clean(); err != nil {
 		return nil, err
 	}
@@ -668,6 +671,10 @@ func (a *App) EditCustomerPost(ctx context.Context, customerID, postID int64, in
 			postID, in.Body, mediaJSON, in.Topic, next, src != "", key, in.Lang); err != nil {
 			return err
 		}
+		// changed while hot, it goes back to its city (docs/PLAZA_HEAT_DESIGN.md §10)
+		if err := heatEdited(ctx, tx, postID); err != nil {
+			return err
+		}
 		out.Status = next
 		if next == "folded" {
 			return nil
@@ -684,6 +691,9 @@ func (a *App) EditCustomerPost(ctx context.Context, customerID, postID int64, in
 // platform keeps it 90 days.
 func (a *App) DeleteMyPost(ctx context.Context, customerID, postID int64) error {
 	return a.inTx(ctx, func(tx pgx.Tx) error {
+		if err := notMeetupPost(ctx, tx, postID); err != nil {
+			return err
+		}
 		tag, err := tx.Exec(ctx, `UPDATE posts SET status='deleted', gone_at=now() WHERE id=$1 AND customer_id=$2 AND status NOT IN ('deleted', 'removed')`,
 			postID, customerID)
 		if err != nil {

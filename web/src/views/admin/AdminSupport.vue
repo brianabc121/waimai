@@ -27,9 +27,11 @@ import './cardAdmin'
 import { useLive } from '../../live'
 import PresenceText from '../im/PresenceText.vue'
 import { leaveUnread } from '../../im/seen'
+import LevelBadge from '../../level/LevelBadge.vue'
 import { typingAt, typingIn, typingOf, typingText } from '../../im/typing'
 
 extend({
+  'as.lv_first': ['优先', 'First'], 'as.lv_first_hint': ['这位顾客的等级带“平台客服优先”：没读的消息里排在前面', 'This customer’s level has “support first”: on top among the unread'],
   'as.search': ['搜索顾客、门店、商户、手机号、订单编号或店内单号', 'Search customer, store, merchant, phone, order ID or store order no.'],
   'as.all': ['全部', 'All'], 'as.unread': ['未读', 'Unread'], 'as.open': ['待处理', 'Open'],
   'as.customers': ['顾客', 'Customers'], 'as.stores': ['商家', 'Stores'],
@@ -262,6 +264,7 @@ const last = (r: SupportRow) => (r.last_sender === 'platform' ? t('as.you') : ''
           <span class="row between"><span v-if="typingIn(`support:${r.party}`)" class="last ix-typing" data-testid="as-row-typing">{{ typingText(typingIn(`support:${r.party}`), true) }}</span><span v-else class="last"><RowTick :tick="lastTick(r, 'platform')" />{{ last(r) }}</span><i v-if="r.unread" class="num" data-testid="as-row-unread">{{ r.unread > 99 ? '99+' : r.unread }}</i><i v-else-if="r.marked" class="num ix-dot" :title="markTitle(r.marked)" data-testid="as-row-marked"></i></span>
           <span class="row" style="gap:6px">
             <span class="tag" :class="r.kind === 'store' ? 'info' : ''">{{ t(r.kind === 'store' ? 'as.store' : 'as.customer') }}</span>
+            <LevelBadge :lv="r.lv" /><span v-if="r.first" class="tag warn" :title="t('as.lv_first_hint')" data-testid="as-row-first">{{ t('as.lv_first') }}</span>
             <span v-if="r.brand_name" class="asp-brand" data-testid="as-row-brand" :style="{ background: r.brand_color || '#a02c20' }">{{ r.brand_name }}</span>
             <span v-if="r.kind === 'customer' && r.store_name && r.store_name !== r.brand_name" class="small muted">{{ r.store_name }}</span>
             <span v-if="r.merchant" class="small muted">{{ r.merchant }}</span>

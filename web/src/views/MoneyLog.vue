@@ -57,7 +57,9 @@ async function load() {
     if (mine()) error.value = (e as Error).message
   }
 }
-const kind = (k: string) => t(`ml.k.${['placed', 'addon', 'void', 'adjust', 'table', 'close', 'refund', 'opening', 'address', 'cash_round'].includes(k) ? k : 'change'}`)
+// platform_change: a platform changed an order it pushed (docs/PLATFORM_ORDER_CHANGES_DESIGN.md §7)
+const kind = (k: string) => k === 'platform_change' ? t('src.platform')
+  : t(`ml.k.${['placed', 'addon', 'void', 'adjust', 'table', 'close', 'refund', 'opening', 'address', 'cash_round'].includes(k) ? k : 'change'}`)
 const delta = (v: number) => (v > 0 ? '+' : v < 0 ? '−' : '±') + money(Math.abs(v), props.currency)
 </script>
 

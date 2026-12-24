@@ -528,6 +528,17 @@ type openPlatformView struct {
 	Commission int64  `json:"commission"`
 	OtherFees  int64  `json:"other_fees"`
 	Payout     int64  `json:"payout"`
+	// Deducted and Credited are what the platform took back and added
+	// since (both already in Receivable); Revision is the platform's
+	// version of an order it pushed: 1 as it came, more once it changed
+	// the order (docs/PLATFORM_ORDER_CHANGES_DESIGN.md §7)
+	Deducted int64 `json:"deducted"`
+	Credited int64 `json:"credited"`
+	Revision int   `json:"revision"`
+	// DeliveryBy: platform (its rider collects the order), store (the
+	// store delivers it itself: the order has an address) or customer
+	// (docs/PLATFORM_ORDER_CHANGES_DESIGN.md §5)
+	DeliveryBy string `json:"delivery_by"`
 }
 
 type openAddress struct {
@@ -737,7 +748,11 @@ func openOrderOf(o *app.Order, m app.OpenOrderMeta, pii bool) openOrderView {
 	}
 	if p := o.Platform; p != nil {
 		v.Platform = &openPlatformView{PlatformID: sid(p.PlatformID), Name: p.Name, OrderNo: p.OrderNo, Currency: cur,
-			Receivable: p.Receivable, Commission: p.Commission, OtherFees: p.OtherFees, Payout: p.Payout}
+			Receivable: p.Receivable, Commission: p.Commission, OtherFees: p.OtherFees, Payout: p.Payout,
+			Deducted: p.Deducted, Credited: p.Credited, Revision: 1, DeliveryBy: app.PushDeliveryBy(p.Pickup)}
+		if p.Push != nil {
+			v.Platform.Revision = p.Push.Revision
+		}
 	}
 	v.Customer = openCustomer{Name: o.CustomerName, MemberNo: o.MemberNo, Contact: map[string]string{}, Masked: !pii}
 	if o.ServiceType == "delivery" || o.AddressLine != "" || o.ZoneName != "" {
@@ -751,6 +766,15 @@ func openOrderOf(o *app.Order, m app.OpenOrderMeta, pii bool) openOrderView {
 			if x != "" {
 				v.Customer.Contact[k] = x
 			}
+		}
+		// a platform's order the store delivers: the number as the platform
+		// gave it when it is not one we could read (a relay number), and
+		// what to type after it
+		if o.ContactPhone == "" && o.CustomerPhoneRaw != "" && o.ServiceType == "delivery" {
+			v.Customer.Contact["phone"] = o.CustomerPhoneRaw
+		}
+		if o.ContactPin != "" {
+			v.Customer.Contact["phone_pin"] = o.ContactPin
 		}
 		if v.Address != nil {
 			v.Address.Line, v.Address.Unit, v.Address.Note = o.AddressLine, o.AddressUnit, o.AddressNote

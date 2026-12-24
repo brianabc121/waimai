@@ -1,0 +1,462 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<title>广场热度和跨地区展示 · 效果图</title>
+<link rel="stylesheet" href="proto.css" />
+<link rel="stylesheet" href="radius.css" />
+<link rel="stylesheet" href="heat.css" />
+</head>
+<body>
+<div id="app"></div>
+<script>
+// 广场动态的热度值和跨地区展示 · 效果图原型。?s=1..6 每一张图。图里的动态、人名、数字都是示意。
+const I = {
+  chev: '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>',
+  right: '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="m9 6 6 6-6 6"/></svg>',
+  left: '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="m15 6-6 6 6 6"/></svg>',
+  arrow: '<svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12h15M13 6l6 6-6 6"/></svg>',
+  search: (s = 17) => `<svg viewBox="0 0 24 24" width="${s}" height="${s}" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.5 15.5 5 5"/></svg>`,
+  pin: '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M12 21.5s7-6.2 7-11.5a7 7 0 1 0-14 0c0 5.3 7 11.5 7 11.5z"/><circle cx="12" cy="10" r="2.6"/></svg>',
+  loc: '<svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"><path d="M12 21.5s7-6.2 7-11.5a7 7 0 1 0-14 0c0 5.3 7 11.5 7 11.5z"/><circle cx="12" cy="10" r="2.4"/></svg>',
+  gps: '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="4"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3"/><circle cx="12" cy="12" r="7.5"/></svg>',
+  heart: (on) => `<svg viewBox="0 0 24 24" width="13" height="13"><path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z" fill="${on ? 'currentColor' : 'none'}" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg>`,
+  pen: '<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20h4L19 9l-4-4L4 16z"/><path d="m13.5 6.5 4 4"/></svg>',
+  info: '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/></svg>',
+  x: '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg>',
+  check: '<svg viewBox="0 0 24 24" width="11" height="11" fill="none" stroke="currentColor" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg>',
+  plus: '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>',
+  more: '<svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor"><circle cx="5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="19" cy="12" r="1.8"/></svg>',
+  shield: '<svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linejoin="round"><path d="M12 3 5 6v5c0 4.400 3 8.300 7 9.500 4-1.200 7-5.100 7-9.500V6z"/></svg>',
+}
+const flame = (s = 12) => `<svg viewBox="0 0 24 24" width="${s}" height="${s}" fill="currentColor"><path d="M12.300 2c.900 3.300 4.700 5.400 4.700 10.600a5 5 0 0 1-10 0c0-2.100.900-3.700 2.100-4.900.200 1.500.800 2.400 1.800 3 .100-3.100.400-6.100 1.400-8.700z"/></svg>`
+const tabIcons = {
+  home: '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"><path d="M4 11 12 4l8 7v9h-5v-6H9v6H4z"/></svg>',
+  plaza: '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"><circle cx="12" cy="12" r="8.500"/><path d="m15.500 8.500-2 5-5 2 2-5z"/></svg>',
+  msg: '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4.500c4.700 0 8.500 3.100 8.500 7s-3.800 7-8.500 7c-1 0-2-.150-2.900-.400L5 20l.900-3.300C4.400 15.400 3.500 13.600 3.500 11.500c0-3.900 3.800-7 8.500-7z"/></svg>',
+  orders: '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="4.500" width="14" height="16" rx="2"/><path d="M9 3v3M15 3v3M8.500 11h7M8.500 15h5"/></svg>',
+  me: '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><circle cx="12" cy="8.500" r="3.800"/><path d="M4.500 20c1.200-3.600 4-5.400 7.500-5.400s6.300 1.800 7.500 5.400"/></svg>',
+}
+function tabs(on, unread = 0) {
+  const t = [['home', '首页'], ['plaza', '广场'], ['msg', '消息'], ['orders', '订单'], ['me', '我的']]
+  return `<nav class="tabs5">${t.map(([k, n]) => `<a class="${k === on ? 'on' : ''}">${tabIcons[k]}${n}${k === 'msg' && unread ? `<i>${unread}</i>` : ''}</a>`).join('')}</nav>`
+}
+const sb = (light) => `<div class="sb${light ? ' light' : ''}"><span>18:31</span><span>5G ▮▮▮</span></div>`
+const phone = (inner, cls = '') => `<div class="phone ${cls}">${inner}</div>`
+const col = (ph, cap) => `<div class="col">${ph}<div class="caption">${cap}</div></div>`
+const fmt = (n) => n.toLocaleString('en-US')
+
+// ---------- 菲律宾示意地图：按真实经纬度投影，海岸线是手画的大概形状 ----------
+const M0 = { lat: 14.6, lng: 120.975 }
+const KX = 111.32 * Math.cos(M0.lat * Math.PI / 180)
+const LAND = [
+  // 吕宋
+  [[18.5, 120.6], [18.6, 120.85], [18.35, 121.65], [18.55, 122.15], [17.3, 122.35], [16.3, 122.15], [15.75, 121.6], [15.4, 121.4], [14.75, 121.7], [14.2, 121.75], [14.0, 122.3], [14.3, 122.7], [14.15, 123.0], [13.9, 123.9], [13.35, 123.75], [13.1, 123.75], [12.6, 124.1], [12.65, 123.85], [12.9, 123.55], [13.5, 123.05], [13.8, 122.8], [13.15, 122.6], [13.6, 122.3], [13.9, 121.6], [13.75, 121.4], [13.7, 121.05], [13.8, 120.6], [14.1, 120.6], [14.3, 120.75], [14.5, 120.97], [14.75, 120.9], [14.8, 120.62], [14.6, 120.6], [14.43, 120.48], [14.6, 120.38], [14.85, 120.23], [15.35, 119.95], [15.8, 119.9], [16.4, 119.88], [16.2, 120.0], [16.07, 120.35], [16.35, 120.35], [16.65, 120.3], [17.2, 120.42], [17.6, 120.37], [18.2, 120.55]],
+  // 民都洛
+  [[13.5, 120.4], [13.45, 121.2], [12.7, 121.5], [12.25, 121.25], [12.5, 120.9], [13.0, 120.6]],
+  // 巴拉望
+  [[11.45, 119.55], [10.5, 119.7], [9.85, 118.9], [8.75, 117.9], [8.35, 117.2], [8.85, 117.35], [10.1, 118.75], [10.95, 119.25]],
+  // 班乃
+  [[11.9, 122.0], [11.6, 123.15], [10.9, 123.0], [10.65, 122.6], [10.4, 121.95], [11.1, 121.95]],
+  // 内格罗斯
+  [[11.0, 123.2], [10.65, 123.55], [9.6, 123.2], [9.05, 123.1], [9.4, 122.45], [10.0, 122.5], [10.45, 122.85]],
+  // 宿务
+  [[11.3, 124.05], [10.65, 124.05], [10.25, 123.95], [9.45, 123.35], [9.9, 123.4], [10.6, 123.75]],
+  // 保和
+  [[10.15, 124.15], [10.05, 124.55], [9.6, 124.5], [9.6, 123.85], [9.95, 123.8]],
+  // 莱特
+  [[11.55, 124.4], [11.25, 125.05], [10.4, 125.25], [10.1, 125.15], [10.2, 124.8], [10.9, 124.4]],
+  // 萨马
+  [[12.6, 124.3], [12.55, 125.3], [11.1, 125.75], [11.3, 124.95], [12.0, 124.55]],
+  // 马斯巴特
+  [[12.6, 123.3], [12.3, 124.0], [11.85, 123.95], [12.2, 123.3]],
+  // 棉兰老
+  [[9.8, 125.4], [9.1, 126.2], [8.0, 126.45], [6.9, 126.3], [6.3, 126.2], [6.9, 125.9], [6.4, 125.6], [5.6, 125.35], [6.05, 125.15], [5.9, 124.5], [6.6, 124.05], [7.25, 124.2], [7.65, 123.45], [7.4, 122.8], [6.9, 122.05], [7.6, 122.1], [8.15, 122.65], [8.65, 123.35], [8.15, 123.85], [8.55, 124.6], [8.95, 125.0], [9.0, 125.5]],
+]
+const tw = (t, fs) => [...t].reduce((n, ch) => n + (ch.charCodeAt(0) > 255 ? fs : fs * 0.56), 0)
+function phMap(o) {
+  const P = (lat, lng) => [o.cx + (lng - M0.lng) * KX * o.s, o.cy - (lat - M0.lat) * 111.32 * o.s]
+  // 海岸线：过每条边的中点，用顶点当控制点，画成圆滑的形状
+  const smooth = (poly) => { const q = poly.map(([a, b]) => P(a, b)), n = q.length, mid = (i) => [(q[i % n][0] + q[(i + 1) % n][0]) / 2, (q[i % n][1] + q[(i + 1) % n][1]) / 2], f = (v) => v.map(x => x.toFixed(1)).join(' ')
+    let d = 'M' + f(mid(0)); for (let i = 1; i <= n; i++) d += ' Q' + f(q[i % n]) + ' ' + f(mid(i)); return d + 'Z' }
+  const land = LAND.map(poly => `<path d="${smooth(poly)}" fill="#f7f1e3" stroke="#cdbf9f" stroke-width="1.100" stroke-linejoin="round"/>`).join('')
+  const [mx, my] = P(M0.lat, M0.lng)
+  const rings = o.rings.map(r => `<circle cx="${mx}" cy="${my}" r="${(r.km * o.s).toFixed(1)}" fill="${r.fill || 'none'}" stroke="${r.stroke}" stroke-width="${r.w || 1.6}" ${r.dash ? `stroke-dasharray="${r.dash}"` : ''}/>`).join('')
+  const rl = o.rings.filter(r => r.label).map(r => {
+    const a = r.at * Math.PI / 180, x = mx + Math.cos(a) * r.km * o.s, y = my + Math.sin(a) * r.km * o.s, w = tw(r.label, 10.5) + 14
+    const x0 = r.anchor === 'end' ? x - w - 3 : r.anchor === 'middle' ? x - w / 2 : x + 3
+    return `<g transform="translate(${x0.toFixed(1)} ${(y - 9).toFixed(1)})"><rect width="${w.toFixed(1)}" height="18" rx="9" fill="#fff" fill-opacity=".95" stroke="${r.stroke}" stroke-width="1.100"/><text x="7" y="12.700" font-size="10.500" font-weight="700" fill="${r.ink || r.stroke}">${r.label}</text></g>`
+  }).join('')
+  const dots = o.cities.map(c => {
+    const [x, y] = P(c.lat, c.lng), st = c.st || 'off'
+    const fill = st === 'hit' ? '#e0682d' : st === 'base' ? '#a02c20' : '#fff'
+    const stroke = st === 'hit' || st === 'base' ? '#fff' : st === 'abroad' ? '#7b8794' : '#9a8f82'
+    const ink = st === 'hit' ? '#8a3a10' : st === 'base' ? '#7a2018' : st === 'abroad' ? '#5b6474' : '#7d7266'
+    const [dx, dy] = c.d || [7, 4]
+    return `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="${st === 'hit' ? 4.6 : 3.8}" fill="${fill}" stroke="${stroke}" stroke-width="1.500"/>
+      <text x="${(x + dx).toFixed(1)}" y="${(y + dy).toFixed(1)}" font-size="11" font-weight="${st === 'hit' || st === 'base' ? 700 : 500}" fill="${ink}" ${c.anchor ? `text-anchor="${c.anchor}"` : ''} paint-order="stroke" stroke="#fff" stroke-opacity=".9" stroke-width="2.800">${c.n}${c.km ? `<tspan font-weight="500" fill="${st === 'off' ? '#a39a8f' : '#8a6d4f'}" font-size="9.500"> ${c.km}</tspan>` : ''}</text>`
+  }).join('')
+  const pin = `<g transform="translate(${mx} ${my})"><circle r="8.500" fill="#fff" stroke="#a02c20" stroke-width="2.600"/><circle r="3.200" fill="#a02c20"/></g>`
+  return `<svg viewBox="0 0 ${o.w} ${o.h}" class="phmap"><rect width="${o.w}" height="${o.h}" fill="#d9e6ee"/>${land}${rings}${dots}${pin}${rl}${o.extra || ''}</svg>`
+}
+
+// ---------- 01 一张图看懂 ----------
+function lifeChart() {
+  const v = [18, 102, 304, 365, 352, 318, 240, 150, 82, 40], W = 400, H = 150, x0 = 34, x1 = W - 10, yb = 120, top = 16, mxv = 400
+  const X = (i) => x0 + i / (v.length - 1) * (x1 - x0), Y = (n) => yb - n / mxv * (yb - top)
+  const pts = v.map((n, i) => `${X(i).toFixed(1)},${Y(n).toFixed(1)}`).join(' ')
+  const band = (lo, hi, c) => `<rect x="${x0}" y="${Y(hi)}" width="${x1 - x0}" height="${Y(lo) - Y(hi)}" fill="${c}"/>`
+  const hl = (n, t, c) => `<path d="M${x0} ${Y(n)}H${x1}" stroke="${c}" stroke-width="1.200" stroke-dasharray="4 3"/><text x="${x0 - 5}" y="${Y(n) + 4}" text-anchor="end" font-size="10.500" fill="${c}" font-weight="700">${t}</text>`
+  const dot = (i, t, dy = -9, anchor = 'middle') => `<circle cx="${X(i)}" cy="${Y(v[i])}" r="3.600" fill="#fff" stroke="#e0682d" stroke-width="2"/><text x="${X(i)}" y="${Y(v[i]) + dy}" text-anchor="${anchor}" font-size="10.500" fill="#5b4638" font-weight="600">${t}</text>`
+  const days = v.map((_, i) => `<text x="${X(i)}" y="${yb + 15}" text-anchor="middle" font-size="10" fill="#9b8b7b">${i + 1}</text>`).join('')
+  return `<div class="life"><b>一条动态的热度会怎么走（示意）</b><svg viewBox="0 0 ${W} ${H}" width="100%">${band(0, 100, '#faf5ec')}${band(100, 300, '#fef1dd')}${band(300, 400, '#fbe0c5')}
+    ${hl(100, '100', '#c9862b')}${hl(300, '300', '#d9652b')}<polyline points="${pts}" fill="none" stroke="#e0682d" stroke-width="2.400" stroke-linejoin="round" stroke-linecap="round"/>
+    ${dot(1, '到第 1 档', 16, 'start')}${dot(2, '到第 2 档', -9, 'end')}${dot(6, '降回第 1 档', -9, 'start')}${dot(8, '收回本城', -9, 'start')}${days}
+    <text x="${x1}" y="${H - 2}" text-anchor="end" font-size="10" fill="#9b8b7b">发出后第几天</text></svg></div>`
+}
+function board1() {
+  const calc = `<table class="calc"><thead><tr><th>最近 7 天</th><th class="r">人数</th><th class="r">折算后</th><th class="r">每人</th><th class="r">得分</th></tr></thead><tbody>
+    <tr><td>点赞</td><td class="r">128 人</td><td class="r">120 人<small>16 位新顾客各算半个</small></td><td class="r w">× 1</td><td class="r"><b>120</b></td></tr>
+    <tr><td>评论<small>一个人评论几条都只算一次</small></td><td class="r">41 人</td><td class="r">39 人</td><td class="r w">× 3</td><td class="r"><b>117</b></td></tr>
+    <tr><td>分享</td><td class="r">18 人</td><td class="r">18 人</td><td class="r w">× 2</td><td class="r"><b>36</b></td></tr>
+    <tr><td>点开看详情</td><td class="r">472 人</td><td class="r">460 人</td><td class="r w">× 0.2</td><td class="r"><b>92</b></td></tr>
+    <tr class="neg"><td>被举报<small>还没处理完的</small></td><td class="r">0 条</td><td class="r"></td><td class="r w">− 10</td><td class="r">0</td></tr>
+    <tr class="sum"><td colspan="3">这条动态的热度值</td><td class="r" colspan="2"><span class="big fl">${flame(22)}365</span></td></tr></tbody></table>`
+  const A = `<div class="hw"><h3><i>1</i>热度值怎么算<small>每 5 分钟重算一次</small></h3>
+    <div class="mini"><span class="pic g1">🐟</span><div><b>剁椒鱼头真的绝了！辣得很香，鱼肉超嫩</b><small>阿May · 顾客发言 · Makati · 3 天前</small></div></div>
+    ${calc}
+    <div class="rules3"><span>只算最近 7 天的互动，没人理了热度会自己降下来</span><span>每人每种互动只算一次；作者自己、受限账号、没登录的人不算</span><span>只是刷到（曝光）不算，防止“给的人多所以更热”</span></div>
+    <div class="about"><b>热度 100、1000 大概是多少人</b><span><i>100</i>比如 55 人点赞 + 15 人评论（55 + 45）</span><span><i>1000</i>比如 400 人点赞 + 120 人评论 + 60 人分享 + 600 人点开（400 + 360 + 120 + 120）</span></div></div>`
+  const step = (cls, lv, t, s, extra = '') => `<div class="step ${cls}"><span class="lv">${lv}</span><div><b>${t}</b><small>${s}</small></div>${extra}</div>`
+  const B = `<div class="hw"><h3><i>2</i>过了哪一档，往外延伸多远</h3>
+    <div class="ladder">
+      ${step('', '本城', '热度不到 100', '只在自己城市的圈里：城市中心 100 公里内（和现在一样）')}
+      ${step('t1', '第 1 档', '热度 ≥ 100 <span class="km">→ 再往外 100 公里</span>', '离这条动态 200 公里内的城市都能看到，比如打拉、达古潘')}
+      ${step('t2 on', '第 2 档', '热度 ≥ 300 <span class="km">→ 再往外 300 公里</span>', '400 公里内的城市，比如碧瑶、那牙、黎牙实比', `<span class="here">${flame(11)}这条现在在这：365</span>`)}
+      ${step('t3', '第 3 档', '热度 ≥ 1000 <span class="km">→ 再往外 1000 公里</span><span class="hold">先由平台放行</span>', '1100 公里内，宿务、达沃都能看到，等于全菲律宾')}
+    </div>
+    ${lifeChart()}
+    <div class="foot">“延伸”是在城市原来 100 公里的圈外面再加。这几档的热度和公里数、要不要先放行，都由平台在后台设，可以加档、减档，也可以按国家单独设。</div></div>`
+  const city = (n, lat, lng, st, km, d, anchor) => ({ n, lat, lng, st, km, d, anchor })
+  const map = phMap({ w: 440, h: 612, cx: 200, cy: 196, s: 0.36,
+    rings: [
+      { km: 1100, stroke: '#b98a6a', dash: '3 6', label: '第 3 档 · 1100 公里内', at: 100, anchor: 'middle', ink: '#7a4a2a' },
+      { km: 400, stroke: '#e0682d', fill: 'rgba(224,104,45,.13)', w: 2.2, label: '第 2 档 · 400 公里内', at: 58, ink: '#b4501e' },
+      { km: 200, stroke: '#d9962b', dash: '5 4', label: '第 1 档 · 200 公里内', at: 158, anchor: 'end', ink: '#9a6a12' },
+      { km: 100, stroke: '#a02c20', fill: 'rgba(160,44,32,.16)', w: 2, label: '本城 100 公里', at: 184, anchor: 'end', ink: '#a02c20' },
+    ],
+    cities: [
+      city('拉瓦格', 18.2, 120.59, 'off', '402', [8, 4]),
+      city('土格加劳', 17.61, 121.73, 'hit', '345', [8, 4]),
+      city('碧瑶', 16.41, 120.6, 'hit', '205', [8, -3]),
+      city('达古潘', 16.04, 120.33, 'hit', '175', [-8, 4], 'end'),
+      city('打拉', 15.49, 120.59, 'hit', '107', [-8, 4], 'end'),
+      city('那牙', 13.62, 123.19, 'hit', '262', [8, -4]),
+      city('黎牙实比', 13.14, 123.74, 'hit', '340', [8, 5]),
+      city('伊洛伊洛', 10.72, 122.56, 'off', '464', [-8, 4], 'end'),
+      city('宿务', 10.32, 123.89, 'off', '572', [8, 4]),
+      city('公主港', 9.74, 118.74, 'off', '592', [8, -4]),
+      city('卡加延德奥罗', 8.48, 124.65, 'off', '788', [-2, -8], 'middle'),
+      city('三宝颜', 6.92, 122.08, 'off', '860', [8, -5]),
+      city('达沃', 7.07, 125.61, 'off', '975', [-8, 12], 'end'),
+      city('亚庇（马来西亚）', 5.98, 116.07, 'abroad', '', [8, 4]),
+    ],
+    extra: `<text x="213" y="200" font-size="12.500" font-weight="800" fill="#7a2018" paint-order="stroke" stroke="#fff" stroke-width="3">大马尼拉</text>
+      <text x="12" y="18" font-size="10" fill="#6b7785">示意图：位置按真实距离画，海岸线是大概形状</text>` })
+  const C = `<div class="hw"><h3><i>3</i>放到地图上看<small>一条马尼拉的动态</small></h3>${map}
+    <div class="legend"><span><i style="background:#a02c20"></i>本来就能看到（100 公里内）</span><span><i style="background:#e0682d"></i>热度 365 以后多出来的城市</span><span><i style="background:#fff;border:1.5px solid #9a8f82"></i>还到不了，要等第 3 档</span><span><i style="background:#fff;border:1.5px solid #7b8794"></i>别的国家，默认不出国</span></div></div>`
+  return `<div class="board"><h2>01 · 一张图看懂：热度值 → 档位 → 往外延伸多远</h2>
+  <p class="lead">每条广场动态都有一个热度值。点赞、评论的人多了，热度过了平台设的档位，这条动态就不只在自己城市的圈里出现，还会出现在更远城市的广场里；热度降了，范围跟着收回来</p>
+  <div class="how">${A}<div class="hw-ar">${I.arrow}</div>${B}<div class="hw-ar">${I.arrow}</div>${C}</div>
+  <div class="hw-notes">
+    <div><b>全部由平台在后台设</b>每种互动几分、算几天、每一档的热度和公里数、外地热门最多占多少，都能改；改之前可以先“试算”</div>
+    <div><b>平台可以对单条动手</b>可以把一条动态手动推远（标“平台推荐”），也可以限制它只在本城显示</div>
+    <div><b>防刷</b>每人只算一次、新顾客算半个、受限账号不算；有举报没处理完先不往外扩；最高一档先由平台看一眼</div>
+    <div><b>不出国</b>圈画到别的国家也不显示，和现在一样；平台以后想开可以按国家打开</div>
+  </div></div>`
+}
+
+// ---------- 后台外框 ----------
+const SIDE = ['内容审核', '用户处罚', '客户群', '自建群', '申诉', '词库', '广场城市', '热度和跨地区', '社区总览', '社区设置']
+function admin(tab, body, save = '') {
+  const side = SIDE.map(x => `<a class="${x === '热度和跨地区' ? 'on' : ''}">${x}${x === '热度和跨地区' ? '<em>2</em>' : ''}</a>`).join('')
+  const tabs3 = [['规则', ''], ['试算', ''], ['热门动态', '<em>2</em>']].map(([n, e]) => `<span class="${n === tab ? 'on' : ''}">${n}${e}</span>`).join('')
+  return `<div class="admin"><div class="ad-side"><div class="brand">河马点餐系统<small>平台后台 · brian</small></div><div class="grp">社区</div>${side}</div>
+    <div class="ad-main"><div class="ad-hd"><div class="ttl"><small>社区</small><h1>热度和跨地区</h1></div><div class="ad-tabs">${tabs3}</div>${save}</div>
+    <div class="ad-body">${body}</div></div></div>`
+}
+const fr = (lb, small, right) => `<div class="fr"><div class="lb">${lb}${small ? `<small>${small}</small>` : ''}</div>${right}</div>`
+const num = (v, u = '', cls = '') => `<span class="ninp ${cls}">${v}</span>${u ? `<span class="u">${u}</span>` : ''}`
+const tog = (on = true) => `<span class="tog${on ? ' on' : ''}"></span>`
+const ck = (t, on = true) => `<span class="ck${on ? ' on' : ''}"><i>${on ? I.check : ''}</i>${t}</span>`
+const sel = (t) => `<span class="sel">${t}${I.chev}</span>`
+
+// ---------- 02 规则 ----------
+function ruler() {
+  const W = 620, x0 = 16, x1 = W - 16, X = (km) => x0 + Math.sqrt(km / 1100) * (x1 - x0)
+  const seg = (lo, hi, fill, t, ink) => `<rect x="${X(lo)}" y="34" width="${X(hi) - X(lo)}" height="22" fill="${fill}"/><text x="${(X(lo) + X(hi)) / 2}" y="49" text-anchor="middle" font-size="11.500" font-weight="700" fill="${ink}">${t}</text>`
+  const tick = (km, t, anchor = 'middle') => `<path d="M${X(km)} 28V62" stroke="#8a6d4f" stroke-width="1"/><text x="${X(km)}" y="24" text-anchor="${anchor}" font-size="11" fill="#5b4638" font-weight="700">${t}</text>`
+  const cityAt = (km, n, row, hit) => `<circle cx="${X(km)}" cy="62" r="3.400" fill="${hit ? '#e0682d' : '#fff'}" stroke="${hit ? '#fff' : '#9a8f82'}" stroke-width="1.300"/><path d="M${X(km)} 66V${row ? 82 : 70}" stroke="#cdbfae" stroke-width="1"/><text x="${X(km)}" y="${row ? 93 : 81}" text-anchor="middle" font-size="10.500" fill="${hit ? '#8a3a10' : '#7d7266'}" font-weight="${hit ? 700 : 500}">${n}</text>`
+  return `<svg viewBox="0 8 ${W} 92" width="100%" style="display:block">
+    <clipPath id="rr"><rect x="${x0}" y="34" width="${x1 - x0}" height="22" rx="7"/></clipPath><g clip-path="url(#rr)">
+    ${seg(0, 100, '#e9b9b1', '本城', '#7a2018')}${seg(100, 200, '#fde6c8', '第 1 档', '#9a5a12')}${seg(200, 400, '#f9cfa9', '第 2 档', '#8a4310')}${seg(400, 1100, '#f2a987', '第 3 档', '#6e2410')}</g>
+    ${tick(100, '100')}${tick(200, '200')}${tick(400, '400')}<text x="${x1}" y="24" text-anchor="end" font-size="11" fill="#5b4638" font-weight="700">1100 公里</text>
+    ${cityAt(73, '克拉克', 0, true)}${cityAt(175, '达古潘', 1, true)}${cityAt(205, '碧瑶', 0, true)}${cityAt(262, '那牙', 1, true)}${cityAt(340, '黎牙实比', 0, true)}${cityAt(464, '伊洛伊洛', 1, false)}${cityAt(572, '宿务', 0, false)}${cityAt(788, '卡加延德奥罗', 1, false)}${cityAt(975, '达沃', 0, false)}
+  </svg>`
+}
+function board2() {
+  const mode = `<div class="mode"><b>跨地区展示</b><div class="seg3"><span>关闭</span><span>只算热度，先不扩（观察）</span><span class="on">打开</span></div>
+    <div class="now"><span>现在有 <b>30</b> 条动态在跨地区展示</span><span><b>2</b> 条等放行</span><span>上次改：brian · 12-24 10:12</span></div></div>`
+  const heat = `<div class="pcard"><h4>热度怎么算<small>每人每种互动只算一次</small></h4>
+    ${fr('点赞', '', num('1', '分 / 人'))}
+    ${fr('评论', '同一个人评论几条都只算一次；商家回复不算', num('3', '分 / 人'))}
+    ${fr('分享', '复制链接、转给朋友、发到群里', num('2', '分 / 人'))}
+    ${fr('点开看详情', '只是刷到（曝光）不算', num('0.2', '分 / 人'))}
+    ${fr('被举报', '还没处理完的举报；平台判“没有违规”就加回来', num('−10', '分 / 条', 'neg'))}
+    ${fr('只算最近几天的互动', '到期的互动不再算，热度会自己降', num('7', '天'))}
+    ${fr('新顾客算几个人', '注册不到 7 天、还没下过单的顾客', num('0.5', '个人'))}
+    <div class="fixed">固定不算的：作者自己、受限账号、被停用的账号、没登录的人。动态发出超过 30 天不再跨地区。</div></div>`
+  const show = `<div class="pcard"><h4>在别的城市怎么出现</h4>
+    ${fr('外地热门最多占多少', '混在“推荐”和“最新”里，本地内容不会被挤掉', `<span class="u">每 6 条里最多</span>${num('2', '条')}`)}
+    ${fr('“热门”标签页', '推荐 · 最新 · 热门 · 关注，按热度排，本城和外地的一起', tog())}
+    ${fr('卡片上显示热度数字', '过了第 1 档才显示；关掉就只显示“热门”两个字', tog())}
+    ${fr('哪些内容可以跨地区', '', '')}
+    <div class="cks">${ck('晒单')}${ck('新店')}${ck('优惠')}${ck('求推荐', false)}${ck('商家动态')}</div>
+    <div class="fixed">“求推荐”一般是问本地的事（附近哪里有拉面），默认不跨地区。</div></div>`
+  const tr = (cls, lv, h, km, how, n) => `<tr><td><span class="lv ${cls}">${lv}</span></td><td>${num(h, '', 'wide')}</td><td>${num(km, '公里', 'wide')}</td><td>${how}</td><td class="cnt"><b>${n}</b> 条</td><td class="x">${I.x}</td></tr>`
+  const tiers = `<div class="pcard"><h4>档位：热度到多少，往外延伸多远<span class="lnk">去试算 ›</span></h4>
+      <table class="tiers"><thead><tr><th>档</th><th>热度达到</th><th>往外延伸</th><th>怎么放</th><th>最近 30 天会有</th><th></th></tr></thead><tbody>
+        ${tr('t1', '第 1 档', '100', '100', sel('自动'), 23)}
+        ${tr('t2', '第 2 档', '300', '300', sel('自动'), 6)}
+        ${tr('t3', '第 3 档', '1000', '1000', sel('先由平台放行'), 1)}
+      </tbody></table>
+      <div class="addtier">${I.plus}加一档<small>最多 6 档；公里数可以选“全国”</small></div>
+      <div class="rulerbox"><div class="rb-t">离这条动态多远的城市能看到 <small>以大马尼拉的一条动态为例，热度 365，橙色的城市现在能看到</small></div>${ruler()}</div>
+      <div class="fixed" style="margin-top:2px">“延伸”是在城市原来 100 公里的圈外再加：第 1 档 = 离这条动态 200 公里内的城市能看到，第 2 档 = 400 公里内，第 3 档 = 1100 公里内。</div></div>`
+  const safe = `<div class="pcard"><h4>安全<small>范围越大，看得越严</small></h4>
+    ${fr('有没处理完的举报时，先不往外扩', '已经扩出去的保持不动，处理完再继续；被下架的马上全部收回', tog())}
+    ${fr('新顾客的互动超过这个比例，先放行再扩', '一批新号一起点赞是最常见的刷法', `${num('60', '%')}${tog()}`)}
+    ${fr('上热门以后改了正文，回到本城重新审核', '防止先发正常内容冲上热门，再换成广告', tog())}
+    ${fr('刷热度被认定以后', '热度清零，这条动态和这个账号的新动态只在本城显示', num('30', '天'))}</div>`
+  const ctry = `<div class="pcard"><h4>按国家<small>不单独设的国家用上面的默认</small></h4>
+    <table class="ctry"><thead><tr><th>国家</th><th>档位</th><th>热门出不出国</th><th>收不收别国的热门</th></tr></thead><tbody>
+      <tr><td><b>菲律宾</b></td><td>用默认 <small>100 / 300 / 1000</small></td><td><span class="pill local">不出国</span></td><td><span class="pill local">不收</span></td></tr>
+      <tr><td><b>柬埔寨</b></td><td><span class="pill man">单独设</span> <small>50 → 100 公里 · 150 → 全国</small></td><td><span class="pill local">不出国</span></td><td><span class="pill local">不收</span></td></tr>
+      <tr><td><b>新加坡</b></td><td><small>全国只有一个城市，用不上</small></td><td><span class="pill local">不出国</span></td><td><span class="pill local">不收</span></td></tr>
+    </tbody></table></div>`
+  const log = `<div class="pcard"><h4>改动记录<span class="lnk">看全部 ›</span></h4>
+    <div class="tl"><div><time>12-24 10:12</time><span>brian 把第 1 档的热度从 80 改成 100</span></div><div><time>12-20 09:30</time><span>brian 把“跨地区展示”从“观察”改成“打开”</span></div><div><time>12-10 16:02</time><span>brian 给柬埔寨单独设了档位</span></div><div><time>12-06 11:20</time><span>brian 建了规则，先“只算热度，不扩”</span></div></div></div>`
+  const save = `<div class="save"><span>改了以后 5 分钟内生效，每次修改都有记录</span><span class="abtn">先试算</span><span class="abtn red">保存</span></div>`
+  return `<div class="board"><h2>02 · 平台后台“热度和跨地区 → 规则”：所有数字都在这一页设</h2>
+  <p class="lead">热度怎么算、每一档的热度和公里数、外地热门怎么出现、哪些情况要先由平台放行、每个国家要不要单独设。最上面是总开关：可以先“只算热度，不扩”，看一段时间数据再打开</p>
+  ${admin('规则', mode + `<div class="grid2"><div class="stack">${heat}${safe}${log}</div><div class="stack">${tiers}${show}${ctry}</div></div>`, save)}</div>`
+}
+
+// ---------- 03 试算 ----------
+function board3() {
+  const data = [['0–9', 786], ['10–29', 318], ['30–99', 157], ['100–299', 23], ['300–999', 6], ['1000 以上', 1]]
+  const W = 640, H = 250, x0 = 46, bw = 76, gap = 22, base = 196
+  const hgt = (n) => Math.max(6, Math.sqrt(n) / Math.sqrt(786) * 150)
+  const colors = ['#d8cdbd', '#d8cdbd', '#d8cdbd', '#f0b872', '#e88a4a', '#c9502c']
+  const bars = data.map(([lb, n], i) => { const x = x0 + i * (bw + gap), h = hgt(n)
+    return `<rect x="${x}" y="${base - h}" width="${bw}" height="${h}" rx="6" fill="${colors[i]}"/><text x="${x + bw / 2}" y="${base - h - 7}" text-anchor="middle" font-size="13.500" font-weight="700" fill="#3b1f14">${fmt(n)} 条</text><text x="${x + bw / 2}" y="${base + 18}" text-anchor="middle" font-size="12" fill="#6f5a4b">${lb}</text>` }).join('')
+  const line = (i, t, c) => { const x = x0 + i * (bw + gap) - gap / 2
+    return `<path d="M${x} 26V${base + 4}" stroke="${c}" stroke-width="1.600" stroke-dasharray="5 4"/><text x="${x + 5}" y="36" font-size="11.500" font-weight="700" fill="${c}">${t}</text>` }
+  const hist = `<svg viewBox="0 0 ${W} ${H}" class="hist"><path d="M${x0 - 10} ${base + .5}H${W - 8}" stroke="#d9ccb4"/>${bars}${line(3, '第 1 档 100', '#c9862b')}${line(4, '第 2 档 300', '#d9652b')}${line(5, '第 3 档 1000', '#b4401e')}
+    <text x="${x0 - 10}" y="${H - 6}" font-size="11.500" fill="#9b8b7b">热度值（每条动态最近 30 天里到过的最高热度）</text></svg>`
+  const bar = `<div class="trybar"><span>试算用的是<b>页面上还没保存的参数</b></span><span>国家 ${sel('菲律宾')}</span><span>时间 ${sel('最近 30 天')}</span><span>进广场的动态 <b>1,291</b> 条</span>
+    <span class="sp"></span><span class="abtn sm">导出明细</span><span class="abtn sm red">用这套参数保存</span></div>`
+  const left = `<div class="pcard"><h4>热度分布<small>按现在这套参数，最近 30 天会是什么样</small></h4>${hist}
+    <div class="sums"><div><b>30 <small>条</small></b>会跨地区，占 2.3%</div><div class="s1"><b>23 <small>条</small></b>到第 1 档，多 100 公里</div><div class="s2"><b>6 <small>条</small></b>到第 2 档，多 300 公里</div><div class="s3"><b>1 <small>条</small></b>到第 3 档，要先放行</div></div></div>
+    <div class="pcard"><h4>换个数字看看<small>第 1 档的热度门槛</small></h4>
+    <table class="cmp"><thead><tr><th>第 1 档门槛</th><th>会跨地区的动态</th><th class="r">占全部</th><th class="r">平均每天新出现</th></tr></thead><tbody>
+      <tr><td>50</td><td><span class="bar" style="width:136px"></span>68 条</td><td class="r">5.3%</td><td class="r">2.3 条</td></tr>
+      <tr class="on"><td>100（现在）</td><td><span class="bar" style="width:60px"></span>30 条</td><td class="r">2.3%</td><td class="r">1 条</td></tr>
+      <tr><td>200</td><td><span class="bar" style="width:24px"></span>12 条</td><td class="r">0.9%</td><td class="r">0.4 条</td></tr>
+    </tbody></table></div>`
+  const row = (c, own, add, from, cls = 'plus') => `<tr><td><b>${c}</b></td><td class="r">${own}</td><td class="r ${cls}">${add}</td><td>${from}</td></tr>`
+  const right = `<div class="pcard"><h4>每个城市会多看到什么<small>最近 30 天</small></h4>
+    <table class="cmp"><thead><tr><th>城市</th><th class="r">自己圈里的动态</th><th class="r">多看到外地热门</th><th>从哪来</th></tr></thead><tbody>
+      ${row('大马尼拉', '1,098', '0', '宿务的热门最远到 400 公里，够不着', 'zero')}
+      ${row('宿务', '142', '+1', '大马尼拉第 3 档 1 条')}
+      ${row('碧瑶', '21', '+6', '大马尼拉第 2 档 5 条、第 3 档 1 条')}
+      ${row('伊洛伊洛', '18', '+5', '宿务 4 条、大马尼拉第 3 档 1 条')}
+      ${row('达沃', '12', '+1', '大马尼拉第 3 档 1 条')}
+    </tbody></table>
+    <div class="tip">${I.info}<div>宿务、达沃离马尼拉 570 公里以上，按这套参数只有第 3 档（热度 1000）够得着，一个月只有 1 条。想让它们多看到一些，可以把第 3 档的门槛调低，或者在第 2 档和第 3 档中间加一档“热度 500 → 全国”。</div></div></div>
+    <div class="pcard"><h4>会到第 2 档以上的动态<small>7 条</small><span class="lnk">看全部 ›</span></h4>
+    <table class="cmp"><tbody>
+      <tr><td>岷伦洛春节庙会时间和路线整理<br><small style="color:#9b8b7b">小林在马尼拉 · 大马尼拉</small></td><td class="r"><span class="heatn">${flame()}1,086</span></td><td class="r"><span class="pill hold">第 3 档 · 先放行</span></td></tr>
+      <tr><td>剁椒鱼头真的绝了！辣得很香，鱼肉超嫩<br><small style="color:#9b8b7b">阿May · 大马尼拉</small></td><td class="r"><span class="heatn">${flame()}365</span></td><td class="r"><span class="pill auto">第 2 档 · 自动</span></td></tr>
+      <tr><td>宿务海鲜市场怎么买不被宰，写给刚来的人<br><small style="color:#9b8b7b">老陈 · 宿务</small></td><td class="r"><span class="heatn">${flame()}342</span></td><td class="r"><span class="pill auto">第 2 档 · 自动</span></td></tr>
+    </tbody></table></div>`
+  return `<div class="board"><h2>03 · “试算”：改数字之前，先看按真实数据会怎么样</h2>
+  <p class="lead">热度 100、1000 是多是少，要看平台上实际有多少人点赞评论。试算拿最近 30 天的真实动态，按页面上还没保存的参数重算一遍：有几条会跨地区、每个城市会多看到几条，换个门槛又是几条。满意了再保存</p>
+  ${admin('试算', bar + `<div class="grid3"><div class="stack">${left}</div><div class="stack">${right}</div></div>`)}</div>`
+}
+
+// ---------- 04 热门动态 ----------
+function spark(pts, color = '#e0682d', w = 70, h = 22) {
+  const mx = Math.max(...pts), mn = Math.min(...pts)
+  const p = pts.map((v, i) => `${(i / (pts.length - 1) * (w - 4) + 2).toFixed(1)},${(h - 3 - (v - mn) / (mx - mn || 1) * (h - 6)).toFixed(1)}`).join(' ')
+  return `<svg class="spark" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}"><polyline points="${p}" fill="none" stroke="${color}" stroke-width="1.800" stroke-linejoin="round" stroke-linecap="round"/></svg>`
+}
+function board4() {
+  const chips = `<div class="fchips"><span class="on">全部 <em>32</em></span><span>等放行 <em>2</em></span><span>自动 <em>26</em></span><span>平台手动推远 <em>1</em></span><span>限本城 <em>3</em></span><span>国家 ${''}菲律宾 ${I.chev}</span><span class="sp">按热度排 · 每 5 分钟更新</span></div>`
+  const post = (th, g, t, who, mb) => `<div class="post"><span class="th ${g}">${th}</span><div class="ti"><b>${t}</b><small>${who}${mb ? '<span class="mbz">商家</span>' : ''}</small></div></div>`
+  const row = (o) => `<tr class="${o.on ? 'on' : ''}"><td>${post(o.th, o.g, o.t, o.who, o.mb)}</td><td>${o.from}<small>${o.fromS}</small></td>
+    <td><span class="hv">${flame(13)}${o.heat}</span><small class="${o.dn ? 'dn' : 'up'}">${o.trend}</small></td>
+    <td>${o.reach}<small>${o.reachS}</small></td><td>${o.state}</td><td><div class="acts">${o.acts}</div></td></tr>`
+  const detail = '<span class="abtn sm">明细</span>'
+  const rows = [
+    { th: '文', g: 'txt', t: '岷伦洛春节庙会时间和路线整理', who: '小林在马尼拉 · 顾客', from: '大马尼拉', fromS: 'Binondo', heat: '1,086', trend: '↑ 今天 +214', sp: [120, 260, 420, 610, 760, 872, 1086], reach: '+300 公里', reachS: '到了第 3 档，等放行', state: '<span class="pill hold">等放行</span>', acts: '<span class="abtn sm ok">放行</span><span class="abtn sm">不放</span>' },
+    { th: '🐟', g: 'g1', t: '剁椒鱼头真的绝了！辣得很香，鱼肉超嫩', who: '阿May · 顾客', from: '大马尼拉', fromS: 'Makati', heat: '365', trend: '↑ 今天 +48', sp: [40, 96, 142, 210, 268, 317, 365], reach: '+300 公里', reachS: '第 2 档 · 多 6 个城市', state: '<span class="pill auto">自动</span>', acts: detail, on: true },
+    { th: '🦐', g: 'g7', t: '宿务海鲜市场怎么买不被宰，写给刚来的人', who: '老陈 · 顾客', from: '宿务', fromS: 'Cebu City', heat: '342', trend: '↑ 今天 +21', sp: [60, 130, 190, 240, 290, 321, 342], reach: '+300 公里', reachS: '第 2 档 · 多 4 个城市', state: '<span class="pill auto">自动</span>', acts: detail },
+    { th: '🍓', g: 'g5', t: '碧瑶草莓园 12 月开园，附上山路线', who: '杨杨 · 顾客', from: '碧瑶', fromS: 'Baguio', heat: '86', trend: '今天 +3', sp: [30, 52, 66, 74, 80, 83, 86], reach: '全国', reachS: '手动推远，到 12-31', state: '<span class="pill man">平台推荐</span>', acts: detail },
+    { th: '🍗', g: 'g2', t: '新店开业全场 8 折，前 100 单送奶茶', who: '好吃党', mb: true, from: '大马尼拉', fromS: 'Pasay', heat: '142', trend: '↑ 今天 +17', sp: [20, 44, 70, 92, 110, 125, 142], reach: '+100 公里', reachS: '第 1 档 · 多 3 个城市', state: '<span class="pill auto">自动</span>', acts: detail },
+    { th: '文', g: 'txt', t: '转发抽奖！点赞评论就送 iPhone', who: '用户 73021 · 顾客', from: '大马尼拉', fromS: 'Quezon City', heat: '118', trend: '↑ 1 小时 +96', sp: [2, 3, 5, 8, 12, 22, 118], reach: '只在本城', reachS: '新顾客互动占 78%', state: '<span class="pill stop">可疑</span>', acts: '<span class="abtn sm ok">放行</span><span class="abtn sm">不放</span>' },
+    { th: '🍜', g: 'g3', t: '这家店吃出头发，老板还骂人', who: '吃货老王 · 顾客', from: '大马尼拉', fromS: 'Makati', heat: '131', trend: '有 2 条举报没处理', sp: [10, 30, 62, 96, 120, 128, 131], dn: true, reach: '只在本城', reachS: '举报处理完再扩', state: '<span class="pill local">先不扩</span>', acts: detail },
+    { th: '文', g: 'txt', t: '求推荐：BGC 附近有没有正宗的兰州拉面？', who: '小林在马尼拉 · 顾客', from: '大马尼拉', fromS: 'Taguig', heat: '120', trend: '今天 +6', sp: [20, 48, 70, 88, 101, 114, 120], dn: true, reach: '只在本城', reachS: '“求推荐”不跨地区', state: '<span class="pill local">不参加</span>', acts: detail },
+  ]
+  const table = `<div class="pcard" style="gap:10px">${chips}<table class="hot"><thead><tr><th>动态</th><th>来自</th><th>热度</th><th>展示范围</th><th>状态</th><th></th></tr></thead><tbody>${rows.map(row).join('')}</tbody></table></div>`
+  const big = spark([40, 96, 142, 210, 268, 317, 365], '#e0682d', 350, 54)
+  const drawer = `<div class="drawer"><h4>${flame(16).replace('<svg', '<svg class="fl"')}热度明细<span class="pill auto">第 2 档 · 自动</span><span class="x">${I.x}</span></h4>
+    <div class="mini"><span class="pic g1">🐟</span><div><b>剁椒鱼头真的绝了！辣得很香，鱼肉超嫩</b><small>阿May · Makati · 12-21 19:40 发</small></div></div>
+    <div class="sec">最近 7 天的热度</div>${big}
+    <table class="dcalc"><tbody>
+      <tr><td>点赞 <small>128 人，新顾客 16 人</small></td><td class="r">120 人 × 1</td><td class="r"><b>120</b></td></tr>
+      <tr><td>评论 <small>41 人，新顾客 4 人</small></td><td class="r">39 人 × 3</td><td class="r"><b>117</b></td></tr>
+      <tr><td>分享 <small>18 人</small></td><td class="r">18 人 × 2</td><td class="r"><b>36</b></td></tr>
+      <tr><td>点开看详情 <small>472 人</small></td><td class="r">460 人 × 0.2</td><td class="r"><b>92</b></td></tr>
+      <tr><td>被举报 <small>还没处理完的</small></td><td class="r">0 条 × −10</td><td class="r">0</td></tr>
+      <tr class="sum"><td>热度</td><td class="r"><small>外地顾客贡献 31%</small></td><td class="r"><span class="heatn">${flame(14)}365</span></td></tr>
+    </tbody></table>
+    <div class="sec">现在能看到的城市（离这条动态 400 公里内共 9 个，6 个是热度带来的）</div>
+    <div class="cityline"><span>大马尼拉 <b>1,860</b></span><span>克拉克 <b>214</b></span><span>碧瑶 <b>386</b></span><span>达古潘 <b>172</b></span><span>那牙 <b>208</b></span><span>黎牙实比 <b>131</b></span><span>打拉 <b>64</b></span><span>八打雁 <b>41</b></span><span>土格加劳 <b>24</b></span></div>
+    <div class="sec">展示范围（平台可以手动改）</div>
+    <div class="reachsel"><span class="on">跟着热度走</span><span>只在本城</span><span>+100 公里</span><span>+300 公里</span><span>+1000 公里</span><span>全国</span></div>
+    <div class="fr" style="padding:2px 0"><div class="lb" style="font-size:13px">手动的保持多久<small>到期后回到“跟着热度走”；手动推远的在顾客端标“平台推荐”</small></div>${num('7', '天')}</div>
+    <div class="sec">记录</div>
+    <div class="tl"><div><time>12-23 09:40</time><span>热度 304，到第 2 档，自动延伸到 +300 公里</span></div><div><time>12-22 14:05</time><span>热度 102，到第 1 档，自动延伸到 +100 公里；通知了作者</span></div><div><time>12-21 19:40</time><span>发出，AI 审核通过</span></div></div></div>`
+  return `<div class="board"><h2>04 · “热门动态”：现在哪些在跨地区、为什么、要不要管</h2>
+  <p class="lead">所有过了第 1 档的动态都列在这里。到了要放行的档位、或者看起来像在刷的，排在最上面等平台点一下；每条都能点开看热度是怎么来的、现在哪些城市能看到，也可以手动推远或限制在本城</p>
+  ${admin('热门动态', `<div class="grid4">${table}${drawer}</div>`)}</div>`
+}
+
+// ---------- 05 顾客端 ----------
+function head(city) {
+  const chs = ['动态', '新闻', '二手闲置', '求职招聘'].map(x => x === '动态' ? `<b>${x}</b>` : `<span>${x}</span>`).join('')
+  return `<div class="ph"><div class="ph-row"><span class="city">${I.pin}${city} ${I.chev}</span><span class="ph-search">${I.search(15)}搜动态、店铺</span></div>
+    <div class="chtabs" style="gap:20px">${chs}</div><div class="ph-curve"></div></div>`
+}
+const sub = (on) => `<div class="subbar"><div class="seg four">${['推荐', '最新', '热门', '关注'].map(x => `<span class="${x === on ? 'on' : ''}${x === '热门' ? ' hotseg' : ''}">${x === '热门' ? flame(12) : ''}${x}</span>`).join('')}</div><span class="range">${I.gps}<span>中心 100 公里内</span></span></div>`
+function card(c) {
+  const badge = c.hot ? `<i class="hotc${c.plat ? ' plat' : ''}">${c.plat ? I.shield : flame(11)}${c.plat ? '平台推荐' : '热门'}</i>` : ''
+  const loc = c.hot && c.far ? `<div class="loc hotl">${I.loc}<span>来自${c.at}</span><span class="dot">·</span><span>${c.km}</span></div>`
+    : `<div class="loc">${I.loc}<span>${c.at}</span><span class="dot">·</span><span>${c.km}</span></div>`
+  const tail = c.heat ? `<span class="hn">${flame(12)}${c.heat}</span>` : `<span class="lk${c.liked ? ' on' : ''}">${I.heart(c.liked)}${c.likes}</span>`
+  const by = `<div class="by"><span class="av" style="background:${c.ac || '#c98b4a'}">${c.a}</span><span class="ell">${c.who}</span>${c.mb ? '<span class="mb">商家</span>' : ''}${tail}</div>`
+  if (c.text) return `<div class="card txc">${badge}<div class="tx">${c.text}</div>${loc}${by}</div>`
+  return `<div class="card">${badge}${c.cp ? '<i class="cp">券</i>' : ''}<div class="cv ${c.g}" style="height:${c.h}px">${c.em}${c.ord ? `<span class="ord">${c.ord}</span>` : ''}</div><div class="tt">${c.title}</div>${loc}${by}</div>`
+}
+const wf = (l, r) => `<div class="wf"><div class="wcol">${l.map(card).join('')}</div><div class="wcol">${r.map(card).join('')}</div></div>`
+function board5() {
+  const L = [
+    { g: 'g7', h: 100, em: '🦐', ord: '已下单 · 海港酒家', title: '周末带家人去吃海鲜，蒜蓉虾很新鲜', a: '陈', ac: '#3f6fa6', who: '陈太太', likes: 34, at: 'Cebu City', km: '2 公里' },
+    { g: 'g1', h: 124, em: '🐟', ord: '已下单 · 一品湘', title: '剁椒鱼头真的绝了！辣得很香，鱼肉超嫩', a: '阿', who: '阿May', heat: 365, at: '大马尼拉', km: '572 公里', hot: true, far: true },
+    { g: 'g3', h: 110, em: '🧋', cp: true, title: '新品杨枝甘露买一送一，到周日', a: '茶', ac: '#c9862b', who: '茶语奶茶 IT Park 店', mb: true, likes: 21, at: 'Lahug', km: '4 公里' },
+  ]
+  const R = [
+    { text: '宿务哪里能买到老干妈和火锅底料？🙏', a: 'J', ac: '#3f7f8f', who: 'Jason', likes: 12, at: 'Mandaue', km: '6 公里' },
+    { g: 'g5', h: 104, em: '🍓', title: '碧瑶草莓园 12 月开园，附上山路线', a: '杨', ac: '#2f7d4f', who: '杨杨', likes: 52, at: '碧瑶', km: '590 公里', hot: true, far: true, plat: true },
+    { g: 'g2', h: 96, em: '🍢', title: '夜市新开的烤串摊，羊肉串 25 比索一串', a: '吴', ac: '#c2541c', who: '吴先生', likes: 18, at: 'Cebu City', km: '3 公里' },
+    { text: '有没有周末一起去薄荷岛的？拼车拼船', a: 'K', ac: '#8a5a9e', who: 'Kiko 妈妈', likes: 9, at: 'Lapu-Lapu', km: '11 公里' },
+  ]
+  const p1 = phone(sb() + head('宿务') + `<div class="pbody">${sub('推荐')}
+    <div class="topics">${['全部', '晒单', '求推荐', '新店', '优惠', '商家动态'].map((x, i) => `<span class="${i === 0 ? 'on' : ''}">${x}</span>`).join('')}</div>
+    ${wf(L, R)}</div><div class="fab">${I.pen}发言</div>` + tabs('plaza', 2))
+  const hrow = (rk, th, g, t, who, where, far, heat, cmt) => `<div class="hrow"><span class="rk${rk <= 3 ? ' top' : ''}">${rk}</span><span class="th ${g}">${th}</span>
+    <div class="ti"><b>${t}</b><small><span class="${far ? 'far' : ''}">${where}</span><span class="who">${who}</span></small></div><div class="hv"><span>${flame(13)}${heat}</span><small>${cmt}</small></div></div>`
+  const p2 = phone(sb() + head('宿务') + `<div class="pbody">${sub('热门')}
+    <div class="hotnote">${flame(13)}最近 7 天，宿务附近的和外地传过来的，按热度排</div>
+    <div class="hlist">
+      ${hrow(1, '文', 'txt', '岷伦洛春节庙会时间和路线整理', '小林在马尼拉', '来自大马尼拉 · 570 公里', true, '1,086', '213 人评论')}
+      ${hrow(2, '🐟', 'g1', '剁椒鱼头真的绝了！辣得很香，鱼肉超嫩', '阿May', '来自大马尼拉 · 572 公里', true, '365', '41 人评论')}
+      ${hrow(3, '🦐', 'g7', '宿务海鲜市场怎么买不被宰，写给刚来的人', '老陈', 'Cebu City · 3 公里', false, '342', '57 人评论')}
+      ${hrow(4, '🍲', 'g6', '麻辣香锅开业三天排队，味道确实正', '湘味小厨', 'Mandaue · 6 公里', false, '158', '22 人评论')}
+      ${hrow(5, '🏝️', 'g4', '薄荷岛两天一夜带娃路线，船票和包车价格', 'Kiko 妈妈', 'Lapu-Lapu · 11 公里', false, '127', '19 人评论')}
+      ${hrow(6, '🥟', 'g8', '自己包的韭菜鸡蛋饺子，材料都在哪买的', '周周', 'Talisay · 9 公里', false, '104', '15 人评论')}
+    </div></div>` + tabs('plaza', 2))
+  const p3 = phone(sb(true) + `<div class="dh"><span>${I.left}</span>动态<span>${I.more}</span></div>
+    <div class="dbody">
+      <div class="farban"><span class="ic">${flame(17)}</span><div><b>外地热门 · 来自大马尼拉 Makati</b><small>离你 572 公里。很多人点赞和评论，所以宿务也能看到</small></div></div>
+      <div class="dauth"><span class="av">阿</span><div><b>阿May</b><small>3 天前 · 晒单</small></div></div>
+      <div class="dtext">剁椒鱼头真的绝了！辣得很香，鱼肉超嫩，剩下的汤汁拌面一绝。两个人点了三个菜没吃完～</div>
+      <div class="dpic g1">🐟</div>
+      <div class="dstore"><span class="lg">湘</span><div><b>一品湘 · 已下单</b><small>Makati · 离你 572 公里</small></div><span class="go">进店看看</span></div>
+      <div class="dstat"><span class="heatchip">${flame(13)}热度 365</span><span>128 赞</span><span>41 人评论</span></div>
+      <div class="cm"><span class="av" style="background:#3f6fa6">陈</span><div><b>陈太太<small>宿务</small></b><p>下次去马尼拉一定去吃！宿务有没有分店？</p></div></div>
+      <div class="cm"><span class="av" style="background:#2f7d4f">王</span><div><b>吃货老王<small>大马尼拉</small></b><p>他家的小炒黄牛肉也好吃，推荐</p></div></div>
+    </div>
+    <div class="dinput"><span class="box">说点什么…</span><span class="lk">${I.heart(true)}128</span></div>`)
+  return `<div class="board"><h2>05 · 顾客端：外地热门混在“推荐”里，另外多一个“热门”标签页</h2>
+  <p class="lead">图里是在宿务看广场。外地传过来的动态左上角有“热门”标记，底下写“来自大马尼拉 · 572 公里”；每 6 条里最多 2 条，本地内容还是主角。平台手动推的标“平台推荐”。点开以后顶上说明它为什么会出现在这里</p>
+  <div class="phones">${col(p1, '<span class="tagnew">推荐</span>外地热门和本地动态混在一起，带“热门”标记和热度数字；蓝色“平台推荐”是平台手动推的')}
+  ${col(p2, '<span class="tagnew">热门</span>新标签页：最近 7 天本城和外地传来的，按热度从高到低；外地的写“来自哪里、多远”')}
+  ${col(p3, '<span class="tagnew">详情</span>顶上一条说明“外地热门，来自哪里，为什么你能看到”；店铺卡只写距离；照常能点赞、评论')}</div></div>`
+}
+
+// ---------- 06 作者 ----------
+function board6() {
+  const p1 = phone(sb() + `<div class="mh2"><div class="r1">${I.left}社区记录</div></div>
+    <div class="mbody">
+      <div class="hotcard">
+        <div class="h1"><span class="ic">${flame(18)}</span><div><b>你的动态上热门了</b><small>剁椒鱼头真的绝了！辣得很香… · 3 天前</small></div></div>
+        <div class="big"><b>365</b><span>热度 · 第 2 档</span></div>
+        <div class="prog"><i style="width:36.500%"></i><em style="left:10%"></em><em style="left:30%"></em><u style="left:10%">100</u><u style="left:30%">300</u><u style="left:96%">1000</u></div>
+        <div class="where2">现在<b>碧瑶、那牙、黎牙实比等 6 个城市</b>的广场也能看到（离你 400 公里内）。热度到 1000，全菲律宾都能看到。</div>
+        <div class="st3"><div><b>1,860</b>本城看过</div><div><b>1,240</b>外地看过</div><div><b>41</b>人评论</div></div>
+      </div>
+      <div class="mypost"><span class="th g3">🧋</span><div class="grow"><b>这家杨枝甘露料很足，推荐少糖</b><small><span class="heatn">${flame(11)}42</span><span class="loc2">只在大马尼拉 · 离第 1 档还差 58</span></small></div></div>
+      <div class="mypost"><span class="th g6">🍲</span><div class="grow"><b>周末自己煮火锅，底料是在 Binondo 买的</b><small><span class="heatn">${flame(11)}17</span><span class="loc2">只在大马尼拉</span></small></div></div>
+      <div class="mypost"><span class="th g8">🥟</span><div class="grow"><b>克拉克新开的饺子馆，周末去试了</b><small><span class="heatn">${flame(11)}6</span><span class="loc2">只在大马尼拉 · 9 天前</span></small></div></div>
+      <div class="mypost"><span class="th g4">🥗</span><div class="grow"><b>减脂餐吃了一周，这家沙拉还不错</b><small><span class="heatn">${flame(11)}0</span><span class="loc2">只在大马尼拉 · 超过 7 天没有新互动</span></small></div></div>
+    </div>` + tabs('me', 2))
+  const srow = (lb, small, right, cls = '') => `<div class="srow ${cls}"><div class="lb">${lb}${small ? `<small>${small}</small>` : ''}</div>${right}</div>`
+  const p2 = phone(sb() + `<div class="mh2"><div class="r1">${I.left}隐私设置</div></div>
+    <div class="mbody">
+      <div class="setlist">
+        ${srow('个人主页谁能看', '', `<span class="v">所有人 ${I.right}</span>`)}
+        ${srow('主页显示城市', '', '<span class="tog on"></span>')}
+        ${srow('让店铺看我的动态', '', '<span class="tog on"></span>')}
+        ${srow('允许群友私聊我', '', '<span class="tog on"></span>')}
+        ${srow('<span class="tagnew">新</span>热门时让更远的城市看到', '你的发言点赞、评论的人多了，会出现在更远城市的广场。关掉以后只在你所在城市附近显示', '<span class="tog on"></span>', 'new')}
+      </div>
+      <div class="explain"><b>热门是怎么来的</b>热度按最近 7 天点赞、评论、分享、点开的人数算，每人只算一次。热度越高，能看到的城市越远。被举报会降热度；刷赞、互刷会被清零。没有付费上热门。平台手动推荐的会标“平台推荐”。</div>
+      <div class="howlink">看完整的社区规范 ${I.right}</div>
+    </div>` + tabs('me', 2))
+  const desk = `<div class="desk wide"><div class="dk-hd"><span class="crumb">店铺动态 › 数据</span><b>这条动态带来了什么</b></div>
+    <div class="dk-body">
+      <div class="dk-post"><span class="th g2">🍗</span><div><b>新店开业全场 8 折，前 100 单送奶茶</b><small>好吃党 Pasay 店 · 12-22 11:00 发 · 带优惠券</small></div></div>
+      <div class="dk-stats"><div><b>2,310</b>看过</div><div><b>486</b>点开</div><div><b>132</b>进店</div><div><b>17</b>带来订单</div></div>
+      <div class="dk-heat"><span class="ic">${flame(18)}</span><div><b>热度 142 · 第 1 档 · 多展示 100 公里</b><small>打拉、甲万那端、达古潘 3 个城市的广场也能看到 · 热度到 300 会再往外 300 公里</small></div></div>
+      <table class="dk-tb"><thead><tr><th>城市</th><th class="r">看过</th><th class="r">点开</th><th class="r">进店</th></tr></thead><tbody>
+        <tr><td>大马尼拉（本城）</td><td class="r">1,902</td><td class="r">418</td><td class="r">123</td></tr>
+        <tr><td class="far">打拉 · 107 公里</td><td class="r">214</td><td class="r">41</td><td class="r">6</td></tr>
+        <tr><td class="far">甲万那端 · 105 公里</td><td class="r">122</td><td class="r">19</td><td class="r">2</td></tr>
+        <tr><td class="far">达古潘 · 175 公里</td><td class="r">72</td><td class="r">8</td><td class="r">1</td></tr>
+      </tbody></table>
+      <div class="dk-note">热度是顾客点赞、评论、分享出来的，商家不能花钱买。外地顾客进店以后能不能下单，照店铺页原来的规则。</div>
+    </div></div>`
+  return `<div class="board"><h2>06 · 发的人看到什么：上热门的通知、能看到的城市、不想被推远可以关</h2>
+  <p class="lead">动态每升一档通知作者一次，写清现在热度多少、哪些城市能看到、离下一档还差多少。顾客可以在隐私设置里关掉“热门时让更远的城市看到”。商家后台的动态数据里多一块热度和各城市的数字</p>
+  <div class="phones tight">${col(p1, '<span class="tagnew">顾客 · 社区记录</span>上热门的那条放在最上面：热度、档位进度条、现在哪些城市能看到；其余每条都写热度和“只在本城”')}
+  ${col(p2, '<span class="tagnew">顾客 · 隐私设置</span>多一个开关，默认开；下面用几句话讲清热门是怎么来的、没有付费上热门')}
+  ${col(desk, '<span class="tagnew">商家后台 · 动态数据</span>原来的“看过、点开、进店、带来订单”下面，多一块热度和档位，再按城市分开列')}</div></div>`
+}
+
+const s = Number(new URLSearchParams(location.search).get('s') || 1)
+document.getElementById('app').innerHTML = [board1, board2, board3, board4, board5, board6][s - 1]()
+</script>
+</body>
+</html>

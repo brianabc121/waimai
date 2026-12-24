@@ -33,11 +33,13 @@ type PersonPage struct {
 	Handle string `json:"handle"`
 	Name   string `json:"name"`
 	Avatar bool   `json:"avatar"`
-	City   string `json:"city,omitempty"`
-	Bio    string `json:"bio,omitempty"`
-	Cover  string `json:"cover,omitempty"`
-	Posts  int    `json:"posts"`
-	Likes  int    `json:"likes"`
+	// Lv: their level, where others may see it (DJ37); never more of it
+	Lv    int    `json:"lv,omitempty"`
+	City  string `json:"city,omitempty"`
+	Bio   string `json:"bio,omitempty"`
+	Cover string `json:"cover,omitempty"`
+	Posts int    `json:"posts"`
+	Likes int    `json:"likes"`
 	// Selling: what they have up in the market (docs/SECONDHAND_JOBS_DESIGN.md §13)
 	Selling int `json:"selling"`
 	// Hidden: "TA 没有公开主页" (only their name and picture, the cover and the line)
@@ -61,7 +63,7 @@ func (a *App) PersonPageOf(ctx context.Context, v PostViewer, handle string, off
 	if err != nil {
 		return nil, err
 	}
-	out := &PersonPage{Handle: handle, Name: s.face.Name, Avatar: s.face.Avatar, Bio: s.bio, Cover: s.cover, Visibility: s.vis,
+	out := &PersonPage{Handle: handle, Name: s.face.Name, Avatar: s.face.Avatar, Lv: s.face.Lv, Bio: s.bio, Cover: s.cover, Visibility: s.vis,
 		Stores: []PostFace{}, Grid: []FeedPost{}, Mine: s.mine, Blocked: s.blocked}
 	if s.hidden {
 		out.Hidden, out.Visibility = true, ""
@@ -135,6 +137,12 @@ type Privacy struct {
 	// DM: people in a group with them may write to them in private (dm.go);
 	// left out of a change, it stays.
 	DM *bool `json:"dm"`
+	// Far: when a post of theirs is hot, cities further away may read it
+	// (docs/PLAZA_HEAT_DESIGN.md §8); left out of a change, it stays.
+	Far *bool `json:"far"`
+	// FarOn: the platform has hot posts read further away, so the switch
+	// means something (read only)
+	FarOn bool `json:"far_on"`
 }
 
 // PrivacyOf answers a customer's settings.
@@ -142,10 +150,18 @@ func (a *App) PrivacyOf(ctx context.Context, customerID int64) (*Privacy, error)
 	if _, err := communityProfile(ctx, a.DB, customerID); err != nil {
 		return nil, err
 	}
-	p := &Privacy{Search: new(bool), ShopsSee: new(bool), DM: new(bool)}
-	err := a.DB.QueryRow(ctx, `SELECT visibility, show_city, show_stores, search_ok, shops_see, dm_ok FROM community_profiles WHERE customer_id=$1`, customerID).
-		Scan(&p.Visibility, &p.ShowCity, &p.ShowStores, p.Search, p.ShopsSee, p.DM)
-	return p, err
+	p := &Privacy{Search: new(bool), ShopsSee: new(bool), DM: new(bool), Far: new(bool)}
+	err := a.DB.QueryRow(ctx, `SELECT visibility, show_city, show_stores, search_ok, shops_see, dm_ok, far_ok FROM community_profiles WHERE customer_id=$1`, customerID).
+		Scan(&p.Visibility, &p.ShowCity, &p.ShowStores, p.Search, p.ShopsSee, p.DM, p.Far)
+	if err != nil {
+		return nil, err
+	}
+	hr, err := readHeatRules(ctx, a.DB)
+	if err != nil {
+		return nil, err
+	}
+	p.FarOn = hr.Mode == "on"
+	return p, nil
 }
 
 // SavePrivacy changes who may see a customer's page.
@@ -156,9 +172,25 @@ func (a *App) SavePrivacy(ctx context.Context, customerID int64, in Privacy) (*P
 	if _, err := communityProfile(ctx, a.DB, customerID); err != nil {
 		return nil, err
 	}
-	if _, err := a.DB.Exec(ctx, `UPDATE community_profiles SET visibility=$2, show_city=$3, show_stores=$4, search_ok=coalesce($5, search_ok),
-		shops_see=coalesce($6, shops_see), dm_ok=coalesce($7, dm_ok) WHERE customer_id=$1`,
-		customerID, in.Visibility, in.ShowCity, in.ShowStores, in.Search, in.ShopsSee, in.DM); err != nil {
+	err := a.inTx(ctx, func(tx pgx.Tx) error {
+		if _, err := tx.Exec(ctx, `UPDATE community_profiles SET visibility=$2, show_city=$3, show_stores=$4, search_ok=coalesce($5, search_ok),
+			shops_see=coalesce($6, shops_see), dm_ok=coalesce($7, dm_ok), far_ok=coalesce($8, far_ok) WHERE customer_id=$1`,
+			customerID, in.Visibility, in.ShowCity, in.ShowStores, in.Search, in.ShopsSee, in.DM, in.Far); err != nil {
+			return err
+		}
+		if in.Far == nil || *in.Far {
+			return nil
+		}
+		// switched off, what is read further away comes back at once (the
+		// worker keeps it there, reach), and the post's record says why
+		if _, err := tx.Exec(ctx, `INSERT INTO post_heat_log (post_id, heat, tier, reach_km, what)
+			SELECT id, heat, heat_tier, 0, 'far_off' FROM posts WHERE customer_id=$1 AND reach_km > 0`, customerID); err != nil {
+			return err
+		}
+		_, err := tx.Exec(ctx, `UPDATE posts SET reach_km=0, reach_wait='' WHERE customer_id=$1 AND (reach_km > 0 OR reach_wait <> '')`, customerID)
+		return err
+	})
+	if err != nil {
 		return nil, err
 	}
 	return a.PrivacyOf(ctx, customerID)

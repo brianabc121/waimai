@@ -291,7 +291,7 @@ func TestChangeBalanceOverHTTPDesk(t *testing.T) {
 	b := fmt.Sprint(f.branchID)
 	admin, owner, cashier, kitchen, rider := adminClient(t), login(t, f.owner), login(t, f.cashier), login(t, f.kitchen), login(t, f.rider)
 	changeOnPH(t, f, admin)
-	phone := fmt.Sprintf("+6392%08d", time.Now().UnixNano()%1e8)
+	phone := newPhone()
 	items := []map[string]any{{"item_id": f.itemID, "qty": 1}}
 	body := func(tender int64, to string) map[string]any {
 		m := map[string]any{"member": map[string]any{"phone": phone, "source": "wechat", "address_line": "1 Main"}, "service_type": "delivery",

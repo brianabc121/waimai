@@ -333,7 +333,8 @@ func (a *App) checkText(ctx context.Context, text string, phoneOK bool) (*TextCh
 	n := normText(text)
 	var hit []int64
 	for _, w := range words {
-		if w.norm == "" || !strings.Contains(n, w.norm) {
+		// "heat" words stop nothing from being written (heatFlags reads them)
+		if w.norm == "" || w.Kind == "heat" || !strings.Contains(n, w.norm) {
 			continue
 		}
 		out.Hits = append(out.Hits, w.Word)
@@ -673,6 +674,15 @@ func (a *App) mayWrite(ctx context.Context, tx pgx.Tx, customerID int64, kind st
 		return nil, rules, errMuted(*w.muted)
 	}
 	lvl := rules.of(w.level(rules))
+	if w.level(rules) == "normal" {
+		// a level adds to what a day allows, on top of "普通" only: never for
+		// one decided against lately (docs/USER_LEVEL_DESIGN.md §8.1)
+		perks, _, err := levelPerks(ctx, tx, customerID)
+		if err != nil {
+			return nil, rules, err
+		}
+		lvl.Posts, lvl.Comments = lvl.Posts+perks.Posts, lvl.Comments+perks.Comments
+	}
 	var today, perPost int
 	var last *time.Time
 	switch kind {
@@ -712,7 +722,9 @@ func (a *App) mayWrite(ctx context.Context, tx pgx.Tx, customerID int64, kind st
 			return nil, rules, errTooSoon(gap - time.Since(*last))
 		}
 	case "post":
-		if err := tx.QueryRow(ctx, `SELECT count(*), max(created_at) FROM posts WHERE customer_id=$1 AND created_at > now() - interval '1 day'`,
+		// a meetup's post, and a 晒一晒, counts when it goes to the feed (docs/MEETUP_DESIGN.md HZ13, HZ37)
+		if err := tx.QueryRow(ctx, `SELECT count(*), max(created_at) FROM posts WHERE customer_id=$1 AND created_at > now() - interval '1 day'
+				AND (meetup_id IS NULL AND shot_of IS NULL OR plaza <> '')`,
 			customerID).Scan(&today, &last); err != nil {
 			return nil, rules, err
 		}

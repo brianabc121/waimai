@@ -36,7 +36,9 @@ export interface CommunityPerson {
 }
 export interface ModCaseDetail extends ModCase { report_list: ModReport[]; person?: CommunityPerson; actions: ModAction[] }
 export interface PeopleRow { customer_id: number; handle: string; nickname: string; phone: string; strikes: number; muted_until?: string; muted_forever?: boolean; writes: number; last?: string }
-export interface CommunityWord { id: number; word: string; kind: 'block' | 'watch' | 'rude'; rule: number; hits: number; by: string; created_at: string }
+// kind heat: words that ask for likes; they break no rule (rule 0) and only
+// mark a hot post doubtful (docs/PLAZA_HEAT_DESIGN.md §10)
+export interface CommunityWord { id: number; word: string; kind: 'block' | 'watch' | 'rude' | 'heat'; rule: number; hits: number; by: string; created_at: string }
 export interface Level { posts: number; comments: number; likes: number }
 export interface CommunityRules {
   ai_on: boolean; ai_model: string; sample_pct: number; fold_score: number; new_held: number; age_min: number
@@ -61,6 +63,8 @@ export interface AdminPlaza {
   // the reach and the city's own (null: the country's), never merged by itself, the stores and the posts of 30 days in it
   center: [number, number] | null; center_set: boolean; radius_km: number; own_radius_km: number | null; no_auto: boolean
   circle_stores: number; posts_30d: number
+  // heat_in: its plaza shows hot posts from past its circle (docs/PLAZA_HEAT_DESIGN.md §6.5)
+  heat_in: boolean
 }
 export interface AdminPlazaCountry { code: string; mode: 'open' | 'stores' | 'closed'; age_min: number; phone_prefix: string; radius_km: number; merge_km: number; updated_at?: string }
 // two cities close enough to merge that are not (docs/PLAZA_RADIUS_DESIGN.md §11)
@@ -79,6 +83,9 @@ export interface CommunityOverview {
   month: string; months: string[]; counts: OverviewCounts
   queue: { p1: number; p2: number; p3: number; appeals: number; oldest?: string }
   days: OverviewDay[]; cities: OverviewCity[]
+  // hot posts (docs/PLAZA_HEAT_DESIGN.md §9.4): on with the switch on "打开";
+  // far: read past their city now; waiting: for the platform before going further
+  heat?: { on: boolean; far: number; waiting: number }
   // the second-hand market and the jobs (docs/SECONDHAND_JOBS_DESIGN.md §16)
   market?: OverviewMarket
 }
@@ -103,7 +110,7 @@ export const decide = (id: number, d: { decision: string; rule: number; note: st
 export const cleanSame = (id: number, rule: number) => post<{ removed: number }>(`${A}/cases/${id}/clean-same`, { rule })
 // the plaza's cities, countries and the switch (§10.2, §12.4, §12.5, §13.3)
 export const adminPlazas = () => get<AdminPlazaList>(`${A}/plazas`)
-export const savePlaza = (id: number, p: { name: string; names: Record<string, string>; open: string; slug?: string }) => put(`${A}/plazas/${id}`, p)
+export const savePlaza = (id: number, p: { name: string; names: Record<string, string>; open: string; slug?: string; heat_in?: boolean }) => put(`${A}/plazas/${id}`, p)
 export const setPlazaState = (id: number, state: string, hours: number) => post(`${A}/plazas/${id}/state`, { state, hours })
 export const mergePlazas = (into: number, from: number[]) => post(`${A}/plazas/${into}/merge`, { from })
 export const splitPlaza = (id: number, place: { country: string; province: string; city: string }) => post<{ id: number }>(`${A}/plazas/${id}/split`, place)
@@ -225,6 +232,9 @@ extend({
   'cy.ap.same': ['最好由另一位管理员复核；只有一位管理员时也可以，会记录在案。', 'Best reviewed by another administrator; with one administrator it is fine, and it is recorded.'],
   'cy.ap.none': ['没有申诉', 'No appeals'],
   'cy.ap.upheld': ['维持', 'Kept'], 'cy.ap.overturned': ['已改判', 'Undone'],
+  // what the platform decided about how far a hot post is read (docs/PLAZA_HEAT_DESIGN.md §9.3): no rule, a reason in words
+  'cy.a.reach_hold': ['热门不放', 'Hot post held'], 'cy.a.reach_local': ['限本城', 'Kept local'], 'cy.a.heat_gamed': ['认定刷热度', 'Heat made up'],
+  'cy.ai_why': ['原因：{why}', 'Why: {why}'],
   'cy.a.remove': ['删除', 'Taken down'], 'cy.a.severe': ['严重违法', 'Serious crime'], 'cy.a.mute': ['禁言', 'Muted'], 'cy.a.cleanup': ['清理', 'Cleaned up'],
   'cy.who_store': ['店铺：{name}', 'Store: {name}'],
   // words
@@ -233,7 +243,11 @@ extend({
   'cy.w.block': ['禁止：直接拦下，告诉他违反哪条', 'Blocked: stopped, with the rule'],
   'cy.w.watch': ['可疑：先审后发', 'Doubtful: held for review'],
   'cy.w.rude': ['不友善：发出前提醒一下，照样发的先审', 'Unkind: a reminder first; sent anyway, it is held'],
-  'cy.w.k.block': ['禁止', 'Blocked'], 'cy.w.k.watch': ['可疑', 'Doubtful'], 'cy.w.k.rude': ['不友善', 'Unkind'],
+  'cy.w.k.block': ['禁止', 'Blocked'], 'cy.w.k.watch': ['可疑', 'Doubtful'], 'cy.w.k.rude': ['不友善', 'Unkind'], 'cy.w.k.heat': ['诱导互动', 'Asks for likes'],
+  'cy.w.heat': ['诱导互动：照常发出；上了热门先由平台看一眼，再给更远的城市看', 'Asks for likes: goes out as written; once hot, the platform looks before it is read further away'],
+  'cy.w.heat_hint': ['不算违规，不拦、不审，只影响热门动态跨地区', 'Breaks no rule: nothing is stopped or held; only how far a hot post is read'],
+  'cy.w.heat_sub': ['“点赞抽奖”“评论送”这类拿好处换点赞评论的话。正文里有这些词的动态，热度到第 1 档的一半就在“热度和跨地区 → 热门动态”里标“可疑”。',
+    'Words that trade something for likes and comments. A post with one is marked doubtful under "Heat & reach → Hot posts" at half the first tier\'s heat.'],
   'cy.w.added': ['加了 {n} 个', '{n} added'],
   'cy.w.scan': ['查已有内容', 'Check what is out'],
   'cy.w.scan_hint': ['用勾选的词（不勾就用全部禁止词）查最近 90 天已发出的动态和评论，命中的进审核队列', 'Checks posts and comments of the last 90 days against the ticked words (all blocked words if none), and queues what matches'],
@@ -280,6 +294,11 @@ extend({
   'cy.ov.removed': ['删除', 'Taken down'], 'cy.ov.muted': ['禁言 {n} 次', 'Muted {n} times'],
   'cy.ov.appeals': ['申诉', 'Appeals'], 'cy.ov.overturned': ['改判 {n}（{pct}）', 'Overturned {n} ({pct})'],
   'cy.ov.m': ['{n} 分钟', '{n} min'], 'cy.ov.hm': ['{h} 小时 {m} 分', '{h} h {m} min'],
+  'cy.pz.heat_in': ['接收外地热门', 'Reads hot posts from afar'],
+  'cy.pz.heat_in_hint': ['关掉以后，这个城市的广场只显示自己圈里的动态；它自己的热门动态照样可以给别的城市看。总开关和档位在“热度和跨地区”。',
+    'Off: this city\'s plaza shows only what is in its own circle; its own hot posts are still read elsewhere. The switch and the tiers are under "Heat & reach".'],
+  'cy.ov.heat_far': ['热门动态：{n} 条正在跨地区展示', 'Hot posts: {n} read past their city'], 'cy.ov.heat_wait': ['{n} 条等平台放行', '{n} waiting for the platform'],
+  'cy.ov.heat_go': ['去看', 'Open'],
   'cy.ov.queue': ['现在的队列和最近 30 天', 'The queue now and the last 30 days'],
   'cy.ov.q_all': ['待处理 {n} 条', '{n} waiting'], 'cy.ov.q_appeals': ['申诉 {n} 条', '{n} appeals'],
   'cy.ov.q_oldest': ['最早的 {at}', 'Oldest {at}'], 'cy.ov.q_go': ['去审核', 'Review'],

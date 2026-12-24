@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/gin-gonic/gin"
+	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/brianabc121/waimai/internal/app"
 )
@@ -89,7 +90,10 @@ type openGate struct {
 	// forcePushBusy: even pushed orders wait (tests)
 	forcePushBusy atomic.Bool
 	latency       *latencyWindow
-	sweepAfter    time.Time
+	// the database's connections all in use and staying so: as the calls
+	// with a key find it, and as the pushed orders do, who wait longer
+	poolOpen, poolPush poolWatch
+	sweepAfter         time.Time
 }
 
 type openCached struct {
@@ -350,7 +354,7 @@ func (s *Server) openAdmit(c *gin.Context, oc *openContext, token, class string,
 	}
 
 	// 5. the server first: when it is busy the open API waits (§8.5)
-	if s.openBusy() {
+	if s.openBusy(c.Request.Context()) {
 		oc.layer = "busy"
 		c.Header("Retry-After", strconv.Itoa(openShedWait))
 		fail(c, app.ErrD(http.StatusServiceUnavailable, "SERVER_BUSY", "the server is busy; try again in a few seconds",
@@ -426,18 +430,67 @@ func (s *Server) touchKey(ctx context.Context, keyID int64, ip string, now time.
 	}
 }
 
-// openBusy says the server is busy: the database's connections nearly all
-// in use, or the last minute's calls slow (§8.5): their 95th percentile
-// over a second, and openBusySlow of them at least that slow.
-func (s *Server) openBusy() bool {
+// openBusy says the server is busy: the database's connections all in use
+// with none coming free within openPoolWait, or the last minute's calls
+// slow (§8.5): their 95th percentile over a second, and openBusySlow of
+// them at least that slow.
+func (s *Server) openBusy(ctx context.Context) bool {
 	if s.open.forceBusy.Load() {
 		return true
 	}
-	st := s.App.DB.Stat()
-	if max := st.MaxConns(); max > 0 && float64(st.AcquiredConns()) >= 0.9*float64(max) {
+	if s.open.poolOpen.stuck(ctx, s.App.DB, openPoolWait) {
 		return true
 	}
 	return s.open.latency.slowOver(time.Now(), time.Second)
+}
+
+// openPoolWait and pushPoolWait are how long a call with a key, and a
+// platform's pushed order, wait for a connection of the database when all
+// are in use, before the server is taken as busy, and as very busy (§8.5).
+// poolStuckFor is how long the calls after one that waited in vain are
+// turned away at once, without each waiting again.
+var (
+	openPoolWait = 300 * time.Millisecond
+	pushPoolWait = 2 * time.Second
+	poolStuckFor = time.Second
+)
+
+// poolWatch says when the database's connections are all in use and stay
+// so. One look at the pool does not say it: a page of the back office asks
+// some thirty things as it loads, six at a time, and takes every connection
+// of a small pool (pgx makes max(4, CPUs)) for as long as it loads. A call
+// that looked in those moments was turned away with 503 though nothing was
+// slow: on 2026-12-24 CI's e2e/open_platform.cjs lost its first pushed
+// order 4 ms after the desk's page was reloaded, and a store's own staff
+// would do the same to a platform's order. The design's measure is calls
+// that wait for a connection (§8.5), so the call waits for one itself: when
+// it comes in time nothing is stuck, and the call goes on.
+type poolWatch struct {
+	until atomic.Int64 // unix nanoseconds until which the pool is taken as stuck
+}
+
+func (w *poolWatch) stuck(ctx context.Context, pool *pgxpool.Pool, wait time.Duration) bool {
+	if time.Now().UnixNano() < w.until.Load() {
+		return true
+	}
+	st := pool.Stat()
+	if max := st.MaxConns(); max <= 0 || st.AcquiredConns() < max {
+		return false
+	}
+	wctx, cancel := context.WithTimeout(ctx, wait)
+	defer cancel()
+	conn, err := pool.Acquire(wctx)
+	if err == nil {
+		conn.Release()
+		return false
+	}
+	// the caller went away, or the database cannot be reached: the call
+	// itself says that, it is not the server being busy
+	if ctx.Err() != nil || !errors.Is(err, context.DeadlineExceeded) {
+		return false
+	}
+	w.until.Store(time.Now().Add(poolStuckFor).UnixNano())
+	return true
 }
 
 // openBusySlow is how many of the last minute's calls must have been slow

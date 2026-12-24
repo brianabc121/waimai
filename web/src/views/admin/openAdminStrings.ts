@@ -176,6 +176,12 @@ extend({
   'ad.opp.m.none': ['未对应', 'not matched'],
   'ad.opp.body': ['平台推来的原文', 'What the platform sent'], 'ad.opp.body_gone': ['原文只存 30 天，已经删了', 'What it sent is kept 30 days and is gone'],
   'ad.opp.logged': ['原文里有顾客的名字：你看过这张单已经记进操作记录。', 'What it sent has the customer’s name: your look is in the log.'],
+  'ad.opp.changes': ['平台后来发的改动', 'Changes the platform sent since'],
+  'ad.opp.credited': ['平台补款', 'Added by the platform'], 'ad.opp.revision': ['平台改到第几版', 'The platform\'s version'],
+  'ad.opp.revisions': ['平台改单（整张单重发）', 'Changes of the order (sent whole again)'], 'ad.opp.rev.n': ['第 {n} 版', 'Version {n}'],
+  'ad.opp.credits': ['平台补款记录', 'Credits the platform added'],
+  'ad.opp.chg.applied': ['已生效', 'Applied'], 'ad.opp.chg.same': ['内容没变', 'Nothing new'], 'ad.opp.chg.ignored': ['更早的，没处理', 'Older, not applied'],
+  'ad.opp.chg.fee': ['配送费 {a}', 'Delivery fee {a}'], 'ad.opp.chg.paid': ['顾客实付 {a}', 'Customer paid {a}'],
   // the alerts (§9.5)
   'ad.oa.al.title': ['告警', 'Alerts'],
   'ad.oa.al.none': ['现在没有告警。', 'No alerts now.'],

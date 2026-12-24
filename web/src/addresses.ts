@@ -38,6 +38,9 @@ interface Contact { customer_name: string; customer_phone: string; contact_phone
 export const titled = (name: string, title?: string) => { const x = title ? t('ad.title_' + title) : ''; return name.endsWith(x.trim()) ? name : name + x }
 export const contactName = (o: Contact) => titled(o.customer_name, o.contact_title)
 export const contactPhone = (o: Contact) => o.contact_phone || o.customer_phone
+// the number to call for a delivery: of a platform's order the store delivers it may be only the number as the
+// platform gave it (a relay number, with what to type after it: contact_pin)
+export const callPhone = (o: Contact & { customer_phone_raw?: string }) => contactPhone(o) || o.customer_phone_raw || ''
 export const whoLine = (a: Address) => `${titled(a.contact_name, a.title)} ${prettyPhone(a.phone)}`
 
 // The other ways to reach a customer that a store may ask for on the address

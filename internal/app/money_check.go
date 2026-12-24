@@ -103,6 +103,67 @@ func (a *App) checkGroupRun(ctx context.Context, orderID int64) ([]string, error
 			fail("SJ39: its customer has %d live orders on the run", mine)
 		}
 	}
+	more, err := a.checkRunPay(ctx, orderID, r, status)
+	return append(bad, more...), err
+}
+
+// checkRunPay checks the payment of an order of a run against SJ44–SJ47 of
+// docs/PRICING_CHECK.md §2: only a run paid first has transfers said of it;
+// nothing of it is paid at the door; one accepted with nothing added to it
+// was paid before (a transfer the store saw, or balances paid it all); a
+// transfer the store saw is what the order took in that way, of its way.
+func (a *App) checkRunPay(ctx context.Context, orderID int64, r *runRow, status string) ([]string, error) {
+	var bad []string
+	fail := func(f string, v ...any) { bad = append(bad, fmt.Sprintf(f, v...)) }
+	var claims, confirmed int
+	var amount, channel int64
+	if err := a.DB.QueryRow(ctx, `SELECT count(*)::int, count(*) FILTER (WHERE status = 'confirmed')::int,
+			coalesce(max(amount) FILTER (WHERE status = 'confirmed'), 0), coalesce(max(channel_id) FILTER (WHERE status = 'confirmed'), 0)
+		FROM order_pay_claims WHERE order_id=$1`, orderID).Scan(&claims, &confirmed, &amount, &channel); err != nil {
+		return nil, err
+	}
+	if r.pay != "first" {
+		if claims > 0 {
+			fail("SJ45: a run paid at the door has %d transfers said of its order", claims)
+		}
+		return bad, nil
+	}
+	var total, credit int64
+	var received *int64
+	var method string
+	var payChannel *int64
+	var tender *int64
+	var changeTo *string
+	var added int
+	if err := a.DB.QueryRow(ctx, `SELECT o.total, o.credit_paid, o.amount_received, o.payment_method, o.pay_channel_id, o.cash_tender,
+			o.change_to, (SELECT count(*)::int FROM order_batches b WHERE b.order_id = o.id AND b.seq > 1)
+		FROM orders o WHERE o.id=$1`, orderID).Scan(&total, &credit, &received, &method, &payChannel, &tender, &changeTo, &added); err != nil {
+		return nil, err
+	}
+	if tender != nil || (changeTo != nil && *changeTo != "") {
+		fail("SJ44: an order of a run paid first says how it pays at the door")
+	}
+	if confirmed > 1 {
+		fail("SJ45: %d transfers of the order were seen", confirmed)
+	}
+	if confirmed == 1 {
+		if method != "prepaid" || received == nil || *received != amount || payChannel == nil || *payChannel != channel {
+			fail("SJ45: the transfer seen was %d by way %d, the order took in %v by way %v (%s)", amount, channel, received, payChannel, method)
+		}
+	}
+	if status == "accepted" && added == 0 && method != "prepaid" && credit < total {
+		// what balances paid as it was placed, before anything was given
+		// back of it (a refund after it was delivered)
+		var spent int64
+		if err := a.DB.QueryRow(ctx, `SELECT coalesce(-sum(p.amount) FILTER (WHERE p.amount < 0), 0)::bigint
+			FROM wallet_journals j JOIN wallet_postings p ON p.journal_id = j.id
+			WHERE j.order_id=$1 AND j.kind IN ('spend', 'stored_spend')`, orderID).Scan(&spent); err != nil {
+			return nil, err
+		}
+		if spent < total {
+			fail("SJ47: accepted unpaid: it came to %d, balances paid %d and no transfer was seen", total, spent)
+		}
+	}
 	return bad, nil
 }
 
@@ -550,6 +611,21 @@ func (a *App) checkOrderAmounts(ctx context.Context, orderID int64) ([]string, e
 	if pushed {
 		bad = append(bad, a.checkPushedOrder(ctx, orderID)...)
 	}
+	// KF12 a credit of a platform (平台补款) is of the partner that pushed
+	// the order, in the order's store, and its number is no deduction's of
+	// the order: one number is one adjustment. That a number is kept once
+	// and a credit never changes are the table's own (its key, its trigger);
+	// that the order's amounts did not move with it is R2 and KF13.
+	var badCredits int
+	if err := a.DB.QueryRow(ctx, `SELECT count(*) FROM platform_credits c JOIN orders o ON o.id = c.order_id
+		WHERE c.order_id = $1 AND (c.branch_id <> o.branch_id
+			OR NOT EXISTS (SELECT 1 FROM platform_pushes pp WHERE pp.order_id = c.order_id AND pp.partner_id = c.partner_id)
+			OR EXISTS (SELECT 1 FROM platform_adjust_refs r WHERE r.order_id = c.order_id AND r.ref = c.ref))`, orderID).Scan(&badCredits); err != nil {
+		return nil, err
+	}
+	if badCredits > 0 {
+		fail("KF12 %d credits of a platform that are not the pushing partner's, in the order's store, under a number of their own", badCredits)
+	}
 	// D14 a platform order was taken by a shop its brand has on the platform,
 	// and its commission is that platform's (the rate on the row is the
 	// brand's shop's when placed, docs/MULTI_BRAND_DESIGN.md §11.2).
@@ -816,8 +892,14 @@ func (a *App) checkOrderAmounts(ctx context.Context, orderID int64) ([]string, e
 func (a *App) checkPlatformOrder(ctx context.Context, orderID, sub, svc, ship, staff, round, merch, platf, total int64) []string {
 	var bad []string
 	fail := func(f string, v ...any) { bad = append(bad, fmt.Sprintf(f, v...)) }
-	if svc != 0 || ship != 0 || staff != 0 || round != 0 {
-		fail("D10 platform order has service %d, delivery %d, checkout discount %d, round-off %d", svc, ship, staff, round)
+	// a delivery fee only on an order the store delivers itself: what the
+	// customer paid the platform for the delivery (rule KF8)
+	var pickup string
+	if err := a.DB.QueryRow(ctx, `SELECT platform_pickup FROM orders WHERE id=$1`, orderID).Scan(&pickup); err != nil {
+		return append(bad, err.Error())
+	}
+	if svc != 0 || staff != 0 || round != 0 || (ship != 0 && pickup != PickupStore) {
+		fail("D10 platform order (%s) has service %d, delivery %d, checkout discount %d, round-off %d", pickup, svc, ship, staff, round)
 	}
 	var others int64
 	if err := a.DB.QueryRow(ctx, `SELECT count(*) FROM order_discounts WHERE order_id=$1 AND kind NOT IN ($2, $3)`,
@@ -1061,13 +1143,25 @@ func (a *App) checkPushedOrder(ctx context.Context, orderID int64) []string {
 	// KF1 each line at the platform's unit price as pushed, nothing else:
 	// every line of the order came from the push (a partial void splits a
 	// line, the voided part keeps its price), the quantities add up to
-	// what was pushed, no line is at a price or of an item not pushed
+	// what was pushed, no line is at a price or of an item not pushed.
+	// An order its platform changed since (KF10) is held to it as it stands
+	// now: the lines never returned (by the change or by the store) are
+	// the platform's at the platform's price; with no line the store took
+	// off itself they add up to what the platform gives now, never to more.
+	var revision int
+	var storeVoids int
+	if err := a.DB.QueryRow(ctx, `SELECT pp.revision, (SELECT count(*) FROM order_voids v WHERE v.order_id = pp.order_id
+			AND NOT EXISTS (SELECT 1 FROM platform_push_revisions r WHERE r.order_id = v.order_id AND v.id = ANY(r.void_ids)))
+		FROM platform_pushes pp WHERE pp.order_id=$1`, orderID).Scan(&revision, &storeVoids); err != nil {
+		return append(bad, "KF1 "+err.Error())
+	}
 	var lines, badLines int
 	if err := a.DB.QueryRow(ctx, `SELECT count(*), count(*) FILTER (WHERE i.price_source <> 'platform_push'
 			OR i.line_total <> i.unit_price * i.qty
-			OR NOT EXISTS (SELECT 1 FROM platform_push_lines l JOIN order_items p ON p.id = l.order_item_id
-				WHERE l.order_id = i.order_id AND p.item_id = i.item_id AND l.unit_price = i.unit_price))
-		FROM order_items i WHERE i.order_id=$1`, orderID).Scan(&lines, &badLines); err != nil {
+			OR (NOT ($2 AND i.void_id IS NOT NULL)
+				AND NOT EXISTS (SELECT 1 FROM platform_push_lines l JOIN order_items p ON p.id = l.order_item_id
+					WHERE l.order_id = i.order_id AND p.item_id = i.item_id AND l.unit_price = i.unit_price)))
+		FROM order_items i WHERE i.order_id=$1`, orderID, revision > 1).Scan(&lines, &badLines); err != nil {
 		return append(bad, "KF1 "+err.Error())
 	}
 	if badLines > 0 {
@@ -1079,14 +1173,49 @@ func (a *App) checkPushedOrder(ctx context.Context, orderID int64) []string {
 		return append(bad, "KF1 "+err.Error())
 	}
 	var orderPrice int64
-	if err := a.DB.QueryRow(ctx, `SELECT COALESCE(sum(qty), 0), COALESCE(sum(line_total), 0) FROM order_items WHERE order_id=$1`,
-		orderID).Scan(&orderQty, &orderPrice); err != nil {
+	if err := a.DB.QueryRow(ctx, `SELECT COALESCE(sum(qty), 0), COALESCE(sum(line_total), 0) FROM order_items WHERE order_id=$1
+		AND NOT ($2 AND void_id IS NOT NULL)`, orderID, revision > 1).Scan(&orderQty, &orderPrice); err != nil {
 		return append(bad, "KF1 "+err.Error())
 	}
-	if pushedQty != orderQty || pushedPrice != orderPrice {
+	switch {
+	case revision > 1 && storeVoids > 0:
+		if orderQty > pushedQty || orderPrice > pushedPrice {
+			fail("KF1 the order has %d pieces for %d, more than the %d pieces for %d its platform gives now", orderQty, orderPrice, pushedQty, pushedPrice)
+		}
+	case pushedQty != orderQty || pushedPrice != orderPrice:
 		fail("KF1 lines add up to %d pieces for %d, pushed %d pieces for %d", orderQty, orderPrice, pushedQty, pushedPrice)
 	}
+	bad = append(bad, a.checkPushKF10(ctx, orderID)...)
 	bad = append(bad, a.checkPushKF23(ctx, orderID)...)
+	// KF8 the delivery fee of an order the store delivers itself is the one
+	// the platform gave, never one worked out from the store's delivery
+	// areas; an order the platform's rider or the customer comes for has none
+	var shipFee, shipGiven int64
+	var pickup string
+	if err := a.DB.QueryRow(ctx, `SELECT o.delivery_fee, pp.delivery_fee, o.platform_pickup FROM orders o
+		JOIN platform_pushes pp ON pp.order_id = o.id WHERE o.id=$1`, orderID).Scan(&shipFee, &shipGiven, &pickup); err != nil {
+		return append(bad, "KF8 "+err.Error())
+	}
+	if shipFee != shipGiven || (pickup != PickupStore && shipGiven != 0) {
+		fail("KF8 delivery fee %d, the platform gave %d (delivered by: %s)", shipFee, shipGiven, PushDeliveryBy(pickup))
+	}
+	// KF11 only the platform moves the delivery fee of its order, and a
+	// change of it moves the amount to pay by the fee and nothing else; the
+	// order's fee is the one its latest change left (a change of where it
+	// goes, or of the whole order: KF10)
+	var others, uneven int
+	var lastFee *int64
+	if err := a.DB.QueryRow(ctx, `SELECT count(*) FILTER (WHERE c.actor_type <> 'platform'),
+			count(*) FILTER (WHERE c.total_to - c.total_from <> c.fee_to - c.fee_from),
+			(SELECT z.fee_to FROM (SELECT x.fee_to, x.created_at FROM order_changes x WHERE x.order_id = $1 AND x.fee_to IS NOT NULL
+				UNION ALL SELECT r.fee_to, r.created_at FROM platform_push_revisions r WHERE r.order_id = $1) z
+				ORDER BY z.created_at DESC LIMIT 1)
+		FROM order_changes c WHERE c.order_id = $1 AND c.fee_to IS NOT NULL`, orderID).Scan(&others, &uneven, &lastFee); err != nil {
+		return append(bad, "KF11 "+err.Error())
+	}
+	if others > 0 || uneven > 0 || (lastFee != nil && *lastFee != shipFee) {
+		fail("KF11 %d changes of the fee are not the platform's, %d moved the amount by more than the fee; the fee is %d", others, uneven, shipFee)
+	}
 	// KF4 a line not matched hangs on the store's 未对应商品, a matched one
 	// on an item of ours; the count on the order is theirs
 	var wrongHang, none, counted int
@@ -1118,6 +1247,44 @@ func (a *App) checkPushedOrder(ctx context.Context, orderID int64) []string {
 	return bad
 }
 
+// checkPushKF10 is KF10 and KF13 of a pushed order: the changes its
+// platform made to it (PushReplace). Their numbers only grow and the order
+// stands at the latest; each one that moved the amount has its own line in
+// the order's ledger, at the amount it left, and no other line there says
+// it is a platform's change; none was made after the order was handed over.
+// That the amount is what the changed order comes to pushed anew is held
+// when the change is made (the same engine prices both, and they are
+// compared) and by R2 on the order as it is kept.
+func (a *App) checkPushKF10(ctx context.Context, orderID int64) []string {
+	var bad []string
+	fail := func(f string, args ...any) { bad = append(bad, fmt.Sprintf(f, args...)) }
+	var stands, latest, unordered, unbooked, strays, late int
+	if err := a.DB.QueryRow(ctx, `SELECT pp.revision,
+			COALESCE((SELECT r.revision FROM platform_push_revisions r WHERE r.order_id = pp.order_id ORDER BY r.id DESC LIMIT 1), 1),
+			(SELECT count(*) FROM platform_push_revisions r JOIN platform_push_revisions s ON s.order_id = r.order_id AND s.id < r.id
+				AND s.revision >= r.revision WHERE r.order_id = pp.order_id),
+			(SELECT count(*) FROM platform_push_revisions r WHERE r.order_id = pp.order_id AND r.total_to <> r.total_from
+				AND r.total_to IS DISTINCT FROM (SELECT e.total FROM order_money_events e WHERE e.order_id = r.order_id
+					AND e.kind = 'platform_change' AND e.ref_id = r.id ORDER BY e.id DESC LIMIT 1)),
+			(SELECT count(*) FROM order_money_events e WHERE e.order_id = pp.order_id AND e.kind = 'platform_change'
+				AND NOT EXISTS (SELECT 1 FROM platform_push_revisions r WHERE r.order_id = e.order_id AND r.id = e.ref_id)),
+			(SELECT count(*) FROM platform_push_revisions r JOIN orders o ON o.id = r.order_id
+				WHERE r.order_id = pp.order_id AND o.handed_off_at IS NOT NULL AND r.created_at > o.handed_off_at)
+		FROM platform_pushes pp WHERE pp.order_id=$1`, orderID).Scan(&stands, &latest, &unordered, &unbooked, &strays, &late); err != nil {
+		return append(bad, "KF10 "+err.Error())
+	}
+	if stands != latest || unordered > 0 {
+		fail("KF10 the order stands at version %d, its platform's latest change is %d (%d changes out of order)", stands, latest, unordered)
+	}
+	if unbooked > 0 || strays > 0 {
+		fail("KF10 %d changes of the platform moved the amount without their line in the ledger at that amount, %d ledger lines name a change that is not", unbooked, strays)
+	}
+	if late > 0 {
+		fail("KF13 %d changes of the platform were made after the order was handed over", late)
+	}
+	return bad
+}
+
 // checkPushKF23 is KF2 and KF3 of a pushed order.
 func (a *App) checkPushKF23(ctx context.Context, orderID int64) []string {
 	var bad []string
@@ -1141,18 +1308,25 @@ func (a *App) checkPushKF23(ctx context.Context, orderID int64) []string {
 	if typedTwins > 0 {
 		fail("KF2 %d other live orders of the store have the platform's number the same day", typedTwins)
 	}
-	// KF3 our total is what the order came to when it was made; 金额不符
-	// when and only when it is not what the platform said
-	var ours, paid, placed int64
+	// KF3 our total is what the order came to when it was made, or what the
+	// order as its platform last changed it comes to pushed anew (KF10),
+	// and since with the delivery fee as the platform changed it (KF11);
+	// 金额不符 when and only when it is not what the platform said
+	var ours, paid, placed, feeMoved int64
 	var check string
 	if err := a.DB.QueryRow(ctx, `SELECT pp.our_total, pp.platform_paid, pp.amount_check,
-			(SELECT e.total FROM order_money_events e WHERE e.order_id = pp.order_id AND e.tx = (SELECT f.tx FROM order_money_events f
-				WHERE f.order_id = pp.order_id ORDER BY f.id LIMIT 1) ORDER BY e.id DESC LIMIT 1)
-		FROM platform_pushes pp WHERE pp.order_id=$1`, orderID).Scan(&ours, &paid, &check, &placed); err != nil {
+			COALESCE(r.our_total, (SELECT e.total FROM order_money_events e WHERE e.order_id = pp.order_id AND e.tx = (SELECT f.tx
+				FROM order_money_events f WHERE f.order_id = pp.order_id ORDER BY f.id LIMIT 1) ORDER BY e.id DESC LIMIT 1)),
+			COALESCE((SELECT sum(c.fee_to - c.fee_from) FROM order_changes c WHERE c.order_id = pp.order_id
+				AND c.actor_type = 'platform' AND c.fee_to IS NOT NULL AND (r.id IS NULL OR c.created_at > r.created_at)), 0)
+		FROM platform_pushes pp
+		LEFT JOIN LATERAL (SELECT x.id, x.our_total, x.created_at FROM platform_push_revisions x WHERE x.order_id = pp.order_id
+			ORDER BY x.id DESC LIMIT 1) r ON true
+		WHERE pp.order_id=$1`, orderID).Scan(&ours, &paid, &check, &placed, &feeMoved); err != nil {
 		return append(bad, "KF3 "+err.Error())
 	}
-	if ours != placed {
-		fail("KF3 our total %d is not what the order came to when it was made, %d", ours, placed)
+	if ours != placed+feeMoved {
+		fail("KF3 our total %d is not what the order came to when it was made or last changed by its platform, %d, with the fee the platform moved by %d", ours, placed, feeMoved)
 	}
 	if (check == "mismatch") != (ours != paid) {
 		fail("KF3 marked %s with ours %d and the platform's %d", check, ours, paid)

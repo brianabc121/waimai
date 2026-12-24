@@ -1,7 +1,8 @@
 // Orders from delivery platforms, entered by staff (docs/ORDER_TYPES_DESIGN.md §7):
 // the texts of the 平台下单 page and of the platform block on an order. The
 // amounts all come from the server (the quote, the order); the page only shows them.
-import { extend } from './i18n'
+import { extend, money, t } from './i18n'
+import type { Order, PlatformChangedLine, PlatformRevision } from './types'
 
 extend({
   'po.sub': ['照平台平板抄单：价格按这个平台的平台价自动算，不套本店活动和券。', "Copy the order from the platform's tablet. Prices are the platform prices; the store's own offers and coupons don't apply."],
@@ -15,6 +16,7 @@ extend({
   'po.pickup': ['取餐方式', 'Collected by'],
   'po.pk.rider': ['平台骑手取餐', "Platform's rider"],
   'po.pk.customer': ['顾客到店自取', 'Customer picks up'],
+  'po.pk.store': ['商家配送', 'Store delivers'],
   'po.when': ['预计取餐', 'Pickup time'],
   'po.asap': ['尽快', 'As soon as possible'],
   'po.customer': ['顾客称呼', 'Customer name'],
@@ -74,6 +76,8 @@ extend({
   'po.o.no': ['平台单号', 'Platform order no.'],
   'po.o.fees': ['其他扣费', 'Other charges'],
   'po.o.deducted': ['平台扣款', 'Taken back by the platform'],
+  'po.o.credited': ['平台补款', 'Added by the platform'],
+  'po.o.credited_in': ['含平台补款 {a}', 'incl. {a} added by the platform'],
   'po.o.add_fee': ['加其他扣费', 'Add a charge'],
   'po.o.fee_ph': ['如“广告费”“活动服务费”', 'e.g. "ads", "promotion fee"'],
   'po.o.deduct': ['记录平台扣款', 'Record a deduction'],
@@ -89,3 +93,38 @@ extend({
   'po.o.amount_pos': ['金额要大于 0', 'The amount must be more than 0'],
   'po.o.delete_ask': ['删除这笔费用“{s}”{amt}？删了不能恢复，要再记只能重新添加。', 'Delete the charge "{s}" of {amt}? It cannot be brought back, only added again.'],
 })
+
+// ---- the platform's rider (docs/PLATFORM_ORDER_CHANGES_DESIGN.md §8) ----
+// riderNow is who comes for the order: the name and, when the platform gave it, the plate.
+export function riderNow(o: Order): string {
+  const p = o.platform?.push
+  const name = p?.rider_name || p?.rider_ref || ''
+  return name && p?.rider_plate ? `${name} (${p.rider_plate})` : name
+}
+// riderWas is the rider before: name, the platform's number of them, plate.
+export function riderWas(o: Order): string {
+  const w = o.platform?.push?.rider_was
+  return w ? [w.name, w.ref, w.plate].filter(Boolean).join(' · ') : ''
+}
+export const riderWasName = (o: Order) => o.platform?.push?.rider_was?.name || o.platform?.push?.rider_was?.ref || ''
+// riderSwapOpen: the rider changed with the bag packed and waiting, and nobody at the desk said they saw it (Q15)
+export const riderSwapOpen = (o: Order) => o.fulfillment_status === 'awaiting_pickup' && !!o.platform?.push?.rider_swapped_at &&
+  !o.platform.push.rider_swap_seen_at
+
+// changeOpen: the platform changed the order and nobody at the desk said they saw it (docs/PLATFORM_ORDER_CHANGES_DESIGN.md §7.2)
+export const changeOpen = (o: Order) => (o.platform?.push?.revision ?? 1) > (o.platform?.push?.revision_seen ?? 1) &&
+  (o.acceptance_status === 'pending' || o.acceptance_status === 'accepted')
+// changesUnseen are the platform's changes of the order the desk has not seen yet, oldest first
+export const changesUnseen = (o: Order): PlatformRevision[] =>
+  (o.platform?.push?.revisions ?? []).filter(v => v.revision > (o.platform?.push?.revision_seen ?? 1))
+// changeWhat says what a change did, in the desk's words: 加 珍珠奶茶 ×1；减 芒果蛋糕 ×1（已做，记损耗）
+export function changeWhat(v: PlatformRevision, currency: string): string {
+  const list = (ls: PlatformChangedLine[], price: boolean) => ls.map(l => `${l.name} ×${l.qty}` +
+    (price ? ` ${money(l.from ?? 0, currency)} → ${money(l.unit_price, currency)}` : '') + (l.made ? t('oa.p.o.chg_made') : '')).join('、')
+  const parts: string[] = []
+  if (v.added.length) parts.push(t('oa.p.o.chg_added', { list: list(v.added, false) }))
+  if (v.removed.length) parts.push(t('oa.p.o.chg_removed', { list: list(v.removed, false) }))
+  if (v.repriced.length) parts.push(t('oa.p.o.chg_repriced', { list: list(v.repriced, true) }))
+  if (v.fee_to !== v.fee_from) parts.push(t('oa.p.o.chg_fee', { from: money(v.fee_from, currency), to: money(v.fee_to, currency) }))
+  return parts.length ? parts.join('；') : t('oa.p.o.chg_money')
+}

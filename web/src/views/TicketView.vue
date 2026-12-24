@@ -11,6 +11,7 @@ import './dine/strings'
 import { useRoute } from 'vue-router'
 import { addonNo } from '../addon'
 import './manualStrings'
+import './openapi/platformStrings'
 import '../voids'
 import '../orders'
 import { whoLetter } from '../groupOrderStrings'
@@ -122,7 +123,7 @@ const sorted = computed(() => [...mine.value].sort((a, b) => a.basket - b.basket
     <p v-if="o.group_cart_id" data-testid="ticket-gorder"><b>{{ t('ug.go.m_tag', { n: o.group_people ?? 1 }) }}</b></p>
     <p><b>{{ t(o.service_type) }}</b> · {{ new Date(o.created_at).toLocaleString(undefined, { timeZone: o.timezone || undefined }) }}</p>
     <p v-if="o.service_type === 'dine_in'" data-testid="ticket-table"><b>{{ t('table') }} {{ o.table_name }}</b><template v-if="o.table_tags?.length"> · {{ o.table_tags.join(' · ') }}</template></p>
-    <p v-else>{{ contactName(o) }} · {{ shopPhone(contactPhone(o) || o.customer_phone_raw) }}
+    <p v-else>{{ contactName(o) }} · {{ shopPhone(contactPhone(o) || o.customer_phone_raw) }}<template v-if="o.contact_pin"> · {{ t('oa.p.o.pin', { pin: o.contact_pin }) }}</template>
       <template v-for="c in contactApps(o)" :key="c.field"><br />{{ c.label }} {{ c.value }}</template></p>
     <p v-if="o.service_type === 'delivery'"><AddrText :o="o" :lead="o.zone_name ? o.zone_name + ' · ' : ''" /><br v-if="o.address_note" />{{ o.address_note }}</p>
     <p v-if="orderNoteText(o)"><b>{{ t('order_note') }}: {{ orderNoteText(o) }}</b></p>

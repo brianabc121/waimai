@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"strings"
@@ -299,6 +300,9 @@ type Order struct {
 	// (docs/MERCHANT_GROUP_ORDER_DESIGN.md SJ21); no amount reads them (SJ39)
 	GroupRunID int64 `json:"group_run_id,omitempty"`
 	RunNo      int   `json:"run_no,omitempty"`
+	// RunPay: of a 商家拼单 paid first, what is left to pay and how, to its
+	// customer (docs/MERCHANT_GROUP_ORDER_DESIGN.md SJ45)
+	RunPay *RunPay `json:"run_pay,omitempty"`
 	// The brand the order was placed under (docs/MULTI_BRAND_DESIGN.md §6):
 	// its name then, and the tag colour back-office pages show.
 	BrandID       int64  `json:"brand_id"`
@@ -307,6 +311,10 @@ type Order struct {
 	ServiceType   string `json:"service_type"`
 	CustomerName  string `json:"customer_name"`
 	CustomerPhone string `json:"customer_phone"`
+	// ContactPin is what to type after the number of an order a platform
+	// pushed for the store to deliver, when the platform gave a relay
+	// number (delivery.recipient.phone_pin).
+	ContactPin string `json:"contact_pin,omitempty"`
 	// CustomerPhoneRaw is the number a delivery platform pushed, as it came
 	// (often hidden in part, a relay number or with an extension;
 	// docs/PHONE_CHECK_DESIGN.md §10): the order is never refused for it,
@@ -616,7 +624,7 @@ const orderCols = `o.id, o.merchant_id, o.branch_id, o.order_no, o.public_no, o.
 	o.pack_paid, o.pack_principal_paid, o.pack_discount_paid,
 	COALESCE((SELECT CASE WHEN t.state = 'ended' AND t.end_reason = 'pause' THEN 'paused' WHEN t.state = 'ended' THEN 'stopped'
 		ELSE t.state END FROM timed_sessions t WHERE t.order_id = o.id AND t.state <> 'cancelled' ORDER BY t.id DESC LIMIT 1), ''),
-	o.class_session_id, o.details_changed_at, o.cash_tender, o.ticket_printed_at, o.customer_phone_raw,
+	o.class_session_id, o.details_changed_at, o.cash_tender, o.ticket_printed_at, o.customer_phone_raw, o.contact_pin,
 	o.fail_fault, o.redeliver_asked_at, o.fail_kept, o.credit_wanted, COALESCE(o.credit_verify_id, 0),
 	COALESCE(o.group_cart_id, 0), CASE WHEN o.group_cart_id IS NULL THEN 0 ELSE GREATEST(1, (SELECT count(DISTINCT COALESCE(gi.added_by, gc.customer_id))
 		FROM order_items gi JOIN group_carts gc ON gc.id = o.group_cart_id WHERE gi.order_id = o.id AND gi.prep_status <> 'cancelled')) END,
@@ -646,7 +654,7 @@ func scanOrder(row interface{ Scan(...any) error }) (*Order, error) {
 		&o.StoredPrincipalPaid, &o.StoredBonusPaid, &o.PlaceName, &o.PlaceID,
 		&o.ShiftDay, &o.ShiftID, &o.ShiftName, &o.ShiftColor, &o.RelayID, &o.RelayTitle, &o.Kind, &noteTags,
 		&svcStatus, &svcFrom, &svcTo, &svc.Guests, &svc.CheckedInAt, &svc.NoShowAt, &svc.CancelBy, &svc.CancelReason,
-		&o.PackPaid, &o.PackPrincipalPaid, &o.PackDiscountPaid, &svc.Table, &svc.ClassID, &o.DetailsChangedAt, &o.CashTender, &o.TicketPrintedAt, &o.CustomerPhoneRaw,
+		&o.PackPaid, &o.PackPrincipalPaid, &o.PackDiscountPaid, &svc.Table, &svc.ClassID, &o.DetailsChangedAt, &o.CashTender, &o.TicketPrintedAt, &o.CustomerPhoneRaw, &o.ContactPin,
 		&o.FailFault, &o.RedeliverAskedAt, &o.FailKept, &o.CreditWanted, &o.CreditVerifyID,
 		&o.GroupCartID, &o.GroupPeople, &o.GroupRunID, &o.RunNo)
 	if err != nil {
@@ -1212,12 +1220,33 @@ func (a *App) PlaceOrder(ctx context.Context, slug, phone, idemKey string, in Pl
 		if err := touchCustomerSessions(ctx, tx, phone); err != nil {
 			return wrap("extend session", err)
 		}
+		// a run paid first: a balance that covers the order pays it now,
+		// without asking; nothing is paid at the door (SJ44)
+		autoCredit := false
+		if run != nil && run.pay == "first" {
+			in.CashTender, in.ChangeTo = nil, ""
+			if !in.UseCredit {
+				have, _, err := storeCreditParts(ctx, tx, b.ID, phone, b.Currency)
+				if err != nil {
+					return err
+				}
+				if have >= t.Total {
+					in.UseCredit, in.CreditExpected, autoCredit = true, nil, true
+				}
+			}
+		}
 		if in.UseCredit {
 			var used int64
 			var cust int64
 			err := tx.QueryRow(ctx, `SELECT id FROM customers WHERE phone=$1`, phone).Scan(&cust)
 			if err == nil {
 				used, err = useCredit(ctx, tx, orderID, cust, t.Total, Actor{Type: "customer", ID: cust})
+				// a balance frozen in part pays nothing by itself: the
+				// order is paid by transfer instead
+				var e *Error
+				if autoCredit && errors.As(err, &e) && e.Code == "CREDIT_FROZEN" {
+					err = nil
+				}
 			} else if isNoRows(err) {
 				err = nil
 			}

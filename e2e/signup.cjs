@@ -252,11 +252,29 @@ step('the order desk lights up the new order, then accepting and cancelling it; 
 await page.click(tid('start-open'))
 await page.waitForSelector(tid('start-open-dialog'))
 expect(await page.locator(tid('start-mall')).isChecked(), 'listing in the mall is ticked to start with')
+// what the mall costs is said where it is chosen: the platform's fee on an
+// order from the mall and on one through the store's own link
+const rates = await api('GET', `/merchant/branches/${bid}/fees/rates`)
+const pct = bp => String(Math.round(bp) / 100) + '%'
+const mallFee = await page.locator(tid('start-mall-fee')).innerText()
+expect(mallFee.includes('平台服务费') && mallFee.includes(pct(rates.mall_bp)) && mallFee.includes(pct(rates.web_bp)),
+  `the open dialog says the fee of a mall order and of a link order: ${mallFee} (${JSON.stringify(rates)})`)
 await shot('su9-open', page)
 await page.click(tid('start-open-confirm'))
 await page.waitForSelector(tid('start-opened'))
 await page.waitForSelector(tid('start-poster'))
+const linkFee = page.locator(tid('start-link-fee'))
+expect((await linkFee.innerText()).includes(pct(rates.web_bp)) && await linkFee.locator('a[href="/merchant/fees"]').count() === 1,
+  'where the link is shared: its lower fee, and the way to the fee page')
 await shot('su10-opened', page)
+// "next you can": the look of the store's page is one of them, and a link to
+// a part of the settings lands on that part, not at the top of the page
+const more = page.locator(tid('start-more'))
+expect(await more.locator('[data-step=theme] a[href="/merchant/templates"]').count() === 1, 'choosing a template is among the next things')
+await more.locator('[data-step=kitchen] a').click()
+await page.waitForURL(u => u.pathname === '/merchant/settings' && u.hash === '#set-stations')
+await page.waitForFunction(() => { const r = document.querySelector('#set-stations')?.getBoundingClientRect(); return !!r && scrollY > 0 && r.top >= -4 && r.top < innerHeight - 80 })
+step('opening says the platform fee of mall and link orders; the next things lead to the template page and to the right part of the settings')
 await page.goto(BASE + '/merchant/orders')
 await page.waitForSelector('.ord, .empty, [data-testid=orders]', { timeout: 15000 }).catch(() => null)
 expect(!(await page.locator(tid('prep-banner')).count()), 'the bar is gone once open')

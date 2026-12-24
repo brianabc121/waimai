@@ -63,6 +63,7 @@ import { keepGet, keepSet } from '../keep'
 import BrandSeg from './brands/BrandSeg.vue'
 import { balanceLine, creditPending, deskBalance, deskCreditCode, forgetBalances, type DeskBalance } from '../deskCredit'
 import { creditErr } from '../credit'
+import ShopLevel from '../level/ShopLevel.vue'
 
 const PlaceDesk = defineAsyncComponent(() => import('./PlaceDesk.vue'))
 const router = useRouter()
@@ -126,7 +127,7 @@ watch(brandPick, v => {
   void loadStore(v)
   if (!f.no) return
   Object.assign(f, { no: 0, status: '', expires: null })
-  stats.value = null; pastedMember.value = 0
+  stats.value = null; memberLv.value = 0; pastedMember.value = 0
   if (memberMsg.value === 'found') memberMsg.value = ''
 })
 
@@ -446,6 +447,8 @@ const f = reactive({ no: 0, status: '' as '' | 'temp' | 'active', expires: null 
   // who put the pin where it is (docs/MANUAL_ADDRESS_DESIGN.md 14.1)
   pin: '' as PinSource })
 const stats = ref<StoreMember['stats'] | null>(null)
+// the level on the platform of the account with the member's number (docs/USER_LEVEL_DESIGN.md §10)
+const memberLv = ref(0)
 const memberInput = ref<HTMLInputElement | null>(null)
 const memberQ = ref(''), memberHits = ref<StoreMember[]>([]), memberAt = ref(0), memberOpen = ref(false)
 // brand_new: another brand was picked and has no member with the phone typed
@@ -525,7 +528,7 @@ function fill(x: StoreMember, same = false) {
   savedLine()
   rememberAddressPin()
   wrongAddr.value = false
-  stats.value = x.stats ?? null
+  stats.value = x.stats ?? null; memberLv.value = x.lv ?? 0
   showNo(x.no)
   if (f.line && !same) feeOverride.value = null
 }
@@ -620,7 +623,7 @@ async function brandClicked() {
     for (const [k, v] of Object.entries(typed)) if (v.trim()) f[k as keyof typeof typed] = v
   } else {
     Object.assign(f, { no: x.no, status: x.status, expires: x.expires_at })
-    stats.value = x.stats ?? null
+    stats.value = x.stats ?? null; memberLv.value = x.lv ?? 0
     showNo(x.no)
   }
   memberMsg.value = 'found'
@@ -638,7 +641,7 @@ async function newMember() {
     if (turn !== memberTurn || brand !== bq()) return
     // a new number for the customer being typed in: keep what is already filled
     Object.assign(f, { no: x.no, status: x.status, expires: x.expires_at })
-    stats.value = null; memberMsg.value = ''
+    stats.value = null; memberLv.value = 0; memberMsg.value = ''
     showNo(x.no)
   } catch (e) { if (turn === memberTurn && brand === bq()) error.value = errText(e) }
   finally { creatingMember.value = false }
@@ -665,7 +668,7 @@ function clearMember(resetCart = !!f.no) {
   Object.assign(f, { no: 0, status: '', expires: null, phone: '', name: '', source: '', contact: '', line: '', unit: '', addrNote: '', lat: null, lng: null, note: '', placeName: '', placeId: '', pin: '' })
   rememberAddressPin()
   saved.value = false
-  stats.value = null; memberQ.value = ''; memberMsg.value = ''
+  stats.value = null; memberLv.value = 0; memberQ.value = ''; memberMsg.value = ''
   wrongAddr.value = false; chatLoc.value = null; pastedMember.value = 0
 }
 const now = ref(Date.now())
@@ -2135,7 +2138,7 @@ onBeforeUnmount(() => { window.removeEventListener('keydown', onKey); clearTimeo
                 <div class="muted small">{{ t('vo.temp_hint') }}</div>
               </div>
               <div v-else-if="f.no" class="memberbox" data-testid="mo-found">
-                <div class="row"><b>#{{ pad(f.no) }} {{ f.name }}</b><span class="tag ok">{{ t('vo.found') }}</span></div>
+                <div class="row"><b>#{{ pad(f.no) }} {{ f.name }}</b><span class="tag ok">{{ t('vo.found') }}</span><ShopLevel :lv="memberLv" /></div>
                 <div v-if="stats" class="stats"><span class="k">{{ t('vo.stats') }}</span><span>{{ t('vo.week') }} <b>{{ stats.week }}</b></span>
                   <span>{{ t('vo.month') }} <b>{{ stats.month }}</b></span><span>{{ t('vo.quarter') }} <b>{{ stats.quarter }}</b></span>
                   <span class="muted small">{{ t('vo.spent', { s: m(stats.spent) }) }}</span>

@@ -24,8 +24,8 @@ func TestReviewB11PlazaStoresOnly(t *testing.T) {
 		p.ID = int64(1000 - i)
 		ps = append(ps, p)
 	}
-	short := plazaAssemble(ps[:40], false)
-	long := plazaAssemble(ps, false)
+	short := plazaAssemble(ps[:40], false, 2)
+	long := plazaAssemble(ps, false, 2)
 	if len(long) < 40 {
 		t.Fatalf("61 stores' posts, the window not all read: %d shown", len(long))
 	}
@@ -47,7 +47,7 @@ func TestReviewB11PlazaStoresOnly(t *testing.T) {
 		p.ID = int64(i + 1)
 		mixed = append(mixed, p)
 	}
-	out := plazaAssemble(mixed, true)
+	out := plazaAssemble(mixed, true, 2)
 	if len(out) != 30 {
 		t.Fatalf("all of a complete window: %d", len(out))
 	}

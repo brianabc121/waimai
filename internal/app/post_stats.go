@@ -22,7 +22,9 @@ const postEventsMax = 50
 // is the post's (§5.3).
 const postTouchHours = 24
 
-var postEventKinds = []string{"view", "open", "enter"}
+// "share" is only who passed a post on, for its heat (docs/PLAZA_HEAT_DESIGN.md
+// §5.1): no number of the store's counts it.
+var postEventKinds = []string{"view", "open", "enter", "share"}
 
 // postEventSources: where it happened. The plaza and a person's page are
 // the plaza; a post opened from a link is neither; group is a fans' group's home
@@ -33,7 +35,7 @@ var deviceRe = regexp.MustCompile(`^[A-Za-z0-9_-]{8,64}$`)
 
 // PostEvent is one thing a person did with a post: saw it on the screen for
 // a second (view), opened it or its pictures (open), went to the store from
-// it (enter).
+// it (enter), passed it on (share).
 type PostEvent struct {
 	ID  int64  `json:"id"`
 	K   string `json:"k"`
@@ -44,6 +46,9 @@ type PostEvent struct {
 type PostEventsIn struct {
 	Device string      `json:"device"`
 	Events []PostEvent `json:"events"`
+	// City: the city whose plaza the person reads (0: none): a post's
+	// numbers are kept city by city too (docs/PLAZA_HEAT_DESIGN.md §8)
+	City int64 `json:"city"`
 }
 
 // RecordPostEvents counts what people did with posts: each person once a
@@ -102,6 +107,15 @@ func (a *App) RecordPostEvents(ctx context.Context, customerID int64, in PostEve
 	if err := rows.Err(); err != nil {
 		return err
 	}
+	city := in.City
+	if city > 0 {
+		var ok bool
+		if err := a.DB.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM plazas WHERE id=$1)`, city).Scan(&ok); err != nil {
+			return err
+		} else if !ok {
+			city = 0
+		}
+	}
 	return a.inTx(ctx, func(tx pgx.Tx) error {
 		for _, e := range evs {
 			p, ok := posts[e.ID]
@@ -113,6 +127,9 @@ func (a *App) RecordPostEvents(ctx context.Context, customerID int64, in PostEve
 				e.ID, e.K, who)
 			if err != nil {
 				return err
+			}
+			if e.K == "share" {
+				continue
 			}
 			if tag.RowsAffected() == 1 {
 				one := func(k string, pz bool) int {
@@ -129,6 +146,14 @@ func (a *App) RecordPostEvents(ctx context.Context, customerID int64, in PostEve
 						pz_enters = post_stats_daily.pz_enters + EXCLUDED.pz_enters`,
 					e.ID, one("view", false), one("open", false), one("enter", false), one("view", true), one("open", true), one("enter", true)); err != nil {
 					return err
+				}
+				if city > 0 {
+					if _, err := tx.Exec(ctx, `INSERT INTO post_city_daily (post_id, plaza_id, day, views, opens, enters) VALUES ($1, $2, current_date, $3, $4, $5)
+						ON CONFLICT (post_id, plaza_id, day) DO UPDATE SET views = post_city_daily.views + EXCLUDED.views,
+							opens = post_city_daily.opens + EXCLUDED.opens, enters = post_city_daily.enters + EXCLUDED.enters`,
+						e.ID, city, one("view", false), one("open", false), one("enter", false)); err != nil {
+						return err
+					}
 				}
 			}
 			if customerID > 0 && p.brand > 0 {

@@ -5,14 +5,21 @@
 // store's cards puts "券" in the corner, a store a customer ordered from
 // "已下单 · 店名". In the plaza a line says where it is and how far: "Makati ·
 // 3 公里" (docs/PLAZA_RADIUS_DESIGN.md §6.3), grey past the city's circle.
+// A hot post read here from a city further away says "热门" (with its heat
+// when the platform shows it) or "平台推荐" in the corner, and "来自大马尼拉 ·
+// 572 公里" (docs/PLAZA_HEAT_DESIGN.md §7.1); in the tab "热门" every card
+// has the mark.
 import { computed } from 'vue'
 import { useRoute } from 'vue-router'
 import { pick, t } from '../../i18n'
 import { coverOf, kmName } from '../../plaza'
 import { overTo } from '../../plazaOverlay'
 import { avatarOf, type FeedPost } from '../../posts'
+import { catLook, meetupPath, progressText, whenText } from '../../meetups'
 import { vPostSeen } from '../../postStats'
 import MerchantBadge from '../im/MerchantBadge.vue'
+import LevelBadge from '../../level/LevelBadge.vue'
+import { lvRing } from '../../level/look'
 
 // src: the plaza, or a person's page (§5.3)
 const props = defineProps<{ post: FeedPost; src?: 'plaza' | 'person'; far?: boolean }>()
@@ -24,18 +31,32 @@ const initial = computed(() => [...name.value][0] ?? '')
 // a news passed on to the plaza (docs/NEWS_DESIGN.md §5.5): its picture
 // and title stand for the post
 const news = computed(() => p.value.cards.find(c => c.k === 'news'))
-const where = computed(() => [p.value.area, p.value.km != null ? kmName(p.value.km) : ''].filter(Boolean).join(' · '))
+// a meetup's post (docs/MEETUP_DESIGN.md HZ31): the meetup stands for it, and opens its page;
+// a 晒一晒 of one (HZ37) has pictures, which stand for it, with the meetup named on them
+const meetupCard = computed(() => p.value.cards.find(c => c.k === 'meetup')?.meetup)
+const meetup = computed(() => p.value.media.length ? undefined : meetupCard.value)
+const shotOf = computed(() => p.value.media.length ? meetupCard.value : undefined)
+const look = computed(() => meetup.value ? catLook(meetup.value.category) : null)
+const where = computed(() => [p.value.far ? t('pz.from', { city: p.value.city || p.value.area || '' }) : p.value.area, p.value.km != null ? kmName(p.value.km) : ''].filter(Boolean).join(' · '))
+const hot = computed(() => p.value.hot === 'pick' ? t('pz.pick') : p.value.hot ? (p.value.heat ? t('pz.hot_n', { n: p.value.heat }) : t('pz.hot')) : '')
+const checking = computed(() => p.value.status !== 'published' && !!p.value.mine)
 // on a computer it opens over the list (docs/PLAZA_PC_DESIGN.md §7)
 const route = useRoute()
-const to = computed(() => overTo(route, `/p/${p.value.id}`, { from: props.src ?? 'plaza' }))
+const to = computed(() => meetup.value ? meetupPath(meetup.value) : overTo(route, `/p/${p.value.id}`, { from: props.src ?? 'plaza' }))
 </script>
 
 <template>
-  <router-link v-post-seen="[p.id, src ?? 'plaza']" :to="to" class="pc" data-testid="plaza-card" :data-id="p.id" :data-kind="p.author.kind">
-    <div v-if="cover" class="cv" :style="{ aspectRatio: String(cover.ratio) }">
+  <router-link v-post-seen="[p.id, src ?? 'plaza']" :to="to" class="pc" :class="{ marked: hot && !checking }" data-testid="plaza-card" :data-id="p.id" :data-kind="p.author.kind" :data-far="p.far ? '1' : undefined">
+    <div v-if="meetup && look" class="mtp" data-testid="card-meetup" :data-code="meetup.code">
+      <span class="mcv" :style="meetup.cover ? {} : { background: look.bg }"><img v-if="meetup.cover" :src="meetup.cover" alt="" loading="lazy" decoding="async" /><i v-else aria-hidden="true">{{ look.icon }}</i>
+        <em>{{ t('hz.nav') }}</em></span>
+      <span class="mtx"><small>{{ whenText(meetup) }}</small><b>{{ meetup.title }}</b><small v-if="progressText(meetup)" class="pg">{{ progressText(meetup) }}</small></span>
+    </div>
+    <div v-else-if="cover" class="cv" :style="{ aspectRatio: String(cover.ratio) }">
       <img :src="cover.url" alt="" loading="lazy" decoding="async" />
       <i v-if="p.media[0]?.t === 'video'" class="play" aria-hidden="true"><svg viewBox="0 0 24 24" width="18" height="18"><path d="M8 5.5v13l11-6.5z" fill="currentColor" /></svg></i>
       <span v-if="tagName" class="ordered" data-testid="card-ordered">{{ t('pz.ordered', { name: tagName }) }}</span>
+      <span v-else-if="shotOf" class="ordered" data-testid="card-shot">{{ t('hz.sh.badge', { title: shotOf.title }) }}</span>
     </div>
     <div v-else-if="news" class="nws" data-testid="card-news" :class="{ off: news.state !== 'ok' }">
       <img v-if="news.pic && news.state === 'ok'" :src="news.pic" alt="" loading="lazy" decoding="async" />
@@ -43,19 +64,22 @@ const to = computed(() => overTo(route, `/p/${p.value.id}`, { from: props.src ??
     <div v-else class="txt"><p>{{ p.body }}</p>
       <span v-if="tagName" class="ordered in" data-testid="card-ordered">{{ t('pz.ordered', { name: tagName }) }}</span></div>
     <i v-if="p.coupon" class="coupon" data-testid="card-coupon">{{ t('pz.coupon') }}</i>
-    <p v-if="(cover || news) && p.body" class="title">{{ p.body }}</p>
-    <div v-if="where" class="loc" :class="{ far }" data-testid="card-where">
+    <p v-if="(cover || news || meetup) && p.body" class="title">{{ p.body }}</p>
+    <span v-if="hot && !checking" class="hotb" :class="p.hot" data-testid="card-hot">
+      <svg v-if="p.hot === 'hot'" viewBox="0 0 24 24" width="11" height="11" aria-hidden="true"><path fill-rule="evenodd" clip-rule="evenodd" d="M12.963 2.286a.75.75 0 0 0-1.071-.136 9.742 9.742 0 0 0-3.539 6.177A7.547 7.547 0 0 1 6.648 6.61a.75.75 0 0 0-1.152-.082A9 9 0 1 0 15.68 4.534a7.46 7.46 0 0 1-2.717-2.248zM15.75 14.25a3.75 3.75 0 1 1-7.313-1.172c.628.465 1.35.81 2.133 1a5.99 5.99 0 0 1 1.925-3.545 3.75 3.75 0 0 1 3.255 3.717z" fill="currentColor" /></svg>{{ hot }}</span>
+    <div v-if="where" class="loc" :class="{ far, from: p.far }" data-testid="card-where">
       <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"><path d="M12 21.5s7-6.2 7-11.5a7 7 0 1 0-14 0c0 5.3 7 11.5 7 11.5z" /><circle cx="12" cy="10" r="2.6" /></svg>
       <span>{{ where }}</span></div>
     <div class="by">
-      <span class="av" :style="p.author.color && !avatarOf(p.author) ? { background: p.author.color } : {}">
+      <span class="av" :style="[p.author.color && !avatarOf(p.author) ? { background: p.author.color } : {}, lvRing(p.author.lv)]">
         <img v-if="avatarOf(p.author)" :src="avatarOf(p.author)" alt="" loading="lazy" /><template v-else>{{ initial }}</template></span>
       <span class="nm">{{ name }}</span>
       <MerchantBadge v-if="p.author.kind === 'brand'" />
+      <LevelBadge v-else :lv="p.author.lv" />
       <span class="grow"></span>
       <span class="lk" :class="{ on: p.liked }"><svg viewBox="0 0 24 24" width="13" height="13"><path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z" :fill="p.liked ? 'currentColor' : 'none'" stroke="currentColor" stroke-width="2" stroke-linejoin="round" /></svg>{{ p.likes }}</span>
     </div>
-    <span v-if="p.status !== 'published' && p.mine" class="wait" data-testid="card-checking">{{ t('ps.st.checking') }}</span>
+    <span v-if="checking" class="wait" data-testid="card-checking">{{ t('ps.st.checking') }}</span>
     <span class="hint" aria-hidden="true">{{ t('pz.open_hint') }}</span>
   </router-link>
 </template>
@@ -66,6 +90,15 @@ const to = computed(() => overTo(route, `/p/${p.value.id}`, { from: props.src ??
 .cv img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .play { position: absolute; top: 8px; inset-inline-start: 8px; width: 28px; height: 28px; border-radius: 50%; background: rgba(0, 0, 0, .45); color: #fff; display: grid; place-items: center; }
 .nws { background: #fbefdc; }
+.mtp { background: #fbefdc; }
+.mcv { position: relative; display: grid; place-items: center; aspect-ratio: 4 / 3; overflow: hidden; }
+.mcv img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.mcv i { font-style: normal; font-size: 48px; }
+.mcv em { position: absolute; top: 8px; inset-inline-start: 8px; font-style: normal; font-size: 11px; font-weight: 700; color: var(--red-deep); background: var(--gold); border-radius: 4px; padding: 0 6px; line-height: 18px; }
+.mtx { display: grid; gap: 2px; padding: 8px 10px; }
+.mtx small { font-size: 12px; color: var(--red); font-weight: 600; }
+.mtx small.pg { color: #8a6d4f; font-weight: 400; }
+.mtx b { font-size: 14px; line-height: 1.45; display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .nws img { display: block; width: 100%; aspect-ratio: 16 / 9; object-fit: cover; }
 .nws span { display: block; padding: 8px 10px; font-size: 14px; font-weight: 600; line-height: 1.45; display: -webkit-box; -webkit-line-clamp: 3; line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
 .nws i { font-style: normal; font-size: 11px; color: #fff; background: var(--red); border-radius: 3px; padding: 0 4px; margin-inline-end: 5px; vertical-align: 1px; font-weight: 600; }
@@ -81,6 +114,15 @@ const to = computed(() => overTo(route, `/p/${p.value.id}`, { from: props.src ??
 .loc svg { flex: none; color: #c9962b; }
 .loc.far { color: #5b6474; }
 .loc.far svg { color: #8b95a5; }
+.loc.from { color: #b3401f; }
+.loc.from svg { color: #d9603a; }
+/* "热门" and "平台推荐", in the corner where a video's mark is: that one goes under it */
+.hotb { position: absolute; top: 8px; inset-inline-start: 8px; display: inline-flex; align-items: center; gap: 3px; max-width: calc(100% - 56px); background: linear-gradient(90deg, #ee6a2f, #cf3a1f); color: #fff; font-size: 11px; font-weight: 700; line-height: 20px; padding: 0 7px 0 5px; border-radius: 999px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; box-shadow: 0 1px 4px rgba(120, 40, 10, .3); }
+.hotb svg { flex: none; }
+.hotb.pick { background: var(--gold); color: var(--red-deep); padding: 0 8px; }
+.pc.marked .play { top: 34px; }
+.pc.marked .txt { padding-top: 36px; }
+.pc.marked .nws { padding-top: 0; }
 .by { display: flex; align-items: center; gap: 5px; padding: 8px 10px 10px; font-size: 12px; color: var(--muted); min-width: 0; }
 .av { width: 20px; height: 20px; border-radius: 50%; background: #c98b4a; color: #fff; display: grid; place-items: center; font-size: 11px; overflow: hidden; flex: none; }
 .av img { width: 100%; height: 100%; object-fit: cover; }

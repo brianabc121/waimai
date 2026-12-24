@@ -512,6 +512,9 @@ type PlatformBinding struct {
 	BoundAt    *time.Time `json:"bound_at"`
 	// CodeUntil is when the newest code not used yet stops working.
 	CodeUntil *time.Time `json:"code_until"`
+	// StoreDelivery: the store takes this platform's orders that it delivers
+	// itself (docs/PLATFORM_ORDER_CHANGES_DESIGN.md §5.4, SetStoreDelivery).
+	StoreDelivery bool `json:"store_delivery"`
 }
 
 // PlatformBindings are the store's brands' shops on the platforms: those it
@@ -520,7 +523,7 @@ func (a *App) PlatformBindings(ctx context.Context, branchID int64) ([]PlatformB
 	rows, err := a.DB.Query(ctx, `SELECT bp.brand_id, br.name, bp.platform_id, d.name, bp.enabled, bp.shop_ref, bp.partner_id,
 		COALESCE(p.name, ''), COALESCE(p.accept_mode, ''), bp.bound_at,
 		(SELECT max(c.expires_at) FROM open_binding_codes c WHERE c.branch_id = bp.branch_id AND c.brand_id = bp.brand_id
-			AND c.platform_id = bp.platform_id AND c.used_at IS NULL AND c.expires_at > now())
+			AND c.platform_id = bp.platform_id AND c.used_at IS NULL AND c.expires_at > now()), bp.store_delivery
 		FROM branch_platforms bp JOIN brands br ON br.id = bp.brand_id JOIN delivery_platforms d ON d.id = bp.platform_id
 		LEFT JOIN open_partners p ON p.id = bp.partner_id
 		WHERE bp.branch_id = $1 AND (bp.enabled OR bp.partner_id IS NOT NULL)
@@ -533,7 +536,7 @@ func (a *App) PlatformBindings(ctx context.Context, branchID int64) ([]PlatformB
 	for rows.Next() {
 		var b PlatformBinding
 		if err := rows.Scan(&b.BrandID, &b.BrandName, &b.PlatformID, &b.PlatformName, &b.Enabled, &b.ShopRef, &b.PartnerID,
-			&b.PartnerName, &b.AcceptMode, &b.BoundAt, &b.CodeUntil); err != nil {
+			&b.PartnerName, &b.AcceptMode, &b.BoundAt, &b.CodeUntil, &b.StoreDelivery); err != nil {
 			return nil, err
 		}
 		out = append(out, b)
@@ -635,6 +638,41 @@ func (a *App) UnbindShop(ctx context.Context, u *User, branchID, brandID, platfo
 	})
 }
 
+// SetStoreDelivery is the owner saying the store takes, or no longer takes,
+// the orders of a brand's shop on a platform that the store delivers itself
+// (docs/PLATFORM_ORDER_CHANGES_DESIGN.md §5.4, Q2). Off: such an order is
+// refused when pushed (STORE_DELIVERY_OFF); those taken already are
+// delivered as they were. The partner is told the store's status changed
+// and reads it again (the trigger partner_shop_terms).
+func (a *App) SetStoreDelivery(ctx context.Context, u *User, branchID, brandID, platformID int64, on bool) error {
+	if u.RoleIn(branchID) != "owner" {
+		return Err(http.StatusForbidden, "OWNER_ONLY", "only the owner can do this")
+	}
+	brand, err := orderBrand(ctx, a.DB, branchID, brandID)
+	if err != nil {
+		return err
+	}
+	return a.inTx(ctx, func(tx pgx.Tx) error {
+		var was bool
+		err := tx.QueryRow(ctx, `SELECT store_delivery FROM branch_platforms WHERE brand_id=$1 AND platform_id=$2
+			AND (enabled OR partner_id IS NOT NULL) FOR UPDATE`, brand.ID, platformID).Scan(&was)
+		if isNoRows(err) {
+			return ErrNotFound
+		} else if err != nil {
+			return err
+		}
+		if was == on {
+			return nil
+		}
+		if _, err := tx.Exec(ctx, `UPDATE branch_platforms SET store_delivery=$3 WHERE brand_id=$1 AND platform_id=$2`,
+			brand.ID, platformID, on); err != nil {
+			return err
+		}
+		return audit(ctx, tx, branchID, 0, Actor{Type: "staff", ID: u.ID}, "platform_binding.store_delivery",
+			map[string]any{"brand_id": brand.ID, "platform_id": platformID, "on": on})
+	})
+}
+
 var shopRefRe = regexp.MustCompile(`^[\p{L}\p{N}][\p{L}\p{N}\-_#.:]{0,59}$`)
 
 // PartnerShop is a shop connected through a partner, as the partner sees it.
@@ -646,6 +684,10 @@ type PartnerShop struct {
 	Currency   string `json:"currency"`
 	Timezone   string `json:"timezone"`
 	AcceptMode string `json:"accept_mode"`
+	// StoreDelivery: the store takes the platform's orders that it delivers
+	// itself (docs/PLATFORM_ORDER_CHANGES_DESIGN.md §5.4): only then may an
+	// order be pushed with delivery.by store.
+	StoreDelivery bool `json:"store_delivery"`
 
 	branchID, brandID, platformID int64
 	enabled                       bool
@@ -772,7 +814,7 @@ func partnerActor(p *OpenPartner) Actor { return Actor{Type: "system", Via: "pla
 // PLATFORM_NEEDED, not the first one's (review a8647ba E-2).
 func partnerShopIn(ctx context.Context, q Querier, p *OpenPartner, platformID int64, shopRef string) (*PartnerShop, error) {
 	rows, err := q.Query(ctx, `SELECT bp.shop_ref, d.name, b.name, br.name, b.currency, b.timezone, bp.branch_id, bp.brand_id, bp.platform_id,
-			bp.enabled
+			bp.enabled, bp.store_delivery
 		FROM branch_platforms bp JOIN branches b ON b.id = bp.branch_id JOIN brands br ON br.id = bp.brand_id
 		JOIN delivery_platforms d ON d.id = bp.platform_id
 		WHERE bp.partner_id=$1 AND bp.shop_ref=$2 AND ($3 = 0 OR bp.platform_id = $3) AND bp.platform_id = ANY($4)
@@ -784,7 +826,7 @@ func partnerShopIn(ctx context.Context, q Querier, p *OpenPartner, platformID in
 	shops, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (PartnerShop, error) {
 		var s PartnerShop
 		err := r.Scan(&s.ShopRef, &s.Platform, &s.StoreName, &s.BrandName, &s.Currency, &s.Timezone, &s.branchID, &s.brandID,
-			&s.platformID, &s.enabled)
+			&s.platformID, &s.enabled, &s.StoreDelivery)
 		return s, err
 	})
 	if err != nil {
@@ -815,5 +857,6 @@ func (a *App) PartnerShopStatus(ctx context.Context, p *OpenPartner, ref ShopRef
 		return nil, err
 	}
 	return map[string]any{"shop_ref": shop.ShopRef, "platform": shop.Platform, "store_name": shop.StoreName,
-		"brand_name": shop.BrandName, "status": status, "currency": shop.Currency, "timezone": shop.Timezone}, nil
+		"brand_name": shop.BrandName, "status": status, "currency": shop.Currency, "timezone": shop.Timezone,
+		"store_delivery": shop.StoreDelivery}, nil
 }

@@ -5,6 +5,7 @@ import (
 	"log"
 	"net/http"
 	"slices"
+	"strconv"
 	"strings"
 	"unicode/utf8"
 )
@@ -93,8 +94,10 @@ func (a *App) sandboxStarter(ctx context.Context, branchID int64, modes []string
 
 // SandboxActions are what a delivery platform may have the store do on the
 // sandbox, for its callbacks (§10 “模拟”): accept, reject, finish (ready)
-// or cancel one of its pushed orders.
-var SandboxActions = []string{"accept", "reject", "ready", "cancel"}
+// or cancel one of its pushed orders; and, of an order the store delivers
+// itself (docs/PLATFORM_ORDER_CHANGES_DESIGN.md §11): give it to a rider,
+// have the rider leave with it, deliver it, or fail to.
+var SandboxActions = []string{"accept", "reject", "ready", "cancel", "rider-assign", "rider-pickup", "deliver", "deliver-fail"}
 
 // SandboxStoreAction plays the store for a partner on the sandbox: the order
 // changes as if the store's staff did it, and the partner's callbacks go out
@@ -127,9 +130,66 @@ func (a *App) SandboxStoreAction(ctx context.Context, p *OpenPartner, no PushRef
 		_, err = a.ReadyAll(ctx, id, 1, actor)
 	case "cancel":
 		_, err = a.StaffCancel(ctx, id, 0, reason, actor)
+	case "rider-assign":
+		var rider int64
+		if rider, err = a.sandboxRider(ctx, id); err == nil {
+			_, err = a.AssignRider(ctx, id, rider, actor)
+		}
+	case "rider-pickup":
+		// the rider leaves with the bag, its ticket's 3 digits typed
+		var task, rider int64
+		var no string
+		err = a.DB.QueryRow(ctx, `SELECT t.id, t.rider_id, o.order_no FROM delivery_tasks t JOIN orders o ON o.id = t.order_id
+			WHERE t.order_id=$1 AND t.status = 'assigned'`, id).Scan(&task, &rider, &no)
+		if isNoRows(err) {
+			err = Err(http.StatusConflict, "NO_RIDER", "no rider waits for this order: rider-assign first")
+		} else if err == nil {
+			_, err = a.RiderPickupChecked(ctx, task, rider, no[max(0, len(no)-3):])
+		}
+	case "deliver":
+		var task, rider int64
+		err = a.DB.QueryRow(ctx, `SELECT id, rider_id FROM delivery_tasks WHERE order_id=$1 AND status IN ('picked_up','arrived')`, id).
+			Scan(&task, &rider)
+		if isNoRows(err) {
+			err = Err(http.StatusConflict, "NO_RIDER", "no rider is on the way with this order: rider-assign, then rider-pickup")
+		} else if err == nil {
+			_, err = a.RiderDeliver(ctx, task, rider, 0)
+		}
+	case "deliver-fail":
+		// reason, when it is one of the riders' reasons, is the one given
+		in := FailInput{Code: "unreachable"}
+		if slices.Contains(FailCodes, reason) && reason != "other" {
+			in.Code = reason
+		}
+		_, err = a.StaffFail(ctx, id, in, actor)
 	}
 	if err != nil {
 		return nil, err
 	}
 	return a.pushResult(ctx, a.DB, p, id)
+}
+
+// sandboxRider is the rider the sandbox's store sends: one of the store's
+// own when it has any, or one made for it ("Sandbox Rider", nobody can sign
+// in as them). Only an order the store delivers itself has one.
+func (a *App) sandboxRider(ctx context.Context, orderID int64) (int64, error) {
+	var branchID int64
+	var pickup string
+	if err := a.DB.QueryRow(ctx, `SELECT branch_id, COALESCE(platform_pickup, '') FROM orders WHERE id=$1`, orderID).
+		Scan(&branchID, &pickup); err != nil {
+		return 0, err
+	}
+	if pickup != PickupStore {
+		return 0, Err(http.StatusConflict, "NOT_STORE_DELIVERY", "only an order pushed with delivery.by = store has a rider of the store")
+	}
+	var rider int64
+	err := a.DB.QueryRow(ctx, `SELECT p.user_id FROM staff_posts p JOIN users u ON u.id = p.user_id
+		WHERE p.branch_id=$1 AND p.kind='rider' AND u.active ORDER BY p.user_id LIMIT 1`, branchID).Scan(&rider)
+	if !isNoRows(err) {
+		return rider, err
+	}
+	// a password nobody is told
+	secret, _ := newToken()
+	return a.CreateStaff(ctx, branchID, NewUser{Username: "sandbox-rider-" + strconv.FormatInt(branchID, 10),
+		Password: secret, DisplayName: "Sandbox Rider", Role: "rider"})
 }

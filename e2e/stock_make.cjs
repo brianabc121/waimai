@@ -157,9 +157,11 @@ const rf = owner.locator(tid('receive-form'))
 await rf.waitFor()
 await rf.locator(tid('receive-supplier')).fill('E2E 干货')
 await rf.locator(tid('receive-item')).first().selectOption({ label: RAW })
-// the last price comes a moment after the pick and redraws the amount: typed
-// before it, the amount would read 60.0060
-await rf.locator(tid('receive-last')).first().waitFor()
+// the last price comes a moment after the pick, fills the price in and redraws
+// the amount: typed before it, the amount would read 60.0060. The price is
+// what to wait for: the hint under the line is there before the prices are
+// too, saying there is none
+await owner.waitForFunction(sel => !!document.querySelector(sel)?.value, `${tid('receive-form')} ${tid('receive-price')}`)
 await rf.locator(tid('receive-qty')).first().fill('500')
 await rf.locator(tid('receive-amount')).first().fill('60')
 expect(await rf.locator(tid('receive-amount')).first().inputValue(), '60', 'the amount as typed')

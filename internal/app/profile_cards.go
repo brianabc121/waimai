@@ -121,9 +121,9 @@ func (a *App) seePerson(ctx context.Context, v PostViewer, handle string) (*pers
 	if s.plain {
 		s.bio, s.cover = "", ""
 	}
-	s.status = `p.status = 'published'`
+	s.status = `p.status = 'published' AND ` + meetupOutSQL
 	if s.mine {
-		s.status = `p.status IN ('published', 'checking', 'pending', 'folded')`
+		s.status = `p.status IN ('published', 'checking', 'pending', 'folded') AND ` + meetupOutSQL
 	}
 	if s.vis == "month" && !s.mine && !v.Platform {
 		s.window = ` AND p.publish_at > now() - interval '30 days'`
@@ -168,10 +168,12 @@ type PersonCard struct {
 	Handle string `json:"handle"`
 	Name   string `json:"name"`
 	Avatar bool   `json:"avatar"`
-	City   string `json:"city,omitempty"`
-	Bio    string `json:"bio,omitempty"`
-	Cover  string `json:"cover,omitempty"`
-	Posts  int    `json:"posts"`
+	// Lv: their level, where others may see it (DJ37)
+	Lv    int    `json:"lv,omitempty"`
+	City  string `json:"city,omitempty"`
+	Bio   string `json:"bio,omitempty"`
+	Cover string `json:"cover,omitempty"`
+	Posts int    `json:"posts"`
 	// Thumbs are their last posts the reader sees
 	Thumbs []MomentThumb `json:"thumbs"`
 	Hidden bool          `json:"hidden"`
@@ -195,7 +197,7 @@ func (a *App) PersonCardOf(ctx context.Context, v PostViewer, handle string, gro
 	if err != nil {
 		return nil, err
 	}
-	out := &PersonCard{Handle: handle, Name: s.face.Name, Avatar: s.face.Avatar, Bio: s.bio, Cover: s.cover, Thumbs: []MomentThumb{},
+	out := &PersonCard{Handle: handle, Name: s.face.Name, Avatar: s.face.Avatar, Lv: s.face.Lv, Bio: s.bio, Cover: s.cover, Thumbs: []MomentThumb{},
 		Hidden: s.hidden, Blocked: s.blocked, Mine: s.mine}
 	if groupID > 0 && v.CustomerID != 0 {
 		var reader bool

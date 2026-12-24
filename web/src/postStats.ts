@@ -4,7 +4,8 @@
 // a device standing in for someone not signed in.
 import type { Directive } from 'vue'
 
-export type PostEventKind = 'view' | 'open' | 'enter'
+// share: passed on, for the post's heat (docs/PLAZA_HEAT_DESIGN.md §5.1)
+export type PostEventKind = 'view' | 'open' | 'enter' | 'share'
 // where it happened: the store's page, the plaza, a person's page, a post opened by itself
 export type PostSrc = '' | 'store' | 'plaza' | 'person' | 'detail' | 'group'
 interface Mark { id: number; k: PostEventKind; src: PostSrc }
@@ -26,6 +27,16 @@ export function deviceID(): string {
     if (!device) device = Math.random().toString(36).slice(2, 14).padEnd(12, '0')
   }
   return device
+}
+
+// The city whose plaza the reader looks at, and where the reader is when
+// the plaza knows: a post's numbers are kept city by city too
+// (docs/PLAZA_HEAT_DESIGN.md §8), and a post opened from that plaza says
+// when it is there from afar (§7.3).
+export const reading: { city: number; at: [number, number] | null; name: string } = { city: 0, at: null, name: '' }
+export function readingCity(id: number, at: [number, number] | null = null, name = '') {
+  if (id !== reading.city || name) reading.name = name
+  reading.city = id; reading.at = at
 }
 
 const queue: Mark[] = []
@@ -53,7 +64,7 @@ export function flush() {
   void fetch('/api/v1/posts/events', {
     method: 'POST', credentials: 'same-origin', keepalive: true,
     headers: { 'X-Requested-With': 'waimai-web', 'X-Session': 'staff', 'Content-Type': 'application/json' },
-    body: JSON.stringify({ device: deviceID(), events }),
+    body: JSON.stringify({ device: deviceID(), events, city: reading.city || undefined }),
   }).catch(() => { /* a lost mark is only a number */ })
   if (queue.length) timer = setTimeout(flush, 3000)
 }

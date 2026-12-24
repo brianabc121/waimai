@@ -195,10 +195,22 @@ func login(t *testing.T, user string) *client {
 }
 
 // verifiedCustomer goes through the OTP flow over HTTP.
+// newPhone is a customer's number no other call of this run got: a code may
+// be asked for a number once a minute (OTP_WAIT), and numbers made from the
+// clock alone met now and then (TestOpenMoneyWrites on CI, 2026-12-23). They
+// start where the clock says, so that a run after another on the same
+// database does not ask for the last run's numbers again.
+func newPhone() string {
+	phoneSeq++
+	return fmt.Sprintf("+6392%08d", (phoneStart+phoneSeq)%1e8)
+}
+
+var phoneStart, phoneSeq = time.Now().UnixNano() / 1e3 % 1e8, int64(0)
+
 func verifiedCustomer(t *testing.T) *client {
 	t.Helper()
 	c := newClient(t)
-	phone := fmt.Sprintf("+6392%08d", time.Now().UnixNano()%1e8)
+	phone := newPhone()
 	out := c.want(200, "", "POST", "/otp/request", map[string]string{"phone": phone})
 	c.want(200, "", "POST", "/otp/verify", map[string]string{"phone": phone, "code": out["dev_code"].(string)})
 	return c
@@ -562,8 +574,10 @@ func TestSSE(t *testing.T) {
 	if stats.Streams.Store < 2 {
 		t.Fatalf("two store streams are open, counted %d", stats.Streams.Store)
 	}
+	// (a stream is read: POST /posts/events, the marks of who saw a post, is
+	// an ordinary request and is counted, review 5b80f72 B31-6)
 	for _, r := range stats.Routes {
-		if strings.HasSuffix(r.Route, "/events") {
+		if r.Method == http.MethodGet && strings.HasSuffix(r.Route, "/events") {
 			t.Fatalf("an event stream was counted as a request: %+v", r)
 		}
 	}

@@ -245,7 +245,9 @@ export interface Review { id: number; display_name: string; rating: number; tast
   // a service order's people and their stars (0 = none given)
   staff?: ReviewStaff[]
   // the viewer wrote it (logged in as the order's customer): token is the order's link, which deletes it (docs/STORE_REVIEW_DESIGN.md §4.3)
-  mine?: boolean; token?: string }
+  mine?: boolean; token?: string
+  // the writer's level on the platform as others see it (docs/USER_LEVEL_DESIGN.md §9.4); none shows nothing
+  lv?: number }
 export interface ReviewStaff { id: number; name: string; photo: string; stars: number }
 export interface ReviewPage { summary: ReviewSummary; reviews: Review[]; more: boolean }
 export interface OrderReview { can_review: boolean; review: Review | null; service?: boolean; staff?: ReviewStaff[]; parcel?: boolean
@@ -428,7 +430,7 @@ export interface Order {
   shift_day?: string; shift_id?: number; shift_name?: string; shift_color?: string
   // the brand it was placed under (docs/MULTI_BRAND_DESIGN.md §6)
   brand_id?: number; brand_name?: string; brand_color?: string
-  customer_name: string; customer_phone: string; customer_phone_raw?: string; zone_name: string; zone_color?: string; address_line: string; address_unit: string
+  customer_name: string; customer_phone: string; customer_phone_raw?: string; contact_pin?: string; zone_name: string; zone_color?: string; address_line: string; address_unit: string
   // the leading part of address_line that names the place (a tower, a mall), and Google's id of it
   place_name?: string; place_id?: string
   // from the saved address: who to call (may differ from the account that ordered), other ways to reach them, a photo of the door
@@ -592,20 +594,39 @@ export interface OrderLogEntry {
 export interface PlatformFee { id: number; kind: 'commission' | 'other'; rate_bp: number; base_kind: string; base: number; amount: number; manual: boolean; reason: string }
 // receivable = what the platform owes the store (the total and the platform's own discount, less what it took back);
 // payout = receivable less commission and other charges
+export interface PlatformCredit { ref: string; amount: number; reason: string; at: string }
 export interface PlatformInfo {
   platform_id: number; name: string; names: Record<string, string>; prefix: string; color: string; logo_url: string
-  order_no: string; pickup: 'rider' | 'customer'; markup_bp: number; fees: PlatformFee[]
+  order_no: string; pickup: 'rider' | 'customer' | 'store'; markup_bp: number; fees: PlatformFee[]
   receivable: number; commission: number; other_fees: number; deducted: number; payout: number
+  // what the platform added to what it owes the store since (平台补款, already in receivable), and each one
+  credited: number; credits?: PlatformCredit[]
   // pushed by a platform through the open API (docs/OPEN_API_DESIGN.md §5.4, mockup 06)
   push?: PlatformPush
 }
 // What a platform said when it pushed the order, and what we make of it: the amount check
 // (KF3), the lines on 未对应商品, the platform's rider and why it called the order off.
+export interface PlatformChangedLine { name: string; qty: number; unit_price: number; from?: number; made?: boolean }
+export interface PlatformRevision {
+  revision: number; reason: string; added: PlatformChangedLine[]; removed: PlatformChangedLine[]; repriced: PlatformChangedLine[]
+  total_from: number; total_to: number; fee_from: number; fee_to: number; at: string
+}
 export interface PlatformPush {
   partner_id: number; partner_name: string; amount_check: 'ok' | 'mismatch'; platform_paid: number; our_total: number; difference: number
   unmatched_lines: number; commission_given: boolean; rider_status: string; rider_name: string; rider_at: string | null; cancel_reason: string
   // staff typed the order in before it was pushed: the push hangs on it
   typed_first: boolean
+  // of an order the store delivers itself: when the platform promised it, when who received it was hidden
+  deliver_by?: string | null; contact_masked_at?: string | null
+  // the platform's rider in full (docs/PLATFORM_ORDER_CHANGES_DESIGN.md §8): its own number of them, their number and
+  // plate, when they are due; the rider before; when the rider changed with the bag packed and when the desk saw it
+  rider_ref?: string; rider_phone?: string; rider_plate?: string; rider_eta?: string | null
+  rider_was?: { ref: string; name: string; plate: string } | null
+  rider_swapped_at?: string | null; rider_swap_seen_at?: string | null
+  rider_log?: { status: string; rider_ref?: string; rider_name?: string; eta?: string | null; swapped?: boolean; on_the_way?: boolean; at: string }[]
+  // the version the order stands at (1: as pushed), the one the desk has seen, and what each change of the platform's did
+  revision?: number; revision_seen?: number
+  revisions?: PlatformRevision[]
   unmatched: { order_item_ids: number[]; ref: string; name: string }[]
 }
 export interface PlatformQuote {
@@ -666,6 +687,8 @@ export interface StoreMember {
   place_name?: string; place_id?: string
   // who put the pin where it is (docs/MANUAL_ADDRESS_DESIGN.md 14.1)
   pin_source?: string
+  // looked up alone: the level on the platform of the account with this number (docs/USER_LEVEL_DESIGN.md §10); none shows nothing
+  lv?: number
   expires_at: string | null; created_at: string
   stats?: { week: number; month: number; quarter: number; orders: number; spent: number; last_at: string | null; favorites: string[]
     // the deliveries that failed through the customer's fault, 30 days (docs/DELIVERY_FAIL_DESIGN.md §4.6)

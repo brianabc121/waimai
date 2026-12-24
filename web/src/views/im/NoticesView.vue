@@ -51,7 +51,7 @@ async function readAll() {
     <div v-if="error" class="banner bad">{{ error }}</div>
     <div v-if="list && !list.length" class="card empty" data-testid="msg-empty">{{ t('mm.none') }}</div>
     <button v-for="m in list ?? []" :key="m.id" class="card msg" :class="{ unread: !m.read }" data-testid="msg" :data-kind="m.kind" @click="open(m)">
-      <div class="row between"><span class="tag" :class="m.kind === 'order' ? 'brand' : m.kind === 'wallet' ? 'ok' : 'info'">{{ t('mm.kind_' + m.kind) }}</span>
+      <div class="row between"><span class="tag" :class="m.kind === 'order' ? 'brand' : m.kind === 'wallet' ? 'ok' : 'info'">{{ t(m.key?.startsWith('level.') ? 'mm.kind_level' : 'mm.kind_' + m.kind) }}</span>
         <span class="small muted">{{ dateTime(m.created_at) }}</span></div>
       <b><i v-if="!m.read" class="dot"></i>{{ messageText(m).title }}</b>
       <p v-if="messageText(m).body" class="small muted" style="white-space:pre-wrap">{{ messageText(m).body }}</p>

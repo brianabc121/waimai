@@ -1165,6 +1165,8 @@ type GOrderPerson struct {
 	Me      bool         `json:"me,omitempty"`
 	Starter bool         `json:"starter,omitempty"`
 	Lines   []GOrderLine `json:"lines"`
+	// Lv: their level, to its group alone like their page (DJ37)
+	Lv int `json:"lv,omitempty"`
 	// Subtotal: their lines at the prices they were added at (not ordered yet)
 	Subtotal int64 `json:"subtotal"`
 	// once ordered (HD3–HD5): Goods, their lines in the order after the
@@ -1469,7 +1471,7 @@ func (a *App) gorderPage(ctx context.Context, st *gorderSeat, lang string) (*GOr
 		f := faces[p.id]
 		people[i] = GOrderPerson{Pos: p.pos, Name: names[p.id], Me: p.id == customerID, Starter: p.id == c.starter, Lines: []GOrderLine{}}
 		if ofGroup {
-			people[i].Handle, people[i].Avatar = f.Handle, f.Avatar
+			people[i].Handle, people[i].Avatar, people[i].Lv = f.Handle, f.Avatar, f.Lv
 		}
 	}
 	if c.status != "ordered" {
@@ -1738,7 +1740,7 @@ func (a *App) gorderQuoted(ctx context.Context, quote *Quote) (*QuoteGroup, erro
 		f := faces[id]
 		p := GOrderPerson{Pos: i, Name: names[id], Starter: id == c.starter, Me: id == c.starter, Lines: []GOrderLine{}, Due: owes[i]}
 		if c.groupID != 0 {
-			p.Handle, p.Avatar = f.Handle, f.Avatar
+			p.Handle, p.Avatar, p.Lv = f.Handle, f.Avatar, f.Lv
 		}
 		if c.treat {
 			spent := due[i]

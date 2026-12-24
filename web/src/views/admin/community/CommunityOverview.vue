@@ -69,6 +69,12 @@ const sum = computed(() => cities.value.reduce((s, x) => ({ views: s.views + x.v
           <span v-if="data.queue.oldest" class="muted">{{ t('cy.ov.q_oldest', { at: fmtDateTime(data.queue.oldest) }) }}</span>
           <router-link to="/admin/community" class="go">{{ t('cy.ov.q_go') }} ›</router-link>
         </p>
+        <!-- hot posts read past their city now, and those that wait for the platform (docs/PLAZA_HEAT_DESIGN.md §9.4) -->
+        <p v-if="data.heat?.on" class="qnow" data-testid="cyo-heat" :data-far="data.heat.far" :data-waiting="data.heat.waiting">
+          <span>{{ t('cy.ov.heat_far', { n: data.heat.far }) }}</span>
+          <span :class="{ p1: data.heat.waiting > 0 }">{{ t('cy.ov.heat_wait', { n: data.heat.waiting }) }}</span>
+          <router-link to="/admin/community/heat" class="go">{{ t('cy.ov.heat_go') }} ›</router-link>
+        </p>
         <div class="bars" role="img" :aria-label="t('cy.ov.days')">
           <div v-for="d in data.days" :key="d.day" class="bar" :title="t('cy.ov.day_tip', { day: d.day, o: d.opened, c: d.closed })">
             <span class="o" :style="{ height: (d.opened * 100 / top) + '%' }"></span><span class="c" :style="{ height: (d.closed * 100 / top) + '%' }"></span>

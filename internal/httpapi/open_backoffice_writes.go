@@ -402,6 +402,8 @@ var keyWrites = map[string]bool{
 	"POST /api/v1/merchant/orders/:id/details":                     true,
 	"POST /api/v1/merchant/orders/:id/details/quote":               true,
 	"POST /api/v1/merchant/orders/:id/handoff":                     true,
+	"POST /api/v1/merchant/orders/:id/platform-change/seen":        true,
+	"POST /api/v1/merchant/orders/:id/platform-rider/seen":         true,
 	"POST /api/v1/merchant/orders/:id/printed":                     true,
 	"POST /api/v1/merchant/orders/:id/redeliver":                   true,
 	"POST /api/v1/merchant/orders/:id/reject":                      true,
