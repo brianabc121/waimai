@@ -41,7 +41,7 @@ const runs = ref<GroupRun[] | null>(null)
 const openRuns = computed(() => (runs.value ?? []).filter(r => r.status === 'open' && r.brand_id === props.brand && Date.parse(r.closes_at) > Date.now()))
 // what its card shows: the pictures and what is left come with the sent card
 const asCard = (r: GroupRun): PerkRun => ({ id: r.id, code: r.code, mode: r.mode, place_name: r.place_name, serve_at: r.serve_at, closes_at: r.closes_at, fee: r.fee,
-  min_order: r.min_order, currency: r.currency, timezone: r.timezone, orders: r.orders, max_orders: r.max_orders ?? undefined,
+  min_order: r.min_order, currency: r.currency, timezone: r.timezone, orders: r.orders, counted: r.counted, max_orders: r.max_orders ?? undefined,
   need_orders: r.need_orders ?? undefined, pay: r.pay, status: r.status, note: r.note, pic: r.logo, goods: r.items.map(i => i.name) })
 function pickRun(r: GroupRun) { f.value.run = asCard(r) }
 async function loadRuns() {

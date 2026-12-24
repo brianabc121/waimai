@@ -283,7 +283,7 @@ async function copyLink() {
               <label>{{ t('gp.plan.need') }} <input v-model="pl.need" type="number" min="2" max="200" class="gpc-num" :placeholder="t('gp.plan.need_none')" data-testid="gp-need" /></label>
               <label>{{ t('gp.plan.max') }} <input v-model="pl.max" type="number" min="1" max="999" class="gpc-num" :placeholder="t('gp.plan.max_none')" data-testid="gp-max" /></label>
               <label class="gpc-wide">{{ t('gp.plan.note') }} <input v-model="pl.note" maxlength="100" :placeholder="t('gr.f.note_ph')" data-testid="gp-note" /></label>
-              <label class="check"><input v-model="pl.first" type="checkbox" :disabled="!codes.length" data-testid="gp-first" /> {{ t('gp.plan.pay_first') }}</label>
+              <label class="check"><input v-model="pl.first" type="checkbox" :disabled="!codes.length && !pl.first" data-testid="gp-first" /> {{ t('gp.plan.pay_first') }}</label>
               <label class="check"><input v-model="pl.onPage" type="checkbox" data-testid="gp-on-page" /> {{ t('gp.plan.on_page') }}</label>
               <small class="muted gpc-wide">{{ t('gp.plan.rest_v', { fee: money(toMinor(pl.fee), cur), min: money(toMinor(pl.min), cur),
                 need: pl.need === '' ? t('gp.plan.need_none') : t('gp.plan.need_n', { n: pl.need }), max: pl.max === '' ? t('gp.plan.max_none') : t('gp.plan.max_n', { n: pl.max }),

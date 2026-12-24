@@ -15,6 +15,25 @@ ALTER TABLE group_carts
     ADD CONSTRAINT group_carts_msg_id_fkey FOREIGN KEY (msg_id) REFERENCES chat_group_messages(id) ON DELETE SET NULL,
     ADD CONSTRAINT group_carts_in_group CHECK (msg_id IS NULL OR group_id IS NOT NULL);
 
+-- M3-5 (docs/PLATFORM_FEE_DESIGN.md §4.4, FW2; brian 2026-12-25): when a
+-- merchant's rate for a while runs out, its own from before counts again,
+-- and only without one the country's or the platform's. A row without a rate
+-- (the wider one counts again) still ends the ones before it.
+-- +goose StatementBegin
+CREATE OR REPLACE FUNCTION fee_rate_at(p_merchant BIGINT, p_country TEXT, p_kind TEXT, p_source TEXT, p_at TIMESTAMPTZ)
+    RETURNS SETOF fee_rates LANGUAGE sql STABLE AS $$
+    SELECT r.* FROM (VALUES (1, 'merchant'), (2, 'country'), (3, 'default')) s(n, scope)
+    CROSS JOIN LATERAL (SELECT f.* FROM fee_rates f
+        WHERE f.scope = s.scope AND f.kind = p_kind AND f.source = p_source AND f.cancelled_at IS NULL AND f.starts_at <= p_at
+            AND (f.ends_at IS NULL OR f.ends_at > p_at)
+            AND CASE s.scope WHEN 'merchant' THEN f.merchant_id = p_merchant WHEN 'country' THEN f.country = upper(p_country)
+                ELSE true END
+        ORDER BY f.starts_at DESC, f.id DESC LIMIT 1) r
+    WHERE r.rate_bp IS NOT NULL
+    ORDER BY s.n LIMIT 1
+$$;
+-- +goose StatementEnd
+
 -- +goose Down
 UPDATE orders SET group_cart_id = NULL WHERE group_cart_id IN (SELECT id FROM group_carts WHERE group_id IS NOT NULL AND msg_id IS NULL);
 DELETE FROM group_carts WHERE group_id IS NOT NULL AND msg_id IS NULL;
@@ -24,3 +43,16 @@ ALTER TABLE group_carts
     ADD CONSTRAINT group_carts_in_group CHECK ((group_id IS NULL) = (msg_id IS NULL));
 UPDATE customers SET last_login_at = created_at WHERE last_login_at IS NULL;
 ALTER TABLE customers ALTER COLUMN last_login_at SET DEFAULT now(), ALTER COLUMN last_login_at SET NOT NULL;
+-- +goose StatementBegin
+CREATE OR REPLACE FUNCTION fee_rate_at(p_merchant BIGINT, p_country TEXT, p_kind TEXT, p_source TEXT, p_at TIMESTAMPTZ)
+    RETURNS SETOF fee_rates LANGUAGE sql STABLE AS $$
+    SELECT r.* FROM (VALUES (1, 'merchant'), (2, 'country'), (3, 'default')) s(n, scope)
+    CROSS JOIN LATERAL (SELECT f.* FROM fee_rates f
+        WHERE f.scope = s.scope AND f.kind = p_kind AND f.source = p_source AND f.cancelled_at IS NULL AND f.starts_at <= p_at
+            AND CASE s.scope WHEN 'merchant' THEN f.merchant_id = p_merchant WHEN 'country' THEN f.country = upper(p_country)
+                ELSE true END
+        ORDER BY f.starts_at DESC, f.id DESC LIMIT 1) r
+    WHERE r.rate_bp IS NOT NULL AND (r.ends_at IS NULL OR r.ends_at > p_at)
+    ORDER BY s.n LIMIT 1
+$$;
+-- +goose StatementEnd

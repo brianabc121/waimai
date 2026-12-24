@@ -96,7 +96,7 @@ export interface PollOptionView { text: string; item_id?: number; pic?: string; 
 // PerkRun is a 商家拼单 as its card in a group shows it (docs/MERCHANT_GROUP_ORDER_DESIGN.md SJ13)
 export interface PerkRun {
   id: number; code: string; mode: 'drop' | 'pickup' | 'own'; place_name?: string; serve_at: string; closes_at: string; fee: number; min_order: number
-  currency: string; timezone: string; orders: number; max_orders?: number; need_orders?: number; pay: 'any' | 'first'
+  currency: string; timezone: string; orders: number; counted: number; max_orders?: number; need_orders?: number; pay: 'any' | 'first'
   status: 'open' | 'closed' | 'failed' | 'cancelled' | 'done'; note?: string; pic?: string; goods?: string[]; my_run_no?: number
 }
 // PerkView is a perk as whoever opens it sees it now. state: ok, early (a rush not started), gone (all claimed), ended
