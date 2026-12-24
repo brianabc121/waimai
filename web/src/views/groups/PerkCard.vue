@@ -2,13 +2,15 @@
 // A perk in a customer group (docs/CUSTOMER_GROUP_DESIGN.md §8.3, §10,
 // mockup 04): a group coupon to claim; a rush, counted down before it starts
 // ("提醒我"), then "立即抢" with what is left, then "已抢光"; a poll whose
-// results a member sees once they voted, and the store always; a pre-order
-// relay (§10.5): its goods with how many to take, what is left, and the list
-// of who joined. The store and the platform see how it went instead of the buttons.
+// results a member sees once they voted, and the store always; a 商家拼单
+// (docs/MERCHANT_GROUP_ORDER_DESIGN.md SJ13): where and when, its deadline
+// counted down, the fee each, how many ordered and "我也要", which opens its
+// page. The store and the platform see how it went instead of the buttons.
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { couponStub, couponTitle } from '../../coupons'
-import { money, t } from '../../i18n'
+import { money, t, whenText as whenAt } from '../../i18n'
 import type { PerkView } from '../../groups'
+import { runLeft, runTitle } from '../../runs'
 
 const props = defineProps<{
   p: PerkView
@@ -16,7 +18,7 @@ const props = defineProps<{
   busy?: boolean
 }>()
 const emit = defineEmits<{ claim: []; use: []; remind: [on: boolean]; vote: [choices: number[]]; due: []; end: []; result: []
-  relay: [goods: { item_id: number; qty: number }[]] }>()
+  run: [] }>()
 
 const customer = computed(() => props.viewer === 'customer')
 const cur = computed(() => props.p.currency ?? '')
@@ -31,7 +33,7 @@ function tick() {
   now.value = Date.now()
   if (props.p.state === 'early' && props.p.starts_at && Date.parse(props.p.starts_at) <= now.value) emit('due')
 }
-watch(() => props.p.state === 'early' || (props.p.kind === 'poll' && props.p.state === 'ok'), on => {
+watch(() => props.p.state === 'early' || ((props.p.kind === 'poll' || props.p.kind === 'run') && props.p.state === 'ok'), on => {
   clearInterval(timer)
   if (on) timer = window.setInterval(tick, 1000)
 }, { immediate: true })
@@ -62,20 +64,18 @@ function change() { changing.value = true; picks.value = [...(props.p.voted ?? [
 watch(() => props.p.voted, () => { changing.value = false; picks.value = [] })
 const mine = (i: number) => (props.p.voted ?? []).includes(i)
 
-// ---- a relay ----
-const qty = ref<Record<number, number>>({})
-const want = computed(() => Object.values(qty.value).reduce((n, q) => n + q, 0))
-const room = computed(() => props.p.cap ? Math.max((props.p.left ?? 0) - want.value, 0) : 99)
-function step(id: number, by: number) {
-  const n = (qty.value[id] ?? 0) + by
-  if (n < 0 || (by > 0 && room.value <= 0) || n > 99) return
-  qty.value = { ...qty.value, [id]: n }
-}
-function joinRelay() {
-  if (!want.value || props.busy) return
-  emit('relay', Object.entries(qty.value).map(([id, q]) => ({ item_id: Number(id), qty: q })).filter(g => g.qty > 0))
-}
-const relayOn = computed(() => props.p.kind === 'relay' && props.p.state === 'ok')
+// ---- a 商家拼单 ----
+const run = computed(() => props.p.run)
+const runOn = computed(() => props.p.kind === 'run' && props.p.state === 'ok' && !!run.value && Date.parse(run.value.closes_at) > now.value)
+const runHead = computed(() => run.value ? runTitle(run.value, run.value.timezone) : '')
+// how it ended, in a few words: closed with its orders, not enough, called off
+const runEnded = computed(() => {
+  const r = run.value
+  if (!r) return t('grp.pk.ended_short')
+  if (r.status === 'closed') return t('rn.st_closed', { n: r.orders })
+  if (r.status === 'open') return props.p.state === 'gone' ? t('rn.full') : t('rn.closed_short')
+  return t('rn.st_' + r.status)
+})
 </script>
 
 <template>
@@ -105,42 +105,31 @@ const relayOn = computed(() => props.p.kind === 'relay' && props.p.state === 'ok
     </div>
   </div>
 
-  <!-- a pre-order relay -->
-  <div v-else-if="p.kind === 'relay'" class="pk pk-relay" :class="p.state" data-testid="perk" data-kind="relay" :data-state="p.state">
-    <div class="pk-head"><span>📋 {{ t('grp.rl.tag') }}</span><i>{{ t('grp.pk.only') }}</i></div>
-    <div class="pk-rl-body">
-      <b class="pk-title">{{ p.question }}</b>
-      <span class="pk-rl-when">{{ t(p.service === 'pickup' ? 'grp.rl.serve_pickup' : 'grp.rl.serve_delivery', { t: when(p.serve_at) }) }}</span>
-      <small>{{ p.state === 'ended' ? t('grp.pk.poll_ended') : t('grp.pk.until', { t: when(p.ends_at) }) }}</small>
-      <div class="pk-goods">
-        <div v-for="o in p.options ?? []" :key="o.item_id" class="pk-good" data-testid="relay-good">
-          <img v-if="o.pic" :src="o.pic" alt="" loading="lazy" />
-          <span class="tx">{{ o.text }}<small v-if="o.price != null">{{ money(o.price, o.currency ?? cur) }}</small></span>
-          <span v-if="customer && relayOn" class="pk-step">
-            <button type="button" :disabled="!(qty[o.item_id!] ?? 0)" :aria-label="t('grp.rl.less')" @click="step(o.item_id!, -1)">−</button>
-            <b data-testid="relay-qty">{{ qty[o.item_id!] ?? 0 }}</b>
-            <button type="button" :disabled="room <= 0" :aria-label="t('grp.rl.more_one')" data-testid="relay-plus" @click="step(o.item_id!, 1)">＋</button>
-          </span>
-        </div>
-      </div>
-      <span class="pk-rl-count" data-testid="relay-count">{{ t('grp.rl.taken', { n: p.taken ?? 0 }) }}<template v-if="p.cap"> · {{ p.state === 'gone' ? t('grp.rl.full') : t('grp.rl.left', { n: p.left ?? 0 }) }}</template></span>
-      <span v-if="p.cap" class="pk-bar"><i :style="{ width: Math.round(100 * (p.taken ?? 0) / p.cap) + '%' }"></i></span>
-      <ol v-if="p.lines?.length" class="pk-rl-list" data-testid="relay-lines">
-        <li v-for="(l, i) in p.lines" :key="i" :class="{ gone: l.gone, mine: l.mine }" data-testid="relay-line">{{ l.who }} · {{ l.goods }}</li>
-      </ol>
-      <small v-if="p.more" class="pk-hint pk-rl-more">{{ t('grp.rl.more', { n: p.more }) }}</small>
+  <!-- a 商家拼单 -->
+  <div v-else-if="p.kind === 'run' && run" class="pk pk-run" :class="p.state" data-testid="perk" data-kind="run" :data-state="p.state" :data-code="run.code">
+    <div class="pk-head"><span>🛵 {{ t('rn.tag') }}</span></div>
+    <img v-if="run.pic" class="pk-run-pic" :src="run.pic" alt="" loading="lazy" />
+    <div class="pk-run-body">
+      <b class="pk-title" data-testid="perk-run-title">{{ runHead }}</b>
+      <span v-if="runOn" class="pk-run-cd" data-testid="perk-run-left">{{ t('rn.closes', { time: whenAt(run.closes_at, run.timezone) }) }} · {{ t('rn.left', { s: runLeft(run.closes_at, now) }) }}</span>
+      <small v-if="run.mode === 'drop'" data-testid="perk-run-fee">{{ t('rn.fee', { s: money(run.fee, run.currency) }) }}</small>
+      <small v-if="run.goods?.length" class="pk-run-goods">{{ t('rn.items') }}：{{ run.goods.join('、') }}</small>
+      <small v-if="run.pay === 'first'" class="pk-run-pay">{{ t('rn.pay_first_short') }}</small>
+      <span class="pk-run-count" data-testid="perk-run-count">{{ t('rn.orders', { n: run.orders }) }}<template v-if="runOn && run.max_orders"> · {{ t('rn.room', { n: Math.max(run.max_orders - run.orders, 0) }) }}</template><template v-if="runOn && run.need_orders && run.orders < run.need_orders"> · {{ t('rn.need_n', { n: run.need_orders - run.orders }) }}</template></span>
+      <span v-if="runOn && run.max_orders" class="pk-bar"><i :style="{ width: Math.min(100, Math.round(100 * run.orders / run.max_orders)) + '%' }"></i></span>
       <div v-if="customer" class="pk-acts">
-        <span v-if="p.joined && !relayOn" class="pk-off">✓ {{ t('grp.rl.joined') }}</span>
-        <button v-else-if="relayOn" type="button" class="btn small primary" :disabled="!want || busy" data-testid="relay-join" @click="joinRelay">
-          {{ want ? t('grp.rl.join_n', { n: want }) : t('grp.rl.join') }}</button>
-        <span v-else class="pk-off">{{ p.state === 'gone' ? t('grp.rl.full') : t('grp.pk.ended_short') }}</span>
+        <span v-if="!runOn" class="pk-off" data-testid="perk-run-ended">{{ runEnded }}</span>
+        <button v-if="run.my_run_no" type="button" class="btn small" data-testid="perk-run-mine" @click="emit('run')">{{ t('rn.mine', { no: String(run.my_run_no).padStart(2, '0') }) }}</button>
+        <button v-else-if="runOn" type="button" class="btn small primary" :disabled="busy" data-testid="perk-run-go" @click="emit('run')">{{ t('rn.go') }}</button>
       </div>
-      <div v-else-if="viewer === 'store' && p.state !== 'ended'" class="pk-acts">
-        <button type="button" class="btn small" data-testid="perk-end" @click="emit('end')">{{ t('grp.pk.end_poll') }}</button>
+      <div v-else class="pk-acts">
+        <span v-if="!runOn" class="pk-off" data-testid="perk-run-ended">{{ runEnded }}</span>
+        <button v-if="viewer === 'store'" type="button" class="btn small" data-testid="perk-run-page" @click="emit('run')">{{ t('rn.banner_back') }}</button>
       </div>
-      <small v-if="customer && relayOn" class="pk-hint pk-rl-note">{{ p.joined ? t('grp.rl.joined_again') : t('grp.rl.note') }}</small>
     </div>
   </div>
+
+  <div v-else-if="p.kind === 'run'" class="pk pk-run ended" data-testid="perk" data-kind="run" data-state="ended"><span class="pk-hint pk-run-gone">{{ t('grp.pk.gone_msg') }}</span></div>
 
   <!-- a group coupon or a rush -->
   <div v-else class="pk pk-cp" :class="[p.kind, p.state, { claimed: p.claimed }]" data-testid="perk" :data-kind="p.kind" :data-state="p.state" :data-claimed="p.claimed || null">
@@ -204,24 +193,18 @@ const relayOn = computed(() => props.p.kind === 'relay' && props.p.state === 'ok
 .pk-cp.gone .pk-head, .pk-cp.ended .pk-head { background: #9b857a; }
 .pk-cp.gone .pk-amt, .pk-cp.ended .pk-amt { color: #9b857a; }
 .pk-cp.claimed .pk-head { background: linear-gradient(90deg, #a02c20, #c0392b); }
-/* a relay */
-.pk-rl-body { display: flex; flex-direction: column; gap: 4px; padding: 9px 12px; }
-.pk-rl-when { color: #a02c20; font-weight: 600; }
-.pk-goods { display: flex; flex-direction: column; gap: 5px; margin: 4px 0; }
-.pk-good { display: flex; align-items: center; gap: 8px; }
-.pk-good img { width: 36px; height: 36px; border-radius: 6px; object-fit: cover; flex: none; }
-.pk-good .tx { flex: 1; min-width: 0; display: flex; flex-direction: column; overflow-wrap: anywhere; }
-.pk-good .tx small { color: #a02c20; }
-.pk-step { display: flex; align-items: center; gap: 6px; flex: none; }
-.pk-step button { width: 26px; height: 26px; border-radius: 50%; border: 1px solid #a02c20; background: #fff; color: #a02c20; font: inherit; line-height: 1; cursor: pointer; padding: 0; }
-.pk-step button:disabled { opacity: .35; cursor: default; }
-.pk-step b { min-width: 16px; text-align: center; font-variant-numeric: tabular-nums; }
-.pk-rl-count { color: #6b5a4c; }
-.pk-rl-list { margin: 2px 0 0; padding-inline-start: 22px; color: #4b3a2e; display: grid; gap: 2px; }
-.pk-rl-list li.gone { text-decoration: line-through; color: #a08672; }
-.pk-rl-list li.mine { color: #a02c20; }
-.pk-rl-more, .pk-rl-note { padding: 0; }
-.pk-relay.gone .pk-head, .pk-relay.ended .pk-head { background: #9b857a; }
+/* a 商家拼单 */
+.pk-run-pic { display: block; width: 100%; aspect-ratio: 16 / 7; object-fit: cover; background: #f6efe4; }
+.pk-run-body { display: flex; flex-direction: column; gap: 3px; padding: 9px 12px; }
+.pk-run-body .pk-title { overflow-wrap: anywhere; }
+.pk-run-cd { color: #a02c20; font-weight: 600; }
+.pk-run-goods { color: #6b5a4c; overflow-wrap: anywhere; }
+.pk-run-pay { color: #8a5a00; }
+.pk-run-count { color: #4b3a2e; }
+.pk-run .pk-acts { flex-wrap: wrap; align-items: center; }
+.pk-run.gone .pk-head, .pk-run.ended .pk-head { background: #9b857a; }
+.pk-run.ended .pk-run-pic { filter: grayscale(.6); opacity: .8; }
+.pk-run-gone { padding: 10px 12px; }
 /* a poll */
 .pk-poll { padding: 10px 12px; display: flex; flex-direction: column; gap: 7px; }
 .pk-q { display: flex; gap: 6px; align-items: baseline; }

@@ -6,11 +6,11 @@
 //    group is gone on opening another (F10b-12: group A's QR under group
 //    B's code); a member search answered late for "li" does not cover the
 //    one for "lin" (F10b-14: the last answer to come won);
-//  - 发福利: a relay's times written in a browser in Tokyo are the store's
-//    (Manila) clock (F10b-13: the browser's clock, an hour early); a check
-//    passed is gone once the coupon is changed (F10b-15: "✓" stayed for
-//    another coupon); a group refused for its polls says the platform's
-//    number (F10b-17: always "3");
+//  - 发福利: a check passed is gone once the coupon is changed (F10b-15:
+//    "✓" stayed for another coupon); a group refused for its polls says the platform's
+//    number (F10b-17: always "3"). (The relays of F10b-13 became the
+//    商家拼单 cards: group-run-perk.cjs reads their times on the store's
+//    clock in a browser on UTC.)
 //  - 骑手会话: a slow answer for "ab" does not cover the list for "abc"
 //    (F10a-19);
 //  - 发送记录: one sending's customers are not shown under another opened
@@ -159,26 +159,6 @@ await part('a member search answered late does not cover the newer one', async (
 })
 
 // ---- 发福利 ----
-await part('a relay\'s times are the store\'s clock', async () => {
-  const tokyo = await open({ width: 1440, height: 900 }, { timezoneId: 'Asia/Tokyo' })
-  try {
-    await login(tokyo, OWNER)
-    await tokyo.goto(BASE + `/merchant/groups/perks?tab=relay&g=${ga}`)
-    await tokyo.waitForSelector(tid('pkf-serve'))
-    await tokyo.waitForSelector(`${tid('gpk-group')}[data-id="${ga}"] input:checked`)
-    await tokyo.fill(tid('pkf-title'), '周六团购')
-    await tokyo.fill(tid('pkf-ends'), '2027-01-09T10:00')
-    await tokyo.fill(tid('pkf-serve'), '2027-01-09T12:00')
-    const sent = tokyo.waitForRequest(r => r.url().endsWith(`${base}/group-perks`) && r.method() === 'POST')
-    await tokyo.click(tid('gpk-check-btn'))
-    const body = JSON.parse((await sent).postData())
-    // 12:00 in Manila (UTC+8) is 04:00 UTC; Tokyo's 12:00 would be 03:00
-    expect(body.relay.serve_at, '2027-01-09T04:00:00.000Z', 'served at')
-    expect(body.relay.ends_at, '2027-01-09T02:00:00.000Z', 'ends at')
-    step('written in Tokyo: 12:00 and 10:00 sent as Manila\'s (04:00 and 02:00 UTC)')
-  } finally { await tokyo.context().close() }
-})
-
 await part('a check passed is gone once the coupon changes', async () => {
   await owner.goto(BASE + `/merchant/groups/perks?tab=coupon&g=${ga}`)
   await owner.waitForSelector(`${tid('gpk-group')}[data-id="${ga}"] input:checked`)

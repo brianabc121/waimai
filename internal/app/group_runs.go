@@ -699,9 +699,12 @@ func (a *App) CancelGroupRun(ctx context.Context, branchID, id int64, u *User, r
 		if gone {
 			return Err(http.StatusConflict, "RUN_GONE", "some of its orders left the store")
 		}
-		_, err = tx.Exec(ctx, `UPDATE group_runs SET status='cancelled', end_reason=$2, ended_at=now(), updated_at=now() WHERE id=$1`,
-			id, reason)
-		return err
+		if _, err = tx.Exec(ctx, `UPDATE group_runs SET status='cancelled', end_reason=$2, ended_at=now(), updated_at=now() WHERE id=$1`,
+			id, reason); err != nil {
+			return err
+		}
+		r.status = "cancelled"
+		return notifyRun(ctx, tx, r)
 	})
 	if err != nil {
 		return nil, err
@@ -873,5 +876,9 @@ func (a *App) GroupRunOrders(ctx context.Context, branchID, id int64, u *User) (
 
 // notifyRun tells the store's pages that a run changed.
 func notifyRun(ctx context.Context, tx pgx.Tx, r *runRow) error {
-	return notify(ctx, tx, Event{BranchID: r.branchID})
+	if err := notify(ctx, tx, Event{BranchID: r.branchID}); err != nil {
+		return err
+	}
+	// its cards in the fan groups read it again (SJ13)
+	return notifyRunGroups(ctx, tx, r)
 }

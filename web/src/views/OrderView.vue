@@ -376,7 +376,6 @@ async function copyNo() {
                 <p v-else-if="remaking" class="od-sched" data-testid="swap-remake">{{ t('jj.c.kind.' + (remaking.kind || 'other')) }} · {{ t('jj.c.remaking') }}</p>
                 <p v-if="failWaited" class="od-sched" data-testid="fail-waited">{{ t('sb.c.waited', { n: failWaited }) }}</p>
                 <p v-if="order.scheduled_for" class="od-sched" data-testid="scheduled">{{ t(order.service_type === 'delivery' ? 'deliver_at' : 'pickup_at') }} {{ whenText(order.scheduled_for, order.timezone) }}</p>
-                <p v-if="order.relay_id" class="od-sched" data-testid="relay">{{ t('od.relay_from', { title: order.relay_title ?? '' }) }}</p>
                 <!-- a group order of a group customers made: the way back to who owes what (docs/USER_GROUP_DESIGN.md §11.2) -->
                 <router-link v-if="order.group_cart_id" class="od-sched" :to="`/group-orders/${order.group_cart_id}`" data-testid="od-gorder">🛒 {{ t('ug.go.title') }} · {{ t('ug.go.back_to') }} ›</router-link>
               </div>

@@ -177,9 +177,9 @@ func (a *App) cleanSchedule(ctx context.Context, q Querier, branchID int64, u *U
 		if w.Perk == nil {
 			return false, nil, nil, ErrValidation("set the perk")
 		}
-		// a relay names its own day and time; it is sent by hand (§10.5)
-		if w.Perk.Kind == "relay" {
-			return false, nil, nil, Err(http.StatusUnprocessableEntity, "SCHEDULE_RELAY", "a relay cannot be scheduled")
+		// a 商家拼单 has its own deadline; it is sent by hand (docs/MERCHANT_GROUP_ORDER_DESIGN.md SJ10)
+		if w.Perk.Kind == "run" {
+			return false, nil, nil, Err(http.StatusUnprocessableEntity, "SCHEDULE_RUN", "a group order cannot be scheduled")
 		}
 		w.Perk.BrandID, w.Perk.GroupIDs = br.ID, in.GroupIDs
 		if err := a.cleanPerk(ctx, q, branchID, w.Perk); err != nil {

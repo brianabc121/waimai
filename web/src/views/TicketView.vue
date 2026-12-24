@@ -119,7 +119,6 @@ const sorted = computed(() => [...mine.value].sort((a, b) => a.basket - b.basket
       <div class="tk-hc-k">{{ t('hc.tk.type') }}</div>
     </div>
     <p v-if="o.scheduled_for"><b>{{ t('scheduled') }} {{ whenText(o.scheduled_for, o.timezone) }}</b></p>
-    <p v-if="o.relay_id" data-testid="ticket-relay"><b>{{ t('od.relay_from', { title: o.relay_title ?? '' }) }}</b></p>
     <p v-if="o.group_cart_id" data-testid="ticket-gorder"><b>{{ t('ug.go.m_tag', { n: o.group_people ?? 1 }) }}</b></p>
     <p><b>{{ t(o.service_type) }}</b> · {{ new Date(o.created_at).toLocaleString(undefined, { timeZone: o.timezone || undefined }) }}</p>
     <p v-if="o.service_type === 'dine_in'" data-testid="ticket-table"><b>{{ t('table') }} {{ o.table_name }}</b><template v-if="o.table_tags?.length"> · {{ o.table_tags.join(' · ') }}</template></p>

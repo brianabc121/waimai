@@ -101,6 +101,7 @@ extend({
   'rn.list_none': ['还没有人下单，你来第一个', 'Nobody has ordered yet: be the first'],
   'rn.mine_tag': ['我', 'Me'],
   'rn.pay_first': ['必须先付款：下单后扫商家的收款码转账、传截图，店铺余额够的直接扣', 'Paid first: after ordering, transfer to the store\'s code and send the screenshot; a store balance that covers it pays it'],
+  'rn.pay_first_short': ['必须先付款', 'Paid first'],
   'rn.pay_any': ['可以货到付款，和平时一样', 'Pay on delivery as usual'],
   'rn.go': ['我也要', 'Count me in'],
   'rn.sign_in': ['登录后下单', 'Sign in to order'],
