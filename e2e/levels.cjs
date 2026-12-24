@@ -81,6 +81,8 @@ await admin.click(tid('lv-tab-acts'))
 await admin.waitForSelector(tid('lv-class-spend'))
 expect(await admin.inputValue(tid('lv-pts-order')) === '2' && await admin.inputValue(tid('lv-pts-first')) === '20' && await admin.inputValue(tid('lv-per-PHP')) === '10', '₱10 a point, 2 an order, 20 the first')
 expect(await admin.inputValue(tid('lv-pts-strike')) === '50' && await admin.isChecked(tid('lv-on-meetup_host')) && await admin.isChecked(tid('lv-on-post_hot')), 'what is taken away reads as a plain number; meetups and hot posts are on')
+expect(await admin.isChecked(tid('lv-s-crowd')) && await admin.inputValue(tid('lv-s-crowd-min')) === '200' && await admin.inputValue(tid('lv-s-crowd-share')) === '50'
+  && await admin.inputValue(tid('lv-s-crowd-same')) === '0', '"可疑": the people behind the points are looked at from 200 points on for new accounts, not for "the same few"')
 await shot(admin, 'lv-02-acts')
 step('"用户等级" is under 商家: nine levels, "只算不显示", the points of each thing')
 

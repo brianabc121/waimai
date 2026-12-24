@@ -105,6 +105,15 @@ function reset() {
             <label class="inline">{{ t('ad.lv.s_share') }}<input v-model.number="r.suspect.share" type="number" min="1" max="100" data-testid="lv-s-share" /><em>{{ t('ad.lv.s_share_unit') }}</em></label>
             <label class="inline">{{ t('ad.lv.s_store_days') }}<input v-model.number="r.suspect.store_days" type="number" min="1" max="365" data-testid="lv-s-store-days" /><em>{{ t('ad.lv.days') }}</em></label>
           </div>
+          <label class="chk" style="margin-top: 10px"><input v-model="r.suspect.crowd" type="checkbox" data-testid="lv-s-crowd" /> <b>{{ t('ad.lv.s_crowd') }}</b></label>
+          <p class="muted small" style="margin: 2px 0 4px">{{ t('ad.lv.s_crowd_hint') }}</p>
+          <div class="row wrap small">
+            <label class="inline">{{ t('ad.lv.s_crowd_min') }}<input v-model.number="r.suspect.crowd_min" type="number" min="1" max="1000000" data-testid="lv-s-crowd-min" /><em>{{ t('ad.lv.s_crowd_min_unit') }}</em></label>
+            <label class="inline">{{ t('ad.lv.s_crowd_share') }}<input v-model.number="r.suspect.crowd_share" type="number" min="1" max="100" data-testid="lv-s-crowd-share" /><em>{{ t('ad.lv.s_crowd_share_unit') }}</em></label>
+          </div>
+          <div class="row wrap small">
+            <label class="inline">{{ t('ad.lv.s_crowd_same') }}<input v-model.number="r.suspect.crowd_same" type="number" min="0" max="20" data-testid="lv-s-crowd-same" /><em>{{ t('ad.lv.s_crowd_same_unit') }}</em></label>
+          </div>
           <p class="note small">{{ t('ad.lv.s_fixed') }}</p>
         </div>
       </div>

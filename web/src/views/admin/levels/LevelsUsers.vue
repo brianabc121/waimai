@@ -149,6 +149,8 @@ const capOf = (c: string) => lv.page?.rules.caps[c] ?? 0
             <b>{{ t('ad.lv.why') }}</b>
             <div v-if="cur.suspect_why?.gain" class="small">· {{ t('ad.lv.why_gain', { week: count(cur.suspect_why.week), avg: count(cur.suspect_why.average) }) }}</div>
             <div v-if="cur.suspect_why?.store" class="small">· {{ t('ad.lv.why_store', { share: cur.suspect_why.share ?? 0, name: cur.suspect_why.store_name ?? '', days: cur.suspect_why.store_days ?? 0 }) }}</div>
+            <div v-if="cur.suspect_why?.crowd_new" class="small">· {{ t('ad.lv.why_crowd_new', { pts: count(cur.suspect_why.crowd_pts ?? 0), times: count(cur.suspect_why.crowd_times ?? 0), n: count(cur.suspect_why.crowd_by_new ?? 0) }) }}</div>
+            <div v-if="cur.suspect_why?.crowd_same" class="small">· {{ t('ad.lv.why_crowd_same', { pts: count(cur.suspect_why.crowd_pts ?? 0), times: count(cur.suspect_why.crowd_times ?? 0), n: count(cur.suspect_why.crowd_by_top ?? 0), people: count(cur.suspect_why.crowd_people ?? 0) }) }}</div>
             <div class="small muted">{{ t('ad.lv.why_stop') }}</div>
           </div>
           <div v-if="cur.top_wait" class="box" data-testid="lv-detail-top">{{ t('ad.lv.top_why', { n: cur.reach }) }}</div>
