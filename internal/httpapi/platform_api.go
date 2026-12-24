@@ -292,7 +292,7 @@ func (s *Server) platformDoor(c *gin.Context) {
 
 	// busy: the platform's calls wait like the open API's; its pushed
 	// orders only when the server is very busy (§8.5)
-	if r.Class == classPush && s.pushBusy() || r.Class != classPush && s.openBusy() {
+	if r.Class == classPush && s.pushBusy(c.Request.Context()) || r.Class != classPush && s.openBusy(c.Request.Context()) {
 		oc.layer = "busy"
 		c.Header("Retry-After", strconv.Itoa(openShedWait))
 		fail(c, app.ErrD(http.StatusServiceUnavailable, "SERVER_BUSY", "the server is busy; try again in a few seconds",
@@ -336,13 +336,14 @@ func (s *Server) platformDoor(c *gin.Context) {
 	c.Next()
 }
 
-// pushBusy says the server is so busy that even pushed orders wait.
-func (s *Server) pushBusy() bool {
+// pushBusy says the server is so busy that even pushed orders wait: no
+// connection of the database comes free within pushPoolWait (poolWatch), or
+// the last minute's calls were that slow.
+func (s *Server) pushBusy(ctx context.Context) bool {
 	if s.open.forcePushBusy.Load() {
 		return true
 	}
-	st := s.App.DB.Stat()
-	if max := st.MaxConns(); max > 0 && st.AcquiredConns() >= max {
+	if s.open.poolPush.stuck(ctx, s.App.DB, pushPoolWait) {
 		return true
 	}
 	return s.open.latency.slowOver(time.Now(), pushShedP95)
