@@ -20174,5 +20174,9 @@
  "msg.meetup.removed.rule":"Нарушено правило сообщества № {rule}",
  "msg.meetup.removed_you":"Организатор удалил вас: {title}",
  "msg.meetup.removed_you.body":"{when}",
- "me.events":"Мои события"
+ "me.events":"Мои события",
+ "of.deliver_by":"Время, обещанное платформой",
+ "of.delivery_fee":"Плата за доставку",
+ "oe.r.platform":"Изменено платформой доставки",
+ "oe.l.by.platform":"Платформа доставки"
 }

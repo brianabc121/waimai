@@ -8,7 +8,7 @@ import { computed, onMounted, ref, watch } from 'vue'
 import { get } from '../api'
 import { latest } from '../retry'
 import { money, t, whenText } from '../i18n'
-import { fieldName } from '../orderFields'
+import { fieldName, MONEY_FIELDS } from '../orderFields'
 import { actionText, valueText } from '../orderEdit'
 import '../cashChange'
 import '../handoffWords'
@@ -91,7 +91,7 @@ const cash = (v: number) => money(v, props.currency)
               <div data-testid="change-amount">{{ t('lq.l.collect', { from: cash(e.change.amount.collect_from), to: cash(e.change.amount.collect_to) }) }}</div>
               <div>{{ t('lq.l.total', { from: cash(e.change.amount.total_from), to: cash(e.change.amount.total_to) }) }}</div>
             </template>
-            <div v-for="d in e.change.fields.filter(x => x.field !== 'amount')" :key="d.field" data-testid="change-diff">{{ fieldName(d.field) }}:
+            <div v-for="d in e.change.fields.filter(x => !MONEY_FIELDS.includes(x.field))" :key="d.field" data-testid="change-diff">{{ fieldName(d.field) }}:
               <s class="muted">{{ valueText(d.field, d.from, timezone) }}</s> → <b>{{ valueText(d.field, d.to, timezone) }}</b></div>
             <div v-if="e.change.zone_from || e.change.zone_to" data-testid="change-zone">{{ t('oe.m.zone') }}:
               <s class="muted">{{ e.change.zone_from || t('oe.m.outside') }}</s> → <b>{{ e.change.zone_to || t('oe.m.outside') }}</b></div>

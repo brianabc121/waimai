@@ -18,6 +18,8 @@
 //    §5): refused (422 STORE_DELIVERY_OFF) until the owner turns on 本店配送的单
 //    for the platform; then taken with its delivery fee in the total, and the
 //    order desk shows 商家配送, the address, the number and its 转接码;
+//  - the platform changes that order's address and fee (§6): the desk has the
+//    new address, the one before, and the change as the platform's;
 //  - the platform's 调用监控 › 平台推单: the partner's numbers, the order as it
 //    came; 接入方 lists the order that differs and the callback sent for an
 //    item sold out; paused with a reason, the push is refused; its own limit
@@ -312,6 +314,31 @@ await part('an order the store delivers itself: refused until the owner turns it
   r = await platform('POST', `/orders/${SHOP}-5/rider`, { status: 'assigned', rider_name: 'Ben' })
   if (r.status !== 409 || r.body?.error?.code !== 'NOT_PLATFORM_DELIVERY') throw new Error('a rider update of an order the store delivers: ' + JSON.stringify(r))
   step('the store delivers: 422 while off, the owner’s switch, 134.00 with the fee, the address, the number and its 转接码 at the desk')
+})
+
+await part('the platform changes that order’s address and fee: the desk has the new address, the one before and the change by the platform', async () => {
+  // docs/PLATFORM_ORDER_CHANGES_DESIGN.md §6: a new fee comes with what the customer paid
+  let r = await platform('PATCH', `/orders/${SHOP}-5/delivery`, { fee: 6900 })
+  if (r.status !== 422 || r.body?.error?.details?.field !== 'customer_paid') throw new Error('a fee without what was paid: ' + JSON.stringify(r))
+  r = await platform('PATCH', `/orders/${SHOP}-1/delivery`, { address: { unit: '3F' } })
+  if (r.status !== 409 || r.body?.error?.code !== 'NOT_STORE_DELIVERY') throw new Error('the address of an order the store does not deliver: ' + JSON.stringify(r))
+  // 85.00 + 69.00 the new fee = 154.00
+  r = must(await platform('PATCH', `/orders/${SHOP}-5/delivery`, { address: { line: 'Paseo de Roxas 8747', unit: '3F' }, fee: 6900, customer_paid: 15400,
+    reason: '顾客在平台改了地址' }), 'the address changed')
+  if (r.data.total !== 15400 || r.data.amount_check !== 'ok' || r.data.delivery.fee !== 6900 || !r.data.delivery.changed_at) {
+    throw new Error('the address changed: ' + JSON.stringify(r.data))
+  }
+  await desk.reload()
+  await desk.locator(tid('detail-address')).filter({ hasText: 'Paseo de Roxas 8747' }).waitFor()
+  await desk.locator(tid('old-address')).filter({ hasText: 'Ayala Ave 6789' }).waitFor()
+  await desk.locator(tid('changed-place')).click()
+  const row = desk.locator(`${tid('change-log')} ${tid('change-row')}[data-action="order.details_changed"]`).first()
+  await row.filter({ hasText: '外卖平台' }).filter({ hasText: grab.name }).waitFor()
+  await row.locator(tid('change-diff')).filter({ hasText: 'Paseo de Roxas 8747' }).waitFor()
+  await row.locator(tid('change-money')).filter({ hasText: '₱49' }).filter({ hasText: '₱69' }).waitFor()
+  await row.filter({ hasText: '顾客在平台改了地址' }).waitFor()
+  await shot(desk, 'opf13-platform-address-change')
+  step('the platform changed the address: 154.00 with the new fee; the desk shows the new address, the one before, and the change as the platform’s')
 })
 
 await part('the platform: 平台推单 numbers and the order as it came; the partner’s page; a callback; paused', async () => {

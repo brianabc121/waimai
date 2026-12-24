@@ -20174,5 +20174,9 @@
  "msg.meetup.removed.rule":"مخالفة للقاعدة {rule} من قواعد المجتمع",
  "msg.meetup.removed_you":"أزالك المنظِّم: {title}",
  "msg.meetup.removed_you.body":"{when}",
- "me.events":"فعالياتي"
+ "me.events":"فعالياتي",
+ "of.deliver_by":"وقت التوصيل الذي وعدت به المنصة",
+ "of.delivery_fee":"رسوم التوصيل",
+ "oe.r.platform":"غيّرته منصة التوصيل",
+ "oe.l.by.platform":"منصة التوصيل"
 }

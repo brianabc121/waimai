@@ -20174,5 +20174,9 @@
  "msg.meetup.removed.rule":"ผิดกฎชุมชนข้อ {rule}",
  "msg.meetup.removed_you":"ผู้จัดนำคุณออกจากกิจกรรม: {title}",
  "msg.meetup.removed_you.body":"{when}",
- "me.events":"กิจกรรมของฉัน"
+ "me.events":"กิจกรรมของฉัน",
+ "of.deliver_by":"เวลาส่งที่แพลตฟอร์มสัญญาไว้",
+ "of.delivery_fee":"ค่าจัดส่ง",
+ "oe.r.platform":"แพลตฟอร์มเดลิเวอรีเป็นผู้แก้ไข",
+ "oe.l.by.platform":"แพลตฟอร์มเดลิเวอรี"
 }

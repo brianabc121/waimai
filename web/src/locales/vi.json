@@ -20174,5 +20174,9 @@
  "msg.meetup.removed.rule":"Vi phạm quy tắc cộng đồng số {rule}",
  "msg.meetup.removed_you":"Người tổ chức đã loại bạn khỏi sự kiện: {title}",
  "msg.meetup.removed_you.body":"{when}",
- "me.events":"Sự kiện của tôi"
+ "me.events":"Sự kiện của tôi",
+ "of.deliver_by":"Giờ giao nền tảng đã hứa",
+ "of.delivery_fee":"Phí giao hàng",
+ "oe.r.platform":"Nền tảng giao hàng đã đổi",
+ "oe.l.by.platform":"Nền tảng giao hàng"
 }

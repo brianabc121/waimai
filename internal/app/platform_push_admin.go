@@ -159,6 +159,24 @@ type AdminPushDetail struct {
 	AcceptMode      string          `json:"accept_mode"`
 	Body            json.RawMessage `json:"body"`
 	Lines           []PushedLine    `json:"lines"`
+	// Changes are what the platform sent to change the order's delivery
+	// since (docs/PLATFORM_ORDER_CHANGES_DESIGN.md §6), oldest first.
+	Changes []PushedChange `json:"changes"`
+}
+
+// PushedChange is one change of an order's delivery as its platform sent it:
+// applied, the same as the order had (same), or older than one already
+// applied (ignored). Body is what came, nil after 30 days.
+type PushedChange struct {
+	ID         int64           `json:"id"`
+	Kind       string          `json:"kind"`
+	OccurredAt time.Time       `json:"occurred_at"`
+	CreatedAt  time.Time       `json:"created_at"`
+	Outcome    string          `json:"outcome"`
+	Reason     string          `json:"reason"`
+	Fee        *int64          `json:"fee"`
+	Paid       *int64          `json:"paid"`
+	Body       json.RawMessage `json:"body"`
 }
 
 // AdminPushDetail reads one pushed order for the platform's page.
@@ -203,7 +221,34 @@ func (a *App) AdminPushDetail(ctx context.Context, actor AdminActor, orderID int
 		}); err != nil {
 		return nil, err
 	}
-	if d.Body != nil {
+	d.Changes = []PushedChange{}
+	var sealedChanges [][]byte
+	if err := rowsEach(ctx, a.DB, `SELECT id, kind, occurred_at, created_at, outcome, reason, fee, paid, body
+		FROM platform_push_changes WHERE order_id=$1 ORDER BY id`, []any{orderID},
+		func(r pgx.Rows) error {
+			var c PushedChange
+			var b []byte
+			err := r.Scan(&c.ID, &c.Kind, &c.OccurredAt, &c.CreatedAt, &c.Outcome, &c.Reason, &c.Fee, &c.Paid, &b)
+			d.Changes = append(d.Changes, c)
+			sealedChanges = append(sealedChanges, b)
+			return err
+		}); err != nil {
+		return nil, err
+	}
+	read := d.Body != nil
+	for i, b := range sealedChanges {
+		if len(b) == 0 {
+			continue
+		}
+		raw, err := a.open(ctx, pushChangeWhat(d.Changes[i].ID), b)
+		if err != nil && !sealUnreadable(err) {
+			return nil, err
+		}
+		if err == nil && json.Valid(raw) {
+			d.Changes[i].Body, read = raw, true
+		}
+	}
+	if read {
 		if err := adminAudit(ctx, a.DB, actor, "open_push.body_read", "order", orderID,
 			map[string]any{"partner_id": d.PartnerID, "platform_order_no": d.PlatformOrderNo}); err != nil {
 			return nil, err

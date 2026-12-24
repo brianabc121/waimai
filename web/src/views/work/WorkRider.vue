@@ -27,6 +27,7 @@ import { askNotifications } from './push'
 import '../../riderChat'
 import { enqueue, overlay, queue, send, useQueue } from './offline'
 import { addrMarked, changedFields, diffLine, oldAddrText } from '../../orderEdit'
+import { MONEY_FIELDS } from '../../orderFields'
 import { cashKeys, cashOffLine, cashRule, tenderLine, type CashRule } from '../../cash'
 import { amountLine } from '../../cashChange'
 import { apiChangeError, changeSplit, planAtDoor, riderChangeLine, storesMore, type ChangeTo } from '../../change'
@@ -497,11 +498,12 @@ const geoText = computed(() => !duty.on ? t('wk.duty.off_hint') : !props.active 
         <div v-if="mine(cur)" class="banner stack wk-changed" :class="addrChanged(cur) ? 'bad' : 'warn'" data-testid="rider-changed">
           <b>{{ t('oe.rd.bar', { fields: changedFields(cur), time: changeTime(cur) }) }}</b>
           <div v-if="addrChanged(cur)" data-testid="rider-addr-changed">{{ t('oe.rd.addr') }}</div>
-          <div v-for="d in (cur.changed!.diff ?? []).filter(x => x.field !== 'amount')" :key="d.field" class="small">{{ diffLine(d, cur.timezone) }}</div>
+          <div v-for="d in (cur.changed!.diff ?? []).filter(x => !MONEY_FIELDS.includes(x.field))" :key="d.field" class="small">{{ diffLine(d, cur.timezone) }}</div>
           <!-- a new discount on the way: what to collect at the door now, and why (mockup 02) -->
           <div v-if="cur.changed!.amount" class="small" data-testid="rider-amount-changed"><b>{{ amountLine(cur.changed!.amount, cur.currency, 'lq.rd.amount') }}</b>
             <div>{{ t('lq.rd.why', { s: cur.changed!.amount.why }) }}</div></div>
-          <div v-if="cur.changed!.money" class="small" data-testid="rider-fee-changed"><b>{{ t('oe.rd.money', { from: money(cur.changed!.money.fee_from, cur.currency), to: money(cur.changed!.money.fee_to, cur.currency) }) }}</b></div>
+          <!-- a delivery platform's order is paid on the platform: its fee is none of the rider's to collect -->
+          <div v-if="cur.changed!.money && cur.order_type !== 'platform'" class="small" data-testid="rider-fee-changed"><b>{{ t('oe.rd.money', { from: money(cur.changed!.money.fee_from, cur.currency), to: money(cur.changed!.money.fee_to, cur.currency) }) }}</b></div>
           <button v-if="unseen(cur)" class="btn primary block" :disabled="seeing" data-testid="rider-changes-ok" @click="gotIt(cur)">{{ t('oe.rd.ok') }}</button>
           <span v-else class="small" data-testid="rider-changes-seen">✓ {{ t('oe.rd.seen') }}</span>
         </div>

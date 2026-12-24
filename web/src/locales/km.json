@@ -20174,5 +20174,9 @@
 "msg.meetup.removed.rule":"បំពានច្បាប់សហគមន៍ទី {rule}",
 "msg.meetup.removed_you":"អ្នករៀបចំបានដកអ្នកចេញពីព្រឹត្តិការណ៍: {title}",
 "msg.meetup.removed_you.body":"{when}",
-"me.events":"ព្រឹត្តិការណ៍របស់ខ្ញុំ"
+"me.events":"ព្រឹត្តិការណ៍របស់ខ្ញុំ",
+"of.deliver_by":"ម៉ោងដឹកដែលវេទិកាបានសន្យា",
+"of.delivery_fee":"ថ្លៃដឹក",
+"oe.r.platform":"វេទិកាដឹកជញ្ជូនបានកែ",
+"oe.l.by.platform":"វេទិកាដឹកជញ្ជូន"
 }

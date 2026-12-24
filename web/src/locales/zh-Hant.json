@@ -20175,5 +20175,9 @@
 "msg.meetup.removed.rule":"違反社羣規範第 {rule} 條",
 "msg.meetup.removed_you":"發起人把你移出了活動：{title}",
 "msg.meetup.removed_you.body":"{when}",
-"me.events":"我的活動"
+"me.events":"我的活動",
+"of.deliver_by":"平臺答應的送達時間",
+"of.delivery_fee":"配送費",
+"oe.r.platform":"外賣平臺改的",
+"oe.l.by.platform":"外賣平臺"
 }

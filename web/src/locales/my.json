@@ -20174,5 +20174,9 @@
 "msg.meetup.removed.rule":"အသိုင်းအဝိုင်း စည်းကမ်း အမှတ် {rule} ချိုး",
 "msg.meetup.removed_you":"ကျင်းပသူက သင့်ကို ပွဲမှ ဖယ်: {title}",
 "msg.meetup.removed_you.body":"{when}",
-"me.events":"ကျွန်ုပ်၏ ပွဲများ"
+"me.events":"ကျွန်ုပ်၏ ပွဲများ",
+"of.deliver_by":"ပလက်ဖောင်းက ကတိပေးထားသော ပို့ချိန်",
+"of.delivery_fee":"ပို့ခ",
+"oe.r.platform":"ပို့ဆောင်ရေးပလက်ဖောင်းက ပြင်ခဲ့သည်",
+"oe.l.by.platform":"ပို့ဆောင်ရေးပလက်ဖောင်း"
 }

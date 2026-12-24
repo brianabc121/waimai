@@ -20174,5 +20174,9 @@
  "msg.meetup.removed.rule":"Non-respect de la règle {rule} de la communauté",
  "msg.meetup.removed_you":"L'organisateur vous a retiré : {title}",
  "msg.meetup.removed_you.body":"{when}",
- "me.events":"Mes événements"
+ "me.events":"Mes événements",
+ "of.deliver_by":"Heure promise par la plateforme",
+ "of.delivery_fee":"Frais de livraison",
+ "oe.r.platform":"Modifié par la plateforme de livraison",
+ "oe.l.by.platform":"Plateforme de livraison"
 }

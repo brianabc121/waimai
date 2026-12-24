@@ -20174,5 +20174,9 @@
  "msg.meetup.removed.rule":"コミュニティ規約第 {rule} 条に違反",
  "msg.meetup.removed_you":"主催者があなたをイベントから外しました：{title}",
  "msg.meetup.removed_you.body":"{when}",
- "me.events":"マイイベント"
+ "me.events":"マイイベント",
+ "of.deliver_by":"プラットフォームが約束したお届け時刻",
+ "of.delivery_fee":"配達料",
+ "oe.r.platform":"デリバリープラットフォームが変更",
+ "oe.l.by.platform":"デリバリープラットフォーム"
 }
