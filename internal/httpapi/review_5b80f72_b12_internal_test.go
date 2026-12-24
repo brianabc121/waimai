@@ -89,6 +89,8 @@ func TestNginxLetsTheLargeUploadsThrough(t *testing.T) {
 		"/api/v1/merchant/branches/7/videos/3/parts/12":         app.VideoPartMax,
 		"/api/v1/merchant/branches/7/videos/3/parts/12/done":    1,
 		"/api/v1/merchant/branches/7/videos/3/parts":            1,
+		"/api/v1/customer/videos/3/parts/12":                    app.VideoPartMax,
+		"/api/v1/customer/videos/3/parts/12/done":               1,
 		"/api/v1/customer/im/abc/video":                         app.RiderVideoMaxBytes,
 		"/api/v1/merchant/branches/7/support/voice":             app.RiderVoiceMaxBytes,
 		"/api/v1/customer/rider-chat/abc/video":                 app.RiderVideoMaxBytes,

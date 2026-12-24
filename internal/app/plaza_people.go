@@ -508,6 +508,9 @@ func (a *App) CloseAccount(ctx context.Context, customerID int64, confirm string
 			}
 		}
 		for _, q := range []string{
+			// their videos on their way, and what the file was called
+			`UPDATE videos SET state='failed', error='cancelled', touched_at=now() WHERE actor_type='customer' AND actor_id=$1 AND state NOT IN ('ready', 'failed')`,
+			`UPDATE videos SET source = source - 'name' WHERE actor_type='customer' AND actor_id=$1`,
 			// what they liked
 			`UPDATE posts p SET likes = greatest(p.likes - 1, 0) FROM post_likes l WHERE l.post_id = p.id AND l.customer_id = $1`,
 			`DELETE FROM post_likes WHERE customer_id=$1`,

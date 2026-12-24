@@ -270,28 +270,38 @@ var videoFaults = map[string]string{
 	"expired": "过了 24 小时视频还没有传完",
 }
 
-// failVideo ends a video that is not made, and tells the store of each post
-// that waited for it.
+// failVideo ends a video that is not made, and tells the store, or the
+// customer, of each post that waited for it.
 func failVideo(ctx context.Context, tx pgx.Tx, id int64, code, detail string) error {
 	tag, err := tx.Exec(ctx, `UPDATE videos SET state='failed', error=$2, detail=$3, touched_at=now() WHERE id=$1 AND state NOT IN ('ready', 'failed')`,
 		id, code, truncate(detail, 300))
 	if err != nil || tag.RowsAffected() == 0 || videoFaults[code] == "" {
 		return err
 	}
-	var notes []storeNoteJob
-	if err := rowsEach(ctx, tx, `SELECT branch_id, body FROM posts WHERE status IN ('preparing', 'scheduled') AND author='brand'
-		AND media @> jsonb_build_array(jsonb_build_object('video', $1::bigint)) ORDER BY id`, []any{id}, func(r pgx.Rows) error {
-		var n storeNoteJob
-		var body string
-		err := r.Scan(&n.BranchID, &body)
-		n.Text = fmt.Sprintf("你的动态%s的视频没有发出去：%s。请到“店铺动态”里给它换一个视频。", postQuote(body), videoFaults[code])
-		notes = append(notes, n)
+	type waiting struct {
+		id, branchID, customerID int64
+		body                     string
+		secs                     float64
+	}
+	var posts []waiting
+	if err := rowsEach(ctx, tx, `SELECT id, coalesce(branch_id, 0), CASE WHEN author='customer' THEN customer_id ELSE 0 END, body,
+			coalesce((media->0->>'secs')::float8, 0) FROM posts
+		WHERE status IN ('preparing', 'scheduled') AND `+postVideoID+` = $1 ORDER BY id`, []any{id}, func(r pgx.Rows) error {
+		var w waiting
+		err := r.Scan(&w.id, &w.branchID, &w.customerID, &w.body, &w.secs)
+		posts = append(posts, w)
 		return err
 	}); err != nil {
 		return err
 	}
-	for _, n := range notes {
-		if err := enqueue(ctx, tx, "community_store_note", n); err != nil {
+	for _, w := range posts {
+		if w.customerID != 0 {
+			err = tellVideo(ctx, tx, w.customerID, w.id, code, w.body, w.secs, nil)
+		} else {
+			err = enqueue(ctx, tx, "community_store_note", storeNoteJob{BranchID: w.branchID,
+				Text: fmt.Sprintf("你的动态%s的视频没有发出去：%s。请到“店铺动态”里给它换一个视频。", postQuote(w.body), videoFaults[code])})
+		}
+		if err != nil {
 			return err
 		}
 	}
@@ -583,7 +593,7 @@ func (a *App) cleanVideos(ctx context.Context) error {
 	}
 	_, err = a.DB.Exec(ctx, `DELETE FROM videos v WHERE v.created_at < now() - CASE WHEN v.state='failed' THEN interval '30 days' ELSE interval '7 days' END
 		AND v.state IN ('ready', 'failed')
-		AND NOT EXISTS (SELECT 1 FROM posts p WHERE p.media @> jsonb_build_array(jsonb_build_object('video', v.id)))`)
+		AND NOT EXISTS (SELECT 1 FROM posts WHERE `+postVideoID+` = v.id)`)
 	return err
 }
 
@@ -628,37 +638,33 @@ func (a *App) holdForVideo(ctx context.Context, tx pgx.Tx, postID, branchID int6
 	if err != nil {
 		return err
 	}
-	var marks []videoMark
-	var raw []byte
-	if err := tx.QueryRow(ctx, `SELECT ai_marks FROM videos WHERE id=$1`, v.id).Scan(&raw); err != nil {
+	said, err := videoSaid(ctx, tx, v)
+	if err != nil {
 		return err
 	}
-	_ = json.Unmarshal(raw, &marks)
-	reason := "视频：" + v.reason
-	for _, m := range marks {
-		reason += fmt.Sprintf("；%s %s", videoClock(float64(m.T)), m.Note)
-	}
-	if _, err := tx.Exec(ctx, `UPDATE moderation_cases SET ai_verdict=$2, ai_rule=$3, ai_reason=$4 WHERE id=$1`, id, v.verdict, v.rule, cutText(reason, 500)); err != nil {
+	if _, err := tx.Exec(ctx, `UPDATE moderation_cases SET ai_verdict=$2, ai_rule=$3, ai_reason=$4 WHERE id=$1`, id, said.Verdict, said.Rule, said.Reason); err != nil {
 		return err
 	}
 	return enqueue(ctx, tx, "community_store_note", storeNoteJob{BranchID: branchID,
 		Text: fmt.Sprintf("你的动态%s的视频要先给平台看一下，看过没有问题就自动发出去，不用重新发。", postQuote(body))})
 }
 
-// duePost is a store's post whose turn to go out has come, its row locked.
+// duePost is a post whose turn to go out has come, its row locked.
 type duePost struct {
 	id, branchID, brandID int64
-	status, body, plaza   string
-	pinned                bool
-	media                 []PostMedia
+	// customers: a customer's post, that waited for its video
+	customers           bool
+	status, body, plaza string
+	pinned              bool
+	media               []PostMedia
 }
 
-const duePostCols = `id, branch_id, brand_id, status, body, plaza, pinned_at IS NOT NULL, media`
+const duePostCols = `id, author = 'customer', coalesce(branch_id, 0), coalesce(brand_id, 0), status, body, plaza, pinned_at IS NOT NULL, media`
 
 func scanDuePost(row pgx.Row) (*duePost, error) {
 	var p duePost
 	var media []byte
-	err := row.Scan(&p.id, &p.branchID, &p.brandID, &p.status, &p.body, &p.plaza, &p.pinned, &media)
+	err := row.Scan(&p.id, &p.customers, &p.branchID, &p.brandID, &p.status, &p.body, &p.plaza, &p.pinned, &media)
 	if err == nil {
 		_ = json.Unmarshal(media, &p.media)
 	}

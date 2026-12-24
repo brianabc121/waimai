@@ -61,6 +61,15 @@ type VideoRules struct {
 	// a store: videos a day, and minutes in all (Q11)
 	StoreCount int `json:"store_count"`
 	StoreMins  int `json:"store_mins"`
+	// a customer, and one new here (§11)
+	PersonCount int `json:"person_count"`
+	PersonMins  int `json:"person_mins"`
+	NewCount    int `json:"new_count"`
+	NewMins     int `json:"new_mins"`
+	// a person at the platform looks first at a customer's first videos, and
+	// at one longer than so many minutes; 0: at none for that (Q6)
+	HeldFirst int `json:"held_first"`
+	HeldMins  int `json:"held_mins"`
 	// what is sent a day, what is sent again too (§7.2): a person, everybody
 	PersonGB   int `json:"person_gb"`
 	PlatformGB int `json:"platform_gb"`
@@ -70,7 +79,7 @@ type VideoRules struct {
 
 func defaultVideoRules() VideoRules {
 	return VideoRules{MaxMins: media.LongMaxSec / 60, Side: 720, FPS: 30, Kbps: 2000, EverySecs: 10, StoreCount: 5, StoreMins: 120,
-		PersonGB: 10, PlatformGB: 300, RawGB: media.LongRawMaxBytes >> 30}
+		PersonCount: 3, PersonMins: 60, NewCount: 1, NewMins: 30, HeldFirst: 3, HeldMins: 10, PersonGB: 10, PlatformGB: 300, RawGB: media.LongRawMaxBytes >> 30}
 }
 
 func (r VideoRules) check() error {
@@ -88,6 +97,10 @@ func (r VideoRules) check() error {
 		return ErrValidation("a frame every 5 to 60 seconds")
 	case !in(r.StoreCount, 0, 100) || !in(r.StoreMins, 0, 3000):
 		return ErrValidation("a store: 0 to 100 videos and 0 to 3000 minutes a day")
+	case !in(r.PersonCount, 0, 100) || !in(r.PersonMins, 0, 3000) || !in(r.NewCount, 0, 100) || !in(r.NewMins, 0, 3000):
+		return ErrValidation("a customer: 0 to 100 videos and 0 to 3000 minutes a day")
+	case !in(r.HeldFirst, 0, 100) || !in(r.HeldMins, 0, media.LongMaxSec/60):
+		return ErrValidation("looked at first: a customer's first 0 to 100 videos, and those over 0 to 30 minutes")
 	case !in(r.PersonGB, 1, 1000) || !in(r.PlatformGB, 1, 100000):
 		return ErrValidation("a person: 1 to 1000 GB a day; all: 1 to 100000 GB")
 	case !in(r.RawGB, 1, media.LongRawMaxBytes>>30):
@@ -145,6 +158,9 @@ type VideoIn struct {
 	Parts int     `json:"parts"`
 	// Replace gives up the one still on its way
 	Replace bool `json:"replace"`
+	// PlazaID is the city a customer writes in, as their page shows it: its
+	// country may take no videos
+	PlazaID int64 `json:"plaza_id"`
 }
 
 var videoPrintRe = regexp.MustCompile(`^[0-9a-f]{16,64}$`)
@@ -251,6 +267,7 @@ const videoPath = "/api/v1/videos/"
 var (
 	videoRe          = regexp.MustCompile(`^` + regexp.QuoteMeta(videoPath) + `([0-9a-f]{32})$`)
 	errVideoNotFound = Err(http.StatusNotFound, "VIDEO_NOT_FOUND", "no such video")
+	errVideosOff     = Err(http.StatusForbidden, "VIDEO_OFF", "the platform takes no new videos for now")
 	errVideoState    = Err(http.StatusConflict, "VIDEO_STATE", "this video is no longer being sent")
 )
 
@@ -310,14 +327,22 @@ func (a *App) videoView(ctx context.Context, q Querier, v *video, actor UploadAc
 	return out, nil
 }
 
-// VideoRoom is what a store may send, for the page that picks a video.
+// VideoRoom is what a store or a customer may send, for the page that picks a video.
 type VideoRoom struct {
 	// On: there is an object store, so half an hour may be sent; without
-	// one PlainSecs is the longest (Q13)
+	// one PlainSecs is the longest for a store, and a customer sends none (Q13)
 	On        bool `json:"on"`
 	PlainSecs int  `json:"plain_secs"`
 	// Off: the platform stopped new videos for now
-	Off      bool  `json:"off"`
+	Off bool `json:"off"`
+	// Why nobody of this kind, or not this one, may send a video: country,
+	// limited (decided against lately), copied (not their own, until Until)
+	Why   string     `json:"why,omitempty"`
+	Until *time.Time `json:"until,omitempty"`
+	// First: so many videos of this customer are still looked at first, and
+	// HeldSecs: so is one longer than this; 0: not for that
+	First    int   `json:"first,omitempty"`
+	HeldSecs int   `json:"held_secs,omitempty"`
 	MaxSecs  int   `json:"max_secs"`
 	Side     int   `json:"side"`
 	FPS      int   `json:"fps"`
@@ -336,30 +361,36 @@ type VideoRoom struct {
 	Open *VideoView `json:"open,omitempty"`
 }
 
-// storeVideosToday counts a store's videos of the last 24 hours, those
-// given up or lost left out.
-func storeVideosToday(ctx context.Context, q Querier, branchID int64) (n int, secs float64, err error) {
-	err = q.QueryRow(ctx, `SELECT count(*), coalesce(sum(secs), 0) FROM videos WHERE branch_id=$1 AND actor_type='staff'
-		AND state <> 'failed' AND created_at > now() - interval '1 day'`, branchID).Scan(&n, &secs)
+// postVideoID is the long video of a post (p), as the index posts_video has it.
+const postVideoID = `(media->0->>'video')::bigint`
+
+// videoDay is how many videos may be sent a day, and how many minutes in all.
+type videoDay struct{ count, mins int }
+
+// videosToday counts the videos of the last 24 hours of a store, or of a
+// customer, those given up or lost left out.
+func videosToday(ctx context.Context, q Querier, actor UploadActor) (n int, secs float64, err error) {
+	who, id := `actor_type='customer' AND actor_id=$1`, actor.ID
+	if actor.Branch != 0 {
+		who, id = `actor_type='staff' AND branch_id=$1`, actor.Branch
+	}
+	err = q.QueryRow(ctx, `SELECT count(*), coalesce(sum(secs), 0) FROM videos WHERE `+who+`
+		AND state <> 'failed' AND created_at > now() - interval '1 day'`, id).Scan(&n, &secs)
 	return
 }
 
-// StoreVideoRoom answers what a store may send now, and the video this
-// person left half sent.
-func (a *App) StoreVideoRoom(ctx context.Context, branchID int64, actor UploadActor) (*VideoRoom, error) {
-	r, err := readVideoRules(ctx, a.DB)
-	if err != nil {
-		return nil, err
-	}
-	n, secs, err := storeVideosToday(ctx, a.DB, branchID)
+// videoRoom answers what is left of a day, and the video this person left
+// half sent.
+func (a *App) videoRoom(ctx context.Context, r VideoRules, actor UploadActor, day videoDay) (*VideoRoom, error) {
+	n, secs, err := videosToday(ctx, a.DB, actor)
 	if err != nil {
 		return nil, err
 	}
 	out := &VideoRoom{On: a.uploadStore() != nil, PlainSecs: VideoPlainSecs, Off: r.Off, MaxSecs: r.MaxMins * 60, Side: r.Side, FPS: r.FPS,
 		Kbps: r.Kbps, RawBytes: int64(r.RawGB) << 30, SegSecs: videoSegSecs, SegBytes: media.SegMaxBytes, SliceBytes: media.SliceBytes,
-		Day: r.StoreCount, LeftDay: max(0, r.StoreCount-n), DaySecs: r.StoreMins * 60, LeftSecs: max(0, r.StoreMins*60-int(math.Ceil(secs)))}
-	v, err := scanVideo(a.DB.QueryRow(ctx, `SELECT `+videoCols+` FROM videos WHERE actor_type=$1 AND actor_id=$2 AND branch_id=$3
-		AND state='uploading' AND created_at > now() - make_interval(hours => $4)`, actor.Type, actor.ID, branchID, videoSendHours))
+		Day: day.count, LeftDay: max(0, day.count-n), DaySecs: day.mins * 60, LeftSecs: max(0, day.mins*60-int(math.Ceil(secs)))}
+	v, err := scanVideo(a.DB.QueryRow(ctx, `SELECT `+videoCols+` FROM videos WHERE actor_type=$1 AND actor_id=$2 AND coalesce(branch_id, 0)=$3
+		AND state='uploading' AND created_at > now() - make_interval(hours => $4)`, actor.Type, actor.ID, actor.Branch, videoSendHours))
 	if err == errVideoNotFound {
 		return out, nil
 	}
@@ -369,12 +400,74 @@ func (a *App) StoreVideoRoom(ctx context.Context, branchID int64, actor UploadAc
 	if out.Open, err = a.videoView(ctx, a.DB, v, actor); err != nil {
 		return nil, err
 	}
-	err = a.DB.QueryRow(ctx, `SELECT id FROM posts WHERE status IN ('preparing', 'scheduled') AND media @> jsonb_build_array(jsonb_build_object('video', $1::bigint))
-		ORDER BY id LIMIT 1`, v.id).Scan(&out.Open.Post)
+	err = a.DB.QueryRow(ctx, `SELECT id FROM posts WHERE status IN ('preparing', 'scheduled') AND `+postVideoID+` = $1 ORDER BY id LIMIT 1`,
+		v.id).Scan(&out.Open.Post)
 	if isNoRows(err) {
 		err = nil
 	}
 	return out, err
+}
+
+// StoreVideoRoom answers what a store may send now.
+func (a *App) StoreVideoRoom(ctx context.Context, actor UploadActor) (*VideoRoom, error) {
+	r, err := readVideoRules(ctx, a.DB)
+	if err != nil {
+		return nil, err
+	}
+	out, err := a.videoRoom(ctx, r, actor, videoDay{r.StoreCount, r.StoreMins})
+	if err != nil {
+		return nil, err
+	}
+	err = a.inTx(ctx, func(tx pgx.Tx) error {
+		out.Why, out.Until, err = storeVideoWhy(ctx, tx, actor.Branch)
+		return err
+	})
+	return out, err
+}
+
+// storeVideoWhy says why a store may send no video now, "" when it may.
+func storeVideoWhy(ctx context.Context, tx pgx.Tx, branchID int64) (string, *time.Time, error) {
+	until, err := videoStop(ctx, tx, 0, branchID)
+	if err != nil {
+		return "", nil, err
+	}
+	if until != nil {
+		return "copied", until, nil
+	}
+	p, err := postPlaza(ctx, tx, "brand", 0, branchID)
+	if err != nil || p == nil || p.StoreVideo {
+		return "", nil, err
+	}
+	return "country", nil, nil
+}
+
+// mayPostVideo is whether a store may send a short video through this server:
+// what stops the long ones stops it too.
+func (a *App) mayPostVideo(ctx context.Context, branchID int64) error {
+	r, err := readVideoRules(ctx, a.DB)
+	if err != nil {
+		return err
+	}
+	if r.Off {
+		return errVideosOff
+	}
+	return a.inTx(ctx, func(tx pgx.Tx) error {
+		why, until, err := storeVideoWhy(ctx, tx, branchID)
+		if err == nil && why != "" {
+			err = errVideoWhy(why, until)
+		}
+		return err
+	})
+}
+
+// errVideoWhy refuses a video for one of the reasons of VideoRoom.Why.
+func errVideoWhy(why string, until *time.Time) *Error {
+	e := Err(http.StatusForbidden, "VIDEO_WHY", "no videos from here for now")
+	e.Details = map[string]any{"why": why}
+	if until != nil {
+		e.Details = map[string]any{"why": why, "until": until}
+	}
+	return e
 }
 
 func errVideoDay(what string, limit int) *Error {
@@ -383,15 +476,35 @@ func errVideoDay(what string, limit int) *Error {
 	return e
 }
 
-// BeginStoreVideo writes a store's video down before its first piece is
-// sent. The same file picked again answers the one half sent, to go on with.
-func (a *App) BeginStoreVideo(ctx context.Context, branchID int64, actor UploadActor, in VideoIn) (*VideoView, error) {
+// BeginStoreVideo writes a store's video down before its first piece is sent.
+func (a *App) BeginStoreVideo(ctx context.Context, actor UploadActor, in VideoIn) (*VideoView, error) {
+	return a.beginVideo(ctx, actor, in, func(tx pgx.Tx) error {
+		tag, err := tx.Exec(ctx, `SELECT 1 FROM branches WHERE id=$1 AND deleted_at IS NULL FOR UPDATE`, actor.Branch)
+		if err == nil && tag.RowsAffected() == 0 {
+			err = ErrNotFound
+		}
+		return err
+	}, func(tx pgx.Tx, r VideoRules) (videoDay, error) {
+		why, until, err := storeVideoWhy(ctx, tx, actor.Branch)
+		if err == nil && why != "" {
+			err = errVideoWhy(why, until)
+		}
+		return videoDay{r.StoreCount, r.StoreMins}, err
+	})
+}
+
+// beginVideo writes a video down before its first piece is sent. The same
+// file picked again answers the one half sent, to go on with. lock keeps the
+// day of who sends it still; may says whether they may send a new one, and
+// what a day takes.
+func (a *App) beginVideo(ctx context.Context, actor UploadActor, in VideoIn, lock func(tx pgx.Tx) error,
+	may func(tx pgx.Tx, r VideoRules) (videoDay, error)) (*VideoView, error) {
 	rules, err := readVideoRules(ctx, a.DB)
 	if err != nil {
 		return nil, err
 	}
 	if rules.Off {
-		return nil, Err(http.StatusForbidden, "VIDEO_OFF", "the platform takes no new videos for now")
+		return nil, errVideosOff
 	}
 	if a.uploadStore() == nil {
 		return nil, Err(http.StatusConflict, "VIDEO_NO_STORE", "long videos need the platform's file storage set up")
@@ -403,12 +516,8 @@ func (a *App) BeginStoreVideo(ctx context.Context, branchID int64, actor UploadA
 	busy := false
 	err = a.inTx(ctx, func(tx pgx.Tx) error {
 		v, dropped, busy = nil, nil, false
-		tag, err := tx.Exec(ctx, `SELECT 1 FROM branches WHERE id=$1 AND deleted_at IS NULL FOR UPDATE`, branchID)
-		if err != nil {
+		if err := lock(tx); err != nil {
 			return err
-		}
-		if tag.RowsAffected() == 0 {
-			return ErrNotFound
 		}
 		if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtext('video:' || $1::text || ':' || ($2::bigint)::text))`, actor.Type, actor.ID); err != nil {
 			return err
@@ -420,7 +529,7 @@ func (a *App) BeginStoreVideo(ctx context.Context, branchID int64, actor UploadA
 		}
 		if open != nil {
 			old := time.Since(open.createdAt) > videoSendHours*time.Hour
-			same := open.branchID == branchID && open.source.Print == in.Source.Print && open.source.Size == in.Source.Size &&
+			same := open.branchID == actor.Branch && open.source.Print == in.Source.Print && open.source.Size == in.Source.Size &&
 				math.Abs(open.start-in.Start) < 0.05 && math.Abs(open.end-in.End) < 0.05
 			switch {
 			case old:
@@ -440,26 +549,32 @@ func (a *App) BeginStoreVideo(ctx context.Context, branchID int64, actor UploadA
 				dropped = open
 			}
 		}
-		n, secs, err := storeVideosToday(ctx, tx, branchID)
+		day, err := may(tx, rules)
+		if err != nil {
+			return err
+		}
+		n, secs, err := videosToday(ctx, tx, actor)
 		if err != nil {
 			return err
 		}
 		long := in.End - in.Start
-		if n >= rules.StoreCount {
-			return errVideoDay("count", rules.StoreCount)
+		if n >= day.count {
+			return errVideoDay("count", day.count)
 		}
-		if secs+long > float64(rules.StoreMins*60)+1 {
-			return errVideoDay("mins", rules.StoreMins)
+		if secs+long > float64(day.mins*60)+1 {
+			return errVideoDay("mins", day.mins)
 		}
 		// a new store keeps at most its total (docs/MERCHANT_SIGNUP_DESIGN.md §8.2)
-		if err := checkNewStoreUpload(ctx, tx, branchID, int64(long*float64(rules.Kbps*1000+videoAudio)/8)); err != nil {
-			return err
+		if actor.Branch != 0 {
+			if err := checkNewStoreUpload(ctx, tx, actor.Branch, int64(long*float64(rules.Kbps*1000+videoAudio)/8)); err != nil {
+				return err
+			}
 		}
 		source, _ := json.Marshal(in.Source)
 		format, _ := json.Marshal(videoFormat{rules.Side, rules.FPS, rules.Kbps})
 		v, err = scanVideo(tx.QueryRow(ctx, `INSERT INTO videos (token, actor_type, actor_id, branch_id, route, source, trim_start, trim_end, secs, parts, format)
-			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING `+videoCols,
-			newUploadToken(), actor.Type, actor.ID, branchID, in.Route, source, in.Start, in.End, long, in.Parts, format))
+			VALUES ($1,$2,$3,nullif($4,0),$5,$6,$7,$8,$9,$10,$11) RETURNING `+videoCols,
+			newUploadToken(), actor.Type, actor.ID, actor.Branch, in.Route, source, in.Start, in.End, long, in.Parts, format))
 		return err
 	})
 	if err != nil {
@@ -807,8 +922,11 @@ func (a *App) VideoLocation(ctx context.Context, token string, poster bool) (str
 		return "", errVideoNotFound
 	}
 	var key string
+	// one whose posts were all taken down is not given out any more
 	err := a.DB.QueryRow(ctx, `SELECT u.key FROM videos v JOIN uploads u ON u.token = CASE WHEN $2 THEN v.poster_object ELSE v.object END
-		WHERE v.token=$1 AND u.state='ready' AND u.bucket='public'`, token, poster).Scan(&key)
+		WHERE v.token=$1 AND u.state='ready' AND u.bucket='public'
+			AND (NOT EXISTS (SELECT 1 FROM posts WHERE `+postVideoID+` = v.id)
+				OR EXISTS (SELECT 1 FROM posts WHERE `+postVideoID+` = v.id AND status NOT IN ('deleted', 'removed')))`, token, poster).Scan(&key)
 	if isNoRows(err) {
 		return "", errVideoNotFound
 	}
@@ -823,8 +941,10 @@ func (a *App) VideoLocation(ctx context.Context, token string, poster bool) (str
 // VideoRow is a video as the platform's page lists it: which way it went,
 // how long each step took, what went wrong (§12).
 type VideoRow struct {
-	ID       int64           `json:"id"`
-	Store    string          `json:"store"`
+	ID int64 `json:"id"`
+	// Store is the store that sent it, Customer the customer's name
+	Store    string          `json:"store,omitempty"`
+	Customer string          `json:"customer,omitempty"`
 	Route    string          `json:"route"`
 	State    string          `json:"state"`
 	Error    string          `json:"error,omitempty"`
@@ -863,12 +983,13 @@ func (a *App) VideoRulesOf(ctx context.Context) (*VideoRulesPage, error) {
 	if err := a.DB.QueryRow(ctx, `SELECT coalesce(sum(sent_bytes), 0)::bigint FROM videos WHERE created_at > now() - interval '1 day'`).Scan(&out.SentToday); err != nil {
 		return nil, err
 	}
-	err = rowsEach(ctx, a.DB, `SELECT v.id, coalesce(b.name, ''), v.route, v.state, v.error, v.detail, v.secs, v.source, v.size, v.rendered, v.ai_verdict,
+	err = rowsEach(ctx, a.DB, `SELECT v.id, coalesce(b.name, ''), CASE WHEN v.actor_type='customer' THEN coalesce(nullif(c.nickname, ''), '食客') ELSE '' END, v.route, v.state, v.error, v.detail, v.secs, v.source, v.size, v.rendered, v.ai_verdict,
 			v.ai_reason, v.client, v.created_at, v.sent_at, v.made_at, v.ready_at
-		FROM videos v LEFT JOIN branches b ON b.id = v.branch_id ORDER BY v.id DESC LIMIT 50`, nil, func(r pgx.Rows) error {
+		FROM videos v LEFT JOIN branches b ON b.id = v.branch_id LEFT JOIN customers c ON v.actor_type='customer' AND c.id = v.actor_id
+		ORDER BY v.id DESC LIMIT 50`, nil, func(r pgx.Rows) error {
 		var v VideoRow
 		var source []byte
-		if err := r.Scan(&v.ID, &v.Store, &v.Route, &v.State, &v.Error, &v.Detail, &v.Secs, &source, &v.Size, &v.Rendered, &v.Verdict,
+		if err := r.Scan(&v.ID, &v.Store, &v.Customer, &v.Route, &v.State, &v.Error, &v.Detail, &v.Secs, &source, &v.Size, &v.Rendered, &v.Verdict,
 			&v.Reason, &v.Client, &v.At, &v.SentAt, &v.MadeAt, &v.ReadyAt); err != nil {
 			return err
 		}

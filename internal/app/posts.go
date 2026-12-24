@@ -753,7 +753,7 @@ func (a *App) DeletePost(ctx context.Context, branchID, postID int64) error {
 			}
 			var other bool
 			if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM posts WHERE status NOT IN ('deleted', 'removed')
-				AND media @> jsonb_build_array(jsonb_build_object('video', $1::bigint)))`, m.Video).Scan(&other); err != nil {
+				AND `+postVideoID+` = $1)`, m.Video).Scan(&other); err != nil {
 				return err
 			}
 			if !other {
@@ -1300,16 +1300,21 @@ type StorePostList struct {
 	Heat bool `json:"heat"`
 }
 
-// videoWay fills in how far the video of a store's post is while it is not out.
+// videoWay fills in how far the video of a post is while it is not out, for
+// the store or the customer whose post it is.
 func (a *App) videoWay(ctx context.Context, p *postRow) error {
 	if p.Status != "preparing" && p.Status != "scheduled" && p.Status != "pending" {
 		return nil
+	}
+	who := UploadActor{Branch: p.branchID}
+	if p.customerID != 0 {
+		who = UploadActor{Type: "customer", ID: p.customerID}
 	}
 	for i := range p.Media {
 		if p.Media[i].Video == 0 {
 			continue
 		}
-		way, err := a.Video(ctx, UploadActor{Branch: p.branchID}, p.Media[i].Video)
+		way, err := a.Video(ctx, who, p.Media[i].Video)
 		if err != nil && err != errVideoNotFound {
 			return err
 		}
