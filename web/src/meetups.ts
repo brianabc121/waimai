@@ -5,9 +5,12 @@
 // A meetup's times are its place's (meetupWhen.ts).
 import { ApiError, get, newKey, patch, post, put } from './api'
 import { extend, intlTag, t } from './i18n'
+import { money } from './moneyFmt'
 import { clockOf, dayOf, daysBetween, localDay, minutesBetween, progressOf } from './meetupWhen'
 import { ownError } from './ownGroups'
 import { plazaError } from './plaza'
+import type { CardView } from './cards'
+import { classErr } from './classes'
 import type { FeedPost, PostFace, PostMedia } from './posts'
 
 export type MeetupPhase = 'review' | 'signing' | 'full' | 'closed' | 'started' | 'done' | 'cancelled' | 'removed' | 'folded'
@@ -24,7 +27,12 @@ export interface MeetupCard {
   went?: number; shot_count?: number
   // on the channel's map (HZ29): a private place only an area area_m round
   pin?: MeetupPin
+  // a store's class whose seats are its sign-ups (HZ51): the price, the seats left
+  class?: MeetupClass
 }
+export interface MeetupClass { session_id: number; name: string; price: number; currency: string; left: number; wait_open: boolean; cancelled?: boolean }
+// the coupon checking in gives (HZ47); given: the one looking got it
+export interface MeetupCoupon { name: string; kind: string; value: number; threshold: number; currency: string; valid_days: number; given?: boolean }
 export interface MeetupPin { lat: number; lng: number; area_m?: number }
 export interface MeetupFace extends PostFace { plus: number; hidden?: boolean }
 export interface MeetupStore { branch_id: number; brand_id: number; slug: string; name: string; logo?: string }
@@ -41,6 +49,12 @@ export interface MeetupPage extends MeetupCard {
   // again and its group (HZ38–HZ42): group_id when the one looking is in its group; series for its host;
   // again_off: held again by its host, and one not its host said no more of theirs
   group_on: boolean; group_id?: number; series_no?: number; weeks?: number; series?: MeetupSeries; again_off?: boolean
+  // a group order hung on it (HZ53), /go/<code>
+  go_code?: string
+  // a store's (§9): its goods (HZ46), the coupon of checking in (HZ47), its fans' group with the brand's code for
+  // those going (HZ43); to the store, what it set
+  items?: CardView[]; coupon?: MeetupCoupon; fan_group?: boolean; fan_code?: string
+  item_ids?: number[]; coupon_batch?: number; class_id?: number; brand_id?: number
 }
 // a meetup held every week (HZ39), as its host sees it: the next week, not made yet, and whether it is skipped
 export interface MeetupSeries { no: number; weeks: number; next?: string; next_no?: number; skipped?: boolean; stopped?: boolean }
@@ -60,16 +74,20 @@ export interface MeetupIn {
   title: string; intro: string; category: string; photos: MeetupPhoto[]; starts_at: string; minutes: number
   place_kind: 'public' | 'store' | 'private'; place_name: string; place_line: string; at: [number, number] | null; store_brand: number; store_slug: string
   min_people: number | null; max_people: number; plus_max: number; close_minutes: number; approve: boolean; questions: string[]
-  fee_kind: 'free' | 'aa' | 'pay'; fee_text: string; audience: 'public' | 'groups' | 'link'; groups: number[]; list_shown: boolean
+  fee_kind: 'free' | 'aa' | 'pay' | 'class'; fee_text: string; audience: 'public' | 'groups' | 'link'; groups: number[]; list_shown: boolean
   to_feed: boolean; words: string; lang: string; notes_ok: boolean; anyway: boolean; checkin: boolean
   // its group (HZ40); held again from one over (HZ38); every week for so many weeks (HZ39), on starting only
   group?: boolean; again_of?: number; weeks?: number
+  // a group order's link to hang on it (HZ53)
+  go_code?: string
+  // a store's (§9): the brand holding it, a class's session (fee class), the coupon of checking in, goods shown, "进店铺粉丝群"
+  brand_id?: number; class_id?: number; coupon_batch?: number; items?: number[]; fan_group?: boolean
 }
 export interface SavedMeetup { id: number; code: string; status: string; post_id: number }
 export interface MeetupPerson extends PostFace {
   status: 'going' | 'pending' | 'wait' | 'interested' | 'left' | 'declined' | 'removed' | 'missed'
   plus: number; answers: string[]; hidden: boolean; asked_at: string; late_leave?: boolean; moved_ok?: boolean
-  arrived_at?: string; arrived_how?: 'scan' | 'pass' | 'list'; noshow_at?: string; noshows?: number
+  arrived_at?: string; arrived_how?: 'scan' | 'pass' | 'list' | 'class'; noshow_at?: string; noshows?: number
 }
 export interface MeetupAsk {
   lat?: number; lng?: number; plaza?: number; sort?: string; day?: string; cat?: string; free?: boolean; who?: string; open?: boolean
@@ -78,8 +96,11 @@ export interface MeetupAsk {
   map?: boolean
 }
 
-// HZ4; 商家活动 is a store's only (the third part)
+// HZ4; 商家活动 is a store's only (§9)
 export const MEETUP_CATS = ['food', 'sport', 'outdoor', 'hobby', 'family', 'learn', 'festival', 'charity', 'hometown', 'other'] as const
+export const STORE_MEETUP_CATS = ['store', ...MEETUP_CATS] as const
+// a store's meetup shows so many of its goods (HZ46)
+export const MEETUP_ITEMS_MAX = 6
 export const MEETUP_SORTS = ['soon', 'rec', 'near'] as const
 export const MEETUP_DAYS = ['', 'today', 'tomorrow', 'weekend'] as const
 export const MY_MEETUP_TABS = ['going', 'interested', 'hosting', 'been'] as const
@@ -98,34 +119,37 @@ function query(a: Record<string, unknown>): string {
 }
 
 const C = '/customer/meetups'
+// its host's: the customer's, or a store's back office (bid, docs/MEETUP_DESIGN.md §9)
+const H = (bid = 0) => bid ? `/merchant/branches/${bid}/meetups` : C
 export const meetupList = (a: MeetupAsk) => get<MeetupList>('/meetups' + query({ ...a }))
 export const meetupPage = (code: string, lat?: number, lng?: number) => get<MeetupPage>(`/meetups/${encodeURIComponent(code)}` + query({ lat, lng }))
 export const meetupQuota = (country = '') => get<MeetupQuota>(`${C}/quota` + query({ country }))
 export const myMeetups = (tab: string, offset = 0) => get<MeetupList>('/customer/my-meetups' + query({ tab, offset }))
 export const createMeetup = (m: MeetupIn, key = newKey()) => post<SavedMeetup>(C, m, { 'Idempotency-Key': key })
-export const ownMeetup = (id: number) => get<MeetupPage>(`${C}/${id}`)
+export const ownMeetup = (id: number, bid = 0) => get<MeetupPage>(`${H(bid)}/${id}`)
 export const editMeetup = (id: number, m: MeetupIn) => patch(`${C}/${id}`, m)
-export const cancelMeetup = (id: number, note: string) => post(`${C}/${id}/cancel`, { note }, { 'Idempotency-Key': newKey() })
-export const goAnyway = (id: number) => post(`${C}/${id}/go`, {}, { 'Idempotency-Key': newKey() })
-export const extendMeetup = (id: number, closesAt: string) => post(`${C}/${id}/extend`, { closes_at: closesAt }, { 'Idempotency-Key': newKey() })
-export const newMeetupLink = (id: number) => post<{ code: string }>(`${C}/${id}/link`, {}, { 'Idempotency-Key': newKey() })
-export const joinMeetup = (id: number, j: { code: string; plus: number; answers: string[]; hidden: boolean; no_group?: boolean }) =>
-  post<{ status: MeetupMine }>(`${C}/${id}/join`, j, { 'Idempotency-Key': newKey() })
+export const cancelMeetup = (id: number, note: string, bid = 0) => post(`${H(bid)}/${id}/cancel`, { note }, { 'Idempotency-Key': newKey() })
+export const goAnyway = (id: number, bid = 0) => post(`${H(bid)}/${id}/go`, {}, { 'Idempotency-Key': newKey() })
+export const extendMeetup = (id: number, closesAt: string, bid = 0) => post(`${H(bid)}/${id}/extend`, { closes_at: closesAt }, { 'Idempotency-Key': newKey() })
+export const newMeetupLink = (id: number, bid = 0) => post<{ code: string }>(`${H(bid)}/${id}/link`, {}, { 'Idempotency-Key': newKey() })
+// a class's (HZ51): name the seat is booked in, wait on its waitlist when full; seat the booking and its order
+export const joinMeetup = (id: number, j: { code: string; plus: number; answers: string[]; hidden: boolean; no_group?: boolean; name?: string; wait?: boolean }) =>
+  post<{ status: MeetupMine; seat?: { seat_id: number; status: string; wait_pos?: number; order?: { order_id?: number; order_no: string; public_no: string; access_token: string; status: string } } }>(`${C}/${id}/join`, j, { 'Idempotency-Key': newKey() })
 export const meetupInterest = (id: number, on: boolean, code: string) => put(`${C}/${id}/interest`, { on, code })
 export const leaveMeetup = (id: number) => post(`${C}/${id}/leave`, {}, { 'Idempotency-Key': newKey() })
 export const answerMove = (id: number, stay: boolean) => post(`${C}/${id}/move`, { stay }, { 'Idempotency-Key': newKey() })
 export const meetupHidden = (id: number, hidden: boolean) => put(`${C}/${id}/hidden`, { hidden })
-export const meetupPeople = (id: number) => get<{ people: MeetupPerson[] }>(`${C}/${id}/people`)
-export const meetupDecide = (id: number, handle: string, what: 'approve' | 'decline' | 'remove' | 'arrived' | 'noshow' | 'clear') =>
-  post(`${C}/${id}/people/${encodeURIComponent(handle)}/${what}`, {}, { 'Idempotency-Key': newKey() })
+export const meetupPeople = (id: number, bid = 0) => get<{ people: MeetupPerson[] }>(`${H(bid)}/${id}/people`)
+export const meetupDecide = (id: number, handle: string, what: 'approve' | 'decline' | 'remove' | 'arrived' | 'noshow' | 'clear', bid = 0) =>
+  post(`${H(bid)}/${id}/people/${encodeURIComponent(handle)}/${what}`, {}, { 'Idempotency-Key': newKey() })
 // the day and after (HZ34–HZ37)
-export const checkinCode = (id: number) => get<MeetupCheckinCode>(`${C}/${id}/checkin-code`)
+export const checkinCode = (id: number, bid = 0) => get<MeetupCheckinCode>(`${H(bid)}/${id}/checkin-code`)
 export const checkIn = (id: number, token: string) => post(`${C}/${id}/checkin`, { token }, { 'Idempotency-Key': newKey() })
-export const checkInPass = (id: number, pass: string) => post<PostFace & { plus: number }>(`${C}/${id}/pass`, { pass }, { 'Idempotency-Key': newKey() })
+export const checkInPass = (id: number, pass: string, bid = 0) => post<PostFace & { plus: number }>(`${H(bid)}/${id}/pass`, { pass }, { 'Idempotency-Key': newKey() })
 export const sayNoShow = (id: number, note: string) => post(`${C}/${id}/noshow-note`, { note }, { 'Idempotency-Key': newKey() })
 export const shootMeetup = (id: number, s: { body: string; photos: MeetupPhoto[]; to_feed: boolean; lang: string }, key = newKey()) =>
   post<{ id: number; status: string }>(`${C}/${id}/shots`, s, { 'Idempotency-Key': key })
-export const foldShot = (id: number, postID: number, folded: boolean) => put(`${C}/${id}/shots/${postID}/fold`, { folded })
+export const foldShot = (id: number, postID: number, folded: boolean, bid = 0) => put(`${H(bid)}/${id}/shots/${postID}/fold`, { folded })
 // again and its group (HZ38–HZ42)
 export const setMeetupGroup = (id: number, on: boolean) => post(`${C}/${id}/group`, { on }, { 'Idempotency-Key': newKey() })
 export const keepMeetupGroup = (id: number) => post(`${C}/${id}/group/keep`, {}, { 'Idempotency-Key': newKey() })
@@ -173,10 +197,19 @@ export function placeText(m: MeetupCard): string {
 }
 export const kmText = (km: number) => km < 1 ? t('hz.m', { n: Math.max(100, Math.round(km * 10) * 100) }) : t('hz.km', { n: km < 10 ? km.toFixed(1) : Math.round(km) })
 // "AA 约 ₱250", "到场付 ₱450 含饮料", "免费"
-export function feeText(m: { fee_kind: string; fee_text?: string }): string {
+// a class's (HZ51): "₱800 · 剩 3 个名额"
+export function feeText(m: { fee_kind: string; fee_text?: string; class?: MeetupClass }): string {
   if (m.fee_kind === 'free') return t('hz.fee.free')
+  if (m.class) return classFeeText(m.class)
   return `${t('hz.fee.' + m.fee_kind)} ${m.fee_text ?? ''}`.trim()
 }
+// a coupon's worth: "满 ₱300 减 ₱50", "立减 ₱20", "配送费减 ₱49"
+export function couponText(c: { kind: string; value: number; threshold: number; currency: string }): string {
+  const off = money(c.value, c.currency)
+  if (c.kind === 'store_delivery') return t('hz.coupon.delivery', { off })
+  return c.threshold > 0 ? t('hz.coupon.threshold', { min: money(c.threshold, c.currency), off }) : t('hz.coupon.off', { off })
+}
+export const classFeeText = (c: MeetupClass) => c.left > 0 ? t('hz.class.fee_left', { price: money(c.price, c.currency), n: c.left }) : t('hz.class.fee_full', { price: money(c.price, c.currency) })
 // "6/10 人", and how far it got
 export const countText = (m: MeetupCard) => t('hz.count', { n: m.going, max: m.max_people })
 export function progressText(m: MeetupCard): string {
@@ -253,7 +286,23 @@ export function meetupError(e: unknown): string {
     case 'MEETUP_GROUP_NONE': return t('hz.e.group_none')
     case 'OWN_GROUP_LIMIT': case 'GROUPS_CLOSED': case 'GROUP_BLOCKED': return ownError(e)
     case 'DAILY_LIMIT': if (d.what === 'meetups') return t('hz.e.daily', { n: d.limit ?? 0 }); break
+    // a store's (§9)
+    case 'MEETUP_PROMO': return t('hz.e.promo')
+    case 'MEETUP_STORE_PLACE': return t('hz.e.store_place')
+    case 'MEETUP_GOODS': return t('hz.e.goods')
+    case 'MEETUP_COUPON': return t('hz.e.coupon')
+    case 'MEETUP_GO_CODE': return t('hz.e.go_code')
+    case 'MEETUP_NO_FANS': return t('hz.e.no_fans')
+    case 'MEETUP_CLASS': return t('hz.e.class_fixed')
+    case 'MEETUP_CLASS_TAKEN': return t('hz.e.class_taken')
+    case 'MEETUP_CLASS_UNKNOWN': return t('hz.e.class_unknown')
+    case 'MEETUP_CLASS_OFF': return t('hz.e.class_off')
+    case 'MEETUP_CLASS_DESK': return t('hz.e.class_desk')
+    case 'CHECKIN_CLASS': return t('hz.e.checkin_class')
+    case 'BRAND_UNKNOWN': return t('hz.e.brand')
   }
+  // a class's seat (HZ51): the class's own words
+  if (e.code.startsWith('CLASS_') || e.code === 'ITEM_UNAVAILABLE' || e.code === 'TOO_MANY_BOOKINGS' || e.code === 'TOO_FAR') return classErr(e)
   return plazaError(e)
 }
 
@@ -522,4 +571,41 @@ extend({
   'hz.e.group_fixed': ['活动群只有报名去的人能进，不能发邀请链接或转让', 'Only those going are in an event group: no invite links and no handing it over'],
   'hz.e.group_keep': ['活动结束后、群解散前才能留下这个群', 'The group is kept after the event and before it closes'],
   'hz.e.group_none': ['这个活动没有活动群', 'This event has no group'],
+})
+
+// a store's (docs/MEETUP_DESIGN.md §9): a class's places, its goods, the coupon of checking in, its fans' group, a group order
+extend({
+  'hz.store_soon': ['近期活动', 'Coming up'],
+  'hz.class.fee_left': ['{price} · 剩 {n} 个名额', '{price} · {n} places left'], 'hz.class.fee_full': ['{price} · 名额满了，可以排候补', '{price} · full, the waitlist is open'],
+  'hz.class.join': ['报名 {price}', 'Sign up · {price}'], 'hz.class.wait': ['排候补', 'Join the waitlist'],
+  'hz.class.note': ['报名就是约这节课的名额：生成服务订单，到店签到后结账，取消照课程的规则', 'Signing up books a place in the class: a service order, paid at the store after checking in; cancelling goes by the class'],
+  'hz.class.booked': ['约好了，到店签到后结账', 'Booked. Pay at the store after checking in'],
+  'hz.class.waiting': ['已排上候补，有名额会自动补上并通知你', 'On the waitlist: a place that comes up is yours, and we tell you'],
+  'hz.class.leave_ok': ['退出就是取消这节课的名额，照课程的取消规则（太晚取消可能扣次卡）。确定退出？', 'Leaving gives up your place in the class, by its rules (a late cancel may use a visit of your card). Leave?'],
+  'hz.class.name': ['用谁的名字约', 'Name for the booking'], 'hz.class.name_ph': ['不填就用社区昵称', 'Your community name if empty'],
+  'hz.class.wait_ok': ['名额满了，我愿意排候补（补上时才建订单）', 'Full: put me on the waitlist (the order is made when a place comes up)'],
+  'hz.class.order': ['看订单', 'View the order'],
+  'hz.coupon.threshold': ['满 {min} 减 {off}', '{off} off {min}+'], 'hz.coupon.off': ['立减 {off}', '{off} off'], 'hz.coupon.delivery': ['配送费减 {off}', '{off} off delivery'],
+  'hz.coupon.days': ['{n} 天有效', 'good for {n} days'],
+  'hz.coupon.at_checkin': ['签到送券：{what}', 'Check in for a coupon: {what}'], 'hz.coupon.given': ['已领到，在“我的优惠”里', 'Got it, in My coupons'],
+  'hz.fans_go': ['进店铺粉丝群', 'Join the store\'s fan group'],
+  'hz.go_order': ['一起点吃的：拼单', 'Order together: group order'], 'hz.go_order_sub': ['点进去照拼单的规矩加商品、下单', 'Add what you want and order, by the group order\'s rules'],
+  'hz.items': ['本店推荐', 'From the store'],
+  'hz.f.go': ['挂拼单（选填）', 'A group order (optional)'], 'hz.f.go_ph': ['粘贴你开的拼单链接', 'Paste the link of a group order you started'],
+  'hz.f.go_note': ['报名的人在活动页点进拼单一起点外卖，比如送到公园', 'Those going order together from the event\'s page, say to the park'],
+  'hz.f.go_bad': ['这不像拼单链接（…/go/xxxx）', 'That does not look like a group order link (…/go/xxxx)'],
+  'hz.ci.how.class': ['{time} 课程签到', '{time} at the class desk'],
+  'hz.e.promo': ['这看起来是优惠，请到“优惠活动”里发', 'This looks like an offer: post it in Offers'],
+  'hz.e.store_place': ['商家的活动只能在本店或公共地点', 'A store\'s event is at the store or a public place'],
+  'hz.e.goods': ['只能挂本品牌在卖的商品，最多 6 件', 'Only goods the brand sells, 6 at most'],
+  'hz.e.coupon': ['这张券不能用：只能选本品牌进行中的领券或粉丝群券', 'Pick a coupon of the brand still being given out'],
+  'hz.e.go_code': ['这个拼单不能挂：只能挂自己开着的拼单', 'Only an open group order of your own'],
+  'hz.e.no_fans': ['本品牌还没有粉丝群', 'The brand has no fan group'],
+  'hz.e.class_fixed': ['课程活动的名额到开课前都占着，不能提前成行或延长截止', 'A class\'s places stay taken until it starts'],
+  'hz.e.class_taken': ['这节课已经挂在另一个活动上了', 'This session is on another event already'],
+  'hz.e.class_unknown': ['找不到这节课程场次', 'No such session'],
+  'hz.e.class_off': ['课程活动要在课表里取消那一节，活动会跟着取消', 'Cancel the session in the timetable; the event follows'],
+  'hz.e.class_desk': ['课程活动的名单在“服务 → 课程”里管', 'A class\'s people are managed in Services → Classes'],
+  'hz.e.checkin_class': ['课程活动在前台给课程签到', 'A class\'s check-in is at the class desk'],
+  'hz.e.brand': ['这个品牌不能发活动', 'This brand cannot hold events'],
 })

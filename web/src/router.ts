@@ -252,6 +252,11 @@ export const router = createRouter({
         // how fast this phone makes a video (docs/PLAZA_VIDEO_DESIGN.md §16)
         { path: 'video-test', component: () => import('./views/VideoTestView.vue') },
         { path: 'card-sends', component: () => import('./views/CardSendsView.vue') },
+        // the store's meetups (docs/MEETUP_DESIGN.md §9)
+        { path: 'meetups', component: () => import('./views/meetups/StoreMeetupsView.vue') },
+        { path: 'meetups/new', component: () => import('./views/meetups/StoreMeetupForm.vue') },
+        { path: 'meetups/:id(\\d+)', component: () => import('./views/meetups/StoreMeetupManage.vue'), props: true },
+        { path: 'meetups/:id(\\d+)/edit', component: () => import('./views/meetups/StoreMeetupForm.vue'), props: true },
         { path: 'marketing', component: () => import('./views/marketing/MarketingView.vue') },
         { path: 'packs', component: () => import('./views/marketing/PacksView.vue') },
         { path: 'commission', component: () => import('./views/CommissionView.vue') },

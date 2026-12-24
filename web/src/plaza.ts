@@ -236,6 +236,8 @@ extend({
   'pz.far_here': ['这里', 'this city'],
   'pz.topic.all': ['全部', 'All'], 'pz.topic.video': ['视频', 'Videos'], 'pz.topic.show': ['晒单', 'Show & tell'], 'pz.topic.ask': ['求推荐', 'Ask'],
   'pz.topic.new': ['新店', 'New places'], 'pz.topic.deal': ['优惠', 'Deals'], 'pz.topic.store': ['商家动态', 'From stores'],
+  // a meetup's post (docs/MEETUP_DESIGN.md HZ13)
+  'pz.topic.meetup': ['活动', 'Events'],
   'pz.search': ['搜索', 'Search'], 'pz.search_ph': ['搜店名、商品、话题', 'Stores, items or topics'],
   'pz.choose_city': ['选择城市', 'Choose a city'],
   'pz.write': ['发言', 'Post'],

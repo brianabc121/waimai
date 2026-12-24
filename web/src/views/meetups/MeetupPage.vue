@@ -7,17 +7,21 @@
 // 不经手钱"; how far it got; who goes; its host and what the system kept of
 // them; its talk, which is its post's comments. At the bottom what the one
 // looking can do: sign up, ask to join or wait, interested; going: leave;
-// its host: manage and edit.
+// its host: manage and edit. A store's (§9): a class's price and places,
+// signing up being booking a place (HZ51); its goods, the coupon of checking
+// in, its fans' group (HZ43, HZ46, HZ47); a group order hung on it (HZ53).
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ApiError } from '../../api'
+import { cardLink, type CardView } from '../../cards'
 import { customer, loadCustomer, loginRoute } from '../../customer'
 import { t } from '../../i18n'
 import { mall } from '../../mall'
 import {
-  answerMove, catLook, catName, closesText, countText, feeText, joinMeetup, leaveMeetup, meetupError, meetupHidden, meetupInterest, meetupPage,
+  answerMove, catLook, catName, closesText, countText, couponText, feeText, joinMeetup, leaveMeetup, meetupError, meetupHidden, meetupInterest, meetupPage,
   phaseText, progressText, seriesText, setAgainOff, soonText, spanText, whenText, type MeetupPage,
 } from '../../meetups'
+import { money } from '../../moneyFmt'
 import { avatarOf, type PostFace } from '../../posts'
 import { storePath } from '../../site'
 import PlazaPage from '../plaza/PlazaPage.vue'
@@ -35,7 +39,9 @@ const error = ref(''), gone = ref(''), busy = ref(false), note = ref('')
 const sharing = ref(false), joining = ref(false), gating = ref(false), calOpen = ref(false)
 // opened from the host's check-in code (HZ34): /events/<code>?ci=<token>
 const token = computed(() => typeof route.query.ci === 'string' ? route.query.ci : '')
-const j = reactive({ plus: 0, answers: [] as string[], hidden: false, promise: false, group: true, error: '' })
+const j = reactive({ plus: 0, answers: [] as string[], hidden: false, promise: false, group: true, error: '', name: '', wait: false })
+// a class's seat just booked: its order (HZ51)
+const orderTo = ref('')
 
 async function load() {
   error.value = ''
@@ -58,7 +64,12 @@ const inIt = computed(() => ['going', 'pending', 'wait'].includes(mine.value))
 const over = computed(() => !!m.value && ['done', 'cancelled', 'removed'].includes(m.value.phase))
 const canJoin = computed(() => !!m.value && (m.value.phase === 'signing' || m.value.phase === 'full') && !host.value && !inIt.value &&
   !['declined', 'removed'].includes(mine.value))
-const joinWord = computed(() => !m.value ? '' : m.value.phase === 'full' ? t('hz.wait_join') : m.value.approve ? t('hz.ask_join') : t('hz.join'))
+const cls = computed(() => m.value?.class ?? null)
+const classFull = computed(() => !!cls.value && cls.value.left <= 0)
+const joinWord = computed(() => !m.value ? '' : cls.value ? (classFull.value ? t('hz.class.wait') : t('hz.class.join', { price: money(cls.value.price, cls.value.currency) }))
+  : m.value.phase === 'full' ? t('hz.wait_join') : m.value.approve ? t('hz.ask_join') : t('hz.join'))
+const items = computed(() => (m.value?.items ?? []).filter(v => v.state === 'ok' || v.state === 'sold_out' || v.state === 'paused'))
+const itemTo = (v: CardView) => cardLink(v)
 const bar = computed(() => {
   const x = m.value
   if (!x) return 0
@@ -97,18 +108,20 @@ function openJoin() {
   const x = m.value
   if (!x) return
   if (!customer.verified) { void signIn(); return }
-  Object.assign(j, { plus: 0, answers: x.questions.map(() => ''), hidden: false, promise: false, group: true, error: '' })
+  Object.assign(j, { plus: 0, answers: x.questions.map(() => ''), hidden: false, promise: false, group: true, error: '', name: '', wait: false })
   joining.value = true
 }
-const ready = computed(() => j.promise && (m.value?.questions ?? []).every((_, i) => (j.answers[i] ?? '').trim()))
+const ready = computed(() => j.promise && (m.value?.questions ?? []).every((_, i) => (j.answers[i] ?? '').trim()) && (!classFull.value || j.wait))
 async function join() {
   const x = m.value
   if (!x || !ready.value || busy.value) return
   busy.value = true; j.error = ''
   try {
-    const r = await joinMeetup(x.id, { code: props.code.toUpperCase(), plus: j.plus, answers: j.answers.map(a => a.trim()), hidden: j.hidden, no_group: x.group_on && !j.group })
+    const r = await joinMeetup(x.id, { code: props.code.toUpperCase(), plus: j.plus, answers: j.answers.map(a => a.trim()), hidden: j.hidden, no_group: x.group_on && !j.group,
+      ...(x.class ? { name: j.name.trim(), wait: j.wait } : {}) })
     joining.value = false
-    say(t('hz.j.done.' + r.status))
+    orderTo.value = r.seat?.order?.access_token ? `/o/${r.seat.order.access_token}` : ''
+    say(t(x.class ? (r.status === 'wait' ? 'hz.class.waiting' : 'hz.class.booked') : 'hz.j.done.' + r.status))
     await load()
   } catch (e) {
     if (e instanceof ApiError && e.code === 'COMMUNITY_GATE') gating.value = true
@@ -131,7 +144,7 @@ function leave() {
   const x = m.value
   if (!x) return
   const late = Date.parse(x.closes_at) <= Date.now() || Date.parse(x.starts_at) - Date.now() <= 2 * 3600e3
-  if (!confirm(t(late && !asked.value ? 'hz.leave_late' : 'hz.leave_ok'))) return
+  if (!confirm(t(x.class ? 'hz.class.leave_ok' : late && !asked.value ? 'hz.leave_late' : 'hz.leave_ok'))) return
   void act(() => leaveMeetup(x.id))
 }
 const move = (stay: boolean) => { const x = m.value; if (x) void act(() => answerMove(x.id, stay)) }
@@ -171,7 +184,9 @@ const againTell = (on: boolean) => { const x = m.value; if (x) void act(() => se
             <router-link v-if="m.store" :to="storePath(m.store.slug)" class="linkish small">{{ t('hz.store_page') }} ›</router-link></span>
           <a v-if="navLink" :href="navLink" target="_blank" rel="noopener" class="side">{{ t('hz.navigate') }}</a></div>
         <div class="row"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="8.5" /><path d="M9.5 9.5h4a1.8 1.8 0 0 1 0 3.6h-3a1.8 1.8 0 0 0 0 3.6h4M12 7.5v1.8M12 16.7v1.8" /></svg>
-          <span><b data-testid="meetup-fee">{{ feeText(m) }}</b><small>{{ t('hz.no_money') }}</small></span></div>
+          <span><b data-testid="meetup-fee">{{ feeText(m) }}</b><small>{{ cls ? t('hz.class.note') : t('hz.no_money') }}</small>
+            <small v-if="m.coupon" class="gift" data-testid="meetup-coupon" :data-given="!!m.coupon.given">🎁 {{ t('hz.coupon.at_checkin', { what: couponText(m.coupon) }) }}
+              <template v-if="m.coupon.given"> · <router-link to="/me/coupons" class="linkish">{{ t('hz.coupon.given') }} ›</router-link></template></small></span></div>
         <div class="bar"><span :style="{ width: bar + '%' }" /><i v-if="minMark" :style="{ insetInlineStart: minMark + '%' }" /></div>
         <div class="cnt"><span data-testid="meetup-count">{{ countText(m) }}<template v-if="m.min_people"> · {{ t('hz.at_least', { n: m.min_people }) }}</template></span>
           <span v-if="m.waiting" class="muted">{{ t('hz.pg.full', { n: m.waiting }) }}</span></div>
@@ -198,6 +213,8 @@ const againTell = (on: boolean) => { const x = m.value; if (x) void act(() => se
         <div v-if="asked" class="moved" data-testid="meetup-moved"><span>{{ t('hz.moved', { when: whenText(m) }) }}</span>
           <button type="button" class="btn small primary" :disabled="busy" data-testid="meetup-stay" @click="move(true)">{{ t('hz.still_go') }}</button>
           <button type="button" class="btn small" :disabled="busy" data-testid="meetup-go-away" @click="move(false)">{{ t('hz.not_go') }}</button></div>
+        <router-link v-if="orderTo" :to="orderTo" class="linkish small" data-testid="meetup-class-order">{{ t('hz.class.order') }} ›</router-link>
+        <router-link v-if="m.fan_code" :to="`/g/${m.fan_code}?from=meetup`" class="btn small fan" data-testid="meetup-fans">💬 {{ t('hz.fans_go') }}</router-link>
         <div v-if="mine === 'going'" class="next">
           <h4>{{ t('hz.next') }}</h4>
           <ol>
@@ -217,6 +234,15 @@ const againTell = (on: boolean) => { const x = m.value; if (x) void act(() => se
 
       <router-link v-if="m.group_id" :to="`/groups/${m.group_id}`" class="card grp" data-testid="meetup-group">
         <span>💬 <b>{{ t('hz.group_go') }}</b></span><b class="rtl-flip" aria-hidden="true">›</b></router-link>
+
+      <router-link v-if="m.go_code && !over" :to="`/go/${m.go_code}`" class="card grp" data-testid="meetup-go-order">
+        <span>🛒 <b>{{ t('hz.go_order') }}</b><small class="muted">{{ t('hz.go_order_sub') }}</small></span><b class="rtl-flip" aria-hidden="true">›</b></router-link>
+      <section v-if="items.length" class="card" data-testid="meetup-items">
+        <h3>{{ t('hz.items') }}</h3>
+        <div class="goods"><router-link v-for="v in items" :key="v.id" :to="itemTo(v) || ''" class="good" :data-id="v.id">
+          <span class="gp"><img v-if="v.pic" :src="v.pic" alt="" loading="lazy" /><i v-else>{{ [...(v.name ?? '·')][0] }}</i></span>
+          <small>{{ v.name }}</small><b v-if="v.price != null">{{ money(v.price, v.currency || '') }}</b></router-link></div>
+      </section>
 
       <section v-if="m.host_kind === 'customer' || m.host" class="card hostc">
         <router-link :to="faceTo(m.host) || ''" class="who" data-testid="meetup-host">
@@ -289,6 +315,10 @@ const againTell = (on: boolean) => { const x = m.value; if (x) void act(() => se
             <label v-for="(q, i) in m.questions" :key="i" class="q"><span>{{ t('hz.j.asks', { name: m.host.name, q }) }}</span>
               <input v-model="j.answers[i]" maxlength="200" :placeholder="t('hz.j.answer_ph')" :data-testid="'meetup-answer-' + i" /></label>
             <small v-if="m.questions.length" class="muted">{{ t('hz.j.answers_note') }}</small>
+            <template v-if="cls">
+              <label class="q"><span>{{ t('hz.class.name') }}</span><input v-model="j.name" maxlength="30" :placeholder="t('hz.class.name_ph')" data-testid="meetup-class-name" /></label>
+              <label v-if="classFull" class="ck"><input v-model="j.wait" type="checkbox" data-testid="meetup-class-wait" />{{ t('hz.class.wait_ok') }}</label>
+            </template>
             <div v-if="m.plus_max" class="step"><span>{{ t('hz.j.plus') }}<small>{{ t('hz.j.plus_note', { n: m.plus_max }) }}</small></span>
               <span class="pm"><button type="button" :disabled="j.plus <= 0" @click="j.plus--">−</button><b data-testid="meetup-plus">{{ j.plus }}</b>
                 <button type="button" :disabled="j.plus >= m.plus_max" data-testid="meetup-plus-add" @click="j.plus++">+</button></span></div>
@@ -301,7 +331,7 @@ const againTell = (on: boolean) => { const x = m.value; if (x) void act(() => se
         </div>
         <div v-if="!gating" class="sheet-foot">
           <button class="btn primary block" :disabled="!ready || busy" data-testid="meetup-join-go">
-            {{ m.phase === 'full' ? t('hz.j.wait') : m.approve ? t('hz.j.ask') : j.plus ? t('hz.j.go_plus', { n: j.plus }) : t('hz.j.go') }}</button>
+            {{ cls ? joinWord : m.phase === 'full' ? t('hz.j.wait') : m.approve ? t('hz.j.ask') : j.plus ? t('hz.j.go_plus', { n: j.plus }) : t('hz.j.go') }}</button>
         </div>
       </form>
     </div>
@@ -312,6 +342,16 @@ const againTell = (on: boolean) => { const x = m.value; if (x) void act(() => se
 
 <style scoped>
 .mp { display: grid; gap: 10px; padding-bottom: 76px; }
+.gift { color: #8a5a00 !important; }
+.fan { justify-self: start; }
+.grp small { display: block; font-size: 12px; }
+.goods { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.good { display: grid; gap: 2px; color: var(--ink); text-decoration: none; min-width: 0; }
+.good small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12.5px; }
+.good b { font-size: 13px; color: var(--red); }
+.gp { aspect-ratio: 1; border-radius: 10px; overflow: hidden; background: #f1e3cf; display: grid; place-items: center; }
+.gp img { width: 100%; height: 100%; object-fit: cover; }
+.gp i { font-style: normal; font-size: 24px; color: #8a6d52; }
 .ic { border: 0; background: none; color: inherit; width: 36px; height: 36px; display: grid; place-items: center; cursor: pointer; border-radius: 50%; }
 .hero { position: relative; aspect-ratio: 16 / 9; max-height: 360px; border-radius: 14px; overflow: hidden; display: grid; place-items: center; background: #f1e3cf; }
 .hero img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }

@@ -2,6 +2,7 @@ package app_test
 
 import (
 	"context"
+	"slices"
 	"testing"
 	"time"
 
@@ -474,5 +475,72 @@ func TestStoreMeetupClassArrives(t *testing.T) {
 	noErr(t, testApp.DB.QueryRow(ctx, `SELECT arrived_how FROM meetup_people WHERE meetup_id=$1 AND customer_id=$2`, x.m.ID, ann).Scan(&how))
 	if how != "class" {
 		t.Fatalf("how: %s", how)
+	}
+}
+
+// What the back office's form may hang on a meetup (HZ43, HZ46, HZ47,
+// HZ50, HZ53): the brand's coupons still given out, the sessions to come of
+// its classes booked online that no meetup has yet; the store page's first
+// page has the brand's meetups to come (近期活动), gone once called off.
+func TestStoreMeetupPicks(t *testing.T) {
+	need(t)
+	ctx := context.Background()
+	c := newMeetupCity(t)
+	s := c.s
+	p, err := testApp.StoreMeetupPicks(ctx, s.branchID, 0)
+	noErr(t, err)
+	if len(p.Batches) != 0 || len(p.Classes) != 0 || len(p.Runs) != 0 || p.Fans || p.BrandID != brandOf(t, s.branchID) {
+		t.Fatalf("nothing yet: %+v", p)
+	}
+	batch := meetupBatch(t, s, "签到礼 "+wordOf("q", 3), "store_threshold", 5000, 30000)
+	p, err = testApp.StoreMeetupPicks(ctx, s.branchID, 0)
+	noErr(t, err)
+	if len(p.Batches) != 1 || p.Batches[0].ID != batch || p.Batches[0].Value != 5000 || p.Batches[0].Threshold != 30000 || p.Batches[0].Source != "claim" {
+		t.Fatalf("its coupon: %+v", p.Batches)
+	}
+	other := newStore(t, false)
+	if _, err := testApp.StoreMeetupPicks(ctx, s.branchID, brandOf(t, other.branchID)); err != app.ErrNotFound {
+		t.Fatalf("another store's brand: %v", err)
+	}
+
+	// the store page: its meetups to come on the first page only
+	m, err := c.storeStart(t, nil)
+	noErr(t, err)
+	f, err := testApp.StoreFeed(ctx, s.slug, 0, app.PostViewer{}, 0)
+	noErr(t, err)
+	if len(f.Meetups) != 1 || f.Meetups[0].ID != m.ID || f.Meetups[0].HostKind != "brand" {
+		t.Fatalf("近期活动: %+v", f.Meetups)
+	}
+	f, err = testApp.StoreFeed(ctx, s.slug, 0, app.PostViewer{}, 10)
+	noErr(t, err)
+	if len(f.Meetups) != 0 {
+		t.Fatalf("not on the next page: %d", len(f.Meetups))
+	}
+	noErr(t, testApp.StoreCancelMeetup(ctx, s.branchID, 0, m.ID, "下雨了"))
+	f, err = testApp.StoreFeed(ctx, s.slug, 0, app.PostViewer{}, 0)
+	noErr(t, err)
+	if len(f.Meetups) != 0 {
+		t.Fatalf("called off: %d", len(f.Meetups))
+	}
+
+	// a class's sessions: the one on a meetup is not offered, one to come is
+	x := newClassMeetup(t, time.Now().Add(50*time.Hour), 5, 3)
+	next, err := testApp.SaveClass(ctx, x.branchID, 0, x.classIn("Ana", "A", time.Now().Add(80*time.Hour), 6, 4, 1), x.staff0())
+	noErr(t, err)
+	shut, err := testApp.SaveClass(ctx, x.branchID, 0, x.classIn("Ana", "A", time.Now().Add(100*time.Hour), 6, 0, 1), x.staff0())
+	noErr(t, err)
+	p, err = testApp.StoreMeetupPicks(ctx, x.branchID, 0)
+	noErr(t, err)
+	var ids []int64
+	for _, cl := range p.Classes {
+		ids = append(ids, cl.SessionID)
+	}
+	if !slices.Contains(ids, next) || slices.Contains(ids, x.session) || slices.Contains(ids, shut) {
+		t.Fatalf("sessions %v: want %d, not %d (on a meetup) nor %d (none online)", ids, next, x.session, shut)
+	}
+	for _, cl := range p.Classes {
+		if cl.SessionID == next && (cl.OnlineSeats != 4 || cl.Price <= 0 || cl.Currency == "") {
+			t.Fatalf("the session: %+v", cl)
+		}
 	}
 }

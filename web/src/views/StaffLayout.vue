@@ -40,6 +40,7 @@ import './service/venue'
 import '../cardSends'
 import '../groupRuns'
 import { postBadge, postsNew } from '../posts'
+import { meetupsHereNew, storeMeetupBadge } from '../storeMeetups'
 import { deskBadge } from '../groups'
 import './groups/deskStrings'
 import './service/svcStrings'
@@ -152,7 +153,7 @@ const groupPages: Record<string, string[]> = {
   pos: ['/merchant/order/', '/merchant/queue'], orders: ['/merchant/orders', '/merchant/progress', '/merchant/voids'], svc: ['/merchant/service-desk', '/merchant/venues', '/merchant/home-visits', '/merchant/classes', '/merchant/booking', '/merchant/schedule'],
   cm: ['/merchant/members', '/merchant/addresses'], msg: ['/merchant/messages', '/merchant/groups', '/merchant/rider-chats', '/merchant/support', '/merchant/assistant'],
   deco: ['/merchant/media', '/merchant/templates', '/merchant/site-link'], fin: ['/merchant/cash', '/merchant/bills', '/merchant/reconcile', '/merchant/shifts', '/merchant/commission', '/merchant/credit', '/merchant/fees'],
-  dlv: ['/merchant/dispatch', '/merchant/riders', '/merchant/delivery-map'], stock: ['/merchant/stock'], parcel: ['/merchant/parcel/'], mk: ['/merchant/marketing', '/merchant/packs', '/merchant/promos', '/merchant/item-promos', '/merchant/card-sends', '/merchant/posts', '/merchant/group-runs'],
+  dlv: ['/merchant/dispatch', '/merchant/riders', '/merchant/delivery-map'], stock: ['/merchant/stock'], parcel: ['/merchant/parcel/'], mk: ['/merchant/marketing', '/merchant/packs', '/merchant/promos', '/merchant/item-promos', '/merchant/card-sends', '/merchant/posts', '/merchant/group-runs', '/merchant/meetups'],
 }
 const openGrps = ref<Record<string, boolean>>({})
 const isOpen = (g: string) => !!openGrps.value[g]
@@ -273,6 +274,8 @@ let postTimer = 0
 async function countPosts() {
   if (!session.branchId || !can('post.write') || document.visibilityState !== 'visible') return
   postsNew.value = (await postBadge(session.branchId).catch(() => ({ new_comments: postsNew.value }))).new_comments
+  // customers' meetups held at the store since it last looked (docs/MEETUP_DESIGN.md HZ49)
+  meetupsHereNew.value = (await storeMeetupBadge(session.branchId).catch(() => ({ here_new: meetupsHereNew.value }))).here_new
 }
 onMounted(() => { void countPosts(); postTimer = window.setInterval(countPosts, 120000) })
 onBeforeUnmount(() => clearInterval(postTimer))
@@ -485,8 +488,8 @@ const myHQ = computed(() => viewing.value ? null : hqOfStore())
             <router-link v-if="show('/merchant/site-link')" to="/merchant/site-link" class="navsub" data-testid="nav-site-link">{{ t('sl.title') }}</router-link>
           </template>
         </template>
-        <template v-if="show('/merchant/marketing') || show('/merchant/packs') || show('/merchant/promos') || show('/merchant/item-promos') || show('/merchant/card-sends') || show('/merchant/posts') || show('/merchant/group-runs')">
-          <button class="navgrp" :class="{ open: isOpen('mk') }" :aria-expanded="isOpen('mk')" data-testid="nav-mk" @click="toggleGrp('mk')"><span class="grow">{{ t('mk.nav') }}</span><span v-if="!isOpen('mk') && postsNew" class="navnum">{{ postsNew > 99 ? '99+' : postsNew }}</span><i class="caret"></i></button>
+        <template v-if="show('/merchant/marketing') || show('/merchant/packs') || show('/merchant/promos') || show('/merchant/item-promos') || show('/merchant/card-sends') || show('/merchant/posts') || show('/merchant/group-runs') || show('/merchant/meetups')">
+          <button class="navgrp" :class="{ open: isOpen('mk') }" :aria-expanded="isOpen('mk')" data-testid="nav-mk" @click="toggleGrp('mk')"><span class="grow">{{ t('mk.nav') }}</span><span v-if="!isOpen('mk') && postsNew + meetupsHereNew" class="navnum">{{ postsNew + meetupsHereNew > 99 ? '99+' : postsNew + meetupsHereNew }}</span><i class="caret"></i></button>
           <template v-if="isOpen('mk')">
             <router-link v-if="show('/merchant/marketing')" to="/merchant/marketing" class="navsub" data-testid="nav-marketing">{{ t('mk.campaigns') }}</router-link>
             <router-link v-if="show('/merchant/packs')" to="/merchant/packs" class="navsub" data-testid="nav-packs">{{ t('pk.title') }}</router-link>
@@ -495,6 +498,7 @@ const myHQ = computed(() => viewing.value ? null : hqOfStore())
             <router-link v-if="show('/merchant/group-runs')" to="/merchant/group-runs" class="navsub" data-testid="nav-group-runs">{{ t('gr.nav') }}</router-link>
             <router-link v-if="show('/merchant/card-sends')" to="/merchant/card-sends" class="navsub" data-testid="nav-card-sends">{{ t('sd.nav') }}</router-link>
             <router-link v-if="show('/merchant/posts')" to="/merchant/posts" class="navsub" data-testid="nav-posts">{{ t('ps.nav') }}<span v-if="postsNew" class="navnum" data-testid="nav-posts-new">{{ postsNew > 99 ? '99+' : postsNew }}</span></router-link>
+            <router-link v-if="show('/merchant/meetups')" to="/merchant/meetups" class="navsub" data-testid="nav-meetups">{{ t('hz.sm.nav') }}<span v-if="meetupsHereNew" class="navnum" data-testid="nav-meetups-new">{{ meetupsHereNew > 99 ? '99+' : meetupsHereNew }}</span></router-link>
           </template>
         </template>
         <router-link v-if="show('/merchant/stats')" to="/merchant/stats" data-testid="nav-stats">{{ t('tj.nav') }}</router-link>

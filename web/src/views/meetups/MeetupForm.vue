@@ -47,8 +47,10 @@ const f = reactive({
   max: 10, min_on: false, min: 3, plus_max: 0, close_minutes: 120,
   fee_kind: 'free' as MeetupIn['fee_kind'], fee_text: '', approve: false, questions: [] as string[],
   audience: 'public' as MeetupIn['audience'], groups: [] as number[], to_feed: true, words: '', list_shown: true, lang: '',
-  checkin: true, group: false, weeks: 0,
+  checkin: true, group: false, weeks: 0, go: '',
 })
+// a group order of one's own hung on it (HZ53): its link pasted, /go/<code>, or the code
+const goCode = computed(() => { const v = f.go.trim(); const m = v.match(/\/go\/([A-Za-z0-9]+)/); return (m ? m[1] : /^[A-Za-z0-9]{4,16}$/.test(v) ? v : '') })
 let key = newKey()
 
 // datetime-local is the device's clock; the meetup keeps an instant
@@ -63,7 +65,7 @@ const ok1 = computed(() => !!f.category && [...f.title.trim()].length >= 4 && !u
 const ok2 = computed(() => !!f.starts && (f.place_kind === 'store' ? !!(f.store_brand || f.store_slug) : !!f.at) &&
   (f.place_kind !== 'public' || !!f.place_name.trim()) && (f.place_kind !== 'private' || !!f.place_line.trim()) &&
   f.max >= 3 && (!f.min_on || (f.min >= 3 && f.min <= f.max)))
-const ok3 = computed(() => (f.fee_kind === 'free' || !!f.fee_text.trim()) && (f.audience !== 'groups' || f.groups.length > 0))
+const ok3 = computed(() => (f.fee_kind === 'free' || !!f.fee_text.trim()) && (f.audience !== 'groups' || f.groups.length > 0) && (!f.go.trim() || !!goCode.value))
 const blocked = computed(() => quota.value?.why && quota.value.why !== 'gate' && !(editing.value && quota.value.why === 'limit') ? quota.value.why : '')
 
 async function loadQuota() {
@@ -88,7 +90,7 @@ onMounted(async () => {
       max: x.max_people, min_on: !!x.min_people, min: x.min_people ?? 3, plus_max: x.plus_max, close_minutes: minutesBetween(x.closes_at, x.starts_at),
       fee_kind: x.fee_kind === 'class' ? 'pay' : x.fee_kind, fee_text: x.fee_text ?? '', approve: x.approve, questions: [...x.questions],
       audience: x.audience, groups: (x.groups ?? []).map(g => g.id), to_feed: !!x.in_feed, words: x.post?.body ?? '', list_shown: x.list_shown, lang: x.lang ?? '',
-      checkin: x.checkin, group: x.group_on, weeks: 0,
+      checkin: x.checkin, group: x.group_on, weeks: 0, go: props.code ? x.go_code ?? '' : '',
     })
     storeName.value = x.store?.name ?? ''
   } catch (e) { error.value = meetupError(e) }
@@ -137,7 +139,7 @@ function body(notesOK = false, anyway = false): MeetupIn {
     questions: f.questions.map(q => q.trim()).filter(Boolean), fee_kind: f.fee_kind, fee_text: f.fee_kind === 'free' ? '' : f.fee_text.trim(),
     audience: f.audience, groups: f.audience === 'groups' ? f.groups : [], list_shown: f.list_shown,
     to_feed: f.audience === 'public' && f.to_feed, words: f.words.trim(), lang: f.lang || locale.value, notes_ok: notesOK, anyway,
-    checkin: f.checkin,
+    checkin: f.checkin, go_code: goCode.value,
     // the group only when it changes, so a group closed from its page stays closed on an edit
     ...(editing.value ? (f.group !== groupWas.value ? { group: f.group } : {}) : { group: f.group, again_of: againOf.value || undefined, weeks: f.weeks || undefined }),
   }
@@ -192,7 +194,8 @@ const look = computed(() => catLook(f.category || 'other'))
         <div class="steps"><span v-for="n in 3" :key="n" :class="{ on: step >= n }" /></div>
         <p class="small muted sttl">{{ t('hz.f.step' + step) }}</p>
         <p v-if="taken" class="note small" data-testid="meetup-form-fixed">{{ t('hz.f.fixed') }}</p>
-        <p v-if="again && step === 1" class="note small" data-testid="meetup-form-again">{{ t('hz.f.again_note') }}</p>
+        <!-- once the earlier one is filled in: until then the form is empty -->
+        <p v-if="again && againOf && step === 1" class="note small" data-testid="meetup-form-again">{{ t('hz.f.again_note') }}</p>
 
         <template v-if="step === 1">
           <div class="fld col"><span>{{ t('hz.f.category') }}</span>
@@ -283,6 +286,9 @@ const look = computed(() => catLook(f.category || 'other'))
             <label class="ck sw"><span>{{ t('hz.f.checkin') }}<small>{{ t('hz.f.checkin_sub') }}</small></span><input v-model="f.checkin" type="checkbox" data-testid="meetup-f-checkin" /></label>
             <label class="ck sw"><span>{{ t('hz.f.group') }}<small>{{ t('hz.f.group_sub') }}</small></span><input v-model="f.group" type="checkbox" data-testid="meetup-f-group" /></label>
             <small class="muted">{{ t('hz.f.au_note') }}</small></div>
+          <div class="fld col"><span>{{ t('hz.f.go') }}</span>
+            <input v-model="f.go" maxlength="120" :placeholder="t('hz.f.go_ph')" data-testid="meetup-f-go" />
+            <small :class="f.go.trim() && !goCode ? 'bad' : 'muted'">{{ f.go.trim() && !goCode ? t('hz.f.go_bad') : t('hz.f.go_note') }}</small></div>
           <p v-if="!editing" class="small muted">{{ t('hz.f.quota', { open: quota.open, max: quota.max }) }}</p>
         </template>
 
@@ -358,6 +364,7 @@ const look = computed(() => catLook(f.category || 'other'))
 .linkish { border: 0; background: none; color: var(--red, #9b1c1c); cursor: pointer; font: inherit; padding: 0 4px; }
 .foot { display: flex; gap: 10px; }
 .foot .btn { flex: 1; min-height: 44px; }
+.bad { color: var(--red, #9b1c1c); }
 .empty { text-align: center; color: var(--muted); padding: 28px 12px; line-height: 1.8; }
 .pickm { z-index: 90; }
 .sheet.tall { height: min(90vh, 720px); display: flex; flex-direction: column; }

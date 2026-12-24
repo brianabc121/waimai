@@ -594,6 +594,136 @@ func (a *App) StoreMeetupBadge(ctx context.Context, branchID int64) (int, error)
 	return n, err
 }
 
+// MeetupPicks is what a store may hang on a meetup of one brand, for its
+// form (HZ43, HZ46, HZ47, HZ50, HZ53): the brand's coupons customers claim
+// or its groups get, still given out; the sessions of its classes to come
+// that are booked online and no meetup has yet; the store's group orders
+// open now; whether the brand has a fans' group. The server checks again.
+type MeetupPicks struct {
+	BrandID int64             `json:"brand_id"`
+	Batches []MeetupPickBatch `json:"batches"`
+	Classes []MeetupPickClass `json:"classes"`
+	Runs    []MeetupPickRun   `json:"runs"`
+	Fans    bool              `json:"fans"`
+}
+
+type MeetupPickBatch struct {
+	ID        int64  `json:"id"`
+	Name      string `json:"name"`
+	Kind      string `json:"kind"`
+	Value     int64  `json:"value"`
+	Threshold int64  `json:"threshold"`
+	Currency  string `json:"currency"`
+	ValidDays int    `json:"valid_days"`
+	Source    string `json:"source"`
+}
+
+type MeetupPickClass struct {
+	SessionID   int64     `json:"session_id"`
+	Name        string    `json:"name"`
+	StartsAt    time.Time `json:"starts_at"`
+	EndsAt      time.Time `json:"ends_at"`
+	OnlineSeats int       `json:"online_seats"`
+	Online      int       `json:"online"`
+	Price       int64     `json:"price"`
+	Currency    string    `json:"currency"`
+	Staff       string    `json:"staff,omitempty"`
+}
+
+type MeetupPickRun struct {
+	Code      string    `json:"code"`
+	PlaceName string    `json:"place_name"`
+	ServeAt   time.Time `json:"serve_at"`
+}
+
+// meetupPicksMax: so many of each at most
+const meetupPicksMax = 50
+
+func (a *App) StoreMeetupPicks(ctx context.Context, branchID, brandID int64) (*MeetupPicks, error) {
+	br, err := loadBrand(ctx, a.DB, branchID, brandID)
+	if isNoRows(err) {
+		return nil, ErrNotFound
+	}
+	if err != nil {
+		return nil, err
+	}
+	out := &MeetupPicks{BrandID: br.ID, Batches: []MeetupPickBatch{}, Classes: []MeetupPickClass{}, Runs: []MeetupPickRun{}}
+	rows, err := a.DB.Query(ctx, `SELECT id, name, kind, value, threshold, currency, valid_days, source FROM coupon_batches
+		WHERE issuer='store' AND branch_id=$1 AND brand_id=$2 AND source IN ('claim', 'group') AND status='active'
+		ORDER BY id DESC LIMIT $3`, branchID, br.ID, meetupPicksMax)
+	if err != nil {
+		return nil, err
+	}
+	if out.Batches, err = pgx.CollectRows(rows, pgx.RowToStructByPos[MeetupPickBatch]); err != nil {
+		return nil, err
+	}
+	var currency string
+	if err := a.DB.QueryRow(ctx, `SELECT currency FROM branches WHERE id=$1`, branchID).Scan(&currency); err != nil {
+		return nil, err
+	}
+	rows, err = a.DB.Query(ctx, `SELECT `+classCols+` FROM `+classFrom+` WHERE s.branch_id=$1 AND s.cancelled_at IS NULL
+			AND s.starts_at > now() + interval '1 hour' AND s.online_seats > 0
+			AND NOT EXISTS (SELECT 1 FROM meetups x WHERE x.class_id = s.id AND x.status NOT IN ('cancelled', 'removed'))
+		ORDER BY s.starts_at, s.id LIMIT $2`, branchID, meetupPicksMax)
+	if err != nil {
+		return nil, err
+	}
+	classes, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (*classRow, error) { return scanClass(r) })
+	if err != nil {
+		return nil, err
+	}
+	bookable := map[int64]bool{}
+	for _, c := range classes {
+		ok, seen := bookable[c.ItemID]
+		if !seen {
+			it, err := classItem(ctx, a.DB, branchID, c.ItemID)
+			if err != nil && err != ErrNotFound {
+				return nil, err
+			}
+			ok = err == nil && it.Published && !it.SoldOut && it.Service != nil && it.Service.OnlineBookable
+			bookable[c.ItemID] = ok
+		}
+		if !ok {
+			continue
+		}
+		out.Classes = append(out.Classes, MeetupPickClass{SessionID: c.ID, Name: c.Name, StartsAt: c.StartsAt, EndsAt: c.EndsAt,
+			OnlineSeats: c.OnlineSeats, Online: c.Online, Price: c.Price, Currency: currency, Staff: c.StaffName})
+	}
+	rows, err = a.DB.Query(ctx, `SELECT code, place_name, serve_at FROM group_runs WHERE branch_id=$1 AND status='open'
+		ORDER BY serve_at, id LIMIT $2`, branchID, meetupPicksMax)
+	if err != nil {
+		return nil, err
+	}
+	if out.Runs, err = pgx.CollectRows(rows, pgx.RowToStructByPos[MeetupPickRun]); err != nil {
+		return nil, err
+	}
+	err = a.DB.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM chat_groups WHERE brand_id=$1 AND kind='fan' AND status='active')`, br.ID).Scan(&out.Fans)
+	return out, err
+}
+
+// brandMeetupsMax: the store page shows so many of its meetups to come
+const brandMeetupsMax = 6
+
+// brandMeetups are a brand's own meetups to come that anyone may see, out
+// in its post: the store page's "近期活动" above its posts.
+func (a *App) brandMeetups(ctx context.Context, brandID, viewer int64) ([]*MeetupCard, error) {
+	rows, err := a.DB.Query(ctx, `SELECT `+meetupCols+meetupFrom+` WHERE m.host_kind = 'brand' AND m.brand_id = $1
+		AND m.status IN ('open', 'on') AND m.ends_at > now() AND m.audience = 'public' AND p.status = 'published'
+		ORDER BY m.starts_at, m.id LIMIT $2`, brandID, brandMeetupsMax)
+	if err != nil {
+		return nil, err
+	}
+	list, err := pgx.CollectRows(rows, scanMeetup)
+	if err != nil || len(list) == 0 {
+		return nil, err
+	}
+	out := make([]*MeetupCard, len(list))
+	for i, m := range list {
+		out[i] = m.card()
+	}
+	return out, dressMeetupCards(ctx, a.DB, list, out, viewer)
+}
+
 // ---- what a store's meetup brought (HZ48) ----
 
 // MeetupStats is what a store's meetup brought, read now: its post seen and
