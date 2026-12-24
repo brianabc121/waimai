@@ -4,7 +4,7 @@
 // customer as 可疑. These numbers are the platform's alone (DJ41).
 import { computed, ref } from 'vue'
 import { t } from '../../../i18n'
-import { LV_ACTS, LV_CLASSES, LV_DAY_MAX, LV_LATER, lv } from './levels'
+import { LV_ACTS, LV_CLASSES, LV_DAY_MAX, lv } from './levels'
 
 const r = computed(() => lv.r)
 const half = [['spend', 'review', 'group'], ['plaza', 'meetup']]
@@ -48,7 +48,7 @@ function reset() {
           <h3>{{ t('ad.lv.c.' + c) }}</h3>
           <div v-for="k in LV_ACTS[c]" :key="k" class="fld act" :class="{ off: !r.acts[k].on }">
             <input v-model="r.acts[k].on" type="checkbox" :aria-label="t('ad.lv.a.' + k)" :data-testid="'lv-on-' + k" />
-            <span><span>{{ t('ad.lv.a.' + k) }} <span v-if="LV_LATER.includes(k)" class="tag" :title="t('ad.lv.later_hint')">{{ t('ad.lv.later') }}</span></span>
+            <span><span>{{ t('ad.lv.a.' + k) }}</span>
               <small class="muted">{{ t('ad.lv.ah.' + k) }}</small></span>
             <input v-model.number="r.acts[k].pts" type="number" min="0" max="1000" :data-testid="'lv-pts-' + k" /><em>{{ t('ad.lv.pts') }}</em>
             <div v-if="LV_DAY_MAX.includes(k)" class="sub">{{ t('ad.lv.day_max') }}
@@ -88,7 +88,7 @@ function reset() {
           <h3>{{ t('ad.lv.c.minus') }}</h3>
           <div v-for="k in LV_ACTS.minus" :key="k" class="fld act" :class="{ off: !r.acts[k].on }">
             <input v-model="r.acts[k].on" type="checkbox" :aria-label="t('ad.lv.a.' + k)" :data-testid="'lv-on-' + k" />
-            <span><span>{{ t('ad.lv.a.' + k) }} <span v-if="LV_LATER.includes(k)" class="tag" :title="t('ad.lv.later_hint')">{{ t('ad.lv.later') }}</span></span>
+            <span><span>{{ t('ad.lv.a.' + k) }}</span>
               <small class="muted">{{ t('ad.lv.ah.' + k) }}</small></span>
             <input type="number" min="0" max="1000" :value="-r.acts[k].pts" :aria-label="t('ad.lv.minus_pts')" :data-testid="'lv-pts-' + k" @change="setMinus(k, $event)" /><em>{{ t('ad.lv.pts') }}</em>
           </div>
