@@ -62,6 +62,9 @@ async function load() {
     if (fresh) await openRun(fresh.id, true)
   }
 }
+// every read goes through refreshNow: it keeps what a read failed with (the
+// signal can go while the read after a tick is on its way), where a bare
+// load() left a rejection nobody handled
 const { refreshNow } = useLive(() => `/merchant/branches/${bid}/events`, load)
 const timer = setInterval(() => { void refreshNow() }, 60000)
 onBeforeUnmount(() => clearInterval(timer))
@@ -177,7 +180,7 @@ function goTemplate(m: CkMark) {
 }
 async function act(fn: () => Promise<CkRun>) {
   busy.value = true; error.value = ''
-  try { run.value = await fn(); if (sheet.value) sheet.value = run.value.marks?.find(m => m.id === sheet.value!.id) ?? null; void load() } catch (e) { error.value = ckError(e) }
+  try { run.value = await fn(); if (sheet.value) sheet.value = run.value.marks?.find(m => m.id === sheet.value!.id) ?? null; void refreshNow() } catch (e) { error.value = ckError(e) }
   busy.value = false
 }
 async function done(m: CkMark, line = '', extra: Record<string, unknown> = {}) {
@@ -190,7 +193,7 @@ async function done(m: CkMark, line = '', extra: Record<string, unknown> = {}) {
   try {
     run.value = await post<CkRun>(`/work/checklist-marks/${m.id}?lang=${locale.value}${via}`, body)
     if (sheet.value) sheet.value = run.value.marks?.find(x => x.id === sheet.value!.id) ?? null
-    void load()
+    void refreshNow()
   } catch (e) {
     // no signal: kept on the phone and sent later with this time (§7.7); photos need signal
     if (!props.desk && (e as { code?: string }).code === 'NETWORK' && m.method !== 'photo' && m.method !== 'scan' && run.value) {
@@ -364,7 +367,7 @@ async function doScan(code: string) {
     await openRun(x.run_id)
     const m = run.value?.marks?.find(y => y.id === x.mark_id)
     scanNote.value = t('dk.w.scanned', { name: m ? markName(m) : '' })
-    void load()
+    void refreshNow()
   } catch (e) { error.value = ckError(e) }
   busy.value = false
   // the code was done: a reload does not do it again

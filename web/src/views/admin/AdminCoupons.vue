@@ -20,6 +20,8 @@ extend({
   'apc.value': ['减多少', 'Amount off'], 'apc.days': ['有效期（天）', 'Valid for (days)'],
   'apc.source': ['怎么发', 'How it is given'], 'apc.src.new_customer': ['新人券：新注册顾客自动领取', 'New customers: given on sign-up'],
   'apc.src.manual': ['手动发放', 'By hand'],
+  'apc.src.level_up': ['等级升级券：顾客升级时自动发', 'Level coupons: given on going up a level'], 'apc.src.level_month': ['等级每月券：每月自动发', 'Level coupons: given each month'],
+  'apc.level': ['面额和门槛按等级，在“用户等级”里设', 'Amounts by level, set under Customer levels'], 'apc.level_go': ['去设置', 'Set'],
   'apc.budget': ['预算上限（总金额）', 'Budget (total)'], 'apc.budget_h': ['发出的券面额合计不超过它；空着表示不限', 'Coupons given add up to no more than this; empty means no limit'],
   'apc.region': ['使用范围', 'Where'], 'apc.given': ['已发', 'Given'], 'apc.used': ['已用', 'Used'], 'apc.spent': ['平台已出', 'Platform paid'],
   'apc.st.active': ['发放中', 'Running'], 'apc.st.paused': ['已暂停', 'Paused'], 'apc.st.ended': ['已结束', 'Ended'],
@@ -69,6 +71,8 @@ const status = (b: CouponBatch, to: string) => {
   if (to === 'ended' && !confirm(t('apc.end_confirm', { name: b.name }))) return
   void run(() => post(`/admin/coupons/${b.id}/status`, { status: to }))
 }
+// a level coupons' batch (docs/USER_LEVEL_DESIGN.md §8.2) is kept by the levels' page: only shown here
+const isLevel = (b: CouponBatch) => b.source === 'level_up' || b.source === 'level_month'
 const region = (b: { country_code: string; country: string; province: string }) => b.province ? regionName(b) : `${regionName(b)} · ${t('apc.whole')}`
 
 // ---- giving out ----
@@ -144,14 +148,16 @@ async function give() {
         <div class="table-wrap"><table v-if="view.batches.length" class="data">
           <thead><tr><th>{{ t('apc.name') }}</th><th>{{ t('apc.region') }}</th><th>{{ t('apc.source') }}</th><th class="right">{{ t('apc.given') }}</th>
             <th class="right">{{ t('apc.used') }}</th><th class="right">{{ t('apc.spent') }}</th><th>{{ t('ad.status') }}</th><th></th></tr></thead>
-          <tbody><tr v-for="b in view.batches" :key="b.id" data-testid="apc-row">
-            <td><b>{{ b.name }}</b><div class="small muted">{{ couponTitle(b, b.currency) }} · {{ t('cr.days_valid', { n: b.valid_days }) }}</div></td>
+          <tbody><tr v-for="b in view.batches" :key="b.id" data-testid="apc-row" :data-source="b.source">
+            <td><b>{{ b.name }}</b><div v-if="isLevel(b)" class="small muted">{{ t('apc.level') }}</div>
+              <div v-else class="small muted">{{ couponTitle(b, b.currency) }} · {{ t('cr.days_valid', { n: b.valid_days }) }}</div></td>
             <td data-testid="apc-region">{{ region(b) }}</td>
             <td class="small">{{ t('apc.src.' + b.source) }}<div v-if="b.budget != null" class="muted">{{ t('apc.budget') }} {{ money(b.budget, b.currency) }}</div></td>
             <td class="right">{{ b.stats.issued }}</td><td class="right">{{ b.stats.used }}</td><td class="right">{{ money(b.stats.spent, b.currency) }}</td>
             <td><span class="tag" :class="{ ok: b.status === 'active' }">{{ t('apc.st.' + b.status) }}</span></td>
             <td class="right nowrap">
-              <template v-if="b.status !== 'ended'">
+              <router-link v-if="isLevel(b)" class="btn small" to="/admin/levels" data-testid="apc-level-go">{{ t('apc.level_go') }}</router-link>
+              <template v-else-if="b.status !== 'ended'">
                 <button v-if="b.source === 'manual' && b.status === 'active'" class="btn small primary" data-testid="apc-give" @click="open(b)">{{ t('apc.issue') }}</button>
                 <button class="btn small" @click="edit(b)">{{ t('edit') }}</button>
                 <button v-if="b.status === 'active'" class="btn small" @click="status(b, 'paused')">{{ t('apc.pause') }}</button>

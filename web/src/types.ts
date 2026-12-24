@@ -458,6 +458,9 @@ export interface Order {
   relay_id?: number; relay_title?: string
   // a group order of a group customers made (docs/USER_GROUP_DESIGN.md §11.2): its number, and how many people have goods on it
   group_cart_id?: number; group_people?: number
+  // a store's 拼单 (docs/MERCHANT_GROUP_ORDER_DESIGN.md SJ21–SJ24): its number in it (the 取餐号), the run, and, paid
+  // first, what is left to transfer and how (customer page only)
+  group_run_id?: number; run_no?: number; run?: import('./runs').RunBrief; run_pay?: import('./runs').RunPay
   session_id: number | null; table_name: string; amount_received: number | null; payment_note: string
   // what the customer said they will pay the rider with (docs/CASH_CHANGE_DESIGN.md §5.3)
   cash_tender?: number
@@ -943,7 +946,9 @@ export interface RepurchaseRule {
   stats: { issued: number; used: number; open: number; expired: number; cost: number; sales: number }
 }
 export interface CouponBatch {
-  id: number; issuer: 'store' | 'platform' | 'hq'; branch_id: number | null; kind: CouponKind; source: 'repurchase' | 'claim' | 'new_customer' | 'manual' | 'topup' | 'group'
+  id: number; issuer: 'store' | 'platform' | 'hq'; branch_id: number | null; kind: CouponKind
+  // level_up, level_month: the level coupons' two batches of a country, set under 用户等级 (docs/USER_LEVEL_DESIGN.md §8.2)
+  source: 'repurchase' | 'claim' | 'new_customer' | 'manual' | 'topup' | 'group' | 'level_up' | 'level_month'
   name: string; name_en: string; currency: string; value: number; threshold: number; valid_days: number
   total_quota: number | null; per_customer: number | null; budget: number | null
   country_code: string; country: string; province: string; issued_count: number; status: 'active' | 'paused' | 'ended'

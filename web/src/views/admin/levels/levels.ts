@@ -5,10 +5,14 @@ import { reactive } from 'vue'
 import { get, post, put } from '../../../api'
 import { extend, t } from '../../../i18n'
 import { qs } from '../util'
+import type { CouponCountry } from '../../../types'
 
 export interface LvAct { on: boolean; pts: number; day_max?: number }
 export interface LvPerks { frame: boolean; posts: number; comments: number; meetups: number; support: boolean }
 export interface LvLevel { min: number; orders: number; reviews: number; confirm: boolean; color: string; perks: LvPerks }
+// level coupons (§8.2, DJ35): by country, what going up to a level gives once and what each month at a level gives; money in minor units
+export interface LvCoupon { value: number; min: number }
+export interface LvCoupons { on: boolean; days: number; up: LvCoupon[]; month: LvCoupon[] }
 export interface LvSuspectRules { gain: boolean; gain_min: number; gain_times: number; store: boolean; store_days: number; share: number }
 export interface LvRules {
   mode: 'off' | 'watch' | 'on'; window: 'rolling' | 'total'; hour: number
@@ -17,21 +21,28 @@ export interface LvRules {
   order_max: number; store_day: number; staff: boolean
   meetup_min: number; meetup_each: number; meetup_each_max: number; group_min: number; likes_per: number
   day_caps: Record<string, number>; caps: Record<string, number>; suspect: LvSuspectRules
+  coupons: Record<string, LvCoupons>
 }
-export interface LvRun { kind: string; day: string; started_at: string; finished_at: string | null; people: number; ups: number; downs: number; warned: number }
+export interface LvRun { kind: string; day: string; started_at: string; finished_at: string | null; people: number; ups: number; downs: number; warned: number; coupons: number }
 export interface LvDiff { path: string; from: unknown; to: unknown }
 export interface LvLog { version: number; at: string; by: string; changes: LvDiff[] }
 export interface LvRulesPage {
   rules: LvRules; version: number; updated_at: string | null; defaults: LvRules; acts: string[]; classes: string[]
   people: number[]; total: number; top_wait: number; suspect: number; frozen: number; dirty: number
-  last_run: LvRun | null; last_review: LvRun | null; next_run: string; next_review: string; log: LvLog[]
+  last_run: LvRun | null; last_review: LvRun | null; last_coupons: LvRun | null; next_run: string; next_review: string; log: LvLog[]
+  countries: CouponCountry[]
 }
-export interface LvRunResult { people: number; ups: number; downs: number; warned: number; left: number }
+export interface LvRunResult { people: number; ups: number; downs: number; warned: number; left: number; coupons: number }
+// what a country's level coupons would come to by the rules tried (§11.3)
+export interface LvCouponCost {
+  country_code: string; currency: string; on: boolean; month: number; month_max: number; month_by: number[]; month_max_by: number[]
+  up: number; up_max: number; used_pct: number | null
+}
 export interface LvTryPerson { customer_id: number; nickname: string; growth: number; level: number; growth_after: number; level_after: number }
 export interface LvTry {
   customers: number; sampled: boolean; every: number; total: number; now: number[]; after: number[]
   ups: number; top_wait: number; downs: number; classes_now: Record<string, number>; classes_after: Record<string, number>
-  people: LvTryPerson[]; ms: number
+  people: LvTryPerson[]; ms: number; coupons: LvCouponCost[]
 }
 export interface LvUserRow {
   customer_id: number; nickname: string; phone: string; handle: string; level: number; growth: number
@@ -41,6 +52,10 @@ export interface LvRecord {
   id: number; kind: string; class: string; ref: string; at: string; title: string; amount: number; currency: string; n: number; flag: boolean
   raw: number; pts: number; why: string; void: string; struck: boolean; note: string; shown: string
 }
+export interface LvGrant {
+  kind: 'up' | 'month'; level: number; month: string | null; value: number; min: number; currency: string
+  status: 'available' | 'used' | 'expired' | 'void'; at: string; expires_at: string; order_id: number | null
+}
 export interface LvScore { growth: number; classes: Record<string, number>; over: Record<string, number>; minus: number; adjust: number; orders: number; reviews: number }
 export interface LvWhy { gain: boolean; week: number; average: number; store: boolean; store_id?: number; store_name?: string; store_days?: number; share?: number }
 export interface LvUser {
@@ -48,7 +63,7 @@ export interface LvUser {
   level: number; growth: number; reach: number; score: LvScore; level_at: string | null; hold_until: string | null; warn_at: string | null
   top_wait: boolean; top_ok_at: string | null; suspect: string[]; suspect_at: string | null; suspect_why: LvWhy | null; suspect_ok_at: string | null
   frozen_until: string | null; forever: boolean; frozen_reason: string; computed_at: string | null; waiting: boolean
-  changes: { at: string; from: number; to: number; growth: number; reason: string; by: string }[]; records: LvRecord[]
+  changes: { at: string; from: number; to: number; growth: number; reason: string; by: string }[]; records: LvRecord[]; coupons: LvGrant[]
 }
 
 export const LV_CLASSES = ['spend', 'review', 'meetup', 'group', 'plaza'] as const
@@ -62,6 +77,14 @@ export const LV_DAY_MAX = 'post likes comment'.split(' ')
 // acts nothing writes a fact for yet (§22.1)
 export const LV_LATER = 'meetup_host meetup_join meetup_noshow post_hot'.split(' ')
 export const LV_MIN_LEVELS = 3, LV_MAX_LEVELS = 12
+export const LV_COUPON_DAYS = 30
+// the amounts the plan suggests for the Philippines (§8.2), [level, off, over] in pesos
+export const LV_COUPON_REF: Record<string, { up: number[][]; month: number[][] }> = {
+  PHP: {
+    up: [[3, 20, 200], [4, 30, 300], [5, 50, 400], [6, 80, 500], [7, 120, 600], [8, 200, 800], [9, 300, 1000]],
+    month: [[5, 30, 300], [6, 50, 400], [7, 80, 500], [8, 120, 600], [9, 200, 800]],
+  },
+}
 
 const A = '/admin/levels'
 export const levelRules = () => get<LvRulesPage>(`${A}/rules`)
@@ -99,6 +122,25 @@ export function cleanRules(r: LvRules): LvRules {
     group_min: int(r.group_min), likes_per: int(r.likes_per), day_caps: nums(r.day_caps), caps: nums(r.caps),
     suspect: { gain: !!r.suspect.gain, gain_min: int(r.suspect.gain_min), gain_times: int(r.suspect.gain_times), store: !!r.suspect.store,
       store_days: int(r.suspect.store_days), share: int(r.suspect.share) },
+    coupons: Object.fromEntries(Object.keys(r.coupons ?? {}).sort().map(cc => {
+      const c = r.coupons[cc], row = (list: LvCoupon[]) => r.levels.map((_, i) => ({ value: int(list?.[i]?.value), min: int(list?.[i]?.min) }))
+      return [cc, { on: !!c.on, days: int(c.days), up: row(c.up), month: row(c.month) }]
+    })),
+  }
+}
+
+// blankCoupons is a country's level coupons before anything is set: none, not given.
+export const blankCoupons = (levels: number): LvCoupons => ({
+  on: false, days: LV_COUPON_DAYS,
+  up: Array.from({ length: levels }, () => ({ value: 0, min: 0 })), month: Array.from({ length: levels }, () => ({ value: 0, min: 0 })),
+})
+// fitCoupons keeps each country's two lists as long as the levels, after one was added or removed.
+export function fitCoupons(r: LvRules) {
+  for (const c of Object.values(r.coupons ?? {})) {
+    for (const list of [c.up, c.month]) {
+      while (list.length < r.levels.length) list.push({ value: 0, min: 0 })
+      list.length = r.levels.length
+    }
   }
 }
 
@@ -117,6 +159,8 @@ export const lvTried = () => !!lv.r && now() === lv.triedJSON
 function take(p: LvRulesPage) {
   lv.page = p
   lv.r = JSON.parse(JSON.stringify(p.rules))
+  lv.r!.coupons ??= {}
+  fitCoupons(lv.r!)
   lv.savedJSON = JSON.stringify(cleanRules(p.rules))
 }
 const say = (e: unknown) => { lv.error = (e as Error).message }
@@ -164,6 +208,7 @@ extend({
   'ad.lv.hold': ['升级后', 'After going up, none for'], 'ad.lv.hold_unit': ['天内不降', 'days'], 'ad.lv.notice': ['降级前提前 30 天提醒', 'Told 30 days before going down'],
   'ad.lv.run': ['现在重算', 'Work out now'], 'ad.lv.running': ['正在算…', 'Working…'],
   'ad.lv.run_done': ['算了 {n} 人，{ups} 人升级', '{n} worked out, {ups} up'], 'ad.lv.run_left': ['还有 {n} 人没算完，再点一次接着算', '{n} still to do: press again'],
+  'ad.lv.run_coupons': ['发了 {n} 张等级券', '{n} level coupons given'],
   'ad.lv.waiting': ['有 {n} 人等下一次计算', '{n} wait for the next run'],
   'ad.lv.last_run': ['上次计算 {t}，{n} 人', 'Last run {t}, {n} people'], 'ad.lv.never': ['还没算过', 'Never run yet'], 'ad.lv.next_run': ['下次 {t}', 'next {t}'],
   'ad.lv.last_review': ['上次复核 {day}：降 {downs} 人，提醒 {warned} 人', 'Last review {day}: {downs} down, {warned} told'], 'ad.lv.next_review': ['下次复核 {t}', 'Next review {t}'],
@@ -176,12 +221,29 @@ extend({
   'ad.lv.top_share': ['最高三级现在占 {pct}（建议不超过 3%：顶层人越多越不值钱）。', 'The top three levels are {pct} now (3% at most is wise: the more at the top, the less it is worth).'],
   'ad.lv.confirm_hint': ['要平台确认的等级，到了以后进“用户 → 等平台确认”，现在有 {n} 个等确认。', 'A level the platform confirms waits under "Customers": {n} wait now.'],
   // the perks
-  'ad.lv.perks': ['权益', 'Perks'], 'ad.lv.perks_hint': ['这里先设好，顾客端上线（下一批）后才生效；等级券在第三批', 'Set here now, in force with the customers\' page (the next part); coupons come after'],
+  'ad.lv.perks': ['权益', 'Perks'], 'ad.lv.perks_hint': ['总开关“打开”后生效；等级券在下面按国家设', 'In force once the switch is on; the coupons are set by country below'],
   'ad.lv.perk.frame': ['头像框', 'Picture frame'], 'ad.lv.perk.frame_h': ['广场、资料卡上头像外一圈', 'Around the picture in the plaza and on the card'],
   'ad.lv.perk.posts': ['每天多发动态', 'More posts a day'], 'ad.lv.perk.posts_h': ['在社区额度之上再加几条', 'On top of the community\'s number'],
   'ad.lv.perk.comments': ['每天多发评论', 'More comments a day'], 'ad.lv.perk.comments_h': ['在社区额度之上再加几条', 'On top of the community\'s number'],
   'ad.lv.perk.meetups': ['同时进行的活动', 'Meetups at a time'], 'ad.lv.perk.meetups_h': ['0 = 用活动召集自己的默认数', '0: the meetups\' own number'],
   'ad.lv.perk.support': ['平台客服优先', 'Support first'], 'ad.lv.perk.support_h': ['平台客服收件箱排在前面', 'First in the platform\'s inbox'],
+  // the level coupons
+  'ad.lv.coupons': ['等级券', 'Level coupons'], 'ad.lv.cp_hint': ['平台券，平台出钱；按国家开，默认都不发', 'Platform coupons, which the platform pays for; by country, none until switched on'],
+  'ad.lv.cp_intro': ['升级券：第一次升到这一级时发一张，每人每级一辈子只发一次。每月券：每月第一次每天计算时（1 号复核之后），发给当时在这一级的人，到月底过期；月中才打开、或月中才升上来的，从下个月开始。只在总开关“打开”时发；“只算不显示”期间升的级以后不补。等级券只能用于商城下的商品订单，一单一张平台券；冻结的人不发，冻结时没用的等级券作废。',
+    'On going up: one the first time a customer reaches the level, once in a lifetime for each level. Each month: at the month\'s first run (the 1st, after its review), to those at the level then; it runs out with the month. Switched on, or a level reached, later in the month: from the next. Given only while the switch is on; levels reached while "worked out, not shown" get none later. For orders of goods placed in the mall, one platform coupon an order. None for a frozen customer, whose unused ones are void.'],
+  'ad.lv.cp_none': ['还没有店铺填了所在国家，等级券按国家发，先让商家在配送地图里定位店铺。', 'No store has a country yet: level coupons are given by country.'],
+  'ad.lv.cp_st_on': ['发放中', 'Given'], 'ad.lv.cp_st_off': ['没开', 'Off'], 'ad.lv.cp_st_unset': ['没设', 'Not set'], 'ad.lv.cp_st_gone': ['没有店铺了', 'No stores now'],
+  'ad.lv.cp_set': ['给{country}设等级券', 'Set level coupons for {country}'], 'ad.lv.cp_unset': ['{country}还没设等级券，这个国家的顾客升级、每月都不发券。', 'Nothing set for {country}: its customers get no coupon.'],
+  'ad.lv.cp_on': ['发放（总开关“打开”时）', 'Give them (while the switch is on)'], 'ad.lv.cp_days': ['升级券有效', 'An upgrade coupon lasts'],
+  'ad.lv.cp_days_hint': ['每月券到当月最后一天', 'the month\'s coupon to the end of its month'],
+  'ad.lv.cp_money': ['金额单位跟这个国家的店铺：{c}', 'Amounts in the money of its stores: {c}'],
+  'ad.lv.cp_ref': ['填参考值', 'Fill the suggested amounts'], 'ad.lv.cp_drop': ['删掉这个国家的设置', 'Remove this country'],
+  'ad.lv.cp_h_up': ['升级券', 'On going up'], 'ad.lv.cp_h_month': ['每月券', 'Each month'], 'ad.lv.cp_value': ['减多少', 'Off'], 'ad.lv.cp_min': ['满多少可用', 'Over'],
+  'ad.lv.cp_fill_hint': ['“减多少”空着 = 这一级不发；“满多少可用”空着 = 无门槛，填了不能比“减多少”小（按减完商品活动后的商品金额算）。Lv1 不发券。',
+    '"Off" left empty: none at this level. "Over" left empty: no minimum; set, it is no less than "Off" (judged on the goods after their offers). Lv1 gets none.'],
+  'ad.lv.cp_last': ['上次发每月券：{month}，{n} 张', 'The month\'s coupons were last given for {month}: {n}'], 'ad.lv.cp_never': ['还没发过每月券', 'No month\'s coupons given yet'],
+  'ad.lv.cp_mode': ['总开关现在不是“打开”，等级券不会发。', 'The switch is not on: no level coupons are given.'],
+  'ad.lv.cp_up': ['升级券', 'upgrade coupon'], 'ad.lv.cp_month': ['每月券', 'month\'s coupon'], 'ad.lv.cp_p_on': ['发放', 'given'], 'ad.lv.cp_p_days': ['升级券有效天数', 'days an upgrade coupon lasts'],
   // the log
   'ad.lv.log': ['改动记录', 'Changes'], 'ad.lv.log_none': ['还没改过', 'None yet'], 'ad.lv.log_n': ['改了 {n} 项', '{n} changed'], 'ad.lv.log_first': ['第一次保存', 'Saved for the first time'],
   'ad.lv.fromto': ['{k}：{from} → {to}', '{k}: {from} → {to}'],
@@ -230,6 +292,12 @@ extend({
   'ad.lv.try_ups': ['下次计算会升级', 'Up at the next run'], 'ad.lv.try_top': ['到了要平台确认的等级', 'Wait for the platform'], 'ad.lv.try_downs': ['分不够现在的等级', 'Reach less than they have'],
   'ad.lv.try_downs_hint': ['先提醒，至少 30 天后的复核才降，一次一级', 'Told first; down at a review 30 days on, a level at a time'], 'ad.lv.n_people': ['{n} 人', '{n}'],
   'ad.lv.try_classes': ['五类各占多少成长值', 'The five classes'], 'ad.lv.try_people': ['变化最大的 5 个人', 'The five who move most'], 'ad.lv.try_open': ['看这个人', 'Open'],
+  'ad.lv.try_coupons': ['等级券要花多少', 'What the level coupons come to'], 'ad.lv.try_cp_hint': ['按改后的等级分布；金额是每一张都用掉的数', 'By the levels after; the amounts are every coupon used'],
+  'ad.lv.try_cp_off': ['没开，开了以后是这些数', 'Off: these are the numbers once on'],
+  'ad.lv.try_cp_month': ['每月发 {n} 张每月券', '{n} monthly coupons a month'], 'ad.lv.try_cp_up': ['下次计算发 {n} 张升级券', '{n} upgrade coupons at the next run'],
+  'ad.lv.try_cp_by': ['Lv{lv} {n} 张', 'Lv{lv}: {n}'],
+  'ad.lv.try_cp_used': ['这个国家的等级券过去用掉 {pct}%，照这个比例每月大约 {amt}', '{pct}% of this country\'s level coupons were used so far: about {amt} a month at that rate'],
+  'ad.lv.try_cp_no_used': ['还没有到期或用掉的等级券，用掉多少估不了', 'None used or run out yet: no rate to go by'],
   'ad.lv.try_same': ['按现在的数字，和已保存的规则算出来一样。', 'By these numbers, nothing differs from the rules saved.'],
   // the customers
   'ad.lv.search': ['手机号、昵称、主页号', 'Phone, name, handle'], 'ad.lv.f_all': ['全部', 'All'], 'ad.lv.f_suspect': ['可疑 {n}', 'Marked {n}'],
@@ -252,6 +320,10 @@ extend({
   'ad.lv.changes': ['等级变化', 'Level changes'], 'ad.lv.changes_none': ['还没变过', 'None yet'],
   'ad.lv.ch.up': ['升级', 'Went up'], 'ad.lv.ch.review': ['每月复核', 'Monthly review'], 'ad.lv.ch.spam': ['确认刷分', 'Gamed'], 'ad.lv.ch.top': ['平台确认', 'Confirmed by the platform'],
   'ad.lv.ch_at': ['成长值 {n}', '{n} points'],
+  'ad.lv.u_coupons': ['等级券', 'Level coupons'], 'ad.lv.u_coupons_none': ['没发过', 'None given'],
+  'ad.lv.g.up': ['Lv{lv} 升级券', 'Lv{lv} upgrade coupon'], 'ad.lv.g.month': ['Lv{lv} 每月券（{month}）', 'Lv{lv} coupon for {month}'],
+  'ad.lv.g_at': ['{d} 发', 'Given {d}'], 'ad.lv.g_until': ['到 {d}', 'until {d}'], 'ad.lv.g_order': ['订单 #{id}', 'Order #{id}'],
+  'ad.lv.gs.available': ['没用', 'Unused'], 'ad.lv.gs.used': ['已用', 'Used'], 'ad.lv.gs.expired': ['过期', 'Run out'], 'ad.lv.gs.void': ['作废', 'Void'],
   'ad.lv.records': ['成长记录', 'The record'], 'ad.lv.records_hint': ['只有后台有，顾客端没有', 'Here only: customers do not see it'], 'ad.lv.records_none': ['还没有记录', 'Nothing yet'],
   'ad.lv.h_time': ['时间', 'When'], 'ad.lv.h_class': ['类别', 'Class'], 'ad.lv.h_what': ['事情', 'What'], 'ad.lv.h_note': ['说明', 'Notes'], 'ad.lv.h_pts': ['分', 'Points'],
   'ad.lv.k.order': ['订单完成', 'Order completed'], 'ad.lv.k.first': ['第一次完成订单', 'First order'], 'ad.lv.k.review': ['评价（{n} 字）', 'Review ({n} characters)'],
@@ -272,7 +344,7 @@ extend({
   'ad.lv.d_adjust': ['手动加减分', 'Add or take points'], 'ad.lv.d_points': ['加多少分（要扣就写负数）', 'Points (a minus to take away)'],
   'ad.lv.d_note': ['原因（必填，进操作记录）', 'Why (kept in the audit log)'], 'ad.lv.d_shown': ['给顾客看的一句话（选填）', 'A sentence for the customer (optional)'],
   'ad.lv.d_shown_ph': ['比如“平台活动奖励”', 'Such as "a gift from the platform"'], 'ad.lv.d_once': ['当场生效，只重算这一个人。', 'Counts at once, for this customer only.'],
-  'ad.lv.d_freeze': ['冻结等级', 'Freeze the level'], 'ad.lv.d_freeze_hint': ['冻结期间成长值照算，但不升级；每月复核不降。', 'Still worked out, no going up; reviews leave them.'],
+  'ad.lv.d_freeze': ['冻结等级', 'Freeze the level'], 'ad.lv.d_freeze_hint': ['冻结期间成长值照算，但不升级；每月复核不降；不发等级券，手里没用的等级券作废。', 'Still worked out, no going up; reviews leave them; no level coupons, and the unused ones they hold are void.'],
   'ad.lv.d_days': ['冻结多久', 'For'], 'ad.lv.d_30': ['30 天', '30 days'], 'ad.lv.d_90': ['90 天', '90 days'], 'ad.lv.d_forever': ['一直', 'For good'], 'ad.lv.d_no_freeze': ['不冻结', 'No'],
   'ad.lv.d_spam': ['确认刷分', 'Gamed'], 'ad.lv.d_spam_pick': ['在成长记录里勾上刷出来的那几条（已勾 {n} 条，共 {pts} 分）', 'Tick the lines that were gamed in the record ({n} ticked, {pts} points)'],
   'ad.lv.d_spam_hint': ['这几条从记录里扣掉，马上按剩下的分定等级：不等每月复核，不走“一次一级”和 60 天保护。', 'They are taken out for good and the level is what is left reaches, at once: no review, not a level at a time, no hold.'],

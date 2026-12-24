@@ -887,7 +887,7 @@ func TestLevelCustomerSide(t *testing.T) {
 	leveled(t, "not shown yet", early, 2, 59)
 	v, err := a.MyLevelOf(ctx, early, false)
 	noErr(t, err)
-	ladder, err := a.LevelLadderOf(ctx)
+	ladder, err := a.LevelLadderOf(ctx, early)
 	noErr(t, err)
 	if v.On || v.Level != 0 || v.Growth != 0 || ladder.On || len(ladder.Steps) != 0 || msgs(t, early, "level.up") != 0 {
 		t.Fatalf("not shown yet: %s %s", toJSON(t, v), toJSON(t, ladder))
@@ -952,7 +952,7 @@ func TestLevelCustomerSide(t *testing.T) {
 		t.Fatalf("cheered: %v %s", err, toJSON(t, v))
 	}
 	// the ladder: thresholds and perks, Lv9 the platform's to confirm
-	ladder, err = a.LevelLadderOf(ctx)
+	ladder, err = a.LevelLadderOf(ctx, early)
 	noErr(t, err)
 	if !ladder.On || len(ladder.Steps) != 9 || ladder.Steps[1].Min != 50 || ladder.Steps[3].Orders != 3 || !ladder.Steps[8].Confirm ||
 		!ladder.Steps[5].Perks.Frame || ladder.MaxDown != 1 || ladder.HoldDays != 60 {

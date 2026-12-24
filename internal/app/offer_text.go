@@ -249,6 +249,10 @@ func offerCouponText(kind string, value, threshold int64, cur string, tr offerTr
 	switch kind {
 	case "store_threshold":
 		return tr.text("cp.over_off", "th", th, "amt", amt)
+	case "platform_free":
+		if threshold > 0 {
+			return tr.text("cp.over_off", "th", th, "amt", amt)
+		}
 	case "store_delivery":
 		if value == 0 {
 			if threshold > 0 {

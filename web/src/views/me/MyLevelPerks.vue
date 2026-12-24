@@ -40,8 +40,11 @@ const needs = computed(() => {
 const perks = computed(() => {
   const s = step.value
   if (!s || !ladder.value) return []
-  const fresh = newPerks(s.level, s.perks, s.level > 1 ? ladder.value.steps[s.level - 2].perks : null)
-  return perkLines(s.level, s.perks).map(p => ({ ...p, fresh: fresh.includes(p.key) }))
+  // the level coupons are those of the reader's country, where it gives any (DJ35)
+  const below = s.level > 1 ? ladder.value.steps[s.level - 2] : null
+  const gifts = { up: s.up, month: s.month, currency: ladder.value.currency, days: ladder.value.coupon_days }
+  const fresh = newPerks(s.level, s.perks, below?.perks ?? null, gifts, below ?? undefined)
+  return perkLines(s.level, s.perks, gifts).map(p => ({ ...p, fresh: fresh.includes(p.key) }))
 })
 </script>
 

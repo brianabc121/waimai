@@ -6,8 +6,10 @@
 import { computed, onMounted, ref } from 'vue'
 import { t } from '../../../i18n'
 import { ago, count, fmtDateTime, pct } from '../util'
-import { LV_MAX_LEVELS, LV_MIN_LEVELS, loadLevels, lv, lvDirty, lvTried, reloadLevels, runLevels, saveNow, tryNow, type LvDiff, type LvLog, type LvRunResult } from './levels'
+import { countryName } from '../../../coupons'
+import { LV_MAX_LEVELS, LV_MIN_LEVELS, fitCoupons, loadLevels, lv, lvDirty, lvTried, reloadLevels, runLevels, saveNow, tryNow, type LvDiff, type LvLog, type LvRunResult } from './levels'
 import LevelsActs from './LevelsActs.vue'
+import LevelsCoupons from './LevelsCoupons.vue'
 import LevelsTry from './LevelsTry.vue'
 import LevelsUsers from './LevelsUsers.vue'
 import './levels.css'
@@ -54,14 +56,16 @@ function addLevel() {
   if (ls.length >= LV_MAX_LEVELS) return
   const last = ls[ls.length - 1]
   ls.push({ min: Math.max(last.min * 2, last.min + 100), orders: last.orders, reviews: last.reviews, confirm: false, color: last.color, perks: { ...last.perks } })
+  fitCoupons(r.value!)
 }
 function dropLevel() {
   const ls = r.value!.levels
   if (ls.length > LV_MIN_LEVELS) ls.pop()
+  fitCoupons(r.value!)
 }
 
 // ---- 改动记录 ----
-// "levels.3.min" → "Lv3 成长值门槛"; "acts.post.pts" → "发动态 分"
+// "levels.3.min" → "Lv3 成长值门槛"; "acts.post.pts" → "发动态 分"; "coupons.PH.up.3.value" → "等级券 菲律宾 Lv3 升级券 减多少"
 function pathText(path: string): string {
   const p = path.split('.')
   switch (p[0]) {
@@ -74,6 +78,11 @@ function pathText(path: string): string {
     case 'day_caps': return `${t('ad.lv.c.' + p[1])} ${t('ad.lv.day_cap')}`
     case 'caps': return `${t('ad.lv.c.' + p[1])} ${t('ad.lv.cap')}`
     case 'suspect': return `${t('ad.lv.suspect')} ${t('ad.lv.s_' + p[1])}`
+    case 'coupons': {
+      const head = `${t('ad.lv.coupons')} ${countryName(p[1] ?? '', p[1] ?? '')}`
+      if (p[2] === 'up' || p[2] === 'month') return `${head} Lv${p[3]} ${t('ad.lv.cp_h_' + p[2])} ${t(p[4] === 'min' ? 'ad.lv.cp_min' : 'ad.lv.cp_value')}`
+      return `${head} ${p[2] === 'on' ? t('ad.lv.cp_p_on') : p[2] === 'days' ? t('ad.lv.cp_p_days') : ''}`.trim()
+    }
     case 'mode': return t('ad.lv.mode')
     case 'window': return t('ad.lv.window')
     case 'hour': return t('ad.lv.hour')
@@ -87,6 +96,7 @@ function valueText(path: string, v: unknown): string {
   if (path === 'window') return t('ad.lv.window_' + v)
   if (typeof v === 'boolean') return v ? '✓' : '✕'
   if (path.startsWith('per.') && typeof v === 'number') return String(v / 100)
+  if (/^coupons\..+\.(value|min)$/.test(path) && typeof v === 'number') return String(v / 100)
   return typeof v === 'object' ? JSON.stringify(v) : String(v)
 }
 const diffText = (d: LvDiff) => t('ad.lv.fromto', { k: pathText(d.path), from: valueText(d.path, d.from), to: valueText(d.path, d.to) })
@@ -134,7 +144,8 @@ const logLine = (c: LvLog) => (c.changes.length > 4 && !open.value.includes(c.ve
           <span class="small muted" data-testid="lv-last-run">{{ page.last_run ? t('ad.lv.last_run', { t: ago(page.last_run.finished_at ?? page.last_run.started_at), n: count(page.last_run.people) }) : t('ad.lv.never') }}
             · {{ t('ad.lv.next_run', { t: fmtDateTime(page.next_run) }) }}<template v-if="page.dirty"> · <span data-testid="lv-waiting" :data-n="page.dirty">{{ t('ad.lv.waiting', { n: count(page.dirty) }) }}</span></template></span>
           <button type="button" class="btn small" :disabled="running || page.rules.mode === 'off'" data-testid="lv-run" @click="runNow">{{ running ? t('ad.lv.running') : t('ad.lv.run') }}</button>
-          <p v-if="ran" class="small ok wide" data-testid="lv-ran" :data-people="ran.people" :data-left="ran.left">✓ {{ t('ad.lv.run_done', { n: count(ran.people), ups: count(ran.ups) }) }}
+          <p v-if="ran" class="small ok wide" data-testid="lv-ran" :data-people="ran.people" :data-left="ran.left" :data-coupons="ran.coupons">✓ {{ t('ad.lv.run_done', { n: count(ran.people), ups: count(ran.ups) }) }}
+            <template v-if="ran.coupons">· {{ t('ad.lv.run_coupons', { n: count(ran.coupons) }) }}</template>
             <template v-if="ran.left">· {{ t('ad.lv.run_left', { n: count(ran.left) }) }}</template></p>
           <p class="small muted wide">{{ t('ad.lv.daily_hint') }}</p>
         </div>
@@ -208,6 +219,7 @@ const logLine = (c: LvLog) => (c.changes.length > 4 && !open.value.includes(c.ve
           </div>
         </div>
       </div>
+      <LevelsCoupons />
       <div class="row wrap foot"><span class="muted small">{{ t('ad.lv.save_hint') }}</span></div>
     </template>
 

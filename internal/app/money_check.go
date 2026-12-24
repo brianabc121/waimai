@@ -491,6 +491,24 @@ func (a *App) checkOrderAmounts(ctx context.Context, orderID int64) ([]string, e
 	if o.otype == "web" && (o.platf != 0 || o.platfRows != 0) {
 		fail("D12 order on the store's own page has platform discount %d (%d rows)", o.platf, o.platfRows)
 	}
+	// D17 a level coupon (docs/USER_LEVEL_DESIGN.md §8.2, DJ35) is a platform
+	// coupon like any other, which the platform pays for: on an order of
+	// goods by the customer it was given to, at a store of the coupon's
+	// country and money, and it takes off no more than it is worth. The
+	// row stays with a cancelled order whose coupon went back, so nothing
+	// is asked of the coupon's state.
+	var levelOdd int
+	if err := a.DB.QueryRow(ctx, `SELECT count(*) FROM order_discounts d
+		JOIN customer_coupons c ON c.id = d.coupon_id AND c.`+levelCouponSQL+`
+		JOIN orders o ON o.id = d.order_id JOIN branches b ON b.id = o.branch_id
+		WHERE d.order_id = $1 AND NOT (c.issuer = 'platform' AND c.kind = 'platform_free' AND d.kind = 'platform_free' AND d.funded_by = 'platform'
+			AND o.kind = 'goods' AND o.customer_id IS NOT DISTINCT FROM c.customer_id AND c.currency = o.currency
+			AND upper(c.country_code) = upper(b.country_code) AND d.amount BETWEEN 0 AND c.value)`, orderID).Scan(&levelOdd); err != nil {
+		return nil, err
+	}
+	if levelOdd > 0 {
+		fail("D17 %d level coupons that are not the customer's platform coupon for an order of goods in their country, or take off more than they are worth", levelOdd)
+	}
 	// D15 a staff order and its member are of one brand, and its number ends
 	// with the member's number (docs/MULTI_BRAND_DESIGN.md §11.2). Orders
 	// numbered before store codes (docs/ORDER_TYPES_DESIGN.md) keep their old

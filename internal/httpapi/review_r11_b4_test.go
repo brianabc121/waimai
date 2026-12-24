@@ -23,6 +23,11 @@ func TestReviewR11B4OurFaultIsNotTheAddressFailing(t *testing.T) {
 	defer func() { a.WebhookLocal = false }()
 	tick := func() { httpSrv.Webhooks.Tick(ctx) }
 	tick() // what other tests left
+	// and what they left to be tried again: kept out of this test's turns
+	// (another test's try of a minute before came due in the middle of it)
+	if _, err := a.DB.Exec(ctx, `UPDATE webhook_deliveries SET next_at = now() + interval '1 day' WHERE status = 'pending'`); err != nil {
+		t.Fatal(err)
+	}
 	hook := newHookCatcher(t)
 	f := newFixture(t)
 	owner := twoStepOwner(t, f)

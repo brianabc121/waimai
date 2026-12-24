@@ -8959,6 +8959,34 @@
   "my": "{why}။ ဆိုင်က {name} ကို လွှဲယူဖို့ စေလွှတ်ထားပါတယ်၊ {time} လောက် ရောက်မယ်၊ မူလထက် {late} မိနစ် နောက်ကျပါမယ်။ တောင်းပန်ပါတယ်။",
   "km": "{why}។ ហាងបានបញ្ជូន {name} ទៅទទួលបន្ត រំពឹងថានឹងដល់ម៉ោង {time} យឺតជាងមុន {late} នាទី។ សូមអភ័យទោស។"
  },
+ "sys.order.run_paid": {
+  "zh": "商家收到你的转账了，拼单的订单已付清",
+  "en": "The store received your transfer; your group order is paid",
+  "zh-Hant": "商家收到你的轉帳了，拼單的訂單已付清",
+  "th": "ร้านได้รับเงินโอนแล้ว ออเดอร์สั่งรวมของคุณชำระครบแล้ว",
+  "vi": "Cửa hàng đã nhận tiền chuyển khoản; đơn đặt chung của bạn đã thanh toán",
+  "fr": "Le restaurant a reçu votre virement ; votre commande groupée est payée",
+  "ar": "استلم المتجر تحويلك؛ تم دفع طلبك الجماعي",
+  "es": "La tienda recibió tu transferencia; tu pedido grupal está pagado",
+  "ru": "Заведение получило ваш перевод; заказ в совместной закупке оплачен",
+  "ja": "お店が振込を受け取りました。まとめ注文は支払い済みです",
+  "my": "ဆိုင်က သင့်ငွေလွှဲကို ရရှိပါပြီ၊ အတူမှာသည့် အော်ဒါ ငွေပေးချေပြီးပါပြီ",
+  "km": "ហាងបានទទួលប្រាក់ផ្ទេររបស់អ្នកហើយ ការកម្ម៉ង់រួមរបស់អ្នកបានបង់រួច"
+ },
+ "sys.order.run_pay_refused": {
+  "zh": "商家说没有收到你的转账，请到订单页看看",
+  "en": "The store did not receive your transfer; please see your order",
+  "zh-Hant": "商家說沒有收到你的轉帳，請到訂單頁看看",
+  "th": "ร้านแจ้งว่าไม่ได้รับเงินโอนของคุณ โปรดดูที่หน้าออเดอร์",
+  "vi": "Cửa hàng chưa nhận được tiền chuyển khoản của bạn; vui lòng xem đơn hàng",
+  "fr": "Le restaurant n'a pas reçu votre virement ; consultez votre commande",
+  "ar": "لم يستلم المتجر تحويلك؛ يُرجى الاطلاع على طلبك",
+  "es": "La tienda no recibió tu transferencia; revisa tu pedido",
+  "ru": "Заведение не получило ваш перевод; посмотрите заказ",
+  "ja": "お店は振込を確認できませんでした。注文ページをご確認ください",
+  "my": "ဆိုင်က သင့်ငွေလွှဲကို မရရှိကြောင်း ပြောပါသည်၊ အော်ဒါကို ကြည့်ပါ",
+  "km": "ហាងមិនបានទទួលប្រាក់ផ្ទេររបស់អ្នកទេ សូមមើលការកម្ម៉ង់របស់អ្នក"
+ },
  "sys.order.rider_swap_ontime": {
   "zh": "{why}，门店已安排 {name} 去接手，预计 {time} 送到。抱歉。",
   "en": "{why}. The store has sent {name} to take over; it should arrive by {time}. Sorry.",

@@ -5,8 +5,11 @@
 // things make them grow. Never what a thing is worth: the server does not
 // say it either.
 import { get, post, put } from '../api'
+import { couponTitle } from '../coupons'
 import { extend, intlTag, t } from '../i18n'
 
+// a level coupon (§8.2, DJ35): a platform coupon of the reader's country, so much off an order of so much (0: any)
+export interface LvCoupon { value: number; min: number }
 export interface LvPerks { frame: boolean; posts: number; comments: number; meetups: number; support: boolean }
 export interface LvNext { level: number; min: number; gap: number; orders: number; reviews: number; confirm: boolean }
 export interface LvKeep { review_at: string; safe: boolean; gap: number; orders: number; reviews: number; down_at: string | null }
@@ -15,10 +18,14 @@ export interface MyLevel {
   next: LvNext | null; top_wait: boolean; updated_at: string | null; next_run: string
   keep: LvKeep | null; expiring: number; frozen: boolean; frozen_until: string | null
   perks: LvPerks; shown: boolean; cheer: number; ways: LvWay[]
+  // gift: the upgrade coupon that came with the level to cheer; month: what the level gets each month; both in currency
+  gift: LvCoupon | null; month: LvCoupon | null; currency?: string
 }
 export type LvWay = 'spend' | 'review' | 'meetup' | 'group' | 'plaza'
-export interface LvStep { level: number; color: string; min: number; orders: number; reviews: number; confirm: boolean; perks: LvPerks }
-export interface LvLadder { on: boolean; window: 'rolling' | 'total'; hour: number; steps: LvStep[]; max_down: number; hold_days: number; notice: boolean; ways: LvWay[] }
+export interface LvStep { level: number; color: string; min: number; orders: number; reviews: number; confirm: boolean; perks: LvPerks; up: LvCoupon | null; month: LvCoupon | null }
+export interface LvLadder { on: boolean; window: 'rolling' | 'total'; hour: number; steps: LvStep[]; max_down: number; hold_days: number; notice: boolean; ways: LvWay[]
+  // the money of the level coupons of the reader's country ('' for none), and the days an upgrade coupon lasts
+  currency: string; coupon_days: number }
 
 // The colour of a level's badge where the page was not told one (look.ts).
 export { lvColor } from './look'
@@ -29,16 +36,21 @@ export const setLevelShown = (shown: boolean) => put<MyLevel>('/customer/level/s
 export const levelSeen = () => post<{ ok: boolean }>('/customer/level/seen', {})
 
 // One perk of a level as a line of text: what it is, and a sentence about it.
-export interface PerkLine { key: 'badge' | 'frame' | 'speak' | 'meetups' | 'support'; title: string; sub: string; icon: string }
+export interface PerkLine { key: 'badge' | 'frame' | 'speak' | 'meetups' | 'support' | 'coupon_up' | 'coupon_month'; title: string; sub: string; icon: string }
+// the coupons of a level, in the money they are given in
+export interface LvGifts { up?: LvCoupon | null; month?: LvCoupon | null; currency?: string; days?: number }
 const ICONS: Record<PerkLine['key'], string> = {
   badge: 'M6 4.500h12l3 4.500-9 10.500L3 9zM3 9h18M9.500 4.500 8 9l4 10.500L16 9l-1.500-4.500',
   frame: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 12.500a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM6.500 18.500c1-2.500 3-3.500 5.500-3.500s4.500 1 5.500 3.500',
   speak: 'M4.500 6.500A2.500 2.500 0 0 1 7 4h10a2.500 2.500 0 0 1 2.500 2.500v7A2.500 2.500 0 0 1 17 16h-5l-4.500 4v-4H7a2.500 2.500 0 0 1-2.500-2.500z',
   meetups: 'M5 6.500h14v13H5zM5 10.500h14M8.500 4v4M15.500 4v4',
   support: 'M5 13v-1a7 7 0 0 1 14 0v1M5 13h2.500v5H6a1 1 0 0 1-1-1zM19 13h-2.500v5H18a1 1 0 0 0 1-1zM16.500 18c0 1.700-1.500 2.500-3.500 2.500',
+  coupon_up: 'M3.500 6.500h17v3a2.500 2.500 0 0 0 0 5v3h-17v-3a2.500 2.500 0 0 0 0-5zM9.500 7v10',
+  coupon_month: 'M3.500 6.500h17v3a2.500 2.500 0 0 0 0 5v3h-17v-3a2.500 2.500 0 0 0 0-5zM9.500 7v10',
 }
-// perkLines: what a level gives. The badge is every level's.
-export function perkLines(level: number, p: LvPerks): PerkLine[] {
+export const lvCouponText = (c: LvCoupon, currency: string) => couponTitle({ kind: 'platform_free', value: c.value, threshold: c.min }, currency)
+// perkLines: what a level gives. The badge is every level's; the coupons are the reader's country's, where it has them.
+export function perkLines(level: number, p: LvPerks, g?: LvGifts): PerkLine[] {
   const out: PerkLine[] = [{ key: 'badge', title: t('lv.p.badge', { lv: level }), sub: t('lv.p.badge_sub'), icon: ICONS.badge }]
   if (p.frame) out.push({ key: 'frame', title: t('lv.p.frame'), sub: t('lv.p.frame_sub'), icon: ICONS.frame })
   if (p.posts > 0 || p.comments > 0) {
@@ -47,12 +59,16 @@ export function perkLines(level: number, p: LvPerks): PerkLine[] {
   }
   if (p.meetups > 0) out.push({ key: 'meetups', title: t('lv.p.meetups', { n: p.meetups }), sub: t('lv.p.meetups_sub'), icon: ICONS.meetups })
   if (p.support) out.push({ key: 'support', title: t('lv.p.support'), sub: t('lv.p.support_sub'), icon: ICONS.support })
+  if (g?.currency && g.up) out.push({ key: 'coupon_up', title: t('lv.p.coupon_up', { coupon: lvCouponText(g.up, g.currency) }), sub: t('lv.p.coupon_up_sub', { n: g.days || 30 }), icon: ICONS.coupon_up })
+  if (g?.currency && g.month) out.push({ key: 'coupon_month', title: t('lv.p.coupon_month', { coupon: lvCouponText(g.month, g.currency) }), sub: t('lv.p.coupon_month_sub'), icon: ICONS.coupon_month })
   return out
 }
 // newPerks: the lines of a level that the level below does not have, or has less of.
-export function newPerks(level: number, p: LvPerks, below: LvPerks | null): PerkLine['key'][] {
+export function newPerks(level: number, p: LvPerks, below: LvPerks | null, g?: LvGifts, gBelow?: LvGifts): PerkLine['key'][] {
   if (!below) return []
   const out: PerkLine['key'][] = []
+  if ((g?.up?.value ?? 0) > (gBelow?.up?.value ?? 0)) out.push('coupon_up')
+  if ((g?.month?.value ?? 0) > (gBelow?.month?.value ?? 0)) out.push('coupon_month')
   if (p.frame && !below.frame) out.push('frame')
   if (p.posts > below.posts || p.comments > below.comments) out.push('speak')
   if (p.meetups > below.meetups) out.push('meetups')
@@ -123,6 +139,10 @@ extend({
   'lv.p.meetups_sub': ['你发起的、还没结束的活动可以有这么多个', 'Meetups you host that are not over yet'],
   'lv.p.support': ['平台客服优先', 'Priority support'],
   'lv.p.support_sub': ['联系平台客服时排在前面', 'You are answered first when you contact platform support'],
+  'lv.p.coupon_up': ['升级券：{coupon}', 'Upgrade coupon: {coupon}'],
+  'lv.p.coupon_up_sub': ['第一次升到这一级时送一张平台券，{n} 天内有效', 'A platform coupon the first time you reach this level, valid for {n, plural, one {# day} other {# days}}'],
+  'lv.p.coupon_month': ['每月券：{coupon}', 'Monthly coupon: {coupon}'],
+  'lv.p.coupon_month_sub': ['在这一级时每月送一张平台券，当月有效', 'A platform coupon each month while you are at this level, valid that month'],
   'lv.how': ['怎么升级', 'How to level up'],
   'lv.w.spend': ['下单消费', 'Order'],
   'lv.w.spend_sub': ['完成的订单都算，退款的不算', 'Every completed order counts; refunded ones do not'],
@@ -174,6 +194,7 @@ extend({
   'lv.cheer_sub': ['成长值 {n} · 下一级 Lv{lv} 要 {min}', 'Growth {n} · Lv{lv} takes {min}'],
   'lv.cheer_top': ['成长值 {n} · 已经是最高等级', 'Growth {n} · the top level'],
   'lv.cheer_perks': ['这一级的权益', 'What this level gives'],
+  'lv.cheer_gift': ['升级券已放进“我的优惠”：{coupon}', 'Your upgrade coupon is in My offers: {coupon}'],
   'lv.cheer_see': ['看看我的等级', 'See my level'],
   'lv.cheer_ok': ['知道了', 'OK'],
   'lv.shown': ['别人能看到我的等级', 'Others can see my level'],

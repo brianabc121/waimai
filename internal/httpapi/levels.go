@@ -154,10 +154,11 @@ func (s *Server) myLevel(c *gin.Context) {
 }
 
 func (s *Server) levelLadder(c *gin.Context) {
-	if _, ok := s.me(c); !ok {
+	cu, ok := s.me(c)
+	if !ok {
 		return
 	}
-	out, err := s.App.LevelLadderOf(c)
+	out, err := s.App.LevelLadderOf(c, cu.ID)
 	reply(c, out, err)
 }
 

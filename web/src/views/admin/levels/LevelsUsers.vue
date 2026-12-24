@@ -4,6 +4,7 @@
 // customer: add or take points, freeze, "没问题", "确认刷分", yes or no to a
 // level it confirms. Each counts at once, for that customer alone.
 import { computed, onMounted, ref, watch } from 'vue'
+import { couponTitle } from '../../../coupons'
 import { t } from '../../../i18n'
 import { money } from '../../../moneyFmt'
 import { count, fmtDate, fmtDateTime } from '../util'
@@ -189,6 +190,17 @@ const capOf = (c: string) => lv.page?.rules.caps[c] ?? 0
           <div v-for="(c, i) in cur.changes" :key="i" class="logline small" data-testid="lv-change" :data-to="c.to" :data-reason="c.reason">
             <span class="muted">{{ fmtDateTime(c.at) }}</span>
             <span>Lv{{ c.from }} → <b>Lv{{ c.to }}</b> <span class="muted">· {{ t('ad.lv.ch.' + c.reason) }} · {{ t('ad.lv.ch_at', { n: count(c.growth) }) }}<template v-if="c.by"> · {{ c.by }}</template></span></span>
+          </div>
+        </div>
+
+        <div class="card" data-testid="lv-user-coupons">
+          <h3>{{ t('ad.lv.u_coupons') }}</h3>
+          <p v-if="!cur.coupons.length" class="muted small">{{ t('ad.lv.u_coupons_none') }}</p>
+          <div v-for="(g, i) in cur.coupons" :key="i" class="logline small" data-testid="lv-grant" :data-kind="g.kind" :data-level="g.level" :data-status="g.status" :data-value="g.value">
+            <span class="muted">{{ fmtDate(g.at) }}</span>
+            <span><b>{{ g.kind === 'up' ? t('ad.lv.g.up', { lv: g.level }) : t('ad.lv.g.month', { lv: g.level, month: (g.month ?? '').slice(0, 7) }) }}</b>
+              · {{ couponTitle({ kind: 'platform_free', value: g.value, threshold: g.min }, g.currency) }}
+              <span class="muted">· {{ t('ad.lv.gs.' + g.status) }}<template v-if="g.status === 'available'"> · {{ t('ad.lv.g_until', { d: fmtDate(g.expires_at) }) }}</template><template v-if="g.order_id"> · {{ t('ad.lv.g_order', { id: g.order_id }) }}</template></span></span>
           </div>
         </div>
 

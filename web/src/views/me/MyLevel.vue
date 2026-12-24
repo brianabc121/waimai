@@ -27,7 +27,7 @@ const part = computed(() => {
   const span = v.next.min - v.min
   return span > 0 ? Math.round(Math.min(Math.max((v.growth - v.min) / span, 0), 1) * 100) : 0
 })
-const perks = computed(() => lv.value ? perkLines(lv.value.level, lv.value.perks) : [])
+const perks = computed(() => lv.value ? perkLines(lv.value.level, lv.value.perks, { month: lv.value.month, currency: lv.value.currency }) : [])
 const ways = computed(() => (lv.value?.ways ?? []).filter(w => w in LV_WAYS))
 // what the next level asks for besides growth
 const more = computed(() => {
