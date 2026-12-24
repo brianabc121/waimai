@@ -98,6 +98,7 @@ export interface ChatMsg {
   stickerId?: number // a sticker or a GIF (docs/STICKER_DESIGN.md §13.1)
   // a voice message or a video (§6.11): where it plays from, its still, how long; gone when it expired
   media?: string; poster?: string; sec?: number; gone?: boolean
+  size?: number; w?: number; h?: number // a video: its bytes and its picture (docs/CHAT_VIDEO_DESIGN.md §7)
   tr?: string // the other side's words in the reader's language (§6.13)
   auto?: boolean   // the answer a closed store gives by itself
   brand?: number   // the brand a customer wrote to (docs/MULTI_BRAND_DESIGN.md §9)
@@ -238,7 +239,10 @@ function toMsg(m: any, self: string): ChatMsg {
       else if ((card.t === 'voice' || card.t === 'video') && (card.gone || /^[0-9a-f]+$/.test(card.token ?? ''))) {
         out.kind = card.t; out.sec = Math.max(0, Number(card.sec) || 0); out.heard = !!m.heard
         if (card.gone) out.gone = true
-        else { out.media = chatMediaUrl(card.token); if (card.t === 'video') out.poster = chatMediaUrl(card.token) + '/poster' }
+        else {
+          out.media = chatMediaUrl(card.token)
+          if (card.t === 'video') Object.assign(out, { poster: chatMediaUrl(card.token) + '/poster', size: Number(card.size) || 0, w: Number(card.w) || 0, h: Number(card.h) || 0 })
+        }
       }
       else if (card.t === 'cards') {
         // kinds and numbers only: the page looks them up (cards.ts)
@@ -383,23 +387,19 @@ export async function sendImage(branchId: Side, peer: string, uploadPath: string
   return sendCard(branchId, peer, { t: 'image', token }, extra)
 }
 
-// Voice messages and videos (§6.11): the recording goes to the conversation's own address, which turns it into what
-// every phone plays, then its token is sent as a card.
-export const chatVoiceMaxSec = 60, chatVideoMaxSec = 30, chatVideoMaxBytes = 25 << 20
-async function sendRecording(branchId: Side, peer: string, kind: 'voice' | 'video', file: Blob, extra?: ChatEx): Promise<ChatMsg> {
+// Voice messages (§6.11): the recording goes to the conversation's own address, which turns it into what
+// every phone plays, then its token is sent as a card. Videos go in pieces (video/chatSend.ts).
+export const chatVoiceMaxSec = 60
+async function sendRecording(branchId: Side, peer: string, kind: 'voice', file: Blob, extra?: ChatEx): Promise<ChatMsg> {
   await connect(branchId)
   let token: string
   try { token = (await upload<{ token: string }>(msgsPath(branchId, peer).replace(/\/messages$/, '/' + kind), file)).token } catch (e) {
     const code = e instanceof ApiError ? e.code : 'NETWORK'
-    throw new ApiError(e instanceof ApiError ? e.status : 0, code, describeChat(code === 'VALIDATION' ? 'BAD_RECORDING' : code === 'FILE_TOO_LARGE' ? (kind === 'video' ? 'VIDEO_BIG' : 'BAD_RECORDING') : code))
+    throw new ApiError(e instanceof ApiError ? e.status : 0, code, describeChat(code === 'VALIDATION' || code === 'FILE_TOO_LARGE' ? 'BAD_RECORDING' : code))
   }
   return sendCard(branchId, peer, { t: kind, token }, extra)
 }
 export const sendVoice = (branchId: Side, peer: string, sound: Blob, extra?: ChatEx) => sendRecording(branchId, peer, 'voice', sound, extra)
-export const sendVideo = (branchId: Side, peer: string, file: File, extra?: ChatEx) => {
-  if (file.size > chatVideoMaxBytes) return Promise.reject(new ApiError(0, 'VIDEO_BIG', describeChat('VIDEO_BIG')))
-  return sendRecording(branchId, peer, 'video', file, extra)
-}
 
 // The customer's one-tap sentences while an order is on its way (§6.5, Q26):
 // only the code goes, and each side reads it in their own language.
@@ -428,6 +428,9 @@ export const sendCards = (branchId: Side, peer: string, refs: CardRef[], names: 
 // Wire is a message as this system's API gives it.
 type Wire = { seq: number; clientMsgID: string; [k: string]: unknown }
 
+// chatBase is a conversation's address, as one side names it: its messages,
+// its videos (docs/CHAT_VIDEO_DESIGN.md §15.2) are under it.
+export const chatBase = (side: Side, peer: string) => msgsPath(side, peer).replace(/\/messages$/, '')
 function msgsPath(side: Side, peer: string): string {
   if (side === 'platform') return `/admin/support/${peer}/messages`
   if (typeof side === 'string') return `/merchant/branches/${side.slice(5)}/support/messages`
@@ -610,8 +613,6 @@ extend({
   'ch.err_FORBIDDEN': ['你没有回复顾客的权限', 'You are not allowed to answer customers'],
   'ch.err_NOT_FOUND': ['找不到对方', 'The other side was not found'],
   'ch.err_BAD_RECORDING': ['这段录音发不了，请再录一次', 'This recording cannot be sent. Record it again.'],
-  'ch.err_VIDEO_BIG': ['视频太大了，请发 30 秒以内、25 MB 以内的视频', 'The video is too large. Send one of at most 30 seconds and 25 MB.'],
-  'ch.err_CHAT_NO_VIDEO': ['这里暂时不能发视频', 'Videos cannot be sent here for now'],
   'ch.err_RIDER_CHAT_NO_MEDIA': ['这里暂时不能发语音和视频', 'Voice messages and videos cannot be sent here for now'],
   'ch.err_BAD_IMAGE': ['这张图片发不了，请换一张（支持常见照片格式）', 'This picture cannot be sent. Try another one.'],
   'ch.err_CARD_PROMO_WEEK': ['顾客 48 小时内没说话，这张卡片算一次店铺优惠；7 天内已收过本店优惠，这次不能发', 'The customer has not written for 48 hours, so this card counts as one of your offers; they had one within 7 days, so it cannot go now'],

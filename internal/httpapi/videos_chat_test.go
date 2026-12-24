@@ -93,3 +93,28 @@ func TestChatVideoOverHTTP(t *testing.T) {
 	// "正在发送视频…"
 	cust.want(200, "", "POST", "/customer/typing?act=video", map[string]any{"kind": "support", "id": 0})
 }
+
+// sentVideo sends a short video into a chat as its page does, in one piece,
+// and answers the token of its file once the server has put it in the chat.
+func sentVideo(t *testing.T, c *client, base string, clip []byte, cid string) string {
+	t.Helper()
+	v := c.want(200, "", "POST", base+"/videos", map[string]any{"route": "copy", "start": 0, "end": 2, "parts": 1, "client_id": cid,
+		"source": map[string]any{"name": "clip.mp4", "size": len(clip), "secs": 2, "w": 640, "h": 480, "codec": "avc1", "print": fmt.Sprintf("%020x", len(clip))}})
+	one := fmt.Sprintf("%s/videos/%.0f", base, v["id"])
+	c.want(200, "", "POST", one+"/parts", map[string]any{"parts": []map[string]any{{"n": 1, "size": len(clip)}}})
+	if st := c.putRaw(one+"/parts/1", clip); st != 200 {
+		t.Fatalf("the piece: %d", st)
+	}
+	c.want(200, "", "POST", one+"/finish", map[string]any{})
+	if err := a.RunJobs(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if v := c.want(200, "", "GET", one, nil); v["state"] != "ready" {
+		t.Fatalf("the video: %v", v)
+	}
+	var token string
+	if err := a.DB.QueryRow(context.Background(), `SELECT chat_file FROM videos WHERE id=$1`, int64(v["id"].(float64))).Scan(&token); err != nil {
+		t.Fatal(err)
+	}
+	return token
+}

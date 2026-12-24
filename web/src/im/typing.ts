@@ -15,6 +15,7 @@ export interface Typing {
   p?: string // support, on the platform's desk: c_<id> or s_<id>
   w: string // who writes: customer, store, platform, rider, bot
   s?: number // seconds it holds
+  a?: string // what they do, when it is not writing: "video", sending one (docs/CHAT_VIDEO_DESIGN.md §6.6)
 }
 
 // A conversation's key, as the pages name it: store:<thread> (the store's
@@ -31,12 +32,13 @@ function listen() {
     const x = (e as CustomEvent<Typing>).detail
     if (!x?.k || !x.w) return
     const key = typingKey(x), ms = (x.s || 6) * 1000, until = Date.now() + ms
-    now.set(key, { w: x.w, until })
+    now.set(key, { w: x.a === 'video' ? x.w + ':video' : x.w, until })
     window.setTimeout(() => { if (now.get(key)?.until === until) now.delete(key) }, ms)
   })
 }
 
-// typingOf is who writes in a conversation now ('' when nobody does).
+// typingOf is who writes in a conversation now ('' when nobody does); who
+// sends a video is "<who>:video".
 export function typingOf(key: () => string | null | undefined): ComputedRef<string> {
   listen()
   return computed(() => { const k = key(); return (k && now.get(k)?.w) || '' })
@@ -50,6 +52,7 @@ export function heard(key: string | null | undefined) { if (key) now.delete(key)
 // just "typing…" (a store's customer never learns which member of the staff)
 export function typingText(who: string, desk = false): string {
   if (!who) return ''
+  if (who.endsWith(':video')) return t('ix.typing_video')
   if (who === 'bot') return t('ix.typing_bot')
   if (desk && who === 'customer') return t('ix.typing_customer')
   return t('ix.typing')
@@ -69,12 +72,15 @@ export function pinger(send: () => Promise<unknown>): ((text: string) => void) &
 }
 
 // where each side says it writes
-export const customerTyping = (kind: string, id: number) => () => post('/customer/typing', { kind, id })
+// act: "video" while a video of theirs is made and sent, every five seconds
+const acting = (act?: string) => act === 'video' ? '?act=video' : ''
+export const customerTyping = (kind: string, id: number) => (act?: string) => post('/customer/typing' + acting(act), { kind, id })
 // a page that already has its conversation's address: …/typing next to …/read
-export const typingAt = (base: string) => () => post(base + '/typing')
+export const typingAt = (base: string) => (act?: string) => post(base + '/typing' + acting(act))
 
 extend({
   'ix.typing': ['正在输入…', 'typing…'],
   'ix.typing_bot': ['助手正在输入…', 'Assistant is typing…'],
   'ix.typing_customer': ['顾客正在输入…', 'Customer is typing…'],
+  'ix.typing_video': ['正在发送视频…', 'sending a video…'],
 })

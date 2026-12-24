@@ -17,6 +17,7 @@ export interface RiderMsg {
   id: number; sender: 'customer' | 'rider' | 'system'; rider_name?: string
   kind: 'text' | 'quick' | 'image' | 'voice' | 'video' | 'call' | 'event' | 'location' | 'sticker'
   body: string; url?: string; poster_url?: string; sec?: number; client_id?: string; sent_at: string
+  size?: number; w?: number; h?: number // a video: its bytes and its picture (docs/CHAT_VIDEO_DESIGN.md §7)
   tr?: string // the text in the reader's language, when it was written in another
   loc?: ChatLoc // a location's point; missing once it was cleared (docs/CARD_MESSAGE_DESIGN.md §9.6)
   // the message it quotes, whether its sender took it back, the reactions, w being the side (docs/IM_UX_DESIGN.md §6.7–§6.9)
@@ -78,7 +79,7 @@ export function riderChatError(e: unknown): string {
   if (code === 'RIDER_CHAT_REPLACED') return t('rc.replaced')
   if (code === 'RIDER_CHAT_BLOCKED') return t('rc.undelivered')
   if (code === 'FILE_TOO_LARGE') return describeChat('BAD_IMAGE')
-  if (code === 'REC_SHORT' || code === 'REC_DENIED' || code === 'VIDEO_LONG' || code === 'VIDEO_BIG' || code === 'BAD_FILE') return t('rc.err_' + code)
+  if (code === 'REC_SHORT' || code === 'REC_DENIED' || code === 'BAD_FILE') return t('rc.err_' + code)
   if (code === 'RIDER_CHAT_NO_MEDIA') return t('rc.err_BAD_FILE')
   if (code === 'LOCATION_FAR') return t('lc.far')
   return describeChat(code || 'CHAT_DOWN')
@@ -98,9 +99,10 @@ export async function sendRiderImage(base: string, file: File, client_id: string
   return post<RiderMsg>(`${base}/messages`, { kind: 'image', token, client_id })
 }
 
-// Voice messages and videos: the server turns whatever the phone recorded
-// into one format every phone plays.
-export const riderVoiceMaxSec = 60, riderVideoMaxSec = 30, riderVideoMaxBytes = 25 << 20
+// Voice messages: the server turns whatever the phone recorded into one
+// format every phone plays. Videos are made on the phone and sent in
+// pieces (video/chatSend.ts, docs/CHAT_VIDEO_DESIGN.md).
+export const riderVoiceMaxSec = 60
 const local = (code: string) => new ApiError(0, code, t('rc.err_' + code))
 // a recording the server could not read is refused as invalid
 async function record(path: string, file: Blob, tooBig: string): Promise<string> {
@@ -112,24 +114,6 @@ async function record(path: string, file: Blob, tooBig: string): Promise<string>
 export async function sendRiderVoice(base: string, rec: Blob, client_id: string) {
   const token = await record(`${base}/voice`, rec, 'BAD_FILE')
   return post<RiderMsg>(`${base}/messages`, { kind: 'voice', token, client_id })
-}
-// videoSeconds reads how long a video is, 0 when the browser cannot tell.
-export function videoSeconds(file: Blob): Promise<number> {
-  return new Promise(done => {
-    const v = document.createElement('video'), url = URL.createObjectURL(file)
-    const end = (sec: number) => { URL.revokeObjectURL(url); done(Number.isFinite(sec) ? sec : 0) }
-    v.preload = 'metadata'
-    v.onloadedmetadata = () => end(v.duration)
-    v.onerror = () => end(0)
-    window.setTimeout(() => end(0), 4000)
-    v.src = url
-  })
-}
-export async function sendRiderVideo(base: string, file: File, client_id: string) {
-  if (file.size > riderVideoMaxBytes) throw local('VIDEO_BIG')
-  if (await videoSeconds(file) > riderVideoMaxSec + 1) throw local('VIDEO_LONG')
-  const token = await record(`${base}/video`, file, 'VIDEO_BIG')
-  return post<RiderMsg>(`${base}/messages`, { kind: 'video', token, client_id })
 }
 // sendRiderLocation sends where someone is (§9.1): the server keeps it only near the order.
 export const sendRiderLocation = (base: string, loc: ChatLoc, client_id: string) =>
@@ -218,7 +202,6 @@ extend({
   'rc.rec': ['正在录音 {t}', 'Recording {t}'], 'rc.rec_hint': ['最长 60 秒', '60 seconds at most'], 'rc.cancel': ['取消', 'Cancel'],
   'rc.err_REC_SHORT': ['说话时间太短', 'The recording is too short'],
   'rc.err_REC_DENIED': ['用不了麦克风，请在浏览器设置里允许这个网站使用', 'The microphone cannot be used. Allow it for this site in the browser settings.'],
-  'rc.err_VIDEO_LONG': ['视频最长 30 秒', 'A video can be 30 seconds long at most'], 'rc.err_VIDEO_BIG': ['视频太大，最大 25 MB', 'The video is too large (25 MB at most)'],
   'rc.err_BAD_FILE': ['这个文件发不了，换一个试试', 'This file cannot be sent. Try another one.'],
   'rc.gone': ['文件已过期', 'This file has expired'], 'rc.tr': ['译', 'Translated'],
   'rc.block': ['拉黑对方', 'Block this person'], 'rc.unblock': ['取消拉黑', 'Unblock'],

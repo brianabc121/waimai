@@ -9,27 +9,22 @@ import (
 	"net/http"
 )
 
-// Voice messages and short videos in a store's chat and the platform's
-// support (docs/IM_UX_DESIGN.md §6.11, §12.6). They work as in the rider
-// chat (rider_media.go): the page records, this server turns the recording
-// into what every phone plays and keeps it, and the message that follows
-// carries its token. A voice message is kept here, like the rider
-// chat's; a video only goes to the object store, so a server without one
-// offers no video.
+// Voice messages in a store's chat and the platform's support
+// (docs/IM_UX_DESIGN.md §6.11, §12.6). They work as in the rider chat
+// (rider_media.go): the page records, this server turns the recording into
+// what every phone plays and keeps it, and the message that follows carries
+// its token. Videos are made on the phone and sent in pieces, and this
+// server puts them in the chat (videos_chat.go, docs/CHAT_VIDEO_DESIGN.md);
+// they are kept here too, as kind 'video'.
 
-const (
-	chatVoicesPerHour = 30
-	chatVideosPerHour = 5
-)
+const chatVoicesPerHour = 30
 
-var errChatNoVideo = Err(http.StatusServiceUnavailable, "CHAT_NO_VIDEO", "this server keeps no videos of the chats")
-
-// ChatMediaOn is what a page may record: voice messages, and videos.
+// ChatMediaOn is what a page may record: voice messages, and videos (in
+// pieces, made into one by the media service; a minute at most without an
+// object store, docs/CHAT_VIDEO_DESIGN.md Q10).
 func (a *App) ChatMediaOn() (voice, video bool) {
-	if !a.recordingsOn() {
-		return false, false
-	}
-	return true, a.uploadStore() != nil
+	on := a.recordingsOn()
+	return on, on
 }
 
 // AddChatMedia keeps what self recorded for the conversation with peer and
@@ -39,19 +34,13 @@ func (a *App) AddChatMedia(ctx context.Context, self, peer, kind string, recordi
 	if err != nil {
 		return "", err
 	}
-	voice, video := a.ChatMediaOn()
+	voice, _ := a.ChatMediaOn()
 	max, mime, perHour := RiderVoiceMaxBytes, "audio/mp4", chatVoicesPerHour
 	switch {
-	case kind == "voice" && !voice:
-		return "", errNoMediaTools
-	case kind == "video" && !voice:
-		return "", errNoMediaTools
-	case kind == "video" && !video:
-		return "", errChatNoVideo
-	case kind == "video":
-		max, mime, perHour = RiderVideoMaxBytes, "video/mp4", chatVideosPerHour
 	case kind != "voice":
-		return "", ErrValidation("a voice message or a video")
+		return "", ErrValidation("a voice message")
+	case !voice:
+		return "", errNoMediaTools
 	}
 	if len(recording) == 0 || len(recording) > max {
 		return "", Err(http.StatusRequestEntityTooLarge, "FILE_TOO_LARGE", "the file is too large")
@@ -88,7 +77,7 @@ func (a *App) AddChatMedia(ctx context.Context, self, peer, kind string, recordi
 	if n >= perHour {
 		return "", Err(http.StatusTooManyRequests, "CHAT_TOO_FAST", "too many files, wait a while")
 	}
-	content, poster, sec, err := a.transcode(ctx, kind, recording)
+	content, _, sec, err := a.transcode(ctx, kind, recording)
 	if err != nil {
 		return "", err
 	}
@@ -97,8 +86,7 @@ func (a *App) AddChatMedia(ctx context.Context, self, peer, kind string, recordi
 		return "", err
 	}
 	token := hex.EncodeToString(tok)
-	// sealed (file_seal.go): a voice message in the private bucket when
-	// there is one, else in the database; a video and its still always there
+	// sealed (file_seal.go)
 	k, err := a.fileKeyOf(ctx, "chat")
 	if err != nil {
 		return "", err
@@ -112,29 +100,13 @@ func (a *App) AddChatMedia(ctx context.Context, self, peer, kind string, recordi
 	default:
 		who.Type = "staff"
 	}
-	if kind == "voice" {
-		// in the private bucket when there is one, else in the database
-		file, err := a.keepChatFile(ctx, k, "chat_voice", Upload{Data: content, By: who}, c.branchID, fileWhat("chat_media", "file", token))
-		if err != nil {
-			return "", err
-		}
-		_, err = a.DB.Exec(ctx, `INSERT INTO chat_media (token, owner, peer, kind, mime, size, sec, content, object, sealed_key) VALUES ($1,$2,$3,'voice',$4,$5,$6,$7,$8,$9)`,
-			token, self, peer, mime, len(content), sec, file.Data, file.Object, k.id)
-		return token, err
-	}
-	if a.uploadStore() == nil {
-		return "", errChatNoVideo
-	}
-	file, err := a.keepChatFile(ctx, k, "chat_video", Upload{Data: content, By: who}, c.branchID, fileWhat("chat_media", "file", token))
+	// in the private bucket when there is one, else in the database
+	file, err := a.keepChatFile(ctx, k, "chat_voice", Upload{Data: content, By: who}, c.branchID, fileWhat("chat_media", "file", token))
 	if err != nil {
 		return "", err
 	}
-	still, err := a.keepChatFile(ctx, k, "chat_video", Upload{Data: poster, By: who}, c.branchID, fileWhat("chat_media", "poster", token))
-	if err != nil {
-		return "", err
-	}
-	_, err = a.DB.Exec(ctx, `INSERT INTO chat_media (token, owner, peer, kind, mime, size, sec, content, object, poster, poster_object, sealed_key)
-		VALUES ($1,$2,$3,'video',$4,$5,$6,$7,$8,$9,$10,$11)`, token, self, peer, mime, len(content), sec, file.Data, file.Object, still.Data, still.Object, k.id)
+	_, err = a.DB.Exec(ctx, `INSERT INTO chat_media (token, owner, peer, kind, mime, size, sec, content, object, sealed_key) VALUES ($1,$2,$3,'voice',$4,$5,$6,$7,$8,$9)`,
+		token, self, peer, mime, len(content), sec, file.Data, file.Object, k.id)
 	return token, err
 }
 

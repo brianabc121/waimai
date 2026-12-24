@@ -31,7 +31,6 @@ func (s *Server) riderChatRoutes(api, auth *gin.RouterGroup) {
 	api.POST("/customer/rider-chat/:order/reacts-seen", w, s.riderReactsSeen)
 	api.POST("/customer/rider-chat/:order/images", w, s.riderChatImage)
 	api.POST("/customer/rider-chat/:order/voice", w, s.riderChatVoice)
-	api.POST("/customer/rider-chat/:order/video", w, s.riderChatVideo)
 	api.POST("/customer/rider-chat/:order/block", w, s.riderChatBlock)
 	api.POST("/customer/rider-chat/:order/report", s.limit(s.reportLimit), s.riderChatReport)
 	api.POST("/customer/rider-chat/:order/call", w, s.riderCallStart)
@@ -53,7 +52,6 @@ func (s *Server) riderChatRoutes(api, auth *gin.RouterGroup) {
 	auth.POST("/rider/chat/:order/reacts-seen", s.riderReactsSeen)
 	auth.POST("/rider/chat/:order/images", s.riderChatImage)
 	auth.POST("/rider/chat/:order/voice", s.riderChatVoice)
-	auth.POST("/rider/chat/:order/video", s.riderChatVideo)
 	auth.POST("/rider/chat/:order/block", s.riderChatBlock)
 	auth.POST("/rider/chat/:order/report", s.riderChatReport)
 	auth.POST("/rider/chat/:order/call", s.riderCallStart)
@@ -211,17 +209,6 @@ func (s *Server) riderChatVoice(c *gin.Context) {
 	}
 	if body, ok := recordingBody(c, app.RiderVoiceMaxBytes); ok {
 		token, err := s.App.AddRiderChatVoice(c, v, id, body)
-		reply(c, gin.H{"token": token}, err)
-	}
-}
-
-func (s *Server) riderChatVideo(c *gin.Context) {
-	v, id, ok := s.riderChatAs(c)
-	if !ok {
-		return
-	}
-	if body, ok := recordingBody(c, app.RiderVideoMaxBytes); ok {
-		token, err := s.App.AddRiderChatVideo(c, v, id, body)
 		reply(c, gin.H{"token": token}, err)
 	}
 }
