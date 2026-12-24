@@ -359,11 +359,7 @@ func (a *App) TryLevels(ctx context.Context, in levels.Rules) (*LevelTry, error)
 	if err != nil {
 		return nil, err
 	}
-	costCodes := []string{}
-	for cc := range costs {
-		costCodes = append(costCodes, cc)
-	}
-	sort.Strings(costCodes)
+	costCodes := levelCostCodes(in)
 	type state struct {
 		level             int
 		hold              time.Time
@@ -942,7 +938,14 @@ func (a *App) ConfirmLevelSpam(ctx context.Context, actor AdminActor, id int64, 
 			sql += `, frozen_until = $3, frozen_reason = $4`
 			args = append(args, until, in.Reason)
 		}
-		_, err = tx.Exec(ctx, sql+` WHERE customer_id = $1`, args...)
+		if _, err := tx.Exec(ctx, sql+` WHERE customer_id = $1`, args...); err != nil || until == nil {
+			return err
+		}
+		// frozen with it: the level coupons not used yet are taken back, as FreezeLevel does (DJ33)
+		n, err := voidLevelCoupons(ctx, tx, id)
+		if n > 0 {
+			detail["coupons_void"] = n
+		}
 		return err
 	})
 }

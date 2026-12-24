@@ -239,9 +239,7 @@ func (a *App) SaveFeeRate(ctx context.Context, actor AdminActor, idemKey string,
 			}
 			raise := from != to
 			if raise && start.Before(now.Add(feeRaiseNotice)) {
-				return ErrD(http.StatusUnprocessableEntity, "FEE_RAISE_NOTICE",
-					"a higher rate begins at least 7 days from now, so that the stores hear of it first",
-					map[string]any{"kind": kind, "from": from, "to": to, "earliest": now.Add(feeRaiseNotice)})
+				return errFeeRaise(kind, from, to, now)
 			}
 			var merchant *int64
 			if in.MerchantID != 0 {
@@ -255,6 +253,9 @@ func (a *App) SaveFeeRate(ctx context.Context, actor AdminActor, idemKey string,
 				return wrap("save fee rate", err)
 			}
 			ids = append(ids, id)
+			if err := feeRaiseLater(ctx, tx, kind, in.Source, start, now); err != nil {
+				return err
+			}
 		}
 		if err := adminAudit(ctx, tx, actor, "fee_rate.saved", "fee_rate", ids[0], map[string]any{"rate": in, "ids": ids,
 			"starts_at": start}); err != nil {
@@ -354,6 +355,51 @@ func feeRateRaise(ctx context.Context, tx pgx.Tx, in FeeRateInput, kind string, 
 		return nil
 	})
 	return from, to, err
+}
+
+// feeRaiseLater looks at the rates to come after one just saved: 4% from
+// the day after tomorrow was no higher than today's 5%, and is once 1%
+// begins tomorrow. Such a one is higher from its first day like any other:
+// told, and refused when it begins within the 7 days.
+func feeRaiseLater(ctx context.Context, tx pgx.Tx, kind, source string, start, now time.Time) error {
+	var ids []int64
+	err := rowsEach(ctx, tx, `SELECT f.id, f.starts_at, b.rate_bp, b.cap, b.cap_currency, COALESCE(v.rate_bp, 0), COALESCE(v.cap, 0),
+			COALESCE(v.cap_currency, '')
+		FROM fee_rates f CROSS JOIN LATERAL (SELECT DISTINCT upper(s.country_code) AS c, s.merchant_id AS m FROM branches s
+				WHERE f.scope = 'merchant' AND s.merchant_id = f.merchant_id AND s.deleted_at IS NULL
+			UNION ALL SELECT f.country, NULL WHERE f.scope <> 'merchant') x
+			CROSS JOIN LATERAL fee_rate_at(x.m, x.c, $1, $2, f.starts_at - interval '1 microsecond') b
+			LEFT JOIN LATERAL fee_rate_at(x.m, x.c, $1, $2, f.starts_at) v ON true
+		WHERE f.kind = $1 AND f.source = $2 AND f.cancelled_at IS NULL AND NOT f.raise AND f.starts_at > $3
+			AND (b.ends_at IS NULL OR b.ends_at > f.starts_at)
+		ORDER BY f.starts_at, f.id`, []any{kind, source, start}, func(r pgx.Rows) error {
+		var id int64
+		var from time.Time
+		var was, will feeTerms
+		if err := r.Scan(&id, &from, &was.RateBP, &was.Cap, &was.CapCurrency, &will.RateBP, &will.Cap, &will.CapCurrency); err != nil {
+			return err
+		}
+		if !will.more(was) {
+			return nil
+		}
+		if from.Before(now.Add(feeRaiseNotice)) {
+			return errFeeRaise(kind, was, will, now)
+		}
+		ids = append(ids, id)
+		return nil
+	})
+	if err != nil || len(ids) == 0 {
+		return err
+	}
+	_, err = tx.Exec(ctx, `UPDATE fee_rates SET raise = true WHERE id = ANY($1)`, ids)
+	return err
+}
+
+// errFeeRaise: a higher rate would begin before the stores heard of it.
+func errFeeRaise(kind string, from, to feeTerms, now time.Time) error {
+	return ErrD(http.StatusUnprocessableEntity, "FEE_RAISE_NOTICE",
+		"a higher rate begins at least 7 days from now, so that the stores hear of it first",
+		map[string]any{"kind": kind, "from": from, "to": to, "earliest": now.Add(feeRaiseNotice)})
 }
 
 // CancelFeeRate calls off a rate that has not begun.

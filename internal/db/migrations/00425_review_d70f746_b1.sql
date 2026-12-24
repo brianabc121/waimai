@@ -34,7 +34,37 @@ CREATE OR REPLACE FUNCTION fee_rate_at(p_merchant BIGINT, p_country TEXT, p_kind
 $$;
 -- +goose StatementEnd
 
+-- B44-8: a rate to come that a lower one saved later puts below it becomes a
+-- higher one from its first day, told to the stores (fee_rates.raise). What
+-- the rate is stays as it was set.
+-- +goose StatementBegin
+CREATE OR REPLACE FUNCTION fee_rates_keep() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+    IF TG_OP = 'DELETE' THEN
+        RAISE EXCEPTION 'a platform fee rate is never deleted';
+    END IF;
+    IF (to_jsonb(NEW) - 'cancelled_at' - 'cancelled_by' - 'raise') <> (to_jsonb(OLD) - 'cancelled_at' - 'cancelled_by' - 'raise')
+        OR (OLD.raise AND NOT NEW.raise) OR OLD.cancelled_at IS NOT NULL OR OLD.starts_at <= now() THEN
+        RAISE EXCEPTION 'a platform fee rate is only called off before it begins';
+    END IF;
+    RETURN NEW;
+END $$;
+-- +goose StatementEnd
+
 -- +goose Down
+-- +goose StatementBegin
+CREATE OR REPLACE FUNCTION fee_rates_keep() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+    IF TG_OP = 'DELETE' THEN
+        RAISE EXCEPTION 'a platform fee rate is never deleted';
+    END IF;
+    IF (to_jsonb(NEW) - 'cancelled_at' - 'cancelled_by') <> (to_jsonb(OLD) - 'cancelled_at' - 'cancelled_by')
+        OR OLD.cancelled_at IS NOT NULL OR OLD.starts_at <= now() THEN
+        RAISE EXCEPTION 'a platform fee rate is only called off before it begins';
+    END IF;
+    RETURN NEW;
+END $$;
+-- +goose StatementEnd
 UPDATE orders SET group_cart_id = NULL WHERE group_cart_id IN (SELECT id FROM group_carts WHERE group_id IS NOT NULL AND msg_id IS NULL);
 DELETE FROM group_carts WHERE group_id IS NOT NULL AND msg_id IS NULL;
 ALTER TABLE group_carts DROP CONSTRAINT group_carts_msg_id_fkey, DROP CONSTRAINT group_carts_in_group;

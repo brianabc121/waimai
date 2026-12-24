@@ -437,9 +437,6 @@ func TestPlatformFeeSampleS10_Rates(t *testing.T) {
 	_, err = a.SaveFeeRate(ctx, admin, uniq("k"), app.FeeRateInput{Scope: "merchant", MerchantID: s.merchantID,
 		Kinds: []string{"goods"}, Source: "mall"})
 	wantCode(t, err, "FEE_RAISE_NOTICE")
-	// so is one that runs out within the week
-	_, err = rate(300, func(in *app.FeeRateInput) { in.EndsAt = &soon })
-	wantCode(t, err, "FEE_RAISE_NOTICE")
 	// the store is told what is to come; orders placed now are still at 3%
 	sm, err := a.FeeSummary(ctx, s.branchID)
 	noErr(t, err)
@@ -468,14 +465,18 @@ func TestPlatformFeeSampleS10_Rates(t *testing.T) {
 			t.Fatalf("after calling the higher rate off: %+v", r)
 		}
 	}
-	// an own rate that lasts a while: after it the platform's counts again
+	// an own rate that lasts a while: after it the merchant's own 3% counts
+	// again, and not the platform's 5% (brian, 2026-12-25, M3-5)
 	until := time.Now().Add(30 * 24 * time.Hour)
-	_, err = rate(200, func(in *app.FeeRateInput) { in.EndsAt = &until; in.Note = "到期回默认" })
+	out, err = rate(200, func(in *app.FeeRateInput) { in.EndsAt = &until; in.Note = "到期回原来的" })
 	noErr(t, err)
+	if out[0].AfterBP == nil || *out[0].AfterBP != 300 || out[0].AfterScope != "merchant" {
+		t.Fatalf("what is said to follow it: %v of %q", out[0].AfterBP, out[0].AfterScope)
+	}
 	var during, after int
 	noErr(t, a.DB.QueryRow(ctx, `SELECT (SELECT rate_bp FROM fee_rate_at($1, 'PH', 'goods', 'mall', now() + interval '29 days')),
 		(SELECT rate_bp FROM fee_rate_at($1, 'PH', 'goods', 'mall', now() + interval '31 days'))`, s.merchantID).Scan(&during, &after))
-	if during != 200 || after != 500 {
+	if during != 200 || after != 300 {
 		t.Fatalf("an own rate that runs out: %d while it lasts, %d after", during, after)
 	}
 
@@ -527,8 +528,8 @@ func TestPlatformFeeSampleS10_Rates(t *testing.T) {
 			past++
 		}
 	}
-	// now: goods mall 2%, service and parcel web 0%; over: 3%; off: 4%
-	if mine != 3 || defaults < 6 || past != 2 || board.RaiseDays != 7 {
+	// now: goods mall 2%, service and parcel web 0%; 3% waits for the 2% to run out; off: 4%
+	if mine != 4 || defaults < 6 || past != 1 || board.RaiseDays != 7 {
 		t.Fatalf("board: %d of the merchant's, %d of the platform's, %d past", mine, defaults, past)
 	}
 	walletClean(t)

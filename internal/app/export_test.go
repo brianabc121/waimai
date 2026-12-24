@@ -851,3 +851,7 @@ func (a *App) ChangeCustomerForTest(ctx context.Context, orderID int64) (id int6
 	})
 	return id, err
 }
+
+// LevelCostCodes are the countries of the rules tried, in the order a
+// number of a shared calling code is counted for.
+var LevelCostCodes = levelCostCodes
