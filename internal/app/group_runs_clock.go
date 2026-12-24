@@ -167,6 +167,11 @@ func (a *App) closeRun(ctx context.Context, id int64) (int, error) {
 				return a.closeOrder(ctx, tx, o, "cancelled", runUnpaidWhy, sys)
 			case r.status == "closed" && o.Acceptance == "pending":
 				return a.acceptTx(ctx, tx, o, sys)
+			case r.status == "closed":
+				// answered since the list was read: the clock and the store
+				// ending it by hand close a run at once, and what the one
+				// accepted is not for the other to cancel
+				return nil
 			case o.Acceptance == "pending":
 				return a.closeOrder(ctx, tx, o, "rejected", runWhy(r), sys)
 			case o.Acceptance == "accepted":

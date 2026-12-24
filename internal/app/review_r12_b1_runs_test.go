@@ -203,6 +203,49 @@ func TestReviewR12B1RunCalledOffHalfway(t *testing.T) {
 	}
 }
 
+// The store ends a run by hand in the second the clock looks: both read that
+// B's order is still to be answered, and wait for it. One accepts it; the
+// other finds it accepted and leaves it. It took it for the order of a run
+// that is off and cancelled it, 160.00 the store and the customer both
+// thought was coming.
+func TestReviewR12B1RunClosedTwiceAtOnce(t *testing.T) {
+	r := newRunShop(t)
+	ctx, a := context.Background(), testApp
+	run := r.drop(t, nil)
+	_, aPhone := customer(t)
+	_, bPhone := customer(t)
+	oa := r.place(t, run, aPhone, runLine(r.rice, 1))
+	ob := r.place(t, run, bPhone, runLine(r.rice, 1))
+	tx, err := otherConn(t).Begin(ctx)
+	noErr(t, err)
+	defer func() { _ = tx.Rollback(ctx) }()
+	_, err = tx.Exec(ctx, `SELECT 1 FROM orders WHERE id=$1 FOR UPDATE`, ob.ID)
+	noErr(t, err)
+	byHand, byClock := make(chan error, 1), make(chan error, 1)
+	go func() {
+		_, err := a.CloseGroupRunNow(ctx, r.branchID, run.ID, r.owner)
+		byHand <- err
+	}()
+	lockWaiters(t, 1)
+	go func() {
+		_, err := a.RunGroupRunClock(ctx)
+		byClock <- err
+	}()
+	lockWaiters(t, 2)
+	noErr(t, tx.Rollback(ctx))
+	noErr(t, <-byHand)
+	noErr(t, <-byClock)
+	for _, o := range []*app.Order{oa, ob} {
+		if st, why := orderState(t, o.ID); st != "accepted" {
+			t.Fatalf("order %d of a run closed by hand and by the clock at once: %s %q", o.RunNo, st, why)
+		}
+		if o.Totals.Total != 16000 {
+			t.Fatalf("order %d: %d; by hand 150.00 + 10.00 = 160.00", o.RunNo, o.Totals.Total)
+		}
+		checked(t, "closed twice at once", o.ID)
+	}
+}
+
 // SJ-S9 (SJ45, SJ47, P6; review d70f746 B43-3): a transfer the store had not
 // looked at when its order closed. 15.00 of delivery each. D 150.00 + 90.00
 // + 15.00 = 255.00 by GCash; E 180.00 + 15.00 = 195.00, 50.00 of it of the
