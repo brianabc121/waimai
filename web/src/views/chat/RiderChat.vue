@@ -10,7 +10,7 @@ import { t } from '../../i18n'
 import { useLive } from '../../live'
 import {
   canRecord, clientId, mmss, reactRider, recallRider, recordVoice, riderChat, riderChatBase, riderChatBlock, riderChatError, riderChatLive, riderChatRead, riderHeard, riderLine, riderReactsSeen, riderReceipt, translateRider,
-  riderVoiceMaxSec, sendRiderImage, sendRiderLocation, sendRiderQuick, sendRiderSticker, sendRiderText, sendRiderVideo, sendRiderVoice,
+  riderVoiceMaxSec, sendRiderImage, sendRiderLocation, sendRiderQuick, sendRiderSticker, sendRiderText, sendRiderVoice,
   type Recording, type RiderChat, type RiderMsg, type RiderQuote,
 } from '../../riderChat'
 import { callResult, calls, startCall } from '../../riderCall'
@@ -33,6 +33,10 @@ import { layout, unreadFrom, PHOTO_MAX } from '../../im/msgs'
 import { useChatScroll } from '../../im/scroll'
 import { CACHE_MSGS, cached, draftOf, keep, setDraft, touched } from '../../im/local'
 import { heard, pinger, typingAt, typingOf, typingText } from '../../im/typing'
+import { useChatVideos } from '../../video/useChatVideos'
+import ChatVideoBubble from '../../video/ChatVideoBubble.vue'
+import ChatVideoMsg from '../../video/ChatVideoMsg.vue'
+import ChatVideoPick from '../../video/ChatVideoPick.vue'
 import MsgMeta, { type Tick } from '../im/MsgMeta.vue'
 import JumpDown from '../im/JumpDown.vue'
 import ImageGrid from '../im/ImageGrid.vue'
@@ -209,11 +213,6 @@ async function sendPhotos(files: File[], caption: string) {
   for (const file of files.slice(0, PHOTO_MAX)) await queue('image', '', id => sendRiderImage(base.value, file, id), URL.createObjectURL(file), undefined, true)
   if (caption) queue('text', caption, id => sendRiderText(base.value, caption, id))
 }
-function pickVideo(e: Event) {
-  const input = e.target as HTMLInputElement, file = input.files?.[0]
-  input.value = ''
-  if (file && info.value?.can_send) queue('video', '', id => sendRiderVideo(base.value, file, id))
-}
 
 // ---- stickers (docs/STICKER_DESIGN.md §5, Q9): both sides send them, no GIFs ----
 const stk = ref(false), input = ref<HTMLTextAreaElement | null>(null)
@@ -387,6 +386,19 @@ const acts = useMsgActions<RiderMsg>({
   quoted() { stk.value = false; void nextTick(() => input.value?.focus()) },
 })
 const { menu: msgMenu, quoting, toast, press } = acts
+
+// videos (docs/CHAT_VIDEO_DESIGN.md §6): made and sent by this device, put
+// into the chat by the server; on their way they are bubbles after the rest
+const videos = useChatVideos({
+  base: () => info.value ? base.value : '',
+  title: () => peerName.value,
+  ping: () => () => typingAt(base.value)('video'),
+  reply: () => { const q = quoting.value; quoting.value = null; return q ? String(q.id) : '' },
+  blocked: () => !info.value?.can_send,
+  say: s => acts.say(s),
+  on: () => !!info.value?.video,
+})
+const videoIn = videos.input
 // the grey line on top of the menu of one's own message: when the other side read it (docs/READ_RECEIPT_DESIGN.md §5.2)
 const menuNote = ref('')
 watch(() => msgMenu.value?.m, async m => {
@@ -528,7 +540,7 @@ function goBack() {
                 <button v-else-if="m.kind === 'call'" type="button" class="rc-callrec" :title="info.calls && info.can_send ? t('rc.call_again') : undefined" data-testid="rc-callrec" :data-result="m.body" @click="call">
                   <svg viewBox="0 0 24 24" width="17" height="17" fill="currentColor"><path d="M6.6 3.5h2.6l1.3 3.6-1.8 1.4a12 12 0 0 0 5.8 5.8l1.4-1.8 3.6 1.3v2.6a2 2 0 0 1-2.2 2A16.500 16.500 0 0 1 4.600 5.700a2 2 0 0 1 2-2.200z" /></svg>
                   <span>{{ callResult(m.body, mine(m), m.sec ?? 0) }}</span></button>
-                <video v-else-if="m.kind === 'video'" class="rc-video" :src="m.url" :poster="m.poster_url" controls playsinline preload="none" data-testid="rc-video" @play="heardIt(m)" @error="gone.add(m.id)"></video>
+                <ChatVideoMsg v-else-if="m.kind === 'video'" :src="m.url!" :poster="m.poster_url" :sec="m.sec" :size="m.size" :w="m.w" :h="m.h" :heard="m.heard" testid="rc-video" @play="heardIt(m)" @gone="gone.add(m.id)" />
                 <LocationCard v-else-if="m.kind === 'location'" :loc="m.loc" :who="whoAt(m)" :when="clock(m.sent_at)" @open="viewing = m" />
                 <template v-else>
                   <QuoteBlock v-if="m.reply" :name="quoteName(m.reply)" :text="quoteLine(m.reply)" :mine="mine(m)" @go="m.reply && locate(String(m.reply.id))" />
@@ -565,6 +577,7 @@ function goBack() {
           </div>
           <div v-if="p.state === 'failed'" class="cp-state bad" data-testid="rc-failed" @click="deliver(p)">{{ p.error }} · {{ t('ch.failed') }}</div>
         </template>
+        <div v-for="it in videos.going.value" :key="it.cid" class="cp-msg me tail" data-testid="rc-video-going"><ChatVideoBubble :it="it" /></div>
         <div v-if="info.open && !info.delivering && info.closes_at" class="ch-tip warn" data-testid="rc-closes">{{ t('rc.closes', { t: clock(info.closes_at) }) }}</div>
       </div>
       <div v-if="scroll.floatDay.value" class="ix-day ix-float" aria-hidden="true">{{ scroll.floatDay.value }}</div>
@@ -594,10 +607,10 @@ function goBack() {
             <button type="button" class="cp-tool" :title="t('lc.tool')" :aria-label="t('lc.tool')" data-testid="rc-loc" @click="placing = true">
               <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 21c-4-5-7-8.200-7-11.500a7 7 0 0 1 14 0C19 12.800 16 16 12 21z" /><circle cx="12" cy="9.500" r="2.500" /></svg>
             </button>
-            <label v-if="info.video" class="cp-tool" :title="t('rc.video')" :aria-label="t('rc.video')">
-              <input type="file" accept="video/*" hidden data-testid="rc-video-file" @change="pickVideo" />
+            <button v-if="info.video" type="button" class="cp-tool" :title="t('rc.video')" :aria-label="t('rc.video')" data-testid="rc-video-pick" @click="videos.ask()">
               <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="6" width="12.500" height="12" rx="2.500" /><path d="m15.500 10.500 5-3v9l-5-3z" /></svg>
-            </label>
+            </button>
+            <input v-if="info.video" ref="videoIn" type="file" accept="video/*,.mov,.mkv,.m4v" hidden data-testid="rc-video-file" @change="videos.picked" />
             <label class="cp-tool" :title="t('ch.pic')" :aria-label="t('ch.pic')">
               <input type="file" accept="image/*" multiple hidden data-testid="rc-file" @change="pickImage" />
               <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2.500" /><circle cx="8.500" cy="10" r="1.600" /><path d="m4 17 5-4.500 4 3.500 3-2.500 4 3.500" /></svg>
@@ -615,6 +628,7 @@ function goBack() {
     <LocationView v-if="viewing?.loc && info" :loc="viewing.loc" :title="locTitle(viewing.loc, whoAt(viewing))" :when="t('lc.at', { t: clock(viewing.sent_at) })"
       :dest="info.dest" :mode="side === 'customer' ? 'walking' : 'driving'" :track="side === 'customer' && info.delivering ? info.token : undefined" @close="viewing = null" />
     <PhotoSend v-if="photos" :files="photos" :to="peerName" @close="photos = null" @send="sendPhotos" />
+    <ChatVideoPick v-if="videos.looking.value" :it="videos.looking.value" @close="videos.looking.value = null" />
     <RiderCard v-if="card && info && side === 'customer'" :name="peerName" :store="info.store" :no="info.public_no" :delivering="info.delivering" :token="info.token" @close="card = false" />
     <MediaViewer v-if="picAt >= 0 && pics.length" :pics="pics" :start="picAt" :title="peerName" @close="picAt = -1" @locate="locate" />
     <StickerBig v-if="bigMsg" :view="bigMsg" :side="stickerSide" :send="!!info?.can_send" :send-label="t('stk.send_same')" @send="sendSame" @locked="stkLocked" @close="bigMsg = null" />
@@ -639,8 +653,7 @@ function goBack() {
 /* not played yet: red on theirs, grey on mine until they played it (docs/READ_RECEIPT_DESIGN.md §8) */
 .rc-vdot { width: 7px; height: 7px; border-radius: 50%; background: #d92d20; flex: none; }
 .rc-vdot.grey { background: currentColor; opacity: .55; }
-.rc-video { display: block; max-width: min(240px, 62vw); max-height: 320px; border-radius: 10px; background: #000; }
-.cp-bub:has(.rc-video) { padding: 4px; background: #fff !important; }
+.cp-bub:has(.cvm) { position: relative; padding: 4px; background: #fff !important; }
 .rc-callrec { display: flex; align-items: center; gap: 6px; border: 0; background: none; color: inherit; font: inherit; padding: 0; cursor: pointer; text-align: start; }
 .rc-gone { opacity: .7; font-size: 13px; }
 .rc-tr { display: block; margin-top: 6px; padding-top: 6px; border-top: 1px solid rgba(0,0,0,.08); font-size: 14px; color: var(--muted); }

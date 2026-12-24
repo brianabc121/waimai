@@ -2,15 +2,21 @@
 // "视频" (docs/PLAZA_VIDEO_DESIGN.md §12): the numbers of the posts' long
 // videos, how much was sent today, and the latest ones: which way each went,
 // how long each step took and what went wrong.
-import { computed, onMounted, reactive, ref } from 'vue'
+import { computed, onMounted, reactive, ref, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import { t } from '../../../i18n'
 import { communityError } from '../../../posts'
 import { bytesOf, bytesText, clock } from '../../../video/plan'
 import { fmtDateTime } from '../util'
 import VideoUse from './VideoUse.vue'
-import { saveVideoRules, videoRules, type VideoRow, type VideoRules, type VideoRulesPage } from './videos'
+import { CHAT_VIDEO_KINDS, saveVideoRules, videoRules, type VideoRow, type VideoRules, type VideoRulesPage } from './videos'
 
 const page = ref<VideoRulesPage | null>(null)
+// two tabs: the posts' videos, and the chats' (docs/CHAT_VIDEO_DESIGN.md §13)
+const route = useRoute(), router = useRouter()
+const tab = ref(route.query.tab === 'chat' ? 'chat' : 'post')
+watch(tab, v => { void router.replace({ query: { ...route.query, tab: v === 'chat' ? 'chat' : undefined } }) })
+const CHAT_NUMS = [['person_mins', 0, 3000], ['new_mins', 0, 3000], ['store_mins', 0, 30000], ['rider_mins', 0, 3000], ['hour_count', 1, 100], ['keep_days', 7, 365]] as const
 const r = reactive({} as VideoRules)
 const error = ref(''), saved = ref(false), busy = ref(false)
 const GROUPS = [
@@ -19,7 +25,7 @@ const GROUPS = [
   ['store', [['store_count', 0, 100], ['store_mins', 0, 3000]]],
 ] as const
 async function load() {
-  try { page.value = await videoRules(); Object.assign(r, page.value.rules) } catch (e) { error.value = communityError(e) }
+  try { page.value = await videoRules(); Object.assign(r, JSON.parse(JSON.stringify(page.value.rules))) } catch (e) { error.value = communityError(e) }
 }
 onMounted(load)
 // the platform is told at the same share (videos_use.go videoFullPct)
@@ -27,7 +33,7 @@ const near = computed(() => !!page.value && page.value.sent_today >= page.value.
 const dirty = computed(() => !!page.value && JSON.stringify(r) !== JSON.stringify(page.value.rules))
 async function save() {
   busy.value = true; error.value = ''; saved.value = false
-  try { await saveVideoRules({ ...r }); await load(); saved.value = true } catch (e) { error.value = communityError(e) } finally { busy.value = false }
+  try { await saveVideoRules(JSON.parse(JSON.stringify(r))); await load(); saved.value = true } catch (e) { error.value = communityError(e) } finally { busy.value = false }
 }
 const span = (a?: string, b?: string) => a && b ? clock(Math.max(0, (new Date(b).getTime() - new Date(a).getTime()) / 1000)) : ''
 const took = (v: VideoRow) => [['sent', span(v.at, v.sent_at)], ['made', span(v.sent_at, v.made_at)], ['looked', span(v.made_at, v.ready_at)]]
@@ -39,9 +45,38 @@ const tag = (v: VideoRow) => v.state === 'ready' ? ['pass', 'off'].includes(v.ve
 <template>
   <div class="adm-page cvd" data-testid="community-videos">
     <h1>{{ t('cy.vd') }}</h1>
-    <p class="muted">{{ t('cy.vd.sub') }}</p>
+    <div class="tabs" role="tablist">
+      <button v-for="k in ['post', 'chat']" :key="k" type="button" role="tab" :aria-selected="tab === k" :class="{ on: tab === k }" :data-testid="'vd-tab-' + k" @click="tab = k">{{ t('cy.vd.t.' + k) }}</button>
+    </div>
     <div v-if="error" class="banner bad" data-testid="vd-error">{{ error }}</div>
-    <template v-if="page">
+    <template v-if="page && tab === 'chat' && r.chat">
+      <p class="muted">{{ t('cy.vc.sub') }}</p>
+      <div v-if="!page.on" class="banner warn" data-testid="vc-no-store">{{ t('cy.vc.no_store') }} <router-link to="/admin/storage">{{ t('cy.vd.no_store_go') }} ›</router-link></div>
+      <form class="panel rules" data-testid="vc-rules" @submit.prevent="save">
+        <h2>{{ t('cy.vd.r') }}</h2>
+        <label class="line"><input v-model="r.chat.off" type="checkbox" data-testid="vc-off" /> <span>{{ t('cy.vc.off') }} <small class="muted">{{ t('cy.vc.off_h') }}</small></span></label>
+        <h3>{{ t('cy.vc.kinds') }}</h3>
+        <table class="data kinds">
+          <thead><tr><th>{{ t('cy.vc.c.kind') }}</th><th>{{ t('cy.vc.c.on') }}</th><th>{{ t('cy.vc.c.mins') }}</th></tr></thead>
+          <tbody><tr v-for="k in CHAT_VIDEO_KINDS" :key="k" :data-kind="k" data-testid="vc-kind">
+            <td>{{ t('cy.vc.k.' + k) }}</td>
+            <td><input v-if="r.chat.kinds[k]" v-model="r.chat.kinds[k].on" type="checkbox" :data-testid="'vc-on-' + k" /></td>
+            <td><input v-if="r.chat.kinds[k]" v-model.number="r.chat.kinds[k].max_mins" type="number" min="1" max="30" step="1" required :data-testid="'vc-mins-' + k" /></td>
+          </tr></tbody>
+        </table>
+        <h3>{{ t('cy.vc.day') }}</h3>
+        <div class="grid">
+          <label v-for="[k, lo, hi] in CHAT_NUMS" :key="k">{{ t('cy.vc.' + k) }}<input v-model.number="r.chat[k]" type="number" :min="lo" :max="hi" step="1" required :data-testid="'vc-' + k" />
+            <small v-if="k === 'keep_days'" class="muted">{{ t('cy.vc.keep_h') }}</small></label>
+        </div>
+        <p class="muted small">{{ t('cy.vc.support_h') }}</p>
+        <div class="foot"><button class="btn primary" :disabled="busy || !dirty" data-testid="vc-save">{{ t('cy.vd.save') }}</button>
+          <button type="button" class="btn" @click="r.chat = JSON.parse(JSON.stringify(page.defaults.chat))">{{ t('cy.vd.reset') }}</button>
+          <span v-if="saved && !dirty" class="good" data-testid="vc-saved">{{ t('cy.vd.saved') }}</span><small class="muted">{{ t('cy.vd.note') }}</small></div>
+      </form>
+    </template>
+    <template v-if="page && tab === 'post'">
+      <p class="muted">{{ t('cy.vd.sub') }}</p>
       <div v-if="!page.on" class="banner warn" data-testid="vd-no-store">{{ t('cy.vd.no_store') }} <router-link to="/admin/storage">{{ t('cy.vd.no_store_go') }} ›</router-link></div>
       <div v-if="near" class="banner warn" data-testid="vd-near">{{ t('cy.vd.near', { a: bytesText(page.sent_today), b: page.rules.platform_gb + ' GB' }) }}</div>
       <p v-else class="muted small" data-testid="vd-today">{{ t('cy.vd.today', { a: bytesText(page.sent_today), b: page.rules.platform_gb + ' GB' }) }}</p>
@@ -58,7 +93,7 @@ const tag = (v: VideoRow) => v.state === 'ready' ? ['pass', 'off'].includes(v.ve
         </div>
         </template>
         <div class="foot"><button class="btn primary" :disabled="busy || !dirty" data-testid="vd-save">{{ t('cy.vd.save') }}</button>
-          <button type="button" class="btn" @click="Object.assign(r, page.defaults)">{{ t('cy.vd.reset') }}</button>
+          <button type="button" class="btn" @click="Object.assign(r, { ...JSON.parse(JSON.stringify(page.defaults)), chat: r.chat })">{{ t('cy.vd.reset') }}</button>
           <span v-if="saved && !dirty" class="good" data-testid="vd-saved">{{ t('cy.vd.saved') }}</span><small class="muted">{{ t('cy.vd.note') }}</small></div>
       </form>
       <VideoUse />
@@ -84,7 +119,11 @@ const tag = (v: VideoRow) => v.state === 'ready' ? ['pass', 'off'].includes(v.ve
 
 <style scoped>
 .cvd { display: grid; gap: 12px; align-content: start; }
-.cvd h1, .cvd p { margin: 0; } h2 { font-size: 16px; margin: 0 0 10px; } h3 { font-size: 14px; margin: 16px 0 8px; }
+.cvd h1, .cvd p { margin: 0; }
+.tabs { display: flex; gap: 6px; border-bottom: 1px solid var(--line); }
+.tabs button { border: 0; background: none; font: inherit; padding: 8px 14px; cursor: pointer; color: #6b5a4c; border-bottom: 2px solid transparent; margin-bottom: -1px; }
+.tabs button.on { color: var(--brand); border-bottom-color: var(--brand); font-weight: 600; }
+.kinds input[type=number] { width: 90px; font: inherit; padding: 5px 8px; border: 1px solid var(--line); border-radius: 8px; } h2 { font-size: 16px; margin: 0 0 10px; } h3 { font-size: 14px; margin: 16px 0 8px; }
 .panel { background: #fff; border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; min-width: 0; }
 .line { display: flex; gap: 8px; align-items: center; margin-bottom: 12px; }
 .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 12px 16px; }

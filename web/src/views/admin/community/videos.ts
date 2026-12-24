@@ -11,7 +11,16 @@ export interface VideoRules {
   person_gb: number; platform_gb: number; raw_gb: number
   // a copy at 480p made of each
   small: boolean
+  // the chats' videos (docs/CHAT_VIDEO_DESIGN.md §13)
+  chat: ChatVideoRules
 }
+// ChatVideoRules: each chat's switch and longest, how long they are kept,
+// minutes a day (the platform's support has no limit) and videos an hour
+export interface ChatVideoRules {
+  off: boolean; kinds: Record<string, { on: boolean; max_mins: number }>; keep_days: number
+  person_mins: number; new_mins: number; store_mins: number; rider_mins: number; hour_count: number
+}
+export const CHAT_VIDEO_KINDS = ['store', 'support', 'rider']
 export interface VideoRow {
   id: number; store: string; customer?: string; route: 'local' | 'copy' | 'raw'; state: string; error?: string; detail?: string; secs: number; source: Source; size: number
   rendered: boolean; verdict: string; reason?: string; client?: { x?: number; mbps?: number; around?: boolean } | null
@@ -85,5 +94,19 @@ extend({
   'cy.vd.s.checking': ['在检查画面', 'Being checked'], 'cy.vd.s.ready': ['好了', 'Ready'], 'cy.vd.s.failed': ['失败', 'Failed'],
   'cy.vd.v.pass': ['AI 通过', 'AI: fine'], 'cy.vd.v.off': ['AI 没开', 'AI check off'], 'cy.vd.v.suspect': ['AI 拿不准', 'AI: not sure'], 'cy.vd.v.violation': ['AI 觉得违规', 'AI: against the rules'], 'cy.vd.v.error': ['AI 没看成', 'AI could not look'],
   'cy.vd.e.bad': ['读不出来', 'Not readable'], 'cy.vd.e.short': ['太短', 'Too short'], 'cy.vd.e.long': ['太长', 'Too long'], 'cy.vd.e.server': ['服务器出错', 'Trouble on the server'],
-  'cy.vd.e.expired': ['24 小时没传完', 'Not all sent in 24 hours'], 'cy.vd.e.cancelled': ['取消了', 'Cancelled'],
+  'cy.vd.e.expired': ['24 小时没传完', 'Not all sent in 24 hours'], 'cy.vd.e.cancelled': ['取消了', 'Cancelled'], 'cy.vd.e.refused': ['会话不收了', 'The chat took it no more'],
+  'cy.vd.s.sending': ['在发进聊天', 'Going into the chat'],
+  // the chats' (docs/CHAT_VIDEO_DESIGN.md §13)
+  'cy.vd.t.post': ['动态', 'Posts'], 'cy.vd.t.chat': ['聊天', 'Chats'],
+  'cy.vc.sub': ['聊天里的视频：每种聊天开不开、最长多久、保留几天、每天能发多少。视频加密存，平台在这里看不到画面，也看不到谁发给谁。', 'Videos in chats: whether each chat takes them, how long, how many days they are kept, how much a day. They are kept sealed: the platform sees neither the pictures nor who sent them to whom here.'],
+  'cy.vc.no_store': ['还没有配置文件存放位置，所有聊天最多只能发 1 分钟的视频，存在数据库里。', 'No file storage is set up: every chat takes videos of a minute at most, kept in the database.'],
+  'cy.vc.off': ['所有聊天暂停收新视频', 'No chat takes new videos'], 'cy.vc.off_h': ['已经发出去的照常能看', 'Those already sent can still be watched'],
+  'cy.vc.kinds': ['每种聊天', 'Each chat'], 'cy.vc.c.kind': ['聊天', 'Chat'], 'cy.vc.c.on': ['能发视频', 'Takes videos'], 'cy.vc.c.mins': ['最长（分钟）', 'Longest (minutes)'],
+  'cy.vc.k.store': ['店铺聊天（顾客和店员）', 'Store chats (customers and staff)'], 'cy.vc.k.support': ['平台客服（顾客、商家和平台）', 'Platform support (customers, stores and the platform)'], 'cy.vc.k.rider': ['骑手会话（顾客和骑手）', 'Rider chats (customers and riders)'],
+  'cy.vc.day': ['每天能发多少', 'How much a day'],
+  'cy.vc.person_mins': ['每个顾客每天一共几分钟', 'Minutes a customer may send a day, in all'], 'cy.vc.new_mins': ['注册 7 天内的顾客每天几分钟', 'Minutes a day for customers of the last 7 days'],
+  'cy.vc.store_mins': ['每家店每天一共几分钟（全店店员加起来）', 'Minutes a store may send a day (all its staff together)'], 'cy.vc.rider_mins': ['每个骑手每天一共几分钟', 'Minutes a rider may send a day, in all'],
+  'cy.vc.hour_count': ['一个聊天里每边每小时几条', 'Videos an hour from each side of a chat'], 'cy.vc.keep_days': ['保留几天', 'Kept for (days)'],
+  'cy.vc.keep_h': ['到期后聊天里显示“视频已过期”。被举报的按举报另算。', 'Then the chat says the video expired. Reported ones are kept as reports say.'],
+  'cy.vc.support_h': ['平台客服自己发不限。', 'The platform\'s support has no limit.'],
 })

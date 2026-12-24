@@ -7,21 +7,21 @@ import (
 	"github.com/brianabc121/waimai/internal/media"
 )
 
-// Voice messages and short videos of the rider chat
-// (docs/RIDER_CHAT_DESIGN.md §5). Phones record in different formats (WebM
-// with Opus on Android, MP4 on an iPhone), and not every phone plays every
-// one of them, so each upload is turned into what all of them play: AAC in an
-// M4A file for a voice message, H.264 in an MP4 for a video. ffmpeg does it,
-// in the media worker (internal/media); without ffmpeg there no voice
-// messages and videos are offered.
+// Voice messages of the rider chat (docs/RIDER_CHAT_DESIGN.md §5). Phones
+// record in different formats (WebM with Opus on Android, MP4 on an
+// iPhone), and not every phone plays every one of them, so each upload is
+// turned into what all of them play: AAC in an M4A file. ffmpeg does it, in
+// the media worker (internal/media); without ffmpeg there no voice messages
+// and videos are offered. Videos are made on the phone and sent in pieces
+// (videos_chat.go, docs/CHAT_VIDEO_DESIGN.md).
 
 const (
 	RiderVoiceMaxBytes = 2 << 20
-	RiderVideoMaxBytes = 25 << 20
 	riderVoiceMaxSec   = 60
-	riderVideoMaxSec   = 30
 	riderVoicesPerHour = 30
-	riderVideosPerHour = 5
+	// a chat's video, made of its pieces here (videos_chat.go): 30 minutes
+	// at the chats' standard are some 470 MB
+	ChatVideoFileMax = 1 << 30
 )
 
 var errNoMediaTools = Err(http.StatusServiceUnavailable, "RIDER_CHAT_NO_MEDIA", "this server cannot take voice messages and videos")
@@ -54,11 +54,6 @@ func (a *App) transcode(ctx context.Context, kind string, in []byte) (content, p
 // AddRiderChatVoice keeps a voice message one side recorded and returns its token.
 func (a *App) AddRiderChatVoice(ctx context.Context, v RiderChatViewer, orderID int64, recording []byte) (string, error) {
 	return a.addRiderRecording(ctx, v, orderID, "voice", "audio/mp4", recording, RiderVoiceMaxBytes, riderVoicesPerHour)
-}
-
-// AddRiderChatVideo keeps a short video one side took and returns its token.
-func (a *App) AddRiderChatVideo(ctx context.Context, v RiderChatViewer, orderID int64, recording []byte) (string, error) {
-	return a.addRiderRecording(ctx, v, orderID, "video", "video/mp4", recording, RiderVideoMaxBytes, riderVideosPerHour)
 }
 
 func (a *App) addRiderRecording(ctx context.Context, v RiderChatViewer, orderID int64, kind, mime string, recording []byte, maxBytes, perHour int) (string, error) {

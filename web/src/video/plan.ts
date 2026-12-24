@@ -12,16 +12,23 @@ export interface Room {
   // why this customer or store sends none now; how many of a customer's are
   // looked at before they go out, and from what length one is anyway
   why?: Why; until?: string | null; first?: number; unseen?: boolean; held_secs?: number
+  // a chat's (docs/CHAT_VIDEO_DESIGN.md §6): no object store, a minute at
+  // most; how many more this hour; the sender's own of this chat not in it yet
+  plain?: boolean; hour_left?: number; mine?: Way[]
 }
 export type Why = '' | 'limited' | 'copied' | 'country'
 export type Route = 'local' | 'copy' | 'raw'
 export interface Source { name?: string; size: number; secs: number; w?: number; h?: number; codec?: string; audio?: string; fps?: number; hdr?: boolean; print: string }
 // Way is a video as the server sees it, for the one who sends it.
 export interface Way {
-  id: number; state: 'uploading' | 'joining' | 'rendering' | 'checking' | 'ready' | 'failed'; error?: string; route: Route
+  id: number; state: 'uploading' | 'joining' | 'rendering' | 'checking' | 'sending' | 'ready' | 'failed'; error?: string; route: Route
   parts: number; got: number[]; ahead?: number; start: number; end: number; secs: number; held?: boolean
   url: string; poster?: string; w?: number; h?: number; size?: number; source: Source; mine: boolean; at: string; post?: number
+  chat?: ChatPlace
 }
+// ChatPlace is where a chat's video goes: its message's id on the page that
+// sent it, whether "send" was pressed, and the message it went in
+export interface ChatPlace { kind: string; peer?: string; order?: number; order_no?: string; client_id: string; asked: boolean; message?: string }
 // Info is the file picked, as this browser reads it. mp4: an MP4 or MOV;
 // can: this browser can draw its frames.
 export interface Info {

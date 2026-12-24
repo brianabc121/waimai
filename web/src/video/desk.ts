@@ -49,13 +49,14 @@ export async function kept(id: number, n: number): Promise<File | null> {
 export async function dropKept(id: number, n: number) {
   try { await (await dir())!.removeEntry(keptName(id, n)) } catch { /* never kept */ }
 }
-// sweep takes away what other videos left.
-export async function sweep(but: number) {
+// sweep takes away what other videos left: those still on their way here
+// (a post's, and a chat's) keep theirs.
+export async function sweep(...but: number[]) {
   const d = await dir() as (FileSystemDirectoryHandle & { keys?: () => AsyncIterable<string> }) | null
   if (!d?.keys) return
   const old: string[] = []
   try {
-    for await (const name of d.keys()) if (!name.startsWith(but + '-')) old.push(name)
+    for await (const name of d.keys()) if (!but.some(id => name.startsWith(id + '-'))) old.push(name)
     for (const name of old) await d.removeEntry(name)
   } catch { /* another tab has it open */ }
 }

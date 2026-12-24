@@ -4,7 +4,7 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { money, t } from '../../i18n'
-import { chat, chatVideoMaxSec, chatVoiceMaxSec, clock, connect, heardIt, history, listen, react, reactsNew, reactsSeen, reactsSeenOf, recall, receipt, sendCards, sendImage, sendOrder, sendQuick, sendSticker, sendText, sendVideo, sendVoice, hideTr, translateOne, trShown, type AssistChoice, type ChatEx, type ChatMsg, type ChatOrder, type MsgQuote, type MsgReact, type Side, type DeskSeen } from '../../chat'
+import { chat, chatBase, chatVoiceMaxSec, clock, connect, heardIt, history, listen, react, reactsNew, reactsSeen, reactsSeenOf, recall, receipt, sendCards, sendImage, sendOrder, sendQuick, sendSticker, sendText, sendVoice, hideTr, translateOne, trShown, type AssistChoice, type ChatEx, type ChatMsg, type ChatOrder, type MsgQuote, type MsgReact, type Side, type DeskSeen } from '../../chat'
 import { kbSources, sourceLine, type KBSource } from '../../assist'
 import { cardKey, cardLink, cardOpened, claimFromCard, keepChatLocation, lookCards, pasteTargets, unfurl, type CardMsg, type CardRef, type CardSide, type CardView, type PasteTarget, type Unfurled } from '../../cards'
 import { clipView, currentClip, dismissHere, rememberCard, type Clip } from '../../cardClip'
@@ -35,7 +35,11 @@ import MsgMenu, { type MenuItem } from '../im/MsgMenu.vue'
 import QuoteBlock from '../im/MsgQuote.vue'
 import MsgReacts from '../im/MsgReacts.vue'
 import { RECALL_MS, quoteText, usePress } from '../../im/press'
-import { canRecord, mmss, recordVoice, videoSeconds, type Recording } from '../../riderChat'
+import { canRecord, mmss, recordVoice, type Recording } from '../../riderChat'
+import { useChatVideos } from '../../video/useChatVideos'
+import ChatVideoBubble from '../../video/ChatVideoBubble.vue'
+import ChatVideoMsg from '../../video/ChatVideoMsg.vue'
+import ChatVideoPick from '../../video/ChatVideoPick.vue'
 import VoiceBubble from '../im/VoiceBubble.vue'
 import './chatpane.css'
 import '../im/im.css'
@@ -69,7 +73,7 @@ const props = defineProps<{
   unread?: number // how many of the other side's messages were new when it opened: the line over them
   draftKey?: string // the customer's side: where the words not sent are kept on this device (§6.5)
   typingKey?: string // where "正在输入…" of the other side is heard (im/typing.ts): cleared when their message comes
-  typing?: () => Promise<unknown> // tells the other side this one writes (§6.14)
+  typing?: (act?: string) => Promise<unknown> // tells the other side this one writes (§6.14), or sends a video
   find?: string // a message found (§6.17): opened there, not at the first new one
   seenLine?: DeskSeen // the store's or the platform's: who of them saw the other side's last message (docs/READ_RECEIPT_DESIGN.md §6.1)
   // @seen: read up to this message, of this conversation (peer). A prop and
@@ -347,17 +351,20 @@ async function endRec(send: boolean) {
   void deliver(local('voice', { media: URL.createObjectURL(sound), sec, retry: () => sendVoice(branch, peer, sound, staff) }))
 }
 onBeforeUnmount(() => { left = true; clearInterval(recTick); rec?.cancel(); rec = null })
-// a video from the phone: 30 seconds at most, made smaller by the server
-const videoIn = ref<HTMLInputElement | null>(null)
-async function pickVideo(e: Event) {
-  const input = e.target as HTMLInputElement, file = input.files?.[0]
-  input.value = ''
-  if (!file || props.blocked) return
-  const sec = await videoSeconds(file)
-  if (sec > chatVideoMaxSec + 1) { showToast(t('rc.err_VIDEO_LONG')); return }
-  const peer = props.peer, branch = props.branchId, staff = extra()
-  void deliver(local('video', { media: URL.createObjectURL(file), sec: Math.round(sec), retry: () => sendVideo(branch, peer, file, staff) }))
-}
+// a video from the phone (docs/CHAT_VIDEO_DESIGN.md §6): looked at first,
+// made and sent by this device, and put into the chat by the server once
+// it is all there; its bubble shows how far it is until then
+const videos = useChatVideos({
+  base: () => chatBase(props.branchId, props.peer),
+  title: () => props.title || '',
+  ping: () => props.typing ? () => props.typing!('video') : undefined,
+  brand: () => props.brand,
+  reply: () => { const q = quoting.value; quoting.value = null; return q && !q.id.startsWith('local-') ? q.id : '' },
+  blocked: () => !!props.blocked,
+  say: showToast,
+  on: () => chat.video,
+})
+const videoIn = videos.input
 // ---- the customer's one-tap sentences while an order is open (§6.5, Q26) ----
 // sent once, or put away with ×: not again that day in this store's chat
 const quickKey = () => 'ix-quick-off:' + (props.slug ?? '')
@@ -894,8 +901,7 @@ onMounted(() => { if (props.draftKey && !draft.value) draft.value = draftOf(prop
             </button>
             <span v-else-if="(m.kind === 'voice' || m.kind === 'video') && (m.gone || !m.media)" class="cp-gone" data-testid="chat-media-gone">{{ t('ch.kind_' + m.kind) }} {{ t('rc.gone') }}</span>
             <VoiceBubble v-else-if="m.kind === 'voice'" :src="m.media!" :sec="m.sec ?? 0" :mine="m.mine" :heard="m.heard" @gone="m.gone = true" @heard="doHeard(m)" />
-            <video v-else-if="m.kind === 'video'" class="cp-video" :src="m.media" :poster="m.poster" controls playsinline preload="none" data-testid="chat-video"
-              :data-heard="m.heard ? '' : null" @click.stop @play="doHeard(m)" @error="m.gone = true"></video>
+            <ChatVideoMsg v-else-if="m.kind === 'video'" :src="m.media!" :poster="m.poster" :sec="m.sec" :size="m.size" :w="m.w" :h="m.h" :heard="m.heard" @play="doHeard(m)" @gone="m.gone = true" />
             <span v-else class="muted">{{ m.text || t('ch.other') }}</span>
             <!-- the other side's words in the reader's language (§6.13), after the chain above -->
             <small v-if="m.kind === 'text' && m.tr && !m.mine && trShown(m.id)" class="cp-tr" data-testid="chat-tr"><i>{{ t('rc.tr') }}</i>{{ m.tr }}</small>
@@ -934,6 +940,8 @@ onMounted(() => { if (props.draftKey && !draft.value) draft.value = draftOf(prop
           · <button type="button" class="cp-drop" data-testid="chat-failed-drop" @click.stop="dropOut(m)">{{ t('ix.drop') }}</button></template></div>
        </template>
       </template>
+      <!-- my videos on their way: in the chat once they are all sent (docs/CHAT_VIDEO_DESIGN.md §6.3) -->
+      <div v-for="it in videos.going.value" :key="it.cid" class="cp-msg me cp-cv" data-testid="chat-video-going"><ChatVideoBubble :it="it" /></div>
     </div>
     <div v-if="scroll.floatDay.value" class="ix-day ix-float" aria-hidden="true">{{ scroll.floatDay.value }}</div>
     <JumpDown :show="!scroll.atBottom.value && !loading" :count="scroll.unseen.value" :reacts="newReacts" @down="scroll.toBottom(true)" @react="rx.go()" />
@@ -967,7 +975,7 @@ onMounted(() => { if (props.draftKey && !draft.value) draft.value = draftOf(prop
     <div v-if="plus && !blocked" class="cp-plus" data-testid="chat-plus-panel">
       <button type="button" data-testid="chat-plus-photo" @click="plus = false; fileIn?.click()"><i>
         <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2.500" /><circle cx="8.500" cy="10" r="1.600" /><path d="m4 17 5-4.500 4 3.500 3-2.500 4 3.500" /></svg></i>{{ t('ix.photos') }}</button>
-      <button v-if="chat.video" type="button" data-testid="chat-plus-video" @click="plus = false; videoIn?.click()"><i>
+      <button v-if="chat.video" type="button" data-testid="chat-plus-video" @click="plus = false; videos.ask()"><i>
         <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="6" width="12.500" height="12" rx="2.500" /><path d="m15.500 10.500 5-3v9l-5-3z" /></svg></i>{{ t('rc.video') }}</button>
       <button type="button" data-testid="chat-plus-order" @click="plus = false; picking = !picking"><i>
         <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3.500h12v17l-3-2-3 2-3-2-3 2z" /><path d="M9 8.500h6M9 12.500h6" /></svg></i>{{ t('cm.p_order') }}</button>
@@ -1010,7 +1018,7 @@ onMounted(() => { if (props.draftKey && !draft.value) draft.value = draftOf(prop
     <!-- the box (docs/IM_UX_DESIGN.md §6.5): 😊, the words, 📎 for the panel, 📷 on a phone, and the round send -->
     <form v-if="!blocked && !recording" class="cp-box ix-box" @submit.prevent="send">
       <input ref="fileIn" type="file" accept="image/*" multiple hidden data-testid="chat-file" @change="pickImage" />
-      <input v-if="chat.video" ref="videoIn" type="file" accept="video/*" hidden data-testid="chat-video-file" @change="pickVideo" />
+      <input v-if="chat.video" ref="videoIn" type="file" accept="video/*,.mov,.mkv,.m4v" hidden data-testid="chat-video-file" @change="videos.picked" />
       <div class="ix-pill">
         <button type="button" class="cp-tool" :class="{ on: stk }" :title="t('stk.open')" :aria-label="t('stk.open')" :aria-expanded="stk" data-testid="chat-stickers" @click="toggleStickers">
           <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.500" /><path d="M8.500 14.500a4.200 4.200 0 0 0 7 0" /><path d="M9 9.800h.01M15 9.800h.01" stroke-width="2.400" /></svg>
@@ -1038,6 +1046,7 @@ onMounted(() => { if (props.draftKey && !draft.value) draft.value = draftOf(prop
     <StickerLock v-if="locking" :bid="deskBid" :owner="owner" :customer="self === 'customer'" @close="locking = false" />
     <LocationPick v-if="placing" privacy="lc.privacy_store" :busy="placeBusy" :error="placeErr" @send="sendPlace" @close="placing = false" />
     <PhotoSend v-if="photos" :files="photos" :to="title" @close="photos = null" @send="sendPhotos" />
+    <ChatVideoPick v-if="videos.looking.value" :it="videos.looking.value" @close="videos.looking.value = null" />
     <MediaViewer v-if="viewing >= 0 && pics.length" :pics="pics" :start="viewing" :title="title" @close="viewing = -1" @locate="locate" />
     <MsgMenu v-if="menu" :anchor="menu.at" :note="menuNote" :react="acts && !menu.m.recalled" :mine-emoji="myEmoji(menu.m)" :reply="canQuote(menu.m)" :copy="canCopy(menu.m)"
       :recall="menu.all.some(recallable)" :items="menuItems(menu.m)"

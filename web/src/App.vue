@@ -21,7 +21,7 @@ import { viewAsk } from './viewReason'
 import { imPop, popped } from './imPop'
 import { get } from './api'
 import { feeRefused } from './feeRefused'
-import { videoOn } from './video/shown'
+import { chatVideoOn, videoOn } from './video/shown'
 
 const CallLayer = defineAsyncComponent(() => import('./views/chat/CallLayer.vue'))
 const ClipToast = defineAsyncComponent(() => import('./views/chat/ClipToast.vue'))
@@ -36,6 +36,7 @@ const SandboxBar = defineAsyncComponent(() => import('./views/sandbox/SandboxBar
 const FeeLockDialog = defineAsyncComponent(() => import('./views/FeeLockDialog.vue'))
 // a video on its way, on whichever page (docs/PLAZA_VIDEO_DESIGN.md §6.3)
 const VideoPill = defineAsyncComponent(() => import('./video/VideoPill.vue'))
+const ChatVideoPill = defineAsyncComponent(() => import('./video/ChatVideoPill.vue'))
 const sandbox = ref(false)
 get<{ sandbox?: boolean }>('/config').then(c => { sandbox.value = !!c.sandbox }, () => {})
 
@@ -92,4 +93,5 @@ function freshKey(r: RouteLocationNormalizedLoaded): string | undefined {
   <SandboxBar v-if="sandbox" />
   <FeeLockDialog v-if="feeRefused.lock" />
   <VideoPill v-if="videoOn" />
+  <ChatVideoPill v-if="chatVideoOn" />
 </template>

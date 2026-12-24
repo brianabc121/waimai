@@ -57,8 +57,9 @@ func TestChatVoiceMessages(t *testing.T) {
 	cIM, bIM := fmt.Sprintf("c_%d", custID), "b_"+bid
 	voice := recording(t, "-f", "lavfi", "-i", "sine=frequency=440:duration=3", "-c:a", "libopus", "voice.webm")
 	keepIntegrations(t)
-	if l := cust.want(200, "", "POST", "/customer/chats/login", nil); l["voice"] != true || l["video"] == true {
-		t.Fatalf("the page may record voice, and no video without an object store: %v", l)
+	// videos too without an object store: a minute at most (docs/CHAT_VIDEO_DESIGN.md Q10)
+	if l := cust.want(200, "", "POST", "/customer/chats/login", nil); l["voice"] != true || l["video"] != true {
+		t.Fatalf("the page may record voice and send videos: %v", l)
 	}
 
 	st, up := raw(t, cust, "/customer/im/"+bIM+"/voice", voice)
@@ -132,9 +133,9 @@ func TestChatVoiceMessages(t *testing.T) {
 	}
 	admin.want(200, "", "POST", "/admin/support/"+cIM+"/messages", map[string]any{"data": fmt.Sprintf(`{"t":"voice","token":%q}`, up["token"])})
 
-	// no video without an object store; not a recording at all
-	if st, out := raw(t, cust, "/customer/im/"+bIM+"/video", voice); st != 503 || errCode(out) != "CHAT_NO_VIDEO" {
-		t.Fatalf("video without an object store: %d %v", st, out)
+	// a video goes in pieces (videos_chat_test.go), not whole; not a recording at all
+	if st, _ := raw(t, cust, "/customer/im/"+bIM+"/video", voice); st != 404 {
+		t.Fatalf("a whole video: %d", st)
 	}
 	if st, out := raw(t, cust, "/customer/im/"+bIM+"/voice", []byte("#EXTM3U\n/etc/passwd\n")); st != 422 {
 		t.Fatalf("not a recording: %d %v", st, out)
@@ -206,6 +207,7 @@ func TestChatQuickAndReplyTime(t *testing.T) {
 // TestChatVideoSealed: a video of a store's chat and its still are kept
 // sealed in the bucket (docs/SECURITY_DESIGN.md §6.2.3) and played through
 // this server, a range at a time, to the sides of the conversation only.
+// It went in pieces through here (docs/CHAT_VIDEO_DESIGN.md §9).
 func TestChatVideoSealed(t *testing.T) {
 	f := newFixture(t)
 	m := storage.NewMem()
@@ -215,14 +217,10 @@ func TestChatVideoSealed(t *testing.T) {
 	cust, other, owner := verifiedCustomer(t), verifiedCustomer(t), login(t, f.owner)
 	bIM := "b_" + fmt.Sprint(f.branchID)
 	// noise: what does not shrink, so the file is more than a few pieces
-	video := recording(t, "-f", "lavfi", "-i", "color=c=gray:s=640x480:d=2:r=15,noise=alls=80:allf=t+u", "-c:v", "libx264", "-pix_fmt", "yuv420p", "clip.mp4")
+	video := recording(t, "-f", "lavfi", "-i", "color=c=gray:s=640x480:d=2:r=15,noise=alls=80:allf=t+u", "-f", "lavfi", "-i", "sine=duration=2",
+		"-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", "-shortest", "-movflags", "+faststart", "clip.mp4")
 	keepIntegrations(t)
-	st, up := raw(t, cust, "/customer/im/"+bIM+"/video", video)
-	if st != 200 || up["token"] == "" {
-		t.Fatalf("video: %d %v", st, up)
-	}
-	token := up["token"].(string)
-	cust.want(200, "", "POST", "/customer/im/"+bIM+"/messages", map[string]any{"data": fmt.Sprintf(`{"t":"video","token":%q}`, token), "client_id": "vs1"})
+	token := sentVideo(t, cust, "/customer/im/"+bIM, video, "vs1")
 
 	// in the bucket: the video and its still, sealed
 	rows, err := a.DB.Query(ctx, `SELECT u.bucket, u.key FROM chat_media c JOIN uploads u ON u.token IN (c.object, c.poster_object)
@@ -285,7 +283,7 @@ func TestChatVideoSealed(t *testing.T) {
 
 	// a voice message goes to the bucket too, sealed, and plays the same
 	voice := recording(t, "-f", "lavfi", "-i", "sine=frequency=440:duration=2", "-c:a", "libopus", "voice.webm")
-	st, up = raw(t, cust, "/customer/im/"+bIM+"/voice", voice)
+	st, up := raw(t, cust, "/customer/im/"+bIM+"/voice", voice)
 	if st != 200 || up["token"] == "" {
 		t.Fatalf("voice: %d %v", st, up)
 	}

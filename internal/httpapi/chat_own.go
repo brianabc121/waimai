@@ -56,13 +56,12 @@ func (s *Server) chatOwnRoutes(api, auth, admin *gin.RouterGroup) {
 	auth.POST("/merchant/branches/:bid/support/reacts-seen", s.imReactsSeen(s.deskIMSides))
 	admin.POST("/support/:party/reacts-seen", s.imReactsSeen(platformIMSides))
 
-	// voice messages and videos (§6.11): recorded first, then sent as a message with the token
-	for _, kind := range []string{"voice", "video"} {
-		api.POST("/customer/im/:peer/"+kind, w, s.imRecord(s.customerIMSides, kind))
-		auth.POST("/merchant/branches/:bid/im/:peer/"+kind, s.imRecord(s.storeIMSides, kind))
-		auth.POST("/merchant/branches/:bid/support/"+kind, s.imRecord(s.deskIMSides, kind))
-		admin.POST("/support/:party/"+kind, s.imRecord(platformIMSides, kind))
-	}
+	// voice messages (§6.11): recorded first, then sent as a message with the
+	// token; videos go in pieces (videos_chat.go)
+	api.POST("/customer/im/:peer/voice", w, s.imRecord(s.customerIMSides, "voice"))
+	auth.POST("/merchant/branches/:bid/im/:peer/voice", s.imRecord(s.storeIMSides, "voice"))
+	auth.POST("/merchant/branches/:bid/support/voice", s.imRecord(s.deskIMSides, "voice"))
+	admin.POST("/support/:party/voice", s.imRecord(platformIMSides, "voice"))
 	// by the token, as the rider chat's: who has the message has the address
 	api.GET("/chat-media/:token", s.chatMedia)
 	api.GET("/chat-media/:token/poster", s.chatMediaPoster)
@@ -71,9 +70,6 @@ func (s *Server) chatOwnRoutes(api, auth, admin *gin.RouterGroup) {
 // imRecord keeps a recording of one side for the message that follows.
 func (s *Server) imRecord(sides imSides, kind string) gin.HandlerFunc {
 	max := app.RiderVoiceMaxBytes
-	if kind == "video" {
-		max = app.RiderVideoMaxBytes
-	}
 	return func(c *gin.Context) {
 		self, peer, ok := sides(c)
 		if !ok {

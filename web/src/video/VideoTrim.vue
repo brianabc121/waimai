@@ -6,9 +6,12 @@
 import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
 import { t } from '../i18n'
 import { bytesOf, bytesText, clock, makeOf, outSize, type Cut } from './plan'
-import { fileUrl, frameAt, job, strip } from './send'
+import { plaza } from './send'
+import type { Sender } from './sender'
 
-const props = defineProps<{ most: number }>()
+// s: the video's sender, a chat's (chatSend.ts); the post's when none
+const props = defineProps<{ most: number; s?: Sender }>()
+const { fileUrl, frameAt, job, strip } = props.s ?? plaza
 const emit = defineEmits<{ use: [c: Cut]; close: [] }>()
 const long = job.info?.secs ?? 0
 const MIN = Math.min(1, long)

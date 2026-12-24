@@ -243,12 +243,12 @@ func sample(t *testing.T, args ...string) []byte {
 	return b
 }
 
-func TestRiderChatVoiceAndVideo(t *testing.T) {
+func TestRiderChatVoice(t *testing.T) {
 	s := newStore(t, true)
 	ctx := context.Background()
 	a := testApp
 	o, customer := riderChatOrder(t, s)
-	cu, r1 := app.RiderChatViewer{CustomerID: customer}, app.RiderChatViewer{RiderID: s.rider1}
+	cu := app.RiderChatViewer{CustomerID: customer}
 
 	// a voice message as Android records it: Opus in WebM
 	voice := sample(t, "-f", "lavfi", "-i", "sine=frequency=440:duration=3", "-c:a", "libopus", "voice.webm")
@@ -268,36 +268,13 @@ func TestRiderChatVoiceAndVideo(t *testing.T) {
 		t.Fatalf("voice file: %s %q", f.Mime, head)
 	}
 
-	// a video from a phone's camera: 1080p, turned into at most 1280 wide with a still picture
-	video := sample(t, "-f", "lavfi", "-i", "testsrc=duration=2:size=1920x1080:rate=15", "-f", "lavfi", "-i", "sine=duration=2",
-		"-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", "-shortest", "clip.mp4")
-	token, err = a.AddRiderChatVideo(ctx, r1, o.ID, video)
-	noErr(t, err)
-	m, err = a.RiderChatSend(ctx, r1, o.ID, app.RiderChatInput{Kind: "video", Token: token})
-	noErr(t, err)
-	if m.Sec != 2 || m.PosterURL == "" {
-		t.Fatalf("video message: %+v", m)
-	}
-	poster, err := a.RiderMediaPoster(ctx, token)
-	noErr(t, err)
-	cfg, err := jpeg.DecodeConfig(bytes.NewReader(poster))
-	noErr(t, err)
-	if cfg.Width != 480 || cfg.Height != 270 {
-		t.Fatalf("poster is %dx%d", cfg.Width, cfg.Height)
-	}
-	var size int
-	noErr(t, a.DB.QueryRow(ctx, `SELECT size FROM rider_media WHERE token=$1`, token).Scan(&size))
-	if size == 0 || size >= len(video)*2 {
-		t.Fatalf("video of %d bytes became %d", len(video), size)
-	}
+	// a video goes in pieces, made on the phone (videos_chat_test.go)
 
 	// too long, and not a recording at all
 	long := sample(t, "-f", "lavfi", "-i", "sine=duration=70", "-c:a", "libopus", "-b:a", "16k", "long.webm")
 	_, err = a.AddRiderChatVoice(ctx, cu, o.ID, long)
 	wantCode(t, err, "VALIDATION")
 	_, err = a.AddRiderChatVoice(ctx, cu, o.ID, []byte("#EXTM3U\n#EXT-X-MEDIA-SEQUENCE:0\n/etc/passwd\n"))
-	wantCode(t, err, "VALIDATION")
-	_, err = a.AddRiderChatVideo(ctx, cu, o.ID, smallJPEG(t))
 	wantCode(t, err, "VALIDATION")
 }
 
