@@ -1401,11 +1401,11 @@ func (a *App) editMeetup(ctx context.Context, h meetupHost, id int64, in MeetupI
 				return err
 			}
 		}
-		if in.Group != nil && *in.Group != m.GroupOn && h.branchID == 0 {
+		if in.Group != nil && *in.Group != m.GroupOn {
 			if *in.Group {
-				err = a.openMeetupGroup(ctx, tx, m)
+				err = a.openMeetupGroup(ctx, tx, m, h.userID)
 			} else {
-				err = a.closeMeetupGroup(ctx, tx, m)
+				err = a.closeMeetupGroup(ctx, tx, m, h.userID)
 			}
 			if err != nil {
 				return err

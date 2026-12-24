@@ -9,7 +9,7 @@ import { extend, intlTag, t } from './i18n'
 import './im/msgs' // "已撤回"
 import { shrink } from './photo'
 import { communityError, type FeedPost, type PostFace } from './posts'
-import type { GroupSys, OwnInfo } from './ownGroups'
+import type { GroupSys, OwnInfo, OwnMeetupInfo } from './ownGroups'
 import type { OwnPoll, OwnPollIn } from './ownPolls'
 import type { GOrderCard, GOrderIn } from './groupOrders'
 import { deviceID } from './postStats'
@@ -70,6 +70,7 @@ export interface GroupView {
   home_new?: boolean // the group's home has 动态 the member has not seen: a dot on its picture (PROFILE_MOMENTS_DESIGN §7.9)
   store_read: number // the store's desk saw up to this message: the member's own are ✓✓ "店员看过" (READ_RECEIPT_DESIGN §7)
   own?: OwnInfo // the rest of a group customers made
+  meetup?: OwnMeetupInfo // a store's group of its meetup, for now (docs/MEETUP_GROUP_DESIGN.md HZ89)
 }
 // what the page fetches on a hint (§17.6): only the new; a new state means read the whole group again
 export interface GroupNews { messages: GroupMsg[]; gone: number[]; folded?: number[]; state: string; changed?: GroupMsg[]; now?: number; store_read: number }
@@ -182,6 +183,8 @@ export interface GroupDeskItem {
   posts?: { left: number; pings: number } // the store's own posts it may still get today (PROFILE_MOMENTS_DESIGN §7.4)
   marked?: ReadMark // someone at the store marked it unread (READ_RECEIPT_DESIGN §6.3)
   waiting?: DeskSeen // its last question to the store was seen and not answered: 已读未回 (§6.2, §7)
+  // a meetup's group (docs/MEETUP_GROUP_DESIGN.md HZ89): pre not signed up yet, asks waiting to come in
+  meetup?: { id: number; code: string; title: string; pre: number; asks: number }
 }
 // OfferRoom: why none now: paused (by the platform), auto_paused (the brake), quiet (night hours) or day_limit
 export interface OfferRoom { day: number; sent: number; left: number; why?: string; until?: string; note?: string }

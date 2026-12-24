@@ -108,8 +108,9 @@ func (a *App) shopKnows(ctx context.Context, branchID, customerID int64, in Card
 		err = a.DB.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM chat_threads WHERE branch_id=$1 AND customer_id=$2)`, branchID, customerID).Scan(&ok)
 	case "group":
 		var brandID int64
-		err = a.DB.QueryRow(ctx, `SELECT m.joined_at, m.source, m.brand_id FROM chat_group_members m JOIN chat_groups g ON g.id = m.group_id
-			WHERE m.group_id=$1 AND g.branch_id=$2 AND m.customer_id=$3 AND m.brand_id = ANY($4)
+		// one in a meetup's group is the brand's by the group (HZ89)
+		err = a.DB.QueryRow(ctx, `SELECT m.joined_at, m.source, g.brand_id FROM chat_group_members m JOIN chat_groups g ON g.id = m.group_id
+			WHERE m.group_id=$1 AND g.branch_id=$2 AND m.customer_id=$3 AND g.kind = 'fan' AND g.brand_id = ANY($4)
 			  AND (m.left_at IS NULL OR m.left_at > now() - make_interval(days => $5))`,
 			in.Ref, branchID, customerID, brands, groupPastDays).Scan(&out.JoinedAt, &out.Source, &brandID)
 		if isNoRows(err) {

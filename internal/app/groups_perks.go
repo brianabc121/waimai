@@ -594,6 +594,9 @@ func (a *App) perkChecks(ctx context.Context, q Querier, branchID int64, in *Gro
 			c.OK, c.Why = false, "dissolved"
 		case country.Mode == "closed":
 			c.OK, c.Why = false, "closed"
+		case g.MeetupID != 0 && in.coupon():
+			// a meetup's group has no group coupons (MEETUP_GROUP_DESIGN HZ89)
+			c.OK, c.Why = false, "meetup"
 		case in.offer():
 			r, err := a.offerRoom(ctx, q, g, rules, now)
 			if err != nil {

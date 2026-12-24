@@ -358,7 +358,7 @@ func (a *App) SaveRunPlan(ctx context.Context, branchID, id int64, u *User, in R
 		groups := uniqIDs(in.Groups)
 		if len(groups) > 0 {
 			var mine int
-			if err := tx.QueryRow(ctx, `SELECT count(*) FROM chat_groups WHERE id = ANY($1) AND branch_id=$2 AND brand_id=$3 AND status='active'`,
+			if err := tx.QueryRow(ctx, `SELECT count(*) FROM chat_groups WHERE id = ANY($1) AND branch_id=$2 AND brand_id=$3 AND status='active' AND meetup_id IS NULL`,
 				groups, branchID, br.ID).Scan(&mine); err != nil {
 				return err
 			}

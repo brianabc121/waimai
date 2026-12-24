@@ -647,8 +647,9 @@ func (a *App) StoreCardPicks(ctx context.Context, branchID, brandID, customerID 
 			out = append(out, CardPick{Card: refs[i], View: v})
 		}
 	case "group":
+		// a meetup's group takes in those going only (HZ89): no card of it
 		rows, err := a.DB.Query(ctx, `SELECT id FROM chat_groups WHERE branch_id=$1 AND status='active' AND ($2::bigint = 0 OR brand_id = $2)
-			ORDER BY brand_id, is_default DESC, id`, branchID, brandID)
+			AND meetup_id IS NULL ORDER BY brand_id, is_default DESC, id`, branchID, brandID)
 		if err != nil {
 			return nil, err
 		}

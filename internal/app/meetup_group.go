@@ -12,6 +12,9 @@ package app
 // own group's); for the host's hours, or until sign-ups close, and let go
 // then unless they signed up (going, waiting for a place or for the host).
 // They do not write to its members in private, nor they to them (HZ86).
+//
+// A store's meetup's group is the brand's 粉丝群 of the meetup
+// (meetup_group_store.go, HZ89): the same but for its keeping.
 
 import (
 	"context"
@@ -34,7 +37,7 @@ const (
 )
 
 var (
-	errMeetupGroupStore = Err(http.StatusConflict, "MEETUP_GROUP_STORE", "a store's meetup has no group of its own: its fans' group is there")
+	errMeetupGroupStore = Err(http.StatusConflict, "MEETUP_GROUP_STORE", "a store's meetup's group is the meetup's: no default, code or gift of the brand's")
 	errMeetupGroupLink  = Err(http.StatusConflict, "MEETUP_GROUP_LINK", "a meetup's group takes in those going only")
 	errMeetupGroupOwner = Err(http.StatusConflict, "MEETUP_GROUP_OWNER", "a meetup's group stays its host's while the meetup's")
 	errMeetupGroupKeep  = Err(http.StatusConflict, "MEETUP_GROUP_KEEP", "the group is kept once the meetup is over, and before it closes")
@@ -137,20 +140,21 @@ func meetupGroupOf(ctx context.Context, q Querier, meetupID int64, lock bool) (*
 	if err != nil {
 		return nil, err
 	}
-	return loadOwnGroup(ctx, q, id, lock)
+	return meetupGroupLoad(ctx, q, id, lock)
 }
 
 // openMeetupGroup makes the meetup's group (HZ40): its host owns it, those
-// going are in it. A meetup has one at a time; a store's has none (HZ43).
-func (a *App) openMeetupGroup(ctx context.Context, tx pgx.Tx, m *meetupRow) error {
-	if m.HostKind != "customer" {
-		return errMeetupGroupStore
-	}
+// going are in it. A meetup has one at a time; a store's is the brand's
+// (HZ89), byUser the staff who turned it on.
+func (a *App) openMeetupGroup(ctx context.Context, tx pgx.Tx, m *meetupRow, byUser int64) error {
 	if m.Status != "open" && m.Status != "on" {
 		return errMeetupOver
 	}
 	if g, err := meetupGroupOf(ctx, tx, m.ID, true); err != nil || g != nil {
 		return err
+	}
+	if m.HostKind != "customer" {
+		return a.openStoreMeetupGroup(ctx, tx, m, byUser)
 	}
 	rules, err := a.ownRules(ctx)
 	if err != nil {
@@ -170,7 +174,7 @@ func (a *App) openMeetupGroup(ctx context.Context, tx pgx.Tx, m *meetupRow) erro
 	if err := tx.QueryRow(ctx, `INSERT INTO chat_groups (kind, owner_id, name, intro, country_code, speak, slow_secs, members,
 			invite_by_members, meetup_id, meetup_state)
 		VALUES ('own', $1, $2, '', $3, 'all', 0, 1, false, $4, 'live') RETURNING id`,
-		m.CustomerID, cutText(m.Title, ownNameMax), m.Country, m.ID).Scan(&id); err != nil {
+		m.CustomerID, clipRunes(m.Title, ownNameMax), m.Country, m.ID).Scan(&id); err != nil {
 		return err
 	}
 	if _, err := tx.Exec(ctx, `INSERT INTO chat_group_members (group_id, customer_id, source, role) VALUES ($1,$2,'create','owner')`,
@@ -207,8 +211,8 @@ func (a *App) openMeetupGroup(ctx context.Context, tx pgx.Tx, m *meetupRow) erro
 }
 
 // closeMeetupGroup is its host turning the group off: it closes as an own
-// group its owner closed.
-func (a *App) closeMeetupGroup(ctx context.Context, tx pgx.Tx, m *meetupRow) error {
+// group its owner closed, or a store's group its staff closed.
+func (a *App) closeMeetupGroup(ctx context.Context, tx pgx.Tx, m *meetupRow, byUser int64) error {
 	g, err := meetupGroupOf(ctx, tx, m.ID, true)
 	if err != nil {
 		return err
@@ -218,6 +222,9 @@ func (a *App) closeMeetupGroup(ctx context.Context, tx pgx.Tx, m *meetupRow) err
 	}
 	if g == nil {
 		return nil
+	}
+	if !g.own() {
+		return dissolveGroup(ctx, tx, g.ID, byUser, false, "")
 	}
 	return ownDissolve(ctx, tx, g, m.CustomerID, false, "")
 }
@@ -255,6 +262,12 @@ func (a *App) meetupGroupSync(ctx context.Context, tx pgx.Tx, meetupID int64, wh
 		in := m != nil && m.in()
 		switch {
 		case want && !in:
+			// kept out of the group, or of the brand's groups: not by their sign-up either
+			if banned, err := meetupBanned(ctx, tx, g, c); err != nil {
+				return err
+			} else if banned {
+				continue
+			}
 			if err := a.meetupGroupAdmit(ctx, tx, g, c); err != nil {
 				return err
 			}
@@ -275,7 +288,7 @@ func (a *App) meetupGroupSync(ctx context.Context, tx pgx.Tx, meetupID int64, wh
 			if status == "removed" || status == "declined" {
 				how = "removed"
 			}
-			if err := ownLeave(ctx, tx, g, c, how, 0); err != nil {
+			if err := meetupLeave(ctx, tx, g, c, how, 0); err != nil {
 				return err
 			}
 			if err := notify(ctx, tx, Event{CustomerID: c}); err != nil {
@@ -285,7 +298,7 @@ func (a *App) meetupGroupSync(ctx context.Context, tx pgx.Tx, meetupID int64, wh
 		}
 	}
 	if changed {
-		return notify(ctx, tx, Event{GroupID: g.ID})
+		return groupNotify(ctx, tx, g)
 	}
 	return nil
 }
@@ -309,7 +322,7 @@ func (a *App) meetupGroupAdmit(ctx context.Context, tx pgx.Tx, g *chatGroup, cus
 		Detail: map[string]any{"meetup": g.MeetupID}}); err != nil {
 		return err
 	}
-	if err := a.ownSys(ctx, tx, g, customerID, ownSysLine{Type: "join", Who: customerID}); err != nil {
+	if err := a.meetupSys(ctx, tx, g, customerID, ownSysLine{Type: "join", Who: customerID}); err != nil {
 		return err
 	}
 	return notify(ctx, tx, Event{CustomerID: customerID})
@@ -332,11 +345,15 @@ type MeetupGroupSet struct {
 // SetMeetupGroupWith turns the group on or off and sets how it takes those
 // not signed up.
 func (a *App) SetMeetupGroupWith(ctx context.Context, customerID, id int64, in MeetupGroupSet) error {
+	return a.setMeetupGroup(ctx, asCustomer(customerID), id, in)
+}
+
+func (a *App) setMeetupGroup(ctx context.Context, h meetupHost, id int64, in MeetupGroupSet) error {
 	if in.Hours != 0 && !slices.Contains(meetupGroupHours, in.Hours) {
 		return ErrValidation("2, 6, 12, 24, 48 or 72 hours")
 	}
 	return a.inTx(ctx, func(tx pgx.Tx) error {
-		m, err := hostOwn(ctx, tx, asCustomer(customerID), id)
+		m, err := hostOwn(ctx, tx, h, id)
 		if err != nil {
 			return err
 		}
@@ -354,9 +371,9 @@ func (a *App) SetMeetupGroupWith(ctx context.Context, customerID, id int64, in M
 			m.GroupAsk, m.GroupHours = ask, hours
 		}
 		if in.On {
-			return a.openMeetupGroup(ctx, tx, m)
+			return a.openMeetupGroup(ctx, tx, m, h.userID)
 		}
-		return a.closeMeetupGroup(ctx, tx, m)
+		return a.closeMeetupGroup(ctx, tx, m, h.userID)
 	})
 }
 
@@ -482,7 +499,7 @@ func (a *App) meetupGroupsClock(ctx context.Context) (int, error) {
 	}
 	for _, d := range list {
 		err := a.inTx(ctx, func(tx pgx.Tx) error {
-			g, err := loadOwnGroup(ctx, tx, d.id, true)
+			g, err := meetupGroupLoad(ctx, tx, d.id, true)
 			if err != nil || !g.active() || !g.meetupLive() {
 				return err
 			}
@@ -494,10 +511,10 @@ func (a *App) meetupGroupsClock(ctx context.Context) (int, error) {
 				if g.MeetupState == "keep" {
 					t = "meetup_keep_soon"
 				}
-				return a.ownSys(ctx, tx, g, g.OwnerID, ownSysLine{Type: t})
+				return a.meetupSys(ctx, tx, g, g.OwnerID, ownSysLine{Type: t})
 			}
 			if g.MeetupState == "live" {
-				return ownDissolveAs(ctx, tx, g, "auto", "the meetup's group closes a week after it")
+				return meetupDissolve(ctx, tx, g, "the meetup's group closes a week after it")
 			}
 			// kept: who did not say they stay go, and it is a plain own group
 			rows, err := tx.Query(ctx, `SELECT customer_id FROM chat_group_members WHERE group_id=$1 AND left_at IS NULL AND NOT meetup_stay
@@ -622,13 +639,12 @@ func (a *App) JoinMeetupGroup(ctx context.Context, customerID, id int64, in Meet
 		if slices.Contains([]string{"declined", "removed"}, s.role) {
 			return Err(http.StatusForbidden, "MEETUP_NOT_LET_IN", "its host did not let you in")
 		}
-		var banned bool
-		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM own_group_bans WHERE group_id=$1 AND customer_id=$2)`, g.ID, customerID).
-			Scan(&banned); err != nil {
+		if banned, err := meetupBanned(ctx, tx, g, customerID); err != nil {
 			return err
-		}
-		if banned {
+		} else if banned && g.own() {
 			return errOwnBanned
+		} else if banned {
+			return errGroupBanned
 		}
 		// signed up already, the group unticked or left: in as those signed up are (HZ80)
 		if s.in() {
@@ -639,7 +655,7 @@ func (a *App) JoinMeetupGroup(ctx context.Context, customerID, id int64, in Meet
 				return err
 			}
 			out.GroupID = g.ID
-			return notify(ctx, tx, Event{GroupID: g.ID})
+			return groupNotify(ctx, tx, g)
 		}
 		if !m.signing() {
 			return errMeetupClosed
@@ -656,7 +672,7 @@ func (a *App) JoinMeetupGroup(ctx context.Context, customerID, id int64, in Meet
 				(SELECT count(*) FROM chat_group_log l WHERE l.customer_id=$2 AND l.action='join' AND l.source='meetup_pre' AND l.at > now() - interval '1 hour')
 				+ (SELECT count(*) FROM group_join_requests r JOIN chat_groups g ON g.id = r.group_id AND g.meetup_id IS NOT NULL
 					WHERE r.customer_id=$2 AND r.created_at > now() - interval '1 hour'),
-				(SELECT count(DISTINCT g.owner_id) FROM chat_group_members x JOIN chat_groups g ON g.id = x.group_id AND g.meetup_id IS NOT NULL
+				(SELECT count(DISTINCT coalesce(g.owner_id, -g.brand_id)) FROM chat_group_members x JOIN chat_groups g ON g.id = x.group_id AND g.meetup_id IS NOT NULL
 					WHERE x.customer_id=$2 AND x.left_how IN ('removed', 'banned') AND x.left_at > now() - interval '30 days')`,
 			g.ID, customerID).Scan(&pre, &mine, &lately, &letGo); err != nil {
 			return err
@@ -705,7 +721,7 @@ func (a *App) JoinMeetupGroup(ctx context.Context, customerID, id int64, in Meet
 		if err := notify(ctx, tx, Event{CustomerID: customerID}); err != nil {
 			return err
 		}
-		return a.ownTellAdmins(ctx, tx, g)
+		return a.meetupTellAdmins(ctx, tx, g)
 	})
 	if err != nil {
 		return nil, err
@@ -727,7 +743,7 @@ func (a *App) WithdrawMeetupGroupAsk(ctx context.Context, customerID, id int64) 
 		if err := notify(ctx, tx, Event{CustomerID: customerID}); err != nil {
 			return err
 		}
-		return notify(ctx, tx, Event{GroupID: g.ID})
+		return groupNotify(ctx, tx, g)
 	})
 }
 
@@ -751,13 +767,13 @@ func (a *App) meetupPreAdmit(ctx context.Context, tx pgx.Tx, g *chatGroup, custo
 		Detail: map[string]any{"meetup": g.MeetupID, "until": until}}); err != nil {
 		return err
 	}
-	if err := a.ownSys(ctx, tx, g, customerID, ownSysLine{Type: "join", Who: customerID}); err != nil {
+	if err := a.meetupSys(ctx, tx, g, customerID, ownSysLine{Type: "join", Who: customerID}); err != nil {
 		return err
 	}
 	if err := notify(ctx, tx, Event{CustomerID: customerID}); err != nil {
 		return err
 	}
-	return notify(ctx, tx, Event{GroupID: g.ID})
+	return groupNotify(ctx, tx, g)
 }
 
 // meetupAskDecide is its host's yes or no to one asking into a meetup's
@@ -865,11 +881,21 @@ func (a *App) MeetupGroupPeopleOf(ctx context.Context, customerID, id int64) (*M
 	if g == nil {
 		return nil, errMeetupGroupNone
 	}
-	info, err := a.ownMeetupInfo(ctx, g, customerID)
+	return a.meetupGroupPeople(ctx, g)
+}
+
+// meetupGroupPeople is the meetup's group by signed up or not.
+func (a *App) meetupGroupPeople(ctx context.Context, g *chatGroup) (*MeetupGroupPeople, error) {
+	rules, err := a.ownRules(ctx)
 	if err != nil {
 		return nil, err
 	}
-	out := &MeetupGroupPeople{GroupID: g.ID, Signed: info.Signed, Asks: info.Asks, Pre: []MeetupGroupPerson{}}
+	out := &MeetupGroupPeople{GroupID: g.ID, Pre: []MeetupGroupPerson{}}
+	if err := a.DB.QueryRow(ctx, `SELECT count(*) FILTER (WHERE x.meetup_until IS NULL),
+			(SELECT count(*) FROM group_join_requests WHERE group_id=$1 AND status='pending' AND created_at > now() - make_interval(hours => $2))
+		FROM chat_group_members x WHERE x.group_id = $1 AND x.left_at IS NULL`, g.ID, rules.RequestHours).Scan(&out.Signed, &out.Asks); err != nil {
+		return nil, err
+	}
 	rows, err := a.DB.Query(ctx, `SELECT customer_id, joined_at, meetup_until FROM chat_group_members
 		WHERE group_id=$1 AND left_at IS NULL AND meetup_until IS NOT NULL ORDER BY meetup_until, customer_id LIMIT 500`, g.ID)
 	if err != nil {
@@ -978,7 +1004,7 @@ func (a *App) meetupPreClock(ctx context.Context) (int, error) {
 	}
 	for _, w := range due {
 		err := a.inTx(ctx, func(tx pgx.Tx) error {
-			g, err := loadOwnGroup(ctx, tx, w.group, true)
+			g, err := meetupGroupLoad(ctx, tx, w.group, true)
 			if err != nil || !g.active() || !g.meetupLive() {
 				return err
 			}
@@ -995,7 +1021,7 @@ func (a *App) meetupPreClock(ctx context.Context) (int, error) {
 			if role == "going" || role == "pending" || role == "wait" {
 				return a.meetupGroupSync(ctx, tx, g.MeetupID, w.customer)
 			}
-			if err := ownLeave(ctx, tx, g, w.customer, "meetup_pre", 0); err != nil {
+			if err := meetupLeave(ctx, tx, g, w.customer, "meetup_pre", 0); err != nil {
 				return err
 			}
 			hours := int(mb.MeetupUntil.Sub(mb.JoinedAt).Round(time.Hour) / time.Hour)
@@ -1007,7 +1033,7 @@ func (a *App) meetupPreClock(ctx context.Context) (int, error) {
 			if err := notify(ctx, tx, Event{CustomerID: w.customer}); err != nil {
 				return err
 			}
-			return notify(ctx, tx, Event{GroupID: g.ID})
+			return groupNotify(ctx, tx, g)
 		})
 		if err != nil {
 			return n, err
@@ -1030,14 +1056,17 @@ func (a *App) meetupGroupOff(ctx context.Context, tx pgx.Tx, meetupID int64, pla
 	if err != nil || g == nil {
 		return err
 	}
+	if platform && !g.own() {
+		return dissolveGroup(ctx, tx, g.ID, 0, true, "活动被平台下架")
+	}
 	if platform {
 		return ownDissolve(ctx, tx, g, 0, true, "活动被平台下架")
 	}
 	if g.MeetupState != "live" {
 		return nil
 	}
-	if err := a.ownSys(ctx, tx, g, g.OwnerID, ownSysLine{Type: "meetup_off"}); err != nil {
+	if err := a.meetupSys(ctx, tx, g, g.OwnerID, ownSysLine{Type: "meetup_off"}); err != nil {
 		return err
 	}
-	return notify(ctx, tx, Event{GroupID: g.ID})
+	return groupNotify(ctx, tx, g)
 }

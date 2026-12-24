@@ -4,8 +4,10 @@
 // customers see beside it. In the brand's name; at the store unless it is
 // somewhere public; free, split, paid there, or a class's session whose
 // places are its sign-ups; a coupon given at check-in, goods shown, a group
-// order and the store's fans' group hung on it. ?copy=<id> fills it in from
-// one of the store's (a store's meetup is not held again or every week).
+// order and the store's fans' group hung on it; its own group, the brand's,
+// as a customer's meetup's (docs/MEETUP_GROUP_DESIGN.md HZ89). ?copy=<id>
+// fills it in from one of the store's (a store's meetup is not held again
+// or every week).
 // The server checks it all again; what looks like an offer asks once more.
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
@@ -16,7 +18,7 @@ import { deskGroups, type GroupDeskItem } from '../../groups'
 import { intlTag, locale, t } from '../../i18n'
 import { mall, shortPlace } from '../../mall'
 import {
-  MEETUP_ITEMS_MAX, MEETUP_PHOTOS_MAX, STORE_MEETUP_CATS, catLook, catName, couponText, meetupError, ownMeetup, type MeetupCard, type MeetupIn, type MeetupPhoto,
+  MEETUP_GROUP_HOURS, MEETUP_ITEMS_MAX, MEETUP_PHOTOS_MAX, STORE_MEETUP_CATS, catLook, catName, couponText, meetupError, ownMeetup, type MeetupCard, type MeetupIn, type MeetupPhoto,
 } from '../../meetups'
 import { clockOf, dayOf, minutesBetween } from '../../meetupWhen'
 import { money } from '../../moneyFmt'
@@ -51,7 +53,9 @@ const f = reactive({
   fee_kind: 'free' as MeetupIn['fee_kind'], fee_text: '', class_id: 0,
   coupon_on: false, coupon_batch: 0, items: [] as number[], go_code: '', fan_group: false,
   audience: 'public' as MeetupIn['audience'], groups: [] as number[], to_feed: true, words: '', checkin: false,
+  group: false, group_ask: false, group_hours: 24,
 })
+const groupWas = ref(false)
 let key = newKey()
 
 const pad = (n: number) => String(n).padStart(2, '0')
@@ -69,7 +73,8 @@ async function loadPicks() {
   try { picks.value = await storeMeetupPicks(bid, f.brand) } catch (e) { error.value = meetupError(e) }
 }
 onMounted(async () => {
-  void deskGroups(bid).then(d => { groups.value = d.groups.filter(g => g.status === 'active') }).catch(() => { groups.value = [] })
+  // the brand's groups, not a meetup's (HZ89)
+  void deskGroups(bid).then(d => { groups.value = d.groups.filter(g => g.status === 'active' && !g.meetup) }).catch(() => { groups.value = [] })
   const from = editId.value || copyOf.value
   if (from) {
     try {
@@ -85,7 +90,9 @@ onMounted(async () => {
         fee_kind: x.fee_kind === 'class' && !editId.value ? 'free' : x.fee_kind, fee_text: x.fee_text ?? '', class_id: editId.value ? x.class_id ?? 0 : 0,
         coupon_on: !!x.coupon_batch, coupon_batch: x.coupon_batch ?? 0, items: [...(x.item_ids ?? [])], go_code: editId.value ? x.go_code ?? '' : '',
         fan_group: !!x.fan_group, audience: x.audience, groups: (x.groups ?? []).map(g => g.id), to_feed: !!x.in_feed, words: x.post?.body ?? '', checkin: x.checkin,
+        group: editId.value ? x.group_on : !!x.group_on, group_ask: !!x.group_ask, group_hours: x.group_hours || 24,
       })
+      if (editId.value) groupWas.value = x.group_on
       shown.value = [...(x.items ?? [])]
     } catch (e) { error.value = meetupError(e) }
     loaded.value = true
@@ -146,7 +153,9 @@ function body(anyway: boolean): MeetupIn {
     audience: f.audience, groups: f.audience === 'groups' ? f.groups : [], list_shown: true,
     to_feed: f.audience === 'public' && f.to_feed, words: f.words.trim(), lang: locale.value, notes_ok: true, anyway, checkin: f.checkin || f.coupon_on,
     brand_id: f.brand, class_id: isClass.value ? f.class_id : 0, coupon_batch: f.coupon_on ? f.coupon_batch : 0, items: f.items,
-    fan_group: f.fan_group, go_code: f.go_code,
+    fan_group: f.fan_group, go_code: f.go_code, group_ask: f.group_ask, group_hours: f.group_hours,
+    // the group only when it changes, so one closed from the manage page stays closed on an edit
+    ...(editId.value ? (f.group !== groupWas.value ? { group: f.group } : {}) : { group: f.group }),
   }
 }
 async function publish(anyway = false) {
@@ -297,6 +306,19 @@ const couponLine = (b: MeetupPickBatch) => `${b.name} · ${couponText(b)} · ${t
               <small v-if="picks && !picks.fans" class="muted">{{ t('hz.sm.f.fans_none') }}</small></label>
             <label v-if="!isClass" class="ck"><input :checked="f.checkin || f.coupon_on" type="checkbox" :disabled="f.coupon_on" data-testid="smf-checkin" @change="f.checkin = ($event.target as HTMLInputElement).checked" />{{ t('hz.sm.f.checkin') }}
               <small class="muted">{{ t(f.coupon_on ? 'hz.sm.f.checkin_coupon' : 'hz.sm.f.checkin_sub') }}</small></label></div></div>
+
+        <div class="row" data-testid="smf-group-card"><span class="k">{{ t('hz.sm.f.group') }}</span>
+          <div class="v col">
+            <label class="ck"><input v-model="f.group" type="checkbox" data-testid="smf-group" />{{ t('hz.sm.f.group_on') }}
+              <small class="muted">{{ t('hz.sm.f.group_sub') }}</small></label>
+            <template v-if="f.group">
+              <label class="ck"><input v-model="f.group_ask" type="checkbox" data-testid="smf-group-ask" />{{ t('hz.sm.f.group_ask') }}
+                <small class="muted">{{ t('hz.f.group_ask_sub') }}</small></label>
+              <small class="muted">{{ t('hz.f.group_hours') }}</small>
+              <div class="ox-chips"><button v-for="h in MEETUP_GROUP_HOURS" :key="h" type="button" :class="{ on: f.group_hours === h }" :data-hours="h"
+                @click="f.group_hours = h">{{ f.group_hours === h ? t('hz.f.group_hour', { n: h }) : h }}</button></div>
+              <small class="muted" data-testid="smf-group-note">ⓘ {{ t('hz.sm.f.group_note') }}</small>
+            </template></div></div>
 
         <label class="row"><span class="k">{{ t('hz.sm.f.intro') }}</span>
           <textarea v-model="f.intro" rows="4" maxlength="1000" :placeholder="t('hz.sm.f.intro_ph')" data-testid="smf-intro"></textarea></label>

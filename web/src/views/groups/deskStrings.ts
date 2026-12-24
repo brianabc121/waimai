@@ -11,6 +11,13 @@ extend({
   'grpd.none_here': ['没有符合的群', 'No groups match'],
   'grpd.pick': ['选一个群', 'Pick a group'],
   'grpd.default': ['默认群', 'Default'],
+  // a meetup's group (docs/MEETUP_GROUP_DESIGN.md HZ89), under the brand's groups
+  'grpd.mt.kind': ['活动群', 'Event group'],
+  'grpd.mt.name': ['活动群 · {title}', 'Event group · {title}'],
+  'grpd.mt.asks': ['{n} 人申请进群', '{n} asking to join'],
+  'grpd.mt.strip': ['这是活动“{title}”的群：报了名的人自动进群，没报名的到点移出，活动结束 7 天后解散。', 'The group of the event "{title}": those signed up are in it, those not signed up go at their time, and it closes 7 days after the event.'],
+  'grpd.mt.manage': ['去活动管理页', 'Manage the event'],
+  'grpd.mt.asks_go': ['{n} 人申请进群 · 去处理', '{n} asking to join · answer them'],
   'grpd.dissolved': ['已解散', 'Closed'],
   'grpd.staff_only': ['只有店员说', 'Staff only'],
   'grpd.paused': ['暂停优惠', 'Offers paused'],

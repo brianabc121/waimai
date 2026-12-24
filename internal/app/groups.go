@@ -241,7 +241,7 @@ func (g *chatGroup) meetupLive() bool { return g.MeetupState == "live" || g.Meet
 const groupCols = `g.id, g.branch_id, g.brand_id, g.name, g.intro, g.notice, g.notice_cards, g.notice_at, g.welcome, g.welcome_cards,
 	g.speak, g.slow_secs, g.muted_until, g.is_default, g.status, g.dissolved_at, g.dissolved_note, g.platform_staff_only,
 	g.offers_paused_until, g.paused_note, g.staff_only_note, g.members, g.last_seq, g.last_at, g.last_kind, g.last_text, g.last_sealed, g.store_read_seq, g.created_at,
-	b.country_code, b.timezone`
+	b.country_code, b.timezone, coalesce(g.meetup_id, 0), g.meetup_state`
 
 const groupFrom = ` FROM chat_groups g JOIN branches b ON b.id = g.branch_id `
 
@@ -251,7 +251,7 @@ func scanGroup(row pgx.Row) (*chatGroup, error) {
 	err := row.Scan(&g.ID, &g.BranchID, &g.BrandID, &g.Name, &g.Intro, &g.Notice, &nc, &g.NoticeAt, &g.Welcome, &wc,
 		&g.Speak, &g.SlowSecs, &g.MutedUntil, &g.IsDefault, &g.Status, &g.DissolvedAt, &g.DissolvedNote, &g.PlatformStaffOnly,
 		&g.OffersPausedUntil, &g.PausedNote, &g.StaffOnlyNote, &g.Members, &g.LastSeq, &g.LastAt, &g.LastKind, &g.LastText, &g.lastSealed, &g.StoreReadSeq, &g.CreatedAt,
-		&g.Country, &g.Timezone)
+		&g.Country, &g.Timezone, &g.MeetupID, &g.MeetupState)
 	if isNoRows(err) {
 		return nil, ErrNotFound
 	}
@@ -409,12 +409,14 @@ func (a *App) groupFaces(ctx context.Context, q Querier, gs []*chatGroup) ([]Gro
 
 // brandGroups are a brand's open groups, the default first and then the oldest.
 func brandGroups(ctx context.Context, q Querier, brandID int64, lock bool) ([]*chatGroup, error) {
-	sql := `SELECT ` + groupCols + groupFrom + `WHERE g.brand_id=$1 AND g.status='active' AND b.deleted_at IS NULL ORDER BY g.is_default DESC, g.id`
+	// a store meetup's group is the meetup's, none of the brand's groups (MEETUP_GROUP_DESIGN HZ89)
+	sql := `SELECT ` + groupCols + groupFrom + `WHERE g.brand_id=$1 AND g.status='active' AND g.meetup_id IS NULL AND b.deleted_at IS NULL
+		ORDER BY g.is_default DESC, g.id`
 	if lock {
 		// in the order of their ids first, as lockGroups takes them: a join
 		// and a send to several groups at once do not wait on each other
 		// (review 5b80f72 B21-6)
-		if _, err := q.Exec(ctx, `SELECT 1 FROM chat_groups WHERE brand_id=$1 AND status='active' ORDER BY id FOR UPDATE`, brandID); err != nil {
+		if _, err := q.Exec(ctx, `SELECT 1 FROM chat_groups WHERE brand_id=$1 AND status='active' AND meetup_id IS NULL ORDER BY id FOR UPDATE`, brandID); err != nil {
 			return nil, err
 		}
 		sql += ` FOR UPDATE OF g`
@@ -649,9 +651,9 @@ func (a *App) JoinGroup(ctx context.Context, customerID int64, in GroupJoinIn) (
 		}
 		var joinsToday, groupsNow int
 		if err := tx.QueryRow(ctx, `SELECT
-				(SELECT count(*) FROM chat_group_log l JOIN chat_groups g ON g.id = l.group_id AND g.kind = 'fan'
+				(SELECT count(*) FROM chat_group_log l JOIN chat_groups g ON g.id = l.group_id AND g.kind = 'fan' AND g.meetup_id IS NULL
 					WHERE l.customer_id=$1 AND l.action='join' AND l.at > now() - interval '1 day'),
-				(SELECT count(*) FROM chat_group_members m JOIN chat_groups g ON g.id = m.group_id AND g.kind = 'fan'
+				(SELECT count(*) FROM chat_group_members m JOIN chat_groups g ON g.id = m.group_id AND g.kind = 'fan' AND g.meetup_id IS NULL
 					WHERE m.customer_id=$1 AND m.left_at IS NULL)`, customerID).
 			Scan(&joinsToday, &groupsNow); err != nil {
 			return err
@@ -770,18 +772,32 @@ func (a *App) extraGroup(ctx context.Context, tx pgx.Tx, first *chatGroup, n int
 // leaveGroup takes a customer out of a group: how is self, removed, banned,
 // moved or dissolved; by is the member of staff who did it.
 func leaveGroup(ctx context.Context, tx pgx.Tx, groupID, customerID int64, how string, by int64) error {
-	tag, err := tx.Exec(ctx, `UPDATE chat_group_members SET left_at=now(), left_how=$3, notify=false
-		WHERE group_id=$1 AND customer_id=$2 AND left_at IS NULL`, groupID, customerID, how)
+	// one in a store meetup's group before signing up: signing up brings
+	// them back (MEETUP_GROUP_DESIGN HZ84, HZ89)
+	var pre bool
+	err := tx.QueryRow(ctx, `UPDATE chat_group_members x SET left_at=now(), left_how=$3, notify=false, meetup_until=NULL, meetup_warned=false
+		FROM chat_group_members was WHERE was.group_id = x.group_id AND was.customer_id = x.customer_id
+			AND x.group_id=$1 AND x.customer_id=$2 AND x.left_at IS NULL
+		RETURNING was.meetup_until IS NOT NULL`, groupID, customerID, how).Scan(&pre)
+	if isNoRows(err) {
+		return nil
+	}
 	if err != nil {
 		return err
 	}
-	if tag.RowsAffected() == 0 {
-		return nil
-	}
-	if _, err := tx.Exec(ctx, `UPDATE chat_groups SET members = greatest(members - 1, 0) WHERE id=$1`, groupID); err != nil {
+	var meetupID int64
+	if err := tx.QueryRow(ctx, `UPDATE chat_groups SET members = greatest(members - 1, 0) WHERE id=$1
+		RETURNING CASE WHEN meetup_state = 'live' THEN coalesce(meetup_id, 0) ELSE 0 END`, groupID).Scan(&meetupID); err != nil {
 		return err
 	}
-	action := map[string]string{"self": "leave", "moved": "move", "removed": "remove", "banned": "ban"}[how]
+	// out of a store meetup's group, by themselves or the store: the
+	// meetup's next change does not put them back (HZ40)
+	if meetupID != 0 && !pre {
+		if _, err := tx.Exec(ctx, `UPDATE meetup_people SET no_group=true WHERE meetup_id=$1 AND customer_id=$2`, meetupID, customerID); err != nil {
+			return err
+		}
+	}
+	action := map[string]string{"self": "leave", "moved": "move", "removed": "remove", "banned": "ban", "meetup": "leave", "meetup_pre": "leave"}[how]
 	if action == "" {
 		return nil // a dissolved group's members are logged once, as the group
 	}
@@ -876,7 +892,7 @@ func (a *App) MyGroups(ctx context.Context, customerID int64) ([]MyGroup, error)
 		if err := rows.Scan(&g.ID, &g.BranchID, &g.BrandID, &g.Name, &g.Intro, &g.Notice, &nc, &g.NoticeAt, &g.Welcome, &wc,
 			&g.Speak, &g.SlowSecs, &g.MutedUntil, &g.IsDefault, &g.Status, &g.DissolvedAt, &g.DissolvedNote, &g.PlatformStaffOnly,
 			&g.OffersPausedUntil, &g.PausedNote, &g.StaffOnlyNote, &g.Members, &g.LastSeq, &g.LastAt, &g.LastKind, &g.LastText, &g.lastSealed, &g.StoreReadSeq, &g.CreatedAt,
-			&g.Country, &g.Timezone, &readSeq, &alertSeq, &mg.Notify, &mg.NewNotice, &mg.Unread, &alert, &rush); err != nil {
+			&g.Country, &g.Timezone, &g.MeetupID, &g.MeetupState, &readSeq, &alertSeq, &mg.Notify, &mg.NewNotice, &mg.Unread, &alert, &rush); err != nil {
 			rows.Close()
 			return nil, err
 		}
