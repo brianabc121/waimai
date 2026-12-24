@@ -791,11 +791,14 @@ func (a *App) GroupRunOf(ctx context.Context, branchID, id int64) (*GroupRun, er
 type GroupRunOrder struct {
 	OrderID  int64  `json:"order_id"`
 	PublicNo string `json:"public_no"`
-	RunNo    int    `json:"run_no"`
-	Name     string `json:"name"`
-	Status   string `json:"status"`
-	Total    int64  `json:"total"`
-	Unit     string `json:"unit"`
+	// OrderNo: the platform-wide number, whose last 3 digits the bag's label
+	// prints big for the rider to type (docs/HANDOFF_CHECK_DESIGN.md §4.1)
+	OrderNo string `json:"order_no"`
+	RunNo   int    `json:"run_no"`
+	Name    string `json:"name"`
+	Status  string `json:"status"`
+	Total   int64  `json:"total"`
+	Unit    string `json:"unit"`
 	// what is left to pay (at the door, or of a run paid first by transfer)
 	// and whether nothing is; of a run paid first, the latest transfer the
 	// customer said they made (SJ45)
@@ -807,11 +810,13 @@ type GroupRunOrder struct {
 }
 
 // RunGood is one line of a run's order: the goods, what was chosen of them
-// ("大份 · 加卤蛋"), how many.
+// ("大份 · 加卤蛋"), how many, and the flavour tags and the note written for
+// it ("少糖 · 不要葱"), which the kitchen's sum lists after (SJ25).
 type RunGood struct {
 	Name string `json:"name"`
 	Opts string `json:"opts,omitempty"`
 	Qty  int    `json:"qty"`
+	Note string `json:"note,omitempty"`
 }
 
 // GroupRunOrders lists a run's orders by their number (SJ21): the store's
@@ -821,7 +826,7 @@ func (a *App) GroupRunOrders(ctx context.Context, branchID, id int64, u *User) (
 		return nil, err
 	}
 	// where to find each one: what they wrote for the place (SJ19), or their own address's unit and note
-	rows, err := a.DB.Query(ctx, `SELECT o.id, o.public_no, o.run_no, o.customer_name, o.acceptance_status, o.total,
+	rows, err := a.DB.Query(ctx, `SELECT o.id, o.public_no, o.order_no, o.run_no, o.customer_name, o.acceptance_status, o.total,
 			CASE WHEN r.mode = 'drop' THEN o.address_note ELSE concat_ws(' · ', NULLIF(o.address_unit, ''), NULLIF(o.address_note, '')) END,
 			`+runDueSQL+`, `+runPaidSQL+`, r.pay = 'first'
 		FROM orders o JOIN group_runs r ON r.id = o.group_run_id WHERE o.group_run_id=$1 AND r.branch_id=$2 ORDER BY o.run_no`, id, branchID)
@@ -831,7 +836,7 @@ func (a *App) GroupRunOrders(ctx context.Context, branchID, id int64, u *User) (
 	first := false
 	out, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (GroupRunOrder, error) {
 		var x GroupRunOrder
-		err := row.Scan(&x.OrderID, &x.PublicNo, &x.RunNo, &x.Name, &x.Status, &x.Total, &x.Unit, &x.Due, &x.Paid, &first)
+		err := row.Scan(&x.OrderID, &x.PublicNo, &x.OrderNo, &x.RunNo, &x.Name, &x.Status, &x.Total, &x.Unit, &x.Due, &x.Paid, &first)
 		return x, err
 	})
 	if err != nil {
@@ -853,7 +858,8 @@ func (a *App) GroupRunOrders(ctx context.Context, branchID, id int64, u *User) (
 	}
 	// the lines not taken back: of a cancelled order, what it had
 	rows, err = a.DB.Query(ctx, `SELECT oi.order_id, oi.name, oi.qty,
-			COALESCE((SELECT string_agg(x->>'name', ' · ') FROM jsonb_array_elements(oi.options) x), '')
+			COALESCE((SELECT string_agg(x->>'name', ' · ') FROM jsonb_array_elements(oi.options) x), ''),
+			concat_ws(' · ', (SELECT string_agg(x->>'name', ' · ') FROM jsonb_array_elements(oi.note_tags) x), NULLIF(oi.note, ''))
 		FROM order_items oi JOIN orders o ON o.id = oi.order_id
 		WHERE o.group_run_id=$1 AND o.branch_id=$2 AND oi.void_id IS NULL AND oi.void_reason = '' AND (oi.prep_status <> 'cancelled' OR o.acceptance_status NOT IN ('pending','accepted'))
 		ORDER BY oi.order_id, oi.id`, id, branchID)
@@ -864,7 +870,7 @@ func (a *App) GroupRunOrders(ctx context.Context, branchID, id int64, u *User) (
 	for rows.Next() {
 		var oid int64
 		var g RunGood
-		if err := rows.Scan(&oid, &g.Name, &g.Qty, &g.Opts); err != nil {
+		if err := rows.Scan(&oid, &g.Name, &g.Qty, &g.Opts, &g.Note); err != nil {
 			return nil, err
 		}
 		if i, ok := at[oid]; ok {
