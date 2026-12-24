@@ -6,6 +6,7 @@
 import { ApiError, get, newKey, patch, post, put } from './api'
 import { extend, intlTag, t } from './i18n'
 import { clockOf, dayOf, daysBetween, localDay, minutesBetween, progressOf } from './meetupWhen'
+import { ownError } from './ownGroups'
 import { plazaError } from './plaza'
 import type { FeedPost, PostFace, PostMedia } from './posts'
 
@@ -34,7 +35,13 @@ export interface MeetupPage extends MeetupCard {
   checkin: boolean; checkin_open: boolean; noshow_open?: boolean; pass?: string; arrived_at?: string
   noshow?: { at: string; state: '' | 'said' | 'kept' | 'lifted'; note?: string; say_until: string }
   shots: MeetupShot[]; may_shoot: boolean; shot_to_feed?: boolean
+  // again and its group (HZ38–HZ42): group_id when the one looking is in its group; series for its host;
+  // again_off: held again by its host, and one not its host said no more of theirs
+  group_on: boolean; group_id?: number; series_no?: number; weeks?: number; series?: MeetupSeries; again_off?: boolean
 }
+// a meetup held every week (HZ39), as its host sees it: the next week, not made yet, and whether it is skipped
+export interface MeetupSeries { no: number; weeks: number; next?: string; next_no?: number; skipped?: boolean; stopped?: boolean }
+
 export interface MeetupShot {
   post_id: number; face: PostFace; body: string; media: PostMedia[]; at: string; status: string
   in_feed?: boolean; folded?: boolean; mine?: boolean
@@ -52,6 +59,8 @@ export interface MeetupIn {
   min_people: number | null; max_people: number; plus_max: number; close_minutes: number; approve: boolean; questions: string[]
   fee_kind: 'free' | 'aa' | 'pay'; fee_text: string; audience: 'public' | 'groups' | 'link'; groups: number[]; list_shown: boolean
   to_feed: boolean; words: string; lang: string; notes_ok: boolean; anyway: boolean; checkin: boolean
+  // its group (HZ40); held again from one over (HZ38); every week for so many weeks (HZ39), on starting only
+  group?: boolean; again_of?: number; weeks?: number
 }
 export interface SavedMeetup { id: number; code: string; status: string; post_id: number }
 export interface MeetupPerson extends PostFace {
@@ -71,6 +80,7 @@ export const MEETUP_DAYS = ['', 'today', 'tomorrow', 'weekend'] as const
 export const MY_MEETUP_TABS = ['going', 'interested', 'hosting', 'been'] as const
 export const MEETUP_PHOTOS_MAX = 10
 export const MEETUP_QUESTIONS_MAX = 3
+export const MEETUP_WEEKS = [0, 2, 3, 4, 6, 8, 12] as const
 
 function query(a: Record<string, unknown>): string {
   const p = new URLSearchParams()
@@ -94,7 +104,7 @@ export const cancelMeetup = (id: number, note: string) => post(`${C}/${id}/cance
 export const goAnyway = (id: number) => post(`${C}/${id}/go`, {}, { 'Idempotency-Key': newKey() })
 export const extendMeetup = (id: number, closesAt: string) => post(`${C}/${id}/extend`, { closes_at: closesAt }, { 'Idempotency-Key': newKey() })
 export const newMeetupLink = (id: number) => post<{ code: string }>(`${C}/${id}/link`, {}, { 'Idempotency-Key': newKey() })
-export const joinMeetup = (id: number, j: { code: string; plus: number; answers: string[]; hidden: boolean }) =>
+export const joinMeetup = (id: number, j: { code: string; plus: number; answers: string[]; hidden: boolean; no_group?: boolean }) =>
   post<{ status: MeetupMine }>(`${C}/${id}/join`, j, { 'Idempotency-Key': newKey() })
 export const meetupInterest = (id: number, on: boolean, code: string) => put(`${C}/${id}/interest`, { on, code })
 export const leaveMeetup = (id: number) => post(`${C}/${id}/leave`, {}, { 'Idempotency-Key': newKey() })
@@ -111,6 +121,12 @@ export const sayNoShow = (id: number, note: string) => post(`${C}/${id}/noshow-n
 export const shootMeetup = (id: number, s: { body: string; photos: MeetupPhoto[]; to_feed: boolean; lang: string }, key = newKey()) =>
   post<{ id: number; status: string }>(`${C}/${id}/shots`, s, { 'Idempotency-Key': key })
 export const foldShot = (id: number, postID: number, folded: boolean) => put(`${C}/${id}/shots/${postID}/fold`, { folded })
+// again and its group (HZ38–HZ42)
+export const setMeetupGroup = (id: number, on: boolean) => post(`${C}/${id}/group`, { on }, { 'Idempotency-Key': newKey() })
+export const keepMeetupGroup = (id: number) => post(`${C}/${id}/group/keep`, {}, { 'Idempotency-Key': newKey() })
+export const stayInMeetupGroup = (groupID: number, stay: boolean) => post(`/customer/own-groups/${groupID}/meetup-stay`, { stay }, { 'Idempotency-Key': newKey() })
+export const setAgainOff = (id: number, off: boolean) => put(`${C}/${id}/again-off`, { off })
+export const meetupSeriesDo = (id: number, what: 'skip' | 'unskip' | 'stop') => post(`${C}/${id}/series`, { do: what }, { 'Idempotency-Key': newKey() })
 
 // ---- in words ----
 export const catName = (c: string) => t('hz.cat.' + c)
@@ -126,6 +142,8 @@ export function catLook(c: string): { bg: string; icon: string } {
   return { bg: `linear-gradient(135deg, ${bg}, ${bg}cc)`, icon }
 }
 export const meetupPath = (m: { code: string }) => `/events/${m.code}`
+// "每周一次 · 第 2/4 场"
+export const seriesText = (m: { series_no?: number; weeks?: number }) => m.series_no && m.weeks ? t('hz.series', { no: m.series_no, weeks: m.weeks }) : ''
 // "12月26日 周六 15:00"
 export const whenText = (m: { starts_at: string; tz: string }) => `${dayOf(m.starts_at, m.tz, intlTag())} ${clockOf(m.starts_at, m.tz, intlTag())}`
 // "12月26日 周六 15:00–17:00", the end's day too when it ends another day
@@ -218,6 +236,13 @@ export function meetupError(e: unknown): string {
     case 'MEETUP_PASS': return t('hz.e.pass')
     case 'MEETUP_NOSHOW_SAID': return t('hz.e.noshow_said')
     case 'MEETUP_NO_SHOT': return t('hz.e.no_shot')
+    case 'MEETUP_AGAIN': return t('hz.e.again')
+    case 'MEETUP_SERIES_DONE': return t('hz.e.series_done')
+    case 'MEETUP_GROUP_STORE': return t('hz.e.group_store')
+    case 'MEETUP_GROUP_LINK': case 'MEETUP_GROUP_OWNER': return t('hz.e.group_fixed')
+    case 'MEETUP_GROUP_KEEP': return t('hz.e.group_keep')
+    case 'MEETUP_GROUP_NONE': return t('hz.e.group_none')
+    case 'OWN_GROUP_LIMIT': case 'GROUPS_CLOSED': case 'GROUP_BLOCKED': return ownError(e)
     case 'DAILY_LIMIT': if (d.what === 'meetups') return t('hz.e.daily', { n: d.limit ?? 0 }); break
   }
   return plazaError(e)
@@ -445,4 +470,42 @@ extend({
   'hz.sh.badge': ['活动照片 · {title}', 'Event photos · {title}'],
   'hz.f.checkin': ['当天签到', 'Check-in on the day'],
   'hz.f.checkin_sub': ['到了的人扫你的签到码；结束后能标“没来”', 'People scan your code when they arrive; after it you may mark no-shows'],
+  // again and its group (HZ38–HZ42)
+  'hz.f.weeks': ['每周重复', 'Every week'],
+  'hz.f.weeks_none': ['不重复', 'Just once'],
+  'hz.f.weeks_n': ['每周一次，共 {n} 周', 'Weekly, for {n} weeks'],
+  'hz.f.weeks_note': ['每一场都是单独的活动、单独报名。每场开始前 7 天自动开下一场的报名，你可以跳过某一周或停掉', 'Each week is its own event with its own sign-ups. The next one opens 7 days before it starts; you may skip a week or stop'],
+  'hz.f.group': ['开活动群', 'Event group'],
+  'hz.f.group_sub': ['报名去的人自动进群，活动结束 7 天后群自动解散', 'Those going are in it; it closes by itself 7 days after the event'],
+  'hz.f.title_again': ['再办一次', 'Hold it again'],
+  'hz.f.again_note': ['照上次的填好了，选个新时间就行。发出后，上次去的人会收到通知', 'Filled in from last time: pick a new time. Those who went last time will hear of it'],
+  'hz.series': ['每周一次 · 第 {no}/{weeks} 场', 'Weekly · {no} of {weeks}'],
+  'hz.group_go': ['进活动群', 'Open the event group'],
+  'hz.group_note': ['报名去的人会自动进活动群', 'Those going are in its group'],
+  'hz.again_tell': ['{name} 再办活动时通知我', 'Tell me when {name} holds one again'],
+  'hz.j.group': ['进活动群', 'Join the event group'],
+  'hz.j.group_note': ['报名去了就进群，退出活动就退出群', 'In once you are going; leaving the event leaves the group'],
+  'hz.m.again': ['再办一次', 'Hold it again'],
+  'hz.m.group': ['活动群', 'Event group'],
+  'hz.m.group_note': ['报名去的人自动进群。活动结束 7 天后群自动解散，在那之前你可以留下这个群', 'Those going are in it. It closes 7 days after the event; before then you may keep it'],
+  'hz.m.group_on': ['开活动群', 'Open a group'],
+  'hz.m.group_off': ['关掉活动群', 'Close the group'],
+  'hz.m.group_off_ok': ['关掉活动群？群会马上解散，群里的人不能再发言', 'Close the group? It closes at once and nobody can speak in it'],
+  'hz.m.group_open': ['进群', 'Open it'],
+  'hz.m.group_keep_ok': ['留下这个群？群友会被问要不要留下，没点“留下”的到时候退出。留下以后它是普通的群，算在你建的群数里', 'Keep the group? Members are asked whether they stay, and who does not leaves in time. It then is an ordinary group, one of yours'],
+  'hz.m.series': ['每周重复 · 第 {no}/{weeks} 场', 'Every week · {no} of {weeks}'],
+  'hz.m.series_next': ['第 {no} 场 {when}，开始前 7 天自动开报名', 'Week {no}, {when}: sign-ups open 7 days before'],
+  'hz.m.series_skipped': ['第 {no} 场（{when}）会跳过', 'Week {no} ({when}) is skipped'],
+  'hz.m.skip': ['跳过这一场', 'Skip it'],
+  'hz.m.unskip': ['不跳过了', 'Hold it after all'],
+  'hz.m.stop': ['停掉每周重复', 'Stop the weekly events'],
+  'hz.m.stop_ok': ['停掉每周重复？以后不再自动开新的一场，已经开了报名的照常', 'Stop? No more weeks will open; those already open go on'],
+  'hz.m.stopped': ['每周重复已停', 'The weekly events are stopped'],
+  'hz.m.series_done': ['每周重复的场次都开完了', 'All the weeks are out'],
+  'hz.e.again': ['只能再办一次自己发起的、已经结束或取消的活动', 'Only one of yours that is over or called off can be held again'],
+  'hz.e.series_done': ['每周重复的场次都开完了', 'All the weeks are out'],
+  'hz.e.group_store': ['店铺的活动没有活动群，请用店铺的粉丝群', "A store's event has no group of its own: use the store's fan group"],
+  'hz.e.group_fixed': ['活动群只有报名去的人能进，不能发邀请链接或转让', 'Only those going are in an event group: no invite links and no handing it over'],
+  'hz.e.group_keep': ['活动结束后、群解散前才能留下这个群', 'The group is kept after the event and before it closes'],
+  'hz.e.group_none': ['这个活动没有活动群', 'This event has no group'],
 })

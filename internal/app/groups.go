@@ -225,9 +225,18 @@ type chatGroup struct {
 	// JoinsPausedAt: nobody comes in for now (ZQ24); how: reports, platform
 	JoinsPausedAt  *time.Time
 	JoinsPausedHow string
+	// MeetupID: the meetup it was made for; MeetupState live while it is that
+	// meetup's, keep once its host asked to keep it, kept when it is a plain
+	// own group since (meetup_group.go)
+	MeetupID    int64
+	MeetupState string
 }
 
 func (g *chatGroup) own() bool { return g.Kind == "own" }
+
+// meetupLive: the group is a meetup's group still, whose members come and
+// go with its sign-ups (HZ40)
+func (g *chatGroup) meetupLive() bool { return g.MeetupState == "live" || g.MeetupState == "keep" }
 
 const groupCols = `g.id, g.branch_id, g.brand_id, g.name, g.intro, g.notice, g.notice_cards, g.notice_at, g.welcome, g.welcome_cards,
 	g.speak, g.slow_secs, g.muted_until, g.is_default, g.status, g.dissolved_at, g.dissolved_note, g.platform_staff_only,

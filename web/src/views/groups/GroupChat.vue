@@ -44,6 +44,7 @@ import PersonCard from '../profile/PersonCard.vue'
 import StoreCard from '../profile/StoreCard.vue'
 import '../profile/pfStrings'
 import GroupShare from './GroupShare.vue'
+import MeetupGroupBar from './MeetupGroupBar.vue'
 import { groupHomePath, refusePick } from '../../groupHome'
 import '../chat/chatpage.css'
 import '../chat/chatpane.css'
@@ -890,6 +891,8 @@ async function answerOffer(accept: boolean) {
   offerBusy.value = true
   try { await answerOwnOffer(gid.value, accept); state = ''; await load() } catch (e) { notice.value = ownError(e) } finally { offerBusy.value = false }
 }
+// a meetup's group: kept, or the member stays (MeetupGroupBar)
+function meetupChanged() { state = ''; void load() }
 async function takeBackOffer() {
   if (offerBusy.value) return
   offerBusy.value = true
@@ -951,6 +954,8 @@ async function refuse(m: GroupMsg) {
         <button type="button" class="btn small" :disabled="offerBusy" data-testid="gc-offer-back" @click="takeBackOffer">{{ t('ug.offer_back') }}</button>
       </template>
     </div>
+    <MeetupGroupBar v-if="ownInfo?.meetup" :gid="gid" :info="ownInfo.meetup" :owner="ownInfo.role === 'owner'"
+      @changed="meetupChanged" @left="router.replace('/messages')" @say="notice = $event" />
     <div v-if="error || (!ready && live.error.value)" class="banner bad" style="margin:12px" data-testid="gc-error">{{ error || live.error.value }}</div>
     <div v-if="notice" class="banner" style="margin:8px 12px 0" data-testid="gc-notice-line" @click="notice = ''">{{ notice }}</div>
 

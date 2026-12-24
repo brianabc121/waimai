@@ -23,6 +23,8 @@ type MeetupJoinIn struct {
 	Plus    int      `json:"plus"`
 	Answers []string `json:"answers"`
 	Hidden  bool     `json:"hidden"`
+	// NoGroup: unticked “进活动群” (HZ40)
+	NoGroup bool `json:"no_group"`
 }
 
 // MeetupJoined is where the sign-up stands: going, pending (the host
@@ -177,11 +179,11 @@ func (a *App) JoinMeetup(ctx context.Context, customerID, id int64, in MeetupJoi
 		if err != nil {
 			return err
 		}
-		if _, err := tx.Exec(ctx, `INSERT INTO meetup_people (meetup_id, customer_id, status, plus, answers, hidden, asked_at, updated_at, moved_ok, pass)
-			VALUES ($1,$2,$3,$4,$5,$6,now(),now(),$7,nullif($8,''))
+		if _, err := tx.Exec(ctx, `INSERT INTO meetup_people (meetup_id, customer_id, status, plus, answers, hidden, asked_at, updated_at, moved_ok, pass, no_group)
+			VALUES ($1,$2,$3,$4,$5,$6,now(),now(),$7,nullif($8,''),$9)
 			ON CONFLICT (meetup_id, customer_id) DO UPDATE SET status=$3, plus=$4, answers=$5, hidden=$6, asked_at=now(),
-				late_leave=false, moved_ok=$7, pass=coalesce(meetup_people.pass, EXCLUDED.pass), updated_at=now()`,
-			m.ID, customerID, status, in.Plus, sealed, in.Hidden, movedOK, pass); err != nil {
+				late_leave=false, moved_ok=$7, pass=coalesce(meetup_people.pass, EXCLUDED.pass), no_group=$9, updated_at=now()`,
+			m.ID, customerID, status, in.Plus, sealed, in.Hidden, movedOK, pass, in.NoGroup); err != nil {
 			return err
 		}
 		if err := recountMeetup(ctx, tx, m.ID); err != nil {
@@ -191,6 +193,9 @@ func (a *App) JoinMeetup(ctx context.Context, customerID, id int64, in MeetupJoi
 		switch status {
 		case "going":
 			if err := tellMeetup(ctx, tx, m.ID, nil, "meetup.joined", "报名成功：%s", "You are going: %s", customerID); err != nil {
+				return err
+			}
+			if err := a.meetupGroupSync(ctx, tx, m.ID, customerID); err != nil {
 				return err
 			}
 			return fewLeft(ctx, tx, m.ID)
@@ -277,7 +282,10 @@ func (a *App) LeaveMeetup(ctx context.Context, customerID, id int64) error {
 		if err := recountMeetup(ctx, tx, id); err != nil {
 			return err
 		}
-		return fillPlaces(ctx, tx, id)
+		if err := a.meetupGroupSync(ctx, tx, id, customerID); err != nil {
+			return err
+		}
+		return a.fillPlaces(ctx, tx, id)
 	})
 }
 
@@ -304,14 +312,17 @@ func (a *App) AnswerMove(ctx context.Context, customerID, id int64, stay bool) e
 		if err := recountMeetup(ctx, tx, id); err != nil {
 			return err
 		}
-		return fillPlaces(ctx, tx, id)
+		if err := a.meetupGroupSync(ctx, tx, id, customerID); err != nil {
+			return err
+		}
+		return a.fillPlaces(ctx, tx, id)
 	})
 }
 
 // fillPlaces moves the waiting up into the room there is (HZ19), first
 // come first: a group the room cannot take whole is passed over for the
 // next. Asked for the host's yes, they wait for it then.
-func fillPlaces(ctx context.Context, tx pgx.Tx, id int64) error {
+func (a *App) fillPlaces(ctx context.Context, tx pgx.Tx, id int64) error {
 	m, err := loadMeetup(ctx, tx, id, false)
 	if err != nil {
 		return err
@@ -347,6 +358,7 @@ func fillPlaces(ctx context.Context, tx pgx.Tx, id int64) error {
 		to = "pending"
 	}
 	moved := false
+	var in []int64
 	for _, o := range list {
 		if 1+o.plus > room {
 			continue
@@ -359,6 +371,7 @@ func fillPlaces(ctx context.Context, tx pgx.Tx, id int64) error {
 			if err := tellMeetup(ctx, tx, id, nil, "meetup.in", "候补补上了：%s", "A place came free for you: %s", o.id); err != nil {
 				return err
 			}
+			in = append(in, o.id)
 		}
 		moved = true
 		if room <= 0 {
@@ -374,7 +387,7 @@ func fillPlaces(ctx context.Context, tx pgx.Tx, id int64) error {
 	if to == "pending" {
 		return tellMeetup(ctx, tx, id, nil, "meetup.ask", "有人申请报名：%s", "Someone asks to join: %s", m.CustomerID)
 	}
-	return nil
+	return a.meetupGroupSync(ctx, tx, id, in...)
 }
 
 // ---- the host's list ----
@@ -494,6 +507,9 @@ func (a *App) MeetupDecide(ctx context.Context, customerID, id int64, handle, wh
 			if err := tellMeetup(ctx, tx, id, nil, "meetup.approved", "发起人同意了你的报名：%s", "You are in: %s", who); err != nil {
 				return err
 			}
+			if err := a.meetupGroupSync(ctx, tx, id, who); err != nil {
+				return err
+			}
 			return fewLeft(ctx, tx, id)
 		case "decline":
 			if status != "pending" && status != "wait" {
@@ -519,7 +535,10 @@ func (a *App) MeetupDecide(ctx context.Context, customerID, id int64, handle, wh
 			if err := tellMeetup(ctx, tx, id, nil, "meetup.removed_you", "发起人把你移出了活动：%s", "The host took you off: %s", who); err != nil {
 				return err
 			}
-			return fillPlaces(ctx, tx, id)
+			if err := a.meetupGroupSync(ctx, tx, id, who); err != nil {
+				return err
+			}
+			return a.fillPlaces(ctx, tx, id)
 		}
 		return ErrValidation("approve, decline or remove")
 	})

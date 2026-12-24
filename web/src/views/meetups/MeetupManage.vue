@@ -4,13 +4,14 @@
 // answers, only here; let in, decline, remove. Before the deadline "就这些人，
 // 去！" makes it on with those going, the deadline can be put off once; a
 // meetup for those with its link gets a new link; calling it off wants a
-// reason, told to everyone.
+// reason, told to everyone. Its group may be opened or closed (HZ40); one
+// held every week skips a week or stops (HZ39); one over is held again (HZ38).
 import { computed, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { t } from '../../i18n'
 import {
-  cancelMeetup, countText, extendMeetup, goAnyway, meetupDecide, meetupError, meetupPage, meetupPeople, newMeetupLink, ownMeetup, progressText,
-  spanText, type MeetupPage, type MeetupPerson,
+  cancelMeetup, countText, extendMeetup, goAnyway, meetupDecide, meetupError, meetupPage, meetupPeople, meetupSeriesDo, newMeetupLink, ownMeetup,
+  progressText, setMeetupGroup, spanText, whenText, type MeetupPage, type MeetupPerson,
 } from '../../meetups'
 import { avatarOf } from '../../posts'
 import PlazaPage from '../plaza/PlazaPage.vue'
@@ -46,6 +47,8 @@ const beforeClose = computed(() => !!m.value && Date.parse(m.value.closes_at) > 
 const canGo = computed(() => live.value && beforeClose.value && !m.value!.on && m.value!.going >= 3)
 const canExtend = computed(() => live.value && !m.value!.on && !m.value!.extended && Date.parse(m.value!.starts_at) - Date.now() > 30 * 60e3)
 const late = computed(() => !!m.value && Date.parse(m.value.starts_at) - Date.now() < 24 * 3600e3)
+const over = computed(() => !!m.value && ['done', 'cancelled'].includes(m.value.phase))
+const mayGroup = computed(() => !!m.value && m.value.host_kind === 'customer' && (live.value || m.value.phase === 'started'))
 const pad = (n: number) => String(n).padStart(2, '0')
 const localInput = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`
 const extendMax = computed(() => m.value ? localInput(new Date(Date.parse(m.value.starts_at) - 30 * 60e3)) : '')
@@ -68,6 +71,14 @@ const extend = () => { if (m.value && until.value) void act(async () => { await 
 const relink = () => {
   if (!m.value || !confirm(t('hz.m.link_ok'))) return
   void act(async () => { const r = await newMeetupLink(m.value!.id); say(t('hz.m.link_done')); void router.replace(`/events/${r.code}/manage`) })
+}
+const group = (on: boolean) => {
+  if (!m.value || (!on && !confirm(t('hz.m.group_off_ok')))) return
+  void act(() => setMeetupGroup(m.value!.id, on))
+}
+const series = (what: 'skip' | 'unskip' | 'stop') => {
+  if (!m.value || (what === 'stop' && !confirm(t('hz.m.stop_ok')))) return
+  void act(() => meetupSeriesDo(m.value!.id, what))
 }
 async function cancel() {
   if (!m.value || !why.value.trim() || busy.value) return
@@ -100,6 +111,30 @@ const initial = (p: MeetupPerson) => [...p.name][0] ?? ''
         <div v-if="extending" class="ext"><label>{{ t('hz.m.extend_to') }} <input v-model="until" type="datetime-local" :min="extendMin" :max="extendMax" data-testid="meetup-extend-at" /></label>
           <button type="button" class="btn small primary" :disabled="busy || !until" data-testid="meetup-extend-go" @click="extend">{{ t('hz.m.done') }}</button>
           <small class="muted">{{ t('hz.m.extend_note') }}</small></div>
+      </section>
+      <section v-if="over && m.host_kind === 'customer'" class="card tools">
+        <router-link :to="`/events/new?again=${m.code}`" class="btn primary" data-testid="meetup-again">{{ t('hz.m.again') }}</router-link>
+      </section>
+      <section v-if="mayGroup || m.group_id" class="card side" data-testid="meetup-group-card" :data-on="m.group_on">
+        <div class="sh"><b>{{ t('hz.m.group') }}</b>
+          <router-link v-if="m.group_id" :to="`/groups/${m.group_id}`" class="linkish" data-testid="meetup-group-open">{{ t('hz.m.group_open') }} ›</router-link></div>
+        <small class="muted">{{ t('hz.m.group_note') }}</small>
+        <div v-if="mayGroup" class="row">
+          <button v-if="!m.group_on" type="button" class="btn small primary" :disabled="busy" data-testid="meetup-group-on" @click="group(true)">{{ t('hz.m.group_on') }}</button>
+          <button v-else type="button" class="btn small" :disabled="busy" data-testid="meetup-group-off" @click="group(false)">{{ t('hz.m.group_off') }}</button></div>
+      </section>
+      <section v-if="m.series" class="card side" data-testid="meetup-series-card">
+        <div class="sh"><b>{{ t('hz.m.series', { no: m.series.no, weeks: m.series.weeks }) }}</b></div>
+        <small v-if="m.series.stopped" class="muted">{{ t('hz.m.stopped') }}</small>
+        <template v-else-if="m.series.next">
+          <small data-testid="meetup-series-next" :data-skipped="!!m.series.skipped">{{ t(m.series.skipped ? 'hz.m.series_skipped' : 'hz.m.series_next',
+            { no: m.series.next_no ?? 0, when: whenText({ starts_at: m.series.next, tz: m.tz }) }) }}</small>
+          <div class="row">
+            <button v-if="m.series.skipped" type="button" class="btn small" :disabled="busy" data-testid="meetup-unskip" @click="series('unskip')">{{ t('hz.m.unskip') }}</button>
+            <button v-else type="button" class="btn small" :disabled="busy" data-testid="meetup-skip" @click="series('skip')">{{ t('hz.m.skip') }}</button>
+            <button type="button" class="btn small danger" :disabled="busy" data-testid="meetup-stop" @click="series('stop')">{{ t('hz.m.stop') }}</button></div>
+        </template>
+        <small v-else class="muted">{{ t('hz.m.series_done') }}</small>
       </section>
 
       <nav class="tabs" role="tablist">
@@ -181,4 +216,8 @@ const initial = (p: MeetupPerson) => [...p.name][0] ?? ''
 .noshows { color: #a14a2a !important; font-weight: 600; }
 .sum .btn { justify-self: start; margin-top: 4px; }
 .warn { background: #fff8e8; border: 1px solid #f0d49a; border-radius: 10px; padding: 8px 10px; color: #7a4c00; }
+.side { display: grid; gap: 6px; }
+.side .sh { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.side .row { display: flex; flex-wrap: wrap; gap: 8px; }
+.side .linkish { text-decoration: none; }
 </style>

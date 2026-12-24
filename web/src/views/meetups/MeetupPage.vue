@@ -16,7 +16,7 @@ import { t } from '../../i18n'
 import { mall } from '../../mall'
 import {
   answerMove, catLook, catName, closesText, countText, feeText, joinMeetup, leaveMeetup, meetupError, meetupHidden, meetupInterest, meetupPage,
-  phaseText, progressText, soonText, spanText, whenText, type MeetupPage,
+  phaseText, progressText, seriesText, setAgainOff, soonText, spanText, whenText, type MeetupPage,
 } from '../../meetups'
 import { avatarOf, type PostFace } from '../../posts'
 import { storePath } from '../../site'
@@ -35,7 +35,7 @@ const error = ref(''), gone = ref(''), busy = ref(false), note = ref('')
 const sharing = ref(false), joining = ref(false), gating = ref(false), calOpen = ref(false)
 // opened from the host's check-in code (HZ34): /events/<code>?ci=<token>
 const token = computed(() => typeof route.query.ci === 'string' ? route.query.ci : '')
-const j = reactive({ plus: 0, answers: [] as string[], hidden: false, promise: false, error: '' })
+const j = reactive({ plus: 0, answers: [] as string[], hidden: false, promise: false, group: true, error: '' })
 
 async function load() {
   error.value = ''
@@ -97,7 +97,7 @@ function openJoin() {
   const x = m.value
   if (!x) return
   if (!customer.verified) { void signIn(); return }
-  Object.assign(j, { plus: 0, answers: x.questions.map(() => ''), hidden: false, promise: false, error: '' })
+  Object.assign(j, { plus: 0, answers: x.questions.map(() => ''), hidden: false, promise: false, group: true, error: '' })
   joining.value = true
 }
 const ready = computed(() => j.promise && (m.value?.questions ?? []).every((_, i) => (j.answers[i] ?? '').trim()))
@@ -106,7 +106,7 @@ async function join() {
   if (!x || !ready.value || busy.value) return
   busy.value = true; j.error = ''
   try {
-    const r = await joinMeetup(x.id, { code: props.code.toUpperCase(), plus: j.plus, answers: j.answers.map(a => a.trim()), hidden: j.hidden })
+    const r = await joinMeetup(x.id, { code: props.code.toUpperCase(), plus: j.plus, answers: j.answers.map(a => a.trim()), hidden: j.hidden, no_group: x.group_on && !j.group })
     joining.value = false
     say(t('hz.j.done.' + r.status))
     await load()
@@ -136,6 +136,8 @@ function leave() {
 }
 const move = (stay: boolean) => { const x = m.value; if (x) void act(() => answerMove(x.id, stay)) }
 const hideMe = (on: boolean) => { const x = m.value; if (x) void act(() => meetupHidden(x.id, on)) }
+// held again: "tell me when they hold one again" (HZ38)
+const againTell = (on: boolean) => { const x = m.value; if (x) void act(() => setAgainOff(x.id, !on)) }
 </script>
 
 <template>
@@ -156,7 +158,8 @@ const hideMe = (on: boolean) => { const x = m.value; if (x) void act(() => meetu
         <div class="tags"><span class="tg">{{ catName(m.category) }}</span>
           <span v-if="phaseText(m)" class="tg st" data-testid="meetup-phase">{{ phaseText(m) }}</span>
           <span v-else-if="progressText(m)" class="tg pg" :class="{ on: m.on }" data-testid="meetup-progress">{{ progressText(m) }}</span>
-          <span v-if="m.host_kind === 'brand'" class="tg store">{{ t('hz.store_mark') }}</span></div>
+          <span v-if="m.host_kind === 'brand'" class="tg store">{{ t('hz.store_mark') }}</span>
+          <span v-if="seriesText(m)" class="tg" data-testid="meetup-series">{{ seriesText(m) }}</span></div>
         <h1 data-testid="meetup-title">{{ m.title }}</h1>
         <div class="row"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="4" y="5.5" width="16" height="14.5" rx="2" /><path d="M4 10h16M8.5 3.5v4M15.5 3.5v4" /></svg>
           <span><b data-testid="meetup-when">{{ spanText(m) }}</b><small>{{ over ? '' : soonText(m) + ' · ' + closesText(m) }}</small></span>
@@ -175,6 +178,7 @@ const hideMe = (on: boolean) => { const x = m.value; if (x) void act(() => meetu
         <div class="faces"><span v-for="f in m.faces" :key="f.handle ?? f.name" class="av" :style="f.color && !avatarOf(f) ? { background: f.color } : {}">
           <img v-if="avatarOf(f)" :src="avatarOf(f)" alt="" /><template v-else>{{ initial(f) }}</template></span>
           <small>{{ t('hz.going_n', { n: m.going }) }} · {{ t('hz.interested_n', { n: m.interested }) }}</small></div>
+        <small v-if="m.group_on && !m.group_id && !host && !inIt && !over" class="muted" data-testid="meetup-group-note">💬 {{ t('hz.group_note') }}</small>
       </section>
 
       <!-- on the day, before it ends, check-in comes first -->
@@ -211,6 +215,9 @@ const hideMe = (on: boolean) => { const x = m.value; if (x) void act(() => meetu
         <MeetupDay v-else :m="m" :token="token" @changed="changed" />
       </section>
 
+      <router-link v-if="m.group_id" :to="`/groups/${m.group_id}`" class="card grp" data-testid="meetup-group">
+        <span>💬 <b>{{ t('hz.group_go') }}</b></span><b class="rtl-flip" aria-hidden="true">›</b></router-link>
+
       <section v-if="m.host_kind === 'customer' || m.host" class="card hostc">
         <router-link :to="faceTo(m.host) || ''" class="who" data-testid="meetup-host">
           <span class="av big" :style="m.host.color && !avatarOf(m.host) ? { background: m.host.color } : {}"><img v-if="avatarOf(m.host)" :src="avatarOf(m.host)" alt="" /><template v-else>{{ initial(m.host) }}</template></span>
@@ -219,6 +226,8 @@ const hideMe = (on: boolean) => { const x = m.value; if (x) void act(() => meetu
             <small v-else-if="m.host_stats">{{ t('hz.stats', { held: m.host_stats.held, people: m.host_stats.people, late: m.host_stats.late_cancels }) }}</small>
             <small v-else>{{ t('hz.host_store') }}</small></span>
         </router-link>
+        <label v-if="m.again_off != null" class="ck small" data-testid="meetup-again-tell"><input type="checkbox" :checked="!m.again_off" :disabled="busy"
+          @change="againTell(($event.target as HTMLInputElement).checked)" />{{ t('hz.again_tell', { name: m.host.name }) }}</label>
       </section>
 
       <section v-if="m.intro || m.photos.length > 1" class="card">
@@ -286,6 +295,7 @@ const hideMe = (on: boolean) => { const x = m.value; if (x) void act(() => meetu
             <p class="fee small">{{ t('hz.j.fee', { fee: feeText(m) }) }}</p>
             <label class="ck"><input v-model="j.promise" type="checkbox" data-testid="meetup-promise" />{{ t('hz.j.promise') }}</label>
             <label v-if="m.list_shown" class="ck"><input v-model="j.hidden" type="checkbox" />{{ t('hz.hide_me') }}</label>
+            <label v-if="m.group_on" class="ck"><input v-model="j.group" type="checkbox" data-testid="meetup-join-group" /><span>{{ t('hz.j.group') }}<small class="muted"> · {{ t('hz.j.group_note') }}</small></span></label>
             <div v-if="j.error" class="banner bad small" data-testid="meetup-join-error">{{ j.error }}</div>
           </template>
         </div>
@@ -347,6 +357,9 @@ h1 { margin: 0; font-size: 21px; line-height: 1.35; overflow-wrap: anywhere; }
 .hostc .who { display: flex; gap: 10px; align-items: center; color: var(--ink); text-decoration: none; }
 .hostc .who > span:last-child { display: grid; }
 .hostc small { color: var(--muted); font-size: 12.5px; }
+.hostc .ck { margin-top: 10px; font-size: 13px; color: var(--muted); }
+.grp { display: flex; align-items: center; justify-content: space-between; gap: 8px; color: var(--ink); text-decoration: none; }
+.grp b { font-weight: 600; }
 h3 { margin: 0 0 8px; font-size: 15px; display: flex; align-items: baseline; gap: 6px; }
 h3 small { color: var(--muted); font-weight: 400; font-size: 12.5px; }
 h3 .all { margin-inline-start: auto; font-size: 13px; color: var(--muted); font-weight: 400; text-decoration: none; }

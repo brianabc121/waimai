@@ -241,14 +241,16 @@ func phoneCountry(phone string) string {
 const ownGroupCols = `g.id, g.name, g.intro, g.notice, g.notice_at, g.speak, g.slow_secs, g.muted_until, g.status, g.dissolved_at, g.dissolved_note,
 	g.platform_staff_only, g.members, g.last_seq, g.last_at, g.last_kind, g.last_text, g.last_sealed, g.created_at,
 	coalesce(g.owner_id, 0), g.country_code, g.avatar, g.join_approval, g.members_hidden, g.new_see_days, g.invite_by_members,
-	g.link_days, g.link_max, coalesce(g.transfer_to, 0), g.transfer_at, g.joins_paused_at, g.joins_paused_how`
+	g.link_days, g.link_max, coalesce(g.transfer_to, 0), g.transfer_at, g.joins_paused_at, g.joins_paused_how,
+	coalesce(g.meetup_id, 0), g.meetup_state`
 
 // ownGroupDest is where a row of ownGroupCols goes.
 func ownGroupDest(g *chatGroup) []any {
 	return []any{&g.ID, &g.Name, &g.Intro, &g.Notice, &g.NoticeAt, &g.Speak, &g.SlowSecs, &g.MutedUntil, &g.Status, &g.DissolvedAt, &g.DissolvedNote,
 		&g.PlatformStaffOnly, &g.Members, &g.LastSeq, &g.LastAt, &g.LastKind, &g.LastText, &g.lastSealed, &g.CreatedAt,
 		&g.OwnerID, &g.Country, &g.Avatar, &g.JoinApproval, &g.MembersHidden, &g.NewSeeDays, &g.InviteByMembers,
-		&g.LinkDays, &g.LinkMax, &g.TransferTo, &g.TransferAt, &g.JoinsPausedAt, &g.JoinsPausedHow}
+		&g.LinkDays, &g.LinkMax, &g.TransferTo, &g.TransferAt, &g.JoinsPausedAt, &g.JoinsPausedHow,
+		&g.MeetupID, &g.MeetupState}
 }
 
 func ownGroupTidy(g *chatGroup) {
@@ -449,7 +451,7 @@ func (a *App) ownQuota(ctx context.Context, q Querier, customerID int64, country
 		return nil, nil, "", err
 	}
 	var notes bool
-	if err := q.QueryRow(ctx, `SELECT (SELECT count(*) FROM chat_groups WHERE kind='own' AND owner_id=$1 AND status='active'),
+	if err := q.QueryRow(ctx, `SELECT (SELECT count(*) FROM chat_groups WHERE kind='own' AND owner_id=$1 AND status='active' AND meetup_state IN ('', 'kept')),
 			coalesce((SELECT group_owner_ok_at IS NOT NULL FROM community_profiles WHERE customer_id=$1), false)`, customerID).
 		Scan(&out.Owned, &notes); err != nil {
 		return nil, nil, "", err
@@ -584,9 +586,10 @@ func (a *App) CreateOwnGroup(ctx context.Context, customerID int64, in OwnGroupI
 	return id, err
 }
 
-// ownInCount counts the own groups a customer ($1) is in.
+// ownInCount counts the own groups a customer ($1) is in; a meetup's group
+// is none of them while it is one (HZ42).
 const ownInCount = `SELECT count(*) FROM chat_group_members m JOIN chat_groups g ON g.id = m.group_id AND g.kind = 'own'
-	WHERE m.customer_id=$1 AND m.left_at IS NULL`
+	AND g.meetup_state IN ('', 'kept') WHERE m.customer_id=$1 AND m.left_at IS NULL`
 
 // OwnGroupPatch changes a group's settings; what is left out stays. Its
 // owner and admins change the first lot, its owner alone the second (§8).
@@ -975,6 +978,8 @@ type OwnGroupInfo struct {
 	// LinkStopped: the brake stopped the member's own link (ZQ17)
 	NoJoin      string `json:"no_join,omitempty"`
 	LinkStopped bool   `json:"link_stopped,omitempty"`
+	// Meetup: the group is a meetup's, for now (HZ40–HZ42)
+	Meetup *OwnMeetupInfo `json:"meetup,omitempty"`
 }
 
 // OwnTransfer is the owner's offer of the group to a member.
@@ -1147,7 +1152,7 @@ func (a *App) ownInfo(ctx context.Context, rules OwnRules, g *chatGroup, m *grou
 	}
 	o := &OwnGroupInfo{Role: m.Role, CreatedAt: g.CreatedAt, MaxMembers: most, JoinApproval: g.JoinApproval, MembersHidden: g.MembersHidden,
 		NewSeeDays: g.NewSeeDays, InviteByMembers: g.InviteByMembers, LinkDays: g.LinkDays, LinkMax: g.LinkMax, SlowSecs: g.SlowSecs,
-		CanInvite: m.in() && g.active() && (m.admin() || g.InviteByMembers), CanHide: g.Members >= rules.HideFrom || g.MembersHidden,
+		CanInvite: m.in() && g.active() && !g.meetupLive() && (m.admin() || g.InviteByMembers), CanHide: g.Members >= rules.HideFrom || g.MembersHidden,
 		NotifyMode: m.NotifyMode, NotifyDefault: ownNotifyMode(rules, g, ""), Nick: m.Nick, MaxAdmins: rules.Admins,
 		Voice: a.OwnVoiceOn()}
 	if g.allMuted() {
@@ -1196,6 +1201,11 @@ func (a *App) ownInfo(ctx context.Context, rules OwnRules, g *chatGroup, m *grou
 			return nil, err
 		}
 		o.AtAllLeft = max(rules.AtAllDay-atAll, 0)
+	}
+	if g.meetupLive() {
+		if o.Meetup, err = a.ownMeetupInfo(ctx, g, customerID); err != nil {
+			return nil, err
+		}
 	}
 	if g.TransferTo != 0 && g.TransferAt != nil {
 		switch customerID {

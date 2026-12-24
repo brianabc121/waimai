@@ -313,6 +313,15 @@ type MeetupIn struct {
 	Lang   string `json:"lang"`
 	// NotesOK: they read what a host answers for (HZ54), asked once
 	NotesOK bool `json:"notes_ok"`
+	// Group: its group, for those going (HZ40); on create left out is off,
+	// on edit as it is
+	Group *bool `json:"group"`
+	// AgainOf: held again from one of the host's that is over (HZ38): who
+	// went to it is told; Weeks: every week, so many weeks with this one (HZ39)
+	AgainOf int64 `json:"again_of"`
+	Weeks   int   `json:"weeks"`
+	// series: the week of a series the clock makes (meetup_again.go)
+	series *meetupWeek
 	// Anyway: send it though the community's words say it may upset, or a
 	// question looks like it asks for a number (HZ10)
 	Anyway bool `json:"anyway"`
@@ -352,6 +361,12 @@ func (in *MeetupIn) clean() error {
 		return ErrValidation("sign-ups close half an hour to a week before it starts")
 	}
 	in.StartsAt = in.StartsAt.Truncate(time.Minute)
+	if in.Weeks == 1 {
+		in.Weeks = 0
+	}
+	if in.Weeks < 0 || in.Weeks > meetupWeeksMax {
+		return ErrValidation(fmt.Sprintf("every week for 2 to %d weeks", meetupWeeksMax))
+	}
 	switch in.PlaceKind {
 	case "public":
 		if in.PlaceName == "" {
@@ -764,7 +779,10 @@ func (a *App) CreateMeetup(ctx context.Context, customerID int64, in MeetupIn, i
 		case "blocked":
 			return errMeetupBlocked(*quota.BlockedUntil)
 		case "limit":
-			return errMeetupLimit(quota.Max, quota.Newbie)
+			// the weeks of a series its host chose to hold, made by the clock, are not held back (HZ39)
+			if in.series == nil {
+				return errMeetupLimit(quota.Max, quota.Newbie)
+			}
 		case "off":
 			return errCommunityOff
 		case "paused":
@@ -783,12 +801,12 @@ func (a *App) CreateMeetup(ctx context.Context, customerID int64, in MeetupIn, i
 		}
 		var today, same int
 		key := sameKey(in.Title+" "+in.Intro, postSameLeast)
-		if err := tx.QueryRow(ctx, `SELECT count(*) FILTER (WHERE customer_id=$1),
+		if err := tx.QueryRow(ctx, `SELECT count(*) FILTER (WHERE customer_id=$1 AND coalesce(series_no, 1) = 1),
 				count(*) FILTER (WHERE $2 <> '' AND customer_id=$1 AND lower(title || ' ' || intro) = lower($3))
 			FROM meetups WHERE created_at > now() - interval '1 day' AND customer_id=$1`, customerID, key, in.Title+" "+in.Intro).Scan(&today, &same); err != nil {
 			return err
 		}
-		if today >= mr.PerDay {
+		if today >= mr.PerDay && in.series == nil {
 			return errDailyLimit("meetups", mr.PerDay)
 		}
 		if held == "" && same >= mr.SameDay-1 {
@@ -799,6 +817,11 @@ func (a *App) CreateMeetup(ctx context.Context, customerID int64, in MeetupIn, i
 		}
 		if in.Audience == "groups" {
 			if err := meetupGroupsOK(ctx, tx, customerID, in.Groups); err != nil {
+				return err
+			}
+		}
+		if in.AgainOf != 0 {
+			if err := againOf(ctx, tx, customerID, in.AgainOf); err != nil {
 				return err
 			}
 		}
@@ -860,6 +883,9 @@ func (a *App) CreateMeetup(ctx context.Context, customerID int64, in MeetupIn, i
 			return err
 		}
 		if err := a.afterCustomerPost(ctx, tx, rules, out.PostID, customerID, status, held, chk); err != nil {
+			return err
+		}
+		if err := a.meetupMade(ctx, tx, customerID, out.ID, &in); err != nil {
 			return err
 		}
 		out.Status = "open"
@@ -926,6 +952,12 @@ type meetupRow struct {
 	// whether the platform kept it out of the plaza
 	PostStatus string
 	PostOut    bool
+	// GroupOn: it has its group (HZ40); AgainOf: held again from that one
+	// (HZ38); SeriesID, SeriesNo: the week of its series (HZ39)
+	GroupOn  bool
+	AgainOf  int64
+	SeriesID int64
+	SeriesNo int
 }
 
 const meetupCols = `m.id, m.code, m.host_kind, coalesce(m.customer_id, 0), coalesce(m.brand_id, 0), coalesce(m.branch_id, 0),
@@ -933,7 +965,8 @@ const meetupCols = `m.id, m.code, m.host_kind, coalesce(m.customer_id, 0), coale
 	m.lat, m.lng, m.area, coalesce(m.plaza_id, 0), m.country_code, coalesce(m.at_branch_id, 0), coalesce(m.at_brand_id, 0),
 	m.min_people, m.max_people, m.plus_max, m.closes_at, m.approve, m.questions, m.fee_kind, m.fee_text, m.audience, m.list_shown,
 	m.status, m.end_why, m.end_note, m.ended_at, m.late_cancel, coalesce(m.post_id, 0), m.going, m.interested, m.moves, m.extended,
-	m.told, m.created_at, m.checkin, coalesce(p.status, 'deleted'), coalesce(p.plaza = 'out', false)`
+	m.told, m.created_at, m.checkin, coalesce(p.status, 'deleted'), coalesce(p.plaza = 'out', false),
+	m.group_on, coalesce(m.again_of, 0), coalesce(m.series_id, 0), coalesce(m.series_no, 0)`
 
 const meetupFrom = ` FROM meetups m LEFT JOIN posts p ON p.id = m.post_id`
 
@@ -944,7 +977,8 @@ func scanMeetup(r pgx.CollectableRow) (*meetupRow, error) {
 		&m.StartsAt, &m.EndsAt, &m.TZ, &m.PlaceKind, &m.PlaceName, &m.PlaceLine, &m.Lat, &m.Lng, &m.Area, &m.PlazaID, &m.Country,
 		&m.AtBranchID, &m.AtBrandID, &m.MinPeople, &m.MaxPeople, &m.PlusMax, &m.ClosesAt, &m.Approve, &questions, &m.FeeKind, &m.FeeText,
 		&m.Audience, &m.ListShown, &m.Status, &m.EndWhy, &m.EndNote, &m.EndedAt, &m.LateCancel, &m.PostID, &m.Going, &m.Interested,
-		&m.Moves, &m.Extended, &m.Told, &m.CreatedAt, &m.Checkin, &m.PostStatus, &m.PostOut); err != nil {
+		&m.Moves, &m.Extended, &m.Told, &m.CreatedAt, &m.Checkin, &m.PostStatus, &m.PostOut,
+		&m.GroupOn, &m.AgainOf, &m.SeriesID, &m.SeriesNo); err != nil {
 		return nil, err
 	}
 	_ = json.Unmarshal(photos, &m.Photos)
@@ -1163,9 +1197,19 @@ func (a *App) EditMeetup(ctx context.Context, customerID, id int64, in MeetupIn)
 				return err
 			}
 		}
+		if in.Group != nil && *in.Group != m.GroupOn {
+			if *in.Group {
+				err = a.openMeetupGroup(ctx, tx, m)
+			} else {
+				err = a.closeMeetupGroup(ctx, tx, m)
+			}
+			if err != nil {
+				return err
+			}
+		}
 		grew = in.MaxPeople - m.MaxPeople
 		if grew > 0 {
-			return fillPlaces(ctx, tx, id)
+			return a.fillPlaces(ctx, tx, id)
 		}
 		return nil
 	})

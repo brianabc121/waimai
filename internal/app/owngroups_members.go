@@ -444,7 +444,13 @@ func ownLeaveAs(ctx context.Context, tx pgx.Tx, g *chatGroup, customerID int64, 
 		g.ID, customerID); err != nil {
 		return err
 	}
-	action := map[string]string{"self": "leave", "removed": "remove", "banned": "ban"}[how]
+	// out of a meetup's group, by themselves or its owner: the meetup's next change does not put them back (HZ40)
+	if g.meetupLive() {
+		if _, err := tx.Exec(ctx, `UPDATE meetup_people SET no_group=true WHERE meetup_id=$1 AND customer_id=$2`, g.MeetupID, customerID); err != nil {
+			return err
+		}
+	}
+	action := map[string]string{"self": "leave", "removed": "remove", "banned": "ban", "meetup": "leave"}[how]
 	return groupLog(ctx, tx, groupLogIn{GroupID: g.ID, CustomerID: customerID, Action: action, ByCustomer: by, Platform: platform})
 }
 
@@ -513,6 +519,12 @@ func ownClose(ctx context.Context, tx pgx.Tx, g *chatGroup, by int64, how, note 
 	}
 	if _, err := tx.Exec(ctx, `UPDATE group_links SET revoked_at=now(), revoked_how='admin' WHERE group_id=$1 AND revoked_at IS NULL`, g.ID); err != nil {
 		return err
+	}
+	// a meetup's group closed by its owner or the platform: the meetup has none now (HZ40)
+	if g.meetupLive() {
+		if _, err := tx.Exec(ctx, `UPDATE meetups SET group_on=false, updated_at=now() WHERE id=$1 AND group_on`, g.MeetupID); err != nil {
+			return err
+		}
 	}
 	if _, err := tx.Exec(ctx, `UPDATE group_join_requests SET status='expired', decided_at=now() WHERE group_id=$1 AND status='pending'`, g.ID); err != nil {
 		return err
@@ -584,8 +596,12 @@ func (a *App) ownHandOverBy(ctx context.Context, tx pgx.Tx, g *chatGroup, from, 
 // theirs when they say yes. An empty handle takes the offer back.
 func (a *App) OfferOwnGroup(ctx context.Context, customerID, groupID int64, handle string) error {
 	return a.inTx(ctx, func(tx pgx.Tx) error {
-		if _, _, err := ownActor(ctx, tx, groupID, customerID, true, true); err != nil {
+		g, _, err := ownActor(ctx, tx, groupID, customerID, true, true)
+		if err != nil {
 			return err
+		}
+		if g.meetupLive() && handle != "" {
+			return errMeetupGroupOwner
 		}
 		if handle == "" {
 			if _, err := tx.Exec(ctx, `UPDATE chat_groups SET transfer_to=NULL, transfer_at=NULL WHERE id=$1`, groupID); err != nil {
@@ -654,6 +670,10 @@ func (a *App) ownGroupQuit(ctx context.Context, tx pgx.Tx, groupID, customerID i
 	m, err := loadMember(ctx, tx, groupID, customerID)
 	if err != nil || !m.in() {
 		return true, err
+	}
+	if m.Role == "owner" && g.meetupLive() {
+		// a meetup's group goes nowhere else: it is its host's (HZ40)
+		return true, ownDissolve(ctx, tx, g, customerID, false, "")
 	}
 	if m.Role == "owner" {
 		var next int64
