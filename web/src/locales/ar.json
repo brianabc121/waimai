@@ -20851,5 +20851,14 @@
  "msg.community.video_expired": "لم يُنشر الفيديو",
  "msg.community.video_expired.body": "{excerpt}. لم يكتمل إرساله خلال 24 ساعة: اختر الفيديو مرة أخرى.",
  "msg.community.video_stop": "لا فيديو لمدة 30 يومًا",
- "msg.community.video_stop.body": "تبيّن أن {n} من فيديوهاتك ليست من تصويرك. ما زال بإمكانك نشر النص والصور، ويعود الفيديو بعد 30 يومًا."
+ "msg.community.video_stop.body": "تبيّن أن {n} من فيديوهاتك ليست من تصويرك. ما زال بإمكانك نشر النص والصور، ويعود الفيديو بعد 30 يومًا.",
+ "pz.topic.video": "فيديو",
+ "vdo.q": "الجودة",
+ "vdo.q.auto": "تلقائي",
+ "vdo.q.now": "الآن {p}",
+ "vdo.q.full": "واضح {p}",
+ "vdo.q.small": "خفيف {p}",
+ "vdo.q.about": "حوالي {size}",
+ "vdo.q.down": "الشبكة بطيئة: يتابع بجودة {p}",
+ "vdo.jump": "انتقل إلى {at}"
 }

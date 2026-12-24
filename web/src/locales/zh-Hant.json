@@ -20852,5 +20852,14 @@
 "msg.community.video_expired":"你的影片沒有發出去",
 "msg.community.video_expired.body":"{excerpt}。過了 24 小時還沒有傳完，請重新選一次影片。",
 "msg.community.video_stop":"30 天內不能發影片",
-"msg.community.video_stop.body":"你有 {n} 條影片被認定不是自己拍的。還能發文字和圖片，30 天后恢復。"
+"msg.community.video_stop.body":"你有 {n} 條影片被認定不是自己拍的。還能發文字和圖片，30 天后恢復。",
+"pz.topic.video":"影片",
+"vdo.q":"清晰度",
+"vdo.q.auto":"自動",
+"vdo.q.now":"現在 {p}",
+"vdo.q.full":"高畫質 {p}",
+"vdo.q.small":"流暢 {p}",
+"vdo.q.about":"約 {size}",
+"vdo.q.down":"網路慢，換成 {p} 接著放",
+"vdo.jump":"跳到 {at}"
 }

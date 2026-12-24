@@ -20851,5 +20851,14 @@
  "msg.community.video_expired": "Tu vídeo no se publicó",
  "msg.community.video_expired.body": "{excerpt}. No terminó de enviarse en 24 horas: vuelve a elegir el vídeo.",
  "msg.community.video_stop": "Sin vídeos durante 30 días",
- "msg.community.video_stop.body": "{n} de tus vídeos no fueron grabados por ti. Puedes seguir publicando texto y fotos; los vídeos vuelven en 30 días."
+ "msg.community.video_stop.body": "{n} de tus vídeos no fueron grabados por ti. Puedes seguir publicando texto y fotos; los vídeos vuelven en 30 días.",
+ "pz.topic.video": "Vídeos",
+ "vdo.q": "Calidad",
+ "vdo.q.auto": "Auto",
+ "vdo.q.now": "ahora {p}",
+ "vdo.q.full": "Nítido {p}",
+ "vdo.q.small": "Ligero {p}",
+ "vdo.q.about": "unos {size}",
+ "vdo.q.down": "Red lenta: sigue en {p}",
+ "vdo.jump": "Ir a {at}"
 }

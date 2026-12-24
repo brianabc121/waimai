@@ -48,7 +48,7 @@ export interface Privacy { visibility: 'all' | 'month' | 'self'; show_city: bool
 export interface BlockList { people: { handle: string; name: string; avatar: boolean; at: string }[]; brands: { id: number; store: PostFace; at: string }[] }
 
 // the topics of the plaza (§7.2): "" is all of them, "store" the stores' posts
-export const PLAZA_TOPICS = ['', 'show', 'ask', 'new', 'deal', 'store'] as const
+export const PLAZA_TOPICS = ['', 'video', 'show', 'ask', 'new', 'deal', 'store'] as const
 // what a customer picks when writing
 export const WRITE_TOPICS = ['show', 'ask', 'new', 'deal'] as const
 export const PHOTOS_MAX = 9
@@ -234,7 +234,7 @@ extend({
   'pz.far_pick_s': ['离这里约 {km} 公里。平台推荐给{here}的读者', 'About {km} km from here. Featured by the platform for readers in {here}'],
   'pz.far_pick_s0': ['平台推荐给{here}的读者', 'Featured by the platform for readers in {here}'],
   'pz.far_here': ['这里', 'this city'],
-  'pz.topic.all': ['全部', 'All'], 'pz.topic.show': ['晒单', 'Show & tell'], 'pz.topic.ask': ['求推荐', 'Ask'],
+  'pz.topic.all': ['全部', 'All'], 'pz.topic.video': ['视频', 'Videos'], 'pz.topic.show': ['晒单', 'Show & tell'], 'pz.topic.ask': ['求推荐', 'Ask'],
   'pz.topic.new': ['新店', 'New places'], 'pz.topic.deal': ['优惠', 'Deals'], 'pz.topic.store': ['商家动态', 'From stores'],
   'pz.search': ['搜索', 'Search'], 'pz.search_ph': ['搜店名、商品、话题', 'Stores, items or topics'],
   'pz.choose_city': ['选择城市', 'Choose a city'],

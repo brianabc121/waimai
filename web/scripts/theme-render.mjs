@@ -322,7 +322,7 @@ async function keyboard(ctx, lab, key, preset) {
 async function qualityOnce(lab, chromium, key, preset) {
   const lh = await lighthouse()
   const port = 9300 + Math.floor(Math.random() * 500)
-  const browser = await chromium.launch({ args: [`--remote-debugging-port=${port}`] })
+  const browser = await chromium.launch({ args: [`--remote-debugging-port=${port}`, ...lab.chromeArgs] })
   const f = FIXTURES.find(x => x.id === 'T01')
   const out = {}
   try {
@@ -419,12 +419,13 @@ export async function render(opt) {
   rmSync(join(outDir, 'diff'), { recursive: true, force: true })
   mkdirSync(outDir, { recursive: true })
   writeFileSync(join(outDir, 'blank.html'), '<!doctype html><title>compare</title>')
-  const lab = await startLab({ extra: { '/__report/': outDir, ...(opt.base ? { '/__base/': resolve(opt.base) } : {}) } })
+  // over HTTP/2, as the platform's Caddy serves the pages (theme-lab.mjs labTls)
+  const lab = await startLab({ h2: true, extra: { '/__report/': outDir, ...(opt.base ? { '/__base/': resolve(opt.base) } : {}) } })
   lab.out = outDir
   const { chromium } = await playwright()
-  const browser = await chromium.launch()
+  const browser = await chromium.launch({ args: lab.chromeArgs })
   const keys = opt.keys.length ? opt.keys : themeKeys()
-  const report = { at: new Date().toISOString(), quick: !!opt.quick, base: opt.base ?? '', themes: [] }
+  const report = { at: new Date().toISOString(), quick: !!opt.quick, base: opt.base ?? '', http: lab.http, themes: [] }
   let classicQ = null
   try {
     for (const key of keys) {

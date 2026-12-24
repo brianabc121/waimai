@@ -110,6 +110,16 @@ async function sendCode() {
   } finally { busy.value = false }
 }
 
+// go is on to where they were headed, once: signing in, and finding on a slow
+// network that they are signed in, may both come to it, and the second would
+// read no next any more and leave for "我的".
+let went = false
+function go() {
+  if (went) return
+  went = true
+  router.replace(next.value || (slug.value ? storePath(slug.value) : '/me'))
+}
+
 async function login() {
   if (busy.value || code.value.length !== 6 || !phoneOk.value) return
   if (!agreed.value) { error.value = t('al.need_agree'); return }
@@ -117,7 +127,7 @@ async function login() {
   try {
     await post('/otp/verify', { phone: phone.value, code: code.value })
     await loadCustomer(true)
-    router.replace(next.value || (slug.value ? storePath(slug.value) : '/me'))
+    go()
   } catch (e) {
     error.value = describe(e)
     code.value = ''
@@ -132,7 +142,7 @@ function back() {
 }
 
 onMounted(async () => {
-  if (await loadCustomer(true)) { router.replace(next.value || (slug.value ? storePath(slug.value) : '/me')); return }
+  if (await loadCustomer(true)) { go(); return }
   if (slug.value) store.value = await get<Storefront>(`/stores/${slug.value}`).catch(() => null)
   country.value = store.value?.branch.country_code || await guessCountry()
 })

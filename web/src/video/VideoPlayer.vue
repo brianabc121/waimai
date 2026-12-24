@@ -1,18 +1,64 @@
 <script setup lang="ts">
 // A video of a post, played (docs/PLAZA_VIDEO_DESIGN.md §9, 效果图 04): the
 // time dragged with what is loaded shown, faster and slower, full screen, and
-// a long one goes on where one stopped. Space and the arrows work on a
-// computer. An old iPhone goes full screen with its own player.
+// a long one goes on where one stopped. One with a copy at 480p is watched
+// from that on a slow network, or when the reader says so. Space and the
+// arrows work on a computer. An old iPhone goes full screen with its own player.
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { t } from '../i18n'
-import { clock } from './plan'
+import type { PostMedia } from '../posts'
+import { bytesText, clock } from './plan'
+import { autoSmall, pickQuality, quality, stalled, type Quality } from './quality'
+import { STALLS } from './watch'
 import './strings'
 
-const props = defineProps<{ src: string; poster?: string; secs?: number; autoplay?: boolean }>()
+// seek: play from here, a time pressed in a comment; its n changes with every
+// press. hold: the keys are its own from the start (a window on a computer)
+const props = defineProps<{ m: PostMedia; autoplay?: boolean; seek?: { at: number; n: number } | null; hold?: boolean }>()
 const v = ref<HTMLVideoElement | null>(null), box = ref<HTMLElement | null>(null)
-const at = ref(0), long = ref(props.secs ?? 0), loaded = ref(0), playing = ref(false), waiting = ref(false), muted = ref(false), bad = ref(false)
+const at = ref(0), long = ref(props.m.secs ?? 0), loaded = ref(0), playing = ref(false), waiting = ref(false), muted = ref(false), bad = ref(false)
 const SPEEDS = [1, 1.25, 1.5, 2]
-const speed = ref(1), menu = ref(false), bar = ref(true), from = ref(0), full = ref(false), touched = ref(false)
+const speed = ref(1), menu = ref<'' | 'speed' | 'quality'>(''), bar = ref(true), from = ref(0), full = ref(false)
+// touched: played once; blocked: the browser wants a press before it plays
+const touched = ref(false), blocked = ref(false)
+
+// ---- the two files ----
+const low = ref(autoSmall(props.m.size ?? 0, props.m.secs ?? 0)), noSmall = ref(false), lowered = ref(false)
+const small = computed(() => !!props.m.small && !noSmall.value && (quality.value === 'small' || (quality.value === 'auto' && low.value)))
+const src = computed(() => props.m.url + (small.value ? '/small' : ''))
+const side = Math.min(props.m.w || 720, props.m.h || 720)
+const fullName = `${side}p`, smallName = '480p'
+const QUALITIES = computed(() => [
+  ['auto', t('vdo.q.auto'), t('vdo.q.now', { p: small.value ? smallName : fullName })],
+  ['full', t('vdo.q.full', { p: fullName }), t('vdo.q.about', { size: bytesText(props.m.size ?? 0) })],
+  ['small', t('vdo.q.small', { p: smallName }), t('vdo.q.about', { size: bytesText(props.m.small ?? 0) })],
+] as [Quality, string, string][])
+function pick(q: Quality) { menu.value = ''; noSmall.value = false; pickQuality(q) }
+// changed over, it goes on from the same second
+let back: { at: number; play: boolean } | null = null
+watch(src, () => {
+  back = { at: at.value, play: back?.play ?? playing.value }
+  waiting.value = back.play; loaded.value = 0; calm()
+}, { flush: 'pre' })
+
+// ---- the network too slow for it: two stops while it plays ----
+let stops = 0, soughtAt = 0, brief = 0, lasting = 0
+function calm() { clearTimeout(brief); clearTimeout(lasting) }
+function stop() {
+  stops++
+  if (stops < STALLS || quality.value !== 'auto' || small.value || !props.m.small || noSmall.value) return
+  stalled(); low.value = lowered.value = true
+  setTimeout(() => { lowered.value = false }, 6000)
+}
+function waits() {
+  waiting.value = true
+  // the first picture and a place dragged to take their time
+  const early = !at.value || v.value?.seeking || Date.now() - soughtAt < 3000
+  calm()
+  brief = window.setTimeout(stop, early ? 5000 : 400)
+  lasting = window.setTimeout(stop, 8000)
+}
+function goes() { waiting.value = false; bad.value = false; calm() }
 
 // ---- where one stopped: kept on this device, for the last forty videos ----
 const KEY = 'video-at', LONG = 60
@@ -20,8 +66,8 @@ type At = [string, number, number][]
 const read = (): At => { try { return JSON.parse(localStorage.getItem(KEY) ?? '[]') } catch { return [] } }
 function keep(done = false) {
   if (long.value < LONG) return
-  const rest = read().filter(x => x[0] !== props.src)
-  if (!done && at.value > 10 && at.value < long.value - 10) rest.unshift([props.src, Math.floor(at.value), Date.now()])
+  const rest = read().filter(x => x[0] !== props.m.url)
+  if (!done && at.value > 10 && at.value < long.value - 10) rest.unshift([props.m.url, Math.floor(at.value), Date.now()])
   try { localStorage.setItem(KEY, JSON.stringify(rest.slice(0, 40))) } catch { /* no room, or not allowed */ }
 }
 let kept = 0
@@ -29,11 +75,20 @@ function began() {
   if (!v.value) return
   if (Number.isFinite(v.value.duration)) long.value = v.value.duration
   v.value.playbackRate = speed.value
-  const was = read().find(x => x[0] === props.src)?.[1] ?? 0
-  if (!at.value && was > 10 && was < long.value - 10) { v.value.currentTime = at.value = was; from.value = was; setTimeout(() => { from.value = 0 }, 6000) }
+  if (back) {
+    const b = back
+    back = null
+    v.value.currentTime = at.value = b.at
+    if (b.play) play()
+    return
+  }
+  const was = read().find(x => x[0] === props.m.url)?.[1] ?? 0
+  if (asked) { v.value.currentTime = at.value = asked; asked = 0; play() }
+  else if (!at.value && was > 10 && was < long.value - 10) { v.value.currentTime = at.value = was; from.value = was; setTimeout(() => { from.value = 0 }, 6000) }
+  if (props.autoplay && !touched.value) play()
 }
 function tick() {
-  if (!v.value || seeking) return
+  if (!v.value || seeking || back) return
   at.value = v.value.currentTime
   if (Math.abs(at.value - kept) > 5) { kept = at.value; keep() }
 }
@@ -44,17 +99,31 @@ function buffered() {
 }
 function ended() { keep(true); bar.value = true }
 
+function play() {
+  touched.value = true; blocked.value = false
+  void v.value?.play().catch(e => { if (e instanceof DOMException && e.name === 'NotAllowedError') blocked.value = true })
+}
 function toggle() {
   if (!v.value) return
-  touched.value = true
-  if (v.value.paused) void v.value.play().catch(() => {}); else v.value.pause()
+  if (v.value.paused) play(); else v.value.pause()
 }
-function to(secs: number) { if (v.value) { v.value.currentTime = at.value = Math.max(0, Math.min(long.value - 0.1, secs)); show() } }
+function to(secs: number) { if (v.value) { soughtAt = Date.now(); v.value.currentTime = at.value = Math.max(0, Math.min(long.value - 0.1, secs)); show() } }
 let seeking = false
 function drag(e: Event) { seeking = true; at.value = Number((e.target as HTMLInputElement).value) }
 function dragged() { seeking = false; to(at.value) }
-function pickSpeed(s: number) { speed.value = s; menu.value = false; if (v.value) v.value.playbackRate = s }
-function again() { bad.value = false; const p = at.value; v.value?.load(); if (p) setTimeout(() => to(p), 300) }
+// pressed before the file is known: from there once it is
+let asked = 0
+watch(() => props.seek?.n, () => {
+  const s = props.seek
+  if (!s || !v.value) return
+  from.value = 0
+  if (v.value.readyState < 1) { asked = s.at; play(); return }
+  to(s.at); play()
+})
+function pickSpeed(s: number) { speed.value = s; menu.value = ''; if (v.value) v.value.playbackRate = s }
+function again() { bad.value = false; back = { at: at.value, play: true }; v.value?.load() }
+// the copy cannot be read: the video itself
+function failed() { if (small.value) noSmall.value = true; else bad.value = true }
 
 // the bar goes away while it plays, and comes back with a touch
 let hide = 0
@@ -83,21 +152,25 @@ function keys(e: KeyboardEvent) {
   else return
   e.preventDefault(); e.stopPropagation()
 }
-onMounted(() => { document.addEventListener('fullscreenchange', onFull) })
-onBeforeUnmount(() => { clearTimeout(hide); keep(); document.removeEventListener('fullscreenchange', onFull) })
+onMounted(() => {
+  document.addEventListener('fullscreenchange', onFull)
+  if (props.hold) box.value?.focus({ preventScroll: true })
+})
+onBeforeUnmount(() => { clearTimeout(hide); calm(); keep(); document.removeEventListener('fullscreenchange', onFull) })
 const pc = (x: number) => (long.value ? Math.min(100, x * 100 / long.value) : 0) + '%'
 const line = computed(() => ({ '--at': pc(at.value), '--got': pc(Math.max(loaded.value, at.value)) }))
 </script>
 
 <template>
   <div ref="box" class="vy" :class="{ quiet: playing && !bar, full }" tabindex="0" data-testid="video-player" @keydown="keys" @pointermove="show">
-    <video ref="v" :src="src" :poster="poster" playsinline preload="metadata" :autoplay="autoplay" :muted="muted" data-testid="player-video"
-      @loadedmetadata="began" @timeupdate="tick" @progress="buffered" @play="playing = true" @pause="playing = false; keep()" @ended="ended"
-      @waiting="waiting = true" @playing="waiting = false; bad = false" @canplay="waiting = false" @error="bad = true" @click="tapped"></video>
+    <video ref="v" :src="src" :poster="m.poster" playsinline preload="metadata" :muted="muted" data-testid="player-video"
+      @loadedmetadata="began" @timeupdate="tick" @progress="buffered" @play="playing = true" @pause="playing = false; calm(); keep()" @ended="ended"
+      @waiting="waits" @playing="goes" @canplay="waiting = false" @error="failed" @click="tapped"></video>
     <div v-if="bad" class="bad" role="alert"><span>{{ t('vdo.y.bad') }}</span><button type="button" @click="again">{{ t('vdo.y.again') }}</button></div>
-    <button v-else-if="!playing && !touched && !autoplay" type="button" class="big" :aria-label="t('vdo.y.play')" data-testid="player-big" @click="toggle">▶</button>
+    <button v-else-if="!playing && (blocked || (!touched && !autoplay))" type="button" class="big" :aria-label="t('vdo.y.play')" data-testid="player-big" @click="toggle">▶</button>
     <span v-else-if="waiting" class="spin" aria-hidden="true"></span>
     <div v-if="from" class="from" data-testid="player-from"><span>{{ t('vdo.y.from', { at: clock(from) }) }}</span><button type="button" @click="to(0); from = 0">{{ t('vdo.y.start') }}</button></div>
+    <div v-else-if="lowered" class="from" role="status" data-testid="player-lowered">{{ t('vdo.q.down', { p: smallName }) }}</div>
     <div class="bar" @click.stop>
       <input class="seek" type="range" min="0" :max="Math.max(0.1, long)" step="0.1" :value="at" :style="line" :aria-label="t('vdo.y.seek')" :aria-valuetext="clock(at)" data-testid="player-seek" @input="drag" @change="dragged" />
       <div class="row">
@@ -107,8 +180,12 @@ const line = computed(() => ({ '--at': pc(at.value), '--got': pc(Math.max(loaded
           <svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9.5v5h3.5L12 18.5v-13L7.5 9.5z" fill="currentColor" /><path v-if="muted" d="M16 9.5l5 5m0-5l-5 5" /><path v-else d="M15.5 9a4 4 0 0 1 0 6M18 6.5a7.5 7.5 0 0 1 0 11" /></svg></button>
         <span class="time" data-testid="player-time">{{ clock(at) }} / {{ clock(long) }}</span>
         <span class="sp">
-          <button type="button" class="tag" :aria-label="t('vdo.y.speed')" :aria-expanded="menu" data-testid="player-speed" @click="menu = !menu">{{ speed }}×</button>
-          <span v-if="menu" class="menu"><button v-for="s in SPEEDS" :key="s" type="button" :class="{ on: s === speed }" :data-speed="s" @click="pickSpeed(s)">{{ s }}×</button></span>
+          <button type="button" class="tag" :aria-label="t('vdo.y.speed')" :aria-expanded="menu === 'speed'" data-testid="player-speed" @click="menu = menu === 'speed' ? '' : 'speed'">{{ speed }}×</button>
+          <span v-if="menu === 'speed'" class="menu"><button v-for="s in SPEEDS" :key="s" type="button" :class="{ on: s === speed }" :data-speed="s" @click="pickSpeed(s)">{{ s }}×</button></span>
+        </span>
+        <span v-if="m.small" class="sp">
+          <button type="button" class="tag" :aria-label="t('vdo.q')" :aria-expanded="menu === 'quality'" data-testid="player-quality" :data-now="small ? 'small' : 'full'" @click="menu = menu === 'quality' ? '' : 'quality'">{{ quality === 'auto' ? t('vdo.q.auto') : small ? smallName : fullName }}</button>
+          <span v-if="menu === 'quality'" class="menu q"><button v-for="[q, name, note] in QUALITIES" :key="q" type="button" :class="{ on: q === quality }" :data-quality="q" @click="pick(q)"><b>{{ name }}</b><small>{{ note }}</small></button></span>
         </span>
         <button type="button" :aria-label="t('vdo.y.full')" data-testid="player-full" @click="fullscreen">
           <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path v-if="full" d="M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5" /><path v-else d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5" /></svg></button>
@@ -141,5 +218,9 @@ video { width: 100%; height: 100%; object-fit: contain; display: block; min-heig
 .sp { position: relative; }
 .row .tag { border: 1px solid rgba(255, 255, 255, .7); border-radius: 6px; height: 26px; min-width: 42px; font-size: 13px; }
 .menu { position: absolute; bottom: 36px; inset-inline-end: 0; background: rgba(20, 14, 11, .94); border-radius: 10px; padding: 4px; display: grid; }
+.menu.q { width: max-content; }
+.menu.q button { display: flex; justify-content: space-between; align-items: baseline; gap: 22px; padding: 9px 14px; height: auto; text-align: start; font-size: 14px; }
+.menu.q b { font-weight: 500; } .menu.q small { color: rgba(255, 255, 255, .62); font-size: 12px; }
+.row .tag { padding: 0 7px; }
 .menu button { padding: 0 16px; border-radius: 7px; } .menu button.on { background: rgba(245, 205, 106, .18); color: #f5cd6a; }
 </style>

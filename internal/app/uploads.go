@@ -738,6 +738,7 @@ var objectRefs = [][2]string{
 	{"store_pay_files", "object"},
 	{"videos", "object"},
 	{"videos", "poster_object"},
+	{"videos", "small_object"},
 	{"video_sheets", "object"},
 }
 
