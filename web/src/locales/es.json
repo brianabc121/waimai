@@ -3767,7 +3767,7 @@
  "rc.ty.hint": "Los pedidos de plataforma cuentan lo que debe la plataforma (pagado + financiado por la plataforma)",
  "rc.ty.share": "Parte",
  "rc.pf.title": "Pedidos de plataforma",
- "rc.pf.hint": "Previsto = adeudado − comisión − otros cargos − descontado. Escribe el pago real según la liquidación; solo cuentan las liquidaciones dentro de las fechas elegidas.",
+ "rc.pf.hint": "Previsto = adeudado − comisión − otros cargos − descontado + abonado por la plataforma. Escribe el pago real según la liquidación; solo cuentan las liquidaciones dentro de las fechas elegidas.",
  "rc.pf.orders": "Pedidos",
  "rc.pf.subtotal": "A precios de plataforma",
  "rc.pf.actual": "Pago real",
@@ -20316,5 +20316,18 @@
  "oa.p.o.swap_bar":"tiene otro repartidor: ahora {now}, antes {was}. El pedido está empaquetado y esperando: cuidado con a quién se entrega.",
  "oa.p.o.swap_ok":"Entendido",
  "oa.p.o.hand_to":"Entregar a: {name}",
- "oa.p.o.swap_note":"Este pedido cambió de repartidor: antes era {was}. No se lo entregues a {was}."
+ "oa.p.o.swap_note":"Este pedido cambió de repartidor: antes era {was}. No se lo entregues a {was}.",
+ "oa.p.o.chg_bar":"fue modificado por la plataforma ({why}): {what}. A pagar {from} → {to}.",
+ "oa.p.o.chg_added":"añadido {list}",
+ "oa.p.o.chg_removed":"quitado {list}",
+ "oa.p.o.chg_repriced":"nuevo precio {list}",
+ "oa.p.o.chg_fee":"envío {from} → {to}",
+ "oa.p.o.chg_made":" (ya preparado: cuenta como merma)",
+ "oa.p.o.chg_money":"solo importes",
+ "oa.p.o.chg_log":"Cambios de la plataforma",
+ "oa.p.o.chg_rev":"Versión {n} · {why}",
+ "src.platform":"Cambio de la plataforma",
+ "po.o.credited":"Abonado por la plataforma",
+ "oa.p.credited":"abonado {d}",
+ "po.o.credited_in":"incluye {a} abonado por la plataforma"
 }

@@ -23,6 +23,10 @@
 //  - the platform's rider in full (§8): the number, the plate, when they are
 //    due; another rider sent for a packed order puts a bar before the desk
 //    (知道了), the order keeps who came before and says whom to hand it to;
+//  - the platform changes an order it pushed (§7): the whole order again with
+//    its version number; the desk is told in red what was added and the new
+//    amount until 知道了, the order keeps the change; a credit (平台补款) shows on
+//    the order, and its number is not taken twice with another amount;
 //  - the platform's 调用监控 › 平台推单: the partner's numbers, the order as it
 //    came; 接入方 lists the order that differs and the callback sent for an
 //    item sold out; paused with a reason, the push is refused; its own limit
@@ -386,13 +390,52 @@ await part('the platform’s rider in full, and another rider for a packed order
   step('the rider in full: Pedro S. R-7 with plate, number and when due; packed, then Juan D. instead: the desk is told once, 知道了, 原来 Pedro S. kept, 交给 Juan D.')
 })
 
+await part('the platform changes an order it pushed, then credits the store: told in red at the desk, 知道了, the change and the credit on the order', async () => {
+  // docs/PLATFORM_ORDER_CHANGES_DESIGN.md §7: pushed 2 × 85.00 = 170.00 with its line's number, changed to 3 × 85.00 = 255.00
+  const line = qty => [{ line_ref: 'L1', ref: 'g-1', code: 'T1', name: 'Lemon tea', qty, unit_price: 8500 }]
+  let r = must(await platform('POST', '/orders', { platform_order_no: `${SHOP}-6`, shop_ref: SHOP, customer: { name: 'B***' }, items: line(2),
+    customer_paid: 17000 }), 'an order with its lines numbered')
+  expect(r.data.revision, 1, 'pushed at version 1')
+  const hit = must(await api(desk, 'GET', `${B}/order-lookup?q=${r.data.order_id}`), 'it at the desk').orders[0]
+  const o = must(await api(desk, 'GET', `/merchant/orders/${hit.id}`), 'the order')
+  // a change says each line's number, and who delivers stays
+  r = await platform('PUT', `/orders/${SHOP}-6`, { revision: 2, reason: '顾客加了一杯', customer_paid: 25500,
+    items: [{ ref: 'g-1', code: 'T1', name: 'Lemon tea', qty: 3, unit_price: 8500 }] })
+  if (r.status !== 422 || r.body?.error?.code !== 'LINE_REF_NEEDED') throw new Error('a change without line numbers: ' + JSON.stringify(r))
+  r = must(await platform('PUT', `/orders/${SHOP}-6`, { revision: 2, reason: '顾客加了一杯', items: line(3), customer_paid: 25500 }), 'the order changed')
+  if (r.data.total !== 25500 || r.data.revision !== 2 || r.data.amount_check !== 'ok' || r.data.replayed) throw new Error('changed: ' + JSON.stringify(r.data))
+  await desk.goto(BASE + '/merchant/orders')
+  const bar = desk.locator(`${tid('platform-change-bar')}[data-order="${o.public_no}"]`)
+  await bar.filter({ hasText: '顾客加了一杯' }).filter({ hasText: 'Lemon tea ×1' }).filter({ hasText: '₱170' }).filter({ hasText: '₱255' }).waitFor()
+  await shot(desk, 'opf16-platform-change-bar')
+  await bar.locator(tid('platform-change-ok')).click()
+  await bar.waitFor({ state: 'detached' })
+  await desk.goto(BASE + `/merchant/orders?order=${hit.id}`)
+  await desk.locator(`${tid('pb-changes')} [data-revision="2"]`).filter({ hasText: '顾客加了一杯' }).filter({ hasText: '₱255' }).waitFor()
+  expect(await desk.locator(tid('platform-change-bar')).count(), 0, 'the bar after 知道了')
+  // the same version again, whatever it says, changes nothing
+  r = must(await platform('PUT', `/orders/${SHOP}-6`, { revision: 2, reason: '重发', items: line(5), customer_paid: 42500 }), 'the same version again')
+  if (!r.data.replayed || r.data.total !== 25500) throw new Error('the same version again: ' + JSON.stringify(r.data))
+  // a credit: the order stays 255.00, the store is owed 20.00 more
+  const payout = r.data.payout
+  r = must(await platform('POST', `/orders/${SHOP}-6/adjustments`, { kind: 'credit', amount: 2000, reason: '平台活动返还', ref: 'C-1' }), 'the credit')
+  if (r.data.credited !== 2000 || r.data.total !== 25500 || r.data.payout !== payout + 2000) throw new Error('credited: ' + JSON.stringify(r.data))
+  r = await platform('POST', `/orders/${SHOP}-6/adjustments`, { kind: 'credit', amount: 2500, reason: '平台活动返还', ref: 'C-1' })
+  if (r.status !== 409 || r.body?.error?.code !== 'IDEMPOTENCY_CONFLICT') throw new Error('the credit’s number with another amount: ' + JSON.stringify(r))
+  await desk.reload()
+  await desk.locator(tid('pb-credited')).filter({ hasText: '₱20' }).waitFor()
+  await desk.locator(tid('platform-block')).filter({ hasText: '平台活动返还' }).waitFor()
+  await shot(desk, 'opf17-platform-change-credit')
+  step('the platform changed its order: 170.00 → 255.00, the desk told in red until 知道了, the change kept on the order; the same version again changed nothing; a credit of 20.00 on the order, its number not taken twice')
+})
+
 await part('the platform: 平台推单 numbers and the order as it came; the partner’s page; a callback; paused', async () => {
   await admin.goto(BASE + '/admin/open-api?tab=pushes')
   const row = admin.locator(`${tid('opp-summary')} tr[data-partner="${PARTNER}"]`)
-  // three, and the one the store delivers
-  await until('4 pushed, 1 differs', async () => {
+  // three, the one the store delivers, and the one its platform changed
+  await until('5 pushed, 1 differs', async () => {
     await admin.click(`.tabs [data-hours="24"]`)
-    return (await row.locator(tid('opp-pushed')).textContent()).startsWith('4') && (await row.locator(tid('opp-mismatch')).textContent()).trim() === '1'
+    return (await row.locator(tid('opp-pushed')).textContent()).startsWith('5') && (await row.locator(tid('opp-mismatch')).textContent()).trim() === '1'
   })
   await row.click()
   await admin.locator(`${tid('opp-list')} tr[data-no="${SHOP}-3"]`).click()
@@ -400,6 +443,12 @@ await part('the platform: 平台推单 numbers and the order as it came; the par
   await drawer.locator(`${tid('opp-lines')} tr[data-matched="later"]`).waitFor()
   await drawer.locator(tid('opp-body')).filter({ hasText: 'Coco jelly' }).waitFor()
   await shot(admin, 'opf08-admin-push')
+  await admin.keyboard.press('Escape')
+  // the order its platform changed: the version it stands at, the change as it came, the credit
+  await admin.locator(`${tid('opp-list')} tr[data-no="${SHOP}-6"]`).click()
+  await drawer.locator(tid('opp-revision')).filter({ hasText: '2' }).waitFor()
+  await drawer.locator(`${tid('opp-revision-row')}[data-revision="2"]`).filter({ hasText: '顾客加了一杯' }).waitFor()
+  await drawer.locator(tid('opp-credits')).filter({ hasText: 'C-1' }).filter({ hasText: '平台活动返还' }).waitFor()
   await admin.keyboard.press('Escape')
 
   // an item sold out: the partner is told, signed
@@ -417,7 +466,7 @@ await part('the platform: 平台推单 numbers and the order as it came; the par
   await admin.locator(`${tid('op-list')} tr[data-partner="${PARTNER}"] ${tid('op-state')}`).filter({ hasText: '已暂停' }).waitFor()
   const r = await platform('POST', '/orders', { platform_order_no: `${SHOP}-4`, shop_ref: SHOP, items: [{ ref: 'g-1', code: 'T1', name: 'Lemon tea', qty: 1, unit_price: 8500 }] })
   if (r.status < 400) throw new Error('a paused partner pushed: ' + r.status)
-  step('平台推单: 4 pushed, 1 differs, the order as it came with its line matched later; item.sold_out signed and listed; paused, refused')
+  step('平台推单: 5 pushed, 1 differs, the order as it came with its line matched later; the changed order with its version, what came and its credit; item.sold_out signed and listed; paused, refused')
 })
 
 await part('额度规则: the partner’s own limit for pushes, from its page', async () => {

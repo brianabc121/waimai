@@ -9700,7 +9700,7 @@
 "rc.ty.hint":"平臺單按商家應收算（顧客實付 + 平臺出資）",
 "rc.ty.share":"佔比",
 "rc.pf.title":"平臺訂單",
-"rc.pf.hint":"預計到賬 = 商家應收 − 佣金 − 其他扣費 − 平臺扣款。實際到賬照平臺結算單填，只算結算週期在所選日期內的。",
+"rc.pf.hint":"預計到賬 = 商家應收 − 佣金 − 其他扣費 − 平臺扣款 + 平臺補款。實際到賬照平臺結算單填，只算結算週期在所選日期內的。",
 "rc.pf.orders":"單數",
 "rc.pf.subtotal":"平臺價營業額",
 "rc.pf.actual":"實際到賬",
@@ -20317,5 +20317,18 @@
 "oa.p.o.swap_bar":"換騎手了：現在是 {now}，原來是 {was}。這張單已打包好在等取，別交錯人。",
 "oa.p.o.swap_ok":"知道了",
 "oa.p.o.hand_to":"交給：{name}",
-"oa.p.o.swap_note":"這張單換過騎手：原來是 {was}。{was} 來取的話不要給。"
+"oa.p.o.swap_note":"這張單換過騎手：原來是 {was}。{was} 來取的話不要給。",
+"oa.p.o.chg_bar":"平臺改了訂單（{why}）：{what}。應付 {from} → {to}。",
+"oa.p.o.chg_added":"加 {list}",
+"oa.p.o.chg_removed":"減 {list}",
+"oa.p.o.chg_repriced":"改價 {list}",
+"oa.p.o.chg_fee":"配送費 {from} → {to}",
+"oa.p.o.chg_made":"（已做，記損耗）",
+"oa.p.o.chg_money":"只改了金額",
+"oa.p.o.chg_log":"平臺改單記錄",
+"oa.p.o.chg_rev":"第 {n} 版 · {why}",
+"src.platform":"平臺改單",
+"po.o.credited":"平臺補款",
+"oa.p.credited":"平臺補款 {d}",
+"po.o.credited_in":"含平臺補款 {a}"
 }

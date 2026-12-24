@@ -57,6 +57,10 @@ func (s *Server) pushRoutes(r *gin.Engine) {
 		s.platformCatalog)
 	s.platformHandle(g, "POST", "/orders", classPush, "Push an order your customer placed", s.platformPush)
 	s.platformHandle(g, "GET", "/orders/:no", classCalls, "One of your orders: its state and our amounts", s.pushedOrder)
+	s.platformHandle(g, "PUT", "/orders/:no", classCalls,
+		"Change an order you pushed: send the whole order as it is now with your version number of it (revision), until it is handed over "+
+			"(409 ALREADY_DELIVERED after; 422 LINE_REF_NEEDED when its lines were pushed without line_ref; 422 DELIVERY_BY_FIXED when delivery.by differs)",
+		s.platformReplace)
 	s.platformHandle(g, "POST", "/orders/:no/cancel", classCalls,
 		"The customer or the platform called the order off (until your rider, or the store's, left with it)", s.platformCancel)
 	s.platformHandle(g, "POST", "/orders/:no/rider", classCalls,
@@ -65,7 +69,9 @@ func (s *Server) pushRoutes(r *gin.Engine) {
 	s.platformHandle(g, "PATCH", "/orders/:no/delivery", classCalls,
 		"Change where an order the store delivers goes, who receives it or its delivery fee, until it is delivered "+
 			"(409 NOT_STORE_DELIVERY of an order it does not deliver, 409 EDIT_CLOSED once delivered or called off)", s.platformDelivery)
-	s.platformHandle(g, "POST", "/orders/:no/adjustments", classCalls, "Money you took back from the store after the order", s.platformAdjust)
+	s.platformHandle(g, "POST", "/orders/:no/adjustments", classCalls,
+		"Money you took back from the store after the order (kind deduction, the default), or money you add to what you owe it (kind credit)",
+		s.platformAdjust)
 	// the sandbox only: the store's side played, for the callbacks (§10);
 	// 404 and out of the description on the live site
 	for _, act := range app.SandboxActions {
@@ -96,7 +102,9 @@ func (s *Server) platformBodies() {
 	option := obj(map[string]any{"ref": str("your option's id"), "code": str("our option's code, when you have it"),
 		"name": str("as your customer saw it"), "qty": map[string]any{"type": "integer", "default": 1},
 		"price": cents("what it added, already in the line's unit price")}, "name")
-	line := obj(map[string]any{"ref": str("your item's id: matched to ours once, kept"), "code": str("our item's code, from the catalog"),
+	line := obj(map[string]any{"line_ref": str("your id of this line in this order, at most 60 characters: a changed order (PUT) names by it " +
+		"the line that is still the same. Every line has one, each its own, or none has; an order pushed without them cannot be changed"),
+		"ref": str("your item's id: matched to ours once, kept"), "code": str("our item's code, from the catalog"),
 		"name": str("as your customer saw it"), "qty": map[string]any{"type": "integer", "minimum": 1},
 		"unit_price": cents("one of it on your platform, its options' prices in it; your price is the order's (§7.4)"),
 		"options":    map[string]any{"type": "array", "items": option}, "note": str("the customer's note on the line")},
@@ -140,6 +148,22 @@ func (s *Server) platformBodies() {
 				"payment":    str("prepaid (default): you have the customer's money. cod is refused with 422: the store's rider collects nothing for you"),
 			}, "by"),
 		}, "platform_order_no", "shop_ref", "items")},
+		{"PUT", "/orders/:no", obj(map[string]any{
+			"revision": map[string]any{"type": "integer", "minimum": 2, "description": "your version number of the order: 2 or more, greater with " +
+				"each change. One not greater than the version the order stands at changes nothing and is answered with the order as it is (replayed: true)"},
+			"reason": str("why, shown to the store; 1 to 200 characters"),
+			"items": map[string]any{"type": "array", "items": line, "minItems": 1, "description": "every line of the order as it is now, each " +
+				"with its line_ref. More of a line, or a new one, goes to the kitchen as an add-on; fewer, or a line gone, is taken off (made " +
+				"already: the store's loss, settle it with a credit); another unit_price alone moves no line"},
+			"packaging_fee":  cents("the store's packaging fee now"),
+			"merchant_promo": cents("what the store gives off now"),
+			"platform_promo": cents("what your platform gives off now"),
+			"customer_paid":  cents("what you say the customer paid in all now: we check our total of the changed order against it"),
+			"commission":     cents("what you take now, when you say it; left out, the shop's rate"),
+			"delivery": obj(map[string]any{"by": str("as it was pushed: who delivers an order does not change (422 DELIVERY_BY_FIXED)"),
+				"fee": cents("of an order the store delivers: the delivery fee now (needed). Where it goes is changed with PATCH /orders/{no}/delivery")}),
+			"currency": str("the shop's; another is refused"),
+		}, "revision", "reason", "items", "customer_paid")},
 		{"POST", "/orders/:no/cancel", obj(map[string]any{"reason": str("why"), "occurred_at": when("when")}, "reason")},
 		{"POST", "/orders/:no/rider", obj(map[string]any{
 			"status": str("assigned, arrived, picked_up, delivered or failed; unassigned when the rider no longer comes and nobody does yet"),
@@ -167,8 +191,13 @@ func (s *Server) platformBodies() {
 		{"POST", "/sandbox/orders/:no/reject", obj(map[string]any{"reason": str("why, at most 200 characters; “sandbox” when left out")})},
 		{"POST", "/sandbox/orders/:no/cancel", obj(map[string]any{"reason": str("why, at most 200 characters; “sandbox” when left out")})},
 		{"POST", "/sandbox/orders/:no/deliver-fail", obj(map[string]any{"reason": str("unreachable (default), refused, address or vehicle")})},
-		{"POST", "/orders/:no/adjustments", obj(map[string]any{"amount": cents("what you took back"), "reason": str("why"),
-			"ref": str("your number of it: the same number twice is the same adjustment")}, "amount", "reason", "ref")},
+		{"POST", "/orders/:no/adjustments", obj(map[string]any{
+			"kind": map[string]any{"type": "string", "enum": []string{"deduction", "credit"}, "description": "deduction (the default): money you " +
+				"took back from the store. credit: money you add to what you owe the store for the order (a line you took off that was made " +
+				"already, a mistake of yours, an offer you pay back); the order's own amounts do not move"},
+			"amount": cents("how much, more than 0"), "reason": str("why, shown to the store"),
+			"ref": str("your number of it: the same number twice is the same adjustment, not one more; with another amount or the other " +
+				"kind it is refused (409 IDEMPOTENCY_CONFLICT)")}, "amount", "reason", "ref")},
 	} {
 		key := d.method + " /platform/v1" + d.path
 		r := s.open.platform[key]
@@ -711,6 +740,35 @@ func (s *Server) platformRider(c *gin.Context) {
 		return
 	}
 	r, err := s.App.PushRider(c, partnerOf(c), pushRef(c), in)
+	s.pushReply(c, r, err)
+}
+
+// platformReplace changes a pushed order to what its platform says it is
+// now (docs/PLATFORM_ORDER_CHANGES_DESIGN.md §7.1): what came is kept as it
+// came, as a push is.
+func (s *Server) platformReplace(c *gin.Context) {
+	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 1<<20)
+	raw, err := io.ReadAll(c.Request.Body)
+	if err != nil {
+		fail(c, app.Err(http.StatusRequestEntityTooLarge, "TOO_LARGE", "the order is at most 1 MB"))
+		return
+	}
+	var in app.PushReplaceInput
+	if err := json.Unmarshal(raw, &in); err != nil {
+		fail(c, app.Err(http.StatusUnprocessableEntity, "VALIDATION", "invalid JSON body"))
+		return
+	}
+	r, err := s.App.PushReplace(c, partnerOf(c), pushRef(c), in, raw)
+	// six changes of one order a minute (§11): told when to come back, as
+	// the other limits are
+	var ae *app.Error
+	if errors.As(err, &ae) && ae.Code == "RATE_LIMITED" {
+		if d, _ := ae.Details.(map[string]any); d != nil {
+			if wait, ok := d["retry_after"].(int); ok {
+				c.Header("Retry-After", strconv.Itoa(max(1, wait)))
+			}
+		}
+	}
 	s.pushReply(c, r, err)
 }
 

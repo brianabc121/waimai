@@ -192,7 +192,8 @@ func (s *Server) reconcileSummary(c *gin.Context, bid int64) {
 	}
 	head := []any{w("平台", "Platform"), w("单数", "Orders"), w("平台价营业额", "Dishes at platform prices"), w("商家出资", "Store-funded"),
 		w("平台出资", "Platform-funded"), w("顾客实付", "Customers paid"), w("商家应收", "Store receives"), w("佣金", "Commission"),
-		w("其他扣费", "Other charges"), w("平台扣款", "Taken back"), w("预计到账", "Expected payout"), w("实际到账", "Actual payout"), w("差额", "Difference")}
+		w("其他扣费", "Other charges"), w("平台扣款", "Taken back"), w("平台补款", "Added by the platform"), w("预计到账", "Expected payout"),
+		w("实际到账", "Actual payout"), w("差额", "Difference")}
 	pl := [][]any{head}
 	// a brand's shop on a platform: "一品湘 Grab" once the store has several brands
 	type shop struct{ brand, platform int64 }
@@ -209,14 +210,15 @@ func (s *Server) reconcileSummary(c *gin.Context, bid int64) {
 			actual, diff = m(*p.Actual), m(*p.Diff)
 		}
 		pl = append(pl, []any{name, p.Count, m(p.Subtotal), m(p.Merchant), m(p.Subsidy), m(p.Paid), m(p.Receivable), m(p.Commission),
-			m(p.OtherFees), m(p.Deducted), m(p.Payout), actual, diff})
+			m(p.OtherFees), m(p.Deducted), m(p.Credited), m(p.Payout), actual, diff})
 	}
 	pl = append(pl, []any{}, []any{w("付款时间", "Paid at"), w("订单编号", "Order ID"), w("店内单号", "Store order no."), w("平台", "Platform"), w("平台价营业额", "Dishes at platform prices"),
 		w("商家出资", "Store-funded"), w("平台出资", "Platform-funded"), w("顾客实付", "Customers paid"), w("商家应收", "Store receives"),
-		w("佣金", "Commission"), w("其他扣费", "Other charges"), w("平台扣款", "Taken back"), w("预计到账", "Expected payout")})
+		w("佣金", "Commission"), w("其他扣费", "Other charges"), w("平台扣款", "Taken back"), w("平台补款", "Added by the platform"),
+		w("预计到账", "Expected payout")})
 	for _, o := range porders {
 		pl = append(pl, []any{stamp(&o.PaidAt, loc), o.OrderNo, o.PublicNo, pname[shop{o.BrandID, o.PlatformID}], m(o.Subtotal), m(o.Merchant), m(o.Subsidy), m(o.Paid),
-			m(o.Receivable), m(o.Commission), m(o.OtherFees), m(o.Deducted), m(o.Payout)})
+			m(o.Receivable), m(o.Commission), m(o.OtherFees), m(o.Deducted), m(o.Credited), m(o.Payout)})
 	}
 	sendXLSX(c, fmt.Sprintf("reconcile_%s_%s", from, to), xlsx.Sheet{Name: w("收款汇总", "Takings"), Rows: sum},
 		xlsx.Sheet{Name: w("在线支付核对", "Online payments"), Rows: on}, xlsx.Sheet{Name: w("让利记录", "Discounts"), Rows: dl},

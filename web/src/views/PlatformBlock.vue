@@ -12,7 +12,7 @@ import { can, session } from '../session'
 import type { Order } from '../types'
 import { bpToPct, platformName } from '../platforms'
 import { stableKey } from '../retry'
-import { riderWas } from '../platformOrders'
+import { changeWhat, riderWas } from '../platformOrders'
 import { hm } from '../dispatch'
 import './openapi/platformStrings'
 
@@ -119,9 +119,20 @@ function dropFee(f: { id: number; reason: string; amount: number }) {
           <div v-for="(e, i) in order.platform.push.rider_log" :key="i" :data-status="e.status"><span class="muted">{{ hm(e.at, order.timezone) }}</span> {{ riderStep(e) }}</div>
         </div>
       </template>
+      <div v-if="order.platform.push.revisions?.length" class="pb-rlog small" data-testid="pb-changes">
+        <div class="muted">{{ t('oa.p.o.chg_log') }}</div>
+        <div v-for="v in order.platform.push.revisions" :key="v.revision" :data-revision="v.revision">
+          <span class="muted">{{ hm(v.at, order.timezone) }}</span> {{ t('oa.p.o.chg_rev', { n: v.revision, why: v.reason }) }}：{{ changeWhat(v, order.currency) }}
+          <span class="muted">{{ m(v.total_from) }} → {{ m(v.total_to) }}</span>
+        </div>
+      </div>
       <div v-if="order.platform.push.cancel_reason" class="banner small" data-testid="pb-cancel-reason">{{ t('oa.p.o.cancelled', { why: order.platform.push.cancel_reason }) }}</div>
     </template>
-    <div class="kv"><span>{{ t('po.receivable') }}</span><b data-testid="pb-receivable">{{ m(order.platform.receivable) }}</b></div>
+    <!-- what the platform added since is in the receivable already (平台补款, rule KF12): said under it, with why -->
+    <div class="kv"><span>{{ t('po.receivable') }}
+      <small v-if="order.platform.credited" class="muted" data-testid="pb-credited">{{ t('po.o.credited_in', { a: m(order.platform.credited) }) }}<template
+        v-for="c in order.platform.credits ?? []" :key="c.ref"> · {{ c.reason }}</template></small></span>
+      <b data-testid="pb-receivable">{{ m(order.platform.receivable) }}</b></div>
     <div class="kv"><span>{{ t('po.commission') }}
       <small v-if="commission()" class="muted">{{ commission()!.manual ? t('po.manual') + ' · ' + commission()!.reason : bpToPct(commission()!.rate_bp) + '% × ' + m(commission()!.base) }}</small></span>
       <b data-testid="pb-commission">−{{ m(order.platform.commission) }}</b></div>

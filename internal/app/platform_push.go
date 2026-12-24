@@ -55,6 +55,10 @@ type PushInput struct {
 	// to (docs/PLATFORM_ORDER_CHANGES_DESIGN.md §5.1). Without it Pickup says
 	// who comes for it, as before.
 	Delivery *PushDelivery `json:"delivery"`
+	// change: this is the order as the platform changed it (PushReplace):
+	// the shop is the order's, and of the delivery only who delivers and
+	// the fee are read, where it goes is changed on its own (§6).
+	change bool
 }
 
 // PushDelivery is who delivers a pushed order: the platform's rider
@@ -124,6 +128,10 @@ type PushCustomer struct {
 // PushLine is one line as pushed: UnitPrice is one of it, the options'
 // extra prices in it already.
 type PushLine struct {
+	// LineRef is the platform's own number of the line in this order: a
+	// changed order (PUT, PushReplace) names by it the line that is still
+	// the same one. Every line has one, each its own, or none has.
+	LineRef   string       `json:"line_ref"`
 	Ref       string       `json:"ref"`
 	Code      string       `json:"code"`
 	Name      string       `json:"name"`
@@ -163,6 +171,7 @@ type PushResult struct {
 	Currency        string     `json:"currency"`
 	Commission      int64      `json:"commission"`
 	Deducted        int64      `json:"deducted"`
+	Credited        int64      `json:"credited"`
 	Payout          int64      `json:"payout"`
 	UnmatchedLines  int        `json:"unmatched_lines"`
 	RiderStatus     string     `json:"rider_status"`
@@ -170,6 +179,10 @@ type PushResult struct {
 	CreatedAt       time.Time  `json:"created_at"`
 	ReadyAt         *time.Time `json:"ready_at"`
 	Replayed        bool       `json:"replayed"`
+	// Revision is the version the order stands at: 1 as it was pushed, then
+	// the number the platform gave its latest change that was made
+	// (docs/PLATFORM_ORDER_CHANGES_DESIGN.md §7.1).
+	Revision int `json:"revision"`
 	// TypedFirst: the store had typed this order in from the platform's
 	// tablet before it came: the push hangs on that order, nothing new was
 	// made, the amounts are the store's (review a8647ba E-3).
@@ -228,7 +241,7 @@ func (in *PushInput) check() error {
 		return OpenFieldError("platform_order_no", "the platform's number of the order: 1 to 40 letters, digits or - _ # . and spaces")
 	}
 	in.ShopRef = strings.TrimSpace(in.ShopRef)
-	if in.ShopRef == "" {
+	if in.ShopRef == "" && !in.change {
 		return OpenFieldError("shop_ref", "the platform's number of the shop")
 	}
 	said := in.Pickup != ""
@@ -258,9 +271,20 @@ func (in *PushInput) check() error {
 	if len(in.Items) > pushMaxLines {
 		return OpenFieldError("items", fmt.Sprintf("at most %d lines", pushMaxLines))
 	}
+	refs := map[string]bool{}
 	for i := range in.Items {
 		l := &in.Items[i]
 		f := fmt.Sprintf("items[%d].", i)
+		if l.LineRef, err = pushText(l.LineRef, 60, f+"line_ref"); err != nil {
+			return err
+		}
+		switch {
+		case (l.LineRef == "") != (in.Items[0].LineRef == ""):
+			return OpenFieldError(f+"line_ref", "every line has its line_ref, or none has")
+		case l.LineRef != "" && refs[l.LineRef]:
+			return OpenFieldError(f+"line_ref", "two lines have the same line_ref")
+		}
+		refs[l.LineRef] = true
 		if l.Ref, err = pushText(l.Ref, 80, f+"ref"); err != nil {
 			return err
 		}
@@ -355,6 +379,13 @@ func (in *PushInput) checkDelivery(pickupSaid bool) error {
 		return OpenFieldError("delivery.payment", "prepaid only: an order the customer pays for at the door is not taken")
 	default:
 		return OpenFieldError("delivery.payment", "prepaid (cod is not taken)")
+	}
+	if in.change {
+		if d.Fee == nil || *d.Fee < 0 || *d.Fee > 100_000_000 {
+			return OpenFieldError("delivery.fee", "what the customer paid for the delivery, in cents: 0 for none")
+		}
+		in.Delivery = &PushDelivery{By: "store", Fee: d.Fee, Payment: d.Payment}
+		return nil
 	}
 	var err error
 	if d.Address.Line, err = pushText(d.Address.Line, 200, "delivery.address.line"); err != nil {
@@ -742,8 +773,8 @@ func (a *App) PushOrder(ctx context.Context, p *OpenPartner, in PushInput, raw [
 		}
 		for i, l := range pushed {
 			if _, err := tx.Exec(ctx, `INSERT INTO platform_push_lines (order_item_id, order_id, seq, ref, code, name, qty,
-				unit_price, matched) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`, lineIDs[i], orderID, i+1, l.in.Ref, l.in.Code, l.in.Name,
-				l.in.Qty, *l.in.UnitPrice, l.matched); err != nil {
+				unit_price, matched, line_ref) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`, lineIDs[i], orderID, i+1, l.in.Ref, l.in.Code, l.in.Name,
+				l.in.Qty, *l.in.UnitPrice, l.matched, l.in.LineRef); err != nil {
 				return err
 			}
 		}
@@ -900,7 +931,8 @@ func (a *App) pushResult(ctx context.Context, q Querier, p *OpenPartner, orderID
 		COALESCE(k.delivered_at, o.completed_at),
 		COALESCE(NULLIF(k.fail_code, ''), (SELECT j.fail_code FROM courier_jobs j WHERE j.order_id = o.id AND j.status = 'failed'
 			ORDER BY j.id DESC LIMIT 1), ''), c.service IS NOT NULL, COALESCE(c.track_url, ''),
-		(SELECT max(x.occurred_at) FROM platform_push_changes x WHERE x.order_id = o.id AND x.kind = 'delivery' AND x.outcome = 'applied')
+		(SELECT max(x.occurred_at) FROM platform_push_changes x WHERE x.order_id = o.id AND x.kind = 'delivery' AND x.outcome = 'applied'),
+		pp.revision
 		FROM platform_pushes pp JOIN orders o ON o.id = pp.order_id
 		LEFT JOIN delivery_tasks k ON k.order_id = o.id AND k.status <> 'cancelled' AND o.platform_pickup = 'store'
 		LEFT JOIN users u ON u.id = k.rider_id
@@ -911,7 +943,7 @@ func (a *App) pushResult(ctx context.Context, q Querier, p *OpenPartner, orderID
 		Scan(&r.orderID, &r.OrderID, &r.PublicNo, &r.PlatformOrderNo, &r.ShopRef, &r.AmountCheck, &r.PlatformPaid, &r.OurTotal, &r.Total,
 			&r.Currency, &r.UnmatchedLines, &r.RiderStatus, &r.CancelReason, &r.CreatedAt, &r.ReadyAt, &acc, &ful, &pack, &r.BranchID,
 			&r.TypedFirst, &r.DaySeq, &pickup, &d.Fee, &d.DeliverBy, &task, &d.RiderName, &d.RiderPhone, &d.AssignedAt,
-			&d.PickedUpAt, &d.DeliveredAt, &failCode, &d.Courier, &d.TrackURL, &d.ChangedAt)
+			&d.PickedUpAt, &d.DeliveredAt, &failCode, &d.Courier, &d.TrackURL, &d.ChangedAt, &r.Revision)
 	if isNoRows(err) {
 		return nil, ErrNotFound
 	} else if err != nil {
@@ -941,7 +973,7 @@ func (a *App) pushResult(ctx context.Context, q Querier, p *OpenPartner, orderID
 		return nil, err
 	}
 	if x := info[orderID]; x != nil {
-		r.Commission, r.Deducted, r.Payout = x.Commission, x.Deducted, x.Payout
+		r.Commission, r.Deducted, r.Credited, r.Payout = x.Commission, x.Deducted, x.Credited, x.Payout
 	}
 	return &r, nil
 }
@@ -1086,6 +1118,37 @@ type PushAdjustInput struct {
 	Amount int64  `json:"amount"`
 	Reason string `json:"reason"`
 	Ref    string `json:"ref"`
+	// Kind: deduction (the default: money taken back) or credit (money the
+	// platform adds to what it owes the store: 平台补款, rule KF12).
+	Kind string `json:"kind"`
+}
+
+// PushCreditsAnOrder is how many credits a platform gives one order: a
+// platform whose code loops with a new number each time stops here.
+const PushCreditsAnOrder = 20
+
+// PlatformCredit is a credit of the platform's on an order.
+type PlatformCredit struct {
+	Ref    string    `json:"ref"`
+	Amount int64     `json:"amount"`
+	Reason string    `json:"reason"`
+	At     time.Time `json:"at"`
+}
+
+// loadPlatformCredits puts the platforms' credits on the orders of out.
+func loadPlatformCredits(ctx context.Context, q Querier, ids []int64, out map[int64]*PlatformInfo) error {
+	return rowsEach(ctx, q, `SELECT order_id, ref, amount, reason, created_at FROM platform_credits WHERE order_id = ANY($1)
+		ORDER BY order_id, id`, []any{ids}, func(r pgx.Rows) error {
+		var oid int64
+		var c PlatformCredit
+		if err := r.Scan(&oid, &c.Ref, &c.Amount, &c.Reason, &c.At); err != nil {
+			return err
+		}
+		if info := out[oid]; info != nil {
+			info.Credits = append(info.Credits, c)
+		}
+		return nil
+	})
 }
 
 // PushAdjust records what the platform took back as a platform deduction
@@ -1111,6 +1174,14 @@ func (a *App) PushAdjust(ctx context.Context, p *OpenPartner, no PushRef, in Pus
 	if in.Amount <= 0 || in.Amount > 100_000_000 {
 		return nil, OpenFieldError("amount", "more than 0, in cents")
 	}
+	credit := false
+	switch strings.TrimSpace(in.Kind) {
+	case "", "deduction":
+	case "credit":
+		credit = true
+	default:
+		return nil, OpenFieldError("kind", "deduction (the default) or credit")
+	}
 	id, err := pushOrderOf(ctx, a.DB, p, no)
 	if err != nil {
 		return nil, err
@@ -1121,7 +1192,55 @@ func (a *App) PushAdjust(ctx context.Context, p *OpenPartner, no PushRef, in Pus
 		if err != nil {
 			return err
 		}
-		var had int64
+		// one number is one adjustment of one kind, for ever (KF12, KF5):
+		// the same again is answered with the order as it is, another
+		// amount or the other kind is a conflict
+		var had, hadCredit int64
+		err = tx.QueryRow(ctx, `SELECT amount FROM platform_credits WHERE order_id=$1 AND ref=$2`, id, ref).Scan(&hadCredit)
+		if err != nil && !isNoRows(err) {
+			return err
+		}
+		if err == nil {
+			if !credit || hadCredit != in.Amount {
+				return ErrD(http.StatusConflict, "IDEMPOTENCY_CONFLICT", "this adjustment number was recorded as a credit of another amount, or as a credit",
+					map[string]any{"field": "ref", "amount": hadCredit, "kind": "credit"})
+			}
+			return nil
+		}
+		if credit {
+			if err := tx.QueryRow(ctx, `SELECT amount FROM platform_adjust_refs WHERE order_id=$1 AND ref=$2`, id, ref).Scan(&had); err == nil {
+				return ErrD(http.StatusConflict, "IDEMPOTENCY_CONFLICT", "this adjustment number was recorded as a deduction",
+					map[string]any{"field": "ref", "amount": had, "kind": "deduction"})
+			} else if !isNoRows(err) {
+				return err
+			}
+			// the order's own amounts do not move (KF13): the platform owes
+			// the store this much more, whatever became of the order (it
+			// may have been called off with the food made); not of one the
+			// store never took
+			if o.Acceptance == "rejected" {
+				return ErrInvalidState("the store did not take this order")
+			}
+			var credits int
+			if err := tx.QueryRow(ctx, `SELECT count(*) FROM platform_credits WHERE order_id=$1`, id).Scan(&credits); err != nil {
+				return err
+			}
+			if credits >= PushCreditsAnOrder {
+				return OpenFieldError("ref", fmt.Sprintf("an order takes at most %d credits", PushCreditsAnOrder))
+			}
+			if _, err := tx.Exec(ctx, `INSERT INTO platform_credits (order_id, branch_id, partner_id, ref, amount, reason)
+				VALUES ($1,$2,$3,$4,$5,$6)`, id, o.BranchID, p.ID, ref, in.Amount, reason); err != nil {
+				return wrap("record the platform's credit", err)
+			}
+			if err := bump(ctx, tx, id); err != nil {
+				return err
+			}
+			if err := audit(ctx, tx, o.BranchID, id, actor, "order.platform_credit", map[string]any{"partner_id": p.ID, "partner": p.Name,
+				"amount": in.Amount, "reason": reason, "ref": ref}); err != nil {
+				return err
+			}
+			return notify(ctx, tx, Event{BranchID: o.BranchID, OrderID: id})
+		}
 		err = tx.QueryRow(ctx, `SELECT amount FROM platform_adjust_refs WHERE order_id=$1 AND ref=$2`, id, ref).Scan(&had)
 		if err == nil {
 			if had != in.Amount {

@@ -109,7 +109,8 @@ func (a *App) AdminPushes(ctx context.Context, f AdminPushFilter) ([]AdminPushRo
 			pp.platform_paid, pp.our_total, pp.amount_check, pp.unmatched_lines,
 			COALESCE((SELECT sum(r.amount) FROM order_refunds r WHERE r.order_id = pp.order_id), 0),
 			o.acceptance_status, o.fulfillment_status, o.packing_status, o.currency, pp.created_at, pp.partner_id, p.name,
-			pp.branch_id, b.name
+			pp.branch_id, b.name,
+			COALESCE((SELECT sum(c.amount) FROM platform_credits c WHERE c.order_id = pp.order_id), 0), pp.revision
 		FROM platform_pushes pp JOIN orders o ON o.id = pp.order_id JOIN delivery_platforms d ON d.id = pp.platform_id
 		JOIN open_partners p ON p.id = pp.partner_id JOIN branches b ON b.id = pp.branch_id LEFT JOIN brands br ON br.id = o.brand_id
 		WHERE pp.created_at >= $1 AND ($2 = 0 OR pp.partner_id = $2)
@@ -121,7 +122,7 @@ func (a *App) AdminPushes(ctx context.Context, f AdminPushFilter) ([]AdminPushRo
 			var acc, ful, pack string
 			err := r.Scan(&p.OrderID, &p.PublicNo, &p.Platform, &p.Brand, &p.PlatformOrderNo, &p.ShopRef, &p.PlatformPaid,
 				&p.OurTotal, &p.AmountCheck, &p.UnmatchedLines, &p.Deducted, &acc, &ful, &pack, &p.Currency, &p.CreatedAt,
-				&p.PartnerID, &p.Partner, &p.BranchID, &p.Store)
+				&p.PartnerID, &p.Partner, &p.BranchID, &p.Store, &p.Credited, &p.Revision)
 			p.Difference = p.OurTotal - p.PlatformPaid
 			p.Status = pushStatus(acc, ful, pack)
 			out = append(out, p)
@@ -162,6 +163,26 @@ type AdminPushDetail struct {
 	// Changes are what the platform sent to change the order's delivery
 	// since (docs/PLATFORM_ORDER_CHANGES_DESIGN.md §6), oldest first.
 	Changes []PushedChange `json:"changes"`
+	// Revisions are the platform's changes of the order itself (§7.1),
+	// oldest first; Credits what it added to what it owes the store (§7.3).
+	Revisions []PushedRevision `json:"revisions"`
+	Credits   []PlatformCredit `json:"credits"`
+}
+
+// PushedRevision is one change of the order as its platform sent it: the
+// whole order again. Body is what came, nil after 30 days.
+type PushedRevision struct {
+	ID           int64           `json:"id"`
+	Revision     int             `json:"revision"`
+	Reason       string          `json:"reason"`
+	CreatedAt    time.Time       `json:"created_at"`
+	TotalFrom    int64           `json:"total_from"`
+	TotalTo      int64           `json:"total_to"`
+	FeeFrom      int64           `json:"fee_from"`
+	FeeTo        int64           `json:"fee_to"`
+	PlatformPaid int64           `json:"platform_paid"`
+	OurTotal     int64           `json:"our_total"`
+	Body         json.RawMessage `json:"body"`
 }
 
 // PushedChange is one change of an order's delivery as its platform sent it:
@@ -188,12 +209,14 @@ func (a *App) AdminPushDetail(ctx context.Context, actor AdminActor, orderID int
 			pp.platform_paid, pp.our_total, pp.amount_check, pp.unmatched_lines,
 			COALESCE((SELECT sum(r.amount) FROM order_refunds r WHERE r.order_id = pp.order_id), 0),
 			o.acceptance_status, o.fulfillment_status, o.packing_status, o.currency, pp.created_at, pp.partner_id, p.name,
-			pp.branch_id, b.name, pp.commission_given, pp.rider_status, pp.cancel_reason, pp.accept_mode, pp.body
+			pp.branch_id, b.name, pp.commission_given, pp.rider_status, pp.cancel_reason, pp.accept_mode, pp.body,
+			COALESCE((SELECT sum(c.amount) FROM platform_credits c WHERE c.order_id = pp.order_id), 0), pp.revision
 		FROM platform_pushes pp JOIN orders o ON o.id = pp.order_id JOIN delivery_platforms dp ON dp.id = pp.platform_id
 		JOIN open_partners p ON p.id = pp.partner_id JOIN branches b ON b.id = pp.branch_id LEFT JOIN brands br ON br.id = o.brand_id
 		WHERE pp.order_id=$1`, orderID).Scan(&d.OrderID, &d.PublicNo, &d.Platform, &d.Brand, &d.PlatformOrderNo, &d.ShopRef,
 		&d.PlatformPaid, &d.OurTotal, &d.AmountCheck, &d.UnmatchedLines, &d.Deducted, &acc, &ful, &pack, &d.Currency, &d.CreatedAt,
-		&d.PartnerID, &d.Partner, &d.BranchID, &d.Store, &d.CommissionGiven, &d.RiderStatus, &d.CancelReason, &d.AcceptMode, &sealed)
+		&d.PartnerID, &d.Partner, &d.BranchID, &d.Store, &d.CommissionGiven, &d.RiderStatus, &d.CancelReason, &d.AcceptMode, &sealed,
+		&d.Credited, &d.Revision)
 	if isNoRows(err) {
 		return nil, ErrNotFound
 	} else if err != nil {
@@ -247,6 +270,42 @@ func (a *App) AdminPushDetail(ctx context.Context, actor AdminActor, orderID int
 		if err == nil && json.Valid(raw) {
 			d.Changes[i].Body, read = raw, true
 		}
+	}
+	d.Revisions = []PushedRevision{}
+	var sealedRevisions [][]byte
+	if err := rowsEach(ctx, a.DB, `SELECT id, revision, reason, created_at, total_from, total_to, fee_from, fee_to, platform_paid, our_total, body
+		FROM platform_push_revisions WHERE order_id=$1 ORDER BY id`, []any{orderID},
+		func(r pgx.Rows) error {
+			var v PushedRevision
+			var b []byte
+			err := r.Scan(&v.ID, &v.Revision, &v.Reason, &v.CreatedAt, &v.TotalFrom, &v.TotalTo, &v.FeeFrom, &v.FeeTo, &v.PlatformPaid, &v.OurTotal, &b)
+			d.Revisions = append(d.Revisions, v)
+			sealedRevisions = append(sealedRevisions, b)
+			return err
+		}); err != nil {
+		return nil, err
+	}
+	for i, b := range sealedRevisions {
+		if len(b) == 0 {
+			continue
+		}
+		raw, err := a.open(ctx, pushRevisionWhat(d.Revisions[i].ID), b)
+		if err != nil && !sealUnreadable(err) {
+			return nil, err
+		}
+		if err == nil && json.Valid(raw) {
+			d.Revisions[i].Body, read = raw, true
+		}
+	}
+	d.Credits = []PlatformCredit{}
+	if err := rowsEach(ctx, a.DB, `SELECT ref, amount, reason, created_at FROM platform_credits WHERE order_id=$1 ORDER BY id`, []any{orderID},
+		func(r pgx.Rows) error {
+			var c PlatformCredit
+			err := r.Scan(&c.Ref, &c.Amount, &c.Reason, &c.At)
+			d.Credits = append(d.Credits, c)
+			return err
+		}); err != nil {
+		return nil, err
 	}
 	if read {
 		if err := adminAudit(ctx, a.DB, actor, "open_push.body_read", "order", orderID,

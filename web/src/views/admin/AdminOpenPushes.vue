@@ -16,11 +16,15 @@ import { count, fmtDateTime, pct, qs } from './util'
 interface Summary { partner_id: number; partner: string; status: string; pushed: number; mismatch: number; unmatched: number; cancelled: number; refused: number
   reasons: { code: string; count: number }[]; callbacks_ok: number; callbacks_failed: number; callbacks_pending: number }
 interface Push { order_id: number; public_no: string; platform: string; brand: string; platform_order_no: string; shop_ref: string; platform_paid: number
-  our_total: number; difference: number; amount_check: string; unmatched_lines: number; deducted: number; status: string; currency: string; created_at: string
+  our_total: number; difference: number; amount_check: string; unmatched_lines: number; deducted: number; credited: number; revision: number; status: string; currency: string; created_at: string
   partner_id: number; partner: string; branch_id: number; store: string }
 interface Line { seq: number; ref: string; code: string; name: string; qty: number; unit_price: number; matched: string; matched_at?: string; item_id: number; item: string }
 interface Change { id: number; kind: string; occurred_at: string; created_at: string; outcome: string; reason: string; fee: number | null; paid: number | null; body: unknown }
-interface Detail extends Push { commission_given: number | null; rider_status: string; cancel_reason: string; accept_mode: string; body: unknown; lines: Line[]; changes: Change[] }
+interface Revision { id: number; revision: number; reason: string; created_at: string; total_from: number; total_to: number; fee_from: number; fee_to: number
+  platform_paid: number; our_total: number; body: unknown }
+interface Credit { ref: string; amount: number; reason: string; at: string }
+interface Detail extends Push { commission_given: number | null; rider_status: string; cancel_reason: string; accept_mode: string; body: unknown; lines: Line[]; changes: Change[]
+  revisions: Revision[]; credits: Credit[] }
 
 const route = useRoute(), router = useRouter()
 const HOURS = [1, 24, 168, 720]
@@ -134,6 +138,8 @@ const mTone: Record<string, string> = { code: 'ok', map: 'ok', name: 'ok', later
                 <span v-else class="tag ok">{{ t('oa.p.ok') }}</span></td></tr>
               <tr v-if="one.commission_given != null"><td>{{ t('ad.opp.commission') }}</td><td class="num">{{ money(one.commission_given, one.currency) }}</td></tr>
               <tr v-if="one.deducted"><td>{{ t('ad.opp.deducted') }}</td><td class="num">{{ money(one.deducted, one.currency) }}</td></tr>
+              <tr v-if="one.credited"><td>{{ t('ad.opp.credited') }}</td><td class="num" data-testid="opp-credited">{{ money(one.credited, one.currency) }}</td></tr>
+              <tr v-if="one.revision > 1"><td>{{ t('ad.opp.revision') }}</td><td class="num" data-testid="opp-revision">{{ one.revision }}</td></tr>
               <tr v-if="one.rider_status"><td>{{ t('oa.p.o.rider') }}</td><td>{{ t('oa.p.o.rider_st.' + one.rider_status) }}</td></tr>
               <tr v-if="one.cancel_reason"><td>{{ t('ad.opp.w.cancelled') }}</td><td>{{ one.cancel_reason }}</td></tr>
             </tbody>
@@ -165,6 +171,27 @@ const mTone: Record<string, string> = { code: 'ok', map: 'ok', name: 'ok', later
               <pre v-if="c.body" class="opp-pre">{{ JSON.stringify(c.body, null, 2) }}</pre>
               <p v-else class="muted small">{{ t('ad.opp.body_gone') }}</p>
             </div>
+          </template>
+          <!-- the platform's changes of the order itself, and what it added to what it owes the store (§7) -->
+          <template v-if="one.revisions?.length">
+            <h3>{{ t('ad.opp.revisions') }}</h3>
+            <div v-for="v in one.revisions" :key="v.id" class="opp-chg" :data-revision="v.revision" data-testid="opp-revision-row">
+              <div class="small"><span class="tag ok">{{ t('ad.opp.rev.n', { n: v.revision }) }}</span>
+                {{ fmtDateTime(v.created_at) }} · {{ v.reason }} · {{ money(v.total_from, one.currency) }} → {{ money(v.total_to, one.currency) }}
+                <template v-if="v.fee_from !== v.fee_to"> · {{ t('ad.opp.chg.fee', { a: money(v.fee_to, one.currency) }) }}</template>
+                · {{ t('ad.opp.chg.paid', { a: money(v.platform_paid, one.currency) }) }}</div>
+              <pre v-if="v.body" class="opp-pre">{{ JSON.stringify(v.body, null, 2) }}</pre>
+              <p v-else class="muted small">{{ t('ad.opp.body_gone') }}</p>
+            </div>
+          </template>
+          <template v-if="one.credits?.length">
+            <h3>{{ t('ad.opp.credits') }}</h3>
+            <table class="data small" data-testid="opp-credits">
+              <tbody>
+                <tr v-for="c in one.credits" :key="c.ref"><td>{{ fmtDateTime(c.at) }}</td><td class="mono">{{ c.ref }}</td><td>{{ c.reason }}</td>
+                  <td class="right num">{{ money(c.amount, one.currency) }}</td></tr>
+              </tbody>
+            </table>
           </template>
           <p class="small muted">{{ t('ad.opp.logged') }}</p>
         </div>

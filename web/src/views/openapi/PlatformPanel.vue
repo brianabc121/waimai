@@ -18,7 +18,7 @@ interface Binding {
 }
 interface Push {
   order_id: number; public_no: string; platform: string; brand: string; platform_order_no: string; shop_ref: string; platform_paid: number
-  our_total: number; difference: number; amount_check: string; unmatched_lines: number; deducted: number; status: string; currency: string; created_at: string
+  our_total: number; difference: number; amount_check: string; unmatched_lines: number; deducted: number; credited?: number; status: string; currency: string; created_at: string
 }
 interface Unmatched {
   brand_id: number; brand: string; platform_id: number; platform: string; ref: string; code: string; name: string; unit_price: number
@@ -223,7 +223,8 @@ onMounted(() => { void loadShops(); void loadPushes(); void loadUnmatched(); voi
                 <td><span v-if="p.amount_check === 'mismatch'" class="tag bad" data-testid="pp-diff">{{ t('oa.p.diff', { d: m(Math.abs(p.difference), p.currency) }) }}</span>
                   <span v-else class="tag ok">{{ t('oa.p.ok') }}</span>
                   <span v-if="p.unmatched_lines" class="tag warn" data-testid="pp-unm">{{ t('oa.p.unm', { n: p.unmatched_lines }) }}</span>
-                  <div v-if="p.deducted" class="muted small">{{ t('oa.p.deducted', { d: m(p.deducted, p.currency) }) }}</div></td>
+                  <div v-if="p.deducted" class="muted small">{{ t('oa.p.deducted', { d: m(p.deducted, p.currency) }) }}</div>
+                  <div v-if="p.credited" class="muted small" data-testid="pp-credited">{{ t('oa.p.credited', { d: m(p.credited, p.currency) }) }}</div></td>
               </tr>
               <tr v-if="!pushes.busy && !pushes.items.length"><td :colspan="several ? 6 : 5" class="ox-empty">{{ t('oa.p.pushes_none') }}</td></tr>
             </tbody>

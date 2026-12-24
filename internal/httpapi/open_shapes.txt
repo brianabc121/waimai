@@ -274,7 +274,9 @@
   $.payment_status string
   $.platform object|null
   $.platform.commission integer
+  $.platform.credited integer
   $.platform.currency string
+  $.platform.deducted integer
   $.platform.delivery_by string
   $.platform.name string
   $.platform.order_no string
@@ -282,6 +284,7 @@
   $.platform.payout integer
   $.platform.platform_id string
   $.platform.receivable integer
+  $.platform.revision integer
   $.platform_service_fee object|null
   $.platform_service_fee.base integer
   $.platform_service_fee.cap integer

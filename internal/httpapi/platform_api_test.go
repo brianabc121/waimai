@@ -215,6 +215,86 @@ func TestPlatformPushAPI(t *testing.T) {
 		t.Fatalf("the rider's steps: %v", steps)
 	}
 
+	// the platform changes an order it pushed (docs/PLATFORM_ORDER_CHANGES_DESIGN.md §7.1, rule KF10): the whole order
+	// again with its version number. Pushed 2 × 85.00 = 170.00 (commission 30% = 51.00, payout 119.00); changed to
+	// 3 × 85.00 = 255.00: commission 30% × 255.00 = 76.50, payout 255.00 − 76.50 = 178.50
+	chgNo := uniq("GF-")
+	chg := map[string]any{"platform_order_no": chgNo, "shop_ref": shop, "currency": "PHP",
+		"items":         []map[string]any{{"line_ref": "L1", "ref": "g-1", "code": "T1", "name": "tea", "qty": 2, "unit_price": 8500}},
+		"customer_paid": 17000}
+	_, got = pc.want(201, "", "POST", "/orders", chg)
+	if dataOf(got)["revision"].(float64) != 1 {
+		t.Fatalf("pushed at version: %v", got)
+	}
+	more := map[string]any{"revision": 2, "reason": "one more tea", "customer_paid": 25500,
+		"items": []map[string]any{{"line_ref": "L1", "ref": "g-1", "code": "T1", "name": "tea", "qty": 3, "unit_price": 8500}}}
+	_, got = pc.want(200, "", "PUT", "/orders/"+chgNo, more)
+	if d := dataOf(got); d["revision"].(float64) != 2 || d["replayed"] != false || d["total"].(float64) != 25500 || d["amount_check"] != "ok" ||
+		d["commission"].(float64) != 7650 || d["payout"].(float64) != 17850 {
+		t.Fatalf("changed: %v, hand-worked 25500 7650 17850", d)
+	}
+	_, got = pc.want(200, "", "PUT", "/orders/"+chgNo, more)
+	if d := dataOf(got); d["replayed"] != true || d["total"].(float64) != 25500 {
+		t.Fatalf("the same version again: %v", d)
+	}
+	// said badly: the field is named; a line without its number, another who delivers, an order pushed without numbers
+	_, said := pc.want(422, "VALIDATION", "PUT", "/orders/"+chgNo, map[string]any{"revision": 3, "customer_paid": 25500,
+		"items": []map[string]any{{"line_ref": "L1", "ref": "g-1", "code": "T1", "name": "tea", "qty": 3, "unit_price": 8500}}})
+	if d, _ := said["error"].(map[string]any)["details"].(map[string]any); d["field"] != "reason" {
+		t.Fatalf("a change without its reason: %v", said)
+	}
+	_, said = pc.want(422, "LINE_REF_NEEDED", "PUT", "/orders/"+chgNo, map[string]any{"revision": 3, "reason": "x", "customer_paid": 25500,
+		"items": []map[string]any{{"ref": "g-1", "code": "T1", "name": "tea", "qty": 3, "unit_price": 8500}}})
+	if d, _ := said["error"].(map[string]any)["details"].(map[string]any); d["field"] != "items[0].line_ref" {
+		t.Fatalf("a line without its number: %v", said)
+	}
+	more["revision"], more["delivery"] = 3, map[string]any{"by": "customer"}
+	pc.want(422, "DELIVERY_BY_FIXED", "PUT", "/orders/"+chgNo, more)
+	delete(more, "delivery")
+	pc.want(422, "LINE_REF_NEEDED", "PUT", "/orders/"+no, more)
+	pc.want(404, "ORDER_NOT_FOUND", "PUT", "/orders/"+uniq("GF-"), more)
+	// the desk has it in red until someone says they saw it
+	if err := a.DB.QueryRow(ctx, `SELECT order_id FROM platform_pushes WHERE partner_id=$1 AND platform_order_no=$2`, pid, chgNo).Scan(&deskID); err != nil {
+		t.Fatal(err)
+	}
+	seenURL = "/merchant/orders/" + fmt.Sprint(deskID) + "/platform-change/seen"
+	newClient(t).want(401, "UNAUTHENTICATED", "POST", seenURL, map[string]any{})
+	desk = login(t, f.cashier).want(200, "", "POST", seenURL, map[string]any{})
+	dp, _ = desk["platform"].(map[string]any)["push"].(map[string]any)
+	revs, _ := dp["revisions"].([]any)
+	if dp["revision"].(float64) != 2 || dp["revision_seen"].(float64) != 2 || len(revs) != 1 {
+		t.Fatalf("the desk's change: %v", dp)
+	}
+	if v, _ := revs[0].(map[string]any); v["total_from"].(float64) != 17000 || v["total_to"].(float64) != 25500 || len(v["added"].([]any)) != 1 ||
+		v["reason"] != "one more tea" {
+		t.Fatalf("the change written down: %v", revs)
+	}
+	// the platform adds to what it owes the store for the order (§7.3, rule KF12): 20.00 under its number C1. The order
+	// stays 255.00; payout 255.00 + 20.00 − 76.50 = 198.50. The number again is the same credit; with another amount,
+	// or as a deduction, it is refused
+	credit := map[string]any{"kind": "credit", "amount": 2000, "reason": "our mistake", "ref": "C1"}
+	_, got = pc.want(200, "", "POST", "/orders/"+chgNo+"/adjustments", credit)
+	if d := dataOf(got); d["total"].(float64) != 25500 || d["credited"].(float64) != 2000 || d["deducted"].(float64) != 0 ||
+		d["commission"].(float64) != 7650 || d["payout"].(float64) != 19850 {
+		t.Fatalf("credited: %v, hand-worked 25500 2000 7650 19850", d)
+	}
+	_, got = pc.want(200, "", "POST", "/orders/"+chgNo+"/adjustments", credit)
+	if d := dataOf(got); d["credited"].(float64) != 2000 || d["payout"].(float64) != 19850 {
+		t.Fatalf("the same credit again: %v", d)
+	}
+	credit["amount"] = 2500
+	pc.want(409, "IDEMPOTENCY_CONFLICT", "POST", "/orders/"+chgNo+"/adjustments", credit)
+	pc.want(409, "IDEMPOTENCY_CONFLICT", "POST", "/orders/"+chgNo+"/adjustments", map[string]any{"amount": 2000, "reason": "our mistake", "ref": "C1"})
+	_, said = pc.want(422, "VALIDATION", "POST", "/orders/"+chgNo+"/adjustments", map[string]any{"kind": "gift", "amount": 2000, "reason": "x", "ref": "C2"})
+	if d, _ := said["error"].(map[string]any)["details"].(map[string]any); d["field"] != "kind" {
+		t.Fatalf("a kind we do not know: %v", said)
+	}
+	desk = login(t, f.cashier).want(200, "", "GET", "/merchant/orders/"+fmt.Sprint(deskID), nil)
+	if dpl, _ := desk["platform"].(map[string]any); dpl["credited"].(float64) != 2000 || dpl["payout"].(float64) != 19850 ||
+		len(dpl["credits"].([]any)) != 1 {
+		t.Fatalf("the desk's credit: %v", dpl)
+	}
+
 	// an order the store delivers itself (docs/PLATFORM_ORDER_CHANGES_DESIGN.md §5): refused until the owner turns it
 	// on for this shop (the owner only); then it comes with the address, the number to call and the fee
 	shipNo := uniq("GF-")
@@ -404,8 +484,9 @@ func TestPlatformPushAPI(t *testing.T) {
 		Scan(&pushes, &stored); err != nil {
 		t.Fatal(err)
 	}
-	// (five as the platform's rider collects, one the store delivers, two that waited for a connection)
-	if pushes != 8 || stored != 8 {
+	// (five as the platform's rider collects, one that its platform then changed, one the store delivers, two that
+	// waited for a connection)
+	if pushes != 9 || stored != 9 {
 		t.Fatalf("logged %d pushes, %d with the store", pushes, stored)
 	}
 
