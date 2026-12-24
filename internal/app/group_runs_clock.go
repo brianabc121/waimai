@@ -23,6 +23,11 @@ const runsPerTick = 20
 // whose orders are all finished, handed over, left at the shelf or brought
 // back and closed, is done (送完, SJ29–SJ30).
 func (a *App) RunGroupRunClock(ctx context.Context) (int, error) {
+	// the weekly plans whose hour came start their runs (SJ33, group_run_places.go)
+	made, err := a.runPlacePlans(ctx)
+	if err != nil {
+		return made, err
+	}
 	if _, err := a.DB.Exec(ctx, `UPDATE group_runs r SET status='done', updated_at=now()
 		WHERE r.status = 'closed' AND NOT EXISTS (SELECT 1 FROM orders o WHERE o.group_run_id = r.id
 		  AND o.acceptance_status IN ('pending', 'accepted') AND o.completed_at IS NULL)`); err != nil {
@@ -42,7 +47,7 @@ func (a *App) RunGroupRunClock(ctx context.Context) (int, error) {
 	if err != nil {
 		return 0, err
 	}
-	n := 0
+	n := made
 	for _, id := range ids {
 		m, err := a.closeRun(ctx, id)
 		n += m

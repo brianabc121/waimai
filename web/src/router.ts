@@ -182,6 +182,8 @@ export const router = createRouter({
     { path: '/j/:code', component: () => import('./views/groups/OwnGroupJoin.vue'), props: true },
     // a group order's link, for anyone who has it (docs/MERCHANT_GROUP_ORDER_DESIGN.md FX5, FX8)
     { path: '/go/:code', component: () => import('./views/groups/GroupOrderLink.vue'), props: true },
+    // a store's saved place by its lasting code: the runs there (docs/MERCHANT_GROUP_ORDER_DESIGN.md SJ32)
+    { path: '/go/p/:code', component: () => import('./views/runs/PlacePage.vue'), props: true },
     { path: '/me/help', component: () => import('./views/me/MeHelp.vue') },
     {
       path: '/merchant', component: () => import('./views/StaffLayout.vue'), meta: { staff: true },
@@ -244,6 +246,7 @@ export const router = createRouter({
         { path: 'group-runs', component: () => import('./views/runs/GroupRunsView.vue') },
         { path: 'group-runs/new', component: () => import('./views/runs/GroupRunForm.vue') },
         { path: 'group-runs/:id(\\d+)/edit', component: () => import('./views/runs/GroupRunForm.vue'), props: true },
+        { path: 'group-runs/places', component: () => import('./views/runs/GroupRunCodes.vue') },
         // the store's posts (docs/FEED_PLAZA_DESIGN.md §5)
         { path: 'posts', component: () => import('./views/PostsView.vue') },
         { path: 'card-sends', component: () => import('./views/CardSendsView.vue') },

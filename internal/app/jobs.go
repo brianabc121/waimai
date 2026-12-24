@@ -410,6 +410,12 @@ func (a *App) runJob(ctx context.Context, j *claimedJob) error {
 			return err
 		}
 		return a.runStoreNote(ctx, p)
+	case "run_place_push":
+		var p runPlacePushJob
+		if err := json.Unmarshal(j.Payload, &p); err != nil {
+			return err
+		}
+		return a.runRunPlacePush(ctx, p)
 	case "order_push":
 		var p orderPushJob
 		if err := json.Unmarshal(j.Payload, &p); err != nil {

@@ -20,6 +20,39 @@ func (s *Server) groupRunRoutes(auth *gin.RouterGroup) {
 	auth.POST("/merchant/branches/:bid/group-runs/:id/close", s.closeGroupRun)
 	auth.POST("/merchant/branches/:bid/group-runs/:id/cancel", s.cancelGroupRun)
 	auth.POST("/merchant/branches/:bid/group-runs/:id/postpone", s.postponeGroupRun)
+	// saved places, their codes and their weekly plans (SJ32, SJ33)
+	auth.GET("/merchant/branches/:bid/run-places", s.withBranch(pGroupManage, func(c *gin.Context, bid int64) {
+		out, err := s.App.RunPlaces(c, bid, currentUser(c))
+		reply(c, gin.H{"places": out}, err)
+	}))
+	auth.POST("/merchant/branches/:bid/run-places", s.withBranch(pGroupManage, func(c *gin.Context, bid int64) {
+		var in app.RunPlaceIn
+		if bind(c, &in) {
+			out, err := s.App.SaveRunPlace(c, bid, 0, currentUser(c), in)
+			reply(c, out, err)
+		}
+	}))
+	auth.PUT("/merchant/branches/:bid/run-places/:pid", s.withBranch(pGroupManage, func(c *gin.Context, bid int64) {
+		pid, ok := idParam(c, "pid")
+		var in app.RunPlaceIn
+		if ok && bind(c, &in) {
+			out, err := s.App.SaveRunPlace(c, bid, pid, currentUser(c), in)
+			reply(c, out, err)
+		}
+	}))
+	auth.DELETE("/merchant/branches/:bid/run-places/:pid", s.withBranch(pGroupManage, func(c *gin.Context, bid int64) {
+		if pid, ok := idParam(c, "pid"); ok {
+			reply(c, gin.H{"ok": true}, s.App.RemoveRunPlace(c, bid, pid, currentUser(c)))
+		}
+	}))
+	auth.PUT("/merchant/branches/:bid/run-places/:pid/plan", s.withBranch(pGroupManage, func(c *gin.Context, bid int64) {
+		pid, ok := idParam(c, "pid")
+		var in app.RunPlan
+		if ok && bind(c, &in) {
+			out, err := s.App.SaveRunPlan(c, bid, pid, currentUser(c), in)
+			reply(c, out, err)
+		}
+	}))
 	// paid first (SJ42–SJ47): the store's codes, the screenshots, saying a
 	// transfer came
 	auth.POST("/merchant/branches/:bid/group-runs/:id/orders/:oid/pay", s.decideRunPay)
@@ -62,6 +95,33 @@ func (s *Server) groupRunRoutes(auth *gin.RouterGroup) {
 // pPayCodesRead: the codes and the screenshots are read by who sets the
 // store up and who runs its group orders.
 var pPayCodesRead = need(app.PermSettings, app.PermGroupManage)
+
+// runPlaceRoutes are a saved place's code as anyone reads it, /go/p/<code>,
+// and a customer asking to be told of its runs (SJ32).
+func (s *Server) runPlaceRoutes(api *gin.RouterGroup) {
+	api.GET("/run-places/:code", s.limit(s.mallLimit), func(c *gin.Context) {
+		var cid int64
+		if cu, err := s.customer(c); err == nil {
+			cid = cu.ID
+		}
+		out, err := s.App.RunPlaceByCode(c, c.Param("code"), cid)
+		reply(c, out, err)
+	})
+	api.POST("/customer/run-places/:code/watch", s.limit(s.publicWrites), func(c *gin.Context) {
+		var in struct {
+			On bool `json:"on"`
+		}
+		if !bind(c, &in) {
+			return
+		}
+		cu, ok := s.me(c)
+		if !ok {
+			return
+		}
+		on, err := s.App.WatchRunPlace(c, c.Param("code"), cu.ID, in.On)
+		reply(c, gin.H{"watching": on}, err)
+	})
+}
 
 // customerRunPayRoutes are the customer's side of a run paid first, under
 // the order's link: the store's code to transfer to, the screenshot, and
