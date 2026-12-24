@@ -11,6 +11,10 @@ type Config struct {
 	Addr              string
 	DatabaseURL       string
 	ListenDatabaseURL string // direct (non-pooled) connection: LISTEN and migrations
+	// DBMaxConns is how many connections each process (api, worker) may open
+	// (DB_MAX_CONNS, 20 when unset or not a number; docs/DEPLOY.md §10.5).
+	// pool_max_conns in DATABASE_URL wins over it.
+	DBMaxConns int
 	// MigrateDatabaseURL is the books' owner, for migrations only, when the
 	// app itself connects as the restricted role waimai_app
 	// (docs/DEPLOY.md §8, docs/BALANCE_CHECK.md §5.1). Defaults to ListenDatabaseURL.
@@ -216,6 +220,16 @@ type Config struct {
 	CFPurgeToken string
 }
 
+// dbMaxConns reads DB_MAX_CONNS: 0 (the default, db.DefaultMaxConns) when
+// it is empty, not a number or not positive.
+func dbMaxConns(v string) int {
+	n, err := strconv.Atoi(strings.TrimSpace(v))
+	if err != nil || n <= 0 {
+		return 0
+	}
+	return n
+}
+
 func env(key, def string) string {
 	if v := os.Getenv(key); v != "" {
 		return v
@@ -237,6 +251,7 @@ func Load() Config {
 	c := Config{
 		Addr:        env("ADDR", ":8080"),
 		DatabaseURL: env("DATABASE_URL", "postgres://postgres@localhost:5432/waimai?sslmode=disable"),
+		DBMaxConns:  dbMaxConns(env("DB_MAX_CONNS", "")),
 		AppSecret:   env("APP_SECRET", DevSecret),
 		DataKey:     env("DATA_KEY", ""),
 		DataKeyOld:  env("DATA_KEY_OLD", ""),

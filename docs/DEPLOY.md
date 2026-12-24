@@ -359,6 +359,33 @@ docker compose start api worker
 
 没有验证的是具体某家云厂商的产品，各家连接池的行为可能有细微差别。
 
+### 10.5 数据库连接数（`DB_MAX_CONNS`）
+
+接口进程（api）和后台任务进程（worker）各自最多开 `DB_MAX_CONNS` 个数据库连接，**不填是 20**。连接是用到才开、闲了会关，平时远用不到这个数；这是上限。
+
+为什么是 20：商家后台一个页面打开要发二十多个请求，浏览器一次并发 6 个。原来的默认值只有 max(4, CPU 核数)，一个店员开页面就能把 4 个连接占满，别的请求都得排队（2026-12-24 查出来的，见 docs/OPEN_API_DESIGN.md 第 14.1 节）。
+
+**所有进程加起来不能超过数据库允许的连接数**，否则忙的时候会报 `too many clients already`、接口回 500：
+
+```
+api 台数 × (DB_MAX_CONNS + 1) + worker 台数 × DB_MAX_CONNS + 5  ≤  max_connections − 3
+```
+
+（每台 api 另有 1 条实时推送用的监听连接；5 是留给迁移、`admin` 命令、备份和你自己连上去查东西的；3 是 PostgreSQL 留给超级用户的 `superuser_reserved_connections`。）
+
+| 情况 | 算下来 | 要不要动 |
+|---|---|---|
+| 这份教程的默认部署：自带的 postgres 容器（`max_connections` 默认 100），1 台 api + 1 台 worker | 21 + 20 + 5 = 46 ≤ 97 | 不用动 |
+| api 开到 3 台 | 63 + 20 + 5 = 88 ≤ 97 | 不用动 |
+| api 开到 4 台以上 | 84 + 20 + 5 = 109 > 97 | 调小 `DB_MAX_CONNS`（比如 15），或者调大数据库的 `max_connections`，或者前面加连接池（10.1） |
+| 托管数据库的小规格（常见只给 25 到 50 个连接） | 先在数据库里查 `SHOW max_connections;` | 按上面的式子反过来算：`max_connections` 是 25 时，1 台 api + 1 台 worker 每个进程最多 8 |
+
+怎么设：在 `.env` 里写 `DB_MAX_CONNS=数字`，然后 `docker compose up -d api worker`。也可以直接在 `DATABASE_URL` 后面加 `pool_max_conns=数字`，写了就以它为准（两个进程用同一个地址，所以是同一个数）。
+
+进程启动时会查一次数据库的 `max_connections`：如果单这一个进程的上限就比数据库允许的还多，日志里会有一行 `database: this process may open …`，照上面调。它只查自己这一个进程，几个进程加起来有没有超，要你按式子算。
+
+`DATABASE_URL` 经过事务级连接池（10.1）时，`DB_MAX_CONNS` 是每个进程到**连接池**的连接数，要对的是连接池自己的上限（PgBouncer 的 `max_client_conn`），连接池到数据库那一段由连接池的 `default_pool_size` 管。
+
 ## 11. 常见问题
 
 | 现象 | 排查 |
@@ -366,6 +393,7 @@ docker compose start api worker
 | `migrate` 退出码不是 0 | `docker compose logs migrate`。多半是 `DATABASE_URL` 里的密码和 `POSTGRES_PASSWORD` 不一致。数据库卷已创建后再改 `POSTGRES_PASSWORD` 不会生效 |
 | 登录后马上又掉回登录页 | 用 http 访问但 `COOKIE_SECURE=true`。请用 https 地址 |
 | 顾客收不到验证码 | `SMS_PROVIDER` 是不是还是 `log`，再看 `docker compose logs worker api` |
+| 接口偶尔 500，日志有 `too many clients already` | 所有进程的数据库连接加起来超过了数据库的 `max_connections`，见第 10.5 节 |
 | 页面不自动刷新，要等半分钟 | 实时推送被代理缓冲或被连接池挡住。检查 Caddy 的 `flush_interval -1` 和第 10 节的 `DIRECT_DATABASE_URL` |
 | 升级或改配置后短暂出现 502 | 接口容器重启需要几秒，页面会自动重连。如果持续超过半分钟，看 `docker compose logs api` |
 | 接口大量 500，日志有 `prepared statement ... already exists` | `DATABASE_URL` 经过了事务级连接池，但没设置 `DIRECT_DATABASE_URL`，见第 10 节 |

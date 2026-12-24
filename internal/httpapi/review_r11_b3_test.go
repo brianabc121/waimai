@@ -22,7 +22,7 @@ func TestReviewR11B3BalanceRoutes(t *testing.T) {
 	b := fmt.Sprint(f.branchID)
 	cashier := login(t, f.cashier)
 	owner := twoStepOwner(t, f)
-	phone := fmt.Sprintf("+6392%08d", time.Now().UnixNano()%1e8)
+	phone := newPhone()
 	guest := newClient(t)
 	sent := guest.want(200, "", "POST", "/otp/request", map[string]string{"phone": phone})
 	guest.want(200, "", "POST", "/otp/verify", map[string]string{"phone": phone, "code": sent["dev_code"].(string)})

@@ -6,6 +6,8 @@ import (
 	"database/sql"
 	"embed"
 	"fmt"
+	"log"
+	"strings"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 	_ "github.com/jackc/pgx/v5/stdlib"
@@ -15,8 +17,36 @@ import (
 //go:embed migrations/*.sql
 var migrations embed.FS
 
+// DefaultMaxConns is how many connections a process may open when nothing
+// else is set (DB_MAX_CONNS, or pool_max_conns in the address). pgx's own
+// default is max(4, CPUs): a page of the back office asks some thirty things
+// as it loads, six at a time, and four connections were all in use for as
+// long as it loaded (docs/OPEN_API_DESIGN.md §14.1, 2026-12-24). The pool
+// opens them as they are needed and closes the idle ones.
+const DefaultMaxConns = 20
+
+// Connect opens the pool with DefaultMaxConns.
 func Connect(ctx context.Context, url string) (*pgxpool.Pool, error) {
-	pool, err := pgxpool.New(ctx, url)
+	return ConnectMax(ctx, url, DefaultMaxConns)
+}
+
+// ConnectMax opens the pool with at most max connections (DefaultMaxConns
+// when max is not positive). An address that says pool_max_conns itself
+// keeps its own number. All the processes together must stay under the
+// database's max_connections (docs/DEPLOY.md §10.5): a pool that could not
+// even fit alone is said in the log, once, at the start.
+func ConnectMax(ctx context.Context, url string, max int) (*pgxpool.Pool, error) {
+	cfg, err := pgxpool.ParseConfig(url)
+	if err != nil {
+		return nil, err
+	}
+	if !strings.Contains(url, "pool_max_conns") {
+		if max <= 0 {
+			max = DefaultMaxConns
+		}
+		cfg.MaxConns = int32(max)
+	}
+	pool, err := pgxpool.NewWithConfig(ctx, cfg)
 	if err != nil {
 		return nil, err
 	}
@@ -24,7 +54,23 @@ func Connect(ctx context.Context, url string) (*pgxpool.Pool, error) {
 		pool.Close()
 		return nil, err
 	}
+	if room, ok := Room(ctx, pool); ok && int(cfg.MaxConns) > room {
+		log.Printf("database: this process may open %d connections, the database lets %d in (max_connections less the reserved ones): "+
+			"set DB_MAX_CONNS lower or max_connections higher (docs/DEPLOY.md §10.5)", cfg.MaxConns, room)
+	}
 	return pool, nil
+}
+
+// Room is how many connections the database lets ordinary roles open in
+// all: max_connections less superuser_reserved_connections. Behind a pooler
+// it is the server's number, not the pooler's.
+func Room(ctx context.Context, pool *pgxpool.Pool) (int, bool) {
+	var all, kept int
+	if err := pool.QueryRow(ctx, `SELECT current_setting('max_connections')::int,
+		current_setting('superuser_reserved_connections')::int`).Scan(&all, &kept); err != nil {
+		return 0, false
+	}
+	return all - kept, true
 }
 
 // migrateLockKey is the advisory lock that serialises concurrent migrators.
