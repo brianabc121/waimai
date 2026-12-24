@@ -611,6 +611,7 @@ func (a *App) meetupPage(ctx context.Context, v CardViewer, id int64, code, lang
 		return nil, err
 	}
 	if s.host && m.HostKind == "brand" {
+		out.Mine = "host"
 		out.ItemIDs, out.CouponBatch, out.ClassID, out.BrandID = m.Items, m.CouponBatch, m.ClassID, m.BrandID
 	}
 	out.MayShoot = v.Kind == "customer" && m.mayShoot(s, now)

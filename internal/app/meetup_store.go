@@ -390,7 +390,7 @@ func (a *App) StoreCreateMeetup(ctx context.Context, branchID, userID int64, in 
 				min_people, max_people, plus_max, closes_at, approve, questions, fee_kind, fee_text, audience, list_shown, checkin, going,
 				class_id, coupon_batch_id, items, go_code, fan_group)
 			VALUES ($1,'brand',$2,$3,nullif($4,0),$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,left($18, 80),nullif($19,0),$20,
-				nullif($21,0),nullif($22,0),$23,$24,$25,$26,$27,$28,$29,$30,$31,$32,$33,0,nullif($34,0),nullif($35,0),$36,$37,$38) RETURNING id`,
+				nullif($21,0),nullif($22,0),$23,$24,$25,$26,$27,$28,$29,$30,$31,$32,$33,0,nullif($34,0),nullif($35,0),coalesce($36::bigint[], '{}'),$37,$38) RETURNING id`,
 			code, in.BrandID, branchID, userID, in.Title, in.Intro, in.Lang, in.Category, photos,
 			in.StartsAt, ends, tz, in.PlaceKind, place.name, in.PlaceLine, place.at[0], place.at[1], place.area, place.plazaID, place.country,
 			place.branchID, place.brandID, in.MinPeople, in.MaxPeople, in.PlusMax, in.closes(), in.Approve, questions, in.FeeKind, in.FeeText,

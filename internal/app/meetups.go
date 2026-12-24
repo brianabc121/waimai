@@ -1103,8 +1103,10 @@ type meetupHost struct {
 	userID     int64
 }
 
-func asCustomer(id int64) meetupHost             { return meetupHost{customerID: id} }
-func asStore(branchID, userID int64) meetupHost { return meetupHost{branchID: branchID, userID: userID} }
+func asCustomer(id int64) meetupHost { return meetupHost{customerID: id} }
+func asStore(branchID, userID int64) meetupHost {
+	return meetupHost{branchID: branchID, userID: userID}
+}
 
 // hosts: the meetup is theirs.
 func (h meetupHost) hosts(m *meetupRow) bool {
@@ -1281,7 +1283,7 @@ func (a *App) editMeetup(ctx context.Context, h meetupHost, id int64, in MeetupI
 				told = CASE WHEN $31 THEN array_remove(array_remove(told, 'eve'), 'soon') ELSE told END,
 				checkin = coalesce($32, checkin),
 				was_starts = CASE WHEN $33 THEN (was_starts || $34::timestamptz)[greatest(1, cardinality(was_starts) - 3):] ELSE was_starts END,
-				go_code=$35, coupon_batch_id=nullif($36, 0), items=$37, fan_group=$38, updated_at=now()
+				go_code=$35, coupon_batch_id=nullif($36, 0), items=coalesce($37::bigint[], '{}'), fan_group=$38, updated_at=now()
 			WHERE id=$1`, id, in.Title, in.Intro, in.Lang, in.Category, photos, in.StartsAt, ends, tz,
 			in.PlaceKind, place.name, in.PlaceLine, place.at[0], place.at[1], place.area, place.plazaID, place.country,
 			place.branchID, place.brandID, in.MinPeople, in.MaxPeople, in.PlusMax, closes,

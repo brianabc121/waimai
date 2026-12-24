@@ -1152,6 +1152,19 @@ func TestPricingCheckSamples(t *testing.T) {
 		{"DJ-S6 再退掉茶：券封顶到还剩的应付", Input{Lines: []Line{{Key: "water", Amount: 3000}}, Fees: pickup,
 			Adjustments: []Adjustment{{Kind: "platform_free", FundedBy: "platform", Stage: StagePlatform, Amount: 5000}}},
 			want{svc: 150, tax: 498, platform: 4648, total: 0, disc: []int64{0}, svcs: []int64{150}, taxs: []int64{378}}},
+		// HZ-S1 (docs/MEETUP_DESIGN.md HZ64): the store's 满300减50 given at a meetup's check-in is any
+		// coupon of the store's. 卤肉饭 150.00 × 2 = 300.00, the threshold reached; packaging 10.00,
+		// delivery 49.00: 300.00 − 50.00 + 10.00 + 49.00 = 309.00, the 50.00 all on the one line.
+		{"HZ-S1 活动签到领的满300减50，卤肉饭150×2，包装费10，配送费49", Input{
+			Lines:       []Line{{Key: "rice", Amount: 30000}},
+			Fees:        Fees{Packaging: 1000, Delivery: 4900},
+			Adjustments: []Adjustment{{Kind: "store_threshold", Stage: StageOrder, Amount: 5000}}},
+			want{goods: 5000, total: 30900, disc: []int64{5000}, svcs: []int64{0}, taxs: []int64{0}}},
+		// HZ-S2 (HZ65): a class's seat booked from a store's meetup is a service order at the class's
+		// price, 800.00, with no offer: 800.00 (what pays it is the balance's, BALANCE_CHECK §4).
+		{"HZ-S2 活动报名约到的课程名额 800", Input{
+			Lines: []Line{{Key: "class", Amount: 80000}}},
+			want{total: 80000, disc: []int64{0}, svcs: []int64{0}, taxs: []int64{0}}},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
