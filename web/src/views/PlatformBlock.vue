@@ -12,10 +12,21 @@ import { can, session } from '../session'
 import type { Order } from '../types'
 import { bpToPct, platformName } from '../platforms'
 import { stableKey } from '../retry'
-import '../platformOrders'
+import { riderWas } from '../platformOrders'
+import { hm } from '../dispatch'
 import './openapi/platformStrings'
 
 const props = defineProps<{ order: Order }>()
+// the platform's rider (docs/PLATFORM_ORDER_CHANGES_DESIGN.md §8)
+const riderName = () => props.order.platform?.push?.rider_name || props.order.platform?.push?.rider_ref || ''
+type RiderStep = NonNullable<NonNullable<NonNullable<Order['platform']>['push']>['rider_log']>[number]
+// one step as the platform said it: "Pedro S. 接单", "取消指派", "换成 Juan D.", "路上转给 Carlo"
+function riderStep(e: RiderStep): string {
+  const name = e.rider_name || e.rider_ref || t('oa.p.o.rider')
+  const what = e.on_the_way ? t('oa.p.o.rider_ev.on_the_way', { name }) : e.swapped ? t('oa.p.o.rider_ev.swapped', { name })
+    : t('oa.p.o.rider_ev.' + e.status, { name })
+  return e.status === 'assigned' && e.eta ? what + ' · ' + t('oa.p.o.rider_eta', { time: hm(e.eta, props.order.timezone) }) : what
+}
 const emit = defineEmits<{ changed: [] }>()
 const m = (v: number) => money(v, props.order.currency)
 const form = ref<'' | 'commission' | 'fee' | 'deduct'>('')
@@ -93,8 +104,21 @@ function dropFee(f: { id: number; reason: string; amount: number }) {
       <div v-if="order.platform.push.unmatched.length" class="banner warn small" data-testid="pb-unmatched">
         {{ t('oa.p.o.unmatched', { n: order.platform.push.unmatched.length, names: unmatchedNames() }) }}
         <router-link v-if="owner()" class="btn link small" :to="{ path: '/merchant/open-api', query: { tab: 'platforms' } }" data-testid="pb-go-match">{{ t('oa.p.o.go_match') }}</router-link></div>
-      <div v-if="order.platform.push.rider_status" class="kv small" data-testid="pb-rider"><span>{{ t('oa.p.o.rider') }}</span>
-        <span>{{ order.platform.push.rider_name }} · {{ t('oa.p.o.rider_st.' + order.platform.push.rider_status) }}<template v-if="order.platform.push.rider_at"> · {{ whenText(order.platform.push.rider_at) }}</template></span></div>
+      <!-- the platform's rider: who comes, how to reach them, who came before (docs/PLATFORM_ORDER_CHANGES_DESIGN.md §8, mockup 03) -->
+      <template v-if="order.platform.push.rider_status">
+        <div class="kv small" data-testid="pb-rider"><span>{{ t('oa.p.o.rider') }}</span>
+          <span><template v-if="riderName()"><b>{{ order.platform.push.rider_name }}</b> <span v-if="order.platform.push.rider_ref" class="muted">{{ order.platform.push.rider_ref }}</span> · </template>{{ t('oa.p.o.rider_st.' + order.platform.push.rider_status) }}<template
+            v-if="order.platform.push.rider_status === 'assigned' && order.platform.push.rider_eta"> · <b data-testid="pb-rider-eta">{{ t('oa.p.o.rider_eta', { time: whenText(order.platform.push.rider_eta, order.timezone) }) }}</b></template><template
+            v-else-if="order.platform.push.rider_at"> · {{ whenText(order.platform.push.rider_at, order.timezone) }}</template>
+            <span v-if="order.platform.push.rider_was && riderName()" class="tag warn" data-testid="pb-rider-swapped">{{ t('oa.p.o.rider_swapped') }}</span></span></div>
+        <div v-if="order.platform.push.rider_phone" class="kv small" data-testid="pb-rider-phone"><span>{{ t('oa.p.o.rider_phone') }}</span><span>{{ order.platform.push.rider_phone }}</span></div>
+        <div v-if="order.platform.push.rider_plate" class="kv small" data-testid="pb-rider-plate"><span>{{ t('oa.p.o.rider_plate') }}</span><span>{{ order.platform.push.rider_plate }}</span></div>
+        <div v-if="order.platform.push.rider_was" class="kv small" data-testid="pb-rider-was"><span>{{ t('oa.p.o.rider_was') }}</span><s class="muted">{{ riderWas(order) }}</s></div>
+        <div v-if="(order.platform.push.rider_log?.length ?? 0) > 1" class="pb-rlog small" data-testid="pb-rider-log">
+          <div class="muted">{{ t('oa.p.o.rider_log') }}</div>
+          <div v-for="(e, i) in order.platform.push.rider_log" :key="i" :data-status="e.status"><span class="muted">{{ hm(e.at, order.timezone) }}</span> {{ riderStep(e) }}</div>
+        </div>
+      </template>
       <div v-if="order.platform.push.cancel_reason" class="banner small" data-testid="pb-cancel-reason">{{ t('oa.p.o.cancelled', { why: order.platform.push.cancel_reason }) }}</div>
     </template>
     <div class="kv"><span>{{ t('po.receivable') }}</span><b data-testid="pb-receivable">{{ m(order.platform.receivable) }}</b></div>

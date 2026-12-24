@@ -39,6 +39,8 @@ import { whoLetter } from '../groupOrderStrings'
 import '../dispatch'
 import TotalsTable from './TotalsTable.vue'
 import PlatformBlock from './PlatformBlock.vue'
+import { riderNow, riderSwapOpen, riderWasName } from '../platformOrders'
+import './openapi/platformStrings'
 import ApproveDialog from './ApproveDialog.vue'
 import OrderCustomerTag from './im/OrderCustomerTag.vue'
 import CustomerCard from './chat/CustomerCard.vue'
@@ -350,6 +352,8 @@ function setScope(s: 'active' | 'history') {
   void refreshNow()
 }
 
+// the platform orders whose rider changed with the bag packed, not yet seen by the desk
+const riderSwaps = computed(() => orders.value.filter(riderSwapOpen))
 async function act(o: Order, action: string, body: Record<string, unknown> = {}, headers?: Record<string, string>) {
   error.value = ''
   try {
@@ -803,6 +807,13 @@ const guideCard = computed(() => {
         <span class="grow">{{ guideCard }}</span><b>{{ t('og.continue') }} ›</b></router-link>
       <PostNudge v-else-if="can('post.write')" :bid="bid" />
       <div v-if="!online" class="banner warn" style="margin-bottom:12px">{{ t('offline') }}</div>
+      <!-- a platform sent another rider for a bag packed and waiting: told once, until someone here saw it
+           (docs/PLATFORM_ORDER_CHANGES_DESIGN.md §8, Q15) -->
+      <div v-for="o in riderSwaps" :key="'rs' + o.id" class="banner warn row" style="margin-bottom:12px;gap:10px" role="alert"
+        data-testid="rider-swap-bar" :data-order="o.public_no">
+        <span class="grow"><b>{{ o.public_no }}</b> {{ t('oa.p.o.swap_bar', { now: riderNow(o), was: riderWasName(o) }) }}</span>
+        <button type="button" class="btn small" data-testid="rider-swap-ok" @click="act(o, 'platform-rider/seen')">{{ t('oa.p.o.swap_ok') }}</button>
+      </div>
       <template v-if="!selected">
         <div v-if="error" class="banner bad" style="margin-bottom:12px" role="alert">{{ error }}</div>
         <div v-else-if="approvedBy" class="banner ok" style="margin-bottom:12px" data-testid="approved-by">{{ approvedBy }}</div>
@@ -1274,6 +1285,9 @@ const guideCard = computed(() => {
                 <option v-for="r in riders" :key="r.id" :value="r.id" :data-rider="r.username">{{ riderLabel(r) }}</option>
               </select>
               <button v-if="selected.fulfillment_status === 'awaiting_handoff' && selected.delivery" class="btn primary small" data-testid="handoff-rider" @click="handRider(selected)">{{ t('handoff_rider') }}</button>
+              <span v-if="selected.fulfillment_status === 'awaiting_pickup' && selected.platform?.pickup === 'rider' && riderNow(selected)" class="small hand-to"
+                data-testid="hand-to">{{ t('oa.p.o.hand_to', { name: riderNow(selected) }) }}<template v-if="riderWasName(selected)"> · <b style="color:var(--bad)"
+                  data-testid="hand-not">{{ t('oa.p.o.swap_note', { was: riderWasName(selected) }) }}</b></template></span>
               <button v-if="selected.fulfillment_status === 'awaiting_pickup'" class="btn primary small" data-testid="handoff-pickup" @click="act(selected, 'handoff')">{{ t(selected.platform?.pickup === 'rider' ? 'po.o.rider_took' : 'handoff_customer') }}</button>
             </template>
           </div>

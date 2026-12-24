@@ -608,6 +608,12 @@ export interface PlatformPush {
   typed_first: boolean
   // of an order the store delivers itself: when the platform promised it, when who received it was hidden
   deliver_by?: string | null; contact_masked_at?: string | null
+  // the platform's rider in full (docs/PLATFORM_ORDER_CHANGES_DESIGN.md §8): its own number of them, their number and
+  // plate, when they are due; the rider before; when the rider changed with the bag packed and when the desk saw it
+  rider_ref?: string; rider_phone?: string; rider_plate?: string; rider_eta?: string | null
+  rider_was?: { ref: string; name: string; plate: string } | null
+  rider_swapped_at?: string | null; rider_swap_seen_at?: string | null
+  rider_log?: { status: string; rider_ref?: string; rider_name?: string; eta?: string | null; swapped?: boolean; on_the_way?: boolean; at: string }[]
   unmatched: { order_item_ids: number[]; ref: string; name: string }[]
 }
 export interface PlatformQuote {
