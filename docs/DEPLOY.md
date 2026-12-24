@@ -135,7 +135,15 @@ Caddy 会自动申请和续期证书，并启用 HTTP/2。HTTP/2 是必要的：
 curl -sI https://order.example.com/ | grep -iE 'strict-transport|content-security|x-frame|x-content-type|referrer-policy|permissions-policy'
 ```
 
-六行都要有。再用 SSL Labs（https://www.ssllabs.com/ssltest/）测一下域名，应该是 A 或 A+。HSTS 生效以后浏览器一年内只走 https，所以域名和子域名（店铺专属页面）都要一直有证书。
+六行都要有。再看网页有没有压缩：
+
+```bash
+curl -s -o /dev/null -D - -H 'Accept-Encoding: gzip' https://order.example.com/privacy.html | grep -i content-encoding
+```
+
+要显示 `content-encoding: gzip`。没有的话，网页会以原大小下载，慢两三倍（docs/PERFORMANCE_DESIGN.md P1）：Caddy 转给 Nginx 的请求带 `Via` 头，Nginx 默认看到它就不压缩。仓库里的 `deploy/nginx.conf` 已经写了 `gzip_proxied any`；用了自己改过的 `nginx.conf` 的，照着加上 gzip 那几行和 `upstream api` 那一段。
+
+再用 SSL Labs（https://www.ssllabs.com/ssltest/）测一下域名，应该是 A 或 A+。HSTS 生效以后浏览器一年内只走 https，所以域名和子域名（店铺专属页面）都要一直有证书。
 
 容器里的 Nginx 已配置为信任来自本机和内网代理的 `X-Forwarded-For`，所以限流看到的是顾客的真实地址。如果你用的是别的代理或云负载均衡，要确认它会带上这个请求头。
 

@@ -1,4 +1,4 @@
-.PHONY: test build web site run migrate seed e2e pricing-check pricing-check-db balance-check open-shapes review-status review-plan review-record review-prs theme-check theme-new theme-lab
+.PHONY: test build web site run migrate seed e2e pricing-check pricing-check-db balance-check open-shapes review-status review-plan review-record review-prs theme-check theme-new theme-lab nginx-check
 
 # Tests need a real PostgreSQL: TEST_DATABASE_URL=postgres://.../waimai_test
 test:
@@ -62,6 +62,10 @@ theme-check:
 	cd web && node scripts/theme-check.mjs $(THEME) $(if $(THEME_SINCE),--since $(THEME_SINCE))
 	go test -count=1 -run TestThemesMatchTheirFiles ./internal/app/
 	cd web && npm run build >/dev/null && node scripts/theme-render.mjs $(THEME) $(if $(QUICK),--quick --no-lighthouse) $(if $(BASE),--base $(BASE)) $(if $(THEME_SINCE),--since $(THEME_SINCE))
+
+# deploy/nginx.conf in the real Nginx image (needs Docker and a built web/dist)
+nginx-check:
+	deploy/check-nginx.sh web/dist
 
 theme-lab:
 	cd web && node scripts/theme-lab.mjs
