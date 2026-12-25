@@ -231,7 +231,7 @@ function payClosed(unsure: boolean) {
                   <!-- the head office has no page of one store's orders: the number as it is -->
                   <td><span v-if="hq" class="ox-code">{{ l.public_no || l.order_no }}</span>
                     <router-link v-else class="ox-code" :to="`/merchant/orders?order=${l.order_id}`">{{ l.public_no || l.order_no }}</router-link>
-                    <div v-if="l.kind === 'fee_return'" class="small muted">{{ t('fw.k.fee_return') }}</div></td>
+                    <div v-if="l.kind !== 'fee_charge'" class="small muted">{{ t('fw.k.' + l.kind) }}<template v-if="l.note"> · {{ l.note }}</template></div></td>
                   <td>{{ feeSourceName(l.source) }}</td>
                   <td class="r">{{ l.kind === 'fee_return' ? t('fw.base_left', { v: money(l.base, l.currency) }) : money(l.base, l.currency) }}</td>
                   <td class="r">{{ rateText(l.rate_bp) }}</td>

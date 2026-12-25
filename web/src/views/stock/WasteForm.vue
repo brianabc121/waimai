@@ -28,7 +28,7 @@ import StockItemForm from './StockItemForm.vue'
 import TplBar from './TplBar.vue'
 import { can } from '../../session'
 import { differs, fillQty, keepAsSent, offerTemplate, type StockTemplate, type TemplateFill, type TplUsed } from '../../stockTemplates'
-import { sentBefore } from '../../stockGridMore'
+import { sendAgain, sentBefore, sentNo, sentSame } from '../../stockGridMore'
 
 // prefill: lines to write off as they are, a batch each (临期和过期, §13);
 // overview (the back office): its categories for F7, a new stock item from
@@ -58,6 +58,8 @@ const error = ref('')
 const busy = ref(false)
 const shooting = ref(false)
 let key = newKey()
+// the document in the books under this key when what is on the page is not what was sent then ('' none)
+let sentAs = ''
 // the lines came written (临期和过期), not from the cells
 const pre = ref<WastePrefill | null>(props.prefill ?? null)
 
@@ -255,6 +257,7 @@ async function save() {
   if (!ready.value) { error.value = mode.value === 'item' ? t('kc.ws.pick_item') : t('kc.ws.need_line'); return }
   if (!f.reason_id) { error.value = t('kc.ws.need_reason'); return }
   if (reason.value?.photo && !photos.value.length) { error.value = t('kc.err.PHOTO_REQUIRED'); return }
+  if (sentAs) { if (!sendAgain(sentAs)) return; sentAs = ''; key = newKey(); tools.rekey() }
   error.value = ''; busy.value = true
   try {
     const byTpl = mode.value === 'stock' ? used.value?.fill.template_id ?? null : null
@@ -275,10 +278,10 @@ async function save() {
     await loadQuick()
   } catch (e) {
     error.value = stockError(e)
-    // in the books already under this key, with other lines: said, and what
-    // is on the page goes as a new document when pressed again
+    // in the books already under this key, not as it is now: said, and what is
+    // on the page goes as a new document when pressed again and confirmed
     const was = sentBefore(e)
-    if (was) { error.value = was; key = newKey(); tools.rekey() }
+    if (was) { error.value = was; sentAs = sentNo(e); if (sentSame(e)) tools.clearKept() }
   } finally { busy.value = false }
 }
 

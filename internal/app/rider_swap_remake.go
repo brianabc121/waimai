@@ -50,6 +50,9 @@ func (a *App) remakeTx(ctx context.Context, tx pgx.Tx, o *lockedOrder, riderID i
 	}
 	// back to the kitchen: what is made there is made again, and packed
 	// and checked again with a new ticket (docs/HANDOFF_CHECK_DESIGN.md)
+	if _, err := tx.Exec(ctx, `UPDATE order_items SET packed=false WHERE order_id=$1`, o.ID); err != nil {
+		return 0, err
+	}
 	if _, err := tx.Exec(ctx, `UPDATE order_items SET prep_status='pending', prep_started_at=NULL, prep_started_by=NULL,
 			ready_at=NULL, ready_by=NULL, ready_via='' WHERE order_id=$1 AND needs_prep AND prep_status <> 'cancelled'`, o.ID); err != nil {
 		return 0, err

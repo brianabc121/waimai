@@ -10,10 +10,12 @@ export type ChangeTo = 'cash' | 'credit' | 'notes'
 // The rule of a store for a customer, as the server gives it (app.ChangeRule):
 // room is what the customer may still hold (none: no cap), last how they had
 // their change the last time, cash_unit and cash_mode how cash is rounded at
-// the store's door (0: not rounded).
+// the store's door (0: not rounded). up_to: the store turned the switch off
+// after this way was chosen for the order: not allowed any more, yet it and
+// what stores less may still be chosen, nothing that stores more (§4.11).
 export interface ChangeRule {
   allowed: boolean; why?: string; max: number; notes: number[]; room?: number | null; last?: string
-  cash_unit: number; cash_mode?: string
+  cash_unit: number; cash_mode?: string; up_to?: string
 }
 
 // How the change of an order paid at the door is given (app.TenderChange). Once taken: agreed says the door stored
@@ -81,8 +83,9 @@ export interface ChangePlan {
 export function changePlan(rule: ChangeRule | null | undefined, to: string, change: number): ChangePlan {
   if (change <= 0) return { back: 0, store: 0 }
   if (to !== 'credit' && to !== 'notes') return { back: change, store: 0 }
-  if (!rule?.allowed) return { back: change, store: 0, err: 'CHANGE_OFF', why: rule?.why || 'country' }
+  if (!rule || (!rule.allowed && !rule.up_to)) return { back: change, store: 0, err: 'CHANGE_OFF', why: rule?.why || 'country' }
   if (to === 'notes' && !rule.notes.length) return { back: change, store: 0, err: 'CHANGE_OFF', why: 'notes' }
+  if (rule.up_to && storesMore(to, rule.up_to)) return { back: change, store: 0, err: 'CHANGE_OFF', why: 'store' }
   const { back, store } = changeSplit(change, to, rule.notes)
   if (store > rule.max) return { back: change, store: 0, err: 'CHANGE_TOO_BIG', max: rule.max }
   if (rule.room != null && store > rule.room) return { back: change, store: 0, err: 'STORED_CAP', room: rule.room }
@@ -113,14 +116,35 @@ export function planAtDoor(given: number, due: number, chosen: string | null | u
   return { kept, change, to, agreed: change > 0, ...changePlan(doorRule, to, change) }
 }
 
+// doorPlans are the doors of several orders confirmed in one go (the desk's
+// sheet of a rider back at the store), one after another as the server books
+// them: what one order puts into a customer's balance is room the next order
+// of the same customer (who) no longer has. Each order's rule says the room
+// as it stood before any of them, so two orders that fit one by one could
+// together be over the most a customer may hold, and the whole sheet was
+// refused (review d70f746 F14-2).
+export interface DoorOrder { who: string; given: number; due: number; chosen?: string | null; rule?: ChangeRule | null }
+export function doorPlans(orders: readonly DoorOrder[]): DoorPlan[] {
+  const put = new Map<string, number>()
+  return orders.map(o => {
+    const before = put.get(o.who) ?? 0
+    const rule = o.rule && o.rule.room != null && before > 0 ? { ...o.rule, room: Math.max(0, o.rule.room - before) } : o.rule
+    const p = planAtDoor(o.given, o.due, o.chosen, '', rule)
+    if (!p.err && p.store > 0) put.set(o.who, before + p.store)
+    return p
+  })
+}
+
 // changeChoices are the ways the checkout page offers for change of a note:
 // cash always; credit and notes with what each comes to, or why not. notes
 // is left out when the country's notes make none of it or all of it (the
-// same as cash or as credit: nothing to choose).
+// same as cash or as credit: nothing to choose), and so is what stores more
+// than the way kept once the store turned the switch off (up_to).
 export interface ChangeChoice extends ChangePlan { to: ChangeTo }
 export function changeChoices(change: number, rule: ChangeRule | null | undefined): ChangeChoice[] {
-  if (change <= 0 || !rule?.allowed) return []
-  const out: ChangeChoice[] = [{ to: 'cash', back: change, store: 0 }, { to: 'credit', ...changePlan(rule, 'credit', change) }]
+  if (change <= 0 || !rule || (!rule.allowed && !rule.up_to)) return []
+  const out: ChangeChoice[] = [{ to: 'cash', back: change, store: 0 }]
+  if (!rule.up_to || !storesMore('credit', rule.up_to)) out.push({ to: 'credit', ...changePlan(rule, 'credit', change) })
   if (rule.notes.length) {
     const n = changeSplit(change, 'notes', rule.notes)
     if (n.back > 0 && n.store > 0) out.push({ to: 'notes', ...changePlan(rule, 'notes', change) })

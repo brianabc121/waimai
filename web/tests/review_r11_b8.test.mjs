@@ -172,11 +172,12 @@ test('F12-4: chimes asked for before the first tap do not pile up', async () => 
 // ---- the stock pages ----
 
 test('F05a+F05b-4: only a row the server refused is dropped from the phone', () => {
-  // a server that is down, a sign-in that ran out, a wait asked for, no network: kept
-  for (const e of [{ status: 502 }, { status: 500 }, { status: 401 }, { status: 408 }, { status: 425 }, { status: 429 }, { status: 0, code: 'NETWORK' }, new TypeError('Failed to fetch'), null])
+  // a server that is down, a sign-in that ran out, a wait asked for, no network: kept;
+  // a merchant that may only look, a permission taken away: too (review d70f746 F05a+F05b-10)
+  for (const e of [{ status: 502 }, { status: 500 }, { status: 401 }, { status: 402 }, { status: 403 }, { status: 408 }, { status: 425 }, { status: 429 }, { status: 0, code: 'NETWORK' }, new TypeError('Failed to fetch'), null])
     assert.equal(rowRefused(e), false, JSON.stringify(e))
   // the count was handed in, the line is gone, the number is not one: dropped
-  for (const e of [{ status: 409 }, { status: 422 }, { status: 404 }, { status: 400 }, { status: 403 }])
+  for (const e of [{ status: 409 }, { status: 422 }, { status: 404 }, { status: 400 }])
     assert.equal(rowRefused(e), true, JSON.stringify(e))
 })
 

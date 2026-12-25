@@ -180,7 +180,7 @@ func TestPricingSampleS79_FirstAndLastMomentOfADay(t *testing.T) {
 	walletClean(t)
 }
 
-// Sample B-S89 (docs/BALANCE_CHECK.md): the store of B-S73, a mall order of
+// Sample B-S90 (docs/BALANCE_CHECK.md): the store of B-S73, a mall order of
 // one rice 120.00 and two noodles 130.00, 5% fee; the rice is given back into
 // the customer's balance. By hand: fee 380.00 + packaging 10.00 = 390.00 × 5%
 // = 19.50; back 120.00 into the balance, 6.00 of the fee returned, 13.50 left.
@@ -189,7 +189,7 @@ func TestPricingSampleS79_FirstAndLastMomentOfADay(t *testing.T) {
 // written), so the store's clock is: at one moment it is a day or two later on
 // Kiritimati (UTC+14) than in Pago Pago (UTC−11). Each time the entries are
 // all on the day it was there, and none on the day before or after.
-func TestBalanceSampleBS89_TheStoresDay(t *testing.T) {
+func TestBalanceSampleBS90_TheStoresDay(t *testing.T) {
 	s := newFeeStore(t)
 	ctx, a := context.Background(), testApp
 	o := s.deliver(t, s.order(t, false, s.basket()))
@@ -199,11 +199,11 @@ func TestBalanceSampleBS89_TheStoresDay(t *testing.T) {
 			rice = it.ID
 		}
 	}
-	checked(t, "B-S89 delivered", o.ID)
+	checked(t, "B-S90 delivered", o.ID)
 	_, _, err := a.Refund(ctx, o.ID, app.RefundInput{Lines: refundLines(rice, 1), ReasonKind: "customer", Reason: "x",
 		ToCredit: true, Consent: "in_person"}, ownerOf(t, s.branchID))
 	noErr(t, err)
-	checked(t, "B-S89 given back into the balance", o.ID)
+	checked(t, "B-S90 given back into the balance", o.ID)
 
 	type page struct{ in, charged, returned, net, refund, fee int64 }
 	want := page{in: 12000, charged: 1950, returned: 600, net: 1350, refund: 2, fee: 2}
@@ -234,7 +234,7 @@ func TestBalanceSampleBS89_TheStoresDay(t *testing.T) {
 				exp = want
 			}
 			if got != exp {
-				t.Errorf("B-S89 %s, %+d day:\n got  %+v\n want %+v", zone, d, got, exp)
+				t.Errorf("B-S90 %s, %+d day:\n got  %+v\n want %+v", zone, d, got, exp)
 			}
 		}
 	}

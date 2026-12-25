@@ -424,14 +424,22 @@ func (a *App) SubmitFeePayment(ctx context.Context, u *User, branchID int64, ide
 		} else if err != nil {
 			return err
 		}
-		// the photo is the merchant's own and of no other payment
+		// the photo is the merchant's own and of no other payment, looked for
+		// once the photo is held: two payments sent at once with the same one
+		// both found it free (review d70f746 B44-15)
 		var proof int64
-		err = tx.QueryRow(ctx, `SELECT f.id FROM fee_files f WHERE f.id = $1 AND f.kind = 'proof' AND f.merchant_id = $2
-			AND NOT EXISTS (SELECT 1 FROM fee_payments p WHERE p.proof_file = f.id) FOR UPDATE OF f`, in.ProofID, b.MerchantID).Scan(&proof)
+		err = tx.QueryRow(ctx, `SELECT f.id FROM fee_files f WHERE f.id = $1 AND f.kind = 'proof' AND f.merchant_id = $2 FOR UPDATE`,
+			in.ProofID, b.MerchantID).Scan(&proof)
 		if isNoRows(err) {
 			return ErrValidation("add a photo of the transfer")
 		} else if err != nil {
 			return err
+		}
+		var used bool
+		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM fee_payments WHERE proof_file = $1)`, proof).Scan(&used); err != nil {
+			return err
+		} else if used {
+			return ErrValidation("add a photo of the transfer")
 		}
 		due, _, err := feePair(ctx, tx, acctFeeReceived, b.MerchantID, branchID, in.Currency)
 		if err != nil {
@@ -687,7 +695,8 @@ func (a *App) RevokeFeePayment(ctx context.Context, actor AdminActor, id int64, 
 			return err
 		}
 		// what is owed is back: at the limit the merchant can only look again
-		if err := feeBookSync(ctx, tx, p.MerchantID, p.Currency, feeSync{By: actor}); err != nil {
+		// the fees it had paid are owed again, and as old as they were
+		if err := feeBookSync(ctx, tx, p.MerchantID, p.Currency, feeSync{Late: true, By: actor}); err != nil {
 			return err
 		}
 		if _, err := tx.Exec(ctx, `UPDATE fee_payments SET status = 'revoked', revoked_by = $2, revoked_at = now(), revoke_note = $3
@@ -807,29 +816,43 @@ func (a *App) RecordFeeReceipt(ctx context.Context, actor AdminActor, merchantID
 }
 
 // FeeChangeInput is a change of what a merchant owes by the platform's
-// hand: so much, in a currency, and why.
+// hand: so much, in a currency, and why. A correction may be of one order
+// (OrderNo, its order or public number), and one that takes something off
+// that an order was charged always is (AdjustFee).
 type FeeChangeInput struct {
 	Currency string `json:"currency"`
 	Amount   int64  `json:"amount"`
 	Note     string `json:"note"`
+	OrderNo  string `json:"order_no,omitempty"`
 }
 
 // feeChange books one of the platform's own changes (W67): the journal
 // carries the reason, and the platform's log a line that names the journal.
 func (a *App) feeChange(ctx context.Context, actor AdminActor, merchantID int64, in FeeChangeInput, idemKey, kind, other string,
-	post func(due, acct *walletAcct) (dueBy int64, err error)) (*FeeSummary, error) {
+	post func(tx pgx.Tx, of feeChangeOf, due, acct *walletAcct) (dueBy int64, err error)) (*FeeSummary, error) {
 	note, err := feeReason(in.Note)
 	if err != nil {
 		return nil, err
 	}
-	in.Note = note
+	in.Note, in.OrderNo = note, strings.TrimSpace(in.OrderNo)
+	if in.OrderNo != "" && kind != "fee_adjust" {
+		return nil, ErrValidation("only a correction is of one order")
+	}
 	var jid int64
 	err = a.feeHand(ctx, merchantID, &in.Currency, idemKey, kind, in, &jid, func(tx pgx.Tx, branchID int64) error {
+		var of feeChangeOf
+		if in.OrderNo != "" {
+			// the order before the book, as a refund of it locks them
+			if of, err = feeOrderOf(ctx, tx, merchantID, in.Currency, in.OrderNo); err != nil {
+				return err
+			}
+			branchID = of.Fee.BranchID
+		}
 		due, acct, err := feePair(ctx, tx, other, merchantID, branchID, in.Currency)
 		if err != nil {
 			return err
 		}
-		by, err := post(due, acct)
+		by, err := post(tx, of, due, acct)
 		if err != nil {
 			return err
 		}
@@ -837,7 +860,7 @@ func (a *App) feeChange(ctx context.Context, actor AdminActor, merchantID int64,
 		// request is found above and nothing is booked twice
 		var fresh bool
 		jid, fresh, err = postJournal(ctx, tx, journal{Kind: kind, Idem: fmt.Sprintf("%s:%d:%s", kind, merchantID, idemKey),
-			BranchID: branchID, Currency: in.Currency, Actor: Actor{Type: "admin", ID: actor.ID}, Note: in.Note},
+			BranchID: branchID, Currency: in.Currency, OrderID: of.OrderID, Actor: Actor{Type: "admin", ID: actor.ID}, Note: in.Note},
 			posting{due.ID, by}, posting{acct.ID, -by})
 		if err != nil {
 			return err
@@ -848,9 +871,12 @@ func (a *App) feeChange(ctx context.Context, actor AdminActor, merchantID int64,
 		if err := feeBookSync(ctx, tx, merchantID, in.Currency, feeSync{By: actor}); err != nil {
 			return err
 		}
-		return adminAudit(ctx, tx, actor, strings.Replace(kind, "fee_", "fee.", 1), "wallet_journal", jid, map[string]any{
-			"merchant": merchantID, "currency": in.Currency, "amount": in.Amount, "note": in.Note, "due_before": due.Balance,
-			"due_after": due.Balance + by})
+		entry := map[string]any{"merchant": merchantID, "currency": in.Currency, "amount": in.Amount, "note": in.Note,
+			"due_before": due.Balance, "due_after": due.Balance + by}
+		if of.OrderID != 0 {
+			entry["order_id"], entry["public_no"], entry["order_fee"] = of.OrderID, of.PublicNo, of.Fee.Fee+by
+		}
+		return adminAudit(ctx, tx, actor, strings.Replace(kind, "fee_", "fee.", 1), "wallet_journal", jid, entry)
 	})
 	if err != nil {
 		return nil, err
@@ -864,7 +890,7 @@ func (a *App) WaiveFee(ctx context.Context, actor AdminActor, merchantID int64, 
 	if in.Amount <= 0 || in.Amount > moneyMax {
 		return nil, ErrValidation("say how much is taken off")
 	}
-	return a.feeChange(ctx, actor, merchantID, in, idemKey, "fee_waive", acctFeeWaived, func(due, _ *walletAcct) (int64, error) {
+	return a.feeChange(ctx, actor, merchantID, in, idemKey, "fee_waive", acctFeeWaived, func(_ pgx.Tx, _ feeChangeOf, due, _ *walletAcct) (int64, error) {
 		if in.Amount > due.Balance {
 			return 0, errFeeShort("FEE_WAIVE_OVER", "more than the merchant owes cannot be taken off", max(due.Balance, 0), in.Currency)
 		}
@@ -872,16 +898,86 @@ func (a *App) WaiveFee(ctx context.Context, actor AdminActor, merchantID int64, 
 	})
 }
 
+// feeChangeOf is the order a correction is of, locked (OrderID 0: of none).
+type feeChangeOf struct {
+	OrderID  int64
+	PublicNo string
+	Fee      *orderFeeRow
+}
+
+// feeOrderOf finds and locks the merchant's order of this number that was
+// charged a fee in the currency.
+func feeOrderOf(ctx context.Context, tx pgx.Tx, merchantID int64, currency, no string) (feeChangeOf, error) {
+	var of feeChangeOf
+	var ids []int64
+	if err := pgxCollectInt64(ctx, tx, &ids, `SELECT f.order_id FROM order_fees f JOIN orders o ON o.id = f.order_id
+		WHERE f.merchant_id = $1 AND f.currency = $2 AND f.charged_at IS NOT NULL AND f.charged > 0
+			AND (upper(o.order_no) = upper($3) OR upper(o.public_no) = upper($3)) ORDER BY 1 LIMIT 2`, merchantID, currency, no); err != nil {
+		return of, err
+	}
+	switch len(ids) {
+	case 0:
+		return of, ErrD(http.StatusUnprocessableEntity, "FEE_ORDER_NONE", "the merchant has no order of this number that a fee was charged on",
+			map[string]any{"order_no": no})
+	case 2:
+		return of, ErrD(http.StatusUnprocessableEntity, "FEE_ORDER_MANY", "more than one of the merchant's stores has an order of this number: give the long order number",
+			map[string]any{"order_no": no})
+	}
+	of.OrderID = ids[0]
+	if _, err := lockOrder(ctx, tx, of.OrderID); err != nil {
+		return of, err
+	}
+	if err := tx.QueryRow(ctx, `SELECT public_no FROM orders WHERE id = $1`, of.OrderID).Scan(&of.PublicNo); err != nil {
+		return of, err
+	}
+	var err error
+	of.Fee, err = readOrderFee(ctx, tx, of.OrderID)
+	return of, err
+}
+
 // AdjustFee corrects what was charged (§4.7): above 0 the merchant owes
-// that much more, below 0 that much less; never less than nothing charged.
+// that much more, below 0 that much less. Less is of the order that was
+// charged too much (FW15): at most what its fee is now, and it goes into
+// the order's fee, so that a refund of that order later gives back only
+// what is left of it. (Written on the merchant alone, the refund gave the
+// whole fee back again, review d70f746 B44-3.) Of no order, it takes back
+// only what was added without one before.
 func (a *App) AdjustFee(ctx context.Context, actor AdminActor, merchantID int64, in FeeChangeInput, idemKey string) (*FeeSummary, error) {
 	if in.Amount == 0 || in.Amount > moneyMax || in.Amount < -moneyMax {
 		return nil, ErrValidation("say by how much: above 0 the merchant owes more, below 0 less")
 	}
-	return a.feeChange(ctx, actor, merchantID, in, idemKey, "fee_adjust", acctFeeCharged, func(_, charged *walletAcct) (int64, error) {
-		// fee_charged (≤ 0) moves the other way and stays ≤ 0
-		if charged.Balance-in.Amount > 0 {
-			return 0, errFeeShort("FEE_ADJUST_OVER", "more than was charged cannot be corrected away", -charged.Balance, in.Currency)
+	return a.feeChange(ctx, actor, merchantID, in, idemKey, "fee_adjust", acctFeeCharged, func(tx pgx.Tx, of feeChangeOf, due, _ *walletAcct) (int64, error) {
+		if of.OrderID == 0 {
+			if in.Amount > 0 {
+				return in.Amount, nil
+			}
+			// fee_charged (≤ 0) stays at least the orders' fees below 0
+			var added int64
+			if err := tx.QueryRow(ctx, `SELECT COALESCE(sum(p.amount), 0) FROM wallet_postings p JOIN wallet_journals j ON j.id = p.journal_id
+				WHERE p.account_id = $1 AND j.kind = 'fee_adjust' AND j.order_id IS NULL`, due.ID).Scan(&added); err != nil {
+				return 0, err
+			}
+			if -in.Amount > added {
+				if added <= 0 {
+					return 0, Err(http.StatusUnprocessableEntity, "FEE_ADJUST_ORDER", "say which order was charged too much")
+				}
+				return 0, errFeeShort("FEE_ADJUST_OVER", "without an order, no more than was added without one can be taken back", added, in.Currency)
+			}
+			return in.Amount, nil
+		}
+		f := of.Fee
+		if f.Fee+in.Amount < 0 {
+			return 0, errFeeShort("FEE_ADJUST_OVER", "more than the order's fee cannot be corrected away", f.Fee, in.Currency)
+		}
+		// what the rate gives on the order as it is now; an order given back
+		// whole owes no fee, and there is nothing of it to correct
+		rated := f.rated(f.left())
+		if rated == 0 {
+			return 0, Err(http.StatusConflict, "FEE_ORDER_EMPTY", "nothing of this order is charged any more: correct it without an order")
+		}
+		if _, err := tx.Exec(ctx, `UPDATE order_fees SET fee = fee + $2, adjusted = adjusted + $2, adjusted_from = $3, adjusted_to = fee + $2
+			WHERE order_id = $1`, of.OrderID, in.Amount, rated); err != nil {
+			return 0, wrap("correct order fee", err)
 		}
 		return in.Amount, nil
 	})
@@ -893,7 +989,7 @@ func (a *App) RefundFeePrepaid(ctx context.Context, actor AdminActor, merchantID
 	if in.Amount <= 0 || in.Amount > moneyMax {
 		return nil, ErrValidation("say how much is paid back")
 	}
-	return a.feeChange(ctx, actor, merchantID, in, idemKey, "fee_refund", acctFeeReceived, func(due, recv *walletAcct) (int64, error) {
+	return a.feeChange(ctx, actor, merchantID, in, idemKey, "fee_refund", acctFeeReceived, func(_ pgx.Tx, _ feeChangeOf, due, recv *walletAcct) (int64, error) {
 		if most := min(-due.Balance, recv.Balance); in.Amount > most {
 			return 0, errFeeShort("FEE_REFUND_OVER", "more than the merchant paid ahead cannot be paid back", max(most, 0), in.Currency)
 		}

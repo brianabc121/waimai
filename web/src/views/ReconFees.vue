@@ -22,7 +22,7 @@ watch(() => [props.bid, props.from, props.to], async () => {
     if (mine()) p.value = null // the takings stand without it
   }
 }, { immediate: true })
-const show = computed(() => !!p.value && (p.value.orders > 0 || p.value.returns > 0 || p.value.due !== 0))
+const show = computed(() => !!p.value && (p.value.orders > 0 || p.value.returns > 0 || p.value.adjusts > 0 || p.value.due !== 0))
 const m = (v: number) => (v < 0 ? '−' : '') + money(Math.abs(v), p.value?.currency)
 </script>
 
@@ -34,6 +34,7 @@ const m = (v: number) => (v < 0 ? '−' : '') + money(Math.abs(v), p.value?.curr
       <tbody>
         <tr><td>{{ t('fw.rc.charged', { n: p.orders }) }}</td><td class="r" data-testid="rc-fees-charged">{{ m(p.charged) }}</td></tr>
         <tr v-if="p.returns"><td>{{ t('fw.rc.returned', { n: p.returns }) }}</td><td class="r" data-testid="rc-fees-returned">{{ m(-p.returned) }}</td></tr>
+        <tr v-if="p.adjusts"><td>{{ t('fw.rc.adjusted', { n: p.adjusts }) }}</td><td class="r" data-testid="rc-fees-adjusted">{{ m(p.adjusted) }}</td></tr>
         <tr class="sum"><td>{{ t('fw.rc.net') }}</td><td class="r" data-testid="rc-fees-net"><b>{{ m(p.net) }}</b></td></tr>
         <tr><td>{{ p.stores > 1 ? t('fw.rc.due_chain', { n: p.stores }) : t('fw.rc.due') }}</td><td class="r" data-testid="rc-fees-due">{{ m(p.due) }}</td></tr>
       </tbody>

@@ -607,13 +607,18 @@ func (a *App) SetOrderPayment(ctx context.Context, orderID int64, in PayInput, a
 			return err
 		}
 		// paid another way than cash after all: the cash rounding taken back
-		// (LQ5); what a rider collected stays cash taken
+		// (LQ5). What a rider collected stays cash taken, and so does the
+		// difference of an order paid in advance that was taken in cash
+		// (topup_cash: at the counter, or by the courier as it left): what is
+		// put right is how the payment in advance was made, and the rounding
+		// was of the cash. Taken back, the 208.00 by card read 208.40.
 		if in.Type != "cash" {
-			var rider bool
-			if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM cash_collections WHERE order_id=$1)`, o.ID).Scan(&rider); err != nil {
+			var cash bool
+			if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM cash_collections WHERE order_id=$1)
+				OR (SELECT topup_cash > 0 FROM orders WHERE id=$1)`, o.ID).Scan(&cash); err != nil {
 				return err
 			}
-			if !rider {
+			if !cash {
 				var was, now *int64
 				if err := tx.QueryRow(ctx, `SELECT amount_received FROM orders WHERE id=$1`, o.ID).Scan(&was); err != nil {
 					return err
@@ -629,8 +634,8 @@ func (a *App) SetOrderPayment(ctx context.Context, orderID int64, in PayInput, a
 				// has all of that back, and nothing of it looks paid in
 				// advance by the customer (PS6; review d70f746 B35+B41-5)
 				if was != nil && now != nil && *now != *was {
-					if _, err := tx.Exec(ctx, `UPDATE courier_jobs j SET cash = j.cash + $2 FROM orders o WHERE j.order_id=$1 AND o.id = j.order_id
-						AND j.paid_in AND j.status IN ('active', 'done') AND o.topup_cash = 0`, o.ID, *now-*was); err != nil {
+					if _, err := tx.Exec(ctx, `UPDATE courier_jobs SET cash = cash + $2 WHERE order_id=$1 AND paid_in
+						AND status IN ('active', 'done')`, o.ID, *now-*was); err != nil {
 						return err
 					}
 				}

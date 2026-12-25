@@ -7,6 +7,8 @@ import (
 	"unicode/utf8"
 
 	"github.com/jackc/pgx/v5"
+
+	"github.com/brianabc121/waimai/internal/stock"
 )
 
 // Writing stock documents on a computer (docs/INVENTORY_FORM_DESIGN.md §14,
@@ -51,11 +53,38 @@ type PasteName struct {
 	// picked for "Coke | ctn" was never used again (review 21f1e0c
 	// B05…B08-3)
 	UnitText string `json:"unit_text"`
+	// QtyChanged: the quantity was written anew by hand too, so one of the
+	// unit written is not one of the unit picked ("5 kg" made 5000 g)
+	QtyChanged bool `json:"qty_changed"`
+}
+
+// pasteUnit is what a pasted row's unit tells for the next time its name
+// comes in: the unit word to keep it under, the unit it is and how many of
+// that one written is (thousandths). ok false: the unit picked is not known
+// to be the one written, and only the stock item is kept, with no unit word.
+// Kept as one for one whatever was picked, "Flour | 5 | kg" put to flour
+// counted in grams made every later note's 5 kg five grams, unasked (review
+// d70f746 B04…B08-2).
+func pasteUnit(n PasteName, written, base string, units []noteUnitOpt) (word string, unit *int64, ratio int64, ok bool) {
+	if written == "" {
+		return "", n.UnitID, stock.Milli, true
+	}
+	same := func(a, b *int64) bool { return (a == nil) == (b == nil) && (a == nil || *a == *b) }
+	u, r, how := noteUnit(written, "", base, units)
+	switch {
+	case (how == "same" || how == "standard") && same(u, n.UnitID):
+		return written, u, r, true
+	case how == "ask" && !n.QtyChanged:
+		return written, n.UnitID, stock.Milli, true // a word of their own for the unit picked
+	}
+	u, _, _ = noteUnit("", "", base, units) // the unit a row with none is in
+	return "", u, stock.Milli, false
 }
 
 // RememberPasteNames keeps the stock items the names pasted were put to,
 // for the supplier (nil: for any), as a receipt keeps the names on its
-// supplier note (stock_vendor_names, no unit written).
+// supplier note (stock_vendor_names). How many one of a unit is that a
+// receipt was told (1 kg is 1000 g) is never replaced by one for one.
 func (a *App) RememberPasteNames(ctx context.Context, branchID int64, supplierID *int64, names []PasteName) error {
 	if len(names) > pasteRowsMax {
 		return ErrValidation("at most 200 names at a time")
@@ -81,24 +110,39 @@ func (a *App) RememberPasteNames(ctx context.Context, branchID int64, supplierID
 			if key == "" {
 				continue
 			}
-			var ok bool
-			if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM stock_items s WHERE s.id=$1 AND s.merchant_id=$2 AND NOT s.archived
-				AND ($3::bigint IS NULL OR EXISTS (SELECT 1 FROM stock_units u WHERE u.id=$3 AND u.stock_item_id=s.id)))`,
-				n.StockItemID, mid, n.UnitID).Scan(&ok); err != nil {
+			var base string
+			err := tx.QueryRow(ctx, `SELECT s.unit FROM stock_items s WHERE s.id=$1 AND s.merchant_id=$2 AND NOT s.archived
+				AND ($3::bigint IS NULL OR EXISTS (SELECT 1 FROM stock_units u WHERE u.id=$3 AND u.stock_item_id=s.id))`,
+				n.StockItemID, mid, n.UnitID).Scan(&base)
+			if isNoRows(err) {
+				return ErrValidation("no such stock item or unit")
+			} else if err != nil {
 				return err
 			}
-			if !ok {
-				return ErrValidation("no such stock item or unit")
+			var units []noteUnitOpt
+			if err := rowsEach(ctx, tx, `SELECT id, name, factor, buy_default FROM stock_units WHERE stock_item_id=$1 ORDER BY sort, id`,
+				[]any{n.StockItemID}, func(r pgx.Rows) error {
+					var u noteUnitOpt
+					if err := r.Scan(&u.id, &u.name, &u.factor, &u.buy); err != nil {
+						return err
+					}
+					units = append(units, u)
+					return nil
+				}); err != nil {
+				return err
 			}
 			unit := strings.TrimSpace(n.UnitText)
 			if utf8.RuneCountInString(unit) > 20 {
 				unit = string([]rune(unit)[:20])
 			}
-			if _, err := tx.Exec(ctx, `INSERT INTO stock_vendor_names (merchant_id, supplier_key, name_key, unit_key, name, unit_text, stock_item_id, unit_id)
-				VALUES ($1,$2,$3,$4,$5,$6,$7,$8) ON CONFLICT (merchant_id, supplier_key, name_key, unit_key) DO UPDATE
-				SET name=EXCLUDED.name, unit_text=EXCLUDED.unit_text, stock_item_id=EXCLUDED.stock_item_id, unit_id=EXCLUDED.unit_id, ratio=1000,
-					uses=stock_vendor_names.uses + 1, used_at=now()`,
-				mid, sup, key, unitKey(unit), name, unit, n.StockItemID, n.UnitID); err != nil {
+			unit, unitID, ratio, sure := pasteUnit(n, unit, base, units)
+			if _, err := tx.Exec(ctx, `INSERT INTO stock_vendor_names AS n (merchant_id, supplier_key, name_key, unit_key, name, unit_text, stock_item_id, unit_id, ratio)
+				VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) ON CONFLICT (merchant_id, supplier_key, name_key, unit_key) DO UPDATE
+				SET name=EXCLUDED.name, unit_text=EXCLUDED.unit_text, stock_item_id=EXCLUDED.stock_item_id,
+					unit_id=CASE WHEN n.stock_item_id=EXCLUDED.stock_item_id AND (n.ratio<>1000 OR NOT $10) THEN n.unit_id ELSE EXCLUDED.unit_id END,
+					ratio=CASE WHEN n.stock_item_id=EXCLUDED.stock_item_id AND (n.ratio<>1000 OR NOT $10) THEN n.ratio ELSE EXCLUDED.ratio END,
+					uses=n.uses + 1, used_at=now()`,
+				mid, sup, key, unitKey(unit), name, unit, n.StockItemID, unitID, ratio, sure); err != nil {
 				return err
 			}
 		}

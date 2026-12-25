@@ -736,12 +736,13 @@ func (a *App) feeLines(ctx context.Context, f FeeLineFilter) (*FeeLineList, erro
 		add(`w.merchant_id = ?`, f.MerchantID)
 	}
 	if f.BranchID != 0 {
-		// a store reads the fees of its own orders, and everything else of
-		// the book (payments, what the platform changed): that is the
-		// merchant's, whichever store is named on it
-		add(`(j.branch_id = ? OR j.kind NOT IN ('fee_charge', 'fee_return'))`, f.BranchID)
+		// a store reads the fees of its own orders and what was corrected on
+		// them, and everything else of the book (payments, what the platform
+		// changed on no order): that is the merchant's, whichever store is
+		// named on it
+		add(`(j.branch_id = ? OR j.order_id IS NULL)`, f.BranchID)
 	} else if f.Branches != nil {
-		add(`(j.branch_id = ANY(?) OR j.kind NOT IN ('fee_charge', 'fee_return'))`, f.Branches)
+		add(`(j.branch_id = ANY(?) OR j.order_id IS NULL)`, f.Branches)
 	}
 	if f.Currency != "" {
 		add(`w.currency = ?`, f.Currency)
@@ -967,11 +968,13 @@ type OrderFee struct {
 	// Charged and Returned how that came about), estimate (not completed
 	// yet: Base and Fee are what it would be charged as it is now), none
 	// (cancelled, or completed and charged nothing).
-	State     string     `json:"state"`
-	Base      int64      `json:"base"`
-	Fee       int64      `json:"fee"`
-	Charged   int64      `json:"charged"`
-	Returned  int64      `json:"returned"`
+	State    string `json:"state"`
+	Base     int64  `json:"base"`
+	Fee      int64  `json:"fee"`
+	Charged  int64  `json:"charged"`
+	Returned int64  `json:"returned"`
+	// Adjusted is what the platform corrected on it (below 0: less).
+	Adjusted  int64      `json:"adjusted"`
 	ChargedAt *time.Time `json:"charged_at,omitempty"`
 	Currency  string     `json:"currency"`
 }
@@ -997,7 +1000,7 @@ func (a *App) orderFees(ctx context.Context, ids []int64) (map[int64]*OrderFee, 
 	out := map[int64]*OrderFee{}
 	refundBase := map[int64]*int64{}
 	var estimates []int64
-	err := rowsEach(ctx, a.DB, `SELECT f.order_id, f.source, f.rate_bp, f.cap, COALESCE(f.refund_base, f.base), f.fee, f.charged, f.returned, f.charged_at,
+	err := rowsEach(ctx, a.DB, `SELECT f.order_id, f.source, f.rate_bp, f.cap, COALESCE(f.refund_base, f.base), f.fee, f.charged, f.returned, f.adjusted, f.charged_at,
 			f.currency, f.refund_base, o.acceptance_status IN ('rejected', 'cancelled')
 		FROM order_fees f JOIN orders o ON o.id = f.order_id WHERE f.order_id = ANY($1) AND f.rate_bp <> 0 ORDER BY f.order_id`,
 		[]any{ids}, func(r pgx.Rows) error {
@@ -1005,7 +1008,7 @@ func (a *App) orderFees(ctx context.Context, ids []int64) (map[int64]*OrderFee, 
 			var id int64
 			var rb *int64
 			var closed bool
-			if err := r.Scan(&id, &f.Source, &f.RateBP, &f.Cap, &f.Base, &f.Fee, &f.Charged, &f.Returned, &f.ChargedAt, &f.Currency, &rb, &closed); err != nil {
+			if err := r.Scan(&id, &f.Source, &f.RateBP, &f.Cap, &f.Base, &f.Fee, &f.Charged, &f.Returned, &f.Adjusted, &f.ChargedAt, &f.Currency, &rb, &closed); err != nil {
 				return err
 			}
 			switch {
@@ -1049,7 +1052,11 @@ type FeePeriod struct {
 	Charged  int64  `json:"charged"`  // booked for them
 	Returns  int    `json:"returns"`  // refunds that took something off a fee
 	Returned int64  `json:"returned"` // given back
-	Net      int64  `json:"net"`      // Charged − Returned
+	// Corrections the platform made on the store's orders: how many, what
+	// they come to (above 0: more owed).
+	Adjusts  int   `json:"adjusts"`
+	Adjusted int64 `json:"adjusted"`
+	Net      int64 `json:"net"` // Charged − Returned + Adjusted
 	// Due is what the whole merchant owes now in the store's currency
 	// (below 0: paid ahead); Stores how many stores that is for.
 	Due    int64 `json:"due"`
@@ -1070,14 +1077,17 @@ func (a *App) FeePeriod(ctx context.Context, branchID int64, from, to string) (*
 			COALESCE(sum(p.amount) FILTER (WHERE j.kind = 'fee_charge'), 0)::bigint,
 			count(*) FILTER (WHERE j.kind = 'fee_return')::int,
 			-COALESCE(sum(p.amount) FILTER (WHERE j.kind = 'fee_return'), 0)::bigint,
+			count(*) FILTER (WHERE j.kind = 'fee_adjust')::int,
+			COALESCE(sum(p.amount) FILTER (WHERE j.kind = 'fee_adjust'), 0)::bigint,
 			COALESCE((SELECT w.balance FROM wallet_accounts w WHERE w.kind = 'fee_due' AND w.merchant_id = $2 AND w.currency = $3), 0),
 			(SELECT count(*) FROM branches x WHERE x.merchant_id = $2 AND x.deleted_at IS NULL)::int
 		FROM wallet_journals j JOIN wallet_postings p ON p.journal_id = j.id
 			JOIN wallet_accounts w ON w.id = p.account_id AND w.kind = 'fee_due'
-		WHERE j.branch_id = $1 AND j.merchant_id = $2 AND j.currency = $3 AND j.kind IN ('fee_charge', 'fee_return')
+		WHERE j.branch_id = $1 AND j.merchant_id = $2 AND j.currency = $3
+			AND (j.kind IN ('fee_charge', 'fee_return') OR (j.kind = 'fee_adjust' AND j.order_id IS NOT NULL))
 			AND `+onDays("j.created_at", "$6", "$4", "$5"),
 		b.ID, b.MerchantID, b.Currency, from, to, b.Timezone).
-		Scan(&out.Orders, &out.Charged, &out.Returns, &out.Returned, &out.Due, &out.Stores)
-	out.Net = out.Charged - out.Returned
+		Scan(&out.Orders, &out.Charged, &out.Returns, &out.Returned, &out.Adjusts, &out.Adjusted, &out.Due, &out.Stores)
+	out.Net = out.Charged - out.Returned + out.Adjusted
 	return out, err
 }

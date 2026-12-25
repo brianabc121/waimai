@@ -286,7 +286,12 @@ func stockKey(branchID int64, kind, idemKey string) *string {
 // answered with the old receipt, "已入库", and the new goods were in no book
 // (review 21f1e0c F05a+F05b-3). 0: no document under the key yet. A document
 // from before this was kept has no hash, and is answered as it was.
-func stockDocSent(ctx context.Context, tx pgx.Tx, key *string, hash []byte) (int64, error) {
+//
+// The error says whether the goods are the same (same_goods): a form opened
+// again from its draft has no photos, no payment and no template, and was
+// told that "what is on the page is not what was sent" of the same lines
+// (review d70f746 F05a+F05b-11).
+func stockDocSent(ctx context.Context, tx pgx.Tx, key *string, hash []byte, now sentGoods) (int64, error) {
 	if key == nil {
 		return 0, nil
 	}
@@ -302,17 +307,67 @@ func stockDocSent(ctx context.Context, tx pgx.Tx, key *string, hash []byte) (int
 		return 0, err
 	}
 	if was != nil && !bytes.Equal(was, hash) {
+		same, err := now.of(ctx, tx, id)
+		if err != nil {
+			return 0, err
+		}
 		return 0, ErrD(http.StatusConflict, "STOCK_DOC_SENT", "this was sent before, with other lines: it is in the books as it was sent then",
-			map[string]any{"doc_id": id, "no": docNo(kind, seq), "at": at})
+			map[string]any{"doc_id": id, "no": docNo(kind, seq), "at": at, "same_goods": same})
 	}
 	return id, nil
+}
+
+// sentGoods is what a stock document sent is of: whose goods (the supplier
+// by id or by name, the store they go to), and its lines, each a stock item,
+// the unit (0 the base unit) and how many of it. No lines: not known.
+type sentGoods struct {
+	supplier, to int64
+	supplierName string
+	lines        [][3]int64
+}
+
+func (g *sentGoods) add(item int64, unit *int64, qty int64) {
+	g.lines = append(g.lines, [3]int64{item, ptrOr(unit), qty})
+}
+
+// of: is the document of these goods.
+func (g *sentGoods) of(ctx context.Context, q Querier, docID int64) (bool, error) {
+	if len(g.lines) == 0 {
+		return false, nil
+	}
+	var party bool
+	if err := q.QueryRow(ctx, `SELECT ($2::bigint = 0 OR supplier_id IS NOT DISTINCT FROM $2) AND ($3::bigint = 0 OR other_branch IS NOT DISTINCT FROM $3)
+		AND ($4 = '' OR lower(supplier_name) = lower($4)) FROM stock_docs WHERE id = $1`, docID, g.supplier, g.to, strings.TrimSpace(g.supplierName)).
+		Scan(&party); err != nil || !party {
+		return false, err
+	}
+	var had [][3]int64
+	if err := rowsEach(ctx, q, `SELECT stock_item_id, COALESCE(unit_id, 0), unit_qty FROM stock_doc_lines WHERE doc_id = $1`, []any{docID},
+		func(r pgx.Rows) error {
+			var l [3]int64
+			if err := r.Scan(&l[0], &l[1], &l[2]); err != nil {
+				return err
+			}
+			had = append(had, l)
+			return nil
+		}); err != nil {
+		return false, err
+	}
+	byLine := func(a, b [3]int64) int { return slices.Compare(a[:], b[:]) }
+	now := slices.Clone(g.lines)
+	slices.SortFunc(now, byLine)
+	slices.SortFunc(had, byLine)
+	return slices.Equal(now, had), nil
 }
 
 // SendTransfer sends goods to another store of the merchant: every line
 // held at this store (待扣减), its book as it was, on the way until taken
 // in. The same idempotency key gives back the same transfer.
 func (a *App) SendTransfer(ctx context.Context, u *User, branchID int64, in TransferInput, idemKey string, actor Actor) (*TransferDoc, error) {
-	sent := hashJSON(in)
+	sent, goods := hashJSON(in), sentGoods{to: in.ToBranch}
+	for _, l := range in.Lines {
+		goods.add(l.StockItemID, l.UnitID, l.UnitQty)
+	}
 	note, err := transferNote(in.Note)
 	if err != nil {
 		return nil, err
@@ -328,7 +383,7 @@ func (a *App) SendTransfer(ctx context.Context, u *User, branchID int64, in Tran
 	var docID int64
 	err = a.inTx(ctx, func(tx pgx.Tx) error {
 		var err error
-		if docID, err = stockDocSent(ctx, tx, key, sent); err != nil || docID != 0 {
+		if docID, err = stockDocSent(ctx, tx, key, sent, goods); err != nil || docID != 0 {
 			return err
 		}
 		if err := sameMerchantStore(ctx, tx, branchID, in.ToBranch); err != nil {

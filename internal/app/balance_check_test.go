@@ -1907,7 +1907,8 @@ func TestBalanceSampleFeePayTakenBack(t *testing.T) {
 //	two mall orders: 39.00 owed, charged 39.00
 //	9.00 taken off: 39.00 − 9.00 = 30.00 owed, waived 9.00; 31.00 more cannot be (30.00 at most)
 //	5.00 was not charged, corrected: 30.00 + 5.00 = 35.00 owed, charged 44.00
-//	10.00 too much was charged, corrected: 35.00 − 10.00 = 25.00 owed, charged 34.00; 34.01 cannot be (34.00 at most)
+//	10.00 too much was charged on the second order, corrected: 35.00 − 10.00 = 25.00 owed, charged 34.00, and the order's fee
+//	    19.50 − 10.00 = 9.50; 9.51 more cannot be (9.50 at most); of no order 5.01 cannot be (5.00 was added of no order: 5.00 at most)
 //	125.00 in cash, written by the platform: 25.00 − 125.00 = −100.00, 100.00 paid ahead; received 125.00
 //	60.00 of it paid back: −100.00 + 60.00 = −40.00, 40.00 paid ahead; received 65.00; 40.01 cannot be (40.00 at most)
 //	the book: owed −40.00, charged −34.00, received +65.00, waived +9.00, together 0
@@ -1950,15 +1951,22 @@ func TestBalanceSampleFeeChanges(t *testing.T) {
 	_, err = a.AdjustFee(ctx, admin, s.merchantID, in(500, "一张单漏记了"), ak1)
 	noErr(t, err)
 	s.book(t, "B-S76 5.00 more", feeAccts{Due: 3500, Charged: -4400, Waived: 900})
-	_, err = a.AdjustFee(ctx, admin, s.merchantID, in(-1000, "一张测试单多记了"), ak2)
+	of2 := func(amount int64, note string) app.FeeChangeInput {
+		c := in(amount, note)
+		c.OrderNo = o2.OrderNo
+		return c
+	}
+	_, err = a.AdjustFee(ctx, admin, s.merchantID, of2(-1000, "一张测试单多记了"), ak2)
 	noErr(t, err)
 	s.book(t, "B-S76 10.00 less", feeAccts{Due: 2500, Charged: -3400, Waived: 900})
-	if most := mostOf(t, func() error {
-		_, err := a.AdjustFee(ctx, admin, s.merchantID, in(-3401, "全部冲掉再多一分"), uniq("a"))
-		return err
-	}(),
-		"FEE_ADJUST_OVER"); most != 3400 {
-		t.Fatalf("B-S76 at most %d can be corrected away, want 3400", most)
+	for _, c := range []struct {
+		in   app.FeeChangeInput
+		most int64
+	}{{of2(-951, "这张单全部冲掉再多一分"), 950}, {in(-501, "没写哪张单"), 500}} {
+		if most := mostOf(t, func() error { _, err := a.AdjustFee(ctx, admin, s.merchantID, c.in, uniq("a")); return err }(),
+			"FEE_ADJUST_OVER"); most != c.most {
+			t.Fatalf("B-S76 at most %d can be corrected away (order %q), want %d", most, c.in.OrderNo, c.most)
+		}
 	}
 	_, err = a.AdjustFee(ctx, admin, s.merchantID, in(0, "x没有数"), uniq("a"))
 	wantCode(t, err, "VALIDATION")

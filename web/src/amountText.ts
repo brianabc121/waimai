@@ -11,6 +11,12 @@ export function amountMinor(text: string | number): number | null {
   return Number.isFinite(v) && v >= 0 ? v : null
 }
 
+// exactMinor is amountMinor for money that has moved already (a transfer
+// written down): a third decimal is no amount there, and is not rounded into
+// one that differs from the bank's (review d70f746 F06…F09b-16).
+export const exactMinor = (text: string | number): number | null =>
+  /\.\d\d\d*[1-9]/.test(String(text ?? '')) ? null : amountMinor(text)
+
 // amountOr reads a box that may stay empty: empty stands for what is given,
 // and null is a box that says something else ("5,000", "８００"). toMinor made
 // NaN of those, which went out as null, and null was taken for "none": a

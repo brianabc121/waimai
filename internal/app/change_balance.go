@@ -54,6 +54,13 @@ type ChangeRule struct {
 	// over what is taken at the door, rounded so.
 	CashUnit int64  `json:"cash_unit"`
 	CashMode string `json:"cash_mode,omitempty"`
+	// UpTo: the store turned the switch off after the customer chose this
+	// way: not Allowed (store), yet it and what stores less may still be
+	// written down, nothing that stores more (§4.11).
+	UpTo string `json:"up_to,omitempty"`
+	// notes is the country's notes even where "the notes back" is no longer
+	// offered: what was given that way is still worked out by them.
+	notes []int64
 }
 
 // changeRuleOf reads the rule for a store and a customer (0: nobody yet,
@@ -85,7 +92,7 @@ func changeRuleOf(ctx context.Context, q Querier, branchID, customerID int64, ch
 	if err != nil {
 		return nil, err
 	}
-	r := &ChangeRule{Max: pricing.ChangeMax(setMax, notes, unit), Notes: []int64{}}
+	r := &ChangeRule{Max: pricing.ChangeMax(setMax, notes, unit), Notes: []int64{}, notes: notes}
 	if notesOn {
 		r.Notes = notes
 	}
@@ -129,6 +136,32 @@ func changeRuleOf(ctx context.Context, q Querier, branchID, customerID int64, ch
 	return r, nil
 }
 
+// changeRuleKept is changeRuleOf for writing down another way for an order
+// that keeps the way was already ("" for none): a new choice, but the
+// store's switch alone, turned off since, does not take back what the
+// customer chose: that way and those that store less still count (UpTo).
+func changeRuleKept(ctx context.Context, q Querier, branchID, customerID int64, was string) (*ChangeRule, error) {
+	r, err := changeRuleOf(ctx, q, branchID, customerID, false)
+	if err != nil || r.Why != "store" || changeWays[was] == 0 {
+		return r, err
+	}
+	if r, err = changeRuleOf(ctx, q, branchID, customerID, true); err != nil || !r.Allowed {
+		return r, err
+	}
+	r.Allowed, r.Why, r.UpTo = false, "store", was
+	return r, nil
+}
+
+// customerOfPhone is the account of a number, 0 when it has none: whose
+// balance counts for an order placed under the number alone.
+func customerOfPhone(ctx context.Context, q Querier, phone string) (id int64, err error) {
+	if phone == "" {
+		return 0, nil
+	}
+	err = q.QueryRow(ctx, `SELECT COALESCE((SELECT id FROM customers WHERE phone=$1), 0)`, phone).Scan(&id)
+	return id, err
+}
+
 func errChangeOff(why string) error {
 	return ErrD(http.StatusConflict, "CHANGE_OFF", "change cannot go into the balance here now: give it back in cash",
 		map[string]any{"why": why})
@@ -150,11 +183,14 @@ func (r *ChangeRule) plan(to string, change int64) (back, store int64, err error
 	if to != pricing.ChangeCredit && to != pricing.ChangeNotes {
 		return change, 0, nil
 	}
-	if !r.Allowed {
+	if !r.Allowed && r.UpTo == "" {
 		return 0, 0, errChangeOff(r.Why)
 	}
 	if to == pricing.ChangeNotes && len(r.Notes) == 0 {
 		return 0, 0, errChangeOff("notes")
+	}
+	if r.UpTo != "" && changeWays[to] > changeWays[r.UpTo] {
+		return 0, 0, errChangeOff("store")
 	}
 	back, store = pricing.ChangeSplit(change, to, r.Notes)
 	if store > r.Max {
@@ -171,7 +207,9 @@ func (r *ChangeRule) plan(to string, change int64) (back, store int64, err error
 // setChangeTo keeps how the customer wants the change of the note they said
 // they pay with (orders.change_to): only with a note said that is more than
 // what is to take at the door (setCashTender before this); a way that
-// stores is held to the rule as it stands now, and again at the door.
+// stores is held to the rule as it stands now, and again at the door. The
+// store's switch, turned off since, does not refuse a way that stores no
+// more than the one the order keeps (§4.11: what was chosen is still done).
 func setChangeTo(ctx context.Context, tx pgx.Tx, orderID int64, to string) error {
 	if to == "" {
 		return nil
@@ -181,8 +219,9 @@ func setChangeTo(ctx context.Context, tx pgx.Tx, orderID int64, to string) error
 	}
 	var tender, cust *int64
 	var branchID int64
-	if err := tx.QueryRow(ctx, `SELECT cash_tender, customer_id, branch_id FROM orders WHERE id=$1`, orderID).
-		Scan(&tender, &cust, &branchID); err != nil {
+	var was string
+	if err := tx.QueryRow(ctx, `SELECT cash_tender, customer_id, branch_id, COALESCE(change_to, '') FROM orders WHERE id=$1`, orderID).
+		Scan(&tender, &cust, &branchID, &was); err != nil {
 		return err
 	}
 	if tender == nil {
@@ -196,7 +235,7 @@ func setChangeTo(ctx context.Context, tx pgx.Tx, orderID int64, to string) error
 		if cust == nil {
 			return errChangeOff("customer")
 		}
-		r, err := changeRuleOf(ctx, tx, branchID, *cust, false)
+		r, err := changeRuleKept(ctx, tx, branchID, *cust, was)
 		if err != nil {
 			return err
 		}
@@ -488,9 +527,10 @@ func (r *ChangeRule) forDoor() *ChangeRule {
 // rule for change stored on the customer's yes there (Order.DoorRule, §4.4,
 // LQ14): a new choice, so the store's switch counts. None when it cannot be
 // done as things stand, nor for an order whose customer chose all of it
-// stored already (nothing stores more). An order with a whole number and no
-// account yet gets the store's side of the rule: the account is made when
-// the change is stored (changeCustomer).
+// stored already (nothing stores more). An order under a number alone goes
+// by the account of that number, which the change is stored in; with none
+// yet, it gets the store's side of the rule: the account is made when the
+// change is stored (changeCustomer).
 func (a *App) doorRules(ctx context.Context, orders []*Order) error {
 	byID := map[int64]*Order{}
 	var ids []int64
@@ -527,6 +567,11 @@ func (a *App) doorRules(ctx context.Context, orders []*Order) error {
 			continue
 		}
 		o := byID[x.id]
+		if x.cust == 0 {
+			if x.cust, err = customerOfPhone(ctx, a.DB, x.phone); err != nil {
+				return err
+			}
+		}
 		r, err := changeRuleOf(ctx, a.DB, o.BranchID, x.cust, false)
 		if err != nil {
 			return err
@@ -1041,7 +1086,7 @@ func changeOpenOf(ctx context.Context, q Querier, o *Order) error {
 	if busy || cust == nil {
 		return nil
 	}
-	r, err := changeRuleOf(ctx, q, o.BranchID, *cust, false)
+	r, err := changeRuleKept(ctx, q, o.BranchID, *cust, o.ChangeTo)
 	if err != nil {
 		return err
 	}

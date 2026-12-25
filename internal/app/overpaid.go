@@ -85,7 +85,7 @@ var overpaidSQL = `(CASE WHEN ` + prepaidSQL + ` THEN GREATEST(0, o.amount_recei
 const overpaidBackSQL = `COALESCE((SELECT sum(x.amount) FROM order_overpaid_refunds x WHERE x.order_id = o.id AND x.payee = 'customer'), 0)`
 
 // owedBackSQL: order o took in more from its customer than went back. The
-// second line says less, in words the index orders_overpaid (migration 00428)
+// second line says less, in words the index orders_overpaid (migration 00430)
 // has: without it every order ever paid in advance was gone through each time
 // (docs/PERFORMANCE_DESIGN.md P10).
 var owedBackSQL = `(` + prepaidSQL + `

@@ -35,8 +35,8 @@ export interface FeeLine {
 // what moves a merchant's fee book: its orders' fees and what refunds give back, payments, and the platform's own changes
 export const FEE_LINE_KINDS = ['fee_charge', 'fee_return', 'fee_pay', 'fee_pay_revoke', 'fee_offset', 'fee_offset_revoke', 'fee_waive', 'fee_adjust', 'fee_refund'] as const
 export type FeeLineKind = typeof FEE_LINE_KINDS[number]
-// a line of an order: the others have no order, source, rate or base
-export const ofOrder = (l: FeeLine) => l.kind === 'fee_charge' || l.kind === 'fee_return'
+// a line of an order (its fee, what a refund gave back, what the platform corrected on it): the others have no order, source, rate or base
+export const ofOrder = (l: FeeLine) => l.kind === 'fee_charge' || l.kind === 'fee_return' || (l.kind === 'fee_adjust' && !!l.public_no)
 export interface FeePayAccount {
   id: number; country: string; currency: string; title: string; holder: string; account_no: string; note: string; qr: boolean; active: boolean; sort: number
 }
@@ -54,10 +54,10 @@ export interface FeeStatement {
 export interface FeeLineList { lines: FeeLine[]; more: boolean }
 export interface OrderFee {
   source: string; rate_bp: number; cap: number; state: 'charged' | 'estimate' | 'none'; base: number; fee: number; charged: number
-  returned: number; charged_at?: string; currency: string
+  returned: number; adjusted: number; charged_at?: string; currency: string
 }
 export interface FeePeriod {
-  from: string; to: string; currency: string; orders: number; charged: number; returns: number; returned: number; net: number
+  from: string; to: string; currency: string; orders: number; charged: number; returns: number; returned: number; adjusts: number; adjusted: number; net: number
   due: number; stores: number
 }
 
@@ -93,11 +93,14 @@ extend({
   'fw.o.charged': ['平台服务费 {v} · {s} {r}', 'Platform service fee {v} · {s} {r}'],
   'fw.o.estimate': ['平台服务费预计 {v} · {s} {r}，订单完成后记', 'Platform service fee about {v} · {s} {r}, charged when the order is completed'],
   'fw.o.returned': ['已记 {c}，退款退回 {b}', 'Charged {c}, {b} given back on refunds'],
+  'fw.o.adjusted_less': ['平台更正少收 {v}', 'Corrected by the platform: {v} less'],
+  'fw.o.adjusted_more': ['平台更正多收 {v}', 'Corrected by the platform: {v} more'],
   'fw.o.none': ['平台服务费：这张单不收', 'Platform service fee: none on this order'],
   'fw.rc.title': ['平台服务费', 'Platform service fee'],
   'fw.rc.hint': ['这是要付给平台的，不从上面的营业额和钱箱里扣。', 'Owed to the platform; not taken off the sales or the drawer above.'],
   'fw.rc.charged': ['本期记的（{n} 单）', 'Charged in the period ({n} orders)'],
   'fw.rc.returned': ['退款退回的（{n} 笔）', 'Given back on refunds ({n})'],
+  'fw.rc.adjusted': ['平台更正的（{n} 笔）', 'Corrected by the platform ({n})'],
   'fw.rc.net': ['本期合计', 'Net for the period'],
   'fw.rc.due': ['现在欠平台', 'Owed to the platform now'],
   'fw.rc.due_chain': ['现在欠平台（全商户 {n} 家门店）', 'Owed to the platform now (all {n} stores)'],
