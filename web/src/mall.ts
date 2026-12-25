@@ -28,6 +28,9 @@ export interface MallStore {
   // whose one card this is with how many more outlets (docs/CHAIN_DESIGN.md §8.3)
   store?: string
   chain?: ChainRef
+  // a card at a place for ads, with the token its showing and its click
+  // come back with (docs/MALL_ADS_DESIGN.md §5.3, src/tgAd.ts)
+  ad?: { token: string }
 }
 export interface RegionRef { country_code: string; country?: string; province?: string; city: string; district: string }
 export interface MallList { region: RegionRef | null; stores: MallStore[]; frequent: string[] }
