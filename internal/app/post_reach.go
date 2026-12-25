@@ -836,6 +836,13 @@ func heatAppealWon(ctx context.Context, tx pgx.Tx, kind string, postID int64) er
 // pick of what the post said then: that push is over too. Called where a
 // post's words or pictures are changed, inside that change.
 func heatEdited(ctx context.Context, tx pgx.Tx, postID int64) error {
+	// the platform let what was suspect of it through as it was then: changed,
+	// it is looked at again like any other, whatever the rules say of where it
+	// is shown meanwhile (review d70f746 B24-4: rewritten as a "like to win"
+	// it went on to other cities unseen)
+	if _, err := tx.Exec(ctx, `UPDATE posts SET heat_flag='', heat_flag_at=NULL, heat_flag_ok=false WHERE id=$1 AND heat_flag_ok`, postID); err != nil {
+		return err
+	}
 	rules, err := readHeatRules(ctx, tx)
 	if err != nil || !rules.EditBack || rules.Mode == "off" {
 		return err

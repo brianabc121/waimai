@@ -20,6 +20,7 @@ import { ApiError } from '../../api'
 import { cardLink, type CardView } from '../../cards'
 import { customer, loadCustomer, loginRoute } from '../../customer'
 import { t } from '../../i18n'
+import { tick } from '../../tick'
 import { mall } from '../../mall'
 import {
   answerMove, catLook, catName, closesText, countText, couponText, feeText, joinMeetup, joinMeetupGroup, leaveMeetup, leftText, meetupError, meetupHidden,
@@ -185,9 +186,9 @@ function leave() {
   void act(() => leaveMeetup(x.id))
 }
 const move = (stay: boolean) => { const x = m.value; if (x) void act(() => answerMove(x.id, stay)) }
-const hideMe = (on: boolean) => { const x = m.value; if (x) void act(() => meetupHidden(x.id, on)) }
+const hideMe = async (on: boolean) => { const x = m.value; if (x) await act(() => meetupHidden(x.id, on)) }
 // held again: "tell me when they hold one again" (HZ38)
-const againTell = (on: boolean) => { const x = m.value; if (x) void act(() => setAgainOff(x.id, !on)) }
+const againTell = async (on: boolean) => { const x = m.value; if (x) await act(() => setAgainOff(x.id, !on)) }
 </script>
 
 <template>
@@ -259,7 +260,7 @@ const againTell = (on: boolean) => { const x = m.value; if (x) void act(() => se
             <li><span>{{ t('hz.next.eve') }}</span></li>
             <li><span>{{ t('hz.next.soon') }}</span><time>{{ whenText({ starts_at: new Date(Date.parse(m.starts_at) - 2 * 3600e3).toISOString(), tz: m.tz }) }}</time></li>
           </ol>
-          <label class="ck"><input type="checkbox" :checked="m.hidden" :disabled="busy" data-testid="meetup-hide-me" @change="hideMe(($event.target as HTMLInputElement).checked)" />{{ t('hz.hide_me') }}</label>
+          <label class="ck"><input type="checkbox" :checked="m.hidden" :disabled="busy" data-testid="meetup-hide-me" @change="tick($event, hideMe, () => !!m?.hidden)" />{{ t('hz.hide_me') }}</label>
         </div>
       </section>
       <section v-else-if="mine === 'declined' || mine === 'removed' || mine === 'missed'" class="card state" data-testid="meetup-mine"><b>{{ t('hz.mine.' + mine) }}</b></section>
@@ -303,7 +304,7 @@ const againTell = (on: boolean) => { const x = m.value; if (x) void act(() => se
             <small v-else>{{ t('hz.host_store') }}</small></span>
         </router-link>
         <label v-if="m.again_off != null" class="ck small" data-testid="meetup-again-tell"><input type="checkbox" :checked="!m.again_off" :disabled="busy"
-          @change="againTell(($event.target as HTMLInputElement).checked)" />{{ t('hz.again_tell', { name: m.host.name }) }}</label>
+          @change="tick($event, againTell, () => !m?.again_off)" />{{ t('hz.again_tell', { name: m.host.name }) }}</label>
       </section>
 
       <section v-if="m.intro || m.photos.length > 1" class="card">

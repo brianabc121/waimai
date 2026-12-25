@@ -564,6 +564,12 @@ func (a *App) ownAdmit(ctx context.Context, tx pgx.Tx, g *chatGroup, customerID,
 		g.ID, customerID, g.LastSeq, inviter, linkID); err != nil {
 		return err
 	}
+	// in now: what they asked for is had, and does not wait to let them in
+	// again once they are out (review d70f746 B48-4)
+	if _, err := tx.Exec(ctx, `UPDATE group_join_requests SET status='expired', decided_at=now() WHERE group_id=$1 AND customer_id=$2 AND status='pending'`,
+		g.ID, customerID); err != nil {
+		return err
+	}
 	if _, err := tx.Exec(ctx, `UPDATE chat_groups SET members = members + 1 WHERE id=$1`, g.ID); err != nil {
 		return err
 	}
@@ -673,6 +679,32 @@ func (a *App) OwnGroupRequests(ctx context.Context, customerID, groupID int64) (
 	return out, nil
 }
 
+// ownTakes says a group customers made takes people in now: not one the
+// platform paused or stopped taking people in, nor one of a closed country.
+func ownTakes(ctx context.Context, q Querier, g *chatGroup) error {
+	switch {
+	case g.PlatformStaffOnly:
+		return errOwnPaused
+	case g.JoinsPausedAt != nil:
+		return errJoinsPaused
+	}
+	if mode, err := ownCountryMode(ctx, q, g.Country); err != nil {
+		return err
+	} else if mode == "closed" {
+		return errGroupsOff
+	}
+	return nil
+}
+
+// ownBanned: taken out for good, by its owner, an admin or the platform.
+func ownBanned(ctx context.Context, q Querier, groupID, customerID int64) (is bool, err error) {
+	err = q.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM own_group_bans WHERE group_id=$1 AND customer_id=$2)`, groupID, customerID).Scan(&is)
+	return is, err
+}
+
+// errTheyBanned is said to the one letting them in
+var errTheyBanned = Err(http.StatusConflict, "THEY_BANNED", "they were taken out of the group for good")
+
 // DecideOwnRequest lets one who asked in, or says no; they are not told why.
 func (a *App) DecideOwnRequest(ctx context.Context, customerID, groupID, requestID int64, approve bool) error {
 	rules, err := a.ownRules(ctx)
@@ -704,18 +736,24 @@ func (a *App) DecideOwnRequest(ctx context.Context, customerID, groupID, request
 		if approve {
 			status, action = "approved", "approve"
 		}
+		if approve {
+			// those who asked wait on while the group takes nobody in, or its
+			// country is closed (USER_GROUP_DESIGN §20.3, ZQ24, ZQ28)
+			if err := ownTakes(ctx, tx, g); err != nil {
+				return err
+			}
+			if banned, err := ownBanned(ctx, tx, groupID, who); err != nil {
+				return err
+			} else if banned {
+				return errTheyBanned
+			}
+		}
 		if g.meetupLive() {
 			// into a meetup's group before signing up (MEETUP_GROUP_DESIGN HZ79)
-			if approve && g.PlatformStaffOnly {
-				return errOwnPaused
-			}
 			if err := a.meetupAskDecide(ctx, tx, g, who, approve); err != nil {
 				return err
 			}
 		} else if approve {
-			if g.PlatformStaffOnly {
-				return errOwnPaused
-			}
 			most, err := ownMaxMembers(ctx, tx, rules, g)
 			if err != nil {
 				return err

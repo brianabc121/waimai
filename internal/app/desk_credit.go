@@ -31,8 +31,9 @@ type DeskBalance struct {
 	// AutoCap is what the customer lets the store take an order without a
 	// code (their standing yes, 第三批 Q8), 0 when they did not.
 	AutoCap int64 `json:"auto_cap,omitempty"`
-	// CustomerID is the customer the number is, 0 when it is none yet: the
-	// checkout panel tells them from whoever's balance paid the bill (W58)
+	// CustomerID is the customer the number is, 0 when it has kept no money
+	// here (or is none yet): the checkout panel tells them from whoever's
+	// balance paid the bill (W58)
 	CustomerID int64 `json:"customer_id,omitempty"`
 }
 
@@ -58,7 +59,12 @@ func (a *App) DeskBalance(ctx context.Context, branchID int64, raw string, actor
 		if out.AutoCap, err = deskAuto(ctx, tx, branchID, phone); err != nil {
 			return err
 		}
-		if err := tx.QueryRow(ctx, `SELECT id FROM customers WHERE phone=$1`, phone).Scan(&out.CustomerID); err != nil && !isNoRows(err) {
+		// who they are only once they have kept money here: for any other
+		// number the desk was told who has an account on the platform
+		// (review d70f746 B04…-4)
+		if err := tx.QueryRow(ctx, `SELECT c.id FROM customers c WHERE c.phone=$1
+				AND EXISTS (SELECT 1 FROM wallet_accounts w WHERE w.customer_id = c.id AND w.currency = $3 AND `+inBook("w", "$2")+`)`,
+			phone, branchID, currency).Scan(&out.CustomerID); err != nil && !isNoRows(err) {
 			return err
 		}
 		out.Phone = maskPhone(phone)

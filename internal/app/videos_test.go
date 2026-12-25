@@ -222,7 +222,7 @@ func TestStoreVideoSentAndOut(t *testing.T) {
 	}
 	// what it is watched from, and nothing of the pieces is left
 	for file, want := range map[string]string{"": ".mp4", "poster": ".jpg"} {
-		url, err := a.VideoLocation(ctx, strings.TrimPrefix(v.URL, "/api/v1/videos/"), file)
+		url, err := a.VideoLocation(ctx, strings.TrimPrefix(v.URL, "/api/v1/videos/"), file, app.FileViewer{})
 		noErr(t, err)
 		if !strings.HasSuffix(url, want) {
 			t.Fatalf("read from %s", url)

@@ -881,7 +881,7 @@ func (a *App) pageVideo(ctx context.Context, m PostMedia) (*fsVideo, error) {
 	}
 	out := &fsVideo{}
 	for file, to := range map[string]*string{"": &out.URL, "poster": &out.Poster} {
-		url, err := a.VideoLocation(ctx, token, file)
+		url, err := a.VideoLocation(ctx, token, file, FileViewer{})
 		if err == errVideoNotFound {
 			return nil, nil
 		}

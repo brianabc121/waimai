@@ -76,10 +76,12 @@ func (a *App) homeMember(ctx context.Context, customerID, groupID int64) (*chatG
 }
 
 // groupPostsSQL are the posts on a group's home ($1 the group, $2 its brand):
-// the store's to this group and the brand's public ones, out now.
+// the store's to this group, the brand's public ones and those of its
+// meetups for this group, out now.
 const groupPostsSQL = `p.author = 'brand' AND p.status = 'published' AND p.publish_at <= now()
 	AND ((p.audience = 'groups' AND EXISTS (SELECT 1 FROM post_groups pg WHERE pg.post_id = p.id AND pg.group_id = $1))
-		OR (p.audience = 'public' AND p.brand_id = $2))`
+		OR (p.brand_id = $2 AND ` + brandPublicSQL + `)
+		OR (p.brand_id = $2 AND EXISTS (SELECT 1 FROM meetup_groups mg WHERE mg.meetup_id = p.meetup_id AND mg.group_id = $1)))`
 
 // shaidanSQL are customers' posts about the brand ($2) in the plaza, as
 // the plaza shows them to the reader ($3): not one whose writer switched
@@ -277,7 +279,7 @@ type GroupJoinPreview struct {
 func (a *App) groupJoinPreview(ctx context.Context, g *chatGroup, lang string) (*GroupJoinPreview, error) {
 	out := &GroupJoinPreview{Posts: []FeedPost{}}
 	rows, err := a.DB.Query(ctx, `SELECT `+postCols+` FROM posts p WHERE p.brand_id=$1 AND p.author='brand' AND p.status='published'
-		AND p.publish_at <= now() AND `+postPublicSQL+` ORDER BY p.publish_at DESC, p.id DESC LIMIT 3`, g.BrandID)
+		AND p.publish_at <= now() AND `+brandPublicSQL+` ORDER BY p.publish_at DESC, p.id DESC LIMIT 3`, g.BrandID)
 	if err != nil {
 		return nil, err
 	}

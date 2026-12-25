@@ -16,6 +16,7 @@ import { uploadPostImage } from './postUpload'
 import { useOwnVideo } from '../../video/ours'
 import { job, mediaOf } from '../../video/send'
 import { clock } from '../../video/plan'
+import { videoError } from '../../video/strings'
 import VideoCard from '../../video/VideoCard.vue'
 
 // aiWrite: "帮我写" is set up (Q20); reach: where its posts show in the
@@ -189,7 +190,8 @@ async function save() {
   } catch (e) {
     error.value = e instanceof ApiError && e.code === 'CARD_NOT_HERE' ? t('ps.e_card')
       : e instanceof ApiError && (e.code === 'GROUP_POSTS_DAY' || e.code === 'GROUP_GONE') ? t('gh.e.' + e.code, { group: String(e.details?.group ?? '') })
-        : e instanceof ApiError && e.code?.startsWith('GROUP_') ? (e.details?.group ? `${e.details.group}：` : '') + groupError(e) : communityError(e)
+        : e instanceof ApiError && e.code?.startsWith('GROUP_') ? (e.details?.group ? `${e.details.group}：` : '') + groupError(e)
+          : e instanceof ApiError && e.code?.startsWith('VIDEO_') ? videoError(e.code, e.details) : communityError(e)
   } finally { busy.value = false }
 }
 </script>

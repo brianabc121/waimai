@@ -425,7 +425,7 @@ func (a *App) StoreCardOf(ctx context.Context, slug string, brandID int64, v Pos
 		return nil, err
 	}
 	out.Posts = feed.Count
-	rows, err := a.DB.Query(ctx, `SELECT `+postCols+` FROM posts p WHERE p.brand_id=$1 AND p.author='brand' AND p.status='published' AND `+postPublicSQL+`
+	rows, err := a.DB.Query(ctx, `SELECT `+postCols+` FROM posts p WHERE p.brand_id=$1 AND p.author='brand' AND p.status='published' AND `+brandPublicSQL+`
 		ORDER BY p.pinned_at DESC NULLS LAST, p.publish_at DESC, p.id DESC LIMIT $2`, br.ID, cardThumbs)
 	if err != nil {
 		return nil, err

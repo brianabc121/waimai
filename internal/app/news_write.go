@@ -755,7 +755,7 @@ func (a *App) NewsDeskList(ctx context.Context, d NewsDesk, f NewsDeskFilter) (*
 	limit, offset := f.Page.limitOffset()
 	// my drafts; the news waiting for another editor who may review, me
 	const mineSQL = `(n.status = 'draft' AND n.author_id = $6)`
-	const reviewSQL = `((n.status = 'review' OR n.pending_review) AND n.author_id IS DISTINCT FROM $6 AND n.pending_by IS DISTINCT FROM $6 AND $8)`
+	const reviewSQL = `((n.status = 'review' OR n.pending_review) AND n.author_id IS DISTINCT FROM $6 AND (n.pending->>'asked_by')::bigint IS DISTINCT FROM $6 AND $8)`
 	where := `($1 = '' OR n.status = $1 OR $1 = 'review' AND n.pending_review) AND ($2 = '' OR n.kind = $2) AND ($3::bigint = 0 OR n.section_id = $3)
 		AND ($4 = '' OR n.country = $4) AND (NOT $5 OR n.author_id = $6)
 		AND ($7 = '' OR n.title ILIKE $7 OR n.dek ILIKE $7 OR n.body::text ILIKE $7)`
@@ -824,7 +824,7 @@ func (a *App) NewsDeskList(ctx context.Context, d NewsDesk, f NewsDeskFilter) (*
 	out.Items = list
 	var mine, review int
 	if err := a.DB.QueryRow(ctx, `SELECT count(*) FILTER (WHERE n.status = 'draft' AND n.author_id = $1),
-			count(*) FILTER (WHERE (n.status = 'review' OR n.pending_review) AND n.author_id IS DISTINCT FROM $1 AND n.pending_by IS DISTINCT FROM $1 AND $2)
+			count(*) FILTER (WHERE (n.status = 'review' OR n.pending_review) AND n.author_id IS DISTINCT FROM $1 AND (n.pending->>'asked_by')::bigint IS DISTINCT FROM $1 AND $2)
 		FROM news_articles n`, d.UserID, d.lead()).Scan(&mine, &review); err != nil {
 		return nil, err
 	}
@@ -1155,7 +1155,7 @@ func (a *App) NewsDeskArticleOf(ctx context.Context, d NewsDesk, id int64) (*New
 		out.Similar = []string{}
 	}
 	out.MayEdit = d.mayEdit(n) && n.Status != "removed"
-	out.MayApprove = d.lead() && n.AuthorID != d.UserID && (n.Status == "review" || n.Status == "published" && n.PendingReview && n.PendingByID != d.UserID)
+	out.MayApprove = d.lead() && n.AuthorID != d.UserID && (n.Status == "review" || n.Status == "published" && n.PendingReview && n.askedBy() != d.UserID)
 	if h := n.lockedBy(d.UserID); h != 0 {
 		out.Editing = &NewsEditing{By: a.newsPersonName(ctx, h), ByID: h, At: &n.UpdatedAt}
 	}
@@ -1298,6 +1298,12 @@ func (a *App) saveNewsTx(ctx context.Context, tx pgx.Tx, d NewsDesk, id int64, i
 				if was.Status == "published" && needsReview(&in, sec) && !wasReview(was, oldSec) && !d.lead() {
 					// it became sensitive: an editor who may review says so
 					return Err(http.StatusConflict, "NEEDS_REVIEW", "this change needs an editor who may review")
+				}
+				if was.Status == "published" && !needsReview(&in, sec) && wasReview(was, oldSec) && !d.lead() {
+					// nor is it made one that needs none by its writer: its
+					// facts changed after that would go out unseen (review
+					// d70f746 B25…-5)
+					return Err(http.StatusConflict, "NEWS_KEEPS_REVIEW", "only an editor who may review takes a news out of what is reviewed")
 				}
 			}
 		}
@@ -1571,7 +1577,7 @@ func (a *App) ApproveNews(ctx context.Context, d NewsDesk, id int64) (string, er
 		}
 		if n.Status == "published" && n.PendingReview {
 			// a fact changed in a published news (§11.1): its 修改稿 goes out
-			if n.AuthorID == d.UserID || n.PendingByID == d.UserID {
+			if n.AuthorID == d.UserID || n.askedBy() == d.UserID {
 				return Err(http.StatusForbidden, "OWN_NEWS", "another editor looks at the news you wrote")
 			}
 			w, _, err := a.newsPendingReady(ctx, tx, n)
@@ -1618,7 +1624,7 @@ func (a *App) ReturnNews(ctx context.Context, d NewsDesk, id int64, note string)
 			return err
 		}
 		// the writer: its author, or who changed a published one
-		writer := n.AuthorID == d.UserID || n.Status == "published" && n.PendingByID == d.UserID
+		writer := n.AuthorID == d.UserID || n.Status == "published" && n.askedBy() == d.UserID
 		switch {
 		case n.Status != "review" && !(n.Status == "published" && n.PendingReview):
 			return errNewsState

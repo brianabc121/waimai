@@ -94,9 +94,9 @@ func (s *Server) statsWaste(c *gin.Context, bid int64) {
 		sum = append(sum,
 			[]any{w("送失败关闭 · 单数", "Failed deliveries closed · orders"), g.FailOrders},
 			[]any{w("送失败关闭 · 商品份数", "Failed deliveries closed · portions"), g.FailPortions},
-			[]any{w("送失败关闭 · 售价", "Failed deliveries closed · at price"), money(g.FailValue)},
+			[]any{w("送失败关闭 · 售价", "Failed deliveries closed · at price"), amountOrNil(g.FailValue)},
 			[]any{w("退货损耗 · 商品份数", "Voided after made · portions"), g.VoidPortions},
-			[]any{w("退货损耗 · 售价", "Voided after made · at price"), money(g.VoidValue)})
+			[]any{w("退货损耗 · 售价", "Voided after made · at price"), amountOrNil(g.VoidValue)})
 	}
 	unit := w("金额", "Amount")
 	if !v.Costs {

@@ -71,7 +71,8 @@ func TestStoreVideoOverHTTP(t *testing.T) {
 	}
 	owner.want(200, "", "DELETE", one, nil)
 
-	// one that is ready is read by anybody, from the store
+	// one that is ready is read from the store: by those of the store until
+	// a post with it is out, then by anybody (review d70f746 B49-1)
 	object := fmt.Sprintf("%032x", time.Now().UnixNano())
 	if _, err := a.DB.Exec(t.Context(), `INSERT INTO uploads (token, kind, bucket, key, mime, size, actor_type, direct, state)
 		VALUES ($1, 'video', 'public', 'v/' || $1 || '.mp4', 'video/mp4', 10, 'system', true, 'ready')`, object); err != nil {
@@ -83,6 +84,20 @@ func TestStoreVideoOverHTTP(t *testing.T) {
 	url, _ := owner.want(200, "", "GET", one, nil)["url"].(string)
 	if len(url) < 20 {
 		t.Fatalf("its address: %q", url)
+	}
+	short := strings.TrimPrefix(url, "/api/v1")
+	newClient(t).want(404, "VIDEO_NOT_FOUND", "GET", short, nil)
+	other.want(404, "VIDEO_NOT_FOUND", "GET", short, nil)
+	kitchen.want(404, "VIDEO_NOT_FOUND", "GET", short, nil)
+	if loc := owner.redirect(short); !strings.HasSuffix(loc, ".mp4") {
+		t.Fatalf("its store reads it before it is posted: %q", loc)
+	}
+	owner.want(200, "", "POST", fmt.Sprintf("/merchant/branches/%d/posts", f.branchID), map[string]any{"body": "看一下这条",
+		"media": []map[string]any{{"t": "video", "video": v["id"]}}})
+	// its first video waits for the platform: nobody else reads it yet
+	newClient(t).want(404, "VIDEO_NOT_FOUND", "GET", short, nil)
+	if _, err := a.DB.Exec(t.Context(), `UPDATE posts SET status='published' WHERE branch_id=$1 AND status='pending'`, f.branchID); err != nil {
+		t.Fatal(err)
 	}
 	noFollow := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	res, err = noFollow.Get(server.URL + url)
@@ -133,6 +148,23 @@ func TestStoreVideoOverHTTP(t *testing.T) {
 }
 
 // putRaw sends a body as it is.
+// redirect is where a path sends the signed-in client, "" when it answers otherwise.
+func (c *client) redirect(path string) string {
+	c.t.Helper()
+	req, _ := http.NewRequest("GET", server.URL+"/api/v1"+path, nil)
+	req.Header.Set("X-Forwarded-For", c.ip)
+	for k, v := range c.cookies {
+		req.AddCookie(&http.Cookie{Name: k, Value: v})
+	}
+	hc := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	res, err := hc.Do(req)
+	if err != nil {
+		c.t.Fatal(err)
+	}
+	res.Body.Close()
+	return res.Header.Get("Location")
+}
+
 func (c *client) putRaw(path string, body []byte) int {
 	c.t.Helper()
 	req, err := http.NewRequest(http.MethodPut, server.URL+"/api/v1"+path, bytes.NewReader(body))

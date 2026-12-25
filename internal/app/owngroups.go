@@ -542,19 +542,8 @@ func (a *App) CreateOwnGroup(ctx context.Context, customerID int64, in OwnGroupI
 			return e
 		}
 		if !in.Anyway {
-			// a name that reads like a store's: asked once, and made anyway when they say so (ZQ6)
-			var brand string
-			err := tx.QueryRow(ctx, `SELECT x.name FROM (
-					SELECT br.name FROM brands br JOIN branches b ON b.id = br.branch_id WHERE b.deleted_at IS NULL AND br.status = 'active'
-					UNION SELECT b.name FROM branches b WHERE b.deleted_at IS NULL) x
-				WHERE char_length(x.name) >= 2 AND position(lower(x.name) in lower($1)) > 0 ORDER BY char_length(x.name) DESC LIMIT 1`, in.Name).Scan(&brand)
-			if err != nil && !isNoRows(err) {
+			if err := notLikeBrand(ctx, tx, in.Name); err != nil {
 				return err
-			}
-			if brand != "" {
-				e := Err(http.StatusConflict, "LIKE_BRAND", "the name reads like a store's group")
-				e.Details = map[string]any{"brand": brand}
-				return e
 			}
 		}
 		if q.NeedNotes {
@@ -607,6 +596,29 @@ type OwnGroupPatch struct {
 	MembersHidden   *bool `json:"members_hidden"`
 	NewSeeDays      *int  `json:"new_see_days"`
 	InviteByMembers *bool `json:"invite_by_members"`
+
+	// Anyway: the new name reads like a store's, and it is meant (ZQ6)
+	Anyway bool `json:"anyway"`
+}
+
+// notLikeBrand asks once about a name that reads like a store's, made or
+// changed to: it goes on when they say so (ZQ6; review d70f746 F21-13: a
+// group renamed was not asked).
+func notLikeBrand(ctx context.Context, q Querier, name string) error {
+	var brand string
+	err := q.QueryRow(ctx, `SELECT x.name FROM (
+			SELECT br.name FROM brands br JOIN branches b ON b.id = br.branch_id WHERE b.deleted_at IS NULL AND br.status = 'active'
+			UNION SELECT b.name FROM branches b WHERE b.deleted_at IS NULL) x
+		WHERE char_length(x.name) >= 2 AND position(lower(x.name) in lower($1)) > 0 ORDER BY char_length(x.name) DESC LIMIT 1`, name).Scan(&brand)
+	if err != nil && !isNoRows(err) {
+		return err
+	}
+	if brand != "" {
+		e := Err(http.StatusConflict, "LIKE_BRAND", "the name reads like a store's group")
+		e.Details = map[string]any{"brand": brand}
+		return e
+	}
+	return nil
 }
 
 // ownActor reads the group under a lock and the member doing something in
@@ -687,6 +699,11 @@ func (a *App) UpdateOwnGroup(ctx context.Context, customerID, groupID int64, in 
 			return err
 		}
 		renamed := in.Name != nil && *in.Name != g.Name
+		if renamed && !in.Anyway {
+			if err := notLikeBrand(ctx, tx, *in.Name); err != nil {
+				return err
+			}
+		}
 		for _, c := range []struct {
 			col      string
 			old, val any
@@ -726,8 +743,13 @@ func (a *App) UpdateOwnGroup(ctx context.Context, customerID, groupID int64, in 
 		if len(changed) == 0 {
 			return nil
 		}
-		// every link of the group lasts and lets in what the group says now (ZQ10)
+		// every link of the group lasts and lets in what the group says now
+		// (ZQ10); one run out already is dead and stays so (§20.1)
 		if _, ok := changed["link_days"]; ok {
+			if _, err := tx.Exec(ctx, `UPDATE group_links SET revoked_at=now(), revoked_how='expired'
+				WHERE group_id=$1 AND revoked_at IS NULL AND expires_at <= now()`, groupID); err != nil {
+				return err
+			}
 			if _, err := tx.Exec(ctx, `UPDATE group_links SET expires_at = CASE WHEN $2 = 0 THEN NULL ELSE now() + make_interval(days => $2) END
 				WHERE group_id=$1 AND revoked_at IS NULL`, groupID, *in.LinkDays); err != nil {
 				return err
@@ -1248,7 +1270,7 @@ func ownNames(ctx context.Context, q Querier, groupID int64, ids []int64) (map[i
 
 // SetOwnNick sets the name a member goes by in one group ("" their own again).
 func (a *App) SetOwnNick(ctx context.Context, customerID, groupID int64, nick string) error {
-	nick = strings.TrimSpace(nick)
+	nick = strings.TrimSpace(noInvisible(nick))
 	if err := a.ownTextOK(ctx, nick, ownNickMax, true); err != nil {
 		return err
 	}

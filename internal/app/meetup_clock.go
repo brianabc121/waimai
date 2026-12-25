@@ -51,6 +51,12 @@ func (a *App) RunMeetupClock(ctx context.Context) (int, error) {
 		// every week: the next a week before it starts (HZ39)
 		{meetupSeriesDue, a.meetupSeriesNext},
 	}
+	// a weekly one the platform took a week of down, over or to come, is not
+	// made again as it was (HZ39)
+	if _, err := a.DB.Exec(ctx, `UPDATE meetup_series s SET stopped_at=now() FROM meetups m JOIN posts p ON p.id = m.post_id
+		WHERE m.series_id = s.id AND s.stopped_at IS NULL AND p.status = 'removed'`); err != nil {
+		return n, err
+	}
 	for _, s := range steps {
 		rows, err := a.DB.Query(ctx, s.sql, meetupsPerTick)
 		if err != nil {
@@ -115,6 +121,10 @@ func (a *App) closeMeetup(ctx context.Context, id int64) error {
 			return err
 		}
 		if err := tellMeetup(ctx, tx, id, nil, "meetup.missed", "候补没有补上：%s", "No place came free: %s", waiting...); err != nil {
+			return err
+		}
+		// out of its group with it, whoever came in before signing up (HZ82)
+		if err := a.meetupGroupSync(ctx, tx, id, slices.Concat(pending, waiting)...); err != nil {
 			return err
 		}
 		if m.Status == "on" {

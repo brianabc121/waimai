@@ -103,7 +103,10 @@ func creditCustomerOf(ctx context.Context, tx pgx.Tx, orderID int64, v CreditVer
 		if err := tx.QueryRow(ctx, `SELECT branch_id FROM orders WHERE id=$1`, orderID).Scan(&branchID); err != nil {
 			return 0, wrap("order", err)
 		}
-		return creditCustomerAt(ctx, tx, branchID, v.Phone)
+		if v.Auto {
+			return creditCustomerAt(ctx, tx, branchID, v.Phone, errNoAutoSpend)
+		}
+		return creditCustomerAt(ctx, tx, branchID, v.Phone, errCodeInvalid)
 	default:
 		var c *int64
 		err = tx.QueryRow(ctx, `SELECT customer_id FROM orders WHERE id=$1`, orderID).Scan(&c)
@@ -117,8 +120,12 @@ func creditCustomerOf(ctx context.Context, tx pgx.Tx, orderID int64, v CreditVer
 	return cust, err
 }
 
-// creditCustomerAt is the customer of the number typed at a store.
-func creditCustomerAt(ctx context.Context, tx pgx.Tx, branchID int64, typed string) (int64, error) {
+// creditCustomerAt is the customer of the number typed at a store. none is
+// what is answered for a number nobody signed up with: the same as for one
+// with an account and no such code or yes, so that trying numbers does not
+// tell who has an account (docs/BALANCE_FIRST_DESIGN.md §13.5; review
+// d70f746 B04…-5).
+func creditCustomerAt(ctx context.Context, tx pgx.Tx, branchID int64, typed string, none error) (int64, error) {
 	if typed == "" {
 		return 0, Err(http.StatusUnprocessableEntity, "CREDIT_PHONE", "enter the customer's mobile number")
 	}
@@ -129,7 +136,7 @@ func creditCustomerAt(ctx context.Context, tx pgx.Tx, branchID int64, typed stri
 	var cust int64
 	err = tx.QueryRow(ctx, `SELECT id FROM customers WHERE phone=$1`, phone).Scan(&cust)
 	if isNoRows(err) {
-		return 0, Err(http.StatusConflict, "CREDIT_NONE", "this customer has no balance at the store")
+		return 0, none
 	}
 	return cust, err
 }

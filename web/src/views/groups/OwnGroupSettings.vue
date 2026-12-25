@@ -7,8 +7,10 @@
 // hiding the members, handing the group over, closing it.
 import { computed, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
+import { ApiError } from '../../api'
 import { groupPage, leaveGroup, reportInGroup, unhideInGroup, whenShort, type GroupView } from '../../groups'
 import { t } from '../../i18n'
+import { tick } from '../../tick'
 import {
   daysName, dissolveOwnGroup, maxName, OWN_INTRO_MAX, OWN_MUTE_ALL, OWN_NAME_MAX, OWN_NICK_MAX, OWN_NOTICE_MAX, OWN_SEE_DAYS, OWN_SLOW, ownError, ownMembers, ownMuteAll, muteName,
   roleName, setOwnAvatar, setOwnNick, setOwnNotify, slowName, updateOwnGroup, type NotifyMode, type OwnMember, type OwnPatch,
@@ -50,9 +52,20 @@ const set = (p: OwnPatch) => act(() => updateOwnGroup(gid.value, p), t('saved'))
 // ---- the name, the line about the group and its picture ----
 const editing = ref(false), name = ref(''), intro = ref('')
 function edit() { name.value = view.value?.group.name ?? ''; intro.value = view.value?.group.intro ?? ''; editing.value = true }
-async function saveFace() {
-  if (!name.value.trim()) return
-  if (await set({ name: name.value.trim(), intro: intro.value.trim() })) editing.value = false
+async function saveFace(anyway = false) {
+  if (!name.value.trim() || busy.value) return
+  busy.value = true
+  try {
+    await updateOwnGroup(gid.value, { name: name.value.trim(), intro: intro.value.trim(), anyway })
+    await load()
+    say(t('saved')); editing.value = false
+  } catch (e) {
+    // a name that reads like a store's: asked once, then changed as named, as when it is made (ZQ6)
+    if (e instanceof ApiError && e.code === 'LIKE_BRAND' && !anyway) {
+      busy.value = false
+      if (window.confirm(t('ug.like_brand', { brand: String(e.details?.brand ?? '') }))) await saveFace(true)
+    } else say(ownError(e))
+  } finally { busy.value = false }
 }
 function pickAvatar(e: Event) {
   const el = e.target as HTMLInputElement, f = el.files?.[0]
@@ -145,9 +158,9 @@ async function dissolve() {
                 <option v-for="m in OWN_MUTE_ALL" :key="m" :value="m">{{ muteName(m) }}</option></select></label>
             <template v-if="owner">
               <label><span class="ugs-two"><b>{{ t('ug.see_days', { n: OWN_SEE_DAYS }) }}</b><small>{{ t('ug.see_days_h') }}</small></span>
-                <input class="v" type="checkbox" :checked="own.new_see_days > 0" :disabled="busy" data-testid="ugs-see" @change="set({ new_see_days: ($event.target as HTMLInputElement).checked ? OWN_SEE_DAYS : 0 })" /></label>
+                <input class="v" type="checkbox" :checked="own.new_see_days > 0" :disabled="busy" data-testid="ugs-see" @change="tick($event, on => set({ new_see_days: on ? OWN_SEE_DAYS : 0 }), () => (own?.new_see_days ?? 0) > 0)" /></label>
               <label :class="{ off: !own.can_hide }"><span class="ugs-two"><b>{{ t('ug.hide_members') }}</b><small>{{ t(own.can_hide ? 'ug.hide_members_h' : 'ug.hide_members_small') }}</small></span>
-                <input class="v" type="checkbox" :checked="own.members_hidden" :disabled="busy || !own.can_hide" data-testid="ugs-hide" @change="set({ members_hidden: ($event.target as HTMLInputElement).checked })" /></label>
+                <input class="v" type="checkbox" :checked="own.members_hidden" :disabled="busy || !own.can_hide" data-testid="ugs-hide" @change="tick($event, on => set({ members_hidden: on }), () => !!own?.members_hidden)" /></label>
               <router-link v-if="!own.meetup" :to="{ path: `/groups/${id}/members`, query: { transfer: '1' } }" data-testid="ugs-transfer"><span>{{ t('ug.transfer') }}</span>
                 <span class="v"><template v-if="own.transfer && !own.transfer.to_me">{{ t('ug.offer_wait', { name: own.transfer.name }) }}</template><i class="chev rtl-flip">›</i></span></router-link>
             </template>
@@ -176,7 +189,7 @@ async function dissolve() {
     <GroupReport v-if="reporting" :title="t('grp.report_group_title')" :send="sendReport" @close="reporting = false" @done="reporting = false; say(t('grp.report_done'))" />
     <!-- the name, the line about the group, its picture -->
     <div v-if="editing && view" class="sheet-mask" @click.self="editing = false">
-      <form class="sheet" data-testid="ugs-face-sheet" @submit.prevent="saveFace">
+      <form class="sheet" data-testid="ugs-face-sheet" @submit.prevent="saveFace()">
         <div class="sheet-head row between"><b>{{ t('ug.edit_face') }}</b><button type="button" class="btn link" @click="editing = false">{{ t('close') }}</button></div>
         <div class="ug-form">
           <label class="field"><span>{{ t('ug.name') }}</span><input v-model="name" :maxlength="OWN_NAME_MAX" required data-testid="ugs-name-in" /></label>

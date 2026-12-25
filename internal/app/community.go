@@ -251,10 +251,55 @@ func normText(s string) string {
 		if r >= 0xFF01 && r <= 0xFF5E {
 			r -= 0xFEE0
 		}
-		if unicode.IsSpace(r) || unicode.IsPunct(r) || unicode.IsSymbol(r) {
+		if unicode.IsSpace(r) || unicode.IsPunct(r) || unicode.IsSymbol(r) || invisible(r) {
 			continue
 		}
 		b.WriteRune(unicode.ToLower(r))
+	}
+	return b.String()
+}
+
+// invisible says a character shows nothing: control and format characters
+// (zero-width spaces and joiners, marks of direction), fillers and variation
+// selectors. Put inside a word, it looks the same and is not found; a name of
+// nothing else looks empty (review d70f746 B42-16).
+func invisible(r rune) bool {
+	switch {
+	case unicode.IsSpace(r):
+		return false
+	case unicode.In(r, unicode.Cc, unicode.Cf):
+		return true
+	case r == 0x034F, r == 0x115F, r == 0x1160, r == 0x17B4, r == 0x17B5, r == 0x2800, r == 0x3164, r == 0xFFA0:
+		return true
+	}
+	return r >= 0x180B && r <= 0x180F || r >= 0xFE00 && r <= 0xFE0F || r >= 0xE0100 && r <= 0xE01EF
+}
+
+// shownRunes is how many characters of s show something.
+func shownRunes(s string) int {
+	n := 0
+	for _, r := range s {
+		if !invisible(r) && !unicode.IsSpace(r) {
+			n++
+		}
+	}
+	return n
+}
+
+// noInvisible is a name as people read it. What joins an emoji of several
+// (a zero-width joiner, a variation selector) and the zero-width marks that
+// Khmer, Burmese, Arabic and others write with stay where they stand
+// between two characters that show; a name of nothing that shows is empty.
+func noInvisible(s string) string {
+	rs := []rune(s)
+	shows := func(i int) bool { return i >= 0 && i < len(rs) && !invisible(rs[i]) && !unicode.IsSpace(rs[i]) }
+	var b strings.Builder
+	for i, r := range rs {
+		joins := r == 0x200C || r == 0x200D || r >= 0xFE00 && r <= 0xFE0F
+		if invisible(r) && !(joins && shows(i-1)) {
+			continue
+		}
+		b.WriteRune(r)
 	}
 	return b.String()
 }
@@ -731,8 +776,9 @@ func (a *App) mayWrite(ctx context.Context, tx pgx.Tx, customerID int64, kind st
 		// (a video is for a post of the day: begun, its post follows, so the
 		// pause between two posts is for the post)
 		// a meetup's post, and a 晒一晒, counts when it goes to the feed (docs/MEETUP_DESIGN.md HZ13, HZ37)
-		if err := tx.QueryRow(ctx, `SELECT count(*), max(created_at) FROM posts WHERE customer_id=$1 AND created_at > now() - interval '1 day'
-				AND (meetup_id IS NULL AND shot_of IS NULL OR plaza <> '')`,
+		// one sent there later, on the day it was sent (feed_at)
+		if err := tx.QueryRow(ctx, `SELECT count(*), max(coalesce(feed_at, created_at)) FROM posts WHERE customer_id=$1
+				AND coalesce(feed_at, created_at) > now() - interval '1 day' AND (meetup_id IS NULL AND shot_of IS NULL OR plaza <> '')`,
 			customerID).Scan(&today, &last); err != nil {
 			return nil, rules, err
 		}

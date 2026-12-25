@@ -5,6 +5,7 @@ import { watch } from 'vue'
 import { get } from '../api'
 import { askedSecs, awake, leaving, mediaOf, net, newSender, onCellular, onItsWay as goingOn, outOf, PERSON, toGo, toSend, watchJob, working as busy, type Job } from './sender'
 import { videoMoved, videoOn } from './shown'
+import { ofWho, onSignedOut } from '../signedOut'
 import type { Room } from './plan'
 
 export type { Candidate, Cover, Job, Step } from './sender'
@@ -17,6 +18,9 @@ export const working = () => busy(job)
 export const onItsWay = () => goingOn(job)
 
 export const roomOf = (base: string, plaza = 0) => get<Room>(`${base}/videos${plaza ? `?plaza_id=${plaza}` : ''}`)
+
+// signed out: it does not stay for whoever signs in next
+onSignedOut(who => { if (job.step && ofWho(job.base) === who) clear() })
 
 // ---- while it goes on: the screen stays on, and leaving asks first ----
 if (typeof window !== 'undefined') {

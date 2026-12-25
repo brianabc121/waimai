@@ -251,6 +251,18 @@ func (a *App) meetupToPlaza(ctx context.Context, tx pgx.Tx, rules CommunityRules
 	if now != "" && now != "out" {
 		return now, nil
 	}
+	if now == "out" {
+		// kept out by the platform (FEED_PLAZA_DESIGN §11.4): it comes back by
+		// an appeal, not by the store sending it again
+		var kept bool
+		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM moderation_actions WHERE target_kind='post' AND target_id=$1 AND kind='plaza_out'
+			AND lifted_at IS NULL AND appeal <> 'overturned')`, postID).Scan(&kept); err != nil {
+			return "", err
+		}
+		if kept {
+			return now, nil
+		}
+	}
 	var day time.Time
 	var taken int
 	var paused, decided bool

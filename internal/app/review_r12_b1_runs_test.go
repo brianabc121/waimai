@@ -408,9 +408,13 @@ func TestReviewR12B1RunCountsThePaid(t *testing.T) {
 		noErr(t, err)
 		p, err := a.GroupRunByCode(ctx, run.Code, 0)
 		noErr(t, err)
-		if s.Orders != orders || s.Counted != counted || s.CountedGoods != goods || p.Orders != orders || p.Counted != counted || p.CountedGoods != goods {
-			t.Fatalf("%s: the store reads %d orders, %d count (%d), the customers %d, %d (%d); want %d, %d (%d)", what, s.Orders, s.Counted,
-				s.CountedGoods, p.Orders, p.Counted, p.CountedGoods, orders, counted, goods)
+		if s.Orders != orders || s.Counted != counted || s.CountedGoods != goods || p.Orders != orders || p.Counted != counted {
+			t.Fatalf("%s: the store reads %d orders, %d count (%d), the customers %d, %d; want %d, %d (%d)", what, s.Orders, s.Counted,
+				s.CountedGoods, p.Orders, p.Counted, orders, counted, goods)
+		}
+		// it goes by orders: what they come to is the store's alone (B43-19)
+		if p.CountedGoods != 0 {
+			t.Fatalf("%s: the customers read the %d the store sold", what, p.CountedGoods)
 		}
 	}
 	annID, ann := customer(t)
