@@ -823,7 +823,7 @@ func (a *App) AdminSupport(ctx context.Context, f SupportFilter) (*SupportList, 
 		where += fmt.Sprintf(` AND t.id = ANY($%d)`, len(args))
 	}
 	if q := strings.TrimSpace(f.Q); q != "" {
-		args = append(args, like(q), searchedOrderNo(q), phoneSearch(q))
+		args = append(args, like(q), searchedOrderNo(q), phoneLook(q))
 		n, ph := len(args)-2, fmt.Sprintf("$%d", len(args))
 		// people, phones, a store's address, orders (the store's number or
 		// the order number): the words are kept sealed (chat_seal.go)

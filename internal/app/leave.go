@@ -910,7 +910,7 @@ func (a *App) grantMerchant(ctx context.Context, merchantID int64, tz string, no
 			if key == "" {
 				continue
 			}
-			n, err := a.grantOne(ctx, merchantID, uid, t, key, "H"+addMonths(hired, t.AfterMonths).Format("2006-01-02"))
+			n, err := a.grantOne(ctx, merchantID, uid, t, key, "H"+addMonths(hired, t.AfterMonths).Format("2006-01-02"), today)
 			if err != nil {
 				return made, err
 			}
@@ -942,10 +942,23 @@ func grantTooSoon(last, key, first string) bool {
 	return was.AddDate(1, 0, -2).After(now)
 }
 
+// grantYearOn says a year has gone by today since the last grant (its key):
+// an anniversary that came too soon is made up for then. Its key stays the
+// same until the next one, so it was refused every day of that year, and
+// the year's leave was never given (review d70f746 B09…B23-3).
+func grantYearOn(last string, today time.Time) bool {
+	was, err := time.Parse("H2006-01-02", last)
+	if err != nil {
+		return true
+	}
+	day := time.Date(today.Year(), today.Month(), today.Day(), 0, 0, 0, 0, time.UTC)
+	return !was.AddDate(1, 0, -2).After(day)
+}
+
 // grantOne makes one grant (and the expiry of what is not carried) unless
 // it was made before. first is the key of the grant of the day the person
 // had served the kind's months (grantTooSoon).
-func (a *App) grantOne(ctx context.Context, merchantID, userID int64, t *LeaveType, key, first string) (int, error) {
+func (a *App) grantOne(ctx context.Context, merchantID, userID int64, t *LeaveType, key, first string, today time.Time) (int, error) {
 	made := 0
 	err := a.inTx(ctx, func(tx pgx.Tx) error {
 		// one person's leave at a time
@@ -959,14 +972,15 @@ func (a *App) grantOne(ctx context.Context, merchantID, userID int64, t *LeaveTy
 		}
 		// a year of service between grants on the anniversary: the hire date
 		// put right (or the account's day taken for it until then) makes
-		// another anniversary, not a second grant that year (grantTooSoon)
+		// another anniversary, not a second grant that year (grantTooSoon); it
+		// is given once the year since the last is over
 		if strings.HasPrefix(key, "H") {
 			var last string
 			if err := tx.QueryRow(ctx, `SELECT COALESCE(max(grant_key), '') FROM leave_ledger WHERE merchant_id=$1 AND user_id=$2
 				AND type_id=$3 AND kind='grant' AND grant_key LIKE 'H%'`, merchantID, userID, t.ID).Scan(&last); err != nil {
 				return err
 			}
-			if grantTooSoon(last, key, first) {
+			if grantTooSoon(last, key, first) && !grantYearOn(last, today) {
 				return nil
 			}
 		}

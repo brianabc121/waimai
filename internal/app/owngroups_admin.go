@@ -496,15 +496,10 @@ func (a *App) ActOnOwnGroup(ctx context.Context, actor AdminActor, id int64, in 
 			}
 		case "restore":
 			// only what the platform closed: a group its owner closed stays closed
-			var ours bool
-			if err := tx.QueryRow(ctx, `SELECT status='dissolved' AND dissolved_how='platform' FROM chat_groups WHERE id=$1`, g.ID).Scan(&ours); err != nil {
+			if back, err := a.restoreOwnGroup(ctx, tx, g); err != nil {
 				return err
-			}
-			if !ours {
+			} else if !back {
 				return state
-			}
-			if err := a.restoreOwnGroup(ctx, tx, g); err != nil {
-				return err
 			}
 		case "remove_member":
 			if !g.active() {

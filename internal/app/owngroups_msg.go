@@ -131,7 +131,9 @@ func (a *App) ownGroupSend(ctx context.Context, customerID, groupID int64, in Gr
 		if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtext('community:' || $1::bigint::text))`, customerID); err != nil {
 			return err
 		}
-		g, err := loadOwnGroup(ctx, tx, groupID, false)
+		// a poll and an @all are counted against what the group may have: one at
+		// a time (review d70f746 B48-19)
+		g, err := loadOwnGroup(ctx, tx, groupID, in.AtAll || in.Kind == "poll")
 		if err != nil {
 			return err
 		}

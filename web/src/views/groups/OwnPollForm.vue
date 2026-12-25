@@ -52,11 +52,17 @@ onMounted(() => {
 // the stores to pick from
 const picking = ref(false)
 const stores = ref<CardView[] | null>(null)
+const storesErr = ref('')
 const picked = ref<string[]>([])
-async function openStores() {
+function openStores() {
   picking.value = true; picked.value = []
-  if (stores.value) return
-  try { stores.value = (await ownPollStores()).stores } catch (e) { stores.value = []; wrong.value = groupError(e) }
+  if (!stores.value) void readStores()
+}
+// a list that could not be read is not an empty one: said here, over the
+// form, with another try (review d70f746 F21-7)
+async function readStores() {
+  storesErr.value = ''
+  try { stores.value = (await ownPollStores()).stores } catch (e) { storesErr.value = groupError(e) }
 }
 const free = computed(() => rows.value.filter(r => !r.card && !r.text.trim()).length + room.value)
 function tick(v: CardView) {
@@ -86,7 +92,8 @@ function submit() {
     <div v-if="picking" class="sheet opf" role="dialog" :aria-label="t('ug.pl.stores_title')" data-testid="poll-stores">
       <div class="sheet-head row between"><b>{{ t('ug.pl.stores_title') }}</b><button type="button" class="btn link" @click="picking = false">{{ t('close') }}</button></div>
       <div class="opf-body">
-        <p v-if="!stores" class="small muted">…</p>
+        <div v-if="storesErr" class="banner bad" data-testid="poll-stores-error">{{ storesErr }} <button type="button" class="btn small" data-testid="poll-stores-retry" @click="readStores">{{ t('retry') }}</button></div>
+        <p v-else-if="!stores" class="small muted">…</p>
         <p v-else-if="!stores.length" class="small muted" data-testid="poll-stores-none">{{ t('ug.pl.stores_none') }}</p>
         <button v-for="v in stores ?? []" :key="cardKey(v)" type="button" class="opf-store" :class="{ on: picked.includes(cardKey(v)) }" :disabled="has(v)"
           data-testid="poll-store" :data-on="picked.includes(cardKey(v)) || null" @click="tick(v)">

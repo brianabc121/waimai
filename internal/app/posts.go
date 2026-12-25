@@ -695,6 +695,13 @@ func (a *App) EditPost(ctx context.Context, branchID, postID int64, in PostIn) e
 			}
 		}
 		if waiting {
+			// the video it had, still on its way, is given up as when the post
+			// is deleted (review d70f746 B24-17)
+			var had []PostMedia
+			_ = json.Unmarshal(wasMedia, &had)
+			if err := dropStoreVideo(ctx, tx, had, media); err != nil {
+				return err
+			}
 			// the platform was asked about a video it no longer has
 			if status == "pending" && !sameMedia(wasMedia, media) {
 				if _, err := tx.Exec(ctx, `UPDATE moderation_cases SET status='closed', closed_at=now(), note='作者换了视频'
@@ -752,6 +759,11 @@ func videoForOut(ctx context.Context, tx pgx.Tx, was []byte, media []PostMedia) 
 	return askSmall(ctx, tx, v.id)
 }
 
+// postWaitsSQL: a store's post not out yet: it waits for its time, for its
+// video, or for the platform to look at its video. Taken down so, nobody
+// ever saw it (posts.never_out).
+const postWaitsSQL = `(author = 'brand' AND status IN ('scheduled', 'preparing', 'pending'))`
+
 // DeletePost takes a store's post down; the platform keeps it 90 days. A
 // case open about it closes, as one about a customer's own post does: what
 // is gone no longer waits in the queue.
@@ -764,7 +776,7 @@ func (a *App) DeletePost(ctx context.Context, branchID, postID int64) error {
 			return err
 		}
 		var raw []byte
-		err := tx.QueryRow(ctx, `UPDATE posts SET status='deleted', gone_at=now(), pinned_at=NULL
+		err := tx.QueryRow(ctx, `UPDATE posts SET status='deleted', gone_at=now(), pinned_at=NULL, never_out=`+postWaitsSQL+`
 			WHERE id=$1 AND branch_id=$2 AND author='brand' AND status NOT IN ('deleted', 'removed') RETURNING media`, postID, branchID).Scan(&raw)
 		if isNoRows(err) {
 			return errPostNotFound
@@ -775,23 +787,33 @@ func (a *App) DeletePost(ctx context.Context, branchID, postID int64) error {
 		// its video still on its way is given up, unless another post waits for it
 		var media []PostMedia
 		_ = json.Unmarshal(raw, &media)
-		for _, m := range media {
-			if m.Video == 0 {
-				continue
-			}
-			var other bool
-			if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM posts WHERE status NOT IN ('deleted', 'removed')
-				AND `+postVideoID+` = $1)`, m.Video).Scan(&other); err != nil {
-				return err
-			}
-			if !other {
-				if err := failVideo(ctx, tx, m.Video, "cancelled", ""); err != nil {
-					return err
-				}
-			}
+		if err := dropStoreVideo(ctx, tx, media, nil); err != nil {
+			return err
 		}
 		return a.contentGone(ctx, tx, "post", postID, "作者已删除")
 	})
+}
+
+// dropStoreVideo gives up the videos a store's post no longer has (keeps:
+// what it has now) while they are still on their way, unless another post
+// waits for one.
+func dropStoreVideo(ctx context.Context, tx pgx.Tx, had, keeps []PostMedia) error {
+	for _, m := range had {
+		if m.Video == 0 || slices.ContainsFunc(keeps, func(k PostMedia) bool { return k.Video == m.Video }) {
+			continue
+		}
+		var other bool
+		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM posts WHERE status NOT IN ('deleted', 'removed')
+			AND `+postVideoID+` = $1)`, m.Video).Scan(&other); err != nil {
+			return err
+		}
+		if !other {
+			if err := failVideo(ctx, tx, m.Video, "cancelled", ""); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
 }
 
 // PinPost puts a post at the top of its brand's feed, in place of the one

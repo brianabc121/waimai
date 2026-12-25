@@ -12,11 +12,11 @@ import { extend, intlTag, t } from '../i18n'
 export interface LvCoupon { value: number; min: number }
 export interface LvPerks { frame: boolean; posts: number; comments: number; meetups: number; support: boolean }
 export interface LvNext { level: number; min: number; gap: number; orders: number; reviews: number; confirm: boolean }
-export interface LvKeep { review_at: string; safe: boolean; gap: number; orders: number; reviews: number; down_at: string | null }
+export interface LvKeep { review_at: string; safe: boolean; gap: number; orders: number; reviews: number; down_at: string | null; down_to: number }
 export interface MyLevel {
   on: boolean; level: number; levels: number; color: string; min: number; growth: number; orders: number; reviews: number
   next: LvNext | null; top_wait: boolean; updated_at: string | null; next_run: string
-  keep: LvKeep | null; expiring: number; frozen: boolean; frozen_until: string | null
+  window: 'rolling' | 'total'; keep: LvKeep | null; expiring: number; frozen: boolean; frozen_until: string | null
   perks: LvPerks; shown: boolean; cheer: number; ways: LvWay[]
   // gift: the upgrade coupon that came with the level to cheer; month: what the level gets each month; both in currency
   gift: LvCoupon | null; month: LvCoupon | null; currency?: string
@@ -87,8 +87,10 @@ export const LV_WAYS: Record<LvWay, { to: string; icon: string }> = {
 
 const num = (n: number) => n.toLocaleString(intlTag())
 export const lvNum = num
-// a day of the year, and a moment, in the reader's language and clock
-export const lvDay = (iso: string) => new Date(iso).toLocaleDateString(intlTag(), { month: 'short', day: 'numeric' })
+// the day of a review: Manila's, where the platform's day turns, as the
+// messages about it say (west of it the 1st read as the 31st, review d70f746 F23-11)
+export const lvDay = (iso: string) => new Date(iso).toLocaleDateString(intlTag(), { month: 'short', day: 'numeric', timeZone: 'Asia/Manila' })
+// a moment, in the reader's language and clock
 export function lvWhen(iso: string): string {
   const d = new Date(iso), now = new Date()
   const time = d.toLocaleTimeString(intlTag(), { hour: '2-digit', minute: '2-digit' })
@@ -119,8 +121,8 @@ extend({
   'lv.tomorrow': ['明天 {time}', 'tomorrow {time}'],
   'lv.yesterday': ['昨天 {time}', 'yesterday {time}'],
   'lv.keep_safe': ['{day} 复核等级，按现在的成长值不会降', 'Levels are reviewed on {day}. With your growth now, yours stays'],
-  'lv.keep_risk': ['按现在的成长值，{day} 复核时会降一级。还差 {n} 成长值保住 Lv{lv}', 'With your growth now, the review on {day} takes you down a level. {n} more growth keeps Lv{lv}'],
-  'lv.keep_risk_cond': ['按现在的情况，{day} 复核时会降一级', 'As things stand, the review on {day} takes you down a level'],
+  'lv.keep_risk': ['按现在的成长值，{day} 复核时会降到 Lv{to}。还差 {n} 成长值保住 Lv{lv}', 'With your growth now, the review on {day} takes you down to Lv{to}. {n} more growth keeps Lv{lv}'],
+  'lv.keep_risk_cond': ['按现在的情况，{day} 复核时会降到 Lv{to}', 'As things stand, the review on {day} takes you down to Lv{to}'],
   'lv.keep_low': ['现在的成长值不够保住 Lv{lv}，还差 {n}', 'Your growth now does not keep Lv{lv}: {n} more needed'],
   'lv.expiring': ['{day} 前会有 {n} 成长值过期（只算最近 12 个月）', '{n} growth expires by {day} (only the last 12 months count)'],
   'lv.frozen': ['你的等级被平台暂时冻结到 {day}，期间不升不降。有疑问请联系平台客服', 'The platform froze your level until {day}; it does not move meanwhile. Contact platform support with any question'],
@@ -159,8 +161,8 @@ extend({
   'lv.w.plaza': ['在广场发言、晒单', 'Post in the plaza'],
   'lv.w.plaza_sub': ['内容受欢迎，成长更快', 'Posts people like grow you faster'],
   'lv.w.plaza_go': ['去广场', 'Plaza'],
-  'lv.how_note': ['做得越多、越用心，成长越快。成长值每天早上更新一次，今天做的事明天能看到。刷单、刷评价、互刷点赞不算，还会被扣成长值。',
-    'The more you do, and the more care you put in, the faster you grow. Growth is updated once a day in the morning: what you do today shows tomorrow. Fake orders, fake reviews and traded likes do not count, and cost you growth.'],
+  'lv.how_note': ['做得越多、越用心，成长越快。成长值每天更新一次，做过的事下一次更新后能看到。刷单、刷评价、互刷点赞不算，还会被扣成长值。',
+    'The more you do, and the more care you put in, the faster you grow. Growth is updated once a day: what you do shows after the next update. Fake orders, fake reviews and traded likes do not count, and cost you growth.'],
   'lv.rules': ['等级说明', 'About levels'],
   'lv.rules_short': ['说明', 'About'],
   'lv.r.from': ['成长值怎么来', 'Where growth comes from'],
@@ -168,7 +170,7 @@ extend({
   'lv.r.from_p_total': ['成长值看你在平台上做的这几类事，综合计算：', 'Growth looks at these kinds of things you did on the platform, taken together:'],
   'lv.r.from_note': ['做得越多、越用心，成长越快。具体算法由平台决定，会不定期调整。', 'The more you do, and the more care you put in, the faster you grow. How it is worked out is the platform’s to decide, and changes from time to time.'],
   'lv.r.when': ['什么时候更新、怎么升降', 'Updates, going up and down'],
-  'lv.r.when_daily': ['成长值和等级每天早上更新一次，今天做的事明天能看到。', 'Growth and levels are updated once a day in the morning: what you do today shows tomorrow.'],
+  'lv.r.when_daily': ['成长值和等级每天更新一次，做过的事下一次更新后能看到。', 'Growth and levels are updated once a day: what you do shows after the next update.'],
   'lv.r.when_up': ['成长值够了、条件满足就升。每一级要多少，在“全部权益”里看。', 'You go up as soon as you have the growth and meet the conditions. “All perks” says what each level takes.'],
   'lv.r.when_review': ['每月 1 号复核一次，不够才降，一次最多降 {n} 级，刚升上来 {days} 天内不降。', 'Levels are reviewed on the 1st of each month. You go down only when your growth no longer reaches your level, at most {n, plural, one {# level} other {# levels}} at a time, and never within {days} days of going up.'],
   'lv.r.when_notice': ['会降的话，提前一个月通知你。', 'You are told a month before a level would go down.'],

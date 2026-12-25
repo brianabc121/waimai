@@ -98,7 +98,10 @@ type MallStore struct {
 	// RatingDefault says it is the default one, too few recent reviews.
 	Rating        *float64 `json:"rating"`
 	RatingDefault bool     `json:"rating_default"`
-	MonthlySales  int      `json:"monthly_sales"`
+	// Rated says somebody has reviewed it, lately or not: it is no new store
+	// (review d70f746 F12-10)
+	Rated        bool `json:"rated"`
+	MonthlySales int  `json:"monthly_sales"`
 	// Status is open, closed (outside opening hours) or paused.
 	Status string `json:"status"`
 	// OpensAt is when a closed store opens next ("10:00"), tomorrow or today.
@@ -249,6 +252,7 @@ func (a *App) mallCandidates(ctx context.Context, where, order string, args ...a
 		brand          *Brand
 		reviews, sales int
 		rating         float64
+		rated          bool
 	}
 	rules, err := readRatingRules(ctx, a.DB)
 	if err != nil {
@@ -260,7 +264,8 @@ func (a *App) mallCandidates(ctx context.Context, where, order string, args ...a
 			(SELECT count(*) FROM reviews r WHERE r.brand_id = brands.id AND r.created_at >= $2),
 			coalesce((SELECT round(avg(r.rating), 1) FROM reviews r WHERE r.brand_id = brands.id AND r.created_at >= $2), 0)::float8,
 			(SELECT count(*) FROM orders o WHERE o.brand_id = brands.id AND o.acceptance_status = 'accepted'
-				AND o.created_at > now() - interval '30 days')
+				AND o.created_at > now() - interval '30 days'),
+			EXISTS (SELECT 1 FROM reviews r WHERE r.brand_id = brands.id)
 		FROM brands WHERE branch_id = ANY($1) AND status = 'active' AND delivery AND mall_visible
 		ORDER BY branch_id, is_main DESC, sort, id`, ids, rules.since(time.Now()))
 	if err != nil {
@@ -271,7 +276,7 @@ func (a *App) mallCandidates(ctx context.Context, where, order string, args ...a
 		var c brandCard
 		if err := crows.Scan(&br.ID, &br.BranchID, &br.Name, &br.NameEn, &br.Code, &br.StoreNo, &br.Slug, &br.DineIn, &br.Delivery,
 			&br.IsMain, &br.Color, &br.OpenTime, &br.CloseTime, &br.Paused, &br.MallVisible, &br.Status, &br.Sort, &br.OwnMenu,
-			&br.LogoURL, &br.CoverURL, &br.Intro, &br.CreatedAt, &br.ChainBrandID, &c.reviews, &c.rating, &c.sales); err != nil {
+			&br.LogoURL, &br.CoverURL, &br.Intro, &br.CreatedAt, &br.ChainBrandID, &c.reviews, &c.rating, &c.sales, &c.rated); err != nil {
 			crows.Close()
 			return nil, err
 		}
@@ -318,7 +323,7 @@ func (a *App) mallCandidates(ctx context.Context, where, order string, args ...a
 				s.Store = store.Name
 			}
 			r, def := rules.score(c.rating, c.reviews)
-			s.Rating, s.RatingDefault = &r, def
+			s.Rating, s.RatingDefault, s.Rated = &r, def, c.rated
 			if !def {
 				s.reviews = c.reviews
 			}

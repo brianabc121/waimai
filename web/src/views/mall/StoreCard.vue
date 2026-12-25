@@ -29,8 +29,9 @@ const far = computed(() => s.value.distance_m != null ? distanceText(s.value.dis
 const picture = computed(() => s.value.logo_url || s.value.cover_url)
 const cover = computed(() => s.value.cover_url || s.value.logo_url)
 // a store in its first weeks says so (docs/MERCHANT_SIGNUP_DESIGN.md §8.2), as does one nobody rated or bought from yet
-// (its score is the platform's default, docs/RATING_DESIGN.md)
-const isNew = computed(() => s.value.new || ((s.value.rating == null || !!s.value.rating_default) && !s.value.monthly_sales))
+// (not one whose reviews are only too few lately: its score is the platform's
+// default too, docs/RATING_DESIGN.md; review d70f746 F12-10)
+const isNew = computed(() => s.value.new || (!s.value.rated && !s.value.monthly_sales))
 const nodel = computed(() => s.value.no_delivery)
 const chain = computed(() => s.value.chain ?? null)
 const to = computed(() => chain.value?.more ? brandPath(chain.value.slug) : storePath(s.value.slug))

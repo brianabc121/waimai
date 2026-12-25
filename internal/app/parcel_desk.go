@@ -443,7 +443,7 @@ func (a *App) DeskParcels(ctx context.Context, branchID int64, f DeskFilter) ([]
 		// search of a partner's was a 500 (review 21f1e0c B12b…B16-2)
 		phone := ""
 		if !f.Scope.Partner {
-			args = append(args, phoneSearch(q))
+			args = append(args, phoneLook(q))
 			phone = ` OR ` + phoneHas("m.phone", "$"+strconv.Itoa(len(args)))
 		}
 		where += ` AND (upper(p.tracking) LIKE '%' || $` + strconv.Itoa(n) + ` || '%'` + phone + `
