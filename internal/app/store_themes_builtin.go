@@ -9,7 +9,7 @@ package app
 // galleryTheme: the cover across the top, categories that stay in reach
 // and the goods as big pictures (web/src/themes/gallery).
 var galleryTheme = ThemeDef{
-	Key: "gallery", Version: "1.0.2", Name: "大图橱窗", Channels: []string{"delivery", "qr"}, Kinds: []string{"goods"},
+	Key: "gallery", Version: "1.0.3", Name: "大图橱窗", Channels: []string{"delivery", "qr"}, Kinds: []string{"goods"},
 	Fit: []string{"tea", "bakery"}, Needs: ThemeNeeds{ItemPhotos: 6}, Fonts: []string{"system", "rounded"},
 	Presets: []ThemePreset{
 		{Key: "milk", Tokens: themeTokens("#fbf7f1", "#ffffff", "#2a211c", "#6b5e54", "#eee4d8", "#b4532a", "#9c4a12", 16, "rounded")},

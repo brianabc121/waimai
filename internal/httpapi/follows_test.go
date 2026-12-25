@@ -56,6 +56,18 @@ func TestFollowsOverHTTP(t *testing.T) {
 	}
 	ann.want(200, "", "PUT", "/customer/favorites/"+f.slug+"/star", map[string]any{"on": true})
 	bob.want(409, "NOT_FOLLOWING", "PUT", "/customer/favorites/"+f.slug+"/star", map[string]any{"on": true})
+	// the store page's button: the followers to anyone, whether one follows
+	// it to those signed in; the posts' first page carries the three numbers
+	if out := anon.want(200, "", "GET", "/customer/favorites/"+f.slug, nil); out["favorite"] != false || out["followed"] != false || out["followers"].(float64) != 1 {
+		t.Fatalf("the store's followers to a visitor: %v", out)
+	}
+	if out := ann.want(200, "", "GET", "/customer/favorites/"+f.slug, nil); out["favorite"] != true || out["starred"] != true || out["followers"].(float64) != 1 {
+		t.Fatalf("the store's button to ann: %v", out)
+	}
+	anon.want(404, "NOT_FOUND", "GET", "/customer/favorites/no-such-store", nil)
+	if n, _ := anon.want(200, "", "GET", "/stores/"+f.slug+"/posts", nil)["numbers"].(map[string]any); n == nil || n["followers"].(float64) != 1 {
+		t.Fatalf("the numbers over the store's posts: %v", n)
+	}
 	sc := ann.want(200, "", "GET", "/stores/"+f.slug+"/card", nil)
 	if fo, _ := sc["follow"].(map[string]any); fo == nil || fo["followers"].(float64) != 1 || fo["followed"] != true || fo["starred"] != true {
 		t.Fatalf("the store's card: %v", sc["follow"])

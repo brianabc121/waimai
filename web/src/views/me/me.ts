@@ -132,7 +132,6 @@ export const removeAvatar = async () => { me.profile = await del<Profile>('/cust
 export const avatarUrl = (p: Profile) => p.avatar_at ? `/api/v1/customer/avatar?v=${encodeURIComponent(p.avatar_at)}` : ''
 
 export const myStores = (favorites = false) => get<{ stores: MyStore[] }>('/customer/stores' + (favorites ? '?favorites=1' : '')).then(r => r.stores)
-export const isFavorite = (slug: string) => get<{ favorite: boolean }>(`/customer/favorites/${slug}`).then(r => r.favorite)
 export const setFavorite = (slug: string, on: boolean) => on ? put(`/customer/favorites/${slug}`, {}) : del(`/customer/favorites/${slug}`)
 export const myOffers = (slug = '') => get<{ offers: StoreOffers[] }>('/customer/offers' + (slug ? `?store=${encodeURIComponent(slug)}` : '')).then(r => r.offers)
 export const myReviews = () => get<{ reviews: MyReview[] }>('/customer/reviews').then(r => r.reviews)
@@ -189,14 +188,14 @@ extend({
   'cn.g_wallet': ['资产和优惠', 'Money and offers'], 'cn.g_daily': ['常用服务', 'Everyday'], 'cn.g_more': ['更多服务', 'More'],
   'cn.recent': ['最近订单', 'Recent orders'], 'cn.all_orders': ['全部订单', 'All orders'], 'cn.no_orders': ['还没有订单，去商城逛逛吧', 'No orders yet. Have a look around.'],
   'me.home': ['首页', 'Home'], 'me.orders': ['订单', 'Orders'], 'me.me': ['我的', 'Me'], 'me.plaza': ['广场', 'Plaza'],
-  'me.login': ['登录 / 注册', 'Log in or sign up'], 'me.login_hint': ['登录后查看订单、收藏和消息', 'Log in to see your orders, favourites and messages'],
+  'me.login': ['登录 / 注册', 'Log in or sign up'], 'me.login_hint': ['登录后查看订单、关注和消息', 'Log in to see your orders, follows and messages'],
   'me.member_no': ['会员号：{no}', 'Member no. {no}'], 'me.settings': ['设置', 'Settings'], 'me.share': ['分享', 'Share'],
   'me.link_copied': ['链接已复制', 'Link copied'],
   'me.balance': ['余额', 'Balance'], 'me.coupons': ['优惠券', 'Offers'], 'me.bonus': ['奖励金', 'Rewards'],
   'me.offer_strip': ['{n} 个优惠', '{n} offers'], 'me.offer_strip_hint': ['下单自动使用，不用领取', 'Applied by themselves at checkout'],
   'me.my_offers': ['我的优惠券 / 红包', 'My offers'], 'me.more': ['更多', 'More'],
   'me.no_offers': ['暂无可用优惠，去店铺看看吧', 'No offers right now. Have a look at a store.'],
-  'me.favorites': ['我的收藏', 'Favourites'], 'me.support': ['我的客服', 'Support'], 'me.rates': ['汇率', 'Rates'], 'me.reviews': ['我的评价', 'My reviews'],
+  'me.favorites': ['我的关注', 'Following'], 'me.support': ['我的客服', 'Support'], 'me.rates': ['汇率', 'Rates'], 'me.reviews': ['我的评价', 'My reviews'],
   'me.messages': ['我的消息', 'Messages'], 'me.apply': ['免费开店', 'Open your store'], 'me.addresses': ['收货地址', 'Addresses'],
   'me.store_credit': ['店铺余额', 'Store balances'], 'me.about': ['关于我们', 'About us'], 'me.feedback': ['意见反馈', 'Feedback'], 'me.community': ['社区记录', 'Community record'], 'me.privacy': ['隐私设置', 'Privacy'],
   'me.e_name_soon': ['昵称 7 天只能改一次，{day} 以后再改', 'The name can be changed once in 7 days: after {day}'], 'me.help': ['账号疑问', 'Account help'],
@@ -245,8 +244,8 @@ extend({
   'mo.valid': ['有效期：{d}', 'Valid: {d}'], 'mo.no_end': ['未设截止日期', 'no end date'], 'mo.over': ['满 {amt} 可用', 'Over {amt}'], 'mo.any': ['无门槛', 'No minimum'],
   'mo.use': ['去使用', 'Order'], 'mo.until': ['{d} 前有效', 'Until {d}'], 'mo.daily': ['每天 {a}–{b}', 'Daily {a}–{b}'],
   'mo.delivery_only': ['仅外卖', 'Delivery only'], 'mo.pickup_only': ['仅自取', 'Pickup only'],
-  // favourites
-  'mi.fav': ['常去的店，一键直达', 'Your stores, one tap away'], 'mi.fav_sub': ['在店铺页点星星就能收藏', 'Tap the star on a store page to keep it'],
+  // the stores one follows ("收藏" until docs/FOLLOW_DESIGN.md GS3, GS37)
+  'mi.fav': ['常去的店，一键直达', 'Your stores, one tap away'], 'mi.fav_sub': ['在店铺页点星星就能关注，店铺的新动态会出现在广场的“关注”里', 'Tap the star on a store page to follow it: its new posts show under “Following” in the plaza'],
   'mi.reviews': ['你给订单的评价', 'What you said about your orders'], 'mi.reviews_sub': ['一单只能评一次，提交后不能修改；删除后不能恢复，也不能再评', 'One review per order, not changed once sent; a deleted one cannot be brought back or written again'],
   'mi.msg': ['店铺聊天和订单通知', 'Chats with stores, and notices'], 'mi.msg_sub': ['有新消息会在“我的”里提醒你', 'New ones are flagged on the "Me" page'],
   'mi.addr': ['下单时选一个地址就能送到', 'Choose one when you order'], 'mi.addr_sub': ['最多保存 {n} 个地址', 'Up to {n} addresses'],
@@ -259,9 +258,9 @@ extend({
   'mi.listings': ['你发布的闲置', 'What you put up for sale'], 'mi.listings_sub': ['点 ＋ 发布新的，卖出后记得标“已卖出”', 'Tap ＋ to add one; mark it sold once it goes'],
   'mi.community': ['平台对你发言的处理', 'What the platform did about your posts'], 'mi.community_sub': ['觉得处理错了，可以在期限内申诉一次', 'If it was wrong, you can appeal once in time'],
   'mi.privacy': ['你的主页给谁看', 'Who sees your page'], 'mi.privacy_sub': ['也能关掉搜索引擎收录，改了马上生效', 'You can keep search engines out too; changes apply at once'],
-  'mf.title': ['我的收藏', 'Favourites'], 'mf.none': ['还没有收藏的店铺。在店铺页点右上角的星星就能收藏。', 'No favourites yet. Tap the star at the top of a store page to keep it.'],
-  'mf.visited': ['点过餐的店', 'Stores you ordered from'], 'mf.unfav': ['取消收藏', 'Remove'], 'mf.fav': ['收藏', 'Keep'], 'mf.faved': ['已收藏', 'Kept'],
-  'mf.fav_on': ['已收藏', 'Added to favourites'], 'mf.fav_off': ['已取消收藏', 'Removed from favourites'],
+  'mf.title': ['我的关注', 'Following'], 'mf.none': ['还没有关注的店铺。在店铺页点右上角的星星就能关注。', 'You follow no stores yet. Tap the star at the top of a store page to follow it.'],
+  'mf.visited': ['点过餐的店', 'Stores you ordered from'], 'mf.unfav': ['取消关注', 'Unfollow'], 'mf.fav': ['关注', 'Follow'], 'mf.faved': ['已关注', 'Following'],
+  'mf.fav_on': ['已关注，新动态会出现在广场的“关注”里', 'Following: new posts show under “Following” in the plaza'], 'mf.fav_off': ['已取消关注', 'Unfollowed'],
   'mf.no_store': ['还没有去过的店铺。扫店铺二维码或打开店铺链接就可以开始点餐。', 'No stores yet. Scan a store\'s code or open its link to start ordering.'],
   // support
   'ms.title': ['我的客服', 'Support'], 'ms.platform': ['平台客服', 'Platform support'], 'ms.hours': ['服务时间', 'Hours'], 'ms.call': ['拨打', 'Call'],

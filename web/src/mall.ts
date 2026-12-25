@@ -203,5 +203,5 @@ extend({
   'ml.cities_none': ['还没有商家', 'No stores yet'],
   'ml.first_title': ['正在找你附近的店…', 'Looking for stores near you…'], 'ml.first_hint': ['需要用一下你现在的位置，只用来判断哪些店能送到', 'Your location is used only to find the stores that deliver to you'],
   'ml.back_mall': ['返回商城', 'Back to the market'], 'ml.banner': ['活动', 'Promotion'],
-  'ml.load_failed': ['加载失败', 'Could not load'], 'ml.orders': ['订单', 'Orders'], 'ml.favorites': ['收藏', 'Favourites'],
+  'ml.load_failed': ['加载失败', 'Could not load'], 'ml.orders': ['订单', 'Orders'], 'ml.favorites': ['关注', 'Following'],
 })

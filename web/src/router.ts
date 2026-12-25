@@ -50,7 +50,12 @@ export const router = createRouter({
     { path: '/o/:token', component: () => import('./views/OrderView.vue'), props: true },
     // one store post with every comment (docs/FEED_PLAZA_DESIGN.md §6.2)
     { path: '/p/:id', component: () => import('./views/feed/PostDetail.vue'), props: true },
-    { path: '/plaza', component: () => import('./views/plaza/PlazaHome.vue') },
+    // the old tab "关注" of 动态 is a channel of its own (docs/FOLLOW_DESIGN.md GS38)
+    { path: '/plaza', component: () => import('./views/plaza/PlazaHome.vue'), beforeEnter: to => to.query.tab === 'follow' ? '/plaza/following' : true },
+    // 关注, the plaza's first channel, and the lists of following and followers (docs/FOLLOW_DESIGN.md §7, §8)
+    { path: '/plaza/following', component: () => import('./views/plaza/FollowingHome.vue') },
+    { path: '/plaza/following/list', component: () => import('./views/plaza/FollowList.vue') },
+    { path: '/u/:handle/follows', component: () => import('./views/plaza/FollowList.vue'), props: true },
     // a city's plaza (docs/SEO_DESIGN.md §8.7)
     { path: '/plaza/:cc([a-z]{2})/:city', component: () => import('./views/plaza/PlazaHome.vue'), props: true },
     { path: '/plaza/write', component: () => import('./views/plaza/PlazaCompose.vue') },

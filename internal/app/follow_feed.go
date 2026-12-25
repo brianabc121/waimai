@@ -106,6 +106,9 @@ type FollowingQuery struct {
 	Who string
 	// After: the cursor the page before ended with
 	After string
+	// At: where the reader is, if known: a store that does not bring orders
+	// there says so on its posts (GS31)
+	At *LatLng
 }
 
 // FollowingPage is a page of "关注".
@@ -186,12 +189,12 @@ func (a *App) followedPosts(ctx context.Context, fs []*followedAccount, since ti
 
 // followState reads when the customer opened "关注" the last time and how
 // many accounts they follow.
-func (a *App) followState(ctx context.Context, customerID int64) (seen *time.Time, following int, err error) {
-	err = a.DB.QueryRow(ctx, `SELECT follow_seen_at, following FROM community_profiles WHERE customer_id=$1`, customerID).Scan(&seen, &following)
+func (a *App) followState(ctx context.Context, customerID int64) (seen *time.Time, following, fans int, err error) {
+	err = a.DB.QueryRow(ctx, `SELECT follow_seen_at, following, followers FROM community_profiles WHERE customer_id=$1`, customerID).Scan(&seen, &following, &fans)
 	if isNoRows(err) {
-		return nil, 0, nil
+		return nil, 0, 0, nil
 	}
-	return seen, following, err
+	return seen, following, fans, err
 }
 
 // Following is a page of "关注" (GS21–GS31): the newest first, the days the
@@ -214,7 +217,7 @@ func (a *App) Following(ctx context.Context, v PostViewer, q FollowingQuery) (*F
 	if err != nil {
 		return nil, err
 	}
-	if out.SeenAt, out.Following, err = a.followState(ctx, v.CustomerID); err != nil {
+	if out.SeenAt, out.Following, _, err = a.followState(ctx, v.CustomerID); err != nil {
 		return nil, err
 	}
 	fs, err := a.followedOf(ctx, v.CustomerID)
@@ -280,8 +283,59 @@ func (a *App) Following(ctx context.Context, v PostViewer, q FollowingQuery) (*F
 		last := ps[len(ps)-1]
 		out.Next = followCursor{at: last.At, id: last.ID, run: run}.String()
 	}
+	if q.At != nil && validLatLng(*q.At) {
+		if err := a.followReach(ctx, *q.At, ps); err != nil {
+			return nil, err
+		}
+	}
 	out.Posts = postsOf(ps)
 	return out, nil
+}
+
+// followReach marks the posts of stores that bring orders, but not to where
+// the reader is (GS31): following does not look at places, so a store far
+// away shows, and says so before the reader walks in. A store that brings
+// nothing anywhere (a salon, one that only hires) says nothing.
+func (a *App) followReach(ctx context.Context, at LatLng, ps []*postRow) error {
+	ids := []int64{}
+	for _, r := range ps {
+		if r.brandID != 0 && r.branchID != 0 && !slices.Contains(ids, r.branchID) {
+			ids = append(ids, r.branchID)
+		}
+	}
+	if len(ids) == 0 {
+		return nil
+	}
+	type store struct {
+		at  LatLng
+		tol int
+	}
+	stores := map[int64]store{}
+	if err := rowsEach(ctx, a.DB, `SELECT id, lat, lng, zone_tolerance_m FROM branches
+		WHERE id = ANY($1) AND delivery_enabled AND lat IS NOT NULL AND lng IS NOT NULL`, []any{ids}, func(row pgx.Rows) error {
+		var id int64
+		var s store
+		if err := row.Scan(&id, &s.at[0], &s.at[1], &s.tol); err != nil {
+			return err
+		}
+		stores[id] = s
+		return nil
+	}); err != nil {
+		return err
+	}
+	zones, err := a.mallZones(ctx, ids)
+	if err != nil {
+		return err
+	}
+	for _, r := range ps {
+		s, ok := stores[r.branchID]
+		if !ok || r.brandID == 0 {
+			continue
+		}
+		hit, _ := matchZone(zones[r.branchID], at, s.tol)
+		r.NoDelivery = hit == nil
+	}
+	return nil
 }
 
 // FollowingSeen notes that the customer has the page "关注" open: what is
@@ -308,8 +362,10 @@ type FollowStripEntry struct {
 type FollowStrip struct {
 	Accounts []FollowStripEntry `json:"accounts"`
 	Dot      bool               `json:"dot"`
-	// Following: how many accounts the reader follows
+	// Following: how many accounts the reader follows; Fans: how many
+	// follow them (the card "我的关注" beside the page on a computer)
 	Following int `json:"following"`
+	Fans      int `json:"fans"`
 }
 
 // FollowingStrip lists the accounts a customer follows for the row of
@@ -324,11 +380,11 @@ func (a *App) FollowingStrip(ctx context.Context, customerID int64) (*FollowStri
 	if err != nil {
 		return nil, err
 	}
-	seen, following, err := a.followState(ctx, customerID)
+	seen, following, fans, err := a.followState(ctx, customerID)
 	if err != nil {
 		return nil, err
 	}
-	out.Following = following
+	out.Following, out.Fans = following, fans
 	fs, err := a.followedOf(ctx, customerID)
 	if err != nil || len(fs) == 0 {
 		return out, err

@@ -29,7 +29,8 @@ import { storeStored, type StoredOffers } from '../stored'
 import './storeStrings'
 import './signup/signupStrings'
 import { withTry } from '../tryMode'
-import { isFavorite, loadProfile, rememberStore, setFavorite } from './me/me'
+import { loadProfile, rememberStore } from './me/me'
+import { followError, followStore, storeFollow } from '../follows'
 import '../orders'
 import '../media'
 import { shareUrl } from '../share'
@@ -285,7 +286,7 @@ async function load() {
     if (s.canonical) canonical(s.canonical)
     // "Home" in the bottom navigation comes back to the store last looked at.
     rememberStore({ slug: props.slug, name: sn(s.branch), currency: s.branch.currency, country: s.branch.country_code })
-    void isFavorite(props.slug).then(on => { favorite.value = on }).catch(() => null)
+    void storeFollow(props.slug).then(f => { favorite.value = !!f.followed; followers.value = f.followers }).catch(() => null)
     void loadProfile()
     // Fall back to a service the store actually offers (a run's is the run's).
     if (runView.value) cart.service = runView.value.mode === 'pickup' ? 'pickup' : 'delivery'
@@ -372,8 +373,9 @@ async function account() {
   else router.push(loginRoute(storePath(props.slug), props.slug))
 }
 async function logout() { if (await customerLogout()) ui.account = false }
-// Keeping the store among the customer's favourites needs an account.
-const favorite = ref(false)
+// Following the store (what "收藏" was, docs/FOLLOW_DESIGN.md GS3, GS50) needs
+// an account; how many follow it, anyone sees.
+const favorite = ref(false), followers = ref(0)
 function toast(text: string) {
   ui.toast = text
   setTimeout(() => { ui.toast = '' }, 2000)
@@ -381,12 +383,12 @@ function toast(text: string) {
 async function toggleFavorite() {
   if (!(await loadCustomer())) { router.push(loginRoute(storePath(props.slug), props.slug)); return }
   try {
-    await setFavorite(props.slug, !favorite.value)
-    favorite.value = !favorite.value
+    const st = await followStore(props.slug, !favorite.value, 'store')
+    favorite.value = st.followed; followers.value = st.followers
     // an outlet keeps its head office brand, every outlet of it (§8.3)
     const brand = store.value?.chain ? pick(store.value.chain.name, store.value.chain.name_en) : ''
     toast(brand ? t(favorite.value ? 'ls.fv.on' : 'ls.fv.off', { brand }) : t(favorite.value ? 'mf.fav_on' : 'mf.fav_off'))
-  } catch { /* stays as it was */ }
+  } catch (e) { toast(followError(e)) }
 }
 async function share() {
   // on its own page the store shares that page, never the mall
@@ -556,7 +558,7 @@ const api: ShellApi = {
   cart, items, currency: cur, orderable, qtyOf, add, dec, show,
   promos, livePromos, sums, minimum, hasUnavailable, missing, blocked, canOrder, soon, ahead,
   ui, checkout, toRequired, onCategory: fn => { showCategory = fn },
-  favorite, toggleFavorite, share, account, logout: () => { void logout() }, report: () => { ui.report = true },
+  favorite, followers, toggleFavorite, share, account, logout: () => { void logout() }, report: () => { ui.report = true },
   parcel, stored, feedUnseen, facts, loadFacts: () => { void loadFacts() },
   entry: { tab: route.query.tab === 'feed' ? 'feed' : '', side: route.query.side === 'goods' ? 'goods' : route.query.side === 'svc' || route.query.tab === 'classes' ? 'svc' : '' },
   theme: computed(() => theme.value?.key ?? CLASSIC.key),

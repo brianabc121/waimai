@@ -1,8 +1,9 @@
 <script setup lang="ts">
 // The plaza (docs/FEED_PLAZA_DESIGN.md §7): a city's posts of stores and
 // customers in two columns (three on an iPad, four on a computer). The top
-// says the city (tap to change it), the three tabs 推荐 · 最新 · 关注 and a
-// search; under it the topics. "发言" writes in this city. A city has its
+// says the city (tap to change it), the tabs 推荐 · 最新 (· 热门) and a
+// search; under it the topics. What the accounts one follows wrote is a
+// channel of its own, 关注 (FollowingHome, docs/FOLLOW_DESIGN.md GS38). "发言" writes in this city. A city has its
 // own address too, /plaza/<country>/<city> (docs/SEO_DESIGN.md §8.7): it
 // opens that city, and changing the city there changes the address.
 // Since 2026-12-01 the plaza has three channels in one bar (PlazaFrame):
@@ -31,15 +32,16 @@ const router = useRouter(), route = useRoute()
 const cities = ref<PlazaCityList | null>(null)
 const city = ref<PlazaCity | null>(null)
 const choosing = ref(false)
-const ask = reactive({ tab: String(route.query.tab || 'rec'), topic: String(route.query.topic || ''), q: '' })
-const typed = ref('')
-const state = reactive({ posts: [] as FeedPost[], more: false, busy: false, error: '', needLogin: false, paused: false, done: false })
+// q: a search sent here from another channel's bar (关注)
+const ask = reactive({ tab: String(route.query.tab || 'rec'), topic: String(route.query.topic || ''), q: String(route.query.q || '').trim().slice(0, 40) })
+const typed = ref(ask.q)
+const state = reactive({ posts: [] as FeedPost[], more: false, busy: false, error: '', paused: false, done: false })
 // "更远的动态": past the city's circle, once what is in it is all shown
 const far = reactive({ posts: [] as FeedPost[], more: false, busy: false, on: false })
 
 // "热门" when the platform has hot posts read further away and keeps the tab
 const hotTab = ref(false)
-const tabs = computed(() => hotTab.value ? ['rec', 'new', 'hot', 'follow'] : ['rec', 'new', 'follow'])
+const tabs = computed(() => hotTab.value ? ['rec', 'new', 'hot'] : ['rec', 'new'])
 // the city's list ends with the hot posts from afar that found no place among its own
 const headAt = computed(() => state.posts.findIndex(p => p.far_head))
 const own = computed(() => headAt.value < 0 ? state.posts : state.posts.slice(0, headAt.value))
@@ -76,12 +78,12 @@ async function load(reset: boolean) {
     if (ask.tab === 'hot' && !p.hot_tab) { state.busy = false; ask.tab = 'rec'; return }
     given = (reset ? 0 : given) + p.posts.length
     state.posts = reset ? p.posts : addPage(state.posts, p.posts, x => x.id)
-    state.more = p.more && p.posts.length > 0; state.needLogin = !!p.need_login; state.paused = !!p.paused; state.done = true
+    state.more = p.more && p.posts.length > 0; state.paused = !!p.paused; state.done = true
     city.value = { ...c, ...p.city }
   } catch (e) { if (n === seq) state.error = plazaError(e) }
   if (n !== seq) return
   state.busy = false
-  if (!state.more && !state.error && ask.tab !== 'follow' && ask.tab !== 'hot' && !far.on) void loadFar()
+  if (!state.more && !state.error && ask.tab !== 'hot' && !far.on) void loadFar()
   else if (!state.error) void stillNear()
 }
 async function loadFar() {
@@ -181,6 +183,7 @@ onActivated(async () => {
   if (seenAt && route.fullPath !== seenAt) {
     if (typeof q.topic === 'string' && q.topic !== ask.topic) ask.topic = q.topic
     if (typeof q.tab === 'string' && q.tab !== ask.tab) ask.tab = q.tab
+    if (typeof q.q === 'string' && q.q.trim() && q.q.trim() !== ask.q) { typed.value = q.q.trim().slice(0, 40); ask.q = typed.value }
   }
   seenAt = route.fullPath
   const c = city.value
@@ -210,7 +213,6 @@ async function write() {
   if (!(await signedIn(router))) return
   void router.push({ path: '/plaza/write', query: { city: String(c.id) } })
 }
-const login = () => signedIn(router)
 </script>
 
 <template>
@@ -233,10 +235,8 @@ const login = () => signedIn(router)
     <div v-if="state.error" class="banner bad" data-testid="plaza-error">{{ state.error }}</div>
     <div v-if="!city && !choosing && !state.error" class="pz-empty">{{ t('pz.pick_hint') }}
       <div class="acts"><button type="button" class="btn primary" @click="choosing = true">{{ t('pz.choose_city') }}</button></div></div>
-    <div v-else-if="state.needLogin" class="pz-empty">{{ t('pz.follow_login') }}
-      <div class="acts"><button type="button" class="btn primary" @click="login">{{ t('me.login') }}</button></div></div>
     <div v-else-if="state.done && !state.busy && !state.posts.length" class="pz-empty" data-testid="plaza-empty">
-      <template v-if="ask.q || ask.tab === 'follow' || ask.tab === 'hot'"><p class="quiet">{{ ask.q ? t('pz.none_q') : ask.tab === 'hot' ? t('pz.none_hot') : t('pz.none_follow') }}</p></template>
+      <template v-if="ask.q || ask.tab === 'hot'"><p class="quiet">{{ ask.q ? t('pz.none_q') : t('pz.none_hot') }}</p></template>
       <template v-else>
         <svg class="ill" viewBox="0 0 120 104" width="120" height="104" aria-hidden="true"><ellipse cx="60" cy="94" rx="46" ry="7" fill="#efdcc0" /><path d="M18 52h84c0 22-18.8 36-42 36S18 74 18 52z" fill="#a02c20" /><path d="M18 52h84" stroke="#f4cf73" stroke-width="4" stroke-linecap="round" /><path d="M30 62c8 10 18 14 30 14s22-4 30-14" fill="none" stroke="#f4cf73" stroke-opacity=".55" stroke-width="2" /><path d="M44 40c-4-6 4-10 0-17M60 38c-4-6 4-10 0-17M76 40c-4-6 4-10 0-17" fill="none" stroke="#d9b98a" stroke-width="3" stroke-linecap="round" /></svg>
         <h3>{{ t('pz.empty_t') }}</h3>

@@ -31,7 +31,7 @@ const error = ref('')
 // where it was opened from: the plaza, a person's page, the store's page, or a link
 const src = computed<PostSrc>(() => {
   const from = String(route.query.from ?? '')
-  return from === 'plaza' || from === 'person' || from === 'store' ? from : 'detail'
+  return from === 'plaza' || from === 'person' || from === 'store' || from === 'follow' ? from : 'detail'
 })
 // The page stays when a link goes from one post to another (/p/1 to /p/2):
 // the post is read again for the new id, and an answer for the old one is

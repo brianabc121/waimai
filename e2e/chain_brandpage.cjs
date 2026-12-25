@@ -10,7 +10,7 @@
 // names (BGC ₱179 + ₱12) — and drops 凉茶 (BGC does not sell it) and 辣子鸡
 // 特辣 (no such choice at BGC): ₱380 + ₱15 + ₱179 + ₱12 = ₱586 at BGC.
 // Then 3下② (§24.14): the customer keeps the brand on its page, which keeps
-// it at every outlet, once in 我的收藏 and 常点的店; the brand page's first
+// it at every outlet, once in 我的关注 and 常点的店; the brand page's first
 // screen in plain HTML lists the outlets with the brand's structured data.
 // Usage: BASE_URL=http://localhost:8080 node e2e/chain_brandpage.cjs   (needs seed data, OTP_DEV_ECHO)
 const { chromium } = require('playwright')
@@ -200,7 +200,7 @@ ok((await cust.evaluate((s) => JSON.parse(localStorage.getItem('cart:' + s)), sl
 await shot(cust, 'lsp04-at-bgc')
 step('换分店 到 BGC: 牛肉/卤蛋→茶叶蛋/辣子鸡中辣 带过去, 凉茶和特辣拿掉; 购物车 ₱800 → ₱586')
 
-// ---- 收藏品牌 (3下②): kept on the brand page, kept at every outlet, once in 我的收藏 ----
+// ---- 关注品牌 (3下②, “收藏” until docs/FOLLOW_DESIGN.md GS3): kept on the brand page, kept at every outlet, once in 我的关注 ----
 await cust.goto(BASE + `/mall/b/${slug}`)
 await cust.locator(tid('brand-favorite')).click()
 await cust.waitForURL(u => u.pathname === '/account/login')
@@ -209,7 +209,7 @@ await cust.check(tid('login-agree'))
 await cust.click(tid('login-send'))
 await cust.waitForURL(`**/mall/b/${slug}`)
 await cust.locator(`${tid('brand-favorite')}[aria-pressed="false"]`).click()
-await cust.locator(`${tid('brand-toast')}:has-text("已收藏一品湘，所有分店都算")`).waitFor()
+await cust.locator(`${tid('brand-toast')}:has-text("已关注一品湘，所有分店都算")`).waitFor()
 await cust.locator(`${tid('brand-favorite')}[aria-pressed="true"]`).waitFor()
 await shot(cust, 'lsp06-kept')
 // 马卡蒂, never kept there itself, shows kept
@@ -218,7 +218,7 @@ await cust.locator(`${tid('favorite')}[aria-pressed="true"]`).waitFor()
 await cust.goto(BASE + '/me/favorites')
 const kept = cust.locator(tid('fav-store'))
 await kept.first().waitFor()
-expect(await kept.count(), 1, 'the brand once in 我的收藏')
+expect(await kept.count(), 1, 'the brand once in 我的关注')
 expect(await kept.getAttribute('data-chain'), slug, 'kept as the brand')
 await kept.locator('b:has-text("一品湘")').waitFor()
 await kept.locator('.small:has-text("3 家分店")').waitFor()
@@ -231,7 +231,7 @@ const freq = cust.locator(`${tid('mall-frequent')} div > a`)
 await freq.first().waitFor()
 expect(await freq.count(), 1, 'the brand once among 常点的店')
 ok((await freq.getAttribute('href')).endsWith(`/mall/s/${slugS}`), 'by the brand’s card')
-step('收藏品牌: 品牌页点收藏 → 马卡蒂店也显示已收藏; 我的收藏 一条 一品湘 · 3 家分店 → 品牌页; 常点的店 一个')
+step('关注品牌: 品牌页点关注 → 马卡蒂店也显示已关注; 我的关注 一条 一品湘 · 3 家分店 → 品牌页; 常点的店 一个')
 
 // ---- 品牌页 SEO: the first screen in plain HTML, the outlets, the structured data ----
 const zh = { headers: { 'Accept-Language': 'zh-CN,zh;q=0.9' } }
