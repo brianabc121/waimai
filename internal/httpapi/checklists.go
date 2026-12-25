@@ -34,8 +34,7 @@ func (s *Server) checklistRoutes(auth *gin.RouterGroup) {
 	auth.GET(b+"/checklist-settings", s.withBranch(pCkView, s.checklistSettings))
 	auth.PUT(b+"/checklist-settings", s.withBranch(pCkManage, s.saveChecklistSettings))
 	// the second batch: the manager's look, not done (an item, a time, a
-	// day), the number on the side menu, the templates
-	auth.GET(b+"/checklists/badge", s.withBranch(pCkView, s.checklistBadge))
+	// day), the templates
 	auth.POST(b+"/checklists/day-off", s.withBranch(pCkManage, s.setChecklistDayOff))
 	auth.DELETE(b+"/checklists/day-off", s.withBranch(pCkManage, s.dropChecklistDayOff))
 	auth.POST(b+"/checklist-marks/:mid/review", s.withBranch(pCkManage, s.reviewChecklistMark))
@@ -435,15 +434,6 @@ func (s *Server) skipChecklistMark(c *gin.Context) {
 }
 
 // ---- the second batch's back office ----
-
-func (s *Server) checklistBadge(c *gin.Context, bid int64) {
-	v, err := s.App.ChecklistBadge(c, bid, time.Now())
-	if err != nil {
-		fail(c, err)
-		return
-	}
-	c.JSON(200, v)
-}
 
 func (s *Server) setChecklistDayOff(c *gin.Context, bid int64) {
 	var in struct {

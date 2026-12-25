@@ -28,7 +28,7 @@ async function load() {
     error.value = ''
   } catch (e) { error.value = qErr(e); throw e }
 }
-const { online, refreshNow } = useLive(() => `/merchant/branches/${bid}/events`, load)
+const { online, refreshNow } = useLive(() => `/merchant/branches/${bid}/events`, load, { quiet: true })
 watch(tab, x => { if (x === 'pickup') void refreshNow() })
 
 const set = computed(() => desk.value?.settings)

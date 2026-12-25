@@ -62,7 +62,7 @@ async function load() {
   orders.value = picked.value ? await runOrders(bid, picked.value) : []
   loaded.value = true
 }
-const live = useLive(() => `/merchant/branches/${bid}/events`, load)
+const live = useLive(() => `/merchant/branches/${bid}/events`, load, { quiet: true })
 watch(live.error, e => { if (e) error.value = e })
 void payCodes(bid).then(c => { codes.value = c }).catch(() => null)
 

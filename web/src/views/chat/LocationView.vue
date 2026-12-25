@@ -4,6 +4,7 @@
 // and for the customer the rider where they are now. Underneath, how far it
 // is on foot and the links that take you there.
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { useEvery } from '../../live'
 import { get } from '../../api'
 import { t } from '../../i18n'
 import { mapsKey, metresBetween } from '../../maps'
@@ -33,15 +34,16 @@ const ready = ref(false), fitted = ref(false), copied = ref(false)
 const rider = ref<LatLng | null>(null)
 // gone: closed while the map's key was being read, nothing is started after
 // (review 5b80f72 F10a-8)
-let stop = () => undefined as void, timer = 0, gone = false
+let stop = () => undefined as void, gone = false
 
 onMounted(async () => {
   key.value = await mapsKey()
   if (gone) return
   stop = watchMe((at, acc) => { me.value = { at, acc }; lost.value = false }, () => { if (!me.value) lost.value = true })
-  if (props.track) { void follow(); timer = window.setInterval(follow, 15000) }
+  if (props.track) void follow()
 })
-onBeforeUnmount(() => { gone = true; stop(); clearInterval(timer) })
+onBeforeUnmount(() => { gone = true; stop() })
+if (props.track) useEvery(15000, follow)
 
 // the rider now, from the order's own tracking (asked every 15 seconds, as on the order page)
 async function follow() {

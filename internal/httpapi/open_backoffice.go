@@ -90,6 +90,8 @@ var keyNeverParts = []string{
 	"/presence",
 	// a customer's community page as a store sees it (docs/PROFILE_MOMENTS_DESIGN.md §8.4): a person tapping a picture, never a program going through customers
 	"/customer-card",
+	// the numbers in the back office's menu, the chats' among them: a page's
+	"/badges",
 }
 
 // keyNeverAI are the routes that ask a model on the platform's account:

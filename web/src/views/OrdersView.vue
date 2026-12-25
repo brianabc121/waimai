@@ -16,7 +16,7 @@ import MxIcon from './MxIcon.vue'
 import ZoneTag from './ZoneTag.vue'
 import OrderNoLine from './OrderNoLine.vue'
 import { orderNoDigits, orderNoText, readOrderNo } from '../orderNo'
-import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
+import { computed, nextTick, ref, watch } from 'vue'
 import { ApiError, api, get, post } from '../api'
 import ItemRows from './ItemRows.vue'
 import { savedRows } from '../itemRows'
@@ -212,7 +212,8 @@ const bar = ref<RiderBarData | null>(null)
 // who may see riders (§6): the rider list or handling orders; nobody else gets the bar
 const seesRiders = can('rider.view', 'order.handle')
 async function loadRiders() {
-  if (!seesRiders) return
+  // nothing of them rings: a tab nobody sees reads them once it is back in view
+  if (!seesRiders || document.visibilityState !== 'visible') return
   try {
     const r = await get<RiderBarData>(`/merchant/branches/${bid}/riders?bar=1`)
     riders.value = r.riders; bar.value = r
@@ -226,10 +227,6 @@ const riderMatch = (o: Order) => !riderFilter.value ||
 const pickedName = computed(() => riderFilter.value > 0 ? riders.value.find(r => r.id === riderFilter.value)?.display_name ?? '' : '')
 // the bar is the store's riders now (§6, Q8): in history too; not for a store that does not deliver
 const showBar = computed(() => !!bar.value && bar.value.delivers)
-// what goes by the clock (late, no position) and the rota, which sends no event: the riders again every 30 s
-// while the page is in front (§8)
-const riderTimer = setInterval(() => { if (document.visibilityState === 'visible') void loadRiders() }, 30000)
-onBeforeUnmount(() => clearInterval(riderTimer))
 // ?order=ID opens that order (from the cooking progress page)
 const route = useRoute()
 const selectedId = ref<number | null>(Number(route.query.order) || null)
@@ -280,6 +277,7 @@ async function load() {
     if (!first && [...pending].some(id => !knownPending.has(id))) chime()
     knownPending = pending; first = false
   }
+  // with each read, so every 30 s at least: what goes by the clock (late, no position) and the rota send no hint (§8)
   await loadRiders()
 }
 const { online, refreshNow } = useLive(() => `/merchant/branches/${bid}/events`, load)
