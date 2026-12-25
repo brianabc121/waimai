@@ -361,12 +361,13 @@ func errJoinWait(days int) *Error {
 	return e
 }
 
-// ownJoinLimits checks how many own groups the customer is in and came into today (ZQ3).
+// ownJoinLimits checks how many own groups the customer is in and came into
+// today (ZQ3); a meetup's group is neither (review d70f746 B48-13).
 func ownJoinLimits(ctx context.Context, q Querier, rules OwnRules, customerID int64) error {
 	var inNow, today int
 	if err := q.QueryRow(ctx, `SELECT (`+ownInCount+`),
 			(SELECT count(*) FROM chat_group_log l JOIN chat_groups g ON g.id = l.group_id AND g.kind = 'own'
-				WHERE l.customer_id=$1 AND l.action='join' AND l.at > now() - interval '1 day')`, customerID).Scan(&inNow, &today); err != nil {
+				WHERE l.customer_id=$1 AND l.action='join' AND l.source='link' AND l.at > now() - interval '1 day')`, customerID).Scan(&inNow, &today); err != nil {
 		return err
 	}
 	if today >= rules.JoinsPerDay {
@@ -634,8 +635,8 @@ func (a *App) OwnGroupRequests(ctx context.Context, customerID, groupID int64) (
 	}
 	rows, err := a.DB.Query(ctx, `SELECT r.id, r.customer_id, r.note, coalesce(l.customer_id, 0), r.created_at,
 			c.created_at > now() - make_interval(days => $3) AND NOT EXISTS (SELECT 1 FROM orders o WHERE o.customer_id = c.id
-				AND o.fulfillment_status IN ('delivered', 'picked_up'))
-		FROM group_join_requests r JOIN customers c ON c.id = r.customer_id LEFT JOIN group_links l ON l.id = r.link_id
+				AND `+levelDoneSQL+`)
+		FROM group_join_requests r JOIN customers c ON c.id = r.customer_id AND c.closed_at IS NULL LEFT JOIN group_links l ON l.id = r.link_id
 		WHERE r.group_id=$1 AND r.status='pending' AND r.created_at > now() - make_interval(hours => $2)
 		ORDER BY r.id LIMIT 200`, g.ID, rules.RequestHours, rules.NewbieDays)
 	if err != nil {
@@ -705,13 +706,19 @@ func ownBanned(ctx context.Context, q Querier, groupID, customerID int64) (is bo
 // errTheyBanned is said to the one letting them in
 var errTheyBanned = Err(http.StatusConflict, "THEY_BANNED", "they were taken out of the group for good")
 
+// errRequestOver: they asked too long ago, or closed their account since
+var errRequestOver = Err(http.StatusConflict, "REQUEST_OVER", "this request is over; they can ask again")
+
 // DecideOwnRequest lets one who asked in, or says no; they are not told why.
+// One that waited past its time lets nobody in, and it says so (review
+// d70f746 B48-20).
 func (a *App) DecideOwnRequest(ctx context.Context, customerID, groupID, requestID int64, approve bool) error {
 	rules, err := a.ownRules(ctx)
 	if err != nil {
 		return err
 	}
-	return a.inTx(ctx, func(tx pgx.Tx) error {
+	over := false
+	err = a.inTx(ctx, func(tx pgx.Tx) error {
 		g, _, err := ownActor(ctx, tx, groupID, customerID, true, false)
 		if err != nil {
 			return err
@@ -719,16 +726,19 @@ func (a *App) DecideOwnRequest(ctx context.Context, customerID, groupID, request
 		var who int64
 		var linkID, inviter *int64
 		var at time.Time
-		err = tx.QueryRow(ctx, `SELECT r.customer_id, r.link_id, l.customer_id, r.created_at FROM group_join_requests r
+		var closed bool
+		err = tx.QueryRow(ctx, `SELECT r.customer_id, r.link_id, l.customer_id, r.created_at, c.closed_at IS NOT NULL
+			FROM group_join_requests r JOIN customers c ON c.id = r.customer_id
 			LEFT JOIN group_links l ON l.id = r.link_id WHERE r.id=$1 AND r.group_id=$2 AND r.status='pending' FOR UPDATE OF r`,
-			requestID, groupID).Scan(&who, &linkID, &inviter, &at)
+			requestID, groupID).Scan(&who, &linkID, &inviter, &at, &closed)
 		if isNoRows(err) {
 			return ErrNotFound
 		}
 		if err != nil {
 			return err
 		}
-		if time.Since(at) > time.Duration(rules.RequestHours)*time.Hour {
+		if closed || time.Since(at) > time.Duration(rules.RequestHours)*time.Hour {
+			over = true
 			_, err := tx.Exec(ctx, `UPDATE group_join_requests SET status='expired', decided_at=now() WHERE id=$1`, requestID)
 			return err
 		}
@@ -791,4 +801,8 @@ func (a *App) DecideOwnRequest(ctx context.Context, customerID, groupID, request
 		}
 		return notify(ctx, tx, Event{GroupID: groupID})
 	})
+	if err == nil && over && approve {
+		return errRequestOver
+	}
+	return err
 }

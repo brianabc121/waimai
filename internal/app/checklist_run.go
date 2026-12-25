@@ -1420,7 +1420,9 @@ var errCkUndo = Err(http.StatusConflict, "TOO_LATE_TO_UNDO", "it can only be tak
 
 // UndoChecklistMark takes back an item done (or skipped) by mistake (§7.2):
 // by whoever did it, within two minutes, while the time is open and no
-// manager has looked at it. Its retest not yet done goes with it.
+// manager has looked at it. Its retest not yet done goes with it. The minutes
+// to do it again are given once, for what was done in time: done and taken
+// back again and again, a time never closed (review d70f746 B09…B23-12).
 func (a *App) UndoChecklistMark(ctx context.Context, u *User, markID int64, now time.Time) (int64, error) {
 	var runID int64
 	err := a.inTx(ctx, func(tx pgx.Tx) error {
@@ -1451,10 +1453,26 @@ func (a *App) UndoChecklistMark(ctx context.Context, u *User, markID int64, now 
 		// item can be done again: taken back just past the time's own
 		// closing it would be swept as missed within the minute (review
 		// 21f1e0c B17a…B22a-5)
-		if _, err := tx.Exec(ctx, `UPDATE checklist_runs r SET closes_at = GREATEST(COALESCE(r.closes_planned, r.closes_at), r.due_at,
+		var own time.Time
+		if err := tx.QueryRow(ctx, `SELECT GREATEST(COALESCE(r.closes_planned, r.closes_at), r.due_at,
 				(SELECT max(f.due_at) FROM checklist_marks f WHERE f.run_id = r.id AND (f.retest_of IS NOT NULL OR f.redo_of IS NOT NULL))
-				+ (COALESCE(r.closes_planned, r.closes_at) - r.due_at), $2::timestamptz)
-			WHERE r.id=$1`, m.runID, now.Add(ckUndoRedo)); err != nil {
+				+ (COALESCE(r.closes_planned, r.closes_at) - r.due_at)) FROM checklist_runs r WHERE r.id=$1`, m.runID).Scan(&own); err != nil {
+			return err
+		}
+		closes := now.Add(ckUndoRedo)
+		if !m.doneAt.Before(own) {
+			// done in the minutes a taking back gave: no more of them
+			if closes = own.Add(ckUndoWindow + ckUndoRedo); m.closes.Before(closes) {
+				closes = m.closes
+			}
+			if !now.Before(closes) {
+				return errCkUndo
+			}
+		}
+		if closes.Before(own) {
+			closes = own
+		}
+		if _, err := tx.Exec(ctx, `UPDATE checklist_runs SET closes_at=$2 WHERE id=$1`, m.runID, closes); err != nil {
 			return err
 		}
 		status := "todo"

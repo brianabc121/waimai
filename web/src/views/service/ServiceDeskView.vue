@@ -7,7 +7,7 @@
 // on a break, mark a room tidied. Nothing here works out money: a guest who
 // asks for someone now pays that person's price because the server says so.
 import { computed, onMounted, ref } from 'vue'
-import { useEvery } from '../../live'
+import { useLive } from '../../live'
 import { get, post } from '../../api'
 import { t } from '../../i18n'
 import { session } from '../../session'
@@ -25,8 +25,9 @@ async function load() {
   if (!session.branchId) return
   try { data.value = await get<ServiceDesk>(`${base.value}/service-desk`); error.value = '' } catch (e) { error.value = (e as Error).message }
 }
-onMounted(() => { void desk.load(); void load() })
-useEvery(15000, load)
+onMounted(() => void desk.load())
+// what changes at the desk is told of; how long somebody is still on goes by the clock
+useLive(() => `${base.value}/events`, load, { quiet: true })
 
 async function run(fn: () => Promise<unknown>) {
   busy.value = true; error.value = ''

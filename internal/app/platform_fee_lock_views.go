@@ -96,10 +96,13 @@ type FeeState struct {
 	MerchantID int64 `json:"merchant_id"`
 	// Locked: it can only look now. Stopped: a book stopped it (Locked
 	// unless the platform lets it through until PassUntil).
-	Locked    bool           `json:"locked"`
-	Stopped   bool           `json:"stopped"`
-	PassUntil *time.Time     `json:"pass_until,omitempty"`
-	Books     []FeeStateBook `json:"books"`
+	Locked    bool       `json:"locked"`
+	Stopped   bool       `json:"stopped"`
+	PassUntil *time.Time `json:"pass_until,omitempty"`
+	// Timezone is the one the merchant's fee book counts its days in: the
+	// bar writes until when by it, as the fee page does (review d70f746 F18-24).
+	Timezone string         `json:"timezone"`
+	Books    []FeeStateBook `json:"books"`
 }
 
 // FeeStateBook is one book of a FeeState: only those that say something
@@ -137,8 +140,9 @@ func (a *App) HQFeeState(ctx context.Context, merchantID int64) (*FeeState, erro
 
 func (a *App) feeState(ctx context.Context, merchantID int64) (*FeeState, error) {
 	out := &FeeState{MerchantID: merchantID, Books: []FeeStateBook{}}
-	if err := a.DB.QueryRow(ctx, `SELECT fee_locked(m.id) IS NOT NULL, CASE WHEN m.fee_pass_until > now() THEN m.fee_pass_until END
-		FROM merchants m WHERE m.id = $1`, merchantID).Scan(&out.Locked, &out.PassUntil); isNoRows(err) {
+	if err := a.DB.QueryRow(ctx, `SELECT fee_locked(m.id) IS NOT NULL, CASE WHEN m.fee_pass_until > now() THEN m.fee_pass_until END,
+		COALESCE(wallet_book_tz(-m.id), 'UTC')
+		FROM merchants m WHERE m.id = $1`, merchantID).Scan(&out.Locked, &out.PassUntil, &out.Timezone); isNoRows(err) {
 		return nil, ErrNotFound
 	} else if err != nil {
 		return nil, err

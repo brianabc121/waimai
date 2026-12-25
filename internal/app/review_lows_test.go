@@ -140,7 +140,7 @@ func TestNewsCommentSwitch(t *testing.T) {
 	id, err := testApp.SaveNews(ctx, writer, 0, in)
 	noErr(t, err)
 	noErr(t, testApp.SubmitNews(ctx, writer, id))
-	_, err = testApp.ApproveNews(ctx, lead, id)
+	_, err = testApp.ApproveNews(ctx, lead, id, 0)
 	noErr(t, err)
 	wantCode(t, testApp.SetNewsComments(ctx, other, id, app.NewsCommentsIn{Mode: "off"}), "NEWS_NOT_YOURS")
 	wantCode(t, testApp.SetNewsComments(ctx, writer, id, app.NewsCommentsIn{Mode: "open"}), "VALIDATION")

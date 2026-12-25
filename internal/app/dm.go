@@ -151,7 +151,13 @@ func (a *App) StartDM(ctx context.Context, customerID int64, handle string) (*St
 		err = tx.QueryRow(ctx, `SELECT id FROM deal_threads WHERE kind = 'member'
 			AND least(customer_id, seller_id) = least($1::bigint, $2::bigint) AND greatest(customer_id, seller_id) = greatest($1::bigint, $2::bigint)`,
 			customerID, other).Scan(&out.ID)
-		if err == nil || !isNoRows(err) {
+		if err == nil {
+			// opened again with nothing said yet: not swept while they write
+			// (review d70f746 B48-17)
+			_, err = tx.Exec(ctx, `UPDATE deal_threads SET delete_at = now() + interval '1 day' WHERE id=$1 AND last_sender = ''`, out.ID)
+			return err
+		}
+		if !isNoRows(err) {
 			return err
 		}
 		t := &dealThread{CustomerID: customerID, SellerID: other}

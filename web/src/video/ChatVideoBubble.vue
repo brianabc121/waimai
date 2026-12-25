@@ -45,9 +45,12 @@ const more = computed(() => {
 const R = 19, ring = 2 * Math.PI * R
 const dash = computed(() => `${ring * pct.value / 100} ${ring}`)
 
+const no = ref('')
 async function stop() {
+  no.value = ''
   if (job.step !== 'failed' && !confirm(t('cv.stop_ask'))) return
-  await drop(props.it)
+  const why = await drop(props.it)
+  if (why) no.value = chatVideoError(why)
 }
 const input = ref<HTMLInputElement | null>(null)
 function picked(e: Event) {
@@ -71,6 +74,7 @@ function picked(e: Event) {
     <div class="tx">
       <span class="l" data-testid="cv-line">{{ line }}</span>
       <small v-if="more" :class="{ bad: job.step === 'failed' }" data-testid="cv-more">{{ more }}</small>
+      <small v-if="no" class="bad" role="alert" data-testid="cv-no">{{ no }}</small>
       <small v-if="job.wrong" class="bad" data-testid="cv-wrong">{{ t('vdo.wrong', { name: job.name }) }}</small>
     </div>
     <div class="acts">

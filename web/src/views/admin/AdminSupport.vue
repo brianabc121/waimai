@@ -178,8 +178,12 @@ async function mark(r: { party: string; unread: number; marked?: ReadMark }) {
   rowMenu.value = null
   let stay = () => {}
   try {
-    if (isUnread(r)) await adminSupportRead(r.party)
-    else {
+    if (isUnread(r)) {
+      const now = await adminSupportRead(r.party)
+      // the open conversation when its row is not on the list's page: the
+      // button went on saying 标为已读 (review d70f746 F06…F09b-18)
+      if (loaded.value?.party === r.party) { loaded.value.unread = now.unread; loaded.value.marked = undefined }
+    } else {
       // left, else reading it again takes the mark away; its page tells
       // nothing more until it closes
       if (party.value === r.party) stay = leaveUnread()

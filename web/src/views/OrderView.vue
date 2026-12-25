@@ -81,7 +81,8 @@ const { online } = useLive(() => `/customer/orders/${props.token}/events`, async
     if (e instanceof ApiError && e.status === 404) missing.value = true
     throw e
   }
-}, { quiet: true })
+// a booking's times and a group order's others change by the clock and with no hint for this order
+}, { quiet: true, told: () => order.value?.kind === 'goods' && !order.value.run })
 
 const status = computed(() => order.value?.display_status ?? '')
 // a service order has its own top (docs/ORDER_KIND_DESIGN.md §7.3)

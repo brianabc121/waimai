@@ -25,7 +25,7 @@ import {
   MUTE_ALL_STEPS, MUTE_STEPS, postPollResult, quoteLine, quoteOf, removeMember, resetBrandCode, resetGroupCode, setGroupReceipt, speakLine, unbanMember, updateGroup, whenShort,
   type GroupBan, type GroupDesk, type GroupDeskItem, type GroupLogLine, type GroupMember, type GroupMsg, type GroupSend, type PerkView, type Speak,
 } from '../../groups'
-import { offerLine, perkLine } from './perkWords'
+import { offerLine, perkClaims, perkLine, perkState } from './perkWords'
 import { drawPoster, type PosterSize } from './poster'
 import { couponTitle } from '../../coupons'
 import '../../officeStrings'
@@ -272,7 +272,8 @@ const videos = useChatVideos({
   base: () => cur.value && desk.value?.video ? `/merchant/branches/${bid}/groups/${cur.value.id}` : '',
   title: () => cur.value?.name ?? '',
   ping: () => undefined,
-  reply: () => { const q = answering.value; answering.value = null; return q ? String(q.seq) : '' },
+  reply: () => answering.value ? String(answering.value.seq) : '',
+  answered: seq => { if (String(answering.value?.seq) === seq) answering.value = null },
   blocked: () => !canWrite.value,
   say: s => { note.value = s },
   on: () => !!desk.value?.video,
@@ -352,6 +353,12 @@ async function loadPerks() {
   const g = cur.value
   if (!g || !manage.value) { perks.value = []; return }
   perks.value = (await deskPerks(bid, g.brand_id).catch(() => ({ perks: [] as PerkView[] }))).perks.filter(p => p.groups?.includes(g.id))
+}
+// what is pressed on a perk's card in the chat; a 商家拼单 opens its page (review d70f746 F10b-4)
+const runPage = (p: PerkView) => ({ path: '/merchant/group-runs', query: { id: String(p.run!.id) } })
+function bubblePerk(m: GroupMsg, what: string) {
+  if (!m.perk) return
+  if (what === 'run') { if (m.perk.run) void router.push(runPage(m.perk)) } else if (what === 'end' || what === 'result') perkAct(m.perk, what)
 }
 function perkAct(p: PerkView, what: string) {
   if (!manage.value) return
@@ -438,10 +445,11 @@ const sharing = ref(false), shareStart = ref(0)
 // read from the gift's settings, which only who manages the groups may
 // read (the card of someone who only chats had no gift on it) and which
 // say "on" also once the last one was given (review 21f1e0c F10b-10, F10b-17)
-const shareGift = computed(() => {
-  const o = cur.value ? desk.value?.join_gifts?.[String(cur.value.brand_id)] : undefined
+function giftOf(brand: number): string {
+  const o = desk.value?.join_gifts?.[String(brand)]
   return o ? couponTitle(o, o.currency) : ''
-})
+}
+const shareGift = computed(() => cur.value ? giftOf(cur.value.brand_id) : '')
 function openShare(brand = false) {
   const g = cur.value
   if (!g) return
@@ -482,8 +490,9 @@ async function poster(size: PosterSize, of = '') {
   try {
     const code = of || brandCode.value || g.code
     await freshGifts()
+    // the gift of this group's brand: another group may be open by now (review d70f746 F10b-11)
     const url = await drawPoster({ size, brand: brandById(g.brand_id)?.name ?? g.name, group: g.name, code, link: groupLink(code),
-      gift: shareGift.value })
+      gift: giftOf(g.brand_id) })
     const a = document.createElement('a')
     a.href = url; a.download = `group-${code}-${size}.png`; a.click()
   } catch (e) { note.value = groupError(e) } finally { posting.value = '' }
@@ -702,7 +711,7 @@ const editRefs = (k: 'notice_cards' | 'welcome_cards') => edit[k]
           <template v-for="(m, i) in msgs" :key="m.seq">
             <div v-if="stamp(i)" class="cp-day">{{ whenShort(m.sent_at) }}</div>
             <GroupBubble :m="m" viewer="store" :side="side" :brand="brandName" :logo="brandLogo" :on="picked === m.seq"
-              @pick="m.kind !== 'deleted' && pickMsg(m)" @who="e => cardOf(m.who.customer_id, m.who.name, e)" @sticker="v => (bigMsg = v)" @perk="w => m.perk && (w === 'end' || w === 'result') && perkAct(m.perk, w)" @post="openMoments()">
+              @pick="m.kind !== 'deleted' && pickMsg(m)" @who="e => cardOf(m.who.customer_id, m.who.name, e)" @sticker="v => (bigMsg = v)" @perk="w => bubblePerk(m, w)" @post="openMoments()">
               <div v-if="picked === m.seq && m.read_at" class="gd-readby" data-testid="gd-read-by">{{ seenOf(m) }}</div>
               <div v-if="picked === m.seq" class="gc-acts gd-msg-acts" data-testid="gd-acts">
                 <button v-if="canWrite" type="button" data-testid="gd-quote" @click="quote(m)">{{ t('grpd.quote') }}</button>
@@ -937,9 +946,10 @@ const editRefs = (k: 'notice_cards' | 'welcome_cards') => edit[k]
         <div v-if="!perks.length" class="small muted">{{ t('grpd.pk.none') }}</div>
         <div v-for="p in perks" :key="p.id" class="gd-perk" data-testid="gd-perk-row" :data-kind="p.kind" :data-state="p.state">
           <span class="grow"><b>{{ perkLine(p) }}</b>
-            <small class="muted">{{ t('grpd.pk.st.' + p.state) }} · {{ p.kind === 'poll' ? t('grp.pk.voters', { n: p.voters ?? 0 }) : t('grp.pk.how', { c: p.claims ?? 0, u: p.used ?? 0 }) }}
+            <small class="muted">{{ perkState(p) }} · {{ p.kind === 'poll' ? t('grp.pk.voters', { n: p.voters ?? 0 }) : p.kind === 'run' ? perkClaims(p) : t('grp.pk.how', { c: p.claims ?? 0, u: p.used ?? 0 }) }}
               <template v-if="p.gone_secs"> · {{ t('grpd.pk.gone_in', { s: p.gone_secs }) }}</template></small></span>
-          <button v-if="p.state !== 'ended'" type="button" class="btn link small" data-testid="gd-perk-end" @click="perkAct(p, 'end')">{{ t(p.kind === 'poll' ? 'grp.pk.end_poll' : 'grp.pk.end') }}</button>
+          <router-link v-if="p.kind === 'run' && p.run" class="btn link small" :to="runPage(p)" data-testid="gd-perk-run">{{ t('rn.banner_back') }}</router-link>
+          <button v-else-if="p.state !== 'ended'" type="button" class="btn link small" data-testid="gd-perk-end" @click="perkAct(p, 'end')">{{ t(p.kind === 'poll' ? 'grp.pk.end_poll' : 'grp.pk.end') }}</button>
           <button v-else-if="p.kind === 'poll' && !p.result_sent" type="button" class="btn link small" data-testid="gd-perk-result" @click="perkAct(p, 'result')">{{ t('grp.pk.post_result') }}</button>
         </div>
       </div>
@@ -975,7 +985,7 @@ const editRefs = (k: 'notice_cards' | 'welcome_cards') => edit[k]
   <StickerBig v-if="bigMsg" :view="bigMsg" :side="side" :send="canWrite" :send-label="t('stk.send_same')" @send="v => { bigMsg = null; sendStk(v) }" @locked="bigMsg = null; lockOpen = true" @close="bigMsg = null" />
   <StickerLock v-if="lockOpen" :bid="bid" :owner="owner" @close="lockOpen = false" />
   <input ref="videoIn" type="file" accept="video/*,.mov,.mkv,.m4v" hidden data-testid="gd-video-file" @change="videos.picked" />
-  <ChatVideoPick v-if="videos.looking.value" :it="videos.looking.value" @close="videos.looking.value = null" />
+  <ChatVideoPick v-if="videos.looking.value" :it="videos.looking.value" @sent="videos.sent" @close="videos.looking.value = null" />
   <GroupReport v-if="reporting" :title="t('grpd.report_title')" :video="reporting.kind === 'video'" :send="sendReport" @close="reporting = null" @done="reporting = null; note = t('grpd.reported')" />
   <GroupShare v-if="sharing && cur" :key="cur.id" :brand="brandName || cur.name" :logo="brandLogo" :group="cur.name" :line="shareLine" :gift="shareGift"
     :codes="shareCodes" :start="shareStart" @close="sharing = false" v-slot="{ code }">

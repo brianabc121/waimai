@@ -151,7 +151,7 @@ func (a *App) groupVideoConv(ctx context.Context, tx pgx.Tx, to ChatVideoTo, c *
 		if len(need) > 0 {
 			return errGate(need...)
 		}
-		c.Customer, c.Self, c.Key = to.By.ID, customerIM(to.By.ID), "g"+idStr(g.ID)+":c"+idStr(to.By.ID)
+		c.Customer, c.Self, c.Key = to.By.ID, customerIM(to.By.ID), groupVideoKey(to)
 	case "staff":
 		if g.own() || g.BranchID != to.By.Branch || to.User == nil || !to.User.MayUseBrand(g.BranchID, g.BrandID) {
 			return ErrNotFound
@@ -159,11 +159,18 @@ func (a *App) groupVideoConv(ctx context.Context, tx pgx.Tx, to ChatVideoTo, c *
 		if !g.active() {
 			return errGroupGone
 		}
-		c.User, c.Self, c.Key = to.User.ID, branchIM(g.BranchID), "g"+idStr(g.ID)+":s"+idStr(g.BranchID)
+		c.User, c.Self, c.Key = to.User.ID, branchIM(g.BranchID), groupVideoKey(to)
 	default:
 		return ErrNotFound
 	}
 	return nil
+}
+
+func groupVideoKey(to ChatVideoTo) string {
+	if to.By.Type == "customer" {
+		return "g" + idStr(to.Group) + ":c" + idStr(to.By.ID)
+	}
+	return "g" + idStr(to.Group) + ":s" + idStr(to.By.Branch)
 }
 
 // groupVideoSend is what the server says of a group's video as it sends it.

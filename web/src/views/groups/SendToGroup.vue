@@ -9,9 +9,10 @@ import '../../sendGroupStrings'
 import { onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import type { CardRef } from '../../cardRefs'
-import { clientId, myGroups, sendToGroup, type MyGroup } from '../../groups'
+import { myGroups, sendToGroup, type MyGroup } from '../../groups'
 import { t } from '../../i18n'
 import { ownError } from '../../ownGroups'
+import { stableKey } from '../../retry'
 import { signedIn } from '../feed/feed'
 import GroupAva from './GroupAva.vue'
 
@@ -27,17 +28,20 @@ onMounted(async () => {
   if (!(await signedIn(router))) { emit('close'); return }
   try { groups.value = (await myGroups()).groups.filter(g => g.kind === 'own' && g.status === 'active') } catch (e) { error.value = ownError(e); groups.value = [] }
 })
+// one id per group and what is sent: pressed again after an answer that was
+// lost, the group finds the first try and says the card once (review d70f746 F21-8)
+const cardId = stableKey(), lineId = stableKey()
 async function send() {
   const g = group.value
   if (!g || sending.value) return
   sending.value = true; error.value = ''
   try {
-    await sendToGroup(g.id, { kind: 'cards', cards: [props.card], client_id: clientId() })
+    await sendToGroup(g.id, { kind: 'cards', cards: [props.card], client_id: cardId.for([g.id, props.card]) })
     sent.value = g
     // their line is a message of its own after the card, as in the chat; a
     // group that refuses it (a slow one) has the card, and the sheet says so
     const line = words.value.trim()
-    if (line) await sendToGroup(g.id, { kind: 'text', body: line, client_id: clientId() })
+    if (line) await sendToGroup(g.id, { kind: 'text', body: line, client_id: lineId.for([g.id, line]) })
   } catch (e) { error.value = ownError(e) } finally { sending.value = false }
 }
 </script>

@@ -3,7 +3,7 @@
 // (docs/PLATFORM_FEE_DESIGN.md §4.8, §4.9): which one of them shows.
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { feeBarOf, hideKey } from '../src/feeBar.ts'
+import { bookShown, feeBarOf, hideKey } from '../src/feeBar.ts'
 
 const lock = { merchant_id: 7, currency: 'PHP', due: 6500, limit: 5000, why: 'limit', since: '2026-12-23T03:00:00Z' }
 const book = (o = {}) => ({ currency: 'PHP', due: 3900, limit: 5000, level: 0, locked: false, ...o })
@@ -75,4 +75,17 @@ test('a rate in basis points reads as a percentage', async () => {
   assert.equal(rateText(300), '3%')
   assert.equal(rateText(125), '1.25%')
   assert.equal(rateText(0), '0%')
+})
+
+test('the fee page opens at the book that stopped the merchant, and pays that one', () => {
+  const php = { currency: 'PHP', locked: false }, sgd = { currency: 'SGD', locked: false }
+  assert.equal(bookShown([php, sgd], 'PHP'), php)
+  assert.equal(bookShown([php, sgd], 'SGD'), sgd)
+  // the other country's is the one that stopped it (review d70f746 F18-7)
+  const stopped = { ...sgd, locked: true }
+  assert.equal(bookShown([php, stopped], 'PHP'), stopped)
+  // what the person picked wins; a currency with no book does not
+  assert.equal(bookShown([php, stopped], 'PHP', 'PHP'), php)
+  assert.equal(bookShown([php, stopped], 'PHP', 'THB'), stopped)
+  assert.equal(bookShown([], 'PHP'), null)
 })

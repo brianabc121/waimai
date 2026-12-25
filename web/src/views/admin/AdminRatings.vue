@@ -2,7 +2,7 @@
 // 商家评分 (docs/RATING_DESIGN.md): the platform's rules of a store's score
 // (the default score, the months whose reviews count, how many reviews a
 // store needs) and every store's score under them.
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { get, put } from '../../api'
 import { t } from '../../i18n'
 import { latest } from '../../retry'
@@ -44,11 +44,14 @@ watch(q, () => { clearTimeout(timer); timer = window.setTimeout(() => { page.val
 function pick(s: string) { show.value = s; page.value = 1; void loadList() }
 function go(p: number) { page.value = p; void loadList() }
 
+// "saved" is of the numbers saved, not of those typed since
+watch(() => [f.value?.default_score, f.value?.months, f.value?.min_reviews], () => { saved.value = false })
 async function save() {
   if (!f.value || saving.value) return
   saving.value = true; error.value = ''; saved.value = false
   try {
     f.value = await put<RatingRules>('/admin/rating-rules', { default_score: Number(f.value.default_score), months: f.value.months, min_reviews: f.value.min_reviews })
+    await nextTick() // the numbers as the server wrote them are not typed ones
     saved.value = true
     page.value = 1
     void loadList()

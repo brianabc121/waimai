@@ -1280,7 +1280,9 @@ func TestBalanceSampleInterStore(t *testing.T) {
 		Consent: "in_person", Amount: i64(8000)}, w.owner[w.ortigas])
 	noErr(t, err)
 	checked(t, "B-S44 80.00 kept as a balance at Ortigas", o.ID)
-	noErr(t, a.RevokeCreditRefund(ctx, rq.RefundID, uniq("rv"), w.owner[w.ortigas]))
+	tells(t, "B-S44 paid in cash instead", w.ortigas, []int64{o.ID}, func() {
+		noErr(t, a.RevokeCreditRefund(ctx, rq.RefundID, uniq("rv"), w.owner[w.ortigas]))
+	})
 	checked(t, "B-S44 Ortigas pays the 80.00 in cash instead", o.ID)
 	o = w.order(t, w.bgc, phoneB, true, "B-S44 B spends at BGC")
 	if o.CreditPaid != 15000 || o.StoredPrincipalPaid != 10000 || o.StoredBonusPaid != 0 {
@@ -2321,7 +2323,7 @@ func TestBalanceSampleMerchantBalance(t *testing.T) {
 		t.Fatalf("B-S82 the fees of the month: %+v", sts)
 	}
 	// the platform reads the balance beside what is owed, two numbers
-	board, err := a.AdminMerchantBalances(ctx, "", s.merchantID)
+	board, err := a.AdminMerchantBalances(ctx, "", s.merchantID, 0)
 	noErr(t, err)
 	if len(board.Balances) != 1 || board.Balances[0].Balance != 0 || board.Balances[0].CouponIn != 60000 ||
 		board.Balances[0].FeeDue == nil || *board.Balances[0].FeeDue != 28000 || len(board.Withdrawals) != 2 || board.Withdrawals[0].By == "" {
@@ -3172,7 +3174,7 @@ func TestBalanceSampleMerchantBalanceToTg(t *testing.T) {
 		t.Fatalf("B-S93 the 推广金's book:\n got %+v\nwant %+v", got, wantTg)
 	}
 	// the store's bill page and the platform's board say where it went
-	board, err := a.AdminMerchantBalances(ctx, "", s.merchantID)
+	board, err := a.AdminMerchantBalances(ctx, "", s.merchantID, 0)
 	noErr(t, err)
 	if len(board.Balances) != 1 || board.Balances[0].ToTg != 50000 || board.Balances[0].Balance != 74000 {
 		t.Fatalf("B-S93 the platform's board: %+v", board.Balances)

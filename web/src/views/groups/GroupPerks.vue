@@ -18,7 +18,7 @@ import BrandSeg from '../brands/BrandSeg.vue'
 import PerkCard from './PerkCard.vue'
 import PerkForm from './PerkForm.vue'
 import { newDraft, perkIn, preview } from './perkDraft'
-import { checkLine, offerLine, perkLine, whyNot } from './perkWords'
+import { checkLine, offerLine, perkClaims, perkLine, perkState, whyNot } from './perkWords'
 import './deskStrings'
 
 const route = useRoute(), router = useRouter()
@@ -60,10 +60,15 @@ async function load() {
 // take another perk today too (review 5b80f72 F10b-2).
 function toStart(): number[] {
   const from = groups.value.find(x => x.id === (Number(route.query.g) || 0))
-  return from ? [from.id] : groups.value.filter(x => !x.offers?.why).map(x => x.id)
+  return (from ? [from] : groups.value.filter(x => !x.offers?.why)).filter(x => !noOffer(x)).map(x => x.id)
 }
+// A meetup's group takes no coupon (MEETUP_GROUP_DESIGN HZ89), and one group
+// that takes none stops the whole send: it is not ticked and cannot be
+// (review d70f746 F10b-3).
+function noOffer(g: { meetup?: unknown }) { return !!g.meetup && (tab.value === 'coupon' || tab.value === 'rush') }
 onMounted(load)
 watch(brand, () => { chosen.value = toStart(); void loadGift(); void loadPerks() })
+watch(tab, () => { chosen.value = chosen.value.filter(id => { const g = groups.value.find(x => x.id === id); return !!g && !noOffer(g) }) })
 
 // ---- the joining gift (§10.1) ----
 const gf = reactive({ on: false, kind: 'store_free' as GroupGift['kind'], value: 20, threshold: 0, days: 7, total: '' as number | '' })
@@ -146,12 +151,6 @@ async function perkAct(p: PerkView, what: 'end' | 'result') {
   } catch (e) { error.value = groupError(e) }
 }
 const statePill: Record<string, string> = { ok: 'ok', early: 'info', gone: 'warn', ended: 'plain' }
-// a group order: how it ended, in the words of its own page
-const stateWord = (p: PerkView) => p.kind === 'run' && p.run && p.state === 'ended' ? t('grpd.run.st.' + (p.run.status === 'open' ? 'closed' : p.run.status))
-  : t(p.kind === 'run' && p.state === 'gone' ? 'rn.full' : 'grpd.pk.st.' + p.state)
-const claimsCell = (p: PerkView) => p.kind === 'poll' ? t('grp.pk.voters', { n: p.voters ?? 0 })
-  : p.kind === 'run' ? t('grpd.run.orders', { n: p.run?.orders ?? 0 }) + (p.run?.max_orders ? ' / ' + p.run.max_orders : '')
-  : (p.claims ?? 0) + (p.total ? ' / ' + p.total : '')
 </script>
 
 <template>
@@ -195,8 +194,9 @@ const claimsCell = (p: PerkView) => p.kind === 'poll' ? t('grp.pk.voters', { n: 
           <div class="gpk-groups">
             <span v-if="!groups.length" class="small muted">{{ t('grpd.pk.no_groups') }}</span>
             <label v-for="g in groups" :key="g.id" class="chk" data-testid="gpk-group" :data-id="g.id">
-              <input v-model="chosen" type="checkbox" :value="g.id" /> {{ g.meetup ? t('grpd.mt.name', { title: g.name }) : g.name }}
-              <small v-if="kind !== 'poll' && g.offers" class="gpk-room" :class="{ bad: !!g.offers.why }">{{ g.offers.why ? whyNot(g.offers.why, g.offers.until, g.offers.day) : t('grpd.pk.offer_room', { n: g.offers.left }) }}</small>
+              <input v-model="chosen" type="checkbox" :value="g.id" :disabled="noOffer(g)" /> {{ g.meetup ? t('grpd.mt.name', { title: g.name }) : g.name }}
+              <small v-if="noOffer(g)" class="gpk-room bad" data-testid="gpk-no-offer">{{ whyNot('meetup') }}</small>
+              <small v-else-if="kind !== 'poll' && g.offers" class="gpk-room" :class="{ bad: !!g.offers.why }">{{ g.offers.why ? whyNot(g.offers.why, g.offers.until, g.offers.day) : t('grpd.pk.offer_room', { n: g.offers.left }) }}</small>
             </label>
           </div>
         </div>
@@ -235,9 +235,9 @@ const claimsCell = (p: PerkView) => p.kind === 'poll' ? t('grp.pk.voters', { n: 
             <tr data-testid="gpk-row" :data-kind="p.kind" :data-state="p.state">
               <td>{{ perkLine(p) }}<small v-if="p.gone_secs" class="muted"> · {{ t('grpd.pk.gone_in', { s: p.gone_secs }) }}</small></td>
               <td>{{ groupNames(p.groups) }}</td>
-              <td class="num">{{ claimsCell(p) }}</td>
+              <td class="num">{{ perkClaims(p) }}</td>
               <td class="num">{{ p.kind === 'poll' || p.kind === 'run' ? '—' : (p.used ?? 0) }}<small v-if="p.spent" class="muted"> · {{ money(p.spent, p.currency ?? cur) }}</small></td>
-              <td><span class="ox-pill" :class="statePill[p.state]">{{ stateWord(p) }}</span></td>
+              <td><span class="ox-pill" :class="statePill[p.state]">{{ perkState(p) }}</span></td>
               <td class="gpk-acts">
                 <router-link v-if="p.kind === 'run' && p.run" class="btn small" :to="{ path: '/merchant/group-runs', query: { id: String(p.run.id) } }" data-testid="gpk-run-page">{{ t('rn.banner_back') }}</router-link>
                 <button v-else-if="p.state !== 'ended'" type="button" class="btn small" data-testid="gpk-end" @click="perkAct(p, 'end')">{{ t(p.kind === 'poll' ? 'grp.pk.end_poll' : 'grp.pk.end') }}</button>
