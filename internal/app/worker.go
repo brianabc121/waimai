@@ -53,6 +53,9 @@ var workerTasks = []struct {
 	// rate that goes up told before it starts (docs/PLATFORM_FEE_DESIGN.md §4.5, §4.1)
 	{"fee_notes", cleanupInterval},
 	{"fee_watch", cleanupInterval},
+	// the paid clicks on ads of each hour that ended, one journal a merchant
+	// (docs/MALL_ADS_DESIGN.md §9.4)
+	{"tg_charge", cleanupInterval},
 	{"wallet_check", walletCheckInterval},
 	// what is worked out once and kept: the members something changed for,
 	// the months of the fee books that are over, and each night's comparison
@@ -372,6 +375,8 @@ func (w *Worker) tickBooks(ctx context.Context) {
 	// who is stopped for what it owes, as far as time decides it: a pass
 	// that ended, an oldest fee standing too long (FW12)
 	w.runTask(ctx, "fee_watch", a.FeeWatch)
+	// the clicks on ads of the hours that ended (W74)
+	w.runTask(ctx, "tg_charge", a.TgCharge)
 	w.runTask(ctx, "wallet_check", a.WalletCheckDue)
 	w.lastBooks = time.Now()
 }

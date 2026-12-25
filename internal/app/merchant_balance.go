@@ -653,7 +653,11 @@ func (a *App) RevokeMerchantWithdrawal(ctx context.Context, actor AdminActor, id
 			if err != nil {
 				return err
 			}
-			if avail := tgAvailable(tg); avail < x {
+			avail, err := tgAvailable(ctx, tx, tg, merchantID, currency)
+			if err != nil {
+				return err
+			}
+			if avail < x {
 				return errTgShort("TG_REVOKE_SHORT", "the 推广金 does not hold this much any more (what was spent cannot come back): correct it another way",
 					avail, currency)
 			}
