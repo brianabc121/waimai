@@ -15,6 +15,7 @@ import './levels/levels'
 import './community/groupsAdmin'
 import './community/ownGroupsAdmin'
 import './community/meetupsAdmin'
+import './community/ypAdmin'
 import './openAdminStrings'
 import './themeAdminStrings'
 import './channels/channels'
@@ -119,6 +120,7 @@ async function out() { if (!(await logout())) return; session.loaded = true; rou
       <router-link to="/admin/community/groups" data-testid="nav-community-groups">{{ t('ad.grp.nav') }}</router-link>
       <router-link to="/admin/community/own-groups" data-testid="nav-community-own-groups">{{ t('ad.ug.nav') }}</router-link>
       <router-link to="/admin/community/meetups" data-testid="nav-community-meetups">{{ t('ad.hz.nav') }}</router-link>
+      <router-link to="/admin/community/yp" data-testid="nav-community-yp">{{ t('ad.yp.nav') }}</router-link>
       <router-link to="/admin/community/appeals" data-testid="nav-community-appeals">{{ t('cy.appeals') }}<span v-if="monitor.appeals" class="badge">{{ monitor.appeals }}</span></router-link>
       <router-link to="/admin/community/words" data-testid="nav-community-words">{{ t('cy.words') }}</router-link>
       <router-link to="/admin/community/plazas" data-testid="nav-community-plazas">{{ t('cy.plazas') }}<span v-if="monitor.communityPaused" class="badge" data-testid="community-paused-badge">!</span></router-link>
