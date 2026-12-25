@@ -1,5 +1,5 @@
 <!doctype html><html lang="zh"><head><meta charset="utf-8"><title>功能助手 · 效果图</title>
-<!-- 功能助手（docs/HELPER_DESIGN.md）· 效果图原型。index.html?s=1..10 每一张图，node render.cjs 导出。
+<!-- 功能助手（docs/HELPER_DESIGN.md）· 效果图原型。index.html?s=1..14 每一张图，node render.cjs 导出。
      示意：马尼拉，现在是 12 月 25 日（周五）中午 12:10。店名、人名、数字都是示意。 -->
 <style>
 :root{--brand:#a02c20;--ink:#3b1f14;--muted:#7b6657;--line:#e6d8c4;--card:#fffdf9;--bg:#f7f1e7;--ok:#166345;--okbg:#e5f4e9;--warn:#754811;--warnbg:#f7e6c5;--bad:#a62721;--badbg:#fbe1dc;--blue:#285b82;--bluebg:#dcecfb;--gold:#c99a2e;--goldbg:#fbeec8;--hl:#f2b632}
@@ -233,6 +233,40 @@ td{padding:9px 10px;border-bottom:1px solid #f1e8da;font-size:13px;vertical-alig
 .asw{display:inline-block;width:34px;height:20px;border-radius:11px;background:#1f7a4d;position:relative;vertical-align:-5px}
 .asw::after{content:'';position:absolute;right:3px;top:3px;width:14px;height:14px;border-radius:50%;background:#fff}
 .asw.off{background:#c8ccd1}.asw.off::after{left:3px;right:auto}
+/* ---------- v0.2 小河马 ---------- */
+.fab.pet{overflow:visible}.fab.pet svg{width:50px;height:50px}
+.fab.pet.pc svg{width:46px;height:46px}
+.fab.pet.dim{opacity:.62}
+.mini .fab.pet svg{width:38px;height:38px}
+.pb{position:absolute;z-index:11;background:#fff;border:1.5px solid #f0c25e;border-radius:14px;padding:8px 26px 9px 11px;width:226px;font-size:13px;line-height:1.55;box-shadow:0 8px 22px #3b1f1426}
+.pb::after{content:'';position:absolute;right:16px;bottom:-7px;width:12px;height:12px;background:#fff;border-right:1.5px solid #f0c25e;border-bottom:1.5px solid #f0c25e;transform:rotate(45deg)}
+.pb.pcb{width:270px}.pb.pcb::after{right:-7px;bottom:16px;border-right:1.5px solid #f0c25e;border-bottom:0;border-top:1.5px solid #f0c25e;transform:rotate(45deg)}
+.pb.ghost{border-style:dashed;opacity:.92}
+.pb .k2,.pbx .k2{font-size:11px;color:#9a7a3c;margin-bottom:2px;-webkit-text-stroke:.2px currentColor}
+.pb .px{position:absolute;right:9px;top:5px;color:#b9a58e;font-size:14px}
+.pb .pa,.pbx .pa{display:flex;gap:7px;margin-top:7px}
+.pbx{background:#fff;border:1.5px solid #f0c25e;border-radius:14px 14px 4px 14px;padding:8px 11px;font-size:12.5px;line-height:1.55;flex:1;box-shadow:0 4px 12px #3b1f1414}
+.itag{position:absolute;z-index:6;background:#3b1f14cc;color:#fff;border-radius:12px;padding:2px 9px;font-size:11.5px}
+.quiet{position:absolute;z-index:11;background:#fff;border:1px dashed #b9a58e;color:#6d5a4a;border-radius:12px;padding:4px 10px;font-size:12px;white-space:nowrap}
+.pgrid{display:grid;grid-template-columns:repeat(6,232px);gap:14px}
+.pcard{background:#fff;border:1px solid #eadfce;border-radius:14px;padding:14px 12px 12px;display:flex;flex-direction:column;gap:6px;align-items:center;text-align:center}
+.pcard b{font-size:14.5px}.pcard span{font-size:12px;color:#6d5a4a;line-height:1.55}
+.bigc{width:104px;height:104px;border-radius:50%;background:var(--brand);border:4px solid #f0c25e;display:grid;place-items:center;box-shadow:0 8px 20px #5a1d1040;position:relative;margin:4px 0 6px}
+.bigc svg.hippo{width:96px;height:96px}
+.bigc.dim{opacity:.62}
+.bigc.edge{overflow:hidden;background:transparent;border:0;box-shadow:none;border-radius:0;width:104px}
+.bigc.edge .half{position:absolute;left:52px;top:0;width:104px;height:104px;border-radius:50%;background:var(--brand);border:4px solid #f0c25e;display:grid;place-items:center;opacity:.7}
+.bigc.edge .eline{position:absolute;right:0;top:-6px;bottom:-6px;border-right:2px dashed #b9a58e}
+.real{background:#fff;border:1px solid #eadfce;border-radius:12px;padding:10px 12px}
+.realbg{display:flex;gap:14px;align-items:center;background:#f6efe2;border-radius:10px;padding:12px 16px;margin-top:6px}
+.ex{background:#fff;border:1px solid #eadfce;border-radius:14px;padding:10px 12px;width:278px;display:flex;flex-direction:column;gap:8px}
+.exl{font-size:12px;color:var(--muted)}
+.ex .fab.pet{width:44px;height:44px}.ex .fab.pet svg{width:42px;height:42px}
+.menu{border:1px solid #e0cdb1;border-radius:12px;overflow:hidden;font-size:12.5px}
+.menu .mg{background:#fffaf2;color:var(--muted);font-size:11px;padding:4px 10px}
+.menu .mi{padding:5px 12px;border-top:1px solid #f5eee3}.menu .mi.on{color:var(--brand);-webkit-text-stroke:.3px currentColor}
+.menu .mline{border-top:1px solid #e0cdb1}
+.mt{width:100%;font-size:12.5px}.mt th,.mt td{padding:4px 6px;background:transparent;border-bottom:1px solid #f0dfb8;white-space:nowrap}
 </style></head><body>
 <div id="root"></div>
 <script>
@@ -264,7 +298,7 @@ const F = {}
 F[1] = () => `<h1 class="ttl">图 01 · 顾客手机：悬浮按钮、打开面板、打字就出结果</h1>
 <p class="sub">左：商城首页，右下角在底部导航上面是功能助手按钮，第一次出现带一句“有不懂的问我”。中：点开从底下拉上来，先看到“本页常被问”和“最近问过”。右：打“改地址”，每打一个字就在手机里搜功能目录，不等模型、不花钱；分“按钮和做法”“页面”“问答”三组。</p>
 <div class="pair">
- <div class="col"><div class="phone">${st()}${mall()}${fab({ label: '有不懂的问我' })}${tabbar('首页')}</div>${cap('按钮 52 像素，深红底金边，放在底部导航上面 12 像素；不写字、不做卡通形象。点过一次或 3 天后不再带那句话。')}</div>
+ <div class="col"><div class="phone">${st()}${mall()}${fab({ label: '有不懂的问我' })}${tabbar('首页')}</div>${cap('按钮 52 像素，深红底金边，放在底部导航上面 12 像素，不写字。点过一次或 3 天后不再带那句话。（v0.2 起默认是小河马，见图 11；这里画的是“简洁按钮”。）')}</div>
  <div class="col"><div class="phone">${st()}${mall()}${tabbar('首页')}<div class="mask"></div>
   <div class="hp" style="height:80%">${hph()}<div class="hpb">
    <div class="hsearch">🔍 想做什么？比如：改收货地址<span class="ask">问</span></div>
@@ -561,6 +595,155 @@ F[10] = () => `<h1 class="ttl">图 10 · 功能目录（给开发看）：一条
 <span class="r">✗</span> 目录 m.order.print 的锚点 "ord-print"
   在页面上找不到（按钮改名或挪了？）</div>
   <div class="note warn" style="font-size:12.5px">规矩写进 AGENTS.md：新页面、新菜单项、按钮改名挪位置，同一个 PR 改功能目录，make help-check 全过。和开店引导那条合成一条。</div>
+ </div>
+</div>`
+
+
+// ===================== v0.2：小河马和发呆提示 =====================
+// 小河马：一个 SVG，表情用参数切换（真代码里用 class 切换）
+const HIPPO = (o = {}) => {
+  const e = o.eyes || 'open', m = o.mouth || 'smile', x = o.x || []
+  const C = '#b9add0', D = '#d9cfe6', P = '#ef9fb0', K = '#2e2236', N = '#6e5a86'
+  const eyes = {
+    open: `<circle cx="24.5" cy="18.8" r="2.7" fill="${K}"/><circle cx="39.5" cy="18.8" r="2.7" fill="${K}"/><circle cx="25.5" cy="17.8" r="1" fill="#fff"/><circle cx="40.5" cy="17.8" r="1" fill="#fff"/>`,
+    blink: `<path d="M21.6 19.2h5.8M36.6 19.2h5.8" stroke="${K}" stroke-width="2.1" stroke-linecap="round"/>`,
+    happy: `<path d="M21.4 20.4q3.1-4.2 6.2 0M36.4 20.4q3.1-4.2 6.2 0" stroke="${K}" stroke-width="2.3" fill="none" stroke-linecap="round"/>`,
+    sleep: `<path d="M21.4 18.2q3.1 3.4 6.2 0M36.4 18.2q3.1 3.4 6.2 0" stroke="${K}" stroke-width="2.1" fill="none" stroke-linecap="round"/>`,
+  }[e]
+  const mouth = {
+    smile: `<path d="M25.5 43.5q6.5 4.2 13 0" stroke="${N}" stroke-width="1.9" fill="none" stroke-linecap="round"/><rect x="28.2" y="44.6" width="2.6" height="2.4" rx=".6" fill="#fff"/><rect x="33.2" y="44.6" width="2.6" height="2.4" rx=".6" fill="#fff"/>`,
+    talk: `<ellipse cx="32" cy="45" rx="6" ry="3.6" fill="#5b2a3a"/><ellipse cx="32" cy="46.8" rx="3.6" ry="1.5" fill="#ef8f9e"/><rect x="28" y="41.6" width="2.6" height="2.2" rx=".6" fill="#fff"/><rect x="33.4" y="41.6" width="2.6" height="2.2" rx=".6" fill="#fff"/>`,
+    flat: `<path d="M26.5 44.8q2.75-2 5.5 0t5.5 0" stroke="${N}" stroke-width="1.9" fill="none" stroke-linecap="round"/>`,
+    o: `<ellipse cx="32" cy="44.8" rx="2.2" ry="1.8" fill="#5b2a3a"/>`,
+  }[m]
+  const brow = x.includes('q') ? `<path d="M36.4 12.6q3.2-2.4 6.4-.3" stroke="${K}" stroke-width="1.8" fill="none" stroke-linecap="round"/>` : ''
+  const hat = x.includes('hat') ? `<path d="M16 15Q25 -3 42 3Q51 6 57 10L49 16Z" fill="#d6372b"/><circle cx="57.5" cy="10" r="3.8" fill="#fff"/><rect x="14" y="11.5" width="36" height="6.4" rx="3.2" fill="#fff"/>` : ''
+  const flag = x.includes('flag') ? `<path d="M56 50V15" stroke="#6b3a1e" stroke-width="2.2" stroke-linecap="round"/><path d="M56 15l12 4.6L56 24.6Z" fill="#f2b632"/>` : ''
+  const sign = x.includes('sign') ? `<path d="M55 58V47" stroke="#6b3a1e" stroke-width="2"/><rect x="45.5" y="36" width="19" height="13" rx="2.5" fill="#fff" stroke="#f2b632" stroke-width="1.6"/><text x="55" y="46" text-anchor="middle" font-size="9.5" font-weight="700" fill="#c0392b" font-family="WenQuanYi Zen Hei">新</text>` : ''
+  const zz = x.includes('zz') ? `<text x="48" y="15" font-size="9" font-weight="700" fill="#fff3d6" font-family="sans-serif">z</text><text x="53" y="8" font-size="12.5" font-weight="700" fill="#fff3d6" font-family="sans-serif">Z</text>` : ''
+  const q = x.includes('q') ? `<text x="49" y="13" font-size="14" font-weight="700" fill="#fff3d6" font-family="sans-serif">?</text>` : ''
+  const spark = x.includes('spark') ? ['8,14,4', '55,8,3.4', '58,31,2.8', '6,36,2.6'].map(t => { const [a, b, r] = t.split(',').map(Number); return `<path d="M${a} ${b - r}Q${a} ${b} ${a + r} ${b}Q${a} ${b} ${a} ${b + r}Q${a} ${b} ${a - r} ${b}Q${a} ${b} ${a} ${b - r}Z" fill="#ffe08a"/>` }).join('') : ''
+  return `<svg viewBox="0 0 64 64" class="hippo" style="overflow:visible"><g transform="translate(0 3)">
+   <circle cx="19.5" cy="12.5" r="3.9" fill="${C}"/><circle cx="19.5" cy="12.5" r="1.8" fill="${P}"/><circle cx="44.5" cy="12.5" r="3.9" fill="${C}"/><circle cx="44.5" cy="12.5" r="1.8" fill="${P}"/>
+   <ellipse cx="32" cy="27" rx="16.5" ry="14.5" fill="${C}"/>
+   <circle cx="24.5" cy="18.5" r="5.2" fill="${C}"/><circle cx="39.5" cy="18.5" r="5.2" fill="${C}"/>
+   <ellipse cx="32" cy="39.5" rx="20" ry="12" fill="${D}"/>
+   <ellipse cx="15.5" cy="31" rx="2.8" ry="1.8" fill="${P}" opacity=".7"/><ellipse cx="48.5" cy="31" rx="2.8" ry="1.8" fill="${P}" opacity=".7"/>
+   <ellipse cx="24.5" cy="36" rx="2.6" ry="1.9" fill="${N}"/><ellipse cx="39.5" cy="36" rx="2.6" ry="1.9" fill="${N}"/>
+   ${eyes}${brow}${mouth}${hat}</g>${flag}${sign}${zz}${q}${spark}</svg>`
+}
+const pet = (o = {}) => `<div class="fab pet ${o.cls || ''}" style="${o.style || 'right:14px;bottom:72px'}">${HIPPO(o)}${o.badge ? `<span class="badge">${o.badge}</span>` : ''}</div>`
+const pb = (o) => `<div class="pb ${o.cls || ''}" style="${o.style}">${o.k ? `<div class="k2">${o.k}</div>` : ''}<span class="px">×</span><div class="pt">${o.t}</div>${o.acts ? `<div class="pa">${o.acts}</div>` : ''}</div>`
+const idleTag = (t, style) => `<div class="itag" style="${style}">⏱ ${t}</div>`
+const big = (o) => `<div class="bigc ${o.cls || ''}">${o.inner || HIPPO(o)}</div>`
+
+// ===================== 11 hippo =====================
+F[11] = () => `<h1 class="ttl">图 11 · 小河马：功能助手默认的样子和几种表情</h1>
+<p class="sub">还是 52 像素的深红圆底金边，大小、位置、让路规则都不变，里面换成奶油色的小河马头。一个 SVG 换眼睛、嘴和小道具就是不同表情，不加载动画库；每个动作 2 秒内做完停住，不满屏走、不变大、不出声。菜单里能换回简洁按钮。</p>
+<div class="pgrid">
+ ${[
+  [big({}), '平时', '睁着眼。每隔 10 秒左右眨一次眼（下一张）。'],
+  [big({ eyes: 'blink' }), '眨眼', '0.2 秒闭一下，提醒“我在这儿”，不打扰。'],
+  [big({ mouth: 'talk' }), '说话', '发呆时说一句：张嘴，旁边冒气泡（图 12、13）。'],
+  [big({ x: ['flag'] }), '带路', '“带我去”时举一面小黄旗，按钮上照旧显示“2/3”。'],
+  [big({ eyes: 'happy', mouth: 'talk', x: ['spark'] }), '找到了', '点到最后一步：眯眼笑，冒几颗星星 1 秒。'],
+  [big({ mouth: 'flat', x: ['q'] }), '没找到', '挠头、一个问号，接着给“问人工客服”。'],
+  [big({ eyes: 'sleep', mouth: 'o', x: ['zz'], cls: 'dim' }), '打瞌睡', '很久没动（顾客 2 分钟、后台 5 分钟）：闭眼、变淡，不说话。一动就醒。'],
+  [big({ mouth: 'talk', x: ['sign'] }), '新功能', '举一块小牌子说一句，每周最多一次（代替红点）。'],
+  [big({ x: ['hat'] }), '节日', '平台按国家配节日日历：今天戴圣诞帽，春节换小红帽。'],
+  [`<div class="bigc edge"><div class="half">${HIPPO({})}</div><i class="eline"></i></div>`, '贴边半隐', '手机上 4 秒没碰它就贴边，只探出半个头（ZS6）。'],
+  [`<div class="bigc">${ICON.replace('<svg ', '<svg style="width:48px;height:48px" ')}</div>`, '简洁按钮', '不喜欢卡通的，在“⋯”里换回 v0.1 的问号按钮，提示照样能开能关。'],
+  [big({ cls: 'still' }), '减少动态效果', '系统开了“减少动态效果”：只换表情，不眨眼、不晃、不冒星星。'],
+ ].map(([v, t, d]) => `<div class="pcard">${v}<b>${t}</b><span>${d}</span></div>`).join('')}
+</div>
+<div class="pair" style="margin-top:16px;align-items:stretch">
+ <div class="real"><div class="lab">实际大小（52 像素，手机上）</div><div class="realbg">${['', 'blink', '', ''].map((e, i) => `<div class="fab pet" style="position:relative;right:auto;bottom:auto">${HIPPO([{}, { eyes: 'blink' }, { mouth: 'talk' }, { x: ['flag'] }][i])}</div>`).join('')}<div class="fab" style="position:relative">${ICON}</div></div></div>
+ <div class="note warn" style="width:330px">不做的：<b>不会饿、不会脏、不会生病、不要喂、不收金币</b>；不说“好久不见，我好想你”；不满屏走、不突然变大、不出声、不震动（ZS37、ZS38）。</div>
+ <div class="note blue" style="width:330px">读屏照旧读“功能助手”；说话时自称“小河马”。动作都在 2 秒内停住（WCAG 2.2.2），“减少动态效果”时不动。</div>
+ <div class="note ok" style="width:300px">一个 SVG 文件，表情用 class 切换、CSS 动画；和按钮一起异步加载，不拖慢首屏。</div>
+</div>`
+
+// ===================== 12 customer idle =====================
+const checkout = () => `<div class="ohead"><span>‹</span><b>确认订单</b><span class="sp"></span><span class="small">茶屿奶茶</span></div>
+ <div class="c-b" style="gap:10px">
+  <div class="ocard"><b>送到</b><div class="addr">Unit 2508, The Residences, 6750 Ayala Ave, Makati<br><span class="muted">陈小姐 · +63 917 *** 2048</span></div><div class="row small"><span class="tag gold">立即送出</span><span class="muted">预计 12:45</span></div></div>
+  <div class="ocard"><b>商品</b><div class="row small"><span>珍珠奶茶 · 大杯 · 少糖</span><span class="sp"></span><span>×2</span></div><div class="row small"><span>柠檬绿茶 · 去冰</span><span class="sp"></span><span>×1</span></div></div>
+  <div class="ocard"><b>付款方式</b><div class="row small"><span>店铺余额</span><span class="sp"></span><span class="muted">›</span></div></div>
+ </div>
+ <div style="height:62px;background:#fff;border-top:1px solid #eadfce;display:flex;align-items:center;padding:0 14px;gap:8px;flex:none"><b style="font-size:16px">合计 ₱385</b><span class="sp"></span><span class="btn p">去付款</span></div>`
+F[12] = () => `<h1 class="ttl">图 12 · 顾客手机：停下来时小河马说一句</h1>
+<p class="sub">顾客在页面上 20 秒没碰屏幕才算发呆。①第一次开口先自我介绍，可以直接选“安静点”。②之后每次只说一句和这一页有关的小技巧，带“看看在哪”，8 秒自己收起。③很久没动就打瞌睡，不说话。④付款、结算、填地址、打字、通话时一句都不说。</p>
+<div class="pair">
+ <div class="col"><div class="phone">${st()}${mall()}${idleTag('20 秒没动', 'right:14px;top:206px')}${pet({ mouth: 'talk' })}${pb({ style: 'right:20px;bottom:132px', k: '第一次见面', t: '我是小河马。你停下来的时候，我偶尔提醒一句有用的。', acts: '<span class="btn p sm">好的</span><span class="btn o sm">安静点</span>' })}${tabbar('首页')}</div>
+  ${cap('<b>① 第一次开口</b>：先说自己是谁、会做什么。选“安静点”就只在你问它时说话；以后在“⋯”或“我的 → 帮助”改。')}</div>
+ <div class="col"><div class="phone">${st()}${orderPage(false)}${idleTag('20 秒没动', 'right:20px;bottom:200px')}${pet({ mouth: 'talk', style: 'right:14px;bottom:18px' })}${pb({ style: 'right:20px;bottom:78px', k: '这一页的小技巧', t: '送到之前，地址或电话写错了可以自己改。', acts: '<span class="btn o sm">看看在哪</span><span class="btn sm">知道了</span>' })}</div>
+  ${cap('<b>② 说一句小技巧</b>：只挑这一页、这个人还没用过的。点“看看在哪”亮出「改地址或电话」；点“知道了”这条不再说；×＝这条别再说；没理 7 天后最多再说一次。')}</div>
+ <div class="col"><div class="phone">${st()}${mall()}${pet({ eyes: 'sleep', mouth: 'o', x: ['zz'], cls: 'dim' })}${pb({ cls: 'ghost', style: 'right:20px;bottom:132px', k: '点一下它', t: '我在呢，有不懂的问我。' })}${tabbar('首页')}</div>
+  ${cap('<b>③ 打瞌睡</b>：没有要说的、又 2 分钟没动，就闭眼变淡，不说话、不算一句。一碰屏幕就醒；点它说“我在呢”，再点打开面板。')}</div>
+ <div class="col"><div class="phone">${st()}${checkout()}${pet({ style: 'right:14px;bottom:76px' })}<div class="quiet" style="right:72px;bottom:86px">🔇 正在付款，不说话</div></div>
+  ${cap('<b>④ 不说</b>：结算、付款、填地址、登录注册、看视频、通话、上传、打字时，按钮照旧在（躲开“去付款”栏），但一句都不说。夜里 22:00–08:00 也不说。')}</div>
+</div>`
+
+// ===================== 13 merchant idle =====================
+const ex = (lab, inner) => `<div class="ex"><div class="exl">${lab}</div><div class="exb">${inner}</div></div>`
+const mini2 = (h, b) => `<div class="row" style="align-items:flex-end;gap:8px"><div class="pbx">${b}</div><div class="fab pet" style="position:relative;right:auto;bottom:auto;flex:none">${HIPPO(h)}</div></div>`
+const pbi = (k, t, acts) => `${k ? `<div class="k2">${k}</div>` : ''}<div class="pt">${t}</div>${acts ? `<div class="pa">${acts}</div>` : ''}`
+F[13] = () => `<h1 class="ttl">图 13 · 商家后台电脑：停下来 30 秒，小河马说一句这一页的小技巧</h1>
+<p class="sub">店主陈明在“商品管理”停了 30 秒。小河马挑了一条“这一页你还没用过”的提示：批量导入（他一件一件建了 24 件商品，从没用过导入）。点“带我去”就切到「批量导入」标签并亮出“拍价目表”。下面是别的几种时候说的话，和“⋯”里自己调。</p>
+<div class="bo office" style="height:820px">${sideNav({ open: '商品', onKid: '商品管理' })}<div class="main">${menuMain(false)}${idleTag('30 秒没动', 'right:24px;top:62px')}</div>
+ ${pet({ cls: 'pc', mouth: 'talk', style: 'right:24px;bottom:24px' })}
+ ${pb({ cls: 'pcb', style: 'right:84px;bottom:58px', k: '这一页你还没用过', t: '拍一张价目表，就能一次建好全部商品。试试「批量导入」？', acts: '<span class="btn p sm">带我去</span><span class="btn sm">知道了</span>' })}
+</div>
+<div class="pair" style="margin-top:16px;gap:14px;align-items:flex-start">
+ ${ex('新店期的店主（没办完的事）', mini2({ mouth: 'talk' }, pbi('开店还差 2 步', '下一步：「营业时间」，设好顾客才知道你几点开门。', '<span class="btn p sm">带我去</span>')))}
+ ${ex('有新功能（举牌子，每周最多一次）', mini2({ mouth: 'talk', x: ['sign'] }, pbi('新功能', '「上下架记录」：谁在什么时候下架了什么，都能查，还能一键上架回来。', '<span class="btn o sm">看看在哪</span>')))}
+ ${ex('节日（当天第一次发呆）', mini2({ x: ['hat'], mouth: 'talk' }, pbi('', '圣诞快乐！今天单多，有不懂的随时问我。')))}
+ ${ex('带我去点到最后一步', mini2({ eyes: 'happy', mouth: 'talk', x: ['spark'] }, pbi('', '找到了！下次从 <b>商品 › 商品管理</b> 进。')))}
+ ${ex('“⋯”里自己调', `<div class="menu"><div class="mg">样子</div><div class="mi on">● 小河马</div><div class="mi">○ 简洁按钮</div><div class="mg">提示</div><div class="mi">○ 多一点（新手）</div><div class="mi on">● 偶尔</div><div class="mi">○ 安静（只在我问时说）</div><div class="mline"></div><div class="mi">今天先藏起来</div><div class="mi" style="color:var(--bad)">关闭功能助手</div></div>`)}
+</div>
+<div class="cap" style="width:1440px">后台一天最多说 5 句，两句至少隔 5 分钟；<b>有新订单在响铃、有待接单的单时不说</b>，不和订单提醒抢。堂食下单、外卖下单、平台下单、排队叫号台、配送调度这五个工作台、后厨大屏一句都不说。员工工作台 45 秒才算发呆、一天最多 2 句。</div>`
+
+// ===================== 14 rules + admin =====================
+F[14] = () => `<h1 class="ttl">图 14 · 什么时候说、什么时候不说、说多少；平台后台“提示”标签</h1>
+<p class="sub">提示全是人写好的（和功能目录一起放在代码里，make help-check 查），不用模型、不花钱；浏览器自己算发呆、挑一条，结果攒几条一起报给服务器。没人理就少说，再没人理就闭嘴；平台看每条提示的效果，没人理的自动暂停。</p>
+<div class="flow" style="width:1560px">
+ <div class="fl">
+  <div class="fb" style="flex:.75"><h4>在用</h4>点、滑、打字、<br>移鼠标<br><span class="muted">一动，正在说的也收起</span></div><span class="ar">→</span>
+  <div class="fb g" style="flex:1.2"><h4>① 停下来</h4>顾客 20 秒、后台 30 秒、工作台 45 秒没操作；页面在前台、开了 5 秒以上。<br>只看本页，<b>不用</b>浏览器的空闲检测接口。</div><span class="ar">→</span>
+  <div class="fb r" style="flex:1.3"><h4>② 能不能说</h4>打字、弹窗、付款结算填地址、通话视频上传、面板开着、带我去中、工作台和后厨屏、新订单响铃、顾客夜里、“安静”——<b>都不说</b>。</div><span class="ar">→</span>
+  <div class="fb y" style="flex:1.25"><h4>③ 挑一条</h4>1 没办完的事（别处没提醒过的）<br>2 这一页还没用过的小技巧<br>3 和你有关的新功能<br>4 节日问候<br>都没有 → 很久没动就打瞌睡</div><span class="ar">→</span>
+  <div class="fb bl" style="flex:1"><h4>④ 说一句</h4>一两句话 + 最多一个按钮 + 知道了。8 秒收起，手指、鼠标、焦点停在上面不收。</div><span class="ar">→</span>
+  <div class="fb" style="flex:1"><h4>⑤ 记下结果</h4>点了 / 知道了 → 不再说<br>没理 → 7 天后最多再说一次<br>× → 这条别再说</div>
+ </div>
+ <div class="fl">
+  <div class="fb y" style="flex:1.2"><h4>说多少（平台能改）</h4><table class="mt"><tr><th></th><th>顾客</th><th>后台、总部</th><th>工作台</th></tr><tr><td>两句至少隔</td><td>3 分钟</td><td>5 分钟</td><td>10 分钟</td></tr><tr><td>每天最多</td><td>3 句</td><td>5 句</td><td>2 句</td></tr><tr><td>同一页一次发呆</td><td>1 句</td><td>1 句</td><td>1 句</td></tr></table></div>
+  <div class="fb g" style="flex:1"><h4>没人理就闭嘴</h4>同一条两次没理 → 不再说。<br><b>连续 3 句没人理 → 安静 7 天</b>（只眨眼），面板里写“小河马最近很安静，想听提示点这里”。<br>一条提示显示 200 次以上、八成没人理 → <b>全平台自动暂停</b>，等人改。</div>
+  <div class="fb r" style="flex:1"><h4>不说的东西</h4>广告、推销某家店某件商品、平台活动和券；金额、余额、费率；订单内容和别人的信息；“快来下单”“好久没来了”；还没上线或这个人用不了的功能；顾客购物车提醒。</div>
+ </div>
+</div>
+<div class="adm" style="margin-top:16px"><div class="aside"><div class="g">系统</div><a>消息助手</a><a class="on">功能助手</a><a>平台客服</a><a>模型接入</a><a>Token 用量</a></div>
+ <div class="amain"><div class="top"><h2>功能助手</h2><span class="sp"></span><span class="abtn">顾客端 · 商家后台 · 工作台</span><span class="abtn">最近 7 天 ▾</span></div>
+  <div class="atabs"><span>概况</span><span>没找到的问题<i>38</i></span><span>最难找的地方</span><span>同义词和答案</span><span>设置</span><span class="on">提示<i>1</i></span></div>
+  <div class="body">
+   <div class="atiles">
+    <div class="atile"><small>提示说了</small><b>18,240</b> <em>次</em></div><div class="atile"><small>点了按钮</small><b>17%</b></div><div class="atile"><small>点了“知道了”</small><b>29%</b></div><div class="atile"><small>没理</small><b>49%</b></div><div class="atile"><small>设成安静 / 自动安静</small><b>2.1%</b> <em>/ 3.4%</em></div><div class="atile"><small>自动暂停</small><b style="color:#cf222e">1 条</b></div>
+   </div>
+   <div class="pair" style="gap:14px;align-items:flex-start">
+    <div class="blk" style="flex:1"><div class="bh"><b>提示库</b><span class="muted small">按没理率排；写好的提示在代码里，平台也能加</span><span class="sp"></span><span class="abtn p">+ 加一条提示</span></div>
+     <table><tr><th>提示</th><th>端</th><th>页面</th><th>说了</th><th>点了</th><th>没理</th><th>状态</th><th></th></tr>
+      <tr style="background:#fff5f5"><td>左上角能换收货地址</td><td>顾客</td><td>商城首页</td><td>1,930</td><td>4%</td><td style="color:#cf222e">84%</td><td><span class="st r">自动暂停</span></td><td><span class="abtn">改写</span></td></tr>
+      <tr><td>按 Ctrl K 打“小票”找补打小票</td><td>商家</td><td>订单列表</td><td>455</td><td>9%</td><td>63%</td><td><span class="st ok">在用</span></td><td><span class="abtn">改</span></td></tr>
+      <tr><td>送到之前能自己改地址或电话</td><td>顾客</td><td>订单详情</td><td>1,204</td><td>12%</td><td>52%</td><td><span class="st ok">在用</span></td><td><span class="abtn">改</span></td></tr>
+      <tr><td>拍价目表一次建好商品（批量导入）</td><td>商家</td><td>商品管理</td><td>612</td><td>27%</td><td>38%</td><td><span class="st ok">在用</span></td><td><span class="abtn">改</span></td></tr>
+      <tr><td>开店还差几步（开店引导下一步）</td><td>商家</td><td>新店期 · 全部</td><td>288</td><td>61%</td><td>14%</td><td><span class="st ok">在用</span></td><td><span class="abtn">改</span></td></tr>
+      <tr><td>新功能：上下架记录</td><td>商家</td><td>商品 · 订单</td><td>904</td><td>22%</td><td>41%</td><td><span class="st b">12-24 至 12-31</span></td><td><span class="abtn">改</span></td></tr>
+     </table></div>
+    <div class="col" style="width:490px;gap:14px">
+     <div class="blk" style="width:490px"><div class="bh"><b>节日日历</b><span class="muted small">按国家勾</span></div><table><tr><td>12-24 至 12-26</td><td>圣诞帽 · “圣诞快乐！”</td><td>菲律宾 新加坡 马来西亚</td></tr><tr><td>01-01</td><td>小彩带 · “新年快乐！”</td><td>全部</td></tr><tr><td>农历正月初一起 3 天</td><td>小红帽 · “新春快乐！”</td><td>全部</td></tr><tr><td>开斋节（按当年公布）</td><td>小月亮</td><td>马来西亚 印尼</td></tr></table></div>
+     <div class="blk" style="width:490px"><div class="bh"><b>设置</b></div><div style="padding:10px 12px;display:flex;flex-direction:column;gap:8px;font-size:12.5px"><div>发呆提示 <span class="asw"></span>　默认样子：小河马 ▾</div><div>算发呆：顾客 20 秒 · 后台 30 秒 · 工作台 45 秒</div><div>每天最多：3 · 5 · 2 句　间隔 3 · 5 · 10 分钟</div><div>自动暂停：说了 200 次以上、没理超过 80%</div></div></div>
+    </div>
+   </div>
+  </div>
  </div>
 </div>`
 

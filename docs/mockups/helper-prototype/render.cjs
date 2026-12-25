@@ -5,7 +5,7 @@ const { mkdirSync } = require('fs')
 const { execFileSync } = require('child_process')
 const { chromium } = require('playwright')
 
-const names = ['customer-phone', 'customer-guide', 'customer-close', 'merchant-pc', 'merchant-guide', 'merchant-phone', 'dock', 'flow', 'admin', 'catalog']
+const names = ['customer-phone', 'customer-guide', 'customer-close', 'merchant-pc', 'merchant-guide', 'merchant-phone', 'dock', 'flow', 'admin', 'catalog', 'hippo', 'customer-idle', 'merchant-idle', 'idle-rules']
 const only = process.argv.slice(2).map(Number)
 const out = process.env.OUT || path.resolve(__dirname, '../helper-screens')
 mkdirSync(out, { recursive: true })
