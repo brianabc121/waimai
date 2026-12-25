@@ -9,6 +9,7 @@ package app
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 	"strconv"
@@ -24,21 +25,29 @@ const meetupsPerTick = 50
 const meetupTZ = `coalesce(nullif(m.tz, ''), 'UTC')`
 
 // RunMeetupClock is one tick of the clock; it returns how many it changed.
+// One it cannot do holds up none of the others: it says so when all are
+// done (review d70f746 B47a-39, B47b-1).
 func (a *App) RunMeetupClock(ctx context.Context) (int, error) {
 	n := 0
 	steps := []struct {
 		sql string
 		do  func(context.Context, int64) error
 	}{
-		// the platform took its post down, or it is gone with its writer
-		{`SELECT m.id FROM meetups m LEFT JOIN posts p ON p.id = m.post_id
-			WHERE m.status IN ('open', 'on') AND (p.id IS NULL OR p.status IN ('removed', 'deleted')) ORDER BY m.id LIMIT $1`, a.meetupTakenDown},
+		// the platform took its post down, or it is gone with its writer, or
+		// with its store
+		{`SELECT m.id FROM meetups m LEFT JOIN posts p ON p.id = m.post_id LEFT JOIN branches b ON b.id = m.branch_id
+			WHERE m.status IN ('open', 'on') AND (p.id IS NULL OR p.status IN ('removed', 'deleted') OR b.deleted_at IS NOT NULL)
+			ORDER BY m.id LIMIT $1`, a.meetupTakenDown},
 		// the deadline came
 		{`SELECT m.id FROM meetups m WHERE m.status IN ('open', 'on') AND m.closes_at <= now() AND NOT ('closed' = ANY(m.told))
 			ORDER BY m.closes_at LIMIT $1`, a.closeMeetup},
-		// the evening before at eight (made before then), two hours before
+		// the evening before at eight (made before then), two hours before.
+		// Only while it is the day before there: one moved to today, or a
+		// clock that stood still, does not say "tomorrow" of today (review
+		// d70f746 B47a-30)
 		{`SELECT m.id FROM meetups m WHERE m.status IN ('open', 'on') AND m.starts_at > now() + interval '2 hours' AND NOT ('eve' = ANY(m.told))
 			AND ((m.starts_at AT TIME ZONE ` + meetupTZ + `)::date - 1 + time '20:00') AT TIME ZONE ` + meetupTZ + ` <= now()
+			AND (now() AT TIME ZONE ` + meetupTZ + `)::date < (m.starts_at AT TIME ZONE ` + meetupTZ + `)::date
 			AND m.created_at < ((m.starts_at AT TIME ZONE ` + meetupTZ + `)::date - 1 + time '20:00') AT TIME ZONE ` + meetupTZ + `
 			ORDER BY m.starts_at LIMIT $1`, a.meetupEve},
 		{`SELECT m.id FROM meetups m WHERE m.status IN ('open', 'on') AND m.starts_at > now() AND m.starts_at <= now() + interval '2 hours'
@@ -50,7 +59,10 @@ func (a *App) RunMeetupClock(ctx context.Context) (int, error) {
 			AND p.status = 'published' AND NOT ('again' = ANY(m.told)) ORDER BY m.id LIMIT $1`, a.meetupAgainTell},
 		// every week: the next a week before it starts (HZ39)
 		{meetupSeriesDue, a.meetupSeriesNext},
+		// a class's seats moved: its group follows (HZ89)
+		{`SELECT DISTINCT x.meetup_id FROM meetup_people x WHERE x.group_due ORDER BY x.meetup_id LIMIT $1`, a.classGroupSync},
 	}
+	var failed []error
 	// a weekly one the platform took a week of down, over or to come, is not
 	// made again as it was (HZ39)
 	if _, err := a.DB.Exec(ctx, `UPDATE meetup_series s SET stopped_at=now() FROM meetups m JOIN posts p ON p.id = m.post_id
@@ -67,8 +79,12 @@ func (a *App) RunMeetupClock(ctx context.Context) (int, error) {
 			return n, err
 		}
 		for _, id := range ids {
+			if err := ctx.Err(); err != nil {
+				return n, err
+			}
 			if err := s.do(ctx, id); err != nil {
-				return n, fmt.Errorf("meetup %d: %w", id, err)
+				failed = append(failed, fmt.Errorf("meetup %d: %w", id, err))
+				continue
 			}
 			n++
 		}
@@ -77,21 +93,21 @@ func (a *App) RunMeetupClock(ctx context.Context) (int, error) {
 	m, err := a.meetupGroupsClock(ctx)
 	n += m
 	if err != nil {
-		return n, err
+		failed = append(failed, err)
 	}
 	// those in them before signing up, on their time (MEETUP_GROUP_DESIGN HZ81–HZ83)
 	m, err = a.meetupPreClock(ctx)
 	n += m
 	if err != nil {
-		return n, err
+		failed = append(failed, err)
 	}
 	// the answers to hosts' questions, 90 days after
 	tag, err := a.DB.Exec(ctx, `UPDATE meetup_people x SET answers = NULL FROM meetups m
 		WHERE m.id = x.meetup_id AND x.answers IS NOT NULL AND coalesce(m.ended_at, m.ends_at) < now() - make_interval(days => $1)`, meetupAnswersDays)
 	if err != nil {
-		return n, err
+		failed = append(failed, err)
 	}
-	return n + int(tag.RowsAffected()), nil
+	return n + int(tag.RowsAffected()), errors.Join(failed...)
 }
 
 // closeMeetup is its deadline (HZ9, HZ19, HZ21): those waiting for the host
@@ -141,8 +157,20 @@ func (a *App) closeMeetup(ctx context.Context, id int64) error {
 			base = 1
 		}
 		switch {
-		case m.Going <= base || m.review():
-			// none but its host, or never out of the platform's look
+		case m.review():
+			// the platform did not look at it in time, new or changed since:
+			// those who signed up before hear it too, and why (review d70f746
+			// B47a-15: ten going heard nothing)
+			if _, err := tx.Exec(ctx, `UPDATE meetups SET status='cancelled', end_why='review', ended_at=now(), updated_at=now() WHERE id=$1`, id); err != nil {
+				return err
+			}
+			if err := a.meetupGroupOff(ctx, tx, id, false); err != nil {
+				return err
+			}
+			return tellMeetup(ctx, tx, id, []string{"going", "interested"}, "meetup.unread",
+				"平台没来得及看完，活动取消了：%s", "The platform did not look at it in time; it was called off: %s")
+		case m.Going <= base:
+			// none but its host
 			if _, err := tx.Exec(ctx, `UPDATE meetups SET status='cancelled', end_why='nobody', ended_at=now(), updated_at=now() WHERE id=$1`, id); err != nil {
 				return err
 			}

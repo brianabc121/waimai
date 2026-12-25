@@ -40,6 +40,13 @@ type MeetupJoined struct {
 	Seat *SeatResult `json:"seat,omitempty"`
 }
 
+// meetupAnswers are one's answers to a meetup's questions, each with its
+// question as it was asked, sealed together.
+type meetupAnswers struct {
+	Asked   []string `json:"q"`
+	Answers []string `json:"a"`
+}
+
 func answersWhat(meetupID, customerID int64) string {
 	return fmt.Sprintf("meetup_people.answers:%d:%d", meetupID, customerID)
 }
@@ -171,26 +178,32 @@ func (a *App) JoinMeetup(ctx context.Context, customerID, id int64, in MeetupJoi
 			customerID).Scan(&probation); err != nil {
 			return err
 		}
-		ask := m.Approve || lastHour >= mr.JoinsHour || probation
-		var pendingNeed int
-		if err := tx.QueryRow(ctx, `SELECT coalesce(sum(1 + plus), 0) FROM meetup_people WHERE meetup_id=$1 AND status='pending'`, m.ID).Scan(&pendingNeed); err != nil {
+		// asked of them, whatever the meetup asks of others: kept on their
+		// sign-up, for a place that comes free (fillPlaces)
+		mustAsk := lastHour >= mr.JoinsHour || probation
+		ask := m.Approve || mustAsk
+		// those waiting who fit the room there is have it first; a group it
+		// cannot take whole is passed over (HZ19), so one waiting does not
+		// keep a place empty (review d70f746 B47a-19)
+		if err := a.fillPlaces(ctx, tx, m.ID); err != nil {
 			return err
 		}
-		var waiting bool
-		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM meetup_people WHERE meetup_id=$1 AND status='wait')`, m.ID).Scan(&waiting); err != nil {
+		var pendingNeed int
+		if err := tx.QueryRow(ctx, `SELECT m.going, coalesce((SELECT sum(1 + x.plus) FROM meetup_people x WHERE x.meetup_id = m.id AND x.status = 'pending'), 0)
+			FROM meetups m WHERE m.id=$1`, m.ID).Scan(&m.Going, &pendingNeed); err != nil {
 			return err
 		}
 		need := 1 + in.Plus
 		status := "going"
 		switch {
-		case waiting || m.Going+need > m.MaxPeople || ask && m.Going+pendingNeed+need > m.MaxPeople:
+		case m.Going+need > m.MaxPeople || ask && m.Going+pendingNeed+need > m.MaxPeople:
 			status = "wait"
 		case ask:
 			status = "pending"
 		}
 		var sealed []byte
 		if len(answers) > 0 {
-			if sealed, err = a.sealJSON(ctx, "form", answersWhat(m.ID, customerID), answers); err != nil {
+			if sealed, err = a.sealJSON(ctx, "form", answersWhat(m.ID, customerID), meetupAnswers{Asked: m.Questions, Answers: answers}); err != nil {
 				return err
 			}
 		}
@@ -205,23 +218,25 @@ func (a *App) JoinMeetup(ctx context.Context, customerID, id int64, in MeetupJoi
 		if err != nil {
 			return err
 		}
-		if _, err := tx.Exec(ctx, `INSERT INTO meetup_people (meetup_id, customer_id, status, plus, answers, hidden, asked_at, updated_at, moved_ok, pass, no_group)
-			VALUES ($1,$2,$3,$4,$5,$6,now(),now(),$7,nullif($8,''),$9)
+		if _, err := tx.Exec(ctx, `INSERT INTO meetup_people (meetup_id, customer_id, status, plus, answers, hidden, asked_at, updated_at, moved_ok, pass, no_group, must_ask)
+			VALUES ($1,$2,$3,$4,$5,$6,now(),now(),$7,nullif($8,''),$9,$10)
 			ON CONFLICT (meetup_id, customer_id) DO UPDATE SET status=$3, plus=$4, answers=$5, hidden=$6, asked_at=now(),
-				late_leave=false, moved_ok=$7, pass=coalesce(meetup_people.pass, EXCLUDED.pass), no_group=$9, updated_at=now()`,
-			m.ID, customerID, status, in.Plus, sealed, in.Hidden, movedOK, pass, in.NoGroup); err != nil {
+				late_leave=false, moved_ok=$7, pass=coalesce(meetup_people.pass, EXCLUDED.pass), no_group=$9, must_ask=$10, updated_at=now()`,
+			m.ID, customerID, status, in.Plus, sealed, in.Hidden, movedOK, pass, in.NoGroup, mustAsk); err != nil {
 			return err
 		}
 		if err := recountMeetup(ctx, tx, m.ID); err != nil {
 			return err
 		}
 		out.Status = status
+		// in its group already, signed up now: no time on them any more,
+		// going, asked for or waiting (HZ82; review d70f746 B47a-23)
+		if err := a.meetupGroupSync(ctx, tx, m.ID, customerID); err != nil {
+			return err
+		}
 		switch status {
 		case "going":
 			if err := tellMeetup(ctx, tx, m.ID, nil, "meetup.joined", "报名成功：%s", "You are going: %s", customerID); err != nil {
-				return err
-			}
-			if err := a.meetupGroupSync(ctx, tx, m.ID, customerID); err != nil {
 				return err
 			}
 			return fewLeft(ctx, tx, m.ID)
@@ -258,7 +273,13 @@ func (a *App) InterestMeetup(ctx context.Context, customerID, id int64, code str
 			return nil
 		case !on:
 			if s.role == "interested" {
-				if _, err := tx.Exec(ctx, `DELETE FROM meetup_people WHERE meetup_id=$1 AND customer_id=$2`, m.ID, customerID); err != nil {
+				// one who had signed up and left is that again: the late leave
+				// stays on the host's list (HZ18; review d70f746 B47a-36)
+				if _, err := tx.Exec(ctx, `UPDATE meetup_people SET status='left', updated_at=now()
+					WHERE meetup_id=$1 AND customer_id=$2 AND late_leave`, m.ID, customerID); err != nil {
+					return err
+				}
+				if _, err := tx.Exec(ctx, `DELETE FROM meetup_people WHERE meetup_id=$1 AND customer_id=$2 AND status='interested'`, m.ID, customerID); err != nil {
 					return err
 				}
 			}
@@ -305,10 +326,10 @@ func (a *App) LeaveMeetup(ctx context.Context, customerID, id int64) error {
 		}
 		// after its deadline or near its start it is a late one, unless it is
 		// the answer to its moving (HZ20)
-		answering := m.Moves > 0 && movedOK == nil
+		answering := status == "going" && m.Moves > 0 && movedOK == nil
 		late := status == "going" && !answering && (!m.ClosesAt.After(time.Now()) || time.Until(m.StartsAt) < meetupLeaveLate)
-		if _, err := tx.Exec(ctx, `UPDATE meetup_people SET status='left', late_leave=$3, updated_at=now() WHERE meetup_id=$1 AND customer_id=$2`,
-			id, customerID, late); err != nil {
+		if _, err := tx.Exec(ctx, `UPDATE meetup_people SET status='left', late_leave=$3, moved_ok=CASE WHEN $4 THEN false ELSE moved_ok END,
+			updated_at=now() WHERE meetup_id=$1 AND customer_id=$2`, id, customerID, late, answering); err != nil {
 			return err
 		}
 		if err := recountMeetup(ctx, tx, id); err != nil {
@@ -322,8 +343,13 @@ func (a *App) LeaveMeetup(ctx context.Context, customerID, id int64) error {
 }
 
 // AnswerMove is the answer to "活动改了，还去吗？" (HZ20): stay, or leave
-// with no late mark.
+// with no late mark. Leaving is LeaveMeetup's: it knows who was asked and
+// did not answer yet, so one never asked, or who said yes, leaves as anyone
+// does (review d70f746 B47a-16), and a class's seat goes with them (B47a-17).
 func (a *App) AnswerMove(ctx context.Context, customerID, id int64, stay bool) error {
+	if !stay {
+		return a.LeaveMeetup(ctx, customerID, id)
+	}
 	return a.inTx(ctx, func(tx pgx.Tx) error {
 		m, err := loadMeetup(ctx, tx, id, true)
 		if err != nil {
@@ -332,13 +358,41 @@ func (a *App) AnswerMove(ctx context.Context, customerID, id int64, stay bool) e
 		if !m.live() || !m.StartsAt.After(time.Now()) {
 			return errMeetupStarted
 		}
-		if stay {
-			_, err := tx.Exec(ctx, `UPDATE meetup_people SET moved_ok=true, updated_at=now() WHERE meetup_id=$1 AND customer_id=$2 AND status='going'`, id, customerID)
+		_, err = tx.Exec(ctx, `UPDATE meetup_people SET moved_ok=true, updated_at=now() WHERE meetup_id=$1 AND customer_id=$2 AND status='going'`, id, customerID)
+		return err
+	})
+}
+
+// leaveAllMeetups takes one whose account closes out of the meetups still
+// to start (CloseAccount): their places go to those waiting, whom the host
+// could not have given them, a closed account being nobody's to take off
+// (review d70f746 B47a-21). Not late: nobody is there to be told.
+func (a *App) leaveAllMeetups(ctx context.Context, tx pgx.Tx, customerID int64) error {
+	rows, err := tx.Query(ctx, `SELECT x.meetup_id FROM meetup_people x JOIN meetups m ON m.id = x.meetup_id
+		WHERE x.customer_id=$1 AND x.status IN ('going', 'pending', 'wait', 'interested') AND m.status IN ('open', 'on') AND m.starts_at > now()
+		ORDER BY x.meetup_id`, customerID)
+	if err != nil {
+		return err
+	}
+	ids, err := pgx.CollectRows(rows, pgx.RowTo[int64])
+	if err != nil {
+		return err
+	}
+	for _, id := range ids {
+		// a class's: waiting for a seat they have no order; one with a seat
+		// has, and their account does not close before it is done
+		if _, err := tx.Exec(ctx, `UPDATE class_seats SET status='cancelled', changed_at=now()
+			WHERE status='waitlist' AND id = (SELECT seat_id FROM meetup_people WHERE meetup_id=$1 AND customer_id=$2)`, id, customerID); err != nil {
 			return err
 		}
-		tag, err := tx.Exec(ctx, `UPDATE meetup_people SET status='left', late_leave=false, moved_ok=false, updated_at=now()
-			WHERE meetup_id=$1 AND customer_id=$2 AND status IN ('going', 'pending', 'wait')`, id, customerID)
-		if err != nil || tag.RowsAffected() == 0 {
+		if _, err := loadMeetup(ctx, tx, id, true); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `DELETE FROM meetup_people WHERE meetup_id=$1 AND customer_id=$2 AND status='interested'`, id, customerID); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `UPDATE meetup_people SET status='left', answers=NULL, updated_at=now()
+			WHERE meetup_id=$1 AND customer_id=$2 AND status IN ('going', 'pending', 'wait')`, id, customerID); err != nil {
 			return err
 		}
 		if err := recountMeetup(ctx, tx, id); err != nil {
@@ -347,19 +401,24 @@ func (a *App) AnswerMove(ctx context.Context, customerID, id int64, stay bool) e
 		if err := a.meetupGroupSync(ctx, tx, id, customerID); err != nil {
 			return err
 		}
-		return a.fillPlaces(ctx, tx, id)
-	})
+		if err := a.fillPlaces(ctx, tx, id); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // fillPlaces moves the waiting up into the room there is (HZ19), first
 // come first: a group the room cannot take whole is passed over for the
-// next. Asked for the host's yes, they wait for it then.
+// next. Asked for the host's yes, they wait for it then: where the meetup
+// asks it of all, or of one who missed many or signed up to many (must_ask,
+// HZ36, HZ63; review d70f746 B47a-20). A class's line is its waitlist's.
 func (a *App) fillPlaces(ctx context.Context, tx pgx.Tx, id int64) error {
 	m, err := loadMeetup(ctx, tx, id, false)
 	if err != nil {
 		return err
 	}
-	if !m.live() || !m.ClosesAt.After(time.Now()) {
+	if !m.live() || m.ClassID != 0 || !m.ClosesAt.After(time.Now()) {
 		return nil
 	}
 	var pendingNeed int
@@ -371,7 +430,7 @@ func (a *App) fillPlaces(ctx context.Context, tx pgx.Tx, id int64) error {
 		return nil
 	}
 	// one its host blocked while they waited, or who blocked its host, waits on
-	rows, err := tx.Query(ctx, `SELECT x.customer_id, x.plus FROM meetup_people x WHERE x.meetup_id=$1 AND x.status='wait'
+	rows, err := tx.Query(ctx, `SELECT x.customer_id, x.plus, x.must_ask FROM meetup_people x WHERE x.meetup_id=$1 AND x.status='wait'
 			AND NOT EXISTS (SELECT 1 FROM customer_blocks k WHERE (k.customer_id = x.customer_id AND k.blocked_id = $2)
 				OR (k.customer_id = $2 AND k.blocked_id = x.customer_id))
 		ORDER BY x.asked_at, x.customer_id`, id, m.CustomerID)
@@ -381,25 +440,26 @@ func (a *App) fillPlaces(ctx context.Context, tx pgx.Tx, id int64) error {
 	type one struct {
 		id   int64
 		plus int
+		ask  bool
 	}
 	list, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (one, error) {
 		var o one
-		return o, r.Scan(&o.id, &o.plus)
+		return o, r.Scan(&o.id, &o.plus, &o.ask)
 	})
 	if err != nil {
 		return err
 	}
-	to := "going"
-	if m.Approve {
-		to = "pending"
-	}
-	moved := false
+	moved, asks := false, false
 	var in []int64
 	for _, o := range list {
 		if 1+o.plus > room {
 			continue
 		}
 		room -= 1 + o.plus
+		to := "going"
+		if m.Approve || o.ask {
+			to, asks = "pending", true
+		}
 		if _, err := tx.Exec(ctx, `UPDATE meetup_people SET status=$3, updated_at=now() WHERE meetup_id=$1 AND customer_id=$2`, id, o.id, to); err != nil {
 			return err
 		}
@@ -420,8 +480,10 @@ func (a *App) fillPlaces(ctx context.Context, tx pgx.Tx, id int64) error {
 	if err := recountMeetup(ctx, tx, id); err != nil {
 		return err
 	}
-	if to == "pending" {
-		return tellMeetup(ctx, tx, id, nil, "meetup.ask", "有人申请报名：%s", "Someone asks to join: %s", m.CustomerID)
+	if asks {
+		if err := tellMeetup(ctx, tx, id, nil, "meetup.ask", "有人申请报名：%s", "Someone asks to join: %s", m.CustomerID); err != nil {
+			return err
+		}
 	}
 	return a.meetupGroupSync(ctx, tx, id, in...)
 }
@@ -431,8 +493,11 @@ func (a *App) fillPlaces(ctx context.Context, tx pgx.Tx, id int64) error {
 // MeetupPerson is one in a meetup, as its host sees them (HZ17).
 type MeetupPerson struct {
 	PostFace
-	Status    string    `json:"status"`
-	Plus      int       `json:"plus"`
+	Status string `json:"status"`
+	Plus   int    `json:"plus"`
+	// Asked: the questions they answered, as they were asked then: the host
+	// may have changed them since (review d70f746 F20-19)
+	Asked     []string  `json:"asked"`
 	Answers   []string  `json:"answers"`
 	Hidden    bool      `json:"hidden"`
 	AskedAt   time.Time `json:"asked_at"`
@@ -468,10 +533,12 @@ func (a *App) meetupPeople(ctx context.Context, h meetupHost, id int64) ([]Meetu
 	if err != nil {
 		return nil, err
 	}
+	// one who left late and is interested now is still one who left late
 	rows, err := a.DB.Query(ctx, `SELECT customer_id, status, plus, answers, hidden, asked_at, late_leave, moved_ok, arrived_at, arrived_how, noshow_at,
 			noshow_state IN ('kept', 'lifted')
-		FROM meetup_people
-		WHERE meetup_id=$1 AND status <> 'interested'
+		FROM (SELECT customer_id, CASE WHEN status='interested' THEN 'left' ELSE status END AS status, plus, answers, hidden, asked_at, late_leave,
+				moved_ok, arrived_at, arrived_how, noshow_at, noshow_state
+			FROM meetup_people WHERE meetup_id=$1 AND (status <> 'interested' OR late_leave)) x
 		ORDER BY array_position(ARRAY['pending', 'going', 'wait', 'left', 'declined', 'removed', 'missed'], status), asked_at, customer_id`, id)
 	if err != nil {
 		return nil, err
@@ -499,15 +566,19 @@ func (a *App) meetupPeople(ctx context.Context, h meetupHost, id int64) ([]Meetu
 	out := make([]MeetupPerson, 0, len(list))
 	for _, o := range list {
 		p := o.MeetupPerson
-		p.PostFace, p.Answers = fs[o.id], []string{}
+		p.PostFace, p.Asked, p.Answers = fs[o.id], []string{}, []string{}
 		if p.Status == "pending" {
 			if err := a.DB.QueryRow(ctx, noShowsSQL, o.id, mr.NoShowDays).Scan(&p.NoShows); err != nil {
 				return nil, err
 			}
 		}
 		if o.sealed != nil {
-			if err := a.openJSON(ctx, answersWhat(id, o.id), o.sealed, &p.Answers); err != nil && !sealUnreadable(err) {
+			var s meetupAnswers
+			if err := a.openJSON(ctx, answersWhat(id, o.id), o.sealed, &s); err != nil && !sealUnreadable(err) {
 				return nil, err
+			}
+			if len(s.Asked) == len(s.Answers) && len(s.Answers) > 0 {
+				p.Asked, p.Answers = s.Asked, s.Answers
 			}
 		}
 		out = append(out, p)
@@ -574,7 +645,12 @@ func (a *App) meetupDecide(ctx context.Context, h meetupHost, id int64, handle, 
 			if err := a.meetupGroupSync(ctx, tx, id, who); err != nil {
 				return err
 			}
-			return tellMeetup(ctx, tx, id, nil, "meetup.declined", "报名没有通过：%s", "Your sign-up was not taken: %s", who)
+			if err := tellMeetup(ctx, tx, id, nil, "meetup.declined", "报名没有通过：%s", "Your sign-up was not taken: %s", who); err != nil {
+				return err
+			}
+			// the place held for them goes to the first waiting (review
+			// d70f746 B47a-18)
+			return a.fillPlaces(ctx, tx, id)
 		case "remove":
 			if status != "going" {
 				return nil

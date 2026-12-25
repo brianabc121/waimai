@@ -19,10 +19,10 @@ import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ApiError, newKey } from '../../api'
 import { myGroups, type MyGroup } from '../../groups'
-import { intlTag, locale, t } from '../../i18n'
+import { locale, t } from '../../i18n'
 import { mall, mallCountry, mallStores, shortPlace, type MallStore } from '../../mall'
 import {
-  MEETUP_CATS, MEETUP_GROUP_HOURS, MEETUP_PHOTOS_MAX, MEETUP_QUESTIONS_MAX, MEETUP_WEEKS, catLook, catName, createMeetup, editMeetup, meetupError, meetupPage, meetupQuota,
+  MEETUP_CATS, MEETUP_GROUP_HOURS, MEETUP_PHOTOS_MAX, MEETUP_QUESTIONS_MAX, MEETUP_WEEKS, askedAgain, blockedText, catLook, catName, createMeetup, editMeetup, meetupError, meetupPage, meetupQuota,
   ownMeetup, widerThan, type MeetupIn, type MeetupPhoto, type MeetupQuota,
 } from '../../meetups'
 import { minutesBetween } from '../../meetupWhen'
@@ -46,6 +46,8 @@ const quota = ref<MeetupQuota | null>(null)
 const step = ref(1), error = ref(''), busy = ref(false), uploading = ref(0), picking = ref(false), notes = ref(false), askAnyway = ref(false)
 const id = ref(0), taken = ref(false), code = ref(''), againOf = ref(0), groupWas = ref(false)
 const groups = ref<MyGroup[] | null>(null)
+// the groups the meetup being changed went to: they keep its card (HZ12)
+const wasGroups = ref<number[]>([])
 const storeQ = ref(''), stores = ref<MallStore[] | null>(null), storeName = ref('')
 const f = reactive({
   category: '', photos: [] as MeetupPhoto[], title: '', intro: '',
@@ -76,8 +78,17 @@ const ok1 = computed(() => !!f.category && [...f.title.trim()].length >= 4 && !u
 const ok2 = computed(() => !!f.starts && (f.place_kind === 'store' ? !!(f.store_brand || f.store_slug) : !!f.at) &&
   (f.place_kind !== 'public' || !!f.place_name.trim()) && (f.place_kind !== 'private' || !!f.place_line.trim()) &&
   f.max >= 3 && (!f.min_on || (f.min >= 3 && f.min <= f.max)))
-const ok3 = computed(() => (f.fee_kind === 'free' || !!f.fee_text.trim()) && (f.audience !== 'groups' || f.groups.length > 0) && (!f.go.trim() || !!goCode.value))
-const blocked = computed(() => quota.value?.why && quota.value.why !== 'gate' && !(editing.value && quota.value.why === 'limit') ? quota.value.why : '')
+// a group closed since, or left, is no longer one to send it to
+const toGroups = computed(() => f.groups.filter(g => groups.value?.some(x => x.id === g) ?? true))
+const ok3 = computed(() => (f.fee_kind === 'free' || !!f.fee_text.trim()) && (f.audience !== 'groups' || toGroups.value.length > 0) && (!f.go.trim() || !!goCode.value))
+// one set already goes on, and is changed: kept from starting new ones, at
+// their most, or the country for stores now, its host still may; the server
+// says so of words written anew while muted. Only the community paused stops
+// it all (review d70f746 F20-5)
+const blocked = computed(() => {
+  const why = quota.value?.why ?? ''
+  return editing.value ? (why === 'paused' ? why : '') : why === 'gate' ? '' : why
+})
 
 async function loadQuota() {
   try { quota.value = await meetupQuota(mallCountry()) } catch (e) { error.value = meetupError(e) }
@@ -91,7 +102,7 @@ onMounted(async () => {
   try {
     const pg = await meetupPage(from)
     const x = await ownMeetup(pg.id)
-    if (props.code) { id.value = x.id; seenBy.value = x.audience; taken.value = !!x.taken; code.value = x.code } else againOf.value = x.id
+    if (props.code) { id.value = x.id; seenBy.value = x.audience; taken.value = !!x.taken; code.value = x.code; if (x.audience === 'groups') wasGroups.value = (x.groups ?? []).map(g => g.id) } else againOf.value = x.id
     groupWas.value = x.group_on
     const s = new Date(x.starts_at)
     Object.assign(f, {
@@ -99,7 +110,7 @@ onMounted(async () => {
       // held again: all but its time
       starts: props.code ? localInput(s) : '', minutes: minutesBetween(x.starts_at, x.ends_at), place_kind: x.place_kind, place_name: x.place_name,
       place_line: x.place_line ?? '', at: x.place_kind === 'store' ? null : x.at, area: x.area, store_brand: x.store?.brand_id ?? 0,
-      max: x.max_people, min_on: !!x.min_people, min: x.min_people ?? 3, plus_max: x.plus_max, close_minutes: minutesBetween(x.closes_at, x.starts_at),
+      max: x.max_people, min_on: !!x.min_people, min: (props.code ? x.min_people : x.min_own ?? x.min_people) ?? 3, plus_max: x.plus_max, close_minutes: minutesBetween(x.closes_at, x.starts_at),
       fee_kind: x.fee_kind === 'class' ? 'pay' : x.fee_kind, fee_text: x.fee_text ?? '', approve: x.approve, questions: [...x.questions],
       audience: x.audience, groups: (x.groups ?? []).map(g => g.id), to_feed: !!x.in_feed, words: x.post?.body ?? '', list_shown: x.list_shown, lang: x.lang ?? '',
       checkin: x.checkin, group: x.group_on, weeks: 0, go: props.code ? x.go_code ?? '' : '',
@@ -124,9 +135,12 @@ async function addPhotos(e: Event) {
 }
 const dropPhoto = (i: number) => { f.photos.splice(i, 1) }
 const first = (i: number) => { if (i > 0) f.photos.unshift(...f.photos.splice(i, 1)) }
+// the name the map gave last: picked again, it goes with its place, and what
+// the host typed stays (review d70f746 F20-16)
+let named = ''
 function picked(p: Picked) {
   f.at = [p.lat, p.lng]
-  if (p.name && !f.place_name.trim() && f.place_kind === 'public') f.place_name = shortPlace(p.name).slice(0, 60)
+  if (f.place_kind === 'public' && (!f.place_name.trim() || f.place_name === named)) f.place_name = named = shortPlace(p.name || '').slice(0, 60)
   f.area = shortPlace(p.name || '').slice(0, 60)
   picking.value = false
 }
@@ -150,7 +164,7 @@ function body(notesOK = false, anyway = false): MeetupIn {
     at: f.place_kind === 'store' ? null : f.at, store_brand: f.place_kind === 'store' ? f.store_brand : 0, store_slug: f.place_kind === 'store' ? f.store_slug : '',
     min_people: f.min_on ? f.min : null, max_people: f.max, plus_max: f.plus_max, close_minutes: f.close_minutes, approve: f.approve,
     questions: f.questions.map(q => q.trim()).filter(Boolean), fee_kind: f.fee_kind, fee_text: f.fee_kind === 'free' ? '' : f.fee_text.trim(),
-    audience: f.audience, groups: f.audience === 'groups' ? f.groups : [], list_shown: f.list_shown,
+    audience: f.audience, groups: f.audience === 'groups' ? toGroups.value : [], list_shown: f.list_shown,
     to_feed: f.audience === 'public' && f.to_feed, words: f.words.trim(), lang: f.lang || locale.value, notes_ok: notesOK, anyway,
     checkin: f.checkin, go_code: goCode.value, group_ask: f.group_ask, group_hours: f.group_hours,
     // the group only when it changes, so a group closed from its page stays closed on an edit
@@ -172,7 +186,7 @@ async function publish(anyway = false) {
     }
   } catch (e) {
     error.value = meetupError(e)
-    askAnyway.value = e instanceof ApiError && e.code === 'MEETUP_ASK_CONTACT'
+    askAnyway.value = askedAgain(e)
     if (e instanceof ApiError && e.code === 'MEETUP_NOTES') notes.value = true
   }
   busy.value = false
@@ -186,7 +200,7 @@ async function publishNoted() {
     const out = await createMeetup(body(true, false), key)
     key = newKey()
     void router.replace(`/events/${out.code}`)
-  } catch (e) { error.value = meetupError(e); askAnyway.value = e instanceof ApiError && e.code === 'MEETUP_ASK_CONTACT' }
+  } catch (e) { error.value = meetupError(e); askAnyway.value = askedAgain(e) }
   busy.value = false
 }
 const look = computed(() => catLook(f.category || 'other'))
@@ -197,10 +211,9 @@ const look = computed(() => catLook(f.category || 'other'))
     <div v-if="!quota && !error" class="muted">{{ t('loading') }}</div>
     <div v-if="error && !quota" class="banner bad">{{ error }}</div>
     <template v-if="quota">
-      <div v-if="quota.why === 'gate'" class="card"><MeetupGate @done="loadQuota" /></div>
+      <div v-if="quota.why === 'gate' && !editing" class="card"><MeetupGate :age-min="quota.age_min" @done="loadQuota" /></div>
       <div v-else-if="blocked" class="card empty" data-testid="meetup-form-blocked" :data-why="blocked">
-        {{ blocked === 'limit' ? t('hz.why.limit', { n: quota.open }) : t('hz.why.' + blocked) }}
-        <template v-if="blocked === 'blocked' && quota.blocked_until"><br />{{ t('hz.e.blocked_until', { day: new Date(quota.blocked_until).toLocaleDateString(intlTag()) }) }}</template>
+        {{ blocked === 'limit' ? t('hz.why.limit', { n: quota.open }) : blocked === 'blocked' ? blockedText(quota.blocked_until) : t('hz.why.' + blocked) }}
       </div>
 
       <form v-else class="mf" data-testid="meetup-form" @submit.prevent="step < 3 ? step++ : publish()">
@@ -232,7 +245,7 @@ const look = computed(() => catLook(f.category || 'other'))
 
         <template v-else-if="step === 2">
           <div class="fld col"><span>{{ t('hz.f.when') }}</span>
-            <input v-model="f.starts" type="datetime-local" :min="minStart" :max="maxStart" data-testid="meetup-f-starts" />
+            <input v-model="f.starts" type="datetime-local" :min="editing ? undefined : minStart" :max="maxStart" data-testid="meetup-f-starts" />
             <small class="muted">{{ t('hz.f.when_note') }}</small>
             <span>{{ t('hz.f.long') }}</span>
             <select v-model.number="f.minutes" data-testid="meetup-f-minutes"><option v-for="n in LONGS" :key="n" :value="n">{{ longName(n) }}</option>
@@ -291,7 +304,7 @@ const look = computed(() => catLook(f.category || 'other'))
             <div class="seg3"><button v-for="k in (['public', 'groups', 'link'] as const)" :key="k" type="button" :class="{ on: f.audience === k }" :disabled="!widerThan(seenBy, k)" :data-au="k" @click="f.audience = k">
               {{ t('hz.f.au.' + k) }}<small v-if="k === 'public'">{{ t('hz.f.au.public_sub') }}</small></button></div>
             <div v-if="f.audience === 'groups'" class="chips">
-              <button v-for="g in groups ?? []" :key="g.id" type="button" :class="{ on: f.groups.includes(g.id) }" :data-group="g.id" @click="toggleGroup(g.id)">{{ g.name }}</button>
+              <button v-for="g in groups ?? []" :key="g.id" type="button" :class="{ on: f.groups.includes(g.id) }" :disabled="wasGroups.includes(g.id)" :data-group="g.id" @click="toggleGroup(g.id)">{{ g.name }}</button>
               <small v-if="groups && !groups.length" class="muted">{{ t('hz.f.groups_none') }}</small></div>
             <label v-if="f.audience === 'public'" class="ck sw"><span>{{ t('hz.f.to_feed') }}<small>{{ t('hz.f.to_feed_sub') }}</small></span><input v-model="f.to_feed" type="checkbox" data-testid="meetup-f-feed" /></label>
             <input v-if="f.audience === 'public' && f.to_feed" v-model="f.words" maxlength="300" :placeholder="t('hz.f.words')" data-testid="meetup-f-words" />
