@@ -5,6 +5,7 @@
 // states say what the platform's fees say (fw.p.*, fw.py.*): the same
 // accounts, the same screenshot, the same way of deciding.
 import { extend, has, t } from './i18n'
+import './tgNav'
 
 export interface TgWallet {
   merchant_id: number; merchant_name?: string; currency: string
@@ -136,7 +137,6 @@ export function tgError(e: unknown, most?: (v: number) => string): string {
 }
 
 extend({
-  'tg.nav': ['竞价推广', 'Sponsored listings'],
   'tg.t.wallet': ['推广金', 'Ads credit'],
   'tg.hint': ['推广金只能用来付商城里推广的点击费，先充后用，用完就停，不会欠钱。充进来有两条路：自己转账（平台确认到账才记），或者平台管理员从商家余额转过来。',
     'Ads credit pays only for clicks on your sponsored listings in the mall. Pay first, spend after: when it runs out the ads stop, and nothing is ever owed. It comes in two ways: your own transfer (counted once the platform confirms it arrived), or moved over from your merchant balance by a platform administrator.'],
