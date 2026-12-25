@@ -80,7 +80,7 @@ group-run-plaza.cjs  拼单发到广场: the store posts its run from the share 
 quiet-tabs.cjs  看不见的标签页少刷新：顾客页只问一次是谁登录；订单台打开时订单、骑手、左侧数字各读一次；左侧数字一个请求，20 秒问消息、1 分钟问其他；切到后台后新订单照样响、别的不再读，切回来马上全部刷新
 
 [2]
-rates.cjs  汇率: the platform reads the rates now, a phone with no place, one pair's chart, table and converting, another country, my own list, a computer's two columns, a currency's note
+rates.cjs  汇率: the platform reads the rates now, a phone with no place, one pair's chart, table and converting, another country, my own list, a computer's two columns, a currency's note; sharing with a QR code, the server's first screen for search engines, the ways in from the mall, the news, Me and the forwarder's settings, 数字不对？ with the number written into the support chat
 assistant-debug.cjs  Message assistant models and debug page
 posts.cjs  Store posts and the community
 training.cjs  Training manuals: write step by step, a video, a PDF a page a step, publish, the cook learns it, switched off
@@ -233,3 +233,4 @@ group-video.cjs  聊天视频第 2 批②: in a group customers made a video fro
 order-hints.cjs  通知带订单编号：订单台、配送调度、烹饪进度开着，顾客下单、同事接单和取消时只读这一张单，不读整张列表，别的单还在；每 60 秒和断线重连后整张读一次
 langs.cjs  Translations by page: 17 customer pages in Thai, Arabic and Traditional Chinese, 47 pages of the store's back office and the staff workbench in Thai show no text the page did not bring along, none downloads a whole language, a page switched to Vietnamese where it stands
 yp.cjs  黄页 第一批: a new customer lists their aircon cleaning from the plaza's sixth channel in Makati (the community's first words, three steps: a personal service, its number checked with a code, comes to you within 10 km, 登记须知 once); the platform's 黄页 tab sends it to its post's case, which lets it out; a neighbour finds it under 生活服务 and sees its number in the list, signing in on the way, recommends, comments and reports it; the lister folds the comment, pauses it from 我的黄页 and back; 推荐一家 a restaurant (网友登记 · 未认领) found by its number; the blocks and the big search on a computer; read-only in the Philippines
+yp-store.cjs  黄页 第二批①: the demo store's own entry made from the shop in 市场营销 → 黄页, a line, a language and a price note that the card follows; one more under 宴会和外烩 off, on and deleted; a neighbour's listing with the shop's number claimed into one, its old link leading to the store's; the store's ?rec=1 link recommended from the bar and in with 在线点单; the view, the way in and the recommendation counted; the platform's map of shops to categories

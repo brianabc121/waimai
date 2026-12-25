@@ -10,6 +10,7 @@ import { communityError, type FeedPost, type PostMedia } from './posts'
 import type { PostPhoto } from './plaza'
 import { mall } from './mall'
 import { isPhoneCheck, phoneApiText } from './phoneMsg'
+import { deviceID } from './postStats'
 
 export type YpKind = 'business' | 'person' | 'org'
 export type YpPlace = 'shop' | 'visit' | 'online'
@@ -18,13 +19,16 @@ export type YpMode = 'open' | 'view' | 'off'
 export type YpState = 'live' | 'review' | 'paused' | 'folded' | 'removed'
 export interface YpCatRef { slug: string; names: Record<string, string>; icon?: string; top?: string }
 // state: open, closed, rest (休息到 until), ask (要预约), none (not said); h24 round the clock
-export interface YpOpen { state: 'open' | 'closed' | 'rest' | 'ask' | 'none'; h24?: boolean; until?: string }
+// paused: a store's, its orders paused (暂停营业, HY37)
+export interface YpOpen { state: 'open' | 'closed' | 'rest' | 'ask' | 'none' | 'paused'; h24?: boolean; until?: string }
 export interface YpCard {
   code: string; kind: YpKind; name: string; tagline?: string; category: YpCatRef | null; area?: string
   place_mode: YpPlace; distance_km?: number; visit_km?: number; open: YpOpen; langs: string[]
   recs: number; comments: number; marks: YpMark[]; stale?: boolean; photo?: string; post_id: number
   // it has numbers to show (看电话); none when a person keeps them back; unclaimed: 网友登记 · 未认领
   phones: boolean; unclaimed?: boolean
+  // a store's: its brand's page (在线点单, HY14); hire: one that only hires, its page its jobs (看职位, HY48)
+  store?: string; hire?: boolean
 }
 export interface YpCategory {
   id: number; parent_id?: number; slug: string; names: Record<string, string>
@@ -40,7 +44,7 @@ export interface YpPage extends YpCard {
   extra: YpCatRef[]; intro?: string; price_note?: string; photos: PostMedia[]; address?: string; lat?: number; lng?: number
   hours: YpHours; rest_until?: string; tz: string; website?: string; country: string; plaza_id?: number
   confirmed_at: string; created_at: string; by_others?: boolean; messengers: string[]
-  phones_shown: boolean; numbers?: YpNumbers; recommended?: boolean; post?: FeedPost; state: YpState
+  phones_shown: boolean; numbers?: YpNumbers; recommended?: boolean; post?: FeedPost; state: YpState; logo?: string
   mine?: {
     fold_why?: string; phones: YpPhone[]; reveals: number; views: number
     category: string; extra: string[]; messengers: Record<string, string>; visit_km: number; at?: [number, number]
@@ -116,6 +120,10 @@ export const ypPhoneCheck = (phone: string, country: string, code: string) => po
 export const pauseYp = (code: string, on: boolean) => put(`${C}/${encodeURIComponent(code)}/pause`, { on })
 export const deleteYp = (code: string) => del(`${C}/${encodeURIComponent(code)}`)
 export const foldYpComment = (id: number, on: boolean) => put(`${C}/comments/${id}/fold`, { on })
+// what someone did on an entry's page (HY47): asked the way, asked the store; once a person a day, never a word back
+export function ypHit(code: string, k: 'nav' | 'ask') {
+  void post(`/yp/entries/${encodeURIComponent(code)}/hit`, { k, device: deviceID() }).catch(() => null)
+}
 
 // ---- how things are said ----
 
@@ -199,6 +207,12 @@ export function ypError(e: unknown): string {
     case 'YP_OWN_REC': return t('yp.e.own_rec')
     case 'YP_COMMENT_FOLD': return t('yp.e.comment_fold')
     case 'YP_POST': return t('yp.e.post')
+    case 'YP_MERGED': return t('yp.e.gone')
+    case 'YP_STORE_NOT_OPEN': return t('yp.e.store_not_open')
+    case 'YP_STORE_EXTRAS': return t('yp.e.store_extras', { n: d.max ?? 3 })
+    case 'YP_STORE_SAME_CATEGORY': return t('yp.e.store_same_category')
+    case 'YP_STORE_OWN': return t('yp.e.store_own')
+    case 'YP_CLAIM_NOT_SHOP': return t('yp.e.claim_not_shop')
     case 'OTP_INVALID': return t('yp.e.code')
     case 'OTP_WAIT': return t('yp.e.code_wait')
     case 'OTP_DAILY_LIMIT': return t('yp.e.code_limit')
@@ -256,6 +270,7 @@ extend({
   'yp.online': ['线上', 'Online'],
   'yp.open.open': ['营业中', 'Open'], 'yp.open.closed': ['已休息', 'Closed'], 'yp.open.rest': ['休息到 {d}', 'Closed until {d}'],
   'yp.open.ask': ['要预约', 'By appointment'], 'yp.open.none': ['营业时间没写', 'Hours not given'], 'yp.open.h24': ['24 小时', '24 hours'],
+  'yp.open.paused': ['暂停营业', 'Paused'],
   'yp.recs': ['{n} 推荐', '{n} recommend'], 'yp.comments_n': ['{n} 评论', '{n} comments'],
   'yp.mark.store': ['平台商家', 'On the platform'], 'yp.mark.phone': ['电话已验证', 'Phone checked'],
   'yp.mark.claimed': ['已认领', 'Claimed'], 'yp.mark.platform': ['平台核实', 'Verified by us'],
@@ -417,6 +432,16 @@ extend({
   'yp.e.own_rec': ['不能推荐自己登的', 'You cannot recommend your own listing'],
   'yp.e.comment_fold': ['登记人不能删评论，只能折叠', 'A lister folds comments, never deletes them'],
   'yp.e.post': ['这条帖子跟着黄页走，去黄页里改', 'This post follows its listing; change the listing'],
+  'yp.e.store_not_open': ['门店开始营业以后才在黄页里', 'Your store is in the directory once it opens'],
+  'yp.e.store_extras': ['每个品牌另外最多登 {n} 条', 'Up to {n} more listings a brand'],
+  'yp.e.store_same_category': ['这个品牌已经有这个分类的一条了，换一个分类', 'This brand already has a listing in this category; pick another'],
+  'yp.e.store_own': ['自动的那一条不能删，可以关掉', 'Your automatic listing cannot be deleted; turn it off instead'],
+  'yp.e.claim_not_shop': ['这一条看起来不是你们店的：在那一条的页面上点“这是我的店？认领”', 'This does not look like your store: use “Is this yours? Claim it” on its page'],
+  // a store's (HY14, HY46, HY48)
+  'yp.order': ['在线点单', 'Order online'], 'yp.jobs': ['看职位', 'See jobs'], 'yp.ask_store': ['咨询', 'Message'],
+  'yp.store_paused': ['店家暂停营业了，暂时不能点单', 'The store has paused orders for now'],
+  'yp.rec_bar': ['来过、用过觉得好？推荐一下，邻居就知道了', 'Been here and liked it? Recommend it so neighbours know'],
+  'yp.rec_bar_go': ['推荐这家', 'Recommend'], 'yp.rec_bar_done': ['谢谢你的推荐', 'Thanks for recommending'],
   'yp.e.code': ['验证码不对或过期了', 'Wrong or expired code'],
   'yp.e.code_wait': ['验证码刚发过，等一分钟再发', 'A code was just sent; wait a minute'],
   'yp.e.code_limit': ['这个号码今天收的验证码太多了，明天再试', 'Too many codes to this number today; try tomorrow'],
