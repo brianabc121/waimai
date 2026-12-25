@@ -1,0 +1,483 @@
+// 黄页 (docs/YELLOW_PAGES_DESIGN.md): what the channel 黄页, a category's
+// list, an entry's page, listing one and 我的黄页 read and send, and their
+// texts. Texts are [zh, en]; the other languages are in locales/. The prefix
+// is yp.; the platform's tab is views/admin/community/ypAdmin.ts (ad.yp.).
+// An entry's recommendations (likes), comments and reports are its post's,
+// through posts.ts by its post_id.
+import { ApiError, get, newKey, post, put, del } from './api'
+import { extend, has, intlTag, locale, t } from './i18n'
+import { communityError, type FeedPost, type PostMedia } from './posts'
+import type { PostPhoto } from './plaza'
+import { mall } from './mall'
+import { isPhoneCheck, phoneApiText } from './phoneMsg'
+import { deviceID } from './postStats'
+
+export type YpKind = 'business' | 'person' | 'org'
+export type YpPlace = 'shop' | 'visit' | 'online'
+export type YpMark = 'store' | 'phone' | 'claimed' | 'platform'
+export type YpMode = 'open' | 'view' | 'off'
+export type YpState = 'live' | 'review' | 'paused' | 'folded' | 'removed'
+export interface YpCatRef { slug: string; names: Record<string, string>; icon?: string; top?: string }
+// state: open, closed, rest (休息到 until), ask (要预约), none (not said); h24 round the clock
+// paused: a store's, its orders paused (暂停营业, HY37)
+export interface YpOpen { state: 'open' | 'closed' | 'rest' | 'ask' | 'none' | 'paused'; h24?: boolean; until?: string }
+export interface YpCard {
+  code: string; kind: YpKind; name: string; tagline?: string; category: YpCatRef | null; area?: string
+  place_mode: YpPlace; distance_km?: number; visit_km?: number; open: YpOpen; langs: string[]
+  recs: number; comments: number; marks: YpMark[]; stale?: boolean; photo?: string; post_id: number
+  // it has numbers to show (看电话); none when a person keeps them back; unclaimed: 网友登记 · 未认领
+  phones: boolean; unclaimed?: boolean
+  // a store's: its brand's page (在线点单, HY14); hire: one that only hires, its page its jobs (看职位, HY48)
+  store?: string; hire?: boolean
+}
+export interface YpCategory {
+  id: number; parent_id?: number; slug: string; names: Record<string, string>
+  mode: 'open' | 'held' | 'platform' | 'banned'; kinds: YpKind[]; icon?: string; sort: number; hidden?: boolean; count: number; subs?: YpCategory[]
+}
+export interface YpHome { mode: YpMode; country?: string; categories: YpCategory[]; total: number; new: YpCard[]; top: YpCard[]; new_days: number }
+export interface YpList { entries: YpCard[]; more: boolean; mode: YpMode; category?: YpCatRef }
+// days: Monday first, each day up to three spans ["08:00", "20:00"]
+export interface YpHours { mode: 'week' | '24h' | 'ask' | 'none'; days?: [string, string][][] }
+export interface YpNumbers { phones: string[]; messengers: Record<string, string>; left?: number }
+export interface YpPhone { n: string; ok: string | null }
+export interface YpPage extends YpCard {
+  extra: YpCatRef[]; intro?: string; price_note?: string; photos: PostMedia[]; address?: string; lat?: number; lng?: number
+  hours: YpHours; rest_until?: string; tz: string; website?: string; country: string; plaza_id?: number
+  confirmed_at: string; created_at: string; by_others?: boolean; messengers: string[]
+  phones_shown: boolean; numbers?: YpNumbers; recommended?: boolean; post?: FeedPost; state: YpState; logo?: string
+  mine?: {
+    fold_why?: string; phones: YpPhone[]; reveals: number; views: number
+    category: string; extra: string[]; messengers: Record<string, string>; visit_km: number; at?: [number, number]
+  }
+}
+export interface YpMineCard extends YpCard { state: YpState; fold_why?: string; own: boolean; reveals: number; views: number; created_at: string }
+export interface YpQuota {
+  // why one cannot list now: gate, muted, off, paused, closed, blocked, limit
+  why?: string; gate?: string[]; blocked_until?: string
+  own: number; max: number; newbie: boolean; adds_today: number; adds_day: number; adds: number; adds_max: number
+  today: number; new_day: number; need_notes: boolean; mode: YpMode
+}
+export interface YpSame { code: string; name: string; kind: YpKind; area: string; claimed: boolean; mine?: boolean; why: 'phone' | 'name' }
+export interface YpIn {
+  kind: YpKind; own: boolean; category: string; extra: string[]; name: string; tagline: string; intro: string; photos: PostPhoto[]
+  phones: string[]; phones_shown: boolean; messengers: Record<string, string>; website: string
+  place_mode: YpPlace; address: string; at: [number, number] | null; visit_km: number; plaza: number
+  hours: YpHours; rest_until: string; langs: string[]; price_note: string; not_same: boolean; notes_ok: boolean; lang: string
+}
+export interface YpSaved { id: number; code: string; status: 'review' | 'live'; post_id: number }
+export interface YpAsk {
+  plaza?: number; lat?: number; lng?: number; cat?: string; sort?: string; q?: string
+  zh?: boolean; open?: boolean; visit?: boolean; online?: boolean; marked?: boolean; kind?: string; offset?: number
+}
+
+export const YP_KINDS: YpKind[] = ['business', 'person', 'org']
+export const YP_SORTS = ['near', 'rec', 'new'] as const
+export const YP_MARKS: YpMark[] = ['store', 'phone', 'claimed', 'platform']
+export const YP_MESSENGERS = ['whatsapp', 'viber', 'wechat', 'line', 'telegram'] as const
+export const YP_VISIT_KMS = [5, 10, 20, 50, 0]
+export const YP_PHOTOS_MAX = 9
+export const YP_NAME_MAX = 40
+export const YP_TAGLINE_MAX = 30
+export const YP_PRICE_MAX = 100
+export const YP_INTRO_MAX = 1000
+export const YP_LANGS_MAX = 6
+// "大家常搜" on the first page: categories many look for
+export const YP_POPULAR = ['movers', 'aircon', 'translation', 'chinese-grocery', 'airport-transfer', 'dentist', 'cleaning', 'driving-school']
+// the report's reasons (HY32), each one of a post's (posts.ts REPORT_REASONS)
+export const YP_REPORTS: Record<string, string> = {
+  scam: 'scam', impersonate: 'fake', banned: 'illegal', sexual: 'sexual', false_info: 'fake', paid_recs: 'spam',
+  harass: 'harass', privacy: 'privacy', spam: 'spam', other: 'other',
+}
+
+function query(a: Record<string, unknown>): string {
+  const p = new URLSearchParams()
+  for (const [k, v] of Object.entries(a)) {
+    if (v === undefined || v === null || v === '' || v === false || v === 0) continue
+    p.set(k, v === true ? '1' : String(v))
+  }
+  const s = p.toString()
+  return s ? '?' + s : ''
+}
+const C = '/customer/yp'
+const at = () => {
+  const l = mall.loc
+  return l && l.lat != null && l.lng != null ? { lat: l.lat, lng: l.lng } : {}
+}
+export const ypMode = (country: string) => get<{ mode: YpMode }>('/yp/mode' + query({ country })).then(r => r.mode)
+export const ypHome = (plaza?: number) => get<YpHome>('/yp/home' + query({ plaza, ...at() }))
+export const ypCategories = () => get<{ categories: YpCategory[] }>('/yp/categories').then(r => r.categories)
+export const ypList = (a: YpAsk) => get<YpList>((a.q ? '/yp/search' : '/yp/list') + query({ ...at(), ...a }))
+export const ypPage = (code: string) => get<YpPage>(`/yp/entries/${encodeURIComponent(code)}` + query(at()))
+export const ypReveal = (code: string) => post<YpNumbers>(`/yp/entries/${encodeURIComponent(code)}/reveal`, {})
+export const ypQuota = (country = '') => get<YpQuota>(`${C}/quota` + query({ country }))
+export const myYp = (country = '') => get<{ entries: YpMineCard[]; quota: YpQuota }>(`${C}/mine` + query({ country }))
+export const createYp = (e: YpIn, key = newKey()) => post<YpSaved>(C, e, { 'Idempotency-Key': key })
+export const editYp = (code: string, e: YpIn) => put<YpSaved>(`${C}/${encodeURIComponent(code)}`, e)
+export const ypSame = (a: { name: string; phones: string[]; at: [number, number] | null; country: string; except?: string }) =>
+  post<{ entries: YpSame[] }>(`${C}/check`, a).then(r => r.entries)
+export const ypPhoneCode = (phone: string, country: string) => post<{ sent: boolean; dev_code?: string }>(`${C}/phone-code`, { phone, country })
+export const ypPhoneCheck = (phone: string, country: string, code: string) => post<{ phone: string }>(`${C}/phone-check`, { phone, country, code }).then(r => r.phone)
+export const pauseYp = (code: string, on: boolean) => put(`${C}/${encodeURIComponent(code)}/pause`, { on })
+export const deleteYp = (code: string) => del(`${C}/${encodeURIComponent(code)}`)
+export const foldYpComment = (id: number, on: boolean) => put(`${C}/comments/${id}/fold`, { on })
+// what someone did on an entry's page (HY47): asked the way, asked the store; once a person a day, never a word back
+export function ypHit(code: string, k: 'nav' | 'ask') {
+  void post(`/yp/entries/${encodeURIComponent(code)}/hit`, { k, device: deviceID() }).catch(() => null)
+}
+
+// ---- how things are said ----
+
+// a category's name: the page's own words for the platform's categories,
+// else what the platform wrote for one it added
+export function catName(c: { slug: string; names?: Record<string, string> } | null | undefined): string {
+  if (!c) return ''
+  const k = 'yp.cat.' + c.slug
+  if (has(k)) return t(k)
+  const n = c.names ?? {}
+  return n[locale.value] || (locale.value.startsWith('zh') ? n.zh : n.en) || n.zh || n.en || c.slug
+}
+// a category's tile: its top category's colour and emoji
+const TONES: Record<string, string> = {
+  food: '#b8562f', shopping: '#3f7d58', services: '#3d6fa3', renovation: '#8a6236', auto: '#a33d32', housing: '#6c5a91',
+  education: '#2f7c84', health: '#3b8b6e', beauty: '#b0477a', business: '#5b5f6b', community: '#9b2c22', leisure: '#7a4fa0',
+}
+export const ypTone = (c: YpCatRef | null | undefined) => TONES[c?.top || c?.slug || ''] ?? '#8a6d4f'
+export const ypIcon = (c: YpCatRef | null | undefined) => c?.icon || '📒'
+// where it is, on a list: "Makati · 1.2 公里", "上门 · 10 公里内", "线上"
+export function whereText(e: Pick<YpCard, 'place_mode' | 'visit_km' | 'distance_km' | 'area'>): string {
+  if (e.place_mode === 'online') return t('yp.online')
+  if (e.place_mode === 'visit') return e.visit_km ? t('yp.visit_km', { n: e.visit_km }) : t('yp.visit_city')
+  const d = e.distance_km
+  const km = d == null ? '' : d < 1 ? t('yp.m', { n: Math.max(50, Math.round(d * 1000 / 50) * 50) }) : t('yp.km', { n: d < 10 ? d.toFixed(1) : Math.round(d) })
+  return [e.area, km].filter(Boolean).join(' · ')
+}
+const dayShort = (iso: string) => {
+  const d = new Date(iso + 'T00:00:00')
+  return isNaN(d.getTime()) ? iso : d.toLocaleDateString(intlTag(), { month: 'numeric', day: 'numeric' })
+}
+// open now: "营业中", "已休息", "休息到 1/3", "要预约", "24 小时"
+export function openText(o: YpOpen): string {
+  if (o.state === 'open') return o.h24 ? t('yp.open.h24') : t('yp.open.open')
+  if (o.state === 'rest') return o.until ? t('yp.open.rest', { d: dayShort(o.until) }) : t('yp.open.closed')
+  return t('yp.open.' + o.state)
+}
+export const langNameYp = (l: string) => t('jb.lang.' + l)
+export const ypDate = (iso: string) => new Date(iso).toLocaleDateString(intlTag(), { year: 'numeric', month: 'long', day: 'numeric' })
+// a list of a city: /directory/ph/makati/movers; without a city's address,
+// /directory/search?cat=movers. more: the rest of its query (q, sort)
+export function ypListTo(city: { country: string; slug?: string } | null | undefined, cat = '', more: Record<string, string | undefined> = {}) {
+  if (city?.slug) return { path: `/directory/${city.country.toLowerCase()}/${city.slug}` + (cat ? '/' + cat : ''), query: more }
+  return { path: '/directory/search', query: { cat: cat || undefined, ...more } }
+}
+// what a week's hours say: "每天 08:00–20:00", else day by day
+export function hoursLines(h: YpHours): { day: string; text: string }[] {
+  if (h.mode !== 'week' || !h.days) return []
+  const txt = (d: [string, string][]) => d.length ? d.map(s => `${s[0]}–${s[1]}`).join(', ') : t('yp.closed_day')
+  const all = h.days.map(txt)
+  if (all.every(x => x === all[0])) return [{ day: t('yp.every_day'), text: all[0] }]
+  return all.map((text, i) => ({ day: t('yp.day.' + i), text }))
+}
+
+export function ypError(e: unknown): string {
+  if (!(e instanceof ApiError)) return (e as Error)?.message ?? String(e)
+  const d = (e.details ?? {}) as Record<string, any>
+  const day = (v: unknown) => v ? new Date(String(v)).toLocaleString(intlTag()) : ''
+  if (isPhoneCheck(e.code)) return phoneApiText(e)
+  switch (e.code) {
+    case 'YP_NOT_FOUND': case 'NOT_FOUND': return t('yp.e.gone')
+    case 'YP_CATEGORY': return t('yp.e.category')
+    case 'YP_OFF': return t('yp.e.off')
+    case 'YP_SAME': return t('yp.e.same')
+    case 'YP_PERSONAL_NUMBER': return t('yp.e.personal_number')
+    case 'YP_PHONE_UNCHECKED': return t('yp.e.phone_unchecked')
+    case 'YP_PHONE_FULL': return t('yp.e.phone_full', { n: d.max ?? 3 })
+    case 'YP_LIMIT': return t(d.newbie ? 'yp.e.limit_new' : 'yp.e.limit', { n: d.max ?? 0 })
+    case 'YP_ADDS_LIMIT': return t('yp.e.adds_limit', { day: d.day ?? 0, max: d.max ?? 0 })
+    case 'YP_NOTES': return t('yp.e.notes')
+    case 'YP_BLOCKED': return d.until ? t('yp.e.blocked_until', { day: day(d.until) }) : t('yp.e.blocked')
+    case 'YP_BANNED': return t('yp.e.banned', { word: String(d.word ?? '') })
+    case 'YP_RESERVED_NAME': return t('yp.e.reserved', { word: String(d.word ?? '') })
+    case 'YP_PLATFORM_ONLY': return t('yp.e.platform_only')
+    case 'YP_KIND_CATEGORY': return t('yp.e.kind_category')
+    case 'YP_CATEGORY_BANNED': return t('yp.e.category_banned')
+    case 'YP_LINK': return t('yp.e.link')
+    case 'YP_PERSON_OWN': return t('yp.e.person_own')
+    case 'YP_REVEAL_LIMIT': return t('yp.e.reveal_limit', { n: d.max ?? 30 })
+    case 'YP_REVEAL_STOP': return t('yp.e.reveal_stop', { day: day(d.until) })
+    case 'YP_OWN_REC': return t('yp.e.own_rec')
+    case 'YP_COMMENT_FOLD': return t('yp.e.comment_fold')
+    case 'YP_POST': return t('yp.e.post')
+    case 'YP_MERGED': return t('yp.e.gone')
+    case 'YP_STORE_NOT_OPEN': return t('yp.e.store_not_open')
+    case 'YP_STORE_EXTRAS': return t('yp.e.store_extras', { n: d.max ?? 3 })
+    case 'YP_STORE_SAME_CATEGORY': return t('yp.e.store_same_category')
+    case 'YP_STORE_OWN': return t('yp.e.store_own')
+    case 'YP_CLAIM_NOT_SHOP': return t('yp.e.claim_not_shop')
+    case 'OTP_INVALID': return t('yp.e.code')
+    case 'OTP_WAIT': return t('yp.e.code_wait')
+    case 'OTP_DAILY_LIMIT': return t('yp.e.code_limit')
+    case 'DAILY_LIMIT': if (d.what === 'yp') return t('yp.e.daily', { n: d.limit ?? 0 }); break
+  }
+  return communityError(e)
+}
+
+extend({
+  // the channel (HY1–HY9)
+  'yp.nav': ['黄页', 'Directory'], 'yp.page': ['黄页', 'Directory'], 'yp.mine': ['我的黄页', 'My listings'],
+  'yp.title': ['{city} 附近的商家、服务和机构', 'Businesses, services and organisations near {city}'],
+  'yp.title_here': ['附近的商家、服务和机构', 'Businesses, services and organisations nearby'],
+  'yp.total': ['圈里 {n} 条', '{n} in this area'],
+  'yp.search_ph': ['搜商家、服务、电话', 'Search businesses, services, phone numbers'],
+  'yp.search_in': ['在“{cat}”里搜', 'Search in {cat}'],
+  'yp.search': ['搜索', 'Search'], 'yp.cats_all': ['全部分类', 'All categories'],
+  'yp.new': ['登记一条', 'List a business'], 'yp.add': ['推荐一家', 'Recommend one'],
+  'yp.popular': ['大家常搜', 'Popular'],
+  'yp.new_h': ['附近新登记', 'New nearby'], 'yp.new_sub': ['{n} 天内', 'Last {n} days'],
+  'yp.top_h': ['大家推荐多的', 'Most recommended'], 'yp.top_sub': ['圈里最近一年推荐最多', 'Most recommended here in the last year'],
+  'yp.all': ['全部', 'All'],
+  'yp.not_found': ['没找到要的？', 'Can\'t find it?'],
+  'yp.own_sub': ['你自己的店或接的活', 'Your own business or the work you do'],
+  'yp.add_sub': ['别人家的店，老板以后来认领', 'Someone else\'s shop; the owner can claim it later'],
+  'yp.off': ['你所在的国家暂时没有开放黄页', 'The directory is not open in your country yet'],
+  'yp.view_only': ['这里的黄页暂时只能看，不能登记', 'The directory here is read-only for now'],
+  'yp.empty': ['这里还没有人登记，登记第一条吧', 'Nothing listed here yet. List the first one'],
+  'yp.safety_h': ['用黄页的安全提示', 'Staying safe'],
+  'yp.safety': ['平台不经手钱，也不担保服务。上门服务先问清价钱，别提前转账给没见过的人；医疗、签证、法律请核对对方的执照。标记点开都写清楚验证了什么。',
+    'The platform handles no money and vouches for no service. Agree the price first, and never pay ahead to someone you have not met; check the licence of a doctor, a visa agent or a lawyer. Each mark says what was checked.'],
+  // a list (HY5–HY8)
+  'yp.sort.near': ['离我近', 'Nearest'], 'yp.sort.rec': ['推荐多', 'Most recommended'], 'yp.sort.new': ['最新登记', 'Newest'],
+  'yp.f.zh': ['会说中文', 'Speaks Chinese'], 'yp.f.open': ['现在营业', 'Open now'], 'yp.f.visit': ['能上门', 'Comes to you'],
+  'yp.f.online': ['线上办', 'Online'], 'yp.f.marked': ['已核实', 'Verified'], 'yp.f.kind': ['商家 · 个人 · 机构', 'Business · person · organisation'],
+  'yp.f.title': ['筛选', 'Filters'], 'yp.f.reset': ['重设', 'Reset'], 'yp.f.done': ['好了', 'Done'],
+  'yp.kind.business': ['商家', 'Business'], 'yp.kind.person': ['个人服务', 'Personal service'], 'yp.kind.org': ['机构和社团', 'Organisation'],
+  'yp.kind.all': ['不限', 'Any'],
+  'yp.kind_sub.business': ['店和公司', 'Shops and companies'], 'yp.kind_sub.person': ['只能本人登', 'Only by the person'],
+  'yp.kind_sub.org': ['同乡会、商会、社团', 'Associations, chambers, clubs'],
+  'yp.crumb': ['黄页', 'Directory'],
+  'yp.more': ['加载更多', 'Load more'],
+  'yp.none': ['附近这一类还没有，推荐一家或登记一条吧', 'None here yet. Recommend one or list your own'],
+  'yp.none_q': ['没搜到“{q}”', 'Nothing found for “{q}”'],
+  'yp.none_filtered': ['没有符合条件的', 'Nothing matches'],
+  'yp.ask_plaza': ['去广场问问', 'Ask the plaza'],
+  'yp.ask_plaza_note': ['“去广场问问”会带着搜的词发一条动态，邻居在评论里告诉你。', '“Ask the plaza” starts a post with what you searched; neighbours answer in the comments.'],
+  'yp.ask_plaza_body': ['有没有人知道附近哪里有“{q}”？', 'Does anyone know where to find “{q}” around here?'],
+  'yp.phone_hit': ['这个号码是', 'This number is'],
+  'yp.phone_note': ['按号码只查得到商家和机构。个人服务的号码查不到（个人号码不给反查）。', 'A number finds businesses and organisations only; a person\'s number is never looked up.'],
+  'yp.scam_tip': ['接到自称“使馆”“移民局”的电话？先挂断，在这里搜官方电话打回去核实。', 'A call from the “embassy” or “immigration”? Hang up, find their official number here and call back.'],
+  // an entry on a list
+  'yp.km': ['{n} 公里', '{n} km'], 'yp.m': ['{n} 米', '{n} m'],
+  'yp.visit_km': ['上门 · {n} 公里内', 'Comes to you · within {n} km'], 'yp.visit_city': ['上门 · 整个城市圈', 'Comes to you · whole area'],
+  'yp.online': ['线上', 'Online'],
+  'yp.open.open': ['营业中', 'Open'], 'yp.open.closed': ['已休息', 'Closed'], 'yp.open.rest': ['休息到 {d}', 'Closed until {d}'],
+  'yp.open.ask': ['要预约', 'By appointment'], 'yp.open.none': ['营业时间没写', 'Hours not given'], 'yp.open.h24': ['24 小时', '24 hours'],
+  'yp.open.paused': ['暂停营业', 'Paused'],
+  'yp.recs': ['{n} 推荐', '{n} recommend'], 'yp.comments_n': ['{n} 评论', '{n} comments'],
+  'yp.mark.store': ['平台商家', 'On the platform'], 'yp.mark.phone': ['电话已验证', 'Phone checked'],
+  'yp.mark.claimed': ['已认领', 'Claimed'], 'yp.mark.platform': ['平台核实', 'Verified by us'],
+  'yp.mark_d.store': ['在本平台开店营业，资料跟店铺同步', 'Runs a store on this platform; the details follow the store'],
+  'yp.mark_d.phone': ['这个号码收过我们的验证码', 'This number received our code'],
+  'yp.mark_d.claimed': ['老板本人在管这一条', 'The owner keeps this listing'],
+  'yp.mark_d.platform': ['平台人工核对过地址和电话', 'We checked the address and number by hand'],
+  'yp.marks_h': ['标记验证了什么', 'What the marks mean'],
+  'yp.mark_note': ['标记不代表平台担保服务质量', 'A mark does not vouch for the service'],
+  'yp.unclaimed': ['网友登记 · 未认领', 'Added by a neighbour · unclaimed'],
+  'yp.stale': ['半年多没确认', 'Not confirmed in six months'],
+  'yp.reveal': ['看电话', 'Show number'], 'yp.reveal_login': ['登录后看电话', 'Sign in to see the number'],
+  'yp.call': ['拨打', 'Call'], 'yp.copy': ['复制', 'Copy'], 'yp.copied': ['已复制', 'Copied'],
+  'yp.left': ['今天还能看 {n} 个', '{n} more today'],
+  'yp.reveal_note': ['登录后才看得到号码。每人每天看 {n} 个，防止有人整批抄号码。登记人只看得到有多少人看了电话，看不到是谁。',
+    'Numbers show to people signed in, {n} a day each, so nobody copies them in bulk. The lister sees how many looked, never who.'],
+  'yp.no_phones': ['这一条不公开电话', 'This listing keeps its number private'],
+  'yp.contact_h': ['联系{name}', 'Contact {name}'],
+  'yp.msg.whatsapp': ['WhatsApp', 'WhatsApp'], 'yp.msg.viber': ['Viber', 'Viber'], 'yp.msg.wechat': ['微信', 'WeChat'],
+  'yp.msg.line': ['LINE', 'LINE'], 'yp.msg.telegram': ['Telegram', 'Telegram'],
+  'yp.no_pay_ahead': ['对方让你先付定金、押金？平台不经手钱，见到人、谈好价再付。', 'Asked for a deposit first? The platform handles no money: pay once you meet and agree the price.'],
+  // an entry's page (HY10–HY16)
+  'yp.navigate': ['导航', 'Directions'], 'yp.address': ['地址', 'Address'],
+  'yp.visit_area': ['上门服务范围：中心 {n} 公里内', 'Comes to you within {n} km'],
+  'yp.visit_area_city': ['上门服务范围：整个城市圈', 'Comes to you anywhere in the area'],
+  'yp.online_area': ['线上办，本国都能找', 'Works online, anywhere in the country'],
+  'yp.no_home': ['上门的不显示住址，地图上不标点', 'No home address or pin for one who comes to you'],
+  'yp.hours': ['营业时间', 'Hours'], 'yp.every_day': ['每天', 'Every day'], 'yp.closed_day': ['休息', 'Closed'],
+  'yp.day.0': ['周一', 'Mon'], 'yp.day.1': ['周二', 'Tue'], 'yp.day.2': ['周三', 'Wed'], 'yp.day.3': ['周四', 'Thu'],
+  'yp.day.4': ['周五', 'Fri'], 'yp.day.5': ['周六', 'Sat'], 'yp.day.6': ['周日', 'Sun'],
+  'yp.hours.24h': ['每天 24 小时', 'Open 24 hours'], 'yp.hours.ask': ['要预约', 'By appointment'], 'yp.hours.none': ['没写营业时间', 'Hours not given'],
+  'yp.rest_until': ['临时休息到 {d}', 'Closed until {d}'],
+  'yp.langs': ['会说', 'Speaks'], 'yp.price': ['价钱', 'Prices'],
+  'yp.price_note': ['价钱是登记人写的说明，平台不收、不算', 'Prices are the lister\'s own words; the platform takes and counts no money'],
+  'yp.intro': ['介绍', 'About'], 'yp.website': ['网站', 'Website'], 'yp.also_in': ['也在', 'Also in'],
+  'yp.confirmed': ['{d} 确认过还在营业', 'Confirmed still open on {d}'],
+  'yp.listed_on': ['{d} 登记', 'Listed on {d}'],
+  'yp.by_others': ['网友推荐的，老板还没认领', 'Recommended by a neighbour; the owner has not claimed it'],
+  'yp.recommend': ['推荐', 'Recommend'], 'yp.recommended': ['已推荐', 'Recommended'],
+  'yp.recs_people': ['{n} 人推荐', '{n} recommend'], 'yp.recs_none': ['还没有人推荐', 'No recommendations yet'],
+  'yp.talk': ['评论', 'Comments'], 'yp.talk_all': ['全部评论', 'All comments'], 'yp.talk_none': ['还没有评论', 'No comments yet'],
+  'yp.talk_ph': ['说说你的体验…', 'Share how it went…'], 'yp.send': ['发送', 'Send'],
+  'yp.talk_held': ['评论已提交，审核后大家才看得到', 'Sent; it shows once checked'],
+  'yp.folded_n': ['有 {n} 条评论被登记人折叠', '{n} comments folded by the lister'],
+  'yp.fold': ['折叠', 'Fold'], 'yp.unfold': ['取消折叠', 'Unfold'], 'yp.lister': ['登记人', 'Lister'],
+  'yp.safe': ['平台不经手钱。上门服务先问清价钱，别提前转账给没见过的人', 'The platform handles no money. Agree the price first, and never pay ahead to someone you have not met'],
+  'yp.safe_cert': ['请核对对方的执照或资质', 'Check their licence or credentials'],
+  'yp.menu': ['更多', 'More'], 'yp.share': ['复制链接', 'Copy link'], 'yp.report': ['举报', 'Report'],
+  'yp.edit': ['编辑', 'Edit'], 'yp.pause': ['暂停', 'Pause'], 'yp.resume': ['恢复', 'Resume'], 'yp.delete': ['删除', 'Delete'],
+  'yp.del_confirm': ['删除后这条黄页和它的推荐、评论都看不到了，确定删除？', 'Delete this listing? Its recommendations and comments go with it.'],
+  'yp.st.folded': ['这一条暂时收起来了', 'This listing is put away for now'],
+  'yp.st.paused': ['你暂停了这一条，大家暂时看不到', 'You paused this listing; nobody sees it for now'],
+  'yp.st.review': ['审核中，通过后大家才看得到', 'Being checked; it shows once approved'],
+  'yp.st.removed': ['这一条被平台拿掉了', 'The platform took this listing down'],
+  'yp.st.live': ['已发布', 'Live'],
+  'yp.fold_why.stale': ['很久没确认还在营业', 'Not confirmed for a long time'], 'yp.fold_why.flags': ['好几个人说已经关门了', 'Several people said it closed'],
+  'yp.fold_why.unkept': ['没人维护', 'Nobody keeps it'], 'yp.fold_why.platform': ['平台收起来了', 'Put away by the platform'],
+  'yp.fold_why.store': ['门店关掉了', 'Turned off by the store'],
+  'yp.mine_stats': ['近 7 天 {r} 人看了电话 · 共 {v} 次浏览', '{r} saw the number in 7 days · {v} views'],
+  'yp.gone': ['这一条不存在或已删除', 'This listing does not exist or was deleted'],
+  // reporting (HY32)
+  'yp.rp.h': ['为什么举报', 'Why report'], 'yp.rp.sub': ['违规，交平台', 'A broken rule, for the platform'],
+  'yp.rp.scam': ['诈骗、要先转账', 'Scam, asks to pay first'], 'yp.rp.impersonate': ['冒充别人或机构', 'Pretends to be someone else'],
+  'yp.rp.banned': ['不能登的服务', 'Not allowed here'], 'yp.rp.sexual': ['色情擦边', 'Sexual'], 'yp.rp.false_info': ['信息虚假', 'False information'],
+  'yp.rp.paid_recs': ['拿好处换推荐', 'Buys recommendations'], 'yp.rp.harass': ['骚扰', 'Harassment'], 'yp.rp.privacy': ['泄露个人信息', 'Leaks private details'],
+  'yp.rp.spam': ['广告刷屏', 'Spam'], 'yp.rp.other': ['其他', 'Other'],
+  'yp.rp.note': ['补充说明（选填）', 'More details (optional)'],
+  'yp.rp.rule': ['30 天内 3 个不同的人举报诈骗、冒充或不能登的服务，这一条先收起来等平台看。', 'When 3 people report a scam, an impersonation or a banned service within 30 days, it is put away until the platform looks.'],
+  'yp.rp.go': ['提交举报', 'Send report'], 'yp.rp.done': ['收到了，平台会尽快看', 'Thanks, the platform will look soon'],
+  // listing one (HY17–HY27)
+  'yp.f.title_new': ['登记一条', 'List a business'], 'yp.f.title_add': ['推荐一家', 'Recommend one'], 'yp.f.title_edit': ['改资料', 'Edit listing'],
+  'yp.f.step1': ['是谁', 'Who'], 'yp.f.step2': ['资料', 'Details'], 'yp.f.step3': ['发出', 'Publish'],
+  'yp.f.own': ['登我自己的', 'My own'], 'yp.f.own_sub': ['我的店、我接的活', 'My shop, the work I do'],
+  'yp.f.adds': ['推荐一家', 'Recommend one'], 'yp.f.adds_sub': ['别人家的店或社团', 'Someone else\'s shop or club'],
+  'yp.f.category': ['分类', 'Category'], 'yp.f.cat_top': ['选大类', 'Pick a group'], 'yp.f.cat_sub': ['选小类', 'Pick a category'],
+  'yp.f.extra': ['副分类（选填，最多 2 个）', 'More categories (optional, up to 2)'],
+  'yp.f.cat_held': ['先审', 'Checked first'], 'yp.f.cat_platform': ['只能平台登', 'Platform only'],
+  'yp.f.name': ['名称', 'Name'], 'yp.f.name_hint': ['招牌上的名字，不加广告语、电话、地点', 'The name on the sign; no slogans, numbers or places'],
+  'yp.f.name_hint_person': ['写“称呼 · 做什么”，比如“陈师傅 · 空调清洗维修”', 'Write “name · what you do”, like “Mr Chen · aircon cleaning”'],
+  'yp.f.phone': ['电话', 'Phone'], 'yp.f.phone2': ['第二个电话（选填）', 'Second number (optional)'],
+  'yp.f.phone_ph': ['本国号码，比如 0917 555 0142', 'A local number, like 0917 555 0142'],
+  'yp.f.same_h': ['这家可能已经登过了', 'This may be listed already'],
+  'yp.f.same_phone': ['同一个电话', 'Same number'], 'yp.f.same_name': ['名称相近、离得很近', 'Similar name, very close by'],
+  'yp.f.same_yes': ['就是这家，去看看', 'That\'s it, take a look'], 'yp.f.same_no': ['不是，继续登', 'No, go on'],
+  'yp.f.same_note': ['同一个电话最多出现在 {n} 条。', 'A number can be on {n} listings at most.'],
+  'yp.f.same_mine': ['这是你登的', 'You listed this'],
+  'yp.f.tagline': ['一句话', 'One line'], 'yp.f.tagline_ph': ['比如“挂机、吸顶机清洗加氟，修好再收钱”', 'Like “Wall and ceiling units, cleaned and refilled”'],
+  'yp.f.verify': ['验证', 'Check'], 'yp.f.verified': ['已验证', 'Checked'], 'yp.f.verify_need': ['个人服务必须验证电话', 'A personal service must check its number'],
+  'yp.f.verify_hint': ['验证过的电话挂“电话已验证”', 'A checked number shows “Phone checked”'],
+  'yp.f.code_sent': ['验证码已发到 {n}', 'Code sent to {n}'], 'yp.f.code_ph': ['6 位验证码', '6-digit code'], 'yp.f.code_go': ['确认', 'Confirm'],
+  'yp.f.shown': ['公开电话', 'Show my number'], 'yp.f.shown_sub': ['关掉就只能站内咨询', 'Off: people reach you here only'],
+  'yp.f.messengers': ['社交账号（选填）', 'Messaging apps (optional)'],
+  'yp.f.msg_ph': ['号码或账号', 'Number or account'],
+  'yp.f.where': ['在哪', 'Where'],
+  'yp.f.pm.shop': ['有地址', 'Has an address'], 'yp.f.pm.shop_sub': ['到店', 'Visit them'],
+  'yp.f.pm.visit': ['上门', 'Comes to you'], 'yp.f.pm.visit_sub': ['不露住址', 'No home address'],
+  'yp.f.pm.online': ['线上', 'Online'], 'yp.f.pm.online_sub': ['本国都能找', 'Whole country'],
+  'yp.f.pick_map': ['在地图上选位置', 'Pick on the map'], 'yp.f.picked': ['已选位置', 'Place picked'],
+  'yp.f.address_ph': ['地址（大家看得到）', 'Address (shown to all)'],
+  'yp.f.visit_from': ['从哪里出发（选填，不公开）', 'Where you start from (optional, never shown)'],
+  'yp.f.visit_note': ['从你的位置往外 {n} 公里，地图上只画范围，不标点。', 'Up to {n} km from where you are; only the range shows, never a pin.'],
+  'yp.f.visit_note_city': ['整个城市圈都去，地图上不标点。', 'Anywhere in the area; never a pin.'],
+  'yp.f.km': ['{n} 公里', '{n} km'], 'yp.f.km_city': ['整个城市圈', 'Whole area'],
+  'yp.f.hours': ['营业时间', 'Hours'],
+  'yp.f.hm.week': ['按星期', 'Weekly'], 'yp.f.hm.24h': ['24 小时', '24 hours'], 'yp.f.hm.ask': ['要预约', 'Appointment'], 'yp.f.hm.none': ['不写', 'Not given'],
+  'yp.f.same_all': ['每天一样', 'Same every day'], 'yp.f.rest': ['临时休息到（选填）', 'Closed until (optional)'],
+  'yp.f.langs': ['会说的语言（最多 6 种）', 'Languages spoken (up to 6)'],
+  'yp.f.price': ['价钱说明（选填）', 'Prices (optional)'], 'yp.f.price_ph': ['比如“小搬 ₱1,500 起，按楼层加价”', 'Like “Small moves from ₱1,500, more for stairs”'],
+  'yp.f.intro': ['介绍（选填）', 'About (optional)'], 'yp.f.intro_ph': ['做什么、多久了、怎么约', 'What you do, for how long, how to book'],
+  'yp.f.photos': ['照片（选填，最多 9 张）', 'Photos (optional, up to 9)'], 'yp.f.photo_add': ['加照片', 'Add'],
+  'yp.f.photo_err': ['照片没传上，换一张试试', 'That photo did not upload; try another'],
+  'yp.f.website': ['网站（选填）', 'Website (optional)'], 'yp.f.website_ph': ['https://…', 'https://…'],
+  'yp.f.preview': ['大家看到的样子', 'What people see'],
+  'yp.f.notes': ['登记须知', 'Before you list'], 'yp.f.notes_sub': ['第一次登记看一次', 'Once, the first time'],
+  'yp.notes.1': ['写真实信息；名称只写招牌上的名字或“称呼 · 做什么”。', 'Real details only; the name on the sign, or “name · what you do”.'],
+  'yp.notes.2': ['个人号码只能本人登；别人的店可以推荐，号码不能是别人的私人号码。', 'A personal number is listed by its owner only; you may recommend a shop, never with someone\'s private number.'],
+  'yp.notes.3': ['平台不经手钱，也不担保服务；不能拿好处换推荐。', 'The platform handles no money and vouches for no service; never trade favours for recommendations.'],
+  'yp.notes.4': ['换汇、贷款、博彩、代孕、色情擦边、假证、代办使馆证件这些不能登。', 'No money changing, loans, gambling, surrogacy, sexual services, fake papers or embassy-paper agents.'],
+  'yp.notes.5': ['信息变了要更新；违规会被收起来和停用。', 'Keep it up to date; breaking the rules gets it put away and you stopped.'],
+  'yp.f.notes_ok': ['我知道了', 'Understood'],
+  'yp.f.held': ['你注册不久、还没完成过订单，先审核再出现，一般 1 小时内。签证、医疗、法律这些分类也会先审。', 'Your account is new and has no order yet, so this is checked first, usually within an hour. Visas, health and legal categories are checked first too.'],
+  'yp.f.held_cat': ['这个分类先审核再出现，一般 1 小时内。', 'This category is checked first, usually within an hour.'],
+  'yp.f.back': ['上一步', 'Back'], 'yp.f.next': ['下一步', 'Next'], 'yp.f.publish': ['登记', 'List it'], 'yp.f.save': ['保存', 'Save'],
+  'yp.f.quota': ['自己的 {own}/{max} 条 · 今天推荐了 {adds}/{day} 家', 'Your own {own}/{max} · recommended today {adds}/{day}'],
+  'yp.f.saved_review': ['已提交，审核通过后大家就看得到', 'Sent; it shows once checked'],
+  'yp.why.muted': ['你在社区被限制了，暂时不能登记', 'You are restricted in the community and cannot list for now'],
+  'yp.why.off': ['你关掉了社区，打开后才能登记', 'You turned the community off; turn it on to list'],
+  'yp.why.paused': ['社区暂时停用，稍后再来', 'The community is paused; come back later'],
+  'yp.why.closed': ['你所在的国家暂时不能登记黄页', 'Listing is not open in your country yet'],
+  'yp.why.blocked': ['你暂时不能登记和修改黄页', 'You cannot list or edit for now'],
+  'yp.why.limit': ['自己的黄页同时最多 {n} 条', 'Up to {n} of your own at once'],
+  // 我的黄页
+  'yp.mine_intro': ['自己登的和推荐的黄页，看电话和浏览的人数', 'What you listed and recommended, and how many looked'],
+  'yp.mine_own': ['自己的', 'My own'], 'yp.mine_added': ['推荐的', 'Recommended'],
+  'yp.mine_none': ['还没有登记过，登记你的店或接的活吧', 'Nothing yet. List your business or the work you do'],
+  // errors
+  'yp.e.gone': ['这一条不存在或已删除', 'This listing does not exist or was deleted'],
+  'yp.e.category': ['没有这个分类', 'No such category'],
+  'yp.e.off': ['这里暂时不能登记黄页', 'Listing is not open here yet'],
+  'yp.e.same': ['这家可能已经登过了，先看看下面这几条', 'This may be listed already; look at these first'],
+  'yp.e.personal_number': ['这个号码像是个人号码，要本人来登', 'This looks like a personal number; its owner lists it'],
+  'yp.e.phone_unchecked': ['个人服务的电话要先收验证码验证', 'Check a personal service\'s number with the code first'],
+  'yp.e.phone_full': ['这个电话已经在 {n} 条黄页上了', 'This number is on {n} listings already'],
+  'yp.e.limit': ['自己的黄页同时最多 {n} 条', 'Up to {n} of your own at once'],
+  'yp.e.limit_new': ['新号同时只能登 {n} 条', 'A new account lists {n} at once'],
+  'yp.e.adds_limit': ['推荐一家每天最多 {day} 家、一共 {max} 家', 'Recommend up to {day} a day and {max} in all'],
+  'yp.e.notes': ['先看一下登记须知', 'Read the notes first'],
+  'yp.e.blocked': ['你暂时不能登记和修改黄页', 'You cannot list or edit for now'],
+  'yp.e.blocked_until': ['{day} 前不能登记和修改黄页', 'You cannot list or edit before {day}'],
+  'yp.e.banned': ['“{word}”这一类不能在黄页登', '“{word}” cannot be listed here'],
+  'yp.e.reserved': ['名称里有“{word}”，只能平台登记或认领后核实', 'A name with “{word}” is listed by the platform, or claimed and verified'],
+  'yp.e.platform_only': ['这一类只能平台登记', 'Only the platform lists these'],
+  'yp.e.kind_category': ['这个分类不收这一种', 'This category does not take this type'],
+  'yp.e.category_banned': ['这一类不能在黄页登', 'This cannot be listed here'],
+  'yp.e.link': ['介绍里不能放链接，网址填在“网站”一栏', 'No links in the text; put it in “Website”'],
+  'yp.e.person_own': ['个人服务只能本人登', 'A personal service is listed by the person'],
+  'yp.e.reveal_limit': ['每人每天看 {n} 个号码，明天再看', '{n} numbers a day; more tomorrow'],
+  'yp.e.reveal_stop': ['一下子看了太多号码，{day} 后再看', 'Too many numbers too fast; try after {day}'],
+  'yp.e.own_rec': ['不能推荐自己登的', 'You cannot recommend your own listing'],
+  'yp.e.comment_fold': ['登记人不能删评论，只能折叠', 'A lister folds comments, never deletes them'],
+  'yp.e.post': ['这条帖子跟着黄页走，去黄页里改', 'This post follows its listing; change the listing'],
+  'yp.e.store_not_open': ['门店开始营业以后才在黄页里', 'Your store is in the directory once it opens'],
+  'yp.e.store_extras': ['每个品牌另外最多登 {n} 条', 'Up to {n} more listings a brand'],
+  'yp.e.store_same_category': ['这个品牌已经有这个分类的一条了，换一个分类', 'This brand already has a listing in this category; pick another'],
+  'yp.e.store_own': ['自动的那一条不能删，可以关掉', 'Your automatic listing cannot be deleted; turn it off instead'],
+  'yp.e.claim_not_shop': ['这一条看起来不是你们店的：在那一条的页面上点“这是我的店？认领”', 'This does not look like your store: use “Is this yours? Claim it” on its page'],
+  // a store's (HY14, HY46, HY48)
+  'yp.order': ['在线点单', 'Order online'], 'yp.jobs': ['看职位', 'See jobs'], 'yp.ask_store': ['咨询', 'Message'],
+  'yp.store_paused': ['店家暂停营业了，暂时不能点单', 'The store has paused orders for now'],
+  'yp.rec_bar': ['来过、用过觉得好？推荐一下，邻居就知道了', 'Been here and liked it? Recommend it so neighbours know'],
+  'yp.rec_bar_go': ['推荐这家', 'Recommend'], 'yp.rec_bar_done': ['谢谢你的推荐', 'Thanks for recommending'],
+  'yp.e.code': ['验证码不对或过期了', 'Wrong or expired code'],
+  'yp.e.code_wait': ['验证码刚发过，等一分钟再发', 'A code was just sent; wait a minute'],
+  'yp.e.code_limit': ['这个号码今天收的验证码太多了，明天再试', 'Too many codes to this number today; try tomorrow'],
+  'yp.e.daily': ['每天最多新登 {n} 条', 'Up to {n} new listings a day'],
+  // the platform's categories (HY4); one the platform adds says its own name
+  'yp.cat.food': ['餐饮美食', 'Food & drink'], 'yp.cat.chinese-restaurant': ['中餐馆', 'Chinese restaurants'], 'yp.cat.hotpot-bbq': ['火锅烧烤', 'Hotpot & BBQ'],
+  'yp.cat.tea-coffee': ['奶茶咖啡', 'Tea & coffee'], 'yp.cat.bakery': ['面包甜品', 'Bakery & desserts'], 'yp.cat.snacks': ['小吃快餐', 'Snacks & fast food'],
+  'yp.cat.catering': ['宴会和外烩', 'Banquets & catering'], 'yp.cat.food-wholesale': ['食材批发', 'Food wholesale'],
+  'yp.cat.shopping': ['超市购物', 'Shopping'], 'yp.cat.chinese-grocery': ['中国超市', 'Chinese groceries'], 'yp.cat.convenience': ['便利店', 'Convenience stores'],
+  'yp.cat.phones-digital': ['手机数码', 'Phones & electronics'], 'yp.cat.furniture': ['家电家具', 'Appliances & furniture'],
+  'yp.cat.clothes-baby': ['服装母婴', 'Clothes & baby'], 'yp.cat.gifts-flowers': ['礼品鲜花', 'Gifts & flowers'],
+  'yp.cat.services': ['生活服务', 'Home services'], 'yp.cat.cleaning': ['家政保洁', 'Cleaning'], 'yp.cat.nanny': ['月嫂保姆', 'Nannies & maternity care'],
+  'yp.cat.movers': ['搬家货运', 'Movers'], 'yp.cat.appliance-repair': ['家电维修', 'Appliance repair'], 'yp.cat.aircon': ['空调清洗维修', 'Aircon cleaning & repair'],
+  'yp.cat.plumbing-electric': ['水电维修', 'Plumbing & electrical'], 'yp.cat.locksmith': ['开锁换锁', 'Locksmiths'], 'yp.cat.drain': ['管道疏通', 'Drain cleaning'],
+  'yp.cat.laundry': ['洗衣', 'Laundry'], 'yp.cat.pets': ['宠物', 'Pets'], 'yp.cat.photo': ['摄影摄像', 'Photo & video'], 'yp.cat.wedding': ['婚庆', 'Weddings'],
+  'yp.cat.renovation': ['装修建材', 'Renovation'], 'yp.cat.interior': ['装修设计', 'Renovation & design'], 'yp.cat.rewiring': ['水电改造', 'Rewiring & pipes'],
+  'yp.cat.custom-furniture': ['家具定制', 'Custom furniture'], 'yp.cat.hardware': ['建材五金', 'Building materials'], 'yp.cat.curtains-lights': ['窗帘灯具', 'Curtains & lights'],
+  'yp.cat.auto': ['汽车出行', 'Cars & transport'], 'yp.cat.airport-transfer': ['接送机和包车', 'Airport transfers & charters'], 'yp.cat.car-rental': ['租车', 'Car rental'],
+  'yp.cat.car-repair': ['汽车维修保养', 'Car repair'], 'yp.cat.driving-school': ['驾照驾校', 'Driving schools'], 'yp.cat.motorbike': ['摩托车', 'Motorbikes'],
+  'yp.cat.housing': ['房产住宿', 'Property & stays'], 'yp.cat.real-estate': ['房产中介', 'Real estate agents'], 'yp.cat.hotels': ['酒店民宿', 'Hotels & stays'],
+  'yp.cat.property-mgmt': ['物业管理', 'Property management'],
+  'yp.cat.education': ['教育培训', 'Education'], 'yp.cat.chinese-school': ['中文学校', 'Chinese schools'], 'yp.cat.intl-school': ['国际学校', 'International schools'],
+  'yp.cat.tutoring': ['补习家教', 'Tutoring'], 'yp.cat.language': ['英语和菲语', 'English & Filipino lessons'], 'yp.cat.arts': ['才艺兴趣', 'Arts & hobbies'],
+  'yp.cat.study-abroad': ['留学咨询', 'Study abroad'],
+  'yp.cat.health': ['医疗健康', 'Health'], 'yp.cat.clinic': ['医院诊所', 'Hospitals & clinics'], 'yp.cat.dentist': ['牙科', 'Dentists'],
+  'yp.cat.tcm': ['中医针灸推拿', 'Chinese medicine'], 'yp.cat.pharmacy': ['药房', 'Pharmacies'], 'yp.cat.checkup': ['体检化验', 'Check-ups & labs'],
+  'yp.cat.counselling': ['心理咨询', 'Counselling'],
+  'yp.cat.beauty': ['美容美发', 'Beauty'], 'yp.cat.hair': ['理发', 'Hair'], 'yp.cat.nails': ['美甲美睫', 'Nails & lashes'], 'yp.cat.skincare': ['美容护肤', 'Skincare'],
+  'yp.cat.massage': ['按摩足疗', 'Massage'], 'yp.cat.fitness': ['健身瑜伽', 'Fitness & yoga'],
+  'yp.cat.business': ['商务服务', 'Business services'], 'yp.cat.visa': ['签证移民', 'Visas & immigration'], 'yp.cat.translation': ['翻译公证', 'Translation & notary'],
+  'yp.cat.accounting': ['会计报税', 'Accounting & tax'], 'yp.cat.company-setup': ['公司注册', 'Company registration'], 'yp.cat.lawyer': ['律师', 'Lawyers'],
+  'yp.cat.printing': ['广告印刷', 'Printing & signs'], 'yp.cat.courier': ['物流快递', 'Couriers'], 'yp.cat.forwarding': ['集运', 'Parcel forwarding'],
+  'yp.cat.insurance': ['保险', 'Insurance'], 'yp.cat.remittance': ['汇款', 'Remittance'],
+  'yp.cat.community': ['华人社团和机构', 'Community & institutions'], 'yp.cat.embassy': ['使领馆', 'Embassies & consulates'],
+  'yp.cat.government': ['政府机构', 'Government offices'], 'yp.cat.hometown': ['同乡会', 'Hometown associations'], 'yp.cat.chamber': ['商会', 'Chambers of commerce'],
+  'yp.cat.association': ['华人社团', 'Chinese associations'], 'yp.cat.religion': ['宗教场所', 'Places of worship'], 'yp.cat.media': ['华文媒体', 'Chinese media'],
+  'yp.cat.leisure': ['休闲娱乐', 'Leisure'], 'yp.cat.ktv': ['KTV', 'KTV'], 'yp.cat.sports-venue': ['球馆场地', 'Courts & venues'],
+  'yp.cat.travel': ['旅行社', 'Travel agents'], 'yp.cat.outdoor': ['户外运动', 'Outdoors'], 'yp.cat.board-games': ['棋牌桌游', 'Board games'],
+})

@@ -208,12 +208,12 @@ func TestChecklistChecksOverHTTP(t *testing.T) {
 	}
 
 	// the number on the side menu; the manager's look is the owner's, not the order taker's
-	if b := owner.want(200, "", "GET", base+"/checklists/badge", nil); b["unseen"] != 1.0 {
+	if b := owner.want(200, "", "GET", base+"/badges?parts=checklists", nil)["checklists"].(map[string]any); b["unseen"] != 1.0 {
 		t.Fatalf("badge: %v", b)
 	}
 	desk.want(403, "FORBIDDEN", "POST", fmt.Sprintf("%s/checklist-marks/%v/review", base, temp), map[string]any{"ok": true})
 	owner.want(200, "", "POST", fmt.Sprintf("%s/checklist-marks/%v/review", base, temp), map[string]any{"ok": true})
-	if b := owner.want(200, "", "GET", base+"/checklists/badge", nil); b["unseen"] != 0.0 {
+	if b := owner.want(200, "", "GET", base+"/badges?parts=checklists", nil)["checklists"].(map[string]any); b["unseen"] != 0.0 {
 		t.Fatalf("looked at: %v", b)
 	}
 	owner.want(409, "NOT_DONE", "POST", fmt.Sprintf("%s/checklist-marks/%v/review", base, oven), map[string]any{"ok": true})

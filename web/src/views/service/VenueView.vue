@@ -6,7 +6,8 @@
 // opened by mistake; the order itself (drinks, the bill) is the usual service
 // order panel. Nothing here works out money: the blocks, the lines and the
 // amount to pay come from the server.
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
+import { useEvery } from '../../live'
 import { ApiError, get, post } from '../../api'
 import { money, pick, t } from '../../i18n'
 import { currentRole, session, storeCountry } from '../../session'
@@ -30,9 +31,8 @@ async function load() {
   if (!session.branchId) return
   try { board.value = await get<VenueBoard>(`${base.value}/venues`); error.value = '' } catch (e) { error.value = venueErr(e) }
 }
-let timer = 0
-onMounted(() => { void desk.load(); void load(); timer = window.setInterval(load, 20000) })
-onBeforeUnmount(() => clearInterval(timer))
+onMounted(() => { void desk.load(); void load() })
+useEvery(20000, load)
 
 const sel = ref(0)
 const allTables = computed(() => (board.value?.kinds ?? []).flatMap(k => k.tables.map(x => ({ ...x, kind: k }))))

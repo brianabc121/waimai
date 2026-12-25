@@ -82,10 +82,14 @@ watch(mapOn, on => { if (on) void loadPins() })
 function dayName(g: { d: number; first: MeetupCard }): [string, string] {
   const tag = intlTag(), m = g.first
   const date = dateOf(m.starts_at, m.tz, tag), wd = weekdayOf(m.starts_at, m.tz, tag)
-  if (g.d <= 0) return [t('hz.today'), `${date} ${wd}`]
+  if (g.d < 0) return [t('hz.ph.started'), `${date} ${wd}`]
+  if (g.d === 0) return [t('hz.today'), `${date} ${wd}`]
   if (g.d === 1) return [t('hz.tomorrow'), `${date} ${wd}`]
   return [wd, date]
 }
+// those over have no day to come and take no sign-ups: the two filters that
+// ask for it go, or nothing would be there (review d70f746 F20-29)
+function toPast() { Object.assign(ask, { past: true, day: '', open: false }) }
 function search() { ask.q = typed.value.trim() }
 function resetFilter() { Object.assign(ask, { cat: '', who: '', open: false }) }
 // a city's address keeps the city chosen: another one leads to its own
@@ -119,11 +123,11 @@ onMounted(async () => {
     <template v-if="wide" #sort>
       <div class="pz-seg" role="tablist">
         <button v-for="s in MEETUP_SORTS" :key="s" type="button" role="tab" :aria-selected="ask.sort === s && !ask.past" :class="{ on: ask.sort === s && !ask.past }" :data-sort="s" @click="ask.sort = s; ask.past = false">{{ t('hz.sort.' + s) }}</button>
-        <button type="button" role="tab" :aria-selected="ask.past" :class="{ on: ask.past }" data-sort="past" data-testid="meetups-past" @click="ask.past = true">{{ t('hz.past') }}</button>
+        <button type="button" role="tab" :aria-selected="ask.past" :class="{ on: ask.past }" data-sort="past" data-testid="meetups-past" @click="toPast">{{ t('hz.past') }}</button>
       </div>
     </template>
     <template v-if="wide" #tools>
-      <nav class="pz-chips" data-testid="meetups-days">
+      <nav v-if="!ask.past" class="pz-chips" data-testid="meetups-days">
         <button v-for="d in MEETUP_DAYS" :key="d" type="button" :class="{ on: ask.day === d }" :data-day="d || 'all'" @click="ask.day = d">{{ t('hz.day.' + (d || 'all')) }}</button>
       </nav>
       <button type="button" class="pzk-b tog" :class="{ on: ask.free }" :aria-pressed="ask.free" data-testid="meetups-free" @click="ask.free = !ask.free">{{ t('hz.f.free') }}</button>
@@ -140,7 +144,7 @@ onMounted(async () => {
           <div class="k-chips"><button v-for="w in WHO" :key="w" type="button" :class="{ on: ask.who === w }" :data-who="w || 'all'" @click="ask.who = w; close()">{{ t('hz.who.' + (w || 'all')) }}</button></div>
         </template>
       </PzPick>
-      <button type="button" class="pzk-b tog" :class="{ on: ask.open }" :aria-pressed="ask.open" data-testid="meetups-open" @click="ask.open = !ask.open">{{ t('hz.f.open') }}</button>
+      <button v-if="!ask.past" type="button" class="pzk-b tog" :class="{ on: ask.open }" :aria-pressed="ask.open" data-testid="meetups-open" @click="ask.open = !ask.open">{{ t('hz.f.open') }}</button>
     </template>
     <template v-if="wide" #info>
       <small v-if="city" data-testid="meetups-range">{{ t('jb.city_km', { km: city.radius_km }) }}</small>
@@ -150,7 +154,7 @@ onMounted(async () => {
     <div v-if="!wide" class="pz-sub">
       <div class="pz-seg" role="tablist">
         <button v-for="s in MEETUP_SORTS" :key="s" type="button" role="tab" :aria-selected="ask.sort === s && !ask.past" :class="{ on: ask.sort === s && !ask.past }" :data-sort="s" @click="ask.sort = s; ask.past = false">{{ t('hz.sort.' + s) }}</button>
-        <button type="button" role="tab" :aria-selected="ask.past" :class="{ on: ask.past }" data-sort="past" data-testid="meetups-past" @click="ask.past = true">{{ t('hz.past') }}</button>
+        <button type="button" role="tab" :aria-selected="ask.past" :class="{ on: ask.past }" data-sort="past" data-testid="meetups-past" @click="toPast">{{ t('hz.past') }}</button>
       </div>
       <div class="pz-end">
         <button v-if="key" type="button" class="pz-filter" :class="{ on: showMap }" :aria-pressed="showMap" data-testid="meetups-map-toggle" @click="showMap = !showMap">
@@ -162,7 +166,7 @@ onMounted(async () => {
       </div>
     </div>
     <nav v-if="!wide" class="pz-chips" data-testid="meetups-days">
-      <button v-for="d in MEETUP_DAYS" :key="d" type="button" :class="{ on: ask.day === d }" :data-day="d || 'all'" @click="ask.day = d">{{ t('hz.day.' + (d || 'all')) }}</button>
+      <template v-if="!ask.past"><button v-for="d in MEETUP_DAYS" :key="d" type="button" :class="{ on: ask.day === d }" :data-day="d || 'all'" @click="ask.day = d">{{ t('hz.day.' + (d || 'all')) }}</button></template>
       <button type="button" :class="{ on: ask.free }" data-testid="meetups-free" @click="ask.free = !ask.free">{{ t('hz.f.free') }}</button>
     </nav>
 
@@ -203,7 +207,7 @@ onMounted(async () => {
               <button v-for="c in MEETUP_CATS" :key="c" type="button" :class="{ on: ask.cat === c }" :data-cat="c" @click="ask.cat = c">{{ catName(c) }}</button></div>
             <h4>{{ t('hz.f.who') }}</h4>
             <div class="chips"><button v-for="w in WHO" :key="w" type="button" :class="{ on: ask.who === w }" @click="ask.who = w">{{ t('hz.who.' + (w || 'all')) }}</button></div>
-            <label class="sw"><span>{{ t('hz.f.open') }}</span><input v-model="ask.open" type="checkbox" data-testid="meetups-open" /></label>
+            <label v-if="!ask.past" class="sw"><span>{{ t('hz.f.open') }}</span><input v-model="ask.open" type="checkbox" data-testid="meetups-open" /></label>
           </div>
           <div class="sheet-foot two">
             <button type="button" class="btn" @click="resetFilter">{{ t('jb.f.reset') }}</button>

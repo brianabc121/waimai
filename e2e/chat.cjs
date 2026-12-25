@@ -312,7 +312,7 @@ await desk.click(tid('order-chat'))
 await desk.waitForURL(u => u.pathname === '/merchant/messages' && u.searchParams.get('c'))
 await desk.waitForSelector(`${tid('chat-order-card')}:has-text("${orderNo}")`)
 // the page first counts what is unread already; only what comes after that is "new"
-const counted = desk.waitForResponse(r => r.url().includes('/chats?') && r.url().includes('unread=1'))
+const counted = desk.waitForResponse(r => /\/badges\?.*\bchat\b/.test(r.url()))
 await desk.goto(BASE + '/merchant/orders')
 await desk.waitForSelector(`:text("${orderNo}")`)
 await counted

@@ -81,7 +81,7 @@ const { online } = useLive(() => `/customer/orders/${props.token}/events`, async
     if (e instanceof ApiError && e.status === 404) missing.value = true
     throw e
   }
-})
+}, { quiet: true })
 
 const status = computed(() => order.value?.display_status ?? '')
 // a service order has its own top (docs/ORDER_KIND_DESIGN.md §7.3)

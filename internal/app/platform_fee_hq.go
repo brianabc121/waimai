@@ -57,7 +57,7 @@ func (a *App) HQFeeLines(ctx context.Context, sc *HQScope, office int64, f FeeLi
 // the platform's files of one merchant write their times in.
 func (a *App) FeeBookZone(ctx context.Context, merchantID int64) string {
 	tz := "UTC"
-	if err := a.DB.QueryRow(ctx, `SELECT `+feeBookTZ, merchantID).Scan(&tz); err != nil {
+	if err := a.DB.QueryRow(ctx, `SELECT `+feeBookZone("$1::bigint"), merchantID).Scan(&tz); err != nil {
 		return "UTC"
 	}
 	return tz

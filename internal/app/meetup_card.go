@@ -30,8 +30,9 @@ const meetupOutSQL = `(p.meetup_id IS NULL AND p.shot_of IS NULL AND p.yp_id IS 
 // home and the page to join one. One of a meetup only while the meetup is
 // for everybody: whose words those pages show, with its link in the card, is
 // not for "those with the link" or "our groups" alone (HZ12; review d70f746
-// B38…-3).
-const brandPublicSQL = `(` + postPublicSQL + ` AND (p.meetup_id IS NULL OR EXISTS (SELECT 1 FROM meetups bm WHERE bm.id = p.meetup_id AND bm.audience = 'public')))`
+// B38…-3). Never one of a directory entry: that is on the entry's own page
+// (docs/YELLOW_PAGES_DESIGN.md HY44).
+const brandPublicSQL = `(` + postPublicSQL + ` AND p.yp_id IS NULL AND (p.meetup_id IS NULL OR EXISTS (SELECT 1 FROM meetups bm WHERE bm.id = p.meetup_id AND bm.audience = 'public')))`
 
 // meetupSendableSQL: a meetup's card goes in a message while it is to come
 // and its post is out; one only for those with its link, with its link now
@@ -492,6 +493,9 @@ type MeetupPage struct {
 	// whether its post is in the plaza's feed (HZ13)
 	Lang   string `json:"lang,omitempty"`
 	InFeed bool   `json:"in_feed,omitempty"`
+	// to its host, for holding it again: the fewest they asked for, before
+	// "就这些人，去！" made it those going (review d70f746 B47a-27)
+	MinOwn *int `json:"min_own,omitempty"`
 	// the day and after (HZ34–HZ37): check-in is held, open now; the host
 	// marks 没来 now; the one looking's own code, when they arrived, their
 	// 没来; its 晒一晒, and whether they may post one
@@ -745,6 +749,9 @@ func (a *App) meetupPage(ctx context.Context, v CardViewer, id int64, code, lang
 			return nil, err
 		}
 		out.Lang = m.Lang
+		if err := a.DB.QueryRow(ctx, `SELECT coalesce(min_own, min_people) FROM meetups WHERE id=$1`, m.ID).Scan(&out.MinOwn); err != nil {
+			return nil, err
+		}
 		if m.PostID != 0 {
 			if err := a.DB.QueryRow(ctx, `SELECT coalesce((SELECT plaza = 'in' FROM posts WHERE id=$1), false)`, m.PostID).Scan(&out.InFeed); err != nil {
 				return nil, err
@@ -824,6 +831,13 @@ type MeetupList struct {
 
 const meetupPageSize = 20
 
+// weekendSQL: a day is of the coming Saturday and Sunday, or of today and
+// tomorrow when today is one: up to the Sunday that ends this week (review
+// d70f746 B47a-31: a Sunday listed next Saturday too).
+func weekendSQL(day, today string) string {
+	return `extract(isodow FROM ` + day + `) IN (6, 7) AND ` + day + ` BETWEEN ` + today + ` AND ` + today + ` + 7 - extract(isodow FROM ` + today + `)::int`
+}
+
 // Meetups lists the channel: public meetups to come in the city's circle.
 // Where one is, is where its post is (p.lat, p.lng): a private place is there
 // only near it (HZ58), as its pin is, so moving the point asked from about
@@ -894,8 +908,7 @@ func (a *App) Meetups(ctx context.Context, q MeetupQuery) (*MeetupList, error) {
 	case "tomorrow":
 		where += ` AND ` + local + ` = ` + today + ` + 1`
 	case "weekend":
-		// the coming Saturday and Sunday, or today and tomorrow when it is one
-		where += ` AND extract(isodow FROM m.starts_at AT TIME ZONE ` + meetupTZ + `) IN (6, 7) AND ` + local + ` BETWEEN ` + today + ` AND ` + today + ` + 6`
+		where += ` AND ` + weekendSQL(local, today)
 	default:
 		d, err := time.Parse("2006-01-02", q.Day)
 		if err != nil {

@@ -65,7 +65,7 @@ async function load() {
   if (picked.value === id) orders.value = o
   loaded.value = true
 }
-const live = useLive(() => `/merchant/branches/${bid}/events`, load)
+const live = useLive(() => `/merchant/branches/${bid}/events`, load, { quiet: true })
 // what the latest read failed with: gone again with the next good one
 const stale = live.error
 void payCodes(bid).then(c => { codes.value = c }).catch(() => null)

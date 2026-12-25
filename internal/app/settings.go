@@ -75,6 +75,11 @@ var settingDefs = []settingDef{
 	{"MENU_VISION_DAILY_LIMIT", "vision", false, func(c *config.Config) *string { return &c.MenuVisionDailyLimit }},
 	{"GOOGLE_VISION_API_KEY", "vision", true, func(c *config.Config) *string { return &c.GoogleVisionKey }},
 	{"TRACK17_KEY", "parcel_track", true, func(c *config.Config) *string { return &c.Track17Key }},
+	// the rates page's source and alerts (docs/EXCHANGE_RATE_DESIGN.md §11, §12)
+	{"FX_SOURCE", "fx", false, func(c *config.Config) *string { return &c.FXSource }},
+	{"FX_SOURCE_URL", "fx", false, func(c *config.Config) *string { return &c.FXSourceURL }},
+	{"FX_OXR_APP_ID", "fx", true, func(c *config.Config) *string { return &c.FXOXRAppID }},
+	{"FX_ALERT_WEBHOOK", "fx", true, func(c *config.Config) *string { return &c.FXAlertWebhook }},
 	// the platform's emails: the results of news complaints (review 5b80f72 B26-7)
 	{"MAIL_SMTP_URL", "mail", true, func(c *config.Config) *string { return &c.MailSMTPURL }},
 	{"MAIL_FROM", "mail", false, func(c *config.Config) *string { return &c.MailFrom }},
@@ -629,6 +634,9 @@ type SettingsView struct {
 		Track17 string `json:"track17"`
 		// Mail: the platform's emails are sent (a mail server is set up).
 		Mail bool `json:"mail"`
+		// FX: where the rates page reads the prices (frankfurter, url, oxr,
+		// stub; docs/EXCHANGE_RATE_DESIGN.md §11.1).
+		FX string `json:"fx"`
 	} `json:"active"`
 	// WeakSecret: no DATA_KEY is set, so the keys are sealed with one made
 	// from APP_SECRET (tests and demos; a real site does not start so).
@@ -700,6 +708,10 @@ func (a *App) settingsView(saved map[string]storedSetting) *SettingsView {
 	out.Active.SMS = cfg.SMSProvider
 	out.Active.Site = strings.ToLower(cfg.StoreSiteDomain)
 	out.Active.RiderChatHours = riderChatHours(&cfg)
+	out.Active.FX = strings.ToLower(strings.TrimSpace(cfg.FXSource))
+	if out.Active.FX == "" {
+		out.Active.FX = "frankfurter"
+	}
 	out.Active.Track17 = keyState(strings.TrimSpace(cfg.Track17Key))
 	if out.Active.Track17 == "on" && strings.TrimSpace(cfg.Track17Key) == "off" {
 		out.Active.Track17 = "off"
@@ -799,7 +811,11 @@ func checkSetting(key, v string) error {
 		if n, err := strconv.Atoi(v); err != nil || n < lo || n > hi {
 			return ErrValidation(fmt.Sprintf("%s must be a number from %d to %d", key, lo, hi))
 		}
-	case "AI_ALERT_WEBHOOK", "SMS_WEBHOOK_URL":
+	case "FX_SOURCE":
+		if v != "frankfurter" && v != "url" && v != "oxr" && v != "stub" {
+			return ErrValidation("FX_SOURCE must be frankfurter, url, oxr or stub")
+		}
+	case "AI_ALERT_WEBHOOK", "SMS_WEBHOOK_URL", "FX_ALERT_WEBHOOK", "FX_SOURCE_URL":
 		// phone numbers, codes and alerts: https on the internet (SEC-13)
 		if err := safeurl.HTTPS(v); err != nil {
 			return ErrValidation(key + " " + err.Error())

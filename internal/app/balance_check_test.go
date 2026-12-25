@@ -3184,3 +3184,181 @@ func TestBalanceSampleMerchantBalanceToTg(t *testing.T) {
 	}
 	walletClean(t)
 }
+
+// B-S94 (W73, W77; TG15): a merchant stopped for its fees has no ads and
+// pays for no click; its 推广金 stays as it is, the fee book and the 推广金
+// each get nothing of the other; paid up, its ads go on.
+//
+//	six stores deliver to the customer; the 6th, 600 m away, bids 3.00 alone
+//	  (its own limit of fees 30.00) and holds 500.00: tg_balance 500.00, tg_paid −500.00
+//	its ad at the 2nd place, clicked: no one after it, the floor 1.00:
+//	  available 500.00 − 1.00 = 499.00, nothing booked yet
+//	two pickups of 390.00 in the mall: fees 19.50 + 19.50 = 39.00 > 30.00: stopped
+//	the mall: five stores, no ad; a card of its shown before, clicked: not
+//	  charged; the 推广金 500.00 held, 1.00 waiting; the fee book owes 39.00
+//	39.00 received for the fees: working; its ad again, clicked: 1.00
+//	the hour booked: tg_balance 500.00 − 2.00 = 498.00, tg_spent 2.00
+//	498.00 − 500.00 + 0 + 2.00 + 0 = 0; the fee book: 0 − 39.00 + 39.00 = 0
+func TestBalanceSampleTgFeeStopped(t *testing.T) {
+	tgAdsOn(t)
+	ctx, a := context.Background(), testApp
+	admin := adminActor(t)
+	spot := tgSpot()
+	var shops []*tgShop
+	for i := range 6 {
+		shops = append(shops, tgShopAt(t, spot, float64(100*(i+1)), nil))
+	}
+	s := shops[5]
+	s.ownFeeLimit(t, 3000)
+	s.fund(t, 50000)
+	s.bid(t, 300, 10000)
+	s.tg(t, "B-S94 500.00", tgAccts{Balance: 50000, Paid: -50000})
+
+	order, ads := tgOrder(t, tgMall(t, spot, nil), shops)
+	if !slices.Equal(order, []int{0, 5, 1, 2, 3, 4}) || len(ads) != 1 {
+		t.Fatalf("B-S94 the list: %v, ads at %v", order, ads)
+	}
+	if r := tgClick(t, ads[2], app.TgClickInput{}); !r.Charged {
+		t.Fatalf("B-S94 the ad: %+v", r)
+	}
+	_, ads = tgOrder(t, tgMall(t, spot, nil), shops)
+	before := ads[2]
+	if w := s.wallet(t); w.Balance != 50000 || w.Pending != 100 || w.Available != 49900 {
+		t.Fatalf("B-S94 a click: %+v", w)
+	}
+
+	s.pickup(t, false, 39000)
+	s.pickup(t, false, 39000)
+	if st := s.feeState(t); !st.Locked {
+		t.Fatalf("B-S94 39.00 of 30.00: %+v", st)
+	}
+	order, ads = tgOrder(t, tgMall(t, spot, nil), shops)
+	if !slices.Equal(order, []int{0, 1, 2, 3, 4}) || len(ads) != 0 {
+		t.Fatalf("B-S94 stopped: %v, ads at %v", order, ads)
+	}
+	if r := tgClick(t, before, app.TgClickInput{}); !r.Counted || r.Charged {
+		t.Fatalf("B-S94 a card shown before: %+v", r)
+	}
+	if cs := s.clicks(t); cs[0].Reason != "off" {
+		t.Fatalf("B-S94 the click while stopped: %+v", cs[0])
+	}
+	s.tg(t, "B-S94 stopped", tgAccts{Balance: 50000, Paid: -50000})
+	if w := s.wallet(t); w.Pending != 100 || w.Available != 49900 {
+		t.Fatalf("B-S94 stopped: %+v", w)
+	}
+	s.book(t, "B-S94 stopped", feeAccts{Due: 3900, Charged: -3900})
+
+	_, err := a.RecordFeeReceipt(ctx, admin, s.merchantID, app.FeeReceiptInput{Currency: "PHP", Amount: 3900, Method: "bank",
+		Note: "银行到账"}, uniq("r"))
+	noErr(t, err)
+	if st := s.feeState(t); st.Locked {
+		t.Fatalf("B-S94 paid up: %+v", st)
+	}
+	order, ads = tgOrder(t, tgMall(t, spot, nil), shops)
+	if !slices.Equal(order, []int{0, 5, 1, 2, 3, 4}) || len(ads) != 1 {
+		t.Fatalf("B-S94 working again: %v, ads at %v", order, ads)
+	}
+	if r := tgClick(t, ads[2], app.TgClickInput{}); !r.Charged {
+		t.Fatalf("B-S94 the ad again: %+v", r)
+	}
+	tgBookHour(t, s.merchantID)
+	s.tg(t, "B-S94 the hour", tgAccts{Balance: 49800, Paid: -50000, Spent: 200})
+	s.book(t, "B-S94 the hour", feeAccts{Charged: -3900, Received: 3900})
+	var kinds []string
+	for _, l := range tgJournals(t, s.merchantID) {
+		kinds = append(kinds, l.Kind)
+	}
+	if !slices.Equal(kinds, []string{"tg_pay", "tg_charge"}) {
+		t.Fatalf("B-S94 the 推广金's journals: %v", kinds)
+	}
+	walletClean(t)
+}
+
+// B-S95 (W73, W74, W75, W78; TG33, §9.4): an hour's clicks are one journal;
+// a click the platform gives back is its own.
+//
+//	a transfer of 2,000.00 confirmed: tg_balance 2,000.00, tg_paid −2,000.00
+//	in one hour 27 paid clicks: 25 × 3.37 = 84.25, one at 3.68, one at 3.02:
+//	  84.25 + 3.68 + 3.02 = 90.95; the day took 90.95 of its 300.00;
+//	  available 2,000.00 − 90.95 = 1,909.05, nothing booked yet
+//	the hour booked, one tg_charge (tg_charge:<merchant>:PHP:<hour>):
+//	  tg_balance 2,000.00 − 90.95 = 1,909.05, tg_spent 90.95
+//	the 3.68 given back by the platform, with why:
+//	  tg_balance 1,909.05 + 3.68 = 1,912.73, tg_spent 90.95 − 3.68 = 87.27;
+//	  once only; the day still took 90.95
+//	1,912.73 asked back and sent: tg_balance 0, tg_out 1,912.73
+//	0 − 2,000.00 + 0 + 87.27 + 1,912.73 = 0
+func TestBalanceSampleTgClicksBooked(t *testing.T) {
+	tgAdsOn(t)
+	ctx, a := context.Background(), testApp
+	admin := adminActor(t)
+	s := tgShopAt(t, tgSpot(), 100, nil)
+	acc := feePayAccount(t)
+	p := s.tgSay(t, s.owner, acc.ID, 200000, "5521")
+	_, err := a.ConfirmTgTopup(ctx, admin, p.ID, 0, "", uniq("c"))
+	noErr(t, err)
+	s.tg(t, "B-S95 2,000.00", tgAccts{Balance: 200000, Paid: -200000})
+	s.bid(t, 500, 30000)
+
+	prices := []int64{368, 302}
+	for range 25 {
+		prices = append(prices, 337)
+	}
+	for i, price := range prices {
+		if r := tgClick(t, s.token(price, 500, 0), app.TgClickInput{}); !r.Charged {
+			t.Fatalf("B-S95 click %d: %+v", i+1, r)
+		}
+	}
+	if spent, n, _ := s.day(t); spent != 9095 || n != 27 {
+		t.Fatalf("B-S95 the day: %d in %d", spent, n)
+	}
+	if w := s.wallet(t); w.Balance != 200000 || w.Pending != 9095 || w.Available != 190905 {
+		t.Fatalf("B-S95 27 clicks: %+v", w)
+	}
+	s.tg(t, "B-S95 27 clicks", tgAccts{Balance: 200000, Paid: -200000})
+
+	tgBookHour(t, s.merchantID)
+	s.tg(t, "B-S95 the hour", tgAccts{Balance: 190905, Paid: -200000, Spent: 9095})
+	lines := tgJournals(t, s.merchantID)
+	if len(lines) != 2 || lines[1].Kind != "tg_charge" || lines[1].Balance != -9095 || lines[1].Other != "tg_spent" || lines[1].After != 190905 ||
+		!strings.HasPrefix(lines[1].Key, fmt.Sprintf("tg_charge:%d:PHP:", s.merchantID)) || lines[1].Note != "27 次点击" {
+		t.Fatalf("B-S95 the hour's journal: %+v", lines)
+	}
+	cs := s.clicks(t)
+	var back int64
+	for _, c := range cs {
+		if !c.Booked {
+			t.Fatalf("B-S95 a click not booked: %+v", c)
+		}
+		if c.Price == 368 {
+			back = c.ID
+		}
+	}
+	if w := s.wallet(t); w.Pending != 0 || w.Available != 190905 {
+		t.Fatalf("B-S95 booked: %+v", w)
+	}
+
+	_, err = a.BackTgClick(ctx, admin, back, "申诉通过：同一台手机连点", uniq("b"))
+	noErr(t, err)
+	s.tg(t, "B-S95 3.68 given back", tgAccts{Balance: 191273, Paid: -200000, Spent: 8727})
+	_, err = a.BackTgClick(ctx, admin, back, "申诉通过：同一台手机连点", uniq("b"))
+	wantCode(t, err, "TG_NOT_PAID")
+	if spent, n, _ := s.day(t); spent != 9095 || n != 27 {
+		t.Fatalf("B-S95 the day after: %d in %d", spent, n)
+	}
+
+	day := time.Now().In(time.FixedZone("PHT", 8*3600)).Format("2006-01-02")
+	f, err := a.AskTgRefund(ctx, s.owner, s.branchID, uniq("f"), app.TgRefundAsk{Amount: 191273, SendTo: "BDO 林某 0012 3456 7890"})
+	noErr(t, err)
+	_, err = a.PayTgRefund(ctx, admin, f.ID, app.TgRefundPay{PaidOn: day, TransferRef: "BDO-9031"}, uniq("p"))
+	noErr(t, err)
+	s.tg(t, "B-S95 paid back", tgAccts{Paid: -200000, Spent: 8727, Out: 191273})
+	var kinds []string
+	for _, l := range tgJournals(t, s.merchantID) {
+		kinds = append(kinds, l.Kind)
+	}
+	if !slices.Equal(kinds, []string{"tg_pay", "tg_charge", "tg_click_back", "tg_refund"}) {
+		t.Fatalf("B-S95 the journals: %v", kinds)
+	}
+	walletClean(t)
+}
