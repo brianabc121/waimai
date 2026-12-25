@@ -1109,3 +1109,11 @@ crontab -e
 - 搜索引擎：`/rates`、`/rates/cny-php` 这类一对一页、`/rates/about` 由服务器出首屏（和别的公开页面一样走 `/__page`），**更新时换新的 `deploy/nginx.conf`**（公开页面那一条加了 `rates`），否则这几页只有空白的 index.html。站点地图多了 `/sitemap-rates.xml`（总索引里自动有）。
 - 汇率表只给汇率页看，不进任何算钱的地方（订单、余额、服务费、集运）。
 
+
+## 30. 平台运营接口（冷启动补数据）
+
+平台自己的脚本用运营密钥（`hm_ops_…`）调 `https://order.<域名>/ops/v1/…`，批量建运营号、看动态、以运营号评论和关注（docs/OPS_API_DESIGN.md）。
+
+- **更新时换新的 `deploy/nginx.conf`**：加了 `location /ops/`（和 `/platform/` 一样转给 api），旧的 nginx.conf 会把 `/ops/v1` 当成网页，脚本拿到的是 index.html。
+- 运营密钥在平台后台建（接口 `/api/v1/admin/ops/keys`，页面在第一批下）：只有开了两步验证的平台管理员能建，要再输一次密码，必须填脚本所在服务器的 IP，最长 90 天，最多 10 把。密钥只在建好时显示一次，丢了就换新（新旧并存 24 小时）。沙箱站建的是测试密钥（`hm_ops_test_…`），只能在沙箱站用。
+- 想马上停掉所有运营号的写操作，在后台“冷启动”的额度里打开“总开关”（`/api/v1/admin/ops/rules` 的 `off`），读照常。
