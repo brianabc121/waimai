@@ -463,7 +463,7 @@ async function submit() {
       <div class="stack co-main">
       <div v-if="bothServices && !gorderId && !runCode" class="co-seg" role="tablist" data-testid="service-toggle">
         <button type="button" role="tab" :aria-selected="delivery" :class="{ on: delivery }" data-testid="service-delivery" @click="setService('delivery')">{{ t('co.svc_delivery') }}</button>
-        <button type="button" role="tab" :aria-selected="!delivery" :class="{ on: !delivery }" data-testid="service-pickup" @click="setService('pickup')">{{ t('co.svc_pickup') }}</button>
+        <button data-help="co-pickup" type="button" role="tab" :aria-selected="!delivery" :class="{ on: !delivery }" data-testid="service-pickup" @click="setService('pickup')">{{ t('co.svc_pickup') }}</button>
       </div>
       <div v-if="error" class="banner bad co-msg">{{ error }} <button class="btn link" @click="requote">{{ t('retry') }}</button></div>
       <div v-if="notice" class="banner warn co-msg">{{ notice }}</div>
@@ -521,7 +521,7 @@ async function submit() {
               <small v-else-if="eta" data-testid="eta">{{ t('co.eta', { n: eta }) }}</small></span>
             <svg v-if="!scheduled && !mustSchedule" class="ok" viewBox="0 0 24 24" width="22" height="22"><circle cx="12" cy="12" r="11" fill="currentColor" /><path d="m7 12.5 3.2 3L17 9" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" /></svg>
           </button>
-          <button v-if="slots.length" type="button" class="co-when" :class="{ on: !!scheduled }" data-testid="when-later" @click="showSlots = true">
+          <button data-help="co-later" v-if="slots.length" type="button" class="co-when" :class="{ on: !!scheduled }" data-testid="when-later" @click="showSlots = true">
             <svg class="ic" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="5" width="17" height="15" rx="2" /><path d="M3.5 10h17M8 3v4M16 3v4M8 14h.01M12 14h.01M16 14h.01" /></svg>
             <span class="txt"><b>{{ t(delivery ? 'co.later_delivery' : 'co.later_pickup') }}</b>
               <small>{{ scheduled ? whenText(scheduled, tz) : t('co.pick_time') }}</small></span>
@@ -531,7 +531,7 @@ async function submit() {
       </div>
 
       <div class="card co-card co-note">
-        <label class="field" style="margin:0"><span>{{ t('order_note') }}</span><input v-model="cart.note" maxlength="300" :placeholder="t('co.note_ph')" data-testid="co-note-in" /></label>
+        <label class="field" style="margin:0"><span>{{ t('order_note') }}</span><input data-help="co-note" v-model="cart.note" maxlength="300" :placeholder="t('co.note_ph')" data-testid="co-note-in" /></label>
         <NotePicker v-if="orderNotes.length" class="co-ntags" :groups="orderNotes" :model-value="orderTagIds" data-testid="co-order-notes"
           @update:model-value="cart.noteTags = $event" />
         <NoteMemoryChips v-if="customer.verified" v-model="cart.note" class="co-mem" pill manage :label="t('nm.c.mine')" :mine="orderMine" :max="300"
@@ -620,7 +620,7 @@ async function submit() {
             <div v-for="d in quote.dish_discounts ?? []" :key="'d' + d.promotion_id" class="co-row disc hl" data-testid="dish-line">
               <span>{{ pick(d.name, d.name_en) || t('cp.kind.dish_promotion') }}</span><span>−{{ money(d.amount, cur) }}</span></div>
             <div class="co-row disc hl" v-if="quote.totals.promotion_discount" data-testid="promo-line"><span>{{ promoName || t('discount') }}</span><span>−{{ money(quote.totals.promotion_discount, cur) }}</span></div>
-            <button v-if="choices.length" type="button" class="co-coupons" data-testid="coupon-row" @click="showCoupons = true">
+            <button data-help="co-coupons" v-if="choices.length" type="button" class="co-coupons" data-testid="coupon-row" @click="showCoupons = true">
               <span>{{ t('cp.coupons') }} <small>{{ coupons.length ? t('cp.picked', { n: coupons.length }) : choices.some(c => c.usable) ? t('cp.none_picked') : t('cp.none_usable', { n: choices.length }) }}</small></span>
               <span><b v-if="couponOff">{{ t('cp.saves', { amt: money(couponOff, cur) }) }}</b> <span class="rtl-flip">›</span></span>
             </button>

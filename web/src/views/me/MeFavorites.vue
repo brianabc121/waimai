@@ -50,7 +50,7 @@ async function toggle(s: MyStore) {
             <img v-small="90" v-if="s.logo_url" :src="s.logo_url" alt="" class="me-logo" /><span v-else class="me-logo">{{ title(s).slice(0, 1) }}</span>
             <span class="grow"><b>{{ title(s) }}</b><span class="small muted">{{ sub(s) }}</span></span>
           </router-link>
-          <button class="pill" data-testid="fav-remove" @click="toggle(s)">{{ t('mf.unfav') }}</button>
+          <button data-help="fav-remove" class="pill" data-testid="fav-remove" @click="toggle(s)">{{ t('mf.unfav') }}</button>
         </div>
       </div>
       <template v-if="visited.length">
@@ -61,7 +61,7 @@ async function toggle(s: MyStore) {
               <img v-small="90" v-if="s.logo_url" :src="s.logo_url" alt="" class="me-logo" /><span v-else class="me-logo">{{ title(s).slice(0, 1) }}</span>
               <span class="grow"><b>{{ title(s) }}</b><span class="small muted">{{ sub(s) }}</span></span>
             </router-link>
-            <button class="pill red" data-testid="fav-add" @click="toggle(s)">{{ t('mf.fav') }}</button>
+            <button data-help="fav-add" class="pill red" data-testid="fav-add" @click="toggle(s)">{{ t('mf.fav') }}</button>
           </div>
         </div>
       </template>

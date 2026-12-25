@@ -104,12 +104,12 @@ const tiers = ['all', 'month', 'self'] as const
         <label class="sw"><span>{{ t('lv.shown') }}<small>{{ t('lv.shown_sub') }}</small></span><input :checked="levelShown" type="checkbox" role="switch" data-testid="privacy-level" @change="saveLevel" /></label>
       </div>
       <div v-if="got" class="card me-rows">
-        <label class="sw"><span>{{ t('pz.show_city') }}</span><input v-model="p.show_city" type="checkbox" role="switch" data-testid="privacy-city" @change="save" /></label>
+        <label class="sw"><span>{{ t('pz.show_city') }}</span><input data-help="pv-city" v-model="p.show_city" type="checkbox" role="switch" data-testid="privacy-city" @change="save" /></label>
         <label class="sw"><span>{{ t('pz.show_stores') }}<small>{{ t('pz.show_stores_sub') }}</small></span><input v-model="p.show_stores" type="checkbox" role="switch" data-testid="privacy-stores" @change="save" /></label>
         <!-- docs/PROFILE_MOMENTS_DESIGN.md §6.3, §8.4 -->
         <label class="sw"><span>{{ t('pf.shops_see') }}<small>{{ t('pf.shops_see_sub') }}</small></span><input v-model="p.shops_see" type="checkbox" role="switch" data-testid="privacy-shops" @change="save" /></label>
         <!-- 群友私聊 (docs/USER_GROUP_DESIGN.md §21) -->
-        <label class="sw"><span>{{ t('dm.set') }}<small>{{ t('dm.set_hint') }}</small></span><input v-model="p.dm" type="checkbox" role="switch" data-testid="privacy-dm" @change="save" /></label>
+        <label class="sw"><span>{{ t('dm.set') }}<small>{{ t('dm.set_hint') }}</small></span><input data-help="pv-dm" v-model="p.dm" type="checkbox" role="switch" data-testid="privacy-dm" @change="save" /></label>
       </div>
       <div v-if="got && p.far_on" class="card me-rows">
         <label class="sw"><span>{{ t('pz.far_ok') }}<small>{{ t('pz.far_ok_sub') }}</small></span><input v-model="p.far" type="checkbox" role="switch" data-testid="privacy-far" @change="save" /></label>

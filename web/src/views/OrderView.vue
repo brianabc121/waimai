@@ -401,15 +401,15 @@ async function copyNo() {
                 <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path :d="ICONS.again" /></svg>{{ t('sb.c.again') }}</button>
               <button v-if="failed && selfEdit === 'open'" class="btn act" data-testid="act-fail-edit" @click="editing = true">
                 <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path :d="ICONS.bag" /></svg>{{ t('sb.c.change') }}</button>
-              <button v-if="status === 'pending_acceptance'" class="btn act" data-testid="act-cancel" @click="cancel">
+              <button data-help="od-cancel" v-if="status === 'pending_acceptance'" class="btn act" data-testid="act-cancel" @click="cancel">
                 <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path :d="ICONS.shut" /></svg>{{ t('cancel_order') }}</button>
-              <button v-if="canAftersale" class="btn act" data-testid="act-aftersale" @click="as.open = true">
+              <button data-help="od-aftersale" v-if="canAftersale" class="btn act" data-testid="act-aftersale" @click="as.open = true">
                 <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path :d="ICONS.back" /></svg>{{ t('as.apply') }}</button>
               <a v-if="onTheWay && order.delivery?.rider_phone" class="btn act" :class="{ primary: waitUntil != null }" data-testid="act-rider" :href="'tel:' + order.delivery.rider_phone">
                 <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path :d="ICONS.phone" /></svg>{{ t(waitUntil != null ? 'sb.c.call_rider' : 'od.call_rider') }}</a>
               <router-link v-if="order.rider_chat" class="btn act" data-testid="act-rider-chat" :to="`/chat/rider/${token}`">
                 <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path :d="ICONS.chat" /></svg>{{ t(order.rider_chat.open ? 'rc.title' : 'rc.history') }}<i v-if="order.rider_chat.unread" class="od-num" data-testid="act-rider-unread">{{ order.rider_chat.unread > 99 ? '99+' : order.rider_chat.unread }}</i></router-link>
-              <router-link v-if="store" class="btn act" data-testid="act-chat" :to="`/chat/${store.slug}`">
+              <router-link data-help="od-chat" v-if="store" class="btn act" data-testid="act-chat" :to="`/chat/${store.slug}`">
                 <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path :d="ICONS.chat" /></svg>{{ t('ch.contact_store') }}</router-link>
               <button v-if="!failed" class="btn act primary" data-testid="act-again" :disabled="againBusy" @click="again">
                 <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path :d="ICONS.again" /></svg>{{ t('ol.again') }}</button>
@@ -423,7 +423,7 @@ async function copyNo() {
           <!-- a store's 拼单: its 取餐号, where it is, and paying first -->
           <OrderRun v-if="order.run" :order="order" :token="token" @update="o => { if (!order || o.version >= order.version) order = o }" />
 
-          <button v-if="canAdd" class="od-card od-add" data-testid="act-addon" @click="addDishes">
+          <button data-help="od-addon" v-if="canAdd" class="od-card od-add" data-testid="act-addon" @click="addDishes">
             <b>{{ t('ao.c.add') }}</b><span>{{ t(order.service_type === 'pickup' ? 'ao.c.hint_p' : 'ao.c.hint_d') }}</span>
             <small v-if="(order.addon?.customer_left ?? 0) < 3">{{ t('ao.c.left', { n: order.addon?.customer_left ?? 0 }) }}</small>
           </button>
@@ -546,7 +546,7 @@ async function copyNo() {
             <div><small><svg class="pin" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path :d="ICONS.bag" /></svg>{{ t('od.pickup_at_store') }}</small><b>{{ storeName }}</b><span>{{ store.address }}</span></div>
           </div>
           <div v-if="selfEdit === 'open'" class="od-selfedit">
-            <button class="od-copy" data-testid="act-self-edit" @click="editing = true">{{ t(isParcel && order.service_type === 'pickup' ? 'oe.c.btn_point' : order.service_type === 'pickup' ? 'oe.c.btn_pickup' : 'oe.c.btn') }}</button>
+            <button data-help="od-edit" class="od-copy" data-testid="act-self-edit" @click="editing = true">{{ t(isParcel && order.service_type === 'pickup' ? 'oe.c.btn_point' : order.service_type === 'pickup' ? 'oe.c.btn_pickup' : 'oe.c.btn') }}</button>
             <small v-if="(order.customer_edits ?? 0) > 0" class="muted">{{ t('oe.c.left_n', { n: SELF_EDITS - (order.customer_edits ?? 0) }) }}</small></div>
           <p v-else-if="selfEdit === 'rider'" class="od-selfedit muted" data-testid="self-edit-rider">{{ t('oe.c.why.on_the_way') }}
             <router-link v-if="order.rider_chat?.open" class="od-copy" :to="`/chat/rider/${token}`">{{ t('oe.c.contact_rider') }}</router-link></p>

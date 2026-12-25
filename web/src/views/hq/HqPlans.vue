@@ -68,7 +68,7 @@ const roundText = (r: number) => r > 1 ? money(r, cur.value) : t('ls.pl.round1')
   <div class="page ox-page" data-testid="hq-plans">
     <div class="ox-head">
       <div><h1>{{ t('ls.nav.plans') }}</h1><p class="ox-sub">{{ t('ls.pl.sub') }}</p></div>
-      <div v-if="may" class="ox-acts"><button class="btn primary" data-testid="hq-plan-new" :disabled="!data || !freeGroups.length" :title="data && !data.groups.length ? t('ls.pl.no_groups') : ''"
+      <div v-if="may" class="ox-acts"><button data-help="hq-plan-new" class="btn primary" data-testid="hq-plan-new" :disabled="!data || !freeGroups.length" :title="data && !data.groups.length ? t('ls.pl.no_groups') : ''"
         @click="edit()">+ {{ t('ls.pl.new') }}</button></div>
     </div>
     <div v-if="error" class="banner bad">{{ error }}</div>
