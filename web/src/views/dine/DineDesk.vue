@@ -4,6 +4,7 @@
 // take orders by tapping only. This is the table map (§5), opening a table
 // (§6), moving it and changing the guests; the order screen and the bill are
 // DineOrder and DineBill.
+import HelperAsk from '../../help/HelperAsk.vue'
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
 import { ApiError, get, patch, post } from '../../api'
@@ -256,6 +257,7 @@ function stText(it: { prep_status: string; served_at: string | null; batch_at?: 
         <button class="dd-back" @click="router.push('/merchant/orders')"><span class="rtl-flip">‹</span> {{ t('vo.back') }}</button>
         <h1 data-testid="dd-title">{{ t('pos.dine') }}</h1>
         <span class="sp"></span>
+        <HelperAsk />
         <button v-if="manager" class="dd-gear" :title="t('dd.settings')" data-testid="dd-settings" @click="settingsOpen = true">⚙</button>
         <span v-if="!phone" class="dd-shop">{{ store?.branch.name }}</span>
       </div>

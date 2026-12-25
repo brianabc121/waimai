@@ -14,7 +14,7 @@
 //
 // On a computer the top bar's message button opens the messages in a window
 // over the page (imPop.ts); the window stays, hidden, once opened.
-import { computed, defineAsyncComponent, h, ref, type Component, type VNode } from 'vue'
+import { computed, defineAsyncComponent, h, onMounted, ref, type Component, type VNode } from 'vue'
 import { useRoute, useRouter, type RouteLocationNormalizedLoaded } from 'vue-router'
 import { OVER_PATH, overFrom } from './plazaOverlay'
 import { storeKey } from './storeKey'
@@ -23,6 +23,7 @@ import { imPop, popped } from './imPop'
 import { get } from './api'
 import { feeRefused } from './feeRefused'
 import { chatVideoOn, videoOn } from './video/shown'
+import { sideOf } from './help/side'
 
 const CallLayer = defineAsyncComponent(() => import('./views/chat/CallLayer.vue'))
 const ClipToast = defineAsyncComponent(() => import('./views/chat/ClipToast.vue'))
@@ -38,8 +39,22 @@ const FeeLockDialog = defineAsyncComponent(() => import('./views/FeeLockDialog.v
 // a video on its way, on whichever page (docs/PLAZA_VIDEO_DESIGN.md §6.3)
 const VideoPill = defineAsyncComponent(() => import('./video/VideoPill.vue'))
 const ChatVideoPill = defineAsyncComponent(() => import('./video/ChatVideoPill.vue'))
+// the helper, on the pages that have one, once the page is up and only where
+// the platform has it on: none of it is downloaded elsewhere (docs/HELPER_DESIGN.md §5)
+const HelperRoot = defineAsyncComponent(() => import('./help/HelperRoot.vue'))
+const helperOn = ref<Record<string, boolean>>({})
+// and only once the router is at the first page: until then the path is "/",
+// and the customer's helper would start on a back-office page
+const routed = ref(false)
+const helperSide = computed(() => { const s = sideOf(route.path); return routed.value && !popped && !!s && !!helperOn.value[s] })
+const settled = ref(false)
+onMounted(() => {
+  const w = window as Window & { requestIdleCallback?: (f: () => void, o?: { timeout: number }) => number }
+  if (w.requestIdleCallback) w.requestIdleCallback(() => { settled.value = true }, { timeout: 2500 })
+  else setTimeout(() => { settled.value = true }, 1200)
+})
 const sandbox = ref(false)
-get<{ sandbox?: boolean }>('/config').then(c => { sandbox.value = !!c.sandbox }, () => {})
+get<{ sandbox?: boolean; helper?: Record<string, boolean> }>('/config').then(c => { sandbox.value = !!c.sandbox; helperOn.value = c.helper ?? {} }, () => {})
 
 // the lists kept: the four channels of the plaza and a person's page
 const KEEP = ['PlazaHome', 'FollowingHome', 'NewsHome', 'MarketHome', 'JobsHome', 'PersonPage']
@@ -54,6 +69,7 @@ function keyOf(path: string, c: unknown, q: Record<string, unknown> = {}): strin
 }
 
 const route = useRoute(), router = useRouter()
+void router.isReady().then(() => { routed.value = true }, () => { routed.value = true })
 // the list under the window: its page, as it was, if it was opened already
 // (a page loaded afresh at the post's address has no list to show under it)
 const under = computed(() => {
@@ -95,4 +111,5 @@ function freshKey(r: RouteLocationNormalizedLoaded): string | undefined {
   <FeeLockDialog v-if="feeRefused.lock" />
   <VideoPill v-if="videoOn" />
   <ChatVideoPill v-if="chatVideoOn" />
+  <HelperRoot v-if="settled && helperSide" />
 </template>

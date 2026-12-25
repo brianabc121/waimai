@@ -1,0 +1,59 @@
+// Run with: node --test tests/helpersearch.test.mjs
+// The helper's search (src/help/search.ts, docs/HELPER_DESIGN.md ZS11) over
+// the real catalogs, as the server sends them: entries and the texts they
+// name. A word in another language than the page's still finds its entry.
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import { fit, matches, norm, onPage, search } from '../src/help/search.ts'
+
+const texts = JSON.parse(readFileSync(new URL('../../internal/help/texts.json', import.meta.url), 'utf8'))
+const cat = side => ({ ...JSON.parse(readFileSync(new URL(`../../internal/help/catalog/${side}.json`, import.meta.url), 'utf8')), texts, on: true, look: 'pet', version: '' })
+const top = (side, q, lang = 'zh', path) => search(cat(side), q, { lang, path }).slice(0, 3).map(h => h.e.id)
+
+test('what people type finds its entry in the first three', () => {
+  const cases = [
+    ['customer', '改收货地址', 'zh', 'c.p.addresses'],
+    ['customer', '怎么改地址', 'zh', 'c.p.addresses'],
+    ['customer', 'address', 'en', 'c.p.addresses'],
+    ['customer', '优惠券在哪', 'zh', 'c.p.coupons'],
+    ['customer', '联系骑手', 'zh', 'c.f.contact_rider'],
+    ['customer', '我的订单', 'zh', 'c.p.orders'],
+    ['customer', '发票', 'zh', 'c.n.invoice'],
+    ['merchant', '怎么改营业时间', 'zh', 'm.f.hours'],
+    ['merchant', 'opening hours', 'en', 'm.f.hours'],
+    ['merchant', '加员工', 'zh', 'm.p.staff'],
+    ['merchant', '库存', 'zh', 'm.p.stock'],
+    ['merchant', '桌台', 'zh', 'm.p.tables'],
+    ['merchant', '删除门店', 'zh', 'm.n.delete_store'],
+    ['hq', '价格方案', 'zh', 'h.p.plans'],
+  ]
+  for (const [side, q, lang, want] of cases) assert.ok(top(side, q, lang).includes(want), `${side} “${q}”: ${top(side, q, lang).join(' ')}`)
+})
+
+test('a word in another language finds it too', () => {
+  // the page is in Chinese, the person types English, and the other way round
+  assert.ok(top('customer', 'address', 'zh').includes('c.p.addresses'))
+  assert.ok(top('merchant', '营业时间', 'en').includes('m.f.hours'))
+  // Thai, from the texts the catalog names (the stock pages' own names)
+  assert.ok(search(cat('merchant'), 'สต็อก', { lang: 'th' }).some(h => h.e.id.startsWith('m.p.stock')))
+})
+
+test('nothing for nonsense, at most eight, the page first on a tie', () => {
+  assert.deepEqual(search(cat('merchant'), 'qqqzzz', { lang: 'en' }), [])
+  assert.deepEqual(search(cat('merchant'), '   ', { lang: 'zh' }), [])
+  assert.ok(search(cat('merchant'), '设置', { lang: 'zh' }).length <= 8)
+})
+
+test('the parts it is made of', () => {
+  assert.equal(norm('  Opening-Hours？ '), 'opening hours')
+  assert.equal(fit('营业时间', '营业时间'), 1)
+  assert.ok(fit('怎么改营业时间', '营业时间') > 0.7, 'a question that holds the word')
+  assert.ok(fit('opening', 'opening hours') > 0.7, 'the start of the words')
+  assert.equal(fit('打印机', '库存'), 0)
+  assert.ok(matches('/mall/s/:slug', '/mall/s/tea-house'))
+  assert.ok(!matches('/mall/s/:slug', '/mall/s'))
+  assert.ok(!matches('/merchant/menu', '/merchant/menus'))
+  const c = cat('merchant'), on = c.entries.find(e => e.on?.length)
+  if (on) assert.ok(onPage(c, on.on[0]).includes(on))
+})

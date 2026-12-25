@@ -10,7 +10,9 @@
 // 新闻 is the fourth channel (docs/NEWS_DESIGN.md §5.1), after 动态; 活动
 // (docs/MEETUP_DESIGN.md HZ25) the fifth, between 动态 and 新闻; 黄页
 // (docs/YELLOW_PAGES_DESIGN.md HY1) the sixth and last, and the channels on a
-// phone sit 20 apart so the six fit one line.
+// phone sit 20 apart so the six fit one line. 房屋 (docs/HOMES_DESIGN.md FY1)
+// the seventh, after 二手闲置: on a phone 二手闲置 and 求职招聘 take their
+// short names (二手, 招聘) so the seven fit one line of a 390 wide phone.
 // On a computer (from 1024) there is no column on the left any more
 // (docs/PLAZA_PC_DESIGN.md §21, brian chose direction A on 2026-12-16): two
 // rows on top. The first (PlazaTop) is where to go: the place, the channels,
@@ -31,13 +33,14 @@ import { channels, checkChannels } from '../../plazaChannels'
 import '../../news'
 import '../../meetups'
 import '../../yp'
+import '../../homesNav'
 import { wide } from '../../wide'
 import CustomerNav from '../me/CustomerNav.vue'
 import CustomerTabs from '../me/CustomerTabs.vue'
 import PlazaTop from './PlazaTop.vue'
 
 const props = defineProps<{
-  channel: 'following' | 'feed' | 'events' | 'news' | 'market' | 'jobs' | 'yp'
+  channel: 'following' | 'feed' | 'events' | 'news' | 'market' | 'homes' | 'jobs' | 'yp'
   where: string; whereId: string
   modelValue: string; query: string; placeholder: string; searchId: string
   country?: string
@@ -46,7 +49,7 @@ const props = defineProps<{
 }>()
 const emit = defineEmits<{ 'update:modelValue': [v: string]; search: []; clear: []; where: [] }>()
 
-const MINE = { following: ['/me/community', 'fd.me_title', 'plaza-mine'], feed: ['/me/community', 'fd.me_title', 'plaza-mine'], events: ['/me/events', 'hz.mine_nav', 'meetups-mine'], news: ['/me/news', 'nw.mine', 'news-mine'], market: ['/me/listings', 'xz.mine', 'market-mine'], jobs: ['/me/jobs', 'jb.mine', 'jobs-mine'], yp: ['/me/directory', 'yp.mine', 'yp-mine'] } as const
+const MINE = { following: ['/me/community', 'fd.me_title', 'plaza-mine'], feed: ['/me/community', 'fd.me_title', 'plaza-mine'], events: ['/me/events', 'hz.mine_nav', 'meetups-mine'], news: ['/me/news', 'nw.mine', 'news-mine'], market: ['/me/listings', 'xz.mine', 'market-mine'], jobs: ['/me/jobs', 'jb.mine', 'jobs-mine'], yp: ['/me/directory', 'yp.mine', 'yp-mine'], homes: ['/me/homes', 'fy.mine', 'homes-mine'] } as const
 const mine = computed(() => {
   const [to, label, id] = MINE[props.channel]
   return { to: customer.verified ? to : loginRoute(to), label: t(label), id }
@@ -106,6 +109,7 @@ watch(() => [props.country, mall.loc?.lat, mall.loc?.lng, mall.loc?.region?.coun
             <svg v-if="channel === 'market'" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M5 8h14l-1.2 11.5H6.2zM9 8V6.5a3 3 0 0 1 6 0V8" /></svg>
             <svg v-else-if="channel === 'news'" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M6.5 4.5h11v16l-5.5-3.6-5.5 3.6z" /></svg>
             <svg v-else-if="channel === 'events'" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><rect x="4" y="5.5" width="16" height="14.5" rx="2" /><path d="M4 10h16M8.5 3.5v4M15.5 3.5v4" /></svg>
+            <svg v-else-if="channel === 'homes'" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M4 11 12 4l8 7M6 9.5V20h12V9.5M10 20v-5h4v5" /></svg>
             <svg v-else-if="channel === 'yp'" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M6 4h11.5v16H6a1.5 1.5 0 0 1-1.5-1.5v-13A1.5 1.5 0 0 1 6 4zM8.5 8h6M8.5 11.5h6" /></svg>
             <svg v-else-if="channel === 'jobs'" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><rect x="3.5" y="7.5" width="17" height="12" rx="2" /><path d="M9 7.5V6a1.5 1.5 0 0 1 1.5-1.5h3A1.5 1.5 0 0 1 15 6v1.5M3.5 12.5h17" /></svg>
             <svg v-else viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="8.5" r="3.8" /><path d="M4.5 20c1.2-3.6 4-5.4 7.5-5.4s6.3 1.8 7.5 5.4" /></svg>
@@ -117,8 +121,9 @@ watch(() => [props.country, mall.loc?.lat, mall.loc?.lng, mall.loc?.region?.coun
           <router-link to="/plaza" :class="{ on: channel === 'feed' }" data-testid="plaza-ch-feed">{{ t('fd.tab') }}</router-link>
           <router-link v-if="channels.events || channel === 'events'" to="/events" :class="{ on: channel === 'events' }" data-testid="plaza-ch-events">{{ t('hz.nav') }}</router-link>
           <router-link v-if="channels.news || channel === 'news'" to="/news" :class="{ on: channel === 'news' }" data-testid="plaza-ch-news">{{ t('nw.nav') }}</router-link>
-          <router-link v-if="channels.market || channel === 'market'" to="/market" :class="{ on: channel === 'market' }" data-testid="plaza-ch-market">{{ t('xz.nav') }}</router-link>
-          <router-link v-if="channels.jobs || channel === 'jobs'" to="/jobs" :class="{ on: channel === 'jobs' }" data-testid="plaza-ch-jobs">{{ t('jb.nav') }}</router-link>
+          <router-link v-if="channels.market || channel === 'market'" to="/market" :class="{ on: channel === 'market' }" data-testid="plaza-ch-market">{{ t('fy.short_market') }}</router-link>
+          <router-link v-if="channels.homes || channel === 'homes'" to="/homes" :class="{ on: channel === 'homes' }" data-testid="plaza-ch-homes">{{ t('fy.nav') }}</router-link>
+          <router-link v-if="channels.jobs || channel === 'jobs'" to="/jobs" :class="{ on: channel === 'jobs' }" data-testid="plaza-ch-jobs">{{ t('fy.short_jobs') }}</router-link>
           <router-link v-if="channels.yp || channel === 'yp'" to="/directory" :class="{ on: channel === 'yp' }" data-testid="plaza-ch-yp">{{ t('yp.nav') }}</router-link>
         </nav>
       </div>

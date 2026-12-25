@@ -1294,8 +1294,14 @@ func (s *Server) saveZoneMode(c *gin.Context) {
 // publicConfig is what every page may know before anyone signs in.
 func (s *Server) publicConfig(c *gin.Context) {
 	mapsKey, pushKey, appPush := s.App.PublicConfig(s.Cfg)
-	// sandbox: the open API's sandbox site, whose pages say so (§10)
-	c.JSON(200, gin.H{"maps_key": mapsKey, "push_key": pushKey, "app_push": appPush, "sandbox": s.App.OpenSandbox})
+	// sandbox: the open API's sandbox site, whose pages say so (§10); helper:
+	// the sides the platform turned the feature helper on for, so that a page
+	// downloads none of it where it is off (docs/HELPER_DESIGN.md §5)
+	helper := gin.H{}
+	for _, side := range []string{"customer", "merchant", "hq", "work"} {
+		helper[side] = s.App.HelperSwitchesFor(side).On
+	}
+	c.JSON(200, gin.H{"maps_key": mapsKey, "push_key": pushKey, "app_push": appPush, "sandbox": s.App.OpenSandbox, "helper": helper})
 }
 
 func (s *Server) locate(c *gin.Context) {
