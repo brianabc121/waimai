@@ -326,8 +326,13 @@ type TgPlan struct {
 	PauseNote    string     `json:"pause_note"`
 	PausedAt     *time.Time `json:"paused_at,omitempty"`
 	NearbyBid    int64      `json:"nearby_bid"`
-	CreatedAt    time.Time  `json:"created_at"`
-	UpdatedAt    time.Time  `json:"updated_at"`
+	ServicesBid  int64      `json:"services_bid"`
+	Words        []TgWord   `json:"words"`
+	// C at each kind of place it was shown at in the last 14 days (TG22);
+	// none: 1.00
+	C         map[string]int `json:"c,omitempty"`
+	CreatedAt time.Time      `json:"created_at"`
+	UpdatedAt time.Time      `json:"updated_at"`
 	// the store's day so far
 	Day     string `json:"day"`
 	Spent   int64  `json:"spent"`
@@ -339,7 +344,8 @@ type TgPlan struct {
 
 const tgPlanCols = `p.id, p.merchant_id, m.name, p.branch_id, b.name, p.brand_id, br.name, p.currency, p.daily_budget, p.hours, p.active,
 	p.paused_at IS NOT NULL, p.pause_note, p.paused_at,
-	COALESCE((SELECT x.bid FROM tg_bids x WHERE x.plan_id = p.id AND x.kind = 'nearby' AND x.term = ''), 0), p.created_at, p.updated_at,
+	COALESCE((SELECT x.bid FROM tg_bids x WHERE x.plan_id = p.id AND x.kind = 'nearby' AND x.term = ''), 0),
+	COALESCE((SELECT x.bid FROM tg_bids x WHERE x.plan_id = p.id AND x.kind = 'services' AND x.term = ''), 0), p.created_at, p.updated_at,
 	(now() AT TIME ZONE b.timezone)::date::text,
 	COALESCE(d.spent, 0), COALESCE(d.stopped, false),
 	(SELECT count(*) FROM tg_clicks c WHERE c.plan_id = p.id AND c.day = (now() AT TIME ZONE b.timezone)::date),
@@ -354,12 +360,12 @@ func scanTgPlan(r pgx.Row, platform bool) (*TgPlan, error) {
 	var p TgPlan
 	var hours []byte
 	err := r.Scan(&p.ID, &p.MerchantID, &p.MerchantName, &p.BranchID, &p.BranchName, &p.BrandID, &p.BrandName, &p.Currency, &p.DailyBudget,
-		&hours, &p.Active, &p.Paused, &p.PauseNote, &p.PausedAt, &p.NearbyBid, &p.CreatedAt, &p.UpdatedAt, &p.Day, &p.Spent, &p.Stopped,
+		&hours, &p.Active, &p.Paused, &p.PauseNote, &p.PausedAt, &p.NearbyBid, &p.ServicesBid, &p.CreatedAt, &p.UpdatedAt, &p.Day, &p.Spent, &p.Stopped,
 		&p.Clicks, &p.Paid, &p.Shows)
 	if err != nil {
 		return nil, err
 	}
-	p.Hours = [][]string{}
+	p.Hours, p.Words = [][]string{}, []TgWord{}
 	if err := json.Unmarshal(hours, &p.Hours); err != nil {
 		return nil, wrap("the plan's hours", err)
 	}
@@ -393,9 +399,12 @@ type TgPlansPage struct {
 	On        bool   `json:"on"`
 	Available int64  `json:"available"`
 	// the floor near the customer in force, and one set to begin later
-	Floor  *TgFloor      `json:"floor"`
-	Coming *TgFloor      `json:"coming"`
-	Brands []TgBrandPlan `json:"brands"`
+	Floor  *TgFloor `json:"floor"`
+	Coming *TgFloor `json:"coming"`
+	// Floors: at each kind of place (nearby, search, services), nil where
+	// the platform has set none
+	Floors map[string]*TgFloor `json:"floors"`
+	Brands []TgBrandPlan       `json:"brands"`
 }
 
 // MerchantTgPlans is the store's delivery brands with their plans.
@@ -452,11 +461,13 @@ func (a *App) MerchantTgPlans(ctx context.Context, branchID int64) (*TgPlansPage
 	if err != nil {
 		return nil, err
 	}
+	var plans []*TgPlan
 	err = rowsEach(ctx, a.DB, `SELECT `+tgPlanCols+tgPlanFrom+` WHERE p.branch_id = $1`, []any{branchID}, func(r pgx.Rows) error {
 		p, err := scanTgPlan(r, false)
 		if err != nil {
 			return err
 		}
+		plans = append(plans, p)
 		for i := range out.Brands {
 			if out.Brands[i].BrandID == p.BrandID {
 				out.Brands[i].Plan = p
@@ -464,15 +475,49 @@ func (a *App) MerchantTgPlans(ctx context.Context, branchID int64) (*TgPlansPage
 		}
 		return nil
 	})
-	return out, err
+	if err != nil {
+		return nil, err
+	}
+	// the floors of the search and of 到店服务, and C at each (the third batch)
+	out.Floors = map[string]*TgFloor{tgNearby: out.Floor}
+	for _, k := range []string{tgSearch, tgServices} {
+		if out.Floors[k], err = tgFloorNow(ctx, a.DB, b.CountryCode, k); err != nil {
+			return nil, err
+		}
+	}
+	if err := rowsEach(ctx, a.DB, `SELECT r.plan_id, r.kind, r.c FROM tg_rates r JOIN tg_plans p ON p.id = r.plan_id WHERE p.branch_id = $1`,
+		[]any{branchID}, func(r pgx.Rows) error {
+			var plan int64
+			var kind string
+			var c int
+			if err := r.Scan(&plan, &kind, &c); err != nil {
+				return err
+			}
+			for _, p := range plans {
+				if p.ID == plan {
+					if p.C == nil {
+						p.C = map[string]int{}
+					}
+					p.C[kind] = c
+				}
+			}
+			return nil
+		}); err != nil {
+		return nil, err
+	}
+	return out, withTgWords(ctx, a.DB, plans)
 }
 
 // TgPlanInput is what the owner sets of a brand's plan.
 type TgPlanInput struct {
-	Active      bool       `json:"active"`
-	DailyBudget int64      `json:"daily_budget"`
-	NearbyBid   int64      `json:"nearby_bid"`
-	Hours       [][]string `json:"hours"`
+	Active      bool  `json:"active"`
+	DailyBudget int64 `json:"daily_budget"`
+	// a bid at each kind of place, 0 for none; the words of the search,
+	// each with its own (§7.1, TG16)
+	NearbyBid   int64         `json:"nearby_bid"`
+	ServicesBid int64         `json:"services_bid"`
+	Words       []TgWordInput `json:"words"`
+	Hours       [][]string    `json:"hours"`
 }
 
 var tgClockRe = regexp.MustCompile(`^([01][0-9]|2[0-3]):[0-5][0-9]$`)
@@ -497,9 +542,29 @@ func (a *App) SaveTgPlan(ctx context.Context, user *User, branchID, brandID int6
 			return nil, ErrValidation("hours are like 11:00–14:00, the end after the start")
 		}
 	}
-	if in.DailyBudget <= 0 || in.DailyBudget > moneyMax || in.NearbyBid <= 0 || in.NearbyBid > in.DailyBudget {
-		return nil, ErrValidation("say a day's budget and a bid no more than it")
+	if in.DailyBudget <= 0 || in.DailyBudget > moneyMax || in.NearbyBid < 0 || in.ServicesBid < 0 {
+		return nil, ErrValidation("say a day's budget")
 	}
+	if len(in.Words) > tgWordsMax {
+		return nil, ErrValidation(fmt.Sprintf("at most %d search words", tgWordsMax))
+	}
+	seen := map[string]bool{}
+	for i, w := range in.Words {
+		t, ok := tgTerm(w.Term)
+		if !ok || w.Bid <= 0 {
+			return nil, ErrValidation("a search word is 1 to 40 characters, with a bid")
+		}
+		if seen[t] {
+			return nil, ErrD(http.StatusUnprocessableEntity, "TG_WORD_TWICE", "a search word is there twice", map[string]any{"term": t})
+		}
+		seen[t] = true
+		in.Words[i].Term = t
+	}
+	if in.NearbyBid == 0 && in.ServicesBid == 0 && len(in.Words) == 0 {
+		return nil, ErrValidation("bid at one place at least")
+	}
+	// each bid at its kind of place's floor, none more than the day's
+	// budget; the budget at the most any of them asks for (TG17, TG39)
 	floor, err := tgFloorNow(ctx, a.DB, b.CountryCode, tgNearby)
 	if err != nil {
 		return nil, err
@@ -507,11 +572,42 @@ func (a *App) SaveTgPlan(ctx context.Context, user *User, branchID, brandID int6
 	if floor == nil || floor.Currency != b.Currency {
 		return nil, Err(http.StatusConflict, "TG_NOT_HERE", "the platform has not set ads up in the store's country yet")
 	}
-	if in.NearbyBid < floor.Floor {
-		return nil, ErrD(http.StatusUnprocessableEntity, "TG_BID_LOW", "the bid is below the floor", map[string]any{"floor": floor.Floor})
+	least := int64(0)
+	check := func(kind, term string, bid int64) error {
+		if bid == 0 {
+			return nil
+		}
+		f, err := tgFloorNow(ctx, a.DB, b.CountryCode, kind)
+		if err != nil {
+			return err
+		}
+		if f == nil || f.Currency != b.Currency {
+			return ErrD(http.StatusConflict, "TG_NOT_HERE", "the platform has not set this kind of place up in the store's country yet",
+				map[string]any{"kind": kind})
+		}
+		if bid < f.Floor {
+			return ErrD(http.StatusUnprocessableEntity, "TG_BID_LOW", "the bid is below the floor",
+				map[string]any{"floor": f.Floor, "kind": kind, "term": term})
+		}
+		if bid > in.DailyBudget {
+			return ErrD(http.StatusUnprocessableEntity, "TG_BID_OVER", "a bid is more than the day's budget", map[string]any{"kind": kind, "term": term})
+		}
+		least = max(least, f.MinDaily)
+		return nil
 	}
-	if in.DailyBudget < floor.MinDaily {
-		return nil, ErrD(http.StatusUnprocessableEntity, "TG_BUDGET_LOW", "the day's budget is below the least", map[string]any{"least": floor.MinDaily})
+	if err := check(tgNearby, "", in.NearbyBid); err != nil {
+		return nil, err
+	}
+	if err := check(tgServices, "", in.ServicesBid); err != nil {
+		return nil, err
+	}
+	for _, w := range in.Words {
+		if err := check(tgSearch, w.Term, w.Bid); err != nil {
+			return nil, err
+		}
+	}
+	if in.DailyBudget < least {
+		return nil, ErrD(http.StatusUnprocessableEntity, "TG_BUDGET_LOW", "the day's budget is below the least", map[string]any{"least": least})
 	}
 	hours, _ := json.Marshal(in.Hours)
 	err = a.inTx(ctx, func(tx pgx.Tx) error {
@@ -550,8 +646,22 @@ func (a *App) SaveTgPlan(ctx context.Context, user *User, branchID, brandID int6
 				return err
 			}
 		}
-		if _, err := tx.Exec(ctx, `INSERT INTO tg_bids (plan_id, kind, term, bid) VALUES ($1, 'nearby', '', $2)
-			ON CONFLICT (plan_id, kind, term) DO UPDATE SET bid = EXCLUDED.bid`, id, in.NearbyBid); err != nil {
+		for _, x := range []struct {
+			kind string
+			bid  int64
+		}{{tgNearby, in.NearbyBid}, {tgServices, in.ServicesBid}} {
+			if x.bid == 0 {
+				if _, err := tx.Exec(ctx, `DELETE FROM tg_bids WHERE plan_id = $1 AND kind = $2`, id, x.kind); err != nil {
+					return err
+				}
+				continue
+			}
+			if _, err := tx.Exec(ctx, `INSERT INTO tg_bids (plan_id, kind, term, bid) VALUES ($1, $2, '', $3)
+				ON CONFLICT (plan_id, kind, term) DO UPDATE SET bid = EXCLUDED.bid`, id, x.kind, x.bid); err != nil {
+				return err
+			}
+		}
+		if err := saveTgWords(ctx, tx, b, id, in.Words); err != nil {
 			return err
 		}
 		// a higher budget lets a day stopped at the old one go on
@@ -560,9 +670,11 @@ func (a *App) SaveTgPlan(ctx context.Context, user *User, branchID, brandID int6
 			id, branchID, in.DailyBudget, floor.Floor); err != nil {
 			return err
 		}
-		detail := map[string]any{"brand": brandID, "active": in.Active, "daily_budget": in.DailyBudget, "nearby_bid": in.NearbyBid, "hours": in.Hours}
+		detail := map[string]any{"brand": brandID, "active": in.Active, "daily_budget": in.DailyBudget, "nearby_bid": in.NearbyBid,
+			"services_bid": in.ServicesBid, "words": in.Words, "hours": in.Hours}
 		if was != nil {
-			detail["was"] = map[string]any{"active": was.Active, "daily_budget": was.DailyBudget, "nearby_bid": was.NearbyBid, "hours": was.Hours}
+			detail["was"] = map[string]any{"active": was.Active, "daily_budget": was.DailyBudget, "nearby_bid": was.NearbyBid,
+				"services_bid": was.ServicesBid, "hours": was.Hours}
 		}
 		return audit(ctx, tx, branchID, 0, Actor{Type: "user", ID: user.ID}, "tg.plan_saved", detail)
 	})
@@ -626,10 +738,34 @@ func (a *App) AdminTgPlans(ctx context.Context, country string, merchantID int64
 			out.Plans = append(out.Plans, p)
 			return nil
 		})
+	if err != nil {
+		return nil, err
+	}
 	if len(out.Plans) > 50 {
 		out.Plans, out.More = out.Plans[:50], true
 	}
-	return out, err
+	return out, withTgWords(ctx, a.DB, out.Plans)
+}
+
+// withTgWords puts each plan's search words on it.
+func withTgWords(ctx context.Context, q Querier, plans []*TgPlan) error {
+	ids := make([]int64, 0, len(plans))
+	for _, p := range plans {
+		ids = append(ids, p.ID)
+	}
+	if len(ids) == 0 {
+		return nil
+	}
+	words, err := tgWords(ctx, q, ids)
+	if err != nil {
+		return err
+	}
+	for _, p := range plans {
+		if w := words[p.ID]; w != nil {
+			p.Words = w
+		}
+	}
+	return nil
 }
 
 // PauseTgPlan pauses a plan, with why the merchant reads; the platform
@@ -738,12 +874,13 @@ func tgNonce() string {
 // tgBidder is a plan in an auction.
 type tgBidder struct {
 	plan, merchant, branch, brand int64
-	currency                      string
+	currency, term                string
 	bid                           int64
 	e, c, r, q                    int
 	score                         int64
 	distance                      int
-	card                          int // the card's place in the natural list
+	spot                          int // its spot in the auction
+	card                          int // the card's place in the natural list; -1: not in it
 }
 
 // inHours says whether the time (the store's) is in one of a plan's spans
@@ -760,60 +897,92 @@ func inHours(hours [][]string, clock string) bool {
 	return false
 }
 
-// tgAds holds the auction of a list of the stores near a customer (in the
-// order 综合) and puts the winners at the places for ads, each card once.
-// cards are the list as it would be without ads: the ones that deliver
-// first, those that do not after; page is how many it shows (0: all).
-func (a *App) tgAds(ctx context.Context, country string, cards []MallStore, page int) ([]MallStore, error) {
-	n := 0
-	for n < len(cards) && !cards[n].NoDelivery {
-		n++
+// tgSpot is a card of a list that may take a place for an ad: its brand,
+// where it is in the list (card; -1: not in it, a store a search word
+// brings, extra being its place among those), its score, how far it is,
+// and R at this kind of place.
+type tgSpot struct {
+	brand    int64
+	currency string
+	card     int
+	extra    int
+	rating   *float64
+	made     bool
+	distance int
+	r        int
+}
+
+// tgAuctionIn is one auction: a country and a kind of place, the words
+// typed in a search (as words are kept, tgTerm), how many cards of the
+// list may hold places (its first n), the places and who may bid.
+type tgAuctionIn struct {
+	country, kind string
+	query         string
+	n             int
+	slots         []int
+	spots         []tgSpot
+}
+
+// tgWon is a place won: the spot, its place, its card's token.
+type tgWon struct {
+	spot, slot int
+	ad         *MallAd
+}
+
+// tgAuction holds an auction (§7.4, §7.5): the plans of the brands of the
+// spots that have a bid at this kind of place (in a search, for one of
+// their words the words typed hold, TG18), are on, in their hours, with
+// room in the day and the money for one click at the bid, whose stores
+// may show (E) and whose scores reach the floor; best first, placed by
+// tgPlace, each winner's price set and signed into its card's token.
+func (a *App) tgAuction(ctx context.Context, in tgAuctionIn) ([]tgWon, error) {
+	if len(in.slots) == 0 || len(in.spots) == 0 {
+		return nil, nil
 	}
-	shown := n
-	if page > 0 && shown > page {
-		shown = page
+	if on, err := tgOn(ctx, a.DB, in.country); err != nil || !on {
+		return nil, err
 	}
-	slots := tgSlots(shown)
-	if len(slots) == 0 {
-		return cards, nil
-	}
-	if on, err := tgOn(ctx, a.DB, country); err != nil || !on {
-		return cards, err
-	}
-	floor, err := tgFloorNow(ctx, a.DB, country, tgNearby)
+	floor, err := tgFloorNow(ctx, a.DB, in.country, in.kind)
 	if err != nil || floor == nil {
-		return cards, err
+		return nil, err
 	}
-	at := map[int64]int{} // brand → its card
+	at := map[int64]int{} // brand → its spot
 	var brands []int64
-	for i := 0; i < n; i++ {
-		s := &cards[i]
-		if s.brand == nil || s.Chain != nil || s.Status != "open" || s.Delivery == nil || s.Currency != floor.Currency {
+	for i, sp := range in.spots {
+		if sp.currency != floor.Currency {
 			continue
 		}
-		at[s.brand.ID] = i
-		brands = append(brands, s.brand.ID)
+		if _, ok := at[sp.brand]; ok {
+			continue
+		}
+		at[sp.brand] = i
+		brands = append(brands, sp.brand)
 	}
 	if len(brands) == 0 {
-		return cards, nil
+		return nil, nil
 	}
+	byPlan := map[int64]int{} // a plan's place in bidders: a search's best word
 	var bidders []tgBidder
 	avail := map[int64]int64{} // merchant → its 推广金 available
-	err = rowsEach(ctx, a.DB, `SELECT p.id, p.merchant_id, p.branch_id, p.brand_id, p.currency, p.daily_budget, p.hours, x.bid,
-			COALESCE(d.spent, 0), COALESCE(d.stopped, false), to_char(now() AT TIME ZONE b.timezone, 'HH24:MI')
-		FROM tg_plans p JOIN tg_bids x ON x.plan_id = p.id AND x.kind = 'nearby' AND x.term = '' AND x.status = 'ok'
+	err = rowsEach(ctx, a.DB, `SELECT p.id, p.merchant_id, p.branch_id, p.brand_id, p.currency, p.daily_budget, p.hours, x.bid, x.term,
+			COALESCE(d.spent, 0), COALESCE(d.stopped, false), to_char(now() AT TIME ZONE b.timezone, 'HH24:MI'), COALESCE(rt.c, 100)
+		FROM tg_plans p JOIN tg_bids x ON x.plan_id = p.id AND x.kind = $3 AND x.status = 'ok'
+			AND (($4 = '' AND x.term = '') OR ($4 <> '' AND x.term <> ''
+				AND (strpos($4, x.term) > 0 OR EXISTS (SELECT 1 FROM unnest(x.alias) al WHERE strpos($4, al) > 0))))
 		JOIN branches b ON b.id = p.branch_id
 		LEFT JOIN tg_day_spend d ON d.plan_id = p.id AND d.day = (now() AT TIME ZONE b.timezone)::date
+		LEFT JOIN tg_rates rt ON rt.plan_id = p.id AND rt.kind = $3
 		WHERE p.brand_id = ANY($1) AND p.active AND p.paused_at IS NULL AND p.currency = $2
 			AND NOT EXISTS (SELECT 1 FROM tg_refunds r WHERE r.merchant_id = p.merchant_id AND r.currency = p.currency AND r.status = 'asked')`,
-		[]any{brands, floor.Currency},
+		[]any{brands, floor.Currency, in.kind, in.query},
 		func(r pgx.Rows) error {
 			var t tgBidder
 			var budget, spent int64
 			var stopped bool
 			var hours []byte
 			var clock string
-			if err := r.Scan(&t.plan, &t.merchant, &t.branch, &t.brand, &t.currency, &budget, &hours, &t.bid, &spent, &stopped, &clock); err != nil {
+			if err := r.Scan(&t.plan, &t.merchant, &t.branch, &t.brand, &t.currency, &budget, &hours, &t.bid, &t.term, &spent, &stopped,
+				&clock, &t.c); err != nil {
 				return err
 			}
 			var hs [][]string
@@ -825,32 +994,39 @@ func (a *App) tgAds(ctx context.Context, country string, cards []MallStore, page
 			if stopped || spent+floor.Floor > budget || t.bid < floor.Floor {
 				return nil
 			}
-			s := &cards[at[t.brand]]
+			sp := in.spots[at[t.brand]]
 			rating, made := 0.0, true // no score at all: as a made-up one
-			if s.Rating != nil {
-				rating, made = *s.Rating, s.RatingDefault
+			if sp.rating != nil {
+				rating, made = *sp.rating, sp.made
 			}
 			e, ok := pricing.TgExperience(rating, made)
 			if !ok {
 				return nil
 			}
-			t.distance = 0
-			if s.DistanceM != nil {
-				t.distance = *s.DistanceM
-			}
-			t.e, t.c, t.r = e, 100, pricing.TgReachNearby(t.distance)
+			t.spot, t.card, t.distance = at[t.brand], sp.card, sp.distance
+			t.e, t.r = e, sp.r
 			t.q = pricing.TgQuality(t.e, t.c, t.r)
 			t.score = pricing.TgScore(t.bid, t.q)
 			if t.score < floor.Floor*100 { // TG25
 				return nil
 			}
-			t.card = at[t.brand]
+			// a search's words: the plan bids with its best one the
+			// words typed hold (the highest bid, then the longest word)
+			if k, ok := byPlan[t.plan]; ok {
+				was := bidders[k]
+				if was.bid > t.bid || (was.bid == t.bid && len([]rune(was.term)) >= len([]rune(t.term))) {
+					return nil
+				}
+				bidders[k] = t
+				return nil
+			}
+			byPlan[t.plan] = len(bidders)
 			bidders = append(bidders, t)
 			avail[t.merchant] = 0
 			return nil
 		})
 	if err != nil || len(bidders) == 0 {
-		return cards, err
+		return nil, err
 	}
 	// the 推广金 pays one click at the bid at least (TG42)
 	ms := make([]int64, 0, len(avail))
@@ -869,7 +1045,7 @@ func (a *App) tgAds(ctx context.Context, country string, cards []MallStore, page
 			return nil
 		})
 	if err != nil {
-		return cards, err
+		return nil, err
 	}
 	bidders = slices.DeleteFunc(bidders, func(t tgBidder) bool { return avail[t.merchant] < t.bid })
 	// by score; the same score: the nearer, then the plan opened first (§7.4)
@@ -883,41 +1059,97 @@ func (a *App) tgAds(ctx context.Context, country string, cards []MallStore, page
 		}
 		return x.plan < y.plan
 	})
-	won := tgPlace(bidders, n, slots)
-	if len(won) == 0 {
-		return cards, nil
-	}
 	shownAt := time.Now().Unix()
-	ads := map[int]MallStore{} // place → the winner's card
-	used := map[int]bool{}     // natural cards taken up to a place
-	for _, w := range won {
+	var out []tgWon
+	for _, w := range tgPlace(bidders, in.n, in.slots) {
 		t := bidders[w.bidder]
 		var next int64
 		if w.next >= 0 {
 			next = bidders[w.next].score
 		}
 		price := pricing.TgPrice(next, t.q, t.bid, floor.Floor)
-		card := cards[t.card]
-		card.Ad = &MallAd{Token: a.tgSign(tgCard{Plan: t.plan, Merchant: t.merchant, Branch: t.branch, Brand: t.brand, Currency: t.currency,
-			Kind: tgNearby, Slot: w.slot, Bid: t.bid, E: t.e, C: t.c, R: t.r, Q: t.q, Next: next, Floor: floor.Floor, Price: price,
-			Shown: shownAt, Nonce: tgNonce()})}
-		ads[w.slot] = card
-		used[t.card] = true
+		out = append(out, tgWon{spot: t.spot, slot: w.slot, ad: &MallAd{Token: a.tgSign(tgCard{Plan: t.plan, Merchant: t.merchant,
+			Branch: t.branch, Brand: t.brand, Currency: t.currency, Kind: in.kind, Term: t.term, Slot: w.slot, Bid: t.bid, E: t.e, C: t.c,
+			R: t.r, Q: t.q, Next: next, Floor: floor.Floor, Price: price, Shown: shownAt, Nonce: tgNonce()})}})
 	}
-	out := make([]MallStore, 0, len(cards))
+	return out, nil
+}
+
+// tgMerge puts the cards that won at their places in a list whose first n
+// cards may hold them: a winner of the list leaves where it was (used), a
+// store a search word brought comes in. The places are never past n, so
+// the cards before each place are always there.
+func tgMerge[T any](cards []T, n int, won map[int]T, used map[int]bool) []T {
+	head := n - len(used) + len(won)
+	out := make([]T, 0, len(cards)-len(used)+len(won))
 	i := 0
-	for len(out) < n {
-		if c, ok := ads[len(out)+1]; ok {
+	for len(out) < head {
+		if c, ok := won[len(out)+1]; ok {
 			out = append(out, c)
 			continue
 		}
-		for used[i] {
+		for i < n && used[i] {
 			i++
+		}
+		if i >= n {
+			break
 		}
 		out = append(out, cards[i])
 		i++
 	}
-	return append(out, cards[n:]...), nil
+	return append(out, cards[n:]...)
+}
+
+// tgAds holds the auction of a list of the stores near a customer (in the
+// order 综合) and puts the winners at the places for ads, each card once.
+// cards are the list as it would be without ads: the ones that deliver
+// first, those that do not after; page is how many it shows (0: all).
+func (a *App) tgAds(ctx context.Context, country string, cards []MallStore, page int) ([]MallStore, error) {
+	n := 0
+	for n < len(cards) && !cards[n].NoDelivery {
+		n++
+	}
+	shown := n
+	if page > 0 && shown > page {
+		shown = page
+	}
+	in := tgAuctionIn{country: country, kind: tgNearby, n: n, slots: tgSlots(shown)}
+	if len(in.slots) == 0 {
+		return cards, nil
+	}
+	for i := 0; i < n; i++ {
+		if sp, ok := mallSpot(&cards[i], i); ok {
+			sp.r = pricing.TgReachNearby(sp.distance)
+			in.spots = append(in.spots, sp)
+		}
+	}
+	won, err := a.tgAuction(ctx, in)
+	if err != nil || len(won) == 0 {
+		return cards, err
+	}
+	ads, used := map[int]MallStore{}, map[int]bool{}
+	for _, w := range won {
+		sp := in.spots[w.spot]
+		card := cards[sp.card]
+		card.Ad = w.ad
+		ads[w.slot] = card
+		used[sp.card] = true
+	}
+	return tgMerge(cards, n, ads, used), nil
+}
+
+// mallSpot is a store's card as a spot of an auction, when it may take a
+// place: a brand of its own (not a head office brand's outlet, whose plan
+// is the head office's), delivering there and taking orders now (TG12).
+func mallSpot(s *MallStore, card int) (tgSpot, bool) {
+	if s.brand == nil || s.Chain != nil || s.Status != "open" || s.Delivery == nil {
+		return tgSpot{}, false
+	}
+	sp := tgSpot{brand: s.brand.ID, currency: s.Currency, card: card, extra: -1, rating: s.Rating, made: s.RatingDefault}
+	if s.DistanceM != nil {
+		sp.distance = *s.DistanceM
+	}
+	return sp, true
 }
 
 // tgWin is a bidder put at a place, and who was next after it (-1: none).
@@ -959,13 +1191,15 @@ func tgPlace(bidders []tgBidder, n int, slots []int) []tgWin {
 		}
 		for b < len(bidders) {
 			t := bidders[b]
-			if ahead[t.card] || t.card == head {
+			if t.card >= 0 && (ahead[t.card] || t.card == head) {
 				passed[b] = true
 				b++
 				continue
 			}
 			won = append(won, tgWin{bidder: b, slot: slot, next: -1})
-			taken[t.card] = true
+			if t.card >= 0 {
+				taken[t.card] = true
+			}
 			b++
 			break
 		}
@@ -1503,7 +1737,11 @@ func (a *App) tgChargeUntil(ctx context.Context, until time.Time) (int, error) {
 	if _, err := a.DB.Exec(ctx, `DELETE FROM tg_seen WHERE seen_at < now() - interval '2 days'`); err != nil {
 		return n, err
 	}
-	return n, a.tgTell(ctx)
+	if err := a.tgTell(ctx); err != nil {
+		return n, err
+	}
+	// once a day, C from the last 14 days (TG22)
+	return n, a.tgRates(ctx)
 }
 
 // tgTell tells the owner, once, in the store's 平台消息 (TG42): the
@@ -1520,9 +1758,12 @@ func (a *App) tgTell(ctx context.Context) error {
 		balance, pending int64
 	}
 	var books []book
-	err := rowsEach(ctx, a.DB, `SELECT p.merchant_id, p.currency, sum(p.daily_budget)::bigint, min(x.bid)::bigint, array_agg(DISTINCT p.branch_id)
-		FROM tg_plans p JOIN tg_bids x ON x.plan_id = p.id AND x.kind = 'nearby' AND x.term = ''
-		WHERE p.active AND p.paused_at IS NULL GROUP BY 1, 2 ORDER BY 1, 2`, nil, func(r pgx.Rows) error {
+	// a plan's budget once, however many places and words it bids at; the
+	// least of the bids that may show
+	err := rowsEach(ctx, a.DB, `SELECT p.merchant_id, p.currency, sum(p.daily_budget)::bigint,
+			min((SELECT min(x.bid) FROM tg_bids x WHERE x.plan_id = p.id AND x.status = 'ok'))::bigint, array_agg(DISTINCT p.branch_id)
+		FROM tg_plans p WHERE p.active AND p.paused_at IS NULL AND EXISTS (SELECT 1 FROM tg_bids x WHERE x.plan_id = p.id AND x.status = 'ok')
+		GROUP BY 1, 2 ORDER BY 1, 2`, nil, func(r pgx.Rows) error {
 		var b book
 		if err := r.Scan(&b.merchant, &b.currency, &b.budgets, &b.least, &b.branches); err != nil {
 			return err
