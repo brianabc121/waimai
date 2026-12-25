@@ -108,7 +108,7 @@ async function showSettlement(id: number) {
   <div class="page ox-page bills">
     <div class="ox-head">
       <div><h1>{{ t('bl.nav') }}</h1><p class="ox-sub">{{ t('ox.bl.sub') }}</p></div>
-      <div class="ox-acts"><a v-if="tab === 'orders'" class="btn" data-testid="bill-export" :href="exportHref" download>{{ t('bl.export') }}</a></div>
+      <div class="ox-acts"><a data-help="bill-export" v-if="tab === 'orders'" class="btn" data-testid="bill-export" :href="exportHref" download>{{ t('bl.export') }}</a></div>
     </div>
     <div class="ox-tabs" role="tablist">
       <button type="button" role="tab" :class="{ on: tab === 'orders' }" data-testid="bill-tab-orders" @click="setTab('orders')">{{ t('bl.tab_orders') }}</button>

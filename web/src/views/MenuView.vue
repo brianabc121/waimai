@@ -380,7 +380,7 @@ const stockCls = (it: Item) => ({ lim: it.left != null && it.left > 0, none: it.
       </div>
       <div class="mx-tabs" data-testid="menu-tabs">
         <button :class="{ on: tab === 'items' }" data-testid="tab-items" @click="setTab('items')">{{ t('mx.tab_items') }} <span class="n">{{ allItems.length }}</span></button>
-        <button :class="{ on: tab === 'templates' }" data-testid="tab-templates" @click="setTab('templates')">{{ t('ot.tab') }}</button>
+        <button data-help="menu-tab-tpl" :class="{ on: tab === 'templates' }" data-testid="tab-templates" @click="setTab('templates')">{{ t('ot.tab') }}</button>
         <button v-if="manager" :class="{ on: tab === 'import' }" data-testid="tab-import" @click="setTab('import')">{{ t('bi.tab') }}</button>
         <button v-if="manager" :class="{ on: tab === 'log' }" data-testid="tab-log" @click="setTab('log')">{{ t('mx.tab_log') }}</button>
         <button v-if="manager && (stations.length || tab === 'stations')" :class="{ on: tab === 'stations' }" data-testid="tab-stations" @click="setTab('stations')">{{ t('mx.tab_stations') }}</button>
@@ -439,7 +439,7 @@ const stockCls = (it: Item) => ({ lim: it.left != null && it.left > 0, none: it.
             <select v-if="sellsServices()" v-model="kindSel" data-testid="menu-kind">
               <option value="">{{ t('bk.it.all_kinds') }}</option><option value="goods">{{ t('bk.it.goods') }}</option><option value="service">{{ t('bk.it.service') }}</option>
             </select>
-            <select v-model="status" data-testid="menu-status">
+            <select data-help="menu-status" v-model="status" data-testid="menu-status">
               <option value="">{{ t('mx.st_all') }}</option><option value="on">{{ t('mx.st_on') }}</option><option value="draft">{{ t('mx.st_draft') }}</option>
               <option value="sold">{{ t('mx.st_sold') }}</option><option value="limited">{{ t('mx.st_limited') }}</option>
               <option v-if="manager" value="deleted">{{ t('mx.st_deleted') }}</option>
@@ -463,7 +463,7 @@ const stockCls = (it: Item) => ({ lim: it.left != null && it.left > 0, none: it.
             </span>
           </div>
 
-          <div v-if="picked.size && !showDeleted" class="mx-bulk" data-testid="menu-bulk">
+          <div data-help="menu-bulk" v-if="picked.size && !showDeleted" class="mx-bulk" data-testid="menu-bulk">
             <div class="mx-bulk-row">
               <b data-testid="menu-picked">{{ t('mx.picked', { n: picked.size }) }}</b>
               <span v-if="pickedOut && !pickedOnly" class="muted" data-testid="menu-picked-out">{{ t('mx.picked_out', { n: pickedOut }) }} ·
@@ -537,7 +537,7 @@ const stockCls = (it: Item) => ({ lim: it.left != null && it.left > 0, none: it.
                   <span class="grow"></span>
                   <LangsButton small :base="base" :scope="`category/${x.c.id}`" :name="x.c.name" />
                   <template v-if="manager">
-                    <button class="btn small" :title="t('cat_required_hint')" data-testid="toggle-required" @click="setRequired(x.c)">{{ x.c.required ? t('cat_required_off') : t('cat_required_on') }}</button>
+                    <button data-help="cat-required" class="btn small" :title="t('cat_required_hint')" data-testid="toggle-required" @click="setRequired(x.c)">{{ x.c.required ? t('cat_required_off') : t('cat_required_on') }}</button>
                     <button v-if="canNew" class="btn small" @click="edit(null, x.c.id)">＋ {{ t('new_item') }}</button>
                   </template>
                 </div></td></tr>
@@ -545,7 +545,7 @@ const stockCls = (it: Item) => ({ lim: it.left != null && it.left > 0, none: it.
                 :data-testid="'item-row-' + it.id" @dragover.prevent="drag?.kind === 'item' && (over = 'i' + it.id)" @dragleave="over = ''" @drop.prevent="dropOnItem(it)">
                 <td class="c-h"><span v-if="manager" class="mx-handle" :class="{ dis: !canDrag }" :draggable="canDrag" :title="canDrag ? t('mx.drag') : t('mx.drag_off')"
                   @dragstart="drag = { kind: 'item', id: it.id }" @dragend="drag = null; over = ''"><MxIcon name="grip" /></span></td>
-                <td class="c-ck"><input type="checkbox" :checked="picked.has(it.id)" :aria-label="it.name" @change="togglePick(it.id)" /></td>
+                <td data-help="item-pick" class="c-ck"><input type="checkbox" :checked="picked.has(it.id)" :aria-label="it.name" @change="togglePick(it.id)" /></td>
                 <td class="c-img"><img v-small="160" v-if="it.image_url" :src="it.image_url" alt="" loading="lazy" /><span v-else class="mx-noimg">{{ t('mx.no_pic') }}</span></td>
                 <td class="c-info">
                   <div class="mx-nm"><span v-if="it.code" class="code" data-testid="item-code-tag">{{ it.code }}</span><b>{{ it.name }}</b>
@@ -570,11 +570,11 @@ const stockCls = (it: Item) => ({ lim: it.left != null && it.left > 0, none: it.
                   <span v-if="it.hq?.off" class="pill must" :title="t('ls.mi.off_hint')" data-testid="item-hq-off">🔒 {{ t('ls.mi.off') }}</span>
                   <span v-else-if="it.hq?.must_sell" class="pill must" :title="t('ls.mi.must_hint')" data-testid="item-must">{{ t('ls.mi.must') }}</span></td>
                 <td class="c-ops"><div class="mx-ops">
-                  <button v-if="manager && !it.hq" class="op red" @click="edit(it)">{{ t('edit') }}</button>
+                  <button data-help="item-edit" v-if="manager && !it.hq" class="op red" @click="edit(it)">{{ t('edit') }}</button>
                   <button v-else-if="manager && it.hq && it.hq.price_rule !== 'locked'" class="op red" data-testid="item-local-price" @click="lp = it">{{ t('ls.mi.price_btn') }}</button>
-                  <button v-if="soldOut && !it.hq?.off" class="op" @click="quick(it, { sold_out: !it.sold_out })">{{ it.sold_out ? t('restore') : t('mx.sold_out') }}</button>
+                  <button data-help="item-sold" v-if="soldOut && !it.hq?.off" class="op" @click="quick(it, { sold_out: !it.sold_out })">{{ it.sold_out ? t('restore') : t('mx.sold_out') }}</button>
                   <LangsButton small :base="base" :scope="`item/${it.id}`" :name="it.name" />
-                  <button v-if="manager || soldOut || canSend || (it.hq && stockCan)" class="op dots" :aria-label="t('mx.more')" :data-testid="'item-more-' + it.id" @click.stop="openMenu('item', it.id, $event)"><MxIcon name="dots" /></button>
+                  <button data-help="item-more" v-if="manager || soldOut || canSend || (it.hq && stockCan)" class="op dots" :aria-label="t('mx.more')" :data-testid="'item-more-' + it.id" @click.stop="openMenu('item', it.id, $event)"><MxIcon name="dots" /></button>
                 </div></td>
               </tr>
               <tr v-if="!x.items.length"><td colspan="9" class="muted mx-emptyrow">{{ t('mx.empty_cat') }}</td></tr>
@@ -604,11 +604,11 @@ const stockCls = (it: Item) => ({ lim: it.left != null && it.left > 0, none: it.
                     <div class="row between"><span class="price">{{ money(it.price, cur) }}</span>
                       <small :class="stockCls(it)">{{ stockText(it) }}</small></div>
                     <div class="mx-ops">
-                      <button v-if="manager && !it.hq" class="op red" @click="edit(it)">{{ t('edit') }}</button>
+                      <button data-help="item-edit" v-if="manager && !it.hq" class="op red" @click="edit(it)">{{ t('edit') }}</button>
                       <button v-else-if="manager && it.hq && it.hq.price_rule !== 'locked'" class="op red" @click="lp = it">{{ t('ls.mi.price_btn') }}</button>
-                      <button v-if="soldOut && !it.hq?.off" class="op" @click="quick(it, { sold_out: !it.sold_out })">{{ it.sold_out ? t('restore') : t('mx.sold_out') }}</button>
+                      <button data-help="item-sold" v-if="soldOut && !it.hq?.off" class="op" @click="quick(it, { sold_out: !it.sold_out })">{{ it.sold_out ? t('restore') : t('mx.sold_out') }}</button>
                       <LangsButton small :base="base" :scope="`item/${it.id}`" :name="it.name" />
-                      <button v-if="manager || soldOut || canSend || (it.hq && stockCan)" class="op dots" :aria-label="t('mx.more')" @click.stop="openMenu('item', it.id, $event)"><MxIcon name="dots" /></button>
+                      <button data-help="item-more" v-if="manager || soldOut || canSend || (it.hq && stockCan)" class="op dots" :aria-label="t('mx.more')" @click.stop="openMenu('item', it.id, $event)"><MxIcon name="dots" /></button>
                     </div>
                   </div>
                 </div>
@@ -638,12 +638,12 @@ const stockCls = (it: Item) => ({ lim: it.left != null && it.left > 0, none: it.
     <!-- the "more" menu -->
     <div v-if="menuItem" class="mx-pop" :style="{ left: menu.x + 'px', top: menu.y + 'px' }" data-testid="item-menu" @click.stop>
       <button v-if="canSend && menuItem.published && !menuItem.sold_out" data-testid="item-send" @click="act(() => { sendRefs = [{ k: 'item', id: menuItem!.id }] })">{{ t('sd.send_to') }}</button>
-      <button v-if="soldOut" @click="act(() => setStock(menuItem!))">{{ t('mx.stock_set') }}</button>
+      <button data-help="item-left" v-if="soldOut" @click="act(() => setStock(menuItem!))">{{ t('mx.stock_set') }}</button>
       <template v-if="manager">
-        <button v-if="(!menuItem.hq?.must_sell || !menuItem.published) && !menuItem.hq?.off" @click="act(() => quick(menuItem!, { published: !menuItem!.published }))">{{ menuItem.published ? t('mx.bulk_draft') : t('mx.bulk_publish') }}</button>
-        <button :disabled="filtering" data-act="up" @click="act(() => step(menuItem!, -1))">{{ t('mx.move_up') }}</button>
+        <button data-help="item-onoff" v-if="(!menuItem.hq?.must_sell || !menuItem.published) && !menuItem.hq?.off" @click="act(() => quick(menuItem!, { published: !menuItem!.published }))">{{ menuItem.published ? t('mx.bulk_draft') : t('mx.bulk_publish') }}</button>
+        <button data-help="item-up" :disabled="filtering" data-act="up" @click="act(() => step(menuItem!, -1))">{{ t('mx.move_up') }}</button>
         <button :disabled="filtering" data-act="down" @click="act(() => step(menuItem!, 1))">{{ t('mx.move_down') }}</button>
-        <button v-if="!menuItem.hq" class="bad" data-act="archive-one" @click="act(() => archive(menuItem!))">{{ t('mx.bulk_archive') }}</button>
+        <button data-help="item-del" v-if="!menuItem.hq" class="bad" data-act="archive-one" @click="act(() => archive(menuItem!))">{{ t('mx.bulk_archive') }}</button>
       </template>
       <template v-if="menuItem.hq && stockCan">
         <button data-testid="item-hq-stock" @click="act(() => { hs = menuItem })">{{ t('kc.us.title') }}</button>

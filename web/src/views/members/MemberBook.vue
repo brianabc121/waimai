@@ -253,13 +253,13 @@ async function save() {
         <select v-model="f.sort" data-testid="members-sort" @change="search">
           <option v-for="s in SORTS" :key="s" :value="s">{{ t('sm.sort.' + s) }}</option>
         </select>
-        <button class="btn primary">{{ t('sm.search') }}</button>
+        <button data-help="member-search" class="btn primary">{{ t('sm.search') }}</button>
       </form>
 
       <div class="ox-chips chips mb-chips">
         <button :class="{ on: f.status === '' }" @click="f.status = ''; search()">{{ t('sm.all') }}</button>
         <button :class="{ on: f.status === 'active' }" @click="f.status = 'active'; search()">{{ t('sm.active') }}</button>
-        <button :class="{ on: f.status === 'temp' }" data-testid="members-temp" @click="f.status = 'temp'; search()">{{ t('sm.temp') }}<b v-if="list.temp" class="n">{{ list.temp }}</b></button>
+        <button data-help="member-temp" :class="{ on: f.status === 'temp' }" data-testid="members-temp" @click="f.status = 'temp'; search()">{{ t('sm.temp') }}<b v-if="list.temp" class="n">{{ list.temp }}</b></button>
       </div>
 
       <div v-if="error" class="banner bad" data-testid="members-error">{{ error }}</div>
@@ -285,7 +285,7 @@ async function save() {
               <td class="nowrap">{{ m.last_at ? when(m.last_at, m.timezone) : t('sm.never') }}</td>
               <td class="right nowrap"><span class="ox-ops acts">
                 <button class="op red" data-testid="member-view" @click="show(m)">{{ t('sm.view') }}</button>
-                <button class="op" data-testid="member-edit" @click="edit(m)">{{ t('sm.edit') }}</button></span></td>
+                <button data-help="member-edit" class="op" data-testid="member-edit" @click="edit(m)">{{ t('sm.edit') }}</button></span></td>
             </tr>
             <tr v-if="list.loaded && !list.items.length"><td :colspan="admin ? 10 : 9" class="ox-empty mb-empty">{{ t(filtered ? 'sm.no_match' : 'sm.empty') }}</td></tr>
           </tbody>

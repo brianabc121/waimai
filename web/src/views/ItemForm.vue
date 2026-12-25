@@ -302,7 +302,7 @@ async function save() {
       <div v-if="tabbed" class="item-editor-tabs" role="tablist" :aria-label="t('mx.editor.edit')">
         <button v-for="(tab, i) in tabIds" :id="`${editorId}-tab-${tab}`" :key="tab" type="button" role="tab"
           :data-testid="'item-tab-' + tab" :aria-selected="activeTab === tab" :aria-controls="`${editorId}-pane-${tab}`"
-          :data-help="tab === 'sales' && activeTab !== 'sales' ? 'item-pub' : undefined"
+          :data-help="tab === 'sales' ? (activeTab !== 'sales' ? 'item-pub item-tab-sales' : undefined) : tab === 'options' ? 'item-tab-options' : tab === 'operations' ? 'item-tab-ops' : undefined"
           :tabindex="activeTab === tab ? 0 : -1" @click="showTab(tab)" @keydown="tabKey($event, i)">
           {{ t(tab === 'sales' && isService ? 'mx.editor.service' : 'mx.editor.' + tab) }}
         </button>
@@ -323,7 +323,7 @@ async function save() {
                 <label class="field" data-help="item-cat"><span>{{ t('category') }}</span><select v-model="f.category_id">
                   <option v-for="c in cats" :key="c.id" :value="c.id">{{ c.name }}</option></select></label>
                 <label class="field" data-help="item-price"><span>{{ t('price') }} ({{ cur }})</span><input type="number" min="0" step="0.01" v-model.number="f.price" required /></label>
-                <label class="field"><span>{{ t('vo.code') }}</span><input v-model="f.code" maxlength="12" data-testid="item-code" :placeholder="t('vo.code_ph')" /></label>
+                <label class="field"><span>{{ t('vo.code') }}</span><input data-help="item-code" v-model="f.code" maxlength="12" data-testid="item-code" :placeholder="t('vo.code_ph')" /></label>
               </div>
               <label class="field"><span>{{ t('description') }}</span><input v-model="f.description" /></label>
               <label class="field"><span>{{ t('im.details') }}</span>
@@ -332,7 +332,7 @@ async function save() {
             <div class="item-editor-media">
               <ImageUpload v-model="f.image_url" :base="base" :ratio="1" :width="800" :label="t(tabbed ? 'mx.editor.cover' : 'im.dish')" :hint="t('im.dish_hint')"
                 :upload-only="tabbed" testid="item-image" data-help="item-image" />
-              <PhotoList v-model="f.photos" :base="base" :ratio="1" :width="800" :max="8" :label="t('im.more')" :hint="t('im.more_hint')"
+              <PhotoList v-model="f.photos" data-help="item-photos" :base="base" :ratio="1" :width="800" :max="8" :label="t('im.more')" :hint="t('im.more_hint')"
                 :manage="tabbed" :cover="f.image_url" testid="item-photos" @make-cover="setCover" />
             </div>
           </div>
@@ -345,7 +345,7 @@ async function save() {
               <input type="checkbox" :role="tabbed ? 'switch' : undefined" v-model="f.published" data-testid="item-published" />
               <span>{{ t('mx.f_on_sale') }}</span><span v-if="tabbed" class="item-switch" aria-hidden="true"></span>
             </label>
-            <div v-if="!isService" class="field item-channels" data-testid="item-channels">
+            <div data-help="item-channels" v-if="!isService" class="field item-channels" data-testid="item-channels">
               <h3 v-if="tabbed">{{ t('it.channels') }}</h3><span v-else>{{ t('it.channels') }}</span>
               <div class="chans">
                 <label class="check"><input type="checkbox" v-model="f.dine_in_available" data-testid="item-dine-in" /><span>{{ t('dine_in') }}</span></label>
@@ -356,7 +356,7 @@ async function save() {
             </div>
           </section>
           <ItemServiceFields v-if="isService" v-model="svc" class="item-editor-card" :base="base" :cur="cur" :price="f.price" />
-          <section v-else class="item-editor-card item-prep">
+          <section data-help="item-prep" v-else class="item-editor-card item-prep">
             <h3 v-if="tabbed">{{ t('kitchen') }}</h3>
             <label class="check item-setting">
               <input type="checkbox" :role="tabbed ? 'switch' : undefined" v-model="f.needs_prep" />
@@ -369,7 +369,7 @@ async function save() {
               </select>
             </label>
           </section>
-          <section v-if="platforms?.length" class="field item-editor-card item-platforms" data-testid="item-platform-prices">
+          <section data-help="item-pf-price" v-if="platforms?.length" class="field item-editor-card item-platforms" data-testid="item-platform-prices">
             <h3 v-if="tabbed">{{ t('pf.price') }} <small class="muted">{{ cur }}</small></h3>
             <span v-else>{{ t('pf.price') }} ({{ cur }})</span>
             <div class="pfp">
@@ -404,7 +404,7 @@ async function save() {
                 <option value="" selected disabled>{{ t('ot.add_tpl') }}</option>
                 <option v-for="x in unused" :key="x.id" :value="x.id">{{ x.icon }} {{ x.name }} · {{ x.title }}</option>
               </select>
-              <button v-else-if="unused.length && f.template_ids.length < MAX_TEMPLATES" type="button" class="btn small" data-testid="item-tpl-add" @click="adding = true">{{ t('ot.add_tpl') }}</button>
+              <button data-help="item-tpl-add" v-else-if="unused.length && f.template_ids.length < MAX_TEMPLATES" type="button" class="btn small" data-testid="item-tpl-add" @click="adding = true">{{ t('ot.add_tpl') }}</button>
               <a href="#" class="small" @click.prevent="emit('manage-templates')">{{ t('ot.manage') }}</a>
             </div>
             <!-- only for this item: a choice's own price, or left off (T3) -->
@@ -428,7 +428,7 @@ async function save() {
           <section class="notes item-editor-card item-option-groups">
             <div class="row between item-group-title">
               <h3>{{ t('option_groups') }}</h3>
-              <button type="button" class="btn small" data-testid="item-group-add" @click="addGroup">+ {{ t('add_group') }}</button>
+              <button data-help="item-group-add" type="button" class="btn small" data-testid="item-group-add" @click="addGroup">+ {{ t('add_group') }}</button>
             </div>
             <div v-for="(g, gi) in f.groups" :key="gi" class="item-spec-group" :data-editor-group="gi">
               <button v-if="tabbed" type="button" class="item-spec-toggle" :aria-expanded="openGroups.has(g)"
@@ -473,7 +473,7 @@ async function save() {
       </div>
       <div class="sheet-foot row">
         <button type="button" class="btn" :class="{ grow: !tabbed }" :disabled="tabbed && busy" @click="emit('close')">{{ t('cancel') }}</button>
-        <button type="submit" class="btn primary" :class="{ grow: !tabbed }" :disabled="busy">{{ t('save') }}</button>
+        <button data-help="item-save" type="submit" class="btn primary" :class="{ grow: !tabbed }" :disabled="busy">{{ t('save') }}</button>
       </div>
     </form>
   </div>

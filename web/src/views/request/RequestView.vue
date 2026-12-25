@@ -336,7 +336,7 @@ const fileOk = computed(() => !!fUser.value && (fk.value !== 'other' || !!fTitle
     <div class="page ox-page" data-testid="requests">
       <div class="ox-head">
         <div><h1>{{ t('rq.nav') }}</h1><p class="ox-sub">{{ t('rq.o.sub') }}</p></div>
-        <div class="ox-acts"><button v-if="mayBox" class="btn" data-testid="rq-file" @click="startFiling">＋ {{ t('rq.o.file') }}</button></div>
+        <div class="ox-acts"><button data-help="rq-file" v-if="mayBox" class="btn" data-testid="rq-file" @click="startFiling">＋ {{ t('rq.o.file') }}</button></div>
       </div>
       <nav class="ox-tabs">
         <template v-if="mayBox">

@@ -50,17 +50,17 @@ const takeOpen = ref(0)
         <div><h1>{{ t('qu.nav') }}</h1><p class="ox-sub">{{ t('qu.sub') }}</p></div>
         <div class="ox-acts">
           <HelperAsk />
-          <button v-if="set?.restaurant" class="btn primary big" data-testid="qv-take" @click="tab = 'line'; takeOpen++">{{ t('qu.take') }}</button>
+          <button data-help="qv-take" v-if="set?.restaurant" class="btn primary big" data-testid="qv-take" @click="tab = 'line'; takeOpen++">{{ t('qu.take') }}</button>
           <button v-if="set?.restaurant" class="btn" :class="{ danger: !set.paused }" :disabled="pausing" data-testid="qv-pause" @click="togglePause">
             {{ set.paused ? t('qu.resume') : t('qu.pause') }}</button>
-          <a class="btn" href="/screen" target="_blank" rel="noopener" data-testid="qv-screen">{{ t('qu.open_screen') }}</a>
+          <a data-help="qv-screen" class="btn" href="/screen" target="_blank" rel="noopener" data-testid="qv-screen">{{ t('qu.open_screen') }}</a>
         </div>
       </div>
       <div class="ox-tabs">
         <button v-if="set?.restaurant" :class="{ on: tab === 'line' }" data-testid="qv-tab-line" @click="tab = 'line'">{{ t('qu.tab.line') }} <span class="n">{{ desk?.stats.waiting ?? '' }}</span></button>
         <button v-if="set?.tea" :class="{ on: tab === 'pickup' }" data-testid="qv-tab-pickup" @click="tab = 'pickup'">{{ t('qu.tab.pickup') }}</button>
         <button v-if="set?.restaurant" :class="{ on: tab === 'log' }" data-testid="qv-tab-log" @click="tab = 'log'">{{ t('qu.tab.log') }}</button>
-        <button :class="{ on: tab === 'settings' }" data-testid="qv-tab-settings" @click="tab = 'settings'">{{ t('qu.tab.settings') }}</button>
+        <button data-help="qv-settings" :class="{ on: tab === 'settings' }" data-testid="qv-tab-settings" @click="tab = 'settings'">{{ t('qu.tab.settings') }}</button>
       </div>
       <div v-if="!online" class="banner warn">{{ t('offline') }}</div>
       <div v-if="error" class="banner bad" data-testid="qv-error">{{ error }}</div>

@@ -80,7 +80,7 @@ const rate = computed(() => rule.value?.stats.issued ? Math.round(rule.value.sta
     <form class="card stack" data-testid="repurchase-form" @submit.prevent="save()">
       <div class="row between" style="align-items:flex-start">
         <div><h2 style="margin:0">{{ t('cr.title') }}</h2><div class="muted small">{{ t('cr.hint') }}</div></div>
-        <button type="button" class="sw-row" data-testid="repurchase-switch" :aria-pressed="f.enabled" @click="toggle" :disabled="busy">
+        <button data-help="coupon-on" type="button" class="sw-row" data-testid="repurchase-switch" :aria-pressed="f.enabled" @click="toggle" :disabled="busy">
           <b :class="f.enabled ? 'on' : ''">{{ t(f.enabled ? 'cr.on' : 'cr.off') }}</b><i class="sw" :class="{ on: f.enabled }"></i></button>
       </div>
       <div v-if="error" class="banner bad">{{ error }}</div>
@@ -100,7 +100,7 @@ const rate = computed(() => rule.value?.stats.issued ? Math.round(rule.value.sta
         <span class="l">{{ t('cr.cap') }}</span><div><input v-model="f.monthly_cap" type="number" min="1" :placeholder="'—'" /> <span class="h">{{ t('cr.cap_h') }}</span></div>
         <span class="l">{{ t('cr.tell') }}</span><div class="h">{{ t('cr.tell_v') }}</div>
       </div>
-      <div class="row"><button class="btn primary" :disabled="busy" data-testid="repurchase-save">{{ t('save') }}</button>
+      <div class="row"><button data-help="coupon-save" class="btn primary" :disabled="busy" data-testid="repurchase-save">{{ t('save') }}</button>
         <span v-if="unsaved" class="small" style="color:var(--warn)" data-testid="repurchase-unsaved">{{ t('cr.unsaved') }}</span></div>
     </form>
     <div class="stack side">

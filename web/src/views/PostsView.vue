@@ -180,7 +180,7 @@ const cur = computed(() => currentRole()?.currency || 'PHP')
       <div><h1>{{ t('ps.nav') }}</h1><p class="ox-sub">{{ t('ps.intro') }}</p></div>
       <div class="ox-acts">
         <BrandSeg v-if="multiBrand() && !compose" v-model="brand" :brands="brands" all />
-        <button v-if="!compose" class="btn primary" data-testid="post-new" @click="compose = { post: null }">＋ {{ t('ps.new') }}</button>
+        <button data-help="post-new" v-if="!compose" class="btn primary" data-testid="post-new" @click="compose = { post: null }">＋ {{ t('ps.new') }}</button>
       </div>
     </div>
     <div v-if="note" class="banner ok" data-testid="posts-note">{{ note }}</div>
@@ -272,13 +272,13 @@ const cur = computed(() => currentRole()?.currency || 'PHP')
           <span class="ox-ops">
             <button v-if="p.status !== 'removed' && p.status !== 'scheduled' && p.status !== 'preparing'" class="op red" data-testid="post-comments" @click="openComments(p)">{{ t('ps.comments', { n: p.comment_count }) }}</button>
             <button v-if="p.status !== 'removed'" class="op" data-testid="post-edit" @click="compose = { post: p }">{{ t('ps.do_edit') }}</button>
-            <button v-if="p.status === 'published' && p.audience !== 'groups'" class="op" :disabled="busy" data-testid="post-pin" @click="pin(p)">{{ p.pinned ? t('ps.pin_off') : t('ps.pin_on') }}</button>
+            <button data-help="post-pin" v-if="p.status === 'published' && p.audience !== 'groups'" class="op" :disabled="busy" data-testid="post-pin" @click="pin(p)">{{ p.pinned ? t('ps.pin_off') : t('ps.pin_on') }}</button>
             <button class="op bad" :disabled="busy" data-testid="post-delete" @click="remove(p)">{{ t('ps.delete') }}</button>
           </span>
         </div>
         <div v-if="data?.more" style="padding:12px"><button class="btn block" @click="load(true)">{{ t('fd.more') }}</button></div>
       </section>
-      <button class="btn primary fab" data-testid="post-new-phone" @click="compose = { post: null }">＋ {{ t('ps.new') }}</button>
+      <button data-help="post-new" class="btn primary fab" data-testid="post-new-phone" @click="compose = { post: null }">＋ {{ t('ps.new') }}</button>
     </template>
 
     <!-- the comments of a post -->

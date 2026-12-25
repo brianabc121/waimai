@@ -234,7 +234,7 @@ const goneClaims = computed(() => orders.value.filter(o => !liveOrder(o) && o.cl
       <div class="ox-acts">
         <router-link class="btn" to="/merchant/group-runs/places" data-testid="gr-to-places">{{ t('gp.title') }}</router-link>
         <router-link class="btn" to="/merchant/settings#set-paycodes" data-testid="gr-to-codes">{{ t('gr.pay_codes') }}</router-link>
-        <router-link class="btn primary" to="/merchant/group-runs/new" data-testid="gr-new">+ {{ t('gr.new') }}</router-link>
+        <router-link data-help="gr-new" class="btn primary" to="/merchant/group-runs/new" data-testid="gr-new">+ {{ t('gr.new') }}</router-link>
       </div>
     </div>
     <div v-if="error" class="banner bad" data-testid="gr-error" @click="error = ''">{{ error }}</div>

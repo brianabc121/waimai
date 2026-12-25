@@ -228,10 +228,10 @@ function buyDefault(i: number) { f.units.forEach((u, j) => { u.buy_default = i =
           <button v-if="f.parts.length < 20" type="button" class="btn small" data-testid="stock-part-add" @click="f.parts.push({ stock_item_id: 0, qty: '' })">＋ {{ t('kc.it.add_part') }}</button>
         </fieldset>
 
-        <label class="check"><input v-model="f.stop" type="checkbox" data-testid="stock-item-stop" @change="stopTouched = true" />{{ t('kc.it.stop') }}</label>
+        <label class="check"><input data-help="stock-stop" v-model="f.stop" type="checkbox" data-testid="stock-item-stop" @change="stopTouched = true" />{{ t('kc.it.stop') }}</label>
         <small class="muted">{{ t('kc.it.stop_hint') }}</small>
         <div class="grid2">
-          <label class="field"><span>{{ t('kc.it.alert') }} ({{ unitLabel(f.unit) }})</span><input v-model="f.alert" type="number" min="0" step="any" data-testid="stock-item-alert" @input="alertHalf = false" />
+          <label class="field"><span>{{ t('kc.it.alert') }} ({{ unitLabel(f.unit) }})</span><input data-help="stock-alert" v-model="f.alert" type="number" min="0" step="any" data-testid="stock-item-alert" @input="alertHalf = false" />
             <small v-if="alertHalf" class="muted" data-testid="stock-item-alert-half">{{ t('kc.it.alert_half') }}</small></label>
           <label class="field"><span>{{ t('kc.it.alert_days') }}</span><input v-model="f.alertDays" type="number" min="1" max="60" step="1" data-testid="stock-item-alert-days" />
             <small class="muted" data-testid="stock-item-use">{{ it?.level?.daily_use ? t('kc.it.daily_use', { q: qtyNum(it.level.daily_use) + ' ' + unitLabel(f.unit) }) : t('kc.it.no_use') }}</small></label>

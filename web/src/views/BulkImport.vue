@@ -77,7 +77,7 @@ const tx = (key: string) => t(props.hq && ['bi.intro', 'bi.xl_desc', 'bi.img_b1'
           <h2>{{ t('bi.xl_title') }}</h2>
           <p>{{ tx('bi.xl_desc') }}</p>
           <div class="row wrap">
-            <button class="btn" :disabled="!canEdit" data-testid="open-import" @click="excel = true">{{ t('bi.xl_btn') }}</button>
+            <button data-help="imp-excel-go" class="btn" :disabled="!canEdit" data-testid="open-import" @click="excel = true">{{ t('bi.xl_btn') }}</button>
             <a class="btn" :href="`/api/v1${base}/menu-imports/template`" download>{{ t('download_template') }}</a>
           </div>
         </div>
@@ -100,7 +100,7 @@ const tx = (key: string) => t(props.hq && ['bi.intro', 'bi.xl_desc', 'bi.img_b1'
     <div class="bi-hist">
       <h2>{{ t('bi.history') }}</h2>
       <div class="ox-scroll">
-        <table class="data" data-testid="import-history">
+        <table data-help="imp-history" class="data" data-testid="import-history">
           <thead><tr><th>{{ t('bi.h.time') }}</th><th>{{ t('bi.h.kind') }}</th><th>{{ t('bi.h.what') }}</th><th>{{ t('bi.h.result') }}</th><th>{{ t('bi.h.who') }}</th><th></th></tr></thead>
           <tbody>
             <tr v-for="r in list" :key="r.id" :data-kind="r.kind" :data-status="r.status">

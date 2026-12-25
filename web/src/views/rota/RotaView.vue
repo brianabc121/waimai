@@ -262,10 +262,10 @@ onMounted(async () => {
             <button class="ro-range" data-testid="ro-range" :title="t('ro.this_week')" @click="thisWeek">{{ range }}</button>
             <button class="btn" :aria-label="t('ro.next')" data-testid="ro-next" @click="move(1)"><span class="rtl-flip">›</span></button>
           </div>
-          <button class="btn" :disabled="busy" data-testid="ro-copy" @click="weekAct('copy')">{{ t('ro.copy') }}</button>
+          <button data-help="ro-copy" class="btn" :disabled="busy" data-testid="ro-copy" @click="weekAct('copy')">{{ t('ro.copy') }}</button>
           <button class="btn" :disabled="busy || !w.has_template" data-testid="ro-from-template" @click="weekAct('template')">{{ t('ro.from_template') }}</button>
           <button class="btn" :disabled="busy" data-testid="ro-save-template" @click="weekAct('save_template')">{{ t('ro.save_template') }}</button>
-          <button class="btn primary" :disabled="busy || (!!w.published_at && !w.changes)" data-testid="ro-publish" @click="publish">
+          <button data-help="ro-publish" class="btn primary" :disabled="busy || (!!w.published_at && !w.changes)" data-testid="ro-publish" @click="publish">
             {{ w.published_at ? (w.changes ? t('ro.publish_n', { n: w.changes }) : t('ro.published')) : t('ro.publish') }}</button>
         </div>
       </div>

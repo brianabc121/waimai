@@ -267,7 +267,7 @@ function jump(id: string) { at.value = id; document.getElementById(id)?.scrollIn
         <label class="field" data-help="set-hours"><span>{{ t('open_time') }} <span v-if="hqMark('hours')" class="hq-mark" :class="{ lock: locked('hours') }" :data-hq="'hours'" :title="locked('hours') ? t('ls.st.locked_hint') : ''">{{ hqMark('hours') }}</span></span><input type="time" v-model="s.open_time" required :disabled="locked('hours')" /></label>
         <label class="field" data-help="set-hours"><span>{{ t('close_time') }}</span><input type="time" v-model="s.close_time" required :disabled="locked('hours')" /></label>
       </div>
-      <h3>{{ t('ox.set.fees') }}</h3>
+      <h3 data-help="set-fees">{{ t('ox.set.fees') }}</h3>
       <div class="grid2">
         <label class="field"><span>{{ t('tax_rate') }} <span v-if="hqMark('tax')" class="hq-mark" :class="{ lock: locked('tax') }" :data-hq="'tax'" :title="locked('tax') ? t('ls.st.locked_hint') : ''">{{ hqMark('tax') }}</span></span><input type="number" min="0" max="50" step="0.01" name="tax" v-model.number="s.tax" :disabled="locked('tax')" /></label>
         <label class="field"><span>{{ t('service_rate') }} <span v-if="hqMark('service')" class="hq-mark" :class="{ lock: locked('service') }" :data-hq="'service'" :title="locked('service') ? t('ls.st.locked_hint') : ''">{{ hqMark('service') }}</span></span><input type="number" min="0" max="50" step="0.01" name="service" v-model.number="s.service" :disabled="locked('service')" /></label>
@@ -275,7 +275,7 @@ function jump(id: string) { at.value = id; document.getElementById(id)?.scrollIn
         <label class="field"><span>{{ t('min_order') }} ({{ branch.currency }}) <span v-if="hqMark('min_order')" class="hq-mark" :class="{ lock: locked('min_order') }" :data-hq="'min_order'" :title="locked('min_order') ? t('ls.st.locked_hint') : ''">{{ hqMark('min_order') }}</span></span><input type="number" min="0" step="0.01" name="min_order" v-model.number="s.min_order" :disabled="locked('min_order')" /></label>
         <label class="check"><input type="checkbox" v-model="s.tax_inclusive" :disabled="locked('tax')" />{{ t('tax_inclusive') }}</label>
       </div>
-      <h3>{{ t('ox.set.timing') }}</h3>
+      <h3 data-help="set-timing">{{ t('ox.set.timing') }}</h3>
       <div class="grid2">
         <label class="field"><span>{{ t('accept_timeout') }} <span v-if="hqMark('accept')" class="hq-mark" :class="{ lock: locked('accept') }" :data-hq="'accept'" :title="locked('accept') ? t('ls.st.locked_hint') : ''">{{ hqMark('accept') }}</span></span><input type="number" min="1" max="120" name="accept_timeout_minutes" v-model.number="s.accept_timeout_minutes" :disabled="locked('accept')" /></label>
         <label class="field"><span>{{ t('ao.set.minutes') }} <span v-if="hqMark('addon')" class="hq-mark" :class="{ lock: locked('addon') }" :data-hq="'addon'" :title="locked('addon') ? t('ls.st.locked_hint') : ''">{{ hqMark('addon') }}</span></span><input type="number" min="1" max="60" data-testid="addon-minutes" v-model.number="s.addon_confirm_minutes" :title="t('ao.set.minutes_hint')" :disabled="locked('addon')" /></label>
@@ -290,20 +290,20 @@ function jump(id: string) { at.value = id; document.getElementById(id)?.scrollIn
         <!-- delivery and pickup side by side: the opening guide's tip lights up the two (web/src/guide.ts) -->
         <label class="check" data-help="set-modes"><input type="checkbox" v-model="s.delivery_enabled" />{{ t('delivery') }}</label>
         <label class="check" data-help="set-modes"><input type="checkbox" v-model="s.pickup_enabled" />{{ t('pickup') }}</label>
-        <label class="check"><input type="checkbox" v-model="s.paused" />{{ t('pause_orders') }}</label>
-        <label class="check"><input type="checkbox" v-model="s.notify_sms" />{{ t('notify_sms') }}</label>
-        <label class="check"><input type="checkbox" v-model="s.scheduling_enabled" />{{ t('scheduling_enabled') }}</label>
+        <label class="check"><input data-help="set-pause" type="checkbox" v-model="s.paused" />{{ t('pause_orders') }}</label>
+        <label class="check"><input data-help="set-sms" type="checkbox" v-model="s.notify_sms" />{{ t('notify_sms') }}</label>
+        <label class="check"><input data-help="set-sched" type="checkbox" v-model="s.scheduling_enabled" />{{ t('scheduling_enabled') }}</label>
         <label class="check"><input type="checkbox" name="baskets_enabled" v-model="s.baskets_enabled" />{{ t('set.baskets') }}</label>
       </div>
-      <fieldset class="contact-fields" data-testid="contact-fields">
+      <fieldset data-help="set-contact" class="contact-fields" data-testid="contact-fields">
         <legend>{{ t('set.contact_fields') }}</legend>
         <p class="muted small">{{ t('set.contact_fields_hint') }}</p>
         <div class="row wrap">
           <label v-for="f in CONTACT_FIELDS" :key="f" class="check"><input type="checkbox" name="contact_fields" :value="f" v-model="s.contact_fields" />{{ t('ad.f.' + f) }}</label>
         </div>
       </fieldset>
-      <label class="field"><span>{{ t('set.notice') }}</span><textarea name="notice" v-model="s.notice" rows="2" maxlength="300"></textarea></label>
-      <label class="field"><span>{{ t('set.intro') }}</span><textarea name="intro" v-model="s.intro" rows="3" maxlength="500"></textarea></label>
+      <label class="field"><span>{{ t('set.notice') }}</span><textarea data-help="set-notice" name="notice" v-model="s.notice" rows="2" maxlength="300"></textarea></label>
+      <label class="field"><span>{{ t('set.intro') }}</span><textarea data-help="set-intro" name="intro" v-model="s.intro" rows="3" maxlength="500"></textarea></label>
       <div class="setfoot"><button class="btn primary" data-help="set-save" data-testid="settings-save">{{ t('save') }}</button></div>
     </form>
 
@@ -368,7 +368,7 @@ function jump(id: string) { at.value = id; document.getElementById(id)?.scrollIn
       <form class="row wrap" @submit.prevent="saveStation">
         <input v-model="st.name" :placeholder="t('lg.name')" required style="flex:1 1 140px" />
         <label class="check" style="margin:0"><input type="checkbox" v-model="st.active" />{{ t('enabled') }}</label>
-        <button class="btn primary">{{ st.id ? t('save') : t('new_station') }}</button>
+        <button data-help="set-station-new" class="btn primary">{{ st.id ? t('save') : t('new_station') }}</button>
         <button v-if="st.id" type="button" class="btn" @click="editStation(null)">{{ t('cancel') }}</button>
       </form>
     </div>

@@ -258,7 +258,7 @@ function stText(it: { prep_status: string; served_at: string | null; batch_at?: 
         <h1 data-testid="dd-title">{{ t('pos.dine') }}</h1>
         <span class="sp"></span>
         <HelperAsk />
-        <button v-if="manager" class="dd-gear" :title="t('dd.settings')" data-testid="dd-settings" @click="settingsOpen = true">⚙</button>
+        <button data-help="dd-settings" v-if="manager" class="dd-gear" :title="t('dd.settings')" data-testid="dd-settings" @click="settingsOpen = true">⚙</button>
         <span v-if="!phone" class="dd-shop">{{ store?.branch.name }}</span>
       </div>
       <div v-if="!online" class="banner warn dd-banner">{{ t('dd.offline') }}</div>
@@ -278,7 +278,7 @@ function stText(it: { prep_status: string; served_at: string | null; batch_at?: 
           <div v-if="loaded && !live.length" class="dd-empty">{{ t('dd.no_tables') }}
             <router-link v-if="manager" to="/merchant/tables" class="btn small" style="margin-inline-start:8px">{{ t('tables') }}</router-link></div>
           <div class="dd-tgrid">
-            <button v-for="tb in shown" :key="tb.id" class="dd-tc" :class="[state(tb), { sel: tb.id === sel }]" :data-testid="`dd-table-${tb.name}`" @click="tap(tb)">
+            <button data-help="dd-table" v-for="tb in shown" :key="tb.id" class="dd-tc" :class="[state(tb), { sel: tb.id === sel }]" :data-testid="`dd-table-${tb.name}`" @click="tap(tb)">
               <span v-if="tb.session && tb.session.unserved_qty" class="badge">{{ phone ? tb.session.unserved_qty : t('dd.to_serve', { n: tb.session.unserved_qty }) }}</span>
               <span class="row1"><b class="nm">{{ tb.name }}<template v-if="tb.session?.day_seq"> · <span data-testid="dd-seq">#{{ tb.session.day_seq }}</span></template></b>
                 <span v-if="tb.session" class="g">{{ phone ? t('dd.guests_n', { n: tb.session.guests }) : t('dd.guests', { g: tb.session.guests, s: tb.seats }) }}</span></span>
@@ -310,12 +310,12 @@ function stText(it: { prep_status: string; served_at: string | null; batch_at?: 
               <div v-if="!sideItems.length" class="muted small">{{ t('dd.not_ordered') }}</div>
             </div>
             <div class="sf">
-              <button class="dd-big" data-testid="dd-add" @click="goOrder">{{ t('dd.add') }}</button>
-              <div class="two"><button class="dd-big ghost" data-testid="dd-bill" @click="goBill(false)">{{ t('dd.bill') }}</button>
-                <button class="dd-big gold" data-testid="dd-pay" @click="goBill(true)">{{ t('dd.pay') }}</button></div>
-              <div class="two"><button class="dd-big ghost sm" data-testid="dd-move" @click="moving = true">{{ t('dd.move') }}</button>
-                <button class="dd-big ghost sm" data-testid="dd-guests" @click="startGuests">{{ t('dd.guests_btn') }}</button></div>
-              <button v-if="canRelease" class="dd-big ghost sm" data-testid="dd-release" @click="releaseAsk = true">{{ t('dd.release') }}</button>
+              <button data-help="dd-add" class="dd-big" data-testid="dd-add" @click="goOrder">{{ t('dd.add') }}</button>
+              <div class="two"><button data-help="dd-bill" class="dd-big ghost" data-testid="dd-bill" @click="goBill(false)">{{ t('dd.bill') }}</button>
+                <button data-help="dd-pay" class="dd-big gold" data-testid="dd-pay" @click="goBill(true)">{{ t('dd.pay') }}</button></div>
+              <div class="two"><button data-help="dd-move" class="dd-big ghost sm" data-testid="dd-move" @click="moving = true">{{ t('dd.move') }}</button>
+                <button data-help="dd-guests" class="dd-big ghost sm" data-testid="dd-guests" @click="startGuests">{{ t('dd.guests_btn') }}</button></div>
+              <button data-help="dd-release" v-if="canRelease" class="dd-big ghost sm" data-testid="dd-release" @click="releaseAsk = true">{{ t('dd.release') }}</button>
             </div>
           </template>
           <div v-else class="sb muted dd-pick">{{ t('dd.pick_table') }}
@@ -358,7 +358,7 @@ function stText(it: { prep_status: string; served_at: string | null; batch_at?: 
           </div>
         </div>
         <div class="mf"><button class="dd-big ghost" :disabled="opening.busy" data-testid="dd-open-only" @click="openTable(false)">{{ t('dd.open_only') }}</button>
-          <button class="dd-big" style="flex:2" :disabled="opening.busy" data-testid="dd-open-order" @click="openTable(true)">{{ t('dd.open_order') }}</button></div>
+          <button data-help="dd-open" class="dd-big" style="flex:2" :disabled="opening.busy" data-testid="dd-open-order" @click="openTable(true)">{{ t('dd.open_order') }}</button></div>
       </div>
     </div>
 

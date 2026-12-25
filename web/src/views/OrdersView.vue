@@ -776,7 +776,7 @@ const guideCard = computed(() => {
       <header class="orders-head">
         <h1>{{ t('od.all_orders') }}</h1>
         <div class="row wrap orders-actions">
-          <label class="check"><input type="checkbox" :checked="sound" @change="toggleSound" />{{ t('new_order_sound') }}</label>
+          <label data-help="ord-sound" class="check"><input type="checkbox" :checked="sound" @change="toggleSound" />{{ t('new_order_sound') }}</label>
           <router-link v-if="can('delivery.dispatch')" class="btn small" to="/merchant/dispatch" data-testid="to-dispatch">{{ t('dsp.nav') }} ›</router-link>
           <router-link v-if="can('order.manual')" class="btn primary small" to="/merchant/order/delivery" data-testid="manual-order-new">{{ t('pos.new_delivery') }}</router-link>
         </div>
@@ -789,7 +789,7 @@ const guideCard = computed(() => {
       <div class="orders-toolbar">
         <div class="seg light">
           <button type="button" :class="{ on: scope === 'active' }" :aria-pressed="scope === 'active'" @click="setScope('active')">{{ t('active') }}<span v-if="scope === 'active' && pendingCount"> · {{ pendingCount }}</span></button>
-          <button type="button" :class="{ on: scope === 'history' }" :aria-pressed="scope === 'history'" @click="setScope('history')">{{ t('history') }}</button>
+          <button data-help="ord-history" type="button" :class="{ on: scope === 'history' }" :aria-pressed="scope === 'history'" @click="setScope('history')">{{ t('history') }}</button>
         </div>
         <div class="order-date-filter">
           <label>{{ t('sc.p.from') }} <input v-model="dateFrom" type="date" :max="dateTo || undefined" data-testid="orders-from"></label>
@@ -801,7 +801,7 @@ const guideCard = computed(() => {
           <button type="button" :class="{ on: !sortSeq }" data-testid="ord-sort-time" @click="setSort(false)">{{ t('sq.sort_new') }}</button>
           <button type="button" :class="{ on: sortSeq }" data-testid="ord-sort-seq" @click="setSort(true)">{{ t('sq.sort_seq') }}</button>
         </div>
-        <input v-model="search" class="order-search" type="search" maxlength="40" :aria-label="t('search')"
+        <input data-help="ord-search" v-model="search" class="order-search" type="search" maxlength="40" :aria-label="t('search')"
           :placeholder="t('sq.search') + ' · ' + t('on.search')" data-testid="ord-search">
       </div>
       <div v-if="search.trim() || dateFrom || dateTo" class="onfind">
@@ -943,7 +943,7 @@ const guideCard = computed(() => {
               <BrandTag :name="selected.brand_name" :color="selected.brand_color" />
             </div>
             <div class="detail-head-actions">
-              <a class="btn small detail-print" :href="`/ticket/${selected.id}`" target="_blank" rel="noopener" :title="t('print')" :aria-label="t('print')">
+              <a data-help="ord-print" class="btn small detail-print" :href="`/ticket/${selected.id}`" target="_blank" rel="noopener" :title="t('print')" :aria-label="t('print')">
                 <MxIcon name="print" :size="16" /><span class="detail-print-text">{{ t('print') }}</span></a>
               <button ref="detailClose" type="button" class="btn small detail-close" :aria-label="t('close')" :title="t('close')"
                 data-testid="order-back" @click="closeOrder">×</button>
@@ -1004,11 +1004,11 @@ const guideCard = computed(() => {
                 <div class="small">{{ t('as.d.hint') }}</div>
                 <div class="row wrap">
                   <template v-if="can('order.aftersale')">
-                  <button class="btn primary small" data-testid="aftersale-resolve" @click="aftersale(selected, 'resolved')">{{ t('as.d.resolve') }}</button>
+                  <button data-help="ord-aftersale" class="btn primary small" data-testid="aftersale-resolve" @click="aftersale(selected, 'resolved')">{{ t('as.d.resolve') }}</button>
                   <button class="btn danger small" data-testid="aftersale-decline" @click="aftersale(selected, 'declined')">{{ t('as.d.decline') }}</button>
                   </template>
                   <template v-else>
-                    <button class="btn small need" :title="t('rp.need')" data-testid="aftersale-locked" @click="aftersaleApproved(selected, 'resolved')">🔒 {{ t('as.d.resolve') }} · {{ t('ap.ask') }}</button>
+                    <button data-help="ord-aftersale" class="btn small need" :title="t('rp.need')" data-testid="aftersale-locked" @click="aftersaleApproved(selected, 'resolved')">🔒 {{ t('as.d.resolve') }} · {{ t('ap.ask') }}</button>
                     <button class="btn small need" :title="t('rp.need')" @click="aftersaleApproved(selected, 'declined')">🔒 {{ t('as.d.decline') }} · {{ t('ap.ask') }}</button>
                   </template>
                 </div>
@@ -1045,7 +1045,7 @@ const guideCard = computed(() => {
                   <MxIcon name="pin" :size="14" /><h4>{{ t('od.address') }}</h4>
                   <ZoneTag v-if="selected.zone_name" class="order-zone" :name="selected.zone_name" :color="selected.zone_color" />
                   <button v-if="selected.changed?.parts?.place" type="button" class="detail-changed" data-testid="changed-place" @click="openLog(selected, true)">{{ t('oe.changed_n', { n: selected.changed.parts.place }) }}</button>
-                  <button v-if="corner(selected) === 'edit'" type="button" class="btn small detail-corner" data-testid="oe-open-place" @click="openEdit(selected, 'place')">
+                  <button data-help="ord-edit-place" v-if="corner(selected) === 'edit'" type="button" class="btn small detail-corner" data-testid="oe-open-place" @click="openEdit(selected, 'place')">
                     <MxIcon name="edit" :size="12" />{{ t('oe.edit') }}</button>
                   <button v-else-if="corner(selected) === 'log'" type="button" class="btn small detail-corner" data-testid="oe-log-place" @click="openLog(selected)">
                     <MxIcon name="history" :size="12" />{{ t('oe.log') }}</button>
@@ -1166,7 +1166,7 @@ const guideCard = computed(() => {
                       <span v-if="selected.acceptance_status === 'accepted' && it.prep_status !== 'pending' && it.prep_status !== 'cancelled'" class="detail-line-state" :class="it.prep_status">{{ t('i.' + it.prep_status) }}</span>
                     </div>
                     <span class="detail-line-price">{{ money(it.line_total, selected.currency) }}</span>
-                    <span class="detail-line-act"><button v-if="canVoid(selected, it)" type="button" class="btn small voidbtn" data-testid="void-btn" @click="voiding = it">{{ t('vd.btn') }}</button></span>
+                    <span class="detail-line-act"><button data-help="ord-void" v-if="canVoid(selected, it)" type="button" class="btn small voidbtn" data-testid="void-btn" @click="voiding = it">{{ t('vd.btn') }}</button></span>
                   </div>
                 </template>
               </div>
@@ -1219,7 +1219,7 @@ const guideCard = computed(() => {
                 <span class="muted"> · {{ r.lines.map(l => `${l.name} ×${l.qty}`).join('、') }}</span>
                 <span v-if="r.to_credit" class="tag" data-testid="refund-to-credit-tag">{{ t('co.credit_line') }} {{ money(r.to_credit, selected.currency) }}</span></div>
               <div v-if="refundDone" class="banner ok small">{{ refundDone }}</div>
-              <button v-if="selected.refund_open" class="btn small" style="align-self:flex-start" data-testid="refund-btn" @click="refundDone = ''; refunding = true">{{ t('vd.r.btn') }}</button>
+              <button data-help="ord-refund" v-if="selected.refund_open" class="btn small" style="align-self:flex-start" data-testid="refund-btn" @click="refundDone = ''; refunding = true">{{ t('vd.r.btn') }}</button>
             </div>
             <div v-if="selected.overpaid_owed || selected.overpaid_refunds?.length || overpaidDone" class="stack refunds" data-testid="overpaid">
               <div v-if="selected.overpaid_owed" class="banner warn stack" data-testid="overpaid-owed">
@@ -1264,28 +1264,28 @@ const guideCard = computed(() => {
         <!-- buttons only: what cannot be done yet is grey with why beside it, the next step last (problem 1) -->
         <footer class="detail-footer">
           <details v-if="detailOptions" ref="detailActions" class="detail-more">
-            <summary class="btn small" data-testid="detail-more" :data-help="canCancel(selected) && can('order.cancel') ? 'ord-cancel' : undefined">
+            <summary class="btn small" data-testid="detail-more" :data-help="canCancel(selected) && can('order.cancel') ? 'ord-cancel ord-more' : 'ord-more'">
               <MxIcon name="dots" :size="15" /><span class="detail-more-text">{{ t('ol.more') }}</span>
             </summary>
             <div class="detail-action-list" @click="closeDetailActions(true)">
               <button v-if="can('order.view')" type="button" class="btn link small" data-testid="money-log-btn"
                 :aria-expanded="moneyLogOpen" :aria-controls="moneyLogOpen ? 'detail-money-history' : undefined"
                 @click="moneyLogOpen = !moneyLogOpen">{{ t('ml.btn') }}</button>
-              <button v-if="canAdjust(selected)" type="button" class="btn link small" data-testid="adj-edit" @click="adjustOrder(selected)">{{ t('ck.edit_adj') }}</button>
-              <button v-if="canRecordPay(selected)" type="button" class="btn link small" data-testid="pay-record" @click="recordPay(selected)">{{ t('ck.record_pay') }}</button>
-              <button v-if="canCancel(selected) && can('order.cancel')" type="button" class="btn link small detail-cancel" data-testid="cancel-order" @click="withReason(selected, 'cancel')">{{ t(selected.platform ? 'po.o.cancel' : 'cancel_order') }}</button>
-              <button v-else-if="canCancel(selected)" type="button" class="btn link small detail-cancel" :title="t('rp.need')" data-testid="cancel-locked" @click="cancelApproved(selected)">🔒 {{ t(selected.platform ? 'po.o.cancel' : 'cancel_order') }} · {{ t('ap.ask') }}</button>
+              <button data-help="ord-adjust" v-if="canAdjust(selected)" type="button" class="btn link small" data-testid="adj-edit" @click="adjustOrder(selected)">{{ t('ck.edit_adj') }}</button>
+              <button data-help="ord-pay" v-if="canRecordPay(selected)" type="button" class="btn link small" data-testid="pay-record" @click="recordPay(selected)">{{ t('ck.record_pay') }}</button>
+              <button data-help="ord-cancel-go" v-if="canCancel(selected) && can('order.cancel')" type="button" class="btn link small detail-cancel" data-testid="cancel-order" @click="withReason(selected, 'cancel')">{{ t(selected.platform ? 'po.o.cancel' : 'cancel_order') }}</button>
+              <button data-help="ord-cancel-go" v-else-if="canCancel(selected)" type="button" class="btn link small detail-cancel" :title="t('rp.need')" data-testid="cancel-locked" @click="cancelApproved(selected)">🔒 {{ t(selected.platform ? 'po.o.cancel' : 'cancel_order') }} · {{ t('ap.ask') }}</button>
             </div>
           </details>
           <span v-if="!detailSteps" class="detail-fulfillment muted">{{ t('p.' + selected.packing_status) }} · {{ t('f.' + selected.fulfillment_status) }}</span>
           <div class="detail-footer-actions">
             <div v-if="canAdd(selected)" class="detail-addon" data-testid="addon-box">
-              <router-link v-if="selected.addon?.open" class="btn small" data-testid="addon-new" :to="{ path: '/merchant/order/delivery', query: { append: selected.id } }"
+              <router-link data-help="ord-addon" v-if="selected.addon?.open" class="btn small" data-testid="addon-new" :to="{ path: '/merchant/order/delivery', query: { append: selected.id } }"
                 :title="t(selected.addon.repack ? 'ao.repack' : selected.platform?.pickup === 'rider' ? 'po.o.until_rider' : selected.service_type === 'pickup' ? 'ao.until_pickup' : 'ao.until_delivery')">{{ t('ao.btn') }}</router-link>
               <span v-else class="small muted" data-testid="addon-closed">{{ t('ao.closed') }}</span>
             </div>
             <template v-if="selected.acceptance_status === 'pending' && can('order.handle')">
-              <button class="btn danger small" @click="withReason(selected, 'reject')">{{ t('reject') }}</button>
+              <button data-help="ord-reject" class="btn danger small" @click="withReason(selected, 'reject')">{{ t('reject') }}</button>
               <button class="btn primary small" data-help="ord-accept" data-testid="order-accept" @click="act(selected, 'accept')">{{ t('accept') }}</button>
             </template>
             <template v-else-if="selected.acceptance_status === 'accepted'">
@@ -1294,7 +1294,7 @@ const guideCard = computed(() => {
                 <button type="button" class="btn small detail-rider-off" disabled :title="t('dsp.after_pack')">{{ t('assign_rider') }}</button>
               </template>
               <button v-if="canUnassign(selected)" class="btn small" data-testid="order-unassign" @click="unassign(selected)">{{ t('dsp.unassign') }}</button>
-              <select v-if="canAssign(selected)" class="detail-rider" :aria-label="t(selected.delivery ? 'reassign' : 'assign_rider')"
+              <select data-help="ord-rider" v-if="canAssign(selected)" class="detail-rider" :aria-label="t(selected.delivery ? 'reassign' : 'assign_rider')"
                 :value="selected.delivery?.rider_id ?? 0" @change="assign(selected, $event)">
                 <option :value="0">{{ t('assign_rider') }}</option>
                 <option v-for="r in riders" :key="r.id" :value="r.id" :data-rider="r.username">{{ riderLabel(r) }}</option>

@@ -212,7 +212,7 @@ const dropTrainer = (tr: TTrainer) => saveTrainers((trainers.value ?? []).filter
     <div class="ox-head">
       <div><h1>{{ t('trn.title') }}</h1><p class="ox-sub">{{ t('trn.sub') }}</p></div>
       <div class="ox-acts">
-        <button v-if="manage && !viewing && tab === 'lib' && !trash" class="btn primary" data-testid="training-new" @click="startNew">＋ {{ t('trn.new') }}</button>
+        <button data-help="trn-new" v-if="manage && !viewing && tab === 'lib' && !trash" class="btn primary" data-testid="training-new" @click="startNew">＋ {{ t('trn.new') }}</button>
       </div>
     </div>
     <div v-if="note" class="banner ok" data-testid="training-note">{{ note }}</div>

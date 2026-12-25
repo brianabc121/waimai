@@ -589,7 +589,7 @@ const editRefs = (k: 'notice_cards' | 'welcome_cards') => edit[k]
         <template v-if="manage">
           <router-link class="dk-hbtn dk-hide-phone gd-hlink" to="/merchant/groups/perks" data-testid="gd-h-perks">🎁 {{ t('grpd.pk.menu') }}</router-link>
           <router-link class="dk-hbtn dk-hide-phone gd-hlink" to="/merchant/groups/plan" data-testid="gd-h-plan">⏰ {{ t('grpd.h_plan') }}</router-link>
-          <button type="button" class="dk-hbtn gd-new" :disabled="desk?.country.mode === 'closed'" data-testid="gd-new" :title="t('grpd.new')" @click="startNew">＋<span class="dk-word">{{ t('grpd.new') }}</span></button>
+          <button data-help="gd-new" type="button" class="dk-hbtn gd-new" :disabled="desk?.country.mode === 'closed'" data-testid="gd-new" :title="t('grpd.new')" @click="startNew">＋<span class="dk-word">{{ t('grpd.new') }}</span></button>
         </template>
       </div>
     </div>
