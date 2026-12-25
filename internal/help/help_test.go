@@ -116,21 +116,23 @@ func TestCheckCatches(t *testing.T) {
 	}
 	// the tips' checks (§11.3 item 7)
 	tips := map[string]Tip{
-		"a tip's id is":     {ID: "m.menu.x", Kind: TTrick, Text: "fh.tip.m.import"},
-		"kind":              {ID: "t.m.a", Kind: "advert", Text: "fh.tip.m.import"},
-		"not a page of the": {ID: "t.m.b", Kind: TTrick, Page: "/me/help", Text: "fh.tip.m.import"},
-		"is not one of the": {ID: "t.m.c", Kind: TTrick, If: []string{"rich"}, Text: "fh.tip.m.import"},
-		"not known on the":  {ID: "t.m.d", Kind: TTrick, Unless: []string{"has:orders"}, Text: "fh.tip.m.import"},
-		"needs an if todo":  {ID: "t.m.e", Kind: TTodo, Text: "fh.tip.m.import"},
-		"is not an entry":   {ID: "t.m.f", Kind: TTrick, Go: "m.p.nobody", Text: "fh.tip.m.import"},
-		"is not a day":      {ID: "t.m.g", Kind: TTrick, From: "25/12", Text: "fh.tip.m.import"},
-		"a key fh.tip":      {ID: "t.m.h", Kind: TTrick, Text: "og.nav"},
-		"not in texts.json": {ID: "t.m.i", Kind: TTrick, Text: "fh.tip.m.nothing"},
-		"only a todo has":   {ID: "t.m.j", Kind: TTrick, Text: "fh.tip.m.todo_requests"},
-		"no page to take":   {ID: "t.m.k", Kind: TTrick, Go: "m.f.no_perm", Text: "fh.tip.m.import"},
-		"is not a place of": {ID: "t.m.l", Kind: TTrick, Go: "m.h.import_photo", At: "ord-print", Text: "fh.tip.m.import"},
-		"needs a go":        {ID: "t.m.m", Kind: TTrick, At: "ord-print", Text: "fh.tip.m.import"},
-		"news needs a from": {ID: "t.m.n", Kind: TNews, Text: "fh.tip.m.import"},
+		"a tip's id is":        {ID: "m.menu.x", Kind: TTrick, Text: "fh.tip.m.import"},
+		"kind":                 {ID: "t.m.a", Kind: "advert", Text: "fh.tip.m.import"},
+		"not a page of the":    {ID: "t.m.b", Kind: TTrick, Page: "/me/help", Text: "fh.tip.m.import"},
+		"is not one of the":    {ID: "t.m.c", Kind: TTrick, If: []string{"rich"}, Text: "fh.tip.m.import"},
+		"not known on the":     {ID: "t.m.d", Kind: TTrick, Unless: []string{"has:orders"}, Text: "fh.tip.m.import"},
+		"needs an if todo":     {ID: "t.m.e", Kind: TTodo, Text: "fh.tip.m.import"},
+		"is not an entry":      {ID: "t.m.f", Kind: TTrick, Go: "m.p.nobody", Text: "fh.tip.m.import"},
+		"is not a day":         {ID: "t.m.g", Kind: TTrick, From: "25/12", Text: "fh.tip.m.import"},
+		"a key fh.tip":         {ID: "t.m.h", Kind: TTrick, Text: "og.nav"},
+		"not in texts.json":    {ID: "t.m.i", Kind: TTrick, Text: "fh.tip.m.nothing"},
+		"only a todo has":      {ID: "t.m.j", Kind: TTrick, Text: "fh.tip.m.todo_requests"},
+		"no page to take":      {ID: "t.m.k", Kind: TTrick, Go: "m.f.no_perm", Text: "fh.tip.m.import"},
+		"is not a place of":    {ID: "t.m.l", Kind: TTrick, Go: "m.h.import_photo", At: "ord-print", Text: "fh.tip.m.import"},
+		"needs a go":           {ID: "t.m.m", Kind: TTrick, At: "ord-print", Text: "fh.tip.m.import"},
+		"news needs a from":    {ID: "t.m.n", Kind: TNews, Text: "fh.tip.m.import"},
+		"platform's own tips'": {ID: "t.m.pf.2", Kind: TTrick, Text: "fh.tip.m.import"},
+		"until and for are":    {ID: "t.m.o", Kind: TTrick, Text: "fh.tip.m.import", Until: "2027-01-01"},
 	}
 	cat, _ := Catalog("merchant")
 	all := map[string]*Entry{}
@@ -157,11 +159,12 @@ func TestCheckCatches(t *testing.T) {
 		{ID: "h.a", Days: []string{"12/25", "02-30"}, Text: "fh.hol.christmas"},
 		{ID: "h.b", Text: "fh.tip.m.import"},
 		{ID: "h.c", Days: []string{"02-29", "2027-02-06"}, Hat: "party", Text: "fh.hol.nothing"},
+		{ID: "h.d", Days: []string{"01-01"}, Hat: "party", Text: "fh.hol.newyear", Countries: []string{"ph"}},
 	}
 	var hol []string
 	checkHolidays(func(id, f string, a ...any) { hol = append(hol, id+": "+fmt.Sprintf(f, a...)) })
 	holidays = keep
-	for _, want := range []string{"christmas: a holiday's id is", `christmas: hat "crown"`, `h.a: day "12/25"`, `h.a: day "02-30"`, "h.b: a holiday needs its days", "h.b: text", "h.c: text fh.hol.nothing is not in texts.json"} {
+	for _, want := range []string{"christmas: a holiday's id is", `christmas: hat "crown"`, `h.a: day "12/25"`, `h.a: day "02-30"`, "h.b: a holiday needs its days", "h.b: text", "h.c: text fh.hol.nothing is not in texts.json", `h.d: country "ph"`} {
 		if !slices.ContainsFunc(hol, func(s string) bool { return strings.HasPrefix(s, want) }) {
 			t.Errorf("holidays: want %q among %q", want, hol)
 		}

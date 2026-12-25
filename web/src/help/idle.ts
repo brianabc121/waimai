@@ -18,6 +18,10 @@ export interface Tip {
   // a place of go's steps that must be on the page (and where 看看在哪 starts)
   at?: string
   from?: string
+  // the platform's own: the last day it is said, the stores it is for
+  // (docs/HELPER_DESIGN.md §12.9)
+  until?: string
+  for?: { kinds?: string[] }
 }
 // Limits: seconds of a stop, minutes between two, tips a day (a side's, ZS44)
 export interface Limits { on: boolean; idle: number; gap: number; day: number }
@@ -98,7 +102,7 @@ const rank = (t: Tip) => t.kind === 'todo' ? 0 : t.kind === 'trick' ? (t.page ? 
 
 // news: a feature is news for NEWS_FOR days from its from (ZS30)
 export function isNews(t: Tip, day: string): boolean {
-  if (t.kind !== 'news' || !t.from || t.from > day) return false
+  if (t.kind !== 'news' || !t.from || t.from > day || (t.until && t.until < day)) return false
   return (Date.parse(day) - Date.parse(t.from)) / DAY < NEWS_FOR
 }
 // newsLately: a feature was told this week; one a week (ZS30)
@@ -108,7 +112,7 @@ export const newsLately = (tips: Tip[], m: Mine, now: number) =>
 // pick: the tip to say now, or none
 export function pick(tips: Tip[], m: Mine, h: Here, now: number): Tip | null {
   const lately = newsLately(tips, m, now)
-  const ok = (t: Tip) => t.kind !== 'stuck' && (!t.from || t.from <= h.day) && (!t.page || pageRe(t.page).test(h.path)) &&
+  const ok = (t: Tip) => t.kind !== 'stuck' && (!t.from || t.from <= h.day) && (!t.until || t.until >= h.day) && (!t.page || pageRe(t.page).test(h.path)) &&
     (t.kind !== 'news' || (!lately && isNews(t, h.day))) &&
     (t.if ?? []).every(h.holds) && !(t.unless ?? []).some(h.holds) &&
     (!t.go || h.open(t.go)) && fresh(m.seen[t.id], now) && h.there(t)
@@ -134,11 +138,13 @@ export function heard(m: Mine, ids: string[], now: number): Mine {
 
 // Holiday: a day of the year (MM-DD) or a date (lunar ones move) with its
 // greeting (ZS42 4.); the hat is on all day, the greeting is the day's first
-// stop, and neither counts as one of the day's (ZS44)
-export interface Holiday { id: string; days: string[]; hat: 'santa' | 'party'; text: string }
-export function holidayOf(hs: Holiday[], day: string): Holiday | null {
+// stop, and neither counts as one of the day's (ZS44). countries: where it
+// is greeted, every country when none (the platform's calendar, §12.9); cc
+// is where the person is ('' when not known: only the ones of everywhere)
+export interface Holiday { id: string; days: string[]; hat: 'santa' | 'party'; text: string; countries?: string[] }
+export function holidayOf(hs: Holiday[], day: string, cc = ''): Holiday | null {
   const md = day.slice(5)
-  return hs.find(h => h.days.some(d => d === day || d === md)) ?? null
+  return hs.find(h => h.days.some(d => d === day || d === md) && (!h.countries?.length || h.countries.includes(cc))) ?? null
 }
 
 // dozing: nothing to say and long without a move: the eyes close (ZS42 5.),

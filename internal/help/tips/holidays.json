@@ -3,6 +3,8 @@
     {"id": "h.newyear", "days": ["01-01"], "hat": "party", "text": "fh.hol.newyear"},
     {"id": "h.spring", "days": ["2027-02-06", "2028-01-26", "2029-02-13"], "hat": "party", "text": "fh.hol.spring"},
     {"id": "h.midautumn", "days": ["2027-09-15", "2028-10-03", "2029-09-22"], "hat": "party", "text": "fh.hol.midautumn"},
-    {"id": "h.christmas", "days": ["12-25"], "hat": "santa", "text": "fh.hol.christmas"}
+    {"id": "h.christmas", "days": ["12-25"], "hat": "santa", "text": "fh.hol.christmas"},
+    {"id": "h.eid", "days": ["2027-03-10", "2028-02-27", "2029-02-15"], "hat": "party", "text": "fh.hol.eid", "countries": ["AE", "BD", "BN", "EG", "ID", "MY", "PK", "SA", "SG", "TR"]},
+    {"id": "h.diwali", "days": ["2027-10-29", "2028-10-17", "2029-11-05"], "hat": "party", "text": "fh.hol.diwali", "countries": ["FJ", "IN", "LK", "MU", "MY", "NP", "SG"]}
   ]
 }

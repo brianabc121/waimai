@@ -88,7 +88,8 @@ func (a *App) helperStale() {
 }
 
 func (a *App) readHelperOverlay(ctx context.Context) (*help.Overlay, error) {
-	ov := &help.Overlay{Words: map[string]map[string]map[string][]string{}, Entries: map[string][]help.Entry{}, Paused: map[string]bool{}}
+	ov := &help.Overlay{Words: map[string]map[string]map[string][]string{}, Entries: map[string][]help.Entry{}, Paused: map[string]bool{},
+		Tips: map[string][]help.Tip{}, Texts: map[string]help.Text{}}
 	rows, err := a.DB.Query(ctx, `SELECT side, entry_id, lang, word FROM helper_words ORDER BY id`)
 	if err != nil {
 		return nil, err
@@ -117,6 +118,23 @@ func (a *App) readHelperOverlay(ctx context.Context) (*help.Overlay, error) {
 	}
 	for _, c := range cards {
 		ov.Entries[c.Side] = append(ov.Entries[c.Side], c.entry())
+	}
+	tips, err := a.helperOwnTips(ctx, "")
+	if err != nil {
+		return nil, err
+	}
+	for i := len(tips) - 1; i >= 0; i-- { // the oldest first
+		t := tips[i]
+		ov.Tips[t.Side] = append(ov.Tips[t.Side], t.tip())
+		ov.Texts[help.PlatformTipKey(t.ID)] = help.Text(t.Text)
+	}
+	hols, htexts, err := a.helperHolidaysServed(ctx)
+	if err != nil {
+		return nil, err
+	}
+	ov.Holidays = hols
+	for k, t := range htexts {
+		ov.Texts[k] = t
 	}
 	prow, err := a.DB.Query(ctx, `SELECT tip_id FROM helper_tip_paused`)
 	if err != nil {
@@ -743,23 +761,7 @@ func cleanCard(in *HelperCardIn) error {
 	if in.Kind != "answer" && in.Kind != "none" {
 		return ErrValidation("kind is answer or none")
 	}
-	clean := func(m map[string]string, max int, what string) (map[string]string, error) {
-		out := map[string]string{}
-		for l, s := range m {
-			s = strings.TrimSpace(strings.ToValidUTF8(s, ""))
-			if s == "" {
-				continue
-			}
-			if !slices.Contains(help.Langs, l) {
-				return nil, ErrValidation(what + " is by the app's languages")
-			}
-			if utf8.RuneCountInString(s) > max {
-				return nil, ErrValidation(what + " is at most " + strconv.Itoa(max) + " characters")
-			}
-			out[l] = s
-		}
-		return out, nil
-	}
+	clean := cleanLangs
 	var err error
 	if in.Title, err = clean(in.Title, helperMaxTitle, "the title"); err != nil {
 		return err
@@ -829,6 +831,26 @@ func cleanCard(in *HelperCardIn) error {
 	return nil
 }
 
+// cleanLangs: a text the platform writes, by the app's languages, each at
+// most max characters; empty ones left out.
+func cleanLangs(m map[string]string, max int, what string) (map[string]string, error) {
+	out := map[string]string{}
+	for l, s := range m {
+		s = strings.TrimSpace(strings.ToValidUTF8(s, ""))
+		if s == "" {
+			continue
+		}
+		if !slices.Contains(help.Langs, l) {
+			return nil, ErrValidation(what + " is by the app's languages")
+		}
+		if utf8.RuneCountInString(s) > max {
+			return nil, ErrValidation(what + " is at most " + strconv.Itoa(max) + " characters")
+		}
+		out[l] = s
+	}
+	return out, nil
+}
+
 func sameWordIn(ws []string, w string) bool {
 	for _, x := range ws {
 		if help.Norm(x) == help.Norm(w) {
@@ -842,25 +864,34 @@ func sameWordIn(ws []string, w string) bool {
 // when the platform has a translation service; what it cannot is left to
 // the browser (English, else Chinese).
 func (a *App) helperTranslate(ctx context.Context, in *HelperCardIn) {
+	a.helperFill(ctx, in.Title, in.Say)
+}
+
+// helperFill fills the languages the texts left empty, from their Chinese,
+// when the platform has a translation service.
+func (a *App) helperFill(ctx context.Context, ts ...map[string]string) {
 	tr := a.translator()
 	if tr == nil {
 		return
 	}
 	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
+	zh := make([]string, len(ts))
+	for i, t := range ts {
+		zh[i] = t["zh"]
+	}
 	for _, l := range help.Langs {
-		if l == "zh" || (in.Title[l] != "" && in.Say[l] != "") {
+		if l == "zh" || !slices.ContainsFunc(ts, func(t map[string]string) bool { return t[l] == "" }) {
 			continue
 		}
-		got, err := tr.Translate(ctx, "zh", l, []string{in.Title["zh"], in.Say["zh"]})
-		if err != nil || len(got) != 2 {
+		got, err := tr.Translate(ctx, "zh", l, zh)
+		if err != nil || len(got) != len(ts) {
 			continue
 		}
-		if in.Title[l] == "" && strings.TrimSpace(got[0]) != "" {
-			in.Title[l] = strings.TrimSpace(got[0])
-		}
-		if in.Say[l] == "" && strings.TrimSpace(got[1]) != "" {
-			in.Say[l] = strings.TrimSpace(got[1])
+		for i, t := range ts {
+			if t[l] == "" && strings.TrimSpace(got[i]) != "" {
+				t[l] = strings.TrimSpace(got[i])
+			}
 		}
 	}
 }
@@ -1020,14 +1051,19 @@ func (a *App) HelperAdded(ctx context.Context, side string) (*HelperPlatformAdde
 
 // HelperTipStats is a tip of the files and how it did.
 type HelperTipStats struct {
-	ID    string `json:"id"`
-	Side  string `json:"side"`
-	Page  string `json:"page"`
-	Kind  string `json:"kind"`
-	Text  string `json:"text"`
-	Go    string `json:"go"`
-	GoTo  string `json:"go_title"`
-	From  string `json:"from"`
+	ID   string `json:"id"`
+	Side string `json:"side"`
+	Page string `json:"page"`
+	Kind string `json:"kind"`
+	Text string `json:"text"`
+	Go   string `json:"go"`
+	GoTo string `json:"go_title"`
+	From string `json:"from"`
+	// Own: the platform wrote it (N its number in helper_tips), Until its
+	// last day
+	Own   bool   `json:"own"`
+	N     int64  `json:"n,omitempty"`
+	Until string `json:"until,omitempty"`
 	Shown int    `json:"shown"`
 	// clicked: its button; ok: 知道了; ignored: nobody answered; never: ×
 	Clicked int `json:"clicked"`
@@ -1048,8 +1084,8 @@ type HelperTipRules struct {
 	Ignored float64 `json:"ignored"`
 }
 
-// HelperTips is every tip of the files (of a side, or all) with what came of
-// it in the days asked for, the least heard first.
+// HelperTips is every tip of the files and of the platform's own (of a side,
+// or all) with what came of it in the days asked for, the least heard first.
 func (a *App) HelperTips(ctx context.Context, days int, side string) ([]HelperTipStats, error) {
 	days = helperDays(days)
 	got := map[string]*HelperTipStats{}
@@ -1073,6 +1109,14 @@ func (a *App) HelperTips(ctx context.Context, days int, side string) ([]HelperTi
 			}
 			out = append(out, st)
 		}
+	}
+	own, err := a.helperOwnTips(ctx, side)
+	if err != nil {
+		return nil, err
+	}
+	for _, t := range own {
+		out = append(out, HelperTipStats{ID: t.TipID, Side: t.Side, Page: t.Page, Kind: t.Kind, Text: t.Text["zh"], Go: t.Go, GoTo: t.GoTo,
+			From: t.From, Own: true, N: t.ID, Until: t.Until})
 	}
 	for i := range out {
 		got[out[i].ID] = &out[i]
@@ -1140,7 +1184,7 @@ func (a *App) HelperTips(ctx context.Context, days int, side string) ([]HelperTi
 // HelperPauseTip pauses a tip by hand, or (paused false) says it again:
 // ZS47 then counts from that day.
 func (a *App) HelperPauseTip(ctx context.Context, by int64, tip string, paused bool) error {
-	if !help.IsTip(tip) || tip == help.StuckTip {
+	if !help.IsTipIn(a.helperOverlay(ctx), tip) || tip == help.StuckTip {
 		return ErrValidation("no such tip")
 	}
 	tx, err := a.DB.Begin(ctx)

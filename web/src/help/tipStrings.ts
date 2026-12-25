@@ -76,4 +76,6 @@ extend({
   'fh.hol.spring': ['春节快乐！有不懂的随时问我。', 'Happy Lunar New Year! Ask me anytime you’re unsure.'],
   'fh.hol.midautumn': ['中秋快乐！有不懂的随时问我。', 'Happy Mid-Autumn Festival! Ask me anytime you’re unsure.'],
   'fh.hol.christmas': ['圣诞快乐！有不懂的随时问我。', 'Merry Christmas! Ask me anytime you’re unsure.'],
+  'fh.hol.eid': ['开斋节快乐！有不懂的随时问我。', 'Eid Mubarak! Ask me anytime you’re unsure.'],
+  'fh.hol.diwali': ['排灯节快乐！有不懂的随时问我。', 'Happy Diwali! Ask me anytime you’re unsure.'],
 })

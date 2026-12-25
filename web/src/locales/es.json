@@ -21896,5 +21896,7 @@
  "cm.helper_none":"El asistente no encontró dónde hacerlo",
  "cm.helper_up":"Marcó 👍",
  "cm.helper_down":"Marcó 👎",
- "cm.helper_gone":"Más de 30 días: se borró la pregunta"
+ "cm.helper_gone":"Más de 30 días: se borró la pregunta",
+ "fh.hol.eid":"¡Eid Mubarak! Pregúntame cuando quieras.",
+ "fh.hol.diwali":"¡Feliz Diwali! Pregúntame cuando quieras."
 }

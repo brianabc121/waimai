@@ -36,6 +36,11 @@ type Tip struct {
 	At string `json:"at,omitempty"`
 	// From: the day it may be said from (a new feature's day)
 	From string `json:"from,omitempty"`
+	// Until: the last day it may be said (the platform's own tips, §12.9)
+	Until string `json:"until,omitempty"`
+	// For: the stores it is said in, any one of the kinds (the platform's
+	// own tips on the back office: a news for the stores that sell services)
+	For *For `json:"for,omitempty"`
 }
 
 // TipFile is one side's file of tips (tips/<side>.json); a side without one
@@ -49,12 +54,39 @@ type TipFile struct {
 // tips/holidays.json, the same on every side): days are MM-DD every year, or
 // dates for the ones that move (the lunar new year); hat: santa or party
 // (web/src/help/HippoPet.vue). No link, and not one of the day's tips (ZS44).
-// The platform's own calendar by country is the fourth batch's (§12.9).
+// Countries: where it is greeted (ISO codes: the store's country in the back
+// office, where the customer is on the customer side), every country when
+// empty; the platform ticks them and adds its own (§12.9, the overlay).
 type Holiday struct {
-	ID   string   `json:"id"`
-	Days []string `json:"days"`
-	Hat  string   `json:"hat"`
-	Text string   `json:"text"`
+	ID        string   `json:"id"`
+	Days      []string `json:"days"`
+	Hat       string   `json:"hat"`
+	Text      string   `json:"text"`
+	Countries []string `json:"countries,omitempty"`
+}
+
+// Hats are the hats a holiday may put on.
+func Hats() []string { return slices.Clone(hats) }
+
+// Holidays are the holidays of tips/holidays.json.
+func Holidays() ([]Holiday, error) {
+	if _, err := Catalog(Sides[0]); err != nil {
+		return nil, err
+	}
+	return slices.Clone(holidays), nil
+}
+
+// CountryRe: a country as the platform writes it (PH, MY).
+var CountryRe = regexp.MustCompile(`^[A-Z]{2}$`)
+
+// HolidayDay: a holiday's day as written, MM-DD or 2006-01-02.
+func HolidayDay(d string) bool {
+	full := d
+	if len(d) == 5 {
+		full = "2028-" + d // a leap year: 02-29 is a day
+	}
+	_, err := time.Parse("2006-01-02", full)
+	return err == nil && holDayRe.MatchString(d)
 }
 
 var hats = []string{"santa", "party"}
@@ -97,7 +129,7 @@ var Langs = []string{"zh", "en", "zh-Hant", "ja", "fr", "es", "ru", "vi", "th", 
 
 var (
 	tipIDRe  = regexp.MustCompile(`^t\.[cmhw]\.[a-z0-9_]+(\.[a-z0-9_]+)*$`)
-	holIDRe  = regexp.MustCompile(`^h\.[a-z0-9_]+$`)
+	holIDRe  = regexp.MustCompile(`^h\.[a-z0-9_]+$`) // the platform's are h.pf.<n>
 	holDayRe = regexp.MustCompile(`^(\d{4}-)?\d{2}-\d{2}$`)
 	holeRe   = regexp.MustCompile(`\{([a-z]+)\}`)
 	tipHoles = map[string]bool{"n": true, "k": true}
@@ -141,6 +173,29 @@ func IsTip(id string) bool {
 	return false
 }
 
+// IsTipIn: a tip of some side as served, the platform's own ones too.
+func IsTipIn(o *Overlay, id string) bool {
+	if IsTip(id) {
+		return true
+	}
+	return TipIn(o, id) != nil
+}
+
+// TipIn is a platform's own tip by its id, nil when it is none.
+func TipIn(o *Overlay, id string) *Tip {
+	if o == nil {
+		return nil
+	}
+	for _, ts := range o.Tips {
+		for i := range ts {
+			if ts[i].ID == id {
+				return &ts[i]
+			}
+		}
+	}
+	return nil
+}
+
 // checkTips finds what is wrong with the tips on their own (§11.3 item 7,
 // without the router: WebCheck has that).
 func checkTips(ids map[string]*Entry, add func(string, string, ...any)) {
@@ -163,6 +218,12 @@ func checkTips(ids map[string]*Entry, add func(string, string, ...any)) {
 func checkTip(side string, t Tip, ids map[string]*Entry, add func(string, string, ...any)) {
 	if !tipIDRe.MatchString(t.ID) || !strings.HasPrefix(t.ID, "t."+prefix[side]) {
 		add(t.ID, "a tip's id is t.%s<name>, lower case", prefix[side])
+	}
+	if strings.HasPrefix(t.ID, "t."+prefix[side]+"pf.") {
+		add(t.ID, "t.%spf. is the platform's own tips'", prefix[side])
+	}
+	if t.Until != "" || t.For != nil {
+		add(t.ID, "until and for are the platform's own tips' (§12.9); a file's tip goes with the code")
 	}
 	if !slices.Contains(tipKinds, t.Kind) {
 		add(t.ID, "kind %q is not one of %v", t.Kind, tipKinds)
@@ -218,6 +279,11 @@ func checkHolidays(add func(string, string, ...any)) {
 		if !holIDRe.MatchString(h.ID) {
 			add(h.ID, "a holiday's id is h.<name>, lower case")
 		}
+		for _, c := range h.Countries {
+			if !CountryRe.MatchString(c) {
+				add(h.ID, "country %q is two capital letters (PH)", c)
+			}
+		}
 		if seen[h.ID] {
 			add(h.ID, "two holidays with this id")
 		}
@@ -229,11 +295,7 @@ func checkHolidays(add func(string, string, ...any)) {
 			add(h.ID, "hat %q is not one of %v", h.Hat, hats)
 		}
 		for _, d := range h.Days {
-			full := d
-			if len(d) == 5 {
-				full = "2028-" + d // a leap year: 02-29 is a day
-			}
-			if _, err := time.Parse("2006-01-02", full); err != nil || !holDayRe.MatchString(d) {
+			if !HolidayDay(d) {
 				add(h.ID, "day %q is MM-DD or 2006-01-02", d)
 			}
 		}

@@ -146,7 +146,7 @@ func (a *App) HelperTipSeen(ctx context.Context, kind string, id int64, in TipSe
 	if !helperKinds[kind] {
 		return nil, ErrValidation("bad account kind")
 	}
-	if !help.IsTip(in.Tip) {
+	if !help.IsTipIn(a.helperOverlay(ctx), in.Tip) {
 		return nil, ErrValidation("no such tip")
 	}
 	day, err := time.Parse("2006-01-02", in.Day)
