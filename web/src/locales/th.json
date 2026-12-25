@@ -9105,6 +9105,8 @@
  "bk.pf.none": "ยังไม่มีการ์ดข้อมูล จะเก็บไว้ที่นี่เมื่อจองร้านที่ขอข้อมูล",
  "bk.pf.delete_q": "ลบการ์ดข้อมูลของ \"{name}\" ไหม",
  "bk.pf.updated": "อัปเดตเมื่อ {time}",
+ "kp.at": "อัปเดตเมื่อ {time}",
+ "kp.refresh": "รีเฟรช",
  "bk.pf.subject_person": "บุคคล",
  "bk.pf.subject_pet": "สัตว์เลี้ยง",
  "bk.pf.subject_car": "รถ",

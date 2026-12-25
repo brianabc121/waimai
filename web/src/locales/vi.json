@@ -9105,6 +9105,8 @@
  "bk.pf.none": "Chưa có phiếu. Phiếu sẽ được lưu ở đây khi bạn đặt lịch tiệm có yêu cầu.",
  "bk.pf.delete_q": "Xóa phiếu của \"{name}\"?",
  "bk.pf.updated": "Cập nhật {time}",
+ "kp.at": "Cập nhật {time}",
+ "kp.refresh": "Làm mới",
  "bk.pf.subject_person": "Người",
  "bk.pf.subject_pet": "Thú cưng",
  "bk.pf.subject_car": "Xe",
