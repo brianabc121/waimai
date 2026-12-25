@@ -52,6 +52,30 @@ var hireAgeOK = regexp.MustCompile(`(?:满|年满)\s*1[68]\s*(?:岁|周岁)` +
 	`|\bage[ds]?\s*(?:1[68]|21)\s*(?:\+|(?:years?\s*old\s*)?(?:and|or)\s*(?:above|over|older|up)\b)` +
 	`|\b(?:over|above)\s*(?:1[68]|21)\s*(?:years?\s*old|yrs?\s*old|y\s*/?\s*o\b)`)
 
+// hireAgeTop: what makes the age of the law the bottom of a range, after
+// it: "18-35", "18, maximum 30", "and above, up to 30". A number of
+// something else is not one: "up to 30 hours".
+var hireAgeTop = regexp.MustCompile(`^\s*(?:years?\s*old|yrs?\s*old|y\s*/?\s*o)?\s*(?:(?:and|or)\s*(?:above|over|older|up)\b)?[\s,;.(]*(?:but\s+|and\s+)?` +
+	`(?:-|–|—|~|to\b|until\b|up\s*to\b|(?:maximum|max\.?)(?:\s+age)?(?:\s+(?:of|is))?|(?:not|no)\s+(?:older|over|more)(?:\s+than)?|under\b|below\b)` +
+	`\s*:?\s*\d{2}\s*(?:$|[.,;:)/!\n]|years?\b|yrs?\b|y\s*/?\s*o\b|only\b|old\b|and\b|or\b|for\b|preferred\b)`)
+
+// withoutLegalAge takes the age of work of the law out of a text; one with a
+// top after it is an age asked for, answered as it is written (review
+// d70f746 B25…-16).
+func withoutLegalAge(s string) (rest, asked string) {
+	var b strings.Builder
+	at := 0
+	for _, m := range hireAgeOK.FindAllStringIndex(s, -1) {
+		if top := hireAgeTop.FindString(s[m[1]:]); top != "" && asked == "" {
+			asked = strings.TrimRight(s[m[0]:m[1]]+top, " .,;:)/!\n")
+		}
+		b.WriteString(s[at:m[0]])
+		at = m[1]
+	}
+	b.WriteString(s[at:])
+	return b.String(), asked
+}
+
 // hireAbroadWords: a place of work somewhere else (§8.3: blocked).
 var hireAbroadWords = []string{
 	"出国", "海外工作", "海外岗位", "境外工作", "境外岗位", "外派", "包机票", "报销机票", "机票报销", "包签证", "代办签证", "代办护照",
@@ -109,6 +133,13 @@ var hireLiveInWords = []string{
 	// in maid, stay in" went out unread (review 21f1e0c B22b…B27-2).
 	"livein", "live in helper", "live in maid", "live in nanny", "live in yaya", "live in caregiver", "live in housekeeper",
 	"stay in", "stays in", "accommodation provided", "free accommodation", "board and lodging",
+}
+
+// hireLiveInOK is English that says nothing of where one lives (review
+// d70f746 B25…-17).
+var hireLiveInOK = []string{
+	"stay in touch", "stays in touch", "stay in contact", "stay in shape", "stay in line", "stay in the loop", "stay in the area",
+	"stay in the company", "stay in the team", "stay in the role", "stay in the job", "stay in the position",
 }
 
 // hireCheck is what the checks of a job found (§7.2: the list beside the form).
@@ -257,8 +288,10 @@ func checkJobText(text string) *hireCheck {
 	out.Fee = wordsIn(n, hireFeeWords)
 	out.Abroad = wordsIn(n, hireAbroadWords)
 	out.Discrim = wordsIn(n.without(hireDiscrimOK), hireDiscrimWords)
-	s := hireAgeOK.ReplaceAllString(halfWidth(text), "")
-	if m := hireAgeRe.FindString(s); m != "" {
+	s, asked := withoutLegalAge(halfWidth(text))
+	if asked != "" {
+		out.Discrim = append(out.Discrim, asked)
+	} else if m := hireAgeRe.FindString(s); m != "" {
 		out.Discrim = append(out.Discrim, strings.TrimSpace(m))
 	}
 	for _, rule := range hireBannedOrder {
@@ -270,7 +303,7 @@ func checkJobText(text string) *hireCheck {
 		}
 	}
 	out.Hold = wordsIn(n, hireHoldWords)
-	out.LiveIn = wordsIn(n, hireLiveInWords)
+	out.LiveIn = wordsIn(n.without(hireLiveInOK), hireLiveInWords)
 	return out
 }
 
@@ -289,27 +322,40 @@ var dealRiskWords = map[string][]string{
 	"fee": {"培训费", "服装费", "工服费", "体检费", "介绍费", "中介费", "开号费", "报名费", "办证费", "入职费", "training fee", "uniform fee", "placement fee"},
 	// the passport or the papers handed over
 	"papers": {"护照", "身份证原件", "证件原件", "押证件", "扣证件", "passport", "original id"},
+	// a home's scam (docs/HOMES_DESIGN.md FY39): a fee to view it, the
+	// owner abroad who sends the keys once paid
+	"abroad": {"看房费", "预约费", "带看费", "占房费", "诚意金", "人在国外", "我在国外", "人不在菲律宾", "寄钥匙", "快递钥匙", "钥匙寄给你", "钥匙快递",
+		"viewing fee", "reservation fee", "holding fee", "i am abroad", "i'm abroad", "out of the country", "mail the keys", "send the keys",
+		"courier the keys"},
 	// meeting somewhere else than the store, or a job in another country
 	"place": {"换个地方面试", "换地方面试", "不在店里面试", "去别的地方", "到外地", "出国", "海外工作", "包机票", "机票报销", "abroad", "overseas"},
 }
 
 // dealRiskOrder is the order of the warnings.
-var dealRiskOrder = []string{"contact", "otp", "money", "fakebuyer", "fee", "papers", "place"}
+var dealRiskOrder = []string{"contact", "otp", "money", "fakebuyer", "abroad", "fee", "papers", "place"}
 
 // dealKindTags are the warnings that mean something in a kind of
 // conversation: a store asks no shipping, a buyer no training fee.
 var dealKindTags = map[string][]string{
 	"application": {"contact", "otp", "money", "fee", "papers", "place"},
 	"listing":     {"contact", "otp", "money", "fakebuyer", "papers"},
+	"house":       {"contact", "otp", "money", "fakebuyer", "abroad", "papers"},
 	// 黄页 站内咨询 (docs/YELLOW_PAGES_DESIGN.md HY13): a deposit before the work, a code, papers
 	"yp": {"contact", "otp", "money", "papers"},
 }
+
+// dealKindOnly are warnings only the kinds that list them give: one asked
+// to pay to see a home, or told the keys come by courier.
+var dealKindOnly = []string{"abroad"}
 
 // dealTagsFor keeps the warnings of the kind of conversation.
 func dealTagsFor(kind string, tags []string) []string {
 	keep := dealKindTags[kind]
 	var out []string
 	for _, t := range tags {
+		if keep == nil && slices.Contains(dealKindOnly, t) {
+			continue
+		}
 		if keep == nil || slices.Contains(keep, t) {
 			out = append(out, t)
 		}

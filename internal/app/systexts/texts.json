@@ -1049,6 +1049,48 @@
   "my": "သင်တင်ထားသောပစ္စည်းကို တစ်စုံတစ်ယောက် လိုချင်နေသည်",
   "km": "មាននរណាម្នាក់ចង់បានរបស់ដែលអ្នកដាក់លក់"
  },
+ "sys.push.homes.owner_wrote": {
+  "zh": "房主回复了你",
+  "en": "The owner answered you",
+  "zh-Hant": "房主回覆了你",
+  "th": "เจ้าของที่พักตอบกลับคุณแล้ว",
+  "vi": "Chủ nhà đã trả lời bạn",
+  "fr": "Le propriétaire vous a répondu",
+  "ar": "ردّ عليك صاحب العقار",
+  "es": "El propietario te respondió",
+  "ru": "Владелец ответил вам",
+  "ja": "掲載者から返信があります",
+  "my": "အိမ်ပိုင်ရှင်က သင့်ကို ပြန်ဖြေထားသည်",
+  "km": "ម្ចាស់ផ្ទះបានឆ្លើយតបអ្នក"
+ },
+ "sys.push.homes.asker_wrote": {
+  "zh": "有人问你的房源",
+  "en": "Someone wrote about your home",
+  "zh-Hant": "有人問你的房源",
+  "th": "มีคนส่งข้อความถามเรื่องที่พักของคุณ",
+  "vi": "Có người nhắn hỏi về nhà của bạn",
+  "fr": "Quelqu'un vous écrit au sujet de votre logement",
+  "ar": "كتب إليك شخص عن عقارك",
+  "es": "Alguien te escribió sobre tu vivienda",
+  "ru": "Вам написали о вашем жилье",
+  "ja": "あなたの物件についてメッセージがあります",
+  "my": "သင့်အိမ်အကြောင်း တစ်စုံတစ်ယောက် မက်ဆေ့ချ် ပို့ထားသည်",
+  "km": "មាននរណាម្នាក់សរសេរសួរអំពីផ្ទះរបស់អ្នក"
+ },
+ "sys.push.homes.new_deal": {
+  "zh": "有人想看你的房",
+  "en": "Someone is interested in your home",
+  "zh-Hant": "有人想看你的房",
+  "th": "มีคนสนใจที่พักของคุณ",
+  "vi": "Có người quan tâm đến nhà của bạn",
+  "fr": "Quelqu'un s'intéresse à votre logement",
+  "ar": "شخص ما مهتم بعقارك",
+  "es": "Alguien está interesado en tu vivienda",
+  "ru": "Кто-то интересуется вашим жильём",
+  "ja": "あなたの物件に興味を持った人がいます",
+  "my": "သင့်အိမ်ကို စိတ်ဝင်စားသူ ရှိနေသည်",
+  "km": "មាននរណាម្នាក់ចាប់អារម្មណ៍នឹងផ្ទះរបស់អ្នក"
+ },
  "sys.push.market.meet": {
   "zh": "对方约你见面",
   "en": "You are asked to meet",

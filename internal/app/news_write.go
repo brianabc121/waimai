@@ -281,7 +281,9 @@ func (a *App) cleanNews(ctx context.Context, q Querier, in *NewsIn) error {
 	in.Facts = facts
 	skip := []string{}
 	for _, k := range in.StyleSkip {
-		if k = strings.TrimSpace(k); k != "" && runes(k) <= 200 && !slices.Contains(skip, k) {
+		// as newsStyleKey writes it: the words marked may begin or end with a
+		// space (", "), and without it the mark was back (review d70f746 B25…-9)
+		if strings.TrimSpace(k) != "" && runes(k) <= 200 && !slices.Contains(skip, k) {
 			skip = append(skip, k)
 		}
 	}
@@ -646,6 +648,20 @@ func newsMissing(in *NewsIn, sec *NewsSection, refs string, lic *newsLic) []stri
 	return miss
 }
 
+// newsGoMissing is newsMissing for a news not out yet: one that holds until
+// a time before it goes out would be out for nobody (review d70f746 B25…-11).
+func newsGoMissing(in *NewsIn, sec *NewsSection, refs string, lic *newsLic) []string {
+	miss := newsMissing(in, sec, refs, lic)
+	out := time.Now()
+	if in.PublishAt != nil && in.PublishAt.After(out) {
+		out = *in.PublishAt
+	}
+	if in.ExpiresAt != nil && !in.ExpiresAt.After(out) {
+		miss = append(miss, "expires")
+	}
+	return miss
+}
+
 // newsSimilar finds the words of the text (quotes aside) that are the same
 // as what the editor pasted for 20 characters or more (§4.5): they are to be
 // put in the editor's own words, or quoted.
@@ -747,6 +763,12 @@ type NewsDeskPage struct {
 	Counts map[string]int `json:"counts"`
 }
 
+// newsBodyHas: a news n says $7 in its text — what a reader reads in the
+// blocks, not the JSON they are kept in, whose names and addresses ("store",
+// "img", "http") were in every news with a picture (review d70f746 B25…-20).
+const newsBodyHas = `EXISTS (SELECT 1 FROM unnest(ARRAY['$[*].x', '$[*].by', '$[*].credit', '$[*].items[*]', '$[*].head[*]', '$[*].rows[*][*]']::jsonpath[]) AS p(at),
+	jsonb_path_query(n.body, p.at) AS v(x) WHERE v.x #>> '{}' ILIKE $7)`
+
 // NewsDeskList lists the news for the desk, the newest change first.
 func (a *App) NewsDeskList(ctx context.Context, d NewsDesk, f NewsDeskFilter) (*NewsDeskPage, error) {
 	if f.Status != "" && !slices.Contains([]string{"draft", "review", "scheduled", "published", "removed"}, f.Status) {
@@ -755,10 +777,10 @@ func (a *App) NewsDeskList(ctx context.Context, d NewsDesk, f NewsDeskFilter) (*
 	limit, offset := f.Page.limitOffset()
 	// my drafts; the news waiting for another editor who may review, me
 	const mineSQL = `(n.status = 'draft' AND n.author_id = $6)`
-	const reviewSQL = `((n.status = 'review' OR n.pending_review) AND n.author_id IS DISTINCT FROM $6 AND (n.pending->>'asked_by')::bigint IS DISTINCT FROM $6 AND $8)`
-	where := `($1 = '' OR n.status = $1 OR $1 = 'review' AND n.pending_review) AND ($2 = '' OR n.kind = $2) AND ($3::bigint = 0 OR n.section_id = $3)
+	const reviewSQL = `((n.status = 'review' OR n.pending_review AND n.status = 'published') AND n.author_id IS DISTINCT FROM $6 AND (n.pending->>'asked_by')::bigint IS DISTINCT FROM $6 AND $8)`
+	where := `($1 = '' OR n.status = $1 OR $1 = 'review' AND n.pending_review AND n.status = 'published') AND ($2 = '' OR n.kind = $2) AND ($3::bigint = 0 OR n.section_id = $3)
 		AND ($4 = '' OR n.country = $4) AND (NOT $5 OR n.author_id = $6)
-		AND ($7 = '' OR n.title ILIKE $7 OR n.dek ILIKE $7 OR n.body::text ILIKE $7)`
+		AND ($7 = '' OR n.title ILIKE $7 OR n.dek ILIKE $7 OR ` + newsBodyHas + `)`
 	switch f.View {
 	case "":
 	case "mine":
@@ -780,7 +802,7 @@ func (a *App) NewsDeskList(ctx context.Context, d NewsDesk, f NewsDeskFilter) (*
 			n.submitted_at, n.expires_at, n.submits,
 			CASE WHEN n.editing_by <> $6 AND n.editing_at > now() - make_interval(secs => $11) THEN n.editing_by ELSE 0 END,
 			EXISTS (SELECT 1 FROM news_note_reads r JOIN news_notes o ON o.id = r.note_id WHERE o.article_id = n.id AND r.user_id = $6 AND r.read_at IS NULL),
-			n.pending IS NOT NULL, n.pending_review
+			n.pending IS NOT NULL AND n.status = 'published', n.pending_review AND n.status = 'published'
 		FROM news_articles n JOIN news_sections s ON s.id = n.section_id LEFT JOIN plazas p ON p.id = n.plaza_id
 		WHERE `+where+` AND ($8 OR true) ORDER BY n.updated_at DESC, n.id DESC LIMIT $9 OFFSET $10`, append(args, limit, offset, newsLockFor.Seconds())...)
 	if err != nil {
@@ -813,7 +835,7 @@ func (a *App) NewsDeskList(ctx context.Context, d NewsDesk, f NewsDeskFilter) (*
 			x.SubmittedAt = nil
 		}
 		if x.editingBy != 0 {
-			x.Editing = a.newsPersonName(ctx, x.editingBy)
+			x.Editing = a.newsPersonName(ctx, a.DB, x.editingBy)
 		}
 		if x.Status == "draft" {
 			if x.Missing, err = a.newsMissingOf(ctx, x.ID); err != nil {
@@ -824,13 +846,16 @@ func (a *App) NewsDeskList(ctx context.Context, d NewsDesk, f NewsDeskFilter) (*
 	out.Items = list
 	var mine, review int
 	if err := a.DB.QueryRow(ctx, `SELECT count(*) FILTER (WHERE n.status = 'draft' AND n.author_id = $1),
-			count(*) FILTER (WHERE (n.status = 'review' OR n.pending_review) AND n.author_id IS DISTINCT FROM $1 AND (n.pending->>'asked_by')::bigint IS DISTINCT FROM $1 AND $2)
+			count(*) FILTER (WHERE (n.status = 'review' OR n.pending_review AND n.status = 'published') AND n.author_id IS DISTINCT FROM $1 AND (n.pending->>'asked_by')::bigint IS DISTINCT FROM $1 AND $2)
 		FROM news_articles n`, d.UserID, d.lead()).Scan(&mine, &review); err != nil {
 		return nil, err
 	}
 	out.Counts["mine"], out.Counts["review_me"] = mine, review
-	// the review tab holds the published news whose change waits for a reviewer too
-	crows, err := a.DB.Query(ctx, `SELECT s, count(*) FROM (SELECT CASE WHEN pending_review THEN 'review' ELSE status END AS s FROM news_articles) x GROUP BY s`)
+	// the review tab holds the published news whose change waits for a
+	// reviewer too: they are in both lists, and counted in both (review
+	// d70f746 B25…-21)
+	crows, err := a.DB.Query(ctx, `SELECT s, count(*) FROM (SELECT status AS s FROM news_articles
+		UNION ALL SELECT 'review' FROM news_articles WHERE pending_review AND status = 'published') x GROUP BY s`)
 	if err != nil {
 		return nil, err
 	}
@@ -1008,6 +1033,12 @@ func scanNews(r pgx.Row) (*newsRow, error) {
 	return n, nil
 }
 
+// errNewsChanged: another save came since the page read the news.
+func errNewsChanged(n *newsRow) error {
+	return ErrD(http.StatusConflict, "NEWS_CHANGED", "this news was saved by someone else since you opened it",
+		map[string]any{"rev": n.Rev, "at": n.UpdatedAt})
+}
+
 var errNewsNotFound = Err(http.StatusNotFound, "NEWS_NOT_FOUND", "no such news")
 
 func loadNews(ctx context.Context, q Querier, id int64, lock bool) (*newsRow, error) {
@@ -1044,6 +1075,7 @@ type NewsVersion struct {
 	Impact      []string        `json:"impact"`
 	Cover       *NewsCover      `json:"cover,omitempty"`
 	Sources     []NewsSourceRef `json:"sources,omitempty"`
+	LinkURL     string          `json:"link_url,omitempty"`
 	Note        string          `json:"note"`
 	FactChanged bool            `json:"fact_changed"`
 	At          time.Time       `json:"at"`
@@ -1075,6 +1107,8 @@ type NewsDeskArticle struct {
 	Link string `json:"link,omitempty"`
 	// Editing: another editor writing it now (§10.4)
 	Editing *NewsEditing `json:"editing,omitempty"`
+	// UnreadNotes: the notes that @ the one asking, not read yet (§10.1)
+	UnreadNotes int `json:"unread_notes,omitempty"`
 }
 
 // mayEdit: an editor changes their own news; one who may review, anyone's (§6.10).
@@ -1111,7 +1145,7 @@ func (a *App) NewsDeskArticleOf(ctx context.Context, d NewsDesk, id int64) (*New
 		}
 	}
 	rows, err := a.DB.Query(ctx, `SELECT v.id, v.kind, coalesce(e.name, u.display_name, ''), v.title, v.dek, v.body, v.impact, v.cover, v.sources,
-			v.note, v.fact_changed, v.created_at
+			coalesce(v.link_url, ''), v.note, v.fact_changed, v.created_at
 		FROM news_versions v LEFT JOIN news_editors e ON e.user_id = v.by_user LEFT JOIN users u ON u.id = v.by_user
 		WHERE v.article_id=$1 ORDER BY v.id DESC LIMIT 50`, id)
 	if err != nil {
@@ -1120,7 +1154,7 @@ func (a *App) NewsDeskArticleOf(ctx context.Context, d NewsDesk, id int64) (*New
 	out.Versions, err = pgx.CollectRows(rows, func(r pgx.CollectableRow) (NewsVersion, error) {
 		var v NewsVersion
 		var body, impact, cover, sources []byte
-		err := r.Scan(&v.ID, &v.Kind, &v.By, &v.Title, &v.Dek, &body, &impact, &cover, &sources, &v.Note, &v.FactChanged, &v.At)
+		err := r.Scan(&v.ID, &v.Kind, &v.By, &v.Title, &v.Dek, &body, &impact, &cover, &sources, &v.LinkURL, &v.Note, &v.FactChanged, &v.At)
 		_ = json.Unmarshal(body, &v.Body)
 		_ = json.Unmarshal(impact, &v.Impact)
 		if len(cover) > 0 && string(cover) != "null" {
@@ -1146,7 +1180,11 @@ func (a *App) NewsDeskArticleOf(ctx context.Context, d NewsDesk, id int64) (*New
 		return nil, err
 	}
 	out.NeedsReview = needsReview(&in, sec)
-	out.Missing = newsMissing(&in, sec, out.Refs, lic)
+	if n.Status == "published" {
+		out.Missing = newsMissing(&in, sec, out.Refs, lic)
+	} else {
+		out.Missing = newsGoMissing(&in, sec, out.Refs, lic)
+	}
 	if out.Missing == nil {
 		out.Missing = []string{}
 	}
@@ -1154,14 +1192,20 @@ func (a *App) NewsDeskArticleOf(ctx context.Context, d NewsDesk, id int64) (*New
 	if out.Similar == nil {
 		out.Similar = []string{}
 	}
+	// the page opens on the notes when someone @-ed me there: they were read
+	// only on their tab, which said nothing of them (review d70f746 F24-38)
+	if err := a.DB.QueryRow(ctx, `SELECT count(*) FROM news_note_reads r JOIN news_notes o ON o.id = r.note_id
+		WHERE o.article_id=$1 AND r.user_id=$2 AND r.read_at IS NULL`, id, d.UserID).Scan(&out.UnreadNotes); err != nil {
+		return nil, err
+	}
 	out.MayEdit = d.mayEdit(n) && n.Status != "removed"
 	out.MayApprove = d.lead() && n.AuthorID != d.UserID && (n.Status == "review" || n.Status == "published" && n.PendingReview && n.askedBy() != d.UserID)
 	if h := n.lockedBy(d.UserID); h != 0 {
-		out.Editing = &NewsEditing{By: a.newsPersonName(ctx, h), ByID: h, At: &n.UpdatedAt}
+		out.Editing = &NewsEditing{By: a.newsPersonName(ctx, a.DB, h), ByID: h, At: &n.UpdatedAt}
 	}
 	if out.Pending != nil {
 		p := *out.Pending
-		p.By = a.newsPersonName(ctx, n.PendingByID)
+		p.By = a.newsPersonName(ctx, a.DB, n.PendingByID)
 		out.Pending = &p
 	}
 	out.MayRemove = d.mayEdit(n) && (n.Status == "published" || n.Status == "scheduled")
@@ -1211,6 +1255,34 @@ func (a *App) SaveNews(ctx context.Context, d NewsDesk, id int64, in NewsIn) (in
 	return id, err
 }
 
+// SaveNewsKeyed is SaveNews for the writing page: a new story is written
+// once for its Idempotency-Key, whatever it says by then. The page saves by
+// itself and tries again each 10 seconds when no answer came, with what was
+// typed since: the first try may have made the story, and each one after
+// made another (review d70f746 F24-19). The story made is saved over, as the
+// page would have with its number.
+func (a *App) SaveNewsKeyed(ctx context.Context, d NewsDesk, id int64, in NewsIn, key string) (int64, error) {
+	if id != 0 || key == "" {
+		return a.SaveNews(ctx, d, id, in)
+	}
+	if len(key) > 100 {
+		return 0, ErrValidation("the Idempotency-Key is at most 100 characters")
+	}
+	err := a.inTx(ctx, func(tx pgx.Tx) error {
+		scope := fmt.Sprintf("news-new:%d", d.UserID)
+		var made int64
+		again, err := idemBegin(ctx, tx, scope, key, []byte("new"), &made)
+		if err != nil {
+			return err
+		}
+		if id, err = a.saveNewsTx(ctx, tx, d, made, in); err != nil || again {
+			return err
+		}
+		return idemSave(ctx, tx, scope, key, id)
+	})
+	return id, err
+}
+
 // saveNewsTx is SaveNews in the caller's transaction.
 func (a *App) saveNewsTx(ctx context.Context, tx pgx.Tx, d NewsDesk, id int64, in NewsIn) (int64, error) {
 	// only one who may push sets it: a news a reviewer marked keeps it when
@@ -1256,11 +1328,10 @@ func (a *App) saveNewsTx(ctx context.Context, tx pgx.Tx, d NewsDesk, id int64, i
 				return errNewsMine
 			case was.lockedBy(d.UserID) != 0:
 				// another editor is writing it (§10.4)
-				return a.errNewsLocked(ctx, was)
+				return a.errNewsLocked(ctx, tx, was)
 			case in.Rev != 0 && in.Rev != was.Rev:
 				// another save came between: theirs stays, this page reads it again
-				return ErrD(http.StatusConflict, "NEWS_CHANGED", "this news was saved by someone else since you opened it",
-					map[string]any{"rev": was.Rev, "at": was.UpdatedAt})
+				return errNewsChanged(was)
 			case in.Push && !was.Push && !d.lead():
 				return errNewsLead
 			case was.Push && !in.Push && !d.lead():
@@ -1288,7 +1359,7 @@ func (a *App) saveNewsTx(ctx context.Context, tx pgx.Tx, d NewsDesk, id int64, i
 					if miss := newsSettingsMissing(newsMissing(&live, sec, refs, lic)); len(miss) > 0 {
 						return errNewsNotReady(miss)
 					}
-				} else if miss := newsMissing(&in, sec, refs, lic); len(miss) > 0 {
+				} else if miss := newsGoMissing(&in, sec, refs, lic); len(miss) > 0 {
 					return errNewsNotReady(miss)
 				}
 				oldSec, err := newsSection(ctx, tx, was.SectionID)
@@ -1314,7 +1385,7 @@ func (a *App) saveNewsTx(ctx context.Context, tx pgx.Tx, d NewsDesk, id int64, i
 				wasFacts = was.Pending.Facts
 			}
 		}
-		in.Facts = stampFacts(wasFacts, in.Facts, d.UserID, a.newsPersonName(ctx, d.UserID))
+		in.Facts = stampFacts(wasFacts, in.Facts, d.UserID, a.newsPersonName(ctx, tx, d.UserID))
 		// a published news: its words wait in the 修改稿 (§11.1), what is
 		// out stays as it is until 更新
 		var pending *NewsPending
@@ -1488,7 +1559,7 @@ func (a *App) newsReadyTx(ctx context.Context, tx pgx.Tx, id int64) (*newsRow, *
 	if err != nil {
 		return nil, nil, false, err
 	}
-	if miss := newsMissing(&in, sec, refs, lic); len(miss) > 0 {
+	if miss := newsGoMissing(&in, sec, refs, lic); len(miss) > 0 {
 		return nil, nil, false, errNewsNotReady(miss)
 	}
 	return n, sec, needsReview(&in, sec), nil
@@ -1546,40 +1617,71 @@ func (a *App) SubmitNews(ctx context.Context, d NewsDesk, id int64) error {
 		case n.Status != "draft":
 			return errNewsState
 		}
-		if _, err := tx.Exec(ctx, `UPDATE news_articles SET status='review', submitted_at=now(), submits=submits+1, review_note='', updated_at=now()
-			WHERE id=$1`, id); err != nil {
-			return err
-		}
-		// what was sent is kept: the next time it comes, the reviewer sees
-		// what changed since (§10.2 "和上次比"); the notes say it came
-		in := n.in()
-		if err := newsVersionTx(ctx, tx, id, d.UserID, "submit", &in, false, ""); err != nil {
-			return err
-		}
-		if err := newsNoteTx(ctx, tx, id, d.UserID, "submit", ""); err != nil {
+		if err := submitNewsTx(ctx, tx, n, d.UserID); err != nil {
 			return err
 		}
 		return adminAudit(ctx, tx, d.actor(), "news.submit", "news_article", id, nil)
 	})
 }
 
+// submitNewsTx sends a news not out yet to a reviewer. What was sent is
+// kept: the next time it comes, the reviewer sees what changed since (§10.2
+// "和上次比"); the notes say it came.
+func submitNewsTx(ctx context.Context, tx pgx.Tx, n *newsRow, by int64) error {
+	if _, err := tx.Exec(ctx, `UPDATE news_articles SET status='review', submitted_at=now(), submits=submits+1, review_note='', updated_at=now()
+		WHERE id=$1`, n.ID); err != nil {
+		return err
+	}
+	in := n.in()
+	if err := newsVersionTx(ctx, tx, n.ID, by, "submit", &in, false, ""); err != nil {
+		return err
+	}
+	return newsNoteTx(ctx, tx, n.ID, by, "submit", "")
+}
+
 // ApproveNews is the second editor's yes: the news goes out now or at its
-// time. Its writer never approves it (§6.3).
-func (a *App) ApproveNews(ctx context.Context, d NewsDesk, id int64) (string, error) {
+// time. Its writer never approves it (§6.3). rev is the save the reviewer
+// read: its writer may have saved it again since, and what nobody looked at
+// does not go out (review d70f746 B25…-3); 0 does not ask.
+func (a *App) ApproveNews(ctx context.Context, d NewsDesk, id int64, rev int) (string, error) {
+	return a.ApproveNewsAs(ctx, d, id, NewsApproveIn{Rev: rev})
+}
+
+// NewsApproveIn is what the reviewer's panel says: the save they read, and
+// for a news not out yet how much it weighs and when it goes out. The
+// writer's page may still hold the news, so the reviewer's own save is
+// refused; what they chose comes with the yes (review d70f746 F24-1: it was
+// dropped, and a news put off to the evening went out at once). Without a
+// Weight both stay as the writer has them.
+type NewsApproveIn struct {
+	Rev       int        `json:"rev"`
+	Weight    string     `json:"weight"`
+	PublishAt *time.Time `json:"publish_at"` // nil: now
+}
+
+// ApproveNewsAs is ApproveNews with what the reviewer chose.
+func (a *App) ApproveNewsAs(ctx context.Context, d NewsDesk, id int64, in NewsApproveIn) (string, error) {
+	rev := in.Rev
 	if !d.lead() {
 		return "", errNewsLead
 	}
 	var status string
 	err := a.inTx(ctx, func(tx pgx.Tx) error {
-		n, _, _, err := a.newsReadyTx(ctx, tx, id)
+		n, err := loadNews(ctx, tx, id, true)
 		if err != nil {
 			return err
+		}
+		if rev != 0 && rev != n.Rev {
+			return errNewsChanged(n)
 		}
 		if n.Status == "published" && n.PendingReview {
 			// a fact changed in a published news (§11.1): its 修改稿 goes out
 			if n.AuthorID == d.UserID || n.askedBy() == d.UserID {
 				return Err(http.StatusForbidden, "OWN_NEWS", "another editor looks at the news you wrote")
 			}
+			// what is checked is the change, not the words it takes the place
+			// of: a number put right kept being looked for (review d70f746
+			// B25…-2)
 			w, _, err := a.newsPendingReady(ctx, tx, n)
 			if err != nil {
 				return err
@@ -1599,6 +1701,22 @@ func (a *App) ApproveNews(ctx context.Context, d NewsDesk, id int64) (string, er
 			return errNewsState
 		case n.AuthorID == d.UserID:
 			return Err(http.StatusForbidden, "OWN_NEWS", "another editor looks at the news you wrote")
+		}
+		if in.Weight != "" {
+			if !slices.Contains(newsWeights, in.Weight) {
+				return ErrValidation("the weight is normal, important or top")
+			}
+			if in.PublishAt != nil && in.PublishAt.After(time.Now().AddDate(1, 0, 0)) {
+				return ErrValidation("it goes out within a year")
+			}
+			// a save of the page the writer still has open does not put the
+			// old ones back (rev)
+			if _, err := tx.Exec(ctx, `UPDATE news_articles SET weight=$2, publish_at=$3, rev=rev+1 WHERE id=$1`, id, in.Weight, in.PublishAt); err != nil {
+				return err
+			}
+		}
+		if n, _, _, err = a.newsReadyTx(ctx, tx, id); err != nil {
+			return err
 		}
 		if status, err = a.goOut(ctx, tx, n, d.UserID); err != nil {
 			return err
@@ -1688,7 +1806,9 @@ func (a *App) RemoveNews(ctx context.Context, d NewsDesk, id int64, reason strin
 			return errNewsState
 		}
 		if _, err := tx.Exec(ctx, `UPDATE news_articles SET status='removed', removed_at=now(), removed_reason=$2, removed_by=$3, pinned_until=NULL,
-			updated_at=now() WHERE id=$1`, id, reason, d.UserID); err != nil {
+			-- its change waits for nobody now: it stayed among what is to be
+			-- reviewed, where it could be neither passed nor sent back (review d70f746 B25…-1)
+			pending_review=false, updated_at=now() WHERE id=$1`, id, reason, d.UserID); err != nil {
 			return err
 		}
 		return adminAudit(ctx, tx, d.actor(), "news.remove", "news_article", id, map[string]any{"reason": reason})
@@ -1726,9 +1846,21 @@ func (a *App) CopyNews(ctx context.Context, d NewsDesk, id int64) (int64, error)
 		return 0, err
 	}
 	in := n.in()
+	facts := n.Facts
+	if n.Pending != nil {
+		// the words the desk shows are those of its 修改稿 (review d70f746 F24-35)
+		n.Pending.put(&in)
+		facts = n.Pending.Facts
+	}
 	in.Push = in.Push && d.lead()
-	in.PublishAt = nil
+	// when it goes out and until when it holds were the other's; nor did the
+	// one copying check its facts (review d70f746 B25…-10, -11)
+	in.PublishAt, in.ExpiresAt = nil, nil
 	in.Checks = map[string]bool{}
+	in.Facts = make([]NewsFact, len(facts))
+	for i, f := range facts {
+		in.Facts[i] = NewsFact{X: f.X}
+	}
 	return a.SaveNews(ctx, d, 0, in)
 }
 

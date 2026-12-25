@@ -301,7 +301,7 @@ func TestReviewR12B3NewsLookedAtByAnother(t *testing.T) {
 	id, err := a.SaveNews(ctx, d, 0, in)
 	noErr(t, err)
 	noErr(t, a.SubmitNews(ctx, d, id))
-	_, err = a.ApproveNews(ctx, lead, id)
+	_, err = a.ApproveNews(ctx, lead, id, 0)
 	noErr(t, err)
 
 	// the writer makes it one that needs no review: refused
@@ -332,10 +332,10 @@ func TestReviewR12B3NewsLookedAtByAnother(t *testing.T) {
 	if may(lead) || !may(other) || may(d) {
 		t.Fatalf("may approve: who sent it %v, who mended it %v, the writer %v; want only the second", may(lead), may(other), may(d))
 	}
-	if _, err := a.ApproveNews(ctx, lead, id); err == nil {
+	if _, err := a.ApproveNews(ctx, lead, id, 0); err == nil {
 		t.Fatal("who sent it to a reviewer let it out")
 	}
-	st, err = a.ApproveNews(ctx, other, id)
+	st, err = a.ApproveNews(ctx, other, id, 0)
 	noErr(t, err)
 	v, err := a.NewsDetail(ctx, app.NewsViewer{Country: cc, Lang: "zh"}, id)
 	noErr(t, err)

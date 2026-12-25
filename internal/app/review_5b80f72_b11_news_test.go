@@ -331,7 +331,7 @@ func TestReviewB11NewsAlertsOnReadersDay(t *testing.T) {
 	world, err := testApp.SaveNews(ctx, lead, 0, in)
 	noErr(t, err)
 	noErr(t, testApp.SubmitNews(ctx, lead, world))
-	st, err := testApp.ApproveNews(ctx, other, world)
+	st, err := testApp.ApproveNews(ctx, other, world, 0)
 	noErr(t, err)
 	if st != "published" {
 		t.Fatalf("approved: %s", st)

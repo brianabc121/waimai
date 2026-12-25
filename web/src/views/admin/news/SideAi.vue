@@ -6,22 +6,27 @@
 // each answer waits for "用这个", what it changed is tinted for 3 seconds
 // and "撤回" puts the editor's words back. A draft's facts go to the check
 // tab, to be ticked off against the sources.
-import { computed, reactive } from 'vue'
+import { computed, reactive, toRaw } from 'vue'
 import { t } from '../../../i18n'
 import type { NewsBlock } from '../../../news'
-import { deskError, draftNews, type NewsDeskInfo, type NewsDraft, type NewsDraftPart, type NewsIn } from './newsAdmin'
+import { deskError, draftNews, type NewsDeskInfo, type NewsDraft, type NewsDraftPart, type NewsFact, type NewsIn } from './newsAdmin'
 import { bodyRunes } from './paperText'
 
 const props = defineProps<{ f: NewsIn; info: NewsDeskInfo | null; editable: boolean; focusP: number }>()
-const emit = defineEmits<{ flash: [string | number]; error: [string] }>()
+// facts: 撤回 brings the facts back with the words; whole: a draft over it all, with facts of its own
+const emit = defineEmits<{ flash: [string | number]; error: [string]; facts: [NewsFact[]]; whole: [] }>()
 const can = computed(() => !!props.info?.ai_draft && (props.f.kind === 'report' || props.f.kind === 'brief') && props.editable)
 const busy = reactive({ part: '' as NewsDraftPart | 'all' | '' })
 const got = reactive({
   all: null as NewsDraft | null, pick: 0, titles: [] as string[], dek: '', impact: [] as string[],
-  shorter: null as { i: number; before: string; after: string } | null,
+  shorter: null as { b: object; before: string; after: string } | null,
 })
 // what each answer replaced, for 撤回; which answers went in
-const was = reactive<{ title?: string; dek?: string; impact?: string[]; shorter?: { i: number; x: string }; usedTitle: number }>({ usedTitle: -1 })
+const was = reactive<{ title?: string; dek?: string; impact?: string[]; usedTitle: number }>({ usedTitle: -1 })
+type Part = 'title' | 'dek' | 'impact' | 'shorter'
+const wasFacts: Partial<Record<Part, string>> = {}
+const keepFacts = (k: Part) => { wasFacts[k] = JSON.stringify(props.f.facts) }
+const backFacts = (k: Part) => { if (wasFacts[k]) emit('facts', JSON.parse(wasFacts[k]!) as NewsFact[]) }
 const used = reactive({ dek: false, impact: false, shorter: false })
 
 // the paragraph to shorten: the one the caret was last in
@@ -36,9 +41,9 @@ async function ask(part: NewsDraftPart | 'all') {
     const kind = props.f.kind === 'brief' ? 'brief' : 'report'
     if (part === 'all') { got.all = await draftNews({ kind, refs: props.f.refs, sources: sources() }); got.pick = 0 }
     else if (part === 'shorter') {
-      const i = props.focusP, before = para.value?.x ?? ''
+      const b = toRaw(para.value) ?? {}, before = para.value?.x ?? ''
       const d = await draftNews({ kind, refs: props.f.refs, sources: sources(), part, text: before })
-      got.shorter = { i, before, after: d.body[0]?.x ?? '' }
+      got.shorter = { b, before, after: d.body[0]?.x ?? '' }
       used.shorter = false
     } else {
       const d = await draftNews({ kind, refs: props.f.refs, sources: sources(), part, text: soFar() })
@@ -51,21 +56,35 @@ async function ask(part: NewsDraftPart | 'all') {
 }
 const helped = () => { props.f.used_ai = true }
 function useTitle(i: number) {
-  if (was.usedTitle < 0) was.title = props.f.title
+  if (was.usedTitle < 0) { was.title = props.f.title; keepFacts('title') }
   props.f.title = got.titles[i]; was.usedTitle = i; helped(); emit('flash', 'title')
 }
-function undoTitle() { props.f.title = was.title ?? ''; was.usedTitle = -1 }
-function useDek() { was.dek = props.f.dek; props.f.dek = got.dek; used.dek = true; helped(); emit('flash', 'dek') }
-function undoDek() { props.f.dek = was.dek ?? ''; used.dek = false }
-function useImpact() { was.impact = [...props.f.impact]; props.f.impact = [...got.impact]; used.impact = true; helped(); emit('flash', 'impact') }
-function undoImpact() { props.f.impact = was.impact ?? ['', '']; used.impact = false }
-function useShorter() {
-  const s = got.shorter, b = s && props.f.body[s.i]
-  if (!s || !b || b.t !== 'p') return
-  was.shorter = { i: s.i, x: b.x ?? '' }
-  b.x = s.after; used.shorter = true; helped(); emit('flash', s.i)
+function undoTitle() { props.f.title = was.title ?? ''; was.usedTitle = -1; backFacts('title') }
+function useDek() { was.dek = props.f.dek; keepFacts('dek'); props.f.dek = got.dek; used.dek = true; helped(); emit('flash', 'dek') }
+function undoDek() { props.f.dek = was.dek ?? ''; used.dek = false; backFacts('dek') }
+function useImpact() { was.impact = [...props.f.impact]; keepFacts('impact'); props.f.impact = [...got.impact]; used.impact = true; helped(); emit('flash', 'impact') }
+function undoImpact() { props.f.impact = was.impact ?? ['', '']; used.impact = false; backFacts('impact') }
+// the paragraph the answer is for, wherever it is by now: the one asked
+// about, or one that says the same (an undo makes each anew). By its place
+// alone another paragraph was written over once one was put in, taken out or
+// dragged before it (review d70f746 F24-13). Changed since: nowhere.
+function paraSaying(x: string): number {
+  const own = props.f.body.findIndex(b => toRaw(b) === toRaw(got.shorter?.b) && b.x === x)
+  return own >= 0 ? own : props.f.body.findIndex(b => b.t === 'p' && b.x === x)
 }
-function undoShorter() { const s = was.shorter, b = s && props.f.body[s.i]; if (s && b) b.x = s.x; used.shorter = false }
+function useShorter() {
+  const s = got.shorter, i = s ? paraSaying(s.before) : -1
+  if (!s) return
+  if (i < 0) { emit('error', t('ad.nw.d.ai.shorter_gone')); return }
+  keepFacts('shorter')
+  props.f.body[i].x = s.after; used.shorter = true; helped(); emit('flash', i)
+}
+function undoShorter() {
+  const s = got.shorter, i = s ? paraSaying(s.after) : -1
+  if (!s) return
+  if (i < 0) { emit('error', t('ad.nw.d.ai.shorter_gone')); return }
+  props.f.body[i].x = s.before; used.shorter = false; backFacts('shorter')
+}
 // the whole draft over what is written: asked first
 function useAll() {
   const d = got.all
@@ -77,6 +96,7 @@ function useAll() {
   props.f.body = d.body.length ? d.body.map(b => ({ ...b }) as NewsBlock) : [{ t: 'p', x: '' }]
   if (props.f.kind === 'report') props.f.impact = d.impact.length ? [...d.impact] : ['', '']
   props.f.facts = d.facts.map(x => ({ x: x.x, ok: false }))
+  emit('whole')
   helped()
   got.all = null
   emit('flash', 'all')

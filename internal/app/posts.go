@@ -676,7 +676,7 @@ func (a *App) EditPost(ctx context.Context, branchID, postID int64, in PostIn) e
 		if waiting {
 			s, t := postStatusFor(in.PublishAt)
 			next, at = s, &t
-		} else if err := videoForOut(ctx, tx, wasMedia, media); err != nil {
+		} else if err := a.videoForOut(ctx, tx, postID, branchID, wasMedia, media); err != nil {
 			return err
 		}
 		// the language it is written in now, as a customer's edit keeps it
@@ -743,8 +743,9 @@ func (a *App) EditPost(ctx context.Context, branchID, postID int64, in PostIn) e
 }
 
 // videoForOut checks what a post that is out is given: a video that is made
-// and may be read, unless it had it before.
-func videoForOut(ctx context.Context, tx pgx.Tx, was []byte, media []PostMedia) error {
+// and may be read, unless it had it before. It goes out as with a new post:
+// one no model looked at is put before a person (review d70f746 B49-16).
+func (a *App) videoForOut(ctx context.Context, tx pgx.Tx, postID, branchID int64, was []byte, media []PostMedia) error {
 	if sameMedia(was, media) {
 		return nil
 	}
@@ -765,7 +766,7 @@ func videoForOut(ctx context.Context, tx pgx.Tx, was []byte, media []PostMedia) 
 	case "pending":
 		return Err(http.StatusConflict, "VIDEO_HELD", "the platform looks at this video first: write a new post with it")
 	}
-	return askSmall(ctx, tx, v.id)
+	return a.videoOut(ctx, tx, postID, branchID, v, false)
 }
 
 // postWaitsSQL: a store's post not out yet: it waits for its time, for its

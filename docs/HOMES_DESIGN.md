@@ -1,8 +1,9 @@
 # 广场“房屋”（租房、买房）· 设计方案 v0.1
 
-> **状态（2026-12-25）：只有方案**，等 brian 定第 21 节 Q1–Q18。只有文档，不改代码 · 全部文档见[总目录](README.md)。
+> **状态（2026-12-25）：落实中**。brian 2026-12-25 在卡上选“全部按推荐落实”（Q1–Q18 全 A），分三批、第一批拆上下。**第一批上（后端）#751**；第一批下（页面）、第二批、第三批还没做。实现记录（定的做法、和正文不一样的地方）见第 23 节 · 全部文档见[总目录](README.md)。
 
 - v0.1（2026-12-25）：现状、业内做法、规则 FY1–FY78、8 张效果图、18 个问题。只有文档，不改代码。
+- 第一批上（2026-12-25，#751）：迁移 00450、个人发布出租和出售、查重和先审、列表和房源页、聊一聊、看电话、收藏、举报、停用房屋、到期提醒、平台接口；第 23 节。
 
 brian 2026-12-25 的原话：“再给我为 广场页面 新增一个房屋租赁的子页面，所有用户和商家都可以在上面发消息，可以上传图片和视频。给我根据以上需求，先调研下业内专家的做法，再给我写一份设计方案和效果图”；紧接着补了一句：“在这个页面 可以租房 也可以是卖房”。
 
@@ -459,3 +460,31 @@ brian 2026-12-25 的原话：“再给我为 广场页面 新增一个房屋租�
 - 菲律宾反傀儡法：https://lpr.adb.org/resource/anti-dummy-law-commonwealth-act-no-108-amended-philippines 、https://ndvlaw.com/what-is-the-anti-dummy-law-in-philippine-real-estate-transactions/
 - 菲律宾 POGO 禁令 EO 74：https://mb.com.ph/2024/11/7/EO-ban-on-POGO-operations 、https://newsinfo.inquirer.net/?p=2002654
 - 菲律宾数据隐私法：https://www.privacy.gov.ph/data-privacy-act/
+
+## 23. 实现记录
+
+### 23.1 第一批上（后端，#751）
+
+**名字**：`home` 在代码里已经有人用了（上门服务的表 `home_countries`、`internal/app/home.go` 里的 `HomeCountry` 等，迁移 00171；商城首页也叫 home），所以**表、种类、Go 里的名字都用 `house`**：表 `house_settings`、`house_countries`、`house_listings`、`house_favs`、`house_views`、`house_reveals`、`house_prices`；会话种类 `deal_threads.kind = 'house'` 和列 `deal_threads.house_id`（第 17.1 节写的 `home_listing_id`）；审核、举报的种类 `house`，处罚 `house_off`；后台任务 `house_sweep`（第 17.5 节写的 `home_sweep`）。文件名、网址、文案前缀照方案：`internal/app/homes*.go`、`internal/httpapi/homes.go`、`/homes`、`fy.`、规则 FY。
+
+**迁移 00450_homes.sql**：上面几张表；`community_profiles` 加 `house_ok_at`（读过发布须知，FY67）、`house_off_until`（停用房屋，FY68）、`house_reveal_stop`（一小时看太多号码停到什么时候，FY34）；`phone_stops` 加 `house_off`（永久停用的随号码保留）；举报、审核、处罚、会话种类的约束用 DO 块只加自己的值；菲律宾一行 `house_countries`（租金 ₱10,000 以下预付 1 押金 2，出售页那一行字）。Down 来回测过。
+
+**和正文不一样、或正文没写的地方**：
+
+1. **第一批不挂帖子**：`posts.house_id` 和“同时发到动态”放到第二批一起做；审核、举报走自己的种类 `house`（像二手闲置的 `listing`），不走帖子。因此模型看视频觉得可疑的，第一批先不显示那段视频（第二批挂上帖子后进审核）。
+2. **介绍里写电话、微信号、链接**：直接拦下（`CONTACT_FOUND`，和二手一样），提示填到联系那一栏；FY28 写的“自动去掉”没做，免得把楼号、价钱误删。
+3. **门槛**：满 18 岁、社区规则、昵称、**有自己的头像**（FY20）、第一次勾“发布须知”；**不要求下过单**（租房的人常常还没在平台点过单）。新号（7 天内、没完成过订单）同时只能 1 套，前 2 套先审（FY27、FY31）。每天最多新发 3 套。
+4. **位置**：填了楼盘名（公寓）的显示楼盘的点（公共地方）；没有楼盘名的（独栋、村子）挪 300–500 米，页面画 500 米的圈（FY8、FY15）。第一批不接地址库楼盘，楼盘页在第三批。
+5. **期房、商铺写字楼**只给商家（第二批）；个人选期房回 `HOUSE_PRESALE_STORE`。
+6. **聊一聊**用二手买卖会话那一套接口和页面（`/customer/deals/:id`，同一个收件箱、拉黑、举报、照片、视频），只是没有见面卡和互评；新开：`POST /homes/one/:code/chat`。防骗卡多一种 `abroad`（“人在国外”“钥匙寄给你”“看房费”“预约费”），**只在房屋会话里出**；它和收款、假买家一样算进“一天对 5 个人以上提钱”的风险单。
+7. **停用房屋**（FY68）：平台在人的页面上点，或者删房屋会话里的一条消息时选禁言，都是停用房屋（不是停用二手）；在架的下架、会话 N 天后关；申诉成功就恢复；注销时永久的随号码保留。
+8. **举报**（FY63）：理由 fake / fee / untrue / impersonate / sold / banned / discrim / harass / privacy / other；30 天里 3 个不同的人说“不存在 / 先收钱 / 中介冒充房东”就收起来等平台看（按人数，不按二手的分数）。
+9. **看电话**：每人每天 30 套（同一套当天再看不算），一小时 20 套以上停 24 小时；谁看过哪套留 30 天（`house_sweep` 删）。发布人自己看不算。
+10. **价钱**：涨价要等上次改价 7 天后；降价马上生效，列表和页面显示原价（`was_price`）；改价记录 `house_prices`。删了或下架、过期 30 天内重发同一套（同楼盘或街道 + 栋 + 楼层 + 户型 + 卧室数，面积差 3 ㎡ 以内）保留第一次发布的日期（FY48）。
+11. **偏低价**按同城、同种类、同卧室数、同币种 90 天里的中位数，至少 5 套才比（出售按每平米）；**同图**按感知哈希，和别的账号 90 天里的房源照片比。
+12. **视频**：只能用自己上传的视频，每套最多 3 段；房源发出时让已经做好的视频出 480p 小份（和帖子一样）；视频、照片被房源用着就不会被清理任务删掉。
+
+**接口**（第一批上）：顾客 `GET /homes/home`、`GET /homes/mode`、`GET /homes/list`、`GET /homes/one/:code`、`POST /homes/one/:code/reveal`、`POST /homes/one/:code/chat`、`PUT /homes/one/:code/fav`、`POST /homes/one/:code/report`；发布人 `GET /customer/homes/form`、`GET /customer/homes?tab=live|pending|ended|all`、`GET /customer/homes/favs`、`POST /customer/homes`（带 `Idempotency-Key`）、`GET|PUT|DELETE /customer/homes/:code`、`POST /customer/homes/:code/phase`、`POST /customer/homes/:code/renew`；平台 `GET /admin/community/homes`、`POST /admin/community/homes/:id/queue`、`GET|PUT /admin/community/homes-rules`、`GET|PUT /admin/community/homes-countries`、`POST /admin/community/people/:id/house-off`、`house-on`。房源页的接口路径是 `/homes/one/:code`，页面网址仍是 `/homes/<8 位码>`。
+
+**留给第一批下**：页面、12 种语言文案（含防骗卡 `dl.risk.abroad`、通知 `msg.homes.*`、`msg.community.house_off*`、推送 `sys.push.homes.*` 已经有 12 种语言）、功能助手目录、e2e。
+
