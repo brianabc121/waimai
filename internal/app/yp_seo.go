@@ -32,22 +32,29 @@ var (
 	ypDirPath  = regexp.MustCompile(`^/directory(/([a-z]{2})/([a-z0-9-]+)(/([a-z][a-z0-9-]{1,30}))?)?/?$`)
 )
 
-// ypSEOSQL: an entry (e, its post p) search engines are given (HY64): out
+// ypSEO: an entry (e, its post p) search engines are given (HY64): out
 // and passed; kept by the one it is of (登我自己的, claimed, a store's, the
 // platform's), never one someone else recommended and nobody claimed;
 // without the yellow bar; a customer's who lets search engines show what
 // they post, a store's whose page is listed (as meetupSEOSQL); not in a city
 // whose plaza the platform keeps out (SEO §13.2), nor a country with the
 // directory off (HY62).
-var ypSEOSQL = `e.status = 'live' AND p.status = 'published' AND NOT p.held
+func ypSEO(many bool) string {
+	const brandOK = `brands ybr JOIN branches yb ON yb.id = ybr.branch_id AND yb.deleted_at IS NULL
+			JOIN merchants ym ON ym.id = yb.merchant_id AND ym.deleted_at IS NULL
+		WHERE ybr.status = 'active' AND ym.status <> 'suspended' AND (yb.opened_at IS NOT NULL OR 'hire' = ANY (yb.service_modes))`
+	return `e.status = 'live' AND p.status = 'published' AND NOT p.held
 	AND (e.customer_id IS NOT NULL AND e.added_by IS NULL OR e.claimed_at IS NOT NULL OR e.branch_id IS NOT NULL OR e.by_admin IS NOT NULL)
 	AND (e.flag_until IS NULL OR e.flag_until <= now() OR e.flag_reason = '')
-	AND (e.customer_id IS NULL OR ` + writerOKSQL("e.customer_id") + `)
-	AND (e.branch_id IS NULL OR EXISTS (SELECT 1 FROM brands ybr JOIN branches yb ON yb.id = ybr.branch_id AND yb.deleted_at IS NULL
-			JOIN merchants ym ON ym.id = yb.merchant_id AND ym.deleted_at IS NULL
-		WHERE ybr.id = e.brand_id AND ybr.status = 'active' AND ym.status <> 'suspended' AND (yb.opened_at IS NOT NULL OR 'hire' = ANY (yb.service_modes))))
-	AND NOT EXISTS (SELECT 1 FROM plazas pz WHERE pz.id = e.plaza_id AND pz.seo_plaza_off)
-	AND coalesce((SELECT y.mode FROM yp_countries y WHERE y.country_code = e.country_code), 'open') <> 'off'`
+	AND (e.customer_id IS NULL OR ` + writerOKSQL(many, "e.customer_id") + `)
+	AND (e.branch_id IS NULL OR ` + inSet(many, `e.brand_id`, `ybr.id`, brandOK) + `)
+	AND NOT ` + inSet(many, `e.plaza_id`, `pz.id`, `plazas pz WHERE pz.seo_plaza_off`) + `
+	AND NOT ` + inSet(many, `e.country_code`, `y.country_code`, `yp_countries y WHERE y.mode = 'off'`)
+}
+
+// ypSEOSQL is ypSEO of one entry or a few, ypsSEOSQL of a list of them all
+// (docs/PERFORMANCE_DESIGN.md P18).
+var ypSEOSQL, ypsSEOSQL = ypSEO(false), ypSEO(true)
 
 const (
 	// a city's page is given to search engines with so many entries, a
@@ -282,7 +289,7 @@ func (p *page) ypGlance(e *ypRow, cat string, city *seoCity, hours string, langs
 // seoYps are the entries search engines are given, the most recommended
 // first; more narrows them (with args from $1).
 func (a *App) seoYps(ctx context.Context, more string, n int, args ...any) ([]*ypRow, error) {
-	rows, err := a.DB.Query(ctx, `SELECT `+ypCols+ypFrom+` WHERE `+ypSEOSQL+more+`
+	rows, err := a.DB.Query(ctx, `SELECT `+ypCols+ypFrom+` WHERE `+ypsSEOSQL+more+`
 		ORDER BY coalesce(p.likes, 0) DESC, e.id DESC LIMIT `+strconv.Itoa(n), args...)
 	if err != nil {
 		return nil, err
@@ -645,7 +652,7 @@ type ypSeen struct {
 }
 
 func (a *App) ypSeenByCity(ctx context.Context, cats map[int64]*YpCategory) (*ypSeen, error) {
-	rows, err := a.DB.Query(ctx, `SELECT e.plaza_id, e.category_id, e.extra_cats, e.updated_at`+ypFrom+` WHERE `+ypSEOSQL+`
+	rows, err := a.DB.Query(ctx, `SELECT e.plaza_id, e.category_id, e.extra_cats, e.updated_at`+ypFrom+` WHERE `+ypsSEOSQL+`
 		AND e.plaza_id IS NOT NULL AND e.place_mode <> 'online' LIMIT 100000`)
 	if err != nil {
 		return nil, err
@@ -762,7 +769,7 @@ func (p *page) ypDirPage(cc, slug, catSlug string) (*PageHead, error) {
 			v.Cities = append(v.Cities, fsLink{Text: c.nameIn(p.lang), Href: p.local(cityPath("directory", c.Country, c.Slug, ""))})
 		}
 		if rules.IndexPlaza {
-			rows, err := a.DB.Query(ctx, `SELECT `+ypCols+ypFrom+` WHERE `+ypSEOSQL+` ORDER BY e.created_at DESC, e.id DESC LIMIT 20`)
+			rows, err := a.DB.Query(ctx, `SELECT `+ypCols+ypFrom+` WHERE `+ypsSEOSQL+` ORDER BY e.created_at DESC, e.id DESC LIMIT 20`)
 			if err != nil {
 				return nil, err
 			}
@@ -987,7 +994,7 @@ func (a *App) ypURLs(ctx context.Context, origin string) ([]smURL, error) {
 			}
 		}
 	}
-	rows, err := a.DB.Query(ctx, `SELECT e.code, coalesce(p.lang, ''), e.updated_at`+ypFrom+` WHERE `+ypSEOSQL+`
+	rows, err := a.DB.Query(ctx, `SELECT e.code, coalesce(p.lang, ''), e.updated_at`+ypFrom+` WHERE `+ypsSEOSQL+`
 		ORDER BY e.id DESC LIMIT 40000`)
 	if err != nil {
 		return nil, err
