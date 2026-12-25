@@ -902,5 +902,11 @@ func (w *Worker) TickSlowForTest(ctx context.Context) { w.tickSlow(ctx) }
 // DropSmalls is the daily clean-up's part of the small pictures.
 func (a *App) DropSmalls(ctx context.Context) error { return a.dropSmalls(ctx) }
 
-// WeekendSQL is how the meetups' channel asks for the days of the weekend.
-var WeekendSQL = weekendSQL
+// CheckWalletSince is the hourly check: what was written after a journal
+// and a posting.
+func (a *App) CheckWalletSince(ctx context.Context, journal, posting int64) ([]string, error) {
+	return a.checkWalletSince(ctx, journal, posting)
+}
+
+// FeeLineKinds are the kinds of journal the fee pages know.
+var FeeLineKinds = feeLineKinds

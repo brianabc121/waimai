@@ -48,6 +48,8 @@ export interface QueueKind { kind: string; pending: number; running: number; fai
 export interface WorkerStatus {
   now: string; instances: WorkerInstance[]; tasks: WorkerTask[]
   queue: { pending: number; running: number; failed: number; done_24h: number; oldest_wait_seconds: number; by_kind: QueueKind[] }
+  // amounts worked out once and kept that did not match (docs/RECOMPUTE_DESIGN.md 5.1)
+  faults: { id: number; kind: string; scope: string; part: string; currency: string; stored: string; live: string; found_at: string; seen_at: string }[]
 }
 export type JobStatus = 'pending' | 'running' | 'done' | 'failed' | 'discarded'
 export interface JobRow {

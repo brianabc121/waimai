@@ -174,14 +174,32 @@ func TestAdminWorkerAndJobs(t *testing.T) {
 	job := "/admin/jobs/" + fmt.Sprint(id)
 
 	for _, r := range [][2]string{{"GET", "/admin/worker"}, {"GET", "/admin/jobs"}, {"GET", job},
-		{"POST", job + "/retry"}, {"POST", job + "/discard"}, {"POST", "/admin/jobs/retry-failed"}} {
+		{"POST", job + "/retry"}, {"POST", job + "/discard"}, {"POST", "/admin/jobs/retry-failed"},
+		{"POST", "/admin/stored-faults/fix"}} {
 		owner.want(401, "UNAUTHENTICATED", r[0], r[1], map[string]any{})
 		newClient(t).want(401, "UNAUTHENTICATED", r[0], r[1], map[string]any{})
 	}
 
 	out := admin.want(200, "", "GET", "/admin/worker", nil)
-	if len(out["tasks"].([]any)) != 64 || out["queue"].(map[string]any)["failed"].(float64) < 1 {
+	if len(out["tasks"].([]any)) != 67 || out["queue"].(map[string]any)["failed"].(float64) < 1 {
 		t.Fatalf("worker status: %v", out)
+	}
+	// a kept amount that did not match is on the page until somebody has it
+	// worked out again (docs/RECOMPUTE_DESIGN.md 5.1)
+	var fault int64
+	if err := a.DB.QueryRow(ctx, `INSERT INTO stored_faults (kind, ref_id, scope_id, stored, live) VALUES ('member_spent', -1, -1, '100', '200')
+		RETURNING id`).Scan(&fault); err != nil {
+		t.Fatal(err)
+	}
+	if f := admin.want(200, "", "GET", "/admin/worker", nil)["faults"].([]any); len(f) != 1 || f[0].(map[string]any)["live"] != "200" {
+		t.Fatalf("faults: %v", f)
+	}
+	admin.want(422, "VALIDATION", "POST", "/admin/stored-faults/fix", map[string]any{})
+	if n := admin.want(200, "", "POST", "/admin/stored-faults/fix", map[string]any{"ids": []int64{fault}})["fixed"].(float64); n != 1 {
+		t.Fatalf("%v put right", n)
+	}
+	if f := admin.want(200, "", "GET", "/admin/worker", nil)["faults"].([]any); len(f) != 0 {
+		t.Fatalf("faults left: %v", f)
 	}
 	out = admin.want(200, "", "GET", "/admin/jobs?status=failed&kind=sms", nil)
 	row := out["items"].([]any)[0].(map[string]any)

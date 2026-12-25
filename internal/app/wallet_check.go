@@ -70,12 +70,22 @@ func (a *App) checkWalletSince(ctx context.Context, sinceJ, sinceP int64) ([]str
 	}); err != nil {
 		return nil, err
 	}
-	// W2
-	if err := rowsEach(ctx, a.DB, `SELECT w.id, w.kind, w.balance, COALESCE(sum(p.amount), 0), w.posting_seq, count(p.id)
-		FROM wallet_accounts w LEFT JOIN wallet_postings p ON p.account_id = w.id
-		WHERE $1 = 0 OR EXISTS (SELECT 1 FROM wallet_postings x WHERE x.account_id = w.id AND x.id > $1)
-		GROUP BY w.id HAVING w.balance <> COALESCE(sum(p.amount), 0) OR (w.customer_id IS NOT NULL AND w.balance < 0)
-			OR w.posting_seq <> count(p.id)`, []any{sinceP}, func(r pgx.Rows) error {
+	// W2: the whole books are added up from each account's first posting;
+	// the hourly check goes on from what an account held before the first
+	// posting written since, which the checks before this one went over
+	// (docs/RECOMPUTE_DESIGN.md CF10)
+	adds := `SELECT w.id AS account_id, COALESCE(sum(p.amount), 0) AS sum, count(p.id) AS n
+			FROM wallet_accounts w LEFT JOIN wallet_postings p ON p.account_id = w.id WHERE $1 = 0 GROUP BY w.id`
+	if !full {
+		adds = `SELECT p.account_id, f.held + sum(p.amount) AS sum, f.seq - 1 + count(*) AS n
+			FROM (SELECT n.account_id, n.seq, COALESCE((SELECT b.balance_after FROM wallet_postings b
+						WHERE b.account_id = n.account_id AND b.seq = n.seq - 1), 0) AS held
+					FROM (SELECT x.account_id, min(x.seq) AS seq FROM wallet_postings x WHERE x.id > $1 GROUP BY 1) n) f
+				JOIN wallet_postings p ON p.account_id = f.account_id AND p.seq >= f.seq GROUP BY p.account_id, f.held, f.seq`
+	}
+	if err := rowsEach(ctx, a.DB, `SELECT w.id, w.kind, w.balance, k.sum, w.posting_seq, k.n
+		FROM (`+adds+`) k JOIN wallet_accounts w ON w.id = k.account_id
+		WHERE w.balance <> k.sum OR (w.customer_id IS NOT NULL AND w.balance < 0) OR w.posting_seq <> k.n`, []any{sinceP}, func(r pgx.Rows) error {
 		var id, bal, sum, seq, n int64
 		var kind string
 		if err := r.Scan(&id, &kind, &bal, &sum, &seq, &n); err != nil {
@@ -476,8 +486,7 @@ func (a *App) WalletCheckDue(ctx context.Context) (int, error) {
 // to WALLET_ALERT_WEBHOOK (at most once every 6 hours while the problem
 // lasts) and the red banner on every platform page (LastWalletCheck).
 func (a *App) walletAlarm(ctx context.Context, runID int64, bad []string) {
-	url := a.walletAlertURL()
-	if url == "" {
+	if a.walletAlertURL() == "" {
 		return
 	}
 	var recent bool
@@ -490,26 +499,43 @@ func (a *App) walletAlarm(ctx context.Context, runID int64, bad []string) {
 		shown = shown[:10]
 	}
 	text := fmt.Sprintf("河马点餐：余额账本核对发现 %d 个问题（第 %d 次核对）\n%s", len(bad), runID, strings.Join(shown, "\n"))
-	body, _ := json.Marshal(map[string]any{"text": text, "content": text, "problems": bad, "run": runID})
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(body))
-	if err != nil {
-		log.Printf("wallet alarm: %v", err)
-		return
-	}
-	req.Header.Set("Content-Type", "application/json")
-	res, err := (&http.Client{Timeout: 10 * time.Second}).Do(req)
-	if err != nil {
-		log.Printf("wallet alarm: %v", err)
-		return
-	}
-	res.Body.Close()
-	if res.StatusCode >= 300 {
-		log.Printf("wallet alarm: webhook answered %d", res.StatusCode)
+	if !a.tellWebhook(ctx, "wallet alarm", map[string]any{"text": text, "content": text, "problems": bad, "run": runID}) {
 		return
 	}
 	if _, err := a.DB.Exec(ctx, `UPDATE wallet_check_runs SET alerted_at = now() WHERE id=$1`, runID); err != nil {
 		log.Printf("wallet alarm: %v", err)
 	}
+}
+
+// tellWebhook posts to the platform's alert webhook (WALLET_ALERT_WEBHOOK) and
+// says whether it was taken; what goes wrong is logged under what.
+func (a *App) tellWebhook(ctx context.Context, what string, body map[string]any) bool {
+	url := a.walletAlertURL()
+	if url == "" {
+		return false
+	}
+	b, err := json.Marshal(body)
+	if err != nil {
+		log.Printf("%s: %v", what, err)
+		return false
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(b))
+	if err != nil {
+		log.Printf("%s: %v", what, err)
+		return false
+	}
+	req.Header.Set("Content-Type", "application/json")
+	res, err := (&http.Client{Timeout: 10 * time.Second}).Do(req)
+	if err != nil {
+		log.Printf("%s: %v", what, err)
+		return false
+	}
+	res.Body.Close()
+	if res.StatusCode >= 300 {
+		log.Printf("%s: webhook answered %d", what, res.StatusCode)
+		return false
+	}
+	return true
 }
 
 func (a *App) walletAlertURL() string {

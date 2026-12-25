@@ -244,7 +244,7 @@ await boss.locator(`${tid('hq-enter-menu')} [data-store="${t3}"]`).click()
 await boss.waitForURL(u => u.pathname.startsWith('/merchant'))
 await boss.goto(BASE + '/merchant/menu')
 await boss.locator(`${tid('menu-hq')}:has-text("本店不能加本地商品")`).waitFor()
-expect(await boss.locator('[data-guide="item-new"]').count(), 0, 'no 新建商品 at the store')
+expect(await boss.locator('[data-help="item-new"]').count(), 0, 'no 新建商品 at the store')
 step('门店可以加本地商品 → 只卖总部的: T3 店 no 新建商品, HQ_LOCAL_OFF')
 
 await browser.close()

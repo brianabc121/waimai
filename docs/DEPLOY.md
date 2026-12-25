@@ -709,6 +709,7 @@ base64 -w0 workbench.jks > workbench.jks.txt
 
 **消息助手**
 
+- 功能助手（页面上悬浮的“问一问”，docs/HELPER_DESIGN.md）默认在顾客端、商家后台和总部、员工工作台都打开，按钮默认是小河马。要关掉某一端，把 `HELPER_CUSTOMER_ON`、`HELPER_MERCHANT_ON`（总部跟着它）、`HELPER_WORK_ON` 填 `false`；`HELPER_LOOK` 填 `plain` 换成简洁按钮（每个人自己还能改）。`HELPER_ADMIN_ON` 管平台后台（第四批才有）。平台后台的“功能助手”页做好以前，先在 `.env` 里改。
 - 顾客给店铺或平台客服发消息时，AI 先接待、问清需求、整理好交给店员（docs/MESSAGE_ASSISTANT_DESIGN.md）。在平台后台“消息助手” `/admin/assistant` 打开：“店铺助手”和“平台客服助手”两个总开关默认关，打开后每家店默认开，商家可以在“消息 > 消息助手”自己关。也要先在上面“模型接入”填好中转站或 Anthropic 密钥，还要开着 worker（`EMBED_WORKER=true` 或单独的 worker 进程）。
 - 对应的变量是 `ASSISTANT_ON`、`SUPPORT_ASSISTANT_ON`（`true` 打开）、`ASSISTANT_MODEL`（默认 `claude-opus-5-5`，也可以填中转站上的模型名；`stub` 是测试用的假模型，不调模型）、`ASSISTANT_DAILY_CASES`（每店每天最多接待几次，默认 50）、`ASSISTANT_DAILY_TOKENS`（每店每天 token 上限，默认 50 万）、`ASSISTANT_MONTHLY_TOKENS`（全平台每月上限，0 = 不限）、`ASSISTANT_MAX_TURNS`（一次咨询助手最多回几次，默认 8）。超了上限就退回原来的做法（打烊自动回复、店员自己回）。
 - 助手会从店员的回复里自己学（docs/MESSAGE_ASSISTANT_V2_DESIGN.md 第 7 节），默认开；平台后台“消息助手”里的“自动学习”开关（变量 `ASSISTANT_LEARN_ON`，填 `false` 关）关掉后只用已经学到的。每家店的知识库上限在“消息助手 → 知识库上限”设，夜里的整理（压缩）和过期检查、每周一的周报都由 worker 跑，要有 worker 在跑。

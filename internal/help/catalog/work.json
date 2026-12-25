@@ -1,0 +1,20 @@
+{
+  "side": "work",
+  "entries": [
+    {"id": "w.p.work", "kind": "page", "label": "my_workbench", "words": {"zh": ["工作台", "我的任务", "上班打卡", "接单送餐"], "en": ["workbench", "my tasks", "clock in", "take deliveries"]}, "page": "/work", "nav": ["my_workbench"]},
+    {"id": "w.p.jy_desk", "kind": "page", "label": "jy.n.desk", "words": {"zh": ["入库", "扫包裹", "包裹称重", "仓库入库"], "en": ["intake", "scan parcels", "weigh parcels", "warehouse in"]}, "page": "/work/parcel/desk", "nav": ["my_workbench", "jy.n.desk"]},
+    {"id": "w.p.jy_pack", "kind": "page", "label": "jy.n.pack", "words": {"zh": ["打包", "合箱打包", "装箱子", "仓库打包"], "en": ["packing", "pack boxes", "box up", "warehouse packing"]}, "page": "/work/parcel/pack", "nav": ["my_workbench", "jy.n.pack"]},
+    {"id": "w.p.jy_batches", "kind": "page", "label": "jy.n.batches", "words": {"zh": ["出货批次", "装柜", "出货", "批次"], "en": ["batches", "load a container", "ship out", "batch"]}, "page": "/work/parcel/batches", "nav": ["my_workbench", "jy.n.batches"]},
+    {"id": "w.p.jy_arrivals", "kind": "page", "label": "jy.n.arrivals", "words": {"zh": ["到货和取件", "取件", "自提点到货", "顾客来取"], "en": ["arrivals and pickup", "hand over parcels", "arrived at pickup point", "customer collects"]}, "page": "/work/parcel/arrivals", "nav": ["my_workbench", "jy.n.arrivals"]},
+    {"id": "w.p.practice", "kind": "page", "title": {"zh": "练习", "en": "Practice"}, "words": {"zh": ["练习题", "刷题", "考试练习", "错题"], "en": ["practice", "practice questions", "exam practice", "wrong answers"]}, "page": "/work/practice", "nav": ["my_workbench", "trn.learn"]},
+    {"id": "w.p.mock", "kind": "page", "title": {"zh": "模拟考", "en": "Mock exam"}, "words": {"zh": ["模拟考", "模拟考试", "考前练一练", "试考"], "en": ["mock exam", "practice exam", "try before the exam", "test run"]}, "page": "/work/mock", "nav": ["my_workbench", "trn.learn"], "related": ["w.p.practice"]},
+    {"id": "w.p.switch", "kind": "page", "label": "wk.switch", "words": {"zh": ["切换身份", "换店", "去商家后台", "换角色"], "en": ["switch identity", "another store", "to the back office", "change role"]}, "page": "/login/pick"}
+  ],
+  "skip": {
+    "/work/parcel/:page": "仓库的四个台，目录里一个一条（w.p.jy_*）",
+    "/work/training/:id": "读一本手册，从工作台“学习”点开",
+    "/work/exam/:id": "一场考试，从工作台“学习”点开",
+    "/work/exam-try/:id": "考试中，不显示功能助手",
+    "/work/chat/:order": "和顾客的会话，从任务卡点开"
+  }
+}

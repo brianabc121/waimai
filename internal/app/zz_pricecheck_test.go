@@ -41,6 +41,21 @@ func TestBooksTogetherAsAlone(t *testing.T) {
 	booksTogetherAsAlone(t)
 }
 
+// What is kept of every member is what their orders say
+// (docs/RECOMPUTE_DESIGN.md CF8).
+func TestMemberTotalsOverAll(t *testing.T) {
+	need(t)
+	memberTotalsOverAll(t)
+}
+
+// The months of the merchants' fee books that are over, kept, and the
+// stores' ledgers read by store (docs/RECOMPUTE_DESIGN.md CF5, CF9).
+func TestFeeMonthsOverAll(t *testing.T) {
+	need(t)
+	feeMonthsOverAll(t)
+	storeLedgersOverAll(t)
+}
+
 // Every store's books that the tests of the package moved (docs/PRICING_CHECK.md
 // §2.2g, KC1–KC5): the sums, the worth of a book, and the replay.
 func TestStockCheckOverAll(t *testing.T) {
