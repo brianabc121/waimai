@@ -10,8 +10,12 @@ import { fieldName } from '../orderFields'
 import { valueText } from '../orderEdit'
 import type { Order } from '../types'
 
-const props = defineProps<{ order: Order; canAnswer: boolean }>()
-const emit = defineEmits<{ done: [o: Order, text: string] }>()
+// answered: what the page does once the store has answered. A prop and not an
+// event: the server's notice can have the page read the order again, and take
+// this bar away, before the answer to the request itself is back, and a
+// component that is gone emits nothing, so "已同意" was lost and the notice
+// of the answer before it stayed.
+const props = defineProps<{ order: Order; canAnswer: boolean; answered: (o: Order, text: string) => void }>()
 
 const r = computed(() => props.order.change_request!)
 const cash = (v: number) => money(v, props.order.currency)
@@ -33,7 +37,7 @@ async function accept() {
     const o = await post<Order>(`/merchant/orders/${props.order.id}/change-requests/${r.value.id}/accept`,
       changedTo.value === null ? {} : { expected_total: changedTo.value })
     changedTo.value = null
-    emit('done', o, t('oe.rq.yes'))
+    props.answered(o, t('oe.rq.yes'))
   } catch (e) { fail(e) } finally { busy.value = false }
 }
 async function decline(reason: string) {
@@ -47,7 +51,7 @@ async function decline(reason: string) {
   try {
     const o = await post<Order>(`/merchant/orders/${props.order.id}/change-requests/${r.value.id}/reject`, { reason, note })
     declining.value = false
-    emit('done', o, t('oe.rq.no'))
+    props.answered(o, t('oe.rq.no'))
   } catch (e) { fail(e) } finally { busy.value = false }
 }
 function fail(e: unknown) {

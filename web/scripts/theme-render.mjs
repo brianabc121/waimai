@@ -343,19 +343,32 @@ async function qualityOnce(lab, chromium, key, preset) {
 // Lighthouse's scores move from run to run (the same template scored 83 to
 // 99 on CI), so the scores that count are the median of three runs: always for
 // the classic template, which the others are held against, and for another
-// template when its first run falls under a bar. q.all keeps the runs.
+// template when its first run falls under a bar.
 const median = xs => [...xs].sort((a, b) => a - b)[Math.floor(xs.length / 2)]
-async function quality(lab, chromium, key, preset, n = 1, before = []) {
-  const all = [...before]
+async function quality(lab, chromium, key, preset, n = 1) {
+  const all = []
   for (let i = 0; i < n; i++) all.push(await qualityOnce(lab, chromium, key, preset))
+  return medians(all)
+}
+function medians(all) {
   const out = { runs: all.length }
   for (const ff of ['mobile', 'desktop']) {
     const rs = all.map(r => r[ff])
     out[ff] = { failed: rs[0].failed }
     for (const k of ['perf', 'a11y', 'bp', 'lcp', 'cls']) out[ff][k] = median(rs.map(r => r[k]))
   }
-  Object.defineProperty(out, 'all', { value: all, enumerable: false })
   return out
+}
+// They move even more with the computer: a phone is played as a quarter of its
+// speed at that moment, and on CI that changes from minute to minute (one
+// commit's starter scored 99 in one run and 86 in another). A template under a
+// bar is therefore scored again turn by turn with the classic one, so that
+// both had the same minutes; the scores from before no longer count.
+async function sideBySide(lab, chromium, key) {
+  const one = k => qualityOnce(lab, chromium, k, manifest(k).presets[0])
+  const mine = [], classic = []
+  for (let i = 0; i < 3; i++) { classic.push(await one('classic')); mine.push(await one(key)) }
+  return { mine: medians(mine), classic: medians(classic) }
 }
 
 function qualityFindings(q, base) {
@@ -483,8 +496,11 @@ export async function render(opt) {
     for (const th of report.themes) {
       if (!th.quality) continue
       if (th.key !== 'classic' && !classicQ) classicQ = await quality(lab, chromium, 'classic', manifest('classic').presets[0], 3)
-      const base = th.key === 'classic' ? null : classicQ
-      if (th.quality.runs < 3 && qualityFindings(th.quality, base).length) th.quality = await quality(lab, chromium, th.key, manifest(th.key).presets[0], 2, th.quality.all)
+      let base = th.key === 'classic' ? null : classicQ
+      if (th.quality.runs < 3 && qualityFindings(th.quality, base).length) {
+        const again = await sideBySide(lab, chromium, th.key)
+        th.quality = again.mine; base = again.classic
+      }
       th.found.push(...qualityFindings(th.quality, base))
     }
     report.classic = classicQ

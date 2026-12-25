@@ -869,3 +869,100 @@ func TestFollowLists(t *testing.T) {
 		t.Fatalf("nothing more is found: %d lines", open)
 	}
 }
+
+// What the pages of following read besides the lists (docs/FOLLOW_DESIGN.md
+// §23.2): "不在配送范围" beside a store's post on the page "关注" (GS31),
+// only where the reader is known and the store delivers at all; the three
+// numbers over a store's posts and its followers for anyone (GS50, GS51); a
+// post read on the page counted for the post and for no city; the fans on
+// the card beside the page.
+func TestFollowPagesRead(t *testing.T) {
+	a := need(t)
+	ctx := context.Background()
+	communityRules(t, func(r *app.CommunityRules) {
+		r.PostGapMinutes, r.NewHeld, r.New.Posts, r.Normal.Posts, r.BrandPostsDay = 0, 0, 100, 100, 100
+	})
+	p := newPlace(t)
+	s := newStore(t, false)
+	p.in(t, s, 0)
+	for range 2 {
+		p.in(t, newStore(t, false), 0.01)
+	}
+	p.mode(t, "open", "")
+	plaza := plazaOf(t, s)
+	ann, bob := eater(t, s), eater(t, s)
+	// the store delivers some two kilometres around itself
+	const d = 0.02
+	_, err := a.SaveZone(ctx, s.branchID, s.zoneID, app.ZoneInput{Name: "Z", Fee: 6900, Active: true,
+		Polygon: app.Polygon{{p.lat - d, p.lng - d}, {p.lat - d, p.lng + d}, {p.lat + d, p.lng + d}, {p.lat + d, p.lng - d}}})
+	noErr(t, err)
+	store1 := storePost(t, s, "店里的新品 "+word("fo"))
+	postAt(t, store1, 20*time.Minute)
+	bobPost, err := customerPost(t, bob, s, "阿波的动态 "+word("fo"))
+	noErr(t, err)
+	postAt(t, bobPost.ID, 10*time.Minute)
+	follow(t, ann, bob)
+	follow(t, bob, ann)
+	_, err = a.FollowStore(ctx, ann, s.slug, "store", true)
+	noErr(t, err)
+
+	// ---- 不在配送范围 ----
+	reach := func(what string, at *app.LatLng, want bool) {
+		t.Helper()
+		page := followingPage(t, ann, app.FollowingQuery{At: at})
+		if got := pageIDs(page); !slices.Equal(got, []int64{bobPost.ID, store1}) {
+			t.Fatalf("%s: the page reads %v", what, got)
+		}
+		if page.Posts[0].NoDelivery {
+			t.Fatalf("%s: a person's post says nothing of delivery", what)
+		}
+		if page.Posts[1].NoDelivery != want {
+			t.Fatalf("%s: the store's post: no delivery %v, want %v", what, page.Posts[1].NoDelivery, want)
+		}
+	}
+	reach("at the store", &app.LatLng{p.lat, p.lng}, false)
+	reach("a degree away", &app.LatLng{p.lat + 1, p.lng}, true)
+	reach("where is not known", nil, false)
+	_, err = a.DB.Exec(ctx, `UPDATE branches SET delivery_enabled=false WHERE id=$1`, s.branchID)
+	noErr(t, err)
+	reach("a store that does not deliver at all", &app.LatLng{p.lat + 1, p.lng}, false)
+	_, err = a.DB.Exec(ctx, `UPDATE branches SET delivery_enabled=true WHERE id=$1`, s.branchID)
+	noErr(t, err)
+
+	// ---- the store's numbers, for anyone ----
+	_, err = a.LikePost(ctx, bob, store1, true)
+	noErr(t, err)
+	feed, err := a.StoreFeed(ctx, s.slug, 0, app.PostViewer{}, 0)
+	noErr(t, err)
+	if n := feed.Numbers; n == nil || n.Followers != 1 || n.Posts != 1 || n.Likes != 1 {
+		t.Fatalf("the numbers over the store's posts: %+v", n)
+	}
+	if feed, err = a.StoreFeed(ctx, s.slug, 0, app.PostViewer{}, 20); err != nil || feed.Numbers != nil {
+		t.Fatalf("a later page carries no numbers: %+v, %v", feed.Numbers, err)
+	}
+	if f, err := a.StoreFollowBySlug(ctx, 0, s.slug); err != nil || f.Followers != 1 || f.Followed {
+		t.Fatalf("the store's followers to somebody not signed in: %+v, %v", f, err)
+	}
+	if f, err := a.StoreFollowBySlug(ctx, ann, s.slug); err != nil || f.Followers != 1 || !f.Followed {
+		t.Fatalf("to ann, who follows it: %+v, %v", f, err)
+	}
+	if _, err := a.StoreFollowBySlug(ctx, ann, uniq("nostore")); !errors.Is(err, app.ErrNotFound) {
+		t.Fatalf("no such store: %v", err)
+	}
+
+	// ---- a post read on the page "关注": the post's, no city's ----
+	noErr(t, a.RecordPostEvents(ctx, ann, app.PostEventsIn{City: plaza, Events: []app.PostEvent{{ID: bobPost.ID, K: "view", Src: "follow"}}}))
+	var views, pzViews, cities int
+	noErr(t, a.DB.QueryRow(ctx, `SELECT coalesce(sum(views), 0), coalesce(sum(pz_views), 0) FROM post_stats_daily WHERE post_id=$1`, bobPost.ID).Scan(&views, &pzViews))
+	noErr(t, a.DB.QueryRow(ctx, `SELECT count(*) FROM post_city_daily WHERE post_id=$1`, bobPost.ID).Scan(&cities))
+	if views != 1 || pzViews != 0 || cities != 0 {
+		t.Fatalf("read on the page: %d views, %d of the plaza, %d cities", views, pzViews, cities)
+	}
+
+	// ---- the card beside the page ----
+	strip, err := a.FollowingStrip(ctx, ann)
+	noErr(t, err)
+	if strip.Following != 2 || strip.Fans != 1 {
+		t.Fatalf("ann follows bob and the store, bob follows her: %+v", strip)
+	}
+}
