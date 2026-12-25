@@ -313,13 +313,13 @@ func (a *App) OpenItemSales(ctx context.Context, branchID int64, from, to string
 	if err := openDays(from, to); err != nil {
 		return nil, err
 	}
-	lines, err := goodsSold(ctx, a.DB, branchID, nil, from, to, "")
+	lines, err := goodsSold(ctx, a.DB, reconWin{from: from, to: to}, branchID, nil, "")
 	if err != nil {
 		return nil, err
 	}
 	out := []OpenItemSale{}
 	at := map[string]int{}
-	for _, l := range lines {
+	for _, l := range lines[branchID] {
 		key := "item:" + strconv.FormatInt(l.item, 10)
 		if l.item == 0 {
 			key = "line:" + l.name
@@ -369,12 +369,12 @@ func (a *App) OpenDailySales(ctx context.Context, branchID int64, from, to strin
 	if err != nil {
 		return nil, err
 	}
-	cells, err := salesCells(ctx, a.DB, branchID, nil, from, to, "", `(o.paid_at AT TIME ZONE b.timezone)::date::text`)
+	cells, err := salesCells(ctx, a.DB, reconWin{from: from, to: to}, branchID, nil, "", `(o.paid_at AT TIME ZONE b.timezone)::date::text`)
 	if err != nil {
 		return nil, err
 	}
 	out := &OpenDaily{Reconcile: r, Days: []OpenSalesDay{}}
-	for day, c := range cells {
+	for day, c := range cells[branchID] {
 		out.Days = append(out.Days, OpenSalesDay{Day: day, Orders: c.Count, Takings: c.Amount})
 	}
 	slices.SortFunc(out.Days, func(x, y OpenSalesDay) int { return cmp.Compare(x.Day, y.Day) })

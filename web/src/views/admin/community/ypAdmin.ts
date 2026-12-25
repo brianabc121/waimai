@@ -10,8 +10,9 @@ import { extend } from '../../../i18n'
 import type { FeedPost } from '../../../posts'
 import type { YpCard, YpCategory, YpHours, YpPhone } from '../../../yp'
 
-export type AdminYpTab = 'review' | 'reported' | 'folded' | 'all'
-export const ADMIN_YP_TABS: AdminYpTab[] = ['review', 'reported', 'folded', 'all']
+// flagged: 报错多的, flags open or the yellow bar (HY56)
+export type AdminYpTab = 'review' | 'reported' | 'flagged' | 'folded' | 'all'
+export const ADMIN_YP_TABS: AdminYpTab[] = ['review', 'reported', 'flagged', 'folded', 'all']
 export interface AdminYpWho { id: number; handle: string; nickname: string; removed: number; blocked_until?: string }
 export interface AdminYp extends Omit<YpCard, 'phones'> {
   id: number; state: string; fold_why?: string; intro: string; price_note?: string; address?: string
@@ -19,9 +20,23 @@ export interface AdminYp extends Omit<YpCard, 'phones'> {
   post_id: number; post_status: string; held: boolean; created_at: string; changed_at?: string
   keeper?: AdminYpWho; adder?: AdminYpWho
   case_id?: number; sources: string[]; reports: number
+  // what people said is wrong, open, by reason; the yellow bar's end (HY33)
+  flag_counts?: Record<string, number>; flag_until?: string
 }
 export interface AdminYpPage extends AdminYp { hours: YpHours; lat: number; lng: number; post?: FeedPost }
-export interface AdminYpList { entries: AdminYp[]; more: boolean; review: number; reported: number; folded: number }
+export interface AdminYpList { entries: AdminYp[]; more: boolean; review: number; reported: number; folded: number; flagged: number; numbers: number; claims: number }
+// 认领申请 (HY40, HY43, HY58): photos (its number changed or takes no texts; the photos are in 平台客服) or an appeal;
+// for an appeal, who keeps it now and how they came to
+export interface AdminYpClaim {
+  id: number; kind: 'photos' | 'appeal'; role: 'owner' | 'manager'; phone?: string; note?: string; status: string; why?: string; created_at: string
+  entry: YpCard; phones: string[]; address?: string; who: AdminYpWho | null
+  keeper?: AdminYpWho; kept_from?: string; kept_by?: { kind: string; role: string; phone?: string; at: string }
+}
+// 号码投诉 (HY34): one proved with our code that a number on an entry is theirs; verified: its keeper had checked it too
+export interface AdminYpNumber {
+  id: number; phone: string; status: string; why?: string; created_at: string; entry: YpCard
+  who?: AdminYpWho; keeper?: AdminYpWho; adder?: AdminYpWho; verified: boolean
+}
 export interface YpRules {
   max_own: number; newbie_own: number; newbie_days: number; adds_day: number; adds_max: number; new_day: number
   phone_max: number; codes_day: number; reveals_day: number; reveals_hour: number; reveal_stop_hours: number
@@ -45,6 +60,10 @@ export const adminYp = (id: number) => get<AdminYpPage>(`${A}/yp/${id}`)
 export const setAdminYp = (id: number, v: { category?: string; verified?: boolean; fold?: boolean; note: string }) => patch(`${A}/yp/${id}`, v)
 // days: 1–365, -1 for good, 0 to lift it
 export const blockYpKeeper = (id: number, days: number, note: string) => post(`${A}/yp/${id}/block`, { days, note })
+export const adminYpClaims = (status = 'pending') => get<{ claims: AdminYpClaim[] }>(`${A}/yp-claims?status=${status}`).then(r => r.claims)
+export const decideYpClaim = (id: number, yes: boolean, why: string) => post(`${A}/yp-claims/${id}`, { yes, why })
+export const adminYpNumbers = (status = 'open') => get<{ complaints: AdminYpNumber[] }>(`${A}/yp-numbers?status=${status}`).then(r => r.complaints)
+export const decideYpNumber = (id: number, yes: boolean, why: string) => post(`${A}/yp-numbers/${id}`, { yes, why })
 export const adminYpCategories = () => get<{ categories: YpCategory[] }>(`${A}/yp-categories`).then(r => r.categories)
 export const saveYpCategory = (id: number, c: YpCategoryIn) => id ? put<YpCategory>(`${A}/yp-categories/${id}`, c) : post<YpCategory>(`${A}/yp-categories`, c)
 export const deleteYpCategory = (id: number) => del(`${A}/yp-categories/${id}`)
@@ -62,6 +81,7 @@ extend({
   'ad.yp.intro': ['大家登记的商家、个人服务和机构。审核和举报跟着背后的帖子在审核队列里处理；这里看列表、改分类、挂“平台核实”、收起来、停用登记人，管分类、数字和各国开关。',
     'Businesses, personal services and organisations people list. Checking and reports follow each entry\'s post in the queue; here are the list, moving categories, “verified by us”, putting away, stopping a lister, the categories, the numbers and each country\'s switch.'],
   'ad.yp.t.review': ['待审核', 'To look at'], 'ad.yp.t.reported': ['举报', 'Reported'], 'ad.yp.t.folded': ['收起来的', 'Put away'], 'ad.yp.t.all': ['全部', 'All'],
+  'ad.yp.t.flagged': ['报错多的', 'Flagged'], 'ad.yp.t.numbers': ['号码投诉', 'Number complaints'], 'ad.yp.t.claims': ['认领申请', 'Claims'],
   'ad.yp.t.cats': ['分类', 'Categories'], 'ad.yp.t.rules': ['设置', 'Numbers'], 'ad.yp.t.countries': ['各国开关', 'Countries'],
   'ad.yp.q': ['搜名称、黄页码、电话或登记人 @账号', 'Name, code, number or the lister\'s handle'],
   'ad.yp.country': ['国家代码（空 = 全部）', 'Country code (empty: all)'],
@@ -88,6 +108,28 @@ extend({
   'ad.yp.store_entry': ['门店的条目归门店管', 'A store\'s entry is the store\'s'],
   'ad.yp.saved': ['已保存', 'Saved'], 'ad.yp.done': ['好了', 'Done'], 'ad.yp.save': ['保存', 'Save'],
   'ad.yp.talk': ['评论 {n}', '{n} comments'],
+  // 报错多的, 号码投诉, 认领申请 (HY33, HY34, HY56, HY58)
+  'ad.yp.bar_until': ['黄条挂到 {d}', 'Yellow bar until {d}'],
+  'ad.yp.d.flags': ['报错', 'Flags'],
+  'ad.yp.status': ['状态', 'Status'],
+  'ad.yp.cs.pending': ['等处理', 'Waiting'], 'ad.yp.cs.approved': ['通过了', 'Agreed'], 'ad.yp.cs.rejected': ['没通过', 'Refused'], 'ad.yp.cs.gone': ['被别人认领了', 'Claimed by another'],
+  'ad.yp.ns.open': ['等处理', 'Waiting'], 'ad.yp.ns.upheld': ['已拿掉', 'Taken off'], 'ad.yp.ns.rejected': ['没拿掉', 'Kept'],
+  'ad.yp.claims_h': ['交照片的认领和“被人抢认领”的申诉。照片和证据在平台客服里，和申请人的会话并排看。', 'Claims with photos and appeals that someone else claimed a place. The photos and proof are in Support, beside each person’s chat.'],
+  'ad.yp.numbers_h': ['有人用验证码证明条目上的号码是他的私人号码，号码已经先藏起来。拿掉号码，或者核实不是再显示。', 'Someone proved with our code that a number on an entry is their private one; it is hidden already. Take it off, or show it again if it is not.'],
+  'ad.yp.ck.photos': ['交照片认领', 'Claim with photos'], 'ad.yp.ck.appeal': ['申诉被人抢认领', 'Appeal: claimed by another'],
+  'ad.yp.role.owner': ['老板', 'Owner'], 'ad.yp.role.manager': ['店长', 'Manager'],
+  'ad.yp.claimant': ['申请人', 'Asked by'], 'ad.yp.claim_phone': ['店里现在的电话', 'Its number now'], 'ad.yp.claim_note': ['留言', 'Note'],
+  'ad.yp.entry_phones': ['条目上的电话', 'Numbers on it'],
+  'ad.yp.kept_by': ['现在由 {who} 管，{d} 起', 'Kept by {who} since {d}'],
+  'ad.yp.kept_how': ['当时：{how}', 'How: {how}'],
+  'ad.yp.ck_how.code': ['用条目上的电话收验证码', 'A code to its number'], 'ad.yp.ck_how.photos': ['交照片', 'Photos'], 'ad.yp.ck_how.appeal': ['申诉', 'An appeal'],
+  'ad.yp.to_support': ['看平台客服里的照片', 'See the photos in Support'],
+  'ad.yp.approve': ['通过', 'Agree'], 'ad.yp.reject': ['不通过', 'Refuse'],
+  'ad.yp.claim_why': ['不通过的原因（会告诉申请人）', 'Why refused (they are told)'],
+  'ad.yp.claims_none': ['没有认领申请', 'No claims'], 'ad.yp.numbers_none': ['没有号码投诉', 'No number complaints'],
+  'ad.yp.num_who': ['投诉人', 'Complained by'], 'ad.yp.num_verified': ['登记人也验证过这个号码', 'Its lister checked this number too'],
+  'ad.yp.uphold': ['拿掉号码', 'Take it off'], 'ad.yp.keep_num': ['不拿掉，再显示', 'Keep and show it again'],
+  'ad.yp.num_why': ['原因（不拿掉时会告诉投诉人）', 'Why (told to them if kept)'],
   // categories (HY59)
   // the shops' map (HY45, HY59)
   'ad.yp.map_h': ['店铺分类对照表', 'Stores → categories'],

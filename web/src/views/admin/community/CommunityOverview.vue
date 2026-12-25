@@ -8,15 +8,18 @@ import { computed, onMounted, ref, watch } from 'vue'
 import { t } from '../../../i18n'
 import { communityError } from '../../../posts'
 import { fmtDateTime } from '../util'
+import KeptAt from '../../KeptAt.vue'
 import { overview, shopViews, type CommunityOverview, type ShopViewDay } from './community'
 import '../../chat/ccdStrings'
 
 const data = ref<CommunityOverview | null>(null)
 const month = ref('')
+const at = ref(''), busy = ref(false)
 const error = ref('')
-async function load() {
-  error.value = ''
-  try { data.value = await overview(month.value); month.value = data.value.month } catch (e) { error.value = communityError(e) }
+async function load(fresh = false) {
+  error.value = ''; busy.value = true
+  try { const r = await overview(month.value, fresh); data.value = r.data; at.value = r.at; month.value = r.data.month } catch (e) { error.value = communityError(e) }
+  busy.value = false
 }
 const shops = ref<ShopViewDay[]>([])
 onMounted(() => { void load(); shopViews().then(r => { shops.value = r.days ?? [] }).catch(() => { /* the rest of the page stands */ }) })
@@ -43,6 +46,7 @@ const sum = computed(() => cities.value.reduce((s, x) => ({ views: s.views + x.v
       <p class="muted small grow">{{ t('cy.ov.intro') }}</p>
       <label v-if="data" class="mon">{{ t('cy.ov.month') }}
         <select v-model="month" data-testid="cyo-month"><option v-for="m in data.months" :key="m" :value="m">{{ m }}</option></select></label>
+      <KeptAt :at="at" :busy="busy" @refresh="load(true)" />
     </div>
     <template v-if="data && c">
       <div class="tiles" data-testid="cyo-counts">
@@ -147,7 +151,7 @@ const sum = computed(() => cities.value.reduce((s, x) => ({ views: s.views + x.v
 </template>
 
 <style scoped>
-.cyo { display: grid; gap: 12px; max-width: 1100px; }
+.cyo { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; max-width: 1100px; }
 .head { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; }
 .head .grow { flex: 1; min-width: 240px; margin: 0; }
 .mon { display: inline-flex; gap: 8px; align-items: center; font-size: 14px; white-space: nowrap; }

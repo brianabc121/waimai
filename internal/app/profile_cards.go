@@ -188,6 +188,9 @@ type PersonCard struct {
 	// DM: whether the reader may write to them in private, as a group mate
 	// (dm.go); nil when the two are not in a group together
 	DM *PersonDM `json:"dm,omitempty"`
+	// Follow: their followers and the follow button (docs/FOLLOW_DESIGN.md
+	// GS51); nil on a card that shows nothing
+	Follow *PersonFollow `json:"follow,omitempty"`
 }
 
 // PersonCardOf is a customer's card as the reader may see it. groupID is
@@ -221,6 +224,9 @@ func (a *App) PersonCardOf(ctx context.Context, v PostViewer, handle string, gro
 	}
 	if s.vis == "month" && !s.mine {
 		out.Visibility = "month"
+	}
+	if out.Follow, err = a.personFollow(ctx, v, s); err != nil {
+		return nil, err
 	}
 	if err := a.DB.QueryRow(ctx, `SELECT count(*) FROM posts p WHERE p.customer_id=$1 AND `+s.status+s.window, s.id).Scan(&out.Posts); err != nil {
 		return nil, err
@@ -386,6 +392,9 @@ type StoreCard struct {
 	// Group is the brand's fans' group, nil when it has none open (Mine:
 	// the group the reader is in)
 	Group *GroupEntry `json:"group,omitempty"`
+	// Follow: its followers, and whether the reader follows it
+	// (docs/FOLLOW_DESIGN.md GS50)
+	Follow *StoreFollow `json:"follow"`
 }
 
 // StoreCardOf answers a store's card. brandID 0 is the brand the slug names.
@@ -436,6 +445,9 @@ func (a *App) StoreCardOf(ctx context.Context, slug string, brandID int64, v Pos
 	}
 	out.Thumbs = thumbsOf(ps)
 	if out.Group, err = a.StoreGroupEntry(ctx, slug, br.ID, v.CustomerID); err != nil {
+		return nil, err
+	}
+	if out.Follow, err = a.StoreFollowOf(ctx, v.CustomerID, br.ID); err != nil {
 		return nil, err
 	}
 	return out, nil
