@@ -13,6 +13,7 @@ import { feeRefused } from '../feeRefused'
 import { aboutOrders } from '../live'
 import { t } from '../i18n'
 import { can, currentHQ, currentRole, hqCan, reloadUser, session } from '../session'
+import { dayOf } from './staff/time'
 
 // store: a store's back office; hq: the head office; work: the workbench
 const props = defineProps<{ mode: 'store' | 'hq' | 'work' }>()
@@ -66,10 +67,13 @@ onMounted(() => { window.addEventListener('live-refresh', hint); tick = window.s
 onBeforeUnmount(() => { window.removeEventListener('live-refresh', hint); clearTimeout(soon); clearInterval(tick) })
 
 const bar = computed(() => feeBarOf(lock.value, state.value))
+// the merchant's own clock: until when, and which day "today" is
+const tz = computed(() => state.value?.timezone || Intl.DateTimeFormat().resolvedOptions().timeZone)
 const text = computed(() => !bar.value ? '' : props.mode === 'work' && bar.value.kind === 'locked'
-  ? t('fw.bar.work', { store: currentRole()?.branch_name ?? '' }) : feeBarText(bar.value))
-// a yellow bar can be put away for the day
-const today = () => new Date().toISOString().slice(0, 10)
+  ? t('fw.bar.work', { store: currentRole()?.branch_name ?? '' }) : feeBarText(bar.value, tz.value))
+// a yellow bar can be put away for the day: the merchant's, not UTC's, which
+// begins at 8 in the morning in Manila (review d70f746 F18-22)
+const today = () => dayOf(Date.now(), tz.value)
 const hidden = ref('')
 const key = computed(() => bar.value ? hideKey(merchant.value, bar.value, today()) : '')
 watch(key, k => { try { hidden.value = k && localStorage.getItem(k) ? k : '' } catch { hidden.value = '' } }, { immediate: true })

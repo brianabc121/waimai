@@ -582,16 +582,15 @@ func (a *App) ConfirmFeePayment(ctx context.Context, actor AdminActor, id, amoun
 			"currency": p.Currency, "said": p.Amount, "confirmed": x, "note": note}); err != nil {
 			return err
 		}
+		if err := feePayNote(ctx, tx, id); err != nil {
+			return err
+		}
 		return idemSave(ctx, tx, scope, idemKey, true)
 	})
 	if err != nil {
 		return nil, err
 	}
-	p, err := a.feePayment(ctx, id, true)
-	if err == nil {
-		a.feePayNote(ctx, p)
-	}
-	return p, err
+	return a.feePayment(ctx, id, true)
 }
 
 // RejectFeePayment sends a payment back with why (nothing arrived, the
@@ -601,7 +600,6 @@ func (a *App) RejectFeePayment(ctx context.Context, actor AdminActor, id int64, 
 	if err != nil {
 		return nil, err
 	}
-	var told bool
 	err = a.inTx(ctx, func(tx pgx.Tx) error {
 		var status, was string
 		var merchant int64
@@ -621,17 +619,15 @@ func (a *App) RejectFeePayment(ctx context.Context, actor AdminActor, id int64, 
 			WHERE id = $1`, id, actor.ID, note); err != nil {
 			return err
 		}
-		told = true
+		if err := feePayNote(ctx, tx, id); err != nil {
+			return err
+		}
 		return adminAudit(ctx, tx, actor, "fee.pay_rejected", "fee_payment", id, map[string]any{"merchant": merchant, "note": note})
 	})
 	if err != nil {
 		return nil, err
 	}
-	p, err := a.feePayment(ctx, id, true)
-	if err == nil && told {
-		a.feePayNote(ctx, p)
-	}
-	return p, err
+	return a.feePayment(ctx, id, true)
 }
 
 // errFeeShort: the change would leave an account of the fee book on the
@@ -699,16 +695,15 @@ func (a *App) RevokeFeePayment(ctx context.Context, actor AdminActor, id int64, 
 			"currency": p.Currency, "amount": *x, "note": note}); err != nil {
 			return err
 		}
+		if err := feePayNote(ctx, tx, id); err != nil {
+			return err
+		}
 		return idemSave(ctx, tx, scope, idemKey, true)
 	})
 	if err != nil {
 		return nil, err
 	}
-	p, err := a.feePayment(ctx, id, true)
-	if err == nil {
-		a.feePayNote(ctx, p)
-	}
-	return p, err
+	return a.feePayment(ctx, id, true)
 }
 
 // FeeReceiptInput is a payment the platform got without the merchant
@@ -794,17 +789,16 @@ func (a *App) RecordFeeReceipt(ctx context.Context, actor AdminActor, merchantID
 		if err := bookFeePay(ctx, tx, id, merchantID, branchID, in.Currency, in.Amount, due.Balance, now, actor, in.Note); err != nil {
 			return err
 		}
+		if err := feePayNote(ctx, tx, id); err != nil {
+			return err
+		}
 		return adminAudit(ctx, tx, actor, "fee.receipt", "fee_payment", id, map[string]any{"merchant": merchantID, "currency": in.Currency,
 			"amount": in.Amount, "method": in.Method, "note": in.Note})
 	})
 	if err != nil {
 		return nil, err
 	}
-	p, err := a.feePayment(ctx, id, true)
-	if err == nil {
-		a.feePayNote(ctx, p)
-	}
-	return p, err
+	return a.feePayment(ctx, id, true)
 }
 
 // FeeChangeInput is a change of what a merchant owes by the platform's

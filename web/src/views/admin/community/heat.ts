@@ -86,7 +86,8 @@ export const setReach = (id: number, r: ReachIn) => post<HeatPostDetail>(`${A}/p
 export const HEAT_ALL_KM = 20000
 export const runHeat = () => post<{ changed: number }>(`${A}/run`)
 
-// cleanRules is the rules as the server takes them: numbers where a box was emptied.
+// cleanRules is the rules as the server takes them (a box that was emptied is
+// not sent: heatForm.ts blanks).
 export function cleanRules(r: HeatRules): HeatRules {
   const n = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : 0)
   const points: Record<string, number> = {}
@@ -225,6 +226,8 @@ extend({
   'cy.ht.try_intro': ['拿最近 {days} 天进广场的 {n} 条动态，按“规则”页上现在的数字（保存没保存都算）重算一遍。试算和正式计算是同一段程序。',
     'The {n} posts of the last {days} days counted again by the numbers on "Rules" as they stand, saved or not. The same code as the real count.'],
   'cy.ht.try_capped': ['动态太多，只算了最新的 {n} 条。', 'Too many posts: only the newest {n} were counted.'],
+  'cy.ht.missing': ['有 {n} 个数字框是空的（标红的）。填上数字才能保存和试算；不想用的那一条填 0。', '{n} box(es) of numbers are empty (marked red). Fill them in to save or try; put 0 where a rule is not to be used.'],
+  'cy.ht.try_nothing': ['还没有算出来。改好数字再点“重新试算”。', 'Nothing worked out yet. Put the numbers right and press "Try again".'],
   'cy.ht.try_run': ['重新试算', 'Try again'], 'cy.ht.try_running': ['正在算…', 'Counting…'], 'cy.ht.try_save': ['用这套参数保存', 'Save these numbers'],
   'cy.ht.try_none': ['最近 30 天广场里还没有动态。', 'No posts in the plaza in the last 30 days.'],
   'cy.ht.bands': ['热度分布', 'How hot posts get'], 'cy.ht.bands_hint': ['每条动态取最近 30 天里到过的最高热度', 'Each post by the highest heat it reached in the 30 days'],
@@ -275,6 +278,7 @@ extend({
   'cy.ht.x_hold_hint': ['留在现在的范围，热度再涨也不再往外扩。会通知作者，可以申诉。', 'It stays as far as it is, whatever its heat. The writer is told and may appeal.'],
   'cy.ht.x_local_hint': ['马上从别的城市收回。会通知作者，可以申诉。', 'It comes back from the other cities at once. The writer is told and may appeal.'],
   'cy.ht.x_done': ['已处理', 'Done'],
+  'cy.ht.e_off': ['热度现在没有打开（关着，或者只在观察），推不出去；先在规则里打开', 'Posts are not taken further now (the heat is off, or only watched): turn it on in the rules first'],
   'cy.ht.e_not_waiting': ['这条动态现在不在等放行', 'This post is not waiting now'], 'cy.ht.e_not_live': ['这条动态不在广场里，或者发出已经超过 30 天', 'This post is not in the plaza, or went out more than 30 days ago'],
   'cy.ht.e_gamed': ['这条动态已经认定过刷热度', 'The heat of this post was found made up already'],
   'cy.ht.e_far_off': ['作者关了“热门时让更远的城市看到”，不能推远', 'Its writer does not let cities further away read their posts'],

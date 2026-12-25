@@ -138,7 +138,7 @@ async function go() {
   try {
     await decide(c.id, { decision: d.decision, rule: d.decision === 'keep' ? 0 : d.rule, note: d.note.trim(), mute_days: d.decision === 'remove' && customer.value ? d.mute : 0,
       pause_days: d.decision !== 'keep' && !customer.value && c.kind !== 'person' ? d.pause : 0,
-      ...(video.value && down.value ? { at_secs: d.at ?? undefined, copied: d.copied } : {}) })
+      ...(video.value && down.value ? { at_secs: d.copied ? undefined : d.at ?? undefined, copied: d.copied } : {}) })
     next(c.id)
     await load()
   } catch (e) { error.value = communityError(e) } finally { busy.value = false }
@@ -287,7 +287,7 @@ function keys(e: KeyboardEvent) {
         </div>
 
         <form class="card cyq-side" data-testid="cyq-decide" @submit.prevent="go">
-          <VideoWatch v-if="video" :video="video" :seek="seek" @now="now = $event" />
+          <VideoWatch v-if="video" :video="video" :seek="seek" @now="at => { if (cur?.id === openId) now = at }" />
           <h3>{{ t('cy.decide') }}</h3>
           <template v-if="cur.status === 'open'">
             <label class="fld"><span class="small">{{ t('cy.rule') }}</span>

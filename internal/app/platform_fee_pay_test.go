@@ -122,6 +122,13 @@ func mostOf(t *testing.T, err error, code string) int64 {
 	return n
 }
 
+// feeNotesSent sends the notes that wait: they are queued with what they
+// tell of and go by the worker (review d70f746 B44-7).
+func feeNotesSent(t *testing.T) {
+	t.Helper()
+	noErr(t, testApp.RunJobs(context.Background()))
+}
+
 // feeTexts catches the notes about platform fees sent to stores.
 func feeTexts(t *testing.T) map[int64][]string {
 	t.Helper()
@@ -378,6 +385,7 @@ func TestPlatformFeePayLinesAndStatement(t *testing.T) {
 	}
 
 	// the notes: the payment confirmed was told to the store, with what is owed after it
+	feeNotesSent(t)
 	if n := notes[s.branchID]; len(n) != 1 || !strings.Contains(n[0], "付款 ₱10，") || !strings.Contains(n[0], "欠平台 ₱11.50") {
 		t.Fatalf("the notes to the store: %q", n)
 	}
@@ -414,6 +422,7 @@ func TestPlatformFeeRateNote(t *testing.T) {
 	// whatever other tests left to tell is told first
 	_, err := a.FeeRateNotes(ctx)
 	noErr(t, err)
+	feeNotesSent(t)
 	clear(notes)
 	bp := 600
 	starts := time.Now().Add(8 * 24 * time.Hour)
@@ -432,6 +441,7 @@ func TestPlatformFeeRateNote(t *testing.T) {
 	if told != 1 || again != 0 {
 		t.Fatalf("the higher rate told to %d merchants, then %d", told, again)
 	}
+	feeNotesSent(t)
 	if n := notes[s.branchID]; len(n) != 1 || !strings.Contains(n[0], "6%") || !strings.Contains(n[0], "商城单") ||
 		!strings.Contains(n[0], "商品订单、服务订单") {
 		t.Fatalf("the note of the higher rate: %q", n)

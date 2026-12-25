@@ -92,6 +92,11 @@ export function changePlan(rule: ChangeRule | null | undefined, to: string, chan
   return { back, store }
 }
 
+// wayOut is what a way comes to by the rule's notes, also one that cannot be
+// done now: its button named the whole change, and the way by notes read
+// like a second "keep it all" (review d70f746 F18-17).
+export const wayOut = (to: string, change: number, rule: ChangeRule | null | undefined) => changeSplit(change, to, rule?.notes ?? [])
+
 const RANK: Record<string, number> = { cash: 0, notes: 1, credit: 2 }
 // storesMore: giving the change the way to stores more than the way chosen
 // (the door may not, without the customer saying yes)

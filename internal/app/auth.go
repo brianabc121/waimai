@@ -626,6 +626,7 @@ var slugRe = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{1,40}$`)
 
 // EnsurePlatformAdmin creates or resets the platform admin account (used by seed and first-run setup).
 func (a *App) EnsurePlatformAdmin(ctx context.Context, username, password string) error {
+	username = strings.TrimSpace(username) // as BeginFeeLimits and the sign-in look for it
 	hash, err := hashPassword(password)
 	if err != nil {
 		return err

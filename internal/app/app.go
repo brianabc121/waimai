@@ -55,6 +55,9 @@ type App struct {
 	Secret []byte
 	// vault seals the stored sensitive data with DATA_KEY (vault.go)
 	vault *vault
+	// emptiedDone: this worker looked for the orders given back whole before
+	// 00402 (bookMerchantBalances)
+	emptiedDone int32 // atomic
 	// media runs ffmpeg and reads uploaded spreadsheets: in the media
 	// container when MEDIA_URL is set (docs/SECURITY_DESIGN.md Q18)
 	media      media.Worker
