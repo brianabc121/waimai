@@ -129,6 +129,7 @@ func TestCheckCatches(t *testing.T) {
 		"no page to take":   {ID: "t.m.k", Kind: TTrick, Go: "m.f.no_perm", Text: "fh.tip.m.import"},
 		"is not a place of": {ID: "t.m.l", Kind: TTrick, Go: "m.h.import_photo", At: "ord-print", Text: "fh.tip.m.import"},
 		"needs a go":        {ID: "t.m.m", Kind: TTrick, At: "ord-print", Text: "fh.tip.m.import"},
+		"news needs a from": {ID: "t.m.n", Kind: TNews, Text: "fh.tip.m.import"},
 	}
 	cat, _ := Catalog("merchant")
 	all := map[string]*Entry{}
@@ -147,6 +148,28 @@ func TestCheckCatches(t *testing.T) {
 		func(id, f string, a ...any) { none = append(none, fmt.Sprintf(f, a...)) })
 	if len(none) > 0 {
 		t.Errorf("a good tip: %q", none)
+	}
+	// the holidays' checks: ids, days, greetings
+	keep := holidays
+	holidays = []Holiday{
+		{ID: "christmas", Days: []string{"12-25"}, Hat: "crown", Text: "fh.hol.christmas"},
+		{ID: "h.a", Days: []string{"12/25", "02-30"}, Text: "fh.hol.christmas"},
+		{ID: "h.b", Text: "fh.tip.m.import"},
+		{ID: "h.c", Days: []string{"02-29", "2027-02-06"}, Hat: "party", Text: "fh.hol.nothing"},
+	}
+	var hol []string
+	checkHolidays(func(id, f string, a ...any) { hol = append(hol, id+": "+fmt.Sprintf(f, a...)) })
+	holidays = keep
+	for _, want := range []string{"christmas: a holiday's id is", `christmas: hat "crown"`, `h.a: day "12/25"`, `h.a: day "02-30"`, "h.b: a holiday needs its days", "h.b: text", "h.c: text fh.hol.nothing is not in texts.json"} {
+		if !slices.ContainsFunc(hol, func(s string) bool { return strings.HasPrefix(s, want) }) {
+			t.Errorf("holidays: want %q among %q", want, hol)
+		}
+	}
+	if slices.ContainsFunc(hol, func(s string) bool { return strings.Contains(s, "02-29") || strings.Contains(s, "2027-02-06") }) {
+		t.Errorf("02-29 and a date are days: %q", hol)
+	}
+	if !IsTip(StuckTip) || IsTip("t.any.other") {
+		t.Errorf("找什么？问我 is a tip, nothing else of t.any is")
 	}
 	if n := len([]rune(said("经理、接单员各能做什么，可以在{@rp.nav}里勾。"))); n < 20 || n > 30 {
 		t.Errorf("said counts a button by its name: %d", n)

@@ -20,6 +20,20 @@
     {"id": "t.m.any.ask", "kind": "trick", "if": ["phone"], "text": "fh.tip.m.ask", "from": "2026-12-25"},
     {"id": "t.m.todo.guide", "kind": "todo", "if": ["todo:guide"], "text": "fh.tip.m.todo_guide", "go": "m.p.start", "from": "2026-12-25"},
     {"id": "t.m.todo.requests", "kind": "todo", "if": ["todo:requests"], "text": "fh.tip.m.todo_requests", "go": "m.p.requests", "from": "2026-12-25"},
-    {"id": "t.m.todo.checklists", "kind": "todo", "if": ["todo:checklists"], "text": "fh.tip.m.todo_checklists", "from": "2026-12-25"}
+    {"id": "t.m.todo.checklists", "kind": "todo", "if": ["todo:checklists"], "text": "fh.tip.m.todo_checklists", "from": "2026-12-25"},
+    {"id": "t.m.menu.left", "page": "/merchant/menu", "kind": "trick", "text": "fh.tip.m.left", "go": "m.h.left", "from": "2026-12-25"},
+    {"id": "t.m.menu.bulk", "page": "/merchant/menu", "kind": "trick", "text": "fh.tip.m.bulk", "go": "m.h.bulk", "from": "2026-12-25"},
+    {"id": "t.m.menu.code", "page": "/merchant/menu", "kind": "trick", "text": "fh.tip.m.code", "go": "m.h.code", "from": "2026-12-25"},
+    {"id": "t.m.orders.addon", "page": "/merchant/orders", "kind": "trick", "text": "fh.tip.m.addon", "go": "m.h.addon", "from": "2026-12-25"},
+    {"id": "t.m.orders.rider", "page": "/merchant/orders", "kind": "trick", "text": "fh.tip.m.rider", "go": "m.h.assign_rider", "from": "2026-12-25"},
+    {"id": "t.m.tables.tablet", "page": "/merchant/tables", "kind": "trick", "text": "fh.tip.m.tablet", "go": "m.h.pair_tablet", "from": "2026-12-25"},
+    {"id": "t.m.settings.scheduled", "page": "/merchant/settings", "kind": "trick", "text": "fh.tip.m.scheduled", "go": "m.h.scheduled", "from": "2026-12-25"},
+    {"id": "t.m.settings.station", "page": "/merchant/settings", "kind": "trick", "text": "fh.tip.m.station", "go": "m.h.station_add", "from": "2026-12-25"},
+    {"id": "t.m.stock.alert", "page": "/merchant/stock", "kind": "trick", "text": "fh.tip.m.stock_alert", "go": "m.h.stock_alert", "from": "2026-12-25"},
+    {"id": "t.m.staff.off", "page": "/merchant/staff", "kind": "trick", "text": "fh.tip.m.staff_off", "go": "m.h.staff_off", "from": "2026-12-25"},
+    {"id": "t.m.promos.coupon_back", "page": "/merchant/promos", "kind": "trick", "text": "fh.tip.m.coupon_back", "go": "m.h.coupon_back", "from": "2026-12-25"},
+    {"id": "t.m.any.drag", "kind": "trick", "text": "fh.tip.drag", "from": "2026-12-25"},
+    {"id": "t.m.news.meetups", "kind": "news", "text": "fh.tip.m.news_meetups", "go": "m.p.meetups", "from": "2026-12-25"},
+    {"id": "t.m.news.group_runs", "kind": "news", "text": "fh.tip.m.news_runs", "go": "m.p.group_runs", "from": "2026-12-25"}
   ]
 }

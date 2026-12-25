@@ -14,6 +14,9 @@ import { closePanel, forget, helper, look, recent, remember, resting, said, setL
 import { reach, type Reach } from './reach'
 import { groupOf, onPage, search, type Group } from './search'
 import { showWhere, takeMe } from './walk'
+import { newsNow, newsSeen, words } from './tips'
+import { todo } from './todo'
+import type { Tip } from './idle'
 
 const emit = defineEmits<{ (e: 'close-ask'): void; (e: 'move', side: 'left' | 'right'): void }>()
 const router = useRouter()
@@ -115,6 +118,19 @@ onBeforeUnmount(() => { said.text = ''; said.go = '' })
 const TIPS = [['', 'fh.m.tips_some'], ['more', 'fh.m.tips_more'], ['quiet', 'fh.m.tips_quiet']] as const
 const tipsOn = computed(() => !!cat.value?.tip_limits?.on && !!cat.value?.tips?.length)
 watch(() => helper.query, v => { if (v) { q.value = v; open.value = null } })
+// 新功能 (ZS30): what is new for this person, seen once the panel shows it
+const fresh = computed(() => cat.value?.tips?.length ? newsNow() : [])
+onMounted(() => newsSeen(fresh.value.map(x => x.id)))
+function newsPick(tp: Tip) {
+  const e = tp.go ? cat.value?.entries.find(x => x.id === tp.go) : null
+  if (e) pick(e)
+}
+// a new store's opening guide, on top (§12.10)
+const guideLeft = computed(() => side.value === 'merchant' ? todo.guide : 0)
+function toGuide() {
+  closePanel()
+  void router.push('/merchant/start')
+}
 </script>
 
 <template>
@@ -186,11 +202,18 @@ watch(() => helper.query, v => { if (v) { q.value = v; open.value = null } })
 
       <!-- before typing -->
       <template v-else>
+        <button v-if="guideLeft" type="button" class="fh-guide" data-testid="helper-guide" @click="toGuide">
+          <span>{{ t('fh.guide_left', { n: guideLeft }) }}</span><b>{{ t('fh.guide_go') }} ›</b>
+        </button>
         <div v-if="said.text" class="fh-said" data-testid="helper-said">
           <p><b>{{ t('fh.b.said') }}</b>{{ said.text }}</p>
           <button v-if="saidEntry" type="button" class="fh-hit" @click="pick(saidEntry)"><span class="fh-t">{{ titleOf(cat, saidEntry) }}</span></button>
         </div>
         <button v-if="tipsOn && resting()" type="button" class="fh-quietline" data-testid="helper-unquiet" @click="unquiet()">{{ t('fh.quiet_line') }}</button>
+        <section v-if="fresh.length" class="fh-group" data-testid="helper-news">
+          <h4>{{ t('fh.news') }}</h4>
+          <button v-for="tp in fresh" :key="tp.id" type="button" class="fh-hit fh-news" :data-tip="tp.id" @click="newsPick(tp)"><span class="fh-t">{{ words(tp) }}</span></button>
+        </section>
         <section v-if="here.length" class="fh-group">
           <h4>{{ t('fh.on_page') }}</h4>
           <button v-for="e in here" :key="e.id" type="button" class="fh-hit" :class="{ off: !usable(e) }" @click="pick(e)"><span class="fh-t">{{ titleOf(cat, e) }}</span></button>
@@ -229,6 +252,9 @@ watch(() => helper.query, v => { if (v) { q.value = v; open.value = null } })
 .fh-tipsrow { display: flex; align-items: center; gap: 4px; padding: 6px 10px; flex-wrap: wrap; font-size: 13px; }
 .fh-tipsrow button { padding: 4px 8px; border: 1px solid #ecd9bf; border-radius: 12px; font-size: 13px; }
 .fh-tipsrow button.on { background: #a02c20; border-color: #a02c20; color: #fff; }
+.fh-guide { display: flex; width: 100%; justify-content: space-between; align-items: center; gap: 8px; background: #fdf0ee; border: 1px solid #f1c6bd; color: #8a2412;
+  border-radius: 12px; padding: 10px 12px; margin-bottom: 10px; font: inherit; font-size: 14px; cursor: pointer; text-align: start; }
+.fh-news .fh-t { font-weight: 400; white-space: normal; }
 .fh-said { background: #fff6e3; border: 1px solid #f0d9a8; border-radius: 12px; padding: 10px 12px; margin-bottom: 10px; }
 .fh-said p { margin: 0 0 6px; font-size: 14px; }
 .fh-quietline { display: block; width: 100%; text-align: start; background: #f8f1e7; border: 1px dashed #e0c9a6; border-radius: 10px; padding: 8px 12px;

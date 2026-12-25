@@ -80,4 +80,11 @@ extend({
   'fh.m.tips_more': ['多一点', 'More often'],
   'fh.m.tips_quiet': ['安静', 'Quiet'],
   'fh.quiet_line': ['小河马最近很安静，想听提示点这里', 'The hippo has been quiet lately. Tap here to hear tips again'],
+  // the doze, 找什么, 新功能, the opening guide (§12.10)
+  'fh.stuck': ['找什么？问我吧。', 'Looking for something? Ask me.'],
+  'fh.b.ask': ['问一问', 'Ask'],
+  'fh.doze_hi': ['我在呢，有不懂的问我。', 'I’m here. Ask me anything you’re unsure about.'],
+  'fh.news': ['新功能', 'What’s new'],
+  'fh.guide_left': ['开店还差 {n} 步', '{n} steps left to open'],
+  'fh.guide_go': ['继续开店', 'Continue'],
 })

@@ -4,18 +4,19 @@
 // corner for 这条别再说. It goes by itself after 8 seconds, not while a
 // finger, the mouse or the keyboard is on it; a tap on its text opens the
 // panel with what it said. The first time it says hello instead. Read out
-// politely (aria-live), it never takes the focus.
+// politely (aria-live), it never takes the focus. On a holiday the day's
+// first stop is a greeting with only 知道了; 找什么？问我 (ZS29) has 问一问.
 import { t } from '../i18n'
 import { bubble } from './tips'
 
-defineProps<{ text: string; act: '' | 'go' | 'show'; at: 'left' | 'right'; bottom: number }>()
+defineProps<{ text: string; act: '' | 'go' | 'show' | 'ask'; at: 'left' | 'right'; bottom: number }>()
 const emit = defineEmits<{ (e: 'go'): void; (e: 'ok'): void; (e: 'never'): void; (e: 'open'): void; (e: 'hello', quiet: boolean): void }>()
 const hold = (on: boolean) => { bubble.held = on }
 </script>
 
 <template>
   <div class="fh-tip" :class="at" :style="{ bottom: `calc(${bottom}px + env(safe-area-inset-bottom))` }" role="status" aria-live="polite"
-    :aria-label="t('fh.b.aria')" data-testid="helper-bubble" :data-tip="bubble.tip?.id ?? (bubble.intro ? 'intro' : '')"
+    :aria-label="t('fh.b.aria')" data-testid="helper-bubble" :data-tip="bubble.tip?.id ?? (bubble.intro ? 'intro' : bubble.holiday?.id ?? '')"
     @pointerenter="hold(true)" @pointerleave="hold(false)" @focusin="hold(true)" @focusout="hold(false)" @touchstart.passive="hold(true)">
     <template v-if="bubble.intro">
       <p class="fh-tip-t">{{ t('fh.intro') }}</p>
@@ -24,11 +25,17 @@ const hold = (on: boolean) => { bubble.held = on }
         <button type="button" class="btn small" data-testid="helper-hello-quiet" @click="emit('hello', true)">{{ t('fh.intro.quiet') }}</button>
       </div>
     </template>
+    <template v-else-if="bubble.holiday">
+      <p class="fh-tip-t" data-testid="helper-bubble-text">{{ text }}</p>
+      <div class="fh-tip-acts">
+        <button type="button" class="btn small" data-testid="helper-bubble-ok" @click="emit('ok')">{{ t('fh.b.ok') }}</button>
+      </div>
+    </template>
     <template v-else>
       <button type="button" class="fh-tip-x" :aria-label="t('fh.b.never')" :title="t('fh.b.never')" data-testid="helper-bubble-never" @click="emit('never')">×</button>
-      <p class="fh-tip-t" data-testid="helper-bubble-text" @click="emit('open')">{{ text }}</p>
+      <p class="fh-tip-t" data-testid="helper-bubble-text" @click="emit('open')"><span v-if="bubble.tip?.kind === 'news'" class="fh-tip-new">{{ t('fh.news') }}</span>{{ text }}</p>
       <div class="fh-tip-acts">
-        <button v-if="act" type="button" class="btn primary small" data-testid="helper-bubble-go" @click="emit('go')">{{ t(act === 'go' ? 'fh.go' : 'fh.show') }}</button>
+        <button v-if="act" type="button" class="btn primary small" data-testid="helper-bubble-go" @click="emit('go')">{{ t(act === 'go' ? 'fh.go' : act === 'ask' ? 'fh.b.ask' : 'fh.show') }}</button>
         <button type="button" class="btn small" data-testid="helper-bubble-ok" @click="emit('ok')">{{ t('fh.b.ok') }}</button>
       </div>
     </template>
@@ -41,6 +48,7 @@ const hold = (on: boolean) => { bubble.held = on }
 .fh-tip.right { right: 16px; border-bottom-right-radius: 4px; }
 .fh-tip.left { left: 16px; border-bottom-left-radius: 4px; }
 .fh-tip-t { margin: 0 0 8px; padding-inline-end: 18px; cursor: pointer; }
+.fh-tip-new { display: inline-block; margin-inline-end: 6px; padding: 0 6px; border-radius: 6px; background: #f2b632; color: #4a2a00; font-size: 12px; font-weight: 700; line-height: 18px; vertical-align: 1px; }
 .fh-tip-acts { display: flex; gap: 8px; flex-wrap: wrap; }
 .fh-tip-x { position: absolute; top: 4px; inset-inline-end: 6px; width: 24px; height: 24px; border: 0; background: none; color: #8b6f5f; font-size: 18px; line-height: 1; cursor: pointer; border-radius: 6px; }
 .fh-tip-x:hover { background: #f6ead9; }

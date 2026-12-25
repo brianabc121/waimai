@@ -2,12 +2,13 @@
 // When the hippo speaks and what it says (src/help/idle.ts, src/help/quiet.ts,
 // docs/HELPER_DESIGN.md §12) on a clock of the test's own: how long a stop is
 // (ZS39), the quiet pages (ZS40), the order of the tips (ZS42), how many and
-// how often (ZS44), what ends a tip (ZS45), a week of quiet (ZS46), 多一点 (ZS50);
+// how often (ZS44), what ends a tip (ZS45), a week of quiet (ZS46), 多一点 (ZS50),
+// news once a week (ZS30), a holiday, a doze, looking for something (ZS29);
 // and the real tips files with the catalogs they lead into.
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
-import { DAY, ended, fresh, fresh0, limitsOf, localDay, may, MIN, night, pick, said, stopped, WEEK } from '../src/help/idle.ts'
+import { DAY, dozing, ended, fresh, fresh0, heard, holidayOf, isNews, limitsOf, localDay, looking, may, MIN, news, night, pick, said, stopped, unheard, WEEK } from '../src/help/idle.ts'
 import { pageRe, quietPage } from '../src/help/quiet.ts'
 
 const T0 = Date.UTC(2026, 11, 25, 3, 0, 0)
@@ -99,6 +100,50 @@ test('which tip: the person’s own first, then this page’s, then any page’s
   assert.equal(pick(tips, all, here('/merchant/menu', { day: '2027-01-02' }), T0), null)
 })
 
+test('news: sixty days from its day, one a week, the panel’s list and the placard (ZS30)', () => {
+  const n1 = { id: 't.m.news.a', kind: 'news', text: 'x', from: '2026-12-25', go: 'm.p.a' }
+  const n2 = { id: 't.m.news.b', kind: 'news', text: 'x', from: '2026-12-25', go: 'm.p.b' }
+  const tips = [n1, n2, { id: 't.m.any', kind: 'trick', text: 'x' }]
+  assert.equal(isNews(n1, '2026-12-24'), false, 'not before its day')
+  assert.equal(isNews(n1, '2027-02-22'), true, 'day 59')
+  assert.equal(isNews(n1, '2027-02-23'), false, 'day 60: not news')
+  let m = ended(said(fresh0(), 't.m.any', T0, '2026-12-25'), 't.m.any', 'ok', T0)
+  assert.equal(pick(tips, m, here('/merchant/menu'), T0).id, 't.m.news.a', 'after the tricks')
+  m = ended(said(m, 't.m.news.a', T0, '2026-12-25'), 't.m.news.a', 'ok', T0)
+  assert.equal(pick(tips, m, here('/merchant/menu'), T0 + DAY), null, 'one a week')
+  assert.equal(pick(tips, m, here('/merchant/menu', { day: '2027-01-01' }), T0 + WEEK).id, 't.m.news.b')
+  assert.deepEqual(news(tips, m, '2027-01-01', () => true).map(t => t.id), ['t.m.news.a', 't.m.news.b'], 'the panel lists both')
+  assert.deepEqual(news(tips, m, '2027-01-01', go => go !== 'm.p.b').map(t => t.id), ['t.m.news.a'], 'not one the person may not use')
+  assert.deepEqual(unheard(news(tips, m, '2027-01-01', () => true), m).map(t => t.id), ['t.m.news.b'], 'the placard: not seen yet')
+  const h = heard(m, ['t.m.news.b'], T0 + DAY)
+  assert.equal(unheard(news(tips, h, '2027-01-01', () => true), h).length, 0, 'seen in the panel')
+  assert.equal(h.today, m.today, 'seen in the panel is not one of the day’s')
+  assert.equal(news(tips, ended(h, 't.m.news.a', 'never', T0), '2027-01-01', () => true).length, 1, '这条别再说 leaves the list')
+})
+
+test('a holiday, a doze, and looking for something (ZS42, ZS29)', () => {
+  const hs = [{ id: 'h.christmas', days: ['12-25'], text: 'x' }, { id: 'h.spring', days: ['2027-02-06', '2028-01-26'], text: 'x' }]
+  assert.equal(holidayOf(hs, '2026-12-25')?.id, 'h.christmas')
+  assert.equal(holidayOf(hs, '2027-12-25')?.id, 'h.christmas', 'every year')
+  assert.equal(holidayOf(hs, '2027-02-06')?.id, 'h.spring')
+  assert.equal(holidayOf(hs, '2028-02-06'), null, 'a lunar day moves')
+  const c = { act: T0, page: T0, back: 0 }
+  assert.equal(dozing(c, 'customer', T0 + 2 * MIN - 1), false)
+  assert.equal(dozing(c, 'customer', T0 + 2 * MIN), true, 'a customer: two minutes')
+  assert.equal(dozing(c, 'merchant', T0 + 2 * MIN), false)
+  assert.equal(dozing(c, 'merchant', T0 + 5 * MIN), true, 'the back office: five')
+  const at = (k, s) => ({ k, at: T0 + s * 1000 })
+  assert.equal(looking([at('group', 0), at('group', 5)], T0 + 6000), false)
+  assert.equal(looking([at('group', 0), at('group', 5), at('group', 9)], T0 + 10_000), true, 'three menu groups')
+  assert.equal(looking([at('group', 0), at('group', 15), at('group', 25)], T0 + 25_000), false, 'not in 20 seconds')
+  assert.equal(looking([at('tab', 0), at('tab', 2), at('tab', 4)], T0 + 5000), false)
+  assert.equal(looking([at('tab', 0), at('tab', 2), at('tab', 4), at('tab', 6)], T0 + 7000), true, 'four tabs')
+  const stuck = said(fresh0(), 't.any.stuck', T0, '2026-12-25')
+  assert.equal(fresh(ended(stuck, 't.any.stuck', 'ok', T0).seen['t.any.stuck'], T0 + MIN, 'stuck'), true, '找什么 again another time')
+  assert.equal(fresh(ended(stuck, 't.any.stuck', 'never', T0).seen['t.any.stuck'], T0 + MIN, 'stuck'), false, 'until 这条别再说')
+  assert.equal(pick([{ id: 't.any.stuck', kind: 'stuck', text: 'x' }], fresh0(), here('/merchant/menu'), T0), null, 'never picked for a stop')
+})
+
 // the tips as written, with the catalogs: a tip is about a page of its side,
 // leads into an entry of its side, and every side's tips can be picked
 const side = s => JSON.parse(readFileSync(new URL(`../../internal/help/tips/${s}.json`, import.meta.url), 'utf8'))
@@ -106,6 +151,9 @@ const cat = s => JSON.parse(readFileSync(new URL(`../../internal/help/catalog/${
 const texts = JSON.parse(readFileSync(new URL('../../internal/help/texts.json', import.meta.url), 'utf8'))
 
 test('the tips as written', () => {
+  const { holidays } = JSON.parse(readFileSync(new URL('../../internal/help/tips/holidays.json', import.meta.url), 'utf8'))
+  for (const h of holidays) assert.equal(Object.keys(texts[h.text] ?? {}).length, 12, `${h.id}: twelve languages`)
+  assert.equal(holidayOf(holidays, '2026-12-25')?.id, 'h.christmas')
   for (const s of ['customer', 'merchant', 'hq', 'work']) {
     const { tips } = side(s), ids = new Set(cat(s).entries.map(e => e.id))
     assert.ok(tips.length >= 1, s)
