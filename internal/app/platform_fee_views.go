@@ -2,7 +2,6 @@ package app
 
 import (
 	"context"
-	"fmt"
 	"net/http"
 	"slices"
 	"strconv"
@@ -584,19 +583,12 @@ func (a *App) AdminFeeMerchant(ctx context.Context, merchantID int64) (*FeeSumma
 	return out, a.feeLockView(ctx, out, true)
 }
 
-// feeMonthStart is the first moment of this month in a merchant's book's
-// time zone (its stores' when it has no book yet).
-func feeMonthStart(merchant string) string {
-	tz := `COALESCE(wallet_book_tz(-` + merchant + `), (SELECT b.timezone FROM branches b WHERE b.merchant_id = ` + merchant + `
-		ORDER BY b.deleted_at IS NOT NULL, b.id LIMIT 1), 'UTC')`
-	return `(date_trunc('month', now() AT TIME ZONE ` + tz + `) AT TIME ZONE ` + tz + `)`
-}
-
 func (a *App) feeSummary(ctx context.Context, merchantID int64) (*FeeSummary, error) {
 	out := &FeeSummary{MerchantID: merchantID, Books: []FeeBook{}, Rates: []FeeRateNow{}}
+	var month time.Time // when this month began for the book
 	err := a.DB.QueryRow(ctx, `SELECT m.name, (SELECT count(*) FROM branches b WHERE b.merchant_id = m.id AND b.deleted_at IS NULL)::int,
-		COALESCE(wallet_book_tz(-m.id), 'UTC') FROM merchants m WHERE m.id = $1`, merchantID).
-		Scan(&out.MerchantName, &out.Stores, &out.Timezone)
+		COALESCE(wallet_book_tz(-m.id), 'UTC'), `+feeMonthStart("m.id")+` FROM merchants m WHERE m.id = $1`, merchantID).
+		Scan(&out.MerchantName, &out.Stores, &out.Timezone, &month)
 	if isNoRows(err) {
 		return nil, ErrNotFound
 	} else if err != nil {
@@ -645,9 +637,9 @@ func (a *App) feeSummary(ctx context.Context, merchantID int64) (*FeeSummary, er
 		FROM wallet_journals j JOIN wallet_postings p ON p.journal_id = j.id
 			JOIN wallet_accounts w ON w.id = p.account_id AND w.kind = 'fee_due'
 			JOIN order_fees f ON f.order_id = j.order_id
-		WHERE j.merchant_id = $1 AND j.kind IN ('fee_charge', 'fee_return') AND j.created_at >= `+feeMonthStart("$1::bigint")+`
+		WHERE j.merchant_id = $1 AND j.kind IN ('fee_charge', 'fee_return') AND j.created_at >= $2
 		GROUP BY 1, 2 ORDER BY 1, array_position(ARRAY['mall', 'web', 'dine_in', 'staff', 'walk_in', 'platform'], f.source)`,
-		[]any{merchantID}, func(r pgx.Rows) error {
+		[]any{merchantID, month}, func(r pgx.Rows) error {
 			var cur string
 			var s FeeBySource
 			if err := r.Scan(&cur, &s.Source, &s.Orders, &s.Fee); err != nil {
@@ -727,33 +719,35 @@ const feeLinePage = 100
 
 func (a *App) feeLines(ctx context.Context, f FeeLineFilter) (*FeeLineList, error) {
 	args := []any{}
-	conds := []string{`w.kind = 'fee_due'`, `starts_with(j.kind, 'fee_')`}
-	add := func(cond string, v any) {
+	arg := func(v any) string {
 		args = append(args, v)
-		conds = append(conds, strings.ReplaceAll(cond, "?", fmt.Sprintf("$%d", len(args))))
+		return "$" + strconv.Itoa(len(args))
 	}
+	books := []string{`w.kind = 'fee_due'`} // whose books
+	var which []string                      // which of their journals
 	if f.MerchantID != 0 {
-		add(`w.merchant_id = ?`, f.MerchantID)
+		books = append(books, `w.merchant_id = `+arg(f.MerchantID))
+	}
+	if f.Currency != "" {
+		books = append(books, `w.currency = `+arg(f.Currency))
 	}
 	if f.BranchID != 0 {
 		// a store reads the fees of its own orders and what was corrected on
 		// them, and everything else of the book (payments, what the platform
 		// changed on no order): that is the merchant's, whichever store is
 		// named on it
-		add(`(j.branch_id = ? OR j.order_id IS NULL)`, f.BranchID)
+		which = append(which, `(j.branch_id = `+arg(f.BranchID)+` OR j.order_id IS NULL)`)
 	} else if f.Branches != nil {
-		add(`(j.branch_id = ANY(?) OR j.order_id IS NULL)`, f.Branches)
-	}
-	if f.Currency != "" {
-		add(`w.currency = ?`, f.Currency)
+		which = append(which, `(j.branch_id = ANY(`+arg(f.Branches)+`) OR j.order_id IS NULL)`)
 	}
 	if f.Kind != "" {
 		if !slices.Contains(feeLineKinds, f.Kind) {
 			return nil, ErrValidation("kind is one of " + strings.Join(feeLineKinds, ", "))
 		}
-		add(`j.kind = ?`, f.Kind)
+		which = append(which, `j.kind = `+arg(f.Kind))
 	}
-	if f.From != "" || f.To != "" {
+	days := f.From != "" || f.To != ""
+	if days {
 		if err := billDays(f.From, f.To); err != nil {
 			return nil, err
 		}
@@ -761,29 +755,45 @@ func (a *App) feeLines(ctx context.Context, f FeeLineFilter) (*FeeLineList, erro
 		if tz == "" {
 			tz = "UTC"
 		}
-		args = append(args, f.From, f.To, tz)
-		arg := func(back int) string { return "$" + strconv.Itoa(len(args)-back) }
-		conds = append(conds, onDays("j.created_at", arg(0), arg(2), arg(1)))
-	}
-	if f.Before > 0 {
-		add(`p.id < ?`, f.Before)
+		which = append(which, onDays("j.created_at", arg(tz), arg(f.From), arg(f.To)))
 	}
 	limit := f.Limit
 	if limit <= 0 || limit > 1000 {
 		limit = feeLinePage
 	}
-	args = append(args, limit+1)
+	before := ""
+	if f.Before > 0 {
+		before = ` AND p.id < ` + arg(f.Before)
+	}
+	most := arg(limit + 1)
+	// The page's lines are found first, then what they say is read. Of some
+	// days, or of a kind there are few of: among the merchants' journals.
+	// Otherwise the newest of each book, put together: a book's lines are in
+	// order in its index, so that a page does not go over everything it ever
+	// held (docs/RECOMPUTE_DESIGN.md CF5).
+	page := `SELECT x.id FROM wallet_accounts w CROSS JOIN LATERAL (SELECT p.id FROM wallet_postings p`
+	if len(which) > 0 {
+		page += ` JOIN wallet_journals j ON j.id = p.journal_id`
+	}
+	page += ` WHERE ` + strings.Join(append([]string{`p.account_id = w.id` + before}, which...), " AND ") + ` ORDER BY p.id DESC LIMIT ` + most + `) x
+		WHERE ` + strings.Join(books, " AND ") + ` ORDER BY x.id DESC LIMIT ` + most
+	if days || (f.Kind != "" && f.Kind != "fee_charge") {
+		page = `SELECT p.id FROM wallet_accounts w JOIN wallet_journals j ON j.merchant_id = w.merchant_id
+			JOIN wallet_postings p ON p.journal_id = j.id AND p.account_id = w.id` + before + `
+			WHERE ` + strings.Join(append(books, which...), " AND ") + ` ORDER BY p.id DESC LIMIT ` + most
+	}
 	out := &FeeLineList{Lines: []FeeLine{}}
 	err := rowsEach(ctx, a.DB, `SELECT p.id, j.id, j.kind, j.created_at, p.amount, p.balance_after, w.currency, w.merchant_id, m.name,
 			COALESCE(j.branch_id, 0), COALESCE(b.name, ''), COALESCE(j.order_id, 0), COALESCE(o.order_no, ''), COALESCE(o.public_no, ''),
 			COALESCE(f.kind, ''), COALESCE(f.source, ''), COALESCE(f.rate_bp, 0),
 			CASE WHEN j.kind = 'fee_return' THEN COALESCE(r.base, 0) ELSE COALESCE(f.base, 0) END, COALESCE(j.refund_id, 0),
 			CASE WHEN j.kind IN ('fee_charge', 'fee_return') THEN '' ELSE COALESCE(j.note, '') END
-		FROM wallet_postings p JOIN wallet_accounts w ON w.id = p.account_id JOIN wallet_journals j ON j.id = p.journal_id
+		FROM (`+page+`) q JOIN wallet_postings p ON p.id = q.id
+			JOIN wallet_accounts w ON w.id = p.account_id JOIN wallet_journals j ON j.id = p.journal_id
 			JOIN merchants m ON m.id = w.merchant_id LEFT JOIN branches b ON b.id = j.branch_id
 			LEFT JOIN orders o ON o.id = j.order_id LEFT JOIN order_fees f ON f.order_id = j.order_id
 			LEFT JOIN order_fee_returns r ON r.refund_id = j.refund_id
-		WHERE `+strings.Join(conds, " AND ")+fmt.Sprintf(` ORDER BY p.id DESC LIMIT $%d`, len(args)), args, func(r pgx.Rows) error {
+		ORDER BY p.id DESC`, args, func(r pgx.Rows) error {
 		var l FeeLine
 		if err := r.Scan(&l.ID, &l.JournalID, &l.Kind, &l.At, &l.Amount, &l.DueAfter, &l.Currency, &l.MerchantID, &l.MerchantName,
 			&l.BranchID, &l.BranchName, &l.OrderID, &l.OrderNo, &l.PublicNo, &l.OrderKind, &l.Source, &l.RateBP, &l.Base,
@@ -907,14 +917,19 @@ func (a *App) AdminFees(ctx context.Context, q string) (*AdminFeeBoard, error) {
 		FROM wallet_accounts w JOIN merchants m ON m.id = w.merchant_id
 		LEFT JOIN fee_limits fl ON fl.currency = w.currency
 		LEFT JOIN fee_book_states fs ON fs.merchant_id = m.id AND fs.currency = w.currency
-		LEFT JOIN LATERAL (SELECT sum(p.amount)::bigint AS fee,
+		-- when each book's month began is worked out once, and only that
+		-- month's journals are read (docs/RECOMPUTE_DESIGN.md CF5)
+		CROSS JOIN LATERAL (SELECT `+feeMonthStart("m.id")+` AS start OFFSET 0) month
+		LEFT JOIN LATERAL (SELECT sum(j.amount)::bigint AS fee,
 				count(*) FILTER (WHERE j.kind = 'fee_charge' AND f.source = 'mall')::int AS mall_n,
-				COALESCE(sum(p.amount) FILTER (WHERE f.source = 'mall'), 0)::bigint AS mall_fee,
+				COALESCE(sum(j.amount) FILTER (WHERE f.source = 'mall'), 0)::bigint AS mall_fee,
 				count(*) FILTER (WHERE j.kind = 'fee_charge' AND f.source = 'web')::int AS web_n,
-				COALESCE(sum(p.amount) FILTER (WHERE f.source = 'web'), 0)::bigint AS web_fee,
-				COALESCE(sum(p.amount) FILTER (WHERE f.source NOT IN ('mall', 'web')), 0)::bigint AS other_fee
-			FROM wallet_postings p JOIN wallet_journals j ON j.id = p.journal_id JOIN order_fees f ON f.order_id = j.order_id
-			WHERE p.account_id = w.id AND j.kind IN ('fee_charge', 'fee_return') AND j.created_at >= `+feeMonthStart("m.id")+`) mon ON true
+				COALESCE(sum(j.amount) FILTER (WHERE f.source = 'web'), 0)::bigint AS web_fee,
+				COALESCE(sum(j.amount) FILTER (WHERE f.source NOT IN ('mall', 'web')), 0)::bigint AS other_fee
+			FROM (SELECT x.kind, x.order_id, (SELECT sum(p.amount) FROM wallet_postings p WHERE p.journal_id = x.id AND p.account_id = w.id) AS amount
+					FROM wallet_journals x WHERE x.merchant_id = w.merchant_id AND x.currency = w.currency
+						AND x.kind IN ('fee_charge', 'fee_return') AND x.created_at >= month.start OFFSET 0) j
+				JOIN order_fees f ON f.order_id = j.order_id) mon ON true
 		WHERE w.kind = 'fee_due' AND ($1 = '' OR m.name ILIKE '%' || $1 || '%')
 		ORDER BY w.balance DESC, m.id, w.currency`, []any{q}, func(r pgx.Rows) error {
 		var x AdminFeeRow
