@@ -3,7 +3,7 @@
 // top bar, and each category's goods as lines with a picture beside them,
 // in two columns on a computer.
 import { nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { onShowCategory, openItem, t, useCatalog, HmAdd, HmDealTag, HmImg, HmMoney, type PageSection } from '@hm/theme'
+import { onShowCategory, openItem, t, useCatalog, useTopBar, HmAdd, HmDealTag, HmImg, HmMoney, type PageSection } from '@hm/theme'
 
 defineProps<{ section: PageSection }>()
 const catalog = useCatalog()
@@ -14,6 +14,10 @@ function go(id: number) {
   document.getElementById('sy-cat-' + id)?.scrollIntoView({ behavior: 'smooth', block: 'start' })
 }
 onShowCategory(id => nextTick(() => go(id)))
+// The category in sight is looked for under the platform's own bar, when the
+// page has it on top: from a line inside the bar the category before the one
+// tapped was still in sight, and its tab lit (review d70f746 F15+F16-5)
+const bar = useTopBar()
 let seen: IntersectionObserver | null = null
 // keeps the chip of the category in view by scrolling its own row only:
 // scrollIntoView would also move where Tab starts (Chrome 153) and the page
@@ -25,22 +29,22 @@ function showChip(row: HTMLElement | null | undefined, chip: HTMLElement | null 
 }
 onMounted(() => {
   current.value = catalog.categories[0]?.id ?? 0
+  watchGroups()
+})
+function watchGroups() {
+  seen?.disconnect()
   if (typeof IntersectionObserver === 'undefined') return
   seen = new IntersectionObserver(es => {
     const hit = es.filter(e => e.isIntersecting).sort((a, b) => a.boundingClientRect.top - b.boundingClientRect.top)[0]
     if (!hit) return
     current.value = Number((hit.target as HTMLElement).dataset.id)
     showChip(row.value, row.value?.querySelector<HTMLElement>(`[data-hm="cat"][data-id="${current.value}"]`))
-  }, { rootMargin: '-130px 0px -65% 0px' })
-  watchGroups()
-})
-function watchGroups() {
-  seen?.disconnect()
+  }, { rootMargin: `-${130 + bar.value}px 0px -65% 0px` })
   document.querySelectorAll('.sy-menu [data-hm="cat-items"]').forEach(el => seen?.observe(el))
 }
 // the sections there are change (delivery to pickup, the store read again):
 // the new ones are watched too, or their chip never lit (review 21f1e0c F15-15)
-watch(() => catalog.categories.map(c => c.id).join(), () => nextTick(watchGroups))
+watch(() => [bar.value, ...catalog.categories.map(c => c.id)].join(), () => nextTick(watchGroups))
 onBeforeUnmount(() => seen?.disconnect())
 </script>
 

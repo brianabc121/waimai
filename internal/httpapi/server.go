@@ -167,7 +167,7 @@ func bind(c *gin.Context, v any) bool {
 	}
 	if err := binding.JSON.BindBody(raw, v); err != nil {
 		// where it does not fit (bind_field.go)
-		fail(c, bindError(raw, err))
+		fail(c, bindError(raw, err, strings.HasPrefix(c.FullPath(), "/open/")))
 		return false
 	}
 	return true

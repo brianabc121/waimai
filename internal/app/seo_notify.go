@@ -27,6 +27,7 @@ import (
 	"time"
 
 	"github.com/golang-jwt/jwt/v5"
+	"github.com/jackc/pgx/v5"
 )
 
 const (
@@ -235,9 +236,11 @@ func (a *App) changedURLs(ctx context.Context, from, to time.Time) ([]string, er
 		{`SELECT id, lang FROM hire_posts WHERE seo_at > $1 AND seo_at <= $2 AND published_at IS NOT NULL ORDER BY id`, "/jobs/%d"},
 		{`SELECT id, lang FROM market_listings WHERE seo_at > $1 AND seo_at <= $2 ORDER BY id`, "/market/%d"},
 		// a post set for later is told when it goes out
-		// a group's own post is never told (PROFILE_MOMENTS_DESIGN §11.2)
+		// a group's own post is never told (PROFILE_MOMENTS_DESIGN §11.2), nor
+		// a meetup's, whose page is /events/<code> (postSEOSQL)
 		{`SELECT id, lang FROM posts p WHERE ((seo_at > $1 AND seo_at <= $2) OR (publish_at > $1 AND publish_at <= $2)) AND publish_at <= $2
-			AND yp_id IS NULL AND ` + postPublicSQL + ` AND NOT EXISTS (SELECT 1 FROM meetups m WHERE m.id = coalesce(p.meetup_id, p.shot_of) AND m.audience <> 'public')
+			AND yp_id IS NULL AND ` + postPublicSQL + ` AND p.meetup_id IS NULL
+			AND NOT EXISTS (SELECT 1 FROM meetups m WHERE m.id = p.shot_of AND m.audience <> 'public')
 			ORDER BY id`, "/p/%d"},
 	} {
 		rows, err = a.DB.Query(ctx, q.sql, from, to)
@@ -268,6 +271,24 @@ func (a *App) changedURLs(ctx context.Context, from, to time.Time) ([]string, er
 	}
 	for _, u := range news {
 		add(u)
+	}
+	// the meetups search engines are given (meetupSEOSQL) and those that were:
+	// called off, over, taken down (review d70f746 B28a…B32-11). One only for
+	// a group or by its link, at a home or by the host's yes, is never told.
+	if err := rowsEach(ctx, a.DB, `SELECT m.code, m.lang`+meetupFrom+` WHERE m.audience = 'public' AND NOT m.approve AND m.place_kind <> 'private'
+			AND p.status IN ('published', 'folded', 'removed', 'deleted') AND (m.seo_at > $1 AND m.seo_at <= $2 OR p.seo_at > $1 AND p.seo_at <= $2)
+		ORDER BY m.id`, []any{from, to}, func(r pgx.Rows) error {
+		var code, lang string
+		if err := r.Scan(&code, &lang); err != nil {
+			return err
+		}
+		if !IsLang(lang) {
+			lang = ""
+		}
+		add(langURL(mall+"/events/"+code, lang))
+		return nil
+	}); err != nil {
+		return nil, err
 	}
 	rows, err = a.DB.Query(ctx, `SELECT handle FROM community_profiles WHERE seo_at > $1 AND seo_at <= $2 AND handle <> '' ORDER BY customer_id`, from, to)
 	if err != nil {

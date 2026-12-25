@@ -395,7 +395,7 @@ api 台数 × (DB_MAX_CONNS + 1) + worker 台数 × DB_MAX_CONNS + 5  ≤  max_c
 | api 开到 4 台以上 | 84 + 20 + 5 = 109 > 97 | 调小 `DB_MAX_CONNS`（比如 15），或者调大数据库的 `max_connections`，或者前面加连接池（10.1） |
 | 托管数据库的小规格（常见只给 25 到 50 个连接） | 先在数据库里查 `SHOW max_connections;` | 按上面的式子反过来算：`max_connections` 是 25 时，1 台 api + 1 台 worker 每个进程最多 8 |
 
-怎么设：在 `.env` 里写 `DB_MAX_CONNS=数字`，然后 `docker compose up -d api worker`。也可以直接在 `DATABASE_URL` 后面加 `pool_max_conns=数字`，写了就以它为准（两个进程用同一个地址，所以是同一个数）。
+怎么设：在 `.env` 里写 `DB_MAX_CONNS=数字`，然后 `docker compose up -d api worker`。也可以直接在 `DATABASE_URL` 后面加 `pool_max_conns=数字`，写了就以它为准（两个进程用同一个地址，所以是同一个数）。最多 1,000：填得更大按 1,000 算，启动日志里会写一句。
 
 进程启动时会查一次数据库的 `max_connections`：如果单这一个进程的上限就比数据库允许的还多，日志里会有一行 `database: this process may open …`，照上面调。它只查自己这一个进程，几个进程加起来有没有超，要你按式子算。
 
@@ -779,7 +779,7 @@ BASE_URL=http://localhost:8000 node e2e/chat.cjs
 1. 两个域名的 A 记录都指向这台服务器，例如 `example.com`、`www.example.com` 和 `order.example.com`。
 2. `.env` 里填好：
    - `PUBLIC_BASE_URL=https://order.example.com`（点餐系统，官网的“登录”和“我是顾客，去点餐”链接到这里）
-   - `SITE_URL=https://example.com`（官网自己的地址，用于规范链接、多语言链接和站点地图。**一定要填**：没填或还是 example.com 时官网照样能构建出来给人试，但每一页都带 `noindex`、不写规范链接，`robots.txt` 不让收录，构建结束有一段提醒（审查 21f1e0c X1-6，PR #624）；`api` 也读它：商城首页和新闻的结构化数据把平台写成官网上的同一个机构 `https://example.com/#org`，见 docs/GEO_DESIGN.md §11.2）
+   - `SITE_URL=https://example.com`（官网自己的地址，用于规范链接、多语言链接和站点地图。**一定要填**：没填或还是 example.com 时官网照样能构建出来给人试，但每一页都带 `noindex`、不写规范链接，网站地图是空的（`robots.txt` 不拦：拦了搜索引擎就看不到 `noindex`），构建结束有一段提醒（审查 21f1e0c X1-6，PR #624）；`api` 也读它：商城首页和新闻的结构化数据把平台写成官网上的同一个机构 `https://example.com/#org`，见 docs/GEO_DESIGN.md §11.2）
    - `SITE_PORT=127.0.0.1:8001`
    - 可选 `SAME_AS=https://www.youtube.com/@...,https://www.facebook.com/...`：平台自己在其他网站的主页，逗号隔开，只收 https。官网构建时写进结构化数据；平台后台“搜索引擎 → 平台的其他主页”填一样的（商城首页用后台的）。
 3. `/etc/caddy/Caddyfile` 再加两段，然后 `sudo systemctl reload caddy`：
@@ -1021,7 +1021,7 @@ docker compose exec web sh -c 'rm -rf /var/cache/nginx/pictures/*'
 动态里的视频（docs/PLAZA_VIDEO_DESIGN.md），商家的和顾客的一样，先在手机或电脑上统一格式，一分钟一段传到对象存储，由 media 容器接起来：
 
 - **要先配好对象存储**（第 21 节），并在那一页点“一键配置桶”，浏览器才能直接传。没配时商家只能发 1 分钟以内的，存在数据库里。
-- `media-work` 这个卷所在的磁盘**至少留 10 GB**：处理不了视频的手机会传原片，最大 4 GB，转码时原片和结果都要写盘。处理完就删。
+- `media-work` 这个卷所在的磁盘**至少留 10 GB**：处理不了视频的手机会传原片，最大 4 GB，转码时原片和结果都要写盘。处理完就删；处理到一半容器停了，下次启动时会清掉上次留下的（只清 `TMPDIR` 指的这个文件夹）。
 - 规则在平台后台“社区 → 视频”：最长几分钟、清晰度、每个顾客和每家店每天几条、顾客的哪些先给平台看、全平台每天最多传多少；哪个国家不让发，在“社区 → 广场城市”关。**AI 检查没开时，顾客的每条视频都要平台自己看过才公开**，在“社区设置”打开（先配好模型接入）。出问题时勾“暂停收新视频”，已经发出去的不受影响。
 - 动态公开以后，media 容器空闲时会再做一份 480p 给网慢的人看，4 核的机器 30 分钟的视频大约做 3 分钟。机器吃紧可以在“社区 → 视频”去掉“另外做一份 480p”。
 - “社区 → 视频”的“用了多少”看条数、成功率、占的空间和费用。24 小时里传的到了全平台上限的 80%，那一页会提醒；在“模型接入”填了告警 Webhook 的，还会往那里发一条。

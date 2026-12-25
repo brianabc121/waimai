@@ -14,7 +14,7 @@ import { discountLabel, kindName } from '../coupons'
 import { locale, money, t } from '../i18n'
 import { session } from '../session'
 import '../officeStrings'
-import type { BillList, BillOrder, BillSummary } from '../types'
+import type { BillList, BillOrder, BillSummary, MerchantWithdrawal } from '../types'
 import { addDays, addMonths, clock, dayOf, monthEnd, monthStart } from './staff/time'
 import { brandById, brandsHere, multiBrand, useBrandPick } from '../brands'
 import BrandSeg from './brands/BrandSeg.vue'
@@ -96,6 +96,17 @@ const totalOff = computed(() => sum.value ? sum.value.kinds.reduce((s, k) => s +
 const rate = computed(() => sum.value?.repurchase.issued ? Math.round(sum.value.repurchase.used * 100 / sum.value.repurchase.issued) : 0)
 const FILTERS = ['', 'coupon', 'none', 'promotion', 'dish_promotion', 'store_free', 'store_threshold', 'store_delivery', 'platform_free']
 const filterName = (f: string) => f === '' ? t('bl.f.all') : f === 'coupon' || f === 'none' ? t('bl.f.' + f) : kindName(f as 'promotion')
+// what was taken out of the balance before the ones listed
+const adding = ref(false)
+async function earlier() {
+  const s = sum.value, last = s?.withdrawals?.[s.withdrawals.length - 1]
+  if (!s || !last || adding.value) return
+  adding.value = true; error.value = ''
+  try {
+    const r = await get<{ withdrawals: MerchantWithdrawal[]; more: boolean }>(`/merchant/branches/${bid}/bills/withdrawals?before=${last.id}`)
+    s.withdrawals = [...(s.withdrawals ?? []), ...r.withdrawals]; s.withdrawals_more = r.more
+  } catch (e) { error.value = (e as Error).message } finally { adding.value = false }
+}
 async function showSettlement(id: number) {
   if (settleOrders.value[id]) { delete settleOrders.value[id]; return }
   try { settleOrders.value[id] = (await get<{ orders: BillOrder[] }>(`/merchant/branches/${bid}/settlements/${id}/orders?${bq().slice(1)}`)).orders }
@@ -232,6 +243,7 @@ async function showSettlement(id: number) {
               <div v-if="w.note" class="small muted">{{ t('mbal.note', { v: w.note }) }}</div>
               <div v-if="w.status === 'revoked' && w.revoke_note" class="small muted">{{ t('mbal.revoked_why', { v: w.revoke_note }) }}</div>
             </div>
+            <div v-if="sum.withdrawals_more" class="row" style="justify-content:center"><button type="button" class="btn small" :disabled="adding" data-testid="bill-withdrawals-more" @click="earlier">{{ t('fw.more') }}</button></div>
           </template>
           <h2 :style="sum.balances ? 'margin-top:10px' : ''">{{ t('bl.settle') }}</h2>
           <p class="muted small" style="margin:0">{{ t('bl.settle_hint') }}</p>

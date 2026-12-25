@@ -5,9 +5,10 @@
 import type { APIRoute } from 'astro'
 import { BRAND } from '../brand'
 import { copy, fill, href, type Lang } from '../i18n'
+import { standIn } from '../siteAddress'
 
 export const GET: APIRoute = ({ site }) => {
-  const u = (l: Lang, p = '') => new URL(href(l, p), site).href
+  const u = (l: Lang, p = '') => standIn(site) ? href(l, p) : new URL(href(l, p), site).href
   const part = (l: Lang) => {
     const c = copy(l), t = c.llms, f = (s: string) => fill(l, s)
     return [

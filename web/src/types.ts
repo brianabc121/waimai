@@ -1011,5 +1011,6 @@ export interface BillSummary {
   // the merchant's balance with the platform and what was taken out of it; not there in a view by brand
   balances?: MerchantBalance[] | null
   withdrawals?: MerchantWithdrawal[] | null
+  withdrawals_more?: boolean // there are earlier ones (…/bills/withdrawals?before=)
   by_kind?: { kind: 'goods' | 'service' | 'parcel'; orders: number; food: number; discount: number; paid: number; takings: number }[]
 }

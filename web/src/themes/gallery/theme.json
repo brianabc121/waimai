@@ -1,8 +1,8 @@
 {
   "$schema": "../theme.schema.json",
   "key": "gallery",
-  "version": "1.0.2",
-  "sdk": "^1.0",
+  "version": "1.0.3",
+  "sdk": "^1.3",
   "name": {
     "zh": "大图橱窗",
     "en": "Gallery"
