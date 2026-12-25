@@ -144,7 +144,7 @@ watch(lastId, (id, was) => {
 const route = useRoute()
 const searching = ref(route.query.search === '1')
 const findIn = computed(() => {
-  const m = /^(deal|job|dm):(\d+)$/.exec(props.typingKey ?? '')
+  const m = /^(deal|job|dm|yp):(\d+)$/.exec(props.typingKey ?? '')
   return m && props.side === 'customer' ? { kind: m[1], id: Number(m[2]) } : null
 })
 function locate(id: string) {

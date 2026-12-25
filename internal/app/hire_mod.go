@@ -64,7 +64,9 @@ func loadDealTarget(ctx context.Context, q Querier, t *modTarget, forUpdate stri
 	// two group mates in private (dm.go): a mute for it is the community's,
 	// not the market's
 	t.DM = kind == "member"
-	t.Market = sellerID != 0 && !t.DM
+	// 黄页 站内咨询 (yp_ask.go): a mute for it is the community's too
+	t.Yp = kind == "yp"
+	t.Market = sellerID != 0 && !t.DM && !t.Yp
 	switch {
 	case sender == "customer":
 		t.Author, t.CustomerID = "customer", customerID
@@ -153,6 +155,9 @@ func hireTargetText(t *modTarget) (what, where string) {
 	}
 	if t.Kind == "deal" && t.Market {
 		return "买卖会话里的消息", "二手"
+	}
+	if t.Kind == "deal" && t.Yp {
+		return "黄页咨询里的消息", "黄页"
 	}
 	if t.Kind == "deal" {
 		return "应聘会话里的消息", "招聘"

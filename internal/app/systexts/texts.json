@@ -839,6 +839,34 @@
   "my": "အဖွဲ့ဝင်တစ်ဦးက သီးသန့်မက်ဆေ့ချ် ပို့ထားသည်",
   "km": "សមាជិកក្រុមម្នាក់បានផ្ញើសារឯកជនមកអ្នក"
  },
+ "sys.push.yp.asked": {
+  "zh": "有人在黄页上咨询你",
+  "en": "Someone asked you about your listing",
+  "zh-Hant": "有人在黃頁上諮詢你",
+  "th": "มีคนสอบถามเกี่ยวกับรายการของคุณ",
+  "vi": "Có người hỏi về tin đăng của bạn",
+  "fr": "Quelqu’un vous a posé une question sur votre fiche",
+  "ar": "سألك أحدهم عن إدراجك في الدليل",
+  "es": "Alguien te preguntó por tu ficha",
+  "ru": "Вам задали вопрос о вашем объявлении в справочнике",
+  "ja": "あなたの掲載について問い合わせがありました",
+  "my": "သင့်စာရင်းအကြောင်း တစ်စုံတစ်ယောက်က မေးမြန်းထားသည်",
+  "km": "មាននរណាម្នាក់សួរអំពីការចុះបញ្ជីរបស់អ្នក"
+ },
+ "sys.push.yp.answered": {
+  "zh": "黄页登记人回复了你的咨询",
+  "en": "The lister answered your question",
+  "zh-Hant": "黃頁登記人回覆了你的諮詢",
+  "th": "ผู้ลงรายการตอบคำถามของคุณแล้ว",
+  "vi": "Người đăng đã trả lời câu hỏi của bạn",
+  "fr": "La personne de la fiche a répondu à votre question",
+  "ar": "ردّ صاحب الإدراج على سؤالك",
+  "es": "Quien publicó la ficha respondió a tu pregunta",
+  "ru": "Автор объявления ответил на ваш вопрос",
+  "ja": "掲載者があなたの問い合わせに返信しました",
+  "my": "စာရင်းတင်သူက သင့်မေးခွန်းကို ပြန်ဖြေထားသည်",
+  "km": "អ្នកចុះបញ្ជីបានឆ្លើយសំណួររបស់អ្នក"
+ },
  "sys.push.own.joined": {
   "zh": "你的进群申请通过了",
   "en": "You were let into the group",
