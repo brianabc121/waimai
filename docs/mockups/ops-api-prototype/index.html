@@ -119,10 +119,10 @@ function s1() {
   const srcs = [['🕸️', '采集脚本', '从“来源”里登记过的地方整理本地信息、黄页资料、新闻线索'], ['🤖', 'AI 写稿、回消息', '写的标 ai=true，页面上显示“AI 辅助生成”“AI 回复”'], ['🎧', '客服系统', '接着回平台客服会话，答不了就转人工'], ['💱', '汇率来源', '个别币种由平台自己供数，或者报改错']]
   const steps = [['认人', '<code>hm_ops_…</code> 只显示一次，库里存哈希（YY1）'], ['IP 白名单', '必须填，脚本跑在固定的服务器上（YY4）'], ['权限九项', 'accounts · feed · comment · post · chat · support · directory · news · fx（YY3）'], ['能用哪些运营号', '全部 / 选几个 / 某几个城市的（YY3）'], ['限流五层', '和商家开放接口同一套，服务器忙时第一个让路（YY5）'], ['内容额度', '按运营号、按城市、按天算发多少（YY6）']]
   const caps = [
-    ['运营号', '顾客账号表里标“运营号”', '一次批量建 100 个；名字旁边 <b>“平台运营”小标处处都有</b>；不能下单、点赞、关注、打分（YY11–YY24）'],
-    ['看动态、评论', '广场动态和评论', '看到的和<b>普通登录顾客一样</b>；一条动态最多 1 条运营号评论；<b>不评论商家的动态</b>（YY25–YY33）'],
+    ['运营号', '顾客账号表里标“运营号”', '一次批量建 100 个；小标<b>“处处显示”或“只在主页和资料卡”</b>由管理员选；能关注别人；不能下单、点赞、打分（YY11–YY24）'],
+    ['看动态、评论', '广场动态和评论', '看到的和<b>普通登录顾客一样</b>；商家动态、黄页、新闻下都能评论；<b>不夸不贬某家店</b>（YY25–YY33）'],
     ['发动态和视频', '动态 + 长视频 + 社区审核', '批量任务最多 2,000 条；<b>每条写来源</b>；抽查、查重、<b>城市上限</b>（YY34–YY48）'],
-    ['聊天', '平台客服 / 运营号私聊', '客服带“官方”；运营号私聊要<b>对方先开口或先互动</b>；AI 回的标出来（YY49–YY60）'],
+    ['聊天', '平台客服 / 运营号私聊', '客服带“官方”；运营号<b>能主动找人</b>，有额度、回复前最多 2 条、能关掉；AI 回的标出来（YY49–YY60）'],
     ['黄页', '黄页“平台登记”', '标<b>“平台整理 · 待商家确认”</b>；只收商家和机构；查重、能认领（YY61–YY70）'],
     ['新闻', '采集箱、草稿、修改稿', '线索进采集箱、建草稿；<b>发布还是编辑点</b>，署名是人（YY71–YY79）'],
     ['汇率', '汇率检查和“待确认”', '只推设成“接口推送”的币种；跳太多扣下，<b>接口不能自己确认</b>（YY80–YY88）'],
@@ -138,8 +138,8 @@ function s1() {
     ${arrow}
     <div class="o-caps">${caps.map(([t, to, p], i) => `<div class="o-cap" ${i === 6 ? 'style="grid-column:1 / -1"' : ''}><h5><span class="n">${i + 1}</span>${t}</h5><span class="to">接在：${to}</span><p>${p}</p></div>`).join('')}</div>
     <div class="o-red" style="grid-column:1 / -1">
-      <div><b>① 永远带标识，不冒充</b>运营号名字旁边都有“平台运营”；不用真人名字和照片，不冒充商家、机构、媒体；不控制真实顾客的账号。</div>
-      <div><b>② 运营号的互动不算数</b>不进店铺评分、热度和“热门”、黄页推荐数、用户等级、推荐关注，也不进平台的注册数和活跃数报表（YY16）。</div>
+      <div><b>① 永远查得到是平台的，不冒充</b>小标挂不挂管理员选，但主页、资料卡、私聊开头、商家那边一直写明；不用真人名字和照片，不冒充商家、机构、媒体；不控制真实顾客的账号。</div>
+      <div><b>② 运营号的互动不算数</b>评论、关注、私聊不进店铺评分、热度和“热门”、粉丝数、黄页推荐数、用户等级、推荐关注，也不进平台的注册数和活跃数报表（YY16）。</div>
       <div><b>③ 不碰钱</b>运营号不能下单、付款，没有余额和券；汇率接口照汇率页的规矩不进任何算钱的地方。两条铁规则都不涉及。</div>
     </div></div>`
   return board('平台运营接口：一道门、七组能力、三条红线', '平台的人写脚本、用采集工具和 AI 整理好内容，通过运营密钥调 /ops/v1 批量放进系统。门、限流、记录、告警、Webhook 都沿用商家开放接口；每组能力接在已有的功能上，照原来的检查走。', inner)
@@ -149,7 +149,7 @@ function s1() {
 function s2() {
   const n = nav([['首页'], ['商户'], ['订单'], ['开放平台', 'on'], ['调用监控', 'sub'], ['接入方', 'sub'], ['额度规则', 'sub'], ['运营密钥', 'sub new'], ['社区管理'], ['消息'], ['系统']])
   const row = (nm, k, perms, who, ip, exp, today, last, st, cls = '') => `<tr class="${cls}"><td><b>${nm}</b><small><code>${k}</code></small></td><td>${perms.map(p => tag('bl', p)).join(' ')}</td><td>${who}</td><td><code style="font-size:12px">${ip}</code></td><td>${exp}</td><td class="num">${today}</td><td>${last}</td><td>${st}</td></tr>`
-  const perms = [[1, 'accounts', '建和管运营号'], [1, 'feed', '看动态和评论'], [1, 'comment', '以运营号评论'], [1, 'post', '以运营号发动态（含视频）'], [0, 'chat', '运营号私聊'], [0, 'support', '平台客服会话'], [0, 'directory', '黄页'], [0, 'news', '新闻线索和草稿'], [0, 'fx', '汇率推送']]
+  const perms = [[1, 'accounts', '建和管运营号'], [1, 'feed', '看动态和评论'], [1, 'comment', '以运营号评论和关注'], [1, 'post', '以运营号发动态（含视频）'], [0, 'chat', '运营号私聊'], [0, 'support', '平台客服会话'], [0, 'directory', '黄页'], [0, 'news', '新闻线索和草稿'], [0, 'fx', '汇率推送']]
   const main = `<div class="phead"><h1>运营密钥</h1><span class="sub">平台自己的程序调 <code>/ops/v1</code> 用 · 有效 4 把（最多 10 把）· 只有平台管理员能建</span><span class="sp" style="flex:1"></span><span class="btn pri">${I.add(14)}新建运营密钥</span></div>
     <div style="display:flex;gap:14px;flex:1;min-height:0">
       <div style="flex:1;display:grid;gap:12px;align-content:start;min-width:0">
@@ -187,25 +187,25 @@ function s2() {
 // ③ 运营号
 function s3() {
   const n = nav([['首页'], ['商户'], ['订单'], ['开放平台'], ['社区管理', 'on'], ['待审', 'sub'], ['举报', 'sub'], ['冷启动', 'sub new'], ['黄页', 'sub'], ['广场城市', 'sub'], ['消息'], ['系统']])
-  const row = (u, city, topic, who, act, fans, blk, st, cls = '') => `<tr class="${cls}"><td><span style="display:flex;gap:8px;align-items:center">${av(u, 30)}<span><b style="display:flex;gap:5px;align-items:center">${u.name} ${OPS}</b><small>@${u.h}</small></span></span></td><td>${city}</td><td>${topic}</td><td>${who}</td><td class="num">${act}</td><td class="num">${fans}</td><td class="num">${blk}</td><td>${st}</td></tr>`
+  const row = (u, city, topic, who, act, fans, blk, st, cls = '', lab = '处处显示') => `<tr class="${cls}"><td><span style="display:flex;gap:8px;align-items:center">${av(u, 30)}<span><b style="display:flex;gap:5px;align-items:center">${u.name} ${OPS}</b><small>@${u.h}</small></span></span></td><td>${city}</td><td>${topic}</td><td>${who}</td><td>${lab === '处处显示' ? tag('bl', '处处显示') : tag('gr', '只在主页和资料卡')}</td><td class="num">${act}</td><td class="num">${fans}</td><td class="num">${blk}</td><td>${st}</td></tr>`
   const main = `<div class="phead"><h1>冷启动</h1><span class="sub">平台运营号、批量任务、运营内容 · 运营号 23 个（全平台最多 200，每城最多 10）</span></div>
     <div class="tabs" style="padding:0"><span>总览</span><span class="on">运营号 <b style="background:#5b3a8c">23</b></span><span>批量任务</span><span>运营内容 <b>12</b></span><span>私聊</span><span>来源</span><span>设置</span></div>
     <div style="display:flex;gap:14px;flex:1;min-height:0">
       <div style="flex:1;display:grid;gap:12px;align-content:start;min-width:0">
-        <table class="m-tb"><thead><tr><th>运营号</th><th>城市</th><th>主题</th><th>负责人</th><th class="num">7 天 动态 / 评论</th><th class="num">粉丝</th><th class="num">被拉黑率</th><th>状态</th></tr></thead><tbody>
+        <table class="m-tb"><thead><tr><th>运营号</th><th>城市</th><th>主题</th><th>负责人</th><th>标识（YY12）</th><th class="num">7 天 动态 / 评论</th><th class="num">粉丝</th><th class="num">被拉黑率</th><th>状态</th></tr></thead><tbody>
           ${row(O.chi, 'Makati', '美食信息', 'brian', '31 / 96', '1,203', '0.3%', tag('ok', '正常'), 'on')}
           ${row(O.life, 'Makati', '生活提醒', 'brian', '22 / 140', '2,418', '0.2%', tag('ok', '正常'))}
-          ${row(O.rent, 'BGC', '租房知识（不发房源）', 'admin2', '9 / 18', '380', '0.8%', tag('ok', '正常'))}
+          ${row(O.rent, 'BGC', '租房知识（不发房源）', 'admin2', '9 / 18', '380', '0.8%', tag('ok', '正常'), '', '只在主页')}
           ${row(O.fx, '全国', '汇率', 'brian', '7 / 0', '905', '0.1%', tag('ok', '正常'))}
           ${row(O.help, 'Makati', '私聊答疑', 'admin2', '0 / 0', '610', '0.4%', tag('ok', '正常') + '<small>私聊 48</small>')}
-          ${row(O.newst, 'Makati', '新店信息', 'brian', '4 / 0', '152', '0.5%', tag('ok', '正常'))}
+          ${row(O.newst, 'Makati', '新店信息', 'brian', '4 / 0', '152', '0.5%', tag('ok', '正常'), '', '只在主页')}
           ${row(O.cebu, 'Cebu', '美食信息', 'admin2', '18 / 41', '96', '<span style="color:var(--bad);font-weight:700">3.1%</span>', tag('red', '自动暂停') + '<small>拉黑率超过 2%（YY24）</small>')}
         </tbody></table>
         <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px">
-          <div class="m-box"><h3>${av(O.chi, 26)} 河马吃喝 · Makati <small>@hm-mk-food</small></h3><div class="m-kv"><span>负责人</span><b>brian（举报和告警发给他）</b><span>能用它的密钥</span><b>采集脚本 · 动态</b><span>今天</span><b>动态 3 / 5 · 评论 12 / 30 · 先找私聊 0 / 20</b><span>复查日</span><b>2027-03-25（每 90 天，YY100）</b><span>改名</span><b>30 天一次，主页写“曾用名”</b></div><div style="display:flex;gap:8px"><span class="btn">看它发的</span><span class="btn">改负责人</span><span class="btn" style="color:var(--bad)">${I.trash(13)}暂停</span></div></div>
-          <div class="m-box"><h3>它不能做的 <small>系统直接拒 OPS_NOT_ALLOWED（YY15）</small></h3><div class="o-rules">
-            <p class="no"><i>✕</i><span>下单、付款、余额、券、等级、积分</span></p><p class="no"><i>✕</i><span>给店铺和商品打分、写店铺评价</span></p><p class="no"><i>✕</i><span>点赞、关注别人、黄页推荐、投票、拼单、报名活动</span></p><p class="no"><i>✕</i><span>进粉丝群和自建群；发二手、招聘、房屋、活动召集</span></p>
-            <p class="ok"><i>✓</i><span>发动态（含视频）、在顾客的动态下评论、回复、私聊（有条件）、被关注</span></p></div></div>
+          <div class="m-box"><h3>${av(O.chi, 26)} 河马吃喝 · Makati <small>@hm-mk-food</small></h3><div class="m-kv"><span>负责人</span><b>brian（举报和告警发给他）</b><span>能用它的密钥</span><b>采集脚本 · 动态</b><span>标识</span><b>处处显示 · 小标“平台运营” <a style="color:#2b5a8f">改</a></b><span>今天</span><b>动态 3 / 5 · 评论 12 / 30 · 关注 8 / 50 · 先找私聊 6 / 50</b><span>复查日</span><b>2027-03-25（每 90 天，YY100）</b><span>改名</span><b>30 天一次，主页写“曾用名”</b></div><div style="display:flex;gap:8px"><span class="btn">看它发的</span><span class="btn">改负责人</span><span class="btn" style="color:var(--bad)">${I.trash(13)}暂停</span></div></div>
+          <div class="m-box"><h3>能做的、不能做的 <small>不能做的系统直接拒 OPS_NOT_ALLOWED（YY15，v0.2 放开关注、主动私聊、评论商家）</small></h3><div class="o-rules">
+            <p class="no"><i>✕</i><span>下单、付款、余额、券、等级、积分</span></p><p class="no"><i>✕</i><span>给店铺和商品打分、写店铺评价</span></p><p class="no"><i>✕</i><span>点赞、黄页推荐、投票、拼单、报名活动</span></p><p class="no"><i>✕</i><span>进粉丝群和自建群；发二手、招聘、房屋、活动召集</span></p>
+            <p class="ok"><i>✓</i><span>发动态（含视频）；评论顾客和商家的动态、黄页、新闻；关注顾客和店铺（不算进粉丝数）；主动私聊（有额度）；被关注</span></p></div></div>
         </div>
       </div>
       <div style="width:450px;flex:none;display:grid;gap:12px;align-content:start">
@@ -257,16 +257,16 @@ function s4() {
       <div class="o-row"><span class="t">主页谁能看</span><span class="v">所有人 ${I.chev(13)}</span></div>
       <div class="o-row"><span class="t">动态谁能看</span><span class="v">所有人 ${I.chev(13)}</span></div>
       <div class="o-row"><span class="t">允许群友私聊我</span>${sw(true)}</div>
-      <div class="o-row o-hl" style="position:relative">${mka(4, 'right:8px;top:-10px')}<span class="t">平台运营号可以评论和私聊我<small>关了以后运营号不能评论你的动态、不能私聊你；它们发的动态你照样能看到（YY18）</small></span>${sw(true)}</div>
+      <div class="o-row o-hl" style="position:relative">${mka(4, 'right:8px;top:-10px')}<span class="t">平台运营号可以评论、关注和私聊我<small>关了以后运营号不能评论你的动态、不能关注你、不能私聊你；它们发的动态你照样能看到（YY18）</small></span>${sw(true)}</div>
       <div class="o-row"><span class="t">屏蔽名单<small>包括你选了“不看”的运营号</small></span><span class="v">3 ${I.chev(13)}</span></div></div>`)}
     <div class="o-dim"></div><div class="o-sheet" style="position:absolute"><span class="grab"></span><h4>${OPSL}是什么？</h4>
       <p>带这个小标的是<b>河马平台自己的运营账号</b>，由平台的工作人员负责，发的是平台整理的本地信息（营业时间、证件、汇率、新店），每条写了来源。</p>
       <p>运营号<b>不给店铺打分</b>、不点赞，它们的评论和动态<b>不算进</b>评分、热度和推荐。用了 AI 写的会标“AI 辅助生成”。</p>
       <div style="display:flex;gap:8px"><span class="f-btn on" style="flex:1">关于运营号</span><span class="f-btn" style="flex:1">知道了</span></div></div>`
-  return board('顾客看到的：名字旁边都有“平台运营”', '运营号的动态、评论、主页、通知、聊天都带小标；动态底部写来源，用了 AI 的写“AI 辅助生成”。顾客能删自己动态下的运营号评论、能“不看”某个运营号、能在隐私设置里关掉运营号的评论和私聊。',
+  return board('顾客看到的（“处处显示”这一档）', '这一档运营号的动态、评论、主页、通知、聊天都带小标（另一档“只在主页和资料卡”见效果图 10）；动态底部写来源，用了 AI 的写“AI 辅助生成”。顾客能删自己动态下的运营号评论、能“不看”某个运营号、能在隐私设置里关掉运营号的评论和私聊。',
     `<div style="display:flex;gap:30px;justify-content:center;align-items:flex-start">
       ${phone(feed, '广场“动态 · 推荐”：运营号的动态带小标、来源和“AI 辅助生成”；推荐里每 5 条最多 1 条运营号的，不进“热门”（YY39）。')}
-      ${phone(detail, '① 顾客的提问下面，运营号补充了信息并写明来源；一条动态最多 1 条运营号评论；作者可以删它（YY28、YY32）。')}
+      ${phone(detail, '① 顾客的提问下面，运营号补充了信息并写明来源；每个运营号一条动态最多 1 条、所有运营号合计 3 条；作者可以删它（YY28、YY32）。')}
       ${phone(prof, '② 运营号主页顶上写清楚是谁、发什么；③ “…”里能不看它、要求删除自己的信息（YY13、YY18、YY92）。')}
       ${phone(priv, '④ 隐私设置一行，默认开；点小标弹出说明（YY12、YY18）。')}
     </div>`)
@@ -338,8 +338,8 @@ Idempotency-Key: 9b2f4c1e-…
 function s6() {
   const dm = `${sbar('cream')}<div class="o-chathd"><span class="ic">${I.back()}</span>${av(O.help, 36)}<span class="t"><b>河马生活助手 ${OPS}</b><small>平台运营账号 · 回答不对可以说“转人工”</small></span>${I.dots(18)}</div>
     <div class="o-chat" style="position:relative">
-      <div class="o-sys">你 12-24 在“马尼拉生活小报”的动态下问过 ACR I-Card，所以河马生活助手可以给你发一条消息；你回复之前它不会再发（YY52）</div>
-      <div class="o-msg"><span class="who">河马生活助手 ${OPS}</span><div class="bb">你好！你问的 ACR I-Card，移民局各分局的地址和办理时间整理在黄页“政府机构”里了。要不要我把离你最近的一家发给你？</div><span class="ft">${AI('AI 回复')} 21:10</span></div>
+      <div class="o-sys">对方是河马平台的运营账号 · <b>关于运营号</b><br>两档都有这一行，关不掉；你回复之前它最多再发 1 条（YY51、YY52）</div>
+      <div class="o-msg"><span class="who">河马生活助手 ${OPS}</span><div class="bb">你好！看到你在广场问 ACR I-Card，移民局各分局的地址和办理时间整理在黄页“政府机构”里了。要不要我把离你最近的一家发给你？</div><span class="ft">${AI('AI 回复')} 21:10</span></div>
       <div class="o-msg me"><div class="bb">好啊，我在 Makati</div></div>
       <div class="o-msg" style="position:relative">${mka(1, 'right:-10px;top:-8px')}<span class="who">河马生活助手 ${OPS}</span><div class="bb"><span style="display:flex;gap:8px;align-items:center;background:#f7efe2;border-radius:9px;padding:7px 9px;margin-bottom:6px"><span style="font-size:20px">🏛️</span><span style="font-size:12.5px"><b>移民局 Makati 分局</b><br><small style="color:#7b6657">黄页 · 政府机构 · 周一到周五 8:00–17:00</small></span></span>周一上午人最多，建议周二到周四早上去。</div><span class="ft">${AI('AI 回复')} 21:11</span></div>
       <div class="o-quick" style="margin-top:auto"><span>转人工</span><span>不再接收运营号消息</span></div>
@@ -353,20 +353,20 @@ function s6() {
       <div class="o-msg"><span class="who">河马客服 <i class="o-off">官方</i> · 小林</span><div class="bb">您好，我是客服小林。看到您 12-24 那单的“珍珠奶茶 ×2”只送到 1 杯，已经联系店家，补偿券马上发到您的账户。</div><span class="ft">22:43</span></div>
     </div><div class="o-inbar"><span class="i">发消息…</span></div>`
   const q = (t, ys) => `<div class="o-q"><b>${t}</b><div class="ys">${ys}</div></div>`
-  const dec = `<div class="o-dec" style="position:relative">${mka(3)}<h4>运营号能不能先发一条？（YY52、YY53）</h4>
-    ${q('顾客关了“运营号可以私聊我”，或拉黑过它？', '<span class="no">是 → 不能</span><span class="gr">否 → 往下</span>')}
-    ${q('是商家账号，或社区被关掉的（未满年龄）？', '<span class="no">是 → 不能</span><span class="gr">否 → 往下</span>')}
-    ${q('顾客 7 天内评论或回复过这个运营号，或者关注了它？', '<span class="gr">是 → 往下</span><span class="no">否 → 不能，只能等顾客先开口</span>')}
-    ${q('这 30 天里运营号已经先找过这位顾客？', '<span class="no">是 → 不能</span><span class="gr">否 → 往下</span>')}
-    <div class="o-q" style="background:var(--ok-bg);border-color:#bfe2cc"><b style="color:var(--ok)">能发 1 条</b><span class="o-note">不能带链接和卡片；顾客回复以后正常聊；每个运营号每天最多先找 20 人，每把密钥 100 人（YY56）</span></div></div>`
+  const dec = `<div class="o-dec" style="position:relative">${mka(3)}<h4>运营号能不能先找这个人？（YY52、YY53，v0.2 放开）</h4>
+    ${q('对方关了“运营号可以评论、关注和私聊我”，拉黑过它，或 90 天内举报过运营号骚扰？', '<span class="no">是 → 不能</span><span class="gr">否 → 往下</span>')}
+    ${q('社区被关掉的（说自己未满年龄）？', '<span class="no">是 → 不能</span><span class="gr">否 → 往下</span>')}
+    ${q('7 天内已经有运营号先找过这个人？', '<span class="no">是 → 不能（不让几个号轮流找）</span><span class="gr">否 → 往下</span>')}
+    ${q('这个运营号 30 天内找过、对方没回？', '<span class="no">是 → 不能</span><span class="gr">否 → 往下</span>')}
+    <div class="o-q" style="background:var(--ok-bg);border-color:#bfe2cc"><b style="color:var(--ok)">能找，顾客和商家都行</b><span class="o-note">对方回复前最多 2 条，不能带链接和卡片；每个运营号每天先找 50 人，每把密钥 300 人，全平台 1,000 人（YY56）；商家那边一直显示“平台运营”</span></div></div>`
   const hook = `<div class="o-dec" style="position:relative">${mka(4)}<h4>消息怎么到程序、程序怎么回</h4>
     <div class="o-pipe"><span>顾客发消息</span><em>→</em><span>Webhook <code>ops.chat.message</code></span><em>→</em><span>你的程序 / AI</span></div>
     <div class="o-code" style="font-size:11.5px"><span class="k">POST</span> /ops/v1/chats/dm_5521/messages
 { <span class="s">"as"</span>: <span class="g">"hm-helper"</span>, <span class="s">"text"</span>: <span class="g">"周一上午人最多…"</span>,
   <span class="s">"ai"</span>: <span class="y">true</span> }   <span class="c">← 顾客看到“AI 回复”</span></div>
     <span class="o-note">接口只看得到运营号自己的会话（YY58）；平台客服用 <code>/ops/v1/support/threads</code>，答不了调 <code>…/handoff</code> 交给后台的人（YY49、YY50）。</span></div>`
-  return board('用接口聊天：平台客服由程序接着回，运营号私聊要对方先有互动', '平台客服带“官方”，可以接平台自己的客服系统或 AI；运营号私聊只在顾客先找它、或 7 天内评论过它、或关注了它时能先说一句，30 天一次。程序和 AI 回的消息都标“AI 回复”，随时能转人工。',
-    `<div style="display:flex;gap:28px;justify-content:center;align-items:flex-start">${phone(dm, '① 顾客和运营号的私聊：开头一行灰字说明为什么它能发消息；AI 回的标出来；能“不再接收”（YY51–YY55）。')}${phone(sup, '② 平台客服：只有它带“官方”；AI 先接、说明自己是 AI，顾客说“转人工”就交给人（YY49、YY50）。')}<div style="display:grid;gap:16px">${dec}${hook}</div></div>`)
+  return board('用接口聊天：平台客服由程序接着回，运营号能主动私聊', '平台客服带“官方”，可以接平台自己的客服系统或 AI；运营号能主动找顾客和商家，有额度、对方回复前最多 2 条、顾客能关掉。程序和 AI 回的消息都标“AI 回复”，随时能转人工。',
+    `<div style="display:flex;gap:28px;justify-content:center;align-items:flex-start">${phone(dm, '① 运营号主动找顾客：会话开头系统说明“对方是河马平台的运营账号”，两档都有；AI 回的标出来；能“不再接收”（YY51–YY55）。')}${phone(sup, '② 平台客服：只有它带“官方”；AI 先接、说明自己是 AI，顾客说“转人工”就交给人（YY49、YY50）。')}<div style="display:grid;gap:16px">${dec}${hook}</div></div>`)
 }
 
 // ⑦ 黄页和新闻
@@ -503,7 +503,47 @@ function s9() {
   return board('冷启动看板：真实内容起来了，运营号就往后退', '按城市看真实动态和运营动态；真实动态每天到 20 条后，运营号的上限自动降到真实的 30%，到 100 条后只发信息类。被拉黑多的运营号自动暂停；平台报表里的数字不含运营号。', desk(n, main, { w: 1920, h: 880, z: .82 }))
 }
 
-const screens = [s1, s2, s3, s4, s5, s6, s7, s8, s9]
+// ⑩ 标识两档对比（v0.2）
+function s10() {
+  const q = `<div style="background:#fffdf8">${post(U.zhou, { when: '40 分钟前 · Makati', tx: '刚到马尼拉一周，ACR I-Card 要去哪办、要带什么？', likes: 3, cms: 2, st: 'border-bottom:0' })}</div><div style="padding:8px 14px 6px;font-size:13px;color:#7b6657;background:#fffdf8;border-top:1px solid #f0e6d8">评论 2</div>`
+  const cmt = (tagged, mark) => `<div class="o-cmt ${tagged ? 'ops' : ''}" style="position:relative">${mark ? mka(mark, 'left:-12px;top:-10px') : ''}${av(O.life, 32)}<div class="b"><div class="h"><b>马尼拉生活小报</b>${tagged ? OPS : ''}<time>25 分钟前</time></div><div class="tx">移民局 12 月 20 日的公告：要带护照原件和复印件、签证页、2×2 白底照片；各分局地址在黄页“政府机构”里能查。</div><div class="o-src">来源：<b>菲律宾移民局官网（12-20）</b></div><div class="acts"><span>回复</span><span class="del">删掉</span></div></div></div>`
+  const jie = `<div class="o-cmt">${av(U.jie, 32)}<div class="b"><div class="h"><b>阿杰</b><i class="f-lv">Lv3</i><time>30 分钟前</time></div><div class="tx">去年在 Intramuros 总部办的，早点去</div><div class="acts"><span>回复</span></div></div></div>`
+  const pA = `${wbar('动态')}${col(`${q}<div class="o-cmts">${jie}${cmt(true, 1)}</div>`, 'background:#fffdf8')}<div class="o-inbar"><span class="i">写评论…</span></div>`
+  const pB = `${wbar('动态')}${col(`${q}<div class="o-cmts">${jie}${cmt(false, 2)}</div>`, 'background:#fffdf8')}<div class="o-inbar"><span class="i">写评论…</span></div>`
+  const pC = `${wbar('动态')}${col(`${q}<div class="o-cmts">${jie}${cmt(false)}</div>`, 'background:#fffdf8')}
+    <div class="o-dim"></div><div class="o-sheet" style="position:absolute">${mka(3, 'right:10px;top:-12px')}<span class="grab"></span>
+      <div style="display:flex;gap:12px;align-items:center">${av(O.life, 56)}<span style="display:grid;gap:3px"><b style="font-size:17px;color:#2f1810">马尼拉生活小报</b><small style="color:#9a8676;font-size:12px">@hm-mnl-life · Makati · 粉丝 2,418</small></span></div>
+      <div class="o-banner" style="margin:0"><b>河马平台的运营账号</b><span>发的是平台整理的本地信息，每条都写了来源；不是普通用户。</span><a>关于运营号 ›</a></div>
+      <div style="display:flex;gap:8px"><span class="f-btn" style="flex:1">${I.add(13)}关注</span><span class="f-btn" style="flex:1">私聊</span><span class="f-btn on" style="flex:1">主页</span></div></div>`
+  const pD = `${sbar('cream')}<div class="o-chathd"><span class="ic">${I.back()}</span>${av(O.life, 36)}<span class="t"><b>马尼拉生活小报</b><small>标题里不挂小标（只在主页和资料卡）</small></span>${I.dots(18)}</div>
+    <div class="o-chat" style="position:relative">
+      <div class="o-sys" style="position:relative">${mka(4, 'left:-10px;top:-12px')}对方是河马平台的运营账号 · <b>关于运营号</b><br>这一行两档都有，关不掉（YY51）</div>
+      <div class="o-msg"><span class="who">马尼拉生活小报</span><div class="bb">你好！看到你在广场问 ACR I-Card，Makati 分局周一上午人最多，建议周二到周四早上去。要不要把地址发给你？</div><span class="ft">${AI('AI 回复')} 21:10</span></div>
+      <div class="o-msg me"><div class="bb">好的，谢谢</div></div>
+      <div class="o-quick" style="margin-top:auto"><span>不再接收运营号消息</span></div>
+    </div><div class="o-inbar"><span class="i">发消息…</span></div>`
+  const mode = (on) => `<span class="o-seg"><span class="${on === 1 ? 'on' : ''}">处处显示</span><span class="${on === 2 ? 'on' : ''}">只在主页和资料卡</span></span>`
+  const setBox = `<div class="m-box" style="width:600px"><h3>后台：运营号 › 标识 <small>每个运营号自己选（YY12）</small></h3>
+      <span class="o-lb">显示方式</span><div>${mode(2)}</div>
+      <span class="o-lb">小标文字</span><div><span class="o-seg"><span class="on">平台运营</span><span>河马小编</span><span>河马编辑部</span><span>自己写…</span></span></div>
+      <span class="m-hint">自己写 2–6 个字，要带“河马”或“平台”，不能写“官方”“客服”。改档记操作记录。</span></div>`
+  const floorBox = `<div class="m-box" style="width:720px"><h3>两档都一样的 <small>YY12a、第 3.7 节</small></h3><div class="o-rules">
+      <p class="ok"><i>✓</i><span>主页顶上、点头像的资料卡写“河马平台的运营账号”</span></p>
+      <p class="ok"><i>✓</i><span>私聊会话开头系统一行说明，关不掉</span></p>
+      <p class="ok"><i>✓</i><span>商家那边（收到的私聊、关注、评论通知、粉丝列表）和平台后台一直显示</span></p>
+      <p class="ok"><i>✓</i><span>AI 写的、回的照样标“AI 辅助生成 / AI 回复”（中国、欧盟法律要求）</span></p>
+      <p class="ok"><i>✓</i><span>评论、关注、私聊都不算进热度、粉丝数、评分、推荐和报表</span></p>
+      <p class="no"><i>✕</i><span>没有“哪里都不显示”：运营号能评论、关注、私聊，哪里都看不出就成了冒充普通用户</span></p></div></div>`
+  return board('标识两档：管理员按运营号选，点头像和私聊开头一直看得到', 'v0.2 按 brian 的意见改成可选。“处处显示”名字旁边都有小标；“只在主页和资料卡”在动态、评论、通知里不挂小标，看起来和普通账号一样，但点头像、进主页、私聊开头都写明是平台的运营账号。',
+    `<div style="display:grid;gap:22px;justify-items:center"><div style="display:flex;gap:30px;justify-content:center;align-items:flex-start">
+      ${phone(pA, '① “处处显示”（默认）：评论名字旁边有“平台运营”小标，紫色底。')}
+      ${phone(pB, '② “只在主页和资料卡”：同一条评论不挂小标，和普通评论一样。')}
+      ${phone(pC, '③ 这一档点头像：资料卡写明“河马平台的运营账号”，能进主页、看说明。')}
+      ${phone(pD, '④ 这一档私聊：标题不挂小标，开头系统一行说明对方是平台的运营账号。')}
+    </div><div style="display:flex;gap:20px;align-items:flex-start">${setBox}${floorBox}</div></div>`)
+}
+
+const screens = [s1, s2, s3, s4, s5, s6, s7, s8, s9, s10]
 const num = Number(new URLSearchParams(location.search).get('s') || 1)
 document.getElementById('app').innerHTML = screens[num - 1]()
 </script>

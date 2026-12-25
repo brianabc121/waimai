@@ -5,8 +5,8 @@ const { mkdirSync } = require('fs')
 const { execFileSync } = require('child_process')
 const { chromium } = require('playwright')
 
-const names = ['flow', 'keys', 'accounts', 'customer', 'jobs', 'chat', 'directory-news', 'fx', 'dashboard']
-const widths = { 1: 1600, 2: 1640, 3: 1640, 4: 1720, 5: 1700, 6: 1640, 7: 1700, 8: 1640, 9: 1640 }
+const names = ['flow', 'keys', 'accounts', 'customer', 'jobs', 'chat', 'directory-news', 'fx', 'dashboard', 'label-modes']
+const widths = { 1: 1600, 2: 1640, 3: 1640, 4: 1720, 5: 1700, 6: 1640, 7: 1700, 8: 1640, 9: 1640, 10: 1720 }
 const only = process.argv.slice(2).map(Number)
 const out = process.env.OUT || path.resolve(__dirname, '../ops-api-screens')
 mkdirSync(out, { recursive: true })
