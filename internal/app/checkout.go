@@ -132,15 +132,20 @@ func (a *App) SavePayChannel(ctx context.Context, actor AdminActor, id int64, in
 			RETURNING id`, in.Country, in.Name, raw, in.IconURL, in.Active).Scan(&id)
 	} else {
 		err = a.inTx(ctx, func(tx pgx.Tx) error {
-			tag, err := tx.Exec(ctx, `UPDATE pay_channels SET name=$2, names=$3, icon_url=$4, active=$5 WHERE id=$1 AND country=$6`,
-				id, in.Name, raw, in.IconURL, in.Active, in.Country)
-			if err != nil {
+			var was bool
+			err := tx.QueryRow(ctx, `SELECT active FROM pay_channels WHERE id=$1 AND country=$2 FOR UPDATE`, id, in.Country).Scan(&was)
+			if isNoRows(err) {
+				return ErrNotFound
+			} else if err != nil {
 				return err
 			}
-			if tag.RowsAffected() == 0 {
-				return ErrNotFound
+			if _, err := tx.Exec(ctx, `UPDATE pay_channels SET name=$2, names=$3, icon_url=$4, active=$5 WHERE id=$1`,
+				id, in.Name, raw, in.IconURL, in.Active); err != nil {
+				return err
 			}
-			if in.Active {
+			// one already off stops nobody: only its name or picture changes
+			// (review d70f746 B01…-6)
+			if in.Active || !was {
 				return nil
 			}
 			// stopped: a store that takes neither cash nor cards and, of the

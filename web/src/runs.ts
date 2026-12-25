@@ -5,6 +5,7 @@
 // store's own pages are in groupRuns.ts (prefix gr.); these words are rn.
 import { ApiError, get, post, upload } from './api'
 import { extend, has, money, t, whenText } from './i18n'
+import { serverNow } from './serverClock'
 import { runShort } from './runCore'
 
 export type RunMode = 'drop' | 'pickup' | 'own'
@@ -29,7 +30,7 @@ export interface RunPublic {
 export interface RunStrip { code: string; mode: RunMode; place_name?: string; serve_at: string; closes_at: string; fee: number }
 // the run of a quote or an order
 export interface RunBrief { id: number; code: string; mode: RunMode; place_name?: string; serve_at: string; closes_at: string; fee: number; min_order: number; pay: 'any' | 'first'; status?: RunStatus }
-export interface RunPayWay { channel_id: number; name: string; names?: Record<string, string>; icon_url?: string; holder: string; account: string }
+export interface RunPayWay { channel_id: number; name: string; names?: Record<string, string>; icon_url?: string; holder: string; account: string; pic?: number }
 export interface RunClaim { id: number; channel_id: number; method: string; amount: number; ref: string; file_id: number; status: 'submitted' | 'confirmed' | 'refused'; created_at: string }
 export interface RunPay { due: number; paid: boolean; ways: RunPayWay[]; claim?: RunClaim; closes_at: string }
 
@@ -67,7 +68,8 @@ export function daysText(days: number[]): string {
 }
 
 // still taking orders: open, and its deadline not passed (the clock closes it a little after)
-export const runOpen = (r: { status?: RunStatus; closes_at: string }, now = Date.now()) => (r.status ?? 'open') === 'open' && Date.parse(r.closes_at) > now
+// by the server's clock: a phone 12 minutes fast closed it early (review d70f746 F17-9)
+export const runOpen = (r: { status?: RunStatus; closes_at: string }, now = serverNow()) => (r.status ?? 'open') === 'open' && Date.parse(r.closes_at) > now
 
 // "今天 12:00 送到 Ayala Tower One", "今天 18:30 到店自取"
 export function runTitle(r: { mode: RunMode; place_name?: string; serve_at: string }, tz?: string): string {
@@ -76,7 +78,7 @@ export function runTitle(r: { mode: RunMode; place_name?: string; serve_at: stri
   return t(r.mode === 'pickup' ? 'rn.title_pickup' : 'rn.title_own', { time })
 }
 // what is left before the deadline: "38 分钟", "2 小时 5 分"
-export function runLeft(closes: string, now = Date.now()): string {
+export function runLeft(closes: string, now = serverNow()): string {
   const m = Math.max(0, Math.ceil((Date.parse(closes) - now) / 60000))
   return m < 60 ? t('rn.min', { n: m }) : t('rn.hm', { h: Math.floor(m / 60), m: m % 60 })
 }

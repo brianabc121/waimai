@@ -7,6 +7,7 @@ import { computed, onBeforeUnmount, watch } from 'vue'
 import { money, t } from '../../i18n'
 import { whenShort } from '../../groups'
 import { gorderLine, type GOrderCard } from '../../groupOrders'
+import { serverNow } from '../../serverClock'
 
 const props = defineProps<{ c: GOrderCard }>()
 // due: its time came while the page was open (read it again)
@@ -20,13 +21,19 @@ const owes = computed(() => props.c.state !== 'ordered' ? ''
   : props.c.treat ? (props.c.starter ? t('ug.go.treat_you') : t('ug.go.treat_card'))
   : props.c.due == null ? '' : t(props.c.starter ? 'ug.go.owed_you' : 'ug.go.you_owe', { amt: money(props.c.due, props.c.currency) }))
 
-// when it stops taking goods the card is read again
+// when it stops taking goods the card is read again, by the server's clock;
+// and again while the answer still says open (review d70f746 F19-27)
 let timer = 0
+function ask() {
+  if (props.c.state !== 'open') return
+  emit('due')
+  timer = window.setTimeout(ask, 30000)
+}
 watch(() => [props.c.state, props.c.closes_at].join(), () => {
   clearTimeout(timer)
   if (props.c.state !== 'open') return
-  const ms = new Date(props.c.closes_at).getTime() - Date.now()
-  if (ms < 2 ** 31 - 1) timer = window.setTimeout(() => emit('due'), Math.max(0, ms) + 500)
+  const ms = new Date(props.c.closes_at).getTime() - serverNow()
+  if (ms < 2 ** 31 - 1) timer = window.setTimeout(ask, Math.max(0, ms) + 500)
 }, { immediate: true })
 onBeforeUnmount(() => clearTimeout(timer))
 </script>

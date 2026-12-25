@@ -5,8 +5,8 @@
 // order (§7.3). Nothing here works out money: what is due at the door is the
 // order's own "due" from the server.
 import HelperAsk from '../help/HelperAsk.vue'
-import { seqText } from '../seq'
-import { dropRun, runTag } from '../runTag'
+import { allIn, blockOf, PICK_MAX, pickMore } from '../runBlock'
+import { bagText, dropRun } from '../runTag'
 import { creditPending } from '../deskCredit'
 import '../seqWords'
 import '../handoffWords'
@@ -87,28 +87,37 @@ const unassigned = (o: Order) => !o.delivery && !isPlatform(o) && o.fulfillment_
 const failed = (o: Order) => o.fulfillment_status === 'delivery_failed'
 const left = computed(() => col('left').sort((a, b) => at(a) - at(b)))
 const later = computed(() => col('later').sort((a, b) => new Date(a.release_at!).getTime() - new Date(b.release_at!).getTime()))
+const riderOf = (o: Order) => unassigned(o) ? 0 : o.delivery?.rider_id ?? 0
+const block = (o: Order) => blockOf(dropRun(o), !unassigned(o), riderOf(o))
 // a 商家拼单 sent to one place keeps its orders together, by number, at the time of its first (SJ27)
 const runAt = (xs: Order[]) => {
   const m = new Map<string, number>()
-  for (const o of xs) if (dropRun(o)) { const k = dropRun(o) + ':' + unassigned(o); m.set(k, Math.min(m.get(k) ?? Infinity, at(o))) }
-  return (o: Order) => dropRun(o) ? m.get(dropRun(o) + ':' + unassigned(o))! : at(o)
+  for (const o of xs) if (dropRun(o)) { const k = block(o); m.set(k, Math.min(m.get(k) ?? Infinity, at(o))) }
+  return (o: Order) => dropRun(o) ? m.get(block(o))! : at(o)
 }
 const mid = computed(() => {
   const xs = col('mid'), when = runAt(xs)
-  return xs.sort((a, b) => Number(unassigned(b)) - Number(unassigned(a)) || when(a) - when(b) || dropRun(a) - dropRun(b) || (a.run_no ?? 0) - (b.run_no ?? 0) || at(a) - at(b))
+  return xs.sort((a, b) => Number(unassigned(b)) - Number(unassigned(a)) || when(a) - when(b) || dropRun(a) - dropRun(b) || riderOf(a) - riderOf(b) || (a.run_no ?? 0) - (b.run_no ?? 0) || at(a) - at(b))
 })
 // the head of a run's orders: where it goes, how many of its orders are packed, and picking all
 const runHead = (o: Order, i: number) => {
   const id = dropRun(o)
-  if (!id || (i > 0 && dropRun(mid.value[i - 1]) === id && unassigned(mid.value[i - 1]) === unassigned(o))) return null
+  if (!id || (i > 0 && block(mid.value[i - 1]) === block(o))) return null
   const all = orders.value.filter(x => x.group_run_id === id)
-  const block = mid.value.filter(x => dropRun(x) === id && unassigned(x) === unassigned(o))
-  return { id, place: o.place_name || o.address_line, ready: all.filter(x => x.fulfillment_status !== 'none').length, total: all.length, block }
+  return { id, place: o.place_name || o.address_line, ready: all.filter(x => x.fulfillment_status !== 'none').length, total: all.length,
+    rider: riderOf(o) ? o.delivery?.rider_name ?? '' : '', block: mid.value.filter(x => block(x) === block(o)) }
 }
-const blockPicked = (xs: Order[]) => xs.some(pickable) && xs.filter(pickable).every(o => picked.value.includes(o.id))
+const idsOf = (xs: Order[]) => xs.filter(pickable).map(o => o.id)
+const blockPicked = (xs: Order[]) => allIn(picked.value, idsOf(xs))
 function toggleBlock(xs: Order[]) {
-  const ids = xs.filter(pickable).map(o => o.id)
-  picked.value = blockPicked(xs) ? picked.value.filter(id => !ids.includes(id)) : [...new Set([...picked.value, ...ids])]
+  const ids = idsOf(xs)
+  if (blockPicked(xs)) picked.value = picked.value.filter(id => !ids.includes(id))
+  else pickAll(ids)
+}
+// as many as go in one hand-out, and it says so when there are more (review d70f746 F14-8)
+function pickAll(ids: number[]) {
+  picked.value = pickMore(picked.value, ids)
+  if (ids.some(id => !picked.value.includes(id))) say(t('dsp.pick_max', { n: PICK_MAX }))
 }
 const right = computed(() => col('right'))
 const tripStart = (o: Order) => new Date(o.handed_off_at ?? o.delivery?.picked_up_at ?? o.created_at).getTime()
@@ -198,7 +207,7 @@ function riderLine(r: QueuedRider): string[] {
     case 'out': return [t('dsp.r.out', { n: r.carrying, m: minsFrom(r.left_at, n) }), r.back_at ? t('dsp.r.back_at', { time: hm(r.back_at, tz.value) }) : '']
     case 'lost': return [r.located_at ? t('dsp.r.lost', { n: minsFrom(r.located_at, n) }) : t('dsp.r.no_pos'), wait]
     case 'elsewhere': return [t('dsp.r.elsewhere', { store: r.elsewhere ?? '' }), r.waiting ? t('dsp.r.waiting', { n: r.waiting }) : '']
-    case 'trouble': return [t('jj.q.trouble'), r.carrying ? t('dsp.queue.delivering', { n: r.carrying }) : '']
+    case 'trouble': return [r.elsewhere ? t('jj.q.trouble_at', { store: r.elsewhere }) : t('jj.q.trouble'), r.carrying ? t('dsp.queue.delivering', { n: r.carrying }) : '']
     default: return [t('dsp.r.off'), r.waiting ? t('dsp.r.waiting', { n: r.waiting }) : '']
   }
 }
@@ -220,11 +229,11 @@ const pickable = (o: Order) => handles.value && o.fulfillment_status === 'awaiti
 const picked = ref<number[]>([])
 watch(mid, l => { picked.value = picked.value.filter(id => l.some(o => o.id === id && pickable(o))) })
 const pickedOrders = computed(() => mid.value.filter(o => picked.value.includes(o.id)))
-const allPicked = computed(() => mid.value.some(pickable) && mid.value.filter(pickable).every(o => picked.value.includes(o.id)))
+const allPicked = computed(() => blockPicked(mid.value))
 function togglePick(o: Order) {
   picked.value = picked.value.includes(o.id) ? picked.value.filter(x => x !== o.id) : [...picked.value, o.id]
 }
-function toggleAll() { picked.value = allPicked.value ? [] : mid.value.filter(pickable).map(o => o.id) }
+function toggleAll() { if (allPicked.value) picked.value = []; else pickAll(idsOf(mid.value)) }
 // orders already the rider's do not count twice against the trip
 const adding = computed(() => pickedOrders.value.filter(o => o.delivery?.rider_id !== riderId.value).length)
 const warnings = computed(() => riderWarnings(rider.value, adding.value, board.value?.trip_max ?? 3, tz.value))
@@ -270,22 +279,23 @@ function assign(handoff: boolean) {
   const r = rider.value
   if (!r || !pickedOrders.value.length || busy.value) return
   error.value = ''
+  if (pickedOrders.value.length > PICK_MAX) { error.value = t('dsp.pick_max', { n: PICK_MAX }); return }
   for (const o of pickedOrders.value) {
     const c = changeOf(o), s = typedChange[o.id]
     if (c && !c.given && s !== undefined && badTyped(s, c)) {
-      error.value = t('rf.d.bad', { no: seqText(o) || o.public_no, s: money(c.max, o.currency) })
+      error.value = t('rf.d.bad', { no: bagText(o) || o.public_no, s: money(c.max, o.currency) })
       return
     }
   }
   // the change the rider is given now: not of orders they hold already, nor of orders with nothing to take at the
   // door any more (changeToHand, F14-4)
   const lines = pickedOrders.value
-    .map(o => ({ no: seqText(o) || o.public_no, s: changeToHand(changeOf(o), shownChange(o), o.delivery?.rider_id ?? 0, r.id) }))
+    .map(o => ({ no: bagText(o) || o.public_no, s: changeToHand(changeOf(o), shownChange(o), o.delivery?.rider_id ?? 0, r.id) }))
     .filter(x => x.s > 0)
   const sum = lines.reduce((n, x) => n + x.s, 0)
   // what the rider takes at the door, as the order's card says it (the cash rounded, LQ4): not the order's total
   // (review 21f1e0c F14-8)
-  const pending = pickedOrders.value.filter(creditPending).map(o => ({ no: seqText(o) || o.public_no, s: o.cash_due ?? o.due ?? 0 }))
+  const pending = pickedOrders.value.filter(creditPending).map(o => ({ no: bagText(o) || o.public_no, s: o.cash_due ?? o.due ?? 0 }))
   const plan: AssignPlan = {
     handoff, rider: { id: r.id, display_name: r.display_name },
     list: pickedOrders.value.map(o => {
@@ -734,11 +744,11 @@ const when = (iso: string) => whenText(iso, tz.value)
       <button v-if="board?.stopped_today" type="button" class="d-hc-stopped" data-testid="dp-hc-stopped" :data-n="board.stopped_today"
         @click="showStopped = !showStopped">{{ t('hc.dp.stopped', { n: board.stopped_today }) }} {{ showStopped ? '‹' : '›' }}</button>
       <div v-for="o in hcAlerts" :key="'hc' + o.id" class="d-alert warn d-hc-alert" data-testid="dp-hc-alert">🔔 {{ t('hc.dp.alert', {
-        seq: seqText(o) || o.public_no, who: whoTried(stopOf(o)!) }) }}</div>
+        seq: bagText(o) || o.public_no, who: whoTried(stopOf(o)!) }) }}</div>
       <div v-if="showStopped && stopped.length" class="d-hc-list" data-testid="dp-hc-list">
         <b>{{ t('hc.dp.list_t') }}</b>
-        <div v-for="(x, i) in stopped" :key="i" class="small" data-testid="dp-hc-li">{{ t('hc.dp.li', { time: hm(x.at, tz), who: whoTried(x), bag: seqText(x.bag) || x.bag.public_no })
-          }}{{ x.for ? t('hc.dp.li_for', { seq: seqText(x.for) || x.for.public_no }) : '' }} <span class="muted">· {{ t('hc.dp.li_typed', { d: x.typed }) }}</span></div>
+        <div v-for="(x, i) in stopped" :key="i" class="small" data-testid="dp-hc-li">{{ t('hc.dp.li', { time: hm(x.at, tz), who: whoTried(x), bag: bagText(x.bag) || x.bag.public_no })
+          }}{{ x.for ? t('hc.dp.li_for', { seq: bagText(x.for) || x.for.public_no }) : '' }} <span class="muted">· {{ t('hc.dp.li_typed', { d: x.typed }) }}</span></div>
         <div v-if="(board?.stopped_today ?? 0) > stopped.length" class="muted small">{{ t('hc.dp.list_more') }}</div>
       </div>
 
@@ -759,7 +769,7 @@ const when = (iso: string) => whenText(iso, tz.value)
           <div class="d-body">
             <div v-for="o in left" :key="o.id" class="dr" :class="late(o)" :data-order="o.public_no" data-col="left">
               <div class="d-row-top">
-                <span class="d-no"><b class="d-seq" data-testid="dp-seq">{{ seqText(o) }}</b><i class="d-bd" :style="{ background: o.brand_color || '#c0392b' }"></i><router-link :to="{ path: '/merchant/orders', query: { order: o.id } }">{{ o.public_no }}</router-link></span>
+                <span class="d-no"><b class="d-seq" data-testid="dp-seq">{{ bagText(o) }}</b><i class="d-bd" :style="{ background: o.brand_color || '#c0392b' }"></i><router-link :to="{ path: '/merchant/orders', query: { order: o.id } }">{{ o.public_no }}</router-link></span>
                 <span class="d-t" :class="late(o)">{{ late(o) === 'late' ? t('dsp.over', { n: lateBy(o) }) : t('dsp.min', { n: since(o, 'left') }) }}</span>
               </div>
               <span class="oth">
@@ -802,14 +812,14 @@ const when = (iso: string) => whenText(iso, tz.value)
             <template v-for="(o, i) in mid" :key="o.id">
             <div v-if="runHead(o, i)" class="d-run" data-testid="dp-run" :data-run="runHead(o, i)!.id">
               <label class="ck"><input v-if="handles && runHead(o, i)!.block.some(pickable)" type="checkbox" :checked="blockPicked(runHead(o, i)!.block)" data-testid="dp-run-pick" @change="toggleBlock(runHead(o, i)!.block)">{{ t('rk.pick') }}</label>
-              <b>{{ t('rk.desk', { place: runHead(o, i)!.place, ready: runHead(o, i)!.ready, total: runHead(o, i)!.total }) }}</b>
+              <b>{{ t('rk.desk', { place: runHead(o, i)!.place, ready: runHead(o, i)!.ready, total: runHead(o, i)!.total }) }}<template v-if="runHead(o, i)!.rider"> · {{ runHead(o, i)!.rider }}</template></b>
               <small v-if="runHead(o, i)!.ready < runHead(o, i)!.total" class="d-run-w" data-testid="dp-run-wait">{{ t('rk.wait', { n: runHead(o, i)!.total - runHead(o, i)!.ready, ready: runHead(o, i)!.ready, total: runHead(o, i)!.total }) }}</small>
               <small v-else-if="runHead(o, i)!.total > (board?.trip_max ?? 3)" class="muted">{{ t('rk.split') }}</small>
             </div>
               <div class="dr" :class="[late(o), { sel: picked.includes(o.id), fail: failed(o), chg: addrMarked(o) }]" :data-order="o.public_no" data-col="mid">
                 <span class="d-check"><input v-if="pickable(o)" type="checkbox" :checked="picked.includes(o.id)" :data-pick="o.public_no" :aria-label="o.public_no" @change="togglePick(o)"></span>
                 <div class="d-row-top">
-                  <span class="d-no"><b class="d-seq" data-testid="dp-seq">{{ runTag(o) || seqText(o) }}</b><i class="d-bd" :style="{ background: o.brand_color || '#c0392b' }"></i><router-link :to="{ path: '/merchant/orders', query: { order: o.id } }">{{ o.public_no }}</router-link>
+                  <span class="d-no"><b class="d-seq" data-testid="dp-seq">{{ bagText(o) }}</b><i class="d-bd" :style="{ background: o.brand_color || '#c0392b' }"></i><router-link :to="{ path: '/merchant/orders', query: { order: o.id } }">{{ o.public_no }}</router-link>
                     <small v-if="o.kind === 'parcel'" class="d-tg blue">{{ t('dsp.parcel') }}</small></span>
                   <span class="d-t" :class="late(o)">{{ late(o) === 'late' ? t('dsp.over', { n: lateBy(o) }) : t('dsp.min', { n: since(o, 'mid') }) }}</span>
                 </div>
@@ -917,7 +927,7 @@ const when = (iso: string) => whenText(iso, tz.value)
             </div>
             <template v-for="g in groups" :key="g.id">
               <div class="d-gh" :class="{ cr: g.courier, tr: !g.courier && troubleOf(g.id) }" :data-group="g.name" :data-courier="g.courier">
-                <b>{{ g.name }}</b><span class="d-gseq" data-testid="dp-group-seq">{{ g.orders.map(seqText).filter(Boolean).join(' ') }}</span><span v-if="g.courier" class="m">{{ g.fee ? t('dsp.cr.group_meta', { n: g.orders.length, fee: money(g.fee, cur) }) : t('dsp.recon.courier_n', { n: g.orders.length }) }}</span>
+                <b>{{ g.name }}</b><span class="d-gseq" data-testid="dp-group-seq">{{ g.orders.map(bagText).filter(Boolean).join(' ') }}</span><span v-if="g.courier" class="m">{{ g.fee ? t('dsp.cr.group_meta', { n: g.orders.length, fee: money(g.fee, cur) }) : t('dsp.recon.courier_n', { n: g.orders.length }) }}</span>
                 <span v-else class="m">{{ t('dsp.g.meta', { n: g.orders.length, m: since(g.orders[0], 'right') }) }}</span>
                 <span v-if="unseenIn(g)" class="d-chg">{{ t('dsp.unseen_n', { n: unseenIn(g) }) }}</span>
                 <!-- the rider's vehicle broke down (docs/RIDER_SWAP_DESIGN.md §4.2, §4.7) -->
@@ -938,7 +948,7 @@ const when = (iso: string) => whenText(iso, tz.value)
               </div>
               <div v-for="o in g.orders" :key="o.id" class="dr" :class="[late(o), { chg: addrMarked(o) }]" :data-order="o.public_no" data-col="right">
                 <div class="d-row-top">
-                  <span class="d-no"><b class="d-seq" data-testid="dp-seq">{{ seqText(o) }}</b><i class="d-bd" :style="{ background: o.brand_color || '#c0392b' }"></i><router-link :to="{ path: '/merchant/orders', query: { order: o.id } }">{{ o.public_no }}</router-link></span>
+                  <span class="d-no"><b class="d-seq" data-testid="dp-seq">{{ bagText(o) }}</b><i class="d-bd" :style="{ background: o.brand_color || '#c0392b' }"></i><router-link :to="{ path: '/merchant/orders', query: { order: o.id } }">{{ o.public_no }}</router-link></span>
                   <span v-if="late(o) === 'late'" class="d-t late">{{ t('dsp.over', { n: lateBy(o) }) }}</span>
                 </div>
                 <div class="d-row-details">

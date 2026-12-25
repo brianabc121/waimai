@@ -249,7 +249,8 @@ async function save() {
 function problem(e: unknown): string {
   if (!(e instanceof ApiError)) return (e as Error).message
   const d = (e.details ?? {}) as Record<string, string>
-  if (isPhoneCheck(e.code)) { (d.field === 'contact_whatsapp' ? waBox.value[0] : phoneBox.value[0])?.showError(e.code, e.details); return '' }
+  // said beside the number: its block has to be open (review d70f746 F14-6)
+  if (isPhoneCheck(e.code)) { if (!isOpen('contact')) toggle('contact'); (d.field === 'contact_whatsapp' ? waBox.value[0] : phoneBox.value[0])?.showError(e.code, e.details); return '' }
   switch (e.code) {
     case 'VERSION_CONFLICT': return t('conflict')
     case 'OUT_OF_ZONE': return t('oe.out_of_zone')

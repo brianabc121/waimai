@@ -100,7 +100,8 @@ const platformErrors: [string, number][] = [
   ['PARTNER_PAUSED', 403], ['STORE_NOT_BOUND', 403], ['PLATFORM_NOT_YOURS', 403], ['BINDING_CODE_INVALID', 404],
   ['ORDER_NOT_FOUND', 404], ['SHOP_TAKEN', 409], ['ALREADY_DELIVERED', 409], ['DUPLICATE', 409], ['PLATFORM_NEEDED', 409],
   ['NOT_PLATFORM_DELIVERY', 409], ['NOT_STORE_DELIVERY', 409], ['EDIT_CLOSED', 409], ['IDEMPOTENCY_CONFLICT', 409], ['TOO_LARGE', 413],
-  ['PLATFORM_OFF', 422], ['CURRENCY_MISMATCH', 422], ['STORE_DELIVERY_OFF', 422],
+  ['PLATFORM_OFF', 422], ['CURRENCY_MISMATCH', 422], ['STORE_DELIVERY_OFF', 422], ['LINE_REF_NEEDED', 422],
+  ['DELIVERY_BY_FIXED', 422],
 ]
 
 // ---- webhooks ----
@@ -120,7 +121,7 @@ const firstCall = computed(() => {
 // ---- changelog, newest first ----
 // a third value marks a change that was not compatible (before the freeze)
 const changes: [string, string, boolean?][] = [
-  ['2026-12-24', 'dv.c.26'], ['2026-12-24', 'dv.c.25'], ['2026-12-24', 'dv.c.24'], ['2026-12-24', 'dv.c.23'], ['2026-12-24', 'dv.c.22'], ['2026-12-23', 'dv.c.21'], ['2026-12-23', 'dv.c.20'], ['2026-12-23', 'dv.c.19'], ['2026-12-23', 'dv.c.18'], ['2026-12-23', 'dv.c.17'], ['2026-12-23', 'dv.c.16'], ['2026-12-23', 'dv.c.15'], ['2026-12-22', 'dv.c.14'], ['2026-12-21', 'dv.c.13'], ['2026-12-18', 'dv.c.12', true], ['2026-12-17', 'dv.c.11', true], ['2026-12-17', 'dv.c.10'], ['2026-12-16', 'dv.c.9'], ['2026-12-16', 'dv.c.8'], ['2026-12-16', 'dv.c.7'], ['2026-12-16', 'dv.c.6'], ['2026-12-16', 'dv.c.5'], ['2026-12-16', 'dv.c.4'],
+  ['2026-12-24', 'dv.c.26'], ['2026-12-24', 'dv.c.25'], ['2026-12-24', 'dv.c.24'], ['2026-12-24', 'dv.c.23'], ['2026-12-24', 'dv.c.22'], ['2026-12-23', 'dv.c.21'], ['2026-12-23', 'dv.c.20'], ['2026-12-23', 'dv.c.19'], ['2026-12-23', 'dv.c.18'], ['2026-12-23', 'dv.c.17', true], ['2026-12-23', 'dv.c.16'], ['2026-12-23', 'dv.c.15'], ['2026-12-22', 'dv.c.14'], ['2026-12-21', 'dv.c.13'], ['2026-12-18', 'dv.c.12', true], ['2026-12-17', 'dv.c.11', true], ['2026-12-17', 'dv.c.10'], ['2026-12-16', 'dv.c.9'], ['2026-12-16', 'dv.c.8'], ['2026-12-16', 'dv.c.7'], ['2026-12-16', 'dv.c.6'], ['2026-12-16', 'dv.c.5'], ['2026-12-16', 'dv.c.4'],
   ['2026-12-15', 'dv.c.3'], ['2026-12-15', 'dv.c.2'], ['2026-12-15', 'dv.c.1'],
 ]
 
@@ -215,7 +216,7 @@ onMounted(async () => {
             <dd data-testid="dv-version">{{ t('dv.b.version_text', { since: frozenSince }) }}
               <div v-if="!retiring.length" class="muted">{{ t('dv.b.retiring_none') }}</div>
               <ul v-else class="retiring-list" data-testid="dv-retiring-list">
-                <li v-for="op in retiring" :key="opID(op)"><a :href="'#' + opID(op)"><code>{{ op.method }} {{ op.path }}</code></a>
+                <li v-for="op in retiring" :key="opID(op)"><a :href="'#' + opID(op)" @click.prevent="q = ''; go(opID(op))"><code>{{ op.method }} {{ op.path }}</code></a>
                   {{ t('dv.r.retiring', { since: op.retiring!.since, sunset: op.retiring!.sunset, instead: op.retiring!.instead }) }}</li>
               </ul></dd>
             <dt>{{ t('dv.b.two') }}</dt><dd>{{ t('dv.b.two_text') }}</dd>

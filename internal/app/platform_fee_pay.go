@@ -424,21 +424,13 @@ func (a *App) SubmitFeePayment(ctx context.Context, u *User, branchID int64, ide
 		} else if err != nil {
 			return err
 		}
-		// the photo is the merchant's own and of no other payment, looked for
-		// once the photo is held: two payments sent at once with the same one
-		// both found it free (review d70f746 B44-15)
-		var proof int64
-		err = tx.QueryRow(ctx, `SELECT f.id FROM fee_files f WHERE f.id = $1 AND f.kind = 'proof' AND f.merchant_id = $2 FOR UPDATE`,
-			in.ProofID, b.MerchantID).Scan(&proof)
-		if isNoRows(err) {
-			return ErrValidation("add a photo of the transfer")
-		} else if err != nil {
+		// the photo is the merchant's own and of no other payment, nor of a
+		// top-up of its 推广金 (W76), looked for once the photo is held: two
+		// payments sent at once with the same one both found it free (review
+		// d70f746 B44-15)
+		if own, used, err := proofFree(ctx, tx, in.ProofID, b.MerchantID); err != nil {
 			return err
-		}
-		var used bool
-		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM fee_payments WHERE proof_file = $1)`, proof).Scan(&used); err != nil {
-			return err
-		} else if used {
+		} else if !own || used {
 			return ErrValidation("add a photo of the transfer")
 		}
 		due, _, err := feePair(ctx, tx, acctFeeReceived, b.MerchantID, branchID, in.Currency)

@@ -101,6 +101,15 @@ func (a *App) ownGroupSend(ctx context.Context, customerID, groupID int64, in Gr
 	if in.Kind == "gorder" {
 		// the lists say the store's name once it is found (gorderStart)
 		said, lastKind = in.GOrder.Note, "gorder"
+		if err := a.gorderNamed(ctx, customerID, in.GOrder, in.Lang); err != nil {
+			return nil, err
+		}
+	}
+	var pollNames map[string]string
+	if in.Kind == "poll" {
+		if pollNames, err = a.ownPollNames(ctx, customerID, in.Poll, in.Lang); err != nil {
+			return nil, err
+		}
 	}
 	if in.Kind == "sticker" {
 		if err := a.checkStickerSend(ctx, "customer", 0, in.Body); err != nil {
@@ -206,7 +215,7 @@ func (a *App) ownGroupSend(ctx context.Context, customerID, groupID int64, in Gr
 			}
 		}
 		if in.Kind == "poll" {
-			if err := a.ownPollStart(ctx, tx, customerID, groupID, &in); err != nil {
+			if err := a.ownPollStart(ctx, tx, groupID, &in, pollNames); err != nil {
 				return err
 			}
 		}
@@ -375,7 +384,7 @@ func (a *App) ownGroupSend(ctx context.Context, customerID, groupID int64, in Gr
 		return notify(ctx, tx, Event{GroupID: groupID})
 	})
 	if err != nil {
-		return nil, err
+		return nil, a.gorderTwice(ctx, groupID, err)
 	}
 	return a.groupMsgFor(ctx, groupReader{CustomerID: customerID, Lang: in.Lang}, groupID, msgID)
 }

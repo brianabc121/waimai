@@ -51,6 +51,7 @@ extend({
   'cr.tab_promos': ['活动', 'Promotions'],
   'cr.title': ['复购礼券', 'Welcome-back coupon'],
   'cr.hint': ['顾客在本店第一次完成订单后，自动送一张券，下次点餐可以用。每人只送一次。', 'After a customer\'s first completed order here, they get a coupon for next time. Once per customer.'],
+  'cr.e.other_brand': ['“{brand}”的规则没有保存成功：{why}', 'The rule of “{brand}” was not saved: {why}'],
   'cr.on': ['已开启', 'On'], 'cr.off': ['未开启', 'Off'],
   'cr.who': ['送给谁', 'Who gets it'], 'cr.who_v': ['第一次在本店完成订单的顾客', 'Customers whose first order here is completed'],
   'cr.who_h': ['外卖送达、自取已取餐才算完成。取消、拒单的不送。', 'Delivered, or picked up. Cancelled and rejected orders get nothing.'],

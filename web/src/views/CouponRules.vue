@@ -6,6 +6,7 @@ import { get, put } from '../api'
 import { couponStub, couponTitle } from '../coupons'
 import ClaimBatches from './ClaimBatches.vue'
 import { money, t, toMajor, toMinor } from '../i18n'
+import { brandsHere } from '../brands'
 import { session } from '../session'
 import type { CouponKind, RepurchaseRule } from '../types'
 
@@ -45,15 +46,22 @@ const unsaved = computed(() => {
   return !!r && (x.kind !== r.kind || x.value !== r.value || x.threshold !== r.threshold || x.valid_days !== r.valid_days ||
     x.min_order !== r.min_order || x.monthly_cap !== (r.monthly_cap ?? null))
 })
+// what a save the server turned down says. The brand was changed meanwhile:
+// nothing was said, and the merchant took the coupon of the brand before to
+// be in force (review d70f746 F02-13).
+function refused(n: number, brand: number, e: unknown) {
+  const why = (e as Error).message
+  error.value = n === asked ? why : t('cr.e.other_brand', { brand: brandsHere().find(b => b.id === brand || !brand && b.is_main)?.name ?? '', why })
+}
 async function save() {
   if (!rule.value) return
-  const n = asked
+  const n = asked, brand = props.brand ?? 0
   error.value = ''; saved.value = false; busy.value = true
   try {
-    const now = await put<RepurchaseRule>(`/merchant/branches/${bid}/coupons/repurchase`, { brand_id: props.brand ?? 0, enabled: f.enabled, ...typed() })
+    const now = await put<RepurchaseRule>(`/merchant/branches/${bid}/coupons/repurchase`, { brand_id: brand, enabled: f.enabled, ...typed() })
     // the brand was changed meanwhile: the answer is not the rule on screen
     if (n === asked) { fill(now); saved.value = true }
-  } catch (e) { if (n === asked) error.value = (e as Error).message } finally { busy.value = false }
+  } catch (e) { refused(n, brand, e) } finally { busy.value = false }
 }
 // The switch turns the rule as it is saved on or off. What is being typed in
 // the form is neither saved by it nor lost: it waits for "save" (review
@@ -62,13 +70,13 @@ async function save() {
 async function toggle() {
   const r = rule.value
   if (!r) return
-  const n = asked
+  const n = asked, brand = props.brand ?? 0
   error.value = ''; saved.value = false; busy.value = true
   try {
-    const now = await put<RepurchaseRule>(`/merchant/branches/${bid}/coupons/repurchase`, { brand_id: props.brand ?? 0, enabled: !r.enabled,
+    const now = await put<RepurchaseRule>(`/merchant/branches/${bid}/coupons/repurchase`, { brand_id: brand, enabled: !r.enabled,
       kind: r.kind, value: r.value, threshold: r.threshold, valid_days: r.valid_days, min_order: r.min_order, monthly_cap: r.monthly_cap ?? null })
     if (n === asked) { rule.value = now; f.enabled = now.enabled; saved.value = true }
-  } catch (e) { if (n === asked) error.value = (e as Error).message } finally { busy.value = false }
+  } catch (e) { refused(n, brand, e) } finally { busy.value = false }
 }
 const cur = computed(() => rule.value?.currency ?? 'PHP')
 const sample = computed(() => ({ kind: f.kind, value: toMinor(f.value), threshold: f.kind === 'store_free' ? 0 : toMinor(f.threshold) }))

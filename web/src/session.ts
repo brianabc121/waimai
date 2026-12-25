@@ -5,6 +5,7 @@ import { signOut } from './retry'
 import { t } from './i18n'
 import { signedOut } from './signedOut'
 import { photoKeysToDrop, photoTasks } from './views/work/photoKeys'
+import { opsKey } from './views/work/opqueue'
 
 // A platform administrator can open one store's back office read-only. The
 // store is remembered here and shown to the staff screens as if it were a role.
@@ -237,14 +238,24 @@ export async function switchEntry(entry: 'office' | 'work', password = '') {
 // logout answers whether the person is signed out. When the request was
 // lost or the server failed, the session still works: nothing is forgotten
 // here, the person is told, and can try again (CODE_REVIEW_FIX_PLAN M15).
-export async function logout(): Promise<boolean> {
-  // door photos this rider's phone kept for when there is signal
-  // (laterPhoto.ts): signing out needs the server too, so they are sent
-  // first, as the rider still signed in; what is left is deleted below
+let leaving: Promise<boolean> | null = null
+export function logout(): Promise<boolean> {
+  leaving ??= leave().finally(() => { leaving = null })
+  return leaving
+}
+async function leave(): Promise<boolean> {
+  // steps and door photos this rider's phone kept for when there is signal
+  // (work/leave.ts): signing out needs the server too, so they are sent
+  // first, as the rider still signed in; photos that are left are deleted
+  // below, once the rider said so
   const uid = session.user?.id ?? 0
-  try {
-    if (!apiScope.admin && photoTasks(Object.keys(localStorage), uid).length) await (await import('./views/work/laterPhoto')).sendLater()
-  } catch { /* not sent: they do not stay on the phone all the same */ }
+  let kept = false
+  try { kept = !apiScope.admin && uid > 0 && (photoTasks(Object.keys(localStorage), uid).length > 0 || !!localStorage.getItem(opsKey(uid))) } catch { /* private mode */ }
+  if (kept) {
+    // the page part did not load: no signal to sign out with either
+    const work = await import('./views/work/leave').catch(() => null)
+    if (work && !(await work.beforeSignOut(uid))) return false
+  }
   if (!(await signOut(() => post(apiScope.admin ? '/admin/auth/logout' : '/auth/logout')))) {
     window.alert(t('logout_failed'))
     return false

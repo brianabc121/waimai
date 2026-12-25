@@ -96,6 +96,9 @@ var cardKinds = map[string]bool{
 	"svc": true,
 	// a meetup (docs/MEETUP_DESIGN.md HZ31), read as it is now
 	"meetup": true,
+	// an entry of the directory (docs/YELLOW_PAGES_DESIGN.md HY16): on its
+	// post for now; sent in a chat from 第二批
+	"yp": true,
 	// a 商家拼单 and a 顾客拼单 on a post in the plaza
 	// (docs/MERCHANT_GROUP_ORDER_DESIGN.md GC7): never sent in a chat
 	"run": true, "gorder": true,
@@ -400,6 +403,8 @@ type CardView struct {
 	Class bool `json:"class,omitempty"`
 	// a meetup (meetup_card.go)
 	Meetup *MeetupCard `json:"meetup,omitempty"`
+	// an entry of the directory (yp_read.go), Code its page's
+	Yp *YpCard `json:"yp,omitempty"`
 	// a group order in the plaza (plaza_runs.go): a 商家拼单 as the fan
 	// groups' card shows it, a 顾客拼单 with nothing of who owes what;
 	// StoreNo builds the store's own address its link is on
@@ -452,7 +457,7 @@ func (a *App) cardViewsAll(ctx context.Context, v CardViewer, refs []CardRef, la
 		{"item", a.viewItems}, {"promo", a.viewPromos}, {"coupon", a.viewClaims}, {"tier", a.viewTiers},
 		{"store", a.viewStores}, {"order", a.viewOrders}, {"mycoupon", a.viewMyCoupons}, {"pcoupon", a.viewPlatformCoupons}, {"loc", a.viewLocations},
 		{"group", a.viewGroupCards}, {"listing", a.viewListings}, {"job", a.viewJobs}, {"news", a.viewNews},
-		{"svc", a.viewServiceCards}, {"meetup", a.viewMeetups}, {"run", a.viewRunCards}, {"gorder", a.viewGOrderCards},
+		{"svc", a.viewServiceCards}, {"meetup", a.viewMeetups}, {"yp", a.viewYps}, {"run", a.viewRunCards}, {"gorder", a.viewGOrderCards},
 	}
 	for _, s := range steps {
 		if cs := byKind[s.k]; len(cs) > 0 {

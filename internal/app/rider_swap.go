@@ -502,9 +502,6 @@ func (a *App) reportTrouble(ctx context.Context, branchID, riderID int64, idemKe
 	return a.troubleView(ctx, id)
 }
 
-// clearTroubles puts the rider back in the queue: their breakdowns dealt
-// with are over (they said it is fixed, are back at the store, went off
-// duty).
 // storeRider: the rider has a rider's post at the store.
 func storeRider(ctx context.Context, q Querier, branchID, riderID int64) error {
 	var ok bool
@@ -518,6 +515,9 @@ func storeRider(ctx context.Context, q Querier, branchID, riderID int64) error {
 	return nil
 }
 
+// clearTroubles puts the rider back in the queue: their breakdowns dealt
+// with are over (they said it is fixed, are back at the store, went off
+// duty).
 func clearTroubles(ctx context.Context, q Querier, riderID int64) error {
 	_, err := q.Exec(ctx, `UPDATE rider_troubles SET cleared_at = now() WHERE rider_id = $1 AND cleared_at IS NULL
 		AND status IN ('done', 'fixed')`, riderID)

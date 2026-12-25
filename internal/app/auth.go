@@ -725,6 +725,8 @@ const (
 	CodeMerchantSignup = "merchant_signup"
 	CodePasswordReset  = "password_reset"
 	CodePhoneBind      = "phone_bind"
+	// a number put on an entry of the directory (docs/YELLOW_PAGES_DESIGN.md HY21)
+	CodeYpPhone = "yp_phone"
 )
 
 // RequestOTP texts a 6-digit code to a phone number. ip is the caller's
@@ -810,6 +812,8 @@ func (a *App) sendCode(ctx context.Context, phone, ip, purpose string, check fun
 		msg = fmt.Sprintf("重设密码验证码 %s，5 分钟内有效，不是你本人操作请忽略。Your password reset code is %s, valid for 5 minutes. Ignore it if you did not ask.", code, code)
 	case CodePhoneBind:
 		msg = fmt.Sprintf("绑定手机号验证码 %s，5 分钟内有效。Your code to add this number to your account is %s, valid for 5 minutes.", code, code)
+	case CodeYpPhone:
+		msg = fmt.Sprintf("黄页验证电话的验证码 %s，5 分钟内有效，不是你本人操作请忽略。Your code to check this number for a directory entry is %s, valid for 5 minutes. Ignore it if you did not ask.", code, code)
 	}
 	if err := a.smsSender().Send(ctx, phone, msg); err != nil {
 		log.Printf("verification code: send: %v", err)

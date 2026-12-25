@@ -218,6 +218,7 @@ async function showSettlement(id: number) {
             <div v-for="b in balanceRows" :key="b.currency" class="settle" data-testid="bill-balance" :data-currency="b.currency">
               <div class="row between wrap" style="gap:6px"><span>{{ t('mbal.balance') }}</span><b class="mb-now" :class="{ owed: b.balance < 0 }" data-testid="bill-balance-now">{{ money(b.balance, b.currency) }}</b></div>
               <div class="small muted" data-testid="bill-balance-sums">{{ t('mbal.sums', { c: money(b.coupon_in, b.currency), p: money(b.paid_out, b.currency), f: money(b.to_fee, b.currency) }) }}</div>
+              <div v-if="b.to_tg" class="small muted" data-testid="bill-balance-tg">{{ t('mbal.to_tg', { v: money(b.to_tg, b.currency) }) }}</div>
               <div v-if="b.taken_back" class="small muted" data-testid="bill-balance-back">{{ t('mbal.back', { b: money(b.taken_back, b.currency) }) }}</div>
               <div v-if="b.balance < 0" class="small owed" data-testid="bill-balance-owed">{{ t('mbal.neg', { v: money(-b.balance, b.currency) }) }}</div>
             </div>

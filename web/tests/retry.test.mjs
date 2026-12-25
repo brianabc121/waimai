@@ -1,7 +1,7 @@
 // Run with: node --test tests/retry.test.mjs
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { latest, openTurns, refused, stableKey } from '../src/retry.ts'
+import { latest, openTurns, refused, sameAgain, stableKey } from '../src/retry.ts'
 
 function memory() {
   const m = new Map()
@@ -116,4 +116,19 @@ test("a quiet read never drops the person's open", () => {
   t.close()
   assert.equal(r2(), false)
   assert.equal(b(), false)
+})
+
+test('sameAgain: after a lost answer the same is sent again, whatever the page shows by then', () => {
+  const s = sameAgain()
+  const first = s.take({ orders: [1, 2], cash: 81200 })
+  assert.equal(s.failed({ status: 0, code: 'NETWORK' }, first), true)
+  // the page read again: nothing of the rider's is left to hand in
+  assert.deepEqual(s.take({ orders: [], cash: 0 }), first)
+  // turned down: nothing was recorded, the next is a new request
+  assert.equal(s.failed({ status: 409 }, first), false)
+  const next = s.take({ orders: [3], cash: 100 })
+  assert.deepEqual(next.body, { orders: [3], cash: 100 })
+  assert.notEqual(next.key, first.key)
+  s.failed({ status: 502 }, next); s.done()
+  assert.notEqual(s.take({ orders: [3], cash: 100 }).key, next.key)
 })

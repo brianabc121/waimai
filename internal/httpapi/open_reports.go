@@ -443,7 +443,8 @@ func (s *Server) openExportFile(c *gin.Context) {
 	}
 	c.Header("Content-Type", "application/json; charset=utf-8")
 	c.Header("Content-Disposition", fmt.Sprintf(`attachment; filename="%s_%s_%s.json"`, e.Kind, e.From, e.To))
-	if strings.Contains(c.GetHeader("Accept-Encoding"), "gzip") {
+	c.Header("Vary", "Accept-Encoding")
+	if takesGzip(c.GetHeader("Accept-Encoding")) {
 		c.Header("Content-Encoding", "gzip")
 		c.Header("Content-Length", strconv.Itoa(len(gz)))
 		c.Status(200)
@@ -459,6 +460,30 @@ func (s *Server) openExportFile(c *gin.Context) {
 	c.Header("Content-Length", strconv.FormatInt(e.Size, 10))
 	c.Status(200)
 	_, _ = io.Copy(c.Writer, zr)
+}
+
+// takesGzip says a caller's Accept-Encoding takes gzip: named, or by "*",
+// and not at q=0, which refuses it.
+func takesGzip(accept string) bool {
+	any := false
+	for _, part := range strings.Split(accept, ",") {
+		name, params, _ := strings.Cut(part, ";")
+		q := 1.0
+		for _, p := range strings.Split(params, ";") {
+			if k, v, ok := strings.Cut(strings.TrimSpace(p), "="); ok && strings.EqualFold(strings.TrimSpace(k), "q") {
+				if x, err := strconv.ParseFloat(strings.TrimSpace(v), 64); err == nil {
+					q = x
+				}
+			}
+		}
+		switch strings.ToLower(strings.TrimSpace(name)) {
+		case "gzip", "x-gzip":
+			return q > 0
+		case "*":
+			any = q > 0
+		}
+	}
+	return any
 }
 
 // exportTimeout: how long one export may take to be made.
@@ -516,6 +541,10 @@ func (s *Server) BuildExports(ctx context.Context) (int, error) {
 			return made, err
 		}
 		if err := s.buildExport(ctx, e); err != nil {
+			if ctx.Err() != nil {
+				// this server is going down: not the export's doing
+				return made, s.App.ReleaseOpenExport(context.WithoutCancel(ctx), e)
+			}
 			log.Printf("export %d (%s %s..%s of store %d), try %d: %v", e.ID, e.Kind, e.From, e.To, e.BranchID, e.Attempts, err)
 			if err := s.App.FailOpenExport(context.WithoutCancel(ctx), e); err != nil {
 				return made, err

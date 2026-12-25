@@ -840,6 +840,17 @@ func (a *App) DeleteMerchant(ctx context.Context, actor AdminActor, id int64, co
 		} else if !isNoRows(err) {
 			return err
 		}
+		// nor one whose 推广金 is not all paid back (docs/MALL_ADS_DESIGN.md TG48)
+		var tgCur string
+		var tg int64
+		err = tx.QueryRow(ctx, `SELECT currency, balance FROM wallet_accounts WHERE merchant_id=$1 AND kind='tg_balance' AND balance <> 0
+			ORDER BY balance DESC, currency LIMIT 1`, id).Scan(&tgCur, &tg)
+		if err == nil {
+			return ErrD(http.StatusConflict, "TG_OPEN", "the merchant's 推广金 is not 0: it is paid back before the merchant is deleted",
+				map[string]any{"currency": tgCur, "balance": tg})
+		} else if !isNoRows(err) {
+			return err
+		}
 		if _, err := tx.Exec(ctx, `UPDATE merchants SET deleted_at=now(), updated_at=now() WHERE id=$1`, id); err != nil {
 			return err
 		}

@@ -38,8 +38,8 @@ func (s *Server) platformRiderSeen(c *gin.Context) {
 // platformChangeSeen is the order desk saying it saw what the platform
 // changed on the order (docs/PLATFORM_ORDER_CHANGES_DESIGN.md §7.2).
 func (s *Server) platformChangeSeen(c *gin.Context) {
-	s.orderCmd(c, pHandle, func(id int64, _ orderCommand) (*app.Order, error) {
-		return s.App.PlatformRevisionSeen(c, id, staffActor(c))
+	s.orderCmd(c, pHandle, func(id int64, in orderCommand) (*app.Order, error) {
+		return s.App.PlatformRevisionSeen(c, id, in.Revision, staffActor(c))
 	})
 }
 

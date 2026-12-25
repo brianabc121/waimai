@@ -68,3 +68,18 @@ test('read again: a rider who left gives way, never to someone staff did not pic
   assert.equal(empty.rows[1].mode, 'back')
   assert.equal(empty.plan.rider, 0)
 })
+
+test('one order left of those that went each their way: its own rider comes, not the one picked for all before', () => {
+  const riders = [rider(3, 'C', 'in', true), rider(4, 'D', 'road')]
+  const was = firstChoice(opts(riders, [order(1), order(2)]))
+  was.plan.rider = 3; was.plan.split = true
+  was.rows[1] = { mode: 'meet', rider: 3, float: true, old: 'bring' }
+  was.rows[2] = { mode: 'meet', rider: 4, float: true, old: 'bring' }
+  // order 1 was cancelled meanwhile
+  const kept = keptChoice(opts(riders, [order(2)]), was)
+  assert.equal(kept.plan.split, false)
+  assert.equal(kept.plan.rider, 4)
+  // or gone on its way already: it is on the sheet, but nobody is asked for it
+  const going = keptChoice(opts(riders, [order(1, { going: true }), order(2)]), was)
+  assert.equal(going.plan.rider, 4)
+})

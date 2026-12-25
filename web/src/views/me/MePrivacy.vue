@@ -18,7 +18,7 @@ import '../../dm' // 允许群友私聊我
 import { myLevel, setLevelShown } from '../../level/level'
 
 const p = reactive<Privacy>({ visibility: 'all', show_city: true, show_stores: false, search: true, shops_see: true, dm: true, far: true })
-const blocked = ref(0)
+const blocked = ref<number | null>(null)
 const ready = ref(false), error = ref(''), saved = ref(false)
 // got: the settings were read. Until they are, their switches are not
 // shown: drawn from the defaults above, one tap saved all five of them over
@@ -37,20 +37,16 @@ async function read() {
   reading.value = false
 }
 onMounted(async () => {
+  // the rest is each its own, on its way beside the settings: one that is
+  // slow or fails hides no setting (review d70f746 F17-13)
+  void myBlocks().then(bl => { blocked.value = bl.people.length + bl.brands.length }).catch(e => { others.value = plazaError(e) })
+  void loadCustomer().then(on => on ? loadCustomerMemory(true) : null).catch(() => null)
+  void myLevel(true).then(lv => { if (lv.on) levelShown.value = lv.shown }).catch(() => null)
   await read()
-  // the block list is its own: failing, it hides no setting
-  try {
-    const bl = await myBlocks()
-    blocked.value = bl.people.length + bl.brands.length
-  } catch (e) { error.value ||= plazaError(e) }
-  if (await loadCustomer()) await loadCustomerMemory(true)
-  // the level's switch is its own too
-  try {
-    const lv = await myLevel(true)
-    if (lv.on) levelShown.value = lv.shown
-  } catch { /* shown without it */ }
   ready.value = true
 })
+// why the block list could not be read
+const others = ref('')
 const keepNotes = computed(() => customerMemory.value?.remember !== false)
 // "别人能看到我的等级" (docs/USER_LEVEL_DESIGN.md §9.5, DJ38): there once the
 // platform shows levels to customers. null: not there, or not read.
@@ -91,7 +87,7 @@ const tiers = ['all', 'month', 'self'] as const
 <template>
   <MePage :title="t('me.privacy')" layout="narrow">
     <MeIntro :title="t('mi.privacy')" :sub="t('mi.privacy_sub')" icon="M6 11h12v9.5H6zM8.5 11V8a3.5 3.5 0 0 1 7 0v3M12 14.5v2.5" />
-    <div v-if="error" class="banner bad" data-testid="privacy-error">{{ error }}</div>
+    <div v-if="error || others" class="banner bad" data-testid="privacy-error">{{ error || others }}</div>
     <template v-if="ready">
       <div v-if="!got" class="card" data-testid="privacy-unread">
         <p class="note">{{ t('pz.privacy_unread') }}</p>
@@ -125,7 +121,7 @@ const tiers = ['all', 'month', 'self'] as const
         <label class="sw"><span>{{ t('nm.c.keep') }}<small>{{ t('nm.c.keep_sub') }}</small></span><input :checked="keepNotes" type="checkbox" role="switch" data-testid="privacy-notes" @change="saveNotes" /></label>
       </div>
       <div class="card me-rows">
-        <router-link to="/me/blocks" data-testid="privacy-blocks">{{ t('pz.blocklist') }}<span class="v">{{ t('pz.people_n', { n: blocked }) }} ›</span></router-link>
+        <router-link to="/me/blocks" data-testid="privacy-blocks">{{ t('pz.blocklist') }}<span class="v">{{ blocked == null ? '' : t('pz.people_n', { n: blocked }) }} ›</span></router-link>
         <router-link to="/me/community">{{ t('pz.my_record') }}<span class="v">›</span></router-link>
         <router-link to="/me/rules">{{ t('pz.rules') }}<span class="v">›</span></router-link>
         <router-link to="/me/close" class="red" data-testid="privacy-close">{{ t('pz.close') }}<span class="v">›</span></router-link>
