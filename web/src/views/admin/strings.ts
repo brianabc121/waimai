@@ -634,6 +634,7 @@ extend({
   'ad.sq.jit': ['数据库的 JIT 还开着：订单多的店，订单页会慢好几秒。关掉的办法见部署教程第 10.6 节。', 'The database\'s JIT is still on: the order pages of a busy store take seconds longer. The deployment guide, section 10.6, says how to turn it off.'],
   'ad.sv.nav': ['储值', 'Stored value'],
   'ad.fee.nav': ['平台服务费', 'Platform fees'],
+  'ad.tg.nav': ['推广金', 'Ads credit'],
   'ad.pf.nav': ['外卖平台', 'Delivery platforms'],
   'ad.dom.nav': ['域名申请', 'Store domains'],
   'ad.set.g.site': ['店铺专属页面', 'Store pages'], 'ad.set.g.site_hint': ['每家店的专属网址是“店铺号.主域名”，例如 67891.abcfood.com。服务器要配通配 DNS 和 Caddy 自动证书，见部署教程。', 'Each store\'s own page is <store number>.<domain>, e.g. 67891.abcfood.com. The server needs a wildcard DNS record and Caddy on-demand certificates (see the deployment guide).'],
