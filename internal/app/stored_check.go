@@ -44,7 +44,8 @@ type storedFault struct {
 	Stored, Live   string
 }
 
-// money says whether the fault is of an amount.
+// money says whether the fault is of an amount, or something else that waits
+// for an administrator to look at it.
 func (f storedFault) money() bool { return f.Kind != faultMemberCount && f.Kind != faultFollowCount }
 
 // StoredCheckDue runs the night's comparison once a day.
@@ -123,14 +124,22 @@ func (a *App) tellFaults(ctx context.Context) error {
 		return nil
 	}
 	var ids []int64
-	var lines []string
+	of := map[string][]string{}
 	for _, f := range open {
 		ids = append(ids, f.ID)
-		if len(lines) < 10 {
-			lines = append(lines, f.text())
+		of[f.group()] = append(of[f.group()], f.text())
+	}
+	var parts []string
+	for _, g := range []struct{ group, say string }{
+		{"amounts", "每晚验算发现 %d 个存下来的金额和现算的对不上，页面已改用现算的数"},
+		{faultOrderMoney, "每晚复核发现 %d 张订单的金额不符合计价规则，没有改动任何数据"},
+		{"growth", "数据量有 %d 处到了该优化的条件"},
+	} {
+		if n := len(of[g.group]); n > 0 {
+			parts = append(parts, fmt.Sprintf("河马点餐："+g.say+"。请到平台后台“Worker 和任务”查看。\n%s", n, strings.Join(of[g.group][:min(n, 10)], "\n")))
 		}
 	}
-	text := fmt.Sprintf("河马点餐：每晚验算发现 %d 个存下来的金额和现算的对不上，页面已改用现算的数。请到平台后台“Worker 和任务”查看。\n%s", len(open), strings.Join(lines, "\n"))
+	text := strings.Join(parts, "\n\n")
 	if !a.tellWebhook(ctx, "stored check", map[string]any{"text": text, "content": text, "kind": "stored_faults", "faults": open}) {
 		return nil
 	}
@@ -138,16 +147,19 @@ func (a *App) tellFaults(ctx context.Context) error {
 	return err
 }
 
-// StoredFault is a kept amount that did not match, for the platform's page.
+// StoredFault is a kept amount that did not match, or another thing the
+// nightly checks found, for the platform's page.
 type StoredFault struct {
 	ID     int64  `json:"id"`
 	Kind   string `json:"kind"`
+	Group  string `json:"group"` // amounts, order_money or growth
 	RefID  int64  `json:"ref_id"`
 	Part   string `json:"part"`
 	Stored string `json:"stored"`
 	Live   string `json:"live"`
-	// Scope is whose it is: the store and the brand's member number, or the
-	// merchant. Part is which of its numbers, when it has more than one.
+	// Scope is whose it is: the store and the brand's member number, the
+	// store and the order's number, or the merchant. Part is which of its
+	// numbers, when it has more than one.
 	Scope    string    `json:"scope"`
 	Currency string    `json:"currency"`
 	FoundAt  time.Time `json:"found_at"`
@@ -155,9 +167,46 @@ type StoredFault struct {
 	Told     bool      `json:"-"`
 }
 
+// group is which of the three things the nightly checks find it is: a kept
+// amount that is not what it should be, an order that breaks a rule, or
+// something that has grown past its limit.
+func (f StoredFault) group() string {
+	switch f.Kind {
+	case faultMemberSpent, faultFeeMonth:
+		return "amounts"
+	case faultOrderMoney:
+		return faultOrderMoney
+	}
+	return "growth"
+}
+
 func (f StoredFault) text() string {
+	switch f.Kind {
+	case faultOrderMoney:
+		return fmt.Sprintf("订单 %s：%s", f.Scope, f.Live)
+	case faultGrowStore:
+		return fmt.Sprintf("%s 最近 30 天 %s 单，超过 %s 单", f.Scope, f.Live, f.Stored)
+	case faultGrowChain:
+		return fmt.Sprintf("%s 有 %s 家店，超过 %s 家", f.Scope, f.Live, f.Stored)
+	case faultGrowRead:
+		return fmt.Sprintf("%s 的%s看 30 天要 %s 毫秒，超过 %s 毫秒", f.Scope,
+			map[string]string{"recon": "对账页", "stats": "店铺统计", "hq": "总部报表"}[f.Part], f.Live, f.Stored)
+	case faultGrowOrders:
+		return fmt.Sprintf("订单一共约 %s 张，超过 %s 张", f.Live, f.Stored)
+	case faultGrowTable:
+		return fmt.Sprintf("数据表 %s 有 %s，超过数据库的缓存 %s", f.Part, sizeText(f.Live), sizeText(f.Stored))
+	}
 	return strings.TrimSpace(fmt.Sprintf("%s %s %s", map[string]string{faultMemberSpent: "会员累计消费", faultFeeMonth: "平台服务费月账单"}[f.Kind], f.Scope,
 		f.Part)) + fmt.Sprintf("：存的 %s，现算 %s", moneyText(f.Stored, f.Currency), moneyText(f.Live, f.Currency))
+}
+
+// sizeText writes a number of bytes kept as text.
+func sizeText(s string) string {
+	n, err := strconv.ParseInt(s, 10, 64)
+	if err != nil {
+		return s
+	}
+	return fmt.Sprintf("%.1f GB", float64(n)/(1<<30))
 }
 
 // moneyText writes an amount kept as text.
@@ -169,33 +218,41 @@ func moneyText(s, currency string) string {
 	return fmtMoney(n, currency)
 }
 
-// StoredFaults are the amounts that did not match and wait for the platform.
+// StoredFaults are what the nightly checks found and waits for the platform.
 func (a *App) StoredFaults(ctx context.Context) ([]StoredFault, error) {
 	out := []StoredFault{}
 	err := rowsEach(ctx, a.DB, `SELECT f.id, f.kind, f.ref_id, f.part, f.stored, f.live, f.found_at, f.seen_at, f.alerted_at IS NOT NULL,
-			COALESCE(concat(b.name, ' ', br.code) || lpad(m.member_no::text, greatest(6, length(m.member_no::text)), '0'), mt.name, '#' || f.ref_id),
+			CASE WHEN f.kind = '`+faultOrderMoney+`' THEN concat_ws(' ', gb.name, COALESCE(o.public_no, '#' || f.ref_id))
+				WHEN f.kind IN ('`+faultGrowStore+`', '`+faultGrowRead+`') AND f.part <> 'hq' THEN COALESCE(gb.name, '')
+				WHEN f.kind LIKE 'grow\_%' THEN COALESCE(gm.name, '')
+				ELSE COALESCE(concat(b.name, ' ', br.code) || lpad(m.member_no::text, greatest(6, length(m.member_no::text)), '0'), mt.name, '#' || f.ref_id) END,
 			COALESCE(b.currency, w.currency, '')
 		FROM stored_faults f LEFT JOIN store_members m ON f.kind = '`+faultMemberSpent+`' AND m.id = f.ref_id LEFT JOIN brands br ON br.id = m.brand_id
 			LEFT JOIN branches b ON b.id = m.branch_id
 			LEFT JOIN wallet_accounts w ON f.kind = '`+faultFeeMonth+`' AND w.id = f.ref_id LEFT JOIN merchants mt ON mt.id = w.merchant_id
+			LEFT JOIN orders o ON f.kind = '`+faultOrderMoney+`' AND o.id = f.ref_id
+			LEFT JOIN branches gb ON (f.kind IN ('`+faultOrderMoney+`', '`+faultGrowStore+`') OR (f.kind = '`+faultGrowRead+`' AND f.part <> 'hq')) AND gb.id = f.scope_id
+			LEFT JOIN merchants gm ON (f.kind = '`+faultGrowChain+`' OR (f.kind = '`+faultGrowRead+`' AND f.part = 'hq')) AND gm.id = f.scope_id
 		WHERE f.fixed_at IS NULL ORDER BY f.id`, nil, func(r pgx.Rows) error {
 		var f StoredFault
 		if err := r.Scan(&f.ID, &f.Kind, &f.RefID, &f.Part, &f.Stored, &f.Live, &f.FoundAt, &f.SeenAt, &f.Told, &f.Scope, &f.Currency); err != nil {
 			return err
 		}
+		f.Group = f.group()
 		out = append(out, f)
 		return nil
 	})
 	return out, err
 }
 
-// FixStoredFaults works the numbers of these faults out again, once an
-// administrator looked at them, and answers how many.
+// FixStoredFaults closes these faults, once an administrator looked at them,
+// and answers how many: the kept numbers are worked out again. An order's
+// money is never changed here: that it was looked at is all there is to note.
 func (a *App) FixStoredFaults(ctx context.Context, actor AdminActor, ids []int64) (int, error) {
 	n := 0
 	err := a.inTx(ctx, func(tx pgx.Tx) error {
 		n = 0
-		var members, books []int64
+		var members, books, orders []int64
 		if err := rowsEach(ctx, tx, `UPDATE stored_faults SET fixed_at = now(), fixed_by = $2 WHERE id = ANY($1) AND fixed_at IS NULL
 			RETURNING kind, ref_id`, []any{ids, actor.ID}, func(r pgx.Rows) error {
 			var kind string
@@ -208,6 +265,8 @@ func (a *App) FixStoredFaults(ctx context.Context, actor AdminActor, ids []int64
 				members = append(members, ref)
 			case faultFeeMonth:
 				books = append(books, ref)
+			case faultOrderMoney:
+				orders = append(orders, ref)
 			}
 			n++
 			return nil
@@ -221,7 +280,7 @@ func (a *App) FixStoredFaults(ctx context.Context, actor AdminActor, ids []int64
 			return err
 		}
 		return adminAudit(ctx, tx, actor, "stored_faults.fixed", "stored_fault", ids[0], map[string]any{"ids": ids, "members": members,
-			"fee_books": books})
+			"fee_books": books, "orders": orders})
 	})
 	if err != nil || n == 0 {
 		return 0, err

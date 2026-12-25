@@ -223,6 +223,7 @@ func TestAdminOverview(t *testing.T) {
 	if len(o.Hour) != 60 || o.Errors == nil || o.StoresTotal == 0 {
 		t.Fatalf("overview shape: %d points, errors %v, %d stores", len(o.Hour), o.Errors, o.StoresTotal)
 	}
+	nightDone(t)
 	ordersBefore := o.OrdersToday
 
 	w := a.NewWorker(t.Logf, false)

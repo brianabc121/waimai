@@ -49,6 +49,7 @@ func TestWorkerHeartbeatAndTasks(t *testing.T) {
 	// once their time to accept is up, and a store that texts would text
 	_, err = a.DB.Exec(ctx, `UPDATE orders SET accept_deadline = now() + interval '1 day' WHERE acceptance_status='pending'`)
 	noErr(t, err)
+	nightDone(t) // the orders every other test left are TestOrderMoneyOverAll's
 
 	// before the first run every task is listed and counts as fine
 	st, err := a.WorkerStatus(ctx)
@@ -61,7 +62,7 @@ func TestWorkerHeartbeatAndTasks(t *testing.T) {
 		secs int
 	}{{"expire_pending", 5}, {"expire_addons", 5}, {"expire_change_requests", 5}, {"release_scheduled", 5}, {"group_runs", 5}, {"rider_calls", 5}, {"rider_trips", 60}, {"jobs", 5},
 		{"assist_sweep", 5}, {"assist_learn_resume", 5}, {"ai_batch_poll", 300}, {"move_files", 5}, {"check_domains", 60}, {"small_images", 300}, {"cleanup", 600}, {"settlements", 600}, {"fee_notes", 600}, {"fee_watch", 600}, {"tg_charge", 600}, {"wallet_check", 3600},
-		{"member_totals", 5}, {"fee_months", 600}, {"stored_check", 86400},
+		{"member_totals", 5}, {"fee_months", 600}, {"stored_check", 86400}, {"order_money", 86400}, {"growth", 86400},
 		{"opening_reminders", 600}, {"new_stores", 600}, {"ai_relay_check", 60}, {"assist_nightly", 600}, {"membership_reminders", 600}, {"comeback_reminders", 600},
 		{"class_waits", 600},
 		{"jobs_long", 5}, {"jobs_media", 5}, {"jobs_video", 5}, {"publish_posts", 5}, {"post_orders", 120}, {"hire_sweep", 600}, {"market_sweep", 600}, {"house_sweep", 600}, {"plaza_merge", 600}, {"group_clock", 5}, {"meetup_clock", 5}, {"hq_publish", 5},

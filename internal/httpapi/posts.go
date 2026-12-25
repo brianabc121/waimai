@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"context"
 	"github.com/gin-gonic/gin"
 
 	"github.com/brianabc121/waimai/internal/app"
@@ -106,8 +107,8 @@ func (s *Server) writePost(c *gin.Context) {
 }
 
 func (s *Server) communityOverview(c *gin.Context) {
-	out, err := s.App.CommunityOverview(c, c.Query("month"))
-	reply(c, out, err)
+	month := c.Query("month")
+	s.kept(c, s.overviews, func(ctx context.Context) (any, error) { return s.App.CommunityOverview(ctx, month) })
 }
 
 // viewer is who reads: the signed-in customer, or nobody.

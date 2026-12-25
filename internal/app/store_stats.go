@@ -830,14 +830,15 @@ func (a *App) StoreOverview(ctx context.Context, u *User, branchID int64, period
 	r.Refunds, r.Net = show(sum.Refunds), show(sum.Net)
 
 	// every key that has orders; every day, with orders or not
+	w := reconWin{from: p.From, to: p.To}
 	cells := func(key string, keys []string, every bool) ([]StatsCell, error) {
-		got, err := salesCells(ctx, a.DB, branchID, brands, p.From, p.To, "", key)
+		got, err := salesCells(ctx, a.DB, w, branchID, brands, "", key)
 		if err != nil {
 			return nil, err
 		}
 		out := []StatsCell{}
 		for _, k := range keys {
-			if c, ok := got[k]; ok || every {
+			if c, ok := got[branchID][k]; ok || every {
 				out = append(out, StatsCell{Key: k, Count: c.Count, Amount: show(c.Amount)})
 			}
 		}
@@ -855,7 +856,7 @@ func (a *App) StoreOverview(ctx context.Context, u *User, branchID int64, period
 
 	// the goods: a head office good as one, the store's own by its good, a
 	// line of no good by its name
-	lines, err := goodsSold(ctx, a.DB, branchID, brands, p.From, p.To, "")
+	lines, err := goodsSold(ctx, a.DB, w, branchID, brands, "")
 	if err != nil {
 		return nil, err
 	}
@@ -865,7 +866,7 @@ func (a *App) StoreOverview(ctx context.Context, u *User, branchID int64, period
 	}
 	byKey := map[string]*item{}
 	var items []*item
-	for _, l := range lines {
+	for _, l := range lines[branchID] {
 		key := "line:" + l.name
 		switch {
 		case l.hq > 0:

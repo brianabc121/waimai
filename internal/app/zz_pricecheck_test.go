@@ -56,6 +56,13 @@ func TestFeeMonthsOverAll(t *testing.T) {
 	storeLedgersOverAll(t)
 }
 
+// The stores read together for the head office are what they are alone
+// (docs/RECOMPUTE_DESIGN.md CF12, rule LS6).
+func TestHQStoresOverAll(t *testing.T) {
+	need(t)
+	hqTogetherAsAlone(t)
+}
+
 // Every store's books that the tests of the package moved (docs/PRICING_CHECK.md
 // §2.2g, KC1–KC5): the sums, the worth of a book, and the replay.
 func TestStockCheckOverAll(t *testing.T) {

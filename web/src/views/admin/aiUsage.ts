@@ -20,7 +20,10 @@ extend({
   'ai.c.calls': ['调用', 'Calls'], 'ai.c.failed': ['失败', 'Failed'], 'ai.c.input': ['输入', 'Input'], 'ai.c.output': ['输出', 'Output'], 'ai.c.cache': ['缓存', 'Cache'],
   'ai.c.tokens': ['合计', 'Total'], 'ai.c.cost': ['估算费用', 'Est. cost'], 'ai.c.last': ['最近', 'Last'], 'ai.c.time': ['时间', 'Time'], 'ai.c.who': ['操作人', 'By'],
   'ai.c.ref': ['关联', 'Linked to'], 'ai.c.millis': ['用时', 'Took'], 'ai.c.status': ['状态', 'Status'],
-  'ai.calls': ['调用明细', 'Calls'], 'ai.calls_hint': ['点一行看溯源：同一任务的所有调用、原图和导入结果', 'Click a row to trace it: every call of the same task, the pictures and the import'],
+  'ai.calls': ['调用明细', 'Calls'], 'ai.calls_hint': ['点一行看溯源：同一任务的所有调用、原图和导入结果。明细留 180 天', 'Click a row to trace it: every call of the same task, the pictures and the import. Calls are listed for 180 days'],
+  'ai.months': ['更早的用量', 'Earlier months'],
+  'ai.months_hint': ['180 天前的调用只留每月每店的合计（月份按 UTC），上面的数里没有算它们；正好跨过 180 天的那个月，两边加起来才是全月', 'Calls older than 180 days stay as a month\'s sum for each store (UTC months) and are in none of the figures above; the month the 180 days fall in is partly in both'],
+  'ai.c.month': ['月份', 'Month'],
   'ai.ok': ['成功', 'OK'], 'ai.failed': ['失败', 'Failed'], 'ai.no_calls': ['这段时间没有调用', 'No calls in this period'],
   'ai.f.menu_image_read': ['图片识别导入', 'Import from pictures'], 'ai.f.vision_test': ['识别测试', 'Picture test'], 'ai.f.relay_test': ['连接测试', 'Connection test'],
   'ai.f.translate_menu': ['商品目录翻译', 'Catalog translation'], 'ai.f.translate_platform': ['商城文案翻译', 'Mall text translation'], 'ai.f.translate_ui': ['界面文字翻译', 'Interface translation'],
@@ -112,6 +115,7 @@ export interface Summary {
   days: { day: string; calls: number; input_tokens: number; output_tokens: number; tokens: number; cost_usd: number }[]
   service: { source: string; protocol: string; endpoint: string; lines: number }
   lines: Line[]
+  months: { month: string; merchant_id: number; merchant_name: string; branch_id: number; branch_name: string; calls: number; failed: number; tokens: number; cost_usd: number }[]
 }
 export interface Line extends Totals { relay_id: number | null; key_id: number | null; relay_name: string; key_hint: string; endpoint: string; rate: number; switched: number; millis: number }
 export interface ImportTrace {

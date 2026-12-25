@@ -47,7 +47,7 @@ if (typeof window !== 'undefined') {
 }
 const active = () => Date.now() - touched < 10 * 60 * 1000 ? '1' : '0'
 
-export async function api<T = any>(method: string, path: string, body?: unknown, headers: Record<string, string> = {}, why = true): Promise<T> {
+export async function api<T = any>(method: string, path: string, body?: unknown, headers: Record<string, string> = {}, why = true, head?: (h: Headers) => void): Promise<T> {
   if (method === 'GET') path = withParams(path, viewParams(path))
   if (method !== 'GET' && body !== undefined) {
     const z = await fixZawgyi(path, body)
@@ -71,11 +71,12 @@ export async function api<T = any>(method: string, path: string, body?: unknown,
   if (!res.ok) {
     const e = data?.error ?? {}
     // the platform opening a conversation says why (SEC-8), then it opens
-    if (e.code === 'VIEW_REASON' && method === 'GET' && why && await askViewReason(path)) return api<T>(method, path.replace(/[?&]reason=[^&]*&note=[^&]*/, ''), body, headers, false)
+    if (e.code === 'VIEW_REASON' && method === 'GET' && why && await askViewReason(path)) return api<T>(method, path.replace(/[?&]reason=[^&]*&note=[^&]*/, ''), body, headers, false, head)
     // the merchant can only look for what it owes the platform: one dialog says so, on whichever page (feeRefused.ts)
     if (e.code === 'FEE_LOCKED') feeRefused.lock = e.details ?? {}
     throw new ApiError(res.status, e.code ?? 'UNKNOWN', limitText(e) ?? e.message ?? res.statusText, e.details)
   }
+  head?.(res.headers)
   return data as T
 }
 
@@ -114,6 +115,13 @@ export async function lastWord(method: 'POST' | 'PUT', path: string, body: unkno
 }
 
 export const get = <T = any>(path: string) => api<T>('GET', path)
+// getKept reads what the server keeps for a few minutes (internal/httpapi/
+// kept.go), and when it was worked out, for KeptAt.vue; fresh works it out anew.
+export async function getKept<T = any>(path: string, fresh = false): Promise<{ data: T; at: string }> {
+  let at = ''
+  const data = await api<T>('GET', fresh ? path + (path.includes('?') ? '&' : '?') + 'fresh=1' : path, undefined, {}, true, h => { at = h.get('X-Kept-At') ?? '' })
+  return { data, at }
+}
 export const post = <T = any>(path: string, body: unknown = {}, headers?: Record<string, string>) => api<T>('POST', path, body, headers)
 export const put = <T = any>(path: string, body: unknown) => api<T>('PUT', path, body)
 export const patch = <T = any>(path: string, body: unknown) => api<T>('PATCH', path, body)

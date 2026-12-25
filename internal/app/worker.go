@@ -62,6 +62,8 @@ var workerTasks = []struct {
 	{"member_totals", workerTick},
 	{"fee_months", cleanupInterval},
 	{"stored_check", storedCheckInterval},
+	{"order_money", storedCheckInterval},
+	{"growth", storedCheckInterval},
 	{"opening_reminders", cleanupInterval},
 	{"new_stores", cleanupInterval},
 	{"ai_relay_check", relayCheckInterval},
@@ -185,6 +187,7 @@ type Worker struct {
 	lastCleanup     time.Time
 	lastBooks       time.Time
 	lastStored      time.Time
+	lastNight       time.Time
 	lastAttribution time.Time
 	lastTrips       time.Time
 	lastDomains     time.Time
@@ -278,6 +281,7 @@ func (w *Worker) Tick(ctx context.Context) {
 	w.tickSlow(ctx)
 	w.tickBooks(ctx)
 	w.tickStored(ctx)
+	w.tickNight(ctx)
 	w.tickOrders(ctx)
 }
 
@@ -377,6 +381,17 @@ func (w *Worker) tickStored(ctx context.Context) {
 		w.runTask(ctx, "stored_check", w.app.StoredCheckDue)
 		w.lastStored = time.Now()
 	}
+}
+
+// tickNight is the lane of the checks that go over a lot at night, once each
+// (docs/RECOMPUTE_DESIGN.md CF13): it may take minutes and nothing waits for it.
+func (w *Worker) tickNight(ctx context.Context) {
+	if time.Since(w.lastNight) <= cleanupInterval {
+		return
+	}
+	w.runTask(ctx, "order_money", w.app.OrderMoneyDue)
+	w.runTask(ctx, "growth", w.app.GrowthDue)
+	w.lastNight = time.Now()
 }
 
 // tickSlow is the loop of the housekeeping that may take a while; the
@@ -556,13 +571,13 @@ func (w *Worker) Stop() {
 
 // RunWorker loops until ctx is cancelled: the order timers and the heartbeat
 // in one loop, the quick jobs (texts, pushes, alerts) in another, the
-// housekeeping in a third, and the money books, the long jobs and the media
-// in their own.
+// housekeeping in a third, and the money books, the kept numbers, the
+// nightly checks, the long jobs and the media in their own.
 func (a *App) RunWorker(ctx context.Context, logf func(string, ...any), embedded bool) {
 	w := a.NewWorker(logf, embedded)
 	defer w.Stop()
 	var lanes sync.WaitGroup
-	for _, tick := range []func(context.Context){w.tickJobs, w.tickSlow, w.tickBooks, w.tickStored, w.tickLong, w.tickMedia, w.tickVideo} {
+	for _, tick := range []func(context.Context){w.tickJobs, w.tickSlow, w.tickBooks, w.tickStored, w.tickNight, w.tickLong, w.tickMedia, w.tickVideo} {
 		lanes.Go(func() { loop(ctx, tick) })
 	}
 	loop(ctx, w.tickOrders)

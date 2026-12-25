@@ -8,12 +8,13 @@
 // (FW10).
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { ApiError, get, post } from '../../api'
+import { ApiError, get, getKept, post } from '../../api'
 import { amountMinor } from '../../amountText'
 import { extend, locale, money, t } from '../../i18n'
 import { latest, stableKey } from '../../retry'
 import { FEE_LINE_KINDS, type FeeBook, type FeeLine, type FeeLineList, type FeeSummary, feeSourceName, ofOrder, rateText } from '../../fees'
 import FeeStatements from '../FeeStatements.vue'
+import KeptAt from '../KeptAt.vue'
 import { clock, dayOf, fromInput } from '../staff/time'
 import AdminFeeAccounts from './AdminFeeAccounts.vue'
 import AdminFeeHand, { type FeeHandKind } from './AdminFeeHand.vue'
@@ -100,9 +101,10 @@ const rows = ref<AdminFeeRow[]>([]), totals = ref<AdminFeeTotal[]>([])
 // of all merchants, whatever was searched for: how many are stopped, how many others reached a reminder
 const stopped = ref(0), near = ref(0)
 const q = ref('')
-async function loadMerchants() {
-  const r = await get<{ rows: AdminFeeRow[]; totals: AdminFeeTotal[]; stopped: number; near: number }>('/admin/fees/merchants' + (q.value.trim() ? `?q=${encodeURIComponent(q.value.trim())}` : ''))
-  rows.value = r.rows; totals.value = r.totals; stopped.value = r.stopped; near.value = r.near
+const merchantsAt = ref(''), busy = ref(false)
+async function loadMerchants(fresh: boolean) {
+  const { data: r, at } = await getKept<{ rows: AdminFeeRow[]; totals: AdminFeeTotal[]; stopped: number; near: number }>('/admin/fees/merchants' + (q.value.trim() ? `?q=${encodeURIComponent(q.value.trim())}` : ''), fresh)
+  merchantsAt.value = at; rows.value = r.rows; totals.value = r.totals; stopped.value = r.stopped; near.value = r.near
 }
 // the lists as files: what the page lists now, as it is filtered (§13.4)
 const xlsx = () => `format=xlsx&lang=${locale.value}`
@@ -236,15 +238,16 @@ function find() {
   void load()
 }
 
-async function load() {
-  error.value = ''
+async function load(fresh = false) {
+  error.value = ''; busy.value = true
   try {
-    if (tab.value === 'merchants') await loadMerchants()
+    if (tab.value === 'merchants') await loadMerchants(fresh)
     else if (tab.value === 'rates') await loadRates()
     else if (tab.value === 'lines') await loadLines()
   } catch (e) {
     error.value = tab.value === 'lines' && e instanceof ApiError && e.status === 404 ? t('ad.fee.l.nobody', { n: asked.merchant }) : (e as Error).message
   }
+  busy.value = false
 }
 onMounted(() => { fromAddress(); void load() })
 watch([tab, () => route.query.merchant, () => route.query.currency], ([k], [was]) => {
@@ -274,12 +277,13 @@ watch([tab, () => route.query.merchant, () => route.query.currency], ([k], [was]
           </div>
         </div>
       </div>
-      <form class="row wrap" style="gap:6px;align-items:center" @submit.prevent="load">
+      <form class="row wrap" style="gap:6px;align-items:center" @submit.prevent="load()">
         <input v-model="q" :placeholder="t('ad.fee.search')" style="max-width:260px" data-testid="afee-q" />
         <button class="btn small">{{ t('ad.fee.go') }}</button>
         <span v-if="stopped" class="tag bad" data-testid="afee-stopped">{{ t('ad.fee.k.stopped', { n: stopped }) }}</span>
         <span v-if="near" class="tag warn" data-testid="afee-near">{{ t('ad.fee.k.near', { n: near }) }}</span>
         <span class="grow"></span>
+        <KeptAt :at="merchantsAt" :busy="busy" @refresh="load(true)" />
         <a class="btn small" :href="merchantsFile" download data-testid="afee-merchants-file">{{ t('ad.fee.export') }}</a>
       </form>
       <div class="card" style="padding:0;overflow:auto">
