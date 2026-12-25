@@ -8,13 +8,13 @@ import { computed, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ApiError } from '../../../api'
 import { intlTag, t } from '../../../i18n'
-import { catLook, catName, feeText, meetupPath, spanText, whenText, type MeetupPage } from '../../../meetups'
+import { catLook, catName, feeText, meetupPath, spanText, whenText } from '../../../meetups'
 import { latest } from '../../../retry'
 import { fmtDate } from '../util'
 import './community'
 import {
   ADMIN_MEETUP_TABS, adminMeetup, adminMeetups, adminNoShows, blockMeetupHost, decideNoShow, MEETUP_MODES, MEETUP_RULE_KEYS, meetupCountries, meetupRules, saveMeetupRules, setMeetupCountry,
-  type AdminMeetup, type AdminMeetupTab, type AdminNoShow, type MeetupCountry, type MeetupMode, type MeetupRules,
+  type AdminMeetup, type AdminMeetupPage, type AdminMeetupTab, type AdminNoShow, type MeetupCountry, type MeetupMode, type MeetupRules,
 } from './meetupsAdmin'
 
 const route = useRoute(), router = useRouter()
@@ -25,7 +25,8 @@ const tab = ref<Tab>(tabOf(route.query.tab))
 watch(tab, v => void router.replace({ query: { ...route.query, tab: v === 'review' ? undefined : v, id: undefined } }))
 watch(() => route.query.tab, q => { if (tab.value !== tabOf(q)) tab.value = tabOf(q) })
 const listTab = computed<AdminMeetupTab | null>(() => (ADMIN_MEETUP_TABS as string[]).includes(tab.value) ? tab.value as AdminMeetupTab : null)
-const error = ref(''), note = ref('')
+const error = ref(''), note = ref(''), bad = ref(false)
+function tell(s: string, wrong = false) { note.value = s; bad.value = wrong }
 const say = (e: unknown) => e instanceof ApiError ? e.message : String(e)
 
 // ---- the list ----
@@ -57,11 +58,12 @@ const sourcesLine = (m: AdminMeetup) => m.sources.map(s => t('cy.src.' + s)).joi
 
 // ---- one meetup ----
 const openId = computed(() => Number(route.query.id) || 0)
-const row = computed(() => list.value.find(m => m.id === openId.value) ?? null)
-const cur = ref<MeetupPage | null>(null)
-async function read() {
+const cur = ref<AdminMeetupPage | null>(null)
+// its host's state and its case come with it: the list may be on another page, tab or search (review d70f746 F20-12)
+const row = computed(() => cur.value?.row ?? list.value.find(m => m.id === openId.value) ?? null)
+async function read(again = false) {
   const id = openId.value
-  cur.value = null
+  if (!again) cur.value = null
   if (!id) return
   try {
     const v = await adminMeetup(id)
@@ -91,24 +93,27 @@ async function block(days: number) {
   const m = row.value ?? cur.value
   if (!m || busy.value) return
   note.value = ''
-  if (days !== 0 && !why.value.trim()) { note.value = t('ad.hz.need_why'); return }
+  if (days !== 0 && !why.value.trim()) { tell(t('ad.hz.need_why'), true); return }
   if (days !== 0 && !window.confirm(t('ad.hz.block_confirm', { name: m.host?.name ?? '' }))) return
   busy.value = true
   try {
     await blockMeetupHost(m.id, days, why.value.trim())
-    why.value = ''; note.value = t('ad.hz.done')
-    await load()
-  } catch (e) { note.value = say(e) } finally { busy.value = false }
+    why.value = ''; tell(t('ad.hz.done'))
+    await Promise.all([read(true), load()])
+  } catch (e) { tell(say(e), true) } finally { busy.value = false }
 }
 
 // ---- 没来 said why (HZ35) ----
 const nsTab = ref<'said' | 'done'>('said'), noshows = ref<AdminNoShow[]>([]), nsMore = ref(false), nsNote = reactive<Record<string, string>>({})
 const nsKey = (x: AdminNoShow) => `${x.meetup_id}:${x.customer_id}`
+const nsTurn = latest()
 async function loadNoShows(next = false) {
+  const mine = nsTurn.next()
   try {
     const r = await adminNoShows(nsTab.value, next ? noshows.value.length : 0)
+    if (!mine()) return
     noshows.value = next ? [...noshows.value, ...r.noshows] : r.noshows; nsMore.value = r.more
-  } catch (e) { error.value = say(e) }
+  } catch (e) { if (mine()) error.value = say(e) }
 }
 watch([tab, nsTab], ([v]) => { if (v === 'noshows') void loadNoShows() }, { immediate: true })
 async function decideNs(x: AdminNoShow, lift: boolean) {
@@ -117,11 +122,13 @@ async function decideNs(x: AdminNoShow, lift: boolean) {
     await decideNoShow(x.meetup_id, x.customer_id, lift, nsNote[nsKey(x)] ?? '')
     noshows.value = noshows.value.filter(y => nsKey(y) !== nsKey(x))
     counts.noshows = Math.max(0, counts.noshows - 1)
-    note.value = t('ad.hz.saved')
-  } catch (e) { note.value = say(e) }
+    tell(t('ad.hz.saved'))
+  } catch (e) { tell(say(e), true) }
 }
 
 // ---- the numbers ----
+// read by the watcher below as the page is made, so it stands above it (review d70f746 F20-2)
+const countries = ref<MeetupCountry[]>([])
 const rules = ref<MeetupRules | null>(null)
 const words = reactive({ block: '', held: '' })
 const lines = (s: string) => s.split(/[\n,，、]/).map(w => w.trim()).filter(Boolean)
@@ -138,25 +145,29 @@ async function saveRules() {
   try {
     rules.value = await saveMeetupRules({ ...rules.value, block_words: lines(words.block), held_words: lines(words.held) })
     words.block = rules.value.block_words.join('\n'); words.held = rules.value.held_words.join('\n')
-    note.value = t('ad.hz.saved')
-  } catch (e) { note.value = say(e) }
+    tell(t('ad.hz.saved'))
+  } catch (e) { tell(say(e), true) }
 }
 
 // ---- each country's switch ----
-const countries = ref<MeetupCountry[]>([])
 const regions = (() => { try { return new Intl.DisplayNames([intlTag()], { type: 'region' }) } catch { return null } })()
 const countryName = (cc: string) => { try { return regions?.of(cc) || cc } catch { return cc } }
-async function setCountry(c: MeetupCountry) {
+async function setCountry(c: MeetupCountry): Promise<boolean> {
   note.value = ''
-  try { await setMeetupCountry(c); note.value = t('ad.hz.saved') } catch (e) { note.value = say(e) }
+  try { await setMeetupCountry(c); tell(t('ad.hz.saved')); return true } catch (e) { tell(say(e), true); return false }
+}
+// the list shows what is kept: one not saved goes back to it (review d70f746 F20-11)
+async function pickMode(e: Event, c: MeetupCountry) {
+  const el = e.target as HTMLSelectElement, mode = el.value as MeetupMode
+  if (await setCountry({ country: c.country, mode })) c.mode = mode
+  el.value = c.mode
 }
 const adding = reactive({ cc: '', mode: 'off' as MeetupMode })
 async function addCountry() {
   const cc = adding.cc.trim().toUpperCase()
   if (!/^[A-Z]{2}$/.test(cc)) return
   const c = { country: cc, mode: adding.mode }
-  await setCountry(c)
-  if (note.value === t('ad.hz.saved')) {
+  if (await setCountry(c)) {
     countries.value = [...countries.value.filter(x => x.country !== cc), c].sort((a, b) => a.country.localeCompare(b.country))
     adding.cc = ''
   }
@@ -172,7 +183,7 @@ async function addCountry() {
         <i v-if="k === 'noshows' && counts.noshows" class="n">{{ counts.noshows }}</i></button>
     </div>
     <div v-if="error" class="banner bad">{{ error }}</div>
-    <div v-if="note" class="banner ok" data-testid="cyh-note" @click="note = ''">{{ note }}</div>
+    <div v-if="note" class="banner" :class="bad ? 'bad' : 'ok'" data-testid="cyh-note" @click="note = ''">{{ note }}</div>
 
     <template v-if="listTab">
       <div class="cyh-bar">
@@ -196,7 +207,7 @@ async function addCountry() {
               </tr>
             </tbody>
           </table>
-          <button v-if="more" type="button" class="btn link small more" data-testid="cyh-more" @click="load(true)">{{ t('ad.hz.more', { n: 30 }) }}</button>
+          <button v-if="more" type="button" class="btn link small more" data-testid="cyh-more" @click="load(true)">{{ t('ad.hz.more', { n: 20 }) }}</button>
         </div>
 
         <div v-if="!cur" class="card muted small none">{{ t('ad.hz.pick_one') }}</div>
@@ -280,7 +291,7 @@ async function addCountry() {
         <tbody>
           <tr v-for="c in countries" :key="c.country" data-testid="cyh-country-row" :data-cc="c.country">
             <td>{{ countryName(c.country) }} <small>{{ c.country }}</small></td>
-            <td><select v-model="c.mode" data-testid="cyh-mode" @change="setCountry(c)"><option v-for="m in MEETUP_MODES" :key="m" :value="m">{{ t('ad.hz.m.' + m) }}</option></select></td>
+            <td><select :value="c.mode" data-testid="cyh-mode" @change="pickMode($event, c)"><option v-for="m in MEETUP_MODES" :key="m" :value="m">{{ t('ad.hz.m.' + m) }}</option></select></td>
           </tr>
         </tbody>
       </table>

@@ -125,6 +125,9 @@ extend({
   'hz.sm.f.class_fixed': ['课程活动的时间和人数跟着课程场次，要改请到课表里改', 'A class\'s event follows its session: change it in the timetable'],
   'hz.sm.f.preview': ['顾客看到的样子', 'As customers see it'], 'hz.sm.f.preview_sub': ['广场、动态、群里的活动卡', 'Its card in the plaza, the feed and groups'],
   'hz.sm.f.saved': ['已保存', 'Saved'], 'hz.sm.f.published': ['活动已发出', 'The event is out'],
+  'hz.sm.f.published_out': ['活动已发出，但没有发到动态：这个品牌今天的活动动态用完了，或者店铺、城市现在不能发。之后可以在这里再点“发到动态”',
+    'The event is out, but not in the feed: the brand has used today\'s event posts, or the store or its city cannot post now. Try again here later'],
+  'hz.sm.f.published_held': ['活动已发出，动态要等平台先看一下', 'The event is out; the platform checks its post in the feed first'],
   'hz.sm.f.copy_note': ['从“{title}”复制：时间要重新选', 'Copied from "{title}": pick a new time'],
   // its page in the back office
   'hz.sm.m.stats': ['活动数据', 'What it brought'], 'hz.sm.m.views': ['看过', 'Seen'], 'hz.sm.m.opens': ['点开', 'Opened'],
@@ -137,4 +140,6 @@ extend({
   'hz.sm.m.class_desk': ['名单和签到在“服务 → 课程”里管：前台给课程签到就是活动签到，取消这节课活动跟着取消', 'Its people and check-in are the class\'s, in Services → Classes; cancelling the session calls the event off'],
   'hz.sm.m.feed_in': ['已发到动态', 'In the feed'], 'hz.sm.m.feed_put': ['发到动态', 'Post in the feed'],
   'hz.sm.m.feed_done': ['已发到动态', 'Posted in the feed'], 'hz.sm.m.feed_held': ['发到动态了，平台先看一下', 'Posted; the platform checks it first'],
+  'hz.sm.m.feed_out': ['没有发到动态：这个品牌今天的活动动态用完了，或者店铺、城市现在不能发',
+    'Not in the feed: the brand has used today\'s event posts, or the store or its city cannot post now'],
 })

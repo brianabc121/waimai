@@ -23,7 +23,7 @@ import { t } from '../../i18n'
 import { tick } from '../../tick'
 import { mall } from '../../mall'
 import {
-  answerMove, catLook, catName, closesText, countText, couponText, feeText, joinMeetup, joinMeetupGroup, leaveMeetup, leftText, meetupError, meetupHidden,
+  answerMove, catLook, catName, closesText, countText, couponText, feeText, gateAge, joinMeetup, joinMeetupGroup, leaveMeetup, leftText, meetupError, meetupHidden,
   meetupInterest, meetupPage, phaseText, preUntilOf, progressText, seriesText, setAgainOff, soonText, spanText, whenText, withdrawMeetupGroupAsk, type MeetupPage,
 } from '../../meetups'
 import { money } from '../../moneyFmt'
@@ -41,7 +41,7 @@ const props = defineProps<{ code: string }>()
 const route = useRoute(), router = useRouter()
 const m = ref<MeetupPage | null>(null)
 const error = ref(''), gone = ref(''), busy = ref(false), note = ref('')
-const sharing = ref(false), joining = ref(false), gating = ref(false), calOpen = ref(false)
+const sharing = ref(false), joining = ref(false), gating = ref(false), calOpen = ref(false), ageMin = ref(16)
 // opened from the host's check-in code (HZ34): /events/<code>?ci=<token>
 const token = computed(() => typeof route.query.ci === 'string' ? route.query.ci : '')
 const j = reactive({ plus: 0, answers: [] as string[], hidden: false, promise: false, group: true, error: '', name: '', wait: false })
@@ -63,7 +63,14 @@ async function load() {
 }
 onMounted(async () => {
   await loadCustomer(); await load()
-  if (!customer.verified || !canJoin.value) return
+  if (!customer.verified) return
+  // back from signing in to say "感兴趣": it is said, once (review d70f746 F20-24)
+  if (route.query.interest === '1') {
+    void router.replace({ query: { ...route.query, interest: undefined } })
+    if (m.value && !over.value && (!mine.value || mine.value === 'left')) await act(() => meetupInterest(m.value!.id, true, props.code.toUpperCase()))
+    return
+  }
+  if (!canJoin.value) return
   // back from signing in: the sheet one was opening (?join=1 signing up, ?group=1 its group first)
   if (route.query.join === '1') openJoin()
   else if (route.query.group === '1' && preShown.value && !m.value?.my_group && !m.value?.group_full) openGroup()
@@ -132,7 +139,7 @@ async function joinGroup() {
     grouping.value = false
     if (r.asked) { say(t('hz.gs.asked')); await load() } else if (r.group_id) await router.push(`/groups/${r.group_id}`)
   } catch (e) {
-    if (e instanceof ApiError && e.code === 'COMMUNITY_GATE') gGating.value = true
+    if (e instanceof ApiError && e.code === 'COMMUNITY_GATE') { ageMin.value = gateAge(e); gGating.value = true }
     else gError.value = meetupError(e)
   }
   busy.value = false
@@ -141,7 +148,7 @@ const withdrawAsk = () => { const x = m.value; if (x) void act(() => withdrawMee
 async function changed(s: string) { if (s) say(s); await load() }
 
 function say(s: string) { note.value = s; window.setTimeout(() => { if (note.value === s) note.value = '' }, 2600) }
-async function signIn() { await router.push(loginRoute(route.path + '?join=1')) }
+const signIn = (to = 'join') => router.push(loginRoute(`${route.path}?${to}=1`))
 function openJoin() {
   const x = m.value
   if (!x) return
@@ -162,7 +169,7 @@ async function join() {
     say(t(x.class ? (r.status === 'wait' ? 'hz.class.waiting' : 'hz.class.booked') : 'hz.j.done.' + r.status))
     await load()
   } catch (e) {
-    if (e instanceof ApiError && e.code === 'COMMUNITY_GATE') gating.value = true
+    if (e instanceof ApiError && e.code === 'COMMUNITY_GATE') { ageMin.value = gateAge(e); gating.value = true }
     else j.error = meetupError(e)
   }
   busy.value = false
@@ -174,7 +181,7 @@ async function act(f: () => Promise<unknown>) {
   busy.value = false
 }
 async function interest() {
-  if (!customer.verified) { void signIn(); return }
+  if (!customer.verified) { void signIn('interest'); return }
   const x = m.value
   if (x) await act(() => meetupInterest(x.id, mine.value !== 'interested', props.code.toUpperCase()))
 }
@@ -339,7 +346,7 @@ const againTell = async (on: boolean) => { const x = m.value; if (x) await act((
       <div class="acts" data-testid="meetup-acts">
         <template v-if="host">
           <router-link :to="`/events/${m.code}/manage`" class="btn" data-testid="meetup-manage">{{ t('hz.manage') }}</router-link>
-          <router-link v-if="!over" :to="`/events/${m.code}/edit`" class="btn" data-testid="meetup-edit">{{ t('hz.edit') }}</router-link>
+          <router-link v-if="!over && m.phase !== 'started'" :to="`/events/${m.code}/edit`" class="btn" data-testid="meetup-edit">{{ t('hz.edit') }}</router-link>
           <button type="button" class="btn primary grow" @click="sharing = true">{{ t('hz.share') }}</button>
         </template>
         <template v-else-if="inIt && !over">
@@ -361,7 +368,7 @@ const againTell = async (on: boolean) => { const x = m.value; if (x) await act((
       <form class="sheet" data-testid="meetup-join-sheet" @submit.prevent="join">
         <div class="sheet-head"><b>{{ t('hz.j.title', { title: m.title }) }}</b></div>
         <div class="sheet-body">
-          <MeetupGate v-if="gating" @done="gating = false; join()" />
+          <MeetupGate v-if="gating" :age-min="ageMin" @done="gating = false; join()" />
           <template v-else>
             <label v-for="(q, i) in m.questions" :key="i" class="q"><span>{{ t('hz.j.asks', { name: m.host.name, q }) }}</span>
               <input v-model="j.answers[i]" maxlength="200" :placeholder="t('hz.j.answer_ph')" :data-testid="'meetup-answer-' + i" /></label>
@@ -391,7 +398,7 @@ const againTell = async (on: boolean) => { const x = m.value; if (x) await act((
       <form class="sheet" data-testid="meetup-pre-sheet" :data-ask="!!m.group_ask" @submit.prevent="joinGroup">
         <div class="sheet-head"><b>{{ m.title }}</b><small class="muted">{{ t('hz.gs.who', { n: m.group_members ?? 0, signed: signedIn, name: m.host.name }) }}</small></div>
         <div class="sheet-body gs">
-          <MeetupGate v-if="gGating" @done="gGating = false; joinGroup()" />
+          <MeetupGate v-if="gGating" :age-min="ageMin" @done="gGating = false; joinGroup()" />
           <template v-else-if="m.group_ask">
             <p class="ln">🔒 {{ t('hz.gs.ask', { name: m.host.name, hours: m.group_hours ?? 24 }) }}</p>
             <label class="q"><span class="small muted">{{ t('hz.gs.note', { name: m.host.name }) }}</span>

@@ -22,12 +22,19 @@ func (s *Server) dispatchBoard(c *gin.Context) {
 	if !ok {
 		return
 	}
+	ids, ok := idsParam(c)
+	if !ok {
+		return
+	}
 	b, err := s.App.Dispatch(c, bid)
 	if err != nil {
 		fail(c, err)
 		return
 	}
 	ridersForKey(c, b.Riders)
+	if ids != nil {
+		b.Only(ids)
+	}
 	c.JSON(200, b)
 }
 

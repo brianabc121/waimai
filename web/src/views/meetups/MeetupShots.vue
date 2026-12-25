@@ -5,7 +5,7 @@
 // does not fit: then only they and its writer see it.
 import { computed, ref } from 'vue'
 import { locale, t } from '../../i18n'
-import { foldShot, meetupError, shootMeetup, whenText, type MeetupPage, type MeetupPhoto, type MeetupShot } from '../../meetups'
+import { askedAgain, foldShot, meetupError, shootMeetup, whenText, type MeetupPage, type MeetupPhoto, type MeetupShot } from '../../meetups'
 import { postPhoto } from '../../plaza'
 import { avatarOf, type PostFace } from '../../posts'
 import { newKey } from '../../api'
@@ -13,14 +13,14 @@ import { newKey } from '../../api'
 const props = defineProps<{ m: MeetupPage }>()
 const emit = defineEmits<{ changed: [note: string] }>()
 const host = computed(() => props.m.mine === 'host')
-const open = ref(false), busy = ref(false), error = ref(''), uploading = ref(0)
+const open = ref(false), busy = ref(false), error = ref(''), uploading = ref(0), asked = ref(false)
 const s = ref({ body: '', photos: [] as MeetupPhoto[], to_feed: true })
 let key = newKey()
 const MAX = 9
 const initial = (f: PostFace) => [...f.name][0] ?? ''
 const when = (x: MeetupShot) => whenText({ starts_at: x.at, tz: props.m.tz })
 
-function start() { s.value = { body: '', photos: [], to_feed: !!props.m.shot_to_feed }; error.value = ''; key = newKey(); open.value = true }
+function start() { s.value = { body: '', photos: [], to_feed: !!props.m.shot_to_feed }; error.value = ''; asked.value = false; key = newKey(); open.value = true }
 async function add(e: Event) {
   const input = e.target as HTMLInputElement
   const files = [...(input.files ?? [])].slice(0, Math.max(0, MAX - s.value.photos.length - uploading.value))
@@ -31,14 +31,14 @@ async function add(e: Event) {
     uploading.value--
   }
 }
-async function send() {
+async function send(anyway = false) {
   if (busy.value || !s.value.photos.length || uploading.value) return
-  busy.value = true; error.value = ''
+  busy.value = true; error.value = ''; asked.value = false
   try {
-    const r = await shootMeetup(props.m.id, { body: s.value.body.trim(), photos: s.value.photos, to_feed: !!props.m.shot_to_feed && s.value.to_feed, lang: locale.value }, key)
+    const r = await shootMeetup(props.m.id, { body: s.value.body.trim(), photos: s.value.photos, to_feed: !!props.m.shot_to_feed && s.value.to_feed, lang: locale.value, anyway }, key)
     open.value = false
     emit('changed', r.status === 'published' ? t('hz.sh.sent') : t('hz.sh.checking'))
-  } catch (e) { error.value = meetupError(e) }
+  } catch (e) { error.value = meetupError(e); asked.value = askedAgain(e) }
   busy.value = false
 }
 async function fold(x: MeetupShot) {
@@ -63,7 +63,7 @@ async function fold(x: MeetupShot) {
     </div>
 
     <div v-if="open" class="sheet-mask" @click.self="open = false">
-      <form class="sheet" data-testid="meetup-shoot-sheet" @submit.prevent="send">
+      <form class="sheet" data-testid="meetup-shoot-sheet" @submit.prevent="send()">
         <div class="sheet-head"><b>{{ t('hz.sh.sheet', { title: m.title }) }}</b></div>
         <div class="sheet-body grid">
           <div class="phs">
@@ -73,7 +73,8 @@ async function fold(x: MeetupShot) {
           </div>
           <textarea v-model="s.body" rows="3" maxlength="1000" :placeholder="t('hz.sh.body_ph')" data-testid="meetup-shoot-body" />
           <label v-if="m.shot_to_feed" class="ck"><input v-model="s.to_feed" type="checkbox" /><span>{{ t('hz.sh.feed') }}<small>{{ t('hz.sh.feed_sub') }}</small></span></label>
-          <div v-if="error" class="banner bad small">{{ error }}</div>
+          <div v-if="error" class="banner bad small" data-testid="meetup-shoot-error">{{ error }}
+            <button v-if="asked" type="button" class="btn small" :disabled="busy" data-testid="meetup-shoot-anyway" @click="send(true)">{{ t('hz.f.ask_anyway') }}</button></div>
         </div>
         <div class="sheet-foot"><button class="btn primary block" :disabled="busy || uploading > 0 || !s.photos.length" data-testid="meetup-shoot-go">{{ t('hz.sh.send') }}</button></div>
       </form>

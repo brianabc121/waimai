@@ -191,6 +191,24 @@ func TestFxFetchBackfillAndBoard(t *testing.T) {
 	if b.Local != "USD" || b.Hero.Base != "CNY" || b.Hero.Quote != "USD" {
 		t.Fatalf("unknown country: %+v", b.Hero)
 	}
+	// the plaza city's country when the page sent no country (HL2 ③)
+	var plazaID int64
+	if err := a.DB.QueryRow(ctx, `SELECT id FROM plazas WHERE country_code='TH' LIMIT 1`).Scan(&plazaID); err == nil {
+		b, err = a.FxBoardOf(ctx, app.FxBoardIn{Plaza: plazaID, Lang: "zh"})
+		noErr(t, err)
+		if b.Country != "TH" || b.From != "asked" {
+			t.Fatalf("by the plaza: %s %s", b.Country, b.From)
+		}
+	}
+	opts, err := a.FxCountryOptions(ctx)
+	noErr(t, err)
+	byCC := map[string]app.FxCountryOption{}
+	for _, o := range opts {
+		byCC[o.Country] = o
+	}
+	if byCC["PH"].Local != "PHP" || byCC["CN"].Local != "CNY" || byCC["JP"].Local != "JPY" {
+		t.Fatalf("countries: %d, PH %+v", len(opts), byCC["PH"])
+	}
 	// the customer's own list: known codes once, the local one and the card's left out
 	b, err = a.FxBoardOf(ctx, app.FxBoardIn{Country: "PH", List: "eur,XXX,EUR,php,cny,JPY", Lang: "zh"})
 	noErr(t, err)
