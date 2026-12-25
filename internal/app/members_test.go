@@ -318,9 +318,6 @@ func TestMemberPages(t *testing.T) {
 			t.Fatalf("%+v: %d", c.f, l.Total)
 		}
 	}
-	// sorted by what the worker worked out last
-	_, err = a.SettleMemberTotals(ctx)
-	noErr(t, err)
 	l, err = a.ListMembers(ctx, app.MemberFilter{BranchID: s.branchID, Sort: "spent", Page: app.Page{PageSize: 1}})
 	noErr(t, err)
 	if l.Total != 3 || len(l.Items) != 1 || l.Items[0].Name != "Chen" {

@@ -167,8 +167,7 @@ func (a *App) ListMembers(ctx context.Context, f MemberFilter) (*MemberList, err
 	}
 	// which twenty first, then what those twenty ordered: worked out for
 	// every member, a list of 15,000 took half a minute (docs/RECOMPUTE_DESIGN.md
-	// CF5). The sorts that need it of everybody go by what is kept (CF8), a few
-	// seconds behind the orders.
+	// CF5). The sorts that need it of everybody go by what is kept (CF8).
 	order, kept := "m.created_at DESC, m.id DESC", ""
 	switch f.Sort {
 	case "recent":
@@ -195,6 +194,7 @@ func (a *App) ListMembers(ctx context.Context, f MemberFilter) (*MemberList, err
 		order = "b.id, m.member_no"
 	}
 	if kept != "" {
+		a.settleMembersFirst(ctx)
 		kept = " LEFT JOIN " + kept + " s ON s.member_id = m.id"
 	}
 	limit, offset := f.limitOffset()

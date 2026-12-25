@@ -867,8 +867,9 @@ func (a *App) HQMembersOf(ctx context.Context, s *HQScope, f HQMemberFilter) (*H
 		where = append(where, "("+strings.Join(cond, " OR ")+")")
 	}
 	// where they order most and last, and in which order they are listed, by
-	// what is kept of each (docs/RECOMPUTE_DESIGN.md CF8), a few seconds behind
-	// the orders; those shown are worked out from the orders now
+	// what is kept of each (docs/RECOMPUTE_DESIGN.md CF8); those shown are
+	// worked out from the orders now
+	a.settleMembersFirst(ctx)
 	if f.UsualStore != 0 {
 		where = append(where, "t.usual_branch_id = "+arg(f.UsualStore))
 	}

@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"fmt"
+	"log"
 	"strings"
 	"time"
 
@@ -57,6 +58,9 @@ const (
 	// memberTotalsRounds bounds one run of the task: what is left waits five
 	// seconds.
 	memberTotalsRounds = 20
+	// memberTotalsNow is how many changes a list settles by itself before it
+	// goes by the totals.
+	memberTotalsNow = 200
 )
 
 // SettleMemberTotals works out again the members something changed for and
@@ -64,7 +68,7 @@ const (
 func (a *App) SettleMemberTotals(ctx context.Context) (int, error) {
 	n := 0
 	for range memberTotalsRounds {
-		members, lines, err := a.settleMembers(ctx)
+		members, lines, err := a.settleMembers(ctx, false)
 		n += members
 		if err != nil || lines < memberTotalsRound {
 			return n, err
@@ -73,12 +77,33 @@ func (a *App) SettleMemberTotals(ctx context.Context) (int, error) {
 	return n, nil
 }
 
-func (a *App) settleMembers(ctx context.Context) (members, lines int, err error) {
+// settleMembersFirst works out the few members something just changed for,
+// so that a list sorted or narrowed by what is kept takes in the order placed
+// a moment ago. When many wait (a brand's members moved, an import), the
+// worker goes on with them and the list is some seconds behind.
+func (a *App) settleMembersFirst(ctx context.Context) {
+	var due int
+	err := a.DB.QueryRow(ctx, `SELECT count(*) FROM (SELECT 1 FROM member_totals_due LIMIT $1) d`, memberTotalsNow+1).Scan(&due)
+	if err == nil && due > 0 && due <= memberTotalsNow {
+		_, _, err = a.settleMembers(ctx, true)
+	}
+	if err != nil && ctx.Err() == nil {
+		log.Printf("member totals: before a list: %v", err)
+	}
+}
+
+// settleMembers takes one round; when somebody else is at it, wait says to
+// go on after them, otherwise it is left to them.
+func (a *App) settleMembers(ctx context.Context, wait bool) (members, lines int, err error) {
 	err = a.inTx(ctx, func(tx pgx.Tx) error {
 		members, lines = 0, 0
-		// one worker at a time: what was read earlier is not written later
-		var mine bool
-		if err := tx.QueryRow(ctx, `SELECT pg_try_advisory_xact_lock(hashtext('member_totals'))`).Scan(&mine); err != nil || !mine {
+		// one at a time: what was read earlier is not written later
+		mine := true
+		if wait {
+			if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtext('member_totals'))`); err != nil {
+				return err
+			}
+		} else if err := tx.QueryRow(ctx, `SELECT pg_try_advisory_xact_lock(hashtext('member_totals'))`).Scan(&mine); err != nil || !mine {
 			return err
 		}
 		var due, ids []int64
