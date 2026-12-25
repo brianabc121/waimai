@@ -1,0 +1,569 @@
+<!doctype html><html lang="zh"><head><meta charset="utf-8"><title>功能助手 · 效果图</title>
+<!-- 功能助手（docs/HELPER_DESIGN.md）· 效果图原型。index.html?s=1..10 每一张图，node render.cjs 导出。
+     示意：马尼拉，现在是 12 月 25 日（周五）中午 12:10。店名、人名、数字都是示意。 -->
+<style>
+:root{--brand:#a02c20;--ink:#3b1f14;--muted:#7b6657;--line:#e6d8c4;--card:#fffdf9;--bg:#f7f1e7;--ok:#166345;--okbg:#e5f4e9;--warn:#754811;--warnbg:#f7e6c5;--bad:#a62721;--badbg:#fbe1dc;--blue:#285b82;--bluebg:#dcecfb;--gold:#c99a2e;--goldbg:#fbeec8;--hl:#f2b632}
+*{box-sizing:border-box}
+body{margin:0;font-family:"WenQuanYi Zen Hei","Noto Sans CJK SC",sans-serif;color:var(--ink);background:var(--bg);font-size:13px}
+b,.b{-webkit-text-stroke:.35px currentColor;font-weight:700}
+.frame{display:flex;width:max-content;flex-direction:column;align-items:flex-start;padding:22px;background:var(--bg)}
+.ttl{font-size:21px;-webkit-text-stroke:.5px var(--ink);margin:0 0 4px}
+.sub{font-size:13px;color:var(--muted);margin:0 0 16px;line-height:1.6;max-width:1500px}
+.pair{display:flex;gap:24px;align-items:flex-start}
+.col{display:flex;flex-direction:column;gap:10px;align-items:flex-start}
+.muted{color:var(--muted)}.small{font-size:12px}.sp{flex:1}.row{display:flex;gap:8px;align-items:center}
+.cap{background:#fff;border-radius:10px;padding:9px 13px;margin-top:12px;font-size:13px;line-height:1.65;color:#333}
+.cap b{color:var(--brand)}
+.lab{font-size:13.5px;-webkit-text-stroke:.35px var(--ink);margin:0 0 2px 4px}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:4px;border:1px solid var(--line);background:#fff;border-radius:8px;padding:6px 12px;font-size:13px;-webkit-text-stroke:.3px currentColor;white-space:nowrap}
+.btn.p{background:var(--brand);border-color:var(--brand);color:#fff}
+.btn.o{border:1.5px solid var(--brand);color:var(--brand);background:#fff}
+.btn.sm{padding:3px 9px;font-size:12px;border-radius:7px}
+.tag{display:inline-block;border-radius:6px;padding:1px 7px;font-size:11.5px;white-space:nowrap}
+.tag.warn{background:var(--warnbg);color:var(--warn)}.tag.ok{background:var(--okbg);color:var(--ok)}
+.tag.blue{background:var(--bluebg);color:var(--blue)}.tag.gray{background:#f1e9dd;color:#6d5a4a}
+.tag.gold{background:var(--goldbg);color:#7a5a12}.tag.red{background:var(--badbg);color:var(--bad)}
+.note{border-radius:10px;padding:8px 11px;font-size:12.5px;line-height:1.6}
+.note.gray{background:#efe7da;color:#5e4b3c}
+.note.warn{background:#fff4d6;color:#6b4407;border:1px solid #f0d394}
+.note.ok{background:#e9f6ec;color:#185a37;border:1px solid #bfe1c9}
+.note.blue{background:#eef4fb;color:#244e75;border:1px solid #c7dbf1}
+.sw{width:38px;height:22px;border-radius:12px;background:#1f7a4d;position:relative;flex:none;display:inline-block;vertical-align:middle}
+.sw::after{content:'';position:absolute;right:3px;top:3px;width:16px;height:16px;border-radius:50%;background:#fff}
+.sw.off{background:#d8cbb8}.sw.off::after{left:3px;right:auto}
+/* ---------- customer phone ---------- */
+.phone{width:350px;height:740px;background:#f6efe2;border-radius:34px;border:9px solid #2b211c;overflow:hidden;position:relative;display:flex;flex-direction:column;flex:none}
+.phone.sm{width:300px;height:640px;border-radius:30px;border-width:8px}
+.ph-st{height:24px;display:flex;align-items:center;justify-content:space-between;padding:0 18px;font-size:11px;color:#fff;background:var(--brand);flex:none}
+.ph-st.lt{background:#fffaf2;color:var(--ink)}
+.c-top{background:var(--brand);color:#fff;padding:6px 12px 12px;background-image:radial-gradient(circle at 20px 20px,#ffffff14 9px,transparent 10px),radial-gradient(circle at 40px 40px,#ffffff14 9px,transparent 10px);background-size:40px 40px;flex:none}
+.c-loc{display:flex;align-items:center;gap:5px;font-size:12px;margin:2px 2px 8px}
+.c-loc small{color:#f7d27a;font-size:11.5px}
+.c-search{background:#fffaf2;border-radius:12px;display:flex;align-items:center;gap:7px;padding:5px 5px 5px 11px;color:#9a8572;font-size:13px}
+.c-search .go{margin-left:auto;background:var(--brand);color:#fff;border-radius:9px;padding:5px 12px;font-size:13px}
+.c-b{flex:1;padding:10px 12px 0;display:flex;flex-direction:column;gap:9px;overflow:hidden;position:relative}
+.cats{display:grid;grid-template-columns:repeat(5,1fr);gap:4px;text-align:center;font-size:11.5px;color:#5e4b3c}
+.cats i{display:block;width:40px;height:40px;margin:0 auto 3px;border-radius:13px;background:#f8e4b3;font-style:normal;font-size:19px;line-height:40px}
+.lh{display:flex;align-items:center;gap:8px;margin-top:2px}
+.lh h3{margin:0;font-size:17px;-webkit-text-stroke:.5px var(--ink)}
+.lh .cnt{background:#f8e4b3;border-radius:12px;padding:1px 9px;font-size:12px}
+.sc{background:#fffaf2;border:1px solid #eadfce;border-radius:14px;padding:10px;display:flex;gap:10px;position:relative;box-shadow:0 3px 10px #3b1f140a}
+.sc .im{width:70px;height:70px;border-radius:11px;flex:none;background:#e9d3b3 center/cover}
+.sc .bd{flex:1;min-width:0;display:flex;flex-direction:column;gap:4px}
+.sc h4{margin:0;font-size:15px;-webkit-text-stroke:.4px var(--ink);white-space:nowrap}
+.sc .l{font-size:12px;color:#6d5a4a;display:flex;gap:7px;align-items:center;white-space:nowrap}
+.sc .l .rt{color:#c4651a}
+.sc .tg{display:flex;gap:5px}.sc .tg span{border:1px solid #e7b4a8;color:var(--brand);border-radius:7px;padding:0 6px;font-size:11.5px}
+.tabbar{height:58px;background:#fbf5ea;border-top:1px solid #eadfce;display:flex;align-items:center;justify-content:space-around;font-size:12px;color:#6d5a4a;flex:none;position:relative;z-index:3}
+.tabbar .on{background:#f8e4b3;color:var(--brand);border-radius:12px;padding:6px 16px;-webkit-text-stroke:.3px currentColor}
+.mask{position:absolute;inset:0;background:#2a120a66;z-index:8}
+/* ---------- the helper button ---------- */
+.fab{position:absolute;z-index:9;width:52px;height:52px;border-radius:50%;background:var(--brand);border:2.5px solid #f0c25e;box-shadow:0 6px 18px #5a1d1055;display:grid;place-items:center}
+.fab svg{width:27px;height:27px}
+.fab.off{background:#8b3a30}
+.fab .lbl{position:absolute;right:60px;top:11px;background:#fff;border:1.5px solid #f0c25e;color:var(--ink);border-radius:14px;padding:4px 10px;font-size:12.5px;white-space:nowrap;box-shadow:0 4px 12px #0001;-webkit-text-stroke:.25px currentColor}
+.fab .lbl::after{content:'';position:absolute;right:-6px;top:9px;border:5px solid transparent;border-left-color:#f0c25e}
+.fab .badge{position:absolute;top:-6px;right:-8px;background:#f0c25e;color:var(--ink);border-radius:10px;font-size:11px;padding:0 6px;line-height:18px;border:1.5px solid #fff;-webkit-text-stroke:.3px currentColor}
+.fab .dot{position:absolute;top:1px;right:1px;width:11px;height:11px;border-radius:50%;background:#e03131;border:2px solid #fff}
+.fab.half{right:-26px !important;opacity:.55}
+.fab.pc{width:48px;height:48px}
+.office .fab{background:#a02c20}
+/* ---------- the panel ---------- */
+.hp{position:absolute;left:0;right:0;bottom:0;z-index:10;background:#fffdf9;border-radius:18px 18px 0 0;box-shadow:0 -10px 30px #0003;display:flex;flex-direction:column;overflow:hidden}
+.hp .grab{width:40px;height:4px;border-radius:3px;background:#d8cbb8;margin:7px auto 0;flex:none}
+.hph{display:flex;align-items:center;gap:8px;padding:8px 14px 8px;flex:none}
+.hph .ic{width:28px;height:28px;border-radius:50%;background:var(--brand);border:1.5px solid #f0c25e;display:grid;place-items:center;flex:none}
+.hph .ic svg{width:16px;height:16px}
+.hph b{font-size:16px}
+.hph .x{margin-left:auto;display:flex;gap:14px;color:#9a8572;font-size:17px}
+.hpb{flex:1;overflow:hidden;padding:2px 14px 10px;display:flex;flex-direction:column;gap:10px}
+.hsearch{display:flex;align-items:center;gap:8px;border:1.5px solid #e0cdb1;border-radius:12px;padding:8px 8px 8px 12px;background:#fff;font-size:13.5px;color:#a08c79}
+.hsearch.f{border-color:var(--brand);color:var(--ink)}
+.hsearch .ask{margin-left:auto;background:var(--brand);color:#fff;border-radius:9px;padding:4px 12px;font-size:13px;-webkit-text-stroke:.3px #fff}
+.hsearch .caret{display:inline-block;width:1.5px;height:16px;background:var(--brand);vertical-align:-3px;margin-left:1px}
+.hsec{font-size:12px;color:var(--muted);margin:2px 2px -4px;display:flex;align-items:center;gap:6px}
+.hlist{background:#fff;border:1px solid #eee2d0;border-radius:12px;overflow:hidden}
+.hrow{display:flex;align-items:center;gap:10px;padding:9px 12px;border-bottom:1px solid #f3ebde;font-size:13.5px}
+.hrow:last-child{border-bottom:0}
+.hrow .i{width:26px;height:26px;border-radius:8px;background:#f8ecd2;display:grid;place-items:center;font-size:13px;flex:none;color:var(--brand)}
+.hrow .t{flex:1;min-width:0;line-height:1.35}
+.hrow .t small{display:block;color:#8d7864;font-size:11.5px}
+.hrow .go{color:#b9a58e}
+.hrow.dim{color:#9a8572}.hrow.dim .i{background:#f1ebe2;color:#a8988a}
+.hfoot{flex:none;padding:9px 14px 12px;border-top:1px solid #f1e8da;font-size:12.5px;color:#7b6657;display:flex;align-items:center;gap:6px;background:#fffaf2}
+.hfoot a{color:var(--brand);-webkit-text-stroke:.25px currentColor}
+.me{align-self:flex-end;background:var(--brand);color:#fff;border-radius:14px 14px 4px 14px;padding:7px 11px;font-size:13.5px;max-width:82%;line-height:1.5}
+.say{display:flex;gap:7px;align-items:flex-start}
+.say .ic{width:24px;height:24px;border-radius:50%;background:var(--brand);border:1.5px solid #f0c25e;display:grid;place-items:center;flex:none}
+.say .ic svg{width:14px;height:14px}
+.say .tx{background:#fff;border:1px solid #eee2d0;border-radius:4px 14px 14px 14px;padding:7px 11px;font-size:13.5px;line-height:1.6;flex:1}
+.k{color:var(--brand);-webkit-text-stroke:.3px currentColor}
+.how{background:#fff;border:1.5px solid #ead7b8;border-radius:13px;padding:10px 12px;display:flex;flex-direction:column;gap:7px}
+.how h5{margin:0;font-size:14.5px;-webkit-text-stroke:.4px var(--ink);display:flex;align-items:center;gap:6px}
+.path{display:flex;flex-wrap:wrap;align-items:center;gap:3px;font-size:12px;color:#6d5a4a}
+.path span{background:#f6eedf;border-radius:6px;padding:1px 6px}
+.path i{font-style:normal;color:#b9a58e}
+.steps{margin:0;padding:0;list-style:none;display:flex;flex-direction:column;gap:4px;font-size:13px;line-height:1.5}
+.steps li{display:flex;gap:7px}
+.steps li em{font-style:normal;width:18px;height:18px;border-radius:50%;background:#f8e4b3;color:var(--brand);font-size:11px;display:grid;place-items:center;flex:none;margin-top:1px;-webkit-text-stroke:.3px currentColor}
+.how .acts{display:flex;gap:8px;margin-top:2px}
+.how .nt{font-size:11.5px;color:#8d7864;line-height:1.5}
+.how.no{border-color:#e7c6b9;background:#fffaf8}
+.how.off{border-color:#e9d39b;background:#fffcf2}
+.chips{display:flex;flex-wrap:wrap;gap:6px}
+.chip{border:1px solid #e0cdb1;border-radius:14px;padding:3px 10px;font-size:12.5px;background:#fff;color:#5e4b3c}
+.chip.p{border-color:var(--brand);color:var(--brand)}
+/* the highlight */
+.hl{position:relative;z-index:7;box-shadow:0 0 0 3px var(--hl),0 0 0 8px #f2b63255,0 0 0 2000px #2a120a73 !important;border-radius:10px}
+.hl2{position:relative;z-index:7;box-shadow:0 0 0 3px var(--hl),0 0 0 8px #f2b63255 !important;border-radius:8px}
+.tip{position:absolute;z-index:11;background:#fff;border:2px solid var(--hl);border-radius:12px;padding:9px 11px;font-size:12.5px;line-height:1.55;box-shadow:0 8px 24px #0003;width:250px}
+.tip b{font-size:13px}
+.tip .tf{display:flex;align-items:center;gap:6px;margin-top:6px}
+.tip .tf .st{color:#8d7864;font-size:11.5px}
+.tip::before{content:'';position:absolute;border:8px solid transparent}
+.tip.up::before{top:-17px;left:30px;border-bottom-color:var(--hl)}
+.tip.dn::before{bottom:-17px;left:30px;border-top-color:var(--hl)}
+.tip.lf::before{left:-17px;top:16px;border-right-color:var(--hl)}
+.tip.dn.r::before{left:auto;right:40px}
+.toast{position:absolute;z-index:12;background:#3b1f14;color:#fff;border-radius:12px;padding:8px 12px;font-size:12.5px;display:flex;gap:10px;align-items:center;box-shadow:0 6px 18px #0004}
+.toast a{color:#f7d27a}
+.pill{position:absolute;z-index:12;background:#fff;border:1.5px solid #f0c25e;border-radius:18px;padding:5px 11px;font-size:12.5px;display:flex;gap:9px;align-items:center;box-shadow:0 6px 16px #0002}
+/* customer page bits */
+.ohead{background:var(--brand);color:#fff;padding:10px 14px;display:flex;align-items:center;gap:10px;flex:none;background-image:radial-gradient(circle at 20px 20px,#ffffff14 9px,transparent 10px);background-size:40px 40px}
+.ohead b{font-size:16px}
+.ocard{background:#fffaf2;border:1px solid #eadfce;border-radius:14px;padding:11px 12px;display:flex;flex-direction:column;gap:7px}
+.ocard h4{margin:0;font-size:16px;-webkit-text-stroke:.45px var(--ink)}
+.addr{background:#fbefd3;border-radius:11px;padding:9px 10px;font-size:12.5px;line-height:1.55}
+.ibtn{display:inline-flex;align-items:center;gap:4px;border:1.5px solid var(--brand);color:var(--brand);background:#fff;border-radius:9px;padding:4px 10px;font-size:12.5px;-webkit-text-stroke:.3px currentColor;white-space:nowrap}
+.cart{position:absolute;left:10px;right:10px;bottom:12px;height:52px;border-radius:26px;background:#3b1f14;color:#fff;display:flex;align-items:center;padding:0 6px 0 16px;gap:10px;z-index:4}
+.cart .go{margin-left:auto;background:var(--brand);border-radius:22px;padding:10px 18px;-webkit-text-stroke:.3px #fff}
+.drop{position:absolute;left:50%;bottom:86px;transform:translateX(-50%);width:66px;height:66px;border-radius:50%;border:2.5px dashed #fff;display:grid;place-items:center;color:#fff;font-size:28px;z-index:9;background:#ffffff1f}
+.sheet{position:absolute;left:0;right:0;bottom:0;background:#fffdf9;border-radius:18px 18px 0 0;padding:14px 14px 16px;box-shadow:0 -10px 30px #0003;display:flex;flex-direction:column;gap:9px;z-index:10}
+.sheet h4{margin:0;font-size:16.5px;-webkit-text-stroke:.45px var(--ink)}
+.opt{border:1px solid var(--line);border-radius:12px;padding:10px 12px;font-size:13.5px;line-height:1.45;background:#fff}
+.opt small{display:block;color:#8d7864;font-size:12px}
+.opt.p{border:1.5px solid var(--brand)}
+.meintro{background:var(--brand);color:#fff;padding:12px 16px 36px;border-radius:0 0 50% 50%/0 0 24px 24px;flex:none;background-image:radial-gradient(circle at 20px 20px,#ffffff14 9px,transparent 10px);background-size:40px 40px}
+.meintro b{font-size:17px}
+.mecard{margin:-24px 12px 0;background:#fffaf2;border:1px solid #eadfce;border-radius:14px;padding:11px 12px;position:relative;z-index:2;display:flex;gap:10px;align-items:center}
+.faq{background:#fffaf2;border:1px solid #eadfce;border-radius:14px;padding:0 12px}
+.faq div{padding:10px 0;border-bottom:1px solid #efe4d3;font-size:13.5px;display:flex;justify-content:space-between}
+.faq div:last-child{border-bottom:0}
+.faq div i{font-style:normal;color:#b9a58e}
+/* ---------- back office ---------- */
+.bo{width:1440px;height:860px;background:#fffdf9;border:1px solid var(--line);border-radius:14px;overflow:hidden;display:flex;position:relative}
+.bo .side{width:186px;flex:none;background:#fffaf2;border-right:1px solid var(--line);padding:12px 8px;display:flex;flex-direction:column;gap:1px;font-size:13px}
+.bo .side .brand{font-size:15px;-webkit-text-stroke:.45px var(--ink);padding:2px 10px 8px;line-height:1.35}
+.bo .side .brand small{display:block;font-size:11.5px;color:var(--muted);-webkit-text-stroke:0}
+.bo .side a{padding:6px 10px;border-radius:8px;color:#4a3427;display:flex;align-items:center;gap:6px;line-height:1.4}
+.bo .side a.s{padding-left:22px;font-size:12.5px;color:#6a5444}
+.bo .side a.on{background:#fbeae3;color:var(--brand);-webkit-text-stroke:.3px currentColor}
+.bo .side a .caret{margin-left:auto;color:#b9a58e;font-size:10px}
+.bo .side .foot{margin-top:auto;border-top:1px solid var(--line);padding:8px 10px 0;font-size:12px;color:#6a5444;display:flex;flex-direction:column;gap:5px}
+.bo .side .foot .hrow2{display:flex;align-items:center;gap:6px}
+.fsearch{margin:0 4px 8px;border:1px solid #e3d3bb;background:#fff;border-radius:9px;padding:6px 9px;display:flex;align-items:center;gap:6px;font-size:12.5px;color:#a08c79}
+.fsearch kbd{margin-left:auto;font-family:inherit;font-size:10.5px;border:1px solid #e3d3bb;border-radius:4px;padding:0 4px;color:#8d7864;background:#fffaf2}
+.fsearch.f{border:1.5px solid var(--brand);color:var(--ink)}
+.bo .main{flex:1;min-width:0;padding:16px 20px 20px;display:flex;flex-direction:column;gap:12px;position:relative}
+.bo .hd{display:flex;align-items:center;gap:10px}
+.bo .hd h2{margin:0;font-size:21px;-webkit-text-stroke:.55px var(--ink)}
+.tabs{display:flex;gap:4px;border-bottom:1px solid var(--line);overflow:hidden}
+.tabs span{padding:7px 14px;color:#6d5a4a;font-size:13.5px;white-space:nowrap}
+.tabs span.on{color:var(--brand);border-bottom:2.5px solid var(--brand);margin-bottom:-1px;-webkit-text-stroke:.35px currentColor}
+table{border-collapse:collapse;width:100%}
+th{font-weight:400;color:var(--muted);text-align:left;font-size:12.5px;padding:8px 10px;background:#fbf4e8;border-bottom:1px solid var(--line);white-space:nowrap}
+td{padding:9px 10px;border-bottom:1px solid #f1e8da;font-size:13px;vertical-align:middle;white-space:nowrap}
+.tbl{background:#fff;border:1px solid var(--line);border-radius:12px;overflow:hidden}
+.st{display:inline-block;border-radius:10px;padding:1px 8px;font-size:11.5px;white-space:nowrap}
+.st.ok{background:#e5f4e9;color:#166345}.st.y{background:#fbeec8;color:#7a5a12}.st.r{background:#fbe1dc;color:#a62721}.st.g{background:#f1e9dd;color:#6d5a4a}.st.b{background:#dcecfb;color:#285b82}
+.hp-pc{position:absolute;right:20px;bottom:20px;width:400px;height:640px;z-index:10;background:#fffdf9;border:1px solid #e0cdb1;border-radius:16px;box-shadow:0 18px 48px #3021174d;display:flex;flex-direction:column;overflow:hidden}
+.drop2{position:absolute;z-index:12;background:#fff;border:1px solid #e0cdb1;border-radius:12px;box-shadow:0 14px 40px #30211740;width:420px;overflow:hidden}
+.drop2 .gh{font-size:11.5px;color:var(--muted);padding:7px 12px 3px;background:#fffaf2}
+.drop2 .r{display:flex;gap:9px;padding:7px 12px;font-size:13px;align-items:center;border-bottom:1px solid #f5eee3}
+.drop2 .r small{color:#8d7864;font-size:11.5px}
+.drop2 .r.on{background:#fbeae3}
+.drop2 .r kbd{margin-left:auto;font-family:inherit;font-size:10.5px;color:#8d7864}
+/* merchant phone */
+.mtop{height:46px;background:#fffaf2;border-bottom:1px solid var(--line);display:flex;align-items:center;gap:10px;padding:0 12px;flex:none;font-size:14px}
+.mtop .bur{display:flex;flex-direction:column;gap:3px}.mtop .bur i{width:16px;height:2px;background:var(--ink);display:block}
+.who{font-size:11.5px;color:#6d5a4a;background:#f6eedf;border-radius:8px;padding:4px 8px;align-self:flex-start}
+/* diagrams */
+.mini{width:236px;height:470px;border-radius:24px;border:7px solid #2b211c;background:#f6efe2;position:relative;overflow:hidden;flex:none;font-size:11px}
+.mini .bar{height:18px;background:var(--brand)}
+.mini .blk{margin:8px;border-radius:9px;background:#eadfce}
+.mini .fab{width:40px;height:40px;border-width:2px}
+.mini .fab svg{width:21px;height:21px}
+.mlab{font-size:13px;line-height:1.55;width:236px}
+.mlab b{color:var(--brand)}
+.flow{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:18px;display:flex;flex-direction:column;gap:14px}
+.fl{display:flex;align-items:stretch;gap:10px}
+.fb{border:1px solid var(--line);border-radius:12px;padding:11px 12px;background:#fff;line-height:1.6;font-size:12.5px}
+.fb h4{margin:0 0 5px;font-size:14.5px;-webkit-text-stroke:.4px var(--ink)}
+.fb.y{background:#fff6dd;border-color:#ecc77a}.fb.r{background:#fdf1ef;border-color:#efc1b9}.fb.g{background:#eef7f0;border-color:#b9dcc3}.fb.bl{background:#eef4fb;border-color:#bcd3ea}
+.ar{align-self:center;font-size:22px;color:#b9a58e;flex:none}
+.code{font-family:"WenQuanYi Zen Hei Mono",monospace;font-size:12px;line-height:1.55;background:#2b211c;color:#f6efe2;border-radius:12px;padding:12px 14px;white-space:pre}
+.code .c{color:#c9b8a2}.code .s{color:#f7d27a}.code .g{color:#9fd8a8}.code .r{color:#f3a091}
+/* admin */
+.adm{width:1560px;background:#fff;border:1px solid #dcdfe4;border-radius:12px;overflow:hidden;font-size:13px;color:#24292f;display:flex}
+.adm .aside{width:180px;background:#24323f;color:#cfd6dd;padding:12px 8px;display:flex;flex-direction:column;gap:2px;font-size:12.5px;flex:none}
+.adm .aside .g{color:#8a98a6;font-size:11.5px;padding:8px 10px 3px}
+.adm .aside a{padding:5px 10px;border-radius:6px}
+.adm .aside a.on{background:#3b4d5e;color:#fff;-webkit-text-stroke:.3px #fff}
+.adm .amain{flex:1;min-width:0;display:flex;flex-direction:column}
+.adm .top{padding:12px 16px 0;display:flex;align-items:center;gap:10px}
+.adm .top h2{margin:0;font-size:19px}
+.adm .atabs{display:flex;gap:4px;padding:10px 16px 0;border-bottom:1px solid #dcdfe4}
+.adm .atabs span{padding:7px 14px;border-radius:8px 8px 0 0;color:#57606a}
+.adm .atabs .on{background:#fff;border:1px solid #dcdfe4;border-bottom-color:#fff;margin-bottom:-1px;color:#24292f;-webkit-text-stroke:.3px currentColor}
+.adm .atabs i{font-style:normal;background:#cf222e;color:#fff;border-radius:9px;font-size:11px;padding:0 5px;margin-left:5px}
+.adm .body{padding:14px 16px;display:flex;flex-direction:column;gap:14px}
+.adm .blk{border:1px solid #dcdfe4;border-radius:10px;overflow:hidden}
+.adm .blk>.bh{padding:9px 12px;background:#f6f8fa;border-bottom:1px solid #dcdfe4;display:flex;align-items:center;gap:8px}
+.adm .blk>.bh b{font-size:14px}
+.adm th{background:#f6f8fa;color:#57606a;border-bottom:1px solid #dcdfe4}
+.adm td{border-bottom:1px solid #eef0f2;white-space:normal}
+.atiles{display:grid;grid-template-columns:repeat(6,1fr);gap:10px}
+.atile{border:1px solid #dcdfe4;border-radius:10px;padding:10px 12px;background:#fff}
+.atile small{display:block;color:#57606a;font-size:12px}
+.atile b{font-size:21px}
+.atile em{font-style:normal;font-size:11.5px;color:#1a7f37}
+.abtn{display:inline-block;border:1px solid #d0d7de;border-radius:6px;padding:2px 8px;font-size:12px;background:#f6f8fa;white-space:nowrap;margin:1px 0}
+.abtn.p{background:#1f7a4d;border-color:#1f7a4d;color:#fff}
+.hbar{height:12px;border-radius:3px;background:#e8862b;display:inline-block;vertical-align:middle}
+.asw{display:inline-block;width:34px;height:20px;border-radius:11px;background:#1f7a4d;position:relative;vertical-align:-5px}
+.asw::after{content:'';position:absolute;right:3px;top:3px;width:14px;height:14px;border-radius:50%;background:#fff}
+.asw.off{background:#c8ccd1}.asw.off::after{left:3px;right:auto}
+</style></head><body>
+<div id="root"></div>
+<script>
+const S = Number(new URLSearchParams(location.search).get('s') || 1)
+// the helper's icon: a speech bubble with a question mark
+const ICON = `<svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3.6c4.7 0 8.5 3.3 8.5 7.4s-3.8 7.4-8.5 7.4c-1 0-1.9-.13-2.8-.37L5 19.9l1.05-3.55C4.5 15 3.5 13.1 3.5 11c0-4.1 3.8-7.4 8.5-7.4z"/><path d="M9.9 9.2a2.15 2.15 0 1 1 3.1 1.95c-.62.33-1 .76-1 1.45"/><path d="M12 14.9h.01" stroke-width="2.4"/></svg>`
+const fab = (o = {}) => `<div class="fab ${o.cls || ''}" style="${o.style || 'right:14px;bottom:72px'}">${ICON}${o.label ? `<span class="lbl">${o.label}</span>` : ''}${o.badge ? `<span class="badge">${o.badge}</span>` : ''}${o.dot ? '<span class="dot"></span>' : ''}</div>`
+const st = (lt) => `<div class="ph-st ${lt ? 'lt' : ''}"><span>12:10</span><span>●●● 5G</span></div>`
+const tabbar = (on) => `<div class="tabbar">${['首页', '广场', '消息', '订单', '我的'].map(x => x === on ? `<span class="on">${x}</span>` : `<span>${x}</span>`).join('')}</div>`
+const sc = (img, name, rt, sale, kind, dist, fee, tags) => `<div class="sc"><div class="im" style="background-image:url(../../../web/public/demo/${img})"></div><div class="bd"><h4>${name}</h4><div class="l"><span class="rt">★ ${rt}</span><span>月售 ${sale}</span><span>${kind}</span></div><div class="l"><span>📍 ${dist}</span><span>配送 ₱${fee}</span></div><div class="tg">${tags.map(t => `<span>${t}</span>`).join('')}</div></div></div>`
+const mall = () => `<div class="c-top"><div class="c-loc">📍 <small>配送至</small> <b>6750 Ayala Ave, Makati</b> ▾</div><div class="c-search">🔍 搜索店铺或商品<span class="go">搜索</span></div></div>
+ <div class="c-b"><div class="cats"><div><i>🍜</i>中餐</div><div><i>🧋</i>饮品</div><div><i>🍗</i>小吃</div><div><i>🍱</i>便当</div><div><i>✂️</i>到店服务</div></div>
+ <div class="lh"><h3>附近的店</h3><span class="cnt">7 家可配送</span></div>
+ ${sc('chicken-cutlet.jpg', '台湾鸡排', '4.6', 430, '小吃', '300 m', 39, ['满200减20'])}
+ ${sc('bubble-milk-tea.jpg', '茶屿奶茶', '4.8', '1,203', '饮品', '600 m', 39, ['第二杯半价'])}
+ ${sc('beef-noodle-soup.jpg', '老王牛肉面', '4.7', 812, '中餐', '1.2 km', 49, ['满300减30'])}
+ ${sc('bento.jpg', '小町便当', '4.5', 356, '便当', '1.6 km', 49, ['新店'])}</div>`
+const hph = () => `<div class="grab"></div><div class="hph"><span class="ic">${ICON}</span><b>功能助手</b><span class="x"><span>⋯</span><span>×</span></span></div>`
+const hrow = (i, t, sub, cls = '') => `<div class="hrow ${cls}"><span class="i">${i}</span><span class="t">${t}${sub ? `<small>${sub}</small>` : ''}</span><span class="go">›</span></div>`
+const path = (xs) => `<div class="path">${xs.map(x => `<span>${x}</span>`).join('<i>›</i>')}</div>`
+const steps = (xs) => `<ol class="steps">${xs.map((x, i) => `<li><em>${i + 1}</em><span>${x}</span></li>`).join('')}</ol>`
+const how = (o) => `<div class="how ${o.cls || ''}"><h5>${o.title}</h5>${o.path ? path(o.path) : ''}${o.steps ? steps(o.steps) : ''}${o.body || ''}${o.note ? `<div class="nt">${o.note}</div>` : ''}<div class="acts">${o.acts || '<span class="btn p sm">带我去</span><span class="btn o sm">看看在哪</span>'}</div></div>`
+const say = (t) => `<div class="say"><span class="ic">${ICON}</span><div class="tx">${t}</div></div>`
+const me = (t) => `<div class="me">${t}</div>`
+const cap = (t, w) => `<div class="cap" style="width:${w || 350}px">${t}</div>`
+
+const F = {}
+// ===================== 01 customer phone =====================
+F[1] = () => `<h1 class="ttl">图 01 · 顾客手机：悬浮按钮、打开面板、打字就出结果</h1>
+<p class="sub">左：商城首页，右下角在底部导航上面是功能助手按钮，第一次出现带一句“有不懂的问我”。中：点开从底下拉上来，先看到“本页常被问”和“最近问过”。右：打“改地址”，每打一个字就在手机里搜功能目录，不等模型、不花钱；分“按钮和做法”“页面”“问答”三组。</p>
+<div class="pair">
+ <div class="col"><div class="phone">${st()}${mall()}${fab({ label: '有不懂的问我' })}${tabbar('首页')}</div>${cap('按钮 52 像素，深红底金边，放在底部导航上面 12 像素；不写字、不做卡通形象。点过一次或 3 天后不再带那句话。')}</div>
+ <div class="col"><div class="phone">${st()}${mall()}${tabbar('首页')}<div class="mask"></div>
+  <div class="hp" style="height:80%">${hph()}<div class="hpb">
+   <div class="hsearch">🔍 想做什么？比如：改收货地址<span class="ask">问</span></div>
+   <div class="hsec">本页常被问</div>
+   <div class="hlist">${hrow('?', '送不到我这里怎么办', '商城只列能送到你这里的店')}${hrow('🎟', '优惠券在哪里看、怎么用', '我的 › 我的优惠')}${hrow('📍', '怎么换收货地址', '页面左上角的配送地址')}</div>
+   <div class="hsec">最近问过</div>
+   <div class="hlist">${hrow('↺', '怎么关掉消息提醒')}${hrow('↺', '怎么换语言')}</div>
+   <div class="hsec">新功能</div>
+   <div class="hlist">${hrow('✦', '下单后能自己改地址和电话了', '12 月 16 日上线 · 订单详情')}</div>
+  </div><div class="hfoot">找不到？<a>问人工客服</a></div></div></div>
+  ${cap('从底下拉上来，占屏幕 80%，可以往上拖到全屏、往下拖关掉。“本页常被问”按这个页面过去 30 天大家问得最多、找到率最高的排。')}</div>
+ <div class="col"><div class="phone">${st()}${mall()}${tabbar('首页')}<div class="mask"></div>
+  <div class="hp" style="height:80%">${hph()}<div class="hpb">
+   <div class="hsearch f">🔍 改地址<span class="caret"></span><span class="ask">问</span></div>
+   <div class="hsec">按钮和做法</div>
+   <div class="hlist">${hrow('✎', '下单后改地址或电话', '订单 › 订单详情 › 改地址或电话')}${hrow('📍', '新增或修改收货地址', '我的 › 收货地址')}${hrow('⌂', '设为默认地址', '我的 › 收货地址 › 编辑')}</div>
+   <div class="hsec">页面</div>
+   <div class="hlist">${hrow('▤', '收货地址', '我的 › 收货地址')}</div>
+   <div class="hsec">问答</div>
+   <div class="hlist">${hrow('?', '骑手出发了还能改地址吗', '要联系商家')}</div>
+  </div><div class="hfoot">没有想要的？打一句话再按“问”</div></div></div>
+  ${cap('每打一个字就出结果。同义词也算：“换地址”“地址写错了”“address”都能找到。看不了的条目排在后面、灰着写原因。')}</div>
+</div>`
+
+// ===================== 02 customer guide =====================
+const orderPage = (hlBtn) => `<div class="ohead"><span>‹</span><b>订单详情</b><span class="sp"></span><span class="small">茶屿奶茶</span></div>
+ <div class="c-b" style="gap:10px">
+  <div class="ocard"><h4>商家已接单</h4><div class="small muted">正在准备 · 预计 12:45 送达</div><div class="row"><span class="ibtn">联系商家</span><span class="ibtn">申请售后</span></div></div>
+  <div class="ocard"><div class="row"><b>送到</b><span class="sp"></span><span class="ibtn ${hlBtn ? 'hl' : ''}" style="background:#fff">✎ 改地址或电话</span></div>
+   <div class="addr">Unit 2508, The Residences, 6750 Ayala Ave, Makati<br><span class="muted">陈小姐 · +63 917 *** 2048</span></div></div>
+  <div class="ocard"><b>商品</b><div class="row small"><span>珍珠奶茶 · 大杯 · 少糖</span><span class="sp"></span><span>×2</span></div><div class="row small"><span>柠檬绿茶 · 去冰</span><span class="sp"></span><span>×1</span></div></div>
+ </div>`
+F[2] = () => `<h1 class="ttl">图 02 · 顾客手机：带我去、亮出按钮、找到了吗、找不到就照实说</h1>
+<p class="sub">左：问一整句话，本地没有把握，交给服务器；回答是一句话 + 一张做法卡，卡上的按钮名、路径、步骤都是界面上的原字。中：点“带我去”跳到这位顾客正在进行的那张订单，亮出「改地址或电话」，面板缩回按钮里显示 2/3。右：上面是点了之后冒的“找到了吗”；下面是问到系统没有的、和怎么都找不到的两种回答。</p>
+<div class="pair">
+ <div class="col"><div class="phone">${st()}${mall()}${tabbar('首页')}<div class="mask"></div>
+  <div class="hp" style="height:86%">${hph()}<div class="hpb">
+   ${me('下单后发现地址写错了，还能改吗')}
+   ${say('可以。在商家确认之前，用 <span class="k">「下单后改地址或电话」</span> 提交新地址，商家同意后就改好了。')}
+   ${how({ title: '下单后改地址或电话', path: ['订单', '正在进行的订单', '改地址或电话'], steps: ['打开这张订单', '点 <b>「✎ 改地址或电话」</b>', '改好后点 <b>「提交」</b>，等商家确认'], note: '每单自己最多改 2 次；离送达太近时页面会提示联系商家。', acts: '<span class="btn p sm">带我去（茶屿奶茶的订单）</span><span class="btn o sm">看看在哪</span>' })}
+   <div class="chips"><span class="chip">骑手出发了还能改吗</span><span class="chip">改收货电话</span></div>
+  </div><div class="hfoot">有用吗？ 👍 👎 <span class="sp"></span><a>问人工客服</a></div></div></div>
+  ${cap('“带我去”带上这个人自己的东西：他正在进行的那张订单。助手自己不读订单内容，只用页面本来就能打开的链接。')}</div>
+ <div class="col"><div class="phone">${st()}${orderPage(true)}
+  <div class="tip dn r" style="left:52px;top:94px"><b>第 2/3 步</b> · 点这里改地址或电话。改完点「提交」，商家确认后生效。<div class="tf"><span class="btn sm">上一步</span><span class="btn p sm">下一步</span><span class="sp"></span><span class="st">结束</span></div></div>
+  ${fab({ badge: '2/3', style: 'right:14px;bottom:20px' })}</div>
+  ${cap('页面其余部分稍微变暗，要点的按钮金色圈出来。用户点了亮着的按钮就自动到下一步；按 Esc、点“结束”或离开页面就停。')}</div>
+ <div class="col"><div class="phone">${st()}${orderPage(false)}
+  <div class="pill" style="right:76px;bottom:30px">找到了吗？ <span>👍</span><span>👎</span></div>
+  ${fab({ style: 'right:14px;bottom:20px' })}
+  <div class="hp" style="height:58%;border-top:1px solid #e0cdb1">${hph()}<div class="hpb">
+   ${me('能开发票吗')}
+   ${how({ cls: 'no', title: '现在没有开发票的功能', body: '<div class="small muted">想要这个功能，可以在 我的 › 反馈 里告诉我们。</div>', acts: '<span class="btn o sm">去反馈</span>' })}
+   ${me('一张订单能分两次付款吗')}
+   ${say('没找到能做这件事的地方。最接近的：<span class="k">「付款方式」</span>、<span class="k">「用店铺余额付」</span>。')}
+   <div class="row"><span class="btn p sm">问人工客服（带上你问的话）</span></div>
+  </div></div></div>
+  ${cap('“没有”的条目直接说没有，不让人继续找。找不到就照实说，转人工客服时把问过的话和助手的回答一起带过去，客服不用再问一遍。', 350)}</div>
+</div>`
+
+// ===================== 03 close =====================
+F[3] = () => `<h1 class="ttl">图 03 · 关闭和再打开</h1>
+<p class="sub">所有人默认打开，自己能关。①平时贴边半隐，点一下滑出来。②长按拖到屏幕底部的“×”松手，或者在面板“⋯”里点“关闭功能助手”。③关之前问一次：今天先藏起来，还是一直关。④关了在“我的 → 帮助”再打开，那里照样能搜。</p>
+<div class="pair">
+ ${[
+  `<div class="phone sm">${st()}<div class="c-top"><div class="c-loc">📍 <small>配送至</small> <b>6750 Ayala Ave</b> ▾</div><div class="c-search">🔍 搜索店铺或商品</div></div><div class="c-b">${sc('popcorn-chicken.jpg', '台湾鸡排', '4.6', 430, '小吃', '300 m', 39, ['满200减20'])}${sc('iced-lemon-tea.jpg', '茶屿奶茶', '4.8', '1,203', '饮品', '600 m', 39, ['第二杯半价'])}${sc('braised-pork-rice.jpg', '阿嬷卤肉饭', '4.7', 602, '便当', '900 m', 39, [])}</div>${fab({ cls: 'half', style: 'right:0;bottom:240px' })}${tabbar('首页')}</div><div class="mlab" style="width:300px"><b>① 贴边半隐</b>：手机上空闲 4 秒或开始滚动就贴边、变淡，露出一半，不挡店铺卡；点一下滑出来。可以拖到左边、拖到任意高度。</div>`,
+  `<div class="phone sm">${st()}<div class="c-top"><div class="c-loc">📍 <small>配送至</small> <b>6750 Ayala Ave</b> ▾</div><div class="c-search">🔍 搜索店铺或商品</div></div><div class="c-b">${sc('popcorn-chicken.jpg', '台湾鸡排', '4.6', 430, '小吃', '300 m', 39, ['满200减20'])}${sc('iced-lemon-tea.jpg', '茶屿奶茶', '4.8', '1,203', '饮品', '600 m', 39, ['第二杯半价'])}</div><div class="mask" style="background:#2a120a40"></div><div class="drop">×</div><div style="position:absolute;left:0;right:0;bottom:62px;text-align:center;color:#fff;font-size:12.5px;z-index:9">松手关闭功能助手</div>${fab({ style: 'left:150px;bottom:150px;transform:scale(1.08)' })}${tabbar('首页')}</div><div class="mlab" style="width:300px"><b>② 拖到“×”</b>：长按按钮，底部中间出现一个圈，拖进去松手。电脑上鼠标移到按钮上，角上出一个小“×”。拖不了的人用面板“⋯ → 关闭功能助手”。</div>`,
+  `<div class="phone sm">${st()}<div class="c-top"><div class="c-loc">📍 <small>配送至</small> <b>6750 Ayala Ave</b> ▾</div><div class="c-search">🔍 搜索店铺或商品</div></div><div class="c-b">${sc('popcorn-chicken.jpg', '台湾鸡排', '4.6', 430, '小吃', '300 m', 39, ['满200减20'])}</div>${tabbar('首页')}<div class="mask"></div><div class="sheet"><div class="grab" style="width:40px;height:4px;border-radius:3px;background:#d8cbb8;margin:0 auto"></div><h4>关闭功能助手？</h4>
+   <div class="opt">今天先藏起来<small>明天 0 点自己回来</small></div>
+   <div class="opt p">关闭<small>以后在 我的 › 帮助 打开</small></div>
+   <div class="opt" style="text-align:center">取消</div></div></div><div class="mlab" style="width:300px"><b>③ 先问一次</b>。关了以后底部提示“已关闭，在 我的 › 帮助 能再打开 · 撤销”。登录了的存在服务器上，换手机也记得；没登录的存在这台手机上。</div>`,
+  `<div class="phone sm">${st()}<div class="meintro"><span>‹</span> <b style="margin-left:8px">帮助</b><div class="small" style="opacity:.85;margin-top:4px">常见问题、功能助手、人工客服</div></div>
+   <div class="mecard"><span class="i" style="width:30px;height:30px;border-radius:50%;background:var(--brand);display:grid;place-items:center;border:1.5px solid #f0c25e"><span style="width:17px;height:17px;display:block">${ICON}</span></span><span style="flex:1;line-height:1.4"><b>功能助手悬浮按钮</b><br><small class="muted">关了也能在这里搜</small></span><span class="sw off"></span></div>
+   <div class="c-b" style="gap:10px"><div class="hsearch">🔍 想做什么？<span class="ask">问</span></div>
+   <div class="faq"><div>怎么联系商家和骑手<i>›</i></div><div>订单能取消吗<i>›</i></div><div>退款多久到<i>›</i></div><div>怎么换手机号<i>›</i></div><div>怎么关掉消息提醒<i>›</i></div></div>
+   <div class="row small" style="justify-content:space-between;background:#fffaf2;border:1px solid #eadfce;border-radius:12px;padding:10px 12px"><b>还有问题</b><span class="btn p sm">问人工客服</span></div></div>${tabbar('我的')}</div><div class="mlab" style="width:300px"><b>④ 再打开</b>：“我的 › 帮助”最上面一行开关。原来的 6 条问答搬进功能目录，这里照样列着；下面是同一个搜索框。商家后台在左下角“功能助手”一行打开。</div>`
+ ].map(x => `<div class="col">${x}</div>`).join('')}
+</div>`
+
+// ===================== back office shell =====================
+const NAV = [['开店引导'], ['点单', 1], ['排队叫号'], ['订单', 1], ['客户管理', 1], ['桌台'], ['后厨'], ['消息', 1], ['商品', 1, ['商品管理', '选项模板', '批量导入']], ['库存', 1], ['店铺装修', 1], ['市场营销', 1], ['店铺统计'], ['财务', 1], ['配送管理', 1], ['员工', 1], ['设置', 1]]
+const sideNav = (o = {}) => `<div class="side"><div class="brand">河马茶饮<small>BGC 店 · 店主 陈明</small></div>
+ <div class="fsearch ${o.searchF ? 'f' : ''}" style="${o.searchHl ? '' : ''}">🔍 ${o.searchText || '搜功能'}<kbd>Ctrl K</kbd></div>
+ ${NAV.map(([n, fold, kids]) => {
+  const open = kids && o.open === n
+  let h = `<a class="${o.on === n && !open ? 'on' : ''}">${n}${fold ? `<span class="caret">${open ? '▴' : '▾'}</span>` : ''}</a>`
+  if (open) h += kids.map(k => `<a class="s ${o.onKid === k ? 'on' : ''} ${o.hlKid === k ? 'hl2' : ''}">${k}</a>`).join('')
+  return h
+ }).join('')}
+ <div class="foot"><div class="hrow2"><span class="sp">陈明</span><span>中文 ▾</span></div>${o.helperOff ? '<div class="hrow2">功能助手：已关闭 · <span style="color:var(--brand)">打开</span></div>' : '<div class="hrow2">功能助手：开 · <span style="color:var(--muted)">关闭</span></div>'}<div>切换身份 · 退出</div></div></div>`
+const orderRows = [['#23', 'Hippo-1041', '外卖', '陈小姐', '12:02', '<span class="st y">制作中</span>', '₱385'], ['#22', 'HMCY-100231', '代客 外卖', '林先生', '11:56', '<span class="st b">配送中</span>', '₱520'], ['#21', 'DineIn-18', '堂食 · A3', '—', '11:48', '<span class="st y">已下单</span>', '₱760'], ['#20', 'GF-88213', 'Grab', 'Ana', '11:40', '<span class="st ok">已完成</span>', '₱245'], ['#19', 'Hippo-1040', '自取', '王小姐', '11:31', '<span class="st ok">已完成</span>', '₱180'], ['#18', 'Online-77', '网店', 'Joel', '11:22', '<span class="st ok">已完成</span>', '₱430'], ['#17', 'Hippo-1039', '外卖', 'Mika', '11:10', '<span class="st ok">已完成</span>', '₱295'], ['#16', 'DineIn-17', '堂食 · B1', '—', '11:02', '<span class="st ok">已结账</span>', '₱1,120']]
+const ordersMain = () => `<div class="hd"><h2>订单列表</h2><span class="sp"></span><span class="btn">筛选</span><span class="btn p">外卖下单</span></div>
+ <div class="tabs"><span class="on">全部订单</span><span>待接单 2</span><span>制作中 3</span><span>配送中 1</span><span>已完成</span></div>
+ <div class="tbl"><table><tr><th>序号</th><th>订单编号</th><th>类型</th><th>顾客</th><th>下单时间</th><th>状态</th><th>实收</th><th>操作</th></tr>
+ ${orderRows.map(r => `<tr>${r.map(c => `<td>${c}</td>`).join('')}<td><span class="btn sm">详情</span></td></tr>`).join('')}</table></div>`
+const menuRows = [['A01', '珍珠奶茶', '饮品', '₱120', '<span class="st ok">在售</span>'], ['A02', '杨枝甘露', '饮品', '₱150', '<span class="st ok">在售</span>'], ['A03', '芋泥波波', '饮品', '₱140', '<span class="st ok">在售</span>'], ['B01', '盐酥鸡', '小吃', '₱180', '<span class="st ok">在售</span>'], ['B02', '地瓜薯条', '小吃', '₱110', '<span class="st ok">在售</span>'], ['C01', '卤肉饭', '饭', '₱160', '<span class="st r">售罄</span>']]
+const menuMain = (hl) => `<div class="hd"><h2>商品管理</h2><span class="sp"></span><span class="btn">批量导入</span><span class="btn p">新建商品</span></div>
+ <div class="tabs"><span class="on">商品列表</span><span>选项模板</span><span>批量导入</span></div>
+ <div class="row"><span class="pl" style="border:1.5px solid var(--brand);border-radius:16px;padding:3px 12px;color:var(--brand)">全部 24</span><span class="tag gray">饮品 12</span><span class="tag gray">小吃 8</span><span class="tag gray">饭 4</span><span class="sp"></span><span class="btn sm">🔍 搜商品</span></div>
+ <div class="tbl"><table><tr><th>编号</th><th>商品名</th><th>分类</th><th>价格</th><th>状态</th><th>操作</th></tr>
+ ${menuRows.map((r, i) => `<tr ${i === 3 && hl ? 'style="background:#fff8e6"' : ''}>${r.map(c => `<td>${c}</td>`).join('')}<td><span class="btn sm">编辑</span> <span class="btn sm ${i === 3 && hl ? 'hl' : ''}" ${i === 3 && hl ? 'style="background:#fff"' : ''}>标记售罄</span> <span class="btn sm">下架</span></td></tr>`).join('')}</table></div>`
+
+// ===================== 04 merchant pc =====================
+F[4] = () => `<h1 class="ttl">图 04 · 商家后台电脑：右下角面板，回答两种做法</h1>
+<p class="sub">店主在“订单列表”页问“卖完了的商品怎么先不卖”。电脑上面板在右下角浮着（400×640），不挡左侧菜单、不把页面变暗，一边看一边能点页面。回答是一句话 + 两张做法卡；模型只写最上面那句话，功能名由界面按当前语言填进去。</p>
+<div class="bo office">${sideNav({ on: '订单', })}<div class="main">${ordersMain()}</div>
+ <div class="hp-pc"><div class="hph" style="border-bottom:1px solid #f1e8da"><span class="ic">${ICON}</span><b>功能助手</b><span class="x"><span>⋯</span><span>—</span><span>×</span></span></div>
+  <div class="hpb" style="padding-top:10px">
+   ${me('卖完了的商品怎么先不卖')}
+   ${say('有两种做法：今天先不卖用 <span class="k">「标记售罄」</span>，以后都不卖用 <span class="k">「下架」</span>。')}
+   ${how({ title: '今天卖完了：标记售罄', path: ['商品', '商品管理', '找到商品', '标记售罄'], steps: ['左侧 <b>商品 › 商品管理</b>', '找到这件商品，点 <b>「标记售罄」</b>', '明天要卖时点 <b>「恢复供应」</b>'], note: '顾客那边马上显示售罄；已经下的单不受影响。' })}
+   ${how({ title: '以后不卖了：下架', path: ['商品', '商品管理', '找到商品', '下架'], steps: ['找到这件商品，点 <b>「下架」</b>', '确认后顾客就看不到了'] })}
+   <div class="chips"><span class="chip">库存卖完自动售罄</span><span class="chip">批量下架</span><span class="chip">下架记录</span></div>
+  </div><div class="hfoot">有用吗？ 👍 👎 <span class="sp"></span><a>问平台</a></div></div>
+</div>
+<div class="cap" style="width:1440px">卡上的「标记售罄」「恢复供应」「下架」都是商品管理页那几个按钮自己的文案键，所以和屏幕上一字不差，换成英文界面就是 Mark sold out、Back in stock。路径按左侧菜单和页面的真实结构算出来；这个人没有“改商品”权限时这两张卡会变成“要店主给你开权限”（图 06）。</div>`
+
+// ===================== 05 merchant guide =====================
+F[5] = () => `<h1 class="ttl">图 05 · 商家后台电脑：带我去、看看在哪、搜功能</h1>
+<p class="sub">上：点了“带我去”，左侧“商品”组自动展开、“商品管理”亮一下（让人记住从哪进），再亮出那件商品的「标记售罄」。下：左上角“搜功能”框（Ctrl K），打“小票”马上列出页面、按钮和问答，像微软的 Tell Me；“看看在哪”只亮菜单，不跳页面。</p>
+<div class="bo office">${sideNav({ open: '商品', onKid: '商品管理', hlKid: '商品管理' })}<div class="main">${menuMain(true)}
+ <div class="tip lf" style="left:884px;top:316px;width:270px"><b>第 2/3 步</b> · 点「标记售罄」，顾客那边马上显示售罄。明天要卖时点「恢复供应」。<div class="tf"><span class="btn sm">上一步</span><span class="btn p sm">下一步</span><span class="sp"></span><span class="st">结束 Esc</span></div></div>
+ <div class="tag gold" style="position:absolute;left:2px;top:380px;z-index:12;font-size:12px">← 从这里进</div>
+ </div>${fab({ cls: 'pc', badge: '2/3', style: 'right:24px;bottom:24px' })}</div>
+<div class="pair" style="margin-top:18px">
+ <div class="bo office" style="width:900px;height:430px">${sideNav({ on: '订单', searchF: true, searchText: '<span style="color:var(--ink)">小票</span><span style="display:inline-block;width:1.5px;height:14px;background:var(--brand);vertical-align:-2px"></span>' })}<div class="main" style="opacity:.55">${ordersMain()}</div>
+  <div class="drop2" style="left:12px;top:86px">
+   <div class="gh">按钮和做法</div>
+   <div class="r on"><span>🖨</span><span>补打一张订单的小票<br><small>订单 › 订单列表 › 详情 › 打印小票</small></span><kbd>↵</kbd></div>
+   <div class="r"><span>🖨</span><span>后厨按商品打小票<br><small>订单 › 烹饪进度 › 打印小票</small></span></div>
+   <div class="r"><span>🔢</span><span>骑手出发前核对小票后 3 位<br><small>配送管理 › 配送调度</small></span></div>
+   <div class="gh">问答</div>
+   <div class="r"><span>?</span><span>小票打不出来怎么办</span></div>
+   <div class="r" style="border:0;color:#8d7864"><span>↗</span><span>没有想要的？按 Tab 问功能助手</span></div>
+  </div></div>
+ <div class="col" style="width:500px">
+  <div class="bo office" style="width:500px;height:430px">${sideNav({ open: '商品', hlKid: '商品管理' })}<div class="main" style="opacity:.55">${ordersMain()}</div></div>
+ </div>
+</div>
+<div class="pair"><div class="cap" style="width:900px">搜功能框打字就出（本地搜功能目录，不花钱），上下键选、回车打开；没有想要的按 Tab 交给功能助手问一整句。关了悬浮按钮的人照样能用这个框和 Ctrl K。</div><div class="cap" style="width:500px">“看看在哪”：不离开当前页面，只把左侧菜单的位置亮出来（收起的组先展开），说一句“下次从 商品 › 商品管理 进”。</div></div>`
+
+// ===================== 06 merchant phone =====================
+const mPhone = (who, q, ans, store) => `<div class="phone">${st(true)}<div class="mtop"><span class="bur"><i></i><i></i><i></i></span><b>${store || '河马茶饮 BGC 店'}</b></div>
+ <div class="c-b" style="opacity:.5"><div class="tbl" style="height:240px"></div><div class="tbl" style="height:160px"></div></div>
+ <div class="mask"></div><div class="hp" style="height:84%">${hph()}<div class="hpb"><div class="who">${who}</div>${me(q)}${ans}</div><div class="hfoot">有用吗？ 👍 👎 <span class="sp"></span><a>问平台</a></div></div></div>`
+F[6] = () => `<h1 class="ttl">图 06 · 商家手机：按身份回答</h1>
+<p class="sub">同一个助手，按这个人的权限、店里的开关、业态回答。左：接单员没有退款权限，不给链接，说要店主开哪一项，可以复制一段话发给店主。中：店主问班次，班次还没打开，直接“带我去打开”。右：理发店问桌台，照实说理发店没有桌台，带去预约日历。</p>
+<div class="pair">
+ <div class="col">${mPhone('你的身份：接单员', '怎么给顾客退款', say('退款要 <span class="k">「售后和退款」</span> 权限，你现在没有。') + how({ cls: 'no', title: '请店主给接单员打开「售后和退款」', path: ['员工', '角色权限', '接单员', '售后和退款'], note: '店主或经理打开后，你在 订单 › 订单详情 里就能看到「退货」和「退款」。', acts: '<span class="btn p sm">复制给店主</span>' }) + '<div class="note gray small">复制的是：“请在 员工 › 角色权限 给接单员打开「售后和退款」——来自功能助手”</div>')}
+  ${cap('看不了的页面不给链接，也不说那个页面里有什么；只说要谁开、开哪一项。')}</div>
+ <div class="col">${mPhone('你的身份：店主', '早中晚班在哪里设置', say('班次还没打开。打开并填好时间段后，左侧 <span class="k">财务 › 班次报表</span> 才会出现。') + how({ cls: 'off', title: '打开班次', path: ['设置', '班次'], steps: ['打开 <b>「班次」</b> 开关', '填早班、中班、晚班的时间段（可以跨午夜）', '点 <b>「保存」</b>'], acts: '<span class="btn p sm">带我去打开</span><span class="btn o sm">看看在哪</span>' }))}
+  ${cap('功能没打开的，自己能开的直接“带我去打开”；不能开的（比如接单员问），变成“复制给店主”。')}</div>
+ <div class="col">${mPhone('你的身份：店主 · 理发店', '桌台在哪里设置', say('你的店是理发店，没有桌台。顾客到店用预约，看 <span class="k">「预约日历」</span>。') + how({ title: '看今天的预约', path: ['服务订单', '预约日历'], steps: ['左侧 <b>服务订单 › 预约日历</b>', '点一个时间格看是谁约的'] }) + '<div class="chips"><span class="chip">排班</span><span class="chip">排钟板</span><span class="chip">怎么让顾客自己预约</span></div>', '剪艺理发 Salcedo 店')}
+  ${cap('业态、经营方式、连锁总部管的、要商家会员的、商户只读的，都照实说，再给能去的地方（设计文档第 9 节的表）。')}</div>
+</div>`
+
+// ===================== 07 dock =====================
+const mini = (inner) => `<div class="mini"><div class="bar"></div>${inner}</div>`
+const mfab = (style, o = {}) => fab({ style, ...o })
+F[7] = () => `<h1 class="ttl">图 07 · 悬浮按钮怎么不挡东西</h1>
+<p class="sub">所有悬浮在页面上的东西共用一层（web/src/dock.ts），谁在上、谁让路由它管。<b style="color:var(--brand)">功能助手永远让路</b>：弹窗和底部弹层 > 键盘 > 页面底栏 > 语音通话胶囊 > 视频上传条 > 消息小窗 > 功能助手。固定在底部的东西加 data-dock-avoid，助手摆在最高那个上面 12 像素。</p>
+<div class="pair" style="gap:18px">
+ ${[
+  [`<div class="blk" style="height:90px"></div><div class="blk" style="height:60px"></div><div class="blk" style="height:60px"></div><div class="blk" style="height:60px"></div><div class="cart" style="height:44px;left:8px;right:8px;bottom:10px;font-size:12px">🛒 ₱385<span class="go" style="padding:7px 12px">去结算</span></div>${mfab('right:10px;bottom:64px')}`, '<b>点餐页</b>：购物车条登记了，按钮在它上面 12 像素。展开购物车（底部弹层）时按钮藏起来。'],
+  [`<div class="blk" style="height:120px"></div><div class="blk" style="height:90px"></div><div class="blk" style="height:70px"></div><div style="position:absolute;left:0;right:0;bottom:0;height:56px;background:#fff;border-top:1px solid #eadfce;display:flex;align-items:center;padding:0 10px;gap:6px"><b>₱385</b><span class="sp"></span><span class="btn p sm">去付款</span></div>${mfab('right:10px;bottom:68px')}`, '<b>结算页</b>：“去付款”栏在底部，按钮在它上面，不挡金额和按钮。'],
+  [`<div class="blk" style="height:40px;width:60%"></div><div class="blk" style="height:40px;width:55%;margin-left:auto"></div><div class="blk" style="height:40px;width:50%"></div><div style="position:absolute;left:0;right:0;bottom:150px;height:40px;background:#fff;border-top:1px solid #eadfce;display:flex;align-items:center;padding:0 8px;gap:6px"><span style="flex:1;border:1.5px solid var(--brand);border-radius:16px;height:28px"></span><span class="btn p sm">发送</span></div><div style="position:absolute;left:0;right:0;bottom:0;height:150px;background:#d9d2c8;display:grid;grid-template-columns:repeat(10,1fr);gap:3px;padding:6px">${'<i style="background:#fff;border-radius:3px"></i>'.repeat(30)}</div>`, '<b>聊天打字时</b>：输入框有焦点、键盘弹起，按钮藏起来，不挡“发送”；收起键盘就回来。'],
+  [`<div class="blk" style="height:120px"></div><div class="blk" style="height:120px"></div><div class="fab" style="right:auto;left:auto;inset-inline-end:8px;top:60px;width:auto;height:32px;border-radius:16px;background:#2fa84f;border:0;padding:0 10px;color:#fff;font-size:11px;display:flex;gap:4px">📞 骑手 02:14</div>${mfab('right:10px;bottom:14px')}<div style="position:absolute;right:8px;top:100px;font-size:10.5px;color:#2f7d4f;background:#fff;border-radius:6px;padding:1px 5px">通话优先</div>`, '<b>语音通话缩小时</b>：通话胶囊在右上；助手在右下。同一边上下重叠时助手往下让 12 像素，放不下就半隐。通话全屏时助手不显示。'],
+  [`<div class="blk" style="height:120px"></div><div class="blk" style="height:120px"></div><div style="position:absolute;left:8px;right:8px;bottom:62px;height:44px;background:#fff;border:1px solid #ecc98f;border-radius:12px;display:flex;align-items:center;padding:0 8px;font-size:10.5px;gap:6px">🎬 视频上传中 62%<span style="flex:1;height:5px;border-radius:3px;background:#f0c25e"></span></div><div class="tabbar" style="height:50px;position:absolute;left:0;right:0;bottom:0;font-size:10px"><span>首页</span><span class="on" style="padding:4px 8px">广场</span><span>消息</span><span>我的</span></div>${mfab('right:10px;bottom:116px')}`, '<b>视频上传条</b>：上传条在底部导航上面，助手摆在上传条上面；电脑上上传条在右下，助手摆在它左边。'],
+  [`<div style="display:flex;align-items:center;gap:6px;padding:6px 8px;background:#fffaf2;border-bottom:1px solid #eadfce"><b>堂食下单</b><span class="sp"></span><span style="width:24px;height:24px;border-radius:50%;background:var(--brand);border:1.5px solid #f0c25e;display:grid;place-items:center" class="hl2"><span style="width:14px;height:14px;display:block">${ICON}</span></span></div><div style="display:grid;grid-template-columns:repeat(3,1fr);gap:5px;padding:8px">${'<i style="height:52px;border-radius:8px;background:#eadfce;display:block"></i>'.repeat(9)}</div><div style="position:absolute;left:0;right:0;bottom:0;height:60px;background:#3b1f14;color:#fff;display:flex;align-items:center;padding:0 10px;font-size:11px">A3 · 4 件 · ₱760<span class="sp"></span><span class="btn p sm">下单</span></div>`, '<b>忙的工作台不悬浮</b>：堂食下单、外卖下单、平台下单、排队叫号台、配送调度，顶栏放一个“?”，点了从右边抽出同一个面板。'],
+ ].map(([inner, t]) => `<div class="col">${mini(inner)}<div class="mlab">${t}</div></div>`).join('')}
+</div>
+<div class="pair" style="margin-top:14px">
+ <div class="note warn" style="width:520px;font-size:13px"><b>不显示的地方</b>：后厨大屏、叫号屏、全屏通话、拍照和扫码、全屏看视频、打印预览、电脑版消息小窗里面。</div>
+ <div class="note blue" style="width:500px;font-size:13px"><b>拖动和键盘</b>：能拖到另一边和任意高度，松手贴边；拖不了的用面板“⋯ → 移到左边”。键盘 Tab 到被挡住的控件时按钮自动半隐。</div>
+ <div class="note ok" style="width:440px;font-size:13px"><b>阿拉伯语</b>（从右往左）：按钮在左下，面板从左边出来，高亮的说明框箭头跟着翻过来。</div>
+</div>`
+
+// ===================== 08 flow =====================
+F[8] = () => `<h1 class="ttl">图 08 · 一个问题怎么回答：模型只挑不编</h1>
+<p class="sub">能不问模型就不问；要问的，服务器先把答案限定在功能目录的 12 条候选里（已经按这个人的身份过滤过），模型只能从里面挑、写一句话；回来以后服务器再核对一遍。按钮名、路径、步骤永远来自目录和界面文字。</p>
+<div class="flow" style="width:1500px">
+ <div class="fl">
+  <div class="fb" style="width:190px"><h4>用户输入</h4>“卖完了的商品怎么先不卖”<br><span class="muted">当前页面：订单列表<br>身份：店主 · 餐饮 · 外卖+堂食</span></div><div class="ar">→</div>
+  <div class="fb g" style="width:250px"><h4>① 浏览器里搜目录</h4>每打一个字就搜：标题、同义词、所在页面、拼写相近；当前页面和常点的排前面。<br><b>把握够高就直接给回答卡</b>，不问模型、不花钱。估计一半的问题到这就够了。</div><div class="ar">→</div>
+  <div class="fb bl" style="width:280px"><h4>② 服务器挑候选</h4>问句打码（电话、门牌、证件号）→ Zawgyi 转换 → 按标题、同义词（含平台补的）、相似度、当前页、热度挑 <b>最多 12 条</b>；<b>先按身份过滤</b>：看不了的只留“没权限”这一个说法，不带链接。</div><div class="ar">→</div>
+  <div class="fb y" style="width:300px"><h4>③ 模型只挑不编（Haiku 5.5）</h4>输入：问句、页面名、12 条候选、前 3 轮。<br>输出固定格式：<span class="fx">kind</span> 回答 / 给选项 / 没有；<span class="fx">entries</span> 最多 3 个候选编号；<span class="fx">say</span> 一句话（≤60 字），<b>功能名只能写 {1} {2}</b>。</div><div class="ar">→</div>
+  <div class="fb r" style="width:300px"><h4>④ 服务器核对</h4>编号都在候选里？<br>一句话里没有网址、电话、金额、候选外的页面名、“保证 / 一定 / 马上退款 / 免费”？<br>不合格 → 整条丢掉，只给本地搜索结果。<br>合格 → {1}{2} 换成卡片标题（当前语言）。</div>
+ </div>
+ <div class="fl">
+  <div class="fb" style="width:500px"><h4>回答卡</h4>一句话 + 1–3 张做法卡。做法卡的标题、路径、步骤、按钮名全部从目录取，用界面文案键，和屏幕上一字不差。<div class="code" style="margin-top:8px">{ <span class="s">"kind"</span>: <span class="g">"answer"</span>,
+  <span class="s">"entries"</span>: [<span class="g">"m.item.sold_out"</span>, <span class="g">"m.item.off_sale"</span>],
+  <span class="s">"say"</span>: <span class="g">"有两种做法：今天先不卖用{1}，以后都不卖用{2}。"</span> }</div></div><div class="ar">→</div>
+  <div class="fb g" style="width:290px"><h4>带我去 / 看看在哪</h4>跳页面、展开菜单组、切标签，一个一个亮出 <span class="fx">data-help</span> 位置；要先选一张单的先提示选。<br><b>点了最后一步 = 找到了</b>，记进统计。</div><div class="ar">→</div>
+  <div class="fb" style="width:280px"><h4>记下来</h4><span class="fx">helper_asks</span>：打码后的问句、给了哪几条、本地还是模型、找到没有、👍👎；30 天后只留每天的次数。<br><span class="fx">ai_calls</span>：feature helper，用量页能溯源。</div>
+ </div>
+ <div class="fl">
+  <div class="fb r" style="width:500px"><h4>找不到（模型回“没有”或核对不过）</h4>照实说“没找到能做这件事的地方”，列最接近的 3 条；目录里记了“没有”的直接说现在没有这个功能。<br><b>问人工客服</b>：顾客转平台客服、商家转平台消息，带上问过的话和助手的回答。问句进平台后台“没找到的问题”。</div>
+  <div class="fb y" style="width:480px"><h4>花多少钱（按官方价，以中转站账单为准）</h4>Haiku 5.5：输入 $0.10、输出 $0.50 / 百万 token。一次约 2,500 输入 + 150 输出 ≈ <b>$0.0003（约 ₱0.02）</b>。<br>1,000 家店 + 2 万顾客，一天约 9,000 次提问，一半本地答了 → 每天约 $1.4，每月约 $40。</div>
+  <div class="fb bl" style="width:440px"><h4>每天上限（平台可改）</h4>访客 5 次 · 顾客 20 次 · 员工 50 次 · 每店 300 次 · 平台每天 $10（到 80% 提醒）。到了上限照样能用本地搜索和带我去。</div>
+ </div>
+</div>`
+
+// ===================== 09 admin =====================
+F[9] = () => `<h1 class="ttl">图 09 · 平台后台“系统 → 功能助手”</h1>
+<p class="sub">看每天问了什么、找到了多少、哪些问题没找到、哪个地方被问得最多（多半是按钮放得不好）。平台能补同义词、写答案、记一条“没有这个功能”、发新功能公告；页面和步骤要改走代码。</p>
+<div class="adm"><div class="aside"><div class="g">监控</div><a>概况</a><a>API 监控</a><div class="g">商家</div><a>商户</a><a>商品</a><a>顾客服务</a><div class="g">…</div><div class="g">系统</div><a>消息助手</a><a class="on">功能助手</a><a>平台客服</a><a>模型接入</a><a>Token 用量</a><a>粘贴识别</a><a>密钥设置</a></div>
+ <div class="amain"><div class="top"><h2>功能助手</h2><span class="sp"></span><span class="abtn">顾客端 · 商家后台 · 工作台</span><span class="abtn">最近 7 天 ▾</span></div>
+ <div class="atabs"><span class="on">概况</span><span>没找到的问题<i>38</i></span><span>最难找的地方</span><span>同义词和答案</span><span>设置</span></div>
+ <div class="body">
+  <div class="atiles">
+   <div class="atile"><small>提问</small><b>23,806</b> <em>日均 3,401</em></div>
+   <div class="atile"><small>本地直接答了</small><b>57%</b> <em>不花钱</em></div>
+   <div class="atile"><small>找到率（带我去后点到了）</small><b>81%</b> <em>↑ 4%</em></div>
+   <div class="atile"><small>转人工</small><b>1.3%</b> <em>312 次</em></div>
+   <div class="atile"><small>👍 / 👎</small><b>91% / 9%</b></div>
+   <div class="atile"><small>模型花费（ai_calls）</small><b>$3.06</b> <em>10,237 次</em></div>
+  </div>
+  <div style="display:flex;gap:14px">
+   <div class="blk" style="flex:1.25"><div class="bh"><b>没找到的问题</b><span style="color:#57606a">打码后，相似的合在一起</span></div>
+    <table><tr><th>问法（举例）</th><th>次数</th><th>端</th><th>处理</th></tr>
+    <tr><td>沽清怎么弄 / 估清 / 86 掉</td><td>142</td><td>商家</td><td><span class="abtn p">加同义词 → 标记售罄</span></td></tr>
+    <tr><td>能开发票吗 / 要收据</td><td>97</td><td>顾客</td><td><span class="abtn">记成“没有”</span> <span class="abtn">写答案</span></td></tr>
+    <tr><td>为什么顾客搜不到我的店</td><td>64</td><td>商家</td><td><span class="abtn p">写答案（指向 4 条）</span></td></tr>
+    <tr><td>怎么把两张订单合起来送</td><td>41</td><td>商家</td><td><span class="abtn">指向“配送调度”</span> <span class="abtn">忽略</span></td></tr>
+    <tr><td>ဘယ်လို ငွေပြန်ရမလဲ（缅甸语：怎么退钱）</td><td>23</td><td>顾客</td><td><span class="abtn">加同义词</span></td></tr></table></div>
+   <div class="blk" style="flex:1"><div class="bh"><b>最难找的地方</b><span style="color:#57606a">被问的次数 ÷ 这一页的访问人数</span></div>
+    <table><tr><th>目录条目</th><th>难找</th><th></th></tr>
+    <tr><td>商家 · 标记售罄</td><td><span class="hbar" style="width:150px"></span> 9.8%</td><td><span class="abtn">看问法</span></td></tr>
+    <tr><td>商家 · 补打小票</td><td><span class="hbar" style="width:118px"></span> 7.7%</td><td><span class="abtn">看问法</span></td></tr>
+    <tr><td>顾客 · 下单后改地址</td><td><span class="hbar" style="width:96px"></span> 6.3%</td><td><span class="abtn">看问法</span></td></tr>
+    <tr><td>商家 · 角色权限</td><td><span class="hbar" style="width:80px"></span> 5.2%</td><td><span class="abtn">看问法</span></td></tr>
+    <tr><td>顾客 · 关掉消息提醒</td><td><span class="hbar" style="width:62px"></span> 4.1%</td><td><span class="abtn">看问法</span></td></tr></table>
+    <div style="padding:8px 12px;color:#57606a;font-size:12.5px;line-height:1.6">排在前面的多半是按钮放得不好，给改界面用。</div></div>
+  </div>
+  <div style="display:flex;gap:14px">
+   <div class="blk" style="flex:1"><div class="bh"><b>设置</b></div><div style="padding:10px 12px;display:grid;grid-template-columns:1fr 1fr;gap:8px 20px;line-height:1.9">
+    <div>顾客端 <span class="asw"></span></div><div>商家后台和总部 <span class="asw"></span></div><div>员工工作台 <span class="asw"></span></div><div>平台后台 <span class="asw off"></span> <span style="color:#57606a">第三批</span></div>
+    <div>用模型回答 <span class="asw"></span> <span style="color:#57606a">模型在“消息助手 → 模型分工”配</span></div><div>“卡住了”提示 <span class="asw"></span></div>
+    <div>每天上限：访客 5 · 顾客 20 · 员工 50 · 每店 300</div><div>平台每天预算 $10，到 80% 提醒</div></div></div>
+   <div class="blk" style="flex:1"><div class="bh"><b>从功能助手转过来的客服会话</b></div><div style="padding:10px 12px;line-height:1.7">
+    <div class="hint" style="background:#fff8e1;border-radius:8px;padding:8px 10px">来自功能助手：顾客在「订单详情」问“一张订单能分两次付款吗”，助手没找到，给了「付款方式」「用店铺余额付」，用户点了 👎。</div>
+    <div style="color:#57606a;font-size:12.5px;margin-top:6px">平台客服会话里显示这张卡，客服不用再问一遍。</div></div></div>
+  </div>
+ </div></div></div>`
+
+// ===================== 10 catalog =====================
+F[10] = () => `<h1 class="ttl">图 10 · 功能目录（给开发看）：一条目录、它变成的卡片、make help-check</h1>
+<p class="sub">功能目录和代码放在一起（internal/help/catalog/），服务器 embed 读进来，浏览器向服务器要自己那一端、当前语言的一份。新页面、新菜单项、按钮改名挪位置，同一个 PR 里改目录；make help-check 进 CI。</p>
+<div class="pair">
+ <div class="code" style="width:560px"><span class="c">// internal/help/catalog/merchant.json 里的一条</span>
+{
+  <span class="s">"id"</span>: <span class="g">"m.item.sold_out"</span>,
+  <span class="s">"kind"</span>: <span class="g">"howto"</span>,
+  <span class="s">"title"</span>: { <span class="s">"zh"</span>: <span class="g">"今天卖完了：标记售罄"</span>, <span class="s">"en"</span>: <span class="g">"Sold out for today"</span> },
+  <span class="s">"words"</span>: { <span class="s">"zh"</span>: [<span class="g">"卖完了"</span>, <span class="g">"沽清"</span>, <span class="g">"估清"</span>, <span class="g">"没货"</span>, <span class="g">"售罄"</span>],
+             <span class="s">"en"</span>: [<span class="g">"sold out"</span>, <span class="g">"86"</span>, <span class="g">"out of stock"</span>] },
+  <span class="s">"page"</span>: <span class="g">"/merchant/menu"</span>, <span class="s">"query"</span>: { <span class="s">"tab"</span>: <span class="g">"items"</span> },
+  <span class="s">"nav"</span>: [<span class="g">"menu_admin"</span>],          <span class="c">// 左侧菜单：商品 › 商品管理</span>
+  <span class="s">"steps"</span>: [
+    { <span class="s">"anchor"</span>: <span class="g">"item-row"</span>,  <span class="s">"text"</span>: <span class="g">"fh.s.pick_item"</span> },
+    { <span class="s">"anchor"</span>: <span class="g">"item-sold"</span>, <span class="s">"label"</span>: <span class="g">"mark_sold_out"</span>,
+      <span class="s">"text"</span>: <span class="g">"fh.s.tap_sold"</span> } ],
+  <span class="s">"who"</span>: { <span class="s">"perm"</span>: <span class="g">"menu.edit"</span> },      <span class="c">// 没有就说要店主开</span>
+  <span class="s">"for"</span>: { <span class="s">"kinds"</span>: [<span class="g">"food"</span>, <span class="g">"shop"</span>] }, <span class="c">// 业态</span>
+  <span class="s">"hq"</span>: <span class="g">"store"</span>,                       <span class="c">// 门店能改</span>
+  <span class="s">"note"</span>: <span class="g">"fh.n.sold_out_orders"</span>,
+  <span class="s">"related"</span>: [<span class="g">"m.item.off_sale"</span>, <span class="g">"m.stock.auto_sold_out"</span>]
+}
+
+<span class="c">&lt;!-- MenuView.vue：页面上标出要亮的位置 --&gt;</span>
+&lt;button <span class="s">data-help</span>=<span class="g">"item-sold"</span>&gt;{{ t(<span class="g">'mark_sold_out'</span>) }}&lt;/button&gt;</div>
+ <div class="ar">→</div>
+ <div class="col" style="width:380px">
+  <div class="lab">变成的做法卡（中文界面）</div>
+  ${how({ title: '今天卖完了：标记售罄', path: ['商品', '商品管理', '找到商品', '标记售罄'], steps: ['左侧 <b>商品 › 商品管理</b>', '找到这件商品，点 <b>「标记售罄」</b>', '明天要卖时点 <b>「恢复供应」</b>'], note: '顾客那边马上显示售罄；已经下的单不受影响。' })}
+  <div class="lab" style="margin-top:8px">同一条（英文界面）</div>
+  ${how({ title: 'Sold out for today', path: ['Items', 'Catalog', 'Find the item', 'Mark sold out'], steps: ['<b>Items › Catalog</b> on the left', 'Find the item, tap <b>“Mark sold out”</b>', 'Tap <b>“Back in stock”</b> when it is back'], note: 'Customers see it sold out at once; orders already placed are not affected.', acts: '<span class="btn p sm">Take me there</span><span class="btn o sm">Show me where</span>' })}
+ </div>
+ <div class="col" style="width:520px">
+  <div class="lab">make help-check（进 CI）</div>
+  <div class="code" style="width:520px"><span class="c">$ make help-check</span>
+<span class="g">✓</span> 路由 312 个：有目录 297，免查 15（都写了理由）
+<span class="g">✓</span> 左侧菜单 86 项：都有页面条目
+<span class="g">✓</span> 锚点 214 个 data-help：页面上都在
+<span class="g">✓</span> 文案键 1,046 个：中英都有
+<span class="g">✓</span> 同义词：每条中英各 ≥ 3，没有冲突
+<span class="g">✓</span> 固定在底部的元素 41 个：都登记了 data-dock-avoid
+<span class="g">✓</span> 常见问题 300 句：本地前 3 命中 93.7%（要 ≥ 90%）
+
+<span class="c">// 漏了的时候：</span>
+<span class="r">✗</span> 路由 /merchant/meetups 没有目录条目
+  → 在 internal/help/catalog/merchant.json 加一条，
+    或在免查名单写理由
+<span class="r">✗</span> 目录 m.order.print 的锚点 "ord-print"
+  在页面上找不到（按钮改名或挪了？）</div>
+  <div class="note warn" style="font-size:12.5px">规矩写进 AGENTS.md：新页面、新菜单项、按钮改名挪位置，同一个 PR 改功能目录，make help-check 全过。和开店引导那条合成一条。</div>
+ </div>
+</div>`
+
+document.getElementById('root').innerHTML = `<div class="frame show">${F[S]()}</div>`
+</script>
+</body></html>
