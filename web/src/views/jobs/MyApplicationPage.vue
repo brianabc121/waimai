@@ -40,7 +40,7 @@ onMounted(async () => {
   // heard nothing (the page only read itself every 30 s)
   live.reconnect()
 })
-const live = useLive(() => ready.value ? '/customer/events' : null, load)
+const live = useLive(() => ready.value ? '/customer/events' : null, load, { quiet: true })
 
 const STEPS = ['new', 'seen', 'talking', 'interview', 'hired']
 const step = computed(() => STEPS.indexOf(app.value?.status ?? ''))

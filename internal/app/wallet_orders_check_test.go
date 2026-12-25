@@ -132,7 +132,7 @@ func TestBooksLaneHoldsNothingBack(t *testing.T) {
 			t.Errorf("%s ran %d times beside the books, want once", task, after[task]-before[task])
 		}
 	}
-	for _, task := range []string{"settlements", "fee_notes", "fee_watch", "wallet_check"} {
+	for _, task := range []string{"settlements", "fee_notes", "fee_watch", "tg_charge", "wallet_check"} {
 		if after[task] != before[task] {
 			t.Errorf("%s ran in the housekeeping's lane", task)
 		}

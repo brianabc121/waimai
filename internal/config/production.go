@@ -75,6 +75,7 @@ func (c Config) ProductionProblems() []string {
 		{"GOOGLE_MAPS_API_KEY", c.GoogleMapsKey}, {"GOOGLE_ROUTES_API_KEY", c.GoogleRoutesKey},
 		{"MENU_VISION_MODEL", c.MenuVisionModel}, {"TRACK17_KEY", c.Track17Key},
 		{"ASSISTANT_MODEL", c.AssistantModel}, {"TRANSLATE_PROVIDER", c.TranslateProvider},
+		{"FX_SOURCE", c.FXSource},
 	} {
 		if strings.EqualFold(strings.TrimSpace(s.v), "stub") && !c.OpenSandbox {
 			out = append(out, s.key+"=stub is the tests' fake service")
@@ -91,6 +92,8 @@ func (c Config) ProductionProblems() []string {
 		{"SMS_WEBHOOK_URL", c.SMSWebhookURL, "https", "http"},
 		{"AI_ALERT_WEBHOOK", c.AIAlertWebhook, "https", "http"},
 		{"WALLET_ALERT_WEBHOOK", c.WalletAlertWebhook, "https", "http"},
+		{"FX_ALERT_WEBHOOK", c.FXAlertWebhook, "https", "http"},
+		{"FX_SOURCE_URL", c.FXSourceURL, "https", "http"},
 		{"AI_RELAY_BASE_URL", c.AIRelayBaseURL, "https", "http"},
 		// as storage reads it: an R2 account id or a bare host name is an
 		// https address (review 5b80f72 B33-3)

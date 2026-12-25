@@ -6,7 +6,8 @@
 // person suggested or another, skip someone with the reason, send someone
 // on a break, mark a room tidied. Nothing here works out money: a guest who
 // asks for someone now pays that person's price because the server says so.
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
+import { useEvery } from '../../live'
 import { get, post } from '../../api'
 import { t } from '../../i18n'
 import { session } from '../../session'
@@ -24,9 +25,8 @@ async function load() {
   if (!session.branchId) return
   try { data.value = await get<ServiceDesk>(`${base.value}/service-desk`); error.value = '' } catch (e) { error.value = (e as Error).message }
 }
-let timer = 0
-onMounted(() => { void desk.load(); void load(); timer = window.setInterval(load, 15000) })
-onBeforeUnmount(() => clearInterval(timer))
+onMounted(() => { void desk.load(); void load() })
+useEvery(15000, load)
 
 async function run(fn: () => Promise<unknown>) {
   busy.value = true; error.value = ''

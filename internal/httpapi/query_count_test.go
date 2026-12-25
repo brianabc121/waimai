@@ -1,0 +1,146 @@
+package httpapi_test
+
+import (
+	"context"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"sync/atomic"
+	"testing"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/brianabc121/waimai/internal/app"
+	"github.com/brianabc121/waimai/internal/config"
+	"github.com/brianabc121/waimai/internal/httpapi"
+)
+
+// queryLimits is how many statements each of the most used requests may send
+// to the database (docs/PERFORMANCE_DESIGN.md P17). Unlike a time, the
+// number is the same on every machine. When a change really needs more, raise
+// it here and say why in the pull request; when it needs fewer, lower it.
+var queryLimits = map[string]int{
+	"store page":           31,
+	"quote":                39,
+	"the customer's order": 25,
+	"the customer's list":  8,
+	"who is signed in":     8,
+	"order desk":           20,
+	"riders":               12,
+	"menu numbers":         18,
+	"kitchen":              20,
+	"dispatch":             37,
+	"bills":                3,
+}
+
+// queryCount counts the statements sent for one request, by the request's context.
+type queryCount struct{}
+
+func (queryCount) TraceQueryStart(ctx context.Context, _ *pgx.Conn, d pgx.TraceQueryStartData) context.Context {
+	if n, ok := ctx.Value(queryCount{}).(*countedQueries); ok {
+		n.n.Add(1)
+		if n.log != nil {
+			n.log(d.SQL)
+		}
+	}
+	return ctx
+}
+func (queryCount) TraceQueryEnd(context.Context, *pgx.Conn, pgx.TraceQueryEndData) {}
+
+type countedQueries struct {
+	n   atomic.Int64
+	log func(sql string)
+}
+
+func TestQueryCounts(t *testing.T) {
+	ctx := context.Background()
+	cfg, err := pgxpool.ParseConfig(dbURL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg.ConnConfig.Tracer = queryCount{}
+	pool, err := pgxpool.NewWithConfig(ctx, cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(pool.Close)
+	ca := app.New(pool, "test-secret")
+	ca.OTPDevEcho = true
+	router := httpapi.NewServer(ca, config.Config{}, httpapi.NewHub()).Router()
+	var now atomic.Pointer[countedQueries]
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if q := now.Load(); q != nil {
+			r = r.WithContext(context.WithValue(r.Context(), queryCount{}, q))
+		}
+		router.ServeHTTP(w, r)
+	}))
+	was := server
+	server = srv
+	t.Cleanup(func() { server = was; srv.Close() })
+
+	f := newFixture(t)
+	owner, cust := login(t, f.owner), verifiedCustomer(t)
+	base := fmt.Sprintf("/merchant/branches/%d", f.branchID)
+	_, token := f.order(t, cust)
+	order := func() {
+		t.Helper()
+		id, _ := f.order(t, cust)
+		owner.want(200, "", "POST", fmt.Sprintf("/merchant/orders/%d/accept", id), map[string]any{})
+	}
+	reads := []struct {
+		name string
+		run  func()
+	}{
+		{"store page", func() { cust.want(200, "", "GET", "/stores/"+f.slug, nil) }},
+		{"quote", func() {
+			cust.want(200, "", "POST", "/stores/"+f.slug+"/quotes", map[string]any{"service_type": "delivery",
+				"zone_id": f.zoneID, "items": []map[string]any{{"item_id": f.itemID, "qty": 1}}})
+		}},
+		{"the customer's order", func() { cust.want(200, "", "GET", "/customer/orders/"+token, nil) }},
+		{"the customer's list", func() { cust.want(200, "", "GET", "/customer/orders", nil) }},
+		{"who is signed in", func() { owner.want(200, "", "GET", "/auth/me", nil) }},
+		{"order desk", func() { owner.want(200, "", "GET", base+"/orders?scope=active", nil) }},
+		{"riders", func() { owner.want(200, "", "GET", base+"/riders?bar=1", nil) }},
+		{"menu numbers", func() {
+			owner.want(200, "", "GET", base+"/badges?parts=chat,groups,checklists,requests,mine,comments,meetups,hires", nil)
+		}},
+		{"kitchen", func() { owner.want(200, "", "GET", fmt.Sprintf("/kitchen/branches/%d/board", f.branchID), nil) }},
+		{"dispatch", func() { owner.want(200, "", "GET", base+"/dispatch", nil) }},
+		{"bills", func() { owner.want(200, "", "GET", base+"/bills?from=2026-01-01&to=2026-12-31", nil) }},
+	}
+	// twice: what is kept for a while is there the second time
+	count := func(run func(), log func(string)) int {
+		run()
+		q := &countedQueries{log: log}
+		now.Store(q)
+		defer now.Store(nil)
+		run()
+		return int(q.n.Load())
+	}
+	few := map[string]int{}
+	order()
+	order()
+	for _, r := range reads {
+		few[r.name] = count(r.run, nil)
+	}
+	for range 6 {
+		order()
+	}
+	for _, r := range reads {
+		n := count(r.run, nil)
+		limit, ok := queryLimits[r.name]
+		if !ok {
+			t.Fatalf("no limit for %q", r.name)
+		}
+		t.Logf("%-22s%3d statements, limit %d", r.name, n, limit)
+		// one more statement for each order is what makes a busy store slow
+		if n > few[r.name] {
+			t.Errorf("%s: %d statements with 3 orders, %d with 9: some are sent for each order", r.name, few[r.name], n)
+		}
+		if n > limit {
+			t.Errorf("%s: %d statements, the limit is %d (queryLimits says what to do)", r.name, n, limit)
+			count(r.run, func(sql string) { t.Logf("  %.160s", sql) })
+		}
+	}
+}

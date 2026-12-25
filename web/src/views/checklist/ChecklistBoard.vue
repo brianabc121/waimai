@@ -45,10 +45,8 @@ async function load() {
   }
 }
 let loadFailed = false
-const { refreshNow } = useLive(() => `${base}/events`, load)
+const { refreshNow } = useLive(() => `${base}/events`, load, { quiet: true })
 watch(day, (v, old) => { if (old) void refreshNow() })
-const timer = setInterval(() => { void refreshNow() }, 60000)
-onBeforeUnmount(() => clearInterval(timer))
 
 const tz = computed(() => board.value?.timezone ?? 'Asia/Manila')
 const isToday = computed(() => !!board.value && day.value === board.value.day)

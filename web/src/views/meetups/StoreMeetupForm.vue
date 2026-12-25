@@ -9,7 +9,7 @@
 // fills it in from one of the store's (a store's meetup is not held again
 // or every week).
 // The server checks it all again; what looks like an offer asks once more.
-import { computed, onMounted, reactive, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ApiError, newKey } from '../../api'
 import { brandsHere, multiBrand } from '../../brands'
@@ -18,7 +18,7 @@ import { deskGroups, type GroupDeskItem } from '../../groups'
 import { intlTag, locale, t } from '../../i18n'
 import { mall, shortPlace } from '../../mall'
 import {
-  MEETUP_GROUP_HOURS, MEETUP_ITEMS_MAX, MEETUP_PHOTOS_MAX, STORE_MEETUP_CATS, catLook, catName, couponText, meetupError, ownMeetup, widerThan, type MeetupCard, type MeetupIn, type MeetupPhoto,
+  MEETUP_GROUP_HOURS, MEETUP_ITEMS_MAX, MEETUP_PHOTOS_MAX, STORE_MEETUP_CATS, askedAgain, catLook, catName, couponText, meetupError, ownMeetup, widerThan, type MeetupCard, type MeetupIn, type MeetupPhoto,
 } from '../../meetups'
 import { clockOf, dayOf, minutesBetween } from '../../meetupWhen'
 import { money } from '../../moneyFmt'
@@ -58,6 +58,8 @@ const f = reactive({
   group: false, group_ask: false, group_hours: 24,
 })
 const groupWas = ref(false)
+// the groups the meetup being changed went to: they keep its card (HZ12)
+const wasGroups = ref<number[]>([])
 let key = newKey()
 
 const pad = (n: number) => String(n).padStart(2, '0')
@@ -72,7 +74,8 @@ const session_ = computed(() => picks.value?.classes.find(c => c.session_id === 
 const isClass = computed(() => f.fee_kind === 'class')
 
 async function loadPicks() {
-  try { picks.value = await storeMeetupPicks(bid, f.brand) } catch (e) { error.value = meetupError(e) }
+  const brand = f.brand
+  try { const p = await storeMeetupPicks(bid, brand); if (brand === f.brand) picks.value = p } catch (e) { if (brand === f.brand) error.value = meetupError(e) }
 }
 onMounted(async () => {
   // the brand's groups, not a meetup's (HZ89)
@@ -81,13 +84,15 @@ onMounted(async () => {
   if (from) {
     try {
       const x = await ownMeetup(from, bid)
-      if (editId.value) { taken.value = !!x.taken; seenBy.value = x.audience }
+      if (editId.value) { taken.value = !!x.taken; seenBy.value = x.audience; if (x.audience === 'groups') wasGroups.value = (x.groups ?? []).map(g => g.id) }
       else copyTitle.value = x.title
       Object.assign(f, {
         brand: x.brand_id || f.brand, category: x.category, photos: x.photos.map(p => ({ url: p.url, w: p.w ?? 0, h: p.h ?? 0 })), title: x.title, intro: x.intro,
         starts: editId.value ? localInput(new Date(x.starts_at)) : '', minutes: minutesBetween(x.starts_at, x.ends_at),
         place_kind: x.place_kind === 'public' ? 'public' : 'store', place_name: x.place_name, at: x.place_kind === 'public' ? x.at : null, area: x.area,
-        max: x.max_people, min_on: !!x.min_people, min: x.min_people ?? 3, plus_max: x.plus_max, close_minutes: minutesBetween(x.closes_at, x.starts_at),
+        max: x.max_people, min_on: !!x.min_people, min: (editId.value ? x.min_people : x.min_own ?? x.min_people) ?? 3, plus_max: x.plus_max,
+        // a class closes as it starts; its copy is none, and closes as the form has it (review d70f746 F20-17)
+        close_minutes: x.fee_kind === 'class' && !editId.value ? 120 : minutesBetween(x.closes_at, x.starts_at),
         // a copy is a new meetup: a class's session is one meetup's alone
         fee_kind: x.fee_kind === 'class' && !editId.value ? 'free' : x.fee_kind, fee_text: x.fee_text ?? '', class_id: editId.value ? x.class_id ?? 0 : 0,
         coupon_on: !!x.coupon_batch, coupon_batch: x.coupon_batch ?? 0, items: [...(x.item_ids ?? [])], go_code: editId.value ? x.go_code ?? '' : '',
@@ -97,11 +102,16 @@ onMounted(async () => {
       if (editId.value) groupWas.value = x.group_on
       shown.value = [...(x.items ?? [])]
     } catch (e) { error.value = meetupError(e) }
+    // the brand's watcher runs first, and leaves what was copied (review d70f746 F20-3)
+    await nextTick()
     loaded.value = true
   }
   await loadPicks()
 })
-watch(() => f.brand, () => { if (loaded.value && !editId.value) { f.coupon_batch = 0; f.items = []; shown.value = []; f.fan_group = false; void loadPicks() } })
+watch(() => f.brand, () => { if (loaded.value && !editId.value) { f.coupon_on = false; f.coupon_batch = 0; f.items = []; shown.value = []; f.fan_group = false; f.groups = []; void loadPicks() } })
+// the fans' groups of the brand that holds it: the server takes no others (review d70f746 F20-13)
+const brandGroups = computed(() => groups.value?.filter(g => g.brand_id === f.brand) ?? null)
+const toGroups = computed(() => f.groups.filter(g => brandGroups.value?.some(x => x.id === g) ?? true))
 watch(() => f.class_id, () => { const c = session_.value; if (c) f.starts = localInput(new Date(c.starts_at)) })
 watch(() => f.coupon_on, on => { if (on && !f.coupon_batch) f.coupon_batch = picks.value?.batches[0]?.id ?? 0 })
 
@@ -119,9 +129,11 @@ async function addPhotos(e: Event) {
   }
 }
 const dropPhoto = (i: number) => { f.photos.splice(i, 1) }
+// the name the map gave last goes with the place it was of (review d70f746 F20-16)
+let named = ''
 function picked(p: Picked) {
   f.at = [p.lat, p.lng]
-  if (p.name && !f.place_name.trim()) f.place_name = shortPlace(p.name).slice(0, 60)
+  if (!f.place_name.trim() || f.place_name === named) f.place_name = named = shortPlace(p.name || '').slice(0, 60)
   f.area = shortPlace(p.name || '').slice(0, 60)
   picking.value = false
 }
@@ -141,7 +153,7 @@ const titleLen = computed(() => [...f.title.trim()].length)
 const ok = computed(() => titleLen.value >= 4 && !uploading.value && (isClass.value ? !!f.class_id : !!f.starts) &&
   (f.place_kind === 'store' || (!!f.at && !!f.place_name.trim())) && (isClass.value || f.max >= 3) &&
   (isClass.value || !f.min_on || (f.min >= 3 && f.min <= f.max)) && (f.fee_kind === 'free' || isClass.value || !!f.fee_text.trim()) &&
-  (f.audience !== 'groups' || f.groups.length > 0) && (!f.coupon_on || !!f.coupon_batch))
+  (f.audience !== 'groups' || toGroups.value.length > 0) && (!f.coupon_on || !!f.coupon_batch))
 
 function body(anyway: boolean): MeetupIn {
   const c = session_.value
@@ -152,7 +164,7 @@ function body(anyway: boolean): MeetupIn {
     min_people: !isClass.value && f.min_on ? f.min : null, max_people: isClass.value && c ? Math.max(3, c.online_seats) : f.max,
     plus_max: isClass.value ? 0 : f.plus_max, close_minutes: f.close_minutes, approve: false, questions: [],
     fee_kind: f.fee_kind, fee_text: f.fee_kind === 'free' || isClass.value ? '' : f.fee_text.trim(),
-    audience: f.audience, groups: f.audience === 'groups' ? f.groups : [], list_shown: true,
+    audience: f.audience, groups: f.audience === 'groups' ? toGroups.value : [], list_shown: true,
     to_feed: f.audience === 'public' && f.to_feed, words: f.words.trim(), lang: locale.value, notes_ok: true, anyway, checkin: f.checkin || f.coupon_on,
     brand_id: f.brand, class_id: isClass.value ? f.class_id : 0, coupon_batch: f.coupon_on ? f.coupon_batch : 0, items: f.items,
     fan_group: f.fan_group, go_code: f.go_code, group_ask: f.group_ask, group_hours: f.group_hours,
@@ -170,11 +182,11 @@ async function publish(anyway = false) {
     } else {
       const out = await storeCreateMeetup(bid, body(anyway), key)
       key = newKey()
-      void router.replace({ path: `/merchant/meetups/${out.id}`, query: { note: 'published' } })
+      void router.replace({ path: `/merchant/meetups/${out.id}`, query: { note: 'published', feed: out.feed === 'out' || out.feed === 'held' ? out.feed : undefined } })
     }
   } catch (e) {
-    askAnyway.value = e instanceof ApiError && e.code === 'MEETUP_PROMO'
-    error.value = askAnyway.value ? t('hz.sm.f.promo_ask') : meetupError(e)
+    askAnyway.value = askedAgain(e)
+    error.value = e instanceof ApiError && e.code === 'MEETUP_PROMO' ? t('hz.sm.f.promo_ask') : meetupError(e)
   }
   busy.value = false
 }
@@ -300,8 +312,8 @@ const couponLine = (b: MeetupPickBatch) => `${b.name} · ${couponText(b)} · ${t
           <div class="v col">
             <div class="seg"><button v-for="k in (['public', 'groups', 'link'] as const)" :key="k" type="button" :class="{ on: f.audience === k }" :disabled="!widerThan(seenBy, k)" :data-au="k" @click="f.audience = k">{{ t('hz.sm.f.au.' + k) }}</button></div>
             <div v-if="f.audience === 'groups'" class="ox-chips">
-              <button v-for="g in groups ?? []" :key="g.id" type="button" :class="{ on: f.groups.includes(g.id) }" :data-group="g.id" @click="toggleGroup(g.id)">{{ g.name }}</button>
-              <small v-if="groups && !groups.length" class="muted">{{ t('hz.sm.f.groups_none') }}</small></div>
+              <button v-for="g in brandGroups ?? []" :key="g.id" type="button" :class="{ on: f.groups.includes(g.id) }" :disabled="wasGroups.includes(g.id)" :data-group="g.id" @click="toggleGroup(g.id)">{{ g.name }}</button>
+              <small v-if="brandGroups && !brandGroups.length" class="muted">{{ t('hz.sm.f.groups_none') }}</small></div>
             <label v-if="f.audience === 'public'" class="ck"><input v-model="f.to_feed" type="checkbox" data-testid="smf-feed" />{{ t('hz.sm.f.to_feed') }} <small class="muted">{{ t('hz.sm.f.to_feed_sub') }}</small></label>
             <input v-if="f.audience === 'public' && f.to_feed" v-model="f.words" maxlength="300" :placeholder="t('hz.sm.f.words')" data-testid="smf-words" />
             <label class="ck"><input v-model="f.fan_group" type="checkbox" :disabled="!picks?.fans && !f.fan_group" data-testid="smf-fans" />{{ t('hz.sm.f.fans') }}

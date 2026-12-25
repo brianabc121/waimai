@@ -55,7 +55,7 @@ async function load() {
 onMounted(async () => { await load(); void myHiringSeen().catch(() => null) })
 // the open applicant beside the list too (their words, whether they are online), as HiringApplicant does
 const desk = ref<InstanceType<typeof HiringDesk> | null>(null)
-useLive(() => '/customer/events', () => { void load(); void desk.value?.load() })
+useLive(() => '/customer/events', () => { void load(); void desk.value?.load() }, { quiet: true })
 watch(tab, v => { void router.replace({ query: { ...route.query, tab: v } }) })
 watch([status, jobFilter], () => {
   void router.replace({ query: { ...route.query, tab: 'apps', status: status.value, job: jobFilter.value || undefined } })

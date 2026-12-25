@@ -505,7 +505,7 @@ func (a *App) AdminNoShows(ctx context.Context, tab string, offset int) ([]Admin
 	if err != nil {
 		return nil, false, err
 	}
-	rows, err := a.DB.Query(ctx, `SELECT m.id, m.code, m.title, m.starts_at, m.ends_at, m.tz, x.customer_id, coalesce(m.customer_id, 0),
+	rows, err := a.DB.Query(ctx, `SELECT m.id, m.code, m.title, m.starts_at, m.ends_at, m.tz, x.customer_id, coalesce(m.customer_id, 0), coalesce(m.brand_id, 0),
 			x.noshow_at, x.noshow_note, x.noshow_said_at, x.noshow_state
 		FROM meetup_people x JOIN meetups m ON m.id = x.meetup_id WHERE `+where+` ORDER BY `+order+
 		fmt.Sprintf(` LIMIT %d OFFSET %d`, meetupPageSize+1, offset))
@@ -514,11 +514,11 @@ func (a *App) AdminNoShows(ctx context.Context, tab string, offset int) ([]Admin
 	}
 	type one struct {
 		AdminNoShow
-		host int64
+		host, brand int64
 	}
 	list, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (one, error) {
 		var o one
-		return o, r.Scan(&o.MeetupID, &o.Code, &o.Title, &o.StartsAt, &o.EndsAt, &o.TZ, &o.CustomerID, &o.host, &o.NoShowAt, &o.Note, &o.SaidAt, &o.State)
+		return o, r.Scan(&o.MeetupID, &o.Code, &o.Title, &o.StartsAt, &o.EndsAt, &o.TZ, &o.CustomerID, &o.host, &o.brand, &o.NoShowAt, &o.Note, &o.SaidAt, &o.State)
 	})
 	if err != nil {
 		return nil, false, err
@@ -527,11 +527,19 @@ func (a *App) AdminNoShows(ctx context.Context, tab string, offset int) ([]Admin
 	if more {
 		list = list[:meetupPageSize]
 	}
-	ids := []int64{}
+	ids, brands := []int64{}, []int64{}
 	for _, o := range list {
 		ids = append(ids, o.CustomerID, o.host)
+		if o.brand != 0 {
+			brands = append(brands, o.brand)
+		}
 	}
 	fs, err := customerFaces(ctx, a.DB, ids)
+	if err != nil {
+		return nil, false, err
+	}
+	// a store's: the brand that holds it (review d70f746 B47b-15)
+	bs, err := brandFaces(ctx, a.DB, brands)
 	if err != nil {
 		return nil, false, err
 	}
@@ -539,6 +547,9 @@ func (a *App) AdminNoShows(ctx context.Context, tab string, offset int) ([]Admin
 	for _, o := range list {
 		r := o.AdminNoShow
 		r.Who, r.Host = fs[o.CustomerID], fs[o.host]
+		if o.brand != 0 {
+			r.Host = bs[o.brand]
+		}
 		if err := a.DB.QueryRow(ctx, noShowsSQL, o.CustomerID, mr.NoShowDays).Scan(&r.Count); err != nil {
 			return nil, false, err
 		}

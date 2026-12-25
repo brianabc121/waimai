@@ -64,17 +64,24 @@ func (a *App) StoredCheckDue(ctx context.Context) (int, error) {
 // thirty of the rest (all of it when part is negative), deals with what is
 // wrong, and answers how much is.
 func (a *App) CheckStored(ctx context.Context, since time.Time, part int) (int, error) {
-	n, faults, err := a.checkMemberTotals(ctx, since, part)
-	if err != nil {
-		return len(faults), err
+	wrong := 0
+	for _, k := range []struct {
+		kind  string
+		check func(context.Context, time.Time, int) (int, []storedFault, error)
+	}{{"fee_months", a.checkFeeMonths}, {"members", a.checkMemberTotals}} {
+		n, faults, err := k.check(ctx, since, part)
+		if err != nil {
+			return wrong, wrap("check stored "+k.kind, err)
+		}
+		if err := a.keepFaults(ctx, faults); err != nil {
+			return wrong, err
+		}
+		if _, err := a.DB.Exec(ctx, `INSERT INTO stored_checks (kind, checked, wrong) VALUES ($1, $2, $3)`, k.kind, n, len(faults)); err != nil {
+			return wrong, err
+		}
+		wrong += len(faults)
 	}
-	if err := a.keepFaults(ctx, faults); err != nil {
-		return len(faults), err
-	}
-	if _, err := a.DB.Exec(ctx, `INSERT INTO stored_checks (kind, checked, wrong) VALUES ('members', $1, $2)`, n, len(faults)); err != nil {
-		return len(faults), err
-	}
-	return len(faults), a.tellFaults(ctx)
+	return wrong, a.tellFaults(ctx)
 }
 
 // keepFaults writes the faults down. One found again is the same one.
@@ -134,7 +141,8 @@ type StoredFault struct {
 	Part   string `json:"part"`
 	Stored string `json:"stored"`
 	Live   string `json:"live"`
-	// Scope is whose it is: the store and the brand's member number.
+	// Scope is whose it is: the store and the brand's member number, or the
+	// merchant. Part is which of its numbers, when it has more than one.
 	Scope    string    `json:"scope"`
 	Currency string    `json:"currency"`
 	FoundAt  time.Time `json:"found_at"`
@@ -143,8 +151,8 @@ type StoredFault struct {
 }
 
 func (f StoredFault) text() string {
-	return fmt.Sprintf("%s %s：存的 %s，现算 %s", map[string]string{faultMemberSpent: "会员累计消费"}[f.Kind], f.Scope,
-		moneyText(f.Stored, f.Currency), moneyText(f.Live, f.Currency))
+	return strings.TrimSpace(fmt.Sprintf("%s %s %s", map[string]string{faultMemberSpent: "会员累计消费", faultFeeMonth: "平台服务费月账单"}[f.Kind], f.Scope,
+		f.Part)) + fmt.Sprintf("：存的 %s，现算 %s", moneyText(f.Stored, f.Currency), moneyText(f.Live, f.Currency))
 }
 
 // moneyText writes an amount kept as text.
@@ -160,10 +168,11 @@ func moneyText(s, currency string) string {
 func (a *App) StoredFaults(ctx context.Context) ([]StoredFault, error) {
 	out := []StoredFault{}
 	err := rowsEach(ctx, a.DB, `SELECT f.id, f.kind, f.ref_id, f.part, f.stored, f.live, f.found_at, f.seen_at, f.alerted_at IS NOT NULL,
-			CASE WHEN m.id IS NULL THEN '#' || f.ref_id
-				ELSE concat(b.name, ' ', br.code, lpad(m.member_no::text, greatest(6, length(m.member_no::text)), '0')) END, COALESCE(b.currency, '')
-		FROM stored_faults f LEFT JOIN store_members m ON m.id = f.ref_id LEFT JOIN brands br ON br.id = m.brand_id
+			COALESCE(concat(b.name, ' ', br.code) || lpad(m.member_no::text, greatest(6, length(m.member_no::text)), '0'), mt.name, '#' || f.ref_id),
+			COALESCE(b.currency, w.currency, '')
+		FROM stored_faults f LEFT JOIN store_members m ON f.kind = '`+faultMemberSpent+`' AND m.id = f.ref_id LEFT JOIN brands br ON br.id = m.brand_id
 			LEFT JOIN branches b ON b.id = m.branch_id
+			LEFT JOIN wallet_accounts w ON f.kind = '`+faultFeeMonth+`' AND w.id = f.ref_id LEFT JOIN merchants mt ON mt.id = w.merchant_id
 		WHERE f.fixed_at IS NULL ORDER BY f.id`, nil, func(r pgx.Rows) error {
 		var f StoredFault
 		if err := r.Scan(&f.ID, &f.Kind, &f.RefID, &f.Part, &f.Stored, &f.Live, &f.FoundAt, &f.SeenAt, &f.Told, &f.Scope, &f.Currency); err != nil {
@@ -181,7 +190,7 @@ func (a *App) FixStoredFaults(ctx context.Context, actor AdminActor, ids []int64
 	n := 0
 	err := a.inTx(ctx, func(tx pgx.Tx) error {
 		n = 0
-		var members []int64
+		var members, books []int64
 		if err := rowsEach(ctx, tx, `UPDATE stored_faults SET fixed_at = now(), fixed_by = $2 WHERE id = ANY($1) AND fixed_at IS NULL
 			RETURNING kind, ref_id`, []any{ids, actor.ID}, func(r pgx.Rows) error {
 			var kind string
@@ -189,8 +198,11 @@ func (a *App) FixStoredFaults(ctx context.Context, actor AdminActor, ids []int64
 			if err := r.Scan(&kind, &ref); err != nil {
 				return err
 			}
-			if kind == faultMemberSpent {
+			switch kind {
+			case faultMemberSpent:
 				members = append(members, ref)
+			case faultFeeMonth:
+				books = append(books, ref)
 			}
 			n++
 			return nil
@@ -200,10 +212,17 @@ func (a *App) FixStoredFaults(ctx context.Context, actor AdminActor, ids []int64
 		if err := memberTotalsDue(ctx, tx, members); err != nil {
 			return err
 		}
-		return adminAudit(ctx, tx, actor, "stored_faults.fixed", "stored_fault", ids[0], map[string]any{"ids": ids, "members": members})
+		if err := forgetFeeMonths(ctx, tx, books); err != nil {
+			return err
+		}
+		return adminAudit(ctx, tx, actor, "stored_faults.fixed", "stored_fault", ids[0], map[string]any{"ids": ids, "members": members,
+			"fee_books": books})
 	})
 	if err != nil || n == 0 {
 		return 0, err
+	}
+	if _, err := a.CloseFeeMonths(ctx); err != nil {
+		return n, err
 	}
 	_, err = a.SettleMemberTotals(ctx)
 	return n, err

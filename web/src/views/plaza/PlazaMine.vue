@@ -15,10 +15,11 @@ import '../../meetups'
 import '../../news'
 import '../../plaza'
 import '../../posts'
+import '../../yp'
 import { channels } from '../../plazaChannels'
 import { usePop } from './pop'
 
-const props = defineProps<{ channel: 'feed' | 'events' | 'news' | 'market' | 'jobs' }>()
+const props = defineProps<{ channel: 'feed' | 'events' | 'news' | 'market' | 'jobs' | 'yp' }>()
 const root = ref<HTMLElement | null>(null)
 const open = usePop(root)
 
@@ -32,6 +33,7 @@ const ICON: Record<string, string> = {
   mark: 'M6.5 4.5h11v16l-5.5-3.6-5.5 3.6z',
   block: 'M12 4a8 8 0 1 0 0 16 8 8 0 0 0 0-16zM6.5 6.5l11 11',
   lock: 'M5 10.5h14v10H5zM8 10.5V8a4 4 0 0 1 8 0v2.5',
+  book: 'M6 4h11.5v16H6a1.5 1.5 0 0 1-1.5-1.5v-13A1.5 1.5 0 0 1 6 4zM8.5 8h6M8.5 11.5h6',
 }
 // [where, text, its id for the tests, icon, the channel it belongs to]
 const OWN: [string, string, string, string, string][] = [
@@ -42,12 +44,13 @@ const OWN: [string, string, string, string, string][] = [
   ['/me/jobs/card', 'jb.card', 'mine-seeker-card', 'card', 'jobs'],
   ['/me/hiring', 'hp.nav', 'mine-my-hiring', 'horn', 'jobs'],
   ['/me/news', 'nw.mine', 'news-mine', 'mark', 'news'],
+  ['/me/directory', 'yp.mine', 'yp-mine', 'book', 'yp'],
 ]
 const SET: [string, string, string, string][] = [
   ['/me/blocks', 'pz.blocklist', 'mine-blocks', 'block'],
   ['/me/privacy', 'pz.privacy', 'mine-privacy', 'lock'],
 ]
-const shown = (c: string) => c === 'feed' || c === props.channel || channels[c as 'news' | 'market' | 'jobs' | 'events']
+const shown = (c: string) => c === 'feed' || c === props.channel || channels[c as 'news' | 'market' | 'jobs' | 'events' | 'yp']
 const go = (to: string) => customer.verified ? to : loginRoute(to)
 const own = computed(() => OWN.filter(o => shown(o[4])).map(([to, label, id, icon]) => ({ to: go(to), label: t(label), id, icon })))
 const set = computed(() => SET.map(([to, label, id, icon]) => ({ to: go(to), label: t(label), id, icon })))

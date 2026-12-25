@@ -633,6 +633,7 @@
 "me.parcels": {"zh":"我的集运","en":"My parcels","zh-Hant":"我的集運","th":"พัสดุฝากส่งของฉัน","vi":"Hàng ký gửi của tôi","fr":"Mes colis","ar":"طرودي","es":"Mis paquetes","ru":"Мои посылки","ja":"マイ転送","my":"ကျွန်ုပ်၏ ပါဆယ်များ","km":"កញ្ចប់របស់ខ្ញុំ"},
 "me.plaza": {"zh":"广场","en":"Plaza","zh-Hant":"廣場","th":"ลาน","vi":"Quảng trường","fr":"Place","ar":"الساحة","es":"Plaza","ru":"Площадь","ja":"ひろば","my":"ရင်ပြင်","km":"ទីលាន"},
 "me.privacy": {"zh":"隐私设置","en":"Privacy","zh-Hant":"隱私設定","th":"ความเป็นส่วนตัว","vi":"Quyền riêng tư","fr":"Confidentialité","ar":"الخصوصية","es":"Privacidad","ru":"Конфиденциальность","ja":"プライバシー設定","my":"ကိုယ်ရေးလုံခြုံမှု","km":"ឯកជនភាព"},
+"me.rates": {"zh":"汇率","en":"Rates","zh-Hant":"匯率","th":"อัตราแลกเปลี่ยน","vi":"Tỷ giá","fr":"Taux de change","ar":"أسعار الصرف","es":"Tipos de cambio","ru":"Курсы","ja":"為替レート","my":"ငွေလဲနှုန်း","km":"អត្រាប្តូរប្រាក់"},
 "me.reviews": {"zh":"我的评价","en":"My reviews","zh-Hant":"我的評價","th":"รีวิวของฉัน","vi":"Đánh giá của tôi","fr":"Mes avis","ar":"تقييماتي","es":"Mis valoraciones","ru":"Мои отзывы","ja":"マイレビュー","my":"ကျွန်ုပ်၏ သုံးသပ်ချက်များ","km":"ការវាយតម្លៃរបស់ខ្ញុំ"},
 "me.settings": {"zh":"设置","en":"Settings","zh-Hant":"設定","th":"ตั้งค่า","vi":"Cài đặt","fr":"Réglages","ar":"الإعدادات","es":"Ajustes","ru":"Настройки","ja":"設定","my":"ဆက်တင်များ","km":"ការកំណត់"},
 "me.store_credit": {"zh":"店铺余额","en":"Store balances","zh-Hant":"店鋪餘額","th":"ยอดเงินร้าน","vi":"Số dư cửa hàng","fr":"Soldes boutique","ar":"أرصدة المتاجر","es":"Saldos de tienda","ru":"Балансы магазинов","ja":"店舗残高","my":"ဆိုင်လက်ကျန်ငွေ","km":"សមតុល្យហាង"},
@@ -817,5 +818,7 @@
 "ws.title": {"zh":"班次","en":"Work shifts","zh-Hant":"班次","th":"กะการทำงาน","vi":"Ca làm việc","fr":"Postes de travail","ar":"نوبات العمل","es":"Turnos de trabajo","ru":"Смены","ja":"シフト","my":"အလုပ်ဆိုင်း","km":"វេនការងារ"},
 "xz.sold": {"zh":"标记已卖出","en":"Mark sold","zh-Hant":"標記已賣出","th":"ทำเครื่องหมายว่าขายแล้ว","vi":"Đánh dấu đã bán","fr":"Marquer vendu","ar":"وضع علامة مُباع","es":"Marcar vendido","ru":"Продано","ja":"売却済みにする","my":"ရောင်းပြီးဟု မှတ်ရန်","km":"សម្គាល់ថាលក់ហើយ"},
 "xz.take_off": {"zh":"下架","en":"Take off","zh-Hant":"下架","th":"ปิดขาย","vi":"Gỡ xuống","fr":"Retirer","ar":"سحب","es":"Retirar","ru":"Снять","ja":"取り下げ","my":"ဖြုတ်ရန်","km":"ដកចេញ"},
+"yp.mine": {"zh":"我的黄页","en":"My listings","zh-Hant":"我的黃頁","th":"ประกาศของฉัน","vi":"Tin đăng của tôi","fr":"Mes fiches","ar":"قوائمي","es":"Mis fichas","ru":"Мои записи","ja":"マイ掲載","my":"ကျွန်ုပ်၏ စာရင်းများ","km":"ការចុះឈ្មោះរបស់ខ្ញុំ"},
+"yp.sm.nav": {"zh":"黄页","en":"Directory","zh-Hant":"黃頁","th":"สมุดหน้าเหลือง","vi":"Danh bạ","fr":"Annuaire","ar":"الدليل","es":"Directorio","ru":"Справочник","ja":"電話帳","my":"လမ်းညွှန်","km":"សៀវភៅលេខទូរស័ព្ទ"},
 "zones": {"zh":"配送区","en":"Delivery areas","zh-Hant":"配送區","th":"พื้นที่จัดส่ง","vi":"Khu vực giao hàng","fr":"Zones de livraison","ar":"مناطق التوصيل","es":"Zonas de entrega","ru":"Зоны доставки","ja":"配達エリア","my":"ပို့ဆောင်ရေးဧရိယာများ","km":"តំបន់ដឹកជញ្ជូន"}
 }

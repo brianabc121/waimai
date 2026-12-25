@@ -16,13 +16,14 @@ import MxIcon from './MxIcon.vue'
 import ZoneTag from './ZoneTag.vue'
 import OrderNoLine from './OrderNoLine.vue'
 import { orderNoDigits, orderNoText, readOrderNo } from '../orderNo'
-import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
+import { computed, nextTick, ref, watch } from 'vue'
 import { ApiError, api, get, post } from '../api'
 import ItemRows from './ItemRows.vue'
 import { savedRows } from '../itemRows'
 import { staffWords } from '../itemWords'
 import { has, minutesSince, money, pick, reasonText, t, whenText } from '../i18n'
-import { useLive } from '../live'
+import { useEvery, useLive } from '../live'
+import { mergeOrders } from '../orderMerge'
 import { can, session } from '../session'
 import type { Adjust, AdjustPreview, Order, OrderHit, PayChoice, PayOptions, QueuedRider, RiderBarData, RiderInfo } from '../types'
 import OrdersRiderBar from './OrdersRiderBar.vue'
@@ -212,7 +213,8 @@ const bar = ref<RiderBarData | null>(null)
 // who may see riders (§6): the rider list or handling orders; nobody else gets the bar
 const seesRiders = can('rider.view', 'order.handle')
 async function loadRiders() {
-  if (!seesRiders) return
+  // nothing of them rings: a tab nobody sees reads them once it is back in view
+  if (!seesRiders || document.visibilityState !== 'visible') return
   try {
     const r = await get<RiderBarData>(`/merchant/branches/${bid}/riders?bar=1`)
     riders.value = r.riders; bar.value = r
@@ -226,10 +228,6 @@ const riderMatch = (o: Order) => !riderFilter.value ||
 const pickedName = computed(() => riderFilter.value > 0 ? riders.value.find(r => r.id === riderFilter.value)?.display_name ?? '' : '')
 // the bar is the store's riders now (§6, Q8): in history too; not for a store that does not deliver
 const showBar = computed(() => !!bar.value && bar.value.delivers)
-// what goes by the clock (late, no position) and the rota, which sends no event: the riders again every 30 s
-// while the page is in front (§8)
-const riderTimer = setInterval(() => { if (document.visibilityState === 'visible') void loadRiders() }, 30000)
-onBeforeUnmount(() => clearInterval(riderTimer))
 // ?order=ID opens that order (from the cooking progress page)
 const route = useRoute()
 const selectedId = ref<number | null>(Number(route.query.order) || null)
@@ -269,20 +267,31 @@ async function load() {
   // switched between "in progress" and "history" meanwhile: this answer is
   // the other list's, and must not set what rings (review 58fcf7d M16)
   if (asked !== scope.value) return
-  orders.value = r.orders
-  if (found.value && !r.orders.some(o => o.id === found.value!.id)) found.value = await get<Order>(`/merchant/orders/${found.value.id}`).catch(() => found.value)
+  await show(r.orders)
+}
+// a hint named the orders that changed: just those are read again
+async function loadSome(ids: number[]) {
+  if (scope.value !== 'active' || first) return load()
+  const r = await get<{ orders: Order[] }>(`/merchant/branches/${bid}/orders?scope=active&ids=${ids.join(',')}`)
+  if (scope.value === 'active') await show(mergeOrders(orders.value, ids, r.orders, o => o.created_at), ids)
+}
+async function show(list: Order[], changed?: number[]) {
+  orders.value = list
+  if (found.value && (!changed || changed.includes(found.value.id)) && !list.some(o => o.id === found.value!.id)) found.value = await get<Order>(`/merchant/orders/${found.value.id}`).catch(() => found.value)
   if (scope.value === 'active') {
     // a new order, or a customer's add-on waiting to be confirmed, rings
-    const pending = new Set([...r.orders.filter(o => o.acceptance_status === 'pending').map(o => o.id),
-      ...r.orders.flatMap(o => (o.batches ?? []).filter(b => b.status === 'pending').map(b => `${o.id}:${b.seq}`)),
+    const pending = new Set([...list.filter(o => o.acceptance_status === 'pending').map(o => o.id),
+      ...list.flatMap(o => (o.batches ?? []).filter(b => b.status === 'pending').map(b => `${o.id}:${b.seq}`)),
       // and an order its platform changed, once a change, until someone here saw it
-      ...r.orders.filter(changeOpen).map(o => `${o.id}:v${o.platform?.push?.revision}`)])
+      ...list.filter(changeOpen).map(o => `${o.id}:v${o.platform?.push?.revision}`)])
     if (!first && [...pending].some(id => !knownPending.has(id))) chime()
     knownPending = pending; first = false
   }
   await loadRiders()
 }
-const { online, refreshNow } = useLive(() => `/merchant/branches/${bid}/events`, load)
+const { online, refreshNow } = useLive(() => `/merchant/branches/${bid}/events`, load, { orders: loadSome })
+// the rota, late riders and riders without a position go by the clock and send no hint (docs/ORDERS_RIDER_BAR_DESIGN.md §8)
+useEvery(30000, loadRiders)
 
 // Orders split into baskets show which basket each dish goes in.
 const baskets = (o: Order) => o.items.some(i => i.basket > 1)
