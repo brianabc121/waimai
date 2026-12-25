@@ -1,0 +1,101 @@
+<script setup lang="ts">
+// The helper as a page first gets it (docs/HELPER_DESIGN.md §5, 18.1): only
+// the floating button. The rest (the panel and its search, the catalog, 带我去,
+// the close question) is HelperRoot, loaded the first time it is needed: a
+// finger or the mouse on the button, Ctrl/⌘ K, or anything that opens the
+// panel or the close question (the back office's 搜功能 box, 我的 → 帮助, the
+// workbench's "?"). From then on HelperRoot draws the button, in the same place.
+import { computed, onBeforeUnmount, onMounted, reactive, ref, shallowRef, watch, type Component } from 'vue'
+import { useRoute } from 'vue-router'
+import { extend, t } from '../i18n'
+import { calls } from '../riderCall'
+import { covered, free, lift } from '../dock'
+import { helper, hidden, isDesk, openPanel, platformOn, setSide, sideOf } from './helper'
+import HippoPet from './HippoPet.vue'
+
+// the button's name is here, not in helpStrings.ts: the rest of the texts come with HelperRoot
+extend({ 'fh.name': ['功能助手', 'Feature helper'] })
+
+const props = defineProps<{ on: Record<string, boolean> }>()
+watch(() => props.on, o => { helper.on = o }, { immediate: true })
+const route = useRoute()
+watch(() => route.path, p => setSide(sideOf(p)), { immediate: true })
+
+const Root = shallowRef<Component | null>(null)
+let loading = false
+function load() {
+  if (loading) return
+  loading = true
+  void import('./HelperRoot.vue').then(m => { Root.value = m.default }, () => { loading = false })
+}
+watch(() => helper.panel || helper.asking, v => { if (v) load() })
+
+// the button, where HelperRoot will put it
+const root = ref<HTMLElement | null>(null)
+const near = reactive({ covered: false, lift: 0, up: 0, rtl: false, narrow: false })
+const at = computed(() => helper.prefs.side || (near.rtl ? 'left' : 'right'))
+function looked() {
+  if (document.visibilityState !== 'visible') return
+  near.rtl = document.documentElement.dir === 'rtl'
+  near.narrow = window.innerWidth < 720
+  near.covered = covered(root.value)
+  if (near.covered) return
+  const x = at.value === 'left' ? 42 : window.innerWidth - 42
+  near.lift = lift(x, root.value)
+  const b = base()
+  near.up = free(x, b, 52, root.value) - b
+}
+const base = () => Math.round(Math.max(helper.prefs.y !== null ? helper.prefs.y * window.innerHeight : 16, near.lift ? near.lift + 12 : 16))
+const show = computed(() => !Root.value && !!helper.side && platformOn() && helper.known && !hidden() && !isDesk(route.path) &&
+  !(calls.call && !calls.small) && !near.covered && !helper.panel)
+const style = computed(() => ({ [at.value]: '16px', bottom: `calc(${base() + near.up}px + env(safe-area-inset-bottom))` }))
+// on a phone it slips half behind the edge after 4 seconds (ZS6), as HelperRoot's does
+const half = ref(false)
+const halfTimer = window.setTimeout(() => { half.value = near.narrow }, 4000)
+
+function key(e: KeyboardEvent) {
+  if (!Root.value && (e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'k' && helper.side && platformOn()) {
+    e.preventDefault()
+    openPanel()
+  }
+}
+let poll = 0
+onMounted(() => {
+  poll = window.setInterval(looked, 500)
+  looked()
+  window.addEventListener('keydown', key)
+})
+onBeforeUnmount(() => {
+  if (!Root.value) setSide('')
+  clearInterval(poll); clearTimeout(halfTimer)
+  window.removeEventListener('keydown', key)
+})
+</script>
+
+<template>
+  <component :is="Root" v-if="Root" />
+  <div v-else-if="helper.side" ref="root" class="fh-root no-print">
+    <button v-if="show" type="button" class="fh-fab" :class="[at, { pet: helper.prefs.look !== 'plain', half }]" :style="style"
+      :aria-label="t('fh.name')" data-testid="helper-fab" @pointerenter="load" @pointerdown="load" @focus="load" @click="openPanel()">
+      <HippoPet v-if="helper.prefs.look !== 'plain'" />
+      <svg v-else viewBox="0 0 24 24" class="fh-icon" fill="none" stroke="#fff" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M12 3.6c4.7 0 8.5 3.3 8.5 7.4s-3.8 7.4-8.5 7.4c-1 0-1.9-.13-2.8-.37L5 19.9l1.05-3.55C4.5 15 3.5 13.1 3.5 11c0-4.1 3.8-7.4 8.5-7.4z" />
+        <path d="M9.9 9.2a2.15 2.15 0 1 1 3.1 1.95c-.62.33-1 .76-1 1.45" /><path d="M12 14.9h.01" stroke-width="2.4" />
+      </svg>
+      <span v-if="!near.narrow" class="fh-x" role="presentation" data-testid="helper-fab-x" @click.stop="helper.asking = true">×</span>
+    </button>
+  </div>
+</template>
+
+<style scoped>
+/* as HelperRoot's button */
+.fh-fab { position: fixed; z-index: 90; width: 52px; height: 52px; border-radius: 50%; padding: 0; background: #a02c20; border: 2.5px solid #f0c25e;
+  box-shadow: 0 6px 18px #5a1d1055; display: grid; place-items: center; cursor: pointer; touch-action: none; transition: transform .25s, opacity .25s; }
+.fh-fab .fh-icon { width: 27px; height: 27px; }
+.fh-fab.pet :deep(.hippo) { width: 50px; height: 50px; }
+.fh-fab.half.right { transform: translateX(60%); opacity: .7; }
+.fh-fab.half.left { transform: translateX(-60%); opacity: .7; }
+.fh-x { position: absolute; top: -7px; inset-inline-start: -7px; width: 20px; height: 20px; border-radius: 50%; background: #fff; color: #6b4a3a; font-size: 14px; line-height: 20px;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, .25); opacity: 0; transition: opacity .15s; }
+.fh-fab:hover .fh-x { opacity: 1; }
+</style>

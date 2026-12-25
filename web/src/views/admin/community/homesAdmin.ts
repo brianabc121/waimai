@@ -1,0 +1,87 @@
+// The platform's tab "房屋" (docs/HOMES_DESIGN.md §15, FY61–FY70): what it
+// reads and sends, and its texts, [zh, en]. A home's case (held first,
+// reported, taken down) is decided in the community's queue; here are the
+// list by state, sending one to the queue, the numbers and each country's
+// switch and caps on months ahead and of deposit.
+import { get, post, put } from '../../../api'
+import { extend } from '../../../i18n'
+import type { PostPhoto } from '../../../plaza'
+
+export const ADMIN_HOUSE_TABS = ['pending', 'published', 'folded', 'removed', ''] as const
+export type AdminHouseTab = typeof ADMIN_HOUSE_TABS[number]
+export interface AdminHouse {
+  id: number; code: string; deal: string; kind: string; role: string; title: string; price: number; currency: string
+  status: string; phase: string; held: boolean; flags: string[]; area: string; building: string; country: string
+  cover?: PostPhoto; photos: number; videos: number; customer_id: number; nickname: string
+  views: number; chats: number; reveals: number; favs: number; reports: number; case_id?: number
+  created_at: string; published_at?: string; expires_at: string
+}
+export interface HouseRules {
+  live_max: number; newbie_live: number; newbie_days: number; new_day: number; new_held: number; low_pct: number; low_min: number; same_bits: number
+  rent_days: number; sale_days: number; talking_days: number; done_days: number; relist_days: number; price_up_days: number
+  reveals_day: number; reveals_hour: number; reveal_stop_hours: number; chats_day: number; chats_new: number; fold_reports: number; age_min: number
+  photos_min: number; photos_max: number; plans_max: number; videos_max: number
+  held_words: string[]; banned_words: string[]; discrim_words: string[]; gender_words: string[]
+}
+export type HouseRuleNumber = Exclude<keyof HouseRules, 'held_words' | 'banned_words' | 'discrim_words' | 'gender_words'>
+export const HOUSE_RULE_KEYS: HouseRuleNumber[] = ['live_max', 'newbie_live', 'newbie_days', 'new_day', 'new_held', 'low_pct', 'low_min', 'same_bits',
+  'rent_days', 'sale_days', 'talking_days', 'done_days', 'relist_days', 'price_up_days', 'reveals_day', 'reveals_hour', 'reveal_stop_hours',
+  'chats_day', 'chats_new', 'fold_reports', 'age_min', 'photos_min', 'photos_max', 'plans_max', 'videos_max']
+export const HOUSE_WORD_KEYS = ['held_words', 'banned_words', 'discrim_words', 'gender_words'] as const
+export const HOUSE_COUNTRY_MODES = ['open', 'view', 'off'] as const
+export interface HouseCountry {
+  code: string; mode: string; advance_max: number; deposit_max: number; rent_line: number; line_advance: number; line_deposit: number
+  sale_note: Record<string, string>; area_unit: string; currency?: string; homes?: number
+}
+
+const A = '/admin/community'
+export const adminHouses = (f: { status: string; q: string; country: string; customer?: number; offset: number }) =>
+  get<{ homes: AdminHouse[] }>(`${A}/homes?status=${f.status}&q=${encodeURIComponent(f.q)}&country=${encodeURIComponent(f.country)}&offset=${f.offset}${f.customer ? '&customer=' + f.customer : ''}`).then(r => r.homes)
+export const houseToQueue = (id: number) => post<{ case_id: number }>(`${A}/homes/${id}/queue`, {}).then(r => r.case_id)
+export const houseRules = () => get<HouseRules>(`${A}/homes-rules`)
+export const saveHouseRules = (r: HouseRules) => put<HouseRules>(`${A}/homes-rules`, r)
+export const houseCountries = () => get<{ countries: HouseCountry[] }>(`${A}/homes-countries`).then(r => r.countries)
+export const saveHouseCountry = (c: HouseCountry) => put<HouseCountry>(`${A}/homes-countries`, c)
+// stopping a person in homes is on their page (community.ts houseOff)
+
+extend({
+  'ad.fy.nav': ['房屋', 'Homes'],
+  'ad.fy.intro': ['大家发的出租和出售的房子。先审、举报和拿掉都在审核队列里处理；这里按状态看列表、把一套送进队列，管数字、话术词和各国开关（押金预付上限）。',
+    'Homes people list to rent and to sell. Checking first, reports and taking down are handled in the queue; here are the list by state, sending one to the queue, the numbers, the words and each country\'s switch with its caps on deposits.'],
+  'ad.fy.t.pending': ['待审核', 'To look at'], 'ad.fy.t.published': ['在架', 'Up'], 'ad.fy.t.folded': ['收起来的', 'Put away'],
+  'ad.fy.t.removed': ['已拿掉', 'Taken down'], 'ad.fy.t.': ['全部', 'All'], 'ad.fy.t.rules': ['设置', 'Numbers'], 'ad.fy.t.countries': ['各国开关', 'Countries'],
+  'ad.fy.q': ['搜标题、楼盘、区或房源码', 'Title, building, area or code'], 'ad.fy.country': ['国家代码（空 = 全部）', 'Country code (empty: all)'],
+  'ad.fy.none': ['这里没有房子', 'No homes here'], 'ad.fy.more': ['再看 20 套', 'Next 20'],
+  'ad.fy.c_home': ['房子', 'Home'], 'ad.fy.c_who': ['发布人', 'Lister'], 'ad.fy.c_nums': ['看过 · 聊 · 看电话 · 举报', 'Views · chats · numbers · reports'], 'ad.fy.c_state': ['状态', 'State'],
+  'ad.fy.held': ['先审', 'Checked first'], 'ad.fy.per_month': [' /月', ' a month'], 'ad.fy.rent': ['出租', 'Rent'], 'ad.fy.sale': ['出售', 'Sale'],
+  'ad.fy.st.pending': ['待审核', 'To look at'], 'ad.fy.st.published': ['在架', 'Up'], 'ad.fy.st.folded': ['收起来了', 'Put away'],
+  'ad.fy.st.removed': ['已拿掉', 'Taken down'], 'ad.fy.st.deleted': ['已删除', 'Deleted'],
+  'ad.fy.ph.open': ['开放', 'Open'], 'ad.fy.ph.talking': ['有人在谈', 'Talking'], 'ad.fy.ph.done': ['已租出/已卖出', 'Let or sold'], 'ad.fy.ph.off': ['下架', 'Taken off'], 'ad.fy.ph.expired': ['到期', 'Expired'],
+  'ad.fy.open': ['打开房源 ↗', 'Open ↗'], 'ad.fy.to_case': ['去审核队列', 'To the queue'], 'ad.fy.queue': ['送进审核队列', 'Send to the queue'],
+  'ad.fy.queued': ['已送进审核队列', 'Sent to the queue'], 'ad.fy.expires': ['{d} 到期', 'Ends {d}'],
+  'ad.fy.flag.low_price': ['价钱偏低', 'Low price'], 'ad.fy.flag.same_photo': ['同图', 'Same photos'], 'ad.fy.flag.words': ['话术', 'Scam words'],
+  'ad.fy.flag.new_seller': ['新号', 'New account'], 'ad.fy.flag.struck': ['以前被拿掉过', 'Taken down before'], 'ad.fy.flag.strict': ['受限账号', 'Limited account'],
+  'ad.fy.saved': ['已保存', 'Saved'], 'ad.fy.save': ['保存', 'Save'],
+  'ad.fy.r.live_max': ['一个人最多同时在架几套', 'Homes up at once a person'], 'ad.fy.r.newbie_live': ['新号最多在架几套', 'Up at once, new accounts'],
+  'ad.fy.r.newbie_days': ['注册几天内算新号', 'Days an account is new'], 'ad.fy.r.new_day': ['一个人每天最多发几套', 'Homes listed a day'],
+  'ad.fy.r.new_held': ['新号前几套先审', 'A new account\'s first homes checked'], 'ad.fy.r.low_pct': ['价钱低于附近同户型中位数的百分之几先审', 'Under this % of the middle price: checked first'],
+  'ad.fy.r.low_min': ['附近同户型至少几套才比价钱', 'Homes alike needed to compare'], 'ad.fy.r.same_bits': ['同图判断（越小越严）', 'Same photo threshold (smaller: stricter)'],
+  'ad.fy.r.rent_days': ['出租在架几天', 'Days a rental stays up'], 'ad.fy.r.sale_days': ['出售在架几天', 'Days a sale stays up'],
+  'ad.fy.r.talking_days': ['“有人在谈”最多几天', 'Days “talking” lasts'], 'ad.fy.r.done_days': ['租出/卖出后列表里留几天', 'Days a let or sold home stays greyed'],
+  'ad.fy.r.relist_days': ['删了几天内重发算老房', 'Relisted within days: same home'], 'ad.fy.r.price_up_days': ['涨价要等几天', 'Days before a price may go up'],
+  'ad.fy.r.reveals_day': ['每人每天看几个电话', 'Numbers a person sees a day'], 'ad.fy.r.reveals_hour': ['一小时看这么多就停', 'Numbers in an hour that stop one'],
+  'ad.fy.r.reveal_stop_hours': ['停几小时', 'Hours stopped'], 'ad.fy.r.chats_day': ['每人每天开几个聊一聊', 'Conversations started a day'],
+  'ad.fy.r.chats_new': ['新号每天开几个聊一聊', 'Conversations a day, new accounts'], 'ad.fy.r.fold_reports': ['30 天几个人报“假房/先收钱/中介”就收起来', 'People reporting fake, fees or agent in 30 days that fold it'],
+  'ad.fy.r.age_min': ['发布人至少几岁', 'Lister\'s age at least'], 'ad.fy.r.photos_min': ['至少几张照片', 'Photos at least'],
+  'ad.fy.r.photos_max': ['最多几张照片', 'Photos at most'], 'ad.fy.r.plans_max': ['最多几张户型图', 'Floor plans at most'], 'ad.fy.r.videos_max': ['最多几段视频', 'Videos at most'],
+  'ad.fy.w.held_words': ['先审的话术词（定金、看房费、人在国外…）', 'Words held first (deposit first, viewing fee, abroad…)'],
+  'ad.fy.w.banned_words': ['不能发的（短租日租、换汇…）', 'Never listed (daily rentals, money exchange…)'],
+  'ad.fy.w.discrim_words': ['不能写的限制（限某国籍、民族、宗教）', 'Limits never written (nationality, people, faith)'],
+  'ad.fy.w.gender_words': ['限男女的词（只有合租和床位能写）', 'Women or men only (rooms and beds only)'],
+  'ad.fy.w.hint': ['一行一个', 'One a line'],
+  'ad.fy.cn.code': ['国家', 'Country'], 'ad.fy.cn.mode': ['开关', 'Switch'], 'ad.fy.cn.homes': ['在架', 'Up'],
+  'ad.fy.cn.caps': ['预付/押金上限（月）', 'Months ahead / deposit at most'], 'ad.fy.cn.line': ['月租在这以下（{c}）', 'Rent up to ({c})'],
+  'ad.fy.cn.line_caps': ['…的上限', '…its caps'], 'ad.fy.cn.unit': ['面积单位', 'Area unit'], 'ad.fy.cn.note': ['出售页的提示（中文 / 英文）', 'Note on homes for sale (Chinese / English)'],
+  'ad.fy.cn.add': ['加一个国家', 'Add a country'], 'ad.fy.cn.new': ['两个字母，比如 TH', 'Two letters, like TH'],
+  'ad.fy.mode.open': ['开放', 'Open'], 'ad.fy.mode.view': ['只能看', 'View only'], 'ad.fy.mode.off': ['关闭', 'Off'],
+})

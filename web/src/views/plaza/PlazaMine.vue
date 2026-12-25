@@ -16,10 +16,11 @@ import '../../news'
 import '../../plaza'
 import '../../posts'
 import '../../yp'
+import '../../homesNav'
 import { channels } from '../../plazaChannels'
 import { usePop } from './pop'
 
-const props = defineProps<{ channel: 'feed' | 'events' | 'news' | 'market' | 'jobs' | 'yp' }>()
+const props = defineProps<{ channel: 'feed' | 'events' | 'news' | 'market' | 'homes' | 'jobs' | 'yp' }>()
 const root = ref<HTMLElement | null>(null)
 const open = usePop(root)
 
@@ -34,12 +35,14 @@ const ICON: Record<string, string> = {
   block: 'M12 4a8 8 0 1 0 0 16 8 8 0 0 0 0-16zM6.5 6.5l11 11',
   lock: 'M5 10.5h14v10H5zM8 10.5V8a4 4 0 0 1 8 0v2.5',
   book: 'M6 4h11.5v16H6a1.5 1.5 0 0 1-1.5-1.5v-13A1.5 1.5 0 0 1 6 4zM8.5 8h6M8.5 11.5h6',
+  house: 'M4 11 12 4l8 7M6 9.5V20h12V9.5M10 20v-5h4v5',
 }
 // [where, text, its id for the tests, icon, the channel it belongs to]
 const OWN: [string, string, string, string, string][] = [
   ['/me/community', 'fd.me_title', 'plaza-mine', 'rec', 'feed'],
   ['/me/events', 'hz.mine_nav', 'meetups-mine', 'cal', 'events'],
   ['/me/listings', 'xz.mine', 'market-mine', 'market', 'market'],
+  ['/me/homes', 'fy.mine', 'homes-mine', 'house', 'homes'],
   ['/me/jobs', 'jb.mine', 'jobs-mine', 'jobs', 'jobs'],
   ['/me/jobs/card', 'jb.card', 'mine-seeker-card', 'card', 'jobs'],
   ['/me/hiring', 'hp.nav', 'mine-my-hiring', 'horn', 'jobs'],
@@ -50,7 +53,7 @@ const SET: [string, string, string, string][] = [
   ['/me/blocks', 'pz.blocklist', 'mine-blocks', 'block'],
   ['/me/privacy', 'pz.privacy', 'mine-privacy', 'lock'],
 ]
-const shown = (c: string) => c === 'feed' || c === props.channel || channels[c as 'news' | 'market' | 'jobs' | 'events' | 'yp']
+const shown = (c: string) => c === 'feed' || c === props.channel || channels[c as 'news' | 'market' | 'jobs' | 'events' | 'yp' | 'homes']
 const go = (to: string) => customer.verified ? to : loginRoute(to)
 const own = computed(() => OWN.filter(o => shown(o[4])).map(([to, label, id, icon]) => ({ to: go(to), label: t(label), id, icon })))
 const set = computed(() => SET.map(([to, label, id, icon]) => ({ to: go(to), label: t(label), id, icon })))

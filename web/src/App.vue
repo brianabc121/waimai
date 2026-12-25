@@ -40,8 +40,9 @@ const FeeLockDialog = defineAsyncComponent(() => import('./views/FeeLockDialog.v
 const VideoPill = defineAsyncComponent(() => import('./video/VideoPill.vue'))
 const ChatVideoPill = defineAsyncComponent(() => import('./video/ChatVideoPill.vue'))
 // the helper, on the pages that have one, once the page is up and only where
-// the platform has it on: none of it is downloaded elsewhere (docs/HELPER_DESIGN.md §5)
-const HelperRoot = defineAsyncComponent(() => import('./help/HelperRoot.vue'))
+// the platform has it on: none of it is downloaded elsewhere (docs/HELPER_DESIGN.md §5);
+// first only its button, the rest once it is needed (HelperStub)
+const HelperStub = defineAsyncComponent(() => import('./help/HelperStub.vue'))
 const helperOn = ref<Record<string, boolean>>({})
 // and only once the router is at the first page: until then the path is "/",
 // and the customer's helper would start on a back-office page
@@ -111,5 +112,5 @@ function freshKey(r: RouteLocationNormalizedLoaded): string | undefined {
   <FeeLockDialog v-if="feeRefused.lock" />
   <VideoPill v-if="videoOn" />
   <ChatVideoPill v-if="chatVideoOn" />
-  <HelperRoot v-if="settled && helperSide" />
+  <HelperStub v-if="settled && helperSide" :on="helperOn" />
 </template>
