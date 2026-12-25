@@ -1,15 +1,15 @@
 <script setup lang="ts">
 // The helper on every page that has one (docs/HELPER_DESIGN.md §5–§8): the
 // floating button (the hippo, or a plain one), its panel, the close question
-// and the line after it, and the ring of 带我去 / 看看在哪. It sits beside
-// the router's view (App.vue), loaded after the page.
+// and the line after it, and the ring of 带我去 / 看看在哪. HelperStub loads
+// it the first time it is needed; until then the stub draws the button.
 import './helpStrings'
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { t } from '../i18n'
 import { calls } from '../riderCall'
 import { covered, lift } from '../dock'
-import { closeAs, closePanel, helper, hidden, isDesk, look, openPanel, place, platformOn, setSide, sideOf, undoClose } from './helper'
+import { closeAs, closePanel, helper, hidden, isDesk, look, openPanel, place, platformOn, setSide, sideOf, undoClose, wantCat } from './helper'
 import { txt } from './catalog'
 import { endWalk, goOn, next, walk } from './walk'
 import HelperPanel from './HelperPanel.vue'
@@ -141,6 +141,7 @@ function key(e: KeyboardEvent) {
 }
 
 onMounted(() => {
+  wantCat()
   poll = window.setInterval(looked, 500)
   looked(); wake(); blinkSoon()
   window.addEventListener('keydown', key)

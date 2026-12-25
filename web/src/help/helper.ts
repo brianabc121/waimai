@@ -9,7 +9,7 @@ import { reactive, watch } from 'vue'
 import { get, put } from '../api'
 import { customer, loadCustomer } from '../customer'
 import { session } from '../session'
-import { catalog, type Catalog } from './catalog'
+import type { Catalog } from './catalog'
 
 import type { Side } from './side'
 export type { Side } from './side'
@@ -40,6 +40,9 @@ export const helper = reactive({
   before: null as Prefs | null,
   // the walk of 带我去 (ZS15): the entry, the step lit up, how many
   walk: null as null | { id: string; i: number; n: number },
+  // which sides the platform has on (GET /config): the switch before the
+  // catalog has come, which is only fetched once something needs it
+  on: {} as Record<string, boolean>,
 })
 
 export { DESKS, isDesk, sideOf } from './side'
@@ -95,15 +98,32 @@ export function setSide(side: Side | '') {
   helper.cat = null
   helper.panel = false
   if (!side) return
-  void catalog(side).then(c => { if (helper.side === side) helper.cat = c })
+  if (catWanted) void loadCat()
   if (side === 'customer' && !customer.loaded) void loadCustomer().catch(() => null)
   void loadPrefs()
 }
 watch(() => [customer.verified, session.user?.id], () => { if (helper.side) void loadPrefs() })
 
+// the side's catalog is fetched the first time something needs it (the panel,
+// a walk, HelperRoot at all), not with the button: the first visit to a page
+// downloads only the button (docs/HELPER_DESIGN.md 18.1)
+let catWanted = false
+export function wantCat() {
+  catWanted = true
+  void loadCat()
+}
+async function loadCat() {
+  const side = helper.side
+  if (!side || helper.cat) return
+  const { catalog } = await import('./catalog')
+  const c = await catalog(side)
+  if (helper.side === side) helper.cat = c
+}
+
 // on: the platform has the helper for this side (ZS2): without it there is
-// no button, no 搜功能 box and no Ctrl K
-export const platformOn = () => !!helper.cat?.on
+// no button, no 搜功能 box and no Ctrl K; before the catalog has come, as
+// GET /config says
+export const platformOn = () => helper.cat ? !!helper.cat.on : !!helper.on[helper.side]
 // hidden: the person closed it, for today or for good (ZS3)
 export function hidden(): boolean {
   const p = helper.prefs
