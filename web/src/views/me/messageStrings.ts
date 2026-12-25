@@ -446,4 +446,17 @@ extend({
   'msg.level.unfrozen.body': ['等级会在下一次每天更新时重新计算。', 'It is worked out again at the next daily update.'],
   // 黄页 (docs/YELLOW_PAGES_DESIGN.md HY41): one recommended was claimed by its store
   'msg.yp.claimed': ['你推荐的 {name} 被老板认领了，谢谢你', 'The owner claimed {name}, which you recommended. Thank you'],
+  // 黄页第二批② (§22.4): 报错 and the yellow bar, 还在营业吗, claims, number complaints
+  'msg.yp.flag_bar': ['有人说 {name} 可能已经关门了：{n} 天内点“还在营业”，不然先收起来', 'People say {name} may have closed: tap “Still open” within {n} days, or it is folded'],
+  'msg.yp.flag_note': ['有人说 {name} 的信息不对，去看看', 'Someone says something on {name} is wrong: have a look'],
+  'msg.yp.flag_folded': ['{name} 有人报错没人处理，先收起来了：点“还在营业”马上恢复', '{name} was folded: people said it may have closed and nobody answered. Tap “Still open” to bring it back'],
+  'msg.yp.stale_folded': ['{name} 很久没确认还在营业，先收起来了：点“还在营业”马上恢复', '{name} was folded: it was not said to be open for long. Tap “Still open” to bring it back'],
+  'msg.yp.ask': ['{name} 还在营业吗？点一下“还在营业”', 'Is {name} still open? Tap “Still open”'],
+  'msg.yp.claim_ok': ['你对 {name} 的认领通过了，现在由你来管', 'Your claim of {name} was agreed: it is yours to keep now'],
+  'msg.yp.claim_no': ['你对 {name} 的认领没有通过：{why}', 'Your claim of {name} was not agreed: {why}'],
+  'msg.yp.claim_moved': ['{name} 经平台核实是别人的店，已经转给对方', 'The platform found {name} to be someone else’s: it is theirs now'],
+  'msg.yp.claim_gone': ['{name} 已经被人用条目上的电话认领了；如果是你的店，可以在那一页申诉', '{name} was claimed with its number by someone else; if it is yours, appeal on its page'],
+  'msg.yp.number_held': ['有人说 {name} 上的号码是他的私人号码：号码先藏起来，平台核对中', 'Someone says a number on {name} is their private one: it is hidden while the platform looks'],
+  'msg.yp.number_removed': ['{name} 上有一个号码经平台核实是别人的私人号码，已经拿掉', 'A number on {name} was found to be someone else’s private one and was taken off'],
+  'msg.yp.number_kept': ['你说 {name} 上的号码是你的：平台核对后没有拿掉。{why}', 'You said a number on {name} is yours: the platform looked and kept it. {why}'],
 })
