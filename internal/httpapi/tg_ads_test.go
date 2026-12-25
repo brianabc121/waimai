@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"math"
+	"strings"
 	"testing"
 	"time"
 
@@ -188,6 +189,79 @@ func TestTgAdsOverHTTP(t *testing.T) {
 	admin.want(200, "", "POST", fmt.Sprintf("/admin/tg/plans/%.0f/resume", planID), nil)
 	if at, _ := adAt(); at != 2 {
 		t.Fatalf("resumed: the ad at %d", at)
+	}
+
+	// the third batch's last part (§18.6): a customer reports the card; the
+	// platform marks it done
+	_, token = adAt()
+	newClient(t).want(422, "VALIDATION", "POST", "/mall/tg/report", map[string]any{"token": token, "reason": "wrong"}) // no device
+	dev := uniq("dev")
+	newClient(t).want(200, "", "POST", "/mall/tg/report", map[string]any{"token": token, "device": dev, "reason": "wrong", "detail": "不是这家店"})
+	newClient(t).want(409, "TG_REPORTED", "POST", "/mall/tg/report", map[string]any{"token": token, "device": dev, "reason": "other"})
+	var report float64
+	for _, r := range admin.want(200, "", "GET", "/admin/tg/reports", nil)["reports"].([]any) {
+		if r := r.(map[string]any); r["merchant_id"].(float64) == float64(mid) {
+			report = r["id"].(float64)
+		}
+	}
+	admin.want(200, "", "POST", fmt.Sprintf("/admin/tg/reports/%.0f/done", report), map[string]any{"note": "核对过，店名一致"})
+	admin.want(409, "TG_DONE", "POST", fmt.Sprintf("/admin/tg/reports/%.0f/done", report), map[string]any{"note": "核对过，店名一致"})
+
+	// the merchant appeals a paid click; the platform lets it through
+	if r := newClient(t).want(200, "", "POST", "/mall/tg/click", map[string]any{"token": token, "device": uniq("dev")}); r["charged"] != true {
+		t.Fatalf("a click to appeal: %v", r)
+	}
+	cs = owner.want(200, "", "GET", base+"/clicks", nil)["clicks"].([]any)
+	appeal := fmt.Sprintf("%s/clicks/%.0f/appeal", base, cs[0].(map[string]any)["id"].(float64))
+	desk.want(403, "FORBIDDEN", "POST", appeal, map[string]any{"note": "同一个人连点"})
+	c = owner.want(200, "", "POST", appeal, map[string]any{"note": "同一个人连点"})["click"].(map[string]any)
+	if c["appeal"].(map[string]any)["status"] != "asked" || c["can_appeal"] != false {
+		t.Fatalf("appealed: %v", c)
+	}
+	aps := admin.want(200, "", "GET", fmt.Sprintf("/admin/tg/appeals?merchant_id=%d", mid), nil)["appeals"].([]any)
+	if len(aps) != 1 {
+		t.Fatalf("the appeals: %v", aps)
+	}
+	ok := fmt.Sprintf("/admin/tg/appeals/%.0f/ok", aps[0].(map[string]any)["id"].(float64))
+	admin.want(422, "VALIDATION", "POST", ok, map[string]any{}) // no key
+	if a := admin.want(200, "", "POST", ok, map[string]any{}, "Idempotency-Key", uniq("k"))["appeal"].(map[string]any); a["status"] != "backed" {
+		t.Fatalf("let through: %v", a)
+	}
+
+	// the numbers and the month's bill, and their files
+	desk.want(403, "FORBIDDEN", "GET", base+"/data", nil)
+	d := owner.want(200, "", "GET", base+"/data", nil)
+	if rows := d["rows"].([]any); len(rows) != 7 || d["total"].(map[string]any)["clicks"].(float64) != 3 {
+		t.Fatalf("the numbers: %v", d)
+	}
+	owner.want(422, "VALIDATION", "GET", base+"/data?by=hour", nil)
+	b := owner.want(200, "", "GET", base+"/bill", nil)
+	if t0 := b["total"].(map[string]any); t0["clicks"].(float64) != 3 || t0["taken"].(float64) != 200 || t0["back"].(float64) != 200 {
+		t.Fatalf("the bill: %v", b)
+	}
+	for _, path := range []string{base + "/data?by=place&format=xlsx&lang=zh", base + "/bill?format=xlsx&lang=zh"} {
+		if st, hdr, body := owner.raw(path); st != 200 || !strings.Contains(hdr.Get("Content-Type"), "spreadsheet") || len(body) < 100 {
+			t.Fatalf("%s: %d %v", path, st, hdr)
+		}
+	}
+
+	// the platform keeps the merchant off: no ad, the owner reads why; lifted, back
+	block := admin.want(200, "", "POST", fmt.Sprintf("/admin/tg/merchants/%d/block", mid), map[string]any{"note": "广告图片和店不符"})["block"].(map[string]any)
+	if at, _ := adAt(); at != 0 {
+		t.Fatalf("kept off, the ad at %d", at)
+	}
+	if k := owner.want(200, "", "GET", base+"/plans", nil)["blocked"].(map[string]any); k["note"] != "广告图片和店不符" || k["by"] != nil {
+		t.Fatalf("the owner reads: %v", k)
+	}
+	if bs := admin.want(200, "", "GET", fmt.Sprintf("/admin/tg/blocks?merchant_id=%d", mid), nil)["blocks"].([]any); len(bs) != 1 {
+		t.Fatalf("the blocks: %v", bs)
+	}
+	if o := admin.want(200, "", "GET", "/admin/tg/overview", nil); o["enabled"] != true || o["blocks"].(float64) < 1 {
+		t.Fatalf("the overview: %v", o)
+	}
+	admin.want(200, "", "POST", fmt.Sprintf("/admin/tg/blocks/%.0f/lift", block["id"].(float64)), map[string]any{"note": "商家换了图片"})
+	if at, _ := adAt(); at != 2 {
+		t.Fatalf("lifted: the ad at %d", at)
 	}
 
 	// the owner's people who read the bills may stop it; only the owner changes it
