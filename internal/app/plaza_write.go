@@ -618,6 +618,9 @@ func (a *App) EditCustomerPost(ctx context.Context, customerID, postID int64, in
 	if err := notMeetupPost(ctx, a.DB, postID); err != nil {
 		return nil, err
 	}
+	if err := notYpPost(ctx, a.DB, postID); err != nil {
+		return nil, err
+	}
 	if err := in.clean(); err != nil {
 		return nil, err
 	}
@@ -750,6 +753,9 @@ func (a *App) DeleteMyPost(ctx context.Context, customerID, postID int64) error 
 		if err := notMeetupPost(ctx, tx, postID); err != nil {
 			return err
 		}
+		if err := notYpPost(ctx, tx, postID); err != nil {
+			return err
+		}
 		var raw []byte
 		err := tx.QueryRow(ctx, `UPDATE posts SET status='deleted', gone_at=now() WHERE id=$1 AND customer_id=$2 AND status NOT IN ('deleted', 'removed')
 			RETURNING media`, postID, customerID).Scan(&raw)
@@ -780,8 +786,13 @@ func (a *App) DeleteCommentOnMyPost(ctx context.Context, customerID, commentID i
 			return err
 		}
 		var owner int64
-		if err := tx.QueryRow(ctx, `SELECT coalesce(customer_id, 0) FROM posts WHERE id=$1`, t.PostID).Scan(&owner); err != nil {
+		var yp bool
+		if err := tx.QueryRow(ctx, `SELECT coalesce(customer_id, 0), yp_id IS NOT NULL FROM posts WHERE id=$1`, t.PostID).Scan(&owner, &yp); err != nil {
 			return err
+		}
+		if yp {
+			// under an entry of the directory its keeper only folds (docs/YELLOW_PAGES_DESIGN.md HY31)
+			return Err(http.StatusConflict, "YP_COMMENT_FOLD", "under a directory entry a comment is folded, not taken down")
 		}
 		if owner != customerID || t.Status == "deleted" || t.Status == "removed" {
 			return Err(http.StatusNotFound, "COMMENT_NOT_FOUND", "no such comment")
