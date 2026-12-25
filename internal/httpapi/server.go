@@ -916,6 +916,7 @@ func (s *Server) Router() *gin.Engine {
 	s.hireRoutes(api, auth, admin)
 	s.hirePersonRoutes(api, admin)
 	s.plazaRoutes(api, admin)
+	s.followRoutes(api)
 	s.heatRoutes(api, admin)
 	s.videoRoutes(api, auth, admin)
 	s.chatVideoRoutes(api, auth, admin)
