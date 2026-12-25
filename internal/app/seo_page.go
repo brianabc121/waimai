@@ -1494,6 +1494,12 @@ func (p *page) storeLD(h *PageHead, b *pageBrand, sf *Storefront, facts *StoreFa
 		st["aggregateRating"] = map[string]any{"@type": "AggregateRating", "ratingValue": math.Round(sf.Rating.Average*10) / 10,
 			"reviewCount": sf.Rating.Recent, "bestRating": 5}
 	}
+	// its followers, the number its page shows (docs/FOLLOW_DESIGN.md GS86);
+	// a store nobody follows yet says nothing
+	if fo, err := p.a.StoreFollowOf(p.ctx, 0, b.ID); err == nil && fo.Followers > 0 {
+		st["interactionStatistic"] = map[string]any{"@type": "InteractionCounter", "interactionType": "https://schema.org/FollowAction",
+			"userInteractionCount": fo.Followers}
+	}
 	// the menu: what is sold for delivery or pickup, at the brand's price, at most 300
 	var sections []any
 	n := 0

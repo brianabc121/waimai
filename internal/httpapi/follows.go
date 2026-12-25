@@ -177,7 +177,8 @@ func (s *Server) removeFan(c *gin.Context) {
 
 // following answers for anyone: one not signed in is told to sign in (GS30).
 func (s *Server) following(c *gin.Context) {
-	out, err := s.App.Following(c, s.viewer(c), app.FollowingQuery{Filter: c.Query("filter"), Who: c.Query("who"), After: c.Query("after"), At: position(c)})
+	out, err := s.App.Following(c, s.viewer(c), app.FollowingQuery{Filter: c.Query("filter"), Who: c.Query("who"), After: c.Query("after"), At: position(c),
+		NoNotes: c.Query("notes") == "0"})
 	reply(c, out, err)
 }
 

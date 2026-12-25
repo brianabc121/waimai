@@ -425,18 +425,19 @@ async function toggleFavorite() {
     toast((await import('../follows')).followError(e))
   }
 }
-async function share() {
+// 分享: the store's poster with its followers and its page's QR, to save or
+// send, the link beside it (docs/FOLLOW_DESIGN.md GS88). The sheet and what
+// draws the poster come when it is opened.
+const ProfileShare = defineAsyncComponent(() => import('./plaza/ProfileShare.vue'))
+const sharing = ref(false)
+const shareCard = computed(() => store.value ? {
+  name: sn(store.value.branch), pic: store.value.logo || undefined, store: true, fans: followers.value,
   // on its own page the store shares that page, never the mall
   // The page's own address without its query: ?append= carries the link to
   // an order, which must never leave with a shared store (docs/CODE_REVIEW_FIX_PLAN.md H04).
-  const url = ownSite() ? location.origin + '/' : shareUrl(location.origin, location.pathname)
-  const data = { title: store.value ? sn(store.value.branch) : '', url }
-  try {
-    if (navigator.share) { await navigator.share(data); return }
-    await navigator.clipboard.writeText(url)
-    toast(t('sf.link_copied'))
-  } catch { /* the customer closed the share sheet */ }
-}
+  link: ownSite() ? location.origin + '/' : shareUrl(location.origin, location.pathname),
+} : null)
+function share() { sharing.value = true }
 
 const cur = computed(() => store.value?.branch.currency ?? 'PHP')
 const items = computed(() => new Map((store.value?.categories ?? []).flatMap(c => c.items).map(i => [i.id, i])))
@@ -625,6 +626,7 @@ onUnmounted(() => { if (active.value === api) active.value = null })
   <div v-if="store?.preview" class="pv-badge" :class="store.preview" role="status" data-test="preview-badge">{{ t(store.preview === 'on' ? 'tm.pv.on' : 'tm.pv.expired') }}</div>
   <button v-if="canGroup && theme && !ui.cart && !ui.dish && !goStart.open" type="button" class="go-pill" data-testid="go-start" @click="openGroupStart">🛒 {{ t('ug.go.start_here') }}</button>
   <GroupOrderForm v-if="goStart.open" class="go-sheet" :fixed="goFixed" :busy="goStart.busy" :error="goStart.error" :mine="goStart.mine" @send="startGroup" @close="goStart.open = false" />
+  <ProfileShare v-if="sharing && shareCard" :card="shareCard" :file="`${slug}.png`" @close="sharing = false" />
 </template>
 
 <style scoped>

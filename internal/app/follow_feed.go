@@ -42,7 +42,10 @@ type followedAccount struct {
 	// month: their page shows its last 30 days only
 	month   bool
 	starred bool
-	at      time.Time
+	// tells: a person who lets followers know of the jobs, homes and
+	// yellow pages they put up (follow_notes.go)
+	tells bool
+	at    time.Time
 	// last: their newest post in the days the page reads (the row of faces)
 	last *time.Time
 }
@@ -53,14 +56,14 @@ type followedAccount struct {
 // to see, nor one the platform keeps out of the plaza for now.
 func (a *App) followedOf(ctx context.Context, customerID int64) ([]*followedAccount, error) {
 	var out []*followedAccount
-	err := rowsEach(ctx, a.DB, `SELECT f.target_id, tp.visibility = 'month', f.starred, f.created_at FROM customer_follows f
+	err := rowsEach(ctx, a.DB, `SELECT f.target_id, tp.visibility = 'month', f.starred, f.created_at, tp.tell_posted FROM customer_follows f
 			JOIN community_profiles tp ON tp.customer_id = f.target_id JOIN customers c ON c.id = f.target_id
 		WHERE f.follower_id = $1 AND c.closed_at IS NULL AND tp.off_at IS NULL AND tp.visibility <> 'self'
 			AND NOT EXISTS (SELECT 1 FROM customer_blocks k WHERE (k.customer_id = $1 AND k.blocked_id = f.target_id)
 				OR (k.customer_id = f.target_id AND k.blocked_id = $1))`, []any{customerID}, func(r pgx.Rows) error {
 		f := &followedAccount{}
 		out = append(out, f)
-		return r.Scan(&f.person, &f.month, &f.starred, &f.at)
+		return r.Scan(&f.person, &f.month, &f.starred, &f.at, &f.tells)
 	})
 	if err != nil {
 		return nil, err
@@ -109,6 +112,8 @@ type FollowingQuery struct {
 	// At: where the reader is, if known: a store that does not bring orders
 	// there says so on its posts (GS31)
 	At *LatLng
+	// NoNotes: without the lines "发布了…" (GS32): the reader turned them off
+	NoNotes bool
 }
 
 // FollowingPage is a page of "关注".
@@ -127,6 +132,10 @@ type FollowingPage struct {
 	Following int `json:"following"`
 	// Days the page reads back (GS26)
 	Days int `json:"days"`
+	// Notes: what the followed put up in the plaza's other channels in the
+	// time this page's posts span, the newest first (GS32); the page puts
+	// each among the posts by its time
+	Notes []FollowNote `json:"notes"`
 }
 
 // followCursor is where a page ended: its last post, and how many of that
@@ -330,7 +339,7 @@ func (a *App) Following(ctx context.Context, v PostViewer, q FollowingQuery) (*F
 	if err != nil {
 		return nil, err
 	}
-	out := &FollowingPage{Posts: []FeedPost{}, Days: rules.FeedDays}
+	out := &FollowingPage{Posts: []FeedPost{}, Notes: []FollowNote{}, Days: rules.FeedDays}
 	if v.CustomerID == 0 {
 		out.NeedLogin = true
 		return out, nil
@@ -384,6 +393,20 @@ func (a *App) Following(ctx context.Context, v PostViewer, q FollowingQuery) (*F
 	more := len(ps) > followPageSize
 	if more {
 		ps = ps[:followPageSize]
+	}
+	if !q.NoNotes {
+		// the time this page spans: from where the page before ended (now,
+		// for the first) back to its last post, or to the end of the days
+		from, to := since, time.Now().Add(time.Minute)
+		if after != nil {
+			to = after.at
+		}
+		if more {
+			from = ps[len(ps)-1].At
+		}
+		if out.Notes, err = a.followNotes(ctx, fs, from, to); err != nil {
+			return nil, err
+		}
 	}
 	if len(ps) == 0 {
 		return out, nil

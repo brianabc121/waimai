@@ -111,6 +111,7 @@ const tiers = ['all', 'month', 'self'] as const
         <label class="sw"><span>{{ t('fo.pv.lists') }}<small>{{ t('fo.pv.lists_s') }}</small></span><input v-model="p.lists_public" type="checkbox" role="switch" data-testid="privacy-lists" @change="save" /></label>
         <label class="sw"><span>{{ t('fo.pv.suggest') }}<small>{{ t('fo.pv.suggest_s') }}</small></span><input v-model="p.suggest_ok" type="checkbox" role="switch" data-testid="privacy-suggest" @change="save" /></label>
         <label class="sw"><span>{{ t('fo.pv.notify') }}<small>{{ t('fo.pv.notify_s') }}</small></span><input v-model="p.fans_notify" type="checkbox" role="switch" data-testid="privacy-fans-notify" @change="save" /></label>
+        <label v-if="p.tell_posted !== undefined" class="sw"><span>{{ t('fo.pv.tell') }}<small>{{ t('fo.pv.tell_s') }}</small></span><input v-model="p.tell_posted" type="checkbox" role="switch" data-testid="privacy-tell-posted" @change="save" /></label>
       </div>
       <!-- 平台运营号 (docs/OPS_API_DESIGN.md YY18) -->
       <div v-if="got && p.ops_ok !== undefined" class="card me-rows" data-testid="privacy-ops">
