@@ -66,6 +66,10 @@ type YpCard struct {
 	Phones bool `json:"phones"`
 	// Unclaimed: recommended by someone, its owner has not claimed it (网友登记 · 未认领)
 	Unclaimed bool `json:"unclaimed,omitempty"`
+	// NumbersHeld: hidden while the platform looks at a complaint (号码核对中, HY34)
+	NumbersHeld bool `json:"numbers_held,omitempty"`
+	// Flag: the yellow bar (有人说这家可能已经关门了, HY33): dead_number, closed, moved
+	Flag string `json:"flag,omitempty"`
 	// Store: a store's brand page (在线点单, HY14); Hire: one that only
 	// hires, whose page shows its jobs (看职位, HY48)
 	Store string `json:"store,omitempty"`
@@ -233,7 +237,8 @@ func ypCatRef(cats map[int64]*YpCategory, id int64) *YpCatRef {
 func (e *ypRow) card(r YpRules, cats map[int64]*YpCategory, from *LatLng, now time.Time) *YpCard {
 	c := &YpCard{Code: e.Code, Kind: e.Kind, Name: e.Name, Tagline: e.Tagline, Category: ypCatRef(cats, e.CategoryID), Area: e.Area,
 		PlaceMode: e.PlaceMode, Open: e.open(now), Langs: e.Langs, Recs: e.Likes, Comments: e.Comments, Marks: e.marks(),
-		Stale: e.stale(r), PostID: e.PostID, Phones: e.PhonesShown && len(e.Phones) > 0, Unclaimed: !e.own()}
+		Stale: e.stale(r), PostID: e.PostID, Phones: e.PhonesShown && len(e.Phones) > 0 && e.HeldAt == nil, Unclaimed: !e.own(),
+		NumbersHeld: e.HeldAt != nil, Flag: e.flag(now)}
 	if c.Langs == nil {
 		c.Langs = []string{}
 	}
@@ -564,16 +569,34 @@ type YpPage struct {
 	Recommended bool           `json:"recommended,omitempty"`
 	Post        *FeedPost      `json:"post,omitempty"`
 	Mine        *YpPageForMine `json:"mine,omitempty"`
+	// Claim: one not claimed, to be claimed by its owner with a code to
+	// one of its numbers (HY39); Appeal: claimed by someone else, who may
+	// be told it is not theirs (HY43); Asked: the reader's claim waiting
+	// on the platform (photos, appeal)
+	Claim  bool   `json:"claim,omitempty"`
+	Appeal bool   `json:"appeal,omitempty"`
+	Asked  string `json:"asked,omitempty"`
+	// Masked: its numbers but the last digits, and whether each takes a
+	// text, to claim it or to say one is theirs (HY34, HY39)
+	Masked []YpMaskedPhone `json:"masked,omitempty"`
 	// State to the reader: live, folded (这一条暂时收起来了), paused, review, removed
 	State string `json:"state"`
 	// Logo: a store's (HY45)
 	Logo string `json:"logo,omitempty"`
 }
 
+// YpMaskedPhone is one of an entry's numbers, hidden but the last digits.
+type YpMaskedPhone struct {
+	Masked string `json:"masked"`
+	Texts  bool   `json:"texts"`
+}
+
 // YpPageForMine is what the keeper sees of their own (HY16, §15).
 type YpPageForMine struct {
-	FoldWhy string    `json:"fold_why,omitempty"`
-	Phones  []ypPhone `json:"phones"`
+	FoldWhy string `json:"fold_why,omitempty"`
+	// Flags: the yellow bar and what people said is wrong (HY33)
+	Flags  *YpFlags  `json:"flags,omitempty"`
+	Phones []ypPhone `json:"phones"`
 	// Reveals: those shown its numbers in the last seven days
 	Reveals int `json:"reveals"`
 	Views   int `json:"views"`
@@ -591,6 +614,8 @@ type YpNumbers struct {
 	Messengers map[string]string `json:"messengers"`
 	// Left: how many more entries' numbers the reader sees today
 	Left *int `json:"left,omitempty"`
+	// Held: the numbers are hidden while the platform looks at a complaint (HY34)
+	Held bool `json:"held,omitempty"`
 }
 
 func (e *ypRow) numbers() *YpNumbers {
@@ -598,7 +623,18 @@ func (e *ypRow) numbers() *YpNumbers {
 	if !e.PhonesShown {
 		n.Phones, n.Messengers = []string{}, map[string]string{}
 	}
+	if e.HeldAt != nil {
+		n.Phones, n.Held = []string{}, true
+	}
 	return n
+}
+
+// flag is the yellow bar's reason while it hangs (HY33).
+func (e *ypRow) flag(now time.Time) string {
+	if e.FlagUntil == nil || e.FlagReason == "" || !e.FlagUntil.After(now) {
+		return ""
+	}
+	return e.FlagReason
 }
 
 // state is the entry as its reader may know it.
@@ -722,9 +758,27 @@ func (a *App) YpByCode(ctx context.Context, viewer int64, code, lang string, at 
 		if err := a.DB.QueryRow(ctx, `SELECT count(*) FROM yp_reveals WHERE entry_id=$1 AND at > now() - interval '7 days'`, e.ID).Scan(&m.Reveals); err != nil {
 			return nil, err
 		}
+		if m.Flags, err = ypFlagsOf(ctx, a.DB, e, yr); err != nil {
+			return nil, err
+		}
 		out.Mine = m
 	} else if _, err := a.DB.Exec(ctx, `UPDATE yp_entries SET views = views + 1 WHERE id=$1`, e.ID); err != nil {
 		return nil, err
+	}
+	if !mine {
+		out.Claim = ypClaimable(e)
+		if out.Claim || e.PhonesShown && e.BranchID == 0 && e.ByAdmin == 0 {
+			for _, p := range e.Phones {
+				_, err := phoneOf(p.N, e.Country, phone.SMS)
+				out.Masked = append(out.Masked, YpMaskedPhone{Masked: maskPhone(p.N), Texts: err == nil})
+			}
+		}
+		out.Appeal = viewer != 0 && e.CustomerID != 0 && e.BranchID == 0 && e.ByAdmin == 0 && e.Kind != "person"
+		if viewer != 0 {
+			if out.Asked, err = a.myYpClaim(ctx, a.DB, viewer, e.ID); err != nil {
+				return nil, err
+			}
+		}
 	}
 	if e.PostID != 0 && (st == "live" || mine) {
 		post, err := a.PostDetail(ctx, PostViewer{CustomerID: viewer, Lang: lang}, e.PostID)
@@ -777,8 +831,9 @@ func (a *App) RevealYp(ctx context.Context, customerID int64, code string) (*YpN
 			}
 		}
 		out = e.numbers()
-		if e.Kind == "org" || !e.PhonesShown {
-			// an institution's are on its page; a person's kept back are not shown at all
+		if e.Kind == "org" || !e.PhonesShown || e.HeldAt != nil {
+			// an institution's are on its page; a person's kept back, or ones a
+			// complaint holds (HY34), are not shown at all
 			return nil
 		}
 		if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtext('yp_reveal:' || $1::bigint::text))`, customerID); err != nil {
@@ -860,6 +915,12 @@ type YpMineCard struct {
 	Reveals int       `json:"reveals"`
 	Views   int       `json:"views"`
 	Created time.Time `json:"created_at"`
+	// Ask: time to say it is still there (HY35); Flags: what people said is
+	// wrong and its keeper has not looked at (HY33)
+	Ask       bool       `json:"ask,omitempty"`
+	Confirmed time.Time  `json:"confirmed_at"`
+	Flags     int        `json:"flags,omitempty"`
+	FlagUntil *time.Time `json:"flag_until,omitempty"`
 }
 
 // YpMine is 我的黄页.
@@ -914,10 +975,33 @@ func (a *App) MyYp(ctx context.Context, customerID int64, country string) (*YpMi
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
+	flags := map[int64]int{}
+	rows, err = a.DB.Query(ctx, `SELECT entry_id, count(*) FROM yp_flags WHERE entry_id = ANY($1) AND status = 'open' GROUP BY entry_id`, ids)
+	if err != nil {
+		return nil, err
+	}
+	for rows.Next() {
+		var id int64
+		var n int
+		if err := rows.Scan(&id, &n); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		flags[id] = n
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
 	now := time.Now()
 	for _, e := range list {
-		out.Entries = append(out.Entries, &YpMineCard{YpCard: *e.card(yr, cats, nil, now), State: e.state(), FoldWhy: e.FoldWhy, Own: e.own(),
-			Reveals: week[e.ID], Views: e.Views, Created: e.CreatedAt})
+		c := &YpMineCard{YpCard: *e.card(yr, cats, nil, now), State: e.state(), FoldWhy: e.FoldWhy, Own: e.own(),
+			Reveals: week[e.ID], Views: e.Views, Created: e.CreatedAt, Confirmed: e.ConfirmedAt, Flags: flags[e.ID]}
+		c.Ask = e.BranchID == 0 && now.Sub(e.ConfirmedAt) > time.Duration(yr.ConfirmDays)*24*time.Hour
+		if c.Flag != "" {
+			c.FlagUntil = e.FlagUntil
+		}
+		out.Entries = append(out.Entries, c)
 	}
 	return out, nil
 }
