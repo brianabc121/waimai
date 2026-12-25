@@ -6,11 +6,12 @@ import (
 	"fmt"
 	"math"
 	"sort"
+	"strconv"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/brianabc121/waimai/internal/fx"
+	"github.com/brianabc121/waimai/internal/keep"
 )
 
 // 汇率页: what the pages read (docs/EXCHANGE_RATE_DESIGN.md §11.3). Every
@@ -141,68 +142,33 @@ type fxCountrySet struct {
 	Checked  string
 }
 
-// fxCache keeps the answers 10 minutes, or until a price changes.
-type fxCacheEntry struct {
-	version int64
-	at      time.Time
-	val     any
-}
+// The answers are kept 10 minutes, or until a price changes: fx_meta.version,
+// read at most every 15 seconds, is part of the key.
+var (
+	fxKept     = keep.New[any](10*time.Minute, 2000)
+	fxVersions = keep.New[int64](15*time.Second, 1)
+)
 
-var fxCache = struct {
-	sync.Mutex
-	m         map[string]fxCacheEntry
-	version   int64
-	versionAt time.Time
-}{m: map[string]fxCacheEntry{}}
-
-const fxCacheFor = 10 * time.Minute
-
-// fxVersion is fx_meta.version, read at most every 15 seconds.
-func (a *App) fxVersion(ctx context.Context) int64 {
-	fxCache.Lock()
-	if time.Since(fxCache.versionAt) < 15*time.Second {
-		v := fxCache.version
-		fxCache.Unlock()
-		return v
-	}
-	fxCache.Unlock()
-	var v int64
-	if err := a.DB.QueryRow(ctx, `SELECT version FROM fx_meta`).Scan(&v); err != nil {
-		return -1
-	}
-	fxCache.Lock()
-	fxCache.version, fxCache.versionAt = v, time.Now()
-	fxCache.Unlock()
-	return v
-}
-
-// fxForget drops the cached answers: the back office changed something.
+// fxForget drops the kept answers: the back office changed something.
 func fxForget() {
-	fxCache.Lock()
-	fxCache.m = map[string]fxCacheEntry{}
-	fxCache.versionAt = time.Time{}
-	fxCache.Unlock()
+	fxVersions.Forget(nil)
+	fxKept.Forget(nil)
 }
 
-func fxCached[T any](a *App, ctx context.Context, key string, make func() (T, error)) (T, error) {
-	v := a.fxVersion(ctx)
-	fxCache.Lock()
-	e, ok := fxCache.m[key]
-	fxCache.Unlock()
-	if ok && v >= 0 && e.version == v && time.Since(e.at) < fxCacheFor {
-		return e.val.(T), nil
-	}
-	out, err := make()
+func fxCached[T any](a *App, ctx context.Context, key string, work func(context.Context) (T, error)) (T, error) {
+	v, _, err := fxVersions.Get(ctx, "", func(ctx context.Context) (v int64, err error) {
+		err = a.DB.QueryRow(ctx, `SELECT version FROM fx_meta`).Scan(&v)
+		return v, err
+	})
 	if err != nil {
-		return out, err
+		return work(ctx)
 	}
-	fxCache.Lock()
-	if len(fxCache.m) > 2000 {
-		fxCache.m = map[string]fxCacheEntry{}
+	out, _, err := fxKept.Get(ctx, strconv.FormatInt(v, 10)+"|"+key, func(ctx context.Context) (any, error) { return work(ctx) })
+	if err != nil {
+		var none T
+		return none, err
 	}
-	fxCache.m[key] = fxCacheEntry{version: v, at: time.Now(), val: out}
-	fxCache.Unlock()
-	return out, nil
+	return out.(T), nil
 }
 
 // fxCurrencies reads every money's settings.
@@ -430,7 +396,7 @@ func (a *App) FxBoardOf(ctx context.Context, in FxBoardIn) (*FxBoard, error) {
 		list = list[:fxListMax*4]
 	}
 	key := fmt.Sprintf("board|%s|%s|%s|%s", country, from, list, lang)
-	return fxCached(a, ctx, key, func() (*FxBoard, error) { return a.fxBoard(ctx, country, from, list, lang) })
+	return fxCached(a, ctx, key, func(ctx context.Context) (*FxBoard, error) { return a.fxBoard(ctx, country, from, list, lang) })
 }
 
 func (a *App) fxBoard(ctx context.Context, country, from, list, lang string) (*FxBoard, error) {
@@ -592,7 +558,7 @@ func (a *App) FxHistoryOf(ctx context.Context, base, quote, rng, lang string) (*
 		lang = "zh"
 	}
 	key := fmt.Sprintf("history|%s|%s|%s|%s", base, quote, rng, lang)
-	return fxCached(a, ctx, key, func() (*FxHistory, error) { return a.fxHistory(ctx, base, quote, rng, lang) })
+	return fxCached(a, ctx, key, func(ctx context.Context) (*FxHistory, error) { return a.fxHistory(ctx, base, quote, rng, lang) })
 }
 
 func (a *App) fxHistory(ctx context.Context, base, quote, rng, lang string) (*FxHistory, error) {
@@ -647,7 +613,7 @@ func (a *App) FxCurrencyList(ctx context.Context, lang string) ([]FxCurrency, er
 	if lang == "" {
 		lang = "zh"
 	}
-	return fxCached(a, ctx, "currencies|"+lang, func() ([]FxCurrency, error) { return a.fxCurrencyList(ctx, lang) })
+	return fxCached(a, ctx, "currencies|"+lang, func(ctx context.Context) ([]FxCurrency, error) { return a.fxCurrencyList(ctx, lang) })
 }
 
 func (a *App) fxCurrencyList(ctx context.Context, lang string) ([]FxCurrency, error) {
@@ -746,7 +712,7 @@ type FxCountryOption struct {
 
 // FxCountryOptions is every country whose money the page shows.
 func (a *App) FxCountryOptions(ctx context.Context) ([]FxCountryOption, error) {
-	return fxCached(a, ctx, "countries", func() ([]FxCountryOption, error) {
+	return fxCached(a, ctx, "countries", func(ctx context.Context) ([]FxCountryOption, error) {
 		curs, err := a.fxCurrencies(ctx)
 		if err != nil {
 			return nil, err

@@ -590,6 +590,10 @@ func (a *App) RevokeCreditRefund(ctx context.Context, refundID int64, idemKey st
 		if err := audit(ctx, tx, o.BranchID, o.ID, actor, "wallet.revoke", map[string]any{"refund_id": refundID, "amount": back}); err != nil {
 			return err
 		}
+		// the order's pages say how it was given back
+		if err := notify(ctx, tx, Event{BranchID: o.BranchID, OrderID: o.ID}); err != nil {
+			return err
+		}
 		return idemSave(ctx, tx, scope, idemKey, true)
 	})
 }

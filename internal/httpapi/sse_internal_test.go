@@ -1,7 +1,13 @@
 package httpapi
 
 import (
+	"context"
+	"encoding/json"
+	"net"
 	"net/http/httptest"
+	"net/url"
+	"os"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -160,11 +166,18 @@ func TestHubNamesTheOrders(t *testing.T) {
 		s.ch = make(chan struct{}, 1)
 		h.add(s)
 	}
+	// without how much it was told before (TestHubBeatCountsHints)
 	told := func(s *subscription) string {
 		t.Helper()
 		select {
 		case <-s.ch:
-			return string(h.told(s))
+			var x map[string]json.RawMessage
+			if err := json.Unmarshal(h.told(s), &x); err != nil {
+				t.Fatal(err)
+			}
+			delete(x, "n")
+			b, _ := json.Marshal(x)
+			return string(b)
 		default:
 			return "nothing"
 		}
@@ -203,4 +216,145 @@ func TestHubNamesTheOrders(t *testing.T) {
 	if got := told(desk); got != "{}" {
 		t.Errorf("after the listener was gone: %s", got)
 	}
+}
+
+// docs/RECOMPUTE_DESIGN.md CF15: the heartbeat says how many hints the page
+// was told, so that one it missed is noticed and nothing is read otherwise.
+func TestHubBeatCountsHints(t *testing.T) {
+	h := NewHub()
+	defer h.Close()
+	one := &subscription{branch: 1, ch: make(chan struct{}, 1), typing: true, typ: make(chan sseData, 1)}
+	two := &subscription{branch: 2, ch: make(chan struct{}, 1)}
+	h.add(one)
+	h.add(two)
+	says := func(what string, s *subscription, want string) {
+		t.Helper()
+		if got := h.beat(s); got != want {
+			t.Fatalf("%s: %s, want %s", what, got, want)
+		}
+	}
+	takes := func(s *subscription) string {
+		t.Helper()
+		select {
+		case <-s.ch:
+			return string(h.told(s))
+		default:
+			return "nothing"
+		}
+	}
+	says("not listening yet", one, `{"n":0,"hears":false}`)
+	h.listens(true)
+	says("nothing yet", one, `{"n":0,"hears":true}`)
+	// two hints before the page took the first are one refresh, and until it
+	// is sent the heartbeat does not speak of it: the page would read twice
+	h.publish(app.Event{BranchID: 1, OrderID: 9}, false)
+	h.publish(app.Event{BranchID: 1}, false)
+	says("a refresh on its way", one, `{"n":0,"hears":true}`)
+	if got := takes(one); got != `{"n":1}` {
+		t.Fatalf("the refresh: %s", got)
+	}
+	if got := takes(one); got != "nothing" {
+		t.Fatalf("a second refresh: %s", got)
+	}
+	says("two changes at store 1", one, `{"n":1,"hears":true}`)
+	says("none at store 2", two, `{"n":0,"hears":true}`)
+	// typing is nothing to read; a message told is not counted, one lost is
+	h.publish(app.Event{BranchID: 1, Typing: &app.Typing{}}, false)
+	h.publish(app.Event{BranchID: 1, Typing: &app.Typing{}}, false)
+	says("typing", one, `{"n":1,"hears":true}`)
+	h.publish(app.Event{BranchID: 1, Chat: &app.ChatHint{}}, false)
+	says("a message that found no room", one, `{"n":2,"hears":true}`)
+	<-one.typ
+	h.publish(app.Event{BranchID: 1, Chat: &app.ChatHint{}}, false)
+	says("a message told", one, `{"n":2,"hears":true}`)
+	// the listener was gone: everyone reads again
+	h.publish(app.Event{}, true)
+	if a, b := takes(one), takes(two); a != `{"n":3}` || b != `{"n":1}` {
+		t.Fatalf("all: %s, %s", a, b)
+	}
+}
+
+// docs/RECOMPUTE_DESIGN.md CF15: a connection to the database that broke
+// without a word (a pulled cable, a firewall that forgot it) is found out, and
+// until it is there again no page is told that hints arrive.
+func TestHubNoticesASilentBreak(t *testing.T) {
+	dbURL := os.Getenv("TEST_DATABASE_URL")
+	if dbURL == "" {
+		t.Skip("TEST_DATABASE_URL not set")
+	}
+	u, err := url.Parse(dbURL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	real := u.Host
+	if u.Port() == "" {
+		real += ":5432"
+	}
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	// what goes through is dropped while broken, and the connections stay open
+	var broken atomic.Bool
+	pass := func(to, from net.Conn) {
+		b := make([]byte, 4096)
+		for {
+			n, err := from.Read(b)
+			if err != nil {
+				to.Close()
+				return
+			}
+			if !broken.Load() {
+				_, _ = to.Write(b[:n])
+			}
+		}
+	}
+	go func() {
+		for {
+			c, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			db, err := net.Dial("tcp", real)
+			if err != nil {
+				c.Close()
+				return
+			}
+			go pass(db, c)
+			go pass(c, db)
+		}
+	}()
+	u.Host = ln.Addr().String()
+
+	h := NewHub()
+	h.quiet, h.answer = 200*time.Millisecond, 300*time.Millisecond
+	ctx, stop := context.WithCancel(context.Background())
+	over := make(chan struct{})
+	go func() { h.Listen(ctx, u.String()); close(over) }()
+	defer func() { stop(); <-over }()
+	hears := func() bool {
+		h.mu.Lock()
+		defer h.mu.Unlock()
+		return h.listening
+	}
+	until := func(what string, want bool) {
+		t.Helper()
+		for i := 0; hears() != want; i++ {
+			if i == 1000 {
+				t.Fatal(what)
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+	}
+	until("it does not listen", true)
+	// quiet, but alive
+	time.Sleep(time.Second)
+	if !hears() {
+		t.Fatal("a quiet connection was given up")
+	}
+	broken.Store(true)
+	until("the break is not noticed", false)
+	broken.Store(false)
+	until("it does not listen again", true)
 }
