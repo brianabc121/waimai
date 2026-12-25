@@ -37,8 +37,10 @@ const levelDoneSQL = `(o.fulfillment_status IN ('delivered','picked_up','dined')
 const levelDoneAtSQL = `coalesce(o.completed_at, o.updated_at)`
 
 // levelPaidSQL is what the customer paid for an order in the end: its
-// total less what was refunded since.
-const levelPaidSQL = `(o.total - coalesce((SELECT sum(rf.amount) FROM order_refunds rf WHERE rf.order_id = o.id), 0))`
+// total less what the store let go uncollected (as receivedSQL), and less
+// what was refunded since, in money and as uses back on their cards.
+const levelPaidSQL = `(o.total - o.short_waived
+	- coalesce((SELECT sum(rf.amount + rf.pack_part) FROM order_refunds rf WHERE rf.order_id = o.id), 0))`
 
 // levelOwnSQL: the order is of the customer's own store — their number is
 // that of one of the merchant's owners or staff (DJ22). c is the customer.

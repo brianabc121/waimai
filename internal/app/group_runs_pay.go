@@ -417,12 +417,27 @@ func (a *App) ClaimRunPay(ctx context.Context, token string, customerID int64, i
 
 // ---- the store's side (SJ45, SJ47) ----
 
+// RunPayDecision is the store's word on a transfer it looked at: which one
+// (PayClaim.ID), so that another sent since is not answered for it, and
+// whether the money came.
+type RunPayDecision struct {
+	Claim int64 `json:"claim"`
+	OK    bool  `json:"ok"`
+}
+
 // DecideRunPay is the store saying the transfer of an order of a run paid
-// first came (ok) or did not. One that came pays the order as a staff
+// first came (OK) or did not. One that came pays the order as a staff
 // order marked as paid is (payment_method prepaid, P6): the way it came,
 // what was left to pay. Once the run closed, the order is accepted at once;
-// one refused then is cancelled, there being no time to pay again.
-func (a *App) DecideRunPay(ctx context.Context, branchID, runID, orderID int64, ok bool, u *User) (*Order, error) {
+// one refused then is cancelled, there being no time to pay again. An order
+// closed while its transfer waited (the run called off or not gone ahead,
+// the customer's cancel, nobody accepting it in time) stays closed: money
+// that came all the same is taken down on it as paid in advance, so the
+// pages show it to give back (P6, SJ47; review d70f746 B43-3).
+func (a *App) DecideRunPay(ctx context.Context, branchID, runID, orderID int64, in RunPayDecision, u *User) (*Order, error) {
+	if in.Claim == 0 {
+		return nil, ErrValidation("say which transfer it is")
+	}
 	actor := staffActor(u)
 	return a.command(ctx, orderID, func(tx pgx.Tx, o *lockedOrder) error {
 		if o.BranchID != branchID {
@@ -447,21 +462,28 @@ func (a *App) DecideRunPay(ctx context.Context, branchID, runID, orderID int64, 
 		if err != nil {
 			return err
 		}
-		if c == nil || o.Acceptance != "pending" {
+		closed := o.Acceptance == "rejected" || o.Acceptance == "cancelled"
+		if c == nil || o.Acceptance != "pending" && !closed {
 			return ErrInvalidState("there is no transfer to look at")
 		}
+		if c.ID != in.Claim {
+			return ErrD(http.StatusConflict, "RUN_PAY_OTHER", "the customer sent another transfer since: look at that one", map[string]any{"claim": c.ID})
+		}
 		status := "refused"
-		if ok {
+		if in.OK {
 			status = "confirmed"
-			var due int64
-			if err := tx.QueryRow(ctx, `SELECT `+runDueSQL+` FROM orders o WHERE o.id=$1`, orderID).Scan(&due); err != nil {
-				return err
-			}
-			// the transfer was for what was left then; the order may not
-			// have changed since (no lines are added to it, SJ46)
-			if due != c.Amount {
-				return ErrD(http.StatusConflict, "PAY_CHANGED", "the order changed after the transfer: say it did not come and ask for the rest",
-					map[string]any{"due": due, "claim": c.Amount})
+			if !closed {
+				var due int64
+				if err := tx.QueryRow(ctx, `SELECT `+runDueSQL+` FROM orders o WHERE o.id=$1`, orderID).Scan(&due); err != nil {
+					return err
+				}
+				// the transfer was for what was left then; the order may not
+				// have changed since (no lines are added to it, SJ46). A
+				// closed order comes to nothing: what came goes back whole
+				if due != c.Amount {
+					return ErrD(http.StatusConflict, "PAY_CHANGED", "the order changed after the transfer: say it did not come and ask for the rest",
+						map[string]any{"due": due, "claim": c.Amount})
+				}
 			}
 			if _, err := tx.Exec(ctx, `UPDATE orders SET payment_status='paid', pay_type='online', pay_method=$2, pay_channel_id=$3,
 				amount_received=$4, payment_note=$5, payment_method='prepaid', version=version+1, updated_at=now() WHERE id=$1`,
@@ -476,19 +498,23 @@ func (a *App) DecideRunPay(ctx context.Context, branchID, runID, orderID int64, 
 		if err := bump(ctx, tx, orderID); err != nil {
 			return err
 		}
-		if err := audit(ctx, tx, branchID, orderID, actor, "run_pay.checked", map[string]any{"ok": ok, "claim": c.ID, "amount": c.Amount}); err != nil {
+		if err := audit(ctx, tx, branchID, orderID, actor, "run_pay.checked", map[string]any{"ok": in.OK, "claim": c.ID, "amount": c.Amount,
+			"closed": closed}); err != nil {
 			return err
 		}
 		event := "run_pay_refused"
-		if ok {
+		switch {
+		case in.OK && closed:
+			event = "run_paid_closed"
+		case in.OK:
 			event = "run_paid"
 		}
 		if err := a.notifyCustomer(ctx, tx, orderID, event); err != nil {
 			return err
 		}
 		// after the deadline the order is answered now (SJ47)
-		if r.status == "closed" {
-			if ok {
+		if r.status == "closed" && !closed {
+			if in.OK {
 				return a.acceptTx(ctx, tx, o, actor)
 			}
 			return a.closeOrder(ctx, tx, o, "cancelled", runRefusedWhy, actor)

@@ -52,6 +52,7 @@ extend({
   'dd.void_ok': ['确认退货', 'Void'], 'dd.voided': ['退货：{r}', 'Voided: {r}'],
   'dd.pay_title': ['结账关台', 'Pay and close'], 'dd.items_n': ['商品 {n} 份', '{n} items'], 'dd.service': ['服务费', 'Service charge'],
   'dd.tax': ['税', 'Tax'], 'dd.tax_incl': ['含税', 'Tax included'], 'dd.due': ['应付', 'Due'], 'dd.received': ['实收', 'Received'],
+  'dd.unpriced': ['折扣还没按现在的账单算好（网络没回应），先不要收款', 'The discount is not worked out for the bill as it is now (no answer yet): do not take the money'],
   'dd.exact': ['刚好', 'Exact'], 'dd.change': ['找零', 'Change'], 'dd.close': ['收款并关台', 'Take payment and close'],
   'dd.cooking_block': ['还有 {n} 件商品在做，先上桌或退货', '{n} items are still cooking: serve or void them first'],
   'dd.short': ['实收少于应付', 'Less than the amount due'], 'dd.closed_title': ['{name} 已关台', '{name} is closed'],

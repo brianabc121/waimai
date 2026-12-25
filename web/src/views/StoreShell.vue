@@ -549,7 +549,7 @@ onUnmounted(() => { if (active.value === api) active.value = null })
   <component :is="theme.home" v-else :key="theme.key" @vue:mounted="themeDrawn" />
   <div v-if="store?.preview" class="pv-badge" :class="store.preview" role="status" data-test="preview-badge">{{ t(store.preview === 'on' ? 'tm.pv.on' : 'tm.pv.expired') }}</div>
   <button v-if="canGroup && theme && !ui.cart && !ui.dish && !goStart.open" type="button" class="go-pill" data-testid="go-start" @click="openGroupStart">🛒 {{ t('ug.go.start_here') }}</button>
-  <GroupOrderForm v-if="goStart.open" class="go-sheet" :fixed="goFixed" :currency="cur" :busy="goStart.busy" :error="goStart.error" @send="startGroup" @close="goStart.open = false" />
+  <GroupOrderForm v-if="goStart.open" class="go-sheet" :fixed="goFixed" :busy="goStart.busy" :error="goStart.error" @send="startGroup" @close="goStart.open = false" />
 </template>
 
 <style scoped>

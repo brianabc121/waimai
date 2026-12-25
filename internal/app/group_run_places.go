@@ -306,7 +306,10 @@ func (a *App) RemoveRunPlace(ctx context.Context, branchID, id int64, u *User) e
 
 // SaveRunPlan sets a place's weekly plan (SJ33). Its runs are checked as
 // the store would start them by hand (cleanRun), all but the time, which
-// is checked when each is started; they are started and sent as u.
+// is checked when each is started; they are started and sent as u. A plan
+// is stopped (paused, or without a day) whatever it says: one that no longer
+// checks out (the last pay code taken down, no more delivering) keeps the
+// rest as it was (review d70f746 B43-11).
 func (a *App) SaveRunPlan(ctx context.Context, branchID, id int64, u *User, in RunPlan) (*RunPlace, error) {
 	if u == nil {
 		return nil, ErrNotFound
@@ -320,10 +323,6 @@ func (a *App) SaveRunPlan(ctx context.Context, branchID, id int64, u *User, in R
 		if err != nil {
 			return err
 		}
-		br, err := loadBrand(ctx, tx, branchID, p.brandID)
-		if err != nil {
-			return err
-		}
 		days := []int{}
 		for _, d := range in.Days {
 			if d < 1 || d > 7 {
@@ -334,81 +333,26 @@ func (a *App) SaveRunPlan(ctx context.Context, branchID, id int64, u *User, in R
 			}
 		}
 		slices.Sort(days)
-		if in.Serve == "" {
-			in.Serve = "12:00"
-		}
-		if in.Post == "" {
-			in.Post = "09:00"
-		}
-		if in.CloseBefore == 0 {
-			in.CloseBefore = int(runCloseDefault / time.Minute)
-		}
-		serve, ok1 := clockAt(in.Serve)
-		post, ok2 := clockAt(in.Post)
-		if !ok1 || !ok2 {
-			return ErrValidation("times are HH:MM")
-		}
-		if in.CloseBefore < int(runCloseLead/time.Minute) || in.CloseBefore > 720 {
-			return Err(http.StatusUnprocessableEntity, "RUN_TIME", "the deadline is at least 20 minutes before the time")
-		}
-		if serve-in.CloseBefore < post+int(runPostLead/time.Minute) || serve < post+b.PrepMinutes {
-			return errRunPlanTime
-		}
-		// the groups: the brand's, still there
-		groups := uniqIDs(in.Groups)
-		if len(groups) > 0 {
-			var mine int
-			if err := tx.QueryRow(ctx, `SELECT count(*) FROM chat_groups WHERE id = ANY($1) AND branch_id=$2 AND brand_id=$3 AND status='active' AND meetup_id IS NULL`,
-				groups, branchID, br.ID).Scan(&mine); err != nil {
+		in.Days = days
+		run, skips, err := a.cleanRunPlan(ctx, tx, b, p, &in)
+		var no *Error
+		switch {
+		case err == nil:
+			var next *time.Time
+			if !in.Paused {
+				next = nextPlanAt(time.Now(), b.location(), in.Post, days, skips)
+			}
+			if _, err := tx.Exec(ctx, `UPDATE group_run_places SET plan_days=$2, plan_serve=$3, plan_close_before=$4, plan_post=$5, plan_groups=$6,
+					plan_tell=$7, plan_run=$8, plan_skips=$9, plan_paused=$10, plan_next=$11, plan_by=$12, updated_at=now() WHERE id=$1`,
+				p.id, days, in.Serve, in.CloseBefore, in.Post, in.Groups, in.Tell, run, skips, in.Paused, next, u.ID); err != nil {
 				return err
 			}
-			if mine != len(groups) {
-				return ErrValidation("a group is not the brand's")
+		case errors.As(err, &no) && (in.Paused || len(days) == 0):
+			if _, err := tx.Exec(ctx, `UPDATE group_run_places SET plan_days=$2, plan_paused=$3, plan_next=NULL, plan_by=$4, updated_at=now()
+				WHERE id=$1`, p.id, days, in.Paused, u.ID); err != nil {
+				return err
 			}
-		}
-		// the run, as the store would start it by hand; the time is checked each day
-		if len(days) > 0 && !br.Delivery {
-			return Err(http.StatusConflict, "SERVICE_UNAVAILABLE", "the brand does not deliver")
-		}
-		day := time.Now().In(b.location())
-		at := planAt(day, in.Serve, b.location())
-		closes := at.Add(-time.Duration(in.CloseBefore) * time.Minute)
-		r := in.Run
-		ri := GroupRunIn{BrandID: br.ID, Mode: "drop", PlaceName: p.name, PlaceLine: p.line, PlaceLat: &p.lat, PlaceLng: &p.lng,
-			PlaceShelf: p.shelf, ServeAt: at, ClosesAt: &closes, Fee: r.Fee, MinOrder: r.MinOrder, NeedOrders: r.NeedOrders,
-			NeedAmount: r.NeedAmount, MaxOrders: r.MaxOrders, Items: r.Items, Note: r.Note, OnPage: r.OnPage, WaitMinutes: r.WaitMinutes, Pay: r.Pay}
-		same := &runRow{serveAt: at.UTC().Truncate(time.Minute), closesAt: closes.UTC().Truncate(time.Minute)}
-		if err := a.cleanRun(ctx, tx, b, &ri, same, time.Now()); err != nil {
-			return err
-		}
-		if ri.Items == nil {
-			ri.Items = []GroupRunItemIn{}
-		}
-		run, _ := json.Marshal(RunPlanRun{Fee: ri.Fee, MinOrder: ri.MinOrder, NeedOrders: ri.NeedOrders, NeedAmount: ri.NeedAmount,
-			MaxOrders: ri.MaxOrders, Items: ri.Items, Note: ri.Note, OnPage: ri.OnPage, WaitMinutes: ri.WaitMinutes, Pay: ri.Pay})
-		// the days skipped: those still to come
-		today := time.Date(day.Year(), day.Month(), day.Day(), 0, 0, 0, 0, time.UTC)
-		skips := []time.Time{}
-		for _, s := range in.Skips {
-			d, err := time.Parse("2006-01-02", s)
-			if err != nil {
-				return ErrValidation("a day skipped is YYYY-MM-DD")
-			}
-			if !d.Before(today) && !slices.ContainsFunc(skips, d.Equal) {
-				skips = append(skips, d)
-			}
-		}
-		if len(skips) > runSkipsMax {
-			return ErrValidation("a plan skips 60 days at most")
-		}
-		slices.SortFunc(skips, func(x, y time.Time) int { return x.Compare(y) })
-		var next *time.Time
-		if !in.Paused {
-			next = nextPlanAt(time.Now(), b.location(), in.Post, days, skips)
-		}
-		if _, err := tx.Exec(ctx, `UPDATE group_run_places SET plan_days=$2, plan_serve=$3, plan_close_before=$4, plan_post=$5, plan_groups=$6,
-				plan_tell=$7, plan_run=$8, plan_skips=$9, plan_paused=$10, plan_next=$11, plan_by=$12, updated_at=now() WHERE id=$1`,
-			p.id, days, in.Serve, in.CloseBefore, in.Post, groups, in.Tell, run, skips, in.Paused, next, u.ID); err != nil {
+		default:
 			return err
 		}
 		return audit(ctx, tx, branchID, 0, staffActor(u), "group_run.plan_saved", map[string]any{"place_id": p.id, "days": days, "paused": in.Paused})
@@ -417,6 +361,93 @@ func (a *App) SaveRunPlan(ctx context.Context, branchID, id int64, u *User, in R
 		return nil, err
 	}
 	return a.runPlaceOf(ctx, branchID, id)
+}
+
+// cleanRunPlan checks what a plan of place p says, its days aside: the
+// times, the groups it goes to (in.Groups), the run it starts, and the days
+// it skips, those still to come.
+func (a *App) cleanRunPlan(ctx context.Context, tx pgx.Tx, b *Branch, p *placeRow, in *RunPlan) (run []byte, skips []time.Time, err error) {
+	br, err := loadBrand(ctx, tx, b.ID, p.brandID)
+	if err != nil {
+		return nil, nil, err
+	}
+	if in.Serve == "" {
+		in.Serve = "12:00"
+	}
+	if in.Post == "" {
+		in.Post = "09:00"
+	}
+	if in.CloseBefore == 0 {
+		in.CloseBefore = int(runCloseDefault / time.Minute)
+	}
+	serve, ok1 := clockAt(in.Serve)
+	post, ok2 := clockAt(in.Post)
+	if !ok1 || !ok2 {
+		return nil, nil, ErrValidation("times are HH:MM")
+	}
+	if in.CloseBefore < int(runCloseLead/time.Minute) || in.CloseBefore > 720 {
+		return nil, nil, Err(http.StatusUnprocessableEntity, "RUN_TIME", "the deadline is at least 20 minutes before the time")
+	}
+	if serve-in.CloseBefore < post+int(runPostLead/time.Minute) || serve < post+b.PrepMinutes {
+		return nil, nil, errRunPlanTime
+	}
+	// the groups: the brand's, still there. One the plan had that closed
+	// since is taken off it, as the page has no box to take it off with
+	// (review d70f746 B43-17)
+	in.Groups = uniqIDs(in.Groups)
+	if len(in.Groups) > 0 {
+		rows, err := tx.Query(ctx, `SELECT id FROM chat_groups WHERE id = ANY($1) AND branch_id=$2 AND brand_id=$3 AND status='active' AND meetup_id IS NULL`,
+			in.Groups, b.ID, br.ID)
+		if err != nil {
+			return nil, nil, err
+		}
+		mine, err := pgx.CollectRows(rows, pgx.RowTo[int64])
+		if err != nil {
+			return nil, nil, err
+		}
+		gone := func(g int64) bool { return !slices.Contains(mine, g) }
+		if slices.ContainsFunc(in.Groups, func(g int64) bool { return gone(g) && !slices.Contains(p.groups, g) }) {
+			return nil, nil, ErrValidation("a group is not the brand's")
+		}
+		in.Groups = slices.DeleteFunc(in.Groups, gone)
+	}
+	// the run, as the store would start it by hand; the time is checked each day
+	if len(in.Days) > 0 && !br.Delivery {
+		return nil, nil, Err(http.StatusConflict, "SERVICE_UNAVAILABLE", "the brand does not deliver")
+	}
+	day := time.Now().In(b.location())
+	at := planAt(day, in.Serve, b.location())
+	closes := at.Add(-time.Duration(in.CloseBefore) * time.Minute)
+	r := in.Run
+	ri := GroupRunIn{BrandID: br.ID, Mode: "drop", PlaceName: p.name, PlaceLine: p.line, PlaceLat: &p.lat, PlaceLng: &p.lng,
+		PlaceShelf: p.shelf, ServeAt: at, ClosesAt: &closes, Fee: r.Fee, MinOrder: r.MinOrder, NeedOrders: r.NeedOrders,
+		NeedAmount: r.NeedAmount, MaxOrders: r.MaxOrders, Items: r.Items, Note: r.Note, OnPage: r.OnPage, WaitMinutes: r.WaitMinutes, Pay: r.Pay}
+	same := &runRow{serveAt: at.UTC().Truncate(time.Minute), closesAt: closes.UTC().Truncate(time.Minute)}
+	if err := a.cleanRun(ctx, tx, b, &ri, same, time.Now()); err != nil {
+		return nil, nil, err
+	}
+	if ri.Items == nil {
+		ri.Items = []GroupRunItemIn{}
+	}
+	run, _ = json.Marshal(RunPlanRun{Fee: ri.Fee, MinOrder: ri.MinOrder, NeedOrders: ri.NeedOrders, NeedAmount: ri.NeedAmount,
+		MaxOrders: ri.MaxOrders, Items: ri.Items, Note: ri.Note, OnPage: ri.OnPage, WaitMinutes: ri.WaitMinutes, Pay: ri.Pay})
+	// the days skipped: those still to come
+	today := time.Date(day.Year(), day.Month(), day.Day(), 0, 0, 0, 0, time.UTC)
+	skips = []time.Time{}
+	for _, s := range in.Skips {
+		d, err := time.Parse("2006-01-02", s)
+		if err != nil {
+			return nil, nil, ErrValidation("a day skipped is YYYY-MM-DD")
+		}
+		if !d.Before(today) && !slices.ContainsFunc(skips, d.Equal) {
+			skips = append(skips, d)
+		}
+	}
+	if len(skips) > runSkipsMax {
+		return nil, nil, ErrValidation("a plan skips 60 days at most")
+	}
+	slices.SortFunc(skips, func(x, y time.Time) int { return x.Compare(y) })
+	return run, skips, nil
 }
 
 // RunPlaces are the store's places of the brands this one of its staff works on.

@@ -5,8 +5,9 @@
 // A currency without a limit stops nobody; those in use are listed with
 // what the design suggests to begin with.
 import { onMounted, reactive, ref } from 'vue'
+import { amountOr } from '../../amountText'
 import { get, put } from '../../api'
-import { money, t, toMajor, toMinor } from '../../i18n'
+import { money, t, toMajor } from '../../i18n'
 import { clock, dayOf } from '../staff/time'
 import './feeLockStrings'
 
@@ -37,8 +38,12 @@ async function save() {
   if (busy.value) return
   error.value = ''; notice.value = ''
   const cur = f.currency.trim().toUpperCase()
-  const body = { limit: toMinor(f.limit), warn1_pct: Math.round(Number(f.warn1)), warn2_pct: Math.round(Number(f.warn2)),
-    overdue_days: Math.round(Number(f.days) || 0), small: toMinor(f.small) }
+  // an empty box is none; what cannot be read is not taken for it: that
+  // turned the rule for old fees off (review d70f746 F18-2)
+  const limit = amountOr(f.limit, 0), small = amountOr(f.small, 0), days = f.days.trim()
+  if (limit === null) { error.value = t('ad.fee.k.bad_amount'); return }
+  if (small === null || !/^\d*$/.test(days)) { error.value = t('ad.fee.k.f.bad_num'); return }
+  const body = { limit, warn1_pct: Math.round(Number(f.warn1)), warn2_pct: Math.round(Number(f.warn2)), overdue_days: Number(days), small }
   if (cur.length !== 3 || !(body.limit > 0) || !(body.warn1_pct >= 1) || !(body.warn2_pct <= 99) || !(body.warn1_pct < body.warn2_pct)) { error.value = t('ad.fee.k.f.bad'); return }
   const was = limits.value.find(l => l.currency === cur)
   if (was && body.limit < was.limit && !confirm(t('ad.fee.k.f.lower_ask', { a: money(was.limit, cur), b: money(body.limit, cur) }))) return

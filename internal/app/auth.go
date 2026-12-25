@@ -893,10 +893,17 @@ func (a *App) VerifyOTP(ctx context.Context, phone, code string) (token string, 
 			result = errBadCode
 			return err
 		}
+		// new is who never signed in, not who has no row yet: staff keeping
+		// the change of an order, taking a top-up or handing over a pack make
+		// the row of a customer who then signs in for the first time
+		// (docs/COUPON_DESIGN.md §13.2, review d70f746 B35+B41-2)
 		var customerID int64
 		var isNew bool
 		if err := tx.QueryRow(ctx, `INSERT INTO customers (phone) VALUES ($1)
-			ON CONFLICT (phone) DO UPDATE SET last_login_at = now() RETURNING id, xmax = 0`, phone).Scan(&customerID, &isNew); err != nil {
+			ON CONFLICT (phone) DO UPDATE SET phone = EXCLUDED.phone RETURNING id, last_login_at IS NULL`, phone).Scan(&customerID, &isNew); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `UPDATE customers SET last_login_at = now() WHERE id=$1`, customerID); err != nil {
 			return err
 		}
 		if err := a.carryStops(ctx, tx, customerID, phone); err != nil {

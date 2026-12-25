@@ -7,7 +7,7 @@ import { useRouter } from 'vue-router'
 import '../feeLock'
 import { feeRefused } from '../feeRefused'
 import { money, t } from '../i18n'
-import { can, reloadUser, session } from '../session'
+import { can, currentHQ, currentRole, hqCan, reloadUser, session } from '../session'
 
 const router = useRouter()
 const l = computed(() => feeRefused.lock)
@@ -17,10 +17,20 @@ const why = computed(() => {
   const p = { due: money(x.due, x.currency), limit: money(x.limit ?? 0, x.currency) }
   return t(x.why === 'overdue' ? 'fw.dlg.overdue' : 'fw.dlg.limit', p)
 })
-// only from a store's back office, by someone who sees the bills
-const canGo = computed(() => session.user?.entry === 'office' && !!session.branchId && can('bills') && router.currentRoute.value.path !== '/merchant/fees')
+// The page where this merchant's fees are paid, for someone who sees the
+// bills: the head office's while in the head office, the store's in a store.
+// Never another merchant's: the person may work for several, and paying from
+// the store opened last left the stopped one stopped (review d70f746 F18-9).
+const payAt = computed(() => {
+  const at = router.currentRoute.value.path, of = l.value?.merchant_id
+  const hq = at === '/hq' || at.startsWith('/hq/')
+  const here = hq ? currentHQ()?.merchant_id : session.user?.entry === 'office' && session.branchId ? currentRole()?.merchant_id : undefined
+  if (here === undefined || (of !== undefined && of !== here)) return ''
+  const path = hq ? '/hq/fees' : '/merchant/fees'
+  return at !== path && (hq ? hqCan('hq.finance') : can('bills')) ? path : ''
+})
 const close = () => { feeRefused.lock = null }
-function go() { close(); void router.push('/merchant/fees') }
+function go() { const to = payAt.value; close(); if (to) void router.push(to) }
 // the page may have been open since before the merchant was stopped: its
 // bar shows once who is signed in is read again
 onMounted(() => { void reloadUser() })
@@ -36,7 +46,7 @@ onMounted(() => { void reloadUser() })
       </div>
       <div class="sheet-foot row" style="justify-content:flex-end;gap:8px">
         <button type="button" class="btn" data-testid="fee-locked-ok" @click="close">{{ t('fw.dlg.ok') }}</button>
-        <button v-if="canGo" type="button" class="btn primary" data-testid="fee-locked-go" @click="go">{{ t('fw.bar.go') }}</button>
+        <button v-if="payAt" type="button" class="btn primary" data-testid="fee-locked-go" @click="go">{{ t('fw.bar.go') }}</button>
       </div>
     </div>
   </div>

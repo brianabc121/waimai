@@ -1206,6 +1206,32 @@ func TestPricingCheckSamples(t *testing.T) {
 		{"SJ-S8 同一购物车不在拼单里，区域配送费 49", Input{
 			Lines: []Line{{Key: "rice", Amount: 30000}}, Fees: Fees{Delivery: 4900}},
 			want{total: 34900, disc: []int64{0}, svcs: []int64{0}, taxs: []int64{0}}},
+		// PS-S19 (rules PS5, PS6, LQ5; review d70f746 B35+B41-5): 251.40 + 49.00 = 300.40 handed to a
+		// courier, who pays as it leaves: in cash to ₱1 down 300.00, 0.40 rounded off. It was GCash
+		// after all: no rounding, 300.40; called off, brought back or closed, 300.40 is due again.
+		{"PS-S19 跑腿先交现金，凑掉 0.40", Input{
+			Lines: []Line{{Key: "f", Amount: 25140}}, Fees: Fees{Delivery: 4900},
+			Adjustments: []Adjustment{{Kind: "cash_round", Stage: StageCash, Amount: 40}}},
+			want{cash: 40, total: 30000, disc: []int64{0}, svcs: []int64{0}, taxs: []int64{0}}},
+		{"PS-S19 其实是 GCash 转的，不凑整", Input{
+			Lines: []Line{{Key: "f", Amount: 25140}}, Fees: Fees{Delivery: 4900}},
+			want{total: 30040, disc: []int64{0}, svcs: []int64{0}, taxs: []int64{0}}},
+		// SJ-S9 (rules SJ35, SJ45, SJ47, P6; review d70f746 B43-3): a run paid first, 15.00 of
+		// delivery each. D 150.00 + 90.00 + 15.00 = 255.00; E 180.00 + 15.00 = 195.00, the 50.00 of
+		// balance it takes moves no price; F and G 150.00 + 15.00 = 165.00 each.
+		{"SJ-S9 D 必须先付款的拼单 255", Input{
+			Lines: []Line{{Key: "rice", Amount: 15000}, {Key: "tea", Amount: 9000}}, Fees: Fees{Delivery: 1500}},
+			want{total: 25500, disc: []int64{0, 0}, svcs: []int64{0, 0}, taxs: []int64{0, 0}}},
+		{"SJ-S9 E 余额付 50，应付还是 195", Input{
+			Lines: []Line{{Key: "noodles", Amount: 18000}}, Fees: Fees{Delivery: 1500}},
+			want{total: 19500, disc: []int64{0}, svcs: []int64{0}, taxs: []int64{0}}},
+		{"SJ-S9 F、G 各 165", Input{
+			Lines: []Line{{Key: "rice", Amount: 15000}}, Fees: Fees{Delivery: 1500}},
+			want{total: 16500, disc: []int64{0}, svcs: []int64{0}, taxs: []int64{0}}},
+		// S78 (rule G6; review d70f746 B09…B23-1): a class of 60 minutes at 500.00, done in a room
+		// charged by the time: its own price and nothing of the room, moved or not.
+		{"S78 台球课 60 分钟 500，不收场地的时间", Input{Lines: []Line{{Key: "class", Amount: 50000}}},
+			want{total: 50000, disc: []int64{0}, svcs: []int64{0}, taxs: []int64{0}}},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {

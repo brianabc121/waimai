@@ -2830,7 +2830,7 @@ func TestBalanceSampleGroupRunPayFirst(t *testing.T) {
 	}
 	_, err = a.ClaimRunPay(ctx, dTok, dID, app.RunPayIn{ChannelID: gc, ProofID: proof(t, dTok, dID), Ref: "GC-1001", Amount: i64(28000)})
 	noErr(t, err)
-	od, err = a.DecideRunPay(ctx, r.branchID, run.ID, od.ID, true, r.owner)
+	od, err = a.DecideRunPay(ctx, r.branchID, run.ID, od.ID, payWord(t, od.ID, true), r.owner)
 	noErr(t, err)
 	var received int64
 	var method string
@@ -2892,7 +2892,7 @@ func TestBalanceSampleGroupRunPayFirst(t *testing.T) {
 	if f := creditAt(t, fID, r.branchID); f != 5000 {
 		t.Fatalf("SJ-S5 F after: %d; by hand 50.00", f)
 	}
-	og, err = a.DecideRunPay(ctx, r.branchID, run.ID, og.ID, false, r.owner)
+	og, err = a.DecideRunPay(ctx, r.branchID, run.ID, og.ID, payWord(t, og.ID, false), r.owner)
 	noErr(t, err)
 	if st, why := orderState(t, og.ID); st != "cancelled" || why != "拼单要先付款：商家没收到转账" {
 		t.Fatalf("SJ-S5 G: %s %q", st, why)

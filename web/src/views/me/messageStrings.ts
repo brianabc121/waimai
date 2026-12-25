@@ -59,6 +59,8 @@ extend({
   // a store's 拼单 paid first: the store saw the transfer, or did not (docs/MERCHANT_GROUP_ORDER_DESIGN.md SJ45)
   'msg.order.run_paid': ['商家收到你的转账了，拼单的订单已付清', 'The store received your transfer; your group order is paid'],
   'msg.order.run_paid.body': ['{store} · {no}', '{store} · {no}'],
+  'msg.order.run_paid_closed': ['商家收到你的转账了，但这张拼单的订单已经取消，商家会把钱退给你', 'The store received your transfer, but the group order was cancelled: the store will give the money back'],
+  'msg.order.run_paid_closed.body': ['{store} · {no}', '{store} · {no}'],
   'msg.order.run_pay_refused': ['商家说没有收到你的转账，请到订单页看看', 'The store did not receive your transfer; please see your order'],
   'msg.order.run_pay_refused.body': ['{store} · {no}', '{store} · {no}'],
   'msg.order.ready_for_pickup': ['可以取餐了', 'Your order is ready for pickup'],

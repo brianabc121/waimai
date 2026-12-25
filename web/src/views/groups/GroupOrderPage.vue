@@ -12,6 +12,7 @@ import {
   cancelGroupOrder, closeGroupOrder, gorderError, gorderLine, groupOrder, markGroupPaid, putOutOfGroupOrder, removeGroupLine, setGroupNick,
   type GOrderLine, type GOrderPerson, type GOrderView,
 } from '../../groupOrders'
+import { gorderShows } from '../../gorderState'
 import { savedRows } from '../../itemRows'
 import { checkoutPath, storePath } from '../../site'
 import { customerWords } from '../../itemWords'
@@ -26,9 +27,9 @@ const gid = computed(() => Number(props.id) || 0)
 const v = ref<GOrderView | null>(null), error = ref(''), busy = ref(false)
 const cur = computed(() => v.value?.currency)
 const live = computed(() => v.value?.state === 'open' || v.value?.state === 'closed')
-const ordered = computed(() => v.value?.state === 'ordered')
+const ordered = computed(() => gorderShows(v.value).ordered)
 // the order was refused or cancelled: nobody owes anything
-const dead = computed(() => ordered.value && ['cancelled', 'rejected'].includes(v.value?.order?.status ?? ''))
+const dead = computed(() => gorderShows(v.value).dead)
 const rows = (l: GOrderLine) => savedRows({ options: l.options ?? [], note: l.note, note_tags: l.note_tags }, customerWords(cur.value))
 
 async function load() {
@@ -88,7 +89,7 @@ async function rename() {
           <img v-if="v.logo" :src="v.logo" alt="" /><span v-else class="goc-ph">{{ [...v.store][0] }}</span>
           <span class="ugs-two"><b>{{ v.store }}</b><small data-testid="gop-from">{{ title }} · {{ t('ug.go.way_' + v.service_type) }}<template v-if="v.place"> · {{ t('ug.go.place', { place: v.place }) }}</template></small></span>
         </div>
-        <div v-if="v.treat" class="gop-treat" data-testid="gop-treat">🎁 {{ v.starter ? t('ug.go.treat_you') : t('ug.go.treat_line', { name: v.starter_name }) }}<template v-if="v.cap"> · {{ t('ug.go.cap_line', { amt: money(v.cap, cur) }) }}</template></div>
+        <div v-if="v.treat && !dead" class="gop-treat" data-testid="gop-treat">🎁 {{ v.starter ? t('ug.go.treat_you') : t('ug.go.treat_line', { name: v.starter_name }) }}<template v-if="v.cap"> · {{ t('ug.go.cap_line', { amt: money(v.cap, cur) }) }}</template></div>
         <p v-if="v.note" class="gop-note">{{ v.note }}</p>
         <div class="gop-state" data-testid="gop-state">{{ gorderLine(v, whenShort) }}</div>
         <small v-if="v.void_at && v.starter" class="muted" data-testid="gop-void">{{ t('ug.go.void_at', { time: whenShort(v.void_at) }) }}</small>

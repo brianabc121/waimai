@@ -14,6 +14,7 @@ import { ApiError } from '../../../api'
 import { countryName } from '../../../coupons'
 import { t } from '../../../i18n'
 import { communityError } from '../../../posts'
+import { latest } from '../../../retry'
 import { loadCommunity } from '../monitor'
 import { ago, fmtDateTime } from '../util'
 import {
@@ -126,8 +127,14 @@ const cities = computed(() => allCities.value ? out.value?.cities ?? [] : (out.v
 
 // ---- 热门动态 ----
 const list = ref<HeatPostList | null>(null), tier = ref(0), country = ref(''), pageNo = ref(1), state = ref<HeatState>('')
+// the chip, and the post, picked last win, however late an earlier one answers (review d70f746 F06…F09b-7)
+const reads = latest(), opens = latest()
 async function loadPosts() {
-  try { list.value = await heatPosts(tier.value, country.value, pageNo.value, state.value) } catch (e) { error.value = communityError(e) }
+  const mine = reads.next()
+  try {
+    const l = await heatPosts(tier.value, country.value, pageNo.value, state.value)
+    if (mine()) list.value = l
+  } catch (e) { if (mine()) error.value = communityError(e) }
 }
 // the chips: all, past the first tier, and (once posts are read further away) by state
 const pickAll = () => { tier.value = 0; state.value = '' }
@@ -172,8 +179,12 @@ function heatError(e: unknown): string {
 
 const cur = ref<HeatPostDetail | null>(null)
 async function open(id: number) {
+  const mine = opens.next()
   error.value = ''; closeAct()
-  try { cur.value = await heatPost(id) } catch (e) { error.value = communityError(e) }
+  try {
+    const p = await heatPost(id)
+    if (mine()) cur.value = p
+  } catch (e) { if (mine()) error.value = communityError(e) }
 }
 // a post that is not in the list (no heat yet): by its number, to push it by hand
 const findID = ref('')

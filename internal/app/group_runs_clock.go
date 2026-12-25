@@ -17,9 +17,21 @@ import (
 // runsPerTick: so many runs are closed in one tick at most
 const runsPerTick = 20
 
+// runRetryMinutes: an order of a run called off that could not be closed is
+// tried again this long after
+const runRetryMinutes = 10
+
+// runToClose is the SQL of an order of a run that is off (cancelled, or not
+// gone ahead) and still to be closed: nobody took it yet, or it is accepted
+// and still at the store (closeRun).
+const runToClose = `(o.acceptance_status = 'pending'
+	OR o.acceptance_status = 'accepted' AND o.fulfillment_status IN ('none', 'awaiting_handoff', 'awaiting_pickup'))`
+
 // RunGroupRunClock closes the runs whose deadline came and finishes those
 // whose orders were not all answered yet (one the store's accept refused
-// is left to the order desk: it is answered by hand there). A closed run
+// is left to the order desk: it is answered by hand there). Of a run that is
+// off it closes whatever is left at the store, accepted ones too, until none
+// is: the run said it is off to everyone (SJ37; review d70f746 B43-2). A closed run
 // whose orders are all finished, handed over, left at the shelf or brought
 // back and closed, is done (送完, SJ29–SJ30).
 func (a *App) RunGroupRunClock(ctx context.Context) (int, error) {
@@ -35,11 +47,15 @@ func (a *App) RunGroupRunClock(ctx context.Context) (int, error) {
 	}
 	rows, err := a.DB.Query(ctx, `SELECT r.id FROM group_runs r
 		WHERE (r.status = 'open' AND r.closes_at <= now())
-		   OR (r.status IN ('closed', 'failed', 'cancelled') AND r.ended_at > now() - interval '1 day' AND EXISTS (
+		   OR (r.status = 'closed' AND r.ended_at > now() - interval '1 day' AND EXISTS (
 		        SELECT 1 FROM orders o WHERE o.group_run_id = r.id AND o.acceptance_status = 'pending' AND o.accept_deadline > now()
 		          AND NOT `+runPayWaitsSQL+`
 		          AND NOT EXISTS (SELECT 1 FROM audit_logs l WHERE l.order_id = o.id AND l.action = 'group_run.stuck')))
-		ORDER BY r.closes_at LIMIT $1`, runsPerTick)
+		   OR (r.status IN ('failed', 'cancelled') AND r.ended_at > now() - interval '8 days' AND EXISTS (
+		        SELECT 1 FROM orders o WHERE o.group_run_id = r.id AND `+runToClose+`
+		          AND NOT EXISTS (SELECT 1 FROM audit_logs l WHERE l.order_id = o.id AND l.action = 'group_run.stuck'
+		            AND l.created_at > now() - make_interval(mins => $2))))
+		ORDER BY r.closes_at LIMIT $1`, runsPerTick, runRetryMinutes)
 	if err != nil {
 		return 0, err
 	}
@@ -78,16 +94,8 @@ func (a *App) closeRun(ctx context.Context, id int64) (int, error) {
 		if r.closesAt.After(time.Now()) {
 			return nil
 		}
-		// of a run paid first, the orders that count are those paid or
-		// whose transfer the store is to look at: the rest go (SJ47)
-		count := runLive
-		if r.pay == "first" {
-			count += ` AND (` + runPaidSQL + ` OR ` + runPayWaitsSQL + `)`
-		}
-		var n int
-		var goods int64
-		if err := tx.QueryRow(ctx, `SELECT count(*)::int, coalesce(sum(o.subtotal), 0)::bigint FROM orders o
-			WHERE o.group_run_id=$1 AND `+count, id).Scan(&n, &goods); err != nil {
+		n, goods, err := runCountsMet(ctx, tx, id, r.pay)
+		if err != nil {
 			return err
 		}
 		met := (r.needOrders == nil || n >= *r.needOrders) && (r.needAmount == nil || goods >= *r.needAmount)
@@ -127,7 +135,7 @@ func (a *App) closeRun(ctx context.Context, id int64) (int, error) {
 	case "closed":
 		orders, err = runOrders(ctx, a.DB, id, `o.acceptance_status = 'pending'`)
 	case "failed", "cancelled":
-		orders, err = runOrders(ctx, a.DB, id, runLive)
+		orders, err = runOrders(ctx, a.DB, id, runToClose)
 	default:
 		return 0, nil
 	}
@@ -159,6 +167,11 @@ func (a *App) closeRun(ctx context.Context, id int64) (int, error) {
 				return a.closeOrder(ctx, tx, o, "cancelled", runUnpaidWhy, sys)
 			case r.status == "closed" && o.Acceptance == "pending":
 				return a.acceptTx(ctx, tx, o, sys)
+			case r.status == "closed":
+				// answered since the list was read: the clock and the store
+				// ending it by hand close a run at once, and what the one
+				// accepted is not for the other to cancel
+				return nil
 			case o.Acceptance == "pending":
 				return a.closeOrder(ctx, tx, o, "rejected", runWhy(r), sys)
 			case o.Acceptance == "accepted":
@@ -170,7 +183,8 @@ func (a *App) closeRun(ctx context.Context, id int64) (int, error) {
 			return nil
 		})
 		if err != nil {
-			// left to the order desk, once (RunGroupRunClock)
+			// left to the order desk, once; of a run that is off, tried again
+			// in a while (RunGroupRunClock)
 			why := err.Error()
 			if err := a.inTx(ctx, func(tx pgx.Tx) error {
 				return audit(ctx, tx, r.branchID, oid, sys, "group_run.stuck", map[string]any{"error": why})

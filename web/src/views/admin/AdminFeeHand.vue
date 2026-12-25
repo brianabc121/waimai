@@ -8,17 +8,22 @@ import { computed, reactive, ref } from 'vue'
 import { ApiError, post } from '../../api'
 import { type FeeBook, type FeeSummary } from '../../fees'
 import { has, money, t, toMinor } from '../../i18n'
-import { stableKey } from '../../retry'
+import { refused, type stableKey } from '../../retry'
 import { fromInput } from '../staff/time'
 import './feePayStrings'
 
 export type FeeHandKind = 'receipt' | 'waive' | 'adjust' | 'refund'
-const props = defineProps<{ what: FeeHandKind; summary: FeeSummary; book: FeeBook }>()
-const emit = defineEmits<{ close: []; done: [] }>()
+// keys are the page's: opened again after an answer that was lost, the same
+// change goes out with the same key and is not booked twice
+const props = defineProps<{ what: FeeHandKind; summary: FeeSummary; book: FeeBook; keys: ReturnType<typeof stableKey> }>()
+// unsure: a try got no answer, so what is owed may have moved
+const emit = defineEmits<{ close: [unsure: boolean]; done: [] }>()
 const TZ = 'Asia/Manila'
 const f = reactive({ amount: '', method: '', at: '', less: true, note: '' })
-const error = ref(''), busy = ref(false)
-const keys = stableKey()
+const error = ref(''), busy = ref(false), unsure = ref(false)
+// not while the request is on its way: closed, the sheet cannot say what
+// became of it, and the change was made a second time (review d70f746 F18-3)
+function shut() { if (!busy.value) emit('close', unsure.value) }
 const now = computed(() => props.book.due < 0 ? t('ad.fee.h.prepaid', { v: money(-props.book.due, props.book.currency) })
   : t('ad.fee.h.owes', { v: money(props.book.due, props.book.currency) }))
 
@@ -38,17 +43,19 @@ async function save() {
   if (props.what === 'adjust' && f.less) body.amount = -amount
   busy.value = true
   try {
-    await post(`/admin/fees/merchants/${props.summary.merchant_id}/${props.what}`, body, { 'Idempotency-Key': keys.for({ what: props.what, ...body }) })
-    keys.done()
+    await post(`/admin/fees/merchants/${props.summary.merchant_id}/${props.what}`, body,
+      { 'Idempotency-Key': props.keys.for({ merchant: props.summary.merchant_id, what: props.what, ...body }) })
+    props.keys.done()
     emit('done')
   } catch (e) {
+    if (refused(e)) props.keys.done(); else unsure.value = true
     error.value = e instanceof ApiError && has('ad.fee.e.' + e.code) ? t('ad.fee.e.' + e.code, { v: money(Number(e.details?.most ?? 0), props.book.currency) }) : (e as Error).message
   } finally { busy.value = false }
 }
 </script>
 
 <template>
-  <div class="sheet-mask" data-testid="afee-hand" :data-what="what" @click.self="emit('close')">
+  <div class="sheet-mask" data-testid="afee-hand" :data-what="what" @click.self="shut">
     <div class="sheet center">
       <div class="sheet-head"><h2>{{ t('ad.fee.h.' + what) }} · {{ summary.merchant_name }} <span class="muted small">#{{ summary.merchant_id }}</span></h2></div>
       <div class="sheet-body stack">
@@ -67,7 +74,7 @@ async function save() {
         <div v-if="error" class="banner bad" data-testid="afee-hand-error">{{ error }}</div>
       </div>
       <div class="sheet-foot row" style="gap:8px">
-        <button class="btn grow" @click="emit('close')">{{ t('cancel') }}</button>
+        <button class="btn grow" :disabled="busy" data-testid="afee-hand-close" @click="shut">{{ t('cancel') }}</button>
         <button class="btn primary grow" :disabled="busy" data-testid="afee-hand-save" @click="save">{{ t('ad.fee.h.save') }}</button>
       </div>
     </div>

@@ -5,6 +5,7 @@
 // store's own pages are in groupRuns.ts (prefix gr.); these words are rn.
 import { ApiError, get, post, upload } from './api'
 import { extend, has, money, t, whenText } from './i18n'
+import { runShort } from './runCore'
 
 export type RunMode = 'drop' | 'pickup' | 'own'
 export type RunStatus = 'open' | 'closed' | 'failed' | 'cancelled' | 'done'
@@ -17,6 +18,8 @@ export interface RunPublic {
   serve_at: string; closes_at: string; fee: number; min_order: number; currency: string; timezone: string
   need_orders?: number; need_amount?: number; max_orders?: number
   orders: number; goods: number; items: RunItem[]; note?: string
+  // of them, those that count for it to go ahead (of one paid first: paid, or the transfer waits)
+  counted: number; counted_goods: number
   status: RunStatus; end_reason?: string; lines: RunLine[]
   my_order?: number; my_run_no?: number; my_token?: string
   brand_id: number; wait_minutes: number; pay: 'any' | 'first'
@@ -78,10 +81,10 @@ export function runLeft(closes: string, now = Date.now()): string {
   return m < 60 ? t('rn.min', { n: m }) : t('rn.hm', { h: Math.floor(m / 60), m: m % 60 })
 }
 // "还差 2 单成团", "还差 ₱120 成团", "已成团", '' (no condition)
-export function runNeeds(r: Pick<RunPublic, 'need_orders' | 'need_amount' | 'orders' | 'goods' | 'currency'>): { text: string; met: boolean } | null {
-  if (r.need_orders) return r.orders >= r.need_orders ? { text: t('rn.met'), met: true } : { text: t('rn.need_n', { n: r.need_orders - r.orders }), met: false }
-  if (r.need_amount) return r.goods >= r.need_amount ? { text: t('rn.met'), met: true } : { text: t('rn.need_amt', { s: money(r.need_amount - r.goods, r.currency) }), met: false }
-  return null
+export function runNeeds(r: Pick<RunPublic, 'need_orders' | 'need_amount' | 'counted' | 'counted_goods' | 'currency'>): { text: string; met: boolean } | null {
+  if (!r.need_orders && !r.need_amount) return null
+  const x = runShort(r)
+  return { text: !x ? t('rn.met') : x.orders ? t('rn.need_n', { n: x.orders }) : t('rn.need_amt', { s: money(x.amount!, r.currency) }), met: !x }
 }
 // an item the run sells, with how many are left ('' none set, 0 none left)
 export function runItemLeft(r: Pick<RunPublic, 'items'> | null, itemId: number): number | '' | null {
@@ -181,6 +184,8 @@ extend({
   'rn.o.sent': ['已传截图，等商家确认', 'Sent: the store is checking it'],
   'rn.o.sent_h': ['商家看了会点“已收款”，这张单就付清了', 'Once the store sees it came, the order is paid'],
   'rn.o.refused': ['商家说没收到这笔转账；截单前可以重新传', 'The store did not receive that transfer; send it again before the deadline'],
+  'rn.o.off_sent': ['订单取消了。你传的转账截图商家还没看：钱到了，商家会退给你', 'The order is off. The store has not checked your transfer yet: money that came is given back'],
+  'rn.o.off_refused': ['订单取消了。商家说没收到这笔转账；转了的话请联系商家', 'The order is off. The store did not receive that transfer: if you sent it, contact the store'],
   'rn.o.no_way': ['商家暂时没有可以转账的收款码，请联系商家', 'The store has no code to transfer to right now: contact the store'],
   'rn.o.too_big': ['图片太大了，换一张小一点的截图', 'The picture is too large: choose a smaller screenshot'],
   // errors

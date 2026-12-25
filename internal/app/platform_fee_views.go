@@ -38,25 +38,40 @@ type FeeRate struct {
 	Note         string     `json:"note"`
 	By           string     `json:"by"`
 	CreatedAt    time.Time  `json:"created_at"`
-	// State: now (it counts), next (not begun yet), over (another began
-	// after it, or it ran out), off (called off before it began).
+	// State: now (it counts), wait (one that runs out sooner counts for a
+	// while: then this one again), next (not begun yet), over (another
+	// began after it, or it ran out), off (called off before it began).
 	State string `json:"state"`
+	// AfterBP: what counts once a merchant's rate runs out, as set today,
+	// and whose it is (AfterScope: merchant, its own from before; country;
+	// default; '' for none)
+	AfterBP    *int   `json:"after_bp,omitempty"`
+	AfterScope string `json:"after_scope,omitempty"`
 }
 
 const feeRateCols = `f.id, f.scope, f.country, COALESCE(f.merchant_id, 0) AS merchant_id, COALESCE(m.name, '') AS merchant_name,
 	f.kind, f.source, f.rate_bp, f.cap, f.cap_currency, f.starts_at, f.ends_at, f.note, COALESCE(u.username, '') AS by_name, f.created_at,
 	CASE WHEN f.cancelled_at IS NOT NULL THEN 'off' WHEN f.starts_at > now() THEN 'next'
-		WHEN f.ends_at <= now() OR EXISTS (SELECT 1 FROM fee_rates x WHERE x.scope = f.scope AND x.country = f.country
-			AND x.merchant_id IS NOT DISTINCT FROM f.merchant_id AND x.kind = f.kind AND x.source = f.source
-			AND x.cancelled_at IS NULL AND x.starts_at <= now() AND (x.starts_at, x.id) > (f.starts_at, f.id)) THEN 'over'
-		ELSE 'now' END AS state`
+		WHEN f.ends_at <= now() OR n.outlasts THEN 'over' WHEN n.counts THEN 'wait' ELSE 'now' END AS state,
+	CASE WHEN f.ends_at IS NOT NULL THEN COALESCE(z.rate_bp, 0) END AS after_bp, COALESCE(z.scope, '') AS after_scope`
 
-const feeRateFrom = ` FROM fee_rates f LEFT JOIN merchants m ON m.id = f.merchant_id LEFT JOIN users u ON u.id = f.created_by`
+// n: those of the same merchant, country or platform that began after it:
+// one that counts now, and one that goes on at least as long as it does.
+// z: what counts once it runs out, for the merchant's first store.
+const feeRateFrom = ` FROM fee_rates f LEFT JOIN merchants m ON m.id = f.merchant_id LEFT JOIN users u ON u.id = f.created_by
+	LEFT JOIN LATERAL (SELECT COALESCE(bool_or(x.ends_at IS NULL OR x.ends_at > now()), false) AS counts,
+			COALESCE(bool_or(x.ends_at IS NULL OR x.ends_at >= f.ends_at), false) AS outlasts
+		FROM fee_rates x WHERE x.scope = f.scope AND x.country = f.country AND x.merchant_id IS NOT DISTINCT FROM f.merchant_id
+			AND x.kind = f.kind AND x.source = f.source AND x.cancelled_at IS NULL AND x.starts_at <= now()
+			AND (x.starts_at, x.id) > (f.starts_at, f.id)) n ON true
+	LEFT JOIN LATERAL (SELECT r.rate_bp, r.scope FROM fee_rate_at(f.merchant_id, (SELECT b.country_code FROM branches b
+			WHERE b.merchant_id = f.merchant_id AND b.deleted_at IS NULL ORDER BY b.id LIMIT 1), f.kind, f.source, f.ends_at) r
+		WHERE f.ends_at IS NOT NULL) z ON true`
 
 func scanFeeRate(r pgx.Row) (*FeeRate, error) {
 	var f FeeRate
 	err := r.Scan(&f.ID, &f.Scope, &f.Country, &f.MerchantID, &f.MerchantName, &f.Kind, &f.Source, &f.RateBP, &f.Cap,
-		&f.CapCurrency, &f.StartsAt, &f.EndsAt, &f.Note, &f.By, &f.CreatedAt, &f.State)
+		&f.CapCurrency, &f.StartsAt, &f.EndsAt, &f.Note, &f.By, &f.CreatedAt, &f.State, &f.AfterBP, &f.AfterScope)
 	return &f, err
 }
 
@@ -79,7 +94,7 @@ func (a *App) FeeRates(ctx context.Context) (*FeeRateBoard, error) {
 	// what counts now and what is to come; a row that only ended an own
 	// rate is history once it began
 	err := rowsEach(ctx, a.DB, `SELECT * FROM (SELECT `+feeRateCols+feeRateFrom+`) x
-		WHERE x.state IN ('now', 'next') AND NOT (x.state = 'now' AND x.rate_bp IS NULL)
+		WHERE x.state IN ('now', 'wait', 'next') AND NOT (x.state <> 'next' AND x.rate_bp IS NULL)
 		ORDER BY array_position(ARRAY['default', 'country', 'merchant'], x.scope), x.country, x.merchant_name, x.merchant_id,
 			array_position(ARRAY['mall', 'web', 'dine_in', 'staff', 'walk_in', 'platform'], x.source),
 			array_position(ARRAY['goods', 'service', 'parcel'], x.kind), x.starts_at, x.id`, nil, func(r pgx.Rows) error {
@@ -93,7 +108,7 @@ func (a *App) FeeRates(ctx context.Context) (*FeeRateBoard, error) {
 		return nil, err
 	}
 	err = rowsEach(ctx, a.DB, `SELECT * FROM (SELECT `+feeRateCols+feeRateFrom+`) x
-		WHERE x.state IN ('over', 'off') OR (x.state = 'now' AND x.rate_bp IS NULL) ORDER BY x.created_at DESC, x.id DESC LIMIT 100`,
+		WHERE x.state IN ('over', 'off') OR (x.state IN ('now', 'wait') AND x.rate_bp IS NULL) ORDER BY x.created_at DESC, x.id DESC LIMIT 100`,
 		nil, func(r pgx.Rows) error {
 			f, err := scanFeeRate(r)
 			if err == nil {
@@ -121,15 +136,17 @@ type FeeRateInput struct {
 	// StartsAt: when it begins (none: now). A higher rate begins 7 days
 	// from now at the earliest.
 	StartsAt *time.Time `json:"starts_at"`
-	// EndsAt: a merchant's own rate may run out (the wider one counts again).
+	// EndsAt: a merchant's own rate may run out: its own from before
+	// counts again, and without one the wider (brian, 2026-12-25, M3-5).
 	EndsAt *time.Time `json:"ends_at"`
 	Note   string     `json:"note"`
 }
 
 // SaveFeeRate sets a rate (§4.4). Rates are only added: what was set before
 // stays as it was, and an order keeps the rate it was placed under (FW2). A
-// rate higher than what the stores it is for are charged now begins at
-// least 7 days from now; a lower one may begin at once (Q16).
+// rate higher than what the stores it is for are charged now, or would be
+// when it begins, begins at least 7 days from now; a lower one may begin at
+// once (Q16).
 func (a *App) SaveFeeRate(ctx context.Context, actor AdminActor, idemKey string, in FeeRateInput) ([]*FeeRate, error) {
 	in.Country, in.Note, in.CapCurrency = strings.ToUpper(strings.TrimSpace(in.Country)), strings.TrimSpace(in.Note),
 		strings.ToUpper(strings.TrimSpace(in.CapCurrency))
@@ -215,26 +232,15 @@ func (a *App) SaveFeeRate(ctx context.Context, actor AdminActor, idemKey string,
 			}
 		}
 		for _, kind := range in.Kinds {
-			// a rate that asks more of some store than it is asked now is
-			// told 7 days ahead; so is an own rate that runs out sooner
-			// than that into a higher one
-			from, to, err := feeRateRaise(ctx, tx, in, kind, false)
+			// a rate that asks more of some store is told 7 days ahead: the
+			// stores it is for hear of it (FeeRateNotes)
+			from, to, err := feeRateRaise(ctx, tx, in, kind, start)
 			if err != nil {
 				return err
 			}
-			late := start
-			// a higher rate from its first day: the stores it is for are told (FeeRateNotes)
 			raise := from != to
-			if from == to && in.EndsAt != nil {
-				if from, to, err = feeRateRaise(ctx, tx, in, kind, true); err != nil {
-					return err
-				}
-				late = *in.EndsAt
-			}
-			if from != to && late.Before(now.Add(feeRaiseNotice)) {
-				return ErrD(http.StatusUnprocessableEntity, "FEE_RAISE_NOTICE",
-					"a higher rate begins at least 7 days from now, so that the stores hear of it first",
-					map[string]any{"kind": kind, "from": from, "to": to, "earliest": now.Add(feeRaiseNotice)})
+			if raise && start.Before(now.Add(feeRaiseNotice)) {
+				return errFeeRaise(kind, from, to, now)
 			}
 			var merchant *int64
 			if in.MerchantID != 0 {
@@ -248,6 +254,9 @@ func (a *App) SaveFeeRate(ctx context.Context, actor AdminActor, idemKey string,
 				return wrap("save fee rate", err)
 			}
 			ids = append(ids, id)
+			if err := feeRaiseLater(ctx, tx, kind, in.Source, start, now); err != nil {
+				return err
+			}
 		}
 		if err := adminAudit(ctx, tx, actor, "fee_rate.saved", "fee_rate", ids[0], map[string]any{"rate": in, "ids": ids,
 			"starts_at": start}); err != nil {
@@ -295,12 +304,14 @@ func (t feeTerms) more(was feeTerms) bool {
 	return t.RateBP > was.RateBP || (was.Cap > 0 && (t.Cap == 0 || t.Cap > was.Cap || t.CapCurrency != was.CapCurrency))
 }
 
-// feeRateRaise finds a store the new rate asks more of than it is asked
-// now, for orders of kind from the rate's source: from is what that store
-// is asked now, to what it would be. after looks at what follows when the
-// rate runs out (the wider setting) instead of at the rate itself. from and
-// to are the same when no store is asked more.
-func feeRateRaise(ctx context.Context, tx pgx.Tx, in FeeRateInput, kind string, after bool) (from, to feeTerms, err error) {
+// feeRateRaise finds a store the new rate, beginning at start, asks more of
+// for orders of kind from the rate's source, than it is asked now or would
+// be asked by then without it (a lower rate already set to come: review
+// d70f746 B44-8): from is what that store is asked, to what it would be.
+// from and to are the same when no store is asked more. When a rate runs
+// out, what follows is what would have counted then without it
+// (fee_rate_at), so that asks nobody more.
+func feeRateRaise(ctx context.Context, tx pgx.Tx, in FeeRateInput, kind string, start time.Time) (from, to feeTerms, err error) {
 	// whom it reaches: a country's stores; a merchant's, by the countries
 	// they stand in; with the platform's own rate, everyone without a
 	// narrower one
@@ -316,21 +327,21 @@ func feeRateRaise(ctx context.Context, tx pgx.Tx, in FeeRateInput, kind string, 
 		reach = `SELECT ''::text AS c, NULL::bigint AS m`
 	}
 	// the wider setting, as if the rate's own scope had none: what counts
-	// when the row sets no rate, or once it has run out
-	wider := map[string]string{"merchant": `fee_rate_at(NULL, x.c, $1, $2, now())`, "country": `fee_rate_at(NULL, '', $1, $2, now())`,
+	// when the row sets no rate
+	wider := map[string]string{"merchant": `fee_rate_at(NULL, x.c, $1, $2, $5)`, "country": `fee_rate_at(NULL, '', $1, $2, $5)`,
 		"default": `(SELECT NULL::int AS rate_bp, 0::bigint AS cap, ''::text AS cap_currency WHERE false)`}[in.Scope]
 	err = rowsEach(ctx, tx, `SELECT COALESCE(w.rate_bp, 0), COALESCE(w.cap, 0), COALESCE(w.cap_currency, ''),
 			COALESCE(v.rate_bp, 0), COALESCE(v.cap, 0), COALESCE(v.cap_currency, '')
-		FROM (`+reach+`) x LEFT JOIN LATERAL fee_rate_at(x.m, x.c, $1, $2, now()) w ON true
+		FROM (`+reach+`) x CROSS JOIN (VALUES (1, $5::timestamptz), (2, now())) at(n, t)
+			LEFT JOIN LATERAL fee_rate_at(x.m, x.c, $1, $2, at.t) w ON true
 			LEFT JOIN LATERAL (SELECT r.rate_bp, r.cap, r.cap_currency FROM `+wider+` r) v ON true
 		WHERE $3::text IS NOT NULL AND $4::bigint IS NOT NULL -- every variant names both
-		ORDER BY x.c`, []any{kind, in.Source, in.Country, in.MerchantID}, func(r pgx.Rows) error {
-		var was, wide feeTerms
-		if err := r.Scan(&was.RateBP, &was.Cap, &was.CapCurrency, &wide.RateBP, &wide.Cap, &wide.CapCurrency); err != nil {
+		ORDER BY at.n, x.c`, []any{kind, in.Source, in.Country, in.MerchantID, start}, func(r pgx.Rows) error {
+		var was, will feeTerms
+		if err := r.Scan(&was.RateBP, &was.Cap, &was.CapCurrency, &will.RateBP, &will.Cap, &will.CapCurrency); err != nil {
 			return err
 		}
-		will := wide
-		if in.RateBP != nil && !after {
+		if in.RateBP != nil {
 			will = feeTerms{RateBP: *in.RateBP, Cap: in.Cap, CapCurrency: in.CapCurrency}
 		}
 		if will.RateBP == 0 {
@@ -345,6 +356,51 @@ func feeRateRaise(ctx context.Context, tx pgx.Tx, in FeeRateInput, kind string, 
 		return nil
 	})
 	return from, to, err
+}
+
+// feeRaiseLater looks at the rates to come after one just saved: 4% from
+// the day after tomorrow was no higher than today's 5%, and is once 1%
+// begins tomorrow. Such a one is higher from its first day like any other:
+// told, and refused when it begins within the 7 days.
+func feeRaiseLater(ctx context.Context, tx pgx.Tx, kind, source string, start, now time.Time) error {
+	var ids []int64
+	err := rowsEach(ctx, tx, `SELECT f.id, f.starts_at, b.rate_bp, b.cap, b.cap_currency, COALESCE(v.rate_bp, 0), COALESCE(v.cap, 0),
+			COALESCE(v.cap_currency, '')
+		FROM fee_rates f CROSS JOIN LATERAL (SELECT DISTINCT upper(s.country_code) AS c, s.merchant_id AS m FROM branches s
+				WHERE f.scope = 'merchant' AND s.merchant_id = f.merchant_id AND s.deleted_at IS NULL
+			UNION ALL SELECT f.country, NULL WHERE f.scope <> 'merchant') x
+			CROSS JOIN LATERAL fee_rate_at(x.m, x.c, $1, $2, f.starts_at - interval '1 microsecond') b
+			LEFT JOIN LATERAL fee_rate_at(x.m, x.c, $1, $2, f.starts_at) v ON true
+		WHERE f.kind = $1 AND f.source = $2 AND f.cancelled_at IS NULL AND NOT f.raise AND f.starts_at > $3
+			AND (b.ends_at IS NULL OR b.ends_at > f.starts_at)
+		ORDER BY f.starts_at, f.id`, []any{kind, source, start}, func(r pgx.Rows) error {
+		var id int64
+		var from time.Time
+		var was, will feeTerms
+		if err := r.Scan(&id, &from, &was.RateBP, &was.Cap, &was.CapCurrency, &will.RateBP, &will.Cap, &will.CapCurrency); err != nil {
+			return err
+		}
+		if !will.more(was) {
+			return nil
+		}
+		if from.Before(now.Add(feeRaiseNotice)) {
+			return errFeeRaise(kind, was, will, now)
+		}
+		ids = append(ids, id)
+		return nil
+	})
+	if err != nil || len(ids) == 0 {
+		return err
+	}
+	_, err = tx.Exec(ctx, `UPDATE fee_rates SET raise = true WHERE id = ANY($1)`, ids)
+	return err
+}
+
+// errFeeRaise: a higher rate would begin before the stores heard of it.
+func errFeeRaise(kind string, from, to feeTerms, now time.Time) error {
+	return ErrD(http.StatusUnprocessableEntity, "FEE_RAISE_NOTICE",
+		"a higher rate begins at least 7 days from now, so that the stores hear of it first",
+		map[string]any{"kind": kind, "from": from, "to": to, "earliest": now.Add(feeRaiseNotice)})
 }
 
 // CancelFeeRate calls off a rate that has not begun.

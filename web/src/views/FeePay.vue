@@ -9,12 +9,12 @@ import { sendFile } from '../directUpload'
 import { type FeeBook, type FeePayAccount, type FeePayment, type FeeSummary, feeError } from '../fees'
 import { money, t, toMinor } from '../i18n'
 import { shrink } from '../photo'
-import { stableKey } from '../retry'
+import { refused, stableKey } from '../retry'
 import { fromInput, toInput } from './staff/time'
 
 // base: the store's fees, or the head office's (/hq/:mid/fees)
 const props = defineProps<{ summary: FeeSummary; book: FeeBook; base: string }>()
-const emit = defineEmits<{ close: []; sent: [FeePayment] }>()
+const emit = defineEmits<{ close: [unsure: boolean]; sent: [FeePayment] }>()
 const base = props.base
 const accounts = ref<FeePayAccount[] | null>(null)
 const picked = ref(0)
@@ -26,6 +26,11 @@ const f = reactive({
   time: toInput(new Date().toISOString(), props.summary.timezone || 'UTC'), ref: '', note: '', proof: 0, shot: '',
 })
 const keys = stableKey()
+// a try got no answer: it may be among the payments already
+const unsure = ref(false)
+// not while the request is on its way: closed, nothing says it went in, and
+// the same transfer was sent in twice (review d70f746 F18-3)
+function shut() { if (!busy.value) emit('close', unsure.value) }
 let gone = false
 
 onMounted(async () => {
@@ -78,12 +83,12 @@ async function submit() {
     const r = await post<{ payment: FeePayment }>(`${base}/payments`, body, { 'Idempotency-Key': keys.for(body) })
     keys.done()
     emit('sent', r.payment)
-  } catch (e) { error.value = feeError(e) } finally { busy.value = false }
+  } catch (e) { if (refused(e)) keys.done(); else unsure.value = true; error.value = feeError(e) } finally { busy.value = false }
 }
 </script>
 
 <template>
-  <div class="sheet-mask" data-testid="fee-pay" @click.self="emit('close')">
+  <div class="sheet-mask" data-testid="fee-pay" @click.self="shut">
     <div class="sheet center">
       <div class="sheet-head"><h2>{{ t('fw.p.title') }}</h2></div>
       <div class="sheet-body stack">
@@ -121,7 +126,7 @@ async function submit() {
         <div v-if="error" class="banner bad" data-testid="fee-pay-error">{{ error }}</div>
       </div>
       <div class="sheet-foot row" style="gap:8px">
-        <button class="btn grow" data-testid="fee-pay-close" @click="emit('close')">{{ t('cancel') }}</button>
+        <button class="btn grow" :disabled="busy" data-testid="fee-pay-close" @click="shut">{{ t('cancel') }}</button>
         <button v-if="accounts && accounts.length" class="btn primary grow" :disabled="busy || shooting" data-testid="fee-pay-submit" @click="submit">{{ t('fw.p.submit') }}</button>
       </div>
     </div>

@@ -9015,6 +9015,20 @@
   "my": "ဆိုင်က သင့်ငွေလွှဲကို ရရှိပါပြီ၊ အတူမှာသည့် အော်ဒါ ငွေပေးချေပြီးပါပြီ",
   "km": "ហាងបានទទួលប្រាក់ផ្ទេររបស់អ្នកហើយ ការកម្ម៉ង់រួមរបស់អ្នកបានបង់រួច"
  },
+ "sys.order.run_paid_closed": {
+  "zh": "商家收到你的转账了，但这张拼单的订单已经取消，商家会把钱退给你",
+  "en": "The store received your transfer, but the group order was cancelled: the store will give the money back",
+  "zh-Hant": "商家收到你的轉帳了，但這張拼單的訂單已經取消，商家會把錢退給你",
+  "th": "ร้านได้รับเงินโอนแล้ว แต่ออเดอร์สั่งรวมถูกยกเลิก ร้านจะคืนเงินให้คุณ",
+  "vi": "Cửa hàng đã nhận tiền chuyển khoản, nhưng đơn đặt chung đã bị hủy; cửa hàng sẽ hoàn tiền cho bạn",
+  "fr": "Le restaurant a reçu votre virement, mais la commande groupée a été annulée : il vous remboursera",
+  "ar": "استلم المتجر تحويلك، لكن الطلب الجماعي أُلغي؛ سيعيد المتجر المبلغ إليك",
+  "es": "La tienda recibió tu transferencia, pero el pedido grupal se canceló: te devolverá el dinero",
+  "ru": "Заведение получило ваш перевод, но совместный заказ отменён: деньги вернут",
+  "ja": "お店が振込を受け取りましたが、まとめ注文は取り消されました。お店から返金されます",
+  "my": "ဆိုင်က သင့်ငွေလွှဲကို ရရှိပါပြီ၊ သို့သော် အတူမှာသည့် အော်ဒါ ပယ်ဖျက်ထားသဖြင့် ဆိုင်က ငွေပြန်အမ်းပါမည်",
+  "km": "ហាងបានទទួលប្រាក់ផ្ទេររបស់អ្នកហើយ ប៉ុន្តែការកម្ម៉ង់រួមត្រូវបានលុបចោល ហាងនឹងសងប្រាក់ជូនអ្នកវិញ"
+ },
  "sys.order.run_pay_refused": {
   "zh": "商家说没有收到你的转账，请到订单页看看",
   "en": "The store did not receive your transfer; please see your order",

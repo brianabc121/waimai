@@ -325,11 +325,24 @@ type CashCount struct {
 // Diff is what the count found more (or, negative, less) than expected.
 func (k CashCount) Diff() int64 { return k.Counted - k.Expected }
 
-// Stored is the cash stored value brought, less stored value paid out in cash.
-func (c ReconCash) Stored() int64 { return c.StoredIn - c.StoredOut }
+// DrawerLine is one of the sums the drawer's cash is made of: below 0 for
+// what went out of it.
+type DrawerLine struct {
+	Kind   string // the figure's name in ReconCash's JSON
+	Amount int64
+}
 
-// Packs is the cash session cards brought, less cards given back in cash.
-func (c ReconCash) Packs() int64 { return c.PacksIn - c.PacksOut }
+// Drawer is what Expected is made of, line by line: Expected is their sum,
+// and what lists them (the exports) adds up to it.
+func (c ReconCash) Drawer() []DrawerLine {
+	return []DrawerLine{
+		{"counter", c.Counter}, {"rider_returned", c.RiderReturned}, {"change_in", c.ChangeIn}, {"refunded", -c.Refunded},
+		{"stored_in", c.StoredIn}, {"stored_out", -c.StoredOut}, {"overpaid", c.Overpaid}, {"courier_over", c.CourierOver},
+		{"packs_in", c.PacksIn}, {"packs_out", -c.PacksOut}, {"tips", c.Tips}, {"claims_out", -c.ClaimsOut},
+		{"staff_out", -c.StaffOut}, {"staff_in", c.StaffIn}, {"supplier_out", -c.SupplierOut}, {"supplier_in", c.SupplierIn},
+		{"float_out", -c.FloatOut}, {"float_in", c.FloatIn},
+	}
+}
 
 // ReconDiscounts is what the store gave away in the period.
 type ReconDiscounts struct {
@@ -652,9 +665,9 @@ func (a *App) reconcile(ctx context.Context, branchID int64, brands []int64, w r
 	out.Cash.StaffOut, out.Cash.StaffIn = out.Staff.CashOut-out.Staff.CashBack, out.Staff.CashIn
 	out.Cash.SupplierOut = out.Staff.SupplierCash - out.Staff.SupplierBack + out.Suppliers.PayCash - out.Suppliers.PayBack
 	out.Cash.SupplierIn = out.Suppliers.RefundCash - out.Suppliers.RefundBack
-	out.Cash.Expected = out.Cash.Counter + out.Cash.RiderReturned + out.Cash.ChangeIn - out.Cash.Refunded + out.Cash.StoredIn - out.Cash.StoredOut +
-		out.Cash.Overpaid + out.Cash.CourierOver + out.Cash.PacksIn - out.Cash.PacksOut + out.Cash.Tips - out.Cash.ClaimsOut - out.Cash.StaffOut + out.Cash.StaffIn -
-		out.Cash.SupplierOut + out.Cash.SupplierIn - out.Cash.FloatOut + out.Cash.FloatIn
+	for _, l := range out.Cash.Drawer() {
+		out.Cash.Expected += l.Amount
+	}
 	// coupons the store paid for; and of what the store gave, what the head
 	// office pays for (LS4, docs/CHAIN_DESIGN.md §10.1)
 	if err := a.DB.QueryRow(ctx, `SELECT

@@ -36,7 +36,7 @@ extend({
   'ad.fee.a.country': ['国家代码（两位字母，如 PH）', 'Country code (two letters, like PH)'], 'ad.fee.a.title': ['名称（如 GCash、BDO 银行转账）', 'Name (like GCash, BDO bank transfer)'],
   'ad.fee.a.holder': ['户名', 'Account name'], 'ad.fee.a.account_no': ['账号', 'Account number'], 'ad.fee.a.note': ['给商家的说明', 'Note to merchants'],
   'ad.fee.a.sort': ['排序（小的在前）', 'Order (lowest first)'], 'ad.fee.a.active': ['启用', 'On'], 'ad.fee.a.off': ['已停用', 'Off'],
-  'ad.fee.a.qr': ['收款码', 'Code picture'], 'ad.fee.a.qr_add': ['上传收款码', 'Upload the code'], 'ad.fee.a.qr_drop': ['去掉收款码', 'Remove the code'],
+  'ad.fee.a.qr': ['收款码', 'Code picture'], 'ad.fee.a.qr_add': ['上传收款码', 'Upload the code'], 'ad.fee.a.qr_sending': ['正在上传…', 'Uploading…'], 'ad.fee.a.qr_drop': ['去掉收款码', 'Remove the code'],
   'ad.fee.a.qr_has': ['有收款码', 'Has a code'], 'ad.fee.a.qr_new': ['已选新的收款码，保存后生效', 'New picture chosen: it counts once saved'],
   'ad.fee.a.save': ['保存', 'Save'], 'ad.fee.a.cancel': ['取消', 'Cancel'], 'ad.fee.a.saved': ['已保存', 'Saved'],
   'ad.fee.a.c.way': ['收款方式', 'Way to pay'], 'ad.fee.a.c.account': ['户名和账号', 'Account'], 'ad.fee.a.none': ['还没有收款方式，商家现在没法付款', 'No way to pay yet: merchants cannot pay'],

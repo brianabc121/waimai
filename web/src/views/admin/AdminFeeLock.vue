@@ -4,10 +4,11 @@
 // stands against its limit, a limit of its own, letting it through for
 // some days and ending that, and what happened, with who and why.
 import { reactive, ref } from 'vue'
+import { amountOr } from '../../amountText'
 import { ApiError, api, post, put } from '../../api'
 import { type FeeBook, type FeeSummary, feeEventText } from '../../fees'
 import { feeTime } from '../../feeLock'
-import { has, money, t, toMajor, toMinor } from '../../i18n'
+import { has, money, t, toMajor } from '../../i18n'
 import { clock, dayOf, fromInput } from '../staff/time'
 import './feeLockStrings'
 
@@ -29,8 +30,11 @@ async function saveOwn() {
   error.value = ''
   const note = of.note.trim()
   if (note.length < 2) { error.value = t('ad.fee.k.need_note'); return }
-  const body: Record<string, unknown> = { currency: own.value.currency, limit: of.limit.trim() === '' ? 0 : toMinor(of.limit), note }
-  if (of.until && body.limit) body.until = fromInput(of.until, TZ)
+  // only an empty box takes the merchant's own limit away
+  const limit = amountOr(of.limit, 0)
+  if (limit === null || (!limit && of.limit.trim() !== '')) { error.value = t('ad.fee.k.bad_amount'); return }
+  const body: Record<string, unknown> = { currency: own.value.currency, limit, note }
+  if (of.until && limit) body.until = fromInput(of.until, TZ)
   busy.value = true
   try { const s = await put<FeeSummary>(base() + '/limit', body); own.value = null; emit('changed', s) } catch (e) { error.value = said(e) } finally { busy.value = false }
 }

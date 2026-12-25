@@ -162,8 +162,8 @@ func (s *Server) adminBills(c *gin.Context) {
 }
 
 func (s *Server) adminSettlements(c *gin.Context) {
-	l, err := s.App.ListSettlements(c)
-	reply(c, gin.H{"settlements": l}, err)
+	l, more, err := s.App.ListSettlements(c, c.Query("q"))
+	reply(c, gin.H{"settlements": l, "more": more}, err)
 }
 
 func (s *Server) adminSettlementOrders(c *gin.Context) {

@@ -52,6 +52,8 @@ onMounted(look)
 const busy = ref(false), error = ref('')
 const key = stableKey()
 const ready = computed(() => !!preview.value && !!reason.value && (reason.value !== 'other' || !!note.value.trim()))
+// not while it is being saved: the answer says what moved
+function shut() { if (!busy.value) emit('close') }
 async function save() {
   if (!ready.value || busy.value) return
   busy.value = true; error.value = ''
@@ -71,7 +73,7 @@ async function save() {
 </script>
 
 <template>
-  <div class="sheet-mask" @click.self="emit('close')">
+  <div class="sheet-mask" @click.self="shut">
     <form class="sheet center" data-testid="change-fix-sheet" @submit.prevent="save">
       <div class="sheet-head"><h2>{{ t('zl.f.title') }} · {{ row.public_no }}</h2></div>
       <div class="sheet-body stack">
@@ -107,7 +109,7 @@ async function save() {
         <div v-if="error" class="banner bad" role="alert" data-testid="change-fix-error">{{ error }}</div>
       </div>
       <div class="sheet-foot row">
-        <button type="button" class="btn" @click="emit('close')">{{ t('cancel') }}</button>
+        <button type="button" class="btn" :disabled="busy" @click="shut">{{ t('cancel') }}</button>
         <button v-if="!closed" class="btn primary" :disabled="busy || !ready" data-testid="change-fix-ok">{{ t('zl.f.ok') }}</button>
       </div>
     </form>

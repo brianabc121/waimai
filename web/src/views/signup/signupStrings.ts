@@ -58,6 +58,7 @@ extend({
   'su.e.place': ['请在地图上选店铺位置', 'Pick the store on the map'],
   'su.e.manual': ['请选择国家，并填写城市和详细地址', 'Choose the country and enter the city and street address'],
   'su.e.country': ['这个国家或地区暂未开放，请联系我们', 'We do not open stores in this country yet. Please contact us.'],
+  'su.e.where': ['没读到这个地方的币种、时区和平台费率，请再试一次', 'The currency, time zone and platform rate of this place could not be read. Please try again.'],
   'su.e.closed': ['现在暂停自助开店，请联系我们。', 'Opening a store yourself is paused for now. Please contact us.'],
   'su.closed_contact': ['联系方式：{c}', 'Contact: {c}'],
   'su.e.not_here': ['你的手机号或店铺所在的国家暂未开放自助开店，请联系我们。', 'Stores cannot be opened yourself from this country yet. Please contact us.'],

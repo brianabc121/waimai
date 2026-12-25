@@ -115,7 +115,7 @@ const runEnded = computed(() => {
       <small v-if="run.mode === 'drop'" data-testid="perk-run-fee">{{ t('rn.fee', { s: money(run.fee, run.currency) }) }}</small>
       <small v-if="run.goods?.length" class="pk-run-goods">{{ t('rn.items') }}：{{ run.goods.join('、') }}</small>
       <small v-if="run.pay === 'first'" class="pk-run-pay">{{ t('rn.pay_first_short') }}</small>
-      <span class="pk-run-count" data-testid="perk-run-count">{{ t('rn.orders', { n: run.orders }) }}<template v-if="runOn && run.max_orders"> · {{ t('rn.room', { n: Math.max(run.max_orders - run.orders, 0) }) }}</template><template v-if="runOn && run.need_orders && run.orders < run.need_orders"> · {{ t('rn.need_n', { n: run.need_orders - run.orders }) }}</template></span>
+      <span class="pk-run-count" data-testid="perk-run-count">{{ t('rn.orders', { n: run.orders }) }}<template v-if="runOn && run.max_orders"> · {{ t('rn.room', { n: Math.max(run.max_orders - run.orders, 0) }) }}</template><template v-if="runOn && run.need_orders && run.counted < run.need_orders"> · {{ t('rn.need_n', { n: run.need_orders - run.counted }) }}</template></span>
       <span v-if="runOn && run.max_orders" class="pk-bar"><i :style="{ width: Math.min(100, Math.round(100 * run.orders / run.max_orders)) + '%' }"></i></span>
       <div v-if="customer" class="pk-acts">
         <span v-if="!runOn" class="pk-off" data-testid="perk-run-ended">{{ runEnded }}</span>

@@ -11,6 +11,7 @@
 > - 顾客能删除自己的评价（2026-12-23，PR #619，[STORE_REVIEW_DESIGN.md](STORE_REVIEW_DESIGN.md)）：Webhook 多一个事件 `review.deleted`，内容只有 `{id, order_id, brand_id, deleted_at}`；评价不能修改，没有 `review.updated`。
 > - 代码审查 21f1e0c 第 8 批（2026-12-23，PR #624）：额度规则的“次数”只收整数，空的次数服务器拒（原来读成 0，15 分钟和商户每天这两层的 0 是“不限”）；各页把这两层的 0 写成“不限”；开发者页把按分钟算的层写成每分钟；平台请求记录多一个按方法筛选（`method`）；店主的推单列表回真实张数 `total`，超过 500 张时写明只列最近 500 张
 > - 免找零第二批（2026-12-23，PR #625）：订单读出来多 `cash_tender`（顾客说用多少钱付）、`change_to`（找零怎么给：`cash`、`credit`、`notes`）、`change`（送达后门口实际怎么办的：`to`、`given`、`stored`、`cash_back`、`currency`）；代客下单 `POST /stores/{store}/manual-orders` 可以带 `cash_tender` + `change_to`，不要验证码、不算动钱。见 [CHANGE_TO_BALANCE_DESIGN.md](CHANGE_TO_BALANCE_DESIGN.md) 第 14.2 节
+> - 代码审查 d70f746 第 1 批（2026-12-25，PR #713）：没开“动钱”的密钥有两处能绕过，堵上了，见第 6.6 节
 > - 平台服务费第三批：欠费停用（2026-12-23，PR #640，[PLATFORM_FEE_DESIGN.md](PLATFORM_FEE_DESIGN.md) 第 13.3 节）：商户欠平台服务费到上限被停用期间，密钥的写接口回 `402 FEE_LOCKED`（`details` 带欠的、上限、货币），读接口照常；和商家后台一样，停用前的订单和已开的桌还能做完、能给顾客退款。Webhook 多两个事件 `merchant.fee_locked`、`merchant.fee_unlocked`，任何密钥都能订，商户的每家门店各发一条。密钥最多晚 10 秒跟上
 > - 开放 API 评估（2026-12-23，main 96a6f25）第 1 批（PR #641）：密钥调招聘的“录用”接口（`POST …/hire/applications/{id}/hire`）不能带 `add_staff` 顺带建员工账号，回 403 `KEY_NOT_ALLOWED`（`why: "never"`）；只标记“已录用”照旧可以。见第 14.1 节“评估 96a6f25 第 1 批”
 > - 平台服务费第四批：收尾（2026-12-23，PR #642，[PLATFORM_FEE_DESIGN.md](PLATFORM_FEE_DESIGN.md) 第 13.4 节）：订单读出来多 `platform_service_fee`（这张订单的平台服务费：`source`、`rate_bp`、`cap`、`state`、`currency`、`base`、`fee`、`charged`、`returned`、`charged_at`；`state` 是 `estimate` 还没完成按现在的金额估的、`charged` 已记账、`none` 取消了或没收；费率是 0 的订单是 `null`）。字段不叫方案里写的 `platform_fee`，因为开放接口里 `platform` 已经指外卖平台（`platform-fees` 是外卖平台的其他费用）。总部的平台服务费页密钥能读（要 `hq.finance`），付款、传截图、撤回永远不行
@@ -384,6 +385,7 @@ Stripe：所有写请求可带 `Idempotency-Key`（最长 255 字），**保留 
 - 每笔都调后台同一个函数，金额由它算；接口不能传“算好的金额”绕过引擎（要传也只当“我看到的金额”，和现在页面的 `expect` 一样，对不上回 `QUOTE_CHANGED`）。
 - 当天累计（按凭证或退款记录合计，不靠内存）超过上限回 403 `API_MONEY_CAP`，不留半截。
 - 每笔操作人记“接口：密钥名”；需要经理授权码的事，密钥不能用授权码，**只看有没有勾那项权限**。
+- **门口的检查和处理函数读同一段请求体**（审查 d70f746 B34-1，PR #713）：检查读的就是处理函数会读的第一个 JSON，后面跟着什么都一样；同一个字段写几遍，每一遍都看。不会再出现“检查读不懂就放行、处理函数读得懂就照做”。**员工的退货申请**（`POST …/stock/return-requests/{id}/return`）带供应商退款金额时和直接退货一样算动钱（B34-2）。以后新加一条能带金额的写路由，要同时登记进 `internal/httpapi/open_backoffice.go` 的 `keyMoneyRoutes`，或者写明哪些字段算钱的那张表。
 
 ### 6.7 顾客个人信息（Q5）
 

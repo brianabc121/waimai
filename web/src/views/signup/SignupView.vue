@@ -13,6 +13,7 @@ import { splitE164 } from '../../phone'
 import type { PhoneResult } from '../../phone'
 import { isPhoneCheck } from '../../phoneMsg'
 import { rateText } from '../../feeRate'
+import { refused } from '../../retry'
 import { intlTag, locale, t } from '../../i18n'
 import { mallSpot } from '../../mall'
 import { mapsKey, type Region } from '../../maps'
@@ -240,15 +241,27 @@ function picked(p: Picked) {
   picking.value = false
   error.value = ''
 }
-let whereSeq = 0
+let whereSeq = 0, whereOf = ''
+const whereLost = ref(false)
 async function readWhere(cc: string) {
   const seq = ++whereSeq
+  // what was read is of the place before: until this one's answer is here,
+  // and when none comes, no money, clock or rate is said (another country's
+  // rate stayed on the page: review d70f746 F02+F03+F04-11)
+  if (cc !== whereOf) { whereOf = cc; Object.assign(where, { currency: '', timezone: '', fee: null }) }
+  where.fee = null; whereLost.value = false
   const q = new URLSearchParams({ cc, lat: String(place.lat ?? 0), lng: String(place.lng ?? 0), modes: modes.value.join(',') })
-  const r = await get<Where>('/signup/where?' + q).catch(() => null)
-  if (seq === whereSeq && r) setWhere(r)
+  try {
+    const r = await get<Where>('/signup/where?' + q)
+    if (seq === whereSeq) setWhere(r)
+  } catch (e) {
+    if (seq !== whereSeq) return
+    Object.assign(where, { currency: '', timezone: '', fee: null })
+    whereLost.value = !refused(e)
+  }
 }
 watch(countryCode, cc => {
-  if (!cc) { whereSeq++; Object.assign(where, { currency: '', timezone: '', fee: null }); return }
+  if (!cc) { whereSeq++; whereOf = ''; whereLost.value = false; Object.assign(where, { currency: '', timezone: '', fee: null }); return }
   void readWhere(cc)
 })
 // A pin moved inside the same country can change the time zone (the US, Russia …).
@@ -272,7 +285,7 @@ function check3(): string {
   if (hasMap.value) {
     if (place.lat == null) return t('su.e.place')
   } else if (!manual.country || !manual.city.trim() || !manual.address.trim()) return t('su.e.manual')
-  if (!where.currency) return t('su.e.country')
+  if (!where.currency) return t(whereLost.value ? 'su.e.where' : 'su.e.country')
   if (!allowed(countryCode.value)) return t('su.e.not_here')
   if (hireOnly.value && cfg.value?.hire_only_off?.includes(countryCode.value.toUpperCase())) return t('su.e.hire_only')
   return ''
@@ -484,6 +497,8 @@ const subs = computed(() => step.value === 1 ? t('su.no_review') : step.value ==
             <label class="su-field"><span>{{ t('su.city') }}</span><input v-model="manual.city" maxlength="100" data-testid="su-city" /></label>
             <label class="su-field"><span>{{ t('su.address') }}</span><input v-model="manual.address" maxlength="200" data-testid="su-address" /></label>
           </template>
+          <div v-if="whereLost" class="su-note lic" role="alert" data-testid="su-where-lost">{{ t('su.e.where') }}
+            <button type="button" class="btn small" data-testid="su-where-retry" @click="readWhere(countryCode)">{{ t('retry') }}</button></div>
           <div v-if="where.currency" class="su-where" data-testid="su-where">
             <span>{{ t('su.where', { country: countryName(countryCode, intlTag()) }) }}</span>
             <span data-testid="su-currency">{{ t('su.currency', { c: where.currency }) }}</span>

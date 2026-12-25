@@ -614,8 +614,25 @@ func (a *App) SetOrderPayment(ctx context.Context, orderID int64, in PayInput, a
 				return err
 			}
 			if !rider {
+				var was, now *int64
+				if err := tx.QueryRow(ctx, `SELECT amount_received FROM orders WHERE id=$1`, o.ID).Scan(&was); err != nil {
+					return err
+				}
 				if err := undoCash(ctx, tx, o.ID, actor); err != nil {
 					return err
+				}
+				if err := tx.QueryRow(ctx, `SELECT amount_received FROM orders WHERE id=$1`, o.ID).Scan(&now); err != nil {
+					return err
+				}
+				// an outside courier that paid as it left paid what the
+				// order now says came in, the rounding too: called off, it
+				// has all of that back, and nothing of it looks paid in
+				// advance by the customer (PS6; review d70f746 B35+B41-5)
+				if was != nil && now != nil && *now != *was {
+					if _, err := tx.Exec(ctx, `UPDATE courier_jobs j SET cash = j.cash + $2 FROM orders o WHERE j.order_id=$1 AND o.id = j.order_id
+						AND j.paid_in AND j.status IN ('active', 'done') AND o.topup_cash = 0`, o.ID, *now-*was); err != nil {
+						return err
+					}
 				}
 			}
 		}

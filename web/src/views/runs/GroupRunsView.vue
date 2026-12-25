@@ -12,6 +12,8 @@ import { money, t } from '../../i18n'
 import { session } from '../../session'
 import { multiBrand } from '../../brands'
 import { useLive } from '../../live'
+import { latest } from '../../retry'
+import { claimWaits } from '../../runCore'
 import { addDays, atZone, dayOf, hm } from '../../service'
 import { cancelRun, closeRun, codeName, decidePay, listRuns, liveOrder, payCodes, payFilePath, postponeRun, runError, runNeeds, runPrep, runPrintPath,
   runOrders, runState, runTitle, runWhen, type GroupRun, type PayCode, type RunOrder, type RunStatus } from '../../groupRuns'
@@ -114,9 +116,11 @@ const stats = computed(() => {
 const bar = computed(() => {
   const r = run.value
   if (!r) return null
-  const top = r.max_orders ?? (r.need_orders ? Math.max(r.need_orders, r.orders) : 0)
+  // against what it needs to go ahead, the orders that count for that
+  const n = r.need_orders ? r.counted : r.orders
+  const top = r.max_orders ?? (r.need_orders ? Math.max(r.need_orders, n) : 0)
   if (!top) return null
-  return { fill: Math.min(100, r.orders / top * 100), mark: r.need_orders ? Math.min(100, r.need_orders / top * 100) : null }
+  return { fill: Math.min(100, n / top * 100), mark: r.need_orders ? Math.min(100, r.need_orders / top * 100) : null }
 })
 const itemsLine = computed(() => (run.value?.items ?? []).map(it => it.cap != null
   ? t('gr.items_left', { name: it.name, n: Math.max(0, it.cap - it.taken) }) : t('gr.items_taken', { name: it.name, n: it.taken })))
@@ -129,7 +133,8 @@ const goodsLines = (o: RunOrder) => o.goods.map(g => `${g.name}${g.opts ? ' ' + 
 const way = (id: number) => { const c = codes.value.find(x => x.channel_id === id); return c ? codeName(c) : '' }
 // how an order stands with paying
 function payCell(o: RunOrder): { text: string; tone: string } {
-  if (!liveOrder(o)) return { text: t('gr.o.' + (o.status === 'rejected' ? 'rejected' : 'cancelled')), tone: 'bad' }
+  if (!liveOrder(o)) return { text: t('gr.o.' + (o.status === 'rejected' ? 'rejected' : 'cancelled'))
+    + (o.claim?.status === 'confirmed' ? ' · ' + t('gr.p.back', { s: money(o.claim.amount, run.value!.currency) }) : ''), tone: 'bad' }
   const r = run.value!
   if (r.pay === 'first') {
     if (o.paid) return { text: o.claim?.status === 'confirmed' ? `${t('gr.p.paid')} · ${o.claim.method}` : t('gr.p.balance'), tone: 'ok' }
@@ -151,7 +156,8 @@ async function act(fn: () => Promise<unknown>, done = '') {
 }
 function closeNow() {
   const r = run.value!
-  if (!confirm(t('gr.close_ask', { rule: t(r.pay === 'first' ? 'gr.close_rule_first' : 'gr.close_rule') }))) return
+  const short = runNeeds(r)
+  if (!confirm(short ? t('gr.close_short', { s: short }) : t('gr.close_ask', { rule: t(r.pay === 'first' ? 'gr.close_rule_first' : 'gr.close_rule') }))) return
   void act(() => closeRun(bid, r.id))
 }
 
@@ -180,25 +186,44 @@ function cancel() {
   void act(async () => { await cancelRun(bid, r.id, cc.reason.trim()); cc.on = false; cc.reason = '' })
 }
 
-// a transfer to check: the screenshot beside what is owed
+// a transfer to check: the screenshot beside what is owed. The picture that
+// comes back is this order's or nobody's: one opened before and closed may
+// come after it (review d70f746 F19-2).
 const pc = reactive({ order: null as RunOrder | null, url: '', loading: false })
+const pic = latest()
 async function openClaim(o: RunOrder) {
   if (!o.claim) return
   closeClaim()
+  const mine = pic.next()
   pc.order = o; pc.loading = true
-  try { pc.url = await blob(payFilePath(bid, o.claim.file_id)) } catch (e) { error.value = runError(e) } finally { pc.loading = false }
+  try {
+    const url = await blob(payFilePath(bid, o.claim.file_id))
+    if (mine()) pc.url = url
+    else URL.revokeObjectURL(url)
+  } catch (e) { if (mine()) error.value = runError(e) } finally { if (mine()) pc.loading = false }
 }
 function closeClaim() {
+  pic.next()
   if (pc.url) URL.revokeObjectURL(pc.url)
-  pc.order = null; pc.url = ''
+  pc.order = null; pc.url = ''; pc.loading = false
 }
 onBeforeUnmount(closeClaim)
+// answered by someone else, or another sent since: what is on the screen is
+// no longer what the order waits on (review d70f746 F19-3)
+watch(orders, list => {
+  const o = pc.order
+  if (o && !busy.value && !claimWaits(list, o.order_id, o.claim!.id)) { closeClaim(); note.value = t('gr.pc.moved') }
+})
 function decide(ok: boolean) {
   const o = pc.order, r = run.value
-  if (!o || !r) return
-  if (!ok && !confirm(t('gr.pc.no_ask'))) return
-  void act(async () => { orders.value = await decidePay(bid, r.id, o.order_id, ok); closeClaim() })
+  if (!o || !r || pc.loading) return
+  if (!ok && !confirm(t(liveOrder(o) ? 'gr.pc.no_ask' : 'gr.pc.gone_no_ask'))) return
+  void act(async () => {
+    try { orders.value = await decidePay(bid, r.id, o.order_id, o.claim!.id, ok) } finally { closeClaim() }
+  })
 }
+// transfers nobody looked at of orders that are off: money that came goes back
+const goneClaims = computed(() => orders.value.filter(o => !liveOrder(o) && o.claim?.status === 'submitted').length)
 </script>
 
 <template>
@@ -252,6 +277,7 @@ function decide(ok: boolean) {
           <span class="ox-tag" :class="run.pay === 'first' ? 'gold' : ''" data-testid="gr-pay">{{ t(run.pay === 'first' ? 'gr.pay_first_tag' : 'gr.pay_any_tag') }}</span>
         </p>
         <p v-if="run.end_reason" class="small bad" data-testid="gr-why">{{ t('gr.end_why', { s: run.end_reason }) }}</p>
+        <p v-if="goneClaims" class="banner warn" data-testid="gr-gone-claims">{{ t('gr.pc.gone_n', { n: goneClaims }) }}</p>
         <p v-if="run.note" class="small muted grv-note">“{{ run.note }}”</p>
         <p v-if="itemsLine.length" class="small grv-items">{{ itemsLine.join(' · ') }}</p>
 
@@ -282,7 +308,7 @@ function decide(ok: boolean) {
                     <td class="small"><div v-for="(g, i) in goodsLines(o)" :key="i">{{ g }}</div></td>
                     <td class="r">{{ money(o.total, cur) }}</td>
                     <td><span class="ox-pill" :class="payCell(o).tone" data-testid="gr-order-pay">{{ payCell(o).text }}</span>
-                      <button v-if="liveOrder(o) && o.claim?.status === 'submitted'" type="button" class="btn small primary grv-look" data-testid="gr-look" @click="openClaim(o)">{{ t('gr.p.look') }}</button></td>
+                      <button v-if="o.claim?.status === 'submitted'" type="button" class="btn small primary grv-look" data-testid="gr-look" @click="openClaim(o)">{{ t('gr.p.look') }}</button></td>
                   </tr>
                   <tr v-if="!orders.length"><td colspan="5" class="ox-empty">{{ t('gr.list_none') }}</td></tr>
                 </tbody>
@@ -360,10 +386,10 @@ function decide(ok: boolean) {
             <template v-if="pc.order.claim!.ref"><dt>#</dt><dd>{{ t('gr.pc.ref', { s: pc.order.claim!.ref }) }}</dd></template>
             <dt>⏱</dt><dd>{{ t('gr.pc.at', { t: runWhen(pc.order.claim!.created_at, tz) }) }}</dd>
           </dl>
-          <p class="small muted">{{ t('gr.pc.h') }}</p>
+          <p class="small muted" data-testid="gr-claim-h">{{ t(liveOrder(pc.order) ? 'gr.pc.h' : 'gr.pc.gone_h') }}</p>
           <div class="row" style="gap:8px">
-            <button type="button" class="btn grow" :disabled="busy" data-testid="gr-claim-no" @click="decide(false)">{{ t('gr.pc.no') }}</button>
-            <button type="button" class="btn primary grow" :disabled="busy" data-testid="gr-claim-ok" @click="decide(true)">{{ t('gr.pc.ok') }}</button>
+            <button type="button" class="btn grow" :disabled="busy || pc.loading" data-testid="gr-claim-no" @click="decide(false)">{{ t('gr.pc.no') }}</button>
+            <button type="button" class="btn primary grow" :disabled="busy || pc.loading" data-testid="gr-claim-ok" @click="decide(true)">{{ t('gr.pc.ok') }}</button>
           </div>
         </div>
       </div>

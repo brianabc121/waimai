@@ -14,7 +14,7 @@ import { extend, has, money, t, toMajor, toMinor } from '../../i18n'
 import { setAdminView } from '../../session'
 import type { BillOrder, MerchantBalance, MerchantWithdrawal, Settlement } from '../../types'
 import { addDays, addMonths, dayOf, monthEnd, monthStart } from '../staff/time'
-import { stableKey } from '../../retry'
+import { latest, stableKey } from '../../retry'
 import '../../bills'
 
 // The back office is Chinese and English only.
@@ -51,6 +51,7 @@ extend({
   'ad.mb.revoke': ['撤销', 'Take back'], 'ad.mb.revoke_why': ['撤销原因', 'Why it is taken back'],
   'ad.mb.revoke_hint': ['撤销会记一张反向凭证：钱回到商家余额；转去充服务费的，服务费那边同时改回去。', 'Taking it back writes a reversing entry: the money returns to the balance, and a move to the fees is undone in the fee book too.'],
   'ad.mb.carried': ['之前的结算带过来的', 'Carried over from earlier statements'],
+  'ad.mb.st_more': ['只列最近 {n} 张；搜商户名或店名看它的全部。', 'The newest {n} only: search a merchant\'s or a store\'s name for all of its own.'],
   'ad.mb.statements': ['平台券结算单', 'Coupon statements'], 'ad.mb.statements_hint': ['每月 1 号把上个月已完成订单的平台券补贴汇总成一张结算单，用来对账；这些钱在订单完成时已经进了商家余额。',
     'On the 1st, last month\'s completed orders are summed up in a statement to check against. Their amounts went into the merchant\'s balance as each order was completed.'],
 })
@@ -76,22 +77,32 @@ const stores = ref<StoreBill[]>([])
 const settlements = ref<Settlement[]>([])
 const balances = ref<MerchantBalance[]>([])
 const withdrawals = ref<MerchantWithdrawal[]>([])
-const more = ref(false)
+const more = ref(false), moreStatements = ref(false)
 const q = ref('')
 const error = ref(''), note = ref('')
 const orders = ref<Record<number, BillOrder[]>>({})
 
+// the days or the tab chosen last win: last month's answer, late, stood
+// under "today" (review d70f746 F06…F09b-7)
+const reads = latest()
 async function load() {
+  const mine = reads.next()
   error.value = ''
   try {
-    if (tab.value === 'stores') { stores.value = (await get<{ stores: StoreBill[] }>(`/admin/bills?from=${from.value}&to=${to.value}`)).stores; return }
+    if (tab.value === 'stores') {
+      const r = await get<{ stores: StoreBill[] }>(`/admin/bills?from=${from.value}&to=${to.value}`)
+      if (mine()) stores.value = r.stores
+      return
+    }
+    const name = encodeURIComponent(q.value.trim())
     const [board, list] = await Promise.all([
-      get<{ balances: MerchantBalance[]; withdrawals: MerchantWithdrawal[]; more: boolean }>(`/admin/merchant-balances?q=${encodeURIComponent(q.value.trim())}`),
-      get<{ settlements: Settlement[] }>('/admin/settlements'),
+      get<{ balances: MerchantBalance[]; withdrawals: MerchantWithdrawal[]; more: boolean }>(`/admin/merchant-balances?q=${name}`),
+      get<{ settlements: Settlement[]; more: boolean }>(`/admin/settlements?q=${name}`),
     ])
+    if (!mine()) return
     balances.value = board.balances; withdrawals.value = board.withdrawals; more.value = board.more
-    settlements.value = list.settlements
-  } catch (e) { error.value = (e as Error).message }
+    settlements.value = list.settlements; moreStatements.value = list.more
+  } catch (e) { if (mine()) error.value = (e as Error).message }
 }
 onMounted(load)
 watch([from, to, tab], load)
@@ -306,6 +317,7 @@ async function showOrders(s: Settlement) {
           </tbody>
         </table>
       </div>
+      <p v-if="moreStatements" class="muted small" data-testid="abl-settlements-more">{{ t('ad.mb.st_more', { n: settlements.length }) }}</p>
     </template>
   </div>
 </template>
