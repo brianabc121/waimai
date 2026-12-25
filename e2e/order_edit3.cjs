@@ -157,8 +157,17 @@ await cust.waitForSelector(`${tid('self-edit-money')}:has-text("远了一点")`)
 await cust.click(tid('self-edit-save') + ':not([disabled])')
 await cust.waitForSelector(tid('change-request-card'))
 await desk.waitForSelector(tid('change-request'), { timeout: 15000 })
+// the page reads the order again before the answer to the tap is here, as on a
+// slow connection: the bar is gone by then, and "已同意" is said all the same
+const slowAnswer = /\/change-requests\/\d+\/accept$/
+await desk.route(slowAnswer, async r => {
+  const res = await r.fetch()
+  await desk.waitForSelector(tid('change-request'), { state: 'detached' })
+  await r.fulfill({ response: res })
+})
 await desk.click(tid('change-request-accept'))
 await desk.waitForSelector(`${tid('oe-done')}:has-text("已同意")`)
+await desk.unroute(slowAnswer)
 await priceIs(desk, orderNo, before + 20)
 await desk.waitForSelector('.detail:has-text("3F")')
 step(`the desk accepts: the order goes to 萨尔塞多村 at ${before + 20}`)
