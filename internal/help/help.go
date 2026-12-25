@@ -20,6 +20,7 @@ import (
 	"embed"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"regexp"
 	"slices"
@@ -170,6 +171,9 @@ func load() {
 	}
 }
 
+// ErrNoSide: the catalog has no such side.
+var ErrNoSide = errors.New("help: no side")
+
 // Catalog is a side's catalog, read once.
 func Catalog(side string) (*Side, error) {
 	loadOnce.Do(load)
@@ -178,7 +182,7 @@ func Catalog(side string) (*Side, error) {
 	}
 	s := loaded[side]
 	if s == nil {
-		return nil, fmt.Errorf("help: no side %q", side)
+		return nil, fmt.Errorf("%w %q", ErrNoSide, side)
 	}
 	return s, nil
 }

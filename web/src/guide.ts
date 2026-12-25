@@ -1,7 +1,7 @@
 // The step-by-step tips of the opening guide (docs/MERCHANT_SIGNUP_DESIGN.md
 // §7.6). A page that the guide sends the owner to (?guide=<step>) highlights
 // a few places on it, one after another, each with a line saying what to do
-// there. The places are marked in the pages with data-guide="..."; a place
+// there. The places are marked in the pages with data-help="..."; a place
 // that is not on the screen (folded away on a phone) is passed over. Pages
 // only carry the marks: the tips themselves are all here.
 
@@ -45,7 +45,7 @@ export const TIPS: Record<string, TipSet[]> = {
 
 // anchorsOf finds the marked places that are on the screen.
 export function anchorsOf(name: string): HTMLElement[] {
-  return [...document.querySelectorAll<HTMLElement>(`[data-guide="${name}"]`)]
+  return [...document.querySelectorAll<HTMLElement>(`[data-help="${name}"]`)]
     .filter(e => e.offsetParent !== null || getComputedStyle(e).position === 'fixed')
 }
 
