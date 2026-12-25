@@ -858,8 +858,8 @@ func (a *App) HQMembersOf(ctx context.Context, s *HQScope, f HQMemberFilter) (*H
 	}
 	if q := SearchText(f.Q, 100); q != "" {
 		cond := []string{"m.name ILIKE " + arg(like(q))}
-		if d := phoneSearch(q); d != "" {
-			cond = append(cond, "m.phone LIKE "+arg("%"+d+"%"))
+		if d := phoneLook(q); d != "" {
+			cond = append(cond, phoneHas("m.phone", arg(d)+"::text"))
 		}
 		if d := onlyDigits(strings.TrimLeft(q, "0")); d != "" {
 			cond = append(cond, "lpad(m.member_no::text, greatest(6, length(m.member_no::text)), '0') LIKE "+arg("%"+d+"%"))

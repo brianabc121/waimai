@@ -32,6 +32,8 @@ var queryLimits = map[string]int{
 	"kitchen":              20,
 	"dispatch":             37,
 	"bills":                3,
+	"head office":          23,
+	"members":              4,
 }
 
 // queryCount counts the statements sent for one request, by the request's context.
@@ -83,10 +85,23 @@ func TestQueryCounts(t *testing.T) {
 	owner, cust := login(t, f.owner), verifiedCustomer(t)
 	base := fmt.Sprintf("/merchant/branches/%d", f.branchID)
 	_, token := f.order(t, cust)
+	// a chain of two stores, and more of them for the second count
+	chain, admin := newFixture(t), adminClient(t)
+	var mid int64
+	if err := a.DB.QueryRow(ctx, `SELECT merchant_id FROM branches WHERE id=$1`, chain.branchID).Scan(&mid); err != nil {
+		t.Fatal(err)
+	}
+	store := func() {
+		t.Helper()
+		admin.want(200, "", "POST", fmt.Sprintf("/admin/merchants/%d/branches", mid), map[string]any{"name": "Another", "slug": uniq("another")})
+	}
+	store()
+	boss := login(t, chain.owner)
 	order := func() {
 		t.Helper()
 		id, _ := f.order(t, cust)
 		owner.want(200, "", "POST", fmt.Sprintf("/merchant/orders/%d/accept", id), map[string]any{})
+		owner.want(200, "", "PUT", base+"/members/0", map[string]any{"name": "Ann", "phone": newPhone(), "source": "phone"})
 	}
 	reads := []struct {
 		name string
@@ -108,6 +123,10 @@ func TestQueryCounts(t *testing.T) {
 		{"kitchen", func() { owner.want(200, "", "GET", fmt.Sprintf("/kitchen/branches/%d/board", f.branchID), nil) }},
 		{"dispatch", func() { owner.want(200, "", "GET", base+"/dispatch", nil) }},
 		{"bills", func() { owner.want(200, "", "GET", base+"/bills?from=2026-01-01&to=2026-12-31", nil) }},
+		// what docs/RECOMPUTE_DESIGN.md made one reading of all the stores, and
+		// of what is kept by member (CF12, CF5)
+		{"head office", func() { boss.want(200, "", "GET", fmt.Sprintf("/hq/%d/overview?period=month", mid), nil) }},
+		{"members", func() { owner.want(200, "", "GET", base+"/member-list", nil) }},
 	}
 	// twice: what is kept for a while is there the second time
 	count := func(run func(), log func(string)) int {
@@ -127,6 +146,8 @@ func TestQueryCounts(t *testing.T) {
 	for range 6 {
 		order()
 	}
+	store()
+	store()
 	for _, r := range reads {
 		n := count(r.run, nil)
 		limit, ok := queryLimits[r.name]
@@ -134,9 +155,9 @@ func TestQueryCounts(t *testing.T) {
 			t.Fatalf("no limit for %q", r.name)
 		}
 		t.Logf("%-22s%3d statements, limit %d", r.name, n, limit)
-		// one more statement for each order is what makes a busy store slow
+		// one more statement for each order, or store, is what makes a busy one slow
 		if n > few[r.name] {
-			t.Errorf("%s: %d statements with 3 orders, %d with 9: some are sent for each order", r.name, few[r.name], n)
+			t.Errorf("%s: %d statements with 3 orders and 2 stores, %d with 9 and 4: some are sent for each", r.name, few[r.name], n)
 		}
 		if n > limit {
 			t.Errorf("%s: %d statements, the limit is %d (queryLimits says what to do)", r.name, n, limit)

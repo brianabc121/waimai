@@ -471,7 +471,16 @@ func (a *App) CreateCustomerPost(ctx context.Context, customerID int64, in Custo
 				return err
 			}
 		}
-		if pt == nil {
+		if pt == nil && plazaID != 0 {
+			// a store not on the map yet: the middle of its own city, never
+			// where the customer is (review d70f746 B24-3: the post of a group
+			// order at it went to the city of the customer, from their point)
+			p, err := loadPlaza(ctx, tx, plazaID)
+			if err != nil {
+				return err
+			}
+			pt = p.Center
+		} else if pt == nil {
 			pl, err := a.customerPlace(ctx, tx, rules, customerID, in.At, in.PlazaID)
 			if err != nil {
 				return err
@@ -539,10 +548,14 @@ func (a *App) CreateCustomerPost(ctx context.Context, customerID int64, in Custo
 		}
 		mediaJSON, _ := json.Marshal(media)
 		tagJSON, _ := json.Marshal(tag)
+		var lat, lng *float64 // none: a city none of whose stores is on the map
+		if pt != nil {
+			lat, lng = &pt[0], &pt[1]
+		}
 		if err := tx.QueryRow(ctx, `INSERT INTO posts (author, customer_id, body, lang, media, status, held, plaza_id, plaza, topic,
 				tag_brand_id, tag_order_id, tag_items, same_key, lat, lng, area)
 			VALUES ('customer',$1,$2,$3,$4,$5,$6,$7,'in',$8,nullif($9,0),nullif($10,0),$11,$12,$13,$14,left($15, 80)) RETURNING id`,
-			customerID, in.Body, in.Lang, mediaJSON, status, src != "", plazaID, in.Topic, brandID, in.OrderID, tagJSON, key, pt[0], pt[1], area).Scan(&out.ID); err != nil {
+			customerID, in.Body, in.Lang, mediaJSON, status, src != "", plazaID, in.Topic, brandID, in.OrderID, tagJSON, key, lat, lng, area).Scan(&out.ID); err != nil {
 			return err
 		}
 		out.Status = status
@@ -630,13 +643,13 @@ func (a *App) EditCustomerPost(ctx context.Context, customerID, postID int64, in
 	}
 	out := &SavedPost{ID: postID}
 	err = a.inTx(ctx, func(tx pgx.Tx) error {
-		var status string
+		var status, wasBody string
 		var since time.Time
 		var plazaID int64
 		var raw []byte
-		err := tx.QueryRow(ctx, `SELECT status, CASE WHEN `+postVideoID+` IS NULL THEN created_at ELSE publish_at END,
+		err := tx.QueryRow(ctx, `SELECT status, body, CASE WHEN `+postVideoID+` IS NULL THEN created_at ELSE publish_at END,
 				coalesce(plaza_id, 0), media FROM posts WHERE id=$1 AND customer_id=$2 FOR UPDATE`,
-			postID, customerID).Scan(&status, &since, &plazaID, &raw)
+			postID, customerID).Scan(&status, &wasBody, &since, &plazaID, &raw)
 		if isNoRows(err) || err == nil && (status == "deleted" || status == "removed") {
 			return errPostNotFound
 		}
@@ -730,9 +743,13 @@ func (a *App) EditCustomerPost(ctx context.Context, customerID, postID int64, in
 			postID, in.Body, mediaJSON, in.Topic, next, src != "", key, in.Lang); err != nil {
 			return err
 		}
-		// changed while hot, it goes back to its city (docs/PLAZA_HEAT_DESIGN.md §10)
-		if err := heatEdited(ctx, tx, postID); err != nil {
-			return err
+		// changed while hot, it goes back to its city (docs/PLAZA_HEAT_DESIGN.md
+		// §10); saved as it was, or with another topic only, it stays
+		// (review d70f746 B24-13)
+		if in.Body != wasBody || !sameMedia(raw, media) {
+			if err := heatEdited(ctx, tx, postID); err != nil {
+				return err
+			}
 		}
 		out.Status = next
 		if next == "folded" {

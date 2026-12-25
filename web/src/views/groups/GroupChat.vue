@@ -55,7 +55,8 @@ import '../im/im.css'
 import './own.css'
 import { hm, layout, PHOTO_MAX } from '../../im/msgs'
 import { useSeen } from '../../im/seen'
-import { groupLines } from '../../im/groupLine'
+import { outbox } from '../../im/groupOutbox'
+import { waitIn, type OutPage, type Pending } from '../../im/groupOut'
 import { later, useReactsNew } from '../../im/reactsNew'
 import { reactsNew, reactsSeenOf } from '../../chat'
 import '../../im/receipt' // the words of reading (rcp.*)
@@ -92,14 +93,11 @@ const preAt = (iso: string) => new Date(iso).toLocaleString(intlTag(), { month: 
 const isAdmin = computed(() => own.value && !!ownInfo.value && ownInfo.value.role !== 'member')
 const oops = (e: unknown) => own.value ? ownError(e) : groupError(e)
 
-// What this page is still sending, or could not send; g is the group it was
-// written in (the page may open another group meanwhile: review 5b80f72
-// F10b-5), gated one the community's first words stopped.
-interface Pending { m: GroupMsg; g: number; state: 'sending' | 'failed'; again: () => Promise<GroupMsg>; gated?: boolean }
-const pending = reactive<Pending[]>([])
-const lines = groupLines({ now: () => Date.now(), sleep: ms => new Promise(r => window.setTimeout(r, ms)) })
-const slowOf = new Map<number, number>() // a group's pause between two messages of mine, as it last said
-const pendingHere = computed(() => pending.filter(p => p.g === gid.value))
+// What is being sent to this group, or could not be: the app keeps it, not
+// this page, which on a wide screen is another one for each group opened
+// (im/groupOut.ts; review d70f746 F10b-1).
+const pending = outbox.list, lines = outbox.lines
+const pendingHere = computed(() => outbox.here(gid.value))
 
 // how the list scrolls (docs/IM_UX_DESIGN.md §6.4): earlier messages come in
 // at the top without a jump; new ones count on the "↓" button while reading above
@@ -120,8 +118,7 @@ function add(ms: GroupMsg[], opening = false) {
       if (m.mine) mine = true
       if (m.at_me && !opening && !scroll.atBottom.value) ats.value.push(m.seq)
     }
-    const p = m.client_id ? pending.findIndex(x => x.m.client_id === m.client_id) : -1
-    if (p >= 0) pending.splice(p, 1)
+    if (m.client_id) outbox.drop(m.client_id)
   }
   list.value.sort((a, b) => a.seq - b.seq)
   // only a message new at the end moves the list: a read that brought none
@@ -209,7 +206,7 @@ function changed(ms: GroupMsg[] | undefined, now: number | undefined) {
 }
 async function load(hint = false) {
   if (!signedIn.value || !gid.value) return
-  const first = !ready.value, g = gid.value
+  const first = !ready.value, g = gid.value, began = Date.now()
   if (hint && !first && state && lastSeq() > 0 && Date.now() - fullAt < 60_000) {
     const n = await groupNews(gid.value, lastSeq(), since)
     if (g !== gid.value) return // another group opened meanwhile
@@ -223,7 +220,7 @@ async function load(hint = false) {
   const v = await groupPage(gid.value, first ? {} : { after: lastSeq(), since })
   if (g !== gid.value) return
   view.value = v
-  slowOf.set(g, v.me.slow_secs ?? 0)
+  outbox.slow(g, v.me.slow_secs ?? 0)
   if (!first) changed(v.changed, v.now)
   else if (v.now) since = v.now
   // the dot on the group's picture: what came out on its home since they last looked (PROFILE_MOMENTS_DESIGN §7.9)
@@ -232,7 +229,11 @@ async function load(hint = false) {
   state = v.state; fullAt = Date.now(); readSeen = Math.max(readSeen, v.me.read_seq)
   storeRead.value = Math.max(storeRead.value, v.store_read ?? 0)
   if (first) {
-    more.value = v.more; list.value = []; add(v.messages, true)
+    // one of mine that went while this was read is after what it brings, and
+    // stays (review d70f746 F10b-1)
+    const last = v.messages.length ? v.messages[v.messages.length - 1].seq : 0
+    const mine = list.value.filter(m => m.mine && m.seq > last && outbox.since(g, began))
+    more.value = v.more; list.value = []; add([...v.messages, ...mine], true)
     // open at the first message not read yet, under "N new messages" (§6.4)
     const fresh = list.value.filter(m => m.seq > v.me.read_seq && !m.mine && m.kind !== 'deleted' && m.kind !== 'sys')
     newSeq.value = fresh[0]?.seq ?? 0; newCount.value = fresh.length
@@ -243,11 +244,13 @@ async function load(hint = false) {
     if (!draft.value) draft.value = draftOf(`group:${gid.value}`)
   } else add(v.messages)
   takeAway(v.gone); markFolded(v.folded)
-  if (first || v.me.wait_secs !== wait.value) countDown(v.me.wait_secs)
+  // read before my last message went: it knows nothing of the pause after it (review d70f746 F10b-14)
+  if ((first || v.me.wait_secs !== wait.value) && !outbox.since(g, began)) countDown(v.me.wait_secs)
+  else if (first) showWait(Math.ceil(lines.waitOf(g) / 1000))
   ready.value = true
   document.title = v.group.name
   // "群资料" asked for by the address (the inbox's "about"): an own group's is its settings page
-  if (first && v.group.kind === 'own' && route.query.info === '1') { info.value = false; void router.replace(`/groups/${g}/settings`) }
+  if (first && route.query.info === '1') askedInfo()
   void keep(cacheKey(), JSON.parse(JSON.stringify({ view: { ...v, messages: [] }, list: list.value.slice(-CACHE_MSGS) })))
   markNotice()
   markRead()
@@ -272,7 +275,7 @@ onMounted(async () => {
 })
 let alive = true
 // what was seen and not told yet goes as the page closes (useSeen)
-onBeforeUnmount(() => { alive = false; clearInterval(tick); clearInterval(rushTimer) })
+onBeforeUnmount(() => { alive = false; outbox.leave(outPage); clearInterval(tick); clearInterval(rushTimer) })
 watch(gid, (now, was) => {
   // the words being written, and the message answered, stay with the group they were for (review 58fcf7d L43)
   if (was) { clearTimeout(draftTimer); setDraft(`group:${was}`, draft.value) }
@@ -280,7 +283,7 @@ watch(gid, (now, was) => {
   // nothing of the group before stays: its messages on their way go to it
   // and are not shown here, its live hints stop (review 5b80f72 F10b-5)
   more.value = false; newSeq.value = 0; newCount.value = 0; ats.value = []; error.value = ''; notice.value = ''; picked.value = 0; tapped.clear()
-  gateThen = null; showWait(Math.ceil(lines.waitOf(now) / 1000))
+  outPage.g = now; gateThen = null; showWait(Math.ceil(lines.waitOf(now) / 1000))
   void endRec(false) // a voice message being recorded was for the group before
   pollForm.value = false // and a poll being written
   gorderForm.value = false // and a group order
@@ -330,38 +333,22 @@ const draft = ref(''), atStore = ref(false)
 const answering = ref<GroupMsg | null>(null)
 const me = computed(() => view.value?.me)
 const canSend = computed(() => !!me.value?.member && !!me.value.can_send && view.value?.group.status === 'active')
-async function deliver(p: Pending) {
-  p.state = 'sending'
-  try {
-    const m = await p.again()
-    // its group's pause starts, on screen or not
-    const slow = slowOf.get(p.g) ?? 0
-    if (slow > 0) lines.hold(p.g, slow)
-    if (!alive || p.g !== gid.value) { const i = pending.indexOf(p); if (i >= 0) pending.splice(i, 1); touched(); return }
-    add([m]); touched()
-    if (slow > 0) showWait(slow)
-  } catch (e) {
-    p.state = 'failed'
-    if (e instanceof ApiError && e.code === 'TOO_SOON') lines.hold(p.g, Number(e.details?.wait_secs ?? 1))
-    // not on screen: it stays, failed, in its group, to be seen and sent again there
-    if (!alive || p.g !== gid.value) return
+// how what was written to the group on screen went; one of another group
+// stays there, failed, to be seen and sent again (im/groupOut.ts)
+const outPage: OutPage = {
+  g: gid.value,
+  sent(m, slow) { add([m]); if (slow > 0) showWait(slow) },
+  failed(p, e) {
     // stopped by the first words: sent again once they are passed, with the
     // other messages so stopped (review 5b80f72 F10b-8)
-    if (e instanceof ApiError && e.code === 'COMMUNITY_GATE') { p.gated = true; if (!gate.open) await openGate(); return }
-    if (e instanceof ApiError && e.code === 'TOO_SOON') showWait(Number(e.details?.wait_secs ?? 1))
+    if (e instanceof ApiError && e.code === 'COMMUNITY_GATE') { p.gated = true; if (!gate.open) void openGate(); return }
+    if (waitIn(e) > 0) showWait(waitIn(e))
     notice.value = oops(e)
     void load().catch(() => null) // why it failed may show: muted, left, the group closed
-  }
+  },
 }
-// The messages go one after the other, in the order written: a caption after
-// its pictures, the words after the cards; in a slow group each waits for
-// the time the group asks between two (review 5b80f72 F10b-4, F10b-9). By
-// group, and also once the page shows another group or was left: what was
-// written is sent (im/groupLine.ts; review 21f1e0c F10b-1, F10b-15).
-function post(p: Pending) {
-  p.state = 'sending'
-  lines.post(p.g, async () => { if (pending.includes(p)) await deliver(p) })
-}
+outbox.show(outPage)
+const post = outbox.post
 // queue says whether it took the message: one the page cannot send yet is
 // left where it was written (review 5b80f72 F10b-7)
 function queue(s: Omit<GroupSend, 'client_id'>, shown: Partial<GroupMsg> = {}): boolean {
@@ -370,10 +357,8 @@ function queue(s: Omit<GroupSend, 'client_id'>, shown: Partial<GroupMsg> = {}): 
   const client_id = clientId(), g = gid.value
   const m: GroupMsg = { id: 0, seq: Number.MAX_SAFE_INTEGER - pending.length, who: { kind: 'customer', name: me.value?.nickname ?? '' }, mine: true, kind: s.kind,
     body: s.body, status: 'published', client_id, sent_at: new Date().toISOString(), at_store: s.at_store, ...shown }
-  const p: Pending = { m, g, state: 'sending', again: () => sendToGroup(g, { ...s, client_id }) }
-  pending.push(p)
+  outbox.write(m, g, () => sendToGroup(g, { ...s, client_id }))
   toBottom()
-  post(pending[pending.length - 1])
   return true
 }
 function send() {
@@ -466,12 +451,11 @@ function pickFile(file: File, local: string) {
   const client_id = clientId(), g = gid.value
   const m: GroupMsg = { id: 0, seq: Number.MAX_SAFE_INTEGER - pending.length, who: { kind: 'customer', name: '' }, mine: true, kind: 'image', image: local,
     status: 'published', client_id, sent_at: new Date().toISOString() }
-  pending.push({ m, g, state: 'sending', again: async () => {
+  outbox.write(m, g, async () => {
     const up = await groupPicture(`/customer/groups/${g}/images`, file)
     return sendToGroup(g, { kind: 'image', image: up.token, client_id })
-  } })
+  })
   toBottom()
-  post(pending[pending.length - 1])
 }
 function sendCards(refs: CardRef[], note: string, views: CardView[]) {
   picking.value = false
@@ -487,7 +471,8 @@ const videos = useChatVideos({
   base: () => gid.value && view.value?.video && me.value?.member ? `/customer/groups/${gid.value}` : '',
   title: () => view.value?.group.name ?? '',
   ping: () => undefined, // a group says nobody is "sending a video"
-  reply: () => { const q = answering.value; answering.value = null; return q ? String(q.seq) : '' },
+  reply: () => answering.value ? String(answering.value.seq) : '',
+  answered: seq => { if (String(answering.value?.seq) === seq) answering.value = null },
   blocked: () => !canSend.value || wait.value > 0,
   say: s => { notice.value = s },
   on: () => !!view.value?.video,
@@ -554,12 +539,11 @@ async function endRec(send: boolean) {
     voice: { src: URL.createObjectURL(sound), sec }, status: 'published', client_id, sent_at: new Date().toISOString() }
   // kept once: sent again after a failure, the same recording goes
   let token = ''
-  pending.push({ m, g, state: 'sending', again: async () => {
+  outbox.write(m, g, async () => {
     if (!token) token = (await ownVoice(g, sound)).token
     return sendToGroup(g, { kind: 'voice', voice: token, client_id })
-  } })
+  })
   toBottom()
-  post(pending[pending.length - 1])
 }
 onBeforeUnmount(() => { clearInterval(recTick); rec?.cancel(); rec = null })
 
@@ -580,7 +564,7 @@ async function passGate() {
     gateThen = null
     // the messages the first words stopped go again; the others that failed
     // stay, to be sent again by hand (review 5b80f72 F10b-8)
-    for (const p of pending.filter(x => x.gated && x.g === gid.value)) { p.gated = false; post(p) }
+    for (const p of pendingHere.value.filter(x => x.gated)) { p.gated = false; post(p) }
     go?.()
   } catch (e) { gate.error = communityError(e) }
 }
@@ -766,15 +750,29 @@ function openPoll() {
 // again, it is the same message.
 async function startPoll(p: OwnPollIn) {
   if (pollSending.value) return
+  if (wait.value > 0) { pollError.value = t('grp.wait', { n: wait.value }); return }
   pollSending.value = true; pollError.value = ''
-  const g = gid.value
+  const g = gid.value, client_id = pollClient
   try {
-    const m = await sendToGroup(g, { kind: 'poll', poll: p, client_id: pollClient })
-    pollForm.value = false
-    if (alive && g === gid.value) { add([m]); touched(); toBottom() }
+    formSent(g, await outbox.inTurn(g, () => sendToGroup(g, { kind: 'poll', poll: p, client_id })))
+    if (client_id === pollClient) pollForm.value = false
   } catch (e) {
-    pollError.value = e instanceof ApiError && e.code === 'TOO_SOON' ? t('grp.wait', { n: Number(e.details?.wait_secs ?? 1) }) : oops(e)
+    if (client_id === pollClient) pollError.value = formRefused(g, e) || oops(e)
   } finally { pollSending.value = false }
+}
+// A poll or a group order goes in the group's turn, after what was written
+// before it, and the group's pause starts after it as after any message
+// (review d70f746 F10b-8).
+function formSent(g: number, o: { r: GroupMsg; slow: number }) {
+  touched()
+  if (!alive || g !== gid.value) return
+  add([o.r]); toBottom()
+  if (o.slow > 0) showWait(o.slow)
+}
+function formRefused(g: number, e: unknown): string {
+  const n = waitIn(e)
+  if (n > 0 && alive && g === gid.value) showWait(n)
+  return n > 0 ? t('grp.wait', { n }) : ''
 }
 function putPolls(ps: OwnPoll[]) {
   for (const p of ps) for (const m of list.value) if (m.poll?.id === p.id) m.poll = p
@@ -821,14 +819,14 @@ function openGOrder() {
 // starter goes on to its page, to add what they want themselves.
 async function startGOrder(o: GOrderIn) {
   if (gorderSending.value) return
+  if (wait.value > 0) { gorderErr.value = t('grp.wait', { n: wait.value }); return }
   gorderSending.value = true; gorderErr.value = ''
-  const g = gid.value
+  const g = gid.value, client_id = gorderClient
   try {
-    const m = await sendToGroup(g, { kind: 'gorder', gorder: o, client_id: gorderClient })
-    gorderForm.value = false
-    if (alive && g === gid.value) { add([m]); touched(); toBottom() }
+    formSent(g, await outbox.inTurn(g, () => sendToGroup(g, { kind: 'gorder', gorder: o, client_id })))
+    if (client_id === gorderClient) gorderForm.value = false
   } catch (e) {
-    gorderErr.value = e instanceof ApiError && e.code === 'TOO_SOON' ? t('grp.wait', { n: Number(e.details?.wait_secs ?? 1) }) : gorderError(e)
+    if (client_id === gorderClient) gorderErr.value = formRefused(g, e) || gorderError(e)
   } finally { gorderSending.value = false }
 }
 function putGOrders(cs: GOrderCard[]) {
@@ -928,6 +926,17 @@ function openInfo() {
   if (own.value) void router.push(`/groups/${gid.value}/settings`)
   else info.value = true
 }
+// "群资料" asked for by the address (the inbox's "about"), also beside the
+// group already open. The word leaves the address, so that it can be asked
+// for again (review d70f746 F10b-9).
+function askedInfo() {
+  if (own.value) { info.value = false; void router.replace(`/groups/${gid.value}/settings`); return }
+  info.value = true
+  const query = { ...route.query }
+  delete query.info
+  void router.replace({ query, hash: route.hash })
+}
+watch(() => route.query.info, v => { if (v === '1' && view.value) askedInfo() })
 const offerBusy = ref(false)
 async function answerOffer(accept: boolean) {
   if (offerBusy.value || (accept && !window.confirm(t('ug.offer_confirm')))) return
@@ -1186,7 +1195,7 @@ async function refuse(m: GroupMsg) {
       :line="t('grp.entry_members', { n: view.group.members })" :gift="view.join_gift ? couponTitle(view.join_gift, view.join_gift.currency) : ''"
       :codes="[{ code: view.code, label: '', hint: '' }]" from="share" @close="sharing = false" />
     <input ref="videoIn" type="file" accept="video/*,.mov,.mkv,.m4v" hidden data-testid="gc-video-file" @change="videos.picked" />
-    <ChatVideoPick v-if="videos.looking.value" :it="videos.looking.value" @close="videos.looking.value = null" />
+    <ChatVideoPick v-if="videos.looking.value" :it="videos.looking.value" @sent="videos.sent" @close="videos.looking.value = null" />
     <div v-if="appealing" class="sheet-mask" @click.self="appealing = null">
       <form class="sheet grp-report" data-testid="gc-appeal" @submit.prevent="sendAppeal">
         <div class="sheet-head row between"><b>{{ t('grp.v.appeal_title') }}</b><button type="button" class="btn link" @click="appealing = null">{{ t('close') }}</button></div>

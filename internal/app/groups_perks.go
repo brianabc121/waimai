@@ -81,7 +81,7 @@ func (a *App) offerRoom(ctx context.Context, q Querier, g *chatGroup, rules Grou
 // post except not counted. A group's own post with a coupon is one of the
 // day it goes out (PROFILE_MOMENTS_DESIGN §7.4; review 21f1e0c B38-4: it
 // was one of the day it was written, so a week of posts set for one noon
-// went past the day's offers), unless taken down before its time; whether
+// went past the day's offers), unless taken down before it went out; whether
 // the offers are paused or it is night is asked of that time too.
 func (a *App) offerRoomBut(ctx context.Context, q Querier, g *chatGroup, rules GroupRules, now time.Time, except int64) (OfferRoom, error) {
 	lim, err := storeGroupLimits(ctx, q, rules, g.BranchID)
@@ -95,7 +95,7 @@ func (a *App) offerRoomBut(ctx context.Context, q Querier, g *chatGroup, rules G
 	if err := q.QueryRow(ctx, `SELECT (SELECT count(*) FROM chat_group_messages WHERE group_id=$1 AND offer AND created_at >= $2 AND created_at < $3)
 		+ (SELECT count(*) FROM post_groups pg JOIN posts p ON p.id = pg.post_id
 			WHERE pg.group_id=$1 AND pg.offer AND pg.post_id <> $4 AND p.publish_at >= $2 AND p.publish_at < $3
-				AND NOT (p.status IN ('deleted', 'removed') AND p.gone_at IS NOT NULL AND p.gone_at < p.publish_at))`,
+				AND NOT p.never_out)`,
 		g.ID, start, end, except).Scan(&r.Sent); err != nil {
 		return r, err
 	}
@@ -1467,6 +1467,8 @@ func (a *App) RunGroupPerkClock(ctx context.Context) (int, error) {
 // more than a share of it (and at least a few people) left it or reported
 // it. The share is of the group as it was at the start: its members now
 // and those who left since. Only what happened after its last pause counts.
+// A meetup's group is not looked at: its people go with the meetup, not for
+// what is sent (review d70f746 B09…B23-10).
 func (a *App) GroupBrake(ctx context.Context) (int, error) {
 	rules, err := a.groupRules(ctx)
 	if err != nil {
@@ -1475,7 +1477,7 @@ func (a *App) GroupBrake(ctx context.Context) (int, error) {
 	rows, err := a.DB.Query(ctx, `WITH g AS (
 			SELECT g.id, g.branch_id, g.members, greatest(now() - make_interval(days => $1),
 				coalesce((SELECT max(l.at) FROM chat_group_log l WHERE l.group_id = g.id AND l.action IN ('brake', 'pause', 'unpause')), '-infinity')) AS since
-			FROM chat_groups g WHERE g.kind = 'fan' AND g.status = 'active' AND (g.offers_paused_until IS NULL OR g.offers_paused_until < now()))
+			FROM chat_groups g WHERE g.kind = 'fan' AND g.meetup_id IS NULL AND g.status = 'active' AND (g.offers_paused_until IS NULL OR g.offers_paused_until < now()))
 		SELECT g.id, g.branch_id, g.members,
 			(SELECT count(DISTINCT l.customer_id) FROM chat_group_log l WHERE l.group_id = g.id AND l.action = 'leave' AND l.at > g.since),
 			(SELECT count(DISTINCT x.who) FROM (

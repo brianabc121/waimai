@@ -29,20 +29,23 @@ export function deviceID(): string {
   return device
 }
 
+const queue: Mark[] = []
+// once a page: what was already sent
+const sent = new Set<string>()
+let timer: ReturnType<typeof setTimeout> | undefined
+
 // The city whose plaza the reader looks at, and where the reader is when
 // the plaza knows: a post's numbers are kept city by city too
 // (docs/PLAZA_HEAT_DESIGN.md §8), and a post opened from that plaza says
 // when it is there from afar (§7.3).
 export const reading: { city: number; at: [number, number] | null; name: string } = { city: 0, at: null, name: '' }
 export function readingCity(id: number, at: [number, number] | null = null, name = '') {
+  // what was seen so far was seen in the city before: sent as that one's
+  // (all that waited went as seen in the new one; review d70f746 F12-5)
+  if (id !== reading.city) while (queue.length) flush()
   if (id !== reading.city || name) reading.name = name
   reading.city = id; reading.at = at
 }
-
-const queue: Mark[] = []
-// once a page: what was already sent
-const sent = new Set<string>()
-let timer: ReturnType<typeof setTimeout> | undefined
 
 export function postEvent(id: number, k: PostEventKind, src: PostSrc = '') {
   if (!id) return

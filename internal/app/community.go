@@ -500,7 +500,7 @@ func (a *App) writer(ctx context.Context, q Querier, customerID int64) (*writerS
 	}
 	w := &writerState{handle: h}
 	err = q.QueryRow(ctx, `SELECT c.nickname, c.created_at, p.age_ok_at IS NOT NULL, p.rules_ok_at IS NOT NULL, p.muted_until, p.off_at IS NOT NULL, p.struck_at,
-			EXISTS (SELECT 1 FROM orders o WHERE o.customer_id = c.id AND o.fulfillment_status IN ('delivered', 'picked_up')),
+			EXISTS (SELECT 1 FROM orders o WHERE o.customer_id = c.id AND `+levelDoneSQL+`),
 			(SELECT count(*) FROM posts WHERE customer_id = c.id AND status IN ('published', 'folded')),
 			(SELECT count(*) FROM post_comments WHERE customer_id = c.id AND status IN ('published', 'folded'))
 			+ (SELECT count(*) FROM news_comments WHERE customer_id = c.id AND status IN ('published', 'folded')),

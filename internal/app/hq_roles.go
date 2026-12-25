@@ -706,7 +706,7 @@ func (a *App) storePeople(ctx context.Context, merchantID int64, q string, notHQ
 		WHERE b.merchant_id = $1 AND b.deleted_at IS NULL AND u.deleted_at IS NULL AND u.active
 		  AND NOT ($3 AND EXISTS (SELECT 1 FROM merchant_roles mr WHERE mr.merchant_id = $1 AND mr.user_id = u.id))
 		  AND ($2 = '' OR u.display_name ILIKE '%' || $2 || '%' OR u.username ILIKE '%' || $2 || '%' OR `+phoneHas("u.phone", "$4")+`)
-		ORDER BY u.display_name, u.id, b.id LIMIT 400`, []any{merchantID, likeEscape(q), notHQ, phoneSearch(q)}, func(r pgx.Rows) error {
+		ORDER BY u.display_name, u.id, b.id LIMIT 400`, []any{merchantID, likeEscape(q), notHQ, phoneLook(q)}, func(r pgx.Rows) error {
 		var c HQCandidate
 		var p HQPlace
 		if err := r.Scan(&c.UserID, &c.DisplayName, &c.Username, &c.Phone, &p.BranchID, &p.BranchName, &p.Role, &p.Via); err != nil {

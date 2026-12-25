@@ -11,8 +11,9 @@ import { computed, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { intlTag, t } from '../../i18n'
 import { copyCard } from '../../cardClip'
-import { clientId, groupError, myGroups, sendToGroup, type MyGroup } from '../../groups'
+import { groupError, myGroups, sendToGroup, type MyGroup } from '../../groups'
 import { inWeChat, newsPath, newsShareCode, sharedNews, type NewsShareWay, type NewsView } from '../../news'
+import { stableKey } from '../../retry'
 import { shareUrl } from '../../share'
 import { gateOr, note, signedIn } from '../feed/feed'
 import { drawNewsImage } from './newsImage'
@@ -105,19 +106,32 @@ const groups = ref<MyGroup[] | null>(null), group = ref<MyGroup | null>(null)
 const words = ref(''), sending = ref(false), groupErr = ref('')
 async function toGroups() {
   if (!(await signedIn(router))) return
-  view.value = 'groups'; groupErr.value = ''; group.value = null
+  view.value = 'groups'; groupErr.value = ''; group.value = null; carded.value = 0
   try { groups.value = (await myGroups()).groups.filter(g => g.status === 'active') } catch (e) { groupErr.value = groupError(e); groups.value = [] }
 }
+// carded: the group that has the card, but not their words after it: these
+// alone go again (they were lost without a word; review d70f746 F12-7). One
+// id per group and what is sent: tried again, nothing is said twice.
+const carded = ref(0)
+const cardId = stableKey(), lineId = stableKey()
+const wordsOnly = computed(() => !!group.value && carded.value === group.value.id)
 async function sendGroup() {
   const g = group.value
   if (!g || sending.value) return
   sending.value = true; groupErr.value = ''
   try {
-    await sendToGroup(g.id, { kind: 'cards', cards: [{ k: 'news', id: props.news.id }], client_id: clientId() })
+    if (carded.value !== g.id) await sendToGroup(g.id, { kind: 'cards', cards: [{ k: 'news', id: props.news.id }], client_id: cardId.for([g.id, props.news.id]) })
     // their line goes after the card, a message of its own as in the chat
     // (sent with the card it was checked and then kept nowhere)
     const line = words.value.trim()
-    if (line) await sendToGroup(g.id, { kind: 'text', body: line, client_id: clientId() }).catch(() => null)
+    if (line) {
+      carded.value = g.id
+      try { await sendToGroup(g.id, { kind: 'text', body: line, client_id: lineId.for([g.id, line]) }) } catch (e) {
+        groupErr.value = t('nw.s_words_failed', { name: g.name, why: groupError(e) })
+        sending.value = false
+        return
+      }
+    }
     note(t('nw.s_group_sent', { name: g.name }))
     emit('close')
   } catch (e) {
@@ -179,7 +193,7 @@ async function sendGroup() {
           <textarea v-model="words" rows="2" maxlength="200" :placeholder="t('nw.s_group_ph')" data-testid="share-group-words"></textarea>
         </template>
         <div v-if="groupErr" class="banner bad small" data-testid="share-group-error">{{ groupErr }}</div>
-        <button v-if="groups?.length" type="button" class="btn primary block" :disabled="!group || sending" data-testid="share-group-send" @click="sendGroup">{{ t('nw.c_send') }}</button>
+        <button v-if="groups?.length" type="button" class="btn primary block" :disabled="!group || sending || (wordsOnly && !words.trim())" data-testid="share-group-send" @click="sendGroup">{{ t(wordsOnly ? 'nw.s_words_again' : 'nw.c_send') }}</button>
       </div>
       <div class="sheet-foot"><button type="button" class="btn block" @click="emit('close')">{{ t('cancel') }}</button></div>
     </div>

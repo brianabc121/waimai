@@ -1280,7 +1280,9 @@ func TestBalanceSampleInterStore(t *testing.T) {
 		Consent: "in_person", Amount: i64(8000)}, w.owner[w.ortigas])
 	noErr(t, err)
 	checked(t, "B-S44 80.00 kept as a balance at Ortigas", o.ID)
-	noErr(t, a.RevokeCreditRefund(ctx, rq.RefundID, uniq("rv"), w.owner[w.ortigas]))
+	tells(t, "B-S44 paid in cash instead", w.ortigas, []int64{o.ID}, func() {
+		noErr(t, a.RevokeCreditRefund(ctx, rq.RefundID, uniq("rv"), w.owner[w.ortigas]))
+	})
 	checked(t, "B-S44 Ortigas pays the 80.00 in cash instead", o.ID)
 	o = w.order(t, w.bgc, phoneB, true, "B-S44 B spends at BGC")
 	if o.CreditPaid != 15000 || o.StoredPrincipalPaid != 10000 || o.StoredBonusPaid != 0 {

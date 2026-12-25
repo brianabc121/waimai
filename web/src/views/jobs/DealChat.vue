@@ -22,7 +22,7 @@ import MediaViewer, { type ViewPic } from '../im/MediaViewer.vue'
 import ConvFindBar from '../im/ConvFindBar.vue'
 import { dayLabel, layout } from '../../im/msgs'
 import { useChatScroll } from '../../im/scroll'
-import { leftAfter } from '../../im/afterSend'
+import { backIn } from '../../im/afterSend'
 import { draftOf, setDraft, touched } from '../../im/local'
 import { heard, pinger, typingAt, typingOf, typingText } from '../../im/typing'
 import '../im/im.css'
@@ -91,19 +91,20 @@ async function send() {
   const text = body.value.trim()
   if (!text || busy.value) return
   busy.value = true; error.value = ''
+  // the words and the message they answer (§6.7) leave the box now: what is
+  // typed or picked while they go is the next message's (im/afterSend.ts)
+  const sent = body.value, quoted = quoting.value, key = props.draftKey
+  body.value = ''; quoting.value = null
   try {
     ping.reset()
-    // the message it answers (§6.7)
-    const sent = body.value, quoted = quoting.value
     const r = await sendDeal(props.at, text, clientId(), locale.value, quoted?.id ?? 0)
-    // only what was sent goes: words typed while it went stay in the box
-    // (F11b-14), without the sent ones in front of them, and so does a
-    // message picked to answer meanwhile (im/afterSend.ts)
-    body.value = leftAfter(body.value, sent)
-    if (quoting.value === quoted) quoting.value = null
     if (r.tips?.length) say(t('dl.tip_sent', { tips: r.tips.map(riskText).join(' ') }))
     emit('changed'); touched()
-  } catch (e) { error.value = errText(e); if (props.errorOf) emit('changed') }
+  } catch (e) {
+    if (closed) { if (key) setDraft(key, backIn(draftOf(key), sent)) } else body.value = backIn(body.value, sent)
+    quoting.value ??= quoted
+    error.value = errText(e); if (props.errorOf) emit('changed')
+  }
   busy.value = false
 }
 async function block() {
@@ -144,7 +145,7 @@ watch(lastId, (id, was) => {
 const route = useRoute()
 const searching = ref(route.query.search === '1')
 const findIn = computed(() => {
-  const m = /^(deal|job|dm):(\d+)$/.exec(props.typingKey ?? '')
+  const m = /^(deal|job|dm|yp):(\d+)$/.exec(props.typingKey ?? '')
   return m && props.side === 'customer' ? { kind: m[1], id: Number(m[2]) } : null
 })
 function locate(id: string) {
@@ -163,7 +164,8 @@ onMounted(() => {
 // the words not sent stay on this device (§6.5)
 let draftTimer = 0
 watch(body, v => { if (!props.draftKey) return; clearTimeout(draftTimer); draftTimer = window.setTimeout(() => setDraft(props.draftKey!, v), 300) })
-onBeforeUnmount(() => { if (props.draftKey) { clearTimeout(draftTimer); setDraft(props.draftKey, body.value) } })
+let closed = false
+onBeforeUnmount(() => { closed = true; if (props.draftKey) { clearTimeout(draftTimer); setDraft(props.draftKey, body.value) } })
 
 // ---- a message's menu, quoting, reactions and recalling (docs/IM_UX_DESIGN.md §6.6–§6.9) ----
 // words and photos; the cards and the platform's lines have their own buttons
@@ -189,7 +191,8 @@ const videos = useChatVideos({
   base: () => props.at.base,
   title: () => props.title || t('dl.them'),
   ping: () => props.typingKey ? () => typingAt(props.at.base)('video') : undefined,
-  reply: () => { const q = quoting.value; quoting.value = null; return q ? String(q.id) : '' },
+  reply: () => quoting.value ? String(quoting.value.id) : '',
+  answered: id => { if (String(quoting.value?.id) === id) quoting.value = null },
   blocked: () => !writable.value,
   say,
   on: () => !!props.deal.video,
@@ -370,7 +373,7 @@ function key(e: KeyboardEvent) {
       @react="e => msgMenu && acts.react(msgMenu.m, e)" @reply="msgMenu && acts.quote(msgMenu.m)" @copy="msgMenu && acts.copy(msgMenu.m)" @recall="msgMenu && acts.recall(msgMenu.all)"
       @close="msgMenu = null" />
     <div v-if="toast" class="ix-toast" role="status" data-testid="deal-toast">{{ toast }}</div>
-    <ChatVideoPick v-if="videos.looking.value" :it="videos.looking.value" @close="videos.looking.value = null" />
+    <ChatVideoPick v-if="videos.looking.value" :it="videos.looking.value" @sent="videos.sent" @close="videos.looking.value = null" />
   </div>
 </template>
 

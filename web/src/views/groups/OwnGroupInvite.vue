@@ -33,7 +33,9 @@ async function load() {
   try {
     view.value = await groupPage(gid.value)
     link.value = await ownLink(gid.value)
-    qr.value = await inviteQR(url.value, 440)
+    // the picture is one way to show the link: without it the link, copying
+    // and sharing are still there (review d70f746 F21-15)
+    qr.value = await inviteQR(url.value, 440).catch(() => '')
   } catch (e) { link.value = null; qr.value = ''; error.value = ownError(e) }
 }
 onMounted(load)
@@ -81,7 +83,7 @@ async function reset() {
         <b class="ugi-name">{{ view.group.name }}</b>
         <small class="muted">{{ line }}</small>
         <img v-if="qr" class="ugi-qr" :src="qr" :alt="t('gsh.alt', { group: view.group.name })" data-testid="ug-inv-qr" />
-        <small class="muted">{{ t('ug.inv_scan') }}</small>
+        <small v-if="qr" class="muted">{{ t('ug.inv_scan') }}</small>
         <small class="muted" data-testid="ug-inv-until">{{ until }}<template v-if="link.max_uses"> · {{ t('ug.inv_uses', { n: link.uses, max: link.max_uses }) }}</template></small>
       </div>
       <div class="ugi-acts">

@@ -157,7 +157,8 @@ function goBack() { if (window.history.state?.back) router.back(); else void toC
         </template>
         <div class="gh-btns">
           <button type="button" class="btn primary" data-testid="gh-chat" @click="toChat()">{{ t('gh.open_chat') }}</button>
-          <button type="button" class="btn" data-testid="gh-share" @click="sharing = true">{{ t('gh.share') }}</button>
+          <!-- a meetup's group has no code: nobody comes in by one -->
+          <button v-if="home.code" type="button" class="btn" data-testid="gh-share" @click="sharing = true">{{ t('gh.share') }}</button>
           <router-link v-if="home.slug" class="btn" :to="`/chat/${home.slug}`" data-testid="gh-dm">{{ t('gh.dm_store') }}</router-link>
         </div>
       </section>

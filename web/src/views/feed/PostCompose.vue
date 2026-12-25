@@ -107,6 +107,7 @@ async function addPics(e: Event) {
 const { room, own, input: videoInput, ask: askVideo, picked: videoPicked, dropped, ok: videoOk, later: videoLater, posted: videoPosted } = useOwnVideo({
   base: `/merchant/branches/${props.bid}`, draft: 'post-draft:' + props.bid, editing,
   waits: () => ['scheduled', 'preparing', 'pending'].includes(props.post!.status), had: () => props.post?.media[0]?.video ?? 0,
+  taken: () => f.media.length > 0 || uploading.value > 0,
   words: () => ({ f, views }),
   put: d => {
     Object.assign(views, d.views); Object.assign(f, d.f, { media: [] })
@@ -167,6 +168,9 @@ watch(() => f.brand, () => { f.groups = f.groups.filter(id => brandGroups.value.
 const toGroups = computed(() => f.audience === 'groups')
 const pickedGroups = computed(() => brandGroups.value.filter(g => f.groups.includes(g.id)))
 function pickGroup(id: number, on: boolean) { f.groups = on ? [...f.groups.filter(x => x !== id), id] : f.groups.filter(x => x !== id) }
+// set for another day, today's room says nothing of it: the server asks the
+// groups for that day (review d70f746 B38…-4)
+const today = computed(() => !f.later || !f.at || f.at.slice(0, 10) === local(new Date()).slice(0, 10))
 const roomLine = computed(() => pickedGroups.value.map(g => t('gh.room_one', { name: g.name, n: g.posts?.left ?? 3, p: g.posts?.pings ?? 1 })).join('；'))
 
 const can = computed(() => !busy.value && !uploading.value && (f.body.trim() || f.media.length || own.value) && videoOk.value && (!f.later || !!f.at) && (editing || !toGroups.value || f.groups.length > 0))
@@ -279,13 +283,13 @@ async function save() {
           <div v-if="toGroups" class="to-groups" data-testid="pc-groups">
             <p v-if="!brandGroups.length" class="muted small">{{ t('gh.no_groups') }}</p>
             <label v-for="g in brandGroups" :key="g.id" class="to-g" data-testid="pc-group" :data-id="g.id">
-              <input type="checkbox" :checked="f.groups.includes(g.id)" :disabled="(g.posts?.left ?? 3) === 0" @change="pickGroup(g.id, ($event.target as HTMLInputElement).checked)" />
+              <input type="checkbox" :checked="f.groups.includes(g.id)" :disabled="today && (g.posts?.left ?? 3) === 0 && !f.groups.includes(g.id)" @change="pickGroup(g.id, ($event.target as HTMLInputElement).checked)" />
               <span class="gname">{{ g.name }}</span><small class="muted">{{ t('grp.members', { n: g.members }) }}</small></label>
             <small class="muted">{{ t('gh.to_brand_only', { brand: brandRef?.name ?? '' }) }}</small>
           </div>
           <template v-if="toGroups">
             <label class="chk"><input v-model="f.ping" type="checkbox" data-testid="pc-ping" /> {{ t('gh.ping') }}</label>
-            <p v-if="pickedGroups.length" class="to-room small" data-testid="pc-room">{{ t('gh.room', { lines: roomLine }) }}</p>
+            <p v-if="pickedGroups.length && today" class="to-room small" data-testid="pc-room">{{ t('gh.room', { lines: roomLine }) }}</p>
           </template>
         </div>
       </section>

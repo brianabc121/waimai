@@ -46,6 +46,8 @@ const cities = ref<PlazaCity[]>([])
 const orders = ref<TagOrder[]>([])
 const picking = ref(false), pickOrder = ref(''), pickItems = ref<number[]>([])
 // a post being changed keeps its store: only the words, pictures and topic change (Q31)
+// …and the story or the group order it passes on: such a post needs no words (review d70f746 F12-11)
+const carries = ref(false)
 const fixedTag = ref<{ name: string; items: string[] } | null>(null)
 const key = newKey()
 let photoKey = 0
@@ -95,6 +97,7 @@ const had = ref<PostMedia | null>(null), waits = ref(false)
 const { room, own, input: videoInput, ask: askVideo, picked, dropped, ok: videoOk, later, posted } = useOwnVideo({
   base: PERSON, draft: 'plaza-draft', editing: editing.value, waits: () => waits.value, had: () => had.value?.video ?? 0,
   plaza: () => cityID.value || where.value?.city?.id || 0,
+  taken: () => form.photos.length > 0, alone: !!newsID || !!goCode,
   words: () => ({ body: form.body, topic: form.topic, order: form.order, items: form.items }),
   put: d => { if (!form.body.trim()) Object.assign(form, d, form.order ? { order: form.order, items: form.items } : {}) },
   say: e => { state.error = e },
@@ -107,7 +110,7 @@ function gate() { fx.gate = { age_min: Number(job.details?.age_min ?? 0), then: 
 watch(() => own.value && job.step === 'failed' && job.error === 'COMMUNITY_GATE', v => { if (v) gate() })
 const another = () => { if (job.error === 'COMMUNITY_GATE') gate(); else void askVideo() }
 const canSend = computed(() => !state.busy && !uploading.value && videoOk.value && had.value?.way?.state !== 'failed'
-  && (!!form.body.trim() || form.photos.length > 0 || own.value || !!had.value || !!news.value || !!goView.value))
+  && (!!form.body.trim() || form.photos.length > 0 || own.value || !!had.value || !!news.value || !!goView.value || carries.value))
 async function openMove() {
   if (!addrs.value.length) addrs.value = (await listAddresses().catch(() => null))?.addresses.filter(a => a.lat != null && a.lng != null) ?? []
   moving.value = true
@@ -137,6 +140,7 @@ onMounted(async () => {
       form.topic = p.topic || 'show'
       waits.value = p.status === 'preparing'
       had.value = p.media.find(m => !!m.video) ?? null
+      carries.value = p.cards.length > 0
       form.photos = p.media.filter(m => m.t === 'image').map(m => ({ url: m.url, w: m.w ?? 0, h: m.h ?? 0, key: ++photoKey }))
       if (p.tag) fixedTag.value = { name: p.tag.store.name ?? '', items: p.tag.items.map(itemName) }
     } catch (e) { state.error = plazaError(e) }
@@ -186,10 +190,10 @@ function toggleSame(id: number) {
 
 // ---- sending ----
 async function publish(anyway = false) {
-  if (!canSend.value) { if (!form.body.trim() && !form.photos.length && !own.value && !had.value && !news.value && !goView.value) state.error = t('pz.need_body'); return }
+  if (!canSend.value) { if (!form.body.trim() && !form.photos.length && !own.value && !had.value && !news.value && !goView.value && !carries.value) state.error = t('pz.need_body'); return }
   state.busy = true; state.error = ''; state.kind = false
   const body = {
-    body: form.body.trim(), photos: form.photos.map(p => ({ url: p.url, w: p.w, h: p.h })), video: own.value ? mediaOf(job) : had.value ? { ...had.value, way: undefined } : undefined, topic: news.value || goCode ? '' : form.topic, news_id: news.value?.id,
+    body: form.body.trim(), photos: own.value ? [] : form.photos.map(p => ({ url: p.url, w: p.w, h: p.h })), video: own.value ? mediaOf(job) : had.value ? { ...had.value, way: undefined } : undefined, topic: news.value || goCode ? '' : form.topic, news_id: news.value?.id,
     go_code: goCode || undefined, order_no: goCode ? '' : form.order, items: form.items, at: spot.value, plaza_id: Number(route.query.city) || 0, anyway, lang: document.documentElement.lang || '',
   }
   try {
