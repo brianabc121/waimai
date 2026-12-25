@@ -34,6 +34,13 @@ func TestWalletCheckOverAll(t *testing.T) {
 	}
 }
 
+// The check of the books looks at many orders at once: it must say of each
+// what it says of that order alone (docs/RECOMPUTE_DESIGN.md CF7).
+func TestBooksTogetherAsAlone(t *testing.T) {
+	need(t)
+	booksTogetherAsAlone(t)
+}
+
 // Every store's books that the tests of the package moved (docs/PRICING_CHECK.md
 // §2.2g, KC1–KC5): the sums, the worth of a book, and the replay.
 func TestStockCheckOverAll(t *testing.T) {

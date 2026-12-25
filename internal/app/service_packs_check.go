@@ -10,58 +10,59 @@ import (
 // The session cards' rules (docs/BALANCE_CHECK.md W21–W25), checked with the
 // rest of the books by make balance-check, cmd/pricecheck and every night.
 
-// checkOrderPacks checks W22 on one order: what cards paid adds up from the
-// uses, the books took it from the cards, and what refunds gave back to the
-// cards is what the uses given back had paid.
-func checkOrderPacks(ctx context.Context, q Querier, orderID int64) []string {
-	var bad []string
-	fail := func(f string, v ...any) { bad = append(bad, fmt.Sprintf(f, v...)) }
-	var paid, prin, disc, usesV, usesP, usesD, bookP, bookD, bookS int64
-	var refundPart, backV, backP, backD, rbookP, rbookD, rbookS int64
-	var strays int
-	err := q.QueryRow(ctx, `SELECT o.pack_paid, o.pack_principal_paid, o.pack_discount_paid,
-		COALESCE((SELECT sum(u.value) FROM pack_uses u WHERE u.order_id = o.id), 0),
-		COALESCE((SELECT sum(u.principal) FROM pack_uses u WHERE u.order_id = o.id), 0),
-		COALESCE((SELECT sum(u.discount) FROM pack_uses u WHERE u.order_id = o.id), 0),
-		-COALESCE((SELECT sum(p.amount) FROM wallet_journals j JOIN wallet_postings p ON p.journal_id = j.id
-			JOIN wallet_accounts w ON w.id = p.account_id WHERE j.order_id = o.id AND j.kind = 'pack_use' AND w.kind = 'pack_principal'), 0),
-		-COALESCE((SELECT sum(p.amount) FROM wallet_journals j JOIN wallet_postings p ON p.journal_id = j.id
-			JOIN wallet_accounts w ON w.id = p.account_id WHERE j.order_id = o.id AND j.kind = 'pack_use' AND w.kind = 'store_pack_discount'), 0),
-		COALESCE((SELECT sum(p.amount) FROM wallet_journals j JOIN wallet_postings p ON p.journal_id = j.id
-			JOIN wallet_accounts w ON w.id = p.account_id WHERE j.order_id = o.id AND j.kind = 'pack_use' AND w.kind = 'store_pack_sales'), 0),
-		COALESCE((SELECT sum(r.pack_part) FROM order_refunds r WHERE r.order_id = o.id), 0),
-		COALESCE((SELECT sum(u.value) FROM pack_uses u WHERE u.order_id = o.id AND u.returned_at IS NOT NULL), 0),
-		COALESCE((SELECT sum(u.principal) FROM pack_uses u WHERE u.order_id = o.id AND u.returned_at IS NOT NULL), 0),
-		COALESCE((SELECT sum(u.discount) FROM pack_uses u WHERE u.order_id = o.id AND u.returned_at IS NOT NULL), 0),
-		COALESCE((SELECT sum(p.amount) FROM wallet_journals j JOIN wallet_postings p ON p.journal_id = j.id
-			JOIN wallet_accounts w ON w.id = p.account_id WHERE j.order_id = o.id AND j.kind = 'pack_return' AND w.kind = 'pack_principal'), 0),
-		COALESCE((SELECT sum(p.amount) FROM wallet_journals j JOIN wallet_postings p ON p.journal_id = j.id
-			JOIN wallet_accounts w ON w.id = p.account_id WHERE j.order_id = o.id AND j.kind = 'pack_return' AND w.kind = 'store_pack_discount'), 0),
-		-COALESCE((SELECT sum(p.amount) FROM wallet_journals j JOIN wallet_postings p ON p.journal_id = j.id
-			JOIN wallet_accounts w ON w.id = p.account_id WHERE j.order_id = o.id AND j.kind = 'pack_return' AND w.kind = 'store_pack_sales'), 0),
-		(SELECT count(*)::int FROM pack_uses u JOIN order_items i ON i.id = u.order_item_id
-			WHERE u.order_id = o.id AND (i.order_id <> o.id OR i.line_kind <> 'service' OR i.qty <> 1))
-		FROM orders o WHERE o.id = $1`, orderID).Scan(&paid, &prin, &disc, &usesV, &usesP, &usesD, &bookP, &bookD, &bookS,
-		&refundPart, &backV, &backP, &backD, &rbookP, &rbookD, &rbookS, &strays)
-	if err != nil {
-		return []string{"W22 read: " + err.Error()}
-	}
-	if paid != usesV || prin != usesP || disc != usesD {
-		fail("W22 cards paid %d (%d + %d), the uses add up to %d (%d + %d)", paid, prin, disc, usesV, usesP, usesD)
-	}
-	if bookP != prin || bookD != disc || bookS != paid {
-		fail("W22 the books took %d + %d from cards for %d, the order says %d + %d", bookP, bookD, bookS, prin, disc)
-	}
-	if refundPart != backV {
-		fail("W22 refunds gave %d back to cards, the uses given back paid %d", refundPart, backV)
-	}
-	if rbookP != backP || rbookD != backD || rbookS != backV {
-		fail("W22 the books gave %d + %d back to cards for %d, the uses %d + %d", rbookP, rbookD, rbookS, backP, backD)
-	}
-	if strays > 0 {
-		fail("W22 %d uses on a line of another order or not one service", strays)
-	}
-	return bad
+// checkOrdersPacks checks W22 on the orders: what cards paid adds up from
+// the uses, the books took it from the cards, and what refunds gave back to
+// the cards is what the uses given back had paid.
+func checkOrdersPacks(ctx context.Context, q Querier, ids []int64, bad orderProblems) error {
+	return rowsEach(ctx, q, `SELECT o.id, o.pack_paid, o.pack_principal_paid, o.pack_discount_paid,
+			COALESCE(u.value, 0), COALESCE(u.principal, 0), COALESCE(u.discount, 0),
+			COALESCE(b.principal, 0), COALESCE(b.discount, 0), COALESCE(b.sales, 0), COALESCE(r.pack_part, 0),
+			COALESCE(u.back_value, 0), COALESCE(u.back_principal, 0), COALESCE(u.back_discount, 0),
+			COALESCE(b.back_principal, 0), COALESCE(b.back_discount, 0), COALESCE(b.back_sales, 0), COALESCE(u.strays, 0)
+		FROM orders o
+		LEFT JOIN (SELECT u.order_id, sum(u.value) AS value, sum(u.principal) AS principal, sum(u.discount) AS discount,
+				sum(u.value) FILTER (WHERE u.returned_at IS NOT NULL) AS back_value,
+				sum(u.principal) FILTER (WHERE u.returned_at IS NOT NULL) AS back_principal,
+				sum(u.discount) FILTER (WHERE u.returned_at IS NOT NULL) AS back_discount,
+				count(*) FILTER (WHERE i.order_id <> u.order_id OR i.line_kind <> 'service' OR i.qty <> 1) AS strays
+			FROM pack_uses u LEFT JOIN order_items i ON i.id = u.order_item_id
+			WHERE u.order_id = ANY($1) GROUP BY u.order_id) u ON u.order_id = o.id
+		LEFT JOIN (SELECT j.order_id,
+				-sum(p.amount) FILTER (WHERE j.kind = 'pack_use' AND w.kind = 'pack_principal') AS principal,
+				-sum(p.amount) FILTER (WHERE j.kind = 'pack_use' AND w.kind = 'store_pack_discount') AS discount,
+				sum(p.amount) FILTER (WHERE j.kind = 'pack_use' AND w.kind = 'store_pack_sales') AS sales,
+				sum(p.amount) FILTER (WHERE j.kind = 'pack_return' AND w.kind = 'pack_principal') AS back_principal,
+				sum(p.amount) FILTER (WHERE j.kind = 'pack_return' AND w.kind = 'store_pack_discount') AS back_discount,
+				-sum(p.amount) FILTER (WHERE j.kind = 'pack_return' AND w.kind = 'store_pack_sales') AS back_sales
+			FROM wallet_journals j JOIN wallet_postings p ON p.journal_id = j.id JOIN wallet_accounts w ON w.id = p.account_id
+			WHERE j.order_id = ANY($1) AND j.kind IN ('pack_use', 'pack_return') GROUP BY j.order_id) b ON b.order_id = o.id
+		LEFT JOIN (SELECT r.order_id, sum(r.pack_part) AS pack_part FROM order_refunds r
+			WHERE r.order_id = ANY($1) GROUP BY r.order_id) r ON r.order_id = o.id
+		WHERE o.id = ANY($1)`, []any{ids}, func(r pgx.Rows) error {
+		var id, paid, prin, disc, usesV, usesP, usesD, bookP, bookD, bookS int64
+		var refundPart, backV, backP, backD, rbookP, rbookD, rbookS int64
+		var strays int
+		if err := r.Scan(&id, &paid, &prin, &disc, &usesV, &usesP, &usesD, &bookP, &bookD, &bookS,
+			&refundPart, &backV, &backP, &backD, &rbookP, &rbookD, &rbookS, &strays); err != nil {
+			return err
+		}
+		if paid != usesV || prin != usesP || disc != usesD {
+			bad.fail(id, "W22 cards paid %d (%d + %d), the uses add up to %d (%d + %d)", paid, prin, disc, usesV, usesP, usesD)
+		}
+		if bookP != prin || bookD != disc || bookS != paid {
+			bad.fail(id, "W22 the books took %d + %d from cards for %d, the order says %d + %d", bookP, bookD, bookS, prin, disc)
+		}
+		if refundPart != backV {
+			bad.fail(id, "W22 refunds gave %d back to cards, the uses given back paid %d", refundPart, backV)
+		}
+		if rbookP != backP || rbookD != backD || rbookS != backV {
+			bad.fail(id, "W22 the books gave %d + %d back to cards for %d, the uses %d + %d", rbookP, rbookD, rbookS, backP, backD)
+		}
+		if strays > 0 {
+			bad.fail(id, "W22 %d uses on a line of another order or not one service", strays)
+		}
+		return nil
+	})
 }
 
 // checkPacks checks the cards against the books: every customer's card
