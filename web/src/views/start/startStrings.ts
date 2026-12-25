@@ -155,6 +155,27 @@ extend({
   'ho.open_sub': ['选你要做的方式。开通后店铺变成“筹备中”，按开店引导加商品、设收款，开始营业后顾客就能下单；招聘照常。', 'Choose how you sell. The store then gets ready: follow the opening guide to add items and payments, and customers can order once you open. Hiring goes on.'],
   'ho.open_go': ['开通', 'Start'],
 
+  // the guide of a real estate agent's store (docs/HOMES_DESIGN.md FY55)
+  'fy.sm.g.title': ['房产中介开店引导', 'Getting started'],
+  'fy.sm.g.sub': ['做完一项自动打勾。发出第一套房源，找房的人就能在广场“房屋”里看到你。', 'Each step ticks itself when done. List your first home and people looking see you under Homes in the plaza.'],
+  'fy.sm.g.ready': ['都做好了，等着有人来问吧', 'All done: the questions will come in'],
+  'fy.sm.g.link': ['你的店铺页', 'Your page'],
+  'fy.sm.g.link_hint': ['找房的人看到你的执照号和在租在售的房源。', 'People see your license numbers and the homes you have up.'],
+  'fy.sm.g.archived': ['半年没有发房源、也没人登录，已经自动归档，找房的人看不到。恢复后接着发。', 'No homes and no sign-ins for half a year, so it was archived and nobody sees it. Bring it back to list again.'],
+  'fy.sm.g.s.place': ['门店位置', 'Where you are'],
+  'fy.sm.g.w.place': ['店铺页上显示门店在哪；注册时已经选好，不准可以再改。只能发门店所在国家的房子。', 'Your page shows where the store is. You chose it when signing up; change it if it is off. You list homes in this country.'],
+  'fy.sm.g.s.house_no': ['填执照号', 'Your license numbers'],
+  'fy.sm.g.w.house_no': ['门店的中介执照号和你自己的执照号显示在每套房源上，旁边有“怎么核对”。国家要求必填时，没填发不了房源。', 'The store\'s number and your own are shown on every home, with “How to check”. Where the country asks for them, a home cannot be listed without them.'],
+  'fy.sm.g.d.house_no': ['点“去做”到“房源”页|在右边“执照号”里点“改”|填门店的号和你自己的号，点“保存”', 'Choose "Go" to open Homes|Under “License numbers” on the right, choose "Edit"|Put the store\'s number and your own, and save'],
+  'fy.sm.g.s.house': ['发第一套房源', 'List your first home'],
+  'fy.sm.g.w.house': ['照片、价钱、中介费和签之前要知道的写清楚，附近找房的人马上就能看到；门店刚开始发的几套平台先看一下。', 'With photos, the price, your fee and what to know before signing, people near you see it at once; the store\'s first few are checked first.'],
+  'fy.sm.g.d.house': ['点“发布房源”|选出租、出售或商铺写字楼，上传照片|填位置、价钱和中介费|点“发布”', 'Choose "List a home"|Rent, sell or a shop or office, and upload the photos|Give where it is, the price and your fee|List it'],
+  'fy.sm.g.s.staff': ['请同事加入', 'Invite your colleagues'],
+  'fy.sm.g.w.staff': ['同事加入后各发自己负责的房源、回自己的会话，各填自己的执照号（可以不请）。', 'Colleagues list the homes they handle, answer their own conversations and put their own numbers (optional).'],
+  'fy.sm.g.s.images': ['头像和门口照片', 'Logo and a picture of your door'],
+  'fy.sm.g.w.images': ['有头像和门口照片的中介，找房的人更放心（可以不传）。', 'People trust an agency with a logo and a picture of its door (optional).'],
+  'fy.sm.g.d.images': ['上传头像（方图）|上传门口或店里的照片（横图）|点“保存”', 'Upload the logo (square)|Upload a picture of your door or inside (wide)|Save'],
+
   // after opening
   'og.opened_title': ['开张大吉！', 'You are open!'],
   'og.opened_sub': ['店铺已经开始营业，顾客现在就能下单。把店铺链接发给顾客吧。', 'Customers can order now. Send them your store link.'],

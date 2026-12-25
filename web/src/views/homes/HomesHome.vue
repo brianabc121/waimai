@@ -2,8 +2,8 @@
 // The plaza's channel 房屋 (docs/HOMES_DESIGN.md §5, FY1–FY10, 效果图 01 and
 // 03): homes to rent and to buy in the city's circle, newest first by the day
 // each first went out (nothing pays to come first), then what is further in
-// the country. Two tabs in the first batch, 租房 and 买房 (/homes, /homes/sale;
-// the last one is remembered); filters: how it is let, the price, bedrooms,
+// the country. Three tabs, 租房, 买房 and 商铺写字楼 (/homes, /homes/sale,
+// /homes/biz; the last one is remembered; shops are the stores', FY17); filters: how it is let, the price, bedrooms,
 // furniture, pets, cooking, a short stay, when one can move in, a video, a
 // foreigner may buy. On a computer one wide card a row and, on the right,
 // "我的房源" and the advice against scams; on a phone a big card each and the
@@ -17,7 +17,7 @@ import { mall, regionName, shortPlace, start } from '../../mall'
 import { channelCity, type PlazaCity } from '../../plaza'
 import { wide } from '../../wide'
 import {
-  HOUSE_BEDS, HOUSE_FURNISH, HOUSE_RENT_KINDS, HOUSE_SORTS, HOUSE_TABS, favHouse, homesError, houseList, housesHome,
+  HOUSE_BEDS, HOUSE_BIZ_DEALS, HOUSE_BIZ_KINDS, HOUSE_FURNISH, HOUSE_RENT_KINDS, HOUSE_SALE_KINDS, HOUSE_SORTS, HOUSE_TABS, favHouse, homesError, houseList, housesHome,
   type HouseAsk, type HouseCard, type HouseDeal, type HousesHome,
 } from '../../homes'
 import MallLocation from '../mall/MallLocation.vue'
@@ -30,7 +30,9 @@ const props = defineProps<{ tab?: string }>()
 const router = useRouter()
 const TAB_KEY = 'homes-tab'
 const kept = (() => { try { return localStorage.getItem(TAB_KEY) } catch { return null } })()
-const tab = ref<HouseDeal>(props.tab === 'sale' ? 'sale' : props.tab === undefined && kept === 'sale' ? 'sale' : 'rent')
+// a third tab, 商铺写字楼 (/homes/biz), for what stores list (FY17)
+const tabOf = (s?: string | null): HouseDeal | '' => s === 'sale' || s === 'biz' ? s : ''
+const tab = ref<HouseDeal>(tabOf(props.tab) || (props.tab === undefined && tabOf(kept)) || 'rent')
 const home = ref<HousesHome | null>(null)
 const list = ref<HouseCard[] | null>(null), more = ref(false), total = ref(0), mode = ref('open'), currency = ref('')
 const far = ref<HouseCard[]>([]), farMore = ref(false)
@@ -38,18 +40,23 @@ const error = ref(''), busy = ref(false), typed = ref(''), q = ref(''), note = r
 const showLoc = ref(false), showFilter = ref(false)
 const { list: cityList, city, choosing, init: initCity, pick } = channelCity()
 const place = computed(() => city.value?.name ?? (mall.loc ? shortPlace(mall.loc.name || regionName(mall.loc.region)) : t('jb.choose_loc')))
-const blank = () => ({ sort: 'new', kind: '', min: '', max: '', beds: [] as number[], furnish: '', pets: false, cook: false, short: false, move: '', video: false, foreign: false })
+const blank = () => ({ sort: 'new', kind: '', biz: '', min: '', max: '', beds: [] as number[], furnish: '', pets: false, cook: false, short: false, move: '', video: false, foreign: false })
 const f = reactive(blank())
 const cur = computed(() => currency.value || home.value?.currency || '')
 // how many filters are on, beside the tab and the order
-const filters = computed(() => [f.kind, f.min || f.max, f.beds.length, f.furnish, f.pets, f.cook, f.short, f.move, f.video, f.foreign].filter(Boolean).length)
+const filters = computed(() => [f.kind, f.biz, f.min || f.max, f.beds.length, f.furnish, f.pets, f.cook, f.short, f.move, f.video, f.foreign].filter(Boolean).length)
+// the kinds of each tab: how it is let, built or not, a shop, an office or a warehouse
+const kinds = computed<readonly string[]>(() => tab.value === 'rent' ? HOUSE_RENT_KINDS : tab.value === 'sale' ? HOUSE_SALE_KINDS : HOUSE_BIZ_KINDS)
+const kindLabel = computed(() => t(tab.value === 'rent' ? 'fy.fl.kind' : tab.value === 'sale' ? 'fy.fl.sale_kind' : 'fy.fl.biz_kind'))
+const priceLabel = computed(() => t(tab.value === 'rent' || tab.value === 'biz' && f.biz !== 'sale' ? 'fy.fl.price_rent' : 'fy.fl.price_sale'))
+watch(tab, () => { f.kind = ''; f.biz = '' })
 // those only the sheet holds on a computer
 const extra = computed(() => [f.furnish, f.cook, f.short, f.move, f.foreign].filter(Boolean).length)
 const minor = (s: string) => { const n = Number(s); return s !== '' && n > 0 ? Math.round(n * 100) : undefined }
 const ask = (offset: number, isFar = false): HouseAsk => ({
   plaza: city.value?.id, far: isFar, tab: tab.value, sort: f.sort === 'new' ? undefined : f.sort, q: q.value || undefined,
-  kind: tab.value === 'rent' ? f.kind || undefined : undefined, min_price: minor(f.min), max_price: minor(f.max),
-  beds: f.beds.length ? f.beds.join(',') : undefined, furnish: tab.value === 'rent' ? f.furnish || undefined : undefined,
+  kind: f.kind || undefined, biz_deal: tab.value === 'biz' ? f.biz || undefined : undefined, min_price: minor(f.min), max_price: minor(f.max),
+  beds: f.beds.length && tab.value !== 'biz' ? f.beds.join(',') : undefined, furnish: tab.value === 'rent' ? f.furnish || undefined : undefined,
   pets: tab.value === 'rent' && f.pets, cook: tab.value === 'rent' && f.cook, short: tab.value === 'rent' && f.short,
   move: tab.value === 'rent' ? f.move || undefined : undefined, video: f.video, foreign: tab.value === 'sale' && f.foreign, offset,
 })
@@ -90,7 +97,7 @@ watch(() => [filterKey(), showFilter.value] as const, ([k, open]) => { if (!open
 watch(() => [city.value?.id, mall.loc?.lat, mall.loc?.lng].join('|'), () => { listed = filterKey(); void loadHome(); void load() })
 watch(tab, d => {
   try { localStorage.setItem(TAB_KEY, d) } catch { /* not allowed */ }
-  void router.replace(d === 'sale' ? '/homes/sale' : '/homes')
+  void router.replace(d === 'rent' ? '/homes' : '/homes/' + d)
 })
 function search() { q.value = typed.value.trim(); listed = filterKey(); void load() }
 function clear() { typed.value = ''; q.value = ''; void load() }
@@ -124,23 +131,28 @@ onMounted(async () => {
     <template v-if="wide" #sort>
       <div class="pz-seg" role="tablist">
         <button v-for="d in HOUSE_TABS" :key="d" type="button" role="tab" :aria-selected="tab === d" :class="{ on: tab === d }" :data-tab="d" data-testid="homes-tab" @click="tab = d">
-          {{ t('fy.tab.' + d) }} <small v-if="home">{{ d === 'rent' ? home.rent : home.sale }}</small></button>
+          {{ t('fy.tab.' + d) }} <small v-if="home">{{ home[d] }}</small></button>
       </div>
     </template>
     <template v-if="wide" #tools>
-      <PzPick v-if="tab === 'rent'" :label="f.kind ? t('fy.kind.' + f.kind) : t('fy.fl.kind')" :on="!!f.kind" tid="homes-f-kind" :width="220">
+      <PzPick v-if="tab === 'biz'" :label="f.biz ? t('fy.biz.' + f.biz) : t('fy.fl.biz_deal')" :on="!!f.biz" tid="homes-f-biz" :width="220">
         <template #default="{ close }">
-          <div class="k-chips"><button v-for="k in ['', ...HOUSE_RENT_KINDS]" :key="k" type="button" :class="{ on: f.kind === k }" :data-kind="k" @click="f.kind = k; close()">{{ k ? t('fy.kind.' + k) : t('fy.fl.any') }}</button></div>
+          <div class="k-chips"><button v-for="k in ['', ...HOUSE_BIZ_DEALS]" :key="k" type="button" :class="{ on: f.biz === k }" :data-biz="k" @click="f.biz = k; close()">{{ k ? t('fy.biz.' + k) : t('fy.fl.any') }}</button></div>
         </template>
       </PzPick>
-      <PzPick :label="priceName || t(tab === 'rent' ? 'fy.fl.price_rent' : 'fy.fl.price_sale')" :on="!!priceName" tid="homes-f-price">
+      <PzPick :label="f.kind ? t('fy.kind.' + f.kind) : kindLabel" :on="!!f.kind" tid="homes-f-kind" :width="220">
+        <template #default="{ close }">
+          <div class="k-chips"><button v-for="k in ['', ...kinds]" :key="k" type="button" :class="{ on: f.kind === k }" :data-kind="k" @click="f.kind = k; close()">{{ k ? t('fy.kind.' + k) : t('fy.fl.any') }}</button></div>
+        </template>
+      </PzPick>
+      <PzPick :label="priceName || priceLabel" :on="!!priceName" tid="homes-f-price">
         <template #default="{ close }">
           <div class="k-range"><input v-model.lazy="f.min" type="number" min="0" inputmode="decimal" :placeholder="t('fy.fl.min')" :aria-label="t('fy.fl.min')" data-testid="homes-min" @keydown.enter="close()" />
             <span>—</span><input v-model.lazy="f.max" type="number" min="0" inputmode="decimal" :placeholder="t('fy.fl.max')" :aria-label="t('fy.fl.max')" data-testid="homes-max" @keydown.enter="close()" /></div>
           <div class="k-foot"><button type="button" @click="f.min = ''; f.max = ''">{{ t('fy.fl.reset') }}</button><button type="button" class="k-done" @click="close()">{{ t('fy.fl.done') }}</button></div>
         </template>
       </PzPick>
-      <PzPick :label="bedsName || t('fy.fl.beds')" :on="!!f.beds.length" tid="homes-f-beds" :width="260">
+      <PzPick v-if="tab !== 'biz'" :label="bedsName || t('fy.fl.beds')" :on="!!f.beds.length" tid="homes-f-beds" :width="260">
         <div class="k-chips"><button v-for="b in HOUSE_BEDS" :key="b" type="button" :class="{ on: f.beds.includes(b) }" :data-beds="b" @click="toggleBeds(b)">{{ t('fy.beds.' + b) }}</button></div>
       </PzPick>
       <button v-if="tab === 'rent'" type="button" class="pzk-b tog" :class="{ on: f.pets }" :aria-pressed="f.pets" data-testid="homes-pets" @click="f.pets = !f.pets">{{ t('fy.fl.pets') }}</button>
@@ -182,7 +194,7 @@ onMounted(async () => {
         </div>
         <div v-if="!list.length && !far.length" class="card empty" data-testid="homes-none">
           {{ q ? t('fy.none_q', { q }) : filters ? t('fy.none_filtered') : t('fy.none') }}
-          <template v-if="mode === 'open' && !q && !filters"><br /><button type="button" class="lnk" @click="create">{{ t('fy.new') }} ›</button></template>
+          <template v-if="mode === 'open' && !q && !filters && tab !== 'biz'"><br /><button type="button" class="lnk" @click="create">{{ t('fy.new') }} ›</button></template>
         </div>
         <button v-if="more" type="button" class="btn block" :disabled="busy" data-testid="homes-more" @click="load(false)">{{ t('fy.more') }}</button>
         <template v-else-if="far.length && city">
@@ -214,12 +226,14 @@ onMounted(async () => {
         <form class="sheet" data-testid="homes-filter-sheet" @submit.prevent="showFilter = false">
           <div class="sheet-head"><b>{{ t('fy.filters') }}</b><button type="button" class="btn link small" data-testid="homes-f-reset" @click="reset">{{ t('fy.fl.reset') }}</button></div>
           <div class="sheet-body hf">
-            <section v-if="tab === 'rent'"><h4>{{ t('fy.fl.kind') }}</h4>
-              <div class="seg"><button v-for="k in ['', ...HOUSE_RENT_KINDS]" :key="k" type="button" :class="{ on: f.kind === k }" :data-kind="k" data-testid="homes-sf-kind" @click="f.kind = k">{{ k ? t('fy.kind.' + k) : t('fy.fl.any') }}</button></div></section>
-            <section><h4>{{ t(tab === 'rent' ? 'fy.fl.price_rent' : 'fy.fl.price_sale') }}<small v-if="cur"> {{ cur }}</small></h4>
+            <section v-if="tab === 'biz'"><h4>{{ t('fy.fl.biz_deal') }}</h4>
+              <div class="seg"><button v-for="k in ['', ...HOUSE_BIZ_DEALS]" :key="k" type="button" :class="{ on: f.biz === k }" :data-biz="k" data-testid="homes-sf-biz" @click="f.biz = k">{{ k ? t('fy.biz.' + k) : t('fy.fl.any') }}</button></div></section>
+            <section><h4>{{ kindLabel }}</h4>
+              <div class="seg"><button v-for="k in ['', ...kinds]" :key="k" type="button" :class="{ on: f.kind === k }" :data-kind="k" data-testid="homes-sf-kind" @click="f.kind = k">{{ k ? t('fy.kind.' + k) : t('fy.fl.any') }}</button></div></section>
+            <section><h4>{{ priceLabel }}<small v-if="cur"> {{ cur }}</small></h4>
               <div class="k-range"><input v-model="f.min" type="number" min="0" inputmode="decimal" :placeholder="t('fy.fl.min')" data-testid="homes-sf-min" /><span>—</span>
                 <input v-model="f.max" type="number" min="0" inputmode="decimal" :placeholder="t('fy.fl.max')" data-testid="homes-sf-max" /></div></section>
-            <section><h4>{{ t('fy.fl.beds') }}</h4>
+            <section v-if="tab !== 'biz'"><h4>{{ t('fy.fl.beds') }}</h4>
               <div class="chips"><button v-for="b in HOUSE_BEDS" :key="b" type="button" :class="{ on: f.beds.includes(b) }" :data-beds="b" data-testid="homes-sf-beds" @click="toggleBeds(b)">{{ t('fy.beds.' + b) }}</button></div></section>
             <template v-if="tab === 'rent'">
               <section><h4>{{ t('fy.fl.furnish') }}</h4>
@@ -232,7 +246,7 @@ onMounted(async () => {
                 <label class="tg"><span>{{ t('fy.fl.short') }}</span><input v-model="f.short" type="checkbox" /></label>
               </section>
             </template>
-            <label v-else class="tg"><span>{{ t('fy.fl.foreign') }}</span><input v-model="f.foreign" type="checkbox" data-testid="homes-sf-foreign" /></label>
+            <label v-else-if="tab === 'sale'" class="tg"><span>{{ t('fy.fl.foreign') }}</span><input v-model="f.foreign" type="checkbox" data-testid="homes-sf-foreign" /></label>
             <label class="tg"><span>{{ t('fy.fl.video') }}</span><input v-model="f.video" type="checkbox" /></label>
           </div>
           <div class="sheet-foot"><button class="btn primary block" data-testid="homes-sf-done">{{ t('fy.fl.done') }}</button></div>

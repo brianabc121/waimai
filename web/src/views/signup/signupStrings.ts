@@ -142,6 +142,13 @@ extend({
   'su.m.hire_hint': ['职位会出现在“求职招聘”频道里。', 'Your jobs show in the Jobs channel.'],
   'su.ho_public': ['这个地址会公开显示在你的职位上，面试也在这里。', 'This address shows on your jobs, and interviews are held here.'],
   'su.s3_hint_ho': ['把图钉放在工作的地方', 'Put the pin where the work is'],
+  // a real estate agent (docs/HOMES_DESIGN.md FY55)
+  'su.m.homes': ['房产中介', 'Real estate agent'],
+  'su.m.homes_sub': ['只发房源：中介、开发商、物业公司用。不进商城、不卖东西、没有点单，后台只留房源、员工、消息和店铺资料；一个人的中介也能开', 'Only lists homes: for agents, developers and property managers. Not in the marketplace, sells nothing, no ordering; the back office keeps homes, staff, messages and your profile. A one-person agency is welcome'],
+  'su.m.homes_hint': ['房源会出现在广场的“房屋”频道里。开店后先填执照号，再发第一套房。', 'Your homes show in the plaza\'s Homes channel. After opening, put your license number, then list your first home.'],
+  'su.hm_public': ['这个地址会显示在你的店铺页上；房源的位置每套自己选。', 'This address shows on your store\'s page; each home has its own place.'],
+  'su.s3_hint_hm': ['把图钉放在门店的地方', 'Put the pin where your office is'],
+  'su.e.homes_only': ['这个国家的“房屋”还没开放，暂时不能开房产中介门店', 'Homes are not open in this country yet, so a real estate store cannot be opened here'],
   'su.e.food_type': ['请选择是哪种餐饮业态', 'Choose the kind of food business'],
   'su.e.hire_only': ['这个国家暂时不能只为招人注册，可以选一种经营方式，或者联系我们', 'Signing up only to hire is not open in this country yet: choose a way of selling, or contact us'],
 })

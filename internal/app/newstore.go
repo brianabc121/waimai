@@ -217,6 +217,9 @@ type SignupConfig struct {
 	// hire (docs/OPEN_HIRING_DESIGN.md §4.3): the platform turned it or the
 	// jobs off there.
 	HireOnlyOff []string `json:"hire_only_off"`
+	// HomesOnlyOff are the countries where homes are not open, so a real
+	// estate agent cannot sign up there (docs/HOMES_DESIGN.md FY55)
+	HomesOnlyOff []string `json:"homes_only_off"`
 }
 
 func (a *App) SignupConfig(ctx context.Context) (*SignupConfig, error) {
@@ -244,7 +247,20 @@ func (a *App) SignupConfig(ctx context.Context) (*SignupConfig, error) {
 	}
 	chanCache.mu.Unlock()
 	slices.Sort(out.HireOnlyOff)
-	return out, nil
+	out.HomesOnlyOff = []string{}
+	rows, err := a.DB.Query(ctx, `SELECT country_code FROM house_countries WHERE mode <> 'open' ORDER BY country_code`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var cc string
+		if err := rows.Scan(&cc); err != nil {
+			return nil, err
+		}
+		out.HomesOnlyOff = append(out.HomesOnlyOff, cc)
+	}
+	return out, rows.Err()
 }
 
 // ---- a new store (§8.2) ----

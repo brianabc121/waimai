@@ -170,6 +170,7 @@ tg_ads.cjs  竞价推广 第二批: the platform turns ads on and the Philippine
 tg_search.cjs  Search words: 金黄鸡排 buys “鸡” (usable), “宵夜” (the platform lets it go) and “最便宜” (kept off), first in the search for “鸡” marked 广告, charged the search floor, the rules tab
 tg_care.cjs  竞价推广 第三批下: a customer reports the ad (again the same day refused) and opens it; the owner appeals the click; the platform's 总览 counts both, lets the appeal through (the credit whole again) and marks the report done; the 数据 tab and the month's bill agree and export; kept off, no ad and the owner reads why; lifted, back
 homes.cjs  房屋 第一批: a new customer lists their flat to rent in Makati (four steps, three photos, ₱25,000 with one ahead and two of deposit = ₱75,000 on moving in), the platform lets it out, a neighbour filters, opens it, sees the number and asks 还在租吗 into a conversation pinned to the home; the lister marks it 谈着呢 and 已租出
+homes-store.cjs  房屋 第二批①: an agent signs up from the homes channel as 房产中介 (nothing sold), its guide asks the PRC numbers, it lists a shop for rent through the customers' form (临街, 可做餐饮, a month of agent fee), the platform lets it out; a customer finds it in 商铺写字楼 with the numbers and asks, the store answers on 房源会话; the store's page lists it; the platform stops the store's homes for 7 days and lets it list again
 
 [3]
 optiontemplates.cjs  Option templates: sizes, extras and flavours written once, the item note on every item, a different note a line of its own

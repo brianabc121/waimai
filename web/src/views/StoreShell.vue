@@ -48,6 +48,7 @@ import './themes/previewStrings'
 import { editorBridge } from './themes/bridge'
 
 const HireOnlyStore = defineAsyncComponent(() => import('./jobs/HireOnlyStore.vue'))
+const HomesOnlyStore = defineAsyncComponent(() => import('./homes/HomesOnlyStore.vue'))
 
 const props = defineProps<{ slug: string }>()
 const router = useRouter()
@@ -432,6 +433,8 @@ const items = computed(() => new Map((store.value?.categories ?? []).flatMap(c =
 const soon = computed(() => !!store.value?.branch.preparing && !store.value.try_mode)
 // a merchant who only hires sells nothing: its page is its card and jobs
 const hireOnly = computed(() => !!store.value?.branch.service_modes?.includes('hire'))
+// so does a real estate agent: its card and homes (docs/HOMES_DESIGN.md FY55)
+const homesOnly = computed(() => !!store.value?.branch.service_modes?.includes('homes'))
 const canOrder = computed(() => !!store.value && !soon.value && !store.value.branch.paused &&
   (runCode ? runTakes.value : !!appendTok || !!gorderId || store.value.branch.open_now || store.value.slots.length > 0))
 const ahead = computed(() => canOrder.value && !runCode && !store.value!.branch.open_now)
@@ -443,7 +446,7 @@ const GroupOrderForm = defineAsyncComponent(() => import('./groups/GroupOrderFor
 const goStart = reactive({ open: false, busy: false, error: '', mine: [] as import('../groupOrders').GOrderOpen[] })
 const canGroup = computed(() => {
   const s = store.value
-  return !!s && !gorderId && !appendTok && !runCode && !s.preview && !s.try_mode && !hireOnly.value && !parcelOnly.value && goodsOn.value && !!s.brand?.id &&
+  return !!s && !gorderId && !appendTok && !runCode && !s.preview && !s.try_mode && !hireOnly.value && !homesOnly.value && !parcelOnly.value && goodsOn.value && !!s.brand?.id &&
     !soon.value && !s.branch.paused && s.branch.open_now && (s.branch.delivery_enabled || s.branch.pickup_enabled)
 })
 const goFixed = computed(() => store.value?.brand ? { id: store.value.brand.id, name: pick(store.value.branch.name, store.value.branch.name_en),
@@ -602,6 +605,9 @@ onUnmounted(() => { if (active.value === api) active.value = null })
   <!-- a merchant who only hires: its card and jobs, no goods (docs/OPEN_HIRING_DESIGN.md §4.3) -->
   <HmPage v-else-if="hireOnly" class="phone wide shop shell">
     <HireOnlyStore :store="store" :slug="slug" @report="ui.report = true" />
+  </HmPage>
+  <HmPage v-else-if="homesOnly" class="phone wide shop shell">
+    <HomesOnlyStore :store="store" @report="ui.report = true" />
   </HmPage>
   <component :is="theme.home" v-else :key="theme.key" @vue:mounted="themeDrawn" />
   <div v-if="store?.preview" class="pv-badge" :class="store.preview" role="status" data-test="preview-badge">{{ t(store.preview === 'on' ? 'tm.pv.on' : 'tm.pv.expired') }}</div>

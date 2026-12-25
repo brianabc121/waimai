@@ -1,5 +1,5 @@
 import { createRouter, createWebHistory, type LocationQuery } from 'vue-router'
-import { can, homeFor, hqRoles, loadSession, officeRoles, scopeFor, useScope } from './session'
+import { can, homeFor, hqRoles, loadSession, officeRoles, scopeFor, session, useScope } from './session'
 import { adminScope } from './i18n'
 import { get } from './api'
 import { ownSite, ownSiteRedirect, ownSlug, site, storeURL } from './site'
@@ -185,7 +185,7 @@ export const router = createRouter({
     { path: '/directory/:code([A-Za-z0-9]{8})/edit', component: () => import('./views/yp/YpEdit.vue'), props: true },
     { path: '/me/directory', component: () => import('./views/yp/YpMine.vue') },
     // 房屋 (docs/HOMES_DESIGN.md §5–§8): the plaza's channel (租房, 买房), listing one, a home by its code, 我的房源
-    { path: '/homes/:tab(sale)?', component: () => import('./views/homes/HomesHome.vue'), props: true },
+    { path: '/homes/:tab(sale|biz)?', component: () => import('./views/homes/HomesHome.vue'), props: true },
     { path: '/homes/new', component: () => import('./views/homes/HomeEdit.vue') },
     { path: '/homes/:code([A-Za-z0-9]{8})', component: () => import('./views/homes/HomePage.vue'), props: true },
     { path: '/homes/:code([A-Za-z0-9]{8})/edit', component: () => import('./views/homes/HomeEdit.vue'), props: true },
@@ -281,6 +281,12 @@ export const router = createRouter({
         { path: 'meetups', component: () => import('./views/meetups/StoreMeetupsView.vue') },
         // 市场营销 → 黄页 (docs/YELLOW_PAGES_DESIGN.md §11)
         { path: 'yp', component: () => import('./views/yp/StoreYpView.vue') },
+        // 房源 (docs/HOMES_DESIGN.md §11): the same form as a customer's, with the store's
+        { path: 'homes', component: () => import('./views/homes/store/StoreHomes.vue') },
+        { path: 'homes/new', component: () => import('./views/homes/HomeEdit.vue'), props: () => ({ bid: session.branchId ?? 0 }) },
+        { path: 'homes/:code([A-Za-z0-9]{8})/edit', component: () => import('./views/homes/HomeEdit.vue'), props: r => ({ code: r.params.code, bid: session.branchId ?? 0 }) },
+        { path: 'homes/talks', component: () => import('./views/homes/store/StoreHomeTalks.vue') },
+        { path: 'homes/stats', component: () => import('./views/homes/store/StoreHomeStats.vue') },
         { path: 'meetups/new', component: () => import('./views/meetups/StoreMeetupForm.vue') },
         { path: 'meetups/:id(\\d+)', component: () => import('./views/meetups/StoreMeetupManage.vue'), props: true },
         { path: 'meetups/:id(\\d+)/edit', component: () => import('./views/meetups/StoreMeetupForm.vue'), props: true },

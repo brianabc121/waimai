@@ -24,6 +24,8 @@ func (s *Server) typingRoutes(api, auth, admin *gin.RouterGroup) {
 	auth.POST("/merchant/branches/:bid/chats/:cid/typing", s.storeTyping)
 	auth.POST("/merchant/branches/:bid/support/typing", s.storeSupportTyping)
 	auth.POST("/merchant/branches/:bid/hire/applications/:id/typing", s.storeDealTyping)
+	// a store's conversation of a home (docs/HOMES_DESIGN.md FY54)
+	auth.POST("/merchant/branches/:bid/homes/talks/:id/typing", s.storeHouseTyping)
 	auth.POST("/rider/chat/:order/typing", s.riderChatTyping)
 	admin.POST("/support/:party/typing", s.adminSupportTyping)
 	// the administrators' support desk hears new messages and typing here
@@ -81,6 +83,12 @@ func (s *Server) storeSupportTyping(c *gin.Context) {
 
 func (s *Server) storeDealTyping(c *gin.Context) {
 	if p, t, ok := s.storeThread(c); ok {
+		reply(c, gin.H{"ok": true}, s.App.DealTyping(typingCtx(c), p, t))
+	}
+}
+
+func (s *Server) storeHouseTyping(c *gin.Context) {
+	if p, t, ok := s.storeHouseThread(c); ok {
 		reply(c, gin.H{"ok": true}, s.App.DealTyping(typingCtx(c), p, t))
 	}
 }

@@ -35,7 +35,8 @@ const error = ref(''), busy = ref(false)
 // sign-up may be closed, open in some countries only, or need the
 // platform's agreement before opening; captcha_key is the human check's.
 // hire_only_off: where a business may not sign up only to hire (docs/OPEN_HIRING_DESIGN.md §4.3)
-const cfg = ref<{ open: boolean; contact?: string; countries: string[]; approval: boolean; captcha_key?: string; hire_only_off?: string[] } | null>(null)
+// homes_only_off: where homes are not open, so a real estate agent may not sign up (docs/HOMES_DESIGN.md FY55)
+const cfg = ref<{ open: boolean; contact?: string; countries: string[]; approval: boolean; captcha_key?: string; hire_only_off?: string[]; homes_only_off?: string[] } | null>(null)
 const allowed = (cc: string) => !cfg.value?.countries.length || cfg.value.countries.includes(cc.toUpperCase())
 const dialAllowed = computed(() => !cfg.value?.countries.length || cfg.value.countries.some(cc => dialOf(cc) === (splitE164(phone.value)?.dial ?? '')))
 // From "My": the customer's number is already verified and is used as it is.
@@ -74,6 +75,7 @@ function describe(e: unknown): string {
     case 'SIGNUP_CLOSED': if (cfg.value) cfg.value.open = false; return t('su.e.closed')
     case 'SIGNUP_COUNTRY': return t('su.e.not_here')
     case 'HIRE_ONLY_CLOSED': return t('su.e.hire_only')
+    case 'HOMES_ONLY_CLOSED': return t('su.e.homes_only')
     case 'CAPTCHA_REQUIRED': void showCaptcha(); return t('su.e.captcha')
     case 'CAPTCHA_INVALID': void showCaptcha(); return t('su.e.captcha_bad')
     case 'RATE_LIMITED': case 'VALIDATION': return t('su.e.try_again')
@@ -161,8 +163,12 @@ const MODES = [
   { key: 'parcel', g: 'parcel', icon: 'M3.5 7.5 12 3l8.5 4.5v9L12 21l-8.5-4.5zM3.5 7.5 12 12l8.5-4.5M12 12v9' },
   // only to hire, nothing sold here (yet): the others go
   { key: 'hire', g: 'hire', icon: 'M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM2 21a7 7 0 0 1 14 0M19 8v6M16 11h6' },
+  // a real estate agent (docs/HOMES_DESIGN.md FY55): only lists homes, alone like hiring
+  { key: 'homes', g: 'homes', icon: 'M3 11.5 12 4l9 7.5M5.5 10v10h13V10M10 20v-5h4v5' },
 ] as const
-const MODE_GROUPS = ['goods', 'service', 'parcel', 'hire'] as const
+const MODE_GROUPS = ['goods', 'service', 'parcel', 'hire', 'homes'] as const
+// the ways that stand alone, with nothing sold
+const ALONE = ['hire', 'homes']
 // industries that sell services by default (§9): a hair or beauty place takes bookings
 const SERVICE_INDS = ['beauty', 'education']
 // a beauty place says which (docs/SERVICE_DESIGN.md §4): its staff's word, examples and rules follow
@@ -178,9 +184,10 @@ const SERVICE_TYPES: readonly string[] = [...BEAUTY_TYPES, 'car', 'venue', 'fitn
 // industries and kinds that come to homes (家政, 维修上门, §5.9 of SERVICE_DESIGN)
 const HOME_INDS = ['domestic']
 const HOME_TYPES: readonly string[] = ['repair']
-// from the jobs channel: a business that only hires, to start with
-const forJobs = from === 'jobs'
-const store = ref(''), type = ref(''), modes = ref<string[]>(forJobs ? ['hire'] : ['delivery', 'pickup'])
+// from the jobs channel: a business that only hires, to start with; from
+// the homes channel (房屋), a real estate agent
+const forJobs = from === 'jobs', forHomes = from === 'homes'
+const store = ref(''), type = ref(''), modes = ref<string[]>(forJobs ? ['hire'] : forHomes ? ['homes'] : ['delivery', 'pickup'])
 const ind = ref(forJobs ? '' : 'food')
 const industries = computed(() => hireTree.value ? hireTree.value.industries.filter(i => i.active).map(i => i.code) : [...HIRE_INDS])
 // the first eight, then "更多"
@@ -200,20 +207,21 @@ function pickType(k: string) {
 }
 // the default ways of selling follow the industry and the kind, until the owner picks them
 function followModes() {
-  if (!modesTouched.value && !hireOnly.value) modes.value = type.value === 'parcel' ? ['parcel'] : HOME_INDS.includes(ind.value) || HOME_TYPES.includes(type.value) ? ['home']
+  if (!modesTouched.value && !hireOnly.value && !homesOnly.value) modes.value = type.value === 'parcel' ? ['parcel'] : HOME_INDS.includes(ind.value) || HOME_TYPES.includes(type.value) ? ['home']
     : SERVICE_INDS.includes(ind.value) || SERVICE_TYPES.includes(type.value) ? ['visit'] : ['delivery', 'pickup']
 }
 const hireOnly = computed(() => modes.value.includes('hire'))
+const homesOnly = computed(() => modes.value.includes('homes'))
 const modesTouched = ref(false)
 function toggle(m: string) {
   modesTouched.value = true
-  if (m === 'hire') { modes.value = hireOnly.value ? ['delivery', 'pickup'] : ['hire']; return }
-  const rest = modes.value.filter(x => x !== 'hire')
+  if (ALONE.includes(m)) { modes.value = modes.value.includes(m) ? ['delivery', 'pickup'] : [m]; return }
+  const rest = modes.value.filter(x => !ALONE.includes(x))
   modes.value = rest.includes(m) ? rest.filter(x => x !== m) : [...rest, m]
 }
 function check2(): string {
   if (!store.value.trim()) return t('su.e.store')
-  if (!type.value) return t(ind.value === 'food' ? 'su.e.food_type' : 'su.e.type')
+  if (!type.value && !homesOnly.value) return t(ind.value === 'food' ? 'su.e.food_type' : 'su.e.type')
   if (!modes.value.length) return t('su.e.modes')
   return ''
 }
@@ -274,7 +282,7 @@ watch(() => modes.value.join(','), () => { if (countryCode.value) void readWhere
 // server has for a store there, never a number of the page's own
 const feeNote = computed(() => {
   const f = where.fee
-  if (!f || hireOnly.value || (!f.mall_bp && !f.web_bp && !f.own_bp)) return ''
+  if (!f || hireOnly.value || homesOnly.value || (!f.mall_bp && !f.web_bp && !f.own_bp)) return ''
   return t(f.own_bp ? 'su.fee_all' : 'su.fee', { mall: rateText(f.mall_bp), web: rateText(f.web_bp), own: rateText(f.own_bp) })
 })
 const regionLine = computed(() => {
@@ -288,6 +296,7 @@ function check3(): string {
   if (!where.currency) return t(whereLost.value ? 'su.e.where' : 'su.e.country')
   if (!allowed(countryCode.value)) return t('su.e.not_here')
   if (hireOnly.value && cfg.value?.hire_only_off?.includes(countryCode.value.toUpperCase())) return t('su.e.hire_only')
+  if (homesOnly.value && cfg.value?.homes_only_off?.includes(countryCode.value.toUpperCase())) return t('su.e.homes_only')
   return ''
 }
 
@@ -340,7 +349,7 @@ async function create() {
     const out = await post<{ branch_id: number; slug: string }>('/signup', {
       phone: asCustomer.value ? '' : full.value, code: asCustomer.value ? '' : code.value, as_customer: asCustomer.value,
       password: password.value, display_name: name.value.trim(),
-      store_name: store.value.trim(), business_type: type.value, modes: modes.value,
+      store_name: store.value.trim(), business_type: homesOnly.value ? 'real_estate' : type.value, modes: modes.value,
       place: where3, agree: agreed.value, from: from || 'other', device: device(), lang: locale.value,
       website: website.value, elapsed_ms: Date.now() - opened,
     })
@@ -376,7 +385,7 @@ onMounted(async () => {
 })
 
 const titles = ['su.s1', 'su.s2', 'su.s3']
-const subs = computed(() => step.value === 1 ? t('su.no_review') : step.value === 2 ? t('su.s2_hint') : t(hireOnly.value ? 'su.s3_hint_ho' : 'su.s3_hint'))
+const subs = computed(() => step.value === 1 ? t('su.no_review') : step.value === 2 ? t('su.s2_hint') : t(hireOnly.value ? 'su.s3_hint_ho' : homesOnly.value ? 'su.s3_hint_hm' : 'su.s3_hint'))
 </script>
 
 <template>
@@ -442,7 +451,7 @@ const subs = computed(() => step.value === 1 ? t('su.no_review') : step.value ==
           <div class="su-note lic" data-testid="su-no-licence">{{ t('su.no_licence') }}</div>
           <label class="su-field"><span>{{ t('su.store') }}</span>
             <input v-model="store" maxlength="40" :placeholder="t('su.store_ph')" data-testid="su-store" /></label>
-          <div class="su-field"><span>{{ t('su.industry') }}</span>
+          <div v-if="!homesOnly" class="su-field"><span>{{ t('su.industry') }}</span>
             <div class="su-inds" role="radiogroup">
               <button v-for="i in indsShown" :key="i" type="button" role="radio" :aria-checked="ind === i" class="su-ind" :class="{ on: ind === i }"
                 :data-testid="'su-ind-' + i" @click="pickInd(i)">
@@ -458,7 +467,7 @@ const subs = computed(() => step.value === 1 ? t('su.no_review') : step.value ==
           </div>
           <div class="su-field"><span>{{ t('su.modes') }}</span>
             <template v-for="g in MODE_GROUPS" :key="g">
-              <div v-if="g !== 'hire'" class="su-mgrp" :data-testid="'su-mgrp-' + g">{{ t('su.g.' + g) }}</div>
+              <div v-if="!ALONE.includes(g)" class="su-mgrp" :data-testid="'su-mgrp-' + g">{{ t('su.g.' + g) }}</div>
               <button v-for="m in MODES.filter(x => x.g === g)" :key="m.key" type="button" role="checkbox" :aria-checked="modes.includes(m.key)" class="su-mode"
                 :class="{ on: modes.includes(m.key) }" :data-testid="'su-mode-' + m.key" @click="toggle(m.key)">
                 <span class="ic"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path :d="m.icon" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" /></svg></span>
@@ -466,7 +475,7 @@ const subs = computed(() => step.value === 1 ? t('su.no_review') : step.value ==
                 <span class="box" aria-hidden="true">{{ modes.includes(m.key) ? '✓' : '' }}</span>
               </button>
             </template>
-            <div class="su-note">{{ t(hireOnly ? 'su.m.hire_hint' : 'su.modes_hint') }}</div>
+            <div class="su-note">{{ t(hireOnly ? 'su.m.hire_hint' : homesOnly ? 'su.m.homes_hint' : 'su.modes_hint') }}</div>
           </div>
         </template>
 
@@ -505,6 +514,7 @@ const subs = computed(() => step.value === 1 ? t('su.no_review') : step.value ==
             <span>{{ t('su.tz', { tz: where.timezone }) }}</span>
           </div>
           <div v-if="hireOnly" class="su-note" data-testid="su-ho-public">{{ t('su.ho_public') }}</div>
+          <div v-if="homesOnly" class="su-note" data-testid="su-hm-public">{{ t('su.hm_public') }}</div>
           <div class="su-note">{{ t('su.where_hint') }}</div>
           <div v-if="feeNote" class="su-note" data-testid="su-fee">{{ feeNote }}</div>
           <div v-if="cfg?.approval" class="su-note" data-testid="su-approval">{{ t('su.approval_note') }}</div>
