@@ -557,6 +557,21 @@ func (a *App) StoreFollowOf(ctx context.Context, customerID, brandID int64) (*St
 	return out, err
 }
 
+// StoreFollowBySlug is StoreFollowOf for the store a page names by its
+// address, the brand FollowStore would follow there: what its button "关注"
+// shows, to anyone.
+func (a *App) StoreFollowBySlug(ctx context.Context, customerID int64, slug string) (*StoreFollow, error) {
+	b, err := branchBySlug(ctx, a.DB, slug)
+	if err != nil {
+		return nil, err
+	}
+	br, err := brandBySlug(ctx, a.DB, b.ID, slug)
+	if err != nil {
+		return nil, err
+	}
+	return a.StoreFollowOf(ctx, customerID, br.ID)
+}
+
 // checkFollowCounts compares the kept numbers of following with the rows
 // they count (stored_check.go): those whose follows changed since a moment,
 // and one part in thirty of the rest. A number that is not right is counted

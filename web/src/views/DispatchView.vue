@@ -19,7 +19,7 @@ import { useNow } from '../now'
 import { refused, stableKey } from '../retry'
 import { can, currentRole, session } from '../session'
 import { tones } from '../tones'
-import type { BoardChange, DispatchBoard, Order, QueuedRider } from '../types'
+import type { BoardChange, CourierJob, DispatchBoard, Order, QueuedRider } from '../types'
 import { columnOf, hm, lateness, minsFrom, riderWarnings } from '../dispatch'
 import { addrMarked, oldAddrText, otherMarked, riderUnseen } from '../orderEdit'
 import { pendingAddon } from '../addon'
@@ -455,7 +455,8 @@ const courierForId = ref(0)
 const courierFor = computed(() => orders.value.find(o => o.id === courierForId.value) ?? null)
 function courierSent(msg: string) { couriering.value = false; courierForId.value = 0; picked.value = []; say(msg); void refreshNow() }
 // a courier that brought it back undelivered ("送失败带回", §4.5, SB1): the money back to it, a failed delivery
-const courierBack = ref<Order | null>(null)
+// with its job as it was then: the board drops the job once it is ended, often before the sheet's own answer is here
+const courierBack = ref<{ o: Order; job: CourierJob } | null>(null)
 function courierBackDone(msg: string) { courierBack.value = null; say(msg); void refreshNow() }
 // the courier handed the store the money as it left (PS5, §26): delivered is all there is to say
 function courierDone(o: Order) {
@@ -1006,7 +1007,7 @@ const when = (iso: string) => whenText(iso, tz.value)
                   <button v-if="handles && o.delivery" type="button" class="d-bk" data-testid="dp-fail" @click="openFail(o)">{{ t('dsp.fail') }}</button>
                   <template v-if="handles && courierOf(o)">
                     <button type="button" class="d-bk ok" data-testid="dp-courier-done" @click="courierDone(o)">{{ t('dsp.cr.delivered') }}</button>
-                    <button type="button" class="d-bk bad" data-testid="dp-courier-fail" @click="courierBack = o">{{ t('sb.cf.btn') }}</button>
+                    <button type="button" class="d-bk bad" data-testid="dp-courier-fail" @click="courierBack = { o, job: courierOf(o)! }">{{ t('sb.cf.btn') }}</button>
                     <button type="button" class="d-bk" data-testid="dp-courier-cancel" @click="courierCancel(o)">{{ t('dsp.cr.cancel') }}</button>
                   </template>
                 </div>
@@ -1045,7 +1046,7 @@ const when = (iso: string) => whenText(iso, tz.value)
     <DispatchCourier v-if="couriering || courierFor" :orders="courierFor ? [courierFor] : pickedOrders" :currency="cur"
       :check="!!board?.handoff_check && !courierFor" :names="board?.courier_names ?? []" @close="couriering = false; courierForId = 0" @done="courierSent"
       @refresh="refreshNow()" />
-    <CourierFailSheet v-if="courierBack && courierOf(courierBack)" :key="'cf' + courierBack.id" :order="courierBack" :job="courierOf(courierBack)!"
+    <CourierFailSheet v-if="courierBack" :key="'cf' + courierBack.o.id" :order="courierBack.o" :job="courierBack.job"
       @close="courierBack = null" @done="courierBackDone" />
     <HandoffCheckSheet v-if="hc.sheet.value" :sheet="hc.sheet.value" @go="hc.go" @close="hc.close" />
     <DeliveredSheet v-if="deliveredOpen" :branch-id="bid" :timezone="tz" @close="deliveredOpen = false" />

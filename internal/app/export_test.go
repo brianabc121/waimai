@@ -960,11 +960,17 @@ type TgCardForTest struct {
 	Bid, Floor, Price, Next       int64
 	Q                             int
 	Age                           time.Duration
+	// Kind and Term: nearby when not said
+	Kind, Term string
 }
 
 // TgTokenForTest signs a card.
 func (a *App) TgTokenForTest(c TgCardForTest) string {
-	return a.tgSign(tgCard{Plan: c.Plan, Merchant: c.Merchant, Branch: c.Branch, Brand: c.Brand, Currency: c.Currency, Kind: tgNearby,
+	kind := c.Kind
+	if kind == "" {
+		kind = tgNearby
+	}
+	return a.tgSign(tgCard{Plan: c.Plan, Merchant: c.Merchant, Branch: c.Branch, Brand: c.Brand, Currency: c.Currency, Kind: kind, Term: c.Term,
 		Slot: c.Slot, Bid: c.Bid, E: 100, C: 100, R: c.Q, Q: c.Q, Next: c.Next, Floor: c.Floor, Price: c.Price,
 		Shown: time.Now().Add(-c.Age).Unix(), Nonce: tgNonce()})
 }

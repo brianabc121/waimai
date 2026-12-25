@@ -5,6 +5,7 @@
 // states say what the platform's fees say (fw.p.*, fw.py.*): the same
 // accounts, the same screenshot, the same way of deciding.
 import { extend, has, t } from './i18n'
+import './tgNav'
 
 export interface TgWallet {
   merchant_id: number; merchant_name?: string; currency: string
@@ -44,6 +45,8 @@ export interface TgFloor {
 export interface TgPlan {
   id: number; merchant_id: number; merchant_name?: string; branch_id: number; branch_name?: string; brand_id: number; brand_name: string; currency: string
   daily_budget: number; hours: string[][]; active: boolean; paused: boolean; pause_note: string; paused_at?: string; nearby_bid: number
+  // the third batch: a bid in 到店服务 (0 for none), the words of the search, C at each kind (none: 1.00)
+  services_bid: number; words: TgWord[]; c?: Partial<Record<TgKind, number>>
   created_at: string; updated_at: string
   // the store's day so far: spent, clicks (all), paid (charged and not given back), shows; stopped: the budget is spent
   day: string; spent: number; clicks: number; paid: number; shows: number; stopped: boolean
@@ -53,8 +56,43 @@ export interface TgBrandPlan { brand_id: number; brand_name: string; rating: num
 export interface TgPlansPage {
   currency: string; timezone: string; country: string; on: boolean; available: number
   floor: TgFloor | null; coming: TgFloor | null; brands: TgBrandPlan[]
+  // the floor in force at each kind of place, null where the platform set none
+  floors: Record<TgKind, TgFloor | null>
 }
-export interface TgPlanInput { active: boolean; daily_budget: number; nearby_bid: number; hours: string[][] }
+// a word of the search (§18.4 point 5): ok, waiting for the platform, or not to be bought and why
+export type TgWordStatus = 'ok' | 'review' | 'refused'
+export interface TgWord { id: number; term: string; bid: number; status: TgWordStatus; why: '' | 'brand' | 'banned' | 'platform'; note: string; alias: string[] }
+export interface TgPlanInput {
+  active: boolean; daily_budget: number; nearby_bid: number; services_bid: number; words: { term: string; bid: number }[]; hours: string[][]
+}
+// what a plan as typed would have got a day in the last 7 days (TG30) and the quality in points (TG24): the server's
+export interface TgGuess {
+  kind: TgKind; term?: string; bid: number; e: number; c: number; r: number; q: number; points: number
+  rate: { clicks: number; shows: number; city_clicks: number; city_shows: number } | null
+  median: number | null; week_clicks: number; week_avg: number | null
+  low: number; high: number; spend_low: number; spend_high: number; floor: number | null; short: boolean
+}
+export interface TgEstimate { days: number; places: TgGuess[]; low: number; high: number; spend_low: number; spend_high: number }
+// 竞价推广 → 规则 (TG28)
+export interface TgRules {
+  country: string; currency: string; on: boolean; floors: Record<TgKind, TgFloor | null>; coming: Record<TgKind, TgFloor[]>
+  slots: Record<TgKind, number[]>; log: TgFloor[]; limits: Record<string, number>; notice_days: number; timezone?: string
+}
+export interface TgWordToLook extends TgWord {
+  plan_id: number; merchant_id: number; merchant_name: string; branch_name: string; brand_name: string; country: string; currency: string
+  created_at: string; reviewed_at?: string; reviewed_by?: string
+}
+export interface TgWordList { words: TgWordToLook[]; more: boolean }
+export interface TgBanned { id: number; country: string; word: string; note: string; by: string; created_at: string }
+export const TG_KINDS: TgKind[] = ['nearby', 'search', 'services']
+// the least a plan's bids that may show: what one click may cost it at the most (TG42)
+export function tgLeast(p: Pick<TgPlan, 'nearby_bid' | 'services_bid' | 'words'>): number {
+  const bids = [p.nearby_bid, p.services_bid, ...(p.words ?? []).filter(w => w.status === 'ok').map(w => w.bid)].filter(v => v > 0)
+  return bids.length ? Math.min(...bids) : 0
+}
+// "above average", "average", "below" of a part of the quality (TG24): 1.00 is the average
+export const tgPart = (v: number) => v > 100 ? 'above' : v < 100 ? 'below' : 'avg'
+
 export const TG_REASONS = ['again', 'staff', 'fast', 'net', 'day_cap', 'budget', 'short', 'off'] as const
 // a click as the merchant reads it, never who clicked; the platform sees the viewer's and the network's hashes
 export interface TgClick {
@@ -93,13 +131,12 @@ export const tgSigned = (v: number, cur: string, money: (v: number, c?: string) 
 export function tgError(e: unknown, most?: (v: number) => string): string {
   const err = e as { code?: string; details?: Record<string, unknown> }
   const v = most ? most(Number(err?.details?.most ?? 0)) : ''
-  if (err?.code && has('tg.e.' + err.code)) return t('tg.e.' + err.code, { v })
+  if (err?.code && has('tg.e.' + err.code)) return t('tg.e.' + err.code, { v, w: String(err?.details?.term ?? '') })
   if (err?.code && has('fw.e.' + err.code)) return t('fw.e.' + err.code)
   return (e as Error).message
 }
 
 extend({
-  'tg.nav': ['竞价推广', 'Sponsored listings'],
   'tg.t.wallet': ['推广金', 'Ads credit'],
   'tg.hint': ['推广金只能用来付商城里推广的点击费，先充后用，用完就停，不会欠钱。充进来有两条路：自己转账（平台确认到账才记），或者平台管理员从商家余额转过来。',
     'Ads credit pays only for clicks on your sponsored listings in the mall. Pay first, spend after: when it runs out the ads stop, and nothing is ever owed. It comes in two ways: your own transfer (counted once the platform confirms it arrived), or moved over from your merchant balance by a platform administrator.'],
@@ -197,7 +234,6 @@ extend({
   'tg.pl.nearby': ['附近的店', 'Stores nearby'],
   'tg.pl.nearby_hint': ['综合排序和各分类；顾客选了别的排序或者搜索时不出', 'In the default order and the categories; not when the customer sorts another way or searches'],
   'tg.pl.floor': ['底价 {v}', 'Floor {v}'],
-  'tg.pl.later': ['搜索、到店服务的推广下一步开放', 'Search and in-store services come next'],
   'tg.pl.budget': ['每日预算', 'Daily budget'],
   'tg.pl.budget_hint': ['最少 {v}。永远不会多花：最后一次会超就不收钱，计划当天停。“一天”按门店时间。', 'At least {v}. Never more: a click that would go over is not charged and the campaign stops for the day. The day is the store’s.'],
   'tg.pl.when': ['什么时候投', 'When'], 'tg.pl.all_hours': ['跟营业时间', 'While open'], 'tg.pl.own_hours': ['自己选', 'Choose'],
@@ -209,11 +245,9 @@ extend({
   'tg.pl.preview': ['顾客看到的样子', 'What customers see'],
   'tg.pl.preview_hint': ['卡片和普通的店一样，配送费、时间照实写，只多了“广告 ⓘ”。', 'The card is like any store’s, with its real delivery fee and time; only “Ad ⓘ” is added.'],
   'tg.pl.quality': ['质量分', 'Quality'],
-  'tg.pl.q_e': ['店铺体验', 'Store experience'], 'tg.pl.q_c': ['顾客爱点', 'Click appeal'], 'tg.pl.q_r': ['离顾客多远', 'Distance'],
+  'tg.pl.q_e': ['店铺体验', 'Store experience'], 'tg.pl.q_c': ['顾客爱点', 'Click appeal'],
   'tg.pl.q_e_hint': ['评分 {v} → {e}', 'Rated {v} → {e}'], 'tg.pl.q_e_made': ['评价还少，按 1.00 算', 'Few reviews yet: 1.00'],
   'tg.pl.q_e_low': ['评分低于 3.5，广告不出', 'Rated below 3.5: not shown'],
-  'tg.pl.q_c_hint': ['先一律 1.00', '1.00 for everyone for now'],
-  'tg.pl.q_r_hint': ['2 公里内 1.10，5 公里内 1.00，更远 0.90', 'Within 2 km 1.10, 5 km 1.00, farther 0.90'],
   'tg.pl.how': ['扣钱怎么算', 'What a click costs'],
   'tg.pl.how_1': ['排名分 = 出价 × 质量分，高的排前面。', 'Rank = bid × quality: the higher goes first.'],
   'tg.pl.how_2': ['每次扣 = 下一名的排名分 ÷ 你的质量分，进到分再加 0.01；不超过出价，不低于底价；后面没人就扣底价。',
@@ -228,7 +262,7 @@ extend({
   'tg.e.TG_CURRENCY': ['门店换了币种，这个计划不能再改；先关掉它', 'The store changed its currency, so this campaign cannot change: turn it off'],
   'tg.cl.brand_all': ['所有品牌', 'All brands'], 'tg.cl.day': ['日期', 'Day'],
   'tg.cl.all': ['全部 {n}', 'All {n}'], 'tg.cl.paid': ['收费 {n}', 'Charged {n}'], 'tg.cl.free': ['不收钱 {n}', 'Not charged {n}'],
-  'tg.cl.c.where': ['位置', 'Where'], 'tg.cl.c.bid': ['出价', 'Bid'], 'tg.cl.c.q': ['质量分（体验 × 爱点 × 距离）', 'Quality (experience × appeal × distance)'],
+  'tg.cl.c.where': ['位置', 'Where'], 'tg.cl.c.bid': ['出价', 'Bid'], 'tg.cl.c.q': ['质量分（体验 × 爱点 × 相关）', 'Quality (experience × appeal × relevance)'],
   'tg.cl.c.next': ['下一名排名分', 'Next rank'], 'tg.cl.c.floor': ['底价', 'Floor'], 'tg.cl.c.price': ['扣了', 'Charged'], 'tg.cl.c.how': ['怎么算的 / 为什么不收', 'How / why not'],
   'tg.cl.at': ['附近的店 · 第 {n} 位', 'Nearby · place {n}'],
   'tg.cl.nobody': ['后面没人', 'Nobody next'], 'tg.cl.floor_only': ['后面没有别的计划，扣底价', 'Nobody next: the floor'],
@@ -247,4 +281,92 @@ extend({
     'Each row’s bid, quality, next rank and floor are what they were when the card was shown, and later rule changes leave them as they are. Who clicked is never shown.'],
   'tg.cl.rules': ['哪些点击不收钱：同一个顾客 24 小时内点同一家只算第一次；本店店主、店员的账号点的；一分钟内点很多家、同一个网络大量点击的；一个顾客一天最多算 10 次；会超过当天预算的那一次；推广金不够、计划已经停了的。每一条都写原因。',
     'Clicks not charged: the same customer on the same store within 24 hours counts once; your owner’s and staff accounts; many stores in a minute, or many clicks from one network; more than 10 a day from one customer; the one that would go over the day’s budget; and any when the credit ran out or the campaign had stopped. Each says why.'],
+})
+
+// the third batch, its middle part (§18.5): search words and 到店服务 in the
+// campaign, the estimate (TG30), the quality in points (TG24), the rules (TG28)
+extend({
+  'tg.pl.search': ['搜索', 'Search'],
+  'tg.pl.search_hint': ['顾客搜的字包含你的词、或者是同一个词的翻译，就算命中', 'When what a customer searches holds your word, or the same word translated'],
+  'tg.pl.services': ['到店服务', 'In-store services'],
+  'tg.pl.services_hint': ['“到店服务”列表里，今天或明天约得到才出', 'In the in-store services list, when a time can be booked today or tomorrow'],
+  'tg.pl.e_none': ['至少投一处：附近的店、搜索或到店服务', 'Choose at least one: stores nearby, search or in-store services'],
+  'tg.pl.e_words': ['每个搜索词 1–40 个字、带一个出价，不能重复', 'Each search word is 1 to 40 characters with a bid, none twice'],
+  'tg.w.c.term': ['搜索词', 'Search word'], 'tg.w.c.bid': ['出价', 'Bid'], 'tg.w.c.q': ['质量分', 'Quality'],
+  'tg.w.c.avg': ['上周平均每次', 'Last week per click'], 'tg.w.c.clicks': ['上周点击', 'Last week clicks'], 'tg.w.c.state': ['状态', 'State'],
+  'tg.w.s.ok': ['能用', 'Usable'], 'tg.w.s.review': ['等平台看', 'Waiting for the platform'], 'tg.w.s.refused': ['不能用', 'Not usable'],
+  'tg.w.s.new': ['保存后定', 'Decided on saving'],
+  'tg.w.why.brand': ['含别家商户的店名或品牌名', 'Holds another merchant’s store or brand name'],
+  'tg.w.why.banned': ['平台不让买这个词', 'The platform keeps this word off'],
+  'tg.w.why.platform': ['平台：{s}', 'The platform: {s}'],
+  'tg.w.why.review': ['店里没有叫“{w}”的商品或分类，平台看过前不出广告、不扣钱', 'Nothing in your store is called “{w}”: no ads and no charge until the platform has looked'],
+  'tg.w.alias': ['也命中：{s}', 'Also matches: {s}'],
+  'tg.w.add': ['加搜索词', 'Add a search word'],
+  'tg.w.ideas': ['建议（店里有这些）：', 'Ideas (you sell these):'],
+  'tg.w.floor': ['搜索底价 {v}', 'Search floor {v}'],
+  'tg.w.max': ['最多 {n} 个', 'Up to {n}'],
+  'tg.w.remove': ['删掉', 'Remove'],
+  'tg.w.placeholder': ['比如 奶茶', 'e.g. milk tea'],
+  'tg.w.none': ['还没有搜索词', 'No search words yet'],
+  'tg.w.rules': ['自己卖的东西（商品名、分类、店名、品牌名里有的）直接能用；含别家店名的不能买；其余平台先看。',
+    'Words of what you sell (in your goods, categories, store or brand names) work at once; another store’s name cannot be bought; any other waits for the platform.'],
+  'tg.e.TG_WORD_TWICE': ['搜索词“{w}”写了两次', 'The search word “{w}” is there twice'],
+  'tg.e.TG_BID_OVER': ['出价不能超过每日预算', 'A bid cannot be more than the daily budget'],
+  'tg.g.median': ['上周第一个推广位的点击价中位数 {v}', 'Last week’s middle price at the first ad place {v}'],
+  'tg.g.no_median': ['上周这里还没有广告点击', 'No ad clicks here last week'],
+  'tg.g.clicks': ['按这个出价预计每天 {lo}–{hi} 次点击', 'At this bid about {lo}–{hi} clicks a day'],
+  'tg.g.short': ['出价 × 质量分不到底价，这里不会出；出高一点', 'Bid × quality is below the floor, so it would not show: bid higher'],
+  'tg.g.title': ['按这个设置，预计每天', 'With these settings, a day'],
+  'tg.g.c': ['点击', 'Clicks'], 'tg.g.s': ['花费', 'Spend'], 'tg.g.n': ['{lo}–{hi} 次', '{lo}–{hi}'],
+  'tg.g.foot': ['按最近 {n} 天同城的广告点击重新算一遍估的，不保证；不超过每日预算。', 'Worked out again from the last {n} days of ad clicks in your city; not a promise, and never above the daily budget.'],
+  'tg.q.title': ['质量分 {p}/10', 'Quality {p}/10'],
+  'tg.q.of': ['看：', 'For:'],
+  'tg.q.above': ['高于平均', 'Above average'], 'tg.q.avg': ['平均', 'Average'], 'tg.q.below': ['低于平均', 'Below average'],
+  'tg.q.c_hint': ['点击率 {v}，城里 {a} → {c}', 'Click rate {v}, city {a} → {c}'],
+  'tg.q.c_new': ['14 天里还没有数据，按 1.00 算', 'No data in the last 14 days yet: 1.00'],
+  'tg.q.r': ['相关', 'Relevance'],
+  'tg.q.r_goods': ['“{w}”在你的商品名里 → 1.20', '“{w}” is in your goods’ names → 1.20'],
+  'tg.q.r_word': ['只靠搜索词或店名命中 → 1.00', 'Matched by the word or your name only → 1.00'],
+  'tg.q.r_near': ['离顾客 2 公里内 1.10、5 公里内 1.00、更远 0.90；这里按 1.00 算', 'Within 2 km 1.10, 5 km 1.00, farther 0.90; 1.00 here'],
+  'tg.q.sum': ['质量分 = {e} × {c} × {r} = {q}', 'Quality = {e} × {c} × {r} = {q}'],
+  'tg.q.tip_e': ['提高评分：准时出餐、少出错、多请顾客评价', 'Raise your rating: on time, few mistakes, ask for reviews'],
+  'tg.q.tip_c': ['清楚的头像和封面、好记的店名和招牌商品，顾客更愿意点', 'A clear photo and cover, a good name and best sellers get more clicks'],
+  'tg.q.tip_r': ['买和自己卖的商品有关的词', 'Buy words of what you sell'],
+  'tg.o.words': ['搜索 {n} 个词', 'Search: {n} words'],
+  'tg.o.services_bid': ['到店服务 {v}', 'Services {v}'],
+  'tg.cl.at_search': ['搜索“{w}” · 第 {n} 位', 'Search “{w}” · place {n}'],
+  'tg.cl.at_services': ['到店服务 · 第 {n} 位', 'Services · place {n}'],
+  'tg.t.rules': ['规则', 'Rules'],
+  'tg.r.title': ['竞价推广的规则', 'How sponsored listings work'],
+  'tg.r.intro': ['这些规则对所有商家一样：没有看不到的底价，也不按商家分别定价。改动最早 {n} 天后生效，生效前在这里和平台消息里通知；降底价可以马上生效。',
+    'The rules are the same for every merchant: no floor you cannot see, no price set for one merchant. A change takes effect {n} days after it is made at the soonest, and you hear of it here and in platform messages before; a lower floor may take effect at once.'],
+  'tg.r.where': ['推广位在哪', 'Where the ads go'],
+  'tg.r.nearby': ['附近的店（综合排序和各分类）、到店服务：第 {s} 位……；第 k 个推广位要列表里至少有 5k 家店，广告不超过两成。',
+    'Stores nearby (the default order and the categories) and in-store services: places {s}…; the k-th place needs 5k stores in the list, so ads are never more than a fifth.'],
+  'tg.r.search': ['搜索：第 {s} 位……；第 k 个推广位要至少 k ÷ 0.3 个结果，广告不超过三成。',
+    'Search: places {s}…; the k-th place needs k ÷ 0.3 results, so ads are never more than three in ten.'],
+  'tg.r.not': ['顾客选了别的排序（距离近、评分高、配送费低）时不出；城市页、榜单不出；同一家店一页只出现一次，自然排名已经在推广位或更前面就不收钱。',
+    'No ads when the customer sorts another way (nearest, best rated, lowest fee), nor on city pages and rankings; a store shows once a page, and is not charged where it already stands at or above the place by itself.'],
+  'tg.r.floors': ['底价和最低每日预算', 'Floors and the least daily budget'],
+  'tg.r.c.kind': ['位置', 'Place'], 'tg.r.c.floor': ['底价', 'Floor'], 'tg.r.c.min': ['每日预算最少', 'Least daily budget'], 'tg.r.c.coming': ['以后', 'Coming'],
+  'tg.r.none': ['没定', 'Not set'],
+  'tg.r.from': ['{d} 起底价 {f}，最少 {m}', 'From {d}: floor {f}, at least {m}'],
+  'tg.r.rank': ['怎么排、扣多少', 'How ads rank and what a click costs'],
+  'tg.r.rank_1': ['排名分 = 出价 × 质量分，排名分不到底价的不上。质量分 = 店铺体验 × 顾客爱点 × 相关，各在 0.80–1.20 之间；评分低于 3.5 的不出。',
+    'Rank = bid × quality, and a rank below the floor does not show. Quality = store experience × click appeal × relevance, each between 0.80 and 1.20; a store rated below 3.5 does not show.'],
+  'tg.r.rank_2': ['每次扣 = 下一名的排名分 ÷ 你的质量分，进到分再加 0.01；不超过出价、不低于底价；后面没人就扣底价。同一个商户的几个品牌不互相抬价。',
+    'A click costs the next one’s rank ÷ your quality, rounded up to the cent, plus 0.01; never above your bid nor below the floor; with nobody next, the floor. A merchant’s brands never raise each other’s price.'],
+  'tg.r.rank_3': ['顾客爱点 = 最近 {d} 天这个位置的点击率和同城平均比（同城不到 {n} 次曝光用全国的），每天算一次；相关：搜索时商品名里有搜的字 1.20，其余 1.00；附近的店和到店服务按距离，2 公里内 1.10、5 公里内 1.00、更远 0.90。',
+    'Click appeal = your click rate at the place over the last {d} days against your city’s (the country’s when the city had fewer than {n} views), worked out once a day. Relevance: in a search 1.20 when your goods’ names hold the words, else 1.00; nearby and in-store services by distance, within 2 km 1.10, 5 km 1.00, farther 0.90.'],
+  'tg.r.free': ['哪些点击不收钱', 'Clicks not charged'],
+  'tg.r.free_1': ['同一个顾客 24 小时内点同一家只算第一次；本店店主、店员的账号点的；一个人一分钟超过 {m} 次、同一个网络十分钟超过 {t} 次以后的；一个顾客一天最多算 {d} 次；会超过当天预算的那一次；推广金不够、计划已经停了的；展示 {k} 分钟以后才点的。每一条都在点击明细里写原因。',
+    'The same customer on the same store within 24 hours counts once; your owner’s and staff accounts; after {m} a minute from one person or {t} in ten minutes from one network; more than {d} a day from one customer; the one that would go over the day’s budget; any when the credit ran out or the campaign had stopped; and a click {k} minutes or more after the card was shown. Each says why under Clicks.'],
+  'tg.r.words': ['搜索词', 'Search words'],
+  'tg.r.words_1': ['一个计划最多 {n} 个词。自己卖的东西（商品名、分类、店名、品牌名里有的）直接能用；含别家商户店名或品牌名的、平台不让买的词不能用；其余平台看过才出。',
+    'Up to {n} words a campaign. Words of what you sell (in your goods, categories, store or brand names) work at once; words holding another merchant’s store or brand name, or kept off by the platform, cannot be used; any other shows once the platform has looked.'],
+  'tg.r.log': ['规则更新记录', 'Rule changes'],
+  'tg.r.c.when': ['改的时间', 'Changed'], 'tg.r.c.who': ['谁', 'Who'], 'tg.r.c.what': ['改了什么', 'What'], 'tg.r.c.start': ['哪天生效', 'Takes effect'], 'tg.r.c.why': ['说明', 'Note'],
+  'tg.r.what': ['{k}：底价 {f}，每日预算最少 {m}', '{k}: floor {f}, least daily budget {m}'],
+  'tg.r.by': ['平台', 'The platform'],
+  'tg.r.log_none': ['还没有改过', 'No changes yet'],
 })

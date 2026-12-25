@@ -135,7 +135,7 @@ function api(req, res, path, query, asked) {
     }
   }
   if (path === '/api/v1/customer/session') return json(res, 200, { verified: false })
-  if (/^\/api\/v1\/customer\/favorites\//.test(path)) return json(res, 200, { favorite: false })
+  if (/^\/api\/v1\/customer\/favorites\//.test(path)) return json(res, 200, { favorite: false, followed: false, followers: 128 })
   if (/^\/api\/v1\/i18n\//.test(path)) return json(res, 200, { version: 0, texts: {} })
   if (path === '/api/v1/site') return json(res, 200, { mode: 'mall', store_domain: '', noindex: true })
   if (path === '/api/v1/config') return json(res, 200, { app_push: false, maps_key: '', push_key: '', sandbox: false })

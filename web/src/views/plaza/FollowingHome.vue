@@ -1,0 +1,276 @@
+<script setup lang="ts">
+// "关注", the plaza's first channel (docs/FOLLOW_DESIGN.md §7, 效果图 02, 06):
+// what the people and stores one follows wrote, by time alone, the newest
+// first, wherever they are; the last 30 days and no further. On top the row
+// of faces (those with something new first); a face pressed shows that
+// account alone. One column of whole posts, as a moments feed has them:
+// the text, the pictures, likes and comments right under each. More than
+// three in a row of one account fold into "还发了 N 条" (GS28); under what is
+// new since the last visit a line says "上次看到这里", and at the end of the
+// days "都看完了" (GS29). On a computer a card beside it has one's numbers.
+import { computed, nextTick, onActivated, onBeforeUnmount, onDeactivated, onMounted, reactive, ref, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
+import { cardLink, type CardView } from '../../cards'
+import { customer } from '../../customer'
+import { count, followDot, followError, following, followingSeen, followingStrip, type FollowStrip as Strip } from '../../follows'
+import { pick, t } from '../../i18n'
+import { addPage } from '../../im/pageMerge'
+import { channelCity } from '../../plaza'
+import { over, overList, overTo } from '../../plazaOverlay'
+import type { FeedPost, PostFace } from '../../posts'
+import { wide } from '../../wide'
+import FeedDialogs from '../feed/FeedDialogs.vue'
+import PostItem from '../feed/PostItem.vue'
+import { fx, gonePost, signedIn } from '../feed/feed'
+import FollowStrip from './FollowStrip.vue'
+import PlazaCities from './PlazaCities.vue'
+import PlazaFrame from './PlazaFrame.vue'
+
+defineOptions({ name: 'FollowingHome' })
+const router = useRouter(), route = useRoute()
+const FILTERS = ['', 'people', 'stores', 'starred'] as const
+const ask = reactive({ filter: '' as string, who: '' })
+const typed = ref('')
+const state = reactive({ posts: [] as FeedPost[], next: '', busy: false, error: '', needLogin: false, done: false, following: 0, days: 30 })
+const strip = ref<Strip | null>(null)
+// the plaza's city on the bar: the other channels read it, this one does not
+const { list: cityList, city, choosing, init: initCity, pick: pickCity } = channelCity()
+
+// When the page was opened the time before: what is newer is new. It stays
+// while the page is looked at; the server is told "seen" once a visit.
+const seenAt = ref(0)
+let marked = 0
+let seq = 0
+async function load(reset: boolean) {
+  const n = ++seq
+  state.busy = true; state.error = ''
+  try {
+    const p = await following({ ...ask, after: reset ? '' : state.next })
+    if (n !== seq) return
+    state.posts = reset ? p.posts : addPage(state.posts, p.posts, x => x.id)
+    state.next = p.posts.length ? p.next ?? '' : ''
+    state.needLogin = !!p.need_login; state.following = p.following; state.days = p.days; state.done = true
+    if (reset) opened.clear()
+    if (!marked && !p.need_login) {
+      seenAt.value = p.seen_at ? new Date(p.seen_at).getTime() : 0
+      marked = Date.now()
+      followDot.on = false
+      void followingSeen().catch(() => null)
+    }
+  } catch (e) { if (n === seq) state.error = followError(e) }
+  if (n !== seq) return
+  state.busy = false
+  void stillNear()
+}
+async function loadStrip() {
+  try { strip.value = await followingStrip() } catch { /* the page stands without its row */ }
+}
+watch(() => [ask.filter, ask.who].join('|'), () => { window.scrollTo({ top: 0 }); void load(true) })
+
+const nameOf = (f: PostFace) => f.kind === 'brand' ? pick(f.name, f.name_en || f.name) : f.name
+const only = computed(() => strip.value?.accounts.find(a => a.who === ask.who)?.face ?? null)
+
+// what the list shows: posts, a line where a run of one account is folded,
+// and the line "上次看到这里" under what is new
+type Item = { k: 'post'; p: FeedPost } | { k: 'more'; id: number; face: PostFace; n: number } | { k: 'seen' }
+const opened = reactive(new Set<number>())
+const same = (a: FeedPost, b: FeedPost) => a.author.kind === b.author.kind && (a.author.kind === 'customer' ? a.author.handle === b.author.handle : a.brand_id === b.brand_id)
+const items = computed(() => {
+  const out: Item[] = [], ps = state.posts
+  let lined = !seenAt.value || !!ask.who, fresh = false
+  for (let i = 0; i < ps.length; i++) {
+    const p = ps[i], at = new Date(p.at).getTime()
+    if (!lined && at <= seenAt.value) { lined = true; if (fresh) out.push({ k: 'seen' }) }
+    if (at > seenAt.value) fresh = true
+    if (!p.tucked) { out.push({ k: 'post', p }); continue }
+    let j = i
+    while (j < ps.length && ps[j].tucked && same(ps[j], p)) j++
+    if (opened.has(p.id)) for (let k = i; k < j; k++) out.push({ k: 'post', p: ps[k] })
+    else out.push({ k: 'more', id: p.id, face: p.author, n: j - i })
+    i = j - 1
+  }
+  return out
+})
+const ended = computed(() => state.done && !state.busy && !state.next && !state.error)
+
+// more as the end comes near; a page that still leaves it in reach reads the next
+const end = ref<HTMLElement | null>(null)
+let watcher: IntersectionObserver | null = null
+const next = () => state.next && !state.busy ? load(false) : undefined
+async function stillNear() {
+  await nextTick()
+  const el = end.value
+  if (!el || !el.isConnected || state.busy || !state.next) return
+  if (el.getBoundingClientRect().top < window.innerHeight + 600) void next()
+}
+onMounted(async () => {
+  document.title = t('fo.nav')
+  void initCity()
+  void loadStrip()
+  await load(true)
+  await nextTick()
+  if (!('IntersectionObserver' in window) || !end.value) return
+  watcher = new IntersectionObserver(es => { if (es.some(e => e.isIntersecting)) void next() }, { rootMargin: '600px' })
+  watcher.observe(end.value)
+})
+onBeforeUnmount(() => watcher?.disconnect())
+// signed in on another page and back: the page is theirs now
+watch(() => customer.verified, on => { if (on && state.needLogin) { void loadStrip(); void load(true) } })
+
+// the window over the list goes through the posts in this order
+const listed = () => overList('p', state.posts.map(p => p.id), state.next ? next : undefined)
+watch(() => state.posts.map(p => p.id).join(',') + '|' + state.next, listed)
+// kept while one looks at a post: back here it is as it was. After ten
+// minutes away it is a new visit: what was read then is under the line.
+let left = 0
+onDeactivated(() => { left = Date.now() })
+onActivated(() => {
+  document.title = t('fo.nav')
+  listed()
+  if (!left || Date.now() - left < 10 * 60e3 || state.busy) return
+  left = 0
+  if (marked) { seenAt.value = marked; marked = 0 }
+  void loadStrip()
+  void load(true)
+})
+// blocked, deleted or hidden from a post's sheet: out of the list, and the row is read again
+watch(() => [fx.blocked, fx.dropped.length, fx.hiddenBrands.length], () => {
+  state.posts = state.posts.filter(p => !gonePost(p))
+  void loadStrip()
+})
+
+const open = (p: FeedPost) => router.push(overTo(route, `/p/${p.id}`, { from: 'follow' }))
+function card(v: CardView) { const to = cardLink(v); if (to) void router.push(to) }
+function gone(p: FeedPost) { state.posts = state.posts.filter(x => x.id !== p.id) }
+// the search is the plaza's: it looks in the city's posts
+function search() { const q = typed.value.trim(); if (q) void router.push({ path: '/plaza', query: { q } }) }
+const login = () => signedIn(router)
+</script>
+
+<template>
+  <PlazaFrame channel="following" data-testid="following" :where="city?.name ?? t('pz.choose_city')" where-id="following-city" :country="city?.country"
+    v-model="typed" query="" :placeholder="t('pz.search_ph')" search-id="following-search" @search="search" @clear="typed = ''" @where="choosing = !!cityList">
+    <template v-if="wide && !state.needLogin" #sort>
+      <div class="pz-seg" role="tablist" data-testid="follow-filters">
+        <button v-for="k in FILTERS" :key="k" type="button" role="tab" :aria-selected="ask.filter === k" :class="{ on: ask.filter === k }" :data-filter="k || 'all'" @click="ask.filter = k">{{ t('fo.f.' + (k || 'all')) }}</button>
+      </div>
+    </template>
+    <template v-if="wide && !state.needLogin" #info>
+      <router-link to="/plaza/following/list" class="fw-list" data-testid="follow-list-link">{{ t('fo.list') }} ›</router-link>
+    </template>
+
+    <div class="fw" :class="{ pc: wide }">
+      <div class="fw-main">
+        <div v-if="state.needLogin" class="pz-empty fw-empty" data-testid="following-login">
+          <span class="ico"><svg viewBox="0 0 24 24" width="30" height="30" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M9 11.500a3.500 3.500 0 1 0 0-7 3.500 3.500 0 0 0 0 7zM2.500 20c.800-3.400 3.200-5.200 6.500-5.200s5.700 1.800 6.500 5.200M16 4.800a3.500 3.500 0 0 1 0 6.400M18.200 15.200c1.700.800 2.800 2.400 3.300 4.800" /></svg></span>
+          <h3>{{ t('fo.login_t') }}</h3>
+          <div class="acts"><button type="button" class="btn primary" data-testid="following-login-btn" @click="login">{{ t('me.login') }}</button>
+            <router-link to="/plaza" class="btn">{{ t('fo.go_feed') }}</router-link></div>
+        </div>
+        <template v-else>
+          <FollowStrip v-if="strip?.accounts.length" :accounts="strip.accounts" :who="ask.who" :total="strip.following" @pick="w => { ask.who = w }" />
+          <div v-if="!wide && state.following > 0" class="fw-bar">
+            <nav class="pz-chips" data-testid="follow-filters">
+              <button v-for="k in FILTERS" :key="k" type="button" :class="{ on: ask.filter === k }" :data-filter="k || 'all'" @click="ask.filter = k">{{ t('fo.f.' + (k || 'all')) }}</button>
+            </nav>
+            <router-link to="/plaza/following/list" class="fw-list" data-testid="follow-list-link">{{ t('fo.list') }} ›</router-link>
+          </div>
+          <div v-if="only" class="fw-only" data-testid="follow-only">{{ t('fo.only', { name: nameOf(only) }) }}
+            <button type="button" class="link" @click="ask.who = ''">{{ t('fo.only_x') }}</button></div>
+          <div v-if="state.error" class="banner bad" data-testid="following-error">{{ state.error }}</div>
+
+          <!-- following nobody yet (GS30) -->
+          <div v-if="state.done && !state.following" class="pz-empty fw-empty" data-testid="following-empty">
+            <span class="ico"><svg viewBox="0 0 24 24" width="30" height="30" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M9 11.500a3.500 3.500 0 1 0 0-7 3.500 3.500 0 0 0 0 7zM2.500 20c.800-3.400 3.200-5.200 6.500-5.200s5.700 1.800 6.500 5.200M16 4.800a3.500 3.500 0 0 1 0 6.400M18.200 15.200c1.700.800 2.800 2.400 3.300 4.800" /></svg></span>
+            <h3>{{ t('fo.empty_t') }}</h3>
+            <p>{{ t('fo.empty_s') }}</p>
+            <p class="how">{{ t('fo.empty_how') }}</p>
+            <div class="acts"><router-link to="/plaza" class="btn primary" data-testid="following-go-feed">{{ t('fo.go_feed') }}</router-link></div>
+          </div>
+          <template v-else>
+            <div v-if="items.length" class="fw-posts" data-testid="following-posts">
+              <template v-for="it in items" :key="it.k === 'post' ? 'p' + it.p.id : it.k === 'more' ? 'm' + it.id : 'seen'">
+                <PostItem v-if="it.k === 'post'" :post="it.p" :slug="it.p.author.slug ?? ''" src="follow" enter @card="card" @open="open(it.p)" @gone="gone(it.p)" />
+                <button v-else-if="it.k === 'more'" type="button" class="fw-more" data-testid="follow-tucked" :data-n="it.n" @click="opened.add(it.id)">
+                  {{ t('fo.tucked', { name: nameOf(it.face), n: it.n }) }} ›</button>
+                <div v-else class="fw-seen" data-testid="follow-seen-line">{{ t('fo.seen_line') }}</div>
+              </template>
+            </div>
+            <!-- the end of the days: nothing is hidden further down (GS29) -->
+            <div v-if="ended && state.posts.length && !ask.who" class="fw-end" data-testid="following-end">
+              <span class="ok"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12.500 4.500 4.500L19 7.500" /></svg></span>
+              <b>{{ t('fo.end_t') }}</b>
+              <small>{{ t('fo.end_s', { n: state.days }) }}</small>
+              <router-link to="/plaza" class="btn" data-testid="following-go-feed">{{ t('fo.go_feed') }}</router-link>
+            </div>
+            <div v-else-if="ended && !state.posts.length" class="pz-empty fw-empty" data-testid="following-quiet">
+              <template v-if="ask.who || ask.filter"><p class="quiet">{{ t('fo.none_here') }}</p></template>
+              <template v-else>
+                <h3>{{ t('fo.quiet_t', { n: state.days }) }}</h3>
+                <p>{{ t('fo.quiet_s') }}</p>
+                <div class="acts"><router-link to="/plaza" class="btn primary" data-testid="following-go-feed">{{ t('fo.go_feed') }}</router-link></div>
+              </template>
+            </div>
+          </template>
+          <div ref="end" class="end">
+            <button v-if="state.next" type="button" class="btn" :disabled="state.busy" data-testid="following-more" @click="next()">{{ t('fd.more') }}</button>
+          </div>
+        </template>
+      </div>
+
+      <!-- a computer: one's own numbers beside the list (效果图 06) -->
+      <aside v-if="wide && !state.needLogin && strip" class="fw-side" data-testid="following-side">
+        <div class="card mine">
+          <h3>{{ t('fo.pc_mine') }}<router-link to="/plaza/following/list" data-testid="following-manage">{{ t('fo.manage') }} ›</router-link></h3>
+          <div class="nums">
+            <router-link to="/plaza/following/list"><b>{{ count(strip.following) }}</b><small>{{ t('fo.n_following') }}</small></router-link>
+            <router-link to="/plaza/following/list?tab=fans"><b>{{ count(strip.fans) }}</b><small>{{ t('fo.n_fans') }}</small></router-link>
+          </div>
+        </div>
+      </aside>
+    </div>
+
+    <template #after>
+      <PlazaCities v-if="choosing && cityList" :list="cityList" :chosen="city?.id ?? 0" @pick="pickCity" @close="choosing = false" />
+      <FeedDialogs v-if="!over.open" />
+    </template>
+  </PlazaFrame>
+</template>
+
+<style scoped>
+.fw { display: grid; gap: 10px; min-width: 0; }
+.fw-main { display: grid; gap: 10px; align-content: start; min-width: 0; }
+.fw-bar { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.fw-bar .pz-chips { flex: 1 1 auto; min-width: 0; }
+.fw-list { flex: none; color: var(--red); font-size: 13.5px; text-decoration: none; white-space: nowrap; }
+.fw-only { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 8px 12px; border-radius: 10px; background: var(--gold-soft); color: var(--red-deep); font-size: 13.5px; }
+.fw-only .link { border: 0; background: none; color: var(--red); font: inherit; font-weight: 600; cursor: pointer; padding: 2px 4px; white-space: nowrap; }
+.fw-posts { margin: 0 -10px; background: var(--paper); }
+.fw-posts :deep(.fp:last-child) { border-bottom: 0; }
+.fw-more { display: block; width: 100%; border: 0; border-bottom: 1px solid #f1e7da; background: var(--paper); color: #2f6ea3; font: inherit; font-size: 14px; text-align: start; padding: 12px 16px 12px 72px; cursor: pointer; }
+.fw-seen { display: flex; align-items: center; gap: 12px; padding: 12px 18px; background: var(--bg); color: #a8623a; font-size: 12.5px; }
+.fw-seen::before, .fw-seen::after { content: ""; flex: 1; height: 1px; background: #e6c9a8; }
+.fw-end { display: grid; justify-items: center; gap: 6px; padding: 26px 18px 8px; text-align: center; }
+.fw-end .ok { width: 44px; height: 44px; border-radius: 50%; background: #e3efe2; color: #3d7a4a; display: grid; place-items: center; }
+.fw-end b { font-size: 16px; }
+.fw-end small { color: var(--muted); font-size: 13px; }
+.fw-end .btn { margin-top: 8px; color: var(--red); border-color: var(--red); }
+.fw-empty .ico { width: 68px; height: 68px; border-radius: 50%; background: var(--gold-soft); color: #a8752a; display: grid; place-items: center; margin-bottom: 4px; }
+.fw-empty .how { font-size: 12.5px; }
+.quiet { padding: 30px 0; }
+.end { display: grid; place-items: center; padding: 10px 0 8px; min-height: 20px; }
+@media (min-width: 768px) {
+  .fw-posts { margin: 0; border-radius: 14px; overflow: hidden; box-shadow: 0 3px 12px rgba(90, 40, 15, .06); }
+  .fw-main { max-width: 680px; width: 100%; margin: 0 auto; }
+}
+/* a computer: the list in the middle, one's numbers beside it */
+.fw.pc { grid-template-columns: minmax(0, 680px) 300px; justify-content: center; gap: 24px; align-items: start; }
+.fw.pc .fw-main { margin: 0; }
+.fw-side { position: sticky; top: 16px; display: grid; gap: 14px; }
+.mine h3 { margin: 0 0 10px; font-size: 15px; display: flex; align-items: center; justify-content: space-between; }
+.mine h3 a { font-size: 13px; font-weight: 400; color: var(--red); text-decoration: none; }
+.nums { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.nums a { display: grid; justify-items: center; gap: 2px; padding: 8px 0; border-radius: 10px; background: #fbf4e8; color: var(--ink); text-decoration: none; }
+.nums b { font-size: 20px; }
+.nums small { font-size: 12.5px; color: var(--muted); }
+</style>

@@ -23,13 +23,17 @@ import LevelBadge from '../../level/LevelBadge.vue'
 import { lvRing } from '../../level/look'
 import { blocked, dropped, fresh, fx, hidBrand, jump, note, reportIt, signedIn, toggleLike, writeComment } from './feed'
 import { toClipboard } from '../../cardClip'
+import FollowButton from '../plaza/FollowButton.vue'
+import '../../follows'
 import '../../groupHome' // 群专享
 
 // src: where the post is shown, for what it brings (§5.3)
 // split: the pictures are shown beside it, large (PostPanes on a computer)
 // part: only what it says, or only who says it and what others say: under
 // and beside a wide video (docs/PLAZA_VIDEO_DESIGN.md §9, 效果图 05)
-const props = defineProps<{ post: FeedPost; slug: string; detail?: boolean; split?: boolean; src?: PostSrc; part?: 'says' | 'talk' }>()
+// enter: on the page "关注" a store's post leads into the store, and says
+// when the store does not bring orders to the reader (docs/FOLLOW_DESIGN.md GS27, GS31)
+const props = defineProps<{ post: FeedPost; slug: string; detail?: boolean; split?: boolean; src?: PostSrc; part?: 'says' | 'talk'; enter?: boolean }>()
 const emit = defineEmits<{ card: [v: CardView]; open: []; gone: [] }>()
 const router = useRouter()
 const p = computed(() => props.post)
@@ -130,11 +134,18 @@ async function removeMine(c: PostComment) {
 const menu = ref(false)
 function reportPost() { menu.value = false; void reportIt(router, 'post', p.value.id, props.slug, p.value.author.kind === 'customer' ? p.value.author.handle : '', p.value.media.length > 0) }
 const entered = () => postEvent(p.value.id, 'enter', props.src ?? '')
-const enter = () => { if (p.value.author.slug) { entered(); void router.push(storePath(p.value.author.slug)) } }
+const toStore = () => { if (p.value.author.slug) { entered(); void router.push(storePath(p.value.author.slug)) } }
 
 // who wrote it: a customer's page, or the store (§9.1)
 const authorTo = (f: PostFace) => f.kind === 'customer' ? (f.handle ? personPath(f.handle) : '') : f.slug ? storePath(f.slug) : ''
 const isCustomer = computed(() => p.value.author.kind === 'customer')
+// on the post's page, whoever wrote it can be followed from there (GS45): a
+// person by their page, a store by its address
+const followOf = computed(() => {
+  const f = p.value.author
+  if (!props.detail || p.value.mine) return null
+  return f.kind === 'customer' ? (f.handle ? { kind: 'person' as const, id: f.handle } : null) : f.slug ? { kind: 'store' as const, id: f.slug } : null
+})
 // the writer of a customer's post may take comments under it away (§8.4)
 const ownsPost = computed(() => !!p.value.mine && isCustomer.value)
 async function removeUnderMine(c: PostComment) {
@@ -198,7 +209,10 @@ async function remove() {
         <LevelBadge v-if="p.author.kind === 'customer'" :lv="p.author.lv" />
         <i v-if="p.audience === 'groups'" class="gonly" data-testid="post-group-only">{{ t('gh.group_only') }}</i>
         <span class="grow"></span>
-        <button v-if="detail && p.author.slug" type="button" class="btn small enter" data-testid="post-enter" @click="enter">{{ t('fd.enter_store') }}</button>
+        <FollowButton v-if="followOf" :kind="followOf.kind" :id="followOf.id" :name="nameOf(p.author)" :followed="p.followed" source="post" :slug="slug" menu
+          @change="st => { p.followed = st.followed }" />
+        <small v-if="enter && p.no_delivery" class="nodeliv" data-testid="post-no-delivery">{{ t('fo.no_delivery') }}</small>
+        <button v-if="(detail || enter) && p.author.slug" type="button" class="btn small enter" data-testid="post-enter" @click="toStore">{{ t('fd.enter_store') }}</button>
       </div>
       <time v-if="detail" class="sub">{{ when(p.at) }}<template v-if="p.city"> · {{ p.city }}</template><template v-if="p.edited"> · {{ t('fd.edited') }}</template></time>
       <p v-if="way" class="held" :class="{ bad: way.state === 'failed' }" data-testid="post-way" :data-state="way.state">{{ wayText(way) }}
@@ -251,7 +265,7 @@ async function remove() {
 
       <div v-if="part !== 'says'" class="meta">
         <i v-if="p.pinned" class="pin">{{ t('fd.pinned') }}</i>
-        <time v-if="!detail">{{ when(p.at) }}<template v-if="p.edited"> · {{ t('fd.edited') }}</template></time>
+        <time v-if="!detail">{{ when(p.at) }}<template v-if="src === 'follow' && p.area"> · {{ p.area }}</template><template v-if="p.edited"> · {{ t('fd.edited') }}</template></time>
         <span class="grow"></span>
         <button type="button" class="act" :class="{ on: p.liked }" data-testid="post-like" :aria-pressed="!!p.liked" @click="toggleLike(router, p, slug)">
           <svg viewBox="0 0 24 24" width="16" height="16"><path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z" :fill="p.liked ? 'currentColor' : 'none'" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" /></svg>
@@ -371,6 +385,7 @@ async function remove() {
 .same-line { margin-top: 6px; font-size: 13px; color: var(--muted); }
 .cm-mb { margin: 0 2px 0 4px; }
 .grow { flex: 1; }
+.nodeliv { flex: none; color: var(--muted, #8a7667); font-size: 12px; white-space: nowrap; }
 .enter { flex: none; border-radius: 999px; border: 1px solid var(--red, #9b1c1c); color: var(--red, #9b1c1c); background: #fff; }
 .sub { color: var(--muted); font-size: 12px; }
 .tx { margin: 6px 0 0; font-size: 15px; line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; }

@@ -2,10 +2,12 @@
 // The "动态" tab of the store page (docs/FEED_PLAZA_DESIGN.md §6): the
 // brand's posts, newest first with the pinned one on top. A product card
 // opens the product right here; an offer opens the store's offers. Above
-// them, "近期活动": the brand's own meetups to come (docs/MEETUP_DESIGN.md §9).
+// them, "近期活动": the brand's own meetups to come (docs/MEETUP_DESIGN.md §9),
+// and the brand's numbers: 粉丝 · 动态 · 获赞 (docs/FOLLOW_DESIGN.md GS50).
 import { onMounted, reactive } from 'vue'
 import { useRouter } from 'vue-router'
 import { cardLink, type CardView } from '../../cards'
+import { count } from '../../follows'
 import { t } from '../../i18n'
 import type { MeetupCard } from '../../meetups'
 import { communityError, feedSeen, storeFeed, type FeedPost } from '../../posts'
@@ -17,13 +19,13 @@ const props = defineProps<{ slug: string; latest?: string | null }>()
 const emit = defineEmits<{ item: [id: number]; promos: [] }>()
 const router = useRouter()
 
-const state = reactive<{ posts: FeedPost[]; meetups: MeetupCard[]; more: boolean; busy: boolean; error: string }>({ posts: [], meetups: [], more: false, busy: true, error: '' })
+const state = reactive<{ posts: FeedPost[]; meetups: MeetupCard[]; more: boolean; busy: boolean; error: string; numbers: { followers: number; posts: number; likes: number } | null }>({ posts: [], meetups: [], more: false, busy: true, error: '', numbers: null })
 async function load(reset: boolean) {
   state.busy = true; state.error = ''
   try {
     const p = await storeFeed(props.slug, reset ? 0 : state.posts.length)
     state.posts = reset ? p.posts : [...state.posts, ...p.posts]
-    if (reset) state.meetups = p.meetups ?? []
+    if (reset) { state.meetups = p.meetups ?? []; state.numbers = p.numbers ?? null }
     state.more = p.more
   } catch (e) { state.error = communityError(e) }
   state.busy = false
@@ -45,6 +47,11 @@ const open = (p: FeedPost) => router.push(`/p/${p.id}?from=store`)
 <template>
   <div class="sfeed" data-testid="store-feed">
     <div v-if="state.error" class="banner bad" style="margin:12px 16px">{{ state.error }}</div>
+    <p v-if="state.numbers" class="nums" data-testid="store-feed-numbers">
+      <span><b data-testid="store-fans">{{ count(state.numbers.followers) }}</b>{{ t('fo.n_fans') }}</span>
+      <span><b>{{ count(state.numbers.posts) }}</b>{{ t('fo.n_posts') }}</span>
+      <span><b>{{ count(state.numbers.likes) }}</b>{{ t('fo.n_likes') }}</span>
+    </p>
     <section v-if="state.meetups.length" class="meets" data-testid="store-feed-meetups">
       <h3>{{ t('hz.store_soon') }}</h3>
       <div class="strip"><MeetupItem v-for="m in state.meetups" :key="m.id" :m="m" class="one" /></div>
@@ -59,6 +66,9 @@ const open = (p: FeedPost) => router.push(`/p/${p.id}?from=store`)
 <style scoped>
 .sfeed { background: var(--paper, #fff); padding-bottom: 16px; }
 .none { text-align: center; padding: 36px 0; margin: 0; }
+.nums { display: flex; gap: 22px; margin: 0; padding: 12px 16px; border-bottom: 1px solid var(--line, #eee2d0); color: var(--muted, #8a7667); font-size: 13px; }
+.nums span { display: inline-flex; align-items: baseline; gap: 4px; }
+.nums b { color: var(--ink, #2b1d14); font-size: 16px; }
 .section { padding: 12px 16px; }
 .meets { padding: 12px 16px 4px; border-bottom: 1px solid var(--line, #eee2d0); }
 .meets h3 { margin: 0 0 8px; font-size: 15px; }
