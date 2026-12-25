@@ -264,7 +264,8 @@ func TestHouseHeld(t *testing.T) {
 
 	// a new account's first homes (FY27): one up at a time, and they wait
 	newbie, _ := customer(t)
-	_, err = testApp.JoinCommunity(ctx, newbie, app.CommunityJoin{AgeOK: true, RulesOK: true, AgeMin: 18, Nickname: word("新人")})
+	newName := word("新人")
+	_, err = testApp.JoinCommunity(ctx, newbie, app.CommunityJoin{AgeOK: true, RulesOK: true, AgeMin: 18, Nickname: newName})
 	noErr(t, err)
 	// no picture of their own yet: not yet (FY20)
 	_, err = testApp.CreateHouse(ctx, newbie, h.homeIn(t, newbie), uniq("k"))
@@ -273,6 +274,13 @@ func TestHouseHeld(t *testing.T) {
 	first := h.listHome(t, newbie, h.homeIn(t, newbie))
 	if first.Status != "pending" || !slices.Contains(first.Flags, "new_seller") {
 		t.Fatalf("a new account's first %+v", first)
+	}
+	// the platform's list: waiting, with its lister and its case
+	rows, err := testApp.AdminHouses(ctx, app.AdminHouseQuery{Status: "pending", Q: first.Code})
+	noErr(t, err)
+	if len(rows) != 1 || rows[0].Code != first.Code || rows[0].Nickname != newName || rows[0].CaseID == 0 || rows[0].Photos == 0 ||
+		!slices.Contains(rows[0].Flags, "new_seller") {
+		t.Fatalf("the platform's list %+v", rows)
 	}
 	_, err = testApp.CreateHouse(ctx, newbie, h.homeIn(t, newbie), uniq("k"))
 	wantCode(t, err, "HOUSE_TOO_MANY")

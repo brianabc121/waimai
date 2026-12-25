@@ -323,11 +323,11 @@ func (a *App) AdminHouses(ctx context.Context, f AdminHouseQuery) ([]*AdminHouse
 	}
 	off := arg(max(f.Offset, 0))
 	rows, err := a.DB.Query(ctx, `SELECT h.id, h.code, h.deal, h.kind, h.role, h.title, h.price, h.currency, h.status, h.phase, h.held, h.flags, h.area, h.building,
-			h.country_code, h.photos, jsonb_array_length(h.videos), coalesce(h.customer_id, 0), coalesce(cp.nickname, ''), h.views, h.chats, h.reveals, h.favs,
+			h.country_code, h.photos, jsonb_array_length(h.videos), coalesce(h.customer_id, 0), coalesce(c.nickname, ''), h.views, h.chats, h.reveals, h.favs,
 			(SELECT count(*) FROM content_reports r WHERE r.target_kind='house' AND r.target_id=h.id),
 			coalesce((SELECT max(c.id) FROM moderation_cases c WHERE c.target_kind='house' AND c.target_id=h.id AND c.status='open'), 0),
 			h.created_at, h.published_at, h.expires_at
-		FROM house_listings h LEFT JOIN community_profiles cp ON cp.customer_id = h.customer_id
+		FROM house_listings h LEFT JOIN customers c ON c.id = h.customer_id
 		WHERE `+strings.Join(where, " AND ")+` ORDER BY h.id DESC LIMIT 50 OFFSET `+off, args...)
 	if err != nil {
 		return nil, err
