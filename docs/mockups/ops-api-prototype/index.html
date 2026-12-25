@@ -1,0 +1,511 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<title>平台运营接口 · 效果图</title>
+<link rel="stylesheet" href="../user-group-prototype/desk.css" />
+<link rel="stylesheet" href="../user-group-prototype/pm.css" />
+<link rel="stylesheet" href="../user-group-prototype/ug.css" />
+<link rel="stylesheet" href="../merchant-group-order-prototype/mgo.css" />
+<link rel="stylesheet" href="../meetup-prototype/mt.css" />
+<link rel="stylesheet" href="../follow-prototype/fo.css" />
+<link rel="stylesheet" href="oz.css" />
+</head>
+<body>
+<div id="app"></div>
+<script>
+// 平台运营接口（docs/OPS_API_DESIGN.md）· 效果图原型。?s=1..9 每一张图。
+// 示意：马尼拉，现在是 12 月 25 日（周五）晚上 11 点。运营号、店名、人名、密钥、IP（文档用的保留地址段）、数字都是示意；图片用表情画的，不是真照片。
+const sv = (d, s = 16, w = 2) => `<svg viewBox="0 0 24 24" width="${s}" height="${s}" fill="none" stroke="currentColor" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`
+const I = {
+  heart: (s = 16) => sv('<path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z"/>', s, 1.9),
+  cmt: (s = 16) => sv('<path d="M5 6.5h14v9.5H10l-4 3v-3H5z"/>', s, 1.8),
+  share: (s = 16) => sv('<path d="M5 12v7h14v-7M12 15V4M8 8l4-4 4 4"/>', s, 1.9),
+  search: (s = 16) => sv('<circle cx="11" cy="11" r="6.5"/><path d="m20 20-4.2-4.2"/>', s, 2),
+  dots: (s = 18) => sv('<circle cx="5" cy="12" r="1.3"/><circle cx="12" cy="12" r="1.3"/><circle cx="19" cy="12" r="1.3"/>', s, 2.6),
+  add: (s = 16) => sv('<path d="M12 5v14M5 12h14"/>', s, 2.4),
+  back: (s = 22) => sv('<path d="m15 5-7 7 7 7"/>', s, 2.4),
+  wifi: (s = 15) => sv('<path d="M2 9a15 15 0 0 1 20 0M5 12.5a10 10 0 0 1 14 0M8.5 16a5 5 0 0 1 7 0M12 19.5h.01"/>', s, 2.2),
+  check: (s = 14) => sv('<path d="m5 12.5 4.5 4.5L19 7.5"/>', s, 2.6),
+  x: (s = 14) => sv('<path d="M6 6l12 12M18 6 6 18"/>', s, 2.4),
+  dn: (s = 14) => sv('<path d="m6 9 6 6 6-6"/>', s, 2.4),
+  chev: (s = 14) => sv('<path d="m9 6 6 6-6 6"/>', s, 2.4),
+  pin: (s = 14) => sv('<path d="M12 21s-6.5-5.6-6.5-11a6.5 6.5 0 0 1 13 0c0 5.4-6.5 11-6.5 11z"/><circle cx="12" cy="10" r="2.3"/>', s, 1.9),
+  me: (s = 18) => sv('<circle cx="12" cy="8.5" r="3.8"/><path d="M4.5 20c1.2-3.6 4-5.4 7.5-5.4s6.3 1.8 7.5 5.4"/>', s, 1.9),
+  msg: (s = 20) => sv('<path d="M5 6.5h14v9.5H10l-4 3v-3H5z"/>', s, 1.8),
+  home: (s = 20) => sv('<path d="M4 11 12 4l8 7v9h-5v-5h-6v5H4z"/>', s, 1.8),
+  plaza: (s = 20) => sv('<circle cx="12" cy="12" r="8.5"/><path d="m15.5 8.5-2 5-5 2 2-5z"/>', s, 1.7),
+  bag: (s = 20) => sv('<rect x="5" y="4" width="14" height="16" rx="2"/><path d="M9 9h6M9 13h6"/>', s, 1.8),
+  lock: (s = 13) => sv('<rect x="5" y="10.5" width="14" height="10" rx="2"/><path d="M8 10.5V8a4 4 0 0 1 8 0v2.5"/>', s, 2),
+  info: (s = 15) => sv('<circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/>', s, 2.2),
+  shop: (s = 16) => sv('<path d="M4 9.5 5.5 4h13L20 9.5M5 10v10h14V10M4 9.5a2.7 2.7 0 0 0 5.3 0 2.7 2.7 0 0 0 5.4 0 2.7 2.7 0 0 0 5.3 0M10 20v-5h4v5"/>', s, 1.8),
+  key: (s = 15) => sv('<circle cx="7.5" cy="15.5" r="4"/><path d="m10.5 12.5 9-9M16 7l3 3M14 9l2 2"/>', s, 2),
+  shield: (s = 14) => sv('<path d="M12 3 4.5 6v6c0 4.5 3.2 7.8 7.5 9 4.3-1.2 7.5-4.5 7.5-9V6z"/>', s, 2),
+  warn: (s = 14) => sv('<path d="M12 4 2.5 20h19z"/><path d="M12 10v4M12 17h.01"/>', s, 2),
+  arrow: (s = 30) => sv('<path d="M4 12h15M13 6l6 6-6 6"/>', s, 2.4),
+  phone: (s = 16) => sv('<path d="M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a1 1 0 0 1-1 1A16 16 0 0 1 4 5a1 1 0 0 1 1-1z"/>', s, 1.9),
+  clock: (s = 14) => sv('<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/>', s, 2.2),
+  flag: (s = 15) => sv('<path d="M5 21V4M5 4h11l-2 4 2 4H5"/>', s, 1.9),
+  eyeoff: (s = 16) => sv('<path d="M3 3l18 18M10.6 6.1A9.8 9.8 0 0 1 12 6c6 0 9.5 6 9.5 6a17 17 0 0 1-3 3.6M6.5 7.6A17 17 0 0 0 2.5 12S6 18 12 18a9.6 9.6 0 0 0 4-.9"/>', s, 1.8),
+  trash: (s = 15) => sv('<path d="M5 7h14M10 7V5h4v2M7 7l1 13h8l1-13"/>', s, 1.9),
+}
+const board = (title, lead, inner) => `<div class="board"><h2>${title}</h2><p class="lead">${lead}</p>${inner}</div>`
+const OPS = '<i class="o-ops">平台运营</i>'
+const OPSL = '<i class="o-ops lg">平台运营</i>'
+const AI = t => `<i class="o-ai">${t || 'AI 辅助生成'}</i>`
+
+// 人、店和运营号
+const U = {
+  chen: { c: '#2b5a8f', l: '陈', name: '陈太太', lv: 4 },
+  jie: { c: '#2f6b4f', l: '杰', name: '阿杰', lv: 3 },
+  zhou: { c: '#3b5b8c', l: '周', name: '小周', lv: 1 },
+  ken: { c: '#4f6d7a', l: 'K', name: 'Ken', lv: 2 },
+  mk: { s: 1, c: '#a02c20', l: '马', name: '马卡蒂小馆' },
+}
+const O = {
+  chi: { ops: 1, em: '🍜', bg: '#f6e2b8', name: '河马吃喝 · Makati', h: 'hm-mk-food' },
+  life: { ops: 1, em: '📰', bg: '#e1e9f6', name: '马尼拉生活小报', h: 'hm-mnl-life' },
+  rent: { ops: 1, em: '🏠', bg: '#dff0e4', name: 'BGC 租房信息站', h: 'hm-bgc-rent' },
+  fx: { ops: 1, em: '💱', bg: '#fbe7c8', name: '河马汇率', h: 'hm-fx' },
+  help: { ops: 1, em: '🦛', bg: '#ece4f6', name: '河马生活助手', h: 'hm-helper' },
+  cebu: { ops: 1, em: '🦐', bg: '#dceff2', name: '宿务吃喝', h: 'hm-cebu-food' },
+  newst: { ops: 1, em: '🆕', bg: '#f8e0d8', name: '河马新店速递', h: 'hm-new-shops' },
+}
+const av = (u, z = 36) => u.em
+  ? `<span class="o-iv" style="background:${u.bg};width:${z}px;height:${z}px;font-size:${Math.round(z * .52)}px">${u.em}</span>`
+  : `<span class="f-av ${u.s ? 's' : ''}" style="background:${u.c};width:${z}px;height:${z}px;font-size:${Math.round(z * .42)}px">${u.l}</span>`
+const tagOf = u => u.ops ? OPS : u.s ? '<i class="f-biz">商家</i>' : `<i class="f-lv">Lv${u.lv}</i>`
+const G = {
+  red: 'linear-gradient(135deg,#d9482b,#9c2a1c)', or: 'linear-gradient(135deg,#f0a64b,#d97a2b)', gr: 'linear-gradient(135deg,#8cc49a,#4d8c62)',
+  bl: 'linear-gradient(135deg,#9cc0e2,#5a86b8)', cr: 'linear-gradient(135deg,#f6e2b8,#e6bf7a)', pk: 'linear-gradient(135deg,#f5c1b5,#e0806f)',
+  pu: 'linear-gradient(135deg,#c2aae0,#7a5aa8)', tl: 'linear-gradient(135deg,#8fd0cf,#3f8f95)',
+}
+const cv = (em, g = 'cr', st = '', inner = '') => `<span class="f-cv" style="background:${G[g]};${st}"><span>${em}</span>${inner}</span>`
+
+// 手机外框
+const sbar = (cls = 'qibao', t = '23:05') => `<div class="cbar-s ${cls}"><span>${t}</span><span style="display:flex;gap:6px;align-items:center">${I.wifi()}<span style="width:24px;height:11px;border:1.5px solid currentColor;border-radius:3px;display:inline-block;position:relative"><i style="position:absolute;inset:1.5px;right:5px;background:currentColor;border-radius:1px"></i></span></span></div>`
+const phone = (inner, cap, home = 'dk') => `<div class="colc"><div class="cphone"><div class="cscreen">${inner}<span class="homebar ${home}"></span></div></div>${cap ? `<div class="cap">${cap}</div>` : ''}</div>`
+const wbar = (t, r = '', cls = 'cream') => `${sbar(cls)}<div class="wbar"><span class="ic">${I.back()}</span><b ${r ? 'style="margin-right:0"' : ''}>${t}</b>${r}</div>`
+const tabbar = (on = 1) => `<div class="f-tabbar">${[[I.home(), '首页'], [I.plaza(), '广场'], [I.msg(), '消息', 2], [I.bag(), '订单'], [I.me(20), '我的']].map(([i, t, n], k) => `<span class="${k === on ? 'on' : ''}">${i}${t}${n ? `<em>${n}</em>` : ''}</span>`).join('')}</div>`
+const CH = [['fo', '关注'], ['fd', '动态'], ['ev', '活动'], ['nw', '新闻'], ['mk', '二手'], ['hm', '房屋'], ['jb', '招聘'], ['yp', '黄页']]
+const ptop = (on = 'fd') => `${sbar()}<div class="z-ptop qibao"><div class="r1"><span class="ct">${I.pin(16)}Makati <small>100 公里内</small>${I.dn(13)}</span><span class="sr">${I.search(19)}</span><span class="sr" style="margin-left:0">${I.me(20)}</span></div>
+  <div class="f-chs">${CH.map(([k, t]) => `<span class="${k === on ? 'on' : ''}">${t}</span>`).join('')}</div></div>`
+const col = (inner, st = '') => `<div class="f-col" style="${st}">${inner}</div>`
+const sw = (on = true) => `<span class="z-sw ${on ? 'on' : ''}"></span>`
+const mk = n => `<b class="z-mk" style="position:static;display:inline-block;vertical-align:middle;margin-right:6px">${n}</b>`
+const mka = (n, st = 'left:-12px;top:-10px') => `<b class="z-mk" style="position:absolute;${st};z-index:30;color:#fff">${n}</b>`
+
+// 一条动态（运营号的多一行来源）
+function post(u, o) {
+  const med = o.med ? `<div class="f-med ${o.g || 'g1'}">${o.med}</div>` : ''
+  const att = o.att ? `<div class="f-att">${o.att}</div>` : ''
+  const src = o.src ? `<div class="o-src">${o.src}</div>` : ''
+  return `<div class="f-post" ${o.st ? `style="${o.st}"` : ''}>
+    <div class="hd">${av(u, 40)}<span class="nm"><b>${u.name} ${tagOf(u)}</b><small>${o.when}</small></span><span class="f-mo">${I.dots()}</span></div>
+    ${o.tx ? `<div class="tx">${o.tx}</div>` : ''}${med}${att}${src}
+    <div class="f-act"><span>${I.heart(17)}${o.likes}</span><span>${I.cmt(17)}${o.cms}</span><span>${I.share(17)}分享</span>${u.s ? `<span class="f-sp"><span class="f-btn on sm">${I.shop(13)}进店</span></span>` : ''}</div></div>`
+}
+
+// 平台后台外框
+function desk(navHtml, mainHtml, o = {}) {
+  return `<div class="screenwrap" style="width:fit-content;${o.wrap || ''}"><div class="desk" style="width:${o.w || 1600}px;height:${o.h || 940}px;zoom:${o.z || .74}"><div class="nav"><div class="store">平台后台</div><div class="who"><i>管理员</i> brian</div>${navHtml}</div><div class="main">${mainHtml}</div></div></div>`
+}
+const nav = (items) => items.map(([t, k]) => `<a class="${k || ''}">${t}${(k || '').includes('new') ? '<i class="new">新</i>' : ''}</a>`).join('')
+const ck = (on, t, sm = '') => `<span class="o-ck ${on ? 'on' : ''}"><i>${on ? I.check(11) : ''}</i>${t}${sm ? ` <small>${sm}</small>` : ''}</span>`
+const tag = (c, t) => `<span class="m-tag ${c}">${t}</span>`
+
+// ① 总体结构
+function s1() {
+  const srcs = [['🕸️', '采集脚本', '从“来源”里登记过的地方整理本地信息、黄页资料、新闻线索'], ['🤖', 'AI 写稿、回消息', '写的标 ai=true，页面上显示“AI 辅助生成”“AI 回复”'], ['🎧', '客服系统', '接着回平台客服会话，答不了就转人工'], ['💱', '汇率来源', '个别币种由平台自己供数，或者报改错']]
+  const steps = [['认人', '<code>hm_ops_…</code> 只显示一次，库里存哈希（YY1）'], ['IP 白名单', '必须填，脚本跑在固定的服务器上（YY4）'], ['权限九项', 'accounts · feed · comment · post · chat · support · directory · news · fx（YY3）'], ['能用哪些运营号', '全部 / 选几个 / 某几个城市的（YY3）'], ['限流五层', '和商家开放接口同一套，服务器忙时第一个让路（YY5）'], ['内容额度', '按运营号、按城市、按天算发多少（YY6）']]
+  const caps = [
+    ['运营号', '顾客账号表里标“运营号”', '一次批量建 100 个；名字旁边 <b>“平台运营”小标处处都有</b>；不能下单、点赞、关注、打分（YY11–YY24）'],
+    ['看动态、评论', '广场动态和评论', '看到的和<b>普通登录顾客一样</b>；一条动态最多 1 条运营号评论；<b>不评论商家的动态</b>（YY25–YY33）'],
+    ['发动态和视频', '动态 + 长视频 + 社区审核', '批量任务最多 2,000 条；<b>每条写来源</b>；抽查、查重、<b>城市上限</b>（YY34–YY48）'],
+    ['聊天', '平台客服 / 运营号私聊', '客服带“官方”；运营号私聊要<b>对方先开口或先互动</b>；AI 回的标出来（YY49–YY60）'],
+    ['黄页', '黄页“平台登记”', '标<b>“平台整理 · 待商家确认”</b>；只收商家和机构；查重、能认领（YY61–YY70）'],
+    ['新闻', '采集箱、草稿、修改稿', '线索进采集箱、建草稿；<b>发布还是编辑点</b>，署名是人（YY71–YY79）'],
+    ['汇率', '汇率检查和“待确认”', '只推设成“接口推送”的币种；跳太多扣下，<b>接口不能自己确认</b>（YY80–YY88）'],
+  ]
+  const arrow = `<div style="display:grid;place-items:center;color:#c9b49a">${I.arrow(34)}</div>`
+  const inner = `<div class="o-flow" style="grid-template-columns:250px 44px 330px 44px minmax(0,1fr)">
+    <div class="o-col"><h4>平台自己的程序</h4>${srcs.map(([e, t, d]) => `<div class="o-src-card"><b><span style="font-size:18px">${e}</span>${t}</b><small>${d}</small></div>`).join('')}
+      <div class="o-note" style="text-align:center">都在平台自己的服务器上跑，<br>不是在顾客的手机上</div></div>
+    ${arrow}
+    <div class="o-door"><h3>${I.key(18)}运营接口 <code>/ops/v1</code></h3><span style="font-size:12px;color:#cbbdb1">和商家开放接口 <code style="color:#cbbdb1">/open/v1</code> 共用一道门</span>
+      ${steps.map(([t, d], i) => `<div class="stp"><i>${i + 1}</i><div><b>${t}</b><span>${d}</span></div></div>`).join('')}
+      <div class="log"><b>记两份</b>：调用记录（开放平台 → 调用监控）· 做成的事（冷启动 → 运营内容，留 2 年）<br><b>通知</b>：Webhook 告诉程序任务做完、审核结果、有人回复、新消息、汇率被扣下</div></div>
+    ${arrow}
+    <div class="o-caps">${caps.map(([t, to, p], i) => `<div class="o-cap" ${i === 6 ? 'style="grid-column:1 / -1"' : ''}><h5><span class="n">${i + 1}</span>${t}</h5><span class="to">接在：${to}</span><p>${p}</p></div>`).join('')}</div>
+    <div class="o-red" style="grid-column:1 / -1">
+      <div><b>① 永远带标识，不冒充</b>运营号名字旁边都有“平台运营”；不用真人名字和照片，不冒充商家、机构、媒体；不控制真实顾客的账号。</div>
+      <div><b>② 运营号的互动不算数</b>不进店铺评分、热度和“热门”、黄页推荐数、用户等级、推荐关注，也不进平台的注册数和活跃数报表（YY16）。</div>
+      <div><b>③ 不碰钱</b>运营号不能下单、付款，没有余额和券；汇率接口照汇率页的规矩不进任何算钱的地方。两条铁规则都不涉及。</div>
+    </div></div>`
+  return board('平台运营接口：一道门、七组能力、三条红线', '平台的人写脚本、用采集工具和 AI 整理好内容，通过运营密钥调 /ops/v1 批量放进系统。门、限流、记录、告警、Webhook 都沿用商家开放接口；每组能力接在已有的功能上，照原来的检查走。', inner)
+}
+
+// ② 运营密钥
+function s2() {
+  const n = nav([['首页'], ['商户'], ['订单'], ['开放平台', 'on'], ['调用监控', 'sub'], ['接入方', 'sub'], ['额度规则', 'sub'], ['运营密钥', 'sub new'], ['社区管理'], ['消息'], ['系统']])
+  const row = (nm, k, perms, who, ip, exp, today, last, st, cls = '') => `<tr class="${cls}"><td><b>${nm}</b><small><code>${k}</code></small></td><td>${perms.map(p => tag('bl', p)).join(' ')}</td><td>${who}</td><td><code style="font-size:12px">${ip}</code></td><td>${exp}</td><td class="num">${today}</td><td>${last}</td><td>${st}</td></tr>`
+  const perms = [[1, 'accounts', '建和管运营号'], [1, 'feed', '看动态和评论'], [1, 'comment', '以运营号评论'], [1, 'post', '以运营号发动态（含视频）'], [0, 'chat', '运营号私聊'], [0, 'support', '平台客服会话'], [0, 'directory', '黄页'], [0, 'news', '新闻线索和草稿'], [0, 'fx', '汇率推送']]
+  const main = `<div class="phead"><h1>运营密钥</h1><span class="sub">平台自己的程序调 <code>/ops/v1</code> 用 · 有效 4 把（最多 10 把）· 只有平台管理员能建</span><span class="sp" style="flex:1"></span><span class="btn pri">${I.add(14)}新建运营密钥</span></div>
+    <div style="display:flex;gap:14px;flex:1;min-height:0">
+      <div style="flex:1;display:grid;gap:12px;align-content:start;min-width:0">
+        <table class="m-tb"><thead><tr><th>名称</th><th>权限</th><th>能用的运营号</th><th>IP 白名单</th><th>到期</th><th class="num">今天调用</th><th>最后一次</th><th>状态</th></tr></thead><tbody>
+          ${row('采集脚本 · 动态', 'hm_ops_…7Qx2', ['post', 'feed', 'comment'], 'Makati、BGC 的 6 个', '203.0.113.10', '03-12<small>还有 77 天</small>', '1,284', '23:02', tag('ok', '正常'), 'on')}
+          ${row('黄页导入', 'hm_ops_…K9d1', ['directory'], '—', '203.0.113.10', '02-20', '2,000', '21:40', tag('am', '今天额度用完'))}
+          ${row('客服机器人', 'hm_ops_…p0Lm', ['support', 'chat'], '河马生活助手', '198.51.100.0/28', '<span style="color:var(--amber)">01-08<small>14 天内到期</small></span>', '312', '23:04', tag('am', '快到期'))}
+          ${row('汇率脚本', 'hm_ops_…Zz81', ['fx'], '—', '203.0.113.11', '03-01', '26', '22:05', tag('ok', '正常'))}
+          ${row('旧采集脚本', 'hm_ops_…Aa03', ['post'], '全部', '203.0.113.10', '—', '<span style="color:var(--bad)">被试 3 次</span>', '12-20', tag('red', '已作废'))}
+        </tbody></table>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px">
+          <div class="m-box"><h3>默认额度 <small>每把密钥，能在“额度规则”里调（YY5）</small></h3><div class="m-kv"><span>读</span><b>每秒 10 次</b><span>写</span><b>每秒 2 次</b><span>批量任务</span><b>每分钟 2 个，同时在跑 2 个</b><span>同时在跑</span><b>3 个请求</b><span>每天</span><b>5 万次</b><span>服务器忙</span><b>运营密钥第一个让路</b></div></div>
+          <div class="m-box"><h3>Webhook <small>地址归平台（YY10）</small></h3><div class="o-in"><code>https://ops.example.com/hooks/hippo</code></div>
+            <div class="o-grid2">${ck(1, 'ops.job.finished')}${ck(1, 'ops.content.decided')}${ck(1, 'ops.reply')}${ck(1, 'ops.chat.message')}${ck(1, 'support.message')}${ck(1, 'fx.held')}</div>
+            <span class="m-hint">签名和重试照商家 Webhook（Standard Webhooks，重试 3 天）。</span></div>
+        </div>
+        <div class="m-amb">${I.info(15)}<span>调用记录在“开放平台 → 调用监控”里，调用方类型选“运营密钥”；每件<b>做成的事</b>（发了哪条、评论了哪条、用的哪个运营号）在“社区管理 → 冷启动 → 运营内容”里查，留 2 年（YY7）。</span></div>
+      </div>
+      <div style="width:470px;flex:none;display:grid;gap:12px;align-content:start">
+        <div class="m-box" style="gap:11px"><h3>新建运营密钥</h3>
+          <span class="o-lb">名称 <span class="req">*</span></span><div class="o-in">采集脚本 · 动态</div>
+          <span class="o-lb">权限 <span class="req">*</span><small>至少一项</small></span>
+          <div class="o-grid2">${perms.map(([on, k, t]) => ck(on, `<code>${k}</code>`, t)).join('')}</div>
+          <span class="o-lb">能用哪些运营号</span><div><span class="o-seg"><span>全部</span><span>选几个</span><span class="on">某几个城市的</span></span></div>
+          <div class="o-in"><span class="chipx">Makati</span><span class="chipx">BGC</span><span style="color:#a8927f">· 现在 6 个运营号</span></div>
+          <span class="o-lb">IP 白名单 <span class="req">*</span><small>必须填，至少一个地址或网段（YY4）</small></span><div class="o-in"><span class="chipx">203.0.113.10</span><span style="color:#a8927f">+ 添加</span></div>
+          <span class="o-lb">到期</span><div><span class="o-seg"><span>30 天</span><span>60 天</span><span class="on">90 天（最长）</span></span></div>
+          <div class="m-amb" style="background:#f3eefa;border-color:#ddd0ee;color:#3e2a5f">${I.lock(14)}<span>你的账号开着两步验证。建好要再输一次密码和验证码（YY2）。</span></div>
+          <div style="display:flex;gap:8px;justify-content:flex-end"><span class="btn">取消</span><span class="btn pri">建好</span></div></div>
+        <div class="m-box"><h3>建好了 <small>只显示这一次</small></h3><div class="o-keybox"><span style="color:#7ee787">hm_ops_4fTq9…7Qx2</span><span>共 47 位</span><span class="btn" style="height:26px">复制</span></div><span class="m-hint">库里只存哈希，丢了只能作废重建；“换一把新的”时新旧两把并存 24 小时。</span></div>
+      </div></div>`
+  return board('平台后台“开放平台 → 运营密钥”', '只有平台管理员能建；必须开两步验证、必须填 IP 白名单、最长 90 天；勾九项权限里要的几项，再选这把密钥能用哪些运营号。限流和调用监控和商家开放接口同一套。', desk(n, main, { w: 1920, h: 900, z: .82 }))
+}
+
+// ③ 运营号
+function s3() {
+  const n = nav([['首页'], ['商户'], ['订单'], ['开放平台'], ['社区管理', 'on'], ['待审', 'sub'], ['举报', 'sub'], ['冷启动', 'sub new'], ['黄页', 'sub'], ['广场城市', 'sub'], ['消息'], ['系统']])
+  const row = (u, city, topic, who, act, fans, blk, st, cls = '') => `<tr class="${cls}"><td><span style="display:flex;gap:8px;align-items:center">${av(u, 30)}<span><b style="display:flex;gap:5px;align-items:center">${u.name} ${OPS}</b><small>@${u.h}</small></span></span></td><td>${city}</td><td>${topic}</td><td>${who}</td><td class="num">${act}</td><td class="num">${fans}</td><td class="num">${blk}</td><td>${st}</td></tr>`
+  const main = `<div class="phead"><h1>冷启动</h1><span class="sub">平台运营号、批量任务、运营内容 · 运营号 23 个（全平台最多 200，每城最多 10）</span></div>
+    <div class="tabs" style="padding:0"><span>总览</span><span class="on">运营号 <b style="background:#5b3a8c">23</b></span><span>批量任务</span><span>运营内容 <b>12</b></span><span>私聊</span><span>来源</span><span>设置</span></div>
+    <div style="display:flex;gap:14px;flex:1;min-height:0">
+      <div style="flex:1;display:grid;gap:12px;align-content:start;min-width:0">
+        <table class="m-tb"><thead><tr><th>运营号</th><th>城市</th><th>主题</th><th>负责人</th><th class="num">7 天 动态 / 评论</th><th class="num">粉丝</th><th class="num">被拉黑率</th><th>状态</th></tr></thead><tbody>
+          ${row(O.chi, 'Makati', '美食信息', 'brian', '31 / 96', '1,203', '0.3%', tag('ok', '正常'), 'on')}
+          ${row(O.life, 'Makati', '生活提醒', 'brian', '22 / 140', '2,418', '0.2%', tag('ok', '正常'))}
+          ${row(O.rent, 'BGC', '租房知识（不发房源）', 'admin2', '9 / 18', '380', '0.8%', tag('ok', '正常'))}
+          ${row(O.fx, '全国', '汇率', 'brian', '7 / 0', '905', '0.1%', tag('ok', '正常'))}
+          ${row(O.help, 'Makati', '私聊答疑', 'admin2', '0 / 0', '610', '0.4%', tag('ok', '正常') + '<small>私聊 48</small>')}
+          ${row(O.newst, 'Makati', '新店信息', 'brian', '4 / 0', '152', '0.5%', tag('ok', '正常'))}
+          ${row(O.cebu, 'Cebu', '美食信息', 'admin2', '18 / 41', '96', '<span style="color:var(--bad);font-weight:700">3.1%</span>', tag('red', '自动暂停') + '<small>拉黑率超过 2%（YY24）</small>')}
+        </tbody></table>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px">
+          <div class="m-box"><h3>${av(O.chi, 26)} 河马吃喝 · Makati <small>@hm-mk-food</small></h3><div class="m-kv"><span>负责人</span><b>brian（举报和告警发给他）</b><span>能用它的密钥</span><b>采集脚本 · 动态</b><span>今天</span><b>动态 3 / 5 · 评论 12 / 30 · 先找私聊 0 / 20</b><span>复查日</span><b>2027-03-25（每 90 天，YY100）</b><span>改名</span><b>30 天一次，主页写“曾用名”</b></div><div style="display:flex;gap:8px"><span class="btn">看它发的</span><span class="btn">改负责人</span><span class="btn" style="color:var(--bad)">${I.trash(13)}暂停</span></div></div>
+          <div class="m-box"><h3>它不能做的 <small>系统直接拒 OPS_NOT_ALLOWED（YY15）</small></h3><div class="o-rules">
+            <p class="no"><i>✕</i><span>下单、付款、余额、券、等级、积分</span></p><p class="no"><i>✕</i><span>给店铺和商品打分、写店铺评价</span></p><p class="no"><i>✕</i><span>点赞、关注别人、黄页推荐、投票、拼单、报名活动</span></p><p class="no"><i>✕</i><span>进粉丝群和自建群；发二手、招聘、房屋、活动召集</span></p>
+            <p class="ok"><i>✓</i><span>发动态（含视频）、在顾客的动态下评论、回复、私聊（有条件）、被关注</span></p></div></div>
+        </div>
+      </div>
+      <div style="width:450px;flex:none;display:grid;gap:12px;align-content:start">
+        <div class="m-box"><h3>刚才批量建的结果 <small>23:01 · accounts:batchCreate</small></h3>
+          <div class="o-pipe"><span>交了 12 个</span><em>→</em><span style="background:var(--ok-bg);color:var(--ok)">建好 9</span><span style="background:var(--bad-bg);color:var(--bad)">不合规 2</span><span style="background:var(--amber-bg);color:var(--amber)">超过城市上限 1</span></div>
+          <table class="m-tb"><tbody>
+            <tr><td>${tag('ok', '建好')}</td><td><b>河马吃喝 · Quezon City</b><small>@hm-qc-food</small></td></tr>
+            <tr><td>${tag('ok', '建好')}</td><td><b>马尼拉签证证件提醒</b><small>@hm-mnl-visa</small></td></tr>
+            <tr><td>${tag('red', '不合规')}</td><td><b>马尼拉宝妈</b><small>像普通人的昵称，要起栏目式的名字（YY14）</small></td></tr>
+            <tr><td>${tag('red', '不合规')}</td><td><b>Jollibee 美食分享</b><small>和品牌名太像（YY14）</small></td></tr>
+            <tr><td>${tag('am', '超过上限')}</td><td><b>河马吃喝 · Makati 夜宵</b><small>Makati 已经有 10 个运营号（YY19）</small></td></tr>
+          </tbody></table><span class="m-hint">先用 <code>validate_only=true</code> 试一遍，只检查不建（YY20）。</span></div>
+        <div class="m-box"><h3>起名和头像 <small>YY14</small></h3><div class="o-rules">
+          <p class="ok"><i>✓</i><span>栏目式名字：“河马吃喝 · Makati”“马尼拉生活小报”“BGC 租房信息站”</span></p>
+          <p class="ok"><i>✓</i><span>头像用插画、图标、平台自己拍的照片</span></p>
+          <p class="no"><i>✕</i><span>真人姓名、像普通人的昵称（“阿杰”“马尼拉宝妈”）</span></p>
+          <p class="no"><i>✕</i><span>商家、品牌、政府、媒体的名字；“官方”“客服”（留给平台客服）</span></p>
+          <p class="no"><i>✕</i><span>真人照片、AI 画的真人脸</span></p></div></div>
+      </div></div>`
+  return board('平台后台“社区管理 → 冷启动 → 运营号”', '运营号是平台自己的账号：没有手机号、不能登录，只能通过运营密钥用；每个都有一位负责的平台管理员。名字起成栏目式的，不像普通人；被举报多或被拉黑多自动暂停。', desk(n, main, { w: 1920, h: 830, z: .82 }))
+}
+
+// ④ 顾客看到的
+function s4() {
+  const feed = `${ptop('fd')}<div style="display:flex;gap:16px;padding:9px 14px 7px;font-size:14px;color:#7b6657;background:#fffdf8;border-bottom:1px solid #f0e6d8"><b style="color:#a02c20">推荐</b><span>最新</span><span>热门</span></div>
+    ${col(`<div class="f-feed" style="padding-top:6px">
+      ${post(U.chen, { when: '1 小时前 · Makati', tx: '平安夜做了一桌菜，孩子最爱这个糖醋排骨 🎄', med: cv('🍖', 'or', 'height:118px'), likes: 46, cms: 12 })}
+      ${post(O.life, { when: '3 小时前 · Makati', tx: '【圣诞到元旦营业时间】Makati 12 家华人超市和药店 12/24–1/2 几点开门，整理好了，出门前看一眼 👇', att: `<span style="display:flex;gap:8px;align-items:center;background:#f7efe2;border-radius:10px;padding:8px 10px;font-size:12.5px;color:#3b1f14"><span style="font-size:20px">📒</span><span><b>黄页 · 节日营业时间（12 家）</b><br><small style="color:#7b6657">每家都打电话问过</small></span></span>`, src: `<span>来源：<b>平台电话核实（12-23）</b></span>${AI()}`, likes: 88, cms: 9 })}
+      ${post(U.mk, { when: '5 小时前 · 0.8 公里', tx: '圣诞套餐今天开始订，满 ₱1,500 送糖水一份。', med: cv('🥘', 'red', 'height:90px'), likes: 31, cms: 4, st: 'padding-bottom:6px' })}
+    </div>`)}${tabbar(1)}`
+  const detail = `${wbar('动态')}${col(`<div style="background:#fffdf8">${post(U.zhou, { when: '40 分钟前 · Makati', tx: '刚到马尼拉一周，ACR I-Card 要去哪办、要带什么？有没有人最近办过 🙏', likes: 3, cms: 3, st: 'border-bottom:0' })}</div>
+    <div style="padding:8px 14px 6px;font-size:13px;color:#7b6657;background:#fffdf8;border-top:1px solid #f0e6d8">评论 3</div>
+    <div class="o-cmts">
+      <div class="o-cmt">${av(U.jie, 32)}<div class="b"><div class="h"><b>阿杰</b><i class="f-lv">Lv3</i><time>30 分钟前</time></div><div class="tx">去年在 Intramuros 总部办的，排了一上午，早点去</div><div class="acts"><span>回复</span></div></div></div>
+      <div class="o-cmt ops" style="position:relative">${mka(1, 'left:-12px;top:-10px')}${av(O.life, 32)}<div class="b"><div class="h"><b>马尼拉生活小报</b>${OPS}<time>25 分钟前</time></div><div class="tx">移民局 12 月 20 日的公告：要带护照原件和复印件、签证页、2×2 白底照片；各分局的地址和时间在黄页“政府机构”里能查。</div><div class="o-src">来源：<b>菲律宾移民局官网（12-20）</b></div><div class="acts"><span>回复</span><span class="del">删掉</span></div><small class="o-note" style="font-size:11.5px">这是你的动态，运营号的评论你可以删（YY32）</small></div></div>
+      <div class="o-cmt">${av(U.zhou, 32)}<div class="b"><div class="h"><b>小周</b><i class="f-lv">Lv1</i><span style="color:#a8927f">回复 马尼拉生活小报</span><time>10 分钟前</time></div><div class="tx">谢谢！我去黄页看看</div></div></div>
+    </div>`, 'background:#fffdf8')}<div class="o-inbar"><span class="i">写评论…</span></div>`
+  const prof = `${sbar('cream')}<div class="wbar"><span class="ic">${I.back()}</span><b style="margin-right:0"></b><span class="ic">${I.dots(20)}</span></div>${col(`<div class="o-prof"><div class="r">${av(O.life, 64)}<span class="nm"><b>马尼拉生活小报 ${OPSL}</b><small>@hm-mnl-life · Makati</small></span></div>
+      <div class="nums"><span><b>2,418</b>粉丝</span><span><b>86</b>动态</span><span><b>5,120</b>获赞</span></div>
+      <div style="display:flex;gap:8px"><span class="f-btn" style="flex:1">${I.add(13)}关注</span><span class="f-btn on" style="flex:1">私聊</span></div></div>
+    <div class="o-banner" style="position:relative">${mka(2, 'right:-8px;top:-10px')}<b>这是河马平台的运营账号</b><span>发的是平台整理的本地信息，每条都写了来源；不是普通用户。负责：河马点餐运营团队。</span><a>关于运营号 ›</a></div>
+    <div class="f-feed" style="padding-top:10px">${post(O.life, { when: '昨天 · Makati', tx: '台风“Ada”周六可能经过吕宋，Makati 停课停班以市政府公告为准，这里会及时更新。', src: '<span>来源：<b>PAGASA 气象局（12-24）</b></span>', likes: 140, cms: 21 })}</div>`)}
+    <div class="o-dim"></div><div class="o-sheet" style="position:absolute">${mka(3, 'right:10px;top:-12px')}<span class="grab"></span>
+      <div class="o-row" style="padding:12px 4px;background:none">${I.eyeoff(18)}<span class="t">不看这个运营号<small>广场里不再出现它的动态，随时能在“屏蔽名单”里恢复</small></span></div>
+      <div class="o-row" style="padding:12px 4px;background:none">${I.shield(18)}<span class="t">这是我的信息或作品，请删除<small>不登录也能填，2 个工作日内处理（YY92）</small></span></div>
+      <div class="o-row" style="padding:12px 4px;background:none">${I.flag(18)}<span class="t">举报</span></div>
+      <div class="o-row" style="padding:12px 4px;background:none;border-bottom:0">${I.info(18)}<span class="t">关于运营号</span></div></div>`
+  const priv = `${wbar('隐私设置')}${col(`<div style="padding-top:8px">
+      <div class="o-row"><span class="t">主页谁能看</span><span class="v">所有人 ${I.chev(13)}</span></div>
+      <div class="o-row"><span class="t">动态谁能看</span><span class="v">所有人 ${I.chev(13)}</span></div>
+      <div class="o-row"><span class="t">允许群友私聊我</span>${sw(true)}</div>
+      <div class="o-row o-hl" style="position:relative">${mka(4, 'right:8px;top:-10px')}<span class="t">平台运营号可以评论和私聊我<small>关了以后运营号不能评论你的动态、不能私聊你；它们发的动态你照样能看到（YY18）</small></span>${sw(true)}</div>
+      <div class="o-row"><span class="t">屏蔽名单<small>包括你选了“不看”的运营号</small></span><span class="v">3 ${I.chev(13)}</span></div></div>`)}
+    <div class="o-dim"></div><div class="o-sheet" style="position:absolute"><span class="grab"></span><h4>${OPSL}是什么？</h4>
+      <p>带这个小标的是<b>河马平台自己的运营账号</b>，由平台的工作人员负责，发的是平台整理的本地信息（营业时间、证件、汇率、新店），每条写了来源。</p>
+      <p>运营号<b>不给店铺打分</b>、不点赞，它们的评论和动态<b>不算进</b>评分、热度和推荐。用了 AI 写的会标“AI 辅助生成”。</p>
+      <div style="display:flex;gap:8px"><span class="f-btn on" style="flex:1">关于运营号</span><span class="f-btn" style="flex:1">知道了</span></div></div>`
+  return board('顾客看到的：名字旁边都有“平台运营”', '运营号的动态、评论、主页、通知、聊天都带小标；动态底部写来源，用了 AI 的写“AI 辅助生成”。顾客能删自己动态下的运营号评论、能“不看”某个运营号、能在隐私设置里关掉运营号的评论和私聊。',
+    `<div style="display:flex;gap:30px;justify-content:center;align-items:flex-start">
+      ${phone(feed, '广场“动态 · 推荐”：运营号的动态带小标、来源和“AI 辅助生成”；推荐里每 5 条最多 1 条运营号的，不进“热门”（YY39）。')}
+      ${phone(detail, '① 顾客的提问下面，运营号补充了信息并写明来源；一条动态最多 1 条运营号评论；作者可以删它（YY28、YY32）。')}
+      ${phone(prof, '② 运营号主页顶上写清楚是谁、发什么；③ “…”里能不看它、要求删除自己的信息（YY13、YY18、YY92）。')}
+      ${phone(priv, '④ 隐私设置一行，默认开；点小标弹出说明（YY12、YY18）。')}
+    </div>`)
+}
+
+// ⑤ 批量发动态
+function s5() {
+  const req = `<div class="o-code"><h6>交一个批量任务</h6><span class="k">POST</span> /ops/v1/jobs
+Authorization: Bearer hm_ops_…7Qx2
+Idempotency-Key: 9b2f4c1e-…
+{
+  <span class="s">"kind"</span>: <span class="g">"posts"</span>,
+  <span class="s">"spread"</span>: { <span class="s">"from"</span>: <span class="g">"2026-12-26T08:00+08:00"</span>,
+              <span class="s">"to"</span>:   <span class="g">"2026-12-26T21:00+08:00"</span> },
+  <span class="s">"items"</span>: [
+    { <span class="s">"ref"</span>: <span class="g">"mk-xmas-001"</span>, <span class="s">"as"</span>: <span class="g">"hm-mnl-life"</span>,
+      <span class="s">"body"</span>: <span class="g">"【圣诞到元旦营业时间】…"</span>,
+      <span class="s">"media"</span>: [{ <span class="s">"image"</span>: <span class="g">"up_8Kd2…"</span> }],
+      <span class="s">"source"</span>: { <span class="s">"id"</span>: <span class="g">"src_phone_check"</span>,
+                  <span class="s">"note"</span>: <span class="g">"12-23 逐家电话确认"</span> },
+      <span class="s">"ai"</span>: <span class="y">true</span> },
+    { <span class="s">"ref"</span>: <span class="g">"mk-vid-014"</span>, <span class="s">"as"</span>: <span class="g">"hm-mk-food"</span>,
+      <span class="s">"body"</span>: <span class="g">"BGC 夜市 3 分钟逛一圈"</span>,
+      <span class="s">"media"</span>: [{ <span class="s">"video"</span>: <span class="g">"vd_Q71…"</span> }],
+      <span class="s">"source"</span>: { <span class="s">"id"</span>: <span class="g">"src_own_shoot"</span> } },
+    <span class="c">… 一共 120 条（最多 2,000 条或 20 MB）</span>
+  ]
+}</div>
+  <div class="o-code"><h6>马上回任务号（后台慢慢做）</h6><span class="g">202 Accepted</span>
+{ <span class="s">"job"</span>: <span class="g">"J-1225-042"</span>, <span class="s">"status"</span>: <span class="g">"running"</span>,
+  <span class="s">"total"</span>: <span class="y">120</span>, <span class="s">"check"</span>: <span class="g">"/ops/v1/jobs/J-1225-042"</span> }</div>
+  <div class="o-code"><h6>逐条结果里的一条</h6>{ <span class="s">"ref"</span>: <span class="g">"mk-dup-033"</span>, <span class="s">"status"</span>: <span class="g">"duplicate"</span>,
+  <span class="s">"code"</span>: <span class="g">"DUPLICATE"</span>, <span class="s">"same_as"</span>: <span class="g">"post_88412"</span>,
+  <span class="s">"why"</span>: <span class="g">"图片和 12-19 的一条动态几乎一样"</span> }</div>`
+  const n = nav([['首页'], ['开放平台'], ['社区管理', 'on'], ['待审', 'sub'], ['举报', 'sub'], ['冷启动', 'sub new'], ['黄页', 'sub'], ['系统']])
+  const it = (ref, u, st, why, cls = '') => `<tr class="${cls}"><td><code style="font-size:12px">${ref}</code></td><td><span style="display:flex;gap:6px;align-items:center">${av(u, 22)}${u.name}</span></td><td>${st}</td><td>${why}</td></tr>`
+  const main = `<div class="phead"><h1>任务 J-1225-042</h1><span class="sub">动态 · 120 条 · 密钥“采集脚本 · 动态” · 23:01 交的 · 排开 12-26 08:00–21:00</span><span style="flex:1"></span><span class="btn">只看有问题的</span><span class="btn">取消剩下的</span></div>
+    <div class="o-bar" style="height:10px"><i style="width:84%"></i></div>
+    <div class="o-stat"><div class="ok"><b>78</b><span>已排好（定时发）</span></div><div class="am"><b>14</b><span>顺延到 12-27（城市上限）</span></div><div class="pu"><b>10</b><span>抽查中（前 10 条先人看）</span></div><div><b>9</b><span>重复，没发</span></div><div class="bad"><b>6</b><span>被拦</span></div><div><b>3</b><span>视频处理中</span></div></div>
+    <div style="display:flex;gap:14px;flex:1;min-height:0">
+      <table class="m-tb" style="flex:1;align-self:flex-start"><thead><tr><th>ref</th><th>运营号</th><th>结果</th><th>说明</th></tr></thead><tbody>
+        ${it('mk-xmas-001', O.life, tag('bl', '抽查中'), '每个任务的前 10 条和之后随机 5% 先人看（YY23）')}
+        ${it('mk-xmas-011', O.life, tag('ok', '12-26 09:10 发'), '已过词库和 AI 审核')}
+        ${it('mk-vid-014', O.chi, tag('gr', '视频处理中'), 'HEVC 4K 不是标准格式，进低优先队列重压，约 6 分钟（YY44）')}
+        ${it('mk-dup-033', O.chi, tag('gr', '重复'), '图片和 12-19 的动态 #88412 几乎一样（YY42）')}
+        ${it('mk-xmas-052', O.chi, tag('red', '被拦'), '写了“这家最好吃”：运营号不夸某家店（YY38）', 'on')}
+        ${it('mk-fb-061', O.rent, tag('red', '被拦'), '来源是 Facebook 群里别人的帖子，没有授权（YY37）')}
+        ${it('mk-face-077', O.chi, tag('red', '被拦'), '照片里能看清路人的脸，打码后再交（YY37）')}
+        ${it('mk-xmas-090', O.life, tag('am', '顺延到 12-27'), 'Makati 今天的运营动态满 20 条了（YY39）')}
+        ${it('mk-src-104', O.newst, tag('red', '被拦'), '没写来源编号（YY90）')}
+      </tbody></table>
+      <div style="width:400px;flex:none;display:grid;gap:12px;align-content:start">
+        <div class="m-box"><h3>视频怎么处理 <small>沿用广场长视频（YY44）</small></h3>
+          <div class="o-pipe"><span>登记</span><em>→</em><span>分片上传<br>32 MB 一片</span><em>→</em><span>查格式</span></div>
+          <div class="o-pipe"><span style="background:var(--ok-bg);color:var(--ok)">标准的：直接接起来</span><span style="background:var(--amber-bg);color:var(--amber)">不标准：低优先重压</span></div>
+          <div class="o-pipe"><span>抽画面给审核</span><em>→</em><span class="on">能用了 video_id</span></div>
+          <span class="m-hint">最长 30 分钟；顾客和商家的视频先压。要先配好对象存储。</span></div>
+        <div class="m-box"><h3>今天的视频额度 <small>所有运营密钥合计（YY45）</small></h3>
+          <span class="m-hint">上传 <b>214 / 600 分钟</b></span><div class="o-bar"><i style="width:36%"></i></div>
+          <span class="m-hint">要重压的 <b>38 / 120 分钟</b></span><div class="o-bar"><i style="width:32%;background:#8a5a12"></i></div>
+          <span class="m-hint">每个运营号每天 3 条视频、5 条动态。</span></div>
+        <div class="m-box"><h3>查重比什么 <small>最近 365 天（YY93）</small></h3><div class="m-kv"><span>来源网址</span><b>同一个只发一次</b><span>文字</span><b>太像就算重复</b><span>图片、视频</span><b>画面指纹</b><span>范围</span><b>平台上所有动态、黄页、新闻，任务里互相也比</b></div></div>
+      </div></div>`
+  return board('批量发动态（含视频）：交任务、看逐条结果', '程序交一个批量任务马上拿到任务号，服务器排队一条条做：照常过词库和 AI 审核、前 10 条先人看、查重、超过城市上限的顺延；做完发 Webhook，被拦的写清楚原因。',
+    `<div style="display:flex;gap:22px;justify-content:center;align-items:flex-start"><div style="display:grid;gap:12px;width:470px;flex:none">${req}</div>${desk(n, main, { h: 930, z: .72, w: 1560 })}</div>`)
+}
+
+// ⑥ 聊天
+function s6() {
+  const dm = `${sbar('cream')}<div class="o-chathd"><span class="ic">${I.back()}</span>${av(O.help, 36)}<span class="t"><b>河马生活助手 ${OPS}</b><small>平台运营账号 · 回答不对可以说“转人工”</small></span>${I.dots(18)}</div>
+    <div class="o-chat" style="position:relative">
+      <div class="o-sys">你 12-24 在“马尼拉生活小报”的动态下问过 ACR I-Card，所以河马生活助手可以给你发一条消息；你回复之前它不会再发（YY52）</div>
+      <div class="o-msg"><span class="who">河马生活助手 ${OPS}</span><div class="bb">你好！你问的 ACR I-Card，移民局各分局的地址和办理时间整理在黄页“政府机构”里了。要不要我把离你最近的一家发给你？</div><span class="ft">${AI('AI 回复')} 21:10</span></div>
+      <div class="o-msg me"><div class="bb">好啊，我在 Makati</div></div>
+      <div class="o-msg" style="position:relative">${mka(1, 'right:-10px;top:-8px')}<span class="who">河马生活助手 ${OPS}</span><div class="bb"><span style="display:flex;gap:8px;align-items:center;background:#f7efe2;border-radius:9px;padding:7px 9px;margin-bottom:6px"><span style="font-size:20px">🏛️</span><span style="font-size:12.5px"><b>移民局 Makati 分局</b><br><small style="color:#7b6657">黄页 · 政府机构 · 周一到周五 8:00–17:00</small></span></span>周一上午人最多，建议周二到周四早上去。</div><span class="ft">${AI('AI 回复')} 21:11</span></div>
+      <div class="o-quick" style="margin-top:auto"><span>转人工</span><span>不再接收运营号消息</span></div>
+    </div><div class="o-inbar"><span class="i">发消息…</span></div>`
+  const sup = `${sbar('cream')}<div class="o-chathd"><span class="ic">${I.back()}</span><span class="o-iv" style="background:#a02c20;width:36px;height:36px;font-size:18px;color:#fff">🦛</span><span class="t"><b>河马客服 <i class="o-off">官方</i></b><small>平台客服 · 只有这里有“官方”</small></span></div>
+    <div class="o-chat">
+      <div class="o-msg me"><div class="bb">昨天那单少送了一杯奶茶</div></div>
+      <div class="o-msg" style="position:relative">${mka(2, 'right:-10px;top:-8px')}<span class="who">河马客服 <i class="o-off">官方</i></span><div class="bb">我是河马的 AI 助手，回答不对可以随时说“转人工”。请问是哪一张订单？我帮你查一下。</div><span class="ft">${AI('AI 回复')} 22:40</span></div>
+      <div class="o-msg me"><div class="bb">转人工</div></div>
+      <div class="o-sys">已经转给客服同事，平均 3 分钟内回复（YY50）</div>
+      <div class="o-msg"><span class="who">河马客服 <i class="o-off">官方</i> · 小林</span><div class="bb">您好，我是客服小林。看到您 12-24 那单的“珍珠奶茶 ×2”只送到 1 杯，已经联系店家，补偿券马上发到您的账户。</div><span class="ft">22:43</span></div>
+    </div><div class="o-inbar"><span class="i">发消息…</span></div>`
+  const q = (t, ys) => `<div class="o-q"><b>${t}</b><div class="ys">${ys}</div></div>`
+  const dec = `<div class="o-dec" style="position:relative">${mka(3)}<h4>运营号能不能先发一条？（YY52、YY53）</h4>
+    ${q('顾客关了“运营号可以私聊我”，或拉黑过它？', '<span class="no">是 → 不能</span><span class="gr">否 → 往下</span>')}
+    ${q('是商家账号，或社区被关掉的（未满年龄）？', '<span class="no">是 → 不能</span><span class="gr">否 → 往下</span>')}
+    ${q('顾客 7 天内评论或回复过这个运营号，或者关注了它？', '<span class="gr">是 → 往下</span><span class="no">否 → 不能，只能等顾客先开口</span>')}
+    ${q('这 30 天里运营号已经先找过这位顾客？', '<span class="no">是 → 不能</span><span class="gr">否 → 往下</span>')}
+    <div class="o-q" style="background:var(--ok-bg);border-color:#bfe2cc"><b style="color:var(--ok)">能发 1 条</b><span class="o-note">不能带链接和卡片；顾客回复以后正常聊；每个运营号每天最多先找 20 人，每把密钥 100 人（YY56）</span></div></div>`
+  const hook = `<div class="o-dec" style="position:relative">${mka(4)}<h4>消息怎么到程序、程序怎么回</h4>
+    <div class="o-pipe"><span>顾客发消息</span><em>→</em><span>Webhook <code>ops.chat.message</code></span><em>→</em><span>你的程序 / AI</span></div>
+    <div class="o-code" style="font-size:11.5px"><span class="k">POST</span> /ops/v1/chats/dm_5521/messages
+{ <span class="s">"as"</span>: <span class="g">"hm-helper"</span>, <span class="s">"text"</span>: <span class="g">"周一上午人最多…"</span>,
+  <span class="s">"ai"</span>: <span class="y">true</span> }   <span class="c">← 顾客看到“AI 回复”</span></div>
+    <span class="o-note">接口只看得到运营号自己的会话（YY58）；平台客服用 <code>/ops/v1/support/threads</code>，答不了调 <code>…/handoff</code> 交给后台的人（YY49、YY50）。</span></div>`
+  return board('用接口聊天：平台客服由程序接着回，运营号私聊要对方先有互动', '平台客服带“官方”，可以接平台自己的客服系统或 AI；运营号私聊只在顾客先找它、或 7 天内评论过它、或关注了它时能先说一句，30 天一次。程序和 AI 回的消息都标“AI 回复”，随时能转人工。',
+    `<div style="display:flex;gap:28px;justify-content:center;align-items:flex-start">${phone(dm, '① 顾客和运营号的私聊：开头一行灰字说明为什么它能发消息；AI 回的标出来；能“不再接收”（YY51–YY55）。')}${phone(sup, '② 平台客服：只有它带“官方”；AI 先接、说明自己是 AI，顾客说“转人工”就交给人（YY49、YY50）。')}<div style="display:grid;gap:16px">${dec}${hook}</div></div>`)
+}
+
+// ⑦ 黄页和新闻
+function s7() {
+  const yp = `${sbar('onimg')}<div style="height:168px;background:linear-gradient(135deg,#8cc49a,#4d8c62);display:grid;place-items:center;font-size:66px;flex:none;position:relative">🛒<span style="position:absolute;left:12px;top:46px;width:32px;height:32px;border-radius:50%;background:rgba(0,0,0,.25);display:grid;place-items:center;color:#fff">${I.back(20)}</span></div>
+    ${col(`<div style="background:#fffdf8;border-radius:16px 16px 0 0;margin-top:-16px;padding:14px 14px 10px;display:grid;gap:8px;position:relative">
+      <b style="font-size:18px;color:#2f1810">好运来中国超市</b>
+      <div style="display:flex;gap:6px;flex-wrap:wrap;position:relative">${mka(1, 'right:2px;top:-6px')}<i class="f-tag" style="color:#5b3a8c;background:#f3eefa;border-color:#ddd0ee">平台整理 · 待商家确认</i><i class="f-tag gr">商家</i></div>
+      <span style="font-size:12.5px;color:#7b6657">超市便利 · Makati · 0.9 公里 · <span style="color:var(--ok)">营业中</span> 08:00–22:00</span>
+      <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:8px">${[[I.phone(16), '看电话'], [I.pin(16), '导航'], [I.share(16), '分享']].map(([i, t]) => `<span style="border:1px solid #e6d8c4;border-radius:10px;display:grid;justify-items:center;gap:3px;padding:8px 0;font-size:12px;color:#5b4638">${i}${t}</span>`).join('')}</div>
+      <div class="o-src" style="display:block;background:#f7efe2;border-radius:9px;padding:8px 10px;position:relative">${mka(2, 'left:-10px;top:-12px')}资料来源：<b>平台实地拍摄招牌（2026-12）</b>、<b>Overture Maps 开放数据（2026-11）</b><br>还没有人核实过，电话和营业时间可能有变化</div>
+      <div style="border:1.5px dashed #c9b49a;border-radius:12px;padding:10px 12px;display:grid;gap:5px;position:relative">${mka(3, 'right:4px;top:-12px')}<b style="font-size:14px;color:#2f1810">这是我的店？认领</b><span style="font-size:12px;color:#7b6657">用这一条上的电话收验证码就能认领，认领后由你来管资料，“平台整理”的标去掉（YY66）</span><span class="f-btn sm" style="justify-self:start">认领</span></div>
+      <div style="font-size:12.5px;color:#7b6657;display:flex;gap:12px"><span>资料不对？<b style="color:#2b5a8f">报错</b></span><span>举报</span></div>
+      <div style="border-top:1px solid #f0e6d8;padding-top:10px;display:grid;gap:6px"><b style="font-size:14px;color:#2f1810">推荐 0 · 评论 0</b><span style="font-size:12px;color:#9a8676;line-height:1.5">导入的条目推荐数从 0 开始；运营号不能推荐，也不算进推荐数（YY16）。来过的顾客可以第一个推荐。</span><span class="f-btn sm" style="justify-self:start">我来过，推荐</span></div>
+    </div>`, 'background:#fffdf8')}`
+  const n1 = nav([['首页'], ['社区管理', 'on'], ['冷启动', 'sub'], ['黄页', 'sub on'], ['新闻'], ['系统']])
+  const dup = (a, b, why) => `<tr><td><b>${a.split('|')[0]}</b><small>${a.split('|')[1]}</small></td><td><b>${b.split('|')[0]}</b><small>${b.split('|')[1]}</small></td><td>${why}</td><td class="num"><span class="btn pri" style="height:26px">合并补资料</span> <span class="btn" style="height:26px">不是同一家</span></td></tr>`
+  const ypAdm = `<div class="phead"><h1>黄页</h1><span class="sub">导入 · 任务 J-1225-031 · 密钥“黄页导入” · 500 条</span></div>
+    <div class="tabs" style="padding:0"><span>待审核 <b>15</b></span><span>待核实 <b style="background:#5b3a8c">412</b></span><span class="on">导入</span><span>报错多的</span><span>认领申请</span><span>全部</span></div>
+    <div class="o-stat" style="grid-template-columns:repeat(4,1fr)"><div class="ok"><b>412</b><span>建好（平台整理 · 待商家确认）</span></div><div class="am"><b>51</b><span>可能重复，等你看</span></div><div class="pu"><b>15</b><span>先审的分类（签证、医疗…）</span></div><div class="bad"><b>22</b><span>被拒</span></div></div>
+    <table class="m-tb"><thead><tr><th>导入的</th><th>可能就是这一条</th><th>为什么像（HY20）</th><th></th></tr></thead><tbody>
+      ${dup('好运来超市|Salcedo Village · +63 2 8812 0000', '好运来中国超市|网友推荐 · 40 米外', '名称相近，40 米内')}
+      ${dup('Lucky Star Restaurant|Legaspi · +63 917 000 0000', '马卡蒂小馆|平台门店自动的那一条', '同一个电话')}
+    </tbody></table>
+    <table class="m-tb"><thead><tr><th>被拒的</th><th>原因</th></tr></thead><tbody>
+      <tr><td><b>阿芳 · 月嫂保姆</b></td><td>${tag('red', '个人服务不收')} 个人的只能本人登（YY62）</td></tr>
+      <tr><td><b>快捷换汇 · 人民币比索</b></td><td>${tag('red', '不能登的分类')} 换汇（HY50）</td></tr>
+      <tr><td><b>BGC Dental Clinic</b></td><td>${tag('red', '来源不收')} 来源是谷歌地图（YY69）</td></tr>
+      <tr><td><b>Mang Jun Repair</b></td><td>${tag('red', '电话')} 是平台上一位顾客的手机号（HY22）</td></tr>
+    </tbody></table>`
+  const n2 = nav([['首页'], ['社区管理'], ['新闻', 'on'], ['稿件', 'sub on'], ['采集箱', 'sub'], ['来源', 'sub'], ['系统']])
+  const art = (t, k, src, ai, ed, st) => `<tr><td><b>${t}</b><small>${src}</small></td><td>${k}</td><td>${ai ? '<i class="o-ai">AI 初稿</i>' : ''}</td><td>${ed}</td><td>${st}</td></tr>`
+  const news = `<div class="phead"><h1>稿件</h1><span class="sub">新闻 · 接口建的稿子要编辑复核后才发（YY74）</span></div>
+    <div class="tabs" style="padding:0"><span>全部</span><span>我的草稿</span><span class="on">待我复核 · 来自接口 <b>4</b></span><span>已发布</span></div>
+    <table class="m-tb"><thead><tr><th>标题</th><th>种类</th><th></th><th>责任编辑</th><th></th></tr></thead><tbody>
+      ${art('元旦假期 Makati 停车和封路安排', '快讯', '接口“采集脚本 · 新闻” · 来源 Makati 市政府', true, '王编辑', '<span class="btn pri" style="height:26px">复核并发布</span>')}
+      ${art('菲律宾 2027 年最低工资调整：对店家有什么影响', '报道', '接口 · 来源 劳工部、菲华商报（授权）', true, '王编辑', '<span class="btn" style="height:26px">打开</span>')}
+      ${art('【修改稿】ACR I-Card 办理：新增两个分局', '修改稿', '接口交的修改 · 原稿 12-20 已发布', false, '李编辑', '<span class="btn" style="height:26px">看改了什么</span>')}
+    </tbody></table>
+    <div class="m-amb">${I.info(15)}<span>采集箱里标“<b>接口</b>”的线索是程序推的（标题、原文链接、自己写的摘要），也收 IPTC ninjs 格式；按链接和标题去重（YY71）。</span></div>`
+  return board('黄页导入和新闻：接在已有的检查和复核上', '黄页导入的条目标“平台整理 · 待商家确认”和资料来源，查重、能认领，人核实后才挂“平台核实”；新闻接口推线索、建草稿、交修改稿，发布还是编辑点。',
+    `<div style="display:flex;gap:26px;justify-content:center;align-items:flex-start">${phone(yp, '① 导入的黄页条目：紫色的“平台整理 · 待商家确认”；② 资料来源和“还没人核实”；③ 认领入口（YY63、YY66）。')}
+      <div style="display:grid;gap:16px"><div class="colc">${desk(n1, ypAdm, { w: 1500, h: 580, z: .7 })}<div class="cap" style="max-width:1000px">平台后台“黄页 → 导入”：可能重复的一键合并或确认不是同一家；被拒的写原因：个人服务、不能登的分类、来源不收、个人手机号（YY62–YY69）。</div></div>
+      <div class="colc">${desk(n2, news, { w: 1500, h: 430, z: .7 })}<div class="cap" style="max-width:1000px">新闻写稿页“待我复核 · 来自接口”：接口建的草稿和修改稿，AI 写的标“AI 初稿”，责任编辑核对后发布（YY72–YY75）。</div></div></div></div>`)
+}
+
+// ⑧ 汇率
+function s8() {
+  const req = `<div class="o-code"><h6>推设成“接口推送”的币种</h6><span class="k">PUT</span> /ops/v1/fx/rates
+Authorization: Bearer hm_ops_…Zz81
+Idempotency-Key: 3c8a…
+{ <span class="s">"day"</span>: <span class="g">"2026-12-24"</span>,
+  <span class="s">"rates"</span>: [ { <span class="s">"ccy"</span>: <span class="g">"MMK"</span>, <span class="s">"per_usd"</span>: <span class="y">4210</span> },
+             { <span class="s">"ccy"</span>: <span class="g">"LAK"</span>, <span class="s">"per_usd"</span>: <span class="y">21650</span> } ],
+  <span class="s">"source_note"</span>: <span class="g">"仰光两家银行牌价的平均"</span> }</div>
+  <div class="o-code"><h6>回答</h6><span class="g">200 OK</span>
+{ <span class="s">"saved"</span>: [<span class="g">"LAK"</span>],
+  <span class="s">"held"</span>: [ { <span class="s">"ccy"</span>: <span class="g">"MMK"</span>, <span class="s">"jump"</span>: <span class="y">0.092</span>,
+             <span class="s">"why"</span>: <span class="g">"比前一个交易日跳了 9.2%，超过 8%"</span>,
+             <span class="s">"wait"</span>: <span class="g">"等后台的人确认"</span> } ] }</div>
+  <div class="o-code"><h6>报改错（任何币种，一律先扣下）</h6><span class="k">POST</span> /ops/v1/fx/corrections
+{ <span class="s">"ccy"</span>: <span class="g">"PHP"</span>, <span class="s">"day"</span>: <span class="g">"2026-12-23"</span>, <span class="s">"per_usd"</span>: <span class="y">58.92</span>,
+  <span class="s">"reason"</span>: <span class="g">"来源那天写成 58.71，央行价是 58.92"</span> }</div>
+  <div class="o-note" style="text-align:center">周六周日的日期、将来的日期、10 天以前的日期都不收（YY82）</div>`
+  const n = nav([['首页'], ['开放平台'], ['社区管理'], ['新闻'], ['系统', 'on'], ['密钥设置', 'sub'], ['汇率', 'sub on'], ['存储', 'sub']])
+  const main = `<div class="phead"><h1>汇率</h1><span class="sub">数据来源 Frankfurter · 每小时 5 分取一次 · 上次 23:05 成功</span></div>
+    <div class="tabs" style="padding:0"><span>状态</span><span class="on">待确认 <b>2</b></span><span>币种</span><span>按国家</span><span>取数记录</span></div>
+    <table class="m-tb"><thead><tr><th>币种</th><th>从哪来</th><th>日期</th><th class="num">新数</th><th class="num">前一个交易日</th><th class="num">跳了</th><th></th></tr></thead><tbody>
+      <tr class="on"><td><b>MMK 缅币</b></td><td>${tag('bl', '接口推送')}<small>密钥“汇率脚本” · 仰光两家银行牌价的平均</small></td><td>12-24</td><td class="num">4,210</td><td class="num">3,855</td><td class="num" style="color:var(--bad);font-weight:700">+9.2%<small>其他币种 8%</small></td><td class="num"><span class="btn pri" style="height:28px">确认</span> <span class="btn" style="height:28px">丢弃</span></td></tr>
+      <tr><td><b>PHP 菲律宾比索</b></td><td>${tag('am', '接口报改错')}<small>“来源那天写成 58.71，央行价是 58.92”</small></td><td>12-23</td><td class="num">58.92</td><td class="num">58.71（现在页面上的）</td><td class="num">+0.4%</td><td class="num"><span class="btn pri" style="height:28px">确认改掉</span> <span class="btn" style="height:28px">丢弃</span></td></tr>
+    </tbody></table>
+    <div class="m-amb" style="background:#f3eefa;border-color:#ddd0ee;color:#3e2a5f">${I.lock(14)}<span><b>接口不能确认自己推的数</b>，要后台的人点；改错一律先扣下，哪怕只差一点点（YY83、YY84）。确认以后页面缓存马上清掉，记操作记录。</span></div>
+    <div style="display:grid;grid-template-columns:1.2fr 1fr;gap:12px">
+      <div class="m-box"><h3>币种 › 数据来源 <small>每个币种一个设置（YY81）</small></h3><table class="m-tb"><tbody>
+        <tr><td><b>MMK 缅币</b><small>页面写：平台整理的参考价，来源：仰光两家银行牌价的平均</small></td><td class="num"><span class="o-seg"><span>自动</span><span class="on">接口推送</span></span></td></tr>
+        <tr><td><b>LAK 老挝基普</b><small>页面写：平台整理的参考价</small></td><td class="num"><span class="o-seg"><span>自动</span><span class="on">接口推送</span></span></td></tr>
+        <tr><td><b>PHP 菲律宾比索</b><small>每小时从 Frankfurter 取（各国央行参考价汇总）</small></td><td class="num"><span class="o-seg"><span class="on">自动</span><span>接口推送</span></span></td></tr>
+        <tr><td><b>CNY 人民币</b><small>同上</small></td><td class="num"><span class="o-seg"><span class="on">自动</span><span>接口推送</span></span></td></tr></tbody></table></div>
+      <div class="m-box"><h3>取数记录 <small>每次推送记一行（YY86）</small></h3><table class="m-tb"><tbody>
+        <tr><td>23:05</td><td>${tag('gr', '每小时')} Frankfurter</td><td class="num">161 个 · 扣下 0</td></tr>
+        <tr><td>22:05</td><td>${tag('bl', '接口推送')} 汇率脚本</td><td class="num">2 个 · 扣下 1</td></tr>
+        <tr><td>22:01</td><td>${tag('am', '改错')} 汇率脚本</td><td class="num">1 个 · 扣下 1</td></tr>
+        <tr><td>22:05</td><td>${tag('gr', '每小时')} Frankfurter</td><td class="num">161 个 · 扣下 0</td></tr></tbody></table>
+        <span class="m-hint">接口推送的币种 4 个交易日没新数，页面写“数据有点旧”并告警（YY85）。</span></div>
+    </div>`
+  const flow = `<div class="z-flow" style="grid-template-columns:repeat(5,1fr);width:1480px;margin:0 auto">
+    <div class="st"><div class="h"><i>1</i>推上来</div><p>只收设成<b>接口推送</b>的币种；改错哪个币种都能报。</p></div>
+    <div class="st"><div class="h"><i>2</i>同样的检查</div><p>和前一个交易日比：主流 <b>3%</b>、其他 <b>8%</b>（HL43，和每小时自动取的一样）。</p></div>
+    <div class="st"><div class="h"><i>3</i>分两路</div><div class="fork"><span class="ok">没超过 → <b>直接用</b></span><span class="no">超过了、或是改错 → <b>先扣下</b></span></div></div>
+    <div class="st"><div class="h"><i>4</i>人确认</div><p>后台“系统 → 汇率 → 待确认”，<b>接口不能自己确认</b>；Webhook <code>fx.held</code> 告诉程序。</p></div>
+    <div class="st"><div class="h"><i>5</i>页面</div><p>清缓存、换上新数；来源一行写后台填的说明。<b>不进任何算钱的地方</b>（HL45）。</p></div></div>`
+  return board('汇率：接口推的数过同样的检查，跳太多等人确认', '接口不替换“每小时自动取”，只给个别币种换成平台自己推的数、或者报改错。推上来的和自动取的过同一套检查，扣下的要后台的人确认。',
+    `<div style="display:grid;gap:20px;justify-items:center">${flow}<div style="display:flex;gap:22px;align-items:flex-start"><div style="display:grid;gap:12px;width:440px;flex:none">${req}</div>${desk(n, main, { w: 1500, h: 660, z: .74 })}</div></div>`)
+}
+
+// ⑨ 冷启动看板
+function s9() {
+  const n = nav([['首页'], ['开放平台'], ['社区管理', 'on'], ['待审', 'sub'], ['举报', 'sub'], ['冷启动', 'sub new'], ['黄页', 'sub'], ['广场城市', 'sub'], ['系统']])
+  // 8 周，每周一个点（示意）
+  const real = [2, 3, 3, 5, 7, 9, 12, 14], ops = [16, 19, 20, 20, 20, 20, 19, 18]
+  const W = 1190, H = 240, px = i => 50 + i * (W - 80) / 7, py = v => H - 30 - v * (H - 60) / 32
+  const line = (arr, c, dash = '') => `<polyline fill="none" stroke="${c}" stroke-width="2.6" ${dash ? `stroke-dasharray="${dash}"` : ''} points="${arr.map((v, i) => `${px(i)},${py(v)}`).join(' ')}"/>` + arr.map((v, i) => `<circle cx="${px(i)}" cy="${py(v)}" r="3.2" fill="${c}"/>`).join('')
+  const grid = [0, 10, 20, 30].map(v => `<line x1="40" x2="${W - 20}" y1="${py(v)}" y2="${py(v)}" stroke="#ece2d4"/><text x="32" y="${py(v) + 4}" font-size="11" fill="#9a8676" text-anchor="end">${v}</text>`).join('')
+  const weeks = ['11-02', '11-09', '11-16', '11-23', '11-30', '12-07', '12-14', '12-21'].map((t, i) => `<text x="${px(i)}" y="${H - 8}" font-size="11" fill="#9a8676" text-anchor="middle">${t}</text>`).join('')
+  const chart = `<svg viewBox="0 0 ${W} ${H}" width="100%" style="display:block;max-width:${W}px">${grid}${weeks}
+    <line x1="40" x2="${W - 20}" y1="${py(20)}" y2="${py(20)}" stroke="#7b6657" stroke-width="1.6" stroke-dasharray="6 5"/>
+    <text x="${W - 22}" y="${py(20) - 6}" font-size="11.5" fill="#5b4638" text-anchor="end">城市上限 20 条</text>
+    ${line(ops, '#a02c20')}${line(real, '#257de0')}
+    <text x="${px(7) + 8}" y="${py(14) + 4}" font-size="12" fill="#257de0" font-weight="700">14</text><text x="${px(7) + 8}" y="${py(18) - 4}" font-size="12" fill="#a02c20" font-weight="700">18</text></svg>`
+  const crow = (c, r, o, cap, sh, blk, st) => `<tr><td><b>${c}</b></td><td class="num">${r}</td><td class="num">${o}</td><td class="num">${cap}</td><td class="num">${sh}</td><td class="num">${blk}</td><td>${st}</td></tr>`
+  const main = `<div class="phead"><h1>冷启动</h1><span class="sub">总览 · 按广场城市 · 数字都不含运营号自己（YY101）</span><span style="flex:1"></span><span class="o-seg"><span class="on">Makati</span><span>BGC</span><span>Quezon City</span><span>Cebu</span></span></div>
+    <div class="tabs" style="padding:0"><span class="on">总览</span><span>运营号</span><span>批量任务</span><span>运营内容 <b>12</b></span><span>私聊</span><span>来源</span><span>设置</span></div>
+    <div class="o-stat"><div class="pu"><b>14 条</b><span>真实动态 / 天（近 7 天）</span></div><div><b>18 条</b><span>运营动态 / 天</span></div><div class="am"><b>56%</b><span>运营占比</span></div><div><b>20 条</b><span>今天的城市上限</span></div><div class="ok"><b>0.4%</b><span>运营号被拉黑率</span></div><div class="ok"><b>93%</b><span>抽查通过率</span></div></div>
+    <div style="display:flex;gap:14px;flex:1;min-height:0">
+      <div style="flex:1;display:grid;gap:12px;align-content:start;min-width:0">
+        <div class="o-chart"><h3>Makati 每天的动态 <small>近 8 周，每周平均</small><span class="o-leg"><span><i style="background:#257de0"></i>真实（顾客和商家）</span><span><i style="background:#a02c20"></i>运营号</span><span><i style="background:#7b6657"></i>城市上限</span></span></h3>${chart}
+          <div class="o-pipe"><span class="on">真实 &lt; 20 条：上限 20 条</span><em>→</em><span>真实 ≥ 20 条：上限 = 真实的 30%</span><em>→</em><span>真实 ≥ 100 条：只发信息类（新闻、汇率、黄页、提醒）</span></div></div>
+        <table class="m-tb"><thead><tr><th>城市</th><th class="num">真实 / 天</th><th class="num">运营 / 天</th><th class="num">今天上限</th><th class="num">运营占比</th><th class="num">被拉黑率</th><th>阶段（YY99）</th></tr></thead><tbody>
+          ${crow('Makati', '14', '18', '20', '56%', '0.4%', tag('am', '冷启动'))}
+          ${crow('BGC', '31', '9', '9', '23%', '0.6%', tag('bl', '已降到真实的 30%'))}
+          ${crow('Quezon City', '3', '12', '20', '80%', '0.5%', tag('am', '冷启动'))}
+          ${crow('Cebu', '112', '5', '信息类', '4%', '3.1%', tag('ok', '只发信息类'))}
+          ${crow('Davao', '0', '0', '—', '—', '—', tag('gr', '没开运营号'))}
+        </tbody></table>
+      </div>
+      <div style="width:400px;flex:none;display:grid;gap:12px;align-content:start">
+        <div class="m-box"><h3>${I.warn(15)} 告警 <small>YY9、YY24</small></h3><table class="m-tb"><tbody>
+          <tr><td>${tag('red', '已暂停')}</td><td><b>宿务吃喝</b><small>7 天被拉黑率 3.1%，超过 2%，负责人 admin2 已收到</small></td></tr>
+          <tr><td>${tag('am', '任务')}</td><td><b>J-1225-039 被拦 26%</b><small>大多是“没写来源”，超过 20% 告警</small></td></tr>
+          <tr><td>${tag('gr', '复查')}</td><td><b>3 个运营号到复查日</b><small>每 90 天看一次还要不要（YY100）</small></td></tr></tbody></table></div>
+        <div class="m-box"><h3>真实用户在回应吗 <small>Makati 近 7 天</small></h3><div class="m-kv"><span>运营内容的评论</span><b>312 条（来自 188 位顾客）</b><span>运营号新粉丝</span><b>246</b><span>私聊回复率</span><b>61%</b><span>“不看这个运营号”</span><b>19 人</b></div></div>
+        <div class="m-box"><h3>报表分开 <small>YY101</small></h3><span class="m-hint">平台日报的注册数、活跃数、动态数<b>不含运营号</b>，单列一行“运营号”；给商家看的粉丝、互动也不含。</span><div style="display:flex;gap:8px"><span class="btn" style="color:var(--bad)">${I.lock(13)}紧急停掉所有运营写入</span></div></div>
+      </div></div>`
+  return board('冷启动看板：真实内容起来了，运营号就往后退', '按城市看真实动态和运营动态；真实动态每天到 20 条后，运营号的上限自动降到真实的 30%，到 100 条后只发信息类。被拉黑多的运营号自动暂停；平台报表里的数字不含运营号。', desk(n, main, { w: 1920, h: 880, z: .82 }))
+}
+
+const screens = [s1, s2, s3, s4, s5, s6, s7, s8, s9]
+const num = Number(new URLSearchParams(location.search).get('s') || 1)
+document.getElementById('app').innerHTML = screens[num - 1]()
+</script>
+</body>
+</html>
