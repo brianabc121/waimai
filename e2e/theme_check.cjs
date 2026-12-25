@@ -93,7 +93,8 @@ const shared = ['web/src/themes/sdk/', 'web/src/themes/fixtures/', 'web/src/them
   'web/src/views/TableShell.vue', 'web/scripts/theme-render.mjs', 'web/scripts/theme-lab.mjs', 'web/scripts/theme-check.mjs', 'e2e/theme_check.cjs', 'web/src/cart.ts', 'web/src/cartSums.ts']
 let full = themes
 if (changed) full = changed.some(f => shared.some(s => f.startsWith(s))) ? themes : themes.filter(k => changed.some(f => f.startsWith(`web/src/themes/${k}/`)))
-const out = join(SHOTS, 'theme-report')
+// a whole path: the render below runs in web/, and CI keeps the report from e2e/shots
+const out = resolve(SHOTS, 'theme-report')
 const quick = themes.filter(k => !full.includes(k))
 // MB14 (a changed template's version) against what the pull request starts from
 const args = [...themes, ...(quick.length ? ['--quick-only', quick.join(',')] : []), ...(changed ? ['--since', 'HEAD^1'] : []), '--out', out]

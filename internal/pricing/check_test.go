@@ -2583,4 +2583,13 @@ func TestPricingCheckSamplesTg(t *testing.T) {
 	if e, _ := TgExperience(4.9, false); TgQuality(e, 90, TgReachSearch(true)) != 130 || TgQuality(e, 90, TgReachSearch(false)) != 108 {
 		t.Fatalf("TG-S12 q %d and %d, hand-worked 1.30 and 1.08", TgQuality(e, 90, 120), TgQuality(e, 90, 100))
 	}
+	// TG24 (TG-S14) the points the owner reads: q × 6, half up, 1 to 10.
+	// 1.30 × 6 = 7.8 → 8; 1.32 × 6 = 7.92 → 8; 1.10 × 6 = 6.6 → 7;
+	// 1.00 × 6 = 6; 0.90 × 6 = 5.4 → 5; 0.64 × 6 = 3.84 → 4;
+	// 1.73 × 6 = 10.38 → 10 (no more than 10); 0.10 × 6 = 0.6 → 1 (no less)
+	for q, want := range map[int]int{130: 8, 132: 8, 110: 7, 100: 6, 90: 5, 64: 4, 173: 10, 10: 1} {
+		if got := TgPoints(q); got != want {
+			t.Fatalf("TG-S14 q %d: %d points, hand-worked %d", q, got, want)
+		}
+	}
 }

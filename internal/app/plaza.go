@@ -486,7 +486,7 @@ func plazaStores(ctx context.Context, q Querier, plazaID int64) ([]int64, *LatLn
 
 // PlazaQuery is what a page of the plaza asks for.
 type PlazaQuery struct {
-	Tab    string // rec (推荐, the default), new (最新), hot (热门, PLAZA_HEAT_DESIGN §7.2), follow (关注)
+	Tab    string // rec (推荐, the default), new (最新), hot (热门, PLAZA_HEAT_DESIGN §7.2)
 	Topic  string
 	Q      string
 	Offset int
@@ -499,12 +499,10 @@ type PlazaQuery struct {
 
 // PlazaPage is a page of the plaza.
 type PlazaPage struct {
-	Posts []FeedPost `json:"posts"`
-	More  bool       `json:"more"`
-	City  PlazaCity  `json:"city"`
-	// NeedLogin: the "关注" tab is for those signed in
-	NeedLogin bool `json:"need_login,omitempty"`
-	Paused    bool `json:"paused,omitempty"`
+	Posts  []FeedPost `json:"posts"`
+	More   bool       `json:"more"`
+	City   PlazaCity  `json:"city"`
+	Paused bool       `json:"paused,omitempty"`
 	// HotTab: the plaza has the tab "热门" (PLAZA_HEAT_DESIGN §7.2)
 	HotTab bool `json:"hot_tab,omitempty"`
 }
@@ -524,7 +522,7 @@ func (a *App) PlazaFeed(ctx context.Context, v PostViewer, plazaID int64, q Plaz
 	if q.Tab == "" {
 		q.Tab = "rec"
 	}
-	if !slices.Contains([]string{"rec", "new", "hot", "follow"}, q.Tab) {
+	if !slices.Contains([]string{"rec", "new", "hot"}, q.Tab) {
 		return nil, ErrValidation("unknown tab")
 	}
 	if !slices.Contains(plazaTopics, q.Topic) {
@@ -564,17 +562,12 @@ func (a *App) PlazaFeed(ctx context.Context, v PostViewer, plazaID int64, q Plaz
 	heatOn := hr.Mode == "on"
 	hot := q.Tab == "hot"
 	out := &PlazaPage{Posts: []FeedPost{}, City: p.city(rules, q.Lang), Paused: rules.Paused, HotTab: heatOn && hr.HotTab}
-	if q.Tab == "follow" && v.CustomerID == 0 {
-		out.NeedLogin = true
-		return out, nil
-	}
 	// the tab the platform took away, or what is past its 50: nothing
 	if hot && (!out.HotTab || q.Far || q.Offset >= heatHotMax) {
 		return out, nil
 	}
-	// "关注" is the stores the customer keeps, wherever they are; nothing is past it
-	far := q.Far && q.Tab != "follow"
-	circle := p.Center != nil && q.Tab != "follow"
+	far := q.Far
+	circle := p.Center != nil
 	if q.Far && !circle {
 		return out, nil
 	}
@@ -587,17 +580,12 @@ func (a *App) PlazaFeed(ctx context.Context, v PostViewer, plazaID int64, q Plaz
 	if err != nil {
 		return nil, err
 	}
-	args := []any{plazaID, stores, p.Mode == "open", v.CustomerID, q.Topic, q.Q, q.Tab == "follow"}
+	args := []any{plazaID, stores, p.Mode == "open", v.CustomerID, q.Topic, q.Q}
 	arg := func(x any) string { args = append(args, x); return fmt.Sprintf("$%d", len(args)) }
 	// what is in the city's plaza: by its own stores and its own posts while
-	// it has no middle; on "关注", the posts of the stores the customer keeps
-	// (a head office brand kept at one outlet: every outlet's posts)
+	// it has no middle. What the accounts a customer follows wrote is the
+	// page "关注" (follow_feed.go), wherever they are.
 	in := `((p.author = 'brand' AND p.branch_id = ANY($2)) OR (p.author = 'customer' AND p.plaza_id = $1 AND $3))`
-	if q.Tab == "follow" {
-		in = `(p.author = 'brand' AND p.brand_id IN (SELECT pb.id FROM customer_favorites f JOIN brands fb ON fb.id = f.brand_id
-			JOIN brands pb ON pb.id = f.brand_id OR pb.chain_brand_id = fb.chain_brand_id
-			WHERE f.customer_id = $4))`
-	}
 	// the distance of a post from the city's middle, in km (flat: fine within some hundred km)
 	dist := ""
 	if circle {
@@ -631,7 +619,7 @@ func (a *App) PlazaFeed(ctx context.Context, v PostViewer, plazaID int64, q Plaz
 	}
 	// the customer's own posts waiting for their video, or to be checked, show
 	// to them in their city
-	mine := ` OR ($4::bigint <> 0 AND p.customer_id = $4 AND p.plaza_id = $1 AND p.status IN ('preparing', 'checking', 'pending', 'folded') AND p.plaza <> '' AND NOT $7)`
+	mine := ` OR ($4::bigint <> 0 AND p.customer_id = $4 AND p.plaza_id = $1 AND p.status IN ('preparing', 'checking', 'pending', 'folded') AND p.plaza <> '')`
 	if far || hot {
 		mine = ""
 	}
@@ -639,12 +627,12 @@ func (a *App) PlazaFeed(ctx context.Context, v PostViewer, plazaID int64, q Plaz
 	// of each post by an EXISTS that names it: even where PostgreSQL then does
 	// look it up once, it prices it as once a post (docs/PERFORMANCE_DESIGN.md P18).
 	//
-	// num_nulls names each of $1–$7 with its type, whichever of them the tab
+	// num_nulls names each of $1–$6 with its type, whichever of them the tab
 	// uses: a parameter used nowhere has no type and the query is refused
 	// a directory entry's post (docs/YELLOW_PAGES_DESIGN.md) only once sent to the plaza
-	where := `num_nulls($1::bigint, $2::bigint[], $3::bool, $4::bigint, $5::text, $6::text, $7::bool) >= 0 AND ` + postPublicSQL + `
+	where := `num_nulls($1::bigint, $2::bigint[], $3::bool, $4::bigint, $5::text, $6::text) >= 0 AND ` + postPublicSQL + `
 		AND (p.yp_id IS NULL OR p.plaza = 'in')
-		AND ((p.status = 'published' AND (p.plaza = 'in' OR $7) AND ` + in + `)` + mine + `)
+		AND ((p.status = 'published' AND p.plaza = 'in' AND ` + in + `)` + mine + `)
 		AND (p.author = 'customer' OR p.branch_id IS NULL OR p.branch_id NOT IN (SELECT ma.branch_id FROM moderation_actions ma WHERE ma.kind = 'plaza_pause'
 			AND ma.branch_id IS NOT NULL AND ma.until > now() AND ma.lifted_at IS NULL AND ma.appeal <> 'overturned'))
 		AND (p.customer_id IS NULL OR p.customer_id NOT IN (SELECT cp.customer_id FROM community_profiles cp WHERE cp.off_at IS NOT NULL))
@@ -707,7 +695,7 @@ func (a *App) PlazaFeed(ctx context.Context, v PostViewer, plazaID int64, q Plaz
 				return nil, err
 			}
 		}
-		if q.Tab == "follow" || hot {
+		if hot {
 			break
 		}
 		// what was looked at was mostly from afar, which waits: the page is

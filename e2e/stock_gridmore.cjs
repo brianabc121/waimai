@@ -188,6 +188,8 @@ await page.locator(tid('grid-draft-on')).click()
 await page.locator(tid('grid-draft')).waitFor({ state: 'detached' })
 expect(await cell(0, 'grid-item').inputValue(), TARO, 'the draft’s first row')
 expect(await cell(1, 'grid-qty').inputValue(), '13', 'and its quantities')
+// the draft is on this computer, the names of the suppliers come from the server: shown once they are here
+await page.locator(`${tid('receive-supplier-pick')} option[value="${lin}"]`).waitFor({ state: 'attached' })
 expect(await page.locator(tid('receive-supplier-pick')).inputValue(), String(lin), 'and its supplier')
 step('a reload: the receipt not sent was there to go on with')
 

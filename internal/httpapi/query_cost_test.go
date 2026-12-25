@@ -130,7 +130,6 @@ func TestQueryCosts(t *testing.T) {
 		{cust, "/plaza/100001/feed"},
 		{cust, "/plaza/100001/feed?q=lunch"},
 		{cust, "/plaza/100001/feed?tab=new"},
-		{cust, "/plaza/100001/feed?tab=follow"},
 		{cust, "/plaza/following"},
 		{cust, "/plaza/following/strip"},
 		{cust, "/customer/follows"},

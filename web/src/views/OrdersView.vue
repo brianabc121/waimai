@@ -498,9 +498,9 @@ async function edited() {
   editDone.value = t('oe.saved')
   await refreshNow()
 }
-// the customer's request answered (§7)
-async function requestDone(_o: Order, text: string) {
-  editDone.value = text
+// the customer's request answered (§7); said on that order, not on another opened meanwhile
+async function requestDone(o: Order, text: string) {
+  if (selected.value?.id === o.id) editDone.value = text
   await refreshNow()
 }
 const waitingRequest = (o: Order) => o.change_request?.status === 'pending' ? o.change_request : null
@@ -1121,7 +1121,7 @@ const guideCard = computed(() => {
             <div v-if="otherMarked(selected) && riderUnseen(selected)" class="small" style="color:var(--bad)" data-testid="details-rider-unseen">{{ markText(selected) }} · {{ t('oe.rider_unseen') }}</div>
             <div v-if="editDone" class="banner ok small" data-testid="oe-done">{{ editDone }}</div>
             <ChangeRequestBar v-if="waitingRequest(selected)" :key="'crb' + waitingRequest(selected)!.id" :order="selected"
-              :can-answer="can('order.edit')" @done="requestDone" />
+              :can-answer="can('order.edit')" :answered="requestDone" />
             <PlatformBlock v-if="selected.platform" :order="selected" @changed="refreshNow" />
             <div v-if="pendingAddon(selected)" class="banner warn stack" data-testid="addon-pending">
               <div class="row between wrap"><b>{{ t('ao.pending_head', { n: lineCount(pendingAddon(selected)!.lines), s: money(pendingSum(selected), selected.currency) }) }}</b>

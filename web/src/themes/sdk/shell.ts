@@ -125,7 +125,10 @@ export interface ShellApi {
   toRequired: () => void
   // the template shows a category the shell asks for (a required one)
   onCategory: (fn: (id: number) => void) => void
+  // the customer follows the store ("收藏" before docs/FOLLOW_DESIGN.md GS3;
+  // the names stay), and how many do
   favorite: Ref<boolean>
+  followers: Ref<number>
   toggleFavorite: () => void
   share: () => void
   account: () => void
