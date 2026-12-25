@@ -155,8 +155,12 @@ type Config struct {
 	// inquiries and 500000 tokens a store a day, no monthly cap, 8 answers an
 	// inquiry).
 	AssistantOn, SupportAssistantOn, AssistantModel string
-	AssistantDailyCases, AssistantDailyTokens       string
-	AssistantMonthlyTokens, AssistantMaxTurns       string
+	// The helper (docs/HELPER_DESIGN.md §16.4): its switch on each side
+	// (true/false, on when empty) and what a person who did not choose sees
+	// (pet or plain, pet when empty).
+	HelperCustomerOn, HelperMerchantOn, HelperWorkOn, HelperAdminOn, HelperLook string
+	AssistantDailyCases, AssistantDailyTokens                                   string
+	AssistantMonthlyTokens, AssistantMaxTurns                                   string
 	// AssistantLearnOn: the assistant learns from the staff (true/false, on
 	// when empty; docs/MESSAGE_ASSISTANT_V2_DESIGN.md §7).
 	AssistantLearnOn string
@@ -297,6 +301,11 @@ func Load() Config {
 		GoogleIndexingAccount: env("GOOGLE_INDEXING_ACCOUNT", ""),
 
 		AssistantOn:             env("ASSISTANT_ON", ""),
+		HelperCustomerOn:        env("HELPER_CUSTOMER_ON", ""),
+		HelperMerchantOn:        env("HELPER_MERCHANT_ON", ""),
+		HelperWorkOn:            env("HELPER_WORK_ON", ""),
+		HelperAdminOn:           env("HELPER_ADMIN_ON", ""),
+		HelperLook:              env("HELPER_LOOK", ""),
 		TurnstileSiteKey:        env("TURNSTILE_SITE_KEY", ""),
 		TurnstileSecretKey:      env("TURNSTILE_SECRET_KEY", ""),
 		SupportAssistantOn:      env("SUPPORT_ASSISTANT_ON", ""),

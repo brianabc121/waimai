@@ -50,12 +50,12 @@ async function save() {
     <h2>{{ t('spic.title') }}</h2>
     <p class="muted small" style="margin:0">{{ t('spic.hint') }}</p>
     <div class="spic-grid">
-      <ImageUpload v-model="f.logo_url" :base="`/merchant/branches/${branchId}`" :ratio="1" :width="400" :label="t('im.logo')" testid="store-logo" data-guide="pic-logo" />
-      <ImageUpload v-model="f.cover_url" :base="`/merchant/branches/${branchId}`" :ratio="16 / 9" :width="1280" :label="t('im.cover')" :hint="t('im.cover_hint')" testid="store-cover" data-guide="pic-cover" />
+      <ImageUpload v-model="f.logo_url" :base="`/merchant/branches/${branchId}`" :ratio="1" :width="400" :label="t('im.logo')" testid="store-logo" data-help="pic-logo" />
+      <ImageUpload v-model="f.cover_url" :base="`/merchant/branches/${branchId}`" :ratio="16 / 9" :width="1280" :label="t('im.cover')" :hint="t('im.cover_hint')" testid="store-cover" data-help="pic-cover" />
     </div>
     <div v-if="error" class="banner bad small">{{ error }}</div>
     <div class="row" style="gap:10px;align-items:center">
-      <button class="btn primary" :disabled="busy || !dirty" data-testid="pictures-save" data-guide="pic-save">{{ t('save') }}</button>
+      <button class="btn primary" :disabled="busy || !dirty" data-testid="pictures-save" data-help="pic-save">{{ t('save') }}</button>
       <span v-if="saved && !dirty" class="tag ok" data-testid="pictures-saved">{{ t('saved') }}</span>
     </div>
   </form>

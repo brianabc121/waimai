@@ -262,10 +262,10 @@ function jump(id: string) { at.value = id; document.getElementById(id)?.scrollIn
       <div class="grid2">
         <label class="field"><span>{{ t('mtr.store_name') }}</span><input v-model="s.name" name="store_name" required /></label>
         <label class="field"><span>{{ t('address') }}</span><input v-model="s.address" /></label>
-        <div class="pfield" data-guide="set-phone"><span>{{ t('phone') }}</span><PhoneInput ref="phoneBox" v-model="s.phone" v-model:ext="s.phone_ext"
+        <div class="pfield" data-help="set-phone"><span>{{ t('phone') }}</span><PhoneInput ref="phoneBox" v-model="s.phone" v-model:ext="s.phone_ext"
           use="business" :country="branch?.country_code || storeCountry()" :label="t('phone')" :input-attrs="{ name: 'phone' }" testid="set-phone" /></div>
-        <label class="field" data-guide="set-hours"><span>{{ t('open_time') }} <span v-if="hqMark('hours')" class="hq-mark" :class="{ lock: locked('hours') }" :data-hq="'hours'" :title="locked('hours') ? t('ls.st.locked_hint') : ''">{{ hqMark('hours') }}</span></span><input type="time" v-model="s.open_time" required :disabled="locked('hours')" /></label>
-        <label class="field" data-guide="set-hours"><span>{{ t('close_time') }}</span><input type="time" v-model="s.close_time" required :disabled="locked('hours')" /></label>
+        <label class="field" data-help="set-hours"><span>{{ t('open_time') }} <span v-if="hqMark('hours')" class="hq-mark" :class="{ lock: locked('hours') }" :data-hq="'hours'" :title="locked('hours') ? t('ls.st.locked_hint') : ''">{{ hqMark('hours') }}</span></span><input type="time" v-model="s.open_time" required :disabled="locked('hours')" /></label>
+        <label class="field" data-help="set-hours"><span>{{ t('close_time') }}</span><input type="time" v-model="s.close_time" required :disabled="locked('hours')" /></label>
       </div>
       <h3>{{ t('ox.set.fees') }}</h3>
       <div class="grid2">
@@ -288,8 +288,8 @@ function jump(id: string) { at.value = id; document.getElementById(id)?.scrollIn
       <h3>{{ t('ox.set.switches') }}</h3>
       <div class="grid2 checks">
         <!-- delivery and pickup side by side: the opening guide's tip lights up the two (web/src/guide.ts) -->
-        <label class="check" data-guide="set-modes"><input type="checkbox" v-model="s.delivery_enabled" />{{ t('delivery') }}</label>
-        <label class="check" data-guide="set-modes"><input type="checkbox" v-model="s.pickup_enabled" />{{ t('pickup') }}</label>
+        <label class="check" data-help="set-modes"><input type="checkbox" v-model="s.delivery_enabled" />{{ t('delivery') }}</label>
+        <label class="check" data-help="set-modes"><input type="checkbox" v-model="s.pickup_enabled" />{{ t('pickup') }}</label>
         <label class="check"><input type="checkbox" v-model="s.paused" />{{ t('pause_orders') }}</label>
         <label class="check"><input type="checkbox" v-model="s.notify_sms" />{{ t('notify_sms') }}</label>
         <label class="check"><input type="checkbox" v-model="s.scheduling_enabled" />{{ t('scheduling_enabled') }}</label>
@@ -304,7 +304,7 @@ function jump(id: string) { at.value = id; document.getElementById(id)?.scrollIn
       </fieldset>
       <label class="field"><span>{{ t('set.notice') }}</span><textarea name="notice" v-model="s.notice" rows="2" maxlength="300"></textarea></label>
       <label class="field"><span>{{ t('set.intro') }}</span><textarea name="intro" v-model="s.intro" rows="3" maxlength="500"></textarea></label>
-      <div class="setfoot"><button class="btn primary" data-guide="set-save" data-testid="settings-save">{{ t('save') }}</button></div>
+      <div class="setfoot"><button class="btn primary" data-help="set-save" data-testid="settings-save">{{ t('save') }}</button></div>
     </form>
 
     <div v-if="branch && (can('settings') || can('store.design'))" id="set-pictures"><StorePicturesCard :branch-id="bid" :logo="branch.logo_url ?? ''"

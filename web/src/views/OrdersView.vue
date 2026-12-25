@@ -863,7 +863,7 @@ const guideCard = computed(() => {
               </tr>
             </thead>
             <tbody>
-              <tr v-for="(o, oi) in shown" :key="o.id" :data-guide="oi === 0 ? 'ord-card' : undefined" :data-order="o.id" class="ord"
+              <tr v-for="(o, oi) in shown" :key="o.id" :data-help="oi === 0 ? 'ord-card' : undefined" :data-order="o.id" class="ord"
                 :class="{ sel: o.id === selectedId, pend: o.acceptance_status === 'pending' }" @click="openOrder(o.id, $event)">
                 <td class="order-time">
                   <time :datetime="o.created_at" data-testid="ord-time"><span class="order-clock">{{ placedAt(o).clock }}</span><span class="order-date">{{ placedAt(o).date }}</span></time>
@@ -1264,7 +1264,7 @@ const guideCard = computed(() => {
         <!-- buttons only: what cannot be done yet is grey with why beside it, the next step last (problem 1) -->
         <footer class="detail-footer">
           <details v-if="detailOptions" ref="detailActions" class="detail-more">
-            <summary class="btn small" data-testid="detail-more" :data-guide="canCancel(selected) && can('order.cancel') ? 'ord-cancel' : undefined">
+            <summary class="btn small" data-testid="detail-more" :data-help="canCancel(selected) && can('order.cancel') ? 'ord-cancel' : undefined">
               <MxIcon name="dots" :size="15" /><span class="detail-more-text">{{ t('ol.more') }}</span>
             </summary>
             <div class="detail-action-list" @click="closeDetailActions(true)">
@@ -1286,7 +1286,7 @@ const guideCard = computed(() => {
             </div>
             <template v-if="selected.acceptance_status === 'pending' && can('order.handle')">
               <button class="btn danger small" @click="withReason(selected, 'reject')">{{ t('reject') }}</button>
-              <button class="btn primary small" data-guide="ord-accept" data-testid="order-accept" @click="act(selected, 'accept')">{{ t('accept') }}</button>
+              <button class="btn primary small" data-help="ord-accept" data-testid="order-accept" @click="act(selected, 'accept')">{{ t('accept') }}</button>
             </template>
             <template v-else-if="selected.acceptance_status === 'accepted'">
               <template v-if="notPackedYet(selected)">

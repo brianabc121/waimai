@@ -1,0 +1,30 @@
+{
+  "side": "hq",
+  "entries": [
+    {"id": "h.p.home", "kind": "page", "label": "ls.nav.home", "words": {"zh": ["总部首页", "总部", "连锁总部", "各店概况"], "en": ["hq home", "head office", "chain hq", "stores at a glance"]}, "page": "/hq", "nav": ["ls.nav.home"]},
+    {"id": "h.p.stores", "kind": "page", "label": "ls.nav.stores", "words": {"zh": ["门店", "分店", "开分店", "门店组"], "en": ["stores", "outlets", "open an outlet", "store groups"]}, "page": "/hq/stores", "nav": ["ls.nav.stores"]},
+    {"id": "h.p.items", "kind": "page", "label": "ls.nav.items", "words": {"zh": ["总部商品", "商品库", "统一商品", "下发商品"], "en": ["hq goods", "goods library", "shared items", "send items to stores"]}, "page": "/hq/items", "nav": ["ls.nav.catalog", "ls.nav.items"]},
+    {"id": "h.p.plans", "kind": "page", "label": "ls.nav.plans", "words": {"zh": ["价格方案", "各店价格", "统一定价", "机场店加价"], "en": ["price plans", "store prices", "one price list", "airport prices"]}, "page": "/hq/plans", "nav": ["ls.nav.catalog", "ls.nav.plans"]},
+    {"id": "h.p.templates", "kind": "page", "label": "ls.nav.templates", "words": {"zh": ["选项模板", "总部加料", "总部口味", "统一规格"], "en": ["option templates", "hq toppings", "hq tastes", "shared options"]}, "page": "/hq/templates", "nav": ["ls.nav.catalog", "ls.nav.templates"]},
+    {"id": "h.p.publishes", "kind": "page", "label": "ls.nav.publishes", "words": {"zh": ["下发记录", "下发了什么", "下发历史", "哪家没收到"], "en": ["hand-downs", "what was sent", "send history", "store did not get it"]}, "page": "/hq/publishes", "nav": ["ls.nav.catalog", "ls.nav.publishes"]},
+    {"id": "h.p.brands", "kind": "page", "label": "ls.nav.brands", "words": {"zh": ["总部品牌", "连锁品牌", "品牌分店", "品牌商品"], "en": ["hq brands", "chain brands", "brand outlets", "brand goods"]}, "page": "/hq/brands", "nav": ["ls.nav.brands_h", "ls.nav.brands"]},
+    {"id": "h.p.members", "kind": "page", "label": "ls.nav.members", "words": {"zh": ["连锁会员", "会员一个号", "全连锁会员", "会员资料"], "en": ["chain members", "one member number", "members of all stores", "member details"]}, "page": "/hq/members", "nav": ["ls.nav.brands_h", "ls.nav.members"]},
+    {"id": "h.p.promos", "kind": "page", "label": "ls.nav.promos", "words": {"zh": ["总部活动", "全连锁活动", "统一满减", "各店一起做活动"], "en": ["hq promotions", "chain-wide offers", "one offer for all", "stores together"]}, "page": "/hq/promos", "nav": ["ls.nav.promos_h", "ls.nav.promos"]},
+    {"id": "h.p.coupons", "kind": "page", "label": "ls.nav.coupons", "words": {"zh": ["连锁券", "总部优惠券", "各店通用券", "发券"], "en": ["chain coupons", "hq coupons", "coupons for every store", "give coupons"]}, "page": "/hq/coupons", "nav": ["ls.nav.promos_h", "ls.nav.coupons"]},
+    {"id": "h.p.stored", "kind": "page", "label": "ls.nav.stored", "words": {"zh": ["储值方案", "连锁充值送", "统一充值", "储值规则"], "en": ["top-up offers", "chain top-up bonus", "one top-up", "stored value rules"]}, "page": "/hq/stored", "nav": ["ls.nav.promos_h", "ls.nav.stored"]},
+    {"id": "h.p.people", "kind": "page", "label": "ls.nav.people", "words": {"zh": ["人员", "总部员工", "区域经理", "跨店员工"], "en": ["people", "hq staff", "area manager", "staff across stores"]}, "page": "/hq/people", "nav": ["ls.nav.staff", "ls.nav.people"]},
+    {"id": "h.p.roles", "kind": "page", "label": "ls.nav.roles", "words": {"zh": ["总部角色", "总部权限", "谁能下发", "财务角色"], "en": ["hq roles", "hq permissions", "who can hand down", "finance role"]}, "page": "/hq/roles", "nav": ["ls.nav.staff", "ls.nav.roles"]},
+    {"id": "h.p.perms", "kind": "page", "label": "ls.nav.perms", "words": {"zh": ["门店权限表", "各店权限", "统一权限", "店长能做什么"], "en": ["store permissions", "permissions in stores", "one permission table", "what managers can do"]}, "page": "/hq/perms", "nav": ["ls.nav.staff", "ls.nav.perms"]},
+    {"id": "h.p.sales", "kind": "page", "label": "ls.nav.sales", "words": {"zh": ["营业报表", "各店营业额", "连锁报表", "比较门店"], "en": ["sales report", "sales by store", "chain report", "compare stores"]}, "page": "/hq/sales", "nav": ["ls.nav.reports", "ls.nav.sales"]},
+    {"id": "h.p.interstore", "kind": "page", "label": "ls.nav.interstore", "words": {"zh": ["店间往来", "别的店用了储值", "店间结算", "欠别的店"], "en": ["between stores", "balance used at another store", "settle between stores", "owed to a store"]}, "page": "/hq/interstore", "nav": ["ls.nav.reports", "ls.nav.interstore"]},
+    {"id": "h.p.finance", "kind": "page", "label": "ls.nav.recon", "words": {"zh": ["对账和账单", "连锁对账", "各店账单", "总部账单"], "en": ["takings and bills", "chain reconcile", "store bills", "hq bills"]}, "page": "/hq/finance", "nav": ["ls.nav.finance", "ls.nav.recon"]},
+    {"id": "h.p.fees", "kind": "page", "label": "fw.nav", "words": {"zh": ["连锁服务费", "各店平台服务费", "总部交服务费", "服务费账单"], "en": ["chain fees", "fees of every store", "hq pays fees", "fee statement"]}, "page": "/hq/fees", "nav": ["ls.nav.finance", "fw.nav"]},
+    {"id": "h.p.settings", "kind": "page", "label": "ls.nav.hq_settings", "words": {"zh": ["下发设置", "统一营业时间", "统一设置", "各店设置"], "en": ["store settings from hq", "one opening time", "shared settings", "settings for stores"]}, "page": "/hq/settings", "nav": ["ls.nav.settings", "ls.nav.hq_settings"]},
+    {"id": "h.p.wallet", "kind": "page", "label": "ls.nav.wallet", "words": {"zh": ["钱包", "连锁钱包", "全连锁余额", "钱包设置"], "en": ["wallet", "chain wallet", "balance for all stores", "wallet settings"]}, "page": "/hq/wallet", "nav": ["ls.nav.settings", "ls.nav.wallet"]},
+    {"id": "h.p.switch", "kind": "page", "label": "lg.switch", "words": {"zh": ["切换到门店", "进门店后台", "换身份", "回到门店"], "en": ["go to a store", "open a store back office", "switch", "back to a store"]}, "page": "/login/pick"}
+  ],
+  "skip": {
+    "/hq/brands/:id/menu": "一个品牌的商品，从“品牌”页进",
+    "/hq/items/:id": "一件总部商品，从“总部商品”点开"
+  }
+}
