@@ -12,7 +12,8 @@
 // Asking (§10): the model (the tests' stand-in) picks a card or the ones to
 // choose from; 👎 with what was wrong; today's questions when the panel opens
 // again; 问人工客服 sends the question to 平台消息 as a card the platform reads;
-// switched off, the search alone.
+// switched off, the search alone. The platform's page (§13): today counted,
+// the question with 👎 among those not found, made a word of; the tips.
 // Usage: BASE_URL=http://localhost:8080 node e2e/helper.cjs (needs seed data)
 // The other scripts run with the helper off (CI starts the server with
 // HELPER_*_ON=false, Makefile); this one turns it on and back off.
@@ -246,6 +247,47 @@ try {
   expect((await admin.locator(tid('card-helper')).last().innerText()).includes('怎么退钱给顾客'), 'the platform reads the question')
   await shot(admin, 'fh8-support-admin')
   step('问人工客服: 平台消息 opens with the question, where it was asked, what the helper gave and 👎; the platform sees it too')
+  // ---- the platform's page (§13, 第四批上): what was asked, what was not found, made a word of ----
+  await admin.goto(BASE + '/admin/helper')
+  await admin.waitForSelector(tid('fh-period-1'))
+  expect(/提问\s*\d+/.test(await admin.locator(tid('fh-period-1')).innerText()), 'today counted')
+  await admin.waitForSelector(tid('fh-by_side'))
+  await shot(admin, 'fh9-overview')
+  await admin.click(tid('fh-tab-misses'))
+  const miss = admin.locator(tid('fh-miss'), { hasText: '怎么退钱给顾客' }).first()
+  await miss.waitFor()
+  const missText = await miss.innerText()
+  expect(missText.includes('只退一部分') && missText.includes('👎'), `with 👎 and what was wrong: ${missText}`)
+  await shot(admin, 'fh9-misses')
+  await miss.locator(tid('fh-miss-word')).click()
+  await admin.waitForSelector(`${tid('fh-word-entry')} option[value="m.h.refund"]`, { state: 'attached' })
+  await admin.selectOption(tid('fh-word-entry'), 'm.h.refund')
+  const word = '退钱给顾客' + String(Date.now()).slice(-5)
+  await admin.fill(tid('fh-word-word'), word)
+  await admin.click(tid('fh-word-save'))
+  await admin.waitForSelector(tid('fh-note'))
+  await admin.waitForFunction(() => ![...document.querySelectorAll('[data-testid=fh-miss-text]')].some(e => e.textContent.includes('怎么退钱给顾客')))
+  const served = await (await admin.request.get(BASE + '/api/v1/help/catalog?side=merchant', { headers: HA })).json()
+  expect(served.entries.find(e => e.id === 'm.h.refund')?.words.zh.includes(word), 'the word is in the catalog')
+  step('the platform’s page: today counted; the question with 👎 is not found, with what was wrong; made a word of, it goes and the catalog has it')
+  await admin.click(tid('fh-tab-added'))
+  const row = admin.locator(`${tid('fh-words')} tr`, { hasText: word })
+  await row.waitFor()
+  admin.once('dialog', d => d.accept())
+  await row.locator('button').click()
+  await row.waitFor({ state: 'detached' })
+  await admin.click(tid('fh-tab-tips'))
+  await admin.waitForSelector(tid('fh-tip'))
+  expect(await admin.locator(tid('fh-tip')).count() >= 30, 'every tip listed')
+  const firstTip = admin.locator(tid('fh-tip')).first()
+  await firstTip.locator(tid('fh-tip-pause')).click()
+  await firstTip.locator(tid('fh-tip-resume')).waitFor()
+  await shot(admin, 'fh9-tips')
+  await firstTip.locator(tid('fh-tip-resume')).click()
+  await firstTip.locator(tid('fh-tip-pause')).waitFor()
+  await admin.click(tid('fh-tab-settings'))
+  await admin.waitForSelector(`${tid('fh-on-merchant')}:checked`)
+  step('the word taken away again; every tip with its numbers, paused and let go; the switches as they are')
   await owner.click(tid('helper-search-box'))
   await owner.waitForSelector(tid('helper-panel'))
   await api('PUT', '/admin/settings', { values: { HELPER_MODEL_ON: 'false' } })

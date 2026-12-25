@@ -1,0 +1,453 @@
+<script setup lang="ts">
+// The platform's page of the helper, "系统 → 功能助手" (docs/HELPER_DESIGN.md
+// §13, 第四批上): six tabs. 概况 counts the questions; 没找到的问题 puts the
+// alike ones the helper did not find together, to make a word, an answer or
+// a "没有" of; 最难找的地方 is what people had to ask for most; 同义词和答案
+// is what the platform added (ZS28); 设置 and 提示 are the HELPER_* keys of
+// /admin/settings, and how each tip does (ZS47). Nothing here is money.
+import { computed, onMounted, reactive, ref, watch } from 'vue'
+import { del, get, post, put } from '../../api'
+import { t } from '../../i18n'
+import { usd } from './aiUsage'
+import { fmtDateTime } from './util'
+import {
+  ASK_KEYS, SIDES, TIP_KEYS, askLimits, askLimitsText, langName, pct, tipLimits, tipLimitsText, wordsOf,
+  type Added, type AskLimits, type Card, type Hard, type Miss, type Overview, type Pick, type Side, type TipLimits, type TipRow,
+} from './helperAdmin'
+
+type Tab = 'overview' | 'misses' | 'hard' | 'added' | 'settings' | 'tips'
+const TABS: Tab[] = ['overview', 'misses', 'hard', 'added', 'settings', 'tips']
+const tab = ref<Tab>('overview')
+const days = ref<1 | 7 | 30>(7)
+const side = ref<Side | ''>('')
+const error = ref(''), note = ref(''), busy = ref(false)
+
+async function run<T>(fn: () => Promise<T>, ok = ''): Promise<T | undefined> {
+  busy.value = true; error.value = ''; note.value = ''
+  try { const r = await fn(); note.value = ok; return r } catch (e) { error.value = (e as Error).message } finally { busy.value = false }
+}
+
+// ---- 概况 ----
+const ov = ref<Overview | null>(null)
+const loadOverview = () => run(async () => { ov.value = await get<Overview>(`/admin/helper/overview?days=${days.value}`) })
+const whyKeys = computed(() => Object.keys(ov.value?.why ?? {}).sort())
+
+// ---- 没找到的问题 ----
+const misses = ref<Miss[]>([])
+const loadMisses = () => run(async () => {
+  misses.value = (await get<{ items: Miss[] }>(`/admin/helper/misses?days=${days.value}&side=${side.value}`)).items
+})
+const wordFor = ref<{ miss: Miss; entry: string; lang: string; word: string; q: string } | null>(null)
+function makeWord(m: Miss) { wordFor.value = { miss: m, entry: m.gave[0]?.id ?? '', lang: m.lang || 'zh', word: m.text, q: '' }; void pickOf(m.side) }
+async function saveWord() {
+  const w = wordFor.value
+  if (!w) return
+  const ok = await run(() => post('/admin/helper/words', { side: w.miss.side, entry: w.entry, lang: w.lang, word: w.word, asks: w.miss.asks }), t('ad.fh.a.saved'))
+  if (ok !== undefined) { wordFor.value = null; await loadMisses() }
+}
+function makeCard(m: Miss, kind: 'answer' | 'none') {
+  editCard({ side: m.side, kind, title: { [m.lang || 'zh']: m.text }, say: {}, words: { [m.lang || 'zh']: [m.text] }, related: m.gave.map(g => g.id), kinds: [], asks: m.asks })
+  sideAdded.value = m.side
+  tab.value = 'added'
+}
+async function ignore(m: Miss) {
+  const r = await run(() => post<{ ignored: number }>('/admin/helper/misses/ignore', { asks: m.asks }))
+  if (r) { note.value = t('ad.fh.m.ignored', { n: r.ignored }); misses.value = misses.value.filter(x => x !== m) }
+}
+
+// ---- 最难找的地方 ----
+const hard = ref<Hard[]>([])
+const openHard = ref(''), asked = ref<string[]>([])
+const loadHard = () => run(async () => {
+  hard.value = (await get<{ items: Hard[] }>(`/admin/helper/hardest?days=${days.value}&side=${side.value}`)).items
+})
+async function toggleHard(h: Hard) {
+  const k = h.side + ' ' + h.entry
+  if (openHard.value === k) { openHard.value = ''; return }
+  openHard.value = k; asked.value = []
+  const r = await run(() => get<{ items: string[] }>(`/admin/helper/hardest/asked?days=${days.value}&side=${h.side}&entry=${encodeURIComponent(h.entry)}`))
+  if (r) asked.value = r.items
+}
+
+// ---- 同义词和答案 ----
+const sideAdded = ref<Side>('merchant')
+const added = ref<Added | null>(null)
+const picks = reactive<Partial<Record<Side, Pick[]>>>({})
+async function pickOf(s: Side) {
+  if (!picks[s]) picks[s] = (await get<Added>(`/admin/helper/added?side=${s}`)).entries
+}
+const loadAdded = () => run(async () => {
+  added.value = await get<Added>(`/admin/helper/added?side=${sideAdded.value}`)
+  picks[sideAdded.value] = added.value.entries
+})
+interface CardForm { id?: number; side: Side; kind: 'answer' | 'none'; title: Record<string, string>; say: Record<string, string>; words: Record<string, string[]>; related: string[]; kinds: string[]; asks: number[] }
+const form = ref<CardForm | null>(null)
+const wordBox = reactive<Record<string, string>>({ zh: '', en: '' })
+const find = ref('')
+function editCard(c: CardForm) {
+  form.value = { ...c, title: { ...c.title }, say: { ...c.say }, related: [...c.related], kinds: [...c.kinds] }
+  wordBox.zh = (c.words.zh ?? []).join('\n'); wordBox.en = (c.words.en ?? []).join('\n')
+  find.value = ''
+}
+function editSaved(c: Card) {
+  editCard({ id: c.id, side: c.side, kind: c.kind, title: c.title, say: c.say, words: c.words, related: c.related.map(r => r.id), kinds: c.kinds, asks: [] })
+}
+const others = computed(() => (added.value?.langs ?? []).filter(l => l !== 'zh' && l !== 'en'))
+const found = computed(() => {
+  const q = find.value.trim().toLowerCase(), all = picks[form.value?.side ?? sideAdded.value] ?? []
+  if (!q) return []
+  return all.filter(p => !form.value?.related.includes(p.id) && (p.title.toLowerCase().includes(q) || p.where.toLowerCase().includes(q) || p.id.includes(q))).slice(0, 8)
+})
+const titleOf = (id: string) => (picks[form.value?.side ?? sideAdded.value] ?? []).find(p => p.id === id)?.title ?? id
+async function saveCard() {
+  const f = form.value
+  if (!f) return
+  const words: Record<string, string[]> = { ...f.words, zh: wordsOf(wordBox.zh), en: wordsOf(wordBox.en) }
+  const body = { side: f.side, kind: f.kind, title: f.title, say: f.say, words, related: f.related, kinds: f.kinds, asks: f.asks }
+  const ok = await run(() => (f.id ? put(`/admin/helper/cards/${f.id}`, body) : post('/admin/helper/cards', body)), t('ad.fh.a.saved'))
+  if (ok !== undefined) { form.value = null; await loadAdded() }
+}
+async function dropCard(c: Card) {
+  if (confirm(t('ad.fh.a.delete_q'))) await run(() => del(`/admin/helper/cards/${c.id}`)).then(loadAdded)
+}
+const newWord = reactive({ entry: '', lang: 'zh', word: '', q: '' })
+const wordPicks = computed(() => {
+  const q = newWord.q.trim().toLowerCase()
+  return q ? (picks[sideAdded.value] ?? []).filter(p => p.title.toLowerCase().includes(q) || p.where.toLowerCase().includes(q)).slice(0, 8) : []
+})
+async function addWord() {
+  const ok = await run(() => post('/admin/helper/words', { side: sideAdded.value, entry: newWord.entry, lang: newWord.lang, word: newWord.word }), t('ad.fh.a.saved'))
+  if (ok !== undefined) { newWord.word = ''; newWord.entry = ''; newWord.q = ''; await loadAdded() }
+}
+async function dropWord(id: number) {
+  if (confirm(t('ad.fh.a.delete_q'))) await run(() => del(`/admin/helper/words/${id}`)).then(loadAdded)
+}
+
+// ---- 设置 and the tips' switch: keys of /admin/settings ----
+interface Setting { key: string; group: string; value: string }
+const keys = reactive<Record<string, string>>({})
+const limits = ref<AskLimits>(askLimits(''))
+const tipNums = ref<TipLimits>(tipLimits(''))
+const loadSettings = () => run(async () => {
+  const v = await get<{ items: Setting[] }>('/admin/settings')
+  for (const s of v.items) if (s.group === 'helper') keys[s.key] = s.value
+  limits.value = askLimits(keys.HELPER_LIMITS ?? '')
+  tipNums.value = tipLimits(keys.HELPER_TIP_LIMITS ?? '')
+})
+const onOf = (k: string) => keys[k] !== 'false'
+function flip(k: string, on: boolean) { keys[k] = on ? 'true' : 'false' }
+function saveSettings(which: string[]) {
+  const values: Record<string, string> = {}
+  for (const k of which) values[k] = keys[k] ?? ''
+  if (which.includes('HELPER_LIMITS')) values.HELPER_LIMITS = askLimitsText(limits.value)
+  if (which.includes('HELPER_TIP_LIMITS')) values.HELPER_TIP_LIMITS = tipLimitsText(tipNums.value)
+  return run(() => put('/admin/settings', { values }), t('ad.fh.s.saved')).then(loadSettings)
+}
+const SETTING_KEYS = ['HELPER_CUSTOMER_ON', 'HELPER_MERCHANT_ON', 'HELPER_WORK_ON', 'HELPER_MODEL_ON', 'HELPER_LOOK', 'HELPER_LIMITS', 'HELPER_DAY_BUDGET']
+const SIDE_KEYS: [string, string][] = [['HELPER_CUSTOMER_ON', 'customer'], ['HELPER_MERCHANT_ON', 'merchant'], ['HELPER_WORK_ON', 'work']]
+
+// ---- 提示 ----
+const tips = ref<TipRow[]>([])
+const rules = ref({ shown: 200, ignored: 0.8 })
+const loadTips = () => run(async () => {
+  const r = await get<{ items: TipRow[]; rules: { shown: number; ignored: number } }>(`/admin/helper/tips?days=${days.value}&side=${side.value}`)
+  tips.value = r.items; rules.value = r.rules
+})
+const pauseTip = (x: TipRow, paused: boolean) => run(() => post(`/admin/helper/tips/${encodeURIComponent(x.id)}/${paused ? 'pause' : 'resume'}`)).then(loadTips)
+
+function load() {
+  switch (tab.value) {
+    case 'overview': return loadOverview()
+    case 'misses': return loadMisses()
+    case 'hard': return loadHard()
+    case 'added': return loadAdded()
+    case 'settings': return loadSettings()
+    case 'tips': return Promise.all([loadTips(), loadSettings()])
+  }
+}
+watch([tab, days, side], () => { note.value = ''; void load() })
+watch(sideAdded, () => { form.value = null; void loadAdded() })
+onMounted(load)
+const sideName = (s: string) => t('ad.fh.side.' + s)
+</script>
+
+<template>
+  <div class="adm-page adm-fh" data-testid="admin-helper">
+    <p class="muted small" style="margin:0">{{ t('ad.fh.sub') }}</p>
+    <div class="row wrap">
+      <div class="tabs">
+        <button v-for="k in TABS" :key="k" :class="{ on: tab === k }" :data-testid="'fh-tab-' + k" @click="tab = k">{{ t('ad.fh.tab.' + k) }}</button>
+      </div>
+      <template v-if="tab === 'overview' || tab === 'misses' || tab === 'hard' || tab === 'tips'">
+        <div class="tabs">
+          <button v-for="d in [1, 7, 30] as const" :key="d" :class="{ on: days === d }" :data-testid="'fh-days-' + d" @click="days = d">{{ t('ad.fh.d' + d) }}</button>
+        </div>
+        <select v-if="tab !== 'overview'" v-model="side" class="fh-auto" data-testid="fh-side">
+          <option value="">{{ t('ad.fh.all_sides') }}</option>
+          <option v-for="s in SIDES" :key="s" :value="s">{{ sideName(s) }}</option>
+        </select>
+      </template>
+    </div>
+    <div v-if="error" class="banner bad" data-testid="fh-error">{{ error }}</div>
+    <div v-if="note" class="banner ok" data-testid="fh-note">{{ note }}</div>
+
+    <!-- 概况 -->
+    <template v-if="tab === 'overview' && ov">
+      <div v-if="!ov.model" class="banner warn">{{ t('ad.fh.model_off') }}</div>
+      <div v-if="!ov.tips" class="banner warn">{{ t('ad.fh.tips_off') }}</div>
+      <div class="fh-kpis">
+        <div v-for="p in ov.periods" :key="p.days" class="card" :data-testid="'fh-period-' + p.days">
+          <h3>{{ t('ad.fh.d' + p.days) }}</h3>
+          <div class="fh-kpi"><small>{{ t('ad.fh.c.asks') }}</small><b>{{ p.asks }}</b></div>
+          <div class="fh-kpi"><small>{{ t('ad.fh.c.sure') }}</small><span>{{ p.sure }}</span></div>
+          <div class="fh-kpi"><small>{{ t('ad.fh.c.model') }}</small><span>{{ p.model }}</span></div>
+          <div class="fh-kpi"><small>{{ t('ad.fh.c.found') }}</small><b>{{ pct(p.found, p.asks) }}</b></div>
+          <div class="fh-kpi"><small>{{ t('ad.fh.c.support') }}</small><span>{{ p.support }}</span></div>
+          <div class="fh-kpi"><small>{{ t('ad.fh.c.votes') }}</small><span>{{ p.up }} / {{ p.down }}</span></div>
+          <div class="fh-kpi"><small>{{ t('ad.fh.c.cost') }}</small><span>{{ usd(p.cost_usd) }}</span></div>
+        </div>
+      </div>
+      <p class="muted small">{{ t('ad.fh.found_hint') }} · {{ t('ad.fh.c.budget', { v: ov.budget_usd }) }}</p>
+      <div v-if="!ov.sides.length" class="card muted">{{ t('ad.fh.nothing') }}</div>
+      <template v-else>
+        <div v-for="part in [{ k: 'by_side', rows: ov.sides, name: sideName }, { k: 'by_lang', rows: ov.langs, name: langName }]" :key="part.k" class="card flush">
+          <div class="head"><h3>{{ t('ad.fh.' + part.k) }} · {{ t('ad.fh.d' + ov.days) }}</h3></div>
+          <table class="data" :data-testid="'fh-' + part.k">
+            <thead><tr><th></th><th class="right">{{ t('ad.fh.c.asks') }}</th><th class="right">{{ t('ad.fh.c.sure') }}</th><th class="right">{{ t('ad.fh.c.model') }}</th>
+              <th class="right">{{ t('ad.fh.c.local') }}</th><th class="right">{{ t('ad.fh.c.none') }}</th><th class="right">{{ t('ad.fh.c.clicked') }}</th>
+              <th class="right">{{ t('ad.fh.c.found') }}</th><th class="right">{{ t('ad.fh.c.support') }}</th><th class="right">{{ t('ad.fh.c.votes') }}</th></tr></thead>
+            <tbody>
+              <tr v-for="r in part.rows" :key="r.key"><td>{{ part.name(r.key) }}</td><td class="right">{{ r.asks }}</td><td class="right">{{ r.sure }}</td>
+                <td class="right">{{ r.model }}</td><td class="right">{{ r.local }}</td><td class="right">{{ r.none }}</td><td class="right">{{ r.clicked }}</td>
+                <td class="right">{{ pct(r.found, r.asks) }}</td><td class="right">{{ r.support }}</td><td class="right">{{ r.up }} / {{ r.down }}</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <div v-if="whyKeys.length" class="card">
+          <h3>{{ t('ad.fh.why') }}</h3>
+          <div v-for="k in whyKeys" :key="k" class="fh-why"><span>{{ t('ad.fh.why.' + k) }}</span><b>{{ ov.why[k] }}</b></div>
+        </div>
+      </template>
+    </template>
+
+    <!-- 没找到的问题 -->
+    <template v-if="tab === 'misses'">
+      <p class="muted small">{{ t('ad.fh.m.sub') }}</p>
+      <div v-if="!misses.length && !busy" class="card muted" data-testid="fh-misses-empty">{{ t('ad.fh.m.empty') }}</div>
+      <div v-for="m in misses" :key="m.asks[0]" class="card fh-miss" data-testid="fh-miss">
+        <div class="fh-miss-head">
+          <b class="fh-q" data-testid="fh-miss-text">{{ m.text }}</b>
+          <span class="muted small">{{ sideName(m.side) }} · {{ langName(m.lang) }} · {{ t('ad.fh.m.n', { n: m.n, p: m.people }) }} · {{ fmtDateTime(m.last) }}</span>
+        </div>
+        <div class="fh-chips">
+          <span v-for="(n, w) in m.why" :key="w" class="fh-chip" :class="w">{{ t('ad.fh.m.why.' + w) }} {{ n }}</span>
+        </div>
+        <div v-if="m.also.length" class="small"><span class="muted">{{ t('ad.fh.m.also') }}：</span>{{ m.also.join(' / ') }}</div>
+        <div v-if="m.pages.length" class="small"><span class="muted">{{ t('ad.fh.m.pages') }}：</span>{{ m.pages.join('、') }}</div>
+        <div v-if="m.gave.length" class="small"><span class="muted">{{ t('ad.fh.m.gave') }}：</span>{{ m.gave.map(g => g.title).join('、') }}</div>
+        <div v-if="m.notes.length" class="small"><span class="muted">{{ t('ad.fh.m.notes') }}：</span>{{ m.notes.join(' / ') }}</div>
+        <div v-if="wordFor?.miss === m" class="fh-form" data-testid="fh-word-form">
+          <label>{{ t('ad.fh.a.word') }}<input v-model.trim="wordFor.word" maxlength="60" data-testid="fh-word-word" /></label>
+          <label>{{ t('ad.fh.a.lang') }}<select v-model="wordFor.lang"><option v-for="l in added?.langs ?? ['zh', 'zh-Hant', 'en', 'ja', 'fr', 'es', 'ru', 'vi', 'th', 'ar', 'my', 'km']" :key="l" :value="l">{{ langName(l) }}</option></select></label>
+          <label>{{ t('ad.fh.a.entry') }}
+            <select v-model="wordFor.entry" data-testid="fh-word-entry">
+              <option value="">—</option>
+              <option v-for="p in picks[m.side] ?? []" :key="p.id" :value="p.id">{{ p.title }}{{ p.where ? ' · ' + p.where : '' }}</option>
+            </select></label>
+          <div class="row"><button class="btn primary small" :disabled="busy || !wordFor.entry || !wordFor.word" data-testid="fh-word-save" @click="saveWord">{{ t('save') }}</button>
+            <button class="btn small" @click="wordFor = null">{{ t('cancel') }}</button></div>
+        </div>
+        <div v-else class="row wrap">
+          <button class="btn small" data-testid="fh-miss-word" @click="makeWord(m)">{{ t('ad.fh.m.word') }}</button>
+          <button class="btn small" data-testid="fh-miss-answer" @click="makeCard(m, 'answer')">{{ t('ad.fh.m.answer') }}</button>
+          <button class="btn small" data-testid="fh-miss-none" @click="makeCard(m, 'none')">{{ t('ad.fh.m.none') }}</button>
+          <button class="btn small link" data-testid="fh-miss-ignore" @click="ignore(m)">{{ t('ad.fh.m.ignore') }}</button>
+        </div>
+      </div>
+    </template>
+
+    <!-- 最难找的地方 -->
+    <template v-if="tab === 'hard'">
+      <p class="muted small">{{ t('ad.fh.h.sub') }}</p>
+      <div v-if="!hard.length && !busy" class="card muted">{{ t('ad.fh.nothing') }}</div>
+      <div v-else class="card flush">
+        <table class="data" data-testid="fh-hard">
+          <thead><tr><th>{{ t('ad.fh.h.entry') }}</th><th class="right">{{ t('ad.fh.h.people') }}</th><th class="right">{{ t('ad.fh.h.asks') }}</th>
+            <th class="right">{{ t('ad.fh.c.clicked') }}</th><th class="right">{{ t('ad.fh.c.found') }}</th><th class="right">👎</th><th class="right">{{ t('ad.fh.c.support') }}</th></tr></thead>
+          <tbody>
+            <template v-for="h in hard" :key="h.side + h.entry">
+              <tr class="click" data-testid="fh-hard-row" @click="toggleHard(h)">
+                <td><b>{{ h.title }}</b><div class="muted small">{{ sideName(h.side) }}<template v-if="h.kind"> · {{ t('ad.fh.kind.' + h.kind) }}</template><template v-if="h.where"> · {{ h.where }}</template></div></td>
+                <td class="right">{{ h.people }}</td><td class="right">{{ h.asks }}</td><td class="right">{{ h.clicked }}</td>
+                <td class="right">{{ pct(h.found, h.asks) }}</td><td class="right">{{ h.down }}</td><td class="right">{{ h.support }}</td>
+              </tr>
+              <tr v-if="openHard === h.side + ' ' + h.entry"><td colspan="7" data-testid="fh-hard-asked">
+                <b class="small">{{ t('ad.fh.h.how') }}</b>
+                <div v-if="!asked.length" class="muted small">{{ t('ad.fh.h.gone') }}</div>
+                <ul class="fh-asked"><li v-for="q in asked" :key="q">{{ q }}</li></ul>
+              </td></tr>
+            </template>
+          </tbody>
+        </table>
+      </div>
+    </template>
+
+    <!-- 同义词和答案 -->
+    <template v-if="tab === 'added'">
+      <p class="muted small">{{ t('ad.fh.a.sub') }}</p>
+      <div class="tabs">
+        <button v-for="s in SIDES" :key="s" :class="{ on: sideAdded === s }" :data-testid="'fh-added-' + s" @click="sideAdded = s">{{ sideName(s) }}</button>
+      </div>
+      <div class="card">
+        <div class="head"><h3>{{ t('ad.fh.a.cards') }}</h3>
+          <button v-if="!form" class="btn small" data-testid="fh-card-new" @click="editCard({ side: sideAdded, kind: 'answer', title: {}, say: {}, words: {}, related: [], kinds: [], asks: [] })">{{ t('ad.fh.a.new') }}</button></div>
+        <div v-if="form" class="fh-form fh-card-form" data-testid="fh-card-form">
+          <div v-if="form.asks.length" class="banner">{{ t('ad.fh.a.from_miss', { n: form.asks.length }) }}</div>
+          <div class="tabs">
+            <button v-for="k in ['answer', 'none'] as const" :key="k" :class="{ on: form.kind === k }" :data-testid="'fh-card-kind-' + k" @click="form.kind = k">{{ t('ad.fh.a.kind.' + k) }}</button>
+          </div>
+          <small class="muted">{{ t('ad.fh.a.kind_hint.' + form.kind) }}</small>
+          <label>{{ t('ad.fh.a.title') }} · 中文<input v-model="form.title.zh" maxlength="40" data-testid="fh-card-title" /></label>
+          <label>{{ t('ad.fh.a.title') }} · English<input v-model="form.title.en" maxlength="40" /></label>
+          <label>{{ t('ad.fh.a.say') }} · 中文<textarea v-model="form.say.zh" maxlength="200" rows="2" data-testid="fh-card-say"></textarea></label>
+          <label>{{ t('ad.fh.a.say') }} · English<textarea v-model="form.say.en" maxlength="200" rows="2"></textarea></label>
+          <details>
+            <summary class="small">{{ t('ad.fh.a.more_langs') }}</summary>
+            <div v-for="l in others" :key="l" class="fh-lang"><span class="small">{{ langName(l) }}</span>
+              <input v-model="form.title[l]" maxlength="40" :placeholder="t('ad.fh.a.title')" /><input v-model="form.say[l]" maxlength="200" :placeholder="t('ad.fh.a.say')" /></div>
+          </details>
+          <label>{{ t('ad.fh.a.words_box') }} · 中文<textarea v-model="wordBox.zh" rows="2" data-testid="fh-card-words"></textarea></label>
+          <label>{{ t('ad.fh.a.words_box') }} · English<textarea v-model="wordBox.en" rows="2"></textarea></label>
+          <div><span class="small">{{ t('ad.fh.a.related') }}</span>
+            <div class="fh-chips">
+              <span v-for="(r, i) in form.related" :key="r" class="fh-chip on">{{ titleOf(r) }} <button class="link" @click="form.related.splice(i, 1)">×</button></span>
+            </div>
+            <input v-if="form.related.length < 5" v-model="find" :placeholder="t('ad.fh.a.find')" data-testid="fh-card-find" />
+            <div v-if="found.length" class="fh-found">
+              <button v-for="p in found" :key="p.id" class="link" data-testid="fh-card-found" @click="form.related.push(p.id); find = ''">{{ p.title }}<span class="muted small">{{ p.where ? ' · ' + p.where : '' }}</span></button>
+            </div>
+          </div>
+          <div v-if="form.side === 'merchant' || form.side === 'hq'"><span class="small">{{ t('ad.fh.a.kinds') }}</span>
+            <div class="fh-chips"><label v-for="k in added?.kinds ?? []" :key="k" class="fh-chip"><input v-model="form.kinds" type="checkbox" :value="k" /> {{ t('ad.fh.kinds.' + k) }}</label></div>
+          </div>
+          <div class="row"><button class="btn primary" :disabled="busy || !form.title.zh || !form.say.zh" data-testid="fh-card-save" @click="saveCard">{{ t('save') }}</button>
+            <button class="btn" @click="form = null">{{ t('cancel') }}</button></div>
+        </div>
+        <div v-if="!added?.cards.length" class="muted small">{{ t('ad.fh.a.no_cards') }}</div>
+        <div v-for="c in added?.cards ?? []" :key="c.id" class="fh-card" data-testid="fh-card">
+          <div><span class="fh-chip" :class="c.kind">{{ t('ad.fh.a.kind.' + c.kind) }}</span> <b>{{ c.title.zh }}</b></div>
+          <div class="small">{{ c.say.zh }}</div>
+          <div v-if="c.related.length" class="small muted">→ {{ c.related.map(r => r.title).join('、') }}</div>
+          <div class="small muted">{{ Object.values(c.words).flat().join('、') }}</div>
+          <div class="row wrap small muted"><span>{{ t('ad.fh.a.asked', { n: c.asked }) }}</span><span>{{ t('ad.fh.a.by', { by: c.by || '—', at: fmtDateTime(c.updated_at) }) }}</span>
+            <button class="btn small" @click="editSaved(c)">{{ t('edit') }}</button><button class="btn small link" @click="dropCard(c)">{{ t('delete') }}</button></div>
+        </div>
+      </div>
+      <div class="card">
+        <div class="head"><h3>{{ t('ad.fh.a.words') }}</h3></div>
+        <div class="fh-form fh-word-add">
+          <input v-model="newWord.q" :placeholder="t('ad.fh.a.find')" data-testid="fh-new-find" />
+          <div v-if="wordPicks.length && !newWord.entry" class="fh-found">
+            <button v-for="p in wordPicks" :key="p.id" class="link" @click="newWord.entry = p.id; newWord.q = p.title">{{ p.title }}<span class="muted small">{{ p.where ? ' · ' + p.where : '' }}</span></button>
+          </div>
+          <div class="row wrap">
+            <input v-model.trim="newWord.word" maxlength="60" :placeholder="t('ad.fh.a.word')" data-testid="fh-new-word" />
+            <select v-model="newWord.lang" class="fh-auto"><option v-for="l in added?.langs ?? []" :key="l" :value="l">{{ langName(l) }}</option></select>
+            <button class="btn small" :disabled="busy || !newWord.entry || !newWord.word" data-testid="fh-new-add" @click="addWord">{{ t('ad.fh.a.add_word') }}</button>
+          </div>
+        </div>
+        <div v-if="!added?.words.length" class="muted small">{{ t('ad.fh.a.no_words') }}</div>
+        <table v-else class="data" data-testid="fh-words">
+          <thead><tr><th>{{ t('ad.fh.a.word') }}</th><th>{{ t('ad.fh.a.lang') }}</th><th>{{ t('ad.fh.a.entry') }}</th><th></th><th></th></tr></thead>
+          <tbody><tr v-for="w in added?.words ?? []" :key="w.id"><td><b>{{ w.word }}</b></td><td>{{ langName(w.lang) }}</td><td>{{ w.title }}</td>
+            <td class="muted small">{{ w.by || '—' }} · {{ fmtDateTime(w.created_at) }}</td><td><button class="btn small link" @click="dropWord(w.id)">{{ t('delete') }}</button></td></tr></tbody>
+        </table>
+      </div>
+    </template>
+
+    <!-- 设置 -->
+    <div v-if="tab === 'settings'" class="card fh-set" data-testid="fh-settings">
+      <div class="fh-row"><span><b>{{ t('ad.fh.s.on') }}</b><small>{{ t('ad.fh.s.on_hint') }}</small></span>
+        <div class="fh-ons">
+          <label v-for="[k, s] in SIDE_KEYS" :key="k"><input type="checkbox" class="as-switch" :checked="onOf(k)" :data-testid="'fh-on-' + s" @change="flip(k, ($event.target as HTMLInputElement).checked)" />
+            {{ sideName(s) }}<small v-if="s === 'merchant'" class="muted">（{{ t('ad.fh.s.merchant_hint') }}）</small></label>
+        </div></div>
+      <label class="fh-row"><span><b>{{ t('ad.fh.s.model') }}</b><small>{{ t('ad.fh.s.model_hint') }}</small></span>
+        <input type="checkbox" class="as-switch" :checked="onOf('HELPER_MODEL_ON')" data-testid="fh-model-on" @change="flip('HELPER_MODEL_ON', ($event.target as HTMLInputElement).checked)" /></label>
+      <label class="fh-row"><span><b>{{ t('ad.fh.s.look') }}</b><small>{{ t('ad.fh.s.look_hint') }}</small></span>
+        <select v-model="keys.HELPER_LOOK" class="fh-auto" data-testid="fh-look"><option value="">{{ t('ad.fh.s.look.pet') }}</option><option value="plain">{{ t('ad.fh.s.look.plain') }}</option></select></label>
+      <div class="fh-row"><span><b>{{ t('ad.fh.s.limits') }}</b><small>{{ t('ad.fh.s.limits_hint') }}</small></span>
+        <div class="fh-nums"><label v-for="k in ASK_KEYS" :key="k"><small>{{ t('ad.fh.s.l.' + k) }}</small><input v-model.number="limits[k]" type="number" min="0" max="10000" :data-testid="'fh-limit-' + k" /></label></div></div>
+      <label class="fh-row"><span><b>{{ t('ad.fh.s.budget') }}</b><small>{{ t('ad.fh.s.budget_hint') }}</small></span>
+        <input v-model.trim="keys.HELPER_DAY_BUDGET" inputmode="decimal" placeholder="10" data-testid="fh-budget" /></label>
+      <div class="row"><button class="btn primary" :disabled="busy" data-testid="fh-settings-save" @click="saveSettings(SETTING_KEYS)">{{ t('save') }}</button></div>
+    </div>
+
+    <!-- 提示 -->
+    <template v-if="tab === 'tips'">
+      <div class="card fh-set">
+        <label class="fh-row"><span><b>{{ t('ad.fh.t.on') }}</b><small>{{ t('ad.fh.t.on_hint') }}</small></span>
+          <input type="checkbox" class="as-switch" :checked="onOf('HELPER_TIPS_ON')" data-testid="fh-tips-on" @change="flip('HELPER_TIPS_ON', ($event.target as HTMLInputElement).checked)" /></label>
+        <div class="fh-row"><span><b>{{ t('ad.fh.t.limits') }}</b></span>
+          <table class="fh-grid">
+            <thead><tr><th></th><th>{{ t('ad.fh.t.col.customer') }}</th><th>{{ t('ad.fh.t.col.back') }}</th><th>{{ t('ad.fh.t.col.work') }}</th></tr></thead>
+            <tbody><tr v-for="k in TIP_KEYS" :key="k"><th>{{ t('ad.fh.t.' + k) }}</th>
+              <td v-for="i in [0, 1, 2]" :key="i"><input v-model.number="tipNums[k][i]" type="number" min="0" :data-testid="'fh-tip-' + k + '-' + i" /></td></tr></tbody>
+          </table></div>
+        <div class="row"><button class="btn primary" :disabled="busy" data-testid="fh-tips-save" @click="saveSettings(['HELPER_TIPS_ON', 'HELPER_TIP_LIMITS'])">{{ t('save') }}</button></div>
+      </div>
+      <p class="muted small">{{ t('ad.fh.t.rules', { n: rules.shown, p: Math.round(rules.ignored * 100) + '%' }) }}</p>
+      <div class="card flush">
+        <table class="data" data-testid="fh-tips">
+          <thead><tr><th>{{ t('ad.fh.t.text') }}</th><th class="right">{{ t('ad.fh.t.shown') }}</th><th class="right">{{ t('ad.fh.t.clicked') }}</th><th class="right">{{ t('ad.fh.t.ok') }}</th>
+            <th class="right">{{ t('ad.fh.t.ignored') }}</th><th class="right">{{ t('ad.fh.t.never') }}</th><th class="right">{{ t('ad.fh.t.quieted') }}</th><th class="right">{{ t('ad.fh.t.rate') }}</th><th></th></tr></thead>
+          <tbody>
+            <tr v-for="x in tips" :key="x.id" :class="{ 'fh-auto-paused': x.auto }" data-testid="fh-tip" :data-tip="x.id">
+              <td><div>{{ x.text }}</div><div class="muted small">{{ sideName(x.side) }} · {{ t('ad.fh.t.kind.' + x.kind) }} · {{ x.page || t('ad.fh.t.any_page') }}<template v-if="x.go_title"> · {{ t('ad.fh.t.goes', { v: x.go_title }) }}</template></div></td>
+              <td class="right">{{ x.shown }}</td><td class="right">{{ x.clicked }}</td><td class="right">{{ x.ok }}</td><td class="right">{{ x.ignored }}</td>
+              <td class="right">{{ x.never }}</td><td class="right">{{ x.quieted }}</td><td class="right">{{ pct(x.ignored, x.shown) }}</td>
+              <td class="nowrap"><span class="fh-chip" :class="{ down: x.auto, none: x.paused && !x.auto }">{{ x.auto ? t('ad.fh.t.auto') : x.paused ? t('ad.fh.t.paused') : t('ad.fh.t.saying') }}</span>
+                <button class="btn small" :data-testid="x.paused ? 'fh-tip-resume' : 'fh-tip-pause'" @click="pauseTip(x, !x.paused)">{{ x.paused ? t('ad.fh.t.resume') : t('ad.fh.t.pause') }}</button></td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </template>
+  </div>
+</template>
+
+<style>
+.adm-fh > .row { min-width: 0; gap: 8px; } .adm-fh .tabs { max-width: 100%; overflow-x: auto; scrollbar-width: none; } .adm-fh .tabs button { flex: none; }
+.adm-fh select.fh-auto { width: auto; }
+.adm-fh h3 { margin: 0 0 8px; font-size: 15px; }
+.fh-kpis { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+.fh-kpi { display: flex; justify-content: space-between; gap: 8px; padding: 3px 0; font-size: 14px; } .fh-kpi small { color: var(--muted); } .fh-kpi b { font-size: 18px; }
+.fh-why { display: flex; justify-content: space-between; padding: 4px 0; border-top: 1px solid var(--line); font-size: 14px; }
+.fh-miss { display: grid; gap: 6px; }
+.fh-miss-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; } .fh-q { font-size: 15px; overflow-wrap: anywhere; }
+.fh-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.fh-chip { display: inline-flex; align-items: center; gap: 4px; padding: 1px 8px; border-radius: 10px; background: #eef0f2; font-size: 12px; white-space: nowrap; }
+.fh-chip.none, .fh-chip.down { background: #fde8e3; color: #b3261e; } .fh-chip.support { background: #fff3d6; } .fh-chip.on, .fh-chip.answer { background: #e6f2ea; }
+.fh-chip button.link { padding: 0; min-height: 0; }
+.fh-form { display: grid; gap: 8px; padding: 10px; background: #f8f9fa; border-radius: 10px; }
+.fh-form label { display: grid; gap: 4px; font-size: 13px; }
+.fh-card-form { margin-bottom: 12px; }
+.fh-lang { display: grid; grid-template-columns: 90px minmax(0, 1fr) minmax(0, 2fr); gap: 6px; align-items: center; margin-top: 6px; }
+.fh-found { display: grid; gap: 2px; justify-items: start; padding: 4px 0; }
+.fh-card { display: grid; gap: 4px; padding: 10px 0; border-top: 1px solid var(--line); }
+.fh-word-add { margin-bottom: 10px; }
+.fh-set { display: grid; max-width: 900px; }
+.fh-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 380px); gap: 16px; align-items: center; padding: 12px 0; border-bottom: 1px solid var(--line); }
+.fh-row > span { display: grid; gap: 2px; } .fh-row small { color: var(--muted); font-size: 12.5px; }
+.fh-row > .as-switch { justify-self: end; }
+.fh-ons { display: grid; gap: 6px; justify-items: start; } .fh-ons label { display: flex; align-items: center; gap: 8px; font-size: 14px; }
+.fh-nums { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; } .fh-nums label { display: grid; gap: 2px; }
+.fh-grid { border-collapse: collapse; } .fh-grid th, .fh-grid td { padding: 3px 4px; font-size: 12.5px; font-weight: normal; text-align: start; } .fh-grid input { width: 72px; }
+.adm-fh .as-switch { appearance: none; width: 42px; height: 24px; border-radius: 12px; background: #cfd4da; position: relative; cursor: pointer; margin: 0; flex: none; }
+.adm-fh .as-switch::after { content: ''; position: absolute; top: 3px; inset-inline-start: 3px; width: 18px; height: 18px; border-radius: 50%; background: #fff; transition: inset-inline-start .15s; }
+.adm-fh .as-switch:checked { background: var(--brand); } .adm-fh .as-switch:checked::after { inset-inline-start: 21px; }
+tr.fh-auto-paused td { background: #fff1ef; }
+.fh-asked { margin: 4px 0 0; padding-inline-start: 18px; font-size: 13px; }
+.adm-fh td.nowrap { white-space: nowrap; }
+@media (max-width: 767px) { .fh-kpis { grid-template-columns: minmax(0, 1fr); } .fh-row { grid-template-columns: minmax(0, 1fr); } .fh-row > .as-switch { justify-self: start; } .fh-nums { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+</style>

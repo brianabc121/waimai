@@ -147,6 +147,9 @@ type App struct {
 	sales *salesCache
 	// users keeps who is signed in, for the requests that only read.
 	users *userCache
+	// helper keeps what the platform added to the helper's catalog
+	// (helper_admin.go).
+	helper *helperPlatform
 
 	// JobLease and JobRenewEvery override how long a claimed job is held and
 	// how often a running one renews; zero means the defaults. Tests shorten them.
@@ -164,7 +167,7 @@ func (a *App) forCustomer(b *Branch) *Branch {
 // New makes the App; the stored data is sealed with a master key made from
 // the secret until UseDataKey sets DATA_KEY.
 func New(pool *pgxpool.Pool, secret string) *App {
-	a := &App{DB: pool, Secret: []byte(secret), SMS: LogSMS{}, mu: &sync.RWMutex{}, fixed: &sysFixCache{}, sales: &salesCache{}, users: &userCache{},
+	a := &App{DB: pool, Secret: []byte(secret), SMS: LogSMS{}, mu: &sync.RWMutex{}, fixed: &sysFixCache{}, sales: &salesCache{}, users: &userCache{}, helper: &helperPlatform{},
 		relayRT: newRelayRuntime(), media: media.Local{}}
 	a.UseDataKey("", "")
 	return a

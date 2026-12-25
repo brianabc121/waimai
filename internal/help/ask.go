@@ -1,6 +1,7 @@
 package help
 
 import (
+	"slices"
 	"sort"
 	"strings"
 	"unicode"
@@ -14,19 +15,9 @@ import (
 // that may answer, besides the browser's (web/src/help/search.ts), so that a
 // question the browser's search missed can still find its entry.
 
-// Entry is a side's entry by its id.
-func EntryOf(side, id string) *Entry {
-	s, err := Catalog(side)
-	if err != nil {
-		return nil
-	}
-	for i := range s.Entries {
-		if s.Entries[i].ID == id {
-			return &s.Entries[i]
-		}
-	}
-	return nil
-}
+// EntryOf is a side's entry of the files by its id (EntryIn has the
+// platform's own too).
+func EntryOf(side, id string) *Entry { return EntryIn(nil, side, id) }
 
 // In is a text in a language: Traditional Chinese reads the Chinese when it
 // has none of its own, any other language the English (as the browser's
@@ -218,8 +209,11 @@ type Found struct {
 // of its words, in any language) the question has, and how much of the
 // question that says; the person's language first, and the entries often
 // asked on the page they are on.
-func Find(side, q, lang, page string, max int) []Found {
-	s, err := Catalog(side)
+func Find(side, q, lang, page string, max int) []Found { return FindIn(nil, side, q, lang, page, max) }
+
+// FindIn is Find with what the platform added (its words, its own entries).
+func FindIn(o *Overlay, side, q, lang, page string, max int) []Found {
+	entries, err := EntriesIn(o, side)
 	if err != nil {
 		return nil
 	}
@@ -233,8 +227,8 @@ func Find(side, q, lang, page string, max int) []Found {
 		return nil
 	}
 	var out []Found
-	for i := range s.Entries {
-		e := &s.Entries[i]
+	for i := range entries {
+		e := &entries[i]
 		best := 0.0
 		try := func(phrase string, mine bool) {
 			pg := grams(Plain(phrase))
@@ -321,3 +315,37 @@ func PageOf(side, path, lang string) string {
 	}
 	return ""
 }
+
+// pieces are a question's grams without its little words.
+func pieces(s string) map[string]bool {
+	g := grams(Plain(s))
+	for k := range g {
+		if little[k] {
+			delete(g, k)
+		}
+	}
+	return g
+}
+
+// Similar is how alike two questions are, from 0 to 1: how many of their
+// pieces they have in common, of the pieces of both (Dice; the platform's
+// "没找到的问题" puts the alike together).
+func Similar(a, b string) float64 {
+	ag, bg := pieces(a), pieces(b)
+	if len(ag) == 0 || len(bg) == 0 {
+		return 0
+	}
+	both := 0
+	for g := range ag {
+		if bg[g] {
+			both++
+		}
+	}
+	return 2 * float64(both) / float64(len(ag)+len(bg))
+}
+
+// IsStoreKind: one of the kinds of store an entry may be for.
+func IsStoreKind(k string) bool { return slices.Contains(storeKinds, k) }
+
+// StoreKinds are the kinds of store an entry may be for.
+func StoreKinds() []string { return slices.Clone(storeKinds) }

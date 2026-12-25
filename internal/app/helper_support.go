@@ -147,7 +147,7 @@ func (a *App) viewHelperCards(ctx context.Context, v CardViewer, cs []*CardView,
 		}
 		var titles []string
 		for _, id := range entries {
-			if e := help.EntryOf(side, id); e != nil {
+			if e := a.helperEntry(ctx, side, id); e != nil {
 				titles = append(titles, help.TitleOf(e, lang))
 			}
 		}
@@ -201,7 +201,7 @@ func (a *App) helperAskTrace(ctx context.Context, id int64, lang string) (*Helpe
 	t.PageTitle = help.PageOf(t.Side, t.Page, lang)
 	for _, e := range entries {
 		r := HelperEntryRef{ID: e, Title: e}
-		if en := help.EntryOf(t.Side, e); en != nil {
+		if en := a.helperEntry(ctx, t.Side, e); en != nil {
 			r.Title = help.TitleOf(en, lang)
 		}
 		t.Entries = append(t.Entries, r)

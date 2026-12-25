@@ -167,6 +167,7 @@ func (a *App) HelperTipSeen(ctx context.Context, kind string, id int64, in TipSe
 	if _, err := tx.Exec(ctx, `INSERT INTO helper_prefs (account_kind, account_id) VALUES ($1, $2) ON CONFLICT DO NOTHING`, kind, id); err != nil {
 		return nil, err
 	}
+	paused := false
 	if in.Outcome == "shown" {
 		if _, err := tx.Exec(ctx, `UPDATE helper_prefs SET tips_today = CASE WHEN tips_day = $3::date THEN tips_today + 1 ELSE 1 END,
 			tips_day = $3::date, last_tip_at = now(), updated_at = now() WHERE account_kind=$1 AND account_id=$2`, kind, id, in.Day); err != nil {
@@ -174,6 +175,9 @@ func (a *App) HelperTipSeen(ctx context.Context, kind string, id int64, in TipSe
 		}
 		_, err = tx.Exec(ctx, `INSERT INTO helper_tip_seen (account_kind, account_id, tip_id, shown, last_shown_at) VALUES ($1, $2, $3, 1, now())
 			ON CONFLICT (account_kind, account_id, tip_id) DO UPDATE SET shown = helper_tip_seen.shown + 1, last_shown_at = now()`, kind, id, in.Tip)
+		if err == nil {
+			_, err = a.countTip(ctx, tx, in.Tip, in.Outcome, false)
+		}
 	} else {
 		ignored := 0
 		if in.Outcome == "ignored" {
@@ -181,13 +185,18 @@ func (a *App) HelperTipSeen(ctx context.Context, kind string, id int64, in TipSe
 		}
 		_, err = tx.Exec(ctx, `INSERT INTO helper_tip_seen (account_kind, account_id, tip_id, shown, ignored, last_shown_at, outcome) VALUES ($1, $2, $3, 1, $4, now(), $5)
 			ON CONFLICT (account_kind, account_id, tip_id) DO UPDATE SET ignored = helper_tip_seen.ignored + $4, outcome = $5`, kind, id, in.Tip, ignored, in.Outcome)
+		quieted := false
 		if err == nil && ignored == 1 {
 			// the third in a row nobody heard: a week of quiet, and the count starts again
-			_, err = tx.Exec(ctx, `UPDATE helper_prefs SET ignored_run = CASE WHEN ignored_run + 1 >= $3 THEN 0 ELSE ignored_run + 1 END,
+			err = tx.QueryRow(ctx, `UPDATE helper_prefs SET ignored_run = CASE WHEN ignored_run + 1 >= $3 THEN 0 ELSE ignored_run + 1 END,
 				quiet_until = CASE WHEN ignored_run + 1 >= $3 THEN now() + $4::interval ELSE quiet_until END, updated_at = now()
-				WHERE account_kind=$1 AND account_id=$2`, kind, id, TipQuietRun, fmt.Sprintf("%d seconds", int(TipQuietFor.Seconds())))
+				WHERE account_kind=$1 AND account_id=$2 RETURNING ignored_run = 0`, kind, id, TipQuietRun, fmt.Sprintf("%d seconds", int(TipQuietFor.Seconds()))).Scan(&quieted)
 		} else if err == nil {
 			_, err = tx.Exec(ctx, `UPDATE helper_prefs SET ignored_run = 0, updated_at = now() WHERE account_kind=$1 AND account_id=$2`, kind, id)
+		}
+		// how the tip does on the platform's page, and ZS47
+		if err == nil {
+			paused, err = a.countTip(ctx, tx, in.Tip, in.Outcome, quieted)
 		}
 	}
 	if err != nil {
@@ -195,6 +204,9 @@ func (a *App) HelperTipSeen(ctx context.Context, kind string, id int64, in TipSe
 	}
 	if err := tx.Commit(ctx); err != nil {
 		return nil, err
+	}
+	if paused {
+		a.helperStale()
 	}
 	return a.HelperPrefsOf(ctx, kind, id)
 }

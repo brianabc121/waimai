@@ -1,0 +1,158 @@
+package httpapi
+
+import (
+	"net/http"
+	"strconv"
+	"strings"
+
+	"github.com/gin-gonic/gin"
+
+	"github.com/brianabc121/waimai/internal/app"
+)
+
+// The platform's page of the helper, "系统 → 功能助手" (docs/HELPER_DESIGN.md
+// §13, 第四批上); its switches are keys of /admin/settings (group helper).
+func (s *Server) helperAdminRoutes(admin *gin.RouterGroup) {
+	admin.GET("/helper/overview", s.adminHelperOverview)
+	admin.GET("/helper/misses", s.adminHelperMisses)
+	admin.POST("/helper/misses/ignore", s.adminHelperIgnore)
+	admin.GET("/helper/hardest", s.adminHelperHardest)
+	admin.GET("/helper/hardest/asked", s.adminHelperAsked)
+	admin.GET("/helper/added", s.adminHelperAdded)
+	admin.POST("/helper/words", s.adminHelperAddWord)
+	admin.DELETE("/helper/words/:id", s.adminHelperDropWord)
+	admin.POST("/helper/cards", s.adminHelperSaveCard)
+	admin.PUT("/helper/cards/:id", s.adminHelperSaveCard)
+	admin.DELETE("/helper/cards/:id", s.adminHelperDropCard)
+	admin.GET("/helper/tips", s.adminHelperTips)
+	admin.POST("/helper/tips/:tip/pause", s.adminHelperPauseTip)
+	admin.POST("/helper/tips/:tip/resume", s.adminHelperPauseTip)
+}
+
+func helperDaysOf(c *gin.Context) int {
+	d, _ := strconv.Atoi(c.Query("days"))
+	return d
+}
+
+func (s *Server) adminHelperOverview(c *gin.Context) {
+	out, err := s.App.HelperOverview(c, helperDaysOf(c))
+	if err != nil {
+		fail(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, out)
+}
+
+func (s *Server) adminHelperMisses(c *gin.Context) {
+	out, err := s.App.HelperMisses(c, helperDaysOf(c), c.Query("side"), c.Query("lang"))
+	if err != nil {
+		fail(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"items": out})
+}
+
+func (s *Server) adminHelperIgnore(c *gin.Context) {
+	var in struct {
+		Asks []int64 `json:"asks"`
+	}
+	if !bind(c, &in) {
+		return
+	}
+	n, err := s.App.HelperIgnoreMisses(c, in.Asks)
+	if err != nil {
+		fail(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"ignored": n})
+}
+
+func (s *Server) adminHelperHardest(c *gin.Context) {
+	out, err := s.App.HelperHardest(c, helperDaysOf(c), c.Query("side"))
+	if err != nil {
+		fail(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"items": out})
+}
+
+func (s *Server) adminHelperAsked(c *gin.Context) {
+	out, err := s.App.HelperAsked(c, helperDaysOf(c), c.Query("side"), c.Query("entry"))
+	if err != nil {
+		fail(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"items": out})
+}
+
+func (s *Server) adminHelperAdded(c *gin.Context) {
+	out, err := s.App.HelperAdded(c, c.Query("side"))
+	if err != nil {
+		fail(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, out)
+}
+
+func (s *Server) adminHelperAddWord(c *gin.Context) {
+	var in app.HelperWordIn
+	if !bind(c, &in) {
+		return
+	}
+	out, err := s.App.HelperAddWord(c, currentUser(c).ID, in)
+	if err != nil {
+		fail(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, out)
+}
+
+func (s *Server) adminHelperDropWord(c *gin.Context) {
+	id, okID := idParam(c, "id")
+	if !okID {
+		return
+	}
+	ok(c, s.App.HelperDropWord(c, id))
+}
+
+func (s *Server) adminHelperSaveCard(c *gin.Context) {
+	var id int64
+	if c.Param("id") != "" {
+		var okID bool
+		if id, okID = idParam(c, "id"); !okID {
+			return
+		}
+	}
+	var in app.HelperCardIn
+	if !bind(c, &in) {
+		return
+	}
+	out, err := s.App.HelperSaveCard(c, currentUser(c).ID, id, in)
+	if err != nil {
+		fail(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, out)
+}
+
+func (s *Server) adminHelperDropCard(c *gin.Context) {
+	id, okID := idParam(c, "id")
+	if !okID {
+		return
+	}
+	ok(c, s.App.HelperDropCard(c, id))
+}
+
+func (s *Server) adminHelperTips(c *gin.Context) {
+	out, err := s.App.HelperTips(c, helperDaysOf(c), c.Query("side"))
+	if err != nil {
+		fail(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"items": out, "rules": gin.H{"shown": app.TipPauseShown, "ignored": app.TipPauseIgnored}})
+}
+
+func (s *Server) adminHelperPauseTip(c *gin.Context) {
+	paused := strings.HasSuffix(c.Request.URL.Path, "/pause")
+	ok(c, s.App.HelperPauseTip(c, currentUser(c).ID, c.Param("tip"), paused))
+}

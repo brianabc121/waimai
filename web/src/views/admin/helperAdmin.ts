@@ -1,0 +1,131 @@
+// The platform's page of the helper, "系统 → 功能助手" (docs/HELPER_DESIGN.md §13,
+// 第四批上): its types, its texts ([zh, en] only, like the other pages of the
+// platform's back office) and the reading and writing of its two settings
+// with numbers in them.
+import { extend } from '../../i18n'
+
+export type Side = 'customer' | 'merchant' | 'hq' | 'work'
+export const SIDES: Side[] = ['customer', 'merchant', 'hq', 'work']
+
+export interface Counts {
+  asks: number; sure: number; model: number; local: number; none: number; choose: number
+  clicked: number; found: number; support: number; up: number; down: number
+}
+export interface Period extends Counts { days: number; cost_usd: number }
+export interface Row extends Counts { key: string }
+export interface Overview {
+  periods: Period[]; days: number; sides: Row[]; langs: Row[]; why: Record<string, number>
+  model: boolean; tips: boolean; budget_usd: number
+}
+export interface Ref { id: string; title: string }
+export interface Miss {
+  side: Side; lang: string; text: string; n: number; people: number; why: Record<string, number>
+  pages: string[]; gave: Ref[]; notes: string[]; also: string[]; asks: number[]; last: string
+}
+export interface Hard {
+  side: Side; entry: string; title: string; where: string; kind: string
+  asks: number; people: number; clicked: number; found: number; down: number; support: number
+}
+export interface Word { id: number; side: Side; entry: string; title: string; lang: string; word: string; by: string; created_at: string }
+export interface Card {
+  id: number; entry_id: string; side: Side; kind: 'answer' | 'none'
+  title: Record<string, string>; say: Record<string, string>; words: Record<string, string[]>
+  related: Ref[]; kinds: string[]; by: string; asked: number; created_at: string; updated_at: string
+}
+export interface Pick { id: string; kind: string; title: string; where: string }
+export interface Added { words: Word[]; cards: Card[]; kinds: string[]; langs: string[]; entries: Pick[] }
+export interface TipRow {
+  id: string; side: Side; page: string; kind: string; text: string; go: string; go_title: string; from: string
+  shown: number; clicked: number; ok: number; ignored: number; never: number; quieted: number
+  paused: boolean; auto: boolean; paused_at?: string; paused_by?: string
+}
+
+// the app's languages by their own names
+export const LANG_NAMES: Record<string, string> = {
+  zh: '中文', 'zh-Hant': '繁體中文', en: 'English', ja: '日本語', fr: 'Français', es: 'Español',
+  ru: 'Русский', vi: 'Tiếng Việt', th: 'ไทย', ar: 'العربية', my: 'မြန်မာ', km: 'ខ្មែរ',
+}
+export const langName = (k: string) => LANG_NAMES[k] ?? k
+
+export { ASK_DEFAULT, ASK_KEYS, TIP_DEFAULT, TIP_KEYS, askLimits, askLimitsText, pct, tipLimits, tipLimitsText, wordsOf } from './helperLimits'
+export type { AskLimits, TipLimits } from './helperLimits'
+
+extend({
+  'ad.fh.sub': ['顾客、商家后台、总部、工作台右下角的“问一问”和小河马：大家问了什么、哪里没找到、平台补的叫法和答案、开关和提示。',
+    'The “Ask” button and the hippo of the customers, the back office, the head office and the workbench: what people asked, what was not found, the platform’s own words and answers, the switches and the tips.'],
+  'ad.fh.tab.overview': ['概况', 'Overview'], 'ad.fh.tab.misses': ['没找到的问题', 'Not found'], 'ad.fh.tab.hard': ['最难找的地方', 'Hardest to find'],
+  'ad.fh.tab.added': ['同义词和答案', 'Words and answers'], 'ad.fh.tab.settings': ['设置', 'Settings'], 'ad.fh.tab.tips': ['提示', 'Tips'],
+  'ad.fh.d1': ['今天', 'Today'], 'ad.fh.d7': ['7 天', '7 days'], 'ad.fh.d30': ['30 天', '30 days'],
+  'ad.fh.all_sides': ['所有端', 'Every side'],
+  'ad.fh.side.customer': ['顾客端', 'Customers'], 'ad.fh.side.merchant': ['商家后台', 'Back office'], 'ad.fh.side.hq': ['总部', 'Head office'], 'ad.fh.side.work': ['工作台', 'Workbench'],
+  'ad.fh.model_off': ['问模型关着：现在只按关键词在目录里找。', 'Asking the model is off: the helper only searches the catalog by words.'],
+  'ad.fh.tips_off': ['小河马的提示关着。', 'The hippo’s tips are off.'],
+  // 概况
+  'ad.fh.c.asks': ['提问', 'Questions'], 'ad.fh.c.sure': ['直接打开', 'Opened at once'], 'ad.fh.c.model': ['问了模型', 'Model answered'],
+  'ad.fh.c.local': ['只按关键词', 'Words only'], 'ad.fh.c.none': ['没找到', 'Nothing found'], 'ad.fh.c.found': ['找到率', 'Found'],
+  'ad.fh.c.clicked': ['点了带我去', 'Took me there'], 'ad.fh.c.support': ['转人工', 'To a person'], 'ad.fh.c.votes': ['👍 / 👎', '👍 / 👎'],
+  'ad.fh.c.cost': ['模型花费', 'Model cost'], 'ad.fh.c.budget': ['每天预算 ${v}', 'Budget ${v} a day'],
+  'ad.fh.found_hint': ['找到率 = 点了“带我去”并且走到了那一步的提问 ÷ 全部提问', 'Found = questions whose “Take me there” reached its step ÷ all questions'],
+  'ad.fh.by_side': ['按端', 'By side'], 'ad.fh.by_lang': ['按语言', 'By language'], 'ad.fh.why': ['没问模型的原因', 'Why the model was not asked'],
+  'ad.fh.why.off': ['关着或没有能用的线路', 'Off, or no line may take it'], 'ad.fh.why.limit': ['到了每人每天上限', 'Daily limit reached'],
+  'ad.fh.why.budget': ['平台今天的预算用完', 'Today’s budget used up'], 'ad.fh.why.failed': ['模型出错或超时', 'The model failed or timed out'],
+  'ad.fh.why.dropped': ['回答不合格被丢掉', 'Its answer was dropped by the checks'],
+  'ad.fh.nothing': ['这段时间还没有提问', 'No questions in these days'],
+  // 没找到的问题
+  'ad.fh.m.sub': ['模型没找到、被点 👎、转了人工、或者显示的结果一个都没点的提问（已打码），相似的合在一起，问得多的在前。处理过的不再显示；问句 30 天后清空。',
+    'Questions the model found nothing for, got a 👎, went to a person, or whose results nobody pressed (veiled), the alike together, the most asked first. Those dealt with go; the words are cleared after 30 days.'],
+  'ad.fh.m.n': ['{n} 次 · {p} 人', '{n} times · {p} people'],
+  'ad.fh.m.why.none': ['模型没找到', 'Model found nothing'], 'ad.fh.m.why.down': ['👎', '👎'], 'ad.fh.m.why.support': ['转了人工', 'To a person'], 'ad.fh.m.why.unclicked': ['没点结果', 'Nothing pressed'],
+  'ad.fh.m.pages': ['在哪问的', 'Asked on'], 'ad.fh.m.gave': ['助手给了', 'The helper gave'], 'ad.fh.m.also': ['也有人这样问', 'Also asked as'], 'ad.fh.m.notes': ['哪里不对', 'What was wrong'],
+  'ad.fh.m.word': ['加成同义词', 'Add as a word'], 'ad.fh.m.answer': ['写一条答案', 'Write an answer'], 'ad.fh.m.none': ['记成“没有”', 'Mark as “not there”'],
+  'ad.fh.m.ignore': ['忽略', 'Ignore'], 'ad.fh.m.ignored': ['已忽略 {n} 条', '{n} ignored'],
+  'ad.fh.m.empty': ['没有没找到的问题', 'Nothing left unfound'],
+  // 最难找的地方
+  'ad.fh.h.sub': ['大家要问才找到的目录条目（模型给的第一张卡，或者搜到直接打开的那条），按问的人数排。排在前面的，多半是按钮或页面放得不好，给改界面参考。',
+    'The catalog’s entries people had to ask for (the model’s first card, or the hit opened at once), by how many people asked. Those on top likely have a button or page in a poor place.'],
+  'ad.fh.h.entry': ['条目', 'Entry'], 'ad.fh.h.people': ['问的人', 'People'], 'ad.fh.h.asks': ['次数', 'Times'],
+  'ad.fh.h.how': ['大家是怎么问的', 'How people asked'], 'ad.fh.h.gone': ['问句已过 30 天清空', 'The words are cleared after 30 days'],
+  'ad.fh.kind.page': ['页面', 'Page'], 'ad.fh.kind.place': ['位置', 'Place'], 'ad.fh.kind.howto': ['做法', 'How-to'], 'ad.fh.kind.faq': ['问答', 'Q&A'], 'ad.fh.kind.none': ['没有', 'Not there'],
+  // 同义词和答案
+  'ad.fh.a.sub': ['平台只能补叫法和写好的答案，页面和步骤跟着代码改（ZS28）。改了以后各人的浏览器半小时内拿到。',
+    'The platform adds only words and written answers; pages and steps change with the code (ZS28). Browsers get the changes within half an hour.'],
+  'ad.fh.a.cards': ['写好的答案和“没有”', 'Written answers and “not there”'], 'ad.fh.a.words': ['平台补的同义词', 'The platform’s words'],
+  'ad.fh.a.new': ['写一条', 'Write one'], 'ad.fh.a.kind.answer': ['答案', 'Answer'], 'ad.fh.a.kind.none': ['没有', 'Not there'],
+  'ad.fh.a.kind_hint.answer': ['一句话说明，下面列出指向的目录条目（最多 5 条）', 'A sentence, then the catalog entries it points to (at most 5)'],
+  'ad.fh.a.kind_hint.none': ['常被问但系统没有的：写一句“现在没有这个功能”', 'Often asked for and not in the system: say so in a sentence'],
+  'ad.fh.a.title': ['标题（问题）', 'Title (the question)'], 'ad.fh.a.say': ['回答', 'Answer'], 'ad.fh.a.more_langs': ['其他语言（空着的保存时自动翻译）', 'Other languages (empty ones are translated on saving)'],
+  'ad.fh.a.words_box': ['大家的叫法（一行一个或用逗号分开）', 'What people call it (one a line, or apart by commas)'],
+  'ad.fh.a.related': ['指向', 'Points to'], 'ad.fh.a.find': ['搜目录条目…', 'Search the catalog…'], 'ad.fh.a.kinds': ['只给这几种店（不选是都给）', 'Only these kinds of store (none: all)'],
+  'ad.fh.a.asked': ['30 天里用到 {n} 次', 'Used {n} times in 30 days'], 'ad.fh.a.by': ['{by} · {at}', '{by} · {at}'],
+  'ad.fh.a.delete_q': ['删掉这一条？', 'Delete this one?'], 'ad.fh.a.saved': ['已保存', 'Saved'],
+  'ad.fh.a.word': ['叫法', 'Word'], 'ad.fh.a.lang': ['语言', 'Language'], 'ad.fh.a.entry': ['指向的条目', 'Entry'],
+  'ad.fh.a.add_word': ['加同义词', 'Add a word'], 'ad.fh.a.no_cards': ['还没有', 'None yet'], 'ad.fh.a.no_words': ['还没有', 'None yet'],
+  'ad.fh.a.from_miss': ['来自“没找到的问题”的 {n} 条提问，保存后不再显示在那里', 'From {n} questions of “Not found”; they leave that list once saved'],
+  'ad.fh.kinds.goods': ['商品', 'Goods'], 'ad.fh.kinds.services': ['服务', 'Services'], 'ad.fh.kinds.parcel': ['集运', 'Parcels'], 'ad.fh.kinds.home': ['上门', 'Home visits'],
+  'ad.fh.kinds.classes': ['课程', 'Classes'], 'ad.fh.kinds.tables': ['计时场地', 'Timed spaces'], 'ad.fh.kinds.hire': ['招人', 'Hiring'], 'ad.fh.kinds.nohire': ['不招人', 'Not hiring'],
+  // 设置
+  'ad.fh.s.on': ['哪些端有功能助手', 'Where the helper is'], 'ad.fh.s.on_hint': ['关掉的端不出按钮，也一个字节都不下载；每个人还能自己关', 'A side switched off shows no button and loads nothing; each person may also close it'],
+  'ad.fh.s.merchant_hint': ['总部跟着商家后台', 'The head office goes with the back office'],
+  'ad.fh.s.model': ['问模型', 'Ask the model'], 'ad.fh.s.model_hint': ['关了就只按关键词在目录里找。用哪个模型在“消息助手 → 模型分工”里配', 'Off: the helper only searches by words. The model is chosen on 消息助手 → models'],
+  'ad.fh.s.look': ['默认样子', 'Default look'], 'ad.fh.s.look.pet': ['小河马', 'The hippo'], 'ad.fh.s.look.plain': ['简洁按钮', 'A plain button'],
+  'ad.fh.s.look_hint': ['自己选过的人不变', 'Those who chose keep theirs'],
+  'ad.fh.s.limits': ['每天问模型的上限（ZS24）', 'Model questions a day (ZS24)'],
+  'ad.fh.s.limits_hint': ['到了上限只用本地搜索。访客按设备算，同一个网络地址最多 4 台设备的量', 'Past the limit only the local search. Visitors by device, at most 4 devices’ worth from one address'],
+  'ad.fh.s.l.visitor': ['访客', 'Visitor'], 'ad.fh.s.l.customer': ['顾客', 'Customer'], 'ad.fh.s.l.staff': ['员工', 'Staff member'], 'ad.fh.s.l.store': ['每家门店合计', 'Each store, all its staff'],
+  'ad.fh.s.budget': ['平台每天预算（美元）', 'Platform’s budget a day (USD)'], 'ad.fh.s.budget_hint': ['用完了今天只用本地搜索；到八成提醒一次', 'Used up: only the local search today; a note at 80%'],
+  'ad.fh.s.saved': ['已保存，各人的浏览器半小时内拿到', 'Saved; browsers get it within half an hour'],
+  // 提示
+  'ad.fh.t.on': ['小河马的提示', 'The hippo’s tips'], 'ad.fh.t.on_hint': ['页面上停下来时偶尔说一句有用的（不推销、不报金额）；每个人还能自己设成安静', 'A useful line now and then when someone stops (no selling, no amounts); each person may set it quiet'],
+  'ad.fh.t.limits': ['多久没动算停下、两句隔多久、一天几句', 'Stopped after, between two, a day'],
+  'ad.fh.t.idle': ['停下多少秒', 'Seconds still'], 'ad.fh.t.gap': ['两句至少隔几分钟', 'Minutes between'], 'ad.fh.t.day': ['一天最多几句', 'A day at most'],
+  'ad.fh.t.col.customer': ['顾客端', 'Customers'], 'ad.fh.t.col.back': ['商家后台和总部', 'Back office and head office'], 'ad.fh.t.col.work': ['工作台', 'Workbench'],
+  'ad.fh.t.rules': ['一条提示显示超过 {n} 次、没理的超过 {p}，自动暂停（ZS47），标红等人改；恢复以后从那天重新数。只算登录的人报的。',
+    'A tip shown over {n} times and heard by nobody over {p} of them pauses itself (ZS47) and shows red; once let go it is counted from that day. Only signed-in people count.'],
+  'ad.fh.t.text': ['提示', 'Tip'], 'ad.fh.t.page': ['哪一页', 'Page'], 'ad.fh.t.any_page': ['哪页都行', 'Any page'],
+  'ad.fh.t.shown': ['显示', 'Shown'], 'ad.fh.t.clicked': ['点了', 'Pressed'], 'ad.fh.t.ok': ['知道了', 'Got it'], 'ad.fh.t.ignored': ['没理', 'Ignored'],
+  'ad.fh.t.never': ['别再说', 'Never again'], 'ad.fh.t.quieted': ['让人安静了', 'Made quiet'], 'ad.fh.t.rate': ['没理率', 'Ignored'],
+  'ad.fh.t.auto': ['自动暂停', 'Paused itself'], 'ad.fh.t.paused': ['暂停了', 'Paused'], 'ad.fh.t.saying': ['在说', 'On'],
+  'ad.fh.t.pause': ['暂停', 'Pause'], 'ad.fh.t.resume': ['恢复', 'Let go'],
+  'ad.fh.t.kind.todo': ['没办完的事', 'To do'], 'ad.fh.t.kind.trick': ['小技巧', 'Trick'], 'ad.fh.t.kind.news': ['新功能', 'New'],
+  'ad.fh.t.goes': ['带去：{v}', 'Leads to: {v}'],
+})
