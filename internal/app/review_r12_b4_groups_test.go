@@ -175,9 +175,10 @@ func TestReviewR12B4TwoStartAtOnce(t *testing.T) {
 	defer func() { _ = tx.Rollback(ctx) }()
 	_, err = tx.Exec(ctx, `SELECT 1 FROM chat_groups WHERE id=$1 FOR UPDATE`, g.gid)
 	noErr(t, err)
-	pickup := gorderIn(g, func(in *app.GOrderIn) { in.ServiceType, in.AddressID = "pickup", nil })
 	c := make(chan error, 2)
 	for _, who := range []int64{g.ann, g.bob} {
+		// each sends one of their own: it is tidied where it lies
+		pickup := gorderIn(g, func(in *app.GOrderIn) { in.ServiceType, in.AddressID = "pickup", nil })
 		go func() { _, err := a.GroupSend(ctx, who, g.gid, pickup); c <- err }()
 	}
 	lockWaiters(t, 2)
