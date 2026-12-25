@@ -79,10 +79,10 @@ const cart = useCart(cartKey)
 let left = false
 onUnmounted(() => { left = true })
 const here = () => !left && cart.slug === cartKey
-const gorder = { id: gorderId, group: ref(''), open: ref(false), mine: ref(false) }
 // what they had in it is in the cart: until then nothing is added, which
 // it would replace
 const gorderRead = ref(!gorderId)
+const gorder = { id: gorderId, group: ref(''), open: ref(false), mine: ref(false), read: gorderRead }
 // the rest of group orders (and of groups) is fetched only here
 const gorders = () => import('../groupOrders')
 async function readGOrder() {
@@ -114,20 +114,39 @@ const runs = () => import('../runs')
 const runView = ref<RunPublic | null>(null)
 const runStrips = ref<RunStrip[]>([])
 const runNow = ref(serverNow())
+// the answer was lost (asked for again), and there is no such run here
+const runLost = ref(false)
+const runNone = ref(false)
 let runTick = 0
 if (runCode) {
   runTick = window.setInterval(() => { runNow.value = serverNow() }, 30000)
-  void runs().then(async m => {
-    try {
-      const v = await m.runByCode(runCode)
-      // a run of another store sells nothing here
-      if (v.slug !== props.slug || !here()) return
-      runNow.value = serverNow()
-      runView.value = v
-      cart.service = v.mode === 'pickup' ? 'pickup' : 'delivery'
-      onlyRun()
-    } catch (e) { toast(m.runError(e)) }
-  })
+  void readRun()
+}
+// The run as it is now. While the answer is lost it is asked for again and
+// the page says it is still loading: "closed" is said only of a run that was
+// read and takes no more orders, or that is not this store's or not there at
+// all (review d70f746 F15+F16-10).
+async function readRun() {
+  let m: typeof import('../runs') | null = null
+  try {
+    m = await runs()
+    const v = await m.runByCode(runCode)
+    if (!here()) return
+    runLost.value = false
+    // a run of another store sells nothing here
+    if (v.slug !== props.slug) { runNone.value = true; return }
+    runNow.value = serverNow()
+    runView.value = v
+    cart.service = v.mode === 'pickup' ? 'pickup' : 'delivery'
+    onlyRun()
+  } catch (e) {
+    if (!here()) return
+    if (refused(e)) runNone.value = true
+    else window.setTimeout(() => { if (here()) void readRun() }, 5000)
+    // said once, not at every try
+    if (!runLost.value) toast(m ? m.runError(e) : t('load_failed'))
+    runLost.value = !refused(e)
+  }
 }
 onUnmounted(() => window.clearInterval(runTick))
 const runTakes = computed(() => !!runView.value && runView.value.status === 'open' && Date.parse(runView.value.closes_at) > runNow.value)
@@ -166,15 +185,15 @@ const runShell: ShellRun = {
   }),
   hint: computed(() => {
     const v = runView.value
-    if (!v || !runMod.value) return ''
+    if (!v || !runMod.value) return runLost.value ? t('load_failed') : ''
     const min = money(v.mode === 'own' ? minimum.value : v.min_order, v.currency)
     return v.mode === 'drop' ? t('rn.bar_fee', { fee: money(v.fee, v.currency), min }) : t('rn.bar_min', { min })
   }),
-  closed: computed(() => runMod.value ? t('rn.closed_short') : ''),
+  closed: computed(() => runMod.value && (runNone.value || runView.value && !runTakes.value) ? t('rn.closed_short') : ''),
 }
 // the module, once loaded (its words are in then)
 const runMod = shallowRef<typeof import('../runs') | null>(null)
-if (runCode) void runs().then(m => { runMod.value = m })
+if (runCode) void runs().then(m => { runMod.value = m }, () => { /* asked for again by readRun */ })
 watch(runStrips, l => { if (l.length && !runMod.value) void runs().then(m => { runMod.value = m }) })
 // the time of day on the store's clock ("11:00")
 function whenTime(iso: string, tz?: string) {

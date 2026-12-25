@@ -77,8 +77,10 @@ export interface ShellRun {
   banner: Ref<{ text: string; back: string; to: string } | null>
   // the runs the page shows when ordering in none (SJ17): their lines and links
   strips: Ref<{ text: string; to: string }[]>
-  // what the cart bar says with nothing in it ("每人配送费 ₱10 · 起送 ₱0"),
-  // and what its button says once the run takes no more orders
+  // what the cart bar says with nothing in it ("每人配送费 ₱10 · 起送 ₱0";
+  // that the run could not be read, while it is asked for again), and what
+  // its button says once the run was read and takes no more orders (''
+  // while it does, and until it is read)
   hint: Ref<string>
   closed: Ref<string>
 }
@@ -91,8 +93,9 @@ export interface ShellApi {
   append: { tok: string; order: Ref<Order | null> }
   // adding to a group order of a group customers made (?gorder=, docs/USER_GROUP_DESIGN.md §11.2):
   // its number (0: not adding to one), the group's name, whether it still
-  // takes goods, and whether the customer has goods in it already
-  gorder: { id: number; group: Ref<string>; open: Ref<boolean>; mine: Ref<boolean> }
+  // takes goods, whether the customer has goods in it already, and whether
+  // it has been read (until then nothing is known of it)
+  gorder: { id: number; group: Ref<string>; open: Ref<boolean>; mine: Ref<boolean>; read: Ref<boolean> }
   // a store's 拼单 (docs/MERCHANT_GROUP_ORDER_DESIGN.md SJ17, SJ18): ordering
   // in one (?run=<code>; '' not), the run as read (null until it is), and
   // the runs the store's page shows; absent on a table's page
@@ -152,6 +155,10 @@ export const SHELL: InjectionKey<ShellApi> = Symbol('hm-shell')
 // the shell of the page now on screen, for the tools a template calls while
 // drawing (money, t), where there is no setup to inject in
 export const active = shallowRef<ShellApi | null>(null)
+
+// how much of the page's top the platform's own bar takes, in pixels (0
+// without one): <HmPage> measures it (--hm-top), useTopBar() gives it out
+export const topBar = shallowRef(0)
 
 export function useShell(): ShellApi {
   const s = inject(SHELL, null) ?? active.value

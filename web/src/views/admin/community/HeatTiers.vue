@@ -5,6 +5,7 @@
 // the page's and are changed in place.
 import { t } from '../../../i18n'
 import { HEAT_TIERS_MAX, type HeatTier } from './heat'
+import { blank } from './heatForm'
 
 const props = withDefaults(defineProps<{
   tiers: HeatTier[]
@@ -33,9 +34,9 @@ function setAll(i: number, all: boolean) {
       <tbody>
         <tr v-for="(x, i) in tiers" :key="i" :data-testid="tid">
           <td><span class="tag brand">{{ t('cy.ht.tier', { n: i + 1 }) }}</span></td>
-          <td><input v-model.number="x.heat" type="number" min="1" max="1000000" :data-testid="`${tid}-heat-${i}`" /></td>
+          <td><input v-model.number="x.heat" type="number" :class="{ blank: blank(x.heat) }" min="1" max="1000000" :data-testid="`${tid}-heat-${i}`" /></td>
           <td class="km">
-            <input v-if="!x.all" v-model.number="x.km" type="number" min="1" max="5000" :data-testid="`${tid}-km-${i}`" />
+            <input v-if="!x.all" v-model.number="x.km" type="number" :class="{ blank: blank(x.km) }" min="1" max="5000" :data-testid="`${tid}-km-${i}`" />
             <span v-if="!x.all">{{ t('cy.ht.km') }}</span>
             <label v-if="i === tiers.length - 1" class="chk"><input type="checkbox" :checked="!!x.all" :data-testid="`${tid}-all-${i}`" @change="setAll(i, ($event.target as HTMLInputElement).checked)" /> {{ t('cy.ht.all') }}</label>
           </td>
@@ -60,6 +61,7 @@ function setAll(i: number, all: boolean) {
 input[type='number'], select { font: inherit; padding: 5px 8px; border: 1px solid var(--line); border-radius: 6px; box-sizing: border-box; background: #fff; }
 input[type='number'] { width: 76px; }
 select { width: auto; }
+input.blank { border-color: #c0392b; outline: 1px solid #c0392b; }
 td.km { display: flex; gap: 6px; align-items: center; }
 .chk { display: inline-flex; gap: 6px; align-items: center; white-space: nowrap; }
 </style>

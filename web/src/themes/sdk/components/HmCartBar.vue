@@ -12,6 +12,7 @@ import { mn, money, promoLabel, t } from '../../../i18n'
 import CartPanel from '../../../views/CartPanel.vue'
 import HmTableRound from './HmTableRound.vue'
 import { useShell } from '../shell'
+import { notTaking } from '../taking'
 
 withDefaults(defineProps<{ place?: 'bottom' | 'side' }>(), { place: 'bottom' })
 const sh = useShell()
@@ -30,10 +31,12 @@ const appendTok = sh.append.tok
 // adding to a group order: the button puts the goods into it (with nothing
 // chosen it takes the customer's own out again)
 const goLabel = computed(() => sh.gorder.id ? t(count.value || !sh.gorder.mine.value ? 'ug.go.bar' : 'ug.go.bar_none') : appendTok ? t('ao.c.go') : t('checkout'))
-const soon = computed(() => sh.soon.value)
 // ordering in a store's 拼单 (SDK 1.2.4): the bar says its fee and minimum, and that it closed
 const run = sh.run
-const canOrder = computed(() => sh.canOrder.value)
+// (adding to a group order it is the group order that takes goods or not,
+// also while the store does not: the button says what it does; review
+// d70f746 F15+F16-11)
+const notNow = computed(() => sh.gorder.id ? '' : notTaking(sh))
 </script>
 
 <template>
@@ -87,7 +90,7 @@ const canOrder = computed(() => sh.canOrder.value)
         </div>
       </div>
       <button v-if="count && missing.length" class="go must" data-testid="required-missing" @click="sh.toRequired()">{{ t('sf.required_pick') }}</button>
-      <button v-else class="btn primary go" :disabled="sh.blocked.value" data-testid="go-checkout-bar" @click="sh.checkout()">{{ !canOrder ? (soon ? t('sf.soon') : store.branch.paused ? t('paused') : run?.code && run.closed.value ? run.closed.value : t('closed')) : goLabel }}</button>
+      <button v-else class="btn primary go" :disabled="sh.blocked.value" data-testid="go-checkout-bar" @click="sh.checkout()">{{ notNow || goLabel }}</button>
     </div>
   </div>
 </template>
@@ -121,14 +124,14 @@ const canOrder = computed(() => sh.canOrder.value)
 .go.must { background: var(--gold); color: var(--red-deep); }
 
 /* the cart beside the goods */
-.hm-side { display: flex; flex-direction: column; padding: 0; max-height: calc(100vh - 24px); overflow: hidden; background: var(--paper); border: 1px solid #efe3d1; border-radius: 14px; box-shadow: 0 2px 12px rgba(59, 31, 20, .05); }
+.hm-side { display: flex; flex-direction: column; padding: 0; max-height: calc(100vh - 24px - var(--hm-top, 0px)); overflow: hidden; background: var(--side, var(--paper)); color: var(--ink); border: 1px solid #efe3d1; border-radius: 14px; box-shadow: 0 2px 12px rgba(59, 31, 20, .05); }
 .hm-side h2 { padding: 14px 16px 0; font-size: 17px; display: flex; align-items: center; justify-content: space-between; }
 .hm-side h2 .cnt { font-size: 12px; font-weight: 600; color: #8a5a12; background: var(--gold-soft); border-radius: 6px; padding: 0 8px; line-height: 20px; }
 .hm-side .foot { display: grid; gap: 8px; padding: 14px 16px 16px; border-top: 1px solid #efe3d1; }
 .hm-side .sumline { display: flex; align-items: baseline; gap: 8px; }
 .hm-side .now { font-size: 24px; font-variant-numeric: tabular-nums; }
 .hm-side .was { font-size: 13px; }
-.hm-side .got { font-size: 12px; color: var(--red); background: #fbe3dc; border-radius: 8px; padding: 7px 10px; }
+.hm-side .got { font-size: 12px; color: var(--red); background: var(--soft-red, #fbe3dc); border-radius: 8px; padding: 7px 10px; }
 .hm-side .btn.primary { background: var(--red); border-color: var(--red); color: var(--on-red, #fff); border-radius: 10px; min-height: 46px; }
 .hm-side .btn.primary:disabled { background: #d9cfc3; border-color: #d9cfc3; color: #fff; opacity: 1; }
 .hm-side .must { background: var(--gold); border-color: var(--gold); color: var(--red-deep); }

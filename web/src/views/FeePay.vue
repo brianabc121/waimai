@@ -8,7 +8,7 @@ import { blob, get, post } from '../api'
 import { sendFile } from '../directUpload'
 import { type FeeBook, type FeePayAccount, type FeePayment, type FeeSummary, feeError } from '../fees'
 import { money, t, toMinor } from '../i18n'
-import { shrink } from '../photo'
+import { shrink, unreadable } from '../photo'
 import { refused, stableKey } from '../retry'
 import { fromInput, toInput } from './staff/time'
 
@@ -33,13 +33,18 @@ const unsure = ref(false)
 function shut() { if (!busy.value) emit('close', unsure.value) }
 let gone = false
 
-onMounted(async () => {
+// Not read is not "none set": the window told an owner whose line had
+// dropped that the platform has no way to pay (review d70f746 F18-20).
+const failed = ref('')
+async function readAccounts() {
+  failed.value = ''
   try {
     const r = await get<{ accounts: FeePayAccount[] }>(`${base}/pay-accounts?currency=${props.book.currency}`)
     accounts.value = r.accounts
     picked.value = r.accounts[0]?.id ?? 0
-  } catch (e) { error.value = (e as Error).message; accounts.value = [] }
-})
+  } catch (e) { failed.value = (e as Error).message }
+}
+onMounted(readAccounts)
 watch(picked, async id => {
   if (qr.value) { URL.revokeObjectURL(qr.value); qr.value = '' }
   const a = accounts.value?.find(x => x.id === id)
@@ -65,7 +70,7 @@ async function addShot(ev: Event) {
     const r = await sendFile<{ id: number }>(`${base}/proofs`, 'fee_proof', small)
     if (f.shot) URL.revokeObjectURL(f.shot)
     f.proof = r.id; f.shot = URL.createObjectURL(small)
-  } catch (e) { error.value = (e as Error).message } finally { shooting.value = false }
+  } catch (e) { error.value = unreadable(e) ? t('fw.p.unread') : (e as Error).message } finally { shooting.value = false }
 }
 
 async function submit() {
@@ -93,6 +98,8 @@ async function submit() {
       <div class="sheet-head"><h2>{{ t('fw.p.title') }}</h2></div>
       <div class="sheet-body stack">
         <p class="muted small" style="margin:0" data-testid="fee-pay-owed">{{ t('fw.p.owed', { v: money(Math.max(book.due, 0), book.currency) }) }}</p>
+        <div v-if="failed" class="banner bad row" style="gap:10px;align-items:center" data-testid="fee-pay-failed"><span class="grow">{{ failed }}</span>
+          <button type="button" class="btn small" data-testid="fee-pay-retry" @click="readAccounts">{{ t('retry') }}</button></div>
         <div v-if="accounts && !accounts.length" class="banner bad" data-testid="fee-pay-none">{{ t('fw.p.no_account') }}</div>
         <template v-if="accounts && accounts.length">
           <h3>{{ t('fw.p.step1') }}</h3>

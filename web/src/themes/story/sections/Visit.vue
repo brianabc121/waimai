@@ -26,7 +26,7 @@ const ways = computed(() => [store.value.services.delivery ? t('sf.own_delivery'
 </template>
 
 <style scoped>
-.sy-visit { max-width: 1160px; margin: 0 auto; padding: calc(36px * var(--hm-density, 1)) 20px 0; scroll-margin-top: 64px; }
+.sy-visit { max-width: 1160px; margin: 0 auto; padding: calc(36px * var(--hm-density, 1)) 20px 0; scroll-margin-top: calc(64px + var(--hm-top, 0px)); }
 .sy-visit h2 { margin: 0 0 14px; font-size: clamp(24px, 5.5vw, 32px); font-weight: 600; }
 .sy-visit dl { margin: 0; display: grid; gap: 12px; padding: 20px; border-radius: var(--hm-radius); background: var(--hm-surface); border: 1px solid var(--hm-line); }
 .sy-visit dl div { display: grid; grid-template-columns: 7em minmax(0, 1fr); gap: 12px; }

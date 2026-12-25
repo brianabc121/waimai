@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log"
 	"maps"
@@ -32,10 +33,15 @@ const (
 	// only after this long (§4.9)
 	feeGrace = 3 * 24 * time.Hour
 	// the two reminders before the oldest unpaid fee has stood too long:
-	// this many days before (§4.8)
+	// this many days before (§4.8), sooner where it may stand only a few
+	// days (lateLines)
 	feeLateFirst = 15
 	feeLateLast  = 5
 )
+
+// feeOwnEnded is why a book was given feeGrace: not the platform's hand
+// now, but a wider limit of the merchant's own that ran out.
+const feeOwnEnded = "own_ended"
 
 // feeLimit is what counts for a book now: the limit, the two reminder
 // lines in percent of it, how many days its oldest unpaid fee may stand (0:
@@ -78,6 +84,14 @@ func (l *feeLimit) warnLevel(due int64) int {
 	return 0
 }
 
+// lateLines are how many days before the oldest unpaid fee has stood too
+// long the two reminders go: 15 and 5, and no more than half and a quarter
+// of the days it may stand. With five days to stand, "5 days left" was said
+// of every fee the moment it was booked (review d70f746 B44-17).
+func (l *feeLimit) lateLines() (first, last int) {
+	return min(feeLateFirst, l.OverdueDays/2), min(feeLateLast, l.OverdueDays/4)
+}
+
 // feeSync says what else is known when a book's state is looked at again.
 type feeSync struct {
 	// PaidOff: a payment was just confirmed at no less than what was owed
@@ -106,6 +120,8 @@ type feeBookState struct {
 	LockedAt           *time.Time
 	LockWhy            string
 	GraceUntil         *time.Time
+	// SeenLimit is the limit the book was last looked at with, nil for none.
+	SeenLimit *int64
 }
 
 // feeBookSync brings one book's state in line with what it owes now
@@ -130,9 +146,9 @@ func feeBookSync(ctx context.Context, tx pgx.Tx, merchantID int64, currency stri
 	}
 	var st feeBookState
 	var now time.Time
-	if err := tx.QueryRow(ctx, `SELECT warned, late_warned, locked_at, lock_why, grace_until, now() FROM fee_book_states
+	if err := tx.QueryRow(ctx, `SELECT warned, late_warned, locked_at, lock_why, grace_until, seen_limit, now() FROM fee_book_states
 		WHERE merchant_id = $1 AND currency = $2 FOR UPDATE`, merchantID, currency).
-		Scan(&st.Warned, &st.LateWarned, &st.LockedAt, &st.LockWhy, &st.GraceUntil, &now); err != nil {
+		Scan(&st.Warned, &st.LateWarned, &st.LockedAt, &st.LockWhy, &st.GraceUntil, &st.SeenLimit, &now); err != nil {
 		return wrap("fee book state", err)
 	}
 	if opt.At != nil {
@@ -143,6 +159,20 @@ func feeBookSync(ctx context.Context, tx pgx.Tx, merchantID int64, currency stri
 		return err
 	}
 	over := lim != nil && due >= lim.Limit
+	var seen *int64
+	if lim != nil {
+		seen = &lim.Limit
+	}
+	if !samePtr(seen, st.SeenLimit) {
+		if _, err := tx.Exec(ctx, `UPDATE fee_book_states SET seen_limit = $3 WHERE merchant_id = $1 AND currency = $2`,
+			merchantID, currency, seen); err != nil {
+			return wrap("fee book state", err)
+		}
+	}
+	// a wider limit of the merchant's own ran out since: what counts now is
+	// lower without anybody having set it, and the merchant is given the
+	// same time as when the platform lowers it (§13.3; review d70f746 B44-1)
+	ranOut := !opt.Relimit && lim != nil && st.SeenLimit != nil && *st.SeenLimit > lim.Limit && due < *st.SeenLimit
 	// how long the oldest unpaid fee has stood, in whole days
 	age := -1
 	if opt.Late && lim != nil && lim.OverdueDays > 0 && due > lim.Small {
@@ -170,9 +200,9 @@ func feeBookSync(ctx context.Context, tx pgx.Tx, merchantID int64, currency stri
 	}
 
 	grace := st.GraceUntil != nil && st.GraceUntil.After(now)
-	if opt.Relimit && over && !grace {
+	if (opt.Relimit || ranOut) && over && !grace {
 		// the limit went down below what is owed (or was set for the first
-		// time below it): told now, stopped in feeGrace unless it is paid
+		// time below it, or a wider one ran out): told now, stopped in feeGrace unless it is paid
 		// down meanwhile (§4.9). A book that was under its limit a moment
 		// ago is never stopped by the platform's own hand at once.
 		until := now.Add(feeGrace)
@@ -180,8 +210,12 @@ func feeBookSync(ctx context.Context, tx pgx.Tx, merchantID int64, currency stri
 			merchantID, currency, until); err != nil {
 			return wrap("fee book grace", err)
 		}
-		return feeTell(ctx, tx, feeEvent{MerchantID: merchantID, Currency: currency, Kind: "limit_down", Due: due, Limit: lim.Limit,
-			Until: &until, By: opt.By})
+		why := ""
+		if ranOut {
+			why = feeOwnEnded
+		}
+		return feeTell(ctx, tx, feeEvent{MerchantID: merchantID, Currency: currency, Kind: "limit_down", Why: why, Due: due,
+			Limit: lim.Limit, Until: &until, By: opt.By})
 	}
 	switch {
 	case over && !grace:
@@ -195,10 +229,11 @@ func feeBookSync(ctx context.Context, tx pgx.Tx, merchantID int64, currency stri
 	level := lim.warnLevel(due)
 	lateLevel := 0
 	if age >= 0 {
+		first, last := lim.lateLines()
 		switch left := lim.OverdueDays - age; {
-		case left <= feeLateLast:
+		case left <= last:
 			lateLevel = 2
-		case left <= feeLateFirst:
+		case left <= first:
 			lateLevel = 1
 		}
 	} else if !opt.Late && lim != nil && due > lim.Small {
@@ -469,8 +504,8 @@ func feeEventText(e feeEvent, tz string) (zh, en, short string) {
 			zh = fmt.Sprintf("【平台服务费】%s（%s 的账，%s），但还有另一种货币的欠费到了上限，店铺仍然只能查看。", how, e.Currency, dz)
 			en = fmt.Sprintf("[Platform service fee] %s (%s; %s), but what you owe in another currency is at its limit: the store can still only be looked at.",
 				howEn, e.Currency, de)
-			short = fmt.Sprintf("平台服务费：%s 的账已付清，另一种货币仍到上限，店铺仍只能查看。Platform fee: %s paid off, another currency still at its limit.",
-				e.Currency, e.Currency)
+			short = fmt.Sprintf("平台服务费：%s（%s 的账），另一种货币仍到上限，店铺仍只能查看。%s (%s), another currency is still at its limit.",
+				how, e.Currency, howEn, e.Currency)
 			break
 		}
 		zh = fmt.Sprintf("【平台服务费】%s，店铺已恢复，可以正常使用。%s。", how, dz)
@@ -494,9 +529,13 @@ func feeEventText(e feeEvent, tz string) (zh, en, short string) {
 		short = fmt.Sprintf("%s，平台服务费还欠 %s，店铺现在只能查看。%s; platform fee owed: %s.", how, due, howEn, due)
 	case "limit_down":
 		at := feeWhen(e.Until, tz)
-		zh = fmt.Sprintf("【平台服务费】平台把欠费上限调到 %s，现在欠 %s，已经超过。请在 %s 前付款，否则店铺只能查看。%s", lim, due, at, where)
-		en = fmt.Sprintf("[Platform service fee] The platform set the limit to %s; you owe %s, which is over it. Pay before %s, or the store can only be looked at. %s",
-			lim, due, at, whereEn)
+		how, howEn := "平台把欠费上限调到 "+lim, "The platform set the limit to "+lim
+		if e.Why == feeOwnEnded {
+			how, howEn = "给你单独放宽的欠费上限到期了，现在的上限是 "+lim, "The wider limit agreed for you is over, the limit is "+lim+" now"
+		}
+		zh = fmt.Sprintf("【平台服务费】%s，现在欠 %s，已经超过。请在 %s 前付款，否则店铺只能查看。%s", how, due, at, where)
+		en = fmt.Sprintf("[Platform service fee] %s; you owe %s, which is over it. Pay before %s, or the store can only be looked at. %s",
+			howEn, due, at, whereEn)
 	}
 	return zh, en, short
 }
@@ -922,10 +961,10 @@ func feePassEnd(ctx context.Context, tx pgx.Tx, merchantID int64, kind string, a
 	if until == nil {
 		return nil
 	}
-	was, err := feeLockedTx(ctx, tx, merchantID)
-	if err != nil {
-		return err
-	}
+	// what the pages and whoever listens were last told: it works. Its time
+	// may have come since (fee_locked() reads the clock), and nobody said so
+	// yet, whether the watch or an administrator ends it (review d70f746 B44-9)
+	const was = false
 	if _, err := tx.Exec(ctx, `UPDATE merchants SET fee_pass_until = NULL, fee_pass_note = '', fee_pass_by = NULL, fee_pass_at = NULL
 		WHERE id = $1`, merchantID); err != nil {
 		return wrap("fee pass", err)
@@ -937,7 +976,7 @@ func feePassEnd(ctx context.Context, tx pgx.Tx, merchantID int64, kind string, a
 	}
 	var cur string
 	var due, lim int64
-	err = tx.QueryRow(ctx, `SELECT s.currency, COALESCE((SELECT w.balance FROM wallet_accounts w WHERE w.merchant_id = s.merchant_id
+	err := tx.QueryRow(ctx, `SELECT s.currency, COALESCE((SELECT w.balance FROM wallet_accounts w WHERE w.merchant_id = s.merchant_id
 			AND w.kind = 'fee_due' AND w.currency = s.currency), 0), s.lock_limit
 		FROM fee_book_states s WHERE s.merchant_id = $1 AND s.locked_at IS NOT NULL ORDER BY s.locked_at, s.currency LIMIT 1`,
 		merchantID).Scan(&cur, &due, &lim)
@@ -948,11 +987,6 @@ func feePassEnd(ctx context.Context, tx pgx.Tx, merchantID int64, kind string, a
 	}
 	if err := feeTell(ctx, tx, feeEvent{MerchantID: merchantID, Currency: cur, Kind: kind, Due: due, Limit: lim, By: actor}); err != nil {
 		return err
-	}
-	// was is false while the pass ran, and also once its time has come
-	// (fee_locked() reads the clock): the pages are told either way
-	if kind == "pass_end" {
-		was = false
 	}
 	return feeLockChanged(ctx, tx, merchantID, was)
 }
@@ -975,17 +1009,23 @@ func (a *App) FeeWatch(ctx context.Context) (int, error) {
 		return 0, err
 	}
 	n := 0
+	var failed []error
 	for _, m := range merchants {
+		// one merchant whose book cannot be looked at does not keep the
+		// others from it (review d70f746 B44-10)
 		k, err := a.FeeWatchMerchant(ctx, m, time.Time{})
 		if n += k; err != nil {
-			return n, err
+			failed = append(failed, fmt.Errorf("merchant %d: %w", m, err))
+			if ctx.Err() != nil {
+				break
+			}
 		}
 	}
 	// the platform hears of who was stopped and of the payments that wait
 	if _, err := a.FeeTellPlatform(ctx); err != nil {
 		log.Printf("fee watch: telling the platform: %v", err)
 	}
-	return n, nil
+	return n, errors.Join(failed...)
 }
 
 // FeeWatchMerchant is FeeWatch for one merchant, as of a time (zero: now).

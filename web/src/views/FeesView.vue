@@ -10,6 +10,7 @@ import { computed, onMounted, ref, watch } from 'vue'
 import { get } from '../api'
 import { latest } from '../retry'
 import { type FeeLine, type FeeLineList, type FeeRateNow, type FeeSummary, feeEventText, feeSourceName, ofOrder, rateText, signedMoney } from '../fees'
+import { bookShown } from '../feeBar'
 import { feeTime } from '../feeLock'
 import { locale, money, t } from '../i18n'
 import { currentHQ, hqCan, hqOfStore, isOwner, openHQ, session } from '../session'
@@ -39,9 +40,10 @@ const paying = ref(false)
 const payments = ref<InstanceType<typeof FeePayments> | null>(null)
 const signed = (v: number, cur: string) => signedMoney(v, cur, money)
 const tz = computed(() => sum.value?.timezone || 'UTC')
-// the store's own currency first: the book the lines below belong to
-const book = computed(() => sum.value?.books.find(b => b.currency === sum.value!.currency) ?? null)
-const others = computed(() => sum.value?.books.filter(b => b.currency !== sum.value!.currency) ?? [])
+// one book a currency: the limit, paying and the months are of the one shown
+const picked = ref('')
+const book = computed(() => sum.value ? bookShown(sum.value.books, sum.value.currency, picked.value) : null)
+const until = (iso?: string) => feeTime(iso, tz.value)
 
 // The rates, said the way the store reads them: one line a kind of order,
 // only the kinds whose rates are not those of goods orders, and only the
@@ -65,26 +67,33 @@ const sameForAll = computed(() => rateRows.value.length === 1)
 const along = computed(() => book.value?.limit ? Math.max(0, Math.min(100, Math.round(book.value.due / book.value.limit * 100))) : 0)
 const showEvents = ref(false)
 
-// which lines: the kind and, at the head office, the store
-const pick = () => (kind.value ? `&kind=${kind.value}` : '') + (store.value ? `&branch_id=${store.value}` : '')
+// which lines: the currency once there are several, the kind and, at the head office, the store
+const several = computed(() => (sum.value?.books.length ?? 0) > 1)
+const pick = () => (several.value && book.value ? `&currency=${book.value.currency}` : '') + (kind.value ? `&kind=${kind.value}` : '') + (store.value ? `&branch_id=${store.value}` : '')
 const lang = () => `format=xlsx&lang=${locale.value}`
 const linesFile = computed(() => `/api/v1${base}/lines?${lang()}${pick()}`)
 const statementsFile = computed(() => `/api/v1${base}/statements?currency=${book.value?.currency ?? ''}&${lang()}`)
 const paymentsFile = computed(() => `/api/v1${base}/payments?${lang()}`)
 
 const reads = latest()
+// not while the list is read again: "more" then threw the new list away and
+// put its rows under the old one (review d70f746 F18-14)
+const loading = ref(false)
 async function load() {
   const fresh = reads.next()
-  error.value = ''
+  error.value = ''; loading.value = true
   try {
     const s = await get<FeeSummary>(base)
+    if (!fresh()) return
+    // the summary first: it says which book the lines are of
+    sum.value = s
     const l = await get<FeeLineList>(`${base}/lines?limit=100${pick()}`)
     if (!fresh()) return
-    sum.value = s; lines.value = l.lines; more.value = l.more
-  } catch (e) { if (fresh()) error.value = (e as Error).message }
+    lines.value = l.lines; more.value = l.more
+  } catch (e) { if (fresh()) error.value = (e as Error).message } finally { if (fresh()) loading.value = false }
 }
 async function loadMore() {
-  if (busy.value || !lines.value.length) return
+  if (busy.value || loading.value || !lines.value.length) return
   busy.value = true
   const fresh = reads.next()
   try {
@@ -99,7 +108,7 @@ onMounted(async () => {
   if (!props.hq) return
   try { stores.value = (await get<{ stores: { id: number; name: string }[] }>(`/hq/${props.hq}/stores`)).stores } catch { /* the lines of every store all the same */ }
 })
-watch([kind, store], load)
+watch([kind, store, picked], load)
 
 // a payment went in (or one was withdrawn): nothing is booked yet, but the
 // card says what waits, and the payments tab lists it
@@ -136,12 +145,19 @@ function payClosed(unsure: boolean) {
     <div v-if="notice" class="banner ok" data-testid="fees-notice">{{ notice }}</div>
 
     <template v-if="sum && book">
+      <!-- one book a currency: which of them the page shows and pays -->
+      <div v-if="several" class="books" data-testid="fees-books">
+        <button v-for="b in sum.books" :key="b.currency" type="button" class="bk" :class="{ on: b.currency === book.currency }" :aria-pressed="b.currency === book.currency"
+          data-testid="fees-book" :data-currency="b.currency" :data-locked="b.locked || null" @click="picked = b.currency">
+          <b>{{ b.currency }}</b> {{ b.due < 0 ? t('fw.prepaid') : t('fw.due') }} {{ money(Math.abs(b.due), b.currency) }}
+          <span v-if="b.locked && sum.locked" class="chip bad">{{ t('fw.lm.locked') }}</span></button>
+        <small class="s">{{ t('fw.cur.hint') }}</small>
+      </div>
       <div class="ox-stats" data-testid="fees-cards">
         <div class="ox-stat" data-testid="fees-due">
           <span class="l">{{ book.due < 0 ? t('fw.prepaid') : t('fw.due') }}</span>
           <b class="v" :class="{ owe: book.due > 0, ok: book.due < 0 }">{{ money(Math.abs(book.due), book.currency) }}</b>
           <small class="s">{{ sum.stores > 1 ? t('fw.chain', { n: sum.stores }) : t('fw.due_sub') }}</small>
-          <small v-for="o in others" :key="o.currency" class="s" data-testid="fees-due-other">{{ o.due < 0 ? t('fw.prepaid') : t('fw.due') }} {{ money(Math.abs(o.due), o.currency) }}</small>
           <small v-if="book.last_paid && book.last_paid_at" class="s" data-testid="fees-last-paid">{{ t('fw.last_paid', { v: money(book.last_paid, book.currency), d: dayOf(book.last_paid_at, tz) }) }}</small>
         </div>
         <div class="ox-stat" data-testid="fees-month">
@@ -158,7 +174,7 @@ function payClosed(unsure: boolean) {
               <b>{{ t('fw.rate_line', { s: feeSourceName(r.source), r: rateText(r.rate_bp) }) }}</b>
               <small v-if="r.cap" class="s">{{ t('fw.rate_cap', { v: money(r.cap, sum.currency) }) }}</small>
               <small v-if="r.scope === 'merchant'" class="s">{{ t('fw.rate_own') }}<template v-if="r.ends_at"> · {{ t('fw.rate_until', { d: dayOf(r.ends_at, tz) }) }}</template></small>
-              <small v-if="r.next_bp != null && r.next_from" class="s next" data-testid="fees-rate-next">{{ t('fw.rate_next', { d: dayOf(r.next_from, tz), s: feeSourceName(r.source), r: rateText(r.next_bp) }) }}</small>
+              <small v-if="r.next_bp != null && r.next_from" class="s next" data-testid="fees-rate-next">{{ t('fw.rate_next', { d: dayOf(r.next_from, tz), s: feeSourceName(r.source), r: rateText(r.next_bp) }) }}<template v-if="r.next_cap"> · {{ t('fw.rate_cap', { v: money(r.next_cap, sum.currency) }) }}</template></small>
             </span>
           </div>
         </div>
@@ -169,8 +185,8 @@ function payClosed(unsure: boolean) {
         <div class="ox-panel-h">
           <h2>{{ t('fw.lm.title') }}</h2>
           <span v-if="sum.locked" class="chip bad" data-testid="fees-locked">{{ t('fw.lm.locked') }}</span>
-          <span v-else-if="sum.stopped && sum.pass_until" class="chip warn" data-testid="fees-pass">{{ t('fw.lm.pass', { time: feeTime(sum.pass_until) }) }}</span>
-          <span v-else-if="book.grace_until" class="chip warn" data-testid="fees-grace">{{ t('fw.lm.grace', { time: feeTime(book.grace_until) }) }}</span>
+          <span v-else-if="sum.stopped && sum.pass_until" class="chip warn" data-testid="fees-pass">{{ t('fw.lm.pass', { time: until(sum.pass_until) }) }}</span>
+          <span v-else-if="book.grace_until" class="chip warn" data-testid="fees-grace">{{ t('fw.lm.grace', { time: until(book.grace_until) }) }}</span>
         </div>
         <template v-if="book.limit != null">
           <div class="lm-line"><b data-testid="fees-limit-of">{{ t('fw.lm.of', { due: money(Math.max(book.due, 0), book.currency), limit: money(book.limit, book.currency) }) }}</b>
@@ -187,7 +203,7 @@ function payClosed(unsure: boolean) {
         <template v-if="sum.events.length">
           <button type="button" class="btn link small" data-testid="fees-events-open" @click="showEvents = !showEvents">{{ t('fw.ev.title') }} ({{ sum.events.length }}) {{ showEvents ? '▴' : '▾' }}</button>
           <ul v-if="showEvents" class="events" data-testid="fees-events">
-            <li v-for="e in sum.events" :key="e.id" :data-kind="e.kind"><span class="muted">{{ dayOf(e.at, tz) }} {{ clock(e.at, tz) }}</span> {{ feeEventText(e, money, feeTime) }}</li>
+            <li v-for="e in sum.events" :key="e.id" :data-kind="e.kind"><span class="muted">{{ dayOf(e.at, tz) }} {{ clock(e.at, tz) }}</span> {{ feeEventText(e, money, until) }}</li>
           </ul>
         </template>
       </div>
@@ -201,7 +217,7 @@ function payClosed(unsure: boolean) {
       </div>
       <div v-if="tab === 'statements'" class="ox-panel">
         <div class="file"><a class="btn small" :href="statementsFile" download data-testid="fees-statements-file">{{ t('fw.export') }}</a></div>
-        <FeeStatements :currency="book.currency" :path="`${base}/statements`" />
+        <FeeStatements :key="book.currency" :currency="book.currency" :path="`${base}/statements`" />
       </div>
       <div v-else-if="tab === 'payments'" class="ox-panel">
         <div class="file"><a class="btn small" :href="paymentsFile" download data-testid="fees-payments-file">{{ t('fw.export') }}</a></div>
@@ -246,7 +262,7 @@ function payClosed(unsure: boolean) {
           </table>
         </div>
         <div v-if="more" class="row" style="justify-content:center;margin-top:10px">
-          <button class="btn" :disabled="busy" data-testid="fees-more" @click="loadMore">{{ t('fw.more') }}</button>
+          <button class="btn" :disabled="busy || loading" data-testid="fees-more" @click="loadMore">{{ t('fw.more') }}</button>
         </div>
       </div>
     </template>
@@ -256,6 +272,10 @@ function payClosed(unsure: boolean) {
 </template>
 
 <style scoped>
+.books { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.books .bk { font: inherit; border: 1px solid var(--line); border-radius: 999px; padding: 7px 14px; background: #fff; cursor: pointer; color: inherit; }
+.books .bk.on { border-color: #8a1f17; background: #fbf1e6; }
+.books .s { color: var(--muted); font-size: 12.5px; }
 .ox-stat .v.owe { color: #b8392a; } .ox-stat .v.ok { color: var(--ok, #2f7a2a); }
 .ox-stat .s { color: var(--muted); font-size: 12.5px; }
 .rates .rate-row { display: flex; flex-wrap: wrap; gap: 4px 14px; align-items: baseline; }

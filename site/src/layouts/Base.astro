@@ -10,7 +10,8 @@ import { standIn } from '../siteAddress'
 interface Props { lang: Lang; title: string; description: string; path?: string; page?: string; jsonld?: object[]; noindex?: boolean }
 const { lang, title, description, path = '', page = '', jsonld = [], noindex: own = false } = Astro.props
 // built without the website's own address: no page is for a search engine (siteAddress.ts)
-const noindex = own || standIn(Astro.site)
+const away = standIn(Astro.site)
+const noindex = own || away
 const c = copy(lang)
 const f = (s: string) => fill(lang, s)
 const site = Astro.site!
@@ -19,7 +20,8 @@ const umami = import.meta.env.PUBLIC_UMAMI_SRC as string | undefined
 const umamiId = import.meta.env.PUBLIC_UMAMI_ID as string | undefined
 // the platform, the same organisation on every page and on the marketplace
 // (docs/GEO_DESIGN.md §11.2); a page's own data points at it by its @id
-const ld = [{ '@context': 'https://schema.org', ...orgLd(lang, site) }, ...jsonld]
+// (made of the website's own addresses: none without one)
+const ld = away ? [] : [{ '@context': 'https://schema.org', ...orgLd(lang, site) }, ...jsonld]
 const on = (p: string) => (p === page ? 'on' : undefined)
 // Open Graph's language_TERRITORY, not the page's BCP 47 tag (review 5b80f72 X1-12)
 const OG_LOCALE: Record<Lang, string> = { zh: 'zh_CN', 'zh-Hant': 'zh_TW', en: 'en_US' }
@@ -40,8 +42,8 @@ const OG_LOCALE: Record<Lang, string> = { zh: 'zh_CN', 'zh-Hant': 'zh_TW', en: '
   <meta property="og:site_name" content={brandName(lang)} />
   <meta property="og:title" content={f(title)} />
   <meta property="og:description" content={f(description)} />
-  <meta property="og:url" content={url(lang)} />
-  <meta property="og:image" content={new URL('/og.jpg', site).href} />
+  {!away && <meta property="og:url" content={url(lang)} />}
+  {!away && <meta property="og:image" content={new URL('/og.jpg', site).href} />}
   <meta property="og:locale" content={OG_LOCALE[lang]} />
   <meta name="twitter:card" content="summary_large_image" />
   {ld.map(x => <script type="application/ld+json" set:html={JSON.stringify(x)} />)}

@@ -328,6 +328,8 @@ type BillSummary struct {
 	// whichever store asks; left out for who sees some brands only.
 	Balances    []MerchantBalance     `json:"balances"`
 	Withdrawals []*MerchantWithdrawal `json:"withdrawals"`
+	// WithdrawalsMore: there are older ones (StoreWithdrawals).
+	WithdrawalsMore bool `json:"withdrawals_more,omitempty"`
 	// ByKind is the completed orders by kind of order — goods, service,
 	// parcel, those there are — adding up to the totals above
 	// (docs/ORDER_KIND_DESIGN.md §8.4: the two kinds apart).
@@ -451,8 +453,7 @@ func (a *App) BillSummary(ctx context.Context, branchID int64, brands []int64, f
 		// brands only is not shown it
 		return s, err
 	}
-	s.Balances, s.Withdrawals, err = a.storeMerchantBalance(ctx, branchID)
-	return s, err
+	return s, a.storeMerchantBalance(ctx, branchID, s)
 }
 
 // settlementsOf are a store's statements; with brands (a person working on
