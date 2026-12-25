@@ -52,6 +52,10 @@ export const ypRules = () => get<YpRules>(`${A}/yp-rules`)
 export const saveYpRules = (r: YpRules) => put<YpRules>(`${A}/yp-rules`, r)
 export const ypCountries = () => get<{ countries: YpCountry[] }>(`${A}/yp-countries`).then(r => r.countries)
 export const setYpCountry = (code: string, mode: YpCountryMode) => put(`${A}/yp-countries`, { country_code: code, mode })
+// the shops' map (HY45, HY59): source type:<business type>, cat:<mall category> or default; category '' not mapped
+export interface YpStoreMapRow { source: string; category: string; name?: string }
+export const ypStoreMap = () => get<{ map: YpStoreMapRow[] }>(`${A}/yp-store-map`).then(r => r.map)
+export const setYpStoreMap = (source: string, category: string) => put(`${A}/yp-store-map`, { source, category })
 
 extend({
   'ad.yp.nav': ['黄页', 'Directory'],
@@ -85,6 +89,20 @@ extend({
   'ad.yp.saved': ['已保存', 'Saved'], 'ad.yp.done': ['好了', 'Done'], 'ad.yp.save': ['保存', 'Save'],
   'ad.yp.talk': ['评论 {n}', '{n} comments'],
   // categories (HY59)
+  // the shops' map (HY45, HY59)
+  'ad.yp.map_h': ['店铺分类对照表', 'Stores → categories'],
+  'ad.yp.map_note': ['平台门店自动的那一条按这里放进黄页的分类：先看经营类型，再看商城分类，都没对上用最后一行。改了只影响以后新建的，已有的门店在自己后台能改。', 'Where a store\'s automatic listing goes: by its business type, else its mall category, else the last row. A change applies to listings made after; stores move their own in their back office.'],
+  'ad.yp.map_next': ['不指定（往下看）', 'Not set (next rule)'],
+  'ad.yp.src.type.quick': ['经营类型：快餐小吃', 'Type: fast food'], 'ad.yp.src.type.full': ['经营类型：正餐', 'Type: restaurant'],
+  'ad.yp.src.type.tea': ['经营类型：奶茶咖啡', 'Type: tea & coffee'], 'ad.yp.src.type.bakery': ['经营类型：烘焙甜品', 'Type: bakery'],
+  'ad.yp.src.type.mart': ['经营类型：超市便利', 'Type: grocery'], 'ad.yp.src.type.hair': ['经营类型：理发', 'Type: hair'],
+  'ad.yp.src.type.nails': ['经营类型：美甲美睫', 'Type: nails'], 'ad.yp.src.type.skin': ['经营类型：美容护肤', 'Type: skincare'],
+  'ad.yp.src.type.massage': ['经营类型：按摩足疗', 'Type: massage'], 'ad.yp.src.type.pet': ['经营类型：宠物', 'Type: pets'],
+  'ad.yp.src.type.photo': ['经营类型：摄影', 'Type: photo'], 'ad.yp.src.type.car': ['经营类型：洗车汽修', 'Type: car care'],
+  'ad.yp.src.type.venue': ['经营类型：计时场地', 'Type: timed venue'], 'ad.yp.src.type.fitness': ['经营类型：健身', 'Type: fitness'],
+  'ad.yp.src.type.tutor': ['经营类型：课程', 'Type: classes'], 'ad.yp.src.type.service': ['经营类型：上门服务', 'Type: home services'],
+  'ad.yp.src.type.parcel': ['经营类型：集运', 'Type: parcel forwarding'],
+  'ad.yp.src.cat': ['商城分类：{name}', 'Mall category: {name}'], 'ad.yp.src.default': ['都没对上的', 'Anything else'],
   'ad.yp.cat_h': ['两级分类：小类的“先审 / 只能平台登 / 禁止”决定怎么登。有条目的分类不能删，只能隐藏。', 'Two levels: a category\'s mode says how it is listed. One with entries is hidden, not deleted.'],
   'ad.yp.cm.open': ['正常', 'Open'], 'ad.yp.cm.held': ['先审', 'Checked first'], 'ad.yp.cm.platform': ['只能平台登', 'Platform only'], 'ad.yp.cm.banned': ['禁止', 'Banned'],
   'ad.yp.cat_slug': ['英文代号', 'Slug'], 'ad.yp.cat_zh': ['中文名', 'Chinese name'], 'ad.yp.cat_en': ['英文名', 'English name'],

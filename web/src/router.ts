@@ -262,6 +262,8 @@ export const router = createRouter({
         { path: 'card-sends', component: () => import('./views/CardSendsView.vue') },
         // the store's meetups (docs/MEETUP_DESIGN.md §9)
         { path: 'meetups', component: () => import('./views/meetups/StoreMeetupsView.vue') },
+        // 市场营销 → 黄页 (docs/YELLOW_PAGES_DESIGN.md §11)
+        { path: 'yp', component: () => import('./views/yp/StoreYpView.vue') },
         { path: 'meetups/new', component: () => import('./views/meetups/StoreMeetupForm.vue') },
         { path: 'meetups/:id(\\d+)', component: () => import('./views/meetups/StoreMeetupManage.vue'), props: true },
         { path: 'meetups/:id(\\d+)/edit', component: () => import('./views/meetups/StoreMeetupForm.vue'), props: true },
