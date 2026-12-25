@@ -153,7 +153,8 @@ step(`after the rider set off: the desk typed ₱80, ${before + 20} → ${before
 // ---- the rider is told, and collects the new amount ----
 await rider.waitForSelector(tid('rider-addr-changed'), { timeout: 15000 })
 await rider.waitForSelector(`${tid('rider-fee-changed')}:has-text("₱80")`)
-await rider.waitForSelector(`text=${before + 31}`)
+// on the delivery itself: the page keeps the other tabs too, where a checklist’s name may hold the same digits
+await rider.waitForSelector(`${tid('work-rider')} b.amt:has-text("${before + 31}")`)
 await shot(rider, 'order-edit-09-rider-new-amount')
 await rider.click(tid('rider-changes-ok'))
 await rider.waitForSelector(tid('rider-changes-seen'))
