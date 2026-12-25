@@ -49,6 +49,8 @@ extend({
   'ug.go.code_closed': ['店铺现在不接单，营业时再扫码发起拼单', 'The store is not taking orders now; scan again when it is open'],
   'ug.go.e.GORDER_CAP': ['发起人设的每人最多 {amt}', 'The starter set {amt} at most per person'],
   'ug.go.e.GORDER_MANY': ['你已经有 2 张拼单还没结算，先结算或取消一张', 'You have 2 group orders open; order or cancel one first'],
+  'ug.go.see_mine': ['去看“{store}”的拼单', 'See the group order at {store}'],
+  'ug.go.see_mine_one': ['去看那张拼单', 'See that group order'],
   'ug.go.e.GORDER_OUT': ['发起人把你移出了这张拼单', 'The starter took you out of this group order'],
   'ug.go.e.GORDER_LINK_OFF': ['发起人关掉了这个拼单链接', 'The starter turned this link off'],
   'ug.go.e.GORDER_SENT': ['这张拼单已经发到群里了', 'This group order is already in a group'],

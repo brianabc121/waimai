@@ -30,13 +30,22 @@ const open = reactive(new Set<number>())
 
 // a page asked for under another filter is dropped (review 5b80f72 F01-9)
 const turn = latest()
+// given: how many the server gave of this filter, those shown already too
+let given = 0
 async function load(reset: boolean) {
   const mine = turn.next()
+  if (reset) given = 0
   state.busy = true; state.error = ''
+  // another filter: the last one's reviews go, and with them where "more"
+  // would go on from (review d70f746 F17-6)
+  if (reset) { state.reviews = []; state.more = false }
   try {
-    const p = await get<ReviewPage>(`/stores/${props.slug}/reviews?filter=${filter.value}&offset=${reset ? 0 : state.reviews.length}`)
+    const p = await get<ReviewPage>(`/stores/${props.slug}/reviews?filter=${filter.value}&offset=${given}`)
     if (!mine()) return
-    state.reviews = reset ? p.reviews : [...state.reviews, ...p.reviews]
+    given += p.reviews.length
+    // one written meanwhile pushes the last of a page onto the next
+    const have = new Set(state.reviews.map(r => r.id))
+    state.reviews = [...state.reviews, ...p.reviews.filter(r => !have.has(r.id))]
     state.more = p.more
   } catch (e) { if (mine()) state.error = (e as Error).message }
   if (mine()) state.busy = false
@@ -71,11 +80,13 @@ const shortWhen = (full: string) => full.startsWith(thisYear) ? full.slice(5) : 
 // ---- deleting one's own review ----
 const removing = ref<Review | null>(null)
 const tip = ref('')
+let tipTimer = 0
 async function removed(_: OrderReview) {
   const gone = removing.value
   removing.value = null
-  if (gone) state.reviews = state.reviews.filter(r => r.id !== gone.id)
-  tip.value = t('rv.removed'); setTimeout(() => { tip.value = '' }, 2600)
+  if (gone) { state.reviews = state.reviews.filter(r => r.id !== gone.id); given = Math.max(0, given - 1) }
+  clearTimeout(tipTimer)
+  tip.value = t('rv.removed'); tipTimer = window.setTimeout(() => { tip.value = '' }, 2600)
   // the score is worked out again from the reviews that remain
   const p = await get<ReviewPage>(`/stores/${props.slug}/reviews?filter=all&offset=0`).catch(() => null)
   if (p) emit('summary', p.summary)
@@ -109,7 +120,7 @@ async function removed(_: OrderReview) {
         <div class="filters">
           <button v-for="f in filters" :key="f" type="button" :class="{ on: filter === f }" :aria-pressed="filter === f" :data-filter="f" @click="filter = f">{{ t('sf.f_' + f) }}</button>
         </div>
-        <div v-if="state.error" class="banner bad">{{ state.error }}</div>
+        <div v-if="state.error" class="banner bad" data-testid="review-error">{{ state.error }} <button type="button" class="btn link small" data-testid="review-retry" @click="load(!state.reviews.length)">{{ t('retry') }}</button></div>
         <p v-else-if="!state.busy && !state.reviews.length" class="none" data-testid="review-none">{{ t('sf.no_reviews') }}</p>
         <div class="list">
           <article v-for="r in state.reviews" :key="r.id" class="rs-card rv" :class="{ mine: r.mine }" data-testid="review" :data-mine="r.mine ? 1 : undefined">

@@ -47,7 +47,9 @@ const unwritten = ref(false) // one half sent whose post is not written yet
 async function lookForVideo() {
   if (job.step) { unwritten.value = !job.used && job.base === videoBase; return }
   const room = await roomOf(videoBase).catch(() => null)
-  if (!room?.open || job.step) return
+  if (!room || job.step) return
+  // deleted meanwhile, in the editor or on another computer: the bar over the list goes too (review d70f746 F02-5)
+  if (!room.open) { unwritten.value = false; return }
   if (room.open.post) void adopt(videoBase, room); else unwritten.value = true
 }
 watch(() => job.step, (now, was) => {

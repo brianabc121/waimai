@@ -354,7 +354,7 @@ func (a *App) PlatformPushes(ctx context.Context, branchID int64, what, fromDay,
 		err := r.Scan(&p.OrderID, &p.PublicNo, &p.Platform, &p.Brand, &p.PlatformOrderNo, &p.ShopRef, &p.PlatformPaid, &p.OurTotal,
 			&p.AmountCheck, &p.UnmatchedLines, &p.Deducted, &acc, &ful, &pack, &p.Currency, &p.CreatedAt, &p.Credited, &p.Revision)
 		p.Difference = p.OurTotal - p.PlatformPaid
-		p.Status = pushStatus(acc, ful, pack)
+		p.Status = pushShown(acc, ful, pack)
 		out = append(out, p)
 		return err
 	})

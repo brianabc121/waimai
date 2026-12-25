@@ -13,12 +13,12 @@ import { currentClip } from '../../cardClip'
 import type { CardView } from '../../cards'
 import { amountMinor } from '../../amountText'
 import { t } from '../../i18n'
-import { GORDER_MINUTES, GORDER_NOTE_MAX, gorderError, type GOrderIn } from '../../groupOrders'
+import { GORDER_MINUTES, GORDER_NOTE_MAX, gorderError, type GOrderIn, type GOrderOpen } from '../../groupOrders'
 import { ownPollStores } from '../../ownPolls'
 import './opf.css'
 
 interface Fixed { id: number; name: string; pic?: string; delivery: boolean; pickup: boolean }
-const props = defineProps<{ busy?: boolean; error?: string; fixed?: Fixed | null }>()
+const props = defineProps<{ busy?: boolean; error?: string; fixed?: Fixed | null; mine?: GOrderOpen[] }>()
 const emit = defineEmits<{ send: [p: GOrderIn]; close: [] }>()
 
 interface Store { id: number; name: string; pic?: string; delivery: boolean; pickup: boolean }
@@ -41,8 +41,9 @@ function capOf(): number | null {
 
 const asStore = (v: { id: number; name?: string; pic?: string; logo?: string; delivery?: boolean; pickup?: boolean }): Store =>
   ({ id: v.id, name: v.name ?? '', pic: v.logo || v.pic, delivery: v.delivery !== false, pickup: v.pickup !== false })
-function take(s: Store) {
-  store.value = s; picking.value = false
+function take(s: Store) { picking.value = false; put(s) }
+function put(s: Store) {
+  store.value = s
   if (service.value === 'delivery' && !s.delivery) service.value = 'pickup'
   if (service.value === 'pickup' && !s.pickup) service.value = 'delivery'
 }
@@ -56,24 +57,36 @@ async function openStores() {
   if (stores.value) return
   try { stores.value = (await ownPollStores()).stores.map((v: CardView) => asStore(v)) } catch (e) { stores.value = []; wrong.value = gorderError(e) }
 }
-const offered = computed(() => [...(copied.value ? [copied.value] : []), ...(stores.value ?? []).filter(s => s.id !== copied.value?.id)])
+// a copied card says nothing of how the store hands over: the list does,
+// when the store is in it (review d70f746 F19-24)
+const known = (s: Store) => stores.value?.find(x => x.id === s.id) ?? s
+// picked before the list was there
+watch(stores, () => { if (store.value && !props.fixed) put(known(store.value)) })
+const offered = computed(() => [...(copied.value ? [known(copied.value)] : []), ...(stores.value ?? []).filter(s => s.id !== copied.value?.id)])
 
 // the starter's own addresses
 const addresses = ref<Address[] | null>(null)
+// not read is not none (review d70f746 F19-23)
+const noList = ref(false)
+async function readAddresses() {
+  noList.value = false
+  const r = await listAddresses().catch(() => null)
+  if (!r) { noList.value = true; return }
+  addresses.value = r.addresses
+  addressId.value = (r.addresses.find(a => a.is_default) ?? r.addresses[0])?.id ?? null
+}
 const line = (a: Address) => [a.place_name, a.unit].filter(Boolean).join(' · ') || a.place_address
 onMounted(async () => {
   if (props.fixed) take({ ...props.fixed })
   const c = currentClip()
   if (c && c.card.k === 'store') copied.value = { id: c.card.id, name: c.name, pic: c.pic, delivery: true, pickup: true }
-  const r = await listAddresses().catch(() => null)
-  addresses.value = r?.addresses ?? []
-  addressId.value = (addresses.value.find(a => a.is_default) ?? addresses.value[0])?.id ?? null
+  await readAddresses()
 })
 
 function submit() {
   wrong.value = ''
   if (!store.value) { wrong.value = t('ug.go.need_store'); return }
-  if (service.value === 'delivery' && !addressId.value) { wrong.value = t(addresses.value?.length ? 'ug.go.need_address' : 'ug.go.no_address'); return }
+  if (service.value === 'delivery' && !addressId.value) { wrong.value = t(noList.value ? 'load_failed' : addresses.value?.length ? 'ug.go.need_address' : 'ug.go.no_address'); return }
   const cap = treat.value ? capOf() : 0
   if (cap == null) { wrong.value = t('ug.go.cap_bad'); return }
   emit('send', { store: store.value.id, service_type: service.value, address_id: service.value === 'delivery' ? addressId.value : null,
@@ -111,7 +124,8 @@ function submit() {
         </div>
         <template v-if="service === 'delivery'">
           <span class="opf-l">{{ t('ug.go.where') }}</span>
-          <p v-if="addresses && !addresses.length" class="small muted" data-testid="gorder-no-address">{{ t('ug.go.no_address') }}</p>
+          <p v-if="noList" class="small" data-testid="gorder-address-failed">{{ t('load_failed') }} <button type="button" class="btn link small" @click="readAddresses">{{ t('retry') }}</button></p>
+          <p v-else-if="addresses && !addresses.length" class="small muted" data-testid="gorder-no-address">{{ t('ug.go.no_address') }}</p>
           <label v-for="a in addresses ?? []" :key="a.id" class="opf-check" data-testid="gorder-address">
             <input v-model="addressId" type="radio" name="gof-address" :value="a.id" /><span>{{ line(a) }}<small>{{ [a.contact_name, a.place_address].filter(Boolean).join(' · ') }}</small></span></label>
         </template>
@@ -132,6 +146,7 @@ function submit() {
         </template>
         <p v-else class="small muted">{{ t('ug.go.pay_hint') }}</p>
         <p v-if="wrong || error" class="banner bad" data-testid="gorder-error">{{ wrong || error }}</p>
+        <RouterLink v-for="m in wrong ? [] : mine ?? []" :key="m.id" class="btn small" :to="`/group-orders/${m.id}`" data-testid="gorder-mine">{{ m.store ? t('ug.go.see_mine', { store: m.store }) : t('ug.go.see_mine_one') }}</RouterLink>
       </div>
       <div class="opf-foot">
         <button class="btn primary" :disabled="busy" data-testid="gorder-send">{{ t(fixed ? 'ug.go.start_link' : 'ug.go.send') }}</button>

@@ -141,9 +141,23 @@ func (a *App) PushRider(ctx context.Context, p *OpenPartner, no PushRef, in Push
 		}
 		status := in.Status
 		taken := kept == "picked_up" || kept == "delivered"
+		// who has the bag: the one who took it away, or whom it was handed
+		// on to since, as the rider's steps say
+		has := cur
+		if taken {
+			var x pushedRider
+			err := tx.QueryRow(ctx, `SELECT rider_ref, rider_name, rider_phone, rider_plate FROM platform_rider_events
+				WHERE order_id=$1 AND (rider_ref <> '' OR rider_name <> '') ORDER BY id DESC LIMIT 1`, id).
+				Scan(&x.ref, &x.name, &x.phone, &x.plate)
+			if err == nil {
+				has = x
+			} else if !isNoRows(err) {
+				return err
+			}
+		}
 		// handed on to another rider on the way: said after it was taken
-		// away, of a rider who is not the one that took it
-		onTheWay := taken && in.Status != "unassigned" && now.known() && cur.known() && !sameRider(cur, now)
+		// away, of a rider who is not the one that has it
+		onTheWay := taken && in.Status != "unassigned" && now.known() && has.known() && !sameRider(has, now)
 		if last != nil {
 			behind, keep := riderBehind(in.Status, at, kept, *last)
 			switch {
@@ -156,8 +170,36 @@ func (a *App) PushRider(ctx context.Context, p *OpenPartner, no PushRef, in Push
 				at = keep
 			}
 		}
+		fill := func(r *pushedRider) {
+			if now.ref != "" {
+				r.ref = now.ref
+			}
+			if now.name != "" {
+				r.name = now.name
+			}
+			if now.phone != "" {
+				r.phone = now.phone
+			}
+			if now.plate != "" {
+				r.plate = now.plate
+			}
+			if now.eta != nil {
+				r.eta = now.eta
+			}
+		}
 		swapped := false
+		step, before := &cur, "" // whose step it is, and who had the bag
 		switch {
+		case taken:
+			// the order goes on showing who took the bag from the store
+			// (docs/PLATFORM_ORDER_CHANGES_DESIGN.md §8): who it was handed
+			// on to is one of the rider's steps
+			swapped, step, before = onTheWay, &has, has.name
+			if onTheWay {
+				has = now
+			} else {
+				fill(&has)
+			}
 		case in.Status == "unassigned":
 			// nobody has it now; who had it is the one before
 			if cur.known() {
@@ -176,21 +218,7 @@ func (a *App) PushRider(ctx context.Context, p *OpenPartner, no PushRef, in Push
 			cur = now
 		default:
 			// the same rider, or the first: what came fills in, the rest stays
-			if now.ref != "" {
-				cur.ref = now.ref
-			}
-			if now.name != "" {
-				cur.name = now.name
-			}
-			if now.phone != "" {
-				cur.phone = now.phone
-			}
-			if now.plate != "" {
-				cur.plate = now.plate
-			}
-			if now.eta != nil {
-				cur.eta = now.eta
-			}
+			fill(&cur)
 		}
 		// the bag is packed and waiting for the rider who is no longer
 		// coming: the desk hears of it once (Q15). While it is being made
@@ -211,16 +239,19 @@ func (a *App) PushRider(ctx context.Context, p *OpenPartner, no PushRef, in Push
 					rider_plate, eta, swapped, on_the_way, occurred_at)
 				SELECT $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11
 				WHERE (SELECT count(*) FROM platform_rider_events WHERE order_id=$1) < $12`,
-				id, o.BranchID, in.Status, cur.ref, cur.name, cur.phone, cur.plate, cur.eta, swapped, onTheWay, at, pushRiderLogMax); err != nil {
+				id, o.BranchID, in.Status, step.ref, step.name, step.phone, step.plate, step.eta, swapped, onTheWay, at, pushRiderLogMax); err != nil {
 				return wrap("keep the rider's step", err)
 			}
 		}
-		detail := map[string]any{"status": in.Status, "rider": cur.name}
-		if cur.ref != "" {
-			detail["rider_ref"] = cur.ref
+		detail := map[string]any{"status": in.Status, "rider": step.name}
+		if step.ref != "" {
+			detail["rider_ref"] = step.ref
 		}
 		if swapped {
 			detail["swapped"], detail["was"] = true, was.name
+			if taken {
+				detail["was"] = before
+			}
 		}
 		if onTheWay {
 			detail["on_the_way"] = true

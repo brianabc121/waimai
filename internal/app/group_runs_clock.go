@@ -8,8 +8,8 @@ package app
 
 import (
 	"context"
+	"errors"
 	"fmt"
-	"time"
 
 	"github.com/jackc/pgx/v5"
 )
@@ -36,14 +36,14 @@ const runToClose = `(o.acceptance_status = 'pending'
 // back and closed, is done (送完, SJ29–SJ30).
 func (a *App) RunGroupRunClock(ctx context.Context) (int, error) {
 	// the weekly plans whose hour came start their runs (SJ33, group_run_places.go)
-	made, err := a.runPlacePlans(ctx)
-	if err != nil {
-		return made, err
-	}
+	// one plan or one run that fails is said at the end, and holds up none
+	// of the others, of any store (review d70f746 B43-5)
+	made, planErr := a.runPlacePlans(ctx)
+	errs := []error{planErr}
 	if _, err := a.DB.Exec(ctx, `UPDATE group_runs r SET status='done', updated_at=now()
 		WHERE r.status = 'closed' AND NOT EXISTS (SELECT 1 FROM orders o WHERE o.group_run_id = r.id
 		  AND o.acceptance_status IN ('pending', 'accepted') AND o.completed_at IS NULL)`); err != nil {
-		return 0, err
+		errs = append(errs, err)
 	}
 	rows, err := a.DB.Query(ctx, `SELECT r.id FROM group_runs r
 		WHERE (r.status = 'open' AND r.closes_at <= now())
@@ -57,27 +57,29 @@ func (a *App) RunGroupRunClock(ctx context.Context) (int, error) {
 		            AND l.created_at > now() - make_interval(mins => $2))))
 		ORDER BY r.closes_at LIMIT $1`, runsPerTick, runRetryMinutes)
 	if err != nil {
-		return 0, err
+		return made, errors.Join(append(errs, err)...)
 	}
 	ids, err := pgx.CollectRows(rows, pgx.RowTo[int64])
 	if err != nil {
-		return 0, err
+		return made, errors.Join(append(errs, err)...)
 	}
 	n := made
 	for _, id := range ids {
-		m, err := a.closeRun(ctx, id)
+		m, err := a.closeRun(ctx, id, Actor{Type: "system"})
 		n += m
 		if err != nil {
-			return n, err
+			errs = append(errs, fmt.Errorf("run %d: %w", id, err))
 		}
 	}
-	return n, nil
+	return n, errors.Join(errs...)
 }
 
 // closeRun ends taking orders on a run whose deadline came (or that was
-// called off) and answers each of its orders, one transaction each. It
-// returns how many it answered.
-func (a *App) closeRun(ctx context.Context, id int64) (int, error) {
+// called off) and answers each of its orders, one transaction each. by
+// is who called it off, on each order it closes (review d70f746 B43-25);
+// the clock, or a deadline closing it, is the system. It returns how many
+// it answered.
+func (a *App) closeRun(ctx context.Context, id int64, by Actor) (int, error) {
 	var r *runRow
 	err := a.inTx(ctx, func(tx pgx.Tx) error {
 		// behind every order being placed on it (checkRun)
@@ -91,8 +93,11 @@ func (a *App) closeRun(ctx context.Context, id int64) (int, error) {
 		if r.status != "open" {
 			return nil
 		}
-		if r.closesAt.After(time.Now()) {
-			return nil
+		// by the database's clock, which "close it now" wrote the deadline by:
+		// this server's, a little behind, left it open (review d70f746 B43-24)
+		var open bool
+		if err := tx.QueryRow(ctx, `SELECT closes_at > clock_timestamp() FROM group_runs WHERE id=$1`, id).Scan(&open); err != nil || open {
+			return err
 		}
 		n, goods, err := runCountsMet(ctx, tx, id, r.pay)
 		if err != nil {
@@ -173,11 +178,11 @@ func (a *App) closeRun(ctx context.Context, id int64) (int, error) {
 				// accepted is not for the other to cancel
 				return nil
 			case o.Acceptance == "pending":
-				return a.closeOrder(ctx, tx, o, "rejected", runWhy(r), sys)
+				return a.closeOrder(ctx, tx, o, "rejected", runWhy(r), by)
 			case o.Acceptance == "accepted":
 				switch o.Fulfillment {
 				case "none", "awaiting_handoff", "awaiting_pickup":
-					return a.closeOrder(ctx, tx, o, "cancelled", runWhy(r), sys)
+					return a.closeOrder(ctx, tx, o, "cancelled", runWhy(r), by)
 				}
 			}
 			return nil

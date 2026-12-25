@@ -111,12 +111,11 @@ func (a *App) GoLink(ctx context.Context, code string, customerID int64, lang st
 		v.Seat, v.Why = "no", "closed"
 		return v, nil
 	}
-	var joined int
-	if err := a.DB.QueryRow(ctx, `SELECT count(*) FROM group_cart_people WHERE cart_id = $1 AND out_at IS NULL AND via = 'link'`,
-		c.id).Scan(&joined); err != nil {
+	joined, people, err := gorderSeats(ctx, a.DB, c.id)
+	if err != nil {
 		return nil, err
 	}
-	if joined >= gorderJoined || v.Order.GOrderCard.People >= gorderPeople {
+	if joined >= gorderJoined || people >= gorderPeople {
 		v.Seat, v.Why = "no", "full"
 		return v, nil
 	}
@@ -145,6 +144,16 @@ func (a *App) gorderNick(ctx context.Context, nick string) (string, error) {
 		return "", err
 	}
 	return nick, nil
+}
+
+// gorderSeats is how full a group order is: those who came in by its link,
+// and its people, its starter among them whatever they added. Both the link
+// and coming in by it count so (review d70f746 B42-9: the link offered a
+// seat that was refused).
+func gorderSeats(ctx context.Context, q Querier, cartID int64) (joined, people int, err error) {
+	err = q.QueryRow(ctx, `SELECT (SELECT count(*) FROM group_cart_people WHERE cart_id = $1 AND out_at IS NULL AND via = 'link'),
+		(SELECT count(*) FROM group_cart_payers WHERE cart_id = $1)`, cartID).Scan(&joined, &people)
+	return joined, people, err
 }
 
 // GoJoin is one who opened a group order's link coming into it, under the
@@ -182,9 +191,8 @@ func (a *App) GoJoin(ctx context.Context, customerID int64, code, nick, lang str
 		if !c.linkOn {
 			return errGOrderLinkOff
 		}
-		var joined, people int
-		if err := tx.QueryRow(ctx, `SELECT (SELECT count(*) FROM group_cart_people WHERE cart_id = $1 AND out_at IS NULL AND via = 'link'),
-				(SELECT count(*) FROM group_cart_payers WHERE cart_id = $1)`, c.id).Scan(&joined, &people); err != nil {
+		joined, people, err := gorderSeats(ctx, tx, c.id)
+		if err != nil {
 			return err
 		}
 		if joined >= gorderJoined || people >= gorderPeople {
@@ -279,16 +287,17 @@ func (a *App) GroupOrderNewLink(ctx context.Context, customerID, cartID int64, l
 		if !st.c.live() {
 			return errGOrderOver
 		}
-		for tries := 0; ; tries++ {
-			tag, err := tx.Exec(ctx, `UPDATE group_carts SET code = $2, link_on = true WHERE id = $1
-				AND NOT EXISTS (SELECT 1 FROM group_carts x WHERE x.code = $2)`, cartID, newGoCode())
-			if err != nil {
-				return err
-			}
-			if tag.RowsAffected() == 1 || tries >= 5 {
-				return nil
-			}
+		// a code nobody has; none found is said, not passed over: the old
+		// link would go on (review d70f746 B42-17)
+		code, err := newRunCode(ctx, tx)
+		if err != nil {
+			return err
 		}
+		_, err = tx.Exec(ctx, `UPDATE group_carts SET code = $2, link_on = true WHERE id = $1`, cartID, code)
+		if isUnique(err, "group_carts_code") {
+			return Err(http.StatusServiceUnavailable, "TRY_AGAIN", "try again")
+		}
+		return err
 	})
 	if err != nil {
 		return nil, err

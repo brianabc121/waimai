@@ -9,7 +9,7 @@ interface Keep { getItem(k: string): string | null; setItem(k: string, v: string
 interface SendError { code?: string; status?: number; message?: string }
 
 const OLD_KEY = 'work-ops' // before the queue was per account
-const keyOf = (user: number) => `work-ops:${user}`
+export const opsKey = (user: number) => `work-ops:${user}`
 
 export function opQueue(keep: Keep, sendOne: (op: Op) => Promise<unknown>, state: { ops: Op[] } = { ops: [] }) {
   let owner = 0
@@ -17,13 +17,14 @@ export function opQueue(keep: Keep, sendOne: (op: Op) => Promise<unknown>, state
   // turn stops at its next step and leaves the queue alone.
   let turn = 0
   let sending = false
+  let last: Promise<unknown> = Promise.resolve() // the send going on
 
   const load = (user: number): Op[] => {
-    try { const v = JSON.parse(keep.getItem(keyOf(user)) || '[]'); return Array.isArray(v) ? v : [] } catch { return [] }
+    try { const v = JSON.parse(keep.getItem(opsKey(user)) || '[]'); return Array.isArray(v) ? v : [] } catch { return [] }
   }
   const save = () => {
     if (!owner) return
-    try { state.ops.length ? keep.setItem(keyOf(owner), JSON.stringify(state.ops)) : keep.removeItem(keyOf(owner)) } catch { /* storage full or off */ }
+    try { state.ops.length ? keep.setItem(opsKey(owner), JSON.stringify(state.ops)) : keep.removeItem(opsKey(owner)) } catch { /* storage full or off */ }
   }
 
   return {
@@ -45,34 +46,46 @@ export function opQueue(keep: Keep, sendOne: (op: Op) => Promise<unknown>, state
     // send posts the queue in order. It stops at the first network failure
     // or ended sign-in and returns the steps the server refused; a refused
     // step takes the later steps of the same delivery with it.
-    async send(): Promise<Rejected[]> {
-      const rejected: Rejected[] = []
-      if (sending || !owner) return rejected
-      sending = true
-      const mine = turn
-      try {
-        while (state.ops.length) {
-          const op = state.ops[0]
-          try {
-            await sendOne(op)
-            if (turn !== mine) return rejected
-            state.ops.shift()
-          } catch (e) {
-            if (turn !== mine) return rejected
-            const err = e as SendError
-            // not sent yet rather than refused: no network, the server down
-            // or busy, or the sign-in ran out (the steps wait for the rider
-            // to sign in again, CODEX_REVIEW_979ad91 M6)
-            if (err.code === 'NETWORK' || (err.status ?? 0) >= 500 || err.status === 429 || err.status === 401) break
-            rejected.push({ no: op.no, code: err.code ?? '', message: err.message ?? '' })
-            state.ops = state.ops.filter(x => x.task !== op.task)
-          }
-          save()
-        }
-      } finally {
-        if (turn === mine) { sending = false; save() }
-      }
-      return rejected
+    send(): Promise<Rejected[]> {
+      if (sending || !owner) return Promise.resolve([])
+      const run = go()
+      last = run.catch(() => {})
+      return run
     },
+    // sendAll waits for a send going on, then sends what is left: signing
+    // out sends the door photos after the steps (leave.ts)
+    async sendAll(): Promise<Rejected[]> {
+      await last
+      return this.send()
+    },
+  }
+
+  async function go(): Promise<Rejected[]> {
+    const rejected: Rejected[] = []
+    sending = true
+    const mine = turn
+    try {
+      while (state.ops.length) {
+        const op = state.ops[0]
+        try {
+          await sendOne(op)
+          if (turn !== mine) return rejected
+          state.ops.shift()
+        } catch (e) {
+          if (turn !== mine) return rejected
+          const err = e as SendError
+          // not sent yet rather than refused: no network, the server down
+          // or busy, or the sign-in ran out (the steps wait for the rider
+          // to sign in again, CODEX_REVIEW_979ad91 M6)
+          if (err.code === 'NETWORK' || (err.status ?? 0) >= 500 || err.status === 429 || err.status === 401) break
+          rejected.push({ no: op.no, code: err.code ?? '', message: err.message ?? '' })
+          state.ops = state.ops.filter(x => x.task !== op.task)
+        }
+        save()
+      }
+    } finally {
+      if (turn === mine) { sending = false; save() }
+    }
+    return rejected
   }
 }

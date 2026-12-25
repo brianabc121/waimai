@@ -584,10 +584,11 @@ func (a *App) RiderCheckTask(ctx context.Context, taskID, riderID int64, typed s
 }
 
 // riderCheckOffline checks again, as a step kept on a phone without signal
-// is sent, the digits the phone checked there (Q9). The phone already took
-// them as right, so a rider's own step never waits; digits that are wrong
-// here were not checked by the phone, and count as tries like any other:
-// after checkTries of them the minute's wait holds for this way too.
+// is sent, the digits the phone checked there (Q9). Digits that are wrong
+// here were not checked by the phone, and count as tries like any other.
+// The minute's wait after checkTries wrong ones holds for this way too, for
+// right digits as well: the phone sends the step again once it is over
+// (docs/reviews/KNOWN.md B37-5).
 func (a *App) riderCheckOffline(ctx context.Context, taskID, riderID int64, typed string) (bool, error) {
 	tail := checkTail(typed)
 	if tail == "" {
@@ -972,9 +973,9 @@ func boardChecks(ctx context.Context, q Querier, branchID int64) ([]int64, []Sto
 	total := 0
 	err = rowsEach(ctx, q, `SELECT c.created_at, c.actor_type, COALESCE(NULLIF(u.display_name, ''), u.username, ''), c.typed,
 			m.id, COALESCE(f.id, 0), m.public_no, m.day_seq, COALESCE(to_char(m.seq_day, 'YYYY-MM-DD'), ''),
-			COALESCE(m.seq_day = branch_biz_day(m.branch_id, now()), false), COALESCE(m.bags, 0),
+			COALESCE(m.seq_day = branch_biz_day(m.branch_id, now()), false), COALESCE(m.bags, 0), COALESCE(m.run_no, 0),
 			COALESCE(f.public_no, ''), f.day_seq, COALESCE(to_char(f.seq_day, 'YYYY-MM-DD'), ''),
-			COALESCE(f.seq_day = branch_biz_day(f.branch_id, now()), false),
+			COALESCE(f.seq_day = branch_biz_day(f.branch_id, now()), false), COALESCE(f.run_no, 0),
 			count(*) OVER ()
 		FROM handoff_checks c JOIN branches br ON br.id = c.branch_id
 			JOIN orders m ON m.id = c.matched_order_id
@@ -988,7 +989,7 @@ func boardChecks(ctx context.Context, q Querier, branchID int64) ([]int64, []Sto
 		var x StoppedTry
 		var f HandoffOrder
 		if err := r.Scan(&x.At, &x.ByType, &x.By, &x.Typed, &x.Bag.OrderID, &f.OrderID, &x.Bag.PublicNo, &x.Bag.DaySeq, &x.Bag.SeqDay, &x.Bag.SeqToday,
-			&x.Bag.Bags, &f.PublicNo, &f.DaySeq, &f.SeqDay, &f.SeqToday, &total); err != nil {
+			&x.Bag.Bags, &x.Bag.RunNo, &f.PublicNo, &f.DaySeq, &f.SeqDay, &f.SeqToday, &f.RunNo, &total); err != nil {
 			return err
 		}
 		if f.PublicNo != "" {

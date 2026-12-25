@@ -637,7 +637,7 @@ extend({
   'hz.class.order': ['看订单', 'View the order'],
   'hz.coupon.threshold': ['满 {min} 减 {off}', '{off} off {min}+'], 'hz.coupon.off': ['立减 {off}', '{off} off'], 'hz.coupon.delivery': ['配送费减 {off}', '{off} off delivery'],
   'hz.coupon.days': ['{n} 天有效', 'good for {n} days'],
-  'hz.coupon.at_checkin': ['签到送券：{what}', 'Check in for a coupon: {what}'], 'hz.coupon.given': ['已领到，在“我的优惠”里', 'Got it, in My coupons'],
+  'hz.coupon.at_checkin': ['签到送券：{what}', 'Check in for a coupon: {what}'], 'hz.coupon.given': ['已领到，在“我的优惠”里', 'Got it, in My offers'],
   'hz.fans_go': ['进店铺粉丝群', 'Join the store\'s fan group'],
   'hz.go_order': ['一起点吃的：拼单', 'Order together: group order'], 'hz.go_order_sub': ['点进去照拼单的规矩加商品、下单', 'Add what you want and order, by the group order\'s rules'],
   'hz.items': ['本店推荐', 'From the store'],

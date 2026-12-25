@@ -336,7 +336,7 @@ func giftNewCustomer(ctx context.Context, tx pgx.Tx, customerID int64) error {
 	if err := tx.QueryRow(ctx, `SELECT phone FROM customers WHERE id=$1`, customerID).Scan(&phone); err != nil {
 		return err
 	}
-	rows, err := tx.Query(ctx, `SELECT id, value, currency, country_code, country, province, cardinality(scope_branch_ids) FROM coupon_batches
+	rows, err := tx.Query(ctx, `SELECT id, value, currency, country_code, country, province, scope, cardinality(scope_branch_ids) FROM coupon_batches
 		WHERE issuer='platform' AND source='new_customer' AND status='active' ORDER BY id`)
 	if err != nil {
 		return err
@@ -345,13 +345,14 @@ func giftNewCustomer(ctx context.Context, tx pgx.Tx, customerID int64) error {
 		id, value         int64
 		cur               string
 		country, province string
+		scope             string
 		stores            int
 	}
 	var list []b
 	for rows.Next() {
 		var x b
 		var cc string
-		if err := rows.Scan(&x.id, &x.value, &x.cur, &cc, &x.country, &x.province, &x.stores); err != nil {
+		if err := rows.Scan(&x.id, &x.value, &x.cur, &cc, &x.country, &x.province, &x.scope, &x.stores); err != nil {
 			rows.Close()
 			return err
 		}
@@ -370,11 +371,21 @@ func giftNewCustomer(ctx context.Context, tx pgx.Tx, customerID int64) error {
 		}
 		if id != 0 {
 			// where it works, not "any store" (review 21f1e0c B01-9)
-			zh, en := platformWhere(x.country, x.province, x.stores)
+			zh, en := platformWhere(x.country, x.province, x.scope, x.stores)
+			args := map[string]string{"value": strconv.FormatInt(x.value, 10), "currency": x.cur}
+			// the same for a page that says it in its reader's language
+			// (messageText): its own words said "any store" of every one
+			// (review d70f746 B01…-3)
+			if where := strings.TrimSpace(x.country + " " + x.province); where != "" {
+				args["where"], args["stores"] = where, "area"
+				if x.stores > 0 {
+					args["stores"] = x.scope
+				}
+			}
 			if err := tell(ctx, tx, customerID, Message{Kind: "wallet", Title: "新人礼：" + fmtMoney(x.value, x.cur) + "无门槛券已放入你的账户",
 				TitleEn: "Welcome gift: " + fmtMoney(x.value, x.cur) + " off your first orders",
 				Body:    zh + "，下单时自动使用", BodyEn: en + "; it applies by itself at checkout", Link: "/me/coupons",
-				Key: "welcome_gift", Args: map[string]string{"value": strconv.FormatInt(x.value, 10), "currency": x.cur}}); err != nil {
+				Key: "welcome_gift", Args: args}); err != nil {
 				return err
 			}
 		}
@@ -645,10 +656,16 @@ func (a *App) ListPlatformBatches(ctx context.Context) ([]BatchRow, error) {
 // line: the country, the province when it has one, and that it is some
 // stores only when it names them. A platform coupon is one country's at
 // most: "any store on the platform" was said of one that works at two
-// stores of one province (review 21f1e0c B01-9).
-func platformWhere(country, province string, stores int) (zh, en string) {
+// stores of one province (review 21f1e0c B01-9). One that leaves some stores
+// out (scope except) names those, and works at all the others (review
+// d70f746 B01…-7: it said "some stores only").
+func platformWhere(country, province, scope string, stores int) (zh, en string) {
 	where := strings.TrimSpace(country + " " + province)
 	switch {
+	case scope == "except" && stores > 0 && where != "":
+		return "限" + where + "店铺使用，少数几家除外", "Stores in " + where + ", a few excepted"
+	case scope == "except" && stores > 0:
+		return "全平台通用，少数几家除外", "Any store on the platform, a few excepted"
 	case stores > 0 && where != "":
 		return "限" + where + "的指定店铺使用", "Some stores in " + where + " only"
 	case stores > 0:

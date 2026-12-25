@@ -137,9 +137,15 @@ function reqQuery() {
 // new search cross, and a slow poll of the old filter would be drawn under
 // the new one (review 21f1e0c F13-5).
 let asked = 0
+// what is on its way. The poll leaves it alone: with answers slower than its
+// 15 seconds each was thrown away for the next, and the page stayed empty,
+// saying nothing, just when it was needed (review d70f746 F13-6).
+let waiting = 0
+function again() { if (!waiting) void load() }
 async function load() {
   if (tab.value === 'webhooks' || tab.value === 'pushes') return // the tab loads its own
   const n = ++asked
+  waiting = n
   try {
     if (tab.value === 'overview') {
       const [o, al] = await Promise.all([get<Overview>('/admin/open-api/overview' + qs({ range: range.value })), get<Alerts>('/admin/open-api/alerts')])
@@ -162,13 +168,13 @@ async function load() {
       Object.assign(reqs, r)
     }
     error.value = ''
-  } catch (e) { if (n !== asked) return; error.value = (e as Error).message }
+  } catch (e) { if (n !== asked) return; error.value = (e as Error).message } finally { if (waiting === n) waiting = 0 }
   loading.value = false
 }
 let stop = () => {}
 onMounted(() => {
   if (route.query.key_id) rf.key_id = String(route.query.key_id)
-  stop = poll(load, 15)
+  stop = poll(again, 15)
   if (route.query.caller) void openCaller(Number(route.query.caller))
 })
 onUnmounted(() => stop())
@@ -181,7 +187,7 @@ function findReqs() { rf.page = 1; openReq.value = null; void load() }
 // A line of the routes table is a method and a route over the time the table
 // shows: the log opens on exactly those (review 21f1e0c F13-7).
 function reqsBy(f: { key_id?: string; route?: string; method?: string; range?: string }, extra: Record<string, string> = {}) {
-  Object.assign(rf, { request_id: '', key_id: '', merchant_id: '', route: '', method: '', code: '', status: '', page: 1 }, f)
+  Object.assign(rf, { request_id: '', key_id: '', merchant_id: '', route: '', method: '', code: '', status: '', range: '7d', page: 1 }, f)
   openReq.value = null
   if (tab.value === 'requests') { loading.value = true; void load() }
   go('requests', extra)

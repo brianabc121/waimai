@@ -156,12 +156,12 @@ func TestPlatformReplaceOrder(t *testing.T) {
 		v.Added[0].UnitPrice != 12000 || len(v.Removed) != 1 || v.Removed[0].Made || len(v.Repriced) != 0 || v.Reason != "顾客加了一杯奶茶、去掉蛋糕" {
 		t.Fatalf("KF-S10 written down: %+v", v)
 	}
-	o, err = a.PlatformRevisionSeen(ctx, id, f.s.staff)
+	o, err = a.PlatformRevisionSeen(ctx, id, 0, f.s.staff)
 	noErr(t, err)
 	if o.Platform.Push.RevisionSeen != 2 {
 		t.Fatalf("seen: %+v", o.Platform.Push)
 	}
-	_, err = a.PlatformRevisionSeen(ctx, id, f.s.staff) // said twice it is said
+	_, err = a.PlatformRevisionSeen(ctx, id, 0, f.s.staff) // said twice it is said
 	noErr(t, err)
 	// one line in the ledger for the change, at the amount it left
 	var changes int

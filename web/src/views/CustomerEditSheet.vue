@@ -6,6 +6,7 @@
 // a change counts at once; after, it is a request the store says yes to. The
 // server works out the money (POST …/details/quote) and never names the area.
 import { computed, defineAsyncComponent, onMounted, reactive, ref, watch } from 'vue'
+import { addrFill } from '../addrFill'
 import { ApiError, get, post } from '../api'
 import { money, t } from '../i18n'
 import { stableKey } from '../retry'
@@ -64,29 +65,22 @@ async function choose() {
   if (!shop.value && o.store) shop.value = await get<Storefront>(`/stores/${o.store.slug}`).catch(() => null)
   choosing.value = true
 }
-// what the panel had before another address was picked: picking the
-// order's own address again puts it all back, the name and the phone too
-// (review 4985cb9 F1-1: they stayed the other address's, and went with the
-// change)
-let before: Pick<typeof f, 'customer_name' | 'phone' | 'address_unit' | 'address_note'> | null = null
+// what the panel had before another address was picked goes back when the
+// order's own address is picked again, the name and the phone too (review
+// 4985cb9 F1-1), and what was typed by hand since stays (addrFill.ts)
+const fill = addrFill()
 function picked(a: Address) {
   choosing.value = false
   if (a.id === win.value?.address_id && !chosen.value) return
-  if (!chosen.value) before = { customer_name: f.customer_name, phone: f.phone, address_unit: f.address_unit, address_note: f.address_note }
   chosen.value = a.id === win.value?.address_id ? null : a
   // the address brings its own unit and way, and who to reach there: over what the panel had before any address was
   // picked, not over the address picked a moment ago. Picked B (Maria, her number) and then C (nobody written): the
   // order went to C with Maria's name and number (review 21f1e0c F14-6)
-  Object.assign(f, before ?? { customer_name: was.customer_name, phone: was.phone, address_unit: was.address_unit, address_note: was.address_note })
-  const c = chosen.value
-  if (!c) {
-    before = null
-    return
-  }
-  if (open('address_unit')) f.address_unit = c.unit
-  if (open('address_note')) f.address_note = c.note
-  if (c.contact_name && open('customer_name')) f.customer_name = c.contact_name
-  if (c.phone && open('contact_phone')) f.phone = c.phone
+  const c = chosen.value, now = { customer_name: f.customer_name, phone: f.phone, address_unit: f.address_unit, address_note: f.address_note }
+  Object.assign(f, fill(now, c && {
+    address_unit: open('address_unit') ? c.unit : undefined, address_note: open('address_note') ? c.note : undefined,
+    customer_name: open('customer_name') ? c.contact_name : undefined, phone: open('contact_phone') ? c.phone : undefined,
+  }))
 }
 // ---- a parcel's pickup point ----
 const pointNow = o.parcel?.point ?? null

@@ -56,7 +56,10 @@ func TestPlatformCommission(t *testing.T) {
 		rate int
 		want int64
 	}{
-		{39200, 3000, 11760}, // 30% × 392.00 = 117.60; payout 392.00 − 117.60 = 274.40
+		// 30% × 392.00 = 117.60; payout 392.00 − 117.60 = 274.40. KF-S13: the same order once the
+		// platform says the store delivers it for 49.00: the fee is not in the base, 117.60 still;
+		// the platform owes 421.00 + 20.00 = 441.00, payout 323.40
+		{39200, 3000, 11760},
 		{36007, 3000, 10802}, // 30% × 360.07 = 108.021 → 108.02; payout 252.05
 		{44200, 3000, 13260}, // on the original amount: 30% × 442.00 = 132.60
 		{33333, 1550, 5167},  // 15.5% × 333.33 = 51.666 → 51.67
@@ -226,6 +229,19 @@ func TestPricingCheckSamples(t *testing.T) {
 				{Kind: "platform_merchant_promo", FundedBy: "store", Stage: StageOrder, Amount: 3000}}},
 			want{goods: 3000, tax: 3214, platform: 2000, total: 28000,
 				disc: []int64{2182, 818}, svcs: []int64{0, 0}, taxs: []int64{2337, 877}}},
+		// KF-S13 (rules KF2, KF8): S9 typed in by staff first, 372.00; then the platform pushes it
+		// as one the store delivers, its fee 49.00: 442.00 − 50.00 − 20.00 + 49.00 = 421.00. The
+		// offer by line 50 × 406 / 442 = 45.9276 and 50 × 36 / 442 = 4.0723, the cent left to the
+		// chicken: 45.93 / 4.07. The tax as it was, the fee carries none: 392.00 × 12 / 112 =
+		// 42.00; 4200 × 36007 / 39200 = 3857.8928 and 4200 × 3193 / 39200 = 342.1071: 38.58 / 3.42.
+		{"KF-S13 手录的单平台说由商家配送：商家出资50 + 平台出资20 + 配送费49，含税", Input{
+			Lines: []Line{{Key: "chicken", Amount: 40600}, {Key: "water", Amount: 3600}},
+			Fees:  Fees{TaxRateBP: 1200, TaxInclusive: true, Delivery: 4900},
+			Adjustments: []Adjustment{
+				{Kind: "platform_promo", FundedBy: "platform", Stage: StagePlatform, Amount: 2000},
+				{Kind: "platform_merchant_promo", FundedBy: "store", Stage: StageOrder, Amount: 5000}}},
+			want{goods: 5000, tax: 4200, platform: 2000, total: 42100,
+				disc: []int64{4593, 407}, svcs: []int64{0, 0}, taxs: []int64{3858, 342}}},
 		// KF-S11 (docs/PLATFORM_ORDER_CHANGES_DESIGN.md §6, rule KF11): the platform moves
 		// KF-S9's order to another address once the rider has left, the delivery fee 49.00 →
 		// 69.00. Only the fee is another number: the goods 330.00, the store's 30.00 and its
@@ -2105,6 +2121,17 @@ func TestPricingCheckChange(t *testing.T) {
 		{1100, []int64{300, 700}, 1000}, {1200, []int64{300, 700}, 1200}, {500, []int64{300, 700}, 300},
 		// a great amount in notes of 3 and 7: everything from (3−1)(7−1) = 12 units up is made
 		{100_000_000_00, []int64{300, 700}, 100_000_000_00},
+		// one note typed with zeros too many (review d70f746 B01…-8), units of
+		// 1: 60,000,000 = 3 × 20,000,000 with none of the big one; 60,000,001
+		// = 50,000,000 + 3 × 3,333,333 = 59,999,999 + 2 over, but 3 ×
+		// 20,000,000 = 60,000,000 leaves 1; 50,000,002 = 50,000,000 + 2 over,
+		// 3 × 16,666,667 = 50,000,001 leaves 1
+		{60_000_000, []int64{3, 50_000_000}, 60_000_000}, {60_000_001, []int64{3, 50_000_000}, 60_000_000},
+		{50_000_002, []int64{3, 50_000_000}, 50_000_001}, {50_000_003, []int64{3, 50_000_000}, 50_000_003}, // the big one and a 3
+		// 7s: 7 × 7,142,857 = 49,999,999; 50,000,005 is the big one and 5 over
+		{50_000_005, []int64{7, 50_000_000}, 50_000_000},
+		// every note past what is tried one by one: the biggest that fit
+		{9_000_010, []int64{2_000_003, 5_000_002}, 9_000_008}, // 5,000,002 + 2 × 2,000,003
 	}
 	for _, n := range notes {
 		if got := NotesUpTo(n.amount, n.ns); got != n.want {

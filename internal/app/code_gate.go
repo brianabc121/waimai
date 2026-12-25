@@ -148,10 +148,42 @@ func (a *App) lookPayCode(ctx context.Context, tx pgx.Tx, v *CreditVerify, f cod
 	if validPayCode(v.PayCode) && hmac.Equal(hash, a.payCodeHash(id, cust, v.PayCode)) {
 		return nil, nil
 	}
+	// the code they just paid with, sent again because the answer was lost:
+	// the work answers it by its Idempotency-Key, and it is no guess at the
+	// next one (review d70f746 B04…-6)
+	if used, err := a.usedPayCode(ctx, tx, cust, v.PayCode); err != nil {
+		return nil, err
+	} else if used {
+		return errCodeInvalid, nil
+	}
 	if _, err := tx.Exec(ctx, `UPDATE wallet_pay_codes SET attempts = attempts + 1 WHERE id=$1`, id); err != nil {
 		return nil, err
 	}
 	return errCodeInvalid, nil
+}
+
+// usedPayCode is whether code is one the customer paid with in the last
+// quarter of an hour.
+func (a *App) usedPayCode(ctx context.Context, tx pgx.Tx, cust int64, code string) (bool, error) {
+	if !validPayCode(code) {
+		return false, nil
+	}
+	rows, err := tx.Query(ctx, `SELECT id, code_hash FROM wallet_pay_codes WHERE customer_id=$1
+		AND consumed_at > now() - interval '15 minutes' ORDER BY id DESC LIMIT 20`, cust)
+	if err != nil {
+		return false, err
+	}
+	defer rows.Close()
+	used := false
+	for rows.Next() {
+		var id int64
+		var hash []byte
+		if err := rows.Scan(&id, &hash); err != nil {
+			return false, err
+		}
+		used = used || hmac.Equal(hash, a.payCodeHash(id, cust, code))
+	}
+	return used, rows.Err()
 }
 
 // textedCodeOf is the condition that wallet_verifications row v is the code

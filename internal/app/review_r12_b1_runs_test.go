@@ -377,7 +377,8 @@ func TestReviewR12B1WordOfTheTransferLookedAt(t *testing.T) {
 	_, err := a.ClaimRunPay(ctx, tok, annID, app.RunPayIn{ChannelID: gc, ProofID: proof(t, tok, annID), Ref: "1"})
 	noErr(t, err)
 	first := payWord(t, o.ID, true)
-	_, err = a.DecideRunPay(ctx, r.branchID, run.ID, o.ID, app.RunPayDecision{OK: true}, r.owner)
+	yes := true // "it came", without which transfer it was
+	_, err = a.DecideRunPay(ctx, r.branchID, run.ID, o.ID, app.RunPayDecision{OK: &yes}, r.owner)
 	wantCode(t, err, "VALIDATION")
 	_, err = a.DecideRunPay(ctx, r.branchID, run.ID, o.ID, payWord(t, o.ID, false), r.owner)
 	noErr(t, err)

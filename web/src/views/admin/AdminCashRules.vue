@@ -89,13 +89,15 @@ onMounted(() => load().catch(e => { error.value = (e as Error).message }))
 // did so on a yes at the door most first, with what customers disputed and stores corrected.
 const riders = ref<ChangeRider[] | null>(null)
 const riderDays = ref(30)
+// not read is not "none did" (review d70f746 F14-4)
+const ridersFailed = ref(false)
 async function loadRiders() {
   const c = cc.value, d = riderDays.value
-  riders.value = null
+  riders.value = null; ridersFailed.value = false
   if (!c) return
-  let items: ChangeRider[] = []
-  try { items = (await get<{ items: ChangeRider[] | null }>(`/admin/cash-rules/${c}/change-riders?days=${d}`)).items ?? [] } catch { /* shown as none */ }
-  if (cc.value === c && riderDays.value === d) riders.value = items
+  const items = await get<{ items: ChangeRider[] | null }>(`/admin/cash-rules/${c}/change-riders?days=${d}`).then(r => r.items ?? []).catch(() => null)
+  if (cc.value !== c || riderDays.value !== d) return
+  riders.value = items; ridersFailed.value = !items
 }
 watch([cc, riderDays], loadRiders)
 
@@ -114,10 +116,15 @@ const sample = computed(() => {
 
 async function save() {
   error.value = ''; notice.value = ''
+  // the change's switch and most go only when they were touched: they are
+  // checked against the stored value's settings of now, and refused the notes
+  // of a country where that was turned off since (review d70f746 F14-10)
+  const r = rule.value
+  const zl = f.change !== !!r?.change_credit || changeMax.value !== (r?.change_max ?? 0)
   try {
     await put(`/admin/cash-rules/${cc.value}`, { notes: notes.value, coins: minor(f.coins), min_unit: Math.round(Number(f.min_unit) * 100),
       rounding: f.rounding, big_notes: minor(f.big), habit: f.habit, verified: f.verified,
-      change_credit: f.change, change_max: changeMax.value, change_notes: f.changeNotes })
+      ...(zl ? { change_credit: f.change, change_max: changeMax.value } : {}), change_notes: f.changeNotes })
     const c = cc.value
     await load()
     choose(c)
@@ -182,7 +189,8 @@ async function save() {
           <option v-for="n in [7, 30, 90]" :key="n" :value="n">{{ t('ad.cash.zr_days', { n }) }}</option>
         </select></div>
       <p class="muted small" style="margin:0">{{ t('ad.cash.zr_hint') }}</p>
-      <div v-if="riders && !riders.length" class="muted small" data-testid="change-riders-none">{{ t('ad.cash.zr_none') }}</div>
+      <div v-if="ridersFailed" class="small" data-testid="change-riders-failed">{{ t('load_failed') }} <button type="button" class="btn small" @click="loadRiders">{{ t('retry') }}</button></div>
+      <div v-else-if="riders && !riders.length" class="muted small" data-testid="change-riders-none">{{ t('ad.cash.zr_none') }}</div>
       <div v-else-if="riders" style="overflow-x:auto">
         <table class="data">
           <thead><tr><th>{{ t('ad.cash.zr_rider') }}</th><th>{{ t('ad.cash.zr_store') }}</th><th class="num">{{ t('ad.cash.zr_orders') }}</th><th class="num">{{ t('ad.cash.zr_stored') }}</th>
