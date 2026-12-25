@@ -360,7 +360,12 @@ const canRenew = computed(() => {
             <h3>{{ t('fy.need_h') }}</h3>
             <dl class="needs">
               <template v-for="[k, v, id] in needs" :key="id">
-                <dt>{{ t(k) }}</dt><dd :class="{ unsaid: !v }" :data-need="id">{{ v || t('fy.not_said') }}</dd>
+                <dt>{{ t(k) }}</dt><dd :class="{ unsaid: !v }" :data-need="id">{{ v || t('fy.not_said') }}
+                  <template v-if="id === 'presale_no' && h.presale_no">
+                    <span v-if="h.presale_no.checked_at" class="lts-ok" data-testid="home-presale-checked">✓ {{ t('fy.lts_checked', { d: houseDay(h.presale_no.checked_at) }) }}</span>
+                    <a v-if="h.presale_no.url" :href="h.presale_no.url" target="_blank" rel="noopener nofollow" class="small lts-go">{{ t('fy.no_check') }}</a>
+                    <small v-if="!h.presale_no.checked_at" class="lts-note">{{ t('fy.lts_note') }}</small>
+                  </template></dd>
               </template>
             </dl>
           </section>
@@ -575,6 +580,9 @@ button.lnk { border: 0; background: none; padding: 0; font: inherit; cursor: poi
 .mk-not { margin: 0 0 6px; font-size: 12.5px; }
 .nos p { margin: 0; font-size: 13px; line-height: 1.5; }
 .nos .okno { color: #2f7d3a; font-size: 12px; }
+.lts-ok { color: #2f7d3a; font-size: 12px; margin-left: 6px; }
+.lts-go { margin-left: 6px; }
+.lts-note { display: block; color: var(--muted); font-size: 12px; }
 .more-homes { color: var(--red); text-decoration: none; }
 .bizd { display: inline-block; font-size: 12px; color: #fff; background: #a5532a; border-radius: 4px; padding: 0 6px; margin-inline-end: 6px; }
 .ask { display: grid; gap: 8px; }

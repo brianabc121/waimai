@@ -74,13 +74,15 @@ export const houseCheckFile = (id: number, n: number) => blob(`${A}/homes-checks
 export const decideHouseCheck = (id: number, ok: boolean, reason = '') => post(`${A}/homes-checks/${id}/decide`, { ok, reason })
 // 执照核对 (FY56, FY60): the numbers the stores wrote, looked up in the official list
 export interface AdminHouseLicense {
-  id: number; of: 'brand' | 'staff'; number: string; checked_at?: string; fresh: boolean; checked_by?: string; updated_at: string
+  id: number; of: 'brand' | 'staff' | 'presale'; number: string; checked_at?: string; fresh: boolean; checked_by?: string; updated_at: string
   branch_id: number; store: string; brand?: string; person?: string; country: string; no_name: string; check_url?: string; homes: number
+  // a presale's license to sell (FY58): the home, id being the home's
+  code?: string; title?: string; status?: string
 }
-export const houseLicenses = (f: { todo: boolean; country: string; q: string; offset?: number }) =>
-  get<{ licenses: AdminHouseLicense[] }>(`${A}/homes-licenses?todo=${f.todo ? 1 : 0}&country=${encodeURIComponent(f.country)}&q=${encodeURIComponent(f.q)}&offset=${f.offset ?? 0}`)
+export const houseLicenses = (f: { todo: boolean; presale?: boolean; country: string; q: string; offset?: number }) =>
+  get<{ licenses: AdminHouseLicense[] }>(`${A}/homes-licenses?todo=${f.todo ? 1 : 0}${f.presale ? '&of=presale' : ''}&country=${encodeURIComponent(f.country)}&q=${encodeURIComponent(f.q)}&offset=${f.offset ?? 0}`)
     .then(r => r.licenses)
-export const checkHouseLicense = (id: number, on: boolean) => post(`${A}/homes-licenses/${id}/check`, { on })
+export const checkHouseLicense = (l: Pick<AdminHouseLicense, 'id' | 'of'>, on: boolean) => post(`${A}/homes-licenses/${l.id}/check`, { on, of: l.of })
 
 extend({
   'ad.fy.nav': ['房屋', 'Homes'],
@@ -107,7 +109,10 @@ extend({
   'ad.fy.lc.intro': ['商家填的中介执照号和经纪人号。到官方名单（菲律宾是 PRC）查到了就点“核对过”，一年后要重新核对；号码改了自动变回没核对。',
     'Numbers stores wrote for the agency and its agents. Found in the official list (PRC in the Philippines): mark it; it lasts a year, and a changed number is not checked.'],
   'ad.fy.lc.todo': ['只看没核对的', 'Only to check'], 'ad.fy.lc.q': ['号码、店名、经纪人', 'Number, store, agent'],
-  'ad.fy.lc.of.brand': ['门店', 'Agency'], 'ad.fy.lc.of.staff': ['经纪人', 'Agent'],
+  'ad.fy.lc.of.brand': ['门店', 'Agency'], 'ad.fy.lc.of.staff': ['经纪人', 'Agent'], 'ad.fy.lc.of.presale': ['期房', 'Presale'],
+  'ad.fy.lc.k.agent': ['门店和经纪人的执照号', 'Agency and agent numbers'], 'ad.fy.lc.k.presale': ['期房的预售许可', 'Presales\' licenses to sell'],
+  'ad.fy.lc.intro_presale': ['商家发的期房写的预售许可号（菲律宾是 DHSUD 的 License to Sell）。到官方查到了点“核对过”，房源页那个号旁边写“平台查过”；号码改了自动变回没核对。', 'The license to sell a store wrote on a presale (DHSUD\'s in the Philippines). Found with the authority, mark it checked: the home says Looked up by us beside it; a number changed is not checked any more.'],
+  'ad.fy.lc.c_home': ['房源', 'Home'],
   'ad.fy.lc.c_no': ['号码', 'Number'], 'ad.fy.lc.c_who': ['门店 / 经纪人', 'Agency / agent'], 'ad.fy.lc.c_homes': ['在架房源', 'Homes up'], 'ad.fy.lc.c_state': ['核对', 'Checked'],
   'ad.fy.lc.lookup': ['去官方查', 'Look it up'], 'ad.fy.lc.check': ['核对过', 'Mark checked'], 'ad.fy.lc.uncheck': ['撤销', 'Undo'],
   'ad.fy.lc.fresh': ['{d} 核对 · {who}', 'Checked {d} · {who}'], 'ad.fy.lc.stale': ['{d} 核对过，已过一年', 'Checked {d}, over a year ago'], 'ad.fy.lc.never': ['没核对', 'Not checked'],

@@ -178,17 +178,23 @@ func (s *Server) decideHomeCheck(c *gin.Context) {
 }
 
 func (s *Server) adminHomeLicenses(c *gin.Context) {
-	list, err := s.App.AdminHouseLicenses(c, app.AdminHouseLicenseQuery{Todo: c.Query("todo") == "1", Country: c.Query("country"),
+	list, err := s.App.AdminHouseLicenses(c, app.AdminHouseLicenseQuery{Todo: c.Query("todo") == "1", Presale: c.Query("of") == "presale", Country: c.Query("country"),
 		Q: app.SearchText(c.Query("q"), 60), Offset: offsetOf(c)})
 	reply(c, gin.H{"licenses": list}, err)
 }
 
 func (s *Server) checkHomeLicense(c *gin.Context) {
 	id, ok := idParam(c, "id")
+	// Of presale: a home's license to sell (FY58), id the home's
 	var in struct {
-		On bool `json:"on"`
+		On bool   `json:"on"`
+		Of string `json:"of"`
 	}
 	if !ok || !bind(c, &in) {
+		return
+	}
+	if in.Of == "presale" {
+		reply(c, gin.H{"ok": true}, s.App.CheckHousePresale(c, adminActor(c), id, in.On))
 		return
 	}
 	reply(c, gin.H{"ok": true}, s.App.CheckHouseLicense(c, adminActor(c), id, in.On))

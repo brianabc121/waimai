@@ -379,6 +379,7 @@ extend({
   'fy.prices_h': ['价钱记录', 'Price history'],
   // a store's home (FY54, FY56, FY58)
   'fy.agent_h': ['负责的经纪人', 'Handled by'], 'fy.no': ['{name} No. {n}', '{name} No. {n}'], 'fy.no_check': ['怎么核对', 'How to check'],
+  'fy.lts_checked': ['平台查过 · {d}', 'Looked up by us · {d}'], 'fy.lts_note': ['平台没有替你查过这个号，签之前自己去官方查一下', 'We have not looked this number up: check it with the authority before you sign'],
   'fy.no_checked': ['平台核对过', 'Checked by us'], 'fy.store_homes': ['这家店在租在售的房', 'More homes from this business'],
   // a real estate agent's page (FY55)
   'fy.st_badge': ['房产中介', 'Real estate agency'], 'fy.st_phone': ['手机号已验证', 'Phone checked'], 'fy.st_map': ['地址在地图上', 'On the map'],

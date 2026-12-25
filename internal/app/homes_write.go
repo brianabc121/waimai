@@ -907,6 +907,11 @@ func (a *App) writeHouse(ctx context.Context, by houseBy, code string, in HouseI
 				WHERE id=$1 AND papers_ok_at IS NOT NULL AND house_key IS DISTINCT FROM $2`, old.id, key); err != nil {
 				return err
 			}
+			// so was the license to sell the platform looked up (FY58)
+			if _, err := tx.Exec(ctx, `UPDATE house_listings SET license_checked_at = NULL, license_checked_by = NULL
+				WHERE id=$1 AND license_checked_at IS NOT NULL AND (license_no <> $2 OR kind <> $3)`, old.id, in.LicenseNo, in.Kind); err != nil {
+				return err
+			}
 			sets := strings.Split(strings.Join(strings.Fields(cols), " "), ", ")
 			for i, s := range sets {
 				sets[i] = fmt.Sprintf("%s=$%d", s, i+3)

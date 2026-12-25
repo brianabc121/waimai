@@ -1037,3 +1037,10 @@ func HouseQuietAt(now time.Time, cc string, lat, lng float64) bool {
 func (a *App) TasteOrdersAt(ctx context.Context, now time.Time) (int, error) {
 	return a.tasteOrdersAt(ctx, now)
 }
+
+// the words of a sheet of homes (homes_import.go)
+var (
+	HouseAmountForTest   = houseAmount
+	HouseAgentFeeForTest = houseAgentFeeOf
+	HouseDayForTest      = houseDayOf
+)

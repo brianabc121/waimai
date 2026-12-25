@@ -57,7 +57,8 @@ const where = (c: AdminHouseCheck) => [c.building && [c.building, c.tower].filte
 const who = (c: AdminHouseCheck) => c.branch_id ? [c.store, c.staff].filter(Boolean).join(' · ') : `${c.nickname || '—'} (#${c.customer_id})`
 
 // ---- 执照核对 ----
-const lf = reactive({ todo: true, country: '', q: '' })
+// presale: the licenses to sell of the homes not built yet (FY58)
+const lf = reactive({ todo: true, presale: false, country: '', q: '' })
 const licenses = ref<AdminHouseLicense[]>([]), lmore = ref(false)
 async function loadLicenses(next = false) {
   try {
@@ -68,12 +69,12 @@ async function loadLicenses(next = false) {
 }
 async function mark(l: AdminHouseLicense, on: boolean) {
   busy.value = true
-  try { await checkHouseLicense(l.id, on); note.value = t('ad.fy.ck.done'); error.value = ''; await loadLicenses() } catch (e) { fail(e) }
+  try { await checkHouseLicense(l, on); note.value = t('ad.fy.ck.done'); error.value = ''; await loadLicenses() } catch (e) { fail(e) }
   busy.value = false
 }
 
 let tm = 0
-watch(() => [lf.todo, lf.country, lf.q], () => { window.clearTimeout(tm); tm = window.setTimeout(() => void loadLicenses(), 300) })
+watch(() => [lf.todo, lf.presale, lf.country, lf.q], () => { window.clearTimeout(tm); tm = window.setTimeout(() => void loadLicenses(), 300) })
 watch(status, () => { shut(); void loadChecks() })
 onMounted(() => props.what === 'checks' ? loadChecks() : loadLicenses())
 onBeforeUnmount(shut)
@@ -124,7 +125,11 @@ onBeforeUnmount(shut)
     </template>
 
     <template v-else>
-      <p class="muted small" style="margin:0">{{ t('ad.fy.lc.intro') }}</p>
+      <div class="cyk-tabs">
+        <button v-for="k in (['agent', 'presale'] as const)" :key="k" type="button" :class="{ on: lf.presale === (k === 'presale') }" :data-testid="'cyl-k-' + k"
+          @click="licenses = []; lf.presale = k === 'presale'">{{ t('ad.fy.lc.k.' + k) }}</button>
+      </div>
+      <p class="muted small" style="margin:0">{{ t(lf.presale ? 'ad.fy.lc.intro_presale' : 'ad.fy.lc.intro') }}</p>
       <div class="cyk-bar">
         <input v-model="lf.q" type="search" maxlength="60" :placeholder="t('ad.fy.lc.q')" data-testid="cyl-q" />
         <input v-model="lf.country" class="cc" maxlength="2" :placeholder="t('ad.fy.country')" />
@@ -133,12 +138,13 @@ onBeforeUnmount(shut)
       <div class="card">
         <div v-if="!licenses.length" class="muted small">{{ t('ad.fy.lc.none') }}</div>
         <table v-else class="cyk-table">
-          <thead><tr><th>{{ t('ad.fy.lc.c_no') }}</th><th>{{ t('ad.fy.lc.c_who') }}</th><th>{{ t('ad.fy.lc.c_homes') }}</th><th>{{ t('ad.fy.lc.c_state') }}</th><th></th></tr></thead>
+          <thead><tr><th>{{ t('ad.fy.lc.c_no') }}</th><th>{{ t('ad.fy.lc.c_who') }}</th><th>{{ t(lf.presale ? 'ad.fy.lc.c_home' : 'ad.fy.lc.c_homes') }}</th><th>{{ t('ad.fy.lc.c_state') }}</th><th></th></tr></thead>
           <tbody>
             <tr v-for="l in licenses" :key="l.id" data-testid="cyl-row" :data-id="l.id" :data-of="l.of" :data-fresh="l.fresh">
               <td><b>{{ l.no_name }} {{ l.number }}</b><small>{{ t('ad.fy.lc.of.' + l.of) }} · {{ l.country }}</small></td>
               <td>{{ l.store }}<template v-if="l.brand"> · {{ l.brand }}</template><small v-if="l.person">{{ l.person }}</small></td>
-              <td>{{ l.homes }}</td>
+              <td v-if="l.of === 'presale'"><a :href="`/homes/${l.code}`" target="_blank" rel="noopener">{{ l.title }}</a><small>{{ l.code }} · {{ t('ad.fy.st.' + l.status) }}</small></td>
+              <td v-else>{{ l.homes }}</td>
               <td><small :class="{ ok: l.fresh }">{{ l.fresh ? t('ad.fy.lc.fresh', { d: fmt(l.checked_at), who: l.checked_by || '—' }) : l.checked_at ? t('ad.fy.lc.stale', { d: fmt(l.checked_at) }) : t('ad.fy.lc.never') }}</small></td>
               <td class="acts">
                 <a v-if="l.check_url" :href="l.check_url" target="_blank" rel="noopener nofollow" class="btn small">{{ t('ad.fy.lc.lookup') }}</a>
