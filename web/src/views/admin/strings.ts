@@ -541,7 +541,7 @@ extend({
   'ad.geo.classes_hint': ['搜索索引：决定能不能出现在搜索和 AI 回答里；替人读：有人正在问 AI，AI 当场打开了我们的页面；训练：跟着“AI 训练”开关。非 200 含正常的跳转和已删除页面。', 'Search index: whether we can show in searches and AI answers; reading for someone: someone is asking an AI and it opened our page right then; training: as the “AI training” switch says. “Not 200” includes ordinary redirects and removed pages.'],
   'ad.geo.k_store': ['店铺', 'Stores'], 'ad.geo.k_mall': ['商城首页', 'Mall home'], 'ad.geo.k_city': ['城市页', 'City pages'], 'ad.geo.k_jobs': ['招聘', 'Jobs'],
   'ad.geo.k_job': ['职位', 'A job'], 'ad.geo.k_market': ['二手', 'Second-hand'], 'ad.geo.k_plaza': ['广场', 'Plaza'], 'ad.geo.k_post': ['动态', 'Posts'],
-  'ad.geo.k_news': ['新闻', 'News'], 'ad.geo.k_ship': ['寄快递', 'Shipping'], 'ad.geo.k_brand': ['品牌页', 'Brand pages'], 'ad.geo.k_robots': ['robots.txt', 'robots.txt'], 'ad.geo.k_sitemap': ['站点地图', 'Sitemaps'], 'ad.geo.k_other': ['其他', 'Other'],
+  'ad.geo.k_news': ['新闻', 'News'], 'ad.geo.k_ship': ['寄快递', 'Shipping'], 'ad.geo.k_brand': ['品牌页', 'Brand pages'], 'ad.geo.k_rates': ['汇率', 'Rates'], 'ad.geo.k_robots': ['robots.txt', 'robots.txt'], 'ad.geo.k_sitemap': ['站点地图', 'Sitemaps'], 'ad.geo.k_other': ['其他', 'Other'],
   'ad.geo.days': ['“替人读”每天的次数', 'Reading for someone, by day'],
   'ad.geo.days_sub': ['有人在问 AI，AI 当场打开了我们的页面（按 UTC 日期）', 'Someone asked an AI and it opened our page right then (by UTC date)'],
   'ad.geo.today': ['今天', 'Today'],

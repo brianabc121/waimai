@@ -13,6 +13,8 @@ import { plaza } from './plaza'
 
 extend({
   'xr.title': ['汇率', 'Exchange rates'],
+  'xr.today': ['今日汇率', 'Today’s rates'],
+  'xr.more': ['更多汇率', 'More rates'],
   'xr.ref_of': ['{day}的参考价', 'Reference rates of {day}'],
   'xr.updated': ['更新于 {time}', 'Updated {time}'],
   'xr.guessed': ['不对就点这里换', 'Not right? Tap to change'],
@@ -55,6 +57,8 @@ extend({
   'xr.source': ['来源：各国央行和官方机构公布的参考价，经 Frankfurter 汇总', 'Source: reference rates published by central banks and official bodies, gathered by Frankfurter'],
   'xr.about': ['汇率从哪来', 'About these rates'],
   'xr.wrong': ['数字不对？告诉平台客服', 'A number looks wrong? Tell support'],
+  'xr.wrong_say': ['汇率页这个数好像不对：{line}（{day}）{link}', 'This number on the rates page looks wrong: {line} ({day}) {link}'],
+  'xr.hint': ['今天参考价 1 人民币 = {v} {name}（{day}，只供参考，不会自动改）', 'Today’s reference rate: 1 yuan = {v} {name} ({day}; for reference only, nothing changes by itself)'],
   'xr.disclaimer': ['这是参考价（多家央行公布的中间价汇总），只供参考。去银行、换汇店或汇款时，对方会在这个价上加价，实际换到的会少一些，以对方当时的报价为准。本平台不提供换汇和汇款服务。', 'These are reference rates (the mid rates central banks publish, gathered), for reference only. Banks, money changers and remittance services add their margin, so you get somewhat less; their quote at the time applies. This platform does not change or send money.'],
   'xr.scam_t': ['别找私人换汇', 'Don’t change money with private people'],
   'xr.scam': ['中国驻外使领馆多次提醒：私下找人换汇，对方转进你国内账户的钱可能是诈骗或洗钱的钱，账户会被冻结、还要配合调查；比银行好很多的汇率多半是骗局。请走银行和持牌机构。', 'Chinese embassies have warned many times: money a private changer sends to your account may come from fraud or laundering, and the account can be frozen and investigated. A rate much better than a bank’s is usually a scam. Use banks and licensed businesses.'],
@@ -74,6 +78,7 @@ extend({
   'xr.full': ['已经 {n} 种了', 'Already {n}'],
   'xr.fixed_card': ['大卡不能删', 'The big card stays'],
   'xr.share': ['分享', 'Share'], 'xr.copied': ['链接已复制', 'Link copied'],
+  'xr.copy': ['复制链接', 'Copy link'], 'xr.qr_t': ['用手机扫一扫打开', 'Scan to open on a phone'],
   'xr.others': ['其他货币', 'Other currencies'], 'xr.all_rates': ['全部汇率', 'All rates'],
   'xr.about_t': ['汇率从哪来', 'About these rates'],
   'xr.ab.what_t': ['这些数是什么', 'What these numbers are'],

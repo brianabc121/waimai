@@ -13,7 +13,8 @@ import (
 // HL45 (docs/EXCHANGE_RATE_DESIGN.md §16): the rates page's numbers are only
 // shown. No order, refund, statement, balance, fee or parcel price may use
 // them, so only the page's own files import this package or call the app's
-// fx_*.go: the worker that starts the reads, and the page's handlers.
+// fx_*.go: the worker that starts the reads, the page's handlers, and the
+// public pages' first screen and sitemap, which hand /rates/* to fx_seo.go.
 
 const fxImport = "github.com/brianabc121/waimai/internal/fx"
 
@@ -27,6 +28,9 @@ func fxAllowed(rel string) bool {
 	case strings.HasPrefix(rel, "internal/app/") && strings.HasPrefix(base, "fx_"):
 		return true
 	case rel == "internal/app/worker.go": // starts the hourly read and the history
+		return true
+	case rel == "internal/app/seo_page.go", rel == "internal/app/seo.go":
+		// the pages' first screen and the sitemap send /rates/* to fx_seo.go
 		return true
 	case strings.HasPrefix(rel, "internal/httpapi/") && strings.HasPrefix(base, "fx"):
 		return true

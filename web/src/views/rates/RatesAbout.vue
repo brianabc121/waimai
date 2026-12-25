@@ -6,13 +6,15 @@
 import { onMounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { t } from '../../i18n'
+import { pageTitle } from '../../seo'
 import CustomerNav from '../me/CustomerNav.vue'
 import CustomerTabs from '../me/CustomerTabs.vue'
 import './rates.css'
 
 const router = useRouter()
 const parts = ['what', 'bank', 'when', 'official', 'old', 'wrong'] as const
-onMounted(() => { document.title = t('xr.about_t') })
+// the server's title stays on the first page (seo.ts)
+onMounted(() => { pageTitle(t('xr.about_t')) })
 function back() { if (window.history.state?.back) router.back(); else void router.replace('/rates') }
 </script>
 
@@ -29,7 +31,7 @@ function back() { if (window.history.state?.back) router.back(); else void route
         <section v-for="p in parts" :key="p" class="xr-card">
           <h2>{{ t('xr.ab.' + p + '_t') }}</h2>
           <p>{{ t('xr.ab.' + p) }}</p>
-          <router-link v-if="p === 'wrong'" to="/me/support" class="xr-link">{{ t('xr.wrong') }} ›</router-link>
+          <router-link v-if="p === 'wrong'" to="/me/support/chat" class="xr-link">{{ t('xr.wrong') }} ›</router-link>
         </section>
         <section class="xr-card">
           <h2>{{ t('xr.source_t') }}</h2>
