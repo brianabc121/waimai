@@ -5,19 +5,24 @@
 // the one someone else listed of it, claimed into one; on the side how it
 // looks on a list, what it brought, the link and QR code that ask regulars
 // to recommend it, and its comments, answered, folded or reported in the
-// store's name (never deleted).
+// store's name (never deleted). What people said is wrong on top (HY49):
+// 还在营业 takes the yellow bar down; the rest set aside, the address and
+// hours changed in the shop's settings.
 import QRCode from 'qrcode'
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { t } from '../../i18n'
 import { REPORT_REASONS, communityError, foldComment, reportComment, storeComments, storeReply, when, type PostComment, type PostMedia } from '../../posts'
 import { session } from '../../session'
 import {
-  claimStoreYp, createStoreYp, deleteStoreYp, pauseStoreYp, recLink, setStoreYp, storeYpClaimables, storeYps,
+  claimStoreYp, confirmStoreYp, createStoreYp, deleteStoreYp, pauseStoreYp, recLink, setStoreYp, settleStoreYpFlag, storeYpClaimables, storeYps, ypFlagged,
   type StoreYp, type StoreYpClaimable, type StoreYpIn, type StoreYpPage, type YpStats,
 } from '../../storeYp'
 import { copyText } from '../../voids'
 import { HIRE_LANGS } from '../../jobs'
-import { YP_INTRO_MAX, YP_LANGS_MAX, YP_NAME_MAX, YP_PHOTOS_MAX, YP_PRICE_MAX, YP_TAGLINE_MAX, catName, langNameYp, ypCategories, ypError, type YpCard, type YpCatRef, type YpCategory } from '../../yp'
+import {
+  YP_INTRO_MAX, YP_LANGS_MAX, YP_NAME_MAX, YP_PHOTOS_MAX, YP_PRICE_MAX, YP_TAGLINE_MAX, catName, hoursText as fixHours, langNameYp, ypBarDays, ypCategories, ypDate, ypError,
+  type YpCard, type YpCatRef, type YpCategory,
+} from '../../yp'
 import { newKey } from '../../api'
 import { uploadPostImage } from '../feed/postUpload'
 import { brandsHere } from '../../brands'
@@ -46,6 +51,7 @@ async function load() {
   try {
     const [p, c] = await Promise.all([storeYps(bid), cats.value.length ? Promise.resolve(cats.value) : ypCategories()])
     page.value = p; cats.value = c
+    ypFlagged.value = p.entries.filter(e => e.flags).length
     if (!p.brands.some(b => b.id === brand.value)) brand.value = p.brands[0]?.id ?? 0
   } catch (e) { error.value = ypError(e) }
 }
@@ -112,6 +118,14 @@ async function pause(e: StoreYp, off: boolean) {
 async function remove(e: StoreYp) {
   if (!window.confirm(t('yp.sm.del_confirm', { name: e.name }))) return
   try { await deleteStoreYp(bid, e.code); if (editing.value === e.code) editing.value = ''; await load() } catch (err) { oops(err) }
+}
+// ---- what people said is wrong (HY49) ----
+const flagged = computed(() => page.value?.entries.filter(e => e.flags) ?? [])
+async function still(e: StoreYp) {
+  try { await confirmStoreYp(bid, e.code); say(t('yp.sm.still_done')); await load() } catch (err) { oops(err) }
+}
+async function settle(e: StoreYp, id: number) {
+  try { await settleStoreYpFlag(bid, e.code, id); await load() } catch (err) { oops(err) }
 }
 const preview = (e: StoreYp) => window.open(`/directory/${e.code}`, '_blank', 'noopener')
 
@@ -195,6 +209,23 @@ const hoursText = (e: StoreYp) => {
     <div v-if="!page && !error" class="muted">{{ t('loading') }}</div>
     <template v-else-if="page">
       <div v-if="page.mode !== 'open'" class="banner" data-testid="store-yp-mode">{{ t(page.mode === 'off' ? 'yp.sm.mode_off' : 'yp.sm.mode_view') }}</div>
+      <section v-if="flagged.length" class="ox-panel sy-flags" data-testid="store-yp-flags">
+        <div class="ox-panel-h"><h2>⚠ {{ t('yp.sm.flags_h') }}</h2><small class="muted">{{ t('yp.sm.flags_sub') }}</small></div>
+        <div v-for="e in flagged" :key="e.code" class="sy-fl" data-testid="store-yp-flagged" :data-code="e.code">
+          <b>{{ e.name }}</b>
+          <template v-if="e.flags?.bar">
+            <p class="sy-bar">{{ e.state === 'folded' ? t('yp.sm.bar_folded', { what: t('yp.fr.' + e.flags.bar) })
+              : t('yp.sm.bar', { what: t('yp.fr.' + e.flags.bar), days: ypBarDays(e.flags.bar_days), d: e.flags.bar_until ? ypDate(e.flags.bar_until) : '' }) }}</p>
+            <button type="button" class="btn primary small" data-testid="store-yp-still" @click="still(e)">{{ t('yp.sm.still') }}</button>
+          </template>
+          <div v-for="x in e.flags?.open ?? []" :key="x.id" class="sy-line" data-testid="store-yp-flag" :data-reason="x.reason">
+            <div><b>{{ t('yp.flagged_x', { what: t('yp.fr.' + x.reason) }) }}</b>
+              <small class="muted">{{ [ypDate(x.at), x.note, x.fix?.address ? t('yp.fix_addr', { v: x.fix.address }) : '', x.fix?.hours ? t('yp.fix_hours', { v: fixHours(x.fix.hours) }) : ''].filter(Boolean).join(' · ') }}</small></div>
+            <span class="ox-ops"><button type="button" class="op" data-testid="store-yp-flag-ok" @click="settle(e, x.id)">{{ t('yp.sm.ignore') }}</button></span>
+          </div>
+          <p v-if="e.flags?.open.some(x => x.reason === 'wrong_address' || x.reason === 'wrong_hours')" class="muted small">ⓘ {{ t('yp.sm.flag_sync') }}</p>
+        </div>
+      </section>
       <div v-if="!own" class="ox-panel ox-empty" data-testid="store-yp-not-open">{{ t('yp.sm.not_open') }}</div>
       <div v-else class="sy-grid">
         <div class="ox-stack">
@@ -401,4 +432,8 @@ const hoursText = (e: StoreYp) => {
   .sy-sync > div > small { display: none; }
   .sy-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
+.sy-flags { margin-bottom: 14px; border: 1px solid #f0d49a; background: #fffaf0; }
+.sy-fl { display: grid; gap: 6px; justify-items: start; padding: 8px 0; border-top: 1px solid #f3e6c8; }
+.sy-fl > .sy-line { justify-self: stretch; }
+.sy-bar { margin: 0; color: #7a4c00; font-size: 13.5px; line-height: 1.6; }
 </style>

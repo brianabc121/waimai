@@ -1,12 +1,15 @@
 <script setup lang="ts">
-// The store's 竞价推广 page, its 推广金 (docs/MALL_ADS_DESIGN.md §9, mockup
-// 06): what the merchant has to spend on its sponsored listings, the
+// The store's 竞价推广 page (docs/MALL_ADS_DESIGN.md §10): 概况, 推广计划 and
+// 点击明细 are their own files (TgOverview, TgPlanEdit, TgClicks); this one
+// holds the tabs and the 推广金 (§9, mockup 06): what the merchant has to
+// spend on its sponsored listings, the
 // record of the book, topping it up by transfer and asking for it back, and
 // beside it the merchant's two other books with the platform, each kept on
 // its own (brian 2026-12-24: "两边是彼此独立的两个额度"). Every amount is
 // the server's. Looking is for those who see the bills; paying in and
 // asking back are the owner's, as paying the platform's fees is.
 import { computed, onMounted, reactive, ref } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import { blob, get, post } from '../api'
 import { exactMinor } from '../amountText'
 import { money, t } from '../i18n'
@@ -16,9 +19,22 @@ import { type TgPage, type TgRefund, type TgTopup, tgError, tgSigned } from '../
 import '../fees'
 import '../officeStrings'
 import TgPay from './TgPay.vue'
+import TgOverview from './TgOverview.vue'
+import TgPlanEdit from './TgPlanEdit.vue'
+import TgClicks from './TgClicks.vue'
 import { clock, dayOf } from './staff/time'
 
 const base = `/merchant/branches/${session.branchId!}/tg`
+type Tab = 'overview' | 'plan' | 'clicks' | 'wallet'
+const TABS: Tab[] = ['overview', 'plan', 'clicks', 'wallet']
+const route = useRoute(), router = useRouter()
+const tab = computed<Tab>(() => TABS.includes(route.query.tab as Tab) ? route.query.tab as Tab : 'overview')
+const planBrand = computed(() => Number(route.query.brand) || undefined)
+function go(k: string, brand?: number) {
+  notice.value = ''
+  router.replace({ query: k === 'overview' ? {} : { tab: k, ...(brand ? { brand: String(brand) } : {}) } })
+  if (k === 'wallet') load()
+}
 const page = ref<TgPage | null>(null)
 const error = ref(''), notice = ref(''), busy = ref(false)
 const tz = computed(() => page.value?.timezone || 'Asia/Manila')
@@ -97,9 +113,15 @@ async function withdrawRefund(r: TgRefund) {
   <div class="ox warm">
   <div class="page ox-page tg" data-testid="tg-page">
     <div class="ox-head">
-      <div><h1>{{ t('tg.nav') }}</h1><p class="ox-sub">{{ t('tg.hint') }}</p></div>
+      <div><h1>{{ t('tg.nav') }}</h1><p v-if="tab === 'wallet'" class="ox-sub">{{ t('tg.hint') }}</p></div>
     </div>
-    <div class="ox-tabs" role="tablist"><button role="tab" class="on" data-testid="tg-tab-wallet">{{ t('tg.t.wallet') }}</button></div>
+    <div class="ox-tabs" role="tablist">
+      <button v-for="k in TABS" :key="k" role="tab" :class="{ on: tab === k }" :aria-selected="tab === k" :data-testid="'tg-tab-' + k" @click="go(k)">{{ t('tg.t.' + k) }}</button>
+    </div>
+    <TgOverview v-if="tab === 'overview'" class="tabbed" @go="go" />
+    <TgPlanEdit v-else-if="tab === 'plan'" class="tabbed" :brand="planBrand" @go="go" />
+    <TgClicks v-else-if="tab === 'clicks'" class="tabbed" />
+    <template v-else>
     <div v-if="error" class="banner bad" data-testid="tg-error">{{ error }}</div>
     <div v-if="notice" class="banner ok" data-testid="tg-notice" @click="notice = ''">{{ notice }}</div>
 
@@ -228,11 +250,13 @@ async function withdrawRefund(r: TgRefund) {
       </aside>
     </div>
     <TgPay v-if="paying && page" :currency="cur" :available="available" :tz="tz" @close="payClosed" @sent="sent" />
+    </template>
   </div>
   </div>
 </template>
 
 <style scoped>
+.tabbed { margin-top: 12px; }
 .cols { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 16px; align-items: start; margin-top: 12px; }
 @media (max-width: 1000px) { .cols { grid-template-columns: 1fr; } }
 .now { display: flex; gap: 16px; align-items: center; flex-wrap: wrap; border-color: #e7b9a4; background: #fff7f1; }

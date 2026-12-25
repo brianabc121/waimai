@@ -966,6 +966,12 @@ type ypRow struct {
 	StorePaused bool
 	StoreHire   bool
 	MergedInto  int64
+	// the yellow bar and why (HY33), last asked whether it is still there
+	// (HY35), its numbers hidden for a complaint (HY34)
+	FlagUntil  *time.Time
+	FlagReason string
+	AskedAt    *time.Time
+	HeldAt     *time.Time
 	// its post: its state, its recommendations and comments
 	PostStatus string
 	Likes      int
@@ -977,7 +983,7 @@ const ypCols = `e.id, e.code, e.kind, coalesce(e.customer_id, 0), coalesce(e.bra
 	e.messengers, e.website, e.place_mode, e.address, e.lat, e.lng, e.visit_km, e.area, coalesce(e.plaza_id, 0), e.country_code, e.tz, e.hours,
 	e.rest_until, e.langs, e.price_note, e.status, e.fold_why, e.verified, e.confirmed_at, coalesce(e.post_id, 0), e.reveals, e.views,
 	e.changed_at, e.created_at, e.updated_at, e.logo, e.cover, e.store_slug, e.store_paused, e.store_hire, coalesce(e.merged_into, 0),
-	coalesce(p.status, 'deleted'), ` + ypLikesSQL + `, coalesce(p.comments, 0)`
+	e.flag_until, e.flag_reason, e.asked_at, e.held_at, coalesce(p.status, 'deleted'), ` + ypLikesSQL + `, coalesce(p.comments, 0)`
 
 const ypFrom = ` FROM yp_entries e LEFT JOIN posts p ON p.id = e.post_id`
 
@@ -992,7 +998,7 @@ func scanYpWith(r pgx.CollectableRow, more ...any) (*ypRow, error) {
 		&e.Address, &e.Lat, &e.Lng, &e.VisitKm, &e.Area, &e.PlazaID, &e.Country, &e.TZ, &hours, &e.RestUntil, &e.Langs, &e.PriceNote,
 		&e.Status, &e.FoldWhy, &e.Verified, &e.ConfirmedAt, &e.PostID, &e.Reveals, &e.Views, &e.ChangedAt, &e.CreatedAt, &e.UpdatedAt,
 		&e.Logo, &e.Cover, &e.StoreSlug, &e.StorePaused, &e.StoreHire, &e.MergedInto,
-		&e.PostStatus, &e.Likes, &e.Comments}, more...)...); err != nil {
+		&e.FlagUntil, &e.FlagReason, &e.AskedAt, &e.HeldAt, &e.PostStatus, &e.Likes, &e.Comments}, more...)...); err != nil {
 		return nil, err
 	}
 	_ = json.Unmarshal(photos, &e.Photos)
@@ -1253,25 +1259,11 @@ func (a *App) DeleteYp(ctx context.Context, customerID int64, code string) error
 // YpPhoneCode texts a code to a number the customer puts on an entry: a
 // mobile number; CodesDay a day for the number, beside the limits of every code.
 func (a *App) YpPhoneCode(ctx context.Context, customerID int64, raw, country, ip string) (string, error) {
-	yr, err := a.ypRules(ctx, a.DB)
-	if err != nil {
-		return "", err
-	}
 	n, err := phoneOf(raw, strings.ToUpper(strings.TrimSpace(country)), phone.SMS)
 	if err != nil {
 		return "", err
 	}
-	return a.sendCode(ctx, n, ip, CodeYpPhone, func(tx pgx.Tx) error {
-		var today int
-		if err := tx.QueryRow(ctx, `SELECT count(*) FROM phone_verifications WHERE phone=$1 AND purpose=$2 AND NOT unsent
-			AND created_at > now() - interval '24 hours'`, n, CodeYpPhone).Scan(&today); err != nil {
-			return err
-		}
-		if today >= yr.CodesDay {
-			return Err(http.StatusTooManyRequests, "OTP_DAILY_LIMIT", "too many codes today, please try again tomorrow")
-		}
-		return nil
-	})
+	return a.ypSendCode(ctx, n, ip)
 }
 
 // YpPhoneCheck takes the code texted to a number: it is checked for the

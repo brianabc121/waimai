@@ -34,6 +34,16 @@ func (s *Server) ypRoutes(api, auth, admin *gin.RouterGroup) {
 	api.PUT("/customer/yp/:code/pause", w, s.pauseYp)
 	api.DELETE("/customer/yp/:code", w, s.deleteYp)
 	api.PUT("/customer/yp/comments/:id/fold", w, s.foldYpComment)
+	// keeping them true (HY33–HY36, HY39–HY43): 报错, 还在营业, 认领, 号码投诉
+	api.POST("/yp/entries/:code/flag", w, s.flagYp)
+	api.GET("/customer/yp/:code/flags", s.ypFlags)
+	api.PUT("/customer/yp/:code/confirm", w, s.confirmYp)
+	api.PUT("/customer/yp/:code/flags/:id", w, s.settleYpFlag)
+	api.POST("/yp/entries/:code/claim-code", s.limit(s.otpLimit), s.ypClaimCode)
+	api.POST("/yp/entries/:code/claim", w, s.claimYp)
+	api.POST("/yp/entries/:code/claim-ask", w, s.askYpClaim)
+	api.POST("/yp/entries/:code/number-code", s.limit(s.otpLimit), s.ypNumberCode)
+	api.POST("/yp/entries/:code/number", w, s.complainYpNumber)
 
 	// a store's (HY44): 市场营销 → 黄页, for those who write its posts
 	b := "/merchant/branches/:bid/yp"
@@ -42,6 +52,8 @@ func (s *Server) ypRoutes(api, auth, admin *gin.RouterGroup) {
 	auth.PUT(b+"/:code", s.storeSetYp)
 	auth.PUT(b+"/:code/pause", s.storePauseYp)
 	auth.DELETE(b+"/:code", s.storeDeleteYp)
+	auth.PUT(b+"/:code/confirm", s.storeConfirmYp)
+	auth.PUT(b+"/:code/flags/:id", s.storeSettleYpFlag)
 	auth.GET("/merchant/branches/:bid/yp-claimable", s.storeYpClaimables)
 	auth.POST("/merchant/branches/:bid/yp-claim", s.storeClaimYp)
 
@@ -49,6 +61,10 @@ func (s *Server) ypRoutes(api, auth, admin *gin.RouterGroup) {
 	admin.GET("/community/yp/:id", s.adminYp)
 	admin.PATCH("/community/yp/:id", s.adminSetYp)
 	admin.POST("/community/yp/:id/block", s.adminYpBlock)
+	admin.GET("/community/yp-claims", s.adminYpClaims)
+	admin.POST("/community/yp-claims/:id", s.adminDecideYpClaim)
+	admin.GET("/community/yp-numbers", s.adminYpNumbers)
+	admin.POST("/community/yp-numbers/:id", s.adminDecideYpNumber)
 	admin.GET("/community/yp-categories", s.adminYpCategories)
 	admin.POST("/community/yp-categories", s.adminSaveYpCategory)
 	admin.PUT("/community/yp-categories/:id", s.adminSaveYpCategory)
@@ -212,6 +228,112 @@ func (s *Server) foldYpComment(c *gin.Context) {
 	reply(c, gin.H{"ok": true}, s.App.FoldYpComment(c, cu.ID, id, in.On))
 }
 
+// ---- keeping them true ----
+
+func (s *Server) flagYp(c *gin.Context) {
+	cu, ok := s.me(c)
+	var in app.YpFlagIn
+	if !ok || !bind(c, &in) {
+		return
+	}
+	reply(c, gin.H{"ok": true}, s.App.FlagYp(c, cu.ID, strings.ToUpper(c.Param("code")), in))
+}
+
+func (s *Server) ypFlags(c *gin.Context) {
+	if cu, ok := s.me(c); ok {
+		out, err := s.App.YpFlagsOf(c, cu.ID, strings.ToUpper(c.Param("code")))
+		reply(c, out, err)
+	}
+}
+
+func (s *Server) confirmYp(c *gin.Context) {
+	if cu, ok := s.me(c); ok {
+		reply(c, gin.H{"ok": true}, s.App.ConfirmYp(c, cu.ID, strings.ToUpper(c.Param("code"))))
+	}
+}
+
+func (s *Server) settleYpFlag(c *gin.Context) {
+	cu, ok := s.me(c)
+	if !ok {
+		return
+	}
+	id, ok := idParam(c, "id")
+	var in struct {
+		Adopt bool `json:"adopt"`
+	}
+	if !ok || !bind(c, &in) {
+		return
+	}
+	reply(c, gin.H{"ok": true}, s.App.SettleYpFlag(c, cu.ID, strings.ToUpper(c.Param("code")), id, in.Adopt))
+}
+
+// ypCodeSent answers a code texted: with it when OTP_DEV_ECHO=true.
+func ypCodeSent(c *gin.Context, code string, err error) {
+	if err != nil {
+		fail(c, err)
+		return
+	}
+	out := gin.H{"sent": true}
+	if code != "" {
+		out["dev_code"] = code
+	}
+	c.JSON(200, out)
+}
+
+type ypNumberIn struct {
+	Phone int    `json:"phone"`
+	Code  string `json:"code"`
+}
+
+func (s *Server) ypClaimCode(c *gin.Context) {
+	cu, ok := s.me(c)
+	var in ypNumberIn
+	if !ok || !bind(c, &in) {
+		return
+	}
+	code, err := s.App.YpClaimCode(c, cu.ID, strings.ToUpper(c.Param("code")), in.Phone, c.ClientIP())
+	ypCodeSent(c, code, err)
+}
+
+func (s *Server) claimYp(c *gin.Context) {
+	cu, ok := s.me(c)
+	var in app.YpClaimIn
+	if !ok || !bind(c, &in) {
+		return
+	}
+	out, err := s.App.ClaimYp(c, cu.ID, strings.ToUpper(c.Param("code")), in)
+	reply(c, out, err)
+}
+
+func (s *Server) askYpClaim(c *gin.Context) {
+	cu, ok := s.me(c)
+	var in app.YpClaimAsk
+	if !ok || !bind(c, &in) {
+		return
+	}
+	id, err := s.App.AskYpClaim(c, cu.ID, strings.ToUpper(c.Param("code")), in)
+	reply(c, gin.H{"id": id}, err)
+}
+
+func (s *Server) ypNumberCode(c *gin.Context) {
+	cu, ok := s.me(c)
+	var in ypNumberIn
+	if !ok || !bind(c, &in) {
+		return
+	}
+	code, err := s.App.YpNumberCode(c, cu.ID, strings.ToUpper(c.Param("code")), in.Phone, c.ClientIP())
+	ypCodeSent(c, code, err)
+}
+
+func (s *Server) complainYpNumber(c *gin.Context) {
+	cu, ok := s.me(c)
+	var in ypNumberIn
+	if !ok || !bind(c, &in) {
+		return
+	}
+	reply(c, gin.H{"ok": true}, s.App.ComplainYpNumber(c, cu.ID, strings.ToUpper(c.Param("code")), in.Phone, in.Code))
+}
+
 // ---- the platform's ----
 
 func (s *Server) adminYps(c *gin.Context) {
@@ -245,6 +367,39 @@ func (s *Server) adminYpBlock(c *gin.Context) {
 		return
 	}
 	reply(c, gin.H{"ok": true}, s.App.BlockYpKeeper(c, adminActor(c), id, in.Days, in.Note))
+}
+
+func (s *Server) adminYpClaims(c *gin.Context) {
+	list, err := s.App.AdminYpClaims(c, c.Query("status"))
+	reply(c, gin.H{"claims": list}, err)
+}
+
+type ypDecideIn struct {
+	Yes bool   `json:"yes"`
+	Why string `json:"why"`
+}
+
+func (s *Server) adminDecideYpClaim(c *gin.Context) {
+	id, ok := idParam(c, "id")
+	var in ypDecideIn
+	if !ok || !bind(c, &in) {
+		return
+	}
+	reply(c, gin.H{"ok": true}, s.App.DecideYpClaim(c, adminActor(c), id, in.Yes, in.Why))
+}
+
+func (s *Server) adminYpNumbers(c *gin.Context) {
+	list, err := s.App.AdminYpNumbers(c, c.Query("status"))
+	reply(c, gin.H{"complaints": list}, err)
+}
+
+func (s *Server) adminDecideYpNumber(c *gin.Context) {
+	id, ok := idParam(c, "id")
+	var in ypDecideIn
+	if !ok || !bind(c, &in) {
+		return
+	}
+	reply(c, gin.H{"ok": true}, s.App.DecideYpNumber(c, adminActor(c), id, in.Yes, in.Why))
 }
 
 func (s *Server) adminYpCategories(c *gin.Context) {
@@ -376,6 +531,22 @@ func (s *Server) storePauseYp(c *gin.Context) {
 		return
 	}
 	reply(c, gin.H{"ok": true}, s.App.PauseStoreYp(c, bid, currentUser(c).ID, strings.ToUpper(c.Param("code")), in.Off))
+}
+
+func (s *Server) storeConfirmYp(c *gin.Context) {
+	if bid, ok := branchScope(c, pPost); ok {
+		reply(c, gin.H{"ok": true}, s.App.ConfirmStoreYp(c, bid, currentUser(c).ID, strings.ToUpper(c.Param("code"))))
+	}
+}
+
+func (s *Server) storeSettleYpFlag(c *gin.Context) {
+	bid, ok := branchScope(c, pPost)
+	if !ok {
+		return
+	}
+	if id, ok := idParam(c, "id"); ok {
+		reply(c, gin.H{"ok": true}, s.App.SettleStoreYpFlag(c, bid, strings.ToUpper(c.Param("code")), id))
+	}
 }
 
 func (s *Server) storeDeleteYp(c *gin.Context) {

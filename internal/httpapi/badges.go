@@ -56,6 +56,9 @@ func (s *Server) badges() map[string]struct {
 		"comments": {pPost, func(c *gin.Context, bid int64) (any, error) { return s.App.StorePostBadge(c, bid) }},
 		"meetups":  {pPost, func(c *gin.Context, bid int64) (any, error) { return s.App.StoreMeetupBadge(c, bid) }},
 		"hires":    {pHire, func(c *gin.Context, bid int64) (any, error) { return s.App.HireBadge(c, bid) }},
+		// the store's directory entries people said are wrong, not yet answered
+		// (docs/YELLOW_PAGES_DESIGN.md HY49)
+		"yp": {pPost, func(c *gin.Context, bid int64) (any, error) { return s.App.StoreYpBadge(c, bid) }},
 	}
 }
 
