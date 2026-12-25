@@ -5,7 +5,7 @@
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { intlTag, t } from '../i18n'
 import { bytesText, clock, secsOf } from './plan'
-import { again, askedSecs, clear, cutTo, drop, holdForWifi, job, onCellular, outOf, pause, PERSON, sendRaw, takeOver, toGo, toSend } from './send'
+import { again, askedSecs, clear, coverAgain, cutTo, drop, holdForWifi, job, onCellular, outOf, pause, PERSON, sendRaw, takeOver, toGo, toSend } from './send'
 import { shownCards } from './shown'
 import { timeText, videoError } from './strings'
 import VideoCover from './VideoCover.vue'
@@ -102,6 +102,9 @@ const askCut = computed(() => job.step === 'cut')
     <p v-if="job.step === 'run' && job.off" class="tip">{{ t('vdo.off_note') }}</p>
     <div v-if="cell" class="tip cell" data-testid="video-cell"><span>{{ t('vdo.cell', { size: bytesText(out) }) }}</span>
       <button type="button" class="btn small" @click="holdForWifi(true)">{{ t('vdo.cell_wait') }}</button><button type="button" class="btn small" @click="told = true">{{ t('vdo.cell_go') }}</button></div>
+    <p v-if="job.cover?.mine && job.cover.saving" class="tip" role="status" data-testid="video-cover-saving">{{ t('vdo.k.saving') }}</p>
+    <div v-else-if="job.cover?.mine && job.cover.bad" class="tip bad cell" role="alert" data-testid="video-cover-bad"><span>{{ t('vdo.k.bad') }}</span>
+      <button type="button" class="btn small" data-testid="video-cover-again" @click="coverAgain()">{{ t('vdo.y.again') }}</button></div>
     <p v-if="job.wrong" class="tip bad" data-testid="video-wrong">{{ t('vdo.wrong', { name: job.name }) }}</p>
     <div class="acts">
       <button v-if="job.step === 'cut'" type="button" class="btn primary small" data-testid="video-cut" @click="trim = true">{{ t('vdo.b.cut') }}</button>

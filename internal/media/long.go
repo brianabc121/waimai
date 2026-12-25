@@ -138,19 +138,32 @@ func (v *LongVideo) Close() {
 
 // ---- the pieces on their way ----
 
-// framed reads pieces one after the other, each after its length.
+// framed reads pieces one after the other, each after its length. A request
+// reads its body in a goroutine of its own, that may still be at it when the
+// answer is here and the body is closed: one at a time (review d70f746
+// B49-9: the whole worker went down).
 type framed struct {
+	mu   sync.Mutex
+	done bool
 	left []Piece
 	cur  io.Reader
 	shut io.Closer
 }
+
+// errShut: read on after it was closed.
+var errShut = errors.New("media: the pieces are closed")
 
 // Pieces is the pieces as one stream, each opened when its turn comes. Close
 // it: a piece may still be open.
 func Pieces(pieces []Piece) io.ReadCloser { return &framed{left: pieces} }
 
 func (f *framed) Read(p []byte) (int, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	for {
+		if f.done {
+			return 0, errShut
+		}
 		if f.cur == nil {
 			if len(f.left) == 0 {
 				return 0, io.EOF
@@ -168,7 +181,7 @@ func (f *framed) Read(p []byte) (int, error) {
 		}
 		n, err := f.cur.Read(p)
 		if err == io.EOF {
-			f.Close()
+			_ = f.drop()
 			if n > 0 {
 				return n, nil
 			}
@@ -179,6 +192,14 @@ func (f *framed) Read(p []byte) (int, error) {
 }
 
 func (f *framed) Close() error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.done = true
+	return f.drop()
+}
+
+// drop closes the piece being read.
+func (f *framed) drop() error {
 	f.cur = nil
 	if f.shut != nil {
 		err := f.shut.Close()
@@ -282,7 +303,8 @@ type clip struct {
 
 type vidStream struct {
 	codec, pix, hash, transfer string
-	w, h, rot                  int // as shown: turned, square pixels
+	matrix                     string // how its colours are written (color_space); "" when it does not say
+	w, h, rot                  int    // as shown: turned, square pixels
 	fps, secs                  float64
 	kbps                       int
 }
@@ -346,6 +368,7 @@ func look(ctx context.Context, path string) (*clip, error) {
 			SAR      string `json:"sample_aspect_ratio"`
 			Pix      string `json:"pix_fmt"`
 			Transfer string `json:"color_transfer"`
+			Matrix   string `json:"color_space"`
 			Avg      string `json:"avg_frame_rate"`
 			Dur      string `json:"duration"`
 			Start    string `json:"start_time"`
@@ -374,7 +397,7 @@ func look(ctx context.Context, path string) (*clip, error) {
 		switch {
 		case s.Type == "video" && !video && s.Disp.Still == 0 && s.W > 0 && s.H > 0:
 			video = true
-			v := vidStream{codec: s.Codec, pix: s.Pix, hash: s.Hash, transfer: s.Transfer, w: s.W, h: s.H,
+			v := vidStream{codec: s.Codec, pix: s.Pix, hash: s.Hash, transfer: s.Transfer, matrix: s.Matrix, w: s.W, h: s.H,
 				fps: ratio(s.Avg), secs: looseFloat(s.Dur), kbps: looseInt(s.Rate) / 1000}
 			if r := ratio(s.SAR); r > 0.01 && r < 100 && math.Abs(r-1) > 0.01 {
 				v.w = int(math.Round(float64(v.w) * r))
@@ -515,15 +538,18 @@ func (l Local) Long(ctx context.Context, pieces io.Reader, in LongIn) (*LongVide
 		total += clips[i].v.secs
 	}
 	first := clips[0]
+	// sure: the file says how long it is. One that does not (a browser's
+	// recording often) is cut where it was asked to be: to its end, what was
+	// cut off went out (review d70f746 B49-3); its length is seen once made
+	sure := in.Segs || first.v.secs > 0
 	if !in.Segs {
-		if in.End == 0 || in.End > first.v.secs {
+		if sure && (in.End == 0 || in.End > first.v.secs) {
 			in.End = first.v.secs
 		}
-		if total = 0; first.v.secs > 0 {
+		if total = 0; in.End > 0 {
 			total = in.End - in.Start
 		}
 	}
-	// the length a file does not say is seen once it is made
 	if total > float64(in.MaxSec)+2 {
 		return nil, fail(CodeLong, fmt.Sprintf("the video is longer than %d minutes", in.MaxSec/60))
 	}
@@ -539,6 +565,15 @@ func (l Local) Long(ctx context.Context, pieces io.Reader, in LongIn) (*LongVide
 			} else if err != nil {
 				return nil, err
 			}
+		}
+		// what was joined is as long as its pieces, picture and sound; if not,
+		// it is drawn again
+		if copied && total > 0 {
+			o, err := look(jctx, dst)
+			if err != nil && jctx.Err() != nil {
+				return nil, err
+			}
+			copied = err == nil && math.Abs(o.v.secs-total) <= 1.5
 		}
 		if !copied {
 			if !in.Render {
@@ -577,9 +612,11 @@ func (l Local) Long(ctx context.Context, pieces io.Reader, in LongIn) (*LongVide
 	if d > float64(in.MaxSec)+2 {
 		return nil, fail(CodeLong, fmt.Sprintf("the video is longer than %d minutes", in.MaxSec/60))
 	}
-	// what was joined is as long as its pieces, picture and sound
-	if !in.SheetsOnly && total > 0 && math.Abs(d-total) > 1.5 {
-		return nil, fmt.Errorf("media: %.2f s came out of %.2f s", d, total)
+	// drawn again and still not as long as the file says: the file is broken
+	// (one not recorded to its end), and is no better the next time (review
+	// d70f746 B49-10: converted five times over, and "send it again")
+	if !in.SheetsOnly && sure && total > 0 && math.Abs(d-total) > 1.5 {
+		return nil, fail(CodeBad, fmt.Sprintf("%.2f s came out of %.2f s", d, total))
 	}
 	v := &LongVideo{LongInfo: LongInfo{Seconds: math.Round(d*1000) / 1000, Width: out.v.w, Height: out.v.h, Audio: out.a != nil, Rendered: !copied}}
 	if err := v.pictures(jctx, dir, out, in.Every); err != nil {
@@ -759,6 +796,24 @@ func fit(w, h, side int) (int, int) {
 	return even(w), even(h)
 }
 
+// colours is how the video's colours are written, as ffmpeg's scale names
+// it; one that does not say is taken as players take it: the small ones as
+// the old televisions', the large ones as HD.
+func (v vidStream) colours() string {
+	switch v.matrix {
+	case "bt709", "fcc", "smpte170m", "smpte240m":
+		return v.matrix
+	case "bt470bg":
+		return "bt470"
+	case "bt2020nc", "bt2020c":
+		return "bt2020"
+	}
+	if min(v.w, v.h) < 720 {
+		return "smpte170m"
+	}
+	return "bt709"
+}
+
 // render draws the video again to the standard.
 func render(ctx context.Context, dir string, clips []*clip, in LongIn, dst string) error {
 	c := clips[0]
@@ -811,6 +866,10 @@ func render(ctx context.Context, dir string, clips []*clip, in LongIn, dst strin
 	if (c.v.transfer == "smpte2084" || c.v.transfer == "arib-std-b67") && toneMaps() {
 		// a phone's HDR in the usual colours, not washed out
 		vf += ",zscale=t=linear:npl=203,format=gbrpf32le,zscale=p=bt709,tonemap=hable:desat=0,zscale=t=bt709:m=bt709:r=tv"
+	} else {
+		// written the way it is marked below (review d70f746 B49-20: only
+		// marked so, the red of a small video came out orange)
+		vf += ":in_color_matrix=" + c.v.colours() + ":out_color_matrix=bt709"
 	}
 	vf += ",setsar=1,format=yuv420p"
 	args = append(args, "-vf", vf, "-c:v", "libx264", "-preset", "veryfast", "-crf", "24",

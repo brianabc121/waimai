@@ -281,11 +281,14 @@ func (v *video) longest() int {
 }
 
 // partKey is where a piece waits in the private bucket; a chat's is sealed.
+// The way it goes is part of it: a video that goes over to being sent as it
+// is starts again, and a piece of before, still on its way, is not taken for
+// one of the new (review d70f746 B49-13).
 func (v *video) partKey(n int) string {
 	if v.chat() {
-		return fmt.Sprintf("%sc%s/%d.bin", storage.TmpPrefix, v.token, n)
+		return fmt.Sprintf("%sc%s/%s/%d.bin", storage.TmpPrefix, v.token, v.route, n)
 	}
-	return fmt.Sprintf("%sv%s/%d", storage.TmpPrefix, v.token, n)
+	return fmt.Sprintf("%sv%s/%s/%d", storage.TmpPrefix, v.token, v.route, n)
 }
 
 // chat: the video is sent into a conversation (videos_chat.go).
@@ -304,6 +307,7 @@ var (
 	videoRe          = regexp.MustCompile(`^` + regexp.QuoteMeta(videoPath) + `([0-9a-f]{32})$`)
 	errVideoNotFound = Err(http.StatusNotFound, "VIDEO_NOT_FOUND", "no such video")
 	errVideosOff     = Err(http.StatusForbidden, "VIDEO_OFF", "the platform takes no new videos for now")
+	errChatVideoGone = Err(http.StatusConflict, "CHAT_VIDEO_SENT", "the video is in the chat already")
 	errVideoState    = Err(http.StatusConflict, "VIDEO_STATE", "this video is no longer being sent")
 )
 
@@ -645,6 +649,7 @@ func (a *App) beginVideo(ctx context.Context, actor UploadActor, in VideoIn, b v
 				if err := failVideo(ctx, tx, open.id, "expired", ""); err != nil {
 					return err
 				}
+				dropped = open
 			case same && !in.Replace:
 				v = open
 				return nil
@@ -876,15 +881,20 @@ func (a *App) VideoPartDone(ctx context.Context, actor UploadActor, id int64, n 
 	if err != nil {
 		return wrap("look at piece", err)
 	}
-	return a.partHere(ctx, id, n)
+	return a.partHere(ctx, id, n, v.route)
 }
 
-// partHere writes a piece down as here. A chat's video whose sender pressed
-// "send" goes on by itself with its last piece.
-func (a *App) partHere(ctx context.Context, id int64, n int) error {
+// partHere writes a piece down as here, that was sent the way route: once
+// the video goes another way it is none of its pieces any more. A chat's
+// video whose sender pressed "send" goes on by itself with its last piece.
+func (a *App) partHere(ctx context.Context, id int64, n int, route string) error {
 	return a.inTx(ctx, func(tx pgx.Tx) error {
 		var asked bool
-		if err := tx.QueryRow(ctx, `UPDATE videos SET touched_at = now() WHERE id=$1 RETURNING asked_at IS NOT NULL`, id).Scan(&asked); err != nil {
+		err := tx.QueryRow(ctx, `UPDATE videos SET touched_at = now() WHERE id=$1 AND route=$2 RETURNING asked_at IS NOT NULL`, id, route).Scan(&asked)
+		if isNoRows(err) {
+			return errVideoState
+		}
+		if err != nil {
 			return err
 		}
 		if _, err := tx.Exec(ctx, `UPDATE video_parts SET done_at = coalesce(done_at, now()) WHERE video_id=$1 AND n=$2`, id, n); err != nil {
@@ -953,7 +963,7 @@ func (a *App) PutVideoPart(ctx context.Context, actor UploadActor, id int64, p V
 	if err := store.PutReader(ctx, storage.Private, v.partKey(p.N), videoPartMime, "", io.LimitReader(body, p.Size), p.Size); err != nil {
 		return wrap("store piece", err)
 	}
-	return a.partHere(ctx, id, p.N)
+	return a.partHere(ctx, id, p.N, v.route)
 }
 
 // VideoSent is what the phone says once every piece is sent: how it went.
@@ -961,14 +971,30 @@ type VideoSent struct {
 	Client json.RawMessage `json:"client"`
 }
 
+// client is what is kept of it: what the page of the numbers reads, in
+// bounds. Anything else a phone may write is left out (review d70f746
+// B49-8: a number too large for the database stopped that page).
+func (s VideoSent) client() []byte {
+	var in struct {
+		// X: how many times faster than it plays it was made; Mbps: how fast
+		// it was sent; Around: through this server, the store out of reach
+		X      float64 `json:"x"`
+		Mbps   float64 `json:"mbps"`
+		Around bool    `json:"around"`
+	}
+	if len(s.Client) == 0 || len(s.Client) > 4096 || json.Unmarshal(s.Client, &in) != nil {
+		return []byte("{}")
+	}
+	in.X, in.Mbps = min(max(in.X, 0), 1000), min(max(in.Mbps, 0), 1e5)
+	b, _ := json.Marshal(in)
+	return b
+}
+
 // FinishVideo hands the pieces over to be put together. Calling it again
 // answers how far it is. A chat's is its sender pressing "send": it goes
 // once every piece is here, which may be later (partHere).
 func (a *App) FinishVideo(ctx context.Context, actor UploadActor, id int64, in VideoSent) (*VideoView, error) {
-	client := []byte("{}")
-	if len(in.Client) > 0 && len(in.Client) <= 4096 && in.Client[0] == '{' && json.Valid(in.Client) && !strings.Contains(string(in.Client), `\u0000`) {
-		client = in.Client
-	}
+	client := in.client()
 	err := a.inTx(ctx, func(tx pgx.Tx) error {
 		v, err := a.sendingVideo(ctx, tx, actor, id, " FOR UPDATE")
 		if err == errVideoState && v.state != "failed" {
@@ -1020,6 +1046,10 @@ func (a *App) VideoToRaw(ctx context.Context, actor UploadActor, id int64) (*Vid
 			return nil
 		}
 		in := VideoIn{Route: "raw", Source: v.source, Start: v.start, End: v.end, Parts: videoParts("raw", v.source.Size, 0)}
+		// as long as its chat takes them, not the plaza (review d70f746 B49-7)
+		if v.chat() {
+			rules.MaxMins = rules.Chat.kind(v.conv.Kind).MaxMins
+		}
 		if err := in.clean(rules); err != nil {
 			return err
 		}
@@ -1069,6 +1099,9 @@ func (a *App) CancelVideo(ctx context.Context, actor UploadActor, id int64) erro
 		if v.chat() && v.state == "failed" {
 			_, err := tx.Exec(ctx, `UPDATE videos SET put_away_at = coalesce(put_away_at, now()) WHERE id=$1`, id)
 			return err
+		}
+		if v.chat() && v.state == "ready" {
+			return errChatVideoGone // it is in the chat: "recall" there takes it back
 		}
 		return failVideo(ctx, tx, id, "cancelled", "")
 	})

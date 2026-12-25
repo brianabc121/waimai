@@ -11,8 +11,11 @@ import { ApiError, apiScope, del, get, post } from '../api'
 import { sendFile, uploadImage } from '../directUpload'
 import type { PostMedia } from '../posts'
 import { knownSecs } from '../mediaTime'
-import { dropKept, kept, keptName, openDesk, sweep, type Desk } from './desk'
+import { dropKept, kept, keptAs, openDesk, sweep, type Desk } from './desk'
 import { asIs, best, bytesOf, here, left, makeOf, outSize, partsOf, rawSecs, secsOf, segOf, whole, type Cut, type Info, type Make, type Room, type Route, type Way } from './plan'
+import { printOf } from './print'
+import { newAwake, noUse, silent, type Lock } from './rules'
+import type { TryDone } from './worker'
 
 // look: reading the file; cut: longer than may be sent, a part has to be
 // chosen; try: trying this phone; ask: the file itself has to be sent, which
@@ -20,7 +23,8 @@ import { asIs, best, bytesOf, here, left, makeOf, outSize, partsOf, rawSecs, sec
 // turn has not come yet; run: made and sent; left: begun earlier, the file
 // is needed again; sent: all there, the server makes it; ready; failed.
 export type Step = '' | 'look' | 'cut' | 'try' | 'ask' | 'busy' | 'wait' | 'run' | 'left' | 'sent' | 'ready' | 'failed'
-export interface Cover { at: number; url: string; saved: string }
+// mine: chosen rather than found; saving: on its way; bad: it did not get there
+export interface Cover { at: number; url: string; saved: string; mine?: boolean; saving?: boolean; bad?: boolean }
 export interface Candidate { at: number; url: string }
 
 const blank = () => ({
@@ -57,6 +61,7 @@ class CannotMake extends Error {}
 const WAITING_MOST = 3 // pieces kept in memory when the browser keeps no files
 const AGAIN = [1, 3, 10, 30]
 const PLAIN_MAX = 20 * 1024 * 1024
+export const SENT = 'CHAT_VIDEO_SENT' // it is in the chat: the server gives it up no more
 const bareInfo: Info = { secs: 0, w: 0, h: 0, rot: 0, codec: '', audio: '', fps: 0, hdr: false, mp4: false, can: false, size: 0, print: '' }
 const sourceOf = (i: Info, name: string) => ({ name, size: i.size, secs: i.secs, w: i.w, h: i.h, codec: i.codec, audio: i.audio, fps: i.fps, hdr: i.hdr, print: i.print })
 
@@ -69,15 +74,16 @@ export const onCellular = () => net()?.type === 'cellular'
 // there, through our server, for every video of this page
 let around = false
 let reached = false
-// the videos on their way here, whose pieces this browser keeps
-const alive = new Set<number>()
+// when the page was last seen again, for a worker the phone stopped meanwhile
+let seenAt = 0
+if (typeof document !== 'undefined') document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') seenAt = Date.now() })
 
 export interface SenderOpts {
   // a chat's video (docs/CHAT_VIDEO_DESIGN.md §6): more of what it is begun
   // with (its message's id, what it quotes); its turn, which comes once the
   // one before it is all sent; whether the one the server says is on its
-  // way may be given up for it (picked and never sent)
-  chat?: { more: () => Record<string, unknown>; turn: () => Promise<void>; replaces: (w: Way) => boolean }
+  // way may be given up for it (picked and never sent); the one that was
+  chat?: { more: () => Record<string, unknown>; turn: () => Promise<void>; replaces: (w: Way) => boolean; replaced: (id: number) => void }
 }
 export type Sender = ReturnType<typeof newSender>
 
@@ -92,6 +98,9 @@ export function newSender(o: SenderOpts = {}) {
   const bell = () => { const b = bells; bells = []; b.forEach(f => f()) }
   const nextBell = (ms = 1000) => new Promise<void>(done => { bells.push(done); setTimeout(done, ms) })
   const mine = (me: number) => { if (me !== run) throw new Over() }
+  let lacked = 0 // how often the server counted fewer pieces than this page
+  let stilled = false // not made for a moment: another one is tried
+  let gaveUp: Promise<unknown> = Promise.resolve() // the one before, taken off the server
   // back in front: what waits looks again at once
   if (typeof document !== 'undefined') document.addEventListener('visibilitychange', bell)
 
@@ -101,28 +110,86 @@ export function newSender(o: SenderOpts = {}) {
     look?.end(); maker?.end(); look = maker = null
     for (const f of flying.values()) f.stop()
     flying = new Map(); ready.clear(); speed = []
+    lacked = 0
     bell()
   }
   function clear() {
     stopAll()
     for (const c of job.covers ?? []) URL.revokeObjectURL(c.url)
     if (job.cover?.url.startsWith('blob:')) URL.revokeObjectURL(job.cover.url)
-    alive.delete(job.id)
     file = null
     Object.assign(job, blank())
   }
-  async function drop() {
+  // giveUp takes one off the server and its pieces out of this browser. It
+  // answers what the server refuses it with; not reached, it is told again.
+  async function giveUp(base: string, id: number, parts: number): Promise<string> {
+    const once = async (): Promise<string | null> => {
+      try { await del(`${base}/videos/${id}`); return '' } catch (e) { return e instanceof ApiError && noUse(e.status, e.code) ? e.code : null }
+    }
+    const no = await once()
+    void (async () => {
+      if (no === null) for (const s of AGAIN) { await wait(s * 1000); if (await once() !== null) break }
+      if (no !== SENT) for (let n = 1; n <= parts; n++) await dropKept(id, n)
+    })()
+    return no ?? ''
+  }
+  // drop gives it up. A chat's that went into the chat meanwhile stays, and
+  // the code says so (review d70f746 B49-11).
+  async function drop(): Promise<string> {
     const { base, id, parts, plain } = job
-    clear()
-    if (!id || plain) return
-    await del(`${base}/videos/${id}`).catch(() => {})
-    for (let n = 1; n <= parts; n++) await dropKept(id, n)
+    if (!id || plain) { clear(); return '' }
+    if (!chat) {
+      clear()
+      gaveUp = giveUp(base, id, parts)
+      await gaveUp
+      return ''
+    }
+    stopAll()
+    const me = run, no = await (gaveUp = giveUp(base, id, parts))
+    if (me !== run) return ''
+    if (no !== SENT) { clear(); return '' }
+    job.step = 'sent'
+    void follow(me)
+    return SENT
   }
   function fail(code: string, details: any = null) {
     stopAll()
     Object.assign(job, { step: 'failed', error: code, details })
   }
   const failBy = (e: unknown) => e instanceof ApiError ? fail(e.code, e.details) : fail('OTHER')
+
+  // ---- asking the worker ----
+  // heed ends a worker that went silent under the page's eyes: what was
+  // asked of it is refused with "quiet", and asked of another.
+  function heed<T>(d: Desk, p: Promise<T>, still = () => false): Promise<T> {
+    const dog = setInterval(() => { if (document.visibilityState === 'visible' && !still() && silent(Date.now(), d.heard(), seenAt)) d.end('quiet') }, 3000)
+    return p.finally(() => clearInterval(dog))
+  }
+  const said = (e: unknown) => String((e as Error)?.message ?? e)
+  // openLook reads a file in a new worker; null: this browser has none that
+  // starts (the look asked after answers with a refusal, not with nothing).
+  async function openLook(f: File): Promise<Info | null> {
+    for (let i = 0; i < 3; i++) {
+      look?.end()
+      let d: Desk
+      try { d = look = openDesk() } catch { look = null; return null }
+      try { return await heed(d, d.ask('open', { file: f })) } catch (e) { if (look !== d || said(e) !== 'quiet') return null }
+    }
+    return null
+  }
+  // tryOut tries how this phone makes it (docs/PLAZA_VIDEO_DESIGN.md §6.2).
+  async function tryOut(q: Make & { at: number; secs: number }): Promise<TryDone> {
+    for (let i = 0; ; i++) {
+      const d = look
+      try {
+        if (!d) throw new Error('no worker')
+        return await heed(d, d.ask('try', q))
+      } catch (e) {
+        if (i || said(e) !== 'quiet' || look !== d || !file) return { ok: false, x: 0, frames: 0, ms: 0, why: said(e) }
+        await openLook(file)
+      }
+    }
+  }
 
   // pick begins with a file; base is /merchant/branches/7, or /customer, or
   // a chat's own address.
@@ -131,15 +198,11 @@ export function newSender(o: SenderOpts = {}) {
     const me = run
     file = f
     Object.assign(job, { base, plaza, room, name: f.name, size: f.size, step: 'look' })
-    let i: Info
-    try {
-      look = openDesk()
-      i = await look.ask('open', { file: f })
-    } catch {
-      i = { ...bareInfo, size: f.size }
-    }
+    const i = await openLook(f) ?? { ...bareInfo, size: f.size }
     if (me !== run) return
-    if (!i.secs) Object.assign(i, await bare(f)) // what the browser's own player says of it
+    if (!i.secs) { const { secs, w, h } = await bare(f); Object.assign(i, { secs, w, h }) } // what the browser's own player says of it
+    if (me !== run) return
+    if (!i.print) i.print = await printOf(f).catch(() => '')
     if (me !== run) return
     job.info = i
     if (!i.secs || !i.print) return fail('BAD')
@@ -158,16 +221,22 @@ export function newSender(o: SenderOpts = {}) {
   // cutTo keeps a part of the file; what was sent of another part is given up.
   async function cutTo(c: Cut) {
     if (!file || !job.info) return
-    const again = !!job.id
+    const { base, plaza, room, name, size, info, cover, covers, asked, hold, paused, id, parts, plain } = job
     stopAll()
     const me = run
-    const { base, plaza, room, name, size, info, cover, covers, asked } = job
-    Object.assign(job, blank(), { base, plaza, room, name, size, info, covers, cover, cut: c, step: 'try', asked })
-    look = openDesk()
-    await look.ask('open', { file }).catch(() => null)
+    // the frames to choose from are of the part kept; a picture of one's own
+    // (at -1) goes with any part (review d70f746 F22-15)
+    for (const x of covers ?? []) URL.revokeObjectURL(x.url)
+    const stays = !!cover && (cover.at < 0 || cover.at >= c.start && cover.at <= c.end)
+    if (cover && !stays) URL.revokeObjectURL(cover.url)
+    // kept for the Wi-Fi or paused, so is this part of it (F22-6)
+    Object.assign(job, blank(), { base, plaza, room, name, size, info, cover: stays ? cover : null, cut: c, step: 'try', asked, hold, paused })
+    // it may be all there already, and is one of the day's: taken off the
+    // server before the next is begun (F22-8)
+    if (id && !plain) gaveUp = giveUp(base, id, parts)
+    await openLook(file)
     if (me !== run) return
-    if (cover && (cover.at < c.start || cover.at > c.end)) { job.cover = null; job.covers = null }
-    await choose(me, again)
+    await choose(me, !!id)
   }
 
   // choose the way it goes (§6.2).
@@ -178,7 +247,7 @@ export function newSender(o: SenderOpts = {}) {
     if (asIs(i, job.cut, room)) { void looks(me); return begin(me, 'copy', replace) }
     job.step = 'try'
     const secs = secsOf(job.cut)
-    const r = await look!.ask('try', { ...job.make, at: job.cut.start + Math.max(0, secs / 2 - 1.5), secs: Math.min(3, secs) }).catch(e => ({ ok: false, x: 0, frames: 0, ms: 0, why: String(e?.message ?? e) }))
+    const r = await tryOut({ ...job.make, at: job.cut.start + Math.max(0, secs / 2 - 1.5), secs: Math.min(3, secs) })
     if (me !== run) return
     void looks(me)
     job.x = r.x; job.why = r.why
@@ -187,27 +256,36 @@ export function newSender(o: SenderOpts = {}) {
     // the file itself: only once the person says so, because of what it costs
     Object.assign(job, { route: 'raw', step: 'ask', details: { replace } })
   }
-  const sendRaw = () => { if (job.step === 'ask') void begin(run, 'raw', !!job.details?.replace) }
+  // pressed twice, it is begun once: the button's step is over at once
+  // (review d70f746 F22-7)
+  function sendRaw() {
+    if (job.step !== 'ask') return
+    job.step = 'try'
+    void begin(run, 'raw', !!job.details?.replace)
+  }
 
   async function begin(me: number, route: Route, replace: boolean) {
     const i = job.info!, room = job.room!
+    let old = replace ? job.details?.open?.id ?? 0 : 0
     try {
+      await gaveUp
+      mine(me)
       if (job.id) { // begun already: the file after all, with the same number
         const w = await post<Way>(`${job.base}/videos/${job.id}/raw`)
         if (me === run) take(w)
       } else {
         if (o.chat) {
           // a chat's waits for the one before it to be all sent
-          const step = job.step
           job.step = 'wait'
           await o.chat.turn()
           mine(me)
-          job.step = step
-          if (room.open && o.chat.replaces(room.open)) replace = true
+          job.step = 'try'
+          if (room.open && o.chat.replaces(room.open)) { replace = true; old ||= room.open.id }
         }
         const w = await post<Way>(`${job.base}/videos`, { route, source: sourceOf(i, job.name), ...job.cut, parts: partsOf(route, i.size, secsOf(job.cut), room), replace, plaza_id: job.plaza || undefined, ...o.chat?.more() })
         if (me !== run) return
         take(w)
+        if (old && old !== w.id) o.chat?.replaced(old)
       }
     } catch (e) {
       if (e instanceof Over || me !== run) return
@@ -217,13 +295,16 @@ export function newSender(o: SenderOpts = {}) {
     if (me === run) void go(me)
   }
   // the one still on its way gives way to this one
-  const takeOver = () => { if (job.step === 'busy') void begin(run, job.route, true) }
+  function takeOver() {
+    if (job.step !== 'busy') return
+    job.step = 'try'
+    void begin(run, job.route, true)
+  }
 
   function take(w: Way) {
     Object.assign(job, { id: w.id, route: w.route, parts: w.parts, got: [...w.got], at: w.at, details: null, error: '' })
-    alive.add(w.id)
     count()
-    void sweep(...alive)
+    void sweep()
     // "send" pressed before the server knew of it
     if (chat && job.asked && !w.chat?.asked) asked()
   }
@@ -318,13 +399,11 @@ export function newSender(o: SenderOpts = {}) {
         while ([...ready.values()].filter(b => !(b instanceof File)).length >= WAITING_MOST) { await nextBell(); mine(me) }
         const c = segOf(n, job.cut, job.room!.seg_secs), before = Date.now()
         try {
-          if (!maker) { maker = openDesk(); await maker.ask('open', { file: file! }) }
+          if (!maker) { maker = openDesk(); await heed(maker, maker.ask('open', { file: file! })) }
           const desk = maker
-          // an iPhone stops the worker while the browser is away, and may not wake it
-          const dog = setInterval(() => { if (document.visibilityState === 'visible' && !job.paused && Date.now() - desk.heard() > 45000) desk.end('quiet') }, 5000)
-          const r = await desk.ask('seg', { ...make, ...c, keep: keptName(job.id, n) }, at => { count(at); bell() }).finally(() => clearInterval(dog))
+          const r = await heed(desk, desk.ask('seg', { ...make, ...c, keep: { id: job.id, n } }, at => { count(at); bell() }), () => job.paused || stilled)
           mine(me)
-          const blob = r.blob ?? await kept(job.id, n)
+          const blob = r.blob ?? (r.kept ? await keptAs(r.kept) : null)
           if (!blob) throw new Error('kept nowhere')
           if (blob.size > job.room!.seg_bytes) { make = { ...make, kbps: Math.round(make.kbps * 0.6) }; throw new Error('too large') }
           ready.set(n, blob); madeOnes.add(n)
@@ -348,13 +427,20 @@ export function newSender(o: SenderOpts = {}) {
 
   // gate waits while it is paused or (for sending) kept for the Wi-Fi.
   async function gate(me: number, sending = true) {
-    while (job.paused || (sending && job.hold)) { mine(me); await nextBell(60000) }
+    while (job.paused || (sending ? job.hold : stilled)) { mine(me); await nextBell(60000) }
     mine(me)
   }
   function pause(on: boolean) {
     job.paused = on
-    void maker?.ask('hold', { on }).catch(() => {})
+    void maker?.ask('hold', { on: on || stilled }).catch(() => {})
     if (on) for (const f of flying.values()) f.stop()
+    bell()
+  }
+  // still: not made while another one is tried, so that the try says how fast
+  // this phone is (review d70f746 F22-13); what is made goes on being sent
+  function still(on: boolean) {
+    stilled = on
+    void maker?.ask('hold', { on: on || job.paused }).catch(() => {})
     bell()
   }
   function holdForWifi(on: boolean) {
@@ -389,13 +475,33 @@ export function newSender(o: SenderOpts = {}) {
         flying.delete(n)
         mine(me)
         if (job.paused || job.hold) { i = -1; count(); continue }
-        if (e instanceof ApiError && e.status >= 400 && e.status < 500 && ![408, 429].includes(e.status) && e.code !== 'UPLOAD_MISSING') throw e
+        if (e instanceof ApiError && e.code === 'VIDEO_STATE') {
+          // it takes no more pieces: a chat's goes in by itself once the last
+          // one is there, and the answer to that one may have been lost
+          // (review d70f746 F22-1)
+          const w = await get<Way>(`${job.base}/videos/${job.id}`).catch(() => null)
+          mine(me)
+          if (w && settled(w)) throw new Over()
+          if (w) throw e
+        } else if (e instanceof ApiError && noUse(e.status, e.code)) throw e
         if (direct && !reached && navigator.onLine !== false && ++missed >= 2) around = true
         if (i >= 1 || navigator.onLine === false) job.off = true
         count()
         await nextTry(AGAIN[Math.min(i, AGAIN.length - 1)] * 1000)
       }
     }
+  }
+
+  // settled shows one that the server says is all there, or over; false: it
+  // is still being sent.
+  function settled(w: Way): boolean {
+    if (w.state === 'uploading') return false
+    stopAll()
+    Object.assign(job, { way: w, off: false })
+    if (w.state === 'failed') Object.assign(job, { step: 'failed', error: 'WAY_' + (w.error || 'server') })
+    else if (w.state === 'ready') job.step = 'ready'
+    else { job.step = 'sent'; void follow(run) }
+    return true
   }
 
   // fly sends the bytes and says how far they are; nothing moving for a minute
@@ -439,9 +545,10 @@ export function newSender(o: SenderOpts = {}) {
         if (e instanceof ApiError && e.code === 'VIDEO_MISSING') {
           // the server counts fewer than we do: those again
           const gone = (e.details?.missing ?? []) as number[]
-          if (i < 3 && gone.length) { job.got = job.got.filter(n => !gone.includes(n)); count(); void go(me); return }
+          // (three times at most: F22-28)
+          if (lacked < 3 && gone.length) { lacked++; job.got = job.got.filter(n => !gone.includes(n)); count(); void go(me); return }
         }
-        if (e instanceof ApiError && e.status >= 400 && e.status < 500) throw e
+        if (e instanceof ApiError && noUse(e.status, e.code)) throw e
         job.off = true
         await nextTry(AGAIN[Math.min(i, AGAIN.length - 1)] * 1000)
         mine(me)
@@ -470,8 +577,8 @@ export function newSender(o: SenderOpts = {}) {
       const w = await get<Way>(`${job.base}/videos/${job.id}`).catch(() => null)
       if (me !== run || !w) continue
       job.way = w
-      if (w.state === 'ready') { job.step = 'ready'; alive.delete(job.id); return }
-      if (w.state === 'failed') { Object.assign(job, { step: 'failed', error: 'WAY_' + (w.error || 'server') }); alive.delete(job.id); return }
+      if (w.state === 'ready') { job.step = 'ready'; return }
+      if (w.state === 'failed') { Object.assign(job, { step: 'failed', error: 'WAY_' + (w.error || 'server') }); return }
     }
   }
 
@@ -484,12 +591,13 @@ export function newSender(o: SenderOpts = {}) {
       let body: Blob = f
       if (!(i.mp4 && i.codec === 'avc' && i.size <= PLAIN_MAX && whole(i, job.cut))) {
         job.step = 'try'
-        const r = await look!.ask('try', { ...job.make!, at: job.cut.start, secs: Math.min(1, secsOf(job.cut)) }).catch(() => null)
+        const r = await tryOut({ ...job.make!, at: job.cut.start, secs: Math.min(1, secsOf(job.cut)) })
         mine(me)
-        if (r?.ok) {
+        if (r.ok) {
           job.step = 'run'; job.route = 'local'; job.x = r.x
           const all = secsOf(job.cut), make = { ...job.make!, kbps: Math.min(job.make!.kbps, Math.floor(PLAIN_MAX * 8 / 1000 / all * 0.85) - 128) }
-          body = (await look!.ask('seg', { ...make, ...job.cut }, s => { job.made = s })).blob!
+          const d = look!
+          body = (await heed(d, d.ask('seg', { ...make, ...job.cut }, s => { job.made = s }))).blob!
           mine(me)
           job.made = all
         } else if (i.size > PLAIN_MAX || !whole(i, job.cut)) return fail('CANNOT', { gb: 0 })
@@ -523,13 +631,13 @@ export function newSender(o: SenderOpts = {}) {
   async function firstFrame(me: number) {
     if (job.cover) return
     if (!job.info?.can || !look) { void fromPlayer(me); return }
-    const b = await look.ask('frame', { at: job.cut.start + Math.min(1, secsOf(job.cut) / 2), side: 240 }).catch(() => null)
+    const b = await heed(look, look.ask('frame', { at: job.cut.start + Math.min(1, secsOf(job.cut) / 2), side: 240 })).catch(() => null)
     if (b && me === run && !job.cover) job.cover = { at: -1, url: URL.createObjectURL(b), saved: '' }
   }
   async function findCover(me: number) {
     if (job.covers || !job.info?.can || !look) { if (!job.cover) void fromPlayer(me); return }
     const n = ++lookingAt, long = secsOf(job.cut), many = 16
-    const list = await look.ask('stills', { times: Array.from({ length: many }, (_, i) => job.cut.start + long * (i + 0.5) / many), wide: 200 }).catch(() => [])
+    const list = await heed(look, look.ask('stills', { times: Array.from({ length: many }, (_, i) => job.cut.start + long * (i + 0.5) / many), wide: 200 })).catch(() => [])
     if (me !== run || n !== lookingAt || !list.length) return
     job.covers = best(list, 8).map(s => ({ at: s.at, url: URL.createObjectURL(s.blob) }))
     if (!job.cover && job.covers.length) await coverAt(job.covers.reduce((a, b) => sharp(list, b.at) > sharp(list, a.at) ? b : a).at)
@@ -543,36 +651,55 @@ export function newSender(o: SenderOpts = {}) {
   // strip is some small stills of the whole file, for choosing a part of it.
   async function strip(many: number): Promise<string[]> {
     const long = job.info?.secs ?? 0
-    if (!file || !look || !job.info?.can) return []
-    const list = await look.ask('stills', { times: Array.from({ length: many }, (_, i) => long * (i + 0.5) / many), wide: 96 }).catch(() => [])
+    const d = await looker()
+    if (!d) return []
+    const list = await heed(d, d.ask('stills', { times: Array.from({ length: many }, (_, i) => long * (i + 0.5) / many), wide: 96 })).catch(() => [])
     return list.map(s => URL.createObjectURL(s.blob))
   }
   const fileUrl = () => file ? URL.createObjectURL(file) : ''
-  async function frameAt(at: number, side: number): Promise<Blob | null> {
+  // looker is the worker that reads the file, opened again once it was let go
+  // (all sent, the part was chosen on an empty strip: review d70f746 F22-25)
+  let reading: Promise<unknown> | null = null
+  async function looker(): Promise<Desk | null> {
     if (!file || !job.info?.can) return null
-    if (!look) { look = openDesk(); await look.ask('open', { file }).catch(() => null) }
-    return look.ask('frame', { at, side }).catch(() => null)
+    if (!look || look.over()) reading ??= openLook(file).finally(() => { reading = null })
+    await reading
+    return look
   }
-  async function coverAt(at: number) {
-    const me = run, b = await frameAt(at, 720)
-    if (b && me === run) await coverOf(b, at)
+  async function frameAt(at: number, side: number): Promise<Blob | null> {
+    const d = await looker()
+    return d ? heed(d, d.ask('frame', { at, side })).catch(() => null) : null
   }
-  async function coverOf(b: Blob, at: number) {
+  // the last one asked for is the cover: a slider goes over many, and an
+  // earlier frame may come after a later one (F22-27)
+  let covers = 0
+  async function coverAt(at: number, own = false) {
+    const me = run, n = ++covers, b = await frameAt(at, 720)
+    if (b && me === run && n === covers) await coverOf(b, at, own)
+  }
+  async function coverOf(b: Blob, at: number, own = false) {
+    covers++
     if (job.cover?.url.startsWith('blob:')) URL.revokeObjectURL(job.cover.url)
-    job.cover = { at, url: URL.createObjectURL(b), saved: '' }
+    job.cover = { at, url: URL.createObjectURL(b), saved: '', mine: own }
     covering = b
     await saveCover(run)
   }
+  // one chosen that did not get to the server, sent once more
+  const coverAgain = () => saveCover(run)
   let covering: Blob | null = null
   async function saveCover(me: number) {
     const b = covering, c = job.cover
     if (chat || !b || !c || (!job.room?.on && !job.plain)) return
-    // without one the server takes a still of its own
-    const url = job.plain
-      ? await sendFile<{ poster_url?: string }>(`${job.base}/post-videos/${job.plain.media}/poster`, 'poster', b).then(m => m.poster_url ?? '').catch(() => '')
-      : job.base === PERSON ? await sendFile<{ url: string }>(`${PERSON}/post-photos?${await sizeOf(b)}`, 'post_photo', b).then(p => p.url).catch(() => '')
-        : await uploadImage(job.base, b).catch(() => '')
-    if (me === run && job.cover?.url === c.url) job.cover.saved = url
+    // without one the server takes a still of its own; one that was chosen is
+    // waited for before the post goes, and said when it does not get there
+    // (review d70f746 F22-16)
+    Object.assign(c, { saving: true, bad: false })
+    const sending = job.plain
+      ? sendFile<{ poster_url?: string }>(`${job.base}/post-videos/${job.plain.media}/poster`, 'poster', b).then(m => m.poster_url ?? '')
+      : job.base === PERSON ? sendFile<{ url: string }>(`${PERSON}/post-photos?${await sizeOf(b)}`, 'post_photo', b).then(p => p.url)
+        : uploadImage(job.base, b)
+    const url = await Promise.race([sending.catch(() => ''), wait(60000).then(() => '')])
+    if (me === run && job.cover?.url === c.url) Object.assign(job.cover, { saved: url, saving: false, bad: !url })
   }
 
   // ---- going on with one begun earlier (§6.4) ----
@@ -586,7 +713,7 @@ export function newSender(o: SenderOpts = {}) {
     take(w)
     const me = run
     // a chat's that is all sent: the server makes it, or it did not go in
-    if (w.state === 'failed') { Object.assign(job, { step: 'failed', error: 'WAY_' + (w.error || 'server'), way: w }); alive.delete(w.id); return }
+    if (w.state === 'failed') { Object.assign(job, { step: 'failed', error: 'WAY_' + (w.error || 'server'), way: w }); return }
     if (w.state !== 'uploading') { Object.assign(job, { step: 'sent', way: w }); void follow(me); return }
     if (w.route !== 'local') return
     try {
@@ -600,27 +727,31 @@ export function newSender(o: SenderOpts = {}) {
     } catch { /* the file again brings it on */ }
   }
 
-  // again: the same file picked once more goes on from the piece that is missing.
-  async function again(f: File, print: string) {
-    if (job.step !== 'left') return
+  // again: the same file picked once more goes on from the piece that is
+  // missing. It answers whether it is that file.
+  async function again(f: File, print: string): Promise<boolean> {
+    if (job.step !== 'left') return false
     job.wrong = false
     stopAll()
     const me = run
-    look = openDesk()
-    const i = await look.ask('open', { file: f }).catch(() => null)
-    if (me !== run) return
-    if (!i || i.print !== print) { job.wrong = true; look?.end(); look = null; return }
+    const i = await openLook(f) ?? { ...bareInfo, size: f.size, secs: job.cut.end, print: await printOf(f).catch(() => '') }
+    if (me !== run) return false
+    if (!i.print || i.print !== print) { job.wrong = true; look?.end(); look = null; return false }
     file = f
     job.info = i
+    void goOn(me, i)
+    return true
+  }
+  async function goOn(me: number, i: Info) {
     const room = job.room!
     job.make = makeOf(i, room)
     if (job.route === 'local') {
       job.step = 'try'
-      const r = await look.ask('try', { ...job.make, at: job.cut.start, secs: 1 }).catch(() => null)
+      const r = await tryOut({ ...job.make, at: job.cut.start, secs: 1 })
       if (me !== run) return
-      if (!r?.ok) { // begun on another phone: this one sends the file
+      if (!r.ok) { // begun on another phone: this one sends the file
         if (i.size > room.raw_bytes) return fail('CANNOT', { gb: Math.round(room.raw_bytes / 2 ** 30) })
-        Object.assign(job, { step: 'ask', route: 'raw', why: r?.why ?? '', details: null }); return
+        Object.assign(job, { step: 'ask', route: 'raw', why: r.why, details: null }); return
       }
       job.x = r.x
     }
@@ -629,8 +760,8 @@ export function newSender(o: SenderOpts = {}) {
   }
 
   return {
-    job, pick, oncemore, cutTo, sendRaw, takeOver, pause, holdForWifi, send, drop, clear, adopt, again,
-    strip, fileUrl, frameAt, coverAt, coverOf,
+    job, pick, oncemore, cutTo, sendRaw, takeOver, pause, holdForWifi, still, send, drop, clear, adopt, again,
+    strip, fileUrl, frameAt, coverAt, coverOf, coverAgain,
   }
 }
 
@@ -671,17 +802,9 @@ function bare(f: File, at = 0.5, ms = 8000): Promise<{ secs: number; w: number; 
 // ---- while one goes on: the screen stays on, and leaving asks first ----
 const jobs = new Set<Job>()
 export const watchJob = (j: Job) => { jobs.add(j); return () => { jobs.delete(j) } }
-let lock: { release: () => Promise<void> } | null = null
-export async function awake() {
-  const on = [...jobs].some(j => j.step === 'run' && !j.paused) && document.visibilityState === 'visible'
-  if (!on) { void lock?.release().catch(() => {}); lock = null; return }
-  if (lock) return
-  try {
-    const l = await (navigator as unknown as { wakeLock?: { request: (k: 'screen') => Promise<typeof lock & EventTarget> } }).wakeLock?.request('screen')
-    lock = l ?? null
-    l?.addEventListener('release', () => { lock = null })
-  } catch { /* low battery, or not to be had */ }
-}
+export const awake = newAwake(
+  () => [...jobs].some(j => j.step === 'run' && !j.paused) && document.visibilityState === 'visible',
+  () => (navigator as unknown as { wakeLock?: { request: (k: 'screen') => Promise<Lock> } }).wakeLock?.request('screen'))
 const asks = (e: BeforeUnloadEvent) => { e.preventDefault(); e.returnValue = '' }
 export function leaving() {
   if ([...jobs].some(j => j.step === 'run' || j.step === 'try')) window.addEventListener('beforeunload', asks); else window.removeEventListener('beforeunload', asks)

@@ -556,6 +556,9 @@ func (a *App) shortVideoSheets(ctx context.Context, m PostMedia) []aiPart {
 
 // ---- its jobs run again, or given up ----
 
+// videoJobState is where a video stands when its job takes it on.
+var videoJobState = map[string]string{"video_join": "joining", "video_render": "rendering", "video_check": "checking", "video_send": "sending"}
+
 // retryVideo puts a video whose job is run again back to where the job finds
 // it; false when its pieces are gone, or somebody gave it up. Its copy at
 // 480p is made of the video, which is there.
@@ -579,8 +582,7 @@ func retryVideo(ctx context.Context, tx pgx.Tx, jobID int64, kind string) (bool,
 		return false, nil
 	}
 	// a chat's made already is only sent again
-	_, err = tx.Exec(ctx, `UPDATE videos SET state=$2, error='', detail='' WHERE id=$1`, id,
-		map[string]string{"video_join": "joining", "video_render": "rendering", "video_send": "sending"}[kind])
+	_, err = tx.Exec(ctx, `UPDATE videos SET state=$2, error='', detail='' WHERE id=$1`, id, videoJobState[kind])
 	return err == nil, err
 }
 
@@ -598,11 +600,38 @@ func giveUpVideoJob(ctx context.Context, tx pgx.Tx, jobID int64, kind string) er
 	if err != nil {
 		return err
 	}
+	return videoGivenUp(ctx, tx, id, kind, "the job was given up", "检查被放弃")
+}
+
+// videoGivenUp ends a video one of whose jobs will not be run again.
+func videoGivenUp(ctx context.Context, tx pgx.Tx, id int64, kind, detail, reason string) error {
 	if kind == "video_check" {
-		_, err := tx.Exec(ctx, `UPDATE videos SET state='ready', ready_at=now(), ai_verdict='error', ai_reason='检查被放弃' WHERE id=$1 AND state='checking'`, id)
+		_, err := tx.Exec(ctx, `UPDATE videos SET state='ready', ready_at=now(), ai_verdict='error', ai_reason=$2 WHERE id=$1 AND state='checking'`, id, reason)
 		return err
 	}
-	return failVideo(ctx, tx, id, "server", "the job was given up")
+	return failVideo(ctx, tx, id, "server", detail)
+}
+
+// videoJobOver is called as a job of a video failed for the last time: what
+// went wrong may be anywhere in it (the database gone for a moment), and
+// the video was "being made" for good (review d70f746 B49-5).
+func videoJobOver(ctx context.Context, tx pgx.Tx, j *claimedJob, runErr error) error {
+	if j.Kind == smallJob || !slices.Contains(videoKinds, j.Kind) {
+		return nil
+	}
+	var p videoJob
+	if err := json.Unmarshal(j.Payload, &p); err != nil {
+		return nil // nothing it could have been about
+	}
+	// where the job was to take it from: past that it is not this job's
+	var here bool
+	if err := tx.QueryRow(ctx, `SELECT state=$2 FROM videos WHERE id=$1 FOR UPDATE`, p.Video, videoJobState[j.Kind]).Scan(&here); err != nil || !here {
+		if isNoRows(err) {
+			err = nil
+		}
+		return err
+	}
+	return videoGivenUp(ctx, tx, p.Video, j.Kind, runErr.Error(), "没有检查成")
 }
 
 // ---- the clean-up ----
@@ -626,10 +655,32 @@ func (a *App) cleanVideos(ctx context.Context) error {
 		return err
 	}
 	for _, v := range old {
-		if err := a.inTx(ctx, func(tx pgx.Tx) error { return failVideo(ctx, tx, v.id, "expired", "") }); err != nil {
+		gone := false
+		if err := a.inTx(ctx, func(tx pgx.Tx) error {
+			// its last piece may have come since the list was read (review
+			// d70f746 B49-14): it is being made then
+			var err error
+			gone = false
+			if err = tx.QueryRow(ctx, `SELECT state='uploading' FROM videos WHERE id=$1 FOR UPDATE`, v.id).Scan(&gone); err != nil || !gone {
+				if isNoRows(err) {
+					err = nil
+				}
+				return err
+			}
+			return failVideo(ctx, tx, v.id, "expired", "")
+		}); err != nil {
 			return err
 		}
-		a.dropVideoParts(ctx, v)
+		if gone {
+			a.dropVideoParts(ctx, v)
+		}
+	}
+	// the pieces kept here, of one that is done with: once it failed for good,
+	// and in any case a day after it was begun (review d70f746 B49-19: only
+	// the row's end took them along, a month later)
+	if _, err := a.DB.Exec(ctx, `UPDATE video_parts p SET content = NULL FROM videos v WHERE v.id = p.video_id AND p.content IS NOT NULL
+		AND (v.state = 'ready' OR (v.state = 'failed' AND (v.error <> 'server' OR v.created_at < now() - make_interval(hours => $1))))`, videoSendHours); err != nil {
+		return err
 	}
 	_, err = a.DB.Exec(ctx, `DELETE FROM videos v WHERE v.created_at < now() - CASE WHEN v.state='failed' THEN interval '30 days' ELSE interval '7 days' END
 		AND v.state IN ('ready', 'failed')

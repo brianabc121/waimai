@@ -59,13 +59,15 @@ func (a *App) dealVideoConv(ctx context.Context, tx pgx.Tx, to ChatVideoTo, c *c
 		return err
 	}
 	c.Thread, c.Customer, c.User, c.Branch = t.ID, to.Deal.CustomerID, to.Deal.UserID, to.Deal.BranchID
-	c.Key = "d" + idStr(t.ID) + ":" + t.sideOf(to.Deal)
+	c.Key = dealVideoKey(t, to.Deal)
 	c.Self, c.Peer = customerIM(to.Deal.CustomerID), dealPeer(t.ID)
 	if to.Deal.BranchID != 0 {
 		c.Self = branchIM(to.Deal.BranchID)
 	}
 	return nil
 }
+
+func dealVideoKey(t *dealThread, p DealParty) string { return "d" + idStr(t.ID) + ":" + t.sideOf(p) }
 
 // sendDealVideo sends the message of a video into a conversation of two
 // people, as its side would send it, and answers its id.

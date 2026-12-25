@@ -685,6 +685,20 @@ var newsDraftParts = map[string]struct {
 			"properties": map[string]any{"text": map[string]any{"type": "string"}, "fix": map[string]any{"type": "string"}, "why": map[string]any{"type": "string"}}}}}},
 }
 
+// newsPartTokens is how long the answer may be: a paragraph said shorter is
+// about as long as half of it, and twenty places to put right take more than
+// a headline. Cut off, the answer is no JSON and all of it is lost (review
+// d70f746 B25…-15).
+func newsPartTokens(part, text string) int {
+	switch part {
+	case "shorter":
+		return min(max(1200, 400+2*runes(text)), 16000)
+	case "style":
+		return 6000
+	}
+	return 1200
+}
+
 var errNewsStyleAIOff = Err(http.StatusServiceUnavailable, "STYLE_AI_OFF", "the model's style check is off")
 
 const newsPartPrompt = `You help an editor of 河马新闻, a Chinese-language local news service for overseas Chinese, with one piece of a news at a time.
@@ -769,7 +783,7 @@ func (a *App) draftNewsPart(ctx context.Context, d NewsDesk, in NewsDraftIn) (*N
 		cctx, cancel := context.WithTimeout(ctx, 60*time.Second)
 		defer cancel()
 		res, err := a.aiGateway().Call(cctx, aiRequest{Model: model, System: newsPartPrompt, Parts: []aiPart{{Text: string(ask)}},
-			MaxTokens: 1200, Schema: schema, SchemaName: "news_part", Retries: 1, CacheSystem: true})
+			MaxTokens: newsPartTokens(in.Part, in.Text), Schema: schema, SchemaName: "news_part", Retries: 1, CacheSystem: true})
 		if err != nil || res.Stop == "refusal" {
 			return nil, errNewsDraftFailed
 		}

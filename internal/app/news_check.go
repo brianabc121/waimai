@@ -8,6 +8,8 @@ package app
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
 	"slices"
 	"strings"
@@ -57,7 +59,19 @@ func newsSameAt(seen map[string]struct{}, rs []rune) [][2]int {
 			continue
 		}
 		if c, ok := newsQuoteMarks[r]; ok {
-			closing = c
+			// one that is never closed opens nothing: all after it went
+			// unread (review d70f746 B25…-6). Nor does the inch of 5",
+			// which leaves the straight quotes odd
+			rest := 0
+			for _, x := range rs[i+1:] {
+				if x == c {
+					rest++
+				}
+			}
+			inch := r == '"' && i > 0 && unicode.IsDigit(rs[i-1]) && rest%2 == 0
+			if rest > 0 && !inch {
+				closing = c
+			}
 			continue
 		}
 		if r >= 0xFF01 && r <= 0xFF5E {
@@ -141,6 +155,62 @@ func newsSentences(s string) []string {
 	return out
 }
 
+// factText is a text as facts are looked for in it: as normText writes it,
+// but the point of a number and its percent sign stay, and gap says where
+// something stood between two characters ("8:00-17:00").
+type factText struct {
+	rs  []rune
+	gap []bool
+}
+
+func readFact(s string) factText {
+	src := []rune(halfWidth(s))
+	digit := func(i int) bool { return i >= 0 && i < len(src) && unicode.IsDigit(src[i]) }
+	var out factText
+	gap := false
+	for i, r := range src {
+		switch {
+		case r == '%' || r == '‰' || r == '.' && digit(i-1) && digit(i+1):
+		case r == ',' && digit(i-1) && digit(i+1) && digit(i+2) && digit(i+3) && !digit(i+4):
+			// 18,000 is one number
+			continue
+		case invisible(r):
+			continue
+		case unicode.IsSpace(r) || unicode.IsPunct(r) || unicode.IsSymbol(r):
+			gap = true
+			continue
+		}
+		out.rs, out.gap = append(out.rs, unicode.ToLower(r)), append(out.gap, gap)
+		gap = false
+	}
+	return out
+}
+
+// factNumber: a character of a number, Arabic or Chinese.
+func factNumber(r rune) bool {
+	return unicode.IsDigit(r) || strings.ContainsRune("零〇一二两三四五六七八九十百千万亿", r)
+}
+
+// says: the text says the fact, and not a longer number it is a piece of:
+// "5%" is not in "2025 年", nor "1.5 万" in "15 万" (review d70f746 B25…-7).
+func (t factText) says(f factText) bool {
+	n := len(f.rs)
+	for i := 0; i+n <= len(t.rs); i++ {
+		if !slices.Equal(t.rs[i:i+n], f.rs) {
+			continue
+		}
+		if i > 0 && factNumber(f.rs[0]) && (t.rs[i-1] == '.' || factNumber(t.rs[i-1]) && !t.gap[i]) {
+			continue
+		}
+		if j := i + n; j < len(t.rs) && factNumber(f.rs[n-1]) &&
+			(t.rs[j] == '.' || t.rs[j] == '%' || t.rs[j] == '‰' || factNumber(t.rs[j]) && (!t.gap[j] || strings.ContainsRune("万亿", t.rs[j]))) {
+			continue
+		}
+		return true
+	}
+	return false
+}
+
 // newsFactStates says how each fact stands; refs is the material the editor
 // pasted (with it, a fact it does not say is red).
 func newsFactStates(in *NewsIn, refs string) []NewsFactState {
@@ -150,9 +220,9 @@ func newsFactStates(in *NewsIn, refs string) []NewsFactState {
 		material += "\n" + s.Name + "：" + s.Title
 	}
 	sentences := newsSentences(material)
-	normed := make([]string, len(sentences))
+	normed := make([]factText, len(sentences))
 	for i, s := range sentences {
-		normed[i] = normText(s)
+		normed[i] = readFact(s)
 	}
 	hasRefs := strings.TrimSpace(refs) != ""
 	out := make([]NewsFactState, len(in.Facts))
@@ -165,9 +235,9 @@ func newsFactStates(in *NewsIn, refs string) []NewsFactState {
 				break
 			}
 		}
-		if nx := normText(x); nx != "" {
+		if fx := readFact(x); len(fx.rs) > 0 {
 			for j, s := range normed {
-				if strings.Contains(s, nx) {
+				if s.says(fx) {
 					st.InSrc, st.Src = true, firstRunes(sentences[j], 160)
 					break
 				}
@@ -278,7 +348,14 @@ func newsStyleKey(m newsstyle.Mark, text []rune) string {
 		rule = fmt.Sprintf("word:%d", m.Word)
 	}
 	before := text[max(0, m.From-6):m.From]
-	return rule + "|" + string(before) + "|" + m.Text
+	words := m.Text
+	if runes(words) > 60 {
+		// a long sentence by its beginning and its sum: a key too long is not
+		// kept, and the sentence was marked again (review d70f746 B25…-9)
+		sum := sha256.Sum256([]byte(words))
+		words = firstRunes(words, 40) + "#" + hex.EncodeToString(sum[:8])
+	}
+	return rule + "|" + string(before) + "|" + words
 }
 
 // newsMarks are the marks of a story's text, as the page has it.
@@ -402,7 +479,7 @@ func (a *App) CheckNews(ctx context.Context, d NewsDesk, in NewsIn) (*NewsCheck,
 	if err != nil {
 		return nil, err
 	}
-	out := &NewsCheck{Missing: newsMissing(&in, sec, in.Refs, lic), Review: needsReview(&in, sec), AIStyle: aiOn}
+	out := &NewsCheck{Missing: newsGoMissing(&in, sec, in.Refs, lic), Review: needsReview(&in, sec), AIStyle: aiOn}
 	if out.Missing == nil {
 		out.Missing = []string{}
 	}
@@ -542,6 +619,9 @@ func (a *App) NewsStyle(ctx context.Context, d NewsDesk) (*NewsStylePage, error)
 		counts[k] = n
 	}
 	crows.Close()
+	if err := crows.Err(); err != nil {
+		return nil, err
+	}
 	for _, code := range append(slices.Clone(newsstyle.Codes), "ai") {
 		x, ok := set[code]
 		if !ok {
@@ -727,16 +807,19 @@ func (a *App) newsMissingOf(ctx context.Context, id int64) ([]string, error) {
 		return nil, err
 	}
 	in := n.in()
-	return newsMissing(&in, sec, refs, lic), nil
+	return newsGoMissing(&in, sec, refs, lic), nil
 }
 
 // newsPersonSQL is how the desk names a user u: their byline, or the name
 // they go by.
 const newsPersonSQL = `coalesce(nullif((SELECT e.name FROM news_editors e WHERE e.user_id = u.id), ''), u.display_name, '')`
 
-// newsPersonName names a user as the desk does.
-func (a *App) newsPersonName(ctx context.Context, id int64) string {
+// newsPersonName names a user as the desk does. In a transaction q is it:
+// asking the pool for a second connection while holding one, as many saves
+// at once as it has connections waited for each other (review d70f746
+// B25…-18).
+func (a *App) newsPersonName(ctx context.Context, q Querier, id int64) string {
 	var name string
-	_ = a.DB.QueryRow(ctx, `SELECT `+newsPersonSQL+` FROM users u WHERE u.id = $1`, id).Scan(&name)
+	_ = q.QueryRow(ctx, `SELECT `+newsPersonSQL+` FROM users u WHERE u.id = $1`, id).Scan(&name)
 	return name
 }
