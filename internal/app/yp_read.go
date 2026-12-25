@@ -63,6 +63,8 @@ type YpCard struct {
 	PostID int64  `json:"post_id"`
 	// Phones: it has numbers to show (看电话), none when kept back
 	Phones bool `json:"phones"`
+	// Unclaimed: recommended by someone, its owner has not claimed it (网友登记 · 未认领)
+	Unclaimed bool `json:"unclaimed,omitempty"`
 }
 
 // ypCity is where a list is read: a city's circle in its country, from a point.
@@ -209,7 +211,7 @@ func ypCatRef(cats map[int64]*YpCategory, id int64) *YpCatRef {
 func (e *ypRow) card(r YpRules, cats map[int64]*YpCategory, from *LatLng, now time.Time) *YpCard {
 	c := &YpCard{Code: e.Code, Kind: e.Kind, Name: e.Name, Tagline: e.Tagline, Category: ypCatRef(cats, e.CategoryID), Area: e.Area,
 		PlaceMode: e.PlaceMode, Open: e.open(now), Langs: e.Langs, Recs: e.Likes, Comments: e.Comments, Marks: e.marks(),
-		Stale: e.stale(r), PostID: e.PostID, Phones: e.PhonesShown && len(e.Phones) > 0}
+		Stale: e.stale(r), PostID: e.PostID, Phones: e.PhonesShown && len(e.Phones) > 0, Unclaimed: !e.own()}
 	if c.Langs == nil {
 		c.Langs = []string{}
 	}
@@ -240,8 +242,9 @@ type YpHome struct {
 	Categories []*YpCategory `json:"categories"`
 	Total      int           `json:"total"`
 	// New: listed in the last NewDays days; Top: the most recommended
-	New []*YpCard `json:"new"`
-	Top []*YpCard `json:"top"`
+	New     []*YpCard `json:"new"`
+	Top     []*YpCard `json:"top"`
+	NewDays int       `json:"new_days"`
 }
 
 const ypHomeSize = 6
@@ -257,7 +260,7 @@ func (a *App) YpHomeOf(ctx context.Context, viewer, plazaID int64, at *LatLng) (
 	if err != nil {
 		return nil, err
 	}
-	out.Categories = tops
+	out.Categories, out.NewDays = tops, yr.NewDays
 	city, err := a.ypCityOf(ctx, plazaID, at)
 	if err != nil || city == nil {
 		return out, err

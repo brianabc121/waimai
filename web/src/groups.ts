@@ -226,7 +226,6 @@ export interface GroupLogLine { action: string; customer?: string; source?: stri
 const S = (bid: number) => `/merchant/branches/${bid}`
 export const deskGroups = (bid: number) => get<GroupDesk>(`${S(bid)}/groups`)
 export const deskLive = (bid: number) => `${S(bid)}/groups/events`
-export const deskBadge = (bid: number) => get<{ unread: number; ats: number }>(`${S(bid)}/group-badge`)
 export const createGroup = (bid: number, g: GroupIn) => post<{ id: number }>(`${S(bid)}/groups`, g)
 export const updateGroup = (bid: number, id: number, g: GroupIn) => patch(`${S(bid)}/groups/${id}`, g)
 export const muteAll = (bid: number, id: number, minutes: number) => post(`${S(bid)}/groups/${id}/mute-all`, { minutes })
