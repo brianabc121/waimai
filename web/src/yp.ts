@@ -33,7 +33,13 @@ export interface YpCard {
   store?: string; hire?: boolean
   // numbers_held: hidden while the platform checks a complaint (号码核对中, HY34); flag: the yellow bar's reason (HY33)
   numbers_held?: boolean; flag?: YpFlagReason
+  // pin: where it is on the list's map (a shop at its address; one who goes to people a round of area_m
+  // about where they start, never their door); ask: 咨询 on its line, its keeper takes messages (HY5, HY13)
+  pin?: YpPin; ask?: boolean
 }
+export interface YpPin { lat: number; lng: number; area_m?: number }
+// its post in the plaza's feed (同时发到动态, HY26): '' never sent, in, held (the platform looks first), out
+export type YpFeed = '' | 'in' | 'held' | 'out'
 export interface YpCategory {
   id: number; parent_id?: number; slug: string; names: Record<string, string>
   mode: 'open' | 'held' | 'platform' | 'banned'; kinds: YpKind[]; icon?: string; sort: number; hidden?: boolean; count: number; subs?: YpCategory[]
@@ -76,6 +82,8 @@ export interface YpMineCard extends YpCard {
   state: YpState; fold_why?: string; own: boolean; reveals: number; views: number; created_at: string
   // ask: time to say it is still there (HY35); flags: what people said is wrong, open; flag_until: the yellow bar's end (HY33)
   ask?: boolean; confirmed_at: string; flags?: number; flag_until?: string
+  // feed: its post in the feed; feedable: theirs to send there now, once (HY26)
+  feed: YpFeed; feedable?: boolean
 }
 export interface YpQuota {
   // why one cannot list now: gate, muted, off, paused, closed, blocked, limit
@@ -89,8 +97,10 @@ export interface YpIn {
   phones: string[]; phones_shown: boolean; messengers: Record<string, string>; website: string
   place_mode: YpPlace; address: string; at: [number, number] | null; visit_km: number; plaza: number
   hours: YpHours; rest_until: string; langs: string[]; price_note: string; not_same: boolean; notes_ok: boolean; lang: string
+  to_feed?: boolean
 }
-export interface YpSaved { id: number; code: string; status: 'review' | 'live'; post_id: number }
+// feed: where its post went in the feed when sent there too (full: a store's post of the day is out already)
+export interface YpSaved { id: number; code: string; status: 'review' | 'live'; post_id: number; feed?: 'in' | 'held' | 'full' | 'out' }
 export interface YpAsk {
   plaza?: number; lat?: number; lng?: number; cat?: string; sort?: string; q?: string
   zh?: boolean; open?: boolean; visit?: boolean; online?: boolean; marked?: boolean; kind?: string; offset?: number
@@ -160,6 +170,8 @@ export interface YpFlagIn { reason: YpFlagReason; note?: string; address?: strin
 export const flagYp = (code: string, f: YpFlagIn) => post(`${E(code)}/flag`, f)
 export const ypFlags = (code: string) => get<YpFlags>(`${C}/${encodeURIComponent(code)}/flags`)
 export const confirmYp = (code: string) => put(`${C}/${encodeURIComponent(code)}/confirm`, {})
+// 发到动态 after it was listed, once (HY26)
+export const ypToFeed = (code: string) => post<{ feed: 'in' | 'held' }>(`${C}/${encodeURIComponent(code)}/feed`, {})
 export const settleYpFlag = (code: string, id: number, adopt: boolean) => put(`${C}/${encodeURIComponent(code)}/flags/${id}`, { adopt })
 export type YpRole = 'owner' | 'manager'
 export const ypClaimCode = (code: string, phone: number) => post<{ sent: boolean; dev_code?: string }>(`${E(code)}/claim-code`, { phone })
@@ -315,6 +327,10 @@ export function ypError(e: unknown): string {
     case 'YP_NO_TEXTS': return t('yp.e.no_texts')
     case 'YP_CLAIM_PENDING': return t('yp.e.claim_pending')
     case 'YP_CLAIMS_OPEN': return t('yp.e.claims_open')
+    case 'YP_FED': return t('yp.e.fed')
+    case 'YP_NOT_LIVE': return t('yp.e.not_live')
+    case 'YP_FEED_FULL': return t('yp.e.feed_full')
+    case 'YP_FEED_OUT': return t('yp.e.feed_out')
     case 'OTP_INVALID': return t('yp.e.code')
     case 'OTP_WAIT': return t('yp.e.code_wait')
     case 'OTP_DAILY_LIMIT': return t('yp.e.code_limit')
@@ -702,6 +718,22 @@ extend({
   'yp.chat_ph': ['想问什么？比如：周六上午能上门吗', 'What would you like to ask? e.g. Can you come on Saturday morning?'],
   'yp.chat_send': ['发送', 'Send'],
   'yp.chat_open': ['继续咨询', 'Open the chat'],
+  // 同时发到动态 (HY26) and the list's map (效果图 02)
+  'yp.f.feed': ['同时发到广场动态', 'Also post it to the plaza feed'],
+  'yp.f.feed_sub': ['大家在动态里也能看到，在那里点赞、评论和这条黄页是同一份。算你今天在广场的一条发言。', 'People see it in the feed too; likes and comments there are the same as on the listing. It counts as one of your posts today.'],
+  'yp.to_feed': ['发到动态', 'Post to feed'],
+  'yp.feed_confirm': ['发到广场动态？算你今天的一条发言，每条黄页只能发一次。', 'Post it to the plaza feed? It counts as one of your posts today, and each listing goes once.'],
+  'yp.feed_done': ['已发到广场动态', 'Posted to the plaza feed'],
+  'yp.feed_held': ['这个城市的动态要先审核，审核通过就出现在动态里', 'Posts in this city are checked first; it shows in the feed once checked'],
+  'yp.fed.in': ['已发到动态', 'In the feed'],
+  'yp.fed.held': ['动态审核中', 'Feed: being checked'],
+  'yp.e.fed': ['这一条已经发过动态了', 'This one went to the feed already'],
+  'yp.e.not_live': ['这一条现在没有发布，发布后才能发到动态', 'This one is not out now; it goes to the feed once it is'],
+  'yp.e.feed_full': ['店铺今天的广场动态已经发过了，明天再发', 'The store posted to the plaza today already; post it tomorrow'],
+  'yp.e.feed_out': ['店铺现在上不了广场（被暂停了，或店铺没有地图位置）', 'The store cannot post to the plaza now (paused, or the store has no place on the map)'],
+  'yp.map_follows': ['跟着列表', 'Follows the list'],
+  'yp.map_area': ['上门的不标点，只画服务范围', 'Those who come to you: only the area they cover, never a point'],
+  'yp.map_none': ['这一页没有能标在地图上的', 'Nothing on this page goes on the map'],
   'yp.chat.title': ['黄页咨询', 'Directory chat'],
   'yp.chat.tag': ['黄页咨询', 'Directory'],
   'yp.chat.asker': ['你在咨询这一条', 'You are asking about this listing'],

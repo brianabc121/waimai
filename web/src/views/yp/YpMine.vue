@@ -4,14 +4,15 @@
 // (审核中, 已发布, 暂停, 收起来, 被平台拿掉) and how many saw its number and
 // opened it in the last days; edit, pause or resume, delete. The "+" lists one.
 // 还在营业吗 every half year and the yellow bar's days, answered here or on
-// its page (a code again opens its page); flags waiting (HY33, HY35).
+// its page (a code again opens its page); flags waiting (HY33, HY35). One not
+// sent to the plaza's feed as it was listed is sent from here, once (HY26).
 import { computed, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ApiError } from '../../api'
 import { loadCustomer, loginRoute } from '../../customer'
 import { t } from '../../i18n'
 import { mallCountry } from '../../mall'
-import { confirmYp, deleteYp, myYp, pauseYp, ypDate, ypError, type YpMineCard, type YpQuota } from '../../yp'
+import { confirmYp, deleteYp, myYp, pauseYp, ypDate, ypError, ypToFeed, type YpMineCard, type YpQuota } from '../../yp'
 import MeIntro from '../me/MeIntro.vue'
 import PlazaPage from '../plaza/PlazaPage.vue'
 import YpItem from './YpItem.vue'
@@ -38,6 +39,11 @@ async function still(e: YpMineCard) {
     if (err instanceof ApiError && err.code === 'YP_PHONE_UNCHECKED') void router.push(`/directory/${e.code}`)
     else note.value = ypError(err)
   }
+}
+async function toFeed(e: YpMineCard) {
+  if (!window.confirm(t('yp.feed_confirm'))) return
+  note.value = ''
+  try { const r = await ypToFeed(e.code); note.value = t(r.feed === 'held' ? 'yp.feed_held' : 'yp.feed_done'); await load() } catch (err) { note.value = ypError(err) }
 }
 async function remove(e: YpMineCard) {
   if (!window.confirm(t('yp.del_confirm'))) return
@@ -70,7 +76,9 @@ async function remove(e: YpMineCard) {
             <div class="ops">
               <span class="st" :class="e.state">{{ t('yp.st.' + e.state) }}<template v-if="e.state === 'folded' && e.fold_why"> · {{ t('yp.fold_why.' + e.fold_why) }}</template></span>
               <small>{{ t('yp.mine_stats', { r: e.reveals, v: e.views }) }}</small>
+              <small v-if="e.feed === 'in' || e.feed === 'held'" class="fed" data-testid="yp-mine-fed" :data-feed="e.feed">· {{ t('yp.fed.' + e.feed) }}</small>
               <span class="grow" />
+              <button v-if="e.feedable" type="button" class="btn small" data-testid="yp-mine-feed" @click="toFeed(e)">{{ t('yp.to_feed') }}</button>
               <router-link :to="`/directory/${e.code}/edit`" class="btn small" data-testid="yp-mine-edit">{{ t('yp.edit') }}</router-link>
               <button v-if="e.state === 'paused'" type="button" class="btn small" data-testid="yp-mine-resume" @click="pause(e, false)">{{ t('yp.resume') }}</button>
               <button v-else-if="e.state === 'live'" type="button" class="btn small" data-testid="yp-mine-pause" @click="pause(e, true)">{{ t('yp.pause') }}</button>
@@ -93,6 +101,7 @@ async function remove(e: YpMineCard) {
 .row :deep(.ypi) { box-shadow: none; border-radius: 0; }
 .ops { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; padding: 8px 14px 10px; border-top: 1px solid #f2e8da; }
 .ops small { color: var(--muted); font-size: 12.5px; }
+.ops small.fed { color: #3554a5; }
 .grow { flex: 1 1 auto; }
 .st { font-size: 13px; font-weight: 700; color: #23784b; }
 .st.review, .st.paused { color: #a15c07; }

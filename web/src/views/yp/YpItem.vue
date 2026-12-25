@@ -3,9 +3,11 @@
 // like a telephone book, one line each: its picture (or its category's tile),
 // its name and marks, the category, where and how far (one who comes to you:
 // how far they go; never where they live), its line, open now, the languages,
-// recommendations and comments; at the end "看电话". Its numbers show here once
-// asked for (signed in, so many a day, HY12); an organisation's are on its page.
-// still: not a link (the preview of one being listed).
+// recommendations and comments; at the end "看电话" and "咨询" (its keeper takes
+// messages here: on its page, the first message's sheet open, HY13). Its
+// numbers show here once asked for (signed in, so many a day, HY12); an
+// organisation's are on its page. still: not a link (the preview of one being
+// listed); n: its number on the map beside the list, lit: its pin pointed at.
 import { computed, ref } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 import { customer, loadCustomer, loginRoute } from '../../customer'
@@ -16,7 +18,7 @@ import { copyText } from '../../voids'
 import { flush, postEvent } from '../../postStats'
 import { storePath } from '../../site'
 
-const props = defineProps<{ e: YpCard; still?: boolean; small?: boolean }>()
+const props = defineProps<{ e: YpCard; still?: boolean; small?: boolean; n?: number; lit?: boolean }>()
 const route = useRoute(), router = useRouter()
 const to = computed(() => `/directory/${props.e.code}`)
 const nums = ref<YpNumbers | null>(null), busy = ref(false), error = ref(''), copied = ref('')
@@ -35,13 +37,20 @@ function order() {
   if (props.e.post_id) { postEvent(props.e.post_id, 'enter'); flush() }
   void router.push(storePath(props.e.store))
 }
+// 咨询: its page, with the first message's sheet (or the conversation there is)
+async function askIt() {
+  if (props.still) return
+  const p = `${to.value}?ask=1`
+  void router.push((customer.verified || (await loadCustomer())) ? p : loginRoute(p))
+}
 async function copy(n: string) { await copyText(n); copied.value = n; setTimeout(() => { if (copied.value === n) copied.value = '' }, 1500) }
 </script>
 
 <template>
-  <article class="ypi" :class="{ stale: e.stale, small }" data-testid="yp-item" :data-code="e.code" :data-kind="e.kind">
+  <article class="ypi" :class="{ stale: e.stale, small, lit }" data-testid="yp-item" :data-code="e.code" :data-kind="e.kind">
     <component :is="still ? 'span' : RouterLink" :to="still ? undefined : to" class="ypi-face" :style="e.photo ? {} : { background: ypTone(e.category) }" aria-hidden="true" tabindex="-1">
       <img v-if="e.photo" :src="e.photo" alt="" loading="lazy" decoding="async" /><i v-else>{{ ypIcon(e.category) }}</i>
+      <b v-if="n" class="ypi-no" data-testid="yp-item-no">{{ n }}</b>
     </component>
     <div class="ypi-bd">
       <div class="ypi-h">
@@ -73,6 +82,9 @@ async function copy(n: string) { await copyText(n); copied.value = n; setTimeout
       <button v-if="e.phones && !nums" type="button" class="yb" :disabled="busy || still" data-testid="yp-reveal" @click="reveal">
         <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2z" /></svg>
         {{ t('yp.reveal') }}</button>
+      <button v-if="e.ask && !small" type="button" class="yb" :disabled="still" data-testid="yp-item-ask" @click="askIt">
+        <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M4 5h16v11H9l-5 4z" /></svg>
+        {{ t('yp.chat') }}</button>
     </div>
   </article>
 </template>
@@ -81,7 +93,10 @@ async function copy(n: string) { await copyText(n); copied.value = n; setTimeout
 .ypi { display: grid; grid-template-columns: 64px minmax(0, 1fr) auto; gap: 12px; align-items: start; padding: 12px 14px; background: var(--paper); border-radius: 12px; box-shadow: 0 2px 10px rgba(90, 40, 15, .07); }
 .ypi.small { grid-template-columns: 52px minmax(0, 1fr) auto; }
 .ypi.stale { opacity: .72; }
-.ypi-face { width: 64px; height: 64px; border-radius: 12px; overflow: hidden; display: grid; place-items: center; text-decoration: none; }
+.ypi.lit { box-shadow: 0 0 0 2px var(--red, #9b1c1c), 0 2px 10px rgba(90, 40, 15, .1); }
+.ypi-no { position: absolute; top: -6px; inset-inline-start: -6px; min-width: 20px; height: 20px; padding: 0 5px; border-radius: 10px; background: var(--red, #9b1c1c); color: #fff; font-size: 11.5px; line-height: 20px; text-align: center; box-shadow: 0 0 0 2px var(--paper, #fff); }
+.ypi-face { position: relative; width: 64px; height: 64px; border-radius: 12px; display: grid; place-items: center; text-decoration: none; }
+.ypi-face img { border-radius: 12px; }
 .small .ypi-face { width: 52px; height: 52px; }
 .ypi-face img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .ypi-face i { font-style: normal; font-size: 30px; filter: drop-shadow(0 1px 1px rgba(0, 0, 0, .2)); }

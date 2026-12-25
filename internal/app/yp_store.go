@@ -318,6 +318,8 @@ type StoreYp struct {
 	Month    YpStats  `json:"month"`
 	// Flags: the yellow bar and what people said is wrong (HY49)
 	Flags *YpFlags `json:"flags,omitempty"`
+	// Feed: its post in the plaza's feed ('' never sent, in, held, out: HY26)
+	Feed string `json:"feed"`
 }
 
 // StoreYpBrand is a brand of the store and its entries.
@@ -421,7 +423,7 @@ func (e *ypRow) storeYp(cats map[int64]*YpCategory) *StoreYp {
 	s := &StoreYp{ID: e.ID, Code: e.Code, BrandID: e.BrandID, Auto: e.Auto, Name: e.Name, Tagline: e.Tagline, Intro: e.Intro,
 		PriceNote: e.PriceNote, Extra: []string{}, Langs: e.Langs, Photos: e.Photos, Messenger: e.Messengers, Website: e.Website,
 		Logo: e.Logo, Cover: e.Cover, Address: e.Address, Phones: phoneKeys(e.Phones), Hours: e.Hours, State: e.state(),
-		Paused: e.StorePaused, Marks: e.marks(), Recs: e.Likes, Comments: e.Comments, PostID: e.PostID}
+		Paused: e.StorePaused, Marks: e.marks(), Recs: e.Likes, Comments: e.Comments, PostID: e.PostID, Feed: e.PostPlaza}
 	if s.Langs == nil {
 		s.Langs = []string{}
 	}
@@ -484,6 +486,8 @@ type StoreYpIn struct {
 	Messengers map[string]string `json:"messengers"`
 	Website    string            `json:"website"`
 	Lang       string            `json:"lang"`
+	// ToFeed: 同时发到动态 (HY26), only as it is listed: the store's plaza post of the day
+	ToFeed bool `json:"to_feed"`
 }
 
 func (in *StoreYpIn) clean() error {
@@ -812,11 +816,17 @@ func (a *App) CreateStoreYp(ctx context.Context, branchID, userID int64, in Stor
 		if err := a.afterStorePost(ctx, tx, rules, out.PostID, branchID, chk); err != nil {
 			return err
 		}
+		// to the feed too, when the store's post of the day is not out yet (HY26)
+		if in.ToFeed {
+			if out.Feed, err = a.ypStoreFeed(ctx, tx, rules, out.PostID, branchID); err != nil {
+				return err
+			}
+		}
 		out.Status = "live"
 		if status == "pending" {
 			out.Status = "review"
 		}
-		if err := audit(ctx, tx, branchID, 0, Actor{Type: "staff", ID: userID}, "yp.create", map[string]any{"code": code, "brand": br.ID}); err != nil {
+		if err := audit(ctx, tx, branchID, 0, Actor{Type: "staff", ID: userID}, "yp.create", map[string]any{"code": code, "brand": br.ID, "feed": out.Feed}); err != nil {
 			return err
 		}
 		return idemSave(ctx, tx, scope, idemKey, out)
