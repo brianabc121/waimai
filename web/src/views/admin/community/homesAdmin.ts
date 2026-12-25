@@ -66,6 +66,7 @@ extend({
   'ad.fy.queued': ['已送进审核队列', 'Sent to the queue'], 'ad.fy.expires': ['{d} 到期', 'Ends {d}'],
   'ad.fy.flag.low_price': ['价钱偏低', 'Low price'], 'ad.fy.flag.same_photo': ['同图', 'Same photos'], 'ad.fy.flag.words': ['话术', 'Scam words'],
   'ad.fy.flag.new_seller': ['新号', 'New account'], 'ad.fy.flag.struck': ['以前被拿掉过', 'Taken down before'], 'ad.fy.flag.strict': ['受限账号', 'Limited account'],
+  'ad.fy.flag.gone': ['有人说已租出或卖了，没回“还在”', 'Said to be gone, not kept'],
   'ad.fy.saved': ['已保存', 'Saved'], 'ad.fy.save': ['保存', 'Save'],
   'ad.fy.r.live_max': ['一个人最多同时在架几套', 'Homes up at once a person'], 'ad.fy.r.newbie_live': ['新号最多在架几套', 'Up at once, new accounts'],
   'ad.fy.r.newbie_days': ['注册几天内算新号', 'Days an account is new'], 'ad.fy.r.new_day': ['一个人每天最多发几套', 'Homes listed a day'],

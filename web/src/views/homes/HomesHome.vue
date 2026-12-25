@@ -8,9 +8,12 @@
 // foreigner may buy. On a computer one wide card a row and, on the right,
 // "我的房源" and the advice against scams; on a phone a big card each and the
 // filters in a sheet. A country that turned homes off has no channel; one
-// that made them read-only shows them without "发布房源".
-import { computed, onMounted, reactive, ref, watch } from 'vue'
-import { useRouter } from 'vue-router'
+// that made them read-only shows them without "发布房源". A fourth tab,
+// 求租求购, is its own page (/homes/wanted, HomesWanted.vue); "有新房源提醒我"
+// keeps the filters as a search one hears of (FY9), and ?alert=<id> from its
+// notice opens them again.
+import { computed, nextTick, onMounted, reactive, ref, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import { customer, loadCustomer, loginRoute } from '../../customer'
 import { t } from '../../i18n'
 import { mall, regionName, shortPlace, start } from '../../mall'
@@ -27,7 +30,7 @@ import PzPick from '../plaza/PzPick.vue'
 import HomeCard from './HomeCard.vue'
 
 const props = defineProps<{ tab?: string }>()
-const router = useRouter()
+const router = useRouter(), route = useRoute()
 const TAB_KEY = 'homes-tab'
 const kept = (() => { try { return localStorage.getItem(TAB_KEY) } catch { return null } })()
 // a third tab, 商铺写字楼 (/homes/biz), for what stores list (FY17)
@@ -116,12 +119,51 @@ async function create() {
   void router.push((await loadCustomer()) ? to : loginRoute(to))
 }
 function pickCity(c: PlazaCity) { pick(c) }
+// 有新房源提醒我 (FY9): these filters in this city (homesMore.ts, read when tapped)
+async function keepSearch() {
+  if (!customer.verified && !(await loadCustomer())) { void router.push(loginRoute('/homes' + (tab.value === 'rent' ? '' : '/' + tab.value))); return }
+  if (!city.value) { note.value = t('fy.al.no_city'); return }
+  const m = await import('../../homesMore')
+  try {
+    await m.keepAlert(city.value.id, {
+      tab: tab.value, biz_deal: tab.value === 'biz' ? f.biz || undefined : undefined, kinds: f.kind ? [f.kind] : undefined,
+      min_price: minor(f.min), max_price: minor(f.max), beds: f.beds.length && tab.value !== 'biz' ? [...f.beds] : undefined,
+      furnish: tab.value === 'rent' ? f.furnish || undefined : undefined, pets: tab.value === 'rent' && f.pets || undefined,
+      cook: tab.value === 'rent' && f.cook || undefined, short: tab.value === 'rent' && f.short || undefined,
+      move_by: tab.value === 'rent' ? f.move || undefined : undefined, video: f.video || undefined, foreign_ok: tab.value === 'sale' && f.foreign || undefined,
+      q: q.value || undefined,
+    })
+    note.value = t('fy.al.kept')
+  } catch (e) { note.value = m.moreError(e) }
+}
+// ?alert=<id>: the search its notice is of, its filters on again
+async function openAlert(id: number) {
+  const m = await import('../../homesMore')
+  const a = (await m.houseAlerts().catch(() => [])).find(x => x.id === id)
+  void m.seeAlert(id).catch(() => null)
+  if (!a) return
+  const c = cityList.value?.countries.flatMap(k => k.cities).find(x => x.id === a.plaza_id)
+  if (c && c.id !== city.value?.id) pick(c)
+  const s = a.query
+  tab.value = s.tab === 'sale' || s.tab === 'biz' ? s.tab : 'rent'
+  await nextTick()
+  Object.assign(f, blank(), {
+    kind: s.kinds?.[0] ?? '', biz: s.biz_deal ?? '', min: s.min_price ? String(s.min_price / 100) : '', max: s.max_price ? String(s.max_price / 100) : '',
+    beds: s.beds ?? [], furnish: s.furnish ?? '', pets: !!s.pets, cook: !!s.cook, short: !!s.short, move: s.move_by ?? '', video: !!s.video, foreign: !!s.foreign_ok,
+  })
+  typed.value = q.value = s.q ?? ''
+  note.value = t('fy.al.from', { name: a.name })
+}
 onMounted(async () => {
   void start()
+  if (typeof route.query.q === 'string') typed.value = q.value = route.query.q
   listed = filterKey()
   const c = await initCity()
   if (!c) { void loadHome(); void load() }
+  const aid = Number(route.query.alert)
+  if (aid && (customer.verified || await loadCustomer())) void openAlert(aid)
 })
+const wanted = () => router.push('/homes/wanted')
 </script>
 
 <template>
@@ -132,6 +174,7 @@ onMounted(async () => {
       <div class="pz-seg" role="tablist">
         <button v-for="d in HOUSE_TABS" :key="d" type="button" role="tab" :aria-selected="tab === d" :class="{ on: tab === d }" :data-tab="d" data-testid="homes-tab" @click="tab = d">
           {{ t('fy.tab.' + d) }} <small v-if="home">{{ home[d] }}</small></button>
+        <button type="button" role="tab" :aria-selected="false" data-tab="want" data-testid="homes-tab" @click="wanted">{{ t('fy.tab.want') }}</button>
       </div>
     </template>
     <template v-if="wide" #tools>
@@ -169,6 +212,7 @@ onMounted(async () => {
     <template v-if="!wide">
       <div class="h-tabs" role="tablist">
         <button v-for="d in HOUSE_TABS" :key="d" type="button" role="tab" :aria-selected="tab === d" :class="{ on: tab === d }" :data-tab="d" data-testid="homes-tab" @click="tab = d">{{ t('fy.tab.' + d) }}</button>
+        <button type="button" role="tab" :aria-selected="false" data-tab="want" data-testid="homes-tab" @click="wanted">{{ t('fy.tab.want_short') }}</button>
       </div>
       <div class="pz-sub">
         <select v-model="f.sort" class="h-sort" :aria-label="t('fy.sort.new')" data-testid="homes-sort">
@@ -183,12 +227,13 @@ onMounted(async () => {
     </template>
 
     <div v-if="error" class="banner bad">{{ error }}</div>
-    <div v-if="note" class="banner" @click="note = ''">{{ note }}</div>
+    <div v-if="note" class="banner" data-testid="homes-note" @click="note = ''">{{ note }}</div>
     <div v-if="mode === 'off' || home?.mode === 'off'" class="card empty" data-testid="homes-off">{{ t('fy.off') }}</div>
     <div v-else-if="!list" class="muted">{{ error ? '' : t('loading') }}</div>
     <div v-else class="hh" :class="{ pc: wide }">
       <div class="hh-main" :class="{ dim: busy }">
         <p v-if="mode === 'view'" class="pz-note" data-testid="homes-view-only">{{ t('fy.view_only') }}</p>
+        <button v-if="mode !== 'off' && city" type="button" class="h-alert" data-testid="homes-keep-search" data-help="homes-keep-search" @click="keepSearch">🔔 {{ t('fy.al.keep') }}</button>
         <div class="hh-list" data-testid="homes-list">
           <HomeCard v-for="h in list" :key="h.code" :h="h" :wide="wide" @fav="on => fav(h, on)" />
         </div>
@@ -280,6 +325,7 @@ onMounted(async () => {
 .pz-seg small { font-size: 11.5px; color: var(--muted); font-weight: 400; margin-inline-start: 2px; }
 .h-sort { width: auto; font: inherit; font-size: 13.5px; border: 1px solid #e3d2bb; border-radius: 999px; padding: 4px 10px; background: var(--paper); color: #6f5a4b; }
 .hfilt { z-index: 80; }
+.h-alert { justify-self: end; border: 1px solid #e3d2bb; background: #fff; border-radius: 999px; min-height: 0; padding: 4px 12px; font: inherit; font-size: 13px; color: var(--red); cursor: pointer; }
 .hf { display: grid; gap: 14px; }
 .hf section { display: grid; gap: 8px; }
 .hf h4 { margin: 0; font-size: 14px; }

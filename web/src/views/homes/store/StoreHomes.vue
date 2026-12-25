@@ -19,6 +19,8 @@ import {
   type StoreHouse, type StoreHouseLicenses, type StoreHouseList, type StoreHouseStats, type StoreHouseTalk,
 } from '../../../storeHomes'
 import { homesBadge } from '../../../storeHomesNav'
+import { dealLast } from '../../../market'
+import { answerWant, keepHouse, moreError, wantBudget, wantShape, wantsForHome, type HouseWant } from '../../../homesMore'
 import '../../../officeStrings'
 
 const bid = session.branchId!
@@ -127,6 +129,24 @@ async function bulk(action: 'renew' | 'off') {
 const dealOf = (h: StoreHouse) => h.deal === 'rent' || h.deal === 'biz' && h.biz_deal !== 'sale' ? 'rent' : 'sale'
 const limits = computed(() => list.value?.limits)
 const talkWho = (x: StoreHouseTalk) => x.customer.name || '—'
+// 还在租 (FY50): people said it is gone; the store says it is not
+async function keep(h: StoreHouse) {
+  busy.value = h.code
+  try { await keepHouse(h.code, '', bid); say(t('fy.g.kept')); await load() } catch (e) { say(moreError(e), true) }
+  busy.value = ''
+}
+// the wants nearby a home fits (FY44), answered with it
+const fit = ref<{ home: StoreHouse; wants: HouseWant[] } | null>(null), fitBody = ref('')
+async function openFit(h: StoreHouse) {
+  if (fit.value?.home.code === h.code) { fit.value = null; return }
+  try { fit.value = { home: h, wants: await wantsForHome(h.code, bid) } } catch (e) { say(moreError(e), true) }
+}
+async function sendFit(w: HouseWant) {
+  const h = fit.value?.home
+  if (!h) return
+  try { await answerWant(w.code, h.code, fitBody.value.trim() || t('fy.w.default_body'), bid); w.answered = [...(w.answered ?? []), h.code]; say(t('fy.w.sent')) }
+  catch (e) { say(moreError(e), true) }
+}
 </script>
 
 <template>
@@ -137,6 +157,7 @@ const talkWho = (x: StoreHouseTalk) => x.customer.name || '—'
         <p v-if="limits" class="ox-sub" data-testid="store-homes-limits">{{ t('fy.sm.limits', { live: limits.live, max: limits.live_max, today: limits.today, day: limits.today_max }) }}</p></div>
       <div class="ox-acts">
         <router-link to="/merchant/homes/talks" class="btn" data-testid="store-homes-talks">💬 {{ t('fy.sm.t.title') }}<span v-if="homesBadge.unread" class="nn">{{ homesBadge.unread }}</span></router-link>
+        <router-link to="/merchant/homes/viewings" class="btn" data-testid="store-homes-viewings" data-help="store-home-viewings">🏠 {{ t('fy.sm.v.title') }}</router-link>
         <router-link v-if="!storeOff" to="/merchant/homes/new" class="btn primary" data-testid="store-home-new" data-help="store-home-new">＋ {{ t('fy.sm.new') }}</router-link>
       </div>
     </div>
@@ -182,7 +203,8 @@ const talkWho = (x: StoreHouseTalk) => x.customer.name || '—'
                 <td class="hm-home">
                   <span class="cv"><img v-if="h.cover" :src="h.cover.url" alt="" loading="lazy" /></span>
                   <span class="tx"><b>{{ h.title }}</b><small class="muted">{{ t('fy.tab.' + h.deal) }} · {{ housePrice(h) }} · {{ houseShape(h) }}</small>
-                    <small v-if="h.unread" class="unr" data-testid="store-home-unread">{{ t('fy.sm.unread', { n: h.unread }) }}</small></span>
+                    <small v-if="h.unread" class="unr" data-testid="store-home-unread">{{ t('fy.sm.unread', { n: h.unread }) }}</small>
+                    <small v-if="h.said_gone" class="gone" data-testid="store-home-said-gone">⚠ {{ t('fy.sm.said_gone') }}</small></span>
                 </td>
                 <td>{{ h.agent_name || '—' }}</td>
                 <td><span class="ox-pill" :class="statusOf(h).tone" data-testid="store-home-status">{{ statusOf(h).text }}</span>
@@ -194,6 +216,8 @@ const talkWho = (x: StoreHouseTalk) => x.customer.name || '—'
                 <td class="right"><span class="ox-ops">
                   <router-link v-if="h.status !== 'removed' && h.phase !== 'off'" :to="`/merchant/homes/${h.code}/edit`" class="op red" data-testid="store-home-edit">{{ t('fy.sm.edit') }}</router-link>
                   <router-link v-if="h.status === 'published' && live(h)" :to="`/homes/${h.code}`" class="op" target="_blank">{{ t('fy.sm.view') }}</router-link>
+                  <button v-if="h.said_gone" type="button" class="op red" :disabled="busy === h.code" data-testid="store-home-keep" @click="keep(h)">{{ t(dealOf(h) === 'rent' ? 'fy.g.keep_rent' : 'fy.g.keep_sale') }}</button>
+                  <button v-if="h.status === 'published' && live(h) && h.deal !== 'biz'" type="button" class="op" data-testid="store-home-fits" @click="openFit(h)">{{ t('fy.sm.fits') }}</button>
                   <button v-if="h.status === 'published' && h.phase === 'open'" type="button" class="op" :disabled="busy === h.code" data-testid="store-home-talking" @click="phase(h, 'talking')">{{ t('fy.talking') }}</button>
                   <button v-if="h.status === 'published' && h.phase === 'talking'" type="button" class="op" :disabled="busy === h.code" data-testid="store-home-reopen" @click="phase(h, 'open')">{{ t('fy.reopen_' + dealOf(h)) }}</button>
                   <button v-if="h.status === 'published' && live(h)" type="button" class="op" :disabled="busy === h.code" data-testid="store-home-done" @click="phase(h, 'done')">{{ t('fy.done_' + dealOf(h)) }}</button>
@@ -205,6 +229,18 @@ const talkWho = (x: StoreHouseTalk) => x.customer.name || '—'
           </table>
           <div v-if="list?.more" class="ox-foot"><button type="button" class="btn small" @click="load(true)">{{ t('fy.sm.more') }}</button></div>
         </div>
+        <div v-if="fit" class="hm-fits" data-testid="store-home-fits-list">
+          <div class="ox-panel-h"><b class="ox-strong">{{ t('fy.fit.h') }} · {{ fit.home.title }}</b><button type="button" class="btn link small" @click="fit = null">✕</button></div>
+          <p v-if="!fit.wants.length" class="muted small">{{ t('fy.sm.fits_none') }}</p>
+          <template v-else>
+            <input v-model="fitBody" maxlength="200" :placeholder="t('fy.w.body_ph')" data-testid="store-fit-body" />
+            <div v-for="w in fit.wants" :key="w.code" class="fw" data-testid="store-fit" :data-code="w.code">
+              <span class="grow"><b>{{ wantBudget(w) }}</b> · {{ w.places.join('、') }}<small class="muted">{{ wantShape(w) }}<template v-if="w.note"> · “{{ w.note }}”</template></small></span>
+              <small v-if="w.answered?.includes(fit.home.code)" class="muted">{{ t('fy.w.sent') }}</small>
+              <button v-else type="button" class="btn small primary" data-testid="store-fit-send" @click="sendFit(w)">{{ t('fy.fit.send') }}</button>
+            </div>
+          </template>
+        </div>
       </section>
 
       <aside class="ox-stack hm-side">
@@ -212,7 +248,7 @@ const talkWho = (x: StoreHouseTalk) => x.customer.name || '—'
           <div class="ox-panel-h"><b class="ox-strong">{{ t('fy.sm.t.title') }}</b><router-link to="/merchant/homes/talks" class="more">{{ t('fy.sm.more') }} ›</router-link></div>
           <p v-if="!talks.length" class="muted small">{{ t('fy.sm.t.none') }}</p>
           <router-link v-for="x in talks" :key="x.id" :to="`/merchant/homes/talks?t=${x.id}`" class="tk" :class="{ un: x.unread }">
-            <b>{{ talkWho(x) }} · {{ x.house.title }}</b><small class="muted">{{ x.last_text }}</small><i v-if="x.unread" class="nn">{{ x.unread }}</i></router-link>
+            <b>{{ talkWho(x) }} · {{ x.house.title }}</b><small class="muted">{{ dealLast(x.last_text) }}</small><i v-if="x.unread" class="nn">{{ x.unread }}</i></router-link>
         </section>
 
         <section v-if="decisions.length" class="ox-panel" data-testid="store-homes-acts">
@@ -278,6 +314,11 @@ const talkWho = (x: StoreHouseTalk) => x.customer.name || '—'
 .hm-home .tx { display: grid; gap: 2px; min-width: 0; }
 .hm-home b { font-weight: 600; overflow: hidden; text-overflow: ellipsis; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
 .unr { color: var(--brand); font-weight: 600; }
+.gone { color: #a15c07; font-weight: 600; }
+.hm-fits { display: grid; gap: 8px; border-top: 1px solid var(--line); padding: 12px 14px; }
+.hm-fits input { font: inherit; border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; }
+.fw { display: flex; gap: 10px; align-items: center; border-top: 1px dashed var(--line); padding-top: 8px; }
+.fw .grow { flex: 1; min-width: 0; display: grid; }
 .blk { display: block; }
 .apl { display: grid; gap: 6px; margin-top: 8px; }
 .apl textarea { width: 100%; box-sizing: border-box; font: inherit; }

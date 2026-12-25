@@ -66,6 +66,7 @@ type HouseWant struct {
 	// for its owner: its status and how many answered it
 	Status  string `json:"status,omitempty"`
 	Answers int    `json:"answers,omitempty"`
+	PlazaID int64  `json:"plaza_id,omitempty"`
 	id      int64
 	owner   int64
 	plaza   *int64
@@ -462,6 +463,8 @@ func dressHouseWants(ctx context.Context, q Querier, viewer houseBy, list []*Hou
 		w.Answered = answered[w.id]
 		if !w.Mine {
 			w.Status = ""
+		} else if w.plaza != nil {
+			w.PlazaID = *w.plaza // the city its form is in
 		}
 	}
 	return nil

@@ -9,6 +9,7 @@ test('every kind the server writes as a last line is a marker, not words', () =>
   assert.equal(dealMark('[photo]'), 'photo')
   assert.equal(dealMark('[video]'), 'video') // docs/CHAT_VIDEO_DESIGN.md 第 2 批
   assert.equal(dealMark('[meet]'), 'meet')
+  assert.equal(dealMark('[viewing]'), 'viewing') // docs/HOMES_DESIGN.md FY35
   assert.equal(dealMark('[recalled]'), 'recalled')
 })
 

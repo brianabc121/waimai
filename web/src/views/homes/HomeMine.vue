@@ -4,7 +4,8 @@
 // and the ones one saved. Each with its state, how many looked, saved, asked
 // and saw the number, new messages, and its buttons: edit, 谈着呢 / 重新开放,
 // 已租出 / 已卖出, 续期 in its last three days, 下架. ?renew=<码> comes from the
-// notice that a home is about to end.
+// notice that a home is about to end. Two more tabs (§23.6): my 求租求购
+// (FY41) and my saved searches (FY9); and a way to 我的看房 (/me/viewings).
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { loadCustomer, loginRoute } from '../../customer'
@@ -13,23 +14,27 @@ import {
   favHouse, homesError, houseDay, myHouseFavs, myHouses, phaseName, renewHouse, setHousePhase,
   type HouseCard, type MyHouse,
 } from '../../homes'
+import { daysAgo, dropAlert, houseAlerts, moreError, myWants, wantBudget, type HouseAlert, type HouseWant } from '../../homesMore'
 import MeIntro from '../me/MeIntro.vue'
 import PlazaPage from '../plaza/PlazaPage.vue'
 import HomeCard from './HomeCard.vue'
 
-const TABS = ['live', 'pending', 'ended', 'favs'] as const
+const TABS = ['live', 'pending', 'ended', 'favs', 'wants', 'alerts'] as const
 type Tab = typeof TABS[number]
 const route = useRoute(), router = useRouter()
 const tab = ref<Tab>(TABS.includes(route.query.tab as Tab) ? route.query.tab as Tab : 'live')
 const list = ref<MyHouse[] | null>(null), favs = ref<HouseCard[] | null>(null)
+const wants = ref<HouseWant[] | null>(null), alerts = ref<HouseAlert[] | null>(null)
 const error = ref(''), note = ref(''), busy = ref('')
 const renewing = typeof route.query.renew === 'string' ? route.query.renew : ''
 async function load() {
   error.value = ''
   try {
     if (tab.value === 'favs') favs.value = await myHouseFavs()
+    else if (tab.value === 'wants') wants.value = await myWants()
+    else if (tab.value === 'alerts') alerts.value = await houseAlerts()
     else list.value = await myHouses(tab.value)
-  } catch (e) { error.value = homesError(e) }
+  } catch (e) { error.value = moreError(e) }
 }
 watch(tab, v => { list.value = null; void router.replace({ query: v === 'live' ? {} : { tab: v } }); void load() })
 onMounted(async () => { if (await loadCustomer()) void load(); else void router.replace(loginRoute(route.fullPath)) })
@@ -50,6 +55,10 @@ async function unfav(h: HouseCard) {
   try { await favHouse(h.code, false); favs.value = favs.value?.filter(x => x.code !== h.code) ?? null } catch (e) { say(homesError(e)) }
 }
 const rows = computed(() => list.value ?? [])
+async function drop(a: HouseAlert) {
+  try { await dropAlert(a.id); alerts.value = alerts.value?.filter(x => x.id !== a.id) ?? null } catch (e) { say(moreError(e)) }
+}
+const alertTo = (a: HouseAlert) => `/homes${a.query.tab === 'sale' || a.query.tab === 'biz' ? '/' + a.query.tab : ''}?alert=${a.id}`
 </script>
 
 <template>
@@ -59,10 +68,33 @@ const rows = computed(() => list.value ?? [])
     <div class="tabs" role="tablist">
       <button v-for="k in TABS" :key="k" type="button" role="tab" :aria-selected="tab === k" :class="{ on: tab === k }" :data-tab="k" data-testid="homes-mine-tab" @click="tab = k">{{ t('fy.mt.' + k) }}</button>
     </div>
+    <router-link to="/me/viewings" class="card mv-link" data-testid="homes-mine-viewings">🏠 {{ t('fy.mv.title') }} <small>›</small></router-link>
     <div v-if="error" class="banner bad">{{ error }}</div>
     <div v-if="note" class="banner" data-testid="homes-mine-note" @click="note = ''">{{ note }}</div>
 
-    <template v-if="tab === 'favs'">
+    <template v-if="tab === 'wants'">
+      <div v-if="!wants && !error" class="muted">{{ t('loading') }}</div>
+      <div v-else-if="wants && !wants.length" class="card empty" data-testid="homes-wants-none">{{ t('fy.w.none') }}<br />
+        <router-link to="/homes/wanted/new" class="linkish">{{ t('fy.w.new') }} ›</router-link></div>
+      <router-link v-for="w in wants ?? []" :key="w.code" :to="`/homes/wanted/${w.code}`" class="card wrow" data-testid="homes-mine-want" :data-code="w.code" :data-phase="w.phase">
+        <span><b>{{ t('fy.w.' + w.deal) }} · {{ wantBudget(w) }}</b><small>{{ w.places.join('、') }} · {{ daysAgo(w.created_at) }}</small></span>
+        <span class="st" :class="w.status">{{ w.status && w.status !== 'published' ? t('fy.w.st.' + w.status) : t('fy.w.ph.' + w.phase) }}<small v-if="w.answers"> · {{ t('fy.w.answers', { n: w.answers }) }}</small></span>
+      </router-link>
+      <router-link v-if="wants?.length" to="/homes/wanted/new" class="linkish small">＋ {{ t('fy.w.new') }}</router-link>
+    </template>
+    <template v-else-if="tab === 'alerts'">
+      <p class="small muted">{{ t('fy.al.rule') }}</p>
+      <div v-if="!alerts && !error" class="muted">{{ t('loading') }}</div>
+      <div v-else-if="alerts && !alerts.length" class="card empty" data-testid="homes-alerts-none">{{ t('fy.al.none') }}</div>
+      <div v-for="a in alerts ?? []" :key="a.id" class="card wrow" data-testid="homes-mine-alert" :data-id="a.id">
+        <span><b>{{ a.name }}</b><small>{{ a.city }}</small></span>
+        <i v-if="a.new" class="unread" data-testid="homes-alert-new">{{ t('fy.al.new', { n: a.new }) }}</i>
+        <router-link :to="alertTo(a)" class="btn small" data-testid="homes-alert-open">{{ t('fy.al.open') }}</router-link>
+        <button type="button" class="btn small link bad" data-testid="homes-alert-drop" @click="drop(a)">{{ t('fy.al.drop') }}</button>
+      </div>
+    </template>
+
+    <template v-else-if="tab === 'favs'">
       <div v-if="!favs && !error" class="muted">{{ t('loading') }}</div>
       <div v-else-if="favs && !favs.length" class="card empty" data-testid="homes-favs-none">{{ t('fy.favs_none') }}</div>
       <div v-else-if="favs" class="list">
@@ -80,6 +112,7 @@ const rows = computed(() => list.value ?? [])
           <small v-if="live(h)">{{ t('fy.ends_on', { d: houseDay(h.expires_at) }) }}</small>
           <small>{{ t('fy.mine_stats', { v: h.views, f: h.favs, c: h.chats, r: h.reveals }) }}</small>
           <router-link v-if="h.unread" to="/messages" class="unread" data-testid="homes-mine-unread">{{ t('fy.unread', { n: h.unread }) }}</router-link>
+          <router-link v-if="h.said_gone" :to="`/homes/${h.code}`" class="gone" data-testid="homes-mine-said-gone">⚠ {{ t('fy.sm.said_gone') }}</router-link>
           <span class="grow" />
           <router-link :to="`/homes/${h.code}`" class="btn small">{{ t('fy.page') }}</router-link>
           <router-link v-if="live(h) || h.phase === 'expired'" :to="`/homes/${h.code}/edit`" class="btn small" data-testid="homes-mine-edit">{{ t('fy.edit') }}</router-link>
@@ -114,4 +147,10 @@ const rows = computed(() => list.value ?? [])
 .bad { color: var(--red); }
 .empty { text-align: center; color: var(--muted); padding: 28px 12px; line-height: 1.8; }
 .linkish { color: var(--red); }
+.mv-link { display: flex; justify-content: space-between; align-items: center; text-decoration: none; color: var(--ink); font-weight: 600; padding: 12px 14px; }
+.mv-link small { color: var(--muted); }
+.wrow { display: flex; gap: 10px; align-items: center; text-decoration: none; color: var(--ink); }
+.wrow > span:first-child { flex: 1; min-width: 0; display: grid; }
+.wrow small { color: var(--muted); font-size: 12.5px; }
+.gone { font-size: 12.5px; color: #a15c07; font-weight: 600; text-decoration: none; }
 </style>

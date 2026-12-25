@@ -43,6 +43,7 @@ const done = computed(() => props.h.phase === 'done')
       <p class="hc-shape"><span v-if="h.deal === 'biz' && h.biz_deal" class="hc-k">{{ t('fy.biz.' + h.biz_deal) }}</span><span v-else-if="h.kind === 'presale'" class="hc-k">{{ t('fy.kind.presale') }}</span>{{ houseShape(h) }}</p>
       <p class="hc-where">📍 {{ houseWhere(h) }}</p>
       <p v-if="h.deal === 'rent' && h.upfront" class="hc-up" data-testid="home-card-upfront">{{ houseUpfrontLine(h) }}</p>
+      <p v-if="h.said_gone" class="hc-gone" data-testid="home-card-gone">⚠ {{ t('fy.tag.said_gone') }}</p>
       <p v-if="h.tags.length" class="hc-tags"><span v-for="g in h.tags" :key="g" :class="{ zh: g === 'zh' || g === 'zh_store' }">{{ t('fy.tag.' + g) }}</span></p>
       <p class="hc-who">
         <img v-if="pic" :src="pic" alt="" class="ava" /><span v-else class="ava ph">{{ [...(face.name || '?')][0] }}</span>
@@ -74,6 +75,7 @@ const done = computed(() => props.h.phase === 'done')
 .hc-shape, .hc-where, .hc-when { margin: 0; font-size: 13px; color: #6b5444; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .hc-when { color: var(--muted); font-size: 12.5px; }
 .hc-up { margin: 2px 0 0; justify-self: start; font-size: 13px; color: #8a4b0f; background: #fff3d8; border: 1px solid #f2d79c; border-radius: 6px; padding: 1px 8px; }
+.hc-gone { margin: 2px 0 0; font-size: 12px; background: #fff4d6; color: #8a5a00; border-radius: 4px; padding: 2px 6px; justify-self: start; }
 .hc-tags { margin: 2px 0 0; display: flex; flex-wrap: wrap; gap: 4px; }
 .hc-tags span { font-size: 12px; background: #f3ebe0; color: #6b5444; border-radius: 4px; padding: 1px 6px; }
 .hc-tags span.zh { background: #fbe6e1; color: var(--red); }

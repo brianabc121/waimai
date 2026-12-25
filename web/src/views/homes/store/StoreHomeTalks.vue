@@ -9,6 +9,8 @@ import { useRoute, useRouter } from 'vue-router'
 import { t } from '../../../i18n'
 import { housePrice } from '../../../homes'
 import { readDeal } from '../../../jobs'
+import { dealLast } from '../../../market'
+import { answerViewing, moreError, type ViewingDo } from '../../../homesMore'
 import { useLive } from '../../../live'
 import { latest } from '../../../retry'
 import { session } from '../../../session'
@@ -73,6 +75,10 @@ async function readAll() {
 let noteTimer = 0
 watch(note, s => { clearTimeout(noteTimer); if (s) noteTimer = window.setTimeout(() => { note.value = '' }, 6000) })
 onBeforeUnmount(() => clearTimeout(noteTimer))
+// a visit's card answered as the store (docs/HOMES_DESIGN.md FY35)
+async function viewing(id: number, what: ViewingDo, when: string, why: string) {
+  try { await answerViewing(id, what, when || undefined, why, bid); error.value = ''; await load() } catch (e) { error.value = moreError(e) }
+}
 const ago = (iso: string) => new Date(iso).toLocaleString(undefined, { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })
 </script>
 
@@ -98,7 +104,7 @@ const ago = (iso: string) => new Date(iso).toLocaleString(undefined, { month: 'n
               <span class="l1"><b>{{ x.customer.name || '—' }}</b><i v-if="x.unread" class="num">{{ x.unread }}</i><i v-else-if="x.marked" class="num dot" data-testid="store-talk-marked"></i>
                 <small class="muted">{{ ago(x.last_at) }}</small></span>
               <small>{{ x.house.title }}</small>
-              <small class="muted">{{ x.last_text }}</small>
+              <small class="muted">{{ dealLast(x.last_text) }}</small>
               <small class="muted">{{ t('fy.sm.t.agent', { n: x.agent || '—' }) }}<template v-if="!x.open"> · {{ t('fy.sm.t.closed') }}</template><template v-if="x.blocked"> · {{ t('fy.sm.t.blocked') }}</template></small>
             </span>
           </button>
@@ -114,7 +120,7 @@ const ago = (iso: string) => new Date(iso).toLocaleString(undefined, { month: 'n
             <span class="tx"><b>{{ open.house.title }}</b><small class="muted">{{ housePrice(open.house) }} · {{ t('fy.sm.t.agent', { n: open.agent || '—' }) }}</small></span>
             <router-link v-if="!open.house.gone" :to="`/homes/${open.house.code}`" target="_blank" class="btn small">{{ t('fy.sm.t.open_home') }}</router-link>
           </div>
-          <DealChat :deal="open" side="store" :at="at" :typing-key="`deal:${open.id}`" :title="open.customer.name" @changed="load" />
+          <DealChat :deal="open" side="store" :at="at" :typing-key="`deal:${open.id}`" :title="open.customer.name" @changed="load" @viewing="viewing" />
         </template>
       </section>
     </div>
