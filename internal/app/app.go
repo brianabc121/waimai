@@ -144,8 +144,10 @@ type App struct {
 
 	// fixed caches the language page's corrections of system texts.
 	fixed *sysFixCache
-	// sales keeps the sales shown on the stores' pages.
-	sales *keep.Store[storeSales]
+	// sales keeps the sales shown on the stores' pages, monthly the month's
+	// of every brand on the mall's cards.
+	sales   *keep.Store[storeSales]
+	monthly *keep.Store[map[int64]int]
 	// users keeps who is signed in, for the requests that only read.
 	users *userCache
 
@@ -165,7 +167,7 @@ func (a *App) forCustomer(b *Branch) *Branch {
 // New makes the App; the stored data is sealed with a master key made from
 // the secret until UseDataKey sets DATA_KEY.
 func New(pool *pgxpool.Pool, secret string) *App {
-	a := &App{DB: pool, Secret: []byte(secret), SMS: LogSMS{}, mu: &sync.RWMutex{}, fixed: &sysFixCache{}, sales: newSales(), users: &userCache{},
+	a := &App{DB: pool, Secret: []byte(secret), SMS: LogSMS{}, mu: &sync.RWMutex{}, fixed: &sysFixCache{}, sales: newSales(), monthly: newMonthSales(), users: &userCache{},
 		relayRT: newRelayRuntime(), media: media.Local{}}
 	a.UseDataKey("", "")
 	return a

@@ -160,6 +160,36 @@ func TestSalesKept(t *testing.T) {
 	see(1, 2)
 }
 
+// The month's sales on the mall's cards are counted at most every five
+// minutes too, for all the stores together (docs/PERFORMANCE_DESIGN.md P18).
+func TestMonthSalesKept(t *testing.T) {
+	s := newStore(t, false)
+	ctx := context.Background()
+	a := testApp
+	city := uniq("Salescity")
+	_, err := a.DB.Exec(ctx, `UPDATE branches SET mall_listed=true, lat=14.55, lng=121.02, city=$2, country_code='PH' WHERE id=$1`, s.branchID, city)
+	noErr(t, err)
+	see := func(want int) {
+		t.Helper()
+		l, err := a.MallStores(ctx, app.MallQuery{CountryCode: "PH", City: city})
+		noErr(t, err)
+		if len(l.Stores) != 1 || l.Stores[0].MonthlySales != want {
+			t.Fatalf("want one store with %d orders this month: %+v", want, l.Stores)
+		}
+	}
+	a.ForgetSales()
+	see(0)
+	o, _ := s.finishPickup(t)
+	see(0)
+	a.ForgetSales()
+	see(1)
+	// older than 30 days: no longer of this month
+	_, err = a.DB.Exec(ctx, `UPDATE orders SET created_at = now() - interval '31 days' WHERE id = $1`, o.ID)
+	noErr(t, err)
+	a.ForgetSales()
+	see(0)
+}
+
 func TestReviewsAndSales(t *testing.T) {
 	s := newStore(t, false)
 	ctx := context.Background()
