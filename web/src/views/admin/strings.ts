@@ -443,6 +443,7 @@ extend({
   'ad.task.level_daily': ['用户等级每天计算（每月 1 号接着复核）', 'Customer levels worked out once a day (reviewed on the 1st)'], 'ad.count.level_daily': ['算了 {n} 人', '{n} worked out'],
   'ad.task.yp_sweep': ['黄页：门店那一条跟着店铺更新、问还在营业、到期收起来、过期的记录清掉', 'Directory: store entries kept up with their shops, keepers asked whether still open, unanswered ones folded, old marks dropped'], 'ad.count.yp_sweep': ['动了 {n} 条', '{n} changed'],
   'ad.task.house_sweep': ['房屋：到期前问“还在租吗”、到期下架、谈着呢退回、旧记录清掉', 'Homes: "still for rent?" before the end, ends, talks back to open, old marks dropped'], 'ad.count.house_sweep': ['处理 {n} 条', '{n} handled'],
+  'ad.task.follow_sweep': ['关注：新粉丝合并通知、特别关注的新动态推送', 'Following: new followers told in one notice, new posts of starred accounts pushed'], 'ad.count.follow_sweep': ['发出 {n} 条', '{n} sent'],
   'ad.task.group_clock': ['客户群抢券、投票、定时发送', 'Group rushes, polls and scheduled sends'], 'ad.count.group_clock': ['处理 {n} 条', '{n} handled'],
   'ad.task.meetup_clock': ['活动召集截止、提醒、结束', 'Meetups: deadlines, reminders, ends'], 'ad.count.meetup_clock': ['处理 {n} 个', '{n} handled'],
   'ad.task.hq_publish': ['总部定时下发商品', 'HQ goods handed down at a set time'], 'ad.count.hq_publish': ['下发 {n} 次', '{n} hand-downs'],

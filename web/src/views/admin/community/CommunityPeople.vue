@@ -9,6 +9,7 @@ import { communityError } from '../../../posts'
 import { fmtDate, fmtDateTime } from '../util'
 import { cleanup, houseOff, houseOn, marketOff, marketOn, MUTE_DAYS, mute, people, person, RULES, unmute, type CommunityPerson, type PeopleRow } from './community'
 import { latest } from '../../../retry'
+import { FOLLOW_STOP_DAYS, followGo, followStop, setUnsuggested } from './followAdmin'
 
 const route = useRoute(), router = useRouter()
 const q = ref(''), filter = ref('all')
@@ -61,6 +62,13 @@ async function run(f: () => Promise<string | void>) {
 }
 const doMute = () => run(async () => { await mute(id.value, m.days, m.rule, m.note.trim()) })
 const doUnmute = () => { if (confirm(t('cy.unmute_confirm'))) void run(async () => { await unmute(id.value) }) }
+// following (docs/FOLLOW_DESIGN.md GS83, GS59): kept from following anyone new
+// for 7 or 30 days, let again; kept out of "推荐关注" or back in
+const fs = reactive({ days: 7 as number, note: '' })
+watch(id, () => Object.assign(fs, { days: 7, note: '' }))
+const doFollowStop = () => run(async () => { await followStop(id.value, fs.days, fs.note.trim()) })
+const doFollowGo = () => { if (confirm(t('ad.fo.go_confirm'))) void run(async () => { await followGo(id.value) }) }
+const doUnsuggest = (off: boolean) => run(async () => { if (cur.value) await setUnsuggested('person', cur.value.handle, off) })
 const doCleanup = () => run(async () => t('cy.cleanup_done', { n: (await cleanup(id.value, c.days, c.rule, c.note.trim())).removed }))
 const state = (r: { muted_until?: string; muted_forever?: boolean }) => r.muted_forever ? t('cy.muted_forever') : r.muted_until ? t('cy.muted_until', { day: fmtDateTime(r.muted_until) }) : t('cy.ok')
 </script>
@@ -95,6 +103,10 @@ const state = (r: { muted_until?: string; muted_forever?: boolean }) => r.muted_
           <div class="small">{{ t('cy.counts', { p: cur.posts, c: cur.comments, r: cur.reported, x: cur.reports }) }} · {{ t('cy.listings_n', { n: cur.listings }) }} · {{ t('cy.houses_n', { n: cur.houses ?? 0 }) }} · {{ t('cy.c_strikes') }} {{ cur.strikes }}</div>
           <div v-if="cur.market_off_forever || cur.market_off_until" class="small"><span class="tag bad" data-testid="cyp-market-state">{{ cur.market_off_forever ? t('cy.market_off_forever') : t('cy.market_off_until', { day: fmtDateTime(cur.market_off_until ?? null) }) }}</span></div>
           <div v-if="cur.house_off_forever || cur.house_off_until" class="small"><span class="tag bad" data-testid="cyp-house-state">{{ cur.house_off_forever ? t('cy.house_off_forever') : t('cy.house_off_until', { day: fmtDateTime(cur.house_off_until ?? null) }) }}</span></div>
+          <div v-if="cur.follow_stop_until || cur.no_suggest" class="small states">
+            <span v-if="cur.follow_stop_until" class="tag bad" data-testid="cyp-follow-state">{{ t('ad.fo.stop_until', { day: fmtDateTime(cur.follow_stop_until) }) }}</span>
+            <span v-if="cur.no_suggest" class="tag" data-testid="cyp-unsug-state">{{ cur.no_suggest_until ? t('ad.fo.unsug_until', { day: fmtDateTime(cur.no_suggest_until) }) : t('ad.fo.unsug_forever') }}</span>
+          </div>
         </div>
         <div class="card acts">
           <form class="act" @submit.prevent="doMute">
@@ -122,6 +134,16 @@ const state = (r: { muted_until?: string; muted_forever?: boolean }) => r.muted_
             <button class="btn primary small" :disabled="busy || !hs.rule" data-testid="cyp-house-off">{{ t('cy.do_house_off') }}</button>
             <button v-if="cur.house_off_until || cur.house_off_forever" type="button" class="btn small" :disabled="busy" data-testid="cyp-house-on" @click="doHouseOn">{{ t('cy.do_house_on') }}</button>
             <small class="muted">{{ t('cy.house_hint') }}</small>
+          </form>
+          <form class="act" @submit.prevent="doFollowStop">
+            <b>{{ t('ad.fo.stop') }}</b>
+            <select v-model.number="fs.days" data-testid="cyp-follow-days"><option v-for="n in FOLLOW_STOP_DAYS" :key="n" :value="n">{{ t('ad.fo.stop_days', { n }) }}</option></select>
+            <input v-model="fs.note" maxlength="500" :placeholder="t('cy.note')" />
+            <button class="btn primary small" :disabled="busy" data-testid="cyp-follow-stop">{{ t('ad.fo.stop') }}</button>
+            <button v-if="cur.follow_stop_until" type="button" class="btn small" :disabled="busy" data-testid="cyp-follow-go" @click="doFollowGo">{{ t('ad.fo.go') }}</button>
+            <button v-if="!cur.no_suggest" type="button" class="btn small" :disabled="busy || !cur.handle" data-testid="cyp-unsug" @click="doUnsuggest(true)">{{ t('ad.fo.unsug') }}</button>
+            <button v-else type="button" class="btn small" :disabled="busy" data-testid="cyp-unsug-back" @click="doUnsuggest(false)">{{ t('ad.fo.unsug_back') }}</button>
+            <small class="muted">{{ t('ad.fo.stop_hint') }}</small>
           </form>
           <form class="act" @submit.prevent="doCleanup">
             <b>{{ t('cy.do_cleanup') }}</b>
@@ -168,6 +190,7 @@ h3 { margin: 0 0 6px; font-size: 16px; display: flex; flex-wrap: wrap; gap: 6px;
 .act select, .act input { font: inherit; font-size: 13px; padding: 5px 8px; border: 1px solid var(--line); border-radius: 6px; }
 .act input { flex: 1; min-width: 140px; }
 .act small { flex-basis: 100%; }
+.states { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 4px; }
 .line { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 6px 0; border-top: 1px solid var(--line); overflow-wrap: anywhere; }
 @media (min-width: 1100px) { .cols { grid-template-columns: 420px minmax(0, 1fr); } }
 </style>

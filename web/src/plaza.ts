@@ -38,6 +38,8 @@ export interface PersonPage {
   // the line about themselves and the cover of the page (docs/PROFILE_MOMENTS_DESIGN.md §6.2)
   bio?: string; cover?: string
   visibility: 'all' | 'month' | 'self'; stores: PostFace[]; grid: FeedPost[]; more: boolean; mine?: boolean; blocked?: boolean
+  // whether the reader may write to them in private (dm.ts): they follow each other, or are in a group together
+  dm?: { can: boolean; why?: string }
   // what they have up in the second-hand channel
   selling?: number
   // whom they follow and who follows them, and how the reader stands to them (docs/FOLLOW_DESIGN.md §6, §10)

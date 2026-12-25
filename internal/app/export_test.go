@@ -994,3 +994,21 @@ var NightOf = nightOf
 func (a *App) OrdersToCheck(ctx context.Context, since time.Time, part int) ([]int64, error) {
 	return a.ordersToCheck(ctx, since, part)
 }
+
+// FollowSweepAt is the worker's sweep of following as if it were then: the
+// pushes keep to the reader's clock (docs/FOLLOW_DESIGN.md GS62).
+func (a *App) FollowSweepAt(ctx context.Context, now time.Time) (int, error) {
+	return a.followSweepAt(ctx, now)
+}
+
+// CustomerZoneOf is the clock a customer lives by.
+func (a *App) CustomerZoneOf(ctx context.Context, customerID int64) (*time.Location, error) {
+	return a.customerZone(ctx, customerID, map[int64]*time.Location{})
+}
+
+// FollowCountFaults compares every kept number of following with its rows,
+// as the night's check does, and answers how many were not right.
+func (a *App) FollowCountFaults(ctx context.Context) (int, error) {
+	_, faults, err := a.checkFollowCounts(ctx, time.Now(), -1)
+	return len(faults), err
+}

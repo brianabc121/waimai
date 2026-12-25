@@ -90,6 +90,9 @@ var keyNeverParts = []string{
 	"/presence",
 	// a customer's community page as a store sees it (docs/PROFILE_MOMENTS_DESIGN.md §8.4): a person tapping a picture, never a program going through customers
 	"/customer-card",
+	// who follows the store: a page read by a person, nothing to take away
+	// (docs/FOLLOW_DESIGN.md GS74)
+	"/branches/:bid/fans",
 	// the numbers in the back office's menu, the chats' among them: a page's
 	"/badges",
 	// the 推广金, the owner's money paid ahead for the ads: the first

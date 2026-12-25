@@ -55,6 +55,9 @@ type PersonPage struct {
 	// Follow: the numbers under their name and the follow button
 	// (docs/FOLLOW_DESIGN.md GS15, GS48); nil on a page that is not public
 	Follow *PersonFollow `json:"follow,omitempty"`
+	// DM: whether the reader may write to them in private, as on their card:
+	// the two follow each other, or are in a group together (GS48)
+	DM *PersonDM `json:"dm,omitempty"`
 }
 
 // PersonPageOf is a customer's page as the reader may see it.
@@ -75,6 +78,11 @@ func (a *App) PersonPageOf(ctx context.Context, v PostViewer, handle string, off
 	id := s.id
 	if out.Follow, err = a.personFollow(ctx, v, s); err != nil {
 		return nil, err
+	}
+	if v.CustomerID != 0 && !s.mine && !s.plain && offset == 0 {
+		if out.DM, err = a.personDM(ctx, v.CustomerID, id); err != nil {
+			return nil, err
+		}
 	}
 	if err := a.DB.QueryRow(ctx, `SELECT count(*), coalesce(sum(likes), 0) FROM posts p WHERE p.customer_id=$1 AND `+s.status+s.window, id).
 		Scan(&out.Posts, &out.Likes); err != nil {

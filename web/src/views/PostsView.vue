@@ -6,8 +6,11 @@
 // comment. A post the platform took down shows why, with an appeal. A post
 // in the plaza shows its heat, how far it is read and what each city saw of
 // it, and what the platform decided about its reach, with an appeal too
-// (docs/PLAZA_HEAT_DESIGN.md §8).
-import { computed, onMounted, reactive, ref, watch } from 'vue'
+// (docs/PLAZA_HEAT_DESIGN.md §8). The last tab, "粉丝", is who follows the
+// store (docs/FOLLOW_DESIGN.md §14, StoreFans.vue): its dot says some came
+// since the list was read, the week's numbers how many came and went, and a
+// post's line how many saw it on the page "关注".
+import { computed, defineAsyncComponent, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { intlTag, t } from '../i18n'
 import { money } from '../moneyFmt'
@@ -22,12 +25,17 @@ import { adopt, clear, job, roomOf } from '../video/send'
 import { wayText } from '../video/strings'
 import VideoCard from '../video/VideoCard.vue'
 import '../groupHome' // 群专享 (docs/PROFILE_MOMENTS_DESIGN.md §7.4)
+import '../storeFans'
+const StoreFans = defineAsyncComponent(() => import('./feed/StoreFans.vue'))
 
 const bid = session.branchId!
 const brands = computed(() => brandsHere().filter(b => b.active))
 const { pick: brand } = useBrandPick('posts', brandsHere, true)
 const filters = ['all', 'published', 'scheduled', 'held', 'removed'] as const
 const filter = ref<typeof filters[number]>('all')
+// the list of posts, or who follows the store (?tab=fans)
+const view = ref<'posts' | 'fans'>('posts')
+const newFans = ref(0)
 const data = ref<StorePostList | null>(null)
 const error = ref(''), note = ref(''), busy = ref(false)
 
@@ -36,6 +44,7 @@ async function load(more = false) {
   try {
     const r = await storePosts(bid, filter.value, more ? data.value?.posts.length ?? 0 : 0, brand.value)
     data.value = more && data.value ? { ...r, posts: [...data.value.posts, ...r.posts] } : r
+    if (view.value !== 'fans') newFans.value = r.fans?.new ?? 0
   } catch (e) { error.value = communityError(e) }
 }
 // ---- a video on its way (docs/PLAZA_VIDEO_DESIGN.md §6): its card stands
@@ -63,8 +72,16 @@ const route = useRoute(), router = useRouter()
 // closed, the address asks for the writing no more: pressed again, the bar at
 // the bottom went to the same address and nothing opened (review d70f746 F22-31)
 function unasked() { if (route.query.video) void router.replace({ query: { ...route.query, video: undefined } }) }
+function show(v: 'posts' | 'fans') {
+  view.value = v
+  if (v === 'fans') newFans.value = 0
+  void router.replace({ query: { ...route.query, tab: v === 'fans' ? 'fans' : undefined } })
+}
 watch(() => route.query.video, v => { if (v && job.step && !job.used) compose.value ??= { post: null } })
+// the helper can send someone who is already on the page to its other tab
+watch(() => route.query.tab, v => { view.value = v === 'fans' ? 'fans' : 'posts' })
 onMounted(async () => {
+  if (route.query.tab === 'fans') view.value = 'fans'
   if (route.query.video && job.step && !job.used) compose.value = { post: null }
   void lookForVideo()
   // from a fans' group's desk (docs/PROFILE_MOMENTS_DESIGN.md §9): ?group= writes to it, ?comments= opens a post's comments
@@ -194,14 +211,19 @@ const cur = computed(() => currentRole()?.currency || 'PHP')
 
     <template v-if="compose">
       <h2 class="ps-h2">{{ compose.post ? t('ps.edit') : t('ps.new') }}</h2>
-      <PostCompose :bid="bid" :brands="brands" :brand="brand" :post="compose.post" :group="compose.group" :ai-write="!!data?.ai_write" :reach="data?.reach" @done="done" @cancel="closed" />
+      <PostCompose :bid="bid" :brands="brands" :brand="brand" :post="compose.post" :group="compose.group" :ai-write="!!data?.ai_write" :reach="data?.reach" :fans="data?.fans?.followers ?? 0" @done="done" @cancel="closed" />
     </template>
 
     <template v-else>
+      <div class="ox-tabs" role="tablist">
+        <button type="button" :class="{ on: view === 'posts' }" data-testid="posts-posts-tab" @click="show('posts')">{{ t('fo.sm.tab_posts') }}</button>
+        <button type="button" class="fans-tab" :class="{ on: view === 'fans' }" data-testid="posts-fans-tab" data-help="posts-fans" @click="show('fans')">{{ t('fo.sm.tab') }}
+          <i v-if="newFans" class="dot" :title="t('fo.sm.new_n', { n: newFans })" data-testid="posts-fans-dot">{{ newFans > 99 ? '99+' : newFans }}</i></button>
+      </div>
       <VideoCard v-if="videoHere" test-url="/merchant/video-test" @another="clear()" @dropped="load()" />
       <div v-else-if="unwritten" class="banner warn row between" data-testid="posts-unwritten"><span>{{ t('ps.unwritten') }}</span>
         <button type="button" class="btn small" @click="compose = { post: null }">{{ t('ps.unwritten_go') }}</button></div>
-      <div v-if="data" class="ox-stats" data-testid="posts-week" :title="t('ps.stats_hint')">
+      <div v-if="data && view === 'posts'" class="ox-stats" data-testid="posts-week" :title="t('ps.stats_hint')">
         <div class="ox-stat"><span class="l">{{ t('ps.w_posts') }}</span><span class="v">{{ data.week.posts }}</span>
           <small class="muted">{{ t('ps.w_last', { n: data.last_week.posts }) }}</small></div>
         <div class="ox-stat"><span class="l">{{ t('ps.w_views') }}</span><span class="v" data-testid="posts-week-views">{{ data.week.views }}</span>
@@ -212,13 +234,16 @@ const cur = computed(() => currentRole()?.currency || 'PHP')
           <small class="muted" v-if="data.last_week.likes">{{ vs(data.week.likes, data.last_week.likes) }}</small></div>
         <div class="ox-stat"><span class="l">{{ t('ps.w_comments') }}</span><span class="v">{{ data.week.comments }}</span>
           <small v-if="newComments" class="new" data-testid="posts-new-comments">{{ t('ps.new_comments', { n: newComments }) }}</small></div>
+        <div class="ox-stat"><span class="l">{{ t('fo.sm.w_fans') }}</span><span class="v" data-testid="posts-week-fans">{{ data.week.fans ?? 0 }}</span>
+          <small class="muted">{{ t('fo.sm.w_gone', { n: data.week.fans_gone ?? 0 }) }}<template v-if="data.last_week.fans"> · {{ vs(data.week.fans ?? 0, data.last_week.fans) }}</template></small></div>
       </div>
 
-      <div class="ox-tabs" role="tablist">
+      <div v-if="view === 'posts'" class="ox-chips" role="tablist" data-testid="posts-filters">
         <button v-for="x in filters" :key="x" type="button" :class="{ on: filter === x }" :data-filter="x" @click="filter = x">{{ t('ps.f.' + x) }}</button>
       </div>
 
-      <section class="ox-panel">
+      <StoreFans v-if="view === 'fans'" :bid="bid" :brand="brand" @seen="newFans = 0" />
+      <section v-else class="ox-panel">
         <div v-if="data && !data.posts.length" class="ox-empty" data-testid="posts-empty">{{ t('ps.empty') }}</div>
         <div v-for="p in data?.posts ?? []" :key="p.id" class="prow" :class="{ gone: p.status === 'removed' }" data-testid="store-post" :data-id="p.id" :data-status="p.status">
           <span class="th"><img v-small="100" v-if="thumb(p)" :src="thumb(p)" alt="" loading="lazy" /><i v-else>{{ [...(p.body || '·')][0] }}</i></span>
@@ -239,6 +264,7 @@ const cur = computed(() => currentRole()?.currency || 'PHP')
             <div v-if="p.stats && p.status !== 'preparing' && p.status !== 'scheduled' && p.status !== 'removed'" class="nums" data-testid="post-stats" :data-views="p.stats.views" :data-orders="p.stats.orders">
               <b v-if="data?.heat && p.plaza === 'in' && p.status === 'published'" class="heat" :title="t('ps.heat_tip')" data-testid="post-heat" :data-heat="p.heat ?? 0">🔥 {{ t('ps.heat', { n: p.heat ?? 0 }) }}</b>
               <span>{{ t('ps.stats', { views: p.stats.views, opens: p.stats.opens, enters: p.stats.enters }) }}</span>
+              <span v-if="p.stats.follow_views" data-testid="post-follow-views" :data-n="p.stats.follow_views">{{ t('fo.sm.p_views', { n: p.stats.follow_views }) }}</span>
               <b v-if="p.stats.orders" class="got">{{ t('ps.stats_orders', { n: p.stats.orders, amount: money(p.stats.amount, cur) }) }}</b>
             </div>
             <div v-if="p.reach && p.status === 'published'" class="reach" data-testid="post-reach" :data-tier="p.reach.tier" :data-cities="p.reach.city_n" :data-stay="p.reach.stay || undefined">
@@ -284,7 +310,7 @@ const cur = computed(() => currentRole()?.currency || 'PHP')
         </div>
         <div v-if="data?.more" style="padding:12px"><button class="btn block" @click="load(true)">{{ t('fd.more') }}</button></div>
       </section>
-      <button class="btn primary fab" data-testid="post-new-phone" @click="compose = { post: null }">＋ {{ t('ps.new') }}</button>
+      <button v-if="view === 'posts'" class="btn primary fab" data-testid="post-new-phone" @click="compose = { post: null }">＋ {{ t('ps.new') }}</button>
     </template>
 
     <!-- the comments of a post -->
@@ -351,6 +377,9 @@ const cur = computed(() => currentRole()?.currency || 'PHP')
 .ps-h2 { font-size: 18px; margin: 0; color: #2f1810; }
 .ox-stat .new { color: var(--brand); font-weight: 700; }
 .ox-tabs > button.on { color: var(--brand); border-bottom: 2px solid var(--brand); }
+.ox-tabs > .fans-tab { display: inline-flex; align-items: center; gap: 6px; }
+.fans-tab .dot { font-style: normal; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; background: var(--brand); color: #fff; font-size: 11.5px; font-weight: 700;
+  display: inline-grid; place-items: center; font-variant-numeric: tabular-nums; }
 .prow { display: grid; grid-template-columns: 64px minmax(0, 1fr) auto; gap: 12px; align-items: center; padding: 12px 14px; border-bottom: 1px solid var(--line); }
 .prow:last-child { border-bottom: 0; }
 .prow.gone { background: #fff4f2; }

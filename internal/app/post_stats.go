@@ -29,8 +29,9 @@ var postEventKinds = []string{"view", "open", "enter", "share"}
 // postEventSources: where it happened. The plaza and a person's page are
 // the plaza; a post opened from a link is neither; group is a fans' group's home
 // (docs/PROFILE_MOMENTS_DESIGN.md §7); follow is the page "关注"
-// (docs/FOLLOW_DESIGN.md §7), which is no city's plaza.
-var postEventSources = []string{"", "store", "plaza", "person", "detail", "group", "follow"}
+// (docs/FOLLOW_DESIGN.md §7), which is no city's plaza; mix is the plaza's
+// "推荐" showing a post because the reader follows its writer (GS39).
+var postEventSources = []string{"", "store", "plaza", "person", "detail", "group", "follow", "mix"}
 
 var deviceRe = regexp.MustCompile(`^[A-Za-z0-9_-]{8,64}$`)
 
@@ -123,7 +124,9 @@ func (a *App) RecordPostEvents(ctx context.Context, customerID int64, in PostEve
 			if !ok {
 				continue
 			}
-			plaza := e.Src == "plaza" || e.Src == "person"
+			// mix: in the plaza's "推荐" because the reader follows who wrote it
+			// (GS39): the plaza's own, and counted for the platform besides (GS84)
+			plaza := e.Src == "plaza" || e.Src == "person" || e.Src == "mix"
 			tag, err := tx.Exec(ctx, `INSERT INTO post_seen (post_id, kind, who, day) VALUES ($1, $2, $3, current_date) ON CONFLICT DO NOTHING`,
 				e.ID, e.K, who)
 			if err != nil {
@@ -139,14 +142,24 @@ func (a *App) RecordPostEvents(ctx context.Context, customerID int64, in PostEve
 					}
 					return 0
 				}
-				if _, err := tx.Exec(ctx, `INSERT INTO post_stats_daily (post_id, day, views, opens, enters, pz_views, pz_opens, pz_enters)
-					VALUES ($1, current_date, $2, $3, $4, $5, $6, $7)
+				// seen on the page "关注": told apart from the plaza's (GS76)
+				fo := 0
+				if e.K == "view" && e.Src == "follow" {
+					fo = 1
+				}
+				if _, err := tx.Exec(ctx, `INSERT INTO post_stats_daily (post_id, day, views, opens, enters, pz_views, pz_opens, pz_enters, fo_views)
+					VALUES ($1, current_date, $2, $3, $4, $5, $6, $7, $8)
 					ON CONFLICT (post_id, day) DO UPDATE SET views = post_stats_daily.views + EXCLUDED.views,
 						opens = post_stats_daily.opens + EXCLUDED.opens, enters = post_stats_daily.enters + EXCLUDED.enters,
 						pz_views = post_stats_daily.pz_views + EXCLUDED.pz_views, pz_opens = post_stats_daily.pz_opens + EXCLUDED.pz_opens,
-						pz_enters = post_stats_daily.pz_enters + EXCLUDED.pz_enters`,
-					e.ID, one("view", false), one("open", false), one("enter", false), one("view", true), one("open", true), one("enter", true)); err != nil {
+						pz_enters = post_stats_daily.pz_enters + EXCLUDED.pz_enters, fo_views = post_stats_daily.fo_views + EXCLUDED.fo_views`,
+					e.ID, one("view", false), one("open", false), one("enter", false), one("view", true), one("open", true), one("enter", true), fo); err != nil {
 					return err
+				}
+				if e.Src == "mix" && (e.K == "view" || e.K == "open") {
+					if err := followMixSeen(ctx, tx, e.K); err != nil {
+						return err
+					}
 				}
 				// read on "关注", it is read wherever its writer is followed
 				// from: no city's numbers
@@ -215,11 +228,13 @@ func (a *App) AttributePostOrders(ctx context.Context) (int, error) {
 // went to the store from it; finished orders within 24 hours and their
 // total, in the store's money.
 type PostStats struct {
-	Views  int   `json:"views"`
-	Opens  int   `json:"opens"`
-	Enters int   `json:"enters"`
-	Orders int   `json:"orders"`
-	Amount int64 `json:"amount"`
+	Views  int `json:"views"`
+	Opens  int `json:"opens"`
+	Enters int `json:"enters"`
+	// FollowViews of Views: who saw it on the page "关注" (docs/FOLLOW_DESIGN.md GS76)
+	FollowViews int   `json:"follow_views"`
+	Orders      int   `json:"orders"`
+	Amount      int64 `json:"amount"`
 }
 
 // postStatsOf reads the numbers of some posts of a store. Order totals in
@@ -233,7 +248,7 @@ func (a *App) postStatsOf(ctx context.Context, branchID int64, ids []int64) (map
 	for _, id := range ids {
 		out[id] = &PostStats{}
 	}
-	rows, err := a.DB.Query(ctx, `SELECT post_id, sum(views)::int, sum(opens)::int, sum(enters)::int FROM post_stats_daily
+	rows, err := a.DB.Query(ctx, `SELECT post_id, sum(views)::int, sum(opens)::int, sum(enters)::int, sum(fo_views)::int FROM post_stats_daily
 		WHERE post_id = ANY($1) GROUP BY post_id`, ids)
 	if err != nil {
 		return nil, err
@@ -241,7 +256,7 @@ func (a *App) postStatsOf(ctx context.Context, branchID int64, ids []int64) (map
 	for rows.Next() {
 		var id int64
 		var s PostStats
-		if err := rows.Scan(&id, &s.Views, &s.Opens, &s.Enters); err != nil {
+		if err := rows.Scan(&id, &s.Views, &s.Opens, &s.Enters, &s.FollowViews); err != nil {
 			rows.Close()
 			return nil, err
 		}
@@ -290,8 +305,12 @@ func (a *App) storePostWeek(ctx context.Context, branchID, brandID int64, from, 
 		(SELECT coalesce(sum(o.total), 0) FROM post_orders po JOIN posts p ON p.id = po.post_id JOIN orders o ON o.id = po.order_id
 			JOIN branches b ON b.id = $1
 			WHERE p.branch_id=$1 AND p.author='brand' AND p.yp_id IS NULL AND ($2::bigint = 0 OR p.brand_id = $2) AND o.currency = b.currency
-			  AND po.completed_at > now() - make_interval(days => $3) AND po.completed_at <= now() - make_interval(days => $4))`,
-		branchID, brandID, from, to).Scan(&w.Posts, &w.Likes, &w.Comments, &w.Views, &w.Orders, &w.Amount)
+			  AND po.completed_at > now() - make_interval(days => $3) AND po.completed_at <= now() - make_interval(days => $4)),
+		(SELECT count(DISTINCT l.customer_id) FILTER (WHERE l.followed) FROM follow_log l JOIN brands br ON br.id = l.target_brand
+			WHERE br.branch_id=$1 AND ($2::bigint = 0 OR br.id = $2) AND l.at > now() - make_interval(days => $3) AND l.at <= now() - make_interval(days => $4)),
+		(SELECT count(DISTINCT l.customer_id) FILTER (WHERE NOT l.followed) FROM follow_log l JOIN brands br ON br.id = l.target_brand
+			WHERE br.branch_id=$1 AND ($2::bigint = 0 OR br.id = $2) AND l.at > now() - make_interval(days => $3) AND l.at <= now() - make_interval(days => $4))`,
+		branchID, brandID, from, to).Scan(&w.Posts, &w.Likes, &w.Comments, &w.Views, &w.Orders, &w.Amount, &w.Fans, &w.FansGone)
 }
 
 // PostNudge is the line on the store's first page about its posts (§15):

@@ -130,8 +130,11 @@ func (a *App) shopKnows(ctx context.Context, branchID, customerID int64, in Card
 		err = a.DB.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM orders o WHERE o.id=$1 AND o.branch_id=$2 AND o.customer_id=$3
 			AND o.brand_id = ANY($4) AND o.created_at > now() - make_interval(days => $5)`+cond+`)`,
 			in.Ref, branchID, customerID, brands, orderPastDays).Scan(&ok)
+	case "fan":
+		// who follows one of the store's brands (docs/FOLLOW_DESIGN.md GS70)
+		err = a.DB.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM customer_favorites WHERE customer_id=$1 AND brand_id = ANY($2))`, customerID, brands).Scan(&ok)
 	default:
-		return nil, ErrValidation("from: chat, group, order or rider")
+		return nil, ErrValidation("from: chat, group, order, rider or fan")
 	}
 	if err != nil {
 		return nil, err
@@ -153,7 +156,9 @@ func (a *App) shopKnows(ctx context.Context, branchID, customerID int64, in Card
 	if err != nil {
 		return nil, err
 	}
-	if r := []rune(phone); len(r) >= 4 {
+	// following a store gives it nothing of a number: the tail is of one who
+	// ordered here (GS74)
+	if r := []rune(phone); len(r) >= 4 && (in.From != "fan" || out.Orders > 0) {
 		out.PhoneTail = string(r[len(r)-4:])
 	}
 	return out, nil
