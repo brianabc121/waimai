@@ -9,7 +9,7 @@ import { computed, onBeforeUnmount, onMounted, reactive, ref, shallowRef, watch,
 import { useRoute } from 'vue-router'
 import { extend, t } from '../i18n'
 import { calls } from '../riderCall'
-import { covered, lift } from '../dock'
+import { covered, free, lift } from '../dock'
 import { helper, hidden, isDesk, openPanel, platformOn, setSide, sideOf } from './helper'
 import HippoPet from './HippoPet.vue'
 
@@ -32,21 +32,23 @@ watch(() => helper.panel || helper.asking, v => { if (v) load() })
 
 // the button, where HelperRoot will put it
 const root = ref<HTMLElement | null>(null)
-const near = reactive({ covered: false, lift: 0, rtl: false, narrow: false })
+const near = reactive({ covered: false, lift: 0, up: 0, rtl: false, narrow: false })
 const at = computed(() => helper.prefs.side || (near.rtl ? 'left' : 'right'))
 function looked() {
   if (document.visibilityState !== 'visible') return
   near.rtl = document.documentElement.dir === 'rtl'
   near.narrow = window.innerWidth < 720
   near.covered = covered(root.value)
-  near.lift = near.covered ? near.lift : lift(at.value === 'left' ? 42 : window.innerWidth - 42, root.value)
+  if (near.covered) return
+  const x = at.value === 'left' ? 42 : window.innerWidth - 42
+  near.lift = lift(x, root.value)
+  const b = base()
+  near.up = free(x, b, 52, root.value) - b
 }
+const base = () => Math.round(Math.max(helper.prefs.y !== null ? helper.prefs.y * window.innerHeight : 16, near.lift ? near.lift + 12 : 16))
 const show = computed(() => !Root.value && !!helper.side && platformOn() && helper.known && !hidden() && !isDesk(route.path) &&
   !(calls.call && !calls.small) && !near.covered && !helper.panel)
-const style = computed(() => {
-  const mine = helper.prefs.y !== null ? helper.prefs.y * window.innerHeight : 16
-  return { [at.value]: '16px', bottom: `calc(${Math.round(Math.max(mine, near.lift ? near.lift + 12 : 16))}px + env(safe-area-inset-bottom))` }
-})
+const style = computed(() => ({ [at.value]: '16px', bottom: `calc(${base() + near.up}px + env(safe-area-inset-bottom))` }))
 // on a phone it slips half behind the edge after 4 seconds (ZS6), as HelperRoot's does
 const half = ref(false)
 const halfTimer = window.setTimeout(() => { half.value = near.narrow }, 4000)
