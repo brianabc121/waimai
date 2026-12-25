@@ -153,9 +153,14 @@ await owner.locator(`[data-pick="${C.public_no}"]`).check()
 await owner.selectOption(tid('dp-rider'), String(r2.id))
 await owner.click(tid('dp-assign'))
 const tasks = async (r) => (await staff(riders[r], 'GET', '/rider/tasks')).tasks
-let t1 = []
-for (let i = 0; i < 20; i++) { t1 = await tasks('rider1'); if (t1.length >= 2) break; await owner.waitForTimeout(250) }
-const mine1 = t1.filter(x => x.group_run_id === run.id), mine2 = (await tasks('rider2')).filter(x => x.group_run_id === run.id)
+// the second hand-out is on its way when the first one's orders are there: asked until both riders have theirs
+let mine1 = [], mine2 = []
+for (let i = 0; i < 40; i++) {
+  mine1 = (await tasks('rider1')).filter(x => x.group_run_id === run.id)
+  mine2 = (await tasks('rider2')).filter(x => x.group_run_id === run.id)
+  if (mine1.length >= 2 && mine2.length >= 1) break
+  await owner.waitForTimeout(250)
+}
 expect(mine1.map(x => x.run_no).sort().join() === '1,2' && mine2.map(x => x.run_no).join() === '3', `split by number: rider1 ${mine1.map(x => x.run_no)}, rider2 ${mine2.map(x => x.run_no)}`)
 step('打包好 3/3, 选这一批 picks all three; 01 and 02 go to rider1, 03 to rider2')
 
