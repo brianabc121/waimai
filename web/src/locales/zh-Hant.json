@@ -14207,6 +14207,8 @@
 "bk.pf.none":"還沒有資料卡。預約要填資料的店時會存在這裡。",
 "bk.pf.delete_q":"刪除“{name}”的資料卡？",
 "bk.pf.updated":"更新於 {time}",
+"kp.at":"更新於 {time}",
+"kp.refresh":"重新整理",
 "bk.pf.subject_person":"本人",
 "bk.pf.subject_pet":"寵物",
 "bk.pf.subject_car":"車",

@@ -1,7 +1,7 @@
 // The platform's side of the community under store posts
 // (docs/FEED_PLAZA_DESIGN.md §11, §12): the queue of cases, decisions,
 // people, appeals, the word list and the numbers. Texts are [zh, en].
-import { del, get, post, put } from '../../../api'
+import { del, get, getKept, post, put } from '../../../api'
 import { extend } from '../../../i18n'
 import type { CardView } from '../../../cards'
 import type { DealMessage } from '../../../jobs'
@@ -148,7 +148,7 @@ export const rules = () => get<CommunityRules>(`${A}/settings`)
 // how many customers each store opened (docs/PROFILE_MOMENTS_DESIGN.md §8.4)
 export interface ShopViewDay { branch_id: number; store: string; day: string; n: number; refused: number }
 export const shopViews = (days = 7) => get<{ days: ShopViewDay[] | null }>(`/admin/community/shop-views?days=${days}`)
-export const overview = (month = '') => get<CommunityOverview>(`${A}/overview${month ? '?month=' + month : ''}`)
+export const overview = (month = '', fresh = false) => getKept<CommunityOverview>(`${A}/overview${month ? '?month=' + month : ''}`, fresh)
 export const saveRules = (r: CommunityRules) => put<CommunityRules>(`${A}/settings`, r)
 export const words = () => get<{ words: CommunityWord[] }>(`${A}/words`)
 export const addWords = (w: string, kind: string, rule: number) => post<{ added: number }>(`${A}/words`, { words: w, kind, rule })

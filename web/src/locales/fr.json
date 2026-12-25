@@ -9105,6 +9105,8 @@
  "bk.pf.none": "Pas encore de fiche. Elles sont gardées ici quand vous réservez un magasin qui en demande.",
  "bk.pf.delete_q": "Supprimer la fiche de « {name} » ?",
  "bk.pf.updated": "Mis à jour {time}",
+ "kp.at": "Mis à jour {time}",
+ "kp.refresh": "Actualiser",
  "bk.pf.subject_person": "Personne",
  "bk.pf.subject_pet": "Animal",
  "bk.pf.subject_car": "Voiture",

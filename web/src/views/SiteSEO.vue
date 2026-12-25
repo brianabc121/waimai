@@ -10,11 +10,12 @@
 // the page says, in each language; "让更多地方提到你" (§9.5).
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 import QRCode from 'qrcode'
-import { get, put } from '../api'
+import { getKept, put } from '../api'
 import { aiName, readerName } from '../aiNames'
 import { extend, t } from '../i18n'
 import { LANGS } from '../langs'
 import { session } from '../session'
+import KeptAt from './KeptAt.vue'
 
 extend({
   'sx.done': ['资料完整度', 'How complete your store is'],
@@ -132,6 +133,8 @@ const FIX: Record<string, string> = { pictures: '/merchant/settings#set-pictures
 const base = `/merchant/branches/${session.branchId}`
 const tab = ref<SEOTab | null>(null)
 const error = ref(''), saved = ref(false), busy = ref(false), copied = ref('')
+// when what is shown was worked out (KeptAt.vue)
+const keptAt = ref(''), loading = ref(false)
 const lang = ref('')
 const brand = ref(0)
 const same = reactive<Record<string, string>>({})
@@ -144,25 +147,26 @@ const aiTop = computed(() => Math.max(1, ...(tab.value?.ai.sources.map(s => s.vi
 const readers = computed(() => Object.entries(tab.value?.ai.reads_by ?? {}).sort((a, b) => b[1] - a[1])
   .map(([bot, n]) => readerName(bot) + ' ' + n).join(' · '))
 
-async function load() {
-  error.value = ''
+async function load(fresh = false) {
+  error.value = ''; loading.value = true
   try {
-    const v = await get<SEOTab>(`${base}/seo` + (brand.value ? `?brand=${brand.value}` : ''))
-    tab.value = v
+    const { data: v, at } = await getKept<SEOTab>(`${base}/seo` + (brand.value ? `?brand=${brand.value}` : ''), fresh)
+    tab.value = v; keptAt.value = at
     brand.value = v.brand_id
     for (const k of KEYS) same[k] = v.same_as[k] ?? ''
     if (!v.previews.some(p => p.lang === lang.value)) lang.value = v.previews[0]?.lang ?? ''
   } catch (e) { error.value = (e as Error).message }
+  loading.value = false
 }
-onMounted(load)
+onMounted(() => load())
 watch(brand, (b, was) => { if (was && b !== was) void load() })
 
 async function saveSame() {
   busy.value = true; error.value = ''; saved.value = false
   try {
     await put(`${base}/seo/same-as`, { brand_id: brand.value, same_as: { ...same } })
-    // the addresses as kept (https), and the check ticked
-    await load()
+    // the addresses as saved (https), and the check ticked
+    await load(true)
     saved.value = true
     setTimeout(() => { saved.value = false }, 2000)
   } catch (e) {
@@ -193,6 +197,7 @@ const shortURL = (u: string) => u.replace(/^https?:\/\//, '').replace(/\/$/, '')
       <button v-for="b in tab.brands" :key="b.id" type="button" :class="{ on: brand === b.id }" @click="brand = b.id">{{ b.name }}</button>
     </div>
     <div v-if="!tab && !error" class="muted">{{ t('loading') }}</div>
+    <KeptAt v-if="tab" :at="keptAt" :busy="loading" style="justify-content:flex-end" @refresh="load(true)" />
     <div v-if="tab" class="sx-cols">
       <div class="stack">
         <section class="ox-panel" data-testid="sx-checks">

@@ -65,9 +65,7 @@ func (a *App) OrdersMade(ctx context.Context, branchID int64, from, to time.Time
 // ForgetSales is what happens to the sales shown on the stores' pages when
 // they are too old.
 func (a *App) ForgetSales() {
-	a.sales.mu.Lock()
-	defer a.sales.mu.Unlock()
-	clear(a.sales.m)
+	a.sales.Forget(nil)
 }
 
 // SetAIRetryWait shortens the wait before the model gateway sends again.
@@ -977,3 +975,11 @@ func (a *App) CheckWalletSince(ctx context.Context, journal, posting int64) ([]s
 
 // FeeLineKinds are the kinds of journal the fee pages know.
 var FeeLineKinds = feeLineKinds
+
+// NightOf is when the night a moment belongs to started; OrdersToCheck are
+// the orders a night's check looks at.
+var NightOf = nightOf
+
+func (a *App) OrdersToCheck(ctx context.Context, since time.Time, part int) ([]int64, error) {
+	return a.ordersToCheck(ctx, since, part)
+}
