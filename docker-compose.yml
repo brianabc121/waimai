@@ -135,6 +135,11 @@ services:
       GOOGLE_TRANSLATE_API_KEY: ${GOOGLE_TRANSLATE_API_KEY:-}
       GOOGLE_VISION_API_KEY: ${GOOGLE_VISION_API_KEY:-}
       TRACK17_KEY: ${TRACK17_KEY:-}
+      # The rates page (docs/EXCHANGE_RATE_DESIGN.md §11): empty is the public Frankfurter
+      FX_SOURCE: ${FX_SOURCE:-}
+      FX_SOURCE_URL: ${FX_SOURCE_URL:-}
+      FX_OXR_APP_ID: ${FX_OXR_APP_ID:-}
+      FX_ALERT_WEBHOOK: ${FX_ALERT_WEBHOOK:-}
       MENU_VISION_MODEL: ${MENU_VISION_MODEL:-}
       MENU_VISION_DAILY_LIMIT: ${MENU_VISION_DAILY_LIMIT:-}
       # The media container below (docs/SECURITY_DESIGN.md Q18): ffmpeg and the
