@@ -108,6 +108,7 @@ async function out() { if (!(await logout())) return; session.loaded = true; rou
       <router-link to="/admin/stored" data-testid="nav-stored">{{ t('ad.sv.nav') }}</router-link>
       <router-link to="/admin/fees" data-testid="nav-fees">{{ t('ad.fee.nav') }}<span v-if="monitor.feePayWaiting" class="badge" data-testid="fees-badge">{{ monitor.feePayWaiting > 99 ? '99+' : monitor.feePayWaiting }}</span></router-link>
       <router-link to="/admin/tg" data-testid="nav-tg">{{ t('ad.tg.nav') }}<span v-if="monitor.tgTopups + monitor.tgRefunds" class="badge" data-testid="tg-badge">{{ monitor.tgTopups + monitor.tgRefunds }}</span></router-link>
+      <router-link to="/admin/tg-ads" data-testid="nav-tg-ads">{{ t('ad.tga.nav') }}</router-link>
       <router-link to="/admin/ledger" data-testid="nav-ledger">{{ t('wl.title') }}<span v-if="monitor.walletProblems" class="badge" data-testid="ledger-badge">!</span></router-link>
       <router-link to="/admin/orders" data-testid="nav-orders">{{ t('ad.ord.nav') }}</router-link>
       <router-link to="/admin/support" data-testid="nav-support">{{ t('ad.support') }}<span v-if="monitor.supportUnread" class="badge" data-testid="support-badge">{{ monitor.supportUnread > 99 ? '99+' : monitor.supportUnread }}</span></router-link>

@@ -1053,7 +1053,7 @@ func (a *App) Cleanup(ctx context.Context) error {
 			errs = append(errs, err)
 		}
 	}
-	for _, step := range []func(context.Context) error{a.forgetOldTripPaths, a.clearOldLocations, a.cleanVideos, a.CleanUploads, a.dropSmalls,
+	for _, step := range []func(context.Context) error{a.forgetOldTripPaths, a.clearOldLocations, a.cleanVideos, a.CleanUploads, a.dropSmalls, a.dropOldRows,
 		func(ctx context.Context) error { return recycleMembers(ctx, a.DB, 0) },
 		func(ctx context.Context) error { _, err := a.RemindExpiringCoupons(ctx); return err },
 		a.endLongShifts,

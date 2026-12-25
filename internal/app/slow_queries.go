@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 )
 
@@ -40,6 +41,25 @@ type SlowQueries struct {
 	JIT   bool        `json:"jit"`
 	Since *time.Time  `json:"since"`
 	Items []SlowQuery `json:"items"`
+	// Tables are the biggest tables, Cache the memory the database counts on
+	// for files: a table past it is slow to go over (docs/RECOMPUTE_DESIGN.md CF18).
+	Tables []TableSize `json:"tables"`
+	Cache  int64       `json:"cache"`
+}
+
+// TableSize is how big a table is, and was.
+type TableSize struct {
+	Name string `json:"name"`
+	// Bytes with its indexes, without pictures and files kept in it; Total
+	// with those
+	Bytes int64 `json:"bytes"`
+	Total int64 `json:"total"`
+	// Rows as the database guesses them
+	Rows int64 `json:"rows"`
+	// Before is Total on the day Since: a month ago, or as far back as the
+	// nightly notes go
+	Before *int64  `json:"before"`
+	Since  *string `json:"since"`
 }
 
 const (
@@ -49,6 +69,7 @@ const (
 	// "slowest a call" leaves out what ran only once or twice: the first run
 	// of a query reads the disk
 	slowQueryCalls = 5
+	tablesShown    = 12
 )
 
 // SlowQueries lists the queries that took the most time in all (by "total",
@@ -74,6 +95,9 @@ func (a *App) SlowQueries(ctx context.Context, by string) (*SlowQueries, error) 
 			FROM pg_extension e JOIN pg_namespace n ON n.oid = e.extnamespace WHERE e.extname = 'pg_stat_statements') e ON true`).
 		Scan(&out.JIT, &schema, &timed)
 	if err != nil {
+		return nil, err
+	}
+	if out.Tables, out.Cache, err = a.biggestTables(ctx); err != nil {
 		return nil, err
 	}
 	if schema == "" {
@@ -118,4 +142,23 @@ func (a *App) SlowQueries(ctx context.Context, by string) (*SlowQueries, error) 
 	}
 	out.On = true
 	return out, a.DB.QueryRow(ctx, `SELECT stats_reset FROM `+schema+`.pg_stat_statements_info`).Scan(&out.Since)
+}
+
+// biggestTables are the biggest tables as they are now, and what the worker
+// noted of them a month ago (CheckGrowth).
+func (a *App) biggestTables(ctx context.Context) ([]TableSize, int64, error) {
+	out := []TableSize{}
+	var cache int64
+	err := rowsEach(ctx, a.DB, `SELECT s.tbl, s.bytes, s.total_bytes, s.row_count, b.total_bytes, b.day::text, pg_size_bytes(current_setting('effective_cache_size'))
+		FROM (`+tableSizes+`) s LEFT JOIN LATERAL (SELECT t.total_bytes, t.day FROM table_sizes t WHERE t.tbl = s.tbl AND t.day < current_date
+			ORDER BY abs(current_date - 30 - t.day), t.day LIMIT 1) b ON true
+		ORDER BY s.total_bytes DESC, s.tbl LIMIT $1`, []any{tablesShown}, func(r pgx.Rows) error {
+		var t TableSize
+		if err := r.Scan(&t.Name, &t.Bytes, &t.Total, &t.Rows, &t.Before, &t.Since, &cache); err != nil {
+			return err
+		}
+		out = append(out, t)
+		return nil
+	})
+	return out, cache, err
 }

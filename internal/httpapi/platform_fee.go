@@ -212,12 +212,18 @@ func (s *Server) orderFee(c *gin.Context) {
 }
 
 func (s *Server) adminFees(c *gin.Context) {
-	out, err := s.App.AdminFees(c, c.Query("q"))
-	if err == nil && wantsXLSX(c) {
-		sendAdminFees(c, out)
+	q := c.Query("q")
+	if !wantsXLSX(c) {
+		s.kept(c, s.overviews, func(ctx context.Context) (any, error) { return s.App.AdminFees(ctx, q) })
 		return
 	}
-	reply(c, out, err)
+	// a file is of the moment it is asked for
+	out, err := s.App.AdminFees(c, q)
+	if err != nil {
+		fail(c, err)
+		return
+	}
+	sendAdminFees(c, out)
 }
 
 func (s *Server) adminFeeMerchant(c *gin.Context) {
@@ -566,10 +572,15 @@ func (s *Server) adminFeeChange(do func(*app.App, context.Context, app.AdminActo
 }
 
 func (s *Server) adminFeeSources(c *gin.Context) {
-	out, err := s.App.AdminFeeSources(c, int(queryInt(c, "days")), c.Query("q"))
-	if err == nil && wantsXLSX(c) {
-		sendFeeSources(c, out)
+	days, q := int(queryInt(c, "days")), c.Query("q")
+	if !wantsXLSX(c) {
+		s.kept(c, s.overviews, func(ctx context.Context) (any, error) { return s.App.AdminFeeSources(ctx, days, q) })
 		return
 	}
-	reply(c, out, err)
+	out, err := s.App.AdminFeeSources(c, days, q)
+	if err != nil {
+		fail(c, err)
+		return
+	}
+	sendFeeSources(c, out)
 }
