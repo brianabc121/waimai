@@ -30,8 +30,9 @@ const meetupOutSQL = `(p.meetup_id IS NULL AND p.shot_of IS NULL AND p.yp_id IS 
 // home and the page to join one. One of a meetup only while the meetup is
 // for everybody: whose words those pages show, with its link in the card, is
 // not for "those with the link" or "our groups" alone (HZ12; review d70f746
-// B38…-3).
-const brandPublicSQL = `(` + postPublicSQL + ` AND (p.meetup_id IS NULL OR EXISTS (SELECT 1 FROM meetups bm WHERE bm.id = p.meetup_id AND bm.audience = 'public')))`
+// B38…-3). Never one of a directory entry: that is on the entry's own page
+// (docs/YELLOW_PAGES_DESIGN.md HY44).
+const brandPublicSQL = `(` + postPublicSQL + ` AND p.yp_id IS NULL AND (p.meetup_id IS NULL OR EXISTS (SELECT 1 FROM meetups bm WHERE bm.id = p.meetup_id AND bm.audience = 'public')))`
 
 // meetupSendableSQL: a meetup's card goes in a message while it is to come
 // and its post is out; one only for those with its link, with its link now

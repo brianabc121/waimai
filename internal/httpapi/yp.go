@@ -14,7 +14,7 @@ import (
 // platform's. An entry's recommendations, comments and reports go through
 // its post (posts.go), by its post_id.
 
-func (s *Server) ypRoutes(api, admin *gin.RouterGroup) {
+func (s *Server) ypRoutes(api, auth, admin *gin.RouterGroup) {
 	w := s.limit(s.publicWrites)
 	api.GET("/yp/home", s.limit(s.mallLimit), s.ypHome)
 	api.GET("/yp/mode", s.limit(s.mallLimit), s.ypMode)
@@ -23,6 +23,7 @@ func (s *Server) ypRoutes(api, admin *gin.RouterGroup) {
 	api.GET("/yp/search", s.limit(s.mallLimit), s.ypList)
 	api.GET("/yp/entries/:code", s.limit(s.mallLimit), s.ypPage)
 	api.POST("/yp/entries/:code/reveal", w, s.ypReveal)
+	api.POST("/yp/entries/:code/hit", w, s.ypHit)
 	api.GET("/customer/yp/quota", s.ypQuota)
 	api.GET("/customer/yp/mine", s.myYp)
 	api.POST("/customer/yp", w, s.createYp)
@@ -33,6 +34,16 @@ func (s *Server) ypRoutes(api, admin *gin.RouterGroup) {
 	api.PUT("/customer/yp/:code/pause", w, s.pauseYp)
 	api.DELETE("/customer/yp/:code", w, s.deleteYp)
 	api.PUT("/customer/yp/comments/:id/fold", w, s.foldYpComment)
+
+	// a store's (HY44): 市场营销 → 黄页, for those who write its posts
+	b := "/merchant/branches/:bid/yp"
+	auth.GET(b, s.storeYps)
+	auth.POST(b, s.storeCreateYp)
+	auth.PUT(b+"/:code", s.storeSetYp)
+	auth.PUT(b+"/:code/pause", s.storePauseYp)
+	auth.DELETE(b+"/:code", s.storeDeleteYp)
+	auth.GET("/merchant/branches/:bid/yp-claimable", s.storeYpClaimables)
+	auth.POST("/merchant/branches/:bid/yp-claim", s.storeClaimYp)
 
 	admin.GET("/community/yp", s.adminYps)
 	admin.GET("/community/yp/:id", s.adminYp)
@@ -45,6 +56,8 @@ func (s *Server) ypRoutes(api, admin *gin.RouterGroup) {
 	admin.GET("/community/yp-rules", s.ypRules)
 	admin.PUT("/community/yp-rules", s.saveYpRules)
 	admin.GET("/community/yp-countries", s.ypCountries)
+	admin.GET("/community/yp-store-map", s.ypStoreMap)
+	admin.PUT("/community/yp-store-map", s.setYpStoreMap)
 	admin.PUT("/community/yp-countries", s.setYpCountry)
 }
 
@@ -294,4 +307,99 @@ func (s *Server) setYpCountry(c *gin.Context) {
 		return
 	}
 	reply(c, gin.H{"ok": true}, s.App.SetYpCountry(c, adminActor(c), strings.TrimSpace(in.CountryCode), in.Mode))
+}
+
+// ypStoreMap is which category a shop of each kind goes in (HY59).
+func (s *Server) ypStoreMap(c *gin.Context) {
+	list, err := s.App.YpStoreMap(c)
+	reply(c, gin.H{"map": list}, err)
+}
+
+func (s *Server) setYpStoreMap(c *gin.Context) {
+	var in struct {
+		Source   string `json:"source"`
+		Category string `json:"category"`
+	}
+	if !bind(c, &in) {
+		return
+	}
+	reply(c, gin.H{"ok": true}, s.App.SetYpStoreMap(c, adminActor(c), in.Source, in.Category))
+}
+
+// ypHit is a mark from an entry's page (the way asked, the store asked).
+func (s *Server) ypHit(c *gin.Context) {
+	var in app.YpHitIn
+	if !bind(c, &in) {
+		return
+	}
+	reply(c, gin.H{"ok": true}, s.App.YpHit(c, s.viewer(c).CustomerID, strings.ToUpper(c.Param("code")), in))
+}
+
+func (s *Server) storeYps(c *gin.Context) {
+	if bid, ok := branchScope(c, pPost); ok {
+		out, err := s.App.StoreYps(c, bid)
+		reply(c, out, err)
+	}
+}
+
+func (s *Server) storeCreateYp(c *gin.Context) {
+	bid, ok := branchScope(c, pPost)
+	var in app.StoreYpIn
+	if !ok || !bind(c, &in) {
+		return
+	}
+	if in.Lang == "" {
+		in.Lang = reqLang(c)
+	}
+	out, err := s.App.CreateStoreYp(c, bid, currentUser(c).ID, in, c.GetHeader("Idempotency-Key"))
+	reply(c, out, err)
+}
+
+func (s *Server) storeSetYp(c *gin.Context) {
+	bid, ok := branchScope(c, pPost)
+	var in app.StoreYpIn
+	if !ok || !bind(c, &in) {
+		return
+	}
+	if in.Lang == "" {
+		in.Lang = reqLang(c)
+	}
+	reply(c, gin.H{"ok": true}, s.App.SetStoreYp(c, bid, currentUser(c).ID, strings.ToUpper(c.Param("code")), in))
+}
+
+func (s *Server) storePauseYp(c *gin.Context) {
+	bid, ok := branchScope(c, pPost)
+	var in struct {
+		Off bool `json:"off"`
+	}
+	if !ok || !bind(c, &in) {
+		return
+	}
+	reply(c, gin.H{"ok": true}, s.App.PauseStoreYp(c, bid, currentUser(c).ID, strings.ToUpper(c.Param("code")), in.Off))
+}
+
+func (s *Server) storeDeleteYp(c *gin.Context) {
+	if bid, ok := branchScope(c, pPost); ok {
+		reply(c, gin.H{"ok": true}, s.App.DeleteStoreYp(c, bid, currentUser(c).ID, strings.ToUpper(c.Param("code"))))
+	}
+}
+
+func (s *Server) storeYpClaimables(c *gin.Context) {
+	if bid, ok := branchScope(c, pPost); ok {
+		list, err := s.App.StoreYpClaimables(c, bid, queryInt(c, "brand"))
+		reply(c, gin.H{"entries": list}, err)
+	}
+}
+
+func (s *Server) storeClaimYp(c *gin.Context) {
+	bid, ok := branchScope(c, pPost)
+	var in struct {
+		BrandID int64  `json:"brand_id"`
+		Code    string `json:"code"`
+	}
+	if !ok || !bind(c, &in) {
+		return
+	}
+	out, err := s.App.ClaimYpForStore(c, bid, currentUser(c).ID, in.BrandID, strings.ToUpper(in.Code))
+	reply(c, out, err)
 }

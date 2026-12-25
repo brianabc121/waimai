@@ -9,7 +9,7 @@
 import { computed, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ApiError } from '../../../api'
-import { intlTag, t } from '../../../i18n'
+import { has, intlTag, t } from '../../../i18n'
 import { latest } from '../../../retry'
 import { YP_KINDS, catName, hoursLines, whereText, type YpCategory } from '../../../yp'
 import { fmtDate } from '../util'
@@ -17,7 +17,7 @@ import './community'
 import {
   ADMIN_YP_TABS, YP_CAT_MODES, YP_COUNTRY_MODES, YP_RULE_KEYS, YP_WORD_KEYS, adminYp, adminYpCategories, adminYps, blockYpKeeper, deleteYpCategory,
   saveYpCategory, saveYpRules, setAdminYp, setYpCountry, ypCountries, ypRules,
-  type AdminYp, type AdminYpPage, type AdminYpTab, type YpCountry, type YpRules,
+  type AdminYp, type AdminYpPage, type AdminYpTab, type YpCountry, type YpRules, setYpStoreMap, ypStoreMap, type YpStoreMapRow,
 } from './ypAdmin'
 
 const route = useRoute(), router = useRouter()
@@ -111,7 +111,22 @@ async function block(days: number) {
 const cats = ref<YpCategory[]>([])
 const allSubs = computed(() => cats.value.flatMap(c => (c.subs ?? []).map(s => ({ top: c, s }))))
 const adding = reactive({ parent: '', slug: '', zh: '', en: '', icon: '' })
-async function loadCats() { cats.value = await adminYpCategories().catch(e => { error.value = say(e); return [] }) }
+async function loadCats() {
+  ;[cats.value, storeMap.value] = await Promise.all([adminYpCategories().catch(e => { error.value = say(e); return [] }), ypStoreMap().catch(() => [])])
+}
+// the shops' map (HY45): a business type, a mall category, the rest
+const storeMap = ref<YpStoreMapRow[]>([])
+const mapTo = computed(() => allSubs.value.filter(x => x.s.kinds.includes('business') && (x.s.mode === 'open' || x.s.mode === 'held')))
+function srcName(m: YpStoreMapRow) {
+  if (m.source === 'default') return t('ad.yp.src.default')
+  if (m.source.startsWith('cat:')) return t('ad.yp.src.cat', { name: m.name || m.source.slice(4) })
+  const k = 'ad.yp.src.' + m.source.replace(':', '.')
+  return has(k) ? t(k) : m.source
+}
+async function setMap(m: YpStoreMapRow) {
+  note.value = ''
+  try { await setYpStoreMap(m.source, m.category); note.value = t('ad.yp.saved') } catch (e) { note.value = say(e) }
+}
 async function saveCat(c: YpCategory, parent = '') {
   note.value = ''
   try {
@@ -296,6 +311,19 @@ watch(cur, async v => { if (v && !cats.value.length) await loadCats() })
         <button class="btn small" data-testid="cyy-cat-add">{{ t('ad.yp.add') }}</button>
       </form>
       <p class="small muted">{{ allSubs.length }}</p>
+      <h3 class="map-h">{{ t('ad.yp.map_h') }}</h3>
+      <p class="small muted">{{ t('ad.yp.map_note') }}</p>
+      <div class="map-grid" data-testid="cyy-map">
+        <label v-for="m in storeMap" :key="m.source" class="map-row" :data-source="m.source">
+          <span>{{ srcName(m) }}</span>
+          <select v-model="m.category" :data-testid="'cyy-map-' + m.source" @change="setMap(m)">
+            <option v-if="m.source !== 'default'" value="">{{ t('ad.yp.map_next') }}</option>
+            <optgroup v-for="c in cats" :key="c.slug" :label="catName(c)">
+              <option v-for="x in mapTo.filter(y => y.top.slug === c.slug)" :key="x.s.slug" :value="x.s.slug">{{ catName(x.s) }}</option>
+            </optgroup>
+          </select>
+        </label>
+      </div>
     </div>
 
     <form v-else-if="tab === 'rules'" class="card cyy-rules" data-testid="cyy-rules" @submit.prevent="saveRules">
@@ -375,4 +403,8 @@ h3 { margin: 0 0 8px; font-size: 15px; overflow-wrap: anywhere; }
 .ck { display: inline-flex; align-items: center; gap: 4px; font-size: 12.5px; }
 .ck input { width: auto; }
 @media (min-width: 1100px) { .cyy-cols { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } }
+.map-h { margin: 18px 0 4px; font-size: 15px; }
+.map-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 6px 16px; }
+.map-row { display: grid; grid-template-columns: minmax(0, 1fr) 170px; gap: 8px; align-items: center; font-size: 13.5px; }
+.map-row select { width: 100%; }
 </style>
