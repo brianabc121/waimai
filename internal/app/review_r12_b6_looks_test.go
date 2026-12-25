@@ -257,3 +257,34 @@ func TestReviewR12B6EndOfANumberWithZeros(t *testing.T) {
 		}
 	}
 }
+
+// F12-10: a store with reviews, all of them older than the rules count, has
+// the default stars but is no new store: the mall is told somebody has
+// reviewed it.
+func TestReviewR12B6MallRated(t *testing.T) {
+	need(t)
+	ctx, a := context.Background(), testApp
+	// far out at sea, where no other test puts a store
+	at := app.LatLng{-52.4, 151.9}
+	old, fresh := newStore(t, false), newStore(t, false)
+	for _, s := range []*store{old, fresh} {
+		_, err := a.DB.Exec(ctx, `UPDATE branches SET mall_listed=true, lat=$2, lng=$3 WHERE id=$1`, s.branchID, at[0]+0.01, at[1])
+		noErr(t, err)
+	}
+	o := old.place(t, "pickup", []app.QuoteLineInput{{ItemID: old.tea, Qty: 1}})
+	_, err := a.DB.Exec(ctx, `INSERT INTO reviews (branch_id, order_id, rating, taste, packaging, display_name, created_at)
+		VALUES ($1, $2, 4, 4, 4, '顾客', now() - interval '200 days')`, old.branchID, o.ID)
+	noErr(t, err)
+	list, err := a.MallStores(ctx, app.MallQuery{At: &at})
+	noErr(t, err)
+	got := map[string]*app.MallStore{}
+	for i, s := range list.Stores {
+		got[s.Slug] = &list.Stores[i]
+	}
+	if s := got[old.slug]; s == nil || !s.Rated || !s.RatingDefault {
+		t.Fatalf("reviewed long ago: %s", toJSON(t, s))
+	}
+	if s := got[fresh.slug]; s == nil || s.Rated || !s.RatingDefault {
+		t.Fatalf("never reviewed: %s", toJSON(t, s))
+	}
+}

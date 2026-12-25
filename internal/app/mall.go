@@ -259,7 +259,6 @@ func (a *App) mallCandidates(ctx context.Context, where, order string, args ...a
 		brand          *Brand
 		reviews, sales int
 		rating         float64
-		rated          bool
 	}
 	rules, err := readRatingRules(ctx, a.DB)
 	if err != nil {
@@ -271,8 +270,7 @@ func (a *App) mallCandidates(ctx context.Context, where, order string, args ...a
 			(SELECT count(*) FROM reviews r WHERE r.brand_id = brands.id AND r.created_at >= $2),
 			coalesce((SELECT round(avg(r.rating), 1) FROM reviews r WHERE r.brand_id = brands.id AND r.created_at >= $2), 0)::float8,
 			(SELECT count(*) FROM orders o WHERE o.brand_id = brands.id AND o.acceptance_status = 'accepted'
-				AND o.created_at > now() - interval '30 days'),
-			EXISTS (SELECT 1 FROM reviews r WHERE r.brand_id = brands.id)
+				AND o.created_at > now() - interval '30 days')
 		FROM brands WHERE branch_id = ANY($1) AND status = 'active' AND delivery AND mall_visible
 		ORDER BY branch_id, is_main DESC, sort, id`, ids, rules.since(time.Now()))
 	if err != nil {
@@ -283,7 +281,7 @@ func (a *App) mallCandidates(ctx context.Context, where, order string, args ...a
 		var c brandCard
 		if err := crows.Scan(&br.ID, &br.BranchID, &br.Name, &br.NameEn, &br.Code, &br.StoreNo, &br.Slug, &br.DineIn, &br.Delivery,
 			&br.IsMain, &br.Color, &br.OpenTime, &br.CloseTime, &br.Paused, &br.MallVisible, &br.Status, &br.Sort, &br.OwnMenu,
-			&br.LogoURL, &br.CoverURL, &br.Intro, &br.CreatedAt, &br.ChainBrandID, &c.reviews, &c.rating, &c.sales, &c.rated); err != nil {
+			&br.LogoURL, &br.CoverURL, &br.Intro, &br.CreatedAt, &br.ChainBrandID, &c.reviews, &c.rating, &c.sales); err != nil {
 			crows.Close()
 			return nil, err
 		}
@@ -293,6 +291,16 @@ func (a *App) mallCandidates(ctx context.Context, where, order string, args ...a
 	crows.Close()
 	if err := crows.Err(); err != nil {
 		return nil, err
+	}
+	// those somebody has ever reviewed
+	var ever []int64
+	if err := a.DB.QueryRow(ctx, `SELECT coalesce(array_agg(x.id), '{}') FROM brands x
+		WHERE x.branch_id = ANY($1) AND EXISTS (SELECT 1 FROM reviews r WHERE r.brand_id = x.id)`, ids).Scan(&ever); err != nil {
+		return nil, err
+	}
+	rated := make(map[int64]bool, len(ever))
+	for _, id := range ever {
+		rated[id] = true
 	}
 	brows, err := a.DB.Query(ctx, `SELECT `+branchCols+` FROM branches WHERE id = ANY($1) ORDER BY id`, ids)
 	if err != nil {
@@ -330,7 +338,7 @@ func (a *App) mallCandidates(ctx context.Context, where, order string, args ...a
 				s.Store = store.Name
 			}
 			r, def := rules.score(c.rating, c.reviews)
-			s.Rating, s.RatingDefault, s.Rated = &r, def, c.rated
+			s.Rating, s.RatingDefault, s.Rated = &r, def, rated[c.brand.ID]
 			if !def {
 				s.reviews = c.reviews
 			}
