@@ -64,7 +64,7 @@ function typesText(w: Webhook): string {
   return out.join(' · ')
 }
 const storeName = (id: number) => props.stores.find(s => s.branch_id === id)?.branch_name ?? `#${id}`
-const storesText = (w: Webhook) => w.all_branches ? t('oa.w.all_stores') : w.branch_ids.map(storeName).join('、')
+const storesText = (w: Webhook) => w.stranded ? '—' : w.all_branches ? t('oa.w.all_stores') : w.branch_ids.map(storeName).join('、')
 const msText = (n: number) => n >= 1000 ? t('oa.w.sec', { n: (n / 1000).toFixed(1) }) : t('oa.w.ms', { n })
 function rate(w: Webhook): string {
   const tried = w.sent_24h + w.failed_24h

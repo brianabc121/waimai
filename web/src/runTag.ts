@@ -3,6 +3,7 @@
 // bag the kitchen packs is the one its label is for. Small on purpose: the
 // kitchen screen and the ticket do not load the run pages' texts.
 import { extend, t } from './i18n'
+import { seqText, type SeqOrder } from './seq'
 
 extend({
   'rk.tag': ['拼单 {no}', 'Group order {no}'],
@@ -24,3 +25,7 @@ extend({
 export const dropRun = (o: { group_run_id?: number; run_mode?: string }) => o.run_mode === 'drop' ? o.group_run_id ?? 0 : 0
 export const runTag = (o: { run_no?: number | null }) =>
   o.run_no ? t('rk.tag', { no: String(o.run_no).padStart(2, '0') }) : ''
+// bagText is what a bag is called on the desk, and in all it says of it: its
+// number in the 商家拼单, else the day's (review d70f746 F14-7: the row said
+// "拼单 07" and the change dialog "#23" of the same bag)
+export const bagText = (o: SeqOrder & { run_no?: number | null }) => runTag(o) || seqText(o)

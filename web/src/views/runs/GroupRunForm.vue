@@ -16,7 +16,7 @@ import { addDays, atZone, dayLabel, dayOf, hm, todayIn } from '../../service'
 import type { DeliveryTerms } from '../../addresses'
 import type { Picked } from '../../picked'
 import type { Branch, Category, Item } from '../../types'
-import { codeName, editRun, getRun, payCodes, runError, runOrders, runTitle, startRun, type GroupRun, type GroupRunIn, type PayCode, type RunMode } from '../../groupRuns'
+import { codeName, editRun, getRun, payCodes, runError, runGoods, runOrders, runTitle, startRun, type GroupRun, type GroupRunIn, type PayCode, type RunMode } from '../../groupRuns'
 import { storeURL } from '../../site'
 import { listPlaces, type RunPlace } from '../../runPlaces'
 import '../../officeStrings'
@@ -49,6 +49,26 @@ const f = reactive({
   place: 0, tell: true,
 })
 const places = ref<RunPlace[]>([])
+// what the brand sells; null when it could not be read, and nothing is left out
+const sold = ref<Set<number> | null>(null)
+const dropped = ref(0)
+async function readSold(brand: number) {
+  sold.value = null
+  const ids = await runGoods(bid, brand).catch(() => null)
+  if (ids && f.brand === brand) sold.value = new Set(ids)
+}
+// another brand: the saved place was the other's, and so may be the goods
+// (review d70f746 F19-7, F19-22)
+async function newBrand() {
+  if (f.place) { Object.assign(f, { place: 0, lat: null, lng: null, line: '', name: '', shelf: '' }); terms.value = null }
+  dropped.value = 0
+  await readSold(f.brand)
+  const ids = sold.value
+  if (!ids) return
+  const n = f.items.length
+  f.items = f.items.filter(i => ids.has(i.item_id))
+  dropped.value = n - f.items.length
+}
 const myPlaces = computed(() => places.value.filter(p => p.brand_id === f.brand))
 const place = computed(() => myPlaces.value.find(p => p.id === f.place) ?? null)
 function usePlace(id: number) {
@@ -82,6 +102,14 @@ const days = computed(() => {
   return f.day && !list.includes(f.day) ? [f.day, ...list] : list
 })
 const cdays = computed(() => f.day ? [addDays(f.day, -1), f.day].filter(d => d >= todayIn(tz.value)) : [])
+// a deadline set by hand stays with the day moved: on the same day, or the
+// day before, whichever it was. Its own day was no longer in the list, and
+// the box was empty while the old one was sent (review d70f746 F19-8).
+watch(() => f.day, (d, old) => {
+  if (!d || cdays.value.includes(f.cday)) return
+  const eve = addDays(d, -1)
+  f.cday = old && f.cday === addDays(old, -1) && cdays.value.includes(eve) ? eve : d
+})
 
 onMounted(async () => {
   try {
@@ -111,6 +139,7 @@ onMounted(async () => {
       const want = places.value.find(p => p.id === Number(route.query.place))
       if (want) { f.brand = want.brand_id; f.mode = 'drop'; usePlace(want.id) }
     }
+    void readSold(f.brand)
   } catch (e) { error.value = runError(e) }
 })
 
@@ -126,7 +155,7 @@ const q = ref('')
 const found = computed(() => {
   const w = q.value.trim().toLowerCase()
   const had = new Set(f.items.map(i => i.item_id))
-  return goods.value.filter(i => !had.has(i.id) && (!w || i.name.toLowerCase().includes(w) || i.name_en.toLowerCase().includes(w))).slice(0, 8)
+  return goods.value.filter(i => !had.has(i.id) && (!sold.value || sold.value.has(i.id)) && (!w || i.name.toLowerCase().includes(w) || i.name_en.toLowerCase().includes(w))).slice(0, 8)
 })
 const lockedItem = (id: number) => locked.value && !!was.value?.items.some(i => i.item_id === id)
 function addItem(i: Item) { f.items.push({ item_id: i.id, name: i.name, cap: '' }); q.value = '' }
@@ -182,7 +211,7 @@ async function submit() {
                 {{ t('gr.m.' + m) }}<small>{{ t('gr.m.' + m + '_h') }}</small></button>
             </div></div>
           <div v-if="multiBrand() && !editing" class="grf-row"><span class="l">{{ t('gr.f.brand') }}</span>
-            <select v-model.number="f.brand" data-testid="grf-brand"><option v-for="b in brands" :key="b.id" :value="b.id">{{ b.name }}</option></select></div>
+            <select v-model.number="f.brand" data-testid="grf-brand" @change="newBrand"><option v-for="b in brands" :key="b.id" :value="b.id">{{ b.name }}</option></select></div>
           <div v-if="f.mode === 'drop'" class="grf-row"><span class="l">{{ t('gr.f.place') }} *</span>
             <div class="grf-place">
               <select v-if="myPlaces.length" :value="f.place" data-testid="grf-places" @change="usePlace(Number(($event.target as HTMLSelectElement).value))">
@@ -241,6 +270,7 @@ async function submit() {
                 <label class="small">{{ t('gr.f.cap') }} <input v-model="i.cap" type="number" min="1" max="9999" :placeholder="t('gr.f.cap_none')" class="grf-cap" /></label>
                 <button v-if="!lockedItem(i.item_id)" type="button" class="btn link small" @click="dropItem(i.item_id)">✕</button>
               </div>
+              <small v-if="dropped" class="warn" data-testid="grf-items-off">{{ t('gr.f.items_off', { n: dropped }) }}</small>
               <input v-model="q" :placeholder="t('gr.f.items_search')" data-testid="grf-item-q" />
               <div v-if="q || !f.items.length" class="grf-found">
                 <button v-for="i in found" :key="i.id" type="button" class="grf-pickitem" data-testid="grf-item-add" @click="addItem(i)">+ {{ i.name }} <small class="muted">{{ money(i.price, cur) }}</small></button>

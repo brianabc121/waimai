@@ -207,5 +207,7 @@ td.warn { color: #a86b00; }
 .opp-drawer { width: 680px; }
 .opp-drawer h3 { font-size: 14px; margin: 14px 0 6px; }
 .opp-pre { background: #1f2328; color: #e8eaed; border-radius: 8px; padding: 10px 12px; font-size: 12px; white-space: pre-wrap; word-break: break-all; max-height: 360px; overflow: auto; margin: 0; }
+.opp-chg { display: grid; gap: 6px; }
+.opp-chg + .opp-chg { margin-top: 14px; }
 .card.flush + .card.flush { margin-top: 12px; }
 </style>

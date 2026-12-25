@@ -6,7 +6,8 @@
 import { onBeforeUnmount, onMounted, reactive, ref } from 'vue'
 import { ApiError, blob } from '../../api'
 import { sendFile } from '../../directUpload'
-import { shrinkTo } from '../../photo'
+import '../../addresses'
+import { shrinkTo, unreadable } from '../../photo'
 import { t } from '../../i18n'
 import { codeName, payCodes, payFilePath, removePayCode, runError, savePayCode, type PayCode } from '../../groupRuns'
 
@@ -17,10 +18,13 @@ const error = ref(''), busy = ref(0), saved = ref(0), loaded = ref(false)
 const ed = reactive<Record<number, { file: number; holder: string; account: string; pic: string }>>({})
 const pics: string[] = []
 
-async function show(list: PayCode[]) {
+// only: the one just saved or removed. What was typed or chosen for the
+// others and is not saved yet stays (review d70f746 F19-18).
+async function show(list: PayCode[], only = 0) {
   codes.value = list
   for (const c of list) {
     const old = ed[c.channel_id]
+    if (only && old && c.channel_id !== only) continue
     ed[c.channel_id] = { file: c.file_id, holder: c.holder, account: c.account, pic: old?.file === c.file_id ? old.pic : '' }
     if (c.file_id && !ed[c.channel_id].pic) {
       try { const u = await blob(payFilePath(props.branchId, c.file_id)); pics.push(u); ed[c.channel_id].pic = u } catch { /* the words still show */ }
@@ -44,14 +48,14 @@ async function choose(c: PayCode, ev: Event) {
     const u = URL.createObjectURL(jpeg); pics.push(u)
     Object.assign(ed[c.channel_id], { file: id, pic: u })
   } catch (e) {
-    error.value = e instanceof ApiError && e.code === 'FILE_TOO_LARGE' ? t('gr.pk.big') : runError(e)
+    error.value = e instanceof ApiError && e.code === 'FILE_TOO_LARGE' ? t('gr.pk.big') : unreadable(e) ? t('ad.e.photo_read') : runError(e)
   } finally { busy.value = 0 }
 }
 async function save(c: PayCode) {
   const x = ed[c.channel_id]
   error.value = ''; saved.value = 0; busy.value = c.channel_id
   try {
-    await show(await savePayCode(props.branchId, c.channel_id, { file_id: x.file, holder: x.holder.trim(), account: x.account.trim() }))
+    await show(await savePayCode(props.branchId, c.channel_id, { file_id: x.file, holder: x.holder.trim(), account: x.account.trim() }), c.channel_id)
     saved.value = c.channel_id
   } catch (e) { error.value = runError(e) } finally { busy.value = 0 }
 }
@@ -59,8 +63,7 @@ async function remove(c: PayCode) {
   if (!confirm(t('gr.pk.remove_ask'))) return
   error.value = ''; busy.value = c.channel_id
   try {
-    ed[c.channel_id].pic = ''
-    await show(await removePayCode(props.branchId, c.channel_id))
+    await show(await removePayCode(props.branchId, c.channel_id), c.channel_id)
   } catch (e) { error.value = runError(e) } finally { busy.value = 0 }
 }
 </script>

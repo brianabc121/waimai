@@ -35,6 +35,8 @@ onMounted(async () => {
 
 const f = reactive({ scope: 'default', scope_id: '', layer: 'read', rate: '', burst: '', note: '' })
 const editing = ref(false)
+// what the form could not do is the form's: gone when it opens or closes (review d70f746 F13-7)
+watch(editing, () => { error.value = '' })
 const overrides = computed(() => (page.value?.rules ?? []).filter(r => r.scope !== 'default'))
 const defaultRule = (layer: string) => page.value?.rules.find(r => r.scope === 'default' && r.layer === layer)
 // the layers a rule of this scope may set
@@ -46,7 +48,7 @@ function edit(scope: string, scopeId: number, layer: string) {
   const now = scope === 'default' ? (PARTNER_ONLY.includes(layer) ? page.value?.partner_defaults[layer] : page.value?.defaults[layer]) : undefined
   Object.assign(f, { scope, scope_id: scopeId ? String(scopeId) : '', layer, rate: String(r?.rate ?? now?.rate ?? ''),
     burst: BUCKETS.includes(layer) ? String(r?.burst ?? now?.burst ?? '') : '', note: r?.note ?? '' })
-  editing.value = true; saved.value = ''
+  editing.value = true; saved.value = ''; error.value = ''
 }
 // whole numbers only: "5,000" or "5k" read with Number() is NaN, sent as null
 // and kept as 0, which is "no limit" on two of the layers (review 21f1e0c F13-1)

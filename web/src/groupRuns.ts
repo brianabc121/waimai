@@ -44,6 +44,8 @@ export const listRuns = async (bid: number) => (await get<{ runs: GroupRun[] }>(
 export const getRun = (bid: number, id: number) => get<GroupRun>(`${runsBase(bid)}/${id}`)
 export const startRun = (bid: number, x: GroupRunIn, key: string) => post<GroupRun>(runsBase(bid), x, { 'Idempotency-Key': key })
 export const editRun = (bid: number, id: number, x: GroupRunIn) => patch<GroupRun>(`${runsBase(bid)}/${id}`, x)
+// the goods a brand's group order may name
+export const runGoods = async (bid: number, brand: number) => (await get<{ items: number[] }>(`/merchant/branches/${bid}/run-goods/${brand}`)).items
 export const runOrders = async (bid: number, id: number) => (await get<{ orders: RunOrder[] }>(`${runsBase(bid)}/${id}/orders`)).orders
 export const closeRun = (bid: number, id: number) => post<GroupRun>(`${runsBase(bid)}/${id}/close`)
 export const cancelRun = (bid: number, id: number, reason: string) => post<GroupRun>(`${runsBase(bid)}/${id}/cancel`, { reason })
@@ -249,6 +251,7 @@ extend({
   'gr.f.card_room': ['已有 {n} 单 · 还能接 {m} 单', '{n} orders · room for {m}'],
   'gr.f.card_n': ['已有 {n} 单', '{n} orders'],
   'gr.f.place_need': ['先在地图上选好地点', 'Pick the place on the map first'],
+  'gr.f.items_off': ['{n} 个商品这个品牌不卖，已经去掉', '{n} items this brand does not sell were taken off'],
   'gr.f.items_need': ['选了“只卖这几样”，至少选一样', 'Pick at least one item'],
   // what the server refused
   'gr.e.RUN_NO_CODE': ['必须先付款要先传收款码（设置 → 收款码）', 'Upload a pay code first (Settings → Pay codes)'],
@@ -264,6 +267,7 @@ extend({
   'gr.e.PAY_CHANGED': ['这张单的应付变了，截图的金额对不上', 'The amount due changed; the screenshot no longer matches'],
   'gr.e.RUN_PAY_OTHER': ['顾客又传了一张新截图，请看新的那张', 'The customer sent another screenshot: look at that one'],
   'gr.e.INVALID_STATE': ['这张截图已经处理过了', 'This screenshot was dealt with already'],
+  'gr.e.RUN_LEFT': ['有的单已经送出或被取走了，不能再推迟', 'Some orders are already out or picked up: the time cannot move now'],
   'gr.e.RUN_GONE': ['有的单已经出餐或送出了，不能整个取消；在订单里一张张处理', 'Some orders are already out: deal with them one by one in Orders'],
   'gr.e.VALIDATION': ['有一项没填对，看看地点名、时间和数字', 'Something is not right: check the names, times and numbers'],
   // the store's pay codes (SJ43)

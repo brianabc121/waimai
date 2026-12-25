@@ -176,11 +176,12 @@ func TestPlatformRiderChanges(t *testing.T) {
 	if !r.Ignored {
 		t.Fatalf("an old update of another rider: %+v", r)
 	}
-	// handed on to Carlo on the way: written down, the state does not go back
+	// handed on to Carlo on the way: written down, the state does not go
+	// back, and the order goes on showing Ben, who took it from the store (§8)
 	r = rider(app.PushRiderInput{Status: "assigned", RiderRef: "R-40112", RiderName: "Carlo", OccurredAt: at(15)})
 	checked(t, "路上转给 Carlo", id)
 	p = push()
-	if r.Ignored || r.RiderStatus != "picked_up" || r.Status != "completed" || p.RiderName != "Carlo" || p.RiderWas.Name != "Ben" {
+	if r.Ignored || r.RiderStatus != "picked_up" || r.Status != "completed" || p.RiderName != "Ben" || p.RiderWas == nil || p.RiderWas.Name != "maria  l." {
 		t.Fatalf("handed on on the way: %+v %+v", r, p)
 	}
 	r = rider(app.PushRiderInput{Status: "delivered", RiderRef: "R-40112", OccurredAt: at(20)})

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -474,6 +475,29 @@ type pushedLine struct {
 	line    QuoteLine
 }
 
+// asked is how the platform asked for the line to be made: its choices and
+// its note as they came, whatever our item of it is today. A later change
+// of the order goes by it (PushReplace): our options have other numbers
+// each time the menu is saved, and a line may be matched to an item, or to
+// another one, since (review d70f746 B34-4, B34-11).
+func (l PushLine) asked() string {
+	type choice struct {
+		Code string `json:"code,omitempty"`
+		Name string `json:"name,omitempty"`
+		Qty  int    `json:"qty"`
+	}
+	opts := make([]choice, 0, len(l.Options))
+	for _, o := range l.Options {
+		opts = append(opts, choice{Code: strings.TrimSpace(o.Code), Name: strings.TrimSpace(o.Name), Qty: max(1, o.Qty)})
+	}
+	sort.SliceStable(opts, func(i, j int) bool {
+		a, b := opts[i], opts[j]
+		return a.Code < b.Code || a.Code == b.Code && (a.Name < b.Name || a.Name == b.Name && a.Qty < b.Qty)
+	})
+	b, _ := json.Marshal(map[string]any{"options": opts, "note": strings.TrimSpace(l.Note)})
+	return string(b)
+}
+
 // matchPushLines finds our item of each line (§7.5, Q9): by our code, by
 // the platform's number matched before, or the 未对应商品. A line is priced
 // at its unit price as pushed (KF1); its options are what the kitchen
@@ -773,8 +797,8 @@ func (a *App) PushOrder(ctx context.Context, p *OpenPartner, in PushInput, raw [
 		}
 		for i, l := range pushed {
 			if _, err := tx.Exec(ctx, `INSERT INTO platform_push_lines (order_item_id, order_id, seq, ref, code, name, qty,
-				unit_price, matched, line_ref) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`, lineIDs[i], orderID, i+1, l.in.Ref, l.in.Code, l.in.Name,
-				l.in.Qty, *l.in.UnitPrice, l.matched, l.in.LineRef); err != nil {
+				unit_price, matched, line_ref, asked) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`, lineIDs[i], orderID, i+1, l.in.Ref, l.in.Code,
+				l.in.Name, l.in.Qty, *l.in.UnitPrice, l.matched, l.in.LineRef, l.in.asked()); err != nil {
 				return err
 			}
 		}
@@ -873,6 +897,13 @@ func (a *App) MaskPushContacts(ctx context.Context) (int, error) {
 // push only says which partner's number it is, so that the platform's
 // cancel, rider and adjustments find it. our_total is what the order came to
 // when it was made (KF3), 金额不符 when the platform says otherwise.
+//
+// Staff can only type in an order the platform's rider or the customer
+// comes for. When the push says the store delivers it, and the bag has not
+// left the store, the order becomes the store's to deliver: the address, the
+// number to call and the fee its customer paid go on it as a change of the
+// platform's does (KF11), so that the desk sends a rider (review d70f746
+// B34-6).
 func (a *App) hangPushOn(ctx context.Context, tx pgx.Tx, p *OpenPartner, b *Branch, bp *BranchPlatform, shop *PartnerShop,
 	in PushInput, raw []byte, typed *PlatformDuplicate) error {
 	var pushed bool
@@ -907,6 +938,34 @@ func (a *App) hangPushOn(ctx context.Context, tx pgx.Tx, p *OpenPartner, b *Bran
 		"partner": p.Name, "platform": bp.Name, "platform_no": in.PlatformOrderNo, "total": ours,
 		"platform_paid": *in.CustomerPaid, "amount_check": check}); err != nil {
 		return err
+	}
+	if in.Pickup == PickupStore {
+		// packed and waiting for a rider of the platform's: for ours now
+		tag, err := tx.Exec(ctx, `UPDATE orders SET platform_pickup='store', service_type='delivery',
+				fulfillment_status = CASE fulfillment_status WHEN 'awaiting_pickup' THEN 'awaiting_handoff' ELSE fulfillment_status END
+			WHERE id=$1 AND platform_pickup <> 'store' AND acceptance_status IN ('pending', 'accepted')
+				AND fulfillment_status IN ('none', 'awaiting_pickup')`, typed.OrderID)
+		if err != nil {
+			return wrap("the store delivers the typed order", err)
+		}
+		if tag.RowsAffected() > 0 {
+			d := in.Delivery
+			ch := PushDeliveryChange{Fee: d.Fee, CustomerPaid: in.CustomerPaid, Reason: "推单说由商家配送",
+				Address:   &PushAddressChange{Line: &d.Address.Line, Unit: &d.Address.Unit, Note: &d.Address.Note, Lat: d.Address.Lat, Lng: d.Address.Lng},
+				Recipient: &PushRecipientChange{Phone: &d.Recipient.Phone, PhonePin: &d.Recipient.PhonePin}}
+			if d.Recipient.Name != "" {
+				ch.Recipient.Name = &d.Recipient.Name
+			}
+			// as said when the order was made: any change of it came later
+			if _, err := a.changePushDelivery(ctx, tx, p, typed.OrderID, ch, nil, typed.CreatedAt); err != nil {
+				return err
+			}
+			if d.DeliverBy != nil {
+				if _, err := tx.Exec(ctx, `UPDATE platform_pushes SET deliver_by=$2 WHERE order_id=$1`, typed.OrderID, d.DeliverBy); err != nil {
+					return err
+				}
+			}
+		}
 	}
 	return notify(ctx, tx, Event{BranchID: b.ID, OrderID: typed.OrderID})
 }
@@ -996,6 +1055,17 @@ func pushStatus(acceptance, fulfillment, packing string) string {
 		return "ready"
 	}
 	return "accepted"
+}
+
+// pushShown is that state as the store's and the platform's lists show it:
+// what the store's own rider could not hand over and brought back needs
+// someone, and is not "on the way" (review d70f746 F13-4).
+func pushShown(acceptance, fulfillment, packing string) string {
+	st := pushStatus(acceptance, fulfillment, packing)
+	if st == "delivering" && fulfillment == "delivery_failed" {
+		return "delivery_failed"
+	}
+	return st
 }
 
 // pushDeliveryStatus is how far the store's rider is with an order the

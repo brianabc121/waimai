@@ -653,7 +653,8 @@ const (
 )
 
 // notesDP is how far the notes are tried one amount at a time, in units of
-// what they all divide by; no country's cash table comes near it.
+// what they all divide by; no country's cash table comes near it, but one
+// typed wrong may be past it (notesFar).
 const notesDP = 1_000_000
 
 // NotesUpTo is the most that can be given in the notes (each as many times
@@ -672,19 +673,19 @@ func NotesUpTo(amount int64, notes []int64) int64 {
 	slices.Sort(ns)
 	g := ns[0]
 	for _, n := range ns[1:] {
-		for a, b := g, n; ; {
-			if b == 0 {
-				g = a
-				break
-			}
-			a, b = b, a%b
-		}
+		g = gcd(g, n)
 	}
 	units, lo, hi := amount/g, ns[0]/g, ns[len(ns)-1]/g
 	// from (lo−1)(hi−1) units up, every whole number of units is made
 	// (Schur's bound on the Frobenius number)
 	if lo == 1 || units/(hi-1) >= lo-1 {
 		return units * g
+	}
+	if hi > notesDP {
+		for i := range ns {
+			ns[i] /= g
+		}
+		return notesFar(units, ns) * g
 	}
 	// whole biggest notes first while it is too far to try one by one
 	var base int64
@@ -704,6 +705,58 @@ func NotesUpTo(amount int64, notes []int64) int64 {
 		}
 	}
 	return (base + best) * g
+}
+
+// notesFar is NotesUpTo where the biggest note is too big to try the amounts
+// one by one, as when a note of a country's table was typed with zeros too
+// many (review d70f746 B01…-8: it asked for a table of less than nothing).
+// ns are sorted, in units they divide by. For every remainder by the
+// smallest note, the least the other notes make with it: from there on every
+// amount with that remainder is made. Where the smallest is itself past
+// notesDP, the biggest that fit, one after another.
+func notesFar(units int64, ns []int64) int64 {
+	lo := ns[0]
+	if lo > notesDP {
+		var got int64
+		for _, n := range slices.Backward(ns) {
+			got += (units - got) / n * n
+		}
+		return got
+	}
+	const none = math.MaxInt64
+	least := make([]int64, lo)
+	for i := range least {
+		least[i] = none
+	}
+	least[0] = 0
+	for _, n := range ns[1:] {
+		// round each cycle of the remainders this note leads through, twice:
+		// the second time from its least
+		apart := gcd(lo, n)
+		for start := range apart {
+			for r, i := start, int64(0); i < 2*(lo/apart); i++ {
+				next := (r + n) % lo
+				if at := least[r]; at != none && at+n <= units && at+n < least[next] {
+					least[next] = at + n
+				}
+				r = next
+			}
+		}
+	}
+	best := int64(0)
+	for _, at := range least {
+		if at <= units {
+			best = max(best, units-(units-at)%lo)
+		}
+	}
+	return best
+}
+
+func gcd(a, b int64) int64 {
+	for b != 0 {
+		a, b = b, a%b
+	}
+	return a
 }
 
 // ChangeSplit is how the change of a note is given (rule LQ14): back is

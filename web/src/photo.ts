@@ -1,3 +1,7 @@
+// unreadable: the browser could not open the picture (a HEIC, a broken
+// file), which is not one that is too large (review d70f746 F19-30)
+export const unreadable = (e: unknown) => e instanceof Error && e.message === 'photo'
+
 // A photo taken on a phone is several megabytes; it is shrunk to about
 // 1280 px on the device before it is sent (side: another longest side,
 // quality the JPEG's).

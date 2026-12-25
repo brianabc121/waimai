@@ -113,10 +113,14 @@ export const riderSwapOpen = (o: Order) => o.fulfillment_status === 'awaiting_pi
 
 // changeOpen: the platform changed the order and nobody at the desk said they saw it (docs/PLATFORM_ORDER_CHANGES_DESIGN.md §7.2)
 export const changeOpen = (o: Order) => (o.platform?.push?.revision ?? 1) > (o.platform?.push?.revision_seen ?? 1) &&
-  (o.acceptance_status === 'pending' || o.acceptance_status === 'accepted')
+  (o.acceptance_status === 'pending' || o.acceptance_status === 'accepted') && o.fulfillment_status !== 'delivered' && o.fulfillment_status !== 'picked_up'
 // changesUnseen are the platform's changes of the order the desk has not seen yet, oldest first
 export const changesUnseen = (o: Order): PlatformRevision[] =>
   (o.platform?.push?.revisions ?? []).filter(v => v.revision > (o.platform?.push?.revision_seen ?? 1))
+// changeShown is the newest change on screen: what the desk says it saw. One
+// the platform sent a moment ago, not on this page yet, stays unseen (review
+// d70f746 F02-9).
+export const changeShown = (o: Order) => Math.max(0, ...changesUnseen(o).map(v => v.revision))
 // changeWhat says what a change did, in the desk's words: 加 珍珠奶茶 ×1；减 芒果蛋糕 ×1（已做，记损耗）
 export function changeWhat(v: PlatformRevision, currency: string): string {
   const list = (ls: PlatformChangedLine[], price: boolean) => ls.map(l => `${l.name} ×${l.qty}` +

@@ -233,6 +233,9 @@ type RunPayWay struct {
 	IconURL   string            `json:"icon_url"`
 	Holder    string            `json:"holder"`
 	Account   string            `json:"account"`
+	// Pic changes with the picture: a page that was open keeps showing the
+	// one it has for an address it already read (review d70f746 F19-21)
+	Pic int64 `json:"pic"`
 }
 
 // PayClaim is a transfer a customer said they made.
@@ -301,7 +304,7 @@ func runPayOf(ctx context.Context, q Querier, orderID int64) (*RunPay, error) {
 		}
 		for _, w := range ways {
 			p.Ways = append(p.Ways, RunPayWay{ChannelID: w.ChannelID, Name: w.Name, Names: w.Names, IconURL: w.IconURL,
-				Holder: w.Holder, Account: w.Account})
+				Holder: w.Holder, Account: w.Account, Pic: w.FileID})
 		}
 	}
 	return &p, nil
@@ -392,7 +395,9 @@ type RunPayIn struct {
 
 // ClaimRunPay is the customer of an order of a run paid first saying they
 // transferred what was left to pay (SJ45). Only before the deadline: the
-// run's lock first (as closeRun takes it), then the order's.
+// order's lock first, then the run's, as lines being added to it take them
+// (review d70f746 B43-20: they waited for each other); closeRun waits for
+// no order behind the run's.
 func (a *App) ClaimRunPay(ctx context.Context, token string, customerID int64, in RunPayIn) (*Order, error) {
 	in.Ref = strings.TrimSpace(in.Ref)
 	if utf8.RuneCountInString(in.Ref) > payRefMax {
@@ -403,6 +408,10 @@ func (a *App) ClaimRunPay(ctx context.Context, token string, customerID int64, i
 		return nil, err
 	}
 	err = a.inTx(ctx, func(tx pgx.Tx) error {
+		o, err := lockOrder(ctx, tx, orderID)
+		if err != nil {
+			return err
+		}
 		if err := runLock(ctx, tx, runID); err != nil {
 			return err
 		}
@@ -412,10 +421,6 @@ func (a *App) ClaimRunPay(ctx context.Context, token string, customerID int64, i
 		}
 		if !r.open(time.Now()) {
 			return errRunClosed
-		}
-		o, err := lockOrder(ctx, tx, orderID)
-		if err != nil {
-			return err
 		}
 		if o.Acceptance != "pending" {
 			return ErrInvalidState("the order is closed")
@@ -475,7 +480,9 @@ func (a *App) ClaimRunPay(ctx context.Context, token string, customerID int64, i
 // whether the money came.
 type RunPayDecision struct {
 	Claim int64 `json:"claim"`
-	OK    bool  `json:"ok"`
+	// OK: said, never left out: no answer is not "it did not come", which
+	// closes the order of a closed run (review d70f746 B43-27)
+	OK *bool `json:"ok"`
 }
 
 // DecideRunPay is the store saying the transfer of an order of a run paid
@@ -491,6 +498,10 @@ func (a *App) DecideRunPay(ctx context.Context, branchID, runID, orderID int64, 
 	if in.Claim == 0 {
 		return nil, ErrValidation("say which transfer it is")
 	}
+	if in.OK == nil {
+		return nil, ErrValidation("say whether it came")
+	}
+	came := *in.OK
 	actor := staffActor(u)
 	return a.command(ctx, orderID, func(tx pgx.Tx, o *lockedOrder) error {
 		if o.BranchID != branchID {
@@ -523,7 +534,7 @@ func (a *App) DecideRunPay(ctx context.Context, branchID, runID, orderID int64, 
 			return ErrD(http.StatusConflict, "RUN_PAY_OTHER", "the customer sent another transfer since: look at that one", map[string]any{"claim": c.ID})
 		}
 		status := "refused"
-		if in.OK {
+		if came {
 			status = "confirmed"
 			if !closed {
 				var due int64
@@ -551,15 +562,15 @@ func (a *App) DecideRunPay(ctx context.Context, branchID, runID, orderID int64, 
 		if err := bump(ctx, tx, orderID); err != nil {
 			return err
 		}
-		if err := audit(ctx, tx, branchID, orderID, actor, "run_pay.checked", map[string]any{"ok": in.OK, "claim": c.ID, "amount": c.Amount,
+		if err := audit(ctx, tx, branchID, orderID, actor, "run_pay.checked", map[string]any{"ok": came, "claim": c.ID, "amount": c.Amount,
 			"closed": closed}); err != nil {
 			return err
 		}
 		event := "run_pay_refused"
 		switch {
-		case in.OK && closed:
+		case came && closed:
 			event = "run_paid_closed"
-		case in.OK:
+		case came:
 			event = "run_paid"
 		}
 		if err := a.notifyCustomer(ctx, tx, orderID, event); err != nil {
@@ -567,7 +578,7 @@ func (a *App) DecideRunPay(ctx context.Context, branchID, runID, orderID int64, 
 		}
 		// after the deadline the order is answered now (SJ47)
 		if r.status == "closed" && !closed {
-			if in.OK {
+			if came {
 				return a.acceptTx(ctx, tx, o, actor)
 			}
 			return a.closeOrder(ctx, tx, o, "cancelled", runRefusedWhy, actor)

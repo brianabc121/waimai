@@ -166,270 +166,11 @@ func (a *App) PushChangeDelivery(ctx context.Context, p *OpenPartner, no PushRef
 	if in.OccurredAt != nil && !in.OccurredAt.After(at.Add(pushClockSkew)) {
 		at = *in.OccurredAt
 	}
-	actor := partnerActor(p)
 	ignored := false
 	err = a.inTx(ctx, func(tx pgx.Tx) error {
-		o, err := lockOrder(ctx, tx, id)
-		if err != nil {
-			return err
-		}
-		b, err := scanBranch(tx.QueryRow(ctx, `SELECT `+branchCols+` FROM branches WHERE id=$1`, o.BranchID))
-		if err != nil {
-			return err
-		}
-		var pickup, name, phoneRaw, pin, line, unit, note, zoneName, currency string
-		var lat, lng *float64
-		var closed, cooking bool
-		var fee, paid, ours int64
-		var deliverBy, last *time.Time
-		if err := tx.QueryRow(ctx, `SELECT o.platform_pickup, o.customer_name, o.customer_phone_raw, o.contact_pin, o.address_line,
-				o.address_unit, o.address_note, o.dest_lat, o.dest_lng, o.zone_name, o.currency, o.closed_at IS NOT NULL,
-				EXISTS (SELECT 1 FROM order_items i WHERE i.order_id = o.id AND i.needs_prep AND i.prep_status IN ('preparing', 'ready')),
-				o.delivery_fee, pp.platform_paid, pp.our_total, pp.deliver_by,
-				(SELECT max(c.occurred_at) FROM platform_push_changes c WHERE c.order_id = o.id AND c.kind = 'delivery' AND c.outcome = 'applied')
-			FROM orders o JOIN platform_pushes pp ON pp.order_id = o.id WHERE o.id=$1 FOR UPDATE OF pp`, id).
-			Scan(&pickup, &name, &phoneRaw, &pin, &line, &unit, &note, &lat, &lng, &zoneName, &currency, &closed, &cooking,
-				&fee, &paid, &ours, &deliverBy, &last); err != nil {
-			return err
-		}
-		if pickup != PickupStore {
-			return Err(http.StatusConflict, "NOT_STORE_DELIVERY", "the store does not deliver this order: its address is your rider's or your customer's")
-		}
-		switch {
-		case o.Acceptance != "pending" && o.Acceptance != "accepted", o.Fulfillment == "delivery_failed" && closed:
-			return ErrD(http.StatusConflict, "EDIT_CLOSED", "this order's delivery can no longer be changed", map[string]any{"why": "closed"})
-		case o.Fulfillment == "delivered":
-			return ErrD(http.StatusConflict, "EDIT_CLOSED", "this order's delivery can no longer be changed", map[string]any{"why": "delivered"})
-		}
-		// what the platform sent, kept as it came (sealed, 30 days)
-		keep := func(outcome string, changeID *int64) error {
-			var cid int64
-			if err := tx.QueryRow(ctx, `INSERT INTO platform_push_changes (order_id, partner_id, branch_id, kind, occurred_at, outcome,
-					change_id, reason, fee, paid) VALUES ($1, $2, $3, 'delivery', $4, $5, $6, $7, $8, $9) RETURNING id`,
-				id, p.ID, o.BranchID, at, outcome, changeID, in.Reason, in.Fee, in.CustomerPaid).Scan(&cid); err != nil {
-				return wrap("keep the platform's change", err)
-			}
-			if len(raw) == 0 {
-				return nil
-			}
-			body, err := a.seal(ctx, "platform_push", pushChangeWhat(cid), raw)
-			if err != nil {
-				return err
-			}
-			_, err = tx.Exec(ctx, `UPDATE platform_push_changes SET body=$2 WHERE id=$1`, cid, body)
-			return err
-		}
-		if last != nil && at.Before(*last) {
-			ignored = true
-			return keep("ignored", nil)
-		}
-
-		var changes []FieldChange
-		sets := []string{}
-		args := []any{id}
-		put := func(col string, v any) {
-			args = append(args, v)
-			sets = append(sets, fmt.Sprintf("%s=$%d", col, len(args)))
-		}
-		text := func(field, col, now string, v *string) {
-			if v == nil || *v == now {
-				return
-			}
-			changes = append(changes, FieldChange{Field: field, From: now, To: *v})
-			put(col, *v)
-		}
-		if r := in.Recipient; r != nil {
-			text(FieldName, "customer_name", name, r.Name)
-			// the number and its extension are one thing to the rider: a new
-			// number has the extension that came with it, or none
-			newPhone, newPin := phoneRaw, pin
-			if r.Phone != nil {
-				newPhone, newPin = *r.Phone, ""
-			}
-			if r.PhonePin != nil {
-				newPin = *r.PhonePin
-			}
-			if newPhone != phoneRaw || newPin != pin {
-				changes = append(changes, FieldChange{Field: FieldPhone, From: phoneWithPin(phoneRaw, pin), To: phoneWithPin(newPhone, newPin)})
-				put("customer_phone_raw", newPhone)
-				put("contact_phone", keptPhone(newPhone, b.CountryCode))
-				put("contact_pin", newPin)
-			}
-		}
-		moved := false
-		if ad := in.Address; ad != nil {
-			// a new line's point is the one that came with it (none: the
-			// rider goes by the words, the old point was the old place's);
-			// a point alone puts the same words elsewhere on the map
-			lineChanged := ad.Line != nil && *ad.Line != line
-			newLat, newLng := lat, lng
-			if lineChanged || ad.Lat != nil {
-				newLat, newLng = ad.Lat, ad.Lng
-			}
-			samePin := (newLat == nil && lat == nil) || (newLat != nil && lat != nil && *newLat == *lat && *newLng == *lng)
-			if lineChanged {
-				changes = append(changes, FieldChange{Field: FieldAddress, From: line, To: *ad.Line})
-				put("address_line", *ad.Line)
-				// the place the old line named is not this one's
-				put("place_name", "")
-				put("place_id", "")
-				moved = true
-			} else if !samePin {
-				// the same words, pinned elsewhere: the address moved all the same
-				changes = append(changes, FieldChange{Field: FieldAddress, From: line, To: line})
-				moved = true
-			}
-			if moved {
-				// in which of the store's areas it lies now, for the desk's
-				// colours and minutes; outside every one it is delivered
-				// all the same (Q4), at the fee the platform says (Q7)
-				d, err := pushDelivery(ctx, tx, b, &PushDelivery{Address: PushAddress{Lat: newLat, Lng: newLng}, Fee: &fee})
-				if err != nil {
-					return err
-				}
-				put("dest_lat", newLat)
-				put("dest_lng", newLng)
-				put("pin_source", "")
-				put("zone_id", d.ZoneID)
-				put("zone_name", d.ZoneName)
-				put("zone_distance_m", d.ZoneDistanceM)
-				zoneName = d.ZoneName
-			}
-			text(FieldUnit, "address_unit", unit, ad.Unit)
-			text(FieldWayIn, "address_note", note, ad.Note)
-		}
-		var by *time.Time
-		byChanged := false
-		if in.DeliverBy != nil {
-			if *in.DeliverBy != "" {
-				t, _ := time.Parse(time.RFC3339, *in.DeliverBy)
-				by = &t
-			}
-			if timeValue(by) != timeValue(deliverBy) {
-				if cooking || o.Packing == "packed" || (o.Fulfillment != "none" && o.Fulfillment != "awaiting_handoff") {
-					// the kitchen made it for the time it knew (§6)
-					return errEditClosed(FieldDeliverBy, "kitchen_started")
-				}
-				changes = append(changes, FieldChange{Field: FieldDeliverBy, From: timeValue(deliverBy), To: timeValue(by)})
-				byChanged = true
-			}
-		}
-		// the money (KF11): the fee the platform gives now, nothing else
-		feeTo := fee
-		if in.Fee != nil {
-			feeTo = *in.Fee
-		}
-		if feeTo != fee && in.CustomerPaid == nil {
-			return OpenFieldError("customer_paid", "a new fee comes with what the customer paid in all")
-		}
-		if len(changes) == 0 && feeTo == fee && (in.CustomerPaid == nil || *in.CustomerPaid == paid) {
-			return keep("same", nil)
-		}
-		var pr *priced
-		if feeTo != fee {
-			m, err := loadMoney(ctx, tx, id)
-			if err != nil {
-				return err
-			}
-			if pr, err = m.withFee(feeTo); err != nil {
-				return err
-			}
-		}
-		// the store's rider on the order now, while it is theirs to carry
-		var riderID int64
-		if err := tx.QueryRow(ctx, `SELECT COALESCE(max(rider_id), 0) FROM delivery_tasks WHERE order_id=$1
-			AND status IN ('assigned', 'picked_up', 'arrived')`, id).Scan(&riderID); err != nil {
-			return err
-		}
-		var changeID *int64
-		if len(changes) > 0 || pr != nil {
-			tell := riderID
-			if len(changes) == 0 {
-				// the fee alone is nothing for the rider, who collects none
-				// of it: it is theirs only while an earlier change still
-				// waits for them, which this one, the latest, must not hide
-				changes = append(changes, FieldChange{Field: FieldFee, From: fmt.Sprint(fee), To: fmt.Sprint(feeTo)})
-				var waits bool
-				if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM order_changes WHERE order_id=$1 AND rider_id=$2
-					AND rider_seen_at IS NULL)`, id, riderID).Scan(&waits); err != nil {
-					return err
-				}
-				if !waits {
-					riderID = 0
-				}
-				tell = 0
-			}
-			sets = append(sets, "details_changed_at=now()", "version=version+1", "updated_at=now()")
-			if _, err := tx.Exec(ctx, `UPDATE orders SET `+strings.Join(sets, ", ")+` WHERE id=$1`, args...); err != nil {
-				return wrap("change the delivery", err)
-			}
-			if byChanged {
-				if _, err := tx.Exec(ctx, `UPDATE platform_pushes SET deliver_by=$2 WHERE order_id=$1`, id, by); err != nil {
-					return err
-				}
-			}
-			diff, _ := json.Marshal(changes)
-			var feeFrom, feeNow, totalFrom, totalTo *int64
-			if pr != nil {
-				feeFrom, feeNow, totalFrom, totalTo = &fee, &feeTo, &o.Total, &pr.Totals.Total
-			}
-			var cid int64
-			if err := tx.QueryRow(ctx, `INSERT INTO order_changes (order_id, branch_id, actor_type, reason, reason_note, fields, rider_id,
-					zone_from, zone_to, fee_from, fee_to, total_from, total_to)
-				VALUES ($1, $2, 'platform', $3, $4, $5, NULLIF($6::bigint, 0), '', '', $7, $8, $9, $10) RETURNING id`,
-				id, o.BranchID, ReasonPlatform, in.Reason, diff, riderID, feeFrom, feeNow, totalFrom, totalTo).Scan(&cid); err != nil {
-				return wrap("write the platform's change", err)
-			}
-			changeID = &cid
-			fields := make([]string, len(changes))
-			for i, c := range changes {
-				fields[i] = c.Field
-			}
-			detail := map[string]any{"fields": fields, "reason": ReasonPlatform, "change_id": cid, "partner_id": p.ID, "partner": p.Name}
-			if pr != nil {
-				// the money moves with the place (GZ6): its own kind in the ledger
-				if err := moneyEvent(ctx, tx, "address", cid, actor); err != nil {
-					return err
-				}
-				if err := saveMoney(ctx, tx, b, id, pr, false); err != nil {
-					return err
-				}
-				detail["fee_from"], detail["fee_to"] = fee, feeTo
-				detail["total_before"], detail["total_after"] = o.Total, pr.Totals.Total
-			}
-			if err := audit(ctx, tx, o.BranchID, id, actor, "order.details_changed", detail); err != nil {
-				return err
-			}
-			if err := a.pushRiderChange(ctx, tx, tell, id, b, changes, false); err != nil {
-				return err
-			}
-		}
-		// what the platform says its customer paid now against what the
-		// order comes to for it (KF3): the order as it was pushed, with the
-		// fee as it is now. Lines the store took off since are the store's
-		// to settle, as before.
-		oursTo, paidTo := ours+feeTo-fee, paid
-		if in.CustomerPaid != nil {
-			paidTo = *in.CustomerPaid
-		}
-		if oursTo != ours || paidTo != paid {
-			check := "ok"
-			if oursTo != paidTo {
-				check = "mismatch"
-			}
-			if _, err := tx.Exec(ctx, `UPDATE platform_pushes SET our_total=$2, platform_paid=$3, amount_check=$4, delivery_fee=$5
-				WHERE order_id=$1`, id, oursTo, paidTo, check, feeTo); err != nil {
-				return wrap("check the platform's amount again", err)
-			}
-		}
-		if err := keep("applied", changeID); err != nil {
-			return err
-		}
-		ev := Event{BranchID: o.BranchID, OrderID: id}
-		if riderID != 0 {
-			ev.RiderIDs = []int64{riderID}
-		}
-		return notify(ctx, tx, ev)
+		var err error
+		ignored, err = a.changePushDelivery(ctx, tx, p, id, in, raw, at)
+		return err
 	})
 	if err != nil {
 		return nil, err
@@ -440,6 +181,274 @@ func (a *App) PushChangeDelivery(ctx context.Context, p *OpenPartner, no PushRef
 	}
 	r.Ignored = ignored
 	return r, nil
+}
+
+// changePushDelivery makes a platform's change of a delivery (said at at) on
+// the order; ignored says a later change was made already.
+func (a *App) changePushDelivery(ctx context.Context, tx pgx.Tx, p *OpenPartner, id int64, in PushDeliveryChange, raw []byte,
+	at time.Time) (ignored bool, err error) {
+	actor := partnerActor(p)
+	o, err := lockOrder(ctx, tx, id)
+	if err != nil {
+		return false, err
+	}
+	b, err := scanBranch(tx.QueryRow(ctx, `SELECT `+branchCols+` FROM branches WHERE id=$1`, o.BranchID))
+	if err != nil {
+		return false, err
+	}
+	var pickup, name, phoneRaw, pin, line, unit, note, zoneName, currency string
+	var lat, lng *float64
+	var closed, cooking bool
+	var fee, paid, ours int64
+	var deliverBy, last *time.Time
+	if err := tx.QueryRow(ctx, `SELECT o.platform_pickup, o.customer_name, o.customer_phone_raw, o.contact_pin, o.address_line,
+			o.address_unit, o.address_note, o.dest_lat, o.dest_lng, o.zone_name, o.currency, o.closed_at IS NOT NULL,
+			EXISTS (SELECT 1 FROM order_items i WHERE i.order_id = o.id AND i.needs_prep AND i.prep_status IN ('preparing', 'ready')),
+			o.delivery_fee, pp.platform_paid, pp.our_total, pp.deliver_by,
+			(SELECT max(c.occurred_at) FROM platform_push_changes c WHERE c.order_id = o.id AND c.kind = 'delivery' AND c.outcome IN ('applied', 'same'))
+		FROM orders o JOIN platform_pushes pp ON pp.order_id = o.id WHERE o.id=$1 FOR UPDATE OF pp`, id).
+		Scan(&pickup, &name, &phoneRaw, &pin, &line, &unit, &note, &lat, &lng, &zoneName, &currency, &closed, &cooking,
+			&fee, &paid, &ours, &deliverBy, &last); err != nil {
+		return false, err
+	}
+	if pickup != PickupStore {
+		return false, Err(http.StatusConflict, "NOT_STORE_DELIVERY", "the store does not deliver this order: its address is your rider's or your customer's")
+	}
+	switch {
+	case o.Acceptance != "pending" && o.Acceptance != "accepted", o.Fulfillment == "delivery_failed" && closed:
+		return false, ErrD(http.StatusConflict, "EDIT_CLOSED", "this order's delivery can no longer be changed", map[string]any{"why": "closed"})
+	case o.Fulfillment == "delivered":
+		return false, ErrD(http.StatusConflict, "EDIT_CLOSED", "this order's delivery can no longer be changed", map[string]any{"why": "delivered"})
+	}
+	// what the platform sent, kept as it came (sealed, 30 days)
+	keep := func(outcome string, changeID *int64) error {
+		var cid int64
+		if err := tx.QueryRow(ctx, `INSERT INTO platform_push_changes (order_id, partner_id, branch_id, kind, occurred_at, outcome,
+				change_id, reason, fee, paid) VALUES ($1, $2, $3, 'delivery', $4, $5, $6, $7, $8, $9) RETURNING id`,
+			id, p.ID, o.BranchID, at, outcome, changeID, in.Reason, in.Fee, in.CustomerPaid).Scan(&cid); err != nil {
+			return wrap("keep the platform's change", err)
+		}
+		if len(raw) == 0 {
+			return nil
+		}
+		body, err := a.seal(ctx, "platform_push", pushChangeWhat(cid), raw)
+		if err != nil {
+			return err
+		}
+		_, err = tx.Exec(ctx, `UPDATE platform_push_changes SET body=$2 WHERE id=$1`, cid, body)
+		return err
+	}
+	if last != nil && at.Before(*last) {
+		ignored = true
+		return true, keep("ignored", nil)
+	}
+
+	var changes []FieldChange
+	sets := []string{}
+	args := []any{id}
+	put := func(col string, v any) {
+		args = append(args, v)
+		sets = append(sets, fmt.Sprintf("%s=$%d", col, len(args)))
+	}
+	text := func(field, col, now string, v *string) {
+		if v == nil || *v == now {
+			return
+		}
+		changes = append(changes, FieldChange{Field: field, From: now, To: *v})
+		put(col, *v)
+	}
+	if r := in.Recipient; r != nil {
+		text(FieldName, "customer_name", name, r.Name)
+		// the number and its extension are one thing to the rider: a new
+		// number has the extension that came with it, or none
+		newPhone, newPin := phoneRaw, pin
+		if r.Phone != nil {
+			newPhone, newPin = *r.Phone, ""
+		}
+		if r.PhonePin != nil {
+			newPin = *r.PhonePin
+		}
+		if newPhone != phoneRaw || newPin != pin {
+			changes = append(changes, FieldChange{Field: FieldPhone, From: phoneWithPin(phoneRaw, pin), To: phoneWithPin(newPhone, newPin)})
+			put("customer_phone_raw", newPhone)
+			put("contact_phone", keptPhone(newPhone, b.CountryCode))
+			put("contact_pin", newPin)
+		}
+	}
+	moved := false
+	if ad := in.Address; ad != nil {
+		// a new line's point is the one that came with it (none: the
+		// rider goes by the words, the old point was the old place's);
+		// a point alone puts the same words elsewhere on the map
+		lineChanged := ad.Line != nil && *ad.Line != line
+		newLat, newLng := lat, lng
+		if lineChanged || ad.Lat != nil {
+			newLat, newLng = ad.Lat, ad.Lng
+		}
+		samePin := (newLat == nil && lat == nil) || (newLat != nil && lat != nil && *newLat == *lat && *newLng == *lng)
+		if lineChanged {
+			changes = append(changes, FieldChange{Field: FieldAddress, From: line, To: *ad.Line})
+			put("address_line", *ad.Line)
+			// the place the old line named is not this one's
+			put("place_name", "")
+			put("place_id", "")
+			moved = true
+		} else if !samePin {
+			// the same words, pinned elsewhere: the address moved all the same
+			changes = append(changes, FieldChange{Field: FieldAddress, From: line, To: line})
+			moved = true
+		}
+		if moved {
+			// in which of the store's areas it lies now, for the desk's
+			// colours and minutes; outside every one it is delivered
+			// all the same (Q4), at the fee the platform says (Q7)
+			d, err := pushDelivery(ctx, tx, b, &PushDelivery{Address: PushAddress{Lat: newLat, Lng: newLng}, Fee: &fee})
+			if err != nil {
+				return false, err
+			}
+			put("dest_lat", newLat)
+			put("dest_lng", newLng)
+			put("pin_source", "")
+			put("zone_id", d.ZoneID)
+			put("zone_name", d.ZoneName)
+			put("zone_distance_m", d.ZoneDistanceM)
+			zoneName = d.ZoneName
+		}
+		text(FieldUnit, "address_unit", unit, ad.Unit)
+		text(FieldWayIn, "address_note", note, ad.Note)
+	}
+	var by *time.Time
+	byChanged := false
+	if in.DeliverBy != nil {
+		if *in.DeliverBy != "" {
+			t, _ := time.Parse(time.RFC3339, *in.DeliverBy)
+			by = &t
+		}
+		if timeValue(by) != timeValue(deliverBy) {
+			if cooking || o.Packing == "packed" || (o.Fulfillment != "none" && o.Fulfillment != "awaiting_handoff") {
+				// the kitchen made it for the time it knew (§6)
+				return false, errEditClosed(FieldDeliverBy, "kitchen_started")
+			}
+			changes = append(changes, FieldChange{Field: FieldDeliverBy, From: timeValue(deliverBy), To: timeValue(by)})
+			byChanged = true
+		}
+	}
+	// the money (KF11): the fee the platform gives now, nothing else
+	feeTo := fee
+	if in.Fee != nil {
+		feeTo = *in.Fee
+	}
+	if feeTo != fee && in.CustomerPaid == nil {
+		return false, OpenFieldError("customer_paid", "a new fee comes with what the customer paid in all")
+	}
+	if len(changes) == 0 && feeTo == fee && (in.CustomerPaid == nil || *in.CustomerPaid == paid) {
+		return false, keep("same", nil)
+	}
+	var pr *priced
+	if feeTo != fee {
+		m, err := loadMoney(ctx, tx, id)
+		if err != nil {
+			return false, err
+		}
+		if pr, err = m.withFee(feeTo); err != nil {
+			return false, err
+		}
+	}
+	// the store's rider on the order now, while it is theirs to carry
+	var riderID int64
+	if err := tx.QueryRow(ctx, `SELECT COALESCE(max(rider_id), 0) FROM delivery_tasks WHERE order_id=$1
+		AND status IN ('assigned', 'picked_up', 'arrived')`, id).Scan(&riderID); err != nil {
+		return false, err
+	}
+	var changeID *int64
+	if len(changes) > 0 || pr != nil {
+		tell := riderID
+		if len(changes) == 0 {
+			// the fee alone is nothing for the rider, who collects none
+			// of it: it is theirs only while an earlier change still
+			// waits for them, which this one, the latest, must not hide
+			changes = append(changes, FieldChange{Field: FieldFee, From: fmt.Sprint(fee), To: fmt.Sprint(feeTo)})
+			var waits bool
+			if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM order_changes WHERE order_id=$1 AND rider_id=$2
+				AND rider_seen_at IS NULL)`, id, riderID).Scan(&waits); err != nil {
+				return false, err
+			}
+			if !waits {
+				riderID = 0
+			}
+			tell = 0
+		}
+		sets = append(sets, "details_changed_at=now()", "version=version+1", "updated_at=now()")
+		if _, err := tx.Exec(ctx, `UPDATE orders SET `+strings.Join(sets, ", ")+` WHERE id=$1`, args...); err != nil {
+			return false, wrap("change the delivery", err)
+		}
+		if byChanged {
+			if _, err := tx.Exec(ctx, `UPDATE platform_pushes SET deliver_by=$2 WHERE order_id=$1`, id, by); err != nil {
+				return false, err
+			}
+		}
+		diff, _ := json.Marshal(changes)
+		var feeFrom, feeNow, totalFrom, totalTo *int64
+		if pr != nil {
+			feeFrom, feeNow, totalFrom, totalTo = &fee, &feeTo, &o.Total, &pr.Totals.Total
+		}
+		var cid int64
+		if err := tx.QueryRow(ctx, `INSERT INTO order_changes (order_id, branch_id, actor_type, reason, reason_note, fields, rider_id,
+				zone_from, zone_to, fee_from, fee_to, total_from, total_to)
+			VALUES ($1, $2, 'platform', $3, $4, $5, NULLIF($6::bigint, 0), '', '', $7, $8, $9, $10) RETURNING id`,
+			id, o.BranchID, ReasonPlatform, in.Reason, diff, riderID, feeFrom, feeNow, totalFrom, totalTo).Scan(&cid); err != nil {
+			return false, wrap("write the platform's change", err)
+		}
+		changeID = &cid
+		fields := make([]string, len(changes))
+		for i, c := range changes {
+			fields[i] = c.Field
+		}
+		detail := map[string]any{"fields": fields, "reason": ReasonPlatform, "change_id": cid, "partner_id": p.ID, "partner": p.Name}
+		if pr != nil {
+			// the money moves with the place (GZ6): its own kind in the ledger
+			if err := moneyEvent(ctx, tx, "address", cid, actor); err != nil {
+				return false, err
+			}
+			if err := saveMoney(ctx, tx, b, id, pr, false); err != nil {
+				return false, err
+			}
+			detail["fee_from"], detail["fee_to"] = fee, feeTo
+			detail["total_before"], detail["total_after"] = o.Total, pr.Totals.Total
+		}
+		if err := audit(ctx, tx, o.BranchID, id, actor, "order.details_changed", detail); err != nil {
+			return false, err
+		}
+		if err := a.pushRiderChange(ctx, tx, tell, id, b, changes, false); err != nil {
+			return false, err
+		}
+	}
+	// what the platform says its customer paid now against what the
+	// order comes to for it (KF3): the order as it was pushed, with the
+	// fee as it is now. Lines the store took off since are the store's
+	// to settle, as before.
+	oursTo, paidTo := ours+feeTo-fee, paid
+	if in.CustomerPaid != nil {
+		paidTo = *in.CustomerPaid
+	}
+	if oursTo != ours || paidTo != paid {
+		check := "ok"
+		if oursTo != paidTo {
+			check = "mismatch"
+		}
+		if _, err := tx.Exec(ctx, `UPDATE platform_pushes SET our_total=$2, platform_paid=$3, amount_check=$4, delivery_fee=$5
+			WHERE order_id=$1`, id, oursTo, paidTo, check, feeTo); err != nil {
+			return false, wrap("check the platform's amount again", err)
+		}
+	}
+	if err := keep("applied", changeID); err != nil {
+		return false, err
+	}
+	ev := Event{BranchID: o.BranchID, OrderID: id}
+	if riderID != 0 {
+		ev.RiderIDs = []int64{riderID}
+	}
+	return false, notify(ctx, tx, ev)
 }
 
 func pushChangeWhat(id int64) string {
