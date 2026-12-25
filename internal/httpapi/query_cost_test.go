@@ -131,6 +131,9 @@ func TestQueryCosts(t *testing.T) {
 		{cust, "/plaza/100001/feed?q=lunch"},
 		{cust, "/plaza/100001/feed?tab=new"},
 		{cust, "/plaza/100001/feed?tab=follow"},
+		{cust, "/plaza/following"},
+		{cust, "/plaza/following/strip"},
+		{cust, "/customer/follows"},
 		{admin, "/admin/orders?phone=%2B639171000123"},
 		{admin, "/admin/delivery-addresses?days=90"},
 		{admin, "/admin/delivery-addresses?days=0&q=main%2012"},
@@ -188,7 +191,7 @@ func guessedCost(t *testing.T, pool *pgxpool.Pool, q pgx.TraceQueryStartData) fl
 // manyRows makes the store a busy one: 10,000 delivered orders of 2,000
 // customers at 500 addresses, a conversation with each of them, 3,000 things
 // on its menu, 500 in its stock, and 10,000 posts of those customers in its
-// city.
+// city, 500 of whom the first customer follows.
 func manyRows(t *testing.T, pool *pgxpool.Pool, branchID, orderID int64) {
 	t.Helper()
 	ctx := context.Background()
@@ -245,6 +248,8 @@ func manyRows(t *testing.T, pool *pgxpool.Pool, branchID, orderID int64) {
 	run(`INSERT INTO chat_threads (branch_id, customer_id, last_at) SELECT $1, 100000 + i, now() - i * interval '1 hour' FROM generate_series(1, 2000) i`, branchID)
 	run(`UPDATE branches SET lat = 14.55, lng = 121.02, opened_at = coalesce(opened_at, now()), country_code = 'PH', city = 'Makati' WHERE id = $1`, branchID)
 	copies("menu_items", itemID, 3000, map[string]string{"id": `100000 + i`, "name": `'Rice bowl ' || i`, "sort": `i`})
+	run(`INSERT INTO community_profiles (customer_id, handle) SELECT 100000 + i, 'eater' || i FROM generate_series(1, 2000) i`)
+	run(`INSERT INTO customer_follows (follower_id, target_id) SELECT $1, 100000 + i FROM generate_series(1, 500) i`, custID)
 	run(`INSERT INTO stock_items (id, merchant_id, class, name, unit) SELECT 100000 + i, b.merchant_id, 'raw', 'Flour ' || i, 'kg'
 		FROM branches b, generate_series(1, 500) i WHERE b.id = $1`, branchID)
 	run(`INSERT INTO recipe_lines (item_id, stock_item_id, qty) SELECT 100000 + i, 100001 + (i * 7 + k * 31) % 500, 1000 FROM generate_series(1, 300) i, generate_series(1, 5) k`)
