@@ -6,9 +6,11 @@
 // through posts.ts by its post_id.
 import { ApiError, get, newKey, post, put, del } from './api'
 import { extend, has, intlTag, locale, t } from './i18n'
-import { communityError, type FeedPost, type PostMedia } from './posts'
+import { communityError, type FeedPost, type PostFace, type PostMedia } from './posts'
 import type { PostPhoto } from './plaza'
 import { mall } from './mall'
+import { jobError, type DealSide, type DealView } from './jobs'
+import { dealLast, type ListingPhoto } from './market'
 import { isPhoneCheck, phoneApiText } from './phoneMsg'
 import { deviceID } from './postStats'
 
@@ -29,6 +31,8 @@ export interface YpCard {
   phones: boolean; unclaimed?: boolean
   // a store's: its brand's page (在线点单, HY14); hire: one that only hires, its page its jobs (看职位, HY48)
   store?: string; hire?: boolean
+  // numbers_held: hidden while the platform checks a complaint (号码核对中, HY34); flag: the yellow bar's reason (HY33)
+  numbers_held?: boolean; flag?: YpFlagReason
 }
 export interface YpCategory {
   id: number; parent_id?: number; slug: string; names: Record<string, string>
@@ -38,7 +42,15 @@ export interface YpHome { mode: YpMode; country?: string; categories: YpCategory
 export interface YpList { entries: YpCard[]; more: boolean; mode: YpMode; category?: YpCatRef }
 // days: Monday first, each day up to three spans ["08:00", "20:00"]
 export interface YpHours { mode: 'week' | '24h' | 'ask' | 'none'; days?: [string, string][][] }
-export interface YpNumbers { phones: string[]; messengers: Record<string, string>; left?: number }
+export interface YpNumbers { phones: string[]; messengers: Record<string, string>; left?: number; held?: boolean }
+// 报错 (HY33): the reasons; the first three, said by enough people, hang the yellow bar
+export type YpFlagReason = 'dead_number' | 'closed' | 'moved' | 'wrong_address' | 'wrong_hours' | 'duplicate' | 'other'
+export interface YpFlagFix { address?: string; hours?: YpHours }
+export interface YpFlag { id: number; reason: YpFlagReason; note?: string; fix?: YpFlagFix; at: string }
+// what its keeper is told: the yellow bar until when and the days it was said, the rest still open, time to say it is still there
+export interface YpFlags { bar?: YpFlagReason; bar_until?: string; bar_days?: string[]; open: YpFlag[]; ask?: boolean }
+// one of an entry's numbers but the last digits, and whether it takes a text (to claim it, HY39; to say it is one's own, HY34)
+export interface YpMasked { masked: string; texts: boolean }
 export interface YpPhone { n: string; ok: string | null }
 export interface YpPage extends YpCard {
   extra: YpCatRef[]; intro?: string; price_note?: string; photos: PostMedia[]; address?: string; lat?: number; lng?: number
@@ -48,9 +60,19 @@ export interface YpPage extends YpCard {
   mine?: {
     fold_why?: string; phones: YpPhone[]; reveals: number; views: number
     category: string; extra: string[]; messengers: Record<string, string>; visit_km: number; at?: [number, number]
+    flags?: YpFlags
   }
+  // claim: not claimed, its owner may (HY39); appeal: claimed by someone else (HY43); asked: the reader's claim waiting (photos, appeal)
+  claim?: boolean; appeal?: boolean; asked?: 'photos' | 'appeal'; masked?: YpMasked[]
+  // 站内咨询 (HY13): its keeper takes messages here; ask_id the reader's conversation of it, to open again
+  ask?: boolean; ask_id?: number
+  id: number // names it in a card sent in a chat (分享, HY16)
 }
-export interface YpMineCard extends YpCard { state: YpState; fold_why?: string; own: boolean; reveals: number; views: number; created_at: string }
+export interface YpMineCard extends YpCard {
+  state: YpState; fold_why?: string; own: boolean; reveals: number; views: number; created_at: string
+  // ask: time to say it is still there (HY35); flags: what people said is wrong, open; flag_until: the yellow bar's end (HY33)
+  ask?: boolean; confirmed_at: string; flags?: number; flag_until?: string
+}
 export interface YpQuota {
   // why one cannot list now: gate, muted, off, paused, closed, blocked, limit
   why?: string; gate?: string[]; blocked_until?: string
@@ -120,6 +142,65 @@ export const ypPhoneCheck = (phone: string, country: string, code: string) => po
 export const pauseYp = (code: string, on: boolean) => put(`${C}/${encodeURIComponent(code)}/pause`, { on })
 export const deleteYp = (code: string) => del(`${C}/${encodeURIComponent(code)}`)
 export const foldYpComment = (id: number, on: boolean) => put(`${C}/comments/${id}/fold`, { on })
+// keeping them true (HY33–HY36, HY39–HY43)
+const E = (code: string) => `/yp/entries/${encodeURIComponent(code)}`
+export interface YpFlagIn { reason: YpFlagReason; note?: string; address?: string; hours?: YpHours }
+export const flagYp = (code: string, f: YpFlagIn) => post(`${E(code)}/flag`, f)
+export const ypFlags = (code: string) => get<YpFlags>(`${C}/${encodeURIComponent(code)}/flags`)
+export const confirmYp = (code: string) => put(`${C}/${encodeURIComponent(code)}/confirm`, {})
+export const settleYpFlag = (code: string, id: number, adopt: boolean) => put(`${C}/${encodeURIComponent(code)}/flags/${id}`, { adopt })
+export type YpRole = 'owner' | 'manager'
+export const ypClaimCode = (code: string, phone: number) => post<{ sent: boolean; dev_code?: string }>(`${E(code)}/claim-code`, { phone })
+export const claimYp = (code: string, a: { role: YpRole; phone: number; code: string }) => post<YpSaved>(`${E(code)}/claim`, a)
+export const askYpClaim = (code: string, a: { kind: 'photos' | 'appeal'; role: YpRole; phone?: string; country?: string; note?: string }) =>
+  post<{ id: number }>(`${E(code)}/claim-ask`, a)
+export const ypNumberCode = (code: string, phone: number) => post<{ sent: boolean; dev_code?: string }>(`${E(code)}/number-code`, { phone })
+export const complainYpNumber = (code: string, phone: number, otp: string) => post(`${E(code)}/number`, { phone, code: otp })
+
+// 站内咨询 (HY13, §22.5): a conversation of an entry, the asker's and its
+// keeper's, as a listing's (jobs/DealChat.vue). The first message opens it.
+// side: asker (who asks), keeper (whose entry it is); gone: the entry was
+// deleted or taken down, the conversation only read
+export interface YpChatView extends DealView { side: 'asker' | 'keeper'; entry: YpCard; other: PostFace; gone?: boolean }
+export interface YpChatRow {
+  id: number; side: 'asker' | 'keeper'; code: string; name: string; other: PostFace
+  last_text: string; last_sender: 'me' | 'them' | ''; last_at: string; unread: number; open: boolean; blocked: boolean
+}
+const YC = '/customer/yp-asks'
+export const ypChatPath = (id: number) => `/me/yp-chats/${id}`
+export const ypChatSide = (id: number): DealSide => ({ base: `${YC}/${id}` })
+export const startYpChat = (code: string, body: string, clientId: string) =>
+  post<{ id: number }>(`${E(code)}/ask`, { body, client_id: clientId }, { 'Idempotency-Key': newKey() })
+export const ypChatOf = (id: number, before = 0) => get<YpChatView>(`${YC}/${id}` + (before ? `?before=${before}` : ''))
+export const sendYpChatPhoto = (id: number, photo: ListingPhoto, clientId: string) =>
+  post<{ id: number }>(`${YC}/${id}/photo`, { photo, client_id: clientId }, { 'Idempotency-Key': newKey() })
+// the line of the inbox: the last message
+export function ypChatLast(r: YpChatRow): string {
+  if (r.last_text === '[recalled]') return t(r.last_sender === 'me' ? 'ix.recalled_me' : 'ix.recalled_them')
+  return (r.last_sender === 'me' ? t('ch.you') : '') + dealLast(r.last_text)
+}
+export function ypChatError(e: unknown): string {
+  if (e instanceof ApiError) {
+    const d = (e.details ?? {}) as Record<string, any>
+    switch (e.code) {
+      case 'YP_NO_ASK': return t('yp.chat.e.no_ask')
+      case 'YP_NOT_FOUND': return t('yp.e.gone')
+      case 'DAILY_LIMIT': if (d.what === 'yp_asks') return t('yp.chat.e.daily', { n: d.limit ?? 0 }); break
+      case 'MUTED': case 'COMMUNITY_OFF': case 'COMMUNITY_PAUSED': case 'WORDS_BLOCKED': return communityError(e)
+    }
+  }
+  return jobError(e)
+}
+export const YP_FLAG_REASONS: YpFlagReason[] = ['dead_number', 'closed', 'moved', 'wrong_address', 'wrong_hours', 'duplicate', 'other']
+export const YP_BAR_REASONS: YpFlagReason[] = ['dead_number', 'closed', 'moved']
+// the days a yellow bar's flags came, "12-20、12-22"
+export const ypBarDays = (days: string[] = []) => days.join(t('yp.list_sep'))
+// a better week's hours a flag brought, as one line
+export function hoursText(h: YpHours | undefined): string {
+  if (!h) return ''
+  if (h.mode !== 'week') return t('yp.hours.' + h.mode)
+  return hoursLines(h).map(l => `${l.day} ${l.text}`).join(t('yp.list_sep'))
+}
 // what someone did on an entry's page (HY47): asked the way, asked the store; once a person a day, never a word back
 export function ypHit(code: string, k: 'nav' | 'ask') {
   void post(`/yp/entries/${encodeURIComponent(code)}/hit`, { k, device: deviceID() }).catch(() => null)
@@ -213,10 +294,22 @@ export function ypError(e: unknown): string {
     case 'YP_STORE_SAME_CATEGORY': return t('yp.e.store_same_category')
     case 'YP_STORE_OWN': return t('yp.e.store_own')
     case 'YP_CLAIM_NOT_SHOP': return t('yp.e.claim_not_shop')
+    case 'YP_OWN_FLAG': return t('yp.e.own_flag')
+    case 'YP_FLAGGED': return t('yp.e.flagged')
+    case 'YP_FLAG_NOT_FOUND': return t('yp.e.flag_gone')
+    case 'YP_FLAG_NO_FIX': return t('yp.e.flag_no_fix')
+    case 'YP_STORE_SYNCED': return t('yp.e.store_synced')
+    case 'YP_NOT_CLAIMABLE': return t('yp.e.not_claimable')
+    case 'YP_NO_TEXTS': return t('yp.e.no_texts')
+    case 'YP_CLAIM_PENDING': return t('yp.e.claim_pending')
+    case 'YP_CLAIMS_OPEN': return t('yp.e.claims_open')
     case 'OTP_INVALID': return t('yp.e.code')
     case 'OTP_WAIT': return t('yp.e.code_wait')
     case 'OTP_DAILY_LIMIT': return t('yp.e.code_limit')
-    case 'DAILY_LIMIT': if (d.what === 'yp') return t('yp.e.daily', { n: d.limit ?? 0 }); break
+    case 'DAILY_LIMIT':
+      if (d.what === 'yp') return t('yp.e.daily', { n: d.limit ?? 0 })
+      if (d.what === 'yp_flag') return t('yp.e.flag_daily', { n: d.limit ?? 0 })
+      break
   }
   return communityError(e)
 }
@@ -480,4 +573,133 @@ extend({
   'yp.cat.association': ['华人社团', 'Chinese associations'], 'yp.cat.religion': ['宗教场所', 'Places of worship'], 'yp.cat.media': ['华文媒体', 'Chinese media'],
   'yp.cat.leisure': ['休闲娱乐', 'Leisure'], 'yp.cat.ktv': ['KTV', 'KTV'], 'yp.cat.sports-venue': ['球馆场地', 'Courts & venues'],
   'yp.cat.travel': ['旅行社', 'Travel agents'], 'yp.cat.outdoor': ['户外运动', 'Outdoors'], 'yp.cat.board-games': ['棋牌桌游', 'Board games'],
+})
+
+// 第二批② (docs/YELLOW_PAGES_DESIGN.md §22.4): the yellow bar, 报错, 还在营业, 认领, 号码投诉
+extend({
+  'yp.list_sep': ['、', ', '],
+  // the yellow bar and the numbers held (HY33, HY34)
+  'yp.bar.dead_number': ['有人说这家的电话打不通了', 'People say its number no longer answers'],
+  'yp.bar.closed': ['有人说这家可能已经关门了', 'People say this place may have closed'],
+  'yp.bar.moved': ['有人说这家可能已经搬走了', 'People say this place may have moved'],
+  'yp.bar_sub': ['登记人正在核对，去之前先打个电话确认。', 'Its lister is checking: call before you go.'],
+  'yp.held': ['号码核对中', 'Numbers being checked'],
+  'yp.held_d': ['有人说这里的号码是他的私人号码，平台核对完之前先不显示。', 'Someone says a number here is their private one. It is hidden until the platform has checked.'],
+  // 报错 (HY33)
+  'yp.flag': ['报错', 'Something is wrong'],
+  'yp.flag_h': ['这一条哪里不对？', 'What is wrong with it?'],
+  'yp.flag_sub': ['报错交给登记人改，不会告诉他是谁报的；违规的请用“举报”。', 'This goes to its lister to fix, never who sent it. For breaking the rules, use Report.'],
+  'yp.fr.dead_number': ['电话打不通', 'The number does not answer'],
+  'yp.fr.closed': ['已经关门', 'It has closed'],
+  'yp.fr.moved': ['搬走了', 'It has moved'],
+  'yp.fr.wrong_address': ['地址不对', 'The address is wrong'],
+  'yp.fr.wrong_hours': ['营业时间不对', 'The hours are wrong'],
+  'yp.fr.duplicate': ['和另一条重复', 'It is listed twice'],
+  'yp.fr.other': ['其他', 'Something else'],
+  'yp.flag_note': ['正确的应该是…（可以不填）', 'What is right… (optional)'],
+  'yp.flag_note_need': ['说说哪里不对', 'Say what is wrong'],
+  'yp.flag_addr': ['正确的地址（可以不填）', 'The right address (optional)'],
+  'yp.flag_hours': ['正确的营业时间（可以不填）', 'The right hours (optional)'],
+  'yp.flag_days': ['哪几天开', 'Open on'],
+  'yp.flag_go': ['提交', 'Send'],
+  'yp.flag_done': ['谢谢，已经告诉登记人', 'Thank you: its lister is told'],
+  // 认领 (HY39–HY43)
+  'yp.claim_h': ['这是你的店？', 'Is this your place?'],
+  'yp.claim_d': ['这一条是网友推荐的，还没人认领。认领以后由你来管，挂“已认领”。', 'Someone recommended this and nobody has claimed it. Claim it to look after it yourself, marked “Claimed”.'],
+  'yp.claim_go': ['认领', 'Claim it'],
+  'yp.claim_title': ['认领{name}', 'Claim {name}'],
+  'yp.role.owner': ['我是老板', 'I am the owner'],
+  'yp.role.manager': ['我是店长', 'I am the manager'],
+  'yp.claim_to': ['验证码发到条目上的电话 {n}', 'The code goes to its number {n}'],
+  'yp.claim_pick': ['发到哪个号码', 'Send it to'],
+  'yp.no_texts': ['收不到短信', 'takes no texts'],
+  'yp.send_code': ['发验证码', 'Send a code'],
+  'yp.code_ph': ['验证码', 'The code'],
+  'yp.claim_photos_q': ['号码换了、是座机收不到？', 'Number changed, or a landline?'],
+  'yp.claim_photos_go': ['交照片给平台', 'Send photos to the platform'],
+  'yp.claim_photos_d': ['招牌、店内、营业执照或名片任两样，3 个工作日内看。', 'Any two of: its sign, inside, a business permit or a card. We look within 3 working days.'],
+  'yp.claim_after': ['认领后：推荐和评论都留着，你能回复、折叠，不能删；推荐的人会收到“被老板认领了，谢谢你”。', 'Once claimed, its recommendations and comments stay: you answer and fold them, never delete. Whoever recommended it is thanked.'],
+  'yp.claim_done': ['认领好了，现在由你来管', 'Claimed: it is yours to look after now'],
+  'yp.ask_photos_h': ['交照片认领', 'Claim with photos'],
+  'yp.ask_phone': ['店里现在的电话', 'The number it has now'],
+  'yp.ask_phone_d': ['通过后换上这个号码，你再收一次验证码就挂“电话已验证”。', 'Once agreed this number goes on; take a code to it to have it marked checked.'],
+  'yp.ask_note': ['想对平台说的（可以不填）', 'Anything for the platform (optional)'],
+  'yp.ask_send': ['提交，再去发照片', 'Send, then the photos'],
+  'yp.ask_done': ['已提交。请在平台客服里发照片，3 个工作日内回复你。', 'Sent. Send the photos to Support: we answer within 3 working days.'],
+  'yp.to_support': ['去平台客服发照片', 'Send the photos to Support'],
+  'yp.ok': ['好的', 'OK'],
+  'yp.appeal': ['这是我的店，被别人认领了', 'This is mine: someone else claimed it'],
+  'yp.appeal_h': ['申诉：这是我的店', 'Appeal: this place is mine'],
+  'yp.appeal_d': ['提交后，把能证明是你的店的材料（营业执照、你和招牌的合照、租约）发给平台客服，核实后转给你。', 'Then send proof it is yours (a business permit, you by its sign, the lease) to Support. Once checked it moves to you.'],
+  'yp.appeal_phone': ['店里的电话（可以不填，通过后换上）', 'Its number (optional, put on once agreed)'],
+  'yp.asked.photos': ['你的认领申请平台正在看', 'The platform is looking at your claim'],
+  'yp.asked.appeal': ['你的申诉平台正在看', 'The platform is looking at your appeal'],
+  // 这是我的私人号码 (HY34)
+  'yp.my_number': ['这是我的私人号码', 'This is my private number'],
+  'yp.num_d': ['用这个号码收验证码证明是你的；证明了马上藏起来，平台核对后拿掉。', 'Prove it with the code we text it: it is hidden at once and the platform takes it off.'],
+  'yp.num_pick': ['哪一个号码是你的', 'Which number is yours'],
+  'yp.num_go': ['藏起来', 'Hide it'],
+  'yp.num_done': ['号码已经藏起来，平台核对后告诉你', 'It is hidden. The platform will tell you once it has checked'],
+  // its keeper (HY33, HY35, HY49)
+  'yp.bar_mine': ['有人报“{what}”（{days}），大家现在看到“{bar}”。{d}前不处理，这一条会先收起来。', 'People said “{what}” ({days}), and everyone sees “{bar}” now. Answer by {d}, or it is folded.'],
+  'yp.bar_folded_mine': ['有人报“{what}”没有处理，这一条先收起来了。点“还在营业”马上恢复。', 'People said “{what}” and nobody answered, so it was folded. Tap “Still open” to bring it back.'],
+  'yp.still_q': ['还在营业吗？', 'Still open?'],
+  'yp.still': ['还在营业', 'Still open'],
+  'yp.still_code': ['还在营业（重新收一次验证码）', 'Still open (take a code again)'],
+  'yp.still_last': ['上次确认是 {d}。不确认会排到后面，再久会先收起来。', 'Last said open on {d}. Unanswered it goes to the end, and later it is folded.'],
+  'yp.still_done': ['好的，已经确认还在营业', 'Done: it is said to be open'],
+  'yp.change_phone': ['电话换了，改电话', 'Number changed: change it'],
+  'yp.closed_now': ['我们已经关门了', 'We have closed'],
+  'yp.closed_confirm': ['关门了就删掉这一条？推荐和评论一起删掉。', 'Closed for good? This entry goes, with its recommendations and comments.'],
+  'yp.flagged_x': ['有人说{what}', 'Someone said: {what}'],
+  'yp.fix_addr': ['正确的地址：{v}', 'The right address: {v}'],
+  'yp.fix_hours': ['正确的时间：{v}', 'The right hours: {v}'],
+  'yp.adopt': ['一键采纳', 'Take it in'],
+  'yp.ignore': ['不对，忽略', 'Not right: ignore'],
+  'yp.flags_note': ['报错只有登记人看得到（不知道是谁报的）；违规的举报直接交平台，不在这里。', 'Only you see these, never who sent them. Reports of breaking the rules go to the platform, not here.'],
+  'yp.code_h': ['收一次验证码', 'Take a code'],
+  'yp.code_go': ['确认', 'Confirm'],
+  // 我的黄页
+  'yp.mine_ask': ['还在营业吗？点一下“还在营业”', 'Still open? Tap “Still open”'],
+  'yp.mine_flags': ['{n} 条报错等你看', '{n} flags to look at'],
+  'yp.mine_bar': ['有人说可能关门了：{d}前点“还在营业”', 'People say it may have closed: tap “Still open” by {d}'],
+  // errors
+  'yp.e.own_flag': ['这是你登的，直接改资料就好', 'You keep this one: change it instead'],
+  'yp.e.flagged': ['你 30 天内已经报过这个问题了', 'You said this of it in the last 30 days'],
+  'yp.e.flag_gone': ['这条报错已经处理过了', 'That flag was dealt with already'],
+  'yp.e.flag_no_fix': ['这条报错没有附正确信息，不能一键采纳', 'Nothing came with it to take in'],
+  'yp.e.store_synced': ['门店的地址和营业时间跟着店铺设置，请去店铺设置里改', 'A store’s address and hours follow its shop: change them in its settings'],
+  'yp.e.not_claimable': ['这一条不能认领', 'This one cannot be claimed'],
+  'yp.e.no_texts': ['这个号码收不到短信，请交照片给平台', 'This number takes no texts: send photos to the platform instead'],
+  'yp.e.claim_pending': ['你的申请平台正在看，请耐心等等', 'The platform is looking at your claim already'],
+  'yp.e.claims_open': ['你有好几条申请在等平台看，处理完再提交', 'The platform is looking at enough of your claims: wait for those first'],
+  'yp.e.flag_daily': ['今天报错已经 {n} 次了，明天再来', 'You flagged {n} times today: come back tomorrow'],
+})
+
+// 第二批③ (docs/YELLOW_PAGES_DESIGN.md §22.5): 站内咨询, the entry's card and 分享
+extend({
+  'yp.chat': ['咨询', 'Message'],
+  'yp.chat_h': ['咨询 {name}', 'Message {name}'],
+  'yp.chat_sub': ['消息发给登记这一条的人。不要提前转账，不要把验证码告诉别人。', 'It goes to whoever keeps this entry. Never pay ahead, never pass on a code you were sent.'],
+  'yp.chat_ph': ['想问什么？比如：周六上午能上门吗', 'What would you like to ask? e.g. Can you come on Saturday morning?'],
+  'yp.chat_send': ['发送', 'Send'],
+  'yp.chat_open': ['继续咨询', 'Open the chat'],
+  'yp.chat.title': ['黄页咨询', 'Directory chat'],
+  'yp.chat.tag': ['黄页咨询', 'Directory'],
+  'yp.chat.asker': ['你在咨询这一条', 'You are asking about this listing'],
+  'yp.chat.keeper': ['有人在咨询你登记的这一条', 'Someone is asking about your listing'],
+  'yp.chat.gone': ['这一条黄页已经删除或下架了，聊天只能看不能发。', 'This listing was deleted or taken down: the chat can only be read.'],
+  'yp.chat.safety': ['链接不会发出去。见面交易、上门服务前先核对对方身份，不要提前转账。', 'Links are not sent. Check who they are before you meet or let them in, and never pay ahead.'],
+  'yp.chat.hello_asker': ['说说你想问什么，对方回复了会通知你。', 'Say what you would like to know: you will hear when they answer.'],
+  'yp.chat.photo': ['图片', 'Photo'],
+  'yp.chat.e.no_ask': ['这一条不接受站内咨询，请打电话联系', 'This listing takes no messages here: call instead'],
+  'yp.chat.e.daily': ['今天已经咨询了 {n} 家，明天再来', 'You messaged {n} listings today: come back tomorrow'],
+  'yp.chat.e.photo': ['图片没传上去，再试一次', 'The photo did not go: try again'],
+  // 分享 (HY16)
+  'yp.share_open': ['分享', 'Share'],
+  'yp.share_h': ['分享这一条黄页', 'Share this listing'],
+  'yp.share_note': ['朋友打开链接就能看到这一条，看电话要先登录。', 'Anyone with the link sees it; numbers show once they sign in.'],
+  'yp.share_qr': ['二维码', 'QR code'],
+  'yp.share_system': ['用手机分享', 'Share from your phone'],
+  'yp.share_group': ['发到我的群', 'Send to my group'],
 })

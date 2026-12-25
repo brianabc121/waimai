@@ -10,11 +10,12 @@ import (
 	"slices"
 	"sort"
 	"strings"
-	"sync"
 	"time"
 	"unicode/utf8"
 
 	"github.com/jackc/pgx/v5"
+
+	"github.com/brianabc121/waimai/internal/keep"
 )
 
 // 求职招聘 (docs/SECONDHAND_JOBS_DESIGN.md §7): a store posts jobs for
@@ -1658,18 +1659,10 @@ type JobsHome struct {
 	Top    *JobCard `json:"top,omitempty"`
 }
 
-type jobsHomeCache struct {
-	at  time.Time
-	out *JobsHome
-}
-
-var (
-	jobsHomeMu    sync.Mutex
-	jobsHomeCells = map[string]jobsHomeCache{}
-)
-
 // jobsHomeFor is how long the card's numbers are kept (§5.1: ten minutes).
-var jobsHomeFor = 10 * time.Minute
+const jobsHomeFor = 10 * time.Minute
+
+var jobsHomes = keep.New[*JobsHome](jobsHomeFor, 5000)
 
 func (a *App) JobsHome(ctx context.Context, lat, lng *float64, country string) (*JobsHome, error) {
 	c, err := a.channelCountry(ctx, country)
@@ -1684,17 +1677,16 @@ func (a *App) JobsHome(ctx context.Context, lat, lng *float64, country string) (
 		// cells of about a kilometre
 		key += fmt.Sprintf(":%.2f:%.2f", *lat, *lng)
 	}
-	jobsHomeMu.Lock()
-	cell, ok := jobsHomeCells[key]
-	jobsHomeMu.Unlock()
-	if ok && time.Since(cell.at) < jobsHomeFor {
-		return cell.out, nil
-	}
+	out, _, err := jobsHomes.Get(ctx, key, func(ctx context.Context) (*JobsHome, error) { return a.jobsHome(ctx, lat, lng, c.Code) })
+	return out, err
+}
+
+func (a *App) jobsHome(ctx context.Context, lat, lng *float64, country string) (*JobsHome, error) {
 	// with no place, the country's: never the whole world's, in its many
 	// currencies (review 5b80f72 B25-9)
 	where, args := "", []any{}
 	if lat == nil || lng == nil {
-		where, args = ` AND `+jobCountrySQL+` = $2`, append(args, c.Code)
+		where, args = ` AND `+jobCountrySQL+` = $2`, append(args, country)
 	}
 	list, err := a.candidateJobs(ctx, nearOf(latLngOf(lat, lng), hireNearKm), where, args...)
 	if err != nil {
@@ -1729,21 +1721,11 @@ func (a *App) JobsHome(ctx context.Context, lat, lng *float64, country string) (
 			return nil, err
 		}
 	}
-	jobsHomeMu.Lock()
-	if len(jobsHomeCells) > 5000 {
-		jobsHomeCells = map[string]jobsHomeCache{}
-	}
-	jobsHomeCells[key] = jobsHomeCache{at: time.Now(), out: out}
-	jobsHomeMu.Unlock()
 	return out, nil
 }
 
 // forgetJobsHome drops the cached cards (tests, and a store's change).
-func forgetJobsHome() {
-	jobsHomeMu.Lock()
-	jobsHomeCells = map[string]jobsHomeCache{}
-	jobsHomeMu.Unlock()
-}
+func forgetJobsHome() { jobsHomes.Forget(nil) }
 
 // JobDetail is one job (§7.3).
 type JobDetail struct {

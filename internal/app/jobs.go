@@ -668,8 +668,14 @@ func (a *App) runLane(ctx context.Context, lane string) (int, error) {
 			_, err = a.DB.Exec(ctx, `UPDATE jobs SET status='done', finished_at=now(), locked_until=NULL, last_error=''
 				WHERE id=$1 AND lease_token::text=$2`, j.ID, j.Token)
 		case j.Attempts >= jobMaxAttempts:
-			_, err = a.DB.Exec(ctx, `UPDATE jobs SET status='failed', finished_at=now(), locked_until=NULL, last_error=$3
-				WHERE id=$1 AND lease_token::text=$2`, j.ID, j.Token, runErr.Error())
+			err = a.inTx(ctx, func(tx pgx.Tx) error {
+				tag, err := tx.Exec(ctx, `UPDATE jobs SET status='failed', finished_at=now(), locked_until=NULL, last_error=$3
+					WHERE id=$1 AND lease_token::text=$2`, j.ID, j.Token, runErr.Error())
+				if err != nil || tag.RowsAffected() == 0 {
+					return err
+				}
+				return videoJobOver(ctx, tx, j, runErr)
+			})
 		default:
 			// Exponential backoff: 30s, 60s, 120s, 240s.
 			delay := 30 * time.Second << (j.Attempts - 1)

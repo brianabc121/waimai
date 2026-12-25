@@ -683,11 +683,13 @@ type CkBadge struct {
 	Unseen  int `json:"unseen"`
 }
 
+// ckOverdueSQL: the task m of the round r is late at $2.
+const ckOverdueSQL = `r.status='open' AND r.starts_at <= $2 AND r.closes_at > $2 AND m.status IN ('todo', 'redo') AND m.due_at <= $2`
+
 func (a *App) ChecklistBadge(ctx context.Context, branchID int64, now time.Time) (*CkBadge, error) {
 	out := &CkBadge{}
 	err := a.DB.QueryRow(ctx, `SELECT
-		(SELECT count(*) FROM checklist_marks m JOIN checklist_runs r ON r.id = m.run_id WHERE r.branch_id=$1 AND r.status='open'
-			AND r.starts_at <= $2 AND r.closes_at > $2 AND m.status IN ('todo', 'redo') AND m.due_at <= $2),
+		(SELECT count(*) FROM checklist_marks m JOIN checklist_runs r ON r.id = m.run_id WHERE r.branch_id=$1 AND `+ckOverdueSQL+`),
 		(SELECT count(*) FROM checklist_marks m JOIN checklist_runs r ON r.id = m.run_id WHERE r.branch_id=$1 AND m.abnormal
 			AND m.review = '' AND r.day >= ($2::timestamptz - interval '2 days')::date)`, branchID, now).Scan(&out.Overdue, &out.Unseen)
 	return out, err

@@ -30,12 +30,84 @@ type reconWin struct {
 	from, to string
 	shift    bool
 	def      int64
+	// many reads several stores in one go, each for its own days, for the
+	// head office's pages (hq_recon.go, docs/RECOMPUTE_DESIGN.md CF12). The
+	// queries that read a store's page (methodRows and the ones after it)
+	// read the stores together: the same words, only by the stores of the
+	// list instead of by $1, so what a store has on the head office's page
+	// is what it has on its own.
+	many []storeDays
+}
+
+// storeDays is a store with the days of it that are read.
+type storeDays struct {
+	Branch   int64
+	From, To string
+}
+
+// store is the store the rows are of, in SQL: $1, or one of the list w (of).
+func (w reconWin) store() string {
+	if w.many != nil {
+		return "b.id"
+	}
+	return "$1"
+}
+
+// of is the table t (with its alias) and the store b its rows are of, for a FROM.
+func (w reconWin) of(t, alias string) string {
+	if w.many != nil {
+		return `unnest($1::bigint[], $2::text[], $3::text[]) w(store, f, t) JOIN branches b ON b.id = w.store
+			JOIN ` + t + ` ` + alias + ` ON ` + alias + `.branch_id = b.id AND ` + alias + `.branch_id = ANY($1)`
+	}
+	return t + ` ` + alias + ` JOIN branches b ON b.id = ` + alias + `.branch_id`
+}
+
+// args are the queries' $1 to $4: the store and its days, or the lists of
+// them, and the brands (nil all); for several stores $5 and $6 too, the
+// first day and the last of any of them (near). A query's own come after
+// those, from $next.
+func (w reconWin) args(branchID int64, brands []int64, own ...any) []any {
+	if w.many == nil {
+		return append([]any{branchID, w.from, w.to, brands}, own...)
+	}
+	ids, from, to := make([]int64, len(w.many)), make([]string, len(w.many)), make([]string, len(w.many))
+	for i, d := range w.many {
+		ids[i], from[i], to[i] = d.Branch, d.From, d.To
+	}
+	return append([]any{ids, from, to, brands, slices.Min(from), slices.Max(to)}, own...)
+}
+
+func (w reconWin) next() string {
+	if w.many == nil {
+		return "$5"
+	}
+	return "$7"
+}
+
+// sumsByStore reads a query that gives one row a store, the store first:
+// its sums, by store. A store with nothing in the period has no row, and
+// reads as zeros.
+func sumsByStore[T any](ctx context.Context, q Querier, sql string, args []any, dest func(*T) []any) (map[int64]T, error) {
+	out := map[int64]T{}
+	err := rowsEach(ctx, q, sql, args, func(r pgx.Rows) error {
+		var id int64
+		var x T
+		if err := r.Scan(append([]any{&id}, dest(&x)...)...); err != nil {
+			return err
+		}
+		out[id] = x
+		return nil
+	})
+	return out, err
 }
 
 // in says a time falls in the period; $1 is the store, $2 and $3 the days.
 // work_shift_at puts every moment in one shift day and one shift (or outside
 // them), so the shifts of a day never count anything twice.
 func (w reconWin) in(col string) string {
+	if w.many != nil {
+		return `(` + w.near(col) + ` AND ` + byClock(col, "b.timezone", "w.f", "w.t") + `)`
+	}
 	if !w.shift {
 		return onDays(col, "b.timezone", "$2", "$3")
 	}
@@ -54,6 +126,11 @@ func (w reconWin) in(col string) string {
 // near holds for every time in the period and for those of the days around
 // it: what an index is asked for before in says which of them count.
 func (w reconWin) near(col string) string {
+	if w.many != nil {
+		// one pair of days for all of them, known when the query is planned:
+		// so it goes by the index on the time as for one store
+		return nearDays(col, "$5", "$6")
+	}
 	if !w.shift {
 		return nearDays(col, "$2", "$3")
 	}
@@ -82,7 +159,7 @@ const liveSQL = `o.acceptance_status NOT IN ('cancelled', 'rejected')`
 
 // paidAll is every order paid in the period, cancelled ones too.
 func (w reconWin) paidAll() string {
-	return `o.branch_id = $1 AND o.payment_status = 'paid' AND o.paid_at IS NOT NULL
+	return `o.branch_id = ` + w.store() + ` AND o.payment_status = 'paid' AND o.paid_at IS NOT NULL
 	AND ` + w.in("o.paid_at") + `
 	AND ($4::bigint[] IS NULL OR o.brand_id = ANY($4))`
 }
@@ -246,6 +323,10 @@ type ReconStored struct {
 	ChangeIn    int64 `json:"change_in"`
 	ChangeCount int   `json:"change_count"`
 }
+
+// takenIn is the stored value taken in: top-ups less those undone, and the
+// change put into it.
+func (s ReconStored) takenIn() int64 { return s.Paid - s.Revoked + s.ChangeIn }
 
 // ReconRefunds is money given back by dish in the period, whenever the
 // order was paid (docs/PRICING_REVIEW.md, problem 7).
@@ -441,7 +522,6 @@ func (a *App) Reconciliation(ctx context.Context, branchID int64, brands []int64
 // has its own.
 func (a *App) reconcile(ctx context.Context, branchID int64, brands []int64, w reconWin) (*Reconcile, error) {
 	from, to := w.from, w.to
-	paidInPeriod := w.paid()
 	if err := billDays(from, to); err != nil {
 		return nil, err
 	}
@@ -451,97 +531,21 @@ func (a *App) reconcile(ctx context.Context, branchID int64, brands []int64, w r
 	}
 	out := &Reconcile{Timezone: b.Timezone, From: from, To: to, Currency: b.Currency, Rows: []ReconRow{}, Whole: brands == nil,
 		Brands: []ReconBrand{}, Floats: []ReconFloat{}}
-	rows, err := a.DB.Query(ctx, `SELECT `+payTypeSQL+` AS pt, COALESCE(o.pay_channel_id, 0),
-			CASE WHEN `+payTypeSQL+` = 'platform' THEN COALESCE(o.platform_id, 0) ELSE 0 END,
-			COALESCE(max(c.name), max(dp.name), max(o.pay_method), ''), COALESCE(max(c.names::text), max(dp.names::text), '{}'),
-			count(*), COALESCE(sum(`+takenSQL+`), 0),
-			COALESCE(sum(`+takenSQL+`) FILTER (WHERE o.service_type = 'dine_in'), 0),
-			COALESCE(sum(`+takenSQL+`) FILTER (WHERE o.service_type <> 'dine_in'), 0),
-			count(*) FILTER (WHERE pc.status = 'ok'), count(*) FILTER (WHERE pc.status = 'problem'),
-			count(*) FILTER (WHERE pc.status IS NULL), COALESCE(sum(`+topupSQL+`), 0)
-		FROM orders o JOIN branches b ON b.id = o.branch_id
-			LEFT JOIN pay_channels c ON c.id = o.pay_channel_id
-			LEFT JOIN payment_checks pc ON pc.order_id = o.id
-			LEFT JOIN delivery_platforms dp ON dp.id = o.platform_id
-		WHERE `+paidInPeriod+`
-		GROUP BY 1, 2, 3 ORDER BY CASE `+payTypeSQL+` WHEN 'cash' THEN 0 WHEN 'card' THEN 1 WHEN 'online' THEN 2 ELSE 3 END,
-			min(COALESCE(c.sort, dp.sort, 999)), 2, 3`, branchID, from, to, brands)
+	methods, err := methodRows(ctx, a.DB, w, branchID, brands)
 	if err != nil {
 		return nil, err
 	}
-	for rows.Next() {
-		var r ReconRow
-		var names string
-		var topUp int64
-		if err := rows.Scan(&r.PayType, &r.ChannelID, &r.PlatformID, &r.Name, &names, &r.Count, &r.Amount, &r.Dine, &r.Takeaway,
-			&r.OK, &r.Problem, &r.Unchecked, &topUp); err != nil {
-			rows.Close()
-			return nil, err
-		}
-		// the cash part of orders paid in advance another way is cash
-		// (rule P1): it is in the cash row, not in the row of their method
-		out.Cash.TopUp += topUp
-		r.Names = jsonNames(names)
-		if r.PayType == "credit" {
-			// paid in full from a store balance: the balance row below has the money
-			out.Count += r.Count
-			continue
-		}
-		if r.PayType != "online" {
-			r.OK, r.Problem, r.Unchecked = 0, 0, 0
-			if r.PayType != "platform" {
-				r.Name = ""
-			}
-		}
-		out.Count += r.Count
-		out.Total += r.Amount
-		out.Rows = append(out.Rows, r)
-	}
-	rows.Close()
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	if out.Cash.TopUp > 0 {
-		i := slices.IndexFunc(out.Rows, func(r ReconRow) bool { return r.PayType == "cash" })
-		if i < 0 {
-			out.Rows = slices.Insert(out.Rows, 0, ReconRow{PayType: "cash", Names: map[string]string{}})
-			i = 0
-		}
-		out.Rows[i].Amount += out.Cash.TopUp
-		out.Rows[i].Takeaway += out.Cash.TopUp
-		out.Total += out.Cash.TopUp
-	}
-	// what store balances paid (docs/REFUND_BALANCE_DESIGN.md §10.2): its own
-	// row, whatever paid the rest; its orders are already counted above
-	// and stored value its own (docs/STORED_VALUE_DESIGN.md §10)
-	credit := ReconRow{PayType: "store_credit", Names: map[string]string{}}
-	stored := ReconRow{PayType: "stored_value", Names: map[string]string{}}
-	const refundCredit = `(o.credit_paid - o.stored_principal_paid - o.stored_bonus_paid)`
-	const storedPaid = `(o.stored_principal_paid + o.stored_bonus_paid)`
-	if err := a.DB.QueryRow(ctx, `SELECT count(*) FILTER (WHERE `+refundCredit+` > 0), COALESCE(sum(`+refundCredit+`), 0),
-			COALESCE(sum(`+refundCredit+`) FILTER (WHERE o.service_type = 'dine_in'), 0),
-			COALESCE(sum(`+refundCredit+`) FILTER (WHERE o.service_type <> 'dine_in'), 0),
-			count(*) FILTER (WHERE `+storedPaid+` > 0), COALESCE(sum(`+storedPaid+`), 0),
-			COALESCE(sum(`+storedPaid+`) FILTER (WHERE o.service_type = 'dine_in'), 0),
-			COALESCE(sum(`+storedPaid+`) FILTER (WHERE o.service_type <> 'dine_in'), 0),
-			COALESCE(sum(o.stored_principal_paid), 0), COALESCE(sum(o.stored_bonus_paid), 0)
-		FROM orders o JOIN branches b ON b.id = o.branch_id WHERE `+paidInPeriod+` AND o.credit_paid > 0`,
-		branchID, from, to, brands).Scan(&credit.Count, &credit.Amount, &credit.Dine, &credit.Takeaway,
-		&stored.Count, &stored.Amount, &stored.Dine, &stored.Takeaway, &stored.Principal, &stored.Bonus); err != nil {
+	bal, err := balancePaid(ctx, a.DB, w, branchID, brands)
+	if err != nil {
 		return nil, err
 	}
 	// what session cards paid (BK6): a row of its own, like stored value
 	if err := packRecon(ctx, a.DB, branchID, brands, w, &out.Packs); err != nil {
 		return nil, err
 	}
-	pack := ReconRow{PayType: "pack", Names: map[string]string{}, Count: out.Packs.Orders, Amount: out.Packs.Paid,
-		Takeaway: out.Packs.Paid, Principal: out.Packs.Principal, Bonus: out.Packs.Discount}
-	for _, r := range []ReconRow{credit, stored, pack} {
-		if r.Count > 0 {
-			out.Total += r.Amount
-			out.Rows = append(out.Rows, r)
-		}
-	}
+	stored := bal[branchID].stored
+	t := takingsOf(methods[branchID], bal[branchID], out.Packs)
+	out.Rows, out.Count, out.Total, out.Cash.TopUp = t.Rows, t.Count, t.Total, t.TopUp
 	out.Stored.SpentPrincipal, out.Stored.SpentBonus = stored.Principal, stored.Bonus
 	if err := storedRecon(ctx, a.DB, branchID, brands, w, &out.Stored); err != nil {
 		return nil, err
@@ -554,21 +558,12 @@ func (a *App) reconcile(ctx context.Context, branchID int64, brands []int64, w r
 	// of prepaid pickups (P1), and what came in afterwards for orders a
 	// rider collected too little for (P2). The difference is counted once:
 	// an order corrected to cash afterwards has it in its own amount too.
-	if err := a.DB.QueryRow(ctx, `SELECT
-			COALESCE(sum(`+cameToSQL+` - o.credit_paid - `+topupSQL+` - o.pack_paid) FILTER (WHERE `+payTypeSQL+` = 'cash' AND cc.id IS NULL), 0)
-				+ COALESCE(sum(`+topupSQL+`) FILTER (WHERE cc.id IS NULL), 0) + COALESCE(sum(o.late_cash), 0),
-			COALESCE(sum(o.late_cash), 0), COALESCE(sum(o.short_waived), 0),
-			COALESCE(sum(GREATEST(0, o.discount - o.platform_subsidy - COALESCE((SELECT sum(d.amount) FROM order_discounts d
-				WHERE d.order_id = o.id AND d.kind NOT IN ('promotion','dish_promotion') AND d.funded_by = 'store'), 0)))
-				FILTER (WHERE `+liveSQL+`), 0),
-			COALESCE(sum(o.staff_discount) FILTER (WHERE `+liveSQL+`), 0), COALESCE(sum(o.round_off) FILTER (WHERE `+liveSQL+`), 0),
-			COALESCE(sum(o.cash_round) FILTER (WHERE `+liveSQL+`), 0), COALESCE(sum(o.fail_kept), 0)
-		FROM orders o JOIN branches b ON b.id = o.branch_id
-			LEFT JOIN cash_collections cc ON cc.order_id = o.id
-		WHERE `+paidInPeriod, branchID, from, to, brands).Scan(&out.Cash.Counter, &out.Cash.LateCash, &out.Cash.Waived,
-		&out.Discounts.Promotion, &out.Discounts.Staff, &out.Discounts.RoundOff, &out.Discounts.CashRound, &out.FailKept); err != nil {
+	counter, err := counterSums(ctx, a.DB, w, branchID, brands)
+	if err != nil {
 		return nil, err
 	}
+	k := counter[branchID]
+	out.Cash.Counter, out.Cash.LateCash, out.Cash.Waived, out.FailKept = k.counter, k.lateCash, k.waived, k.failKept
 	// What riders took in counts on the day they took it, whether or not it
 	// was all that was due: the cash of an order collected short is in the
 	// rider's hands, then in the drawer, like any other (P3). It comes into
@@ -615,20 +610,11 @@ func (a *App) reconcile(ctx context.Context, branchID int64, brands []int64, w r
 		FROM branches b WHERE b.id = $1`, branchID, from, to, brands).Scan(&out.Cash.Refunded); err != nil {
 		return nil, err
 	}
-	// The refunds as they were made that day: one put into a balance and
-	// changed to cash later stays "into a balance" here (to_credit +
-	// revoked_credit is what went in); its cash leaves the drawer on the
-	// day it was changed (Cash.Refunded above). docs/PRICING_CHECK.md S32.
-	if err := a.DB.QueryRow(ctx, `SELECT count(*), COALESCE(sum(r.amount), 0),
-			COALESCE(sum(r.amount - r.to_credit - r.revoked_credit) FILTER (WHERE r.pay_type = 'cash'), 0),
-			COALESCE(sum(r.to_credit + r.revoked_credit - r.principal_part - r.bonus_part), 0), COALESCE(sum(r.principal_part + r.bonus_part), 0)
-		FROM order_refunds r JOIN branches b ON b.id = r.branch_id JOIN orders o ON o.id = r.order_id
-		WHERE r.branch_id = $1 AND `+w.in("r.created_at")+`
-			AND ($4::bigint[] IS NULL OR o.brand_id = ANY($4)) AND `+liveRefund,
-		branchID, from, to, brands).Scan(&out.Refunds.Count, &out.Refunds.Total, &out.Refunds.Cash, &out.Refunds.ToCredit,
-		&out.Refunds.ToStored); err != nil {
+	refunds, err := refundSums(ctx, a.DB, w, branchID, brands)
+	if err != nil {
 		return nil, err
 	}
+	out.Refunds = refunds[branchID]
 	if err := overpaidRecon(ctx, a.DB, branchID, brands, w, &out.Overpaid); err != nil {
 		return nil, err
 	}
@@ -668,26 +654,11 @@ func (a *App) reconcile(ctx context.Context, branchID int64, brands []int64, w r
 	for _, l := range out.Cash.Drawer() {
 		out.Cash.Expected += l.Amount
 	}
-	// coupons the store paid for; and of what the store gave, what the head
-	// office pays for (LS4, docs/CHAIN_DESIGN.md §10.1)
-	if err := a.DB.QueryRow(ctx, `SELECT
-			COALESCE(sum(d.amount) FILTER (WHERE d.kind NOT IN ('promotion','dish_promotion','platform_merchant_promo')), 0),
-			COALESCE(sum(d.amount) FILTER (WHERE d.hq_funded), 0)
-		FROM order_discounts d JOIN orders o ON o.id = d.order_id JOIN branches b ON b.id = o.branch_id
-		WHERE `+paidInPeriod+` AND `+liveSQL+` AND d.funded_by = 'store'`,
-		branchID, from, to, brands).Scan(&out.Discounts.Coupon, &out.Discounts.HQ); err != nil {
+	gave, err := discountSums(ctx, a.DB, w, branchID, brands)
+	if err != nil {
 		return nil, err
 	}
-	// the two discounts of platform orders
-	if err := a.DB.QueryRow(ctx, `SELECT COALESCE(sum(d.amount) FILTER (WHERE d.kind = 'platform_merchant_promo'), 0),
-			COALESCE(sum(d.amount) FILTER (WHERE d.kind = 'platform_promo'), 0)
-		FROM order_discounts d JOIN orders o ON o.id = d.order_id JOIN branches b ON b.id = o.branch_id
-		WHERE `+paidInPeriod+` AND o.order_type = 'platform'`, branchID, from, to, brands).
-		Scan(&out.Discounts.PlatformMerchant, &out.Discounts.PlatformSubsidy); err != nil {
-		return nil, err
-	}
-	out.Discounts.Total = out.Discounts.Promotion + out.Discounts.Coupon + out.Discounts.Staff + out.Discounts.RoundOff +
-		out.Discounts.CashRound + out.Discounts.PlatformMerchant
+	out.Discounts = discountsOf(k, gave[branchID])
 	if w.shift {
 		if !out.Whole {
 			out.Cash = ReconCash{}
@@ -703,11 +674,11 @@ func (a *App) reconcile(ctx context.Context, branchID int64, brands []int64, w r
 	if out.Brands, err = brandRecon(ctx, a.DB, branchID, brands, from, to); err != nil {
 		return nil, err
 	}
-	if err := a.DB.QueryRow(ctx, `SELECT count(*) FROM payment_checks pc JOIN orders o ON o.id = pc.order_id
-		WHERE pc.branch_id=$1 AND pc.status='problem' AND ($2::bigint[] IS NULL OR o.brand_id = ANY($2))`, branchID, brands).
-		Scan(&out.Problems); err != nil {
+	problems, err := problemCounts(ctx, a.DB, []int64{branchID}, brands)
+	if err != nil {
 		return nil, err
 	}
+	out.Problems = problems[branchID]
 	if !out.Whole {
 		// the drawer is the store's: a brand's view does not show it
 		out.Cash = ReconCash{}
@@ -792,30 +763,13 @@ func overpaidRecon(ctx context.Context, q Querier, branchID int64, brands []int6
 // brand's view has the top-ups taken at its brands; stored value paid back
 // is the store's, so only the whole store's view has it.
 func storedRecon(ctx context.Context, q Querier, branchID int64, brands []int64, w reconWin, out *ReconStored) error {
-	if err := q.QueryRow(ctx, `SELECT count(*) FILTER (WHERE t.paid_at IS NOT NULL AND `+w.in("t.paid_at")+`),
-			COALESCE(sum(t.pay) FILTER (WHERE `+w.in("t.paid_at")+`), 0),
-			COALESCE(sum(t.bonus) FILTER (WHERE `+w.in("t.paid_at")+`), 0),
-			COALESCE(sum(t.pay) FILTER (WHERE `+w.in("t.paid_at")+` AND t.pay_type = 'cash'), 0),
-			COALESCE(sum(t.pay) FILTER (WHERE `+w.in("t.paid_at")+` AND t.pay_type = 'card'), 0),
-			COALESCE(sum(t.pay) FILTER (WHERE `+w.in("t.paid_at")+` AND t.pay_type = 'online'), 0),
-			COALESCE(sum(t.pay) FILTER (WHERE t.status = 'revoked' AND `+w.in("t.revoked_at")+`), 0),
-			COALESCE(sum(t.pay) FILTER (WHERE t.status = 'revoked' AND `+w.in("t.revoked_at")+` AND t.pay_type = 'cash'), 0),
-			COALESCE(sum(t.bonus) FILTER (WHERE t.status = 'revoked' AND `+w.in("t.revoked_at")+`), 0)
-		FROM topups t JOIN branches b ON b.id = t.branch_id
-		WHERE t.branch_id = $1 AND t.status IN ('paid', 'revoked') AND ($4::bigint[] IS NULL OR t.brand_id = ANY($4))`,
-		branchID, w.from, w.to, brands).Scan(&out.Count, &out.Paid, &out.Bonus, &out.Cash, &out.Card, &out.Online, &out.Revoked,
-		&out.RevokedCash, &out.RevokedBonus); err != nil {
+	in, err := storedIn(ctx, q, w, branchID, brands)
+	if err != nil {
 		return err
 	}
-	if err := q.QueryRow(ctx, `SELECT COALESCE(sum(p.amount), 0), count(DISTINCT j.order_id) FILTER (WHERE j.kind = 'change_in')
-		FROM wallet_journals j JOIN wallet_postings p ON p.journal_id = j.id
-			JOIN wallet_accounts wa ON wa.id = p.account_id AND wa.kind = 'stored_principal'
-			JOIN orders o ON o.id = j.order_id JOIN branches b ON b.id = j.branch_id
-		WHERE j.branch_id = $1 AND j.kind IN ('change_in', 'change_revoke') AND `+w.in("j.created_at")+`
-			AND ($4::bigint[] IS NULL OR o.brand_id = ANY($4))`, branchID, w.from, w.to, brands).
-		Scan(&out.ChangeIn, &out.ChangeCount); err != nil {
-		return err
-	}
+	x := in[branchID]
+	x.SpentPrincipal, x.SpentBonus = out.SpentPrincipal, out.SpentBonus
+	*out = x
 	if brands != nil {
 		return nil
 	}

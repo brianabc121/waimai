@@ -193,6 +193,9 @@ func (a *App) MatchPlatformItem(ctx context.Context, u *User, branchID int64, in
 				"ref": in.Ref, "name": in.Name, "item_id": in.ItemID, "item": name, "lines": len(byOrder[oid])}); err != nil {
 				return err
 			}
+			if err := notify(ctx, tx, Event{BranchID: o.BranchID, OrderID: oid}); err != nil {
+				return err
+			}
 			res.Lines += len(byOrder[oid])
 			res.Orders++
 		}

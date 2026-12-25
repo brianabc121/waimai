@@ -254,6 +254,26 @@ const card = page.messages.find(m => m.kind === 'cards' && m.cards?.[0]?.k === '
 expect(card, 'the group has the story\'s card')
 step(`the reader sends the story's card to the fan group "${groupName}"`)
 
+// the card goes and their words do not: it is said, and only the words go again
+const toGroup = `**/api/v1/customer/groups/${joined.group_id}/messages`
+await reader.route(toGroup, async route => (route.request().postDataJSON()?.kind === 'text' ? route.abort('failed') : route.continue()))
+const cardsNow = async () => (await api(reader, 'GET', `/customer/groups/${joined.group_id}`, undefined, null)).messages.filter(m => m.kind === 'cards').length
+const cardsWere = await cardsNow()
+await reader.click(tid('news-share'))
+await reader.click(tid('share-group'))
+await reader.click(`${tid('share-group-item')}:has-text("${groupName}")`)
+await reader.fill(tid('share-group-words'), '周末一起去看')
+await reader.click(tid('share-group-send'))
+await reader.waitForSelector(tid('share-group-error'))
+expect(await reader.inputValue(tid('share-group-words')) === '周末一起去看', 'the words are still in the box')
+expect(await cardsNow() === cardsWere + 1, 'the card went')
+await reader.unroute(toGroup)
+await reader.click(tid('share-group-send'))
+await reader.waitForSelector(tid('news-share-sheet'), { state: 'detached' })
+const after = (await api(reader, 'GET', `/customer/groups/${joined.group_id}`, undefined, null)).messages
+expect(after.filter(m => m.kind === 'cards').length === cardsWere + 1 && after.filter(m => m.body === '周末一起去看').length === 1, 'the words went alone, once')
+step('the card goes and the words do not: the sheet says so and sends the words alone')
+
 await owner.uncheck(tid('gd-news-on'))
 await owner.click(tid('gd-save'))
 await owner.waitForSelector(`${tid('gd-note')}:has-text("已保存")`)

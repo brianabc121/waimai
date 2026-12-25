@@ -130,28 +130,30 @@ func TestBills(t *testing.T) {
 		return a.WithdrawMerchantBalance(ctx, admin, mid, app.MBWithdrawInput{Currency: "PHP", Kind: app.MBPayout, Amount: 1500,
 			PaidOn: day, TransferRef: ref}, key)
 	}
-	_, err = pay("2026-12-05", "", uniq("paid"))
+	// the date paid is one of the last 90 days
+	paidDay, dayBefore := time.Now().AddDate(0, 0, -1).Format("2006-01-02"), time.Now().AddDate(0, 0, -2).Format("2006-01-02")
+	_, err = pay(paidDay, "", uniq("paid"))
 	wantCode(t, err, "VALIDATION")
-	_, err = pay("2026-12-05", "BDO-123", "")
+	_, err = pay(paidDay, "BDO-123", "")
 	wantCode(t, err, "VALIDATION")
 	key := uniq("paid")
-	w, err := pay("2026-12-05", "BDO-123", key)
+	w, err := pay(paidDay, "BDO-123", key)
 	noErr(t, err)
 	// a double click or a lost answer sends the same key again: done, not "nothing left" (J24)
-	again, err := pay("2026-12-05", "BDO-123", key)
+	again, err := pay(paidDay, "BDO-123", key)
 	noErr(t, err)
 	if again.ID != w.ID {
 		t.Fatalf("the same key wrote another transfer: %d, %d", w.ID, again.ID)
 	}
-	_, err = pay("2026-12-06", "BDO-123", key)
+	_, err = pay(dayBefore, "BDO-123", key)
 	wantCode(t, err, "IDEMPOTENCY_CONFLICT")
-	_, err = pay("2026-12-05", "BDO-123", uniq("paid"))
+	_, err = pay(paidDay, "BDO-123", uniq("paid"))
 	wantCode(t, err, "MB_SHORT")
 	sum, err = a.BillSummary(ctx, s.branchID, nil, today, today)
 	noErr(t, err)
 	if len(sum.Settlements) != 1 || sum.Settlements[0].BookedAt != nil || len(sum.Balances) != 1 || sum.Balances[0].Balance != 0 ||
 		sum.Balances[0].CouponIn != 1500 || sum.Balances[0].PaidOut != 1500 || len(sum.Withdrawals) != 1 ||
-		*sum.Withdrawals[0].PaidOn != "2026-12-05" || sum.Withdrawals[0].TransferRef != "BDO-123" {
+		*sum.Withdrawals[0].PaidOn != paidDay || sum.Withdrawals[0].TransferRef != "BDO-123" {
 		t.Fatalf("store sees: %+v, %+v, %+v", sum.Settlements, sum.Balances, sum.Withdrawals)
 	}
 

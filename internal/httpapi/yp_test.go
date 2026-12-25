@@ -238,4 +238,197 @@ func TestStoreYellowPagesOverHTTP(t *testing.T) {
 	if week["navs"].(float64) != 1 || week["asks"].(float64) != 1 {
 		t.Fatalf("what it brought: %v", week)
 	}
+	// what people say is wrong with it: a number on the menu, set aside, 还在营业
+	bob.want(200, "", "POST", "/yp/entries/"+code+"/flag", map[string]any{"reason": "wrong_hours", "hours": map[string]any{"mode": "24h"}})
+	badge := fmt.Sprintf("/merchant/branches/%d/badges?parts=yp", f.branchID)
+	if n := kitchen.want(200, "", "GET", badge, nil); n["yp"] != nil {
+		t.Fatalf("the kitchen's menu: %v", n)
+	}
+	if n := owner.want(200, "", "GET", badge, nil); n["yp"] != 1.0 {
+		t.Fatalf("the menu's number: %v", n)
+	}
+	flags := owner.want(200, "", "GET", b, nil)["entries"].([]any)[0].(map[string]any)["flags"].(map[string]any)["open"].([]any)
+	if len(flags) != 1 {
+		t.Fatalf("what they said: %v", flags)
+	}
+	fid := int64(flags[0].(map[string]any)["id"].(float64))
+	kitchen.want(403, "FORBIDDEN", "PUT", fmt.Sprintf("%s/%s/flags/%d", b, code, fid), map[string]any{})
+	owner.want(200, "", "PUT", fmt.Sprintf("%s/%s/flags/%d", b, code, fid), map[string]any{})
+	owner.want(200, "", "PUT", b+"/"+code+"/confirm", map[string]any{})
+	if n := owner.want(200, "", "GET", badge, nil); n["yp"] != 0.0 {
+		t.Fatalf("answered: %v", n)
+	}
+}
+
+// Keeping them true over HTTP (docs/YELLOW_PAGES_DESIGN.md §22.4): 报错 and
+// its keeper taking in a better address, 还在营业, its owner claiming it
+// with a code, an appeal the platform refuses, a private number hidden and
+// shown again. The rules are tested in internal/app/yp_upkeep_test.go.
+func TestYpUpkeepOverHTTP(t *testing.T) {
+	ctx := context.Background()
+	f := newFixture(t)
+	cc := fmt.Sprintf("Y%c", 'A'+rand.IntN(26))
+	lat, lng := -60+rand.Float64()*30, -170+rand.Float64()*40
+	if _, err := a.DB.Exec(ctx, `UPDATE branches SET country_code=$2, province='P', city=$3, lat=$4, lng=$5, opened_at=now(),
+		mall_listed=true, mall_hidden=false WHERE id=$1`, f.branchID, cc, uniq("City"), lat, lng); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.DB.Exec(ctx, `INSERT INTO plaza_countries (country_code, merge_km) VALUES ($1, 0) ON CONFLICT (country_code) DO NOTHING`, cc); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		_, _ = a.DB.Exec(context.Background(), `DELETE FROM plaza_countries WHERE country_code=$1`, cc)
+	})
+	anon, adder, boss, carol, admin := newClient(t), verifiedCustomer(t), verifiedCustomer(t), verifiedCustomer(t), adminClient(t)
+	for _, c := range []*client{adder, boss, carol} {
+		c.want(200, "", "POST", "/customer/community/join", map[string]any{"age_ok": true, "rules_ok": true})
+		if _, err := a.DB.Exec(ctx, `UPDATE customers SET created_at = now() - interval '30 days' WHERE phone=$1`, c.want(200, "", "GET", "/customer/me", nil)["phone"]); err != nil {
+			t.Fatal(err)
+		}
+	}
+	num := fmt.Sprintf("+63977%07d", rand.IntN(1e7))
+	e := adder.want(200, "", "POST", "/customer/yp", map[string]any{"kind": "business", "own": false, "category": "movers",
+		"name": "快手搬家 " + uniq("m"), "phones": []string{num}, "place_mode": "shop", "address": "Ayala Ave 1",
+		"at": []float64{lat + 0.01, lng}, "hours": map[string]any{"mode": "24h"}, "notes_ok": true, "not_same": true}, "Idempotency-Key", uniq("k"))
+	code := e["code"].(string)
+	flag := map[string]any{"reason": "wrong_address", "address": "Ayala Ave 3"}
+	anon.want(403, "PHONE_NOT_VERIFIED", "POST", "/yp/entries/"+code+"/flag", flag)
+	carol.want(200, "", "POST", "/yp/entries/"+code+"/flag", flag)
+	carol.want(409, "YP_FLAGGED", "POST", "/yp/entries/"+code+"/flag", flag)
+	adder.want(403, "YP_OWN_FLAG", "POST", "/yp/entries/"+code+"/flag", flag)
+	carol.want(404, "YP_NOT_FOUND", "GET", "/customer/yp/"+code+"/flags", nil)
+	open := adder.want(200, "", "GET", "/customer/yp/"+code+"/flags", nil)["open"].([]any)
+	if len(open) != 1 {
+		t.Fatalf("what they said: %v", open)
+	}
+	adder.want(200, "", "PUT", fmt.Sprintf("/customer/yp/%s/flags/%d", code, int64(open[0].(map[string]any)["id"].(float64))), map[string]any{"adopt": true})
+	if p := anon.want(200, "", "GET", "/yp/entries/"+code, nil); p["address"] != "Ayala Ave 3" {
+		t.Fatalf("taken in: %v", p)
+	}
+	adder.want(200, "", "PUT", "/customer/yp/"+code+"/confirm", map[string]any{})
+	// its owner claims it with the code texted to its number
+	page := boss.want(200, "", "GET", "/yp/entries/"+code, nil)
+	if page["claim"] != true || len(page["masked"].([]any)) != 1 {
+		t.Fatalf("to claim: %v", page)
+	}
+	sent := boss.want(200, "", "POST", "/yp/entries/"+code+"/claim-code", map[string]any{"phone": 0})
+	if sent["dev_code"] == nil {
+		t.Skip("codes are not echoed here")
+	}
+	boss.want(422, "OTP_INVALID", "POST", "/yp/entries/"+code+"/claim", map[string]any{"role": "owner", "phone": 0, "code": "000000x"})
+	boss.want(200, "", "POST", "/yp/entries/"+code+"/claim", map[string]any{"role": "owner", "phone": 0, "code": sent["dev_code"]})
+	if mine := boss.want(200, "", "GET", "/customer/yp/mine", nil)["entries"].([]any); len(mine) != 1 || mine[0].(map[string]any)["code"] != code {
+		t.Fatalf("theirs: %v", mine)
+	}
+	// someone says it is theirs: the platform refuses, saying why
+	carol.want(200, "", "POST", "/yp/entries/"+code+"/claim-ask", map[string]any{"kind": "appeal", "role": "owner", "note": "营业执照发给客服了"})
+	carol.want(409, "YP_CLAIM_PENDING", "POST", "/yp/entries/"+code+"/claim-ask", map[string]any{"kind": "appeal", "role": "owner"})
+	var claim int64
+	for _, c := range admin.want(200, "", "GET", "/admin/community/yp-claims", nil)["claims"].([]any) {
+		if c.(map[string]any)["entry"].(map[string]any)["code"] == code {
+			claim = int64(c.(map[string]any)["id"].(float64))
+		}
+	}
+	if claim == 0 {
+		t.Fatal("认领申请")
+	}
+	admin.want(422, "VALIDATION", "POST", fmt.Sprintf("/admin/community/yp-claims/%d", claim), map[string]any{"yes": false})
+	admin.want(200, "", "POST", fmt.Sprintf("/admin/community/yp-claims/%d", claim), map[string]any{"yes": false, "why": "照片看不出是这家店"})
+	// one whose private number it is: hidden at once, shown again
+	if _, err := a.DB.Exec(ctx, `UPDATE phone_verifications SET created_at = created_at - interval '2 minutes' WHERE phone=$1`, num); err != nil {
+		t.Fatal(err)
+	}
+	boss.want(403, "YP_OWN_FLAG", "POST", "/yp/entries/"+code+"/number-code", map[string]any{"phone": 0})
+	sent = carol.want(200, "", "POST", "/yp/entries/"+code+"/number-code", map[string]any{"phone": 0})
+	carol.want(200, "", "POST", "/yp/entries/"+code+"/number", map[string]any{"phone": 0, "code": sent["dev_code"]})
+	if p := anon.want(200, "", "GET", "/yp/entries/"+code, nil); p["numbers_held"] != true || p["phones"] == true {
+		t.Fatalf("号码核对中: %v", p)
+	}
+	tab := admin.want(200, "", "GET", "/admin/community/yp?tab=all&q="+code, nil)
+	if tab["numbers"].(float64) < 1 {
+		t.Fatalf("the tabs' numbers: %v", tab)
+	}
+	var nid int64
+	for _, c := range admin.want(200, "", "GET", "/admin/community/yp-numbers", nil)["complaints"].([]any) {
+		if c.(map[string]any)["entry"].(map[string]any)["code"] == code {
+			nid = int64(c.(map[string]any)["id"].(float64))
+		}
+	}
+	admin.want(200, "", "POST", fmt.Sprintf("/admin/community/yp-numbers/%d", nid), map[string]any{"yes": false, "why": "这是店里的电话"})
+	if p := anon.want(200, "", "GET", "/yp/entries/"+code, nil); p["numbers_held"] == true || p["phones"] != true {
+		t.Fatalf("shown again: %v", p)
+	}
+}
+
+// 站内咨询 over HTTP (§22.5): the first message opens it, both sides read
+// and write it, the inbox lists it, a report and a block, someone else
+// reads nothing. The rules are in internal/app/yp_ask_test.go.
+func TestYpAskOverHTTP(t *testing.T) {
+	ctx := context.Background()
+	f := newFixture(t)
+	cc := fmt.Sprintf("Y%c", 'A'+rand.IntN(26))
+	lat, lng := -60+rand.Float64()*30, -170+rand.Float64()*40
+	if _, err := a.DB.Exec(ctx, `UPDATE branches SET country_code=$2, province='P', city=$3, lat=$4, lng=$5, opened_at=now(),
+		mall_listed=true, mall_hidden=false WHERE id=$1`, f.branchID, cc, uniq("City"), lat, lng); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.DB.Exec(ctx, `INSERT INTO plaza_countries (country_code, merge_km) VALUES ($1, 0) ON CONFLICT (country_code) DO NOTHING`, cc); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		_, _ = a.DB.Exec(context.Background(), `DELETE FROM plaza_countries WHERE country_code=$1`, cc)
+	})
+	anon, keeper, bob, eve := newClient(t), verifiedCustomer(t), verifiedCustomer(t), verifiedCustomer(t)
+	for _, c := range []*client{keeper, bob, eve} {
+		c.want(200, "", "POST", "/customer/community/join", map[string]any{"age_ok": true, "rules_ok": true})
+		if _, err := a.DB.Exec(ctx, `UPDATE customers SET created_at = now() - interval '30 days' WHERE phone=$1`, c.want(200, "", "GET", "/customer/me", nil)["phone"]); err != nil {
+			t.Fatal(err)
+		}
+	}
+	e := keeper.want(200, "", "POST", "/customer/yp", map[string]any{"kind": "business", "own": true, "category": "movers",
+		"name": "顺风搬家 " + uniq("m"), "phones": []string{fmt.Sprintf("+63977%07d", rand.IntN(1e7))}, "place_mode": "shop", "address": "Ayala Ave 1",
+		"at": []float64{lat + 0.01, lng}, "hours": map[string]any{"mode": "24h"}, "notes_ok": true, "not_same": true}, "Idempotency-Key", uniq("k"))
+	code := e["code"].(string)
+	if page := bob.want(200, "", "GET", "/yp/entries/"+code, nil); page["ask"] != true || page["ask_id"] != nil {
+		t.Fatalf("its page: %v", page)
+	}
+	anon.want(403, "PHONE_NOT_VERIFIED", "POST", "/yp/entries/"+code+"/ask", map[string]any{"body": "你好"})
+	bob.want(422, "LINK_BLOCKED", "POST", "/yp/entries/"+code+"/ask", map[string]any{"body": "看 https://bit.ly/x"})
+	id := int64(bob.want(200, "", "POST", "/yp/entries/"+code+"/ask", map[string]any{"body": "周六能搬吗", "client_id": "a1"})["id"].(float64))
+	if page := bob.want(200, "", "GET", "/yp/entries/"+code, nil); int64(page["ask_id"].(float64)) != id {
+		t.Fatalf("the page opens it again: %v", page["ask_id"])
+	}
+	at := fmt.Sprintf("/customer/yp-asks/%d", id)
+	kv := keeper.want(200, "", "GET", at, nil)
+	if kv["side"] != "keeper" || kv["entry"].(map[string]any)["code"] != code || len(kv["messages"].([]any)) != 1 {
+		t.Fatalf("the keeper's side: %v", kv)
+	}
+	inbox := func(c *client) map[string]any {
+		for _, r := range c.want(200, "", "GET", "/customer/inbox", nil)["rows"].([]any) {
+			if row := r.(map[string]any); row["kind"] == "yp" && int64(row["id"].(float64)) == id {
+				return row
+			}
+		}
+		return nil
+	}
+	if row := inbox(keeper); row == nil || row["unread"].(float64) != 1 || row["yp"].(map[string]any)["code"] != code {
+		t.Fatalf("the keeper's inbox: %v", row)
+	}
+	keeper.want(200, "", "POST", at+"/read", nil)
+	if row := inbox(keeper); row == nil || row["unread"].(float64) != 0 {
+		t.Fatalf("read: %v", row)
+	}
+	sent := keeper.want(200, "", "POST", at+"/messages", map[string]any{"body": "可以，先付定金 300", "client_id": "k1"})
+	keeper.want(200, "", "POST", at+"/typing", nil)
+	bv := bob.want(200, "", "GET", at, nil)
+	if bv["side"] != "asker" || len(bv["messages"].([]any)) < 2 {
+		t.Fatalf("the asker's side: %v", bv)
+	}
+	eve.want(404, "DEAL_NOT_FOUND", "GET", at, nil)
+	eve.want(404, "DEAL_NOT_FOUND", "POST", at+"/messages", map[string]any{"body": "我也来"})
+	bob.want(200, "", "POST", at+"/report", map[string]any{"message_id": sent["id"], "reason": "scam"})
+	keeper.want(200, "", "POST", at+"/block", map[string]any{"on": true})
+	bob.want(409, "DEAL_BLOCKED", "POST", at+"/messages", map[string]any{"body": "还在吗"})
+	keeper.want(200, "", "POST", at+"/block", map[string]any{"on": false})
+	bob.want(200, "", "POST", at+"/messages", map[string]any{"body": "那周日呢"})
 }

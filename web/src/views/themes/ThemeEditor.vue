@@ -16,6 +16,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } 
 import { useRoute } from 'vue-router'
 import { ApiError, get, lastWord, post, put } from '../../api'
 import { locale, t, whenText } from '../../i18n'
+import { serverNow } from '../../serverClock'
 import { currentRole, session } from '../../session'
 import type { Channel, ChannelTheme, Storefront, ThemeCheck, ThemeDef, ThemeFinding, ThemeLook, ThemePreview, ThemeSection } from '../../types'
 import { blockName, learnPresets, optionName, ownerTokens, presetName, schemeName, settingName, themeErr, themeName, tokenValue } from './catalog'
@@ -26,7 +27,7 @@ import ThemeQr from './ThemeQr.vue'
 import SectionsPanel from './SectionsPanel.vue'
 import SettingField from './SettingField.vue'
 import { stockOf, type Stock } from './stock'
-import { cleanLook, DENSITIES, fullSections, isPick, MAX_RADIUS, sameLook, settingDefault, Steps, storeThemeOf, tokensOf, typedHex, type OwnerToken } from './themeLook'
+import { cleanLook, DENSITIES, filledLook, fullSections, isPick, MAX_RADIUS, sameLook, settingDefault, Steps, storeThemeOf, tokensOf, typedHex, type OwnerToken } from './themeLook'
 import WordsPanel from './WordsPanel.vue'
 
 const props = defineProps<{ channel: Channel }>()
@@ -52,7 +53,7 @@ const clone = <T,>(v: T): T => JSON.parse(JSON.stringify(v))
 // own is the look to keep: the scheme's own values and what the template's
 // page does not take here (theme.json owner_tokens) left out
 function own(d: ThemeDef, l: ThemeLook): ThemeLook {
-  const c = cleanLook(d, l, props.channel)
+  const c = filledLook(d, cleanLook(d, l, props.channel), props.channel)
   const keep = ownerTokens(l.theme, props.channel)
   for (const k of Object.keys(c.tokens ?? {})) if (!keep.includes(k as OwnerToken)) delete c.tokens![k]
   if (c.tokens && !Object.keys(c.tokens).length) delete c.tokens
@@ -72,7 +73,8 @@ async function load() {
   themes.value = r.themes
   learnPresets(r.themes)
   ct.value = r.channels.find(c => c.channel === props.channel) ?? null
-  draft.value = ct.value?.draft ?? null
+  const kept = ct.value?.draft, d = kept && defOf(kept.theme)
+  draft.value = kept ? d ? filledLook(d, kept, props.channel) : kept : null
 }
 // take a look to work on: its blocks all there, in the owner's order
 function take(l: ThemeLook) {
@@ -115,14 +117,14 @@ watch(look, () => {
   timer = window.setTimeout(() => { void flush() }, 700)
 }, { deep: true })
 // flush saves what is on the screen now (one save after another); false when
-// the server does not have it. keep: as the page goes (api.ts lastWord).
-function flush(keep = false): Promise<boolean> {
+// the server does not have it.
+function flush(): Promise<boolean> {
   window.clearTimeout(timer); timer = 0
-  const run = chain.then(() => save(keep))
+  const run = chain.then(save)
   chain = run.then(() => {}, () => {})
   return run
 }
-async function save(keep = false): Promise<boolean> {
+async function save(): Promise<boolean> {
   if (!look.value || !def.value) return true
   const l = clean()
   steps.push(l); syncSteps()
@@ -135,8 +137,7 @@ async function save(keep = false): Promise<boolean> {
   let ok = true
   try {
     const none = sameLook(l, published.value)
-    if (keep) await lastWord(none ? 'POST' : 'PUT', none ? `${base}/discard${brandQ}` : base + brandQ, none ? {} : l)
-    else if (none) await post(`${base}/discard${brandQ}`)
+    if (none) await post(`${base}/discard${brandQ}`)
     else await put(base + brandQ, l)
     draft.value = none ? null : l
     savedAt.value = new Date().toISOString()
@@ -151,15 +152,41 @@ async function runCheck() {
   if (!look.value || !def.value) return
   try { check.value = await post<ThemeCheck>(`${base}/check${brandQ}`, clean()) } catch { /* said when publishing */ }
 }
-// the tab closed, refreshed or put away before the wait after a change was
-// over: the change is sent as the page goes (F16-9)
-function onHide() { if (timer) void flush(true) }
+// The tab closed, refreshed or put away with a change the server has not
+// said it has: the change is sent as the page goes, at once. Not only one
+// still waiting (F16-9): a save on its way is dropped by the browser with
+// the page, what waits behind it is never sent, and one that failed was not
+// tried again (review d70f746 F15+F16-8).
+let last: ThemeLook | null = null
+function onHide() {
+  if (!ready || !look.value || !def.value) return
+  const l = clean()
+  if (!saving.value && sameLook(l, draft.value ?? published.value)) return
+  // (a tab closed says so twice: put away, then gone)
+  if (last && sameLook(l, last)) return
+  window.clearTimeout(timer); timer = 0
+  last = l
+  void sendLast(l)
+}
+async function sendLast(l: ThemeLook) {
+  const none = sameLook(l, published.value)
+  try {
+    await lastWord(none ? 'POST' : 'PUT', none ? `${base}/discard${brandQ}` : base + brandQ, none ? {} : l)
+    draft.value = none ? null : l
+    savedAt.value = new Date().toISOString()
+  } catch { /* the page may still be there: tried again below, and said there */ }
+  last = null
+  // only put away: whatever the server has by now is made what is on the screen
+  void flush()
+}
 function onHidden() { if (document.visibilityState === 'hidden') onHide() }
+let gone = false
 onBeforeUnmount(() => {
+  gone = true
   window.removeEventListener('pagehide', onHide)
   document.removeEventListener('visibilitychange', onHidden)
   window.clearTimeout(renew)
-  if (timer) void flush()
+  if (timer || saveFailed) void flush()
 })
 
 // ---- undo and redo ----
@@ -185,7 +212,9 @@ const preview = ref<ThemePreview | null>(null)
 const frameTheme = computed(() => def.value && look.value ? storeThemeOf(def.value, look.value, props.channel) : null)
 // The link the frame opens works for an hour. A new one is asked for a
 // little before that and the frame opens it: an old one left the page in
-// the frame deaf to every change once it read the store again (F16-20). One
+// the frame deaf to every change once it read the store again (F16-20). By
+// the server's clock: a computer an hour fast had a new link, and the frame
+// loaded again, every minute (review d70f746 F15+F16-9). One
 // that could not be had is said, with a button to try again (F16-21).
 const previewFailed = ref(false)
 let renew = 0
@@ -195,12 +224,17 @@ async function openPreview(): Promise<boolean> {
   if (!look.value || !def.value) return false
   try {
     const p = await post<ThemePreview>(`${base}/preview${brandQ}`, clean())
+    // the owner left meanwhile: no frame to open it, and none to ask again
+    // for (a clock set here went on for as long as the tab was open; review
+    // d70f746 F15+F16-14)
+    if (gone) return false
     preview.value = p
     previewFailed.value = false
     renewTries = 0
-    renew = window.setTimeout(() => { void openPreview() }, Math.max(60_000, Date.parse(p.expires_at) - Date.now() - 5 * 60_000))
+    renew = window.setTimeout(() => { void openPreview() }, Math.max(60_000, Date.parse(p.expires_at) - serverNow() - 5 * 60_000))
     return true
   } catch (e) {
+    if (gone) return false
     // a link still in the frame: asked for again by itself a few times
     if (preview.value && renewTries++ < 5) renew = window.setTimeout(() => { void openPreview() }, 60_000)
     else { previewFailed.value = true; error.value = themeErr(e) }

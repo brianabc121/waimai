@@ -3,10 +3,11 @@ package app
 import (
 	"context"
 	"strconv"
-	"sync"
 	"time"
 
-	"golang.org/x/sync/singleflight"
+	"github.com/jackc/pgx/v5"
+
+	"github.com/brianabc121/waimai/internal/keep"
 )
 
 // salesKeep is how old the sales shown on a store's page may be. They are a
@@ -15,71 +16,45 @@ import (
 // (docs/PERFORMANCE_DESIGN.md P7, Q3).
 const salesKeep = 5 * time.Minute
 
-// salesCache keeps what salesCounts added up: it goes over every order the
-// store ever had, which used to happen at each opening of the page.
-type salesCache struct {
-	mu     sync.Mutex
-	m      map[salesKey]storeSales
-	adding singleflight.Group
-}
-
-type salesKey struct{ branch, brand int64 }
-
 type storeSales struct {
-	at     time.Time
 	sold   map[int64]int // by item; shared, never written to
 	orders int
 }
 
+func newSales() *keep.Store[storeSales] { return keep.New[storeSales](salesKeep, 5000) }
+
 // storeSales returns how many of each item were ordered and how many orders
-// the store took, up to salesKeep old. Requests that come together wait for
-// one adding up.
+// the store took, up to salesKeep old: adding them up goes over every order
+// the store ever had.
 func (a *App) storeSales(ctx context.Context, branchID, brandID int64) (map[int64]int, int, error) {
-	c, k := a.sales, salesKey{branchID, brandID}
-	c.mu.Lock()
-	s, ok := c.m[k]
-	c.mu.Unlock()
-	if ok && time.Since(s.at) < salesKeep {
-		return s.sold, s.orders, nil
-	}
-	ch := c.adding.DoChan(strconv.FormatInt(branchID, 10)+"/"+strconv.FormatInt(brandID, 10), func() (any, error) {
-		// the others waiting get their answer even if the first one leaves
-		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
-		defer cancel()
-		s := storeSales{at: time.Now()}
-		var err error
-		if s.sold, s.orders, err = salesCounts(ctx, a.DB, branchID, brandID); err != nil {
-			return nil, err
-		}
-		c.put(k, s)
-		return s, nil
+	s, _, err := a.sales.Get(ctx, strconv.FormatInt(branchID, 10)+"/"+strconv.FormatInt(brandID, 10), func(ctx context.Context) (s storeSales, err error) {
+		s.sold, s.orders, err = salesCounts(ctx, a.DB, branchID, brandID)
+		return s, err
 	})
-	select {
-	case r := <-ch:
-		if r.Err != nil {
-			return nil, 0, r.Err
-		}
-		s := r.Val.(storeSales)
-		return s.sold, s.orders, nil
-	case <-ctx.Done():
-		return nil, 0, ctx.Err()
-	}
+	return s.sold, s.orders, err
 }
 
-// put keeps the numbers, and lets go of the old ones now and then so that
-// stores nobody opens any more take no room.
-func (c *salesCache) put(k salesKey, s storeSales) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	if c.m == nil {
-		c.m = map[salesKey]storeSales{}
-	}
-	if len(c.m) >= 500 {
-		for k, old := range c.m {
-			if time.Since(old.at) >= salesKeep {
-				delete(c.m, k)
+// newMonthSales keeps one answer: every brand's orders of the last 30 days,
+// "月售" on the mall's cards.
+func newMonthSales() *keep.Store[map[int64]int] { return keep.New[map[int64]int](salesKeep, 1) }
+
+// monthSales returns how many orders each brand took in the last 30 days, up
+// to salesKeep old: every opening of the mall used to count them for each of
+// the stores around (docs/PERFORMANCE_DESIGN.md P18). Shared, never written to.
+func (a *App) monthSales(ctx context.Context) (map[int64]int, error) {
+	sold, _, err := a.monthly.Get(ctx, "", func(ctx context.Context) (map[int64]int, error) {
+		sold := map[int64]int{}
+		err := rowsEach(ctx, a.DB, `SELECT brand_id, count(*) FROM orders WHERE acceptance_status = 'accepted'
+			AND created_at > now() - interval '30 days' AND brand_id IS NOT NULL GROUP BY brand_id`, nil, func(r pgx.Rows) error {
+			var brand int64
+			var n int
+			if err := r.Scan(&brand, &n); err != nil {
+				return err
 			}
-		}
-	}
-	c.m[k] = s
+			sold[brand] = n
+			return nil
+		})
+		return sold, err
+	})
+	return sold, err
 }

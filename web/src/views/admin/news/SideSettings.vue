@@ -13,6 +13,8 @@ const props = defineProps<{
   f: NewsIn; info: NewsDeskInfo | null; a: NewsDeskArticle | null; out: boolean; editable: boolean; licenses: NewsLicense[]
   section?: NewsSection; why: string[]
 }>()
+// section: another one picked here, which brings its comments and its place
+const emit = defineEmits<{ section: [] }>()
 const sections = computed(() => props.info?.sections.filter(s => s.active || s.id === props.f.section_id) ?? [])
 const places = computed(() => (props.info?.places ?? []).filter(p => !props.f.country || p.country === props.f.country))
 const topics = computed(() => (props.info?.topics ?? []).filter(x => x.active || x.id === props.f.topic_id))
@@ -27,7 +29,7 @@ const pinnedUntil = computed({ get: () => local(props.f.pinned_until), set: v =>
 const expiresAt = computed({ get: () => local(props.f.expires_at ?? null), set: v => { props.f.expires_at = v ? new Date(v).toISOString() : null } })
 function toggle(list: string[], v: string) { const i = list.indexOf(v); if (i >= 0) list.splice(i, 1); else list.push(v) }
 // once saved with AI's help it stays said (readers were told)
-const aiFixed = computed(() => !!props.a?.used_ai)
+const aiFixed = computed(() => !!props.a?.used_ai || !!props.a?.pending?.used_ai)
 </script>
 
 <template>
@@ -35,7 +37,7 @@ const aiFixed = computed(() => !!props.a?.used_ai)
     <section data-group="where">
       <h4>{{ t('ad.nw.d.s.where') }}</h4>
       <label>{{ t('ad.nw.f.kind') }}<select v-model="f.kind" :disabled="out" data-testid="nf-kind"><option v-for="k in KINDS" :key="k" :value="k">{{ t('ad.nw.k.' + k) }}</option></select></label>
-      <label>{{ t('ad.nw.f.section') }}<select v-model.number="f.section_id" data-testid="nf-section">
+      <label>{{ t('ad.nw.f.section') }}<select v-model.number="f.section_id" data-testid="nf-section" @change="emit('section')">
         <option v-for="s in sections" :key="s.id" :value="s.id">{{ s.name }}</option></select>
         <small v-if="section && (section.review || section.alert)" class="warnc">{{ t('ad.nw.d.why.section', { name: section.name }) }}</small></label>
       <div class="two">

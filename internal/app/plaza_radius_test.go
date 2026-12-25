@@ -125,13 +125,12 @@ func TestPlazaRadius(t *testing.T) {
 	if k := fb[far].Km; k == nil || *k < 150 || *k > 160 {
 		t.Fatalf("how far from the middle when the reader is not known: %+v", k)
 	}
-	// "推荐" and "关注" read too
+	// "推荐" reads it too; the old tab "关注" is a page of its own now (docs/FOLLOW_DESIGN.md GS38)
 	if !has(feedIDs(t, app.PostViewer{}, manila, app.PlazaQuery{At: reader}), nextDoor) {
 		t.Fatal("推荐 reads the circle")
 	}
-	follower, _ := customer(t)
-	if len(feedIDs(t, app.PostViewer{CustomerID: follower}, manila, app.PlazaQuery{Tab: "follow"})) != 0 {
-		t.Fatal("关注: nothing kept yet")
+	if _, err := testApp.PlazaFeed(context.Background(), app.PostViewer{}, manila, app.PlazaQuery{Tab: "follow"}); err == nil {
+		t.Fatal("the tab 关注 is gone from a city's plaza")
 	}
 
 	// a store not on the map: its post stays out of the plaza (Q7)

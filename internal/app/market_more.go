@@ -102,7 +102,7 @@ func listingShownAt(ctx context.Context, q Querier, threadID int64) (LatLng, err
 // MeetSpotsFor are the places to meet suggested on the card to meet of a
 // conversation: up to five stores near the listing.
 func (a *App) MeetSpotsFor(ctx context.Context, customerID, threadID int64) ([]MeetSpot, error) {
-	if _, _, err := listingThread(ctx, a.DB, customerID, threadID, false); err != nil {
+	if _, _, err := saleThread(ctx, a.DB, customerID, threadID, false); err != nil {
 		return nil, err
 	}
 	at, err := listingShownAt(ctx, a.DB, threadID)
@@ -272,7 +272,7 @@ func (a *App) ReviewDeal(ctx context.Context, customerID, threadID int64, in Rev
 	}
 	var out *DealReview
 	err := a.inTx(ctx, func(tx pgx.Tx) error {
-		p, t, err := listingThread(ctx, tx, customerID, threadID, true)
+		p, t, err := saleThread(ctx, tx, customerID, threadID, true)
 		if err != nil {
 			return err
 		}

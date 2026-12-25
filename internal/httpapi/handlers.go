@@ -1296,12 +1296,15 @@ func (s *Server) publicConfig(c *gin.Context) {
 	mapsKey, pushKey, appPush := s.App.PublicConfig(s.Cfg)
 	// sandbox: the open API's sandbox site, whose pages say so (§10); helper:
 	// the sides the platform turned the feature helper on for, so that a page
-	// downloads none of it where it is off (docs/HELPER_DESIGN.md §5)
+	// downloads none of it where it is off (docs/HELPER_DESIGN.md §5), and
+	// helper_look: how its button looks to one who did not choose (pet, plain),
+	// so that the first button (HelperStub) is the right one before the catalog
 	helper := gin.H{}
 	for _, side := range []string{"customer", "merchant", "hq", "work"} {
 		helper[side] = s.App.HelperSwitchesFor(side).On
 	}
-	c.JSON(200, gin.H{"maps_key": mapsKey, "push_key": pushKey, "app_push": appPush, "sandbox": s.App.OpenSandbox, "helper": helper})
+	c.JSON(200, gin.H{"maps_key": mapsKey, "push_key": pushKey, "app_push": appPush, "sandbox": s.App.OpenSandbox, "helper": helper,
+		"helper_look": s.App.HelperSwitchesFor("customer").Look})
 }
 
 func (s *Server) locate(c *gin.Context) {

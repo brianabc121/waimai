@@ -7,6 +7,7 @@ import { computed } from 'vue'
 import { cardKey, type CardView } from '../../cards'
 import { groupImageUrl, quoteLine, whenShort } from '../../groups'
 import type { HomePick } from '../../groupHome'
+import { runTitle } from '../../runs'
 import { t } from '../../i18n'
 import { avatarOf } from '../../posts'
 import type { StickerSide } from '../../stickers'
@@ -25,7 +26,8 @@ const views = computed(() => Object.fromEntries((m.value.cards ?? []).map(v => [
 const perkLine = computed(() => {
   const p = m.value.perk
   if (!p) return ''
-  return p.kind === 'poll' || p.kind === 'run' ? p.question ?? '' : p.name ?? ''
+  if (p.kind === 'run') return p.run ? runTitle(p.run, p.run.timezone) : p.question ?? ''
+  return p.kind === 'poll' ? p.question ?? '' : p.name ?? ''
 })
 </script>
 

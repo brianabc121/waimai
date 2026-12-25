@@ -5,7 +5,7 @@
 // most seconds.
 import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
 import { t } from '../i18n'
-import { bytesOf, bytesText, clock, makeOf, outSize, type Cut } from './plan'
+import { bytesOf, bytesText, clock, makeOf, outSize, tidy, type Cut } from './plan'
 import { plaza } from './send'
 import type { Sender } from './sender'
 
@@ -92,9 +92,9 @@ const out = computed(() => outSize(job.info?.w ?? 0, job.info?.h ?? 0, job.room?
 <template>
   <Teleport to="body">
     <div class="vt-mask warm" @click.self="emit('close')">
-      <div ref="box" class="vt" role="dialog" aria-modal="true" :aria-label="t('vdo.c.title')" tabindex="-1" data-testid="video-trim" @keydown.esc="emit('close')">
+      <div ref="box" class="vt" role="dialog" aria-modal="true" :aria-label="t('vdo.c.title')" tabindex="-1" data-testid="video-trim" @keydown.esc.prevent="emit('close')">
         <header><button type="button" data-testid="trim-cancel" @click="emit('close')">{{ t('vdo.c.cancel') }}</button><b>{{ t('vdo.c.title') }}</b>
-          <button type="button" class="go" data-testid="trim-use" @click="emit('use', { start: Math.round(c.start * 100) / 100, end: Math.round(c.end * 100) / 100 })">{{ t('vdo.c.next') }}</button></header>
+          <button type="button" class="go" data-testid="trim-use" @click="emit('use', tidy(c, long))">{{ t('vdo.c.next') }}</button></header>
         <div class="pic">
           <video v-if="src && !noPlay" ref="video" :src="src" playsinline preload="auto" @error="cannot" @play="playing = true" @pause="playing = false" @timeupdate="ticked"></video>
           <img v-else-if="still" :src="still" alt="" />

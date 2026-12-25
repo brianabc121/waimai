@@ -397,6 +397,24 @@ onUnmounted(() => { window.removeEventListener('keydown', onKey); close(false) }
           </tbody>
         </table>
       </div>
+
+      <div v-if="sum.months.length" class="card flush" data-testid="ai-months">
+        <div class="head"><h2>{{ t('ai.months') }}</h2><span class="small muted">{{ t('ai.months_hint') }}</span></div>
+        <table class="data">
+          <thead><tr><th>{{ t('ai.c.month') }}</th><th>{{ t('ai.c.merchant') }} / {{ t('ai.c.store') }}</th><th class="right">{{ t('ai.c.calls') }}</th>
+            <th class="right">{{ t('ai.c.failed') }}</th><th class="right">{{ t('ai.c.tokens') }}</th><th class="right">{{ t('ai.c.cost') }}</th></tr></thead>
+          <tbody>
+            <tr v-for="m in sum.months" :key="`${m.month}-${m.merchant_id}-${m.branch_id}`" :data-month="m.month" :data-store="m.branch_id">
+              <td class="num" :data-label="t('ai.c.month')">{{ m.month }}</td>
+              <td :data-label="t('ai.c.merchant')"><b>{{ m.merchant_id ? m.merchant_name : t('ai.platform') }}</b><div v-if="m.branch_id" class="small muted">{{ m.branch_name }}</div></td>
+              <td class="right num" :data-label="t('ai.c.calls')">{{ m.calls }}</td>
+              <td class="right num" :data-label="t('ai.c.failed')"><span :class="{ 'bad-text': m.failed }">{{ m.failed }}</span></td>
+              <td class="right num" :data-label="t('ai.c.tokens')">{{ tokens(m.tokens) }}</td>
+              <td class="right num" :data-label="t('ai.c.cost')">{{ usd(m.cost_usd) }}</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
     </template>
 
     <div class="card flush">
@@ -548,6 +566,7 @@ onUnmounted(() => { window.removeEventListener('keydown', onKey); close(false) }
 </template>
 
 <style scoped>
+.card > .head { flex-wrap: wrap; } /* a long hint goes under the heading on a phone */
 .filters { gap: 8px; }
 .ai-service { display: block; margin-top: 4px; font-weight: 600; }
 .small-v { font-size: 16px !important; }

@@ -6,6 +6,7 @@ import (
 	"log"
 	"net/http"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -253,29 +254,36 @@ func (a *App) bookMerchantBalances(ctx context.Context) error {
 		}
 		after = ids[len(ids)-1]
 	}
-	// the orders every dish of which was given back before refunds took
-	// the platform's coupons back with them (00402; none after, a refund
-	// takes them back as it is made): all of them come back out, under the
-	// order's last refund
-	var emptied []int64
-	if err := pgxCollectInt64(ctx, a.DB, &emptied, `SELECT o.id FROM orders o WHERE o.platform_subsidy > 0 AND o.order_type <> 'platform'
-			AND `+subsidyKeptSQL+` > 0 AND `+orderEmptiedSQL+`
-			AND NOT EXISTS (SELECT 1 FROM order_subsidy_returns r
-				WHERE r.refund_id = (SELECT max(f.id) FROM order_refunds f WHERE f.order_id = o.id))
-		ORDER BY o.id`); err != nil {
-		return err
-	}
-	each("emptied order", emptied, func(tx pgx.Tx, id int64) error {
-		var refundID int64
-		err := tx.QueryRow(ctx, `SELECT f.id FROM orders o JOIN order_refunds f ON f.order_id = o.id WHERE o.id = $1
-			ORDER BY f.id DESC LIMIT 1 FOR UPDATE OF o`, id).Scan(&refundID)
-		if isNoRows(err) {
-			return nil
-		} else if err != nil {
+	if atomic.LoadInt32(&a.emptiedDone) == 0 {
+		// the orders every dish of which was given back before refunds took
+		// the platform's coupons back with them (00402; none after, a refund
+		// takes them back as it is made): all of them come back out, under the
+		// order's last refund. It reads every order with a coupon of the
+		// platform's, and there is no such order any more once it was through
+		// them: once a worker, not every ten minutes (review d70f746 B45-10).
+		var emptied []int64
+		if err := pgxCollectInt64(ctx, a.DB, &emptied, `SELECT o.id FROM orders o WHERE o.platform_subsidy > 0 AND o.order_type <> 'platform'
+				AND `+subsidyKeptSQL+` > 0 AND `+orderEmptiedSQL+`
+				AND NOT EXISTS (SELECT 1 FROM order_subsidy_returns r
+					WHERE r.refund_id = (SELECT max(f.id) FROM order_refunds f WHERE f.order_id = o.id))
+			ORDER BY o.id`); err != nil {
 			return err
 		}
-		return returnOrderSubsidy(ctx, tx, id, refundID, 0, Actor{Type: "system"})
-	})
+		each("emptied order", emptied, func(tx pgx.Tx, id int64) error {
+			var refundID int64
+			err := tx.QueryRow(ctx, `SELECT f.id FROM orders o JOIN order_refunds f ON f.order_id = o.id WHERE o.id = $1
+				ORDER BY f.id DESC LIMIT 1 FOR UPDATE OF o`, id).Scan(&refundID)
+			if isNoRows(err) {
+				return nil
+			} else if err != nil {
+				return err
+			}
+			return returnOrderSubsidy(ctx, tx, id, refundID, 0, Actor{Type: "system"})
+		})
+		if first == nil {
+			atomic.StoreInt32(&a.emptiedDone, 1)
+		}
+	}
 	var ids []int64
 	if err := pgxCollectInt64(ctx, a.DB, &ids, `SELECT id FROM merchant_withdrawals WHERE booked_at IS NULL ORDER BY id`); err != nil {
 		return err
@@ -374,8 +382,14 @@ func scanMBWithdrawal(r pgx.Row, platform bool) (*MerchantWithdrawal, error) {
 
 const mbWithdrawalPage = 100
 
-func (a *App) listMBWithdrawals(ctx context.Context, platform bool, where string, args ...any) ([]*MerchantWithdrawal, bool, error) {
+// listMBWithdrawals lists what was taken out, newest first, a page at a
+// time: the ones before a withdrawal, 0 for the newest; and whether there
+// are more.
+func (a *App) listMBWithdrawals(ctx context.Context, platform bool, before int64, where string, args ...any) ([]*MerchantWithdrawal, bool, error) {
 	out := []*MerchantWithdrawal{}
+	if before > 0 {
+		where += fmt.Sprintf(" AND x.id < %d", before)
+	}
 	err := rowsEach(ctx, a.DB, `SELECT `+mbWithdrawalCols+mbWithdrawalFrom+` WHERE `+where+` ORDER BY x.id DESC LIMIT `+
 		fmt.Sprint(mbWithdrawalPage+1), args, func(r pgx.Rows) error {
 		x, err := scanMBWithdrawal(r, platform)
@@ -435,6 +449,9 @@ func (a *App) WithdrawMerchantBalance(ctx context.Context, actor AdminActor, mer
 	if _, ok := mbKinds[in.Kind]; !ok {
 		return nil, ErrValidation("kind is payout (transferred to the merchant), fee (moved to pay its platform fees) or tg (moved to its 推广金)")
 	}
+	if !knownCurrency(in.Currency) {
+		return nil, ErrValidation("say the currency of the balance, like PHP")
+	}
 	if in.Amount <= 0 || in.Amount > moneyMax {
 		return nil, ErrValidation("say how much is taken out")
 	}
@@ -444,8 +461,15 @@ func (a *App) WithdrawMerchantBalance(ctx context.Context, actor AdminActor, mer
 	var paidOn *string
 	switch in.Kind {
 	case MBPayout:
-		if _, err := time.Parse("2006-01-02", in.PaidOn); err != nil {
+		on, err := time.Parse("2006-01-02", in.PaidOn)
+		if err != nil {
 			return nil, ErrValidation("the date paid must be like 2026-12-05")
+		}
+		// a day that was: today where it is latest, and no further back than
+		// a payment of fees may be (review d70f746 B45-5)
+		if now := time.Now().UTC(); on.After(now.Add(14*time.Hour)) || on.Before(now.Add(-feePayOldest-24*time.Hour)) {
+			return nil, ErrD(http.StatusUnprocessableEntity, "MB_PAID_ON", "the date paid is one of the last 90 days, today at the latest",
+				map[string]any{"days": int(feePayOldest / (24 * time.Hour))})
 		}
 		if in.TransferRef == "" || len([]rune(in.TransferRef)) > 100 {
 			return nil, ErrValidation("give the transfer reference")
@@ -476,7 +500,6 @@ func (a *App) WithdrawMerchantBalance(ctx context.Context, actor AdminActor, mer
 		return nil, ErrValidation("Idempotency-Key header is required")
 	}
 	var id int64
-	var fresh bool
 	err := a.inTx(ctx, func(tx pgx.Tx) error {
 		scope := fmt.Sprintf("admin-mb-withdraw:%d", merchantID)
 		if replayed, err := idemBegin(ctx, tx, scope, idemKey, hashJSON(in), &id); err != nil || replayed {
@@ -580,18 +603,15 @@ func (a *App) WithdrawMerchantBalance(ctx context.Context, actor AdminActor, mer
 		if err := adminAudit(ctx, tx, actor, "mb.withdrawn", "merchant_withdrawal", id, entry); err != nil {
 			return err
 		}
-		fresh = true
+		if err := mbNote(ctx, tx, id); err != nil {
+			return err
+		}
 		return idemSave(ctx, tx, scope, idemKey, id)
 	})
 	if err != nil {
 		return nil, err
 	}
-	x, err := a.mbWithdrawal(ctx, id)
-	if err == nil && fresh {
-		// told once: the same key sent again finds it done and says nothing more
-		a.mbNote(ctx, x)
-	}
-	return x, err
+	return a.mbWithdrawal(ctx, id)
 }
 
 // RevokeMerchantWithdrawal takes back a withdrawal that was written by
@@ -608,7 +628,6 @@ func (a *App) RevokeMerchantWithdrawal(ctx context.Context, actor AdminActor, id
 	if idemKey == "" || len(idemKey) > 100 {
 		return nil, ErrValidation("Idempotency-Key header is required")
 	}
-	var fresh bool
 	err = a.inTx(ctx, func(tx pgx.Tx) error {
 		var merchantID, branchID, x int64
 		var currency, kind, status string
@@ -626,7 +645,6 @@ func (a *App) RevokeMerchantWithdrawal(ctx context.Context, actor AdminActor, id
 		if replayed, err := idemBegin(ctx, tx, scope, idemKey, hashJSON(note), &done); err != nil || replayed {
 			return err
 		}
-		fresh = true
 		if status != "done" {
 			return ErrInvalidState("this withdrawal was already taken back")
 		}
@@ -700,27 +718,31 @@ func (a *App) RevokeMerchantWithdrawal(ctx context.Context, actor AdminActor, id
 			"currency": currency, "kind": kind, "amount": x, "note": note}); err != nil {
 			return err
 		}
+		if err := mbNote(ctx, tx, id); err != nil {
+			return err
+		}
 		return idemSave(ctx, tx, scope, idemKey, true)
 	})
 	if err != nil {
 		return nil, err
 	}
-	x, err := a.mbWithdrawal(ctx, id)
-	if err == nil && fresh {
-		a.mbNote(ctx, x)
-	}
-	return x, err
+	return a.mbWithdrawal(ctx, id)
 }
 
-// mbNote tells the merchant what was taken out of its balance, or put back.
-func (a *App) mbNote(ctx context.Context, x *MerchantWithdrawal) {
+// mbNote tells the merchant what was taken out of its balance, or put
+// back: queued with the change itself, so that it is told of every one, once
+// (review d70f746 B45-4).
+func mbNote(ctx context.Context, tx pgx.Tx, id int64) error {
+	x, err := scanMBWithdrawal(tx.QueryRow(ctx, `SELECT `+mbWithdrawalCols+mbWithdrawalFrom+` WHERE x.id = $1`, id), true)
+	if err != nil {
+		return wrap("merchant balance note", err)
+	}
 	var bal, due, tg int64
-	if err := a.DB.QueryRow(ctx, `SELECT COALESCE((SELECT w.balance FROM wallet_accounts w WHERE w.merchant_id = $1 AND w.kind = 'mb_balance'
+	if err := tx.QueryRow(ctx, `SELECT COALESCE((SELECT w.balance FROM wallet_accounts w WHERE w.merchant_id = $1 AND w.kind = 'mb_balance'
 			AND w.currency = $2), 0), COALESCE((SELECT w.balance FROM wallet_accounts w WHERE w.merchant_id = $1 AND w.kind = 'fee_due'
 			AND w.currency = $2), 0), COALESCE((SELECT w.balance FROM wallet_accounts w WHERE w.merchant_id = $1 AND w.kind = 'tg_balance'
 			AND w.currency = $2), 0)`, x.MerchantID, x.Currency).Scan(&bal, &due, &tg); err != nil {
-		log.Printf("merchant balance: note of withdrawal %d: %v", x.ID, err)
-		return
+		return wrap("merchant balance note", err)
 	}
 	amt, left, tgLeft := fmtMoney(x.Amount, x.Currency), fmtMoney(bal, x.Currency), fmtMoney(tg, x.Currency)
 	dz, de := feeDueText(due, x.Currency)
@@ -754,7 +776,7 @@ func (a *App) mbNote(ctx context.Context, x *MerchantWithdrawal) {
 		en = fmt.Sprintf("[Merchant balance] The platform transferred %s out of your balance (%s, reference %s). Your balance is %s.",
 			amt, day, x.TransferRef, left)
 	}
-	a.feeNote(ctx, x.MerchantID, zh+"\n"+en)
+	return feeNoteTx(ctx, tx, x.MerchantID, zh+"\n"+en)
 }
 
 // ---- reading the balances ----
@@ -781,7 +803,13 @@ type MerchantBalance struct {
 	FeeDue *int64 `json:"fee_due,omitempty"`
 }
 
-func (a *App) merchantBalances(ctx context.Context, platform bool, where string, args ...any) ([]MerchantBalance, error) {
+// mbBalancesShown is how many balances the platform's list shows at most.
+const mbBalancesShown = 1000
+
+// merchantBalances: the ones below 0 first, what the merchants owe, then
+// the largest; and whether there are more than are shown (review d70f746
+// B45-9).
+func (a *App) merchantBalances(ctx context.Context, platform bool, where string, args ...any) ([]MerchantBalance, bool, error) {
 	out := []MerchantBalance{}
 	err := rowsEach(ctx, a.DB, `SELECT w.merchant_id, m.name, w.currency,
 			COALESCE(sum(w.balance) FILTER (WHERE w.kind = 'mb_balance'), 0), -COALESCE(sum(w.balance) FILTER (WHERE w.kind = 'mb_coupon'), 0),
@@ -791,7 +819,9 @@ func (a *App) merchantBalances(ctx context.Context, platform bool, where string,
 			(SELECT d.balance FROM wallet_accounts d WHERE d.merchant_id = w.merchant_id AND d.kind = 'fee_due' AND d.currency = w.currency)
 		FROM wallet_accounts w JOIN merchants m ON m.id = w.merchant_id
 		WHERE w.kind IN ('mb_balance', 'mb_coupon', 'mb_back', 'mb_paid', 'mb_fee', 'mb_tg') AND `+where+`
-		GROUP BY w.merchant_id, m.name, w.currency ORDER BY 4 DESC, m.name, w.merchant_id, w.currency LIMIT 1000`, args, func(r pgx.Rows) error {
+		GROUP BY w.merchant_id, m.name, w.currency
+		ORDER BY COALESCE(sum(w.balance) FILTER (WHERE w.kind = 'mb_balance'), 0) >= 0, 4 DESC, m.name, w.merchant_id, w.currency
+		LIMIT `+fmt.Sprint(mbBalancesShown+1), args, func(r pgx.Rows) error {
 		var b MerchantBalance
 		if err := r.Scan(&b.MerchantID, &b.MerchantName, &b.Currency, &b.Balance, &b.CouponIn, &b.TakenBack, &b.PaidOut, &b.ToFee,
 			&b.ToTg, &b.FeeDue); err != nil {
@@ -803,49 +833,73 @@ func (a *App) merchantBalances(ctx context.Context, platform bool, where string,
 		out = append(out, b)
 		return nil
 	})
-	return out, err
+	if len(out) > mbBalancesShown {
+		return out[:mbBalancesShown], true, err
+	}
+	return out, false, err
 }
 
 // MerchantBalanceBoard is the platform's page of the merchants' balances.
 type MerchantBalanceBoard struct {
-	Balances    []MerchantBalance     `json:"balances"`
-	Withdrawals []*MerchantWithdrawal `json:"withdrawals"`
-	More        bool                  `json:"more"`
+	Balances []MerchantBalance `json:"balances"`
+	// BalancesMore: there are more balances than the list shows.
+	BalancesMore bool                  `json:"balances_more"`
+	Withdrawals  []*MerchantWithdrawal `json:"withdrawals"`
+	More         bool                  `json:"more"`
 }
 
-// AdminMerchantBalances lists every merchant's balance, the largest first,
-// and what was taken out of them, newest first; q: merchants whose name has
-// it. merchantID above 0: that merchant's only.
-func (a *App) AdminMerchantBalances(ctx context.Context, q string, merchantID int64) (*MerchantBalanceBoard, error) {
+// AdminMerchantBalances lists every merchant's balance, the ones below 0
+// first, then the largest, and what was taken out of them, newest first; q:
+// merchants whose name has it. merchantID above 0: that merchant's only.
+// before above 0: only the next page of what was taken out, before that one.
+func (a *App) AdminMerchantBalances(ctx context.Context, q string, merchantID, before int64) (*MerchantBalanceBoard, error) {
 	q = strings.TrimSpace(q)
 	if len([]rune(q)) > 60 {
 		return nil, ErrValidation("the search is at most 60 characters")
 	}
-	out := &MerchantBalanceBoard{}
+	out := &MerchantBalanceBoard{Balances: []MerchantBalance{}}
 	var err error
-	if out.Balances, err = a.merchantBalances(ctx, true, `($1 = '' OR strpos(lower(m.name), lower($1)) > 0) AND ($2 = 0 OR m.id = $2)`,
-		q, merchantID); err != nil {
-		return nil, err
+	if before <= 0 {
+		if out.Balances, out.BalancesMore, err = a.merchantBalances(ctx, true,
+			`($1 = '' OR strpos(lower(m.name), lower($1)) > 0) AND ($2 = 0 OR m.id = $2)`, q, merchantID); err != nil {
+			return nil, err
+		}
 	}
-	out.Withdrawals, out.More, err = a.listMBWithdrawals(ctx, true,
+	out.Withdrawals, out.More, err = a.listMBWithdrawals(ctx, true, before,
 		`($1 = '' OR strpos(lower(m.name), lower($1)) > 0) AND ($2 = 0 OR m.id = $2)`, q, merchantID)
 	return out, err
+}
+
+func (a *App) storeMerchant(ctx context.Context, branchID int64) (int64, error) {
+	var id int64
+	err := a.DB.QueryRow(ctx, `SELECT merchant_id FROM branches WHERE id = $1`, branchID).Scan(&id)
+	if isNoRows(err) {
+		return 0, ErrNotFound
+	}
+	return id, err
 }
 
 // storeMerchantBalance is what a store's bill page shows of its merchant's
 // balance: the balance of each currency and what was taken out of it. It is
 // the merchant's, whichever store asks.
-func (a *App) storeMerchantBalance(ctx context.Context, branchID int64) ([]MerchantBalance, []*MerchantWithdrawal, error) {
-	var merchantID int64
-	if err := a.DB.QueryRow(ctx, `SELECT merchant_id FROM branches WHERE id = $1`, branchID).Scan(&merchantID); isNoRows(err) {
-		return nil, nil, ErrNotFound
-	} else if err != nil {
-		return nil, nil, err
-	}
-	bals, err := a.merchantBalances(ctx, false, `w.merchant_id = $1`, merchantID)
+func (a *App) storeMerchantBalance(ctx context.Context, branchID int64, s *BillSummary) error {
+	merchantID, err := a.storeMerchant(ctx, branchID)
 	if err != nil {
-		return nil, nil, err
+		return err
 	}
-	list, _, err := a.listMBWithdrawals(ctx, false, `x.merchant_id = $1`, merchantID)
-	return bals, list, err
+	if s.Balances, _, err = a.merchantBalances(ctx, false, `w.merchant_id = $1`, merchantID); err != nil {
+		return err
+	}
+	s.Withdrawals, s.WithdrawalsMore, err = a.listMBWithdrawals(ctx, false, 0, `x.merchant_id = $1`, merchantID)
+	return err
+}
+
+// StoreWithdrawals is the next page of what was taken out of the balance of
+// a store's merchant, before one the bill page shows (review d70f746 B45-8).
+func (a *App) StoreWithdrawals(ctx context.Context, branchID, before int64) ([]*MerchantWithdrawal, bool, error) {
+	merchantID, err := a.storeMerchant(ctx, branchID)
+	if err != nil {
+		return nil, false, err
+	}
+	return a.listMBWithdrawals(ctx, false, before, `x.merchant_id = $1`, merchantID)
 }

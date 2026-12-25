@@ -146,14 +146,24 @@ func ownVoiceSent(ctx context.Context, tx pgx.Tx, customerID, groupID int64, tok
 	return nil
 }
 
+// ownReads: the customer is in the own group, or was when it closed and can
+// still read it (§7.6, review d70f746 B48-14).
+func ownReads(ctx context.Context, q Querier, groupID, customerID int64) (is bool, err error) {
+	err = q.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM chat_group_members m JOIN chat_groups g ON g.id = m.group_id
+		WHERE m.group_id=$1 AND m.customer_id=$2 AND (m.left_at IS NULL
+			OR m.left_how = 'dissolved' AND g.dissolved_at > now() - make_interval(secs => $3)))`, groupID, customerID, ownReadAfter.Seconds()).Scan(&is)
+	return is, err
+}
+
 // mayOpenGroupVoice: a recording made for a group customers made. Its
-// members and the one who recorded it play it; the platform only the voice
+// members (those of a closed one while they can read it) and the one who
+// recorded it play it; the platform only the voice
 // message someone reported to it (ZQ26); no store's staff.
 func (a *App) mayOpenGroupVoice(ctx context.Context, token, owner string, groupID int64, v FileViewer) error {
 	ok := v.CustomerID != 0 && owner == customerIM(v.CustomerID)
 	if !ok && v.CustomerID != 0 {
-		if err := a.DB.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM chat_group_members WHERE group_id=$1 AND customer_id=$2 AND left_at IS NULL)`,
-			groupID, v.CustomerID).Scan(&ok); err != nil {
+		var err error
+		if ok, err = ownReads(ctx, a.DB, groupID, v.CustomerID); err != nil {
 			return err
 		}
 	}

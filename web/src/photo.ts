@@ -12,7 +12,11 @@ export function shrink(file: File | Blob, side = 1280, quality = 0.7): Promise<B
       const k = Math.min(1, side / Math.max(img.width, img.height))
       const c = document.createElement('canvas')
       c.width = Math.round(img.width * k); c.height = Math.round(img.height * k)
-      c.getContext('2d')!.drawImage(img, 0, 0, c.width, c.height)
+      // a JPEG has no see-through: what is see-through in the picture turned
+      // black, and a QR code with it (review d70f746 F18-26)
+      const g = c.getContext('2d')!
+      g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height)
+      g.drawImage(img, 0, 0, c.width, c.height)
       URL.revokeObjectURL(url)
       c.toBlob(b => b ? resolve(b) : reject(new Error('photo')), 'image/jpeg', quality)
     }

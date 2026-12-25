@@ -6,6 +6,7 @@ import { get } from '../api'
 import { askedSecs, awake, leaving, mediaOf, net, newSender, onCellular, onItsWay as goingOn, outOf, PERSON, toGo, toSend, watchJob, working as busy, type Job } from './sender'
 import { videoMoved, videoOn } from './shown'
 import { ofWho, onSignedOut } from '../signedOut'
+import { isWifi } from './rules'
 import type { Room } from './plan'
 
 export type { Candidate, Cover, Job, Step } from './sender'
@@ -13,7 +14,7 @@ export { askedSecs, mediaOf, onCellular, outOf, PERSON, toGo, toSend }
 
 export const plaza = newSender()
 export const job: Job = plaza.job
-export const { pick, oncemore, cutTo, sendRaw, takeOver, pause, holdForWifi, drop, clear, adopt, again, strip, fileUrl, frameAt, coverAt, coverOf } = plaza
+export const { pick, oncemore, cutTo, sendRaw, takeOver, pause, holdForWifi, drop, clear, adopt, again, strip, fileUrl, frameAt, coverAt, coverOf, coverAgain } = plaza
 export const working = () => busy(job)
 export const onItsWay = () => goingOn(job)
 
@@ -29,5 +30,5 @@ if (typeof window !== 'undefined') {
   watch(() => job.used ? `${job.step} ${job.way?.state ?? ''}` : '', now => { if (now) videoMoved.value++ })
   watch(() => [job.step, job.paused], () => { void awake(); leaving() })
   document.addEventListener('visibilitychange', () => { void awake() })
-  net()?.addEventListener?.('change', () => { if (job.hold && !onCellular()) holdForWifi(false) })
+  net()?.addEventListener?.('change', () => { if (job.hold && isWifi(net()?.type)) holdForWifi(false) })
 }

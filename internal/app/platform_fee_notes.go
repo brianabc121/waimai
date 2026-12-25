@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"log"
+	"slices"
 	"strings"
 	"time"
 
@@ -36,6 +37,22 @@ func (a *App) feeNote(ctx context.Context, merchantID int64, text string) int {
 	return sent
 }
 
+// feeNoteTx queues the note with the change it tells of: it goes when the
+// change is there, once, and is tried again when it cannot be sent.
+func feeNoteTx(ctx context.Context, tx pgx.Tx, merchantID int64, text string) error {
+	var stores []int64
+	if err := pgxCollectInt64(ctx, tx, &stores, `SELECT id FROM branches WHERE merchant_id = $1 AND deleted_at IS NULL ORDER BY id`,
+		merchantID); err != nil {
+		return wrap("platform fee note", err)
+	}
+	for _, id := range stores {
+		if err := enqueue(ctx, tx, "community_store_note", storeNoteJob{BranchID: id, Text: text}); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // feeDueText says what a merchant owes, or has paid ahead.
 func feeDueText(due int64, currency string) (zh, en string) {
 	if due < 0 {
@@ -44,13 +61,18 @@ func feeDueText(due int64, currency string) (zh, en string) {
 	return "现在欠平台 " + fmtMoney(due, currency), "owed to the platform now: " + fmtMoney(due, currency)
 }
 
-// feePayNote tells the merchant what became of a payment.
-func (a *App) feePayNote(ctx context.Context, p *FeePayment) {
+// feePayNote tells the merchant what became of a payment, as the payment is
+// once the transaction is in. Asked for again with the same key, the change
+// is found done and nothing more is said (review d70f746 B44-7).
+func feePayNote(ctx context.Context, tx pgx.Tx, id int64) error {
+	p, err := scanFeePayment(tx.QueryRow(ctx, `SELECT `+feePaymentCols+feePaymentFrom+` WHERE p.id = $1`, id), true)
+	if err != nil {
+		return wrap("platform fee note", err)
+	}
 	var due int64
-	if err := a.DB.QueryRow(ctx, `SELECT COALESCE((SELECT w.balance FROM wallet_accounts w WHERE w.merchant_id = $1 AND w.kind = 'fee_due'
+	if err := tx.QueryRow(ctx, `SELECT COALESCE((SELECT w.balance FROM wallet_accounts w WHERE w.merchant_id = $1 AND w.kind = 'fee_due'
 		AND w.currency = $2), 0)`, p.MerchantID, p.Currency).Scan(&due); err != nil {
-		log.Printf("platform fee: note of payment %d: %v", p.ID, err)
-		return
+		return wrap("platform fee note", err)
 	}
 	dz, de := feeDueText(due, p.Currency)
 	var zh, en string
@@ -82,9 +104,9 @@ func (a *App) feePayNote(ctx context.Context, p *FeePayment) {
 		en = fmt.Sprintf("[Platform service fee] The payment of %s confirmed before was taken back: %s; %s.", fmtMoney(x, p.Currency),
 			p.RevokeNote, de)
 	default:
-		return
+		return nil
 	}
-	a.feeNote(ctx, p.MerchantID, zh+"\n"+en)
+	return feeNoteTx(ctx, tx, p.MerchantID, zh+"\n"+en)
 }
 
 // FeeNotes is the worker's task for the platform's fees: last month's
@@ -207,93 +229,140 @@ func feeStatementText(s *FeeStatement) string {
 		strings.Join(en, ", ") + "; " + de + ". See Finance → Platform service fee → Statements."
 }
 
+// feeRateNews is one change upwards the merchants hear of ahead: rates set
+// together that begin (or end an own one) at a moment, or an own rate that
+// runs out then.
+type feeRateNews struct {
+	what     string // start, end
+	at       time.Time
+	merchant int64 // whose own rate it is, 0 for a wider one
+	source   string
+	ids      []int64
+}
+
 // FeeRateNotes tells the merchants a higher rate will count for that it is
 // coming (§4.8: a rate that asks more begins at least 7 days after it is
-// set, so that they hear of it first), once a rate. The rates set together
-// for several kinds of order are told in one note. It answers how many
-// merchants were told.
+// set, so that they hear of it first), once a rate; also of what is asked
+// once a merchant's own rate for a while runs out, 7 days before it does
+// (review d70f746 B44-13). The rates set together for several kinds of order
+// are told in one note. It answers how many merchants were told.
 func (a *App) FeeRateNotes(ctx context.Context) (int, error) {
-	type rate struct {
-		id             int64
-		scope, country string
-		merchant       int64
-		kind, source   string
-		bp             *int
-		cap            int64
-		capCur         string
-		starts         time.Time
-		key            string
-		kinds          []string
-		ids            []int64
-	}
-	var groups []*rate
-	byKey := map[string]*rate{}
-	err := rowsEach(ctx, a.DB, `SELECT f.id, f.scope, f.country, COALESCE(f.merchant_id, 0), f.kind, f.source, f.rate_bp, f.cap, f.cap_currency,
-			f.starts_at
-		FROM fee_rates f WHERE f.raise AND f.cancelled_at IS NULL AND f.starts_at > now()
-			AND NOT EXISTS (SELECT 1 FROM fee_rate_notes n WHERE n.rate_id = f.id)
-		ORDER BY f.id`, nil, func(r pgx.Rows) error {
-		var x rate
-		if err := r.Scan(&x.id, &x.scope, &x.country, &x.merchant, &x.kind, &x.source, &x.bp, &x.cap, &x.capCur, &x.starts); err != nil {
+	var news []*feeRateNews
+	byKey := map[string]*feeRateNews{}
+	err := rowsEach(ctx, a.DB, `SELECT x.what, x.at, f.id, f.scope, f.country, COALESCE(f.merchant_id, 0), f.source, COALESCE(f.rate_bp, -1),
+			f.cap, f.cap_currency
+		FROM (SELECT 'start' AS what, f.starts_at AS at, f.id FROM fee_rates f
+				WHERE f.raise AND f.cancelled_at IS NULL AND f.starts_at > now()
+			UNION ALL SELECT 'end', f.ends_at, f.id FROM fee_rates f
+				WHERE f.cancelled_at IS NULL AND f.ends_at > now() AND f.ends_at <= now() + make_interval(secs => $1)) x
+			JOIN fee_rates f ON f.id = x.id
+		WHERE NOT EXISTS (SELECT 1 FROM fee_rate_notes n WHERE n.rate_id = f.id AND n.what = x.what)
+		ORDER BY f.id, x.what DESC`, []any{feeRaiseNotice.Seconds()}, func(r pgx.Rows) error {
+		var x feeRateNews
+		var id, cap int64
+		var scope, country, capCur string
+		var bp int
+		if err := r.Scan(&x.what, &x.at, &id, &scope, &country, &x.merchant, &x.source, &bp, &cap, &capCur); err != nil {
 			return err
 		}
-		bp := -1
-		if x.bp != nil {
-			bp = *x.bp
-		}
-		x.key = fmt.Sprint(x.scope, "|", x.country, "|", x.merchant, "|", x.source, "|", bp, "|", x.cap, "|", x.capCur, "|", x.starts.UnixNano())
-		g := byKey[x.key]
+		key := fmt.Sprint(x.what, "|", scope, "|", country, "|", x.merchant, "|", x.source, "|", bp, "|", cap, "|", capCur, "|", x.at.UnixNano())
+		g := byKey[key]
 		if g == nil {
 			g = &x
-			byKey[x.key] = g
-			groups = append(groups, g)
+			byKey[key] = g
+			news = append(news, g)
 		}
-		g.kinds, g.ids = append(g.kinds, x.kind), append(g.ids, x.id)
+		g.ids = append(g.ids, id)
 		return nil
 	})
 	if err != nil {
 		return 0, err
 	}
 	told := 0
-	for _, g := range groups {
-		// the merchants with a store this rate will be the one for when it begins
-		type who struct {
-			merchant int64
-			tz       string
-		}
-		var whom []who
-		err := rowsEach(ctx, a.DB, `SELECT DISTINCT ON (b.merchant_id) b.merchant_id, b.timezone
-			FROM branches b JOIN merchants m ON m.id = b.merchant_id AND m.deleted_at IS NULL
-			WHERE b.deleted_at IS NULL AND ($2::bigint = 0 OR b.merchant_id = $2)
-				AND EXISTS (SELECT 1 FROM fee_rates f CROSS JOIN LATERAL fee_rate_at(b.merchant_id, b.country_code, f.kind, f.source,
-					f.starts_at) r WHERE f.id = ANY($1) AND r.id = f.id)
-			ORDER BY b.merchant_id, b.id`, []any{g.ids, g.merchant}, func(r pgx.Rows) error {
-			var w who
-			if err := r.Scan(&w.merchant, &w.tz); err != nil {
-				return err
-			}
-			whom = append(whom, w)
-			return nil
-		})
-		if err != nil {
+	for _, g := range news {
+		n, err := a.feeRateNote(ctx, g)
+		if told += n; err != nil {
 			return told, err
-		}
-		// mark first: two workers do not both send it
-		tag, err := a.DB.Exec(ctx, `INSERT INTO fee_rate_notes (rate_id, merchants) SELECT unnest($1::bigint[]), $2 ON CONFLICT DO NOTHING`,
-			g.ids, len(whom))
-		if err != nil {
-			return told, err
-		}
-		if tag.RowsAffected() == 0 {
-			continue
-		}
-		for _, w := range whom {
-			if a.feeNote(ctx, w.merchant, feeRateText(g.source, g.kinds, g.bp, g.cap, g.capCur, g.starts, w.tz)) > 0 {
-				told++
-			}
 		}
 	}
 	return told, nil
+}
+
+// feeRateNote tells one change of rate to the merchants it reaches: those
+// with a store this rate will be the one for when it begins; those whose
+// own rate a row without one ends, as of their country (such a row is never
+// the one that counts: review d70f746 B44-2), or runs out, when what
+// follows asks more. The notes are queued with the mark that says it was
+// told, so that none is lost and none goes twice.
+func (a *App) feeRateNote(ctx context.Context, g *feeRateNews) (int, error) {
+	told := 0
+	err := a.inTx(ctx, func(tx pgx.Tx) error {
+		told = 0
+		type note struct {
+			merchant int64
+			tz       string
+			ended    bool
+			to       feeTerms
+			kinds    []string
+		}
+		var notes []*note
+		err := rowsEach(ctx, tx, `SELECT DISTINCT ON (b.merchant_id, f.id) b.merchant_id, b.timezone, f.kind, COALESCE(v.id, 0) = f.id,
+				COALESCE(w.rate_bp, 0), COALESCE(w.cap, 0), COALESCE(w.cap_currency, ''),
+				COALESCE(v.rate_bp, 0), COALESCE(v.cap, 0), COALESCE(v.cap_currency, '')
+			FROM fee_rates f JOIN branches b ON b.deleted_at IS NULL AND ($2::bigint = 0 OR b.merchant_id = $2)
+				JOIN merchants m ON m.id = b.merchant_id AND m.deleted_at IS NULL
+				LEFT JOIN LATERAL fee_rate_at(b.merchant_id, b.country_code, f.kind, f.source, $3::timestamptz - interval '1 microsecond') w ON true
+				LEFT JOIN LATERAL fee_rate_at(b.merchant_id, b.country_code, f.kind, f.source, $3) v ON true
+			WHERE f.id = ANY($1) AND CASE WHEN $4 = 'end' THEN w.id = f.id
+				WHEN f.rate_bp IS NOT NULL THEN v.id = f.id
+				ELSE w.scope = f.scope AND v.scope IS DISTINCT FROM f.scope AND (f.scope = 'merchant' OR f.country = upper(b.country_code)) END
+			ORDER BY b.merchant_id, f.id, b.id`, []any{g.ids, g.merchant, g.at, g.what}, func(r pgx.Rows) error {
+			var n note
+			var kind string
+			var its bool
+			var was feeTerms
+			if err := r.Scan(&n.merchant, &n.tz, &kind, &its, &was.RateBP, &was.Cap, &was.CapCurrency, &n.to.RateBP, &n.to.Cap,
+				&n.to.CapCurrency); err != nil {
+				return err
+			}
+			if !its && !n.to.more(was) {
+				return nil
+			}
+			n.ended = !its
+			if i := slices.IndexFunc(notes, func(o *note) bool { return o.merchant == n.merchant && o.ended == n.ended && o.to == n.to }); i >= 0 {
+				notes[i].kinds = append(notes[i].kinds, kind)
+				return nil
+			}
+			n.kinds = []string{kind}
+			notes = append(notes, &n)
+			return nil
+		})
+		if err != nil {
+			return err
+		}
+		whom := map[int64]bool{}
+		for _, n := range notes {
+			whom[n.merchant] = true
+		}
+		// two workers do not both send it
+		tag, err := tx.Exec(ctx, `INSERT INTO fee_rate_notes (rate_id, what, merchants) SELECT unnest($1::bigint[]), $2, $3 ON CONFLICT DO NOTHING`,
+			g.ids, g.what, len(whom))
+		if err != nil || tag.RowsAffected() == 0 {
+			return err
+		}
+		for _, n := range notes {
+			how := ""
+			if n.ended {
+				how = g.what
+			}
+			if err := feeNoteTx(ctx, tx, n.merchant, feeRateText(how, g.source, n.kinds, n.to, g.at, n.tz)); err != nil {
+				return err
+			}
+		}
+		told = len(whom)
+		return nil
+	})
+	return told, err
 }
 
 var (
@@ -312,8 +381,9 @@ func feePercent(bp int) string {
 }
 
 // feeRateText is the note of a higher rate to come, the day by the store's
-// calendar.
-func feeRateText(source string, kinds []string, bp *int, cap int64, capCur string, starts time.Time, tz string) string {
+// calendar. ended: the merchant's own rate stops counting then, called off
+// (start) or run out (end); "" for a rate set anew.
+func feeRateText(ended, source string, kinds []string, to feeTerms, starts time.Time, tz string) string {
 	if loc, err := time.LoadLocation(tz); err == nil {
 		starts = starts.In(loc)
 	}
@@ -322,15 +392,19 @@ func feeRateText(source string, kinds []string, bp *int, cap int64, capCur strin
 	for _, k := range kinds {
 		kz, ke = append(kz, feeKindZH[k]), append(ke, feeKindEN[k])
 	}
-	rz, re := "按平台的通用费率收", "the platform's general rate"
-	if bp != nil {
-		rz, re = "平台服务费为 "+feePercent(*bp), "a platform service fee of "+feePercent(*bp)
-		if cap > 0 {
-			rz += "（每单最多 " + fmtMoney(cap, capCur) + "）"
-			re += " (at most " + fmtMoney(cap, capCur) + " an order)"
-		}
+	rz, re := "平台服务费为 "+feePercent(to.RateBP), "a platform service fee of "+feePercent(to.RateBP)
+	if to.Cap > 0 {
+		rz += "（每单最多 " + fmtMoney(to.Cap, to.CapCurrency) + "）"
+		re += " (at most " + fmtMoney(to.Cap, to.CapCurrency) + " an order)"
 	}
-	return fmt.Sprintf("【平台服务费】费率调整：%s 起下的%s（%s），%s。在这之前下的单按原来的费率。详情见“财务 → 平台服务费”。\n"+
-		"[Platform service fee] A change of rate: %s placed from %s (%s) are charged %s. Orders placed before keep the rate they were placed under. See Finance → Platform service fee.",
-		day, feeSourceZH[source], strings.Join(kz, "、"), rz, feeSourceEN[source], day, strings.Join(ke, ", "), re)
+	hz, he := "费率调整", "A change of rate"
+	switch ended {
+	case "start":
+		hz, he = "费率调整，单独的费率到时停止", "A change of rate: the rate of your own stops then"
+	case "end":
+		hz, he = "单独的费率快到期了", "The rate of your own runs out"
+	}
+	return fmt.Sprintf("【平台服务费】%s：%s 起下的%s（%s），%s。在这之前下的单按原来的费率。详情见“财务 → 平台服务费”。\n"+
+		"[Platform service fee] %s: %s placed from %s (%s) are charged %s. Orders placed before keep the rate they were placed under. See Finance → Platform service fee.",
+		hz, day, feeSourceZH[source], strings.Join(kz, "、"), rz, he, feeSourceEN[source], day, strings.Join(ke, ", "), re)
 }

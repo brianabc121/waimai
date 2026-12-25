@@ -105,11 +105,11 @@ func TestChainBrandKeptAndFound(t *testing.T) {
 		t.Fatalf("常点的店: %v (card %q) in %+v", list.Frequent, card, list.Stores)
 	}
 	// 关注: both outlets' posts, the brand being kept
-	plaza := plazaOf(t, c.store)
+	plazaOf(t, c.store)
 	tPost := storePost(t, c.store, "马卡蒂店上新")
 	sp, err := a.CreatePosts(ctx, sID, 0, app.PostIn{Body: "BGC 店上新"}, uniq("k"))
 	noErr(t, err)
-	follow := feedIDs(t, app.PostViewer{CustomerID: cust}, plaza, app.PlazaQuery{Tab: "follow"})
+	follow := pageIDs(followingPage(t, cust, app.FollowingQuery{}))
 	if !has(follow, tPost) || !has(follow, sp.IDs[0]) {
 		t.Fatalf("关注: %v, want %d and %d", follow, tPost, sp.IDs[0])
 	}
@@ -118,7 +118,7 @@ func TestChainBrandKeptAndFound(t *testing.T) {
 	if kept(tSlug) || kept(sSlug) || !kept(other.slug) {
 		t.Fatal("let go at 马卡蒂: the brand is let go, the other store stays")
 	}
-	if follow := feedIDs(t, app.PostViewer{CustomerID: cust}, plaza, app.PlazaQuery{Tab: "follow"}); has(follow, tPost) || has(follow, sp.IDs[0]) {
+	if follow := pageIDs(followingPage(t, cust, app.FollowingQuery{})); has(follow, tPost) || has(follow, sp.IDs[0]) {
 		t.Fatalf("关注 after letting go: %v", follow)
 	}
 

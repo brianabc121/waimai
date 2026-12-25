@@ -91,7 +91,7 @@ func TestChatVideoStoreChat(t *testing.T) {
 	// sealed where it waits, never as it was sent
 	var token string
 	noErr(t, a.DB.QueryRow(ctx, `SELECT token FROM videos WHERE id=$1`, v.ID).Scan(&token))
-	held, err := m.Get(ctx, storage.Private, storage.TmpPrefix+"c"+token+"/1.bin", 64<<20, "")
+	held, err := m.Get(ctx, storage.Private, storage.TmpPrefix+"c"+token+"/local/1.bin", 64<<20, "")
 	noErr(t, err)
 	if !app.IsSealedFile(held) || bytes.Contains(held, one[:64]) || bytes.Contains(held, one[len(one)-64:]) {
 		t.Fatalf("the piece in the bucket: %d bytes", len(held))

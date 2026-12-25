@@ -10,7 +10,8 @@ import { t } from '../../i18n'
 import { avatarOf } from '../../posts'
 import { deletedLine, groupImageUrl, quoteLine, whenShort, type GroupMsg } from '../../groups'
 import '../../groupHome' // the line of a post (gh.*)
-import { roleName, sysLine, textPieces } from '../../ownGroups'
+import { roleName, sysLine } from '../../ownGroups'
+import { textPieces } from '../../textPieces'
 import type { StickerSide, StickerView } from '../../stickers'
 import CardMessage from '../chat/CardMessage.vue'
 import StickerMsg from '../chat/StickerMsg.vue'
@@ -120,12 +121,12 @@ const tone = (s: string) => [...s].reduce((n, c) => n + c.charCodeAt(0), 0) % 6
       </div>
       <div v-else-if="m.kind === 'gorder'" class="gm-bub" role="button" tabindex="0" @click="emit('pick')" @keydown.enter="emit('pick')">
         <span class="gm-text">{{ t('grp.kind_gorder') }} {{ m.gorder?.store }} {{ m.body }}</span></div>
-      <div v-else class="gm-bub" role="button" tabindex="0" @click="emit('pick')" @keydown.enter="emit('pick')">
+      <div v-else class="gm-bub" role="button" tabindex="0" @click="emit('pick')" @keydown.enter.self="emit('pick')">
         <span v-if="m.reply" class="gm-quote" data-testid="gm-quote">{{ m.reply.name }}：{{ quoteLine(m.reply) }}</span>
         <!-- a voice message of a group customers made (docs/USER_GROUP_DESIGN.md §7.4): its file is kept 90 days -->
         <template v-if="m.kind === 'voice'">
           <span v-if="!m.voice?.src || m.voice.gone" class="cp-gone" data-testid="gm-voice-gone">{{ t('grp.kind_voice') }} {{ t('rc.gone') }}</span>
-          <VoiceBubble v-else :src="m.voice.src" :sec="m.voice.sec" :mine="right" @click.stop @gone="m.voice.gone = true" />
+          <VoiceBubble v-else :src="m.voice.src" :sec="m.voice.sec" :mine="right" @gone="m.voice.gone = true" />
         </template>
         <!-- a video (docs/CHAT_VIDEO_DESIGN.md §7): its file is kept as long as the chats' videos are -->
         <template v-else-if="m.kind === 'video'">
@@ -152,7 +153,9 @@ const tone = (s: string) => [...s].reduce((n, c) => n + c.charCodeAt(0), 0) % 6
       </div>
       <small v-else-if="m.status === 'pending'" class="gm-note" data-testid="gm-pending">{{ t('grp.pending') }}</small>
       <small v-else-if="m.status === 'folded'" class="gm-note" data-testid="gm-folded">{{ t('grp.folded') }}</small>
-      <small v-if="state" class="gm-note" :class="{ bad: state === 'failed' }">{{ t(state === 'failed' ? 'ch.failed' : 'ch.sending') }}</small>
+      <small v-if="state === 'sending'" class="gm-note">{{ t('ch.sending') }}</small>
+      <!-- whatever the message is, the line itself sends it again (review d70f746 F10b-2) -->
+      <button v-else-if="state === 'failed'" type="button" class="gm-note bad gm-again" data-testid="gm-again" @click="emit('pick')">{{ t('ch.failed') }}</button>
       <!-- the store picked the reader's own message: they alone see this, and may say no (§7.5) -->
       <small v-if="viewer === 'customer' && m.mine && m.picked" class="gm-picked" data-testid="gm-picked">{{ t('gh.pick_mine') }} ·
         <button type="button" data-testid="gm-pick-no" @click="emit('refuse')">{{ t('gh.pick_no') }}</button></small>
@@ -225,6 +228,7 @@ const tone = (s: string) => [...s].reduce((n, c) => n + c.charCodeAt(0), 0) % 6
 .gm-stk { cursor: pointer; }
 .gm-cards { max-width: min(320px, 76vw); }
 .gm-note { font-size: 11.5px; color: #9a6700; } .gm-note.bad { color: #b42318; }
+.gm-again { border: 0; background: none; padding: 2px 0; font-family: inherit; text-align: start; text-decoration: underline; cursor: pointer; }
 .gm-reacts { margin: -8px 6px 0; max-width: 100%; }
 .gm-reacts.ro button { cursor: default; }
 .gm-views { display: inline-flex; align-items: center; gap: 4px; margin: 2px 6px 0; padding: 1px 8px; border-radius: 999px;

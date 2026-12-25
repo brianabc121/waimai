@@ -21,7 +21,8 @@ onUnmounted(() => document.removeEventListener('keydown', onKey))
         <button type="button" class="x" :aria-label="t('ad.nw.d.close')" @click="emit('close')">×</button></header>
       <div class="lines">
         <p v-for="(l, i) in d.lines" :key="i" :class="['ln', l.what, { same: l.parts.every(p => p.k === 'same') }]">
-          <template v-for="(p, j) in l.parts" :key="j"><ins v-if="p.k === 'add'">{{ p.x }}</ins><del v-else-if="p.k === 'del'">{{ p.x }}</del><span v-else>{{ p.x }}</span></template>
+          <small v-if="l.what === 'cover' || l.what === 'source' || l.what === 'link'" class="muted">{{ t(l.what === 'cover' ? 'ad.nw.f.cover' : l.what === 'link' ? 'ad.nw.d.link_h' : 'ad.nw.f.sources') }}：</small>
+          <template v-for="(p, j) in l.parts" :key="j"><ins v-if="p.k === 'add'">{{ p.x }}<img v-if="p.url" :src="p.url" alt="" /></ins><del v-else-if="p.k === 'del'">{{ p.x }}<img v-if="p.url" :src="p.url" alt="" /></del><span v-else>{{ p.x }}<img v-if="p.url" :src="p.url" alt="" /></span></template>
         </p>
       </div>
       <footer><small class="muted"><ins>{{ t('ad.nw.d.df.add') }}</ins> <del>{{ t('ad.nw.d.df.del') }}</del></small></footer>
@@ -41,6 +42,9 @@ header b { font-size: 16px; }
 .ln.title { font-size: 22px; font-weight: 700; line-height: 1.4; }
 .ln.dek { font-size: 16.5px; color: #6f5a4b; }
 .ln.impact { background: #fbf1df; border-radius: 8px; padding: 2px 10px; }
+.ln.source, .ln.cover, .ln.link { font-size: 13.5px; }
+.ln img { width: 160px; max-width: 45%; border-radius: 6px; vertical-align: middle; margin: 4px 6px; }
+del img { opacity: .6; outline: 2px solid #9b1c1c; } ins img { outline: 2px solid #1d5b1d; }
 ins { background: #dcf3dc; color: #1d5b1d; text-decoration: none; border-radius: 3px; }
 del { background: #fde2e2; color: #9b1c1c; text-decoration: line-through; border-radius: 3px; }
 footer { padding: 8px 18px; border-top: 1px solid var(--line); }

@@ -212,4 +212,18 @@ extend({
   // the list (§12.1)
   'ad.nw.at_you': ['@你', '@you'], 'ad.nw.editing': ['{name} 正在改', '{name} is writing'], 'ad.nw.submits': ['第 {n} 次提交', 'sent {n} times'],
   'ad.nw.pending': ['有修改稿', 'Draft change'], 'ad.nw.pending_review': ['修改稿等复核', 'Change in review'],
+  // review d70f746, batch 7 (docs/reviews/R12-d70f746.md §7.7)
+  'ad.nw.miss.expires': ['有效期已经过了，或者早于发布时间', 'its “holds until” is past, or before it goes out'],
+  'ad.nw.d.r.expires_past': ['“有效到”已经过了，或者早于发布时间', '“Holds until” is past, or before it goes out'], 'ad.nw.d.r.expires_sub': ['改到以后，或者清空', 'Set it later, or clear it'],
+  'ad.nw.d.chk_failed': ['检查没做成：{why}。先按页面自己看得出来的算。', 'The check could not be made: {why}. What this page can tell by itself is shown.'], 'ad.nw.d.chk_again': ['再查一次', 'Check again'],
+  'ad.nw.d.ai.shorter_gone': ['这段已经改过或删掉了，对不上原来的字；要改短，请把光标放进去重新点一次', 'This paragraph was changed or taken out since: put the caret in it and ask again'],
+  'ad.nw.d.mk.gone': ['这几个字已经改过了，正在重新检查', 'These words were changed since: checking again'],
+  'ad.nw.d.rv.moved': ['作者刚又改过 {n} 处，请看过再通过。', 'Its writer changed {n} more places: look before you approve.'], 'ad.nw.d.rv.moved_title': ['和你刚才看的比', 'Compared with what you read'],
+  'ad.nw.d.vs.restore_over': ['现在的修改稿会被这版的内容盖掉，确定吗？要点“更新…”才上线。', 'The change being written is written over with this version. Go ahead? It goes out at “Update…”.'],
+  'ad.nw.d.copy_saved': ['刚改的还没保存（要点“改发布时间…”才存），复制的是保存过的那版。继续复制？', 'What you just changed is not saved (only “Change the time…” saves it): the copy is of the saved one. Go ahead?'],
+  'ad.nw.d.c.days': ['发布后 {n} 天关闭评论', 'Comments close {n} days after it goes out'], 'ad.nw.d.c.days0': ['发布后评论一直开放', 'Comments stay open after it goes out'], 'ad.nw.d.c.days_set': ['改天数', 'Change the days'],
+  'ad.nw.e.NEWS_LOCKED': ['别的编辑正在写这篇，你现在只能看；要改请先“接手编辑”', 'Another editor is writing this one: you can only read it. Take over to change it'],
+  'ad.nw.e.NEWS_CHANGED': ['这篇刚被别人改过，已经换成最新的，请再看一遍', 'Someone changed this one meanwhile: what you see now is the newest, look again'],
+  'ad.nw.e.NO_PENDING': ['没有要更新的修改稿', 'There is no change to put out'], 'ad.nw.e.PENDING_REVIEW': ['修改稿在等复核，等复核完再改', 'The change waits for its reviewer: wait for them'],
+  'ad.nw.e.NEWS_REMOVED': ['这篇已经撤下了，不能再改', 'This one was taken down and cannot be changed'], 'ad.nw.e.NEWS_STYLE_ADMIN': ['只有平台管理员能改写法词表', 'Only the platform’s administrators change the style list'],
 })

@@ -1,6 +1,6 @@
 // How much a page downloads at the first visit (docs/PERFORMANCE_DESIGN.md P17):
 // the mall's home, a store in Chinese and in Thai, and the order desk, each
-// against its limits in e2e/pageweight.json. The program's files (JS, CSS, the
+// against its limits in e2e/pageweight.json, with the helper on as people get it. The program's files (JS, CSS, the
 // texts of the language, fonts) are counted as gzip sends them, whatever this
 // server does; pictures as they are. A page over its limit fails. When it
 // really has to grow, raise the limit in that file and say why in the pull
@@ -50,16 +50,38 @@ async function signIn(user) {
   return state
 }
 
+// measured as people get it: with the helper on (the platform's default; the
+// e2e server has it off for the other scripts), put back as it was after
+const admin = await browser.newContext({ locale: 'zh-CN' }), ap = await admin.newPage()
+await ap.goto(BASE + '/admin/login')
+await ap.fill('input[autocomplete=username]', 'admin')
+await ap.fill('input[type=password]', 'demo1234')
+await ap.click('button.primary')
+await ap.waitForURL(u => !/\/login$/.test(u.pathname))
+const settings = async (method, data) => {
+  const res = await ap.request.fetch(BASE + '/api/v1/admin/settings', { method, data, headers: { 'X-Requested-With': 'waimai-web', 'X-Session': 'admin' } })
+  if (!res.ok()) throw new Error(`${method} /admin/settings: ${res.status()} ${await res.text()}`)
+  return res.json()
+}
+const KEYS = ['HELPER_CUSTOMER_ON', 'HELPER_MERCHANT_ON']
+const was = (await settings('GET')).items.filter(i => KEYS.includes(i.key))
+const back = Object.fromEntries(KEYS.map(k => { const i = was.find(x => x.key === k); return [k, i?.source === 'admin' ? i.value : ''] }))
+await settings('PUT', { values: { HELPER_CUSTOMER_ON: 'true', HELPER_MERCHANT_ON: 'true' } })
+
 const over = []
 let owner
-for (const [name, l] of Object.entries(limits.pages)) {
-  if (l.user) owner ??= await signIn(l.user)
-  const w = await weigh({ path: l.path, lang: l.lang, storageState: l.user ? owner : undefined })
-  console.log(`${name}: ${w.files_kb} KB in ${w.files} files (limit ${l.files_kb})` + (l.pictures_kb ? `, ${w.pictures_kb} KB of pictures (limit ${l.pictures_kb})` : ''))
-  for (const k of ['files_kb', 'pictures_kb']) {
-    if (l[k] && w[k] > l[k]) over.push(`${name}: ${w[k]} KB ${k === 'files_kb' ? 'of program files' : 'of pictures'}, the limit is ${l[k]} KB`)
-    else if (l[k] && w[k] < l[k] * 0.8) console.log(`  lighter than its limit by more than a fifth: lower ${k} in e2e/pageweight.json`)
+try {
+  for (const [name, l] of Object.entries(limits.pages)) {
+    if (l.user) owner ??= await signIn(l.user)
+    const w = await weigh({ path: l.path, lang: l.lang, storageState: l.user ? owner : undefined })
+    console.log(`${name}: ${w.files_kb} KB in ${w.files} files (limit ${l.files_kb})` + (l.pictures_kb ? `, ${w.pictures_kb} KB of pictures (limit ${l.pictures_kb})` : ''))
+    for (const k of ['files_kb', 'pictures_kb']) {
+      if (l[k] && w[k] > l[k]) over.push(`${name}: ${w[k]} KB ${k === 'files_kb' ? 'of program files' : 'of pictures'}, the limit is ${l[k]} KB`)
+      else if (l[k] && w[k] < l[k] * 0.8) console.log(`  lighter than its limit by more than a fifth: lower ${k} in e2e/pageweight.json`)
+    }
   }
+} finally {
+  await settings('PUT', { values: back })
 }
 await browser.close()
 if (over.length) throw new Error(over.join('\n  ') + '\n  Make the page lighter, or raise the limit in e2e/pageweight.json and say why in the pull request.')

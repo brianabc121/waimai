@@ -61,11 +61,16 @@ export interface FeedPost {
   area?: string; km?: number
   // a store's post to some of its fans' groups only, and (the store's own list) which (PROFILE_MOMENTS_DESIGN §7.4)
   audience?: 'groups'; groups?: { id: number; name: string }[]
+  // the reader follows who wrote it (docs/FOLLOW_DESIGN.md GS44, GS45). On the page "关注": tucked, one of
+  // more than three in a row of the same account ("还发了 N 条", GS28); no_delivery, its store does not
+  // bring orders to where the reader is (GS31)
+  followed?: boolean; tucked?: boolean; no_delivery?: boolean
 }
 // people who saw, opened, went to the store; finished orders within 24 hours and their total
 export interface PostStats { views: number; opens: number; enters: number; orders: number; amount: number }
 // meetups: the store page's first page, the brand's own meetups to come (docs/MEETUP_DESIGN.md §9, at most 6)
-export interface FeedPage { posts: FeedPost[]; more: boolean; brand?: PostFace; meetups?: MeetupCard[] }
+// numbers: the line over the store page's posts, 粉丝 · 动态 · 获赞 (docs/FOLLOW_DESIGN.md GS50), on its first page
+export interface FeedPage { posts: FeedPost[]; more: boolean; brand?: PostFace; meetups?: MeetupCard[]; numbers?: { followers: number; posts: number; likes: number } }
 export interface StorePostWeek { posts: number; likes: number; comments: number; views: number; orders: number; amount: number }
 // reach: where its posts show in the plaza, or that the store is not on the map (PLAZA_RADIUS_DESIGN §12)
 export interface PlazaReach { city: string; radius_km: number; located: boolean }
@@ -103,9 +108,11 @@ export const TEMPLATES = ['new', 'special', 'event', 'closed', 'soldout', ''] as
 // ---- customers ----
 export const storeFeed = (slug: string, offset = 0, brand = 0) =>
   get<FeedPage>(`/stores/${encodeURIComponent(slug)}/posts?offset=${offset}${brand ? '&brand=' + brand : ''}&lang=${encodeURIComponent(document.documentElement.lang || '')}`)
-// opened from a city's plaza, it says when it is there from afar (PLAZA_HEAT_DESIGN §7.3)
-export const postDetail = (id: number) =>
-  get<FeedPost>(`/posts/${id}${reading.city ? `?plaza=${reading.city}${reading.at ? `&lat=${reading.at[0]}&lng=${reading.at[1]}` : ''}` : ''}`)
+// opened from a city's plaza, it says when it is there from afar
+// (PLAZA_HEAT_DESIGN §7.3); from a store's page, a person's or a link it is
+// not in any plaza (review d70f746 F12-6)
+export const postDetail = (id: number, plaza = false) =>
+  get<FeedPost>(`/posts/${id}${plaza && reading.city ? `?plaza=${reading.city}${reading.at ? `&lat=${reading.at[0]}&lng=${reading.at[1]}` : ''}` : ''}`)
 export const likePost = (id: number, on: boolean) => post<{ likes: number; liked: boolean }>(`/posts/${id}/like`, { on })
 export const addComment = (id: number, body: string, replyTo = 0, anyway = false) =>
   post<{ id: number; status: string }>(`/posts/${id}/comments`, { body, reply_to: replyTo, anyway })

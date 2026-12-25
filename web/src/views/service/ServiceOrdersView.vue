@@ -4,7 +4,7 @@
 // person, brand and words, and the order on the right. The brand is a filter
 // like the goods orders' (docs/MULTI_BRAND_DESIGN.md §12), not a permission.
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { useEvery } from '../../live'
+import { useLive } from '../../live'
 import { isNavigationFailure, NavigationFailureType, onBeforeRouteLeave, useRoute, useRouter, type LocationQueryRaw } from 'vue-router'
 import { get } from '../../api'
 import { money, t } from '../../i18n'
@@ -35,8 +35,11 @@ async function load() {
     error.value = ''
   } catch (e) { error.value = (e as Error).message }
 }
-onMounted(async () => { await desk.load(); await load() })
-useEvery(30000, load)
+onMounted(() => void desk.load())
+useLive(() => `${desk.base.value}/events`, async () => {
+  await load()
+  if (error.value) throw new Error(error.value)
+}, { quiet: true, told: true })
 let typing = 0
 watch([status, staffId], load)
 watch(q, () => { clearTimeout(typing); typing = window.setTimeout(load, 300) })
