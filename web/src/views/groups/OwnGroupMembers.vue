@@ -30,7 +30,7 @@ const error = ref(''), note = ref(''), busy = ref(false), q = ref('')
 const owner = computed(() => data.value?.role === 'owner')
 const admin = computed(() => !!data.value && data.value.role !== 'member')
 // the owner picks whom the group goes to
-const transfer = computed(() => owner.value && route.query.transfer === '1')
+const transfer = computed(() => owner.value && !data.value?.fixed && route.query.transfer === '1')
 const shown = computed(() => {
   const s = q.value.trim().toLowerCase()
   return (data.value?.members ?? []).filter(m => !s || m.name.toLowerCase().includes(s))
@@ -133,7 +133,7 @@ function tap(m: OwnMember) {
           <button v-else type="button" :disabled="busy" data-testid="ugm-revoke" @click="revoke(sheet!)">{{ t('ug.revoke') }}</button>
           <button type="button" :disabled="busy" data-testid="ugm-remove" @click="remove(sheet!, false)">{{ t('ug.remove') }}<small>{{ t('ug.remove_h') }}</small></button>
           <button type="button" class="bad" :disabled="busy" data-testid="ugm-ban-btn" @click="remove(sheet!, true)">{{ t('ug.ban') }}<small>{{ t('ug.ban_h') }}</small></button>
-          <button v-if="owner" type="button" :disabled="busy" data-testid="ugm-offer" @click="offer(sheet!)">{{ t('ug.transfer_to') }}</button>
+          <button v-if="owner && !data?.fixed" type="button" :disabled="busy" data-testid="ugm-offer" @click="offer(sheet!)">{{ t('ug.transfer_to') }}</button>
         </template>
         <button type="button" class="cancel" @click="sheet = null">{{ t('cancel') }}</button>
       </div>

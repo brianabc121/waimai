@@ -3,16 +3,18 @@
 // from "评论 n" in the bar, docs/NEWS_DESK_DESIGN.md §4): their mode and
 // when they close, the list by state, an answer as 河马新闻, picking,
 // letting out and hiding. As it was on the old page's tab.
-import { onMounted, reactive, ref, watch } from 'vue'
+import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { t } from '../../../i18n'
 import { fmtDateTime } from '../util'
+import { latest } from '../../../retry'
 import {
   approveComment, deskComments, deskError, hideComment, MODES, pickComment, replyComment, setCommentMode, type NewsDeskArticle, type NewsDeskComment,
   type NewsDeskInfo,
 } from './newsAdmin'
 
 const props = defineProps<{ a: NewsDeskArticle; info: NewsDeskInfo | null }>()
-const emit = defineEmits<{ error: [string]; mode: [string] }>()
+// mode: how the comments are now, and until when; days: to where the days they stay open are set
+const emit = defineEmits<{ error: [string]; mode: [string, string | null]; days: [] }>()
 function local(iso: string | null): string {
   if (!iso) return ''
   const d = new Date(iso), p = (n: number) => String(n).padStart(2, '0')
@@ -21,37 +23,59 @@ function local(iso: string | null): string {
 const mode = reactive({ mode: props.a.comment_mode as string, until: local(props.a.comments_until ?? null) })
 const comments = ref<NewsDeskComment[] | null>(null)
 const cfilter = ref(''), answer = reactive({ to: 0, body: '' })
+// the filter picked last is the one shown (review d70f746 F24-32)
+const turn = latest()
 async function load() {
-  try { comments.value = await deskComments(props.a.id, cfilter.value) } catch (e) { emit('error', deskError(e)) }
+  const mine = turn.next()
+  try {
+    const r = await deskComments(props.a.id, cfilter.value)
+    if (mine()) comments.value = r
+  } catch (e) { if (mine()) emit('error', deskError(e)) }
 }
 onMounted(load)
 watch(cfilter, load)
 async function act(f: () => Promise<unknown>) {
   try { await f(); await load() } catch (e) { emit('error', deskError(e)) }
 }
-// the story's own form says so too, or its next save would set it back (review 5b80f72 F07b-9)
+// when they close is a story's that is out: one not out yet closes so many
+// days after it goes out, and a time set here was written over then (review
+// d70f746 F24-10)
+const live = computed(() => props.a.status === 'published')
+// the story's own form says so too, or its next save would set it back
+// (review 5b80f72 F07b-9); and until when, or coming back here showed the
+// time before and saved it again (review d70f746 F24-21)
 const saveMode = () => act(async () => {
-  await setCommentMode(props.a.id, mode.mode, mode.until ? new Date(mode.until).toISOString() : null)
-  emit('mode', mode.mode)
+  const until = live.value && mode.until ? new Date(mode.until).toISOString() : null
+  await setCommentMode(props.a.id, mode.mode, until)
+  emit('mode', mode.mode, until)
 })
-const sendAnswer = () => act(async () => { await replyComment(props.a.id, answer.body.trim(), answer.to); answer.body = ''; answer.to = 0 })
+// one press, one answer: a second before the first came back put two in public (review d70f746 F24-20)
+const sending = ref(false)
+async function sendAnswer() {
+  if (sending.value || !answer.body.trim()) return
+  sending.value = true
+  await act(async () => { await replyComment(props.a.id, answer.body.trim(), answer.to); answer.body = ''; answer.to = 0 })
+  sending.value = false
+}
 const whoIs = (c: NewsDeskComment) => c.author.kind === 'editor' ? (c.editor ? t('ad.nw.c.by_editor', { name: c.editor }) : t('ad.nw.brand')) : c.author.name
 </script>
 
 <template>
   <div class="cmt" data-testid="news-desk-comments">
     <section class="card mbar">
-      <label>{{ t('ad.nw.c.mode') }}<select v-model="mode.mode"><option v-for="m in MODES" :key="m" :value="m">{{ t('ad.nw.mode.' + m) }}</option></select></label>
-      <label>{{ t('ad.nw.c.until') }}<input v-model="mode.until" type="datetime-local" /></label>
-      <button type="button" class="btn sm" @click="saveMode">{{ t('ad.nw.c.set') }}</button>
+      <label>{{ t('ad.nw.c.mode') }}<select v-model="mode.mode" data-testid="nc-mode"><option v-for="m in MODES" :key="m" :value="m">{{ t('ad.nw.mode.' + m) }}</option></select></label>
+      <label v-if="live">{{ t('ad.nw.c.until') }}<input v-model="mode.until" type="datetime-local" data-testid="nc-until" /></label>
+      <small v-else class="muted" data-testid="nc-days">{{ a.comment_days ? t('ad.nw.d.c.days', { n: a.comment_days }) : t('ad.nw.d.c.days0') }}
+        <button type="button" class="btn link sm" @click="emit('days')">{{ t('ad.nw.d.c.days_set') }}</button></small>
+      <button type="button" class="btn sm" data-testid="nc-mode-save" @click="saveMode">{{ t('ad.nw.c.set') }}</button>
       <span class="grow"></span>
-      <select v-model="cfilter"><option value="">{{ t('ad.nw.c.all') }}</option><option value="pending">{{ t('ad.nw.c.waiting') }}</option>
+      <select v-model="cfilter" data-testid="nc-filter"><option value="">{{ t('ad.nw.c.all') }}</option><option value="pending">{{ t('ad.nw.c.waiting') }}</option>
         <option value="published">{{ t('ad.nw.c.st.published') }}</option><option value="folded">{{ t('ad.nw.c.st.folded') }}</option></select>
     </section>
     <section v-if="a.status === 'published'" class="card answer">
       <small v-if="answer.to" class="muted">{{ t('ad.nw.c.reply') }} #{{ answer.to }} <button type="button" class="btn link sm" @click="answer.to = 0">✕</button></small>
       <textarea v-model="answer.body" rows="2" maxlength="1000" :placeholder="t('ad.nw.c.reply_ph')" data-testid="nc-answer"></textarea>
-      <button type="button" class="btn primary sm" :disabled="!answer.body.trim()" data-testid="nc-send" @click="sendAnswer">{{ t('ad.nw.c.send') }}</button>
+      <button type="button" class="btn primary sm" :disabled="sending || !answer.body.trim()" data-testid="nc-send" @click="sendAnswer">{{ t('ad.nw.c.send') }}</button>
     </section>
     <p v-if="comments && !comments.length" class="muted">{{ t('ad.nw.c.none') }}</p>
     <div v-for="c in comments ?? []" :key="c.id" class="card cm" data-testid="nc-row" :data-id="c.id" :data-status="c.status" :class="{ sub: c.parent_id }">

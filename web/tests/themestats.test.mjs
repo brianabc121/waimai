@@ -76,7 +76,8 @@ test('the page a tab starts with is timed from the tab’s start', async () => {
   m.themeDrawn()
   await sleep(10)
   m.endTheme()
-  assert.ok(body(0).e[0].ms[0] >= opened)
+  // sent in whole milliseconds: drawn within the same one, it can round to below the open
+  assert.ok(body(0).e[0].ms[0] >= Math.round(opened))
 })
 
 test('a page drawn behind another tab is told without a time', async () => {

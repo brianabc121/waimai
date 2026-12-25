@@ -3,13 +3,17 @@
 // it; these are the pieces that need no page to be tested — what a line
 // typed or pasted becomes, where a sentence is, how far a story is from
 // going out. No texts here: the page says them.
-import type { NewsBlock } from '../../../news'
+import type { NewsBlock, NewsCover, NewsSource } from '../../../news'
 import type { NewsMark } from './newsAdmin'
 
 export type BlockKind = NewsBlock['t']
 // the blocks one types in, as against the cards (a picture, a store, a table)
 export const isText = (b: NewsBlock) => b.t === 'p' || b.t === 'h' || b.t === 'quote'
 export const INSERTS: BlockKind[] = ['p', 'h', 'ul', 'quote', 'img', 'store', 'table', 'bars']
+
+// the days the comments stay open: a field emptied is '' and the save of the whole story was refused (review d70f746 F24-30)
+export const COMMENT_DAYS = 7
+export const daysOf = (v: unknown): number => typeof v === 'number' && Number.isFinite(v) ? Math.min(365, Math.max(0, Math.round(v))) : COMMENT_DAYS
 
 export function blankBlock(t: BlockKind, x = ''): NewsBlock {
   switch (t) {
@@ -55,12 +59,15 @@ export function insertsFor(q: string, label: (t: BlockKind) => string): BlockKin
 }
 
 // what pasted words become: cells split by tabs (from a spreadsheet) are a
-// table; anything else, a paragraph a line, the empty lines dropped
+// table; anything else, a paragraph a line, the empty lines dropped. The
+// tabs at a line's end stay: they are its empty cells, and without them one
+// empty cell in the last column made words of the whole table (review
+// d70f746 F24-25). Lines that only end in a tab are words.
 export type Pasted = { lines: string[] } | { head: string[]; rows: string[][] }
 export function pasted(text: string): Pasted {
-  const lines = text.replace(/\r\n?/g, '\n').split('\n').map(l => l.replace(/\s+$/, ''))
+  const lines = text.replace(/\r\n?/g, '\n').split('\n').map(l => l.replace(/[^\S\t]+$/, ''))
   const full = lines.filter(l => l.trim())
-  if (full.length >= 2 && full.every(l => l.includes('\t'))) {
+  if (full.length >= 2 && full.every(l => l.includes('\t')) && full.some(l => l.trim().includes('\t'))) {
     const cells = full.map(l => l.split('\t').map(c => c.trim()))
     return { head: cells[0], rows: cells.slice(1) }
   }
@@ -68,11 +75,13 @@ export function pasted(text: string): Pasted {
 }
 
 // pasted lines after the first, as blocks: "## " a heading, "> " a quote,
-// lines begun "- " one list, the rest paragraphs
+// lines begun "- " one list, the rest paragraphs. A numbered line stays as
+// it is: only "1. " was taken for a list's, so it lost its number and "2. ",
+// "3. " after it were paragraphs (review d70f746 F24-26)
 export function blocksOf(lines: string[]): NewsBlock[] {
   const out: NewsBlock[] = []
   for (const l of lines) {
-    const s = shortcut(l)
+    const s = /^1[.、]/.test(l) ? null : shortcut(l)
     const last = out[out.length - 1]
     if (s?.t === 'ul') { if (last?.t === 'ul') last.items!.push(s.rest); else out.push({ t: 'ul', items: [s.rest] }); continue }
     out.push(!s ? { t: 'p', x: l } : s.t === 'quote' ? { t: 'quote', x: s.rest, by: '' } : { t: 'h', x: s.rest })
@@ -105,36 +114,109 @@ export const bodyRunes = (body: NewsBlock[]) =>
 
 // a mark of the body, k its place in the page's list of all marks
 export interface BodyMark extends NewsMark { k: number }
-// what typing changed in a block: the facts move with it
-export interface BodyEdit { i: number; j: number; before: string; after: string }
+// markId names a mark by what it is of, not by its place in the list: the
+// list is another one with each check (review d70f746 F24-4)
+export const markId = (m: NewsMark, factX: string) =>
+  JSON.stringify([m.field, m.block, m.item, m.fact >= 0 ? 'fact' : m.kind, m.text, m.fact >= 0 ? factX : m.key ?? m.rule ?? ''])
 
-// moveFacts follows an edit of a block's words: a fact whose words were
-// changed (not only touched at an edge) is its new words, to check again;
-// one whose words are all gone is dropped (docs/NEWS_DESK_DESIGN.md §6.2).
-export function moveFacts<F extends { x: string; ok: boolean }>(facts: F[], before: string, after: string): { x: string; ok: boolean }[] | null {
+// nearest finds words again near where they were, -1: they are gone. The
+// caret stays in the text while a card is open, and what is typed before
+// the words moves them (review d70f746 F24-5).
+export function nearest(text: string, words: string, at: number): number {
+  let best = -1
+  for (let o = text.indexOf(words); words && o >= 0; o = text.indexOf(words, o + 1))
+    if (best < 0 || Math.abs(o - at) < Math.abs(best - at)) best = o
+  return best
+}
+
+// ---- the facts follow the words (§6.2) ----
+
+const digit = (c: string | undefined) => c !== undefined && c >= '0' && c <= '9'
+// a number goes on past the edge: "5" in "15", "695" in "695.5"
+const goesBack = (s: string, o: number) => digit(s[o - 1]) || (s[o - 1] === '.' || s[o - 1] === ',') && digit(s[o - 2])
+const goesOn = (s: string, e: number) => digit(s[e]) || (s[e] === '.' || s[e] === ',') && digit(s[e + 1])
+
+// how many times the lines say x; whole: a number in x is the whole number
+function timesSaid(lines: string[], x: string, whole: boolean): number {
+  let n = 0
+  for (const l of lines)
+    for (let o = l.indexOf(x); x && o >= 0; o = l.indexOf(x, o + x.length)) {
+      if (whole && (digit(x[0]) && goesBack(l, o) || digit(x[x.length - 1]) && goesOn(l, o + x.length))) continue
+      n++
+    }
+  return n
+}
+
+// movedTo is what x became where before was changed to after: its new
+// words, '' when they are all gone, null when the change did not touch it
+// (or only its edge).
+function movedTo(x: string, before: string, after: string): string | null {
   let p = 0
   while (p < before.length && p < after.length && before[p] === after[p]) p++
   let s = 0
   while (s < before.length - p && s < after.length - p && before[before.length - 1 - s] === after[after.length - 1 - s]) s++
   const oe = before.length - s, ne = after.length - s, d = after.length - before.length
-  let moved = false
-  const out: { x: string; ok: boolean }[] = []
-  for (const f of facts) {
-    let hit: string | null = null
-    for (let o = before.indexOf(f.x); f.x && o >= 0; o = before.indexOf(f.x, o + 1)) {
-      const e = o + f.x.length
-      // the change and the fact share a character, or the change is inside it
-      if (p < e && oe > o || p === oe && p > o && p < e) {
-        hit = after.slice(Math.min(o, p), e <= oe ? ne : e + d).trim()
-        break
-      }
-    }
-    if (hit === null) { out.push(f); continue }
-    moved = true
-    if (hit && !out.some(x => x.x === hit)) out.push({ x: hit, ok: false })
+  for (let o = before.indexOf(x); o >= 0; o = before.indexOf(x, o + 1)) {
+    const e = o + x.length
+    // the change and the fact share a character, or the change is inside it
+    if (p < e && oe > o || p === oe && p > o && p < e) return after.slice(Math.min(o, p), e <= oe ? ne : e + d)
   }
-  return moved ? out : null
+  // a digit typed right before or after its number makes it another
+  const o = after.indexOf(x)
+  if (o < 0) return null
+  let from = o, to = o + x.length
+  while (digit(after[from]) && goesBack(after, from)) from--
+  while (digit(after[to - 1]) && goesOn(after, to)) to += digit(after[to]) ? 1 : 2
+  return to - from > x.length ? after.slice(from, to) : null
 }
+
+// followFacts moves the facts with an edit of the story, given as its lines
+// before and after (the title, the lead, each paragraph and list line, each
+// line of 影响): a fact whose words are said fewer times than before was
+// changed, and is its new words, to check again; one said elsewhere still
+// stays as well; one whose words are all gone is dropped (docs/
+// NEWS_DESK_DESIGN.md §6.2). Whatever changed the words: typed, pasted, two
+// paragraphs joined, AI's words used, the title (review d70f746 F24-2, -3:
+// only typing in the text was followed, and a number changed any other way
+// went out unchecked). Null: no fact changed. moved: the new words of each
+// that changed, by the old.
+export function followFacts<F extends { x: string; ok: boolean }>(facts: F[], before: string[], after: string[]):
+  { facts: (F | { x: string; ok: boolean })[]; moved: Map<string, string> } | null {
+  if (!facts.length) return null
+  const gaps: [string, string][] = []
+  let i = 0, j = 0
+  for (const [pi, pj] of [...lcs(before, after, (x, y) => x === y), [before.length, after.length]]) {
+    if (pi > i || pj > j) gaps.push([before.slice(i, pi).join('\n'), after.slice(j, pj).join('\n')])
+    i = pi + 1; j = pj + 1
+  }
+  if (!gaps.length) return null
+  const out: (F | { x: string; ok: boolean })[] = [], moved = new Map<string, string>()
+  let changed = false
+  for (const f of facts) {
+    const whole = timesSaid(before, f.x, true) > 0
+    const had = timesSaid(before, f.x, whole), has = timesSaid(after, f.x, whole)
+    if (!had || has >= had) { out.push(f); continue }
+    changed = true
+    if (has) out.push(f)
+    let now: string[] = []
+    for (const [b, a] of gaps) {
+      if (now.length || !b.includes(f.x)) continue
+      // a paragraph split inside it: each piece is to check
+      now = (movedTo(f.x, b, a) ?? '').split('\n').map(s => [...s.trim()].slice(0, FACT_MAX).join('').trim()).filter(Boolean)
+    }
+    for (const x of now) out.push({ x, ok: false })
+    if (!has && now.length) moved.set(f.x, now[0])
+  }
+  if (!changed) return null
+  // the same words twice: the fact that was there stays
+  const old = new Set<unknown>(facts)
+  return { facts: out.filter((f, k) => !out.some((g, m) => m !== k && g.x === f.x && (old.has(g) !== old.has(f) ? old.has(g) : m < k))), moved }
+}
+// the lines a fact may be in (the server's newsTexts): cells and captions too
+export const storyTexts = (w: { title: string; dek: string; body: NewsBlock[]; impact: string[] }): string[] =>
+  [w.title, w.dek, ...w.body.flatMap(b => [b.x ?? '', ...(b.items ?? []), ...(b.head ?? []), ...(b.rows ?? []).flat()]), ...w.impact].map(s => s.replace(/\u00a0/g, ' '))
+// a fact is at most 80 characters (the server's newsFact)
+const FACT_MAX = 80
 
 // ---- the check tab (§6.1) ----
 
@@ -164,6 +246,7 @@ export function systemRows(c: CheckIn): CheckRow[] {
   }
   if (c.kind === 'repost') rows.push({ k: m.has('license') ? 'license_none' : 'license', ok: !m.has('license'), jump: 'set:where' })
   rows.push({ k: m.has('where') || m.has('section') ? 'where_none' : 'where', ok: !m.has('where') && !m.has('section'), jump: 'set:where' })
+  if (m.has('expires')) rows.push({ k: 'expires_past', ok: false, jump: 'set:show' })
   if ((c.kind === 'report' || c.kind === 'brief') && (c.refs || c.similar))
     rows.push({ k: c.similar ? 'similar' : 'similar_none', ok: !c.similar, jump: 'similar', vars: { n: c.similar } })
   return rows
@@ -177,16 +260,25 @@ export function stillMissing(rows: CheckRow[], factsOpen: number, boxesOpen: num
 
 // ---- 和上次比, 和线上比 (§10.2, §11.2) ----
 
-// StoryWords are what a story says: the title, the lead, the text, 影响
-export interface StoryWords { title: string; dek: string; body: NewsBlock[]; impact: string[] }
-export interface DiffPart { k: 'same' | 'add' | 'del'; x: string }
-// a line of the story compared: what it is (title, dek, body, impact) and its parts
-export interface DiffLine { what: 'title' | 'dek' | 'body' | 'impact'; parts: DiffPart[] }
+// StoryWords are what a story says: the title, the lead, the cover, the
+// text, 影响, the sources, where a link goes
+export interface StoryWords {
+  title: string; dek: string; body: NewsBlock[]; impact: string[]; cover?: NewsCover | null; sources?: NewsSource[]; link_url?: string
+}
+// url: a picture, shown as itself
+export interface DiffPart { k: 'same' | 'add' | 'del'; x: string; url?: string }
+// a line of the story compared: what it is and its parts
+export interface DiffLine { what: 'title' | 'dek' | 'link' | 'cover' | 'body' | 'impact' | 'source'; parts: DiffPart[] }
+interface StoryLine { what: DiffLine['what']; x: string; url?: string }
 
-// the story as lines: a list's items one each, a table its rows, a picture its caption
-export function storyLines(w: StoryWords): { what: DiffLine['what']; x: string }[] {
-  const out: { what: DiffLine['what']; x: string }[] = [{ what: 'title', x: w.title }]
+// the story as lines: a list's items one each, a table its rows, a picture
+// its caption and itself. The cover, the sources and the pictures count: a
+// change of them alone was "改了 0 处" (review d70f746 F24-8).
+export function storyLines(w: StoryWords): StoryLine[] {
+  const out: StoryLine[] = [{ what: 'title', x: w.title }]
   if (w.dek) out.push({ what: 'dek', x: w.dek })
+  if (w.link_url) out.push({ what: 'link', x: w.link_url })
+  if (w.cover) out.push({ what: 'cover', x: '▣ ' + (w.cover.credit ?? ''), url: w.cover.url })
   for (const b of w.body) {
     switch (b.t) {
       case 'ul': for (const it of b.items ?? []) out.push({ what: 'body', x: '• ' + it }); break
@@ -194,13 +286,14 @@ export function storyLines(w: StoryWords): { what: DiffLine['what']; x: string }
         if (b.x) out.push({ what: 'body', x: b.x })
         for (const r of [...(b.head ? [b.head] : []), ...(b.rows ?? [])]) out.push({ what: 'body', x: r.join(' | ') })
         break
-      case 'img': out.push({ what: 'body', x: '▣ ' + (b.x || b.credit || b.url || '') }); break
+      case 'img': out.push({ what: 'body', x: '▣ ' + [b.x, b.credit].filter(Boolean).join(' · '), url: b.url ?? '' }); break
       case 'store': out.push({ what: 'body', x: '▣ #' + b.id }); break
       case 'quote': out.push({ what: 'body', x: '“' + (b.x ?? '') + '”' + (b.by ? ' — ' + b.by : '') }); break
       default: if (b.x) out.push({ what: 'body', x: b.x })
     }
   }
   for (const x of w.impact) out.push({ what: 'impact', x: '• ' + x })
+  for (const s of w.sources ?? []) out.push({ what: 'source', x: [s.name, s.title, s.url].filter(Boolean).join(' · ') })
   return out
 }
 
@@ -248,24 +341,29 @@ export function diffStory(a: StoryWords, b: StoryWords): { lines: DiffLine[]; ch
   let changes = 0
   // the lines taken out and put in between two the same: paired in order,
   // a title with a title, the text with the text
-  const order = { title: 0, dek: 1, body: 2, impact: 3 }
+  const order = { title: 0, dek: 1, link: 2, cover: 3, body: 4, impact: 5, source: 6 }
+  const part = (k: DiffPart['k'], l: StoryLine): DiffPart => l.url === undefined ? { k, x: l.x } : { k, x: l.x, url: l.url }
   const gap = (dels: typeof la, adds: typeof lb) => {
     let i = 0, j = 0
     while (i < dels.length || j < adds.length) {
       const d = dels[i], p = adds[j]
       let parts: DiffPart[]
-      if (d && p && d.what === p.what) { parts = diffChars(d.x, p.x); i++; j++ }
-      else if (d && (!p || order[d.what] < order[p.what])) { parts = [{ k: 'del', x: d.x }]; i++ }
-      else { parts = [{ k: 'add', x: p.x }]; j++ }
+      if (d && p && d.what === p.what) {
+        // another picture: the one and the other, not their words mixed
+        parts = d.url === undefined && p.url === undefined ? diffChars(d.x, p.x)
+          : d.url === p.url ? [{ k: 'same', x: '', url: d.url }, ...diffChars(d.x, p.x)] : [part('del', d), part('add', p)]
+        i++; j++
+      } else if (d && (!p || order[d.what] < order[p.what])) { parts = [part('del', d)]; i++ }
+      else { parts = [part('add', p)]; j++ }
       lines.push({ what: (d && (parts[0].k !== 'add' || !p) ? d : p).what, parts })
       // a run of changes with nothing the same between is one place
       changes += parts.filter((q, k) => q.k !== 'same' && (k === 0 || parts[k - 1].k === 'same')).length
     }
   }
   let i = 0, j = 0
-  for (const [pi, pj] of lcs(la, lb, (p, q) => p.what === q.what && p.x === q.x)) {
+  for (const [pi, pj] of lcs(la, lb, (p, q) => p.what === q.what && p.x === q.x && p.url === q.url)) {
     gap(la.slice(i, pi), lb.slice(j, pj))
-    lines.push({ what: la[pi].what, parts: [{ k: 'same', x: la[pi].x }] })
+    lines.push({ what: la[pi].what, parts: [part('same', la[pi])] })
     i = pi + 1; j = pj + 1
   }
   gap(la.slice(i), lb.slice(j))

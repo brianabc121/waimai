@@ -7,6 +7,7 @@
 // counts, the shares and the mark are the server's.
 import { computed, onMounted, ref, watch } from 'vue'
 import { getKept } from '../../api'
+import { latest } from '../../retry'
 import { extend, locale, money, t } from '../../i18n'
 import KeptAt from '../KeptAt.vue'
 
@@ -31,14 +32,18 @@ const DAYS = [7, 30, 90]
 const days = ref(30), q = ref('')
 const board = ref<Board | null>(null), at = ref(''), busy = ref(false), error = ref('')
 const query = () => `days=${days.value}` + (q.value.trim() ? `&q=${encodeURIComponent(q.value.trim())}` : '')
+// asked: what the board shown was read with, and the file is of (review
+// d70f746 F18-12); the newest pick wins, whichever answer comes last (F18-19)
+const asked = ref(query()), reads = latest()
 async function load(fresh = false) {
+  const mine = reads.next(), by = query()
   error.value = ''; busy.value = true
-  try { const r = await getKept<Board>('/admin/fees/sources?' + query(), fresh); board.value = r.data; at.value = r.at } catch (e) { error.value = (e as Error).message }
-  busy.value = false
+  try { const r = await getKept<Board>('/admin/fees/sources?' + by, fresh); if (mine()) { board.value = r.data; at.value = r.at; asked.value = by } } catch (e) { if (mine()) error.value = (e as Error).message }
+  if (mine()) busy.value = false
 }
 onMounted(() => load())
 watch(days, () => load())
-const file = computed(() => `/api/v1/admin/fees/sources?${query()}&format=xlsx&lang=${locale.value}`)
+const file = computed(() => `/api/v1/admin/fees/sources?${asked.value}&format=xlsx&lang=${locale.value}`)
 const share = (c: Count) => c.mall_share == null ? '—' : c.mall_share + '%'
 const change = (r: Row) => r.drop == null ? '—' : r.drop > 0 ? t('ad.fee.src.down', { n: r.drop }) : r.drop < 0 ? t('ad.fee.src.up', { n: -r.drop }) : t('ad.fee.src.same')
 </script>

@@ -61,7 +61,9 @@ func (a *App) ownSys(ctx context.Context, tx pgx.Tx, g *chatGroup, actor int64, 
 
 // ownCardKinds are the cards a member may pass on in an own group (§7.3):
 // what anyone can open. Never their own coupons, orders or where they are.
-var ownCardKinds = []string{"item", "store", "promo", "coupon", "group", "listing", "job", "news", "svc"}
+// A meetup's (its 分享 sheet, MEETUP_DESIGN HZ32) and a directory entry's
+// (YELLOW_PAGES_DESIGN HY16) too.
+var ownCardKinds = []string{"item", "store", "promo", "coupon", "group", "listing", "job", "news", "svc", "meetup", "yp"}
 
 func (a *App) ownCardsOK(ctx context.Context, q Querier, refs []CardRef) ([]CardRef, error) {
 	for _, r := range refs {
@@ -131,7 +133,9 @@ func (a *App) ownGroupSend(ctx context.Context, customerID, groupID int64, in Gr
 		if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtext('community:' || $1::bigint::text))`, customerID); err != nil {
 			return err
 		}
-		g, err := loadOwnGroup(ctx, tx, groupID, false)
+		// a poll and an @all are counted against what the group may have: one at
+		// a time (review d70f746 B48-19)
+		g, err := loadOwnGroup(ctx, tx, groupID, in.AtAll || in.Kind == "poll")
 		if err != nil {
 			return err
 		}

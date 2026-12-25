@@ -160,9 +160,9 @@ func TestNewsDesk(t *testing.T) {
 	_, err = testApp.PublishNews(ctx, ed, alert)
 	wantCode(t, err, "NEEDS_REVIEW")
 	noErr(t, testApp.SubmitNews(ctx, ed, alert))
-	_, err = testApp.ApproveNews(ctx, ed, alert)
+	_, err = testApp.ApproveNews(ctx, ed, alert, 0)
 	wantCode(t, err, "NEWS_REVIEWER_ONLY")
-	st, err = testApp.ApproveNews(ctx, lead, alert)
+	st, err = testApp.ApproveNews(ctx, lead, alert, 0)
 	noErr(t, err)
 	if st != "published" {
 		t.Fatalf("approved: %s", st)
@@ -171,7 +171,7 @@ func TestNewsDesk(t *testing.T) {
 	own, err := testApp.SaveNews(ctx, lead, 0, newsReport(t, lead, "safety", cc, "台风接近吕宋岛"))
 	noErr(t, err)
 	noErr(t, testApp.SubmitNews(ctx, lead, own))
-	_, err = testApp.ApproveNews(ctx, lead, own)
+	_, err = testApp.ApproveNews(ctx, lead, own, 0)
 	wantCode(t, err, "OWN_NEWS")
 	// sent back with a reason, it is a draft again
 	noErr(t, testApp.ReturnNews(ctx, lead, own, "再找一个来源"))
@@ -480,7 +480,7 @@ func TestNewsScheduledChangeGoesBack(t *testing.T) {
 	id, err := testApp.SaveNews(ctx, writer, 0, in)
 	noErr(t, err)
 	noErr(t, testApp.SubmitNews(ctx, writer, id))
-	st, err := testApp.ApproveNews(ctx, lead, id)
+	st, err := testApp.ApproveNews(ctx, lead, id, 0)
 	noErr(t, err)
 	if st != "scheduled" || status(id) != "scheduled" {
 		t.Fatalf("approved for later: %s", st)
@@ -494,7 +494,7 @@ func TestNewsScheduledChangeGoesBack(t *testing.T) {
 	}
 	// the lead's own change keeps it
 	noErr(t, testApp.SubmitNews(ctx, writer, id))
-	_, err = testApp.ApproveNews(ctx, lead, id)
+	_, err = testApp.ApproveNews(ctx, lead, id, 0)
 	noErr(t, err)
 	in.Dek = "台风预警，明早停课"
 	_, err = testApp.SaveNews(ctx, lead, id, in)

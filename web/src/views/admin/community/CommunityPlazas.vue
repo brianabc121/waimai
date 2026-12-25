@@ -128,7 +128,13 @@ const stateOf = (p: AdminPlaza) => (states[p.id] ??= { state: p.state, hours: 0 
 const saveState = (p: AdminPlaza) => run(() => setPlazaState(p.id, stateOf(p).state, stateOf(p).hours), undefined, p.id)
 const setOpen = (p: AdminPlaza, open: string) => run(() => savePlaza(p.id, { name: p.name, names: p.names, open }))
 // whether the city's plaza shows hot posts from past its circle (docs/PLAZA_HEAT_DESIGN.md §6.5)
-const setHeatIn = (p: AdminPlaza, on: boolean) => run(() => savePlaza(p.id, { name: p.name, names: p.names, open: p.open, heat_in: on }))
+// The box goes back to what is saved when it was not: the browser had ticked
+// it already, and nothing of the page changed to draw it again (review
+// d70f746 F06…F09b-10).
+async function setHeatIn(p: AdminPlaza, box: HTMLInputElement) {
+  await run(() => savePlaza(p.id, { name: p.name, names: p.names, open: p.open, heat_in: box.checked }))
+  if (error.value) box.checked = p.heat_in
+}
 
 // ---- names ----
 const others = LANGS.map(l => l.code).filter(c => c !== 'zh')
@@ -227,7 +233,7 @@ const lift = (id: number) => run(() => liftPlazaPause(id))
                 <select v-model="stateOf(p).state" data-testid="cyp-state"><option v-for="s in PLAZA_STATES" :key="s" :value="s">{{ t('cy.pz.st.' + s) }}</option></select>
                 <label v-if="stateOf(p).state !== 'normal'" class="hours">{{ t('cy.pz.hours') }} <input v-model.number="stateOf(p).hours" type="number" min="0" max="720" class="num" /></label>
                 <button type="button" class="btn small" :disabled="busy" data-testid="cyp-state-save" @click="saveState(p)">{{ t('cy.s.save') }}</button>
-                <label class="heatin small" :title="t('cy.pz.heat_in_hint')"><input type="checkbox" :checked="p.heat_in" :disabled="busy" data-testid="cyp-heat-in" @change="setHeatIn(p, ($event.target as HTMLInputElement).checked)" /> {{ t('cy.pz.heat_in') }}</label>
+                <label class="heatin small" :title="t('cy.pz.heat_in_hint')"><input type="checkbox" :checked="p.heat_in" :disabled="busy" data-testid="cyp-heat-in" @change="setHeatIn(p, $event.target as HTMLInputElement)" /> {{ t('cy.pz.heat_in') }}</label>
                 <button v-if="ticked.size && (ticked.size > 1 || !ticked.has(p.id))" type="button" class="btn small primary" :disabled="busy" data-testid="cyp-merge" @click="mergeHere(p)">{{ t('cy.pz.merge_here') }}</button>
               </div>
             </div>

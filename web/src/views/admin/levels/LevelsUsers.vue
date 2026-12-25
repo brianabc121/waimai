@@ -7,9 +7,10 @@ import { computed, onMounted, ref, watch } from 'vue'
 import { couponTitle } from '../../../coupons'
 import { t } from '../../../i18n'
 import { money } from '../../../moneyFmt'
+import { latest, stableKey } from '../../../retry'
 import { count, fmtDate, fmtDateTime } from '../util'
 import {
-  LV_CLASSES, adjustLevel, clearSuspect, confirmSpam, confirmTop, freezeLevel, levelUser, levelUsers, lv,
+  LV_CLASSES, adjustLevel, clearSuspect, confirmSpam, confirmTop, freezeLevel, levelRecords, levelUser, levelUsers, lv,
   type LvRecord, type LvUser, type LvUserRow,
 } from './levels'
 
@@ -33,9 +34,18 @@ async function load() {
 let timer = 0
 watch(q, () => { window.clearTimeout(timer); timer = window.setTimeout(load, 300) })
 watch(filter, load)
+// the customer on the page is the last one asked for, and while they are on
+// their way nothing can be done to the one still shown (review d70f746 F23-1:
+// points meant for one went to the next)
+const turn = latest()
+const opening = ref(0)
 async function open(id: number) {
-  error.value = ''; mode.value = ''; picked.value = []
-  try { cur.value = await levelUser(id) } catch (e) { say(e) }
+  const mine = turn.next()
+  error.value = ''; mode.value = ''; picked.value = []; opening.value = id
+  try {
+    const u = await levelUser(id)
+    if (mine()) cur.value = u
+  } catch (e) { if (mine()) say(e) } finally { if (mine()) opening.value = 0 }
 }
 onMounted(() => { void load(); if (props.pick) void open(props.pick) })
 watch(() => props.pick, id => { if (id) void open(id) })
@@ -48,23 +58,46 @@ function start(m: 'adjust' | 'freeze' | 'spam') {
   points.value = null; note.value = ''; shown.value = ''; days.value = m === 'spam' ? 0 : 30
   if (m !== 'spam') picked.value = []
 }
-async function act(call: () => Promise<LvUser>) {
-  if (busy.value) return
+async function act(call: (id: number) => Promise<LvUser>) {
+  const u = cur.value
+  if (busy.value || opening.value || !u) return
   busy.value = true; error.value = ''
+  const mine = turn.next()
   try {
-    cur.value = await call()
-    mode.value = ''; picked.value = []
+    const after = await call(u.customer_id)
+    if (mine()) { cur.value = after; mode.value = ''; picked.value = [] }
     void load()
     emit('changed')
-  } catch (e) { say(e) } finally { busy.value = false }
+  } catch (e) { if (mine()) say(e) } finally { busy.value = false }
 }
-const id = () => cur.value!.customer_id
-const doAdjust = () => act(() => adjustLevel(id(), Math.round(Number(points.value) || 0), note.value, shown.value))
-const doFreeze = () => act(() => freezeLevel(id(), days.value, note.value))
-const doUnfreeze = () => act(() => freezeLevel(id(), 0, ''))
-const doSpam = () => act(() => confirmSpam(id(), picked.value, note.value, shown.value, days.value))
-function doOK() { if (window.confirm(t('ad.lv.sure_ok'))) void act(() => clearSuspect(id())) }
-function doTop(yes: boolean) { if (yes || window.confirm(t('ad.lv.sure_top_no'))) void act(() => confirmTop(id(), yes)) }
+// one key for one change: sent again after an answer that was lost, it is
+// counted once (review d70f746 F23-6); done, the same points may be given again
+const adjustKey = stableKey()
+const doAdjust = () => act(async id => {
+  const n = Math.round(Number(points.value) || 0)
+  const u = await adjustLevel(id, n, note.value, shown.value, adjustKey.for([id, n, note.value, shown.value]))
+  adjustKey.done()
+  return u
+})
+const doFreeze = () => act(id => freezeLevel(id, days.value, note.value))
+const doUnfreeze = () => act(id => freezeLevel(id, 0, ''))
+const doSpam = () => act(id => confirmSpam(id, picked.value, note.value, shown.value, days.value))
+function doOK() { if (window.confirm(t('ad.lv.sure_ok'))) void act(clearSuspect) }
+function doTop(yes: boolean) { if (yes || window.confirm(t('ad.lv.sure_top_no'))) void act(id => confirmTop(id, yes)) }
+const blocked = computed(() => busy.value || !!opening.value)
+const curName = computed(() => cur.value?.nickname || t('ad.lv.u_noname'))
+
+// ---- the older lines of the record ----
+const reading = ref(false)
+async function older() {
+  const u = cur.value, last = u?.records[u.records.length - 1]
+  if (!u || !last || reading.value) return
+  reading.value = true
+  try {
+    const r = await levelRecords(u.customer_id, last.id)
+    if (cur.value === u) { u.records.push(...r.records); u.more = r.more }
+  } catch (e) { say(e) } finally { reading.value = false }
+}
 
 const frozen = computed(() => !!cur.value && (cur.value.forever || !!cur.value.frozen_until))
 // the lines "确认刷分" may take out: live ones that earned by an act
@@ -131,7 +164,7 @@ const capOf = (c: string) => lv.page?.rules.caps[c] ?? 0
       <div v-if="error" class="banner bad" data-testid="lv-user-error">{{ error }}</div>
       <div v-if="!cur" class="card muted small" data-testid="lv-user-pick">{{ t('ad.lv.u_pick') }}</div>
       <template v-else>
-        <div class="card" data-testid="lv-detail" :data-id="cur.customer_id" :data-level="cur.level" :data-growth="cur.growth">
+        <div class="card" data-testid="lv-detail" :data-id="cur.customer_id" :data-level="cur.level" :data-growth="cur.growth" :data-opening="opening || null">
           <div class="row wrap top">
             <span class="lvb big" :style="{ background: colorOf(cur.level) }" data-testid="lv-detail-level">Lv{{ cur.level }}</span>
             <div class="grow who"><b>{{ cur.nickname || t('ad.lv.u_noname') }}</b>
@@ -159,21 +192,21 @@ const capOf = (c: string) => lv.page?.rules.caps[c] ?? 0
 
           <div class="row wrap acts">
             <template v-if="cur.suspect_at">
-              <button type="button" class="btn small" :disabled="busy" data-testid="lv-act-ok" @click="doOK">{{ t('ad.lv.act_ok') }}</button>
+              <button type="button" class="btn small" :disabled="blocked" data-testid="lv-act-ok" @click="doOK">{{ t('ad.lv.act_ok') }}</button>
             </template>
             <template v-if="cur.top_wait">
-              <button type="button" class="btn small primary" :disabled="busy" data-testid="lv-act-top-yes" @click="doTop(true)">{{ t('ad.lv.act_top_yes', { n: cur.reach }) }}</button>
-              <button type="button" class="btn small" :disabled="busy" data-testid="lv-act-top-no" @click="doTop(false)">{{ t('ad.lv.act_top_no') }}</button>
+              <button type="button" class="btn small primary" :disabled="blocked" data-testid="lv-act-top-yes" @click="doTop(true)">{{ t('ad.lv.act_top_yes', { n: cur.reach }) }}</button>
+              <button type="button" class="btn small" :disabled="blocked" data-testid="lv-act-top-no" @click="doTop(false)">{{ t('ad.lv.act_top_no') }}</button>
             </template>
-            <button type="button" class="btn small" :disabled="busy" data-testid="lv-act-adjust" @click="start('adjust')">{{ t('ad.lv.act_adjust') }}</button>
-            <button v-if="frozen" type="button" class="btn small" :disabled="busy" data-testid="lv-act-unfreeze" @click="doUnfreeze">{{ t('ad.lv.act_unfreeze') }}</button>
-            <button v-else type="button" class="btn small" :disabled="busy" data-testid="lv-act-freeze" @click="start('freeze')">{{ t('ad.lv.act_freeze') }}</button>
-            <button type="button" class="btn small" :class="{ primary: mode === 'spam' }" :disabled="busy" data-testid="lv-act-spam" @click="mode === 'spam' ? (mode = '', picked = []) : start('spam')">{{ t('ad.lv.act_spam') }}</button>
+            <button type="button" class="btn small" :disabled="blocked" data-testid="lv-act-adjust" @click="start('adjust')">{{ t('ad.lv.act_adjust') }}</button>
+            <button v-if="frozen" type="button" class="btn small" :disabled="blocked" data-testid="lv-act-unfreeze" @click="doUnfreeze">{{ t('ad.lv.act_unfreeze') }}</button>
+            <button v-else type="button" class="btn small" :disabled="blocked" data-testid="lv-act-freeze" @click="start('freeze')">{{ t('ad.lv.act_freeze') }}</button>
+            <button type="button" class="btn small" :class="{ primary: mode === 'spam' }" :disabled="blocked" data-testid="lv-act-spam" @click="mode === 'spam' ? (mode = '', picked = []) : start('spam')">{{ t('ad.lv.act_spam') }}</button>
           </div>
         </div>
 
         <div class="card">
-          <h3>{{ t('ad.lv.scores') }} <small class="muted">{{ t('ad.lv.scores_hint') }}</small></h3>
+          <h3>{{ t('ad.lv.scores') }} <small class="muted">{{ t(lv.page?.rules.window === 'total' ? 'ad.lv.scores_hint_total' : 'ad.lv.scores_hint') }}</small></h3>
           <div class="tiles">
             <div v-for="c in LV_CLASSES" :key="c" class="tile" data-testid="lv-score" :data-class="c" :data-pts="cur.score.classes[c] ?? 0">
               <small>{{ t('ad.lv.c.' + c) }}</small><b>{{ count(cur.score.classes[c] ?? 0) }}</b>
@@ -239,6 +272,7 @@ const capOf = (c: string) => lv.page?.rules.caps[c] ?? 0
               </tbody>
             </table>
           </div>
+          <button v-if="cur.more" type="button" class="btn small" style="margin-top:8px" :disabled="reading" data-testid="lv-records-more" @click="older">{{ t('ad.lv.records_more') }}</button>
         </div>
       </template>
     </div>
@@ -247,6 +281,7 @@ const capOf = (c: string) => lv.page?.rules.caps[c] ?? 0
     <div v-if="cur && (mode === 'adjust' || mode === 'freeze')" class="shade" @click.self="mode = ''">
       <form class="dialog" :data-testid="'lv-dialog-' + mode" @submit.prevent="mode === 'adjust' ? doAdjust() : doFreeze()">
         <h3>{{ mode === 'adjust' ? t('ad.lv.d_adjust') : t('ad.lv.d_freeze') }}</h3>
+        <p class="small" data-testid="lv-dialog-for">{{ t('ad.lv.d_for', { name: curName, id: cur.customer_id }) }}</p>
         <template v-if="mode === 'adjust'">
           <label>{{ t('ad.lv.d_points') }}<input v-model.number="points" type="number" min="-100000" max="100000" step="1" data-testid="lv-adjust-points" /></label>
           <label>{{ t('ad.lv.d_note') }}<textarea v-model="note" maxlength="500" data-testid="lv-adjust-note"></textarea></label>

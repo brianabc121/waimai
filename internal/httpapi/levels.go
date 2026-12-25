@@ -1,6 +1,8 @@
 package httpapi
 
 import (
+	"strconv"
+
 	"github.com/brianabc121/waimai/internal/app"
 	"github.com/brianabc121/waimai/internal/levels"
 	"github.com/gin-gonic/gin"
@@ -16,6 +18,7 @@ func (s *Server) levelAdminRoutes(admin *gin.RouterGroup) {
 	admin.POST("/levels/run", s.adminRunLevels)
 	admin.GET("/levels/users", s.adminLevelUsers)
 	admin.GET("/levels/users/:id", s.adminLevelUser)
+	admin.GET("/levels/users/:id/records", s.adminLevelRecords)
 	admin.POST("/levels/users/:id/adjust", s.adminLevelAdjust)
 	admin.POST("/levels/users/:id/freeze", s.adminLevelFreeze)
 	admin.POST("/levels/users/:id/suspect-ok", s.adminLevelSuspectOK)
@@ -29,11 +32,22 @@ func (s *Server) adminLevelRules(c *gin.Context) {
 }
 
 func (s *Server) adminSaveLevelRules(c *gin.Context) {
-	var in levels.Rules
+	// version: the one the page read; without it (a script) they are saved
+	// over whatever is there
+	var in struct {
+		levels.Rules
+		Version *int `json:"version"`
+	}
 	if !bind(c, &in) {
 		return
 	}
-	v, err := s.App.SaveLevelRules(c, adminActor(c), in)
+	save := func() (*app.LevelRulesView, error) { return s.App.SaveLevelRules(c, adminActor(c), in.Rules) }
+	if in.Version != nil {
+		save = func() (*app.LevelRulesView, error) {
+			return s.App.SaveLevelRulesFrom(c, adminActor(c), in.Rules, *in.Version)
+		}
+	}
+	v, err := save()
 	reply(c, v, err)
 }
 
@@ -65,6 +79,22 @@ func (s *Server) adminLevelUser(c *gin.Context) {
 	reply(c, v, err)
 }
 
+// adminLevelRecords is the older lines of a customer's record, before the
+// line the page has last.
+func (s *Server) adminLevelRecords(c *gin.Context) {
+	id, ok := idParam(c, "id")
+	if !ok {
+		return
+	}
+	before, err := strconv.ParseInt(c.Query("before"), 10, 64)
+	if err != nil || before <= 0 {
+		fail(c, app.ErrValidation("before is the id of a line"))
+		return
+	}
+	list, more, err := s.App.LevelRecordsOf(c, id, before)
+	reply(c, gin.H{"records": list, "more": more}, err)
+}
+
 func (s *Server) adminLevelAdjust(c *gin.Context) {
 	id, ok := idParam(c, "id")
 	if !ok {
@@ -74,6 +104,7 @@ func (s *Server) adminLevelAdjust(c *gin.Context) {
 	if !bind(c, &in) {
 		return
 	}
+	in.Key = c.GetHeader("Idempotency-Key")
 	v, err := s.App.AdjustLevel(c, adminActor(c), id, in)
 	reply(c, v, err)
 }

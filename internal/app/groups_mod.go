@@ -166,7 +166,8 @@ func setGroupStatus(ctx context.Context, q Querier, t *modTarget, status string)
 			return err
 		}
 	case "published":
-		if err := restoreGroup(ctx, q, t.PostID, 0, true, true); err != nil {
+		// a store's meetup's group stays closed (HZ89): so does what is shown of it
+		if back, err := restoreGroup(ctx, q, t.PostID, 0, true, true); err != nil || !back {
 			return err
 		}
 	default:
@@ -243,34 +244,34 @@ func nextDefault(ctx context.Context, q Querier, brandID int64) error {
 
 // restoreGroup opens a dissolved group again (§12.5): those who were in it
 // when it closed are back, unless they joined another group of the brand since.
-func restoreGroup(ctx context.Context, q Querier, groupID, by int64, platform, pastLimit bool) error {
+func restoreGroup(ctx context.Context, q Querier, groupID, by int64, platform, pastLimit bool) (bool, error) {
 	var branchID, brandID int64
 	var at time.Time
 	// a meetup's group is not opened again: the meetup makes a new one (HZ89)
 	err := q.QueryRow(ctx, `SELECT branch_id, brand_id, coalesce(dissolved_at, now()) FROM chat_groups WHERE id=$1 AND kind='fan' AND status='dissolved'
 		AND meetup_id IS NULL FOR UPDATE`, groupID).Scan(&branchID, &brandID, &at)
 	if isNoRows(err) {
-		return nil
+		return false, nil
 	}
 	if err != nil {
-		return err
+		return false, err
 	}
 	// within the store's numbers like a new group (review 5b80f72 B21-21):
 	// not past the brand's groups, and back only as many as a group may have
 	rules, err := readGroupRules(ctx, q)
 	if err != nil {
-		return err
+		return false, err
 	}
 	limits, err := storeGroupLimits(ctx, q, rules, branchID)
 	if err != nil {
-		return err
+		return false, err
 	}
 	if _, err := q.Exec(ctx, `SELECT 1 FROM chat_groups WHERE brand_id=$1 AND status='active' AND meetup_id IS NULL ORDER BY id FOR UPDATE`, brandID); err != nil {
-		return err
+		return false, err
 	}
 	var n int
 	if err := q.QueryRow(ctx, `SELECT count(*) FROM chat_groups WHERE brand_id=$1 AND status='active' AND meetup_id IS NULL`, brandID).Scan(&n); err != nil {
-		return err
+		return false, err
 	}
 	// pastLimit: a review's decision gives back a group that should not have
 	// been closed, also when the brand has opened another in its place since;
@@ -279,10 +280,10 @@ func restoreGroup(ctx context.Context, q Querier, groupID, by int64, platform, p
 	if n >= limits.MaxGroups && !pastLimit {
 		e := Err(http.StatusConflict, "GROUP_LIMIT", "this brand has as many groups as it may have")
 		e.Details = map[string]any{"limit": limits.MaxGroups}
-		return e
+		return false, e
 	}
 	if _, err := q.Exec(ctx, `UPDATE chat_groups SET status='active', dissolved_note='' WHERE id=$1`, groupID); err != nil {
-		return err
+		return false, err
 	}
 	if _, err := q.Exec(ctx, `UPDATE chat_group_members u SET left_at=NULL, left_how='' WHERE u.group_id=$1 AND u.customer_id IN (
 		SELECT m.customer_id FROM chat_group_members m WHERE m.group_id=$1 AND m.left_how='dissolved'
@@ -290,19 +291,19 @@ func restoreGroup(ctx context.Context, q Querier, groupID, by int64, platform, p
 		AND NOT EXISTS (SELECT 1 FROM chat_group_members o WHERE o.brand_id = m.brand_id AND o.customer_id = m.customer_id AND o.left_at IS NULL)
 		AND NOT EXISTS (SELECT 1 FROM chat_group_bans b WHERE b.brand_id = m.brand_id AND b.customer_id = m.customer_id)
 		ORDER BY m.joined_at, m.customer_id LIMIT $3)`, groupID, at, limits.MaxMembers); err != nil {
-		return err
+		return false, err
 	}
 	if _, err := q.Exec(ctx, `UPDATE chat_groups SET members = (SELECT count(*) FROM chat_group_members WHERE group_id=$1 AND left_at IS NULL)
 		WHERE id=$1`, groupID); err != nil {
-		return err
+		return false, err
 	}
 	if err := nextDefault(ctx, q, brandID); err != nil {
-		return err
+		return false, err
 	}
 	if err := groupLog(ctx, q, groupLogIn{GroupID: groupID, Action: "restore", By: by, Platform: platform}); err != nil {
-		return err
+		return false, err
 	}
-	return notify(ctx, q, Event{GroupID: groupID, GroupBranch: branchID})
+	return true, notify(ctx, q, Event{GroupID: groupID, GroupBranch: branchID})
 }
 
 type groupModOut struct {
@@ -381,11 +382,12 @@ func (a *App) groupModContent(ctx context.Context, kind string, id int64) (*grou
 		c.Status = map[string]string{"active": "published", "dissolved": "removed"}[status]
 	}
 	c.GroupID = groupID
-	// five before and five after, or the last ten of a group
+	// five before and five after, or the last ten of a group; the grey lines
+	// are nobody's words (review d70f746 B09…B23-14)
 	rows, err := a.DB.Query(ctx, `SELECT m.seq, CASE WHEN m.author = 'staff' THEN m.staff_name ELSE coalesce(nullif(cu.nickname, ''), '食客') END,
 			m.author = 'staff', m.kind, m.body, m.status, m.created_at, m.id, m.sealed
 		FROM chat_group_messages m LEFT JOIN customers cu ON cu.id = m.customer_id
-		WHERE m.group_id=$1 AND m.seq BETWEEN $2 - 10 AND $2 + 5 ORDER BY m.seq`, groupID, seq)
+		WHERE m.group_id=$1 AND m.seq BETWEEN $2 - 10 AND $2 + 5 AND m.kind <> 'sys' ORDER BY m.seq`, groupID, seq)
 	if err != nil {
 		return nil, err
 	}

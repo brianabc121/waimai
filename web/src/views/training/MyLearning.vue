@@ -36,6 +36,8 @@ const kept_ = sessionStorage.getItem('trn-seg')
 const asked = route.query.seg
 const seg = ref<Seg>(asked === 'exam' || asked === 'practice' ? asked : kept_ === 'practice' || kept_ === 'exam' ? kept_ : 'manuals')
 watch(seg, v => sessionStorage.setItem('trn-seg', v))
+// a reminder pressed while this page is open (review d70f746 X1-1)
+watch(() => route.query.seg, s => { if (s === 'exam' || s === 'practice') seg.value = s })
 // the exams to take: a number on 考试, and with the musts on "学习"
 const examsLeft = ref(0)
 

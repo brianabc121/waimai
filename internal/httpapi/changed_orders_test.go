@@ -109,10 +109,10 @@ func TestStreamNamesOrdersToTheDesk(t *testing.T) {
 	road := listen(rider, fmt.Sprintf("/merchant/branches/%d/events", f.branchID))
 	home := listen(cust, "/customer/orders/"+token+"/events")
 	owner.want(200, "", "POST", fmt.Sprintf("/merchant/orders/%d/accept", id), map[string]any{})
-	if got := desk(); got != fmt.Sprintf(`{"orders":[%d]}`, id) {
+	if got := desk(); got != fmt.Sprintf(`{"n":1,"orders":[%d]}`, id) {
 		t.Errorf("the desk heard %s", got)
 	}
-	if a, b := road(), home(); a != "{}" || b != "{}" {
+	if a, b := road(), home(); a != `{"n":1}` || b != `{"n":1}` {
 		t.Errorf("the rider heard %s, the customer %s", a, b)
 	}
 }

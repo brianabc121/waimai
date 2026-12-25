@@ -1,0 +1,258 @@
+package httpapi_test
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"net/http/httptest"
+	"net/url"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/brianabc121/waimai/internal/app"
+	"github.com/brianabc121/waimai/internal/config"
+	"github.com/brianabc121/waimai/internal/db"
+	"github.com/brianabc121/waimai/internal/httpapi"
+)
+
+// queryCostLimit is what the database may guess a query of an everyday page
+// to cost at a store with 10,000 orders (docs/PERFORMANCE_DESIGN.md P18). At
+// 100,000 (jit_above_cost) it compiles the query before running it, which
+// takes longer than the query itself: 0.1 to 1 s at every opening. A tenth of
+// that, so that a store ten times the size is clear of it too. A query that
+// is over asks for too much at once: find the rows first, then read them by
+// id; write a list of the allowed as IN (SELECT …), not as an EXISTS a row.
+const queryCostLimit = 10000
+
+// askedQueries keeps the statements sent, with their values.
+type askedQueries struct {
+	mu  sync.Mutex
+	on  bool
+	all []pgx.TraceQueryStartData
+}
+
+func (q *askedQueries) TraceQueryStart(ctx context.Context, _ *pgx.Conn, d pgx.TraceQueryStartData) context.Context {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	if q.on {
+		q.all = append(q.all, d)
+	}
+	return ctx
+}
+func (*askedQueries) TraceQueryEnd(context.Context, *pgx.Conn, pgx.TraceQueryEndData) {}
+
+// TestQueryCosts opens the everyday pages in a database of its own that holds
+// one busy store, and asks the database what it guesses each query to cost.
+// Like the number of queries (TestQueryCounts), and unlike a time, that is the
+// same on every machine.
+func TestQueryCosts(t *testing.T) {
+	ctx := context.Background()
+	// a database of its own: 10,000 orders would be in the way of the tests
+	// that check every order there is
+	name := strings.ReplaceAll(uniq("waimai_cost"), "-", "_")
+	var super bool
+	if err := a.DB.QueryRow(ctx, `SELECT rolsuper FROM pg_roles WHERE rolname = current_user`).Scan(&super); err != nil {
+		t.Fatal(err)
+	}
+	if !super {
+		t.Skip("only a superuser can add the rows past the triggers")
+	}
+	if _, err := a.DB.Exec(ctx, `CREATE DATABASE `+name); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _, _ = a.DB.Exec(ctx, `DROP DATABASE `+name+` WITH (FORCE)`) })
+	u, err := url.Parse(dbURL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	u.Path = "/" + name
+	if err := db.Migrate(ctx, u.String()); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := pgxpool.ParseConfig(u.String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	asked := &askedQueries{}
+	cfg.ConnConfig.Tracer = asked
+	pool, err := pgxpool.NewWithConfig(ctx, cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wasApp, wasServer := a, server
+	t.Cleanup(func() { a, server = wasApp, wasServer; pool.Close() })
+	a = app.New(pool, "test-secret")
+	a.OTPDevEcho = true
+	srv := httptest.NewServer(httpapi.NewServer(a, config.Config{}, httpapi.NewHub()).Router())
+	server = srv
+	t.Cleanup(srv.Close)
+
+	f := newFixture(t)
+	owner, cust, admin := login(t, f.owner), verifiedCustomer(t), adminClient(t)
+	orderID, _ := f.order(t, cust)
+	owner.want(200, "", "POST", fmt.Sprintf("/merchant/orders/%d/accept", orderID), map[string]any{})
+	manyRows(t, pool, f.branchID, orderID)
+
+	base := fmt.Sprintf("/merchant/branches/%d", f.branchID)
+	day := time.Now().AddDate(0, 0, -30).Format(time.DateOnly)
+	for _, page := range []struct {
+		as   *client
+		path string
+	}{
+		{owner, base + "/orders?scope=active"},
+		{owner, base + "/orders?scope=history"},
+		{owner, base + "/orders?scope=history&q=917"},
+		{owner, base + "/order-lookup?q=100123"},
+		{owner, base + "/progress"},
+		{owner, base + "/progress/done"},
+		{owner, base + "/dispatch"},
+		{owner, base + "/dispatch/delivered"},
+		{owner, base + "/riders?bar=1"},
+		{owner, base + "/badges?parts=chat,groups,checklists,requests,mine,comments,meetups,hires"},
+		{owner, fmt.Sprintf("/kitchen/branches/%d/board", f.branchID)},
+		{owner, base + "/customer-addresses?days=0"},
+		{owner, base + "/customer-addresses?days=90&q=main&sort=orders"},
+		{owner, base + "/customer-addresses?days=0&q=main%2012"},
+		{owner, base + "/member-list"},
+		{owner, base + "/chats"},
+		{owner, base + "/chats?active=1"},
+		{owner, base + "/bills?from=" + day + "&to=" + time.Now().Format(time.DateOnly)},
+		{owner, base + "/stock"},
+		{cust, "/stores/" + f.slug},
+		{cust, "/customer/orders"},
+		{cust, "/mall/stores?lat=14.55&lng=121.02"},
+		{cust, "/mall/stores?lat=14.55&lng=121.02&q=rice"},
+		{cust, "/plaza/100001/feed"},
+		{cust, "/plaza/100001/feed?q=lunch"},
+		{cust, "/plaza/100001/feed?tab=new"},
+		{cust, "/plaza/100001/feed?tab=follow"},
+		{cust, "/plaza/following"},
+		{cust, "/plaza/following/strip"},
+		{cust, "/customer/follows"},
+		{admin, "/admin/orders?phone=%2B639171000123"},
+		{admin, "/admin/delivery-addresses?days=90"},
+		{admin, "/admin/delivery-addresses?days=0&q=main%2012"},
+		{admin, "/admin/memberships"},
+		{admin, "/admin/items"},
+		{admin, "/admin/items?status=sold_out&q=rice"},
+		{admin, "/admin/chats"},
+		{admin, "/admin/seo"},
+	} {
+		asked.mu.Lock()
+		asked.on, asked.all = true, nil
+		asked.mu.Unlock()
+		page.as.want(200, "", "GET", page.path, nil)
+		asked.mu.Lock()
+		asked.on = false
+		asked.mu.Unlock()
+		most, seen := 0.0, 0
+		for _, q := range asked.all {
+			word, _, _ := strings.Cut(strings.TrimSpace(q.SQL), " ")
+			if w := strings.ToUpper(word); w != "SELECT" && w != "WITH" {
+				continue
+			}
+			cost := guessedCost(t, pool, q)
+			seen, most = seen+1, max(most, cost)
+			if cost > queryCostLimit {
+				t.Errorf("%s: a query guessed to cost %.0f, limit %d:\n%s", page.path, cost, queryCostLimit, strings.Join(strings.Fields(q.SQL), " "))
+			}
+		}
+		if seen == 0 {
+			t.Errorf("%s: no query seen", page.path)
+		}
+		t.Logf("%-70s %3d queries, the costliest %6.0f", page.path, seen, most)
+	}
+}
+
+// guessedCost is what the database expects a query to cost, with the values
+// it was sent with.
+func guessedCost(t *testing.T, pool *pgxpool.Pool, q pgx.TraceQueryStartData) float64 {
+	t.Helper()
+	var plan []byte
+	if err := pool.QueryRow(context.Background(), `EXPLAIN (FORMAT JSON) `+q.SQL, q.Args...).Scan(&plan); err != nil {
+		t.Fatalf("%v\n%s", err, q.SQL)
+	}
+	var out []struct {
+		Plan struct {
+			Cost float64 `json:"Total Cost"`
+		}
+	}
+	if err := json.Unmarshal(plan, &out); err != nil || len(out) != 1 {
+		t.Fatalf("%v: %s", err, plan)
+	}
+	return out[0].Plan.Cost
+}
+
+// manyRows makes the store a busy one: 10,000 delivered orders of 2,000
+// customers at 500 addresses, a conversation with each of them, 3,000 things
+// on its menu, 500 in its stock, and 10,000 posts of those customers in its
+// city, 500 of whom the first customer follows.
+func manyRows(t *testing.T, pool *pgxpool.Pool, branchID, orderID int64) {
+	t.Helper()
+	ctx := context.Background()
+	c, err := pool.Acquire(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Release()
+	run := func(sql string, args ...any) {
+		t.Helper()
+		if _, err := c.Exec(ctx, sql, args...); err != nil {
+			t.Fatalf("%v\n%s", err, sql)
+		}
+	}
+	// copies adds n rows like the one of table with that id: i counts them,
+	// and other says what is not as in the first
+	copies := func(table string, id int64, n int, other map[string]string) {
+		t.Helper()
+		rows, err := c.Query(ctx, `SELECT quote_ident(column_name) FROM information_schema.columns
+			WHERE table_schema = 'public' AND table_name = $1 AND is_generated = 'NEVER' ORDER BY ordinal_position`, table)
+		if err != nil {
+			t.Fatal(err)
+		}
+		cols, err := pgx.CollectRows(rows, pgx.RowTo[string])
+		if err != nil {
+			t.Fatal(err)
+		}
+		vals := make([]string, len(cols))
+		for i, col := range cols {
+			if vals[i] = `s.` + col; other[col] != "" {
+				vals[i] = other[col]
+			}
+		}
+		run(`INSERT INTO `+table+` (`+strings.Join(cols, ", ")+`) SELECT `+strings.Join(vals, ", ")+`
+			FROM `+table+` s, generate_series(1, $2::int) i WHERE s.id = $1`, id, n)
+	}
+	run(`SET session_replication_role = replica`)
+	var custID, itemRow, itemID int64
+	if err := c.QueryRow(ctx, `SELECT o.customer_id, oi.id, oi.item_id FROM orders o JOIN order_items oi ON oi.order_id = o.id WHERE o.id = $1`,
+		orderID).Scan(&custID, &itemRow, &itemID); err != nil {
+		t.Fatal(err)
+	}
+	copies("customers", custID, 2000, map[string]string{"id": `100000 + i`, "phone": `'+63917' || (1000000 + i)`})
+	copies("orders", orderID, 10000, map[string]string{"id": `100000 + i`, "customer_id": `100001 + i % 2000`,
+		"customer_phone": `'+63917' || (1000001 + i % 2000)`, "order_no": `(9000000000000000000 + i) || order_no_check((9000000000000000000 + i)::text)::text`, "public_no": `'C-' || i`,
+		"access_token_hash": `sha256(('cost' || i)::bytea)`, "day_seq": `100000 + i`, "quote_id": `NULL`, "address_line": `(i % 500) || ' Main St'`,
+		"created_at": `now() - i * interval '13 minutes'`, "completed_at": `now() - i * interval '13 minutes' + interval '40 minutes'`,
+		"fulfillment_status": `'delivered'`, "prep_status": `'ready'`})
+	copies("order_items", itemRow, 10000, map[string]string{"id": `100000 + i`, "order_id": `100000 + i`, "prep_status": `'ready'`})
+	run(`INSERT INTO plazas (id, country_code, name, slug, open, center_lat, center_lng, radius_km) VALUES (100001, 'PH', 'Makati', 'cost', 'on', 14.55, 121.02, 100)`)
+	run(`INSERT INTO posts (author, customer_id, plaza_id, plaza, body, status, lat, lng, publish_at, created_at)
+		SELECT 'customer', 100001 + i % 2000, 100001, 'in', 'Lunch number ' || i || ', the best in town', 'published', 14.55, 121.02,
+			now() - i * interval '3 minutes', now() - i * interval '3 minutes' FROM generate_series(1, 10000) i`)
+	run(`INSERT INTO chat_threads (branch_id, customer_id, last_at) SELECT $1, 100000 + i, now() - i * interval '1 hour' FROM generate_series(1, 2000) i`, branchID)
+	run(`UPDATE branches SET lat = 14.55, lng = 121.02, opened_at = coalesce(opened_at, now()), country_code = 'PH', city = 'Makati' WHERE id = $1`, branchID)
+	copies("menu_items", itemID, 3000, map[string]string{"id": `100000 + i`, "name": `'Rice bowl ' || i`, "sort": `i`})
+	run(`INSERT INTO community_profiles (customer_id, handle) SELECT 100000 + i, 'eater' || i FROM generate_series(1, 2000) i`)
+	run(`INSERT INTO customer_follows (follower_id, target_id) SELECT $1, 100000 + i FROM generate_series(1, 500) i`, custID)
+	run(`INSERT INTO stock_items (id, merchant_id, class, name, unit) SELECT 100000 + i, b.merchant_id, 'raw', 'Flour ' || i, 'kg'
+		FROM branches b, generate_series(1, 500) i WHERE b.id = $1`, branchID)
+	run(`INSERT INTO recipe_lines (item_id, stock_item_id, qty) SELECT 100000 + i, 100001 + (i * 7 + k * 31) % 500, 1000 FROM generate_series(1, 300) i, generate_series(1, 5) k`)
+	run(`SET session_replication_role = DEFAULT`)
+	run(`ANALYZE`)
+}

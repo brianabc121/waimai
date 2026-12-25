@@ -66,6 +66,7 @@ type modTarget struct {
 	ID         int64
 	Status     string
 	Held       bool
+	neverOut   bool   // a store's post taken down before it went out
 	Author     string // brand, customer
 	CustomerID int64
 	BranchID   int64 // the store of a brand's post or answer
@@ -73,8 +74,12 @@ type modTarget struct {
 	PostID     int64 // a comment's post
 	// Market: a message of a listing's conversation (its PostID is the conversation)
 	Market bool
+	// House: a message of a home's conversation (homes_contact.go; PostID is the conversation)
+	House bool
 	// DM: a message of two group mates' private chat (dm.go; PostID is the chat)
 	DM bool
+	// Yp: a message of a 黄页 entry's conversation (yp_ask.go; PostID is the conversation)
+	Yp bool
 	// Own: a group customers made, or a message in one (owngroups_guard.go);
 	// a group's CustomerID is then its owner
 	Own   bool
@@ -95,6 +100,11 @@ func (a *App) loadTarget(ctx context.Context, q Querier, kind string, id int64, 
 	return t, err
 }
 
+// commentBranchSQL is the store that wrote a comment c, 0 for a customer's:
+// its brand's, also under a post that is no store's, as a customer's meetup
+// at the store (review d70f746 B24-9: it could not take back its own reply).
+const commentBranchSQL = `CASE WHEN c.author = 'brand' THEN coalesce((SELECT br.branch_id FROM brands br WHERE br.id = c.brand_id), 0) ELSE 0 END`
+
 func readTarget(ctx context.Context, q Querier, kind string, id int64, lock bool) (*modTarget, error) {
 	t := &modTarget{Kind: kind, ID: id, Media: []PostMedia{}}
 	forUpdate := ""
@@ -106,8 +116,8 @@ func readTarget(ctx context.Context, q Querier, kind string, id int64, lock bool
 	case "post":
 		var media []byte
 		err = q.QueryRow(ctx, `SELECT status, held, author, coalesce(customer_id, 0), coalesce(branch_id, 0), coalesce(brand_id, 0), id,
-			body, media, created_at FROM posts WHERE id=$1`+forUpdate, id).
-			Scan(&t.Status, &t.Held, &t.Author, &t.CustomerID, &t.BranchID, &t.BrandID, &t.PostID, &t.Body, &media, &t.At)
+			body, media, created_at, never_out FROM posts WHERE id=$1`+forUpdate, id).
+			Scan(&t.Status, &t.Held, &t.Author, &t.CustomerID, &t.BranchID, &t.BrandID, &t.PostID, &t.Body, &media, &t.At, &t.neverOut)
 		if err == nil {
 			_ = json.Unmarshal(media, &t.Media)
 		}
@@ -121,7 +131,7 @@ func readTarget(ctx context.Context, q Querier, kind string, id int64, lock bool
 			t.Media = []PostMedia{{T: "image", URL: cover}}
 		}
 	case "comment":
-		err = q.QueryRow(ctx, `SELECT c.status, c.held, c.author, coalesce(c.customer_id, 0), CASE WHEN c.author='brand' THEN coalesce(p.branch_id, 0) ELSE 0 END,
+		err = q.QueryRow(ctx, `SELECT c.status, c.held, c.author, coalesce(c.customer_id, 0), `+commentBranchSQL+`,
 			coalesce(c.brand_id, 0), c.post_id, c.body, c.created_at
 			FROM post_comments c JOIN posts p ON p.id = c.post_id WHERE c.id=$1`+forUpdate+map[bool]string{true: " OF c", false: ""}[lock], id).
 			Scan(&t.Status, &t.Held, &t.Author, &t.CustomerID, &t.BranchID, &t.BrandID, &t.PostID, &t.Body, &t.At)
@@ -159,6 +169,8 @@ func readTarget(ctx context.Context, q Querier, kind string, id int64, lock bool
 		err = loadDealTarget(ctx, q, t, forUpdate+map[bool]string{true: " OF m", false: ""}[lock])
 	case "listing": // market_mod.go
 		err = loadListingTarget(ctx, q, t, forUpdate)
+	case "house": // homes_admin.go
+		err = loadHouseTarget(ctx, q, t, forUpdate)
 	case "review": // market_more.go
 		err = loadReviewTarget(ctx, q, t, forUpdate)
 	case "news_comment": // news_comments.go
@@ -191,6 +203,9 @@ func setTargetStatus(ctx context.Context, q Querier, t *modTarget, status string
 	if t.Kind == "listing" {
 		return setListingStatus(ctx, q, t, status)
 	}
+	if t.Kind == "house" {
+		return setHouseStatus(ctx, q, t, status)
+	}
 	if t.Kind == "review" {
 		return setReviewStatus(ctx, q, t, status)
 	}
@@ -205,10 +220,13 @@ func setTargetStatus(ctx context.Context, q Querier, t *modTarget, status string
 	switch status {
 	case "published":
 		extra = ", held=false, gone_at=NULL"
+		if t.Kind == "post" {
+			extra += ", never_out=false"
+		}
 	case "removed", "deleted":
 		extra = ", gone_at=now()"
 		if t.Kind == "post" {
-			extra += ", pinned_at=NULL"
+			extra += ", pinned_at=NULL, never_out = never_out OR " + postWaitsSQL
 		}
 	}
 	if _, err := q.Exec(ctx, `UPDATE `+table+` SET status=$2`+extra+` WHERE id=$1`, t.ID, status); err != nil {
@@ -323,6 +341,8 @@ func (a *App) aiReview(ctx context.Context, r CommunityRules, t *modTarget) aiVe
 		u.Feature, system = "hire_review", hireReviewPrompt
 	case "listing":
 		u.Feature, system = "market_review", marketReviewPrompt
+	case "house":
+		u.Feature, system = "house_review", houseReviewPrompt
 	}
 	ctx = withAIUse(ctx, u)
 	if isStubModel(r.AIModel) {
@@ -544,6 +564,9 @@ func (a *App) contentOut(ctx context.Context, tx pgx.Tx, t *modTarget) error {
 	if t.Kind == "listing" {
 		return a.listingOut(ctx, tx, t)
 	}
+	if t.Kind == "house" {
+		return a.houseOut(ctx, tx, t)
+	}
 	if t.Kind == "group" && t.Own {
 		return a.setOwnGroupStatus(ctx, tx, t, "published")
 	}
@@ -555,7 +578,9 @@ func (a *App) contentOut(ctx context.Context, tx pgx.Tx, t *modTarget) error {
 			WHERE id IN (SELECT (media->0->>'video')::bigint FROM posts WHERE id=$1)`, t.ID)
 		return err
 	}
-	if t.Kind == "post" && t.Author == "brand" && t.Status == "pending" {
+	// removed while it was held, it never was out: given back on an appeal it
+	// goes out as one does, to the plaza too (review d70f746 B24-10)
+	if t.Kind == "post" && t.Author == "brand" && (t.Status == "pending" || t.Status == "removed" && t.neverOut) {
 		rules, err := a.communityRules(ctx)
 		if err != nil {
 			return err
@@ -748,14 +773,16 @@ func (a *App) Report(ctx context.Context, who Reporter, in ReportIn) error {
 		}
 		fold := severe || score >= rules.FoldScore
 		if t.Own {
-			// in a group customers made, people are counted, not weighed (ZQ23)
+			// in a group customers made, people are counted, not weighed (ZQ23);
+			// those the platform answered already ("kept") are not again
+			// (review d70f746 B24-5)
 			own, err := a.ownRules(ctx)
 			if err != nil {
 				return err
 			}
 			var people int
-			if err := tx.QueryRow(ctx, `SELECT count(*) FROM content_reports WHERE target_kind=$1 AND target_id=$2 AND customer_id IS NOT NULL`,
-				in.Kind, in.ID).Scan(&people); err != nil {
+			if err := tx.QueryRow(ctx, `SELECT count(*) FROM content_reports WHERE target_kind=$1 AND target_id=$2 AND customer_id IS NOT NULL
+				AND outcome = ''`, in.Kind, in.ID).Scan(&people); err != nil {
 				return err
 			}
 			fold = severe || people >= own.FoldReports
@@ -988,7 +1015,7 @@ func (a *App) modContent(ctx context.Context, kind string, id int64) (*ModConten
 		}
 	case "comment":
 		err := a.DB.QueryRow(ctx, `SELECT c.status, c.body, c.lang, c.created_at, coalesce(c.customer_id, 0), coalesce(c.brand_id, 0),
-				CASE WHEN c.author='brand' THEN coalesce(p.branch_id, 0) ELSE 0 END, c.post_id, left(p.body, 200)
+				`+commentBranchSQL+`, c.post_id, left(p.body, 200)
 			FROM post_comments c JOIN posts p ON p.id = c.post_id WHERE c.id=$1`, id).
 			Scan(&out.Status, &out.Body, &out.Lang, &out.At, &customerID, &brandID, &branchID, &out.PostID, &out.PostBody)
 		if isNoRows(err) {
@@ -1016,6 +1043,11 @@ func (a *App) modContent(ctx context.Context, kind string, id int64) (*ModConten
 	case "listing": // market_mod.go
 		var err error
 		if customerID, err = a.marketModContent(ctx, id, out); err != nil || out.Gone {
+			return out, err
+		}
+	case "house": // homes_admin.go
+		var err error
+		if customerID, err = a.houseModContent(ctx, id, out); err != nil || out.Gone {
 			return out, err
 		}
 	case "review": // market_more.go
@@ -1389,6 +1421,11 @@ func (a *App) DecideCase(ctx context.Context, actor AdminActor, id int64, in Dec
 				}
 				// in the market, the seller or the buyer is stopped there, not in the community (§8.6)
 				switch {
+				case in.MuteDays != 0 && (t.Kind == "house" || t.House):
+					// homes: 停用房源 (docs/HOMES_DESIGN.md FY68)
+					if _, err := a.houseOff(ctx, tx, actor, t.CustomerID, in.MuteDays, in.Rule, in.Note, id); err != nil {
+						return err
+					}
 				case in.MuteDays != 0 && (t.Kind == "listing" || t.Market):
 					if _, err := a.marketOff(ctx, tx, actor, t.CustomerID, in.MuteDays, in.Rule, in.Note, id); err != nil {
 						return err
@@ -1652,7 +1689,7 @@ func (a *App) CleanupCustomer(ctx context.Context, actor AdminActor, customerID 
 			}
 		}
 		// one whose video is on its way never was out: it goes, its video too
-		if _, err := tx.Exec(ctx, `WITH gone AS (UPDATE posts SET status='removed', gone_at=now() WHERE customer_id=$1 AND status='preparing' RETURNING media)
+		if _, err := tx.Exec(ctx, `WITH gone AS (UPDATE posts SET status='removed', gone_at=now(), never_out=true WHERE customer_id=$1 AND status='preparing' RETURNING media)
 			UPDATE videos SET state='failed', error='cancelled', touched_at=now() WHERE state NOT IN ('ready', 'failed')
 				AND id IN (SELECT `+postVideoID+` FROM gone)`, customerID); err != nil {
 			return err
@@ -1817,6 +1854,21 @@ func (a *App) noticeAction(ctx context.Context, tx pgx.Tx, rules CommunityRules,
 		}
 		m.Body = fmt.Sprintf("违反社区规范第 %d 条。期间不能发闲置、不能发起买卖会话，在卖的已下架；可以正常点单。可以在 %d 天内申诉。", rule, rules.AppealDays)
 		m.BodyEn = fmt.Sprintf("Rule %d of the community. What you had up was taken off; you can still order. You can appeal within %d days.", rule, rules.AppealDays)
+	case kind == "house_off":
+		// 停用房源 (docs/HOMES_DESIGN.md FY68)
+		m.Kind, m.Link = "community", "/me/homes"
+		if until != nil && until.Year() >= 9000 {
+			m.Key = "community.house_off_forever"
+			m.Title, m.TitleEn = "你已被永久停用房屋", "You can no longer list homes or ask about them"
+		} else {
+			m.Key = "community.house_off"
+			if until != nil {
+				args["until"] = until.UTC().Format(time.RFC3339)
+			}
+			m.Title, m.TitleEn = fmt.Sprintf("你被停用房屋 %d 天", days), fmt.Sprintf("You cannot list homes for %d days", days)
+		}
+		m.Body = fmt.Sprintf("违反社区规范第 %d 条。期间不能发房源、不能问房，在发的已下架；可以正常点单。可以在 %d 天内申诉。", rule, rules.AppealDays)
+		m.BodyEn = fmt.Sprintf("Rule %d of the community. What you had up was taken off; you can still order. You can appeal within %d days.", rule, rules.AppealDays)
 	case kind == "hire_off_customer":
 		// 停用招聘 of a person (OPEN_HIRING_DESIGN §7.3)
 		m.Kind, m.Link = "jobs", fmt.Sprintf("/me/hiring?action=%d", actionID)
@@ -1861,12 +1913,20 @@ func (a *App) noticeRestored(ctx context.Context, tx pgx.Tx, t *modTarget) error
 	switch {
 	case t.Kind == "listing":
 		link = fmt.Sprintf("/market/%d", t.ID)
+	case t.Kind == "house":
+		var code string
+		if err := tx.QueryRow(ctx, `SELECT code FROM house_listings WHERE id=$1`, t.ID).Scan(&code); err != nil {
+			return err
+		}
+		link = "/homes/" + code
 	case t.Kind == "review":
 		link = fmt.Sprintf("/market/%d", t.PostID)
 	case t.Kind == "deal" && t.DM:
 		link = fmt.Sprintf("/me/chats/%d", t.PostID)
-	case t.Kind == "deal" && t.Market:
+	case t.Kind == "deal" && (t.Market || t.House):
 		link = fmt.Sprintf("/me/deals/%d", t.PostID)
+	case t.Kind == "deal" && t.Yp:
+		link = fmt.Sprintf("/me/yp-chats/%d", t.PostID)
 	case t.Kind == "deal":
 		// a message of a conversation: PostID is its conversation
 		var app int64
@@ -2124,6 +2184,12 @@ func (a *App) DecideAppeal(ctx context.Context, actor AdminActor, actionID int64
 					ID int64  `json:"id"`
 				}{tk, tid})
 			}
+			// a decision about how far a post is read, or that it is not in the
+			// plaza, took nothing down: one removed since for something else
+			// stays removed (review d70f746 B24-1)
+			if slices.Contains(heatActionKinds, kind) || kind == "plaza_out" {
+				targets = nil
+			}
 			for _, x := range targets {
 				t, err := a.loadTarget(ctx, tx, x.K, x.ID, true)
 				if err == ErrNotFound {
@@ -2184,6 +2250,14 @@ func (a *App) DecideAppeal(ctx context.Context, actor AdminActor, actionID int64
 				}
 				heatBack = tid
 			}
+			if kind == "house_off" {
+				if _, err := tx.Exec(ctx, `UPDATE community_profiles SET house_off_until=NULL WHERE customer_id=$1`, customerID); err != nil {
+					return err
+				}
+				if _, err := tx.Exec(ctx, `UPDATE moderation_actions SET lifted_at=now() WHERE id=$1`, actionID); err != nil {
+					return err
+				}
+			}
 			if kind == "market_off" {
 				if _, err := tx.Exec(ctx, `UPDATE community_profiles SET market_off_until=NULL WHERE customer_id=$1`, customerID); err != nil {
 					return err
@@ -2206,7 +2280,7 @@ func (a *App) DecideAppeal(ctx context.Context, actor AdminActor, actionID int64
 				}
 			}
 			// (a decision about a hot post's reach never counted against them)
-			if customerID != nil && kind != "mute" && kind != "market_off" && kind != "plaza_out" && !slices.Contains(heatActionKinds, kind) {
+			if customerID != nil && kind != "mute" && kind != "market_off" && kind != "house_off" && kind != "plaza_out" && !slices.Contains(heatActionKinds, kind) {
 				if _, err := tx.Exec(ctx, `UPDATE community_profiles SET strikes = greatest(strikes - 1, 0),
 					struck_at = CASE WHEN strikes <= 1 THEN NULL ELSE struck_at END WHERE customer_id=$1`, *customerID); err != nil {
 					return err
@@ -2260,7 +2334,7 @@ func (a *App) DecideAppeal(ctx context.Context, actor AdminActor, actionID int64
 			map[string]any{"result": result, "same_admin": same})
 	})
 	if err == nil && heatBack != 0 {
-		_, err = a.runHeat(ctx, []int64{heatBack})
+		a.reheat(ctx, heatBack)
 	}
 	return err
 }
@@ -2282,6 +2356,10 @@ type CommunityPerson struct {
 	MarketOff  *time.Time `json:"market_off_until,omitempty"`
 	MarketNo   bool       `json:"market_off_forever,omitempty"`
 	Listings   int        `json:"listings"`
+	// HouseOff: 停用房屋 (docs/HOMES_DESIGN.md FY68); Houses: the homes they listed
+	HouseOff *time.Time `json:"house_off_until,omitempty"`
+	HouseNo  bool       `json:"house_off_forever,omitempty"`
+	Houses   int        `json:"houses"`
 	// HireOff: stopped posting jobs (OPEN_HIRING_DESIGN §7.3); Jobs: the jobs they posted
 	HireOff  *time.Time  `json:"hire_off_until,omitempty"`
 	HireNo   bool        `json:"hire_off_forever,omitempty"`
@@ -2319,13 +2397,14 @@ func (a *App) CommunityPersonOf(ctx context.Context, customerID int64) (*Communi
 		return nil, err
 	}
 	p := &CommunityPerson{CustomerID: customerID, Handle: w.handle, Nickname: w.nickname, Joined: w.joined, Level: w.level(rules), Off: w.off}
-	if err := a.DB.QueryRow(ctx, `SELECT c.phone, c.avatar_at IS NOT NULL, p.strikes, p.muted_until, p.market_off_until, c.hire_off_until,
+	if err := a.DB.QueryRow(ctx, `SELECT c.phone, c.avatar_at IS NOT NULL, p.strikes, p.muted_until, p.market_off_until, c.hire_off_until, p.house_off_until,
+			(SELECT count(*) FROM house_listings WHERE customer_id=c.id AND status <> 'deleted'),
 			(SELECT count(*) FROM posts WHERE customer_id=c.id), (SELECT count(*) FROM post_comments WHERE customer_id=c.id),
 			(SELECT count(*) FROM market_listings WHERE customer_id=c.id), (SELECT count(*) FROM hire_posts WHERE customer_id=c.id AND status <> 'deleted'),
 			(SELECT count(*) FROM moderation_cases WHERE customer_id=c.id AND 'report' = ANY(sources)),
 			(SELECT count(*) FROM content_reports WHERE customer_id=c.id)
 		FROM customers c JOIN community_profiles p ON p.customer_id = c.id WHERE c.id=$1`, customerID).
-		Scan(&p.Phone, &p.Avatar, &p.Strikes, &p.Muted, &p.MarketOff, &p.HireOff, &p.Posts, &p.Comments, &p.Listings, &p.Jobs, &p.Reported, &p.Reports); err != nil {
+		Scan(&p.Phone, &p.Avatar, &p.Strikes, &p.Muted, &p.MarketOff, &p.HireOff, &p.HouseOff, &p.Houses, &p.Posts, &p.Comments, &p.Listings, &p.Jobs, &p.Reported, &p.Reports); err != nil {
 		return nil, err
 	}
 	if p.HireOff != nil {
@@ -2334,6 +2413,14 @@ func (a *App) CommunityPersonOf(ctx context.Context, customerID int64) (*Communi
 			p.HireOff, p.HireNo = nil, true
 		case !p.HireOff.After(time.Now()):
 			p.HireOff = nil
+		}
+	}
+	if p.HouseOff != nil {
+		switch {
+		case p.HouseOff.Year() >= 9000:
+			p.HouseOff, p.HouseNo = nil, true
+		case !p.HouseOff.After(time.Now()):
+			p.HouseOff = nil
 		}
 	}
 	if p.MarketOff != nil {
@@ -2358,6 +2445,7 @@ func (a *App) CommunityPersonOf(ctx context.Context, customerID int64) (*Communi
 	rows, err := a.DB.Query(ctx, `(SELECT 'post', id, id, left(body, 200), status, created_at FROM posts WHERE customer_id=$1 ORDER BY id DESC LIMIT 20)
 		UNION ALL (SELECT 'comment', id, post_id, left(body, 200), status, created_at FROM post_comments WHERE customer_id=$1 ORDER BY id DESC LIMIT 30)
 		UNION ALL (SELECT 'listing', id, id, left(title || ' ' || body, 200), status, created_at FROM market_listings WHERE customer_id=$1 ORDER BY id DESC LIMIT 20)
+		UNION ALL (SELECT 'house', id, id, left(title || ' ' || intro, 200), status, created_at FROM house_listings WHERE customer_id=$1 ORDER BY id DESC LIMIT 20)
 		UNION ALL (SELECT 'job', id, id, left(title || ' ' || body, 200), status, created_at FROM hire_posts WHERE customer_id=$1 ORDER BY id DESC LIMIT 20)
 		ORDER BY 6 DESC LIMIT 30`, customerID)
 	if err != nil {
@@ -2403,7 +2491,7 @@ func (a *App) CommunityPeople(ctx context.Context, q, filter string) ([]Communit
 			greatest((SELECT max(created_at) FROM posts WHERE customer_id=c.id), (SELECT max(created_at) FROM post_comments WHERE customer_id=c.id))
 		FROM community_profiles p JOIN customers c ON c.id = p.customer_id
 		WHERE `+where+` AND ($1 = '' OR c.nickname ILIKE '%' || $1 || '%' OR p.handle = lower($1) OR `+phoneHas("c.phone", "$2")+`)
-		ORDER BY p.struck_at DESC NULLS LAST, c.id DESC LIMIT 100`, q, phoneSearch(q))
+		ORDER BY p.struck_at DESC NULLS LAST, c.id DESC LIMIT 100`, q, phoneLook(q))
 	if err != nil {
 		return nil, err
 	}
@@ -2663,6 +2751,8 @@ var communityCleanup = []string{
 	`DELETE FROM post_photos ph WHERE ph.created_at < now() - interval '7 days'
 		AND NOT EXISTS (SELECT 1 FROM posts p WHERE p.media @> jsonb_build_array(jsonb_build_object('url', '` + imagePath + `' || ph.token)))
 		AND NOT EXISTS (SELECT 1 FROM market_listings l WHERE l.photos @> jsonb_build_array(jsonb_build_object('url', '` + imagePath + `' || ph.token)))
+		AND NOT EXISTS (SELECT 1 FROM house_listings h WHERE h.photos @> jsonb_build_array(jsonb_build_object('url', '` + imagePath + `' || ph.token))
+			OR h.plans @> jsonb_build_array(jsonb_build_object('url', '` + imagePath + `' || ph.token)))
 		AND NOT EXISTS (SELECT 1 FROM deal_messages m WHERE m.kind = 'photo' AND m.data->>'url' = '` + imagePath + `' || ph.token)
 		AND NOT EXISTS (SELECT 1 FROM community_profiles c WHERE c.cover = '` + imagePath + `' || ph.token)`,
 }

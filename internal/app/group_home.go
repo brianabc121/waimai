@@ -106,8 +106,12 @@ func (a *App) GroupHomeOf(ctx context.Context, customerID, groupID int64, lang s
 	if out.Code, err = groupCode(ctx, a.DB, groupID); err != nil {
 		return nil, err
 	}
-	if out.JoinGift, err = giftOffer(ctx, a.DB, g.BrandID, 0); err != nil {
-		return nil, err
+	// a meetup's group has no code to come in by, and no gift for it
+	// (MEETUP_GROUP_DESIGN HZ89, as GroupOf; review d70f746 B09…B23-7)
+	if g.MeetupID == 0 {
+		if out.JoinGift, err = giftOffer(ctx, a.DB, g.BrandID, 0); err != nil {
+			return nil, err
+		}
 	}
 	rules, err := a.groupRules(ctx)
 	if err != nil {

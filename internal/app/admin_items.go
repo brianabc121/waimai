@@ -151,7 +151,7 @@ func (a *App) SearchItems(ctx context.Context, f ItemFilter) (*ItemList, error) 
 		WHERE NOT i.archived AND b.deleted_at IS NULL AND m.deleted_at IS NULL
 		AND ($1 = '' OR i.name ILIKE $1 OR i.name_en ILIKE $1)
 		AND ($2::bigint = 0 OR m.id = $2) AND ($3::bigint = 0 OR b.id = $3)`
-	const soldOut = `(i.sold_out OR COALESCE(` + countLeftSQL + `, 1) <= 0)`
+	const soldOut = `(i.sold_out OR i.id IN ` + countOutSQL + `)`
 	out := &ItemList{Items: []AdminItemRow{}, Counts: map[string]int{}}
 	pat := like(f.Q)
 	var all, onSale, off, sold int

@@ -31,6 +31,7 @@ extend({
   'al.dial': ['手机号的国家或地区区号', 'Country code of the mobile number'],
   'al.e.code': ['验证码不对或已过期，请重新获取', 'That code is wrong or has expired. Get a new one.'],
   'al.e.wait': ['发送太频繁，请一分钟后再试', 'Please wait a minute before asking for another code'],
+  'al.e.hour': ['这个号码的验证码一直没发出去，请过一小时再试', 'Codes to this number could not be sent. Please try again in an hour.'],
   'al.e.daily': ['今天获取验证码的次数已用完，请明天再试', 'No more codes today. Please try again tomorrow.'],
   'al.e.sms': ['暂时发不了验证码，请联系门店', 'We cannot send a code right now. Please contact the store.'],
   'al.e.busy': ['操作太频繁，请稍后再试', 'Too many attempts. Please try again shortly.'],
@@ -76,7 +77,7 @@ function describe(e: unknown): string {
   switch (e.code) {
     case 'NETWORK': return t('offline')
     case 'OTP_INVALID': return t('al.e.code')
-    case 'OTP_DAILY_LIMIT': return t('al.e.daily')
+    case 'OTP_DAILY_LIMIT': return t(e.details?.retry === 'hour' ? 'al.e.hour' : 'al.e.daily')
     case 'SMS_FAILED': return t('al.e.sms')
     case 'OTP_WAIT': return t('al.e.wait')
     case 'RATE_LIMITED': return t('al.e.busy')

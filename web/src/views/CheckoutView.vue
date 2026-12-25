@@ -28,7 +28,7 @@ import { discountLabel, kindBadge } from '../coupons'
 import './storeStrings'
 import '../hqWallet'
 import { cashKeys, cashRule, type CashRule } from '../cash'
-import { apiChangeError, changeChoices, doorDue, planError, type ChangeTo } from '../change'
+import { apiChangeError, changeChoices, doorDue, planError, wayText, type ChangeTo } from '../change'
 import '../groupOrderStrings'
 import type { RunPublic } from '../runs'
 
@@ -576,10 +576,8 @@ async function submit() {
           <b>{{ t('zl.ask', { s: money(change, cur) }) }}</b>
           <label v-for="c in changeWays" :key="c.to" class="co-cway" :class="{ on: changeWay.to === c.to, off: !!c.err }" :data-testid="'co-change-' + c.to">
             <input type="radio" name="change_to" :value="c.to" :checked="changeWay.to === c.to" :disabled="!!c.err" @change="changePick = c.to" />
-            <span v-if="c.to === 'cash'"><b>{{ t('zl.cash', { s: money(c.back, cur) }) }}</b></span>
-            <span v-else-if="c.err"><b>{{ t('zl.credit', { s: money(change, cur) }) }}</b><small data-testid="co-change-why">{{ planError(c, cur) }}</small></span>
-            <span v-else-if="c.to === 'credit'"><b>{{ t('zl.credit', { s: money(c.store, cur) }) }}</b><small>{{ t('zl.credit_sub') }}</small></span>
-            <span v-else><b>{{ t('zl.notes', { b: money(c.back, cur), s: money(c.store, cur) }) }}</b></span>
+            <span><b>{{ wayText(c.to, change, changeRule, cur) }}</b><small v-if="c.err" data-testid="co-change-why">{{ planError(c, cur) }}</small>
+              <small v-else-if="c.to === 'credit'">{{ t('zl.credit_sub') }}</small></span>
           </label>
           <small>{{ quote.credit_chain ? t('zl.hint_chain', { chain: quote.credit_chain.name, n: quote.credit_chain.stores }) : t('zl.hint', { store: store ? sn(store.branch) : '' }) }}
             <template v-if="changeFirst">{{ t('zl.first') }}</template></small>

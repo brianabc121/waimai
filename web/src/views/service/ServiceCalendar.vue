@@ -6,7 +6,7 @@
 // comes next. A block opens the order; an empty spot books or locks it.
 // A store with rooms and beds can look at them instead (按房间, SERVICE_DESIGN.md §5.3).
 import { computed, onMounted, ref, watch } from 'vue'
-import { useEvery } from '../../live'
+import { useEvery, useLive } from '../../live'
 import { useRoute, useRouter } from 'vue-router'
 import { del, get, post } from '../../api'
 import { t } from '../../i18n'
@@ -34,8 +34,12 @@ async function load() {
   } catch (e) { error.value = (e as Error).message }
 }
 const now = ref(Date.now())
-onMounted(async () => { await desk.load(); await load() })
-useEvery(30000, () => { now.value = Date.now(); void load() })
+onMounted(() => void desk.load())
+useEvery(30000, () => { now.value = Date.now() })
+useLive(() => `${desk.base.value}/events`, async () => {
+  await load()
+  if (error.value) throw new Error(error.value)
+}, { quiet: true, told: true })
 watch(day, d => { void router.replace({ query: { ...route.query, day: d } }); void load() })
 watch(view, v => { void router.replace({ query: { ...route.query, view: v === 'rooms' ? 'rooms' : undefined } }) })
 const today = computed(() => todayIn(tz.value))
