@@ -68,6 +68,7 @@ const before = (await api('GET', '/admin/settings')).items.filter(i => KEYS.incl
 const restore = Object.fromEntries(KEYS.map(k => { const i = before.find(x => x.key === k); return [k, i?.source === 'admin' ? i.value : ''] }))
 await api('PUT', '/admin/settings', { values: { HELPER_CUSTOMER_ON: 'true', HELPER_MERCHANT_ON: 'true', HELPER_WORK_ON: 'true', HELPER_LOOK: 'pet', HELPER_TIPS_ON: 'false', HELPER_TIP_LIMITS: '' } })
 
+let addedWord = ''
 try {
   // ---- a visitor on a phone ----
   const cust = await open({ width: 390, height: 844 }, true)
@@ -263,6 +264,7 @@ try {
   await admin.waitForSelector(`${tid('fh-word-entry')} option[value="m.h.refund"]`, { state: 'attached' })
   await admin.selectOption(tid('fh-word-entry'), 'm.h.refund')
   const word = '退钱给顾客' + String(Date.now()).slice(-5)
+  addedWord = word
   await admin.fill(tid('fh-word-word'), word)
   await admin.click(tid('fh-word-save'))
   await admin.waitForSelector(tid('fh-note'))
@@ -405,6 +407,10 @@ try {
   step('the platform switches it off for the back office: no button, no 搜功能, no Ctrl K')
 } finally {
   await api('PUT', '/admin/settings', { values: restore })
+  // a word left by a run that stopped half way would answer the next run's questions
+  if (addedWord) {
+    for (const w of (await api('GET', '/admin/helper/added?side=merchant')).words.filter(x => x.word === addedWord)) await api('DELETE', '/admin/helper/words/' + w.id)
+  }
 }
 
 expect(errors.length === 0, 'browser errors:\n' + errors.join('\n'))

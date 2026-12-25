@@ -22,9 +22,12 @@ const days = ref<1 | 7 | 30>(7)
 const side = ref<Side | ''>('')
 const error = ref(''), note = ref(''), busy = ref(false)
 
-async function run<T>(fn: () => Promise<T>, ok = ''): Promise<T | undefined> {
-  busy.value = true; error.value = ''; note.value = ''
-  try { const r = await fn(); note.value = ok; return r } catch (e) { error.value = (e as Error).message } finally { busy.value = false }
+// run does fn; ok is what to say when it is done (a change). Reading leaves
+// what the change before said.
+async function run<T>(fn: () => Promise<T>, ok?: string): Promise<T | undefined> {
+  busy.value = true; error.value = ''
+  if (ok !== undefined) note.value = ''
+  try { const r = await fn(); if (ok !== undefined) note.value = ok; return r } catch (e) { error.value = (e as Error).message } finally { busy.value = false }
 }
 
 // ---- 概况 ----
@@ -51,7 +54,7 @@ function makeCard(m: Miss, kind: 'answer' | 'none') {
   tab.value = 'added'
 }
 async function ignore(m: Miss) {
-  const r = await run(() => post<{ ignored: number }>('/admin/helper/misses/ignore', { asks: m.asks }))
+  const r = await run(() => post<{ ignored: number }>('/admin/helper/misses/ignore', { asks: m.asks }), '')
   if (r) { note.value = t('ad.fh.m.ignored', { n: r.ignored }); misses.value = misses.value.filter(x => x !== m) }
 }
 
@@ -108,7 +111,7 @@ async function saveCard() {
   if (ok !== undefined) { form.value = null; await loadAdded() }
 }
 async function dropCard(c: Card) {
-  if (confirm(t('ad.fh.a.delete_q'))) await run(() => del(`/admin/helper/cards/${c.id}`)).then(loadAdded)
+  if (confirm(t('ad.fh.a.delete_q'))) await run(() => del(`/admin/helper/cards/${c.id}`), '').then(loadAdded)
 }
 const newWord = reactive({ entry: '', lang: 'zh', word: '', q: '' })
 const wordPicks = computed(() => {
@@ -120,7 +123,7 @@ async function addWord() {
   if (ok !== undefined) { newWord.word = ''; newWord.entry = ''; newWord.q = ''; await loadAdded() }
 }
 async function dropWord(id: number) {
-  if (confirm(t('ad.fh.a.delete_q'))) await run(() => del(`/admin/helper/words/${id}`)).then(loadAdded)
+  if (confirm(t('ad.fh.a.delete_q'))) await run(() => del(`/admin/helper/words/${id}`), '').then(loadAdded)
 }
 
 // ---- 设置 and the tips' switch: keys of /admin/settings ----
@@ -153,7 +156,7 @@ const loadTips = () => run(async () => {
   const r = await get<{ items: TipRow[]; rules: { shown: number; ignored: number } }>(`/admin/helper/tips?days=${days.value}&side=${side.value}`)
   tips.value = r.items; rules.value = r.rules
 })
-const pauseTip = (x: TipRow, paused: boolean) => run(() => post(`/admin/helper/tips/${encodeURIComponent(x.id)}/${paused ? 'pause' : 'resume'}`)).then(loadTips)
+const pauseTip = (x: TipRow, paused: boolean) => run(() => post(`/admin/helper/tips/${encodeURIComponent(x.id)}/${paused ? 'pause' : 'resume'}`), '').then(loadTips)
 
 function load() {
   switch (tab.value) {
@@ -449,5 +452,6 @@ const sideName = (s: string) => t('ad.fh.side.' + s)
 tr.fh-auto-paused td { background: #fff1ef; }
 .fh-asked { margin: 4px 0 0; padding-inline-start: 18px; font-size: 13px; }
 .adm-fh td.nowrap { white-space: nowrap; }
+.adm-fh table.data td.right { text-align: end; font-variant-numeric: tabular-nums; }
 @media (max-width: 767px) { .fh-kpis { grid-template-columns: minmax(0, 1fr); } .fh-row { grid-template-columns: minmax(0, 1fr); } .fh-row > .as-switch { justify-self: start; } .fh-nums { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 </style>
