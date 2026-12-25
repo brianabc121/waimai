@@ -3,12 +3,15 @@
 // one listed of one's own and what one recommended, each with its state
 // (审核中, 已发布, 暂停, 收起来, 被平台拿掉) and how many saw its number and
 // opened it in the last days; edit, pause or resume, delete. The "+" lists one.
+// 还在营业吗 every half year and the yellow bar's days, answered here or on
+// its page (a code again opens its page); flags waiting (HY33, HY35).
 import { computed, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
+import { ApiError } from '../../api'
 import { loadCustomer, loginRoute } from '../../customer'
 import { t } from '../../i18n'
 import { mallCountry } from '../../mall'
-import { deleteYp, myYp, pauseYp, ypError, type YpMineCard, type YpQuota } from '../../yp'
+import { confirmYp, deleteYp, myYp, pauseYp, ypDate, ypError, type YpMineCard, type YpQuota } from '../../yp'
 import MeIntro from '../me/MeIntro.vue'
 import PlazaPage from '../plaza/PlazaPage.vue'
 import YpItem from './YpItem.vue'
@@ -28,6 +31,13 @@ onMounted(async () => { if (await loadCustomer()) void load(); else void router.
 async function pause(e: YpMineCard, on: boolean) {
   note.value = ''
   try { await pauseYp(e.code, on); await load() } catch (err) { note.value = ypError(err) }
+}
+async function still(e: YpMineCard) {
+  note.value = ''
+  try { await confirmYp(e.code); note.value = t('yp.still_done'); await load() } catch (err) {
+    if (err instanceof ApiError && err.code === 'YP_PHONE_UNCHECKED') void router.push(`/directory/${e.code}`)
+    else note.value = ypError(err)
+  }
 }
 async function remove(e: YpMineCard) {
   if (!window.confirm(t('yp.del_confirm'))) return
@@ -52,6 +62,11 @@ async function remove(e: YpMineCard) {
           <h3>{{ t(head) }} <small>{{ rows.length }}</small></h3>
           <div v-for="e in rows" :key="e.code" class="row" data-testid="yp-mine-row" :data-code="e.code" :data-state="e.state">
             <YpItem :e="e" small />
+            <div v-if="e.flag_until || e.ask || (e.state === 'folded' && (e.fold_why === 'stale' || e.fold_why === 'flags'))" class="still" data-testid="yp-mine-still">
+              <span>🔔 {{ e.flag_until ? t('yp.mine_bar', { d: ypDate(e.flag_until) }) : t('yp.mine_ask') }}</span>
+              <button type="button" class="btn primary small" data-testid="yp-mine-still-go" @click="still(e)">{{ t('yp.still') }}</button>
+            </div>
+            <router-link v-if="e.flags" :to="`/directory/${e.code}`" class="flags" data-testid="yp-mine-flags">✎ {{ t('yp.mine_flags', { n: e.flags }) }} ›</router-link>
             <div class="ops">
               <span class="st" :class="e.state">{{ t('yp.st.' + e.state) }}<template v-if="e.state === 'folded' && e.fold_why"> · {{ t('yp.fold_why.' + e.fold_why) }}</template></span>
               <small>{{ t('yp.mine_stats', { r: e.reveals, v: e.views }) }}</small>
@@ -85,4 +100,7 @@ async function remove(e: YpMineCard) {
 .bad { color: var(--red); }
 .empty { text-align: center; color: var(--muted); padding: 28px 12px; line-height: 1.8; }
 .linkish { color: var(--red); }
+.still { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; padding: 8px 14px; background: #eef8f1; border-top: 1px solid #d5ecdd; font-size: 13.5px; color: #1f6a43; }
+.still span { flex: 1 1 200px; }
+.flags { display: block; padding: 7px 14px; border-top: 1px solid #f2e8da; font-size: 13px; color: #a15c07; text-decoration: none; }
 </style>

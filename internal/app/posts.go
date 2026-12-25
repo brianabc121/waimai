@@ -126,6 +126,12 @@ type FeedPost struct {
 	Folded int           `json:"folded"`
 	// Mine: the reader wrote it
 	Mine bool `json:"mine,omitempty"`
+	// Followed: the reader follows who wrote it, a person or a store
+	// (docs/FOLLOW_DESIGN.md GS44, GS45)
+	Followed bool `json:"followed,omitempty"`
+	// Tucked: on the page "关注", one of more than three in a row of the
+	// same account; the page shows "还有 N 条" in their place (GS28)
+	Tucked bool `json:"tucked,omitempty"`
 	// the store's own list: what the platform decided, and the appeal
 	Action *PostAction `json:"action,omitempty"`
 	// Stats: what it brought, for its store's list (§5.3)
@@ -999,6 +1005,27 @@ func (a *App) dressPosts(ctx context.Context, v PostViewer, ps []*postRow, allCo
 			liked[id] = true
 		}
 	}
+	// whom of the writers the reader follows: people, and stores by the
+	// brand or its head office brand
+	followedPeople, followedBrands := map[int64]bool{}, map[int64]bool{}
+	if v.CustomerID != 0 {
+		if err := rowsEach(ctx, a.DB, `SELECT target_id, false FROM customer_follows WHERE follower_id=$1 AND target_id = ANY($2)
+			UNION ALL SELECT br.id, true FROM brands br WHERE br.id = ANY($3) AND `+favKept, []any{v.CustomerID, people, brands}, func(r pgx.Rows) error {
+			var id int64
+			var brand bool
+			if err := r.Scan(&id, &brand); err != nil {
+				return err
+			}
+			if brand {
+				followedBrands[id] = true
+			} else {
+				followedPeople[id] = true
+			}
+			return nil
+		}); err != nil {
+			return err
+		}
+	}
 	likers := map[int64][]string{}
 	rows, err := a.DB.Query(ctx, `SELECT l.post_id, coalesce(nullif(c.nickname, ''), '食客') FROM (
 			SELECT post_id, customer_id, created_at, row_number() OVER (PARTITION BY post_id ORDER BY created_at) AS n
@@ -1042,6 +1069,7 @@ func (a *App) dressPosts(ctx context.Context, v PostViewer, ps []*postRow, allCo
 			}
 		}
 		p.Liked = liked[p.ID]
+		p.Followed = p.customerID != 0 && followedPeople[p.customerID] || p.customerID == 0 && followedBrands[p.brandID]
 		p.Likers = likers[p.ID]
 		if p.Likers == nil {
 			p.Likers = []string{}

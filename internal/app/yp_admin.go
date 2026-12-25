@@ -43,6 +43,9 @@ type AdminYp struct {
 	CaseID  int64    `json:"case_id,omitempty"`
 	Sources []string `json:"sources"`
 	Reports float64  `json:"reports"`
+	// what people said is wrong, open, by reason, and the yellow bar's end (HY33)
+	FlagCounts map[string]int `json:"flag_counts,omitempty"`
+	FlagUntil  *time.Time     `json:"flag_until,omitempty"`
 }
 
 // AdminYpWho is a customer as the tab names them.
@@ -63,7 +66,13 @@ type AdminYpList struct {
 	Review   int `json:"review"`
 	Reported int `json:"reported"`
 	Folded   int `json:"folded"`
+	// 报错多的 (flags open or the yellow bar), 号码投诉 open, 认领申请 waiting (HY56)
+	Flagged int `json:"flagged"`
+	Numbers int `json:"numbers"`
+	Claims  int `json:"claims"`
 }
+
+const ypFlaggedSQL = `(e.flag_until IS NOT NULL OR EXISTS (SELECT 1 FROM yp_flags f WHERE f.entry_id = e.id AND f.status = 'open'))`
 
 const ypReportedSQL = `EXISTS (SELECT 1 FROM moderation_cases c WHERE c.target_kind = 'post' AND c.target_id = e.post_id AND c.status = 'open'
 	AND 'report' = ANY(c.sources))`
@@ -85,6 +94,8 @@ func (a *App) AdminYps(ctx context.Context, tab, q, country string, offset int) 
 		where += ` AND ` + ypReportedSQL
 	case "folded":
 		where += ` AND (e.status = 'folded' OR p.status = 'folded')`
+	case "flagged":
+		where += ` AND ` + ypFlaggedSQL
 	case "all":
 	default:
 		return nil, ErrValidation("review, reported, folded or all")
@@ -140,8 +151,11 @@ func (a *App) AdminYps(ctx context.Context, tab, q, country string, offset int) 
 	if err := a.DB.QueryRow(ctx, `SELECT
 			count(*) FILTER (WHERE p.status IN ('pending', 'checking')),
 			count(*) FILTER (WHERE `+ypReportedSQL+`),
-			count(*) FILTER (WHERE e.status = 'folded' OR p.status = 'folded')
-		`+ypFrom+` WHERE e.status <> 'deleted'`).Scan(&out.Review, &out.Reported, &out.Folded); err != nil {
+			count(*) FILTER (WHERE e.status = 'folded' OR p.status = 'folded'),
+			count(*) FILTER (WHERE `+ypFlaggedSQL+`),
+			(SELECT count(*) FROM yp_number_complaints WHERE status = 'open'),
+			(SELECT count(*) FROM yp_claims WHERE status = 'pending')
+		`+ypFrom+` WHERE e.status <> 'deleted'`).Scan(&out.Review, &out.Reported, &out.Folded, &out.Flagged, &out.Numbers, &out.Claims); err != nil {
 		return nil, err
 	}
 	return out, nil
@@ -167,26 +181,33 @@ func (a *App) adminYp(ctx context.Context, e *ypRow, held bool) (*AdminYp, error
 	if err != nil && !isNoRows(err) {
 		return nil, err
 	}
-	who := func(id int64) (*AdminYpWho, error) {
-		if id == 0 {
-			return nil, nil
-		}
-		w := &AdminYpWho{ID: id}
-		err := a.DB.QueryRow(ctx, `SELECT coalesce(p.handle, ''), coalesce(c.nickname, ''),
-				(SELECT count(*) FROM yp_entries x JOIN posts xp ON xp.id = x.post_id WHERE (x.customer_id = c.id OR x.added_by = c.id)
-					AND xp.status = 'removed' AND xp.gone_at > now() - interval '90 days'),
-				p.yp_blocked_until
-			FROM customers c LEFT JOIN community_profiles p ON p.customer_id = c.id WHERE c.id=$1`, id).
-			Scan(&w.Handle, &w.Nickname, &w.Removed, &w.BlockedUntil)
-		if isNoRows(err) {
-			return nil, nil
-		}
-		return w, err
+	if e.FlagUntil != nil {
+		r.FlagUntil = e.FlagUntil
 	}
-	if r.Keeper, err = who(e.CustomerID); err != nil {
+	rows, err := a.DB.Query(ctx, `SELECT reason, count(*) FROM yp_flags WHERE entry_id=$1 AND status='open' GROUP BY reason`, e.ID)
+	if err != nil {
 		return nil, err
 	}
-	if r.Adder, err = who(e.AddedBy); err != nil {
+	for rows.Next() {
+		var k string
+		var n int
+		if err := rows.Scan(&k, &n); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		if r.FlagCounts == nil {
+			r.FlagCounts = map[string]int{}
+		}
+		r.FlagCounts[k] = n
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	if r.Keeper, err = a.adminYpWho(ctx, e.CustomerID); err != nil {
+		return nil, err
+	}
+	if r.Adder, err = a.adminYpWho(ctx, e.AddedBy); err != nil {
 		return nil, err
 	}
 	return r, nil
@@ -336,4 +357,22 @@ func (a *App) BlockYpKeeper(ctx context.Context, actor AdminActor, id int64, day
 		}
 		return adminAudit(ctx, tx, actor, "yp.block", "customer", who, map[string]any{"entry_id": id, "days": days, "note": note})
 	})
+}
+
+// adminYpWho names a customer for the platform's tabs (nil: none).
+func (a *App) adminYpWho(ctx context.Context, id int64) (*AdminYpWho, error) {
+	if id == 0 {
+		return nil, nil
+	}
+	w := &AdminYpWho{ID: id}
+	err := a.DB.QueryRow(ctx, `SELECT coalesce(p.handle, ''), coalesce(c.nickname, ''),
+			(SELECT count(*) FROM yp_entries x JOIN posts xp ON xp.id = x.post_id WHERE (x.customer_id = c.id OR x.added_by = c.id)
+				AND xp.status = 'removed' AND xp.gone_at > now() - interval '90 days'),
+			p.yp_blocked_until
+		FROM customers c LEFT JOIN community_profiles p ON p.customer_id = c.id WHERE c.id=$1`, id).
+		Scan(&w.Handle, &w.Nickname, &w.Removed, &w.BlockedUntil)
+	if isNoRows(err) {
+		return nil, nil
+	}
+	return w, err
 }

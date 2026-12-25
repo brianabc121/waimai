@@ -143,10 +143,17 @@ func (s *Server) myFavorite(c *gin.Context) {
 	reply(c, gin.H{"favorite": on}, err)
 }
 
+// setMyFavorite keeps a store or lets it go: following it (follows.go). The
+// answer says so in the old word and the new, with the store's followers.
 func (s *Server) setMyFavorite(c *gin.Context) {
 	if cu, ok := s.me(c); ok {
 		on := c.Request.Method == http.MethodPut
-		reply(c, gin.H{"favorite": on}, s.App.SetFavorite(c, cu.ID, c.Param("slug"), on))
+		st, err := s.App.FollowStore(c, cu.ID, c.Param("slug"), followSource(c), on)
+		if err != nil {
+			reply(c, nil, err)
+			return
+		}
+		reply(c, gin.H{"favorite": st.Followed, "followed": st.Followed, "starred": st.Starred, "followers": st.Followers}, nil)
 	}
 }
 
