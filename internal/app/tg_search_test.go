@@ -114,7 +114,8 @@ func TestTgWords(t *testing.T) {
 	if w := tgWordOf(ws, other+" 外卖"); w.Why != "brand" {
 		t.Fatalf("another store's name: %+v", w)
 	}
-	if w := tgWordOf(ws, "珍珠奶茶"); !slices.Equal(w.Alias, []string{"pearl milk tea"}) {
+	// the platform's translations: another store's 珍珠奶茶 may bring its own
+	if w := tgWordOf(ws, "珍珠奶茶"); !slices.Contains(w.Alias, "pearl milk tea") {
 		t.Fatalf("the word's translations: %+v", w)
 	}
 	ideas, err := a.TgWordIdeas(ctx, s.branchID)
