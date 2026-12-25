@@ -215,7 +215,7 @@ const cur = computed(() => currentRole()?.currency || 'PHP')
       <section class="ox-panel">
         <div v-if="data && !data.posts.length" class="ox-empty" data-testid="posts-empty">{{ t('ps.empty') }}</div>
         <div v-for="p in data?.posts ?? []" :key="p.id" class="prow" :class="{ gone: p.status === 'removed' }" data-testid="store-post" :data-id="p.id" :data-status="p.status">
-          <span class="th"><img v-if="thumb(p)" :src="thumb(p)" alt="" loading="lazy" /><i v-else>{{ [...(p.body || '·')][0] }}</i></span>
+          <span class="th"><img v-small="100" v-if="thumb(p)" :src="thumb(p)" alt="" loading="lazy" /><i v-else>{{ [...(p.body || '·')][0] }}</i></span>
           <div class="main">
             <div class="txt">{{ p.body || '—' }}</div>
             <div class="sub">

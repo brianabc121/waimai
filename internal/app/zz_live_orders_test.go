@@ -9,6 +9,20 @@ import (
 	"github.com/brianabc121/waimai/internal/app"
 )
 
+// Runs after the other tests of the package, over the orders they made: the
+// ones that took in too much are found through an index of those that may
+// have (docs/PERFORMANCE_DESIGN.md P10), the same as without it.
+func TestOverpaidAreTheSame(t *testing.T) {
+	need(t)
+	var n, wrong int
+	noErr(t, testApp.DB.QueryRow(context.Background(), `SELECT count(*) FILTER (WHERE x.now), count(*) FILTER (WHERE x.now IS DISTINCT FROM x.before)
+		FROM (SELECT `+app.OwedBackSQL+` AS now, `+app.OwedBackPlain+` AS before FROM orders o WHERE o.created_at >= $1) x`, pkgStart).Scan(&n, &wrong))
+	if wrong != 0 {
+		t.Errorf("%d orders differ", wrong)
+	}
+	t.Logf("%d orders have money to give back", n)
+}
+
 // Runs after the other tests of the package, over the stores they made: the
 // screens of what is going on find their orders through small indexes, and
 // must show exactly the orders the plain conditions name, as they were before

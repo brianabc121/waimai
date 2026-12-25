@@ -39,7 +39,7 @@ async function go() {
         <h2 class="rm-title">{{ t('rv.rm_title') }}</h2>
         <div class="rm-what">
           <div class="row">
-            <template v-if="store"><img v-if="store.logo" :src="store.logo" alt="" /><span v-else class="ph">{{ store.name.slice(0, 1) }}</span>
+            <template v-if="store"><img v-small="60" v-if="store.logo" :src="store.logo" alt="" /><span v-else class="ph">{{ store.name.slice(0, 1) }}</span>
               <b class="grow">{{ store.name }}</b></template>
             <span v-else class="grow"></span>
             <ReviewStars :value="rating" :size="14" />

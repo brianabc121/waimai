@@ -41,7 +41,7 @@ const feed = () => go(storePath(slug.value) + '?tab=feed')
 <template>
   <ProfileSheet testid="store-card" :label="name" @close="emit('close')">
     <div class="pf-who">
-      <span class="pf-ava sq" :style="card?.store.color && !logo ? { background: card.store.color } : {}"><img v-if="logo" :src="logo" alt="" /><template v-else>{{ [...name][0] ?? '' }}</template></span>
+      <span class="pf-ava sq" :style="card?.store.color && !logo ? { background: card.store.color } : {}"><img v-small="80" v-if="logo" :src="logo" alt="" /><template v-else>{{ [...name][0] ?? '' }}</template></span>
       <span class="pf-nm"><b><span data-testid="pf-name">{{ name }}</span><MerchantBadge /></b>
         <small v-if="card" data-testid="pf-sub"><template v-for="(x, i) in line" :key="i"><template v-if="x"><template v-if="i"> · </template><span :class="{ star: i === 0 && card.reviews, on: i === 1 && card.open_now }">{{ x }}</span></template></template></small></span>
     </div>
@@ -50,10 +50,10 @@ const feed = () => go(storePath(slug.value) + '?tab=feed')
       <ThumbStrip :label="t('pf.store_posts')" :count="card.posts" :thumbs="card.thumbs" testid="pf-store-strip" @open="feed" />
       <template v-if="card.group">
         <a v-if="card.group.mine" class="pf-grp" :href="`/groups/${card.group.mine}`" data-testid="pf-group" data-in="1" @click.prevent="go(`/groups/${card.group.mine}`)">
-          <span class="g"><img v-if="logo" :src="logo" alt="" /><template v-else>{{ [...name][0] }}</template></span>
+          <span class="g"><img v-small="80" v-if="logo" :src="logo" alt="" /><template v-else>{{ [...name][0] }}</template></span>
           <span>{{ t('pf.in_group', { name: card.group.name }) }}</span><em>{{ t('pf.open_group') }} ›</em></a>
         <a v-else class="pf-grp" :href="`/g/${card.group.code}`" data-testid="pf-group" @click.prevent="go(`/g/${card.group.code}`)">
-          <span class="g"><img v-if="logo" :src="logo" alt="" /><template v-else>{{ [...name][0] }}</template></span>
+          <span class="g"><img v-small="80" v-if="logo" :src="logo" alt="" /><template v-else>{{ [...name][0] }}</template></span>
           <span>{{ t('pf.join_group', { name: card.group.name }) }}</span><em>{{ t('pf.join') }} ›</em></a>
       </template>
       <div class="pf-btns" :style="chat ? { gridTemplateColumns: '1fr' } : {}">

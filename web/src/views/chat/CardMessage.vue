@@ -77,7 +77,7 @@ const svcStatus = (v: CardView) => v.status?.startsWith('svc_') ? t('bk.st.' + v
 
         <!-- a product -->
         <button v-else-if="v.k === 'item'" type="button" class="cm-card cm-item" :class="{ off: v.state !== 'ok' }" data-testid="card-item" :data-state="v.state" @click="go(v)">
-          <span class="pic"><img v-if="v.pic" :src="v.pic" alt="" loading="lazy" /><i v-else>{{ (v.name ?? '').slice(0, 1) }}</i>
+          <span class="pic"><img v-small="250" v-if="v.pic" :src="v.pic" alt="" loading="lazy" /><i v-else>{{ (v.name ?? '').slice(0, 1) }}</i>
             <em v-if="stateWord(v)" class="st">{{ stateWord(v) }}</em></span>
           <span class="body">
             <b class="nm">{{ v.name }}</b>
@@ -141,7 +141,7 @@ const svcStatus = (v: CardView) => v.status?.startsWith('svc_') ? t('bk.st.' + v
         <button v-else-if="v.k === 'store'" type="button" class="cm-card cm-store" :class="{ off: v.state !== 'ok' }" data-testid="card-store" :data-state="v.state" @click="go(v)">
           <span class="cover" :style="v.cover ? { backgroundImage: `url(${v.cover})` } : {}"></span>
           <span class="body">
-            <span class="logo"><img v-if="v.logo" :src="v.logo" alt="" /><i v-else>{{ (v.name ?? '').slice(0, 1) }}</i></span>
+            <span class="logo"><img v-small="60" v-if="v.logo" :src="v.logo" alt="" /><i v-else>{{ (v.name ?? '').slice(0, 1) }}</i></span>
             <b>{{ v.name }}</b>
             <small><template v-if="v.rating">★ {{ v.rating.toFixed(1) }} · </template>{{ v.open ? t('cm.open') : t('cm.closed') }} · {{ v.open_time }}</small>
             <small>{{ [v.delivery ? t('cm.delivery') : '', v.pickup ? t('cm.pickup') : '', v.book ? t('cm.book') : ''].filter(Boolean).join(' · ') }}<template v-if="stateWord(v)"> · <em>{{ stateWord(v) }}</em></template></small>
@@ -151,7 +151,7 @@ const svcStatus = (v: CardView) => v.status?.startsWith('svc_') ? t('bk.st.' + v
 
         <!-- an invitation to one of the store's customer groups (docs/CUSTOMER_GROUP_DESIGN.md §7.1) -->
         <button v-else-if="v.k === 'group'" type="button" class="cm-card cm-group" :class="{ off: v.state !== 'ok' }" data-testid="card-group" :data-state="v.state" @click="go(v)">
-          <span class="logo"><img v-if="v.logo" :src="v.logo" alt="" /><i v-else>{{ (v.store ?? v.name ?? '').slice(0, 1) }}</i><em>{{ t('cm.group_mark') }}</em></span>
+          <span class="logo"><img v-small="60" v-if="v.logo" :src="v.logo" alt="" /><i v-else>{{ (v.store ?? v.name ?? '').slice(0, 1) }}</i><em>{{ t('cm.group_mark') }}</em></span>
           <span class="body">
             <small class="sub">{{ t('cm.group_invite') }}</small>
             <b>{{ v.name }}</b>
@@ -167,7 +167,7 @@ const svcStatus = (v: CardView) => v.status?.startsWith('svc_') ? t('bk.st.' + v
         </div>
         <!-- a second-hand listing (docs/SECONDHAND_JOBS_DESIGN.md §13) -->
         <button v-else-if="v.k === 'listing'" type="button" class="cm-card cm-item cm-listing" :class="{ off: v.state !== 'ok' }" data-testid="card-listing" :data-state="v.state" @click="go(v)">
-          <span class="pic"><img v-if="v.pic" :src="v.pic" alt="" loading="lazy" /><i v-else>{{ (v.name ?? '').slice(0, 1) }}</i>
+          <span class="pic"><img v-small="250" v-if="v.pic" :src="v.pic" alt="" loading="lazy" /><i v-else>{{ (v.name ?? '').slice(0, 1) }}</i>
             <em v-if="stateWord(v)" class="st">{{ stateWord(v) }}</em></span>
           <span class="body">
             <i class="kd">{{ t('cm.kind_listing').replace(/[[\]]/g, '') }}</i>
@@ -179,7 +179,7 @@ const svcStatus = (v: CardView) => v.status?.startsWith('svc_') ? t('bk.st.' + v
         </button>
         <!-- a news of 河马新闻 (docs/NEWS_DESIGN.md §5.5): the official mark, never a store's -->
         <button v-else-if="v.k === 'news'" type="button" class="cm-card cm-item cm-news" :class="{ off: v.state !== 'ok' }" data-testid="card-news" :data-state="v.state" @click="go(v)">
-          <span class="pic"><img v-if="v.pic" :src="v.pic" alt="" loading="lazy" /><i v-else>{{ (v.store ?? '').slice(0, 2) }}</i>
+          <span class="pic"><img v-small="250" v-if="v.pic" :src="v.pic" alt="" loading="lazy" /><i v-else>{{ (v.store ?? '').slice(0, 2) }}</i>
             <em v-if="stateWord(v)" class="st">{{ stateWord(v) }}</em></span>
           <span class="body">
             <i class="kd">{{ v.store }}<OfficialBadge /></i>
@@ -190,7 +190,7 @@ const svcStatus = (v: CardView) => v.status?.startsWith('svc_') ? t('bk.st.' + v
         </button>
         <!-- a meetup (docs/MEETUP_DESIGN.md HZ31, HZ33): read as it is now; a group's one is not for others -->
         <button v-else-if="v.k === 'meetup'" type="button" class="cm-card cm-item cm-meetup" :class="{ off: v.state !== 'ok' }" data-testid="card-meetup" :data-state="v.state" @click="go(v)">
-          <span class="pic" :style="v.meetup && !v.pic ? { background: catLook(v.meetup.category).bg } : {}"><img v-if="v.pic" :src="v.pic" alt="" loading="lazy" /><i v-else>{{ v.meetup ? catLook(v.meetup.category).icon : '' }}</i>
+          <span class="pic" :style="v.meetup && !v.pic ? { background: catLook(v.meetup.category).bg } : {}"><img v-small="250" v-if="v.pic" :src="v.pic" alt="" loading="lazy" /><i v-else>{{ v.meetup ? catLook(v.meetup.category).icon : '' }}</i>
             <em v-if="meetupWord(v)" class="st">{{ meetupWord(v) }}</em></span>
           <span class="body">
             <i class="kd">{{ t('cm.kind_meetup').replace(/[[\]]/g, '') }}</i>
@@ -217,7 +217,7 @@ const svcStatus = (v: CardView) => v.status?.startsWith('svc_') ? t('bk.st.' + v
         <!-- a booking card: a service, the person, the next free times -->
         <div v-else-if="v.k === 'svc'" class="cm-card cm-svc" :class="{ off: v.state === 'off' }" data-testid="card-svc" :data-state="v.state">
           <button type="button" class="cm-svc-h" @click="go(v)">
-            <img v-if="v.pic" :src="v.pic" alt="" loading="lazy" /><span class="body"><b>{{ v.name }}</b>
+            <img v-small="250" v-if="v.pic" :src="v.pic" alt="" loading="lazy" /><span class="body"><b>{{ v.name }}</b>
               <small>{{ [v.price ? money(v.price, v.currency) + (v.from ? ' ' + t('bk.c.from') : '') : '', v.minutes ? t('bk.minutes', { n: v.minutes }) : '', v.staff ? t('cm.svc_staff', { name: v.staff }) : ''].filter(Boolean).join(' · ') }}</small>
               <small class="sub">{{ v.store }}<template v-if="stateWord(v) && v.state !== 'full'"> · <em>{{ stateWord(v) }}</em></template></small></span></button>
           <div v-if="v.state === 'ok' && v.slots?.length" class="cm-slots"><small>{{ t(v.class ? 'cm.svc_class_free' : 'cm.svc_free') }}</small>

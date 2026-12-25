@@ -136,7 +136,7 @@ const go = (to: string) => { void router.push(to) }
     <p v-if="gone" class="muted ab-gone">{{ t('ix.ab_gone') }}</p>
     <template v-else-if="row">
       <section class="ab-head">
-        <img v-if="face" class="ab-ava" :src="face" alt="" />
+        <img v-small="80" v-if="face" class="ab-ava" :src="face" alt="" />
         <span v-else class="ab-ava" :class="'k-' + row.kind" aria-hidden="true">{{ [...name][0] || '' }}</span>
         <h2 data-testid="conv-about-name">{{ name }} <OfficialBadge v-if="row.official" /><MerchantBadge v-else-if="merchantRow(row)" /></h2>
         <p v-if="presence" class="ab-pres"><PresenceText :p="presence" /></p>

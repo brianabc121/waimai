@@ -30,9 +30,9 @@ const tagName = (p: FeedPost) => p.tag?.store?.name || p.tag?.store?.store || ''
       <div class="mo-items">
         <component :is="tab ? 'a' : RouterLink" v-for="p in d.posts" :key="p.id" v-post-seen="tab ? undefined : [p.id, 'person']" v-bind="link(p.id)"
           class="mo-it" :class="{ plain: !p.media.length }" data-testid="person-post" :data-id="p.id">
-          <span v-if="video(p)" class="mo-sq one"><img v-if="coverOf(p)" :src="coverOf(p)!.url" alt="" loading="lazy" /><i class="play" aria-hidden="true">▶</i></span>
+          <span v-if="video(p)" class="mo-sq one"><img v-small="100" v-if="coverOf(p)" :src="coverOf(p)!.url" alt="" loading="lazy" /><i class="play" aria-hidden="true">▶</i></span>
           <span v-else-if="pics(p).length" class="mo-sq" :class="'n' + pics(p).length">
-            <img v-for="(m, i) in pics(p)" :key="i" :src="m.url" alt="" loading="lazy" /></span>
+            <img v-small="100" v-for="(m, i) in pics(p)" :key="i" :src="m.url" alt="" loading="lazy" /></span>
           <span class="mo-tx">
             <span class="mo-body"><em v-if="tagName(p)" class="mo-tag" data-testid="album-tag">{{ t('pf.at_store', { store: tagName(p) }) }}</em>{{ p.body }}</span>
             <small v-if="video(p)">{{ t('pf.video') }}</small>

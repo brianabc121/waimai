@@ -147,7 +147,7 @@ const nowTone = (r: Row) => r.archived ? 'bad' : r.sold_out ? 'warn' : r.publish
               :aria-label="r.name" @change="toggle(r.item_id)" /></td>
             <td class="nowrap" :data-label="t('mx.sl.col_at')">{{ whenText(r.at) }}</td>
             <td :data-label="t('mx.col_info')"><div class="sl-item">
-              <img v-if="r.image_url" :src="r.image_url" alt="" loading="lazy" /><span v-else class="sl-noimg"></span>
+              <img v-small="60" v-if="r.image_url" :src="r.image_url" alt="" loading="lazy" /><span v-else class="sl-noimg"></span>
               <div><div><span v-if="r.code" class="ox-code">{{ r.code }}</span> <b class="ox-strong">{{ r.name }}</b>
                 <span v-if="r.hq" class="ox-tag gold">{{ t('ls.mi.hq') }}</span></div>
                 <div class="muted small">{{ r.category }}</div></div></div></td>

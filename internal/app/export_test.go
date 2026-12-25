@@ -39,6 +39,19 @@ func (a *App) MakeCityReportsAt(ctx context.Context, now time.Time, orders, stor
 	return a.makeCityReports(ctx, now, cityDataNeed{orders, stores})
 }
 
+// OnDays and BillOnDays are how the money pages ask for a store's days.
+var (
+	OnDays     = onDays
+	BillOnDays = billOnDays
+)
+
+// OwedBackSQL is the condition for the orders that took in too much, and
+// OwedBackPlain the same without the help for the index.
+var (
+	OwedBackSQL   = owedBackSQL
+	OwedBackPlain = `(` + prepaidSQL + ` AND ` + overpaidSQL + ` > ` + overpaidBackSQL + `)`
+)
+
 // OrdersOut and OrdersMade are the orders behind the riders' bar and the
 // finished tab of the kitchen's progress.
 func (a *App) OrdersOut(ctx context.Context, branchID int64) ([]*Order, error) {
@@ -873,3 +886,6 @@ func (a *App) ChangeCustomerForTest(ctx context.Context, orderID int64) (id int6
 // LevelCostCodes are the countries of the rules tried, in the order a
 // number of a shared calling code is counted for.
 var LevelCostCodes = levelCostCodes
+
+// DropSmalls is the daily clean-up's part of the small pictures.
+func (a *App) DropSmalls(ctx context.Context) error { return a.dropSmalls(ctx) }

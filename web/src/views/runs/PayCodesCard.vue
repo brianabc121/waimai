@@ -77,7 +77,7 @@ async function remove(c: PayCode) {
       </div>
       <div class="pkc-b" v-if="ed[c.channel_id]">
         <div class="row" style="gap:8px;align-items:center">
-          <img v-if="c.icon_url" :src="c.icon_url" alt="" class="pkc-icon" /><b>{{ codeName(c) }}</b>
+          <img v-small="40" v-if="c.icon_url" :src="c.icon_url" alt="" class="pkc-icon" /><b>{{ codeName(c) }}</b>
           <span v-if="saved === c.channel_id" class="tag ok">{{ t('gr.pk.saved') }}</span>
         </div>
         <label class="btn small pkc-up">{{ ed[c.channel_id].file ? t('gr.pk.change') : t('gr.pk.up') }}

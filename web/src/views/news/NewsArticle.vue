@@ -256,7 +256,7 @@ async function send(anyway = false) {
               <div v-for="(r, j) in b.rows" :key="j" class="bar"><span>{{ r[0] }}</span>
                 <i role="presentation"><s :style="{ width: Math.min(100, Number(r[1]) || 0) + '%' }"></s></i><span class="pc">{{ r[1] }}%</span></div></figure>
             <router-link v-else-if="b.t === 'store' && b.store && b.store.state === 'ok'" :to="cardLink(b.store)" class="store" data-testid="news-store">
-              <img v-if="b.store.logo" :src="b.store.logo" alt="" /><span v-else class="lg">{{ (b.store.name ?? '').slice(0, 1) }}</span>
+              <img v-small="60" v-if="b.store.logo" :src="b.store.logo" alt="" /><span v-else class="lg">{{ (b.store.name ?? '').slice(0, 1) }}</span>
               <span class="grow"><b>{{ b.store.name }}</b><small v-if="b.store.text">{{ b.store.text }}</small></span>
               <span class="go">{{ t('nw.visit') }} ›</span></router-link>
           </template>

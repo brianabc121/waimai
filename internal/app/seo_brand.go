@@ -291,7 +291,7 @@ var fsBrandTpl = fsTemplate("brand", fsCrumbs+`
 <main class="fs">
 {{template "crumbs" .Crumbs}}
 <header class="fs-head">
-{{if .Logo}}<img class="fs-logo" src="{{.Logo}}" alt="" width="64" height="64">{{end}}
+{{if .Logo}}<img class="fs-logo" src="{{.Logo}}"{{with small .Logo}} srcset="{{.}}" sizes="64px"{{end}} alt="" width="64" height="64">{{end}}
 <div><h1>{{.Name}}</h1>
 <p class="fs-sub">{{.Sub}}</p></div>
 </header>

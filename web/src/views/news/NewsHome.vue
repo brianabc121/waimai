@@ -165,7 +165,7 @@ const country = computed(() => (home.value?.country || '').toLowerCase())
         <header><b>{{ t('nw.topics') }}</b></header>
         <div class="row-scroll">
           <router-link v-for="tp in home.topics" :key="tp.slug" :to="`/news/topic/${tp.slug}`" class="card" data-testid="news-topic" :data-slug="tp.slug">
-            <img v-if="tp.pic" :src="tp.pic" alt="" loading="lazy" width="240" height="135" /><span v-else class="ph"></span>
+            <img v-small="240" v-if="tp.pic" :src="tp.pic" alt="" loading="lazy" width="240" height="135" /><span v-else class="ph"></span>
             <b>{{ tp.name }}</b><small>{{ t('nw.topic_n', { n: tp.articles }) }}</small>
           </router-link>
         </div>
