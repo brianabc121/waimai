@@ -71,17 +71,18 @@ type DoneDay struct {
 	Batches       []DoneBatch `json:"batches"`
 }
 
-// Progress loads the live page.
-func (a *App) Progress(ctx context.Context, branchID int64) (*Progress, error) {
+// Progress loads the live page; with ids, only those of its orders.
+func (a *App) Progress(ctx context.Context, branchID int64, ids ...int64) (*Progress, error) {
 	b, err := a.BranchByID(ctx, branchID)
 	if err != nil {
 		return nil, err
 	}
-	orders, err := queryOrders(ctx, a.DB, `o.branch_id=$1 AND o.kind = 'goods' AND (
+	only, args := onlyOrders(ids, branchID)
+	orders, err := queryOrders(ctx, a.DB, `o.branch_id=$1`+only+` AND o.kind = 'goods' AND (
 		(o.acceptance_status='accepted' AND o.fulfillment_status IN ('none','awaiting_handoff','awaiting_pickup'))
 		OR (o.acceptance_status='cancelled' AND o.accepted_at IS NOT NULL AND o.closed_at > now() - interval '10 minutes'
 			AND (o.release_at IS NULL OR o.release_at <= o.closed_at)))
-		ORDER BY o.accepted_at`, branchID)
+		ORDER BY o.accepted_at`, args...)
 	if err != nil {
 		return nil, err
 	}

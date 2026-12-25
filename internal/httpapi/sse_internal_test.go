@@ -147,3 +147,60 @@ func TestHubSaysUnchanged(t *testing.T) {
 		t.Fatal("dropped long ago")
 	}
 }
+
+// docs/PERFORMANCE_DESIGN.md P14: a page that may see the store's orders is
+// told which ones changed; anything else that changed, too many of them, or
+// someone who may not see orders, and it is a plain "read again".
+func TestHubNamesTheOrders(t *testing.T) {
+	h := NewHub()
+	defer h.Close()
+	desk, cook := &subscription{branch: 1, orders: true}, &subscription{branch: 1}
+	guest := &subscription{order: 7}
+	for _, s := range []*subscription{desk, cook, guest} {
+		s.ch = make(chan struct{}, 1)
+		h.add(s)
+	}
+	told := func(s *subscription) string {
+		t.Helper()
+		select {
+		case <-s.ch:
+			return string(h.told(s))
+		default:
+			return "nothing"
+		}
+	}
+	h.publish(app.Event{BranchID: 1, OrderID: 7}, false)
+	h.publish(app.Event{BranchID: 1, OrderID: 9, RiderIDs: []int64{3}}, false)
+	h.publish(app.Event{BranchID: 1, OrderID: 7}, false)
+	h.publish(app.Event{BranchID: 2, OrderID: 8}, false)
+	if got := told(desk); got != `{"orders":[7,9]}` {
+		t.Errorf("the desk: %s", got)
+	}
+	if a, b := told(cook), told(guest); a != "{}" || b != "{}" {
+		t.Errorf("numbers for those who may not see the store's orders: %s, %s", a, b)
+	}
+	// the store changed as well: everything
+	h.publish(app.Event{BranchID: 1, OrderID: 7}, false)
+	h.publish(app.Event{BranchID: 1}, false)
+	h.publish(app.Event{BranchID: 1, OrderID: 9}, false)
+	if got := told(desk); got != "{}" {
+		t.Errorf("an order and the store: %s", got)
+	}
+	// and it starts anew after that
+	h.publish(app.Event{BranchID: 1, OrderID: 9}, false)
+	if got := told(desk); got != `{"orders":[9]}` {
+		t.Errorf("afterwards: %s", got)
+	}
+	for id := range int64(changedMost + 1) {
+		h.publish(app.Event{BranchID: 1, OrderID: 100 + id}, false)
+	}
+	if got := told(desk); got != "{}" {
+		t.Errorf("too many: %s", got)
+	}
+	// hints may have been missed
+	h.publish(app.Event{BranchID: 1, OrderID: 9}, false)
+	h.publish(app.Event{}, true)
+	if got := told(desk); got != "{}" {
+		t.Errorf("after the listener was gone: %s", got)
+	}
+}
