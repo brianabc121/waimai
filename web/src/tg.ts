@@ -56,6 +56,8 @@ export interface TgBrandPlan { brand_id: number; brand_name: string; rating: num
 export interface TgPlansPage {
   currency: string; timezone: string; country: string; on: boolean; available: number
   floor: TgFloor | null; coming: TgFloor | null; brands: TgBrandPlan[]
+  // the platform keeps the merchant off the ads now (TG52)
+  blocked?: TgBlock | null
   // the floor in force at each kind of place, null where the platform set none
   floors: Record<TgKind, TgFloor | null>
 }
@@ -100,8 +102,45 @@ export interface TgClick {
   kind: TgKind; term: string; slot: number; bid: number; e: number; c: number; r: number; quality: number; next_score: number | null
   floor: number; price: number; charged: boolean; reason: string; booked: boolean; backed_at?: string; back_note: string; day: string; at: string
   viewer?: string; net?: string
+  // the merchant's appeal of it (TG38); can_appeal: charged, not given back, not appealed, within 30 days
+  appeal?: TgAppealOf; can_appeal?: boolean
 }
 export interface TgClickList { clicks: TgClick[]; more: boolean }
+// ---- the third batch, its last part (§18.6) ----
+export interface TgAppealOf { id: number; status: 'asked' | 'backed' | 'refused'; note: string; answer: string; at: string; decided_at?: string }
+// the platform keeps a merchant off the ads: why, until when (none: until lifted); the merchant never reads who
+export interface TgBlock {
+  id: number; merchant_id: number; merchant_name?: string; note: string; until?: string; by?: string; at: string
+  lifted_at?: string; lifted_by?: string; lift_note?: string; standing: boolean
+}
+// a day or a place of the numbers (TG51): spent is paid and not given back; avg and return are the server's, rounded
+export interface TgDataRow {
+  day?: string; kind?: TgKind; term?: string; shows: number; clicks: number; paid: number; spent: number; avg: number | null
+  orders: number; amount: number; return: number | null
+}
+export interface TgData { currency: string; from: string; to: string; by: 'day' | 'place'; brand_id: number; rows: TgDataRow[]; total: TgDataRow }
+// the month's bill (TG49): taken is all the charged clicks, back what was given back of them (on the click's day)
+export interface TgBillRow { day: string; brand_id: number; brand_name: string; shows: number; clicks: number; paid: number; taken: number; back: number; spent: number }
+export interface TgBill { month: string; currency: string; rows: TgBillRow[]; total: TgBillRow; open: boolean }
+// the platform's: an appeal with its click, a report of an ad, the day by country
+export interface TgAppeal {
+  id: number; merchant_id: number; status: 'asked' | 'backed' | 'refused'; note: string; answer: string; asked_by: string; at: string
+  decided_by: string; decided_at?: string; click: TgClick; others: number; others_here: number
+}
+export interface TgAppealList { appeals: TgAppeal[]; more: boolean }
+export const TG_REPORT_REASONS = ['wrong', 'misleading', 'offensive', 'other'] as const
+export interface TgReport {
+  id: number; plan_id: number; merchant_id: number; merchant_name: string; branch_name: string; brand_name: string; kind: TgKind; term: string
+  reason: string; detail: string; at: string; done_at?: string; done_by: string; answer: string; reports: number; paused: boolean
+}
+export interface TgReportList { reports: TgReport[]; more: boolean }
+export interface TgCountryDay {
+  country: string; currency: string; on: boolean; plans: number; funded: number; credit: number; clicks: number; paid: number; spent: number
+  free: number | null // clicks not charged, in tenths of a percent
+}
+export interface TgOverviewDay { enabled: boolean; countries: TgCountryDay[]; appeals: number; reports: number; words: number; blocks: number }
+// a ratio the server sends in hundredths (the return 10059 is 100.59)
+export const tgTimes = (v: number | null) => v == null ? '—' : (v / 100).toFixed(2)
 export interface TgCountry { country_code: string; currency: string; enabled: boolean; floors: TgFloor[]; coming: TgFloor[] }
 export interface TgSetup { enabled: boolean; countries: TgCountry[] }
 export interface TgPlanList { plans: TgPlan[]; more: boolean }
@@ -369,4 +408,45 @@ extend({
   'tg.r.what': ['{k}：底价 {f}，每日预算最少 {m}', '{k}: floor {f}, least daily budget {m}'],
   'tg.r.by': ['平台', 'The platform'],
   'tg.r.log_none': ['还没有改过', 'No changes yet'],
+})
+
+// the third batch, its last part (§18.6): the numbers and the month's bill,
+// appealing a click, being kept off
+extend({
+  'tg.t.data': ['数据', 'Numbers'],
+  'tg.d.days': ['最近 {n} 天', 'Last {n} days'], 'tg.d.from': ['从', 'From'], 'tg.d.to': ['到', 'To'],
+  'tg.d.by_day': ['按天', 'By day'], 'tg.d.by_place': ['按位置', 'By place'],
+  'tg.d.export': ['导出 Excel', 'Export to Excel'],
+  'tg.d.c.day': ['日期', 'Day'], 'tg.d.c.place': ['位置', 'Place'], 'tg.d.c.shows': ['曝光', 'Views'], 'tg.d.c.clicks': ['点击', 'Clicks'],
+  'tg.d.c.paid': ['收费点击', 'Paid clicks'], 'tg.d.c.spent': ['花费', 'Spent'], 'tg.d.c.avg': ['平均每次', 'Per click'],
+  'tg.d.c.orders': ['带来的订单', 'Orders brought'], 'tg.d.c.amount': ['订单金额', 'Order amount'], 'tg.d.c.return': ['投入产出比', 'Return'],
+  'tg.d.total': ['合计', 'Total'],
+  'tg.d.nearby': ['附近的店', 'Stores nearby'], 'tg.d.search': ['搜索“{w}”', 'Search “{w}”'], 'tg.d.services': ['到店服务', 'In-store services'],
+  'tg.d.none': ['这几天没有广告的数据。', 'No ad numbers for these days.'],
+  'tg.d.how': ['花费只算收了钱、没退回的点击。“带来的订单”：登录的顾客点了你这个品牌的广告（收不收钱都算）以后 24 小时内在这个品牌下的商城单，被拒、取消的不算，一张单只算给它之前最近的那次点击；没登录的点击不知道是谁下的单，不算。投入产出比 = 订单金额 ÷ 花费。只用来看效果，不按它收钱。',
+    'Spent counts only the clicks charged and not given back. Orders brought: mall orders of this brand by a signed-in customer within 24 hours after they clicked its ad (charged or not); refused or cancelled orders do not count, and an order goes to the last click before it. Clicks of people not signed in bring none, since who ordered is not known. Return = order amount ÷ spent. Only to see how the ads do: nothing is charged by it.'],
+  'tg.d.e_range': ['最多一次看 {n} 天，开始不能晚于结束', 'At most {n} days at once, the start not after the end'],
+  'tg.bl.title': ['月账单', 'Monthly bill'],
+  'tg.bl.month': ['月份', 'Month'],
+  'tg.bl.c.taken': ['扣的', 'Taken'], 'tg.bl.c.back': ['退回的', 'Given back'], 'tg.bl.c.spent': ['实际花费', 'Spent'], 'tg.bl.c.brand': ['品牌', 'Brand'],
+  'tg.bl.open': ['本月还没结束，数字还会变。', 'The month is not over yet: the numbers may still change.'],
+  'tg.bl.none': ['这个月没有广告。', 'No ads this month.'],
+  'tg.bl.how': ['扣的 = 当天收费点击的价格合计；后来退回的算在点击那天。实际花费 = 扣的 − 退回的，就是推广金里这个月的点击费。税和正式发票等平台公司主体定了再加。',
+    'Taken = the day’s charged clicks; one given back later counts on the day of the click. Spent = taken − given back: the month’s click fees from your ads credit. Tax and formal invoices come once the platform’s company is settled.'],
+  'tg.ap.open': ['申诉', 'Appeal'],
+  'tg.ap.title': ['申诉这次点击（{v}）', 'Appeal this click ({v})'],
+  'tg.ap.hint': ['觉得这次点击不该收钱（比如同一个人连点、明显是刷的），写清楚为什么。平台核实以后退回到推广金，不还当天的预算。收了钱的点击 {n} 天内能申诉，一次点击一次。',
+    'If this click should not have been charged (one person clicking again and again, or plainly fake), say why. Once the platform checks it, the price goes back into your ads credit; the day’s budget does not come back. A charged click may be appealed within {n} days, once.'],
+  'tg.ap.why': ['为什么（2–200 字）', 'Why (2 to 200 characters)'],
+  'tg.ap.send': ['提交申诉', 'Send the appeal'],
+  'tg.ap.sent': ['已提交，平台处理以后在这一行看结果。', 'Sent: the platform’s answer shows on this row.'],
+  'tg.ap.st.asked': ['申诉中', 'Appealed'], 'tg.ap.st.backed': ['申诉通过，已退回：{s}', 'Appeal let through, given back: {s}'],
+  'tg.ap.st.refused': ['申诉没通过：{s}', 'Appeal declined: {s}'],
+  'tg.ap.e_why': ['写一下为什么（至少 2 个字）', 'Say why (2 characters or more)'],
+  'tg.e.TG_APPEALED': ['这次点击已经申诉过了', 'This click was appealed already'],
+  'tg.e.TG_APPEAL_LATE': ['点击超过 30 天，不能申诉了', 'The click is more than 30 days old and cannot be appealed'],
+  'tg.e.TG_NOT_PAID': ['这次点击没收钱，或者已经退回了', 'This click was not charged, or was given back already'],
+  'tg.s.blocked': ['平台禁投', 'Kept off by the platform'],
+  'tg.n.blocked': ['平台暂停了你的竞价推广：{s}。期间广告不出、不扣钱，计划和推广金都留着。', 'The platform has kept your sponsored listings off: {s}. Meanwhile no ads show and nothing is charged; your campaigns and credit stay.'],
+  'tg.n.blocked_until': ['平台暂停了你的竞价推广到 {d}：{s}。期间广告不出、不扣钱，计划和推广金都留着。', 'The platform has kept your sponsored listings off until {d}: {s}. Meanwhile no ads show and nothing is charged; your campaigns and credit stay.'],
 })

@@ -4,13 +4,15 @@
 // three parts, the next one's rank, the floor and what it cost, all as the
 // card was shown; a click not charged says why. Who clicked is never here
 // (TG59). The price is the server's: the sum beside it only writes out how
-// the recorded numbers make it. Appeals come in the third batch.
-import { computed, onMounted, ref } from 'vue'
-import { get } from '../api'
+// the recorded numbers make it. A charged click not given back may be
+// appealed within 30 days, once (TG38, §18.6 point 1): the platform's answer
+// shows on its row.
+import { computed, onMounted, reactive, ref } from 'vue'
+import { get, post } from '../api'
 import { money, t } from '../i18n'
 import { latest } from '../retry'
 import { session } from '../session'
-import { type TgBrandPlan, type TgClick, type TgClickList, type TgPlansPage, hundredths, tgScore, tgSum } from '../tg'
+import { type TgBrandPlan, type TgClick, type TgClickList, type TgPlansPage, hundredths, tgError, tgScore, tgSum } from '../tg'
 import { clock, dayOf } from './staff/time'
 
 const base = `/merchant/branches/${session.branchId!}/tg`
@@ -48,6 +50,26 @@ const free = computed(() => clicks.value.filter(c => !c.charged || c.backed_at))
 const rows = computed(() => show.value === 'paid' ? paid.value : show.value === 'free' ? free.value : clicks.value)
 const m = (v: number, c: TgClick) => money(v, c.currency)
 const when = (iso: string) => day.value ? clock(iso, tz.value) : `${dayOf(iso, tz.value)} ${clock(iso, tz.value)}`
+// appealing a click: the form opens under its row
+const ap = reactive({ id: 0, note: '', error: '', busy: false })
+const notice = ref('')
+function openAppeal(c: TgClick) { Object.assign(ap, { id: c.id, note: '', error: '' }); notice.value = '' }
+async function appeal(c: TgClick) {
+  if (ap.busy) return
+  const note = ap.note.trim()
+  if ([...note].length < 2) { ap.error = t('tg.ap.e_why'); return }
+  ap.busy = true; ap.error = ''
+  try {
+    const r = await post<{ click: TgClick }>(`${base}/clicks/${c.id}/appeal`, { note })
+    if (list.value) list.value = { ...list.value, clicks: list.value.clicks.map(x => x.id === c.id ? r.click : x) }
+    ap.id = 0; notice.value = t('tg.ap.sent')
+  } catch (e) { ap.error = tgError(e); await load() } finally { ap.busy = false }
+}
+function appealSays(c: TgClick): string {
+  const a = c.appeal
+  if (!a) return ''
+  return a.status === 'asked' ? t('tg.ap.st.asked') : t('tg.ap.st.' + a.status, { s: a.answer })
+}
 function how(c: TgClick): string {
   if (c.backed_at) return t('tg.cl.backed', { s: c.back_note })
   if (!c.charged) return t('tg.cl.r.' + c.reason)
@@ -71,14 +93,16 @@ function how(c: TgClick): string {
       <button class="chip" :class="{ on: show === 'free' }" data-testid="tg-cl-free" @click="show = 'free'">{{ t('tg.cl.free', { n: free.length }) }}</button>
     </div>
     <div v-if="error" class="banner bad">{{ error }}</div>
+    <div v-if="notice" class="banner ok" data-testid="tg-ap-notice" @click="notice = ''">{{ notice }}</div>
     <div class="ox-panel">
       <div class="ox-scroll">
         <table class="data" data-testid="tg-cl-list">
           <thead><tr><th>{{ t('tg.c.time') }}</th><th>{{ t('tg.cl.c.where') }}</th><th class="r">{{ t('tg.cl.c.bid') }}</th><th>{{ t('tg.cl.c.q') }}</th>
-            <th class="r">{{ t('tg.cl.c.next') }}</th><th class="r">{{ t('tg.cl.c.floor') }}</th><th class="r">{{ t('tg.cl.c.price') }}</th><th>{{ t('tg.cl.c.how') }}</th></tr></thead>
+            <th class="r">{{ t('tg.cl.c.next') }}</th><th class="r">{{ t('tg.cl.c.floor') }}</th><th class="r">{{ t('tg.cl.c.price') }}</th><th>{{ t('tg.cl.c.how') }}</th><th></th></tr></thead>
           <tbody>
-            <tr v-for="c in rows" :key="c.id" data-testid="tg-cl-row" :data-reason="c.reason || undefined" :data-charged="c.charged && !c.backed_at ? '1' : undefined"
-              :class="{ free: !c.charged || c.backed_at }">
+            <template v-for="c in rows" :key="c.id">
+            <tr data-testid="tg-cl-row" :data-reason="c.reason || undefined" :data-charged="c.charged && !c.backed_at ? '1' : undefined"
+              :data-appeal="c.appeal?.status" :class="{ free: !c.charged || c.backed_at }">
               <td class="nowrap">{{ when(c.at) }}<div v-if="!brand && brands.length > 1" class="small muted">{{ c.brand_name }}</div></td>
               <td class="nowrap">{{ c.kind === 'search' ? t('tg.cl.at_search', { w: c.term, n: c.slot }) : c.kind === 'services' ? t('tg.cl.at_services', { n: c.slot }) : t('tg.cl.at', { n: c.slot }) }}</td>
               <td class="r">{{ m(c.bid, c) }}</td>
@@ -86,9 +110,21 @@ function how(c: TgClick): string {
               <td class="r">{{ c.next_score ? tgScore(c.next_score) : t('tg.cl.nobody') }}</td>
               <td class="r">{{ m(c.floor, c) }}</td>
               <td class="r"><b v-if="c.charged && !c.backed_at" data-testid="tg-cl-price">{{ m(c.price, c) }}</b><span v-else>{{ t('tg.cl.free_word') }}</span></td>
-              <td class="how" :class="{ mono: c.charged && !c.backed_at && !!c.next_score }">{{ how(c) }}</td>
+              <td class="how"><span :class="{ mono: c.charged && !c.backed_at && !!c.next_score }">{{ how(c) }}</span>
+                <div v-if="c.appeal" class="appeal" :class="c.appeal.status" data-testid="tg-ap-state">{{ appealSays(c) }}</div></td>
+              <td class="r"><button v-if="c.can_appeal" class="btn small" data-testid="tg-ap-open" @click="openAppeal(c)">{{ t('tg.ap.open') }}</button></td>
             </tr>
-            <tr v-if="list && !rows.length"><td colspan="8" class="ox-empty">{{ t('tg.cl.none') }}</td></tr>
+            <tr v-if="ap.id === c.id" class="ap-row"><td colspan="9">
+              <form class="stack ap" data-testid="tg-ap-form" @submit.prevent="appeal(c)">
+                <b>{{ t('tg.ap.title', { v: m(c.price, c) }) }}</b>
+                <span class="s">{{ t('tg.ap.hint', { n: 30 }) }}</span>
+                <label class="s">{{ t('tg.ap.why') }}<textarea v-model="ap.note" maxlength="200" rows="2" data-testid="tg-ap-note"></textarea></label>
+                <div v-if="ap.error" class="banner bad" data-testid="tg-ap-error">{{ ap.error }}</div>
+                <div class="row" style="gap:8px"><button class="btn primary small" :disabled="ap.busy" data-testid="tg-ap-send">{{ t('tg.ap.send') }}</button>
+                  <button type="button" class="btn small" @click="ap.id = 0">{{ t('cancel') }}</button></div>
+              </form></td></tr>
+            </template>
+            <tr v-if="list && !rows.length"><td colspan="9" class="ox-empty">{{ t('tg.cl.none') }}</td></tr>
           </tbody>
         </table>
       </div>
@@ -113,6 +149,11 @@ function how(c: TgClick): string {
 .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12.5px; }
 .how { font-size: 13px; }
 tr.free td { color: #9a8a7c; }
+.appeal { margin-top: 3px; font-size: 12.5px; color: #6b4a00; }
+.appeal.backed { color: #2f6b3a; } .appeal.refused { color: #8a1f17; }
+.ap-row td { background: #fdf8f1; }
+.ap { gap: 6px; max-width: 640px; }
+.ap textarea { display: block; width: 100%; margin-top: 4px; font: inherit; font-size: 14px; }
 .foot { padding: 8px 4px 0; gap: 10px; flex-wrap: wrap; }
 .s { color: var(--muted); font-size: 12.5px; }
 .rules { margin: 0; font-size: 13px; color: #4a3428; background: #f3ece2; border-radius: 10px; padding: 10px 12px; line-height: 1.6; }
