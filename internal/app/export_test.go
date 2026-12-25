@@ -886,3 +886,6 @@ func (a *App) ChangeCustomerForTest(ctx context.Context, orderID int64) (id int6
 // LevelCostCodes are the countries of the rules tried, in the order a
 // number of a shared calling code is counted for.
 var LevelCostCodes = levelCostCodes
+
+// DropSmalls is the daily clean-up's part of the small pictures.
+func (a *App) DropSmalls(ctx context.Context) error { return a.dropSmalls(ctx) }

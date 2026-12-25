@@ -310,7 +310,7 @@ active.value = api
   <div v-else :class="ipad ? 'tablet' : 'phone wide'" :style="{ paddingBottom: 0, ...themeVars(store?.theme) }" data-test="table-own-page">
     <div class="topbar">
       <div class="row between">
-        <h1 class="row" style="gap:8px"><img v-if="store?.logo" :src="store.logo" alt="" class="logo" />{{ access?.store_name ?? t('dine_in') }}<span v-if="access"> · {{ t('table') }} {{ access.table_name }}</span></h1>
+        <h1 class="row" style="gap:8px"><img v-small="60" v-if="store?.logo" :src="store.logo" alt="" class="logo" />{{ access?.store_name ?? t('dine_in') }}<span v-if="access"> · {{ t('table') }} {{ access.table_name }}</span></h1>
         <LangButton class="lang" />
       </div>
     </div>

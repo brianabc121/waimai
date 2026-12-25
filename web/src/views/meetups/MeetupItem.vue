@@ -18,7 +18,7 @@ const note = computed(() => doneText(props.m) || phaseText(props.m) || progressT
 <template>
   <component :is="still ? 'div' : RouterLink" :to="still ? undefined : to ?? meetupPath(m)" class="mi" :class="{ stopped }" data-testid="meetup-item" :data-code="m.code" :data-phase="m.phase">
     <span class="cv" :style="m.cover ? {} : { background: look.bg }">
-      <img v-if="m.cover" :src="m.cover" alt="" loading="lazy" decoding="async" /><i v-else aria-hidden="true">{{ look.icon }}</i>
+      <img v-small="130" v-if="m.cover" :src="m.cover" alt="" loading="lazy" decoding="async" /><i v-else aria-hidden="true">{{ look.icon }}</i>
       <em v-if="m.host_kind === 'brand'" class="store">{{ t('hz.store_mark') }}</em>
     </span>
     <span class="bd">

@@ -19,7 +19,7 @@ defineProps<{ job: JobCard; applied?: boolean; to?: RouteLocationRaw; on?: boole
     <div class="jtags"><span v-for="(x, i) in tagsOf(job)" :key="i" :class="{ hot: x.hot, gig: x.gig }">{{ x.text }}</span></div>
     <div class="js">
       <span v-if="job.store.person" class="logo person" aria-hidden="true"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="8" r="3.5" /><path d="M5 20a7 7 0 0 1 14 0" /></svg></span>
-      <img v-else-if="job.store.brand.logo" class="logo" :src="job.store.brand.logo" alt="" loading="lazy" decoding="async" />
+      <img v-small="60" v-else-if="job.store.brand.logo" class="logo" :src="job.store.brand.logo" alt="" loading="lazy" decoding="async" />
       <span v-else-if="job.store.hire_only" class="logo gold">{{ brandName(job.store.brand).slice(0, 1) }}</span>
       <span v-else class="logo" :style="{ background: job.store.brand.color || '#9b1c1c' }">{{ brandName(job.store.brand).slice(0, 1) }}</span>
       <span class="sn">{{ brandName(job.store.brand) }}</span>

@@ -460,13 +460,20 @@ func TestReviewB11HeroAfterVideo(t *testing.T) {
 	ctx := context.Background()
 	a := seoApp(t)
 	s := newStore(t, true)
-	_, err := a.AddMedia(ctx, s.branchID, app.Upload{Data: fakeMP4(4000)}, app.MediaInput{})
+	vid, err := a.AddMedia(ctx, s.branchID, app.Upload{Data: fakeMP4(4000)}, app.MediaInput{})
 	noErr(t, err)
 	img, err := a.AddMedia(ctx, s.branchID, app.Upload{Data: tinyJPEG}, app.MediaInput{})
 	noErr(t, err)
 	h := pageAt(t, a, "/mall/s/"+s.slug)
 	if h.Preload == "" || !strings.HasSuffix(h.Preload, img.URL) {
 		t.Fatalf("the picture at the top: %q, want %s", h.Preload, img.URL)
+	}
+	// with a cover the slides open with that, and fetch no other picture
+	// (docs/PERFORMANCE_DESIGN.md P11)
+	vid, err = a.SetMediaPoster(ctx, s.branchID, vid.ID, app.Upload{Data: tinyJPEG})
+	noErr(t, err)
+	if h = pageAt(t, a, "/mall/s/"+s.slug); !strings.HasSuffix(h.Preload, vid.PosterURL) || strings.Contains(h.Body, img.URL) {
+		t.Fatalf("the picture at the top: %q, want %s", h.Preload, vid.PosterURL)
 	}
 }
 

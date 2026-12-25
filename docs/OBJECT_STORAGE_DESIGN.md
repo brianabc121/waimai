@@ -427,6 +427,7 @@ brian 2026-11-29 回复“按照这个方案全面落实代码”，15 个问题
 做法：
 
 - 每张表加一个 `object` 字段（`store_media` 另有 `poster_object`），记上传登记表里的编号；原来存文件内容的字段改成可空。开着对象存储时新文件只写 `object`，不再往数据库里存内容；以前存在数据库里的照旧能读。迁移 `00096_file_objects.sql`。
+- 小图（2026-12-24 起，[PERFORMANCE_DESIGN.md](PERFORMANCE_DESIGN.md) P11）：公开图片旁边另放一份宽 320 的，键是 `p/<编号>-s.jpg`，登记的用途是 `small`，表 `image_smalls`；原图删了它跟着删，“搬迁旧文件”也搬它。
 - 文件地址不变（`/api/v1/media/<编号>`、`/api/v1/chat-images/<编号>`、`/api/v1/customer/avatar` 等），权限检查也不变。文件在对象存储时，这些地址检查完权限后跳转：公开文件跳到 CDN；私有文件跳到一个 5 分钟有效的读取地址。
 - 浏览器直传：先按用途申请上传地址（商家 `/merchant/branches/<店>/uploads`，顾客 `/customer/uploads`，骑手 `/rider/uploads`，平台 `/admin/uploads`），传完后调原来的上传接口，不带文件，只带 `?upload=<上传编号>`。服务器这时才检查文件并放到正式位置。上传地址只能由申请的人用，只能用在申请时说的用途上。直传失败自动改为经服务器上传。
 - 检查：JPEG 整个读出来解码；视频、动图、PNG、WebP 只读开头几十个字节判断类型（说是视频、内容是网页的会被拒绝并删除）。大小在申请时就按类型限制（图片 2 MB、动图 8 MB、视频 20 MB）。

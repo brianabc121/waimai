@@ -223,7 +223,7 @@ const day = (iso: string) => new Date(iso).toLocaleDateString(intlTag(), { month
       </div>
       <template v-if="goView">
         <div class="card nwc" data-testid="compose-go" :data-gorder="goView.gorder ? 1 : 0">
-          <img v-if="goView.pic" :src="goView.pic" alt="" />
+          <img v-small="100" v-if="goView.pic" :src="goView.pic" alt="" />
           <span><i>{{ t('gc.kind') }} · {{ t('gc.w.topic') }}</i><b>{{ goView.title }}</b><small>{{ goView.sub }}</small></span>
         </div>
         <p v-if="goView.gorder" class="note" data-testid="compose-go-note">👁 {{ t('gc.w.gorder_note') }}</p>
@@ -244,7 +244,7 @@ const day = (iso: string) => new Date(iso).toLocaleDateString(intlTag(), { month
       </div>
       <div v-else class="pics">
         <div v-for="p in form.photos" :key="p.key" class="pic" data-testid="compose-photo" :data-busy="p.busy || null">
-          <img :src="p.url" alt="" />
+          <img v-small="130" :src="p.url" alt="" />
           <span v-if="p.busy" class="up">{{ t('pz.uploading') }}</span>
           <button type="button" class="x" :aria-label="t('ps.remove')" @click="removePhoto(p.key)">✕</button>
         </div>
@@ -292,7 +292,7 @@ const day = (iso: string) => new Date(iso).toLocaleDateString(intlTag(), { month
           <p v-if="!orders.length" class="muted">{{ t('pz.tag_empty') }}</p>
           <div v-for="o in orders" :key="o.order_no" class="ord" :class="{ on: pickOrder === o.order_no }" data-testid="tag-order" :data-order="o.order_no">
             <label class="oh"><input type="radio" :checked="pickOrder === o.order_no" @change="pickIt(o.order_no)" />
-              <span class="lg" :style="o.store.color && !o.store.logo ? { background: o.store.color } : {}"><img v-if="o.store.logo" :src="o.store.logo" alt="" /><template v-else>{{ [...storeName(o)][0] }}</template></span>
+              <span class="lg" :style="o.store.color && !o.store.logo ? { background: o.store.color } : {}"><img v-small="60" v-if="o.store.logo" :src="o.store.logo" alt="" /><template v-else>{{ [...storeName(o)][0] }}</template></span>
               <b>{{ storeName(o) }}</b><small>{{ day(o.at) }} · {{ t('pz.tag_items', { n: o.items.length }) }}</small></label>
             <div v-if="pickOrder === o.order_no && o.items.length" class="its">
               <label v-for="it in o.items" :key="it.id"><input type="checkbox" :checked="pickItems.includes(it.id)" :data-item="it.id" @change="toggleItem(it.id)" /> {{ itemName(it) }}</label>

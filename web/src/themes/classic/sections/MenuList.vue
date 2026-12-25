@@ -56,7 +56,7 @@ defineExpose({ scrollTo })
       <h2>{{ t('signature') }}</h2>
       <div class="strip">
         <button v-for="it in featured" :key="it.id" class="hcard" data-hm="add" @click="$emit('add', it)">
-          <img v-if="it.image" :src="it.image" :alt="it.name" decoding="async" /><div v-else class="ph">{{ it.name.slice(0, 1) }}</div>
+          <img v-if="it.image" v-small="150" :src="it.image" :alt="it.name" decoding="async" /><div v-else class="ph">{{ it.name.slice(0, 1) }}</div>
           <div class="bold clamp2" :title="it.name">{{ it.name }}</div>
           <div class="row between"><span class="price">{{ money(it.price) }}</span><span class="plus">+<template v-if="qtyOf(it.id)"> {{ qtyOf(it.id) }}</template></span></div>
         </button>
@@ -75,7 +75,7 @@ defineExpose({ scrollTo })
           <h2>{{ c.name }}<span v-if="c.required" class="must">{{ t('required') }}</span></h2>
           <div class="items">
             <div v-for="it in c.items" :key="it.id" class="card item" :class="{ off: !it.available }" :data-item="it.id" data-hm="item" :data-id="it.id" @click="$emit('show', it)">
-              <img v-if="it.image" :src="it.image" :alt="it.name" loading="lazy" decoding="async" />
+              <img v-if="it.image" v-small="mode === 'grid' ? 200 : 104" :src="it.image" :alt="it.name" loading="lazy" decoding="async" />
               <div v-else class="ph">{{ it.name.slice(0, 1) }}</div>
               <div class="grow">
                 <div class="bold clamp2" :title="it.name">{{ it.name }}</div>
