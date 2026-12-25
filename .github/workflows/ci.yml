@@ -73,7 +73,7 @@ jobs:
       # (e2e/ci-apt.sh: a slow mirror is given up on and tried again, not waited for)
       - run: bash e2e/ci-apt.sh ffmpeg poppler-utils
       # MinIO publishes no ready-made server any more; it is built once and kept.
-      - uses: actions/cache@v4
+      - uses: actions/cache@v6
         id: minio
         with:
           path: ~/minio-bin
@@ -246,7 +246,7 @@ jobs:
           bash e2e/ci-browser.sh
       # an object store for e2e/plaza-video.cjs: long videos go to one in pieces
       # (docs/PLAZA_VIDEO_DESIGN.md §7); the backend job keeps the built one
-      - uses: actions/cache@v4
+      - uses: actions/cache@v6
         id: minio
         if: matrix.group == 1
         with:
