@@ -279,13 +279,19 @@ const merchantStatus = `CASE WHEN m.deleted_at IS NOT NULL THEN 'deleted' ELSE m
 // localDayStart is the start of today in a branch's own time zone.
 const localDayStart = `(date_trunc('day', now() AT TIME ZONE b.timezone) AT TIME ZONE b.timezone)`
 
-const merchantRowCols = `m.id, m.name, ` + merchantStatus + `, m.contact_name, m.contact_phone, m.contact_phone_ext, m.note, m.suspend_reason,
+// merchantOrders counts the orders of merchant m since a moment, store by
+// store: an order is found by its store and time (an order's merchant is its
+// store's, the table's foreign key sees to that).
+func merchantOrders(since string) string {
+	return `(SELECT COALESCE(sum((SELECT count(*) FROM orders o WHERE o.branch_id = b.id AND o.created_at >= ` + since + `)), 0)::int
+		FROM branches b WHERE b.merchant_id = m.id)`
+}
+
+var merchantRowCols = `m.id, m.name, ` + merchantStatus + `, m.contact_name, m.contact_phone, m.contact_phone_ext, m.note, m.suspend_reason,
 	m.suspended_at, m.deleted_at, m.created_at,
 	(SELECT count(*) FROM branches b WHERE b.merchant_id = m.id AND b.deleted_at IS NULL),
 	coalesce((SELECT array_agg(b.slug ORDER BY b.id) FROM branches b WHERE b.merchant_id = m.id AND b.deleted_at IS NULL), '{}'),
-	(SELECT count(*) FROM orders o JOIN branches b ON b.id = o.branch_id
-		WHERE o.merchant_id = m.id AND o.created_at >= ` + localDayStart + `),
-	(SELECT count(*) FROM orders o WHERE o.merchant_id = m.id AND o.created_at >= now() - interval '7 days'),
+	` + merchantOrders(localDayStart) + `, ` + merchantOrders(`now() - interval '7 days'`) + `,
 	m.source, EXISTS (SELECT 1 FROM branches b WHERE b.merchant_id = m.id AND b.deleted_at IS NULL AND b.opened_at IS NULL),
 	CASE WHEN m.reviewed_at IS NULL THEN m.new_until END,
 	(SELECT count(*) FROM merchant_flags f WHERE f.merchant_id = m.id AND f.cleared_at IS NULL), m.archived_at IS NOT NULL`

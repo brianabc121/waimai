@@ -1015,25 +1015,26 @@ type FeeStatement struct {
 // feeStatementMonths is how many months back the statements go.
 const feeStatementMonths = 24
 
-// feeBookTZ is the zone a merchant's fee book counts its days and months in.
-const feeBookTZ = `COALESCE(wallet_book_tz(-$1::bigint), (SELECT b.timezone FROM branches b WHERE b.merchant_id = $1::bigint
-	ORDER BY b.deleted_at IS NOT NULL, b.id LIMIT 1), 'UTC')`
-
 // feeStatements works the months out of the book's postings on fee_due,
 // oldest first, and answers the newest feeStatementMonths, newest first.
-// Months in which nothing moved are left out.
+// Months in which nothing moved are left out. The months that are over were
+// added up once (fee_months); what came after them is read from the book,
+// and the whole book when a kept month is known not to match it.
 func (a *App) feeStatements(ctx context.Context, merchantID int64, currency string) ([]FeeStatement, error) {
 	var all []FeeStatement
 	var now string
-	if err := a.DB.QueryRow(ctx, `SELECT to_char(now() AT TIME ZONE `+feeBookTZ+`, 'YYYY-MM')`, merchantID).Scan(&now); err != nil {
+	if err := a.DB.QueryRow(ctx, `SELECT to_char(now() AT TIME ZONE `+feeBookZone("$1::bigint")+`, 'YYYY-MM')`, merchantID).Scan(&now); err != nil {
 		return nil, err
 	}
-	err := rowsEach(ctx, a.DB, `SELECT to_char(j.created_at AT TIME ZONE `+feeBookTZ+`, 'YYYY-MM') AS month, j.kind,
-			COALESCE(f.source, ''), count(*)::int, sum(p.amount)::bigint
-		FROM wallet_accounts w JOIN wallet_postings p ON p.account_id = w.id JOIN wallet_journals j ON j.id = p.journal_id
-			LEFT JOIN order_fees f ON f.order_id = j.order_id AND j.kind = 'fee_charge'
-		WHERE w.merchant_id = $1 AND w.kind = 'fee_due' AND w.currency = $2
-		GROUP BY 1, 2, 3 ORDER BY 1, array_position(ARRAY['mall', 'web', 'dine_in', 'staff', 'walk_in', 'platform'], COALESCE(f.source, '')), 2`,
+	err := rowsEach(ctx, a.DB, `WITH k AS MATERIALIZED (SELECT w.id, w.merchant_id, `+feeBookZone("w.merchant_id")+` AS tz,
+				CASE WHEN NOT EXISTS (SELECT 1 FROM stored_faults s WHERE s.kind = '`+faultFeeMonth+`' AND s.ref_id = w.id AND s.fixed_at IS NULL)
+					THEN c.month END AS after
+			FROM wallet_accounts w LEFT JOIN fee_months_closed c ON c.account_id = w.id
+			WHERE w.merchant_id = $1 AND w.kind = 'fee_due' AND w.currency = $2)
+		SELECT to_char(x.month, 'YYYY-MM'), x.kind, x.source, x.lines, x.amount
+		FROM (SELECT m.month, m.kind, m.source, m.lines, m.amount FROM k JOIN fee_months m ON m.account_id = k.id AND m.month <= k.after
+			UNION ALL SELECT l.month, l.kind, l.source, l.lines, l.amount FROM (`+feeMonthLines+`) l) x
+		ORDER BY x.month, array_position(ARRAY['mall', 'web', 'dine_in', 'staff', 'walk_in', 'platform'], x.source), x.kind`,
 		[]any{merchantID, currency}, func(r pgx.Rows) error {
 			var month, kind, source string
 			var n int

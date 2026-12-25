@@ -70,12 +70,22 @@ func (a *App) checkWalletSince(ctx context.Context, sinceJ, sinceP int64) ([]str
 	}); err != nil {
 		return nil, err
 	}
-	// W2
-	if err := rowsEach(ctx, a.DB, `SELECT w.id, w.kind, w.balance, COALESCE(sum(p.amount), 0), w.posting_seq, count(p.id)
-		FROM wallet_accounts w LEFT JOIN wallet_postings p ON p.account_id = w.id
-		WHERE $1 = 0 OR EXISTS (SELECT 1 FROM wallet_postings x WHERE x.account_id = w.id AND x.id > $1)
-		GROUP BY w.id HAVING w.balance <> COALESCE(sum(p.amount), 0) OR (w.customer_id IS NOT NULL AND w.balance < 0)
-			OR w.posting_seq <> count(p.id)`, []any{sinceP}, func(r pgx.Rows) error {
+	// W2: the whole books are added up from each account's first posting;
+	// the hourly check goes on from what an account held before the first
+	// posting written since, which the checks before this one went over
+	// (docs/RECOMPUTE_DESIGN.md CF10)
+	adds := `SELECT w.id AS account_id, COALESCE(sum(p.amount), 0) AS sum, count(p.id) AS n
+			FROM wallet_accounts w LEFT JOIN wallet_postings p ON p.account_id = w.id WHERE $1 = 0 GROUP BY w.id`
+	if !full {
+		adds = `SELECT p.account_id, f.held + sum(p.amount) AS sum, f.seq - 1 + count(*) AS n
+			FROM (SELECT n.account_id, n.seq, COALESCE((SELECT b.balance_after FROM wallet_postings b
+						WHERE b.account_id = n.account_id AND b.seq = n.seq - 1), 0) AS held
+					FROM (SELECT x.account_id, min(x.seq) AS seq FROM wallet_postings x WHERE x.id > $1 GROUP BY 1) n) f
+				JOIN wallet_postings p ON p.account_id = f.account_id AND p.seq >= f.seq GROUP BY p.account_id, f.held, f.seq`
+	}
+	if err := rowsEach(ctx, a.DB, `SELECT w.id, w.kind, w.balance, k.sum, w.posting_seq, k.n
+		FROM (`+adds+`) k JOIN wallet_accounts w ON w.id = k.account_id
+		WHERE w.balance <> k.sum OR (w.customer_id IS NOT NULL AND w.balance < 0) OR w.posting_seq <> k.n`, []any{sinceP}, func(r pgx.Rows) error {
 		var id, bal, sum, seq, n int64
 		var kind string
 		if err := r.Scan(&id, &kind, &bal, &sum, &seq, &n); err != nil {
