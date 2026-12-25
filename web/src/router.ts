@@ -201,6 +201,8 @@ export const router = createRouter({
     { path: '/homes/wanted/:code([A-Za-z0-9]{8})/edit', component: () => import('./views/homes/WantEdit.vue'), props: true },
     { path: '/me/viewings', component: () => import('./views/homes/MyViewings.vue') },
     { path: '/homes/:code([A-Za-z0-9]{8})', component: () => import('./views/homes/HomePage.vue'), props: true },
+    // a building's page (FY75)
+    { path: '/homes/b/:code([A-Za-z0-9]{8})', component: () => import('./views/homes/HomeBuilding.vue'), props: true },
     { path: '/homes/:code([A-Za-z0-9]{8})/edit', component: () => import('./views/homes/HomeEdit.vue'), props: true },
     { path: '/me/homes', component: () => import('./views/homes/HomeMine.vue') },
     { path: '/me/level', component: () => import('./views/me/MyLevel.vue') },

@@ -17,7 +17,8 @@ import AdMark from '../mall/AdMark.vue'
 import { houseMoney, housePrice, houseShape, houseUpfrontLine, houseWhere, monthly, moveText, phaseName, roleName, updatedText, videoClock, type HouseCard } from '../../homes'
 import { avatarOf } from '../../posts'
 
-const props = defineProps<{ h: HouseCard; still?: boolean; wide?: boolean }>()
+// from: the place one often goes the distance is from (离公司 2.3 公里, FY78)
+const props = defineProps<{ h: HouseCard; still?: boolean; wide?: boolean; from?: string }>()
 const emit = defineEmits<{ fav: [on: boolean] }>()
 const to = computed(() => `/homes/${props.h.code}`)
 const face = computed(() => props.h.lister.face)
@@ -48,7 +49,7 @@ function opened() { if (props.h.ad && !props.still) adOpened(props.h.ad.token) }
       </div>
       <component :is="still ? 'b' : RouterLink" :to="still ? undefined : to" class="hc-title" data-testid="home-card-title" @click="opened">{{ h.title }}</component>
       <p class="hc-shape"><span v-if="h.deal === 'biz' && h.biz_deal" class="hc-k">{{ t('fy.biz.' + h.biz_deal) }}</span><span v-else-if="h.kind === 'presale'" class="hc-k">{{ t('fy.kind.presale') }}</span>{{ houseShape(h) }}</p>
-      <p class="hc-where">📍 {{ houseWhere(h) }}</p>
+      <p class="hc-where" data-testid="home-card-where">📍 {{ houseWhere(h, from) }}</p>
       <p v-if="h.deal === 'rent' && h.upfront" class="hc-up" data-testid="home-card-upfront">{{ houseUpfrontLine(h) }}</p>
       <p v-if="h.said_gone" class="hc-gone" data-testid="home-card-gone">⚠ {{ t('fy.tag.said_gone') }}</p>
       <p v-if="h.tags.length" class="hc-tags"><span v-for="g in h.tags" :key="g" :class="{ zh: g === 'zh' || g === 'zh_store' }">{{ t('fy.tag.' + g) }}</span></p>

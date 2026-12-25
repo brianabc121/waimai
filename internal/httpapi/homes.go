@@ -46,6 +46,7 @@ func (s *Server) homesRoutes(api, admin *gin.RouterGroup) {
 	admin.PUT("/community/homes-countries", s.saveHomesCountry)
 	admin.POST("/community/people/:id/house-off", s.houseOffCustomer)
 	admin.POST("/community/people/:id/house-on", s.houseOnCustomer)
+	s.homesMapRoutes(api, admin)
 }
 
 func homeCode(c *gin.Context) string { return strings.ToUpper(c.Param("code")) }
@@ -73,6 +74,13 @@ func splitQuery(c *gin.Context, name string) []string {
 }
 
 func (s *Server) homesList(c *gin.Context) {
+	out, err := s.App.Houses(c, s.houseQuery(c))
+	reply(c, out, err)
+}
+
+// houseQuery reads the channel's tab, filters, order, the part of the map
+// (box=s,w,n,e) and the place distances are from (from=1|2).
+func (s *Server) houseQuery(c *gin.Context) app.HouseQuery {
 	q := app.HouseQuery{Viewer: s.viewer(c).CustomerID, At: position(c), PlazaID: queryInt(c, "plaza"), Far: c.Query("far") == "1",
 		Tab: c.Query("tab"), BizDeal: c.Query("biz_deal"), Kinds: splitQuery(c, "kind"), MinPrice: queryInt(c, "min_price"), MaxPrice: queryInt(c, "max_price"),
 		Furnish: c.Query("furnish"), Pets: c.Query("pets") == "1", Cook: c.Query("cook") == "1", Short: c.Query("short") == "1",
@@ -83,8 +91,22 @@ func (s *Server) homesList(c *gin.Context) {
 			q.Beds = append(q.Beds, n)
 		}
 	}
-	out, err := s.App.Houses(c, q)
-	reply(c, out, err)
+	if b := strings.Split(c.Query("box"), ","); len(b) == 4 {
+		var box [4]float64
+		ok := true
+		for i, x := range b {
+			v, err := strconv.ParseFloat(strings.TrimSpace(x), 64)
+			ok = ok && err == nil
+			box[i] = v
+		}
+		if ok {
+			q.Box = &box
+		}
+	}
+	if f := queryInt(c, "from"); f == 1 || f == 2 {
+		q.From = int(f)
+	}
+	return q
 }
 
 func (s *Server) homePage(c *gin.Context) {

@@ -549,6 +549,8 @@ func (a *App) HouseSweep(ctx context.Context) (int, error) {
 			func() (int, error) { return a.houseViewingRound(ctx, tx) },
 			func() (int, error) { return a.houseGoneRound(ctx, tx, r) },
 			func() (int, error) { return houseWantRound(ctx, tx) },
+			// homes not in their building yet (FY75)
+			func() (int, error) { return houseBuildingSweep(ctx, tx) },
 		} {
 			m, err := round()
 			if err != nil {

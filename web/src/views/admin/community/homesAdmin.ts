@@ -49,12 +49,34 @@ export const houseCountries = () => get<{ countries: HouseCountry[] }>(`${A}/hom
 export const saveHouseCountry = (c: HouseCountry) => put<HouseCountry>(`${A}/homes-countries`, c)
 // stopping a person in homes is on their page (community.ts houseOff)
 
+// 楼盘 (FY75, FY76): the buildings made from listers' names, renamed and merged
+export interface AdminHouseBuilding { id: number; code: string; name: string; alias: string; area: string; country: string; lat: number; lng: number
+  homes: number; live: number; merged_into?: string; created_at: string }
+export const houseBuildings = (q: string, country: string, merged: boolean, offset = 0) =>
+  get<{ buildings: AdminHouseBuilding[] | null; more: boolean }>(`${A}/homes-buildings?q=${encodeURIComponent(q)}&country=${encodeURIComponent(country)}${merged ? '&merged=1' : ''}&offset=${offset}`)
+    .then(r => ({ list: r.buildings ?? [], more: r.more }))
+export const saveHouseBuilding = (id: number, name: string, alias: string) => put(`${A}/homes-buildings/${id}`, { name, alias })
+export const mergeHouseBuilding = (id: number, into: number) => post(`${A}/homes-buildings/${id}/merge`, { into })
+
 extend({
   'ad.fy.nav': ['房屋', 'Homes'],
   'ad.fy.intro': ['大家发的出租和出售的房子。先审、举报和拿掉都在审核队列里处理；这里按状态看列表、把一套送进队列，管数字、话术词和各国开关（押金预付上限）。',
     'Homes people list to rent and to sell. Checking first, reports and taking down are handled in the queue; here are the list by state, sending one to the queue, the numbers, the words and each country\'s switch with its caps on deposits.'],
   'ad.fy.t.pending': ['待审核', 'To look at'], 'ad.fy.t.published': ['在架', 'Up'], 'ad.fy.t.folded': ['收起来的', 'Put away'],
   'ad.fy.t.removed': ['已拿掉', 'Taken down'], 'ad.fy.t.': ['全部', 'All'], 'ad.fy.t.rules': ['设置', 'Numbers'], 'ad.fy.t.countries': ['各国开关', 'Countries'],
+  'ad.fy.t.buildings': ['楼盘', 'Buildings'],
+  'ad.fy.bd.intro': ['房源填的楼盘名会自动建一个楼盘页（/homes/b/<码>）。同一栋楼有两种写法（Palm Grove、棕榈园）就合并：房源都挪过去，旧名字和旧网址都会找到合并后的那栋。改名后旧名字也照样认得。',
+    'A building page (/homes/b/<code>) is made from the names listers give. Two names of one building (Palm Grove, 棕榈园) are merged: its homes move, and the old names and address lead to the one it is now. A renamed building still answers to its old names.'],
+  'ad.fy.bd.q': ['楼名、别名或楼盘码', 'Name, other name or code'],
+  'ad.fy.bd.show_merged': ['也看已合并的', 'Merged ones too'],
+  'ad.fy.bd.c_name': ['楼盘', 'Building'], 'ad.fy.bd.c_homes': ['在架 / 全部房源', 'Up / all homes'], 'ad.fy.bd.c_where': ['位置', 'Where'],
+  'ad.fy.bd.rename': ['改名', 'Rename'], 'ad.fy.bd.name': ['楼名', 'Name'], 'ad.fy.bd.alias': ['另一个名字（中文或英文）', 'Its other name'],
+  'ad.fy.bd.merge': ['合并到…', 'Merge into…'], 'ad.fy.bd.merge_ph': ['要并进去的那栋的楼盘码', 'The code of the building it is'],
+  'ad.fy.bd.merge_go': ['合并', 'Merge'],
+  'ad.fy.bd.merge_q': ['把“{a}”合并到“{b}”？它的房源都会挪过去，不能撤销。', 'Merge "{a}" into "{b}"? Its homes move there; this cannot be undone.'],
+  'ad.fy.bd.no_code': ['没有这个楼盘码', 'No building has that code'],
+  'ad.fy.bd.merged': ['已并到 {code}', 'Merged into {code}'], 'ad.fy.bd.done': ['已合并', 'Merged'], 'ad.fy.bd.saved': ['已保存', 'Saved'],
+  'ad.fy.bd.none': ['没有楼盘', 'No buildings'], 'ad.fy.bd.open': ['打开', 'Open'], 'ad.fy.bd.save': ['保存', 'Save'], 'ad.fy.bd.cancel': ['取消', 'Cancel'],
   'ad.fy.q': ['搜标题、楼盘、区或房源码', 'Title, building, area or code'], 'ad.fy.country': ['国家代码（空 = 全部）', 'Country code (empty: all)'],
   'ad.fy.none': ['这里没有房子', 'No homes here'], 'ad.fy.more': ['再看 20 套', 'Next 20'],
   'ad.fy.c_home': ['房子', 'Home'], 'ad.fy.c_who': ['发布人', 'Lister'], 'ad.fy.c_nums': ['看过 · 聊 · 看电话 · 举报', 'Views · chats · numbers · reports'], 'ad.fy.c_state': ['状态', 'State'],
