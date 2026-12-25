@@ -722,6 +722,7 @@ func (a *App) SaveNewsImage(ctx context.Context, d NewsDesk, up Upload, w, h int
 		token, f.Data, f.Object, w, h, d.UserID); err != nil {
 		return nil, err
 	}
+	a.makeSmallNow(ctx, token, f.Data)
 	return &NewsImage{URL: imagePath + token, W: w, H: h}, nil
 }
 

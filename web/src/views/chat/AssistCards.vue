@@ -25,7 +25,7 @@ const action = (c: AssistCard) => t(c.go === 'item' ? 'ast.card.see' : c.go === 
   <div class="ac-cards" data-testid="chat-cards">
     <component :is="go ? 'button' : 'div'" v-for="c in cards" :key="c.k + c.id" :type="go ? 'button' : undefined" class="ac-card" :class="[c.k, { off: c.off }]"
       data-testid="chat-card" :data-kind="c.k" :data-id="c.id" @click="open(c)">
-      <img v-if="c.k === 'item' && c.pic" :src="c.pic" alt="" class="ac-pic" />
+      <img v-small="90" v-if="c.k === 'item' && c.pic" :src="c.pic" alt="" class="ac-pic" />
       <span v-else class="ac-ic" aria-hidden="true">{{ c.k === 'item' ? '🍽' : c.k === 'svc' ? '📅' : c.k === 'job' ? '💼' : '%' }}</span>
       <span class="ac-body">
         <b>{{ c.k === 'offer' ? c.text : c.name }}</b>

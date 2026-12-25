@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # Checks deploy/nginx.conf and deploy/nginx.site.conf in the real Nginx image
-# (docs/PERFORMANCE_DESIGN.md P1, P3, P4): what a request passed on by Caddy
-# gets back compressed, that connections to the api are used again, and that a
-# recreated api is found without restarting Nginx. CI runs it on the pages it
+# (docs/PERFORMANCE_DESIGN.md P1, P3, P4, P12): what a request passed on by Caddy
+# gets back compressed, that connections to the api are used again, that a
+# recreated api is found without restarting Nginx, and that public pictures,
+# and only they, are kept in Nginx. CI runs it on the pages it
 # has just built; by hand: deploy/check-nginx.sh [web/dist]
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -36,6 +37,11 @@ server {
     default_type application/json;
     add_header X-Conn "$connection";
     add_header X-Path "$uri";
+    # which question this answers: the same twice, and the answer was kept
+    add_header X-Question "$request_id";
+    location ~ ^/api/v1/(images|media/[0-9a-f]+/poster) { default_type image/jpeg; root /srv; add_header X-Question "$request_id"; add_header Cache-Control "public, max-age=31536000, immutable"; add_header X-Accel-Expires 86400; try_files /long =404; }
+    location = /api/v1/media/f11e { default_type video/mp4; root /srv; add_header X-Question "$request_id"; add_header Cache-Control "public, max-age=31536000"; try_files /long =404; }
+    location ~ /chat-images/ { default_type image/jpeg; root /srv; add_header X-Question "$request_id"; add_header Cache-Control "private, max-age=3600"; try_files /long =404; }
     location ~ /events$ { default_type text/event-stream; return 200 "data: 0123456789012345678901234567890123456789\n\n"; }
     location = /__page { default_type text/html; root /srv; try_files /long =404; }
     location / { root /srv; try_files /long =404; }
@@ -90,6 +96,20 @@ path=$(curl -s -o /dev/null -D - "$web/" | tr -d '\r' | sed -n 's/^x-path: //Ip'
 conns=$(for _ in $(seq 1 60); do curl -s -o /dev/null -D - "$web/api/v1/config" | tr -d '\r' | sed -n 's/^x-conn: //Ip'; done | sort -u | wc -l)
 [ "$conns" -ge 1 ] && [ "$conns" -le 30 ] || fail "60 requests took $conns connections to the api"
 ok "60 requests took $conns connections to the api"
+
+# 4b. public pictures are kept in Nginx; what is private, a video and a part
+# of one are not (P12)
+question() { curl -s -o /dev/null -D - "$@" | tr -d '\r' | sed -n 's/^x-question: //Ip'; }
+for path in images/0a1b2c images/0a1b2c/s media/0a1b/poster; do
+  first=$(question "$web/api/v1/$path")
+  [ -n "$first" ] && [ "$first" = "$(question "$web/api/v1/$path")" ] || fail "$path is asked for again each time"
+done
+for path in chat-images/0a1b2c media/f11e; do
+  [ "$(question "$web/api/v1/$path")" != "$(question "$web/api/v1/$path")" ] || fail "$path is kept in Nginx"
+done
+[ "$(status -H 'Range: bytes=10-19' "$web/api/v1/media/f11e")" = 206 ] || fail "a part of a video is not answered as a part"
+[ -z "$(curl -s -o /dev/null -D - "$web/api/v1/images/0a1b2c" | grep -i '^x-accel' || true)" ] || fail "X-Accel-Expires goes out to the browser"
+ok "public pictures are kept, private files and videos are not"
 
 # 5. the api recreated at another address
 old=$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' "$id-api")

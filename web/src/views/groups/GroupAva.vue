@@ -15,7 +15,7 @@ const tone = (s: string) => [...s].reduce((n, c) => n + c.charCodeAt(0), 0) % 6
 <template>
   <span class="ug-ava" :class="{ grid: !avatar && cells.length > 1 }" data-testid="ug-ava"
     :style="{ width: size + 'px', height: size + 'px', borderRadius: Math.round(size * .24) + 'px', fontSize: Math.round(size / (cols * 1.9)) + 'px', gridTemplateColumns: `repeat(${cols}, 1fr)` }">
-    <img v-if="avatar" class="whole" :src="avatar" alt="" />
+    <img v-small="60" v-if="avatar" class="whole" :src="avatar" alt="" />
     <template v-else-if="cells.length">
       <span v-for="f in cells" :key="f.handle ?? f.name" :class="'t' + tone(f.name)"><img v-if="avatarOf(f)" :src="avatarOf(f)" alt="" loading="lazy" /><template v-else>{{ [...f.name][0] }}</template></span>
     </template>

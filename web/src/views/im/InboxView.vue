@@ -386,12 +386,12 @@ function back() { void router.replace('/messages') }
           :data-testid="TID[r.kind]" :data-kind="r.kind" :data-id="convId(r)" :data-slug="r.store?.slug" :data-side="r.deal?.side" :data-pinned="r.pinned" :data-muted="r.muted" :data-archived="r.archived"
           @click="open($event, r)" @contextmenu.prevent="openSheet(r)" @pointerdown="down($event, r)" @pointermove="move" @pointerup="up" @pointercancel="up">
           <span class="ava" :class="['a-' + r.kind, { 'a-own': r.group?.kind === 'own' }]" :style="r.kind === 'store' && r.face?.color && !r.face.logo ? { background: r.face.color } : undefined">
-            <template v-if="r.kind === 'store'"><img v-if="pic(r.face?.logo)" :src="r.face!.logo" alt="" @error="noPic(r.face!.logo)" /><template v-else>{{ initial(rowName(r)) }}</template></template>
+            <template v-if="r.kind === 'store'"><img v-small="60" v-if="pic(r.face?.logo)" :src="r.face!.logo" alt="" @error="noPic(r.face!.logo)" /><template v-else>{{ initial(rowName(r)) }}</template></template>
             <template v-else-if="r.kind === 'support'">{{ t('sp.ava') }}<i class="sh" aria-hidden="true"><svg viewBox="0 0 24 24" width="10" height="10" fill="currentColor"><path d="M12 2 4 5v6c0 5 3.4 9.4 8 11 4.6-1.6 8-6 8-11V5z" /></svg></i></template>
             <svg v-else-if="r.kind === 'rider'" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="6" cy="17" r="3" /><circle cx="18" cy="17" r="3" /><path d="M6 17l3.5-7h5l3.5 7M9.5 10L8 7H5.5M14.5 10l1-3H18" /></svg>
             <GroupAva v-else-if="r.kind === 'group' && r.group?.kind === 'own'" :name="r.group.name" :avatar="r.group.avatar" :faces="r.group.faces" :size="48" />
-            <template v-else-if="r.kind === 'group'"><img v-if="pic(r.group?.brand.logo)" :src="r.group!.brand.logo" alt="" @error="noPic(r.group!.brand.logo)" /><template v-else>{{ initial(r.group?.brand.name ?? '') }}</template><i class="q">{{ t('grp.mark') }}</i></template>
-            <template v-else-if="r.kind === 'deal'"><img v-if="r.deal?.listing.cover" :src="r.deal.listing.cover.url" alt="" /><template v-else>{{ initial(rowName(r)) }}</template></template>
+            <template v-else-if="r.kind === 'group'"><img v-small="60" v-if="pic(r.group?.brand.logo)" :src="r.group!.brand.logo" alt="" @error="noPic(r.group!.brand.logo)" /><template v-else>{{ initial(r.group?.brand.name ?? '') }}</template><i class="q">{{ t('grp.mark') }}</i></template>
+            <template v-else-if="r.kind === 'deal'"><img v-small="60" v-if="r.deal?.listing.cover" :src="r.deal.listing.cover.url" alt="" /><template v-else>{{ initial(rowName(r)) }}</template></template>
             <template v-else-if="r.kind === 'dm'"><img v-if="r.dm && avatarOf(r.dm.other)" :src="avatarOf(r.dm.other)" alt="" /><template v-else>{{ initial(rowName(r)) }}</template></template>
             <svg v-else-if="r.kind === 'notices'" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 16V11a6 6 0 0 1 12 0v5l2 2H4z" /><path d="M10 20a2 2 0 0 0 4 0" /></svg>
             <template v-else>{{ initial(rowName(r)) }}</template>
@@ -428,7 +428,7 @@ function back() { void router.replace('/messages') }
         <a v-for="x in hitRows" :key="x.h.kind + convId(x.h) + ':' + x.h.msg" :href="hitLink(x)" class="ib-row ib-hit" :class="'k-' + x.r.kind" data-testid="inbox-hit"
           :data-kind="x.h.kind" :data-id="x.h.id" :data-msg="x.h.msg" @click="openHit($event, x)">
           <span class="ava" :class="'a-' + x.r.kind" :style="x.r.kind === 'store' && x.r.face?.color && !x.r.face.logo ? { background: x.r.face.color } : undefined">
-            <img v-if="x.r.kind === 'store' && x.r.face?.logo" :src="x.r.face.logo" alt="" />
+            <img v-small="60" v-if="x.r.kind === 'store' && x.r.face?.logo" :src="x.r.face.logo" alt="" />
             <template v-else-if="x.r.kind === 'support'">{{ t('sp.ava') }}</template>
             <template v-else>{{ initial(rowName(x.r)) }}</template>
           </span>

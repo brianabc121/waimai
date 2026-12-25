@@ -71,7 +71,7 @@ async function save() {
     <p v-if="loaded && !rows.length" class="muted">{{ t('pf.set.none') }}</p>
     <div v-for="r in rows" :key="r.p.id" class="pfrow" :class="{ off: !r.enabled }" :data-platform="r.p.prefix">
       <label class="check pfname"><input v-model="r.enabled" type="checkbox" :data-testid="'pf-on-' + r.p.prefix" />
-        <img v-if="r.p.logo_url" :src="r.p.logo_url" alt="" /><i v-else :style="{ background: r.p.color }"></i>
+        <img v-small="60" v-if="r.p.logo_url" :src="r.p.logo_url" alt="" /><i v-else :style="{ background: r.p.color }"></i>
         <b>{{ platformName(r.p) }}</b></label>
       <template v-if="r.enabled">
         <label class="field"><span>{{ t('pf.set.shop') }}</span><input v-model.trim="r.shop_ref" maxlength="60" /></label>

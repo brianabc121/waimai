@@ -119,7 +119,7 @@ function applied(appID: number) {
             <small class="pc">{{ storeTrust(job.store) }}</small><small class="muted">{{ t('jb.p.note') }}</small></span>
         </div>
         <router-link v-else-if="job.store.brand.slug" :to="storePath(job.store.brand.slug)" class="card store" data-testid="job-store">
-          <img v-if="job.store.brand.logo" class="logo" :src="job.store.brand.logo" alt="" />
+          <img v-small="60" v-if="job.store.brand.logo" class="logo" :src="job.store.brand.logo" alt="" />
           <span v-else-if="job.store.hire_only" class="logo gold">{{ brandName(job.store.brand).slice(0, 1) }}</span>
           <span v-else class="logo" :style="{ background: job.store.brand.color || '#9b1c1c' }">{{ brandName(job.store.brand).slice(0, 1) }}</span>
           <span class="grow"><b>{{ brandName(job.store.brand) }}<small v-if="job.store.rating"> ★{{ job.store.rating.toFixed(1) }}</small>

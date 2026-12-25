@@ -31,7 +31,7 @@ const perkLine = computed(() => {
 
 <template>
   <article class="gpi" data-testid="gh-pick" :data-seq="m.seq">
-    <span class="gpi-av" :class="{ staff }"><img v-if="pic" :src="pic" alt="" loading="lazy" /><i v-else>{{ [...(staff ? brand || m.who.name : m.who.name)][0] }}</i></span>
+    <span class="gpi-av" :class="{ staff }"><img v-small="100" v-if="pic" :src="pic" alt="" loading="lazy" /><i v-else>{{ [...(staff ? brand || m.who.name : m.who.name)][0] }}</i></span>
     <div class="gpi-main">
       <div class="gpi-hd">
         <b class="gpi-nm">{{ m.who.name }}</b><MerchantBadge v-if="staff" />

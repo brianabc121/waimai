@@ -509,7 +509,7 @@ const stockCls = (it: Item) => ({ lim: it.left != null && it.left > 0, none: it.
               <tbody>
                 <tr v-for="d in deletedShown" :key="d.id" class="mx-row off" :class="{ picked: dPicked.has(d.id) }" :data-testid="'del-row-' + d.id">
                   <td class="c-ck"><input type="checkbox" :checked="dPicked.has(d.id)" :aria-label="d.name" @change="dToggle(d.id)" /></td>
-                  <td class="c-img"><img v-if="d.image_url" :src="d.image_url" alt="" loading="lazy" /><span v-else class="mx-noimg">{{ t('mx.no_pic') }}</span></td>
+                  <td class="c-img"><img v-small="84" v-if="d.image_url" :src="d.image_url" alt="" loading="lazy" /><span v-else class="mx-noimg">{{ t('mx.no_pic') }}</span></td>
                   <td class="c-info"><div class="mx-nm"><span v-if="d.code" class="code">{{ d.code }}</span><b>{{ d.name }}</b></div>
                     <div class="mx-en">{{ d.category_name }}</div></td>
                   <td class="c-price price">{{ money(d.price, cur) }}</td>
@@ -546,7 +546,7 @@ const stockCls = (it: Item) => ({ lim: it.left != null && it.left > 0, none: it.
                 <td class="c-h"><span v-if="manager" class="mx-handle" :class="{ dis: !canDrag }" :draggable="canDrag" :title="canDrag ? t('mx.drag') : t('mx.drag_off')"
                   @dragstart="drag = { kind: 'item', id: it.id }" @dragend="drag = null; over = ''"><MxIcon name="grip" /></span></td>
                 <td class="c-ck"><input type="checkbox" :checked="picked.has(it.id)" :aria-label="it.name" @change="togglePick(it.id)" /></td>
-                <td class="c-img"><img v-if="it.image_url" :src="it.image_url" alt="" loading="lazy" /><span v-else class="mx-noimg">{{ t('mx.no_pic') }}</span></td>
+                <td class="c-img"><img v-small="160" v-if="it.image_url" :src="it.image_url" alt="" loading="lazy" /><span v-else class="mx-noimg">{{ t('mx.no_pic') }}</span></td>
                 <td class="c-info">
                   <div class="mx-nm"><span v-if="it.code" class="code" data-testid="item-code-tag">{{ it.code }}</span><b>{{ it.name }}</b>
                     <span v-if="hqm" class="src" :class="it.hq ? 'hq' : 'loc'" :title="it.hq ? t('ls.mi.lock') : ''" data-testid="item-src">{{ it.hq ? '🔒 ' + t('ls.mi.hq') : t('ls.mi.local') }}</span>
@@ -591,7 +591,7 @@ const stockCls = (it: Item) => ({ lim: it.left != null && it.left > 0, none: it.
                 <button v-if="manager && canNew" class="btn small" @click="edit(null, x.c.id)">＋ {{ t('new_item') }}</button></div>
               <div class="mx-grid">
                 <div v-for="it in x.items" :key="it.id" class="mx-card" :class="{ off: !it.published || it.sold_out, picked: picked.has(it.id) }" :data-testid="'item-card-' + it.id">
-                  <div class="pic"><img v-if="it.image_url" :src="it.image_url" alt="" loading="lazy" /><span v-else class="mx-noimg">{{ t('mx.no_pic') }}</span>
+                  <div class="pic"><img v-small="160" v-if="it.image_url" :src="it.image_url" alt="" loading="lazy" /><span v-else class="mx-noimg">{{ t('mx.no_pic') }}</span>
                     <input type="checkbox" class="ck" :checked="picked.has(it.id)" :aria-label="it.name" @change="togglePick(it.id)" />
                     <span class="pill" :class="it.sold_out ? 'sold' : it.published ? 'on' : 'draft'">{{ it.sold_out ? t('sold_out') : it.published ? t('mx.st_on') : t('mx.st_draft') }}</span>
                     <span v-if="it.hq?.off" class="pill must hqoff" :title="t('ls.mi.off_hint')">🔒 {{ t('ls.mi.off') }}</span></div>

@@ -130,7 +130,7 @@ const tone = (o: OrderCard) => closedStatus(o.display_status) || o.display_statu
       <article v-for="o in shown" :key="o.token" class="ol-card" :class="{ ahead: ahead(o) }" :data-order="o.public_no" @click="open(o)">
         <div class="ol-store">
           <a class="ol-name" :href="storePath(o.store.slug)" @click.prevent.stop="router.push(storePath(o.store.slug))">
-            <img v-if="o.store.logo_url" :src="o.store.logo_url" alt="" />
+            <img v-small="28" v-if="o.store.logo_url" :src="o.store.logo_url" alt="" />
             <span v-else class="ph"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M9 3.500c-.8.9.8 1.7 0 2.600M12 3.500c-.8.9.8 1.7 0 2.600M15 3.500c-.8.9.8 1.7 0 2.6" /><path d="M4 11h16a8 8 0 0 1-5 7.400V20H9v-1.600A8 8 0 0 1 4 11z" fill="currentColor" stroke="none" /></svg></span>
             <b>{{ sn(o.store) }}</b>
             <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M9 5l7 7-7 7" /></svg>
@@ -149,7 +149,7 @@ const tone = (o: OrderCard) => closedStatus(o.display_status) || o.display_statu
           <ul v-if="o.parcel" class="ol-items"></ul>
           <ul v-else class="ol-items">
             <li v-for="(it, i) in o.items.slice(0, 3)" :key="i">
-              <img v-if="it.image_url" :src="it.image_url" alt="" loading="lazy" />
+              <img v-small="44" v-if="it.image_url" :src="it.image_url" alt="" loading="lazy" />
               <span v-else class="ph"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M4 11h16a8 8 0 0 1-5 7.400V20H9v-1.600A8 8 0 0 1 4 11z" /><path d="M10 4c-.8.9.8 1.7 0 2.600M14 4c-.8.9.8 1.7 0 2.6" /></svg></span>
               <span class="nm">{{ mn(it) }}</span>
               <span v-if="it.qty > 1" class="qty">×{{ it.qty }}</span>

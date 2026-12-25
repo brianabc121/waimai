@@ -217,7 +217,7 @@ const bulk = ref(false)
             <tr v-for="it in shown" :key="it.id" :data-item="it.id" :class="{ picked: picked.has(it.id) }">
               <td v-if="may" class="ck"><input type="checkbox" :checked="picked.has(it.id)" :aria-label="it.name" @change="togglePick(it.id)" /></td>
               <td><a href="#" class="hq-item" data-testid="hq-item-open" @click.prevent="open(it)">
-                <img v-if="it.image_url" :src="it.image_url" alt="" loading="lazy" /><span v-else class="noimg">{{ [...it.name][0] }}</span>
+                <img v-small="84" v-if="it.image_url" :src="it.image_url" alt="" loading="lazy" /><span v-else class="noimg">{{ [...it.name][0] }}</span>
                 <span><b>{{ it.name }}</b><small class="muted">{{ [it.code, catName(it.category_id)].filter(Boolean).join(' · ') }}</small></span></a></td>
               <td class="right ox-money">{{ money(it.price, it.currency) }}</td>
               <td class="hq-pp">

@@ -75,7 +75,7 @@ async function cancel() {
   <div class="warm qt" :class="{ called: g?.status === 'called' }">
     <header class="qt-top">
       <div class="row">
-        <img v-if="g?.queue.logo" class="av" :src="g.queue.logo" alt="" />
+        <img v-small="80" v-if="g?.queue.logo" class="av" :src="g.queue.logo" alt="" />
         <div v-else class="av">{{ store.slice(0, 1) || '·' }}</div>
         <div class="grow"><h1>{{ store || t('qu.g.title') }}</h1><small v-if="g">{{ lineName }} · {{ t('qu.people', { n: g.people }) }}</small></div>
         <LangButton class="qt-lang" />
