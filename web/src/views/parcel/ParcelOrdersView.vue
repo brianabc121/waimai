@@ -3,7 +3,8 @@
 // the shipments by state, searched by number, mark or phone, and the one
 // picked on the right. The packing page is the same list opened on the
 // shipments waiting to be packed, oldest first.
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
+import { useEvery } from '../../live'
 import { useRoute, useRouter } from 'vue-router'
 import { get } from '../../api'
 import { money, t, whenText } from '../../i18n'
@@ -25,15 +26,11 @@ async function load() {
     error.value = ''
   } catch (e) { error.value = (e as Error).message }
 }
-// the polling starts before anything is awaited, so leaving the page
-// before the first answers stops it too (review 5b80f72 F08-14)
-let timer = 0
 onMounted(async () => {
-  timer = window.setInterval(load, 30000)
   lines.value = (await get<{ lines: ParcelLine[] }>(`${parcelBase()}/lines`).catch(() => ({ lines: [] }))).lines
   await load()
 })
-onBeforeUnmount(() => clearInterval(timer))
+useEvery(30000, load)
 watch(view, v => { void router.replace({ query: { ...route.query, view: v } }); void load() })
 let typing = 0
 watch(q, () => { clearTimeout(typing); typing = window.setTimeout(load, 300) })

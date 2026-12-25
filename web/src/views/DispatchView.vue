@@ -14,6 +14,7 @@ import { computed, defineAsyncComponent, reactive, ref, watch } from 'vue'
 import { ApiError, api, get, newKey, post } from '../api'
 import { money, t, toMajor, toMinor, whenText } from '../i18n'
 import { useLive } from '../live'
+import { mergeOrders } from '../orderMerge'
 import { useNow } from '../now'
 import { refused, stableKey } from '../retry'
 import { can, currentRole, session } from '../session'
@@ -69,8 +70,21 @@ async function load() {
   const snapshot = await get<DispatchBoard>(`/merchant/branches/${bid}/dispatch`)
   if (seq === loadSeq) board.value = snapshot
 }
+// a hint named the orders that changed: of the orders just those are sent
+// again, with the rest of the board and the numbers of all its orders
+async function loadSome(ids: number[]) {
+  if (!board.value) return load()
+  const seq = ++loadSeq
+  const b = await get<DispatchBoard & { order_ids?: number[] }>(`/merchant/branches/${bid}/dispatch?ids=${ids.join(',')}`)
+  if (seq !== loadSeq || !board.value) return
+  const all = new Set(b.order_ids ?? [])
+  const list = mergeOrders(board.value.orders, ids, b.orders, o => o.created_at).filter(o => all.has(o.id))
+  // the board has one that is not here, nor was it named
+  if (list.length !== all.size) return load()
+  board.value = { ...b, orders: list }
+}
 // a board that could not be read is said: three empty columns read as "no orders" (review 21f1e0c F14-10)
-const { online, error: loadError, refreshNow } = useLive(() => `/merchant/branches/${bid}/events`, load)
+const { online, error: loadError, refreshNow } = useLive(() => `/merchant/branches/${bid}/events`, load, { orders: loadSome })
 
 const orders = computed(() => board.value?.orders ?? [])
 const tz = computed(() => board.value?.timezone || orders.value[0]?.timezone)

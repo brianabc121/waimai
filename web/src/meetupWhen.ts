@@ -53,16 +53,27 @@ export function progressOf(c: Counted): Progress {
   return { k: 'none', n: 0 }
 }
 
+// How far off it starts, by the days of its place: today, tomorrow, in n
+// days, or begun on a day before today and still going, which is not "今天"
+// (review d70f746 F20-32).
+export interface Soon { k: 'on' | 'today' | 'tomorrow' | 'days'; n: number }
+export function soonOf(m: { starts_at: string; tz: string }, now: Date = new Date()): Soon {
+  const n = daysBetween(localDay(now.toISOString(), m.tz), localDay(m.starts_at, m.tz))
+  return { k: n < 0 ? 'on' : n === 0 ? 'today' : n === 1 ? 'tomorrow' : 'days', n }
+}
+
 // The days the channel groups its list by (效果图 04): today, tomorrow, then
-// each day with its weekday; d is the day's distance from today.
+// each day with its weekday; d is the day's distance from today. The list
+// goes by the instant and the days are each place's own, so in a country of
+// several clocks a day may come back after the next one: it joins its own
+// (review d70f746 F20-28).
 export interface DayGroup<T> { day: string; d: number; first: T; items: T[] }
 export function byDay<T extends { starts_at: string; tz: string }>(list: T[], now: Date = new Date()): DayGroup<T>[] {
-  const out: DayGroup<T>[] = []
+  const out = new Map<string, DayGroup<T>>()
   for (const m of list) {
-    const day = localDay(m.starts_at, m.tz)
-    const last = out[out.length - 1]
-    if (last && last.day === day) { last.items.push(m); continue }
-    out.push({ day, d: daysBetween(localDay(now.toISOString(), m.tz), day), first: m, items: [m] })
+    const day = localDay(m.starts_at, m.tz), g = out.get(day)
+    if (g) g.items.push(m)
+    else out.set(day, { day, d: soonOf(m, now).n, first: m, items: [m] })
   }
-  return out
+  return [...out.values()]
 }

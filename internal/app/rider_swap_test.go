@@ -2,6 +2,7 @@ package app_test
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"testing"
@@ -565,4 +566,44 @@ func TestRiderSwapEdges(t *testing.T) {
 		t.Fatalf("the day: takings +%d; hand-worked A's 380.00", r.Total-f.r0.Total)
 	}
 	walletClean(t)
+}
+
+// Whoever comes for one bag changes the breakdown that every order still with
+// the rider shows: the store hears that as a change of no one order, so that
+// a desk that reads only the orders named (docs/PERFORMANCE_DESIGN.md P14)
+// reads them all.
+func TestSwapTellsTheWholeStore(t *testing.T) {
+	f := newJJTrip(t)
+	g := f.gzShop
+	ctx, a := context.Background(), mapsOn()
+	tr, err := a.ReportTrouble(ctx, f.rider1, uniq("k"), app.TroubleInput{Kind: "vehicle", PlaceNote: "x"})
+	noErr(t, err)
+	conn, err := a.DB.Acquire(ctx)
+	noErr(t, err)
+	defer conn.Release()
+	_, err = conn.Exec(ctx, `LISTEN waimai_events`)
+	noErr(t, err)
+	defer func() { _, _ = conn.Exec(ctx, `UNLISTEN *`) }()
+
+	_, err = a.ArrangeSwap(ctx, g.branchID, f.rider1, uniq("k"), app.SwapArrange{TroubleID: tr.ID, MeetLat: &f.meet[0], MeetLng: &f.meet[1],
+		Orders: []app.SwapPlan{{OrderID: f.c.ID, Mode: "meet", RiderID: f.rider2}}}, g.staff)
+	noErr(t, err)
+	b, err := a.GetOrder(ctx, f.b.ID)
+	noErr(t, err)
+	if b.Trouble == nil || b.Trouble.Status != "arranged" {
+		t.Fatalf("B, still with Jun: %+v; want the breakdown arranged", b.Trouble)
+	}
+	wait, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	for {
+		n, err := conn.Conn().WaitForNotification(wait)
+		if err != nil {
+			t.Fatalf("no word to the whole store: %v", err)
+		}
+		var ev app.Event
+		noErr(t, json.Unmarshal([]byte(n.Payload), &ev))
+		if ev.BranchID == g.branchID && ev.OrderID == 0 {
+			return
+		}
+	}
 }

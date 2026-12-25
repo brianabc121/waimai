@@ -103,13 +103,18 @@ func (a *App) joinClassMeetup(ctx context.Context, customerID int64, m0 *meetupR
 		if seat.Status == SeatWaitlist {
 			status = "wait"
 		}
-		if _, err := tx.Exec(ctx, `INSERT INTO meetup_people (meetup_id, customer_id, status, plus, hidden, asked_at, updated_at, seat_id)
-			VALUES ($1,$2,$3,0,$4,now(),now(),$5)
+		if _, err := tx.Exec(ctx, `INSERT INTO meetup_people (meetup_id, customer_id, status, plus, hidden, asked_at, updated_at, seat_id, no_group)
+			VALUES ($1,$2,$3,0,$4,now(),now(),$5,$6)
 			ON CONFLICT (meetup_id, customer_id) DO UPDATE SET status=$3, plus=0, answers=NULL, hidden=$4, asked_at=now(),
-				late_leave=false, seat_id=$5, updated_at=now()`, m.ID, customerID, status, in.Hidden, seat.SeatID); err != nil {
+				late_leave=false, seat_id=$5, no_group=$6, updated_at=now()`, m.ID, customerID, status, in.Hidden, seat.SeatID, in.NoGroup); err != nil {
 			return err
 		}
 		if err := recountMeetup(ctx, tx, m.ID); err != nil {
+			return err
+		}
+		// a seat or a place on the waitlist is a sign-up: into its group, or
+		// no time on them in it (HZ89; review d70f746 B47b-2)
+		if err := a.meetupGroupSync(ctx, tx, m.ID, customerID); err != nil {
 			return err
 		}
 		out.Status, out.Seat = status, &seat
@@ -127,11 +132,16 @@ func joinGate(mr MeetupRules, w *writerState) error {
 	case w.off:
 		return errCommunityOff
 	case !w.ageOK || w.ageMin < mr.AgeMin:
-		e := errGate("age")
-		e.Details = map[string]any{"need": []string{"age"}, "age_min": mr.AgeMin}
-		return e
+		return errMeetupGate(mr.AgeMin, "age")
 	}
 	return nil
+}
+
+// errMeetupGate is errGate with the age asked, which the page has them say.
+func errMeetupGate(ageMin int, need ...string) *Error {
+	e := errGate(need...)
+	e.Details = map[string]any{"need": need, "age_min": ageMin}
+	return e
 }
 
 // leaveClassMeetup gives the seat up as the guest would on the store's
@@ -142,12 +152,21 @@ func (a *App) leaveClassMeetup(ctx context.Context, customerID int64, m0 *meetup
 	var status string
 	var orderID *int64
 	err := a.DB.QueryRow(ctx, `SELECT x.id, x.status, x.order_id FROM meetup_people p JOIN class_seats x ON x.id = p.seat_id
-		WHERE p.meetup_id=$1 AND p.customer_id=$2 AND x.status IN ('booked', 'waitlist')`, m0.ID, customerID).Scan(&seatID, &status, &orderID)
+		WHERE p.meetup_id=$1 AND p.customer_id=$2 AND p.status IN ('going', 'wait')`, m0.ID, customerID).Scan(&seatID, &status, &orderID)
 	if isNoRows(err) {
 		return nil
 	}
 	if err != nil {
 		return err
+	}
+	switch status {
+	case SeatBooked, SeatWaitlist:
+	case SeatAttended:
+		// the desk checked them in already: their seat is not given up from
+		// here, and it said it was (review d70f746 B47b-22)
+		return errMeetupClassHere
+	default:
+		return nil
 	}
 	b, err := readBranch(ctx, a.DB, m0.BranchID)
 	if err != nil {
@@ -158,7 +177,10 @@ func (a *App) leaveClassMeetup(ctx context.Context, customerID int64, m0 *meetup
 	}
 	who := Actor{Type: "customer", ID: customerID}
 	if status == SeatWaitlist {
-		return a.leaveWait(ctx, b.ID, seatID, who)
+		if err := a.leaveWait(ctx, b.ID, seatID, who); err != nil {
+			return err
+		}
+		return a.classGroupSync(ctx, m0.ID)
 	}
 	return a.inTx(ctx, func(tx pgx.Tx) error {
 		s, err := lockService(ctx, tx, *orderID)
@@ -171,7 +193,32 @@ func (a *App) leaveClassMeetup(ctx context.Context, customerID int64, m0 *meetup
 		if err := a.cancelService(ctx, tx, s, SvcCancelled, "customer", "", who); err != nil {
 			return err
 		}
+		if err := a.meetupGroupSync(ctx, tx, m0.ID, customerID); err != nil {
+			return err
+		}
 		return notify(ctx, tx, Event{BranchID: s.BranchID, OrderID: s.ID})
+	})
+}
+
+// classGroupSync brings a class's meetup's group in step with its seats: a
+// seat moved anywhere (given up at the desk, moved up from the waitlist,
+// the waitlist closed) moves the sign-up by the trigger, which marks it
+// group_due; the meetups' clock does the rest (review d70f746 B47b-2).
+func (a *App) classGroupSync(ctx context.Context, id int64) error {
+	return a.inTx(ctx, func(tx pgx.Tx) error {
+		if _, err := loadMeetup(ctx, tx, id, true); err != nil {
+			return err
+		}
+		rows, err := tx.Query(ctx, `UPDATE meetup_people SET group_due=false WHERE meetup_id=$1 AND group_due RETURNING customer_id`, id)
+		if err != nil {
+			return err
+		}
+		who, err := pgx.CollectRows(rows, pgx.RowTo[int64])
+		if err != nil {
+			return err
+		}
+		slices.Sort(who)
+		return a.meetupGroupSync(ctx, tx, id, who...)
 	})
 }
 

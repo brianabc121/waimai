@@ -19,6 +19,7 @@ import '../parcel/parcelBrief'
 import { avatarUrl, displayName, homeStore, loadProfile, me, myOffers, plain, type StoreOffers } from './me'
 import LevelBadge from '../../level/LevelBadge.vue'
 import { lvNum } from '../../level/level'
+import { ratesEntryOn } from '../../ratesEntry'
 
 const router = useRouter()
 const ready = ref(false)
@@ -41,6 +42,8 @@ const offerCount = computed(() => offers.value.reduce((n, o) => n + o.promotions
 const lv = computed(() => ownSite() ? 0 : profile.value?.lv ?? 0)
 // A computer has room for the latest orders; on a phone they are one tap away at the bottom.
 const wide = window.matchMedia('(min-width: 1024px)').matches
+const ratesOn = ref(true)
+void ratesEntryOn().then(on => { ratesOn.value = on })
 const recent = ref<OrderCard[] | null>(null)
 
 onMounted(async () => {
@@ -77,6 +80,8 @@ const allCommon = computed<Entry[]>(() => [
   { key: 'favorites', to: '/me/favorites', icon: 'M12 20s-7.5-4.6-7.5-10.100A4.3 4.3 0 0 1 12 7.200a4.3 4.3 0 0 1 7.5 2.700C19.5 15.4 12 20 12 20z' },
   { key: 'messages', to: '/messages', dot: inboxCount.value > 0, icon: 'M4.5 6.500A2.5 2.5 0 0 1 7 4h10a2.5 2.5 0 0 1 2.5 2.500v7A2.5 2.5 0 0 1 17 16h-5l-4.5 4v-4H7a2.5 2.5 0 0 1-2.5-2.500zM8.5 10h.01M12 10h.01M15.5 10h.01' },
   { key: 'support', to: '/me/support', open: true, icon: 'M5 13v-1a7 7 0 0 1 14 0v1M5 13h2.500v5H6a1 1 0 0 1-1-1zM19 13h-2.500v5H18a1 1 0 0 0 1-1zM16.5 18c0 1.7-1.5 2.5-3.5 2.5' },
+  // 汇率 (docs/EXCHANGE_RATE_DESIGN.md HL44), unless the platform turned it off for the country (HL47)
+  ...(ratesOn.value ? [{ key: 'rates', to: '/rates', open: true, icon: 'M4 17l5-5 4 3 7-8M15 7h5v5' }] : []),
 ])
 // the rest, as rows
 const allMore = computed<Entry[]>(() => [
@@ -135,7 +140,7 @@ const allMore = computed<Entry[]>(() => [
 
       <section>
         <h2>{{ t('me.common') }}</h2>
-        <div class="panel common">
+        <div class="panel common" :class="{ five: common.length === 5 }">
           <button v-for="e in common" :key="e.key" :data-testid="'me-' + e.key" @click="e.to ? go(e.to, e.open) : addresses()">
             <span class="ic"><svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path :d="e.icon" /></svg>
               <i v-if="e.dot" class="dot" data-testid="me-unread"></i></span>
@@ -209,6 +214,7 @@ h2 { font-size: 15px; font-weight: 600; }
 .none { text-align: center; color: var(--muted); font-size: 12px; padding: 18px 0; background: var(--paper); border: 1px solid var(--line); border-radius: 14px; }
 .panel { background: var(--paper); border-radius: 14px; }
 .common { display: grid; grid-template-columns: repeat(4, 1fr); padding: 8px 4px; }
+.common.five { grid-template-columns: repeat(5, 1fr); }
 .common button { border: 0; background: none; border-radius: 12px; display: grid; gap: 4px; justify-items: center; cursor: pointer; font-size: 12px; color: var(--ink); padding: 8px 0; min-width: 0; }
 .common button:hover, .common button:active { background: var(--gold-soft); }
 .common .ic { position: relative; display: grid; color: var(--red); }

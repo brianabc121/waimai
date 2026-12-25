@@ -16,24 +16,30 @@ const emit = defineEmits<{ close: []; changed: [] }>()
 const code = ref<MeetupCheckinCode | null>(null), qr = ref(''), left = ref(0), error = ref(''), note = ref(''), pass = ref(''), busy = ref(false)
 const going = computed(() => props.people.filter(p => p.status === 'going'))
 const here = computed(() => going.value.filter(p => p.arrived_at).length)
-let tick = 0
+let tick = 0, reading = false, closed = false
 
-async function fetchCode() {
+// one read at a time, and after one that failed ten seconds before the next:
+// the page asked every second for as long as it was down (review d70f746 F20-7)
+async function fetchCode(again = false) {
+  if (reading) return
+  reading = true
   try {
     const c = await checkinCode(props.m.id, props.bid)
-    code.value = c; left.value = c.left
+    code.value = c; left.value = Math.max(1, c.left)
     qr.value = await meetupQR(location.origin + c.path)
     error.value = ''
-  } catch (e) { error.value = meetupError(e) }
+    if (again) emit('changed')
+  } catch (e) { error.value = meetupError(e); left.value = 10 }
+  reading = false
 }
 onMounted(() => {
   void fetchCode()
   tick = window.setInterval(() => {
     left.value--
-    if (left.value <= 0) { void fetchCode(); emit('changed') }
+    if (left.value <= 0) void fetchCode(true)
   }, 1000)
 })
-onBeforeUnmount(() => { window.clearInterval(tick); stopScan() })
+onBeforeUnmount(() => { closed = true; window.clearInterval(tick); stopScan() })
 
 function say(s: string) { note.value = s; window.setTimeout(() => { if (note.value === s) note.value = '' }, 2600) }
 async function take(p = pass.value) {
@@ -55,13 +61,19 @@ const initial = (p: MeetupPerson) => [...p.name][0] ?? ''
 // scanning one's own code, where the browser reads QR codes
 const canScan = typeof window !== 'undefined' && 'BarcodeDetector' in window
 const scanning = ref(false), video = ref<HTMLVideoElement | null>(null)
-let stream: MediaStream | null = null, looking = false
+let stream: MediaStream | null = null, looking = false, starting = false
 type Detector = { detect(v: HTMLVideoElement): Promise<{ rawValue: string }[]> }
+// two taps while the phone asks for the camera opened it twice, and the first
+// stayed on (review d70f746 F20-26); closed meanwhile, it goes off again
 async function startScan() {
+  if (starting || scanning.value) return
+  starting = true
   try {
     const D = (window as unknown as { BarcodeDetector: new (o: object) => Detector }).BarcodeDetector
     const det = new D({ formats: ['qr_code'] })
     stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } })
+    starting = false
+    if (closed) return stopScan()
     scanning.value = true
     await nextTick()
     if (!video.value) return stopScan()
@@ -74,7 +86,7 @@ async function startScan() {
       if (v.length === 4) { stopScan(); await take(v); return }
       await new Promise(r => setTimeout(r, 300))
     }
-  } catch { say(t('hz.ci.no_camera')); stopScan() }
+  } catch { starting = false; say(t('hz.ci.no_camera')); stopScan() }
 }
 function stopScan() {
   looking = false; scanning.value = false
@@ -92,8 +104,8 @@ function stopScan() {
         <div v-if="error" class="banner bad small">{{ error }}</div>
         <section class="code">
           <b>{{ t('hz.ci.code') }}</b>
-          <img v-if="qr" :src="qr" alt="" data-testid="meetup-checkin-qr" :data-path="code?.path" />
-          <small class="left">⏱ {{ t('hz.ci.left', { s: Math.max(0, left) }) }}</small>
+          <img v-if="qr && !error" :src="qr" alt="" data-testid="meetup-checkin-qr" :data-path="code?.path" />
+          <small v-if="!error" class="left">⏱ {{ t('hz.ci.left', { s: Math.max(0, left) }) }}</small>
           <small class="muted">{{ t('hz.ci.code_note') }}</small>
         </section>
         <form class="take" @submit.prevent="take()">

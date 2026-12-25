@@ -114,8 +114,10 @@ func (f *LedgerFilter) where() (string, []any, error) {
 		// the store's own book, and what was done there in its merchant's shared wallet
 		// (not the merchant's platform fees, its balance with the platform
 		// nor its 推广金 booked there: they have pages of their own,
-		// docs/PLATFORM_FEE_DESIGN.md §4.6, §13.6, docs/MALL_ADS_DESIGN.md TG50)
-		add(`(w.branch_id = ? OR (w.merchant_id IS NOT NULL AND j.branch_id = ? AND left(w.kind, 4) <> 'fee_'
+		// docs/PLATFORM_FEE_DESIGN.md §4.6, §13.6, docs/MALL_ADS_DESIGN.md
+		// TG50). Both are journals of this store (wallet_post refuses one that
+		// posts to another store's account), which is how the index finds them.
+		add(`j.branch_id = ? AND (w.branch_id = ? OR (w.merchant_id IS NOT NULL AND left(w.kind, 4) <> 'fee_'
 			AND left(w.kind, 3) <> 'mb_' AND left(w.kind, 3) <> 'tg_'))`, f.BranchID)
 	}
 	if p := strings.TrimSpace(f.Phone); p != "" && f.Mask {
@@ -175,11 +177,15 @@ func (a *App) WalletLedger(ctx context.Context, f LedgerFilter) (*Ledger, error)
 			COALESCE(j.reverses, 0),
 			COALESCE((SELECT jsonb_agg(jsonb_build_object('account_kind', w2.kind, 'amount', p2.amount) ORDER BY p2.id)
 				FROM wallet_postings p2 JOIN wallet_accounts w2 ON w2.id = p2.account_id
-				WHERE p2.journal_id = j.id AND p2.id <> p.id), '[]')`+from+`
+				WHERE p2.journal_id = j.id AND p2.id <> p.id), '[]')
+		-- the page's rows are found first, then what they say is read
+		FROM (SELECT p.id`+from+` WHERE `+page+` ORDER BY p.id DESC LIMIT `+strconv.Itoa(ledgerPage+1)+`) q
+		JOIN wallet_postings p ON p.id = q.id JOIN wallet_accounts w ON w.id = p.account_id
+		JOIN wallet_journals j ON j.id = p.journal_id LEFT JOIN branches b ON b.id = COALESCE(w.branch_id, j.branch_id)
 		LEFT JOIN customers c ON c.id = w.customer_id LEFT JOIN orders o ON o.id = j.order_id
 		LEFT JOIN users u ON j.actor_type IN ('staff', 'admin') AND u.id = j.actor_id
 		LEFT JOIN users ua ON ua.id = j.approved_by
-		WHERE `+page+` ORDER BY p.id DESC LIMIT `+strconv.Itoa(ledgerPage+1), pargs...)
+		ORDER BY p.id DESC`, pargs...)
 	if err != nil {
 		return nil, err
 	}
