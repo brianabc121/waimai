@@ -158,6 +158,7 @@ e2e:
 	$(E2E_NODE) e2e/coupons.cjs
 	$(E2E_NODE) e2e/coupon_batches.cjs
 	$(E2E_NODE) e2e/bills.cjs
+	$(E2E_NODE) e2e/tg.cjs
 	$(E2E_NODE) e2e/addressform.cjs
 	$(E2E_NODE) e2e/account.cjs
 	$(E2E_NODE) e2e/chat.cjs

@@ -53,6 +53,8 @@ const pages: [string, string[]][] = [
   ['/merchant/meetups', ['post.write']],
   ['/merchant/marketing', ['promo', 'wallet.view']],
   ['/merchant/packs', ['promo', 'stored.topup', 'wallet.view']],
+  // 竞价推广: its 推广金 is read with the bills; paying in is the owner's (the server says so)
+  ['/merchant/tg', ['bills']],
   ['/merchant/cash', ['cash']],
   ['/merchant/bills', ['bills']],
   ['/merchant/fees', ['bills']],
