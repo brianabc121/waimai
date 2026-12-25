@@ -40,6 +40,8 @@ const route = useRoute(), router = useRouter()
 const editing = computed(() => !!props.id)
 const form = reactive({ body: '', topic: 'show', photos: [] as (PostPhoto & { busy?: boolean; key: number })[], order: '', items: [] as number[] })
 const state = reactive({ busy: false, error: '', ready: false, kind: false })
+// "去广场问问" from the directory when nothing was found (docs/YELLOW_PAGES_DESIGN.md HY8): what was searched, under 求推荐
+if (!editing.value && typeof route.query.ask === 'string') { form.body = route.query.ask.slice(0, 300); form.topic = 'ask' }
 const cities = ref<PlazaCity[]>([])
 const orders = ref<TagOrder[]>([])
 const picking = ref(false), pickOrder = ref(''), pickItems = ref<number[]>([])

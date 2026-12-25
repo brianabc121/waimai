@@ -196,7 +196,7 @@ extend({
   'me.offer_strip': ['{n} 个优惠', '{n} offers'], 'me.offer_strip_hint': ['下单自动使用，不用领取', 'Applied by themselves at checkout'],
   'me.my_offers': ['我的优惠券 / 红包', 'My offers'], 'me.more': ['更多', 'More'],
   'me.no_offers': ['暂无可用优惠，去店铺看看吧', 'No offers right now. Have a look at a store.'],
-  'me.favorites': ['我的收藏', 'Favourites'], 'me.support': ['我的客服', 'Support'], 'me.reviews': ['我的评价', 'My reviews'],
+  'me.favorites': ['我的收藏', 'Favourites'], 'me.support': ['我的客服', 'Support'], 'me.rates': ['汇率', 'Rates'], 'me.reviews': ['我的评价', 'My reviews'],
   'me.messages': ['我的消息', 'Messages'], 'me.apply': ['免费开店', 'Open your store'], 'me.addresses': ['收货地址', 'Addresses'],
   'me.store_credit': ['店铺余额', 'Store balances'], 'me.about': ['关于我们', 'About us'], 'me.feedback': ['意见反馈', 'Feedback'], 'me.community': ['社区记录', 'Community record'], 'me.privacy': ['隐私设置', 'Privacy'],
   'me.e_name_soon': ['昵称 7 天只能改一次，{day} 以后再改', 'The name can be changed once in 7 days: after {day}'], 'me.help': ['账号疑问', 'Account help'],

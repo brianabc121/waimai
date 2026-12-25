@@ -2,7 +2,8 @@
 // The customer's view of the rider while the order is on its way: a small
 // map when the platform has a map key, a line of text otherwise. It is only
 // mounted between pickup and delivery, and asks every 15 seconds.
-import { computed, onBeforeUnmount, ref, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
+import { useEvery } from '../live'
 import { get } from '../api'
 import { extend, minutesSince, t } from '../i18n'
 import { mapsKey as loadMapsKey } from '../maps'
@@ -26,8 +27,7 @@ const ready = ref(false)
 
 async function load() { try { tr.value = await get<Tracking>(`/customer/orders/${props.token}/tracking`) } catch { /* keep the last one */ } }
 void load()
-const timer = window.setInterval(load, 15000)
-onBeforeUnmount(() => window.clearInterval(timer))
+useEvery(15000, load)
 void loadMapsKey().then(k => (key.value = k))
 
 const rider = computed<LatLng | null>(() => tr.value?.lat != null && tr.value.lng != null ? [tr.value.lat, tr.value.lng] : null)

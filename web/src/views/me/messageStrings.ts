@@ -389,6 +389,7 @@ extend({
   'msg.meetup.on': ['人凑齐了：{title}', 'It is on: {title}'], 'msg.meetup.on.body': ['{when} 开始，别迟到', 'Starts {when}; be on time'],
   'msg.meetup.few_off': ['人数不够，活动取消了：{title}', 'Too few people; it was called off: {title}'], 'msg.meetup.few_off.body': ['{when}', '{when}'],
   'msg.meetup.nobody': ['没有人报名，活动取消了：{title}', 'Nobody signed up; it was called off: {title}'], 'msg.meetup.nobody.body': ['{when}', '{when}'],
+  'msg.meetup.unread': ['平台没来得及看完，活动取消了：{title}', 'The platform did not look at it in time; it was called off: {title}'], 'msg.meetup.unread.body': ['{when}', '{when}'],
   'msg.meetup.cancelled': ['活动取消了：{title}', 'The event was called off: {title}'], 'msg.meetup.cancelled.body': ['点开看发起人写的原因', 'Open it for the host\'s reason'],
   'msg.meetup.moved': ['活动改了时间或地点：{title}', 'The event moved: {title}'], 'msg.meetup.moved.body': ['现在 {when} 开始，还去吗？', 'Now at {when}. Still going?'],
   'msg.meetup.eve': ['明天的活动：{title}', 'Tomorrow: {title}'], 'msg.meetup.eve.body': ['{when} 开始', 'Starts {when}'],
@@ -404,6 +405,7 @@ extend({
   'msg.meetup.coupon': ['签到领到一张券：{title}', 'You checked in and got a coupon: {title}'], 'msg.meetup.coupon.body': ['在“我的优惠”里，下单时就能用', 'It is in My offers, ready for your next order'],
   'msg.meetup.again': ['{host} 又办了：{title}', '{host} holds it again: {title}'], 'msg.meetup.again.body': ['{when} 开始', 'Starts {when}'],
   'msg.meetup.series_made': ['下一场开始报名了：{title}', 'The next week is open: {title}'], 'msg.meetup.series_made.body': ['{when} 开始', 'Starts {when}'],
+  'msg.meetup.series_review': ['下一场在等平台看过，通过后开始报名：{title}', 'The next week waits for the platform\'s look, then opens: {title}'], 'msg.meetup.series_review.body': ['{when} 开始', 'Starts {when}'],
   'msg.meetup.series_failed': ['下一场没能自动开：{title}', 'The next week could not be set up: {title}'],
   'msg.meetup.series_failed.body': ['点开活动，用“再办一次”自己开', 'Open the event and use “Hold it again”'],
   'msg.meetup.group_keep': ['群主想留下这个群，你要留下吗：{name}', 'The owner keeps the group. Will you stay? {name}'],
@@ -442,4 +444,6 @@ extend({
   'msg.level.frozen_forever.body': ['冻结期间等级不升不降。有疑问请联系平台客服。', 'Your level does not move while it is frozen. Contact platform support with any question.'],
   'msg.level.unfrozen': ['你的等级解冻了', 'Your level is no longer frozen'],
   'msg.level.unfrozen.body': ['等级会在下一次每天更新时重新计算。', 'It is worked out again at the next daily update.'],
+  // 黄页 (docs/YELLOW_PAGES_DESIGN.md HY41): one recommended was claimed by its store
+  'msg.yp.claimed': ['你推荐的 {name} 被老板认领了，谢谢你', 'The owner claimed {name}, which you recommended. Thank you'],
 })

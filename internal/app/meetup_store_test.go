@@ -86,11 +86,12 @@ func TestStoreMeetups(t *testing.T) {
 	if two.Feed != "in" {
 		t.Fatalf("the second of the day is in the feed: %s", two.Feed)
 	}
-	// a third the same day: on the store's page, not in the feed (StorePostsDay 2)
+	// a third the same day: on the store's page and with the meetups, not in
+	// the feed (HZ13, StorePostsDay 2); out is the platform's word alone
 	three, err := c.storeStart(t, nil)
 	noErr(t, err)
-	if three.Feed != "out" || plazaState(t, three.PostID) != "out" {
-		t.Fatalf("the third of the day: %s", three.Feed)
+	if three.Feed != "out" || plazaState(t, three.PostID) != "" {
+		t.Fatalf("the third of the day: %s, %q", three.Feed, plazaState(t, three.PostID))
 	}
 	// at someone's home: no; every week: no (copied from the list instead)
 	at := c.at
