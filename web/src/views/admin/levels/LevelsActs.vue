@@ -52,7 +52,7 @@ function reset() {
               <small class="muted">{{ t('ad.lv.ah.' + k) }}</small></span>
             <input v-model.number="r.acts[k].pts" type="number" min="0" max="1000" :data-testid="'lv-pts-' + k" /><em>{{ t('ad.lv.pts') }}</em>
             <div v-if="LV_DAY_MAX.includes(k)" class="sub">{{ t('ad.lv.day_max') }}
-              <input v-model.number="r.acts[k].day_max" type="number" min="0" max="1000" :data-testid="'lv-daymax-' + k" />{{ k === 'likes' ? t('ad.lv.day_max_pts') : t('ad.lv.day_max_posts') }}</div>
+              <input v-model.number="r.acts[k].day_max" type="number" min="0" max="1000" :data-testid="'lv-daymax-' + k" />{{ k === 'likes' ? t('ad.lv.day_max_pts') : t('ad.lv.day_max_posts') }} <small class="muted">{{ t('ad.lv.cap0') }}</small></div>
           </div>
 
           <template v-if="c === 'spend'">
@@ -80,8 +80,8 @@ function reset() {
           <label v-if="c === 'group'" class="fld"><span>{{ t('ad.lv.group_min') }}</span><input v-model.number="r.group_min" type="number" min="1" max="50" data-testid="lv-group-min" /><em>{{ t('ad.lv.people_unit') }}</em></label>
           <label v-if="c === 'plaza'" class="fld"><span>{{ t('ad.lv.likes_per') }}</span><input v-model.number="r.likes_per" type="number" min="1" max="1000" data-testid="lv-likes-per" /><em>{{ t('ad.lv.people_unit') }}</em></label>
 
-          <label class="fld"><span>{{ t('ad.lv.day_cap') }}</span><input v-model.number="r.day_caps[c]" type="number" min="0" max="10000000" :data-testid="'lv-daycap-' + c" /><em>{{ t('ad.lv.pts') }}</em></label>
-          <label class="fld"><span>{{ t('ad.lv.cap') }}<small class="muted">{{ t('ad.lv.cap0') }}</small></span><input v-model.number="r.caps[c]" type="number" min="0" max="10000000" :data-testid="'lv-cap-' + c" /><em>{{ t('ad.lv.pts') }}</em></label>
+          <label class="fld"><span>{{ t('ad.lv.day_cap') }}<small class="muted">{{ t('ad.lv.cap0') }}</small></span><input v-model.number="r.day_caps[c]" type="number" min="0" max="10000000" :data-testid="'lv-daycap-' + c" /><em>{{ t('ad.lv.pts') }}</em></label>
+          <label class="fld"><span>{{ t(r.window === 'total' ? 'ad.lv.cap_total' : 'ad.lv.cap') }}<small class="muted">{{ t('ad.lv.cap0') }}</small></span><input v-model.number="r.caps[c]" type="number" min="0" max="10000000" :data-testid="'lv-cap-' + c" /><em>{{ t('ad.lv.pts') }}</em></label>
         </div>
 
         <div v-if="ci === 0" class="card" data-testid="lv-class-minus">

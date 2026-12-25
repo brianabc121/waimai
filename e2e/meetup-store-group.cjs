@@ -164,6 +164,12 @@ await back.waitFor({ timeout: 40000 })
 expect(await back.locator(tid('merchant-badge')).count() > 0, 'the store speaks with the merchant badge')
 await shot(ann, 'hz-58-customer-group')
 step('on 客户消息 it is 活动群 · its title with the meetup\'s strip; the owner answers as the store, she reads it')
+// no perks for a meetup's group: its box cannot be ticked and says why
+await owner.goto(`${BASE}/merchant/groups/perks?g=${gid}`)
+const perkBox = owner.locator(`${tid('gpk-group')}[data-id="${gid}"]`)
+await perkBox.locator(tid('gpk-no-offer')).waitFor()
+expect(await perkBox.locator('input').isDisabled() && !(await perkBox.locator('input').isChecked()), 'a meetup\'s group cannot be ticked for a coupon')
+step('the group perks page does not tick the meetup\'s group and says why')
 
 // ---- she signs up: her time goes; the owner closes the group ----
 await ann.goto(`${BASE}/events/${m.code}`)

@@ -86,6 +86,26 @@ expect(await admin.isChecked(tid('lv-s-crowd')) && await admin.inputValue(tid('l
 await shot(admin, 'lv-02-acts')
 step('"用户等级" is under 商家: nine levels, "只算不显示", the points of each thing')
 
+// ---- somebody saves the rules while this page has a change of its own ----
+await admin.click(tid('lv-tab-levels'))
+await admin.fill(tid('lv-min-2'), '55')
+await admin.waitForSelector(tid('lv-dirty'))
+const other = (await api(admin, 'GET', '/admin/levels/rules')).rules
+await api(admin, 'PUT', '/admin/levels/rules', { ...other, hold_days: other.hold_days + 1 })
+await admin.click(tid('lv-try'))
+await admin.waitForSelector(`${tid('lv-save')}:not([disabled])`, { timeout: 60000 })
+await admin.click(tid('lv-save'))
+await admin.waitForSelector(tid('lv-newer'))
+await admin.click(tid('lv-tab-levels'))
+expect(await admin.inputValue(tid('lv-min-2')) === '55', 'the change made here is still here')
+const kept = (await api(admin, 'GET', '/admin/levels/rules')).rules
+expect(kept.hold_days === other.hold_days + 1 && kept.levels[1].min === other.levels[1].min, 'nothing was written over')
+await admin.click(tid('lv-newer-read'))
+await admin.waitForSelector(tid('lv-newer'), { state: 'detached' })
+await admin.waitForFunction(() => document.querySelector('[data-testid=lv-min-2]').value === '50')
+await api(admin, 'PUT', '/admin/levels/rules', other)
+step('the rules saved by somebody else meanwhile are not written over: the page says so and keeps its own change until they are read')
+
 // ---- a customer's first order, completed ----
 const owner = await open({ width: 1280, height: 900 })
 await login(owner, 'owner1')

@@ -270,8 +270,12 @@ func (a *App) ActOnGroup(ctx context.Context, actor AdminActor, id int64, in Adm
 			}
 			text = fmt.Sprintf("平台解散了客户群“%s”。原因：%s。有疑问请联系平台客服。", g.Name, in.Note)
 		case "restore":
-			if err := restoreGroup(ctx, tx, id, 0, true, false); err != nil {
+			// one that is open, or a store's meetup's (HZ89), is not given back,
+			// and nobody is told it was (review d70f746 B09…B23-4)
+			if back, err := restoreGroup(ctx, tx, id, 0, true, false); err != nil {
 				return err
+			} else if !back {
+				return Err(http.StatusConflict, "GROUP_STATE", "the group is not in a state for this")
 			}
 			text = fmt.Sprintf("客户群“%s”已恢复。", g.Name)
 		default:

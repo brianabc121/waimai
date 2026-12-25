@@ -66,6 +66,7 @@ type modTarget struct {
 	ID         int64
 	Status     string
 	Held       bool
+	neverOut   bool   // a store's post taken down before it went out
 	Author     string // brand, customer
 	CustomerID int64
 	BranchID   int64 // the store of a brand's post or answer
@@ -97,6 +98,11 @@ func (a *App) loadTarget(ctx context.Context, q Querier, kind string, id int64, 
 	return t, err
 }
 
+// commentBranchSQL is the store that wrote a comment c, 0 for a customer's:
+// its brand's, also under a post that is no store's, as a customer's meetup
+// at the store (review d70f746 B24-9: it could not take back its own reply).
+const commentBranchSQL = `CASE WHEN c.author = 'brand' THEN coalesce((SELECT br.branch_id FROM brands br WHERE br.id = c.brand_id), 0) ELSE 0 END`
+
 func readTarget(ctx context.Context, q Querier, kind string, id int64, lock bool) (*modTarget, error) {
 	t := &modTarget{Kind: kind, ID: id, Media: []PostMedia{}}
 	forUpdate := ""
@@ -108,8 +114,8 @@ func readTarget(ctx context.Context, q Querier, kind string, id int64, lock bool
 	case "post":
 		var media []byte
 		err = q.QueryRow(ctx, `SELECT status, held, author, coalesce(customer_id, 0), coalesce(branch_id, 0), coalesce(brand_id, 0), id,
-			body, media, created_at FROM posts WHERE id=$1`+forUpdate, id).
-			Scan(&t.Status, &t.Held, &t.Author, &t.CustomerID, &t.BranchID, &t.BrandID, &t.PostID, &t.Body, &media, &t.At)
+			body, media, created_at, never_out FROM posts WHERE id=$1`+forUpdate, id).
+			Scan(&t.Status, &t.Held, &t.Author, &t.CustomerID, &t.BranchID, &t.BrandID, &t.PostID, &t.Body, &media, &t.At, &t.neverOut)
 		if err == nil {
 			_ = json.Unmarshal(media, &t.Media)
 		}
@@ -123,7 +129,7 @@ func readTarget(ctx context.Context, q Querier, kind string, id int64, lock bool
 			t.Media = []PostMedia{{T: "image", URL: cover}}
 		}
 	case "comment":
-		err = q.QueryRow(ctx, `SELECT c.status, c.held, c.author, coalesce(c.customer_id, 0), CASE WHEN c.author='brand' THEN coalesce(p.branch_id, 0) ELSE 0 END,
+		err = q.QueryRow(ctx, `SELECT c.status, c.held, c.author, coalesce(c.customer_id, 0), `+commentBranchSQL+`,
 			coalesce(c.brand_id, 0), c.post_id, c.body, c.created_at
 			FROM post_comments c JOIN posts p ON p.id = c.post_id WHERE c.id=$1`+forUpdate+map[bool]string{true: " OF c", false: ""}[lock], id).
 			Scan(&t.Status, &t.Held, &t.Author, &t.CustomerID, &t.BranchID, &t.BrandID, &t.PostID, &t.Body, &t.At)
@@ -207,10 +213,13 @@ func setTargetStatus(ctx context.Context, q Querier, t *modTarget, status string
 	switch status {
 	case "published":
 		extra = ", held=false, gone_at=NULL"
+		if t.Kind == "post" {
+			extra += ", never_out=false"
+		}
 	case "removed", "deleted":
 		extra = ", gone_at=now()"
 		if t.Kind == "post" {
-			extra += ", pinned_at=NULL"
+			extra += ", pinned_at=NULL, never_out = never_out OR " + postWaitsSQL
 		}
 	}
 	if _, err := q.Exec(ctx, `UPDATE `+table+` SET status=$2`+extra+` WHERE id=$1`, t.ID, status); err != nil {
@@ -557,7 +566,9 @@ func (a *App) contentOut(ctx context.Context, tx pgx.Tx, t *modTarget) error {
 			WHERE id IN (SELECT (media->0->>'video')::bigint FROM posts WHERE id=$1)`, t.ID)
 		return err
 	}
-	if t.Kind == "post" && t.Author == "brand" && t.Status == "pending" {
+	// removed while it was held, it never was out: given back on an appeal it
+	// goes out as one does, to the plaza too (review d70f746 B24-10)
+	if t.Kind == "post" && t.Author == "brand" && (t.Status == "pending" || t.Status == "removed" && t.neverOut) {
 		rules, err := a.communityRules(ctx)
 		if err != nil {
 			return err
@@ -750,14 +761,16 @@ func (a *App) Report(ctx context.Context, who Reporter, in ReportIn) error {
 		}
 		fold := severe || score >= rules.FoldScore
 		if t.Own {
-			// in a group customers made, people are counted, not weighed (ZQ23)
+			// in a group customers made, people are counted, not weighed (ZQ23);
+			// those the platform answered already ("kept") are not again
+			// (review d70f746 B24-5)
 			own, err := a.ownRules(ctx)
 			if err != nil {
 				return err
 			}
 			var people int
-			if err := tx.QueryRow(ctx, `SELECT count(*) FROM content_reports WHERE target_kind=$1 AND target_id=$2 AND customer_id IS NOT NULL`,
-				in.Kind, in.ID).Scan(&people); err != nil {
+			if err := tx.QueryRow(ctx, `SELECT count(*) FROM content_reports WHERE target_kind=$1 AND target_id=$2 AND customer_id IS NOT NULL
+				AND outcome = ''`, in.Kind, in.ID).Scan(&people); err != nil {
 				return err
 			}
 			fold = severe || people >= own.FoldReports
@@ -990,7 +1003,7 @@ func (a *App) modContent(ctx context.Context, kind string, id int64) (*ModConten
 		}
 	case "comment":
 		err := a.DB.QueryRow(ctx, `SELECT c.status, c.body, c.lang, c.created_at, coalesce(c.customer_id, 0), coalesce(c.brand_id, 0),
-				CASE WHEN c.author='brand' THEN coalesce(p.branch_id, 0) ELSE 0 END, c.post_id, left(p.body, 200)
+				`+commentBranchSQL+`, c.post_id, left(p.body, 200)
 			FROM post_comments c JOIN posts p ON p.id = c.post_id WHERE c.id=$1`, id).
 			Scan(&out.Status, &out.Body, &out.Lang, &out.At, &customerID, &brandID, &branchID, &out.PostID, &out.PostBody)
 		if isNoRows(err) {
@@ -1654,7 +1667,7 @@ func (a *App) CleanupCustomer(ctx context.Context, actor AdminActor, customerID 
 			}
 		}
 		// one whose video is on its way never was out: it goes, its video too
-		if _, err := tx.Exec(ctx, `WITH gone AS (UPDATE posts SET status='removed', gone_at=now() WHERE customer_id=$1 AND status='preparing' RETURNING media)
+		if _, err := tx.Exec(ctx, `WITH gone AS (UPDATE posts SET status='removed', gone_at=now(), never_out=true WHERE customer_id=$1 AND status='preparing' RETURNING media)
 			UPDATE videos SET state='failed', error='cancelled', touched_at=now() WHERE state NOT IN ('ready', 'failed')
 				AND id IN (SELECT `+postVideoID+` FROM gone)`, customerID); err != nil {
 			return err
@@ -2128,6 +2141,12 @@ func (a *App) DecideAppeal(ctx context.Context, actor AdminActor, actionID int64
 					ID int64  `json:"id"`
 				}{tk, tid})
 			}
+			// a decision about how far a post is read, or that it is not in the
+			// plaza, took nothing down: one removed since for something else
+			// stays removed (review d70f746 B24-1)
+			if slices.Contains(heatActionKinds, kind) || kind == "plaza_out" {
+				targets = nil
+			}
 			for _, x := range targets {
 				t, err := a.loadTarget(ctx, tx, x.K, x.ID, true)
 				if err == ErrNotFound {
@@ -2264,7 +2283,7 @@ func (a *App) DecideAppeal(ctx context.Context, actor AdminActor, actionID int64
 			map[string]any{"result": result, "same_admin": same})
 	})
 	if err == nil && heatBack != 0 {
-		_, err = a.runHeat(ctx, []int64{heatBack})
+		a.reheat(ctx, heatBack)
 	}
 	return err
 }
@@ -2407,7 +2426,7 @@ func (a *App) CommunityPeople(ctx context.Context, q, filter string) ([]Communit
 			greatest((SELECT max(created_at) FROM posts WHERE customer_id=c.id), (SELECT max(created_at) FROM post_comments WHERE customer_id=c.id))
 		FROM community_profiles p JOIN customers c ON c.id = p.customer_id
 		WHERE `+where+` AND ($1 = '' OR c.nickname ILIKE '%' || $1 || '%' OR p.handle = lower($1) OR `+phoneHas("c.phone", "$2")+`)
-		ORDER BY p.struck_at DESC NULLS LAST, c.id DESC LIMIT 100`, q, phoneSearch(q))
+		ORDER BY p.struck_at DESC NULLS LAST, c.id DESC LIMIT 100`, q, phoneLook(q))
 	if err != nil {
 		return nil, err
 	}

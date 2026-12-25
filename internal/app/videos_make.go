@@ -752,7 +752,7 @@ func (a *App) storePostOut(ctx context.Context, tx pgx.Tx, rules CommunityRules,
 	}
 	// one that waited for its video or the platform is new when it goes out,
 	// not when it was written
-	if _, err := tx.Exec(ctx, `UPDATE posts SET status='published', held=false, gone_at=NULL, pinned_at = CASE WHEN pinned_at IS NOT NULL THEN now() END,
+	if _, err := tx.Exec(ctx, `UPDATE posts SET status='published', held=false, gone_at=NULL, never_out=false, pinned_at = CASE WHEN pinned_at IS NOT NULL THEN now() END,
 			publish_at = CASE WHEN status='scheduled' THEN publish_at ELSE now() END WHERE id=$1`, p.id); err != nil {
 		return "", err
 	}

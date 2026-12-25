@@ -356,7 +356,7 @@ func (a *App) StoreChats(ctx context.Context, branchID int64, f ChatFilter) ([]C
 	}
 	if q := strings.TrimSpace(f.Q); q != "" {
 		// a whole order number finds the conversation of that order's customer
-		args = append(args, like(q), searchedOrderNo(q), phoneSearch(q))
+		args = append(args, like(q), searchedOrderNo(q), phoneLook(q))
 		n := len(args) - 2
 		where += fmt.Sprintf(` AND (%s ILIKE $%d OR %s OR EXISTS (SELECT 1 FROM orders o
 			WHERE o.branch_id=t.branch_id AND o.customer_id=t.customer_id AND (o.public_no ILIKE $%d OR o.order_no = $%d)))`,
@@ -1338,7 +1338,7 @@ func (a *App) AdminChats(ctx context.Context, f ChatFilter) (*AdminChatList, err
 		where += ` AND EXISTS (SELECT 1 FROM chat_reports r WHERE r.thread_id=t.id AND r.resolved_at IS NULL)`
 	}
 	if q := strings.TrimSpace(f.Q); q != "" {
-		args = append(args, like(q), searchedOrderNo(q), phoneSearch(q))
+		args = append(args, like(q), searchedOrderNo(q), phoneLook(q))
 		n := len(args) - 2
 		where += fmt.Sprintf(` AND (b.name ILIKE $%d OR tb.name ILIKE $%d OR %s OR %s ILIKE $%d
 			OR EXISTS (SELECT 1 FROM orders o WHERE o.branch_id=t.branch_id AND o.customer_id=t.customer_id

@@ -234,8 +234,7 @@ func (a *App) GroupImageFor(ctx context.Context, token string, v FileViewer) (Fi
 		}
 		ok := v.CustomerID != 0 && sender != nil && *sender == v.CustomerID
 		if !ok && v.CustomerID != 0 {
-			if err := a.DB.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM chat_group_members WHERE group_id=$1 AND customer_id=$2 AND left_at IS NULL)`,
-				group, v.CustomerID).Scan(&ok); err != nil {
+			if ok, err = ownReads(ctx, a.DB, group, v.CustomerID); err != nil {
 				return File{}, err
 			}
 		}

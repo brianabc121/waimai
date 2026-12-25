@@ -38,15 +38,18 @@ func levelClock(n int) time.Time {
 }
 
 // levelMonth is the clock ten minutes after the run of a 1st: the first 1st
-// that is at least so many days (and an hour) from now for 0, a month later
-// for each n.
+// that is at least so many days (and an hour) from now for 0, the next one
+// for each n. Never a Monday, as with levelClock.
 func levelMonth(days, n int) time.Time {
 	from := time.Now().In(levels.Manila).AddDate(0, 0, days).Add(time.Hour)
 	first := time.Date(from.Year(), from.Month(), 1, levels.Default().Hour, 0, 0, 0, levels.Manila)
-	if first.Before(from) {
+	for first.Before(from) || first.Weekday() == time.Monday || n > 0 {
+		if !first.Before(from) && first.Weekday() != time.Monday {
+			n--
+		}
 		first = first.AddDate(0, 1, 0)
 	}
-	return first.AddDate(0, n, 0).Add(10 * time.Minute)
+	return first.Add(10 * time.Minute)
 }
 
 // levelRunAt is the worker's task as if the clock were then, for these
@@ -64,8 +67,16 @@ func levelRunAt(t *testing.T, clock time.Time, ids ...int64) app.LevelRunResult 
 	noErr(t, err)
 	res, err := testApp.LevelDailyAt(ctx, clock)
 	noErr(t, err)
-	if res.Left != 0 {
-		t.Fatalf("the run left %d to work out", res.Left)
+	// a Monday's run is of everyone, more than one turn has time for: the
+	// worker's next turns go on with it
+	for more := res; more.Left != 0; {
+		if more.People == 0 {
+			t.Fatalf("the run left %d to work out", more.Left)
+		}
+		more, err = testApp.LevelDailyAt(ctx, clock)
+		noErr(t, err)
+		res.People, res.Ups, res.Downs = res.People+more.People, res.Ups+more.Ups, res.Downs+more.Downs
+		res.Warned, res.Coupons, res.Left = res.Warned+more.Warned, res.Coupons+more.Coupons, more.Left
 	}
 	return res
 }

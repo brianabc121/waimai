@@ -63,7 +63,9 @@ export function storeStartURL(b: { store_no?: number; slug: string }, code: stri
 // store's own page does not have. Its messages keep to the store and the
 // platform's support (docs/IM_UX_DESIGN.md §5.9).
 // The plaza and people's pages are the platform's too (docs/FEED_PLAZA_DESIGN.md §7.1).
-const mallOnly = /^\/(mall(\/|$)|s\/|plaza(\/|$)|news(\/|$)|u\/|me\/(favorites|wallet|support|reviews|apply|about|feedback|help|privacy|blocks|news|level)(\/|$))/
+// The events channel too; an event by itself (/events/ABCD2345) opens, as a
+// store's own events are linked from its posts (review d70f746 F12-14).
+const mallOnly = /^\/(mall(\/|$)|s\/|plaza(\/|$)|news(\/|$)|events(\/?$|\/new$|\/[a-z]{2}\/)|u\/|me\/(favorites|wallet|support|reviews|apply|about|feedback|help|privacy|blocks|news|level|events)(\/|$))/
 export function ownSiteRedirect(path: string): string | null {
   if (!ownSite()) return null
   if (path === '/checkout' || path === '/me/support/chat') return null

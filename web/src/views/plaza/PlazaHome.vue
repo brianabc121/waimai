@@ -22,6 +22,7 @@ import type { FeedPost } from '../../posts'
 import FeedDialogs from '../feed/FeedDialogs.vue'
 import { fx, gonePost, note, signedIn } from '../feed/feed'
 import { loadProfile } from '../me/me'
+import { goneOf, keptOf } from './listKeep'
 import PlazaFrame from './PlazaFrame.vue'
 import PlazaCards from './PlazaCards.vue'
 import PlazaCities from './PlazaCities.vue'
@@ -61,21 +62,26 @@ const banner = computed(() => {
 // with the list's end still in reach it was asked for round after round,
 // without a pause (review 21f1e0c F11a+F11b-3). A page that brings nothing
 // at all ends the list.
-let seq = 0, given = 0, farGiven = 0
+// Posts gone from the lists meanwhile no longer count (listKeep.ts); nearAll
+// and farAll are all the server gave of each.
+let seq = 0, given = 0, farGiven = 0, nearAll: FeedPost[] = [], farAll: FeedPost[] = []
 async function load(reset: boolean) {
   const c = city.value
   if (!c) return
   const n = ++seq
   state.busy = true; state.error = ''
-  if (reset) { Object.assign(far, { posts: [], more: false, busy: false, on: false }); farGiven = 0 }
+  if (reset) { Object.assign(far, { posts: [], more: false, busy: false, on: false }); farGiven = 0; farAll = [] }
   try {
     const p = await plazaFeed(c.id, { ...ask, offset: reset ? 0 : given })
     if (n !== seq) return
     hotTab.value = !!p.hot_tab
     // the tab was taken away, or a link names it where there is none
     if (ask.tab === 'hot' && !p.hot_tab) { state.busy = false; ask.tab = 'rec'; return }
-    given = (reset ? 0 : given) + p.posts.length
-    state.posts = reset ? p.posts : addPage(state.posts, p.posts, x => x.id)
+    // read before the last one was blocked, a page may still have their posts
+    const got = keptOf(p.posts, gonePost)
+    given = (reset ? 0 : given) + got.length
+    nearAll = reset ? got : [...nearAll, ...got]
+    state.posts = reset ? got : addPage(state.posts, got, x => x.id)
     state.more = p.more && p.posts.length > 0; state.needLogin = !!p.need_login; state.paused = !!p.paused; state.done = true
     city.value = { ...c, ...p.city }
   } catch (e) { if (n === seq) state.error = plazaError(e) }
@@ -92,8 +98,9 @@ async function loadFar() {
   try {
     const p = await plazaFeed(c.id, { ...ask, offset: farGiven, far: true })
     if (n !== seq) return
-    farGiven += p.posts.length
-    far.posts = addPage(far.posts, p.posts.filter(x => !state.posts.some(y => y.id === x.id)), x => x.id)
+    const got = keptOf(p.posts, gonePost)
+    farGiven += got.length; farAll = [...farAll, ...got]
+    far.posts = addPage(far.posts, got.filter(x => !state.posts.some(y => y.id === x.id)), x => x.id)
     far.more = p.more && p.posts.length > 0; far.on = true
     far.busy = false
     void stillNear()
@@ -196,8 +203,10 @@ function showFresh() { fresh.value = 0; window.scrollTo({ top: 0 }); void load(t
 // someone blocked from a post's sheet goes from both lists too, and so do a
 // post deleted and a store hidden from the window over the list (F11a-8)
 watch(() => [fx.blocked, fx.dropped.length, fx.hiddenBrands.length], () => {
-  state.posts = state.posts.filter(p => !gonePost(p))
-  far.posts = far.posts.filter(p => !gonePost(p))
+  given = Math.max(0, given - goneOf(nearAll, gonePost)); nearAll = nearAll.filter(p => !gonePost(p))
+  farGiven = Math.max(0, farGiven - goneOf(farAll, gonePost)); farAll = farAll.filter(p => !gonePost(p))
+  state.posts = keptOf(state.posts, gonePost)
+  far.posts = keptOf(far.posts, gonePost)
 })
 
 function search() { ask.q = typed.value.trim() }
