@@ -1,12 +1,8 @@
 package app
 
 import (
-	"bytes"
 	"context"
-	"encoding/json"
 	"fmt"
-	"log"
-	"net/http"
 	"strings"
 	"time"
 
@@ -50,8 +46,7 @@ type FeeAlertPayment struct {
 // webhook nothing is told. What the webhook does not take is told again at
 // the next round.
 func (a *App) FeeTellPlatform(ctx context.Context) (int, error) {
-	url := a.walletAlertURL()
-	if url == "" {
+	if a.walletAlertURL() == "" {
 		return 0, nil
 	}
 	stops, payments := []FeeAlertStop{}, []FeeAlertPayment{}
@@ -108,20 +103,7 @@ func (a *App) FeeTellPlatform(ctx context.Context) (int, error) {
 		parts = append(parts, fmt.Sprintf("待确认付款 %d 笔：%s", len(payments), strings.Join(l, "；")))
 	}
 	text := "河马点餐 平台服务费：" + strings.Join(parts, "。") + "。请到平台后台“平台服务费”处理。"
-	body, _ := json.Marshal(map[string]any{"text": text, "content": text, "kind": "platform_fee", "stopped": stops, "payments": payments})
-	ok := false
-	if req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(body)); err == nil {
-		req.Header.Set("Content-Type", "application/json")
-		if res, err := (&http.Client{Timeout: 10 * time.Second}).Do(req); err != nil {
-			log.Printf("fee alert: %v", err)
-		} else {
-			res.Body.Close()
-			if ok = res.StatusCode < 300; !ok {
-				log.Printf("fee alert: webhook answered %d", res.StatusCode)
-			}
-		}
-	}
-	if ok {
+	if a.tellWebhook(ctx, "fee alert", map[string]any{"text": text, "content": text, "kind": "platform_fee", "stopped": stops, "payments": payments}) {
 		return len(stops) + len(payments), nil
 	}
 	// not taken: told again at the next round
