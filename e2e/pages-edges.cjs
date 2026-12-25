@@ -120,7 +120,8 @@ await part('the lines: what is listed, not what is typed, goes on and into the f
   await admin.click(tid('afee-l-go'))
   await until('the list is read again', () => urls.length === 1)
   expect(urls[0].includes('from=2026-12-10') && !urls[0].includes('to='), `from one day on: ${urls[0]}`)
-  await admin.waitForSelector(tid('afee-l-more'))
+  // "更多" of the list before stays, not to be pressed, until the lines and the book are both in
+  await admin.waitForSelector(tid('afee-l-more') + ':enabled')
   // typed and not looked for: the next page and the file are of the list
   await admin.selectOption(tid('afee-l-kind'), 'fee_pay')
   expect(!(await admin.getAttribute(tid('afee-lines-file'), 'href')).includes('fee_pay'), 'the file is of the list')
