@@ -9,7 +9,8 @@ import * as OpenCC from 'opencc-js'
 import zh from '../src/copy/zh.ts'
 
 const chars = OpenCC.Converter({ from: 'cn', to: 'tw' })
-const FIX = [['登錄', '登入'], ['短信', '簡訊']]
+// (單隻 is a thing counted; 訂單只收 is "only": review d70f746 X1-9)
+const FIX = [['登錄', '登入'], ['短信', '簡訊'], ['訂單隻收', '訂單只收']]
 const conv = s => FIX.reduce((t, [a, b]) => t.replaceAll(a, b), chars(s))
 const walk = v => typeof v === 'string' ? conv(v) : Array.isArray(v) ? v.map(walk) : v && typeof v === 'object'
   ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, k === 'img' ? x : walk(x)])) : v

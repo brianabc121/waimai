@@ -6,13 +6,18 @@
 // says "no delivery" next to the distance; opening it starts its cart on pickup when it offers that.
 // A head office brand has one card, its nearest outlet's, named by the brand
 // with the outlet's store, and leads to the brand's page when it has more
-// outlets listed (docs/CHAIN_DESIGN.md §8.3).
+// outlets listed (docs/CHAIN_DESIGN.md §8.3). A card at a place for ads is
+// the same card marked “广告 ⓘ”; the ⓘ says why it is there, and the card
+// seen and opened is sent back with its token (docs/MALL_ADS_DESIGN.md §5.3,
+// src/tgAd.ts).
 import { storePath } from '../../site'
 import { brandPath } from '../../mallBrand'
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
 import { money, pick, promoLabel, t, mn, sn } from '../../i18n'
 import { cart, useCart } from '../../cart'
 import { cartCount, catName, distanceText, type MallCategory, type MallStore } from '../../mall'
+import { adOpened, vAdSeen } from '../../tgAd'
+import AdWhy from './AdWhy.vue'
 
 const props = defineProps<{ store: MallStore; categories: MallCategory[] }>()
 
@@ -29,20 +34,24 @@ const far = computed(() => s.value.distance_m != null ? distanceText(s.value.dis
 const picture = computed(() => s.value.logo_url || s.value.cover_url)
 const cover = computed(() => s.value.cover_url || s.value.logo_url)
 // a store in its first weeks says so (docs/MERCHANT_SIGNUP_DESIGN.md §8.2), as does one nobody rated or bought from yet
-// (its score is the platform's default, docs/RATING_DESIGN.md)
-const isNew = computed(() => s.value.new || ((s.value.rating == null || !!s.value.rating_default) && !s.value.monthly_sales))
+// (not one whose reviews are only too few lately: its score is the platform's
+// default too, docs/RATING_DESIGN.md; review d70f746 F12-10)
+const isNew = computed(() => s.value.new || (!s.value.rated && !s.value.monthly_sales))
 const nodel = computed(() => s.value.no_delivery)
 const chain = computed(() => s.value.chain ?? null)
 const to = computed(() => chain.value?.more ? brandPath(chain.value.slug) : storePath(s.value.slug))
 const title = computed(() => chain.value ? pick(chain.value.name, chain.value.name_en) : sn(s.value))
 function opened() {
+  if (s.value.ad) adOpened(s.value.ad.token)
   if (nodel.value && s.value.pickup && !chain.value?.more) { useCart(s.value.slug); cart.service = 'pickup' }
 }
+// an ad's card: why it is there, and seen once half of it was on the screen for a second
+const why = ref(false)
 </script>
 
 <template>
   <router-link :to="to" class="mcard" :class="{ off: !open, nodel }" data-testid="mall-store" :data-slug="s.slug" :data-nodelivery="nodel || undefined"
-    :data-chain="chain?.slug" @click="opened">
+    :data-chain="chain?.slug" :data-ad="s.ad ? '1' : undefined" v-ad-seen="s.ad?.token" @click="opened">
     <div class="cover" :style="cover ? { backgroundImage: `url(${cover})` } : {}">
       <span v-if="eta" class="eta">{{ eta }}</span>
       <span v-if="!open" class="veil">{{ shut }}<template v-if="opens"> · {{ opens }}</template></span>
@@ -54,7 +63,8 @@ function opened() {
       <i v-if="inCart" class="n" data-testid="mall-cart-count"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 5h2.500l2 10h10l2-7H7" /><circle cx="9.5" cy="19" r="1.2" /><circle cx="16.5" cy="19" r="1.2" /></svg>{{ inCart }}</i>
     </div>
     <div class="body">
-      <h3><span>{{ title }}</span><em v-if="isNew" class="new" data-testid="mall-new" :data-self="s.new ? '1' : undefined">{{ t('ml.new') }}</em></h3>
+      <h3><span v-if="s.ad" class="ad" role="button" tabindex="0" :aria-label="t('tg.ad.why')" data-testid="mall-ad" @click.prevent.stop="why = true"
+          @keydown.enter.prevent.stop="why = true">{{ t('tg.ad.label') }}<i aria-hidden="true">i</i></span><span>{{ title }}</span><em v-if="isNew" class="new" data-testid="mall-new" :data-self="s.new ? '1' : undefined">{{ t('ml.new') }}</em></h3>
       <p v-if="s.rating != null || s.monthly_sales || kinds" class="l1">
         <span v-if="s.rating != null" class="rate">★ {{ s.rating.toFixed(1) }}</span>
         <span v-if="s.monthly_sales">{{ t('ml.monthly', { n: s.monthly_sales }) }}</span>
@@ -91,6 +101,7 @@ function opened() {
       </div>
     </div>
   </router-link>
+  <AdWhy v-if="why && s.ad" :ad="s.ad" @close="why = false" />
 </template>
 
 <style scoped>
@@ -104,6 +115,8 @@ function opened() {
 .body { min-width: 0; }
 h3 { font-size: 19px; font-weight: 800; display: flex; align-items: center; gap: 8px; min-width: 0; }
 h3 span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+h3 .ad { flex: none; display: inline-flex; align-items: center; gap: 3px; font-size: 11.5px; font-weight: 600; line-height: 17px; padding: 0 4px 0 6px; border: 1px solid #c9b29a; border-radius: 5px; color: #7a6352; background: #fffaf3; cursor: pointer; overflow: visible; }
+h3 .ad i { font-style: normal; font-size: 9.5px; font-weight: 700; width: 12px; height: 12px; line-height: 10px; border: 1px solid currentColor; border-radius: 50%; display: inline-grid; place-items: center; }
 h3 .new { flex: none; font-style: normal; font-size: 12.500px; font-weight: 600; padding: 1px 8px; border-radius: 6px; background: var(--gold-soft); color: var(--red-deep); }
 .l1, .l2 { display: flex; flex-wrap: wrap; gap: 2px 0; font-size: 14px; color: var(--muted); margin-top: 4px; align-items: center; }
 .l1 > span + span, .l2 > span + span { margin-inline-start: 10px; padding-inline-start: 10px; border-inline-start: 1px solid #cbb9a2; }
@@ -132,6 +145,7 @@ h3 .new { flex: none; font-style: normal; font-size: 12.500px; font-weight: 600;
 .l2 > .pk { margin-inline-start: 6px; padding: 0 6px; border: 1px solid #d6c6b1; border-radius: 5px; background: #fff; color: #6d5a4b; font-size: 11px; line-height: 17px; font-weight: 600; white-space: nowrap; }
 
 /* the short row */
+
 
 @media (min-width: 768px) {
   .mcard { grid-template-columns: minmax(0, 1fr); gap: 0; padding: 0; position: relative; transition: box-shadow .15s; box-shadow: none; }

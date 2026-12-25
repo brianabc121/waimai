@@ -9,6 +9,8 @@
 // pieces next to it; what is not sure is left alone. Tested by itself
 // (tests/unitsplit.test.mjs) and on brian's test set (tests/unitset.test.mjs).
 
+import { behind, seesBehind } from './lookbehind.ts'
+
 // from: where the unit starts in the text given, to: where it ends (for the mark
 // over the address box); address: the text without it.
 // parts: the pieces taken together into it ("40F", "4001"), to say each is not a unit.
@@ -63,7 +65,7 @@ const AFTER = `(?:\\s*${ROOM}|之[${HAN_N}]{1,3}|(?:[-－之]\\s*)?[A-Za-z]?\\d{
 // a floor in Roman numerals, I to XXX: "Floor VIII", "VIII樓", "ชั้น V", "ជាន់ IV", "VII ထပ်", "الطابق II"
 const ROMAN = '(?=[IVX])X{0,3}(?:IX|IV|V?I{0,3})(?![A-Za-z\\d])'
 // not inside a number or a word ("12345楼" is no floor), but right after one when the unit starts in Chinese ("Park 12地下室")
-export const CN_UNIT = new RegExp('(?:(?=[^\\dA-Za-z\\-－])|(?<![\\dA-Za-z]))(?:' + [
+export const CN_UNIT = behind('(?:(?=[^\\dA-Za-z\\-－])|(?<![\\dA-Za-z]))(?:' + [
   `(?:${BLD}\\s*)?(?:${UNI}\\s*)?${FLR}${AFTER}?`,
   `(?:${BLD}\\s*)?${UNI}${AFTER}?`,
   `${BLD}${AFTER}?`,
@@ -87,7 +89,7 @@ export const CN_UNIT = new RegExp('(?:(?=[^\\dA-Za-z\\-－])|(?<![\\dA-Za-z]))(?
   // (not "12-14号", house numbers; not a phone number)
   '(?<=\\p{Script=Han}\\s*)(?<!(?:电话|電話|手机|手機|[Tt][Ee][Ll])[:：]?\\s*)\\d{1,3}(?:-\\d{1,3})?-\\d{2,5}(?![\\d-]|\\s*[号號弄巷])',
 ].join('|') + ')', 'gu')
-export const EN_UNIT = new RegExp([
+export const EN_UNIT = behind([
   '\\b(?:unit|rm|room|flat|apt|apartment|suite|shop|stall|kiosk)\\.?\\s*#?\\s*[A-Za-z\\d-]{1,8}(?:\\/\\d{1,4})?\\b',
   // floors: "12F", "12/F", "G/F", "UG/F", "20th floor", "3rd flr", "Level 3", "Fl. 12", "ground floor"
   '\\b\\d{1,3}\\s*\\/?\\s*F\\b(?![号號])',
@@ -122,7 +124,7 @@ const LAT_ANY = L('ste appt appartement logt logement niveau étage etage sous-s
 const LAT_BLD = L('tower building bldg block bloc wing bâtiment bât bat tour')
 // what follows a building's letter when it is glued to the town before it ("Bordeauxbâtiment F appartement 114")
 const LAT_NEXT = L('room rm unit flat apt appt appartement suite ste office bureau floor level niveau étage fl porte door')
-export const INTL_UNIT = new RegExp([
+export const INTL_UNIT = behind([
   `${PART}(?:${LAT_PART})\\.?\\s*${ID}`,
   `(?<![\\p{L}\\p{N}])(?:${LAT_ANY})\\.?\\s*${ID}`,
   `${PART}(?:${LAT_BLD})(?:\\.\\s*|\\s+)${LETTER}`,
@@ -152,7 +154,7 @@ export const INTL_UNIT = new RegExp([
 ].map(x => `(?:${x})`).join('|'), 'giu')
 // Kept apart for their capitals: a basement standing by itself ("…, B2, parking space 9", "…, B2 door marked
 // Deliveries"; not "B2 L3", block 2 lot 3); a building glued to the town before it ("ManchesterBuilding C")
-const CASED = new RegExp([
+const CASED = behind([
   `${PART}B-?\\d{1,2}(?=\\s*(?:$|[,;|)]|\\s+(?![Ll](?:ot)?\\.?\\s*\\d)\\p{Ll}))`,
   `(?<=\\p{Ll})(?:Tower|Building|Bldg|Block|Bloc|Wing)\\.?\\s*[A-Z](?![\\p{L}\\p{N}])`,
   // … or to a building's number ("DriveBuilding 25Apt 186", "Troènesbâtiment 1appartement 2791", round 4)
@@ -168,7 +170,7 @@ const CASED = new RegExp([
 // "ช่องขนถ่าย 7 / จุด 26", "رصيف تحميل 14 / موقع 8", "ကုန်ချနေရာ 2 / အကွက် 28", "… / ច្រក 18"
 // … and, starting a part after another (not the first: "Bldg 5 Rm 203 UP Diliman"), a building with its number before the room ("| Building 520, Room 520", "| อาคาร 773
 // ห้อง 773", "| တိုက် 564၊ အခန်း 564"; not a tower or a block, "Tower 2", "12/F, Block 3" are names) or an entrance ("| 2棟，入口2，右手邊傳達室")
-const WEAK = new RegExp([
+const WEAK = behind([
   `(?:#\\s*\\d{1,5}[A-Za-z]?|(?:จุด|موقع|အကွက်|ច្រក)\\s*\\d{1,5})(?![\\p{L}\\p{N}])`,
   `(?<=[,，;；|/／\\n、،؛၊]\\s*)(?:Building|Bldg\\.?|bâtiment|bât\\.|อาคาร|ตึก|တိုက်|အဆောက်အအုံ|مبنى|عمارة|برج|អគារ|ប្លុក)\\s*\\d{1,4}[A-Za-z]?(?![\\p{L}\\p{N}])`,
   `(?<=(?:^|[,，;；|/／\\n、])\\s*)入口\\s*\\d{1,3}(?!\\d)`,
@@ -177,7 +179,7 @@ const WEAK = new RegExp([
 // "منزل رقم 14", "အမှတ်(302E)", "ផ្ទះលេខ 175", "门牌281号", and "#467 ផ្លូវ…" before a street)
 const NUMP = '\\d{1,5}[A-Za-z]?(?:\\s*[/-]\\s*\\d{1,5}[A-Za-z]?)?'
 const STREET_AHEAD = 'ផ្លូវ|មហាវិថី|ถนน|ถ\\.|ซอย|ซ\\.|شارع|ش\\.|طريق|\\S*လမ်း'
-export const HOUSE_MARK = new RegExp([
+export const HOUSE_MARK = behind([
   `(?<![\\p{L}\\p{N}])(?:no|nr|n°|nº)\\.?\\s*${NUMP}`,
   `(?<!ร้าน)(?:บ้าน)?เลขที่\\s*${NUMP}`,
   `(?<![\\p{L}\\p{M}])(?:منزل\\s*)?(?:رقم|منزل)\\s*${NUMP}`,
@@ -204,7 +206,7 @@ const ascii = (s: string) => s.replace(NATIVE, c => {
 // Its number may be a letter and a number, or two numbers ("Building E-23", "อาคาร 15/6", "A-13棟", "26/5棟", round 4)
 const BID = '(?:[A-Za-z]-?\\d{1,4}|\\d{1,4}(?:/\\d{1,3})?|[A-Za-z])(?![\\p{L}\\p{N}])'
 const BLDG_WORD = `栋|棟|幢|座|[号號]?塔[楼樓]|[号號][楼樓](?![下上顶頂底前后後旁对對门門口边邊梯])`
-const BLDG = new RegExp([
+const BLDG = behind([
   `(?:[A-Za-z]-\\d{1,4}|\\d{1,4}/\\d{1,3}|[A-Za-z]?\\d{1,4}[A-Za-z]?|[A-Za-z]{1,2}|[${HAN_N}]{1,3})\\s*(?:${BLDG_WORD})`,
   `(?<![\\p{L}])(?:building|block|tower|bâtiment|bloc|tour)\\s+${BID}`,
   `(?<![\\p{L}])(?:bldg|blk|bât)(?:\\.\\s*|\\s+)${BID}`,
@@ -214,7 +216,7 @@ const BLDG = new RegExp([
 // … glued to the word before it: "ManchesterBuilding P", "Strasbourgbâtiment S", "Portland, ORBuilding P" (the
 // unit's rules find these); with a number, "DriveBuilding 25Apt 186", "Troènesbâtiment 1appartement 2791" (not
 // "detour 5": "tour" and "bloc" end words)
-const BLDG_GLUED = new RegExp([
+const BLDG_GLUED = behind([
   `(?<=\\p{Ll})(?:Tower|Building|Bldg|Block|Bloc|bâtiment|bloc|tour)\\.?\\s*[A-Z](?![\\p{L}\\p{N}])`,
   `(?<=\\p{Lu}{2})(?:Tower|Building|Bldg|Block)\\.?\\s*[A-Z](?![\\p{L}\\p{N}])`,
   `(?<=\\p{Ll})(?:Tower|Building|Bldg|Block|bâtiment)\\.?\\s*\\d{1,4}(?!\\p{N})(?=[^\\p{L}]|$|${L('Room Unit Flat Suite Apt Floor Level appartement appt étage chambre bureau porte')})`,
@@ -450,7 +452,7 @@ const LAT_REL = L(`left right beside behind next near by facing opposite front b
   inside outside across under upstairs downstairs main service loading parcel delivery deliveries
   côté près gauche droite derrière devant marquée marqué latérale latéral arrière face fond nord sud est ouest
   livraisons livraison principale principal junto lado frente detrás detras izquierda derecha`)
-const word_ = (x: string) => new RegExp(`(?<![\\p{L}])(?:${x})(?![\\p{L}])`, 'iu')
+const word_ = (x: string) => behind(`(?<![\\p{L}])(?:${x})(?![\\p{L}])`, 'iu')
 const LAT_HAS = word_(LAT_FAC), LAT_HOW = word_(LAT_REL)
 const LAT_HEAD = new RegExp(`^(?:${LAT_FAC}|${LAT_REL}|the|at|use|à|au)(?![\\p{L}])`, 'iu')
 // what the rider is told to do: "Leave at the parcel locker by Gate 15", "dejar junto a la puerta 11"
@@ -458,7 +460,7 @@ const LAT_DO = new RegExp(`^(?:${L(`leave drop deliver hand put bring call ring 
   déposer deposer laisser livrer sonner appeler frapper`)})(?![\\p{L}])`, 'iu')
 // the number of a gate, a door or an entrance in it ("by Gate 15", "puerta 11"), and a code in brackets
 // after it ("(D-550)"), are the note's own
-const FAC_NO = new RegExp(`((?<![\\p{L}])(?:${LAT_FAC}))\\s+#?\\d{1,4}[A-Za-z]?(?![\\p{L}\\p{N}])`, 'giu')
+const FAC_NO = behind(`((?<![\\p{L}])(?:${LAT_FAC}))\\s+#?\\d{1,4}[A-Za-z]?(?![\\p{L}\\p{N}])`, 'giu')
 const CODE = /^\s*[(（]\s*[A-Za-z]{1,3}-?\d{1,5}\s*[)）]/
 const TH_HEAD = new RegExp(`^(?:${L('ประตู ทางเข้า ทางออก เคาน์เตอร์ ป้อมยาม ตู้ โต๊ะ จุดรับ จุดส่ง ล็อบบี้ ลิฟต์ ลานจอด ฝาก รปภ นิติ แผนกต้อนรับ')})`, 'u')
 const TH_NOT = /(?:^|\s)(?:ต\.|อ\.|จ\.|แขวง|เขต|ถ\.|ถนน|ซ\.|ซอย|หมู่|กรุงเทพ)/u
@@ -476,7 +478,7 @@ const AR_HOW = /بجوار|جهة|عند|يسار|يمين|المطل|خلف|أ�
 // a sentence that tells the rider where not to go, with the building it names ("请勿送到31栋", "Do not
 // deliver to Building 32.", "Ne pas déposer au bâtiment 58.", "อย่าส่งไปที่อาคาร 46", "لا تسلّم إلى مبنى 53.",
 // "တိုက် 48ကို မပို့ပါနဲ့။", "សូមកុំយកទៅអគារ 44។", round 4): a note, number and all; that building is not the address's
-const AVOID = new RegExp([
+const AVOID = behind([
   '(?:请勿|請勿|不要|勿|别|別)(?:送|放|投)',
   `(?<![\\p{L}])(?:do\\s+not|don['’]t|never|please\\s+do\\s+not)\\s+(?:deliver|leave|drop|bring|go)(?![\\p{L}])`,
   `(?<![\\p{L}])(?:ne\\s+(?:pas|jamais)\\s+(?:déposer|deposer|livrer|laisser|apporter)|no\\s+(?:dejar|entregar))(?![\\p{L}])`,
@@ -595,6 +597,7 @@ const GAP = /^[\s,，;；、|/／\-–—()（）:：،؛၊]*$/
 // splitUnit finds the unit in an address typed as one line; null when there is
 // none, or nothing would be left of the address.
 export function splitUnit(text: string, o: UnitOpts = {}): UnitSpan | null {
+  if (!seesBehind()) return null // the patterns find nothing here: half of them would find the wrong part
   if (!text) return null
   const s = plain(text), m = ascii(s), out = shown(text)
   // the notes found (a building said in one is the note's)
@@ -928,7 +931,7 @@ export function keptUnit(text: string, span: UnitSpan | null, place: string): st
   if (!rest || rest.split(/[\s,，;；、]+/).every(w => !bare_(w) || said.includes(bare_(w)))) return unit
   // the house number goes too when the place does not have it ("某某大学3号宿舍楼502" picked as "某某大学")
   const num = house[0].match(/\d+/)![0]
-  const from = new RegExp(`(?<!\\d)${num}(?!\\d)`).test(ascii(plain(place))) ? at : house.index!
+  const from = behind(`(?<!\\d)${num}(?!\\d)`, '').test(ascii(plain(place))) ? at : house.index!
   const tail = tidy(b && b.from >= from ? joinCuts(s.slice(from, b.from) + '\u0000' + s.slice(b.to)) : s.slice(from))
   return (inTail || !unit ? tail : `${unit} ${tail}`).slice(0, 100)
 }

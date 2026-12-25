@@ -14,7 +14,7 @@ import { latest, stableKey } from '../retry'
 import { has, mn, money, pick, promoLabel, t, whenText } from '../i18n'
 import { shopPhone } from '../phoneText'
 import { cashKeys, cashRule, type CashRule } from '../cash'
-import { apiChangeError, changeChoices, planError, type ChangeTo } from '../change'
+import { apiChangeError, changeChoices, planError, wayOut, type ChangeTo } from '../change'
 import { can, currentRole, session } from '../session'
 import '../stockForce'
 import { isPhoneCheck, phoneApiText } from '../phoneMsg'
@@ -2315,7 +2315,7 @@ onBeforeUnmount(() => { window.removeEventListener('keydown', onKey); clearTimeo
                   <div class="mo-cways">
                     <button v-for="c in changeWays" :key="c.to" type="button" class="mo-cway" :class="{ on: changeWay.to === c.to }" :disabled="!!c.err"
                       :data-testid="'mo-change-' + c.to" :data-store="c.store" :data-back="c.back" @click="changeTo = c.to">
-                      {{ c.to === 'cash' ? t('zl.mo.cash') : c.to === 'credit' ? t('zl.mo.credit') : t('zl.mo.notes', { b: m(c.back) }) }}</button>
+                      {{ c.to === 'cash' ? t('zl.mo.cash') : c.to === 'credit' ? t('zl.mo.credit') : t('zl.mo.notes', { b: m(wayOut('notes', tenderChange, quote?.change).back) }) }}</button>
                   </div>
                   <div v-for="c in changeWays.filter(x => x.err)" :key="c.to" class="muted small" data-testid="mo-change-why">{{ planError(c, cur) }}</div>
                   <div v-if="changeWay.store" class="small mo-csum" data-testid="mo-change-sum">

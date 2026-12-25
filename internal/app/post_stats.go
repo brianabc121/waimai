@@ -28,8 +28,9 @@ var postEventKinds = []string{"view", "open", "enter", "share"}
 
 // postEventSources: where it happened. The plaza and a person's page are
 // the plaza; a post opened from a link is neither; group is a fans' group's home
-// (docs/PROFILE_MOMENTS_DESIGN.md §7).
-var postEventSources = []string{"", "store", "plaza", "person", "detail", "group"}
+// (docs/PROFILE_MOMENTS_DESIGN.md §7); follow is the page "关注"
+// (docs/FOLLOW_DESIGN.md §7), which is no city's plaza.
+var postEventSources = []string{"", "store", "plaza", "person", "detail", "group", "follow"}
 
 var deviceRe = regexp.MustCompile(`^[A-Za-z0-9_-]{8,64}$`)
 
@@ -147,7 +148,9 @@ func (a *App) RecordPostEvents(ctx context.Context, customerID int64, in PostEve
 					e.ID, one("view", false), one("open", false), one("enter", false), one("view", true), one("open", true), one("enter", true)); err != nil {
 					return err
 				}
-				if city > 0 {
+				// read on "关注", it is read wherever its writer is followed
+				// from: no city's numbers
+				if city > 0 && e.Src != "follow" {
 					if _, err := tx.Exec(ctx, `INSERT INTO post_city_daily (post_id, plaza_id, day, views, opens, enters) VALUES ($1, $2, current_date, $3, $4, $5)
 						ON CONFLICT (post_id, plaza_id, day) DO UPDATE SET views = post_city_daily.views + EXCLUDED.views,
 							opens = post_city_daily.opens + EXCLUDED.opens, enters = post_city_daily.enters + EXCLUDED.enters`,

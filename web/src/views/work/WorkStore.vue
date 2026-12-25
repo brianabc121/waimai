@@ -40,7 +40,7 @@ const { online, refreshNow } = useLive(() => `/merchant/branches/${bid}/events`,
   await reloadUser() // posts may have been changed by a manager
   orders.value = (await get<{ orders: Order[] }>(`/kitchen/branches/${bid}/board`)).orders
   void loadDuty() // working without clocking on clocks you on
-})
+}, { told: true })
 
 // ---- clocking on and off: the same shift as the rider's switch ----
 const shiftBusy = ref(false)

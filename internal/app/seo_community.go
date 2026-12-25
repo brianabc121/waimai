@@ -31,41 +31,67 @@ const (
 	plazaFirstScreen = 30
 )
 
+// inSet: col is one of the keys a FROM … WHERE … (rest) gives. For one row
+// (many false) that key is looked up; for a list of thousands (many) the set
+// is read once and each row checked against it. Written the first way,
+// PostgreSQL counts a look-up a row, and at that price compiles the query
+// first (docs/PERFORMANCE_DESIGN.md P18).
+func inSet(many bool, col, key, rest string) string {
+	if many {
+		return `coalesce(` + col + ` IN (SELECT ` + key + ` FROM ` + rest + `), false)`
+	}
+	return `EXISTS (SELECT 1 FROM ` + rest + ` AND ` + key + ` = ` + col + `)`
+}
+
 // writerOKSQL: the customer (col) lets search engines show what they write
 // and still has the community (§8.5 point 3); someone with no profile row
 // never turned anything off.
-func writerOKSQL(col string) string {
-	return `NOT EXISTS (SELECT 1 FROM community_profiles cp WHERE cp.customer_id = ` + col + ` AND (NOT cp.search_ok OR cp.off_at IS NOT NULL))
-	AND NOT EXISTS (SELECT 1 FROM customers cx WHERE cx.id = ` + col + ` AND cx.closed_at IS NOT NULL)`
+func writerOKSQL(many bool, col string) string {
+	return `NOT ` + inSet(many, col, `cp.customer_id`, `community_profiles cp WHERE (NOT cp.search_ok OR cp.off_at IS NOT NULL)`) + `
+	AND NOT ` + inSet(many, col, `cx.id`, `customers cx WHERE cx.closed_at IS NOT NULL`)
 }
 
 // listingSEOSQL: a listing (l) search engines are given (§8.6): for sale or
 // reserved, passed, with a picture, from someone who allows it, in a city
 // whose second-hand the platform did not keep out (§13.2).
-var listingSEOSQL = listingLiveSQL + ` AND NOT l.held AND jsonb_array_length(l.photos) > 0 AND ` + writerOKSQL("l.customer_id") +
+var listingSEOSQL = listingLiveSQL + ` AND NOT l.held AND jsonb_array_length(l.photos) > 0 AND ` + writerOKSQL(false, "l.customer_id") +
 	` AND NOT EXISTS (SELECT 1 FROM plazas pz WHERE pz.id = l.plaza_id AND pz.seo_market_off)`
 
-// postSEOSQL: a post (p) search engines are given (§8.7): out and passed;
+// postSEO: a post (p) search engines are given (§8.7): out and passed;
 // a store's while its page is listed (pageBrand.indexable: the brand on,
 // the store not gone nor only being got ready, the merchant not suspended;
 // review 5b80f72 B28a-5), a customer's with something in it, from someone
 // who allows it, in a city whose plaza the platform did not keep out (§13.2).
 // A meetup's post is not: its meetup's page is (docs/MEETUP_DESIGN.md HZ67);
 // nor an entry's of the directory (docs/YELLOW_PAGES_DESIGN.md HY30).
-var postSEOSQL = `p.status = 'published' AND p.audience = 'public' AND NOT p.held AND p.publish_at <= now() AND p.news_id IS NULL AND ` + meetupOutSQL + `
-	AND p.meetup_id IS NULL AND p.yp_id IS NULL
-	AND ((p.author = 'brand' AND EXISTS (SELECT 1 FROM brands pbr JOIN branches pb ON pb.id = pbr.branch_id AND pb.deleted_at IS NULL
+func postSEO(many bool) string {
+	const brandOK = `brands pbr JOIN branches pb ON pb.id = pbr.branch_id AND pb.deleted_at IS NULL
 			JOIN merchants pm ON pm.id = pb.merchant_id AND pm.deleted_at IS NULL
-		WHERE (pbr.id = p.brand_id OR (p.brand_id IS NULL AND pbr.branch_id = p.branch_id AND pbr.is_main))
-			AND pbr.status = 'active' AND pm.status <> 'suspended' AND (pb.opened_at IS NOT NULL OR 'hire' = ANY (pb.service_modes))))
+		WHERE pbr.status = 'active' AND pm.status <> 'suspended' AND (pb.opened_at IS NOT NULL OR 'hire' = ANY (pb.service_modes))`
+	return `p.status = 'published' AND p.audience = 'public' AND NOT p.held AND p.publish_at <= now() AND p.news_id IS NULL AND ` + meetupOutSQL + `
+	AND p.meetup_id IS NULL AND p.yp_id IS NULL
+	AND ((p.author = 'brand' AND (` + inSet(many, `p.brand_id`, `pbr.id`, brandOK) + `
+			OR (p.brand_id IS NULL AND ` + inSet(many, `p.branch_id`, `pbr.branch_id`, brandOK+` AND pbr.is_main`) + `)))
 		OR (p.author = 'customer' AND (char_length(p.body) >= ` + strconv.Itoa(postMinRunes) + ` OR jsonb_array_length(p.media) > 0)
-		AND ` + writerOKSQL("p.customer_id") + `
-		AND NOT EXISTS (SELECT 1 FROM plazas pz WHERE pz.id = p.plaza_id AND pz.seo_plaza_off)))`
+		AND ` + writerOKSQL(many, "p.customer_id") + `
+		AND NOT ` + inSet(many, `p.plaza_id`, `pz.id`, `plazas pz WHERE pz.seo_plaza_off`) + `))`
+}
 
-// personSEOSQL: a person (cp) whose page search engines are given (§8.8).
-var personSEOSQL = `cp.visibility = 'all' AND cp.search_ok AND cp.off_at IS NULL
-	AND NOT EXISTS (SELECT 1 FROM customers cx WHERE cx.id = cp.customer_id AND cx.closed_at IS NOT NULL)
+// postSEOSQL is postSEO of one post or a few, postsSEOSQL of all there are.
+var postSEOSQL, postsSEOSQL = postSEO(false), postSEO(true)
+
+// personSEO: a person (cp) whose page search engines are given (§8.8).
+func personSEO(many bool) string {
+	ok := `cp.visibility = 'all' AND cp.search_ok AND cp.off_at IS NULL
+	AND NOT ` + inSet(many, `cp.customer_id`, `cx.id`, `customers cx WHERE cx.closed_at IS NOT NULL`)
+	if many {
+		return ok + `
+	AND cp.customer_id IN (SELECT p.customer_id FROM posts p WHERE p.author = 'customer' AND ` + postsSEOSQL + `
+		GROUP BY p.customer_id HAVING count(*) >= ` + strconv.Itoa(personMinPosts) + `)`
+	}
+	return ok + `
 	AND (SELECT count(*) FROM posts p WHERE p.customer_id = cp.customer_id AND p.author = 'customer' AND ` + postSEOSQL + `) >= ` + strconv.Itoa(personMinPosts)
+}
 
 // shownPlazas are the cities whose plaza customers see (FEED_PLAZA_DESIGN
 // §10.2) and the platform did not keep out of search engines (§13.2).
@@ -539,11 +565,11 @@ func (a *App) listedPosts(ctx context.Context, plazaID, customerID int64, n int)
 			break
 		}
 		w, x := circle.circleWhere("p.lat", "p.lng", 3)
-		where += ` AND EXISTS (SELECT 1 FROM plazas x WHERE x.id = p.plaza_id AND x.country_code = $2)` + w
+		where += ` AND p.plaza_id IN (SELECT x.id FROM plazas x WHERE x.country_code = $2)` + w
 		args = append(append(args, circle.Country), x...)
 	}
 	rows, err := a.DB.Query(ctx, `SELECT p.id, coalesce(p.brand_id, 0), coalesce(p.customer_id, 0), p.body, p.media, p.publish_at, p.likes, p.comments
-		FROM posts p WHERE `+postSEOSQL+where+` ORDER BY p.publish_at DESC, p.id DESC LIMIT $1`, args...)
+		FROM posts p WHERE `+postsSEOSQL+where+` ORDER BY p.publish_at DESC, p.id DESC LIMIT $1`, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -759,7 +785,7 @@ func (a *App) personListed(ctx context.Context, handle string) (bool, error) {
 		return false, err
 	}
 	var ok bool
-	err = a.DB.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM community_profiles cp WHERE cp.handle = $1 AND `+personSEOSQL+`)`, handle).Scan(&ok)
+	err = a.DB.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM community_profiles cp WHERE cp.handle = $1 AND `+personSEO(false)+`)`, handle).Scan(&ok)
 	return ok, err
 }
 
@@ -1025,7 +1051,7 @@ func (a *App) plazaURLs(ctx context.Context, origin string) ([]smURL, error) {
 	}
 	// the posts: a store's always, a customer's while the plaza is listed
 	rows, err := a.DB.Query(ctx, `SELECT p.id, p.lang, p.seo_at FROM posts p
-		WHERE `+postSEOSQL+` AND ($1 OR p.author = 'brand') ORDER BY p.id DESC LIMIT 40000`, rules.IndexPlaza)
+		WHERE `+postsSEOSQL+` AND ($1 OR p.author = 'brand') ORDER BY p.id DESC LIMIT 40000`, rules.IndexPlaza)
 	if err != nil {
 		return nil, err
 	}
@@ -1049,7 +1075,7 @@ func (a *App) plazaURLs(ctx context.Context, origin string) ([]smURL, error) {
 	if !rules.IndexPlaza || !rules.IndexPeople {
 		return urls, nil
 	}
-	rows, err = a.DB.Query(ctx, `SELECT cp.handle, cp.seo_at FROM community_profiles cp WHERE `+personSEOSQL+` ORDER BY cp.customer_id LIMIT 10000`)
+	rows, err = a.DB.Query(ctx, `SELECT cp.handle, cp.seo_at FROM community_profiles cp WHERE `+personSEO(true)+` ORDER BY cp.customer_id LIMIT 10000`)
 	if err != nil {
 		return nil, err
 	}

@@ -8,12 +8,13 @@
 // (FW10).
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { ApiError, get, post } from '../../api'
+import { ApiError, get, getKept, post } from '../../api'
 import { amountMinor } from '../../amountText'
 import { extend, locale, money, t } from '../../i18n'
 import { latest, stableKey } from '../../retry'
 import { FEE_LINE_KINDS, type FeeBook, type FeeLine, type FeeLineList, type FeeSummary, feeSourceName, ofOrder, rateText } from '../../fees'
 import FeeStatements from '../FeeStatements.vue'
+import KeptAt from '../KeptAt.vue'
 import { clock, dayOf, fromInput } from '../staff/time'
 import AdminFeeAccounts from './AdminFeeAccounts.vue'
 import AdminFeeHand, { type FeeHandKind } from './AdminFeeHand.vue'
@@ -64,7 +65,7 @@ extend({
   'ad.fee.f.bad_cap': ['每单封顶只写数字，要大于 0，不带逗号和货币符号；不封顶就留空', 'The cap is digits only and above 0, with no comma or currency sign; leave it empty for none'],
   'ad.fee.l.kind': ['种类', 'Kind'], 'ad.fee.l.all': ['全部', 'All'], 'ad.fee.l.charge': ['记服务费', 'Charged'], 'ad.fee.l.return': ['退款退回', 'Given back'],
   'ad.fee.l.merchant': ['商户编号（不填 = 全部）', 'Merchant ID (empty: all)'], 'ad.fee.l.from': ['从', 'From'], 'ad.fee.l.to': ['到', 'To'],
-  'ad.fee.l.day_hint': ['按日期筛要先填商户编号（按它的账本时区）', 'Days need a merchant ID (by its book\'s time zone)'],
+  'ad.fee.l.day_hint': ['按日期筛要先填商户编号（按它的账本时区）；只填一边也可以', 'Days need a merchant ID (by its book\'s time zone); one of the two is enough'],
   'ad.fee.l.time': ['时间', 'Time'], 'ad.fee.l.store': ['门店', 'Store'], 'ad.fee.l.order': ['订单', 'Order'], 'ad.fee.l.base': ['计费金额', 'Charged on'],
   'ad.fee.l.amount': ['金额', 'Amount'], 'ad.fee.l.after': ['记完后欠', 'Owed after'], 'ad.fee.l.none': ['没有流水', 'No lines'], 'ad.fee.l.nobody': ['没有编号是 {n} 的商户', 'No merchant has the ID {n}'], 'ad.fee.l.more': ['加载更多', 'Load more'],
 })
@@ -99,14 +100,19 @@ const signed = (v: number, cur: string) => (v < 0 ? '−' : '') + money(Math.abs
 const rows = ref<AdminFeeRow[]>([]), totals = ref<AdminFeeTotal[]>([])
 // of all merchants, whatever was searched for: how many are stopped, how many others reached a reminder
 const stopped = ref(0), near = ref(0)
-const q = ref('')
-async function loadMerchants() {
-  const r = await get<{ rows: AdminFeeRow[]; totals: AdminFeeTotal[]; stopped: number; near: number }>('/admin/fees/merchants' + (q.value.trim() ? `?q=${encodeURIComponent(q.value.trim())}` : ''))
-  rows.value = r.rows; totals.value = r.totals; stopped.value = r.stopped; near.value = r.near
+// q: what is typed; found: what the list was read with, and the file is of
+const q = ref(''), found = ref('')
+const merchantReads = latest()
+const merchantsAt = ref(''), busy = ref(false)
+async function loadMerchants(fresh: boolean) {
+  const mine = merchantReads.next(), name = q.value.trim()
+  const { data: r, at } = await getKept<{ rows: AdminFeeRow[]; totals: AdminFeeTotal[]; stopped: number; near: number }>('/admin/fees/merchants' + (name ? `?q=${encodeURIComponent(name)}` : ''), fresh)
+  if (!mine()) return
+  merchantsAt.value = at; rows.value = r.rows; totals.value = r.totals; stopped.value = r.stopped; near.value = r.near; found.value = name
 }
 // the lists as files: what the page lists now, as it is filtered (§13.4)
 const xlsx = () => `format=xlsx&lang=${locale.value}`
-const merchantsFile = computed(() => `/api/v1/admin/fees/merchants?${xlsx()}` + (q.value.trim() ? `&q=${encodeURIComponent(q.value.trim())}` : ''))
+const merchantsFile = computed(() => `/api/v1/admin/fees/merchants?${xlsx()}` + (found.value ? `&q=${encodeURIComponent(found.value)}` : ''))
 const book = ref<FeeSummary | null>(null)
 function openLines(r: AdminFeeRow) { setTab('lines', { merchant: String(r.merchant_id), currency: r.currency }) }
 // the platform's own change to the merchant whose book is open, and its months
@@ -139,6 +145,10 @@ const scopeName = (r: FeeRate) => r.scope === 'default' ? t('ad.fee.r.default') 
 const SOURCES = ['mall', 'web', 'dine_in', 'staff', 'walk_in', 'platform'], KINDS = ['goods', 'service', 'parcel']
 const f = reactive({ scope: 'default' as FeeRate['scope'], country: '', merchant: '', kinds: [...KINDS], source: 'mall', rate: '', back: false,
   cap: '', capCur: '', from: '', until: '', note: '' })
+// "no rate: back to the wider one" is not there for the platform's own rate:
+// left ticked, it held the rate's box shut with nothing to say why (review
+// d70f746 F18-21)
+watch(() => f.scope, s => { if (s === 'default') f.back = false })
 const saving = ref(false)
 const keys = stableKey()
 async function saveRate() {
@@ -188,13 +198,17 @@ const lineQuery = (before = 0) => {
   if (Number(asked.merchant) > 0) p.set('merchant_id', String(Number(asked.merchant)))
   if (asked.currency) p.set('currency', asked.currency)
   if (asked.kind) p.set('kind', asked.kind)
-  if (Number(asked.merchant) > 0 && asked.from && asked.to) { p.set('from', asked.from); p.set('to', asked.to) }
+  // one of the days alone counts too: from it on, or up to it
+  if (Number(asked.merchant) > 0) { if (asked.from) p.set('from', asked.from); if (asked.to) p.set('to', asked.to) }
   if (before) p.set('before', String(before))
   const s = p.toString()
   return '/admin/fees/lines' + (s ? '?' + s : '')
 }
 const linesFile = computed(() => { const u = lineQuery(); return `/api/v1${u}${u.includes('?') ? '&' : '?'}${xlsx()}` })
 const reads = latest()
+// one page at a time: pressed twice, the same page went in twice (review
+// d70f746 F18-15); while the list itself is read again it waits for that
+const adding = ref(false), reading = ref(false)
 // how often the lists were read: the months under the book are read again with them
 const read = ref(0)
 // The lines and the book are of one merchant and arrive together. The book
@@ -202,21 +216,33 @@ const read = ref(0)
 // nobody's, with its buttons still working (review d70f746 F18-4).
 async function loadLines() {
   const mine = reads.next(), m = Number(asked.merchant) > 0 ? Number(asked.merchant) : 0
-  if (book.value && book.value.merchant_id !== m) { book.value = null; lines.value = []; more.value = false }
-  const [l, b] = await Promise.all([get<FeeLineList>(lineQuery()), m ? get<FeeSummary>(`/admin/fees/merchants/${m}`) : null])
+  if (book.value && book.value.merchant_id !== m) { book.value = null; lines.value = []; more.value = false; months.value = '' }
+  reading.value = true
+  let l: FeeLineList, b: FeeSummary | null
+  try {
+    [l, b] = await Promise.all([get<FeeLineList>(lineQuery()), m ? get<FeeSummary>(`/admin/fees/merchants/${m}`) : null])
+  } catch (e) { if (!mine()) return; reading.value = false; throw e }
   if (!mine()) return
+  reading.value = false
   lines.value = l.lines; more.value = l.more; book.value = b; read.value++
+  // the months open were of a currency this merchant has no book in: they read
+  // "no statements yet" (review d70f746 F18-29)
+  if (!b?.books.some(x => x.currency === months.value)) months.value = ''
 }
 async function moreLines() {
-  if (!lines.value.length) return
-  error.value = ''
+  if (!lines.value.length || adding.value || reading.value) return
+  error.value = ''; adding.value = true
   const mine = reads.next()
   try {
     const l = await get<FeeLineList>(lineQuery(lines.value[lines.value.length - 1].id))
     if (!mine()) return
     lines.value = [...lines.value, ...l.lines]; more.value = l.more
-  } catch (e) { if (mine()) error.value = (e as Error).message }
+  } catch (e) { if (mine()) error.value = (e as Error).message } finally { adding.value = false }
 }
+// the currencies to pick one of: the merchant's own, all the platform has
+// seen, and always the one picked. It came with "看账" and could be neither
+// seen nor taken off (review d70f746 F18-11).
+const currencies = computed(() => [...new Set([...(book.value?.books ?? totals.value).map(x => x.currency), ...(lf.currency ? [lf.currency] : [])])].sort())
 // what the address asks for ("看账", a reload, back): true when it is not what is shown
 function fromAddress(): boolean {
   const { merchant, currency } = route.query
@@ -230,21 +256,22 @@ function fromAddress(): boolean {
 // merchant's lines are of every currency again.
 function find() {
   const m = Number(lf.merchant) > 0 ? String(Number(lf.merchant)) : ''
-  if (m !== asked.merchant) lf.currency = ''
+  if (m !== asked.merchant && lf.currency === asked.currency) lf.currency = ''
   Object.assign(asked, lf, { merchant: m })
   void setTab('lines', { ...(m ? { merchant: m } : {}), ...(asked.currency ? { currency: asked.currency } : {}) })
   void load()
 }
 
-async function load() {
-  error.value = ''
+async function load(fresh = false) {
+  error.value = ''; busy.value = true
   try {
-    if (tab.value === 'merchants') await loadMerchants()
+    if (tab.value === 'merchants') await loadMerchants(fresh)
     else if (tab.value === 'rates') await loadRates()
     else if (tab.value === 'lines') await loadLines()
   } catch (e) {
     error.value = tab.value === 'lines' && e instanceof ApiError && e.status === 404 ? t('ad.fee.l.nobody', { n: asked.merchant }) : (e as Error).message
   }
+  busy.value = false
 }
 onMounted(() => { fromAddress(); void load() })
 watch([tab, () => route.query.merchant, () => route.query.currency], ([k], [was]) => {
@@ -274,12 +301,13 @@ watch([tab, () => route.query.merchant, () => route.query.currency], ([k], [was]
           </div>
         </div>
       </div>
-      <form class="row wrap" style="gap:6px;align-items:center" @submit.prevent="load">
+      <form class="row wrap" style="gap:6px;align-items:center" @submit.prevent="load()">
         <input v-model="q" :placeholder="t('ad.fee.search')" style="max-width:260px" data-testid="afee-q" />
         <button class="btn small">{{ t('ad.fee.go') }}</button>
         <span v-if="stopped" class="tag bad" data-testid="afee-stopped">{{ t('ad.fee.k.stopped', { n: stopped }) }}</span>
         <span v-if="near" class="tag warn" data-testid="afee-near">{{ t('ad.fee.k.near', { n: near }) }}</span>
         <span class="grow"></span>
+        <KeptAt :at="merchantsAt" :busy="busy" @refresh="load(true)" />
         <a class="btn small" :href="merchantsFile" download data-testid="afee-merchants-file">{{ t('ad.fee.export') }}</a>
       </form>
       <div class="card" style="padding:0;overflow:auto">
@@ -289,8 +317,9 @@ watch([tab, () => route.query.merchant, () => route.query.currency], ([k], [was]
           <tbody>
             <tr v-for="r in rows" :key="r.merchant_id + r.currency" data-testid="afee-merchant" :data-merchant="r.merchant_id" :data-locked="r.locked || null">
               <td><b>{{ r.merchant_name }}</b> <span class="muted small">#{{ r.merchant_id }}</span>
-                <span v-if="r.locked" class="tag bad" data-testid="afee-row-locked">{{ t('ad.fee.k.tag.locked') }}</span>
-                <span v-else-if="r.pass_until" class="tag warn" data-testid="afee-row-pass">{{ t('ad.fee.k.tag.pass', { time: feeTime(r.pass_until) }) }}</span>
+                <!-- let through first: the book that stopped it says "stopped" all the while (review d70f746 F18-10) -->
+                <span v-if="r.pass_until" class="tag warn" data-testid="afee-row-pass">{{ t('ad.fee.k.tag.pass', { time: feeTime(r.pass_until, TZ) }) }}</span>
+                <span v-else-if="r.locked" class="tag bad" data-testid="afee-row-locked">{{ t('ad.fee.k.tag.locked') }}</span>
                 <span v-else-if="r.level" class="tag warn" data-testid="afee-row-near">{{ t('ad.fee.k.tag.l' + r.level) }}</span>
                 <span v-if="r.own_rate" class="tag" data-testid="afee-own">{{ t('ad.fee.own') }}</span><span v-if="r.deleted" class="tag">{{ t('ad.fee.deleted') }}</span>
                 <div class="small muted">{{ r.country }} · {{ r.currency }} · {{ t('ad.fee.c.stores', { n: r.stores }) }}</div></td>
@@ -363,8 +392,11 @@ watch([tab, () => route.query.merchant, () => route.query.currency], ([k], [was]
         <label>{{ t('ad.fee.l.kind') }}
           <select v-model="lf.kind" data-testid="afee-l-kind"><option value="">{{ t('ad.fee.l.all') }}</option>
             <option v-for="k in FEE_LINE_KINDS" :key="k" :value="k">{{ lineKind(k) }}</option></select></label>
-        <label :title="t('ad.fee.l.day_hint')">{{ t('ad.fee.l.from') }}<input v-model="lf.from" type="date" :disabled="!(Number(lf.merchant) > 0)" /></label>
-        <label :title="t('ad.fee.l.day_hint')">{{ t('ad.fee.l.to') }}<input v-model="lf.to" type="date" :disabled="!(Number(lf.merchant) > 0)" /></label>
+        <label>{{ t('ad.fee.k.c.currency') }}
+          <select v-model="lf.currency" data-testid="afee-l-currency"><option value="">{{ t('ad.fee.l.all') }}</option>
+            <option v-for="c in currencies" :key="c" :value="c">{{ c }}</option></select></label>
+        <label :title="t('ad.fee.l.day_hint')">{{ t('ad.fee.l.from') }}<input v-model="lf.from" type="date" data-testid="afee-l-from" :disabled="!(Number(lf.merchant) > 0)" /></label>
+        <label :title="t('ad.fee.l.day_hint')">{{ t('ad.fee.l.to') }}<input v-model="lf.to" type="date" data-testid="afee-l-to" :disabled="!(Number(lf.merchant) > 0)" /></label>
         <button class="btn small primary" data-testid="afee-l-go">{{ t('ad.fee.go') }}</button>
         <a class="btn small" :href="linesFile" download data-testid="afee-lines-file">{{ t('ad.fee.export') }}</a>
       </form>
@@ -405,7 +437,7 @@ watch([tab, () => route.query.merchant, () => route.query.currency], ([k], [was]
           </tbody>
         </table>
       </div>
-      <div v-if="more" class="row" style="justify-content:center"><button class="btn" data-testid="afee-l-more" @click="moreLines">{{ t('ad.fee.l.more') }}</button></div>
+      <div v-if="more" class="row" style="justify-content:center"><button class="btn" :disabled="adding || reading" data-testid="afee-l-more" @click="moreLines">{{ t('ad.fee.l.more') }}</button></div>
     </template>
   </div>
 </template>

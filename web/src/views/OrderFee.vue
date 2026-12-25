@@ -13,8 +13,11 @@ const props = defineProps<{ orderId: number; version?: number }>()
 const fee = ref<OrderFee | null>(null)
 const turn = latest()
 // the order's fee follows the order: delivered, refunded
-watch(() => [props.orderId, props.version], async () => {
+watch(() => [props.orderId, props.version], async ([id], was) => {
   const mine = turn.next()
+  // another order: the fee of the one before is not this one's while its own
+  // is on the way (review d70f746 F18-25)
+  if (id !== was?.[0]) fee.value = null
   try {
     const r = await get<{ fee: OrderFee | null }>(`/merchant/orders/${props.orderId}/fee`)
     if (mine()) fee.value = r.fee

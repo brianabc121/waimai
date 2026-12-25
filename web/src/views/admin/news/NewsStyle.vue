@@ -17,28 +17,35 @@ const admin = computed(() => !!session.user?.is_platform_admin)
 const add = reactive({ word: '', suggest: '', note: '' })
 const edit = reactive<{ id: number; word: string; suggest: string; note: string; active: boolean }>({ id: 0, word: '', suggest: '', note: '', active: true })
 const why = reactive<Record<string, string>>({})
+// the reasons as last read: one typed over since and not sent yet is kept
+// when something else on the page is saved (review d70f746 F24-37)
+const read: Record<string, string> = {}
 
 async function load() {
   try {
     page.value = await newsStyle()
-    for (const r of page.value.rules) why[r.rule] = r.why
+    for (const r of page.value.rules) {
+      if ((why[r.rule] ?? '') === (read[r.rule] ?? '')) why[r.rule] = r.why
+      read[r.rule] = r.why
+    }
   } catch (e) { error.value = deskError(e) }
 }
 onMounted(load)
-async function run(f: () => Promise<unknown>) {
+// rule: the one sent, whose reason is the server's again
+async function run(f: () => Promise<unknown>, rule = '') {
   busy.value = true; error.value = ''
-  try { await f(); await load() } catch (e) { error.value = deskError(e) }
+  try { await f(); if (rule) read[rule] = why[rule]; await load() } catch (e) { error.value = deskError(e) }
   busy.value = false
 }
 const ruleName = (r: string) => r === 'ai' ? t('ad.nw.sty.ai') : t('ad.nw.d.st.' + r)
 const ruleHint = (r: string) => r === 'ai' ? t('ad.nw.sty.ai_hint') : t('ad.nw.d.st_hint.' + r, { want: '₱' })
-const flip = (r: NewsStyleRule) => run(() => setStyleRule(r.rule, !r.active, r.active ? why[r.rule] ?? '' : ''))
+const flip = (r: NewsStyleRule) => run(() => setStyleRule(r.rule, !r.active, r.active ? why[r.rule] ?? '' : ''), r.rule)
 const addWord = () => run(async () => { await saveStyleWord({ ...add, active: true }); Object.assign(add, { word: '', suggest: '', note: '' }) })
 function open(w: NewsStyleWord) { Object.assign(edit, { id: w.id, word: w.word, suggest: w.suggest, note: w.note, active: w.active }) }
 const saveEdit = () => run(async () => { await saveStyleWord({ ...edit }); edit.id = 0 })
 const toggleWord = (w: NewsStyleWord) => run(() => saveStyleWord({ id: w.id, word: w.word, suggest: w.suggest, note: w.note, active: !w.active }))
 const dropWord = (w: NewsStyleWord) => run(() => deleteStyleWord(w.id))
-const rulesOff = (rule: string) => run(() => setStyleRule(rule, false, why[rule] ?? ''))
+const rulesOff = (rule: string) => run(() => setStyleRule(rule, false, why[rule] ?? ''), rule)
 </script>
 
 <template>

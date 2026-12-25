@@ -99,3 +99,10 @@ func (s *Server) OpenRetiring(t interface{ Cleanup(func()) }, route, since, suns
 	}
 	return nil
 }
+
+// Listening says that hints of the other processes reach this one from now on.
+func (h *Hub) Listening() bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.listening
+}

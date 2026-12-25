@@ -32,6 +32,7 @@ extend({
   'ad.tg.l.none': ['还没有记录。', 'Nothing yet.'],
   'ad.tg.k.tg_pay': ['充值到账', 'Top-up'], 'ad.tg.k.tg_pay_revoke': ['撤销充值', 'Top-up taken back'], 'ad.tg.k.tg_from_mb': ['商家余额转入', 'From merchant balance'],
   'ad.tg.k.tg_from_mb_revoke': ['撤销商家余额转入', 'Move from balance taken back'], 'ad.tg.k.tg_refund': ['退回给商户', 'Paid back'], 'ad.tg.k.tg_refund_revoke': ['撤销退回', 'Payback taken back'],
+  'ad.tg.k.tg_charge': ['点击费', 'Click fees'], 'ad.tg.k.tg_click_back': ['无效点击退回', 'Click given back'],
   'ad.tg.r.title': ['给 {m} 记一笔推广金收款', 'Write ads credit {m} paid the platform'],
   'ad.tg.r.hint': ['商户没在系统里提交、平台自己收到的（业务员收的现金、账户里找到的转账）。记了马上进推广金，记错了在“确认充值”里撤销。',
     'Money the platform got without the merchant sending it in here (cash to a salesperson, a transfer found in the account). It is in the credit at once; one written by mistake is taken back under Top-ups.'],

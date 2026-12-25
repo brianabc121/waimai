@@ -352,10 +352,19 @@ func TestReviewR12B4StoppedBagOfARun(t *testing.T) {
 	_, err := a.CloseGroupRunNow(ctx, r.branchID, run.ID, r.owner)
 	noErr(t, err)
 	o = readyPack(t, mustOrder(t, o.ID), r.staff)
-	own := r.store.place(t, "delivery", []app.QuoteLineInput{{ItemID: r.rice, Qty: 1}})
-	own, err = a.Accept(ctx, own.ID, own.Version, r.staff)
-	noErr(t, err)
-	own = readyPack(t, own, r.staff)
+	var own *app.Order
+	for own == nil {
+		x := r.store.place(t, "delivery", []app.QuoteLineInput{{ItemID: r.rice, Qty: 1}})
+		x, err = a.Accept(ctx, x.ID, x.Version, r.staff)
+		noErr(t, err)
+		// of the same last 3 digits (1 in 1000) it would be the right bag
+		if clashes(x, o) {
+			_, err = a.StaffCancel(ctx, x.ID, 0, "test", r.staff)
+			noErr(t, err)
+			continue
+		}
+		own = readyPack(t, x, r.staff)
+	}
 	own, err = a.AssignRider(ctx, own.ID, r.rider1, r.staff)
 	noErr(t, err)
 	_, err = a.RiderCheckTask(ctx, own.Delivery.ID, r.rider1, ticketTail(a, ctx, o.ID))

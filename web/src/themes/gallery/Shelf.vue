@@ -4,7 +4,7 @@
 // in big pictures, two a row on a phone, three on a tablet, four on a
 // computer. The category in sight is marked in the row.
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { onShowCategory, t, useCatalog, useSettings, type ThemeCategory } from '@hm/theme'
+import { onShowCategory, t, useCatalog, useSettings, useTopBar, type ThemeCategory } from '@hm/theme'
 import Card from './Card.vue'
 import { shelf } from './state'
 
@@ -29,6 +29,8 @@ watch(() => shelf.searching, on => { if (on) nextTick(() => field.value?.focus()
 function close() { shelf.q = ''; shelf.searching = false }
 
 // the category in sight: the highest one whose goods cross the top third
+// (counted from under the platform's own bar, when the page has it on top)
+const bar = useTopBar()
 let seen: IntersectionObserver | null = null
 function watchCats() {
   seen?.disconnect()
@@ -36,7 +38,7 @@ function watchCats() {
   seen = new IntersectionObserver(es => {
     const hit = es.filter(e => e.isIntersecting).sort((a, b) => a.boundingClientRect.top - b.boundingClientRect.top)[0]
     if (hit) current.value = Number((hit.target as HTMLElement).dataset.id)
-  }, { rootMargin: '-80px 0px -66% 0px' })
+  }, { rootMargin: `-${80 + bar.value}px 0px -66% 0px` })
   document.querySelectorAll('.gl-shelf [data-hm="cat-items"]').forEach(el => seen!.observe(el))
 }
 // keeps the chip of the category in view by scrolling its own row only:
@@ -48,7 +50,7 @@ function showChip(row: HTMLElement | null | undefined, chip: HTMLElement | null 
   else if (c.right > r.right) row.scrollLeft += c.right - r.right + 8
 }
 onMounted(watchCats)
-watch(shown, () => nextTick(watchCats))
+watch([shown, bar], () => nextTick(watchCats))
 onBeforeUnmount(() => seen?.disconnect())
 watch(current, id => {
   const chip = row.value?.querySelector<HTMLElement>(`[data-hm="cat"][data-id="${id}"]`)
@@ -98,7 +100,7 @@ watch(current, id => {
 .gl-find input { flex: 1; min-width: 0; min-height: 42px; border: 1px solid var(--hm-line); border-radius: 999px; padding: 0 16px; background: var(--hm-surface); color: var(--hm-ink); font: inherit; font-size: 16px; }
 .gl-x { flex: none; width: 42px; height: 42px; border-radius: 999px; border: 1px solid var(--hm-line); background: var(--hm-surface); color: var(--hm-ink); font-size: 22px; cursor: pointer; }
 .gl-goods { max-width: 1180px; margin: 0 auto; padding: 0 16px; }
-.gl-goods section { scroll-margin-top: 68px; }
+.gl-goods section { scroll-margin-top: calc(68px + var(--hm-top, 0px)); }
 .gl-goods h2 { font-size: 18px; margin: 18px 0 10px; }
 .gl-goods h2 small { font-size: 13px; color: var(--hm-muted); font-weight: 400; }
 .gl-empty { color: var(--hm-muted); text-align: center; padding: 48px 0; }

@@ -199,16 +199,26 @@ type ChatThread struct {
 // threadBrand joins a conversation's brand (the main brand when it has none).
 const threadBrand = `LEFT JOIN brands tb ON tb.id = COALESCE(t.brand_id, (SELECT x.id FROM brands x WHERE x.branch_id=t.branch_id AND x.is_main))`
 
+// openOrder is an order (o) a conversation shows as under way: not turned
+// down or called off, and not with the customer yet. Only an order called off
+// has closed_at; one handed over has completed_at (docs/IM_UX_DESIGN.md §6.2).
+func openOrder(o string) string {
+	return liveOrder(o) + ` AND ` + o + `.completed_at IS NULL AND ` + o + `.closed_at IS NULL`
+}
+
 // activeOrder is the lateral join that finds a conversation's open order.
-const activeOrder = `LEFT JOIN LATERAL (SELECT o.id, o.public_no, o.acceptance_status, o.fulfillment_status FROM orders o
-	WHERE o.branch_id=t.branch_id AND o.customer_id=t.customer_id AND o.closed_at IS NULL AND o.channel <> 'dine_in'
-	  AND o.acceptance_status IN ('pending','accepted')
+var activeOrder = `LEFT JOIN LATERAL (SELECT o.id, o.public_no, o.acceptance_status, o.fulfillment_status FROM orders o
+	WHERE o.branch_id=t.branch_id AND o.customer_id=t.customer_id AND o.channel <> 'dine_in' AND ` + openOrder("o") + `
 	ORDER BY o.id DESC LIMIT 1) ao ON true`
 
-// activeOrderIn is activeOrder among the orders of the brands in parameter n.
-func activeOrderIn(n int) string {
-	return strings.Replace(activeOrder, `AND o.channel <> 'dine_in'`,
-		fmt.Sprintf(`AND o.channel <> 'dine_in' AND o.brand_id = ANY($%d::bigint[])`, n), 1)
+// activeOrders is activeOrder for the list of the store in $1: its open
+// orders are read once, a customer's latest each, not looked for a
+// conversation at a time (docs/PERFORMANCE_DESIGN.md P18). and narrows the
+// orders (o) further.
+func activeOrders(and string) string {
+	return `LEFT JOIN (SELECT DISTINCT ON (o.customer_id) o.customer_id, o.id, o.public_no, o.acceptance_status, o.fulfillment_status
+		FROM orders o WHERE o.branch_id=$1 AND o.channel <> 'dine_in' AND ` + openOrder("o") + and + `
+		ORDER BY o.customer_id, o.id DESC) ao ON ao.customer_id=t.customer_id`
 }
 
 // customerName is how a store and the platform call a customer: the nickname,
@@ -344,7 +354,7 @@ func (a *App) StoreChats(ctx context.Context, branchID int64, f ChatFilter) ([]C
 		args = append(args, ids)
 		where += fmt.Sprintf(` AND t.id = ANY($%d)`, len(args))
 	}
-	open := activeOrder
+	open := activeOrders("")
 	if f.Brand != 0 {
 		args = append(args, f.Brand)
 		where += fmt.Sprintf(` AND tb.id = $%d`, len(args))
@@ -352,18 +362,23 @@ func (a *App) StoreChats(ctx context.Context, branchID int64, f ChatFilter) ([]C
 	if f.Brands != nil {
 		args = append(args, f.Brands)
 		where += ` AND ` + chatDealt(len(args))
-		open = activeOrderIn(len(args))
+		open = activeOrders(fmt.Sprintf(` AND o.brand_id = ANY($%d::bigint[])`, len(args)))
 	}
 	if q := strings.TrimSpace(f.Q); q != "" {
 		// a whole order number finds the conversation of that order's customer
-		args = append(args, like(q), searchedOrderNo(q), phoneSearch(q))
+		args = append(args, like(q), searchedOrderNo(q), phoneLook(q))
 		n := len(args) - 2
 		where += fmt.Sprintf(` AND (%s ILIKE $%d OR %s OR EXISTS (SELECT 1 FROM orders o
 			WHERE o.branch_id=t.branch_id AND o.customer_id=t.customer_id AND (o.public_no ILIKE $%d OR o.order_no = $%d)))`,
 			customerName, n, phoneHas("c.phone", fmt.Sprintf("$%d", n+2)), n, n+1)
 	}
-	rows, err := a.DB.Query(ctx, `SELECT `+storeThreadCols+` FROM chat_threads t JOIN customers c ON c.id=t.customer_id `+threadBrand+` `+open+`
-		WHERE `+where+` ORDER BY `+assistFirstOrder("store")+`, (ao.id IS NOT NULL) DESC, t.last_at DESC LIMIT 300`, args...)
+	// which conversations first, then what the list shows of each (P18)
+	rows, err := a.DB.Query(ctx, `WITH shown AS MATERIALIZED (SELECT t.id AS thread_id, ao.id, ao.public_no, ao.acceptance_status, ao.fulfillment_status,
+				row_number() OVER (ORDER BY `+assistFirstOrder("store")+`, (ao.id IS NOT NULL) DESC, t.last_at DESC) AS n
+			FROM chat_threads t JOIN customers c ON c.id=t.customer_id `+threadBrand+` `+open+`
+			WHERE `+where+` ORDER BY n LIMIT 300)
+		SELECT `+storeThreadCols+` FROM shown ao JOIN chat_threads t ON t.id = ao.thread_id JOIN customers c ON c.id=t.customer_id `+threadBrand+`
+		ORDER BY ao.n`, args...)
 	if err != nil {
 		return nil, 0, err
 	}
@@ -434,7 +449,7 @@ type ChatOrder struct {
 	Currency  string    `json:"currency"`
 	CreatedAt time.Time `json:"created_at"`
 	Open      bool      `json:"open"`
-	// DoneAt is when the order was closed: the customer's chat page keeps it
+	// DoneAt is when the order was handed over or called off: the customer's chat page keeps it
 	// over the messages for 2 hours after (docs/IM_UX_DESIGN.md §6.2)
 	DoneAt *time.Time `json:"done_at,omitempty"`
 	// Token opens the order's page; only the customer's side gets it.
@@ -452,7 +467,7 @@ type ChatOrder struct {
 // nil, keeps those of these brands only (a person working on some brands).
 func chatOrders(ctx context.Context, q Querier, branchID, customerID int64, limit int, brands []int64) ([]ChatOrder, error) {
 	rows, err := q.Query(ctx, `SELECT id, order_no, public_no, acceptance_status, fulfillment_status, service_type, total, currency, created_at,
-			closed_at IS NULL AND acceptance_status IN ('pending','accepted'), token_nonce, closed_at
+			`+openOrder("orders")+`, token_nonce, COALESCE(closed_at, completed_at)
 		FROM orders WHERE branch_id=$1 AND customer_id=$2 AND channel <> 'dine_in' AND ($4::bigint[] IS NULL OR brand_id = ANY($4))
 		ORDER BY id DESC LIMIT $3`, branchID, customerID, limit, brands)
 	if err != nil {
@@ -1306,8 +1321,12 @@ const adminChatCols = `t.id, t.branch_id, b.slug, b.name, m.name, t.customer_id,
 	EXISTS (SELECT 1 FROM chat_blocks k WHERE k.branch_id=t.branch_id AND k.customer_id=t.customer_id),
 	COALESCE(tb.id, 0), COALESCE(tb.name, ''), COALESCE(tb.color, ''), t.last_sealed`
 
-const adminChatFrom = ` FROM chat_threads t JOIN customers c ON c.id=t.customer_id JOIN branches b ON b.id=t.branch_id
-	JOIN merchants m ON m.id=b.merchant_id ` + threadBrand + ` ` + activeOrder
+// adminChatWho is what the platform's list is searched in; adminChatFrom
+// adds the open order.
+const adminChatWho = ` FROM chat_threads t JOIN customers c ON c.id=t.customer_id JOIN branches b ON b.id=t.branch_id
+	JOIN merchants m ON m.id=b.merchant_id ` + threadBrand
+
+var adminChatFrom = adminChatWho + ` ` + activeOrder
 
 func (a *App) scanAdminChat(ctx context.Context, row interface{ Scan(...any) error }) (AdminChatRow, error) {
 	var r AdminChatRow
@@ -1338,7 +1357,7 @@ func (a *App) AdminChats(ctx context.Context, f ChatFilter) (*AdminChatList, err
 		where += ` AND EXISTS (SELECT 1 FROM chat_reports r WHERE r.thread_id=t.id AND r.resolved_at IS NULL)`
 	}
 	if q := strings.TrimSpace(f.Q); q != "" {
-		args = append(args, like(q), searchedOrderNo(q), phoneSearch(q))
+		args = append(args, like(q), searchedOrderNo(q), phoneLook(q))
 		n := len(args) - 2
 		where += fmt.Sprintf(` AND (b.name ILIKE $%d OR tb.name ILIKE $%d OR %s OR %s ILIKE $%d
 			OR EXISTS (SELECT 1 FROM orders o WHERE o.branch_id=t.branch_id AND o.customer_id=t.customer_id
@@ -1346,7 +1365,7 @@ func (a *App) AdminChats(ctx context.Context, f ChatFilter) (*AdminChatList, err
 			n, n, phoneHas("c.phone", fmt.Sprintf("$%d", n+2)), customerName, n, n, n+1)
 	}
 	out := &AdminChatList{Chats: []AdminChatRow{}}
-	if err := a.DB.QueryRow(ctx, `SELECT count(*)`+adminChatFrom+` WHERE `+where, args...).Scan(&out.Total); err != nil {
+	if err := a.DB.QueryRow(ctx, `SELECT count(*)`+adminChatWho+` WHERE `+where, args...).Scan(&out.Total); err != nil {
 		return nil, err
 	}
 	if err := a.DB.QueryRow(ctx, `SELECT (SELECT count(*) FROM chat_threads WHERE last_at > now() - interval '1 day'),

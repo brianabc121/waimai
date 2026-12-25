@@ -12,7 +12,7 @@ import { t } from '../../../i18n'
 import { fmtDateTime } from '../util'
 import NewsPreviews from './NewsPreviews.vue'
 import { WEIGHTS, type NewsDeskArticle, type NewsIn, type NewsSection } from './newsAdmin'
-import type { CheckRow } from './paperText'
+import { daysOf, type CheckRow } from './paperText'
 
 type SheetMode = 'publish' | 'submit' | 'approve' | 'update' | 'reschedule'
 const props = defineProps<{
@@ -21,14 +21,17 @@ const props = defineProps<{
   // 更新: whether a fact changed (null: not said yet); review: the story is one that is reviewed
   upd?: { fact: boolean | null }; review?: boolean
 }>()
-const emit = defineEmits<{ close: []; go: []; jump: [string] }>()
+// go: what was chosen here, when and how heavy; the page sends it on. Kept
+// here until then: written into the form at once, it was dropped when the
+// one choosing was a reviewer whose page only reads (review d70f746 F24-1)
+const emit = defineEmits<{ close: []; go: [{ publish_at: string | null; weight: string }]; jump: [string] }>()
 
 function local(iso: string | null): string {
   if (!iso) return ''
   const d = new Date(iso), p = (n: number) => String(n).padStart(2, '0')
   return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`
 }
-const s = reactive({ when: props.f.publish_at || props.mode === 'reschedule' ? 'later' : 'now', at: local(props.f.publish_at), pushOk: false })
+const s = reactive({ when: props.f.publish_at || props.mode === 'reschedule' ? 'later' : 'now', at: local(props.f.publish_at), weight: props.f.weight, pushOk: false })
 // a published story's change goes out when it is approved: no time to pick
 const timed = computed(() => props.mode !== 'update' && !(props.mode === 'approve' && props.a?.status === 'published'))
 const past = computed(() => s.when === 'later' && !!s.at && new Date(s.at).getTime() < Date.now())
@@ -46,10 +49,9 @@ const blocked = computed(() => props.busy || props.left > 0 || (props.f.push && 
   || (props.mode === 'update' && (props.upd?.fact == null || props.upd.fact && !props.f.correction?.trim())))
 function go() {
   if (blocked.value) return
-  if (timed.value) props.f.publish_at = s.when === 'later' && s.at ? new Date(s.at).toISOString() : null
-  emit('go')
+  emit('go', { publish_at: timed.value && s.when === 'later' && s.at ? new Date(s.at).toISOString() : null, weight: s.weight })
 }
-const days = computed(() => props.f.comment_days ?? 7)
+const days = computed(() => daysOf(props.f.comment_days))
 const cmode = computed(() => props.f.comment_mode || props.section?.comment_mode || 'open')
 function onKey(e: KeyboardEvent) { if (e.key === 'Escape') emit('close') }
 onMounted(() => document.addEventListener('keydown', onKey))
@@ -76,9 +78,9 @@ onUnmounted(() => document.removeEventListener('keydown', onKey))
           <small v-if="past" class="badc">{{ t('ad.nw.d.p.time_past') }}</small>
           <small v-else-if="mode === 'submit' && s.when === 'now'" class="muted">{{ t('ad.nw.d.p.after_review') }}</small>
         </section>
-        <section v-if="mode === 'publish' || mode === 'submit' || mode === 'approve'">
+        <section v-if="mode === 'publish' || mode === 'submit' || mode === 'approve' && timed">
           <h4>{{ t('ad.nw.d.p.weight') }}</h4>
-          <div class="seg light"><button v-for="w in WEIGHTS" :key="w" type="button" :class="{ on: f.weight === w }" :data-weight="w" @click="f.weight = w">{{ t('ad.nw.w.' + w) }}</button></div>
+          <div class="seg light"><button v-for="w in WEIGHTS" :key="w" type="button" :class="{ on: s.weight === w }" :data-weight="w" @click="s.weight = w">{{ t('ad.nw.w.' + w) }}</button></div>
         </section>
         <section v-if="f.push && mode !== 'update' && mode !== 'reschedule'" class="push">
           <h4>{{ t('ad.nw.d.p.push') }}</h4>

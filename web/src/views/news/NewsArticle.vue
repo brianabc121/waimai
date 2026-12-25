@@ -226,7 +226,7 @@ async function send(anyway = false) {
         <h1 data-testid="news-title">{{ title }}</h1>
         <p v-if="text?.dek" class="dek">{{ text.dek }}</p>
         <a v-if="isLink && news.link_url" :href="news.link_url" target="_blank" rel="noopener nofollow" class="btn primary go" data-testid="news-open-link"
-          @click="viewedNews(news.id).catch(() => null)">{{ t('nw.open_original') }} ↗</a>
+          @click="preview || viewedNews(news.id).catch(() => null)">{{ t('nw.open_original') }} ↗</a>
         <p v-if="isLink && news.sources[0]" class="small muted">{{ t('nw.link_note', { source: news.sources[0].name }) }}</p>
         <p class="by">
           <b>{{ news.publisher }}</b>

@@ -15,14 +15,20 @@ const box = ref<HTMLElement | null>(null), input = ref<HTMLInputElement | null>(
 onMounted(() => box.value?.focus())
 let timer = 0
 onBeforeUnmount(() => clearTimeout(timer))
-async function use(v: number) { at.value = v; busy.value = true; await coverAt(v); busy.value = false }
+let n = 0
+async function use(v: number) {
+  const mine = ++n
+  at.value = v; busy.value = true
+  await coverAt(v, true)
+  if (mine === n) busy.value = false
+}
 function slid() { clearTimeout(timer); timer = window.setTimeout(() => void use(at.value), 180) }
 async function own(e: Event) {
   const el = e.target as HTMLInputElement, f = el.files?.[0]
   el.value = ''
   if (!f) return
   error.value = ''; busy.value = true
-  try { await coverOf((await clean(f)).blob, -1) } catch { error.value = t('vdo.e.OTHER') } finally { busy.value = false }
+  try { await coverOf((await clean(f)).blob, -1, true) } catch { error.value = t('vdo.e.OTHER') } finally { busy.value = false }
 }
 </script>
 

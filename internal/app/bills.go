@@ -103,8 +103,13 @@ const billAtSQL = `(CASE WHEN o.kind = 'service' THEN o.starts_at ELSE o.created
 // billOnDays: the order counts on the bill of one of the store's days. The
 // two times it may count by are named apart first, each has its index.
 func billOnDays(from, to string) string {
-	return `((o.kind <> 'service' AND ` + nearDays("o.created_at", from, to) + `) OR (o.kind = 'service' AND ` + nearDays("o.starts_at", from, to) + `))
-		AND ` + onDays(billAtSQL, "b.timezone", from, to)
+	return billAt(func(col string) string { return nearDays(col, from, to) },
+		func(col string) string { return onDays(col, "b.timezone", from, to) })
+}
+
+func billAt(near, in func(col string) string) string {
+	return `((o.kind <> 'service' AND ` + near("o.created_at") + `) OR (o.kind = 'service' AND ` + near("o.starts_at") + `))
+		AND ` + in(billAtSQL)
 }
 
 const billState = `CASE WHEN ` + orderDoneSQL + ` THEN 'completed'
@@ -323,6 +328,8 @@ type BillSummary struct {
 	// whichever store asks; left out for who sees some brands only.
 	Balances    []MerchantBalance     `json:"balances"`
 	Withdrawals []*MerchantWithdrawal `json:"withdrawals"`
+	// WithdrawalsMore: there are older ones (StoreWithdrawals).
+	WithdrawalsMore bool `json:"withdrawals_more,omitempty"`
 	// ByKind is the completed orders by kind of order — goods, service,
 	// parcel, those there are — adding up to the totals above
 	// (docs/ORDER_KIND_DESIGN.md §8.4: the two kinds apart).
@@ -351,37 +358,19 @@ func (a *App) BillSummary(ctx context.Context, branchID int64, brands []int64, f
 	if err != nil {
 		return nil, err
 	}
-	s := &BillSummary{From: from, To: to, Currency: b.Currency, Timezone: b.Timezone, Kinds: []BillKind{}, Days: []BillDay{}, ByKind: []BillOrderKind{}}
-	in := `o.branch_id = $1 AND ` + billKindsSQL + `
-		AND ` + billOnDays("$2", "$3") + `
-		AND ($4::bigint[] IS NULL OR o.brand_id = ANY($4))`
-	done := ` AND ` + orderDoneSQL
-	err = a.DB.QueryRow(ctx, `SELECT count(*) FILTER (WHERE `+strings.TrimPrefix(done, " AND ")+`),
-			count(*) FILTER (WHERE o.acceptance_status IN ('rejected','cancelled')),
-			COALESCE(sum(o.subtotal) FILTER (WHERE `+strings.TrimPrefix(done, " AND ")+`), 0),
-			COALESCE(sum(o.merchant_discount) FILTER (WHERE `+strings.TrimPrefix(done, " AND ")+`), 0),
-			COALESCE(sum(o.platform_subsidy) FILTER (WHERE o.order_type <> 'platform'`+done+`), 0),
-			COALESCE(sum(o.platform_subsidy) FILTER (WHERE o.order_type = 'platform'`+done+`), 0),
-			COALESCE(sum(o.total) FILTER (WHERE `+strings.TrimPrefix(done, " AND ")+`), 0),
-			COALESCE(sum(o.credit_paid) FILTER (WHERE `+strings.TrimPrefix(done, " AND ")+`), 0),
-			COALESCE(sum(o.stored_principal_paid) FILTER (WHERE `+strings.TrimPrefix(done, " AND ")+`), 0),
-			COALESCE(sum(o.stored_bonus_paid) FILTER (WHERE `+strings.TrimPrefix(done, " AND ")+`), 0)
-		FROM orders o JOIN branches b ON b.id = o.branch_id WHERE `+in, branchID, from, to, brands).
-		Scan(&s.Orders, &s.Cancelled, &s.Food, &s.MerchantDiscount, &s.PlatformDiscount, &s.DeliveryPlatform, &s.Paid, &s.PaidByCredit,
-			&s.StoredPrincipal, &s.StoredBonus)
+	w := reconWin{from: from, to: to}
+	in, done := billIn(w), ` AND `+orderDoneSQL
+	sums, err := billSums(ctx, a.DB, w, branchID, brands)
 	if err != nil {
 		return nil, err
 	}
-	s.Takings = s.Paid + s.PlatformDiscount + s.DeliveryPlatform
-	if err := a.DB.QueryRow(ctx, `SELECT COALESCE(sum(r.amount), 0), COALESCE(sum(r.to_credit + r.revoked_credit), 0),
-			COALESCE(sum(r.principal_part + r.bonus_part), 0) FROM order_refunds r
-		JOIN orders o ON o.id = r.order_id JOIN branches b ON b.id = o.branch_id WHERE `+in+done, branchID, from, to, brands).
-		Scan(&s.Refunded, &s.RefundedToCredit, &s.RefundedToStored); err != nil {
-		return nil, err
-	}
+	x := sums[branchID]
+	s := &x
+	s.From, s.To, s.Currency, s.Timezone = from, to, b.Currency, b.Timezone
+	s.Kinds, s.Days, s.ByKind = []BillKind{}, []BillDay{}, []BillOrderKind{}
 	// top-ups by the brand they were taken at (rule R: brands add up)
 	var st ReconStored
-	if err := storedRecon(ctx, a.DB, branchID, brands, reconWin{from: from, to: to}, &st); err != nil {
+	if err := storedRecon(ctx, a.DB, branchID, brands, w, &st); err != nil {
 		return nil, err
 	}
 	s.StoredTopups, s.StoredGiven = st.Paid-st.Revoked, st.Bonus-st.RevokedBonus
@@ -464,8 +453,7 @@ func (a *App) BillSummary(ctx context.Context, branchID int64, brands []int64, f
 		// brands only is not shown it
 		return s, err
 	}
-	s.Balances, s.Withdrawals, err = a.storeMerchantBalance(ctx, branchID)
-	return s, err
+	return s, a.storeMerchantBalance(ctx, branchID, s)
 }
 
 // settlementsOf are a store's statements; with brands (a person working on

@@ -50,8 +50,8 @@ const keep = computed(() => {
   if (k.orders > 0) cond.push(t('lv.need_orders', { n: k.orders }))
   if (k.reviews > 0) cond.push(t('lv.need_reviews', { n: k.reviews }))
   const text = !k.down_at ? t('lv.keep_low', { lv: v.level, n: lvNum(k.gap) })
-    : k.gap > 0 ? t('lv.keep_risk', { day: lvDay(k.down_at), n: lvNum(k.gap), lv: v.level })
-    : t('lv.keep_risk_cond', { day: lvDay(k.down_at) })
+    : k.gap > 0 ? t('lv.keep_risk', { day: lvDay(k.down_at), to: k.down_to, n: lvNum(k.gap), lv: v.level })
+    : t('lv.keep_risk_cond', { day: lvDay(k.down_at), to: k.down_to })
   return { bad: true, text, more: cond }
 })
 </script>
@@ -67,7 +67,7 @@ const keep = computed(() => {
         <div class="lvcard" data-testid="lv-card" :data-level="lv.level" :data-growth="lv.growth">
           <div class="head">
             <LevelBadge :lv="lv.level" :color="lv.color" big />
-            <p class="of"><b>{{ t('lv.of', { n: lv.levels }) }}</b><span>{{ t(lv.keep || lv.frozen ? 'lv.window' : 'lv.window_total') }}</span></p>
+            <p class="of"><b>{{ t('lv.of', { n: lv.levels }) }}</b><span>{{ t(lv.window === 'rolling' ? 'lv.window' : 'lv.window_total') }}</span></p>
             <p class="num"><b data-testid="lv-growth">{{ lvNum(lv.growth) }}</b><span>{{ t('lv.growth_label') }}</span></p>
           </div>
           <div class="bar" role="progressbar" :aria-valuenow="part" aria-valuemin="0" aria-valuemax="100"><i :style="{ width: part + '%' }"></i></div>

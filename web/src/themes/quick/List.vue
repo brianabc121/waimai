@@ -5,7 +5,7 @@
 // about it, price and stepper. No pictures unless the owner turns them on.
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import {
-  oftenBump, oftenOrder, oftenRead, oftenText, onShowCategory, openItem, remember, t, useCart, useCatalog, useSettings,
+  oftenBump, oftenOrder, oftenRead, oftenText, onShowCategory, openItem, remember, t, useCart, useCatalog, useSettings, useTopBar,
   HmAdd, HmDealTag, HmImg, HmMoney, type ThemeCategory, type ThemeItem,
 } from '@hm/theme'
 
@@ -48,7 +48,9 @@ let frame = 0, timer = 0
 // after the next frame is drawn: a timer set in a frame's callback runs once that frame is on the screen
 function afterPaint(f: () => void) { frame = requestAnimationFrame(() => { timer = window.setTimeout(f, 0) }) }
 function more() {
-  if (all.value) return
+  // all of them drawn: whatever the store has when it is read again is too
+  // (a number left standing hid the goods past it; review d70f746 F15+F16-7)
+  if (all.value) { drawn.value = Infinity; return }
   drawn.value *= 2
   afterPaint(more)
 }
@@ -105,6 +107,10 @@ function showChip(row: HTMLElement | null | undefined, chip: HTMLElement | null 
   if (c.left < r.left) row.scrollLeft -= r.left - c.left + 8
   else if (c.right > r.right) row.scrollLeft += c.right - r.right + 8
 }
+// The category in sight is looked for under the platform's own bar, when the
+// page has it on top: from a line inside the bar the category before the one
+// tapped was still in sight, and its tab lit (review d70f746 F15+F16-5)
+const bar = useTopBar()
 let seen: IntersectionObserver | null = null
 function watchCats() {
   seen?.disconnect()
@@ -112,14 +118,14 @@ function watchCats() {
   seen = new IntersectionObserver(es => {
     const hit = es.filter(e => e.isIntersecting).sort((a, b) => a.boundingClientRect.top - b.boundingClientRect.top)[0]
     if (hit) current.value = Number((hit.target as HTMLElement).dataset.id)
-  }, { rootMargin: '-60px 0px -70% 0px' })
+  }, { rootMargin: `-${60 + bar.value}px 0px -70% 0px` })
   document.querySelectorAll('.qk-list [data-hm="cat-items"]').forEach(el => seen!.observe(el))
 }
 onMounted(() => { current.value = catalog.categories[0]?.id ?? 0; watchCats(); afterPaint(more) })
 // a search draws its finds all at once, and the list after it every line
 watch(q, s => { if (s.trim()) drawAll() })
 watch(() => listed.value.length, () => nextTick(watchCats))
-watch(shown, () => nextTick(watchCats))
+watch([shown, bar], () => nextTick(watchCats))
 onBeforeUnmount(() => { seen?.disconnect(); cancelAnimationFrame(frame); clearTimeout(timer) })
 watch(current, id => showChip(tabs.value, tabs.value?.querySelector<HTMLElement>(`[data-hm="cat"][data-id="${id}"]`)))
 </script>

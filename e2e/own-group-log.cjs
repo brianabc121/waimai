@@ -31,7 +31,14 @@ const shot = (page, name) => page.screenshot({ path: `${SHOTS}/${name}.png` })
 const expect = (ok, what) => { if (!ok) throw new Error(what) }
 const tid = (id) => `[data-testid=${id}]`
 const api = async (page, method, path, data) => {
-  const r = await page.request.fetch(BASE + '/api/v1' + path, { method, data, headers: { 'X-Requested-With': 'e2e' } })
+  let r
+  // the scripts run back to back from one address, which may write 60 times a
+  // minute; what is turned away for that (429) was not handled: asked again
+  for (let i = 0; ; i++) {
+    r = await page.request.fetch(BASE + '/api/v1' + path, { method, data, headers: { 'X-Requested-With': 'e2e' } })
+    if (r.status() !== 429 || i >= 6) break
+    await page.waitForTimeout(10_000)
+  }
   if (!r.ok()) throw new Error(`${method} ${path}: ${r.status()} ${await r.text()}`)
   const t = await r.text()
   return t ? JSON.parse(t) : {}

@@ -5,7 +5,8 @@
 // up, and currencies are not added or converted. A row opens the store.
 import { computed, onMounted, ref, watch } from 'vue'
 import { latest } from '../../retry'
-import { get } from '../../api'
+import { getKept } from '../../api'
+import KeptAt from '../KeptAt.vue'
 import { t } from '../../i18n'
 import { money } from '../../moneyFmt'
 import { currentHQ, enterStore, session } from '../../session'
@@ -19,17 +20,17 @@ const error = ref('')
 const loading = ref(false)
 // (review 5b80f72 F06-5: an older answer that comes last is dropped)
 const loadTurn = latest()
-async function load() {
+async function load(fresh = false) {
   const mine = loadTurn.next()
   loading.value = true; error.value = ''
   try {
-    const r = await get<HQOverview>(`/hq/${hq.value.merchant_id}/overview?period=${period.value}&group=${group.value}`)
-    if (mine()) data.value = r
+    const r = await getKept<HQOverview>(`/hq/${hq.value.merchant_id}/overview?period=${period.value}&group=${group.value}`, fresh)
+    if (mine()) data.value = r.data
   } catch (e) { if (mine()) error.value = hqError(e) }
   if (mine()) loading.value = false
 }
-onMounted(load)
-watch([period, group], load)
+onMounted(() => load())
+watch([period, group], () => load())
 
 const main = computed(() => data.value?.totals[0] ?? null)
 const others = computed(() => data.value?.totals.slice(1) ?? [])
@@ -95,6 +96,7 @@ const hours = computed(() => {
         <div class="ox-views" role="tablist">
           <button v-for="p in (['today', 'yesterday', 'week', 'month'] as const)" :key="p" :class="{ on: period === p }" :data-period="p" @click="period = p">{{ t('ls.p.' + p) }}</button>
         </div>
+        <KeptAt untimed :at="data?.at ?? ''" :busy="loading" @refresh="load(true)" />
       </div>
     </div>
     <div v-if="error" class="banner bad">{{ error }}</div>

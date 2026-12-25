@@ -10,17 +10,24 @@ const NO_START = '，。、；：！？）」』”’》,.;:!?)%'
 // spaces and break anywhere.
 const WORDY = /[\p{Script=Latin}\p{Script=Cyrillic}\p{Script=Greek}\p{N}\p{M}'’-]/u
 
+// a mark or two may hang over the end of a line; more of them ("……！！！？？")
+// ran past the picture's edge (review d70f746 F12-16)
+const HANG = 2
+
 // lines breaks text to the width, a character at a time (Chinese has no
 // spaces) and a word of letters at the space before it, at most max lines,
 // the last one cut with "…". Lines are kept as whole characters, so the cut
 // never leaves half an emoji (review 21f1e0c F12-13).
 export function lines(measure: (s: string) => number, text: string, width: number, max: number): string[] {
   const out: string[] = []
-  let line: string[] = []
+  let line: string[] = [], hung = 0
   const chars = [...text.replace(/\s+/g, ' ').trim()]
   for (let i = 0; i < chars.length; i++) {
     const ch = chars[i]
-    if (measure(line.join('') + ch) <= width || line.length && NO_START.includes(ch)) { line.push(ch); continue }
+    if (measure(line.join('') + ch) <= width) { line.push(ch); continue }
+    if (line.length && hung < HANG && NO_START.includes(ch)) { line.push(ch); hung++; continue }
+    // wider than a whole line by itself: it stands on one alone, not under an empty one
+    if (!line.length) { line.push(ch); continue }
     if (out.length === max - 1) {
       const cut = [...line]
       while (cut.length && measure(cut.join('') + '…') > width) cut.pop()
@@ -38,6 +45,7 @@ export function lines(measure: (s: string) => number, text: string, width: numbe
     }
     out.push(line.join(''))
     line = ch === ' ' ? [] : [...word, ch]
+    hung = 0
   }
   if (line.length) out.push(line.join(''))
   return out

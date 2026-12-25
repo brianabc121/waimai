@@ -2,7 +2,7 @@
 // their "试算", and the customers one by one. What each thing is worth is
 // shown here and nowhere else (DJ41). Texts are [zh, en].
 import { reactive } from 'vue'
-import { get, post, put } from '../../../api'
+import { ApiError, get, post, put } from '../../../api'
 import { extend, t } from '../../../i18n'
 import { qs } from '../util'
 import type { CouponCountry } from '../../../types'
@@ -69,7 +69,7 @@ export interface LvUser {
   level: number; growth: number; reach: number; score: LvScore; level_at: string | null; hold_until: string | null; warn_at: string | null
   top_wait: boolean; top_ok_at: string | null; suspect: string[]; suspect_at: string | null; suspect_why: LvWhy | null; suspect_ok_at: string | null
   frozen_until: string | null; forever: boolean; frozen_reason: string; computed_at: string | null; waiting: boolean
-  changes: { at: string; from: number; to: number; growth: number; reason: string; by: string }[]; records: LvRecord[]; coupons: LvGrant[]
+  changes: { at: string; from: number; to: number; growth: number; reason: string; by: string }[]; records: LvRecord[]; more: boolean; coupons: LvGrant[]
 }
 
 export const LV_CLASSES = ['spend', 'review', 'meetup', 'group', 'plaza'] as const
@@ -92,12 +92,17 @@ export const LV_COUPON_REF: Record<string, { up: number[][]; month: number[][] }
 
 const A = '/admin/levels'
 export const levelRules = () => get<LvRulesPage>(`${A}/rules`)
-export const saveLevelRules = (r: LvRules) => put<LvRulesPage>(`${A}/rules`, r)
+// version: the one the rules on the page were read at: an older one is refused
+export const saveLevelRules = (r: LvRules, version: number) => put<LvRulesPage>(`${A}/rules`, { ...r, version })
 export const tryLevels = (r: LvRules) => post<LvTry>(`${A}/try`, r)
 export const runLevels = () => post<LvRunResult>(`${A}/run`)
 export const levelUsers = (q: string, filter: string) => get<{ users: LvUserRow[] }>(`${A}/users${qs({ q, filter })}`)
 export const levelUser = (id: number) => get<LvUser>(`${A}/users/${id}`)
-export const adjustLevel = (id: number, points: number, note: string, shown: string) => post<LvUser>(`${A}/users/${id}/adjust`, { points, note, shown })
+// the lines before the last one the page has
+export const levelRecords = (id: number, before: number) => get<{ records: LvRecord[]; more: boolean }>(`${A}/users/${id}/records${qs({ before })}`)
+// key: the same for the same change sent again (a lost answer is not a second one)
+export const adjustLevel = (id: number, points: number, note: string, shown: string, key: string) =>
+  post<LvUser>(`${A}/users/${id}/adjust`, { points, note, shown }, { 'Idempotency-Key': key })
 export const freezeLevel = (id: number, days: number, reason: string) => post<LvUser>(`${A}/users/${id}/freeze`, { days, reason })
 export const clearSuspect = (id: number) => post<LvUser>(`${A}/users/${id}/suspect-ok`)
 export const confirmSpam = (id: number, facts: number[], reason: string, shown: string, freeze: number) =>
@@ -150,11 +155,12 @@ export function fitCoupons(r: LvRules) {
 }
 
 // lv is what the four tabs share: the rules as saved, as they stand on the
-// page, and as they were last tried.
+// page, and as they were last tried. base: the version r was typed over;
+// newer: someone else saved another since.
 export const lv = reactive({
   page: null as LvRulesPage | null, r: null as LvRules | null, savedJSON: '',
   out: null as LvTry | null, triedJSON: '', trying: false,
-  error: '', busy: false, saved: false,
+  error: '', busy: false, saved: false, base: 0, newer: false,
 })
 const now = () => (lv.r ? JSON.stringify(cleanRules(lv.r)) : '')
 export const lvDirty = () => !!lv.r && now() !== lv.savedJSON
@@ -162,7 +168,7 @@ export const lvDirty = () => !!lv.r && now() !== lv.savedJSON
 export const lvTried = () => !!lv.r && now() === lv.triedJSON
 
 function take(p: LvRulesPage) {
-  lv.page = p
+  lv.page = p; lv.base = p.version; lv.newer = false
   lv.r = JSON.parse(JSON.stringify(p.rules))
   lv.r!.coupons ??= {}
   fitCoupons(lv.r!)
@@ -173,11 +179,20 @@ export async function loadLevels() {
   try { take(await levelRules()); lv.error = '' } catch (e) { say(e) }
 }
 // reloadLevels reads the page again and keeps what was typed and not saved.
+// Rules someone else saved meanwhile are said (newer): what was typed is over
+// the old ones, and saving it is refused until the new ones are read.
 export async function reloadLevels() {
   try {
     const p = await levelRules()
-    if (lvDirty()) { lv.page = p; lv.savedJSON = JSON.stringify(cleanRules(p.rules)) } else take(p)
+    if (!lvDirty()) { take(p); return }
+    lv.page = p; lv.newer = p.version !== lv.base
   } catch (e) { say(e) }
+}
+// openLevels is the page opened: what was typed before going to look at
+// another page is still there (review d70f746 F23-12).
+export async function openLevels() {
+  lv.saved = false; lv.error = ''
+  await (lv.r ? reloadLevels() : loadLevels())
 }
 export async function tryNow() {
   if (!lv.r || lv.trying) return
@@ -190,7 +205,15 @@ export async function saveNow() {
   // "打开" shows at once what was worked out so far: asked once more
   if (lv.r.mode === 'on' && lv.page?.rules.mode !== 'on' && !window.confirm(t('ad.lv.mode_on_ask'))) return
   lv.busy = true; lv.error = ''; lv.saved = false
-  try { take(await saveLevelRules(cleanRules(lv.r))); lv.saved = true } catch (e) { say(e) } finally { lv.busy = false }
+  const sent = cleanRules(lv.r), sentJSON = JSON.stringify(sent)
+  try {
+    const p = await saveLevelRules(sent, lv.base)
+    if (now() === sentJSON) { take(p); lv.saved = true; return }
+    // a number typed while it was on its way is not part of what was saved: it stays, not saved yet
+    lv.page = p; lv.base = p.version; lv.newer = false; lv.savedJSON = JSON.stringify(cleanRules(p.rules))
+  } catch (e) {
+    if (e instanceof ApiError && e.code === 'LEVEL_RULES_CHANGED') { lv.newer = true; await reloadLevels() } else say(e)
+  } finally { lv.busy = false }
 }
 
 extend({
@@ -198,6 +221,8 @@ extend({
   'ad.lv.tab_levels': ['等级和权益', 'Levels & perks'], 'ad.lv.tab_acts': ['成长规则', 'Points'], 'ad.lv.tab_try': ['试算', 'Try'], 'ad.lv.tab_users': ['用户', 'Customers'],
   'ad.lv.dirty': ['有没保存的改动', 'Changes not saved'], 'ad.lv.try_btn': ['先试算', 'Try first'], 'ad.lv.save': ['保存', 'Save'],
   'ad.lv.save_hint': ['改了以后要先试算才能保存；下一次每天计算时生效，每次修改都有记录', 'Try before saving; in force at the next day\'s run; every change is noted'],
+  'ad.lv.newer': ['规则刚被别人改过。你没保存的改动是照旧规则改的，不能直接保存：先读新的规则，再改一次。', 'Someone else changed the rules. What you changed and did not save was over the old ones and cannot be saved: read the new ones, then change them again.'],
+  'ad.lv.newer_read': ['读新的规则（丢掉我的改动）', 'Read the new rules (drops my changes)'],
   'ad.lv.saved': ['已保存，下一次每天计算时生效', 'Saved: in force at the next day\'s run'], 'ad.lv.reset': ['恢复默认', 'Defaults'],
   // the switch and how levels move
   'ad.lv.mode': ['总开关', 'Switch'], 'ad.lv.mode_off': ['关闭', 'Off'], 'ad.lv.mode_watch': ['只算不显示', 'Worked out, not shown'], 'ad.lv.mode_on': ['打开', 'On'],
@@ -275,7 +300,7 @@ extend({
   'ad.lv.a.removed': ['内容被平台以违规删除', 'Taken down by the platform'], 'ad.lv.ah.removed': ['这条得的分作废，再扣', 'Its points are gone, and this more'],
   'ad.lv.a.strike': ['被平台处理一次', 'Dealt with by the platform'], 'ad.lv.ah.strike': ['删除或禁言，社区变“受限”', 'Removed or muted: "limited" in the community'],
   'ad.lv.pts': ['分', 'pts'], 'ad.lv.minus_pts': ['扣', 'Takes'], 'ad.lv.day_max': ['每天最多算', 'A day at most'], 'ad.lv.day_max_posts': ['条', 'of them'], 'ad.lv.day_max_pts': ['分', 'pts'],
-  'ad.lv.day_cap': ['这一类每天最多', 'The class, a day at most'], 'ad.lv.cap': ['这一类 12 个月最多', 'The class, in 12 months at most'], 'ad.lv.cap0': ['0 = 不封顶', '0: no limit'],
+  'ad.lv.day_cap': ['这一类每天最多', 'The class, a day at most'], 'ad.lv.cap': ['这一类 12 个月最多', 'The class, in 12 months at most'], 'ad.lv.cap_total': ['这一类累计最多', 'The class, at most in all'], 'ad.lv.cap0': ['0 = 不封顶', '0: no limit'],
   'ad.lv.per': ['多少钱算 1 分', 'Money for 1 point'], 'ad.lv.per_hint': ['按订单的币种；没列的币种每单只得“完成一单”的分', 'By the order\'s currency; one not listed gets the order\'s own points only'],
   'ad.lv.per_add': ['＋ 加币种', '+ A currency'], 'ad.lv.per_code': ['币种代码，如 PHP', 'Code, like PHP'],
   'ad.lv.order_max': ['单笔最多', 'An order at most'], 'ad.lv.store_day': ['同一家店同一天最多算', 'A store\'s orders a day'], 'ad.lv.orders_unit': ['单', 'orders'],
@@ -299,7 +324,7 @@ extend({
   'ad.lv.try_run': ['重新试算', 'Try again'], 'ad.lv.try_none': ['还没有顾客有成长记录。', 'No customer has a record yet.'], 'ad.lv.try_ms': ['用时 {t}', 'Took {t}'],
   'ad.lv.try_levels': ['每一级多少人', 'People at each level'], 'ad.lv.try_now': ['现在', 'Now'], 'ad.lv.try_after': ['改后', 'After'],
   'ad.lv.try_ups': ['下次计算会升级', 'Up at the next run'], 'ad.lv.try_top': ['到了要平台确认的等级', 'Wait for the platform'], 'ad.lv.try_downs': ['分不够现在的等级', 'Reach less than they have'],
-  'ad.lv.try_downs_hint': ['先提醒，至少 30 天后的复核才降，一次一级', 'Told first; down at a review 30 days on, a level at a time'], 'ad.lv.n_people': ['{n} 人', '{n}'],
+  'ad.lv.try_downs_hint': ['先提醒，至少 30 天后的复核才降，一次最多降 {n} 级', 'Told first; down at a review 30 days on, {n} at most at a time'], 'ad.lv.try_downs_hint_now': ['下次复核就降，一次最多降 {n} 级', 'Down at the next review, {n} at most at a time'], 'ad.lv.n_people': ['{n} 人', '{n}'],
   'ad.lv.try_classes': ['五类各占多少成长值', 'The five classes'], 'ad.lv.try_people': ['变化最大的 5 个人', 'The five who move most'], 'ad.lv.try_open': ['看这个人', 'Open'],
   'ad.lv.try_coupons': ['等级券要花多少', 'What the level coupons come to'], 'ad.lv.try_cp_hint': ['按改后的等级分布；金额是每一张都用掉的数', 'By the levels after; the amounts are every coupon used'],
   'ad.lv.try_cp_off': ['没开，开了以后是这些数', 'Off: these are the numbers once on'],
@@ -325,17 +350,18 @@ extend({
   'ad.lv.frozen_why': ['冻结原因：{r}', 'Frozen: {r}'], 'ad.lv.top_why': ['成长值到了 Lv{n}，这一级要平台确认才亮。', 'Reached Lv{n}, which the platform confirms.'],
   'ad.lv.act_ok': ['没问题', 'Nothing wrong'], 'ad.lv.act_spam': ['确认刷分…', 'Gamed…'], 'ad.lv.act_adjust': ['手动加减分', 'Add or take'], 'ad.lv.act_freeze': ['冻结', 'Freeze'],
   'ad.lv.act_unfreeze': ['解冻', 'Let go'], 'ad.lv.act_top_yes': ['确认 Lv{n}', 'Confirm Lv{n}'], 'ad.lv.act_top_no': ['不通过', 'Turn down'],
-  'ad.lv.scores': ['五类分数', 'The five classes'], 'ad.lv.scores_hint': ['最近 12 个月', 'The last 12 months'], 'ad.lv.no_cap': ['不封顶', 'no limit'],
+  'ad.lv.scores': ['五类分数', 'The five classes'], 'ad.lv.scores_hint': ['最近 12 个月', 'The last 12 months'], 'ad.lv.scores_hint_total': ['累计', 'Everything so far'], 'ad.lv.no_cap': ['不封顶', 'no limit'],
   'ad.lv.over': ['超出上限 {n}', '{n} over the limit'], 'ad.lv.minus': ['扣分', 'Taken away'], 'ad.lv.adjust': ['平台调整', 'By the platform'],
   'ad.lv.conds': ['完成订单 {orders} 单 · 15 字以上的评价 {reviews} 条', '{orders} orders · {reviews} reviews of 15 characters'],
   'ad.lv.changes': ['等级变化', 'Level changes'], 'ad.lv.changes_none': ['还没变过', 'None yet'],
   'ad.lv.ch.up': ['升级', 'Went up'], 'ad.lv.ch.review': ['每月复核', 'Monthly review'], 'ad.lv.ch.spam': ['确认刷分', 'Gamed'], 'ad.lv.ch.top': ['平台确认', 'Confirmed by the platform'],
+  'ad.lv.ch.rules': ['规则减少了等级', 'The rules have fewer levels now'],
   'ad.lv.ch_at': ['成长值 {n}', '{n} points'],
   'ad.lv.u_coupons': ['等级券', 'Level coupons'], 'ad.lv.u_coupons_none': ['没发过', 'None given'],
   'ad.lv.g.up': ['Lv{lv} 升级券', 'Lv{lv} upgrade coupon'], 'ad.lv.g.month': ['Lv{lv} 每月券（{month}）', 'Lv{lv} coupon for {month}'],
   'ad.lv.g_at': ['{d} 发', 'Given {d}'], 'ad.lv.g_until': ['到 {d}', 'until {d}'], 'ad.lv.g_order': ['订单 #{id}', 'Order #{id}'],
   'ad.lv.gs.available': ['没用', 'Unused'], 'ad.lv.gs.used': ['已用', 'Used'], 'ad.lv.gs.expired': ['过期', 'Run out'], 'ad.lv.gs.void': ['作废', 'Void'],
-  'ad.lv.records': ['成长记录', 'The record'], 'ad.lv.records_hint': ['只有后台有，顾客端没有', 'Here only: customers do not see it'], 'ad.lv.records_none': ['还没有记录', 'Nothing yet'],
+  'ad.lv.records': ['成长记录', 'The record'], 'ad.lv.records_hint': ['只有后台有，顾客端没有', 'Here only: customers do not see it'], 'ad.lv.records_more': ['再看更早的记录', 'Show older lines'], 'ad.lv.records_none': ['还没有记录', 'Nothing yet'],
   'ad.lv.h_time': ['时间', 'When'], 'ad.lv.h_class': ['类别', 'Class'], 'ad.lv.h_what': ['事情', 'What'], 'ad.lv.h_note': ['说明', 'Notes'], 'ad.lv.h_pts': ['分', 'Points'],
   'ad.lv.k.order': ['订单完成', 'Order completed'], 'ad.lv.k.first': ['第一次完成订单', 'First order'], 'ad.lv.k.review': ['评价（{n} 字）', 'Review ({n} characters)'],
   'ad.lv.k.meetup_host': ['发起活动成行（{n} 人签到）', 'Meetup hosted ({n} signed in)'], 'ad.lv.k.meetup_join': ['参加活动', 'Meetup joined'], 'ad.lv.k.meetup_noshow': ['报名了没去', 'Did not come'],
@@ -354,13 +380,14 @@ extend({
   'ad.lv.v.gamed': ['平台认定刷热度，不算', 'The heat was found made up'],
   'ad.lv.shown': ['给顾客看的：{s}', 'For the customer: {s}'],
   // the dialogs
+  'ad.lv.d_for': ['顾客：{name}（#{id}）', 'Customer: {name} (#{id})'],
   'ad.lv.d_adjust': ['手动加减分', 'Add or take points'], 'ad.lv.d_points': ['加多少分（要扣就写负数）', 'Points (a minus to take away)'],
   'ad.lv.d_note': ['原因（必填，进操作记录）', 'Why (kept in the audit log)'], 'ad.lv.d_shown': ['给顾客看的一句话（选填）', 'A sentence for the customer (optional)'],
   'ad.lv.d_shown_ph': ['比如“平台活动奖励”', 'Such as "a gift from the platform"'], 'ad.lv.d_once': ['当场生效，只重算这一个人。', 'Counts at once, for this customer only.'],
   'ad.lv.d_freeze': ['冻结等级', 'Freeze the level'], 'ad.lv.d_freeze_hint': ['冻结期间成长值照算，但不升级；每月复核不降；不发等级券，手里没用的等级券作废。', 'Still worked out, no going up; reviews leave them; no level coupons, and the unused ones they hold are void.'],
   'ad.lv.d_days': ['冻结多久', 'For'], 'ad.lv.d_30': ['30 天', '30 days'], 'ad.lv.d_90': ['90 天', '90 days'], 'ad.lv.d_forever': ['一直', 'For good'], 'ad.lv.d_no_freeze': ['不冻结', 'No'],
   'ad.lv.d_spam': ['确认刷分', 'Gamed'], 'ad.lv.d_spam_pick': ['在成长记录里勾上刷出来的那几条（已勾 {n} 条，共 {pts} 分）', 'Tick the lines that were gamed in the record ({n} ticked, {pts} points)'],
-  'ad.lv.d_spam_hint': ['这几条从记录里扣掉，马上按剩下的分定等级：不等每月复核，不走“一次一级”和 60 天保护。', 'They are taken out for good and the level is what is left reaches, at once: no review, not a level at a time, no hold.'],
+  'ad.lv.d_spam_hint': ['这几条从记录里扣掉，马上按剩下的分定等级：不等每月复核，不管“一次最多降几级”和升级后的保护期。', 'They are taken out for good and the level is what is left reaches, at once: no review, not a level at a time, no hold.'],
   'ad.lv.d_then': ['之后', 'Then'], 'ad.lv.cancel': ['取消', 'Cancel'], 'ad.lv.ok': ['确认', 'Confirm'],
   'ad.lv.sure_ok': ['确定这个人没问题？30 天内不会再自动标可疑。', 'Nothing wrong? They are not marked again for 30 days.'],
   'ad.lv.sure_top_no': ['不通过？这个人留在下一级，30 天内不再进“等确认”。', 'Turn down? They stay a level below and are not asked about again for 30 days.'],

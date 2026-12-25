@@ -281,7 +281,7 @@ const api: ShellApi = {
   get slug() { return access.value?.slug ?? '' },
   channel, store: store as Ref<Storefront>,
   append: { tok: '', order: ref(null) },
-  gorder: { id: 0, group: ref(''), open: ref(false), mine: ref(false) },
+  gorder: { id: 0, group: ref(''), open: ref(false), mine: ref(false), read: ref(true) },
   cart: deliveryCart, items: allItems, currency: computed(() => store.value?.branch.currency ?? 'PHP'),
   orderable: it => !it.sold_out, qtyOf, add,
   // the round's lines are not one per item: "−" takes from the first of them
@@ -293,7 +293,7 @@ const api: ShellApi = {
   sums, minimum: computed(() => 0), hasUnavailable: hasBad, missing: computed(() => []),
   blocked: computed(() => busy.value || hasBad.value), canOrder: computed(() => true), soon: no, ahead: no,
   ui, checkout: () => { if (sums.value.count) ui.cart = true }, toRequired: () => {}, onCategory: () => {},
-  favorite: ref(false), toggleFavorite: () => {}, share: () => {}, account: () => {}, logout: () => {}, report: () => {},
+  favorite: ref(false), followers: ref(0), toggleFavorite: () => {}, share: () => {}, account: () => {}, logout: () => {}, report: () => {},
   parcel, stored: ref(null), feedUnseen: ref(false), facts: ref(null), loadFacts: () => {},
   entry: { tab: '', side: '' },
   table,

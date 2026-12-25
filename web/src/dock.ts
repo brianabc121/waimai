@@ -54,6 +54,55 @@ export function lift(x: number, own: Element | null): number {
   return clear
 }
 
+// what a finger or the mouse can press there
+const PRESS = 'a[href], button, input:not([type="hidden"]), select, textarea, label, summary, [contenteditable="true"], [contenteditable=""], ' +
+  '[role="button"], [role="link"], [role="tab"], [role="checkbox"], [role="switch"], [role="menuitem"], [tabindex]:not([tabindex="-1"])'
+const pressable = (el: Element): Element | null => el.closest(PRESS) ?? (getComputedStyle(el).cursor === 'pointer' ? el : null)
+
+// stuck: scrolling cannot take el from under the button: it is fixed, or at
+// the end of what scrolls, or on a page that does not scroll (a chat's input
+// bar laid out at the bottom, the last card's 结账)
+function stuck(el: Element): boolean {
+  for (let e: Element | null = el; e && e !== document.body && e !== document.documentElement; e = e.parentElement) {
+    const s = getComputedStyle(e)
+    if (s.position === 'fixed' || s.position === 'sticky') return true
+    if (e !== el && /auto|scroll|overlay/.test(s.overflowY) && e.scrollHeight > e.clientHeight + 1) return e.scrollTop + e.clientHeight >= e.scrollHeight - 2
+  }
+  const d = document.scrollingElement ?? document.documentElement
+  return d.scrollTop + window.innerHeight >= d.scrollHeight - 2
+}
+
+// free: how far from the bottom of the screen the button (size pixels, its
+// middle at column x) stands so that it covers nothing to press that the page
+// cannot scroll away (ZS1): from bottom, up past what it would cover, no
+// higher than half the screen. When that is not enough (one card to press
+// over another), it stays above the first thing it would cover: the last
+// thing on a page (发送, 结账, 保存) matters more than what is above it.
+export function free(x: number, bottom: number, size: number, own: Element | null): number {
+  const h = window.innerHeight
+  let b = bottom
+  let first = 0
+  for (let n = 0; n < 6; n++) {
+    let top = Infinity
+    const y = h - b - size
+    for (const dx of [-0.35, 0, 0.35]) {
+      for (const dy of [0.15, 0.5, 0.85]) {
+        for (const el of document.elementsFromPoint(x + dx * size, y + dy * size)) {
+          if (inside(own, el)) continue
+          const p = pressable(el)
+          if (p && !inside(own, p) && stuck(p)) top = Math.min(top, p.getBoundingClientRect().top)
+          break
+        }
+      }
+    }
+    if (top === Infinity) return b
+    b = Math.round(h - top + 8)
+    if (b + size > h / 2) return first || bottom
+    if (!first) first = b
+  }
+  return first || bottom
+}
+
 const DIALOGS = '[role="dialog"], [aria-modal="true"], dialog[open], [class*="-mask"]'
 const typing = () => {
   const a = document.activeElement as HTMLElement | null

@@ -206,7 +206,9 @@ func scanFile(repo *Repo, cov *coverage, fs *FileState) error {
 	fs.Lines = total
 	fs.PathAt = map[string]string{}
 	for _, bl := range blame {
-		if reviewed(repo, cov, bases, bl.Commit, bl.Path, fs.Path) {
+		if ok, err := reviewed(repo, cov, bases, bl.Commit, bl.Path, fs.Path); err != nil {
+			return err
+		} else if ok {
 			continue
 		}
 		fs.Unreviewed += bl.Lines
@@ -243,7 +245,9 @@ func scanFile(repo *Repo, cov *coverage, fs *FileState) error {
 		} else if !ok {
 			continue
 		}
-		if pairCovered(cov, c, paths) {
+		if ok, err := pairCovered(repo, cov, c, at, fs.Path); err != nil {
+			return err
+		} else if ok {
 			continue
 		}
 		if fs.ByCommit[c] == 0 && moved[c] {
@@ -269,27 +273,31 @@ func scanFile(repo *Repo, cov *coverage, fs *FileState) error {
 	return nil
 }
 
-func reviewed(repo *Repo, cov *coverage, bases []string, commit, pathThen, pathNow string) bool {
+func reviewed(repo *Repo, cov *coverage, bases []string, commit, pathThen, pathNow string) (bool, error) {
 	for _, b := range bases {
 		if ok, err := repo.Contains(b, commit); err == nil && ok {
-			return true
+			return true, nil
 		}
 	}
-	p := cov.pairs[commit]
-	return p != nil && (p[pathThen] || p[pathNow])
+	return pairCovered(repo, cov, commit, pathThen, pathNow)
 }
 
-func pairCovered(cov *coverage, commit string, paths []string) bool {
+// pairCovered says whether a commit's change to a file was reviewed: under
+// the name the file had in it (then). A ledger from before NameIn has it
+// under today's name (now): that counts where the commit changed no file of
+// that name. Any other name the file had on the way may have been another
+// file's by then, whose review says nothing of this one (review d70f746
+// B33-2).
+func pairCovered(repo *Repo, cov *coverage, commit, then, now string) (bool, error) {
 	p := cov.pairs[commit]
-	if p == nil {
-		return false
+	switch {
+	case p[then]:
+		return true, nil
+	case then == now || !p[now]:
+		return false, nil
 	}
-	for _, x := range paths {
-		if p[x] {
-			return true
-		}
-	}
-	return false
+	other, err := repo.Touches(commit, now)
+	return !other && err == nil, err
 }
 
 // newer says whether commit a came after b.

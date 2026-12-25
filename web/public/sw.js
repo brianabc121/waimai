@@ -15,6 +15,8 @@ const langOf = path => (path.match(LANG) || [''])[0]
 const isWork = path => path === '/work' || path.startsWith('/work/')
 // which app a page belongs to: the workbench, a staff page, the customers'
 const appOf = path => isWork(path) ? 'work' : STAFF.test(path) ? 'staff:' + path.split('/')[1] : 'customer'
+// the front door of an app: /work, /merchant (and the like), / for customers
+const isHome = path => path === '/' || path === '/work' || STAFF.test(path) && path.split('/').length === 2
 // Writing to the cache is never what the page waits for: a full disk
 // (QuotaExceededError) neither fails nor stales a page that came from the
 // network (review 5b80f72 X1-5).
@@ -126,7 +128,13 @@ self.addEventListener('notificationclick', e => {
   e.notification.close()
   const target = e.notification.data && e.notification.data.url || '/work'
   e.waitUntil((async () => {
-    const open = await self.clients.matchAll({ type: 'window', includeUncontrolled: true })
+    // Pages in the windows themselves, not what a page has inside it: the
+    // messages' window over a page (a frame at /messages) counts as a
+    // customers' window, was sent on in the middle of what was being typed
+    // there, or came "forward" while it was put away and nothing was seen
+    // (review d70f746 X1-2).
+    const own = list => list.filter(c => c.frameType !== 'nested')
+    const open = own(await self.clients.matchAll({ type: 'window', includeUncontrolled: true }))
     const want = new URL(target, location.origin)
     const place = bare(want.pathname) + want.search
     const app = appOf(bare(want.pathname))
@@ -137,14 +145,15 @@ self.addEventListener('notificationclick', e => {
     // /chat/abc-2 not /chat/abc (review 5b80f72 X1-6, X1-4).
     const shown = c => { const u = new URL(c.url); return bare(u.pathname) + u.search === place }
     const inApp = c => appOf(bare(new URL(c.url).pathname)) === app
-    // A reminder that names a place and nothing more (/work, no ?query, no
-    // #part) asks for the app, not for that page: a window of the app at
-    // that place or below it comes forward where it is. Sent to /work, the
-    // rider on a call in /work/chat/88 lost the call to a page loaded again,
-    // and a form half written in the back office went the same way (review
-    // 21f1e0c X1-1).
+    // A reminder that names an app's front door and nothing more (/work, no
+    // ?query, no #part) asks for the app, not for that page: a window of the
+    // app comes forward where it is. Sent to /work, the rider on a call in
+    // /work/chat/88 lost the call to a page loaded again, and a form half
+    // written in the back office went the same way (review 21f1e0c X1-1).
+    // Only the front door: /merchant/stock is a page to be shown, not
+    // whichever of its pages is open (review d70f746 X1-3).
     const root = bare(want.pathname).replace(/\/$/, '')
-    const below = c => { const p = bare(new URL(c.url).pathname); return !want.search && !want.hash && inApp(c) && (p === root || p.startsWith(root + '/')) }
+    const below = c => { const p = bare(new URL(c.url).pathname); return isHome(root || '/') && !want.search && !want.hash && inApp(c) && (p === root || p.startsWith(root + '/')) }
     const front = open.find(shown) || open.find(below)
     if (front) return front.focus().catch(() => {})
     // Otherwise a window of the app goes there. Only one this worker
@@ -153,7 +162,7 @@ self.addEventListener('notificationclick', e => {
     // controlled (review 5b80f72 X1-9) was then refused by Chrome. So which
     // it is is settled before anything is touched: no window to send on, a
     // new one opens (review 21f1e0c X1-2).
-    const mine = await self.clients.matchAll({ type: 'window' })
+    const mine = own(await self.clients.matchAll({ type: 'window' }))
     const same = open.find(c => inApp(c) && mine.some(x => x.id === c.id))
     if (!same) return self.clients.openWindow(target)
     await same.focus().catch(() => {})

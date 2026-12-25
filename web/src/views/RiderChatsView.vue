@@ -96,7 +96,7 @@ async function loadChat(fresh = false) {
     }
     current.value = v
     error.value = ''
-  } catch (e) { error.value = (e as Error).message }
+  } catch (e) { if (selectedId.value === id) error.value = (e as Error).message }
 }
 
 let qTimer: number | undefined

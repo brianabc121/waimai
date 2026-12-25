@@ -4,11 +4,11 @@
 // picked on the right. The packing page is the same list opened on the
 // shipments waiting to be packed, oldest first.
 import { computed, onMounted, ref, watch } from 'vue'
-import { useEvery } from '../../live'
+import { useLive } from '../../live'
 import { useRoute, useRouter } from 'vue-router'
 import { get } from '../../api'
 import { money, t, whenText } from '../../i18n'
-import { can } from '../../session'
+import { can, session } from '../../session'
 import type { Order } from '../../types'
 import { lineName, parcelBase, type ParcelLine } from '../../parcel'
 import ParcelOrderPanel from './ParcelOrderPanel.vue'
@@ -28,9 +28,11 @@ async function load() {
 }
 onMounted(async () => {
   lines.value = (await get<{ lines: ParcelLine[] }>(`${parcelBase()}/lines`).catch(() => ({ lines: [] }))).lines
-  await load()
 })
-useEvery(30000, load)
+useLive(() => `/merchant/branches/${session.branchId}/events`, async () => {
+  await load()
+  if (error.value) throw new Error(error.value)
+}, { quiet: true, told: true })
 watch(view, v => { void router.replace({ query: { ...route.query, view: v } }); void load() })
 let typing = 0
 watch(q, () => { clearTimeout(typing); typing = window.setTimeout(load, 300) })

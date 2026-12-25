@@ -7,6 +7,12 @@
 // recommendations are its post's likes and its talk the post's comments; the
 // lister answers and folds them, never deletes (HY31). "…" copies its link
 // and reports it (HY32); its lister edits, pauses or deletes it instead.
+// Keeping it true (§22.4): the yellow bar three people hung (HY33); 报错 for
+// its lister; the owner of one someone else listed claims it, or appeals
+// one claimed by someone else (HY39–HY43); one whose private number it is
+// has it hidden (HY34); its lister answers all that in YpKeep. 咨询 (§22.5)
+// writes to its keeper here when it is kept by a person (HY13): the first
+// message opens the conversation; 分享 hands on its link, QR or card.
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ApiError } from '../../api'
@@ -18,12 +24,18 @@ import { addComment, avatarOf, likePost, report, when } from '../../posts'
 import { flush, postEvent } from '../../postStats'
 import { storePath } from '../../site'
 import { copyText } from '../../voids'
+import { clientId } from '../../riderChat'
 import {
-  YP_MARKS, YP_REPORTS, catName, deleteYp, foldYpComment, hoursLines, langNameYp, openText, pauseYp, whereText, ypDate, ypError, ypHit, ypIcon, ypPage, ypReveal, ypTone,
-  type YpNumbers, type YpPage,
+  YP_MARKS, YP_REPORTS, catName, deleteYp, foldYpComment, hoursLines, langNameYp, openText, pauseYp, startYpChat, whereText, ypChatError, ypChatPath, ypDate, ypError, ypHit,
+  ypIcon, ypPage, ypReveal, ypTone, type YpNumbers, type YpPage,
 } from '../../yp'
 import MeetupGate from '../meetups/MeetupGate.vue'
 import PlazaPage from '../plaza/PlazaPage.vue'
+import YpClaimSheet from './YpClaimSheet.vue'
+import YpFlagSheet from './YpFlagSheet.vue'
+import YpKeep from './YpKeep.vue'
+import YpNumberSheet from './YpNumberSheet.vue'
+import YpShare from './YpShare.vue'
 
 const props = defineProps<{ code: string }>()
 const route = useRoute(), router = useRouter()
@@ -33,6 +45,11 @@ const menu = ref(false), reporting = ref(false), showMarks = ref(false), gate = 
 const rp = reactive({ why: '', note: '', busy: false })
 const talk = reactive({ body: '', busy: false, error: '' })
 const photo = ref(0)
+// 咨询: the first message, written here; 分享
+const ask = reactive({ open: false, body: '', busy: false, error: '' })
+const sharing = ref(false)
+// the sheets of keeping it true: 报错, 认领 (or appeal), 这是我的私人号码
+const sheet = ref<'' | 'flag' | 'claim' | 'appeal' | 'number'>('')
 const mine = computed(() => !!e.value?.mine)
 const hidden = computed(() => e.value?.state === 'folded' && !mine.value)
 // health, visas, the law: check their papers (HY15)
@@ -79,6 +96,28 @@ async function reveal() {
 async function copy(n: string) { await copyText(n); copied.value = n; setTimeout(() => { if (copied.value === n) copied.value = '' }, 1500) }
 async function share() { menu.value = false; await copyText(location.origin + `/directory/${props.code}`); note.value = t('yp.copied') }
 
+// 咨询: the conversation there is opens again; else the first message
+async function chat() {
+  const v = e.value
+  if (!v) return
+  if (v.ask_id) { void router.push(ypChatPath(v.ask_id)); return }
+  if (!customer.verified && !(await loadCustomer())) { void router.push(loginRoute(route.fullPath)); return }
+  ask.error = ''; ask.open = true
+}
+async function sendAsk() {
+  const v = e.value, body = ask.body.trim()
+  if (!v || !body || ask.busy) return
+  ask.busy = true; ask.error = ''
+  try {
+    const r = await startYpChat(v.code, body, clientId())
+    ask.open = false; ask.body = ''
+    void router.push(ypChatPath(r.id))
+  } catch (err) {
+    if (err instanceof ApiError && err.code === 'COMMUNITY_GATE') { ask.open = false; gate.value = true } else ask.error = ypChatError(err)
+  }
+  ask.busy = false
+}
+
 async function recommend() {
   const v = e.value
   if (!v?.post_id) return
@@ -116,6 +155,20 @@ async function sendReport() {
   } catch (err) { note.value = ypError(err) }
   rp.busy = false
 }
+async function open(s: 'flag' | 'claim' | 'appeal' | 'number') {
+  menu.value = false
+  if (!customer.verified && !(await loadCustomer())) { void router.push(loginRoute(route.fullPath)); return }
+  sheet.value = s
+}
+async function done(n: string) {
+  sheet.value = ''
+  if (n) note.value = n
+  await load()
+}
+async function kept(n: string) {
+  await load()
+  if (n) note.value = n
+}
 async function pause(on: boolean) {
   menu.value = false
   try { await pauseYp(props.code, on); await load() } catch (err) { note.value = ypError(err) }
@@ -137,6 +190,7 @@ async function remove() {
     <div v-else-if="hidden" class="card empty" data-testid="yp-entry-folded"><b>{{ e.name }}</b><br />{{ t('yp.st.folded') }}</div>
     <div v-else class="ye" data-testid="yp-entry" :data-code="e.code" :data-state="e.state">
       <div v-if="menu" class="ye-pop" data-testid="yp-menu-pop">
+        <button type="button" data-testid="yp-share-open" @click="menu = false; sharing = true">{{ t('yp.share_open') }}</button>
         <button type="button" @click="share">{{ t('yp.share') }}</button>
         <template v-if="mine">
           <router-link :to="`/directory/${e.code}/edit`" data-testid="yp-edit">{{ t('yp.edit') }}</router-link>
@@ -144,15 +198,28 @@ async function remove() {
           <button v-else-if="e.state === 'live'" type="button" data-testid="yp-pause" @click="pause(true)">{{ t('yp.pause') }}</button>
           <button type="button" class="bad" data-testid="yp-delete" @click="remove">{{ t('yp.delete') }}</button>
         </template>
-        <button v-else type="button" class="bad" data-testid="yp-report" @click="menu = false; reporting = true">{{ t('yp.report') }}</button>
+        <template v-else>
+          <button v-if="e.state === 'live'" type="button" data-testid="yp-flag" @click="open('flag')">{{ t('yp.flag') }}</button>
+          <button v-if="e.appeal && !e.asked" type="button" data-testid="yp-appeal" @click="open('appeal')">{{ t('yp.appeal') }}</button>
+          <button v-if="e.masked?.length && e.state === 'live'" type="button" data-testid="yp-my-number" @click="open('number')">{{ t('yp.my_number') }}</button>
+          <button type="button" class="bad" data-testid="yp-report" @click="menu = false; reporting = true">{{ t('yp.report') }}</button>
+        </template>
       </div>
       <div v-if="note" class="banner" data-testid="yp-note" @click="note = ''">{{ note }}</div>
+      <div v-if="e.flag && !mine" class="ye-bar" data-testid="yp-bar" :data-bar="e.flag">⚠ <b>{{ t('yp.bar.' + e.flag) }}</b><small>{{ t('yp.bar_sub') }}</small></div>
 
       <div v-if="mine" class="card ye-mine" data-testid="yp-mine-bar">
         <span class="st" :class="e.state">{{ t('yp.st.' + e.state) }}<template v-if="e.state === 'folded' && e.mine?.fold_why"> · {{ t('yp.fold_why.' + e.mine.fold_why) }}</template></span>
         <small>{{ t('yp.mine_stats', { r: e.mine?.reveals ?? 0, v: e.mine?.views ?? 0 }) }}</small>
         <router-link :to="`/directory/${e.code}/edit`" class="btn small" data-testid="yp-mine-edit">{{ t('yp.edit') }}</router-link>
       </div>
+      <YpKeep v-if="mine" :e="e" @changed="kept" />
+      <div v-if="e.asked" class="card ye-asked" data-testid="yp-asked">⏳ {{ t('yp.asked.' + e.asked) }}</div>
+      <section v-else-if="e.claim && !mine" class="card ye-claim" data-testid="yp-claim-card">
+        <p><b>ⓘ {{ t('yp.claim_h') }}</b></p>
+        <p class="muted small">{{ t('yp.claim_d') }}</p>
+        <button type="button" class="btn primary small" data-testid="yp-claim" @click="open('claim')">{{ t('yp.claim_go') }}</button>
+      </section>
 
       <div class="ye-hero" :style="e.photos.length ? {} : { background: ypTone(e.category) }">
         <img v-if="e.photos.length" :src="e.photos[photo]?.url" alt="" />
@@ -177,14 +244,18 @@ async function remove() {
         <p v-if="e.tagline" class="ye-tagline">{{ e.tagline }}</p>
         <div class="acts">
           <a v-if="e.store && !mine" class="act main" :href="storePath(e.store)" data-testid="yp-order" @click.prevent="order"><span>{{ e.hire ? '💼' : '🛒' }}</span>{{ e.hire ? t('yp.jobs') : t('yp.order') }}</a>
-          <button v-if="!mine && e.phones_shown && (e.phones || nums)" type="button" class="act" :class="{ main: !e.store }" :disabled="revealing" data-testid="yp-entry-reveal" @click="reveal">
+          <span v-if="!mine && e.numbers_held" class="act held" data-testid="yp-numbers-held"><span>📵</span>{{ t('yp.held') }}</span>
+          <button v-else-if="!mine && e.phones_shown && (e.phones || nums)" type="button" class="act" :class="{ main: !e.store }" :disabled="revealing" data-testid="yp-entry-reveal" @click="reveal">
             <span>📞</span>{{ customer.verified || e.kind === 'org' || nums ? t('yp.reveal') : t('yp.reveal_login') }}</button>
           <a v-if="e.lat != null && e.lng != null" class="act" :href="mapsTo(e.lat, e.lng)" target="_blank" rel="noopener" data-testid="yp-navigate" @click="!mine && ypHit(e.code, 'nav')"><span>🧭</span>{{ t('yp.navigate') }}</a>
           <router-link v-if="e.store && !e.hire && !mine" class="act" :to="`/chat/${e.store}`" data-testid="yp-ask" @click="ypHit(e.code, 'ask')"><span>💬</span>{{ t('yp.ask_store') }}</router-link>
+          <button v-else-if="e.ask && !mine" type="button" class="act" :class="{ main: !e.phones_shown || !e.phones }" data-testid="yp-chat" @click="chat">
+            <span>💬</span>{{ e.ask_id ? t('yp.chat_open') : t('yp.chat') }}</button>
           <a v-if="e.website" class="act" :href="e.website" target="_blank" rel="noopener nofollow ugc"><span>🌐</span>{{ t('yp.website') }}</a>
           <button v-if="!mine" type="button" class="act" :class="{ on: e.recommended }" data-testid="yp-recommend" @click="recommend"><span>👍</span>{{ e.recommended ? t('yp.recommended') : t('yp.recommend') }}</button>
         </div>
         <p v-if="!e.phones_shown" class="muted small">{{ t('yp.no_phones') }}</p>
+        <p v-if="!mine && e.numbers_held" class="muted small">{{ t('yp.held_d') }}</p>
         <p v-if="e.open.state === 'paused'" class="warn small" data-testid="yp-store-paused">{{ t('yp.store_paused') }}</p>
         <p class="safe">🛡 {{ t('yp.safe') }}<template v-if="cert">；{{ t('yp.safe_cert') }}</template></p>
       </section>
@@ -262,6 +333,21 @@ async function remove() {
         <div class="sheet-foot"><button class="btn primary block" :disabled="!rp.why || rp.busy" data-testid="yp-report-go">{{ t('yp.rp.go') }}</button></div>
       </form>
     </div>
+    <YpFlagSheet v-if="sheet === 'flag' && e" :e="e" @close="sheet = ''" @done="done" />
+    <YpClaimSheet v-if="(sheet === 'claim' || sheet === 'appeal') && e" :e="e" :appeal="sheet === 'appeal'" @close="sheet = ''" @done="done" />
+    <YpNumberSheet v-if="sheet === 'number' && e" :e="e" @close="sheet = ''" @done="done" />
+    <div v-if="ask.open && e" class="sheet-mask ysheet" @click.self="ask.open = false">
+      <form class="sheet" data-testid="yp-chat-sheet" @submit.prevent="sendAsk">
+        <div class="sheet-head"><b>{{ t('yp.chat_h', { name: e.name }) }}</b></div>
+        <div class="sheet-body">
+          <textarea v-model="ask.body" rows="4" maxlength="1000" :placeholder="t('yp.chat_ph')" data-testid="yp-chat-input"></textarea>
+          <p class="warn small">⚠ {{ t('yp.chat_sub') }}</p>
+          <p v-if="ask.error" class="bad small" data-testid="yp-chat-error">{{ ask.error }}</p>
+        </div>
+        <div class="sheet-foot"><button class="btn primary block" :disabled="!ask.body.trim() || ask.busy" data-testid="yp-chat-send">{{ t('yp.chat_send') }}</button></div>
+      </form>
+    </div>
+    <YpShare v-if="sharing && e" :e="e" :id="e.id" @close="sharing = false" />
     <div v-if="gate" class="sheet-mask ysheet" @click.self="gate = false">
       <div class="sheet"><div class="sheet-body"><MeetupGate @done="gate = false" /></div></div>
     </div>
@@ -337,6 +423,12 @@ async function remove() {
 .ye-rec span { flex: 1; min-width: 0; }
 .op-paused { color: #a15c07; }
 .ysheet { z-index: 90; }
+.ye-bar { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 2px 8px; align-items: baseline; padding: 10px 12px; border-radius: 12px; background: #fff3c4; border: 1px solid #f0d27a; color: #6b4500; font-size: 14px; }
+.ye-bar small { grid-column: 2; color: #8a6a1f; font-size: 12.5px; }
+.ye-claim { display: grid; gap: 6px; justify-items: start; background: #f6f2ec; }
+.ye-claim p { margin: 0; }
+.ye-asked { color: #a15c07; font-size: 14px; }
+.act.held { cursor: default; color: var(--muted); background: #f6f1ea; }
 .pn { display: grid; gap: 6px; padding: 10px 0; border-bottom: 1px solid #f0e6d8; }
 .pn b { font-size: 20px; letter-spacing: .02em; }
 .pn-acts { display: flex; gap: 8px; flex-wrap: wrap; }

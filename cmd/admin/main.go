@@ -124,7 +124,9 @@ func main() {
 		log.Printf("two-step sign-in of %q is off; it is set up again at the next sign-in", os.Args[2])
 		return
 	}
-	username, password := os.Getenv("ADMIN_USERNAME"), os.Getenv("ADMIN_PASSWORD")
+	// a space around the name is a slip of the hand: kept in the account, the
+	// steps after it did not find it (review d70f746 B33-10)
+	username, password := strings.TrimSpace(os.Getenv("ADMIN_USERNAME")), os.Getenv("ADMIN_PASSWORD")
 	if username == "" {
 		username = "admin"
 	}

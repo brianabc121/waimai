@@ -509,7 +509,7 @@ func supportOrders(ctx context.Context, q Querier, kind string, id int64) ([]Cha
 		col = "o.branch_id"
 	}
 	rows, err := q.Query(ctx, `SELECT o.id, o.order_no, o.public_no, o.acceptance_status, o.fulfillment_status, o.service_type, o.total, o.currency, o.created_at,
-			o.closed_at IS NULL AND o.acceptance_status IN ('pending','accepted'), o.token_nonce, b.name,
+			`+openOrder("o")+`, o.token_nonce, b.name,
 			COALESCE(br.id,0), COALESCE(br.name,''), COALESCE(br.color,'')
 		FROM orders o JOIN branches b ON b.id=o.branch_id LEFT JOIN brands br ON br.id=o.brand_id WHERE `+col+`=$1 AND o.channel <> 'dine_in' ORDER BY o.id DESC LIMIT $2`, id, supportOrdersShown)
 	if err != nil {
@@ -823,7 +823,7 @@ func (a *App) AdminSupport(ctx context.Context, f SupportFilter) (*SupportList, 
 		where += fmt.Sprintf(` AND t.id = ANY($%d)`, len(args))
 	}
 	if q := strings.TrimSpace(f.Q); q != "" {
-		args = append(args, like(q), searchedOrderNo(q), phoneSearch(q))
+		args = append(args, like(q), searchedOrderNo(q), phoneLook(q))
 		n, ph := len(args)-2, fmt.Sprintf("$%d", len(args))
 		// people, phones, a store's address, orders (the store's number or
 		// the order number): the words are kept sealed (chat_seal.go)

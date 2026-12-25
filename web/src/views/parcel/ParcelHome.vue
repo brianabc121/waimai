@@ -72,7 +72,7 @@ const rows = computed(() => {
 // 10 kg picked since, and a refusal left the 3 kg prices beside its error
 // (review 21f1e0c F08+F09a+F09b-8).
 const quoteTurn = latest()
-function pickW(g: number) { quoteTurn.next(); ownBusy.value = false; w.value = g; quote.value = null; asked.value = '' }
+function pickW(g: number) { quoteTurn.next(); ownBusy.value = false; w.value = g; quote.value = null; asked.value = ''; ownErr.value = '' }
 const own = ref({ kg: '', sides: '', l: '', w: '', h: '' })
 const ownOpen = ref(false), ownErr = ref(''), ownBusy = ref(false)
 // estimate asks the server for the parcel typed: on a computer the sides are one box
