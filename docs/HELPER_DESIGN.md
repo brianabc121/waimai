@@ -860,7 +860,7 @@ brian 2026-12-25 在决定卡上选“全部按推荐落实”（Q1–Q23 全按
   - **提示**：提示开关和三端的停下秒数、两句间隔、一天几句（`HELPER_TIP_LIMITS`）；每条写好的提示（四端）在选的天数里显示、点了、知道了、没理、别再说、让人安静了几次、没理率，按没理率排，被 ZS47 自动暂停的排最前、标红；每条能手动暂停和恢复。
 - **平台补的东西怎么到浏览器和模型**（`internal/help/platform.go` 的 `Overlay`）：服务器读 `helper_words`、`helper_cards`、`helper_tip_paused`，目录接口给出时把同义词并进那一条的 `words`、把答案和“没有”当成目录条目（`kind` 是 `faq`、`none`，编号 `<端>.pf.<号>`，文件里的条目不许用这个前缀，`make help-check` 查）加在后面、拿掉暂停的提示；版本号变成“文件版本.平台版本”，浏览器按 ETag 半小时内拿到。服务器挑候选（`help.FindIn`）和核对浏览器发来的条目也认它们。平台每改一次 `helper_platform.v` 加一，别的进程 15 秒内看到、自己这个进程马上看到。
 - **ZS47**：`helper_tip_daily` 每天每条记显示、点了、知道了、没理、别再说、让人安静了（ZS46）；有人没理一条时，算它从上次恢复那天起（`helper_tip_counted`）的总数，显示超过 200 次、没理的超过八成就记进 `helper_tip_paused`（`auto`），目录里不再给。平台点“恢复”就从那天重新数。
-- 表（迁移 00450）：`helper_words`、`helper_cards`、`helper_tip_daily`、`helper_tip_paused`、`helper_tip_counted`、`helper_platform`；`helper_asks` 加 `local`（浏览器搜到的前几条，第一条是有把握直接打开的那条）和 `handled`。
+- 表（迁移 00514）：`helper_words`、`helper_cards`、`helper_tip_daily`、`helper_tip_paused`、`helper_tip_counted`、`helper_platform`；`helper_asks` 加 `local`（浏览器搜到的前几条，第一条是有把握直接打开的那条）和 `handled`。
 - 接口：`GET /admin/helper/overview|misses|hardest|hardest/asked|added|tips`，`POST /admin/helper/misses/ignore`，`POST/DELETE /admin/helper/words`，`POST/PUT/DELETE /admin/helper/cards`，`POST /admin/helper/tips/:tip/pause|resume`，都只给平台管理员。
 - 测试：`TestHelperAdmin`（相似的合在一起、加同义词后那几条不再显示、目录和 ETag 跟着变、服务器挑候选认新叫法、答案进目录能被直接打开和计数、改成“没有”、最难找的地方和怎么问的、概况计数、忽略、删掉后目录里没了、ZS47 自动暂停和恢复后从当天数、手动暂停）、`TestOverlay`（平台的叫法和答案在目录和服务器挑候选里、暂停的提示不给、文件本身不变）、`web/tests/helperadmin.test.mjs`（两个带数字的设置读写）；`e2e/helper.cjs` 加：平台打开“功能助手”看到今天的数，“没找到的问题”里有刚才 👎 的那句和哪里不对，加成同义词后它不见了、目录里有了，再删掉；提示标签列出全部提示，暂停再恢复。
 
