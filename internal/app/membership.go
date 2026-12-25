@@ -334,16 +334,17 @@ const membershipPage = 50
 // AdminMemberships answers the platform's list of stores and their membership.
 func (a *App) AdminMemberships(ctx context.Context, f MembershipFilter) (*AdminMembershipList, error) {
 	now := time.Now()
-	rows, err := a.DB.Query(ctx, `WITH g AS (
+	rows, err := a.DB.Query(ctx, `WITH g AS (SELECT u.branch_id, sum(u.n) AS n FROM (
 			SELECT t.branch_id, count(*) AS n FROM chat_messages c JOIN chat_threads t ON t.id = c.thread_id
 				JOIN stickers s ON s.id = CASE WHEN c.body ~ '^[0-9]{1,18}$' THEN c.body::bigint END AND s.kind = 'gif'
 			WHERE c.kind = 'sticker' AND c.sender = 'store' AND c.sent_at > now() - interval '30 days' GROUP BY t.branch_id
 			UNION ALL
 			SELECT t.branch_id, count(*) FROM support_messages c JOIN support_threads t ON t.id = c.thread_id
 				JOIN stickers s ON s.id = CASE WHEN c.body ~ '^[0-9]{1,18}$' THEN c.body::bigint END AND s.kind = 'gif'
-			WHERE c.kind = 'sticker' AND c.sender = 'store' AND t.branch_id IS NOT NULL AND c.sent_at > now() - interval '30 days' GROUP BY t.branch_id)
-		SELECT b.id, b.name, m.id, m.name, k.asked_at, COALESCE((SELECT sum(n) FROM g WHERE g.branch_id = b.id), 0)::int
+			WHERE c.kind = 'sticker' AND c.sender = 'store' AND t.branch_id IS NOT NULL AND c.sent_at > now() - interval '30 days' GROUP BY t.branch_id) u GROUP BY u.branch_id)
+		SELECT b.id, b.name, m.id, m.name, k.asked_at, COALESCE(g.n, 0)::int
 		FROM branches b JOIN merchants m ON m.id = b.merchant_id LEFT JOIN membership_asks k ON k.branch_id = b.id
+			LEFT JOIN g ON g.branch_id = b.id
 		WHERE b.deleted_at IS NULL AND ($1 = '' OR b.name ILIKE '%' || $1 || '%' OR m.name ILIKE '%' || $1 || '%' OR b.id::text = $1)
 			AND ($2 = 0 OR m.id = $2)
 		ORDER BY b.id`, strings.TrimSpace(f.Q), f.MerchantID)

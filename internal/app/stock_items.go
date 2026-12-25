@@ -984,10 +984,17 @@ func stockItems(ctx context.Context, q Querier, branchID int64, ids []int64, cos
 		s.expiry, s.shelf_days, s.near_days, COALESCE(s.for_item, s.for_hq_item), s.note, s.archived,
 		COALESCE(l.qty, 0), COALESCE(l.held, 0), COALESCE(l.amount, 0), COALESCE(l.last_amt, 0), COALESCE(l.last_qty, 0),
 		l.stop, COALESCE(l.unused, false), l.alert_qty, l.alert_days, l.par_qty, l.par_days, COALESCE(l.places, '{}'), l.refill_to, l.daily_use,
-		(SELECT count(*) FROM menu_items i WHERE i.branch_id=$1 AND NOT i.archived AND (
-			EXISTS (SELECT 1 FROM recipe_lines r WHERE r.item_id = i.id AND r.stock_item_id = s.id)
-			OR EXISTS (SELECT 1 FROM menu_item_stock m WHERE m.item_id = i.id AND m.stock_item_id = s.id)))
+		COALESCE(u.n, 0)
 		FROM stock_items s LEFT JOIN stock_levels l ON l.stock_item_id = s.id AND l.branch_id=$1
+		-- how many of the store's items take each, counted together: going over
+		-- the menu again for each stock item cost stock items × menu items
+		-- (docs/PERFORMANCE_DESIGN.md P18)
+		LEFT JOIN (SELECT t.stock_item_id, count(*) AS n FROM (
+				SELECT r.stock_item_id, r.item_id FROM recipe_lines r JOIN menu_items i ON i.id = r.item_id
+					WHERE i.branch_id=$1 AND NOT i.archived AND ($3::bigint[] IS NULL OR r.stock_item_id = ANY($3))
+				UNION SELECT m.stock_item_id, m.item_id FROM menu_item_stock m JOIN menu_items i ON i.id = m.item_id
+					WHERE i.branch_id=$1 AND NOT i.archived AND ($3::bigint[] IS NULL OR m.stock_item_id = ANY($3))) t
+			GROUP BY t.stock_item_id) u ON u.stock_item_id = s.id
 		WHERE s.merchant_id=$2 AND (NOT s.archived OR $3::bigint[] IS NOT NULL) AND ($3::bigint[] IS NULL OR s.id = ANY($3))
 		ORDER BY s.name, s.id`, branchID, mid, ids)
 	if err != nil {

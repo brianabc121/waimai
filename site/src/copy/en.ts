@@ -153,14 +153,14 @@ const en: Copy = {
       title: 'Platform service fee',
       lead: 'It goes by where the customer placed the order, and the rate is fixed when the order is placed.',
       rows: [
-        ['5%', 'Marketplace orders', 'Customers who found your store in the marketplace'],
-        ['0.5%', 'Store-link orders', 'Customers who ordered through your store link or QR code'],
+        ['5%', 'Marketplace orders', 'Orders placed on the marketplace website, also when the customer came from a fan group, a store post or a chat card'],
+        ['0.5%', 'Store-link orders', 'Orders placed through your store link or QR code, and every order in a group order you start, wherever it was opened'],
         ['No fee', 'Dine-in and orders your staff enter', 'Dine-in QR ordering, phone orders keyed in by staff, delivery-app orders entered by hand'],
       ],
       notes: [
         'Worked out on the order amount, without the delivery fee or tax added on top; when a customer is refunded, the fee on the refunded part is given back.',
         'Booked when an order is completed and owed until you pay the platform, under Finance › Platform service fee in the back office.',
-        'When the fees owed reach the limit, the store can only be looked at until they are paid in full; you are reminded before that.',
+        'When the fees owed reach the limit, or the oldest one has stood unpaid for 60 days, the store can only be looked at until they are paid in full; you are reminded before either.',
         'These are the default rates; yours are the ones the back office shows.',
       ],
     },
@@ -251,7 +251,7 @@ const en: Copy = {
     title: 'Terms | {brand}',
     description: 'Terms for using the {brand} website and services.',
     h1: 'Terms',
-    updated: 'Last updated: 30 November 2026',
+    updated: 'Last updated: 23 December 2026',
     sections: [
       ['About this site', ['This site describes the products and services of {brand}. Screens use demo data; what is available is what your system has switched on.']],
       ['Fees', ['The core features of {brand} are free for restaurants to use. The platform charges a platform service fee per order, at the rates the pricing page and the back office show. The store membership, custom work and their prices are as agreed separately.']],
@@ -265,8 +265,8 @@ const en: Copy = {
     title: 'What is {brand}? | Fact sheet',
     description: '{brand} is an ordering system for Chinese restaurants abroad: delivery, pickup, dine-in and phone orders. Who it is for, what it does, what it does not do yet, pricing, countries and languages.',
     h1: '{brand}: the fact sheet',
-    updated: 'Updated 2 December 2026',
-    date: '2026-12-02',
+    updated: 'Updated 23 December 2026',
+    date: '2026-12-23',
     definition: '{brand} (河马点餐系统 in Chinese) is an ordering system for Chinese restaurants abroad: delivery, pickup, dine-in QR ordering and orders taken over WeChat or the phone all go into the same back office, the same kitchen and the same books. Core features are free; the platform charges a service fee per order: 5% on marketplace orders, 0.5% on store-link orders, nothing on orders the store\'s staff enter.',
     sections: [
       { h: 'Who it is for', list: ['Chinese restaurants, fast-food and snack shops, tea and coffee shops, bakeries and multi-store chains run abroad.', 'Chinese supermarkets and convenience stores too: the system calls everything "products".', 'Customers need no app: they open the store\'s address or the marketplace and order.'] },
@@ -383,7 +383,7 @@ const en: Copy = {
         related: ['own-ordering-site'],
       },
       {
-        slug: 'own-site-vs-platforms', date: '2026-12-02',
+        slug: 'own-site-vs-platforms', date: '2026-12-23',
         title: 'Your own ordering site or delivery platforms?',
         description: 'What your own ordering site and the delivery platforms each give you: commission, customer data, delivery, new customers, and who each suits.',
         intro: ['It is not one or the other. Delivery platforms find you new customers; your own ordering site lets regulars order from you directly. The comparison below helps you decide how to combine them.'],

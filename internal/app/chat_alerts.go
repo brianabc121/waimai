@@ -208,8 +208,7 @@ func (a *App) chatSMS(ctx context.Context, threadID, branchID, customerID int64,
 	var orderID int64
 	var phone, lang string
 	err := a.DB.QueryRow(ctx, `SELECT o.id, o.customer_phone, o.customer_lang FROM orders o
-		WHERE o.branch_id=$1 AND o.customer_id=$2 AND o.closed_at IS NULL AND o.channel <> 'dine_in'
-		  AND o.acceptance_status IN ('pending','accepted')
+		WHERE o.branch_id=$1 AND o.customer_id=$2 AND o.channel <> 'dine_in' AND `+openOrder("o")+`
 		  AND NOT EXISTS (SELECT 1 FROM customer_devices d WHERE d.customer_id=o.customer_id)
 		ORDER BY o.id DESC LIMIT 1`, branchID, customerID).Scan(&orderID, &phone, &lang)
 	if isNoRows(err) {

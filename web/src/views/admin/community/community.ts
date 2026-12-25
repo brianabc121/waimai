@@ -22,7 +22,7 @@ export interface ModContent {
   link?: string; flags?: string[]; thread?: DealMessage[]
 }
 export interface ModCase {
-  id: number; kind: 'post' | 'comment' | 'person' | 'gmsg' | 'group' | 'job' | 'deal' | 'listing' | 'news_comment'; target_id: number; priority: number; sources: string[]; status: string
+  id: number; kind: 'post' | 'comment' | 'person' | 'gmsg' | 'group' | 'job' | 'deal' | 'listing' | 'house' | 'news_comment'; target_id: number; priority: number; sources: string[]; status: string
   ai_verdict: string; ai_rule: number; ai_reason: string; hit_words: string[]; report_score: number; reports: number
   opened_at: string; closed_at?: string; decision: string; rule: number; note: string; closed_by?: string
   content: ModContent | null; customer_id?: number; branch_id?: number
@@ -42,6 +42,8 @@ export interface CommunityPerson {
   actions: ModAction[]; recent: { kind: string; id: number; post_id: number; body: string; status: string; at: string }[]
   // the second-hand channel (docs/SECONDHAND_JOBS_DESIGN.md §8.6)
   market_off_until?: string; market_off_forever?: boolean; listings: number
+  // 房屋 (docs/HOMES_DESIGN.md FY68)
+  house_off_until?: string; house_off_forever?: boolean; houses: number
 }
 export interface ModCaseDetail extends ModCase { report_list: ModReport[]; person?: CommunityPerson; actions: ModAction[]; video?: ModVideo }
 export interface PeopleRow { customer_id: number; handle: string; nickname: string; phone: string; strikes: number; muted_until?: string; muted_forever?: boolean; writes: number; last?: string }
@@ -141,6 +143,8 @@ export const mute = (id: number, days: number, rule: number, note: string) => po
 export const unmute = (id: number) => post(`${A}/people/${id}/unmute`)
 export const marketOff = (id: number, days: number, rule: number, note: string) => post(`${A}/people/${id}/market-off`, { days, rule, note })
 export const marketOn = (id: number) => post(`${A}/people/${id}/market-on`)
+export const houseOff = (id: number, days: number, rule: number, note: string) => post(`${A}/people/${id}/house-off`, { days, rule, note })
+export const houseOn = (id: number) => post(`${A}/people/${id}/house-on`)
 export const cleanup = (id: number, days: number, rule: number, note: string) => post<{ removed: number }>(`${A}/people/${id}/cleanup`, { days, rule, note })
 export const appeals = (status: 'open' | 'done') => get<{ appeals: ModAction[] }>(`${A}/appeals?status=${status}`)
 export const decideAppeal = (id: number, overturn: boolean, note: string) => post(`${A}/appeals/${id}/decide`, { overturn, note })
@@ -411,6 +415,12 @@ extend({
 extend({
   'cy.k_review': ['交易评价', 'Sale reviews'], 'cy.kind_review': ['交易评价', 'Sale review'],
   'cy.k_listing': ['闲置', 'Listings'], 'cy.kind_listing': ['闲置', 'Listing'],
+  'cy.k_house': ['房源', 'Homes'], 'cy.kind_house': ['房源', 'Home'], 'cy.open_house': ['打开房源页', 'Open the home'],
+  'cy.mute_house': ['停用房屋', 'Stop in homes'], 'cy.a.house_off': ['停用房屋', 'Homes stopped'],
+  'cy.side_h.customer': ['问房的人', 'Asking'], 'cy.side_h.other': ['发布人', 'Lister'], 'cy.side_h.system': ['系统', 'System'],
+  'cy.rr.fee': ['先收看房费、定金', 'Asks money first'], 'cy.rr.impersonate': ['冒充房东或中介', 'Not the owner or an agent'],
+  'cy.rr.discrim': ['歧视（限国籍、民族、宗教）', 'Discrimination'], 'cy.rr.harass': ['骚扰', 'Harassment'], 'cy.rr.privacy': ['泄露隐私', 'Privacy'], 'cy.rr.other': ['其他', 'Other'],
+  'hr.flag.words': ['有骗局话术（定金、看房费、人在国外…）', 'Scam words (deposit first, viewing fee, abroad…)'], 'hr.flag.struck': ['发布人以前被拿掉过', 'The lister was taken down before'],
   // the comments under the news (docs/NEWS_DESIGN.md §6.7)
   'cy.k_news_comment': ['新闻评论', 'News comments'], 'cy.kind_news_comment': ['新闻评论', 'News comment'],
   'cy.under_news': ['新闻：', 'On the news: '], 'cy.open_news': ['打开新闻', 'Open the news'], 'cy.src.risk': ['会话风险', 'Chat risk'],
@@ -425,6 +435,10 @@ extend({
   'cy.do_market_off': ['停用二手', 'Stop in the market'], 'cy.do_market_on': ['恢复二手', 'Let them back'],
   'cy.market_on_confirm': ['让这个人重新发闲置、发起买卖会话？', 'Let them list and start chats again?'],
   'cy.market_off_until': ['二手停用到 {day}', 'Market stopped until {day}'], 'cy.market_off_forever': ['二手永久停用', 'Market stopped for good'],
+  'cy.do_house_off': ['停用房屋', 'Stop in homes'], 'cy.do_house_on': ['恢复房屋', 'Let them back in homes'],
+  'cy.house_on_confirm': ['让这个人重新发房源、发起聊一聊、看电话？', 'Let them list homes, ask and see numbers again?'],
+  'cy.house_off_until': ['房屋停用到 {day}', 'Homes stopped until {day}'], 'cy.house_off_forever': ['房屋永久停用', 'Homes stopped for good'],
+  'cy.houses_n': ['房源 {n} 套', '{n} homes'], 'cy.house_hint': ['只停房屋（发房源、聊一聊、看电话），在架的全部下架；点单和社区照常。', 'Only homes (listing, asking, numbers); what they have up comes off. Ordering and the community go on.'],
   'cy.listings_n': ['闲置 {n} 件', '{n} listings'], 'cy.market_hint': ['只停二手（发闲置、发起会话），在卖的全部下架；点单和社区照常。', 'Only the market (listing, starting chats); what they have up comes off. Ordering and the community go on.'],
   'hr.flag.new_seller': ['新卖家的前几件，平台先审', 'A new seller\'s first ones: the platform looks first'],
   'hr.flag.same_photo': ['照片和别人的闲置一样', 'The same picture as someone else\'s listing'],

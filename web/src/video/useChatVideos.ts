@@ -7,7 +7,7 @@ import { computed, onBeforeUnmount, ref, shallowRef, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { ApiError } from '../api'
 import { t } from '../i18n'
-import { adopt, full, of, pick, QUEUE_MOST, roomOf, shownChat, type Item, type To } from './chatSend'
+import { adopt, drop, full, of, pick, QUEUE_MOST, roomOf, shownChat, type Item, type To } from './chatSend'
 import { chatVideoError } from './chatStrings'
 import type { Room } from './plan'
 
@@ -40,14 +40,23 @@ export function useChatVideos(o: ChatVideoPage) {
   // off: the platform takes no videos now, or none for this kind of chat
   const shut = (r: Room) => !r.on || !!r.off
 
+  // one looked at and not sent goes with the page it was looked at on: it
+  // waited for a "send" nobody could press any more, and every other video
+  // behind it (review d70f746 F22-3)
+  let away = false
+  function leave() {
+    const it = looking.value
+    looking.value = null
+    if (it && !it.job.asked) void drop(it)
+  }
   watch(() => [o.base(), o.on()] as const, async ([b, on], was) => {
     shownChat.base = b
-    if (b !== was?.[0]) room = null
+    if (b !== was?.[0]) { room = null; leave() }
     if (!b || !on) return
     const r = await read().catch(() => null)
     if (r && b === o.base()) adopt(to(), r)
   }, { immediate: true })
-  onBeforeUnmount(() => { if (shownChat.base === o.base()) shownChat.base = '' })
+  onBeforeUnmount(() => { away = true; leave(); if (shownChat.base === o.base()) shownChat.base = '' })
 
   // ask opens the phone's videos at once: the picker needs the press itself
   function ask() {
@@ -59,12 +68,18 @@ export function useChatVideos(o: ChatVideoPage) {
   async function picked(e: Event) {
     const el = e.target as HTMLInputElement, f = el.files?.[0]
     el.value = ''
-    if (!f || o.blocked() || !o.base()) return
+    const b = o.base()
+    if (!f || o.blocked() || !b) return
     let r: Room
     try { r = await read() } catch (err) { return o.say(err instanceof ApiError ? chatVideoError(err.code, err.details) : t('vdo.e.OTHER')) }
+    if (away || b !== o.base()) return
     if (shut(r)) return o.say(t('cv.off'))
     if ((r.hour_left ?? 1) <= 0) return o.say(t('cv.e.CHAT_TOO_FAST'))
-    looking.value = pick(to(), f, r, o.reply?.() ?? '')
+    leave()
+    const it = await pick(to(), f, r, o.reply?.() ?? '')
+    if (it.job.asked) return // half sent before, it goes on by itself
+    looking.value = it
+    if (away || b !== o.base()) leave()
   }
   const sent = () => { const r = looking.value?.reply; if (r) o.answered?.(r) }
   return { input, ask, picked, looking, going, sent }

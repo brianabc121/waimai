@@ -68,9 +68,14 @@ onMounted(async () => {
   void loadDues()
   if (view.value !== 'returns') void loadAskN()
   await load()
+  await openAsked()
+})
+// the order a link or a reminder names (?order=), also one pressed while this page is open (review d70f746 X1-1)
+async function openAsked() {
   const asked = Number(route.query.order) || 0
   if (asked) { void router.replace({ query: view.value === 'suggest' ? {} : { v: view.value } }); await openOrder(asked) }
-})
+}
+watch(() => route.query.order, id => { if (id) void openAsked() })
 watch(view, () => { notice.value = ''; void load(); void loadDues() })
 defineExpose({ load })
 const dueTotal = computed(() => suppliers.value.reduce((s, x) => s + (x.due ?? 0), 0))

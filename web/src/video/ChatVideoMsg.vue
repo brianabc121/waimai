@@ -14,6 +14,15 @@ import './chatStrings'
 const props = defineProps<{ src: string; poster?: string; sec?: number; size?: number; w?: number; h?: number; heard?: boolean; testid?: string; blur?: boolean }>()
 const emit = defineEmits<{ play: []; gone: [] }>()
 const open = ref(false)
+// its still did not come: the net, or its file is there no more. Only the
+// second makes it a video that ran out (review d70f746 F22-24)
+const noStill = ref(false)
+async function still() {
+  noStill.value = true
+  const res = await fetch(props.poster!, { credentials: 'same-origin' }).catch(() => null)
+  void res?.body?.cancel().catch(() => {})
+  if (res?.status === 404 || res?.status === 410) emit('gone')
+}
 const shown = ref(wasShown(props.src))
 const covered = computed(() => !!props.blur && !shown.value)
 // a short one says no size
@@ -40,7 +49,7 @@ function keepShown(src: string) {
 <template>
   <button type="button" class="cvm" :class="{ blur: covered }" :style="{ aspectRatio: ratio }" :aria-label="covered ? t('cv.b.show') : t('vdo.y.play')"
     :data-testid="testid || 'chat-video'" :data-heard="heard ? '' : null" :data-size="size || null" :data-blur="covered ? '' : null" @click.stop="play">
-    <img v-if="poster" :src="poster" alt="" loading="lazy" @error="emit('gone')" />
+    <img v-if="poster && !noStill" :src="poster" alt="" loading="lazy" @error="still" />
     <span v-if="covered" class="mask" data-testid="chat-video-blur"><b>{{ t('cv.b.title', { len: clock(sec ?? 0) }) }}</b>{{ t('cv.b.why') }}<i>{{ t('cv.b.show') }}</i></span>
     <template v-else>
       <i class="pl" aria-hidden="true">▶</i>

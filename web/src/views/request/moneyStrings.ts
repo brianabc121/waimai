@@ -131,7 +131,7 @@ extend({
   // settings
   'jc.s.owner_over': ['报销超过多少要店主再批', 'Claims above this also need the owner'],
   'jc.s.advance_cap': ['每人最多同时欠多少', 'Most one person may owe'],
-  'jc.s.no_limit': ['不限', 'No limit'],
+  'jc.s.no_limit': ['不限', 'No limit'], 'jc.s.bad_box': ['标红的金额读不出来，改好再保存（不限就留空）', 'The amount marked red cannot be read: correct it before saving (leave it empty for no limit)'],
   // the empty box of 报销超过多少要店主再批: the line that holds then, the number alone (the symbol stands before the box)
   'jc.s.owner_default': ['默认 {n}', 'Default {n}'],
   'jc.s.hint': ['借钱只有店主能批。谁能付款、看往来账，在“角色权限”里设。', 'Only the owner approves borrowing. Who may pay and see the accounts is set in the roles\' permissions.'],

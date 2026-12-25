@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"github.com/gin-gonic/gin"
+	"strings"
 
 	"github.com/brianabc121/waimai/internal/app"
 )
@@ -35,6 +36,19 @@ func (s *Server) tgRoutes(api, auth, admin *gin.RouterGroup) {
 	admin.POST("/tg/plans/:id/resume", s.adminResumeTgPlan)
 	admin.GET("/tg/clicks", s.adminTgClicks)
 	admin.POST("/tg/clicks/:id/back", s.adminBackTgClick)
+	// the search's words and 到店服务 (the third batch, §7.2): ideas for
+	// the owner, the platform's look at a word, the words it keeps off
+	auth.GET("/merchant/branches/:bid/tg/ideas", s.tgWordIdeas)
+	// the third batch, its middle part: what a bid would have got, the rules
+	auth.POST("/merchant/branches/:bid/tg/plans/:brand/estimate", s.tgEstimate)
+	auth.GET("/merchant/branches/:bid/tg/rules", s.tgRules)
+	admin.GET("/tg/rules", s.adminTgRules)
+	admin.GET("/tg/words", s.adminTgWords)
+	admin.POST("/tg/words/:id/ok", s.adminTgWordOK)
+	admin.POST("/tg/words/:id/refuse", s.adminTgWordRefuse)
+	admin.GET("/tg/banned", s.adminTgBanned)
+	admin.POST("/tg/banned", s.adminBanTgWord)
+	admin.DELETE("/tg/banned/:id", s.adminUnbanTgWord)
 	auth.GET("/merchant/branches/:bid/tg/wallet", s.tgWallet)
 	auth.POST("/merchant/branches/:bid/tg/topups", s.submitTgTopup)
 	auth.POST("/merchant/branches/:bid/tg/topups/:id/withdraw", s.withdrawTgTopup)
@@ -409,4 +423,96 @@ func (s *Server) adminBackTgClick(c *gin.Context) {
 	}
 	out, err := s.App.BackTgClick(c, adminActor(c), id, in.Note, c.GetHeader("Idempotency-Key"))
 	reply(c, gin.H{"click": out}, err)
+}
+
+func (s *Server) tgWordIdeas(c *gin.Context) {
+	bid, ok := branchScope(c, pBills)
+	if !ok {
+		return
+	}
+	out, err := s.App.TgWordIdeas(c, bid)
+	reply(c, gin.H{"ideas": out}, err)
+}
+
+// tgEstimate is what a plan as the owner typed it would have got in the
+// last 7 days (TG30): a look, for anyone who sees the plans; nothing saved.
+func (s *Server) tgEstimate(c *gin.Context) {
+	bid, ok := branchScope(c, pBills)
+	if !ok {
+		return
+	}
+	brand, ok := idParam(c, "brand")
+	if !ok {
+		return
+	}
+	var in app.TgPlanInput
+	if !bind(c, &in) {
+		return
+	}
+	out, err := s.App.TgEstimate(c, bid, brand, in)
+	reply(c, out, err)
+}
+
+func (s *Server) tgRules(c *gin.Context) {
+	bid, ok := branchScope(c, pBills)
+	if !ok {
+		return
+	}
+	out, err := s.App.MerchantTgRules(c, bid)
+	reply(c, out, err)
+}
+
+func (s *Server) adminTgRules(c *gin.Context) {
+	out, err := s.App.AdminTgRules(c, strings.ToUpper(c.DefaultQuery("country", "PH")))
+	reply(c, out, err)
+}
+
+func (s *Server) adminTgWords(c *gin.Context) {
+	out, err := s.App.AdminTgWords(c, c.Query("status"), c.Query("country"), queryInt(c, "before"))
+	reply(c, out, err)
+}
+
+func (s *Server) adminTgWordOK(c *gin.Context)     { s.adminLookAtTgWord(c, true) }
+func (s *Server) adminTgWordRefuse(c *gin.Context) { s.adminLookAtTgWord(c, false) }
+
+func (s *Server) adminLookAtTgWord(c *gin.Context, ok bool) {
+	id, found := idParam(c, "id")
+	if !found {
+		return
+	}
+	var in tgNoteIn
+	if !bind(c, &in) {
+		return
+	}
+	out, err := s.App.LookAtTgWord(c, adminActor(c), id, ok, in.Note)
+	reply(c, gin.H{"word": out}, err)
+}
+
+func (s *Server) adminTgBanned(c *gin.Context) {
+	out, err := s.App.AdminTgBanned(c)
+	reply(c, gin.H{"banned": out}, err)
+}
+
+type tgBanIn struct {
+	Country string `json:"country"`
+	Word    string `json:"word"`
+	Note    string `json:"note"`
+}
+
+func (s *Server) adminBanTgWord(c *gin.Context) {
+	var in tgBanIn
+	if !bind(c, &in) {
+		return
+	}
+	out, err := s.App.BanTgWord(c, adminActor(c), in.Country, in.Word, in.Note)
+	reply(c, gin.H{"banned": out}, err)
+}
+
+func (s *Server) adminUnbanTgWord(c *gin.Context) {
+	id, ok := idParam(c, "id")
+	if !ok {
+		return
+	}
+	out, err := s.App.UnbanTgWord(c, adminActor(c), id)
+	reply(c, gin.H{"banned": out}, err)
 }

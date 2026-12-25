@@ -188,11 +188,20 @@ await ed.waitForURL(/\/admin\/news\/\d+$/)
 const brief = Number(new URL(ed.url()).pathname.split('/').pop())
 await ed.click('[data-side=check]')
 for (const k of ['sources', 'no_names']) await ed.check(`[data-check=${k}]`)
+// one past its time already would be out for nobody: it is said, and does not go out
+await ed.waitForSelector(`${tid('side-check')} :text("“有效到”已经过了")`, { timeout: 15000 })
+await ed.click('[data-side=settings]')
+await ed.fill(tid('nf-expires'), local(new Date(Date.now() + 3600e3)))
+await ed.click('[data-side=check]')
 await ed.waitForSelector(tid('nf-ready'), { timeout: 15000 })
 await ed.click(tid('nf-publish'))
 await ed.waitForSelector(`${tid('nf-go')}:has-text("发布到")`)
 await ed.click(tid('nf-go'))
 await ed.waitForSelector(`${tid('news-edit-status')}:has-text("已发布")`)
+// the road is open again: out of date from now on
+await ed.click('[data-side=settings]')
+await ed.fill(tid('nf-expires'), local(new Date(Date.now() - 60e3)))
+for (let i = 0; !(await api(ed, 'GET', `/news/${brief}?lang=zh`)).expired; i++) { expect(i < 30, 'out of date once its time has passed'); await ed.waitForTimeout(500) }
 const reader = await open({ width: 390, height: 844 })
 await reader.goto(`${BASE}/news/${brief}`)
 await reader.waitForSelector(tid('news-expired'))
@@ -208,7 +217,7 @@ expect(await ed.locator(`${tid('news-desk-row')}:not([data-status=draft])`).coun
 const lack = await ed.innerText(`${tid('news-desk-row')}[data-id="${id}"] ${tid('news-row-lack')}`)
 expect(lack.startsWith('还差：') && lack.includes('封面'), `the draft says what it lacks: ${lack}`)
 await shot(ed, 'nc-05-list')
-step('写快讯: a brief past its time is out of date on its page and in the list; 我的草稿 says what each lacks')
+step('写快讯: a brief past its time does not go out; one out whose time has passed says so on its page and in the list; 我的草稿 says what each lacks')
 
 // ---- back as it was ----
 for (const w of (await api(ed, 'GET', '/admin/news/style')).words) if (w.word === '补偿') await api(ed, 'DELETE', `/admin/news/style-words/${w.id}`)

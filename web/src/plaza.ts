@@ -7,6 +7,7 @@ import { sendFile } from './directUpload'
 import { extend, intlTag, locale, t } from './i18n'
 import { mall } from './mall'
 import type { CardView } from './cards'
+import type { PersonFollow } from './follows'
 import { communityError, type FeedPost, type PostFace, type PostMedia } from './posts'
 import { reading, readingCity } from './postStats'
 
@@ -16,7 +17,7 @@ export interface PlazaCity { id: number; name: string; country: string; stores: 
 export interface PlazaCountry { code: string; cities: PlazaCity[] }
 export interface PlazaCityList { countries: PlazaCountry[]; current: PlazaCity | null; by: '' | 'position' | 'order' | 'last'; paused?: boolean }
 // hot_tab: the city has the tab "热门" (docs/PLAZA_HEAT_DESIGN.md §7.2)
-export interface PlazaPage { posts: FeedPost[]; more: boolean; city: PlazaCity; need_login?: boolean; paused?: boolean; hot_tab?: boolean }
+export interface PlazaPage { posts: FeedPost[]; more: boolean; city: PlazaCity; paused?: boolean; hot_tab?: boolean }
 export interface PostPhoto { url: string; w: number; h: number }
 export interface TagOrderItem { id: number; name: string; name_en?: string }
 // open: its city's plaza takes posts now, for "晒一晒" on the order (§15)
@@ -39,6 +40,8 @@ export interface PersonPage {
   visibility: 'all' | 'month' | 'self'; stores: PostFace[]; grid: FeedPost[]; more: boolean; mine?: boolean; blocked?: boolean
   // what they have up in the second-hand channel
   selling?: number
+  // whom they follow and who follows them, and how the reader stands to them (docs/FOLLOW_DESIGN.md §6, §10)
+  follow?: PersonFollow
 }
 // search: search engines may show what they write (docs/SEO_DESIGN.md §8.5)
 // shops_see: stores they deal with see their posts when they tap their picture (docs/PROFILE_MOMENTS_DESIGN.md §6.3)
@@ -46,6 +49,9 @@ export interface Privacy { visibility: 'all' | 'month' | 'self'; show_city: bool
   dm: boolean // group mates may write in private (dm.ts)
   far: boolean // their hot posts are read in cities further away (docs/PLAZA_HEAT_DESIGN.md §8)
   far_on?: boolean // the platform has hot posts read further away: the switch shows
+  // following (docs/FOLLOW_DESIGN.md GS66): others may follow them; others may open their lists of
+  // following and followers; they may be suggested to others; they are told of new followers
+  follow_ok?: boolean; lists_public?: boolean; suggest_ok?: boolean; fans_notify?: boolean
 }
 export interface BlockList { people: { handle: string; name: string; avatar: boolean; at: string }[]; brands: { id: number; store: PostFace; at: string }[] }
 
@@ -227,7 +233,7 @@ extend({
   // the plaza's "我的" menu on a computer (docs/PLAZA_PC_DESIGN.md §21); the page itself is personHire.ts
   'hp.nav': ['我的招聘', 'My hiring'],
   // the top (§7.2)
-  'pz.t.rec': ['推荐', 'For you'], 'pz.t.new': ['最新', 'Latest'], 'pz.t.follow': ['关注', 'Following'],
+  'pz.t.rec': ['推荐', 'For you'], 'pz.t.new': ['最新', 'Latest'],
   // hot posts read in cities further away (docs/PLAZA_HEAT_DESIGN.md §7)
   'pz.t.hot': ['热门', 'Hot'],
   'pz.hot': ['热门', 'Hot'], 'pz.hot_n': ['热门 {n}', 'Hot {n}'], 'pz.pick': ['平台推荐', 'Featured'],
@@ -253,8 +259,6 @@ extend({
   'pz.empty_t': ['这里还很安静', 'It is quiet here so far'],
   'pz.empty_s': ['店铺的新品、优惠和大家的晒单会出现在这里', 'New items and offers from stores, and what people share, show up here'],
   'pz.go_mall': ['去首页逛逛', 'Browse stores'],
-  'pz.none_follow': ['收藏的店发了动态会出现在这里', 'Posts of the stores you saved show here'],
-  'pz.follow_login': ['登录后看收藏的店的动态', 'Sign in to see the stores you saved'],
   'pz.none_q': ['没有找到相关内容', 'Nothing found'],
   'pz.end': ['没有更多了', 'That is all'],
   'pz.store_tag': ['商家', 'Store'],
@@ -390,7 +394,7 @@ extend({
   'pz.close_title': ['注销账号', 'Close my account'],
   'pz.close_what': ['注销后：', 'Once closed:'],
   'pz.close_1': ['你的发言、评论和点赞全部删除，主页不再显示', 'Your posts, comments and likes are deleted and your page is gone'],
-  'pz.close_2': ['昵称、头像、收货地址、收藏和登录都会清除', 'Your name, picture, addresses, favourites and sign-ins are removed'],
+  'pz.close_2': ['昵称、头像、收货地址、关注和粉丝、登录都会清除', 'Your name, picture, addresses, follows, followers and sign-ins are removed'],
   'pz.close_3': ['已经完成的订单留在店铺那里，用于对账和售后', 'Finished orders stay with the stores for their accounts and after-sales'],
   'pz.close_4': ['正在处理的举报涉及的内容，平台保留 90 天后彻底删除', 'What an open report is about is kept by the platform for 90 days, then deleted'],
   'pz.close_5': ['这个手机号以后可以重新注册，但看不到以前的内容', 'The number can sign up again, without what was here before'],

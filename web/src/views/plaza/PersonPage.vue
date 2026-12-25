@@ -3,7 +3,9 @@
 // "个人相册" (docs/PROFILE_MOMENTS_DESIGN.md §6, mockup 02): the cover with
 // the name and the picture on it, the line about themselves and the city
 // (if they show it), posts and likes, then the posts by day; "吃过的店" if
-// they turned it on, and what they sell. A page kept to oneself shows the
+// they turned it on, and what they sell. Under the line: 关注 · 粉丝 · 获赞 and
+// the follow button (docs/FOLLOW_DESIGN.md §6, §10); the numbers open the
+// lists when they are one's own or made public. A page kept to oneself shows the
 // picture, the name, the cover and the line only. "…" reports the page or
 // blocks them; one's own page leads to the profile and the privacy settings.
 // On a computer the cover, picture, name and numbers are a card on the left,
@@ -11,6 +13,7 @@
 import { computed, onActivated, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { t } from '../../i18n'
+import { count, type FollowState } from '../../follows'
 import { blockPerson, personPage, plazaError, type PersonPage as Page } from '../../plaza'
 import { over, overList, overTo } from '../../plazaOverlay'
 import { wide } from '../../wide'
@@ -27,6 +30,7 @@ import MomentsAlbum from '../profile/MomentsAlbum.vue'
 import '../profile/pfStrings'
 import LevelBadge from '../../level/LevelBadge.vue'
 import { lvRing } from '../../level/look'
+import FollowButton from './FollowButton.vue'
 
 const props = defineProps<{ handle: string }>()
 const router = useRouter()
@@ -76,7 +80,16 @@ const pic = computed(() => face.value ? avatarOf(face.value) : '')
 const initial = computed(() => [...(page.value?.name ?? '')][0] ?? '')
 // the colour of their picture in a group's chat and on their card
 const tone = computed(() => 't' + [...(page.value?.name ?? '')].reduce((n, c) => n + c.charCodeAt(0), 0) % 6)
-const fmt = (n: number) => n >= 10000 ? (n / 10000).toFixed(1).replace(/\.0$/, '') + 'w' : n >= 1000 ? (n / 1000).toFixed(1).replace(/\.0$/, '') + 'k' : String(n)
+// the two lists: one's own, or theirs once they made them public (GS17)
+const listTo = (tab: 'people' | 'fans') => {
+  const p = page.value
+  if (!p || !(p.mine || p.follow?.lists)) return ''
+  return (p.mine ? '/plaza/following/list' : `/u/${encodeURIComponent(p.handle)}/follows`) + (tab === 'fans' ? '?tab=fans' : '')
+}
+function followed(st: FollowState) {
+  const f = page.value?.follow
+  if (f) Object.assign(f, { followed: st.followed, follows_me: !!st.follows_me, followers: st.followers, starred: st.followed && !!f.starred })
+}
 
 function back() { if (window.history.state?.back) router.back(); else void router.replace('/plaza') }
 const postTo = (id: number) => overTo(route, `/p/${id}`, { from: 'person' })
@@ -130,10 +143,16 @@ watch(() => fx.dropped.length, () => {
         <b v-if="wide" class="nm" data-testid="person-name">{{ page.name }} <LevelBadge :lv="page.lv" /></b>
         <p v-if="page.bio || page.city" class="bio"><span v-if="page.bio" data-testid="person-bio">{{ page.bio }}</span><template v-if="page.bio && page.city"> · </template><span v-if="page.city" data-testid="person-city">📍 {{ page.city }}</span></p>
       </div>
-      <div v-if="page && !page.hidden" class="stats">
-        <span><b>{{ fmt(page.posts) }}</b><small>{{ t('pz.posts_n') }}</small></span>
-        <span><b>{{ fmt(page.likes) }}</b><small>{{ t('pf.likes') }}</small></span>
-        <span v-if="page.stores.length"><b>{{ page.stores.length }}</b><small>{{ t('pz.stores_eaten') }}</small></span>
+      <div v-if="page && !page.hidden" class="stats" data-testid="person-stats">
+        <template v-if="page.follow">
+          <component :is="listTo('people') ? 'router-link' : 'span'" :to="listTo('people')" data-testid="person-following"><b>{{ count(page.follow.following) }}</b><small>{{ t('fo.n_following') }}</small></component>
+          <component :is="listTo('fans') ? 'router-link' : 'span'" :to="listTo('fans')" data-testid="person-fans"><b>{{ count(page.follow.followers) }}</b><small>{{ t('fo.n_fans') }}</small></component>
+        </template>
+        <span><b>{{ count(page.likes) }}</b><small>{{ t('pf.likes') }}</small></span>
+      </div>
+      <div v-if="page && !page.mine && page.follow?.can" class="mine fo">
+        <FollowButton kind="person" :id="page.handle" :name="page.name" :followed="page.follow.followed" :follows-me="page.follow.follows_me" :starred="page.follow.starred"
+          :closed="page.follow.can === 'closed'" source="page" menu wide @change="followed" @star="on => { if (page?.follow) page.follow.starred = on }" />
       </div>
       <div v-if="page?.mine" class="mine">
         <router-link to="/me/profile" class="btn small" data-testid="person-edit">{{ t('pz.edit_profile') }}</router-link>
@@ -220,7 +239,9 @@ watch(() => fx.dropped.length, () => {
 .who { padding: 38px 18px 0; text-align: end; max-width: 960px; margin: 0 auto; }
 .bio { margin: 0; color: var(--muted); font-size: 14px; overflow-wrap: anywhere; }
 .stats { display: flex; justify-content: flex-end; gap: 22px; padding: 8px 18px 0; max-width: 960px; margin: 0 auto; }
-.stats span { display: flex; align-items: baseline; gap: 4px; }
+.stats > * { display: flex; align-items: baseline; gap: 4px; color: var(--ink); text-decoration: none; }
+.mine.fo { padding-top: 12px; }
+.mine.fo :deep(.fb-wrap) { max-width: 260px; }
 .stats b { font-size: 17px; }
 .stats small { font-size: 13px; color: var(--muted); }
 .mine { display: flex; justify-content: flex-end; gap: 8px; padding: 12px 18px 0; max-width: 960px; margin: 0 auto; }
@@ -267,6 +288,8 @@ watch(() => fx.dropped.length, () => {
   .stats { justify-content: center; padding: 14px 0 0; max-width: none; }
   .mine { justify-content: center; flex-wrap: wrap; padding: 16px 0 0; max-width: none; }
   .mine.acts .btn { color: var(--muted); }
+  .mine.fo { padding: 16px 24px 0; }
+  .mine.fo :deep(.fb-wrap) { max-width: none; }
   .ph-body { max-width: none; margin: 0; min-width: 0; }
   .tabs { background: none; padding: 0 2px; margin-bottom: 12px; }
 }

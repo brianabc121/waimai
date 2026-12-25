@@ -50,7 +50,12 @@ export const router = createRouter({
     { path: '/o/:token', component: () => import('./views/OrderView.vue'), props: true },
     // one store post with every comment (docs/FEED_PLAZA_DESIGN.md §6.2)
     { path: '/p/:id', component: () => import('./views/feed/PostDetail.vue'), props: true },
-    { path: '/plaza', component: () => import('./views/plaza/PlazaHome.vue') },
+    // the old tab "关注" of 动态 is a channel of its own (docs/FOLLOW_DESIGN.md GS38)
+    { path: '/plaza', component: () => import('./views/plaza/PlazaHome.vue'), beforeEnter: to => to.query.tab === 'follow' ? '/plaza/following' : true },
+    // 关注, the plaza's first channel, and the lists of following and followers (docs/FOLLOW_DESIGN.md §7, §8)
+    { path: '/plaza/following', component: () => import('./views/plaza/FollowingHome.vue') },
+    { path: '/plaza/following/list', component: () => import('./views/plaza/FollowList.vue') },
+    { path: '/u/:handle/follows', component: () => import('./views/plaza/FollowList.vue'), props: true },
     // a city's plaza (docs/SEO_DESIGN.md §8.7)
     { path: '/plaza/:cc([a-z]{2})/:city', component: () => import('./views/plaza/PlazaHome.vue'), props: true },
     { path: '/plaza/write', component: () => import('./views/plaza/PlazaCompose.vue') },
@@ -179,6 +184,12 @@ export const router = createRouter({
     { path: '/directory/:code([A-Za-z0-9]{8})', component: () => import('./views/yp/YpEntry.vue'), props: true },
     { path: '/directory/:code([A-Za-z0-9]{8})/edit', component: () => import('./views/yp/YpEdit.vue'), props: true },
     { path: '/me/directory', component: () => import('./views/yp/YpMine.vue') },
+    // 房屋 (docs/HOMES_DESIGN.md §5–§8): the plaza's channel (租房, 买房), listing one, a home by its code, 我的房源
+    { path: '/homes/:tab(sale)?', component: () => import('./views/homes/HomesHome.vue'), props: true },
+    { path: '/homes/new', component: () => import('./views/homes/HomeEdit.vue') },
+    { path: '/homes/:code([A-Za-z0-9]{8})', component: () => import('./views/homes/HomePage.vue'), props: true },
+    { path: '/homes/:code([A-Za-z0-9]{8})/edit', component: () => import('./views/homes/HomeEdit.vue'), props: true },
+    { path: '/me/homes', component: () => import('./views/homes/HomeMine.vue') },
     { path: '/me/level', component: () => import('./views/me/MyLevel.vue') },
     { path: '/me/level/perks', component: () => import('./views/me/MyLevelPerks.vue') },
     { path: '/me/level/rules', component: () => import('./views/me/MyLevelRules.vue') },
@@ -400,6 +411,7 @@ export const router = createRouter({
         { path: 'community/own-groups', component: () => import('./views/admin/community/CommunityOwnGroups.vue'), meta: { title: 'ad.ug.nav' } },
         { path: 'community/meetups', component: () => import('./views/admin/community/CommunityMeetups.vue'), meta: { title: 'ad.hz.nav' } },
         { path: 'community/yp', component: () => import('./views/admin/community/CommunityYp.vue'), meta: { title: 'ad.yp.nav' } },
+        { path: 'community/homes', component: () => import('./views/admin/community/CommunityHomes.vue'), meta: { title: 'ad.fy.nav' } },
         { path: 'community/appeals', component: () => import('./views/admin/community/CommunityAppeals.vue'), meta: { title: 'cy.appeals' } },
         { path: 'community/words', component: () => import('./views/admin/community/CommunityWords.vue'), meta: { title: 'cy.words' } },
         { path: 'community/settings', component: () => import('./views/admin/community/CommunitySettings.vue'), meta: { title: 'cy.settings' } },

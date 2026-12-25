@@ -60,12 +60,16 @@ func MakePlan(repo *Repo, cfg *Config, led *Ledger, o PlanOptions) (*Plan, error
 			return nil, err
 		}
 		p = planWhole(cfg, files, nil)
+		noChunk(files, func(*FileState) bool { return true })
 	case "new":
 		scan, err := Scan(repo, cfg, led)
 		if err != nil {
 			return nil, err
 		}
 		p = planNew(repo, cfg, scan)
+		// counted by status as not reviewed, and planned by nobody: said here
+		// as a full review says it (review 21f1e0c B33-5)
+		noChunk(scan.Files, (*FileState).Open)
 	case "pick":
 		if len(o.Chunks) == 0 && o.PRs == "" {
 			return nil, fmt.Errorf("pick needs -chunks and/or -prs")
@@ -115,11 +119,6 @@ func planWhole(cfg *Config, files []*FileState, only map[string]bool) *Plan {
 		nameParts(parts, ch.Code)
 		p.Chunks = append(p.Chunks, parts...)
 	}
-	for _, f := range files {
-		if f.Chunk == nil && only == nil {
-			noChunk(f.Path)
-		}
-	}
 	setWindows(cfg, p)
 	return p
 }
@@ -127,9 +126,18 @@ func planWhole(cfg *Config, files []*FileState, only map[string]bool) *Plan {
 // warn is where the plan says what it left out.
 var warn io.Writer = os.Stderr
 
-// noChunk: ChunkOf found nothing, chunks.json needs a fallback rule.
-func noChunk(path string) {
-	fmt.Fprintf(warn, "reviewscope: %s is in no chunk: it is in no plan until docs/reviews/chunks.json has a rule for it\n", path)
+// noChunk names the files a plan leaves out because ChunkOf found nothing
+// for them: chunks.json needs a fallback rule. Once a file, and by the
+// command that makes a plan only: status has its own list of them (review
+// d70f746 B33-6).
+func noChunk(files []*FileState, in func(*FileState) bool) {
+	said := map[string]bool{}
+	for _, f := range files {
+		if f.Chunk == nil && in(f) && !said[f.Path] {
+			said[f.Path] = true
+			fmt.Fprintf(warn, "reviewscope: %s is in no chunk: it is in no plan until docs/reviews/chunks.json has a rule for it\n", f.Path)
+		}
+	}
 }
 
 // splitFiles cuts a chunk into parts of about limit lines, keeping path order.
@@ -194,9 +202,6 @@ func planNew(repo *Repo, cfg *Config, scan *ScanResult) *Plan {
 			continue
 		}
 		if f.Chunk == nil {
-			// counted by status as not reviewed, and planned by nobody: said
-			// here as a full review says it (review 21f1e0c B33-5)
-			noChunk(f.Path)
 			continue
 		}
 		a := byChunk[f.Chunk]
@@ -321,6 +326,7 @@ func planPick(repo *Repo, cfg *Config, o PlanOptions) (*Plan, error) {
 		}
 		byChunk := map[*ChunkRule]*acc{}
 		found, gave := map[int]bool{}, map[int]bool{}
+		var lost []*FileState
 		for i := len(repo.Commits) - 1; i >= 0; i-- { // oldest first
 			c := repo.Commits[i]
 			if !want[c.PR] {
@@ -348,7 +354,7 @@ func planPick(repo *Repo, cfg *Config, o PlanOptions) (*Plan, error) {
 					continue // not product code, or gone since
 				}
 				if f.Chunk == nil {
-					noChunk(f.Path)
+					lost = append(lost, f)
 					continue
 				}
 				gave[c.PR] = true
@@ -381,6 +387,7 @@ func planPick(repo *Repo, cfg *Config, o PlanOptions) (*Plan, error) {
 				fmt.Fprintf(warn, "reviewscope: nothing of pull request #%d is in the plan: what it changed is gone or is not product code\n", pr)
 			}
 		}
+		noChunk(lost, func(*FileState) bool { return true })
 		var picked []*PlanChunk
 		for _, ch := range cfg.Chunks {
 			a := byChunk[ch]
@@ -488,25 +495,14 @@ func (p *Plan) Totals() (lines int, windows float64, levels map[string]int) {
 
 // WritePlan writes plan.json and, for each chunk, <code>.txt (what to pass to
 // /code-review) and <code>.diff (the unreviewed changes, when there are any).
+//
+// Everything is made before anything is written, and plan.json comes last: a
+// plan that could not be made to its end left a plan.json that lists every
+// chunk, and recording it wrote down as reviewed the chunks that had no
+// files (review d70f746 B33-3).
 func WritePlan(repo *Repo, p *Plan, dir string) error {
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return err
-	}
-	// the files of a plan written here before go: a chunk no longer in the
-	// plan was run from its old .txt, and a chunk now reviewed whole was
-	// handed its old .diff (review 21f1e0c B33-10)
-	if old, err := ReadPlan(dir); err == nil {
-		for _, pc := range old.Chunks {
-			for _, ext := range []string{".txt", ".diff"} {
-				if err := os.Remove(filepath.Join(dir, pc.Code+ext)); err != nil && !os.IsNotExist(err) {
-					return err
-				}
-			}
-		}
-	}
-	if err := writeJSON(filepath.Join(dir, "plan.json"), p); err != nil {
-		return err
-	}
+	type file struct{ name, text string }
+	var files []file
 	for _, pc := range p.Chunks {
 		var paths []string
 		for _, f := range pc.Whole {
@@ -517,18 +513,33 @@ func WritePlan(repo *Repo, p *Plan, dir string) error {
 			if err != nil {
 				return err
 			}
-			if err := os.WriteFile(filepath.Join(dir, pc.Code+".diff"), []byte(diff), 0o644); err != nil {
-				return err
-			}
+			files = append(files, file{pc.Code + ".diff", diff})
 			paths = append(paths, "{ROOT}/.reviewscope/"+pc.Code+".diff")
 		}
-		txt := fmt.Sprintf("%s %s\npasses %d, about %d lines\n%s %s %s\n", pc.Code, pc.Title, pc.Passes, pc.Lines,
-			pc.Level, pc.Flags, strings.Join(paths, " "))
-		if err := os.WriteFile(filepath.Join(dir, pc.Code+".txt"), []byte(txt), 0o644); err != nil {
+		files = append(files, file{pc.Code + ".txt", fmt.Sprintf("%s %s\npasses %d, about %d lines\n%s %s %s\n", pc.Code, pc.Title, pc.Passes,
+			pc.Lines, pc.Level, pc.Flags, strings.Join(paths, " "))})
+	}
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return err
+	}
+	// the files of a plan written here before go: a chunk no longer in the
+	// plan was run from its old .txt, and a chunk now reviewed whole was
+	// handed its old .diff (review 21f1e0c B33-10)
+	if old, err := ReadPlan(dir); err == nil {
+		for _, pc := range old.Chunks {
+			for _, name := range []string{"plan.json", pc.Code + ".txt", pc.Code + ".diff"} {
+				if err := os.Remove(filepath.Join(dir, name)); err != nil && !os.IsNotExist(err) {
+					return err
+				}
+			}
+		}
+	}
+	for _, f := range files {
+		if err := os.WriteFile(filepath.Join(dir, f.name), []byte(f.text), 0o644); err != nil {
 			return err
 		}
 	}
-	return nil
+	return writeJSON(filepath.Join(dir, "plan.json"), p)
 }
 
 // argPath is a path as one word of /code-review's arguments: in quotes when

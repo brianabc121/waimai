@@ -29,7 +29,7 @@ import (
 	"sync"
 )
 
-//go:embed catalog/*.json
+//go:embed catalog/*.json texts.json
 var files embed.FS
 
 // Sides are the four sides of the app that have a helper in its first
@@ -128,12 +128,34 @@ type Side struct {
 	Skip map[string]string `json:"skip,omitempty"`
 }
 
-// Served is a side's catalog as the browser gets it.
+// Served is a side's catalog as the browser gets it. Texts: the app's texts
+// that its entries name by key (Label, Nav, a step's Label), in every
+// language, from texts.json (written by `cd web && node scripts/i18n.mjs
+// help`): the helper names a page or a button as the screen does, on any page.
 type Served struct {
-	Side    string  `json:"side"`
-	Version string  `json:"version"`
-	Entries []Entry `json:"entries"`
+	Side    string          `json:"side"`
+	Version string          `json:"version"`
+	Entries []Entry         `json:"entries"`
+	Texts   map[string]Text `json:"texts"`
 }
+
+// keysOf are the app's texts an entry names by key.
+func keysOf(e *Entry) []string {
+	var out []string
+	if e.Label != "" {
+		out = append(out, e.Label)
+	}
+	out = append(out, e.Nav...)
+	for _, st := range e.Steps {
+		if st.Label != "" {
+			out = append(out, st.Label)
+		}
+	}
+	return out
+}
+
+// texts is texts.json.
+var texts map[string]Text
 
 var (
 	loadOnce sync.Once
@@ -145,6 +167,14 @@ var (
 
 func load() {
 	loaded, served, versions = map[string]*Side{}, map[string][]byte{}, map[string]string{}
+	tb, err := files.ReadFile("texts.json")
+	if err == nil {
+		err = json.Unmarshal(tb, &texts)
+	}
+	if err != nil {
+		loadErr = fmt.Errorf("help: texts.json: %w", err)
+		return
+	}
 	for _, side := range Sides {
 		b, err := files.ReadFile("catalog/" + side + ".json")
 		if err != nil {
@@ -160,9 +190,20 @@ func load() {
 			loadErr = fmt.Errorf("help: %s.json says it is the %q side", side, s.Side)
 			return
 		}
-		sum := sha256.Sum256(b)
-		v := hex.EncodeToString(sum[:6])
-		out, err := json.Marshal(Served{Side: s.Side, Version: v, Entries: s.Entries})
+		named := map[string]Text{}
+		for i := range s.Entries {
+			for _, k := range keysOf(&s.Entries[i]) {
+				if t, ok := texts[k]; ok {
+					named[k] = t
+				}
+			}
+		}
+		h := sha256.New()
+		h.Write(b)
+		nb, _ := json.Marshal(named) // map keys come sorted
+		h.Write(nb)
+		v := hex.EncodeToString(h.Sum(nil)[:6])
+		out, err := json.Marshal(Served{Side: s.Side, Version: v, Entries: s.Entries, Texts: named})
 		if err != nil {
 			loadErr = err
 			return
@@ -267,6 +308,11 @@ func Check() []string {
 		for i := range s.Entries {
 			e := &s.Entries[i]
 			checkEntry(s.Side, e, ids, add)
+			for _, k := range keysOf(e) {
+				if _, ok := texts[k]; !ok {
+					add(e.ID, "text %s is not in texts.json: run cd web && node scripts/i18n.mjs help", k)
+				}
+			}
 		}
 		for r, why := range s.Skip {
 			if !strings.HasPrefix(r, "/") || strings.TrimSpace(why) == "" {

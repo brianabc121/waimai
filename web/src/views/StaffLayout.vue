@@ -5,7 +5,7 @@ import '../checkout'
 import LangButton from './LangButton.vue'
 import '../bills'
 import '../fees'
-import '../tg'
+import '../tgNav'
 import '../credit'
 import './members/memberStrings'
 import './addresses/deliveryStrings'
@@ -17,7 +17,7 @@ import { locale, setLocale, t } from '../i18n'
 import './service/homeStrings'
 import '../parcel'
 import './service/classStrings'
-import { can, currentRole, hqOfStore, logout, openHQ, reloadUser, sellsGoods, sellsHome, sellsParcel, sellsServices, session, setAdminView } from '../session'
+import { can, currentRole, hqOfStore, logout, openHQ, reloadUser, sellsGoods, sellsParcel, sellsServices, session, setAdminView } from '../session'
 import '../hq'
 import './loginStrings'
 import './request/strings'
@@ -30,6 +30,11 @@ import '../stats'
 import '../approve'
 import ApprovePinDialog from './ApprovePinDialog.vue'
 import { pagePerms } from '../perms'
+import { hireOnly as hireOnlyNow, hireOnlyPage, parcelOnly, storeShows } from '../help/reach'
+import HelperNav from '../help/HelperNav.vue'
+import HelperAsk from '../help/HelperAsk.vue'
+import { isDesk } from '../help/side'
+import { onReveal } from '../help/walk'
 import '../training'
 import { useShell } from '../shell'
 import { aboutOrders } from '../live'
@@ -84,41 +89,10 @@ const shell = useShell('store')
 const role = computed(() => currentRole()?.role ?? '')
 // a page the person's role may not open (docs/STAFF_ACCESS_DESIGN.md §6.4)
 const blocked = computed(() => { const p = pagePerms(route.path); return !!p && !can(...p) })
-// A business that only hires (docs/OPEN_HIRING_DESIGN.md §4.3) has a slim
-// back office: its guide, hiring, staff, messages, its profile and settings.
-const hireOnly = computed(() => !!currentRole()?.hire_only)
-const HIRE_ONLY_PAGES = ['/merchant/start', '/merchant/hiring', '/merchant/staff', '/merchant/messages', '/merchant/support',
-  '/merchant/media', '/merchant/settings', '/merchant/delivery-map', '/merchant/membership']
-const hireOnlyPage = (path: string) => HIRE_ONLY_PAGES.some(x => path === x || path.startsWith(x + '/'))
-// The pages of goods orders (docs/ORDER_KIND_DESIGN.md §8.1): ordering, the
-// goods orders, the kitchen, tables, delivery. A store that only sells
-// services has none of them; stored value is sold at the desk either way.
-const GOODS_PAGES = ['/merchant/order/dine', '/merchant/order/delivery', '/merchant/order/platform', '/merchant/orders', '/merchant/progress',
-  '/merchant/voids', '/merchant/tables', '/kitchen', '/merchant/dispatch', '/merchant/riders', '/merchant/delivery-map', '/merchant/rider-chats', '/merchant/addresses', '/merchant/bills']
-const goodsPage = (path: string) => GOODS_PAGES.some(x => path === x || path.startsWith(x + '/'))
-// and the pages of service orders (§8.2), for a store that sells services
-const SERVICE_PAGES = ['/merchant/service-orders', '/merchant/service-desk', '/merchant/venues', '/merchant/booking', '/merchant/schedule', '/merchant/packs', '/merchant/commission',
-  '/merchant/home-visits', '/merchant/classes']
-// a store that comes to homes (§5.9 of SERVICE_DESIGN) draws where it goes on the delivery map, and its
-// customers talk to the person on the way as they would to a rider
-const HOME_PAGES = ['/merchant/delivery-map', '/merchant/rider-chats', '/merchant/home-visits']
-const homePage = (path: string) => HOME_PAGES.some(x => path === x || path.startsWith(x + '/'))
-const servicePage = (path: string) => SERVICE_PAGES.some(x => path === x || path.startsWith(x + '/'))
-// a store that sends parcels (docs/PARCEL_DESIGN.md §5.8) has the parcel pages; one
-// that brings boxes to the door keeps its riders and delivery map, and one that
-// only sends parcels has no goods' pages (the goods, the queue)
-const parcelPage = (path: string) => path.startsWith('/merchant/parcel/')
-const PARCEL_DELIVERY = ['/merchant/dispatch', '/merchant/riders', '/merchant/delivery-map', '/merchant/rider-chats']
-const parcelOnly = () => sellsParcel() && !sellsGoods() && !sellsServices()
-const show = (path: string) => {
-  if (hireOnly.value && !hireOnlyPage(path)) return false
-  if (parcelPage(path) && !sellsParcel()) return false
-  if (parcelOnly() && ['/merchant/menu', '/merchant/queue', '/merchant/item-promos'].some(x => path === x || path.startsWith(x + '/'))) return false
-  if (!sellsGoods() && goodsPage(path) && !(sellsHome() && homePage(path)) && !(sellsParcel() && PARCEL_DELIVERY.includes(path))) return false
-  if (path.startsWith('/merchant/home-visits') && !sellsHome()) return false
-  if (!sellsServices() && servicePage(path)) return false
-  const p = pagePerms(path); return !p || can(...p)
-}
+// what the menu shows: the rules live in help/reach.ts, which the helper
+// answers by too (docs/HELPER_DESIGN.md 18.1)
+const hireOnly = computed(() => hireOnlyNow())
+const show = storeShows
 // any other page of the back office takes it to its guide
 watch(() => [route.path, hireOnly.value] as const, ([p, ho]) => {
   if (ho && p.startsWith('/merchant') && !hireOnlyPage(p)) void router.replace('/merchant/start')
@@ -160,10 +134,16 @@ const groupPages: Record<string, string[]> = {
 const openGrps = ref<Record<string, boolean>>({})
 const isOpen = (g: string) => !!openGrps.value[g]
 function toggleGrp(g: string) { openGrps.value = { ...openGrps.value, [g]: !openGrps.value[g] } }
-watch(() => route.path, p => {
+function openFor(p: string) {
   for (const [g, pages] of Object.entries(groupPages))
     if (pages.some(x => p === x || p.startsWith(x.endsWith('/') ? x : x + '/'))) openGrps.value = { ...openGrps.value, [g]: true }
-}, { immediate: true })
+}
+watch(() => route.path, openFor, { immediate: true })
+// the helper's 看看在哪 and 带我去 (docs/HELPER_DESIGN.md ZS15, ZS16): the
+// group the page is in opens, and on a phone the drawer
+let unReveal: (() => void) | null = null
+onMounted(() => { unReveal = onReveal((p, drawer) => { openFor(p); if (drawer && shell.narrow.value) shell.open.value = true }) })
+onBeforeUnmount(() => unReveal?.())
 const posts = computed(() => currentRole()?.posts ?? [])
 const inStore = computed(() => posts.value.some(p => p.kind !== 'rider'))
 
@@ -339,6 +319,7 @@ const myHQ = computed(() => viewing.value ? null : hqOfStore())
     <header class="shell-top no-print">
       <button class="shell-menu" data-testid="nav-open" :aria-label="t('nav_menu')" @click="shell.show()"><i></i><i></i><i></i></button>
       <b class="grow shell-name">{{ currentRole()?.branch_name }}</b>
+      <HelperAsk v-if="isDesk(route.path)" />
       <button v-if="ckMine" class="shiftbtn" @click="ckOpen = true">{{ t('dk.desk.mine') }}<template v-if="ckLeft"> {{ ckLeft }}</template></button>
       <button v-if="shift" class="shiftbtn" :class="{ on: shift.on_duty }" :title="t(shift.on_duty ? 'shift_end' : 'shift_start')" @click="toggleShift">
         <i></i>{{ t(shift.on_duty ? 'shift_on' : 'shift_start') }}</button>
@@ -365,6 +346,7 @@ const myHQ = computed(() => viewing.value ? null : hqOfStore())
         <button v-if="!shell.narrow.value" class="shell-fold" data-testid="nav-fold" :title="t('nav_fold')" :aria-label="t('nav_fold')" @click="shell.fold()">«</button>
         <button v-else class="shell-fold" :aria-label="t('close')" @click="shell.open.value = false">×</button>
       </div>
+      <HelperNav v-if="!shell.narrow.value" part="search" />
       <button v-if="myHQ" class="hq-back" data-testid="nav-hq-back" @click="openHQ(myHQ.merchant_id)"><span class="rtl-flip">‹</span> {{ t('ls.back') }}</button>
       <div v-if="role && !viewing" class="shell-role" data-testid="nav-role"><span class="rtag" :class="role">{{ t('role.' + role) }}</span><span class="who">{{ session.user?.display_name }}<small v-if="currentRole()?.via" class="muted"> · {{ t('ls.from_hq') }}</small></span></div>
       <component :is="mayCount ? 'button' : 'div'" v-if="workShifts?.now && !viewing" class="shell-shift" :class="{ act: mayCount }" data-testid="nav-shift"
@@ -548,6 +530,7 @@ const myHQ = computed(() => viewing.value ? null : hqOfStore())
           <span class="small grow who">{{ session.user?.display_name }}</span>
           <LangButton class="lang" />
         </div>
+        <HelperNav part="row" />
         <button v-if="!viewing && (role === 'owner' || role === 'manager')" class="btn link" data-testid="pin-open" @click="pinOpen = true">{{ t('ap.my') }}<span v-if="!session.user?.has_approve_pin" class="small muted"> · {{ t('ap.not_set') }}</span></button>
         <button v-if="!viewing && (role === 'owner' || role === 'manager')" class="btn link" data-testid="two-step-open" @click="twoStepOpen = true; shell.open.value = false">{{ t('ts.menu') }}<span v-if="!session.user?.two_step" class="small tsuggest"> · {{ t('ts.suggest') }}</span></button>
         <button v-if="!viewing && session.user?.entry !== 'work'" class="btn link" data-testid="phone-open" @click="phoneOpen = true; shell.open.value = false">{{ t('pb.title') }}<span v-if="!session.user?.phone_verified" class="small muted"> · {{ t('ap.not_set') }}</span></button>

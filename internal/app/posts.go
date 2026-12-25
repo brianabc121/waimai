@@ -132,6 +132,9 @@ type FeedPost struct {
 	// Tucked: on the page "关注", one of more than three in a row of the
 	// same account; the page shows "还有 N 条" in their place (GS28)
 	Tucked bool `json:"tucked,omitempty"`
+	// NoDelivery: on the page "关注", a store's post whose store brings
+	// orders, but not to where the reader is: "不在配送范围" beside "进店" (GS31)
+	NoDelivery bool `json:"no_delivery,omitempty"`
 	// the store's own list: what the platform decided, and the appeal
 	Action *PostAction `json:"action,omitempty"`
 	// Stats: what it brought, for its store's list (§5.3)
@@ -673,7 +676,7 @@ func (a *App) EditPost(ctx context.Context, branchID, postID int64, in PostIn) e
 		if waiting {
 			s, t := postStatusFor(in.PublishAt)
 			next, at = s, &t
-		} else if err := videoForOut(ctx, tx, wasMedia, media); err != nil {
+		} else if err := a.videoForOut(ctx, tx, postID, branchID, wasMedia, media); err != nil {
 			return err
 		}
 		// the language it is written in now, as a customer's edit keeps it
@@ -740,8 +743,9 @@ func (a *App) EditPost(ctx context.Context, branchID, postID int64, in PostIn) e
 }
 
 // videoForOut checks what a post that is out is given: a video that is made
-// and may be read, unless it had it before.
-func videoForOut(ctx context.Context, tx pgx.Tx, was []byte, media []PostMedia) error {
+// and may be read, unless it had it before. It goes out as with a new post:
+// one no model looked at is put before a person (review d70f746 B49-16).
+func (a *App) videoForOut(ctx context.Context, tx pgx.Tx, postID, branchID int64, was []byte, media []PostMedia) error {
 	if sameMedia(was, media) {
 		return nil
 	}
@@ -762,7 +766,7 @@ func videoForOut(ctx context.Context, tx pgx.Tx, was []byte, media []PostMedia) 
 	case "pending":
 		return Err(http.StatusConflict, "VIDEO_HELD", "the platform looks at this video first: write a new post with it")
 	}
-	return askSmall(ctx, tx, v.id)
+	return a.videoOut(ctx, tx, postID, branchID, v, false)
 }
 
 // postWaitsSQL: a store's post not out yet: it waits for its time, for its
@@ -1215,6 +1219,17 @@ type FeedPage struct {
 	// Meetups: on the store page's first page, the brand's own meetups to
 	// come that anyone may see, the soonest first (近期活动, docs/MEETUP_DESIGN.md §15)
 	Meetups []*MeetupCard `json:"meetups,omitempty"`
+	// Numbers: on the store page's first page, the line over the brand's
+	// posts: 粉丝 · 动态 · 获赞 (docs/FOLLOW_DESIGN.md GS50)
+	Numbers *StoreNumbers `json:"numbers,omitempty"`
+}
+
+// StoreNumbers are a brand's followers, the posts anyone may read and the
+// likes those have.
+type StoreNumbers struct {
+	Followers int `json:"followers"`
+	Posts     int `json:"posts"`
+	Likes     int `json:"likes"`
 }
 
 func postsOf(ps []*postRow) []FeedPost {
@@ -1274,6 +1289,14 @@ func (a *App) StoreFeed(ctx context.Context, slug string, brandID int64, v PostV
 		if out.Meetups, err = a.brandMeetups(ctx, br.ID, v.CustomerID); err != nil {
 			return nil, err
 		}
+		n := StoreNumbers{}
+		if err := a.DB.QueryRow(ctx, `SELECT `+storeFollowersSQL+`,
+				(SELECT count(*) FROM posts p WHERE p.brand_id = br.id AND p.author='brand' AND p.status='published' AND `+brandPublicSQL+`),
+				(SELECT coalesce(sum(p.likes), 0) FROM posts p WHERE p.brand_id = br.id AND p.author='brand' AND p.status='published' AND `+brandPublicSQL+`)
+			FROM brands br WHERE br.id = $1`, br.ID).Scan(&n.Followers, &n.Posts, &n.Likes); err != nil {
+			return nil, err
+		}
+		out.Numbers = &n
 	}
 	return out, nil
 }

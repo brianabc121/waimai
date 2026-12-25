@@ -812,7 +812,7 @@ func (a *App) NewsDeskInfoOf(ctx context.Context, d NewsDesk) (*NewsDeskInfo, er
 		return nil, err
 	}
 	if out.Review {
-		if err := a.DB.QueryRow(ctx, `SELECT count(*) FROM news_articles WHERE (status='review' OR pending_review) AND coalesce(author_id, 0) <> $1
+		if err := a.DB.QueryRow(ctx, `SELECT count(*) FROM news_articles WHERE (status='review' OR pending_review AND status='published') AND coalesce(author_id, 0) <> $1
 			AND coalesce((pending->>'asked_by')::bigint, 0) <> $1`, d.UserID).Scan(&out.Waiting); err != nil {
 			return nil, err
 		}

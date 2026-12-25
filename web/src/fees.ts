@@ -20,7 +20,7 @@ export interface FeeEvent {
 }
 export interface FeeRateNow {
   kind: 'goods' | 'service' | 'parcel'; source: string; rate_bp: number; cap: number; scope: 'default' | 'country' | 'merchant'
-  ends_at?: string; next_bp?: number; next_from?: string
+  ends_at?: string; next_bp?: number; next_cap?: number; next_from?: string
 }
 export interface FeeSummary {
   merchant_id: number; merchant_name: string; stores: number; currency: string; timezone: string; books: FeeBook[]; rates: FeeRateNow[]
@@ -68,6 +68,7 @@ extend({
   'fw.due': ['现在欠平台', 'Owed to the platform'], 'fw.prepaid': ['预存还有', 'Paid ahead'],
   'fw.due_sub': ['记的 − 退回的', 'Charged less given back'],
   'fw.chain': ['全商户 {n} 家门店合计', 'All {n} stores of the merchant together'],
+  'fw.cur.hint': ['每种货币是单独的一本账，要分开付。', 'Each currency is a book of its own, paid on its own.'],
   'fw.month': ['本月平台服务费', 'Platform service fee this month'],
   'fw.month_src': ['{s} {n} 笔 {v}', '{s}: {n}, {v}'],
   'fw.rates': ['现在的费率', 'Rates now'],
@@ -145,6 +146,7 @@ extend({
   'fw.p.bad_amount': ['请填转了多少', 'Say how much was sent'], 'fw.p.bad_time': ['请填转账时间', 'Say when it was sent'],
   'fw.p.bad_ref': ['请填流水号的后 4 到 8 位（字母或数字）', 'Give the last 4 to 8 letters or digits of the reference'],
   'fw.p.bad_photo': ['请添加转账截图', 'Add the screenshot of the transfer'],
+  'fw.p.unread': ['这张图片打不开，请换一张 JPG 或 PNG', 'This picture cannot be opened: pick a JPG or PNG'],
   'fw.py.none': ['还没有付款记录', 'No payments yet'],
   'fw.py.c.sent': ['提交时间', 'Sent in'], 'fw.py.c.amount': ['金额', 'Amount'], 'fw.py.c.way': ['付款方式', 'Paid by'], 'fw.py.c.status': ['状态', 'Status'],
   'fw.py.ref': ['流水号尾号 {s}', 'Reference ending {s}'],
@@ -187,6 +189,8 @@ extend({
   'fw.ev.pass': ['平台临时放行到 {time}', 'Let through by the platform until {time}'],
   'fw.ev.pass_off': ['平台结束了临时放行', 'The platform stopped letting the store through'],
   'fw.ev.pass_end': ['临时放行到期', 'The time the store was let through ran out'],
+  'fw.ev.own_ended': ['给你单独放宽的上限到期了，现在的上限是 {limit}，低于欠的 {due}：{time} 前要付到上限以下',
+    'The wider limit agreed for you is over; the limit is {limit} now, below the {due} owed: to be under it before {time}'],
   'fw.ev.limit_down': ['上限调为 {limit}，低于欠的 {due}：{time} 前要付到上限以下', 'The limit became {limit}, below the {due} owed: to be under it before {time}'],
 })
 
@@ -210,6 +214,7 @@ export function feeError(e: unknown): string {
 export function feeEventText(e: FeeEvent, money: (v: number, c?: string) => string, time: (iso?: string) => string): string {
   const p = { due: money(e.due, e.currency), limit: money(e.limit, e.currency), time: time(e.until) }
   const k = e.kind === 'locked' ? (e.why === 'overdue' ? 'locked_overdue' : 'locked_limit')
-    : e.kind === 'unlocked' ? (e.why === 'limit_up' ? 'unlocked_limit_up' : 'unlocked_paid') : e.kind
+    : e.kind === 'unlocked' ? (e.why === 'limit_up' ? 'unlocked_limit_up' : 'unlocked_paid')
+    : e.kind === 'limit_down' && e.why === 'own_ended' ? 'own_ended' : e.kind
   return t('fw.ev.' + k, p)
 }

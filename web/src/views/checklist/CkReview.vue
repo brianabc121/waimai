@@ -6,7 +6,7 @@
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { blob, post } from '../../api'
 import { t } from '../../i18n'
-import { answerText, ckError, hhmm, rangeText, retryPhoto, stateClass, type CkMark, type CkRun } from '../../checklist'
+import { answerText, awayOf, ckError, hhmm, rangeText, retryPhoto, stateClass, type CkMark, type CkRun } from '../../checklist'
 import './strings'
 import './strings2'
 
@@ -84,7 +84,7 @@ const noteMissed = () => send({ note: missedNote.value.trim() }, t('dk.rv.note_d
       <div class="facts small">
         <div v-if="mark.done_at">{{ mark.done_by_name }} {{ hhmm(mark.done_at, tz) }}<template v-if="mark.late_min"> · {{ t('dk.late_n', { n: mark.late_min }) }}</template>
           <template v-if="mark.via === 'desk'"> · {{ t('dk.rv.desk') }}</template>
-          <template v-else-if="mark.distance_m !== null"> · {{ t('dk.away', { m: mark.distance_m }) }}</template></div>
+          <template v-else-if="awayOf(mark) !== null"> · {{ t('dk.away', { m: awayOf(mark)! }) }}</template></div>
         <div v-if="answerText(mark)" :class="{ abn: mark.abnormal }" data-testid="ck-review-answer">{{ answerText(mark) }}
           <template v-if="mark.method === 'number' && (mark.low !== null || mark.high !== null)"> · {{ t('dk.rv.normal', { r: rangeOf(mark) }) }}</template></div>
         <div v-if="mark.purged" class="muted">{{ t('dk.purged', { n: mark.purged }) }}</div>
