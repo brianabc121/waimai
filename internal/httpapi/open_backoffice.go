@@ -293,15 +293,19 @@ var keyMoneyRoutes = map[string]bool{
 // keyMoneyFields are writes that move money only with some fields: a
 // manual order, a table's checkout or a parcel handed over with a discount
 // at checkout, a stock receipt paid there and then or paying a staff
-// member's purchase, a return the supplier refunded on the spot. Any of
-// these present and not null is money (§6.6). A table's checkout without a
-// discount takes the guests' payment: the table's people do that.
+// member's purchase, a return (or a member of staff's ask made one) the
+// supplier refunded on the spot. Any of these present and not null is money
+// (§6.6). A table's checkout without a discount takes the guests' payment:
+// the table's people do that.
 var keyMoneyFields = map[string][]string{
 	"POST /api/v1/merchant/branches/:bid/staff-orders":                   {"adjust", "credit"},
 	"POST /api/v1/merchant/table-sessions/:id/close":                     {"adjust"},
 	"POST /api/v1/merchant/branches/:bid/parcel/shipments/:id/hand-over": {"adjust"},
 	"POST /api/v1/merchant/branches/:bid/stock/receipts":                 {"pay", "staff_request_id"},
 	"POST /api/v1/merchant/branches/:bid/stock/returns":                  {"refund"},
+	// a member of staff's ask, sent back to the supplier with the money on
+	// the spot: the same return (review d70f746 B34-2)
+	"POST /api/v1/merchant/branches/:bid/stock/return-requests/:id/return": {"refund"},
 }
 
 // keyMoneyOpen are the money writes a key with 动钱 on may call (§6.6):
@@ -329,31 +333,54 @@ var keyMoneyOpen = map[string]bool{
 	"POST /api/v1/merchant/branches/:bid/stored/:cid/cashout": true,
 }
 
-// keyBodyFields reads the body's fields and puts the body back. A body
-// that is not an object has none: the handler answers what it cannot read.
-func keyBodyFields(c *gin.Context) map[string]json.RawMessage {
+// keyBodyField is one field of a body as it was sent.
+type keyBodyField struct {
+	name  string
+	value string
+}
+
+// keyBodyFields reads the body's fields and puts the body back. They are
+// what the handler's binding reads: the first JSON value of the body,
+// whatever comes after it, and every field as often as it was sent. (What
+// the check could not read, or read otherwise, once went past it and to the
+// handler: review d70f746 B34-1.) A body that is not an object has none, and
+// one that breaks off has what was read: the handler answers those.
+func keyBodyFields(c *gin.Context) []keyBodyField {
 	body, err := io.ReadAll(io.LimitReader(c.Request.Body, 1<<20))
 	c.Request.Body = io.NopCloser(bytes.NewReader(body))
 	if err != nil {
 		return nil
 	}
-	var m map[string]json.RawMessage
-	if json.Unmarshal(body, &m) != nil {
+	d := json.NewDecoder(bytes.NewReader(body))
+	if t, err := d.Token(); err != nil || t != json.Delim('{') {
 		return nil
 	}
-	return m
+	var out []keyBodyField
+	for d.More() {
+		k, err := d.Token()
+		name, ok := k.(string)
+		if err != nil || !ok {
+			break
+		}
+		var v json.RawMessage
+		if d.Decode(&v) != nil {
+			break
+		}
+		out = append(out, keyBodyField{name, strings.TrimSpace(string(v))})
+	}
+	return out
 }
 
 // keyBodyHas says whether the body has one of the fields with a value that
 // counts. A field is matched as the handler's binding matches it, without
 // regard to case ("Pay" is pay: review a8647ba B-1).
 func keyBodyHas(c *gin.Context, fields []string, counts func(v string) bool) bool {
-	for k, v := range keyBodyFields(c) {
-		if !counts(strings.TrimSpace(string(v))) {
+	for _, x := range keyBodyFields(c) {
+		if !counts(x.value) {
 			continue
 		}
 		for _, f := range fields {
-			if strings.EqualFold(k, f) {
+			if strings.EqualFold(x.name, f) {
 				return true
 			}
 		}

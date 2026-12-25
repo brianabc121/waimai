@@ -13,6 +13,14 @@ import (
 // SJ42–SJ47). The amounts of SJ-S5 and B-S81 are in balance_check_test.go,
 // worked out by hand in docs/PRICING_CHECK.md §4 and docs/BALANCE_CHECK.md §4.
 
+// payWord is the store's word on the order's latest transfer.
+func payWord(t *testing.T, orderID int64, ok bool) app.RunPayDecision {
+	t.Helper()
+	d := app.RunPayDecision{OK: ok, Claim: -1}
+	noErr(t, testApp.DB.QueryRow(context.Background(), `SELECT coalesce(max(id), -1) FROM order_pay_claims WHERE order_id=$1`, orderID).Scan(&d.Claim))
+	return d
+}
+
 // payCode makes the store one of the Philippines (its online ways are the
 // country's) and puts up its GCash code, holder 河马小馆. It answers GCash.
 func (r *runShop) payCode(t *testing.T) int64 {
@@ -140,19 +148,19 @@ func TestGroupRunPayFirst(t *testing.T) {
 		t.Fatalf("the store reads the screenshot: %v", err)
 	}
 	// not seen: she may send again; the order is as it was
-	_, err = a.DecideRunPay(ctx, r.branchID, run.ID+1, o.ID, false, r.owner)
+	_, err = a.DecideRunPay(ctx, r.branchID, run.ID+1, o.ID, payWord(t, o.ID, false), r.owner)
 	wantCode(t, err, "NOT_FOUND")
-	_, err = a.DecideRunPay(ctx, r.branchID, run.ID, o.ID, false, r.owner)
+	_, err = a.DecideRunPay(ctx, r.branchID, run.ID, o.ID, payWord(t, o.ID, false), r.owner)
 	noErr(t, err)
 	checked(t, "transfer not seen, before the deadline", o.ID)
 	if st, _ := orderState(t, o.ID); st != "pending" {
 		t.Fatalf("a transfer not seen before the deadline: %s", st)
 	}
-	_, err = a.DecideRunPay(ctx, r.branchID, run.ID, o.ID, true, r.owner)
+	_, err = a.DecideRunPay(ctx, r.branchID, run.ID, o.ID, payWord(t, o.ID, true), r.owner)
 	wantCode(t, err, "INVALID_STATE")
 	o, err = a.ClaimRunPay(ctx, tok, annID, app.RunPayIn{ChannelID: gc, ProofID: proof(t, tok, annID), Ref: "GC-779"})
 	noErr(t, err)
-	_, err = a.DecideRunPay(ctx, r.branchID, run.ID, o.ID, true, r.owner)
+	_, err = a.DecideRunPay(ctx, r.branchID, run.ID, o.ID, payWord(t, o.ID, true), r.owner)
 	noErr(t, err)
 	o, err = a.GetOrder(ctx, o.ID)
 	noErr(t, err)
@@ -207,7 +215,7 @@ func TestGroupRunPayFirst(t *testing.T) {
 	// after the deadline it cannot be sent again: one not seen is cancelled
 	_, err = a.ClaimRunPay(ctx, btok, bobID, app.RunPayIn{ChannelID: gc, ProofID: proof(t, btok, bobID)})
 	wantCode(t, err, "RUN_CLOSED")
-	_, err = a.DecideRunPay(ctx, r.branchID, run.ID, b.ID, false, r.owner)
+	_, err = a.DecideRunPay(ctx, r.branchID, run.ID, b.ID, payWord(t, b.ID, false), r.owner)
 	noErr(t, err)
 	if st, why := orderState(t, b.ID); st != "cancelled" || why != "拼单要先付款：商家没收到转账" {
 		t.Fatalf("Bob's order, the transfer not seen after the deadline: %s %q", st, why)

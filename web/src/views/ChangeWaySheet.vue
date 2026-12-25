@@ -16,6 +16,8 @@ const emit = defineEmits<{ done: [o: Order]; close: [] }>()
 
 interface StaffChange { open: boolean; due: number; cash_tender?: number; change_to: ChangeTo; rule: ChangeRule | null }
 const v = ref<StaffChange | null>(null)
+// what the customer said they pay with when that is no longer enough
+const less = computed(() => v.value?.cash_tender && v.value.cash_tender < v.value.due ? v.value.due - v.value.cash_tender : 0)
 const failed = ref(false), busy = ref(false), error = ref('')
 const tender = ref(0), way = ref<ChangeTo>('cash')
 const table = ref<CashRule | null>(null)
@@ -26,11 +28,15 @@ async function load() {
   failed.value = false
   try {
     const r = await get<StaffChange>(`/merchant/orders/${props.order.id}/change-to`)
-    v.value = r; tender.value = r.cash_tender ?? 0; way.value = r.change_to
+    // an amount below what is due now is no answer: it is asked again
+    // (it read as "paid exactly", review d70f746 F18-18)
+    v.value = r; tender.value = (r.cash_tender ?? 0) >= r.due ? r.cash_tender! : 0; way.value = r.change_to
   } catch { failed.value = true; return }
   table.value = await cashRule(props.order.branch_id)
 }
 onMounted(load)
+// not while it is being saved: the answer says whether it was
+function shut() { if (!busy.value) emit('close') }
 
 // the notes offered: the exact amount, the round amounts of the country's cash table, and what was said before
 const keys = computed(() => {
@@ -58,7 +64,7 @@ async function save() {
 </script>
 
 <template>
-  <div class="sheet-mask" @click.self="emit('close')">
+  <div class="sheet-mask" @click.self="shut">
     <form class="sheet center" data-testid="change-way-sheet" @submit.prevent="save">
       <div class="sheet-head"><h2>{{ t('zl.s.title') }} · {{ order.public_no }}</h2></div>
       <div class="sheet-body stack">
@@ -67,6 +73,7 @@ async function save() {
           <div class="small muted" data-testid="change-way-due" :data-due="v.due">{{ t('zl.s.due', { s: m(v.due) }) }}</div>
           <div v-if="!v.open" class="banner warn small" data-testid="change-way-closed">{{ t('zl.s.closed') }}</div>
           <template v-else>
+            <div v-if="less" class="banner warn small" data-testid="change-way-short" :data-short="less">{{ t('cc.says_short', { s: m(v.cash_tender!), c: m(less) }) }}</div>
             <label class="field"><span>{{ t('cc.tender_staff') }}</span>
               <select v-model.number="tender" data-testid="change-way-tender">
                 <option :value="0" disabled>{{ t('zl.s.pick') }}</option>
@@ -89,7 +96,7 @@ async function save() {
         <div v-if="error" class="banner bad" role="alert">{{ error }}</div>
       </div>
       <div class="sheet-foot row">
-        <button type="button" class="btn" @click="emit('close')">{{ t('cancel') }}</button>
+        <button type="button" class="btn" :disabled="busy" @click="shut">{{ t('cancel') }}</button>
         <button v-if="v?.open" class="btn primary" :disabled="busy || !tender || same" data-testid="change-way-save">{{ t('save') }}</button>
       </div>
     </form>

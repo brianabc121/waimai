@@ -94,18 +94,20 @@ func (s *Server) reconcileSummary(c *gin.Context, bid int64) {
 	}
 	sum = append(sum, []any{w("合计", "Total"), r.Count, m(r.Total)}, []any{},
 		[]any{w("期间", "Period"), r.From + " ~ " + r.To}, []any{w("货币", "Currency"), r.Currency},
-		[]any{w("店里收的现金", "Cash taken at the store"), m(r.Cash.Counter)},
 		[]any{w("骑手收的现金", "Cash riders collected"), m(r.Cash.RiderCollected)},
 		[]any{w("骑手未交回", "Not yet handed in"), m(r.Cash.RiderPending)},
-		[]any{w("骑手已交回（按交回那天）", "Handed in by riders (on the day handed in)"), m(r.Cash.RiderReturned)},
-		[]any{w("其中是之前收的", "Of which collected before this period"), m(r.Cash.RiderEarlier)},
-		[]any{w("骑手交回的找零存入（顾客的余额，不算营业额）", "Change stored for customers, handed in by riders (their balances, not takings)"),
-			m(r.Cash.ChangeIn)},
+		[]any{w("骑手已交回的里面，之前收的", "Handed in by riders of what they collected before this period"), m(r.Cash.RiderEarlier)},
 		[]any{w("找零存入未交回", "Change stored, not yet handed in"), m(r.Cash.ChangePending)},
-		[]any{w("找零存进余额（按送达那天）", "Change put into balances (on the day delivered)"), r.Stored.ChangeCount, m(r.Stored.ChangeIn)},
-		[]any{w("次卡收的现金（减退卡付的现金）", "Cash for session cards (less cards given back in cash)"), m(r.Cash.Packs())},
-		[]any{w("代收小费（现金）", "Cash tips held for staff"), m(r.Cash.Tips)},
-		[]any{w("钱箱应有现金", "Cash the drawer should hold"), m(r.Cash.Expected)},
+		[]any{w("找零存进余额（按送达那天）", "Change put into balances (on the day delivered)"), r.Stored.ChangeCount, m(r.Stored.ChangeIn)})
+	if r.Whole {
+		// the drawer is the store's, not a brand's
+		sum = append(sum, []any{}, []any{w("钱箱（下面各行加起来就是应有现金）", "Cash drawer (these lines add up to what it should hold)")})
+		for _, l := range r.Cash.Drawer() {
+			sum = append(sum, []any{drawerLabel(w, l.Kind), m(l.Amount)})
+		}
+		sum = append(sum, []any{w("钱箱应有现金", "Cash the drawer should hold"), m(r.Cash.Expected)}, []any{})
+	}
+	sum = append(sum,
 		[]any{w("活动让利", "Promotions"), m(r.Discounts.Promotion)}, []any{w("商家券", "Store coupons"), m(r.Discounts.Coupon)},
 		[]any{w("结账打折", "Percentage off at checkout"), m(r.Discounts.Staff)},
 		[]any{w("抹零和改实收", "Round-offs and typed amounts"), m(r.Discounts.RoundOff)},

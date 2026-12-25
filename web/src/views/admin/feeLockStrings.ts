@@ -26,6 +26,8 @@ extend({
   'ad.fee.k.f.warn1': ['第一次提醒（上限的 %）', 'First reminder (% of the limit)'], 'ad.fee.k.f.warn2': ['第二次提醒（上限的 %）', 'Second reminder (% of the limit)'],
   'ad.fee.k.f.days': ['最早一笔最多拖欠几天（0 = 不按天数停用）', 'Days the oldest fee may stand (0: no such rule)'],
   'ad.fee.k.f.small': ['欠这么多以下不因拖欠停用', 'Not stopped for standing long at or below'],
+  'ad.fee.k.bad_amount': ['金额只写数字，要大于 0，不带逗号和货币符号（如 5000 或 5000.50）', 'The amount is digits only and above 0, with no comma or currency sign (like 5000 or 5000.50)'],
+  'ad.fee.k.f.bad_num': ['“最多拖欠几天”和“欠这么多以下”只写数字，不带逗号；不要这条规则就留空', 'The days and the small amount are digits only, with no comma; leave a box empty for none'],
   'ad.fee.k.f.save': ['保存上限', 'Save the limit'], 'ad.fee.k.f.saved': ['上限已保存，所有这种货币的商户已按新上限重新看过', 'Saved: every merchant in this currency was looked at again'],
   'ad.fee.k.f.bad': ['上限要大于 0；两次提醒是 1 到 99 之间的百分比，第一次小于第二次', 'The limit is above 0; the reminders are percents from 1 to 99, the first below the second'],
   'ad.fee.k.f.lower_ask': ['上限从 {a} 调低到 {b}。已经超过新上限的商户会马上收到通知，3 天后还没付到上限以下就只能查看。继续？',

@@ -205,7 +205,7 @@ step('必须先付款: the checkout says transfer, no cash; the order\'s page ha
 
 // ---- 6. the store says it came: her page reads paid by itself ----
 const rows = (await staff(owner, 'GET', `/merchant/branches/${bid}/group-runs/${first.id}/orders`)).orders
-await staff(owner, 'POST', `/merchant/branches/${bid}/group-runs/${first.id}/orders/${rows[0].order_id}/pay`, { ok: true })
+await staff(owner, 'POST', `/merchant/branches/${bid}/group-runs/${first.id}/orders/${rows[0].order_id}/pay`, { ok: true, claim: rows[0].claim.id })
 await cy.waitForSelector(tid('order-run-paid'), { timeout: 15000 })
 expect(await cy.locator(tid('act-addon')).count() === 0, 'paid, it takes nothing more: no 加单')
 await shot(cy, 'grc-08-order-paid')

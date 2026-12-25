@@ -19,22 +19,24 @@ import (
 
 // PerkRun is a run as its card in a group shows it.
 type PerkRun struct {
-	ID         int64     `json:"id"`
-	Code       string    `json:"code"`
-	Mode       string    `json:"mode"` // drop, pickup, own
-	PlaceName  string    `json:"place_name,omitempty"`
-	ServeAt    time.Time `json:"serve_at"`
-	ClosesAt   time.Time `json:"closes_at"`
-	Fee        int64     `json:"fee"`
-	MinOrder   int64     `json:"min_order"`
-	Currency   string    `json:"currency"`
-	Timezone   string    `json:"timezone"`
-	Orders     int       `json:"orders"`
-	MaxOrders  *int      `json:"max_orders,omitempty"`
-	NeedOrders *int      `json:"need_orders,omitempty"`
-	Pay        string    `json:"pay"`
-	Status     string    `json:"status"` // open, closed, failed, cancelled, done
-	Note       string    `json:"note,omitempty"`
+	ID        int64     `json:"id"`
+	Code      string    `json:"code"`
+	Mode      string    `json:"mode"` // drop, pickup, own
+	PlaceName string    `json:"place_name,omitempty"`
+	ServeAt   time.Time `json:"serve_at"`
+	ClosesAt  time.Time `json:"closes_at"`
+	Fee       int64     `json:"fee"`
+	MinOrder  int64     `json:"min_order"`
+	Currency  string    `json:"currency"`
+	Timezone  string    `json:"timezone"`
+	Orders    int       `json:"orders"`
+	// Counted: those that count for 成团 (GroupRun)
+	Counted    int    `json:"counted"`
+	MaxOrders  *int   `json:"max_orders,omitempty"`
+	NeedOrders *int   `json:"need_orders,omitempty"`
+	Pay        string `json:"pay"`
+	Status     string `json:"status"` // open, closed, failed, cancelled, done
+	Note       string `json:"note,omitempty"`
 	// Pic: the first of its goods, else the store's logo (SJ9); Goods: what
 	// it sells only, by name (none: all the store sells)
 	Pic   string   `json:"pic,omitempty"`
@@ -98,6 +100,7 @@ func (a *App) perkRunOf(ctx context.Context, branchID, brandID, runID, customerI
 	}
 	pr := &PerkRun{ID: run.ID, Code: run.Code, Mode: run.Mode, PlaceName: run.PlaceName, ServeAt: run.ServeAt, ClosesAt: run.ClosesAt,
 		Fee: run.Fee, MinOrder: run.MinOrder, Currency: run.Currency, Timezone: run.Timezone, Orders: run.Orders,
+		Counted:   run.Counted,
 		MaxOrders: run.MaxOrders, NeedOrders: run.NeedOrders, Pay: run.Pay, Status: run.Status, Note: run.Note, Pic: run.Logo}
 	var items []CardRef
 	for _, it := range run.Items {

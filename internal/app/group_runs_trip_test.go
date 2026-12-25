@@ -194,7 +194,7 @@ func TestGroupRunLeftAtShelf(t *testing.T) {
 	tok := r.token
 	_, err := a.ClaimRunPay(ctx, tok, danID, app.RunPayIn{ChannelID: gc, ProofID: proof(t, tok, danID), Ref: "GC-1"})
 	noErr(t, err)
-	_, err = a.DecideRunPay(ctx, r.branchID, run.ID, o.ID, true, r.owner)
+	_, err = a.DecideRunPay(ctx, r.branchID, run.ID, o.ID, payWord(t, o.ID, true), r.owner)
 	noErr(t, err)
 	checked(t, "paid by transfer", o.ID)
 	_, err = a.CloseGroupRunNow(ctx, r.branchID, run.ID, r.owner)
@@ -240,7 +240,7 @@ func TestGroupRunLeftAtShelf(t *testing.T) {
 	oe := r.place(t, bare, evePhone, runLine(r.tea, 1))
 	_, err = a.ClaimRunPay(ctx, r.token, eveID, app.RunPayIn{ChannelID: gc, ProofID: proof(t, r.token, eveID)})
 	noErr(t, err)
-	_, err = a.DecideRunPay(ctx, r.branchID, bare.ID, oe.ID, true, r.owner)
+	_, err = a.DecideRunPay(ctx, r.branchID, bare.ID, oe.ID, payWord(t, oe.ID, true), r.owner)
 	noErr(t, err)
 	_, err = a.CloseGroupRunNow(ctx, r.branchID, bare.ID, r.owner)
 	noErr(t, err)

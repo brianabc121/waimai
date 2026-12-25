@@ -11,14 +11,14 @@ import { computed, onMounted, ref, watch } from 'vue'
 import { listAddresses, type Address } from '../../addresses'
 import { currentClip } from '../../cardClip'
 import type { CardView } from '../../cards'
-import { moneyShape } from '../../moneyFmt'
+import { amountMinor } from '../../amountText'
 import { t } from '../../i18n'
 import { GORDER_MINUTES, GORDER_NOTE_MAX, gorderError, type GOrderIn } from '../../groupOrders'
 import { ownPollStores } from '../../ownPolls'
 import './opf.css'
 
 interface Fixed { id: number; name: string; pic?: string; delivery: boolean; pickup: boolean }
-const props = defineProps<{ busy?: boolean; error?: string; fixed?: Fixed | null; currency?: string }>()
+const props = defineProps<{ busy?: boolean; error?: string; fixed?: Fixed | null }>()
 const emit = defineEmits<{ send: [p: GOrderIn]; close: [] }>()
 
 interface Store { id: number; name: string; pic?: string; delivery: boolean; pickup: boolean }
@@ -31,14 +31,12 @@ const treat = ref(false)
 const capText = ref('')
 const wrong = ref('')
 watch([store, service, addressId, note, treat, capText], () => { wrong.value = '' })
-// the cap as typed, in the store's money, into its smallest unit
-const digits = computed(() => moneyShape(props.currency || 'PHP').digits)
+// the cap as typed, in hundredths as every amount is, whatever the store's
+// money shows (a cap of 20000 kyat went out as 200: review d70f746 F19-1);
+// 0 for none typed, null for one that says no amount, or nothing of it
 function capOf(): number | null {
-  const v = capText.value.trim()
-  if (!v) return 0
-  const n = Number(v)
-  if (!Number.isFinite(n) || n <= 0) return null
-  return Math.round(n * 10 ** digits.value)
+  if (!capText.value.trim()) return 0
+  return amountMinor(capText.value) || null
 }
 
 const asStore = (v: { id: number; name?: string; pic?: string; logo?: string; delivery?: boolean; pickup?: boolean }): Store =>

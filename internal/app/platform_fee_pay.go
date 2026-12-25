@@ -437,8 +437,11 @@ func (a *App) SubmitFeePayment(ctx context.Context, u *User, branchID int64, ide
 		if err != nil {
 			return err
 		}
+		// the time is the clock's, now that the book is held: a payment that
+		// waited for the fee that stopped the merchant was sent in after it (FW14)
 		if err := tx.QueryRow(ctx, `INSERT INTO fee_payments (merchant_id, branch_id, currency, source, amount, account_id, method, paid_at,
-			ref_tail, proof_file, note, due_then, created_by) VALUES ($1,$2,$3,'merchant',$4,$5,$6,$7,$8,$9,$10,$11,$12) RETURNING id`,
+			ref_tail, proof_file, note, due_then, created_by, created_at)
+			VALUES ($1,$2,$3,'merchant',$4,$5,$6,$7,$8,$9,$10,$11,$12,clock_timestamp()) RETURNING id`,
 			b.MerchantID, branchID, in.Currency, in.Amount, in.AccountID, title, in.PaidAt, in.RefTail, in.ProofID, in.Note, due.Balance,
 			u.ID).Scan(&id); err != nil {
 			return wrap("fee payment", err)
@@ -509,11 +512,11 @@ func feeReason(s string) (string, error) {
 
 // bookFeePay books a confirmed payment, once (W65): fee_due −x,
 // fee_received +x, under the payment's own key. dueThen is what the
-// merchant owed when it sent the payment in: confirmed at no less, the book
-// counts as paid off and a stopped merchant works again, although orders
-// completed since added a little (FW14).
-func bookFeePay(ctx context.Context, tx pgx.Tx, id, merchantID, branchID int64, currency string, x, dueThen int64, actor AdminActor,
-	note string) error {
+// merchant owed when it sent the payment in, at sent: confirmed at no less,
+// the book counts as paid off and a merchant stopped before that works
+// again, although orders completed since added a little (FW14).
+func bookFeePay(ctx context.Context, tx pgx.Tx, id, merchantID, branchID int64, currency string, x, dueThen int64, sent time.Time,
+	actor AdminActor, note string) error {
 	due, recv, err := feePair(ctx, tx, acctFeeReceived, merchantID, branchID, currency)
 	if err != nil {
 		return err
@@ -522,7 +525,11 @@ func bookFeePay(ctx context.Context, tx pgx.Tx, id, merchantID, branchID int64, 
 		Actor: Actor{Type: "admin", ID: actor.ID}, Note: note}, posting{due.ID, -x}, posting{recv.ID, x}); err != nil {
 		return err
 	}
-	return feeBookSync(ctx, tx, merchantID, currency, feeSync{PaidOff: dueThen > 0 && x >= dueThen, By: actor})
+	opt := feeSync{By: actor}
+	if dueThen > 0 && x >= dueThen {
+		opt.PaidOff = &sent
+	}
+	return feeBookSync(ctx, tx, merchantID, currency, opt)
 }
 
 // ConfirmFeePayment books a payment the platform found in its account
@@ -542,8 +549,8 @@ func (a *App) ConfirmFeePayment(ctx context.Context, actor AdminActor, id, amoun
 	err := a.inTx(ctx, func(tx pgx.Tx) error {
 		var p FeePayment
 		var dueThen int64
-		err := tx.QueryRow(ctx, `SELECT merchant_id, branch_id, currency, amount, status, due_then FROM fee_payments WHERE id = $1
-			FOR UPDATE`, id).Scan(&p.MerchantID, &p.BranchID, &p.Currency, &p.Amount, &p.Status, &dueThen)
+		err := tx.QueryRow(ctx, `SELECT merchant_id, branch_id, currency, amount, status, due_then, created_at FROM fee_payments
+			WHERE id = $1 FOR UPDATE`, id).Scan(&p.MerchantID, &p.BranchID, &p.Currency, &p.Amount, &p.Status, &dueThen, &p.CreatedAt)
 		if isNoRows(err) {
 			return ErrNotFound
 		} else if err != nil {
@@ -564,7 +571,7 @@ func (a *App) ConfirmFeePayment(ctx context.Context, actor AdminActor, id, amoun
 		if x != p.Amount && note == "" {
 			return ErrValidation("write why it is another amount than the merchant said")
 		}
-		if err := bookFeePay(ctx, tx, id, p.MerchantID, p.BranchID, p.Currency, x, dueThen, actor, note); err != nil {
+		if err := bookFeePay(ctx, tx, id, p.MerchantID, p.BranchID, p.Currency, x, dueThen, p.CreatedAt, actor, note); err != nil {
 			return err
 		}
 		if _, err := tx.Exec(ctx, `UPDATE fee_payments SET status = 'confirmed', confirmed = $2, decided_by = $3, decided_at = now(),
@@ -783,7 +790,7 @@ func (a *App) RecordFeeReceipt(ctx context.Context, actor AdminActor, merchantID
 			in.Amount, in.Method, in.PaidAt, in.Note, due.Balance, actor.ID).Scan(&id); err != nil {
 			return wrap("fee receipt", err)
 		}
-		if err := bookFeePay(ctx, tx, id, merchantID, branchID, in.Currency, in.Amount, due.Balance, actor, in.Note); err != nil {
+		if err := bookFeePay(ctx, tx, id, merchantID, branchID, in.Currency, in.Amount, due.Balance, now, actor, in.Note); err != nil {
 			return err
 		}
 		return adminAudit(ctx, tx, actor, "fee.receipt", "fee_payment", id, map[string]any{"merchant": merchantID, "currency": in.Currency,

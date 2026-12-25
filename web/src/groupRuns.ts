@@ -5,6 +5,7 @@ import { ApiError, del, get, patch, post, put } from './api'
 import { extend, has, money, t, whenText } from './i18n'
 import { storeURL } from './site'
 import { channelName } from './checkout'
+import { runShort } from './runCore'
 
 export type RunMode = 'drop' | 'pickup' | 'own'
 export type RunStatus = 'open' | 'closed' | 'failed' | 'cancelled' | 'done'
@@ -18,6 +19,8 @@ export interface GroupRun {
   status: RunStatus; end_reason?: string; ended_at?: string
   currency: string; timezone: string; brand_name: string; store_no: number; slug: string; logo?: string
   orders: number; goods: number; created_at: string
+  // of them, those that count for it to go ahead (of one paid first: paid, or the transfer waits)
+  counted: number; counted_goods: number
   // its saved place, and the day of the place's weekly plan that started it (SJ32, SJ33)
   place_id?: number; plan_day?: string
 }
@@ -45,8 +48,9 @@ export const runOrders = async (bid: number, id: number) => (await get<{ orders:
 export const closeRun = (bid: number, id: number) => post<GroupRun>(`${runsBase(bid)}/${id}/close`)
 export const cancelRun = (bid: number, id: number, reason: string) => post<GroupRun>(`${runsBase(bid)}/${id}/cancel`, { reason })
 export const postponeRun = (bid: number, id: number, serveAt: string) => post<GroupRun>(`${runsBase(bid)}/${id}/postpone`, { serve_at: serveAt })
-export const decidePay = async (bid: number, id: number, orderId: number, ok: boolean) =>
-  (await post<{ orders: RunOrder[] }>(`${runsBase(bid)}/${id}/orders/${orderId}/pay`, { ok })).orders
+// the store's word on the transfer it looked at: which one goes with it
+export const decidePay = async (bid: number, id: number, orderId: number, claim: number, ok: boolean) =>
+  (await post<{ orders: RunOrder[] }>(`${runsBase(bid)}/${id}/orders/${orderId}/pay`, { claim, ok })).orders
 export const payCodes = async (bid: number) => (await get<{ codes: PayCode[] }>(`/merchant/branches/${bid}/pay-codes`)).codes
 export const savePayCode = async (bid: number, channel: number, x: { file_id: number; holder: string; account: string }) =>
   (await put<{ codes: PayCode[] }>(`/merchant/branches/${bid}/pay-codes/${channel}`, x)).codes
@@ -66,9 +70,8 @@ export function runTitle(r: Pick<GroupRun, 'mode' | 'place_name' | 'serve_at' | 
 }
 // what it still needs to go ahead (SJ7): '' when it needs nothing more
 export function runNeeds(r: GroupRun): string {
-  if (r.need_orders != null && r.orders < r.need_orders) return t('gr.need_n', { n: r.need_orders - r.orders })
-  if (r.need_amount != null && r.goods < r.need_amount) return t('gr.need_amount', { s: money(r.need_amount - r.goods, r.currency) })
-  return ''
+  const x = runShort(r)
+  return !x ? '' : x.orders ? t('gr.need_n', { n: x.orders }) : t('gr.need_amount', { s: money(x.amount!, r.currency) })
 }
 // the run's state in a word or two, for the list
 export function runState(r: GroupRun): { text: string; tone: '' | 'ok' | 'warn' | 'bad' } {
@@ -149,6 +152,7 @@ extend({
   'gr.st.closed': ['已截单', 'Closed'], 'gr.st.done': ['已结束', 'Done'], 'gr.st.cancelled': ['已取消', 'Cancelled'], 'gr.st.failed': ['没成团，已取消', 'Too few orders, cancelled'],
   'gr.a.close': ['现在截单', 'Close now'], 'gr.a.postpone': ['推迟送达', 'Postpone'], 'gr.a.edit': ['改', 'Edit'], 'gr.a.share': ['分享', 'Share'], 'gr.a.cancel': ['取消拼单', 'Cancel it'],
   'gr.close_ask': ['现在截单？截单后不能再下单；{rule}', 'Close it now? No more orders after this; {rule}'],
+  'gr.close_short': ['现在{s}：截单会把所有的单都取消。确定现在截单？', 'It is short now ({s}): closing cancels every order. Close it now?'],
   'gr.close_rule': ['成团的单自动接单、整批进后厨，不够就全部取消。', 'if it goes ahead, its orders are accepted and go to the kitchen; if not, all are cancelled.'],
   'gr.close_rule_first': ['付清的单自动接单，没付也没传截图的单取消，传了截图的等你看。', 'paid orders are accepted, unpaid ones without a screenshot are cancelled, screenshots wait for you.'],
   'gr.s.orders': ['单', 'orders'], 'gr.s.orders_need': ['单（{s}）', 'orders ({s})'], 'gr.s.room': ['还能接', 'room left'], 'gr.s.room_any': ['不限单数', 'no limit'],
@@ -159,6 +163,7 @@ extend({
   'gr.p.balance': ['余额已付', 'Paid by balance'], 'gr.p.cash': ['到了付 {s}', 'Pays {s} on arrival'], 'gr.p.paid': ['已付清', 'Paid'],
   'gr.p.due': ['要转 {s}', '{s} to transfer'], 'gr.p.waiting': ['有截图，等你看', 'Screenshot to check'], 'gr.p.refused': ['没收到（可重传）', 'Not received (may resend)'],
   'gr.p.look': ['看截图', 'Check'],
+  'gr.p.back': ['收到了 {s}，要退给顾客', '{s} came: give it back'],
   'gr.o.cancelled': ['已取消', 'Cancelled'], 'gr.o.rejected': ['已拒单', 'Rejected'],
   'gr.list_none': ['还没有人下单。把链接和海报发出去吧。', 'No orders yet. Share the link and the poster.'],
   'gr.list_foot': ['取消了的号不补、不重排', 'Numbers of cancelled orders are not reused'],
@@ -168,6 +173,7 @@ extend({
   'gr.print.labels_h': ['每单一张，贴在袋子上；骑手照着取餐号核对', 'One for each order, on its bag; the rider checks the numbers'],
   'gr.pr.prep_h': ['备餐单', 'To make'], 'gr.pr.orders': ['{n} 单', '{n} orders'], 'gr.pr.closes': ['{at} 截单', 'closes {at}'],
   'gr.pr.nos': ['取餐号：{list}', 'Numbers: {list}'], 'gr.pr.tag': ['拼单', 'Group order'],
+  'gr.pr.checking': ['转账等确认，别收现金', 'Transfer being checked: take no cash'], 'gr.pr.unpaid': ['还没付，别收现金', 'Not paid: take no cash'],
   'gr.pr.paid': ['已付清', 'Paid'], 'gr.pr.take': ['到了收 {s}', 'Take {s}'], 'gr.pr.go': ['打印', 'Print'],
   'gr.tip': ['截单前这些单不进“待接单”、不响铃。{t} 截单：{rule}', 'Until it closes these orders stay out of "new orders" and do not ring. At {t}: {rule}'],
   'gr.items_left': ['{name} 还剩 {n} 份', '{name}: {n} left'],
@@ -191,6 +197,10 @@ extend({
   'gr.pc.ok': ['已收款', 'Received'],
   'gr.pc.no': ['没收到', 'Not received'],
   'gr.pc.no_ask': ['没收到这笔转账？截单前顾客可以重传截图；截单后这张单会取消。', 'Not received? Before the deadline the customer may send another; after it, the order is cancelled.'],
+  'gr.pc.gone_h': ['这张单已经取消了。对着收款账户看：钱到了点“已收款”，订单会提示把钱退给顾客；没到点“没收到”。', 'This order is off. Check the account: if the money came, say so and the order shows it to give back; if not, say it did not.'],
+  'gr.pc.gone_no_ask': ['没收到这笔转账？这张单已经取消，点了就不再提醒退钱。', 'Not received? The order is off: nothing will be shown to give back.'],
+  'gr.pc.gone_n': ['有 {n} 笔转账还没看：单已经取消，钱到了要退给顾客。', '{n} transfers not looked at: the orders are off, so money that came goes back.'],
+  'gr.pc.moved': ['这张单的转账变了，请重新看截图', 'This order\'s transfer changed: look at the screenshot again'],
   'gr.pc.loading': ['正在打开截图…', 'Opening the screenshot…'],
   // share
   'gr.sh.title': ['分享拼单', 'Share the group order'],
@@ -252,6 +262,7 @@ extend({
   'gr.e.SERVICE_UNAVAILABLE': ['这个品牌没开外卖或自取', 'The brand does not take these orders'],
   'gr.e.RUN_UNPAID': ['这张单要先付清才能接单', 'The order must be paid first'],
   'gr.e.PAY_CHANGED': ['这张单的应付变了，截图的金额对不上', 'The amount due changed; the screenshot no longer matches'],
+  'gr.e.RUN_PAY_OTHER': ['顾客又传了一张新截图，请看新的那张', 'The customer sent another screenshot: look at that one'],
   'gr.e.INVALID_STATE': ['这张截图已经处理过了', 'This screenshot was dealt with already'],
   'gr.e.RUN_GONE': ['有的单已经出餐或送出了，不能整个取消；在订单里一张张处理', 'Some orders are already out: deal with them one by one in Orders'],
   'gr.e.VALIDATION': ['有一项没填对，看看地点名、时间和数字', 'Something is not right: check the names, times and numbers'],

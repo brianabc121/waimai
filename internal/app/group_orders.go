@@ -142,7 +142,9 @@ func readGOrder(body string) *gorderKept {
 }
 
 // groupCart is a group order as the tables keep it. groupID and msgID are 0
-// for one started on a store's page and not sent to a group (FX1).
+// for one started on a store's page and not sent to a group (FX1); msgID
+// alone is 0 once the daily clean-up took a placed one's message away with
+// the group's old words (groupCleanup).
 type groupCart struct {
 	id, groupID, msgID, starter int64
 	branchID, brandID           int64
@@ -1260,7 +1262,8 @@ func (a *App) gorderCardsWhere(ctx context.Context, q Querier, where string, arg
 				AND (c.status = 'ordered' OR EXISTS (SELECT 1 FROM group_cart_items i WHERE i.cart_id = c.id AND i.customer_id = p.customer_id))),
 			EXISTS (SELECT 1 FROM group_cart_items i WHERE i.cart_id = c.id AND i.customer_id = $2)
 				OR c.status = 'ordered' AND c.customer_id <> $2 AND EXISTS (SELECT 1 FROM group_cart_payers p WHERE p.cart_id = c.id AND p.customer_id = $2),
-			coalesce(o.public_no, ''), coalesce(o.currency, (SELECT b.currency FROM branches b WHERE b.id = c.branch_id), '')
+			coalesce(o.public_no, ''), coalesce(o.currency, (SELECT b.currency FROM branches b WHERE b.id = c.branch_id), ''),
+			coalesce((SELECT br.name FROM brands br WHERE br.id = c.brand_id), '')
 		FROM group_carts c LEFT JOIN orders o ON o.id = c.order_id WHERE `+where+` ORDER BY c.id`, arg, r.CustomerID)
 	if err != nil {
 		return nil, err
@@ -1270,13 +1273,21 @@ func (a *App) gorderCardsWhere(ctx context.Context, q Querier, where string, arg
 	for rows.Next() {
 		c := &groupCart{}
 		v := &GOrderCard{}
-		if err := rows.Scan(append(c.dest(), &v.People, &v.Mine, &v.OrderNo, &v.Currency)...); err != nil {
+		var brand string
+		if err := rows.Scan(append(c.dest(), &v.People, &v.Mine, &v.OrderNo, &v.Currency, &brand)...); err != nil {
 			rows.Close()
 			return nil, err
 		}
 		k := &gorderKept{S: c.storeName, N: c.note}
 		if c.origin == "group" {
-			k = readGOrder(words(c.msgID))
+			k = &gorderKept{}
+			if c.msgID != 0 {
+				k = readGOrder(words(c.msgID))
+			}
+			if k.S == "" {
+				// its message is gone with the group's old words
+				k.S = brand
+			}
 		}
 		v.ID, v.Store, v.Note, v.ServiceType, v.State, v.ClosesAt = c.id, k.S, k.N, c.service, c.state(), c.closesAt
 		v.Starter = r.CustomerID != 0 && c.starter == r.CustomerID

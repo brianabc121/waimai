@@ -226,14 +226,16 @@ func (a *App) AdminDecideApplication(ctx context.Context, actor AdminActor, id i
 
 // AdminCustomer is a customer as the platform lists them.
 type AdminCustomer struct {
-	ID          int64     `json:"id"`
-	MemberNo    string    `json:"member_no"`
-	Phone       string    `json:"phone"`
-	Nickname    string    `json:"nickname"`
-	Orders      int       `json:"orders"`
-	CreatedAt   time.Time `json:"created_at"`
-	LastLoginAt time.Time `json:"last_login_at"`
-	Wallets     []Wallet  `json:"wallets"`
+	ID        int64     `json:"id"`
+	MemberNo  string    `json:"member_no"`
+	Phone     string    `json:"phone"`
+	Nickname  string    `json:"nickname"`
+	Orders    int       `json:"orders"`
+	CreatedAt time.Time `json:"created_at"`
+	// LastLoginAt is null for a customer who never signed in: staff made the
+	// row, with the change they keep or a top-up.
+	LastLoginAt *time.Time `json:"last_login_at"`
+	Wallets     []Wallet   `json:"wallets"`
 }
 
 type CustomerList struct {

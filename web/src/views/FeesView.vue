@@ -110,6 +110,14 @@ function sent() {
   payments.value?.load()
   load()
 }
+// put away after a try whose answer was lost: the payments show whether it went in
+function payClosed(unsure: boolean) {
+  paying.value = false
+  if (!unsure) return
+  tab.value = 'payments'
+  payments.value?.load()
+  load()
+}
 </script>
 
 <template>
@@ -242,7 +250,7 @@ function sent() {
         </div>
       </div>
     </template>
-    <FeePay v-if="paying && sum && book" :summary="sum" :book="book" :base="base" @close="paying = false" @sent="sent" />
+    <FeePay v-if="paying && sum && book" :summary="sum" :book="book" :base="base" @close="payClosed" @sent="sent" />
   </div>
   </div>
 </template>

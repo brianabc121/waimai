@@ -176,11 +176,13 @@ func (a *App) leaveClassMeetup(ctx context.Context, customerID int64, m0 *meetup
 }
 
 // classMeetupArrived: a seat checked in at the desk is the sign-up checked
-// in (HZ51), which gives the meetup's coupon (HZ47).
+// in (HZ51), which gives the meetup's coupon (HZ47). A meetup the platform
+// took down, or that was called off, is over although its class goes on.
 func (a *App) classMeetupArrived(ctx context.Context, tx pgx.Tx, orderID int64) error {
 	var id, who int64
 	err := tx.QueryRow(ctx, `SELECT p.meetup_id, p.customer_id FROM class_seats x JOIN meetup_people p ON p.seat_id = x.id
-		WHERE x.order_id=$1 AND p.status = 'going'`, orderID).Scan(&id, &who)
+			JOIN meetups m ON m.id = p.meetup_id
+		WHERE x.order_id=$1 AND p.status = 'going' AND m.status NOT IN ('cancelled', 'removed')`, orderID).Scan(&id, &who)
 	if isNoRows(err) {
 		return nil
 	}

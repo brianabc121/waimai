@@ -456,6 +456,21 @@ func levelCouponCosts(ctx context.Context, q Querier, in levels.Rules) (map[stri
 	return out, nil
 }
 
+// levelCostCodes are the countries the rules tried name: first those that
+// give coupons, as customers get them (levelCouponCodes: of two that share
+// a calling code, only one that is on gives any), then the others.
+func levelCostCodes(r levels.Rules) []string {
+	out := levelCouponCodes(r)
+	off := []string{}
+	for cc, c := range r.Coupons {
+		if !c.On {
+			off = append(off, cc)
+		}
+	}
+	sort.Strings(off)
+	return append(out, off...)
+}
+
 // levelCostCountry is the country of the rules tried whose coupons a phone
 // number gets, "" for none.
 func levelCostCountry(codes []string, phone string) string {

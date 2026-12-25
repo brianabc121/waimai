@@ -20,6 +20,7 @@ extend({
   'cc.other_ph': ['不少于 {s}', 'At least {s}'],
   'cc.none': ['不说', 'Skip'],
   'cc.short': ['不能少于 {s}', 'At least {s}'],
+  'cc.unread': ['金额只写数字，不要逗号和货币符号，例如 1000', 'Digits only, with no comma or currency sign, like 1000'],
   // what the rider and the desk see
   'cc.says': ['顾客说用 {s} 付，要找 {c}', 'Customer pays with {s}: {c} change'],
   'cc.says_exact': ['顾客说用 {s} 付，刚好', 'Customer pays with {s}: exact'],

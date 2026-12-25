@@ -13,6 +13,7 @@ import { post } from '../../api'
 import { money, t, whenText } from '../../i18n'
 import { bagName, getRun, liveOrder, runNoText, runOrders, runPrep, runTitle, type GroupRun, type RunOrder } from '../../groupRuns'
 import { ticketCheckNo } from '../../handoffCheck'
+import { bagPay } from '../../runCore'
 import '../../handoffWords'
 import '../../orderNoWords'
 
@@ -39,6 +40,11 @@ const head = computed(() => run.value ? runTitle(run.value) : '')
 // label carries the digits to type, as the ticket does
 const checkOf = (o: RunOrder) => run.value && run.value.mode !== 'pickup'
   ? ticketCheckNo({ order_no: o.order_no, service_type: 'delivery', kind: 'goods' }) : null
+// a run paid first takes nothing at the door, whether the transfer was seen yet or not
+function payLine(o: RunOrder): string {
+  const p = bagPay(run.value!.pay, o)
+  return p === 'take' ? t('gr.pr.take', { s: money(o.due, cur.value) }) : t('gr.pr.' + p)
+}
 const goodsLine = (g: RunOrder['goods'][number]) => `${g.qty} × ${g.name}${g.opts ? ' ' + g.opts : ''}`
 
 // printing the labels is printing each order's ticket (Q12 of the handoff
@@ -82,7 +88,7 @@ const print = () => { printed(); window.print() }
           <hr />
           <p v-for="(g, i) in o.goods" :key="i" class="rpr-g">{{ goodsLine(g) }}<small v-if="g.note">{{ g.note }}</small></p>
           <hr />
-          <p class="rpr-pay" data-testid="rpr-pay"><b>{{ o.paid ? t('gr.pr.paid') : t('gr.pr.take', { s: money(o.due, cur) }) }}</b></p>
+          <p class="rpr-pay" data-testid="rpr-pay"><b>{{ payLine(o) }}</b></p>
           <div v-if="checkOf(o)" class="rpr-hc" data-testid="rpr-check">
             <div class="rpr-hc-k">{{ t('on.id') }}</div>
             <div class="rpr-hc-n"><span>{{ checkOf(o)!.head }}</span><b data-testid="rpr-check-tail">{{ checkOf(o)!.tail }}</b></div>

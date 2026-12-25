@@ -47,7 +47,7 @@ const store = computed(() => props.v.store || g.value?.store || '')
       <small v-if="r.mode === 'drop'" data-testid="card-run-fee">{{ t('rn.fee', { s: money(r.fee, r.currency) }) }}<template v-if="r.pay === 'first'"> · {{ t('rn.pay_first_short') }}</template></small>
       <small v-else-if="r.pay === 'first'">{{ t('rn.pay_first_short') }}</small>
       <small v-if="r.goods?.length" class="rpc-goods">{{ t('rn.items') }}：{{ r.goods.join('、') }}</small>
-      <small class="rpc-count" data-testid="card-run-count">{{ t('rn.orders', { n: r.orders }) }}<template v-if="runOn && r.max_orders"> · {{ t('rn.room', { n: Math.max(r.max_orders - r.orders, 0) }) }}</template><template v-if="runOn && r.need_orders && r.orders < r.need_orders"> · {{ t('rn.need_n', { n: r.need_orders - r.orders }) }}</template></small>
+      <small class="rpc-count" data-testid="card-run-count">{{ t('rn.orders', { n: r.orders }) }}<template v-if="runOn && r.max_orders"> · {{ t('rn.room', { n: Math.max(r.max_orders - r.orders, 0) }) }}</template><template v-if="runOn && r.need_orders && r.counted < r.need_orders"> · {{ t('rn.need_n', { n: r.need_orders - r.counted }) }}</template></small>
       <span class="rpc-act">
         <em v-if="!runOn" class="rpc-off" data-testid="card-run-ended">{{ runEnded }}</em>
         <span v-if="customer && r.my_run_no" class="btn small go" data-testid="card-run-mine">{{ t('rn.mine', { no: no(r.my_run_no) }) }}</span>

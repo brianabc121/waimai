@@ -81,9 +81,11 @@ func (l *feeLimit) warnLevel(due int64) int {
 // feeSync says what else is known when a book's state is looked at again.
 type feeSync struct {
 	// PaidOff: a payment was just confirmed at no less than what was owed
-	// when the merchant sent it in. That counts as paid off although
-	// orders completed meanwhile added a little (FW14).
-	PaidOff bool
+	// when the merchant sent it in, which was then. For a book stopped
+	// before that it counts as paid off, although orders completed
+	// meanwhile added a little; one sent in before the book was stopped is
+	// a part like any other (FW14; brian, 2026-12-25, B44-12).
+	PaidOff *time.Time
 	// Late: also look at how long the oldest unpaid fee has stood. Time
 	// moves that, not the books, so the watch (every ten minutes) asks, and whoever
 	// changes a limit; a fee booked does not.
@@ -155,7 +157,7 @@ func feeBookSync(ctx context.Context, tx pgx.Tx, merchantID int64, currency stri
 	late := age >= 0 && age >= lim.OverdueDays
 
 	if st.LockedAt != nil {
-		paid := due <= 0 || opt.PaidOff
+		paid := due <= 0 || (opt.PaidOff != nil && opt.PaidOff.After(*st.LockedAt))
 		raised := opt.Relimit && st.LockWhy == "limit" && !over && !late
 		if (paid && !over) || raised {
 			why := "paid"

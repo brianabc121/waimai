@@ -11,6 +11,13 @@ export function amountMinor(text: string | number): number | null {
   return Number.isFinite(v) && v >= 0 ? v : null
 }
 
+// amountOr reads a box that may stay empty: empty stands for what is given,
+// and null is a box that says something else ("5,000", "８００"). toMinor made
+// NaN of those, which went out as null, and null was taken for "none": a
+// merchant's own limit was gone while the page said "saved" (review d70f746 F18-2).
+export const amountOr = (text: string | number, empty: number): number | null =>
+  String(text ?? '').trim() === '' ? empty : amountMinor(text)
+
 // boxKeeps is whether a box of money keeps what was typed into it: nothing,
 // or an amount. "1e3" and "-5" are numbers to the browser's number box and
 // no amount here: the box went on showing them while it said nothing (a limit

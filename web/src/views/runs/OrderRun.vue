@@ -48,6 +48,10 @@ const wayName = (w: { name: string; names?: Record<string, string> }) => w.names
 const codeSrc = computed(() => chosen.value ? '/api/v1' + runCodePath(props.token, chosen.value.channel_id) : '')
 
 const shot = ref<Blob | null>(null)
+// what was left to pay when the screenshot was chosen: the page reads the
+// order again by itself, and a total that moved since is not what was sent
+// (review d70f746 F19-17)
+const shotDue = ref(0)
 const shotUrl = ref('')
 const ref_ = ref('')
 const busy = ref(false)
@@ -57,24 +61,31 @@ async function picked(ev: Event) {
   ;(ev.target as HTMLInputElement).value = ''
   if (!f) return
   err.value = ''
+  const due = pay.value?.due ?? 0
   try {
     // the server takes a JPEG of at most 600 KB
     const b = await shrinkTo(f, 1600, 590 << 10)
     if (b.size > 590 << 10) { err.value = t('rn.o.too_big'); return }
     if (shotUrl.value) URL.revokeObjectURL(shotUrl.value)
-    shot.value = b; shotUrl.value = URL.createObjectURL(b)
+    shot.value = b; shotUrl.value = URL.createObjectURL(b); shotDue.value = due
   } catch { err.value = t('rn.o.too_big') }
 }
+function dropShot() {
+  if (shotUrl.value) URL.revokeObjectURL(shotUrl.value)
+  shot.value = null; shotUrl.value = ''
+}
 async function send() {
-  if (!pay.value || !chosen.value || !shot.value || busy.value) return
+  const to = chosen.value
+  if (!pay.value || !to || !shot.value || busy.value) return
   busy.value = true; err.value = ''
   try {
     const p = await sendRunProof(props.token, shot.value)
-    const next = await claimRunPay(props.token, { channel_id: chosen.value.channel_id, proof_id: p.id, ref: ref_.value.trim(), amount: pay.value.due })
-    if (shotUrl.value) URL.revokeObjectURL(shotUrl.value)
-    shot.value = null; shotUrl.value = ''; ref_.value = ''
+    const next = await claimRunPay(props.token, { channel_id: to.channel_id, proof_id: p.id, ref: ref_.value.trim(), amount: shotDue.value })
+    dropShot(); ref_.value = ''
     emit('update', next as Order)
   } catch (e) {
+    // the total moved: the screenshot is of another amount
+    if (e instanceof ApiError && e.code === 'PAY_CHANGED') dropShot()
     err.value = e instanceof ApiError && e.code === 'FILE_TOO_LARGE' ? t('rn.o.too_big') : runError(e, cur.value)
   } finally { busy.value = false }
 }
@@ -136,6 +147,9 @@ async function send() {
         <p class="muted small" data-testid="order-run-deadline">{{ t('rn.o.deadline', { closes: whenText(pay.closes_at, tz) }) }}</p>
       </template>
     </div>
+    <!-- closed with a transfer nobody had looked at -->
+    <p v-else-if="pay && claim && claim.status !== 'confirmed'" class="banner" :class="claim.status === 'submitted' ? 'info' : 'warn'" data-testid="order-run-off">
+      {{ t(claim.status === 'submitted' ? 'rn.o.off_sent' : 'rn.o.off_refused') }}<template v-if="claim.status === 'submitted'"> · {{ money(claim.amount, cur) }}</template></p>
   </section>
 </template>
 

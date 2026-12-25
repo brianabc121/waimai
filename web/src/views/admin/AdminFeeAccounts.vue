@@ -12,7 +12,9 @@ import { shrink } from '../../photo'
 import './feePayStrings'
 
 const list = ref<FeePayAccount[]>([])
-const error = ref(''), notice = ref(''), busy = ref(false)
+// busy also holds the form where it is: a code still on its way went to the
+// account opened meanwhile (review d70f746 F18-8)
+const error = ref(''), notice = ref(''), busy = ref(false), sending = ref(false)
 // the pictures are private: fetched with the session, one object URL each
 const codes = reactive<Record<number, string>>({})
 function dropCodes() { for (const k of Object.keys(codes)) { URL.revokeObjectURL(codes[+k]); delete codes[+k] } }
@@ -40,13 +42,13 @@ async function addCode(ev: Event) {
   const file = (ev.target as HTMLInputElement).files?.[0]
   ;(ev.target as HTMLInputElement).value = ''
   if (!file || busy.value) return
-  busy.value = true; error.value = ''
+  busy.value = true; sending.value = true; error.value = ''
   try {
     const small = await shrink(file)
     const r = await sendFile<{ id: number }>('/admin/fees/files', 'fee_qr', small)
     if (f.shot) URL.revokeObjectURL(f.shot)
     f.qr = r.id; f.shot = URL.createObjectURL(small)
-  } catch (e) { error.value = (e as Error).message } finally { busy.value = false }
+  } catch (e) { error.value = (e as Error).message } finally { busy.value = false; sending.value = false }
 }
 function dropCode() { if (f.shot) URL.revokeObjectURL(f.shot); f.shot = ''; f.qr = 0 }
 async function save() {
@@ -84,14 +86,14 @@ async function save() {
             <img v-if="f.shot" :src="f.shot" alt="" class="code" data-testid="afee-a-shot" />
             <img v-else-if="f.qr === undefined && f.had && codes[f.id]" :src="codes[f.id]" alt="" class="code" />
             <span v-if="f.shot" class="small muted">{{ t('ad.fee.a.qr_new') }}</span>
-            <label class="btn small"><input type="file" accept="image/*" hidden data-testid="afee-a-qr" @change="addCode" />{{ t('ad.fee.a.qr_add') }}</label>
-            <button v-if="f.shot || (f.had && f.qr === undefined)" type="button" class="btn small" data-testid="afee-a-qr-drop" @click="dropCode">{{ t('ad.fee.a.qr_drop') }}</button>
+            <label class="btn small"><input type="file" accept="image/*" hidden data-testid="afee-a-qr" @change="addCode" />{{ t(sending ? 'ad.fee.a.qr_sending' : 'ad.fee.a.qr_add') }}</label>
+            <button v-if="f.shot || (f.had && f.qr === undefined)" type="button" class="btn small" :disabled="busy" data-testid="afee-a-qr-drop" @click="dropCode">{{ t('ad.fee.a.qr_drop') }}</button>
           </div>
         </div>
       </div>
       <div class="row" style="gap:8px">
         <button class="btn primary" :disabled="busy" data-testid="afee-a-save" @click="save">{{ t('ad.fee.a.save') }}</button>
-        <button v-if="f.id" class="btn" @click="reset">{{ t('ad.fee.a.cancel') }}</button>
+        <button v-if="f.id" class="btn" :disabled="busy" @click="reset">{{ t('ad.fee.a.cancel') }}</button>
       </div>
     </div>
     <div class="card" style="padding:0;overflow:auto">
@@ -103,7 +105,7 @@ async function save() {
             <td><b>{{ a.title }}</b> <span v-if="!a.active" class="tag">{{ t('ad.fee.a.off') }}</span><div v-if="a.note" class="small muted">{{ a.note }}</div></td>
             <td>{{ a.holder }}<div class="no">{{ a.account_no }}</div></td>
             <td><img v-if="codes[a.id]" :src="codes[a.id]" alt="" class="code" /><span v-else-if="a.qr" class="small muted">{{ t('ad.fee.a.qr_has') }}</span><span v-else>—</span></td>
-            <td class="r"><button class="btn small" data-testid="afee-a-edit" @click="edit(a)">{{ t('ad.fee.a.edit') }}</button></td>
+            <td class="r"><button class="btn small" :disabled="busy" data-testid="afee-a-edit" @click="edit(a)">{{ t('ad.fee.a.edit') }}</button></td>
           </tr>
           <tr v-if="!list.length"><td colspan="5" class="muted" style="text-align:center;padding:24px">{{ t('ad.fee.a.none') }}</td></tr>
         </tbody>

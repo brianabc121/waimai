@@ -6,7 +6,8 @@
 // they would come to).
 import { computed, ref, watch } from 'vue'
 import { countryName, couponTitle } from '../../../coupons'
-import { t, toMajor, toMinor } from '../../../i18n'
+import { t, toMinor } from '../../../i18n'
+import MoneyBox from '../../request/MoneyBox.vue'
 import { count } from '../util'
 import { LV_COUPON_REF, blankCoupons, lv, type LvCoupon } from './levels'
 
@@ -42,9 +43,6 @@ function fillRef() {
   }
   put(c.up, v.up); put(c.month, v.month)
 }
-// a box shows the amount in the currency's own unit; emptied, it is 0
-const shown = (v: number) => (v ? String(toMajor(v)) : '')
-const typed = (x: LvCoupon, k: 'value' | 'min', e: Event) => { x[k] = Math.max(0, toMinor((e.target as HTMLInputElement).value)) }
 const bad = (x: LvCoupon) => (x.min > 0 && x.value <= 0) || (x.min > 0 && x.min < x.value)
 const last = computed(() => page.value.last_coupons)
 </script>
@@ -89,10 +87,10 @@ const last = computed(() => page.value.last_coupons)
                   <template v-if="i === 0"><td class="muted">—</td><td class="muted">—</td><td class="muted">—</td><td class="muted">—</td></template>
                   <template v-else>
                     <template v-for="k in (['up', 'month'] as const)" :key="k">
-                      <td><input type="number" min="0" step="0.01" :class="{ bad: bad(set[k][i]) }" :value="shown(set[k][i].value)" :data-testid="`lv-cp-${k}-${i + 1}`"
-                        :aria-label="`Lv${i + 1} ${t('ad.lv.cp_h_' + k)} ${t('ad.lv.cp_value')}`" @input="typed(set[k][i], 'value', $event)" /></td>
-                      <td><input type="number" min="0" step="0.01" :class="{ bad: bad(set[k][i]) }" :value="shown(set[k][i].min)" :data-testid="`lv-cp-${k}-min-${i + 1}`"
-                        :aria-label="`Lv${i + 1} ${t('ad.lv.cp_h_' + k)} ${t('ad.lv.cp_min')}`" @input="typed(set[k][i], 'min', $event)" />
+                      <td><MoneyBox v-model="set[k][i].value" :class="{ bad: bad(set[k][i]) }" :data-testid="`lv-cp-${k}-${i + 1}`"
+                        :aria-label="`Lv${i + 1} ${t('ad.lv.cp_h_' + k)} ${t('ad.lv.cp_value')}`" /></td>
+                      <td><MoneyBox v-model="set[k][i].min" :class="{ bad: bad(set[k][i]) }" :data-testid="`lv-cp-${k}-min-${i + 1}`"
+                        :aria-label="`Lv${i + 1} ${t('ad.lv.cp_h_' + k)} ${t('ad.lv.cp_min')}`" />
                         <small v-if="set[k][i].value > 0 && country.currency && !bad(set[k][i])" class="muted" :data-testid="`lv-cp-${k}-text-${i + 1}`">{{ couponTitle({ kind: 'platform_free', value: set[k][i].value, threshold: set[k][i].min }, country.currency) }}</small></td>
                     </template>
                   </template>

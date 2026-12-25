@@ -5,6 +5,7 @@
 import { computed, onMounted, ref, watch } from 'vue'
 import { get, put } from '../../api'
 import { t } from '../../i18n'
+import { latest } from '../../retry'
 import Pager from './Pager.vue'
 import './ratingStrings'
 import { fmtDate, fmtDateTime, qs } from './util'
@@ -24,11 +25,15 @@ const SHOWS = ['', 'scored', 'default', 'removed'] as const
 const f = ref<RatingRules | null>(null), error = ref(''), saved = ref(false), saving = ref(false)
 const q = ref(''), show = ref<string>(''), page = ref(1), list = ref<RatingStoreList | null>(null), listError = ref('')
 
+// the last pick wins, however late an earlier one answers
+const reads = latest()
 async function loadList() {
+  const mine = reads.next()
   try {
-    list.value = await get<RatingStoreList>('/admin/rating-stores' + qs({ q: q.value, show: show.value, page: page.value, page_size: SIZE }))
-    listError.value = ''
-  } catch (e) { listError.value = (e as Error).message }
+    const r = await get<RatingStoreList>('/admin/rating-stores' + qs({ q: q.value, show: show.value, page: page.value, page_size: SIZE }))
+    if (!mine()) return
+    list.value = r; listError.value = ''
+  } catch (e) { if (mine()) listError.value = (e as Error).message }
 }
 onMounted(async () => {
   try { f.value = await get<RatingRules>('/admin/rating-rules') } catch (e) { error.value = (e as Error).message }

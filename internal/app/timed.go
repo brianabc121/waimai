@@ -419,8 +419,13 @@ func replanTimed(ctx context.Context, tx pgx.Tx, b *Branch, orderID int64) error
 	// stretch, B14-1) and was moved alone to another has that table
 	// to themselves now: it is theirs in the calendar, so it is timed and
 	// paid too (G6; review 21f1e0c B12b+B13+B14+B15a+B15b+B16-8: it had no
-	// stretch, was never opened and cost nothing). One stretch a table.
+	// stretch, was never opened and cost nothing). One stretch a table. A
+	// service at a price of its own that is done in a room charged by the
+	// time never has one, moved or not, as when it was booked
+	// (insertSvcLines; review d70f746 B09…B23-1: moving it added the room's
+	// time to the bill).
 	rows, err := tx.Query(ctx, `SELECT oi.id, oi.resource_id, oi.starts_at, oi.ends_at FROM order_items oi
+			JOIN menu_items i ON i.id = oi.item_id AND i.book_shape = 'timed'
 		WHERE oi.order_id=$1 AND oi.line_kind=$2 AND oi.prep_status <> 'cancelled' AND oi.svc_status=$3
 			AND oi.resource_id IS NOT NULL AND oi.starts_at IS NOT NULL AND oi.ends_at IS NOT NULL
 			AND NOT EXISTS (SELECT 1 FROM timed_sessions ts WHERE ts.order_id = oi.order_id AND ts.resource_id = oi.resource_id
