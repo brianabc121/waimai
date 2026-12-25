@@ -21948,5 +21948,12 @@
  "xr.ab.old_t":"Pourquoi certaines devises sont en retard",
  "xr.ab.old":"Certaines devises ne sont publiées que par une ou deux banques centrales ; quand elles sont fermées, il n’y a pas de nouveau taux. Après 4 jours de cotation sans taux, la page indique des données un peu anciennes ; après 15 jours, elle masque la devise.",
  "xr.ab.wrong_t":"Si un chiffre semble faux",
- "xr.ab.wrong":"Un taux qui bouge trop est mis de côté jusqu’à vérification par la plateforme. Si un chiffre vous semble faux, contactez le support de la plateforme depuis « Moi »."
+ "xr.ab.wrong":"Un taux qui bouge trop est mis de côté jusqu’à vérification par la plateforme. Si un chiffre vous semble faux, contactez le support de la plateforme depuis « Moi ».",
+ "xr.today":"Taux du jour",
+ "xr.more":"Plus de taux",
+ "xr.wrong_say":"Ce chiffre de la page des taux semble faux : {line} ({day}) {link}",
+ "xr.hint":"Taux de référence du jour : 1 yuan = {v} {name} ({day} ; à titre indicatif, rien ne change tout seul)",
+ "me.rates":"Taux de change",
+ "xr.copy":"Copier le lien",
+ "xr.qr_t":"Scannez pour ouvrir sur un téléphone"
 }

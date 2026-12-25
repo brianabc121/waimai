@@ -902,6 +902,55 @@ func (w *Worker) TickSlowForTest(ctx context.Context) { w.tickSlow(ctx) }
 // DropSmalls is the daily clean-up's part of the small pictures.
 func (a *App) DropSmalls(ctx context.Context) error { return a.dropSmalls(ctx) }
 
+// TgSlots are the places for ads in a list of n cards (TG3).
+var TgSlots = tgSlots
+
+// TgBidderForTest is a plan in an auction: its merchant, its score and
+// the place of its card in the list without ads.
+type TgBidderForTest struct {
+	Merchant int64
+	Score    int64
+	Card     int
+}
+
+// TgPlaceForTest puts bidders (best first) at the places of a list of n
+// cards: who won which place, and who was next after each (-1: none).
+func TgPlaceForTest(bs []TgBidderForTest, n int, slots []int) [][3]int {
+	in := make([]tgBidder, len(bs))
+	for i, b := range bs {
+		in[i] = tgBidder{merchant: b.Merchant, score: b.Score, card: b.Card}
+	}
+	var out [][3]int
+	for _, w := range tgPlace(in, n, slots) {
+		out = append(out, [3]int{w.bidder, w.slot, w.next})
+	}
+	return out
+}
+
+// TgChargeUntil books the paid clicks made before until, by their hours.
+func (a *App) TgChargeUntil(ctx context.Context, until time.Time) (int, error) {
+	return a.tgChargeUntil(ctx, until)
+}
+
+// TgCardForTest is what an ad's card says, to sign a token as the auction
+// would have (the samples of a day's clicks at set prices): E and C at
+// 1.00, so that R is the quality; Age is how long ago it was shown.
+type TgCardForTest struct {
+	Plan, Merchant, Branch, Brand int64
+	Currency                      string
+	Slot                          int
+	Bid, Floor, Price, Next       int64
+	Q                             int
+	Age                           time.Duration
+}
+
+// TgTokenForTest signs a card.
+func (a *App) TgTokenForTest(c TgCardForTest) string {
+	return a.tgSign(tgCard{Plan: c.Plan, Merchant: c.Merchant, Branch: c.Branch, Brand: c.Brand, Currency: c.Currency, Kind: tgNearby,
+		Slot: c.Slot, Bid: c.Bid, E: 100, C: 100, R: c.Q, Q: c.Q, Next: c.Next, Floor: c.Floor, Price: c.Price,
+		Shown: time.Now().Add(-c.Age).Unix(), Nonce: tgNonce()})
+}
+
 // FxForgetForTest drops the rates page's cached answers and version.
 func FxForgetForTest() { fxForget() }
 

@@ -21948,5 +21948,12 @@
  "xr.ab.old_t":"Por qué algunas monedas van atrasadas",
  "xr.ab.old":"Algunas monedas solo las publican uno o dos bancos centrales; cuando están cerrados no hay tipo nuevo. Tras 4 días hábiles sin uno, la página indica que los datos son algo antiguos, y tras 15 días oculta la moneda.",
  "xr.ab.wrong_t":"Si un número parece mal",
- "xr.ab.wrong":"Un tipo que salta demasiado se retiene hasta que la plataforma lo revisa. Si un número te parece mal, contacta con el soporte de la plataforma desde «Yo»."
+ "xr.ab.wrong":"Un tipo que salta demasiado se retiene hasta que la plataforma lo revisa. Si un número te parece mal, contacta con el soporte de la plataforma desde «Yo».",
+ "xr.today":"Tipos de hoy",
+ "xr.more":"Más tipos",
+ "xr.wrong_say":"Este número de la página de tipos parece incorrecto: {line} ({day}) {link}",
+ "xr.hint":"Tipo de referencia de hoy: 1 yuan = {v} {name} ({day}; solo orientativo, no cambia nada solo)",
+ "me.rates":"Tipos de cambio",
+ "xr.copy":"Copiar enlace",
+ "xr.qr_t":"Escanea para abrir en el móvil"
 }
