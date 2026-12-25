@@ -219,7 +219,7 @@ step('a part of 15 seconds chosen before posting: only that goes out')
 
 // the second piece cannot get through, neither to the store nor through the
 // server; then the browser is closed, and what it kept of the piece is gone
-const second = (u) => /\/tmp\/v[^/]+\/2$/.test(u.pathname) || /\/videos\/\d+\/parts\/2$/.test(u.pathname)
+const second = (u) => /\/tmp\/v[^/]+\/local\/2$/.test(u.pathname) || /\/videos\/\d+\/parts\/2$/.test(u.pathname)
 await compose()
 await owner.context().route(second, r => r.request().method() === 'PUT' ? r.abort() : r.continue())
 await owner.setInputFiles(tid('pc-video-input'), mid)

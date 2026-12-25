@@ -100,8 +100,13 @@ func (a *App) VideoUseOf(ctx context.Context, days int, tz string) (*VideoUse, e
 		return nil, ErrValidation("1 to 366 days")
 	}
 	out := &VideoUse{Days: days, Routes: []VideoUseWay{}, Faults: []VideoFault{}, ByDay: []VideoUseDay{}, Heavy: []VideoUseWho{}}
-	// a post's: the chats' are counted apart (docs/CHAT_VIDEO_DESIGN.md §13)
-	const since = `use = 'post' AND created_at > now() - make_interval(days => $1)`
+	// a post's: the chats' are counted apart (docs/CHAT_VIDEO_DESIGN.md §13).
+	// Seven days are today and the six before it, as the days are drawn: from
+	// this hour a week ago they were eight, the first of them half a day the
+	// picture left out (review d70f746 F22-33)
+	const from = `((now() AT TIME ZONE $2)::date - ($1::int - 1))::timestamp AT TIME ZONE $2`
+	const since = `use = 'post' AND created_at >= ` + from
+	span := []any{days, usageTZ(tz)}
 	const failed = `state = 'failed' AND error <> 'cancelled'`
 	const wait = `extract(epoch FROM ready_at - created_at) `
 	if err := a.DB.QueryRow(ctx, `SELECT count(*) FILTER (WHERE actor_type='staff'), count(*) FILTER (WHERE actor_type='customer'),
@@ -111,7 +116,7 @@ func (a *App) VideoUseOf(ctx context.Context, days int, tz string) (*VideoUse, e
 			coalesce(percentile_cont(0.9) WITHIN GROUP (ORDER BY `+wait+`) FILTER (WHERE state='ready'), 0),
 			count(*) FILTER (WHERE state='ready' AND ai_verdict='pass'), count(*) FILTER (WHERE state='ready' AND ai_verdict IN ('suspect', 'violation', 'error')),
 			count(*) FILTER (WHERE state='ready' AND ai_verdict='off'), count(*) FILTER (WHERE state='ready' AND cleared_at IS NOT NULL)
-		FROM videos WHERE `+since, days).Scan(&out.Store, &out.Customer, &out.Ready, &out.Failed, &out.Cancelled, &out.Active, &out.Hours, &out.SentBytes,
+		FROM videos WHERE `+since, span...).Scan(&out.Store, &out.Customer, &out.Ready, &out.Failed, &out.Cancelled, &out.Active, &out.Hours, &out.SentBytes,
 		&out.WaitHalf, &out.WaitMost, &out.Held.Pass, &out.Held.Doubt, &out.Held.Unlooked, &out.Held.Cleared); err != nil {
 		return nil, err
 	}
@@ -125,7 +130,7 @@ func (a *App) VideoUseOf(ctx context.Context, days int, tz string) (*VideoUse, e
 	if err := rowsEach(ctx, a.DB, `SELECT route, count(*), count(*) FILTER (WHERE state='ready'), count(*) FILTER (WHERE `+failed+`),
 			coalesce(percentile_cont(0.5) WITHIN GROUP (ORDER BY `+wait+`) FILTER (WHERE state='ready'), 0),
 			coalesce(percentile_cont(0.5) WITHIN GROUP (ORDER BY (client->>'x')::float8) FILTER (WHERE route='local' AND jsonb_typeof(client->'x')='number' AND (client->>'x')::float8 > 0), 0)
-		FROM videos WHERE `+since+` GROUP BY route ORDER BY count(*) DESC, route`, []any{days}, func(r pgx.Rows) error {
+		FROM videos WHERE `+since+` GROUP BY route ORDER BY count(*) DESC, route`, span, func(r pgx.Rows) error {
 		var w VideoUseWay
 		err := r.Scan(&w.Route, &w.N, &w.Ready, &w.Failed, &w.WaitHalf, &w.Speed)
 		out.Routes = append(out.Routes, w)
@@ -134,7 +139,7 @@ func (a *App) VideoUseOf(ctx context.Context, days int, tz string) (*VideoUse, e
 		return nil, err
 	}
 	if err := rowsEach(ctx, a.DB, `SELECT error, coalesce((array_agg(detail ORDER BY id DESC) FILTER (WHERE detail <> ''))[1], ''), count(*)
-		FROM videos WHERE `+since+` AND `+failed+` GROUP BY error ORDER BY count(*) DESC, error`, []any{days}, func(r pgx.Rows) error {
+		FROM videos WHERE `+since+` AND `+failed+` GROUP BY error ORDER BY count(*) DESC, error`, span, func(r pgx.Rows) error {
 		var f VideoFault
 		err := r.Scan(&f.Error, &f.Detail, &f.N)
 		out.Faults = append(out.Faults, f)
@@ -144,7 +149,7 @@ func (a *App) VideoUseOf(ctx context.Context, days int, tz string) (*VideoUse, e
 	}
 	if err := rowsEach(ctx, a.DB, `SELECT to_char(created_at AT TIME ZONE $2, 'YYYY-MM-DD'), count(*), coalesce(sum(secs) FILTER (WHERE state='ready'), 0) / 3600,
 			coalesce(sum(sent_bytes), 0)::bigint
-		FROM videos WHERE `+since+` GROUP BY 1 ORDER BY 1`, []any{days, usageTZ(tz)}, func(r pgx.Rows) error {
+		FROM videos WHERE `+since+` GROUP BY 1 ORDER BY 1`, span, func(r pgx.Rows) error {
 		var d VideoUseDay
 		err := r.Scan(&d.Day, &d.N, &d.Hours, &d.Bytes)
 		out.ByDay = append(out.ByDay, d)
@@ -155,9 +160,9 @@ func (a *App) VideoUseOf(ctx context.Context, days int, tz string) (*VideoUse, e
 	err := rowsEach(ctx, a.DB, `SELECT coalesce(b.name, ''), CASE WHEN v.actor_type='customer' THEN coalesce(nullif(c.nickname, ''), '食客') ELSE '' END,
 			count(*), sum(v.sent_bytes)::bigint
 		FROM videos v LEFT JOIN branches b ON b.id = v.branch_id LEFT JOIN customers c ON v.actor_type='customer' AND c.id = v.actor_id
-		WHERE v.use = 'post' AND v.created_at > now() - make_interval(days => $1)
+		WHERE v.use = 'post' AND v.created_at >= `+from+`
 		GROUP BY v.branch_id, b.name, v.actor_type, CASE WHEN v.actor_type='customer' THEN v.actor_id END, c.nickname
-		HAVING sum(v.sent_bytes) > 0 ORDER BY 4 DESC, 3 DESC LIMIT 10`, []any{days}, func(r pgx.Rows) error {
+		HAVING sum(v.sent_bytes) > 0 ORDER BY 4 DESC, 3 DESC LIMIT 10`, span, func(r pgx.Rows) error {
 		var w VideoUseWho
 		err := r.Scan(&w.Store, &w.Customer, &w.N, &w.Bytes)
 		out.Heavy = append(out.Heavy, w)

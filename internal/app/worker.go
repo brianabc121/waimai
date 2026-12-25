@@ -82,6 +82,8 @@ var workerTasks = []struct {
 	{"post_orders", attributionInterval},
 	{"hire_sweep", cleanupInterval},
 	{"market_sweep", cleanupInterval},
+	// homes past their days, "还在租吗", 谈着呢 back to open (docs/HOMES_DESIGN.md FY46–FY49)
+	{"house_sweep", cleanupInterval},
 	{"plaza_merge", cleanupInterval},
 	{"group_clock", workerTick},
 	// meetups' deadlines, reminders and ends (docs/MEETUP_DESIGN.md HZ21, HZ23)
@@ -519,6 +521,7 @@ func (w *Worker) tickSlow(ctx context.Context) {
 		w.runTask(ctx, "class_waits", a.ExpireClassWaits)
 		w.runTask(ctx, "hire_sweep", a.HireSweep)
 		w.runTask(ctx, "market_sweep", a.MarketSweep)
+		w.runTask(ctx, "house_sweep", a.HouseSweep)
 		// cities whose middles are close merge by themselves (docs/PLAZA_RADIUS_DESIGN.md §5.3)
 		w.runTask(ctx, "plaza_merge", a.AutoMergePlazas)
 		// and the groups customers made whose time has come (docs/USER_GROUP_DESIGN.md §14.5)
