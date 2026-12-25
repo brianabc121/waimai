@@ -272,91 +272,97 @@ func refundOrderFee(ctx context.Context, tx pgx.Tx, orderID, refundID, base int6
 // checkOrderFee checks one order's platform fee against the order and the
 // books (FW3–FW7, W64). An order without a fee row has nothing to check.
 func checkOrderFee(ctx context.Context, q Querier, orderID int64) ([]string, error) {
-	var bad []string
-	fail := func(f string, v ...any) { bad = append(bad, fmt.Sprintf(f, v...)) }
-	var rate int
-	var cap, base, paid, fee, charged, returned, backRows, lastAfter, postedCharge, postedBack int64
-	var refundBase *int64
-	var isCharged, completed bool
-	var status, source string
-	var charges, returns, strayReturns int
-	var adjusted, adjFrom, adjTo, postedAdj int64
-	err := q.QueryRow(ctx, `SELECT f.rate_bp, f.cap, f.base, f.base_paid, f.fee, f.charged, f.returned, f.refund_base,
+	p := orderProblems{}
+	err := checkOrdersFee(ctx, q, []int64{orderID}, p)
+	return p[orderID], err
+}
+
+// checkOrdersFee is checkOrderFee for many orders at once.
+func checkOrdersFee(ctx context.Context, q Querier, ids []int64, bad orderProblems) error {
+	return rowsEach(ctx, q, `SELECT f.order_id, f.rate_bp, f.cap, f.base, f.base_paid, f.fee, f.charged, f.returned, f.refund_base,
 			f.charged_at IS NOT NULL, o.completed_at IS NOT NULL, o.acceptance_status, f.source,
-			COALESCE((SELECT sum(r.fee_before - r.fee_after) FROM order_fee_returns r WHERE r.order_id = f.order_id), 0),
-			COALESCE((SELECT r.fee_after FROM order_fee_returns r WHERE r.order_id = f.order_id ORDER BY r.refund_id DESC LIMIT 1), f.charged),
-			(SELECT count(*) FROM wallet_journals j WHERE j.order_id = f.order_id AND j.kind = 'fee_charge'),
-			(SELECT count(*) FROM wallet_journals j WHERE j.order_id = f.order_id AND j.kind = 'fee_return'),
-			COALESCE((SELECT sum(p.amount) FROM wallet_journals j JOIN wallet_postings p ON p.journal_id = j.id
-				JOIN wallet_accounts w ON w.id = p.account_id
-				WHERE j.order_id = f.order_id AND j.kind = 'fee_charge' AND w.kind = 'fee_due'), 0),
-			-COALESCE((SELECT sum(p.amount) FROM wallet_journals j JOIN wallet_postings p ON p.journal_id = j.id
-				JOIN wallet_accounts w ON w.id = p.account_id
-				WHERE j.order_id = f.order_id AND j.kind = 'fee_return' AND w.kind = 'fee_due'), 0),
-			(SELECT count(*) FROM wallet_journals j WHERE j.order_id = f.order_id AND j.kind = 'fee_return'
-				AND NOT EXISTS (SELECT 1 FROM order_fee_returns r JOIN wallet_postings p ON p.journal_id = j.id
-					JOIN wallet_accounts w ON w.id = p.account_id AND w.kind = 'fee_due'
-					WHERE r.refund_id = j.refund_id AND r.order_id = j.order_id AND -p.amount = r.fee_before - r.fee_after)),
-			f.adjusted, COALESCE(f.adjusted_from, 0), COALESCE(f.adjusted_to, 0),
-			COALESCE((SELECT sum(p.amount) FROM wallet_journals j JOIN wallet_postings p ON p.journal_id = j.id
-				JOIN wallet_accounts w ON w.id = p.account_id
-				WHERE j.order_id = f.order_id AND j.kind = 'fee_adjust' AND w.kind = 'fee_due'), 0)
-		FROM order_fees f JOIN orders o ON o.id = f.order_id WHERE f.order_id = $1`, orderID).
-		Scan(&rate, &cap, &base, &paid, &fee, &charged, &returned, &refundBase, &isCharged, &completed, &status, &source,
-			&backRows, &lastAfter, &charges, &returns, &postedCharge, &postedBack, &strayReturns, &adjusted, &adjFrom, &adjTo, &postedAdj)
-	if isNoRows(err) {
-		return nil, nil
-	} else if err != nil {
-		return nil, err
-	}
-	// FW6 only a completed order is charged, once
-	if isCharged && !completed {
-		fail("FW6 the platform fee was charged on an order that is not completed (%s)", status)
-	}
-	if postedAdj != adjusted || (!isCharged && adjusted != 0) {
-		fail("FW15 corrected by %d on the order (charged %v), the books hold %d of fee_adjust", adjusted, isCharged, postedAdj)
-	}
-	if !isCharged && (charges > 0 || returns > 0) {
-		fail("W64 %d fee_charge and %d fee_return journals on an order no fee was charged on", charges, returns)
-	}
-	if !isCharged {
-		return bad, nil
-	}
-	// FW3, FW4 the base is one amount from what was sold and from what is paid
-	if base != paid {
-		fail("FW3 the platform fee's base is %d from what was sold, %d from what is paid", base, paid)
-	}
-	// FW5 the fee charged is the rate on the base, capped
-	want := pricing.PlatformFee(base, rate, cap)
-	if charged != want {
-		fail("FW5 charged %d: %d at %dbp (cap %d, %s) gives %d", charged, base, rate, cap, source, want)
-	}
-	// FW7 what refunds took off is what their rows say, and the fee now is
-	// no more than the rate on what is left of the order; of an order the
-	// platform corrected, the share of it the correction left (FW15)
-	if returned != backRows || fee != charged-returned+adjusted || (adjFrom == 0 && fee != lastAfter) {
-		fail("FW7 fee %d after giving back %d (corrected by %d); the refunds' rows say %d after giving back %d", fee, returned, adjusted,
-			lastAfter, backRows)
-	}
-	if refundBase != nil {
-		if most := pricing.FeeCorrected(pricing.PlatformFee(*refundBase, rate, cap), adjFrom, adjTo); fee > most {
-			fail("FW7 fee %d, more than %d, on an order that comes to %d after refunds (%dbp, cap %d, corrected to %d of %d)", fee, most,
-				*refundBase, rate, cap, adjTo, adjFrom)
+			COALESCE(r.back, 0), COALESCE(r.last_after, f.charged),
+			COALESCE(b.charges, 0), COALESCE(b.returns, 0), COALESCE(b.charged, 0), COALESCE(b.back, 0), COALESCE(b.strays, 0),
+			f.adjusted, COALESCE(f.adjusted_from, 0), COALESCE(f.adjusted_to, 0), COALESCE(b.adjusted, 0)
+		FROM order_fees f JOIN orders o ON o.id = f.order_id
+		LEFT JOIN (SELECT r.order_id, sum(r.fee_before - r.fee_after) AS back,
+				(array_agg(r.fee_after ORDER BY r.refund_id DESC))[1] AS last_after
+			FROM order_fee_returns r WHERE r.order_id = ANY($1) GROUP BY r.order_id) r ON r.order_id = f.order_id
+		LEFT JOIN (SELECT x.order_id, count(*) FILTER (WHERE x.kind = 'fee_charge') AS charges,
+				count(*) FILTER (WHERE x.kind = 'fee_return') AS returns,
+				sum(x.due) FILTER (WHERE x.kind = 'fee_charge') AS charged,
+				-sum(x.due) FILTER (WHERE x.kind = 'fee_return') AS back,
+				sum(x.due) FILTER (WHERE x.kind = 'fee_adjust') AS adjusted,
+				count(*) FILTER (WHERE x.kind = 'fee_return' AND NOT EXISTS (SELECT 1 FROM order_fee_returns r
+					JOIN wallet_postings p ON p.journal_id = x.id JOIN wallet_accounts w ON w.id = p.account_id AND w.kind = 'fee_due'
+					WHERE r.refund_id = x.refund_id AND r.order_id = x.order_id AND -p.amount = r.fee_before - r.fee_after)) AS strays
+			FROM (SELECT j.id, j.order_id, j.kind, j.refund_id, sum(p.amount) FILTER (WHERE w.kind = 'fee_due') AS due
+				FROM wallet_journals j LEFT JOIN wallet_postings p ON p.journal_id = j.id LEFT JOIN wallet_accounts w ON w.id = p.account_id
+				WHERE j.order_id = ANY($1) AND j.kind IN ('fee_charge', 'fee_return', 'fee_adjust') GROUP BY j.id) x
+			GROUP BY x.order_id) b ON b.order_id = f.order_id
+		WHERE f.order_id = ANY($1)`, []any{ids}, func(r pgx.Rows) error {
+		var id int64
+		var rate int
+		var cap, base, paid, fee, charged, returned, backRows, lastAfter, postedCharge, postedBack int64
+		var refundBase *int64
+		var isCharged, completed bool
+		var status, source string
+		var charges, returns, strayReturns int
+		var adjusted, adjFrom, adjTo, postedAdj int64
+		if err := r.Scan(&id, &rate, &cap, &base, &paid, &fee, &charged, &returned, &refundBase, &isCharged, &completed, &status, &source,
+			&backRows, &lastAfter, &charges, &returns, &postedCharge, &postedBack, &strayReturns, &adjusted, &adjFrom, &adjTo, &postedAdj); err != nil {
+			return err
 		}
-	}
-	// W64 the books say the same: one fee_charge of what was charged (none
-	// for nothing), and the fee_returns of what went back, each its refund's
-	wantCharges := 1
-	if charged == 0 {
-		wantCharges = 0
-	}
-	if charges != wantCharges || postedCharge != charged {
-		fail("W64 charged %d, the books hold %d fee_charge of %d", charged, charges, postedCharge)
-	}
-	if postedBack != returned || strayReturns > 0 {
-		fail("W64 gave back %d, the books hold %d fee_return of %d (%d not their refund's)", returned, returns, postedBack, strayReturns)
-	}
-	return bad, nil
+		fail := func(f string, v ...any) { bad.fail(id, f, v...) }
+		// FW6 only a completed order is charged, once
+		if isCharged && !completed {
+			fail("FW6 the platform fee was charged on an order that is not completed (%s)", status)
+		}
+		if postedAdj != adjusted || (!isCharged && adjusted != 0) {
+			fail("FW15 corrected by %d on the order (charged %v), the books hold %d of fee_adjust", adjusted, isCharged, postedAdj)
+		}
+		if !isCharged && (charges > 0 || returns > 0) {
+			fail("W64 %d fee_charge and %d fee_return journals on an order no fee was charged on", charges, returns)
+		}
+		if !isCharged {
+			return nil
+		}
+		// FW3, FW4 the base is one amount from what was sold and from what is paid
+		if base != paid {
+			fail("FW3 the platform fee's base is %d from what was sold, %d from what is paid", base, paid)
+		}
+		// FW5 the fee charged is the rate on the base, capped
+		want := pricing.PlatformFee(base, rate, cap)
+		if charged != want {
+			fail("FW5 charged %d: %d at %dbp (cap %d, %s) gives %d", charged, base, rate, cap, source, want)
+		}
+		// FW7 what refunds took off is what their rows say, and the fee now is
+		// no more than the rate on what is left of the order; of an order the
+		// platform corrected, the share of it the correction left (FW15)
+		if returned != backRows || fee != charged-returned+adjusted || (adjFrom == 0 && fee != lastAfter) {
+			fail("FW7 fee %d after giving back %d (corrected by %d); the refunds' rows say %d after giving back %d", fee, returned, adjusted,
+				lastAfter, backRows)
+		}
+		if refundBase != nil {
+			if most := pricing.FeeCorrected(pricing.PlatformFee(*refundBase, rate, cap), adjFrom, adjTo); fee > most {
+				fail("FW7 fee %d, more than %d, on an order that comes to %d after refunds (%dbp, cap %d, corrected to %d of %d)", fee, most,
+					*refundBase, rate, cap, adjTo, adjFrom)
+			}
+		}
+		// W64 the books say the same: one fee_charge of what was charged (none
+		// for nothing), and the fee_returns of what went back, each its refund's
+		wantCharges := 1
+		if charged == 0 {
+			wantCharges = 0
+		}
+		if charges != wantCharges || postedCharge != charged {
+			fail("W64 charged %d, the books hold %d fee_charge of %d", charged, charges, postedCharge)
+		}
+		if postedBack != returned || strayReturns > 0 {
+			fail("W64 gave back %d, the books hold %d fee_return of %d (%d not their refund's)", returned, returns, postedBack, strayReturns)
+		}
+		return nil
+	})
 }
 
 // checkFeeBooks checks the merchants' fee books whole (W63–W67): each
@@ -443,12 +449,12 @@ func checkFeeBooks(ctx context.Context, q Querier) ([]string, error) {
 		WHERE x.net <> f.fee OR x.charges <> CASE WHEN f.charged > 0 THEN 1 ELSE 0 END ORDER BY 1`); err != nil {
 		return nil, err
 	}
+	odd := orderProblems{}
+	if err := checkOrdersFee(ctx, q, orders, odd); err != nil {
+		return nil, err
+	}
 	for _, id := range orders {
-		more, err := checkOrderFee(ctx, q, id)
-		if err != nil {
-			return nil, err
-		}
-		for _, s := range more {
+		for _, s := range odd[id] {
 			fail("order %d: %s", id, s)
 		}
 	}

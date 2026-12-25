@@ -29,44 +29,51 @@ const subsidyJournalSQL = `(SELECT count(DISTINCT j.id) AS n,
 // went in whole before. And what its refunds by dish left of that (BT1) is
 // what came back out, refund by refund (W72).
 func checkOrderSubsidy(ctx context.Context, q Querier, orderID int64) ([]string, error) {
-	var subsidy, n, posted int64
-	var booked *int64
-	var want, touched bool
-	err := q.QueryRow(ctx, `SELECT o.platform_subsidy, o.subsidy_booked, `+subsidyWantSQL+`, x.n, x.posted,
+	p := orderProblems{}
+	err := checkOrdersSubsidy(ctx, q, []int64{orderID}, p)
+	return p[orderID], err
+}
+
+// checkOrdersSubsidy is checkOrderSubsidy for many orders at once.
+func checkOrdersSubsidy(ctx context.Context, q Querier, ids []int64, bad orderProblems) error {
+	var touched []int64
+	err := rowsEach(ctx, q, `SELECT o.id, o.platform_subsidy, COALESCE(o.subsidy_booked, 0), `+subsidyWantSQL+`, x.n, x.posted,
 			EXISTS (SELECT 1 FROM order_subsidy_returns r WHERE r.order_id = o.id)
 				OR EXISTS (SELECT 1 FROM wallet_journals j WHERE j.kind = 'mb_coupon_back' AND j.order_id = o.id)
-		FROM orders o JOIN branches b ON b.id = o.branch_id CROSS JOIN LATERAL `+subsidyJournalSQL+` x WHERE o.id = $1`, orderID).
-		Scan(&subsidy, &booked, &want, &n, &posted, &touched)
-	if isNoRows(err) {
-		return nil, nil
-	} else if err != nil {
-		return nil, err
-	}
-	var is int64
-	if booked != nil {
-		is = *booked
-	}
-	var should int64
-	if want {
-		should = subsidy
-	}
-	var bad []string
-	if is != should || posted != should || n != min(should, 1) {
-		bad = append(bad, fmt.Sprintf("W70 the platform's coupons took %d off the order (in the merchant's balance as it is completed: %v): the order says %d is there, %d mb_coupon of %d",
-			subsidy, want, is, n, posted))
-	}
-	if subsidy == 0 && !touched {
-		return bad, nil
+		FROM orders o JOIN branches b ON b.id = o.branch_id CROSS JOIN LATERAL `+subsidyJournalSQL+` x WHERE o.id = ANY($1)`,
+		[]any{ids}, func(r pgx.Rows) error {
+			var id, subsidy, is, n, posted int64
+			var want, back bool
+			if err := r.Scan(&id, &subsidy, &is, &want, &n, &posted, &back); err != nil {
+				return err
+			}
+			var should int64
+			if want {
+				should = subsidy
+			}
+			if is != should || posted != should || n != min(should, 1) {
+				bad.fail(id, "W70 the platform's coupons took %d off the order (in the merchant's balance as it is completed: %v): the order says %d is there, %d mb_coupon of %d",
+					subsidy, want, is, n, posted)
+			}
+			if subsidy != 0 || back {
+				touched = append(touched, id)
+			}
+			return nil
+		})
+	if err != nil || len(touched) == 0 {
+		return err
 	}
 	// BT1, W72 what its refunds left of them, and what came back out
-	err = rowsEach(ctx, q, subsidyReturnsSQL+` WHERE o.id = $1`, []any{orderID}, func(r pgx.Rows) error {
+	return rowsEach(ctx, q, subsidyReturnsSQL+` WHERE o.id = ANY($1)`, []any{touched}, func(r pgx.Rows) error {
 		f, err := scanSubsidyReturns(r)
-		if err == nil {
-			bad = append(bad, f.problems()...)
+		if err != nil {
+			return err
 		}
-		return err
+		for _, p := range f.problems() {
+			bad.fail(f.order, "%s", p)
+		}
+		return nil
 	})
-	return bad, err
 }
 
 // orderEmptiedSQL says of an order o that refunds gave back every dish
@@ -284,12 +291,12 @@ func checkMerchantBalances(ctx context.Context, q Querier) ([]string, error) {
 		ORDER BY 1`); err != nil {
 		return nil, err
 	}
+	odd := orderProblems{}
+	if err := checkOrdersSubsidy(ctx, q, orders, odd); err != nil {
+		return nil, err
+	}
 	for _, id := range orders {
-		more, err := checkOrderSubsidy(ctx, q, id)
-		if err != nil {
-			return nil, err
-		}
-		for _, p := range more {
+		for _, p := range odd[id] {
 			fail("order %d: %s", id, p)
 		}
 	}
