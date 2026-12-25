@@ -16,6 +16,7 @@ import '../../chat' // its words: send, sending, a picture
 import { cardKey, cardLink, claimFromCard, lookCards, type CardRef, type CardView } from '../../cards'
 import { loadCustomer, loginRoute } from '../../customer'
 import { intlTag, t } from '../../i18n'
+import { tick as tickBox } from '../../tick'
 import { useLive } from '../../live'
 import { communityError, joinCommunity, myCommunity } from '../../posts'
 import { checkoutPath, storePath } from '../../site'
@@ -1126,7 +1127,7 @@ async function refuse(m: GroupMsg) {
           <div class="row between"><span>{{ view.me.nickname || '—' }}</span><router-link to="/me/community" class="btn link small">{{ t('grp.edit_name') }}</router-link></div>
           <p class="small muted">{{ t('grp.my_name_hint') }}</p>
           <label class="row between gc-switch"><span>{{ t('grp.notify') }}</span>
-            <input type="checkbox" :checked="view.me.notify" :disabled="busy" data-testid="gc-notify" @change="setNotify(($event.target as HTMLInputElement).checked)" /></label>
+            <input type="checkbox" :checked="view.me.notify" :disabled="busy" data-testid="gc-notify" @change="tickBox($event, setNotify, () => !!view?.me.notify)" /></label>
           <p class="small muted">{{ t('grp.notify_hint') }}</p>
           <router-link v-if="view.slug" class="btn block" :to="`/chat/${view.slug}`" data-testid="gc-private">{{ t('grp.private') }}</router-link>
           <h4>{{ t('grp.rules') }}</h4>

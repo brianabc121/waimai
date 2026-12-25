@@ -181,7 +181,7 @@ const about = (p: MeetupPerson) => [tab.value === 'out' ? t('hz.mine.' + p.statu
                   <button type="button" class="btn small" :disabled="busy" @click="decide(p, 'decline')">{{ t('hz.m.decline') }}</button>
                 </template>
                 <button v-else-if="p.status === 'going' && live" type="button" class="btn small" :disabled="busy" data-testid="sm-remove" @click="decide(p, 'remove')">{{ t('hz.m.remove') }}</button>
-                <template v-else-if="p.status === 'going' && m.noshow_open && !p.arrived_at">
+                <template v-else-if="p.status === 'going' && m.noshow_open && !p.arrived_at && !p.noshow_done">
                   <button v-if="p.noshow_at" type="button" class="btn small" :disabled="busy" @click="decide(p, 'clear')">{{ t('hz.ci.undo') }}</button>
                   <button v-else type="button" class="btn small" :disabled="busy" @click="decide(p, 'noshow')">{{ t('hz.ns.mark') }}</button>
                 </template>

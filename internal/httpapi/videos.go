@@ -47,7 +47,13 @@ func (s *Server) videoRoutes(api, auth, admin *gin.RouterGroup) {
 }
 
 func (s *Server) videoAt(c *gin.Context, file string) {
-	url, err := s.App.VideoLocation(c, c.Param("token"), file)
+	url, err := s.App.VideoLocation(c, c.Param("token"), file, app.FileViewer{})
+	if err != nil {
+		// not out in a post: whose it is, or the platform, is asked for only now
+		if who := s.fileViewer(c); who.CustomerID != 0 || who.Staff != nil || who.Platform {
+			url, err = s.App.VideoLocation(c, c.Param("token"), file, who)
+		}
+	}
 	if err != nil {
 		fail(c, err)
 		return

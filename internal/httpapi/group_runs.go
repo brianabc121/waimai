@@ -115,7 +115,7 @@ func (s *Server) groupRunRoutes(auth *gin.RouterGroup) {
 	// a code's picture, or a customer's screenshot of a transfer to the store
 	auth.GET("/merchant/branches/:bid/pay-files/:id", s.withBranch(pPayCodesRead, func(c *gin.Context, bid int64) {
 		if id, ok := idParam(c, "id"); ok {
-			f, err := s.App.StorePayFile(c, bid, id)
+			f, err := s.App.StorePayFile(c, currentUser(c), bid, id)
 			sendFile(c, f, err, "private, max-age=300", "private, no-store")
 		}
 	}))

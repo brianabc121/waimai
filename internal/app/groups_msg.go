@@ -1112,17 +1112,24 @@ func (a *App) groupCardsOK(ctx context.Context, q Querier, g *chatGroup, sender 
 	return cardsOfBody(stored), nil
 }
 
-// groupReplyTo finds the message answered: one the sender can see.
-func groupReplyTo(ctx context.Context, q Querier, groupID, seq int64) (id, customerID int64, author string, err error) {
+// groupReplyTo finds the message answered: one that is still there, and that
+// the member answering (0: the store) reads: what is quoted of it is shown to
+// them, so not one from before what they see (sees: customerSees, ownSees;
+// ZQ13), nor a grey line, which nobody wrote.
+func groupReplyTo(ctx context.Context, q Querier, groupID, customerID, seq int64, sees string) (id, author int64, err error) {
 	if seq <= 0 {
-		return 0, 0, "", nil
+		return 0, 0, nil
 	}
-	err = q.QueryRow(ctx, `SELECT id, coalesce(customer_id, 0), author FROM chat_group_messages
-		WHERE group_id=$1 AND seq=$2 AND status IN ('published', 'folded')`, groupID, seq).Scan(&id, &customerID, &author)
+	args := []any{groupID, customerID, seq}
+	if customerID == 0 {
+		sees = `m.group_id = $1 AND $2::bigint = 0`
+	}
+	err = q.QueryRow(ctx, `SELECT m.id, coalesce(m.customer_id, 0) FROM chat_group_messages m
+		WHERE `+sees+` AND m.seq = $3 AND m.status IN ('published', 'folded') AND m.kind <> 'sys'`, args...).Scan(&id, &author)
 	if isNoRows(err) {
-		return 0, 0, "", ErrValidation("the message answered is gone")
+		return 0, 0, ErrValidation("the message answered is gone")
 	}
-	return id, customerID, author, err
+	return id, author, err
 }
 
 // putGroupMsg writes a message and moves the group on.
@@ -1166,7 +1173,7 @@ func (a *App) putGroupMsg(ctx context.Context, tx pgx.Tx, r groupMsgRow) (id, se
 	if err != nil {
 		return 0, 0, err
 	}
-	setLast := `, last_at=now(), last_kind=$2, last_text=$3, last_sealed=$4`
+	setLast := `, last_at=now(), last_kind=$2, last_text=$3, last_sealed=$4, last_msg_seq = last_seq + 1`
 	if r.Status != "published" || r.Quiet {
 		setLast = ``
 	}
@@ -1212,12 +1219,19 @@ type groupAlertJob struct {
 	Author int64 `json:"author,omitempty"`
 }
 
+// notHidden is the condition on a member m that they did not hide who wrote
+// (author, an argument: the customer, 0 for the store): what one does not see
+// calls nobody to the group.
+func notHidden(author string) string {
+	return `NOT EXISTS (SELECT 1 FROM chat_group_hides h WHERE h.group_id = m.group_id AND h.customer_id = m.customer_id AND h.hidden_id = ` + author + `)`
+}
+
 // queueNotify asks the job to tell the members who want every message, when
 // any of them are due one.
 func queueNotify(ctx context.Context, tx pgx.Tx, groupID, seq, author int64, gapMinutes int) error {
 	var due bool
-	if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM chat_group_members WHERE group_id=$1 AND notify AND left_at IS NULL
-		AND customer_id IS DISTINCT FROM $2 AND (notified_at IS NULL OR notified_at < now() - make_interval(mins => $3)))`,
+	if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM chat_group_members m WHERE m.group_id=$1 AND m.notify AND m.left_at IS NULL
+		AND m.customer_id IS DISTINCT FROM $2 AND `+notHidden("$2")+` AND (m.notified_at IS NULL OR m.notified_at < now() - make_interval(mins => $3)))`,
 		groupID, author, gapMinutes).Scan(&due); err != nil || !due {
 		return err
 	}
@@ -1372,7 +1386,7 @@ func (a *App) GroupSend(ctx context.Context, customerID, groupID int64, in Group
 				return err
 			}
 		}
-		replyID, _, _, err := groupReplyTo(ctx, tx, groupID, in.ReplyTo)
+		replyID, _, err := groupReplyTo(ctx, tx, groupID, customerID, in.ReplyTo, customerSees(rules.HistoryDays))
 		if err != nil {
 			return err
 		}
@@ -1589,7 +1603,7 @@ func (a *App) GroupStaffSend(ctx context.Context, branchID int64, u *User, group
 				return errNoOffers(room)
 			}
 		}
-		replyID, replyCustomer, _, err := groupReplyTo(ctx, tx, groupID, in.ReplyTo)
+		replyID, replyCustomer, err := groupReplyTo(ctx, tx, groupID, 0, in.ReplyTo, "")
 		if err != nil {
 			return err
 		}
@@ -1742,9 +1756,10 @@ func (a *App) runGroupAlert(ctx context.Context, j groupAlertJob) error {
 		if err != nil {
 			return err
 		}
-		rows, err := a.DB.Query(ctx, `UPDATE chat_group_members SET notified_at=now() WHERE group_id=$1 AND notify AND left_at IS NULL
-			AND customer_id IS DISTINCT FROM $2 AND read_seq < $3 AND (notified_at IS NULL OR notified_at < now() - make_interval(mins => $4))
-			RETURNING customer_id`, g.ID, j.Author, j.Seq, rules.NotifyGapMinutes)
+		rows, err := a.DB.Query(ctx, `UPDATE chat_group_members m SET notified_at=now() WHERE m.group_id=$1 AND m.notify AND m.left_at IS NULL
+			AND m.customer_id IS DISTINCT FROM $2 AND `+notHidden("$2")+` AND m.read_seq < $3
+			AND (m.notified_at IS NULL OR m.notified_at < now() - make_interval(mins => $4))
+			RETURNING m.customer_id`, g.ID, j.Author, j.Seq, rules.NotifyGapMinutes)
 		if err != nil {
 			return err
 		}
@@ -1924,6 +1939,8 @@ func (a *App) reviewGroupImageBy(ctx context.Context, r CommunityRules, g *chatG
 			return aiVerdict{Verdict: "violation", Rule: 3, Reason: "测试：违规"}
 		case strings.Contains(s, "stubsuspect"):
 			return aiVerdict{Verdict: "suspect", Rule: 2, Reason: "测试：可疑"}
+		case strings.Contains(s, "stuberror"):
+			return aiVerdict{Verdict: "error", Reason: "stub failure"}
 		}
 		return aiVerdict{Verdict: "pass", Reason: "stub"}
 	}

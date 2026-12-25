@@ -83,7 +83,7 @@ func TestGroupRunPayFirst(t *testing.T) {
 	_, err = a.SaveStorePayCode(ctx, r.branchID, 1_000_000, r.owner, app.StorePayCodeIn{FileID: file})
 	wantCode(t, err, "VALIDATION")
 	gc := r.payCode(t)
-	if _, err := a.StorePayFile(ctx, r.branchID, theirs); err == nil {
+	if _, err := a.StorePayFile(ctx, r.owner, r.branchID, theirs); err == nil {
 		t.Fatal("a store reads another's code")
 	}
 
@@ -133,7 +133,9 @@ func TestGroupRunPayFirst(t *testing.T) {
 	o, err = a.ClaimRunPay(ctx, tok, annID, app.RunPayIn{ChannelID: gc, ProofID: pic, Ref: "GC-778", Amount: i64(16000)})
 	noErr(t, err)
 	checked(t, "transfer sent", o.ID)
-	_, err = a.ClaimRunPay(ctx, tok, annID, app.RunPayIn{ChannelID: gc, ProofID: proof(t, tok, annID)})
+	_, err = a.ClaimRunPay(ctx, tok, annID, app.RunPayIn{ChannelID: gc, ProofID: pic})
+	wantCode(t, err, "RUN_PAY_WAITING")
+	_, err = a.AddRunPayProof(ctx, tok, annID, app.Upload{Data: smallJPEG(t)})
 	wantCode(t, err, "RUN_PAY_WAITING")
 	// sent, it takes nothing more (SJ46)
 	_, err = a.CustomerAddon(ctx, tok, uniq("k"), app.AddonInput{Items: []app.QuoteLineInput{runLine(r.tea, 1)}})
@@ -144,7 +146,7 @@ func TestGroupRunPayFirst(t *testing.T) {
 		rows[0].Claim.Amount != 16000 || rows[0].Claim.Method != "GCash" || rows[0].Claim.Ref != "GC-778" {
 		t.Fatalf("the store's list: %s", toJSON(t, rows))
 	}
-	if _, err := a.StorePayFile(ctx, r.branchID, rows[0].Claim.FileID); err != nil {
+	if _, err := a.StorePayFile(ctx, r.owner, r.branchID, rows[0].Claim.FileID); err != nil {
 		t.Fatalf("the store reads the screenshot: %v", err)
 	}
 	// not seen: she may send again; the order is as it was
@@ -187,7 +189,8 @@ func TestGroupRunPayFirst(t *testing.T) {
 	// Bob sends a screenshot the store does not look at before the deadline
 	b := r.place(t, run, bob, runLine(r.tea, 1))
 	btok := r.token
-	_, err = a.ClaimRunPay(ctx, btok, bobID, app.RunPayIn{ChannelID: gc, ProofID: proof(t, btok, bobID)})
+	bobPic := proof(t, btok, bobID)
+	_, err = a.ClaimRunPay(ctx, btok, bobID, app.RunPayIn{ChannelID: gc, ProofID: bobPic})
 	noErr(t, err)
 	// the way of being paid stays once people ordered (SJ42)
 	edit := first
@@ -213,7 +216,7 @@ func TestGroupRunPayFirst(t *testing.T) {
 	_, err = a.Accept(ctx, b.ID, 0, r.staff)
 	wantCode(t, err, "RUN_UNPAID")
 	// after the deadline it cannot be sent again: one not seen is cancelled
-	_, err = a.ClaimRunPay(ctx, btok, bobID, app.RunPayIn{ChannelID: gc, ProofID: proof(t, btok, bobID)})
+	_, err = a.ClaimRunPay(ctx, btok, bobID, app.RunPayIn{ChannelID: gc, ProofID: bobPic})
 	wantCode(t, err, "RUN_CLOSED")
 	_, err = a.DecideRunPay(ctx, r.branchID, run.ID, b.ID, payWord(t, b.ID, false), r.owner)
 	noErr(t, err)

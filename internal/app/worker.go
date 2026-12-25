@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"os"
 	"strings"
+	"sync"
 	"time"
 	"unicode/utf8"
 )
@@ -165,6 +166,7 @@ type Worker struct {
 	embedded        bool
 	startedAt       time.Time
 	lastCleanup     time.Time
+	lastBooks       time.Time
 	lastAttribution time.Time
 	lastTrips       time.Time
 	lastDomains     time.Time
@@ -255,6 +257,7 @@ func (w *Worker) Tick(ctx context.Context) {
 	w.tickVideo(ctx)
 	w.tickJobs(ctx)
 	w.tickSlow(ctx)
+	w.tickBooks(ctx)
 	w.tickOrders(ctx)
 }
 
@@ -320,8 +323,30 @@ func (w *Worker) tickOrders(ctx context.Context) {
 	}
 }
 
+// tickBooks is the lane of the money books: the platform's statements and
+// fees, then the check of the books (docs/BALANCE_CHECK.md §5.4), in this
+// order, for the check goes by what the ones before it booked and decided.
+// It is a loop of its own because the check of everything, once a day, takes
+// longer the more orders there are: it held back the posts, the checklists'
+// and the meetups' reminders (docs/RECOMPUTE_DESIGN.md CF7).
+func (w *Worker) tickBooks(ctx context.Context) {
+	if time.Since(w.lastBooks) <= cleanupInterval {
+		return
+	}
+	a := w.app
+	// apart from the cleanup so that nothing there keeps the monthly
+	// statements from being written (review 2e50bcc M03)
+	w.runTask(ctx, "settlements", a.MakeSettlements)
+	w.runTask(ctx, "fee_notes", a.FeeNotes)
+	// who is stopped for what it owes, as far as time decides it: a pass
+	// that ended, an oldest fee standing too long (FW12)
+	w.runTask(ctx, "fee_watch", a.FeeWatch)
+	w.runTask(ctx, "wallet_check", a.WalletCheckDue)
+	w.lastBooks = time.Now()
+}
+
 // tickSlow is the loop of the housekeeping that may take a while; the
-// quick jobs have tickJobs.
+// quick jobs have tickJobs, the money books tickBooks.
 func (w *Worker) tickSlow(ctx context.Context) {
 	a := w.app
 	w.runTask(ctx, "assist_sweep", a.AssistSweep)
@@ -413,14 +438,6 @@ func (w *Worker) tickSlow(ctx context.Context) {
 	}
 	if time.Since(w.lastCleanup) > cleanupInterval {
 		w.runTask(ctx, "cleanup", func(ctx context.Context) (int, error) { return 0, a.Cleanup(ctx) })
-		// the platform's monthly statements, apart from the cleanup so that
-		// nothing there keeps them from being written (review 2e50bcc M03)
-		w.runTask(ctx, "settlements", a.MakeSettlements)
-		w.runTask(ctx, "fee_notes", a.FeeNotes)
-		// who is stopped for what it owes, as far as time decides it: a pass
-		// that ended, an oldest fee standing too long (FW12)
-		w.runTask(ctx, "fee_watch", a.FeeWatch)
-		w.runTask(ctx, "wallet_check", a.WalletCheckDue)
 		w.runTask(ctx, "opening_reminders", a.RemindPreparing)
 		w.runTask(ctx, "new_stores", a.SweepNewStores)
 		w.runTask(ctx, "assist_nightly", a.AssistNightly)
@@ -498,37 +515,17 @@ func (w *Worker) Stop() {
 
 // RunWorker loops until ctx is cancelled: the order timers and the heartbeat
 // in one loop, the quick jobs (texts, pushes, alerts) in another, the
-// housekeeping in a third, and the long jobs and the media in their own.
+// housekeeping in a third, and the money books, the long jobs and the media
+// in their own.
 func (a *App) RunWorker(ctx context.Context, logf func(string, ...any), embedded bool) {
 	w := a.NewWorker(logf, embedded)
 	defer w.Stop()
-	jobs, slow, long, files, videos := make(chan struct{}), make(chan struct{}), make(chan struct{}), make(chan struct{}), make(chan struct{})
-	go func() {
-		defer close(jobs)
-		loop(ctx, w.tickJobs)
-	}()
-	go func() {
-		defer close(slow)
-		loop(ctx, w.tickSlow)
-	}()
-	go func() {
-		defer close(long)
-		loop(ctx, w.tickLong)
-	}()
-	go func() {
-		defer close(files)
-		loop(ctx, w.tickMedia)
-	}()
-	go func() {
-		defer close(videos)
-		loop(ctx, w.tickVideo)
-	}()
+	var lanes sync.WaitGroup
+	for _, tick := range []func(context.Context){w.tickJobs, w.tickSlow, w.tickBooks, w.tickLong, w.tickMedia, w.tickVideo} {
+		lanes.Go(func() { loop(ctx, tick) })
+	}
 	loop(ctx, w.tickOrders)
-	<-jobs
-	<-slow
-	<-long
-	<-files
-	<-videos
+	lanes.Wait()
 }
 
 func loop(ctx context.Context, turn func(context.Context)) {

@@ -16,6 +16,7 @@ package app
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"slices"
 	"strings"
@@ -184,9 +185,42 @@ func (a *App) AddStorePayFile(ctx context.Context, branchID, userID, customerID 
 }
 
 // StorePayFile is one of the store's pictures to its staff: a code, or the
-// screenshot a customer sent with one of its orders.
-func (a *App) StorePayFile(ctx context.Context, branchID, id int64) (File, error) {
+// screenshot a customer sent with one of its orders, which only who works
+// for the order's brand sees, as the run it is of (§20.3; review d70f746
+// B43-16).
+func (a *App) StorePayFile(ctx context.Context, u *User, branchID, id int64) (File, error) {
+	var kind string
+	var brand *int64
+	err := a.DB.QueryRow(ctx, `SELECT f.kind, (SELECT o.brand_id FROM order_pay_claims c JOIN orders o ON o.id = c.order_id
+			WHERE c.file_id = f.id ORDER BY c.id DESC LIMIT 1)
+		FROM store_pay_files f WHERE f.id=$1 AND f.branch_id=$2`, id, branchID).Scan(&kind, &brand)
+	if isNoRows(err) {
+		return File{}, ErrNotFound
+	} else if err != nil {
+		return File{}, err
+	}
+	if kind == "proof" {
+		if brand == nil {
+			return File{}, ErrNotFound
+		}
+		if err := groupMayUse(u, branchID, *brand); err != nil {
+			return File{}, err
+		}
+	}
 	return a.fileBy(ctx, ErrNotFound, `SELECT f.image, f.object FROM store_pay_files f WHERE f.id=$1 AND f.branch_id=$2`, id, branchID)
+}
+
+// How long a customer's screenshot of a transfer is kept: one sent with no
+// transfer (the page was closed, what was left to pay had changed) a day,
+// one the store has looked at runProofDays (review d70f746 B43-28). What
+// the store decided, and the reference, stay with the order.
+const runProofDays = 90
+
+var runProofCleanup = []string{
+	`DELETE FROM store_pay_files f WHERE f.kind = 'proof' AND f.created_at < now() - interval '1 day'
+		AND NOT EXISTS (SELECT 1 FROM order_pay_claims c WHERE c.file_id = f.id)`,
+	fmt.Sprintf(`DELETE FROM store_pay_files f USING order_pay_claims c WHERE c.file_id = f.id AND f.kind = 'proof'
+		AND c.status <> 'submitted' AND c.decided_at < now() - interval '%d days'`, runProofDays),
 }
 
 // ---- the customer's side (SJ44, SJ45) ----
@@ -203,18 +237,19 @@ type RunPayWay struct {
 
 // PayClaim is a transfer a customer said they made.
 type PayClaim struct {
-	ID        int64      `json:"id"`
-	ChannelID int64      `json:"channel_id"`
-	Method    string     `json:"method"`
-	Amount    int64      `json:"amount"`
-	Ref       string     `json:"ref"`
+	ID        int64  `json:"id"`
+	ChannelID int64  `json:"channel_id"`
+	Method    string `json:"method"`
+	Amount    int64  `json:"amount"`
+	Ref       string `json:"ref"`
+	// FileID: its screenshot, 0 once it is no longer kept (runProofCleanup)
 	FileID    int64      `json:"file_id"`
 	Status    string     `json:"status"` // submitted, confirmed, refused
 	CreatedAt time.Time  `json:"created_at"`
 	DecidedAt *time.Time `json:"decided_at,omitempty"`
 }
 
-const payClaimCols = `c.id, c.channel_id, c.method, c.amount, c.ref, c.file_id, c.status, c.created_at, c.decided_at`
+const payClaimCols = `c.id, c.channel_id, c.method, c.amount, c.ref, COALESCE(c.file_id, 0), c.status, c.created_at, c.decided_at`
 
 func scanPayClaim(row pgx.Row) (*PayClaim, error) {
 	var c PayClaim
@@ -310,9 +345,27 @@ func (a *App) RunPayCode(ctx context.Context, token string, customerID, channelI
 // AddRunPayProof keeps the screenshot of a transfer the customer of an
 // order of a run paid first sends.
 func (a *App) AddRunPayProof(ctx context.Context, token string, customerID int64, up Upload) (int64, error) {
-	_, _, branchID, err := runPayOrder(ctx, a.DB, token, customerID)
+	orderID, _, branchID, err := runPayOrder(ctx, a.DB, token, customerID)
 	if err != nil {
 		return 0, err
+	}
+	// only while there is something to pay, as ClaimRunPay takes it
+	var acceptance string
+	if err := a.DB.QueryRow(ctx, `SELECT acceptance_status FROM orders WHERE id=$1`, orderID).Scan(&acceptance); err != nil {
+		return 0, err
+	}
+	if acceptance != "pending" {
+		return 0, ErrInvalidState("the order is closed")
+	}
+	p, err := runPayOf(ctx, a.DB, orderID)
+	if err != nil {
+		return 0, err
+	}
+	if p == nil || p.Paid {
+		return 0, ErrInvalidState("the order is paid already")
+	}
+	if p.Claim != nil && p.Claim.Status == "submitted" {
+		return 0, errRunPayWait
 	}
 	return a.AddStorePayFile(ctx, branchID, 0, customerID, up)
 }

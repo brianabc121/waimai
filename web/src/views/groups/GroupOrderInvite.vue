@@ -7,6 +7,7 @@ import { computed, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { clientId, myGroups, sendToGroup, type MyGroup } from '../../groups'
 import { t } from '../../i18n'
+import { tick } from '../../tick'
 import { whenShort } from '../../groups'
 import { gorderError, goLinkUrl, groupOrder, resetGroupLink, setGroupLink, type GOrderView } from '../../groupOrders'
 import { drawInvite, inviteQR } from '../../ownGroups'
@@ -109,7 +110,7 @@ async function sendTo(g: MyGroup) {
       <template v-if="open">
         <div class="card me-rows" data-testid="goi-set">
           <label><span class="ugs-two"><b>{{ t('ug.go.link_on') }}</b><small>{{ t('ug.go.link_on_h') }}</small></span>
-            <input class="v" type="checkbox" :checked="!!v.link_on" :disabled="busy" data-testid="goi-link-on" @change="toggle(($event.target as HTMLInputElement).checked)" /></label>
+            <input class="v" type="checkbox" :checked="!!v.link_on" :disabled="busy" data-testid="goi-link-on" @change="tick($event, toggle, () => !!v?.link_on)" /></label>
           <button type="button" class="ugs-red" :disabled="busy" data-testid="goi-reset" @click="reset">{{ t('ug.go.link_reset') }}</button>
         </div>
       </template>

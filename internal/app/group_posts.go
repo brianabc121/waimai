@@ -258,15 +258,18 @@ func groupPostGate(ctx context.Context, q Querier, postID, customerID int64, wri
 	if err != nil || audience != "groups" {
 		return err
 	}
+	// in more than one of the groups it went to (the brand's fans' group and
+	// the one of a meetup of its): muted in any of them, no words under it
+	// (review d70f746 B38…-2: it went by whichever row came first)
+	var in int
 	var muted *time.Time
-	err = q.QueryRow(ctx, `SELECT m.muted_until FROM post_groups pg JOIN chat_group_members m ON m.group_id = pg.group_id
+	if err := q.QueryRow(ctx, `SELECT count(*), max(m.muted_until) FROM post_groups pg JOIN chat_group_members m ON m.group_id = pg.group_id
 			JOIN chat_groups g ON g.id = pg.group_id
-		WHERE pg.post_id=$1 AND m.customer_id=$2 AND m.left_at IS NULL AND g.status='active' LIMIT 1`, postID, customerID).Scan(&muted)
-	if isNoRows(err) {
-		return errPostNotFound
-	}
-	if err != nil {
+		WHERE pg.post_id=$1 AND m.customer_id=$2 AND m.left_at IS NULL AND g.status='active'`, postID, customerID).Scan(&in, &muted); err != nil {
 		return err
+	}
+	if in == 0 {
+		return errPostNotFound
 	}
 	if writing && muted != nil && muted.After(time.Now()) {
 		return errCantSpeak("muted", muted)

@@ -378,7 +378,12 @@ type phoneStops struct {
 	MuteRule int
 	Market   bool
 	Hire     bool
+	// Groups: they make no groups of their own, Meetups: they hold no meetups
+	Groups  bool
+	Meetups bool
 }
+
+func (st phoneStops) any() bool { return st.Muted || st.Market || st.Hire || st.Groups || st.Meetups }
 
 func (a *App) phoneStopHash(phone string) []byte {
 	m := hmac.New(sha256.New, a.Secret)
@@ -388,12 +393,30 @@ func (a *App) phoneStopHash(phone string) []byte {
 
 // stopsOf reads the stops running on an account as it is closed: those for
 // ever, to keep under the number; timed says one with an end still runs
-// (the account waits for it).
+// (the account waits for it). Every stop the platform puts on an account is
+// read here: one left out ends with the account (review d70f746 B24-11, M3-3:
+// the stops on videos, own groups and meetups were not).
 func stopsOf(ctx context.Context, tx pgx.Tx, customerID int64) (st phoneStops, timed bool, err error) {
-	var muted, market, hire *time.Time
+	var muted, market, hire, meetups *time.Time
 	if err := tx.QueryRow(ctx, `SELECT (SELECT muted_until FROM community_profiles WHERE customer_id=$1),
 			(SELECT market_off_until FROM community_profiles WHERE customer_id=$1),
-			(SELECT hire_off_until FROM customers WHERE id=$1)`, customerID).Scan(&muted, &market, &hire); err != nil {
+			(SELECT hire_off_until FROM customers WHERE id=$1),
+			(SELECT meetup_blocked_until FROM community_profiles WHERE customer_id=$1)`, customerID).Scan(&muted, &market, &hire, &meetups); err != nil {
+		return st, false, err
+	}
+	rules, err := readOwnRules(ctx, tx)
+	if err != nil {
+		return st, false, err
+	}
+	noGroups, groups, err := ownBlock(ctx, tx, rules, customerID)
+	if err != nil {
+		return st, false, err
+	}
+	if noGroups && groups == nil {
+		groups = &stopForEver
+	}
+	videos, err := videoStop(ctx, tx, customerID, 0)
+	if err != nil {
 		return st, false, err
 	}
 	now := time.Now()
@@ -407,7 +430,8 @@ func stopsOf(ctx context.Context, tx pgx.Tx, customerID int64) (st phoneStops, t
 		}
 		return true
 	}
-	st.Muted, st.Market, st.Hire = read(muted), read(market), read(hire)
+	st.Muted, st.Market, st.Hire, st.Groups, st.Meetups = read(muted), read(market), read(hire), read(groups), read(meetups)
+	read(videos) // always has an end
 	if st.Muted {
 		err = tx.QueryRow(ctx, `SELECT COALESCE((SELECT rule FROM moderation_actions WHERE customer_id=$1 AND kind IN ('mute', 'severe')
 			AND days < 0 AND lifted_at IS NULL AND appeal <> 'overturned' ORDER BY id DESC LIMIT 1), 0)`, customerID).Scan(&st.MuteRule)
@@ -423,8 +447,8 @@ func stopsOf(ctx context.Context, tx pgx.Tx, customerID int64) (st phoneStops, t
 // why, can appeal, and a later mute lifted does not take this one with it.
 func (a *App) carryStops(ctx context.Context, tx pgx.Tx, customerID int64, phone string) error {
 	var st phoneStops
-	err := tx.QueryRow(ctx, `DELETE FROM phone_stops WHERE phone_hash=$1 RETURNING muted, mute_rule, market_off, hire_off`,
-		a.phoneStopHash(phone)).Scan(&st.Muted, &st.MuteRule, &st.Market, &st.Hire)
+	err := tx.QueryRow(ctx, `DELETE FROM phone_stops WHERE phone_hash=$1 RETURNING muted, mute_rule, market_off, hire_off, groups_off, meetups_off`,
+		a.phoneStopHash(phone)).Scan(&st.Muted, &st.MuteRule, &st.Market, &st.Hire, &st.Groups, &st.Meetups)
 	if isNoRows(err) {
 		return nil
 	} else if err != nil {
@@ -435,15 +459,22 @@ func (a *App) carryStops(ctx context.Context, tx pgx.Tx, customerID int64, phone
 			return err
 		}
 	}
-	if !st.Muted && !st.Market {
+	if st.Groups {
+		if _, err := tx.Exec(ctx, `INSERT INTO own_group_blocks (customer_id, until, note) VALUES ($1, NULL, '这个号码以前的账号注销时还不能建群，随号码保留')
+			ON CONFLICT (customer_id) DO UPDATE SET until=NULL`, customerID); err != nil {
+			return err
+		}
+	}
+	if !st.Muted && !st.Market && !st.Meetups {
 		return nil
 	}
 	if _, err := communityProfile(ctx, tx, customerID); err != nil {
 		return err
 	}
 	if _, err := tx.Exec(ctx, `UPDATE community_profiles SET muted_until = CASE WHEN $2 THEN $4 ELSE muted_until END,
-			market_off_until = CASE WHEN $3 THEN $4 ELSE market_off_until END WHERE customer_id=$1`,
-		customerID, st.Muted, st.Market, stopForEver); err != nil {
+			market_off_until = CASE WHEN $3 THEN $4 ELSE market_off_until END,
+			meetup_blocked_until = CASE WHEN $5 THEN $6 ELSE meetup_blocked_until END WHERE customer_id=$1`,
+		customerID, st.Muted, st.Market, stopForEver, st.Meetups, meetupForever); err != nil {
 		return err
 	}
 	if st.Muted {
@@ -498,12 +529,14 @@ func (a *App) CloseAccount(ctx context.Context, customerID int64, confirm string
 		if timed {
 			return errCloseStopped
 		}
-		if stops.Muted || stops.Market || stops.Hire {
-			if _, err := tx.Exec(ctx, `INSERT INTO phone_stops (phone_hash, muted, mute_rule, market_off, hire_off) VALUES ($1,$2,$3,$4,$5)
+		if stops.any() {
+			if _, err := tx.Exec(ctx, `INSERT INTO phone_stops (phone_hash, muted, mute_rule, market_off, hire_off, groups_off, meetups_off)
+				VALUES ($1,$2,$3,$4,$5,$6,$7)
 				ON CONFLICT (phone_hash) DO UPDATE SET muted = phone_stops.muted OR EXCLUDED.muted,
 					mute_rule = CASE WHEN EXCLUDED.muted THEN EXCLUDED.mute_rule ELSE phone_stops.mute_rule END,
-					market_off = phone_stops.market_off OR EXCLUDED.market_off, hire_off = phone_stops.hire_off OR EXCLUDED.hire_off, kept_at = now()`,
-				a.phoneStopHash(phone), stops.Muted, stops.MuteRule, stops.Market, stops.Hire); err != nil {
+					market_off = phone_stops.market_off OR EXCLUDED.market_off, hire_off = phone_stops.hire_off OR EXCLUDED.hire_off,
+					groups_off = phone_stops.groups_off OR EXCLUDED.groups_off, meetups_off = phone_stops.meetups_off OR EXCLUDED.meetups_off, kept_at = now()`,
+				a.phoneStopHash(phone), stops.Muted, stops.MuteRule, stops.Market, stops.Hire, stops.Groups, stops.Meetups); err != nil {
 				return err
 			}
 		}

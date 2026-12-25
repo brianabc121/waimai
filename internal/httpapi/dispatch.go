@@ -27,6 +27,7 @@ func (s *Server) dispatchBoard(c *gin.Context) {
 		fail(c, err)
 		return
 	}
+	ridersForKey(c, b.Riders)
 	c.JSON(200, b)
 }
 

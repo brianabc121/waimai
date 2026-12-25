@@ -675,7 +675,9 @@ func (a *App) startPlanRun(ctx context.Context, p *placeRow, b *Branch, due time
 			return "error", nil, err
 		}
 	}
-	if u == nil || !u.MayUseBrand(p.branchID, p.brandID) {
+	// who may no longer run group orders sets none off either (review d70f746
+	// B43-18)
+	if u == nil || !u.MayUseBrand(p.branchID, p.brandID) || !u.Can(p.branchID, PermGroupManage) {
 		return "sender_gone", nil, nil
 	}
 	// a store paused, not opened, or that may only look for what it owes the

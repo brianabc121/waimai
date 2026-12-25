@@ -109,7 +109,7 @@ func (a *App) CustomerProfile(ctx context.Context, customerID int64) (*Profile, 
 // SaveNickname sets the name the customer is greeted by. Empty goes back to
 // showing the phone number.
 func (a *App) SaveNickname(ctx context.Context, customerID int64, nickname string) (*Profile, error) {
-	nickname = strings.Join(strings.Fields(nickname), " ")
+	nickname = strings.Join(strings.Fields(noInvisible(nickname)), " ")
 	if utf8.RuneCountInString(nickname) > 20 {
 		return nil, ErrValidation("the nickname is at most 20 characters")
 	}

@@ -443,6 +443,9 @@ func (a *App) CreatePosts(ctx context.Context, branchID, userID int64, in PostIn
 		if err != nil {
 			return err
 		}
+		if err := storeVideoIn(ctx, tx, branchID, nil, media); err != nil {
+			return err
+		}
 		mediaJSON, _ := json.Marshal(media)
 		status, at := postStatusFor(in.PublishAt)
 		comments := in.CommentsOn == nil || *in.CommentsOn
@@ -636,6 +639,9 @@ func (a *App) EditPost(ctx context.Context, branchID, postID int64, in PostIn) e
 		}
 		media, err := a.readPostMedia(ctx, tx, branchID, in.Media)
 		if err != nil {
+			return err
+		}
+		if err := storeVideoIn(ctx, tx, branchID, wasMedia, media); err != nil {
 			return err
 		}
 		// a run's post keeps its run, closed or not; no other post takes one
@@ -1185,7 +1191,7 @@ func (a *App) StoreFeed(ctx context.Context, slug string, brandID int64, v PostV
 	if err != nil {
 		return nil, err
 	}
-	rows, err := a.DB.Query(ctx, `SELECT `+postCols+` FROM posts p WHERE p.brand_id=$1 AND p.author='brand' AND p.status='published' AND `+postPublicSQL+`
+	rows, err := a.DB.Query(ctx, `SELECT `+postCols+` FROM posts p WHERE p.brand_id=$1 AND p.author='brand' AND p.status='published' AND `+brandPublicSQL+`
 		ORDER BY p.pinned_at DESC NULLS LAST, p.publish_at DESC, p.id DESC LIMIT $2 OFFSET $3`, br.ID, postPageSize+1, offset)
 	if err != nil {
 		return nil, err
@@ -1225,7 +1231,7 @@ type StoreFeedInfo struct {
 
 func storeFeedInfo(ctx context.Context, q Querier, brandID int64) (StoreFeedInfo, error) {
 	var f StoreFeedInfo
-	err := q.QueryRow(ctx, `SELECT count(*), max(publish_at) FROM posts p WHERE brand_id=$1 AND author='brand' AND status='published' AND `+postPublicSQL,
+	err := q.QueryRow(ctx, `SELECT count(*), max(publish_at) FROM posts p WHERE brand_id=$1 AND author='brand' AND status='published' AND `+brandPublicSQL,
 		brandID).Scan(&f.Count, &f.Latest)
 	return f, err
 }

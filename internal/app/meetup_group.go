@@ -18,6 +18,7 @@ package app
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"slices"
@@ -233,7 +234,8 @@ func (a *App) closeMeetupGroup(ctx context.Context, tx pgx.Tx, m *meetupRow, byU
 // rest out (HZ40): after a sign-up, a leave, a host's yes or no, a place
 // from the wait list. Its host stays. One in it before signing up who signs
 // up (going, waiting for a place or for the host) stays with no time on
-// them (HZ82); one who did not sign up yet stays on their time.
+// them, and goes with a no from the host or no place at the deadline (HZ82);
+// one who did not sign up yet stays on their time.
 func (a *App) meetupGroupSync(ctx context.Context, tx pgx.Tx, meetupID int64, who ...int64) error {
 	if len(who) == 0 {
 		return nil
@@ -262,6 +264,13 @@ func (a *App) meetupGroupSync(ctx context.Context, tx pgx.Tx, meetupID int64, wh
 		in := m != nil && m.in()
 		switch {
 		case want && !in:
+			// the platform stopped it, or takes nobody in for now: nor by a
+			// sign-up. They come in from its page once it takes people again
+			if err := meetupGroupTakes(ctx, tx, g); errors.As(err, new(*Error)) {
+				continue
+			} else if err != nil {
+				return err
+			}
 			// kept out of the group, or of the brand's groups: not by their sign-up either
 			if banned, err := meetupBanned(ctx, tx, g, c); err != nil {
 				return err
@@ -281,7 +290,7 @@ func (a *App) meetupGroupSync(ctx context.Context, tx pgx.Tx, meetupID int64, wh
 				return err
 			}
 			changed = true
-		case in && m.MeetupUntil != nil:
+		case in && m.MeetupUntil != nil && status != "declined" && status != "missed" && status != "removed":
 			// not signed up yet: on their time
 		case !want && in && status != "going":
 			how := "self"
@@ -636,8 +645,13 @@ func (a *App) JoinMeetupGroup(ctx context.Context, customerID, id int64, in Meet
 			out.GroupID, out.Until = g.ID, me.MeetupUntil
 			return nil
 		}
-		if slices.Contains([]string{"declined", "removed"}, s.role) {
-			return Err(http.StatusForbidden, "MEETUP_NOT_LET_IN", "its host did not let you in")
+		if no, err := notLetIn(ctx, tx, m, s, customerID); err != nil {
+			return err
+		} else if no {
+			return errMeetupNotLetIn
+		}
+		if err := meetupGroupTakes(ctx, tx, g); err != nil {
+			return err
 		}
 		if banned, err := meetupBanned(ctx, tx, g, customerID); err != nil {
 			return err
@@ -688,7 +702,21 @@ func (a *App) JoinMeetupGroup(ctx context.Context, customerID, id int64, in Meet
 			return errMeetupPreMany(most)
 		}
 		if !m.GroupAsk && lately < meetupPreHour && letGo < meetupPreRemoved {
-			until := m.preUntil(time.Now())
+			// left by themselves and back again: the time runs from when they
+			// first came in (HZ81), not anew each time
+			var first *time.Time
+			if err := tx.QueryRow(ctx, `SELECT min(at) FROM chat_group_log WHERE group_id=$1 AND customer_id=$2 AND action='join' AND source='meetup_pre'`,
+				g.ID, customerID).Scan(&first); err != nil {
+				return err
+			}
+			now := time.Now()
+			until := m.preUntil(now)
+			if first != nil {
+				until = m.preUntil(*first)
+			}
+			if !until.After(now) {
+				return errMeetupPreOut
+			}
 			if err := a.meetupPreAdmit(ctx, tx, g, customerID, until); err != nil {
 				return err
 			}
@@ -727,6 +755,17 @@ func (a *App) JoinMeetupGroup(ctx context.Context, customerID, id int64, in Meet
 		return nil, err
 	}
 	return out, nil
+}
+
+// meetupGroupTakes: an own group the platform paused, or that takes nobody
+// in for now, takes nobody of its meetup either (ZQ24, ZQ27, HZ41). A
+// store's group the platform left to its staff takes people as the brand's
+// others do: they read it.
+func meetupGroupTakes(ctx context.Context, q Querier, g *chatGroup) error {
+	if !g.own() {
+		return nil
+	}
+	return ownTakes(ctx, q, g)
 }
 
 // WithdrawMeetupGroupAsk takes back one's asking into a meetup's group.
@@ -791,6 +830,15 @@ func (a *App) meetupAskDecide(ctx context.Context, tx pgx.Tx, g *chatGroup, who 
 		return err
 	} else if mb.in() {
 		return nil
+	}
+	if err := meetupGroupTakes(ctx, tx, g); err != nil {
+		return err
+	}
+	// kept out since they asked (HZ89)
+	if banned, err := meetupBanned(ctx, tx, g, who); err != nil {
+		return err
+	} else if banned {
+		return errTheyBanned
 	}
 	var role string
 	if err := tx.QueryRow(ctx, `SELECT coalesce((SELECT status FROM meetup_people WHERE meetup_id=$1 AND customer_id=$2), '')`, m.ID, who).

@@ -319,7 +319,6 @@ type GroupRunPublic struct {
 	// Counted, CountedGoods: what counts for 成团 (GroupRun)
 	Counted      int            `json:"counted"`
 	CountedGoods int64          `json:"counted_goods"`
-	Goods        int64          `json:"goods"`
 	Items        []GroupRunItem `json:"items"`
 	Note         string         `json:"note,omitempty"`
 	Status       string         `json:"status"`
@@ -366,9 +365,13 @@ func (a *App) GroupRunByCode(ctx context.Context, code string, customerID int64)
 	v := &GroupRunPublic{ID: id, Code: r.code, Slug: br.Slug, Store: br.Name, Mode: r.mode, PlaceName: r.placeName, PlaceLine: r.placeLine,
 		PlaceLat: r.lat, PlaceLng: r.lng, ServeAt: r.serveAt, ClosesAt: r.closesAt, Fee: r.fee, MinOrder: r.minOrder,
 		Currency: full.Currency, NeedOrders: r.needOrders, NeedAmount: r.needAmount, MaxOrders: r.maxOrders, Orders: full.Orders,
-		Counted: full.Counted, CountedGoods: full.CountedGoods,
-		Goods: full.Goods, Items: full.Items, Note: r.note, Status: r.status, EndReason: r.endReason, BrandID: r.brandID,
+		Counted: full.Counted, Items: full.Items, Note: r.note, Status: r.status, EndReason: r.endReason, BrandID: r.brandID,
 		WaitMinutes: r.wait, Pay: r.pay}
+	// what the store sold in it is the store's; only where the run goes by
+	// an amount does its page say how far it is (review d70f746 B43-19)
+	if r.needAmount != nil {
+		v.CountedGoods = full.CountedGoods
+	}
 	if err := a.DB.QueryRow(ctx, `SELECT timezone, logo_url FROM branches WHERE id=$1`, r.branchID).Scan(&v.Timezone, &v.Logo); err != nil {
 		return nil, err
 	}

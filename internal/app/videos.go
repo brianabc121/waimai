@@ -272,6 +272,14 @@ func scanVideo(row pgx.Row) (*video, error) {
 // raw: the pieces are slices of the file as it was.
 func (v *video) raw() bool { return v.route != "local" }
 
+// longest is how long the video may come out, in seconds: as long as it was
+// begun with, what the phone counts differently aside. The minutes a video
+// may have, and the day's, are held against what it was begun with (review
+// d70f746 B49-2: begun as 60 seconds, a file of half an hour went through).
+func (v *video) longest() int {
+	return min(int(math.Ceil(v.end-v.start))+3, media.LongMaxSec)
+}
+
 // partKey is where a piece waits in the private bucket; a chat's is sealed.
 func (v *video) partKey(n int) string {
 	if v.chat() {
@@ -478,6 +486,49 @@ func storeVideoWhy(ctx context.Context, tx pgx.Tx, branchID int64) (string, *tim
 		return "", nil, err
 	}
 	return "country", nil, nil
+}
+
+// errVideoTakenDown: the platform took a post with this video down.
+var errVideoTakenDown = Err(http.StatusConflict, "VIDEO_TAKEN_DOWN", "the platform took down a post with this video: it is not posted again")
+
+// videoTakenDown refuses a video the platform took down in a post of the same
+// writer, and did not let out again when asked to look once more: written
+// into another post it would be out at once (review d70f746 B49-4). One still
+// out in another post of theirs was not what that post was taken down for.
+func videoTakenDown(ctx context.Context, q Querier, customerID, branchID int64, m PostMedia) error {
+	var gone bool
+	if err := q.QueryRow(ctx, `SELECT coalesce(bool_or(status = 'removed') AND NOT bool_or(status IN ('published', 'folded')), false) FROM posts
+			WHERE CASE WHEN $1::bigint <> 0 THEN customer_id = $1 AND author = 'customer'
+			ELSE branch_id = $2 AND author = 'brand' END AND media->0->>'t' = 'video' AND media->0->>'url' = $3`,
+		customerID, branchID, m.URL).Scan(&gone); err != nil {
+		return err
+	}
+	if gone {
+		return errVideoTakenDown
+	}
+	return nil
+}
+
+// storeVideoIn checks the video a store puts into a post, new to the post
+// (was is what the post held): the store may send videos now, as when it sent
+// this one (review d70f746 B49-15), and it was not taken down.
+func storeVideoIn(ctx context.Context, tx pgx.Tx, branchID int64, was []byte, media []PostMedia) error {
+	if len(media) != 1 || media[0].T != "video" {
+		return nil
+	}
+	var before []PostMedia
+	_ = json.Unmarshal(was, &before)
+	if len(before) == 1 && before[0].URL == media[0].URL {
+		return nil
+	}
+	why, until, err := storeVideoWhy(ctx, tx, branchID)
+	if err != nil {
+		return err
+	}
+	if why != "" {
+		return errVideoWhy(why, until)
+	}
+	return videoTakenDown(ctx, tx, 0, branchID, media[0])
 }
 
 // mayPostVideo is whether a store may send a short video through this server:
@@ -972,6 +1023,13 @@ func (a *App) VideoToRaw(ctx context.Context, actor UploadActor, id int64) (*Vid
 		if err := in.clean(rules); err != nil {
 			return err
 		}
+		// kept in the database it is a minute at most, and a small file, as
+		// when it is begun (review d70f746 B49-6)
+		if v.chat() && a.uploadStore() == nil {
+			if err := in.plainChat(); err != nil {
+				return err
+			}
+		}
 		if _, err := tx.Exec(ctx, `DELETE FROM video_parts WHERE video_id=$1`, id); err != nil {
 			return err
 		}
@@ -987,10 +1045,12 @@ func (a *App) VideoToRaw(ctx context.Context, actor UploadActor, id int64) (*Vid
 	return a.Video(ctx, actor, id)
 }
 
-// Video answers how far a video is, to those of its store.
+// Video answers how far a video is: a post's to those of its store who write
+// its posts, a chat's only to who sent it (review d70f746 B49-18: the other
+// staff read whom it went to).
 func (a *App) Video(ctx context.Context, actor UploadActor, id int64) (*VideoView, error) {
-	v, err := scanVideo(a.DB.QueryRow(ctx, `SELECT `+videoCols+` FROM videos WHERE id=$1 AND CASE WHEN $4::bigint <> 0 THEN branch_id = $4
-		ELSE actor_type=$2 AND actor_id=$3 END`, id, actor.Type, actor.ID, actor.Branch))
+	v, err := scanVideo(a.DB.QueryRow(ctx, `SELECT `+videoCols+` FROM videos WHERE id=$1 AND ($4::bigint = 0 OR branch_id = $4)
+		AND (($4::bigint <> 0 AND use = 'post') OR (actor_type=$2 AND actor_id=$3))`, id, actor.Type, actor.ID, actor.Branch))
 	if err != nil {
 		return nil, err
 	}
@@ -1044,23 +1104,36 @@ func (a *App) dropVideoParts(ctx context.Context, v *video) {
 // copy at 480p.
 var videoFiles = map[string]string{"": "object", "poster": "poster_object", "small": "small_object"}
 
-// VideoLocation answers where a file of a finished video (videoFiles) is read from.
-func (a *App) VideoLocation(ctx context.Context, token, file string) (string, error) {
+// VideoLocation answers where a file of a finished video (videoFiles) is read
+// from. Anybody reads one that is out in a post; before that only who sent it
+// does, and the platform, which looks at it (§6.5, §10.2; review d70f746
+// B49-1: whoever had the link watched one the model had held).
+func (a *App) VideoLocation(ctx context.Context, token, file string, who FileViewer) (string, error) {
 	store := a.objects()
 	if store == nil {
 		return "", errVideoNotFound
 	}
-	var key string
-	// one whose posts were all taken down is not given out any more
-	err := a.DB.QueryRow(ctx, `SELECT u.key FROM videos v JOIN uploads u ON u.token = v.`+videoFiles[file]+`
-		WHERE v.token=$1 AND v.use='post' AND u.state='ready' AND u.bucket='public'
-			AND (NOT EXISTS (SELECT 1 FROM posts WHERE `+postVideoID+` = v.id)
-				OR EXISTS (SELECT 1 FROM posts WHERE `+postVideoID+` = v.id AND status NOT IN ('deleted', 'removed')))`, token).Scan(&key)
+	var key, actor string
+	var actorID, branchID int64
+	var out, gone bool
+	// one whose posts were all taken down is not given out any more, but to
+	// the platform
+	err := a.DB.QueryRow(ctx, `SELECT u.key, v.actor_type, v.actor_id, coalesce(v.branch_id, 0),
+			EXISTS (SELECT 1 FROM posts WHERE `+postVideoID+` = v.id AND status IN ('published', 'folded')),
+			EXISTS (SELECT 1 FROM posts WHERE `+postVideoID+` = v.id)
+				AND NOT EXISTS (SELECT 1 FROM posts WHERE `+postVideoID+` = v.id AND status NOT IN ('deleted', 'removed'))
+		FROM videos v JOIN uploads u ON u.token = v.`+videoFiles[file]+`
+		WHERE v.token=$1 AND v.use='post' AND u.state='ready' AND u.bucket='public'`, token).Scan(&key, &actor, &actorID, &branchID, &out, &gone)
 	if isNoRows(err) {
 		return "", errVideoNotFound
 	}
 	if err != nil {
 		return "", err
+	}
+	theirs := actor == "customer" && who.CustomerID != 0 && who.CustomerID == actorID ||
+		actor == "staff" && who.staffMay(branchID, PermPostWrite)
+	if !out && !who.Platform && (gone || !theirs) {
+		return "", errVideoNotFound
 	}
 	return store.PublicURL(key), nil
 }

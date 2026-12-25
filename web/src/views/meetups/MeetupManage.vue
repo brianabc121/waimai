@@ -14,6 +14,7 @@
 import { computed, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { t } from '../../i18n'
+import { tick } from '../../tick'
 import {
   MEETUP_GROUP_HOURS, cancelMeetup, countText, decideMeetupGroupAsk, extendMeetup, goAnyway, leftText, meetupDecide, meetupError, meetupGroupAsks,
   meetupGroupPeople, meetupPage, meetupPeople, meetupSeriesDo, newMeetupLink, ownMeetup, progressText, setMeetupCheckin, setMeetupGroup, spanText,
@@ -90,9 +91,9 @@ const group = (on: boolean) => {
   if (!m.value || (!on && !confirm(t('hz.m.group_off_ok')))) return
   void act(() => setMeetupGroup(m.value!.id, on, { ask: m.value!.group_ask, hours: m.value!.group_hours }))
 }
-const groupSet = (how: { ask?: boolean; hours?: number }) => {
+const groupSet = async (how: { ask?: boolean; hours?: number }) => {
   const x = m.value
-  if (x) void act(() => setMeetupGroup(x.id, true, { ask: how.ask ?? !!x.group_ask, hours: how.hours ?? x.group_hours }), t('saved'))
+  if (x) await act(() => setMeetupGroup(x.id, true, { ask: how.ask ?? !!x.group_ask, hours: how.hours ?? x.group_hours }), t('saved'))
 }
 const letGo = (p: MeetupGroupPerson) => {
   const x = m.value
@@ -162,7 +163,7 @@ const initial = (p: MeetupPerson) => [...p.name][0] ?? ''
             <span><b>{{ asks.length }}</b><small>{{ t('hz.m.g.asks') }}</small></span></div>
           <template v-if="mayGroup">
             <label class="ck sw"><span>{{ t('hz.m.g.ask') }}</span>
-              <input type="checkbox" :checked="!!m.group_ask" :disabled="busy" data-testid="meetup-group-ask" @change="groupSet({ ask: ($event.target as HTMLInputElement).checked })" /></label>
+              <input type="checkbox" :checked="!!m.group_ask" :disabled="busy" data-testid="meetup-group-ask" @change="tick($event, on => groupSet({ ask: on }), () => !!m?.group_ask)" /></label>
             <label class="ck sw"><span>{{ t('hz.m.g.hours') }}<small>{{ t('hz.m.g.hours_sub') }}</small></span>
               <select :value="m.group_hours" :disabled="busy" data-testid="meetup-group-hours" @change="groupSet({ hours: Number(($event.target as HTMLSelectElement).value) })">
                 <option v-for="h in MEETUP_GROUP_HOURS" :key="h" :value="h">{{ t('hz.f.group_hour', { n: h }) }}</option></select></label>
@@ -230,7 +231,7 @@ const initial = (p: MeetupPerson) => [...p.name][0] ?? ''
               <button type="button" class="btn small" :disabled="busy" data-testid="meetup-decline" @click="decide(p, 'decline')">{{ t('hz.m.decline') }}</button>
             </template>
             <button v-else-if="p.status === 'going' && live" type="button" class="btn small" :disabled="busy" data-testid="meetup-remove" @click="decide(p, 'remove')">{{ t('hz.m.remove') }}</button>
-            <template v-else-if="p.status === 'going' && m.noshow_open && !p.arrived_at">
+            <template v-else-if="p.status === 'going' && m.noshow_open && !p.arrived_at && !p.noshow_done">
               <button v-if="p.noshow_at" type="button" class="btn small" :disabled="busy" @click="decide(p, 'clear')">{{ t('hz.ci.undo') }}</button>
               <button v-else type="button" class="btn small" :disabled="busy" data-testid="meetup-mark-noshow" @click="decide(p, 'noshow')">{{ t('hz.ns.mark') }}</button>
             </template>

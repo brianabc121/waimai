@@ -161,7 +161,7 @@ func (a *App) runVideoMake(ctx context.Context, id int64, render bool) error {
 	if err != nil {
 		return err
 	}
-	in := media.LongIn{Segs: !v.raw(), Render: render, MaxSec: media.LongMaxSec, Side: v.format.Side, FPS: v.format.FPS, Kbps: v.format.Kbps,
+	in := media.LongIn{Segs: !v.raw(), Render: render, MaxSec: v.longest(), Side: v.format.Side, FPS: v.format.FPS, Kbps: v.format.Kbps,
 		Every: float64(rules.EverySecs)}
 	if v.chat() {
 		// a conversation of two is not looked at, a group's is (Q8)

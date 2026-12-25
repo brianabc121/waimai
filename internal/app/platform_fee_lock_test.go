@@ -172,8 +172,14 @@ func TestPlatformFeeLockOnlyLooks(t *testing.T) {
 	_, err = a.SetFeePass(ctx, admin, s.merchantID, app.FeePassInput{Until: time.Now().Add(time.Hour)})
 	wantCode(t, err, "VALIDATION")
 	until := time.Now().Add(time.Hour)
+	noErr(t, a.RunJobs(ctx))
+	texts := feeTexts(t)
 	sum, err := a.SetFeePass(ctx, admin, s.merchantID, app.FeePassInput{Until: until, Note: "银行慢"})
 	noErr(t, err)
+	noErr(t, a.RunJobs(ctx))
+	if got := texts[s.branchID]; len(got) != 1 || !strings.Contains(got[0], "临时放行到") || strings.Contains(got[0], "银行慢") {
+		t.Fatalf("the store is told until when, not the platform's reason (review d70f746 B44-4): %q", got)
+	}
 	if sum.Locked || !sum.Stopped || sum.PassUntil == nil || sum.PassNote != "银行慢" || !sum.Books[0].Locked {
 		t.Fatalf("let through: %+v", sum)
 	}
