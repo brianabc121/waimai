@@ -39,9 +39,11 @@ const FeeLockDialog = defineAsyncComponent(() => import('./views/FeeLockDialog.v
 // a video on its way, on whichever page (docs/PLAZA_VIDEO_DESIGN.md §6.3)
 const VideoPill = defineAsyncComponent(() => import('./video/VideoPill.vue'))
 const ChatVideoPill = defineAsyncComponent(() => import('./video/ChatVideoPill.vue'))
-// the helper, on the pages that have one, once the page is up (docs/HELPER_DESIGN.md §5)
+// the helper, on the pages that have one, once the page is up and only where
+// the platform has it on: none of it is downloaded elsewhere (docs/HELPER_DESIGN.md §5)
 const HelperRoot = defineAsyncComponent(() => import('./help/HelperRoot.vue'))
-const helperSide = computed(() => !popped && !!sideOf(route.path))
+const helperOn = ref<Record<string, boolean>>({})
+const helperSide = computed(() => { const s = sideOf(route.path); return !popped && !!s && !!helperOn.value[s] })
 const settled = ref(false)
 onMounted(() => {
   const w = window as Window & { requestIdleCallback?: (f: () => void, o?: { timeout: number }) => number }
@@ -49,7 +51,7 @@ onMounted(() => {
   else setTimeout(() => { settled.value = true }, 1200)
 })
 const sandbox = ref(false)
-get<{ sandbox?: boolean }>('/config').then(c => { sandbox.value = !!c.sandbox }, () => {})
+get<{ sandbox?: boolean; helper?: Record<string, boolean> }>('/config').then(c => { sandbox.value = !!c.sandbox; helperOn.value = c.helper ?? {} }, () => {})
 
 // the lists kept: the four channels of the plaza and a person's page
 const KEEP = ['PlazaHome', 'NewsHome', 'MarketHome', 'JobsHome', 'PersonPage']
