@@ -63,6 +63,7 @@ make balance-check      # = make pricing-check + 余额接口测试
 | 商家拼单必须先付款（余额够自动扣、截单没付取消、取消拼单） | `internal/app/balance_check_test.go`（`TestBalanceSampleGroupRunPayFirst`）、`group_runs_pay_test.go`（`TestGroupRunPayFirst`） | 第 4 节 B-S81 逐分相等：余额够付整张单的下单自动记 `spend`（E 300.00 → 110.00），不够的一分不扣（F 50.00 不动），取消后 `return`（E 回到 300.00）；转账付的不进账本，取消后照 P6 提示退给顾客；不加新凭证种类；每步 `checked`、`walletClean` |
 | 按日期找凭证换了查法（docs/PERFORMANCE_DESIGN.md P10） | `internal/app/day_range_test.go`（`TestBalanceSampleBS90_TheStoresDay`、`TestOnDaysIsTheStoresDay`、`TestPricingSampleS79_FirstAndLastMomentOfADay`） | 第 4 节 B-S90 逐分相等：同一批凭证，店在基里巴斯、马尼拉、帕果帕果时分别只算在当地那一天，前后一天都是 0；不改记账，凭证和账户不变 |
 | 核对换了查法：一次查一批订单（docs/RECOMPUTE_DESIGN.md CF7） | `internal/app/wallet_orders_check_test.go`（`TestBalanceSampleBS91_OrdersCheckedTogether`、`TestBooksLaneHoldsNothingBack`）、`zz_pricecheck_test.go`（`TestBooksTogetherAsAlone`） | 第 4 节 B-S91 逐字相等：一批里坏了两张，只说那两张；把 app 包所有测试留下的订单用 26 种办法弄坏，一张一张查和一起查，每张单报的问题必须一字不差，22 条逐单规则每条都要报到；核对卡住时别的后台任务照跑；不改记账，凭证和账户不变 |
+| 过完月份的服务费月账单存下来，每小时核对从上次查到的地方接着算（docs/RECOMPUTE_DESIGN.md CF5、CF9、CF10） | `internal/app/fee_months_test.go`（`TestBalanceSampleBS96_FeeMonthsKept`、`TestFeeLinePages`、`TestHourlyCheckGoesOnFromBefore`、`TestFeeLineKindsAreTheBooks`）、`zz_pricecheck_test.go`（`TestFeeMonthsOverAll`） | 第 4 节 B-S96 逐分相等：三个月的月账单，存之前现算、存之后读存的，一字不差；改坏存的金额、笔数、多出一行都查得出，页面当场改回现算；所有测试留下的服务费账，存的每个月 = 账本现算，最近一个月的月底 = 现在欠的；店铺流水换了查法，150 家店的行和合计与按账户挑出来的一样；不改记账，凭证和账户不变 |
 | 接口 | `internal/httpapi/wallet_test.go`、`me_test.go`、`staff_money_test.go`、`staff_money2_test.go` | 流水、日终试算、权限、幂等键；员工付款收钱、往来账、收据照片；采购、付供应商、月结单、离职 |
 
 CI 每个 PR 都跑 `go test ./...`，上面的 Go 部分都在里面。
@@ -347,6 +348,7 @@ W1–W15 原来写在 PRICING_CHECK.md 第 2.3 节，这里是全量；新增的
 | W76 | **推广金充值到账才记、一笔只记一次，一张截图只用一次**（同服务费付款的 W65）：每笔平台确认了的充值（`tg_topups.status` = confirmed 或 revoked）恰好一张 `tg_pay`（键 `tg_pay:充值id`），金额 = 确认的金额，平台操作记录里有一行 `tg.topup_confirmed`（平台自己记的是 `tg.receipt`）；撤销了的恰好再有一张 `tg_pay_revoke` 指着那张、金额相等，有一行 `tg.topup_revoked`；提交着、驳回、撤回的没有凭证。截图是这个商户自己传的，两笔充值不能用同一张，充值和服务费付款（`fee_payments.proof_file`）也不能用同一张。每个商户每种币种 `tg_paid` 账户记的 = 没撤销的充值确认金额之和 | 全账本（`checkTgBooks`）+ 数据库约束（一张截图一笔充值的唯一索引；提交时锁住截图那一行再查两边） |
 | W77 | **商家余额转推广金：两边相等，只有管理员手动这一条路；推广金和别的账之间没有别的路**（同 W66）：每条 `kind` = `tg` 的提现在推广金账恰好一张 `tg_from_mb`（键 `tg_from_mb:提现id`），金额 = 提现金额 = 商家余额那边 `mb_to_tg` 的金额（W71）；撤销了的恰好再有一张 `tg_from_mb_revoke` 指着它、金额相等，没撤销的没有；没有不属于任何提现的 `tg_from_mb` / `tg_from_mb_revoke`；每个商户每种币种 `tg_from_mb` 账户的余额 = −(没撤销的 `tg` 提现之和) = −`mb_tg`。**没有任何凭证同时动推广金的账户和别的账户**（服务费的、商家余额的、顾客的）：转一笔是两本账各一张凭证 | 全账本（`checkTgBooks`） |
 | W78 | **只追加、按规则表；平台动推广金的每一笔都有人、有原因、有记录**：规则表里 `tg_` 凭证只能动推广金的五个账户，`mb_to_tg`、`mb_to_tg_revoke` 只能动 `mb_balance`、`mb_tg`；推广金的每张凭证操作人是管理员（整点的点击费 `tg_charge` 是系统），平台退回点击的 `tg_click_back` 有原因、有一行 `tg.click_back`，撤销的凭证备注不空、`reverses` 指着原来那张；每笔退回了的（`tg_refunds.status` = paid 或 revoked）恰好一张 `tg_refund`（键 `tg_refund:退回id`），金额 = 退回的金额，有付款日期和转账单号、一行 `tg.refund_paid`；撤销了的恰好再有一张 `tg_refund_revoke` 指着它、金额相等，有一行 `tg.refund_revoked`；申请着、驳回、撤回的没有凭证；没有不属于任何充值或退回的 `tg_pay`、`tg_refund` 和它们的撤销凭证；`tg_out` 账户记的 = 没撤销的退回之和 | 全账本（`checkTgBooks`）+ 数据库约束（一个商户一种币种只有一笔等着的退回） |
+| W79 | **过完的月份存下来的服务费 = 账本从第一笔加起来的**（docs/RECOMPUTE_DESIGN.md CF9）：每本服务费账（`fee_due`）存到哪个月记在 `fee_months_closed`，那个月和以前的每个月，按凭证种类和订单来源（只有 `fee_charge` 分来源），笔数和金额和账本现算的一样，不多一行也不少一行。每晚验算（`stored_check`：昨天新存的，加三十分之一的账本，30 天一遍）；对不上的记进 `stored_faults`、发告警，这本账的月账单**当场改回从第一笔现算**，存的数等平台管理员看过、点“按现算的重算”才重写。欠多少、停用、付款都不看存的这份，只看账户余额 |
 
 逐单的规则每个 `checked` 都验；全账本的由 `CheckWallet` 查（测试最后、`make pricing-check-db`、线上每小时/每天）。
 
@@ -1935,6 +1937,27 @@ brian 2026-12-24 定：订单完成后又退款，平台补的钱要收回（doc
 - `tg_spent` 87.27 = 记了账的 90.95 − 退回的 3.68（W74）；当天 90.95 = 27 次点击之和，每次的“之前已收”接得上（点击顺序 3.68、3.02、25 × 3.37），最后一次之前已收 90.95 − 3.37 = 87.58，87.58 + 3.37 = 90.95 ≤ 300.00（W75）
 - 推广金四张凭证：`tg_pay`、`tg_charge`、`tg_click_back`、`tg_refund`
 
+### B-S96 三个月的服务费月账单，过完的两个月存下来（`TestBalanceSampleBS96_FeeMonthsKept`，凭证 `fee_charge`、`fee_return`、`fee_pay`、`fee_waive`，规则 W2、W79；docs/RECOMPUTE_DESIGN.md CF9）
+
+不改记账，改的是月账单怎么读：过完的月份存一份，只现算之后的。B-S73 的店：饭 120.00 × 1、面 130.00 × 2、包装费 10.00，一单 390.00；商城 5%，自己的网店 0.5%。
+
+| 月 | 发生了什么 | 凭证 | 月底欠平台 |
+|---|---|---|---|
+| 前两个月 | 甲（商城）390.00 × 5% = 19.50；乙（网店）390.00 × 0.5% = 1.95；月底最后一微秒付 10.00 | `fee_charge` 19.50、1.95，`fee_pay` 10.00 | 19.50 + 1.95 − 10.00 = **11.45** |
+| 上个月 | 1 号 0 点整退甲的饭 120.00 × 5% = 6.00；平台减免 1.50 | `fee_return` 6.00、`fee_waive` 1.50 | 11.45 − 6.00 − 1.50 = **3.95** |
+| 这个月 | 丙（商城）19.50；退乙的饭：剩 270.00 × 0.5% = 1.35，退 1.95 − 1.35 = 0.60 | `fee_charge` 19.50、`fee_return` 0.60 | 3.95 + 19.50 − 0.60 = **22.85** |
+
+- 上个月的单这个月退款，记在这个月；前两个月的账单还是“记 21.45”，不会跟着变。
+- 存下来的五行：前两个月 商城 1 笔 19.50、网店 1 笔 1.95、付款 1 笔 −10.00；上个月 退回 1 笔 −6.00、减免 1 笔 −1.50。存之前和存之后，三个月的月账单一字不差。
+- 这个月又送达一单 19.50：这个月记 39.00、月底 42.35，过完的两个月不动。
+
+故意改坏存的那份（改完由“按现算的重算”写回）：
+
+| 改坏什么 | 应该 |
+|---|---|
+| 前两个月商城的 19.50 改成 29.50 | 验算之前页面显示 31.45（读的是存的）；验算报“存 29.50、现算 19.50”，页面当场回到 21.45；第二晚还是同一条，不重复记 |
+| 减免的笔数 1 改成 5；上个月多写一行更正 0.05 | 各报一条：“× 5、× 1”，“存 0.05、现算 0.00” |
+
 ### HZ-S2 收费活动：报名约名额，到店结账用店铺余额付一部分（`TestBalanceSampleHZS2_ClassMeetup`，凭证 `refund`、`spend`，规则 W1、W4；PRICING_CHECK.md 的 HZ65、样例 HZ-S2；docs/MEETUP_DESIGN.md 第 12 节）
 
 甜心烘焙（价内税 12%，没有包装费和服务费）的活动挂“亲子烘焙体验”一节课，名额价 **800.00**，没有活动和券。Ana 先在本店有退款余额 **300.00**（一张自取单 338.00 退了 300.00 进余额）。
@@ -1982,6 +2005,8 @@ brian 2026-12-24 定：订单完成后又退款，平台补的钱要收回（doc
 订单逐张的规则（W3–W13、W22、W55–W58、FW3–FW7、W64、W70、W72）一次查 5,000 张（`internal/app/wallet_orders_check.go`，docs/RECOMPUTE_DESIGN.md CF7），每批在同一个快照里读，查的时候有人下单付款也不会误报；单张单的检查（`checked`、`make pricing-check-db`）就是一批只有一张，用的是同一份代码，两种查法不会各说各的。核对和平台月结单、服务费提醒、欠费停用在后台任务里单独一条线（`tickBooks`），查全部时不挡着别的任务。
 
 后台任务每小时查一次新记的账（W1、W2、W15、W16、W18、W47、W49、W52 和新动过的订单；W48 跟 W15 一起），每 24 小时查一次全部（再加 W8、W14、W19、W50、W51）。平台服务费账的 W63–W67 和停用状态 W69（`checkFeeBooks`、`checkFeeLocks`）跟全账本检查一起跑。欠费停用另有自己的后台任务 `fee_watch`（每 10 分钟）：只看跟时间走的事（最早一笔拖了多少天、商户单独上限和临时放行到期），不记账；同一轮把新的停用和待确认的付款推到 `WALLET_ALERT_WEBHOOK`（每件事只说一次）。
+
+每小时那次只看新记的明细（docs/RECOMPUTE_DESIGN.md CF10）：动过的账户，W2 从新记的第一笔之前那行的 `balance_after` 接着加，W18 看最后一行的编号，不再每次都从账户的第一笔加起、数起。新记的明细、账户余额和编号有错，一小时内照样报；**有人改了以前的旧明细，由每天那次从第一笔加的全量核对报**（`TestHourlyCheckGoesOnFromBefore`）。关账 `wallet_close_day` 也改成只找那一天的凭证（迁移 00439），写出的每一行和原来一样。
 
 - “新记的”从**上上次**检查记下的编号算起，不是上一次：凭证的编号在写的时候就拿了，提交可能晚一点，上一次检查读最大编号时还没提交的凭证编号比它小，从上上次算起下一个小时还会再查到它（2026-12-01 审查 L10，`TestReviewWalletCheckRereadsLateJournals`）。
 - 同一时间只有一个 worker 在查：先拿会话级的 advisory 锁 `wallet_check`，拿不到就这次不查，不会两个 worker 一起查、重复告警（审查 L11，`TestReviewWalletCheckOneAtATime`）。
