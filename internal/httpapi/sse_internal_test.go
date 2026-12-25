@@ -86,3 +86,64 @@ func TestHubReauthEndsStreams(t *testing.T) {
 		t.Fatal("another store's stream or a screen ended")
 	}
 }
+
+// docs/PERFORMANCE_DESIGN.md P16: a stream that opens says whether anything
+// it would have told of happened in the seconds before, so that the page,
+// which read its snapshot at the same moment, need not read it twice.
+func TestHubSaysUnchanged(t *testing.T) {
+	h := NewHub()
+	defer h.Close()
+	one, two := &subscription{branch: 1}, &subscription{branch: 2}
+	now := time.Now()
+	if h.unchanged(one, now) {
+		t.Fatal("not listening yet: hints may have been missed")
+	}
+	h.listens(true)
+	if !h.unchanged(one, now) {
+		t.Fatal("nothing happened")
+	}
+	h.publish(app.Event{BranchID: 1, OrderID: 9}, false)
+	now = time.Now()
+	if h.unchanged(one, now) || !h.unchanged(two, now) || h.unchanged(&subscription{order: 9}, now) {
+		t.Fatal("a change of store 1's order 9 is told to those it is about, and only them")
+	}
+	// typing changes nothing to read; a new message does
+	h.publish(app.Event{BranchID: 2, Typing: &app.Typing{}}, false)
+	if !h.unchanged(two, time.Now()) {
+		t.Fatal("someone typing is no change")
+	}
+	h.publish(app.Event{BranchID: 2, Chat: &app.ChatHint{}}, false)
+	if h.unchanged(two, time.Now()) {
+		t.Fatal("a new message is one")
+	}
+	// it is forgotten after a while
+	later := time.Now().Add(unchangedFor + time.Second)
+	if !h.unchanged(one, later) || !h.unchanged(two, later) {
+		t.Fatal("still remembered")
+	}
+	// the listener was gone: everyone reads again
+	h.publish(app.Event{}, true)
+	if h.unchanged(&subscription{branch: 3}, time.Now()) {
+		t.Fatal("hints may have been missed")
+	}
+	h.listens(false)
+	if h.unchanged(one, later) {
+		t.Fatal("no longer listening")
+	}
+	// more hints than are kept: nobody is told that nothing changed
+	h = NewHub()
+	defer h.Close()
+	h.listens(true)
+	for range latelyMost + 10 {
+		h.publish(app.Event{BranchID: 5}, false)
+	}
+	if len(h.lately) > latelyMost {
+		t.Fatalf("%d hints kept", len(h.lately))
+	}
+	if h.unchanged(one, time.Now()) {
+		t.Fatal("some hints were dropped")
+	}
+	if !h.unchanged(one, time.Now().Add(unchangedFor+time.Second)) {
+		t.Fatal("dropped long ago")
+	}
+}

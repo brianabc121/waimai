@@ -35,7 +35,6 @@ export const storeReportMeetup = (bid: number, id: number, reason: string, note:
   post(`${B(bid)}/${id}/report`, { reason, note }, { 'Idempotency-Key': newKey() })
 // the dot on the menu (HZ49): customers' meetups at the store since it last looked
 export const meetupsHereNew = ref(0)
-export const storeMeetupBadge = (bid: number) => get<{ here_new: number }>(`${S(bid)}/meetup-badge`)
 // its group, the brand's (docs/MEETUP_GROUP_DESIGN.md HZ89)
 export const setStoreMeetupGroup = (bid: number, id: number, on: boolean, how: { ask?: boolean; hours?: number } = {}) =>
   post(`${B(bid)}/${id}/group`, { on, ...how }, { 'Idempotency-Key': newKey() })

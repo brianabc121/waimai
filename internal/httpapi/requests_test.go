@@ -108,10 +108,10 @@ func TestStaffRequestsOverHTTP(t *testing.T) {
 
 	// the order taker has no request.approve; the manager has it
 	desk.want(403, "FORBIDDEN", "GET", base+"/requests", nil)
-	if b := desk.want(200, "", "GET", base+"/requests/badge", nil); b["todo"] != 0.0 {
+	if b := desk.want(200, "", "GET", base+"/badges?parts=requests", nil); b["requests"] != 0.0 {
 		t.Fatalf("the order taker's badge: %v", b)
 	}
-	if b := mgr.want(200, "", "GET", base+"/requests/badge", nil); b["todo"] != 1.0 {
+	if b := mgr.want(200, "", "GET", base+"/badges?parts=requests", nil); b["requests"] != 1.0 {
 		t.Fatalf("the manager's badge: %v", b)
 	}
 	box := mgr.want(200, "", "GET", base+"/requests?box=todo", nil)

@@ -9,7 +9,7 @@ import '../officeStrings'
 import ItemRows from './ItemRows.vue'
 import { savedRows } from '../itemRows'
 import { kitchenWords } from '../itemWords'
-import { computed, onBeforeUnmount, reactive, ref } from 'vue'
+import { computed, reactive, ref } from 'vue'
 import { ApiError, get, post } from '../api'
 import { both, locale, minutesSince, t, whenText } from '../i18n'
 import { useLive } from '../live'
@@ -77,11 +77,8 @@ async function readCk() {
   const r = await get<{ items: KitchenCk[] }>(`/kitchen/branches/${bid}/checklists?lang=${locale.value}`).catch(() => null)
   if (r) ckItems.value = r.items
 }
-// soon turns late with the clock, not with an event
-const ckTimer = window.setInterval(() => { void readCk() }, 60000)
-onBeforeUnmount(() => window.clearInterval(ckTimer))
 const { online, lastSync, error: syncError, refreshNow } = useLive(() => `/merchant/branches/${bid}/events`, async () => {
-  void readCk()
+  void readCk() // soon turns late with the clock: with every read, half a minute at most
   const r = await parts({
     board: () => get<{ orders: Order[]; target_minutes?: number }>(`/kitchen/branches/${bid}/board`),
     stations: () => get<{ stations: Station[] }>(`/merchant/branches/${bid}/stations`),

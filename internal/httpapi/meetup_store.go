@@ -19,7 +19,6 @@ func (s *Server) storeMeetupRoutes(auth *gin.RouterGroup) {
 	b := "/merchant/branches/:bid/meetups"
 	auth.GET(b, s.storeMeetups)
 	auth.POST(b, s.storeCreateMeetup)
-	auth.GET("/merchant/branches/:bid/meetup-badge", s.storeMeetupBadge)
 	auth.POST("/merchant/branches/:bid/meetup-seen", s.storeMeetupsSeen)
 	auth.GET("/merchant/branches/:bid/meetup-picks", s.storeMeetupPicks)
 	auth.GET(b+"/:id", s.storeMeetup)
@@ -98,13 +97,6 @@ func (s *Server) storeMeetups(c *gin.Context) {
 	if bid, ok := branchScope(c, pPost); ok {
 		out, err := s.App.StoreMeetups(c, bid, c.DefaultQuery("tab", "open"))
 		reply(c, out, err)
-	}
-}
-
-func (s *Server) storeMeetupBadge(c *gin.Context) {
-	if bid, ok := branchScope(c, pPost); ok {
-		n, err := s.App.StoreMeetupBadge(c, bid)
-		reply(c, gin.H{"here_new": n}, err)
 	}
 }
 

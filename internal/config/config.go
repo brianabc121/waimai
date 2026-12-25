@@ -95,6 +95,16 @@ type Config struct {
 	// Track17Key is the platform's 17TRACK key for the parcel stores' last
 	// mile (docs/PARCEL_DESIGN.md §20): off without one, stub in tests.
 	Track17Key string
+	// The rates page's source (docs/EXCHANGE_RATE_DESIGN.md §11.1, Q5): FXSource
+	// "" or "frankfurter" (the public Frankfurter), "url" (one's own
+	// Frankfurter at FXSourceURL), "oxr" (Open Exchange Rates with
+	// FXOXRAppID; the history still from the public Frankfurter) or "stub"
+	// (tests). FXAlertWebhook gets a JSON POST when the prices could not be
+	// read for 6 hours, a price was held back or a major one is old (HL43).
+	FXSource       string
+	FXSourceURL    string
+	FXOXRAppID     string
+	FXAlertWebhook string
 	// MailSMTPURL is the mail server the platform's emails go out by
 	// (smtp://user:password@host:587, or smtps:// for TLS from the start);
 	// empty: they are written to the log, not sent. MailFrom is the sender.
@@ -291,6 +301,10 @@ func Load() Config {
 		MenuVisionDailyLimit: env("MENU_VISION_DAILY_LIMIT", ""),
 		GoogleVisionKey:      env("GOOGLE_VISION_API_KEY", ""),
 		Track17Key:           env("TRACK17_KEY", ""),
+		FXSource:             env("FX_SOURCE", ""),
+		FXSourceURL:          env("FX_SOURCE_URL", ""),
+		FXOXRAppID:           env("FX_OXR_APP_ID", ""),
+		FXAlertWebhook:       env("FX_ALERT_WEBHOOK", ""),
 		MailSMTPURL:          env("MAIL_SMTP_URL", ""),
 		MailFrom:             env("MAIL_FROM", ""),
 
