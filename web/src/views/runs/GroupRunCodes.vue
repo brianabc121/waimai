@@ -18,6 +18,8 @@ import type { DeliveryTerms } from '../../addresses'
 import type { Picked } from '../../picked'
 import type { Branch } from '../../types'
 import { get } from '../../api'
+import { latest } from '../../retry'
+import { tick } from '../../tick'
 import { addPlace, codeLink, daysText, listCodes, listPlaces, nextText, placeError, placeLink, planText, removePlace, resetCode, savePlace, savePlan,
   setCodeReceipt, type RunCode, type RunPlace, type RunPlan } from '../../runPlaces'
 import { drawRunPoster } from './runPoster'
@@ -45,7 +47,7 @@ onMounted(async () => {
   try {
     const [m, d] = await Promise.all([get<{ branch: Branch }>(`/merchant/branches/${bid}/menu`), deskGroups(bid).catch(() => null)])
     branch.value = m.branch
-    groups.value = (d?.groups ?? []).filter(g => g.status === 'active')
+    groups.value = (d?.groups ?? []).filter(g => g.status === 'active' && !g.meetup) // a plan goes to none of a meetup's
     void payCodes(bid).then(c => { codes.value = c.filter(x => x.file_id) }).catch(() => null)
     void listCodes(bid).then(c => { storeCodes.value = c; scBrand.value = c[0]?.brand_id ?? 0; codesLoaded.value = true })
       .catch(e => { error.value = placeError(e) })
@@ -58,14 +60,17 @@ const storeCodes = ref<RunCode[]>([])
 const scBrand = ref(0), codesLoaded = ref(false)
 const sc = computed(() => storeCodes.value.find(c => c.brand_id === scBrand.value) ?? null)
 const scPoster = ref('')
+// a poster drawn for one no longer looked at is thrown away: its logo may take seconds (review d70f746 F19-13)
+const scDraw = latest(), placeDraw = latest()
 watch(() => sc.value && sc.value.brand_id + ':' + sc.value.code, async () => {
-  const c = sc.value
+  const c = sc.value, mine = scDraw.next()
   scPoster.value = ''
   if (!c) return
   try {
-    scPoster.value = await drawRunPoster({ brand: c.brand, logo: c.logo, title: t('gp.sc.ps_title'), line: t('gp.sc.ps_line'), note: t('gp.sc.ps_note'),
+    const pic = await drawRunPoster({ brand: c.brand, logo: c.logo, title: t('gp.sc.ps_title'), line: t('gp.sc.ps_line'), note: t('gp.sc.ps_note'),
       link: codeLink(c), code: c.code, tag: t('gp.sc.ps_tag'), scan: t('gp.sc.ps_scan'), codeLine: t('gp.sc.ps_code', { code: c.code }) })
-  } catch (e) { error.value = (e as Error).message }
+    if (mine()) scPoster.value = pic
+  } catch (e) { if (mine()) error.value = (e as Error).message }
 })
 const putCode = (c: RunCode) => { storeCodes.value = storeCodes.value.map(x => x.brand_id === c.brand_id ? c : x) }
 async function newCode() {
@@ -95,7 +100,7 @@ function openPlace(p?: RunPlace) {
   Object.assign(pf, p
     ? { on: true, id: p.id, brand: p.brand_id, name: p.name, line: p.line, lat: p.lat, lng: p.lng, shelf: p.shelf }
     : { on: true, id: 0, brand: brands.value[0]?.id ?? 0, name: '', line: '', lat: null, lng: null, shelf: '' })
-  terms.value = null
+  terms.value = null; error.value = ''
 }
 function placed(p: Picked, tm: DeliveryTerms | null) {
   pf.lat = p.lat; pf.lng = p.lng; pf.line = p.address || p.name
@@ -126,15 +131,17 @@ const pl = reactive({
   items: [] as { item_id: number; cap: number | null }[], skips: [] as string[], paused: false,
 })
 const skipDay = ref('')
-watch(place, p => {
-  if (!p) return
+function fillPlan(p: RunPlace) {
   const x = p.plan, r = x.run
   Object.assign(pl, {
     days: [...x.days], serve: x.serve, before: x.close_before, post: x.post, groups: [...x.groups], tell: x.tell,
     fee: toMajor(r.fee), min: toMajor(r.min_order), need: r.need_orders ?? '', max: r.max_orders ?? '', note: r.note, first: r.pay === 'first',
     onPage: r.on_page, wait: r.wait_minutes || 15, items: r.items ?? [], skips: [...x.skips], paused: x.paused,
   })
-}, { immediate: true })
+}
+// filled for another place (or the same at another brand), not each time
+// the list is read again: what is typed and not saved stays (review d70f746 F19-19)
+watch(() => place.value && place.value.id + ':' + place.value.brand_id, () => { if (place.value) fillPlan(place.value) }, { immediate: true })
 const myGroups = computed(() => groups.value.filter(g => g.brand_id === place.value?.brand_id))
 const WD = computed(() => t('rn.pl.wd').split(','))
 function toggleDay(d: number) { pl.days = pl.days.includes(d) ? pl.days.filter(x => x !== d) : [...pl.days, d].sort() }
@@ -147,18 +154,21 @@ const planIn = computed<RunPlan>(() => ({
     max_orders: pl.max === '' ? null : Number(pl.max), items: pl.items, note: pl.note.trim(), on_page: pl.onPage, wait_minutes: pl.wait,
     pay: pl.first ? 'first' : 'any' },
 }))
-async function submitPlan(paused?: boolean) {
+// want: what a button changes (paused, no days). The form shows it once it
+// is saved: a pause that failed read "恢复" while the plan went on (review
+// d70f746 F19-14).
+async function submitPlan(want: Partial<RunPlan> = {}) {
   const p = place.value
   if (!p) return
-  if (paused !== undefined) pl.paused = paused
   busy.value = true; error.value = ''
   try {
-    const x = await savePlan(bid, p.id, planIn.value)
+    const x = await savePlan(bid, p.id, { ...planIn.value, ...want })
     places.value = places.value.map(y => y.id === x.id ? x : y)
+    if (picked.value === x.id) fillPlan(x)
     note.value = t('gp.plan.saved')
   } catch (e) { error.value = placeError(e) } finally { busy.value = false }
 }
-function planOff() { pl.days = []; void submitPlan(false) }
+function planOff() { void submitPlan({ days: [], paused: false }) }
 
 // what the list says of a plan
 function planCell(p: RunPlace): { tag: string; tone: string; line: string } {
@@ -171,13 +181,15 @@ const lastLine = (p: RunPlace) => p.last_why && p.last_on ? t('gp.last.' + p.las
 // the place's poster: its lasting code for the lobby
 const poster = ref(''), drawing = ref(false)
 async function draw(p: RunPlace) {
+  const mine = placeDraw.next()
   drawing.value = true; poster.value = ''
   try {
     const title = p.plan.days.length && !p.plan.paused
       ? t('gp.ps.title', { days: daysText(p.plan.days), serve: p.plan.serve }) : t('rn.pl.title', { place: p.name })
-    poster.value = await drawRunPoster({ brand: p.brand_name, logo: p.logo, title, line: p.name, note: t('gp.ps.note'), link: placeLink(p),
+    const pic = await drawRunPoster({ brand: p.brand_name, logo: p.logo, title, line: p.name, note: t('gp.ps.note'), link: placeLink(p),
       code: p.code, scan: t('gp.ps.scan'), codeLine: t('gp.ps.code', { code: p.code }) })
-  } catch (e) { error.value = (e as Error).message } finally { drawing.value = false }
+    if (mine()) poster.value = pic
+  } catch (e) { if (mine()) error.value = (e as Error).message } finally { if (mine()) drawing.value = false }
 }
 // drawn again when the place or what its plan says changes
 watch(() => place.value && [place.value.id, place.value.name, place.value.plan.days.join(), place.value.plan.serve, place.value.plan.paused].join('|'),
@@ -201,7 +213,7 @@ async function copyLink() {
     <div class="ox-head">
       <div><h1>{{ t('gp.title') }}</h1><p class="ox-sub"><router-link to="/merchant/group-runs">{{ t('gr.nav') }}</router-link> / {{ t('gp.title_sub') }}</p></div>
     </div>
-    <div v-if="error" class="banner bad" data-testid="gp-error" @click="error = ''">{{ error }}</div>
+    <div v-if="error && !pf.on" class="banner bad" data-testid="gp-error" @click="error = ''">{{ error }}</div>
     <div v-if="note" class="banner ok" data-testid="gp-note" @click="note = ''">{{ note }}</div>
 
     <!-- the store's 拼单码: scanned, a customer starts a group order here -->
@@ -221,7 +233,7 @@ async function copyLink() {
             <button type="button" class="btn primary" :disabled="!scPoster" data-testid="sc-save" @click="saveCodePoster">⤓ {{ t('gr.sh.save') }}</button>
             <button type="button" class="btn" :disabled="busy" data-testid="sc-reset" @click="newCode">{{ t('gp.sc.reset') }}</button>
           </div>
-          <label class="check"><input type="checkbox" :checked="sc.receipt" :disabled="busy" data-testid="sc-receipt" @change="codeReceipt(($event.target as HTMLInputElement).checked)" />
+          <label class="check"><input type="checkbox" :checked="sc.receipt" :disabled="busy" data-testid="sc-receipt" @change="tick($event, codeReceipt, () => !!sc?.receipt)" />
             {{ t('gp.sc.receipt') }}</label>
           <p class="small muted" data-testid="sc-stats">{{ t('gp.sc.stats', { scans: sc.scans, starts: sc.starts, orders: sc.orders }) }}</p>
           <p class="small muted">{{ t('gp.sc.hint') }}</p>
@@ -300,7 +312,7 @@ async function copyLink() {
         <p v-else class="small muted">{{ t('gp.plan.none_tip') }}</p>
         <div class="gpc-go">
           <button v-if="place.plan.days.length" type="button" class="btn" :disabled="busy" data-testid="gp-off" @click="planOff">{{ t('gp.plan.off') }}</button>
-          <button v-if="place.plan.days.length" type="button" class="btn" :disabled="busy" data-testid="gp-pause" @click="submitPlan(!pl.paused)">{{ pl.paused ? t('gp.plan.resume') : t('gp.plan.pause') }}</button>
+          <button v-if="place.plan.days.length" type="button" class="btn" :disabled="busy" data-testid="gp-pause" @click="submitPlan({ paused: !pl.paused })">{{ pl.paused ? t('gp.plan.resume') : t('gp.plan.pause') }}</button>
           <button type="button" class="btn primary" :disabled="busy || (!pl.days.length && !place.plan.days.length)" data-testid="gp-save-plan" @click="submitPlan()">{{ t('gp.plan.save') }}</button>
         </div>
       </section>
@@ -336,6 +348,7 @@ async function copyLink() {
           <small class="muted">{{ t('gr.f.shelf') }}</small>
           <small v-if="terms" :class="terms.deliverable ? 'ok' : 'warn'">{{ terms.deliverable
             ? t('gr.f.terms_in', { fee: money(terms.fee, cur), min: money(terms.min_order, cur) }) : t('gr.f.terms_out') }}</small>
+          <div v-if="error" class="banner bad small" data-testid="gp-dlg-error">{{ error }}</div>
           <button class="btn primary" :disabled="busy" data-testid="gp-save">{{ t('gp.f.save') }}</button>
         </div>
       </form>

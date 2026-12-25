@@ -16,7 +16,7 @@ import (
 // payWord is the store's word on the order's latest transfer.
 func payWord(t *testing.T, orderID int64, ok bool) app.RunPayDecision {
 	t.Helper()
-	d := app.RunPayDecision{OK: ok, Claim: -1}
+	d := app.RunPayDecision{OK: &ok, Claim: -1}
 	noErr(t, testApp.DB.QueryRow(context.Background(), `SELECT coalesce(max(id), -1) FROM order_pay_claims WHERE order_id=$1`, orderID).Scan(&d.Claim))
 	return d
 }

@@ -805,6 +805,8 @@ type orderCommand struct {
 	// (docs/DELIVERY_FAIL_DESIGN.md §4.1)
 	Code    string `json:"code"`
 	RiderID int64  `json:"rider_id"`
+	// Revision is the newest change of the platform the desk had on screen
+	Revision int `json:"revision"`
 	// closing a failed delivery (§4.4): whose fault, what is kept of what
 	// was paid, and what the dialog showed as paid
 	Fault      string `json:"fault"`

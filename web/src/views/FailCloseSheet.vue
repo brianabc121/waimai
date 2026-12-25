@@ -48,6 +48,8 @@ const cur = computed(() => props.order.currency)
 const m = (v: number) => money(v, cur.value)
 const q = ref<Quote | null>(null)
 const error = ref('')
+// why the plan could not be read: gone with the next one that is
+const planError = ref('')
 const busy = ref(false)
 const code = ref('')
 const words = ref('')
@@ -62,7 +64,7 @@ function step(l: Goods, d: number) { back[l.order_item_id] = Math.min(l.qty, Mat
 
 // what is typed to keep: a well-formed amount or nothing the server is asked
 // about; on the store's side nothing is kept (SB3)
-const keptTyped = computed(() => /^\d*(\.\d{0,2})?$/.test(keptText.value.trim()))
+const keptTyped = computed(() => /^\d*(\.\d{0,2})?$/.test(keptText.value.trim()) && keptText.value.trim() !== '.')
 const kept = computed(() => fault.value === 'customer' && keptTyped.value ? toMinor(keptText.value.trim() || '0') : 0)
 // what is picked now, as the server is asked for its plan
 const pick = computed(() => {
@@ -76,6 +78,7 @@ const fresh = computed(() => !!q.value && planned.value === pick.value)
 let asked = 0
 async function load(first: boolean) {
   const n = ++asked, p = first ? '' : pick.value
+  planError.value = ''
   try {
     const x = await get<Quote>(`/merchant/orders/${props.order.id}/close-failed` + (p ? '?' + p : ''))
     if (n !== asked) return
@@ -90,7 +93,7 @@ async function load(first: boolean) {
     planned.value = first ? `fault=${x.plan.fault}&kept=0` : p
     // picked on meanwhile: asked again, so the plan is never left behind
     if (planned.value !== pick.value) void load(false)
-  } catch (e) { if (n === asked) error.value = (e as Error).message }
+  } catch (e) { if (n === asked) planError.value = (e as Error).message }
 }
 onMounted(() => void load(true))
 // a change of what is picked: the plan is asked again, a moment after the
@@ -199,7 +202,7 @@ async function go() {
 
       <section class="fc-sec" data-testid="fc-money">
         <div class="fc-label">{{ t('sb.cl.money') }}</div>
-        <p v-if="!q && !error" class="fc-muted">{{ t('loading') }}</p>
+        <p v-if="!q && !planError" class="fc-muted">{{ t('loading') }}</p>
         <p v-else-if="q && !paid" class="fc-muted" data-testid="fc-unpaid">{{ t('sb.cl.unpaid') }}</p>
         <template v-else-if="q">
           <div class="fc-row fc-paid">
@@ -262,6 +265,8 @@ async function go() {
       <p class="fc-sec fc-muted fc-after">{{ t('sb.cl.after') }}</p>
 
       <p v-if="error" class="fc-error" role="alert" data-testid="fc-error">{{ error }}</p>
+      <p v-if="planError" class="fc-error" role="alert" data-testid="fc-plan-error">{{ planError }}
+        <button type="button" class="btn small" data-testid="fc-plan-retry" @click="load(!q)">{{ t('retry') }}</button></p>
       <footer class="fc-foot">
         <span class="fc-muted">{{ t('sb.cl.final') }}</span>
         <span class="fc-btns">

@@ -259,6 +259,8 @@ export const router = createRouter({
         { path: 'meetups/:id(\\d+)/edit', component: () => import('./views/meetups/StoreMeetupForm.vue'), props: true },
         { path: 'marketing', component: () => import('./views/marketing/MarketingView.vue') },
         { path: 'packs', component: () => import('./views/marketing/PacksView.vue') },
+        // 竞价推广 (docs/MALL_ADS_DESIGN.md §10): its 推广金 first
+        { path: 'tg', component: () => import('./views/TgView.vue') },
         { path: 'commission', component: () => import('./views/CommissionView.vue') },
         { path: 'cash', component: () => import('./views/CashView.vue') },
         { path: 'bills', component: () => import('./views/BillsView.vue') },
@@ -367,6 +369,7 @@ export const router = createRouter({
         { path: 'home-visits', component: () => import('./views/admin/AdminHomeVisits.vue'), meta: { title: 'ad.hv.nav' } },
         { path: 'stored', component: () => import('./views/admin/AdminStored.vue'), meta: { title: 'ad.sv.nav' } },
         { path: 'fees', component: () => import('./views/admin/AdminFees.vue'), meta: { title: 'ad.fee.nav' } },
+        { path: 'tg', component: () => import('./views/admin/AdminTg.vue'), meta: { title: 'ad.tg.nav' } },
         { path: 'ledger', component: () => import('./views/admin/AdminLedger.vue'), meta: { title: 'wl.title' } },
         { path: 'support', component: () => import('./views/admin/AdminSupport.vue'), meta: { title: 'ad.support' } },
         { path: 'chats', component: () => import('./views/admin/AdminChats.vue'), meta: { title: 'ad.chats' } },

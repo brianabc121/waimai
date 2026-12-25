@@ -151,6 +151,7 @@
 "sv.desk": {"zh":"会员充值","en":"Top up","zh-Hant":"會員充值","th":"เติมเงิน","vi":"Nạp tiền","fr":"Recharges","ar":"الشحن","es":"Recargas","ru":"Пополнение","ja":"チャージ受付","my":"ငွေဖြည့်","km":"បញ្ចូលលុយ"},
 "tables": {"zh":"桌台","en":"Tables","zh-Hant":"桌臺","th":"โต๊ะ","vi":"Bàn","fr":"Tables","ar":"الطاولات","es":"Mesas","ru":"Столы","ja":"テーブル","my":"စားပွဲများ","km":"តុ"},
 "templates": {"zh":"模板","en":"Templates","zh-Hant":"模板","th":"เทมเพลต","vi":"Mẫu giao diện","fr":"Modèles","ar":"القوالب","es":"Plantillas","ru":"Шаблоны","ja":"テンプレート","my":"ပုံစံများ","km":"គំរូ"},
+"tg.nav": {"zh":"竞价推广","en":"Sponsored listings","zh-Hant":"競價推廣","th":"โปรโมตร้านแบบประมูล","vi":"Quảng cáo đấu giá","fr":"Annonces sponsorisées","ar":"الإعلانات المموّلة","es":"Anuncios patrocinados","ru":"Продвижение (аукцион)","ja":"入札型プロモーション","my":"လေလံ ကြော်ငြာ","km":"ការផ្សព្វផ្សាយដេញថ្លៃ"},
 "tj.nav": {"zh":"店铺统计","en":"Store statistics","zh-Hant":"店鋪統計","th":"สถิติร้าน","vi":"Thống kê cửa hàng","fr":"Statistiques du magasin","ar":"إحصاءات المتجر","es":"Estadísticas de la tienda","ru":"Статистика магазина","ja":"店舗統計","my":"ဆိုင်စာရင်းအင်း","km":"ស្ថិតិហាង"},
 "trn.learn": {"zh":"学习","en":"Learn","zh-Hant":"學習","th":"เรียนรู้","vi":"Học","fr":"Apprendre","ar":"تعلّم","es":"Aprender","ru":"Обучение","ja":"学習","my":"လေ့လာရန်","km":"រៀន"},
 "trn.nav": {"zh":"培训手册","en":"Training","zh-Hant":"培訓手冊","th":"คู่มืออบรม","vi":"Đào tạo","fr":"Formation","ar":"التدريب","es":"Formación","ru":"Обучение","ja":"研修マニュアル","my":"သင်တန်းလက်စွဲ","km":"បណ្តុះបណ្តាល"},

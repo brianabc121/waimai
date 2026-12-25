@@ -40,6 +40,7 @@ func (k *OpenKey) unused(now time.Time) bool {
 
 // keyReminder is one key to tell its owner of.
 type keyReminder struct {
+	id         int64
 	merchant   int64
 	name, hint string
 	// expires for a key about to expire; else since is when it was last
@@ -53,18 +54,20 @@ type keyReminder struct {
 // each that expires within 14 days, once for the date it is set to, and of
 // each nobody used for 90 days, once until it is used again. A key revoked
 // is none of either; one already expired cannot be used and is not told as
-// unused. Marking and telling are one statement a kind, so that two
-// workers tell nothing twice. It returns how many it told.
+// unused. A key is marked just before its owner is told, so that two workers
+// tell nothing twice, and unmarked when the telling failed: the next look
+// tells it, and one that fails keeps none of the others back (review d70f746
+// B34-8). It returns how many it told, and the first thing that went wrong.
 func (a *App) RemindOpenKeys(ctx context.Context) (int, error) {
 	now := time.Now()
 	var list []keyReminder
-	if err := rowsEach(ctx, a.DB, `UPDATE api_keys SET expiry_told = expires_at
+	if err := rowsEach(ctx, a.DB, `SELECT id, merchant_id, name, mode, last4, expires_at FROM api_keys
 		WHERE revoked_at IS NULL AND expires_at > $1 AND expires_at <= $2 AND expiry_told IS DISTINCT FROM expires_at
-		RETURNING merchant_id, name, mode, last4, expires_at`, []any{now, now.Add(OpenKeyExpirySoon)},
+		ORDER BY expires_at, id`, []any{now, now.Add(OpenKeyExpirySoon)},
 		func(r pgx.Rows) error {
 			k := keyReminder{}
 			var mode, last4 string
-			if err := r.Scan(&k.merchant, &k.name, &mode, &last4, &k.expires); err != nil {
+			if err := r.Scan(&k.id, &k.merchant, &k.name, &mode, &last4, &k.expires); err != nil {
 				return err
 			}
 			k.hint = OpenKeyHint(mode, last4)
@@ -73,16 +76,16 @@ func (a *App) RemindOpenKeys(ctx context.Context) (int, error) {
 		}); err != nil {
 		return 0, err
 	}
-	if err := rowsEach(ctx, a.DB, `UPDATE api_keys SET unused_told_at = $1
-		WHERE revoked_at IS NULL AND (expires_at IS NULL OR expires_at > $1)
+	if err := rowsEach(ctx, a.DB, `SELECT id, merchant_id, name, mode, last4, COALESCE(last_used_at, created_at), last_used_at IS NOT NULL
+		FROM api_keys WHERE revoked_at IS NULL AND (expires_at IS NULL OR expires_at > $1)
 			AND COALESCE(last_used_at, created_at) <= $2
 			AND (unused_told_at IS NULL OR unused_told_at < COALESCE(last_used_at, created_at))
-		RETURNING merchant_id, name, mode, last4, COALESCE(last_used_at, created_at), last_used_at IS NOT NULL`,
+		ORDER BY id`,
 		[]any{now, now.Add(-OpenKeyUnusedAfter)},
 		func(r pgx.Rows) error {
 			k := keyReminder{}
 			var mode, last4 string
-			if err := r.Scan(&k.merchant, &k.name, &mode, &last4, &k.since, &k.used); err != nil {
+			if err := r.Scan(&k.id, &k.merchant, &k.name, &mode, &last4, &k.since, &k.used); err != nil {
 				return err
 			}
 			k.hint = OpenKeyHint(mode, last4)
@@ -91,25 +94,63 @@ func (a *App) RemindOpenKeys(ctx context.Context) (int, error) {
 		}); err != nil {
 		return 0, err
 	}
+	told := 0
+	var first error
 	for _, k := range list {
+		ok, err := a.remindOpenKey(ctx, k, now)
+		if err != nil {
+			log.Printf("open key reminder (%s): the owner: %v", k.hint, err)
+			if first == nil {
+				first = err
+			}
+			continue
+		}
+		if ok {
+			told++
+		}
+	}
+	return told, first
+}
+
+// remindOpenKey marks one key and tells its owner; false when another worker
+// had it, or the merchant has no store left to be told at.
+func (a *App) remindOpenKey(ctx context.Context, k keyReminder, now time.Time) (bool, error) {
+	mark, back := `UPDATE api_keys SET unused_told_at=$2 WHERE id=$1 AND (unused_told_at IS NULL OR unused_told_at < COALESCE(last_used_at, created_at))`,
+		`UPDATE api_keys SET unused_told_at=NULL WHERE id=$1 AND unused_told_at=$2`
+	at := now
+	if k.expires != nil {
+		mark, back = `UPDATE api_keys SET expiry_told=$2 WHERE id=$1 AND expires_at=$2 AND expiry_told IS DISTINCT FROM $2`,
+			`UPDATE api_keys SET expiry_told=NULL WHERE id=$1 AND expiry_told=$2`
+		at = *k.expires
+	}
+	tag, err := a.DB.Exec(ctx, mark, k.id, at)
+	if err != nil || tag.RowsAffected() == 0 {
+		return false, err
+	}
+	err = func() error {
 		var branch int64
 		var tz string
 		err := a.DB.QueryRow(ctx, `SELECT id, timezone FROM branches WHERE merchant_id = $1 AND deleted_at IS NULL
 			ORDER BY id LIMIT 1`, k.merchant).Scan(&branch, &tz)
-		if isNoRows(err) {
-			continue // the merchant has no store left
-		} else if err != nil {
-			return 0, err
+		if err != nil {
+			return err
 		}
 		loc, err := time.LoadLocation(tz)
 		if err != nil {
 			loc = time.UTC
 		}
-		if err := a.sendPlatformNote(ctx, branch, k.text(now, loc)); err != nil {
-			log.Printf("open key reminder (%s): the owner: %v", k.hint, err)
-		}
+		return a.sendPlatformNote(ctx, branch, k.text(now, loc))
+	}()
+	if isNoRows(err) {
+		return false, nil // the merchant has no store left
 	}
-	return len(list), nil
+	if err != nil {
+		if _, e := a.DB.Exec(context.WithoutCancel(ctx), back, k.id, at); e != nil {
+			log.Printf("open key reminder (%s): put back: %v", k.hint, e)
+		}
+		return false, err
+	}
+	return true, nil
 }
 
 // text is what the owner reads, with the days in the store's time.

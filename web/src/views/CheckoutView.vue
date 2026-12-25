@@ -280,7 +280,7 @@ async function requote() {
 }
 
 // Ordering needs an account: without one, log in first and come back here.
-const toLogin = () => router.replace(loginRoute(checkoutPath(props.slug) + (runCode ? `?run=${runCode}` : ''), props.slug))
+const toLogin = () => router.replace(loginRoute(checkoutPath(props.slug) + (gorderId ? `?gorder=${gorderId}` : runCode ? `?run=${runCode}` : ''), props.slug))
 onMounted(async () => {
   if (!(await loadCustomer(true))) { toLogin(); return }
   await loadStore()

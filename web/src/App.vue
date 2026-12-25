@@ -17,6 +17,7 @@
 import { computed, defineAsyncComponent, h, onMounted, ref, type Component, type VNode } from 'vue'
 import { useRoute, useRouter, type RouteLocationNormalizedLoaded } from 'vue-router'
 import { OVER_PATH, overFrom } from './plazaOverlay'
+import { storeKey } from './storeKey'
 import { viewAsk } from './viewReason'
 import { imPop, popped } from './imPop'
 import { get } from './api'
@@ -53,10 +54,10 @@ get<{ sandbox?: boolean }>('/config').then(c => { sandbox.value = !!c.sandbox },
 // the lists kept: the four channels of the plaza and a person's page
 const KEEP = ['PlazaHome', 'NewsHome', 'MarketHome', 'JobsHome', 'PersonPage']
 const nameOf = (c: unknown) => c && typeof c === 'object' ? String((c as { name?: string; __name?: string }).name || (c as { __name?: string }).__name || '') : ''
-function keyOf(path: string, c: unknown): string | undefined {
+function keyOf(path: string, c: unknown, q: Record<string, unknown> = {}): string | undefined {
   const n = nameOf(c)
   // 换分店 goes from one outlet's page to another's: a page of its own (docs/CHAIN_DESIGN.md §8.3)
-  if (n === 'StoreShell') return path
+  if (n === 'StoreShell') return storeKey(path, q)
   if (!KEEP.includes(n)) return undefined
   // one plaza, whichever city's address it is at; one page per person
   return n === 'PersonPage' ? path : n
@@ -80,7 +81,7 @@ const under = computed(() => {
 // a post or a listing opens in a window; a job is shown beside its list by the list itself
 const overKind = computed(() => /^\/(p|market)\//.exec(route.path)?.[1] as 'p' | 'market' | undefined)
 const view = (page: VNode | undefined) => under.value ? h(under.value.c, under.value.props) : page
-const pageKey = (page: VNode | undefined, r: RouteLocationNormalizedLoaded) => under.value ? keyOf(under.value.path, under.value.c) : freshKey(r) ?? keyOf(r.path, page?.type)
+const pageKey = (page: VNode | undefined, r: RouteLocationNormalizedLoaded) => under.value ? keyOf(under.value.path, under.value.c) : freshKey(r) ?? keyOf(r.path, page?.type, r.query)
 // a page of its own for every address of a page marked fresh, when it is not
 // in a layout (the layouts key their own): the next try of an exam is not
 // the last one's page (review 5b80f72 F09a-5)

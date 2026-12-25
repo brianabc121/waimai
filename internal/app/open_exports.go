@@ -81,7 +81,7 @@ func openExportPeriod(from, to string) error {
 		return OpenFieldError("to", "a day like 2026-12-15")
 	case t.Before(f):
 		return OpenFieldError("to", "must not be before from")
-	case t.Sub(f) > OpenExportMaxDays*24*time.Hour:
+	case t.Sub(f) >= OpenExportMaxDays*24*time.Hour: // both days are read
 		return ErrD(http.StatusUnprocessableEntity, "RANGE_TOO_LONG", "an export reads at most 366 days at a time",
 			map[string]any{"max_days": OpenExportMaxDays})
 	}
@@ -167,8 +167,14 @@ func (a *App) OpenExportFile(ctx context.Context, branchID, id int64) (*OpenExpo
 }
 
 // ClaimOpenExport takes the oldest export waiting to be made, nil when
-// there is none. Another server may take it again after openExportLease.
+// there is none. Another server may take it again after openExportLease. One
+// taken openExportTries times and never finished nor failed took its servers
+// down with it: it is given up, not tried for ever (review d70f746 B34-7).
 func (a *App) ClaimOpenExport(ctx context.Context) (*OpenExport, error) {
+	if _, err := a.DB.Exec(ctx, `UPDATE open_exports SET status='failed', done_at=now(), locked_until=NULL
+		WHERE status='pending' AND attempts >= $1 AND (locked_until IS NULL OR locked_until < now())`, openExportTries); err != nil {
+		return nil, err
+	}
 	e, err := scanOpenExport(a.DB.QueryRow(ctx, `UPDATE open_exports e SET attempts = attempts + 1,
 			locked_until = now() + make_interval(secs => $1)
 		WHERE e.id = (SELECT id FROM open_exports WHERE status='pending' AND (locked_until IS NULL OR locked_until < now())
@@ -204,6 +210,15 @@ func (a *App) FailOpenExport(ctx context.Context, e *OpenExport) error {
 			done_at = CASE WHEN attempts >= $2 THEN now() ELSE done_at END,
 			locked_until = CASE WHEN attempts >= $2 THEN NULL ELSE now() + interval '1 minute' END
 		WHERE id=$1 AND status='pending'`, e.ID, openExportTries)
+	return err
+}
+
+// ReleaseOpenExport puts back an export the server stopped making because it
+// is going down (a new version, a restart): nothing is wrong with it, so the
+// try does not count and another server takes it at once.
+func (a *App) ReleaseOpenExport(ctx context.Context, e *OpenExport) error {
+	_, err := a.DB.Exec(ctx, `UPDATE open_exports SET attempts = attempts - 1, locked_until = NULL
+		WHERE id=$1 AND status='pending' AND attempts > 0`, e.ID)
 	return err
 }
 

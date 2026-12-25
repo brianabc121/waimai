@@ -183,32 +183,35 @@ func (f *subsidyReturns) problems() []string {
 // by the refund's own journal; every withdrawal is booked once, as it says,
 // out of a balance that held it, and a revoked one taken back once; and
 // nothing moved between a balance and the fees but what an administrator
-// moved, the same amount in both books.
+// moved, the same amount in both books (the 推广金's side of a move to it
+// is checked with the 推广金, checkTgBooks, W77).
 func checkMerchantBalances(ctx context.Context, q Querier) ([]string, error) {
 	var bad []string
 	fail := func(f string, v ...any) { bad = append(bad, fmt.Sprintf(f, v...)) }
-	// W70 the five accounts add up to 0; what went out and what refunds
+	// W70 the six accounts add up to 0; what went out and what refunds
 	// took back are never below 0, what came in never above. W72 the
 	// balance itself is below 0 only by what refunds took back, so never by
 	// more than all of it
 	err := rowsEach(ctx, q, `SELECT w.merchant_id, w.currency, COALESCE(sum(w.balance) FILTER (WHERE w.kind = 'mb_balance'), 0),
 			COALESCE(sum(w.balance) FILTER (WHERE w.kind = 'mb_coupon'), 0), COALESCE(sum(w.balance) FILTER (WHERE w.kind = 'mb_paid'), 0),
-			COALESCE(sum(w.balance) FILTER (WHERE w.kind = 'mb_fee'), 0), COALESCE(sum(w.balance) FILTER (WHERE w.kind = 'mb_back'), 0)
-		FROM wallet_accounts w WHERE w.kind IN ('mb_balance', 'mb_coupon', 'mb_paid', 'mb_fee', 'mb_back') GROUP BY 1, 2
+			COALESCE(sum(w.balance) FILTER (WHERE w.kind = 'mb_fee'), 0), COALESCE(sum(w.balance) FILTER (WHERE w.kind = 'mb_back'), 0),
+			COALESCE(sum(w.balance) FILTER (WHERE w.kind = 'mb_tg'), 0)
+		FROM wallet_accounts w WHERE w.kind IN ('mb_balance', 'mb_coupon', 'mb_paid', 'mb_fee', 'mb_back', 'mb_tg') GROUP BY 1, 2
 		HAVING sum(w.balance) <> 0
 			OR COALESCE(sum(w.balance) FILTER (WHERE w.kind = 'mb_balance'), 0) < -COALESCE(sum(w.balance) FILTER (WHERE w.kind = 'mb_back'), 0)
 			OR COALESCE(sum(w.balance) FILTER (WHERE w.kind = 'mb_coupon'), 0) > 0
 			OR COALESCE(sum(w.balance) FILTER (WHERE w.kind = 'mb_paid'), 0) < 0
 			OR COALESCE(sum(w.balance) FILTER (WHERE w.kind = 'mb_fee'), 0) < 0
 			OR COALESCE(sum(w.balance) FILTER (WHERE w.kind = 'mb_back'), 0) < 0
+			OR COALESCE(sum(w.balance) FILTER (WHERE w.kind = 'mb_tg'), 0) < 0
 		ORDER BY 1, 2`, nil, func(r pgx.Rows) error {
-		var m, bal, in, paid, fee, back int64
+		var m, bal, in, paid, fee, back, tg int64
 		var cur string
-		if err := r.Scan(&m, &cur, &bal, &in, &paid, &fee, &back); err != nil {
+		if err := r.Scan(&m, &cur, &bal, &in, &paid, &fee, &back, &tg); err != nil {
 			return err
 		}
-		fail("W70 merchant %d's balance (%s): holds %d, the platform's coupons brought in %d, refunds took back %d, transferred %d, moved to the fees %d",
-			m, cur, bal, -in, back, paid, fee)
+		fail("W70 merchant %d's balance (%s): holds %d, the platform's coupons brought in %d, refunds took back %d, transferred %d, moved to the fees %d, moved to the 推广金 %d",
+			m, cur, bal, -in, back, paid, fee, tg)
 		return nil
 	})
 	if err != nil {
@@ -342,10 +345,11 @@ func checkMerchantBalances(ctx context.Context, q Querier) ([]string, error) {
 	// its line in the platform's log.
 	err = rowsEach(ctx, q, `SELECT d.id, d.kind, d.status, d.amount, d.booked_at IS NOT NULL, x.posts, x.posted, x.revokes, x.back, x.named,
 			d.carried OR (x.by_admin AND x.logged = 1 AND CASE WHEN d.kind = 'fee' THEN d.note <> '' AND d.fee_note <> ''
-				ELSE d.transfer_ref <> '' END),
+				WHEN d.kind = 'tg' THEN d.note <> '' AND d.tg_note <> '' ELSE d.transfer_ref <> '' END),
 			d.status <> 'revoked' OR (x.unlogged = 1 AND d.revoke_note <> '' AND x.back_by_admin)
 		FROM merchant_withdrawals d CROSS JOIN LATERAL (SELECT k.post, k.revoke, k.acct
-			FROM (VALUES ('payout', 'mb_payout', 'mb_payout_revoke', 'mb_paid'), ('fee', 'mb_to_fee', 'mb_to_fee_revoke', 'mb_fee'))
+			FROM (VALUES ('payout', 'mb_payout', 'mb_payout_revoke', 'mb_paid'), ('fee', 'mb_to_fee', 'mb_to_fee_revoke', 'mb_fee'),
+					('tg', 'mb_to_tg', 'mb_to_tg_revoke', 'mb_tg'))
 				k(kind, post, revoke, acct) WHERE k.kind = d.kind) k
 		CROSS JOIN LATERAL (SELECT
 			(SELECT count(*) FROM wallet_journals j WHERE j.kind = k.post AND j.idem_key = k.post || ':' || d.id) AS posts,
@@ -373,7 +377,7 @@ func checkMerchantBalances(ctx context.Context, q Querier) ([]string, error) {
 			OR x.revokes <> CASE WHEN d.status = 'revoked' THEN 1 ELSE 0 END OR x.named <> x.revokes
 			OR x.back <> CASE WHEN d.status = 'revoked' THEN -d.amount ELSE 0 END
 			OR NOT (d.carried OR (x.by_admin AND x.logged = 1 AND CASE WHEN d.kind = 'fee' THEN d.note <> '' AND d.fee_note <> ''
-				ELSE d.transfer_ref <> '' END))
+				WHEN d.kind = 'tg' THEN d.note <> '' AND d.tg_note <> '' ELSE d.transfer_ref <> '' END))
 			OR NOT (d.status <> 'revoked' OR (x.unlogged = 1 AND d.revoke_note <> '' AND x.back_by_admin))
 		ORDER BY d.id`, nil, func(r pgx.Rows) error {
 		var id, amount, posts, posted, revokes, back, named int64
@@ -390,9 +394,10 @@ func checkMerchantBalances(ctx context.Context, q Querier) ([]string, error) {
 		return nil, err
 	}
 	err = rowsEach(ctx, q, `SELECT j.id, j.kind, j.idem_key FROM wallet_journals j
-		WHERE j.kind IN ('mb_payout', 'mb_payout_revoke', 'mb_to_fee', 'mb_to_fee_revoke') AND NOT EXISTS (
+		WHERE j.kind IN ('mb_payout', 'mb_payout_revoke', 'mb_to_fee', 'mb_to_fee_revoke', 'mb_to_tg', 'mb_to_tg_revoke') AND NOT EXISTS (
 			SELECT 1 FROM merchant_withdrawals d WHERE j.idem_key = j.kind || ':' || d.id
-				AND d.kind = CASE WHEN j.kind IN ('mb_payout', 'mb_payout_revoke') THEN 'payout' ELSE 'fee' END)
+				AND d.kind = CASE WHEN j.kind IN ('mb_payout', 'mb_payout_revoke') THEN 'payout'
+					WHEN j.kind IN ('mb_to_tg', 'mb_to_tg_revoke') THEN 'tg' ELSE 'fee' END)
 		UNION ALL SELECT j.id, j.kind, j.idem_key FROM wallet_journals j WHERE j.kind = 'mb_coupon'
 			AND NOT EXISTS (SELECT 1 FROM platform_settlements s WHERE j.idem_key = 'mb_coupon:' || s.id)
 			AND NOT EXISTS (SELECT 1 FROM orders o WHERE o.id = j.order_id AND j.idem_key = 'mb_coupon:o' || o.id)
@@ -422,7 +427,7 @@ func checkMerchantBalances(ctx context.Context, q Querier) ([]string, error) {
 	// balance is below 0 only by what refunds took back (W72)
 	err = rowsEach(ctx, q, `SELECT j.id, j.kind, j.idem_key, g.amount, g.balance_after
 		FROM wallet_journals j JOIN wallet_postings g ON g.journal_id = j.id JOIN wallet_accounts w ON w.id = g.account_id
-		WHERE j.kind IN ('mb_payout', 'mb_to_fee') AND w.kind = 'mb_balance' AND g.balance_after < 0 ORDER BY 1`, nil, func(r pgx.Rows) error {
+		WHERE j.kind IN ('mb_payout', 'mb_to_fee', 'mb_to_tg') AND w.kind = 'mb_balance' AND g.balance_after < 0 ORDER BY 1`, nil, func(r pgx.Rows) error {
 		var id, amount, after int64
 		var kind, key string
 		if err := r.Scan(&id, &kind, &key, &amount, &after); err != nil {

@@ -39,7 +39,7 @@ import { whoLetter } from '../groupOrderStrings'
 import '../dispatch'
 import TotalsTable from './TotalsTable.vue'
 import PlatformBlock from './PlatformBlock.vue'
-import { changeOpen, changesUnseen, changeWhat, riderNow, riderSwapOpen, riderWasName } from '../platformOrders'
+import { changeOpen, changeShown, changesUnseen, changeWhat, riderNow, riderSwapOpen, riderWasName } from '../platformOrders'
 import './openapi/platformStrings'
 import ApproveDialog from './ApproveDialog.vue'
 import OrderCustomerTag from './im/OrderCustomerTag.vue'
@@ -829,7 +829,7 @@ const guideCard = computed(() => {
       <div v-for="o in platformChanges" :key="'pc' + o.id" class="banner bad row" style="margin-bottom:12px;gap:10px" role="alert"
         data-testid="platform-change-bar" :data-order="o.public_no">
         <span class="grow"><b>{{ o.public_no }}</b> {{ changeBar(o) }}</span>
-        <button type="button" class="btn small" data-testid="platform-change-ok" @click="act(o, 'platform-change/seen')">{{ t('oa.p.o.swap_ok') }}</button>
+        <button type="button" class="btn small" data-testid="platform-change-ok" @click="act(o, 'platform-change/seen', { revision: changeShown(o) })">{{ t('oa.p.o.swap_ok') }}</button>
       </div>
       <template v-if="!selected">
         <div v-if="error" class="banner bad" style="margin-bottom:12px" role="alert">{{ error }}</div>

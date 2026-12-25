@@ -21,8 +21,9 @@ func meetupCodeOK(s string) bool { return meetupCodeRe.MatchString(s) }
 
 // meetupOutSQL: a meetup's post (p), and a 晒一晒 of one (HZ37), is seen
 // outside its meetup's page only while it is in the plaza's feed (HZ13): not
-// on its writer's page, nor given to search engines, when it is not.
-const meetupOutSQL = `(p.meetup_id IS NULL AND p.shot_of IS NULL OR p.plaza = 'in')`
+// on its writer's page, nor given to search engines, when it is not. An
+// entry's post of the directory likewise (docs/YELLOW_PAGES_DESIGN.md HY30).
+const meetupOutSQL = `(p.meetup_id IS NULL AND p.shot_of IS NULL AND p.yp_id IS NULL OR p.plaza = 'in')`
 
 // brandPublicSQL: a brand's post (p) is on the brand's own pages: its feed
 // and how many it counts, its card, its page for search engines, its groups'

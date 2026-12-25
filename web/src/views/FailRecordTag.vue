@@ -32,7 +32,9 @@ function toggle() {
   if (open.value && !lines.value) void load()
 }
 // another order, or another count for the same one: what was read is no longer its list
-watch(() => [props.orderId, props.record?.n], () => {
+// (each its own source: one that makes a new array each time counts as changed
+// with every read of the list, review d70f746 F17-11)
+watch([() => props.orderId, () => props.record?.n], () => {
   turn++
   read.value = null; error.value = ''
   if (open.value) void load()

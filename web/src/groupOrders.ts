@@ -102,6 +102,11 @@ export const putGuestOut = (id: number, came: number) => post<GOrderView>(`${G}/
 export const goLinkUrl = (code: string) => `${location.origin}/go/${code}`
 export const GORDER_NICK_MAX = 12
 
+// one's own group orders still open, as starting one more is refused over
+// them: their pages are where they are ordered or cancelled
+export interface GOrderOpen { id: number; store: string }
+export const gorderOpenOf = (e: unknown): GOrderOpen[] => e instanceof ApiError && e.code === 'GORDER_MANY' && Array.isArray(e.details?.open) ? e.details.open as GOrderOpen[] : []
+
 // what went wrong, in the reader's words; cur is the store's money, for a cap
 export function gorderError(e: unknown, cur?: string): string {
   if (e instanceof ApiError) {
@@ -177,7 +182,6 @@ extend({
   'ug.go.cancel_ask': ['取消这张拼单？大家加的商品都会清掉。', 'Cancel this group order? Everything added will be cleared.'],
   'ug.go.close_ask': ['现在截止并去结算？截止后大家不能再加商品。', 'Close it now and check out? Nobody can add goods after that.'],
   'ug.go.void_at': ['{time} 前不下单会自动作废', 'Void unless ordered by {time}'],
-  'ug.go.left_group': ['你已经不在这个群里，不能再加商品', 'You are no longer in this group and cannot add goods'],
   'ug.go.order_no': ['订单 {no}', 'Order {no}'],
   'ug.go.see_order': ['看订单', 'View order'],
   'ug.go.order_total': ['订单应付 {amt}', 'Order total {amt}'],

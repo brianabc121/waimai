@@ -47,8 +47,8 @@ extend({
   'oa.p.deducted': ['平台扣款 {d}', 'taken back {d}'],
   'oa.p.credited': ['平台补款 {d}', 'added {d}'],
   'oa.p.st.pending': ['待接单', 'Waiting'], 'oa.p.st.accepted': ['已接单', 'Accepted'], 'oa.p.st.ready': ['已出餐', 'Ready'],
-  'oa.p.st.completed': ['已取走', 'Picked up'], 'oa.p.st.rejected': ['已拒单', 'Refused'], 'oa.p.st.cancelled': ['已取消', 'Called off'],
-  'oa.p.st.delivering': ['配送中', 'On the way'],
+  'oa.p.st.completed': ['已完成', 'Done'], 'oa.p.st.rejected': ['已拒单', 'Refused'], 'oa.p.st.cancelled': ['已取消', 'Called off'],
+  'oa.p.st.delivering': ['配送中', 'On the way'], 'oa.p.st.delivery_failed': ['没送到', 'Not delivered'],
   'oa.p.pushes_none': ['这几天没有推来的单', 'No orders pushed these days'],
   // 未对应商品
   'oa.p.unmatched': ['未对应商品', 'Items not matched'],

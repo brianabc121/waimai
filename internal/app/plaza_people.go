@@ -544,11 +544,20 @@ func (a *App) CloseAccount(ctx context.Context, customerID int64, confirm string
 			// their videos on their way, and what the file was called
 			`UPDATE videos SET state='failed', error='cancelled', touched_at=now() WHERE actor_type='customer' AND actor_id=$1 AND state NOT IN ('ready', 'failed')`,
 			`UPDATE videos SET source = source - 'name' WHERE actor_type='customer' AND actor_id=$1`,
+			// the directory (docs/YELLOW_PAGES_DESIGN.md §15): their own entries
+			// go with their posts (below); a shop they recommended stays, kept by
+			// no one and no longer theirs, its post (its recommendations and
+			// talk) with it
+			`UPDATE yp_entries SET status='deleted', fold_why='', updated_at=now() WHERE customer_id=$1 AND status <> 'deleted'`,
+			`DELETE FROM yp_reveals WHERE customer_id=$1`,
+			`DELETE FROM yp_phone_checks WHERE customer_id=$1`,
 			// what they liked
 			`UPDATE posts p SET likes = greatest(p.likes - 1, 0) FROM post_likes l WHERE l.post_id = p.id AND l.customer_id = $1`,
 			`DELETE FROM post_likes WHERE customer_id=$1`,
 			// what they wrote: kept 90 days for the platform, then gone (Q30)
-			`UPDATE posts SET status='deleted', gone_at=now(), pinned_at=NULL WHERE customer_id=$1 AND status NOT IN ('deleted', 'removed')`,
+			`UPDATE posts SET status='deleted', gone_at=now(), pinned_at=NULL WHERE customer_id=$1 AND status NOT IN ('deleted', 'removed')
+				AND NOT EXISTS (SELECT 1 FROM yp_entries e WHERE e.post_id = posts.id AND e.added_by = $1 AND e.customer_id IS NULL)`,
+			`UPDATE yp_entries SET added_by = NULL, updated_at=now() WHERE added_by=$1`,
 			`UPDATE post_comments SET status='deleted', gone_at=now() WHERE customer_id=$1 AND status NOT IN ('deleted', 'removed')`,
 			`UPDATE posts p SET comments = (SELECT count(*) FROM post_comments c WHERE c.post_id = p.id AND c.status = 'published')
 				WHERE p.id IN (SELECT DISTINCT post_id FROM post_comments WHERE customer_id=$1)`,
@@ -564,6 +573,11 @@ func (a *App) CloseAccount(ctx context.Context, customerID int64, confirm string
 			`UPDATE chat_group_messages SET status='deleted', deleted_by='self', gone_at=now() WHERE customer_id=$1
 				AND status NOT IN ('deleted', 'removed') AND kind <> 'sys'`,
 			`UPDATE moderation_cases SET status='closed', closed_at=now(), note='账号已注销' WHERE customer_id=$1 AND status='open'`,
+			// the group orders they started and did not order: only they could,
+			// and one of a store's page went on by its link (review d70f746 B42-13)
+			// told no more of the runs at a place (review d70f746 B43-29)
+			`DELETE FROM group_run_watchers WHERE customer_id=$1`,
+			`UPDATE group_carts SET status='cancelled', ended_at=now() WHERE customer_id=$1 AND status='open'`,
 			`DELETE FROM customer_blocks WHERE customer_id=$1 OR blocked_id=$1`,
 			`DELETE FROM customer_hidden_brands WHERE customer_id=$1`,
 			`DELETE FROM community_profiles WHERE customer_id=$1`,

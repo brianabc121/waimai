@@ -197,12 +197,16 @@ func (a *App) RiderBar(ctx context.Context, branchID int64, riders []QueuedRider
 		return nil, err
 	}
 	// today's shift on the store's rota (§4): on now, else the next today,
-	// else the last that ended today; "today" on the store's clock
+	// else the last that ended today; "today" on the store's clock. They
+	// went off it when they were at work in it: at this store, and not only
+	// clocked off a little late from the shift before (review d70f746 B37-3:
+	// one who never came read "went off at 10:05", and nobody saw them late)
 	if err := rowsEach(ctx, a.DB, `WITH d AS (SELECT br.id, (date_trunc('day', now() AT TIME ZONE br.timezone) AT TIME ZONE br.timezone) AS day0
 			FROM branches br WHERE br.id = $1)
 		SELECT DISTINCT ON (s.user_id) s.user_id, s.starts_at, s.ends_at, s.label,
-			(SELECT max(w.ended_at) FROM staff_shifts w WHERE w.user_id = s.user_id AND NOT w.voided
-				AND w.ended_at > s.starts_at AND w.started_at < s.ends_at)
+			(SELECT max(w.ended_at) FROM staff_shifts w WHERE w.user_id = s.user_id AND w.branch_id = s.branch_id AND NOT w.voided
+				AND w.ended_at > s.starts_at AND w.started_at < s.ends_at
+				AND (w.started_at > s.starts_at - interval '1 hour' OR w.ended_at > s.starts_at + interval '30 minutes'))
 		FROM rota_shifts s JOIN d ON d.id = s.branch_id
 		WHERE s.user_id = ANY($2) AND s.ends_at > d.day0 AND s.starts_at < d.day0 + interval '1 day'
 		ORDER BY s.user_id,

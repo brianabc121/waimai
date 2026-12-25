@@ -8,6 +8,7 @@
 import { computed, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
 import { ApiError, del, get, post, put } from '../../api'
 import { money, t, whenText } from '../../i18n'
+import { tick } from '../../tick'
 import './platformStrings'
 
 interface Binding {
@@ -183,7 +184,7 @@ onMounted(() => { void loadShops(); void loadPushes(); void loadUnmatched(); voi
               <td>{{ b.accept_mode ? t('oa.p.accept.' + b.accept_mode) : '—' }}</td>
               <td><label v-if="b.partner_id" class="pp-ship" :class="{ on: b.store_delivery }">
                 <input type="checkbox" :checked="b.store_delivery" :disabled="shipBusy === b.brand_id + ':' + b.platform_id" data-testid="pp-ship"
-                  @change="setShip(b, ($event.target as HTMLInputElement).checked)">
+                  @change="tick($event, on => setShip(b, on), () => !!shops.find(x => x.brand_id === b.brand_id && x.platform_id === b.platform_id)?.store_delivery)">
                 <span data-testid="pp-ship-text">{{ t(b.store_delivery ? 'oa.p.ship.on' : 'oa.p.ship.off') }}</span></label>
                 <span v-else class="muted">—</span></td>
               <td><template v-if="b.partner_id"><b data-testid="pp-today">{{ t('oa.p.today', { n: today(b).n + (todaysCut ? '+' : '') }) }}</b>

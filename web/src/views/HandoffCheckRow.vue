@@ -6,7 +6,7 @@
 import { ref } from 'vue'
 import { ApiError, post } from '../api'
 import { t } from '../i18n'
-import { seqText } from '../seq'
+import { bagText } from '../runTag'
 import type { HandoffOrder } from '../handoffCheck'
 import { checkText, waitUntil } from '../handoffStaff'
 import HandoffDigits from './HandoffDigits.vue'
@@ -18,8 +18,8 @@ const state = ref<'' | 'ok' | 'bad'>('')
 const msg = ref('')
 const busy = ref(false)
 const box = ref<InstanceType<typeof HandoffDigits> | null>(null)
-const seq = () => seqText(props.order) || props.order.public_no
-const line = () => props.sub ?? [seqText(props.order) ? props.order.public_no : '',
+const seq = () => bagText(props.order) || props.order.public_no
+const line = () => props.sub ?? [bagText(props.order) ? props.order.public_no : '',
   props.order.bags ? t('hc.sh.bags', { n: props.order.bags }) : ''].filter(Boolean).join(' · ')
 
 async function done(d: string) {

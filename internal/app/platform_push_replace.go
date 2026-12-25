@@ -112,27 +112,8 @@ type pushStands struct {
 	name, matched string
 	given         int // pieces the platform last said, on this line of ours
 	unit          int64
-	menuItem      int64
 	live          int // pieces still on the order (0: taken off)
-	options, note string
-}
-
-// sameOptions says a line's options as the order keeps them are the ones
-// the platform gives now.
-func sameOptions(kept string, now []LineOption) bool {
-	var was []LineOption
-	if err := json.Unmarshal([]byte(kept), &was); err != nil {
-		return false
-	}
-	a, _ := json.Marshal(was)
-	if now == nil {
-		now = []LineOption{}
-	}
-	if was == nil {
-		a = []byte("[]")
-	}
-	b, _ := json.Marshal(now)
-	return string(a) == string(b)
+	asked         string
 }
 
 // PushReplace changes a pushed order to what its platform says it is now.
@@ -275,7 +256,7 @@ func (a *App) PushReplace(ctx context.Context, p *OpenPartner, no PushRef, in Pu
 		var refsNow []string
 		lastSeq := 0
 		rows, err := tx.Query(ctx, `SELECT l.order_item_id, l.seq, l.line_ref, l.ref, l.code, l.name, l.matched, l.qty, l.unit_price,
-				i.item_id, CASE WHEN i.prep_status = 'cancelled' THEN 0 ELSE i.qty END, i.options::text, i.note
+				CASE WHEN i.prep_status = 'cancelled' THEN 0 ELSE i.qty END, l.asked
 			FROM platform_push_lines l JOIN order_items i ON i.id = l.order_item_id
 			WHERE l.order_id=$1 ORDER BY l.seq FOR UPDATE OF l`, id)
 		if err != nil {
@@ -285,7 +266,7 @@ func (a *App) PushReplace(ctx context.Context, p *OpenPartner, no PushRef, in Pu
 			var s pushStands
 			var lineRef string
 			if err := rows.Scan(&s.itemID, &s.seq, &lineRef, &s.ref, &s.code, &s.name, &s.matched, &s.given, &s.unit,
-				&s.menuItem, &s.live, &s.options, &s.note); err != nil {
+				&s.live, &s.asked); err != nil {
 				rows.Close()
 				return err
 			}
@@ -342,10 +323,9 @@ func (a *App) PushReplace(ctx context.Context, p *OpenPartner, no PushRef, in Pu
 			}
 			first := ss[0]
 			// still that line: the platform's own number, code and name of
-			// what it is, and made the same way (an item matched since it
-			// came keeps the line it hangs on)
-			same := first.ref == l.in.Ref && first.code == l.in.Code && first.name == l.in.Name &&
-				(first.menuItem != l.line.ItemID || (sameOptions(first.options, l.line.Options) && first.note == l.line.Note))
+			// what it is, and to be made the same way, by its own words (an
+			// item matched since it came keeps the line it hangs on)
+			same := first.ref == l.in.Ref && first.code == l.in.Code && first.name == l.in.Name && first.asked == l.in.asked()
 			if !same {
 				gone(ss)
 				add(l, l.in.Qty)
@@ -365,19 +345,27 @@ func (a *App) PushReplace(ctx context.Context, p *OpenPartner, no PushRef, in Pu
 			case d > 0:
 				add(l, d)
 			case d < 0:
+				// What the store took off itself since counts first, of
+				// whichever line of ours it was: the platform says less
+				// because the store had less (review d70f746 B34-5). Then
 				// the pieces added last go first: the least likely made.
-				// What the store took off itself since counts first: the
-				// platform says less because the store had less
+				fewer := map[int64]int{}
 				for i := len(ss) - 1; i >= 0 && d < 0; i-- {
-					s := ss[i]
-					k := min(-d, s.given)
+					k := min(-d, ss[i].given-ss[i].live)
+					fewer[ss[i].itemID] += k
 					d += k
-					if v := k - (s.given - s.live); v > 0 {
-						offs = append(offs, takeOff{s.itemID, v})
+				}
+				for i := len(ss) - 1; i >= 0 && d < 0; i-- {
+					if k := min(-d, ss[i].live); k > 0 {
+						offs = append(offs, takeOff{ss[i].itemID, k})
+						fewer[ss[i].itemID] += k
+						d += k
 					}
-					if k == s.given {
+				}
+				for _, s := range ss {
+					if k := fewer[s.itemID]; k == s.given {
 						drop = append(drop, s.itemID)
-					} else {
+					} else if k > 0 {
 						less[s.itemID] = k
 					}
 				}
@@ -433,8 +421,8 @@ func (a *App) PushReplace(ctx context.Context, p *OpenPartner, no PushRef, in Pu
 				}
 				lastSeq++
 				if _, err := tx.Exec(ctx, `INSERT INTO platform_push_lines (order_item_id, order_id, seq, ref, code, name, qty,
-					unit_price, matched, line_ref) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`, lineID, id, lastSeq, l.in.Ref, l.in.Code,
-					l.in.Name, l.line.Qty, l.line.UnitPrice, l.matched, l.in.LineRef); err != nil {
+					unit_price, matched, line_ref, asked) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`, lineID, id, lastSeq, l.in.Ref, l.in.Code,
+					l.in.Name, l.line.Qty, l.line.UnitPrice, l.matched, l.in.LineRef, l.in.asked()); err != nil {
 					return err
 				}
 				rev.Added = append(rev.Added, PushChangedLine{Name: l.in.Name, Qty: l.line.Qty, UnitPrice: l.line.UnitPrice})
@@ -639,7 +627,7 @@ func pushRevisionWhat(id int64) string {
 
 // PlatformRevisionSeen is the order desk saying it saw what the platform
 // changed on the order (知道了): the red mark goes. Said twice it is said.
-func (a *App) PlatformRevisionSeen(ctx context.Context, orderID int64, actor Actor) (*Order, error) {
+func (a *App) PlatformRevisionSeen(ctx context.Context, orderID int64, upTo int, actor Actor) (*Order, error) {
 	err := a.inTx(ctx, func(tx pgx.Tx) error {
 		o, err := lockOrder(ctx, tx, orderID)
 		if err != nil {
@@ -649,8 +637,9 @@ func (a *App) PlatformRevisionSeen(ctx context.Context, orderID int64, actor Act
 		if actor.ID != 0 {
 			by = &actor.ID
 		}
-		tag, err := tx.Exec(ctx, `UPDATE platform_pushes SET revision_seen=revision, revision_seen_at=now(), revision_seen_by=$2
-			WHERE order_id=$1 AND revision_seen < revision`, orderID, by)
+		tag, err := tx.Exec(ctx, `UPDATE platform_pushes SET revision_seen=x.upto, revision_seen_at=now(), revision_seen_by=$2
+			FROM (SELECT order_id, CASE WHEN $3 > 0 THEN LEAST(revision, $3) ELSE revision END AS upto FROM platform_pushes WHERE order_id=$1) x
+			WHERE platform_pushes.order_id=x.order_id AND revision_seen < x.upto`, orderID, by, upTo)
 		if err != nil {
 			return err
 		}
