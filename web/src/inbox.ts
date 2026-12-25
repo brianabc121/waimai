@@ -8,6 +8,7 @@ import { lastLine, lastTick, type ChatThread } from './chat'
 import { riderLastLine, type RiderChatCard } from './riderChat'
 import { groupLastLine, type MyGroup } from './groups'
 import { dealLast, phaseName, type DealRow } from './market'
+import './homesNav' // a home's conversation
 import { dmLast, dmPath, type DMRow } from './dm'
 import { ypChatLast, ypChatPath, type YpChatRow } from './yp'
 import { brandName, statusName, type MyApplication } from './jobs'
@@ -124,6 +125,7 @@ export function rowTag(r: InboxRow): RowTag | null {
     case 'deal': {
       const d = r.deal
       if (!d) return null
+      if (d.kind === 'house' && d.house) return { text: `${d.house.title} · ${d.side === 'seller' ? t('fy.you_lister') : t('fy.pin.' + d.house.deal)}`, tone: 'info' }
       return { text: `${d.listing.title} · ${d.side === 'seller' ? t('xz.you_seller') : phaseName(d.listing.phase)}`, tone: 'info' }
     }
     case 'job': return r.job ? { text: `${r.job.job.title} · ${statusName(r.job.status)}`, tone: 'info' } : null

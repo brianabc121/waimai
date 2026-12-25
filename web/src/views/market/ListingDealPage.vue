@@ -10,6 +10,7 @@ import { useLive } from '../../live'
 import { RATINGS, REVIEW_REPORT_REASONS, dealSide, listingDeal, marketError, meetSpots, phaseName, priceText, proposeMeet, replyMeet, reportReview, reviewDeal,
   sendDealPhoto, type ListingDealView, type MeetSpot, type Rating } from '../../market'
 import { personPath, postPhoto } from '../../plaza'
+import { pinPrice } from '../../homesNav'
 import { avatarOf, type PostFace } from '../../posts'
 import { clientId } from '../../riderChat'
 import DealChat from '../jobs/DealChat.vue'
@@ -44,7 +45,9 @@ onMounted(async () => {
 const live = useLive(() => ready.value ? '/customer/events' : null, load, { quiet: true })
 
 const writable = computed(() => !!v.value && v.value.open && !v.value.blocked && !v.value.blocked_me)
-const pin = computed(() => v.value?.listing)
+const pin = computed(() => v.value?.kind === 'house' ? undefined : v.value?.listing)
+// a home's conversation (docs/HOMES_DESIGN.md FY33): no meeting card, no sold, no reviews
+const house = computed(() => v.value?.kind === 'house' ? v.value.house : undefined)
 const pic = (f: PostFace) => avatarOf(f)
 const say = (s: string) => { note.value = s; window.setTimeout(() => { note.value = '' }, 3200) }
 
@@ -122,19 +125,25 @@ const answerMeet = (msg: number, ok: boolean) => act(() => replyMeet(id, msg, ok
           <img v-if="pic(v.other)" :src="pic(v.other)" alt="" class="ava" /><span v-else class="ava ph">{{ [...v.other.name][0] }}</span>
         </router-link>
         <span v-else class="ava ph">{{ [...v.other.name][0] }}</span>
-        <router-link v-if="pin && !pin.gone" :to="`/market/${pin.id}`" class="pin" data-testid="ldeal-pin">
+        <router-link v-if="house && !house.gone" :to="`/homes/${house.code}`" class="pin" data-testid="ldeal-pin" data-kind="house">
+          <img v-if="house.cover" :src="house.cover.url" alt="" />
+          <span class="grow"><b>{{ house.title }}</b>
+            <span><em>{{ pinPrice(house) }}</em> <small class="ph" :data-phase="house.phase">{{ t('fy.pin.ph.' + house.phase) }}</small></span></span>
+        </router-link>
+        <span v-else-if="house" class="pin gone">{{ t('fy.pin.gone') }}</span>
+        <router-link v-else-if="pin && !pin.gone" :to="`/market/${pin.id}`" class="pin" data-testid="ldeal-pin">
           <img v-if="pin.cover" :src="pin.cover.url" alt="" />
           <span class="grow"><b>{{ pin.title }}</b>
             <span><em :class="{ free: pin.free }">{{ priceText(pin) }}</em> <small class="ph" :data-phase="pin.phase">{{ pin.sold_to_me ? t('xz.sold_you') : phaseName(pin.phase) }}</small></span></span>
         </router-link>
         <span v-else class="pin gone">{{ t('xz.gone') }}</span>
-        <span class="side small muted">{{ v.side === 'seller' ? t('xz.you_seller') : '' }}</span>
+        <span class="side small muted">{{ v.side === 'seller' ? t(house ? 'fy.you_lister' : 'xz.you_seller') : '' }}</span>
       </div>
       <div class="card chat">
         <DealChat :deal="v" side="customer" :at="at" :draft-key="`deal:${id}`" :typing-key="`deal:${id}`" :title="v.other.name" @changed="load" @meet="answerMeet" />
         <div v-if="writable" class="tools">
           <label class="tool" data-testid="ldeal-photo"><input type="file" accept="image/*" hidden data-testid="ldeal-photo-input" :disabled="busy" @change="addPhoto" />🖼 <span>{{ t('xz.photo') }}</span></label>
-          <button type="button" class="tool" :disabled="busy" data-testid="ldeal-meet" @click="openMeet">📅 <span>{{ t('xz.meet') }}</span></button>
+          <button v-if="!house" type="button" class="tool" :disabled="busy" data-testid="ldeal-meet" @click="openMeet">📅 <span>{{ t('xz.meet') }}</span></button>
           <button v-if="v.side === 'seller' && pin && (pin.phase === 'selling' || pin.phase === 'reserved')" type="button" class="tool" data-testid="ldeal-sold" @click="selling = true">✓ <span>{{ t('xz.sold') }}</span></button>
         </div>
       </div>
