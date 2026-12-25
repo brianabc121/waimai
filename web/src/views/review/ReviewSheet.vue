@@ -32,7 +32,11 @@ const ready = computed(() => scoresReady(scores.value, props.draft))
 const busy = ref(false)
 const error = ref('')
 
+// While it is on its way the sheet stays: closed, the review was saved and
+// the page behind went on saying it was not written (review d70f746 F12-2)
+function shut() { if (!busy.value) emit('close') }
 async function send() {
+  if (busy.value) return
   if (!ready.value) { error.value = t('rv.pick_all'); return }
   busy.value = true; error.value = ''
   try {
@@ -50,13 +54,13 @@ async function send() {
 </script>
 
 <template>
-  <div class="sheet-mask" @click.self="emit('close')">
+  <div class="sheet-mask" @click.self="shut">
     <form class="sheet rv-sheet rvx" role="dialog" aria-modal="true" :aria-label="t('rv.title')" data-testid="review-form" @submit.prevent="send">
       <div class="rv-body">
         <span class="rv-grab" aria-hidden="true"></span>
         <div class="rv-head">
           <h2>{{ t('rv.title') }}</h2>
-          <button type="button" class="rv-x" :aria-label="t('close')" data-testid="review-close" @click="emit('close')">
+          <button type="button" class="rv-x" :aria-label="t('close')" data-testid="review-close" @click="shut">
             <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18" /></svg></button>
         </div>
         <div class="rw-store">

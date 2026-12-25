@@ -10,8 +10,8 @@ import LevelBadge from './LevelBadge.vue'
 
 extend({
   'lv.shop': ['平台等级', 'Platform level'],
-  'lv.shop_hint': ['这位顾客在平台上的用户等级，按最近一年在全平台的消费和参与算。这里只显示等级，看不到顾客在别的店的消费。',
-    'This customer’s level on the platform, from what they ordered and did across it in the last year. Only the level shows here: never what they spent at other stores.'],
+  'lv.shop_hint': ['这位顾客在平台上的用户等级，按在全平台的消费和参与算。这里只显示等级，看不到顾客在别的店的消费。',
+    'This customer’s level on the platform, from what they ordered and did across it. Only the level shows here: never what they spent at other stores.'],
 })
 
 defineProps<{ lv?: number }>()

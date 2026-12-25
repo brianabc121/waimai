@@ -7,6 +7,7 @@ import { extend, money, t } from './i18n'
 import { bookPath, offersPath, ownSite, ownSlug, storePath } from './site'
 import type { SlotDay } from './service'
 import type { MeetupCard } from './meetups'
+import type { YpCard } from './yp'
 import type { PerkRun } from './groups'
 import type { GOrderCard } from './groupOrders'
 
@@ -40,6 +41,7 @@ export interface CardView {
   // a group order on a post in the plaza (docs/MERCHANT_GROUP_ORDER_DESIGN.md GC7): a 商家拼单 as
   // the fan groups' card shows it, a 顾客拼单 (code: its link, while it lets people in)
   run?: PerkRun; gorder?: GOrderCard; store_no?: number
+  yp?: YpCard // an entry of the directory as it is now, code its page (docs/YELLOW_PAGES_DESIGN.md HY16)
   // a question of the helper (name its words, where its page, text the cards it gave): how the
   // model answered, 👍👎 and what was wrong; status what came of it
   answer?: '' | 'answer' | 'choose' | 'none'; vote?: '' | 'up' | 'down'; note?: string
@@ -101,6 +103,7 @@ export function cardLink(v: CardView): string {
     case 'news': return `/news/${v.id}`
     case 'svc': return slug ? bookLink(slug, v) : ''
     case 'meetup': return v.meetup ? `/events/${v.meetup.code}` : v.n ? `/events/${v.n}` : ''
+    case 'yp': return v.code ? `/directory/${v.code}` : ''
     // its page, as the fan groups' card opens it (GC8)
     case 'run': return v.run?.code ? `/go/${v.run.code}` : ''
     case 'gorder': return v.code ? `/go/${v.code}` : v.gorder?.starter || v.gorder?.mine ? `/group-orders/${v.id}` : ''
@@ -154,6 +157,7 @@ extend({
   'cm.kind_listing': ['[闲置]', '[Second-hand]'], 'cm.kind_job': ['[职位]', '[Job]'],
   'cm.kind_news': ['[新闻]', '[News]'], 'cm.kind_svc': ['[预约]', '[Booking]'], 'cm.kind_meetup': ['[活动]', '[Event]'],
   'cm.state_groups': ['这是群里的活动，你看不到', 'For some groups only'],
+  'cm.kind_yp': ['[黄页]', '[Directory]'], 'cm.see_yp': ['看看', 'Have a look'],
   'cm.kind_run': ['[拼单]', '[Group order]'], 'cm.kind_gorder': ['[拼单]', '[Group order]'],
   'cm.kind_helper': ['[功能助手]', '[Feature helper]'], 'cm.helper_from': ['来自功能助手', 'From the feature helper'],
   'cm.helper_where': ['在「{p}」问的', 'Asked on “{p}”'], 'cm.helper_gave': ['助手给了：{e}', 'The helper gave: {e}'],

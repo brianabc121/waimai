@@ -59,10 +59,29 @@ func TgReachNearby(metres int) int {
 	return 90
 }
 
+// TgReachSearch is R in a search (TG23): the words typed are in the name of
+// one of the store's goods 1.2; only in the store's search words, its name
+// or its categories 1.0.
+func TgReachSearch(goods bool) int {
+	if goods {
+		return 120
+	}
+	return 100
+}
+
 // TgQuality is q = E × C × R (TG20), to two decimals, half up.
 func TgQuality(e, c, r int) int {
 	p := int64(e) * int64(c) * int64(r) // in millionths
 	return int((p + 5000) / 10000)
+}
+
+// TgPoints is the quality the owner reads (TG24): q × 6, half up, on a
+// scale of 1 to 10 (no more than 10). Only shown: the auction uses q.
+func TgPoints(quality int) int {
+	if quality <= 0 {
+		return 0
+	}
+	return max(1, min(10, (quality*6+50)/100))
 }
 
 // TgScore is the bid times the quality (TG25).

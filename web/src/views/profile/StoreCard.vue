@@ -7,11 +7,13 @@
 import { computed, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { pick, t } from '../../i18n'
+import { count, type FollowState } from '../../follows'
 import { storeCard, type StoreCard } from '../../profile'
 import { storePath } from '../../site'
 import MerchantBadge from '../im/MerchantBadge.vue'
 import ProfileSheet from './ProfileSheet.vue'
 import ThumbStrip from './ThumbStrip.vue'
+import FollowButton from '../plaza/FollowButton.vue'
 
 // name and logo: as the conversation showed them, until the card is read;
 // chat: the card was opened in the chat with the store (no "私聊店铺" then)
@@ -32,8 +34,15 @@ const line = computed(() => {
   const c = card.value
   if (!c) return []
   // the score under the platform's rules, a new store's default too (docs/RATING_DESIGN.md)
-  return [c.rating ? `★ ${c.rating.toFixed(1)}` : t('pf.no_rating'), t(c.open_now ? 'pf.open' : 'pf.closed'), c.km != null ? t('pf.km', { km: c.km }) : '']
+  // "粉丝 N" at the end (docs/FOLLOW_DESIGN.md GS51)
+  return [c.rating ? `★ ${c.rating.toFixed(1)}` : t('pf.no_rating'), t(c.open_now ? 'pf.open' : 'pf.closed'), c.km != null ? t('pf.km', { km: c.km }) : '',
+    c.follow ? t('fo.fans_n', { n: count(c.follow.followers) }) : '']
 })
+const said = ref('')
+function followed(st: FollowState) {
+  const f = card.value?.follow
+  if (f) Object.assign(f, { followed: st.followed, followers: st.followers, starred: st.followed && !!f.starred })
+}
 function go(to: string) { emit('close'); void router.push(to) }
 const feed = () => go(storePath(slug.value) + '?tab=feed')
 </script>
@@ -60,6 +69,11 @@ const feed = () => go(storePath(slug.value) + '?tab=feed')
         <button type="button" class="pf-btn" data-testid="pf-order" @click="go(storePath(slug))">{{ t('pf.order') }}</button>
         <button v-if="!chat" type="button" class="pf-btn line" data-testid="pf-dm" @click="go(`/chat/${slug}`)">{{ t('pf.dm_store') }}</button>
       </div>
+      <div v-if="card.follow" class="pf-fo">
+        <FollowButton kind="store" :id="slug" :name="name" :followed="card.follow.followed" :starred="card.follow.starred" source="card" menu up wide quiet
+          @change="followed" @star="on => { if (card?.follow) card.follow.starred = on }" @said="s => { said = s }" />
+      </div>
+      <p v-if="said" class="pf-foot" role="status" data-testid="pf-follow-said">{{ said }}</p>
     </template>
   </ProfileSheet>
 </template>

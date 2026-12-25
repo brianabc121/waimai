@@ -16,6 +16,7 @@ import { bookLink } from '../../cards'
 import { dayLabel } from '../../service'
 import '../service/svcStrings'
 import { catLook, countText, phaseText, placeText, progressText, whenText } from '../../meetups'
+import { catName, openText, whereText, ypIcon, ypTone } from '../../yp'
 // a group order on a post in the plaza: only posts carry one
 const RunPostCard = defineAsyncComponent(() => import('../runs/RunPostCard.vue'))
 
@@ -204,6 +205,20 @@ const svcStatus = (v: CardView) => v.status?.startsWith('svc_') ? t('bk.st.' + v
             <b v-else class="nm">{{ t(v.state === 'groups' ? 'cm.state_groups' : 'cm.gone') }}</b>
           </span>
         </button>
+        <!-- an entry of the directory (docs/YELLOW_PAGES_DESIGN.md HY16): read as it is now -->
+        <button v-else-if="v.k === 'yp'" type="button" class="cm-card cm-item cm-yp" :class="{ off: v.state !== 'ok' }" data-testid="card-yp" :data-state="v.state" @click="go(v)">
+          <span class="pic" :style="v.yp && !v.pic ? { background: ypTone(v.yp.category) } : {}"><img v-small="250" v-if="v.pic" :src="v.pic" alt="" loading="lazy" /><i v-else>{{ v.yp ? ypIcon(v.yp.category) : '📒' }}</i>
+            <em v-if="stateWord(v)" class="st">{{ stateWord(v) }}</em></span>
+          <span class="body">
+            <i class="kd">{{ t('cm.kind_yp').replace(/[[\]]/g, '') }}</i>
+            <b class="nm">{{ v.name || t('cm.gone') }}</b>
+            <template v-if="v.yp">
+              <small class="sub">{{ [catName(v.yp.category), whereText({ ...v.yp, distance_km: undefined })].filter(Boolean).join(' · ') }}</small>
+              <small class="sub">{{ openText(v.yp.open) }}</small>
+              <span v-if="!many && viewer === 'customer' && v.state === 'ok'" class="btn small primary go">{{ t('cm.see_yp') }}</span>
+            </template>
+          </span>
+        </button>
         <!-- a group order on a post in the plaza (docs/MERCHANT_GROUP_ORDER_DESIGN.md GC7) -->
         <RunPostCard v-else-if="v.k === 'run' || v.k === 'gorder'" :v="v" :customer="viewer === 'customer'" @go="go(v)" />
         <!-- a store's job -->
@@ -330,6 +345,8 @@ const svcStatus = (v: CardView) => v.status?.startsWith('svc_') ? t('bk.st.' + v
 .cm-meetup .kd { font-style: normal; font-size: 11px; color: #7a4c00; background: #fbe7b3; border-radius: 5px; padding: 0 6px; width: fit-content; }
 .cm-meetup .pic i { font-size: 34px; font-weight: 400; }
 .cm-meetup .when { color: #a02c20; font-weight: 600; }
+.cm-yp .kd { font-style: normal; font-size: 11px; color: #6b4a1f; background: #f3e3c6; border-radius: 5px; padding: 0 6px; width: fit-content; }
+.cm-yp .pic i { font-size: 34px; font-weight: 400; }
 .cm-order .go-l { color: #a02c20; }
 /* small: the card waiting above the box, or the one just copied — a line, no buttons */
 .small .cm-card { cursor: default; }

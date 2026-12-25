@@ -139,7 +139,7 @@ func TestAdminSlowQueries(t *testing.T) {
 	login(t, f.owner).want(401, "UNAUTHENTICATED", "GET", "/admin/slow-queries", nil)
 	admin := adminClient(t)
 	admin.want(422, "VALIDATION", "GET", "/admin/slow-queries?by=name", nil)
-	for _, by := range []string{"total", "mean"} {
+	for _, by := range []string{"total", "mean", "compile"} {
 		out := admin.want(200, "", "GET", "/admin/slow-queries?by="+by, nil)
 		items := out["items"].([]any)
 		if out["on"] != true {
@@ -148,12 +148,14 @@ func TestAdminSlowQueries(t *testing.T) {
 			}
 			continue
 		}
-		if len(items) == 0 || len(items) > 20 || out["since"] == nil {
+		// nothing may have been compiled yet
+		if len(items) == 0 && by != "compile" || len(items) > 20 || out["since"] == nil {
 			t.Fatalf("by %s: %d queries since %v", by, len(items), out["since"])
 		}
 		for _, it := range items {
 			q := it.(map[string]any)
-			if strings.Contains(strings.ToLower(q["query"].(string)), "password '") || q["calls"].(float64) < 1 {
+			if strings.Contains(strings.ToLower(q["query"].(string)), "password '") || q["calls"].(float64) < 1 ||
+				q["compile_ms"].(float64) > q["mean_ms"].(float64) || by == "compile" && q["compile_ms"].(float64) <= 0 {
 				t.Fatalf("by %s: %v", by, q)
 			}
 		}
@@ -181,7 +183,7 @@ func TestAdminWorkerAndJobs(t *testing.T) {
 	}
 
 	out := admin.want(200, "", "GET", "/admin/worker", nil)
-	if len(out["tasks"].([]any)) != 70 || out["queue"].(map[string]any)["failed"].(float64) < 1 {
+	if st, err := a.WorkerStatus(ctx); err != nil || len(out["tasks"].([]any)) != len(st.Tasks) || out["queue"].(map[string]any)["failed"].(float64) < 1 {
 		t.Fatalf("worker status: %v", out)
 	}
 	// a kept amount that did not match is on the page until somebody has it

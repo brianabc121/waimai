@@ -13,7 +13,12 @@ package app
 // All four are SQL.
 func onDays(col, tz, from, to string) string {
 	return `(` + nearDays(col, from, to) + `
-		AND (` + col + ` AT TIME ZONE ` + tz + `)::date BETWEEN ` + from + `::date AND ` + to + `::date)`
+		AND ` + byClock(col, tz, from, to) + `)`
+}
+
+// byClock is the answer onDays gives, with no index of use to it.
+func byClock(col, tz, from, to string) string {
+	return `(` + col + ` AT TIME ZONE ` + tz + `)::date BETWEEN ` + from + `::date AND ` + to + `::date`
 }
 
 // nearDays holds for every time onDays holds for in any time zone, and for

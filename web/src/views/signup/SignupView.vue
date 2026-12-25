@@ -68,7 +68,7 @@ function describe(e: unknown): string {
     case 'PHONE_REGISTERED': taken.value = true; return t('su.e.phone_taken')
     case 'OTP_INVALID': return t('su.e.bad_code')
     case 'OTP_WAIT': return t('su.e.wait')
-    case 'OTP_DAILY_LIMIT': return t('su.e.daily')
+    case 'OTP_DAILY_LIMIT': return t(e.details?.retry === 'hour' ? 'su.e.hour' : 'su.e.daily')
     case 'SMS_FAILED': return t('su.e.sms')
     case 'SIGNUP_LIMIT': return t('su.e.limit')
     case 'SIGNUP_CLOSED': if (cfg.value) cfg.value.open = false; return t('su.e.closed')

@@ -81,6 +81,18 @@ export function segOf(n: number, cut: Cut, segSecs: number): Cut {
   return { start: cut.start + (n - 1) * segSecs, end: n >= parts ? cut.end : cut.start + n * segSecs }
 }
 
+// tidy: a part to the hundredth of a second, and never less than one for the
+// sake of it: 0.13 to 1.13 comes to 0.9999999999999999 (review d70f746 F22-29).
+export function tidy(c: Cut, long: number): Cut {
+  const two = (v: number) => Math.round(v * 100) / 100
+  let start = two(c.start), end = two(c.end)
+  if (end - start < 1 && c.end - c.start > 0.99) {
+    end = Math.min(two(start + 1.01), long)
+    if (end - start < 1) start = Math.max(0, two(end - 1.01))
+  }
+  return { start, end }
+}
+
 export const whole = (i: Info, c: Cut) => c.start < 0.01 && c.end >= i.secs - 0.1
 
 // asIs: the file is to the standard already, so it goes as it is and the

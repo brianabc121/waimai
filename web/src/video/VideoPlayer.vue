@@ -15,6 +15,8 @@ import './strings'
 // seek: play from here, a time pressed in a comment; its n changes with every
 // press. hold: the keys are its own from the start (a window on a computer)
 const props = defineProps<{ m: PostMedia; autoplay?: boolean; seek?: { at: number; n: number } | null; hold?: boolean }>()
+// failed: it cannot be played (the page asks whether it is there still)
+const emit = defineEmits<{ failed: [] }>()
 const v = ref<HTMLVideoElement | null>(null), box = ref<HTMLElement | null>(null)
 const at = ref(0), long = ref(props.m.secs ?? 0), loaded = ref(0), playing = ref(false), waiting = ref(false), muted = ref(false), bad = ref(false)
 const SPEEDS = [1, 1.25, 1.5, 2]
@@ -83,7 +85,7 @@ function began() {
     return
   }
   const was = read().find(x => x[0] === props.m.url)?.[1] ?? 0
-  if (asked) { v.value.currentTime = at.value = asked; asked = 0; play() }
+  if (asked !== null) { v.value.currentTime = at.value = asked; asked = null; play() }
   else if (!at.value && was > 10 && was < long.value - 10) { v.value.currentTime = at.value = was; from.value = was; setTimeout(() => { from.value = 0 }, 6000) }
   if (props.autoplay && !touched.value) play()
 }
@@ -111,8 +113,9 @@ function to(secs: number) { if (v.value) { soughtAt = Date.now(); v.value.curren
 let seeking = false
 function drag(e: Event) { seeking = true; at.value = Number((e.target as HTMLInputElement).value) }
 function dragged() { seeking = false; to(at.value) }
-// pressed before the file is known: from there once it is
-let asked = 0
+// pressed before the file is known: from there once it is, 0:00 too (review
+// d70f746 F22-26)
+let asked: number | null = null
 watch(() => props.seek?.n, () => {
   const s = props.seek
   if (!s || !v.value) return
@@ -123,7 +126,7 @@ watch(() => props.seek?.n, () => {
 function pickSpeed(s: number) { speed.value = s; menu.value = ''; if (v.value) v.value.playbackRate = s }
 function again() { bad.value = false; back = { at: at.value, play: true }; v.value?.load() }
 // the copy cannot be read: the video itself
-function failed() { if (small.value) noSmall.value = true; else bad.value = true }
+function failed() { if (small.value) noSmall.value = true; else { bad.value = true; emit('failed') } }
 
 // the bar goes away while it plays, and comes back with a touch
 let hide = 0

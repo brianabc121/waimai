@@ -12,7 +12,7 @@ import { kitchenWords } from '../itemWords'
 import { computed, reactive, ref } from 'vue'
 import { ApiError, get, post } from '../api'
 import { both, locale, minutesSince, t, whenText } from '../i18n'
-import { useLive } from '../live'
+import { useEvery, useLive } from '../live'
 import { parts, screenState } from '../retry'
 import { session } from '../session'
 import type { Order, OrderItem, Station } from '../types'
@@ -78,7 +78,7 @@ async function readCk() {
   if (r) ckItems.value = r.items
 }
 const { online, lastSync, error: syncError, refreshNow } = useLive(() => `/merchant/branches/${bid}/events`, async () => {
-  void readCk() // soon turns late with the clock: with every read, half a minute at most
+  void readCk()
   const r = await parts({
     board: () => get<{ orders: Order[]; target_minutes?: number }>(`/kitchen/branches/${bid}/board`),
     stations: () => get<{ stations: Station[] }>(`/merchant/branches/${bid}/stations`),
@@ -100,7 +100,8 @@ const { online, lastSync, error: syncError, refreshNow } = useLive(() => `/merch
   knownVoids = ids; firstLoad = false
   // a minute after a void not started, its struck line goes
   if (orders.value.some(o => recentVoids(o).length)) setTimeout(() => (now.value = Date.now()), 61000)
-})
+}, { told: true })
+useEvery(60000, readCk) // soon turns late with the clock, which nobody tells of
 
 // A table's bill stays open for the whole meal: dishes already at the table drop off the screen.
 const live = (o: Order) => o.items.filter(i => i.prep_status !== 'cancelled' && !i.served_at)

@@ -211,7 +211,7 @@ func TestBalanceSampleMerchantBalanceRefund(t *testing.T) {
 		sum.Balances[0].PaidOut != 0 || sum.Balances[0].ToFee != 0 {
 		t.Fatalf("B-S86 the store's page: %+v", sum.Balances)
 	}
-	board, err := a.AdminMerchantBalances(ctx, "", s.merchantID)
+	board, err := a.AdminMerchantBalances(ctx, "", s.merchantID, 0)
 	noErr(t, err)
 	if len(board.Balances) != 1 || board.Balances[0].Balance != 3000 || board.Balances[0].TakenBack != 7000 {
 		t.Fatalf("B-S86 the platform's page: %+v", board.Balances)
@@ -360,6 +360,7 @@ func TestMerchantBalanceRefundFromBefore(t *testing.T) {
 	if rule := "BT1 every dish was given back, and the platform's coupons still pay the merchant 2000 of 2000 for the order"; !slices.ContainsFunc(bad, func(p string) bool { return strings.Contains(p, rule) }) {
 		t.Fatalf("given back whole as before: no %s in %v", rule, bad)
 	}
+	a.LookForEmptiedOrders() // a worker just started: it looks for them once
 	for range 2 {
 		_, err = a.MakeSettlements(ctx)
 		noErr(t, err)

@@ -51,7 +51,7 @@ await shot(cust, 'site-02-order')
 step('order on the own page: ' + no)
 
 // mall pages lead back to the store
-for (const p of ['/s/bgc', '/mall/s/bgc', '/me/favorites', '/me/apply']) {
+for (const p of ['/s/bgc', '/mall/s/bgc', '/me/favorites', '/me/apply', '/events/new', '/me/events']) {
   await cust.goto(OWN + p)
   await cust.waitForURL(u => u.pathname === '/')
 }
@@ -72,7 +72,9 @@ for (const id of ['me-favorites', 'me-support', 'me-apply', 'me-balance']) {
 }
 await shot(cust, 'site-03-me')
 await cust.goto(OWN + '/orders')
-await cust.waitForSelector(`text=${no}`)
+// the list writes the long number of an order (20261225 …), not this one
+await cust.locator('[data-order]').first().waitFor()
+if (await cust.locator('[data-order]').count() !== 1) throw new Error('the orders list does not hold the one order made here')
 step('"me" and the orders keep to the store')
 
 // ---- the mall ----

@@ -40,6 +40,8 @@ function worker({ net, windows = [], putFails = false } = {}) {
     went: [],
     asked: [],
     uncontrolled: !!w.uncontrolled,
+    // nested: a frame inside a page (the messages' window over it)
+    frameType: w.frame ? 'nested' : 'top-level',
     async focus() { acts.push('focus'); this.focused++; return this },
     async navigate(to) {
       if (w.uncontrolled) throw new TypeError('not controlled')
@@ -231,6 +233,37 @@ test('R11 X1-1: the page goes to a more precise place by itself; one that does n
   const w3 = worker({ windows: [{ path: '/th/work/training/3', silent: true }] })
   await click(w3, '/work?tab=me&ledger=1')
   assert.deepEqual([w3.clients[0].asked, w3.clients[0].went], [['/work?tab=me&ledger=1'], ['/th/work?tab=me&ledger=1']])
+})
+
+// Review d70f746 X1-2: the messages' window over a page is a frame of it.
+test('R12 X1-2: a frame inside a page is neither sent on nor brought forward', async () => {
+  const w = worker({ windows: [{ path: '/messages?c=9', frame: true }, { path: '/mall', routes: true }] })
+  await click(w, '/me/parcels')
+  assert.deepEqual(w.clients.map(c => [c.focused, c.asked, c.went]), [[0, [], []], [1, ['/me/parcels'], []]])
+  // put away at the very place: the page itself goes there
+  const w2 = worker({ windows: [{ path: '/me/chats/5', frame: true }, { path: '/mall', routes: true }] })
+  await click(w2, '/me/chats/5')
+  assert.deepEqual(w2.clients.map(c => [c.focused, c.asked]), [[0, []], [1, ['/me/chats/5']]])
+  // the only customers' window there is: a new one opens
+  const w3 = worker({ windows: [{ path: '/messages', frame: true }] })
+  await click(w3, '/news/12')
+  assert.deepEqual([w3.clients[0].focused, w3.clients[0].went, w3.opened], [0, [], ['/news/12']])
+})
+
+// Review d70f746 X1-3: only an app's front door is "wherever the app is".
+test('R12 X1-3: a reminder of a page is not answered by the page below it', async () => {
+  const w = worker({ windows: [{ path: '/merchant/stock/waste', routes: true }] })
+  await click(w, '/merchant/stock')
+  assert.deepEqual([w.clients[0].focused, w.clients[0].asked], [1, ['/merchant/stock']])
+  const w2 = worker({ windows: [{ path: '/th/groups/5/settings', routes: true }] })
+  await click(w2, '/groups/5')
+  assert.deepEqual(w2.clients[0].asked, ['/groups/5'])
+  // the front doors still are
+  for (const [at, door] of [['/work/chat/88', '/work'], ['/merchant/stock/waste', '/merchant'], ['/admin/fees', '/admin'], ['/me/orders', '/']]) {
+    const f = worker({ windows: [{ path: at, routes: true }] })
+    await click(f, door)
+    assert.deepEqual([f.clients[0].focused, f.clients[0].asked, f.clients[0].went], [1, [], []], door)
+  }
 })
 
 // X1-15: a lang cookie that does not decode (another app's on the parent

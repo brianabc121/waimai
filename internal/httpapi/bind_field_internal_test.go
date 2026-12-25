@@ -44,7 +44,7 @@ func TestBindErrorNamesTheField(t *testing.T) {
 		if err == nil {
 			t.Fatalf("%s: read", c.body)
 		}
-		e := bindError([]byte(c.body), err)
+		e := bindError([]byte(c.body), err, true)
 		d, _ := e.Details.(map[string]any)
 		field, _ := d["field"].(string)
 		if e.Status != 422 || e.Code != "VALIDATION" || field != c.field || d["expected"] != c.expected || d["got"] != c.got ||
@@ -59,15 +59,35 @@ func TestBindErrorNamesTheField(t *testing.T) {
 		// as bind reads a body, with a decoder; and as json.Unmarshal says it
 		var v in
 		err := json.NewDecoder(strings.NewReader(body)).Decode(&v)
-		if e := bindError([]byte(body), err); e.Message != want {
+		if e := bindError([]byte(body), err, true); e.Message != want {
 			t.Fatalf("%q: %q, want %q (%v)", body, e.Message, want, err)
 		}
 		if err = json.Unmarshal([]byte(body), &v); strings.TrimSpace(body) == "" {
 			continue
 		}
-		if e := bindError([]byte(body), err); e.Message != want {
+		if e := bindError([]byte(body), err, true); e.Message != want {
 			t.Fatalf("%q: %q, want %q (%v)", body, e.Message, want, err)
 		}
+	}
+	// a slip on the last character is a slip, not a body cut short (review
+	// d70f746 B28a…B32-7)
+	for body, want := range map[string]string{`{"note": "x",}`: "it is not JSON", `{"note": "x"]`: "it is not JSON",
+		`{"items": [}`: "it is not JSON", `{"note": "x`: "it ends early", `{"items": [`: "it ends early"} {
+		var v in
+		for how, err := range map[string]error{"whole": json.Unmarshal([]byte(body), &v),
+			"decoder": json.NewDecoder(strings.NewReader(body)).Decode(&v)} {
+			if e := bindError([]byte(body), err, true); e.Message != "invalid JSON body: "+want {
+				t.Fatalf("%s, %s: %q, want %q (%v)", body, how, e.Message, want, err)
+			}
+		}
+	}
+	// a route that is not of /open/v1 takes an id as a number only, and says
+	// so (B28a…B32-8)
+	var v in
+	body := `{"items":[{"item_id":"5","qty":1}]}`
+	e := bindError([]byte(body), json.Unmarshal([]byte(body), &v), false)
+	if d, _ := e.Details.(map[string]any); e.Message != "invalid JSON body: items[0].item_id must be an integer, not a string" || d["expected"] != "integer" {
+		t.Fatalf("an id in quotes on our own route: %q %v", e.Message, d)
 	}
 	// the place of a value: the text itself, a key after lists and objects
 	for text, want := range map[string]string{

@@ -60,7 +60,7 @@ const fxTablePoints = 30
 // country's money against the majors, both ways, "CNY-PHP" → the countries
 // whose money is in it.
 func (a *App) fxIndexedPairs(ctx context.Context) (map[string][]string, error) {
-	return fxCached(a, ctx, "indexed", func() (map[string][]string, error) {
+	return fxCached(a, ctx, "indexed", func(ctx context.Context) (map[string][]string, error) {
 		curs, err := a.fxCurrencies(ctx)
 		if err != nil {
 			return nil, err

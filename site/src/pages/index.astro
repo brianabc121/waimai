@@ -3,7 +3,10 @@
 // (deploy/Caddyfile.site). Without it (another host, a crawler) this page does
 // the same in the browser and otherwise shows the default language's links.
 import { LANGS, TAG, DEFAULT_LANG, copy, href, brandName } from '../i18n'
+import { standIn } from '../siteAddress'
 const site = Astro.site!
+// built without the website's own address: not for a search engine either
+const noindex = standIn(Astro.site)
 ---
 <!doctype html>
 <html lang={TAG[DEFAULT_LANG]}>
@@ -11,9 +14,9 @@ const site = Astro.site!
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>{brandName(DEFAULT_LANG)} · {brandName('en')}</title>
-  <link rel="canonical" href={new URL(href(DEFAULT_LANG), site).href} />
-  {LANGS.map(l => <link rel="alternate" hreflang={TAG[l]} href={new URL(href(l), site).href} />)}
-  <link rel="alternate" hreflang="x-default" href={new URL(href(DEFAULT_LANG), site).href} />
+  {noindex ? <meta name="robots" content="noindex" /> : <link rel="canonical" href={new URL(href(DEFAULT_LANG), site).href} />}
+  {!noindex && LANGS.map(l => <link rel="alternate" hreflang={TAG[l]} href={new URL(href(l), site).href} />)}
+  {!noindex && <link rel="alternate" hreflang="x-default" href={new URL(href(DEFAULT_LANG), site).href} />}
   <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
   <script is:inline define:vars={{ langs: LANGS, fallback: DEFAULT_LANG }}>
     // a cookie that does not decode (another app's) is no cookie (review 5b80f72 X1-15)

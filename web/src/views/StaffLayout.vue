@@ -5,7 +5,7 @@ import '../checkout'
 import LangButton from './LangButton.vue'
 import '../bills'
 import '../fees'
-import '../tg'
+import '../tgNav'
 import '../credit'
 import './members/memberStrings'
 import './addresses/deliveryStrings'
@@ -48,7 +48,7 @@ import '../cardSends'
 import '../groupRuns'
 import { postsNew } from '../posts'
 import { meetupsHereNew } from '../storeMeetups'
-import '../storeYpNav'
+import { ypFlagged } from '../storeYpNav'
 import './groups/deskStrings'
 import './service/svcStrings'
 import './service/svcStrings2'
@@ -213,7 +213,8 @@ function onChats(r: NonNullable<Badges['chat']>) {
 // customers' meetups held at the store since it last looked
 // (docs/MEETUP_DESIGN.md HZ49), the customer groups' @me, in red and counted
 // in the groups' number (docs/CUSTOMER_GROUP_DESIGN.md §9.1), new applications
-// to the store's jobs (docs/SECONDHAND_JOBS_DESIGN.md §7.5)
+// to the store's jobs (docs/SECONDHAND_JOBS_DESIGN.md §7.5), the store's
+// directory entries people said are wrong (docs/YELLOW_PAGES_DESIGN.md HY49)
 const groupAts = ref(0)
 // all the menu's numbers come in one request, the ones this person may see
 const count = useBadges(() => session.branchId, () => {
@@ -225,6 +226,7 @@ const count = useBadges(() => session.branchId, () => {
   if (role.value && !session.user?.is_platform_admin) w.push('mine')
   if (can('post.write')) w.push('comments', 'meetups')
   if (can('hire.manage')) w.push('hires')
+  if (can('post.write') && show('/merchant/yp')) w.push('yp')
   return w
 }, b => {
   if (b.chat) onChats(b.chat)
@@ -235,6 +237,7 @@ const count = useBadges(() => session.branchId, () => {
   if (b.comments != null) postsNew.value = b.comments
   if (b.meetups != null) meetupsHereNew.value = b.meetups
   if (b.hires != null) hireNew.value = b.hires
+  if (b.yp != null) ypFlagged.value = b.yp
 })
 const requestsChanged = () => void count('requests')
 // a change of the store's role permissions or of this person's role comes as a
@@ -464,7 +467,7 @@ const myHQ = computed(() => viewing.value ? null : hqOfStore())
           </template>
         </template>
         <template v-if="show('/merchant/marketing') || show('/merchant/packs') || show('/merchant/promos') || show('/merchant/item-promos') || show('/merchant/card-sends') || show('/merchant/posts') || show('/merchant/group-runs') || show('/merchant/meetups') || show('/merchant/tg') || show('/merchant/yp')">
-          <button class="navgrp" :class="{ open: isOpen('mk') }" :aria-expanded="isOpen('mk')" data-testid="nav-mk" @click="toggleGrp('mk')"><span class="grow">{{ t('mk.nav') }}</span><span v-if="!isOpen('mk') && postsNew + meetupsHereNew" class="navnum">{{ postsNew + meetupsHereNew > 99 ? '99+' : postsNew + meetupsHereNew }}</span><i class="caret"></i></button>
+          <button class="navgrp" :class="{ open: isOpen('mk') }" :aria-expanded="isOpen('mk')" data-testid="nav-mk" @click="toggleGrp('mk')"><span class="grow">{{ t('mk.nav') }}</span><span v-if="!isOpen('mk') && postsNew + meetupsHereNew + ypFlagged" class="navnum">{{ postsNew + meetupsHereNew + ypFlagged > 99 ? '99+' : postsNew + meetupsHereNew + ypFlagged }}</span><i class="caret"></i></button>
           <template v-if="isOpen('mk')">
             <router-link v-if="show('/merchant/marketing')" to="/merchant/marketing" class="navsub" data-testid="nav-marketing">{{ t('mk.campaigns') }}</router-link>
             <router-link v-if="show('/merchant/packs')" to="/merchant/packs" class="navsub" data-testid="nav-packs">{{ t('pk.title') }}</router-link>
@@ -475,7 +478,7 @@ const myHQ = computed(() => viewing.value ? null : hqOfStore())
             <router-link v-if="show('/merchant/card-sends')" to="/merchant/card-sends" class="navsub" data-testid="nav-card-sends">{{ t('sd.nav') }}</router-link>
             <router-link v-if="show('/merchant/posts')" to="/merchant/posts" class="navsub" data-testid="nav-posts">{{ t('ps.nav') }}<span v-if="postsNew" class="navnum" data-testid="nav-posts-new">{{ postsNew > 99 ? '99+' : postsNew }}</span></router-link>
             <router-link v-if="show('/merchant/meetups')" to="/merchant/meetups" class="navsub" data-testid="nav-meetups">{{ t('hz.sm.nav') }}<span v-if="meetupsHereNew" class="navnum" data-testid="nav-meetups-new">{{ meetupsHereNew > 99 ? '99+' : meetupsHereNew }}</span></router-link>
-            <router-link v-if="show('/merchant/yp')" to="/merchant/yp" class="navsub" data-testid="nav-yp">{{ t('yp.sm.nav') }}</router-link>
+            <router-link v-if="show('/merchant/yp')" to="/merchant/yp" class="navsub" data-testid="nav-yp">{{ t('yp.sm.nav') }}<span v-if="ypFlagged" class="navnum" data-testid="nav-yp-flagged">{{ ypFlagged }}</span></router-link>
           </template>
         </template>
         <router-link v-if="show('/merchant/stats')" to="/merchant/stats" data-testid="nav-stats">{{ t('tj.nav') }}</router-link>

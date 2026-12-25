@@ -13,8 +13,11 @@ const props = defineProps<{ bid: number; from: string; to: string }>()
 const p = ref<FeePeriod | null>(null)
 const turn = latest()
 watch(() => [props.bid, props.from, props.to], async () => {
-  if (!props.from || !props.to || props.from > props.to) return
+  // other days or another store: the numbers before are not theirs, on their
+  // way or when the days are none (review d70f746 F18-25)
   const mine = turn.next()
+  p.value = null
+  if (!props.from || !props.to || props.from > props.to) return
   try {
     const r = await get<FeePeriod>(`/merchant/branches/${props.bid}/fees/period?from=${props.from}&to=${props.to}`)
     if (mine()) p.value = r

@@ -355,9 +355,9 @@ func (a *App) deskUses(ctx context.Context, branchID int64, out []AddressHint, k
 	if len(ask) == 0 {
 		return nil
 	}
-	rows, err := a.DB.Query(ctx, `SELECT addr_key(address_line), count(*) FROM orders
+	rows, err := a.DB.Query(ctx, `SELECT address_key, count(*) FROM orders
 		WHERE branch_id=$1 AND service_type='delivery' AND order_type <> 'platform' AND acceptance_status NOT IN ('rejected','cancelled')
-			AND addr_key(address_line) = ANY($2) GROUP BY 1`, branchID, ask)
+			AND address_key = ANY($2) GROUP BY 1`, branchID, ask)
 	if err != nil {
 		return err
 	}

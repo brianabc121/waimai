@@ -1,7 +1,9 @@
-# 关注和社交化广场 · 设计方案 v0.1
+# 关注和社交化广场 · 设计方案 v0.3
 
-> **状态（2026-12-25）：只有方案**，等 brian 定第 21 节 Q1–Q18。只有文档，不改代码 · 全部文档见[总目录](README.md)。
+> **状态（2026-12-25）：落实中**。brian 2026-12-25 在选择卡上选“全部按推荐落实”（第 21 节 Q1–Q18 全按 A），分三批写代码（第一批拆上下），每批一个 PR、检查过了合并。**第一批已落实（上 后端 PR #753、下 页面 PR #756）**，做了什么、和方案不一样的地方见第 23 节；第二批（社交化）、第三批（增长）还没做 · 全部文档见[总目录](README.md)。
 
+- v0.3（2026-12-25）：第一批下（页面）落实，加第 23.2 节。
+- v0.2（2026-12-25）：brian 定 Q1–Q18 全按推荐；第一批上（后端）落实，加第 23 节“落实记录”，第 17.1 节按实际做法改了两处（连锁的粉丝数、关注记录的清理）。
 - v0.1（2026-12-25）：现状、业内做法、规则 GS1–GS88、9 张效果图、18 个问题。只有文档，不改代码。
 
 brian 2026-12-25 的原话：“给我为所有用户/商家新增一个关注功能。接着在广场页面还需要新增一个我的关注的子页面（这里展示所有我关注的用户发的最新动态，也可以查看我的关注列表）。接着在广场的动态这个子页面，也需要能够推荐展示我关注用户发的最新动态（不需要考虑地区限制）。在所有用户商家的个人页面，还可以看到这个账号的关注人数。给我把这个动态和关注页面向社交媒体方向改造。先调研下业内专家的做法，再给我写一份设计方案和效果图。”
@@ -328,8 +330,8 @@ Twitter 2012 年在 QCon 讲过（Raffi Krikorian，“Timelines at Scale”；H
 
 - `customer_follows`：`follower_id`、`target_id`（都是顾客）、`created_at`、`starred`、`source`、`told_at`（通知过对方的时间，GS10）。主键 `(follower_id, target_id)`；索引 `(target_id, created_at DESC)`（粉丝列表）。
 - `customer_favorites`（现有，就是关注店铺）：加 `starred`、`source`。名字不改（后端十几处、模板 SDK 和接口 `/customer/favorites` 都在用），注释写明“收藏 = 关注店铺”。
-- `follow_log`：谁在什么时候关注或取消了谁（人或店）、从哪来。用来算上限、反复关注、趋势、可疑。保留 90 天，写进 `internal/app/retention.go`。
-- `community_profiles` 加：`followers`、`following`（存下来的数）、`follow_ok`、`lists_public`、`suggest_ok`、`fans_notify`、`follow_seen_at`（上次打开关注页）、`fans_seen_at`（上次看粉丝列表）。`brands` 加 `followers`（连锁的记在总部品牌上）。
+- `follow_log`：谁在什么时候关注或取消了谁（人或店）、从哪来。用来算上限、反复关注、趋势、可疑。保留 90 天（落实时放在每晚核对里一起清，见第 23.1 节）。
+- `community_profiles` 加：`followers`、`following`（存下来的数）、`follow_ok`、`lists_public`、`suggest_ok`、`fans_notify`、`follow_seen_at`（上次打开关注页）、`fans_seen_at`（上次看粉丝列表）。`brands` 加 `followers`（连锁品牌的粉丝数 = 各分店的数加起来，读的时候加，不另存一份，见第 23.1 节）。
 - `follow_skips`：推荐关注里点了“不感兴趣”的（GS58），90 天删。
 - `fake_fans`：平台认定刷的粉丝关系（GS82），数数的时候排除。
 - 规则数字存 `community_settings.follow_rules`（JSON，和热度规则一样的做法）。
@@ -432,6 +434,8 @@ ORDER BY p.publish_at DESC, p.id DESC LIMIT 21
 
 ## 21. 需要 brian 决定的问题
 
+**brian 2026-12-25 定：Q1–Q18 全部按 A（推荐）。**
+
 | # | 问题 | A（推荐） | B | C |
 |---|---|---|---|---|
 | Q1 | “关注”页放哪 | 广场顶栏第一个频道“关注”（电脑手机都在最左边；进广场默认还是“动态”；原来“动态”里的“关注”标签去掉） | 留在“动态”里，做成第一个标签“关注 · 推荐 · 最新 · 热门” | |
@@ -480,3 +484,66 @@ ORDER BY p.publish_at DESC, p.id DESC LIMIT 21
 - 欧盟《数字服务法》第 38 条：https://www.springlex.eu/en/packages/dsa/dsa-regulation/article-38/
 - Twitter“Timelines at Scale”（QCon 2012）：https://www.infoq.com/presentations/Twitter-Timeline-Scalability 、https://highscalability.com/the-architecture-twitter-uses-to-deal-with-150m-active-users/
 - Google `ProfilePage` 结构化数据：https://developers.google.com/search/docs/appearance/structured-data/profile-page
+
+## 23. 落实记录
+
+### 23.1 第一批上：后端（PR #753，2026-12-25）
+
+**做了什么**
+
+- 迁移 `00460_follows.sql`：新表 `customer_follows`（人关注人）、`follow_log`（关注和取消的记录）；`customer_favorites` 加 `starred`、`source`（收藏 = 关注店铺，表名不改）；`community_profiles` 加 `followers`、`following`、四个隐私开关（`follow_ok`、`lists_public`、`suggest_ok`、`fans_notify`）和 `follow_seen_at`、`fans_seen_at`；`brands` 加 `followers`；`community_settings` 加 `follow_rules`；索引 `posts (customer_id, publish_at DESC)`。原来收藏的店直接算已关注，迁移里把数字数好。
+- `internal/app/follows.go`：关注和取消人（`FollowPerson`）、关注和取消店（`FollowStore`，`SetFavorite` 现在走它）、特别关注、移除粉丝、上限（GS9、GS10、GS12、GS85 的暂停开关）、数字重数、主页和资料卡上的关注信息、每晚核对。
+- `internal/app/follow_feed.go`：“关注”页（`Following`）、头像行和小圆点（`FollowingStrip`）、“看过了”（`FollowingSeen`）。
+- `internal/app/follow_lists.go`：自己的三个列表（`MyFollows`）、别人公开的列表（`PersonFollows`）。
+- `internal/httpapi/follows.go`：第 17.4 节里顾客的接口，除了推荐关注（第二批）。原来的 `PUT|DELETE /customer/favorites/:slug` 多返回 `followed`、`starred`、`followers`，可以带 `?source=`。
+- 改了的旧代码：拉黑时把双方的关注一起解除（GS5）；注销时清掉关注、粉丝、关注的店和记录，别人的数字跟着变（GS11）；隐私设置多四项（GS66）；个人主页、资料卡多 `follow`（关注数、粉丝数、我关注了没有、对方关注了我没有、按钮是不是灰的、能不能点开列表）；店铺资料卡多 `follow`（粉丝数、我关注了没有）；所有动态多一个 `followed`（我关注了作者没有）。
+- 每晚核对接在现有的 `stored_check` 里（种类 `follows`，不加新的后台任务）：存下来的数和现数的对不上就马上改回来，在 `stored_faults` 留一行（种类 `follow_count`，不是钱，不用人看）。
+- 测试：`internal/app/follows_test.go`（5 组：关注关系、上限、店铺和连锁、“关注”页、列表和核对）、`internal/httpapi/follows_test.go`。
+
+**接口返回里和页面有关的**
+
+- “关注”页 `GET /plaza/following?filter=&who=&after=`：`posts`（每条和广场一样，多 `tucked`：同一个账号连着第 4 条起为 true，页面折成“还有 N 条”）、`next`（下一页的游标，空就是“都看完了”）、`seen_at`（上次打开的时间，比它新的在“上次看到这里”上面）、`following`（关注了几个，0 就是空状态）、`days`、`need_login`。`who` 是头像行每个头像带的那个值（人 `u:主页编号`，店 `s:品牌编号`）。
+- 头像行 `GET /plaza/following/strip`：`accounts`（最多 30 个，`fresh` 有新动态、`starred` 特别关注）、`dot`（“关注”两个字要不要亮点）。
+- 列表 `GET /customer/follows?tab=people|stores|fans&q=&sort=posted&after=`：`rows`、`next`、三个标签的数量 `people` / `stores` / `fans`、`new_fans`。粉丝那一页第一次读完就把“新”清掉。
+
+**和方案不一样的地方**
+
+1. **数字只数关系本身**（GS18 原来写“社区被停用的账号不算”）：粉丝数 = 关注我的关系有几条，关注数 = 我关注的人 + 我关注的店。注销的账号关系直接删掉，所以不会多数；“社区被停用”现在系统里没有任何地方会设，等以后有了这个操作再在那里清关系。已经关门的店还算在“关注”那个数里，但关注列表里不列（列表标签上的数量是列出来的数量）。这样数字只在“关注 / 取消”时才会变，每晚核对不会因为店铺开关门而报不一致。
+2. **连锁品牌的粉丝数不另存**：页面上显示的是这个品牌各分店的数加起来（一个顾客对一个连锁品牌只有一条关注，所以加起来就是人数）。少一个要维护的数。
+3. `follow_log` 满 90 天的清理放在每晚核对里（方案写的 `internal/app/retention.go` 属于“少算重复的”第三批，还没合并）。
+4. GS31 里“店铺送不到我这里的，卡片上写‘不在配送范围’”放到第一批下和页面一起做。
+5. GS30 没登录时“列本城最近受欢迎的账号”属于推荐关注，放第二批；现在没登录只返回“请登录”。
+6. 上限和混排的数字现在只能在数据库里改（`community_settings.follow_rules`），平台后台的设置页在第二批。
+7. 广场“动态”里原来的“关注”标签（`tab=follow`）这一批还留着，第一批下换成新频道时一起去掉。
+
+**金额和余额**：这一批不涉及商品价格、订单金额，也不涉及余额。
+
+### 23.2 第一批下：页面（PR #756，2026-12-25）
+
+**做了什么**
+
+- **关注按钮**（`web/src/views/plaza/FollowButton.vue`，文案和接口在 `web/src/follows.ts`）：四种样子“关注 / 回关 / 已关注 / 互相关注”，对方不接受新的关注时是灰的“TA 不接受新的关注”；点“已关注”出小菜单（设为特别关注、取消关注，GS49），列表里的一行没有菜单、取消前问一次；没登录点了先去登录再回来。
+- **广场第一个频道“关注”**（`/plaza/following`，`FollowingHome.vue`、`FollowStrip.vue`）：频道栏最前面多“关注”（进广场默认还是“动态”），关注的人发了新动态时这两个字上有小圆点（登录后每分钟问一次）；头像行（有新动态的带金圈，特别关注带星，点一个只看 TA 的）、筛选 全部 · 人 · 店铺 · 特别关注、单列时间线（用店铺页“动态”同一个 `PostItem`，店铺的动态带“进店”）、同一个账号连着发的从第 4 条起折成“还发了 N 条”、“上次看到这里”那条线、“都看完了”、没关注任何人和最近没有新动态的两种空状态、没登录的登录提示；电脑上筛选在频道栏下面那一行，右边一张“我的关注”卡片（关注数、粉丝数、管理）。旧网址 `/plaza?tab=follow` 转到这里。
+- **关注列表**（`/plaza/following/list`，别人公开的在 `/u/<主页编号>/follows`，`FollowList.vue`）：关注的人 / 关注的店 / 粉丝三个标签带数量，搜名字，按“最近关注 / 最近发过动态”排；每行有特别关注的星和关注按钮；粉丝那一页有“回关”“移除”（移除不通知对方，可以顺手拉黑）和“新”标记；底下一句话写这个列表现在是只有自己看还是别人也能看。
+- **数字和按钮出现的地方**：个人主页是“关注 · 粉丝 · 获赞”加一个大按钮（自己的主页或对方公开了列表时，数字能点进列表）；人和店的资料卡写“粉丝 N”、带关注按钮；动态详情页作者旁边有关注按钮；店铺页那颗星就是关注，“动态”一栏顶上一行“粉丝 · 动态 · 获赞”；连锁品牌页写“粉丝 N”。
+- **隐私设置**多一张“关注”卡片：允许别人关注我、公开我的关注和粉丝列表、把我推荐给别人、新粉丝通知；“仅自己”那一档写明“设成‘仅自己’就不能被关注”。
+- **“收藏”改叫“关注”**（GS3、GS37）：“我的收藏”改成“我的关注”，店铺页、品牌页、商城、拼单和投票里选店的提示、注销说明里的“收藏”都改了，12 种语言；新闻的“收藏”、表情的“收藏”是别的功能，没动。
+- **后端跟着页面补的**：广场“动态”去掉 `tab=follow`（标签剩 推荐 · 最新 · 热门）；`GET /customer/favorites/:slug` 没登录也能读（只有粉丝数）；`GET /stores/:slug/posts` 第一页多 `numbers`（粉丝、动态、获赞）；“关注”页带上顾客的位置时，给送不到的店铺动态标 `no_delivery`（GS31，判断和商城的“暂不配送”是同一个：开了配送、地图上有配送范围、这个位置不在任何一块里）；动态“看过 / 点开 / 进店”的来源多一种 `follow`，不算进任何城市的数字；头像行接口多 `fans`，列表接口多 `public`。
+- **功能助手**：顾客目录加“广场 · 关注”“关注列表”“别人的关注和粉丝”三页和三个常见问题（怎么关注、不想被某个人关注、别人能不能看到我关注了谁），“我的收藏”那一条改成“我的关注”。
+- **店铺模板**：SDK 升到 1.4（1.3 被同一天合并的代码审查第 8 批用了），`useCustomer()` 多 `followers`，`favorite`、`toggleFavorite()` 名字不变；大图橱窗出 1.0.4（那颗心的说明改成“关注这家店”）。见 [STORE_THEME_API.md](STORE_THEME_API.md) 第 10 节。
+- **店铺页不变重**：店铺页第一次打开只带“关注 / 取消”和“读粉丝数”两个接口（`web/src/followStore.ts`），关注的其他代码和文字（`follows.ts`，它带着广场模块）到出错要说明原因时才取。一开始整个带进来，店铺页多下载 14 KB、泰文版超过了 `e2e/pageweight.json` 的上限（517 / 515 KB），拆开后回到 399 KB（中文）和 497 KB（泰文），上限没动。**以后店铺页要用关注的东西，从 `followStore.ts` 拿，不要直接引 `follows.ts`。**
+- 测试：`internal/app/follows_test.go` 加 `TestFollowPagesRead`，`internal/httpapi/follows_test.go` 加没登录读粉丝数；浏览器测试 `e2e/follow.cjs`（16 步，CI 第 3 组）；`e2e/chain_brandpage.cjs` 跟着改了提示语。
+
+**和方案不一样的地方**
+
+1. **“我的关注”还是单独一页**（GS37 写“进同一个列表”）：`/me/favorites` 留着，改名“我的关注”，列关注的店和“点过单的店”，顶上一行“关注的人和粉丝”进关注列表。原因是这一页还管着“点过单的店”（没登录也能看、能直接点“关注”），并进列表会丢掉这一半。
+2. **第一次关注时多出来的那句“可以把 TA 设成特别关注，发新动态会提醒你”没做**（GS46）：提醒要等第二批的通知，现在说了做不到。互相关注以后的“私聊”入口也在第二批。
+3. **隐私里“把我推荐给别人”“新粉丝通知”两个开关现在只是存下来**，第二批的推荐关注和通知做好以后才起作用。
+4. **“关注”页顶上的搜索框搜的是广场的动态**（跳到“动态”的搜索结果）；搜用户和店铺在第二批。
+5. **“不在配送范围”只在知道顾客位置时写**（顾客在商城选过位置）；没有位置、或者店铺本来就不送外卖的，不写。
+6. **动态详情页的按钮只有“关注 / 已关注”两种样子**：动态的数据里只带“我关注了没有”，不带“对方关注了我没有”，所以这里不出现“回关”“互相关注”，点了以后的效果一样。
+7. **店铺页还是原来那颗星**，没有换成写着字的按钮（那是各套模板自己画的）；给店铺设特别关注在资料卡和关注列表里。
+
+**没在浏览器里一页页看的**：群聊里点头像出来的个人资料卡（和店铺资料卡用同一个按钮，店铺的看过）。连锁品牌页的粉丝数看的是 `e2e/chain_brandpage.cjs` 的截图。
+
+**金额和余额**：这一批不涉及商品价格、订单金额，也不涉及余额。

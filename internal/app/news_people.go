@@ -33,9 +33,9 @@ func (n *newsRow) lockedBy(me int64) int64 {
 	return n.EditingBy
 }
 
-func (a *App) errNewsLocked(ctx context.Context, n *newsRow) error {
+func (a *App) errNewsLocked(ctx context.Context, q Querier, n *newsRow) error {
 	return ErrD(http.StatusConflict, "NEWS_LOCKED", "another editor is writing this news now",
-		map[string]any{"by": a.newsPersonName(ctx, n.EditingBy), "at": n.UpdatedAt})
+		map[string]any{"by": a.newsPersonName(ctx, q, n.EditingBy), "at": n.UpdatedAt})
 }
 
 // NewsEditing says who writes a news: me (Mine), or another (By), who last
@@ -60,7 +60,7 @@ func (a *App) LockNews(ctx context.Context, d NewsDesk, id int64, take bool) (*N
 		holder := n.lockedBy(d.UserID)
 		if !d.mayEdit(n) || n.Status == "removed" || holder != 0 && !take {
 			if holder != 0 {
-				out.By, out.ByID, out.At = a.newsPersonName(ctx, holder), holder, &n.UpdatedAt
+				out.By, out.ByID, out.At = a.newsPersonName(ctx, tx, holder), holder, &n.UpdatedAt
 			}
 			return nil
 		}
@@ -70,7 +70,7 @@ func (a *App) LockNews(ctx context.Context, d NewsDesk, id int64, take bool) (*N
 		out.Mine = true
 		if holder != 0 {
 			// the one before reads now; the notes say who took over
-			if err := newsNoteTx(ctx, tx, id, d.UserID, "takeover", a.newsPersonName(ctx, holder)); err != nil {
+			if err := newsNoteTx(ctx, tx, id, d.UserID, "takeover", a.newsPersonName(ctx, tx, holder)); err != nil {
 				return err
 			}
 			return adminAudit(ctx, tx, d.actor(), "news.takeover", "news_article", id, map[string]any{"from": holder})
@@ -135,7 +135,7 @@ func (a *App) newsPeople(ctx context.Context) ([]NewsPerson, error) {
 
 // newsNoteTx writes a step in the notes.
 func newsNoteTx(ctx context.Context, q Querier, id, by int64, kind, body string) error {
-	_, err := q.Exec(ctx, `INSERT INTO news_notes (article_id, by_user, kind, body) VALUES ($1, nullif($2, 0), $3, $4)`, id, by, kind, cutText(body, newsNoteMax))
+	_, err := q.Exec(ctx, `INSERT INTO news_notes (article_id, by_user, kind, body) VALUES ($1, nullif($2, 0), $3, $4)`, id, by, kind, firstRunes(body, newsNoteMax))
 	return err
 }
 
@@ -165,8 +165,17 @@ func (a *App) NewsNotes(ctx context.Context, d NewsDesk, id int64) ([]NewsNote, 
 	if err != nil {
 		return nil, err
 	}
-	_, err = a.DB.Exec(ctx, `UPDATE news_note_reads r SET read_at=now() FROM news_notes o
-		WHERE o.id = r.note_id AND o.article_id=$1 AND r.user_id=$2 AND r.read_at IS NULL`, id, d.UserID)
+	// those listed, not one that came while they were read (review d70f746 B25…-19)
+	var seen []int64
+	for _, x := range out {
+		if x.Unread {
+			seen = append(seen, x.ID)
+		}
+	}
+	if len(seen) == 0 {
+		return out, nil
+	}
+	_, err = a.DB.Exec(ctx, `UPDATE news_note_reads SET read_at=now() WHERE note_id = ANY($1) AND user_id=$2 AND read_at IS NULL`, seen, d.UserID)
 	return out, err
 }
 
@@ -240,6 +249,11 @@ type NewsPending struct {
 	Facts     []NewsFact      `json:"facts"`
 	LinkURL   string          `json:"link_url"`
 	StyleSkip []string        `json:"style_skip"`
+	// UsedAI and Checks are of the words: AI helped with the 修改稿, not with
+	// what is out, and the boxes are ticked for it before 更新 (review d70f746
+	// F24-9: the box missing kept the whole change from being saved)
+	UsedAI bool            `json:"used_ai"`
+	Checks map[string]bool `json:"checks"`
 	// sent to a reviewer with these
 	FactChanged bool   `json:"fact_changed,omitempty"`
 	Correction  string `json:"correction,omitempty"`
@@ -268,13 +282,16 @@ func (p *NewsPending) fill() {
 	if p.StyleSkip == nil {
 		p.StyleSkip = []string{}
 	}
+	if p.Checks == nil {
+		p.Checks = map[string]bool{}
+	}
 }
 
 // pendingOf takes the words of a news; what it was sent to a reviewer with
 // stays (was).
 func pendingOf(in *NewsIn, was *NewsPending) *NewsPending {
 	p := &NewsPending{Title: in.Title, Dek: in.Dek, Body: in.Body, Impact: in.Impact, Cover: in.Cover, Sources: in.Sources, Facts: in.Facts,
-		LinkURL: in.LinkURL, StyleSkip: in.StyleSkip}
+		LinkURL: in.LinkURL, StyleSkip: in.StyleSkip, UsedAI: in.UsedAI, Checks: in.Checks}
 	if was != nil {
 		p.FactChanged, p.Correction, p.Note, p.AskedBy = was.FactChanged, was.Correction, was.Note, was.AskedBy
 	}
@@ -300,10 +317,14 @@ func (n *newsRow) askedBy() int64 {
 func (p *NewsPending) put(in *NewsIn) {
 	in.Title, in.Dek, in.Body, in.Impact, in.Cover, in.Sources, in.Facts, in.LinkURL, in.StyleSkip =
 		p.Title, p.Dek, p.Body, p.Impact, p.Cover, p.Sources, p.Facts, p.LinkURL, p.StyleSkip
+	// a 修改稿 of before these were its own has none
+	if p.Checks != nil {
+		in.UsedAI, in.Checks = p.UsedAI, p.Checks
+	}
 }
 
 func (p *NewsPending) words() []any {
-	return []any{p.Title, p.Dek, p.Body, p.Impact, p.Cover, p.Sources, p.Facts, p.LinkURL, p.StyleSkip}
+	return []any{p.Title, p.Dek, p.Body, p.Impact, p.Cover, p.Sources, p.Facts, p.LinkURL, p.StyleSkip, p.UsedAI, p.Checks}
 }
 
 // sameWords: the two say the same.
@@ -318,12 +339,13 @@ func (p *NewsPending) same(q *NewsPending) bool {
 }
 
 // newsSettingsMissing are the checks of what is not the words: where it
-// goes, its section, its licence, the boxes ticked. They hold when the
-// settings of a published news change; its words are checked at 更新.
+// goes, its section, its licence. They hold when the settings of a
+// published news change; its words, and the boxes ticked for them, are
+// checked at 更新.
 func newsSettingsMissing(miss []string) []string {
 	var out []string
 	for _, k := range miss {
-		if slices.Contains([]string{"where", "section", "license", "checks"}, k) {
+		if slices.Contains([]string{"where", "section", "license"}, k) {
 			out = append(out, k)
 		}
 	}
@@ -378,14 +400,13 @@ func (a *App) UpdateNews(ctx context.Context, d NewsDesk, id int64, in NewsUpdat
 		case !d.mayEdit(n):
 			return errNewsMine
 		case n.lockedBy(d.UserID) != 0:
-			return a.errNewsLocked(ctx, n)
+			return a.errNewsLocked(ctx, tx, n)
 		case n.Pending == nil:
 			return errNewsNoPending
 		case n.PendingReview:
 			return errNewsPendingWait
 		case in.Rev != 0 && in.Rev != n.Rev:
-			return ErrD(http.StatusConflict, "NEWS_CHANGED", "this news was saved by someone else since you opened it",
-				map[string]any{"rev": n.Rev, "at": n.UpdatedAt})
+			return errNewsChanged(n)
 		}
 		merged, sec, err := a.newsPendingReady(ctx, tx, n)
 		if err != nil {
@@ -443,13 +464,13 @@ func newsVersionTx(ctx context.Context, q Querier, id, by int64, kind string, w 
 	body, _ := json.Marshal(w.Body)
 	impact, _ := json.Marshal(w.Impact)
 	sources, _ := json.Marshal(w.Sources)
-	var cover []byte
-	if w.Cover != nil {
-		cover, _ = json.Marshal(w.Cover)
-	}
-	_, err := q.Exec(ctx, `INSERT INTO news_versions (article_id, by_user, title, dek, body, impact, note, kind, fact_changed, cover, sources)
-		VALUES ($1, nullif($2, 0), $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
-		id, by, w.Title, w.Dek, body, impact, cutText(note, 300), kind, factChanged, cover, sources)
+	// one without a cover says so ("null"): NULL is a version of before covers
+	// were kept, which leaves the cover alone when it is gone back to (review
+	// d70f746 B28…-10)
+	cover, _ := json.Marshal(w.Cover)
+	_, err := q.Exec(ctx, `INSERT INTO news_versions (article_id, by_user, title, dek, body, impact, note, kind, fact_changed, cover, sources, link_url)
+		VALUES ($1, nullif($2, 0), $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)`,
+		id, by, w.Title, w.Dek, body, impact, firstRunes(note, 300), kind, factChanged, cover, sources, w.LinkURL)
 	return err
 }
 
@@ -471,6 +492,7 @@ func (a *App) applyPendingTx(ctx context.Context, tx pgx.Tx, d NewsDesk, n *news
 	sources, _ := json.Marshal(w.Sources)
 	facts, _ := json.Marshal(w.Facts)
 	skip, _ := json.Marshal(w.StyleSkip)
+	checks, _ := json.Marshal(w.Checks)
 	var cover []byte
 	if w.Cover != nil {
 		cover, _ = json.Marshal(w.Cover)
@@ -478,10 +500,10 @@ func (a *App) applyPendingTx(ctx context.Context, tx pgx.Tx, d NewsDesk, n *news
 	if _, err := tx.Exec(ctx, `UPDATE news_articles SET title=$2, dek=$3, body=$4, impact=$5, cover=$6, sources=$7, facts=$8, link_url=$9, style_skip=$10,
 			search=$11, unconfirmed=$12, modified_at = CASE WHEN $13 THEN now() ELSE modified_at END,
 			-- the translations readers asked for are of the old words
-			tr = CASE WHEN $13 THEN '{}' ELSE tr END,
+			tr = CASE WHEN $13 THEN '{}' ELSE tr END, used_ai=$14, checks=$15,
 			pending=NULL, pending_by=NULL, pending_at=NULL, pending_review=false, rev=rev+1, updated_at=now()
 		WHERE id=$1`, n.ID, w.Title, w.Dek, body, impact, cover, sources, facts, w.LinkURL, skip,
-		strings.TrimSpace(w.Title+" "+w.Dek), newsUnconfirmed(ctx, tx, w.Sources), changed); err != nil {
+		strings.TrimSpace(w.Title+" "+w.Dek), newsUnconfirmed(ctx, tx, w.Sources), changed, w.UsedAI, checks); err != nil {
 		return err
 	}
 	return adminAudit(ctx, tx, d.actor(), "news.edit", "news_article", n.ID, map[string]any{"correction": correction, "note": note, "fact_changed": factChanged})
@@ -498,7 +520,7 @@ func (a *App) DiscardNewsPending(ctx context.Context, d NewsDesk, id int64) erro
 		case !d.mayEdit(n):
 			return errNewsMine
 		case n.lockedBy(d.UserID) != 0:
-			return a.errNewsLocked(ctx, n)
+			return a.errNewsLocked(ctx, tx, n)
 		case n.Pending == nil:
 			return errNewsNoPending
 		}
@@ -509,7 +531,9 @@ func (a *App) DiscardNewsPending(ctx context.Context, d NewsDesk, id int64) erro
 }
 
 // RestoreNewsVersion makes a version the 修改稿 (§11.2): it goes out at 更新.
-func (a *App) RestoreNewsVersion(ctx context.Context, d NewsDesk, id, vid int64) error {
+// rev is the save the page read: a 修改稿 it did not show is not written
+// over (review d70f746 B25…-12); without one (0) none is.
+func (a *App) RestoreNewsVersion(ctx context.Context, d NewsDesk, id, vid int64, rev int) error {
 	return a.inTx(ctx, func(tx pgx.Tx) error {
 		n, err := loadNews(ctx, tx, id, true)
 		if err != nil {
@@ -521,9 +545,11 @@ func (a *App) RestoreNewsVersion(ctx context.Context, d NewsDesk, id, vid int64)
 		case !d.mayEdit(n):
 			return errNewsMine
 		case n.lockedBy(d.UserID) != 0:
-			return a.errNewsLocked(ctx, n)
+			return a.errNewsLocked(ctx, tx, n)
 		case n.PendingReview:
 			return errNewsPendingWait
+		case rev != 0 && rev != n.Rev, rev == 0 && n.Pending != nil:
+			return errNewsChanged(n)
 		}
 		// the version's words over what is out (its facts, the places let
 		// be); new slices, so that what is out stays as it is
@@ -531,8 +557,9 @@ func (a *App) RestoreNewsVersion(ctx context.Context, d NewsDesk, id, vid int64)
 		p := *was
 		p.Body, p.Impact, p.Sources = nil, nil, append([]NewsSourceRef(nil), was.Sources...)
 		var body, impact, cover, sources []byte
-		err = tx.QueryRow(ctx, `SELECT title, dek, body, impact, cover, sources FROM news_versions WHERE id=$1 AND article_id=$2 AND kind='update'`, vid, id).
-			Scan(&p.Title, &p.Dek, &body, &impact, &cover, &sources)
+		var link *string // NULL: a version of before it was kept
+		err = tx.QueryRow(ctx, `SELECT title, dek, body, impact, cover, sources, link_url FROM news_versions WHERE id=$1 AND article_id=$2 AND kind='update'`, vid, id).
+			Scan(&p.Title, &p.Dek, &body, &impact, &cover, &sources, &link)
 		if isNoRows(err) {
 			return ErrNotFound
 		}
@@ -541,23 +568,28 @@ func (a *App) RestoreNewsVersion(ctx context.Context, d NewsDesk, id, vid int64)
 		}
 		_ = json.Unmarshal(body, &p.Body)
 		_ = json.Unmarshal(impact, &p.Impact)
-		if len(cover) > 0 && string(cover) != "null" {
-			p.Cover = &NewsCover{}
-			_ = json.Unmarshal(cover, p.Cover)
+		if len(cover) > 0 {
+			p.Cover = nil
+			_ = json.Unmarshal(cover, &p.Cover)
 		}
 		if len(sources) > 0 && string(sources) != "null" {
 			p.Sources = nil
 			_ = json.Unmarshal(sources, &p.Sources)
+		}
+		if link != nil {
+			p.LinkURL = *link
 		}
 		p.fill()
 		var pj []byte
 		if !p.sameWords(was) {
 			pj, _ = json.Marshal(&p)
 		}
-		_, err = tx.Exec(ctx, `UPDATE news_articles SET pending=$2, pending_by = CASE WHEN $2::jsonb IS NULL THEN NULL ELSE $3::bigint END,
+		if _, err = tx.Exec(ctx, `UPDATE news_articles SET pending=$2, pending_by = CASE WHEN $2::jsonb IS NULL THEN NULL ELSE $3::bigint END,
 				pending_at = CASE WHEN $2::jsonb IS NULL THEN NULL ELSE now() END, rev=rev+1, updated_at=now()
-			WHERE id=$1`, id, pj, d.UserID)
-		return err
+			WHERE id=$1`, id, pj, d.UserID); err != nil {
+			return err
+		}
+		return adminAudit(ctx, tx, d.actor(), "news.restore", "news_article", id, map[string]any{"version": vid, "over_draft": n.Pending != nil})
 	})
 }
 
@@ -612,14 +644,20 @@ func (a *App) NewsPreview(ctx context.Context, v NewsViewer, token string) (*New
 		in := n.in()
 		n.Pending.put(&in)
 		n.Title, n.Dek, n.Body, n.Impact, n.Cover, n.Sources, n.LinkURL = in.Title, in.Dek, in.Body, in.Impact, in.Cover, in.Sources, in.LinkURL
+		n.UsedAI = in.UsedAI
 	}
 	out, err := a.newsView(ctx, v, n)
 	if err != nil {
 		return nil, err
 	}
 	out.Preview = true
-	if n.Status != "published" && n.PublishAt != nil {
-		out.PublishedAt = *n.PublishAt
+	if n.Status != "published" {
+		// as if it went out now, or at its time: a draft with none was dated
+		// the year 1 (review d70f746 B25…-14)
+		out.PublishedAt = time.Now()
+		if n.PublishAt != nil {
+			out.PublishedAt = *n.PublishAt
+		}
 	}
 	return out, nil
 }
