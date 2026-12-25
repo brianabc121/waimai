@@ -396,18 +396,30 @@ async function logout() { if (await customerLogout()) ui.account = false }
 // Following the store (what "收藏" was, docs/FOLLOW_DESIGN.md GS3, GS50) needs
 // an account; how many follow it, anyone sees.
 const favorite = ref(false), followers = ref(0)
-function toast(text: string) {
+function toast(text: string, ms = 2000) {
   ui.toast = text
-  setTimeout(() => { ui.toast = '' }, 2000)
+  setTimeout(() => { if (ui.toast === text) ui.toast = '' }, ms)
 }
+// the strip of coupons followed the store for its gift (关注礼, GS77), or this
+// button did: each tells the other, so the button and the gift's ticket agree
+const FOLLOWED = 'hm:followed'
+function onFollowed(e: Event) {
+  const d = (e as CustomEvent<{ slug: string; by: string; followed: boolean; followers: number }>).detail
+  if (d?.slug === props.slug && d.by !== 'shell') { favorite.value = d.followed; followers.value = d.followers }
+}
+window.addEventListener(FOLLOWED, onFollowed)
+onUnmounted(() => window.removeEventListener(FOLLOWED, onFollowed))
 async function toggleFavorite() {
   if (!(await loadCustomer())) { router.push(loginRoute(storePath(props.slug), props.slug)); return }
   try {
     const st = await followStore(props.slug, !favorite.value, 'store')
     favorite.value = st.followed; followers.value = st.followers
+    window.dispatchEvent(new CustomEvent(FOLLOWED, { detail: { slug: props.slug, by: 'shell', followed: st.followed, followers: st.followers } }))
     // an outlet keeps its head office brand, every outlet of it (§8.3)
     const brand = store.value?.chain ? pick(store.value.chain.name, store.value.chain.name_en) : ''
-    toast(brand ? t(favorite.value ? 'ls.fv.on' : 'ls.fv.off', { brand }) : t(favorite.value ? 'mf.fav_on' : 'mf.fav_off'))
+    // the store's coupon for this follow is said first: it is what is new
+    if (st.gift) toast(t('cb.fg.toast', { c: (await import('../coupons')).couponTitle(st.gift, st.gift.currency) }), 4000)
+    else toast(brand ? t(favorite.value ? 'ls.fv.on' : 'ls.fv.off', { brand }) : t(favorite.value ? 'mf.fav_on' : 'mf.fav_off'))
   } catch (e) {
     // why not, in words: with the rest of following, fetched when it is wanted
     toast((await import('../follows')).followError(e))

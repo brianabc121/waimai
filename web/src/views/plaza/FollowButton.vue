@@ -47,7 +47,9 @@ async function set(on: boolean) {
   try {
     const st = props.kind === 'person' ? await followPerson(props.id, on, props.source) : await followStore(props.id, on, props.source)
     emit('change', st)
-    say(on ? t(st.first ? 'fo.done_first' : props.kind === 'person' ? 'fo.done' : 'fo.done_store') : t('fo.undone'))
+    // a store's coupon for this follow (关注礼, GS77) is said first: it is what is new
+    if (st.gift) say(t('fo.done_gift', { c: (await import('../../coupons')).couponTitle(st.gift, st.gift.currency) }))
+    else say(on ? t(st.first ? 'fo.done_first' : props.kind === 'person' ? 'fo.done' : 'fo.done_store') : t('fo.undone'))
     checkFollowDot(true)
   } catch (e) { say(followError(e)) } finally { busy.value = false }
 }

@@ -20,7 +20,10 @@ extend({
   'bl.ok.goods': ['商品订单 {n} 单 {v}', 'Goods {n}, {v}'], 'bl.ok.service': ['服务订单 {n} 单 {v}', 'Services {n}, {v}'], 'bl.ok.parcel': ['集运单 {n} 单 {v}', 'Parcels {n}, {v}'],
   'bl.none': ['这段时间没有订单。', 'No orders in this period.'], 'bl.cut': ['只显示最近 {n} 单，全部请导出 Excel。', 'Showing the latest {n}; export to see all.'],
   'bl.src.repurchase': ['复购礼券', 'Welcome-back'], 'bl.src.claim': ['店铺领券', 'Claimed'], 'bl.src.new_customer': ['平台新人券', 'Platform new-customer'],
-  'bl.src.manual': ['平台发放', 'Given by the platform'], 'bl.coupon_no': ['券号 {id}', 'Coupon #{id}'],
+  'bl.src.manual': ['平台发放', 'Given by the platform'], 'bl.src.follow': ['关注礼', 'Follower gift'],
+  // every source a coupon on a bill may be of has a name: these four read as the bare key
+  'bl.src.group': ['粉丝群券', 'Fan group coupon'], 'bl.src.topup': ['充值赠送', 'Top-up gift'], 'bl.src.level_up': ['等级升级券', 'Level-up coupon'],
+  'bl.src.level_month': ['等级每月券', 'Monthly level coupon'], 'bl.coupon_no': ['券号 {id}', 'Coupon #{id}'],
   'bl.c.orders': ['完成订单', 'Completed orders'], 'bl.c.food': ['商品原价合计', 'Food at full price'], 'bl.c.discount': ['优惠合计', 'Discounts'],
   'bl.c.discount_sub': ['商家 {m} · 平台 {p}', 'Store {m} · platform {p}'], 'bl.c.paid': ['顾客实付合计', 'Customers paid'],
   'bl.c.due': ['平台应补', 'Platform owes'], 'bl.c.takings': ['商家实际收入', 'Store takings'], 'bl.c.refunded': ['已退款', 'Refunded'], 'bl.c.paid_credit': ['店铺余额支付', 'Paid from store balances'], 'bl.c.paid_credit_sub': ['顾客用店铺余额付的部分，钱在退款时已经留在店里', 'Paid from balances: the money stayed in the store when it was refunded'], 'bl.c.refunded_sub': ['这些订单之后按商品退给顾客的钱，未从上面扣除', 'Given back by item on these orders later; not taken off above'], 'bl.c.cancelled': ['另有 {n} 单取消', '{n} more cancelled'],

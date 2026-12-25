@@ -17,7 +17,9 @@ export { followStore, storeFollow } from './followStore'
 // what a press of the button answers: how the two stand now, and the
 // account's followers
 // first: the first account the reader ever followed (GS46)
-export interface FollowState { followed: boolean; follows_me?: boolean; starred?: boolean; followers: number; first?: boolean }
+// gift: the coupon a store gave for this follow (关注礼, GS77)
+export interface FollowGiftGot { coupon_id: number; kind: string; value: number; threshold: number; currency: string; expires_at: string }
+export interface FollowState { followed: boolean; follows_me?: boolean; starred?: boolean; followers: number; first?: boolean; gift?: FollowGiftGot }
 // on a person's page and card. can: a button shows ('closed': grey, they take
 // no new followers, GS7); lists: the reader may open their two lists (GS17)
 export interface PersonFollow { followers: number; following: number; followed?: boolean; follows_me?: boolean; starred?: boolean; can?: '' | 'yes' | 'closed'; lists?: boolean }
@@ -131,6 +133,7 @@ extend({
   // the first account one ever follows (GS46): said in place of fo.done
   'fo.done_first': ['已关注。想第一时间看到新动态，可以把 TA 设成“特别关注”，发了会提醒你', 'Following. To see new posts first, star them: you get an alert when they post'],
   'fo.done_store': ['已关注，店铺的新动态会出现在广场的“关注”里', 'Following: the store’s new posts show under “Following” in the plaza'],
+  'fo.done_gift': ['已关注，店铺送你一张券：{c}，在“我的优惠”里', 'Following. The store gave you a coupon: {c}. It is in “My offers”'],
   'fo.undone': ['已取消关注', 'Unfollowed'],
   'fo.unfollow': ['取消关注', 'Unfollow'],
   'fo.unfollow_confirm': ['不再关注“{name}”？', 'Unfollow “{name}”?'],

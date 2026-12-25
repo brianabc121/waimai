@@ -133,7 +133,15 @@ func (s *Server) storeCoupons(c *gin.Context) {
 			}
 		}
 	}
-	reply(c, gin.H{"coupons": list}, err)
+	out := gin.H{"coupons": list}
+	if err == nil {
+		// what following the store now would give this reader (关注礼)
+		var gift *app.GiftOffer
+		if gift, err = s.App.FollowGiftOffer(c, c.Param("slug"), cid); gift != nil {
+			out["follow_gift"] = gift
+		}
+	}
+	reply(c, out, err)
 }
 
 func (s *Server) claimCoupon(c *gin.Context) {

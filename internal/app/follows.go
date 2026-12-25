@@ -106,6 +106,8 @@ type FollowState struct {
 	// First: the first account the reader ever followed (GS46: the button
 	// then says what "特别关注" is for)
 	First bool `json:"first,omitempty"`
+	// Gift: the coupon the store gave for this follow (关注礼, GS77)
+	Gift *GiftGot `json:"gift,omitempty"`
 }
 
 // firstFollow says whether the follow just written down is the only one the
@@ -371,8 +373,9 @@ func (a *App) FollowStore(ctx context.Context, customerID int64, slug, source st
 		if err := followRoom(ctx, tx, rules, customerID, 0, br.ID); err != nil {
 			return err
 		}
-		if _, err := tx.Exec(ctx, `INSERT INTO customer_favorites (customer_id, branch_id, brand_id, source) VALUES ($1,$2,$3,$4)
-			ON CONFLICT DO NOTHING`, customerID, b.ID, br.ID, followSource(source)); err != nil {
+		kept, err := tx.Exec(ctx, `INSERT INTO customer_favorites (customer_id, branch_id, brand_id, source) VALUES ($1,$2,$3,$4)
+			ON CONFLICT DO NOTHING`, customerID, b.ID, br.ID, followSource(source))
+		if err != nil {
 			return err
 		}
 		if err := logFollow(ctx, tx, customerID, 0, br.ID, true, followSource(source)); err != nil {
@@ -384,9 +387,17 @@ func (a *App) FollowStore(ctx context.Context, customerID int64, slug, source st
 		if err := recountPeople(ctx, tx, customerID); err != nil {
 			return err
 		}
+		// the store's gift to a new follower (GS77): a coupon, once a lifetime
+		var gift *GiftGot
+		if kept.RowsAffected() > 0 {
+			if gift, err = giveFollowGift(ctx, tx, b, br.ID, customerID); err != nil {
+				return err
+			}
+		}
 		if err := state(); err != nil {
 			return err
 		}
+		out.Gift = gift
 		out.First, err = firstFollow(ctx, tx, customerID)
 		return err
 	})

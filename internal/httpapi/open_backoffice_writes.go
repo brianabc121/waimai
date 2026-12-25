@@ -69,6 +69,7 @@ var keyWrites = map[string]bool{
 	"PUT /api/v1/merchant/branches/:bid/facts":                           true,
 	"POST /api/v1/merchant/branches/:bid/group-bans/:cid/unban":          true,
 	"POST /api/v1/merchant/branches/:bid/group-codes/reset":              true,
+	"PUT /api/v1/merchant/branches/:bid/follow-gift":                     true,
 	"PUT /api/v1/merchant/branches/:bid/group-gift":                      true,
 	"POST /api/v1/merchant/branches/:bid/group-perks":                    true,
 	"POST /api/v1/merchant/branches/:bid/group-perks/:id/end":            true,
