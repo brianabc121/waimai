@@ -503,7 +503,7 @@ func (a *App) sendDealIn(ctx context.Context, tx pgx.Tx, rules ChannelRules, p D
 		}
 		out.Tips = tags
 	}
-	if t.Kind == "listing" && p.CustomerID != 0 {
+	if (t.Kind == "listing" || t.Kind == "house") && p.CustomerID != 0 {
 		if err := a.dealRiskCase(ctx, tx, t, p.CustomerID, id, tags); err != nil {
 			return err
 		}
@@ -543,6 +543,9 @@ func (a *App) runDealAlert(ctx context.Context, j dealAlertJob) error {
 	}
 	if t.Kind == "listing" {
 		return a.runListingAlert(ctx, t, j) // market_deal.go
+	}
+	if t.Kind == "house" {
+		return a.runHouseAlert(ctx, t, j) // homes_contact.go
 	}
 	if t.Kind == "member" {
 		return a.runMemberAlert(ctx, t, j) // dm.go

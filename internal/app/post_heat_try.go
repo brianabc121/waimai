@@ -164,6 +164,19 @@ func (a *App) HeatPostOf(ctx context.Context, id int64) (*HeatPostDetail, error)
 	c := now[id]
 	out.Lines = rules.lines(c)
 	out.ReportHeat = math.Round(c.reports*rules.Points[heatReport]*10) / 10
+	// found made up: who was behind it is still said, but none of it counts,
+	// and its line is at nothing from then on, as its heat is (review
+	// d70f746 B24-16)
+	var gamedAt *time.Time
+	if err := a.DB.QueryRow(ctx, `SELECT heat_gamed_at FROM posts WHERE id=$1`, id).Scan(&gamedAt); err != nil {
+		return nil, err
+	}
+	if gamedAt != nil {
+		out.ReportHeat = 0
+		for i := range out.Lines {
+			out.Lines[i].Counted, out.Lines[i].Heat = 0, 0
+		}
+	}
 	if err := a.DB.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM posts p WHERE p.id=$1 AND `+heatLiveSQL+`)`, id).Scan(&out.Live); err != nil {
 		return nil, err
 	}
@@ -182,7 +195,11 @@ func (a *App) HeatPostOf(ctx context.Context, id int64) (*HeatPostDetail, error)
 	}
 	for i, t := range ats {
 		if !t.Before(out.At) {
-			out.Curve = append(out.Curve, HeatDay{t, rules.score(days[heatKey{id, i}])})
+			heat := rules.score(days[heatKey{id, i}])
+			if gamedAt != nil && !t.Before(*gamedAt) {
+				heat = 0
+			}
+			out.Curve = append(out.Curve, HeatDay{t, heat})
 		}
 	}
 	err = rowsEach(ctx, a.DB, `SELECT l.at, l.heat, l.tier, l.what, l.reach_km, coalesce(u.username, ''), l.note

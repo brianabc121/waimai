@@ -1,16 +1,14 @@
 // Run with: node --test tests/aftersend.test.mjs
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { leftAfter } from '../src/im/afterSend.ts'
+import { backIn } from '../src/im/afterSend.ts'
 
-test('what was sent goes; what was typed after it stays, alone', () => {
-  assert.equal(leftAfter('hello', 'hello'), '')
-  assert.equal(leftAfter('hello are you free', 'hello'), 'are you free')
-  assert.equal(leftAfter('hello\nsecond line', 'hello'), 'second line')
+test('words that did not go are in the box again', () => {
+  assert.equal(backIn('', 'hello'), 'hello')
+  assert.equal(backIn('  \n', 'hello'), 'hello')
 })
 
-test('words rewritten while it went are left as the person has them', () => {
-  assert.equal(leftAfter('hi there', 'hello'), 'hi there')
-  assert.equal(leftAfter('', 'hello'), '')
-  assert.equal(leftAfter('something', ''), 'something')
+test('what was typed meanwhile stays after them, whatever it begins with', () => {
+  assert.equal(backIn('are you free', 'hello'), 'hello\nare you free')
+  assert.equal(backIn('hello again', 'hello'), 'hello\nhello again')
 })

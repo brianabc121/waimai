@@ -405,6 +405,38 @@ func (s *stockStore) recipeItem(t *testing.T, name string, price int64, rows ...
 	return id
 }
 
+// How many of the store's items take each stock item: an item counts once
+// whether by the piece, by its recipe or in two lines of it, and no longer
+// once it is taken off the menu for good.
+func TestStockUsedBy(t *testing.T) {
+	s := stocked(t)
+	ctx, a := context.Background(), testApp
+	used := func(key string) int {
+		t.Helper()
+		it, err := a.StockItemOne(ctx, nil, s.branchID, s.ids[key])
+		noErr(t, err)
+		all, err := a.StockOverview(ctx, nil, s.branchID)
+		noErr(t, err)
+		for _, x := range all.Items {
+			if x.ID == s.ids[key] && x.Used != it.Used {
+				t.Fatalf("%s: %d on the list, %d on its own", key, x.Used, it.Used)
+			}
+		}
+		return it.Used
+	}
+	straw, cup := used("straw"), used("tea")
+	a1 := s.recipeItem(t, "柠檬水", 5000, app.RecipeRow{StockItemID: s.ids["straw"], Qty: milli}, app.RecipeRow{StockItemID: s.ids["tea"], Qty: milli})
+	s.recipeItem(t, "橙汁", 5000, app.RecipeRow{StockItemID: s.ids["straw"], Qty: 2 * milli, Only: "takeout"}, app.RecipeRow{StockItemID: s.ids["tea"], Qty: milli})
+	if n, m := used("straw"), used("tea"); n != straw+2 || m != cup+2 {
+		t.Fatalf("straws taken by %d, tea by %d, want %d and %d", n, m, straw+2, cup+2)
+	}
+	_, err := a.DB.Exec(ctx, `UPDATE menu_items SET archived = true WHERE id = $1`, a1)
+	noErr(t, err)
+	if n, m := used("straw"), used("tea"); n != straw+1 || m != cup+1 {
+		t.Fatalf("after one is gone: straws %d, tea %d, want %d and %d", n, m, straw+1, cup+1)
+	}
+}
+
 // KC-S3: straws at 0.30, 卖完就停 off. 50 on the book (15.00), 80 sold:
 // the first 50 take 15.00, the other 30 the last price, 9.00: 24.00, the
 // book −30 and −9.00. A box of 500 for 175.00: 470 should be worth

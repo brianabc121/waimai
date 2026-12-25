@@ -47,6 +47,7 @@ extend({
   'su.e.code': ['请输入 6 位验证码', 'Enter the 6-digit code'],
   'su.e.bad_code': ['验证码不对或已过期，请重新获取', 'That code is wrong or has expired. Get a new one.'],
   'su.e.wait': ['发送太频繁，请一分钟后再试', 'Please wait a minute before asking for another code'],
+  'su.e.hour': ['这个号码的验证码一直没发出去，请过一小时再试', 'Codes to this number could not be sent. Please try again in an hour.'],
   'su.e.daily': ['今天获取验证码的次数已用完，请明天再试', 'No more codes today. Please try again tomorrow.'],
   'su.e.sms': ['暂时发不了验证码，请稍后再试或联系我们', 'We cannot send a code right now. Try again later or contact us.'],
   'su.e.agree': ['请先阅读并勾选同意协议', 'Please tick the box to agree first'],

@@ -78,8 +78,11 @@ async function join() {
     if (r.group_id && !r.pending) await router.replace(`/groups/${r.group_id}`)
     else await load()
   } catch (e) {
-    error.value = ownError(e)
+    // the page as it is now, then why it did not work: reading it again
+    // clears what was said before (review d70f746 F21-2)
+    const why = ownError(e)
     await load()
+    error.value = why
   } finally { busy.value = false }
 }
 function goBack() { if (window.history.state?.back) router.back(); else void router.replace('/') }
@@ -112,7 +115,7 @@ const sendReport = (reason: string, text: string) => reportOwnByLink(props.code,
         <!-- someone reported it this week (ZQ7) -->
         <p v-if="g.reported" class="ugj-warn red" data-testid="ugj-reported">{{ t('ug.join_reported') }}</p>
       </template>
-      <div v-if="error" class="banner bad" data-testid="ugj-error">{{ error }}</div>
+      <div v-if="error && error !== blocked" class="banner bad" data-testid="ugj-error">{{ error }}</div>
       <div v-if="blocked" class="banner warn" data-testid="ugj-blocked">{{ blocked }}</div>
       <template v-else-if="info.state === 'member'">
         <router-link class="btn primary block ugj-go" :to="`/groups/${info.group_id}`" data-testid="ugj-open">{{ t('grp.open') }}</router-link>
@@ -130,6 +133,6 @@ const sendReport = (reason: string, text: string) => reportOwnByLink(props.code,
       <button v-else-if="g && info.state !== 'member'" type="button" class="btn link small bad" :title="info.signed_in ? undefined : t('ug.report_login')" data-testid="ugj-report" @click="report">{{ t('grp.report_group_title') }}</button>
     </div>
     <GroupReport v-if="reporting" :title="t('grp.report_group_title')" :send="sendReport" @close="reporting = false" @done="reporting = false; reported = true" />
-    <div v-else-if="error" class="banner bad" style="margin:16px">{{ error }}</div>
+    <div v-else-if="error && !info" class="banner bad" style="margin:16px">{{ error }}</div>
   </div>
 </template>

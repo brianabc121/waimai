@@ -110,8 +110,8 @@ const tag = (v: VideoRow) => v.state === 'ready' ? ['pass', 'off'].includes(v.ve
     <template v-if="page && tab === 'post'">
       <p class="muted">{{ t('cy.vd.sub') }}</p>
       <div v-if="!page.on" class="banner warn" data-testid="vd-no-store">{{ t('cy.vd.no_store') }} <router-link to="/admin/storage">{{ t('cy.vd.no_store_go') }} ›</router-link></div>
-      <div v-if="near" class="banner warn" data-testid="vd-near">{{ t('cy.vd.near', { a: bytesText(page.sent_today), b: page.rules.platform_gb + ' GB' }) }}</div>
-      <p v-else class="muted small" data-testid="vd-today">{{ t('cy.vd.today', { a: bytesText(page.sent_today), b: page.rules.platform_gb + ' GB' }) }}</p>
+      <div v-if="near" class="banner warn" data-testid="vd-near">{{ t('cy.vd.near', { a: bytesText(page.sent_today), b: bytesText(page.rules.platform_gb * 2 ** 30) }) }}</div>
+      <p v-else class="muted small" data-testid="vd-today">{{ t('cy.vd.today', { a: bytesText(page.sent_today), b: bytesText(page.rules.platform_gb * 2 ** 30) }) }}</p>
       <form class="panel rules" @submit.prevent="save">
         <h2>{{ t('cy.vd.r') }}</h2>
         <label class="line"><input v-model="r.off" type="checkbox" data-testid="vd-off" /> <span>{{ t('cy.vd.off') }} <small class="muted">{{ t('cy.vd.off_h') }}</small></span></label>

@@ -64,9 +64,11 @@ func loadDealTarget(ctx context.Context, q Querier, t *modTarget, forUpdate stri
 	// two group mates in private (dm.go): a mute for it is the community's,
 	// not the market's
 	t.DM = kind == "member"
+	// a home's conversation: a mute for it is 停用房源 (homes_admin.go)
+	t.House = kind == "house"
 	// 黄页 站内咨询 (yp_ask.go): a mute for it is the community's too
 	t.Yp = kind == "yp"
-	t.Market = sellerID != 0 && !t.DM && !t.Yp
+	t.Market = sellerID != 0 && !t.DM && !t.House && !t.Yp
 	switch {
 	case sender == "customer":
 		t.Author, t.CustomerID = "customer", customerID
@@ -249,6 +251,12 @@ func (a *App) hireModContent(ctx context.Context, kind string, id int64, out *Mo
 		if listingID != 0 {
 			out.Link = fmt.Sprintf("/market/%d", listingID)
 		}
+		if threadKind == "house" {
+			var code string
+			if err := a.DB.QueryRow(ctx, `SELECT h.code FROM deal_threads t JOIN house_listings h ON h.id = t.house_id WHERE t.id=$1`, thread).Scan(&code); err == nil {
+				out.Link = "/homes/" + code
+			}
+		}
 		switch {
 		case sender == "customer":
 			branchID = 0
@@ -286,6 +294,10 @@ func (a *App) ReportHire(ctx context.Context, who Reporter, in ReportIn) error {
 		if !slices.Contains(listingReasons, in.Reason) || who.CustomerID == 0 {
 			return ErrValidation("pick a reason")
 		}
+	case "house": // homes_contact.go
+		if !slices.Contains(houseReasons, in.Reason) || who.CustomerID == 0 {
+			return ErrValidation("pick a reason")
+		}
 	case "review":
 		if !slices.Contains(reviewReasons, in.Reason) || who.CustomerID == 0 {
 			return ErrValidation("pick a reason")
@@ -306,13 +318,16 @@ func (a *App) ReportHire(ctx context.Context, who Reporter, in ReportIn) error {
 			return err
 		}
 		weight := 1.0
-		if in.Kind == "job" || in.Kind == "listing" {
+		if in.Kind == "job" || in.Kind == "listing" || in.Kind == "house" {
 			if t.Status != "published" && t.Status != "folded" || t.CustomerID != 0 && t.CustomerID == who.CustomerID {
 				return Err(http.StatusNotFound, "NOT_FOUND", "nothing to report")
 			}
 			knows := `EXISTS (SELECT 1 FROM hire_applications WHERE customer_id=$1 AND post_id=$2)`
 			if in.Kind == "listing" {
 				knows = `EXISTS (SELECT 1 FROM deal_threads WHERE customer_id=$1 AND listing_id=$2)`
+			}
+			if in.Kind == "house" {
+				knows = `EXISTS (SELECT 1 FROM deal_threads WHERE customer_id=$1 AND house_id=$2)`
 			}
 			var today int
 			var hasOrder, applied bool
@@ -363,7 +378,7 @@ func (a *App) ReportHire(ctx context.Context, who Reporter, in ReportIn) error {
 		}
 		priority := 2
 		if in.Kind == "deal" && (in.Reason == "scam" || in.Reason == "privacy") || in.Kind == "job" && (in.Reason == "fee" || in.Reason == "scam" || in.Reason == "impersonate") ||
-			in.Kind == "listing" && (in.Reason == "banned" || in.Reason == "scam") {
+			in.Kind == "listing" && (in.Reason == "banned" || in.Reason == "scam") || in.Kind == "house" && slices.Contains(houseFoldReasons, in.Reason) {
 			priority = 1
 		}
 		caseID, err := openCase(ctx, tx, caseIn{Kind: in.Kind, ID: in.ID, CustomerID: t.CustomerID, BranchID: t.BranchID, Source: "report",
@@ -376,6 +391,10 @@ func (a *App) ReportHire(ctx context.Context, who Reporter, in ReportIn) error {
 		}
 		if in.Kind == "deal" || in.Kind == "review" {
 			return nil
+		}
+		if in.Kind == "house" {
+			// folded by people, not by a score (FY63)
+			return houseReported(ctx, tx, t, caseID)
 		}
 		var score float64
 		if err := tx.QueryRow(ctx, `SELECT report_score FROM moderation_cases WHERE id=$1`, caseID).Scan(&score); err != nil {

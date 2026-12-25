@@ -12,10 +12,11 @@ import (
 // to work: a managed database that refuses one is named in the notes, with
 // what to run by hand (docs/DEPLOY.md §10.6).
 //
-//   - jit off (docs/PERFORMANCE_DESIGN.md P2). PostgreSQL compiles a query
-//     to machine code once it guesses it to be costly. The order lists read
-//     some 150 columns, so that at a store with a few thousand orders each
-//     opening of the order desk spent 2.5 s compiling a query that runs in 0.2.
+//   - jit on (docs/PERFORMANCE_DESIGN.md P2, P18): PostgreSQL compiles a
+//     query it guesses to be costly to machine code before running it, which
+//     the big reports are for. It is turned back on where it is off: the
+//     releases of 2026-12-24 turned it off, and PostgreSQL 19 comes with it off.
+//     The pages stay clear of it by asking for little (P18).
 //   - pg_stat_statements, for the back office's "slow queries" page (P5), in
 //     a schema of its own: the rights given on every table of public would
 //     otherwise be asked for on its views too.
@@ -29,11 +30,11 @@ func Tune(ctx context.Context, url string) (notes []string, err error) {
 	if err := d.QueryRowContext(ctx, `SELECT current_setting('jit'), quote_ident(current_database())`).Scan(&jit, &ident); err != nil {
 		return nil, err
 	}
-	if jit != "off" {
-		if _, err := d.ExecContext(ctx, `ALTER DATABASE `+ident+` SET jit = off`); err != nil {
-			notes = append(notes, fmt.Sprintf("jit is on and could not be turned off (%v); run as the database's owner: ALTER DATABASE %s SET jit = off;", err, ident))
+	if jit != "on" {
+		if _, err := d.ExecContext(ctx, `ALTER DATABASE `+ident+` SET jit = on`); err != nil {
+			notes = append(notes, fmt.Sprintf("jit is off and could not be turned on (%v); run as the database's owner: ALTER DATABASE %s SET jit = on;", err, ident))
 		} else {
-			notes = append(notes, "jit turned off for this database")
+			notes = append(notes, "jit turned on for this database")
 		}
 	}
 	var has bool
