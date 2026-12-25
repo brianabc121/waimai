@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"encoding/json"
+	"maps"
 	"math"
 	"slices"
 	"sort"
@@ -264,14 +265,16 @@ func (a *App) mallCandidates(ctx context.Context, where, order string, args ...a
 	if err != nil {
 		return nil, err
 	}
+	sales, err := a.monthSales(ctx)
+	if err != nil {
+		return nil, err
+	}
 	cards := map[int64][]brandCard{}
 	// the reviews of the last months, as the rules count them
-	crows, err := a.DB.Query(ctx, `SELECT `+brandCols+`,
-			(SELECT count(*) FROM reviews r WHERE r.brand_id = brands.id AND r.created_at >= $2),
-			coalesce((SELECT round(avg(r.rating), 1) FROM reviews r WHERE r.brand_id = brands.id AND r.created_at >= $2), 0)::float8,
-			(SELECT count(*) FROM orders o WHERE o.brand_id = brands.id AND o.acceptance_status = 'accepted'
-				AND o.created_at > now() - interval '30 days')
-		FROM brands WHERE branch_id = ANY($1) AND status = 'active' AND delivery AND mall_visible
+	crows, err := a.DB.Query(ctx, `SELECT `+brandCols+`, coalesce(rv.reviews, 0), coalesce(rv.stars, 0)::float8
+		FROM brands LEFT JOIN (SELECT r.brand_id AS of_brand, count(*) AS reviews, round(avg(r.rating), 1) AS stars FROM reviews r
+			WHERE r.created_at >= $2 AND r.brand_id IN (SELECT x.id FROM brands x WHERE x.branch_id = ANY($1)) GROUP BY r.brand_id) rv ON rv.of_brand = brands.id
+		WHERE branch_id = ANY($1) AND status = 'active' AND delivery AND mall_visible
 		ORDER BY branch_id, is_main DESC, sort, id`, ids, rules.since(time.Now()))
 	if err != nil {
 		return nil, err
@@ -281,11 +284,11 @@ func (a *App) mallCandidates(ctx context.Context, where, order string, args ...a
 		var c brandCard
 		if err := crows.Scan(&br.ID, &br.BranchID, &br.Name, &br.NameEn, &br.Code, &br.StoreNo, &br.Slug, &br.DineIn, &br.Delivery,
 			&br.IsMain, &br.Color, &br.OpenTime, &br.CloseTime, &br.Paused, &br.MallVisible, &br.Status, &br.Sort, &br.OwnMenu,
-			&br.LogoURL, &br.CoverURL, &br.Intro, &br.CreatedAt, &br.ChainBrandID, &c.reviews, &c.rating, &c.sales); err != nil {
+			&br.LogoURL, &br.CoverURL, &br.Intro, &br.CreatedAt, &br.ChainBrandID, &c.reviews, &c.rating); err != nil {
 			crows.Close()
 			return nil, err
 		}
-		c.brand = &br
+		c.brand, c.sales = &br, sales[br.ID]
 		cards[br.BranchID] = append(cards[br.BranchID], c)
 	}
 	crows.Close()
@@ -763,21 +766,19 @@ func (a *App) mallSearch(ctx context.Context, list []*MallStore, q, lang string)
 	if !IsLang(lang) {
 		lang = "en"
 	}
-	rows, err := a.DB.Query(ctx, `SELECT i.branch_id, i.id, i.name ILIKE $2 OR i.name_en ILIKE $2 OR EXISTS (SELECT 1 FROM content_translations x
-			WHERE x.entity='item' AND x.entity_id=i.id AND x.field='name' AND x.text ILIKE $2),
-			i.name, i.name_en, i.price, i.image_url,
-			CASE WHEN b.menu_lang = $3 THEN '' ELSE COALESCE(
-				(SELECT t.text FROM content_translations t WHERE t.entity='item' AND t.entity_id=i.id AND t.field='name'
-					AND t.lang = CASE WHEN $3 = ANY(b.menu_langs_off) THEN 'en' ELSE $3 END AND `+transShownSQL("t", "i.name", "b.menu_lang")+`),
-				(SELECT t.text FROM content_translations t WHERE t.entity='item' AND t.entity_id=i.id AND t.field='name'
-					AND t.lang = 'en' AND b.menu_lang <> 'en' AND `+transShownSQL("t", "i.name", "b.menu_lang")+`), '') END
-		FROM menu_items i JOIN branches b ON b.id = i.branch_id
+	// First which dishes: every language's names are gone through once. Asked
+	// of each dish in turn, with the name to show beside it, the estimate grew
+	// with all the menus in reach, past where PostgreSQL compiles a query: a
+	// second for an answer of 0.05 (docs/PERFORMANCE_DESIGN.md P18).
+	rows, err := a.DB.Query(ctx, `SELECT i.branch_id, i.id, h.lib, i.name, i.name_en, i.price, i.image_url
+		FROM (SELECT f.id, bool_or(f.lib) AS lib FROM (
+				SELECT m.id, true AS lib FROM menu_items m WHERE m.branch_id = ANY($1) AND (m.name ILIKE $2 OR m.name_en ILIKE $2)
+				UNION ALL SELECT x.entity_id, true FROM content_translations x WHERE x.entity='item' AND x.field='name' AND x.text ILIKE $2
+				-- a brand's own name for the dish
+				UNION ALL SELECT bi.item_id, false FROM brand_items bi WHERE bi.name ILIKE $2 OR bi.name_en ILIKE $2) f
+			GROUP BY f.id) h JOIN menu_items i ON i.id = h.id
 		WHERE i.branch_id = ANY($1) AND i.published AND NOT i.archived AND (i.delivery_available OR i.pickup_available)
-		AND (i.name ILIKE $2 OR i.name_en ILIKE $2 OR EXISTS (SELECT 1 FROM content_translations x
-			WHERE x.entity='item' AND x.entity_id=i.id AND x.field='name' AND x.text ILIKE $2)
-			-- a brand's own name for the dish
-			OR EXISTS (SELECT 1 FROM brand_items bi WHERE bi.item_id = i.id AND (bi.name ILIKE $2 OR bi.name_en ILIKE $2)))
-		ORDER BY i.branch_id, i.sort, i.id`, storeIDs(list), like(q), lang)
+		ORDER BY i.branch_id, i.sort, i.id`, storeIDs(list), like(q))
 	if err != nil {
 		return err
 	}
@@ -798,7 +799,7 @@ func (a *App) mallSearch(ctx context.Context, list []*MallStore, q, lang string)
 	hits := []found{}
 	for rows.Next() {
 		var f found
-		if err := rows.Scan(&f.bid, &f.item, &f.lib, &f.d.Name, &f.d.NameEn, &f.d.Price, &f.d.ImageURL, &f.d.NameTr); err != nil {
+		if err := rows.Scan(&f.bid, &f.item, &f.lib, &f.d.Name, &f.d.NameEn, &f.d.Price, &f.d.ImageURL); err != nil {
 			rows.Close()
 			return err
 		}
@@ -820,9 +821,11 @@ func (a *App) mallSearch(ctx context.Context, list []*MallStore, q, lang string)
 	if err != nil {
 		return err
 	}
+	// the dishes shown under the store's own name for them, by item
+	named := map[int64][]mallShown{}
 	for _, f := range hits {
 		for _, s := range byID[f.bid] {
-			d := f.d
+			d, ownName := f.d, false
 			if s.brand != nil && s.brand.OwnMenu {
 				bi, ok := own[s.brand.ID][f.item]
 				if !ok {
@@ -832,7 +835,7 @@ func (a *App) mallSearch(ctx context.Context, list []*MallStore, q, lang string)
 					if !has(bi.Name, bi.NameEn) {
 						continue
 					}
-					d.Name, d.NameEn, d.NameTr = bi.Name, bi.NameEn, ""
+					d.Name, d.NameEn, ownName = bi.Name, bi.NameEn, true
 				} else if !f.lib {
 					continue
 				}
@@ -845,12 +848,54 @@ func (a *App) mallSearch(ctx context.Context, list []*MallStore, q, lang string)
 			} else if !f.lib {
 				continue
 			}
-			if len(s.Dishes) < 3 {
+			if len(s.Dishes) < mallDishes {
+				if !ownName {
+					named[f.item] = append(named[f.item], mallShown{s, len(s.Dishes)})
+				}
 				s.Dishes = append(s.Dishes, d)
 			}
 		}
 	}
-	return nil
+	return a.mallDishNames(ctx, named, lang)
+}
+
+// mallDishes is how many of the dishes found a store's card shows.
+const mallDishes = 3
+
+// mallShown is a dish on a store's card.
+type mallShown struct {
+	s  *MallStore
+	at int
+}
+
+// mallDishNames adds the names in the reader's language, of the dishes shown
+// only.
+func (a *App) mallDishNames(ctx context.Context, named map[int64][]mallShown, lang string) error {
+	if len(named) == 0 {
+		return nil
+	}
+	rows, err := a.DB.Query(ctx, `SELECT i.id, COALESCE(t.text, en.text)
+		FROM menu_items i JOIN branches b ON b.id = i.branch_id AND b.menu_lang <> $2
+		LEFT JOIN content_translations t ON t.entity='item' AND t.entity_id=i.id AND t.field='name'
+			AND t.lang = CASE WHEN $2 = ANY(b.menu_langs_off) THEN 'en' ELSE $2 END AND `+transShownSQL("t", "i.name", "b.menu_lang")+`
+		LEFT JOIN content_translations en ON en.entity='item' AND en.entity_id=i.id AND en.field='name'
+			AND en.lang = 'en' AND b.menu_lang <> 'en' AND `+transShownSQL("en", "i.name", "b.menu_lang")+`
+		WHERE i.id = ANY($1) AND COALESCE(t.text, en.text) IS NOT NULL`, slices.Collect(maps.Keys(named)), lang)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id int64
+		var name string
+		if err := rows.Scan(&id, &name); err != nil {
+			return err
+		}
+		for _, d := range named[id] {
+			d.s.Dishes[d.at].NameTr = name
+		}
+	}
+	return rows.Err()
 }
 
 // mallBrandItems is what each brand with its own menu sells, by item.

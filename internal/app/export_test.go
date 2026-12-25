@@ -66,6 +66,7 @@ func (a *App) OrdersMade(ctx context.Context, branchID int64, from, to time.Time
 // they are too old.
 func (a *App) ForgetSales() {
 	a.sales.Forget(nil)
+	a.monthly.Forget(nil)
 }
 
 // SetAIRetryWait shortens the wait before the model gateway sends again.
