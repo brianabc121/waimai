@@ -531,6 +531,7 @@ ORDER BY p.publish_at DESC, p.id DESC LIMIT 21
 - **后端跟着页面补的**：广场“动态”去掉 `tab=follow`（标签剩 推荐 · 最新 · 热门）；`GET /customer/favorites/:slug` 没登录也能读（只有粉丝数）；`GET /stores/:slug/posts` 第一页多 `numbers`（粉丝、动态、获赞）；“关注”页带上顾客的位置时，给送不到的店铺动态标 `no_delivery`（GS31，判断和商城的“暂不配送”是同一个：开了配送、地图上有配送范围、这个位置不在任何一块里）；动态“看过 / 点开 / 进店”的来源多一种 `follow`，不算进任何城市的数字；头像行接口多 `fans`，列表接口多 `public`。
 - **功能助手**：顾客目录加“广场 · 关注”“关注列表”“别人的关注和粉丝”三页和三个常见问题（怎么关注、不想被某个人关注、别人能不能看到我关注了谁），“我的收藏”那一条改成“我的关注”。
 - **店铺模板**：SDK 升到 1.3，`useCustomer()` 多 `followers`，`favorite`、`toggleFavorite()` 名字不变；大图橱窗出 1.0.3（那颗心的说明改成“关注这家店”）。见 [STORE_THEME_API.md](STORE_THEME_API.md) 第 10 节。
+- **店铺页不变重**：店铺页第一次打开只带“关注 / 取消”和“读粉丝数”两个接口（`web/src/followStore.ts`），关注的其他代码和文字（`follows.ts`，它带着广场模块）到出错要说明原因时才取。一开始整个带进来，店铺页多下载 14 KB、泰文版超过了 `e2e/pageweight.json` 的上限（517 / 515 KB），拆开后回到 399 KB（中文）和 497 KB（泰文），上限没动。**以后店铺页要用关注的东西，从 `followStore.ts` 拿，不要直接引 `follows.ts`。**
 - 测试：`internal/app/follows_test.go` 加 `TestFollowPagesRead`，`internal/httpapi/follows_test.go` 加没登录读粉丝数；浏览器测试 `e2e/follow.cjs`（16 步，CI 第 3 组）；`e2e/chain_brandpage.cjs` 跟着改了提示语。
 
 **和方案不一样的地方**

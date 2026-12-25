@@ -30,7 +30,7 @@ import './storeStrings'
 import './signup/signupStrings'
 import { withTry } from '../tryMode'
 import { loadProfile, rememberStore } from './me/me'
-import { followError, followStore, storeFollow } from '../follows'
+import { followStore, storeFollow } from '../followStore'
 import '../orders'
 import '../media'
 import { shareUrl } from '../share'
@@ -388,7 +388,10 @@ async function toggleFavorite() {
     // an outlet keeps its head office brand, every outlet of it (§8.3)
     const brand = store.value?.chain ? pick(store.value.chain.name, store.value.chain.name_en) : ''
     toast(brand ? t(favorite.value ? 'ls.fv.on' : 'ls.fv.off', { brand }) : t(favorite.value ? 'mf.fav_on' : 'mf.fav_off'))
-  } catch (e) { toast(followError(e)) }
+  } catch (e) {
+    // why not, in words: with the rest of following, fetched when it is wanted
+    toast((await import('../follows')).followError(e))
+  }
 }
 async function share() {
   // on its own page the store shares that page, never the mall

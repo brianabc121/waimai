@@ -10,6 +10,10 @@ import { mallSpot } from './mall'
 import { plazaError } from './plaza'
 import type { FeedPost, PostFace } from './posts'
 
+// following a store, and its followers: the two calls a store's own page
+// makes, kept apart so that page loads them alone
+export { followStore, storeFollow } from './followStore'
+
 // what a press of the button answers: how the two stand now, and the
 // account's followers
 export interface FollowState { followed: boolean; follows_me?: boolean; starred?: boolean; followers: number }
@@ -40,12 +44,8 @@ const lang = () => `lang=${enc(locale.value)}`
 
 export const followPerson = (handle: string, on: boolean, source: FollowSource = '') =>
   on ? put<FollowState>(`/customer/follows/people/${enc(handle)}${from(source)}`, {}) : del<FollowState>(`/customer/follows/people/${enc(handle)}`)
-export const followStore = (slug: string, on: boolean, source: FollowSource = '') =>
-  on ? put<FollowState>(`/customer/favorites/${enc(slug)}${from(source)}`, {}) : del<FollowState>(`/customer/favorites/${enc(slug)}`)
 export const starPerson = (handle: string, on: boolean) => put(`/customer/follows/people/${enc(handle)}/star`, { on })
 export const starStore = (slug: string, on: boolean) => put(`/customer/favorites/${enc(slug)}/star`, { on })
-// a store's followers, which anyone sees, and whether the reader follows it
-export const storeFollow = (slug: string) => get<StoreFollow>(`/customer/favorites/${enc(slug)}`)
 export const removeFan = (handle: string) => del(`/customer/fans/${enc(handle)}`)
 
 export interface ListAsk { tab: FollowTab; q?: string; sort?: string; after?: string }
