@@ -11,7 +11,11 @@ func (s *Server) progress(c *gin.Context) {
 	if !ok {
 		return
 	}
-	p, err := s.App.Progress(c, bid)
+	ids, ok := idsParam(c)
+	if !ok {
+		return
+	}
+	p, err := s.App.Progress(c, bid, ids...)
 	if err != nil {
 		fail(c, err)
 		return

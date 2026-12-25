@@ -2,7 +2,8 @@
 // Attendance: who clocked on and off, by day and by month. A manager can
 // correct, add or void a shift; a reason is required and the times as first
 // recorded are kept.
-import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
+import { computed, onMounted, reactive, ref, watch } from 'vue'
+import { useEvery } from '../../live'
 import { ApiError, get, patch, post } from '../../api'
 import { pick, t } from '../../i18n'
 import { session } from '../../session'
@@ -67,8 +68,7 @@ async function load() {
 onMounted(load)
 watch([mode, day], load)
 // People at work keep counting: refresh every minute.
-const timer = setInterval(load, 60000)
-onBeforeUnmount(() => clearInterval(timer))
+useEvery(60000, load)
 
 const step = (n: number) => { day.value = mode.value === 'day' ? addDays(day.value, n) : addMonths(day.value, n) }
 const wd = (d: string) => t('weekday.' + weekday(d))

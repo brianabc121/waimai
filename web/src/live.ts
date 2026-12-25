@@ -1,10 +1,39 @@
-import { onBeforeUnmount, onMounted, ref } from 'vue'
+import { onBeforeUnmount, onMounted, onScopeDispose, ref } from 'vue'
 import { apiScope } from './api'
+
+const inView = () => typeof document === 'undefined' || document.visibilityState === 'visible'
+
+// useEvery runs fn every `ms` milliseconds for as long as the component is
+// there. In a tab nobody sees it does not run; back in view it runs at once
+// when a turn was missed (docs/PERFORMANCE_DESIGN.md P15).
+export function useEvery(ms: number, fn: () => unknown) {
+  let missed = false
+  const run = () => { if (inView()) { missed = false; void fn() } else missed = true }
+  const back = () => { if (missed && inView()) run() }
+  const timer = window.setInterval(run, ms)
+  document.addEventListener('visibilitychange', back)
+  onScopeDispose(() => { window.clearInterval(timer); document.removeEventListener('visibilitychange', back) })
+}
+
+// the server's beats come every 20 s; more orders at once than MOST, and the whole list is read
+const SILENT = 65000, MOST = 20
+
+// aboutOrders says that a 'live-refresh' was only about some orders: nothing
+// changed in the chats, the person's rights or the store
+export const aboutOrders = (e: Event) => !!(e as CustomEvent<{ orders?: number[] }>).detail?.orders?.length
 
 // useLive keeps a screen in sync: an SSE stream delivers "refresh" hints and
 // the screen re-reads its snapshot. Hints can be lost, so it also polls slowly,
 // and quickly while the stream is down.
-export function useLive(url: () => string | null, refresh: () => Promise<void> | void) {
+// A screen that rings (new orders, rush, failures) goes on in a tab nobody
+// sees; one that never does passes quiet: it reads nothing there, and at once
+// when the tab is back in view. `every`: how often it polls, half a minute
+// unless something changes that no hint tells of. `orders`: a hint about some
+// orders reads just those (docs/PERFORMANCE_DESIGN.md P14); what the person
+// does on the page, the poll (then every minute) and a stream opened again
+// still read everything, so that a hint lost or naming too few is made good.
+export function useLive(url: () => string | null, refresh: () => Promise<void> | void,
+  opt: { quiet?: boolean; every?: number; orders?: (ids: number[]) => Promise<void> } = {}) {
   const online = ref(true)
   const lastSync = ref<Date | null>(null)
   // what the latest read failed with; empty after a good one
@@ -12,37 +41,75 @@ export function useLive(url: () => string | null, refresh: () => Promise<void> |
   let es: EventSource | null = null
   let timer: number | undefined
   let running = false
+  // asked for while a read was running: another of everything, or of some orders
   let again = false
+  const more = new Set<number>()
   let stopped = false
+  // when the stream last said anything, once the server is known to send beats
+  let heard = 0
+  // when the latest read began, and whether the stream's opening relied on it
+  let began = 0, relied = false
 
-  async function run() {
-    if (running) { again = true; return } // coalesce bursts; never run two reads at once
+  async function hinted(ids?: number[]) { if (!opt.quiet || inView()) await run(ids) }
+
+  async function run(ids?: number[]) {
+    if (running) { // coalesce bursts; never run two reads at once
+      if (ids) ids.forEach(id => more.add(id)); else again = true
+      return
+    }
     running = true
+    if (!ids) began = Date.now()
     try {
-      await refresh()
+      if (ids && opt.orders) await opt.orders(ids)
+      else await refresh()
       lastSync.value = new Date()
       error.value = ''
     } catch (e) {
       // keep the last confirmed snapshot on screen, and let the screen say that it is old
       error.value = (e as Error)?.message || 'error'
+      if (relied || ids) again = true
     }
-    running = false
-    if (again) { again = false; void run() }
+    running = relied = false
+    const next = [...more]
+    more.clear()
+    if (again || next.length > MOST) { again = false; void run() } else if (next.length) void run(next)
   }
 
   function schedule() {
     window.clearTimeout(timer)
     if (stopped) return
-    timer = window.setTimeout(() => { void run(); schedule() }, online.value ? 30000 : 5000)
+    timer = window.setTimeout(() => {
+      // a stream that went silent without the browser noticing: open it again
+      if (online.value && heard && Date.now() - heard > SILENT) { online.value = false; heard = 0; reconnect() }
+      void hinted(); schedule()
+    }, online.value ? opt.every ?? (opt.orders ? 60000 : 30000) : 5000)
   }
 
   function connect() {
     const u = url()
     if (!u || stopped || es) return
     es = new EventSource('/api/v1' + u + (apiScope.admin ? (u.includes('?') ? '&' : '?') + 'as=admin' : ''), { withCredentials: true })
-    es.addEventListener('ready', () => { online.value = true; void run(); schedule() })
+    // The read and the stream start together, and something may change in
+    // between: so the stream's opening reads again, unless the server says
+    // that nothing changed since before the read began
+    // (docs/PERFORMANCE_DESIGN.md P16).
+    es.addEventListener('ready', e => {
+      online.value = true
+      let s = 0
+      try { s = JSON.parse((e as MessageEvent).data).unchanged_s ?? 0 } catch { /* read again */ }
+      if ((running || !error.value) && began && Date.now() - began < s * 1000) relied = running
+      else void hinted()
+      schedule()
+    })
     // the hint is also passed on to whatever else on the page counts things (the unread chats in the navigation)
-    es.addEventListener('refresh', () => { void run(); window.dispatchEvent(new Event('live-refresh')) })
+    es.addEventListener('refresh', e => {
+      if (heard) heard = Date.now()
+      let ids: number[] | undefined
+      try { ids = JSON.parse((e as MessageEvent).data).orders } catch { /* everything */ }
+      void hinted(opt.orders && ids)
+      window.dispatchEvent(new CustomEvent('live-refresh', { detail: { orders: ids } }))
+    })
+    es.addEventListener('beat', () => { heard = Date.now() })
     // "正在输入…" carries its data and needs no read (im/typing.ts)
     es.addEventListener('typing', e => {
       try { window.dispatchEvent(new CustomEvent('live-typing', { detail: JSON.parse((e as MessageEvent).data) })) } catch { /* only a hint */ }
@@ -81,5 +148,5 @@ export function useLive(url: () => string | null, refresh: () => Promise<void> |
     window.clearTimeout(timer)
     document.removeEventListener('visibilitychange', onVisible)
   })
-  return { online, lastSync, error, refreshNow: run, reconnect }
+  return { online, lastSync, error, refreshNow: () => run(), reconnect }
 }

@@ -14,7 +14,7 @@ import (
 // ListOrders returns a branch's orders. scope "active" is everything still in
 // progress, and orders with an after-sales request the store has not answered;
 // "history" is the most recent finished or closed orders.
-func (a *App) ListOrders(ctx context.Context, branchID int64, scope string) ([]*Order, error) {
+func (a *App) ListOrders(ctx context.Context, branchID int64, scope string, ids ...int64) ([]*Order, error) {
 	// The two kinds are looked up apart, each in its small index
 	// (orders_live, order_aftersales_open_idx). Joined by OR in one
 	// condition, neither could be used and all the orders the store ever had
@@ -26,17 +26,28 @@ func (a *App) ListOrders(ctx context.Context, branchID int64, scope string) ([]*
 	// the orders of a 商家拼单 wait on its page until its deadline, in
 	// neither list (docs/MERCHANT_GROUP_ORDER_DESIGN.md SJ23)
 	const notDineIn = ` AND o.kind = 'goods' AND o.service_type <> 'dine_in' AND NOT ` + runWaitingSQL
-	where := `o.branch_id=$1` + notDineIn + ` AND (` + active + `) ORDER BY o.created_at`
+	only, args := onlyOrders(ids, branchID)
+	where := `o.branch_id=$1` + only + notDineIn + ` AND (` + active + `) ORDER BY o.created_at`
 	if scope == "history" {
-		where = `o.branch_id=$1` + notDineIn + ` AND NOT (` + active + `) ORDER BY o.created_at DESC LIMIT 100`
+		where = `o.branch_id=$1` + only + notDineIn + ` AND NOT (` + active + `) ORDER BY o.created_at DESC LIMIT 100`
 	}
-	orders, err := queryOrders(ctx, a.DB, where, branchID)
+	orders, err := queryOrders(ctx, a.DB, where, args...)
 	if err != nil {
 		return nil, err
 	}
 	// a customer whose deliveries failed through their fault before
 	// (docs/DELIVERY_FAIL_DESIGN.md §4.6)
 	return orders, failRecords(ctx, a.DB, orders)
+}
+
+// onlyOrders narrows a store's list to some of its orders, those a page was
+// told changed (docs/PERFORMANCE_DESIGN.md P14). The ones that come back
+// belong on the list, the others no longer do. With no ids it is all of them.
+func onlyOrders(ids []int64, branchID int64) (string, []any) {
+	if len(ids) == 0 {
+		return "", []any{branchID}
+	}
+	return ` AND o.id = ANY($2)`, []any{branchID, ids}
 }
 
 // liveOrder is an order still being worked on: waiting to be accepted, or

@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<title>关注和社交化广场 · 效果图</title>
+<link rel="stylesheet" href="../user-group-prototype/desk.css" />
+<link rel="stylesheet" href="../user-group-prototype/pm.css" />
+<link rel="stylesheet" href="../user-group-prototype/ug.css" />
+<link rel="stylesheet" href="../merchant-group-order-prototype/mgo.css" />
+<link rel="stylesheet" href="../meetup-prototype/mt.css" />
+<link rel="stylesheet" href="fo.css" />
+</head>
+<body>
+<div id="app"></div>
+<script src="parts.js"></script>
+<script src="phone.js"></script>
+<script src="wide.js"></script>
+<script>
+// 关注和社交化广场（docs/FOLLOW_DESIGN.md）· 效果图原型。?s=1..9 每一张图。
+// 示意：马尼拉，现在是 12 月 25 日（周五）傍晚 6 点半。人名、店名、数字都是示意；图片用表情画的，不是真照片。
+const screens = [s1, s2, s3, s4, s5, s6, s7, s8, s9]
+const n = Number(new URLSearchParams(location.search).get('s') || 1)
+document.getElementById('app').innerHTML = screens[n - 1]()
+</script>
+</body>
+</html>

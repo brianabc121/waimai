@@ -51,11 +51,23 @@ func againOf(ctx context.Context, tx pgx.Tx, customerID, id int64) error {
 	return nil
 }
 
+// errSeriesMoved: the week being made is not to be made any more.
+var errSeriesMoved = errors.New("the series was stopped or the week skipped meanwhile")
+
 // meetupMade is what a new meetup has more (CreateMeetup): its group, the
 // one it is held again from, its series.
 func (a *App) meetupMade(ctx context.Context, tx pgx.Tx, customerID, id int64, in *MeetupIn) error {
 	switch {
 	case in.series != nil:
+		// as it is now: its host may have skipped this week or stopped the
+		// series while the week was being read (review d70f746 B47a-28)
+		s, err := loadSeries(ctx, tx, in.series.seriesID, true)
+		if err != nil {
+			return err
+		}
+		if k, _ := s.next(); k != in.series.no || s.skipped(k) {
+			return errSeriesMoved
+		}
 		if _, err := tx.Exec(ctx, `UPDATE meetups SET series_id=$2, series_no=$3 WHERE id=$1`, id, in.series.seriesID, in.series.no); err != nil {
 			return err
 		}
@@ -174,30 +186,37 @@ type seriesRow struct {
 	lastID     int64
 	lastNo     int
 	lastStarts time.Time
+	tz         string
 }
 
 func loadSeries(ctx context.Context, q Querier, id int64, lock bool) (*seriesRow, error) {
-	sql := `SELECT s.id, s.customer_id, s.weeks, s.done, s.skips, s.stopped_at, l.id, l.series_no, l.starts_at
-		FROM meetup_series s JOIN LATERAL (SELECT x.id, x.series_no, x.starts_at FROM meetups x WHERE x.series_id = s.id
+	sql := `SELECT s.id, s.customer_id, s.weeks, s.done, s.skips, s.stopped_at, l.id, l.series_no, l.starts_at, l.tz
+		FROM meetup_series s JOIN LATERAL (SELECT x.id, x.series_no, x.starts_at, x.tz FROM meetups x WHERE x.series_id = s.id
 			ORDER BY x.series_no DESC LIMIT 1) l ON true WHERE s.id=$1`
 	if lock {
 		sql += ` FOR UPDATE OF s`
 	}
 	var s seriesRow
-	err := q.QueryRow(ctx, sql, id).Scan(&s.id, &s.customerID, &s.weeks, &s.done, &s.skips, &s.stopped, &s.lastID, &s.lastNo, &s.lastStarts)
+	err := q.QueryRow(ctx, sql, id).Scan(&s.id, &s.customerID, &s.weeks, &s.done, &s.skips, &s.stopped, &s.lastID, &s.lastNo, &s.lastStarts, &s.tz)
 	if isNoRows(err) {
 		return nil, errMeetupNotFound
 	}
 	return &s, err
 }
 
-// next is the week to come and its start; 0 when the series is through.
+// next is the week to come and its start; 0 when the series is through. A
+// week on is the same hour on the clock where it is held, when the clocks
+// change there too (review d70f746 B47a-29).
 func (s *seriesRow) next() (int, time.Time) {
 	if s.stopped != nil || s.done >= s.weeks {
 		return 0, time.Time{}
 	}
 	k := s.done + 1
-	return k, s.lastStarts.AddDate(0, 0, 7*(k-s.lastNo))
+	last := s.lastStarts
+	if loc, err := time.LoadLocation(s.tz); err == nil && s.tz != "" {
+		last = last.In(loc)
+	}
+	return k, last.AddDate(0, 0, 7*(k-s.lastNo))
 }
 
 func (s *seriesRow) skipped(k int) bool { return slices.Contains(s.skips, int32(k)) }
@@ -256,11 +275,12 @@ func (a *App) MeetupSeriesDo(ctx context.Context, customerID, id int64, do strin
 	})
 }
 
-// meetupSeriesDue: series whose next week starts within a week.
-const meetupSeriesDue = `SELECT s.id FROM meetup_series s JOIN LATERAL (SELECT x.series_no, x.starts_at FROM meetups x WHERE x.series_id = s.id
-		ORDER BY x.series_no DESC LIMIT 1) l ON true
+// meetupSeriesDue: series whose next week starts within a week (by the
+// clock where it is held, as next says).
+const meetupSeriesDue = `SELECT s.id FROM meetup_series s JOIN LATERAL (SELECT m.series_no, m.starts_at AT TIME ZONE ` + meetupTZ + ` AS starts,
+			` + meetupTZ + ` AS tz FROM meetups m WHERE m.series_id = s.id ORDER BY m.series_no DESC LIMIT 1) l ON true
 	WHERE s.stopped_at IS NULL AND s.done < s.weeks
-		AND l.starts_at + make_interval(days => 7 * (s.done + 1 - l.series_no)) <= now() + interval '7 days'
+		AND (l.starts + make_interval(days => 7 * (s.done + 1 - l.series_no))) AT TIME ZONE l.tz <= now() + interval '7 days'
 	ORDER BY s.id LIMIT $1`
 
 // meetupSeriesNext makes the next week of a series as its last was (HZ39),
@@ -284,7 +304,13 @@ func (a *App) meetupSeriesNext(ctx context.Context, id int64) error {
 		return err
 	}
 	in.StartsAt, in.NotesOK, in.series = starts, true, &meetupWeek{seriesID: s.id, no: k}
+	// what its host sent anyway the first time is not asked of the clock;
+	// words looked at first still are (review d70f746 B47a-26)
+	in.Anyway = true
 	made, err := a.CreateMeetup(ctx, s.customerID, *in, fmt.Sprintf("meetup-series-%d-%d", s.id, k))
+	if errors.Is(err, errSeriesMoved) {
+		return nil
+	}
 	var e *Error
 	if errors.As(err, &e) {
 		// passed over: the host hears why, the series goes on
@@ -300,6 +326,11 @@ func (a *App) meetupSeriesNext(ctx context.Context, id int64) error {
 		return err
 	}
 	return a.inTx(ctx, func(tx pgx.Tx) error {
+		// nobody signs up to it before the platform looked (review d70f746 B47a-38)
+		if made.Status == "review" {
+			return tellMeetup(ctx, tx, made.ID, nil, "meetup.series_review", "下一场在等平台看过，通过后开始报名：%s",
+				"The next week waits for the platform's look, then opens: %s", s.customerID)
+		}
 		return tellMeetup(ctx, tx, made.ID, nil, "meetup.series_made", "下一场开始报名了：%s", "The next week is open: %s", s.customerID)
 	})
 }
@@ -314,7 +345,7 @@ func (a *App) meetupInOf(ctx context.Context, id int64) (*MeetupIn, error) {
 	in := &MeetupIn{Title: m.Title, Intro: m.Intro, Category: m.Category, Lang: m.Lang,
 		Minutes: int(m.EndsAt.Sub(m.StartsAt).Minutes()), CloseMinutes: int(m.StartsAt.Sub(m.ClosesAt).Minutes()),
 		PlaceKind: m.PlaceKind, PlaceName: m.PlaceName, PlaceLine: m.PlaceLine, StoreBrand: m.AtBrandID,
-		MinPeople: m.MinPeople, MaxPeople: m.MaxPeople, PlusMax: m.PlusMax, Approve: m.Approve, Questions: m.Questions,
+		MaxPeople: m.MaxPeople, PlusMax: m.PlusMax, Approve: m.Approve, Questions: m.Questions,
 		FeeKind: m.FeeKind, FeeText: m.FeeText, Audience: m.Audience, ListShown: &m.ListShown, Checkin: &m.Checkin, Group: &m.GroupOn,
 		GroupAsk: &m.GroupAsk, GroupHours: m.GroupHours}
 	if m.PlaceKind != "store" {
@@ -323,8 +354,10 @@ func (a *App) meetupInOf(ctx context.Context, id int64) (*MeetupIn, error) {
 	for _, p := range m.Photos {
 		in.Photos = append(in.Photos, PostPhoto{URL: p.URL, W: p.W, H: p.H})
 	}
-	if err := a.DB.QueryRow(ctx, `SELECT coalesce(p.body, ''), coalesce(p.plaza = 'in', false) FROM meetups m LEFT JOIN posts p ON p.id = m.post_id
-		WHERE m.id=$1`, id).Scan(&in.Words, &in.ToFeed); err != nil {
+	// the fewest its host asked for, not the number "就这些人，去！" made of
+	// it that week (review d70f746 B47a-27)
+	if err := a.DB.QueryRow(ctx, `SELECT coalesce(p.body, ''), coalesce(p.plaza = 'in', false), coalesce(m.min_own, m.min_people)
+		FROM meetups m LEFT JOIN posts p ON p.id = m.post_id WHERE m.id=$1`, id).Scan(&in.Words, &in.ToFeed, &in.MinPeople); err != nil {
 		return nil, err
 	}
 	if m.Audience == "groups" {

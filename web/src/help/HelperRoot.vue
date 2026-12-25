@@ -134,6 +134,9 @@ onMounted(() => {
   window.addEventListener('resize', looked)
 })
 onBeforeUnmount(() => {
+  // gone from the page (a side the platform has off): so is its side, or the
+  // 搜功能 box of the back office would open the side before (ZS2)
+  setSide('')
   clearInterval(poll); clearTimeout(halfTimer); clearTimeout(blinkTimer); clearTimeout(toastTimer)
   window.removeEventListener('keydown', key)
   window.removeEventListener('resize', looked)

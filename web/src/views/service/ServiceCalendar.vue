@@ -5,7 +5,8 @@
 // grey, a red line for now; on the right who is here, who is late and who
 // comes next. A block opens the order; an empty spot books or locks it.
 // A store with rooms and beds can look at them instead (按房间, SERVICE_DESIGN.md §5.3).
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
+import { useEvery } from '../../live'
 import { useRoute, useRouter } from 'vue-router'
 import { del, get, post } from '../../api'
 import { t } from '../../i18n'
@@ -32,11 +33,9 @@ async function load() {
     error.value = ''
   } catch (e) { error.value = (e as Error).message }
 }
-let timer = 0
 const now = ref(Date.now())
-// the polling starts before anything is awaited (review 5b80f72 F08-14)
-onMounted(async () => { timer = window.setInterval(() => { now.value = Date.now(); void load() }, 30000); await desk.load(); await load() })
-onBeforeUnmount(() => clearInterval(timer))
+onMounted(async () => { await desk.load(); await load() })
+useEvery(30000, () => { now.value = Date.now(); void load() })
 watch(day, d => { void router.replace({ query: { ...route.query, day: d } }); void load() })
 watch(view, v => { void router.replace({ query: { ...route.query, view: v === 'rooms' ? 'rooms' : undefined } }) })
 const today = computed(() => todayIn(tz.value))

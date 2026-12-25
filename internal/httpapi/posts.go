@@ -44,7 +44,6 @@ func (s *Server) postRoutes(api, auth, admin *gin.RouterGroup) {
 	auth.DELETE("/merchant/branches/:bid/post-comments/:id", s.deleteStoreComment)
 	auth.POST("/merchant/branches/:bid/post-comments/:id/report", s.storeReportComment)
 	auth.POST("/merchant/branches/:bid/post-seen", s.seenStoreComments)
-	auth.GET("/merchant/branches/:bid/post-badge", s.storePostBadge)
 	auth.GET("/merchant/branches/:bid/post-actions", s.storeCommunityActions)
 	auth.POST("/merchant/branches/:bid/post-actions/:id/appeal", s.storeAppeal)
 	auth.POST("/merchant/branches/:bid/post-videos", s.uploadPostVideo)
@@ -366,15 +365,6 @@ func (s *Server) seenStoreComments(c *gin.Context) {
 		return
 	}
 	reply(c, gin.H{"ok": true}, s.App.SeenStoreComments(c, bid))
-}
-
-func (s *Server) storePostBadge(c *gin.Context) {
-	bid, ok := branchScope(c, pPost)
-	if !ok {
-		return
-	}
-	n, err := s.App.StorePostBadge(c, bid)
-	reply(c, gin.H{"new_comments": n}, err)
 }
 
 func (s *Server) storeCommunityActions(c *gin.Context) {
