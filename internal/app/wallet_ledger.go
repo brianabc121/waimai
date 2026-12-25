@@ -112,11 +112,11 @@ func (f *LedgerFilter) where() (string, []any, error) {
 		conds = append(conds, `w.scope_id = 0`)
 	case f.BranchID != 0:
 		// the store's own book, and what was done there in its merchant's shared wallet
-		// (not the merchant's platform fees nor its balance with the
-		// platform booked there: they have pages of their own,
-		// docs/PLATFORM_FEE_DESIGN.md §4.6, §13.6)
+		// (not the merchant's platform fees, its balance with the platform
+		// nor its 推广金 booked there: they have pages of their own,
+		// docs/PLATFORM_FEE_DESIGN.md §4.6, §13.6, docs/MALL_ADS_DESIGN.md TG50)
 		add(`(w.branch_id = ? OR (w.merchant_id IS NOT NULL AND j.branch_id = ? AND left(w.kind, 4) <> 'fee_'
-			AND left(w.kind, 3) <> 'mb_'))`, f.BranchID)
+			AND left(w.kind, 3) <> 'mb_' AND left(w.kind, 3) <> 'tg_'))`, f.BranchID)
 	}
 	if p := strings.TrimSpace(f.Phone); p != "" && f.Mask {
 		// where the numbers are shown masked, only the whole number finds

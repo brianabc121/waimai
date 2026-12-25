@@ -276,7 +276,7 @@ func syncLevelFacts(ctx context.Context, tx pgx.Tx, id int64, now time.Time) err
 	}
 	err = collect(`SELECT p.id, p.status, p.held, p.plaza, p.publish_at, p.gone_at, left(p.body, 40),
 			p.tag_order_id IS NOT NULL AND EXISTS (SELECT 1 FROM orders o WHERE o.id = p.tag_order_id AND o.customer_id = $1 AND `+levelDoneSQL+`)
-		FROM posts p WHERE p.author = 'customer' AND p.customer_id = $1 AND p.publish_at >= $2 AND p.meetup_id IS NULL
+		FROM posts p WHERE p.author = 'customer' AND p.customer_id = $1 AND p.publish_at >= $2 AND p.meetup_id IS NULL AND p.yp_id IS NULL
 			AND p.status IN ('published', 'folded', 'removed', 'deleted')`, func(r pgx.Rows) error {
 		var pid int64
 		var status, plaza, title string
@@ -487,7 +487,7 @@ func syncLevelFacts(ctx context.Context, tx pgx.Tx, id int64, now time.Time) err
 	err = collect(`SELECT p.id, h.at, left(p.body, 40), p.status, p.heat_gamed_at IS NOT NULL
 		FROM posts p JOIN LATERAL (SELECT min(l.at) AS at FROM post_heat_log l WHERE l.post_id = p.id AND l.what = 'up' AND l.tier >= 1) h
 			ON h.at IS NOT NULL
-		WHERE p.author = 'customer' AND p.customer_id = $1 AND p.meetup_id IS NULL AND h.at >= $2
+		WHERE p.author = 'customer' AND p.customer_id = $1 AND p.meetup_id IS NULL AND p.yp_id IS NULL AND h.at >= $2
 			AND p.status IN ('published', 'folded', 'removed', 'deleted') AND (p.heat_flag = '' OR p.heat_flag_ok)`, func(r pgx.Rows) error {
 		f := levelFact{kind: levels.KHot}
 		var pid int64

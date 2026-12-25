@@ -92,6 +92,9 @@ var keyNeverParts = []string{
 	"/customer-card",
 	// the numbers in the back office's menu, the chats' among them: a page's
 	"/badges",
+	// the 推广金, the owner's money paid ahead for the ads: the first
+	// version has no ads in the open API (docs/MALL_ADS_DESIGN.md §17)
+	"/tg/",
 }
 
 // keyNeverAI are the routes that ask a model on the platform's account:
