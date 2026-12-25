@@ -142,7 +142,7 @@ func platformRecon(ctx context.Context, q Querier, branchID int64, brands []int6
 		FROM order_refunds r JOIN orders o ON o.id = r.order_id JOIN branches b ON b.id = r.branch_id
 			JOIN delivery_platforms p ON p.id = o.platform_id JOIN brands br ON br.id = o.brand_id
 		WHERE r.branch_id = $1 AND r.pay_type = 'platform' AND `+liveRefund+`
-			AND (r.created_at AT TIME ZONE b.timezone)::date BETWEEN $2::date AND $3::date
+			AND `+onDays("r.created_at", "b.timezone", "$2", "$3")+`
 			AND ($4::bigint[] IS NULL OR o.brand_id = ANY($4))
 		GROUP BY br.id, p.id`, branchID, from, to, brands)
 	if err != nil {
@@ -166,7 +166,7 @@ func platformRecon(ctx context.Context, q Querier, branchID int64, brands []int6
 	rows, err = q.Query(ctx, `SELECT br.id, br.name, p.id, p.name, p.names::text, p.prefix, p.color, COALESCE(sum(r.amount), 0)
 		FROM platform_credits r JOIN orders o ON o.id = r.order_id JOIN branches b ON b.id = r.branch_id
 			JOIN delivery_platforms p ON p.id = o.platform_id JOIN brands br ON br.id = o.brand_id
-		WHERE r.branch_id = $1 AND (r.created_at AT TIME ZONE b.timezone)::date BETWEEN $2::date AND $3::date
+		WHERE r.branch_id = $1 AND `+onDays("r.created_at", "b.timezone", "$2", "$3")+`
 			AND ($4::bigint[] IS NULL OR o.brand_id = ANY($4))
 		GROUP BY br.id, p.id`, branchID, from, to, brands)
 	if err != nil {
@@ -240,7 +240,7 @@ func brandRecon(ctx context.Context, q Querier, branchID int64, brands []int64, 
 		back AS (
 			SELECT o.brand_id, sum(r.amount) AS refunds
 			FROM order_refunds r JOIN orders o ON o.id = r.order_id JOIN branches b ON b.id = r.branch_id
-			WHERE r.branch_id = $1 AND (r.created_at AT TIME ZONE b.timezone)::date BETWEEN $2::date AND $3::date
+			WHERE r.branch_id = $1 AND `+onDays("r.created_at", "b.timezone", "$2", "$3")+`
 				AND ($4::bigint[] IS NULL OR o.brand_id = ANY($4)) AND `+liveRefund+`
 			GROUP BY o.brand_id)
 		SELECT br.id, br.name, br.code, COALESCE(p.n, 0), COALESCE(p.amount, 0), COALESCE(k.refunds, 0),
