@@ -181,7 +181,7 @@ func TestAdminWorkerAndJobs(t *testing.T) {
 	}
 
 	out := admin.want(200, "", "GET", "/admin/worker", nil)
-	if len(out["tasks"].([]any)) != 72 || out["queue"].(map[string]any)["failed"].(float64) < 1 {
+	if st, err := a.WorkerStatus(ctx); err != nil || len(out["tasks"].([]any)) != len(st.Tasks) || out["queue"].(map[string]any)["failed"].(float64) < 1 {
 		t.Fatalf("worker status: %v", out)
 	}
 	// a kept amount that did not match is on the page until somebody has it
