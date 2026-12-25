@@ -11,10 +11,10 @@
     "hant": "node scripts/hant.mjs"
   },
   "dependencies": {
-    "astro": "7.4.14"
+    "astro": "7.5.2"
   },
   "devDependencies": {
-    "opencc-js": "1.0.5"
+    "opencc-js": "1.4.2"
   },
   "overrides": {
     "css-select": "7.0.0",
