@@ -91,7 +91,7 @@ function go() {
     <div v-else-if="!page" class="muted">{{ t('loading') }}</div>
     <div v-else class="bp" data-testid="brand-page" :data-pick="page.pick">
       <section class="bp-head" :style="{ '--bc': page.color }">
-        <img v-if="page.logo_url" :src="page.logo_url" alt="" class="logo" />
+        <img v-small="90" v-if="page.logo_url" :src="page.logo_url" alt="" class="logo" />
         <span v-else class="logo ph">{{ name.slice(0, 1) }}</span>
         <div class="grow">
           <h1 data-testid="brand-name">{{ name }}</h1>

@@ -56,7 +56,7 @@ async function send(a: ModAction) {
       <p v-if="heat.far && !heat.far_ok" class="small off" data-testid="my-heat-off">{{ t('fd.ht.off_hint') }} <router-link to="/me/privacy">{{ t('fd.ht.off_go') }}</router-link></p>
       <p v-if="!heat.posts.length" class="small muted" data-testid="my-heat-none">{{ t('fd.ht.none') }}</p>
       <router-link v-for="p in heat.posts" :key="p.id" :to="'/p/' + p.id" class="hp" data-testid="my-heat-post" :data-id="p.id" :data-heat="p.heat">
-        <img v-if="p.thumb" :src="p.thumb" alt="" />
+        <img v-small="80" v-if="p.thumb" :src="p.thumb" alt="" />
         <span class="tx"><span class="bd">{{ p.body }}</span><small class="muted">{{ day(p.at) }} · {{ t('fd.ht.nums', { likes: p.likes, comments: p.comments }) }}</small>
           <template v-if="heat.far">
             <small class="rc" :class="{ far: (p.city_n ?? 0) > 0 || p.all }" data-testid="my-heat-reach" :data-tier="p.tier ?? 0" :data-cities="p.city_n ?? 0">{{ reachWords(p).where }}</small>

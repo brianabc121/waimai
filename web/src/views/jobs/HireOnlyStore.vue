@@ -31,7 +31,7 @@ onMounted(async () => {
 <template>
   <div class="hos" data-testid="hire-only-store">
     <div class="hcard">
-      <img v-if="logo" class="hlogo" :src="logo" alt="" />
+      <img v-small="90" v-if="logo" class="hlogo" :src="logo" alt="" />
       <span v-else class="hlogo gold">{{ name.slice(0, 1) }}</span>
       <h1>{{ name }}</h1>
       <span class="biz">{{ t('jb.ho.badge') }}</span>

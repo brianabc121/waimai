@@ -218,7 +218,7 @@ const couponLine = (b: MeetupPickBatch) => `${b.name} · ${couponText(b)} · ${t
         <div class="row"><span class="k">{{ t('hz.sm.f.photos') }}</span>
           <div class="v col">
             <div class="photos">
-              <div v-for="(p, i) in f.photos" :key="p.url" class="ph" :class="{ cover: i === 0 }"><img :src="p.url" alt="" /><button type="button" class="x" @click="dropPhoto(i)">×</button></div>
+              <div v-for="(p, i) in f.photos" :key="p.url" class="ph" :class="{ cover: i === 0 }"><img v-small="130" :src="p.url" alt="" /><button type="button" class="x" @click="dropPhoto(i)">×</button></div>
               <div v-if="!f.photos.length" class="ph look" :style="{ background: look.bg }"><i>{{ look.icon }}</i></div>
               <label v-if="f.photos.length + uploading < MEETUP_PHOTOS_MAX" class="ph add"><input type="file" accept="image/*" multiple hidden data-testid="smf-photo-input" @change="addPhotos" />
                 <span>＋</span><small>{{ uploading ? t('loading') : t('hz.sm.f.photo_add') }}</small></label>
@@ -281,7 +281,7 @@ const couponLine = (b: MeetupPickBatch) => `${b.name} · ${couponText(b)} · ${t
           <div class="v col">
             <div class="items">
               <span v-for="id in f.items" :key="id" class="it" data-testid="smf-item" :data-id="id">
-                <img v-if="itemView(id)?.pic" :src="itemView(id)?.pic" alt="" /><i v-else>{{ [...(itemView(id)?.name ?? '#')][0] }}</i>
+                <img v-small="80" v-if="itemView(id)?.pic" :src="itemView(id)?.pic" alt="" /><i v-else>{{ [...(itemView(id)?.name ?? '#')][0] }}</i>
                 <small>{{ itemView(id)?.name ?? '#' + id }}</small><button type="button" class="x" @click="dropItem(id)">×</button></span>
               <button v-if="f.items.length < MEETUP_ITEMS_MAX" type="button" class="it add" data-testid="smf-items-add" @click="itemsOpen = true">＋</button>
             </div>

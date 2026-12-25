@@ -845,10 +845,20 @@ BASE_URL=http://localhost:8000 node e2e/chat.cjs
 清空之后数据库文件不会自己变小，找一个空闲的时间执行一次（会锁表，几分钟）：
 
 ```bash
-docker compose exec postgres psql -U waimai -d waimai -c 'VACUUM FULL store_images, store_media, chat_images, chat_group_images, support_images, chat_media, rider_media, delivery_proofs, customer_address_photos, customer_avatars, mall_banners, post_photos, sticker_files, sticker_originals, news_images, news_licenses, service_record_photos, branch_licences, parcel_photos, training_files, checklist_refs, checklist_photos, staff_request_files, staff_receipts, staff_action_files, stock_photos;'
+docker compose exec postgres psql -U waimai -d waimai -c 'VACUUM FULL store_images, store_media, chat_images, chat_group_images, support_images, chat_media, rider_media, delivery_proofs, customer_address_photos, customer_avatars, mall_banners, post_photos, sticker_files, sticker_originals, news_images, news_licenses, service_record_photos, branch_licences, parcel_photos, training_files, checklist_refs, checklist_photos, staff_request_files, staff_receipts, staff_action_files, stock_photos, image_smalls;'
 ```
 
 注意：文件搬到对象存储以后，数据库备份里就没有图片和视频了。
+
+### 图片在 Nginx 里的缓存
+
+没有配对象存储时，web 容器里的 Nginx 给公开图片（商品、店标、封面、动态、宣传图）留一份，不用每次读数据库。最多占 2 GB 硬盘，7 天没人看的自动删；重建 web 容器后从空的开始，不用备份。下架的图片最晚一天后从这里消失，想马上清掉：
+
+```bash
+docker compose exec web sh -c 'rm -rf /var/cache/nginx/pictures/*'
+```
+
+列表里显示的小图（宽 320）在图片上传时顺手做好，以前的图片由 worker 慢慢补，平台后台“Worker 和任务”页里叫“给图片做小图”。
 
 ### 下架图片时清 CDN 缓存（可选）
 

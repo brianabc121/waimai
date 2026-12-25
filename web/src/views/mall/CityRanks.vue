@@ -34,7 +34,7 @@ function pick(k: string) { on.value = k; all.value = false }
       <li v-for="(s, i) in shown" :key="s.slug">
         <router-link :to="storePath(s.slug)" class="row" data-testid="city-rank-item">
           <b class="n" :class="{ top: i < 3 }">{{ i + 1 }}</b>
-          <img v-if="s.logo" :src="s.logo" alt="" class="pic" loading="lazy" />
+          <img v-small="60" v-if="s.logo" :src="s.logo" alt="" class="pic" loading="lazy" />
           <span v-else class="pic" aria-hidden="true"></span>
           <span class="who"><span class="name">{{ s.name }}</span><span class="place">{{ s.place }}</span></span>
           <span class="nums"><span v-if="s.metric">{{ s.metric }}</span><span v-if="s.rating != null" class="star">★{{ s.rating.toFixed(1) }}</span></span>

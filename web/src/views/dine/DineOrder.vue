@@ -350,7 +350,7 @@ const cartOpen = ref(false)
         <!-- a phone: a list -->
         <div v-if="phone" class="dd-plist">
           <div v-for="it in shownItems" :key="it.id" class="dd-pi" :class="{ out: it.sold_out }" :data-testid="`dd-dish-${it.id}`">
-            <img v-if="photos && it.image_url" class="th" :src="it.image_url" alt="" loading="lazy" /><span v-else-if="photos" class="th none">{{ mn(it).slice(0, 2) }}</span>
+            <img v-small="160" v-if="photos && it.image_url" class="th" :src="it.image_url" alt="" loading="lazy" /><span v-else-if="photos" class="th none">{{ mn(it).slice(0, 2) }}</span>
             <div class="tx"><div><span v-if="it.code" class="code">{{ it.code }}</span> <b>{{ mn(it) }}</b></div>
               <div class="pr">{{ minFrom(it) ? t('dd.from_price', { p: m(it.price) }) : m(it.price) }}
                 <span v-if="it.groups.length" class="mk">{{ t('dd.spec') }}</span><span v-if="hasTags(it)" class="mk">{{ t('dd.notes') }}</span></div></div>
@@ -384,7 +384,7 @@ const cartOpen = ref(false)
         <div class="lines">
           <div v-if="!round.lines.length" class="muted dd-empty sm">{{ t('dd.empty_round') }}</div>
           <div v-for="l in round.lines" :key="l.key" class="dd-ln" :class="{ on: l.key === sel }" data-testid="dd-line" @click="editLine(l)">
-            <img v-if="photos && items.get(l.item_id)?.image_url" class="th" :src="items.get(l.item_id)!.image_url" alt="" />
+            <img v-small="64" v-if="photos && items.get(l.item_id)?.image_url" class="th" :src="items.get(l.item_id)!.image_url" alt="" />
             <div class="lt"><b>{{ items.get(l.item_id) ? mn(items.get(l.item_id)!) : '—' }}</b>
               <ItemRows :rows="lineRows(l)" />
               <button v-if="!lineHasNote(l)" class="dd-lnote" data-testid="dd-line-note" @click.stop="editLine(l, true)">{{ t('dd.line_note') }}</button></div>

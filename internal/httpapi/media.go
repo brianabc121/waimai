@@ -5,6 +5,7 @@ import (
 	"io"
 	"net/http"
 	"strconv"
+	"strings"
 
 	"github.com/brianabc121/waimai/internal/app"
 	"github.com/gin-gonic/gin"
@@ -28,6 +29,7 @@ func (s *Server) mediaFile(c *gin.Context) {
 	h := c.Writer.Header()
 	h.Set("Content-Type", f.Mime)
 	h.Set("Cache-Control", "public, max-age=31536000, immutable")
+	keepADay(c, "public, immutable")
 	h.Set("X-Content-Type-Options", "nosniff")
 	// ServeContent answers range requests, which video players need.
 	http.ServeContent(c.Writer, c.Request, "", f.Created, f)
@@ -170,6 +172,18 @@ func (s *Server) image(c *gin.Context) {
 	sendFile(c, image, err, "public, max-age=31536000, immutable", "public, max-age=86400")
 }
 
+// smallImage answers the small copy of a picture, for lists
+// (docs/PERFORMANCE_DESIGN.md P11). While there is none it is the picture
+// itself, asked for again before long.
+func (s *Server) smallImage(c *gin.Context) {
+	f, standIn, err := s.App.SmallImage(c, c.Param("token"))
+	if standIn {
+		sendFile(c, f, err, "public, max-age=600", "public, max-age=600")
+		return
+	}
+	sendFile(c, f, err, "public, max-age=31536000, immutable", "public, max-age=86400")
+}
+
 func uploadActor(c *gin.Context, kind string) app.UploadActor {
 	return app.UploadActor{Type: kind, ID: currentUser(c).ID}
 }
@@ -203,8 +217,18 @@ func sendFile(c *gin.Context, f app.File, err error, cache, cacheRedirect string
 		return
 	}
 	c.Header("Cache-Control", cache)
+	keepADay(c, cache)
 	c.Header("X-Content-Type-Options", "nosniff")
 	c.Data(200, "image/jpeg", f.Data)
+}
+
+// keepADay tells Nginx in front, which keeps public pictures (deploy/nginx.conf,
+// docs/PERFORMANCE_DESIGN.md P12), to ask for one a browser may keep for ever
+// again after a day: one that was taken away is gone from there by then.
+func keepADay(c *gin.Context, cache string) {
+	if strings.HasPrefix(cache, "public") && strings.HasSuffix(cache, "immutable") {
+		c.Header("X-Accel-Expires", "86400")
+	}
 }
 
 // ticket gives out a ticket for a file that belongs to no store.

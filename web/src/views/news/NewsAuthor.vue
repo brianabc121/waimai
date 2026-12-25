@@ -30,7 +30,7 @@ watch(() => props.slug, () => void load())
     <div v-else-if="!page" class="muted">{{ t('loading') }}</div>
     <template v-else>
       <section class="card who" data-testid="news-author-page">
-        <span class="av"><img v-if="page.author.avatar" :src="page.author.avatar" alt="" /><i v-else>{{ [...page.author.name][0] }}</i></span>
+        <span class="av"><img v-small="90" v-if="page.author.avatar" :src="page.author.avatar" alt="" /><i v-else>{{ [...page.author.name][0] }}</i></span>
         <div><h1>{{ page.author.name }}</h1><small>{{ t('nw.editor_page') }}</small>
           <p v-if="page.author.bio">{{ page.author.bio }}</p></div>
       </section>
@@ -39,7 +39,7 @@ watch(() => props.slug, () => void load())
         <p v-if="!page.items.length" class="muted">{{ t('nw.none') }}</p>
         <router-link v-for="c in page.items" :key="c.id" :to="newsPath(c.id)" data-testid="news-item">
           <span class="tx"><b>{{ c.title }}</b><small>{{ [c.section, newsAgo(c.at)].filter(Boolean).join(' · ') }}</small></span>
-          <img v-if="c.pic" :src="c.pic" alt="" loading="lazy" width="96" height="54" />
+          <img v-small="96" v-if="c.pic" :src="c.pic" alt="" loading="lazy" width="96" height="54" />
         </router-link>
         <button v-if="page.more" type="button" class="btn block" :disabled="busy" @click="load(false)">{{ t('fd.more') }}</button>
       </section>

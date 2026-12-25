@@ -94,7 +94,7 @@ function goBack() { if (window.history.state?.back) router.back(); else void rou
     </header>
     <div v-if="view || gone" class="card ugj-card">
       <template v-if="o">
-        <img v-if="o.logo" class="goi-logo" :src="o.logo" alt="" /><span v-else class="gol-ph">{{ [...o.store][0] }}</span>
+        <img v-small="60" v-if="o.logo" class="goi-logo" :src="o.logo" alt="" /><span v-else class="gol-ph">{{ [...o.store][0] }}</span>
         <h1 data-testid="gol-store">{{ o.store }}</h1>
         <p class="muted small" data-testid="gol-from">{{ t('ug.go.page_alone', { name: o.starter_name }) }} · {{ t('ug.go.way_' + o.service_type) }}<template v-if="o.place"> · {{ t('ug.go.place', { place: o.place }) }}</template></p>
         <p class="gol-state" data-testid="gol-state">{{ gorderLine(o, whenShort) }} · {{ t('ug.go.people', { n: o.people }) }}</p>

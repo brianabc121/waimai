@@ -203,7 +203,10 @@ const [dishSave] = await Promise.all([
 await owner.waitForSelector(tid('item-form'), { state: 'detached' })
 await phone.reload()
 await phone.waitForSelector(`img[src="${dish}"]`)
-const size = await phone.locator(`img[src="${dish}"]`).first().evaluate(e => e.decode().then(() => [e.naturalWidth, e.naturalHeight]))
+const list = phone.locator(`img[src="${dish}"]`).first()
+// the list takes the small copy (docs/PERFORMANCE_DESIGN.md P11), the picture itself is kept as it was cropped
+expect(await list.evaluate(e => e.decode().then(() => e.currentSrc.endsWith('/s'))), true, 'the list shows the small copy')
+const size = await phone.evaluate(src => { const e = new Image(); e.src = src; return e.decode().then(() => [e.naturalWidth, e.naturalHeight]) }, dish)
 expect(JSON.stringify(size), JSON.stringify([600, 600]), 'the stored picture is the cropped square (half of 1200)')
 // Restore the exact demo image URL using the same item update endpoint.
 const restore = await owner.request.put(dishSave.url(), {

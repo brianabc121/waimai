@@ -666,7 +666,7 @@ const editRefs = (k: 'notice_cards' | 'welcome_cards') => edit[k]
       <template v-else>
         <header class="ms-head dk-head gd-head">
           <button type="button" class="dk-back" data-testid="gd-back" :aria-label="t('back')" @click="router.replace({ query: {} })"><DeskIcon name="back" :size="22" /></button>
-          <button type="button" class="dk-ava gd-ava gd-ava-btn" :style="{ background: groupColor(cur) }" :title="t('gh.d.tab')" data-testid="gd-head-ava" @click="openMoments"><img v-if="brandLogo" :src="brandLogo" alt="" /><template v-else>{{ groupLetter(cur) }}</template><b>{{ t('grp.mark') }}</b></button>
+          <button type="button" class="dk-ava gd-ava gd-ava-btn" :style="{ background: groupColor(cur) }" :title="t('gh.d.tab')" data-testid="gd-head-ava" @click="openMoments"><img v-small="60" v-if="brandLogo" :src="brandLogo" alt="" /><template v-else>{{ groupLetter(cur) }}</template><b>{{ t('grp.mark') }}</b></button>
           <span class="dk-ttl gd-ttl"><span class="l1"><b data-testid="gd-name">{{ cur.meetup ? t('grpd.mt.name', { title: cur.name }) : cur.name }}</b><i v-if="cur.is_default" class="dk-chip blue">{{ t('grpd.default') }}</i></span>
             <span class="dk-l2"><span>{{ t('grp.members', { n: cur.members }) }}</span><span>{{ speakLine(cur.speak) }}</span><span>{{ cur.slow_secs ? t('grpd.slow_n', { n: cur.slow_secs }) : t('grpd.slow_off') }}</span><span v-if="allMuted" class="bad" data-testid="gd-muted-line">{{ t('grpd.muted_all_until', { t: whenShort(cur.muted_until!) }) }}</span></span></span>
           <button v-if="cur.status === 'active' && !cur.meetup" type="button" class="dk-ib gd-share-btn" data-testid="gd-share" :title="t('grpd.share')" :aria-label="t('grpd.share')" @click="openShare()"><DeskIcon name="qr" :size="18" /><span>{{ t('grpd.share_short') }}</span></button>
@@ -908,7 +908,7 @@ const editRefs = (k: 'notice_cards' | 'welcome_cards') => edit[k]
         </div>
         <div v-if="moments && !moments.items.length" class="small muted gd-mo-none" data-testid="gd-mo-none">{{ t('gh.d.none') }}</div>
         <div v-for="it in moments?.items ?? []" :key="moKey(it)" class="gd-mo" data-testid="gd-mo" :data-kind="it.kind" :data-id="it.post?.id ?? it.pick?.msg.id" :data-pinned="it.pinned || null">
-          <span class="th"><img v-if="moThumb(it)" :src="moThumb(it)" alt="" loading="lazy" /><i v-else>{{ [...moLine(it)][0] }}</i></span>
+          <span class="th"><img v-small="80" v-if="moThumb(it)" :src="moThumb(it)" alt="" loading="lazy" /><i v-else>{{ [...moLine(it)][0] }}</i></span>
           <div class="main">
             <div class="l1"><i class="kind" :class="it.kind">{{ it.kind === 'pick' ? t('gh.pick') : it.kind === 'group' ? t('gh.group_only') : t('gh.to_public') }}</i>
               <i v-if="it.pinned" class="kind pin">{{ t('gh.pinned') }}</i><span class="txt">{{ moLine(it) }}</span></div>

@@ -39,7 +39,7 @@ const store = computed(() => props.v.store || g.value?.store || '')
 
 <template>
   <button v-if="v.k === 'run' && r" type="button" class="cm-card rpc" :class="{ off: !runOn }" data-testid="card-run" :data-state="v.state" :data-code="r.code" @click="emit('go')">
-    <span class="rpc-pic"><img v-if="pic" :src="pic" alt="" loading="lazy" /><i v-else>{{ [...store][0] }}</i><em>{{ t('gc.kind') }}</em></span>
+    <span class="rpc-pic"><img v-small="340" v-if="pic" :src="pic" alt="" loading="lazy" /><i v-else>{{ [...store][0] }}</i><em>{{ t('gc.kind') }}</em></span>
     <span class="rpc-body">
       <small class="rpc-by">{{ store }} · {{ t('gc.by_store') }}</small>
       <b class="rpc-title" data-testid="card-run-title">{{ runTitle(r, r.timezone) }}</b>
@@ -56,7 +56,7 @@ const store = computed(() => props.v.store || g.value?.store || '')
     </span>
   </button>
   <button v-else-if="v.k === 'gorder' && g" type="button" class="cm-card rpc" :class="{ off: !goOn }" data-testid="card-gorder" :data-state="v.state" :data-code="v.code || undefined" @click="emit('go')">
-    <span class="rpc-pic"><img v-if="pic" :src="pic" alt="" loading="lazy" /><i v-else>{{ [...store][0] }}</i><em>{{ t('gc.kind') }}</em></span>
+    <span class="rpc-pic"><img v-small="340" v-if="pic" :src="pic" alt="" loading="lazy" /><i v-else>{{ [...store][0] }}</i><em>{{ t('gc.kind') }}</em></span>
     <span class="rpc-body">
       <small class="rpc-by">{{ g.treat ? t('gc.by_treat') : t('gc.by_customer') }}</small>
       <b class="rpc-title" data-testid="card-gorder-store">{{ store }} · {{ g.service_type === 'pickup' ? t('cm.pickup') : t('cm.delivery') }}</b>

@@ -217,17 +217,17 @@ async function remove() {
 
       <div v-if="pics.length && !split" class="pics" :class="grid" data-testid="post-pics">
         <button v-for="(m, i) in pics" :key="m.url" type="button" class="pic" :style="grid === 'one' ? { aspectRatio: String(oneRatio) } : {}" @click="view(p.media.indexOf(m))">
-          <img :src="m.url" alt="" loading="lazy" /></button>
+          <img v-small="250" :src="m.url" alt="" loading="lazy" /></button>
       </div>
       <button v-else-if="video && !split" type="button" class="vid" :class="{ wide: wide > 1 }" :style="wide ? { aspectRatio: String(wide) } : {}" data-testid="post-video" :disabled="!!way" @click="view(p.media.indexOf(video))">
-        <img v-if="cover" :src="cover" alt="" loading="lazy" />
+        <img v-small="250" v-if="cover" :src="cover" alt="" loading="lazy" />
         <i v-if="!way" class="play" aria-hidden="true"><svg viewBox="0 0 24 24" width="26" height="26"><path d="M8 5.5v13l11-6.5z" fill="currentColor" /></svg></i>
         <span class="vh" data-testid="post-video-secs">{{ video.secs ? clock(video.secs) : t('fd.video') }}</span>
       </button>
 
       <div v-if="tag" class="tagbar" data-testid="post-tag">
         <span class="tlogo" :style="tag.store.brand_color && !tag.store.logo ? { background: tag.store.brand_color } : {}">
-          <img v-if="tag.store.logo" :src="tag.store.logo" alt="" /><template v-else>{{ [...(tag.store.name ?? '')][0] }}</template></span>
+          <img v-small="60" v-if="tag.store.logo" :src="tag.store.logo" alt="" /><template v-else>{{ [...(tag.store.name ?? '')][0] }}</template></span>
         <span class="tname"><b>{{ tag.store.name }}</b><i class="ordered">✓ {{ t('pz.ordered_tag') }}</i>
           <small v-if="tag.store.rating">★{{ tag.store.rating.toFixed(1) }}</small></span>
         <button type="button" class="tgo" data-testid="post-tag-enter" @click="go(tag.store)">{{ t('pz.enter') }}</button>
@@ -236,7 +236,7 @@ async function remove() {
         <h4>{{ t('pz.same_title') }}</h4>
         <div class="same-list">
           <div v-for="v in tag.items" :key="v.id" class="si" :class="{ off: v.state !== 'ok' }">
-            <span class="sp"><img v-if="v.pic" :src="v.pic" alt="" loading="lazy" /></span>
+            <span class="sp"><img v-small="130" v-if="v.pic" :src="v.pic" alt="" loading="lazy" /></span>
             <b>{{ itemName(v) }}</b>
             <small v-if="v.price">{{ money(v.price, v.currency) }}</small>
             <button type="button" :disabled="v.state !== 'ok'" data-testid="same-go" @click="go(v)">{{ t('pz.same') }}</button>

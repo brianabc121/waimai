@@ -504,7 +504,7 @@ async function copyNo() {
         <!-- what was bought: the store, the dishes, the sums -->
         <section class="od-card od-side od-receipt" data-testid="order-fees">
           <a v-if="store" class="od-store" :href="storePath(store.slug)" data-testid="order-store" @click.prevent="router.push(storePath(store.slug))">
-            <img v-if="store.logo_url" :src="store.logo_url" alt="" />
+            <img v-small="48" v-if="store.logo_url" :src="store.logo_url" alt="" />
             <span v-else class="ph"><svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path :d="ICONS.bowl" /></svg></span>
             <span class="grow"><b>{{ storeName }}</b><small v-if="isParcel">{{ t('jy.c.o.title') }} · {{ order.parcel!.mark }}</small><small v-else>{{ t(isSvc ? 'bk.c.fees' : 'od.fees') }} · {{ t('ol.n_items', { n: itemCount }) }}</small></span>
             <svg class="rtl-flip chev" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 5l7 7-7 7" /></svg>
@@ -519,7 +519,7 @@ async function copyNo() {
               <div v-if="multi && (i === 0 || sorted[i - 1].basket !== it.basket)" class="od-basket" data-testid="basket-head">{{ t('basket_n', { n: it.basket }) }}</div>
               <div v-else-if="!multi && grouped && (i === 0 || sorted[i - 1].batch_seq !== it.batch_seq)" class="od-basket" data-testid="addon-head">{{ batchTitle(it.batch_seq) }}</div>
               <div class="od-item" :class="{ voided: it.prep_status === 'cancelled' }">
-                <img v-if="it.image_url" :src="it.image_url" alt="" loading="lazy" /><span v-else class="ph">{{ mn(it).slice(0, 1) }}</span>
+                <img v-small="64" v-if="it.image_url" :src="it.image_url" alt="" loading="lazy" /><span v-else class="ph">{{ mn(it).slice(0, 1) }}</span>
                 <div class="grow">
                   <div class="od-nrow"><span class="od-iname"><span v-if="it.gift" class="gift-tag" data-testid="gift-tag">{{ t('gf.tag') }}</span>{{ mn(it) }}</span><span class="price">{{ money(it.line_total, order.currency) }}</span></div>
                   <ItemRows :rows="savedRows(it, customerWords(order.currency))" tid="od" />

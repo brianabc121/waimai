@@ -40,7 +40,7 @@ function out() {
         <b><i v-if="c.pinned" class="pin">{{ t('nw.pinned') }}</i><i v-if="c.alert" class="al">{{ t('nw.alert') }}</i>{{ title() }}</b>
         <small>{{ line() }}</small>
       </span>
-      <img v-if="c.pic" :src="c.pic" alt="" loading="lazy" width="112" height="63" />
+      <img v-small="112" v-if="c.pic" :src="c.pic" alt="" loading="lazy" width="112" height="63" />
     </router-link>
   </li>
 </template>
