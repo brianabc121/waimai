@@ -9,6 +9,7 @@
 //   node scripts/i18n.mjs check          lists missing keys, stray keys and broken {placeholders}
 //   node scripts/i18n.mjs offers         writes the offer texts and money shapes the server uses
 //                                        (internal/app/systexts/offer_texts.json, src/offerText.ts)
+//   node scripts/i18n.mjs help           writes the texts the helper's catalog names (internal/help/texts.json)
 //
 // The platform back office (src/views/admin) and the open API's developers'
 // page (src/views/developers) speak Chinese and English only, so their texts
@@ -96,6 +97,31 @@ export function offers() {
   return '{\n"texts": ' + lines(texts) + ',\n"money": ' + lines(money) + '\n}\n'
 }
 
+// help: the texts the helper's catalog names by key (docs/HELPER_DESIGN.md
+// 18.1): a page's name in the side menu, the button a step lights up. The
+// helper shows them as the screen does, in every language, on any page,
+// whether or not that page's texts are loaded; the server sends them with the
+// catalog (internal/help/texts.json).
+export const helpFile = join(root, '../../internal/help/texts.json')
+export function helpTexts() {
+  const src = source(), dir = join(root, '../../internal/help/catalog'), keys = new Set()
+  for (const n of readdirSync(dir).filter(n => n.endsWith('.json')).sort()) {
+    for (const e of JSON.parse(readFileSync(join(dir, n), 'utf8')).entries) {
+      if (e.label) keys.add(e.label)
+      for (const k of e.nav ?? []) keys.add(k)
+      for (const st of e.steps ?? []) if (st.label) keys.add(st.label)
+    }
+  }
+  const tr = Object.fromEntries(LANGS.map(l => [l, JSON.parse(readFileSync(join(root, 'locales', l + '.json'), 'utf8'))]))
+  const texts = {}
+  for (const k of [...keys].sort()) {
+    if (!src[k]) throw new Error(`help text ${k} is not in the code`)
+    texts[k] = { zh: src[k].zh, en: src[k].en }
+    for (const l of LANGS) if (tr[l][k]) texts[k][l] = tr[l][k]
+  }
+  return '{\n' + Object.entries(texts).map(([k, v]) => JSON.stringify(k) + ': ' + JSON.stringify(v)).join(',\n') + '\n}\n'
+}
+
 async function zhHant() {
   const OpenCC = await import('opencc-js')
   const conv = OpenCC.Converter({ from: 'cn', to: 'twp' })
@@ -109,9 +135,10 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   if (cmd === 'source') console.log(JSON.stringify(source(), null, 1))
   else if (cmd === 'zh-Hant') await zhHant()
   else if (cmd === 'offers') writeFileSync(offersFile, offers())
+  else if (cmd === 'help') writeFileSync(helpFile, helpTexts())
   else if (cmd === 'check') {
     const p = check()
     console.log(p.length ? p.join('\n') : 'all languages complete')
     process.exitCode = p.length ? 1 : 0
-  } else console.log('usage: node scripts/i18n.mjs source|zh-Hant|check|offers')
+  } else console.log('usage: node scripts/i18n.mjs source|zh-Hant|check|offers|help')
 }

@@ -1,0 +1,162 @@
+// 带我去 and 看看在哪 (docs/HELPER_DESIGN.md §8). 带我去 goes to the entry's
+// page (with its tab or section), lights up the side menu's item there, then
+// the places of its steps one at a time, each marked on its page with
+// data-help="…", as the opening guide does (guide.ts). A step that waits for
+// something to be opened first (an order) waits for its place up to three
+// minutes. 看看在哪 stays on the page and lights up where the menu has it.
+import { reactive } from 'vue'
+import type { Router } from 'vue-router'
+import { anchorsOf, boxOf } from '../guide'
+import type { Entry } from './catalog'
+
+export interface Box { left: number; top: number; width: number; height: number }
+export const walk = reactive({
+  entry: null as Entry | null,
+  i: 0,
+  // the place lit up now; null while it is waited for
+  box: null as Box | null,
+  // what the ring is on: a step, or the side menu's item (看看在哪, or the
+  // first moment of 带我去)
+  on: '' as '' | 'step' | 'menu',
+  waiting: false,
+  // the last step was done (ZS18)
+  found: 0,
+})
+
+// The side menus (views/StaffLayout.vue, views/hq/HqLayout.vue) open the
+// group a page is in, and the drawer on a phone, when they are asked to.
+// drawer: open the drawer on a phone too (看看在哪; 带我去 goes to the page instead)
+const REVEAL = 'fh:reveal'
+export function onReveal(f: (path: string, drawer: boolean) => void): () => void {
+  const h = (e: Event) => { const d = (e as CustomEvent<{ path: string; drawer: boolean }>).detail; f(d.path, d.drawer) }
+  window.addEventListener(REVEAL, h)
+  return () => window.removeEventListener(REVEAL, h)
+}
+const reveal = (path: string, drawer: boolean) => window.dispatchEvent(new CustomEvent(REVEAL, { detail: { path, drawer } }))
+
+// menuLink: where the menu has the entry's page: the back office's side menu
+// (the link with the entry's tab or section when the menu has that), or the
+// customer's bottom tabs, where the tab the page is under will do (我的 for
+// 我的 › 收货地址)
+function menuLink(e: Entry): HTMLElement | null {
+  if (!e.page) return null
+  const page = e.page
+  const sel = document.querySelector('nav.staffbar') ? 'nav.staffbar a[href]' : 'nav.ctabs a[href], nav.mlinks a[href]'
+  const links = [...document.querySelectorAll<HTMLAnchorElement>(sel)].filter(a => a.offsetParent !== null)
+  const at = (a: HTMLAnchorElement) => new URL(a.href, location.href)
+  const exact = links.filter(a => at(a).pathname === page)
+  const want = (a: HTMLAnchorElement) => (!e.hash || at(a).hash === e.hash) && Object.entries(e.query ?? {}).every(([k, v]) => at(a).searchParams.get(k) === v)
+  if (exact.length) return exact.find(want) ?? exact[0]
+  if (sel.startsWith('nav.staffbar')) return null
+  return links.filter(a => at(a).pathname !== '/' && page.startsWith(at(a).pathname + '/'))
+    .sort((x, y) => at(y).pathname.length - at(x).pathname.length)[0] ?? null
+}
+
+let frame = 0, timer = 0, since = 0, clickOff: (() => void) | null = null
+
+function stop() {
+  cancelAnimationFrame(frame); clearTimeout(timer)
+  clickOff?.(); clickOff = null
+}
+export function endWalk() {
+  stop()
+  walk.entry = null; walk.box = null; walk.on = ''; walk.waiting = false; walk.i = 0
+}
+
+// follow keeps the ring on what it is on as the page scrolls and changes
+function follow(find: () => HTMLElement[] | null) {
+  cancelAnimationFrame(frame)
+  const tick = () => {
+    const els = find()
+    walk.box = els?.length ? boxOf(els) : null
+    frame = requestAnimationFrame(tick)
+  }
+  tick()
+}
+
+// showWhere lights up the side menu's item for the entry (看看在哪).
+export async function showWhere(e: Entry): Promise<boolean> {
+  stop()
+  walk.entry = e; walk.i = 0; walk.waiting = false
+  if (e.page) reveal(e.page, true)
+  await new Promise(r => setTimeout(r, 260)) // the group and the drawer open
+  const a = menuLink(e)
+  if (!a) { walk.on = ''; walk.box = null; return false }
+  a.scrollIntoView({ block: 'nearest' })
+  walk.on = 'menu'
+  follow(() => { const x = menuLink(e); return x ? [x] : null })
+  timer = window.setTimeout(endWalk, 6000)
+  return true
+}
+
+const steps = () => walk.entry?.steps ?? []
+
+// takeMe goes to the entry's page and walks its steps (带我去).
+export async function takeMe(e: Entry, router: Router) {
+  stop()
+  walk.entry = e; walk.i = 0; walk.waiting = false; walk.box = null; walk.on = ''
+  if (e.page) {
+    const here = location.pathname === e.page && Object.entries(e.query ?? {}).every(([k, v]) => new URLSearchParams(location.search).get(k) === v)
+    if (!here || e.hash && location.hash !== e.hash) await router.push({ path: e.page, query: e.query, hash: e.hash }).catch(() => null)
+    reveal(e.page, false)
+    await new Promise(r => setTimeout(r, 300))
+    const a = menuLink(e)
+    if (a && a.getBoundingClientRect().width && !steps().length) {
+      a.scrollIntoView({ block: 'nearest' })
+      walk.on = 'menu'
+      follow(() => { const x = menuLink(e); return x ? [x] : null })
+      timer = window.setTimeout(() => { if (walk.on === 'menu') found() }, 2200)
+      return
+    }
+  }
+  if (!steps().length) { found(); return }
+  look(0)
+}
+
+// look waits for step i's place, then lights it up
+function look(i: number) {
+  stop()
+  const st = steps()[i]
+  if (!st) { found(); return }
+  walk.i = i; walk.on = 'step'; walk.box = null
+  since = Date.now()
+  const limit = st.wait ? 3 * 60 * 1000 : 6000
+  const poll = () => {
+    const els = anchorsOf(st.anchor)
+    if (els.length) {
+      walk.waiting = false
+      els[0].scrollIntoView({ block: 'center', behavior: 'smooth' })
+      els[0].focus?.({ preventScroll: true })
+      follow(() => anchorsOf(st.anchor))
+      // pressing the place lit up goes on to the next
+      const onClick = (ev: Event) => {
+        if (anchorsOf(st.anchor).some(x => x.contains(ev.target as Node))) setTimeout(() => next(), 120)
+      }
+      document.addEventListener('click', onClick, true)
+      clickOff = () => document.removeEventListener('click', onClick, true)
+      return
+    }
+    walk.waiting = true
+    if (Date.now() - since > limit) {
+      // not on the page: the next one (it still counts in "a/b", as the opening guide does)
+      if (st.wait) { walk.waiting = true; return } // stays, with 继续 on the button
+      look(i + 1)
+      return
+    }
+    timer = window.setTimeout(poll, 400)
+  }
+  poll()
+}
+
+export function next() {
+  if (!walk.entry) return
+  if (walk.i + 1 >= steps().length) { found(); return }
+  look(walk.i + 1)
+}
+// goOn: 继续, after waiting ran out
+export const goOn = () => look(walk.i)
+
+function found() {
+  endWalk()
+  walk.found = Date.now()
+}

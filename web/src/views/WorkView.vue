@@ -3,6 +3,7 @@
 // A person's posts decide which identities they have; they switch between
 // "in store" (their stations, the packing counter) and "rider" (deliveries).
 import LangButton from './LangButton.vue'
+import HelperNav from '../help/HelperNav.vue'
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { dropHere, keepHere } from '../presence'
 import { useRoute, useRouter } from 'vue-router'
@@ -257,6 +258,7 @@ const standalone = native || window.matchMedia('(display-mode: standalone)').mat
         <div class="card stack">
           <div class="row between"><span>{{ t('wk.language') }}</span>
             <LangButton class="btn small" /></div>
+          <HelperNav part="switch" />
           <router-link v-if="ids.includes('store')" class="row between" to="/kitchen"><span>{{ t('wk.kitchen_screen') }}</span><span><span class="rtl-flip">›</span></span></router-link>
           <router-link v-if="office" class="row between" to="/merchant/orders"><span>{{ t('wk.back_office') }}</span><span><span class="rtl-flip">›</span></span></router-link>
         </div>

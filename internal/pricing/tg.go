@@ -59,6 +59,16 @@ func TgReachNearby(metres int) int {
 	return 90
 }
 
+// TgReachSearch is R in a search (TG23): the words typed are in the name of
+// one of the store's goods 1.2; only in the store's search words, its name
+// or its categories 1.0.
+func TgReachSearch(goods bool) int {
+	if goods {
+		return 120
+	}
+	return 100
+}
+
 // TgQuality is q = E × C × R (TG20), to two decimals, half up.
 func TgQuality(e, c, r int) int {
 	p := int64(e) * int64(c) * int64(r) // in millionths
