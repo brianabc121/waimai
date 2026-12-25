@@ -147,9 +147,15 @@ try {
     `localStorage.setItem('mall_loc', JSON.stringify({ source: 'place', lat: ${spot.lat}, lng: ${spot.lng}, name: 'Makati 测试点', manual: true }))`)
   await customer.goto(BASE + '/')
   await customer.waitForSelector(tid('mall-stores'))
+  // the list near the spot may hold an ad of its own (second batch), and
+  // the header says “鸡” before the answer comes: wait for the search's
+  // answer, then for the list drawn from it (not dimmed)
+  const searched = customer.waitForResponse(r => r.url().includes('/api/v1/mall/stores?') && new URL(r.url()).searchParams.get('q') === '鸡')
   await customer.fill(tid('mall-search'), '鸡')
   await customer.press(tid('mall-search'), 'Enter')
+  expect((await searched).status(), 200, 'the search is answered')
   await customer.waitForSelector(`${tid('mall-found')}:has-text("鸡")`)
+  await customer.waitForSelector(`${tid('mall-stores')}:not(.dim)`)
   const ad = `${tid('mall-store')}[data-ad="1"]`
   await customer.waitForSelector(ad)
   const slugs = await customer.locator(`${tid('mall-stores')} ${tid('mall-store')}`).evaluateAll(els => els.map(e => e.getAttribute('data-slug')))
