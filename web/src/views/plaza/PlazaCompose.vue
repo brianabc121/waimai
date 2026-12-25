@@ -103,12 +103,12 @@ const { room, own, input: videoInput, ask: askVideo, picked, dropped, ok: videoO
   say: e => { state.error = e },
 })
 const canVideo = computed(() => !!room.value?.on && room.value.why !== 'country' && !news.value && (!editing.value || waits.value))
-function addVideo(e: Event) { if (picked(e)) form.photos = [] }
+async function addVideo(e: Event) { if (await picked(e)) form.photos = [] }
 // the first time somebody writes, the server asks for their age and the
 // rules before the first piece: then the video goes on
 function gate() { fx.gate = { age_min: Number(job.details?.age_min ?? 0), then: oncemore } }
 watch(() => own.value && job.step === 'failed' && job.error === 'COMMUNITY_GATE', v => { if (v) gate() })
-const another = () => { if (job.error === 'COMMUNITY_GATE') gate(); else void askVideo() }
+const another = () => { if (job.error === 'COMMUNITY_GATE') gate(); else askVideo() }
 const canSend = computed(() => !state.busy && !uploading.value && videoOk.value && had.value?.way?.state !== 'failed'
   && (!!form.body.trim() || form.photos.length > 0 || own.value || !!had.value || !!news.value || !!goView.value || carries.value))
 async function openMove() {

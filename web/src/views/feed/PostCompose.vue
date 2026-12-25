@@ -116,7 +116,7 @@ const { room, own, input: videoInput, ask: askVideo, picked: videoPicked, droppe
   say: e => { error.value = e },
 })
 const canVideo = computed(() => !f.media.length && !own.value && uploading.value === 0)
-function addVideo(e: Event) { if (videoPicked(e)) f.media = [] }
+async function addVideo(e: Event) { if (await videoPicked(e)) f.media = [] }
 
 const removeMedia = (m: PostMedia) => { f.media = f.media.filter(x => x !== m) }
 function move(m: PostMedia, by: number) {

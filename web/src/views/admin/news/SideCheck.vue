@@ -12,9 +12,9 @@ import type { BodyMark, CheckRow } from './paperText'
 
 const props = defineProps<{
   f: NewsIn; rows: CheckRow[]; left: number; what: string; editable: boolean; notes: { k: string; sub?: string }[]
-  marks: BodyMark[]; chk: NewsCheck | null; aiBusy: boolean; factSt: ('open' | 'bad' | 'ok' | 'gone')[]
+  marks: BodyMark[]; chk: NewsCheck | null; why: string; aiBusy: boolean; factSt: ('open' | 'bad' | 'ok' | 'gone')[]
 }>()
-const emit = defineEmits<{ jump: [string]; mark: [number]; 'ai-style': []; 'drop-fact': [number] }>()
+const emit = defineEmits<{ jump: [string]; mark: [number]; 'ai-style': []; 'drop-fact': [number]; again: [] }>()
 const boxes = computed(() => [...checksOf(props.f.kind), ...(props.f.used_ai ? ['ai'] : [])])
 // each fact as it stands: to check, not in the material, checked, or no longer in the text
 type FactRow = { i: number; x: string; st: 'open' | 'bad' | 'ok' | 'gone'; k: number }
@@ -30,6 +30,7 @@ function sub(r: CheckRow): string {
     case 'body': return t('ad.nw.d.r.body_sub', { kind: t('ad.nw.k.' + props.f.kind), min: r.vars?.min ?? 0, max: r.vars?.max ?? 0 })
     case 'impact': return t('ad.nw.d.r.impact_sub')
     case 'similar': return t('ad.nw.d.r.similar_sub')
+    case 'expires_past': return t('ad.nw.d.r.expires_sub')
   }
   return ''
 }
@@ -42,6 +43,8 @@ function sub(r: CheckRow): string {
       <b v-else data-testid="nf-missing">{{ t('ad.nw.d.sum_bad', { n: left, what }) }}</b>
       <small>{{ t('ad.nw.d.sum_hint') }}</small>
     </div>
+    <p v-if="why" class="badc fl" data-testid="nf-check-failed">{{ t('ad.nw.d.chk_failed', { why }) }}
+      <button type="button" class="btn link sm" @click="emit('again')">{{ t('ad.nw.d.chk_again') }}</button></p>
 
     <section>
       <h4>{{ t('ad.nw.d.g.system') }} <small>{{ t('ad.nw.d.g.system_em') }}</small></h4>

@@ -33,7 +33,8 @@ const host = location.host
           <table v-else-if="b.t === 'table'" class="tbl"><caption v-if="b.x">{{ b.x }}</caption>
             <thead><tr><th v-for="(h, j) in b.head" :key="j">{{ h }}</th></tr></thead>
             <tbody><tr v-for="(r, j) in b.rows" :key="j"><td v-for="(c, k) in r" :key="k">{{ c }}</td></tr></tbody></table>
-          <div v-else-if="b.t === 'bars'" class="bars"><div v-for="(r, j) in b.rows" :key="j" class="bar">
+          <div v-else-if="b.t === 'store' && b.id" class="stc" data-testid="news-preview-store"><i>{{ [...(b.store?.name ?? t('ad.nw.b.store'))][0] }}</i><b>{{ b.store?.name || t('ad.nw.b.store') + ' #' + b.id }}</b></div>
+          <div v-else-if="b.t === 'bars'" class="bars"><b v-if="b.x" data-testid="news-preview-bars">{{ b.x }}</b><div v-for="(r, j) in b.rows" :key="j" class="bar">
             <span>{{ r[0] }}</span><i><s :style="{ width: Math.min(100, Number(r[1]) || 0) + '%' }"></s></i><span>{{ r[1] }}%</span></div></div>
         </template>
         <div v-if="impact.length" class="impact"><b>{{ t('ad.nw.f.impact') }}</b><ul><li v-for="(x, i) in impact" :key="i">{{ x }}</li></ul></div>
@@ -74,6 +75,8 @@ const host = location.host
 .frame .impact { background: #fbf1df; border-radius: 10px; padding: 10px 12px; font-size: 14px; }
 .frame .tbl { width: 100%; border-collapse: collapse; font-size: 14px; }
 .frame .tbl th, .frame .tbl td { text-align: start; padding: 4px 6px; border-bottom: 1px solid var(--line); }
+.frame .stc { display: flex; gap: 10px; align-items: center; padding: 10px; border: 1px solid var(--line); border-radius: 10px; background: #fbf5ec; font-size: 14px; }
+.frame .stc i { width: 36px; height: 36px; border-radius: 8px; background: var(--red, #9b1c1c); color: #fff; font-style: normal; font-weight: 700; display: grid; place-items: center; flex: none; }
 .frame .bars { display: grid; gap: 6px; font-size: 14px; }
 .frame .bar { display: grid; grid-template-columns: 6em 1fr 3em; gap: 8px; align-items: center; }
 .frame .bar i { height: 10px; border-radius: 6px; background: #efe3d0; overflow: hidden; }
