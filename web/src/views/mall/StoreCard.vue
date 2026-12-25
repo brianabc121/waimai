@@ -12,11 +12,12 @@
 // src/tgAd.ts).
 import { storePath } from '../../site'
 import { brandPath } from '../../mallBrand'
-import { computed, ref, type Directive } from 'vue'
+import { computed, ref } from 'vue'
 import { money, pick, promoLabel, t, mn, sn } from '../../i18n'
 import { cart, useCart } from '../../cart'
 import { cartCount, catName, distanceText, type MallCategory, type MallStore } from '../../mall'
-import { adOpened, unwatchAd, watchAd } from '../../tgAd'
+import { adOpened, vAdSeen } from '../../tgAd'
+import AdWhy from './AdWhy.vue'
 
 const props = defineProps<{ store: MallStore; categories: MallCategory[] }>()
 
@@ -46,11 +47,6 @@ function opened() {
 }
 // an ad's card: why it is there, and seen once half of it was on the screen for a second
 const why = ref(false)
-const vAdSeen: Directive<Element, string | undefined> = {
-  mounted(el, b) { if (b.value) watchAd(el, b.value) },
-  updated(el, b) { if (b.value) watchAd(el, b.value); else unwatchAd(el) },
-  unmounted(el) { unwatchAd(el) },
-}
 </script>
 
 <template>
@@ -105,15 +101,7 @@ const vAdSeen: Directive<Element, string | undefined> = {
       </div>
     </div>
   </router-link>
-  <Teleport v-if="why" to="body">
-    <div class="adwhy" role="dialog" aria-modal="true" :aria-label="t('tg.ad.why')" data-testid="mall-ad-why" @click.self="why = false">
-      <div class="sheet">
-        <h4>{{ t('tg.ad.why') }}</h4>
-        <ul><li>{{ t('tg.ad.why_1') }}</li><li>{{ t('tg.ad.why_2') }}</li><li>{{ t('tg.ad.why_3') }}</li><li>{{ t('tg.ad.why_4') }}</li></ul>
-        <button class="ok" data-testid="mall-ad-why-ok" @click="why = false">{{ t('tg.ad.ok') }}</button>
-      </div>
-    </div>
-  </Teleport>
+  <AdWhy v-if="why && s.ad" :ad="s.ad" @close="why = false" />
 </template>
 
 <style scoped>
@@ -158,13 +146,6 @@ h3 .new { flex: none; font-style: normal; font-size: 12.500px; font-weight: 600;
 
 /* the short row */
 
-/* why this ad: a sheet from the bottom on a phone, a box in the middle from a tablet up */
-.adwhy { position: fixed; inset: 0; z-index: 90; background: rgba(40, 20, 10, .45); display: flex; align-items: flex-end; justify-content: center; }
-.adwhy .sheet { width: 100%; max-width: 520px; background: var(--paper, #fffaf3); color: var(--ink, #3b1f14); border-radius: 18px 18px 0 0; padding: 18px 20px calc(16px + env(safe-area-inset-bottom)); }
-.adwhy h4 { font-size: 17px; font-weight: 800; margin: 0 0 8px; }
-.adwhy ul { margin: 0; padding-inline-start: 18px; display: grid; gap: 6px; font-size: 14px; line-height: 1.55; color: #5b4636; }
-.adwhy .ok { margin-top: 14px; width: 100%; height: 44px; border: 0; border-radius: 22px; background: var(--red, #9a2a1c); color: #fff; font-size: 15px; font-weight: 700; cursor: pointer; }
-@media (min-width: 768px) { .adwhy { align-items: center; } .adwhy .sheet { border-radius: 16px; padding-bottom: 18px; } }
 
 @media (min-width: 768px) {
   .mcard { grid-template-columns: minmax(0, 1fr); gap: 0; padding: 0; position: relative; transition: box-shadow .15s; box-shadow: none; }

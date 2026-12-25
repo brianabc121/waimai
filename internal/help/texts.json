@@ -156,6 +156,7 @@
 "tg.nav": {"zh":"竞价推广","en":"Sponsored listings","zh-Hant":"競價推廣","th":"โปรโมตร้านแบบประมูล","vi":"Quảng cáo đấu giá","fr":"Annonces sponsorisées","ar":"الإعلانات المموّلة","es":"Anuncios patrocinados","ru":"Продвижение (аукцион)","ja":"入札型プロモーション","my":"လေလံ ကြော်ငြာ","km":"ការផ្សព្វផ្សាយដេញថ្លៃ"},
 "tg.t.clicks": {"zh":"点击明细","en":"Clicks","zh-Hant":"點選明細","th":"รายการคลิก","vi":"Lượt nhấp","fr":"Clics","ar":"النقرات","es":"Clics","ru":"Клики","ja":"クリック明細","my":"ကလစ်များ","km":"ការចុច"},
 "tg.t.plan": {"zh":"推广计划","en":"Campaign","zh-Hant":"推廣計劃","th":"แคมเปญ","vi":"Chiến dịch","fr":"Campagne","ar":"الحملة","es":"Campaña","ru":"Кампания","ja":"キャンペーン","my":"ကမ်ပိန်း","km":"យុទ្ធនាការ"},
+"tg.t.rules": {"zh":"规则","en":"Rules","zh-Hant":"規則","th":"กฎ","vi":"Quy tắc","fr":"Règles","ar":"القواعد","es":"Reglas","ru":"Правила","ja":"ルール","my":"စည်းမျဉ်း","km":"ច្បាប់"},
 "tj.nav": {"zh":"店铺统计","en":"Store statistics","zh-Hant":"店鋪統計","th":"สถิติร้าน","vi":"Thống kê cửa hàng","fr":"Statistiques du magasin","ar":"إحصاءات المتجر","es":"Estadísticas de la tienda","ru":"Статистика магазина","ja":"店舗統計","my":"ဆိုင်စာရင်းအင်း","km":"ស្ថិតិហាង"},
 "trn.learn": {"zh":"学习","en":"Learn","zh-Hant":"學習","th":"เรียนรู้","vi":"Học","fr":"Apprendre","ar":"تعلّم","es":"Aprender","ru":"Обучение","ja":"学習","my":"လေ့လာရန်","km":"រៀន"},
 "trn.nav": {"zh":"培训手册","en":"Training","zh-Hant":"培訓手冊","th":"คู่มืออบรม","vi":"Đào tạo","fr":"Formation","ar":"التدريب","es":"Formación","ru":"Обучение","ja":"研修マニュアル","my":"သင်တန်းလက်စွဲ","km":"បណ្តុះបណ្តាល"},
