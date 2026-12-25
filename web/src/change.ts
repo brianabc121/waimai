@@ -5,7 +5,7 @@
 // desk; the sums are in changeSplit.ts (the same as the server's).
 import { extend, money, t } from './i18n'
 import { cashRound } from './cashKeys'
-import type { ChangePlan, ChangeRule, TenderChange } from './changeSplit'
+import { wayOut, type ChangePlan, type ChangeRule, type TenderChange } from './changeSplit'
 
 export * from './changeSplit'
 
@@ -162,6 +162,13 @@ extend({
 // doorDue is what is taken at the door in cash of due under the rule (LQ4):
 // the change of a note is what is over it.
 export const doorDue = (due: number, rule: ChangeRule | null | undefined) => due - cashRound(due, rule?.cash_unit, rule?.cash_mode)
+
+// wayText is a way as the customer picks it, with what it comes to.
+export function wayText(to: string, change: number, rule: ChangeRule | null | undefined, currency?: string): string {
+  const { back, store } = wayOut(to, change, rule)
+  return to === 'credit' ? t('zl.credit', { s: money(store, currency) })
+    : to === 'notes' ? t('zl.notes', { b: money(back, currency), s: money(store, currency) }) : t('zl.cash', { s: money(back, currency) })
+}
 
 // planError says why a way cannot be done, to the customer.
 export function planError(p: ChangePlan, currency?: string): string {

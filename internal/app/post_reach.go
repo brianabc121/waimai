@@ -643,6 +643,7 @@ var (
 	errHeatNotLive    = Err(409, "HEAT_NOT_LIVE", "this post is not in the plaza, or went out more than 30 days ago")
 	errHeatGamed      = Err(409, "HEAT_GAMED", "the heat of this post was found made up already")
 	errHeatFarOff     = Err(409, "HEAT_FAR_OFF", "its writer does not let cities further away read their posts")
+	errHeatOff        = Err(409, "HEAT_OFF", "posts are not taken further now: turn the heat on first (it is off, or only watched)")
 	errHeatStays      = Err(409, "HEAT_STAYS", "the posts of this writer stay in their city for now: a heat of theirs was found made up")
 )
 
@@ -728,6 +729,8 @@ func (a *App) SetPostReach(ctx context.Context, actor AdminActor, id int64, in R
 		case "manual":
 			// said here, not left to do nothing: a post that cannot go anywhere
 			switch {
+			case rules.Mode != "on":
+				return errHeatOff // reach() takes none anywhere (review d70f746 B28a…B32-9)
 			case !p.facts.live:
 				return errHeatNotLive
 			case !p.facts.farOK:

@@ -29,7 +29,7 @@ const picture = computed(() => {
 </template>
 
 <style scoped>
-.sy-story { max-width: 1160px; margin: 0 auto; padding: calc(40px * var(--hm-density, 1)) 20px 8px; scroll-margin-top: 64px; display: grid; gap: 24px; }
+.sy-story { max-width: 1160px; margin: 0 auto; padding: calc(40px * var(--hm-density, 1)) 20px 8px; scroll-margin-top: calc(64px + var(--hm-top, 0px)); display: grid; gap: 24px; }
 .sy-eyebrow { margin: 0 0 6px; font-size: 13px; letter-spacing: .2em; color: var(--hm-accent); text-transform: uppercase; }
 .sy-story h2 { margin: 0 0 14px; font-size: clamp(26px, 6vw, 36px); line-height: 1.25; font-weight: 600; overflow-wrap: anywhere; }
 .sy-body { margin: 0; font-size: 17px; line-height: 1.85; color: var(--hm-ink); white-space: pre-line; overflow-wrap: anywhere; max-width: 40em; }

@@ -2323,7 +2323,7 @@ func TestBalanceSampleMerchantBalance(t *testing.T) {
 		t.Fatalf("B-S82 the fees of the month: %+v", sts)
 	}
 	// the platform reads the balance beside what is owed, two numbers
-	board, err := a.AdminMerchantBalances(ctx, "", s.merchantID)
+	board, err := a.AdminMerchantBalances(ctx, "", s.merchantID, 0)
 	noErr(t, err)
 	if len(board.Balances) != 1 || board.Balances[0].Balance != 0 || board.Balances[0].CouponIn != 60000 ||
 		board.Balances[0].FeeDue == nil || *board.Balances[0].FeeDue != 28000 || len(board.Withdrawals) != 2 || board.Withdrawals[0].By == "" {
@@ -3174,7 +3174,7 @@ func TestBalanceSampleMerchantBalanceToTg(t *testing.T) {
 		t.Fatalf("B-S93 the 推广金's book:\n got %+v\nwant %+v", got, wantTg)
 	}
 	// the store's bill page and the platform's board say where it went
-	board, err := a.AdminMerchantBalances(ctx, "", s.merchantID)
+	board, err := a.AdminMerchantBalances(ctx, "", s.merchantID, 0)
 	noErr(t, err)
 	if len(board.Balances) != 1 || board.Balances[0].ToTg != 50000 || board.Balances[0].Balance != 74000 {
 		t.Fatalf("B-S93 the platform's board: %+v", board.Balances)

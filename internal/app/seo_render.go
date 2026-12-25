@@ -142,7 +142,6 @@ type fsListing struct {
 // bookHref is the store's booking page beside its page (an address of our own).
 func bookHref(storeURL string) template.URL { return template.URL(bookURLOf(storeURL)) }
 
-// telHref is a tel: link to a phone number: its digits and a leading +.
 // phoneShown is a store's number as a page shows it: with its code, and
 // its extension after it when it has one ("+63 2 8123 4567 ext. 12",
 // "… 转 12" in Chinese). The pages search engines read, and the line the
@@ -168,6 +167,7 @@ func telExt(e164, ext string) string {
 	return e164 + ";ext=" + ext
 }
 
+// telHref is a tel: link to a phone number: its digits and a leading +.
 func telHref(phone string) template.URL {
 	var b strings.Builder
 	for i, r := range strings.TrimSpace(phone) {

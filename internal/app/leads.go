@@ -122,7 +122,7 @@ func (a *App) SubmitLead(ctx context.Context, in LeadInput) (int64, error) {
 	// the number as kept, of the country chosen when written without its code
 	// (docs/PHONE_CHECK_DESIGN.md §5): a business's, which may have an extension
 	// its extension typed with it is kept too (review 21f1e0c B28…B30-6)
-	ph, ext, err := bizPhone(in.Phone, "", in.CountryCode)
+	ph, ext, err := bizPhoneNeeded(in.Phone, in.CountryCode)
 	if err != nil {
 		return 0, err
 	}
