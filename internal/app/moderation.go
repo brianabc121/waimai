@@ -75,6 +75,8 @@ type modTarget struct {
 	Market bool
 	// DM: a message of two group mates' private chat (dm.go; PostID is the chat)
 	DM bool
+	// Yp: a message of a 黄页 entry's conversation (yp_ask.go; PostID is the conversation)
+	Yp bool
 	// Own: a group customers made, or a message in one (owngroups_guard.go);
 	// a group's CustomerID is then its owner
 	Own   bool
@@ -1867,6 +1869,8 @@ func (a *App) noticeRestored(ctx context.Context, tx pgx.Tx, t *modTarget) error
 		link = fmt.Sprintf("/me/chats/%d", t.PostID)
 	case t.Kind == "deal" && t.Market:
 		link = fmt.Sprintf("/me/deals/%d", t.PostID)
+	case t.Kind == "deal" && t.Yp:
+		link = fmt.Sprintf("/me/yp-chats/%d", t.PostID)
 	case t.Kind == "deal":
 		// a message of a conversation: PostID is its conversation
 		var app int64

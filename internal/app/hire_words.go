@@ -301,6 +301,8 @@ var dealRiskOrder = []string{"contact", "otp", "money", "fakebuyer", "fee", "pap
 var dealKindTags = map[string][]string{
 	"application": {"contact", "otp", "money", "fee", "papers", "place"},
 	"listing":     {"contact", "otp", "money", "fakebuyer", "papers"},
+	// 黄页 站内咨询 (docs/YELLOW_PAGES_DESIGN.md HY13): a deposit before the work, a code, papers
+	"yp": {"contact", "otp", "money", "papers"},
 }
 
 // dealTagsFor keeps the warnings of the kind of conversation.
