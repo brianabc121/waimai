@@ -4,7 +4,8 @@
 // customer's, with where they were) to deal with; massage stores asking to
 // come to homes, to approve or turn down; and the countries where stores
 // may not come to homes (on everywhere unless turned off here).
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
+import { useEvery } from '../../live'
 import { get, post, put } from '../../api'
 import { extend, has, t } from '../../i18n'
 import { mapLink, type HelpCall, type HomeAdmin, type HomeReviewStore } from '../../service'
@@ -31,9 +32,8 @@ async function run(f: () => Promise<unknown>) {
   busy.value = false
 }
 const load = async () => { data.value = await get<HomeAdmin>('/admin/home-visits') }
-let timer = 0
-onMounted(() => { void run(load); timer = window.setInterval(() => void load().catch(() => null), 30000) })
-onBeforeUnmount(() => clearInterval(timer))
+onMounted(() => void run(load))
+useEvery(30000, () => load().catch(() => null))
 
 const openHelp = computed(() => (data.value?.help ?? []).filter(h => !h.handled_at))
 // the time of a call, in the store's time

@@ -86,3 +86,121 @@ func TestHubReauthEndsStreams(t *testing.T) {
 		t.Fatal("another store's stream or a screen ended")
 	}
 }
+
+// docs/PERFORMANCE_DESIGN.md P16: a stream that opens says whether anything
+// it would have told of happened in the seconds before, so that the page,
+// which read its snapshot at the same moment, need not read it twice.
+func TestHubSaysUnchanged(t *testing.T) {
+	h := NewHub()
+	defer h.Close()
+	one, two := &subscription{branch: 1}, &subscription{branch: 2}
+	now := time.Now()
+	if h.unchanged(one, now) {
+		t.Fatal("not listening yet: hints may have been missed")
+	}
+	h.listens(true)
+	if !h.unchanged(one, now) {
+		t.Fatal("nothing happened")
+	}
+	h.publish(app.Event{BranchID: 1, OrderID: 9}, false)
+	now = time.Now()
+	if h.unchanged(one, now) || !h.unchanged(two, now) || h.unchanged(&subscription{order: 9}, now) {
+		t.Fatal("a change of store 1's order 9 is told to those it is about, and only them")
+	}
+	// typing changes nothing to read; a new message does
+	h.publish(app.Event{BranchID: 2, Typing: &app.Typing{}}, false)
+	if !h.unchanged(two, time.Now()) {
+		t.Fatal("someone typing is no change")
+	}
+	h.publish(app.Event{BranchID: 2, Chat: &app.ChatHint{}}, false)
+	if h.unchanged(two, time.Now()) {
+		t.Fatal("a new message is one")
+	}
+	// it is forgotten after a while
+	later := time.Now().Add(unchangedFor + time.Second)
+	if !h.unchanged(one, later) || !h.unchanged(two, later) {
+		t.Fatal("still remembered")
+	}
+	// the listener was gone: everyone reads again
+	h.publish(app.Event{}, true)
+	if h.unchanged(&subscription{branch: 3}, time.Now()) {
+		t.Fatal("hints may have been missed")
+	}
+	h.listens(false)
+	if h.unchanged(one, later) {
+		t.Fatal("no longer listening")
+	}
+	// more hints than are kept: nobody is told that nothing changed
+	h = NewHub()
+	defer h.Close()
+	h.listens(true)
+	for range latelyMost + 10 {
+		h.publish(app.Event{BranchID: 5}, false)
+	}
+	if len(h.lately) > latelyMost {
+		t.Fatalf("%d hints kept", len(h.lately))
+	}
+	if h.unchanged(one, time.Now()) {
+		t.Fatal("some hints were dropped")
+	}
+	if !h.unchanged(one, time.Now().Add(unchangedFor+time.Second)) {
+		t.Fatal("dropped long ago")
+	}
+}
+
+// docs/PERFORMANCE_DESIGN.md P14: a page that may see the store's orders is
+// told which ones changed; anything else that changed, too many of them, or
+// someone who may not see orders, and it is a plain "read again".
+func TestHubNamesTheOrders(t *testing.T) {
+	h := NewHub()
+	defer h.Close()
+	desk, cook := &subscription{branch: 1, orders: true}, &subscription{branch: 1}
+	guest := &subscription{order: 7}
+	for _, s := range []*subscription{desk, cook, guest} {
+		s.ch = make(chan struct{}, 1)
+		h.add(s)
+	}
+	told := func(s *subscription) string {
+		t.Helper()
+		select {
+		case <-s.ch:
+			return string(h.told(s))
+		default:
+			return "nothing"
+		}
+	}
+	h.publish(app.Event{BranchID: 1, OrderID: 7}, false)
+	h.publish(app.Event{BranchID: 1, OrderID: 9, RiderIDs: []int64{3}}, false)
+	h.publish(app.Event{BranchID: 1, OrderID: 7}, false)
+	h.publish(app.Event{BranchID: 2, OrderID: 8}, false)
+	if got := told(desk); got != `{"orders":[7,9]}` {
+		t.Errorf("the desk: %s", got)
+	}
+	if a, b := told(cook), told(guest); a != "{}" || b != "{}" {
+		t.Errorf("numbers for those who may not see the store's orders: %s, %s", a, b)
+	}
+	// the store changed as well: everything
+	h.publish(app.Event{BranchID: 1, OrderID: 7}, false)
+	h.publish(app.Event{BranchID: 1}, false)
+	h.publish(app.Event{BranchID: 1, OrderID: 9}, false)
+	if got := told(desk); got != "{}" {
+		t.Errorf("an order and the store: %s", got)
+	}
+	// and it starts anew after that
+	h.publish(app.Event{BranchID: 1, OrderID: 9}, false)
+	if got := told(desk); got != `{"orders":[9]}` {
+		t.Errorf("afterwards: %s", got)
+	}
+	for id := range int64(changedMost + 1) {
+		h.publish(app.Event{BranchID: 1, OrderID: 100 + id}, false)
+	}
+	if got := told(desk); got != "{}" {
+		t.Errorf("too many: %s", got)
+	}
+	// hints may have been missed
+	h.publish(app.Event{BranchID: 1, OrderID: 9}, false)
+	h.publish(app.Event{}, true)
+	if got := told(desk); got != "{}" {
+		t.Errorf("after the listener was gone: %s", got)
+	}
+}

@@ -53,7 +53,11 @@ onMounted(async () => {
   await nextTick()
   const c = route.query.paste && info.value ? currentClip() : null
   if (c) pane.value?.pend([c.card], [clipView(c)])
-  if (route.query.paste) void router.replace({ query: {} })
+  // words a page wrote for the customer to send, such as the rates page's
+  // "数字不对？" (docs/EXCHANGE_RATE_DESIGN.md HL48): in the box, not sent
+  const say = typeof route.query.say === 'string' ? route.query.say.slice(0, 500) : ''
+  if (say && info.value) pane.value?.put(say)
+  if (route.query.paste || route.query.say) void router.replace({ query: {} })
   // asked again every few seconds: whether the platform has read (the chat
   // server's own receipt can be missed)
   timer = window.setInterval(() => { if (document.visibilityState === 'visible' && info.value) void load() }, 6000)

@@ -3,6 +3,7 @@ package httpapi
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"log"
 	"net/http"
 	"slices"
@@ -19,6 +20,13 @@ import (
 // Exactly one of the fields after typ is set.
 type subscription struct {
 	ch chan struct{}
+	// orders: the page may see the store's orders, and is told which ones
+	// changed, to read just those (docs/PERFORMANCE_DESIGN.md P14). Waiting
+	// to be sent, under the hub's lock: changed, or all when something else
+	// changed too or there are too many.
+	orders  bool
+	changed []int64
+	all     bool
 	// typing: the connection also hears "正在输入…" (app.Typing) and that
 	// a conversation has new messages (app.ChatHint), which only the sides
 	// of a conversation may hear, not a queue screen or a table's page
@@ -74,6 +82,34 @@ func (s *subscription) mayHear(ev app.Event) bool {
 	return false
 }
 
+// changedMost is how many orders a page is told of at once; more, and it
+// reads its whole list.
+const changedMost = 20
+
+// note keeps what a page is to be told; the hub's lock is held.
+func (s *subscription) note(ev app.Event, all bool) {
+	switch {
+	case all || !s.orders || ev.OrderID == 0 || len(s.changed) >= changedMost && !slices.Contains(s.changed, ev.OrderID):
+		s.all = true
+	case !slices.Contains(s.changed, ev.OrderID):
+		s.changed = append(s.changed, ev.OrderID)
+	}
+}
+
+// told takes what the page is to be told: the orders that changed, or
+// nothing named when it is to read everything.
+func (h *Hub) told(s *subscription) []byte {
+	h.mu.Lock()
+	ids, all := s.changed, s.all
+	s.changed, s.all = nil, false
+	h.mu.Unlock()
+	if all || len(ids) == 0 {
+		return []byte("{}")
+	}
+	b, _ := json.Marshal(gin.H{"orders": ids})
+	return b
+}
+
 func (s *subscription) matches(ev app.Event) bool {
 	if s.platform {
 		return ev.Platform
@@ -101,8 +137,8 @@ func (s *subscription) matches(ev app.Event) bool {
 	return false
 }
 
-// Hub fans refresh hints out to SSE connections. Hints carry no data: a hint
-// can be lost, so screens always re-read the snapshot and also poll slowly.
+// Hub fans refresh hints out to SSE connections. Hints carry no data but the
+// numbers of the orders that changed, for those who may see them: a hint can be lost, so screens always re-read the snapshot and also poll slowly.
 type Hub struct {
 	mu   sync.Mutex
 	subs map[*subscription]struct{}
@@ -110,9 +146,67 @@ type Hub struct {
 	// have been missed: what this process keeps of people is forgotten
 	// before a page asks again (app.HeardUsers)
 	heard func(ev app.Event, missed bool)
+	// lately: the hints of the last unchangedFor, so that a page whose read
+	// and stream started together is told that nothing changed in between
+	// and does not read everything twice (docs/PERFORMANCE_DESIGN.md P16).
+	// listening: hints do arrive; before that, nobody is told so.
+	lately    []heardHint
+	dropped   time.Time
+	listening bool
 	// closing ends the open streams when the server shuts down
 	closing   chan struct{}
 	closeOnce sync.Once
+}
+
+// unchangedFor is how far back a new stream is told that nothing changed,
+// and latelyMost the hints kept for it.
+const (
+	unchangedFor = 5 * time.Second
+	latelyMost   = 2000
+)
+
+// heardHint is a hint and when it came; all: every page was told to read again.
+type heardHint struct {
+	at  time.Time
+	ev  app.Event
+	all bool
+}
+
+// keep remembers a hint for a while; the caller holds the lock.
+func (h *Hub) keep(ev app.Event, all bool, now time.Time) {
+	if ev.Typing != nil {
+		return // nothing to read
+	}
+	n := 0
+	for n < len(h.lately) && now.Sub(h.lately[n].at) > unchangedFor {
+		n++
+	}
+	if len(h.lately)-n >= latelyMost {
+		h.dropped, n = h.lately[n].at, n+1
+	}
+	h.lately = append(h.lately[:0], h.lately[n:]...)
+	h.lately = append(h.lately, heardHint{at: now, ev: ev, all: all})
+}
+
+// unchanged says that this stream missed no hint in the last unchangedFor.
+func (h *Hub) unchanged(s *subscription, now time.Time) bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if !h.listening || now.Sub(h.dropped) <= unchangedFor {
+		return false
+	}
+	for _, x := range h.lately {
+		if now.Sub(x.at) <= unchangedFor && (x.all || s.matches(x.ev)) {
+			return false
+		}
+	}
+	return true
+}
+
+func (h *Hub) listens(on bool) {
+	h.mu.Lock()
+	h.listening = on
+	h.mu.Unlock()
 }
 
 func NewHub() *Hub { return &Hub{subs: map[*subscription]struct{}{}, closing: make(chan struct{})} }
@@ -152,6 +246,7 @@ func (h *Hub) publish(ev app.Event, all bool) {
 	if h.heard != nil {
 		h.heard(ev, all)
 	}
+	h.keep(ev, all, time.Now())
 	if ev.Typing != nil || ev.Chat != nil {
 		// a hint with data: "正在输入…", which a page that misses it misses
 		// for a moment; or which conversation to fetch, which the page also
@@ -181,6 +276,7 @@ func (h *Hub) publish(ev app.Event, all bool) {
 			}
 		}
 		if all || s.matches(ev) {
+			s.note(ev, all)
 			select {
 			case s.ch <- struct{}{}:
 			default: // a refresh is already pending for this connection
@@ -217,6 +313,8 @@ func (h *Hub) listenOnce(ctx context.Context, url string) error {
 		return err
 	}
 	h.publish(app.Event{}, true)
+	h.listens(true)
+	defer h.listens(false)
 	for {
 		n, err := conn.WaitForNotification(ctx)
 		if err != nil {
@@ -248,7 +346,11 @@ func (h *Hub) serve(c *gin.Context, sub *subscription) {
 	w.Header().Set("Cache-Control", "no-cache, no-transform")
 	w.Header().Set("X-Accel-Buffering", "no")
 	w.WriteHeader(http.StatusOK)
-	_, _ = w.WriteString("retry: 3000\nevent: ready\ndata: {}\n\n")
+	ready := "{}"
+	if h.unchanged(sub, time.Now()) {
+		ready = fmt.Sprintf(`{"unchanged_s":%d}`, int(unchangedFor/time.Second))
+	}
+	_, _ = w.WriteString("retry: 3000\nevent: ready\ndata: " + ready + "\n\n")
 	w.Flush()
 
 	beat := time.NewTicker(sseHeartbeat)
@@ -269,11 +371,12 @@ func (h *Hub) serve(c *gin.Context, sub *subscription) {
 			w.Flush()
 			return
 		case <-sub.ch:
-			_, _ = w.WriteString("event: refresh\ndata: {}\n\n")
+			_, _ = w.WriteString("event: refresh\ndata: " + string(h.told(sub)) + "\n\n")
 		case d := <-sub.typ:
 			_, _ = w.WriteString("event: " + d.name + "\ndata: " + string(d.data) + "\n\n")
 		case <-beat.C:
-			_, _ = w.WriteString(": ping\n\n")
+			// an event, not a comment, so that the page notices when they stop
+			_, _ = w.WriteString("event: beat\ndata: {}\n\n")
 		}
 		w.Flush()
 	}

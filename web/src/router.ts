@@ -65,6 +65,10 @@ export const router = createRouter({
     { path: '/news/topic/:topic', component: () => import('./views/news/NewsList.vue'), props: true },
     { path: '/news/:place(china|world|[a-z]{2})/:sub([a-z0-9-]+)?', component: () => import('./views/news/NewsList.vue'), props: true },
     { path: '/me/news', component: () => import('./views/news/MyNews.vue') },
+    // 汇率 (docs/EXCHANGE_RATE_DESIGN.md §6): only shown, nothing to buy or change
+    { path: '/rates', component: () => import('./views/rates/RatesView.vue') },
+    { path: '/rates/about', component: () => import('./views/rates/RatesAbout.vue') },
+    { path: '/rates/:pair([a-zA-Z]{3}-[a-zA-Z]{3})', component: () => import('./views/rates/RatesView.vue'), props: true },
     { path: '/o/:token/append', component: () => import('./views/AddonCheckout.vue'), props: true },
     // the owner's preview of a look for the table's QR menu or tablet (docs/STORE_THEME_DESIGN.md §7.2)
     { path: '/t/preview/:slug', component: () => import('./views/TableShell.vue'),
@@ -165,6 +169,14 @@ export const router = createRouter({
     { path: '/events/:code([A-Za-z0-9]{8})/edit', component: () => import('./views/meetups/MeetupForm.vue'), props: true },
     { path: '/events/:code([A-Za-z0-9]{8})/manage', component: () => import('./views/meetups/MeetupManage.vue'), props: true },
     { path: '/me/events', component: () => import('./views/meetups/MyMeetups.vue') },
+    // 黄页 (docs/YELLOW_PAGES_DESIGN.md §16.4): the plaza's channel, a city's category (HY63), an entry by its code
+    { path: '/directory', component: () => import('./views/yp/YpHome.vue') },
+    { path: '/directory/search', component: () => import('./views/yp/YpList.vue') },
+    { path: '/directory/:cc([a-z]{2})/:city/:cat?', component: () => import('./views/yp/YpList.vue'), props: true },
+    { path: '/directory/new', component: () => import('./views/yp/YpEdit.vue') },
+    { path: '/directory/:code([A-Za-z0-9]{8})', component: () => import('./views/yp/YpEntry.vue'), props: true },
+    { path: '/directory/:code([A-Za-z0-9]{8})/edit', component: () => import('./views/yp/YpEdit.vue'), props: true },
+    { path: '/me/directory', component: () => import('./views/yp/YpMine.vue') },
     { path: '/me/level', component: () => import('./views/me/MyLevel.vue') },
     { path: '/me/level/perks', component: () => import('./views/me/MyLevelPerks.vue') },
     { path: '/me/level/rules', component: () => import('./views/me/MyLevelRules.vue') },
@@ -254,6 +266,8 @@ export const router = createRouter({
         { path: 'card-sends', component: () => import('./views/CardSendsView.vue') },
         // the store's meetups (docs/MEETUP_DESIGN.md §9)
         { path: 'meetups', component: () => import('./views/meetups/StoreMeetupsView.vue') },
+        // 市场营销 → 黄页 (docs/YELLOW_PAGES_DESIGN.md §11)
+        { path: 'yp', component: () => import('./views/yp/StoreYpView.vue') },
         { path: 'meetups/new', component: () => import('./views/meetups/StoreMeetupForm.vue') },
         { path: 'meetups/:id(\\d+)', component: () => import('./views/meetups/StoreMeetupManage.vue'), props: true },
         { path: 'meetups/:id(\\d+)/edit', component: () => import('./views/meetups/StoreMeetupForm.vue'), props: true },
@@ -382,6 +396,7 @@ export const router = createRouter({
         // the groups customers made (docs/USER_GROUP_DESIGN.md §10)
         { path: 'community/own-groups', component: () => import('./views/admin/community/CommunityOwnGroups.vue'), meta: { title: 'ad.ug.nav' } },
         { path: 'community/meetups', component: () => import('./views/admin/community/CommunityMeetups.vue'), meta: { title: 'ad.hz.nav' } },
+        { path: 'community/yp', component: () => import('./views/admin/community/CommunityYp.vue'), meta: { title: 'ad.yp.nav' } },
         { path: 'community/appeals', component: () => import('./views/admin/community/CommunityAppeals.vue'), meta: { title: 'cy.appeals' } },
         { path: 'community/words', component: () => import('./views/admin/community/CommunityWords.vue'), meta: { title: 'cy.words' } },
         { path: 'community/settings', component: () => import('./views/admin/community/CommunitySettings.vue'), meta: { title: 'cy.settings' } },
@@ -411,6 +426,8 @@ export const router = createRouter({
         { path: 'ai-relays', component: () => import('./views/admin/AdminAIRelays.vue'), meta: { title: 'ad.ai_relays' } },
         { path: 'ai-usage', component: () => import('./views/admin/AdminAIUsage.vue'), meta: { title: 'ad.ai_usage' } },
         { path: 'address-paste', component: () => import('./views/admin/AdminAddressPaste.vue'), meta: { title: 'ad.paste.nav' } },
+        // 汇率 (docs/EXCHANGE_RATE_DESIGN.md §10)
+        { path: 'rates', component: () => import('./views/admin/AdminRates.vue'), meta: { title: 'ad.fx.nav' } },
         { path: 'themes', component: () => import('./views/admin/AdminThemes.vue'), meta: { title: 'ad.th.nav' } },
         { path: 'themes/:key', component: () => import('./views/admin/AdminThemeDetail.vue'), meta: { title: 'ad.th.nav' } },
         { path: 'checklist-templates', component: () => import('./views/admin/AdminChecklistTemplates.vue'), meta: { title: 'ad.ckt.nav' } },

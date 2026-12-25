@@ -172,6 +172,12 @@ func (a *App) SaveYpRules(ctx context.Context, actor AdminActor, r YpRules) (YpR
 var ypModes = []string{"open", "view", "off"}
 
 // ypMode is the directory's switch in a country: open, view (read only), off.
+// YpModeOf is the directory's mode in a country, for the plaza's bar: open,
+// view or off (HY1, HY62).
+func (a *App) YpModeOf(ctx context.Context, cc string) (string, error) {
+	return ypMode(ctx, a.DB, cc)
+}
+
 func ypMode(ctx context.Context, q Querier, cc string) (string, error) {
 	cc = strings.ToUpper(strings.TrimSpace(cc))
 	if cc == "" {

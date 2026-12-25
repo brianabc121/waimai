@@ -2,6 +2,7 @@
 // One trip on the map: the route the rider rode and the route the system
 // would take, with the drops, the comparison and what happened when.
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
+import { useEvery } from '../../live'
 import { useRoute } from 'vue-router'
 import { get } from '../../api'
 import { t } from '../../i18n'
@@ -43,9 +44,9 @@ async function load() {
 void load()
 void loadMapsKey().then(k => (key.value = k))
 // A trip under way keeps moving.
-const timer = window.setInterval(() => { if (d.value && d.value.status !== 'done') void load() }, 30000)
+useEvery(30000, () => { if (d.value && d.value.status !== 'done') void load() })
 let player = 0
-onBeforeUnmount(() => { window.clearInterval(timer); window.clearInterval(player) })
+onBeforeUnmount(() => { window.clearInterval(player) })
 
 const tz = computed(() => d.value?.timezone ?? 'Asia/Manila')
 const start = computed(() => d.value ? Date.parse(d.value.started_at) : 0)

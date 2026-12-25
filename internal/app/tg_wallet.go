@@ -47,9 +47,22 @@ func tgPair(ctx context.Context, tx pgx.Tx, other string, merchantID, branchID i
 }
 
 // tgAvailable is what of a held 推广金 may be spent or taken out: what it
-// holds. (The clicks of the hour not booked yet come off it with the ads,
-// the second batch.)
-func tgAvailable(bal *walletAcct) int64 { return bal.Balance }
+// holds less the clicks paid for and not booked yet (the hour's, booked at
+// its end; docs/MALL_ADS_DESIGN.md §9.2). bal is the merchant's
+// tg_balance in the currency, held (bookAccount): a click is charged
+// holding it too, so the two never both take the last of it.
+func tgAvailable(ctx context.Context, q Querier, bal *walletAcct, merchantID int64, currency string) (int64, error) {
+	pending, err := tgPending(ctx, q, merchantID, currency)
+	return bal.Balance - pending, err
+}
+
+// tgPending is what the clicks paid for and not booked yet come to.
+func tgPending(ctx context.Context, q Querier, merchantID int64, currency string) (int64, error) {
+	var n int64
+	err := q.QueryRow(ctx, `SELECT COALESCE(sum(price), 0)::bigint FROM tg_clicks
+		WHERE merchant_id = $1 AND currency = $2 AND charged AND journal_id IS NULL AND backed_at IS NULL`, merchantID, currency).Scan(&n)
+	return n, err
+}
 
 // tgBookOf says whether a merchant keeps 推广金 in a currency: a store of
 // it, or 推广金 kept in it before the store moved.
@@ -482,7 +495,11 @@ func (a *App) RevokeTgTopup(ctx context.Context, actor AdminActor, id int64, not
 		if err != nil {
 			return err
 		}
-		if avail := tgAvailable(bal); avail < *x {
+		avail, err := tgAvailable(ctx, tx, bal, p.MerchantID, p.Currency)
+		if err != nil {
+			return err
+		}
+		if avail < *x {
 			return errTgShort("TG_REVOKE_SHORT", "the 推广金 does not hold this much any more (what was spent cannot come back): correct it another way",
 				avail, p.Currency)
 		}
@@ -707,8 +724,9 @@ type TgRefundAsk struct {
 }
 
 // AskTgRefund is a store's owner asking for 推广金 back (TG47). Nothing is
-// booked until the platform sent it; what is asked is held for it, as one
-// request waits at a time.
+// booked until the platform sent it; one request waits at a time, and
+// while it waits the merchant's plans in the currency stop (no ads, a
+// card shown before costs nothing), so what is asked stays there.
 func (a *App) AskTgRefund(ctx context.Context, u *User, branchID int64, idemKey string, in TgRefundAsk) (*TgRefund, error) {
 	b, err := a.BranchByID(ctx, branchID)
 	if err != nil {
@@ -754,7 +772,11 @@ func (a *App) AskTgRefund(ctx context.Context, u *User, branchID int64, idemKey 
 		} else if !isNoRows(err) {
 			return err
 		}
-		if avail := tgAvailable(bal); in.Amount > avail {
+		avail, err := tgAvailable(ctx, tx, bal, b.MerchantID, in.Currency)
+		if err != nil {
+			return err
+		}
+		if in.Amount > avail {
 			return errTgShort("TG_SHORT", "more than the 推广金 holds cannot be paid back", avail, in.Currency)
 		}
 		if err := tx.QueryRow(ctx, `INSERT INTO tg_refunds (merchant_id, branch_id, currency, amount, send_to, note, created_by)
@@ -868,7 +890,11 @@ func (a *App) PayTgRefund(ctx context.Context, actor AdminActor, id int64, in Tg
 		if err != nil {
 			return err
 		}
-		if avail := tgAvailable(bal); x > avail {
+		avail, err := tgAvailable(ctx, tx, bal, r.MerchantID, r.Currency)
+		if err != nil {
+			return err
+		}
+		if x > avail {
 			return errTgShort("TG_SHORT", "more than the 推广金 holds cannot be paid back", avail, r.Currency)
 		}
 		note := in.Note
@@ -1012,9 +1038,11 @@ type TgWallet struct {
 	MerchantName string `json:"merchant_name,omitempty"`
 	Currency     string `json:"currency"`
 	// Available is what may be spent or taken out now; Balance is what the
-	// books hold (the clicks of the hour not booked yet are not off it).
+	// books hold (the clicks of the hour not booked yet, Pending, are not
+	// off it).
 	Available int64 `json:"available"`
 	Balance   int64 `json:"balance"`
+	Pending   int64 `json:"pending"`
 	// Balance = PaidIn + FromBalance − Spent − PaidBack (W73).
 	PaidIn      int64 `json:"paid_in"`
 	FromBalance int64 `json:"from_balance"`
@@ -1027,15 +1055,17 @@ func (a *App) tgWallets(ctx context.Context, platform bool, where string, args .
 	err := rowsEach(ctx, a.DB, `SELECT w.merchant_id, m.name, w.currency,
 			COALESCE(sum(w.balance) FILTER (WHERE w.kind = 'tg_balance'), 0), -COALESCE(sum(w.balance) FILTER (WHERE w.kind = 'tg_paid'), 0),
 			-COALESCE(sum(w.balance) FILTER (WHERE w.kind = 'tg_from_mb'), 0), COALESCE(sum(w.balance) FILTER (WHERE w.kind = 'tg_spent'), 0),
-			COALESCE(sum(w.balance) FILTER (WHERE w.kind = 'tg_out'), 0)
+			COALESCE(sum(w.balance) FILTER (WHERE w.kind = 'tg_out'), 0),
+			(SELECT COALESCE(sum(c.price), 0)::bigint FROM tg_clicks c WHERE c.merchant_id = w.merchant_id AND c.currency = w.currency
+				AND c.charged AND c.journal_id IS NULL AND c.backed_at IS NULL)
 		FROM wallet_accounts w JOIN merchants m ON m.id = w.merchant_id
 		WHERE starts_with(w.kind, 'tg_') AND `+where+`
 		GROUP BY w.merchant_id, m.name, w.currency ORDER BY 4 DESC, m.name, w.merchant_id, w.currency LIMIT 1000`, args, func(r pgx.Rows) error {
 		var t TgWallet
-		if err := r.Scan(&t.MerchantID, &t.MerchantName, &t.Currency, &t.Balance, &t.PaidIn, &t.FromBalance, &t.Spent, &t.PaidBack); err != nil {
+		if err := r.Scan(&t.MerchantID, &t.MerchantName, &t.Currency, &t.Balance, &t.PaidIn, &t.FromBalance, &t.Spent, &t.PaidBack, &t.Pending); err != nil {
 			return err
 		}
-		t.Available = t.Balance
+		t.Available = t.Balance - t.Pending
 		if !platform {
 			t.MerchantName = ""
 		}

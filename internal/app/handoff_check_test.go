@@ -276,15 +276,17 @@ func TestHandoffCheckWhoseBag(t *testing.T) {
 
 // sameTail gives o an order number ending as like's does, for the case of
 // two of a rider's orders that end alike (1 in 1000 by chance): the seconds
-// of its time are changed until the check digit comes out the same.
+// of its time are changed until the check digit comes out the same. All 60 of
+// them: of ten in a row just one fits, and that one is like's own number when
+// both have the same random digits before the last three.
 func sameTail(t *testing.T, o, like *app.Order) {
 	t.Helper()
 	ctx := context.Background()
 	want := like.OrderNo[17:19]
 	c, _ := strconv.Atoi(like.OrderNo[19:])
 	no := ""
-	for d := 0; d < 10; d++ {
-		head := o.OrderNo[:13] + strconv.Itoa(d) + o.OrderNo[14:17] + want
+	for sec := 0; sec < 60; sec++ {
+		head := o.OrderNo[:12] + fmt.Sprintf("%02d", sec) + o.OrderNo[14:17] + want
 		if orderno.Check(head) == c && head+like.OrderNo[19:] != like.OrderNo {
 			no = head + like.OrderNo[19:]
 			break

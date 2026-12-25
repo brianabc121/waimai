@@ -242,27 +242,15 @@ func (in *YpIn) clean() error {
 	if in.PhonesShown != nil && !*in.PhonesShown && in.Kind != "person" {
 		return ErrValidation("only a person keeps the numbers back")
 	}
-	if in.Website != "" {
-		if in.Kind == "person" {
-			return ErrValidation("a website is a business's or an institution's")
-		}
-		u, err := url.Parse(in.Website)
-		if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" || !strings.Contains(u.Host, ".") || len(in.Website) > ypWebsiteMax {
-			return ErrValidation("a website is an address that starts with https://")
-		}
+	if in.Website != "" && in.Kind == "person" {
+		return ErrValidation("a website is a business's or an institution's")
 	}
-	m := map[string]string{}
-	for k, v := range in.Messengers {
-		if v = strings.TrimSpace(v); v == "" {
-			continue
-		}
-		if !slices.Contains(ypMessengers, k) {
-			return ErrValidation("whatsapp, viber, wechat, line or telegram")
-		}
-		if k != "whatsapp" && k != "viber" && !ypHandleRe.MatchString(strings.TrimPrefix(v, "@")) {
-			return ErrValidation("an account is 2–40 letters, digits, dots, dashes and underscores")
-		}
-		m[k] = v
+	if err := ypWebsiteOK(in.Website); err != nil {
+		return err
+	}
+	m, err := ypCleanMessengers(in.Messengers)
+	if err != nil {
+		return err
 	}
 	in.Messengers = m
 	if err := in.Hours.clean(); err != nil {
@@ -274,17 +262,57 @@ func (in *YpIn) clean() error {
 			return ErrValidation("closed until a day within a year")
 		}
 	}
+	langs, err := ypCleanLangs(in.Langs)
+	if err != nil {
+		return err
+	}
+	in.Langs = langs
+	return nil
+}
+
+// ypWebsiteOK: an entry's website is an address on the web (HY12), or none.
+func ypWebsiteOK(w string) error {
+	if w == "" {
+		return nil
+	}
+	u, err := url.Parse(w)
+	if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" || !strings.Contains(u.Host, ".") || len(w) > ypWebsiteMax {
+		return ErrValidation("a website is an address that starts with https://")
+	}
+	return nil
+}
+
+// ypCleanMessengers keeps the accounts given (HY12): the numbers of
+// WhatsApp and Viber, the others' handles.
+func ypCleanMessengers(in map[string]string) (map[string]string, error) {
+	m := map[string]string{}
+	for k, v := range in {
+		if v = strings.TrimSpace(v); v == "" {
+			continue
+		}
+		if !slices.Contains(ypMessengers, k) {
+			return nil, ErrValidation("whatsapp, viber, wechat, line or telegram")
+		}
+		if k != "whatsapp" && k != "viber" && !ypHandleRe.MatchString(strings.TrimPrefix(v, "@")) {
+			return nil, ErrValidation("an account is 2–40 letters, digits, dots, dashes and underscores")
+		}
+		m[k] = v
+	}
+	return m, nil
+}
+
+// ypCleanLangs keeps the languages spoken there, once each.
+func ypCleanLangs(in []string) ([]string, error) {
 	langs := []string{}
-	for _, l := range in.Langs {
+	for _, l := range in {
 		if slices.Contains(HireLangs, l) && !slices.Contains(langs, l) {
 			langs = append(langs, l)
 		}
 	}
 	if len(langs) > ypLangsMax {
-		return ErrValidation(fmt.Sprintf("%d languages at most", ypLangsMax))
+		return nil, ErrValidation(fmt.Sprintf("%d languages at most", ypLangsMax))
 	}
-	in.Langs = langs
-	return nil
+	return langs, nil
 }
 
 // text is what an entry says, read against the word lists.
@@ -468,8 +496,11 @@ func (a *App) ypNumbers(ctx context.Context, q Querier, yr YpRules, customerID, 
 					map[string]any{"phone": n})
 			}
 		}
+		// the stores' own entries are the platform's, kept from their shops: a
+		// chain's stores may share one number (docs/YELLOW_PAGES_DESIGN.md §22.3)
 		var on int
-		if err := q.QueryRow(ctx, `SELECT count(*) FROM yp_entries WHERE $1 = ANY(phone_keys) AND status <> 'deleted' AND id <> $2`, n, selfID).Scan(&on); err != nil {
+		if err := q.QueryRow(ctx, `SELECT count(*) FROM yp_entries WHERE $1 = ANY(phone_keys) AND status <> 'deleted' AND id <> $2 AND branch_id IS NULL`,
+			n, selfID).Scan(&on); err != nil {
 			return nil, err
 		}
 		if on >= yr.PhoneMax {
@@ -927,6 +958,14 @@ type ypRow struct {
 	ChangedAt   *time.Time
 	CreatedAt   time.Time
 	UpdatedAt   time.Time
+	// a store's (HY45): its logo and cover, its brand's page, paused,
+	// only hiring; one made one with another (HY41)
+	Logo        string
+	Cover       string
+	StoreSlug   string
+	StorePaused bool
+	StoreHire   bool
+	MergedInto  int64
 	// its post: its state, its recommendations and comments
 	PostStatus string
 	Likes      int
@@ -937,7 +976,8 @@ const ypCols = `e.id, e.code, e.kind, coalesce(e.customer_id, 0), coalesce(e.bra
 	coalesce(e.by_admin, 0), e.auto, e.claimed_at, e.category_id, e.extra_cats, e.name, e.tagline, e.intro, e.photos, e.phones, e.phones_shown,
 	e.messengers, e.website, e.place_mode, e.address, e.lat, e.lng, e.visit_km, e.area, coalesce(e.plaza_id, 0), e.country_code, e.tz, e.hours,
 	e.rest_until, e.langs, e.price_note, e.status, e.fold_why, e.verified, e.confirmed_at, coalesce(e.post_id, 0), e.reveals, e.views,
-	e.changed_at, e.created_at, e.updated_at, coalesce(p.status, 'deleted'), coalesce(p.likes, 0), coalesce(p.comments, 0)`
+	e.changed_at, e.created_at, e.updated_at, e.logo, e.cover, e.store_slug, e.store_paused, e.store_hire, coalesce(e.merged_into, 0),
+	coalesce(p.status, 'deleted'), ` + ypLikesSQL + `, coalesce(p.comments, 0)`
 
 const ypFrom = ` FROM yp_entries e LEFT JOIN posts p ON p.id = e.post_id`
 
@@ -951,6 +991,7 @@ func scanYpWith(r pgx.CollectableRow, more ...any) (*ypRow, error) {
 		&e.CategoryID, &e.ExtraCats, &e.Name, &e.Tagline, &e.Intro, &photos, &phones, &e.PhonesShown, &msgs, &e.Website, &e.PlaceMode,
 		&e.Address, &e.Lat, &e.Lng, &e.VisitKm, &e.Area, &e.PlazaID, &e.Country, &e.TZ, &hours, &e.RestUntil, &e.Langs, &e.PriceNote,
 		&e.Status, &e.FoldWhy, &e.Verified, &e.ConfirmedAt, &e.PostID, &e.Reveals, &e.Views, &e.ChangedAt, &e.CreatedAt, &e.UpdatedAt,
+		&e.Logo, &e.Cover, &e.StoreSlug, &e.StorePaused, &e.StoreHire, &e.MergedInto,
 		&e.PostStatus, &e.Likes, &e.Comments}, more...)...); err != nil {
 		return nil, err
 	}

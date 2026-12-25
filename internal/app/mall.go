@@ -127,6 +127,9 @@ type MallStore struct {
 	// Chain is the head office brand the card is an outlet of: the mall shows
 	// one card a brand, its nearest outlet (docs/CHAIN_DESIGN.md §8.3).
 	Chain *ChainRef `json:"chain,omitempty"`
+	// Ad: the card is at a place for ads, with the token its click and
+	// showing come back with (docs/MALL_ADS_DESIGN.md §5.3).
+	Ad *MallAd `json:"ad,omitempty"`
 
 	id       int64 // the store's
 	branch   *Branch
@@ -166,6 +169,10 @@ type MallQuery struct {
 	CustomerID int64
 	// Lang names the dishes found in the customer's language.
 	Lang string
+	// Ads: a customer's browser asks, which holds the auction for the
+	// places for ads (docs/MALL_ADS_DESIGN.md §5); the pages for search
+	// engines and the city lists never have them (TG10).
+	Ads bool
 }
 
 // MallList is the answer: the stores that deliver to the spot, then the
@@ -507,26 +514,47 @@ func (a *App) MallStores(ctx context.Context, q MallQuery) (*MallList, error) {
 	// (delivering, open, nearest), telling how many more are listed
 	// (docs/CHAIN_DESIGN.md §8.3)
 	cardOf := map[int64]int{}
+	cards := []MallStore{}
 	for _, s := range mallSorted(listed, q.Sort) {
 		if !keep(s) {
 			continue
 		}
 		if s.Chain != nil {
 			if i, ok := cardOf[s.Chain.ID]; ok {
-				out.Stores[i].Chain.More++
+				cards[i].Chain.More++
 				continue
 			}
 		}
-		if q.All || len(out.Stores) < mallMaxStores {
-			card := *s
-			if s.Chain != nil {
-				c := *s.Chain
-				card.Chain = &c
-				cardOf[c.ID] = len(out.Stores)
-			}
-			out.Stores = append(out.Stores, card)
+		card := *s
+		if s.Chain != nil {
+			c := *s.Chain
+			card.Chain = &c
+			cardOf[c.ID] = len(cards)
+		}
+		cards = append(cards, card)
+	}
+	// the places for ads, in 附近的店 and its categories in the order 综合
+	// (TG1, TG2): the stores the customer asked for, at a spot
+	if q.Ads && q.At != nil && q.Sort == "" && strings.TrimSpace(q.Q) == "" && out.Region != nil {
+		page := mallMaxStores
+		if q.All {
+			page = 0
+		}
+		var err error
+		if cards, err = a.tgAds(ctx, out.Region.CountryCode, cards, page); err != nil {
+			return nil, err
 		}
 	}
+	chainSlug := map[int64]string{}
+	for _, c := range cards {
+		if c.Chain != nil {
+			chainSlug[c.Chain.ID] = c.Slug
+		}
+	}
+	if !q.All && len(cards) > mallMaxStores {
+		cards = cards[:mallMaxStores]
+	}
+	out.Stores = cards
 	// the stores the customer knows: an outlet goes by its brand's card, the
 	// brand once (收藏品牌, §8.3); only cards the list has, so that one the
 	// kind asked for leaves out does not take a place (review 5b80f72 B28b-8)
@@ -537,11 +565,11 @@ func (a *App) MallStores(ctx context.Context, q MallQuery) (*MallList, error) {
 	for _, s := range frequent {
 		slug := s.Slug
 		if s.Chain != nil {
-			i, ok := cardOf[s.Chain.ID]
+			cs, ok := chainSlug[s.Chain.ID]
 			if !ok {
 				continue
 			}
-			slug = out.Stores[i].Slug
+			slug = cs
 		}
 		if !carded[slug] {
 			continue
