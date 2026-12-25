@@ -84,6 +84,7 @@ func (a *App) SavePostPhoto(ctx context.Context, customerID int64, up Upload, w,
 		token, customerID, f.Data, f.Object, max(w, 0), max(h, 0), hash); err != nil {
 		return nil, err
 	}
+	a.makeSmallNow(ctx, token, body)
 	return &PostPhoto{URL: imagePath + token, W: max(w, 0), H: max(h, 0)}, nil
 }
 

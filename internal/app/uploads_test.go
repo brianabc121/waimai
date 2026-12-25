@@ -153,7 +153,7 @@ func TestDirectUpload(t *testing.T) {
 	wantCode(t, err, "UPLOAD_REJECTED")
 	_, err = a.CompleteUpload(ctx, staff, tk.Token)
 	wantCode(t, err, "UPLOAD_REJECTED")
-	if m.Has(storage.Private, "tmp/"+tk.Token) || m.Len(storage.Public) != 1 || uploadState(t, tk.Token) != "rejected" {
+	if m.Has(storage.Private, "tmp/"+tk.Token) || m.Len(storage.Public) != 2 /* the picture and its small copy */ || uploadState(t, tk.Token) != "rejected" {
 		t.Fatal("a rejected upload should be gone")
 	}
 	_, err = a.ImageLocation(ctx, tk.Token)

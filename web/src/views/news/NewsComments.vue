@@ -81,7 +81,7 @@ const canReply = computed(() => mode.value.open && mode.value.mode !== 'off')
       <b class="lbl">{{ t('nw.c_picked') }}</b>
       <template v-for="c in page.picked" :key="'p' + c.id">
         <div class="nwc-c picked" data-testid="news-comment" :data-id="c.id">
-          <span class="av"><img v-if="pic(c)" :src="pic(c)" alt="" /><i v-else>{{ initial(c) }}</i></span>
+          <span class="av"><img v-small="40" v-if="pic(c)" :src="pic(c)" alt="" /><i v-else>{{ initial(c) }}</i></span>
           <div class="main"><div class="who">{{ nameOf(c) }}<i class="pk">{{ t('nw.c_pick') }}</i></div><p>{{ c.body }}</p></div>
         </div>
       </template>
@@ -89,7 +89,7 @@ const canReply = computed(() => mode.value.open && mode.value.mode !== 'off')
 
     <p v-if="page && !items.length && !closedWord" class="nwc-none">{{ t('nw.c_none') }}</p>
     <div v-for="c in items" :key="c.id" class="nwc-c" data-testid="news-comment" :data-id="c.id" :data-status="c.status">
-      <span class="av" :class="{ off: official(c) }"><img v-if="pic(c)" :src="pic(c)" alt="" /><i v-else>{{ initial(c) }}</i></span>
+      <span class="av" :class="{ off: official(c) }"><img v-small="40" v-if="pic(c)" :src="pic(c)" alt="" /><i v-else>{{ initial(c) }}</i></span>
       <div class="main">
         <div class="who"><router-link v-if="authorTo(c)" :to="authorTo(c)">{{ nameOf(c) }}</router-link><template v-else>{{ nameOf(c) }}</template>
           <OfficialBadge v-if="official(c)" /><i v-if="c.picked" class="pk">{{ t('nw.c_pick') }}</i></div>

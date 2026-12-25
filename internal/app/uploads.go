@@ -127,6 +127,8 @@ var uploadKinds = map[string]uploadKind{
 	"video_poster": {storage.Public, 2 << 20, []string{jpegOnly}, photoTTL, nil, false},
 	"video_sheet":  {storage.Private, 2 << 20, []string{jpegOnly}, photoTTL, nil, false},
 	"training_out": {storage.Private, 1 << 30, []string{"video/mp4", jpegOnly}, photoTTL, nil, false},
+	// the small copy of a public picture (image_small.go): put by this server only
+	"small": {storage.Public, ImageMaxBytes, []string{jpegOnly}, photoTTL, nil, false},
 }
 
 // maxOf is the largest file of a type the kind takes.
@@ -518,6 +520,7 @@ func (a *App) CompleteUpload(ctx context.Context, actor UploadActor, token strin
 	if err := a.finishUpload(ctx, store, u); err != nil {
 		return "", err
 	}
+	a.makeSmallNow(ctx, u.token, nil)
 	return imagePath + u.token, nil
 }
 
@@ -574,6 +577,7 @@ func (a *App) putImage(ctx context.Context, store storage.Store, actor UploadAct
 	if err != nil {
 		return "", err
 	}
+	a.makeSmallNow(ctx, token, body)
 	return imagePath + token, nil
 }
 
@@ -740,6 +744,7 @@ var objectRefs = [][2]string{
 	{"videos", "poster_object"},
 	{"videos", "small_object"},
 	{"video_sheets", "object"},
+	{"image_smalls", "object"},
 }
 
 // imageRefs lists every column that can hold the address of an uploaded

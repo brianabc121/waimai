@@ -94,7 +94,7 @@ export interface SavedMeetup { id: number; code: string; status: string; post_id
 export interface MeetupPerson extends PostFace {
   status: 'going' | 'pending' | 'wait' | 'interested' | 'left' | 'declined' | 'removed' | 'missed'
   plus: number; answers: string[]; hidden: boolean; asked_at: string; late_leave?: boolean; moved_ok?: boolean
-  arrived_at?: string; arrived_how?: 'scan' | 'pass' | 'list' | 'class'; noshow_at?: string; noshows?: number
+  arrived_at?: string; arrived_how?: 'scan' | 'pass' | 'list' | 'class'; noshow_at?: string; noshow_done?: boolean; noshows?: number
 }
 // those in a meetup's group not signed up, to its host (HZ77)
 export interface MeetupGroupPerson { who: { kind: string; handle?: string; name: string; avatar?: string }; joined_at: string; until?: string }
@@ -270,6 +270,8 @@ export function preUntilOf(m: Pick<MeetupPage, 'closes_at' | 'group_hours'>): { 
   return c < u ? { at: m.closes_at, close: true } : { at: new Date(u).toISOString(), close: false }
 }
 
+export { widerThan } from './meetupWide'
+
 export function meetupError(e: unknown): string {
   if (!(e instanceof ApiError)) return (e as Error)?.message ?? String(e)
   const d = (e.details ?? {}) as Record<string, any>
@@ -311,7 +313,9 @@ export function meetupError(e: unknown): string {
     case 'MEETUP_NOSHOW_SHUT': return t('hz.e.noshow_shut')
     case 'MEETUP_ARRIVED': return t('hz.e.arrived')
     case 'MEETUP_PASS': return t('hz.e.pass')
+    case 'MEETUP_NOSHOW_DONE': return t('hz.e.noshow_done')
     case 'MEETUP_NOSHOW_SAID': return t('hz.e.noshow_said')
+    case 'MEETUP_SHOTS': return t('hz.e.shots', { n: d.max ?? 0 })
     case 'MEETUP_NO_SHOT': return t('hz.e.no_shot')
     case 'MEETUP_AGAIN': return t('hz.e.again')
     case 'MEETUP_SERIES_DONE': return t('hz.e.series_done')
@@ -439,6 +443,7 @@ extend({
   'hz.f.pk.private': ['私人地点', 'Private place'], 'hz.f.pk.private_sub': ['通过才给地址', 'Address once let in'],
   'hz.f.pick_map': ['在地图上选点', 'Pick on the map'], 'hz.f.picked': ['已选点', 'Picked'], 'hz.f.place_name': ['地点名', 'Place name'],
   'hz.f.place_name_ph': ['大家看到的地点名，例如 BGC 羽毛球馆 3 号场', 'The name people see, for example BGC Court 3'],
+  'hz.f.place_name_in': ['地点名，报名通过的人才看得到，例如 3 号楼 12B', 'The place\'s name, seen only by those let in, for example Unit 12B'],
   'hz.f.place_line': ['详细地址', 'Address'], 'hz.f.place_line_ph': ['报名通过的人才看得到', 'Only those let in see it'],
   'hz.f.store_q': ['搜店名', 'Search stores'], 'hz.f.store_none': ['附近没有找到这家店', 'No such store near'], 'hz.f.store_change': ['换一家', 'Change'],
   'hz.f.people': ['人数', 'People'], 'hz.f.max': ['最多', 'At most'], 'hz.f.max_note': ['含你自己，最多 {n}', 'You included; up to {n}'],
@@ -531,6 +536,8 @@ extend({
   'hz.e.noshow_shut': ['结束后 24 小时内才能标“没来”', 'No-shows are marked within a day after the end'],
   'hz.e.arrived': ['这个人已经签到了', 'They checked in'], 'hz.e.pass': ['没有人是这个签到码', 'Nobody going has this code'],
   'hz.e.noshow_said': ['已经说明过了，或者超过了 7 天', 'Said already, or 7 days went by'],
+  'hz.e.noshow_done': ['平台已经处理过这一条“没来”了，不能再改', 'The platform has already looked at this no-show; it stays as decided'],
+  'hz.e.shots': ['一场活动每人最多发 {n} 条照片，先删掉一条再发', 'One person shares at most {n} photo posts of an event. Delete one first'],
   'hz.e.no_shot': ['去了的人和发起人才能晒，结束后 30 天内', 'Those who went and the host share photos, within 30 days of the end'],
   // the day and after (HZ24, HZ34–HZ37, HZ60)
   'hz.first_host': ['第一次发起', 'First event'],

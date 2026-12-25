@@ -18,7 +18,7 @@ import { deskGroups, type GroupDeskItem } from '../../groups'
 import { intlTag, locale, t } from '../../i18n'
 import { mall, shortPlace } from '../../mall'
 import {
-  MEETUP_GROUP_HOURS, MEETUP_ITEMS_MAX, MEETUP_PHOTOS_MAX, STORE_MEETUP_CATS, catLook, catName, couponText, meetupError, ownMeetup, type MeetupCard, type MeetupIn, type MeetupPhoto,
+  MEETUP_GROUP_HOURS, MEETUP_ITEMS_MAX, MEETUP_PHOTOS_MAX, STORE_MEETUP_CATS, catLook, catName, couponText, meetupError, ownMeetup, widerThan, type MeetupCard, type MeetupIn, type MeetupPhoto,
 } from '../../meetups'
 import { clockOf, dayOf, minutesBetween } from '../../meetupWhen'
 import { money } from '../../moneyFmt'
@@ -35,6 +35,8 @@ const props = defineProps<{ id?: string }>()
 const route = useRoute(), router = useRouter()
 const bid = session.branchId!
 const editId = computed(() => Number(props.id) || 0)
+// who sees the meetup being changed: it only gets wider
+const seenBy = ref<MeetupIn['audience'] | ''>('')
 const copyOf = computed(() => !editId.value ? Number(route.query.copy) || 0 : 0)
 const brands = computed(() => brandsHere().filter(b => b.active))
 const cur = computed(() => currentRole()?.currency || 'PHP')
@@ -79,7 +81,7 @@ onMounted(async () => {
   if (from) {
     try {
       const x = await ownMeetup(from, bid)
-      if (editId.value) taken.value = !!x.taken
+      if (editId.value) { taken.value = !!x.taken; seenBy.value = x.audience }
       else copyTitle.value = x.title
       Object.assign(f, {
         brand: x.brand_id || f.brand, category: x.category, photos: x.photos.map(p => ({ url: p.url, w: p.w ?? 0, h: p.h ?? 0 })), title: x.title, intro: x.intro,
@@ -218,7 +220,7 @@ const couponLine = (b: MeetupPickBatch) => `${b.name} · ${couponText(b)} · ${t
         <div class="row"><span class="k">{{ t('hz.sm.f.photos') }}</span>
           <div class="v col">
             <div class="photos">
-              <div v-for="(p, i) in f.photos" :key="p.url" class="ph" :class="{ cover: i === 0 }"><img :src="p.url" alt="" /><button type="button" class="x" @click="dropPhoto(i)">×</button></div>
+              <div v-for="(p, i) in f.photos" :key="p.url" class="ph" :class="{ cover: i === 0 }"><img v-small="130" :src="p.url" alt="" /><button type="button" class="x" @click="dropPhoto(i)">×</button></div>
               <div v-if="!f.photos.length" class="ph look" :style="{ background: look.bg }"><i>{{ look.icon }}</i></div>
               <label v-if="f.photos.length + uploading < MEETUP_PHOTOS_MAX" class="ph add"><input type="file" accept="image/*" multiple hidden data-testid="smf-photo-input" @change="addPhotos" />
                 <span>＋</span><small>{{ uploading ? t('loading') : t('hz.sm.f.photo_add') }}</small></label>
@@ -281,7 +283,7 @@ const couponLine = (b: MeetupPickBatch) => `${b.name} · ${couponText(b)} · ${t
           <div class="v col">
             <div class="items">
               <span v-for="id in f.items" :key="id" class="it" data-testid="smf-item" :data-id="id">
-                <img v-if="itemView(id)?.pic" :src="itemView(id)?.pic" alt="" /><i v-else>{{ [...(itemView(id)?.name ?? '#')][0] }}</i>
+                <img v-small="80" v-if="itemView(id)?.pic" :src="itemView(id)?.pic" alt="" /><i v-else>{{ [...(itemView(id)?.name ?? '#')][0] }}</i>
                 <small>{{ itemView(id)?.name ?? '#' + id }}</small><button type="button" class="x" @click="dropItem(id)">×</button></span>
               <button v-if="f.items.length < MEETUP_ITEMS_MAX" type="button" class="it add" data-testid="smf-items-add" @click="itemsOpen = true">＋</button>
             </div>
@@ -296,7 +298,7 @@ const couponLine = (b: MeetupPickBatch) => `${b.name} · ${couponText(b)} · ${t
 
         <div class="row"><span class="k">{{ t('hz.sm.f.audience') }}</span>
           <div class="v col">
-            <div class="seg"><button v-for="k in (['public', 'groups', 'link'] as const)" :key="k" type="button" :class="{ on: f.audience === k }" :data-au="k" @click="f.audience = k">{{ t('hz.sm.f.au.' + k) }}</button></div>
+            <div class="seg"><button v-for="k in (['public', 'groups', 'link'] as const)" :key="k" type="button" :class="{ on: f.audience === k }" :disabled="!widerThan(seenBy, k)" :data-au="k" @click="f.audience = k">{{ t('hz.sm.f.au.' + k) }}</button></div>
             <div v-if="f.audience === 'groups'" class="ox-chips">
               <button v-for="g in groups ?? []" :key="g.id" type="button" :class="{ on: f.groups.includes(g.id) }" :data-group="g.id" @click="toggleGroup(g.id)">{{ g.name }}</button>
               <small v-if="groups && !groups.length" class="muted">{{ t('hz.sm.f.groups_none') }}</small></div>

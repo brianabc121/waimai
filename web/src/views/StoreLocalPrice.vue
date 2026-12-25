@@ -37,7 +37,7 @@ async function save(p: number | null) {
     <aside class="ckdesk lp">
       <div class="row between ckdesk-h"><b>{{ t('ls.mi.lp.title') }}</b><button class="btn link" :aria-label="t('close')" @click="emit('close')">×</button></div>
       <form class="stack lp-form" @submit.prevent="save(price)">
-        <div class="lp-it"><img v-if="item.image_url" :src="item.image_url" alt="" /><span><b>{{ item.name }}</b>
+        <div class="lp-it"><img v-small="80" v-if="item.image_url" :src="item.image_url" alt="" /><span><b>{{ item.name }}</b>
           <small class="muted">{{ t('ls.mi.lp.from') }}{{ item.code ? ' · ' + item.code : '' }}</small></span></div>
         <div class="lp-kv"><span>{{ t('ls.mi.lp.plan') }}</span><b>{{ money(h.plan_price, cur) }}</b></div>
         <div v-if="h.price_rule === 'range'" class="lp-kv"><span>{{ t('ls.mi.lp.range', { n: h.range_bp / 100 }) }}</span>

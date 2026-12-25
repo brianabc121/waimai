@@ -520,8 +520,12 @@ func (a *App) ActOnOwnGroup(ctx context.Context, actor AdminActor, id int64, in 
 			if err := ownLeaveAs(ctx, tx, g, who, "banned", 0, true); err != nil {
 				return err
 			}
-			// out for good: by a link they would be back at once
+			// out for good: by a link they would be back at once, or by what they asked before
 			if _, err := tx.Exec(ctx, `INSERT INTO own_group_bans (group_id, customer_id) VALUES ($1,$2) ON CONFLICT DO NOTHING`, id, who); err != nil {
+				return err
+			}
+			if _, err := tx.Exec(ctx, `UPDATE group_join_requests SET status='rejected', decided_at=now() WHERE group_id=$1 AND customer_id=$2 AND status='pending'`,
+				id, who); err != nil {
 				return err
 			}
 			if err := tell(ctx, tx, who, Message{Kind: "community", Key: "own.removed_by_platform", Link: "/messages",

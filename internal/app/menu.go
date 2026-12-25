@@ -1048,12 +1048,12 @@ func (a *App) Cleanup(ctx context.Context) error {
 		`DELETE FROM webhook_deliveries WHERE created_at < now() - interval '30 days'`,
 		`DELETE FROM open_events WHERE created_at < now() - interval '30 days'`,
 	}, append(append(append(append(append(chatCleanup, supportCleanup...), imageImportCleanup...), riderChatCleanup...), append(assistCleanup, communityCleanup...)...),
-		append(append(append(append(stickerCleanup, groupCleanup...), chatMediaCleanup...), newsCleanup...), append(append(append(newsLeadCleanup, newsStatsCleanup...), geoCleanup...), append(append(append(append(twoStepCleanup, viewLogCleanup...), pasteCleanup...), noteMemoryCleanup...), readCleanup...)...)...)...)...) {
+		append(append(append(append(stickerCleanup, groupCleanup...), chatMediaCleanup...), newsCleanup...), append(append(append(newsLeadCleanup, newsStatsCleanup...), geoCleanup...), append(append(append(append(append(twoStepCleanup, viewLogCleanup...), pasteCleanup...), noteMemoryCleanup...), readCleanup...), runProofCleanup...)...)...)...)...) {
 		if _, err := a.DB.Exec(ctx, q); err != nil {
 			errs = append(errs, err)
 		}
 	}
-	for _, step := range []func(context.Context) error{a.forgetOldTripPaths, a.clearOldLocations, a.cleanVideos, a.CleanUploads,
+	for _, step := range []func(context.Context) error{a.forgetOldTripPaths, a.clearOldLocations, a.cleanVideos, a.CleanUploads, a.dropSmalls,
 		func(ctx context.Context) error { return recycleMembers(ctx, a.DB, 0) },
 		func(ctx context.Context) error { _, err := a.RemindExpiringCoupons(ctx); return err },
 		a.endLongShifts,

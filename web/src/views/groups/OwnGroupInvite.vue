@@ -8,6 +8,7 @@ import { computed, onMounted, ref } from 'vue'
 import { useRoute } from 'vue-router'
 import { groupPage, type GroupView } from '../../groups'
 import { intlTag, t } from '../../i18n'
+import { tick } from '../../tick'
 import {
   daysName, drawInvite, inviteQR, LINK_DAYS, LINK_MAX, maxName, ownError, ownLink, ownLinkUrl, resetOwnLinks, updateOwnGroup, type OwnLink, type OwnPatch,
 } from '../../ownGroups'
@@ -101,9 +102,9 @@ async function reset() {
           <select class="v" :value="own.link_max" :disabled="busy" data-testid="ug-link-max" @change="set({ link_max: Number(($event.target as HTMLSelectElement).value) })">
             <option v-for="n in LINK_MAX" :key="n" :value="n">{{ maxName(n) }}</option></select></label>
         <label><span class="ugs-two"><b>{{ t('ug.approval') }}</b><small>{{ t('ug.approval_h') }}</small></span>
-          <input class="v" type="checkbox" :checked="own.join_approval" :disabled="busy" data-testid="ug-approval" @change="set({ join_approval: ($event.target as HTMLInputElement).checked })" /></label>
+          <input class="v" type="checkbox" :checked="own.join_approval" :disabled="busy" data-testid="ug-approval" @change="tick($event, on => set({ join_approval: on }), () => !!own?.join_approval)" /></label>
         <label v-if="own.role === 'owner'"><span class="ugs-two"><b>{{ t('ug.members_invite') }}</b><small>{{ t('ug.members_invite_h') }}</small></span>
-          <input class="v" type="checkbox" :checked="own.invite_by_members" :disabled="busy" data-testid="ug-members-invite" @change="set({ invite_by_members: ($event.target as HTMLInputElement).checked })" /></label>
+          <input class="v" type="checkbox" :checked="own.invite_by_members" :disabled="busy" data-testid="ug-members-invite" @change="tick($event, on => set({ invite_by_members: on }), () => !!own?.invite_by_members)" /></label>
         <button type="button" class="ugs-red" :disabled="busy" data-testid="ug-link-reset" @click="reset">{{ t('ug.reset') }}</button>
       </div>
       <p class="note">{{ t('ug.link_set_note') }}</p>

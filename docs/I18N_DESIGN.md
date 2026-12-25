@@ -5,6 +5,7 @@
 > 后来改过：
 > - 商家端看到的样子按 [I18N_SIMPLE_DESIGN.md](I18N_SIMPLE_DESIGN.md) 简化过
 > - 聊天翻译改成像微信一样长按点“翻译”才翻（PR #238）
+> - 界面译文不再一次下载整本，打包时按页面拆开（2026-12-24，[PERFORMANCE_DESIGN.md](PERFORMANCE_DESIGN.md) P13）；译文文件和翻译流程没变
 
 2026-11-23 · brian 已确认，第 12 节的问题全部按推荐做法，分四批实现。
 

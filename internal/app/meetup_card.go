@@ -25,6 +25,14 @@ func meetupCodeOK(s string) bool { return meetupCodeRe.MatchString(s) }
 // entry's post of the directory likewise (docs/YELLOW_PAGES_DESIGN.md HY30).
 const meetupOutSQL = `(p.meetup_id IS NULL AND p.shot_of IS NULL AND p.yp_id IS NULL OR p.plaza = 'in')`
 
+// brandPublicSQL: a brand's post (p) is on the brand's own pages: its feed
+// and how many it counts, its card, its page for search engines, its groups'
+// home and the page to join one. One of a meetup only while the meetup is
+// for everybody: whose words those pages show, with its link in the card, is
+// not for "those with the link" or "our groups" alone (HZ12; review d70f746
+// B38…-3).
+const brandPublicSQL = `(` + postPublicSQL + ` AND (p.meetup_id IS NULL OR EXISTS (SELECT 1 FROM meetups bm WHERE bm.id = p.meetup_id AND bm.audience = 'public')))`
+
 // meetupSendableSQL: a meetup's card goes in a message while it is to come
 // and its post is out; one only for those with its link, with its link now
 // ($2, HZ32). Who may open it is the card's own business (HZ33).
@@ -81,7 +89,10 @@ func seesMeetup(ctx context.Context, q Querier, m *meetupRow, v CardViewer, code
 	case "store":
 		s.store = v.BranchID != 0 && m.AtBranchID == v.BranchID
 		s.host = v.BranchID != 0 && m.HostKind == "brand" && m.BranchID == v.BranchID
-		s.ok = s.store || s.host || m.PostStatus == "published" && m.Audience == "public" && m.Status != "removed"
+		// one held at the store: as customers see it, out or folded, not
+		// while the platform looks at it nor once it is taken down
+		out := m.PostStatus == "published" || m.PostStatus == "folded"
+		s.ok = s.host || s.store && out || m.PostStatus == "published" && m.Audience == "public" && m.Status != "removed"
 		return s, nil
 	}
 	if v.CustomerID != 0 {
@@ -111,12 +122,18 @@ func seesMeetup(ctx context.Context, q Querier, m *meetupRow, v CardViewer, code
 		s.ok = true
 		return s, nil
 	}
-	if m.HostKind == "customer" && v.CustomerID != 0 {
+	if m.HostKind == "customer" {
+		// its host's community switched off: gone for whoever looks, signed in or not
 		var hidden bool
-		if err := q.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM community_profiles WHERE customer_id=$1 AND off_at IS NOT NULL)
-			OR EXISTS (SELECT 1 FROM customer_blocks WHERE (customer_id=$1 AND blocked_id=$2) OR (customer_id=$2 AND blocked_id=$1))`,
-			m.CustomerID, v.CustomerID).Scan(&hidden); err != nil {
+		if err := q.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM community_profiles WHERE customer_id=$1 AND off_at IS NOT NULL)`,
+			m.CustomerID).Scan(&hidden); err != nil {
 			return nil, err
+		}
+		if !hidden && v.CustomerID != 0 {
+			var err error
+			if hidden, err = blockedEither(ctx, q, m.CustomerID, v.CustomerID); err != nil {
+				return nil, err
+			}
 		}
 		if hidden {
 			return s, nil
@@ -808,6 +825,9 @@ type MeetupList struct {
 const meetupPageSize = 20
 
 // Meetups lists the channel: public meetups to come in the city's circle.
+// Where one is, is where its post is (p.lat, p.lng): a private place is there
+// only near it (HZ58), as its pin is, so moving the point asked from about
+// tells nobody where it really is, nor does its name found by a search.
 func (a *App) Meetups(ctx context.Context, q MeetupQuery) (*MeetupList, error) {
 	if q.Offset < 0 || q.Offset > 2000 {
 		return nil, ErrValidation("offset out of range")
@@ -836,7 +856,7 @@ func (a *App) Meetups(ctx context.Context, q MeetupQuery) (*MeetupList, error) {
 	var from *LatLng
 	switch {
 	case city != nil:
-		where += ` AND m.country_code = ` + arg(city.Country) + ` AND ` + circleSQL("m.lat", "m.lng", *city.Center, float64(city.RadiusKm), arg)
+		where += ` AND m.country_code = ` + arg(city.Country) + ` AND ` + circleSQL("p.lat", "p.lng", *city.Center, float64(city.RadiusKm), arg)
 		from = city.origin(q.At)
 		if out.Mode, err = meetupMode(ctx, a.DB, city.Country); err != nil {
 			return nil, err
@@ -845,7 +865,7 @@ func (a *App) Meetups(ctx context.Context, q MeetupQuery) (*MeetupList, error) {
 		where += ` AND m.plaza_id = ` + arg(q.PlazaID)
 		from = q.At
 	case q.At != nil:
-		where += ` AND ` + circleSQL("m.lat", "m.lng", *q.At, plazaNearKm, arg)
+		where += ` AND ` + circleSQL("p.lat", "p.lng", *q.At, plazaNearKm, arg)
 		from = q.At
 	default:
 		return out, nil
@@ -886,7 +906,7 @@ func (a *App) Meetups(ctx context.Context, q MeetupQuery) (*MeetupList, error) {
 	if s := strings.TrimSpace(q.Q); s != "" {
 		like := "%" + strings.ReplaceAll(strings.ReplaceAll(s, "%", ""), "_", "") + "%"
 		p := arg(like)
-		where += ` AND (m.title ILIKE ` + p + ` OR m.intro ILIKE ` + p + ` OR m.place_name ILIKE ` + p + `)`
+		where += ` AND (m.title ILIKE ` + p + ` OR m.intro ILIKE ` + p + ` OR m.place_kind <> 'private' AND m.place_name ILIKE ` + p + `)`
 	}
 	order := `m.starts_at, m.id`
 	switch {
@@ -897,7 +917,7 @@ func (a *App) Meetups(ctx context.Context, q MeetupQuery) (*MeetupList, error) {
 		// (PLAZA_HEAT_DESIGN §5.5 when the plaza's heat is there)
 		order = `(3 * m.going + m.interested + coalesce(p.likes, 0) + 3 * coalesce(p.comments, 0)) DESC, m.starts_at, m.id`
 	case q.Sort == "near" && from != nil:
-		order = `(m.lat - ` + arg(from[0]) + `::float8) ^ 2 + ((m.lng - ` + arg(from[1]) + `::float8) * cos(radians(m.lat))) ^ 2, m.starts_at, m.id`
+		order = `(p.lat - ` + arg(from[0]) + `::float8) ^ 2 + ((p.lng - ` + arg(from[1]) + `::float8) * cos(radians(p.lat))) ^ 2, m.starts_at, m.id`
 	}
 	size, offset := meetupPageSize, q.Offset
 	if q.Map {

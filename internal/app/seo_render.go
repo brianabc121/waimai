@@ -191,7 +191,7 @@ func render(t *template.Template, v any) string {
 }
 
 func fsTemplate(name, body string) *template.Template {
-	return template.Must(template.New(name).Parse(strings.Join(strings.Fields(body), " ")))
+	return template.Must(template.New(name).Funcs(template.FuncMap{"small": smallSet}).Parse(strings.Join(strings.Fields(body), " ")))
 }
 
 const fsCrumbs = `{{define "crumbs"}}{{if .}}<nav class="fs-crumbs">{{range $i, $c := .}}{{if $i}} › {{end}}<a href="{{$c.Href}}">{{$c.Text}}</a>{{end}}</nav>{{end}}{{end}}`
@@ -203,7 +203,7 @@ var fsStoreTpl = fsTemplate("store", fsCrumbs+fsFacts+`
 {{template "crumbs" .Crumbs}}
 {{if .Hero}}<img class="fs-hero" src="{{.Hero}}" alt="" width="1280" height="720" fetchpriority="high">{{end}}
 <header class="fs-head">
-{{if .Logo}}<img class="fs-logo" src="{{.Logo}}" alt="" width="64" height="64">{{end}}
+{{if .Logo}}<img class="fs-logo" src="{{.Logo}}"{{with small .Logo}} srcset="{{.}}" sizes="64px"{{end}} alt="" width="64" height="64">{{end}}
 <div><h1>{{.Name}}</h1>
 <p class="fs-sub">{{.Place}}{{if and .Place .Kinds}} · {{end}}{{.Kinds}}{{if .Rating}} · {{.Rating}}{{end}}</p></div>
 </header>
@@ -212,7 +212,7 @@ var fsStoreTpl = fsTemplate("store", fsCrumbs+fsFacts+`
 {{if .Notice}}<p class="fs-notice">{{.Notice}}</p>{{end}}
 {{if .Intro}}<p class="fs-text">{{.Intro}}</p>{{end}}
 {{range .Sections}}<section><h2>{{.Name}}</h2><ul class="fs-items">
-{{range .Items}}<li>{{if .Img}}<img src="{{.Img}}" alt="{{.Name}}" width="72" height="72" loading="lazy">{{end}}
+{{range .Items}}<li>{{if .Img}}<img src="{{.Img}}"{{with small .Img}} srcset="{{.}}" sizes="72px"{{end}} alt="{{.Name}}" width="72" height="72" loading="lazy">{{end}}
 <div><h3>{{.Name}}</h3>{{if .Desc}}<p>{{.Desc}}</p>{{end}}</div>
 <span class="fs-price">{{.Price}}{{if .SoldOut}} · {{$.SoldOut}}{{end}}</span></li>{{end}}
 </ul></section>{{end}}
@@ -240,7 +240,7 @@ var fsPlaceTpl = fsTemplate("place", fsCrumbs+`
 {{if .Cats}}<ul class="fs-chips">{{range .Cats}}<li><a href="{{.Href}}">{{.Text}}</a></li>{{end}}</ul>{{end}}
 {{range .Lists}}<section class="fs-rank"><h2>{{.Title}}</h2><ol class="fs-links">{{range .Items}}<li><a href="{{.Href}}">{{.Name}}</a>{{if .Line}} · {{.Line}}{{end}}</li>{{end}}</ol><p class="fs-sub">{{.Note}}</p></section>
 {{end}}{{with .Report}}<p class="fs-text">{{$.ReportLabel}} · <a href="{{.Href}}">{{.Text}}</a></p>
-{{end}}{{if .Items}}<ul class="fs-cards">{{range .Items}}<li>{{if .Img}}<img src="{{.Img}}" alt="" width="56" height="56" loading="lazy">{{end}}
+{{end}}{{if .Items}}<ul class="fs-cards">{{range .Items}}<li>{{if .Img}}<img src="{{.Img}}"{{with small .Img}} srcset="{{.}}" sizes="56px"{{end}} alt="" width="56" height="56" loading="lazy">{{end}}
 <a href="{{.Href}}"><h2>{{.Name}}</h2></a>{{if .Line}}<p>{{.Line}}</p>{{end}}{{if .Price}}<p class="fs-price">{{.Price}}</p>{{end}}</li>{{end}}</ul>{{end}}
 {{if .None}}<p class="fs-text">{{.None}}</p>{{end}}
 {{if or .Prev .Next}}<nav class="fs-pager">{{with .Prev}}<a href="{{.Href}}" rel="prev">{{.Text}}</a>{{end}}{{with .Next}}<a href="{{.Href}}" rel="next">{{.Text}}</a>{{end}}</nav>{{end}}
@@ -288,7 +288,7 @@ var fsListingTpl = fsTemplate("listing", fsCrumbs+fsFacts+`
 {{if .Body}}<p class="fs-text fs-pre">{{.Body}}</p>{{end}}
 {{range .Pics}}<img class="fs-pic" src="{{.}}" alt="" loading="lazy">{{end}}
 <p class="fs-sub">{{if .Seller.Href}}<a href="{{.Seller.Href}}">{{.Seller.Text}}</a>{{else}}{{.Seller.Text}}{{end}}</p>
-{{if .Similar}}<section><h2>{{.SimilarLabel}}</h2><ul class="fs-cards">{{range .Similar}}<li>{{if .Img}}<img src="{{.Img}}" alt="" width="56" height="56" loading="lazy">{{end}}
+{{if .Similar}}<section><h2>{{.SimilarLabel}}</h2><ul class="fs-cards">{{range .Similar}}<li>{{if .Img}}<img src="{{.Img}}"{{with small .Img}} srcset="{{.}}" sizes="56px"{{end}} alt="" width="56" height="56" loading="lazy">{{end}}
 <a href="{{.Href}}"><h2>{{.Name}}</h2></a>{{if .Line}}<p>{{.Line}}</p>{{end}}{{if .Price}}<p class="fs-price">{{.Price}}</p>{{end}}</li>{{end}}</ul></section>{{end}}
 </main>`)
 

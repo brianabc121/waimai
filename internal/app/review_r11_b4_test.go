@@ -20,7 +20,7 @@ func TestReviewR11B4EventsCursorPastInt4(t *testing.T) {
 	s := newStore(t, false)
 	var merchant int64
 	noErr(t, a.DB.QueryRow(ctx, `SELECT merchant_id FROM branches WHERE id=$1`, s.branchID).Scan(&merchant))
-	got, err := a.OpenEventsSince(ctx, merchant, nil, nil, 3_000_000_000, 10)
+	got, err := a.OpenEventsSince(ctx, merchant, nil, nil, app.OpenExportKinds, 3_000_000_000, 10)
 	if err != nil || len(got) != 0 {
 		t.Fatalf("events after evt_3000000000: %v, %v; want none and no fault", got, err)
 	}

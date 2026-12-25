@@ -276,9 +276,9 @@ const resultPill = (r: StatsFailed['rows'][number]) => r.result === 'closed' ? (
       </div>
       <div v-if="waste.goods" class="ox-stats" data-testid="stats-goods">
         <div class="ox-stat"><span class="l">{{ t('tj.w.g.fail') }}</span><b class="v">{{ amt(waste.goods.fail_value) }}</b>
-          <span class="s">{{ t('tj.w.g.fail_s', { n: waste.goods.fail_orders, p: waste.goods.fail_portions }) }} · {{ t('tj.w.g.at_price') }}</span></div>
+          <span class="s">{{ t('tj.w.g.fail_s', { n: waste.goods.fail_orders, p: waste.goods.fail_portions }) }}<template v-if="waste.goods.fail_value != null"> · {{ t('tj.w.g.at_price') }}</template></span></div>
         <div class="ox-stat"><span class="l">{{ t('tj.w.g.void') }}</span><b class="v">{{ amt(waste.goods.void_value) }}</b>
-          <span class="s">{{ t('tj.w.g.void_s', { p: waste.goods.void_portions }) }} · {{ t('tj.w.g.at_price') }}</span></div>
+          <span class="s">{{ t('tj.w.g.void_s', { p: waste.goods.void_portions }) }}<template v-if="waste.goods.void_value != null"> · {{ t('tj.w.g.at_price') }}</template></span></div>
       </div>
 
       <template v-if="waste.stock">

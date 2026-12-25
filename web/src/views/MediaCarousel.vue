@@ -25,16 +25,27 @@ const label = computed(() => {
   return [name, pos].filter(Boolean).join(' · ')
 })
 
+// A slide's picture is fetched when the slide is about to be seen, not with
+// the page: many leave before the second one (docs/PERFORMANCE_DESIGN.md P11).
+const wanted = reactive(new Set([0]))
+function want(i: number) {
+  const n = props.media.length
+  if (n) wanted.add((i % n + n) % n)
+}
+function wantBeside() { want(index.value - 1); want(index.value + 1) }
+
 function go(i: number, smooth = true) {
   const el = track.value
   if (!el) return
   const n = props.media.length
+  want(i)
   el.scrollTo({ left: ((i % n + n) % n) * el.clientWidth, behavior: smooth && !reduced ? 'smooth' : 'auto' })
 }
 function onScroll() {
   const el = track.value!
   const i = Math.round(el.scrollLeft / el.clientWidth)
   if (i !== index.value) index.value = Math.min(Math.max(i, 0), props.media.length - 1)
+  want(index.value)
 }
 // A video stops when the customer moves on to something else.
 watch(index, () => { stop(); rest() })
@@ -68,37 +79,39 @@ function mute() {
 // ---- moving on by itself ----
 const reduced = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches
 let timer = 0
+let soon = 0
 function rest() {
   clearInterval(timer)
+  clearTimeout(soon)
   if (props.media.length < 2) return
-  timer = window.setInterval(() => {
-    if (playing.value != null || document.hidden || held) return
-    go(index.value + 1)
-  }, 5000)
+  const still = () => playing.value != null || document.hidden || held
+  // the next picture a moment before its turn
+  soon = window.setTimeout(() => { if (!still()) want(index.value + 1) }, 3000)
+  timer = window.setInterval(() => { if (!still()) go(index.value + 1) }, 5000)
 }
 // Nothing moves under a finger or a pointer that rests on it.
 let held = false
 const hold = (v: boolean) => { held = v; if (!v) rest() }
 onMounted(rest)
-onBeforeUnmount(() => clearInterval(timer))
-watch(() => props.media.length, () => { index.value = 0; go(0, false); rest() })
+onBeforeUnmount(() => { clearInterval(timer); clearTimeout(soon) })
+watch(() => props.media.length, () => { index.value = 0; wanted.clear(); go(0, false); rest() })
 </script>
 
 <template>
-  <div class="promo" data-testid="promo" :data-index="index" @pointerenter="hold(true)" @pointerleave="hold(false)" @touchstart.passive="hold(true)" @touchend.passive="hold(false)">
+  <div class="promo" data-testid="promo" :data-index="index" @pointerenter="hold(true)" @pointerleave="hold(false)" @touchstart.passive="hold(true); wantBeside()" @touchend.passive="hold(false)">
     <div ref="track" class="track" @scroll.passive="onScroll">
       <div v-for="(m, i) in media" :key="m.id" class="slide" :data-kind="m.kind">
         <template v-if="m.kind === 'video'">
           <video :ref="setVideo(m.id)" :src="m.url + (m.trim_start ? '#t=' + m.trim_start : '')" :style="cropStyle(m.crop)" playsinline
-            :preload="m.poster_url ? 'none' : 'metadata'" @play="playing = m.id" @pause="playing === m.id && (playing = null)"
+            :preload="m.poster_url || !wanted.has(i) ? 'none' : 'metadata'" @play="playing = m.id" @pause="playing === m.id && (playing = null)"
             @timeupdate="onTime(m, $event)" @ended="finished(m, $event.target as HTMLVideoElement)" @click="toggle(m)"></video>
-          <img v-if="m.poster_url && !started.has(m.id)" :src="m.poster_url" alt="" class="whole" :loading="i ? 'lazy' : 'eager'" draggable="false" />
+          <img v-if="m.poster_url && !started.has(m.id)" :src="wanted.has(i) ? m.poster_url : undefined" alt="" class="whole" :loading="i ? 'lazy' : 'eager'" draggable="false" />
           <button v-if="playing !== m.id" class="play" :aria-label="t('pm.play')" data-testid="promo-play" @click="toggle(m)">
             <svg viewBox="0 0 24 24" width="30" height="30" fill="currentColor"><path d="M8 5.2v13.6a1 1 0 0 0 1.5.86l11.3-6.8a1 1 0 0 0 0-1.72L9.5 4.34A1 1 0 0 0 8 5.2z" /></svg></button>
           <button v-else class="mute" :aria-label="t(muted ? 'pm.sound_on' : 'pm.sound_off')" @click="mute">
             <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9.5v5h3.5l4.5 4v-13l-4.5 4z" fill="currentColor" /><path v-if="muted" d="m16 9.5 5 5m0-5-5 5" /><path v-else d="M16 9a4.2 4.2 0 0 1 0 6m2.6-8.6a8 8 0 0 1 0 11.2" /></svg></button>
         </template>
-        <img v-else :src="m.url" :alt="m.title_tr || m.title" :style="cropStyle(m.crop)" :loading="i ? 'lazy' : 'eager'" draggable="false" />
+        <img v-else :src="wanted.has(i) ? m.url : undefined" :alt="wanted.has(i) ? m.title_tr || m.title : ''" :style="cropStyle(m.crop)" :loading="i ? 'lazy' : 'eager'" draggable="false" />
       </div>
     </div>
     <template v-if="media.length > 1">

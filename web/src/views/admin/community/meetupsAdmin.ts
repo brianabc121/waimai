@@ -32,11 +32,13 @@ export interface MeetupRules {
   // the group before signing up (docs/MEETUP_GROUP_DESIGN.md HZ83, HZ87): how many groups one is in not signed up
   // (a new account), minutes before their time they are told, the hours a host's group gives by default
   pre_groups: number; pre_groups_new: number; pre_warn_mins: number; group_hours: number
+  // a store's (docs/MEETUP_DESIGN.md §11, §20.6): meetups open at once a brand, their posts a day, coupons one person is given a day at check-in
+  store_open: number; store_posts_day: number; coupons_day: number
 }
 export type MeetupRuleNumber = Exclude<keyof MeetupRules, 'block_words' | 'held_words'>
 export const MEETUP_RULE_KEYS: MeetupRuleNumber[] = ['max_open', 'per_day', 'newbie_days', 'newbie_open', 'newbie_people', 'max_people', 'store_max_people',
   'age_min', 'joins_hour', 'same_day', 'removed_max', 'block_days', 'noshow_max', 'noshow_days', 'ask_days',
-  'pre_groups', 'pre_groups_new', 'pre_warn_mins', 'group_hours']
+  'pre_groups', 'pre_groups_new', 'pre_warn_mins', 'group_hours', 'store_open', 'store_posts_day', 'coupons_day']
 export type MeetupMode = 'open' | 'stores' | 'off'
 export const MEETUP_MODES: MeetupMode[] = ['open', 'stores', 'off']
 export interface MeetupCountry { country: string; mode: MeetupMode }
@@ -97,6 +99,9 @@ extend({
   'ad.hz.r.newbie_people': ['新号的活动最多几人', 'People a new account\'s meetup takes'],
   'ad.hz.r.max_people': ['顾客的活动最多几人', 'People a customer\'s meetup takes'],
   'ad.hz.r.store_max_people': ['店铺的活动最多几人', 'People a store\'s meetup takes'],
+  'ad.hz.r.store_open': ['一个品牌同时进行中的活动最多', 'Open events one brand holds at most'],
+  'ad.hz.r.store_posts_day': ['一个品牌每天最多几条活动动态进广场', 'Event posts one brand puts in the plaza a day'],
+  'ad.hz.r.coupons_day': ['一个人每天最多从活动签到领几张券', 'Coupons one person is given a day for checking in at events'],
   'ad.hz.r.age_min': ['发起和报名的最小年龄', 'Youngest age to host or sign up'],
   'ad.hz.r.joins_hour': ['一小时报名超过几场，下一场要发起人同意', 'Sign-ups an hour before the next needs the host\'s yes'],
   'ad.hz.r.same_day': ['一天里同样的标题和介绍几次就先审核', 'The same title and words a day before it is looked at'],

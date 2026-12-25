@@ -22,7 +22,7 @@ import { clock, dayOf } from './staff/time'
 const props = defineProps<{ hq?: number }>()
 const base = props.hq ? `/hq/${props.hq}/fees` : `/merchant/branches/${session.branchId!}/fees`
 // paying: the owner at a store, the boss at the head office (the platform, looking in, never)
-const mayPay = computed(() => props.hq ? currentHQ()?.role === 'boss' && !session.user?.is_platform_admin : isOwner())
+const mayPay = computed(() => !session.user?.is_platform_admin && (props.hq ? currentHQ()?.role === 'boss' : isOwner()))
 // a store of a chain: the book is the whole merchant's, the head office's page has every store's lines
 const office = computed(() => !props.hq && (sum.value?.stores ?? 0) > 1 ? hqOfStore() : null)
 // the head office picks one store's fees

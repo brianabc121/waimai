@@ -528,9 +528,29 @@ func (in *MeetupIn) clean() error {
 	return nil
 }
 
-// meetupText is what of a meetup is read for the community's words.
+// meetupText is what of a meetup is read for the community's words: all that
+// anyone may read of it. The address of a private place is for those let in.
 func (in *MeetupIn) text() string {
-	return strings.Join(slices.Concat([]string{in.Title, in.Intro, in.PlaceName, in.FeeText, in.Words}, in.Questions), "\n")
+	line := in.PlaceLine
+	if in.PlaceKind == "private" {
+		line = ""
+	}
+	return strings.Join(slices.Concat([]string{in.Title, in.Intro, in.PlaceName, line, in.FeeText, in.Words}, in.Questions), "\n")
+}
+
+// saysAnew: the change makes the meetup say something else, or show other
+// pictures: its words and pictures, not when or where it is.
+func (in *MeetupIn) saysAnew(m *meetupRow, words string) bool {
+	pics := make([]string, 0, len(in.Photos))
+	for _, p := range in.Photos {
+		pics = append(pics, p.URL)
+	}
+	had := make([]string, 0, len(m.Photos))
+	for _, p := range m.Photos {
+		had = append(had, p.URL)
+	}
+	return in.Title != m.Title || in.Intro != m.Intro || in.FeeText != m.FeeText || in.Words != words ||
+		!slices.Equal(in.Questions, m.Questions) || !slices.Equal(pics, had)
 }
 
 // askWords: a question with these asks for what is not to be asked (HZ10)
@@ -845,18 +865,11 @@ func (a *App) CreateMeetup(ctx context.Context, customerID int64, in MeetupIn, i
 		}
 		// to the feed: as a post there is, in a city customers see (HZ13)
 		if in.ToFeed {
-			pl, err := loadPlaza(ctx, tx, place.plazaID)
+			strict, err := a.feedPlace(ctx, tx, rules, w, customerID, place.plazaID)
 			if err != nil {
 				return err
 			}
-			if !pl.shown(rules) {
-				return errPlazaClosedOut
-			}
-			pc, err := a.checkPlace(ctx, tx, rules, w, customerID, pl, "post", true)
-			if err != nil {
-				return err
-			}
-			if pc.held && held == "" {
+			if strict && held == "" {
 				held = "strict"
 			}
 		}
@@ -1245,16 +1258,48 @@ func (a *App) editMeetup(ctx context.Context, h meetupHost, id int64, in MeetupI
 		ends := in.StartsAt.Add(time.Duration(in.Minutes) * time.Minute)
 		closes := in.StartsAt.Add(-time.Duration(in.CloseMinutes) * time.Minute)
 		most := mr.StoreMaxPeople
+		var words, plaza string
+		if err := tx.QueryRow(ctx, `SELECT coalesce(max(body), ''), coalesce(max(plaza), 'out') FROM posts WHERE id=$1`, m.PostID).Scan(&words, &plaza); err != nil {
+			return err
+		}
+		// it says something new: its words and pictures, or the place everyone reads the name of
+		said := in.saysAnew(m, words)
+		again := said || in.PlaceKind != "private" && (place.name != m.PlaceName || in.PlaceLine != m.PlaceLine)
 		if h.branchID != 0 {
 			if err := storeMeetupPlace(h.branchID, &in, place); err != nil {
 				return err
 			}
 		} else {
-			quota, _, _, err := a.meetupQuota(ctx, tx, h.customerID, place.country)
+			quota, w, _, err := a.meetupQuota(ctx, tx, h.customerID, place.country)
 			if err != nil {
 				return err
 			}
 			most = quota.MaxPeople
+			// kept from writing, or their community switched off: they may
+			// still say it moved, nothing else anew (HZ1)
+			switch {
+			case said && w.off:
+				return errCommunityOff
+			case said && w.muted != nil:
+				return errMuted(*w.muted)
+			}
+			// looked at first again, as a new one of theirs is (HZ2)
+			if held == "" && again && (quota.Newbie || w.level(rules) == "limited") {
+				held = "prereview"
+			}
+			// sent to the feed now, it is a post of the day (HZ13)
+			if in.ToFeed && in.Audience == "public" && plaza == "" {
+				if _, _, err := a.mayWrite(ctx, tx, h.customerID, "post", 0); err != nil {
+					return err
+				}
+				strict, err := a.feedPlace(ctx, tx, rules, w, h.customerID, place.plazaID)
+				if err != nil {
+					return err
+				}
+				if strict && held == "" {
+					held = "strict"
+				}
+			}
 		}
 		if in.MaxPeople > most {
 			return ErrValidation(fmt.Sprintf("%d people at most", most))
@@ -1269,12 +1314,15 @@ func (a *App) editMeetup(ctx context.Context, h meetupHost, id int64, in MeetupI
 			return ErrValidation("it starts an hour from now at the earliest, and within 90 days")
 		}
 		moves := m.Moves
+		// narrower is refused from the start: it was seen by more already, and
+		// its link went out with it (HZ12)
+		if audienceWidth[in.Audience] < audienceWidth[m.Audience] {
+			return Err(http.StatusConflict, "MEETUP_NARROWER", "who sees it can only get wider")
+		}
 		if taken {
 			switch {
 			case in.Category != m.Category, in.PlaceKind != m.PlaceKind, in.PlusMax != m.PlusMax:
 				return Err(http.StatusConflict, "MEETUP_FIXED", "what it is, the kind of place and the friends cannot change once people signed up")
-			case audienceWidth[in.Audience] < audienceWidth[m.Audience]:
-				return Err(http.StatusConflict, "MEETUP_NARROWER", "who sees it can only get wider")
 			case in.MaxPeople < m.MaxPeople:
 				return Err(http.StatusConflict, "MEETUP_FEWER", "it can only take more people now")
 			case in.MinPeople != nil && (m.MinPeople == nil || *in.MinPeople > *m.MinPeople):
@@ -1292,9 +1340,6 @@ func (a *App) editMeetup(ctx context.Context, h meetupHost, id int64, in MeetupI
 				moves++
 				moved = true
 			}
-		} else if in.Audience == "groups" && audienceWidth[m.Audience] > 0 {
-			// was seen by more already: narrower is refused from the start too
-			return Err(http.StatusConflict, "MEETUP_NARROWER", "who sees it can only get wider")
 		}
 		if !closes.After(time.Now()) && !closes.Equal(m.ClosesAt) {
 			return ErrValidation("its deadline would be gone already")
@@ -1366,6 +1411,7 @@ func (a *App) editMeetup(ctx context.Context, h meetupHost, id int64, in MeetupI
 		// a customer's goes to the feed with the post; a store's as its brand's own (HZ13)
 		feedNow := in.ToFeed && in.Audience == "public"
 		if _, err := tx.Exec(ctx, `UPDATE posts SET body=$2, lang=$3, lat=$4, lng=$5, area=left($6, 80), plaza_id=nullif($7,0), edited_at=now(),
+				feed_at = CASE WHEN $8 AND plaza = '' THEN now() ELSE feed_at END,
 				plaza = CASE WHEN $8 AND plaza = '' THEN 'in' ELSE plaza END
 			WHERE id=$1`, m.PostID, in.Words, in.Lang, pt[0], pt[1], place.area, place.plazaID, feedNow && h.branchID == 0); err != nil {
 			return err
@@ -1377,20 +1423,13 @@ func (a *App) editMeetup(ctx context.Context, h meetupHost, id int64, in MeetupI
 				}
 			}
 			// a store's words go out and are read after, as its posts are
-			if chk.Held || chk.Rude {
-				if _, err := openCase(ctx, tx, caseIn{Kind: "post", ID: m.PostID, BranchID: h.branchID, Source: "words", Priority: 2, Words: chk.Hits}); err != nil {
+			if again || chk.Held || chk.Rude {
+				if err := a.afterStorePost(ctx, tx, rules, m.PostID, h.branchID, chk); err != nil {
 					return err
 				}
 			}
-			held = ""
-		}
-		if held != "" && m.PostStatus == "published" {
-			if _, err := tx.Exec(ctx, `UPDATE posts SET status='pending', held=true WHERE id=$1`, m.PostID); err != nil {
-				return err
-			}
-			if _, err := openCase(ctx, tx, caseIn{Kind: "post", ID: m.PostID, CustomerID: h.customerID, Source: held, Priority: 2, Words: chk.Hits}); err != nil {
-				return err
-			}
+		} else if err := a.meetupReread(ctx, tx, rules, m, held, again, chk); err != nil {
+			return err
 		}
 		if moved {
 			if _, err := tx.Exec(ctx, `UPDATE meetup_people SET moved_ok=NULL, updated_at=now() WHERE meetup_id=$1 AND status='going'`, id); err != nil {
@@ -1420,6 +1459,54 @@ func (a *App) editMeetup(ctx context.Context, h meetupHost, id int64, in MeetupI
 	return err
 }
 
+// feedPlace checks a customer's meetup may go to the feed of its city now, as
+// a post there may (HZ13): a city customers see; strict says it waits for the
+// platform first.
+func (a *App) feedPlace(ctx context.Context, tx pgx.Tx, rules CommunityRules, w *writerState, customerID, plazaID int64) (strict bool, err error) {
+	pl, err := loadPlaza(ctx, tx, plazaID)
+	if err != nil {
+		return false, err
+	}
+	if !pl.shown(rules) {
+		return false, errPlazaClosedOut
+	}
+	pc, err := a.checkPlace(ctx, tx, rules, w, customerID, pl, "post", true)
+	if err != nil {
+		return false, err
+	}
+	return pc.held, nil
+}
+
+// meetupReread is a customer's meetup changed being looked at again as a new
+// one is (HZ2, HZ3, HZ57): held for the platform when held says why, else
+// read by the model once more when it says something new (again). One folded
+// stays folded, one waiting for the platform waits.
+func (a *App) meetupReread(ctx context.Context, tx pgx.Tx, rules CommunityRules, m *meetupRow, held string, again bool, chk *TextCheck) error {
+	out := m.PostStatus == "published" || m.PostStatus == "checking"
+	status := m.PostStatus
+	switch {
+	case held != "" && out:
+		status = "pending"
+	case !again || !out && status != "pending":
+		return nil
+	case out && a.aiReviewOn(rules):
+		status = "checking"
+	}
+	if status != m.PostStatus {
+		if _, err := tx.Exec(ctx, `UPDATE posts SET status=$2, held=$3 WHERE id=$1`, m.PostID, status, status == "pending"); err != nil {
+			return err
+		}
+	}
+	if held == "" && status == "pending" {
+		// waiting already: the case there is stays, the model reads it as it is now
+		if a.aiReviewOn(rules) {
+			return enqueue(ctx, tx, "community_review", communityReviewJob{Kind: "post", ID: m.PostID})
+		}
+		return nil
+	}
+	return a.afterCustomerPost(ctx, tx, rules, m.PostID, m.CustomerID, status, held, chk)
+}
+
 // CancelMeetup is its host calling it off (HZ22): with a reason everyone in
 // it reads; within a day of its start it is a late one on the host's record.
 func (a *App) CancelMeetup(ctx context.Context, customerID, id int64, note string) error {
@@ -1431,6 +1518,27 @@ func (a *App) cancelMeetup(ctx context.Context, h meetupHost, id int64, note str
 	if note == "" || utf8.RuneCountInString(note) > meetupNoteMax {
 		return ErrValidation(fmt.Sprintf("say why, in %d characters at most", meetupNoteMax))
 	}
+	// everyone who opens the meetup reads it: held to the words of its intro
+	mr, err := a.meetupRules(ctx)
+	if err != nil {
+		return err
+	}
+	if w := meetupWordsHit(note, mr.BlockWords); w != "" {
+		return errMeetupWords(w)
+	}
+	chk, err := a.checkText(ctx, note, h.branchID != 0)
+	if err != nil {
+		return err
+	}
+	switch {
+	case chk.Contact != "":
+		return errContact(chk.Contact)
+	case chk.Block:
+		return errBlocked(chk.BlockRule)
+	}
+	if w := meetupWordsHit(note, mr.HeldWords); w != "" {
+		chk.Held, chk.Hits = true, append(chk.Hits, w)
+	}
 	return a.inTx(ctx, func(tx pgx.Tx) error {
 		m, err := hostMeetup(ctx, tx, h, id)
 		if err != nil {
@@ -1440,6 +1548,13 @@ func (a *App) cancelMeetup(ctx context.Context, h meetupHost, id int64, note str
 		// with it, as any class's (HZ52)
 		if m.ClassID != 0 {
 			return errMeetupClassOff
+		}
+		if len(chk.Hits) > 0 && (chk.Held || chk.Rude) {
+			// said to all the same, and read by the platform after
+			if _, err := openCase(ctx, tx, caseIn{Kind: "post", ID: m.PostID, CustomerID: h.customerID, BranchID: h.branchID, Source: "words",
+				Priority: 2, Words: chk.Hits}); err != nil {
+				return err
+			}
 		}
 		late := time.Until(m.StartsAt) < meetupLateHours*time.Hour
 		if _, err := tx.Exec(ctx, `UPDATE meetups SET status='cancelled', end_why='host', end_note=$2, ended_at=now(), late_cancel=$3, updated_at=now()

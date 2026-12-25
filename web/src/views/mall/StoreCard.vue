@@ -48,7 +48,7 @@ function opened() {
       <span v-if="!open" class="veil">{{ shut }}<template v-if="opens"> · {{ opens }}</template></span>
     </div>
     <div class="pic">
-      <img v-if="picture" :src="picture" alt="" loading="lazy" />
+      <img v-small="96" v-if="picture" :src="picture" alt="" loading="lazy" />
       <span v-else class="bowl"><svg viewBox="0 0 24 24" width="56%" height="56%" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"><path d="M9 3.500c-.8.9.8 1.7 0 2.600M12 3.500c-.8.9.8 1.7 0 2.600M15 3.500c-.8.9.8 1.7 0 2.6" /><path d="M4 11h16a8 8 0 0 1-5 7.400V20H9v-1.600A8 8 0 0 1 4 11z" fill="currentColor" stroke="none" /></svg></span>
       <span v-if="!open" class="veil">{{ shut }}</span>
       <i v-if="inCart" class="n" data-testid="mall-cart-count"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 5h2.500l2 10h10l2-7H7" /><circle cx="9.5" cy="19" r="1.2" /><circle cx="16.5" cy="19" r="1.2" /></svg>{{ inCart }}</i>
@@ -83,7 +83,7 @@ function opened() {
       </div>
       <div v-if="s.dishes.length" class="dishes">
         <div v-for="(d, i) in s.dishes" :key="i" class="dish">
-          <img v-if="d.image_url" :src="d.image_url" alt="" loading="lazy" />
+          <img v-small="76" v-if="d.image_url" :src="d.image_url" alt="" loading="lazy" />
           <span v-else class="ph"></span>
           <span class="dn">{{ mn(d) }}</span>
           <b>{{ money(d.price, s.currency) }}</b>

@@ -990,7 +990,7 @@ func (a *App) DeliveryDone(ctx context.Context, d DueDelivery, r DeliveryResult)
 // whatever its number, comes after those read already (review a8647ba
 // D-6). since is the last event read; one no longer kept counts as the
 // last one published before it.
-func (a *App) OpenEventsSince(ctx context.Context, merchantID int64, stores []int64, types []string, since int64, limit int) ([]OpenEvent, error) {
+func (a *App) OpenEventsSince(ctx context.Context, merchantID int64, stores []int64, types, exports []string, since int64, limit int) ([]OpenEvent, error) {
 	// $2::bigint: "$2 = 0" alone made the cursor an int4, and a cursor past
 	// 2^31 an INTERNAL (review 21f1e0c B34+B35-8)
 	rows, err := a.DB.Query(ctx, `WITH cur AS (SELECT CASE WHEN $2::bigint = 0 THEN 0 ELSE COALESCE(
@@ -999,7 +999,8 @@ func (a *App) OpenEventsSince(ctx context.Context, merchantID int64, stores []in
 		SELECT e.id, e.merchant_id, e.branch_id, e.type, e.object_kind, e.object_id, e.previous, e.created_at FROM open_events e, cur
 		WHERE e.merchant_id=$1 AND e.seq > cur.s AND ($3::bigint[] IS NULL OR e.branch_id = ANY($3)) AND ($4::text[] IS NULL OR e.type = ANY($4))
 			AND e.created_at > now() - make_interval(days => $5)
-		ORDER BY e.seq LIMIT $6`, merchantID, since, stores, types, OpenEventDays, limit)
+			AND (e.object_kind <> 'export' OR COALESCE((SELECT x.kind = ANY($7) FROM open_exports x WHERE x.id = e.object_id), true))
+		ORDER BY e.seq LIMIT $6`, merchantID, since, stores, types, OpenEventDays, limit, exports)
 	if err != nil {
 		return nil, err
 	}

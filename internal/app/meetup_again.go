@@ -88,7 +88,7 @@ func (a *App) meetupMade(ctx context.Context, tx pgx.Tx, customerID, id int64, i
 
 // meetupAgainTell tells those going to the one it is held again from (HZ38),
 // once it is out: not those who said no more of this host, nor those told by
-// this host in the last week. Its host and those in it already are not told.
+// this host in the last week, nor one of a pair who blocked the other. Its host and those in it already are not told.
 func (a *App) meetupAgainTell(ctx context.Context, id int64) error {
 	return a.inTx(ctx, func(tx pgx.Tx) error {
 		tag, err := tx.Exec(ctx, `UPDATE meetups SET told = array_append(told, 'again') WHERE id=$1 AND NOT ('again' = ANY(told))`, id)
@@ -105,6 +105,8 @@ func (a *App) meetupAgainTell(ctx context.Context, id int64) error {
 		rows, err := tx.Query(ctx, `SELECT x.customer_id FROM meetup_people x
 			WHERE x.meetup_id=$1 AND x.status='going' AND x.customer_id <> $3
 				AND NOT EXISTS (SELECT 1 FROM meetup_people y WHERE y.meetup_id=$2 AND y.customer_id = x.customer_id)
+				AND NOT EXISTS (SELECT 1 FROM customer_blocks k WHERE (k.customer_id = x.customer_id AND k.blocked_id = $3)
+					OR (k.customer_id = $3 AND k.blocked_id = x.customer_id))
 				AND NOT EXISTS (SELECT 1 FROM meetup_again_off o WHERE o.customer_id = x.customer_id AND o.host_kind='customer' AND o.host_id=$3)
 				AND NOT EXISTS (SELECT 1 FROM meetup_again_told t WHERE t.customer_id = x.customer_id AND t.host_kind='customer' AND t.host_id=$3
 					AND t.told_at > now() - make_interval(secs => $4))

@@ -490,10 +490,15 @@ func (p *page) storePage(b *pageBrand, offers bool) (*PageHead, error) {
 		return nil, err
 	}
 	logo, cover := p.abs(sf.Logo), p.abs(sf.Cover)
-	// the picture at the top of the page: the first promotional picture
-	// (a video before it is not one), else the cover (review 5b80f72 B28a-11)
+	// the picture at the top of the page is the one the slides open with: a
+	// video's cover, else the first promotional picture (a video itself is not
+	// one), else the store's cover (review 5b80f72 B28a-11, P11)
 	hero := cover
 	for _, m := range sf.Media {
+		if m.PosterURL != "" {
+			hero = p.abs(m.PosterURL)
+			break
+		}
 		if m.Kind == "image" || m.Kind == "gif" {
 			hero = p.abs(m.URL)
 			break
@@ -821,7 +826,7 @@ type pagePost struct {
 
 // pagePosts are the brand's three latest posts.
 func (a *App) pagePosts(ctx context.Context, brandID int64) ([]pagePost, error) {
-	rows, err := a.DB.Query(ctx, `SELECT id, body FROM posts p WHERE brand_id=$1 AND author='brand' AND status='published' AND `+postPublicSQL+`
+	rows, err := a.DB.Query(ctx, `SELECT id, body FROM posts p WHERE brand_id=$1 AND author='brand' AND status='published' AND `+brandPublicSQL+`
 		ORDER BY pinned_at DESC NULLS LAST, publish_at DESC, id DESC LIMIT 3`, brandID)
 	if err != nil {
 		return nil, err

@@ -66,8 +66,15 @@ func (a *App) codeGate(ctx context.Context, v *CreditVerify, f codeFor) error {
 	}
 	v.look = codeLook{}
 	if v.Auto {
-		v.look.done = true
-		return nil
+		// no code: the customer's standing yes, which there is for paying
+		// alone (staffCredit asks for it). For a refund, a card or a top-up
+		// it went past the count of wrong tries, and the texted code could
+		// be guessed at without end (review d70f746 B04…-1)
+		if f.purpose == "spend" {
+			v.look.done = true
+			return nil
+		}
+		v.Auto = false
 	}
 	var found error
 	err := a.inTx(ctx, func(tx pgx.Tx) error {
@@ -109,7 +116,7 @@ func (a *App) lookPayCode(ctx context.Context, tx pgx.Tx, v *CreditVerify, f cod
 		}
 		cust, err = creditCustomerOf(ctx, tx, f.orderID, *v)
 	} else {
-		cust, err = creditCustomerAt(ctx, tx, branchID, v.Phone)
+		cust, err = creditCustomerAt(ctx, tx, branchID, v.Phone, errCodeInvalid)
 	}
 	if err != nil {
 		return refusal(err)

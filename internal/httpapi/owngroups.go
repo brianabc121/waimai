@@ -480,12 +480,13 @@ func (s *Server) groupOrderNewLink(c *gin.Context) {
 func (s *Server) groupOrderOut(c *gin.Context) {
 	cu, id, ok := s.myGroup(c)
 	var in struct {
-		Pos int `json:"pos"`
+		Pos  int   `json:"pos"`
+		Came int64 `json:"came"`
 	}
 	if !ok || !bind(c, &in) {
 		return
 	}
-	out, err := s.App.GroupOrderOut(c, cu.ID, id, in.Pos, reqLang(c))
+	out, err := s.App.GroupOrderOut(c, cu.ID, id, in.Pos, in.Came, reqLang(c))
 	reply(c, out, err)
 }
 

@@ -1382,7 +1382,7 @@ func (a *App) takeSwap(ctx context.Context, swapID int64, in TakeInput, actor Ac
 		if tail = checkTail(in.Digits); tail == "" {
 			return nil, errCheckDigits
 		}
-		fails, wait, err := checkStreak(ctx, a.DB, actor)
+		_, wait, err := checkStreak(ctx, a.DB, actor)
 		if err != nil {
 			return nil, err
 		}
@@ -1390,7 +1390,7 @@ func (a *App) takeSwap(ctx context.Context, swapID int64, in TakeInput, actor Ac
 			return nil, errCheckWait(wait)
 		}
 		if tail != s.Tail {
-			return nil, a.swapWrong(ctx, s, tail, fails, actor)
+			return nil, a.swapWrong(ctx, s, tail, actor)
 		}
 	}
 	// the change going with the bag: the new rider says they took it (§4.4)
@@ -1494,18 +1494,15 @@ func (a *App) takeSwap(ctx context.Context, swapID int64, in TakeInput, actor Ac
 // swapWrong records digits that are not those of the bag's ticket and
 // makes the person wait after checkTries wrong ones in a row (Q6 of the
 // check), as at the counter.
-func (a *App) swapWrong(ctx context.Context, s SwapLine, tail string, fails int, actor Actor) error {
-	res := &HandoffCheckResult{Fails: fails + 1}
-	tripped := res.Fails >= checkTries
+func (a *App) swapWrong(ctx context.Context, s SwapLine, tail string, actor Actor) error {
+	res := &HandoffCheckResult{}
 	err := a.inTx(ctx, func(tx pgx.Tx) error {
-		at, err := recordTry(ctx, tx, handoffTry{branchID: s.BranchID, orderID: s.OrderID, actor: actor, typed: tail, tripped: tripped})
+		tried, err := recordTry(ctx, tx, handoffTry{branchID: s.BranchID, orderID: s.OrderID, actor: actor, typed: tail})
 		if err != nil {
 			return err
 		}
-		if tripped {
-			until := at.Add(checkWaitFor)
-			res.WaitUntil = &until
-		}
+		res.Fails, res.WaitUntil = tried.fails, tried.until
+		tripped := tried.until != nil
 		if err := audit(ctx, tx, s.BranchID, s.OrderID, actor, "handoff.check_wrong", map[string]any{"typed": tail, "tripped": tripped,
 			"rider_id": s.ToRiderID, "swap_id": s.ID}); err != nil {
 			return err

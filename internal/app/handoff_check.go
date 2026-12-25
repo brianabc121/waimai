@@ -5,6 +5,7 @@ import (
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"hash/fnv"
 	"net/http"
@@ -306,7 +307,14 @@ type handoffTry struct {
 	branchID, orderID, matchedID int64
 	actor                        Actor
 	typed                        string
-	ok, offline, tripped         bool
+	ok, offline                  bool
+}
+
+// triedAs is what a try counted as: how many wrong ones in a row with it,
+// and, when it made checkTries, until when the person waits.
+type triedAs struct {
+	fails int
+	until *time.Time
 }
 
 // triedBy is who a try is kept under: the calls of an open API key apart
@@ -318,13 +326,59 @@ func triedBy(a Actor) Actor {
 	return a
 }
 
-func recordTry(ctx context.Context, tx pgx.Tx, c handoffTry) (time.Time, error) {
+// recordTry keeps a try, right or wrong, one of a person's after another: the
+// tries before it are read again here, under a lock of the person's own.
+// Read before only, tries sent at once all saw none wrong, and none of them
+// waited: the thousand there are went through in one go (review d70f746
+// B37-6). Who waits by now is refused, a right try too.
+func recordTry(ctx context.Context, tx pgx.Tx, c handoffTry) (triedAs, error) {
 	c.actor = triedBy(c.actor)
+	var out triedAs
+	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtext('handoff-tries:' || $1::text || ':' || ($2::bigint)::text))`,
+		c.actor.Type, c.actor.ID); err != nil {
+		return out, err
+	}
+	fails, wait, err := checkStreak(ctx, tx, c.actor)
+	if err != nil {
+		return out, err
+	}
+	if wait != nil {
+		return out, errCheckWait(wait)
+	}
+	if !c.ok {
+		out.fails = fails + 1
+	}
 	var at time.Time
-	err := tx.QueryRow(ctx, `INSERT INTO handoff_checks (branch_id, order_id, actor_type, actor_id, typed, ok, matched_order_id, offline, tripped)
-		VALUES ($1, NULLIF($2, 0::bigint), $3, NULLIF($4, 0::bigint), $5, $6, NULLIF($7, 0::bigint), $8, $9) RETURNING created_at`,
-		c.branchID, c.orderID, c.actor.Type, c.actor.ID, c.typed, c.ok, c.matchedID, c.offline, c.tripped).Scan(&at)
-	return at, err
+	if err := tx.QueryRow(ctx, `INSERT INTO handoff_checks (branch_id, order_id, actor_type, actor_id, typed, ok, matched_order_id, offline, tripped, created_at)
+		VALUES ($1, NULLIF($2, 0::bigint), $3, NULLIF($4, 0::bigint), $5, $6, NULLIF($7, 0::bigint), $8, $9, clock_timestamp()) RETURNING created_at`,
+		c.branchID, c.orderID, c.actor.Type, c.actor.ID, c.typed, c.ok, c.matchedID, c.offline, out.fails >= checkTries).Scan(&at); err != nil {
+		return out, err
+	}
+	if out.fails >= checkTries {
+		until := at.Add(checkWaitFor)
+		out.until = &until
+	}
+	return out, nil
+}
+
+// waitingRes is the answer to a rider who waits, asked in the rider's app:
+// the wait, not an error; nil when err is something else.
+func waitingRes(err error) *HandoffCheckResult {
+	var e *Error
+	if !errors.As(err, &e) || e.Code != "CHECK_WAIT" {
+		return nil
+	}
+	d, _ := e.Details.(map[string]any)
+	until, _ := d["wait_until"].(*time.Time)
+	return &HandoffCheckResult{Fails: checkTries, WaitUntil: until, Waiting: true}
+}
+
+// orWaiting answers a try that came to a wait in the meantime with the wait.
+func orWaiting(res *HandoffCheckResult, err error) (*HandoffCheckResult, error) {
+	if w := waitingRes(err); w != nil {
+		return w, nil
+	}
+	return res, err
 }
 
 // checkOwn marks the rider's own order checked: the digits typed are its
@@ -365,11 +419,11 @@ func (a *App) checkOwn(ctx context.Context, t ownTask, riderID int64, typed stri
 
 // checkWrong records digits that are no order of the rider's, says whose
 // they are and makes the person wait once they were wrong checkTries times
-// in a row (§5.4, Q6). asked: the order the digits were typed for, none
+// in a row (§5.4, Q6; recordTry counts them). asked: the order the digits were typed for, none
 // from the list; branch: the store to record it under when the digits are
 // nobody's.
 func (a *App) checkWrong(ctx context.Context, branches []int64, asked, branch int64, actor Actor, typed string,
-	fails int, offline bool) (*HandoffCheckResult, error) {
+	offline bool) (*HandoffCheckResult, error) {
 	// a rider's own orders at the counter are not someone else's bag
 	self := int64(0)
 	if actor.Type == "rider" {
@@ -379,21 +433,18 @@ func (a *App) checkWrong(ctx context.Context, branches []int64, asked, branch in
 	if err != nil {
 		return nil, err
 	}
-	res := &HandoffCheckResult{Other: other, Fails: fails + 1}
+	res := &HandoffCheckResult{Other: other}
 	if other != nil {
 		branch = otherBranch
 	}
-	tripped := res.Fails >= checkTries
 	err = a.inTx(ctx, func(tx pgx.Tx) error {
-		at, err := recordTry(ctx, tx, handoffTry{branchID: branch, orderID: asked, matchedID: otherID, actor: actor,
-			typed: typed, offline: offline, tripped: tripped})
+		tried, err := recordTry(ctx, tx, handoffTry{branchID: branch, orderID: asked, matchedID: otherID, actor: actor,
+			typed: typed, offline: offline})
 		if err != nil {
 			return err
 		}
-		if tripped {
-			until := at.Add(checkWaitFor)
-			res.WaitUntil = &until
-		}
+		res.Fails, res.WaitUntil = tried.fails, tried.until
+		tripped := tried.until != nil
 		// the order whose bag it was keeps the story (§8): "Mark typed 919,
 		// stopped"; digits of nobody's go with the order they were typed for
 		on := otherID
@@ -451,14 +502,14 @@ func (a *App) RiderCheck(ctx context.Context, riderID int64, typed string) (*Han
 	switch {
 	case len(hits) == 1:
 		if err := a.checkOwn(ctx, hits[0], riderID, tail, false); err != nil {
-			return nil, err
+			return orWaiting(nil, err)
 		}
 		return &HandoffCheckResult{OK: true, Checked: &hits[0].HandoffOrder}, nil
 	case len(hits) > 1:
 		// nothing went wrong: the rider says which bag it is
 		return &HandoffCheckResult{Choose: handoffOrders(hits)}, nil
 	}
-	return a.checkWrong(ctx, ownBranches(own), 0, own[0].branchID, actor, tail, fails, false)
+	return orWaiting(a.checkWrong(ctx, ownBranches(own), 0, own[0].branchID, actor, tail, false))
 }
 
 // RiderCheckTask checks digits typed on one delivery's page (§5.3). The
@@ -516,20 +567,20 @@ func (a *App) RiderCheckTask(ctx context.Context, taskID, riderID int64, typed s
 	}
 	if this.tail == tail {
 		if err := a.checkOwn(ctx, *this, riderID, tail, false); err != nil {
-			return nil, err
+			return orWaiting(nil, err)
 		}
 		return &HandoffCheckResult{OK: true, Checked: &this.HandoffOrder}, nil
 	}
 	switch {
 	case len(hits) == 1:
 		if err := a.checkOwn(ctx, hits[0], riderID, tail, false); err != nil {
-			return nil, err
+			return orWaiting(nil, err)
 		}
 		return &HandoffCheckResult{Checked: &hits[0].HandoffOrder}, nil
 	case len(hits) > 1:
 		return &HandoffCheckResult{Choose: handoffOrders(hits)}, nil
 	}
-	return a.checkWrong(ctx, []int64{branchID}, orderID, branchID, actor, tail, fails, false)
+	return orWaiting(a.checkWrong(ctx, []int64{branchID}, orderID, branchID, actor, tail, false))
 }
 
 // riderCheckOffline checks again, as a step kept on a phone without signal
@@ -542,7 +593,7 @@ func (a *App) riderCheckOffline(ctx context.Context, taskID, riderID int64, type
 	if tail == "" {
 		return false, errCheckDigits
 	}
-	fails, wait, err := checkStreak(ctx, a.DB, Actor{Type: "rider", ID: riderID})
+	_, wait, err := checkStreak(ctx, a.DB, Actor{Type: "rider", ID: riderID})
 	if err != nil {
 		return false, err
 	}
@@ -560,7 +611,7 @@ func (a *App) riderCheckOffline(ctx context.Context, taskID, riderID int64, type
 		if t.tail == tail {
 			return true, a.checkOwn(ctx, t, riderID, tail, true)
 		}
-		res, err := a.checkWrong(ctx, []int64{t.branchID}, t.OrderID, t.branchID, Actor{Type: "rider", ID: riderID}, tail, fails, true)
+		res, err := a.checkWrong(ctx, []int64{t.branchID}, t.OrderID, t.branchID, Actor{Type: "rider", ID: riderID}, tail, true)
 		if err != nil {
 			return false, err
 		}
@@ -809,7 +860,7 @@ func (a *App) staffCheckAs(ctx context.Context, picks []checkPick, rider int64, 
 				map[string]any{"field": "check_digits", "order_id": n.OrderID, "public_no": n.PublicNo})
 		}
 	}
-	fails, wait, err := checkStreak(ctx, a.DB, actor)
+	_, wait, err := checkStreak(ctx, a.DB, actor)
 	if err != nil {
 		return err
 	}
@@ -822,10 +873,9 @@ func (a *App) staffCheckAs(ctx context.Context, picks []checkPick, rider int64, 
 			if err := a.staffChecked(ctx, n, tail, how != sheetRow, actor); err != nil {
 				return err
 			}
-			fails = 0
 			continue
 		}
-		res, err := a.checkWrong(ctx, []int64{n.branchID}, n.OrderID, n.branchID, actor, tail, fails, false)
+		res, err := a.checkWrong(ctx, []int64{n.branchID}, n.OrderID, n.branchID, actor, tail, false)
 		if err != nil {
 			return err
 		}

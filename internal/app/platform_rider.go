@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"strings"
 	"time"
@@ -311,12 +312,16 @@ func loadPushRiderLogs(ctx context.Context, q Querier, ids []int64, out map[int6
 // after their orders ended, as the customers' are (§5.5): the name and the
 // platform's number of the rider stay, to tell the steps apart.
 func (a *App) maskPushRiders(ctx context.Context) error {
-	const due = `FROM orders o WHERE o.id = x.order_id AND (x.rider_phone <> '' OR x.rider_plate <> '')
+	const due = `FROM orders o WHERE o.id = x.order_id AND (%s)
 		AND (o.fulfillment_status IN ('picked_up', 'delivered') OR o.acceptance_status IN ('cancelled', 'rejected'))
 		AND COALESCE(o.closed_at, o.completed_at, o.updated_at) < now() - make_interval(days => $1)`
-	if _, err := a.DB.Exec(ctx, `UPDATE platform_pushes x SET rider_phone = '', rider_plate = '', rider_was_plate = '' `+due, pushBodyDays); err != nil {
+	// the plate of the rider before goes too, when the one who came after (or
+	// nobody) has neither a number nor a plate (review d70f746 B34-9)
+	if _, err := a.DB.Exec(ctx, `UPDATE platform_pushes x SET rider_phone = '', rider_plate = '', rider_was_plate = '' `+
+		fmt.Sprintf(due, `x.rider_phone <> '' OR x.rider_plate <> '' OR x.rider_was_plate <> ''`), pushBodyDays); err != nil {
 		return wrap("mask the platforms' riders", err)
 	}
-	_, err := a.DB.Exec(ctx, `UPDATE platform_rider_events x SET rider_phone = '', rider_plate = '' `+due, pushBodyDays)
+	_, err := a.DB.Exec(ctx, `UPDATE platform_rider_events x SET rider_phone = '', rider_plate = '' `+
+		fmt.Sprintf(due, `x.rider_phone <> '' OR x.rider_plate <> ''`), pushBodyDays)
 	return wrap("mask the platforms' riders' steps", err)
 }

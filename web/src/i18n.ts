@@ -7,7 +7,9 @@ export type { Locale } from './langs'
 // The page's language. index.html already picked it (the address's language,
 // link ?lang=, cookie, then the browser's languages) and put it on <html data-lang> before the
 // page painted; a language other than Chinese or English has its texts in
-// src/locales/<code>.json, loaded by initLocale() before the app mounts.
+// src/locales/<code>.json. The build deals them out to files by the page that
+// uses them (scripts/texts.mjs): initLocale() loads those of every page before
+// the app mounts, withTexts() those of a page along with its script.
 const first = document.documentElement.dataset.lang
 export const locale = ref<Locale>(isLocale(first) ? first : readCookie() ?? detect(navigator.languages ?? [navigator.language]))
 
@@ -27,12 +29,49 @@ const texts: Partial<Record<Locale, Record<string, string>>> = {}
 // the texts that ship with the build.
 const fixes: Partial<Record<Locale, Record<string, string>>> = {}
 
+// Filled in by the build: the folder of each language's files ("th-1a2b3c4d …"),
+// and which files every page needs.
+const DIRS = '__TEXTS_DIRS__'
+const wanted = new Set(['__TEXTS_FIRST__'])
+const using = new Set<Locale>()
+
 async function load(l: Locale) {
   void loadFixes(l)
-  if (l !== 'zh' && l !== 'en' && !texts[l]) {
-    const f = loaders[`./locales/${l}.json`]
-    if (f) texts[l] = (await f()).default
+  if (l === 'zh' || l === 'en') return
+  using.add(l)
+  if (import.meta.env.DEV) return whole(l)
+  await Promise.all([...wanted].map(list => want(l, list)))
+}
+
+// whole loads a language in one piece: while developing, for the language
+// page, and when one of its files cannot be had.
+async function whole(l: Locale) {
+  const f = loaders[`./locales/${l}.json`]
+  if (f) texts[l] = (await f()).default
+}
+
+// want loads some of a language's files ("3.17"), each once.
+const got: Record<string, Promise<unknown>> = {}
+const want = (l: Locale, list: string) => Promise.all(list.split('.').map(n => got[l + n] ??= part(l, n)))
+async function part(l: Locale, n: string) {
+  const dir = DIRS.split(' ').find(d => d.startsWith(l + '-'))
+  try {
+    const r = await fetch(`${import.meta.env.BASE_URL}assets/texts/${dir}/${n}.json`)
+    if (!r.ok) throw new Error('texts: ' + r.status)
+    const more = await r.json()
+    Object.assign(texts[l] ??= {}, more)
+  } catch {
+    await whole(l).catch(() => { delete got[l + n] }) // tried again with the next page
   }
+}
+
+// withTexts loads a page or a part of one together with its texts. The build
+// puts it around every import() (scripts/texts.mjs); nothing else calls it.
+export function withTexts<T>(script: () => Promise<T>, list: string): Promise<T> {
+  if (!list) return script()
+  wanted.add(list)
+  const ready = Promise.all([...using].map(l => want(l, list)))
+  return script().then(m => ready.then(() => m))
 }
 
 // loadFixes fetches the back office's corrections once per language; the page
@@ -51,7 +90,7 @@ const fixVer = ref(0)
 // textsOf is a language's shipped texts, for the language page.
 export async function textsOf(l: Locale): Promise<Record<string, string>> {
   if (l === 'zh' || l === 'en') return {}
-  await load(l).catch(() => {})
+  await whole(l).catch(() => {})
   return texts[l] ?? {}
 }
 
@@ -368,11 +407,19 @@ export function tIn(l: Locale, key: string, vars: Record<string, string | number
   void textsVer.value
   const e = dict[key]
   void fixVer.value
-  let s = fixes[l]?.[key] ?? (l === 'zh' ? e?.[0] : l === 'en' ? e?.[1] : texts[l]?.[key] ?? e?.[1]) ?? key
+  let s = fixes[l]?.[key] ?? (l === 'zh' ? e?.[0] : l === 'en' ? e?.[1] : texts[l]?.[key] ?? (e && untranslated(l, key, e[1]))) ?? key
   if (s.includes(', plural,')) s = plural(s, vars, l)
   if (pseudo.value) s = pseudoText(s)
   for (const k in vars) s = s.split(`{${k}}`).join(String(vars[k]))
   return s
+}
+
+// A text of the page that its language does not have shows in English, and
+// says so in the console: e2e/langs.cjs fails on that.
+const told = new Set<string>()
+function untranslated(l: Locale, key: string, en: string): string {
+  if (!told.has(l + key)) { told.add(l + key); console.warn(`no ${l} text: ${key}`) }
+  return en
 }
 
 // Pseudo-localisation, for testing layouts (docs/I18N_DESIGN.md §15): a link

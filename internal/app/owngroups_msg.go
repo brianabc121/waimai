@@ -216,18 +216,10 @@ func (a *App) ownGroupSend(ctx context.Context, customerID, groupID int64, in Gr
 			}
 			lastText = cutText(readGOrder(in.Body).S, 80)
 		}
-		// the message answered: one of the group's that is still there, no grey line
-		var replyID, replyCustomer int64
-		if in.ReplyTo > 0 {
-			var kind string
-			err := tx.QueryRow(ctx, `SELECT id, coalesce(customer_id, 0), kind FROM chat_group_messages
-				WHERE group_id=$1 AND seq=$2 AND status IN ('published', 'folded')`, groupID, in.ReplyTo).Scan(&replyID, &replyCustomer, &kind)
-			if isNoRows(err) || err == nil && kind == "sys" {
-				return ErrValidation("the message answered is gone")
-			}
-			if err != nil {
-				return err
-			}
+		// the message answered: one of the group's that is still there and that they read, no grey line
+		replyID, replyCustomer, err := groupReplyTo(ctx, tx, groupID, customerID, in.ReplyTo, ownSees(g.NewSeeDays))
+		if err != nil {
+			return err
 		}
 		// those @-ed: members still in the group, by the numbers of their pages
 		mentions := []int64{}
@@ -319,10 +311,11 @@ func (a *App) ownGroupSend(ctx context.Context, customerID, groupID int64, in Gr
 				return err
 			}
 		}
-		// who is told: everyone, or those @-ed and the one answered (red on their lists, a push unless they said none)
+		// who is told: everyone, or those @-ed and the one answered (red on their lists, a push unless they said none);
+		// nobody who hid the one writing
 		told := map[int64]bool{}
 		if in.AtAll {
-			if _, err := tx.Exec(ctx, `UPDATE chat_group_members SET alert_seq=$2 WHERE group_id=$1 AND left_at IS NULL AND customer_id <> $3`,
+			if _, err := tx.Exec(ctx, `UPDATE chat_group_members m SET alert_seq=$2 WHERE m.group_id=$1 AND m.left_at IS NULL AND m.customer_id <> $3 AND `+notHidden("$3"),
 				groupID, seq, customerID); err != nil {
 				return err
 			}
@@ -334,7 +327,8 @@ func (a *App) ownGroupSend(ctx context.Context, customerID, groupID int64, in Gr
 				if c == 0 || c == customerID || told[c] {
 					continue
 				}
-				tag, err := tx.Exec(ctx, `UPDATE chat_group_members SET alert_seq=$3 WHERE group_id=$1 AND customer_id=$2 AND left_at IS NULL`, groupID, c, seq)
+				tag, err := tx.Exec(ctx, `UPDATE chat_group_members m SET alert_seq=$3 WHERE m.group_id=$1 AND m.customer_id=$2 AND m.left_at IS NULL AND `+notHidden("$4"),
+					groupID, c, seq, customerID)
 				if err != nil {
 					return err
 				}
@@ -342,15 +336,15 @@ func (a *App) ownGroupSend(ctx context.Context, customerID, groupID int64, in Gr
 					continue
 				}
 				told[c] = true
-				if err := enqueueAfter(ctx, tx, "group_alert", groupAlertJob{GroupID: groupID, To: "customer", CustomerID: c, Seq: seq}, groupAlertAfter); err != nil {
+				if err := enqueueAfter(ctx, tx, "group_alert", groupAlertJob{GroupID: groupID, To: "customer", CustomerID: c, Seq: seq, Author: customerID}, groupAlertAfter); err != nil {
 					return err
 				}
 			}
 		}
 		// those who are told of every message, when any of them is due one (a minute apart, ZQ15)
 		var due bool
-		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM chat_group_members WHERE group_id=$1 AND left_at IS NULL AND customer_id <> $2
-			AND (notify_mode = 'all' OR (notify_mode = '' AND $3)) AND (notified_at IS NULL OR notified_at < now() - interval '1 minute'))`,
+		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM chat_group_members m WHERE m.group_id=$1 AND m.left_at IS NULL AND m.customer_id <> $2 AND `+notHidden("$2")+`
+			AND (m.notify_mode = 'all' OR (m.notify_mode = '' AND $3)) AND (m.notified_at IS NULL OR m.notified_at < now() - interval '1 minute'))`,
 			groupID, customerID, g.Members < rules.NotifyAllMax).Scan(&due); err != nil {
 			return err
 		}
@@ -406,10 +400,16 @@ func (a *App) runOwnAlert(ctx context.Context, g *chatGroup, j groupAlertJob, ta
 		if err != nil || !m.in() || m.ReadSeq >= j.Seq || m.NotifyMode == "off" {
 			return err
 		}
+		// hid the one writing in the wait
+		var hid bool
+		if err := a.DB.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM chat_group_hides WHERE group_id=$1 AND customer_id=$2 AND hidden_id=$3)`,
+			g.ID, j.CustomerID, j.Author).Scan(&hid); err != nil || hid {
+			return err
+		}
 		push([]int64{j.CustomerID}, "sys.push.own.at")
 	case "atall":
-		rows, err := a.DB.Query(ctx, `SELECT customer_id FROM chat_group_members WHERE group_id=$1 AND left_at IS NULL
-			AND customer_id IS DISTINCT FROM $2 AND read_seq < $3 AND notify_mode <> 'off'`, g.ID, j.Author, j.Seq)
+		rows, err := a.DB.Query(ctx, `SELECT m.customer_id FROM chat_group_members m WHERE m.group_id=$1 AND m.left_at IS NULL
+			AND m.customer_id IS DISTINCT FROM $2 AND `+notHidden("$2")+` AND m.read_seq < $3 AND m.notify_mode <> 'off'`, g.ID, j.Author, j.Seq)
 		if err != nil {
 			return err
 		}
@@ -419,9 +419,9 @@ func (a *App) runOwnAlert(ctx context.Context, g *chatGroup, j groupAlertJob, ta
 		}
 		push(ids, "sys.push.own.at")
 	case "notify":
-		rows, err := a.DB.Query(ctx, `UPDATE chat_group_members SET notified_at=now() WHERE group_id=$1 AND left_at IS NULL
-			AND customer_id IS DISTINCT FROM $2 AND read_seq < $3 AND (notify_mode = 'all' OR (notify_mode = '' AND $4))
-			AND (notified_at IS NULL OR notified_at < now() - interval '1 minute') RETURNING customer_id`,
+		rows, err := a.DB.Query(ctx, `UPDATE chat_group_members m SET notified_at=now() WHERE m.group_id=$1 AND m.left_at IS NULL
+			AND m.customer_id IS DISTINCT FROM $2 AND `+notHidden("$2")+` AND m.read_seq < $3 AND (m.notify_mode = 'all' OR (m.notify_mode = '' AND $4))
+			AND (m.notified_at IS NULL OR m.notified_at < now() - interval '1 minute') RETURNING m.customer_id`,
 			g.ID, j.Author, j.Seq, g.Members < rules.NotifyAllMax)
 		if err != nil {
 			return err
@@ -467,6 +467,8 @@ Say whether the picture breaks one of these rules:
 2. graphic violence, gore, or a threat of violence
 
 Answer "pass" when it breaks no rule, "suspect" when you cannot tell, "violation" when it clearly breaks a rule. Give the rule's number (0 for pass) and one short reason in Simplified Chinese.`
+
+var errImageUnread = Err(http.StatusServiceUnavailable, "IMAGE_UNREAD", "the picture could not be looked at now; try again later")
 
 // ownGroupImage keeps a member's picture for an own group after the model
 // looked at it: a message's, which goes out unless it clearly breaks a
@@ -526,7 +528,12 @@ func (a *App) ownGroupImage(ctx context.Context, g *chatGroup, customerID int64,
 	note := ""
 	if a.aiReviewOn(crules) {
 		v := a.reviewGroupImageBy(ctx, crules, g, customerID, up.Data, ownImagePrompt)
-		if v.Verdict == "violation" || avatar && v.Verdict == "suspect" {
+		if avatar && v.Verdict == "error" {
+			// the model could not be asked, or did not answer: the group's
+			// picture is seen by anyone with a link, so it waits
+			return nil, errImageUnread
+		}
+		if v.Verdict == "violation" || avatar && v.Verdict != "pass" {
 			e := *errImageRefused
 			e.Details = map[string]any{"rule": v.Rule}
 			return nil, &e

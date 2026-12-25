@@ -125,7 +125,7 @@ async function take() {
   <div class="warm qg">
     <header class="qg-top">
       <div class="row">
-        <img v-if="q?.logo" class="av" :src="q.logo" alt="" />
+        <img v-small="80" v-if="q?.logo" class="av" :src="q.logo" alt="" />
         <div v-else class="av">{{ store.slice(0, 1) || '·' }}</div>
         <div class="grow"><h1 data-testid="qg-store">{{ store || t('qu.g.title') }}</h1>
           <small>{{ q ? (canTake ? t('qu.g.open') : t('qu.g.closed')) : '' }}</small></div>

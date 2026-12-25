@@ -111,6 +111,8 @@ export const waiting = (themes: { review: string; dev?: boolean; state: string }
 export function alertText(a: ThemeAlert, name: string, tr: (k: string, v: Record<string, string | number>) => string): string {
   const f = a.facts
   if (a.kind === 'blocked') return tr('ad.th.al.blocked', { n: name, v: a.version, o: f.opens ?? 0, b: f.bad ?? 0, p: pct(f.bad ?? 0, f.opens ?? 0), s: f.stores ?? 0 })
+  // enough addresses, but most of it told by few of them
+  if (a.kind === 'few_sources' && (f.sources ?? 0) >= (f.need ?? 0)) return tr('ad.th.al.few_same', { n: name, v: a.version, o: f.opens ?? 0, b: f.bad ?? 0, p: pct(f.bad ?? 0, f.opens ?? 0), e: f.each ?? 0, c: f.counted ?? 0 })
   if (a.kind === 'few_sources') return tr('ad.th.al.few', { n: name, v: a.version, o: f.opens ?? 0, b: f.bad ?? 0, p: pct(f.bad ?? 0, f.opens ?? 0), s: f.sources ?? 0, m: f.need ?? 0 })
   return tr('ad.th.al.conversion', { n: name, p: pct(f.checkouts ?? 0, f.adds ?? 0), w: pct(f.week_checkouts ?? 0, f.week_adds ?? 0), d: f.drop ?? 0 })
 }

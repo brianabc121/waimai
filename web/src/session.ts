@@ -3,6 +3,7 @@ import { ApiError, apiScope, get, post } from './api'
 import type { BranchRole, Entry, HQRole, User } from './types'
 import { signOut } from './retry'
 import { t } from './i18n'
+import { signedOut } from './signedOut'
 import { photoKeysToDrop, photoTasks } from './views/work/photoKeys'
 
 // A platform administrator can open one store's back office read-only. The
@@ -255,10 +256,11 @@ export async function logout(): Promise<boolean> {
   // workbench's own (review 5b80f72 F03-35, review 21f1e0c F03-3)
   try {
     const keys = Object.keys(localStorage)
-    for (const k of keys) if (/^work-(points|tasks)/.test(k)) localStorage.removeItem(k)
+    for (const k of keys) if (/^work-(points|tasks)|^post-draft:/.test(k)) localStorage.removeItem(k)
     for (const k of photoKeysToDrop(keys, uid)) localStorage.removeItem(k)
   } catch { /* private mode */ }
   session.user = null
+  signedOut('staff')
   return true
 }
 

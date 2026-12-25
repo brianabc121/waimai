@@ -40,22 +40,34 @@ export async function loadCustomerMemory(force = false) {
 // customerMemoryStale: an order or a round went through, read again next time.
 export function customerMemoryStale() { stale = true }
 
+// changed keeps the list a change answers with, when it is still the same
+// account's: signed out and another in meanwhile, the next customer had the
+// phrases of the one before under their own note (review d70f746 F02…-8).
+async function changed(ask: () => Promise<NoteMemory>): Promise<boolean> {
+  const who = customer.phone
+  const list = await ask()
+  if (!customer.verified || customer.phone !== who) return false
+  customerMemory.value = list
+  readFor = who
+  return true
+}
+
 export async function forgetCustomerNote(field: MemField, text: string) {
   if (customerMemory.value) customerMemory.value = forgetLocal(customerMemory.value, field, text)
-  try { customerMemory.value = await del<NoteMemory>('/customer/note-memory', { field, text }) } catch { await loadCustomerMemory(true) }
+  try { await changed(() => del<NoteMemory>('/customer/note-memory', { field, text })) } catch { await loadCustomerMemory(true) }
 }
 
 // clearCustomerNotes is 清空全部.
 export async function clearCustomerNotes() {
   if (customerMemory.value) customerMemory.value = { ...customerMemory.value, item: [], order: [] }
-  try { customerMemory.value = await del<NoteMemory>('/customer/note-memory/all') } catch { await loadCustomerMemory(true) }
+  try { await changed(() => del<NoteMemory>('/customer/note-memory/all')) } catch { await loadCustomerMemory(true) }
 }
 
 // setRememberNotes is 记住我写的备注 (Q10): off clears what was kept.
 export async function setRememberNotes(on: boolean): Promise<boolean> {
   try {
-    customerMemory.value = await put<NoteMemory>('/customer/note-memory/settings', { remember: on })
-    readFor = customer.phone; stale = false
+    if (!await changed(() => put<NoteMemory>('/customer/note-memory/settings', { remember: on }))) return false
+    stale = false
     return true
   } catch { return false }
 }

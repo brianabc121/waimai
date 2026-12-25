@@ -438,6 +438,22 @@ func keyWebhookTypes(u *app.User) []string {
 	return out
 }
 
+// keyExportKinds are the reports whose exports a key may read (exportPerm):
+// export.ready says of an export what GET /exports/{id} does, so a key for
+// the reconciliation alone does not hear of the bills' (review d70f746 B34-12).
+func keyExportKinds(u *app.User) []string {
+	out := []string{}
+	if len(u.Roles) == 0 {
+		return out
+	}
+	for _, kind := range app.OpenExportKinds {
+		if slices.ContainsFunc(exportPerm(kind), func(p string) bool { return p == needAny || u.Can(u.Roles[0].BranchID, p) }) {
+			out = append(out, kind)
+		}
+	}
+	return out
+}
+
 func keyWebhookActor(c *gin.Context) app.WebhookActor {
 	return app.WebhookActor{Key: openCaller(c).Key}
 }
@@ -747,7 +763,7 @@ func (s *Server) openEvents(c *gin.Context) {
 		}
 		stores = []int64{bid}
 	}
-	l, err := s.App.OpenEventsSince(c, caller.Key.MerchantID, stores, types, since, limit)
+	l, err := s.App.OpenEventsSince(c, caller.Key.MerchantID, stores, types, keyExportKinds(u), since, limit)
 	if err != nil {
 		fail(c, err)
 		return
@@ -1286,6 +1302,18 @@ func (w *WebhookSender) turnWebhooks(ctx context.Context, wg *sync.WaitGroup) {
 		if why := keyStops(t, d.Event); why != "" {
 			_ = a.DropDelivery(ctx, d.ID, why)
 			continue
+		}
+		if t.key != nil && d.Event.ObjectKind == "export" {
+			e, err := a.OpenExportByID(ctx, d.Event.BranchID, d.Event.ObjectID)
+			if err != nil && !gone(err) {
+				log.Printf("webhooks: event %d: %v", d.Event.ID, err)
+				unsent(d, nil, "", heldWords("read the export"))
+				continue
+			}
+			if err == nil && !slices.Contains(keyExportKinds(t.key.User), e.Kind) {
+				_ = a.DropDelivery(ctx, d.ID, "the key that made the address may not read this export")
+				continue
+			}
 		}
 		// the customers' contacts only while the key may see them now
 		pii := t.ep.PII && (t.key == nil || t.key.Key.PII)

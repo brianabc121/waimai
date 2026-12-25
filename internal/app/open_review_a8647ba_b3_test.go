@@ -53,7 +53,7 @@ func TestReviewA8647bEventsInPublishedOrder(t *testing.T) {
 	publish()
 	read := func(since int64) []int64 {
 		t.Helper()
-		l, err := a.OpenEventsSince(ctx, k.MerchantID, nil, nil, since, 100)
+		l, err := a.OpenEventsSince(ctx, k.MerchantID, nil, nil, app.OpenExportKinds, since, 100)
 		noErr(t, err)
 		ids := []int64{}
 		for _, e := range l {

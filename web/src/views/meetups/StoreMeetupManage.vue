@@ -135,7 +135,7 @@ const about = (p: MeetupPerson) => [tab.value === 'out' ? t('hz.mine.' + p.statu
     <div v-if="m" class="ox-split wide">
       <div class="ox-stack">
         <section class="ox-panel sum" data-testid="sm-summary" :data-phase="m.phase">
-          <span class="cv" :style="m.cover ? {} : { background: look.bg }"><img v-if="m.cover" :src="m.cover" alt="" /><i v-else>{{ look.icon }}</i></span>
+          <span class="cv" :style="m.cover ? {} : { background: look.bg }"><img v-small="130" v-if="m.cover" :src="m.cover" alt="" /><i v-else>{{ look.icon }}</i></span>
           <div class="main">
             <b>{{ countText(m) }}<template v-if="progressText(m)"> · {{ progressText(m) }}</template></b>
             <small class="muted">{{ feeText(m) }}<template v-if="m.coupon"> · {{ t('hz.coupon.at_checkin', { what: couponText(m.coupon) }) }}</template></small>
@@ -181,7 +181,7 @@ const about = (p: MeetupPerson) => [tab.value === 'out' ? t('hz.mine.' + p.statu
                   <button type="button" class="btn small" :disabled="busy" @click="decide(p, 'decline')">{{ t('hz.m.decline') }}</button>
                 </template>
                 <button v-else-if="p.status === 'going' && live" type="button" class="btn small" :disabled="busy" data-testid="sm-remove" @click="decide(p, 'remove')">{{ t('hz.m.remove') }}</button>
-                <template v-else-if="p.status === 'going' && m.noshow_open && !p.arrived_at">
+                <template v-else-if="p.status === 'going' && m.noshow_open && !p.arrived_at && !p.noshow_done">
                   <button v-if="p.noshow_at" type="button" class="btn small" :disabled="busy" @click="decide(p, 'clear')">{{ t('hz.ci.undo') }}</button>
                   <button v-else type="button" class="btn small" :disabled="busy" @click="decide(p, 'noshow')">{{ t('hz.ns.mark') }}</button>
                 </template>

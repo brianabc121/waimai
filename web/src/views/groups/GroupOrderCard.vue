@@ -35,7 +35,7 @@ onBeforeUnmount(() => clearTimeout(timer))
   <div class="goc" :class="{ over: !live && c.state !== 'ordered' }" data-testid="gorder-card" :data-state="c.state" role="button" tabindex="0"
     @click.stop="emit('open')" @keydown.enter="emit('open')">
     <div class="goc-head">
-      <img v-if="c.logo" :src="c.logo" alt="" loading="lazy" /><span v-else class="goc-ph">{{ [...c.store][0] }}</span>
+      <img v-small="60" v-if="c.logo" :src="c.logo" alt="" loading="lazy" /><span v-else class="goc-ph">{{ [...c.store][0] }}</span>
       <span class="goc-two"><small>🛒 {{ t('ug.go.title') }} · {{ t('ug.go.way_' + c.service_type) }}<template v-if="c.treat"> · 🎁 {{ t('ug.go.pay_treat') }}</template></small><b>{{ c.store }}</b></span>
     </div>
     <p v-if="c.note" class="goc-note">{{ c.note }}</p>
