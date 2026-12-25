@@ -155,7 +155,7 @@ func readGuideData(ctx context.Context, q Querier, branchID int64) (guideData, e
 		EXISTS (SELECT 1 FROM branch_platforms p WHERE p.branch_id = b.id AND p.enabled),
 		EXISTS (SELECT 1 FROM promotions p WHERE p.branch_id = b.id AND p.status = 'active'
 			AND (p.ends_at IS NULL OR p.ends_at > now())),
-		EXISTS (SELECT 1 FROM posts p WHERE p.branch_id = b.id AND p.author = 'brand' AND p.status IN ('published', 'pending', 'folded')),
+		EXISTS (SELECT 1 FROM posts p WHERE p.branch_id = b.id AND p.author = 'brand' AND p.status IN ('published', 'pending', 'folded') AND p.yp_id IS NULL),
 		EXISTS (SELECT 1 FROM chat_groups g WHERE g.branch_id = b.id AND g.status = 'active' AND g.meetup_id IS NULL),
 		EXISTS (SELECT 1 FROM hire_posts p WHERE p.branch_id = b.id AND p.status <> 'deleted'),
 		(SELECT count(*) FROM menu_items i WHERE i.branch_id = b.id AND i.kind = 'service' AND NOT i.archived AND i.published),

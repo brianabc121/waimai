@@ -13,6 +13,8 @@ import { prettyPhone, telHref, waHref } from '../../dial'
 import { t } from '../../i18n'
 import { catName, langNameYp, openText, whereText, ypError, ypIcon, ypReveal, ypTone, type YpCard, type YpNumbers } from '../../yp'
 import { copyText } from '../../voids'
+import { flush, postEvent } from '../../postStats'
+import { storePath } from '../../site'
 
 const props = defineProps<{ e: YpCard; still?: boolean; small?: boolean }>()
 const route = useRoute(), router = useRouter()
@@ -26,6 +28,12 @@ async function reveal() {
   busy.value = true; error.value = ''
   try { nums.value = await ypReveal(props.e.code) } catch (err) { error.value = ypError(err) }
   busy.value = false
+}
+// a store's 在线点单: its page in the mall, counted as gone in from the directory (HY14, HY47)
+function order() {
+  if (props.still || !props.e.store) return
+  if (props.e.post_id) { postEvent(props.e.post_id, 'enter'); flush() }
+  void router.push(storePath(props.e.store))
 }
 async function copy(n: string) { await copyText(n); copied.value = n; setTimeout(() => { if (copied.value === n) copied.value = '' }, 1500) }
 </script>
@@ -60,6 +68,7 @@ async function copy(n: string) { await copyText(n); copied.value = n; setTimeout
       <small v-if="error" class="bad" data-testid="yp-item-error">{{ error }}</small>
     </div>
     <div class="ypi-end">
+      <a v-if="e.store && !e.hire && !small" class="yb solid" :href="still ? undefined : storePath(e.store)" data-testid="yp-item-order" @click.prevent="order">{{ t('yp.order') }}</a>
       <span class="ypi-n"><span :title="t('yp.recs', { n: e.recs })">👍 {{ e.recs }}</span><span :title="t('yp.comments_n', { n: e.comments })">💬 {{ e.comments }}</span></span>
       <button v-if="e.phones && !nums" type="button" class="yb" :disabled="busy || still" data-testid="yp-reveal" @click="reveal">
         <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2z" /></svg>
@@ -92,6 +101,7 @@ async function copy(n: string) { await copyText(n); copied.value = n; setTimeout
 .ypi-foot b { font-weight: 600; }
 .op-open { color: #23784b; }
 .op-closed, .op-rest { color: #8a7765; }
+.op-paused { color: #a15c07; }
 .yl { background: #fbeee9; color: #a3412f; border-radius: 4px; padding: 0 5px; font-size: 11.5px; }
 .dim { color: #a08f80; }
 .bad { color: var(--red); }

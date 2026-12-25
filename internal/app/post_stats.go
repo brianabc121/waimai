@@ -272,21 +272,21 @@ func (a *App) postStatsOf(ctx context.Context, branchID int64, ids []int64) (map
 // in those days. from and to are days back from now.
 func (a *App) storePostWeek(ctx context.Context, branchID, brandID int64, from, to int, w *StorePostWeek) error {
 	return a.DB.QueryRow(ctx, `SELECT
-		(SELECT count(*) FROM posts WHERE branch_id=$1 AND author='brand' AND status IN ('published', 'pending', 'folded')
+		(SELECT count(*) FROM posts WHERE branch_id=$1 AND author='brand' AND status IN ('published', 'pending', 'folded') AND yp_id IS NULL
 			AND ($2::bigint = 0 OR brand_id = $2) AND publish_at > now() - make_interval(days => $3) AND publish_at <= now() - make_interval(days => $4)),
-		(SELECT coalesce(sum(likes), 0) FROM posts WHERE branch_id=$1 AND author='brand' AND status IN ('published', 'pending', 'folded')
+		(SELECT coalesce(sum(likes), 0) FROM posts WHERE branch_id=$1 AND author='brand' AND status IN ('published', 'pending', 'folded') AND yp_id IS NULL
 			AND ($2::bigint = 0 OR brand_id = $2) AND publish_at > now() - make_interval(days => $3) AND publish_at <= now() - make_interval(days => $4)),
-		(SELECT coalesce(sum(comments), 0) FROM posts WHERE branch_id=$1 AND author='brand' AND status IN ('published', 'pending', 'folded')
+		(SELECT coalesce(sum(comments), 0) FROM posts WHERE branch_id=$1 AND author='brand' AND status IN ('published', 'pending', 'folded') AND yp_id IS NULL
 			AND ($2::bigint = 0 OR brand_id = $2) AND publish_at > now() - make_interval(days => $3) AND publish_at <= now() - make_interval(days => $4)),
 		(SELECT coalesce(sum(s.views), 0) FROM post_stats_daily s JOIN posts p ON p.id = s.post_id
-			WHERE p.branch_id=$1 AND p.author='brand' AND ($2::bigint = 0 OR p.brand_id = $2)
+			WHERE p.branch_id=$1 AND p.author='brand' AND p.yp_id IS NULL AND ($2::bigint = 0 OR p.brand_id = $2)
 			  AND s.day > current_date - $3::int AND s.day <= current_date - $4::int),
 		(SELECT count(*) FROM post_orders po JOIN posts p ON p.id = po.post_id
-			WHERE p.branch_id=$1 AND p.author='brand' AND ($2::bigint = 0 OR p.brand_id = $2)
+			WHERE p.branch_id=$1 AND p.author='brand' AND p.yp_id IS NULL AND ($2::bigint = 0 OR p.brand_id = $2)
 			  AND po.completed_at > now() - make_interval(days => $3) AND po.completed_at <= now() - make_interval(days => $4)),
 		(SELECT coalesce(sum(o.total), 0) FROM post_orders po JOIN posts p ON p.id = po.post_id JOIN orders o ON o.id = po.order_id
 			JOIN branches b ON b.id = $1
-			WHERE p.branch_id=$1 AND p.author='brand' AND ($2::bigint = 0 OR p.brand_id = $2) AND o.currency = b.currency
+			WHERE p.branch_id=$1 AND p.author='brand' AND p.yp_id IS NULL AND ($2::bigint = 0 OR p.brand_id = $2) AND o.currency = b.currency
 			  AND po.completed_at > now() - make_interval(days => $3) AND po.completed_at <= now() - make_interval(days => $4))`,
 		branchID, brandID, from, to).Scan(&w.Posts, &w.Likes, &w.Comments, &w.Views, &w.Orders, &w.Amount)
 }
@@ -308,7 +308,7 @@ const postNudgeDays = 3
 func (a *App) StorePostNudge(ctx context.Context, branchID int64) (*PostNudge, error) {
 	var last *time.Time
 	var preparing, fresh bool
-	err := a.DB.QueryRow(ctx, `SELECT (SELECT max(publish_at) FROM posts WHERE branch_id = b.id AND author = 'brand'
+	err := a.DB.QueryRow(ctx, `SELECT (SELECT max(publish_at) FROM posts WHERE branch_id = b.id AND author = 'brand' AND yp_id IS NULL
 			AND status IN ('published', 'pending', 'folded', 'removed', 'deleted') AND publish_at <= now()),
 		b.opened_at IS NULL, coalesce(b.opened_at > now() - interval '7 days', false)
 		FROM branches b WHERE b.id = $1`, branchID).Scan(&last, &preparing, &fresh)
