@@ -359,3 +359,76 @@ func TestYpUpkeepOverHTTP(t *testing.T) {
 		t.Fatalf("shown again: %v", p)
 	}
 }
+
+// 站内咨询 over HTTP (§22.5): the first message opens it, both sides read
+// and write it, the inbox lists it, a report and a block, someone else
+// reads nothing. The rules are in internal/app/yp_ask_test.go.
+func TestYpAskOverHTTP(t *testing.T) {
+	ctx := context.Background()
+	f := newFixture(t)
+	cc := fmt.Sprintf("Y%c", 'A'+rand.IntN(26))
+	lat, lng := -60+rand.Float64()*30, -170+rand.Float64()*40
+	if _, err := a.DB.Exec(ctx, `UPDATE branches SET country_code=$2, province='P', city=$3, lat=$4, lng=$5, opened_at=now(),
+		mall_listed=true, mall_hidden=false WHERE id=$1`, f.branchID, cc, uniq("City"), lat, lng); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.DB.Exec(ctx, `INSERT INTO plaza_countries (country_code, merge_km) VALUES ($1, 0) ON CONFLICT (country_code) DO NOTHING`, cc); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		_, _ = a.DB.Exec(context.Background(), `DELETE FROM plaza_countries WHERE country_code=$1`, cc)
+	})
+	anon, keeper, bob, eve := newClient(t), verifiedCustomer(t), verifiedCustomer(t), verifiedCustomer(t)
+	for _, c := range []*client{keeper, bob, eve} {
+		c.want(200, "", "POST", "/customer/community/join", map[string]any{"age_ok": true, "rules_ok": true})
+		if _, err := a.DB.Exec(ctx, `UPDATE customers SET created_at = now() - interval '30 days' WHERE phone=$1`, c.want(200, "", "GET", "/customer/me", nil)["phone"]); err != nil {
+			t.Fatal(err)
+		}
+	}
+	e := keeper.want(200, "", "POST", "/customer/yp", map[string]any{"kind": "business", "own": true, "category": "movers",
+		"name": "顺风搬家 " + uniq("m"), "phones": []string{fmt.Sprintf("+63977%07d", rand.IntN(1e7))}, "place_mode": "shop", "address": "Ayala Ave 1",
+		"at": []float64{lat + 0.01, lng}, "hours": map[string]any{"mode": "24h"}, "notes_ok": true, "not_same": true}, "Idempotency-Key", uniq("k"))
+	code := e["code"].(string)
+	if page := bob.want(200, "", "GET", "/yp/entries/"+code, nil); page["ask"] != true || page["ask_id"] != nil {
+		t.Fatalf("its page: %v", page)
+	}
+	anon.want(403, "PHONE_NOT_VERIFIED", "POST", "/yp/entries/"+code+"/ask", map[string]any{"body": "你好"})
+	bob.want(422, "LINK_BLOCKED", "POST", "/yp/entries/"+code+"/ask", map[string]any{"body": "看 https://bit.ly/x"})
+	id := int64(bob.want(200, "", "POST", "/yp/entries/"+code+"/ask", map[string]any{"body": "周六能搬吗", "client_id": "a1"})["id"].(float64))
+	if page := bob.want(200, "", "GET", "/yp/entries/"+code, nil); int64(page["ask_id"].(float64)) != id {
+		t.Fatalf("the page opens it again: %v", page["ask_id"])
+	}
+	at := fmt.Sprintf("/customer/yp-asks/%d", id)
+	kv := keeper.want(200, "", "GET", at, nil)
+	if kv["side"] != "keeper" || kv["entry"].(map[string]any)["code"] != code || len(kv["messages"].([]any)) != 1 {
+		t.Fatalf("the keeper's side: %v", kv)
+	}
+	inbox := func(c *client) map[string]any {
+		for _, r := range c.want(200, "", "GET", "/customer/inbox", nil)["rows"].([]any) {
+			if row := r.(map[string]any); row["kind"] == "yp" && int64(row["id"].(float64)) == id {
+				return row
+			}
+		}
+		return nil
+	}
+	if row := inbox(keeper); row == nil || row["unread"].(float64) != 1 || row["yp"].(map[string]any)["code"] != code {
+		t.Fatalf("the keeper's inbox: %v", row)
+	}
+	keeper.want(200, "", "POST", at+"/read", nil)
+	if row := inbox(keeper); row == nil || row["unread"].(float64) != 0 {
+		t.Fatalf("read: %v", row)
+	}
+	sent := keeper.want(200, "", "POST", at+"/messages", map[string]any{"body": "可以，先付定金 300", "client_id": "k1"})
+	keeper.want(200, "", "POST", at+"/typing", nil)
+	bv := bob.want(200, "", "GET", at, nil)
+	if bv["side"] != "asker" || len(bv["messages"].([]any)) < 2 {
+		t.Fatalf("the asker's side: %v", bv)
+	}
+	eve.want(404, "DEAL_NOT_FOUND", "GET", at, nil)
+	eve.want(404, "DEAL_NOT_FOUND", "POST", at+"/messages", map[string]any{"body": "我也来"})
+	bob.want(200, "", "POST", at+"/report", map[string]any{"message_id": sent["id"], "reason": "scam"})
+	keeper.want(200, "", "POST", at+"/block", map[string]any{"on": true})
+	bob.want(409, "DEAL_BLOCKED", "POST", at+"/messages", map[string]any{"body": "还在吗"})
+	keeper.want(200, "", "POST", at+"/block", map[string]any{"on": false})
+	bob.want(200, "", "POST", at+"/messages", map[string]any{"body": "那周日呢"})
+}

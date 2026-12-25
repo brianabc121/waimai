@@ -318,6 +318,9 @@ const (
 	ownTransferFor = 7 * 24 * time.Hour
 	// ownReadAfter: how long those of a closed group can still read it (§7.6)
 	ownReadAfter = 30 * 24 * time.Hour
+	// ownListMore: the groups on a customer's list beyond how many they may be
+	// in, meetups' and those closed over them (review d70f746 B48-21)
+	ownListMore = 100
 )
 
 var (
@@ -383,7 +386,7 @@ func ownMaxMembers(ctx context.Context, q Querier, r OwnRules, g *chatGroup) (in
 	var joined time.Time
 	var hasOrder bool
 	err := q.QueryRow(ctx, `SELECT c.created_at, EXISTS (SELECT 1 FROM orders o WHERE o.customer_id = c.id
-		AND o.fulfillment_status IN ('delivered', 'picked_up')) FROM customers c WHERE c.id=$1`, g.OwnerID).Scan(&joined, &hasOrder)
+		AND `+levelDoneSQL+`) FROM customers c WHERE c.id=$1`, g.OwnerID).Scan(&joined, &hasOrder)
 	if isNoRows(err) {
 		return r.MaxMembers, nil
 	}
@@ -900,7 +903,7 @@ func (a *App) myOwnGroups(ctx context.Context, customerID int64) ([]MyGroup, err
 		FROM chat_groups g JOIN chat_group_members m ON m.group_id = g.id
 		WHERE g.kind = 'own' AND m.customer_id=$1
 			AND (m.left_at IS NULL OR (m.left_how = 'dissolved' AND g.dissolved_at > now() - make_interval(secs => $3)))
-		ORDER BY coalesce(g.last_at, m.joined_at) DESC LIMIT 100`, customerID, rules.RequestHours, ownReadAfter.Seconds())
+		ORDER BY coalesce(g.last_at, m.joined_at) DESC LIMIT $4`, customerID, rules.RequestHours, ownReadAfter.Seconds(), rules.MaxIn+ownListMore)
 	if err != nil {
 		return nil, err
 	}

@@ -517,6 +517,18 @@ func (a *App) HQSaveSettings(ctx context.Context, s *HQScope, by *User, in []HQS
 		if sameTemplate(old, tmpl) {
 			return nil
 		}
+		// a look painted with a colour scheme the platform has put away is not
+		// handed down anew; one that is already goes on (as at one store,
+		// needPresetOffered; review d70f746 B38…-5)
+		for key, t := range tmpl {
+			l := t.Value.Look
+			if l == nil || !l.presetPutAway() {
+				continue
+			}
+			if was := old[key].Value.Look; was == nil || was.Theme != l.Theme || was.Preset != l.Preset {
+				return errPresetGone()
+			}
+		}
 		if _, err := tx.Exec(ctx, `DELETE FROM hq_settings WHERE merchant_id=$1`, s.MerchantID); err != nil {
 			return err
 		}

@@ -393,7 +393,8 @@ const videos = useChatVideos({
   base: () => info.value ? base.value : '',
   title: () => peerName.value,
   ping: () => () => typingAt(base.value)('video'),
-  reply: () => { const q = quoting.value; quoting.value = null; return q ? String(q.id) : '' },
+  reply: () => quoting.value ? String(quoting.value.id) : '',
+  answered: id => { if (String(quoting.value?.id) === id) quoting.value = null },
   blocked: () => !info.value?.can_send,
   say: s => acts.say(s),
   on: () => !!info.value?.video,
@@ -628,7 +629,7 @@ function goBack() {
     <LocationView v-if="viewing?.loc && info" :loc="viewing.loc" :title="locTitle(viewing.loc, whoAt(viewing))" :when="t('lc.at', { t: clock(viewing.sent_at) })"
       :dest="info.dest" :mode="side === 'customer' ? 'walking' : 'driving'" :track="side === 'customer' && info.delivering ? info.token : undefined" @close="viewing = null" />
     <PhotoSend v-if="photos" :files="photos" :to="peerName" @close="photos = null" @send="sendPhotos" />
-    <ChatVideoPick v-if="videos.looking.value" :it="videos.looking.value" @close="videos.looking.value = null" />
+    <ChatVideoPick v-if="videos.looking.value" :it="videos.looking.value" @sent="videos.sent" @close="videos.looking.value = null" />
     <RiderCard v-if="card && info && side === 'customer'" :name="peerName" :store="info.store" :no="info.public_no" :delivering="info.delivering" :token="info.token" @close="card = false" />
     <MediaViewer v-if="picAt >= 0 && pics.length" :pics="pics" :start="picAt" :title="peerName" @close="picAt = -1" @locate="locate" />
     <StickerBig v-if="bigMsg" :view="bigMsg" :side="stickerSide" :send="!!info?.can_send" :send-label="t('stk.send_same')" @send="sendSame" @locked="stkLocked" @close="bigMsg = null" />

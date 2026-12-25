@@ -291,7 +291,10 @@ func TestReviewR12B4ExportsGivenUp(t *testing.T) {
 		t.Fatalf("it is %+v", e)
 	}
 	// 366 days, both counted, and no more
-	_, err = a.NewOpenExport(ctx, s.branchID, 0, "bills", "2025-01-01", "2026-01-01", "")
+	e, err = a.NewOpenExport(ctx, s.branchID, 0, "bills", "2025-01-01", "2026-01-01", "")
+	noErr(t, err)
+	// not left waiting: the next to build the exports would make it too
+	_, err = a.DB.Exec(ctx, `DELETE FROM open_exports WHERE id=$1`, e.ID)
 	noErr(t, err)
 	_, err = a.NewOpenExport(ctx, s.branchID, 0, "bills", "2025-01-01", "2026-01-02", "")
 	wantCode(t, err, "RANGE_TOO_LONG")

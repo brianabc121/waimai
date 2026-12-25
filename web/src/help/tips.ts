@@ -9,7 +9,7 @@ import { customer } from '../customer'
 import { session } from '../session'
 import { lastChime } from '../tones'
 import { txt, type Entry } from './catalog'
-import { helper, type Prefs, save, said as saidLine, tipPath, visitor } from './helper'
+import { helper, type Prefs, save, said as saidLine, stir, tipPath, visitor } from './helper'
 import { ended, fresh0, localDay, may, MIN, night, pick, said, SHOW_FOR, stopped, AWAY, type Clock, type Mine, type Outcome, type Tip } from './idle'
 import { busyNow, quietPage } from './quiet'
 import { reach } from './reach'
@@ -21,7 +21,8 @@ import './tipStrings'
 // the keyboard is on it (ZS48)
 export const bubble = reactive({ tip: null as Tip | null, intro: false, at: 0, held: false })
 
-const clock: Clock = { act: Date.now(), page: Date.now(), back: 0 }
+// from HelperStub's count: HelperRoot, and this with it, is loaded in a stop
+const clock: Clock = { act: stir.act, page: stir.page, back: 0 }
 let hiddenAt = 0
 // spoke: one tip a stop on a page (ZS44): the next waits for a move
 let spoke = false

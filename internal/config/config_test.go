@@ -197,7 +197,8 @@ func TestProductionProblems(t *testing.T) {
 // DB_MAX_CONNS: each process's connections (docs/DEPLOY.md §10.5); 0, the
 // default of the pool, when it is empty or not a number above zero.
 func TestDBMaxConns(t *testing.T) {
-	for in, want := range map[string]int{"": 0, "abc": 0, "-3": 0, "0": 0, " 12 ": 12, "20": 20} {
+	for in, want := range map[string]int{"": 0, "abc": 0, "-3": 0, "0": 0, " 12 ": 12, "20": 20, "1000": 1000, "3000000000": 1000, "99999999999999999999": 1000,
+		"-99999999999999999999": 0} {
 		if got := dbMaxConns(in); got != want {
 			t.Errorf("DB_MAX_CONNS=%q: %d, want %d", in, got, want)
 		}

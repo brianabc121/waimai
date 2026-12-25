@@ -167,7 +167,7 @@ func bind(c *gin.Context, v any) bool {
 	}
 	if err := binding.JSON.BindBody(raw, v); err != nil {
 		// where it does not fit (bind_field.go)
-		fail(c, bindError(raw, err))
+		fail(c, bindError(raw, err, strings.HasPrefix(c.FullPath(), "/open/")))
 		return false
 	}
 	return true
@@ -918,6 +918,7 @@ func (s *Server) Router() *gin.Engine {
 	s.ownGroupRoutes(api, admin)
 	s.meetupRoutes(api, admin)
 	s.ypRoutes(api, auth, admin)
+	s.homesRoutes(api, admin)
 	s.fxRoutes(api, admin)
 	s.storeMeetupRoutes(auth)
 	s.hireRoutes(api, auth, admin)

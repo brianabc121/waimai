@@ -188,8 +188,8 @@ const snip = (h: ConvHit) => snippet(h.text ?? '', needle.value)
 const keyOf = (r: InboxRow) => `${r.kind}-${convId(r)}`
 const num = (n: number) => n > 99 ? '99+' : String(n)
 // the test ids the list had before, kept for each kind
-const TID: Record<InboxRow['kind'], string> = { store: 'chat-row', support: 'chat-row-support', rider: 'rider-chat-row', group: 'group-row', deal: 'listing-chat-row', job: 'job-chat-row', hiring: 'hiring-chat-row', dm: 'dm-row', notices: 'notices-row' }
-const UNREAD_TID: Record<InboxRow['kind'], string> = { store: 'chat-row-unread', support: 'chat-row-unread', rider: 'rider-chat-row-unread', group: 'group-row-unread', deal: 'listing-chat-unread', job: 'job-chat-unread', hiring: 'hiring-chat-unread', dm: 'dm-row-unread', notices: 'notices-unread' }
+const TID: Record<InboxRow['kind'], string> = { store: 'chat-row', support: 'chat-row-support', rider: 'rider-chat-row', group: 'group-row', deal: 'listing-chat-row', job: 'job-chat-row', hiring: 'hiring-chat-row', dm: 'dm-row', yp: 'yp-chat-row', notices: 'notices-row' }
+const UNREAD_TID: Record<InboxRow['kind'], string> = { store: 'chat-row-unread', support: 'chat-row-unread', rider: 'rider-chat-row-unread', group: 'group-row-unread', deal: 'listing-chat-unread', job: 'job-chat-unread', hiring: 'hiring-chat-unread', dm: 'dm-row-unread', yp: 'yp-chat-unread', notices: 'notices-unread' }
 function initial(s: string) { return [...(s || '·')][0] }
 
 // ---- opening, the swipe, the long press ----
@@ -391,8 +391,9 @@ function back() { void router.replace('/messages') }
             <svg v-else-if="r.kind === 'rider'" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="6" cy="17" r="3" /><circle cx="18" cy="17" r="3" /><path d="M6 17l3.5-7h5l3.5 7M9.5 10L8 7H5.5M14.5 10l1-3H18" /></svg>
             <GroupAva v-else-if="r.kind === 'group' && r.group?.kind === 'own'" :name="r.group.name" :avatar="r.group.avatar" :faces="r.group.faces" :size="48" />
             <template v-else-if="r.kind === 'group'"><img v-small="60" v-if="pic(r.group?.brand.logo)" :src="r.group!.brand.logo" alt="" @error="noPic(r.group!.brand.logo)" /><template v-else>{{ initial(r.group?.brand.name ?? '') }}</template><i class="q">{{ t('grp.mark') }}</i></template>
-            <template v-else-if="r.kind === 'deal'"><img v-small="60" v-if="r.deal?.listing.cover" :src="r.deal.listing.cover.url" alt="" /><template v-else>{{ initial(rowName(r)) }}</template></template>
+            <template v-else-if="r.kind === 'deal'"><img v-small="60" v-if="(r.deal?.house ?? r.deal?.listing)?.cover" :src="(r.deal!.house ?? r.deal!.listing).cover!.url" alt="" /><template v-else>{{ initial(rowName(r)) }}</template></template>
             <template v-else-if="r.kind === 'dm'"><img v-if="r.dm && avatarOf(r.dm.other)" :src="avatarOf(r.dm.other)" alt="" /><template v-else>{{ initial(rowName(r)) }}</template></template>
+            <template v-else-if="r.kind === 'yp'"><img v-if="r.yp && avatarOf(r.yp.other)" :src="avatarOf(r.yp.other)" alt="" /><template v-else>{{ initial(rowName(r)) }}</template></template>
             <svg v-else-if="r.kind === 'notices'" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 16V11a6 6 0 0 1 12 0v5l2 2H4z" /><path d="M10 20a2 2 0 0 0 4 0" /></svg>
             <template v-else>{{ initial(rowName(r)) }}</template>
             <i v-if="r.presence?.online" class="ix-on" data-testid="inbox-online" aria-hidden="true"></i>
@@ -553,6 +554,7 @@ function back() { void router.replace('/messages') }
 .ava.a-deal { background: linear-gradient(135deg, #d7c6b0, #9f8a72); }
 .ava.a-job, .ava.a-hiring { background: #5b6b8a; }
 .ava.a-dm { background: #3e8f73; }
+.ava.a-yp { background: #8a6d4f; }
 .ava .q { position: absolute; inset-inline-end: -4px; bottom: -3px; background: var(--gold); color: var(--red); font-size: 9px; line-height: 14px; padding: 0 3px; border-radius: 4px; border: 1.5px solid var(--paper); font-style: normal; }
 .mid { flex: 1; min-width: 0; display: grid; gap: 1px; }
 .nm { display: flex; gap: 6px; align-items: center; min-width: 0; font-size: 15.5px; }

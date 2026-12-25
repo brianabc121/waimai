@@ -331,7 +331,7 @@ func (a *App) ListMerchants(ctx context.Context, f MerchantFilter) (*MerchantLis
 			OR ($5 = 'preparing' AND EXISTS (SELECT 1 FROM branches b WHERE b.merchant_id = m.id AND b.deleted_at IS NULL AND b.opened_at IS NULL)))`
 	const statusIs = `(CASE WHEN $2 = '' THEN m.deleted_at IS NULL ELSE ` + merchantStatus + ` = $2 END)`
 	out := &MerchantList{Items: []MerchantRow{}, Counts: map[string]int{"active": 0, "suspended": 0, "deleted": 0}}
-	pat, ph := like(f.Q), phoneSearch(f.Q)
+	pat, ph := like(f.Q), phoneLook(f.Q)
 
 	rows, err := a.DB.Query(ctx, `SELECT `+merchantStatus+`, count(*) FROM merchants m WHERE `+
 		strings.NewReplacer("$5", "$2", "$P", "$3").Replace(match)+` GROUP BY 1`, pat, f.Kind, ph)

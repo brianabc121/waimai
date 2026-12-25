@@ -158,19 +158,19 @@ func TestTune(t *testing.T) {
 		}
 		return v
 	}
-	run(`ALTER DATABASE ` + name + ` SET jit = on`)
+	run(`ALTER DATABASE ` + name + ` SET jit = off`)
 	notes, err := Tune(ctx, guest)
-	if err != nil || len(notes) < 2 || !strings.Contains(notes[0], "ALTER DATABASE "+name+" SET jit = off") {
+	if err != nil || len(notes) < 2 || !strings.Contains(notes[0], "ALTER DATABASE "+name+" SET jit = on") {
 		t.Fatalf("as a user who may not: %q %v", notes, err)
 	}
-	if jit() != "on" {
-		t.Fatal("a user who may not turned jit off")
+	if jit() != "off" {
+		t.Fatal("a user who may not turned jit on")
 	}
 	if notes, err = Tune(ctx, owner); err != nil || len(notes) != 2 {
 		t.Fatalf("as the owner: %q %v", notes, err)
 	}
-	if jit() != "off" {
-		t.Fatal("jit is still on")
+	if jit() != "on" {
+		t.Fatal("jit is still off")
 	}
 	if notes, err = Tune(ctx, owner); err != nil || len(notes) != 0 {
 		t.Fatalf("a second time: %q %v", notes, err)

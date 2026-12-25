@@ -3,6 +3,12 @@ import { apiScope } from './api'
 
 const inView = () => typeof document === 'undefined' || document.visibilityState === 'visible'
 
+// what a refresh and a heartbeat carry: how much this page was told so far;
+// the orders that changed, when nothing else did; whether hints arrive at all
+function told(e: Event): { n: number; orders?: number[]; hears?: boolean } {
+  try { return { n: 0, ...JSON.parse((e as MessageEvent).data) } } catch { return { n: 0 } }
+}
+
 // useEvery runs fn every `ms` milliseconds for as long as the component is
 // there. In a tab nobody sees it does not run; back in view it runs at once
 // when a turn was missed (docs/PERFORMANCE_DESIGN.md P15).
@@ -15,8 +21,16 @@ export function useEvery(ms: number, fn: () => unknown) {
   onScopeDispose(() => { window.clearInterval(timer); document.removeEventListener('visibilitychange', back) })
 }
 
-// the server's beats come every 20 s; more orders at once than MOST, and the whole list is read
-const SILENT = 65000, MOST = 20
+// The server's heartbeat comes every 20 s (internal/httpapi/sse.go): without
+// one for BEATS nobody counts on having missed nothing, and after SILENT the
+// stream is opened again.
+const BEATS = 45_000, SILENT = 65_000
+// more orders at once than MOST, and the whole list is read
+const MOST = 20
+// A screen whose stream says that it missed nothing reads everything again
+// this often all the same: for what only the clock changes, and for a change
+// nobody told of.
+const WHOLE = 5 * 60_000
 
 // aboutOrders says that a 'live-refresh' was only about some orders: nothing
 // changed in the chats, the person's rights or the store
@@ -32,8 +46,13 @@ export const aboutOrders = (e: Event) => !!(e as CustomEvent<{ orders?: number[]
 // orders reads just those (docs/PERFORMANCE_DESIGN.md P14); what the person
 // does on the page, the poll (then every minute) and a stream opened again
 // still read everything, so that a hint lost or naming too few is made good.
+// `told`: every change of what this screen shows is told of (each write behind
+// it notifies the store, docs/RECOMPUTE_DESIGN.md §6.3). The slow poll then
+// reads only when the heartbeat says that a hint was missed, and every five
+// minutes. As a function: whether that holds of what it shows now. Leave it
+// out when not sure: the screen polls as before.
 export function useLive(url: () => string | null, refresh: () => Promise<void> | void,
-  opt: { quiet?: boolean; every?: number; orders?: (ids: number[]) => Promise<void> } = {}) {
+  opt: { quiet?: boolean; every?: number; orders?: (ids: number[]) => Promise<void>; told?: boolean | (() => boolean) } = {}) {
   const online = ref(true)
   const lastSync = ref<Date | null>(null)
   // what the latest read failed with; empty after a good one
@@ -49,6 +68,9 @@ export function useLive(url: () => string | null, refresh: () => Promise<void> |
   let heard = 0
   // when the latest read began, and whether the stream's opening relied on it
   let began = 0, relied = false
+  // what this page was told so far, and whether the last heartbeat said that hints arrive
+  let seen = 0, hears = false
+  const upToDate = () => (typeof opt.told === 'function' ? opt.told() : opt.told) && online.value && !error.value && hears && Date.now() - heard < BEATS && Date.now() - began < WHOLE
 
   async function hinted(ids?: number[]) { if (!opt.quiet || inView()) await run(ids) }
 
@@ -81,7 +103,8 @@ export function useLive(url: () => string | null, refresh: () => Promise<void> |
     timer = window.setTimeout(() => {
       // a stream that went silent without the browser noticing: open it again
       if (online.value && heard && Date.now() - heard > SILENT) { online.value = false; heard = 0; reconnect() }
-      void hinted(); schedule()
+      if (!upToDate()) void hinted()
+      schedule()
     }, online.value ? opt.every ?? (opt.orders ? 60000 : 30000) : 5000)
   }
 
@@ -95,6 +118,8 @@ export function useLive(url: () => string | null, refresh: () => Promise<void> |
     // (docs/PERFORMANCE_DESIGN.md P16).
     es.addEventListener('ready', e => {
       online.value = true
+      seen = 0
+      hears = false
       let s = 0
       try { s = JSON.parse((e as MessageEvent).data).unchanged_s ?? 0 } catch { /* read again */ }
       if ((running || !error.value) && began && Date.now() - began < s * 1000) relied = running
@@ -104,12 +129,22 @@ export function useLive(url: () => string | null, refresh: () => Promise<void> |
     // the hint is also passed on to whatever else on the page counts things (the unread chats in the navigation)
     es.addEventListener('refresh', e => {
       if (heard) heard = Date.now()
-      let ids: number[] | undefined
-      try { ids = JSON.parse((e as MessageEvent).data).orders } catch { /* everything */ }
+      const { n, orders } = told(e)
+      // the one before did not arrive: everything
+      const ids = n === seen + 1 && orders?.length ? orders : undefined
+      seen = n
       void hinted(opt.orders && ids)
       window.dispatchEvent(new CustomEvent('live-refresh', { detail: { orders: ids } }))
     })
-    es.addEventListener('beat', () => { heard = Date.now() })
+    // the heartbeat: a hint that did not arrive is made up for now
+    es.addEventListener('beat', e => {
+      const b = told(e)
+      heard = Date.now()
+      hears = !!b.hears
+      if (b.n === seen) return
+      seen = b.n
+      void hinted()
+    })
     // "正在输入…" carries its data and needs no read (im/typing.ts)
     es.addEventListener('typing', e => {
       try { window.dispatchEvent(new CustomEvent('live-typing', { detail: JSON.parse((e as MessageEvent).data) })) } catch { /* only a hint */ }

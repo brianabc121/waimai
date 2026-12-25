@@ -52,6 +52,13 @@ func TestRules(t *testing.T) {
 		// a little word written twice; the words that are so
 		{"twice", "停电的的时间改了了", []one{{"的的", "的"}, {"了了", "了"}}},
 		{"twice", "不了了之，受不了了，是是非非，的的确确，妈妈", nil},
+		// the end of a word and the beginning of the next (review d70f746 B25…-24)
+		{"twice", "为了了解情况，除了了解，那是我的的士，走了了", []one{{"了了", "了"}}},
+		{"date", "三天后天气转晴，两周后天气转凉，后天停水", []one{{"后天", "-"}}},
+		// the two brackets of a pair go together, or stay (B25…-25)
+		{"punct", "菲律宾移民局(BI)。", []one{{"(", "（"}, {")", "）"}}},
+		{"punct", "BI (Bureau of Immigration) says", nil},
+		{"punct", "BI (移民局的总部) says", []one{{"(", "（"}, {") ", "）"}}},
 		// Latin punctuation in Chinese; not in numbers, times or Latin
 		{"punct", "停电,影响 3 个区.时间:上午", []one{{",", "，"}, {".", "。"}, {":", "："}}},
 		{"punct", "停电, 影响", []one{{", ", "，"}}},

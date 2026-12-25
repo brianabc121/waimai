@@ -8,7 +8,9 @@ import { lastLine, lastTick, type ChatThread } from './chat'
 import { riderLastLine, type RiderChatCard } from './riderChat'
 import { groupLastLine, type MyGroup } from './groups'
 import { dealLast, phaseName, type DealRow } from './market'
+import './homesNav' // a home's conversation
 import { dmLast, dmPath, type DMRow } from './dm'
+import { ypChatLast, ypChatPath, type YpChatRow } from './yp'
 import { brandName, statusName, type MyApplication } from './jobs'
 import type { HiringConv } from './personHire'
 import { messageText, type Message } from './views/me/me'
@@ -18,7 +20,8 @@ import './cardSends' // the store's offer line
 
 // hiring: an application to the customer's own job (docs/OPEN_HIRING_DESIGN.md §9)
 // dm: a private chat with a group mate (docs/USER_GROUP_DESIGN.md §21)
-export type InboxKind = 'store' | 'support' | 'rider' | 'group' | 'deal' | 'job' | 'hiring' | 'dm' | 'notices'
+// yp: a conversation of a 黄页 entry, 站内咨询 (docs/YELLOW_PAGES_DESIGN.md HY13)
+export type InboxKind = 'store' | 'support' | 'rider' | 'group' | 'deal' | 'job' | 'hiring' | 'dm' | 'yp' | 'notices'
 export interface InboxFace { slug?: string; name: string; name_en?: string; logo?: string; color?: string }
 export interface InboxRow {
   kind: InboxKind; id: number; at: string
@@ -27,7 +30,7 @@ export interface InboxRow {
   pinned: boolean; muted: boolean; muted_until?: string; archived: boolean; marked: boolean
   active: boolean; closed: boolean
   presence?: Presence // whether the other side is online, or when they were (docs/IM_UX_DESIGN.md §6.18)
-  store?: ChatThread; face?: InboxFace; rider?: RiderChatCard; group?: MyGroup; deal?: DealRow; job?: MyApplication; hiring?: HiringConv; dm?: DMRow; notice?: Message
+  store?: ChatThread; face?: InboxFace; rider?: RiderChatCard; group?: MyGroup; deal?: DealRow; job?: MyApplication; hiring?: HiringConv; dm?: DMRow; yp?: YpChatRow; notice?: Message
 }
 export interface Inbox { rows: InboxRow[]; unread: number; archived_unread: number; pins: number }
 export interface InboxPrefIn { pin?: boolean; mute?: '8h' | '1w' | 'always' | 'off'; archive?: boolean; unread?: boolean; delete?: boolean }
@@ -74,6 +77,7 @@ export function rowName(r: InboxRow): string {
     case 'job': return r.job ? brandName(r.job.job.store.brand) : ''
     case 'hiring': return r.hiring?.name || t('ix.them')
     case 'dm': return r.dm?.other.name ?? ''
+    case 'yp': return r.yp?.other.name ?? ''
     case 'notices': return t('ix.notices')
   }
 }
@@ -90,6 +94,7 @@ export function rowLast(r: InboxRow): string {
     case 'hiring': return !r.hiring ? '' : r.hiring.last_text === '[recalled]' ? t(r.hiring.last_sender === 'me' ? 'ix.recalled_me' : 'ix.recalled_them')
       : (r.hiring.last_sender === 'me' ? t('ch.you') : '') + dealLast(r.hiring.last_text)
     case 'dm': return r.dm ? dmLast(r.dm) : ''
+    case 'yp': return r.yp ? ypChatLast(r.yp) : ''
     case 'notices': return r.notice ? messageText(r.notice).title : ''
   }
 }
@@ -120,17 +125,20 @@ export function rowTag(r: InboxRow): RowTag | null {
     case 'deal': {
       const d = r.deal
       if (!d) return null
+      if (d.kind === 'house' && d.house) return { text: `${d.house.title} · ${d.side === 'seller' ? t('fy.you_lister') : t('fy.pin.' + d.house.deal)}`, tone: 'info' }
       return { text: `${d.listing.title} · ${d.side === 'seller' ? t('xz.you_seller') : phaseName(d.listing.phase)}`, tone: 'info' }
     }
     case 'job': return r.job ? { text: `${r.job.job.title} · ${statusName(r.job.status)}`, tone: 'info' } : null
     case 'hiring': return r.hiring ? { text: `${r.hiring.job_title} · ${statusName(r.hiring.status)}`, tone: 'info' } : null
     case 'dm': return { text: t('dm.tag'), tone: 'group' }
+    // the entry asked about; the keeper's side says so
+    case 'yp': return r.yp ? { text: r.yp.side === 'keeper' ? `${r.yp.name} · ${t('xz.you_seller')}` : r.yp.name, tone: 'info' } : null
     default: return null
   }
 }
 // the word before the tag
 export function tagLabel(r: InboxRow): string {
-  return r.kind === 'rider' ? t('rc.rider') : r.kind === 'group' ? t(r.group?.kind === 'own' ? 'ug.tag' : 'grp.tag') : r.kind === 'deal' ? t('ix.deal') : r.kind === 'job' ? t('dl.apps') : r.kind === 'hiring' ? t('ix.hiring') : ''
+  return r.kind === 'rider' ? t('rc.rider') : r.kind === 'group' ? t(r.group?.kind === 'own' ? 'ug.tag' : 'grp.tag') : r.kind === 'deal' ? t('ix.deal') : r.kind === 'job' ? t('dl.apps') : r.kind === 'hiring' ? t('ix.hiring') : r.kind === 'yp' ? t('yp.chat.tag') : ''
 }
 
 // rowLink opens the conversation. Chat pages keep their addresses for now.
@@ -144,6 +152,7 @@ export function rowLink(r: InboxRow): string {
     case 'job': return `/me/jobs/${r.id}`
     case 'hiring': return `/me/hiring/a/${r.id}`
     case 'dm': return dmPath(r.id)
+    case 'yp': return ypChatPath(r.id)
     case 'notices': return '/messages/notices'
   }
 }
@@ -176,6 +185,7 @@ export async function markRead(r: InboxRow) {
       case 'job': reads.push(post(`/customer/job-applications/${r.id}/read`)); break
       case 'hiring': reads.push(post(`/customer/hire/applications/${r.id}/read`)); break
       case 'dm': reads.push(post(`/customer/dms/${r.id}/read`)); break
+      case 'yp': reads.push(post(`/customer/yp-asks/${r.id}/read`)); break
       case 'notices': reads.push(post('/customer/messages/read', { id: 0 })); break
     }
   }
@@ -184,7 +194,7 @@ export async function markRead(r: InboxRow) {
 }
 
 // what the long press and the swipe offer
-export const canDelete = (r: InboxRow) => r.kind === 'store' || r.kind === 'rider' || r.kind === 'deal' || r.kind === 'job' || r.kind === 'hiring' || r.kind === 'dm'
+export const canDelete = (r: InboxRow) => r.kind === 'store' || r.kind === 'rider' || r.kind === 'deal' || r.kind === 'job' || r.kind === 'hiring' || r.kind === 'dm' || r.kind === 'yp'
 export const canArchive = (r: InboxRow) => r.kind !== 'notices'
 
 extend({

@@ -40,6 +40,8 @@ type MyLevelKeep struct {
 	Orders  int        `json:"orders"`
 	Reviews int        `json:"reviews"`
 	DownAt  *time.Time `json:"down_at"`
+	// DownTo: the level that review leaves; MaxDown levels lower, or less
+	DownTo int `json:"down_to"`
 }
 
 // MyLevel is a customer's own level page.
@@ -63,13 +65,16 @@ type MyLevel struct {
 	// UpdatedAt: the day's run these numbers are of; NextRun the one to come
 	UpdatedAt *time.Time `json:"updated_at"`
 	NextRun   time.Time  `json:"next_run"`
+	// Window: rolling (the last 12 months) or total, as the rules have it
+	Window string `json:"window"`
 	// Keep: nil where levels never go down
 	Keep *MyLevelKeep `json:"keep"`
 	// Expiring: points that are older than 12 months by the next review
-	Expiring    int          `json:"expiring"`
-	Frozen      bool         `json:"frozen"`
-	FrozenUntil *time.Time   `json:"frozen_until"`
-	Perks       levels.Perks `json:"perks"`
+	Expiring    int        `json:"expiring"`
+	Frozen      bool       `json:"frozen"`
+	FrozenUntil *time.Time `json:"frozen_until"`
+	// Perks: Meetups only where it is more than anyone has (levelPerksShown)
+	Perks levels.Perks `json:"perks"`
 	// Shown: others see the badge (DJ38)
 	Shown bool `json:"shown"`
 	// Cheer: a level they went up to and were not yet shown the card for
@@ -102,6 +107,10 @@ func (a *App) MyLevelAt(ctx context.Context, customerID int64, brief bool, now t
 	if !out.On {
 		return out, nil
 	}
+	shown, err := a.levelPerksShown(ctx)
+	if err != nil {
+		return nil, err
+	}
 	row := levelRow{level: 1}
 	var growth, orders, reviews, reach, cheered int
 	var wait bool
@@ -116,16 +125,18 @@ func (a *App) MyLevelAt(ctx context.Context, customerID int64, brief bool, now t
 	}
 	n := len(r.Levels)
 	lv := min(max(row.level, 1), n)
-	out.Level, out.Levels, out.Color, out.Growth, out.Perks = lv, n, r.Levels[lv-1].Color, growth, r.Levels[lv-1].Perks
+	out.Level, out.Levels, out.Color, out.Growth, out.Perks = lv, n, r.Levels[lv-1].Color, growth, shown(r.Levels[lv-1].Perks)
 	out.Min, out.Orders, out.Reviews, out.Ways = r.Levels[lv-1].Min, orders, reviews, r.Ways()
-	out.UpdatedAt, out.NextRun, out.TopWait = computed, r.LastRun(now).AddDate(0, 0, 1), wait
+	out.UpdatedAt, out.NextRun, out.TopWait, out.Window = computed, r.LastRun(now).AddDate(0, 0, 1), wait, r.Window
 	out.FrozenUntil, out.Frozen = levelFrozen(row.frozenUntil, now)
 	out.Frozen = out.Frozen || out.FrozenUntil != nil
 	if lv > cheered {
 		out.Cheer = lv
+		// the coupon while it can still be used: the card waits for the
+		// customer to come by, which may be long after (review d70f746 F23-8)
 		var g LevelCouponView
 		err := a.DB.QueryRow(ctx, `SELECT c.value, c.threshold, c.currency FROM level_grants g JOIN customer_coupons c ON c.id = g.coupon_id
-			WHERE g.customer_id = $1 AND g.kind = 'up' AND g.level = $2`, customerID, lv).Scan(&g.Value, &g.Min, &out.Currency)
+			WHERE g.customer_id = $1 AND g.kind = 'up' AND g.level = $2 AND c.status NOT IN ('used', 'void') AND c.expires_at > $3`, customerID, lv, now).Scan(&g.Value, &g.Min, &out.Currency)
 		if err == nil {
 			out.Gift = &g
 		} else if !isNoRows(err) {
@@ -159,7 +170,7 @@ func (a *App) MyLevelAt(ctx context.Context, customerID int64, brief bool, now t
 				to, warn := r.Review(st, reach, t)
 				if to < lv {
 					at := t
-					k.DownAt = &at
+					k.DownAt, k.DownTo = &at, to
 					break
 				}
 				st.WarnAt = warn
@@ -177,6 +188,23 @@ func (a *App) MyLevelAt(ctx context.Context, customerID int64, brief bool, now t
 	fs := levelFactsOf(facts)
 	out.Expiring = max(r.Score(fs, *computed).Growth-r.Score(fs, r.NextReview(now)).Growth, 0)
 	return out, nil
+}
+
+// levelPerksShown gives a level's perks as customers read them: how many
+// meetups at a time only where it is more than anyone may have (the server
+// takes the larger of the two, MeetupCan). A smaller number read as less than
+// they had, and was marked new (review d70f746 F23-14).
+func (a *App) levelPerksShown(ctx context.Context) (func(levels.Perks) levels.Perks, error) {
+	mr, err := a.meetupRules(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return func(p levels.Perks) levels.Perks {
+		if p.Meetups <= mr.MaxOpen {
+			p.Meetups = 0
+		}
+		return p
+	}, nil
 }
 
 // LevelStep is one level of the ladder as customers read it: what it asks
@@ -224,6 +252,10 @@ func (a *App) LevelLadderOf(ctx context.Context, customerID int64) (*LevelLadder
 	if !out.On {
 		return out, nil
 	}
+	shown, err := a.levelPerksShown(ctx)
+	if err != nil {
+		return nil, err
+	}
 	out.Ways = r.Ways()
 	out.Window, out.Hour, out.MaxDown, out.HoldDays, out.Notice = r.Window, r.Hour, r.MaxDown, r.HoldDays, r.Notice
 	cp, cur, ok, err := levelCouponLook(ctx, a.DB, r, customerID)
@@ -234,7 +266,7 @@ func (a *App) LevelLadderOf(ctx context.Context, customerID int64) (*LevelLadder
 		out.Currency, out.CouponDays = cur, cp.Days
 	}
 	for i, l := range r.Levels {
-		st := LevelStep{Level: i + 1, Color: l.Color, Min: l.Min, Orders: l.Orders, Reviews: l.Reviews, Confirm: l.Confirm, Perks: l.Perks}
+		st := LevelStep{Level: i + 1, Color: l.Color, Min: l.Min, Orders: l.Orders, Reviews: l.Reviews, Confirm: l.Confirm, Perks: shown(l.Perks)}
 		if ok {
 			st.Up, st.Month = levelCouponView(cp.Up, i+1), levelCouponView(cp.Month, i+1)
 		}
@@ -270,14 +302,19 @@ func tellLevel(ctx context.Context, tx pgx.Tx, r levels.Rules, customerID int64,
 // a review to come takes a level (with the day it would).
 func tellLevelMoved(ctx context.Context, tx pgx.Tx, r levels.Rules, id int64, done levelDone, reason string, st levels.State, reach int, now time.Time) error {
 	lv := strconv.Itoa(done.To)
+	// a level down with the next one to come is told of both: the message
+	// is the notice the next review asks for (DJ31; review d70f746 B46-4)
+	if done.To < done.From && reason != "spam" {
+		if err := tellLevel(ctx, tx, r, id, "down", "你的等级调整为 Lv"+lv, "Your level is Lv"+lv+" now", map[string]string{"lv": lv}); err != nil {
+			return err
+		}
+	}
 	switch {
 	case done.To > done.From:
 		return tellLevel(ctx, tx, r, id, "up", "你升到 Lv"+lv+" 了", "You are Lv"+lv+" now", map[string]string{"lv": lv})
 	case done.To < done.From && reason == "spam":
 		// told with what the platform found (tellLevelAct)
 		return nil
-	case done.To < done.From:
-		return tellLevel(ctx, tx, r, id, "down", "你的等级调整为 Lv"+lv, "Your level is Lv"+lv+" now", map[string]string{"lv": lv})
 	case done.Warned:
 		// the review that takes the level, if nothing changes
 		day := ""

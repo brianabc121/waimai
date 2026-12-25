@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"encoding/hex"
+	"errors"
 	"os"
 	"strings"
 	"sync"
@@ -81,6 +82,8 @@ var workerTasks = []struct {
 	{"post_orders", attributionInterval},
 	{"hire_sweep", cleanupInterval},
 	{"market_sweep", cleanupInterval},
+	// homes past their days, "还在租吗", 谈着呢 back to open (docs/HOMES_DESIGN.md FY46–FY49)
+	{"house_sweep", cleanupInterval},
 	{"plaza_merge", cleanupInterval},
 	{"group_clock", workerTick},
 	// meetups' deadlines, reminders and ends (docs/MEETUP_DESIGN.md HZ21, HZ23)
@@ -217,6 +220,24 @@ func (a *App) NewWorker(logf func(string, ...any), embedded bool) *Worker {
 
 // Instance is the id this worker reports its heartbeat under.
 func (w *Worker) Instance() string { return w.instance }
+
+// taskSteps makes one task of a few that have nothing to do with each other:
+// each runs whatever became of those before it (review d70f746 B09…B23-8:
+// one bad row of the statistics kept customers' numbers from being hidden).
+func taskSteps(steps ...func(context.Context) (int, error)) func(context.Context) (int, error) {
+	return func(ctx context.Context) (int, error) {
+		n := 0
+		var failed []error
+		for _, step := range steps {
+			k, err := step(ctx)
+			n += k
+			if err != nil {
+				failed = append(failed, err)
+			}
+		}
+		return n, errors.Join(failed...)
+	}
+}
 
 // runTask runs one periodic task and records the outcome. Recording is best
 // effort: a failure to write the status never stops the task loop.
@@ -500,30 +521,13 @@ func (w *Worker) tickSlow(ctx context.Context) {
 		w.runTask(ctx, "class_waits", a.ExpireClassWaits)
 		w.runTask(ctx, "hire_sweep", a.HireSweep)
 		w.runTask(ctx, "market_sweep", a.MarketSweep)
+		w.runTask(ctx, "house_sweep", a.HouseSweep)
 		// cities whose middles are close merge by themselves (docs/PLAZA_RADIUS_DESIGN.md §5.3)
 		w.runTask(ctx, "plaza_merge", a.AutoMergePlazas)
 		// and the groups customers made whose time has come (docs/USER_GROUP_DESIGN.md §14.5)
-		w.runTask(ctx, "group_brake", func(ctx context.Context) (int, error) {
-			n, err := a.GroupBrake(ctx)
-			if err != nil {
-				return n, err
-			}
-			m, err := a.OwnGroupSweep(ctx)
-			if err != nil {
-				return n + m, err
-			}
-			// and their group orders nobody placed in time (ZQ29)
-			k, err := a.GroupOrderSweep(ctx)
-			return n + m + k, err
-		})
-		w.runTask(ctx, "geo_city", func(ctx context.Context) (int, error) {
-			n, err := a.MakeCityLists(ctx)
-			if err != nil {
-				return n, err
-			}
-			m, err := a.MakeCityReports(ctx)
-			return n + m, err
-		})
+		// and their group orders nobody placed in time (ZQ29)
+		w.runTask(ctx, "group_brake", taskSteps(a.GroupBrake, a.OwnGroupSweep, a.GroupOrderSweep))
+		w.runTask(ctx, "geo_city", taskSteps(a.MakeCityLists, a.MakeCityReports))
 		w.runTask(ctx, "geo_check", a.GeoCheckDue)
 		w.runTask(ctx, "parcel_clock", func(ctx context.Context) (int, error) { return 0, a.ParcelClock(ctx) })
 		w.runTask(ctx, "parcel_receivers", func(ctx context.Context) (int, error) { return 0, a.forgetReceivers(ctx) })
@@ -537,14 +541,9 @@ func (w *Worker) tickSlow(ctx context.Context) {
 		w.runTask(ctx, "rota_open_notice", a.RotaOpenNotice)
 		w.runTask(ctx, "stock_daily", a.StockDaily)
 		w.runTask(ctx, "stock_alerts", a.StockAlerts)
-		w.runTask(ctx, "open_api_roll", func(ctx context.Context) (int, error) {
-			if err := a.RollOpenStats(ctx); err != nil {
-				return 0, err
-			}
-			// and the platforms' customers' numbers and doors, kept to
-			// deliver their orders, hidden once those are 30 days over
-			return a.MaskPushContacts(ctx)
-		})
+		// and the platforms' customers' numbers and doors, kept to deliver
+		// their orders, hidden once those are 30 days over
+		w.runTask(ctx, "open_api_roll", taskSteps(func(ctx context.Context) (int, error) { return 0, a.RollOpenStats(ctx) }, a.MaskPushContacts))
 		w.runTask(ctx, "open_key_remind", a.RemindOpenKeys)
 		w.runTask(ctx, "yp_sweep", a.SweepYp)
 		w.lastCleanup = time.Now()

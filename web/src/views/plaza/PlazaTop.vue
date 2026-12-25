@@ -3,25 +3,28 @@
 // chose direction A on 2026-12-16, 效果图 plaza-simple-screens/03): where
 // one is looking (the city, with the way to change it), the channels side by
 // side (活动 since docs/MEETUP_DESIGN.md HZ25, 黄页 the sixth and last since
-// docs/YELLOW_PAGES_DESIGN.md HY1) with the one open underlined, then the search, the page's
+// docs/YELLOW_PAGES_DESIGN.md HY1, 房屋 after 二手闲置 since docs/HOMES_DESIGN.md
+// FY1) with the one open underlined, then the search, the page's
 // button to write (发言 · 发闲置 · 发招聘; the news has none) and "我的".
 // It took the place of the column on the left, whose city card, channels,
 // filters and "mine" made the page too busy. Each channel keeps its own
-// address (/plaza, /news, /market, /jobs, /directory); a channel the country turned off
+// address (/plaza, /news, /market, /homes, /jobs, /directory); a channel the country turned off
 // is not shown, unless it is the one open.
 import { computed } from 'vue'
 import { t } from '../../i18n'
 import { channels } from '../../plazaChannels'
 import '../../yp'
+import '../../homesNav'
 import PlazaMine from './PlazaMine.vue'
 
-const props = defineProps<{ channel: 'feed' | 'events' | 'news' | 'market' | 'jobs' | 'yp'; where: string; whereId?: string; whereNote?: string }>()
+const props = defineProps<{ channel: 'feed' | 'events' | 'news' | 'market' | 'homes' | 'jobs' | 'yp'; where: string; whereId?: string; whereNote?: string }>()
 const emit = defineEmits<{ where: [] }>()
 const shown = computed(() => [
   { k: 'feed', to: '/plaza', label: t('fd.tab'), id: 'plaza-ch-feed', on: true },
   { k: 'events', to: '/events', label: t('hz.nav'), id: 'plaza-ch-events', on: channels.events },
   { k: 'news', to: '/news', label: t('nw.nav'), id: 'plaza-ch-news', on: channels.news },
   { k: 'market', to: '/market', label: t('xz.nav'), id: 'plaza-ch-market', on: channels.market },
+  { k: 'homes', to: '/homes', label: t('fy.nav'), id: 'plaza-ch-homes', on: channels.homes },
   { k: 'jobs', to: '/jobs', label: t('jb.nav'), id: 'plaza-ch-jobs', on: channels.jobs },
   { k: 'yp', to: '/directory', label: t('yp.nav'), id: 'plaza-ch-yp', on: channels.yp },
 ].filter(c => c.on || c.k === props.channel))

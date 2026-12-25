@@ -97,7 +97,7 @@ var cardKinds = map[string]bool{
 	// a meetup (docs/MEETUP_DESIGN.md HZ31), read as it is now
 	"meetup": true,
 	// an entry of the directory (docs/YELLOW_PAGES_DESIGN.md HY16): on its
-	// post for now; sent in a chat from 第二批
+	// post, and passed on by a customer in a chat or one of their groups
 	"yp": true,
 	// a 商家拼单 and a 顾客拼单 on a post in the plaza
 	// (docs/MERCHANT_GROUP_ORDER_DESIGN.md GC7): never sent in a chat
@@ -109,7 +109,7 @@ var cardKinds = map[string]bool{
 // what a store sells; the platform also a platform coupon it has just
 // given the customer (§7.4).
 var cardsFor = map[string][]string{
-	"customer": {"item", "coupon", "mycoupon", "order", "loc", "listing", "news", "meetup"},
+	"customer": {"item", "coupon", "mycoupon", "order", "loc", "listing", "news", "meetup", "yp"},
 	"store":    {"item", "promo", "coupon", "tier", "store", "order", "group", "job", "svc", "meetup"},
 	"platform": {"item", "promo", "coupon", "tier", "store", "order", "pcoupon", "listing", "job", "news", "svc", "meetup"},
 }
@@ -277,6 +277,8 @@ func (a *App) cardSendable(ctx context.Context, q Querier, s cardScope, r CardRe
 		err = q.QueryRow(ctx, svcSendableSQL, r.ID, scope, r.B).Scan(&ok)
 	case "meetup": // meetups.go
 		err = q.QueryRow(ctx, meetupSendableSQL, r.ID, r.N).Scan(&ok)
+	case "yp": // yp_ask.go
+		err = q.QueryRow(ctx, ypSendableSQL, s.CustomerID, r.ID).Scan(&ok)
 	case "run": // a store's run still taking orders, on its post (plaza_runs.go)
 		err = q.QueryRow(ctx, runSendableSQL, r.ID, scope).Scan(&ok)
 	case "pcoupon":

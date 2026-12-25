@@ -18,7 +18,7 @@ extend({
   'cv.ahead': ['发送以后排队，前面还有 {n} 条', 'Once sent, it waits: {n} before it'],
   'cv.full': ['已经有 {n} 条视频在排队，等前面的发完再选。', '{n} videos are waiting already. Pick the next once they are sent.'],
   'cv.off': ['这里暂时不能发视频。', 'Videos cannot be sent here for now.'],
-  'cv.busy': ['另一个聊天里还有一条视频没传完，一次只能传一条。', 'A video to another chat is not all sent yet, and one goes at a time.'],
+  'cv.busy': ['还有一条视频没传完，一次只能传一条。', 'Another video is not all sent yet, and one goes at a time.'],
   // the bubble on its way
   'cv.s.look': ['正在读视频…', 'Reading the video…'],
   'cv.s.try': ['正在准备…', 'Getting it ready…'],
@@ -42,11 +42,13 @@ extend({
   'cv.e.GROUP_GONE': ['这个群已经解散了，视频没发出去。', 'This group was closed, so the video was not sent.'],
   'cv.e.DM_WAIT': ['对方回复以前不能再发了，视频没发出去。', 'Nothing more can be sent until they answer, so the video was not sent.'],
   'cv.e.CHAT_TOO_FAST': ['这个聊天这一小时发的视频太多了，过一会儿再发。', 'Too many videos in this chat this hour. Wait a while.'],
+  'cv.e.CHAT_VIDEO_SENT': ['这条视频已经发进聊天了，没有取消成。要收回就在聊天里撤回。', 'This video is in the chat already, so it was not cancelled. Recall it there to take it back.'],
   'cv.e.VIDEO_BIG': ['原片太大，不能直接传，最大 {size}。', 'The file is too large to be sent as it is: {size} at most.'],
   // the one received
   'cv.cell_ask': ['这条约 {size}，用的是手机流量，要播放吗？', 'This one is about {size}, and you are on mobile data. Play it?'],
   'cv.cell_today': ['今天不再问', 'Do not ask again today'],
   'cv.save': ['保存', 'Save'],
+  'cv.save_bad': ['没存下来，检查一下网络再试。', 'Not saved. Check your connection and try again.'],
   'cv.gone': ['视频已过期', 'Video expired'],
   'cv.close': ['关闭', 'Close'],
   // covered: sent by someone the reader never wrote to (§11)

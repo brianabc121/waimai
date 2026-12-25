@@ -30,7 +30,7 @@ const now = useNow(30000)
 const { online, refreshNow } = useLive(() => `/merchant/branches/${bid}/events`, async () => {
   const r = await get<{ tables: DiningTable[]; recent: Bill[] }>(`/merchant/branches/${bid}/tables`)
   tables.value = r.tables; recent.value = r.recent
-}, { quiet: true })
+}, { quiet: true, told: true })
 
 const shown = computed(() => tables.value.filter(x => x.active || x.session || manager))
 const area = ref('')

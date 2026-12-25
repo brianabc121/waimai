@@ -612,7 +612,7 @@ func (a *App) AdminNewStores(ctx context.Context, f NewStoreFilter) (*NewStoreLi
 	default:
 		return nil, ErrValidation("show must be flagged, opened, preparing, requested or reviewed")
 	}
-	pat, ph := like(f.Q), phoneSearch(f.Q)
+	pat, ph := like(f.Q), phoneLook(f.Q)
 	out := &NewStoreList{Items: []NewStoreRow{}}
 	var all, flagged, opened, preparing, requested, reviewed, todo int
 	if err := a.DB.QueryRow(ctx, `SELECT count(*) FILTER (WHERE `+newStoreSQL+`),
@@ -1226,7 +1226,7 @@ func (a *App) checkCaptcha(ctx context.Context, ip, token string) error {
 	if err := a.DB.QueryRow(ctx, `SELECT
 		(SELECT count(*) FROM signup_attempts WHERE ip=$1 AND $1 <> '' AND outcome='created' AND at > now() - interval '24 hours'),
 		(SELECT count(*) FROM phone_verifications WHERE ip=$1 AND $1 <> '' AND created_at > now() - interval '1 hour'),
-		(SELECT count(*) FROM phone_verifications WHERE created_at > now() - interval '24 hours')`, ip).Scan(&stores, &codes, &all); err != nil {
+		(SELECT count(*) FROM phone_verifications WHERE NOT unsent AND created_at > now() - interval '24 hours')`, ip).Scan(&stores, &codes, &all); err != nil {
 		return err
 	}
 	if stores == 0 && codes < 3 && all < set.OTPAlertDay {

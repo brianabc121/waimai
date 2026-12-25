@@ -143,7 +143,7 @@ func (a *App) shopKnows(ctx context.Context, branchID, customerID int64, in Card
 	err = a.DB.QueryRow(ctx, `SELECT coalesce(nullif(c.nickname, ''), (SELECT o.customer_name FROM orders o WHERE o.branch_id=$1 AND o.customer_id=c.id
 			ORDER BY o.id DESC LIMIT 1), ''), coalesce(c.phone, ''),
 			(SELECT count(*) FROM orders o WHERE o.branch_id=$1 AND o.customer_id=c.id AND o.acceptance_status <> 'cancelled'),
-			(SELECT count(*) FROM orders o WHERE o.branch_id=$1 AND o.customer_id=c.id AND o.closed_at IS NULL AND o.acceptance_status IN ('pending', 'accepted')),
+			(SELECT count(*) FROM orders o WHERE o.branch_id=$1 AND o.customer_id=c.id AND `+openOrder("o")+`),
 			(SELECT min(o.created_at) FROM orders o WHERE o.branch_id=$1 AND o.customer_id=c.id),
 			(SELECT max(o.created_at) FROM orders o WHERE o.branch_id=$1 AND o.customer_id=c.id)
 		FROM customers c WHERE c.id=$2`, branchID, customerID).Scan(&out.Name, &phone, &out.Orders, &out.Going, &out.FirstAt, &out.LastAt)

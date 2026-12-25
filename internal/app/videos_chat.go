@@ -254,7 +254,7 @@ func (a *App) chatConv(ctx context.Context, tx pgx.Tx, to ChatVideoTo, in ChatVi
 			return nil, err
 		}
 		c.Order, c.Customer, c.Rider = to.Order, to.Rider.CustomerID, to.Rider.RiderID
-		c.Key = "r" + idStr(to.Order) + ":" + to.Rider.side()
+		c.Key = riderVideoKey(to)
 		err := tx.QueryRow(ctx, `SELECT branch_id, order_no FROM orders WHERE id=$1`, to.Order).Scan(&c.Branch, &c.OrderNo)
 		return c, err
 	}
@@ -353,7 +353,15 @@ func (a *App) BeginChatVideo(ctx context.Context, to ChatVideoTo, in ChatVideoIn
 			return err
 		}
 		*b.conv = *c
-		return nil
+		// what is counted for a conversation, and for a store, is counted for
+		// all its staff: they begin one after the other (review d70f746 B49-17)
+		if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtext('chat videos:' || $1::text))`, c.Key); err != nil {
+			return err
+		}
+		if to.By.Branch != 0 {
+			_, err = tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtext('chat videos of:' || ($1::bigint)::text))`, to.By.Branch)
+		}
+		return err
 	}, func(tx pgx.Tx, r VideoRules) (videoDay, error) {
 		n, err := chatVideosHour(ctx, tx, b.conv.Key)
 		if err != nil {
@@ -396,17 +404,57 @@ type ChatVideoRoom struct {
 	Mine []VideoView `json:"mine"`
 }
 
+// chatVideoKey is the side of a conversation as its videos are kept under
+// (chatConv), whether or not anything may be written there now.
+func (a *App) chatVideoKey(ctx context.Context, tx pgx.Tx, to ChatVideoTo) (string, error) {
+	switch {
+	case dealVideoKind(to.Kind):
+		t, err := loadDealThread(ctx, tx, to.Thread, false)
+		if err != nil {
+			return "", err
+		}
+		if t.Kind != to.Kind || !t.belongs(to.Deal) {
+			return "", errDealNotFound
+		}
+		return dealVideoKey(t, to.Deal), nil
+	case groupVideoKind(to.Kind):
+		return groupVideoKey(to), nil
+	case to.Kind == "rider":
+		return riderVideoKey(to), nil
+	}
+	return to.Self + ">" + to.Peer, nil
+}
+
+func riderVideoKey(to ChatVideoTo) string {
+	return "r" + idStr(to.Order) + ":" + to.Rider.side()
+}
+
 // ChatVideoRoomOf answers what the side of a conversation may send now.
 func (a *App) ChatVideoRoomOf(ctx context.Context, to ChatVideoTo) (*ChatVideoRoom, error) {
 	r, err := readVideoRules(ctx, a.DB)
 	if err != nil {
 		return nil, err
 	}
-	var c *chatVideoConv
-	if err := a.inTx(ctx, func(tx pgx.Tx) error {
-		c, err = a.chatConv(ctx, tx, to, ChatVideoIn{ClientID: "x"})
+	// shut: nothing may be written there now (the conversation is closed,
+	// somebody blocked somebody). That is often why a video did not go, and
+	// its sender still finds it, and why (review d70f746 B49-12)
+	var shut *Error
+	var key string
+	err = a.inTx(ctx, func(tx pgx.Tx) error {
+		c, err := a.chatConv(ctx, tx, to, ChatVideoIn{ClientID: "x"})
+		if err == nil {
+			key = c.Key
+		}
 		return err
-	}); err != nil {
+	})
+	if errors.As(err, &shut) && shut.Status < http.StatusInternalServerError {
+		err = a.inTx(ctx, func(tx pgx.Tx) error {
+			var err error
+			key, err = a.chatVideoKey(ctx, tx, to)
+			return err
+		})
+	}
+	if err != nil {
 		return nil, err
 	}
 	day, err := chatVideoDay(ctx, a.DB, r.Chat, to.By)
@@ -417,14 +465,14 @@ func (a *App) ChatVideoRoomOf(ctx context.Context, to ChatVideoTo) (*ChatVideoRo
 	if err != nil {
 		return nil, err
 	}
-	hour, err := chatVideosHour(ctx, a.DB, c.Key)
+	hour, err := chatVideosHour(ctx, a.DB, key)
 	if err != nil {
 		return nil, err
 	}
 	k := r.Chat.kind(to.Kind)
 	plain := a.uploadStore() == nil
 	out := &ChatVideoRoom{Plain: plain, HourLeft: max(0, r.Chat.HourCount-hour), Mine: []VideoView{},
-		VideoRoom: VideoRoom{On: true, PlainSecs: VideoPlainSecs, Off: r.Off || r.Chat.Off || !k.On, MaxSecs: k.MaxMins * 60, Side: r.Side, FPS: r.FPS,
+		VideoRoom: VideoRoom{On: true, PlainSecs: VideoPlainSecs, Off: r.Off || r.Chat.Off || !k.On || shut != nil, MaxSecs: k.MaxMins * 60, Side: r.Side, FPS: r.FPS,
 			Kbps: r.Kbps, RawBytes: int64(r.RawGB) << 30, SegSecs: videoSegSecs, SegBytes: media.SegMaxBytes, SliceBytes: media.SliceBytes,
 			Day: day.count, LeftDay: max(0, day.count-n), DaySecs: day.mins * 60, LeftSecs: max(0, day.mins*60-int(math.Ceil(secs)))}}
 	if to.By.Type == "admin" {
@@ -446,13 +494,16 @@ func (a *App) ChatVideoRoomOf(ctx context.Context, to ChatVideoTo) (*ChatVideoRo
 	}
 	rows, err := a.DB.Query(ctx, `SELECT `+videoCols+` FROM videos WHERE use='chat' AND conv->>'key' = $1 AND actor_type=$2 AND actor_id=$3
 		AND created_at > now() - make_interval(hours => $4) AND state <> 'ready' AND put_away_at IS NULL AND error <> 'cancelled'
-		AND (state <> 'uploading' OR asked_at IS NOT NULL) ORDER BY id LIMIT 20`, c.Key, to.By.Type, to.By.ID, videoSendHours)
+		AND (state <> 'uploading' OR asked_at IS NOT NULL) ORDER BY id LIMIT 20`, key, to.By.Type, to.By.ID, videoSendHours)
 	if err != nil {
 		return nil, err
 	}
 	mine, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (*video, error) { return scanVideo(r) })
 	if err != nil {
 		return nil, err
+	}
+	if shut != nil && len(mine) == 0 {
+		return nil, shut
 	}
 	for _, v := range mine {
 		view, err := a.videoView(ctx, a.DB, v, to.By)
@@ -485,7 +536,7 @@ func (a *App) putChatPart(ctx context.Context, v *video, p VideoPart, body io.Re
 		if err := store.PutReader(ctx, storage.Private, v.partKey(p.N), sealedMime, "", r, sealedFileSize(p.Size)); err != nil {
 			return wrap("store piece", err)
 		}
-		return a.partHere(ctx, v.id, p.N)
+		return a.partHere(ctx, v.id, p.N, v.route)
 	}
 	plain, err := io.ReadAll(io.LimitReader(body, p.Size+1))
 	if err != nil {
@@ -494,10 +545,11 @@ func (a *App) putChatPart(ctx context.Context, v *video, p VideoPart, body io.Re
 	if int64(len(plain)) != p.Size {
 		return ErrValidation("a piece of the video has the wrong size")
 	}
-	if _, err := a.DB.Exec(ctx, `UPDATE video_parts SET content=$3 WHERE video_id=$1 AND n=$2`, v.id, p.N, k.seal(what, plain)); err != nil {
+	if _, err := a.DB.Exec(ctx, `UPDATE video_parts p SET content=$3 FROM videos v WHERE v.id = p.video_id AND v.route=$4 AND v.state='uploading'
+		AND p.video_id=$1 AND p.n=$2`, v.id, p.N, k.seal(what, plain), v.route); err != nil {
 		return err
 	}
-	return a.partHere(ctx, v.id, p.N)
+	return a.partHere(ctx, v.id, p.N, v.route)
 }
 
 // chatPieces are the pieces of a chat's video, opened as they are read.
@@ -755,17 +807,35 @@ func (a *App) runVideoSend(ctx context.Context, id int64) error {
 	if err != nil || v == nil || v.chatFile == nil {
 		return err
 	}
-	msg, err := a.sendChatVideo(ctx, v)
-	// what the conversation says no to does not go; asked too fast, it waits
-	var e *Error
-	if errors.As(err, &e) && e.Status < http.StatusInternalServerError && e.Status != http.StatusTooManyRequests {
-		return a.inTx(ctx, func(tx pgx.Tx) error { return failVideo(ctx, tx, id, "refused", e.Code) })
+	var sendErr error
+	if err := a.inTx(ctx, func(tx pgx.Tx) error {
+		sendErr = nil
+		// held while it goes: "不发了" pressed now waits, and is told that it
+		// is in the chat already; it was told "done" and the other side got
+		// the video all the same (review d70f746 B49-11)
+		var here bool
+		if err := tx.QueryRow(ctx, `SELECT state='sending' FROM videos WHERE id=$1 FOR UPDATE`, id).Scan(&here); err != nil || !here {
+			return err // called off meanwhile
+		}
+		msg, err := a.sendChatVideo(ctx, v)
+		// what the conversation says no to does not go; asked too fast, it waits
+		var e *Error
+		if errors.As(err, &e) && e.Status < http.StatusInternalServerError && e.Status != http.StatusTooManyRequests {
+			return failVideo(ctx, tx, id, "refused", e.Code)
+		}
+		if err != nil {
+			sendErr = err
+			return nil
+		}
+		_, err = tx.Exec(ctx, `UPDATE videos SET state='ready', ready_at=now(), message=$2, touched_at=now() WHERE id=$1 AND state='sending'`, id, msg)
+		return err
+	}); err != nil {
+		return err
 	}
-	if err != nil {
-		return a.videoJobError(ctx, id, err)
+	if sendErr != nil {
+		return a.videoJobError(ctx, id, sendErr)
 	}
-	_, err = a.DB.Exec(ctx, `UPDATE videos SET state='ready', ready_at=now(), message=$2, touched_at=now() WHERE id=$1 AND state='sending'`, id, msg)
-	return err
+	return nil
 }
 
 // sendChatVideo sends the message of a chat's video, and answers its id.
