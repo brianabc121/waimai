@@ -35,10 +35,7 @@ func newPlace(t *testing.T) plazaPlace {
 	p := plazaPlace{cc: cc, city: uniq("City")}
 	for try := 0; ; try++ {
 		p.lat, p.lng = -65+rand.Float64()*40, -175+rand.Float64()*50
-		var near bool
-		noErr(t, testApp.DB.QueryRow(context.Background(), `SELECT EXISTS (SELECT 1 FROM branches WHERE country_code=$1
-			AND abs(lat - $2) < 4 AND abs(lng - $3) < 6)`, cc, p.lat, p.lng).Scan(&near))
-		if !near || try == 200 {
+		if !p.storesNear(t, cc) || try == 200 {
 			break
 		}
 	}
@@ -50,6 +47,15 @@ func newPlace(t *testing.T) plazaPlace {
 		_, _ = testApp.DB.Exec(context.Background(), `DELETE FROM plaza_countries WHERE country_code=$1`, cc)
 	})
 	return p
+}
+
+// storesNear says whether a country has a store some 400 km around the place.
+func (p plazaPlace) storesNear(t *testing.T, cc string) bool {
+	t.Helper()
+	var near bool
+	noErr(t, testApp.DB.QueryRow(context.Background(), `SELECT EXISTS (SELECT 1 FROM branches WHERE country_code=$1
+		AND abs(lat - $2) < 4 AND abs(lng - $3) < 6)`, cc, p.lat, p.lng).Scan(&near))
+	return near
 }
 
 // in puts a store in the place, open and listed in the mall.

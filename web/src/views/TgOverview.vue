@@ -12,7 +12,7 @@ import { get, post } from '../api'
 import { money, t } from '../i18n'
 import { latest } from '../retry'
 import { isOwner, session } from '../session'
-import { type TgBrandPlan, type TgPlansPage, tgError } from '../tg'
+import { type TgBrandPlan, type TgPlansPage, tgError, tgLeast } from '../tg'
 import { dayOf } from './staff/time'
 
 const emit = defineEmits<{ (e: 'go', tab: string, brand?: number): void }>()
@@ -41,7 +41,7 @@ const spent = computed(() => plans.value.reduce((s, p) => s + p.spent, 0))
 const paid = computed(() => plans.value.reduce((s, p) => s + p.paid, 0))
 const clicks = computed(() => plans.value.reduce((s, p) => s + p.clicks, 0))
 const shows = computed(() => plans.value.reduce((s, p) => s + p.shows, 0))
-const least = computed(() => running.value.length ? Math.min(...running.value.map(p => p.nearby_bid)) : 0)
+const least = computed(() => { const v = running.value.map(tgLeast).filter(x => x > 0); return v.length ? Math.min(...v) : 0 })
 const days = computed(() => budgets.value > 0 ? Math.floor(Math.max(available.value, 0) / budgets.value) : null)
 const pct = (a: number, b: number) => b > 0 ? Math.min(100, Math.round(a / b * 100)) : 0
 const rate = (c: number, s: number) => s > 0 ? `${(c / s * 100).toFixed(1)}%` : '—'
@@ -55,7 +55,7 @@ function state(b: TgBrandPlan): State {
   if (!page.value?.on) return 'country_off'
   if (b.e === 0) return 'low_rating'
   if (p.stopped) return 'stopped'
-  if (available.value < p.nearby_bid) return 'short'
+  if (available.value < tgLeast(p)) return 'short'
   return 'on'
 }
 const hours = (h: string[][]) => h.length ? h.map(x => x.join('–')).join(' ') : t('tg.pl.all_hours')
@@ -124,7 +124,9 @@ async function stop(b: TgBrandPlan) {
               <tr v-for="b in page.brands" :key="b.brand_id" data-testid="tg-o-plan" :data-brand="b.brand_id" :data-state="state(b)">
                 <td><b>{{ b.brand_name }}</b><div class="small muted">{{ b.rating_made ? t('tg.o.rating_made') : t('tg.o.rating', { v: b.rating?.toFixed(1) ?? '—' }) }}</div></td>
                 <template v-if="b.plan">
-                  <td>{{ t('tg.o.nearby_bid', { v: m(b.plan.nearby_bid) }) }}</td>
+                  <td><span v-if="b.plan.nearby_bid" class="where">{{ t('tg.o.nearby_bid', { v: m(b.plan.nearby_bid) }) }}</span>
+                    <span v-if="b.plan.words?.length" class="where">{{ t('tg.o.words', { n: b.plan.words.length }) }}</span>
+                    <span v-if="b.plan.services_bid" class="where">{{ t('tg.o.services_bid', { v: m(b.plan.services_bid) }) }}</span></td>
                   <td class="r">{{ m(b.plan.spent) }} / {{ m(b.plan.daily_budget) }}<div class="bar"><i :style="{ width: pct(b.plan.spent, b.plan.daily_budget) + '%' }"></i></div></td>
                   <td class="r">{{ b.plan.shows }}</td>
                   <td class="r">{{ b.plan.paid }}</td>
@@ -158,6 +160,7 @@ async function stop(b: TgBrandPlan) {
 </template>
 
 <style scoped>
+.where { display: block; white-space: nowrap; }
 .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 12px; }
 .card { display: grid; gap: 4px; align-content: start; }
 .card .l { color: var(--muted); font-size: 13px; }

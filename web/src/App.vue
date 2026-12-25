@@ -59,7 +59,7 @@ const sandbox = ref(false)
 get<{ sandbox?: boolean; helper?: Record<string, boolean>; helper_look?: string }>('/config').then(c => { sandbox.value = !!c.sandbox; helperOn.value = c.helper ?? {}; helperLook.value = c.helper_look ?? '' }, () => {})
 
 // the lists kept: the four channels of the plaza and a person's page
-const KEEP = ['PlazaHome', 'NewsHome', 'MarketHome', 'JobsHome', 'PersonPage']
+const KEEP = ['PlazaHome', 'FollowingHome', 'NewsHome', 'MarketHome', 'JobsHome', 'PersonPage']
 const nameOf = (c: unknown) => c && typeof c === 'object' ? String((c as { name?: string; __name?: string }).name || (c as { __name?: string }).__name || '') : ''
 function keyOf(path: string, c: unknown, q: Record<string, unknown> = {}): string | undefined {
   const n = nameOf(c)

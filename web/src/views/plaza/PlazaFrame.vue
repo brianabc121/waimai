@@ -19,10 +19,14 @@
 // the search, the page's button to write (#act) and "我的"; the second is how
 // to look at the channel: its switch (#sort), then its kinds or filters
 // (#tools), and at its end what is shown (#info, else the city's circle).
+// 关注 (docs/FOLLOW_DESIGN.md GS21) is the first channel since 2026-12-25:
+// what the accounts one follows wrote, wherever they are; a dot on it says
+// there is something new (gold on the red bar of a phone, GS22).
 // The content takes the whole width under them. The button to write is a
 // floating button on a phone and an iPad.
 import { computed, onMounted, watch } from 'vue'
 import { customer, loginRoute } from '../../customer'
+import { checkFollowDot, followDot } from '../../follows'
 import { t } from '../../i18n'
 import { mall } from '../../mall'
 import { channels, checkChannels } from '../../plazaChannels'
@@ -36,7 +40,7 @@ import CustomerTabs from '../me/CustomerTabs.vue'
 import PlazaTop from './PlazaTop.vue'
 
 const props = defineProps<{
-  channel: 'feed' | 'events' | 'news' | 'market' | 'homes' | 'jobs' | 'yp'
+  channel: 'following' | 'feed' | 'events' | 'news' | 'market' | 'homes' | 'jobs' | 'yp'
   where: string; whereId: string
   modelValue: string; query: string; placeholder: string; searchId: string
   country?: string
@@ -45,13 +49,16 @@ const props = defineProps<{
 }>()
 const emit = defineEmits<{ 'update:modelValue': [v: string]; search: []; clear: []; where: [] }>()
 
-const MINE = { feed: ['/me/community', 'fd.me_title', 'plaza-mine'], events: ['/me/events', 'hz.mine_nav', 'meetups-mine'], news: ['/me/news', 'nw.mine', 'news-mine'], market: ['/me/listings', 'xz.mine', 'market-mine'], jobs: ['/me/jobs', 'jb.mine', 'jobs-mine'], yp: ['/me/directory', 'yp.mine', 'yp-mine'], homes: ['/me/homes', 'fy.mine', 'homes-mine'] } as const
+const MINE = { following: ['/me/community', 'fd.me_title', 'plaza-mine'], feed: ['/me/community', 'fd.me_title', 'plaza-mine'], events: ['/me/events', 'hz.mine_nav', 'meetups-mine'], news: ['/me/news', 'nw.mine', 'news-mine'], market: ['/me/listings', 'xz.mine', 'market-mine'], jobs: ['/me/jobs', 'jb.mine', 'jobs-mine'], yp: ['/me/directory', 'yp.mine', 'yp-mine'], homes: ['/me/homes', 'fy.mine', 'homes-mine'] } as const
 const mine = computed(() => {
   const [to, label, id] = MINE[props.channel]
   return { to: customer.verified ? to : loginRoute(to), label: t(label), id }
 })
 const check = () => checkChannels(props.country)
 onMounted(check)
+// the dot on 关注: asked when a channel opens, and once someone signs in
+onMounted(() => checkFollowDot())
+watch(() => customer.verified, () => checkFollowDot(true))
 watch(() => [props.country, mall.loc?.lat, mall.loc?.lng, mall.loc?.region?.country_code].join('|'), check)
 </script>
 
@@ -110,6 +117,7 @@ watch(() => [props.country, mall.loc?.lat, mall.loc?.lng, mall.loc?.region?.coun
           </router-link>
         </div>
         <nav class="pz-chans" data-testid="plaza-channels">
+          <router-link to="/plaza/following" :class="{ on: channel === 'following' }" data-testid="plaza-ch-following">{{ t('fo.nav') }}<i v-if="followDot.on && channel !== 'following'" class="dot" data-testid="plaza-follow-dot" /></router-link>
           <router-link to="/plaza" :class="{ on: channel === 'feed' }" data-testid="plaza-ch-feed">{{ t('fd.tab') }}</router-link>
           <router-link v-if="channels.events || channel === 'events'" to="/events" :class="{ on: channel === 'events' }" data-testid="plaza-ch-events">{{ t('hz.nav') }}</router-link>
           <router-link v-if="channels.news || channel === 'news'" to="/news" :class="{ on: channel === 'news' }" data-testid="plaza-ch-news">{{ t('nw.nav') }}</router-link>
@@ -152,6 +160,7 @@ watch(() => [props.country, mall.loc?.lat, mall.loc?.lng, mall.loc?.region?.coun
 .pz-chans a { position: relative; flex: none; color: rgba(255, 246, 227, .76); font-size: 16px; padding: 8px 0; white-space: nowrap; text-decoration: none; }
 .pz-chans a.on { color: #fff; font-weight: 700; font-size: 17px; }
 .pz-chans a.on::after { content: ""; position: absolute; left: 50%; bottom: 1px; width: 22px; height: 3px; margin-left: -11px; border-radius: 2px; background: var(--gold); }
+.pz-chans a .dot { position: absolute; top: 6px; inset-inline-end: -8px; width: 7px; height: 7px; border-radius: 50%; background: var(--gold); }
 .pz-curve { height: 12px; background: var(--bg); border-radius: 14px 14px 0 0; }
 .pz-body { max-width: 1240px; margin: 0 auto; padding: 0 10px; display: grid; gap: 10px; align-content: start; min-width: 0; }
 @media (min-width: 768px) {
@@ -167,6 +176,7 @@ watch(() => [props.country, mall.loc?.lat, mall.loc?.lng, mall.loc?.region?.coun
   .pz-chans { gap: 30px; border-bottom: 1px solid var(--line); margin-top: 6px; }
   .pz-chans a { color: var(--muted); }
   .pz-chans a.on { color: var(--red); }
+  .pz-chans a .dot { background: var(--red); }
   .pz-chans a.on::after { background: var(--red); bottom: -1px; width: 100%; left: 0; margin-left: 0; }
   .pz-curve { display: none; }
   .pz-body { padding: 14px 20px 0; gap: 14px; }

@@ -298,6 +298,12 @@ func (a *App) SetTgFloor(ctx context.Context, actor AdminActor, in TgFloorInput)
 			VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id`, in.CountryCode, in.Kind, cur, in.Floor, in.MinDaily, at, in.Note, actor.ID).Scan(&id); err != nil {
 			return err
 		}
+		// a higher floor: the stores with a plan there hear of it now (TG28)
+		if raise {
+			if err := tgTellRaise(ctx, tx, was, in.Kind, in.Floor, in.MinDaily, at); err != nil {
+				return err
+			}
+		}
 		return adminAudit(ctx, tx, actor, "tg.floor", "tg_floor", id, map[string]any{"country": in.CountryCode, "kind": in.Kind,
 			"floor": in.Floor, "min_daily": in.MinDaily, "starts_at": at, "note": in.Note})
 	})
@@ -806,9 +812,13 @@ func (a *App) PauseTgPlan(ctx context.Context, actor AdminActor, id int64, pause
 // ---- the auction ----
 
 // MallAd is what an ad's card carries besides the store's: the token a
-// click and a showing come back with (TG27, TG32).
+// click and a showing come back with (TG27, TG32), and where the store
+// paid to be, for "why you see this ad" (TG9): the kind of place and, in
+// a search, the word it bought.
 type MallAd struct {
 	Token string `json:"token"`
+	Kind  string `json:"kind"`
+	Term  string `json:"term,omitempty"`
 }
 
 // tgCard is what the token of an ad's card says: what the auction knew
@@ -1070,7 +1080,7 @@ func (a *App) tgAuction(ctx context.Context, in tgAuctionIn) ([]tgWon, error) {
 		price := pricing.TgPrice(next, t.q, t.bid, floor.Floor)
 		out = append(out, tgWon{spot: t.spot, slot: w.slot, ad: &MallAd{Token: a.tgSign(tgCard{Plan: t.plan, Merchant: t.merchant,
 			Branch: t.branch, Brand: t.brand, Currency: t.currency, Kind: in.kind, Term: t.term, Slot: w.slot, Bid: t.bid, E: t.e, C: t.c,
-			R: t.r, Q: t.q, Next: next, Floor: floor.Floor, Price: price, Shown: shownAt, Nonce: tgNonce()})}})
+			R: t.r, Q: t.q, Next: next, Floor: floor.Floor, Price: price, Shown: shownAt, Nonce: tgNonce()}), Kind: in.kind, Term: t.term}})
 	}
 	return out, nil
 }

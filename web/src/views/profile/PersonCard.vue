@@ -13,12 +13,14 @@ import { t } from '../../i18n'
 import { blockPerson, plazaError, reportPerson } from '../../plaza'
 import { dmError, dmPath, startDM } from '../../dm'
 import { avatarOf } from '../../posts'
+import { count, type FollowState } from '../../follows'
 import { personCard, type PersonCard } from '../../profile'
 import GroupReport from '../groups/GroupReport.vue'
 import ProfileSheet from './ProfileSheet.vue'
 import ThumbStrip from './ThumbStrip.vue'
 import LevelBadge from '../../level/LevelBadge.vue'
 import { lvRing } from '../../level/look'
+import FollowButton from '../plaza/FollowButton.vue'
 
 // name and avatar: as the message showed them, until the card is read;
 // group: the group it was opened from (its members see "不看 TA 的消息")
@@ -37,7 +39,13 @@ watch(() => [props.handle, props.group], () => { card.value = null; void load() 
 const name = computed(() => card.value?.name ?? props.name ?? '')
 const pic = computed(() => avatarOf({ kind: 'customer', name: name.value, handle: props.handle, avatar: card.value?.avatar ?? props.avatar }))
 const tone = computed(() => 't' + [...name.value].reduce((n, c) => n + c.charCodeAt(0), 0) % 6)
-const sub = computed(() => [card.value?.city ? `📍 ${card.value.city}` : '', card.value?.member && !card.value.mine ? t(props.own ? 'ug.mate' : 'pf.fan') : ''].filter(Boolean).join(' · '))
+// "粉丝 N" beside the city (docs/FOLLOW_DESIGN.md GS51); a page kept to oneself says no number
+const sub = computed(() => [card.value?.city ? `📍 ${card.value.city}` : '', card.value?.follow && !card.value.hidden ? t('fo.fans_n', { n: count(card.value.follow.followers) }) : '',
+  card.value?.member && !card.value.mine ? t(props.own ? 'ug.mate' : 'pf.fan') : ''].filter(Boolean).join(' · '))
+function followed(st: FollowState) {
+  const f = card.value?.follow
+  if (f) Object.assign(f, { followed: st.followed, follows_me: !!st.follows_me, followers: st.followers, starred: st.followed && !!f.starred })
+}
 
 function page() { emit('close'); void router.push(`/u/${encodeURIComponent(props.handle)}`) }
 function go(to: string) { emit('close'); void router.push(to) }
@@ -86,6 +94,10 @@ async function chat() {
         <ThumbStrip :label="t(card.mine ? 'pf.my_posts' : 'pf.ta_posts')" :count="card.posts" :thumbs="card.thumbs" @open="page" />
         <p v-if="card.visibility === 'month'" class="pf-foot" style="text-align:start;margin-top:4px">{{ t('pf.month_note') }}</p>
         <button type="button" class="pf-btn" data-testid="pf-page" @click="page">{{ t(card.mine ? 'pf.my_page' : 'pf.see_page') }}</button>
+        <div v-if="!card.mine && card.follow?.can" class="pf-fo">
+          <FollowButton kind="person" :id="handle" :name="name" :followed="card.follow.followed" :follows-me="card.follow.follows_me" :starred="card.follow.starred"
+            :closed="card.follow.can === 'closed'" source="card" menu up wide quiet @change="followed" @star="on => { if (card?.follow) card.follow.starred = on }" @said="s => emit('note', s)" />
+        </div>
       </template>
       <template v-if="card.mine">
         <div class="pf-btns">

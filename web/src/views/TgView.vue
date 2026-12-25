@@ -1,6 +1,7 @@
 <script setup lang="ts">
-// The store's 竞价推广 page (docs/MALL_ADS_DESIGN.md §10): 概况, 推广计划 and
-// 点击明细 are their own files (TgOverview, TgPlanEdit, TgClicks); this one
+// The store's 竞价推广 page (docs/MALL_ADS_DESIGN.md §10): 概况, 推广计划,
+// 点击明细 and 规则 are their own files (TgOverview, TgPlanEdit, TgClicks,
+// TgRules); this one
 // holds the tabs and the 推广金 (§9, mockup 06): what the merchant has to
 // spend on its sponsored listings, the
 // record of the book, topping it up by transfer and asking for it back, and
@@ -22,11 +23,12 @@ import TgPay from './TgPay.vue'
 import TgOverview from './TgOverview.vue'
 import TgPlanEdit from './TgPlanEdit.vue'
 import TgClicks from './TgClicks.vue'
+import TgRules from './TgRules.vue'
 import { clock, dayOf } from './staff/time'
 
 const base = `/merchant/branches/${session.branchId!}/tg`
-type Tab = 'overview' | 'plan' | 'clicks' | 'wallet'
-const TABS: Tab[] = ['overview', 'plan', 'clicks', 'wallet']
+type Tab = 'overview' | 'plan' | 'clicks' | 'wallet' | 'rules'
+const TABS: Tab[] = ['overview', 'plan', 'clicks', 'wallet', 'rules']
 const route = useRoute(), router = useRouter()
 const tab = computed<Tab>(() => TABS.includes(route.query.tab as Tab) ? route.query.tab as Tab : 'overview')
 const planBrand = computed(() => Number(route.query.brand) || undefined)
@@ -121,6 +123,7 @@ async function withdrawRefund(r: TgRefund) {
     <TgOverview v-if="tab === 'overview'" class="tabbed" @go="go" />
     <TgPlanEdit v-else-if="tab === 'plan'" class="tabbed" :brand="planBrand" @go="go" />
     <TgClicks v-else-if="tab === 'clicks'" class="tabbed" />
+    <TgRules v-else-if="tab === 'rules'" class="tabbed" />
     <template v-else>
     <div v-if="error" class="banner bad" data-testid="tg-error">{{ error }}</div>
     <div v-if="notice" class="banner ok" data-testid="tg-notice" @click="notice = ''">{{ notice }}</div>

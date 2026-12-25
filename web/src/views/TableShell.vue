@@ -293,7 +293,7 @@ const api: ShellApi = {
   sums, minimum: computed(() => 0), hasUnavailable: hasBad, missing: computed(() => []),
   blocked: computed(() => busy.value || hasBad.value), canOrder: computed(() => true), soon: no, ahead: no,
   ui, checkout: () => { if (sums.value.count) ui.cart = true }, toRequired: () => {}, onCategory: () => {},
-  favorite: ref(false), toggleFavorite: () => {}, share: () => {}, account: () => {}, logout: () => {}, report: () => {},
+  favorite: ref(false), followers: ref(0), toggleFavorite: () => {}, share: () => {}, account: () => {}, logout: () => {}, report: () => {},
   parcel, stored: ref(null), feedUnseen: ref(false), facts: ref(null), loadFacts: () => {},
   entry: { tab: '', side: '' },
   table,

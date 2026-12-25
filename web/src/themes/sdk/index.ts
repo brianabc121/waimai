@@ -22,7 +22,7 @@ import './strings'
 import { ThemeError, type ChannelInfo, type Deal, type Entry, type ItemDeal, type Media, type PageSection, type StoreFacts, type StoreInfo, type TableInfo, type ThemeCategory, type ThemeItem, type Tokens } from './types'
 
 export * from './types'
-export const SDK_VERSION = '1.3.0'
+export const SDK_VERSION = '1.4.0'
 
 // ---- reading the store ----
 
@@ -187,7 +187,8 @@ export function useMedia(): ComputedRef<Media[]> {
   return computed(() => (sh.store.value.media ?? []).map(m => ({ id: m.id, kind: m.kind, url: m.url, poster: m.poster_url, title: m.title_tr || m.title })))
 }
 
-// useCustomer is the customer (推荐): logged in or not, and the store among their favourites.
+// useCustomer is the customer (推荐): logged in or not, whether they follow the store
+// (favorite: what "收藏" is called since docs/FOLLOW_DESIGN.md GS3) and how many do (followers).
 // Nothing more: their phone, addresses, orders and balances stay with the platform (R9).
 export function useCustomer() {
   const sh = useShell()
@@ -196,6 +197,7 @@ export function useCustomer() {
     // the account menu (<HmAccountMenu>) is open
     menuOpen: computed(() => sh.ui.account),
     favorite: computed(() => sh.favorite.value),
+    followers: computed(() => sh.followers.value),
     toggleFavorite: () => sh.toggleFavorite(),
   })
 }
