@@ -1,9 +1,9 @@
 package media
 
 import (
+	"io/fs"
 	"log"
 	"os"
-	"path/filepath"
 	"strings"
 )
 
@@ -22,7 +22,14 @@ func ClearWork() {
 	if dir == "" {
 		return
 	}
-	entries, err := os.ReadDir(dir)
+	// what is removed is inside the folder, whatever a name or a link in it says
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		log.Printf("media: what was left in %s: %v", dir, err)
+		return
+	}
+	defer root.Close()
+	entries, err := fs.ReadDir(root.FS(), ".")
 	if err != nil {
 		log.Printf("media: what was left in %s: %v", dir, err)
 		return
@@ -32,7 +39,7 @@ func ClearWork() {
 		if !e.IsDir() || !hasAnyPrefix(e.Name(), workDirs) {
 			continue
 		}
-		if err := os.RemoveAll(filepath.Join(dir, e.Name())); err != nil {
+		if err := root.RemoveAll(e.Name()); err != nil {
 			log.Printf("media: what was left in %s: %v", dir, err)
 			continue
 		}
