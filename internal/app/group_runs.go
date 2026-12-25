@@ -12,6 +12,7 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -287,13 +288,17 @@ func (b *Branch) checkRunTime(now, at time.Time) error {
 func (a *App) cleanRun(ctx context.Context, q Querier, b *Branch, in *GroupRunIn, was *runRow, now time.Time) error {
 	in.PlaceName, in.PlaceLine, in.PlaceShelf = strings.TrimSpace(in.PlaceName), strings.TrimSpace(in.PlaceLine), strings.TrimSpace(in.PlaceShelf)
 	in.Note = strings.TrimSpace(in.Note)
+	// what the run has already is not checked again: goods taken off the menu,
+	// the last pay code removed or delivery turned off since left a run
+	// people ordered on that could not be edited at all (review d70f746
+	// B43-10)
 	switch in.Mode {
 	case "drop", "own":
-		if !b.DeliveryEnabled {
+		if !b.DeliveryEnabled && (was == nil || was.mode != in.Mode) {
 			return Err(http.StatusConflict, "SERVICE_UNAVAILABLE", "the store does not deliver")
 		}
 	case "pickup":
-		if !b.PickupEnabled {
+		if !b.PickupEnabled && (was == nil || was.mode != in.Mode) {
 			return Err(http.StatusConflict, "SERVICE_UNAVAILABLE", "the store does not take pickup orders")
 		}
 	default:
@@ -367,7 +372,7 @@ func (a *App) cleanRun(ctx context.Context, q Querier, b *Branch, in *GroupRunIn
 		if err != nil {
 			return err
 		}
-		if len(ways) == 0 {
+		if len(ways) == 0 && (was == nil || was.pay != "first") {
 			return errRunNoCode
 		}
 	default:
@@ -386,7 +391,14 @@ func (a *App) cleanRun(ctx context.Context, q Querier, b *Branch, in *GroupRunIn
 			return err
 		}
 	}
-	if (was == nil || !in.ClosesAt.Equal(was.closesAt)) && in.ClosesAt.Before(now.Add(runCloseSoonest)) {
+	soonest := now.Add(runCloseSoonest)
+	if in.planDay != "" {
+		// a plan was checked for the time it goes out at, and the clock comes
+		// by after it, by up to scheduleLate: it goes while its deadline is
+		// still ahead (review d70f746 B43-4)
+		soonest = now.Add(time.Second)
+	}
+	if (was == nil || !in.ClosesAt.Equal(was.closesAt)) && in.ClosesAt.Before(soonest) {
 		return Err(http.StatusUnprocessableEntity, "RUN_TIME", "the deadline is at least 10 minutes from now")
 	}
 	if in.ClosesAt.After(in.ServeAt.Add(-runCloseLead)) {
@@ -403,11 +415,12 @@ func (a *App) cleanRun(ctx context.Context, q Querier, b *Branch, in *GroupRunIn
 		if it.Cap != nil && (*it.Cap < 1 || *it.Cap > 9999) {
 			return ErrValidation("each of the goods is 1 to 9999 at most")
 		}
-		var ok bool
-		err := q.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM menu_items i LEFT JOIN brands br ON br.id=$3
-				LEFT JOIN brand_items bi ON bi.item_id=i.id AND bi.brand_id=br.id
-			WHERE i.id=$1 AND i.branch_id=$2 AND NOT i.archived
-			  AND (br.id IS NULL OR NOT br.own_menu OR bi.item_id IS NOT NULL))`, it.ItemID, b.ID, in.BrandID).Scan(&ok)
+		ok := was != nil && slices.ContainsFunc(was.items, func(x runItem) bool { return x.itemID == it.ItemID })
+		if ok {
+			items = append(items, it)
+			continue
+		}
+		err := q.QueryRow(ctx, `SELECT EXISTS (`+runGoodsSQL+` AND i.id = $3)`, b.ID, in.BrandID, it.ItemID).Scan(&ok)
 		if err != nil {
 			return err
 		}
@@ -421,6 +434,30 @@ func (a *App) cleanRun(ctx context.Context, q Querier, b *Branch, in *GroupRunIn
 	}
 	in.Items = items
 	return nil
+}
+
+// runGoodsSQL is the goods a run of a brand ($2) of the store ($1) may name
+// when it sells only some: the brand's own when it has a menu of its own.
+const runGoodsSQL = `SELECT i.id FROM menu_items i LEFT JOIN brands br ON br.id=$2
+		LEFT JOIN brand_items bi ON bi.item_id=i.id AND bi.brand_id=br.id
+	WHERE i.branch_id=$1 AND NOT i.archived AND (br.id IS NULL OR NOT br.own_menu OR bi.item_id IS NOT NULL)`
+
+// RunGoods is those goods, for the form's search: it listed the whole
+// store's, and one the brand does not sell was refused only when the run was
+// started (review d70f746 F19-22).
+func (a *App) RunGoods(ctx context.Context, branchID, brandID int64, u *User) ([]int64, error) {
+	if err := groupMayUse(u, branchID, brandID); err != nil {
+		return nil, err
+	}
+	rows, err := a.DB.Query(ctx, runGoodsSQL+` ORDER BY i.id`, branchID, brandID)
+	if err != nil {
+		return nil, err
+	}
+	out, err := pgx.CollectRows(rows, pgx.RowTo[int64])
+	if out == nil {
+		out = []int64{}
+	}
+	return out, err
 }
 
 // newRunCode is a run's link code: one that no group order has either.
@@ -477,8 +514,8 @@ func (a *App) StartGroupRun(ctx context.Context, branchID int64, u *User, in Gro
 				return nil
 			}
 		}
-		if in.Mode != "pickup" && !br.Delivery {
-			return Err(http.StatusConflict, "SERVICE_UNAVAILABLE", "the brand does not deliver")
+		if err := runBrandOK(br); err != nil {
+			return err
 		}
 		if err := a.cleanRun(ctx, tx, b, &in, nil, time.Now()); err != nil {
 			return err
@@ -522,6 +559,15 @@ func (a *App) StartGroupRun(ctx context.Context, branchID int64, u *User, in Gro
 				return err
 			}
 		}
+		// the desk's open pages show it, one a plan started too (review
+		// d70f746 B43-26)
+		r, err := loadRun(ctx, tx, id, false)
+		if err != nil {
+			return err
+		}
+		if err := notifyRun(ctx, tx, r); err != nil {
+			return err
+		}
 		if in.Key != "" {
 			return idemSave(ctx, tx, fmt.Sprintf("group-run:%d", branchID), in.Key, map[string]int64{"id": id})
 		}
@@ -531,6 +577,16 @@ func (a *App) StartGroupRun(ctx context.Context, branchID int64, u *User, in Gro
 		return nil, err
 	}
 	return a.GroupRunOf(ctx, branchID, id)
+}
+
+// runBrandOK is whether customers can order from the brand online, for
+// delivery or pickup alike (orderBrand): a run of one that they cannot
+// was started, shared, and refused every order (review d70f746 B43-13).
+func runBrandOK(br *Brand) error {
+	if br.Status != "active" || !br.Delivery {
+		return Err(http.StatusConflict, "SERVICE_UNAVAILABLE", "the brand does not take these orders")
+	}
+	return nil
 }
 
 func putRunItems(ctx context.Context, tx pgx.Tx, id int64, items []GroupRunItemIn) error {
@@ -611,12 +667,28 @@ func (a *App) EditGroupRun(ctx context.Context, branchID, id int64, u *User, in 
 				return Err(http.StatusConflict, "RUN_LOCKED", "move the time with 推迟送达")
 			}
 		}
-		if in.PlaceID != 0 {
+		switch {
+		case in.PlaceID != 0 && r.placeID != nil && in.PlaceID == *r.placeID && in.Mode == r.mode:
+			// its own place, as it was when the run started: the saved one may
+			// have been changed since, which is for the runs to come (review
+			// d70f746 B43-9: RUN_LOCKED on every edit, or the place moved
+			// without a word)
+			in.PlaceName, in.PlaceLine, in.PlaceShelf, in.PlaceLat, in.PlaceLng = r.placeName, r.placeLine, r.shelf, r.lat, r.lng
+		case in.PlaceID != 0:
 			if err := placeForRun(ctx, tx, branchID, u, &in); err != nil {
 				return err
 			}
 			if in.BrandID != r.brandID {
 				return ErrValidation("the place is another brand's")
+			}
+		}
+		if in.Mode != r.mode {
+			br, err := loadBrand(ctx, tx, branchID, r.brandID)
+			if err != nil {
+				return err
+			}
+			if err := runBrandOK(br); err != nil {
+				return err
 			}
 		}
 		if err := a.cleanRun(ctx, tx, b, &in, r, now); err != nil {
@@ -660,9 +732,12 @@ func (a *App) EditGroupRun(ctx context.Context, branchID, id int64, u *User, in 
 				return Err(http.StatusConflict, "RUN_LOCKED", "goods people may have ordered stay")
 			}
 		}
+		// taken to another saved place it is no run of that place's plan: the
+		// plan's own of the day may be there (review d70f746 B43-14: a 500)
 		if _, err := tx.Exec(ctx, `UPDATE group_runs SET mode=$2, place_name=$3, place_line=$4, place_lat=$5, place_lng=$6, place_shelf=$7,
 				serve_at=$8, closes_at=$9, fee=$10, min_order=$11, need_orders=$12, need_amount=$13, max_orders=$14, note=$15, on_page=$16,
-				wait_minutes=$17, pay=$18, place_id=nullif($19,0), updated_at=now() WHERE id=$1`,
+				wait_minutes=$17, pay=$18, plan_day=CASE WHEN place_id=nullif($19::bigint,0) THEN plan_day END, place_id=nullif($19::bigint,0),
+				updated_at=now() WHERE id=$1`,
 			id, in.Mode, in.PlaceName, in.PlaceLine, in.PlaceLat, in.PlaceLng, in.PlaceShelf, in.ServeAt, *in.ClosesAt, in.Fee,
 			in.MinOrder, in.NeedOrders, in.NeedAmount, in.MaxOrders, in.Note, in.OnPage, in.WaitMinutes, in.Pay, in.PlaceID); err != nil {
 			return err
@@ -674,7 +749,15 @@ func (a *App) EditGroupRun(ctx context.Context, branchID, id int64, u *User, in 
 				return err
 			}
 		}
-		return putRunItems(ctx, tx, id, in.Items)
+		if err := putRunItems(ctx, tx, id, in.Items); err != nil {
+			return err
+		}
+		// who changed it (review d70f746 B43-25), and the pages that show it
+		if err := audit(ctx, tx, branchID, 0, staffActor(u), "group_run.edited", map[string]any{"run_id": id,
+			"closes_at": in.ClosesAt, "ordered": ordered}); err != nil {
+			return err
+		}
+		return notifyRun(ctx, tx, r)
 	})
 	if err != nil {
 		return nil, err
@@ -682,8 +765,22 @@ func (a *App) EditGroupRun(ctx context.Context, branchID, id int64, u *User, in 
 	return a.GroupRunOf(ctx, branchID, id)
 }
 
+// errRunLeft: a run some of whose orders left the store, or were taken, is
+// not moved to a later time.
+var errRunLeft = Err(http.StatusConflict, "RUN_LEFT", "some of its orders are out or were taken: its time cannot move")
+
+// runGone is whether an order of a run left the store, or was taken there.
+func runGone(ctx context.Context, q Querier, id int64) (bool, error) {
+	var gone bool
+	err := q.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM orders o WHERE o.group_run_id=$1 AND `+runLive+`
+		AND o.fulfillment_status NOT IN ('none', 'awaiting_handoff', 'awaiting_pickup'))`, id).Scan(&gone)
+	return gone, err
+}
+
 // PostponeGroupRun moves the time a run is for later (SJ12, SJ38): its
-// orders are for the new time, no amount changes.
+// orders are for the new time, no amount changes, and each of its
+// customers is told (review d70f746 B43-7). Once one of its orders left the
+// store the time stays (B43-8).
 func (a *App) PostponeGroupRun(ctx context.Context, branchID, id int64, u *User, serveAt time.Time) (*GroupRun, error) {
 	serveAt = serveAt.UTC().Truncate(time.Minute)
 	err := a.inTx(ctx, func(tx pgx.Tx) error {
@@ -693,6 +790,11 @@ func (a *App) PostponeGroupRun(ctx context.Context, branchID, id int64, u *User,
 		}
 		if r.status != "open" && r.status != "closed" {
 			return errRunClosed
+		}
+		if gone, err := runGone(ctx, tx, id); err != nil {
+			return err
+		} else if gone {
+			return errRunLeft
 		}
 		if !serveAt.After(r.serveAt) {
 			return Err(http.StatusUnprocessableEntity, "RUN_TIME", "the new time is later than the one it was for")
@@ -715,6 +817,20 @@ func (a *App) PostponeGroupRun(ctx context.Context, branchID, id int64, u *User,
 		if err != nil {
 			return err
 		}
+		orders, err := runOrders(ctx, tx, id, runLive)
+		if err != nil {
+			return err
+		}
+		when := serveAt.In(b.location()).Format("01-02 15:04")
+		for _, oid := range orders {
+			if err := a.notifyCustomerWith(ctx, tx, oid, "run_postponed", &orderNews{Args: []string{"time", when}}); err != nil {
+				return err
+			}
+		}
+		if err := audit(ctx, tx, branchID, 0, staffActor(u), "group_run.postponed", map[string]any{"run_id": id,
+			"from": r.serveAt, "to": serveAt}); err != nil {
+			return err
+		}
 		return notifyRun(ctx, tx, r)
 	})
 	if err != nil {
@@ -734,13 +850,15 @@ func (a *App) CloseGroupRunNow(ctx context.Context, branchID, id int64, u *User)
 		if !r.open(time.Now()) {
 			return errRunClosed
 		}
-		_, err = tx.Exec(ctx, `UPDATE group_runs SET closes_at=now(), updated_at=now() WHERE id=$1`, id)
-		return err
+		if _, err := tx.Exec(ctx, `UPDATE group_runs SET closes_at=now(), updated_at=now() WHERE id=$1`, id); err != nil {
+			return err
+		}
+		return audit(ctx, tx, branchID, 0, staffActor(u), "group_run.closed_now", map[string]any{"run_id": id})
 	})
 	if err != nil {
 		return nil, err
 	}
-	if _, err := a.closeRun(context.WithoutCancel(ctx), id); err != nil {
+	if _, err := a.closeRun(context.WithoutCancel(ctx), id, Actor{Type: "system"}); err != nil {
 		return nil, err
 	}
 	return a.GroupRunOf(ctx, branchID, id)
@@ -762,12 +880,9 @@ func (a *App) CancelGroupRun(ctx context.Context, branchID, id int64, u *User, r
 		if r.status != "open" && r.status != "closed" {
 			return errRunClosed
 		}
-		var gone bool
-		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM orders o WHERE o.group_run_id=$1 AND `+runLive+`
-			AND o.fulfillment_status NOT IN ('none', 'awaiting_handoff', 'awaiting_pickup'))`, id).Scan(&gone); err != nil {
+		if gone, err := runGone(ctx, tx, id); err != nil {
 			return err
-		}
-		if gone {
+		} else if gone {
 			return Err(http.StatusConflict, "RUN_GONE", "some of its orders left the store")
 		}
 		if _, err = tx.Exec(ctx, `UPDATE group_runs SET status='cancelled', end_reason=$2, ended_at=now(), updated_at=now() WHERE id=$1`,
@@ -778,6 +893,9 @@ func (a *App) CancelGroupRun(ctx context.Context, branchID, id int64, u *User, r
 		if err := a.runEndLine(ctx, tx, r, 0); err != nil {
 			return err
 		}
+		if err := audit(ctx, tx, branchID, 0, staffActor(u), "group_run.cancelled", map[string]any{"run_id": id, "reason": reason}); err != nil {
+			return err
+		}
 		return notifyRun(ctx, tx, r)
 	})
 	if err != nil {
@@ -785,7 +903,7 @@ func (a *App) CancelGroupRun(ctx context.Context, branchID, id int64, u *User, r
 	}
 	// each of its orders, whether the one who called it off still waits or
 	// not; what is left all the same the clock takes (RunGroupRunClock)
-	if _, err := a.closeRun(context.WithoutCancel(ctx), id); err != nil {
+	if _, err := a.closeRun(context.WithoutCancel(ctx), id, staffActor(u)); err != nil {
 		return nil, err
 	}
 	return a.GroupRunOf(ctx, branchID, id)

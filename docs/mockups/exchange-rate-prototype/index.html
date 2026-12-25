@@ -1,0 +1,481 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<title>汇率页 · 效果图</title>
+<link rel="stylesheet" href="../user-group-prototype/desk.css" />
+<link rel="stylesheet" href="../user-group-prototype/pm.css" />
+<link rel="stylesheet" href="../user-group-prototype/ug.css" />
+<link rel="stylesheet" href="../merchant-group-order-prototype/mgo.css" />
+<link rel="stylesheet" href="../meetup-prototype/mt.css" />
+<link rel="stylesheet" href="xr.css" />
+</head>
+<body>
+<div id="app"></div>
+<script src="data.js"></script>
+<script>
+// 汇率页（docs/EXCHANGE_RATE_DESIGN.md）· 效果图原型。?s=1..8 每一张图。
+// 汇率是 2026-12-25 从 Frankfurter 公共接口取的真实数据（data.js）；“现在”是马尼拉 12 月 25 日（周五，圣诞节）下午 1:30，
+// 所以数据日期是 12 月 24 日（周四）。菲律宾央行（BSP）官方价是同一天单独取的 12-23 的数。
+const sv = (d, s = 16, w = 2) => `<svg viewBox="0 0 24 24" width="${s}" height="${s}" fill="none" stroke="currentColor" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`
+const I = {
+  back: (s = 22) => sv('<path d="m15 5-7 7 7 7"/>', s, 2.4),
+  share: (s = 18) => sv('<circle cx="6" cy="12" r="2.5"/><circle cx="17" cy="6" r="2.5"/><circle cx="17" cy="18" r="2.5"/><path d="m8.2 10.8 6.6-3.6M8.2 13.2l6.6 3.6"/>', s, 1.9),
+  swap: (s = 18) => sv('<path d="M7 4 3.5 7.5 7 11M3.5 7.5H17M17 13l3.5 3.5L17 20M20.5 16.5H7"/>', s, 2),
+  swapv: (s = 18) => sv('<path d="M8 3.5 4.5 7M8 3.5 11.5 7M8 3.5V17M16 20.5l-3.5-3.5M16 20.5l3.5-3.5M16 20.5V7"/>', s, 2),
+  chev: (s = 14) => sv('<path d="m9 6 6 6-6 6"/>', s, 2.4),
+  dn: (s = 14) => sv('<path d="m6 9 6 6 6-6"/>', s, 2.4),
+  pin: (s = 14) => sv('<path d="M12 21s-6.5-5.6-6.5-11a6.5 6.5 0 0 1 13 0c0 5.4-6.5 11-6.5 11z"/><circle cx="12" cy="10" r="2.3"/>', s, 1.9),
+  loc: (s = 16) => sv('<circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="2.2"/><path d="M12 2.5V5M12 19v2.5M2.5 12H5M19 12h2.5"/>', s, 1.9),
+  info: (s = 15) => sv('<circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/>', s, 2.2),
+  warn: (s = 15) => sv('<path d="M12 4 2.5 20h19z"/><path d="M12 10v4.5M12 17.5h.01"/>', s, 2),
+  shield: (s = 15) => sv('<path d="M12 3.5 5 6.5v5c0 4.4 3 7.6 7 9 4-1.4 7-4.6 7-9v-5z"/><path d="M12 9v4M12 16h.01"/>', s, 2),
+  phone: (s = 13) => sv('<path d="M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a1 1 0 0 1-1 1A16 16 0 0 1 4 5a1 1 0 0 1 1-1z"/>', s, 1.9),
+  search: (s = 16) => sv('<circle cx="11" cy="11" r="6.5"/><path d="m20 20-4.2-4.2"/>', s, 2),
+  pen: (s = 14) => sv('<path d="M4 20h4L19 9l-4-4L4 16z"/><path d="m13.5 6.5 4 4"/>', s, 2),
+  grip: (s = 16) => sv('<path d="M5 9h14M5 15h14"/>', s, 2.2),
+  x: (s = 14) => sv('<path d="M6 6l12 12M18 6 6 18"/>', s, 2.4),
+  add: (s = 14) => sv('<path d="M12 5v14M5 12h14"/>', s, 2.4),
+  clock: (s = 13) => sv('<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/>', s, 2.2),
+  table: (s = 14) => sv('<rect x="4" y="5" width="16" height="14" rx="2"/><path d="M4 10h16M4 14.5h16M10 5v14"/>', s, 1.9),
+  check: (s = 14) => sv('<path d="m5 12.5 4.5 4.5L19 7.5"/>', s, 2.6),
+  refresh: (s = 14) => sv('<path d="M19 12a7 7 0 1 1-2.1-5M19 4.5v4h-4"/>', s, 2.1),
+  chat: (s = 14) => sv('<path d="M4 5h16v11H9l-5 4z"/>', s, 1.9),
+  wifi: (s = 15) => sv('<path d="M2 9a15 15 0 0 1 20 0M5 12.5a10 10 0 0 1 14 0M8.5 16a5 5 0 0 1 7 0M12 19.5h.01"/>', s, 2.2),
+  home: (s = 20) => sv('<path d="M4 11 12 4l8 7v9h-5v-5h-6v5H4z"/>', s, 1.8),
+  plaza: (s = 20) => sv('<circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17M12 3.5c2.5 2.5 2.5 14.5 0 17M12 3.5c-2.5 2.5-2.5 14.5 0 17"/>', s, 1.7),
+  msg: (s = 20) => sv('<path d="M5 6.5h14v9.5H10l-4 3v-3H5z"/>', s, 1.8),
+  bag: (s = 20) => sv('<path d="M6 8h12l-1 12H7z"/><path d="M9 8a3 3 0 0 1 6 0"/>', s, 1.8),
+  me: (s = 20) => sv('<circle cx="12" cy="8.5" r="3.8"/><path d="M4.5 20c1.2-3.6 4-5.4 7.5-5.4s6.3 1.8 7.5 5.4"/>', s, 1.9),
+  fx: (s = 20) => sv('<circle cx="9" cy="9" r="5.5"/><path d="M15.5 9.6a5.5 5.5 0 1 1-5.9 5.9"/><path d="M7.4 7.5h3M7.4 9.5h3M9 7.5v4"/>', s, 1.7),
+  db: (s = 16) => sv('<ellipse cx="12" cy="6" rx="7" ry="2.6"/><path d="M5 6v12c0 1.4 3.1 2.6 7 2.6s7-1.2 7-2.6V6M5 12c0 1.4 3.1 2.6 7 2.6s7-1.2 7-2.6"/>', s, 1.8),
+}
+const board = (title, lead, inner) => `<div class="board"><h2>${title}</h2><p class="lead">${lead}</p>${inner}</div>`
+const sbar = (cls = 'qibao', t = '13:30') => `<div class="cbar-s ${cls}"><span>${t}</span><span style="display:flex;gap:6px;align-items:center">${I.wifi()}<span style="width:24px;height:11px;border:1.5px solid currentColor;border-radius:3px;display:inline-block;position:relative"><i style="position:absolute;inset:1.5px;right:5px;background:currentColor;border-radius:1px"></i></span></span></div>`
+const phone = (inner, cap, home = 'dk') => `<div class="colc"><div class="cphone"><div class="cscreen">${inner}<span class="homebar ${home}"></span></div></div>${cap ? `<div class="cap">${cap}</div>` : ''}</div>`
+const tabbar = (on = 0) => `<div class="tabbar x5">${[[I.home(), '首页'], [I.plaza(), '广场'], [I.msg(), '消息'], [I.bag(), '订单'], [I.me(20), '我的']].map(([i, t], k) => `<span class="${k === on ? 'on' : ''}">${i}${t}</span>`).join('')}</div>`
+const mk = n => `<b class="z-mk" style="position:static;display:inline-block;vertical-align:middle;margin-right:6px">${n}</b>`
+
+// ---------- 数字 ----------
+const fmt = (v, d) => v.toLocaleString('en-US', { minimumFractionDigits: d, maximumFractionDigits: d })
+function sig(v, n) { if (!v) return '0'; const e = Math.floor(Math.log10(Math.abs(v))); return fmt(v, Math.max(0, n - 1 - e)) }
+const FIX = { JPY: 100 }                                   // 平台固定的单位（HL15）
+function unitOf(v, c) { if (FIX[c]) return FIX[c]; for (const u of [1, 100, 1e4, 1e6]) if (v * u >= 1) return u; return 1e6 }
+const uw = u => u === 1 ? '1' : u === 100 ? '100' : u === 1e4 ? '1 万' : '100 万'
+const N = {
+  CNY: ['人民币', '🇨🇳', '中国人民币'], PHP: ['比索', '🇵🇭', '菲律宾比索'], USD: ['美元', '🇺🇸', '美元'], EUR: ['欧元', '🇪🇺', '欧元'], HKD: ['港币', '🇭🇰', '港元'],
+  JPY: ['日元', '🇯🇵', '日元'], GBP: ['英镑', '🇬🇧', '英镑'], SGD: ['新币', '🇸🇬', '新加坡元'], AUD: ['澳元', '🇦🇺', '澳大利亚元'], MYR: ['马币', '🇲🇾', '马来西亚林吉特'],
+  THB: ['泰铢', '🇹🇭', '泰铢'], VND: ['越南盾', '🇻🇳', '越南盾'], TWD: ['新台币', '🇹🇼', '新台币'], KRW: ['韩元', '🇰🇷', '韩元'], CAD: ['加元', '🇨🇦', '加拿大元'], AED: ['迪拉姆', '🇦🇪', '阿联酋迪拉姆'],
+  KHR: ['瑞尔', '🇰🇭', '柬埔寨瑞尔'], MMK: ['缅币', '🇲🇲', '缅甸元'], LAK: ['基普', '🇱🇦', '老挝基普'], IDR: ['印尼盾', '🇮🇩', '印尼盾'],
+}
+const B = FX.board
+// 1 c = 多少比索 / 多少人民币
+const php = c => c === 'PHP' ? { v: 1, p: 1, sp: B.CNY.sp.map(() => 1) } : B[c]
+function inLocal(c, local) {
+  if (local === 'PHP') return php(c)
+  const a = php(c), l = php(local)
+  return { v: a.v / l.v, p: a.p / l.p, sp: a.sp.map((x, i) => x / l.sp[i]) }
+}
+const chgOf = r => (r.v / r.p - 1) * 100
+// 涨跌颜色跟语言（HL27）：中文日文红涨绿跌，其他语言绿涨红跌
+function cc(chg, lang = 'zh') { if (Math.abs(chg) < 0.005) return 'x-fl'; const up = chg > 0; return (lang === 'en') === up ? 'x-dn' : 'x-up' }
+const chg = (c, o = {}) => { const l = o.lang || 'zh'; const flat = Math.abs(c) < 0.005; return `<span class="x-chg ${o.pill ? 'pill' : ''} ${cc(c, l)}">${flat ? (l === 'en' ? '— flat' : '— 持平') : (c > 0 ? '▲ ' : '▼ ') + fmt(Math.abs(c), 2) + '%'}</span>` }
+function pairText(c, local, n = 4, r = inLocal(c, local)) { const u = unitOf(r.v, c); return `${uw(u)} ${N[c][0]} = <b>${sig(r.v * u, n)}</b> ${N[local][0]}` }
+
+// ---------- 小走势 ----------
+function spark(arr, w = 64, h = 26, lang = 'zh') {
+  const lo = Math.min(...arr), hi = Math.max(...arr), r = hi - lo || 1
+  const pts = arr.map((v, i) => [i * (w - 4) / (arr.length - 1) + 2, h - 3 - (v - lo) / r * (h - 6)])
+  const col = cc(arr[arr.length - 1] / arr[0] * 100 - 100, lang) === 'x-up' ? 'var(--up)' : cc(arr[arr.length - 1] / arr[0] * 100 - 100, lang) === 'x-dn' ? 'var(--dn)' : 'var(--flat)'
+  const last = pts[pts.length - 1]
+  return `<svg class="x-spark" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}"><polyline points="${pts.map(p => p.map(x => x.toFixed(1)).join(',')).join(' ')}" fill="none" stroke="${col}" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"/><circle cx="${last[0]}" cy="${last[1]}" r="2.2" fill="${col}"/></svg>`
+}
+
+// ---------- 日期 ----------
+const WD = '日一二三四五六'
+const dd = s => new Date(s + 'T00:00:00Z')
+const md = s => s.slice(5)
+const cn = s => { const d = dd(s); return `${d.getUTCMonth() + 1}月${d.getUTCDate()}日（周${WD[d.getUTCDay()]}）` }
+const cnShort = s => { const d = dd(s); return `${d.getUTCMonth() + 1}月${d.getUTCDate()}日` }
+const cnY = s => { const d = dd(s); return `${d.getUTCFullYear()}年${d.getUTCMonth() + 1}月${d.getUTCDate()}日` }
+
+// ---------- 区间和统计 ----------
+const R = { '1w': FX.cny.slice(-5), '1m': FX.cny.slice(-22), '3m': FX.cny.slice(-65), '1y': FX.cny, '5y': FX.cny5y }
+function stats(s) {
+  let hi = s[0], lo = s[0], sum = 0
+  for (const p of s) { if (p[1] > hi[1]) hi = p; if (p[1] < lo[1]) lo = p; sum += p[1] }
+  return { hi, lo, avg: sum / s.length, chg: (s[s.length - 1][1] / s[0][1] - 1) * 100, first: s[0], last: s[s.length - 1] }
+}
+const statBox = (s, wide = false, yfmt = md) => { const t = stats(s); return `<div class="x-stats ${wide ? 'wide' : ''}"><div><small>最高</small><b>${sig(t.hi[1], 5)}</b><i>${yfmt(t.hi[0])}</i></div><div><small>最低</small><b>${sig(t.lo[1], 5)}</b><i>${yfmt(t.lo[0])}</i></div><div><small>平均</small><b>${sig(t.avg, 5)}</b><i>${s.length} 个${s === R['5y'] ? '周' : '交易日'}</i></div><div><small>涨跌</small><b>${chg(t.chg)}</b><i>${md(t.first[0])} 起</i></div></div>` }
+
+// ---------- 走势图（HL18–HL24） ----------
+let gid = 0
+function chart(series, o = {}) {
+  const w = o.w || 330, h = o.h || 160, fs = o.fs || 10.5, padL = 4, padR = o.padR || 44, padT = 10, padB = 20
+  const fx = o.fx || md, nX = o.nX || 4
+  const xs = series.map(p => dd(p[0]).getTime()), ys = series.map(p => p[1])
+  const x0 = xs[0], x1 = xs[xs.length - 1]
+  const hi = Math.max(...ys), lo = Math.min(...ys), pd = (hi - lo) * 0.14 || 0.01, y0 = lo - pd, y1 = hi + pd
+  const X = t => padL + (t - x0) / (x1 - x0) * (w - padL - padR), Y = v => padT + (1 - (v - y0) / (y1 - y0)) * (h - padT - padB)
+  const pts = series.map((p, i) => [X(xs[i]), Y(ys[i])])
+  const gap = o.gap // [i0, i1]：这几天没有数据
+  const seg = (a, b) => pts.slice(a, b).map((p, i) => (i ? 'L' : 'M') + p[0].toFixed(1) + ' ' + p[1].toFixed(1)).join(' ')
+  const line = gap ? seg(0, gap[0] + 1) + ' ' + seg(gap[1], pts.length) : seg(0, pts.length)
+  const id = 'g' + (++gid)
+  const area = (a, b) => seg(a, b) + ` L${pts[b - 1][0].toFixed(1)} ${h - padB} L${pts[a][0].toFixed(1)} ${h - padB} Z`
+  const areas = gap ? area(0, gap[0] + 1) + ' ' + area(gap[1], pts.length) : area(0, pts.length)
+  const grid = [hi, (hi + lo) / 2, lo].map(v => `<line x1="${padL}" x2="${w - padR}" y1="${Y(v).toFixed(1)}" y2="${Y(v).toFixed(1)}" stroke="#ecdfcc" stroke-dasharray="3 3"/><text x="${w - padR + 5}" y="${(Y(v) + fs / 2.8).toFixed(1)}" font-size="${fs}" fill="#8a7a6c">${sig(v, 5)}</text>`).join('')
+  let xl = ''
+  for (let k = 0; k < nX; k++) { const i = Math.round(k * (series.length - 1) / (nX - 1)); xl += `<text x="${pts[i][0].toFixed(1)}" y="${h - 5}" font-size="${fs}" text-anchor="${k === 0 ? 'start' : k === nX - 1 ? 'end' : 'middle'}" fill="#8a7a6c">${fx(series[i][0])}</text>` }
+  let tip = ''
+  if (o.tip != null) {
+    const i = o.tip, [px, py] = pts[i], bw = o.tipW || 150, bh = 38, left = Math.max(2, Math.min(px + bw + 14 > w - padR ? px - bw - 10 : px + 10, w - bw - 2))
+    tip = `<line x1="${px}" x2="${px}" y1="${padT}" y2="${h - padB}" stroke="#7f1d14" stroke-width="1" stroke-dasharray="2 2"/>
+      <circle cx="${px}" cy="${py}" r="4.5" fill="#fff" stroke="#a02c20" stroke-width="2.2"/>
+      <g transform="translate(${left.toFixed(1)},${Math.max(padT, Math.min(py - bh - 8, h - padB - bh)).toFixed(1)})"><rect width="${bw}" height="${bh}" rx="8" fill="#2f1810" opacity=".92"/>
+      <text x="9" y="15" font-size="${fs}" fill="#f4dcb5">${o.tipDate ? o.tipDate(series[i][0]) : cn(series[i][0])}</text>
+      <text x="9" y="31" font-size="${fs + 1.5}" font-weight="700" fill="#fff">${o.tipText ? o.tipText(series[i][1]) : '1 人民币 = ' + sig(series[i][1], 5) + ' 比索'}</text></g>`
+    if (o.finger) tip += `<circle cx="${px}" cy="${py + 30}" r="15" fill="#1f6feb" opacity=".18"/><circle cx="${px}" cy="${py + 30}" r="7" fill="#1f6feb" opacity=".5"/>`
+  }
+  let gapMark = ''
+  if (gap) { const a = pts[gap[0]], b = pts[gap[1]]; gapMark = `<line x1="${a[0]}" x2="${b[0]}" y1="${a[1]}" y2="${b[1]}" stroke="#c9b597" stroke-dasharray="3 3"/><text x="${(a[0] + b[0]) / 2}" y="${Math.min(a[1], b[1]) - 10}" text-anchor="middle" font-size="${fs}" fill="#8a5a12">这几天没有数据</text>` }
+  return `<svg class="x-chart" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}"><defs><linearGradient id="${id}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#e8b04a" stop-opacity=".38"/><stop offset="1" stop-color="#e8b04a" stop-opacity="0"/></linearGradient></defs>
+    ${grid}<path d="${areas}" fill="url(#${id})"/><path d="${line}" fill="none" stroke="#a02c20" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>${gapMark}${xl}${tip}</svg>`
+}
+const idxOf = (s, d) => s.findIndex(p => p[0] === d)
+const seg = (on, big = false) => `<div class="x-seg ${big ? 'big' : ''}">${[['1w', '1 周'], ['1m', '1 个月'], ['3m', '3 个月'], ['1y', '1 年'], ['5y', '5 年']].map(([k, t]) => `<span class="${k === on ? 'on' : ''}">${t}</span>`).join('')}</div>`
+
+// ---------- 共用的几块 ----------
+const CNY = inLocal('CNY', 'PHP'), cnyChg = chgOf(CNY)
+const yearAgo = FX.cny[0][1], vsYear = (CNY.v / yearAgo - 1) * 100
+const DATE = B.CNY.d, PREV = FX.cny[FX.cny.length - 2][0]
+const say = `人民币升值 ${fmt(cnyChg, 2)}%：1 块人民币比前一天多换 <b>${fmt(CNY.v - CNY.p, 3)}</b> 比索，比一年前多换 <b>${fmt(vsYear, 1)}%</b>`
+const majors = ['USD', 'EUR', 'HKD', 'JPY', 'GBP', 'SGD', 'AUD'], near = ['MYR', 'THB', 'VND', 'TWD', 'KRW']
+const row = (c, local = 'PHP', o = {}) => { const r = inLocal(c, local); return `<div class="x-row ${o.old ? 'old' : ''}"><span class="fl">${N[c][1]}</span><span class="nm">${N[c][0]}<small>${c}</small>${o.old ? '<span class="x-old">数据有点旧</span>' : ''}</span><span class="sp">${spark(r.sp, 52, 24, o.lang)}</span><span class="cg">${chg(chgOf(r), { lang: o.lang })}</span><span class="rt">${pairText(c, local, 4, r)}</span></div>` }
+const OFF = { usd: 64.25, cny: 9.6028, d: '12-23' }   // 菲律宾央行（BSP）参考价，同一天单独取的
+const amounts = (from, to, list) => { const r = inLocal(from, to).v; const dz = c => ['JPY', 'VND', 'KRW', 'IDR', 'KHR', 'MMK', 'LAK'].includes(c) ? 0 : 2; return `<table class="x-amt"><tr><th>${N[from][0]} ${from}</th><th>${N[to][0]} ${to}</th></tr>${list.map(a => `<tr><td>${fmt(a, 0)}</td><td>${fmt(a * r, dz(to))}</td></tr>`).join('')}</table>` }
+const srcBox = (o = {}) => `<div class="x-src"><span>${I.clock(12)} 数据日期 <b>${cn(DATE)}</b> · 更新于 <b>13:05</b>（马尼拉时间）</span>
+  <span>来源：各国央行和官方机构公布的参考价，经 Frankfurter 汇总 · <a>汇率从哪来</a></span>
+  <span>这是参考价（多家央行公布的中间价汇总），只供参考。去银行、换汇店或汇款时，对方会在这个价上加价，实际换到的会少一些，以对方当时的报价为准。<b>本平台不提供换汇和汇款服务。</b></span>
+  ${o.ask === false ? '' : `<span><a>数字不对？告诉平台客服</a></span>`}</div>`
+const scam = `<div class="x-scam"><h5>${I.shield(15)}别找私人换汇</h5><p>中国驻外使领馆多次提醒：私下找人换汇，对方转进你国内账户的钱可能是诈骗或洗钱的钱，<b>账户会被冻结</b>、还要配合调查；比银行好很多的汇率多半是骗局。请走银行和持牌机构。</p>
+  <div class="tel"><span>${I.phone()}外交部领保 +86 10 12308</span><span>${I.phone()}驻菲使馆领保 +63 2 8231 1033</span></div></div>`
+const xtop = (place = '菲律宾 · 比索', code = 'PHP', dt = `${cn(DATE)}的参考价`) => `<div class="x-top qibao"><div class="r1"><span class="ic">${I.back()}</span><b>汇率</b><span class="ic">${I.share(18)}</span></div>
+  <div class="r2"><span class="x-place">${I.pin(13)}${place}<small>${code}</small>${I.dn(12)}</span><span class="dt">${dt}</span></div></div>`
+const hero = (o = {}) => `<div class="x-hero" style="${o.st || ''}"><div class="pr"><span class="fl">🇨🇳</span>人民币 CNY → 菲律宾比索 PHP${o.go === false ? '' : `<span class="go">走势 ${I.chev(12)}</span>`}</div>
+  <div class="x-big">1 人民币 = ${sig(CNY.v, 5)} <small>比索</small></div>
+  <div class="x-line"><span class="x-inv">100 比索 = ${sig(100 / CNY.v, 4)} 人民币</span>${chg(cnyChg, { pill: true })}<span>比 ${cnShort(PREV)}</span></div>
+  <div class="x-say">${say}</div>${o.spark === false ? '' : spark(R['1m'].map(p => p[1]), o.sw || 262, 40)}</div>`
+const wbar = (t, r = '') => `${sbar('cream')}<div class="wbar"><span class="ic">${I.back()}</span><b style="margin-right:${r ? 0 : 30}px">${t}</b>${r}</div>`
+
+// ================= 第 1 张：手机版 =================
+function s1() {
+  const home = `${sbar('qibao')}<div style="flex:1;min-height:0;overflow:hidden">${xtop()}${hero()}
+    <div class="x-sech">主流货币 <small>点一行看走势</small><span class="r">${I.pen(13)}编辑</span></div>
+    <div class="x-list">${majors.map(c => row(c)).join('')}<div class="x-grp">邻国货币（平台按国家配）</div>${near.slice(0, 2).map(c => row(c)).join('')}</div></div>${tabbar(0)}`
+  const s = R['1m'], ti = idxOf(s, stats(s).hi[0])
+  const detail = `${wbar('人民币 → 比索', `<span class="ic" style="color:#a02c20">${I.swap()}</span><span class="ic">${I.share(18)}</span>`)}
+    <div style="flex:1;min-height:0;overflow:hidden;padding:10px 12px;display:grid;gap:9px;align-content:start">
+      ${hero({ st: 'margin:0', go: false, spark: false })}
+      <div class="x-card">${seg('1m')}${chart(s, { w: 314, h: 168, tip: ti })}
+        <div class="x-fine">图上是每天的参考价，不是实时报价。按住图左右滑看每一天。</div></div>
+      ${statBox(s)}
+      <div class="x-off">${I.info(14)}<span>菲律宾央行参考价 · 1 人民币 = <b>${OFF.cny}</b> 比索</span><span class="r">${OFF.d}</span></div>
+      <div class="x-card"><h5>换算 <small>只算给你看，不能在这里换钱</small></h5>
+        <div class="x-conv"><div class="in on"><small>🇨🇳 人民币 CNY ${I.dn(11)}</small><b>100</b></div><span class="swp">${I.swap(16)}</span><div class="in"><small>🇵🇭 比索 PHP ${I.dn(11)}</small><b>${fmt(100 * CNY.v, 2)}</b></div></div>
+        <div class="x-fine">按 ${cnShort(DATE)}参考价；实际以银行和换汇店的报价为准。</div></div>
+    </div>`
+  const bottom = `${wbar('人民币 → 比索', `<span class="ic" style="color:#a02c20">${I.swap()}</span><span class="ic">${I.share(18)}</span>`)}
+    <div style="flex:1;min-height:0;overflow:hidden;padding:10px 12px;display:grid;gap:10px;align-content:start">
+      <div class="x-card"><h5>常用金额 <small>按 ${cnShort(DATE)}参考价</small></h5>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:14px">${amounts('CNY', 'PHP', [100, 500, 1000, 2000, 5000, 10000])}${amounts('PHP', 'CNY', [100, 500, 1000, 5000, 10000, 50000])}</div></div>
+      <div class="x-card"><h5>数据从哪来</h5>${srcBox()}</div>
+      ${scam}
+      <div class="x-card" style="gap:6px"><h5>其他货币 <span class="r">全部汇率 ${I.chev(12)}</span></h5>
+        <div class="x-list" style="margin:0;box-shadow:none;padding:0">${row('USD')}${row('HKD')}</div></div>
+    </div>`
+  return board('手机版：汇率首页、一对货币的详情、往下翻',
+    `顶上写“当地是哪里”和数据日期；第一张是人民币大卡（数字、反方向、涨跌、一句人话、1 个月小走势），下面是主流货币和邻国货币。点一行进详情：走势、最高最低、当地央行价、换算、常用金额。数字都是 ${cn(DATE)}的真实参考价。`,
+    `<div style="display:flex;gap:26px;justify-content:center;align-items:flex-start">${phone(home, '① 汇率首页 /rates：当地按商城定位判断是菲律宾；人民币大卡永远第一，主流货币 7 种 + 平台配的邻国货币（HL3–HL5、HL13）。')}${phone(detail, '② 详情 /rates/cny-php：走势默认 1 个月，按住看某一天；这段时间最高最低平均涨跌；菲律宾央行价另一行；换算（HL8、HL18–HL25、HL36）。')}${phone(bottom, '③ 往下翻：两个方向的常用金额、数据从哪来和“只供参考”、别找私人换汇（HL26、HL33、HL34、HL38）。')}</div>`)
+}
+
+// ================= 第 2 张：电脑版 =================
+function s2() {
+  const s = R['1y'], ti = idxOf(s, '2026-09-28')
+  const left = `<div style="display:grid;gap:14px;align-content:start">
+    <div class="x-pchero">${mk(1).replace('margin-right:6px', 'position:absolute;margin-left:-34px')}<div style="display:grid;gap:6px"><div class="x-hero" style="all:unset;display:grid;gap:6px"><div class="pr" style="display:flex;gap:6px;font-size:13.5px;color:var(--muted)"><span style="font-size:18px">🇨🇳</span>人民币 CNY → 菲律宾比索 PHP · 中间价</div></div>
+      <div class="x-big">1 人民币 = ${sig(CNY.v, 5)} <small>比索</small></div>
+      <div class="x-line" style="font-size:13.5px"><span class="x-inv" style="font-size:14px">100 比索 = ${sig(100 / CNY.v, 4)} 人民币</span>${chg(cnyChg, { pill: true })}<span>比 ${cnShort(PREV)} · 数据日期 ${cn(DATE)}</span></div>
+      <div class="x-say" style="font-size:13.5px;justify-self:start">${say}</div></div>
+      <div class="acts"><span class="x-b ln">${I.swap(15)}倒过来看</span><span class="x-b ln">${I.share(15)}分享</span></div></div>
+    <div class="x-cc"><h5>${mk(2)}走势 <small>每天的参考价，不是实时报价</small><span class="r">${seg('1y', true)}</span></h5>
+      ${chart(s, { w: 900, h: 300, fs: 12, padR: 56, nX: 6, fx: x => x.slice(0, 7), tip: ti, tipW: 180 })}
+      <div style="display:flex;justify-content:space-between;align-items:center"><span class="x-fine" style="font-size:12px">鼠标移到图上看每一天 · 1 年每个交易日一个点，5 年每周一个点</span><span class="x-b sm ln">${I.table(13)}看表格</span></div></div>
+    ${mk(3)}${statBox(s, true, cnY)}
+    <div style="display:grid;grid-template-columns:1.1fr 1fr 1fr;gap:14px">
+      <div class="x-card">${mk(4).replace('margin-right:6px', 'position:absolute;margin:-22px 0 0 -22px')}<h5>换算 <small>只算给你看</small></h5>
+        <div class="x-conv" style="grid-template-columns:1fr"><div class="in on"><small>🇨🇳 人民币 CNY ${I.dn(11)}</small><b>2,000</b></div><span class="swp" style="justify-self:center">${I.swapv(16)}</span><div class="in"><small>🇵🇭 比索 PHP ${I.dn(11)}</small><b>${fmt(2000 * CNY.v, 2)}</b></div></div>
+        <div class="x-fine">按 ${cnShort(DATE)}参考价；实际以银行和换汇店的报价为准。</div></div>
+      <div class="x-card"><h5>人民币 → 比索</h5>${amounts('CNY', 'PHP', [100, 500, 1000, 2000, 5000, 10000])}</div>
+      <div class="x-card"><h5>比索 → 人民币</h5>${amounts('PHP', 'CNY', [100, 500, 1000, 5000, 10000, 50000])}</div></div></div>`
+  const right = `<div style="display:grid;gap:12px;align-content:start">
+    <div class="x-card" style="padding:12px 14px 6px">${mk(5).replace('margin-right:6px', 'position:absolute;margin:-22px 0 0 -26px')}<h5>主流货币 <small>1 外币 = 多少比索</small><span class="r">${I.pen(12)}编辑</span></h5>
+      <div class="x-list" style="margin:0;box-shadow:none;padding:0">${majors.map(c => row(c)).join('')}<div class="x-grp">邻国货币</div>${near.map(c => row(c)).join('')}</div></div>
+    <div class="x-card">${mk(6).replace('margin-right:6px', 'position:absolute;margin:-22px 0 0 -26px')}<h5>菲律宾央行参考价 <small>BSP 公布 · ${OFF.d}</small></h5>
+      <div class="x-off"><span>1 美元 = <b>${OFF.usd}</b> 比索</span><span class="r">汇总价 ${sig(B.USD.v, 4)}</span></div>
+      <div class="x-off"><span>1 人民币 = <b>${OFF.cny}</b> 比索</span><span class="r">汇总价 ${sig(CNY.v, 4)}</span></div></div>
+    <div class="x-card"><h5>数据从哪来</h5>${srcBox()}</div>
+    ${scam}</div>`
+  const win = `<div class="z-win"><div class="z-chrome"><i></i><i></i><i></i><div class="url">order.example.com/rates/cny-php</div></div>
+    <div class="z-cnav qibao"><span class="brand">外卖商城</span><a class="on">首页</a><a>广场</a><a>我的订单</a><a>个人中心</a><span class="grow"></span><span class="lang">中文</span><span>${I.msg()}</span><span class="avc">${I.me(20)}</span></div>
+    <div class="z-pcbody"><div class="x-pcrow"><span class="x-crumb">汇率 ${I.chev(12)} <b>人民币 → 菲律宾比索</b></span><span class="x-pcplace">${I.pin(15)}菲律宾 · 比索 <small>PHP</small>${I.dn(13)}</span></div>
+      <div class="z-pcmain" style="grid-template-columns:1fr 400px">${left}${right}</div></div></div>`
+  const notes = `<div class="z-notes">
+    <p><b class="n">1</b><span>大数字 5 位有效数字，反方向按 100 写（中行牌价的习惯）；涨跌比的是前一个交易日（今天圣诞节没有新数，比的是 ${cnShort(PREV)}），旁边一句人话（HL4、HL16、HL29、HL30）。</span></p>
+    <p><b class="n">2</b><span>走势五个区间，电脑上记住上次选的；这张是 1 年：人民币兑比索一年涨了 ${fmt(stats(s).chg, 1)}%。鼠标移上去看那天的数，纵轴不从 0 开始（HL18–HL21）。</span></p>
+    <p><b class="n">3</b><span>这段时间的最高、最低、平均、涨跌，跟着区间变（HL22）。</span></p>
+    <p><b class="n">4</b><span>换算只在浏览器里算、不提交；两张常用金额表，当地钱那张按比索的大小挑数（HL25、HL26）。</span></p>
+    <p><b class="n">5</b><span>右栏主流货币和邻国货币，每行 4 位有效数字和 1 个月小走势；日元按 100、越南盾按 1 万写（HL5、HL15）。</span></p>
+    <p><b class="n">6</b><span>当地央行公布的官方价另写，旁边对照汇总价；数据从哪来、只供参考、别找私人换汇（HL33–HL38）。</span></p></div>`
+  return board('电脑版：一对货币的详情页 /rates/cny-php',
+    '电脑 1440 宽，顶栏照顾客端电脑版；左边大数字、大走势图、统计、换算和常用金额，右边主流货币、央行官方价、来源和防骗提醒。iPad 竖屏和手机一样一栏。',
+    `<div style="width:max-content;margin:0 auto">${win}${notes}</div>`)
+}
+
+// ================= 第 3 张：走势图 =================
+function s3() {
+  const card = (k, t, o = {}) => { const s = R[k], st = stats(s); return `<div class="x-cc"><h5>${t}<small>${k === '5y' ? '每周一个点，' + s.length + ' 个' : '每个交易日一个点，' + s.length + ' 个'}</small><span class="r">${chg(st.chg, { pill: true })}</span></h5>
+    ${chart(s, { w: 330, h: 150, fx: o.fx || md, nX: o.nX || 4 })}
+    <p>最高 <b>${sig(st.hi[1], 5)}</b>（${o.yd ? cnY(st.hi[0]) : cnShort(st.hi[0])}）· 最低 <b>${sig(st.lo[1], 5)}</b>（${o.yd ? cnY(st.lo[0]) : cnShort(st.lo[0])}）· 平均 ${sig(st.avg, 5)}</p></div>` }
+  const grid = `<div style="display:grid;grid-template-columns:repeat(3,360px);gap:14px">
+    ${card('1w', '1 周', { nX: 3 })}${card('1m', '1 个月（默认）')}${card('3m', '3 个月')}${card('1y', '1 年', { fx: x => x.slice(0, 7), yd: true })}${card('5y', '5 年', { fx: x => x.slice(0, 4), nX: 6, yd: true })}
+    <div class="x-tile" style="box-shadow:0 2px 8px rgba(90,40,15,.07)"><h4><span class="k">HL19</span><span class="k">HL20</span>怎么画</h4>
+      <p>· 纵轴<b>不从 0 开始</b>：汇率每天只差千分之几，从 0 开始就是一条直线；右边写最高、中间、最低三个刻度。</p>
+      <p>· 横轴按日期：<b>周末和节假日没有点</b>，线直接连过去。</p>
+      <p>· 5 年每周取周五的数，约 260 个点，线不碎、接口小。</p>
+      <p>· 自己画 SVG，不加图表库；深红线 + 浅金色面积。</p></div></div>`
+  const s = R['1m'], hiI = idxOf(s, stats(s).hi[0])
+  const last = FX.cny.slice(-9)
+  const tbl = `<table class="x-amt"><tr><th>日期</th><th style="text-align:right">1 人民币 = 比索</th><th style="text-align:right">涨跌</th></tr>${last.slice(1).reverse().map((p, k, arr) => { const prev = last[last.length - 2 - k]; return `<tr><td>${cn(p[0])}</td><td style="text-align:right;font-weight:700">${sig(p[1], 5)}</td><td style="text-align:right">${chg((p[1] / prev[1] - 1) * 100)}</td></tr>` }).join('')}</table>`
+  const ph = `${wbar('人民币 → 比索', `<span class="ic" style="color:#a02c20">${I.swap()}</span><span class="ic">${I.share(18)}</span>`)}
+    <div style="flex:1;min-height:0;overflow:hidden;padding:10px 12px;display:grid;gap:9px;align-content:start">
+      <div class="x-card">${seg('1m')}${chart(s, { w: 314, h: 180, tip: hiI, finger: true })}
+        <div class="x-fine">按住左右滑：竖线 + 圆点 + 小框写那天的数，松手消失（HL21）。</div></div>
+      <div class="x-card"><h5>${I.table(14)} 看表格 <small>屏幕阅读器读的也是它，能复制</small><span class="r">收起 ${I.dn(12)}</span></h5>${tbl}</div>
+    </div>`
+  const gs = R['1m'].map((p, i) => i >= 9 && i <= 11 ? [p[0], p[1]] : p)
+  const bottom = `<div style="display:grid;grid-template-columns:repeat(3,360px);gap:14px;margin-top:14px">
+    <div class="x-tile"><h4><span class="k">HL30</span>周末、节假日</h4><p>不按日历比，按<b>数据日期</b>比前一个交易日。今天（${cn('2026-12-25')}，圣诞节）大多数市场休市，大卡写：</p>
+      <div class="x-eg"><div><span>${cn(DATE)}的参考价</span><small>不写“今天”</small></div><div><span>比 ${cnShort(PREV)} ${chg(cnyChg)}</span><small>不会出现“今天 0%”</small></div><div><span>周一打开</span><small>比的是上周五</small></div></div></div>
+    <div class="x-tile"><h4><span class="k">HL24</span>中间缺几天（示意）</h4><p>某个币种中间几天没数，线断开，断开处写“这几天没有数据”，不自己补数。</p>
+      ${chart(gs, { w: 326, h: 130, gap: [8, 12] })}</div>
+    <div class="x-tile"><h4><span class="k">HL31</span>数据有点旧（示意）</h4><p>某个币种 4 个交易日以上没新数，数字变灰、挂“数据有点旧（最后一次是 12 月 18 日）”；超过 15 天整行收起来。</p>
+      <div class="x-list" style="margin:0;box-shadow:none;border:1px solid #eee3d3">${row('THB')}<div class="x-row old"><span class="fl">🇰🇭</span><span class="nm">瑞尔<small>KHR</small><span class="x-old">数据有点旧 · 12-18</span></span><span class="sp">${spark(B.THB.sp.map(x => 1), 52, 24)}</span><span class="cg"><span class="x-chg x-fl">—</span></span><span class="rt">100 瑞尔 = <b>1.573</b> 比索</span></div></div></div></div>`
+  return board('走势图：五个区间、按住看某一天、看表格、节假日和缺数据',
+    `五张都是人民币兑比索的真实参考价（截至 ${cn(DATE)}）。默认 1 个月；1 周到 1 年每个交易日一个点，5 年每周一个点。下面三张是规则。`,
+    `<div style="display:flex;gap:26px;justify-content:center;align-items:flex-start"><div>${grid}${bottom}</div>${phone(ph, '手机：按住看某一天（这里是 1 个月里最高的 12 月 8 日）；“看表格”展开成日期、汇率、涨跌（HL21、HL23）。')}</div>`)
+}
+
+// ================= 第 4 张：当地是哪里 =================
+function s4() {
+  const flow = `<div class="x-flow" style="grid-template-columns:repeat(5,1fr);width:1500px">
+    <div class="st"><div class="h"><i>1</i>自己选过的</div><p>在汇率页点“菲律宾 · 比索 ▾”选过国家，就一直用它（存在这台手机上）。</p></div>
+    <div class="st"><div class="h"><i>2</i>商城定位</div><p>商城左上角定位的国家（选的地区，或服务器按定位查出来的国家）。<b>大多数人走到这一步就定了。</b></p></div>
+    <div class="st"><div class="h"><i>3</i>广场城市</div><p>广场选的城市所在国家。</p></div>
+    <div class="st"><div class="h"><i>4</i>IP 所在国家</div><p>只在网站全部经过 Cloudflare 时才可信，主要给第一次来的人和搜索引擎看的首屏。</p></div>
+    <div class="st"><div class="h"><i>5</i>都没有</div><p>按平台主市场<b>菲律宾</b>，顶上“菲律宾 · 比索 ▾”加小红点提醒“不对就点这里换”。</p><span class="eg">不按手机号区号判断：在菲律宾用中国号码的人很多</span></div></div>`
+  const sheet = `${sbar('qibao')}${xtop()}<div style="position:absolute;inset:0;background:rgba(30,15,8,.45);z-index:6"></div>
+    <div style="position:absolute;left:0;right:0;bottom:0;top:150px;background:#fffaf2;border-radius:18px 18px 0 0;z-index:7;padding:8px 14px;display:grid;gap:9px;align-content:start">
+      <span style="justify-self:center;width:40px;height:4px;border-radius:2px;background:#ddd0bf"></span>
+      <div style="display:flex;align-items:center"><b style="font-size:16px;color:#2f1810">你在哪个国家？</b><span style="margin-left:auto;color:var(--muted)">${I.x(16)}</span></div>
+      <div class="z-in" style="min-height:0;height:36px">${I.search(15)}搜国家或货币（中文、英文、代码）</div>
+      <div class="x-b" style="justify-content:center">${I.loc(16)}用我现在的位置</div>
+      <div class="x-grp" style="border:0;padding:2px 0 0">开了商城的国家</div>
+      <div class="x-list" style="margin:0;box-shadow:none;border:1px solid #eee3d3">
+        ${[['🇵🇭', '菲律宾', '菲律宾比索 PHP', true], ['🇲🇾', '马来西亚', '马币 MYR'], ['🇹🇭', '泰国', '泰铢 THB'], ['🇻🇳', '越南', '越南盾 VND'], ['🇰🇭', '柬埔寨', '柬埔寨瑞尔 KHR'], ['🇸🇬', '新加坡', '新加坡元 SGD']].map(([f, n, c, on]) => `<div class="x-row" style="grid-template-columns:30px 1fr auto"><span class="fl" style="grid-row:auto">${f}</span><span class="nm">${n}<small>${c}</small></span><span style="color:#a02c20">${on ? I.check(16) : ''}</span></div>`).join('')}</div>
+      <div class="x-grp" style="border:0;padding:2px 0 0">其他国家（按拼音）</div>
+      <div class="x-list" style="margin:0;box-shadow:none;border:1px solid #eee3d3">${[['🇦🇺', '澳大利亚', '澳大利亚元 AUD'], ['🇨🇳', '中国', '人民币 CNY']].map(([f, n, c]) => `<div class="x-row" style="grid-template-columns:30px 1fr auto"><span class="fl" style="grid-row:auto">${f}</span><span class="nm">${n}<small>${c}</small></span><span></span></div>`).join('')}</div>
+      <div class="x-fine">换国家只改汇率页，不改商城的定位。</div></div>`
+  // 在中国打开：当地是人民币
+  const U = inLocal('USD', 'CNY'), uc = chgOf(U)
+  const cnHero = `<div class="x-hero"><div class="pr"><span class="fl">🇺🇸</span>美元 USD → 人民币 CNY<span class="go">走势 ${I.chev(12)}</span></div>
+    <div class="x-big">1 美元 = ${sig(U.v, 5)} <small>人民币</small></div>
+    <div class="x-line"><span class="x-inv">100 人民币 = ${sig(100 / U.v, 4)} 美元</span>${chg(uc, { pill: true })}<span>比 ${cnShort(PREV)}</span></div>
+    <div class="x-say">美元贬值 ${fmt(Math.abs(uc), 2)}%：1 美元比前一天少换 <b>${fmt(Math.abs(U.v - U.p), 4)}</b> 人民币</div>${spark(U.sp, 262, 36)}</div>`
+  const china = `${sbar('qibao')}<div style="flex:1;min-height:0;overflow:hidden">${xtop('中国 · 人民币', 'CNY')}${cnHero}
+    <div class="x-sech">主流货币<span class="r">${I.pen(13)}编辑</span></div>
+    <div class="x-list">${['EUR', 'HKD', 'JPY', 'GBP'].map(c => row(c, 'CNY')).join('')}<div class="x-grp">海外常用（平台开了商城的国家）</div>${['PHP', 'MYR', 'THB', 'VND'].map(c => row(c, 'CNY')).join('')}</div></div>${tabbar(0)}`
+  const edit = `${wbar('编辑常看的货币', '<span style="color:#a02c20;font-weight:800;font-size:14px;padding:0 4px">完成</span>')}
+    <div style="flex:1;min-height:0;overflow:hidden;padding:10px 12px;display:grid;gap:9px;align-content:start">
+      <div class="z-tip bl">${I.info(14)}<span>人民币那张大卡不能删。拖动 ≡ 排序，最多 15 个；存在这台手机上，不用登录。</span></div>
+      <div class="x-list" style="margin:0">${['USD', 'HKD', 'EUR', 'JPY', 'SGD', 'MYR', 'THB', 'AUD', 'GBP'].map(c => `<div class="x-row" style="grid-template-columns:22px 30px 1fr auto"><span style="color:#b9a793">${I.grip()}</span><span class="fl" style="grid-row:auto">${N[c][1]}</span><span class="nm">${N[c][0]}<small>${N[c][2]} ${c}</small></span><span style="color:#b42318">${I.x(15)}</span></div>`).join('')}</div>
+      <div class="x-b" style="justify-content:center">${I.add(14)}加货币</div>
+      <div class="x-card" style="gap:6px"><h5>${I.search(14)} 加货币 <small>搜“韩”</small></h5>
+        <div class="x-row" style="grid-template-columns:30px 1fr auto;border:0"><span class="fl" style="grid-row:auto">🇰🇷</span><span class="nm">韩元<small>KRW</small></span><span class="x-b sm">${I.add(12)}加</span></div></div>
+      <div style="display:flex;justify-content:center;align-items:center;gap:4px;font-size:12.5px;color:var(--muted)">${I.refresh(12)}恢复默认（人民币 + 7 种主流 + 邻国）</div>
+    </div>`
+  return board('当地是哪里：判断顺序、换国家、在中国打开、编辑常看的货币',
+    '当地货币 = 当地国家的货币（查现在的国家 → 货币对照表）。国家按下面的顺序判断，用第一个有的；从 /rates/cny-php 这种链接打开的就看那一对，不按地区改（HL1、HL2、HL11）。',
+    `<div style="display:grid;gap:22px;justify-items:center">${flow}<div style="display:flex;gap:26px;align-items:flex-start">${phone(sheet, '① 换国家：先“用我现在的位置”，下面开了商城的国家排前面，能搜（HL10）。')}${phone(china, `② 在中国打开：大卡换成美元（1 美元 = ${sig(U.v, 5)} 人民币）；多一组“海外常用”，方便国内家人看（HL12）。`)}${phone(edit, '③ 编辑：拖动排序、减掉、加；恢复默认（HL14）。')}</div></div>`)
+}
+
+// ================= 第 5 张：数字怎么写 =================
+function s5() {
+  const r = c => inLocal(c, 'PHP').v
+  const t1 = `<div class="x-tile"><h4><span class="k">HL15</span>单位：右边至少是 1</h4><p>“1 外币 = 多少当地钱”小于 1 的，外币放大成 <b>100、1 万、100 万</b>（中行牌价也按 100 外币报）。日元平台固定按 100。</p>
+    <div class="x-eg hd"><div><span>算出来</span><small>页面上写</small></div>
+      <div><span class="bad">1 日元 = 0.3963 比索</span><span>100 日元 = <b>${sig(r('JPY') * 100, 4)}</b> 比索</span></div>
+      <div><span class="bad">1 韩元 = 0.04797 比索</span><span>100 韩元 = <b>${sig(r('KRW') * 100, 4)}</b> 比索</span></div>
+      <div><span class="bad">1 越南盾 = 0.002463 比索</span><span>1 万越南盾 = <b>${sig(r('VND') * 1e4, 4)}</b> 比索</span></div>
+      <div><span>1 泰铢 = 1.886 比索</span><span>照写</span></div>
+      <div><span class="bad">1 比索 = 0.1043 人民币</span><span>100 比索 = <b>${sig(100 / r('CNY'), 4)}</b> 人民币</span></div></div></div>`
+  const t2 = `<div class="x-tile"><h4><span class="k">HL16</span>几位数</h4>
+    <div class="x-eg"><div><span style="white-space:nowrap">大卡、详情的大数字</span><span><b>5 位</b>有效数字 · ${sig(CNY.v, 5)} · ${sig(B.USD.v, 5)}</span></div>
+      <div><span>列表、反方向小字</span><span><b>4 位</b> · ${sig(CNY.v, 4)} · ${sig(B.USD.v, 4)}</span></div>
+      <div><span style="white-space:nowrap">换算结果</span><span>按货币小数位：1,000 人民币 → ₱${fmt(1000 * CNY.v, 2)}<br>1,000 比索 → ¥${fmt(1000 / r('JPY'), 0)}（日元不写小数）</span></div>
+      <div><span>涨跌</span><span>两位小数 · ${chg(0.03)} · 小于 0.005% 写 ${chg(0)}</span></div></div>
+    <p>数字用等宽字体，一列对齐；千位分隔和小数点按语言（英文 64.17，法文 64,17）（HL32）。</p></div>`
+  const t3 = `<div class="x-tile"><h4><span class="k">HL17</span>方向：外币在左、当地钱在右</h4><p>和华人平时说的“一块人民币换九块六比索”一样（Q4）。详情页“↔ 倒过来看”整页翻过来：</p>
+    <div class="x-eg"><div><span>平时</span><span>1 人民币 = <b>${sig(CNY.v, 5)}</b> 比索</span></div><div><span>倒过来</span><span>100 比索 = <b>${sig(100 / CNY.v, 5)}</b> 人民币</span></div><div><span>网址</span><span>/rates/cny-php ↔ /rates/php-cny</span></div></div></div>`
+  const mini = lang => { const L = lang === 'en'; const rows = [['CNY', L ? 'CNY' : '人民币'], ['USD', L ? 'USD' : '美元'], ['MYR', L ? 'MYR' : '马币'], ['EUR', L ? 'EUR' : '欧元']]
+    return `<div class="x-list" style="margin:0;box-shadow:none;border:1px solid #eee3d3">${rows.map(([c, n]) => { const x = inLocal(c, 'PHP'); return `<div class="x-row" style="grid-template-columns:24px 1fr 56px auto"><span class="fl" style="font-size:18px">${N[c][1]}</span><span class="nm" style="font-size:13px">${n}</span><span class="sp">${spark(x.sp, 52, 22, lang)}</span><span class="cg">${chg(chgOf(x), { lang })}</span><span class="rt">1 ${n} = <b>${sig(x.v, 4)}</b> ${L ? 'PHP' : '比索'}</span></div>` }).join('')}</div>` }
+  const t4 = `<div class="x-tile" style="grid-column:span 2"><h4><span class="k">HL27</span>涨跌颜色跟语言（Q3）</h4><p>中文（简繁）、日文<b>红涨绿跌</b>；其他语言<b>绿涨红跌</b>；持平灰色。只给涨跌和小走势上色，大数字不上色。</p>
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px"><div><div style="font-size:12px;color:var(--muted);margin-bottom:4px">中文 · 日本語</div>${mini('zh')}</div><div><div style="font-size:12px;color:var(--muted);margin-bottom:4px">English · Tiếng Việt · ไทย …</div>${mini('en')}</div></div></div>`
+  const t5 = `<div class="x-tile"><h4><span class="k">HL28</span><span class="k">HL29</span>带箭头和字、一句人话</h4><p>颜色看不出来也不会看错：箭头 + 百分比 + 谁升值。大卡和详情多一句人话：</p>
+    <div class="x-eg"><div><span>${chg(0.03, { pill: true })}</span><span>人民币升值 0.03%：1 块人民币比前一天<b>多换</b> 0.003 比索</span></div>
+      <div><span>${chg(-0.09, { pill: true })}</span><span>美元贬值 0.09%：1 美元比前一天<b>少换</b> 0.058 比索</span></div>
+      <div><span>${chg(0, { pill: true })}</span><span>和前一天一样</span></div>
+      <div><span>比一年前</span><span>比一年前多换 <b>${fmt(vsYear, 1)}%</b>（一年前 ${sig(yearAgo, 4)}）</span></div></div>
+    <p>只写“人民币升值”，不再写一句“比索贬值”，免得绕晕。</p></div>`
+  const t6 = `<div class="x-tile"><h4><span class="k">HL36</span><span class="k">HL37</span>官方价、和市面差很多的币种</h4><p>当地央行公布了的，另写一行（只对“当地兑美元”“当地兑人民币”）：</p>
+    <div class="x-off">${I.info(14)}<span>菲律宾央行参考价 · 1 美元 = <b>${OFF.usd}</b> 比索</span><span class="r">${OFF.d}</span></div>
+    <p>官方价和市面差很多的（缅币、老挝基普），平台写一句说明，挂在大卡下面；<b>不显示市面价、黑市价</b>：</p>
+    <div class="x-note">${I.warn(13)}<span>这是缅甸央行公布的参考价，市面上实际能换到的可能差很多，只供参考。</span></div></div>`
+  const t7 = `<div class="x-tile"><h4><span class="k">HL33</span><span class="k">HL34</span>来源和“只供参考”</h4><p>每个页面底下都写数据日期、更新时间（当地时间）、来源，和一句“只供参考”：</p>
+    <div class="x-eg"><div><span>日期</span><span>数据日期 ${cn(DATE)} · 更新于 13:05（马尼拉时间）</span></div>
+      <div><span>来源</span><span>各国央行和官方机构的参考价，经 Frankfurter 汇总</span></div>
+      <div><span>提醒</span><span>银行、换汇店会加价，实际换到的少一些</span></div></div>
+    <p>不写“实时”“最佳汇率”，不写“买入价/卖出价”，因为平台不换钱。</p></div>`
+  const t8 = `<div class="x-tile"><h4>换个当地，同样的规矩</h4><p>当地钱永远在右边；单位按“右边至少是 1”现算：</p>
+    <div class="x-eg hd"><div><span>当地</span><small>大卡写</small></div>
+      <div><span>越南</span><span>1 人民币 = <b>${fmt(Math.round(inLocal('CNY', 'VND').v), 0)}</b> 越南盾</span></div>
+      <div><span>马来西亚</span><span>${pairText('CNY', 'MYR', 5)}</span></div>
+      <div><span>中国</span><span>100 比索 = <b>${sig(inLocal('PHP', 'CNY').v * 100, 5)}</b> 人民币</span></div>
+      <div><span>中国</span><span>1 美元 = <b>${sig(inLocal('USD', 'CNY').v, 5)}</b> 人民币</span></div></div></div>`
+  return board('数字怎么写：单位、位数、方向、颜色、一句人话',
+    `所有例子都是 ${cn(DATE)}的真实参考价，当地是菲律宾。汇率页上所有“A = B”都照这几条写，列表里同一个币种所有当地都用同一个单位。`,
+    `<div style="display:grid;grid-template-columns:repeat(3,480px);gap:16px;justify-content:center">${t1}${t2}${t3}${t4}${t5}${t6}${t7}${t8}</div>`)
+}
+
+// ================= 第 6 张：入口 =================
+function s6() {
+  const strip = (o = {}) => `<div class="x-strip ${o.hl ? 'x-hl' : ''}" style="${o.st || ''}"><span class="lb gd">今日汇率</span><span>${o.more ? '人民币' : '1 人民币 ='} <b>${sig(CNY.v, 4)}</b>${o.more ? '' : ' 比索'}</span>${chg(cnyChg)}${o.more ? `<span style="color:#d6c3ab">|</span><span>美元 <b>${sig(B.USD.v, 4)}</b></span>${chg(chgOf(B.USD))}` : ''}<span class="r">${I.chev(13)}</span></div>`
+  const store = (n, e, bg, d) => `<div style="display:flex;gap:10px;background:#fffdf8;border-radius:12px;padding:9px;box-shadow:0 1px 3px rgba(90,40,15,.06)"><span style="width:62px;height:62px;border-radius:10px;background:${bg};display:grid;place-items:center;font-size:30px;flex:none">${e}</span><span style="display:grid;gap:3px;font-size:12px;color:var(--muted)"><b style="font-size:14.5px;color:#2f1810">${n}</b><span><span style="color:#d9822b">★ 4.7</span> 月售 512</span><span>${d}</span></span></div>`
+  const mall = `${sbar('qibao', '13:30')}<div class="qibao" style="padding:4px 14px 14px;color:#fff6e3;display:grid;gap:10px"><span style="display:flex;align-items:center;gap:5px;font-size:13.5px">${I.pin(14)}<span style="color:#f4cf73">配送至</span><b>6750 Ayala Ave, Makati</b>${I.dn(12)}<span style="margin-left:auto">${I.msg(19)}</span></span>
+      <div style="display:flex;align-items:center;background:#fff;border-radius:12px;height:40px;padding:0 6px 0 12px;color:#b3a291;gap:6px">${I.search(16)}搜索店铺或商品<span style="margin-left:auto;background:#a02c20;color:#fff;border-radius:9px;padding:5px 14px;font-weight:700">搜索</span></div></div>
+    <div style="padding:10px 12px;display:grid;gap:8px;background:var(--cream)">
+      <div class="x-strip"><span class="lb">今日要闻</span><span>马尼拉圣诞节期间部分道路封闭，送餐会慢一点</span><span class="r">${I.chev(13)}</span></div>
+      ${strip({ hl: true })}<div class="x-callout">↑ 新加的一行：只写人民币（当地是人民币时写美元），点了进 /rates</div>
+      <div style="display:flex;align-items:baseline;gap:8px;margin-top:4px"><b style="font-size:17px;color:#2f1810">附近的店</b><span style="font-size:12px;background:#fbe7b3;color:#7f1d14;border-radius:999px;padding:1px 9px">7 家可配送</span></div>
+      ${store('BGC 面馆', '🍜', 'linear-gradient(135deg,#d9822b,#a64a14)', '450 m · 30 分钟 · 配送 ₱49')}${store('茶屿奶茶', '🧋', 'linear-gradient(135deg,#c79a6b,#8a5a35)', '600 m · 20 分钟 · 配送 ₱39')}${store('马卡蒂小馆', '🥘', 'linear-gradient(135deg,#b5532a,#7f1d14)', '600 m · 25 分钟 · 配送 ₱49')}
+    </div><div style="flex:1;background:var(--cream)"></div>${tabbar(0)}`
+  const news = `${sbar('qibao')}<div class="z-ptop qibao"><div class="r1"><span class="ct">${I.pin(16)}Makati <small>100 公里内</small>${I.dn(13)}</span><span class="sr">${I.search(19)}</span><span class="sr" style="margin-left:0">${I.me(20)}</span></div>
+      <div class="chs" style="gap:12px">${['动态', '活动', '新闻', '二手闲置', '求职招聘', '黄页'].map(t => `<span class="${t === '新闻' ? 'on' : ''}">${t}</span>`).join('')}</div></div>
+    <div style="padding:10px 12px;display:grid;gap:9px;background:var(--cream)">
+      ${strip({ hl: true, more: true, st: 'gap:5px;font-size:12px;padding:7px 8px' })}<div class="x-callout">↑ 新闻首页顶上一行：1 人民币、1 美元各换多少比索</div>
+      ${[['头条', '菲律宾央行：明年一季度继续观察通胀，比索近期走弱', '菲律宾 · 2 小时前'], ['生活', '圣诞到元旦马尼拉商场营业时间汇总', 'Makati · 5 小时前'], ['中国', '春运火车票明起开售，海外华人回国购票提醒', '中国 · 今天']].map(([k, t, m]) => `<div style="background:#fffdf8;border-radius:12px;padding:10px 12px;display:grid;gap:5px;box-shadow:0 1px 3px rgba(90,40,15,.06)"><span style="font-size:11px;color:#a02c20;font-weight:800">${k}</span><b style="font-size:14.5px;color:#2f1810;line-height:1.45">${t}</b><span style="font-size:11.5px;color:var(--quiet)">${m}</span></div>`).join('')}
+    </div><div style="flex:1;background:var(--cream)"></div>${tabbar(1)}`
+  const me = `${sbar('qibao')}<div class="qibao" style="padding:6px 16px 54px;color:#fff;border-radius:0 0 50% 50% / 0 0 26px 26px"><div style="display:flex;align-items:center;gap:12px;padding-top:8px"><span style="width:52px;height:52px;border-radius:50%;background:#fbeed3;color:#7f1d14;display:grid;place-items:center;font-size:20px;font-weight:800">周</span><span style="display:grid;gap:2px"><b style="font-size:18px">小周</b><span style="font-size:12px;opacity:.85">Lv3 · 马卡蒂</span></span></div></div>
+    <div style="margin:-40px 12px 0;display:grid;gap:10px;position:relative;z-index:2">
+      <div class="x-card" style="grid-template-columns:repeat(3,1fr);text-align:center;gap:0">${[['3', '优惠券'], ['₱120.00', '店铺余额'], ['Lv3', '我的等级']].map(([b, t]) => `<span style="display:grid;gap:2px"><b style="font-size:16px;color:#2f1810">${b}</b><span style="font-size:12px;color:var(--muted)">${t}</span></span>`).join('')}</div>
+      <div class="x-card"><h5>常用服务</h5><div class="x-tools">${[['📍', '收货地址'], ['❤️', '我的收藏'], ['💬', '我的消息'], ['🎧', '我的客服'], ['💱', '汇率', true]].map(([e, t, on]) => `<span class="${on ? 'x-hl' : ''}" style="${on ? 'padding:4px 0' : ''}"><em>${e}</em>${t}</span>`).join('')}</div><div class="x-callout">↑ 常用服务里加一格“汇率”</div></div>
+      <div class="x-card" style="gap:0;padding:4px 12px"><h5 style="padding:6px 0">更多服务</h5>${['我的评价', '我的活动', '我的闲置', '社区记录'].map(t => `<div style="display:flex;align-items:center;padding:10px 0;border-top:1px solid var(--line2);font-size:13.5px;color:#2f1810">${t}<span style="margin-left:auto;color:#b9a793">${I.chev(13)}</span></div>`).join('')}</div>
+    </div><div style="flex:1;background:var(--cream)"></div>${tabbar(4)}`
+  const pcNews = `<div class="x-tile" style="width:400px;background:#f8efe1;box-shadow:0 4px 14px rgba(0,0,0,.1)"><div style="font-size:12px;color:var(--muted)">电脑版新闻右栏（“今日要闻”下面）</div>
+    <div class="x-card x-hl"><h5>${I.fx(16)} 今日汇率 <small>${cnShort(DATE)}参考价</small><span class="r">更多汇率 ${I.chev(12)}</span></h5>
+      <div class="x-list" style="margin:0;box-shadow:none;padding:0">${row('CNY')}${row('USD')}${row('HKD')}</div></div></div>`
+  const parcel = `<div class="x-tile" style="width:400px;box-shadow:0 4px 14px rgba(0,0,0,.1)"><div style="font-size:12px;color:var(--muted)">集运商家后台 “集运设置 → 保价”（Q11）</div>
+    <div style="display:grid;gap:6px"><label style="font-size:13px;color:#2f1810;font-weight:700">人民币汇率 <span style="font-weight:400;color:var(--muted)">1 人民币 = 多少比索，保价用</span></label>
+      <div style="display:flex;align-items:center;gap:8px;border:1.5px solid #d9c7ae;border-radius:10px;height:38px;padding:0 12px;background:#fff;font-size:15px;color:#2f1810">1 人民币 = <b>9.50</b><span style="margin-left:auto;color:var(--muted);font-size:13px">比索</span></div>
+      <div class="x-hl" style="font-size:12px;color:#2b5a8f;background:var(--blue-bg);border-radius:8px;padding:5px 8px;line-height:1.5">今天参考价 1 人民币 = <b>${sig(CNY.v, 4)}</b> 比索（${md(DATE)}，只供参考，<b>不会自动改</b>）· <u>看走势</u></div>
+      <div class="x-fine">这个框照旧由商家自己填，保价照旧按商家填的数算，算法一个字不改。</div></div></div>`
+  return board('入口：商城首页、新闻、我的、集运商家后台',
+    '不放进广场频道、不放进底部导航（Q1）。平台按国家关了入口时这几处都不出，/rates 链接照样能打开（HL44、HL47）。',
+    `<div style="display:flex;gap:24px;justify-content:center;align-items:flex-start">${phone(mall, '① 商城首页：“今日要闻”旁边一行“今日汇率”（没开新闻的国家单独一行）。')}${phone(news, '② 新闻首页顶上：人民币、美元两个数。')}${phone(me, '③ 我的 → 常用服务：加一格“汇率”。')}<div style="display:grid;gap:18px">${pcNews}${parcel}</div></div>`)
+}
+
+// ================= 第 7 张：平台后台 =================
+function s7() {
+  const adm = `<div class="screenwrap"><div class="desk" style="width:1640px;height:900px;zoom:.86"><div class="nav"><div class="store">平台后台</div><div class="who"><i>管理员</i> admin</div>
+      <a>首页</a><a>商户</a><a>订单</a><a>社区管理</a><a>新闻</a><a class="on">系统</a><a class="sub">密钥设置</a><a class="sub">模型接入</a><a class="sub">对象存储</a><a class="sub" style="color:#fff;font-weight:700">汇率<span class="n">1</span></a><a class="sub">语言适配</a><a>设置</a></div>
+    <div class="main"><div class="phead"><h1>汇率</h1><span class="sub">只给汇率页看，不进任何算钱的地方</span><span style="margin-left:auto" class="btn">${I.refresh(13)}现在取一次</span></div>
+      <div class="tabs" style="padding:0"><span class="on">状态</span><span>待确认 <b>1</b></span><span>取数记录</span><span>币种</span><span>按国家</span></div>
+      <div class="x-kpis"><div><small>来源</small><b>Frankfurter 公共接口</b><i>汇总 133 家央行 · 免费</i></div><div><small>上次取到</small><b>今天 13:05</b><i>成功 · 162 个币种</i></div><div><small>下次取</small><b>14:05</b><i>每小时第 5 分钟</i></div><div><small>数据日期</small><b>${md(DATE)}（周四）</b><i class="am">今天圣诞节，多数市场休市</i></div><div><small>数据有点旧</small><b>2 个币种</b><i class="am">委内瑞拉、古巴 · 不在常看里</i></div></div>
+      <div style="display:grid;grid-template-columns:1fr 470px;gap:14px;flex:1;min-height:0">
+        <div style="display:grid;gap:12px;align-content:start">
+          <div class="m-box"><h3>待确认 <small>跳得太多先扣下，页面还显示前一个交易日的数</small></h3>
+            <table class="m-tb"><thead><tr><th>币种</th><th>日期</th><th>新数（1 美元 =）</th><th>前一个交易日</th><th>跳了</th><th>各央行</th><th></th></tr></thead><tbody>
+              <tr class="on"><td><b>🇱🇦 老挝基普 LAK</b><small>不常见 · 线 8%</small></td><td>${md(DATE)}</td><td class="num"><b>24,600</b></td><td class="num">22,520</td><td><span class="m-tag red">+9.2%</span></td><td><small>老挝央行 24,610 · IMF 22,530（12-23）</small></td><td class="num"><span class="btn pri">确认</span> <span class="btn">丢弃</span></td></tr>
+            </tbody></table>
+            <div class="m-amb">${I.info(15)}<span>主流货币（人民币、美元、欧元、港币、日元、英镑、新币、澳元）跳 <b>3%</b> 以上、其他 <b>8%</b> 以上先扣下，发告警。真的大涨大跌，点“确认”就上了（HL43）。</span></div></div>
+          <div class="m-box"><h3>币种 <small>名字用浏览器给的 12 种语言，简称平台能改</small><span class="r"><span class="btn">${I.add(12)}加说明</span></span></h3>
+            <table class="m-tb"><thead><tr><th>币种</th><th>简称（中文）</th><th>单位</th><th>常用金额</th><th>说明</th><th>开</th></tr></thead><tbody>
+              <tr><td><b>🇨🇳 CNY</b><small>人民币</small></td><td>人民币</td><td>自动</td><td class="num">100 · 500 · 1,000 · 2,000 · 5,000 · 1 万</td><td><small>—</small></td><td><span class="x-on">开</span></td></tr>
+              <tr><td><b>🇯🇵 JPY</b><small>日元</small></td><td>日元</td><td><b>固定 100</b></td><td class="num">1,000 · 5,000 · 1 万 · 5 万</td><td><small>—</small></td><td><span class="x-on">开</span></td></tr>
+              <tr><td><b>🇻🇳 VND</b><small>越南盾</small></td><td>越南盾</td><td>自动（1 万）</td><td class="num">10 万 · 50 万 · 100 万 · 500 万</td><td><small>—</small></td><td><span class="x-on">开</span></td></tr>
+              <tr><td><b>🇲🇲 MMK</b><small>缅甸元</small></td><td>缅币</td><td>自动</td><td class="num">1 万 · 5 万 · 10 万 · 50 万</td><td><small>“这是缅甸央行公布的参考价，市面上实际能换到的可能差很多……”</small></td><td><span class="x-on">开</span></td></tr>
+              <tr><td><b>🇱🇦 LAK</b><small>老挝基普</small></td><td>基普</td><td>自动</td><td class="num">10 万 · 50 万 · 100 万</td><td><small>同上（老挝）</small></td><td><span class="x-on">开</span></td></tr>
+              <tr><td><b>🇻🇪 VES</b><small>委内瑞拉玻利瓦尔</small></td><td>—</td><td>自动</td><td>—</td><td><small>数据有点旧</small></td><td><span class="x-on off">关</span></td></tr>
+            </tbody></table></div>
+        </div>
+        <div style="display:grid;gap:12px;align-content:start">
+          <div class="m-box"><h3>来源 <small>换来源不丢历史</small></h3><div class="m-kv"><span>现在用</span><b>Frankfurter 公共接口（汇总价）</b><span>备选</span><b>自己部署的 Frankfurter（填地址）· 付费数据源（密钥在“密钥设置”）</b><span>不要</span><b>加密货币、黄金</b><span>告警</span><b>FX_ALERT_WEBHOOK（没填只显示红点）</b></div></div>
+          <div class="m-box"><h3>按国家 <small>菲律宾</small></h3><div class="m-kv"><span>入口</span><b>开（商城首页、新闻、我的）</b><span>官方价</span><b>菲律宾央行 BSP（12-23：1 美元 = ${OFF.usd}）</b><span>领保电话</span><b>读黄页“常用电话”· 12-20 核对</b></div>
+            <div style="font-size:12.5px;color:var(--muted)">常看的货币（拖动排序）</div>
+            <div class="z-chips">${['人民币', '美元', '欧元', '港币', '日元', '英镑', '新币', '澳元', '马币', '泰铢', '越南盾', '新台币', '韩元'].map((t, i) => `<span class="${i < 8 ? 'on' : ''}">${t}</span>`).join('')}<span>＋</span></div>
+            <div class="m-hint">前 8 个是主流（全平台一样），后面是给菲律宾配的邻国货币。</div></div>
+          <div class="m-box"><h3>取数记录 <small>留 90 天</small></h3><table class="m-tb"><tbody>
+            <tr><td><b>13:05</b><small>162 个币种 · 扣下 1 个（LAK）</small></td><td class="num"><span class="m-tag gr">成功</span></td></tr>
+            <tr><td><b>12:05</b><small>162 个币种</small></td><td class="num"><span class="m-tag gr">成功</span></td></tr>
+            <tr><td><b>11:05</b><small>超时，11:10、11:20 重试成功</small></td><td class="num"><span class="m-tag am">重试</span></td></tr></tbody></table></div>
+        </div></div>
+    </div></div></div>`
+  return board('平台后台“系统 → 汇率”',
+    '只有平台管理员能看。状态、待确认、取数记录、币种、按国家五块；改了什么都记操作记录。这里没有任何和钱有关的设置（HL41–HL43、HL45）。',
+    `<div style="display:grid;justify-items:center;gap:10px">${adm}<div class="cap" style="max-width:1200px">老挝基普那一行是示意：新数比前一个交易日跳了 9.2%（超过不常见货币的 8%），先扣下等管理员看各央行的价再“确认”或“丢弃”。</div></div>`)
+}
+
+// ================= 第 8 张：数据怎么来 =================
+function s8() {
+  const banks = ['菲律宾 BSP', '中国外汇交易中心', '马来西亚 BNM', '泰国 BOT', '新加坡 MAS', '印尼 BI', '柬埔寨 NBC', '老挝 BOL', '缅甸 CBM', '阿联酋', '欧洲央行', 'IMF', '…共 133 家']
+  const pipe = `<div class="x-pipe">
+    <div class="x-box"><h5><i>1</i>各国央行和官方机构</h5><p>每天公布一次到几次参考价（中间价）</p><div class="tags">${banks.map(b => `<span class="${/BSP|交易中心/.test(b) ? 'cn' : ''}">${b}</span>`).join('')}</div>
+      <p style="margin-top:4px"><b>Frankfurter</b> 把它们收齐、同一对货币<b>汇总平均</b>，免费、不要密钥；代码开源（MIT）能自己部署。</p>
+      <div class="x-box dash" style="padding:8px 10px"><p>备选（后台切换，Q5）：自己部署的 Frankfurter · 付费数据源</p></div></div>
+    <div class="x-arrow"></div>
+    <div class="x-box"><h5><i>2</i>每小时取一次</h5><p>worker 每小时第 <b>5</b> 分钟，以<b>美元为基准</b>取全部法定货币；当地央行官方价另取几对。</p><p>失败隔 5、15 分钟重试；上线时一次补 <b>5 年</b>历史。</p></div>
+    <div class="x-arrow"></div>
+    <div class="x-box"><h5><i>3</i>检查</h5><p><b>跳太多</b>：主流 3%、其他 8% 以上先扣下，管理员确认。</p><p><b>旧了</b>：4 个交易日没新数标“数据有点旧”。</p><p><b>对不上</b>：汇总价和当地央行差 2% 以上标黄。</p><p><b>取不到</b>：连续 6 小时发告警。</p></div>
+    <div class="x-arrow"></div>
+    <div class="x-box db"><h5>${I.db(16)}自己的库</h5><p><b>fx_rates</b>：每个币种每天一个数（1 美元 = 多少），记来源和数据日期。</p><p>任意两种货币 = 两个数相除。约 160 个币种 × 1,300 个交易日 ≈ 21 万行。</p><p>表里<b>只有汇率，没有任何人的钱</b>。</p></div>
+    <div class="x-arrow"></div>
+    <div class="x-box"><h5><i>4</i>给谁看</h5><p>三个公开接口（缓存 10 分钟）→ 手机 / 电脑汇率页、首屏 HTML（搜索引擎）、商城首页 / 新闻 / 我的入口、集运设置页的参考价、平台后台。</p><p>对方接口挂了，页面照常显示库里的数。</p></div></div>`
+  const wall = `<div class="x-wall" style="width:1500px"><h4>${I.shield(18)}红线：汇率表不进任何算钱的地方（HL45）</h4>
+    <div class="no"><span>下单、改单、加单、退货</span><span>退款、对账、账单、金额流水</span><span>余额、储值、平台余额</span><span>平台服务费、推广金</span><span>集运报价和保价（商家自己填的汇率照旧）</span><span>用户等级的币种折算</span><span>二手高价提醒、余额默认上限（写死的粗略表照旧）</span><span>连锁报表换算（照旧不换算）</span></div>
+    <p>后端单独一个包，只有汇率页接口、首屏 HTML、集运设置页那一行参考价、后台汇率页能引用；<b>加一个测试扫 import</b>，别的代码一引用就失败。前端换算只在浏览器里算、不提交。所以两条铁规则（金额验算、余额验算）<b>都不涉及</b>；以后要拿它算钱，必须另出方案并按铁规则验算。</p></div>`
+  const seo = `<div style="display:grid;grid-template-columns:1fr 1fr;gap:16px;width:1500px">
+    <div class="x-tile"><h4><span class="k">HL46</span>搜索引擎收录哪些页面（Q10）</h4><p>每个开了商城的国家：当地货币 × 人民币和 7 种主流货币，两个方向约 16 对；10 个国家左右合计约 150 页，加 /rates、/rates/about。其他货币对能打开但写 noindex。</p>
+      <div class="x-eg"><div><span>/rates/cny-php</span><small>人民币兑菲律宾比索汇率（CNY/PHP）今日 ${sig(CNY.v, 5)}｜河马</small></div><div><span>/rates/php-cny</span><small>菲律宾比索兑人民币汇率（PHP/CNY）今日 100 比索 = ${sig(100 / CNY.v, 5)} 人民币｜河马</small></div><div><span>/rates/usd-php</span><small>美元兑菲律宾比索汇率（USD/PHP）今日 ${sig(B.USD.v, 5)}｜河马</small></div><div><span>/en/rates/cny-php</span><small>CNY to PHP exchange rate today: ${sig(CNY.v, 5)} | Hippo</small></div></div></div>
+    <div class="x-tile"><h4>首屏 HTML 里有什么</h4><p>由 Go 直接出（照 SEO 方案）：大数字、数据日期、更新时间、最近 30 个交易日的表、常用金额表、来源和“只供参考”；结构化数据 ExchangeRateSpecification + BreadcrumbList，说明页加 FAQPage；每种语言一页，互相标 hreflang；每天数据更新后站点地图 lastmod 跟着变。</p>
+      <p>谷歌把钱的信息看得更严（YMYL）：每页写清来源、数据日期，旧了照实标，“汇率从哪来”说明页给人和 AI 看。</p></div></div>`
+  return board('数据怎么来，和不碰钱的红线',
+    '页面只读我们自己存的数：外面的接口挂了不影响页面，数据跳得离谱有人先看一眼。汇率表和钱完全隔开。',
+    `<div style="display:grid;gap:22px;justify-items:center">${pipe}${wall}${seo}</div>`)
+}
+
+const screens = [s1, s2, s3, s4, s5, s6, s7, s8]
+const n = Number(new URLSearchParams(location.search).get('s') || 1)
+document.getElementById('app').innerHTML = screens[n - 1]()
+</script>
+</body>
+</html>

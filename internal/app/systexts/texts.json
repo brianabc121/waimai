@@ -8973,6 +8973,20 @@
   "my": "အုပ်စုအော်ဒါ {place} သို့ရောက်ပါပြီ၊ နံပါတ် {num} ဖြင့် လာယူပါ",
   "km": "ការបញ្ជាទិញជាក្រុមបានមកដល់ {place} សូមមកយកដោយលេខ {num}"
  },
+ "sys.order.run_postponed": {
+  "zh": "拼单推迟到 {time}，不用按原来的时间等",
+  "en": "Your group order moved to {time}",
+  "zh-Hant": "拼單推遲到 {time}，不用按原來的時間等",
+  "th": "สั่งรวมเลื่อนเวลาเป็น {time}",
+  "vi": "Đơn nhóm của bạn được dời sang {time}",
+  "fr": "Votre commande groupée est reportée à {time}",
+  "ar": "تم تأجيل طلبك الجماعي إلى {time}",
+  "es": "Tu pedido grupal se aplazó a {time}",
+  "ru": "Ваш общий заказ перенесён на {time}",
+  "ja": "まとめ注文の時間が {time} に変わりました",
+  "my": "သင့်အုပ်စုအော်ဒါကို {time} သို့ ရွှေ့ထားသည်",
+  "km": "ការបញ្ជាទិញជាក្រុមរបស់អ្នកបានពន្យារទៅ {time}"
+ },
  "sys.order.run_left": {
   "zh": "拼单的袋子已放在 {shelf}，取餐号 {num}，记得去拿",
   "en": "Your group order bag is at {shelf}, number {num}: remember to collect it",

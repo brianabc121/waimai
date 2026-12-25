@@ -222,6 +222,8 @@ const wasting = ref(false)
 const wprefill = ref<WastePrefill | null>(null)
 // expired, and not all of it on a write-off that waits for a manager already
 const expired = computed(() => (ov.value?.expiring ?? []).filter(b => b.days < 0 && batchFree(b) > 0))
+// all the expired ones: writeOff leaves out what waits already and the form says how many (review d70f746 F05a-13)
+const writeOffExpired = () => writeOffBatches((ov.value?.expiring ?? []).filter(b => b.days < 0))
 function writeOffBatches(bs: StockBatch[]) { wprefill.value = writeOff(bs); wasting.value = true; notice.value = '' }
 const wpanel = ref<InstanceType<typeof WastePanel> | null>(null)
 async function wasted(w: Waste) {
@@ -382,7 +384,7 @@ async function drop(kind: 'categories' | 'places', id: number) {
         </section>
         <section v-if="ov.expiring?.length" class="ox-panel expiring" data-testid="stock-expiring">
           <div class="ox-panel-h"><h2>{{ t('kc.ex.title') }} <span class="n">{{ ov.expiring.length }}</span></h2>
-            <button v-if="expired.length > 1" class="btn small" data-testid="stock-expired-all" @click="writeOffBatches(expired)">{{ t('kc.ex.write_off_all') }}</button></div>
+            <button v-if="expired.length > 1" class="btn small" data-testid="stock-expired-all" @click="writeOffExpired">{{ t('kc.ex.write_off_all') }}</button></div>
           <div v-for="b in ov.expiring" :key="b.id" class="row between oprow" :data-stock="b.name" :data-batch="b.id" :data-status="b.status">
             <span><b>{{ b.name }}</b> {{ qtyText(b.left, b.unit) }}
               <span class="small muted"> · {{ t('kc.ex.expires') }} {{ b.expires_on }}<span v-if="b.doc_no"> · {{ t('kc.ex.from', { no: b.doc_no }) }}</span></span>

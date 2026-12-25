@@ -121,6 +121,13 @@ func (a *App) RiderWait(ctx context.Context, taskID, riderID int64, at *time.Tim
 		if err := a.swapLeftTx(ctx, tx, o.ID, riderID, Actor{Type: "rider", ID: riderID}); err != nil {
 			return err
 		}
+		// at a 商家拼单's place without having said so: its other bags are there
+		// too, and everyone is told (review d70f746 B37-2)
+		if status == "picked_up" {
+			if err := a.runArriveTx(ctx, tx, o, riderID); err != nil {
+				return err
+			}
+		}
 		return notify(ctx, tx, Event{BranchID: o.BranchID, OrderID: o.ID, RiderIDs: []int64{riderID}})
 	})
 }
@@ -531,7 +538,7 @@ type orderPushJob struct {
 // orderPushEvents are the order's news that reach the phone at once, not
 // only the message box: the rider is at the door, it could not be
 // delivered, the store closed it and what happens to what was paid.
-var orderPushEvents = []string{"rider_waiting", "run_arrived", "run_left", "delivery_failed", "delivery_closed", "delivery_closed_back", "delivery_closed_kept",
+var orderPushEvents = []string{"rider_waiting", "run_arrived", "run_left", "run_postponed", "delivery_failed", "delivery_closed", "delivery_closed_back", "delivery_closed_kept",
 	"delivery_closed_all", "rider_swap", "rider_swap_ontime", "rider_swap_plain", "rider_swap_remake"}
 
 func (a *App) runOrderPush(ctx context.Context, p orderPushJob) error {

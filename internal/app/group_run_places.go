@@ -188,7 +188,9 @@ func nextPlanAt(after time.Time, loc *time.Location, post string, days []int, sk
 		return nil
 	}
 	l := after.In(loc)
-	for i := 0; i <= 7+runSkipsMax; i++ {
+	// far enough for skips that all fall on the plan's one weekday: with fewer
+	// days it had no next one, and stopped for good (review d70f746 B43-12)
+	for i := 0; i <= 7*(len(skips)+1); i++ {
 		d := l.AddDate(0, 0, i)
 		t := planAt(d, post, loc)
 		if !t.After(after) || !slices.Contains(days, isoWeekday(t)) {
@@ -411,9 +413,22 @@ func (a *App) cleanRunPlan(ctx context.Context, tx pgx.Tx, b *Branch, p *placeRo
 		}
 		in.Groups = slices.DeleteFunc(in.Groups, gone)
 	}
+	// a run is an offer to a fan group, and none goes out at night: the plan
+	// would start its run each day and never send it (review d70f746 B43-22)
+	if len(in.Groups) > 0 && len(in.Days) > 0 && !in.Paused {
+		rules, err := a.groupRules(ctx)
+		if err != nil {
+			return nil, nil, err
+		}
+		if inQuiet(post/60, rules.QuietFrom, rules.QuietTo) {
+			return nil, nil, errSchedule("SCHEDULE_QUIET", "no offers at night", map[string]any{"from": rules.QuietFrom, "to": rules.QuietTo})
+		}
+	}
 	// the run, as the store would start it by hand; the time is checked each day
-	if len(in.Days) > 0 && !br.Delivery {
-		return nil, nil, Err(http.StatusConflict, "SERVICE_UNAVAILABLE", "the brand does not deliver")
+	if len(in.Days) > 0 {
+		if err := runBrandOK(br); err != nil {
+			return nil, nil, err
+		}
 	}
 	day := time.Now().In(b.location())
 	at := planAt(day, in.Serve, b.location())
@@ -550,7 +565,8 @@ func tellPlaceWatchers(ctx context.Context, tx pgx.Tx, runID, placeID int64) err
 		loc = time.UTC
 	}
 	day, at, by := serve.In(loc).Format("01-02"), serve.In(loc).Format("15:04"), closes.In(loc).Format("15:04")
-	args, _ := json.Marshal(map[string]string{"place": place, "brand": brand, "day": day, "time": at, "closes": by})
+	// the whole date: the page writes it the reader's way (review d70f746 F17-5: it read "Invalid Date")
+	args, _ := json.Marshal(map[string]string{"place": place, "brand": brand, "day": serve.In(loc).Format(time.DateOnly), "time": at, "closes": by})
 	tag, err := tx.Exec(ctx, `INSERT INTO customer_messages (customer_id, kind, title, title_en, body, body_en, link, msg_key, msg_args)
 		SELECT w.customer_id, 'community', $2, $3, $4, $5, $6, 'run.place', $7 FROM group_run_watchers w WHERE w.place_id=$1`, placeID,
 		fmt.Sprintf("%s 有拼单了：%s %s 送到", place, day, at), fmt.Sprintf("Group order to %s: %s %s", place, day, at),
@@ -615,16 +631,17 @@ func (a *App) runPlacePlans(ctx context.Context) (int, error) {
 		return 0, err
 	}
 	n := 0
+	var errs []error
 	for _, id := range ids {
 		made, err := a.runPlan(ctx, id)
 		if made {
 			n++
 		}
 		if err != nil {
-			return n, err
+			errs = append(errs, fmt.Errorf("plan of place %d: %w", id, err))
 		}
 	}
-	return n, nil
+	return n, errors.Join(errs...)
 }
 
 // runPlan starts one plan's run of the day. The plan moves to its next day
@@ -711,6 +728,9 @@ func (a *App) startPlanRun(ctx context.Context, p *placeRow, b *Branch, due time
 			return "closed", nil, nil
 		case "RUN_MANY":
 			return "many", nil, nil
+		case "RUN_TIME":
+			// so late that its deadline has passed
+			return "late", nil, nil
 		}
 		log.Printf("group runs: plan of place %d on %s: %v", p.id, day, err)
 		return "error", nil, nil
@@ -751,9 +771,13 @@ type RunPlacePublic struct {
 	Watchers int        `json:"watchers"`
 }
 
+// runPlaceCode is a place's code as it was typed off a poster: a phone's
+// keyboard makes its first letter a capital (review d70f746 B43-30).
+func runPlaceCode(code string) string { return strings.ToLower(strings.TrimSpace(code)) }
+
 // RunPlaceByCode is a place's page; customerID 0 when not signed in.
 func (a *App) RunPlaceByCode(ctx context.Context, code string, customerID int64) (*RunPlacePublic, error) {
-	p, err := scanPlace(a.DB.QueryRow(ctx, `SELECT `+placeCols+` FROM group_run_places WHERE code=$1`, strings.TrimSpace(code)))
+	p, err := scanPlace(a.DB.QueryRow(ctx, `SELECT `+placeCols+` FROM group_run_places WHERE code=$1`, runPlaceCode(code)))
 	if err != nil {
 		return nil, err
 	}
@@ -799,7 +823,7 @@ func (a *App) RunPlaceByCode(ctx context.Context, code string, customerID int64)
 // starts, or no longer (SJ32). It says whether they are told now.
 func (a *App) WatchRunPlace(ctx context.Context, code string, customerID int64, on bool) (bool, error) {
 	var id int64
-	if err := a.DB.QueryRow(ctx, `SELECT id FROM group_run_places WHERE code=$1`, strings.TrimSpace(code)).Scan(&id); err != nil {
+	if err := a.DB.QueryRow(ctx, `SELECT id FROM group_run_places WHERE code=$1`, runPlaceCode(code)).Scan(&id); err != nil {
 		if isNoRows(err) {
 			return false, errRunPlaceNotFound
 		}

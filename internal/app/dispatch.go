@@ -376,6 +376,12 @@ func (a *App) UndoHandoff(ctx context.Context, orderID int64, actor Actor) (*Ord
 		if err := audit(ctx, tx, o.BranchID, o.ID, actor, "delivery.handoff_undone", map[string]any{"rider_id": riderID}); err != nil {
 			return err
 		}
+		// a bike that broke down before it left: nobody comes for the bag, and
+		// a breakdown with nothing left on it is done (docs/RIDER_SWAP_DESIGN.md
+		// §4.1; review d70f746 B37-4: it stayed open for days)
+		if err := a.swapLeftTx(ctx, tx, o.ID, riderID, actor); err != nil {
+			return err
+		}
 		if err := a.pushRider(ctx, tx, riderID, o.ID, "handoff_undone"); err != nil {
 			return err
 		}

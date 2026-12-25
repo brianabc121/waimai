@@ -1157,9 +1157,12 @@ func (a *App) PlaceOrder(ctx context.Context, slug, phone, idemKey string, in Pl
 			payMethod = "pay_at_pickup"
 		}
 		t := cur.Totals
-		// The pin is only meaningful where the server matched the zone from it.
+		// The pin is only meaningful where the server matched the zone from
+		// it, or put it there itself: a run to one place goes to the run's
+		// own (review d70f746 B01…-4: a store with a list of areas had
+		// neither a route nor the place on the rider's map).
 		var destLat, destLng *float64
-		if cur.ServiceType == "delivery" && b.ZoneMode == "map" {
+		if cur.ServiceType == "delivery" && (b.ZoneMode == "map" || run != nil && run.mode == "drop") {
 			destLat, destLng = cur.Input.Lat, cur.Input.Lng
 		}
 		// A saved address fills in who and where; the order keeps its own copy.

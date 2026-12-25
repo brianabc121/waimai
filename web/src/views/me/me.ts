@@ -57,7 +57,8 @@ export function messageText(m: Message): { title: string; body: string } {
     a.amount = money(Number(a.value), a.currency)
     if (a.kind) a.coupon = couponTitle({ kind: a.kind, value: Number(a.value), threshold: Number(a.threshold ?? 0) }, a.currency)
   }
-  if (a.day) a.day = new Date(a.day + 'T12:00:00').toLocaleDateString(intlTag(), { month: 'short', day: 'numeric' })
+  // (a note kept from before has the month and the day alone: as it is)
+  if (a.day && /^\d{4}-\d\d-\d\d$/.test(a.day)) a.day = new Date(a.day + 'T12:00:00').toLocaleDateString(intlTag(), { month: 'short', day: 'numeric' })
   if (a.until) a.until = new Date(a.until).toLocaleString(intlTag(), { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })
   if (a.store_en !== undefined) a.store = pick(a.store, a.store_en)
   // which of an order's details the store changed, named in the reader's language (docs/ORDER_EDIT_DESIGN.md §5.3)
@@ -68,6 +69,8 @@ export function messageText(m: Message): { title: string; body: string } {
   }
   // why the store said no to the customer's own change, or why it lapsed (§7)
   if (m.key === 'order.change_rejected' || m.key === 'order.change_expired') a.why = a.reason === 'other' ? a.note ?? '' : a.reason ? t('msg.cr.' + a.reason) : ''
+  // where a new customer's coupon works: an area, some of its stores, all but a few
+  if (m.key === 'welcome_gift' && a.where) a._body = `msg.welcome_gift.body_${a.stores === 'only' || a.stores === 'except' ? a.stores : 'area'}`
   // why a delivery failed (docs/DELIVERY_FAIL_DESIGN.md §4.2)
   if (m.key === 'order.delivery_failed') a.why = t('sb.c.code.' + (a.code || 'other'))
   // why the rider was changed on the way (docs/RIDER_SWAP_DESIGN.md §4.6)

@@ -6,7 +6,7 @@
 // who may see costs.
 import { computed, nextTick, onMounted, reactive, ref } from 'vue'
 import { useRoute } from 'vue-router'
-import { blob, del, get, post, put } from '../../api'
+import { ApiError, blob, del, get, post, put } from '../../api'
 import { money, t, whenText } from '../../i18n'
 import { dayText } from '../../requests'
 import { qtyText, reasonName, stockError, wasteWhat, type VoidWaste, type Waste, type WasteList, type WasteReason, type WasteReport } from '../../stock'
@@ -42,7 +42,12 @@ async function openAsked() {
   asked = id
   let w = rows.value.find(r => r.w?.id === id)?.w
   if (!w) {
-    try { w = await get<Waste>(`${props.base}/stock/wastes/${id}`) } catch { notice.value = t('kc.ws.asked_gone'); return }
+    try { w = await get<Waste>(`${props.base}/stock/wastes/${id}`) } catch (e) {
+      // only a waste the server does not have is gone; no network, or a server busy, asks again with the next refresh (review d70f746 F05a-9)
+      if (e instanceof ApiError && e.status === 404) notice.value = t('kc.ws.asked_gone')
+      else { asked = 0; error.value = stockError(e) }
+      return
+    }
     askedFor.value = w
   }
   if (open.value !== id) await show(w)

@@ -26,12 +26,14 @@ const removing = ref<MyReview | null>(null)
 // one was deleted on this visit: a line says where it went
 const gone = ref(false)
 const tip = ref('')
+let tipTimer = 0
 function removed() {
   const r = removing.value
   removing.value = null
   if (r && reviews.value) reviews.value = reviews.value.filter(x => x.id !== r.id)
   gone.value = true
-  tip.value = t('rv.removed'); setTimeout(() => { tip.value = '' }, 2600)
+  clearTimeout(tipTimer)
+  tip.value = t('rv.removed'); tipTimer = window.setTimeout(() => { tip.value = '' }, 2600)
 }
 </script>
 

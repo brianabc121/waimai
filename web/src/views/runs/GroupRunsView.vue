@@ -59,11 +59,15 @@ async function load() {
     // the run looked at closed or ended: its tab follows it
     tab.value = tabOf(run.value.status)
   }
-  orders.value = picked.value ? await runOrders(bid, picked.value) : []
+  // another may be picked while the answer is on its way (review d70f746 F19-4)
+  const id = picked.value
+  const o = id ? await runOrders(bid, id) : []
+  if (picked.value === id) orders.value = o
   loaded.value = true
 }
 const live = useLive(() => `/merchant/branches/${bid}/events`, load)
-watch(live.error, e => { if (e) error.value = e })
+// what the latest read failed with: gone again with the next good one
+const stale = live.error
 void payCodes(bid).then(c => { codes.value = c }).catch(() => null)
 
 function pick(r: GroupRun) {
@@ -165,6 +169,7 @@ function closeNow() {
 const pp = reactive({ on: false, day: '', time: '' })
 function openPostpone() {
   const r = run.value!
+  error.value = ''
   const later = new Date(new Date(r.serve_at).getTime() + 30 * 60000).toISOString()
   Object.assign(pp, { on: true, day: dayOf(later, tz.value), time: hm(later, tz.value) })
 }
@@ -181,6 +186,9 @@ function postpone() {
 
 // calling it off, with the reason everyone is told
 const cc = reactive({ on: false, reason: '' })
+function openCancel() { error.value = ''; cc.on = true }
+// an answer to what is done in a window is said in it, not on the page behind
+const inWindow = computed(() => !!run.value && (pp.on || cc.on || !!pc.order))
 function cancel() {
   const r = run.value!
   void act(async () => { await cancelRun(bid, r.id, cc.reason.trim()); cc.on = false; cc.reason = '' })
@@ -194,6 +202,7 @@ const pic = latest()
 async function openClaim(o: RunOrder) {
   if (!o.claim) return
   closeClaim()
+  error.value = ''
   const mine = pic.next()
   pc.order = o; pc.loading = true
   try {
@@ -237,7 +246,8 @@ const goneClaims = computed(() => orders.value.filter(o => !liveOrder(o) && o.cl
         <router-link class="btn primary" to="/merchant/group-runs/new" data-testid="gr-new">+ {{ t('gr.new') }}</router-link>
       </div>
     </div>
-    <div v-if="error" class="banner bad" data-testid="gr-error" @click="error = ''">{{ error }}</div>
+    <div v-if="error && !inWindow" class="banner bad" data-testid="gr-error" @click="error = ''">{{ error }}</div>
+    <div v-else-if="stale" class="banner bad" data-testid="gr-stale">{{ stale }}</div>
     <div v-if="note" class="banner ok" @click="note = ''">{{ note }}</div>
 
     <div v-if="loaded && !runs.length" class="ox-panel ox-empty" data-testid="gr-none">{{ t('gr.none') }}</div>
@@ -267,7 +277,7 @@ const goneClaims = computed(() => orders.value.filter(o => !liveOrder(o) && o.cl
             <button v-if="run.status === 'open' || run.status === 'closed'" type="button" class="btn small" :disabled="busy" data-testid="gr-postpone" @click="openPostpone">{{ t('gr.a.postpone') }}</button>
             <router-link v-if="run.status === 'open'" class="btn small" :to="`/merchant/group-runs/${run.id}/edit`" data-testid="gr-edit">{{ t('gr.a.edit') }}</router-link>
             <button v-if="run.status === 'open' || run.status === 'closed'" type="button" class="btn small" data-testid="gr-share" @click="sharing = true">{{ t('gr.a.share') }}</button>
-            <button v-if="run.status === 'open' || run.status === 'closed'" type="button" class="btn small grv-cancel" :disabled="busy" data-testid="gr-cancel" @click="cc.on = true">{{ t('gr.a.cancel') }}</button>
+            <button v-if="run.status === 'open' || run.status === 'closed'" type="button" class="btn small grv-cancel" :disabled="busy" data-testid="gr-cancel" @click="openCancel">{{ t('gr.a.cancel') }}</button>
           </div>
         </div>
         <p class="grv-meta small">
@@ -353,6 +363,7 @@ const goneClaims = computed(() => orders.value.filter(o => !liveOrder(o) && o.cl
             <select v-model="pp.day" data-testid="gr-pp-day"><option v-for="d in ppDays" :key="d" :value="d">{{ d }}</option></select>
             <input v-model="pp.time" type="time" required data-testid="gr-pp-time" />
           </div>
+          <div v-if="error" class="banner bad small" data-testid="gr-dlg-error">{{ error }}</div>
           <button class="btn primary" :disabled="busy" data-testid="gr-pp-go">{{ t('gr.pp.go') }}</button>
         </div>
       </form>
@@ -365,6 +376,7 @@ const goneClaims = computed(() => orders.value.filter(o => !liveOrder(o) && o.cl
         <div class="grv-dlg-b">
           <p class="small muted">{{ t('gr.cc.h') }}</p>
           <label class="field"><span>{{ t('gr.cc.reason') }}</span><textarea v-model="cc.reason" rows="2" maxlength="200" required data-testid="gr-cc-reason"></textarea></label>
+          <div v-if="error" class="banner bad small" data-testid="gr-dlg-error">{{ error }}</div>
           <button class="btn primary grv-cancel-go" :disabled="busy || !cc.reason.trim()" data-testid="gr-cc-go">{{ t('gr.cc.go') }}</button>
         </div>
       </form>
@@ -386,6 +398,7 @@ const goneClaims = computed(() => orders.value.filter(o => !liveOrder(o) && o.cl
             <template v-if="pc.order.claim!.ref"><dt>#</dt><dd>{{ t('gr.pc.ref', { s: pc.order.claim!.ref }) }}</dd></template>
             <dt>⏱</dt><dd>{{ t('gr.pc.at', { t: runWhen(pc.order.claim!.created_at, tz) }) }}</dd>
           </dl>
+          <div v-if="error" class="banner bad small" data-testid="gr-dlg-error">{{ error }}</div>
           <p class="small muted" data-testid="gr-claim-h">{{ t(liveOrder(pc.order) ? 'gr.pc.h' : 'gr.pc.gone_h') }}</p>
           <div class="row" style="gap:8px">
             <button type="button" class="btn grow" :disabled="busy || pc.loading" data-testid="gr-claim-no" @click="decide(false)">{{ t('gr.pc.no') }}</button>

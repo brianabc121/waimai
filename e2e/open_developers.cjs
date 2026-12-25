@@ -165,7 +165,7 @@ await part('/v1 is frozen since a day; an endpoint on its way out says since whe
   const since = spec.info['x-hippo-frozen-since']
   if (!/^\d{4}-\d{2}-\d{2}$/.test(since) || !version.includes(`/v1 从 ${since} 起冻结`)) throw new Error(`the freeze: ${since} / ${version}`)
   if (!version.includes('目前没有要停用的接口') || await desk.locator(tid('dv-retiring-tag')).count()) throw new Error('an endpoint is marked as on its way out')
-  expect(await desk.locator(tid('dv-broke')).count(), 2, 'the two changes before the freeze that were not compatible')
+  expect(await desk.locator(tid('dv-broke')).count(), 3, 'the three changes before the freeze that were not compatible')
   // the same page with one endpoint marked in openapi.json, as the server would
   const page = await open({ width: 1366, height: 900 })
   await page.route('**/open/v1/openapi.json', async route => {

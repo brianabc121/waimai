@@ -742,7 +742,7 @@ func (a *App) RemindExpiringCoupons(ctx context.Context) (int, error) {
 				COALESCE((SELECT br.name FROM brands br WHERE br.id = c.brand_id), (SELECT name FROM merchants m WHERE m.id = c.merchant_id),
 					(SELECT name FROM branches b WHERE b.id = c.branch_id), ''),
 				COALESCE((SELECT NULLIF(br.name_en, '') FROM brands br WHERE br.id = c.brand_id), ''),
-				c.issuer, c.country, c.province, cardinality(c.scope_branch_ids)`)
+				c.issuer, c.country, c.province, c.scope, cardinality(c.scope_branch_ids)`)
 		if err != nil {
 			return err
 		}
@@ -751,6 +751,7 @@ func (a *App) RemindExpiringCoupons(ctx context.Context) (int, error) {
 			kind, cur, store          string
 			storeEn                   string // the brand's English name, when it has one
 			issuer, country, province string
+			scope                     string
 			stores                    int
 			value, threshold          int64
 			exp                       time.Time
@@ -759,7 +760,7 @@ func (a *App) RemindExpiringCoupons(ctx context.Context) (int, error) {
 		for rows.Next() {
 			var d due
 			if err := rows.Scan(&d.cust, &d.kind, &d.value, &d.threshold, &d.cur, &d.exp, &d.store, &d.storeEn,
-				&d.issuer, &d.country, &d.province, &d.stores); err != nil {
+				&d.issuer, &d.country, &d.province, &d.scope, &d.stores); err != nil {
 				rows.Close()
 				return err
 			}
@@ -775,7 +776,7 @@ func (a *App) RemindExpiringCoupons(ctx context.Context) (int, error) {
 			// brand, not the merchant behind it), by its English name in the
 			// English words; a platform coupon says where it works, which is
 			// one country at most (review 21f1e0c B01-4, B01-9)
-			body, bodyEn := platformWhere(d.country, d.province, d.stores)
+			body, bodyEn := platformWhere(d.country, d.province, d.scope, d.stores)
 			args := map[string]string{"kind": d.kind, "value": strconv.FormatInt(d.value, 10),
 				"threshold": strconv.FormatInt(d.threshold, 10), "currency": d.cur}
 			if d.issuer != "platform" && d.store != "" {
