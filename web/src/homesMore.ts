@@ -40,7 +40,7 @@ export interface HouseViewing {
 }
 export interface HouseAlertQuery {
   tab?: HouseDeal; biz_deal?: string; kinds?: string[]; min_price?: number; max_price?: number; beds?: number[]; furnish?: string
-  pets?: boolean; cook?: boolean; short?: boolean; move_by?: string; video?: boolean; foreign_ok?: boolean; q?: string
+  pets?: boolean; cook?: boolean; short?: boolean; move_by?: string; video?: boolean; foreign_ok?: boolean; checked?: boolean; q?: string
 }
 export interface HouseAlert { id: number; plaza_id: number; city: string; query: HouseAlertQuery; name: string; seen_at: string; created_at: string; new: number }
 

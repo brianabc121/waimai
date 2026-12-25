@@ -27,7 +27,7 @@ import { copyText } from '../../voids'
 import { wide } from '../../wide'
 import {
   HOUSE_MESSENGERS, HOUSE_REPORTS, chatHouse, deleteHouse, favHouse, feeText, homesError, houseDate, houseDay, houseMoney,
-  houseToFeed, housePage, housePrice, houseShape, houseWhere, langLabel, licenseChecked, licenseText, monthly, moveText, phaseName, renewHouse, reportHouse, revealHouse,
+  houseToFeed, housePage, housePrice, houseShape, houseWhere, langLabel, licenseChecked, licenseText, monthly, moveText, papersText, phaseName, renewHouse, reportHouse, revealHouse,
   roleName, setHousePhase, type HouseDetail, type HouseLicense, type HouseNumber,
 } from '../../homes'
 import { storePath } from '../../site'
@@ -133,6 +133,16 @@ const numbers = computed<{ who: string; no: HouseLicense; id: string }[]>(() => 
   if (!l || l.kind !== 'store') return []
   return [...(l.store_no ? [{ who: face.value?.name ?? '', no: l.store_no, id: 'store' }] : []),
     ...(l.agent?.no ? [{ who: l.agent.name, no: l.agent.no, id: 'agent' }] : [])]
+})
+// the marks (FY59–FY61), each with what it says was checked
+const marks = computed(() => {
+  const x = h.value
+  if (!x) return []
+  const out: { id: string; name: string; what: string }[] = []
+  if (x.papers) out.push({ id: 'papers', name: papersText(x.papers), what: t('fy.pp.' + x.papers.kind + '_d') })
+  if (numbers.value.some(n => licenseChecked(n.no))) out.push({ id: 'license', name: t('fy.pp.license'), what: t('fy.pp.license_d') })
+  if (x.tags.includes('seen_same')) out.push({ id: 'seen', name: t('fy.tag.seen_same'), what: t('fy.pp.seen_d') })
+  return out
 })
 
 async function signedIn() {
@@ -336,6 +346,14 @@ const canRenew = computed(() => {
               <span>{{ t(monthly(h) ? 'fy.same.rent' : 'fy.same.sale', { n: h.same.n, range: rangeText(h.same.min, h.same.max, h.currency), median: m$(h.same.median) }) }}</span>
               <small>{{ t('fy.b.ask_note') }}<template v-if="h.building_code"> · <router-link :to="`/homes/b/${h.building_code}`" class="lnk">{{ t('fy.b.see') }} ›</router-link></template></small>
             </div>
+          </section>
+
+          <section class="card" data-testid="home-marks">
+            <h3>{{ t('fy.pp.h') }}</h3>
+            <p v-for="m in marks" :key="m.id" class="mark" :data-mark="m.id"><b>✓ {{ m.name }}</b><small>{{ m.what }}</small></p>
+            <p v-if="!marks.length" class="mark none" data-mark="none"><b>{{ t('fy.unchecked') }}</b><small>{{ t('fy.pp.none_d') }}</small></p>
+            <p class="small muted mk-not">{{ t('fy.pp.not') }}</p>
+            <router-link v-if="mine && !h.papers" :to="`/me/homes/${h.code}/check`" class="lnk small" data-testid="home-check-link">{{ t('fy.ck.btn') }} ›</router-link>
           </section>
 
           <section class="card" data-testid="home-needs">
@@ -550,6 +568,11 @@ button.lnk { border: 0; background: none; padding: 0; font: inherit; cursor: poi
 .grow { flex: 1; min-width: 0; display: grid; gap: 2px; }
 .role { font-size: 12px; border: 1px solid #d9c6ae; border-radius: 4px; padding: 0 5px; color: #6b5444; }
 .nos { display: grid; gap: 4px; background: #faf5ec; border-radius: 8px; padding: 8px 10px; }
+.mark { display: grid; gap: 2px; margin: 0 0 8px; }
+.mark b { color: #23784b; font-size: 14px; }
+.mark.none b { color: var(--muted); }
+.mark small { color: var(--muted); font-size: 12.5px; line-height: 1.5; }
+.mk-not { margin: 0 0 6px; font-size: 12.5px; }
 .nos p { margin: 0; font-size: 13px; line-height: 1.5; }
 .nos .okno { color: #2f7d3a; font-size: 12px; }
 .more-homes { color: var(--red); text-decoration: none; }

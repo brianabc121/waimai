@@ -176,7 +176,7 @@ extend({
   'ad.sf.none': ['对象存储里还没有文件', 'Nothing is kept in the object store yet'],
   'ad.sf.kind.image': ['商品图、店铺图', 'Pictures of goods and stores'], 'ad.sf.kind.media': ['宣传图片和视频', 'Promotional pictures and videos'],
   'ad.sf.kind.poster': ['视频封面', 'Video covers'], 'ad.sf.kind.banner': ['商城横幅', 'Marketplace banners'], 'ad.sf.kind.chat': ['聊天图片', 'Chat pictures'],
-  'ad.sf.kind.support': ['客服图片', 'Support pictures'], 'ad.sf.kind.proof': ['送达照片', 'Delivery photos'], 'ad.sf.kind.door': ['门口照片', 'Door photos'],
+  'ad.sf.kind.support': ['客服图片', 'Support pictures'], 'ad.sf.kind.proof': ['送达照片', 'Delivery photos'], 'ad.sf.kind.door': ['门口照片', 'Door photos'], 'ad.sf.kind.house_doc': ['房源核验资料', 'Home papers'],
   'ad.sf.kind.avatar': ['顾客头像', 'Customer pictures'], 'ad.sf.kind.post_photo': ['广场图片', 'Plaza pictures'],
   'ad.sf.kind.group': ['粉丝群图片', 'Fan group pictures'], 'ad.sf.kind.sticker': ['表情和动图', 'Stickers'], 'ad.sf.kind.sticker_orig': ['表情原图', 'Sticker originals'],
   'ad.sf.kind.chat_video': ['聊天视频', 'Chat videos'], 'ad.sf.kind.chat_poster': ['聊天视频封面', 'Chat video covers'], 'ad.sf.kind.chat_voice': ['聊天语音', 'Chat voice messages'],

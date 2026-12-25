@@ -11,7 +11,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { loadCustomer, loginRoute } from '../../customer'
 import { t } from '../../i18n'
 import {
-  favHouse, homesError, houseDay, myHouseFavs, myHouses, phaseName, renewHouse, setHousePhase,
+  checkLabel, favHouse, homesError, houseDay, myHouseFavs, myHouses, phaseName, renewHouse, setHousePhase,
   type HouseCard, type MyHouse,
 } from '../../homes'
 import { daysAgo, dropAlert, houseAlerts, moreError, myWants, wantBudget, type HouseAlert, type HouseWant } from '../../homesMore'
@@ -124,6 +124,8 @@ const alertTo = (a: HouseAlert) => `/homes${a.query.tab === 'sale' || a.query.ta
           <BoostChip kind="house" :code="h.code" :boost="boosts.get(boostKey('house', h.code))" :can="live(h) && h.status === 'published'" />
           <span class="grow" />
           <router-link :to="`/homes/${h.code}`" class="btn small">{{ t('fy.page') }}</router-link>
+          <router-link v-if="h.status !== 'removed' && (live(h) || h.status === 'pending' || h.check)" :to="`/me/homes/${h.code}/check`" class="btn small"
+            :class="{ ok: h.check === 'ok' && h.papers }" data-testid="homes-mine-check" :data-check="h.check || 'none'">{{ checkLabel(h.check, h.papers) }}</router-link>
           <router-link v-if="live(h) || h.phase === 'expired'" :to="`/homes/${h.code}/edit`" class="btn small" data-testid="homes-mine-edit">{{ t('fy.edit') }}</router-link>
           <button v-if="h.phase === 'open' && h.status === 'published'" type="button" class="btn small" :disabled="busy === h.code" data-testid="homes-mine-talking" @click="phase(h, 'talking')">{{ t('fy.talking') }}</button>
           <button v-if="h.phase === 'talking'" type="button" class="btn small" :disabled="busy === h.code" @click="phase(h, 'open')">{{ t('fy.reopen_' + h.deal) }}</button>
@@ -162,4 +164,5 @@ const alertTo = (a: HouseAlert) => `/homes${a.query.tab === 'sale' || a.query.ta
 .wrow > span:first-child { flex: 1; min-width: 0; display: grid; }
 .wrow small { color: var(--muted); font-size: 12.5px; }
 .gone { font-size: 12.5px; color: #a15c07; font-weight: 600; text-decoration: none; }
+.btn.ok { color: #23784b; border-color: #9fd0b2; }
 </style>

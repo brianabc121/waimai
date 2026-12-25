@@ -56,7 +56,8 @@ function opened() { if (props.h.ad && !props.still) adOpened(props.h.ad.token) }
       <p class="hc-who">
         <img v-if="pic" :src="pic" alt="" class="ava" /><span v-else class="ava ph">{{ [...(face.name || '?')][0] }}</span>
         <span class="role">{{ roleName(h.lister.role) }}</span><span class="nm">{{ face.name }}</span>
-        <span v-if="h.lister.kind !== 'store'" class="mk">{{ t('fy.unchecked') }}</span>
+        <span v-if="h.papers" class="mk ok" data-testid="home-card-papers">✓ {{ t('fy.pp.' + h.papers.kind) }}</span>
+        <span v-else-if="h.lister.kind !== 'store'" class="mk">{{ t('fy.unchecked') }}</span>
         <span v-if="h.phase !== 'open'" class="ph" :data-phase="h.phase">{{ phaseName(h) }}</span>
       </p>
       <p class="hc-when">{{ updatedText(h.updated_at) }}<template v-if="h.deal === 'rent'"> · {{ moveText(h.move_in) }}</template></p>
@@ -94,6 +95,7 @@ function opened() { if (props.h.ad && !props.still) adOpened(props.h.ad.token) }
 .hc-who .role { font-size: 12px; border: 1px solid #d9c6ae; border-radius: 4px; padding: 0 5px; color: #6b5444; }
 .hc-who .nm { color: var(--ink); }
 .hc-who .mk { font-size: 12px; color: var(--muted); background: #f3ebe0; border-radius: 4px; padding: 0 5px; }
+.hc-who .mk.ok { color: #23784b; background: #e7f4ec; font-weight: 600; }
 .hc-who .ph { font-size: 12px; background: #eee6da; color: #6b5a48; border-radius: 4px; padding: 0 6px; }
 .hc.wide { grid-template-columns: 300px minmax(0, 1fr); }
 .hc.wide .hc-pic { aspect-ratio: auto; min-height: 200px; }

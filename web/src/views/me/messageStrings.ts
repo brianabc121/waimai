@@ -254,6 +254,8 @@ extend({
   'msg.homes.expired.body': ['“{title}” 到期了，已不显示。还在租、还在卖的话，到“我的房源”点重新上架。', '“{title}” ended and is no longer shown. Still available? List it again in My homes.'],
   'msg.homes.ending_rent': ['还在租吗？3 天后到期', 'Still for rent? It ends in 3 days'], 'msg.homes.ending_rent.body': ['“{title}”：点这里续期', '“{title}”: tap to renew it'],
   'msg.homes.ending_sale': ['还在卖吗？3 天后到期', 'Still for sale? It ends in 3 days'], 'msg.homes.ending_sale.body': ['“{title}”：点这里续期', '“{title}”: tap to renew it'],
+  'msg.homes.check_ok': ['房源资料核验通过', 'Your home is verified'], 'msg.homes.check_ok.body': ['“{title}” 现在挂着核验标记，180 天有效。', '“{title}” now shows the mark, for 180 days.'],
+  'msg.homes.check_refused': ['房源资料没有通过核验', 'Your papers were not enough'], 'msg.homes.check_refused.body': ['“{title}”：{reason}。补好资料可以再交一次。', '“{title}”: {reason}. You can send them again.'],
   'msg.homes.open_again': ['“有人在谈”到期了', '“Being talked about” ended'], 'msg.homes.open_again.body': ['“{title}” 又显示为可以谈了。已经租出或卖了的话，记得点“已租出”“已卖出”。', '“{title}” shows as open again. Let or sold? Mark it so.'],
   'msg.homes.on': ['你可以重新发房源了', 'You may list homes again'], 'msg.homes.on.body': ['平台恢复了你的房屋功能：可以发房源、问房、看电话。', 'The platform let you back: you may list homes, ask about them and see numbers.'],
   // 求租求购, 约看房, 看过的人说, 有人说已经租出了, 找房提醒 (FY9, FY35–FY50)

@@ -233,7 +233,7 @@ const sealedMime = "application/octet-stream"
 
 // sealedUploadKinds: the kinds of upload whose files are sealed here; the
 // browser never puts them in the bucket itself (BeginUpload answers proxy).
-var sealedUploadKinds = map[string]bool{"chat": true, "support": true, "chat_video": true, "chat_voice": true, "rider_media": true, "door": true}
+var sealedUploadKinds = map[string]bool{"chat": true, "support": true, "chat_video": true, "chat_voice": true, "rider_media": true, "door": true, "house_doc": true}
 
 // errChatFileHere: a file of a conversation is never put in the bucket by
 // the browser (BeginUpload answers proxy for them).
