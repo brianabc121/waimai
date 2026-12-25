@@ -32,7 +32,7 @@ let loading = false
 function load() {
   if (loading) return
   loading = true
-  void import('./HelperRoot.vue').then(m => { Root.value = m.default }, () => { loading = false })
+  void import('./rootLoad').then(m => m.loadRoot()).then(m => { Root.value = m.default }, () => { loading = false })
 }
 watch(() => helper.panel || helper.asking, v => { if (v) load() })
 
