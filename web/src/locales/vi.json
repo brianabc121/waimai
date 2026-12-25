@@ -21836,5 +21836,12 @@
  "xr.ab.old_t":"Vì sao một số đồng tiền có dữ liệu cũ",
  "xr.ab.old":"Một số đồng tiền chỉ có một hai ngân hàng trung ương công bố; khi họ nghỉ thì không có số mới. Quá 4 ngày giao dịch không có số mới sẽ ghi “dữ liệu hơi cũ”, quá 15 ngày thì tạm ẩn.",
  "xr.ab.wrong_t":"Nếu số liệu có vẻ sai",
- "xr.ab.wrong":"Tỷ giá nhảy quá nhiều sẽ được giữ lại cho đến khi nền tảng kiểm tra. Nếu thấy số nào sai, hãy liên hệ bộ phận hỗ trợ của nền tảng trong mục “Tôi”."
+ "xr.ab.wrong":"Tỷ giá nhảy quá nhiều sẽ được giữ lại cho đến khi nền tảng kiểm tra. Nếu thấy số nào sai, hãy liên hệ bộ phận hỗ trợ của nền tảng trong mục “Tôi”.",
+ "xr.today":"Tỷ giá hôm nay",
+ "xr.more":"Thêm tỷ giá",
+ "xr.wrong_say":"Số này trên trang tỷ giá có vẻ sai: {line} ({day}) {link}",
+ "xr.hint":"Tỷ giá tham khảo hôm nay 1 nhân dân tệ = {v} {name} ({day}, chỉ để tham khảo, không tự đổi)",
+ "me.rates":"Tỷ giá",
+ "xr.copy":"Sao chép liên kết",
+ "xr.qr_t":"Quét để mở trên điện thoại"
 }

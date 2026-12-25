@@ -3,10 +3,21 @@
 // from (HL33), "for reference only" in small grey type (HL34), a way to say
 // a number is wrong (HL48), and the warning about private money changers
 // with the consular lines (HL38) — not in China, where it does not apply.
+import { computed } from 'vue'
+import { useRoute } from 'vue-router'
 import { t } from '../../i18n'
+import { shareUrl } from '../../share'
 import { dayText, timeText, yearDay, type RateBoard } from '../../rates'
 
-defineProps<{ board: RateBoard }>()
+// line: the number the page is about ("1 人民币 = 9.5886 比索"), for the message
+const props = defineProps<{ board: RateBoard; line?: string; day?: string }>()
+const route = useRoute()
+// "数字不对？" opens the platform's support with the words written, not sent (HL48)
+const wrong = computed(() => {
+  if (!props.line) return '/me/support/chat'
+  const say = t('xr.wrong_say', { line: props.line, day: dayText(props.day || props.board.day), link: shareUrl(location.origin, route.path) })
+  return '/me/support/chat?say=' + encodeURIComponent(say)
+})
 const tel = (s: string) => 'tel:' + s.replace(/[^+\d]/g, '')
 </script>
 
@@ -17,7 +28,7 @@ const tel = (s: string) => 'tel:' + s.replace(/[^+\d]/g, '')
       <p><b>{{ t('xr.source_day', { day: dayText(board.day) }) }}</b><template v-if="board.updated_at"> · {{ t('xr.updated', { time: timeText(board.updated_at) }) }}</template></p>
       <p>{{ t('xr.source') }} · <router-link to="/rates/about" data-testid="rate-about-link">{{ t('xr.about') }}</router-link></p>
       <p>{{ t('xr.disclaimer') }}</p>
-      <p><router-link to="/me/support" data-testid="rate-wrong">{{ t('xr.wrong') }}</router-link></p>
+      <p><router-link :to="wrong" data-testid="rate-wrong">{{ t('xr.wrong') }}</router-link></p>
     </div>
   </section>
   <section v-if="board.country !== 'CN'" class="xr-scam" data-testid="rate-scam">
