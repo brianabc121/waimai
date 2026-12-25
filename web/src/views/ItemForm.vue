@@ -302,7 +302,7 @@ async function save() {
       <div v-if="tabbed" class="item-editor-tabs" role="tablist" :aria-label="t('mx.editor.edit')">
         <button v-for="(tab, i) in tabIds" :id="`${editorId}-tab-${tab}`" :key="tab" type="button" role="tab"
           :data-testid="'item-tab-' + tab" :aria-selected="activeTab === tab" :aria-controls="`${editorId}-pane-${tab}`"
-          :data-guide="tab === 'sales' && activeTab !== 'sales' ? 'item-pub' : undefined"
+          :data-help="tab === 'sales' && activeTab !== 'sales' ? 'item-pub' : undefined"
           :tabindex="activeTab === tab ? 0 : -1" @click="showTab(tab)" @keydown="tabKey($event, i)">
           {{ t(tab === 'sales' && isService ? 'mx.editor.service' : 'mx.editor.' + tab) }}
         </button>
@@ -319,10 +319,10 @@ async function save() {
           <div class="item-basic-layout">
             <div class="item-basic-text">
               <div class="grid2">
-                <label class="field" data-guide="item-name"><span>{{ t('lg.item_name') }}</span><input v-model="f.name" name="item_name" required /></label>
-                <label class="field" data-guide="item-cat"><span>{{ t('category') }}</span><select v-model="f.category_id">
+                <label class="field" data-help="item-name"><span>{{ t('lg.item_name') }}</span><input v-model="f.name" name="item_name" required /></label>
+                <label class="field" data-help="item-cat"><span>{{ t('category') }}</span><select v-model="f.category_id">
                   <option v-for="c in cats" :key="c.id" :value="c.id">{{ c.name }}</option></select></label>
-                <label class="field" data-guide="item-price"><span>{{ t('price') }} ({{ cur }})</span><input type="number" min="0" step="0.01" v-model.number="f.price" required /></label>
+                <label class="field" data-help="item-price"><span>{{ t('price') }} ({{ cur }})</span><input type="number" min="0" step="0.01" v-model.number="f.price" required /></label>
                 <label class="field"><span>{{ t('vo.code') }}</span><input v-model="f.code" maxlength="12" data-testid="item-code" :placeholder="t('vo.code_ph')" /></label>
               </div>
               <label class="field"><span>{{ t('description') }}</span><input v-model="f.description" /></label>
@@ -331,7 +331,7 @@ async function save() {
             </div>
             <div class="item-editor-media">
               <ImageUpload v-model="f.image_url" :base="base" :ratio="1" :width="800" :label="t(tabbed ? 'mx.editor.cover' : 'im.dish')" :hint="t('im.dish_hint')"
-                :upload-only="tabbed" testid="item-image" data-guide="item-image" />
+                :upload-only="tabbed" testid="item-image" data-help="item-image" />
               <PhotoList v-model="f.photos" :base="base" :ratio="1" :width="800" :max="8" :label="t('im.more')" :hint="t('im.more_hint')"
                 :manage="tabbed" :cover="f.image_url" testid="item-photos" @make-cover="setCover" />
             </div>
@@ -341,7 +341,7 @@ async function save() {
         <section v-show="!tabbed || activeTab === 'sales'" :id="`${editorId}-pane-sales`" class="item-sales" :class="{ 'item-sales-service': isService }" data-editor-pane="sales"
           :role="tabbed ? 'tabpanel' : undefined" :aria-labelledby="tabbed ? `${editorId}-tab-sales` : undefined">
           <section class="item-editor-card item-availability">
-            <label class="check item-setting" data-guide="item-pub">
+            <label class="check item-setting" data-help="item-pub">
               <input type="checkbox" :role="tabbed ? 'switch' : undefined" v-model="f.published" data-testid="item-published" />
               <span>{{ t('mx.f_on_sale') }}</span><span v-if="tabbed" class="item-switch" aria-hidden="true"></span>
             </label>

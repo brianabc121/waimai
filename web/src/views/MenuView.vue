@@ -373,8 +373,8 @@ const stockCls = (it: Item) => ({ lim: it.left != null && it.left > 0, none: it.
         <div class="mx-acts" v-if="manager">
           <template v-if="manager">
             <button class="btn" data-testid="open-bulk" @click="setTab('import')">{{ t('bi.tab') }}</button>
-            <button class="btn" data-guide="cat-new" @click="newCategory">{{ t('new_category') }}</button>
-            <button v-if="canNew" class="btn primary" :disabled="cats.length === 0" data-guide="item-new" @click="edit(null)">＋ {{ t('new_item') }}</button>
+            <button class="btn" data-help="cat-new" @click="newCategory">{{ t('new_category') }}</button>
+            <button v-if="canNew" class="btn primary" :disabled="cats.length === 0" data-help="item-new" @click="edit(null)">＋ {{ t('new_item') }}</button>
           </template>
         </div>
       </div>

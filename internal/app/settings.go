@@ -110,6 +110,12 @@ var settingDefs = []settingDef{
 	{"ASSISTANT_EVAL_WEEKLY", "assistant", false, func(c *config.Config) *string { return &c.AssistantEvalWeekly }},
 	{"ASSISTANT_DEBUG_DAILY_USD", "assistant", false, func(c *config.Config) *string { return &c.AssistantDebugDailyUSD }},
 	{"ASSISTANT_DEBUG_RUN_USD", "assistant", false, func(c *config.Config) *string { return &c.AssistantDebugRunUSD }},
+	// the helper: on its own page in the platform's back office (docs/HELPER_DESIGN.md §16.4)
+	{"HELPER_CUSTOMER_ON", "helper", false, func(c *config.Config) *string { return &c.HelperCustomerOn }},
+	{"HELPER_MERCHANT_ON", "helper", false, func(c *config.Config) *string { return &c.HelperMerchantOn }},
+	{"HELPER_WORK_ON", "helper", false, func(c *config.Config) *string { return &c.HelperWorkOn }},
+	{"HELPER_ADMIN_ON", "helper", false, func(c *config.Config) *string { return &c.HelperAdminOn }},
+	{"HELPER_LOOK", "helper", false, func(c *config.Config) *string { return &c.HelperLook }},
 	// typed on the message assistant's "models" tab
 	{"AI_MODEL_PRICES", "ai_prices", false, func(c *config.Config) *string { return &c.AIModelPrices }},
 	// the human check of the self-service sign-up
@@ -815,6 +821,14 @@ func checkSetting(key, v string) error {
 	case "ASSISTANT_ON", "SUPPORT_ASSISTANT_ON", "ASSISTANT_LEARN_ON", "ASSISTANT_MEMORY_ON", "ASSISTANT_PROMOTE_DEFAULT", "ASSISTANT_EVAL_WEEKLY":
 		if v != "true" && v != "false" {
 			return ErrValidation(key + " must be true or false")
+		}
+	case "HELPER_CUSTOMER_ON", "HELPER_MERCHANT_ON", "HELPER_WORK_ON", "HELPER_ADMIN_ON":
+		if v != "true" && v != "false" {
+			return ErrValidation(key + " must be true or false")
+		}
+	case "HELPER_LOOK":
+		if v != "pet" && v != "plain" {
+			return ErrValidation("HELPER_LOOK must be pet or plain")
 		}
 	case "ASSISTANT_MODEL":
 		if v != "stub" && !validModelName(v) {

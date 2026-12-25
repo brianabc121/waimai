@@ -1,7 +1,7 @@
 package pricing
 
 // 竞价推广's arithmetic (docs/MALL_ADS_DESIGN.md §7.3–§7.5, rules TG20–TG26
-// of docs/PRICING_CHECK.md §2.2r). A click on an ad costs the merchant what
+// of docs/PRICING_CHECK.md §2.2s). A click on an ad costs the merchant what
 // it takes to stay ahead of the next one, never more than it bid: nothing
 // here touches an order, whose money is the same however the customer came.
 //

@@ -2491,7 +2491,7 @@ func TestPricingCheckGroupRefund(t *testing.T) {
 	}
 }
 
-// TG-S1–TG-S7, TG-S9 (docs/PRICING_CHECK.md §2.2r, docs/MALL_ADS_DESIGN.md
+// TG-S1–TG-S7, TG-S9 (docs/PRICING_CHECK.md §2.2s, docs/MALL_ADS_DESIGN.md
 // §7.3–§7.5): what a click on an ad costs, worked by hand. Scores are bid
 // (centavos) × quality (hundredths); prices in centavos.
 func TestPricingCheckSamplesTg(t *testing.T) {

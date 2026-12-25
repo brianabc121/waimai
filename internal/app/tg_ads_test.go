@@ -14,7 +14,7 @@ import (
 
 // 附近的店的广告 (docs/MALL_ADS_DESIGN.md §5–§8): the places, the auction,
 // the clicks and what they cost. The amounts are TG26 and TG31–TG42 of
-// docs/PRICING_CHECK.md §2.2r (TG-S5, TG-S7–TG-S9 here; the formulas'
+// docs/PRICING_CHECK.md §2.2s (TG-S5, TG-S7–TG-S9 here; the formulas'
 // samples in internal/pricing); the books are W74, W75 of
 // docs/BALANCE_CHECK.md (B-S94, B-S95 in balance_check_test.go).
 
