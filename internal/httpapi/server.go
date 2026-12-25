@@ -20,6 +20,7 @@ import (
 
 	"github.com/brianabc121/waimai/internal/app"
 	"github.com/brianabc121/waimai/internal/config"
+	"github.com/brianabc121/waimai/internal/keep"
 )
 
 const (
@@ -69,7 +70,7 @@ type Server struct {
 	// comparison of parcel stores), per address (review R11, R18)
 	heavyLimit *limiter
 	// ships keeps the comparisons of parcel stores for a short while
-	ships *answerCache
+	ships *keep.Store[*app.ShipList]
 	// shareLimit: news passed on, per address (review R26)
 	shareLimit *limiter
 	// pasteLimit: pasted messages read (docs/ADDRESS_PASTE_DESIGN.md section
@@ -90,7 +91,10 @@ type Server struct {
 	beaconLimit *limiter
 	// template is the built index.html the public pages start from (seo.go).
 	template *pageTemplate
-	pages    *pageCache
+	pages    *keep.Store[*app.PageHead]
+	// home keeps the head offices' home pages, overviews the other pages
+	// that add up a lot (kept.go)
+	home, overviews *answers
 }
 
 func NewServer(a *app.App, cfg config.Config, hub *Hub) *Server {
@@ -108,7 +112,7 @@ func NewServer(a *app.App, cfg config.Config, hub *Hub) *Server {
 		tableLimit:   newLimiter(600, 200),
 		chatLimit:    newLimiter(600, 200),
 		heavyLimit:   newLimiter(30, 15),
-		ships:        newAnswerCache(cfg.PageCacheSeconds),
+		ships:        keep.New[*app.ShipList](keepSeconds(cfg.PageCacheSeconds), 2000),
 		shareLimit:   newLimiter(10, 20),
 		pasteLimit:   newLimiter(10, 10),
 		// a store's staff, together
@@ -117,14 +121,16 @@ func NewServer(a *app.App, cfg config.Config, hub *Hub) *Server {
 		phoneAskLimit:   newLimiter(30, 30),
 		balanceAskLimit: newLimiter(30, 30),
 		template:        &pageTemplate{},
-		pages:           newPageCache(cfg.PageCacheSeconds),
+		pages:           newPages(cfg.PageCacheSeconds),
+		home:            newAnswers(keepHome, cfg.PageCacheSeconds),
+		overviews:       newAnswers(keepPages, cfg.PageCacheSeconds),
 		OpenStats:       a.NewOpenStats(log.Printf),
 		ThemeStats:      a.NewThemeStats(log.Printf),
 		beaconLimit:     newLimiter(120, 60),
 		open:            newOpenGate(),
 	}
 	s.Webhooks = newWebhookSender(s)
-	hub.tell(a.HeardUsers)
+	hub.tell(s.heard)
 	return s
 }
 
@@ -512,6 +518,7 @@ func (s *Server) requireUser(c *gin.Context) {
 	}
 	if writes(c) {
 		defer s.App.StaffWriting(u)()
+		defer s.forgetKept(c, u)
 	}
 	c.Next()
 }

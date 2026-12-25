@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"context"
 	"fmt"
 	"net/http"
 	"strconv"
@@ -140,12 +141,10 @@ func (s *Server) hqScopeOf(c *gin.Context, perm string) (*app.HQScope, bool) {
 
 func (s *Server) hqOverview(c *gin.Context, sc *app.HQScope) {
 	group, _ := strconv.ParseInt(c.Query("group"), 10, 64)
-	out, err := s.App.HQOverviewOf(c, sc, currentUser(c), c.Query("period"), group, time.Now())
-	if err != nil {
-		fail(c, err)
-		return
-	}
-	c.JSON(200, out)
+	u, period := currentUser(c), c.Query("period")
+	s.kept(c, s.home, func(ctx context.Context) (any, error) {
+		return s.App.HQOverviewOf(ctx, sc, u, period, group, time.Now())
+	}, sc)
 }
 
 func (s *Server) hqStores(c *gin.Context, sc *app.HQScope) {

@@ -3,6 +3,7 @@
 > **状态（2026-12-17 整理）：已落实** · PR #185、#187、#189 · 全部文档见[总目录](README.md)。正文是当时写的，和这一格不一样的地方以这一格为准。
 >
 > 后来改过：
+> - 每次调用的明细只留 180 天，更早的留每月每店的合计，用量页选到更早的时间时列在最下面（2026-12-25，[RECOMPUTE_DESIGN.md](RECOMPUTE_DESIGN.md) CF17）
 > - 一个中转站的设置换成中转站池和智能分流（后台“模型接入” `/admin/ai-relays`），见 [AI_RELAY_POOL_DESIGN.md](AI_RELAY_POOL_DESIGN.md)
 
 2026-11-29 实现。brian 提了三件事：
