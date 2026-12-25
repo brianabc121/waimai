@@ -8,7 +8,7 @@
 import { del, get, newKey, post, put } from './api'
 import { extend } from './i18n'
 import type { PostMedia } from './posts'
-import type { YpHours, YpSaved, YpState } from './yp'
+import type { YpFlags, YpHours, YpSaved, YpState } from './yp'
 import './storeYpNav'
 
 export interface YpStats { views: number; reveals: number; navs: number; asks: number; enters: number; orders: number }
@@ -18,6 +18,8 @@ export interface StoreYp {
   logo?: string; cover?: string; address: string; phones: string[]; hours: YpHours
   state: YpState; store_paused?: boolean; marks: string[]; recs: number; comments: number; post_id: number
   week: YpStats; month: YpStats
+  // the yellow bar and what people said is wrong (HY49)
+  flags?: YpFlags
 }
 export interface StoreYpBrand { id: number; name: string; extras: number }
 export interface StoreYpPage { entries: StoreYp[]; brands: StoreYpBrand[]; extras_max: number; mode: 'open' | 'view' | 'off'; open: boolean }
@@ -38,6 +40,10 @@ export const storeYpClaimables = (bid: number, brand: number) =>
   get<{ entries: StoreYpClaimable[] }>(`${base(bid)}/yp-claimable?brand=${brand}`).then(r => r.entries)
 export const claimStoreYp = (bid: number, brand: number, code: string) =>
   post<YpSaved>(`${base(bid)}/yp-claim`, { brand_id: brand, code })
+// what people said is wrong (HY49): 还在营业, a flag set aside (a store's address and hours are its shop's); the menu's number
+export const confirmStoreYp = (bid: number, code: string) => put(`${base(bid)}/yp/${encodeURIComponent(code)}/confirm`, {})
+export const settleStoreYpFlag = (bid: number, code: string, id: number) => put(`${base(bid)}/yp/${encodeURIComponent(code)}/flags/${id}`, {})
+export { ypFlagged } from './storeYpNav'
 // the link the store hands its regulars: the entry, its "推荐这家" at the bottom (HY46)
 export const recLink = (code: string) => `${location.origin}/directory/${code}?rec=1`
 
@@ -110,4 +116,13 @@ extend({
   'yp.sm.reported': ['收到了，平台会尽快看', 'Thanks, the platform will look soon'],
   'yp.sm.talk_note': ['能回复、折叠、举报，不能删顾客的评论。', 'You can reply, fold and report, never delete a customer\'s comment.'],
   'yp.sm.store_reply': ['店家回复', 'Store reply'],
+  // what people said is wrong (HY49)
+  'yp.sm.flags_h': ['有人报错', 'People say something is wrong'],
+  'yp.sm.flags_sub': ['只有你看得到，不知道是谁报的', 'Only you see these, never who sent them'],
+  'yp.sm.bar': ['有人报“{what}”（{days}），顾客现在看到黄条。{d}前点“还在营业”，不然先收起来。', 'People said “{what}” ({days}) and customers see a yellow bar. Tap “Still open” by {d}, or it is folded.'],
+  'yp.sm.bar_folded': ['有人报“{what}”没有处理，先收起来了。点“还在营业”马上恢复。', 'People said “{what}” and nobody answered, so it was folded. Tap “Still open” to bring it back.'],
+  'yp.sm.still': ['还在营业', 'Still open'],
+  'yp.sm.still_done': ['好的，黄条撤了', 'Done: the yellow bar is down'],
+  'yp.sm.ignore': ['知道了', 'Got it'],
+  'yp.sm.flag_sync': ['地址和营业时间跟着店铺设置，不对请去“店铺设置”里改。', 'The address and hours follow the shop settings: if wrong, change them there.'],
 })
