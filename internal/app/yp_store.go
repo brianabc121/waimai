@@ -316,6 +316,8 @@ type StoreYp struct {
 	PostID   int64    `json:"post_id"`
 	Week     YpStats  `json:"week"`
 	Month    YpStats  `json:"month"`
+	// Flags: the yellow bar and what people said is wrong (HY49)
+	Flags *YpFlags `json:"flags,omitempty"`
 }
 
 // StoreYpBrand is a brand of the store and its entries.
@@ -376,9 +378,20 @@ func (a *App) StoreYps(ctx context.Context, branchID int64) (*StoreYpPage, error
 	if err != nil {
 		return nil, err
 	}
+	yr, err := a.ypRules(ctx, a.DB)
+	if err != nil {
+		return nil, err
+	}
 	ids := []int64{}
 	for _, e := range list {
-		out.Entries = append(out.Entries, e.storeYp(cats))
+		s := e.storeYp(cats)
+		if s.Flags, err = ypFlagsOf(ctx, a.DB, e, yr); err != nil {
+			return nil, err
+		}
+		if s.Flags.Bar == "" && len(s.Flags.Open) == 0 {
+			s.Flags = nil
+		}
+		out.Entries = append(out.Entries, s)
 		ids = append(ids, e.ID)
 		if !e.Auto {
 			for i := range out.Brands {
@@ -814,6 +827,43 @@ func (a *App) CreateStoreYp(ctx context.Context, branchID, userID int64, in Stor
 	return out, nil
 }
 
+// StoreYpBadge is the number on the menu: the store's entries people said
+// are wrong, not yet answered (HY49).
+func (a *App) StoreYpBadge(ctx context.Context, branchID int64) (int, error) {
+	var n int
+	err := a.DB.QueryRow(ctx, `SELECT count(*) FROM yp_entries e WHERE e.branch_id = $1 AND e.status <> 'deleted'
+		AND (e.flag_until IS NOT NULL OR e.fold_why = 'flags' OR EXISTS (SELECT 1 FROM yp_flags f WHERE f.entry_id = e.id AND f.status = 'open'))`,
+		branchID).Scan(&n)
+	return n, err
+}
+
+// ConfirmStoreYp is the store saying its entry is still there (HY49): the
+// yellow bar comes down; it never folds for half a year (HY37).
+func (a *App) ConfirmStoreYp(ctx context.Context, branchID, userID int64, code string) error {
+	return a.inTx(ctx, func(tx pgx.Tx) error {
+		e, err := storeYp(ctx, tx, branchID, code)
+		if err != nil {
+			return err
+		}
+		if err := ypConfirm(ctx, tx, e); err != nil {
+			return err
+		}
+		return audit(ctx, tx, branchID, 0, Actor{Type: "staff", ID: userID}, "yp.confirm", map[string]any{"code": e.Code})
+	})
+}
+
+// SettleStoreYpFlag sets aside what someone said is wrong with a store's
+// entry: its address and hours are its shop's, changed in its settings.
+func (a *App) SettleStoreYpFlag(ctx context.Context, branchID int64, code string, flagID int64) error {
+	return a.inTx(ctx, func(tx pgx.Tx) error {
+		e, err := storeYp(ctx, tx, branchID, code)
+		if err != nil {
+			return err
+		}
+		return ypSettleFlag(ctx, tx, e, flagID, false)
+	})
+}
+
 // PauseStoreYp switches one of the store's entries off (关掉: folded away,
 // its recommendations and talk kept) or on again (HY45).
 func (a *App) PauseStoreYp(ctx context.Context, branchID, userID int64, code string, off bool) error {
@@ -1105,14 +1155,19 @@ func (a *App) ypForget(ctx context.Context) (int, error) {
 }
 
 // SweepYp is the worker's yp_sweep: the stores' entries kept from their
-// shops, what is past its days forgotten.
+// shops, keepers asked whether theirs are still there and those not
+// answered folded (HY33, HY35, HY36), what is past its days forgotten.
 func (a *App) SweepYp(ctx context.Context) (int, error) {
 	n, err := a.ypStoreSync(ctx, 0)
 	if err != nil {
 		return n, err
 	}
+	k, err := a.ypUpkeep(ctx)
+	if err != nil {
+		return n + k, err
+	}
 	m, err := a.ypForget(ctx)
-	return n + m, err
+	return n + k + m, err
 }
 
 // ---- the platform's map of shops to categories (HY45, HY59) ----
