@@ -263,7 +263,7 @@ extend({
   'fy.cut': ['降 {p}', '{p} off'],
   'fy.tag.furnished': ['全配家具', 'Furnished'], 'fy.tag.pets': ['能养宠物', 'Pets OK'], 'fy.tag.cook': ['能做饭', 'Cooking OK'],
   'fy.tag.move_now': ['现在能住', 'Ready now'], 'fy.tag.zh': ['房东说中文', 'Speaks Chinese'],
-  'fy.tag.frontage': ['临街', 'Street front'], 'fy.tag.food': ['可做餐饮', 'Food allowed'], 'fy.tag.zh_store': ['能说中文', 'Speaks Chinese'],
+  'fy.tag.seen_same': ['看过的人说一样', 'Visitors: as listed'], 'fy.tag.frontage': ['临街', 'Street front'], 'fy.tag.food': ['可做餐饮', 'Food allowed'], 'fy.tag.zh_store': ['能说中文', 'Speaks Chinese'],
   'fy.role.agent': ['中介', 'Agent'], 'fy.role.developer': ['开发商', 'Developer'], 'fy.role.property': ['物业', 'Property manager'], 'fy.role.own': ['商家自有', 'The business\'s own'],
   'fy.role.owner': ['个人房东', 'Owner'], 'fy.role.family': ['家人代发', 'For family'], 'fy.role.sublet': ['转租 · 房东同意', 'Sublet · owner agrees'], 'fy.role.roommate': ['找室友', 'Roommate wanted'],
   'fy.unchecked': ['未核验', 'Not verified'],
