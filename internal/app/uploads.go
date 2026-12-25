@@ -772,6 +772,8 @@ var imageRefs = [][2]string{
 	{"posts", "media"},
 	{"hire_posts", "photos"},
 	{"market_listings", "photos"},
+	{"house_listings", "photos"}, // a home's pictures and plans (docs/HOMES_DESIGN.md)
+	{"house_listings", "plans"},
 	{"meetups", "photos"},    // a meetup's cover and pictures (docs/MEETUP_DESIGN.md)
 	{"yp_entries", "photos"}, // a directory entry's pictures (docs/YELLOW_PAGES_DESIGN.md)
 	{"yp_entries", "logo"},   // a store's entry: the store's logo and cover, copied

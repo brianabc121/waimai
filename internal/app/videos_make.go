@@ -684,7 +684,8 @@ func (a *App) cleanVideos(ctx context.Context) error {
 	}
 	_, err = a.DB.Exec(ctx, `DELETE FROM videos v WHERE v.created_at < now() - CASE WHEN v.state='failed' THEN interval '30 days' ELSE interval '7 days' END
 		AND v.state IN ('ready', 'failed')
-		AND NOT EXISTS (SELECT 1 FROM posts WHERE `+postVideoID+` = v.id)`)
+		AND NOT EXISTS (SELECT 1 FROM posts WHERE `+postVideoID+` = v.id)
+		AND NOT EXISTS (SELECT 1 FROM house_listings h WHERE `+houseVideoIn+`)`)
 	return err
 }
 

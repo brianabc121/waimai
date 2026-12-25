@@ -47,7 +47,8 @@ func askSmall(ctx context.Context, tx pgx.Tx, id int64) error {
 // runVideoSmall makes the copy.
 func (a *App) runVideoSmall(ctx context.Context, id int64) error {
 	v, err := scanVideo(a.DB.QueryRow(ctx, `SELECT `+videoCols+` FROM videos WHERE id=$1 AND state='ready' AND small_object IS NULL AND object IS NOT NULL
-		AND EXISTS (SELECT 1 FROM posts WHERE `+postVideoID+` = $1 AND status NOT IN ('deleted', 'removed'))`, id))
+		AND (EXISTS (SELECT 1 FROM posts WHERE `+postVideoID+` = $1 AND status NOT IN ('deleted', 'removed'))
+			OR EXISTS (SELECT 1 FROM house_listings h WHERE h.videos @> jsonb_build_array(jsonb_build_object('id', $1::bigint)) AND h.status NOT IN ('deleted', 'removed')))`, id))
 	if err == errVideoNotFound {
 		return nil // made already, or taken down meanwhile
 	}

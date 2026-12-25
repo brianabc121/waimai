@@ -189,7 +189,7 @@ func (a *App) FindInConvs(ctx context.Context, customerID int64, f ConvFind) (*C
 		if f.Kind != "" {
 			switch {
 			case f.Kind == InboxDeal:
-				cond = append(cond, "t.id = $2 AND t.kind = 'listing'")
+				cond = append(cond, "t.id = $2 AND t.kind IN ('listing', 'house')")
 			case f.Kind == InboxDM:
 				cond = append(cond, "t.id = $2 AND t.kind = 'member'")
 			case f.Kind == InboxYp:
