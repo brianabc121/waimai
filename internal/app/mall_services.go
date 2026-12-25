@@ -24,6 +24,9 @@ type MallServiceQuery struct {
 	// Industry narrows to a kind (hair, nails, skin, massage, pet).
 	Industry string
 	Lang     string
+	// Ads: a browser asks, at a spot: the places for ads are held (TG1,
+	// TG10)
+	Ads bool
 }
 
 // MallService is one store card of the list.
@@ -58,6 +61,8 @@ type MallService struct {
 	// Home: the store comes to homes (上门, §5.9); Visit: it serves at the store.
 	Home  bool `json:"home"`
 	Visit bool `json:"visit"`
+	// Ad: the card holds a place for an ad (竞价推广, TG9)
+	Ad *MallAd `json:"ad,omitempty"`
 
 	branch *Branch
 	item   int64
@@ -247,6 +252,9 @@ func (a *App) MallServices(ctx context.Context, q MallServiceQuery) ([]MallServi
 			s.Today = f.day != "" && f.day == time.Now().In(s.branch.location()).Format("2006-01-02")
 		}
 		out = append(out, *s)
+	}
+	if q.Ads && q.At != nil && len(out) > 0 {
+		return a.tgServiceAds(ctx, out[0].branch.CountryCode, out)
 	}
 	return out, nil
 }

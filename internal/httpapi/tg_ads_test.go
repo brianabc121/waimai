@@ -196,3 +196,100 @@ func TestTgAdsOverHTTP(t *testing.T) {
 		t.Fatalf("a stopped plan's ad at %d", at)
 	}
 }
+
+// The search's words over HTTP (the third batch, §7.2, §18.4): ideas for
+// the owner; a word of its own goods may be bought at once, another waits
+// for the platform, which says yes, or no with why; the platform keeps a
+// word off and lets it go. In a search of four stores that sell tea, the
+// 4th bids for "tea" at ₱3.00: the 1st place, nobody next, the search's
+// floor ₱2.00.
+func TestTgWordsOverHTTP(t *testing.T) {
+	ctx := context.Background()
+	admin := adminClient(t)
+	admin.want(200, "", "PUT", "/admin/tg/setup", map[string]any{"enabled": true})
+	admin.want(200, "", "PUT", "/admin/tg/countries/PH", map[string]any{"enabled": true})
+	for _, c := range []*client{newClient(t), login(t, newFixture(t).owner)} {
+		c.want(401, "UNAUTHENTICATED", "GET", "/admin/tg/words", nil)
+		c.want(401, "UNAUTHENTICATED", "POST", "/admin/tg/banned", map[string]any{"word": "x", "note": "y"})
+	}
+	spot := app.LatLng{-45 - float64(time.Now().UnixNano()%1000)/1000, -125 + float64(time.Now().UnixNano()%100000)/10000}
+	dLat, dLng := 3000/111320.0, 3000/(111320.0*math.Cos(spot[0]*math.Pi/180))
+	square := app.Polygon{{spot[0] - dLat, spot[1] - dLng}, {spot[0] - dLat, spot[1] + dLng}, {spot[0] + dLat, spot[1] + dLng},
+		{spot[0] + dLat, spot[1] - dLng}}
+	var fs []*fixture
+	for i := range 4 {
+		f := newFixture(t)
+		_, err := a.DB.Exec(ctx, `UPDATE branches SET mall_listed = true, mall_hidden = false, opened_at = coalesce(opened_at, now()),
+			lat = $2, lng = $3, country_code = 'PH', currency = 'PHP' WHERE id = $1`, f.branchID, spot[0]+float64(100*(i+1))/111320.0, spot[1])
+		noErr(t, err)
+		_, err = a.SaveSettings(ctx, f.branchID, app.SettingsInput{Name: "H", AcceptTimeoutMinutes: 10, DeliveryEnabled: true,
+			PickupEnabled: true, OpenTime: "00:00", CloseTime: "00:00"})
+		noErr(t, err)
+		_, err = a.SaveZone(ctx, f.branchID, 0, app.ZoneInput{Name: "sea", Fee: 4900, Active: true, Polygon: square})
+		noErr(t, err)
+		fs = append(fs, f)
+	}
+	f := fs[3]
+	var mid, brand int64
+	noErr(t, a.DB.QueryRow(ctx, `SELECT b.merchant_id, r.id FROM branches b JOIN brands r ON r.branch_id = b.id AND r.is_main
+		WHERE b.id = $1`, f.branchID).Scan(&mid, &brand))
+	owner, desk := login(t, f.owner), login(t, f.cashier)
+	base := fmt.Sprintf("/merchant/branches/%d/tg", f.branchID)
+	plan := fmt.Sprintf("%s/plans/%d", base, brand)
+
+	desk.want(403, "FORBIDDEN", "GET", base+"/ideas", nil)
+	if ideas := owner.want(200, "", "GET", base+"/ideas", nil)["ideas"].([]any); len(ideas) != 2 || ideas[0] != "c" || ideas[1] != "tea" {
+		t.Fatalf("ideas: %v", ideas)
+	}
+	owner.want(422, "TG_BID_LOW", "PUT", plan, map[string]any{"active": true, "daily_budget": 10000,
+		"words": []map[string]any{{"term": "tea", "bid": 150}}})
+	page := owner.want(200, "", "PUT", plan, map[string]any{"active": true, "daily_budget": 10000,
+		"words": []map[string]any{{"term": "Tea", "bid": 300}, {"term": "火锅", "bid": 300}}})
+	p := page["brands"].([]any)[0].(map[string]any)["plan"].(map[string]any)
+	words := map[string]string{}
+	for _, w := range p["words"].([]any) {
+		words[w.(map[string]any)["term"].(string)] = w.(map[string]any)["status"].(string)
+	}
+	if p["nearby_bid"].(float64) != 0 || words["tea"] != "ok" || words["火锅"] != "review" || page["floors"].(map[string]any)["search"] == nil {
+		t.Fatalf("the plan with words: %v", page)
+	}
+	var hot float64
+	for _, w := range admin.want(200, "", "GET", "/admin/tg/words?country=PH", nil)["words"].([]any) {
+		if x := w.(map[string]any); x["term"] == "火锅" && x["merchant_id"].(float64) == float64(mid) {
+			hot = x["id"].(float64)
+		}
+	}
+	if hot == 0 {
+		t.Fatal("火锅 is not waiting for the platform")
+	}
+	admin.want(422, "VALIDATION", "POST", fmt.Sprintf("/admin/tg/words/%.0f/refuse", hot), map[string]any{"note": ""})
+	if w := admin.want(200, "", "POST", fmt.Sprintf("/admin/tg/words/%.0f/refuse", hot), map[string]any{"note": "店里没有火锅"})["word"].(map[string]any); w["status"] != "refused" || w["why"] != "platform" {
+		t.Fatalf("refused: %v", w)
+	}
+	banned := admin.want(200, "", "POST", "/admin/tg/banned", map[string]any{"country": "PH", "word": uniq("禁词"), "note": "平台暂不开放"})["banned"].([]any)
+	id := banned[len(banned)-1].(map[string]any)["id"]
+	for _, b := range banned {
+		if b.(map[string]any)["country"] == "PH" {
+			id = b.(map[string]any)["id"]
+		}
+	}
+	admin.want(200, "", "DELETE", fmt.Sprintf("/admin/tg/banned/%.0f", id), nil)
+	admin.want(404, "NOT_FOUND", "DELETE", fmt.Sprintf("/admin/tg/banned/%.0f", id), nil)
+
+	// ₱100.00 of 推广金: the ad in the search for tea, the 1st place
+	admin.want(200, "", "POST", fmt.Sprintf("/admin/tg/merchants/%d/receipt", mid), map[string]any{"currency": "PHP", "amount": 10000,
+		"method": "现金", "note": "业务员当面收"}, "Idempotency-Key", uniq("k"))
+	stores := newClient(t).want(200, "", "GET", fmt.Sprintf("/mall/stores?lat=%f&lng=%f&q=tea", spot[0], spot[1]), nil)["stores"].([]any)
+	if len(stores) != 4 || stores[0].(map[string]any)["slug"] != f.slug || stores[0].(map[string]any)["ad"] == nil {
+		t.Fatalf("the search for tea: %v", stores)
+	}
+	token := stores[0].(map[string]any)["ad"].(map[string]any)["token"].(string)
+	if r := newClient(t).want(200, "", "POST", "/mall/tg/click", map[string]any{"token": token, "device": uniq("dev")}); r["charged"] != true {
+		t.Fatalf("the search's ad clicked: %v", r)
+	}
+	cs := owner.want(200, "", "GET", base+"/clicks", nil)["clicks"].([]any)
+	if c := cs[0].(map[string]any); c["kind"] != "search" || c["term"] != "tea" || c["price"].(float64) != 200 || c["slot"].(float64) != 1 {
+		t.Fatalf("the click: %v", c)
+	}
+	owner.want(200, "", "POST", plan+"/stop", nil)
+}

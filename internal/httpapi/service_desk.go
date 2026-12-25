@@ -376,6 +376,8 @@ func (s *Server) serviceDeskRoutes(api, auth *gin.RouterGroup) {
 				return
 			}
 			q.At = &app.LatLng{lat, lng}
+			// a browser at a spot: the places for ads are held (TG1, TG10)
+			q.Ads = true
 		}
 		out, err := s.App.MallServices(c, q)
 		reply(c, gin.H{"stores": out}, err)
