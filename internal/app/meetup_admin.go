@@ -73,7 +73,8 @@ func (a *App) AdminMeetups(ctx context.Context, tab, q, country string, offset i
 	if cc := strings.ToUpper(strings.TrimSpace(country)); cc != "" {
 		where += ` AND m.country_code = ` + arg(cc)
 	}
-	if s := strings.TrimSpace(q); s != "" {
+	// a handle is shown, and pasted, with its @ (review d70f746 F20-31)
+	if s := strings.TrimPrefix(strings.TrimSpace(q), "@"); s != "" {
 		like := "%" + strings.ReplaceAll(strings.ReplaceAll(s, "%", ""), "_", "") + "%"
 		p := arg(like)
 		where += ` AND (m.title ILIKE ` + p + ` OR m.code = upper(` + arg(s) + `) OR EXISTS (SELECT 1 FROM community_profiles cp
@@ -92,6 +93,22 @@ func (a *App) AdminMeetups(ctx context.Context, tab, q, country string, offset i
 	if len(list) > meetupPageSize {
 		list, out.More = list[:meetupPageSize], true
 	}
+	if out.Meetups, err = a.adminMeetupRows(ctx, list); err != nil {
+		return nil, err
+	}
+	if err := a.DB.QueryRow(ctx, `SELECT
+			(SELECT count(*) FROM meetups m JOIN posts p ON p.id = m.post_id WHERE p.status IN ('pending', 'checking') AND m.status IN ('open', 'on')),
+			(SELECT count(*) FROM meetups m WHERE EXISTS (SELECT 1 FROM moderation_cases c WHERE c.target_kind = 'post' AND c.target_id = m.post_id
+				AND c.status = 'open' AND 'report' = ANY(c.sources))),
+			(SELECT count(*) FROM meetup_people WHERE noshow_state = 'said')`).Scan(&out.Review, &out.Reported, &out.NoShows); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// adminMeetupRows are the platform's rows of these meetups: each with its
+// post's open case and its host's record.
+func (a *App) adminMeetupRows(ctx context.Context, list []*meetupRow) ([]*AdminMeetup, error) {
 	cards := make([]*MeetupCard, len(list))
 	for i, m := range list {
 		cards[i] = m.card()
@@ -100,6 +117,7 @@ func (a *App) AdminMeetups(ctx context.Context, tab, q, country string, offset i
 	if err := dressMeetupCards(ctx, a.DB, list, cards, 0); err != nil {
 		return nil, err
 	}
+	out := []*AdminMeetup{}
 	for i, m := range list {
 		r := &AdminMeetup{MeetupCard: *cards[i], Intro: m.Intro, PostID: m.PostID, PostStatus: m.PostStatus, PostOut: m.PostOut,
 			Country: m.Country, CreatedAt: m.CreatedAt, EndWhy: m.EndWhy, EndNote: m.EndNote, LateCancel: m.LateCancel, Sources: []string{}}
@@ -114,21 +132,34 @@ func (a *App) AdminMeetups(ctx context.Context, tab, q, country string, offset i
 				return nil, err
 			}
 		}
-		out.Meetups = append(out.Meetups, r)
-	}
-	if err := a.DB.QueryRow(ctx, `SELECT
-			(SELECT count(*) FROM meetups m JOIN posts p ON p.id = m.post_id WHERE p.status IN ('pending', 'checking') AND m.status IN ('open', 'on')),
-			(SELECT count(*) FROM meetups m WHERE EXISTS (SELECT 1 FROM moderation_cases c WHERE c.target_kind = 'post' AND c.target_id = m.post_id
-				AND c.status = 'open' AND 'report' = ANY(c.sources))),
-			(SELECT count(*) FROM meetup_people WHERE noshow_state = 'said')`).Scan(&out.Review, &out.Reported, &out.NoShows); err != nil {
-		return nil, err
+		out = append(out, r)
 	}
 	return out, nil
 }
 
-// AdminMeetup is one meetup as the platform sees it: its page with all in it.
-func (a *App) AdminMeetupOf(ctx context.Context, id int64) (*MeetupPage, error) {
-	return a.MeetupByID(ctx, CardViewer{Kind: "platform"}, id, "zh")
+// AdminMeetupPage is one meetup as the platform sees it: its page with all
+// in it, and its row, so that the host's state and the case are there
+// wherever the meetup was opened from (review d70f746 F20-12).
+type AdminMeetupPage struct {
+	*MeetupPage
+	Row *AdminMeetup `json:"row"`
+}
+
+// AdminMeetupOf reads one meetup for the platform.
+func (a *App) AdminMeetupOf(ctx context.Context, id int64) (*AdminMeetupPage, error) {
+	pg, err := a.MeetupByID(ctx, CardViewer{Kind: "platform"}, id, "zh")
+	if err != nil {
+		return nil, err
+	}
+	m, err := loadMeetup(ctx, a.DB, id, false)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := a.adminMeetupRows(ctx, []*meetupRow{m})
+	if err != nil {
+		return nil, err
+	}
+	return &AdminMeetupPage{MeetupPage: pg, Row: rows[0]}, nil
 }
 
 // meetupForever is "for good" of a host kept from holding meetups.

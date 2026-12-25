@@ -272,8 +272,14 @@ const farNote = await reader.locator(tid('post-far')).innerText()
 expect(farNote.includes('外地热门') && farNote.includes('公里') && farNote.includes('Quezon City'), `the line on the post: ${farNote}`)
 await shot(reader, 'heat-09-far-post')
 await counted
-let detail = await api(admin, 'GET', `/admin/community/heat/posts/${post.id}`)
-let there = detail.city_list.find(c => c.id === qc)
+// the request is on its way by now, not counted yet: the numbers are read until it is
+let detail, there
+for (let i = 0; i < 40; i++) {
+  detail = await api(admin, 'GET', `/admin/community/heat/posts/${post.id}`)
+  there = detail.city_list.find(c => c.id === qc)
+  if (there?.opens === 1) break
+  await reader.waitForTimeout(250)
+}
 expect(there && there.now && there.opens === 1 && detail.far_pct > 0, `the other city's numbers: ${JSON.stringify(detail.city_list)}`)
 step(`a reader in the other city sees it "热门 23 · ${where}", in the tab "热门" too; the post's page says "${farNote.split('\n')[0]}"; their opening it is counted for that city`)
 

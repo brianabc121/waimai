@@ -37,6 +37,7 @@ import { isDesk } from '../help/side'
 import { onReveal } from '../help/walk'
 import '../training'
 import { useShell } from '../shell'
+import { aboutOrders } from '../live'
 import { useBadges, type BadgePart, type Badges } from '../badges'
 import { intentName } from '../assist'
 import '../brands'
@@ -237,7 +238,8 @@ const requestsChanged = () => void count('requests')
 // a change of the store's role permissions or of this person's role comes as a
 // refresh of the store: re-read what this person may do
 let chatSoon = 0, permSoon = 0
-const countSoon = () => {
+const countSoon = (e: Event) => {
+  if (aboutOrders(e)) return
   clearTimeout(chatSoon); chatSoon = window.setTimeout(() => void count('chat', 'groups'), 400)
   clearTimeout(permSoon); permSoon = window.setTimeout(reloadUser, 1500)
 }
