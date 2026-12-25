@@ -1,4 +1,4 @@
-.PHONY: test build web site run migrate seed e2e pricing-check pricing-check-db balance-check open-shapes review-status review-plan review-record review-prs theme-check theme-new theme-lab nginx-check
+.PHONY: test build web site run migrate seed e2e pricing-check pricing-check-db balance-check open-shapes review-status review-plan review-record review-prs theme-check theme-new theme-lab nginx-check help-check
 
 # Tests need a real PostgreSQL: TEST_DATABASE_URL=postgres://.../waimai_test
 test:
@@ -47,6 +47,11 @@ review-record:
 
 review-prs:
 	$(REVIEW) prs -rev '$(or $(REV),HEAD)' -since '$(SINCE)'
+
+# 功能助手的目录（docs/HELPER_DESIGN.md 11.3 节）：新页面、新菜单项、要找的按钮改名挪位置，同一个 PR 里改
+# internal/help/catalog/*.json，make help-check 全过（ZS27）。不用数据库；后端 CI 整包跑 go test 时也会跑到。
+help-check:
+	go test -count=1 -v -run 'TestHelpCatalog|TestRoutesOfTheRouter|TestEverySideLoads|TestCheckCatches' ./internal/help/
 
 # 店铺模板（docs/STORE_THEME_API.md）：新增或改模板必须 make theme-check 全过，PR 写“模板检查”一节。
 #   make theme-check [THEME=gallery]          第 ①–④ 关：先看模板的文件（theme.json、配色对比度、文案、只用 SDK、金额不自己算、体积、版本号：MB1–MB7、MB11、MB12、MB14），
@@ -158,6 +163,7 @@ e2e:
 	$(E2E_NODE) e2e/coupons.cjs
 	$(E2E_NODE) e2e/coupon_batches.cjs
 	$(E2E_NODE) e2e/bills.cjs
+	$(E2E_NODE) e2e/tg.cjs
 	$(E2E_NODE) e2e/addressform.cjs
 	$(E2E_NODE) e2e/account.cjs
 	$(E2E_NODE) e2e/chat.cjs

@@ -44,5 +44,10 @@ export function keptChoice(o: SwapOptions, was: SwapChoice): SwapChoice {
     const mode = had.mode === 'remake' && !x.remake ? first.mode : had.mode === 'meet' && !riders.length ? 'back' : had.mode
     rows[x.order_id] = { mode, rider: has(had.rider) ? had.rider : plan.rider, float: had.float, old: had.old }
   }
+  // one order is left of those that went each their way: nobody splits one,
+  // and the rider picked for it is the rider (review d70f746 F17-1: it went
+  // to the one picked for all before the split)
+  const left = (o.orders ?? []).filter(x => !x.going)
+  if (was.plan.split && !plan.split && left.length === 1) plan.rider = rows[left[0].order_id].rider
   return { plan, rows }
 }

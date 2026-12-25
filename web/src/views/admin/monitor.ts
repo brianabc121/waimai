@@ -5,7 +5,7 @@ import { get } from '../../api'
 import type { WorkerStatus } from './types'
 import { waiting } from './themeAdmin'
 
-export const monitor = reactive({ failedJobs: 0, supportUnread: 0, newApplications: 0, walletProblems: 0, newStores: 0, aiProblems: 0, community: 0, appeals: 0, communityPaused: false, openAlerts: 0, themesWaiting: 0, feePayWaiting: 0, heatWaiting: 0 })
+export const monitor = reactive({ failedJobs: 0, supportUnread: 0, newApplications: 0, walletProblems: 0, newStores: 0, aiProblems: 0, community: 0, appeals: 0, communityPaused: false, openAlerts: 0, themesWaiting: 0, feePayWaiting: 0, heatWaiting: 0, tgTopups: 0, tgRefunds: 0 })
 
 // loadNewApplications counts the applications to join nobody has contacted
 // yet (most come from the company website), for the "Customers" link.
@@ -84,4 +84,12 @@ export async function loadThemesWaiting() {
 // sent in and nobody has decided yet (docs/PLATFORM_FEE_DESIGN.md §4.7).
 export async function loadFeePayWaiting() {
   monitor.feePayWaiting = (await get<{ waiting: number }>('/admin/fees/payments?status=submitted')).waiting
+}
+
+// loadTgWaiting counts the top-ups of 推广金 merchants sent in that nobody
+// has confirmed yet, and the requests to be paid back nobody has sent yet
+// (docs/MALL_ADS_DESIGN.md §12).
+export async function loadTgWaiting() {
+  const [p, r] = await Promise.all([get<{ waiting: number }>('/admin/tg/topups?status=submitted'), get<{ waiting: number }>('/admin/tg/refunds?status=asked')])
+  monitor.tgTopups = p.waiting; monitor.tgRefunds = r.waiting
 }

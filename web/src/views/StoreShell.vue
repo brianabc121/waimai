@@ -10,7 +10,8 @@ import { canonical, pageTitle } from '../seo'
 import { computed, defineAsyncComponent, onMounted, onUnmounted, provide, reactive, ref, shallowRef, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ApiError, get, post } from '../api'
-import { latest } from '../retry'
+import { latest, refused } from '../retry'
+import { serverNow } from '../serverClock'
 import { addLine, lineKey, linePrice, pruneNoteTags, useCart } from '../cart'
 import { cartSums } from '../cartSums'
 import { hasChoices } from '../notes'
@@ -68,14 +69,26 @@ const gorderId = Number(route.query.gorder) || 0
 // sells some, its fee each and its minimum instead of the area's, and its
 // time whether the store is open now or not.
 const runCode = !appendTok && !gorderId && typeof route.query.run === 'string' ? route.query.run.trim().toLowerCase().slice(0, 16) : ''
-const cart = useCart(appendTok ? `${props.slug}#add:${appendTok.slice(0, 10)}` : gorderId ? `${props.slug}#go:${gorderId}`
-  : runCode ? `${props.slug}#run:${runCode}` : props.slug)
+const cartKey = appendTok ? `${props.slug}#add:${appendTok.slice(0, 10)}` : gorderId ? `${props.slug}#go:${gorderId}`
+  : runCode ? `${props.slug}#run:${runCode}` : props.slug
+const cart = useCart(cartKey)
+// the cart is one for the whole app: an answer that comes when the customer
+// is on another page, or at another store, writes nothing into it (review
+// d70f746 F17-3: another store's cart was filled with the group order's goods)
+let left = false
+onUnmounted(() => { left = true })
+const here = () => !left && cart.slug === cartKey
 const gorder = { id: gorderId, group: ref(''), open: ref(false), mine: ref(false) }
+// what they had in it is in the cart: until then nothing is added, which
+// it would replace
+const gorderRead = ref(!gorderId)
 // the rest of group orders (and of groups) is fetched only here
 const gorders = () => import('../groupOrders')
-if (gorderId) void gorders().then(async m => {
+async function readGOrder() {
+  const m = await gorders()
   try {
     const v = await m.groupOrder(gorderId)
+    if (!here()) return
     // in no group (or one the reader is not of): the one who started it (docs/MERCHANT_GROUP_ORDER_DESIGN.md FX5)
     gorder.group.value = v.group_name || v.starter_name
     // (a group order of another store takes nothing from this one)
@@ -86,21 +99,29 @@ if (gorderId) void gorders().then(async m => {
       const ids = [...(i.option_ids ?? [])].sort((a, b) => a - b), note = (i.note ?? '').trim(), tags = [...(i.note_tag_ids ?? [])]
       return { key: lineKey(1, i.item_id, ids, note, tags), item_id: i.item_id, qty: i.qty, option_ids: ids, note, basket: 1, note_tags: tags }
     })
-  } catch (e) { toast(m.gorderError(e)) }
-})
+    gorderRead.value = true
+  } catch (e) {
+    if (!here()) return
+    toast(m.gorderError(e))
+    // only the answer was lost: asked again
+    if (!refused(e)) window.setTimeout(() => { if (here()) void readGOrder() }, 5000)
+  }
+}
+if (gorderId) void readGOrder()
 // the run, its words (runs.ts) fetched with it; the clock of its deadline
 const runs = () => import('../runs')
 const runView = ref<RunPublic | null>(null)
 const runStrips = ref<RunStrip[]>([])
-const runNow = ref(Date.now())
+const runNow = ref(serverNow())
 let runTick = 0
 if (runCode) {
-  runTick = window.setInterval(() => { runNow.value = Date.now() }, 30000)
+  runTick = window.setInterval(() => { runNow.value = serverNow() }, 30000)
   void runs().then(async m => {
     try {
       const v = await m.runByCode(runCode)
       // a run of another store sells nothing here
-      if (v.slug !== props.slug) return
+      if (v.slug !== props.slug || !here()) return
+      runNow.value = serverNow()
       runView.value = v
       cart.service = v.mode === 'pickup' ? 'pickup' : 'delivery'
       onlyRun()
@@ -339,6 +360,7 @@ async function putGOrder() {
   const m = await gorders()
   try {
     await m.setMyGroupLines(gorderId, cart.lines.map(l => ({ item_id: l.item_id, qty: l.qty, option_ids: l.option_ids, note: l.note, note_tag_ids: l.note_tags ?? [] })))
+    if (!here()) return
     cart.lines = []
     router.push(`/group-orders/${gorderId}`)
   } catch (e) { toast(m.gorderError(e, cur.value)) } finally { putting = false }
@@ -394,7 +416,7 @@ const ahead = computed(() => canOrder.value && !runCode && !store.value!.branch.
 // shell's own button over whatever template, while the store takes goods
 // now; it starts a group order in no group and opens its invitation
 const GroupOrderForm = defineAsyncComponent(() => import('./groups/GroupOrderForm.vue'))
-const goStart = reactive({ open: false, busy: false, error: '' })
+const goStart = reactive({ open: false, busy: false, error: '', mine: [] as import('../groupOrders').GOrderOpen[] })
 const canGroup = computed(() => {
   const s = store.value
   return !!s && !gorderId && !appendTok && !runCode && !s.preview && !s.try_mode && !hireOnly.value && !parcelOnly.value && goodsOn.value && !!s.brand?.id &&
@@ -406,14 +428,14 @@ async function openGroupStart() {
   // from the store's 拼单码, it opens again once signed in
   const back = codeFrom ? `${storePath(props.slug)}?start=${codeFrom}` : storePath(props.slug)
   if (!(await loadCustomer())) { router.push(loginRoute(back, props.slug)); return }
-  goStart.error = ''; goStart.open = true
+  goStart.error = ''; goStart.mine = []; goStart.open = true
 }
 // ?start=<code>: the store's 拼单码 scanned (docs/MERCHANT_GROUP_ORDER_DESIGN.md
 // SJ31): counted once a visit, and 发起拼单 opens when it is this brand's
 // code as it is now; an old code leaves the page as it is, with a word
 const startCode = !appendTok && !gorderId && !runCode && typeof route.query.start === 'string'
   ? route.query.start.trim().toLowerCase().slice(0, 16) : ''
-let codeFrom = '', codeDone = false
+let codeFrom = '', codeDone = false, codeTries = 0
 async function scanStart() {
   const s = store.value
   if (!startCode || codeDone || !s?.brand?.id || s.preview) return
@@ -425,7 +447,17 @@ async function scanStart() {
   try {
     brand = (await post<{ brand_id: number }>(`/run-codes/${encodeURIComponent(startCode)}/scan`, { again })).brand_id
     try { sessionStorage.setItem(seen, '1') } catch { /* no storage */ }
-  } catch { toast(t('ug.go.code_old')); return }
+  } catch (e) {
+    // the server says so, or it was not heard: a store with a good code was
+    // told its code is old (review d70f746 F17-12)
+    if (refused(e)) toast(t('ug.go.code_old'))
+    else {
+      codeDone = false
+      toast(t('offline'))
+      if (++codeTries < 3) window.setTimeout(() => { if (here()) void scanStart() }, 5000)
+    }
+    return
+  }
   if (brand !== s.brand.id) return
   if (!canGroup.value) { toast(t('ug.go.code_closed')); return }
   codeFrom = startCode
@@ -433,16 +465,17 @@ async function scanStart() {
 }
 async function startGroup(p: import('../groupOrders').GOrderIn) {
   if (goStart.busy) return
-  goStart.busy = true; goStart.error = ''
+  goStart.busy = true; goStart.error = ''; goStart.mine = []
   const m = await gorders()
   try {
     const v = await m.startGroupOrder(codeFrom ? { ...p, code: codeFrom } : p)
     goStart.open = false
     void router.push({ path: `/group-orders/${v.id}/invite`, query: { new: '1' } })
-  } catch (e) { goStart.error = m.gorderError(e, cur.value) } finally { goStart.busy = false }
+  } catch (e) { goStart.error = m.gorderError(e, cur.value); goStart.mine = m.gorderOpenOf(e) } finally { goStart.busy = false }
 }
 
 function orderable(it: Item) {
+  if (!gorderRead.value) return false
   if (it.sold_out || !(cart.service === 'delivery' ? it.delivery_available : it.pickup_available)) return false
   // a run that sells only some, some of them only so many (SJ7)
   const v = runView.value
@@ -549,7 +582,7 @@ onUnmounted(() => { if (active.value === api) active.value = null })
   <component :is="theme.home" v-else :key="theme.key" @vue:mounted="themeDrawn" />
   <div v-if="store?.preview" class="pv-badge" :class="store.preview" role="status" data-test="preview-badge">{{ t(store.preview === 'on' ? 'tm.pv.on' : 'tm.pv.expired') }}</div>
   <button v-if="canGroup && theme && !ui.cart && !ui.dish && !goStart.open" type="button" class="go-pill" data-testid="go-start" @click="openGroupStart">🛒 {{ t('ug.go.start_here') }}</button>
-  <GroupOrderForm v-if="goStart.open" class="go-sheet" :fixed="goFixed" :busy="goStart.busy" :error="goStart.error" @send="startGroup" @close="goStart.open = false" />
+  <GroupOrderForm v-if="goStart.open" class="go-sheet" :fixed="goFixed" :busy="goStart.busy" :error="goStart.error" :mine="goStart.mine" @send="startGroup" @close="goStart.open = false" />
 </template>
 
 <style scoped>

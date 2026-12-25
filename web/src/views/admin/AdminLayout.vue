@@ -29,7 +29,7 @@ import TwoStepDialog from '../TwoStepDialog.vue'
 import '../twoStepStrings'
 import { locale, setLocale, t } from '../../i18n'
 import { logout, session } from '../../session'
-import { loadAIProblems, loadCommunity, loadFeePayWaiting, loadNewApplications, loadNewStores, loadOpenAlerts, loadSupportUnread, loadThemesWaiting, loadWalletCheck, loadWorkerStatus, monitor, poll } from './monitor'
+import { loadAIProblems, loadCommunity, loadFeePayWaiting, loadNewApplications, loadTgWaiting, loadNewStores, loadOpenAlerts, loadSupportUnread, loadThemesWaiting, loadWalletCheck, loadWorkerStatus, monitor, poll } from './monitor'
 import { useShell } from '../../shell'
 import { deskCounts, loadDeskCounts } from './news/newsAdmin'
 
@@ -56,7 +56,7 @@ onMounted(() => {
   // the inbox, its urgent leads and the complaints, for whoever works the news desk
   if (session.user?.is_platform_admin || session.user?.news_editor) stopNews = poll(() => loadDeskCounts().catch(() => {}), 60)
   if (!session.user?.is_platform_admin) return
-  stop = poll(() => Promise.all([loadWorkerStatus(), loadWalletCheck(), loadNewStores(), loadAIProblems(), loadOpenAlerts(), loadThemesWaiting(), loadFeePayWaiting()]).catch(() => {}), 60)
+  stop = poll(() => Promise.all([loadWorkerStatus(), loadWalletCheck(), loadNewStores(), loadAIProblems(), loadOpenAlerts(), loadThemesWaiting(), loadFeePayWaiting(), loadTgWaiting()]).catch(() => {}), 60)
   stopSupport = poll(() => Promise.all([loadSupportUnread(), loadNewApplications(), loadCommunity()]).catch(() => {}), 20)
 })
 onUnmounted(() => { stop(); stopSupport(); stopNews() })
@@ -106,6 +106,7 @@ async function out() { if (!(await logout())) return; session.loaded = true; rou
       <router-link to="/admin/home-visits" data-testid="nav-home-visits">{{ t('ad.hv.nav') }}</router-link>
       <router-link to="/admin/stored" data-testid="nav-stored">{{ t('ad.sv.nav') }}</router-link>
       <router-link to="/admin/fees" data-testid="nav-fees">{{ t('ad.fee.nav') }}<span v-if="monitor.feePayWaiting" class="badge" data-testid="fees-badge">{{ monitor.feePayWaiting > 99 ? '99+' : monitor.feePayWaiting }}</span></router-link>
+      <router-link to="/admin/tg" data-testid="nav-tg">{{ t('ad.tg.nav') }}<span v-if="monitor.tgTopups + monitor.tgRefunds" class="badge" data-testid="tg-badge">{{ monitor.tgTopups + monitor.tgRefunds }}</span></router-link>
       <router-link to="/admin/ledger" data-testid="nav-ledger">{{ t('wl.title') }}<span v-if="monitor.walletProblems" class="badge" data-testid="ledger-badge">!</span></router-link>
       <router-link to="/admin/orders" data-testid="nav-orders">{{ t('ad.ord.nav') }}</router-link>
       <router-link to="/admin/support" data-testid="nav-support">{{ t('ad.support') }}<span v-if="monitor.supportUnread" class="badge" data-testid="support-badge">{{ monitor.supportUnread > 99 ? '99+' : monitor.supportUnread }}</span></router-link>

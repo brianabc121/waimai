@@ -36,6 +36,23 @@ export function stableKey(keep?: Keep, name = 'idem-key') {
   }
 }
 
+// sameAgain is for a request whose content the page works out from what it
+// shows, and what it shows moves with what the request did. When the answer
+// was lost the first try may have gone through: the page read again then has
+// other rows, and what it would send is another request, with another key
+// (review d70f746 F14-1: the money a rider handed in was taken, and the next
+// tap said nothing was). So until the server answers, the next try sends what
+// was sent, word for word.
+export function sameAgain<T>() {
+  let lost: { body: T; key: string } | null = null
+  return {
+    take: (body: T) => lost ?? { body, key: randomKey() },
+    // after a failure: true while the next try is the same again
+    failed(e: unknown, sent: { body: T; key: string }): boolean { lost = refused(e) ? null : sent; return !!lost },
+    done() { lost = null },
+  }
+}
+
 // refused says the server answered the request and turned it down (a 4xx):
 // nothing was recorded, so its key is spent and the next try is a new
 // request. A lost answer (no status) or a 5xx may have been recorded all the

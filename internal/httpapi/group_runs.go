@@ -20,6 +20,13 @@ func (s *Server) groupRunRoutes(auth *gin.RouterGroup) {
 	auth.POST("/merchant/branches/:bid/group-runs/:id/close", s.closeGroupRun)
 	auth.POST("/merchant/branches/:bid/group-runs/:id/cancel", s.cancelGroupRun)
 	auth.POST("/merchant/branches/:bid/group-runs/:id/postpone", s.postponeGroupRun)
+	// the goods a brand's run may name, for the form's search
+	auth.GET("/merchant/branches/:bid/run-goods/:brand", s.withBranch(pGroupManage, func(c *gin.Context, bid int64) {
+		if brand, ok := idParam(c, "brand"); ok {
+			out, err := s.App.RunGoods(c, bid, brand, currentUser(c))
+			reply(c, gin.H{"items": out}, err)
+		}
+	}))
 	// posted to the plaza as one of the brand's posts (GC1): the
 	// permission to post
 	auth.POST("/merchant/branches/:bid/group-runs/:id/plaza", s.groupRunToPlaza)
@@ -178,7 +185,9 @@ func (s *Server) customerRunPayRoutes(api *gin.RouterGroup) {
 			return
 		}
 		f, err := s.App.RunPayCode(c, c.Param("token"), cu.ID, cid)
-		sendFile(c, f, err, "private, max-age=300", "private, no-store")
+		// the store may put up another one at any time, at the same address:
+		// money sent to the old one is gone (review d70f746 B43-21)
+		sendFile(c, f, err, "private, no-store", "private, no-store")
 	})
 	api.POST(o+"/proofs", s.limit(s.publicWrites), func(c *gin.Context) {
 		cu, err := s.customer(c)

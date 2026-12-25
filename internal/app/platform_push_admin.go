@@ -124,7 +124,7 @@ func (a *App) AdminPushes(ctx context.Context, f AdminPushFilter) ([]AdminPushRo
 				&p.OurTotal, &p.AmountCheck, &p.UnmatchedLines, &p.Deducted, &acc, &ful, &pack, &p.Currency, &p.CreatedAt,
 				&p.PartnerID, &p.Partner, &p.BranchID, &p.Store, &p.Credited, &p.Revision)
 			p.Difference = p.OurTotal - p.PlatformPaid
-			p.Status = pushStatus(acc, ful, pack)
+			p.Status = pushShown(acc, ful, pack)
 			out = append(out, p)
 			return err
 		})
@@ -223,7 +223,7 @@ func (a *App) AdminPushDetail(ctx context.Context, actor AdminActor, orderID int
 		return nil, err
 	}
 	d.Difference = d.OurTotal - d.PlatformPaid
-	d.Status = pushStatus(acc, ful, pack)
+	d.Status = pushShown(acc, ful, pack)
 	if len(sealed) > 0 {
 		raw, err := a.open(ctx, pushBodyWhat(orderID), sealed)
 		if err != nil && !sealUnreadable(err) {

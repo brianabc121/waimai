@@ -121,8 +121,9 @@ try {
   await admin.click(tid('apc-give-go'))
   await admin.waitForSelector(tid('apc-note'))
   expect((await text(admin, tid('apc-note'))).includes('发出 1 张'), true, 'given by phone')
+  // its line in the box as it is now: the box keeps only the lines to fix
   const badLine = await text(admin, tid('apc-bad-line'))
-  if (!badLine.startsWith('第 3 行“0917 555 01”') || !badLine.includes('少了 2 位')) throw new Error('the bad line: ' + badLine)
+  if (!badLine.startsWith('第 1 行“0917 555 01”') || !badLine.includes('少了 2 位')) throw new Error('the bad line: ' + badLine)
   expect(await admin.inputValue(tid('apc-phones')), '0917 555 01', 'the bad line is left to fix')
   step('the platform gives the Metro Manila coupon by phone number, written as at home; a line too short is said by its place')
 

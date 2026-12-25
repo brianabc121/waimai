@@ -78,8 +78,10 @@ type GOrderIn struct {
 	Cart int64 `json:"cart"`
 	// Code: started from the store's 拼单码 (SJ31), counted for its desk
 	Code string `json:"code"`
-	// the store's, found as it starts
+	// the store's, found as it starts; name is the store as the starter reads
+	// it, read before the transaction (gorderNamed)
 	branchID int64
+	name     string
 }
 
 // gorderCapMax: the most a cap can be, in the smallest unit of money
@@ -166,6 +168,10 @@ type groupCart struct {
 	// the store's name and the starter's words, kept on the cart when it was
 	// started in no group (one started in a group keeps them on its message)
 	storeName, note string
+	// now is the database's clock as it was read, which closes_at is written
+	// by: this server's own, behind it, kept a closed one open (review
+	// d70f746 B42-19)
+	now time.Time
 }
 
 // state is what the group order is now: open (it takes goods), closed (it
@@ -177,9 +183,9 @@ func (c *groupCart) state() string {
 		return c.status
 	case c.msgGone && c.origin == "group":
 		return "cancelled"
-	case time.Since(c.closesAt) > gorderGraceMin*time.Minute:
+	case c.now.Sub(c.closesAt) > gorderGraceMin*time.Minute:
 		return "void"
-	case !c.closesAt.After(time.Now()):
+	case !c.closesAt.After(c.now):
 		return "closed"
 	}
 	return "open"
@@ -191,11 +197,11 @@ func (c *groupCart) live() bool { s := c.state(); return s == "open" || s == "cl
 const groupCartCols = `c.id, coalesce(c.group_id, 0), coalesce(c.msg_id, 0), c.customer_id, c.branch_id, c.brand_id, c.service_type, c.address_id,
 	c.closes_at, c.status, coalesce(c.order_id, 0),
 	c.msg_id IS NOT NULL AND coalesce((SELECT m.status IN ('removed', 'deleted') FROM chat_group_messages m WHERE m.id = c.msg_id), true),
-	c.code, c.link_on, c.treat, coalesce(c.cap, 0), c.origin, c.store_name, c.note`
+	c.code, c.link_on, c.treat, coalesce(c.cap, 0), c.origin, c.store_name, c.note, clock_timestamp()`
 
 func (c *groupCart) dest() []any {
 	return []any{&c.id, &c.groupID, &c.msgID, &c.starter, &c.branchID, &c.brandID, &c.service, &c.addressID,
-		&c.closesAt, &c.status, &c.orderID, &c.msgGone, &c.code, &c.linkOn, &c.treat, &c.cap, &c.origin, &c.storeName, &c.note}
+		&c.closesAt, &c.status, &c.orderID, &c.msgGone, &c.code, &c.linkOn, &c.treat, &c.cap, &c.origin, &c.storeName, &c.note, &c.now}
 }
 
 func loadGroupCart(ctx context.Context, q Querier, id int64, lock bool) (*groupCart, error) {
@@ -217,6 +223,14 @@ func loadGroupCart(ctx context.Context, q Querier, id int64, lock bool) (*groupC
 // store's page and sent to a group later goes on by its link). groupID 0 is
 // every group. It gives how many it ended.
 func gorderTidy(ctx context.Context, q Querier, groupID int64) (int, error) {
+	// one started on a store's page goes on by its link when its message is
+	// gone from the group, and no longer takes the group's one place: nobody
+	// there sees it, and nobody could start another (review d70f746 B42-5)
+	if _, err := q.Exec(ctx, `UPDATE group_carts c SET apart = true
+		WHERE c.status = 'open' AND NOT c.apart AND c.origin = 'store' AND ($1 = 0 OR c.group_id = $1)
+			AND EXISTS (SELECT 1 FROM chat_group_messages m WHERE m.id = c.msg_id AND m.status IN ('removed', 'deleted'))`, groupID); err != nil {
+		return 0, err
+	}
 	tag, err := q.Exec(ctx, `UPDATE group_carts c SET ended_at = now(),
 			status = CASE WHEN c.closes_at < now() - make_interval(mins => $2) THEN 'void' ELSE 'cancelled' END
 		WHERE c.status = 'open' AND ($1 = 0 OR c.group_id = $1)
@@ -262,12 +276,7 @@ func (a *App) gorderStart(ctx context.Context, tx pgx.Tx, customerID, groupID in
 	if _, err := gorderTidy(ctx, tx, groupID); err != nil {
 		return err
 	}
-	var open int64
-	err := tx.QueryRow(ctx, `SELECT id FROM group_carts WHERE group_id = $1 AND status = 'open'`, groupID).Scan(&open)
-	if err == nil {
-		return ErrD(http.StatusConflict, "GORDER_OPEN", "the group has a group order open; finish or cancel it first", map[string]any{"id": open})
-	}
-	if !isNoRows(err) {
+	if err := gorderOpenIn(ctx, tx, groupID); err != nil {
 		return err
 	}
 	var kept gorderKept
@@ -289,13 +298,15 @@ func (a *App) gorderStart(ctx context.Context, tx pgx.Tx, customerID, groupID in
 		default:
 			return errGOrderOver
 		}
-		kept = gorderKept{S: a.gorderStoreName(ctx, customerID, c, in.Lang), N: c.note}
+		kept = gorderKept{S: c.storeName, N: c.note}
+		if p.name != "" {
+			kept.S = p.name
+		}
 	} else {
-		name, err := a.gorderCheck(ctx, tx, customerID, p, in.Lang)
-		if err != nil {
+		if err := a.gorderCheck(ctx, tx, customerID, p); err != nil {
 			return err
 		}
-		kept = gorderKept{S: name, N: p.Note}
+		kept = gorderKept{S: p.name, N: p.Note}
 	}
 	body, err := json.Marshal(kept)
 	if err != nil {
@@ -308,90 +319,127 @@ func (a *App) gorderStart(ctx context.Context, tx pgx.Tx, customerID, groupID in
 // errGOrderSent: the group order is in a group already
 var errGOrderSent = Err(http.StatusConflict, "GORDER_SENT", "the group order is in a group already")
 
-// gorderStoreName is the store of a group order as the reader names it now,
-// or as it was named when the group order started where it cannot be opened.
-func (a *App) gorderStoreName(ctx context.Context, customerID int64, c *groupCart, lang string) string {
-	name := c.storeName
-	if vs, err := a.cardViewsAll(ctx, CardViewer{Kind: "customer", CustomerID: customerID}, []CardRef{{K: "store", ID: c.brandID}}, lang); err == nil &&
-		len(vs) > 0 && vs[0].Name != "" {
-		name = vs[0].Name
+// gorderOpenIn refuses another group order while the group has one open.
+func gorderOpenIn(ctx context.Context, q Querier, groupID int64) error {
+	var open int64
+	err := q.QueryRow(ctx, `SELECT id FROM group_carts WHERE group_id = $1 AND status = 'open' AND NOT apart`, groupID).Scan(&open)
+	if err == nil {
+		return ErrD(http.StatusConflict, "GORDER_OPEN", "the group has a group order open; finish or cancel it first", map[string]any{"id": open})
 	}
-	return name
+	if isNoRows(err) {
+		return nil
+	}
+	return err
+}
+
+// gorderTwice: two of a group started one at the same moment, and the other
+// was first. It is said like any second one (review d70f746 B42-12: a bare
+// 500).
+func (a *App) gorderTwice(ctx context.Context, groupID int64, err error) error {
+	if !isUnique(err, "group_carts_one_open") {
+		return err
+	}
+	if open := gorderOpenIn(ctx, a.DB, groupID); open != nil {
+		return open
+	}
+	return Err(http.StatusServiceUnavailable, "TRY_AGAIN", "try again")
+}
+
+// gorderNamed reads the store's name as the starter reads it into p, before
+// the transaction that starts the group order. Read inside it, it took a
+// second connection of the pool, and as many starting at once as the pool
+// has waited for each other (review d70f746 B42-8). "" where the store
+// cannot be opened, or nothing is known of it: the start says so.
+func (a *App) gorderNamed(ctx context.Context, customerID int64, p *GOrderIn, lang string) error {
+	p.name = ""
+	brand := p.Store
+	if p.Cart > 0 {
+		if err := a.DB.QueryRow(ctx, `SELECT brand_id FROM group_carts WHERE id = $1`, p.Cart).Scan(&brand); isNoRows(err) {
+			return nil
+		} else if err != nil {
+			return err
+		}
+	}
+	vs, err := a.cardViewsAll(ctx, CardViewer{Kind: "customer", CustomerID: customerID}, []CardRef{{K: "store", ID: brand}}, lang)
+	if err != nil {
+		return err
+	}
+	if len(vs) > 0 {
+		p.name = vs[0].Name
+	}
+	return nil
 }
 
 // gorderCheck is what starting a group order asks of the store and of where
 // it goes, in a group or on the store's page (FX1): a store anyone can open
 // that takes such an order now, and for a delivery an address of the
-// starter's own that the store sends to. It gives the store's name as the
-// starter reads it.
-func (a *App) gorderCheck(ctx context.Context, tx pgx.Tx, customerID int64, p *GOrderIn, lang string) (string, error) {
+// starter's own that the store sends to. The store's name as the starter
+// reads it is on p already (gorderNamed); where it is not, its own.
+func (a *App) gorderCheck(ctx context.Context, tx pgx.Tx, customerID int64, p *GOrderIn) error {
 	ref := CardRef{K: "store", ID: p.Store}
 	ok, err := a.cardSendable(ctx, tx, cardScope{Sender: "customer", AnyStore: true}, ref)
 	if err != nil {
-		return "", err
+		return err
 	}
 	if !ok {
-		return "", errCardNotHere
+		return errCardNotHere
 	}
 	err = tx.QueryRow(ctx, `SELECT branch_id FROM brands WHERE id = $1`, p.Store).Scan(&p.branchID)
 	if isNoRows(err) {
-		return "", errCardNotHere
+		return errCardNotHere
 	}
 	if err != nil {
-		return "", err
+		return err
 	}
 	b, _, err := a.gorderStore(ctx, tx, p.branchID, p.Store)
 	if err != nil {
-		return "", err
+		return err
 	}
 	if err := a.forCustomers(b, ""); err != nil {
-		return "", err
+		return err
 	}
 	if !b.takesOrders() {
-		return "", errStoreClosed
+		return errStoreClosed
 	}
 	if !b.isOpen(time.Now()) {
-		return "", Err(http.StatusConflict, "STORE_CLOSED", "the store is closed")
+		return Err(http.StatusConflict, "STORE_CLOSED", "the store is closed")
 	}
 	if p.ServiceType == "pickup" {
 		if !b.PickupEnabled {
-			return "", Err(http.StatusConflict, "SERVICE_UNAVAILABLE", "pickup is not available")
+			return Err(http.StatusConflict, "SERVICE_UNAVAILABLE", "pickup is not available")
 		}
 	} else {
 		if !b.DeliveryEnabled {
-			return "", Err(http.StatusConflict, "SERVICE_UNAVAILABLE", "delivery is not available")
+			return Err(http.StatusConflict, "SERVICE_UNAVAILABLE", "delivery is not available")
 		}
 		phone, err := customerPhone(ctx, tx, customerID)
 		if err != nil {
-			return "", err
+			return err
 		}
 		ad, err := addressOf(ctx, tx, phone, *p.AddressID)
 		if err != nil {
-			return "", err
+			return err
 		}
 		// where the store draws its areas on the map, the address is in one;
 		// the quote looks again when the starter orders
 		if b.ZoneMode == "map" {
 			if ad.Lat == nil || ad.Lng == nil {
-				return "", Err(http.StatusUnprocessableEntity, "OUT_OF_ZONE", "locate the delivery address on the map")
+				return Err(http.StatusUnprocessableEntity, "OUT_OF_ZONE", "locate the delivery address on the map")
 			}
 			loc, err := locate(ctx, tx, b, LatLng{*ad.Lat, *ad.Lng})
 			if err != nil {
-				return "", err
+				return err
 			}
 			if loc.Zone == nil {
-				return "", ErrD(http.StatusUnprocessableEntity, "OUT_OF_ZONE", "this location is outside the delivery area",
+				return ErrD(http.StatusUnprocessableEntity, "OUT_OF_ZONE", "this location is outside the delivery area",
 					map[string]any{"nearest": loc.Nearest})
 			}
 		}
 	}
-	name := b.Name
-	if vs, err := a.cardViewsAll(ctx, CardViewer{Kind: "customer", CustomerID: customerID}, []CardRef{ref}, lang); err != nil {
-		return "", err
-	} else if len(vs) > 0 && vs[0].Name != "" {
-		name = vs[0].Name
+	if p.name == "" {
+		p.name = b.Name
 	}
-	return name, nil
+	return nil
 }
 
 // gorderStarted keeps the group order of the message just written. Its
@@ -405,7 +453,9 @@ func gorderStarted(ctx context.Context, tx pgx.Tx, customerID, groupID, msgID in
 		}
 		return err
 	}
-	_, err := gorderInsert(ctx, tx, customerID, groupID, msgID, p, "", "")
+	// the store's name is on it too: what growth lines are titled with, the
+	// message's own words being sealed (review d70f746 B42-21)
+	_, err := gorderInsert(ctx, tx, customerID, groupID, msgID, p, p.name, "")
 	return err
 }
 
@@ -423,17 +473,25 @@ func gorderInsert(ctx context.Context, tx pgx.Tx, customerID, groupID, msgID int
 	}
 	var id int64
 	for tries := 0; ; tries++ {
-		err := tx.QueryRow(ctx, `INSERT INTO group_carts (group_id, msg_id, customer_id, branch_id, brand_id, service_type, address_id, closes_at,
+		// no store's run has it either (review d70f746 B42-18)
+		code, err := newRunCode(ctx, tx)
+		if err != nil {
+			return 0, err
+		}
+		err = tx.QueryRow(ctx, `INSERT INTO group_carts (group_id, msg_id, customer_id, branch_id, brand_id, service_type, address_id, closes_at,
 				code, treat, cap, origin, store_name, note)
 			VALUES (nullif($1, 0), nullif($2, 0), $3, $4, $5, $6, $7, now() + make_interval(mins => $8), $9, $10, $11, $12, $13, $14)
 			ON CONFLICT (code) DO NOTHING RETURNING id`,
-			groupID, msgID, customerID, p.branchID, p.Store, p.ServiceType, p.AddressID, p.Minutes, newGoCode(), p.Treat, cap, origin,
+			groupID, msgID, customerID, p.branchID, p.Store, p.ServiceType, p.AddressID, p.Minutes, code, p.Treat, cap, origin,
 			cutText(storeName, 200), note).Scan(&id)
 		if err == nil {
 			break
 		}
-		if !isNoRows(err) || tries >= 5 {
+		if !isNoRows(err) {
 			return 0, err
+		}
+		if tries >= 5 {
+			return 0, Err(http.StatusServiceUnavailable, "TRY_AGAIN", "try again")
 		}
 	}
 	_, err := tx.Exec(ctx, `INSERT INTO group_cart_payers (cart_id, customer_id, pos) VALUES ($1, $2, 0)`, id, customerID)
@@ -453,6 +511,13 @@ func newGoCode() string {
 // gorderAlone: so many group orders in no group one customer has open (FX2)
 const gorderAlone = 2
 
+// gorderOpen is one of a customer's own group orders still open: which, and
+// of which store.
+type gorderOpen struct {
+	ID    int64  `json:"id"`
+	Store string `json:"store"`
+}
+
 // GroupOrderStart is a customer starting a group order on a store's page
 // (docs/MERCHANT_GROUP_ORDER_DESIGN.md FX1): the same as in a group, but in
 // none; its starter sends its link to whom they like (FX3), or sends it to
@@ -471,6 +536,9 @@ func (a *App) GroupOrderStart(ctx context.Context, customerID int64, in GOrderIn
 			return nil, errBlocked(chk.BlockRule)
 		}
 	}
+	if err := a.gorderNamed(ctx, customerID, &in, lang); err != nil {
+		return nil, err
+	}
 	var id int64
 	err := a.inTx(ctx, func(tx pgx.Tx) error {
 		if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtext('gorder:' || $1::bigint::text))`, customerID); err != nil {
@@ -479,20 +547,25 @@ func (a *App) GroupOrderStart(ctx context.Context, customerID int64, in GOrderIn
 		if err := gorderTidyMine(ctx, tx, customerID); err != nil {
 			return err
 		}
-		var n int
-		if err := tx.QueryRow(ctx, `SELECT count(*) FROM group_carts WHERE customer_id = $1 AND group_id IS NULL AND status = 'open'`,
-			customerID).Scan(&n); err != nil {
-			return err
-		}
-		if n >= gorderAlone {
-			return ErrD(http.StatusConflict, "GORDER_MANY", fmt.Sprintf("you have %d group orders open; order or cancel one first", n),
-				map[string]any{"limit": gorderAlone})
-		}
-		name, err := a.gorderCheck(ctx, tx, customerID, &in, lang)
+		rows, err := tx.Query(ctx, `SELECT id, store_name FROM group_carts WHERE customer_id = $1 AND group_id IS NULL AND status = 'open'
+			ORDER BY id`, customerID)
 		if err != nil {
 			return err
 		}
-		if id, err = gorderInsert(ctx, tx, customerID, 0, 0, &in, name, in.Note); err != nil {
+		open, err := pgx.CollectRows(rows, pgx.RowToStructByPos[gorderOpen])
+		if err != nil {
+			return err
+		}
+		if n := len(open); n >= gorderAlone {
+			// which ones they are: their pages are where they are ordered or
+			// cancelled, and nothing else led to them (review d70f746 B42-14)
+			return ErrD(http.StatusConflict, "GORDER_MANY", fmt.Sprintf("you have %d group orders open; order or cancel one first", n),
+				map[string]any{"limit": gorderAlone, "open": open})
+		}
+		if err := a.gorderCheck(ctx, tx, customerID, &in); err != nil {
+			return err
+		}
+		if id, err = gorderInsert(ctx, tx, customerID, 0, 0, &in, in.name, in.Note); err != nil {
 			return err
 		}
 		return fromRunCode(ctx, tx, id, in.Code)
@@ -702,8 +775,11 @@ func (a *App) GroupOrderMine(ctx context.Context, customerID, cartID int64, item
 		}
 		switch {
 		case len(items) > 0 && !payer:
-			if _, err := tx.Exec(ctx, `INSERT INTO group_cart_payers (cart_id, customer_id, pos)
-				VALUES ($1, $2, (SELECT coalesce(max(pos), 0) + 1 FROM group_cart_payers WHERE cart_id = $1))`, cartID, customerID); err != nil {
+			// a number is one person's for good: given again to the next one, an
+			// older page or a request sent twice put the wrong one out
+			// (review d70f746 B42-1)
+			if _, err := tx.Exec(ctx, `WITH n AS (UPDATE group_carts SET next_pos = next_pos + 1 WHERE id = $1 RETURNING next_pos - 1 AS pos)
+				INSERT INTO group_cart_payers (cart_id, customer_id, pos) SELECT $1, $2, pos FROM n`, cartID, customerID); err != nil {
 				return err
 			}
 		case len(items) == 0 && payer && c.starter != customerID:
@@ -1419,10 +1495,16 @@ func gorderNames(ctx context.Context, q Querier, c *groupCart, ids []int64, face
 // gorderPlace is where a group order goes as anyone of it may read it: the
 // place's name alone, never its unit or the line under it (FX5).
 func gorderPlace(ctx context.Context, q Querier, c *groupCart) (string, error) {
+	var place string
+	if c.orderID != 0 {
+		// where the order goes: its starter may have picked another address
+		// as they ordered (review d70f746 B42-11)
+		err := q.QueryRow(ctx, `SELECT place_name FROM orders WHERE id = $1`, c.orderID).Scan(&place)
+		return place, err
+	}
 	if c.addressID == nil {
 		return "", nil
 	}
-	var place string
 	err := q.QueryRow(ctx, `SELECT place_name FROM customer_addresses WHERE id = $1`, *c.addressID).Scan(&place)
 	if isNoRows(err) {
 		return "", nil
@@ -1803,12 +1885,20 @@ func (a *App) gorderQuoted(ctx context.Context, quote *Quote) (*QuoteGroup, erro
 	if err != nil {
 		return nil, err
 	}
-	rows, err := a.DB.Query(ctx, `SELECT customer_id FROM group_cart_payers WHERE cart_id = $1 ORDER BY pos`, c.id)
+	rows, err := a.DB.Query(ctx, `SELECT customer_id, pos FROM group_cart_payers WHERE cart_id = $1 ORDER BY pos`, c.id)
 	if err != nil {
 		return nil, err
 	}
-	who, err := pgx.CollectRows(rows, pgx.RowTo[int64])
-	if err != nil {
+	// pos: where each one stands in it, as its page has it and its starter's
+	// buttons send it (review d70f746 B42-20: their place in this list)
+	var who []int64
+	var pos []int
+	var one int64
+	var p int
+	if _, err := pgx.ForEachRow(rows, []any{&one, &p}, func() error {
+		who, pos = append(who, one), append(pos, p)
+		return nil
+	}); err != nil {
 		return nil, err
 	}
 	at := map[int64]int{}
@@ -1859,7 +1949,7 @@ func (a *App) gorderQuoted(ctx context.Context, quote *Quote) (*QuoteGroup, erro
 	}
 	for i, id := range who {
 		f := faces[id]
-		p := GOrderPerson{Pos: i, Name: names[id], Starter: id == c.starter, Me: id == c.starter, Lines: []GOrderLine{}, Due: owes[i]}
+		p := GOrderPerson{Pos: pos[i], Name: names[id], Starter: id == c.starter, Me: id == c.starter, Lines: []GOrderLine{}, Due: owes[i]}
 		if c.groupID != 0 {
 			p.Handle, p.Avatar, p.Lv = f.Handle, f.Avatar, f.Lv
 		}

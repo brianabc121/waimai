@@ -93,8 +93,10 @@ func addonState(ctx context.Context, q Querier, o *lockedOrder) (*AddonState, er
 			if err != nil {
 				return nil, err
 			}
-			if runPaidTakesNoMore(ctx, q, r, o.ID) != nil {
+			if err := runPaidTakesNoMore(ctx, q, r, o.ID); err == errRunPaid {
 				open, why = false, "run_paid"
+			} else if err != nil {
+				return nil, err // a fault of ours is not "it is paid" (review d70f746 B01…-9)
 			}
 		}
 	}

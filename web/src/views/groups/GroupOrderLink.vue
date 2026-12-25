@@ -7,7 +7,7 @@
 import { computed, defineAsyncComponent, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ApiError } from '../../api'
-import { loginRoute } from '../../customer'
+import { customer, loadCustomer, loginRoute } from '../../customer'
 import { money, mn, t } from '../../i18n'
 import { whenShort } from '../../groups'
 import { GORDER_NICK_MAX, goJoin, goLink, gorderError, gorderLine, type GoLinkView } from '../../groupOrders'
@@ -28,6 +28,9 @@ async function load() {
     const v = await goLink(props.code)
     if (v.seat === 'in') { void router.replace(`/group-orders/${v.id}`); return }
     if (v.seat === 'run') { view.value = v; return }
+    // over or closed, to one not signed in: they may be of it, and their
+    // part is on the page behind signing in (review d70f746 F19-28)
+    if (v.seat === 'no') await loadCustomer().catch(() => false)
     view.value = v
     if (!nick.value) nick.value = [...(v.nick ?? '')].slice(0, GORDER_NICK_MAX).join('')
     if (v.order) document.title = `${v.order.store} · ${t('ug.go.title')}`
@@ -117,6 +120,7 @@ function goBack() { if (window.history.state?.back) router.back(); else void rou
         </template>
         <button v-else class="btn primary block ugj-go" :disabled="busy" data-testid="gol-press" @click="press">{{ view.seat === 'sign_in' ? t('ug.go.ln_sign_in') : t('ug.go.ln_join') }}</button>
       </template>
+      <router-link v-if="view?.seat === 'no' && !customer.verified" :to="loginRoute(route.fullPath)" class="btn primary block" data-testid="gol-sign-in">{{ t('sign_in') }}</router-link>
       <router-link v-if="why" to="/" class="btn block">{{ t('ug.go_home') }}</router-link>
     </div>
     <div v-else-if="error" class="banner bad" style="margin:16px">{{ error }}</div>

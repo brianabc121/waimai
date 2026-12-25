@@ -121,7 +121,7 @@ func billDays(from, to string) error {
 	if t.Before(f) {
 		return ErrValidation("to is before from")
 	}
-	if t.Sub(f) > billMaxDays*24*time.Hour {
+	if t.Sub(f) >= billMaxDays*24*time.Hour { // both days are read
 		return ErrValidation("the period is too long")
 	}
 	return nil

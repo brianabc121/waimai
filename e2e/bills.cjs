@@ -191,6 +191,37 @@ try {
     expect((await board()).balance, b0.balance, 'after taking the transfer back')
     await shot(admin, 'c18-admin-balance-log')
     step('a transfer out of the balance leaves the fees alone; taken back, the balance is whole again (' + day + ')')
+
+    // moved to the ads credit (推广金, docs/MALL_ADS_DESIGN.md §9.2): a note on each side,
+    // the store's ads credit up by as much, the fees not touched; taken back, all as before
+    const tgPage = async () => (await ownerApi('GET', `/merchant/branches/${store.branch.id}/tg/wallet?currency=PHP`))
+    const tgAvail = async () => ((await tgPage()).wallets.find(w => w.currency === 'PHP') ?? { available: 0 }).available
+    const tg0 = await tgAvail()
+    await mine.locator(tid('amb-tg')).click()
+    await admin.waitForSelector(`${tid('amb-form')}[data-kind=tg]`)
+    expect(await admin.inputValue(tid('amb-note')), '用于充值推广金', 'the note on the balance\'s line')
+    expect(await admin.inputValue(tid('amb-tg-note')), '商家余额转入', 'the note on the ads credit\'s line')
+    await admin.fill(tid('amb-amount'), '2')
+    await admin.click(tid('amb-save'))
+    await admin.waitForSelector(tid('amb-form'), { state: 'detached' })
+    const b5 = await board()
+    expect([b5.balance, b5.to_tg, b5.fee_due].join(), [b0.balance - 200, (b0.to_tg ?? 0) + 200, b0.fee_due].join(), 'after the move to the ads credit')
+    expect(await tgAvail(), tg0 + 200, 'the ads credit, up by as much')
+    const w3 = admin.locator(`${tid('amb-withdrawal')}[data-kind=tg][data-status=done]`).first()
+    await w3.waitFor()
+    expect(await text(admin, `${tid('amb-withdrawal')}[data-kind=tg][data-status=done] ${tid('amb-w-tg-note')}`), '推广金：商家余额转入', 'the ads credit\'s note')
+    await owner.goto(BASE + '/merchant/tg')
+    await owner.waitForSelector(`${tid('tg-line')}[data-kind=tg_from_mb]`)
+    expect((await text(owner, `${tid('tg-line')}[data-kind=tg_from_mb]`)).includes('商家余额转入'), true, 'the line on the store\'s ads credit')
+    await shot(owner, 'c18b-tg-from-balance')
+    const id3 = await w3.getAttribute('data-id')
+    await w3.locator(tid('amb-revoke')).click()
+    await admin.fill(tid('amb-why'), 'e2e：转错了')
+    await admin.click(tid('amb-revoke-save'))
+    await admin.waitForSelector(`${tid('amb-withdrawal')}[data-id="${id3}"][data-status=revoked]`)
+    const b6 = await board()
+    expect([b6.balance, b6.to_tg ?? 0, await tgAvail()].join(), [b0.balance, b0.to_tg ?? 0, tg0].join(), 'after taking the move to the ads credit back')
+    step('2.00 of the balance moved to the ads credit, a note on each side, the fees not touched; taken back, both as before')
   }
 
   // ---- the order is given back afterwards: what the coupon no longer pays for comes back out of the balance ----

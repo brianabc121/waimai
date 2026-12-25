@@ -18,7 +18,7 @@ import CountRun from '../stock/CountRun.vue'
 import WasteForm from '../stock/WasteForm.vue'
 import MakeForm from '../stock/MakeForm.vue'
 import { yieldText, type MakeDoc, type MakeList } from '../../stockMake'
-import { daysText, writeOff, type WastePrefill } from '../../stockExpiry'
+import { batchFree, daysText, writeOff, type WastePrefill } from '../../stockExpiry'
 import type { StockBatch } from '../../stock'
 import TransferReceive from '../stock/TransferReceive.vue'
 import type { TransferDoc } from '../../stockTransfer'
@@ -234,8 +234,9 @@ const leftN = (d: StockDoc) => d.lines.filter(l => leftOf(l) > 0).length
       <template v-if="may('waste') && ov.expiring?.length">
         <b class="small recent">{{ t('kc.ex.title') }}</b>
         <div v-for="b in ov.expiring" :key="b.id" class="row between line" :data-stock="b.name" :data-batch="b.id" data-testid="work-expiring">
-          <span>{{ b.name }} {{ qtyText(b.left, b.unit) }} <span class="pill" :class="b.days < 0 ? 'out' : 'low'">{{ daysText(b) }}</span></span>
-          <button class="btn small" :class="{ primary: b.days < 0 }" data-act="write-off" @click="writeOffBatch(b)">{{ t('kc.ex.write_off') }}</button>
+          <span>{{ b.name }} {{ qtyText(b.left, b.unit) }} <span class="pill" :class="b.days < 0 ? 'out' : 'low'">{{ daysText(b) }}</span>
+            <span v-if="b.waiting" class="pill" data-testid="work-batch-waiting">{{ batchFree(b) > 0 ? t('kc.ex.waiting', { qty: qtyText(b.waiting, b.unit) }) : t('kc.ex.waiting_all') }}</span></span>
+          <button v-if="batchFree(b) > 0" class="btn small" :class="{ primary: b.days < 0 }" data-act="write-off" @click="writeOffBatch(b)">{{ t('kc.ex.write_off') }}</button>
         </div>
       </template>
       <b v-if="may('count')" class="small recent">{{ t('kc.wk.count') }}</b>

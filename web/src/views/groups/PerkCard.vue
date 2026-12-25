@@ -11,6 +11,7 @@ import { couponStub, couponTitle } from '../../coupons'
 import { money, t, whenText as whenAt } from '../../i18n'
 import type { PerkView } from '../../groups'
 import { runLeft, runTitle } from '../../runs'
+import { serverNow } from '../../serverClock'
 
 const props = defineProps<{
   p: PerkView
@@ -27,10 +28,10 @@ const stub = computed(() => couponStub(coupon.value, cur.value))
 const title = computed(() => props.p.name || couponTitle(coupon.value, cur.value))
 
 // the clock of a rush before it starts, and of a poll before it ends
-const now = ref(Date.now())
+const now = ref(serverNow())
 let timer = 0
 function tick() {
-  now.value = Date.now()
+  now.value = serverNow()
   if (props.p.state === 'early' && props.p.starts_at && Date.parse(props.p.starts_at) <= now.value) emit('due')
 }
 watch(() => props.p.state === 'early' || ((props.p.kind === 'poll' || props.p.kind === 'run') && props.p.state === 'ok'), on => {

@@ -11,16 +11,17 @@ import { customer, loadCustomer, loginRoute } from '../../customer'
 import { money, t, whenText } from '../../i18n'
 import { storePath } from '../../site'
 import { runLeft, runNeeds, runOpen, runTitle, type RunPublic } from '../../runs'
+import { serverNow } from '../../serverClock'
 import { canPostToPlaza, plazaWritePath } from '../../plazaRuns'
 
 const props = defineProps<{ run: RunPublic }>()
 const route = useRoute(), router = useRouter()
 const r = computed(() => props.run)
 const tz = computed(() => r.value.timezone)
-const now = ref(Date.now())
+const now = ref(serverNow())
 let tick = 0
 onMounted(() => {
-  tick = window.setInterval(() => { now.value = Date.now() }, 20000)
+  tick = window.setInterval(() => { now.value = serverNow() }, 20000)
   document.title = `${r.value.store} · ${runTitle(r.value, tz.value)}`
   void loadCustomer()
 })

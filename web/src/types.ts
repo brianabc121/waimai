@@ -991,11 +991,11 @@ export interface Settlement {
 // to the merchant's platform fees go out. fee_due (to the platform only) is
 // the other book: what the merchant owes in fees now, below 0 paid ahead.
 export interface MerchantBalance {
-  merchant_id: number; merchant_name?: string; currency: string; balance: number; coupon_in: number; taken_back?: number; paid_out: number; to_fee: number; fee_due?: number
+  merchant_id: number; merchant_name?: string; currency: string; balance: number; coupon_in: number; taken_back?: number; paid_out: number; to_fee: number; to_tg?: number; fee_due?: number
 }
 export interface MerchantWithdrawal {
-  id: number; merchant_id: number; merchant_name?: string; currency: string; kind: 'payout' | 'fee'; amount: number
-  paid_on?: string; transfer_ref?: string; note: string; fee_note?: string
+  id: number; merchant_id: number; merchant_name?: string; currency: string; kind: 'payout' | 'fee' | 'tg'; amount: number
+  paid_on?: string; transfer_ref?: string; note: string; fee_note?: string; tg_note?: string
   status: 'done' | 'revoked'; revoked_at?: string; revoke_note?: string
   carried?: boolean // written for a statement settled before the balance was kept
   by?: string; created_at: string
