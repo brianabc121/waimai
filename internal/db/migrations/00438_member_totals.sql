@@ -14,14 +14,16 @@ CREATE TABLE member_totals (
     worked_out_at   TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
--- 待重算的：直接指一位会员，或指一个品牌里用这个手机号的会员
+-- 待重算的：直接指一位会员，或指一个品牌里用这个手机号的会员。brand_id 总有：单的品牌，或会员所在的品牌，
+-- 一家店打开会员列表时先把自己的算完，不管别家店还有多少在等
 CREATE TABLE member_totals_due (
     id        BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     member_id BIGINT,
-    brand_id  BIGINT,
+    brand_id  BIGINT NOT NULL,
     phone     TEXT NOT NULL DEFAULT '',
     at        TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+CREATE INDEX member_totals_due_brand ON member_totals_due (brand_id);
 
 -- 存下来的数和现算的对不上：钱的数记在这里，页面改回现算，等平台看过再重算（docs/RECOMPUTE_DESIGN.md 5.1）；
 -- 不是钱的数自动改正，也留一行（fixed_at 有值、fixed_by 为空）
@@ -79,7 +81,7 @@ CREATE TRIGGER orders_member_due_gone AFTER DELETE ON orders FOR EACH ROW EXECUT
 -- +goose StatementBegin
 CREATE FUNCTION store_members_total_due() RETURNS trigger LANGUAGE plpgsql AS $f$
 BEGIN
-    INSERT INTO member_totals_due (member_id) VALUES (NEW.id);
+    INSERT INTO member_totals_due (member_id, brand_id) VALUES (NEW.id, NEW.brand_id);
     RETURN NULL;
 END
 $f$;
@@ -93,7 +95,7 @@ CREATE TRIGGER store_members_total_due AFTER UPDATE ON store_members FOR EACH RO
 -- +goose StatementBegin
 CREATE FUNCTION brands_member_due() RETURNS trigger LANGUAGE plpgsql AS $f$
 BEGIN
-    INSERT INTO member_totals_due (member_id) SELECT m.id FROM store_members m JOIN brands b ON b.id = m.brand_id
+    INSERT INTO member_totals_due (member_id, brand_id) SELECT m.id, m.brand_id FROM store_members m JOIN brands b ON b.id = m.brand_id
         WHERE b.id = NEW.id OR b.chain_brand_id IN (OLD.chain_brand_id, NEW.chain_brand_id);
     RETURN NULL;
 END
@@ -106,7 +108,7 @@ CREATE TRIGGER brands_member_due AFTER UPDATE ON brands FOR EACH ROW
 -- +goose StatementBegin
 CREATE FUNCTION branches_member_due() RETURNS trigger LANGUAGE plpgsql AS $f$
 BEGIN
-    INSERT INTO member_totals_due (member_id) SELECT m.id FROM store_members m WHERE m.branch_id = NEW.id;
+    INSERT INTO member_totals_due (member_id, brand_id) SELECT m.id, m.brand_id FROM store_members m WHERE m.branch_id = NEW.id;
     RETURN NULL;
 END
 $f$;
@@ -115,7 +117,7 @@ CREATE TRIGGER branches_member_due AFTER UPDATE ON branches FOR EACH ROW
     WHEN (OLD.currency IS DISTINCT FROM NEW.currency) EXECUTE FUNCTION branches_member_due();
 
 -- 已有的会员排队，后台任务第一轮就算好
-INSERT INTO member_totals_due (member_id) SELECT id FROM store_members;
+INSERT INTO member_totals_due (member_id, brand_id) SELECT id, brand_id FROM store_members;
 
 -- +goose Down
 DROP TRIGGER branches_member_due ON branches;

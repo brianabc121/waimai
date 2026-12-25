@@ -58,8 +58,8 @@ const (
 	// memberTotalsRounds bounds one run of the task: what is left waits five
 	// seconds.
 	memberTotalsRounds = 20
-	// memberTotalsNow is how many changes a list settles by itself before it
-	// goes by the totals.
+	// memberTotalsNow is how many changes of its own members a list settles by
+	// itself before it goes by the totals.
 	memberTotalsNow = 200
 )
 
@@ -68,7 +68,7 @@ const (
 func (a *App) SettleMemberTotals(ctx context.Context) (int, error) {
 	n := 0
 	for range memberTotalsRounds {
-		members, lines, err := a.settleMembers(ctx, false)
+		members, lines, err := a.settleMembers(ctx, false, "true")
 		n += members
 		if err != nil || lines < memberTotalsRound {
 			return n, err
@@ -79,22 +79,32 @@ func (a *App) SettleMemberTotals(ctx context.Context) (int, error) {
 
 // settleMembersFirst works out the few members something just changed for,
 // so that a list sorted or narrowed by what is kept takes in the order placed
-// a moment ago. When many wait (a brand's members moved, an import), the
-// worker goes on with them and the list is some seconds behind.
-func (a *App) settleMembersFirst(ctx context.Context) {
+// a moment ago. brands is an SQL list of the brands whose members the list is
+// of ("" for every brand): how much waits for other stores does not matter.
+// When many of its own wait (a brand's members moved, an import), the worker
+// goes on with them and the list is some seconds behind.
+func (a *App) settleMembersFirst(ctx context.Context, brands string, args ...any) {
+	of := "true"
+	if brands != "" {
+		// a line names the brand of the order or of the member; a head office
+		// brand's members order at every outlet of it
+		of = `d.brand_id IN (SELECT x.id FROM brands k JOIN brands x ON x.id = k.id OR x.chain_brand_id = k.chain_brand_id WHERE k.id IN ` + brands + `)`
+	}
 	var due int
-	err := a.DB.QueryRow(ctx, `SELECT count(*) FROM (SELECT 1 FROM member_totals_due LIMIT $1) d`, memberTotalsNow+1).Scan(&due)
+	err := a.DB.QueryRow(ctx, `SELECT count(*) FROM (SELECT 1 FROM member_totals_due d WHERE `+of+
+		fmt.Sprintf(` LIMIT %d) d`, memberTotalsNow+1), args...).Scan(&due)
 	if err == nil && due > 0 && due <= memberTotalsNow {
-		_, _, err = a.settleMembers(ctx, true)
+		_, _, err = a.settleMembers(ctx, true, of, args...)
 	}
 	if err != nil && ctx.Err() == nil {
 		log.Printf("member totals: before a list: %v", err)
 	}
 }
 
-// settleMembers takes one round; when somebody else is at it, wait says to
-// go on after them, otherwise it is left to them.
-func (a *App) settleMembers(ctx context.Context, wait bool) (members, lines int, err error) {
+// settleMembers takes one round of the lines of member_totals_due d that of
+// picks; when somebody else is at it, wait says to go on after them,
+// otherwise it is left to them.
+func (a *App) settleMembers(ctx context.Context, wait bool, of string, args ...any) (members, lines int, err error) {
 	err = a.inTx(ctx, func(tx pgx.Tx) error {
 		members, lines = 0, 0
 		// one at a time: what was read earlier is not written later
@@ -107,8 +117,8 @@ func (a *App) settleMembers(ctx context.Context, wait bool) (members, lines int,
 			return err
 		}
 		var due, ids []int64
-		if err := tx.QueryRow(ctx, `SELECT COALESCE(array_agg(id), '{}') FROM (SELECT id FROM member_totals_due ORDER BY id LIMIT $1) d`,
-			memberTotalsRound).Scan(&due); err != nil || len(due) == 0 {
+		if err := tx.QueryRow(ctx, `SELECT COALESCE(array_agg(id), '{}') FROM (SELECT d.id FROM member_totals_due d WHERE `+of+
+			fmt.Sprintf(` ORDER BY d.id LIMIT %d) d`, memberTotalsRound), args...).Scan(&due); err != nil || len(due) == 0 {
 			return err
 		}
 		lines = len(due)
@@ -195,7 +205,7 @@ func (a *App) checkMemberTotals(ctx context.Context, since time.Time, part int) 
 
 // memberTotalsDue has these members worked out again at the worker's next turn.
 func memberTotalsDue(ctx context.Context, q Querier, members []int64) error {
-	_, err := q.Exec(ctx, `INSERT INTO member_totals_due (member_id) SELECT unnest($1::bigint[])`, members)
+	_, err := q.Exec(ctx, `INSERT INTO member_totals_due (member_id, brand_id) SELECT id, brand_id FROM store_members WHERE id = ANY($1)`, members)
 	return err
 }
 

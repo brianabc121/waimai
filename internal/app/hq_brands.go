@@ -869,7 +869,7 @@ func (a *App) HQMembersOf(ctx context.Context, s *HQScope, f HQMemberFilter) (*H
 	// where they order most and last, and in which order they are listed, by
 	// what is kept of each (docs/RECOMPUTE_DESIGN.md CF8); those shown are
 	// worked out from the orders now
-	a.settleMembersFirst(ctx)
+	a.settleMembersFirst(ctx, `(SELECT member_brand_id FROM chain_brands WHERE merchant_id = $1 AND ($2 = 0 OR id = $2))`, s.MerchantID, f.ChainBrandID)
 	if f.UsualStore != 0 {
 		where = append(where, "t.usual_branch_id = "+arg(f.UsualStore))
 	}

@@ -169,6 +169,17 @@ func (a *App) ListMembers(ctx context.Context, f MemberFilter) (*MemberList, err
 	// every member, a list of 15,000 took half a minute (docs/RECOMPUTE_DESIGN.md
 	// CF5). The sorts that need it of everybody go by what is kept (CF8).
 	order, kept := "m.created_at DESC, m.id DESC", ""
+	// the brands the members listed are kept under
+	brands := ""
+	var of []any
+	switch {
+	case f.BranchID != 0:
+		brands, of = storeMemberBrands("$1"), []any{f.BranchID}
+	case f.BrandID != 0:
+		brands, of = "("+memberBrandSQL("$1::bigint")+")", []any{f.BrandID}
+	case f.MerchantID != 0:
+		brands, of = "(SELECT br.id FROM brands br JOIN branches b ON b.id = br.branch_id WHERE b.merchant_id = $1)", []any{f.MerchantID}
+	}
 	switch f.Sort {
 	case "recent":
 		order, kept = "s.last_at DESC NULLS LAST, m.id DESC", "member_totals"
@@ -176,11 +187,6 @@ func (a *App) ListMembers(ctx context.Context, f MemberFilter) (*MemberList, err
 		order, kept = "COALESCE(s.orders, 0) DESC, m.id DESC", "member_totals"
 	case "spent":
 		order, kept = "COALESCE(s.spent, 0) DESC, m.id DESC", "member_totals"
-		brands := ""
-		var of []any
-		if f.BranchID != 0 {
-			brands, of = storeMemberBrands("$1"), []any{f.BranchID}
-		}
 		sure, err := memberSpentSure(ctx, a.DB, brands, of...)
 		if err != nil {
 			return nil, err
@@ -194,7 +200,7 @@ func (a *App) ListMembers(ctx context.Context, f MemberFilter) (*MemberList, err
 		order = "b.id, m.member_no"
 	}
 	if kept != "" {
-		a.settleMembersFirst(ctx)
+		a.settleMembersFirst(ctx, brands, of...)
 		kept = " LEFT JOIN " + kept + " s ON s.member_id = m.id"
 	}
 	limit, offset := f.limitOffset()

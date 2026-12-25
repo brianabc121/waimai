@@ -246,6 +246,59 @@ func TestStoredFaults(t *testing.T) {
 	check(0)
 }
 
+// A list takes in the order placed a moment ago however much waits for other
+// stores; with a lot of its own waiting it is shown all the same, and is right
+// once the worker had its turn.
+func TestMemberListSettlesItsOwn(t *testing.T) {
+	s, other := newStore(t, false), newStore(t, false)
+	ctx, a := context.Background(), testApp
+	var merchant, brand, otherBrand int64
+	noErr(t, a.DB.QueryRow(ctx, `SELECT b.merchant_id, r.id FROM branches b JOIN brands r ON r.branch_id = b.id WHERE b.id = $1`, s.branchID).
+		Scan(&merchant, &brand))
+	noErr(t, a.DB.QueryRow(ctx, `SELECT id FROM brands WHERE branch_id = $1`, other.branchID).Scan(&otherBrand))
+	order := func(who string, qty int) {
+		t.Helper()
+		_, err := a.PlaceStaffOrder(ctx, s.branchID, s.staff, uniq("k"), app.StaffOrderInput{ServiceType: "pickup",
+			Member: app.MemberInput{Phone: "+63917333000" + who, Source: "wechat", Name: who},
+			Items:  []app.StaffLine{{ItemID: s.tea, Qty: qty}}})
+		noErr(t, err)
+	}
+	waits := func(brand int64) {
+		t.Helper()
+		_, err := a.DB.Exec(ctx, `INSERT INTO member_totals_due (brand_id) SELECT $1 FROM generate_series(1, 300)`, brand)
+		noErr(t, err)
+	}
+	first := func(f app.MemberFilter, want string) {
+		t.Helper()
+		f.Sort = "spent"
+		l, err := a.ListMembers(ctx, f)
+		noErr(t, err)
+		if len(l.Items) == 0 || l.Items[0].Name != want {
+			t.Fatalf("%+v: %s should be first: %+v", f, want, l.Items)
+		}
+	}
+	waits(otherBrand)
+	order("1", 1)
+	order("2", 2)
+	first(app.MemberFilter{BranchID: s.branchID}, "2")
+	order("1", 2)
+	first(app.MemberFilter{BrandID: brand}, "1")
+	order("2", 2)
+	first(app.MemberFilter{MerchantID: merchant}, "2")
+	var left int
+	noErr(t, a.DB.QueryRow(ctx, `SELECT count(*) FROM member_totals_due WHERE brand_id = $1`, otherBrand).Scan(&left))
+	if left < 300 {
+		t.Fatalf("the other store's are the worker's: %d left", left)
+	}
+
+	waits(brand)
+	order("1", 3)
+	first(app.MemberFilter{BranchID: s.branchID}, "2") // some seconds behind
+	_, err := a.SettleMemberTotals(ctx)
+	noErr(t, err)
+	first(app.MemberFilter{BranchID: s.branchID}, "1")
+}
+
 // Runs over the members every other test of the package left (called from
 // zz_pricecheck_test.go): what is kept of each is what the definition the
 // lists used before says, one member at a time. A way for an order or a
