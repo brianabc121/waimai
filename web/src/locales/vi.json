@@ -21875,5 +21875,14 @@
  "fh.tip.w.done":"Đơn đã xong đều được giữ trong {@wk.tab.done}.",
  "fh.tip.h.publish":"Món sửa ở tổng bộ chỉ đến các cửa hàng sau khi phát hành.",
  "fh.tip.h.plan":"Mỗi thành phố một giá? Đặt bảng giá cho một nhóm cửa hàng.",
- "fh.tip.h.groups":"Nhiều cửa hàng thì chia nhóm theo khu vực, thành phố; bảng giá đặt theo nhóm."
+ "fh.tip.h.groups":"Nhiều cửa hàng thì chia nhóm theo khu vực, thành phố; bảng giá đặt theo nhóm.",
+ "fh.ask":"Hỏi",
+ "fh.thinking":"Đang nghĩ…",
+ "fh.nearest":"Các mục gần nhất ở dưới:",
+ "fh.vote":"Câu trả lời này có giúp được bạn không?",
+ "fh.voted":"Cảm ơn, đã ghi nhận",
+ "fh.up":"Hữu ích",
+ "fh.down":"Không hữu ích",
+ "fh.only_words":"Hiện tôi chỉ tìm được theo từ khóa; đây là kết quả tìm được.",
+ "fh.only_today":"Hôm nay đã hỏi nhiều; tạm thời tìm theo từ khóa, đây là kết quả tìm được."
 }

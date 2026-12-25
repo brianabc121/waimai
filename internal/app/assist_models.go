@@ -45,6 +45,9 @@ type AssistModels struct {
 	Trial    AssistStep            `json:"trial"`    // model "": the tier that would answer
 	Compress AssistStep            `json:"compress"` // knowledge upkeep, compression, weekly report
 	Judge    AssistStep            `json:"judge"`    // scores answers on the debug page
+	// Helper answers the floating helper's questions (docs/HELPER_DESIGN.md
+	// §10): it only picks among the catalog's entries, so the cheapest does.
+	Helper AssistStep `json:"helper"`
 	// Rules switch the tier rules of §4.2 on and off.
 	Rules map[string]bool `json:"rules"`
 }
@@ -78,6 +81,7 @@ func defaultAssistModels(legacy string) AssistModels {
 		Trial:    AssistStep{Effort: "low", MaxOut: 1000, Batch: true},
 		Compress: AssistStep{Model: assistModelHaiku, Effort: "low", MaxOut: 2000, Batch: true},
 		Judge:    AssistStep{Model: assistModelOpus, Effort: "low", MaxOut: 1500},
+		Helper:   AssistStep{Model: assistModelHaiku, Effort: "low", MaxOut: 400},
 		Rules:    map[string]bool{},
 	}
 	for _, r := range assistTierRules {
@@ -85,7 +89,7 @@ func defaultAssistModels(legacy string) AssistModels {
 	}
 	switch legacy = strings.TrimSpace(legacy); {
 	case isStubModel(legacy):
-		for _, s := range []*AssistStep{&m.Route, &m.Summary, &m.Learn, &m.Compress} {
+		for _, s := range []*AssistStep{&m.Route, &m.Summary, &m.Learn, &m.Compress, &m.Helper} {
 			s.Model = legacy
 		}
 		for k, s := range m.Reply {
@@ -197,7 +201,8 @@ func (m AssistModels) clean() (AssistModels, error) {
 		d    AssistStep
 		need bool
 	}{{"route", &m.Route, def.Route, true}, {"summary", &m.Summary, def.Summary, true}, {"learn", &m.Learn, def.Learn, true},
-		{"trial", &m.Trial, def.Trial, false}, {"compress", &m.Compress, def.Compress, true}, {"judge", &m.Judge, def.Judge, true}}
+		{"trial", &m.Trial, def.Trial, false}, {"compress", &m.Compress, def.Compress, true}, {"judge", &m.Judge, def.Judge, true},
+		{"helper", &m.Helper, def.Helper, true}}
 	for _, st := range steps {
 		if err := check(st.what, st.s, st.d, st.need); err != nil {
 			return m, err
@@ -323,7 +328,7 @@ func (a *App) AdminAssistModels(ctx context.Context) (*AssistModelsView, error) 
 	}
 	rows, err := a.DB.Query(ctx, `SELECT CASE WHEN step IN ('reply','try') AND tier <> '' THEN 'reply_' || tier ELSE step END,
 			count(*), COALESCE(sum(cost_usd), 0)::float8, COALESCE(sum(input_tokens + output_tokens + cache_read_tokens + cache_write_tokens), 0)
-		FROM ai_calls WHERE feature IN `+assistFeatures+` AND created_at > now() - interval '7 days' GROUP BY 1`)
+		FROM ai_calls WHERE (feature IN `+assistFeatures+` OR feature = 'helper') AND created_at > now() - interval '7 days' GROUP BY 1`)
 	if err != nil {
 		return nil, err
 	}

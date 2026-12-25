@@ -230,3 +230,107 @@ func TestHelperTips(t *testing.T) {
 		t.Fatalf("closed: %d rows, %v", left, err)
 	}
 }
+
+// TestHelperAsk: a question the browser is not sure of goes to the model
+// (the stand-in), which only picks among the candidates (ZS21); the question
+// is kept veiled (ZS26); each person has so many a day (ZS24); a sure one is
+// only kept; what came of it is the asker's own to say (docs/HELPER_DESIGN.md §10).
+func TestHelperAsk(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	anon, admin := newClient(t), adminClient(t)
+	keepIntegrations(t)
+	owner := login(t, f.owner)
+	set := func(v map[string]string) { admin.want(200, "", "PUT", "/admin/settings", map[string]any{"values": v}) }
+	admin.want(422, "VALIDATION", "PUT", "/admin/settings", map[string]any{"values": map[string]string{"HELPER_LIMITS": "staff:lots"}})
+	admin.want(422, "VALIDATION", "PUT", "/admin/settings", map[string]any{"values": map[string]string{"HELPER_MODEL": "claude-haiku-5-5"}})
+	admin.want(422, "VALIDATION", "PUT", "/admin/settings", map[string]any{"values": map[string]string{"HELPER_DAY_BUDGET": "-1"}})
+	t.Cleanup(func() { set(map[string]string{"HELPER_MODEL": "", "HELPER_LIMITS": "", "HELPER_MODEL_ON": ""}) })
+
+	// no line may take what people wrote: the browser's search alone
+	q := map[string]any{"side": "merchant", "q": "为什么顾客看不到我的店？电话 0917 123 4567", "page": "/merchant/menu", "lang": "zh", "branch_id": f.branchID}
+	if out := owner.want(200, "", "POST", "/help/ask", q); out["via"] != "local" || out["why"] != "off" || out["ask_id"] == nil {
+		t.Fatalf("no model: %v", out)
+	}
+	set(map[string]string{"HELPER_MODEL": "stub", "HELPER_LIMITS": "staff:2 visitor:1"})
+	q["local"] = []string{"m.f.no_perm", "m.nothing", "m.h.off_sale"}
+	out := owner.want(200, "", "POST", "/help/ask", q)
+	es, _ := out["entries"].([]any)
+	if out["via"] != "model" || out["kind"] != "answer" || len(es) != 1 || es[0] != "m.f.no_perm" || out["say"] != "可以用{1}。" || out["left"] != 1.0 {
+		t.Fatalf("answered: %v", out)
+	}
+	id := int64(out["ask_id"].(float64))
+	var text, page, via string
+	var merchant *int64
+	if err := a.DB.QueryRow(ctx, `SELECT text_veiled, page, via, merchant_id FROM helper_asks WHERE id=$1`, id).Scan(&text, &page, &via, &merchant); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(text, "4567") || !strings.Contains(text, "[PHONE_1]") || page != "/merchant/menu" || via != "model" || merchant == nil {
+		t.Fatalf("kept veiled: %q %q %q %v", text, page, via, merchant)
+	}
+	var calls int
+	if err := a.DB.QueryRow(ctx, `SELECT count(*) FROM ai_calls WHERE feature='helper' AND ref_kind='helper_ask' AND ref_id=$1 AND branch_id=$2`, id, f.branchID).Scan(&calls); err != nil || calls != 1 {
+		t.Fatalf("the usage page has it: %d %v", calls, err)
+	}
+	// a question about money back: which one (ZS13), going on from the first
+	out = owner.want(200, "", "POST", "/help/ask", map[string]any{"side": "merchant", "q": "怎么退钱给顾客", "lang": "zh", "follows": id, "branch_id": f.branchID})
+	if es, _ := out["entries"].([]any); out["kind"] != "choose" || len(es) != 2 || out["left"] != 0.0 {
+		t.Fatalf("choose: %v", out)
+	}
+	var follows *int64
+	if err := a.DB.QueryRow(ctx, `SELECT follows FROM helper_asks WHERE id=$1`, int64(out["ask_id"].(float64))).Scan(&follows); err != nil || follows == nil || *follows != id {
+		t.Fatalf("goes on from the first: %v %v", follows, err)
+	}
+	// the day's two are used: the browser's search alone
+	if out := owner.want(200, "", "POST", "/help/ask", q); out["via"] != "local" || out["why"] != "limit" || out["left"] != nil {
+		t.Fatalf("limit: %v", out)
+	}
+	// sure of it in the browser: only kept, takes nothing
+	if out := owner.want(200, "", "POST", "/help/ask", map[string]any{"side": "merchant", "q": "售罄", "lang": "zh", "sure": true, "local": []string{"m.h.sold_out"}}); out["via"] != "local" || out["why"] != "sure" {
+		t.Fatalf("sure: %v", out)
+	}
+	owner.want(422, "VALIDATION", "POST", "/help/ask", map[string]any{"side": "customer", "q": "x"})
+	owner.want(422, "VALIDATION", "POST", "/help/ask", map[string]any{"side": "merchant", "q": "  "})
+	// what came of it: forward only, and only the asker's
+	base := fmt.Sprintf("/help/asks/%d/result", id)
+	owner.want(200, "", "POST", base, map[string]any{"result": "clicked", "feedback": "up"})
+	owner.want(200, "", "POST", base, map[string]any{"result": "found"})
+	owner.want(200, "", "POST", base, map[string]any{"result": "clicked"})
+	owner.want(422, "VALIDATION", "POST", base, map[string]any{"result": "loved"})
+	login(t, f.cashier).want(404, "NOT_FOUND", "POST", base, map[string]any{"feedback": "down"})
+	var result, fb string
+	if err := a.DB.QueryRow(ctx, `SELECT result, feedback FROM helper_asks WHERE id=$1`, id).Scan(&result, &fb); err != nil || result != "found" || fb != "up" {
+		t.Fatalf("what came of it: %q %q %v", result, fb, err)
+	}
+
+	// a visitor, by their device: one a day, then the browser's search
+	vq := map[string]any{"side": "customer", "q": "下单后想改地址怎么办", "lang": "zh", "device": "dev-" + uniq("v"), "page": "/orders"}
+	out = anon.want(200, "", "POST", "/customer/helper/ask", vq)
+	if out["via"] != "model" || out["kind"] != "answer" || out["left"] != 0.0 {
+		t.Fatalf("visitor: %v", out)
+	}
+	vid := int64(out["ask_id"].(float64))
+	if out := anon.want(200, "", "POST", "/customer/helper/ask", vq); out["why"] != "limit" {
+		t.Fatalf("visitor's limit: %v", out)
+	}
+	anon.want(404, "NOT_FOUND", "POST", fmt.Sprintf("/customer/helper/asks/%d/result", vid), map[string]any{"result": "clicked", "device": "another"})
+	anon.want(200, "", "POST", fmt.Sprintf("/customer/helper/asks/%d/result", vid), map[string]any{"result": "clicked", "device": vq["device"]})
+	anon.want(422, "VALIDATION", "POST", "/customer/helper/ask", map[string]any{"side": "merchant", "q": "x"})
+	// switched off by the platform
+	set(map[string]string{"HELPER_MODEL_ON": "false"})
+	if out := anon.want(200, "", "POST", "/customer/helper/ask", map[string]any{"side": "customer", "q": "怎么改地址", "lang": "zh", "device": "dev-" + uniq("w")}); out["why"] != "off" {
+		t.Fatalf("off: %v", out)
+	}
+
+	// after 30 days the words and who asked go, the numbers stay (ZS26)
+	if _, err := a.DB.Exec(ctx, `UPDATE helper_asks SET created_at = now() - interval '31 days' WHERE id IN ($1, $2)`, id, vid); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.Cleanup(ctx); err != nil {
+		t.Fatal(err)
+	}
+	var left int
+	if err := a.DB.QueryRow(ctx, `SELECT count(*) FROM helper_asks WHERE id IN ($1, $2) AND text_veiled = '' AND say = '' AND account_id IS NULL AND device = '' AND result <> ''`, id, vid).Scan(&left); err != nil || left != 2 {
+		t.Fatalf("emptied: %d %v", left, err)
+	}
+}

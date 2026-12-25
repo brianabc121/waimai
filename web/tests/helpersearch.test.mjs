@@ -5,7 +5,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
-import { fit, matches, norm, onPage, search } from '../src/help/search.ts'
+import { fit, isQuestion, matches, norm, onPage, search, sure } from '../src/help/search.ts'
 
 const texts = JSON.parse(readFileSync(new URL('../../internal/help/texts.json', import.meta.url), 'utf8'))
 const cat = side => ({ ...JSON.parse(readFileSync(new URL(`../../internal/help/catalog/${side}.json`, import.meta.url), 'utf8')), texts, on: true, look: 'pet', version: '' })
@@ -83,4 +83,14 @@ test('the parts it is made of', () => {
   assert.ok(!matches('/merchant/menu', '/merchant/menus'))
   const c = cat('merchant'), on = c.entries.find(e => e.on?.length)
   if (on) assert.ok(onPage(c, on.on[0]).includes(on))
+})
+
+test('问: the card at once when the first hit is called just so, else the model (§7.3)', () => {
+  const hits = (side, q) => search(cat(side), q, { lang: 'zh' })
+  // a name the catalog has, and nothing close behind
+  for (const [side, q] of [['merchant', '烹饪进度'], ['merchant', '售罄'], ['customer', '收货地址'], ['customer', '广场']]) assert.ok(sure(hits(side, q), q), q)
+  // two that fit as well, a question, nothing found
+  for (const [side, q] of [['merchant', '营业时间'], ['merchant', '为什么顾客看不到我的店？'], ['merchant', '怎么退钱给顾客'], ['customer', 'qqqzzz']]) assert.ok(!sure(hits(side, q), q), q)
+  for (const q of ['为什么看不到订单', '能退款吗', 'why is my store hidden', 'can I change it?', 'ทำไมไม่เห็นร้าน', '收货地址？']) assert.ok(isQuestion(q), q)
+  for (const q of ['收货地址', 'opening hours', '标记售罄', 'refund']) assert.ok(!isQuestion(q), q)
 })

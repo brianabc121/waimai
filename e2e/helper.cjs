@@ -9,6 +9,8 @@
 // typing, the hello first, a tip of the page heard and the next one leading
 // there, kept on the server; a holiday's hat and greeting; 找什么？问我 after
 // opening and closing menu groups, and 新功能 in the panel; 安静 in the ⋯ menu.
+// Asking (§10): the model (the tests' stand-in) picks a card or the ones to
+// choose from; switched off, the search alone.
 // Usage: BASE_URL=http://localhost:8080 node e2e/helper.cjs (needs seed data)
 // The other scripts run with the helper off (CI starts the server with
 // HELPER_*_ON=false, Makefile); this one turns it on and back off.
@@ -58,7 +60,7 @@ const api = async (method, path, data) => {
   expect(res.ok(), `${method} ${path}: ${res.status()} ${await res.text()}`)
   return res.json()
 }
-const KEYS = ['HELPER_CUSTOMER_ON', 'HELPER_MERCHANT_ON', 'HELPER_WORK_ON', 'HELPER_LOOK', 'HELPER_TIPS_ON', 'HELPER_TIP_LIMITS']
+const KEYS = ['HELPER_CUSTOMER_ON', 'HELPER_MERCHANT_ON', 'HELPER_WORK_ON', 'HELPER_LOOK', 'HELPER_TIPS_ON', 'HELPER_TIP_LIMITS', 'HELPER_MODEL', 'HELPER_MODEL_ON', 'HELPER_LIMITS']
 const before = (await api('GET', '/admin/settings')).items.filter(i => KEYS.includes(i.key))
 const restore = Object.fromEntries(KEYS.map(k => { const i = before.find(x => x.key === k); return [k, i?.source === 'admin' ? i.value : ''] }))
 await api('PUT', '/admin/settings', { values: { HELPER_CUSTOMER_ON: 'true', HELPER_MERCHANT_ON: 'true', HELPER_WORK_ON: 'true', HELPER_LOOK: 'pet', HELPER_TIPS_ON: 'false', HELPER_TIP_LIMITS: '' } })
@@ -187,6 +189,42 @@ try {
   await owner.click(tid('helper-reopen'))
   await owner.waitForSelector(tid('helper-fab'))
   step('closed for good stays closed, Ctrl K still opens it, the row at the bottom turns it on')
+
+  // ---- asking the model (§10), the tests' stand-in answering ----
+  await api('PUT', '/admin/settings', { values: { HELPER_MODEL: 'stub', HELPER_MODEL_ON: '', HELPER_LIMITS: '' } })
+  await owner.goto(BASE + '/merchant/menu')
+  await owner.waitForSelector(tid('helper-fab'))
+  await owner.click(tid('helper-search-box'))
+  await owner.waitForSelector(tid('helper-panel'))
+  await owner.fill(tid('helper-q'), '为什么顾客看不到我的店？')
+  await owner.keyboard.press('Enter')
+  await owner.waitForSelector(`${tid('helper-answer')}[data-via="model"][data-kind="answer"]`)
+  const said = await owner.locator('.fh-ans-say').innerText()
+  expect(/^可以用「.+」。$/.test(said), `the sentence names its card as the catalog does: ${said}`)
+  await owner.click(tid('helper-up'))
+  await owner.waitForSelector(`${tid('helper-up')}[aria-pressed="true"]`)
+  await shot(owner, 'fh7-answer')
+  const picked = await owner.locator(tid("helper-ans-hit")).first().getAttribute("data-id")
+  await owner.locator(tid('helper-ans-hit')).first().click()
+  await owner.waitForSelector(`${tid("helper-card")}[data-id="${picked}"]`)
+  step('a question the search is not sure of: the model picks a card, its sentence names it, 👍 kept')
+  await owner.click(tid('helper-back'))
+  await owner.fill(tid('helper-q'), '怎么退钱给顾客')
+  await owner.click(tid('helper-ask'))
+  await owner.waitForSelector(`${tid('helper-answer')}[data-kind="choose"]`)
+  expect(await owner.locator(tid('helper-ans-hit')).count() >= 2, 'two or more to choose from')
+  await shot(owner, 'fh7-choose')
+  step('too broad a question: 你想做哪个？ with the ones to choose from (ZS13)')
+  await api('PUT', '/admin/settings', { values: { HELPER_MODEL_ON: 'false' } })
+  await owner.fill(tid('helper-q'), '能不能把店里的东西都改掉？')
+  await owner.keyboard.press('Enter')
+  await owner.waitForSelector(`${tid('helper-local')}[data-why="off"]`)
+  await owner.fill(tid('helper-q'), '烹饪进度')
+  await owner.keyboard.press('Enter')
+  await owner.waitForSelector(`${tid('helper-card')}[data-id="m.p.progress"]`)
+  await owner.keyboard.press('Escape')
+  await api('PUT', '/admin/settings', { values: { HELPER_MODEL_ON: '', HELPER_MODEL: '' } })
+  step('the model switched off: the search alone says so; a name the search is sure of opens its card')
 
   // ---- an order taker on a phone: what their role cannot open ----
   const cashier = await open({ width: 390, height: 844 }, true)

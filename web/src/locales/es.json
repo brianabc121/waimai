@@ -21875,5 +21875,14 @@
  "fh.tip.w.done":"Los pedidos terminados quedan todos en {@wk.tab.done}.",
  "fh.tip.h.publish":"Los productos que cambias en la central llegan a las tiendas cuando los publicas.",
  "fh.tip.h.plan":"¿Precios distintos por ciudad? Asigna un plan de precios a un grupo de tiendas.",
- "fh.tip.h.groups":"Con muchas tiendas, agrúpalas por región o ciudad; los planes de precios van por grupo."
+ "fh.tip.h.groups":"Con muchas tiendas, agrúpalas por región o ciudad; los planes de precios van por grupo.",
+ "fh.ask":"Preguntar",
+ "fh.thinking":"Pensando…",
+ "fh.nearest":"Los más parecidos están abajo:",
+ "fh.vote":"¿Te ha servido esta respuesta?",
+ "fh.voted":"Gracias, lo hemos anotado",
+ "fh.up":"Útil",
+ "fh.down":"No es útil",
+ "fh.only_words":"Por ahora solo puedo buscar palabras; esto es lo que encontré.",
+ "fh.only_today":"Hoy hubo muchas preguntas; por ahora busco por palabras, esto es lo que encontré."
 }

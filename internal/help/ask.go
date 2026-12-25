@@ -1,0 +1,295 @@
+package help
+
+import (
+	"sort"
+	"strings"
+	"unicode"
+	"unicode/utf8"
+
+	"golang.org/x/text/unicode/norm"
+)
+
+// What the server needs to ask a model about a question (docs/HELPER_DESIGN.md
+// §10.1): an entry's words in a language, and its own pick of the entries
+// that may answer, besides the browser's (web/src/help/search.ts), so that a
+// question the browser's search missed can still find its entry.
+
+// Entry is a side's entry by its id.
+func EntryOf(side, id string) *Entry {
+	s, err := Catalog(side)
+	if err != nil {
+		return nil
+	}
+	for i := range s.Entries {
+		if s.Entries[i].ID == id {
+			return &s.Entries[i]
+		}
+	}
+	return nil
+}
+
+// In is a text in a language: Traditional Chinese reads the Chinese when it
+// has none of its own, any other language the English (as the browser's
+// txt); a key's text is texts.json's, and the texts it names are filled in.
+func In(t Text, lang string) string {
+	if k := t.Key(); k != "" {
+		return fillIn(pick(texts[k], lang), lang)
+	}
+	return fillIn(pick(t, lang), lang)
+}
+
+// named is an app's text by its key in a language.
+func named(key, lang string) string {
+	if t, ok := texts[key]; ok {
+		return pick(t, lang)
+	}
+	return key
+}
+
+func pick(t Text, lang string) string {
+	if t == nil {
+		return ""
+	}
+	if s := t[lang]; s != "" {
+		return s
+	}
+	if lang == "zh-Hant" && t["zh"] != "" {
+		return t["zh"]
+	}
+	if s := t["en"]; s != "" {
+		return s
+	}
+	return t["zh"]
+}
+
+func fillIn(s, lang string) string {
+	if !strings.Contains(s, "{@") {
+		return s
+	}
+	return refRe.ReplaceAllStringFunc(s, func(m string) string {
+		ks := strings.Split(m[2:len(m)-1], ">")
+		if len(ks) > 1 {
+			parts := make([]string, len(ks))
+			for i, k := range ks {
+				parts[i] = named(k, lang)
+			}
+			return strings.Join(parts, " › ")
+		}
+		return "「" + named(ks[0], lang) + "」"
+	})
+}
+
+// TitleOf is an entry's title in a language.
+func TitleOf(e *Entry, lang string) string {
+	if e.Label != "" {
+		return named(e.Label, lang)
+	}
+	return In(e.Title, lang)
+}
+
+// WhereOf is where an entry is by the side menu: 商品 › 商品管理.
+func WhereOf(e *Entry, lang string) string {
+	var out []string
+	for _, k := range e.Nav {
+		if n := named(k, lang); len(out) == 0 || out[len(out)-1] != n {
+			out = append(out, n)
+		}
+	}
+	return strings.Join(out, " › ")
+}
+
+// AboutOf says in a line what an entry does: its answer, or its steps, and
+// its small print; at most max characters.
+func AboutOf(e *Entry, lang string, max int) string {
+	var parts []string
+	if s := In(e.Say, lang); s != "" {
+		parts = append(parts, s)
+	}
+	for _, st := range e.Steps {
+		x := In(st.Text, lang)
+		b := ""
+		if st.Label != "" {
+			b = "「" + named(st.Label, lang) + "」"
+		}
+		switch {
+		case x == "" && b != "":
+			x = b
+		case b != "":
+			x = strings.ReplaceAll(x, "{b}", b)
+		}
+		if x != "" {
+			parts = append(parts, x)
+		}
+	}
+	if s := In(e.Note, lang); s != "" {
+		parts = append(parts, s)
+	}
+	s := strings.Join(parts, " / ")
+	if utf8.RuneCountInString(s) > max {
+		s = string([]rune(s)[:max-1]) + "…"
+	}
+	return s
+}
+
+// ---- the server's own pick ----
+
+// Plain is a text as Find compares it: NFKC, lower case, marks and signs as
+// spaces.
+func Plain(s string) string {
+	s = strings.ToLower(norm.NFKC.String(s))
+	return strings.Join(strings.FieldsFunc(s, func(r rune) bool {
+		return unicode.IsSpace(r) || unicode.IsPunct(r) || unicode.IsSymbol(r)
+	}), " ")
+}
+
+// wide: a script written without spaces between words (Chinese, Japanese,
+// Thai, Burmese, Khmer), compared by pairs of characters.
+func wide(r rune) bool {
+	return unicode.In(r, unicode.Han, unicode.Hiragana, unicode.Katakana, unicode.Thai, unicode.Myanmar, unicode.Khmer)
+}
+
+// grams are the pieces Find compares: the words of a spaced script (and of
+// a long word its first five letters, so that "refunds" meets "refund"),
+// the pairs of characters of the others.
+func grams(s string) map[string]bool {
+	out := map[string]bool{}
+	for _, w := range strings.Fields(s) {
+		rs := []rune(w)
+		var run []rune
+		flush := func() {
+			switch len(run) {
+			case 0:
+			case 1:
+				out[string(run)] = true
+			default:
+				for i := 0; i+1 < len(run); i++ {
+					out[string(run[i:i+2])] = true
+				}
+			}
+			run = run[:0]
+		}
+		var word []rune
+		flushWord := func() {
+			if len(word) == 0 {
+				return
+			}
+			out[string(word)] = true
+			if len(word) > 5 {
+				out[string(word[:5])] = true
+			}
+			word = word[:0]
+		}
+		for _, r := range rs {
+			if wide(r) {
+				flushWord()
+				run = append(run, r)
+			} else {
+				flush()
+				word = append(word, r)
+			}
+		}
+		flush()
+		flushWord()
+	}
+	return out
+}
+
+// little words of a question that say nothing of what is asked
+var little = map[string]bool{}
+
+func init() {
+	for _, w := range strings.Fields(`怎么 怎样 如何 哪里 在哪 哪儿 什么 为什么 可以 能不能 不能 我的 我们 你们 一下 这个 那个 的话 是不是 吗 呢 了 的 我 要 想
+		how do i can to the a an my is it where what why in on of for and or me we`) {
+		little[w] = true
+	}
+	for _, w := range []string{"怎么", "怎样", "如何", "哪里", "在哪", "什么", "为什", "可以", "能不", "不能", "我的", "一下", "这个", "那个", "的话", "是不"} {
+		little[w] = true
+	}
+}
+
+// Found is an entry Find picked, and how well it fits.
+type Found struct {
+	E     *Entry
+	Score float64
+}
+
+// Find is the entries of a side that may answer q, best first, at most max:
+// how many of the pieces of something the entry is called (its title or one
+// of its words, in any language) the question has, and how much of the
+// question that says; the person's language first, and the entries often
+// asked on the page they are on.
+func Find(side, q, lang, page string, max int) []Found {
+	s, err := Catalog(side)
+	if err != nil {
+		return nil
+	}
+	qg := grams(Plain(q))
+	for g := range qg {
+		if little[g] {
+			delete(qg, g)
+		}
+	}
+	if len(qg) == 0 {
+		return nil
+	}
+	var out []Found
+	for i := range s.Entries {
+		e := &s.Entries[i]
+		best := 0.0
+		try := func(phrase string, mine bool) {
+			pg := grams(Plain(phrase))
+			if len(pg) == 0 {
+				return
+			}
+			got := 0
+			for g := range pg {
+				if qg[g] {
+					got++
+				}
+			}
+			if got == 0 {
+				return
+			}
+			f := 0.7*float64(got)/float64(len(pg)) + 0.3*float64(got)/float64(len(qg))
+			if !mine {
+				f *= 0.92
+			}
+			if f > best {
+				best = f
+			}
+		}
+		var title Text
+		if e.Label != "" {
+			title = texts[e.Label]
+		} else if e.Title.Key() != "" {
+			title = texts[e.Title.Key()]
+		} else {
+			title = e.Title
+		}
+		for l, x := range title {
+			try(x, l == lang)
+		}
+		for l, ws := range e.Words {
+			for _, w := range ws {
+				try(w, l == lang)
+			}
+		}
+		if best < 0.3 {
+			continue
+		}
+		if page != "" {
+			for _, r := range e.On {
+				if r == page || routeRe(r).MatchString(page) {
+					best += 0.08
+					break
+				}
+			}
+		}
+		out = append(out, Found{E: e, Score: best})
+	}
+	sort.SliceStable(out, func(i, j int) bool { return out[i].Score > out[j].Score })
+	if len(out) > max {
+		out = out[:max]
+	}
+	return out
+}
