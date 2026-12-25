@@ -707,11 +707,9 @@ func (a *App) CreateQuote(ctx context.Context, slug string, in QuoteInput, phone
 // quoteChange is the rule of change kept as a balance for the customer with
 // this phone at the store: nobody logged in stores none.
 func quoteChange(ctx context.Context, q Querier, branchID int64, phone string) (*ChangeRule, error) {
-	var cust int64
-	if phone != "" {
-		if err := q.QueryRow(ctx, `SELECT COALESCE((SELECT id FROM customers WHERE phone=$1), 0)`, phone).Scan(&cust); err != nil {
-			return nil, err
-		}
+	cust, err := customerOfPhone(ctx, q, phone)
+	if err != nil {
+		return nil, err
 	}
 	r, err := changeRuleOf(ctx, q, branchID, cust, false)
 	if err != nil {

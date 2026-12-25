@@ -18,7 +18,7 @@ import { seqText } from '../seq'
 import type { BoardChange, FinishResult, Order, PayChannel, PayOptions } from '../types'
 import '../dispatch'
 import '../riderFloat'
-import { planAtDoor } from '../change'
+import { apiChangeError, doorPlans } from '../change'
 import { FAIL_CODES, type FailCode } from '../deliveryFail'
 
 const props = defineProps<{ branchId: number; riderId: number; name: string; orders: Order[]
@@ -77,10 +77,18 @@ const rowDue = (r: Row) => doorDue(r.o, r.pay === 'online')
 const takenOf = (r: Row) => r.outcome !== 'delivered' || r.pay !== 'cash' || badGot(r) ? 0 : Math.min(gotOf(r), doorDue(r.o))
 const shortOf = (r: Row) => r.outcome === 'delivered' && r.pay === 'cash' && doorDue(r.o) > 0 && !badGot(r) ? Math.max(0, doorDue(r.o) - gotOf(r)) : 0
 // what of the customer's change went into their balance: the way they chose, for what they handed over. A way that
-// cannot be done now (the store's or the country's switch, over the most of an order) stores nothing: the rider
-// gave it back in cash.
-const planOf = (r: Row) => planAtDoor(badGot(r) ? 0 : gotOf(r), doorDue(r.o), r.o.change_to, '', r.o.tender_change?.rule)
-const storeOf = (r: Row) => r.outcome !== 'delivered' || r.pay !== 'cash' || !stores(r.o) || doorDue(r.o) <= 0 || planOf(r).err ? 0 : planOf(r).store
+// cannot be done now (the store's or the country's switch, over the most of an order or of what the customer may
+// hold, the orders before it on this sheet counted) stores nothing: the rider gave it back in cash.
+const storing = (r: Row) => r.outcome === 'delivered' && r.pay === 'cash' && stores(r.o) && doorDue(r.o) > 0
+const plans = computed(() => {
+  // in the order the server takes them
+  const rs = rows.filter(storing).sort((a, b) => a.o.id - b.o.id)
+  const ps = doorPlans(rs.map(r => ({ who: r.o.customer_phone, given: badGot(r) ? 0 : gotOf(r), due: doorDue(r.o),
+    chosen: r.o.change_to, rule: r.o.tender_change?.rule })))
+  return new Map(rs.map((r, i) => [r.o.id, ps[i]]))
+})
+const planOf = (r: Row) => plans.value.get(r.o.id)
+const storeOf = (r: Row) => { const p = planOf(r); return !p || p.err ? 0 : p.store }
 const anyStore = computed(() => rows.some(r => stores(r.o)))
 // what the order brings back: the cash taken, what went into the balance and the change (PS10, LQ16); not
 // delivered, the change alone
@@ -126,7 +134,7 @@ async function go() {
       if (due > 0 && r.pay === 'online') return { order_id: r.o.id, outcome: 'delivered', due, collected: 0, pay: { type: 'online', channel_id: r.channel } }
       // given: what the customer handed over, by which the change that goes into their balance is worked out; a way
       // that cannot be done now is given back in cash
-      if (due > 0 && stores(r.o)) return { order_id: r.o.id, outcome: 'delivered', due, collected: takenOf(r), given: gotOf(r), change_to: planOf(r).err ? 'cash' : undefined }
+      if (due > 0 && stores(r.o)) return { order_id: r.o.id, outcome: 'delivered', due, collected: takenOf(r), given: gotOf(r), change_to: planOf(r)?.err ? 'cash' : undefined }
       return { order_id: r.o.id, outcome: 'delivered', due, collected: due > 0 ? takenOf(r) : 0 }
     }),
   }
@@ -154,6 +162,13 @@ async function go() {
     const d = e instanceof ApiError ? e.details as Record<string, unknown> | undefined : undefined
     if (e instanceof ApiError && e.code === 'AMOUNT_CHANGED') {
       error.value = t('dsp.bk.changed', { no: String(d?.public_no ?? '') })
+      emit('changed')
+    } else if (e instanceof ApiError && apiChangeError(e.code, d, props.currency)) {
+      // the change of one of them cannot go into the balance (any more: the switch, or another desk filled what was
+      // left of the customer's most): said in words, and the board read again, so that the sheet works out what
+      // comes back anew (review d70f746 F14-2)
+      const why = apiChangeError(e.code, d, props.currency)
+      error.value = d?.public_no ? t('dsp.err_no', { no: String(d.public_no), s: why }) : why
       emit('changed')
     } else error.value = d?.public_no ? t('dsp.err_no', { no: String(d.public_no), s: (e as Error).message }) : (e as Error).message
   } finally { busy.value = false }

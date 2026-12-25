@@ -27,6 +27,7 @@ extend({
   'ac.sc': ['店铺余额', 'Store balances'], 'ac.sc_title': ['{who} 的店铺余额', 'Store balances of {who}'],
   'ac.sc_hint': ['商家退款存给顾客的余额，只能在那家店用。冻结后不能再用（账号被盗、纠纷、店铺停业）。', 'Refunds stores kept for the customer, only for that store. A frozen one cannot be spent (account taken over, a dispute, a store that closed).'],
   'ac.sc_none': ['没有店铺余额', 'No store balances'], 'ac.sc_closed': ['店铺已停业', 'store closed'],
+  'ac.sc_frozen': ['已冻结', 'Frozen'], 'ac.sc_frozen_why': ['已冻结：{v}', 'Frozen: {v}'],
   'ac.sc_freeze': ['冻结', 'Freeze'], 'ac.sc_unfreeze': ['解冻', 'Unfreeze'],
   'ac.orders': ['订单数', 'Orders'], 'ac.balance': ['余额', 'Balance'], 'ac.bonus': ['奖励金', 'Rewards'], 'ac.adjust': ['调整', 'Adjust'], 'ac.joined': ['注册时间', 'Joined'],
   'ac.adjust_title': ['调整 {who} 的钱包', 'Adjust the wallet of {who}'], 'ac.account': ['账户', 'Account'], 'ac.currency': ['币种', 'Currency'],
@@ -142,7 +143,7 @@ async function saveAdjust() {
   } catch (e) { fail(e) }
 }
 // store balances (docs/REFUND_BALANCE_DESIGN.md §8.3): each store's, and freezing one
-interface StoreCredit { account_id: number; branch_id: number; store_name: string; currency: string; balance: number; frozen: boolean; closed: boolean }
+interface StoreCredit { account_id: number; branch_id: number; store_name: string; currency: string; balance: number; frozen: boolean; frozen_note?: string; closed: boolean }
 const sc = reactive({ who: null as Cust | null, items: [] as StoreCredit[], note: '' })
 async function storeCredits(c: Cust) {
   try { sc.items = (await get<{ items: StoreCredit[] }>(`/admin/customers/${c.id}/store-credits`)).items; sc.who = c; sc.note = '' } catch (e) { fail(e) }
@@ -277,7 +278,8 @@ onMounted(() => { void loadFb(); void loadAp() })
             <table v-else class="data">
               <tbody>
                 <tr v-for="x in sc.items" :key="x.account_id" data-testid="ac-sc-row">
-                  <td>{{ x.store_name }}<span v-if="x.closed" class="muted small"> · {{ t('ac.sc_closed') }}</span></td>
+                  <td>{{ x.store_name }}<span v-if="x.closed" class="muted small"> · {{ t('ac.sc_closed') }}</span>
+                    <div v-if="x.frozen" class="muted small" data-testid="ac-sc-why">{{ x.frozen_note ? t('ac.sc_frozen_why', { v: x.frozen_note }) : t('ac.sc_frozen') }}</div></td>
                   <td class="num">{{ money(x.balance, x.currency) }}</td>
                   <td><button class="btn small" :class="{ danger: !x.frozen }" data-testid="ac-sc-freeze" @click="freeze(x)">{{ t(x.frozen ? 'ac.sc_unfreeze' : 'ac.sc_freeze') }}</button></td>
                 </tr>

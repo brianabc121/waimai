@@ -316,13 +316,18 @@ func allowed(c *gin.Context, branchID int64, perms []string) bool {
 	return true
 }
 
+// viewReads are the reads that are a POST, to keep a phone number out of the
+// address: the platform's view of a store has them like the others (review
+// d70f746 B28a…B32-4).
+var viewReads = map[string]bool{"POST " + bo + "customer-balance": true}
+
 func permError(c *gin.Context, branchID int64, perms []string) error {
 	u := currentUser(c)
 	role := u.RoleIn(branchID)
 	if role == "" && u.PlatformView() {
 		// The platform can look at any store's back office but not act in it:
 		// accepting orders or reconciling cash stays with the merchant.
-		if c.Request.Method == http.MethodGet {
+		if c.Request.Method == http.MethodGet || viewReads[c.Request.Method+" "+c.FullPath()] {
 			return nil
 		}
 		return app.Err(http.StatusForbidden, "READ_ONLY", "the platform view of a store is read-only")

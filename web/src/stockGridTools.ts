@@ -17,7 +17,7 @@ export interface ToolLine { stock_item_id: number; unit_id: number; qty: string 
 // a stock item picked many at once, a row pasted
 export interface Picked { stock_item_id: number; unit_id: number | null; qty: string }
 // unit_text: the unit word the row was written with, kept with what was put by hand
-export interface PasteRow { stock_item_id: number; unit_id: number | null; qty: string; price: string; invoice: string; unit_text?: string; hand: boolean }
+export interface PasteRow { stock_item_id: number; unit_id: number | null; qty: string; price: string; invoice: string; unit_text?: string; hand: boolean; qty_changed?: boolean }
 interface Sheet { focusAt(r: number, c: string): void; asText(keep?: (row: any) => boolean): string }
 
 export interface GridToolsOptions<L extends ToolLine, D> {
@@ -127,7 +127,7 @@ export function useGridTools<L extends ToolLine, D = unknown>(o: GridToolsOption
     const sup = o.supplier?.() ?? 0
     try {
       await post(`${o.base}/stock/paste/names`, { supplier_id: sup > 0 ? sup : null,
-        names: hand.map(r => ({ name: r.invoice, stock_item_id: r.stock_item_id, unit_id: r.unit_id, unit_text: r.unit_text ?? '' })) })
+        names: hand.map(r => ({ name: r.invoice, stock_item_id: r.stock_item_id, unit_id: r.unit_id, unit_text: r.unit_text ?? '', qty_changed: !!r.qty_changed })) })
     } catch { /* not remembered: picked again next time */ }
   }
 

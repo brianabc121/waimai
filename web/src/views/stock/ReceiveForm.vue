@@ -40,7 +40,7 @@ import { spread } from '../../noteSpread'
 import NoteBox from './NoteBox.vue'
 import NotePic from './NotePic.vue'
 import { gridPrefer, setGridPrefer, useWide, type Cell, type GridCol } from '../../grid'
-import { sentBefore } from '../../stockGridMore'
+import { sendAgain, sentBefore, sentNo, sentSame } from '../../stockGridMore'
 import { useGridTools } from '../../stockGridTools'
 import StockPick from './StockPick.vue'
 import StockPaste from './StockPaste.vue'
@@ -92,6 +92,8 @@ const blank = (): Line => ({ stock_item_id: 0, unit_id: 0, qty: '', price: '', a
 const f = reactive({ supplier: '', supplier_id: 0, request_id: 0, note: '', fee: '', photos: [] as number[], lines: [] as Line[], close: false })
 const pay = reactive({ on: false, way: 'cash' as PayWay, amount: '', ref: '', photos: [] as number[] })
 let key = newKey()
+// the document in the books under this key when what is on the page is not what was sent then ('' none)
+let sentAs = ''
 const error = ref('')
 const busy = ref(false)
 const shooting = ref(false)
@@ -135,9 +137,10 @@ function fill() {
     // unit of what came instead (review 5b80f72 F05a-15). The order line's
     // unit comes with the receipt line (order_unit_id): a correction has no
     // order open, so looking in it always fell through to the buying unit,
-    // and 24 瓶 ordered went back as 24 箱 (review 21f1e0c F05a+F05b-6).
+    // and 24 瓶 ordered went back as 24 箱 (review 21f1e0c F05a+F05b-6); 0 is
+    // the base unit, not "unknown" (review d70f746 B04…B08-3).
     const subUnit = (item: number, line?: number, unit?: number | null) => {
-      if (unit && itemOf(item)?.units.some(u => u.id === unit)) return unit
+      if (unit === 0 || (unit && itemOf(item)?.units.some(u => u.id === unit))) return unit
       const ol = line ? ord.value?.lines.find(z => z.id === line) : undefined
       if (ol && ol.stock_item_id === item) return ol.unit_id ?? 0
       return itemOf(item)?.units.find(u => u.buy_default)?.id ?? 0
@@ -621,6 +624,7 @@ async function save() {
     if (adjust.value && !shared.value) { error.value = t('kc.nt.t.big'); return }
     if (noteOff.value && !confirm(t('kc.nt.t.ask', { diff: money(Math.abs(noteOff.value), props.cur) }))) return
   }
+  if (sentAs) { if (!sendAgain(sentAs)) return; sentAs = ''; key = newKey(); tools.rekey() }
   error.value = ''; busy.value = true
   const paid = canPay.value && pay.on ? { way: pay.way, amount: pay.amount === '' ? total.value : toMinor(pay.amount), ref: pay.way === 'bank' ? pay.ref : '' }
     : drawerOk.value && pay.on ? { way: 'cash', amount: total.value, ref: '', photo_ids: pay.photos } : null
@@ -661,10 +665,10 @@ async function save() {
     if (order && offLines.value.length) { posted.value = d; step.value = 'done' } else emit('done', d)
   } catch (e) {
     error.value = amountBig(e, f.lines, lines) ?? stockError(e)
-    // in the books already under this key, with other lines: said, and what
-    // is on the page goes as a new receipt when pressed again
+    // in the books already under this key, not as it is now: said, and what is
+    // on the page goes as a new receipt when pressed again and confirmed
     const was = sentBefore(e)
-    if (was) { error.value = was; key = newKey(); tools.rekey() }
+    if (was) { error.value = was; sentAs = sentNo(e); if (sentSame(e)) tools.clearKept() }
     // the number typed is of a note taken in already: said as the note's own (§7.4)
     if (e instanceof ApiError && e.code === 'NOTE_DUPLICATE' && note.value) {
       dupAt.value = { d: e.details as unknown as NoteDup, no: noteNo.value }

@@ -6,7 +6,8 @@
 // cannot be taken back and stays with the rider to make good. The customer is told of every correction.
 import { computed, onMounted, ref, watch } from 'vue'
 import { ApiError, post } from '../api'
-import { money, t, toMajor, toMinor } from '../i18n'
+import { money, t, toMajor } from '../i18n'
+import { amountMinor } from '../amountText'
 import { refused, stableKey } from '../retry'
 import { apiChangeError, type ChangeTo } from '../change'
 import type { Cash, ChangeFix } from '../types'
@@ -22,7 +23,7 @@ const way = ref<ChangeTo>((props.row.change_to as ChangeTo) || 'cash')
 // the customer said it is not what they agreed to: that is why it is corrected, unless staff say otherwise
 const reason = ref<typeof REASONS[number] | ''>(props.row.change_disputed_at && !props.row.change_dispute_done_at ? 'not_agreed' : '')
 const note = ref('')
-const typed = computed(() => { const s = String(given.value ?? '').trim(); return s !== '' && isFinite(Number(s)) && Number(s) >= 0 ? toMinor(s) : null })
+const typed = computed(() => amountMinor(given.value))
 const body = () => ({ given: typed.value ?? 0, change_to: way.value, reason: reason.value || 'rider_typo', note: note.value.trim() })
 
 // what it comes to, asked of the server whenever the amount or the way changes: nothing is written
@@ -46,7 +47,12 @@ async function look() {
   }
 }
 let timer = 0
-watch([given, way], () => { clearTimeout(timer); timer = window.setTimeout(look, 250) })
+// What was worked out goes at the first key, not when the next answer is asked for: Enter pressed meanwhile saved an
+// amount nobody had seen worked out (review d70f746 F18-6). An answer still on its way is for the amount before.
+watch([given, way], () => {
+  seq++; preview.value = null; previewError.value = ''; same.value = false
+  clearTimeout(timer); timer = window.setTimeout(look, 250)
+}, { flush: 'sync' })
 onMounted(look)
 
 const busy = ref(false), error = ref('')

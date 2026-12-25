@@ -51,7 +51,10 @@ func (a *App) PostReturn(ctx context.Context, u *User, branchID int64, in Return
 type docHook func(ctx context.Context, tx pgx.Tx, docID int64, no string) error
 
 func (a *App) postReturn(ctx context.Context, u *User, branchID int64, in ReturnInput, idemKey string, actor Actor, hook docHook) (*StockDoc, error) {
-	sent := hashJSON(in)
+	sent, goods := hashJSON(in), sentGoods{supplier: in.SupplierID}
+	for _, l := range in.Lines {
+		goods.add(l.StockItemID, l.UnitID, l.UnitQty)
+	}
 	in.Note = strings.TrimSpace(in.Note)
 	if utf8.RuneCountInString(in.Note) > 300 {
 		return nil, ErrValidation("the note is up to 300 characters")
@@ -74,7 +77,7 @@ func (a *App) postReturn(ctx context.Context, u *User, branchID int64, in Return
 	var docID int64
 	err = a.inTx(ctx, func(tx pgx.Tx) error {
 		var err error
-		if docID, err = stockDocSent(ctx, tx, key, sent); err != nil || docID != 0 {
+		if docID, err = stockDocSent(ctx, tx, key, sent, goods); err != nil || docID != 0 {
 			return err
 		}
 		s, err := supplierOf(ctx, tx, branchID, in.SupplierID)

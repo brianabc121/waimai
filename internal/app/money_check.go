@@ -463,7 +463,7 @@ func (a *App) checkOrderAmounts(ctx context.Context, orderID int64) ([]string, e
 	if err := a.DB.QueryRow(ctx, `SELECT o.cash_round,
 			(SELECT count(*) FROM order_money_events e WHERE e.order_id = o.id AND e.kind = 'cash_round'),
 			COALESCE((SELECT sum(e.delta_total) FROM order_money_events e WHERE e.order_id = o.id AND e.kind = 'cash_round'), 0),
-			o.pay_type = 'cash' OR EXISTS (SELECT 1 FROM cash_collections k WHERE k.order_id = o.id)
+			o.pay_type = 'cash' OR o.topup_cash > 0 OR EXISTS (SELECT 1 FROM cash_collections k WHERE k.order_id = o.id)
 		FROM orders o WHERE o.id = $1`, orderID).Scan(&cashRound, &crEvents, &crDelta, &tookCash); err != nil {
 		return nil, err
 	}

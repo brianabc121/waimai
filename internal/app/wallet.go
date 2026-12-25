@@ -120,10 +120,12 @@ func bookAccount(ctx context.Context, tx pgx.Tx, kind string, branchID, merchant
 	// A customer's account opened at a store whose balances are frozen starts
 	// frozen (J5). So does one opened beside the customer's other balances
 	// there that the platform froze on their own: they go together (review
-	// 5b80f72 B04-4).
+	// 5b80f72 B04-4). Either way it says why, as the others do (the store's
+	// reason: review d70f746 B04…B08-7).
 	if _, err := tx.Exec(ctx, `INSERT INTO wallet_accounts (kind, branch_id, merchant_id, customer_id, currency, frozen, frozen_own, frozen_note)
 		SELECT $1,$2,$5,$3,$4, $3::bigint IS NOT NULL AND (COALESCE((SELECT credit_frozen FROM branches WHERE id=$6), false) OR sib.own),
-			sib.own, sib.note
+			sib.own, CASE WHEN sib.own THEN sib.note WHEN $3::bigint IS NOT NULL THEN
+				COALESCE((SELECT credit_frozen_note FROM branches WHERE id=$6 AND credit_frozen), '') ELSE '' END
 		FROM (SELECT COALESCE(bool_or(s.frozen_own), false) AS own, COALESCE(max(s.frozen_note) FILTER (WHERE s.frozen_own), '') AS note
 			FROM wallet_accounts s WHERE $1 IN ('store_credit', 'stored_principal', 'stored_bonus', 'pack_principal')
 				AND s.customer_id = $3 AND s.currency = $4 AND COALESCE(s.branch_id, 0) = COALESCE($2::bigint, 0)

@@ -19,7 +19,7 @@ const props = defineProps<{ what: FeeHandKind; summary: FeeSummary; book: FeeBoo
 // unsure: a try got no answer, so what is owed may have moved
 const emit = defineEmits<{ close: [unsure: boolean]; done: [] }>()
 const TZ = 'Asia/Manila'
-const f = reactive({ amount: '', method: '', at: '', less: true, note: '' })
+const f = reactive({ amount: '', method: '', at: '', less: true, order: '', note: '' })
 const error = ref(''), busy = ref(false), unsure = ref(false)
 // not while the request is on its way: closed, the sheet cannot say what
 // became of it, and the change was made a second time (review d70f746 F18-3)
@@ -39,8 +39,14 @@ async function save() {
     body.method = f.method.trim()
     if (f.at) body.paid_at = fromInput(f.at, TZ)
   }
-  // a correction says which way: below 0 the merchant owes less
-  if (props.what === 'adjust' && f.less) body.amount = -amount
+  // a correction says which way: below 0 the merchant owes less. Less is
+  // of the order that was charged too much, so that its refund later does
+  // not give the same fee back again (FW15); the server asks for the order
+  // when there is nothing else to take it off.
+  if (props.what === 'adjust') {
+    if (f.less) body.amount = -amount
+    if (f.order.trim()) body.order_no = f.order.trim()
+  }
   busy.value = true
   try {
     await post(`/admin/fees/merchants/${props.summary.merchant_id}/${props.what}`, body,
@@ -65,6 +71,7 @@ async function save() {
           <label class="chk"><input v-model="f.less" type="radio" :value="true" data-testid="afee-hand-less" /> {{ t('ad.fee.h.less') }}</label>
           <label class="chk"><input v-model="f.less" type="radio" :value="false" data-testid="afee-hand-more" /> {{ t('ad.fee.h.more') }}</label>
         </div>
+        <label v-if="what === 'adjust'" class="f">{{ t(f.less ? 'ad.fee.h.order_less' : 'ad.fee.h.order_more') }}<input v-model="f.order" maxlength="40" autocomplete="off" data-testid="afee-hand-order" /></label>
         <label class="f">{{ t('ad.fee.h.amount') }} ({{ book.currency }})<input v-model="f.amount" inputmode="decimal" data-testid="afee-hand-amount" /></label>
         <template v-if="what === 'receipt'">
           <label class="f">{{ t('ad.fee.h.method') }}<input v-model="f.method" maxlength="60" data-testid="afee-hand-method" /></label>

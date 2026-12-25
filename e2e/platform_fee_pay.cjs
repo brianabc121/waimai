@@ -186,15 +186,23 @@ try {
   await admin.click(tid('afee-hand-save'))
   await admin.waitForSelector(tid('afee-hand'), { state: 'detached' })
   expect((await book()).due, -600, 'owed after 4.00 is paid back')
-  // a correction: 6.00 more was due
-  await hand('adjust', async () => { await admin.click(tid('afee-hand-more')); await amount('6', '少记了一单')() }, 0)
+  // a correction: 1.00 less has to say of which order (review d70f746 B44-3),
+  // and then it is on that order's fee; 7.00 more was due, of no order
+  await hand('adjust', amount('100000', '多收了 1.00'), null)
+  expect((await text(admin, tid('afee-hand-error'))).includes('订单'), true, 'less: of which order')
+  await admin.fill(tid('afee-hand-amount'), '1')
+  await admin.fill(tid('afee-hand-order'), no)
+  await admin.click(tid('afee-hand-save'))
+  await admin.waitForSelector(tid('afee-hand'), { state: 'detached' })
+  expect((await book()).due, -700, 'owed after 1.00 less on the order')
+  await hand('adjust', async () => { await admin.click(tid('afee-hand-more')); await amount('7', '少记了一单')() }, 0)
   const waived = admin.locator(`${tid('afee-line')}[data-kind=fee_waive]`).first()
   await waived.waitFor()
   expect((await waived.innerText()).includes('尾数不收了'), true, 'the reason on the line')
   await admin.click(tid('afee-months'))
   await admin.waitForSelector(`${tid('afee-book')} ${tid('fee-statement')}`)
   await shot(admin, 'feepay5-admin-book')
-  step('taken off 1.00, a receipt of 10.00, 4.00 paid back, 6.00 corrected: each as far as the book allows, the merchant owes 0')
+  step('taken off 1.00, a receipt of 10.00, 4.00 paid back, 1.00 less on the order and 7.00 more: each as far as the book allows, the merchant owes 0')
 
   // ---- the owner reads it all ----
   await owner.goto(BASE + '/merchant/fees')
