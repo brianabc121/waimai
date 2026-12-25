@@ -287,6 +287,7 @@ type TgWordToLook struct {
 	BranchName   string     `json:"branch_name"`
 	BrandName    string     `json:"brand_name"`
 	Country      string     `json:"country"`
+	Currency     string     `json:"currency"`
 	CreatedAt    time.Time  `json:"created_at"`
 	ReviewedAt   *time.Time `json:"reviewed_at,omitempty"`
 	ReviewedBy   string     `json:"reviewed_by,omitempty"`
@@ -314,14 +315,14 @@ func (a *App) AdminTgWords(ctx context.Context, status, country string, before i
 	}
 	out := &TgWordList{Words: []TgWordToLook{}}
 	err := rowsEach(ctx, a.DB, `SELECT x.id, x.term, x.bid, x.status, x.why, x.note, x.alias, p.id, p.merchant_id, m.name, b.name, br.name,
-			b.country_code, x.created_at, x.reviewed_at, COALESCE(u.display_name, '')
+			b.country_code, p.currency, x.created_at, x.reviewed_at, COALESCE(u.display_name, '')
 		FROM tg_bids x JOIN tg_plans p ON p.id = x.plan_id JOIN merchants m ON m.id = p.merchant_id JOIN branches b ON b.id = p.branch_id
 		JOIN brands br ON br.id = p.brand_id LEFT JOIN users u ON u.id = x.reviewed_by
 		WHERE x.kind = 'search' AND x.status = $1 AND ($2 = '' OR b.country_code = $2) AND `+cmp+`
 		ORDER BY `+order+` LIMIT 51`, []any{status, strings.ToUpper(country), before}, func(r pgx.Rows) error {
 		var w TgWordToLook
 		if err := r.Scan(&w.ID, &w.Term, &w.Bid, &w.Status, &w.Why, &w.Note, &w.Alias, &w.PlanID, &w.MerchantID, &w.MerchantName,
-			&w.BranchName, &w.BrandName, &w.Country, &w.CreatedAt, &w.ReviewedAt, &w.ReviewedBy); err != nil {
+			&w.BranchName, &w.BrandName, &w.Country, &w.Currency, &w.CreatedAt, &w.ReviewedAt, &w.ReviewedBy); err != nil {
 			return err
 		}
 		out.Words = append(out.Words, w)
@@ -370,11 +371,11 @@ func (a *App) LookAtTgWord(ctx context.Context, actor AdminActor, id int64, ok b
 	}
 	var w TgWordToLook
 	err = a.DB.QueryRow(ctx, `SELECT x.id, x.term, x.bid, x.status, x.why, x.note, x.alias, p.id, p.merchant_id, m.name, b.name, br.name,
-			b.country_code, x.created_at, x.reviewed_at, COALESCE(u.display_name, '')
+			b.country_code, p.currency, x.created_at, x.reviewed_at, COALESCE(u.display_name, '')
 		FROM tg_bids x JOIN tg_plans p ON p.id = x.plan_id JOIN merchants m ON m.id = p.merchant_id JOIN branches b ON b.id = p.branch_id
 		JOIN brands br ON br.id = p.brand_id LEFT JOIN users u ON u.id = x.reviewed_by WHERE x.id = $1`, id).Scan(&w.ID, &w.Term, &w.Bid,
 		&w.Status, &w.Why, &w.Note, &w.Alias, &w.PlanID, &w.MerchantID, &w.MerchantName, &w.BranchName, &w.BrandName, &w.Country,
-		&w.CreatedAt, &w.ReviewedAt, &w.ReviewedBy)
+		&w.Currency, &w.CreatedAt, &w.ReviewedAt, &w.ReviewedBy)
 	return &w, err
 }
 
