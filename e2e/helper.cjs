@@ -5,7 +5,9 @@
 // turned on again in 我的 → 账号疑问; in the back office Ctrl K and the 搜功能
 // box, closed for good and turned on again from the row at the bottom of the
 // menu (kept on the server), the "?" of a desk instead of the button, and the
-// platform's switch taking all of it away.
+// platform's switch taking all of it away. The hippo's tips (§12): quiet while
+// typing, the hello first, a tip of the page heard and the next one leading
+// there, kept on the server; 安静 in the ⋯ menu.
 // Usage: BASE_URL=http://localhost:8080 node e2e/helper.cjs (needs seed data)
 // The other scripts run with the helper off (CI starts the server with
 // HELPER_*_ON=false, Makefile); this one turns it on and back off.
@@ -55,10 +57,10 @@ const api = async (method, path, data) => {
   expect(res.ok(), `${method} ${path}: ${res.status()} ${await res.text()}`)
   return res.json()
 }
-const KEYS = ['HELPER_CUSTOMER_ON', 'HELPER_MERCHANT_ON', 'HELPER_WORK_ON', 'HELPER_LOOK']
+const KEYS = ['HELPER_CUSTOMER_ON', 'HELPER_MERCHANT_ON', 'HELPER_WORK_ON', 'HELPER_LOOK', 'HELPER_TIPS_ON', 'HELPER_TIP_LIMITS']
 const before = (await api('GET', '/admin/settings')).items.filter(i => KEYS.includes(i.key))
 const restore = Object.fromEntries(KEYS.map(k => { const i = before.find(x => x.key === k); return [k, i?.source === 'admin' ? i.value : ''] }))
-await api('PUT', '/admin/settings', { values: { HELPER_CUSTOMER_ON: 'true', HELPER_MERCHANT_ON: 'true', HELPER_WORK_ON: 'true', HELPER_LOOK: 'pet' } })
+await api('PUT', '/admin/settings', { values: { HELPER_CUSTOMER_ON: 'true', HELPER_MERCHANT_ON: 'true', HELPER_WORK_ON: 'true', HELPER_LOOK: 'pet', HELPER_TIPS_ON: 'false', HELPER_TIP_LIMITS: '' } })
 
 try {
   // ---- a visitor on a phone ----
@@ -199,6 +201,49 @@ try {
   expect(await cashier.locator(tid('helper-go')).count() === 0, 'no 带我去 to a page they cannot open')
   await shot(cashier, 'fh4-cashier')
   step('an order taker hears that only the owner opens 角色权限, with no link')
+
+  // ---- the hippo speaks when the owner stops (§12), with the platform's stop made short ----
+  await api('PUT', '/admin/settings', { values: { HELPER_TIPS_ON: 'true', HELPER_TIP_LIMITS: 'idle:4,4,4 gap:0,0,0 day:20,20,20' } })
+  const pet = await open({ width: 1366, height: 860 })
+  await login(pet, 'owner1')
+  await pet.goto(BASE + '/merchant/menu')
+  await pet.waitForSelector(tid('helper-fab'))
+  await pet.focus(tid('menu-search'))
+  await pet.waitForTimeout(11000)
+  expect(await pet.locator(tid('helper-bubble')).count() === 0, 'nothing while a box has the cursor (ZS40)')
+  await pet.evaluate(() => document.activeElement.blur())
+  await pet.keyboard.press('Shift')
+  await pet.waitForSelector(`${tid('helper-bubble')}[data-tip=intro]`, { timeout: 15000 })
+  expect((await pet.locator(tid('helper-bubble')).innerText()).includes('我是小河马'), 'the hello first (ZS49)')
+  await shot(pet, 'fh5-hello')
+  await pet.click(tid('helper-hello-ok'))
+  await pet.keyboard.press('Shift')
+  await pet.waitForSelector(`${tid('helper-bubble')}[data-tip^="t.m."]`, { timeout: 15000 })
+  const first = await pet.getAttribute(tid('helper-bubble'), 'data-tip')
+  expect((await pet.locator(tid('helper-bubble-text')).innerText()).length > 8, 'it says something')
+  await shot(pet, 'fh5-tip')
+  await pet.click(tid('helper-bubble-ok'))
+  await pet.keyboard.press('Shift')
+  await pet.waitForSelector(`${tid('helper-bubble')}[data-tip^="t.m."]:not([data-tip="${first}"])`, { timeout: 15000 })
+  const second = await pet.getAttribute(tid('helper-bubble'), 'data-tip')
+  const url = pet.url()
+  await pet.click(tid('helper-bubble-go'))
+  await pet.waitForFunction(u => location.href !== u || !!document.querySelector('.hs-ring'), url, { timeout: 8000 })
+  const mine = await (await pet.request.fetch(BASE + '/api/v1/help/me', { headers: { 'X-Requested-With': 'waimai-web', 'X-Session': 'staff' } })).json()
+  expect(mine.intro_done && mine.seen[first]?.outcome === 'ok' && mine.seen[second]?.outcome === 'clicked' && mine.tips_today >= 2, `kept on the server: ${JSON.stringify(mine.seen)}`)
+  step(`the hello, then a tip of the page (${first}) heard with 知道了, the next (${second}) leads there; kept on the server`)
+  await pet.goto(BASE + '/merchant/menu')
+  await pet.waitForSelector(tid('helper-fab'))
+  await pet.click(tid('helper-fab'))
+  await pet.click(tid('helper-menu'))
+  await pet.click(tid('helper-tips-quiet'))
+  await pet.keyboard.press('Escape')
+  await pet.waitForTimeout(11000)
+  expect(await pet.locator(tid('helper-bubble')).count() === 0, '安静: not a word (ZS50)')
+  const quiet = await (await pet.request.fetch(BASE + '/api/v1/help/me', { headers: { 'X-Requested-With': 'waimai-web', 'X-Session': 'staff' } })).json()
+  expect(quiet.tips === 'quiet', `quiet kept: ${quiet.tips}`)
+  step('安静 in the ⋯ menu: nothing more, kept on the server')
+  await api('PUT', '/admin/settings', { values: { HELPER_TIP_LIMITS: '' } })
 
   // ---- the platform takes it away ----
   await api('PUT', '/admin/settings', { values: { HELPER_MERCHANT_ON: 'false' } })

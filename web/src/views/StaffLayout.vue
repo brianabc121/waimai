@@ -71,6 +71,7 @@ import './start/startStrings'
 import { guide, loadGuide } from '../onboarding'
 import { loadMemberBrief, memberBrief, memberDay } from '../stickers'
 import { tones } from '../tones'
+import { todo } from '../help/todo'
 import { keepGet } from '../keep'
 
 const router = useRouter(), route = useRoute()
@@ -298,6 +299,14 @@ const guidePinned = computed(() => !!myGuide.value?.pinned)
 // something is under it, and the guide under it opens it too.
 const staffBadge = computed(() => (show('/merchant/hiring') ? hireNew.value : 0) + (show('/merchant/checklists') ? ckBadge.value : 0) + (show('/merchant/requests') ? rqBadge.value : 0))
 const guideUnder = computed(() => !!myGuide.value?.listed && !guidePinned.value)
+// what the helper's hippo may remind of (docs/HELPER_DESIGN.md ZS42 ①): the
+// opening guide's required steps before the store opens, the requests
+// waiting, today's checklist tasks left
+watch(() => [myGuide.value, rqBadge.value, ckMine.value, ckLeft.value] as const, ([g, rq, mine, left]) => {
+  todo.guide = g?.preparing && g.pinned ? g.steps.filter(x => x.required && !x.done && !x.skipped).length : 0
+  todo.requests = rq
+  todo.checklists = mine ? left : 0
+}, { immediate: true })
 const settingsSubs = computed(() => show('/merchant/open-api') || show('/merchant/membership') || guideUnder.value)
 watch(() => guideUnder.value && route.path === '/merchant/start', on => { if (on) openGrps.value = { ...openGrps.value, set: true } }, { immediate: true })
 watch([() => session.branchId, owner, () => route.path], ([b, o], old) => {

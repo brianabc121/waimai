@@ -13,14 +13,31 @@ import { catalog, type Catalog } from './catalog'
 
 import type { Side } from './side'
 export type { Side } from './side'
+// what one tip has done with this person (ZS45)
+export interface TipSeen { shown: number; ignored: number; last: string | null; outcome: '' | 'clicked' | 'ok' | 'ignored' | 'never' }
 export interface Prefs {
   state: 'on' | 'today_off' | 'off'
   off_until?: string | null
   side: '' | 'left' | 'right'
   y: number | null
   look: '' | 'pet' | 'plain'
+  // the hippo's tips (§12): how many (ZS50), the week of quiet (ZS46), the
+  // hello (ZS49), today's count by the person's own day (ZS44), each tip
+  tips: '' | 'more' | 'quiet'
+  quiet_until: string | null
+  ignored_run: number
+  intro_done: boolean
+  tips_day: string
+  tips_today: number
+  last_tip_at: string | null
+  seen: Record<string, TipSeen>
+  // what a customer's tips may ask of the server (has:orders)
+  facts?: string[] | null
 }
-const DEFAULT: Prefs = { state: 'on', off_until: null, side: '', y: null, look: '' }
+const DEFAULT: Prefs = {
+  state: 'on', off_until: null, side: '', y: null, look: '',
+  tips: '', quiet_until: null, ignored_run: 0, intro_done: false, tips_day: '', tips_today: 0, last_tip_at: null, seen: {},
+}
 
 export const helper = reactive({
   side: '' as Side | '',
@@ -75,18 +92,38 @@ async function loadPrefs() {
     void save({ state: mine.state, off_until: mine.off_until, side: mine.side, look: mine.look, ...(mine.y !== null ? { y: mine.y } : {}) })
     return
   }
-  helper.prefs = { state: p.state, off_until: p.off_until ?? null, side: p.side, y: p.y ?? null, look: p.look }
+  helper.prefs = { ...DEFAULT, ...p, off_until: p.off_until ?? null, y: p.y ?? null, seen: p.seen ?? {} }
 }
 
 // save keeps a change: on the server for someone signed in, here otherwise
-async function save(change: Record<string, unknown>) {
+export async function save(change: Record<string, unknown>) {
   edits++
-  if (helper.who === 'v' || !helper.who) {
+  if (visitor()) {
     try { localStorage.setItem(LOCAL, JSON.stringify(helper.prefs)) } catch { /* nothing to keep it in */ }
     return
   }
   await put(path(), change).catch(() => null)
 }
+// visitor: not signed in; their settings and the tips they heard stay in this browser
+export const visitor = () => helper.who === 'v' || !helper.who
+// tipPath: where a signed-in person's heard tips are kept (§12)
+export const tipPath = () => helper.who.startsWith('s') ? '/help/tips' : '/customer/helper/tips'
+
+// setTips: 偶尔 / 多一点 / 安静 (ZS50); hello: the hello was said (ZS49);
+// unquiet: 想听提示点这里 ends the week of quiet (ZS46)
+export function setTips(tips: Prefs['tips']) {
+  helper.prefs = { ...helper.prefs, tips }
+  void save({ tips: tips || 'some' })
+}
+export function hello(quiet: boolean) {
+  helper.prefs = { ...helper.prefs, intro_done: true, ...(quiet ? { tips: 'quiet' as const } : {}) }
+  void save(quiet ? { intro_done: true, tips: 'quiet' } : { intro_done: true })
+}
+export function unquiet() {
+  helper.prefs = { ...helper.prefs, quiet_until: null, ignored_run: 0, ...(helper.prefs.tips === 'quiet' ? { tips: '' as const } : {}) }
+  void save({ clear_quiet: true, tips: helper.prefs.tips || 'some' })
+}
+export const resting = () => !!helper.prefs.quiet_until && new Date(helper.prefs.quiet_until).getTime() > Date.now()
 
 // setSide is called by the layouts as the route changes.
 export function setSide(side: Side | '') {
@@ -111,6 +148,8 @@ export function hidden(): boolean {
   return p.state === 'today_off' && !!p.off_until && new Date(p.off_until).getTime() > Date.now()
 }
 export const look = () => helper.prefs.look || helper.cat?.look || 'pet'
+// said: what the hippo said that opened the panel (ZS48: 小河马说：……)
+export const said = reactive({ text: '', go: '' })
 
 export function openPanel(query = '') {
   if (!platformOn()) return

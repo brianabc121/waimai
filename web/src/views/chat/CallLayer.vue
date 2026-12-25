@@ -92,7 +92,7 @@ onBeforeUnmount(() => window.removeEventListener('resize', clamp))
 <template>
   <template v-if="call">
     <button v-if="calls.small" ref="bubble" type="button" class="call-bubble" :class="call.state" :style="{ left: pos.x + 'px', top: pos.y + 'px', visibility: pos.x < 0 ? 'hidden' : 'visible' }"
-      :aria-label="t('rc.call_open')" data-testid="call-bubble" :data-state="call.state" @pointerdown="down" @pointermove="move" @pointerup="up" @pointercancel="drag = null">
+      :aria-label="t('rc.call_open')" data-testid="call-bubble" data-help-quiet :data-state="call.state" @pointerdown="down" @pointermove="move" @pointerup="up" @pointercancel="drag = null">
       <svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor"><path d="M6.6 3.5h2.6l1.3 3.6-1.8 1.4a12 12 0 0 0 5.800 5.800l1.4-1.800 3.600 1.300v2.600a2 2 0 0 1-2.200 2A16.500 16.500 0 0 1 4.600 5.700a2 2 0 0 1 2-2.200z" /></svg>
       <span>{{ status }}</span>
     </button>

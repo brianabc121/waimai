@@ -583,8 +583,9 @@ func (a *App) CloseAccount(ctx context.Context, customerID int64, confirm string
 			`DELETE FROM community_profiles WHERE customer_id=$1`,
 			`DELETE FROM customer_avatars WHERE customer_id=$1`,
 			`DELETE FROM customer_favorites WHERE customer_id=$1`,
-			// the helper's switch and place (docs/HELPER_DESIGN.md §16.1)
+			// the helper's switch and place, and the tips they heard (docs/HELPER_DESIGN.md §16.1)
 			`DELETE FROM helper_prefs WHERE account_kind='customer' AND account_id=$1`,
+			`DELETE FROM helper_tip_seen WHERE account_kind='customer' AND account_id=$1`,
 			// the notes they wrote and kept to tap again (docs/NOTE_MEMORY_DESIGN.md §7)
 			`DELETE FROM note_memory WHERE owner_kind='customer' AND owner_id=$1`,
 			`DELETE FROM customer_sessions WHERE customer_id=$1`,

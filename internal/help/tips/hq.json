@@ -1,0 +1,6 @@
+{
+  "side": "hq",
+  "tips": [
+    {"id": "t.h.any.search", "kind": "trick", "if": ["desktop"], "text": "fh.tip.search", "from": "2026-12-25"}
+  ]
+}

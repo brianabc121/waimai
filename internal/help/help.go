@@ -29,7 +29,7 @@ import (
 	"sync"
 )
 
-//go:embed catalog/*.json texts.json
+//go:embed catalog/*.json texts.json tips/*.json
 var files embed.FS
 
 // Sides are the four sides of the app that have a helper in its first
@@ -165,6 +165,7 @@ type Served struct {
 	Side    string          `json:"side"`
 	Version string          `json:"version"`
 	Entries []Entry         `json:"entries"`
+	Tips    []Tip           `json:"tips"`
 	Texts   map[string]Text `json:"texts"`
 }
 
@@ -211,13 +212,14 @@ var texts map[string]Text
 var (
 	loadOnce sync.Once
 	loaded   map[string]*Side
+	tipFiles map[string]*TipFile
 	served   map[string][]byte
 	versions map[string]string
 	loadErr  error
 )
 
 func load() {
-	loaded, served, versions = map[string]*Side{}, map[string][]byte{}, map[string]string{}
+	loaded, tipFiles, served, versions = map[string]*Side{}, map[string]*TipFile{}, map[string][]byte{}, map[string]string{}
 	tb, err := files.ReadFile("texts.json")
 	if err == nil {
 		err = json.Unmarshal(tb, &texts)
@@ -241,25 +243,42 @@ func load() {
 			loadErr = fmt.Errorf("help: %s.json says it is the %q side", side, s.Side)
 			return
 		}
+		// the side's tips (§12.5): none when it has no file
+		tf := &TipFile{Side: side, Tips: []Tip{}}
+		pb, err := files.ReadFile("tips/" + side + ".json")
+		if err == nil {
+			if err := json.Unmarshal(pb, tf); err != nil {
+				loadErr = fmt.Errorf("help: tips/%s.json: %w", side, err)
+				return
+			}
+			if tf.Side != side {
+				loadErr = fmt.Errorf("help: tips/%s.json says it is the %q side", side, tf.Side)
+				return
+			}
+			tipFiles[side] = tf
+		}
 		named := map[string]Text{}
+		var keys []string
 		for i := range s.Entries {
-			for _, k := range keysOf(&s.Entries[i]) {
-				if t, ok := texts[k]; ok {
-					named[k] = t
-					for _, r := range refsOf(t) {
-						if rt, ok := texts[r]; ok {
-							named[r] = rt
-						}
+			keys = append(keys, keysOf(&s.Entries[i])...)
+		}
+		for _, k := range append(keys, tipKeys(tf)...) {
+			if t, ok := texts[k]; ok {
+				named[k] = t
+				for _, r := range refsOf(t) {
+					if rt, ok := texts[r]; ok {
+						named[r] = rt
 					}
 				}
 			}
 		}
 		h := sha256.New()
 		h.Write(b)
+		h.Write(pb)
 		nb, _ := json.Marshal(named) // map keys come sorted
 		h.Write(nb)
 		v := hex.EncodeToString(h.Sum(nil)[:6])
-		out, err := json.Marshal(Served{Side: s.Side, Version: v, Entries: s.Entries, Texts: named})
+		out, err := json.Marshal(Served{Side: s.Side, Version: v, Entries: s.Entries, Tips: tf.Tips, Texts: named})
 		if err != nil {
 			loadErr = err
 			return
@@ -383,6 +402,7 @@ func Check() []string {
 		}
 	}
 	bad = append(bad, sameWords(sides, ids)...)
+	checkTips(ids, add)
 	sort.Strings(bad)
 	return bad
 }

@@ -113,6 +113,17 @@ export async function takeMe(e: Entry, router: Router) {
   look(0)
 }
 
+// firstHere: the first of the entry's steps whose place is on the page now (-1: none)
+export const firstHere = (e: Entry) => (e.steps ?? []).findIndex(st => anchorsOf(st.anchor).length > 0)
+
+// walkHere walks the entry's steps from the first one on this page, without
+// going anywhere (the hippo's 看看在哪 on the page a tip is about, ZS48)
+export function walkHere(e: Entry, from: number) {
+  stop()
+  walk.entry = e; walk.waiting = false; walk.box = null; walk.on = ''
+  look(Math.max(0, from))
+}
+
 // look waits for step i's place, then lights it up
 function look(i: number) {
   stop()

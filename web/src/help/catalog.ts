@@ -5,6 +5,7 @@
 // helper answers at once and offline; asked again once in a while.
 import { has, shown, t } from '../i18n'
 import type { Reachable } from './reach'
+import type { Limits, Tip } from './idle'
 
 // Text: written in the catalog (zh, en, perhaps more), or the key of a text
 // of the app (web/src/help/catalogStrings.ts), whose every language comes
@@ -35,6 +36,9 @@ export interface Catalog {
   side: string
   version: string
   entries: Entry[]
+  // the hippo's tips on this side and how often it may say them (§12)
+  tips?: Tip[]
+  tip_limits?: Limits
   texts: Record<string, Record<string, string>>
 }
 
