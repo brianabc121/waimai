@@ -591,6 +591,9 @@ func (a *App) EditPost(ctx context.Context, branchID, postID int64, in PostIn) e
 	if err := notMeetupPost(ctx, a.DB, postID); err != nil {
 		return err
 	}
+	if err := notYpPost(ctx, a.DB, postID); err != nil {
+		return err
+	}
 	chk, err := a.checkText(ctx, in.Body, true)
 	if err != nil {
 		return err
@@ -749,6 +752,9 @@ func videoForOut(ctx context.Context, tx pgx.Tx, was []byte, media []PostMedia) 
 func (a *App) DeletePost(ctx context.Context, branchID, postID int64) error {
 	return a.inTx(ctx, func(tx pgx.Tx) error {
 		if err := notMeetupPost(ctx, tx, postID); err != nil {
+			return err
+		}
+		if err := notYpPost(ctx, tx, postID); err != nil {
 			return err
 		}
 		var raw []byte
@@ -1258,6 +1264,13 @@ func (a *App) visiblePost(ctx context.Context, v PostViewer, id int64) (*postRow
 		}
 		return nil, err
 	}
+	// an entry's post: while its entry is out (docs/YELLOW_PAGES_DESIGN.md HY30)
+	if ok, err := ypPostSees(ctx, a.DB, p.ID, v.CustomerID); err != nil || !ok {
+		if err == nil {
+			err = errPostNotFound
+		}
+		return nil, err
+	}
 	// a group's own post: its groups' members alone (PROFILE_MOMENTS_DESIGN §7.8, §11.2)
 	if p.Audience == "groups" {
 		ok, err := groupPostSees(ctx, a.DB, p.ID, v.CustomerID)
@@ -1533,6 +1546,9 @@ func (a *App) LikePost(ctx context.Context, customerID, postID int64, on bool) (
 		if err := groupPostGate(ctx, tx, postID, customerID, false); err != nil {
 			return err
 		}
+		if err := ypPostGate(ctx, tx, postID, customerID, on); err != nil {
+			return err
+		}
 		// one blocked by the writer, or who blocked them, cannot like it, as
 		// they cannot comment (§8.5, review 58fcf7d L6)
 		if on && writer != 0 && writer != customerID {
@@ -1679,6 +1695,9 @@ func (a *App) AddComment(ctx context.Context, customerID, postID int64, in Comme
 			return Err(http.StatusConflict, "COMMENTS_OFF", "comments are switched off for this post")
 		}
 		if err := groupPostGate(ctx, tx, postID, customerID, true); err != nil {
+			return err
+		}
+		if err := ypPostGate(ctx, tx, postID, customerID, false); err != nil {
 			return err
 		}
 		// one blocked by the writer, or who blocked them, sees nothing to comment on (§8.5)

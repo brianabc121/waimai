@@ -730,9 +730,10 @@ func (a *App) mayWrite(ctx context.Context, tx pgx.Tx, customerID int64, kind st
 	case "post", "video":
 		// (a video is for a post of the day: begun, its post follows, so the
 		// pause between two posts is for the post)
-		// a meetup's post, and a 晒一晒, counts when it goes to the feed (docs/MEETUP_DESIGN.md HZ13, HZ37)
+		// a meetup's post, and a 晒一晒, counts when it goes to the feed (docs/MEETUP_DESIGN.md HZ13, HZ37);
+		// an entry of the directory's too (it has its own limits, docs/YELLOW_PAGES_DESIGN.md HY25)
 		if err := tx.QueryRow(ctx, `SELECT count(*), max(created_at) FROM posts WHERE customer_id=$1 AND created_at > now() - interval '1 day'
-				AND (meetup_id IS NULL AND shot_of IS NULL OR plaza <> '')`,
+				AND (meetup_id IS NULL AND shot_of IS NULL AND yp_id IS NULL OR plaza <> '')`,
 			customerID).Scan(&today, &last); err != nil {
 			return nil, rules, err
 		}

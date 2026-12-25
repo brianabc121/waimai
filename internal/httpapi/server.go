@@ -907,6 +907,7 @@ func (s *Server) Router() *gin.Engine {
 	s.groupRunRoutes(auth)
 	s.ownGroupRoutes(api, admin)
 	s.meetupRoutes(api, admin)
+	s.ypRoutes(api, admin)
 	s.storeMeetupRoutes(auth)
 	s.hireRoutes(api, auth, admin)
 	s.hirePersonRoutes(api, admin)
