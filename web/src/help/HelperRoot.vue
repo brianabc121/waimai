@@ -38,7 +38,7 @@ function looked() {
   near.lift = near.covered ? near.lift : lift(x, root.value)
 }
 
-const showButton = computed(() => !!helper.side && platformOn() && !hidden() && !isDesk(route.path) &&
+const showButton = computed(() => !!helper.side && platformOn() && helper.known && !hidden() && !isDesk(route.path) &&
   !(calls.call && !calls.small) && !near.covered && !helper.panel)
 const bottom = computed(() => {
   const mine = helper.prefs.y !== null ? helper.prefs.y * window.innerHeight : 16
