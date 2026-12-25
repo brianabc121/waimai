@@ -2490,3 +2490,81 @@ func TestPricingCheckGroupRefund(t *testing.T) {
 		}
 	}
 }
+
+// TG-S1–TG-S7, TG-S9 (docs/PRICING_CHECK.md §2.2r, docs/MALL_ADS_DESIGN.md
+// §7.3–§7.5): what a click on an ad costs, worked by hand. Scores are bid
+// (centavos) × quality (hundredths); prices in centavos.
+func TestPricingCheckSamplesTg(t *testing.T) {
+	// TG-S1 a search for 奶茶, floor ₱2.00, two places:
+	// 茶屿 ₱5.00 × 1.30 = 6.50, 小满 ₱6.00 × 0.90 = 5.40, 椰林 ₱3.00 × 1.10 = 3.30,
+	// 糖水阿婆 ₱2.50 × 0.70 = 1.75 below the floor.
+	if s := TgScore(500, 130); s != 65000 {
+		t.Fatalf("TG-S1 茶屿's score %d, hand-worked 6.50", s)
+	}
+	if s := TgScore(250, 70); s >= 200*100 {
+		t.Fatalf("TG-S1 糖水阿婆's score %d is not below the floor 2.00", s)
+	}
+	// 茶屿: 5.40 ÷ 1.30 = 4.1538 → 4.16 + 0.01 = 4.17
+	if p := TgPrice(TgScore(600, 90), 130, 500, 200); p != 417 {
+		t.Fatalf("TG-S1 茶屿 pays %d, hand-worked 4.17", p)
+	}
+	// 小满: 3.30 ÷ 0.90 = 3.6667 → 3.67 + 0.01 = 3.68
+	if p := TgPrice(TgScore(300, 110), 90, 600, 200); p != 368 {
+		t.Fatalf("TG-S1 小满 pays %d, hand-worked 3.68", p)
+	}
+	// TG-S2 nobody next: bid ₱3.00, quality 1.00, floor ₱1.00 → ₱1.00
+	if p := TgPrice(0, 100, 300, 100); p != 100 {
+		t.Fatalf("TG-S2 alone pays %d, hand-worked 1.00", p)
+	}
+	// TG-S3 two at ₱4.00 × 1.00: 4.00 ÷ 1.00 + 0.01 = 4.01 > 4.00 → ₱4.00
+	if p := TgPrice(TgScore(400, 100), 100, 400, 100); p != 400 {
+		t.Fatalf("TG-S3 pays %d, hand-worked 4.00 (the bid)", p)
+	}
+	// TG-S4 ₱2.50 × 0.70 = 1.75 < 2.00: out; ₱3.00 × 0.70 = 2.10 ≥ 2.00: in
+	if TgScore(250, 70) >= 20000 || TgScore(300, 70) < 20000 {
+		t.Fatalf("TG-S4 scores %d and %d against the floor 2.00", TgScore(250, 70), TgScore(300, 70))
+	}
+	// TG-S5 is the day's budget (297.50 + 4.17 = 301.67 > 300.00: not charged),
+	// worked in internal/app (TestTgBudgetLastClick).
+	// TG-S6 the quality: score 4.6 → E 1.1; city 4% (4 of 100), 800 shows and
+	// 40 clicks → (40 + 10) ÷ (800 + 250) = 4.76% → 1.19; the word in a
+	// dish's name → R 1.2; q = 1.1 × 1.19 × 1.2 = 1.5708 → 1.57
+	e, ok := TgExperience(4.6, false)
+	c := TgClickRate(40, 800, 4, 100)
+	if !ok || e != 110 || c != 119 || TgQuality(e, c, 120) != 157 {
+		t.Fatalf("TG-S6 E %d, C %d, q %d; hand-worked 1.10, 1.19, 1.57", e, c, TgQuality(e, c, 120))
+	}
+	// the rest of E's table, C with nothing to go on and its bounds, R's distances
+	for _, x := range []struct {
+		r    float64
+		made bool
+		e    int
+		ok   bool
+	}{{4.8, false, 120, true}, {4.7, false, 110, true}, {4.5, false, 110, true}, {4.4, false, 100, true},
+		{4.0, false, 100, true}, {3.9, false, 80, true}, {3.5, false, 80, true}, {3.4, false, 0, false}, {5.0, true, 100, true}} {
+		if e, ok := TgExperience(x.r, x.made); e != x.e || ok != x.ok {
+			t.Fatalf("TG21 score %.1f (made %v): E %d %v, want %d %v", x.r, x.made, e, ok, x.e, x.ok)
+		}
+	}
+	// a new plan 1.00; 0 clicks of 1,000 shown in a 4% city: 10 ÷ 1,250 = 0.8% → 0.2, kept at 0.8;
+	// 200 of 1,000: 210 ÷ 1,250 = 16.8% → 4.2, kept at 1.2
+	if TgClickRate(0, 0, 4, 100) != 100 || TgClickRate(0, 1000, 4, 100) != 80 || TgClickRate(200, 1000, 4, 100) != 120 || TgClickRate(5, 50, 0, 0) != 100 {
+		t.Fatalf("TG22 C: %d %d %d %d", TgClickRate(0, 0, 4, 100), TgClickRate(0, 1000, 4, 100), TgClickRate(200, 1000, 4, 100), TgClickRate(5, 50, 0, 0))
+	}
+	if TgReachNearby(2000) != 110 || TgReachNearby(2001) != 100 || TgReachNearby(5000) != 100 || TgReachNearby(5001) != 90 {
+		t.Fatal("TG23 R at 2 km and 5 km")
+	}
+	// 4.8 × 1.00 × 1.1 = 1.32; 0.8 × 1.2 × 0.9 = 0.864 → 0.86; 1.1 × 1.05 × 1.1 = 1.2705 → 1.27
+	if TgQuality(120, 100, 110) != 132 || TgQuality(80, 120, 90) != 86 || TgQuality(110, 105, 110) != 127 {
+		t.Fatalf("TG20 q: %d %d %d", TgQuality(120, 100, 110), TgQuality(80, 120, 90), TgQuality(110, 105, 110))
+	}
+	// TG-S7 and TG-S9 are who is next, worked in internal/app (TestTgPlaces);
+	// TG-S9's price: 3.30 ÷ 1.30 = 2.5385 → 2.54 + 0.01 = 2.55
+	if p := TgPrice(TgScore(300, 110), 130, 500, 200); p != 255 {
+		t.Fatalf("TG-S9 pays %d, hand-worked 2.55", p)
+	}
+	// never below the floor: next 1.00 × 1.00 over 1.50 → 0.6667 → 0.67 + 0.01 = 0.68 < 1.00 → 1.00
+	if p := TgPrice(TgScore(100, 100), 150, 300, 100); p != 100 {
+		t.Fatalf("TG26 floor: %d", p)
+	}
+}

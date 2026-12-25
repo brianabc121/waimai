@@ -388,6 +388,7 @@ extend({
   'ad.task.rota_open_notice': ['排班：一天没人回复的换班作废、缺人班推给同岗位', 'Rota: lapse unanswered swaps, tell the post about open shifts'], 'ad.count.rota_open_notice': ['处理 {n} 项', '{n} handled'],
   'ad.task.fee_notes': ['平台服务费通知（月账单、费率上调）', 'Platform fee notices (monthly statements, rates going up)'], 'ad.count.fee_notes': ['通知 {n} 条', '{n} sent'],
   'ad.task.fee_watch': ['平台服务费欠费巡查（拖欠到期、放行到期、提醒）', 'Platform fee watch (standing too long, a pass ending, reminders)'], 'ad.count.fee_watch': ['变化 {n} 本账', '{n} books changed'],
+  'ad.task.tg_charge': ['竞价推广点击费整点记账', 'Sponsored listings: click fees booked on the hour'], 'ad.count.tg_charge': ['记账 {n} 张', '{n} entries'],
   'ad.task.stock_alerts': ['库存提醒（偏低、自动售罄和恢复）', 'Stock alerts (low, sold out by stock, back)'], 'ad.count.stock_alerts': ['提醒 {n} 样', '{n} told'],
   'ad.task.stock_daily': ['今日限量补货、日均用量', 'Daily refills and daily use'], 'ad.count.stock_daily': ['补货和重算 {n} 处', '{n} refilled or worked out'],
   'ad.task.open_api_roll': ['开放接口统计归并和清理', 'Open API counts folded and pruned'], 'ad.count.open_api_roll': ['{n} 行', '{n} rows'],
