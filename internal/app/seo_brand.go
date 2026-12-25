@@ -81,7 +81,7 @@ func (a *App) brandOutlets(ctx context.Context, slug, reqOrigin, lang string) (*
 			continue
 		}
 		x, ok := found[s.brand.ID]
-		if !ok || !x.pb.indexable() || x.pb.HireOnly {
+		if !ok || !x.pb.indexable() || !x.pb.sells() {
 			continue
 		}
 		x.s, x.home = s, a.home(&x.pb, reqOrigin)

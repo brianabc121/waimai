@@ -38,7 +38,7 @@ var meetupSEOSQL = `m.audience = 'public' AND NOT m.approve AND m.place_kind <> 
 	AND (m.host_kind = 'customer' AND ` + writerOKSQL(false, "m.customer_id") + `
 		OR m.host_kind = 'brand' AND EXISTS (SELECT 1 FROM brands hbr JOIN branches hb ON hb.id = hbr.branch_id AND hb.deleted_at IS NULL
 			JOIN merchants hm ON hm.id = hb.merchant_id AND hm.deleted_at IS NULL
-			WHERE hbr.id = m.brand_id AND hbr.status = 'active' AND hm.status <> 'suspended' AND (hb.opened_at IS NOT NULL OR 'hire' = ANY (hb.service_modes))))
+			WHERE hbr.id = m.brand_id AND hbr.status = 'active' AND hm.status <> 'suspended' AND (hb.opened_at IS NOT NULL OR 'hire' = ANY (hb.service_modes) OR 'homes' = ANY (hb.service_modes))))
 	AND NOT EXISTS (SELECT 1 FROM plazas pz WHERE pz.id = m.plaza_id AND pz.seo_plaza_off)
 	AND coalesce((SELECT pc.meetup_mode FROM plaza_countries pc WHERE pc.country_code = m.country_code), 'open') <> 'off'`
 

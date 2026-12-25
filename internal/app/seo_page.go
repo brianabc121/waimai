@@ -121,7 +121,7 @@ var (
 	postPath = regexp.MustCompile(`^/p/([0-9]+)/?$`)
 	// publicPagePath are the pages PageHead answers, with or without a
 	// language; deploy/nginx.conf sends the same ones to /__page.
-	publicPagePath = regexp.MustCompile(`^(/(zh-Hant|zh|en|th|vi|fr|ar|es|ru|ja|my|km))?(/((mall/)?s/[^/]+(/offers)?|offers|jobs(/[0-9]+)?|p/[0-9]+|mall/[a-z]{2}(/[a-z0-9-]+(/[a-z0-9_-]+)?)?|mall/b/[a-z0-9-]+|jobs/[a-z]{2}/[a-z0-9-]+(/[a-z0-9_-]+)?|market(/[0-9]+|/[a-z]{2}/[a-z0-9-]+(/[a-z0-9_-]+)?)?|plaza(/[a-z]{2}/[a-z0-9-]+)?|u/[a-z0-9]{3,40}|news(/[0-9]+|/author/[a-z0-9-]+|/about|/policy|/topic/[a-z0-9-]+|/china|/world|/[a-z]{2}(/[a-z0-9-]+)?)?|ship(/[a-z]{2})?|events(/[A-Za-z0-9]{8}|/[a-z]{2}/[a-z0-9-]+)?|rates(/about|/[a-zA-Z]{3}-[a-zA-Z]{3})?|directory(/[A-Za-z0-9]{8}|/[a-z]{2}/[a-z0-9-]+(/[a-z][a-z0-9-]{1,30})?)?)?/?)?$`)
+	publicPagePath = regexp.MustCompile(`^(/(zh-Hant|zh|en|th|vi|fr|ar|es|ru|ja|my|km))?(/((mall/)?s/[^/]+(/offers)?|offers|jobs(/[0-9]+)?|p/[0-9]+|mall/[a-z]{2}(/[a-z0-9-]+(/[a-z0-9_-]+)?)?|mall/b/[a-z0-9-]+|jobs/[a-z]{2}/[a-z0-9-]+(/[a-z0-9_-]+)?|market(/[0-9]+|/[a-z]{2}/[a-z0-9-]+(/[a-z0-9_-]+)?)?|plaza(/[a-z]{2}/[a-z0-9-]+)?|u/[a-z0-9]{3,40}|news(/[0-9]+|/author/[a-z0-9-]+|/about|/policy|/topic/[a-z0-9-]+|/china|/world|/[a-z]{2}(/[a-z0-9-]+)?)?|ship(/[a-z]{2})?|events(/[A-Za-z0-9]{8}|/[a-z]{2}/[a-z0-9-]+)?|homes(/[A-Za-z0-9]{8}|/b/[A-Za-z0-9]{8}|/(rent|sale|biz)/[a-z]{2}/[a-z0-9-]+(/(studio|1br|2br|3br))?)?|rates(/about|/[a-zA-Z]{3}-[a-zA-Z]{3})?|directory(/[A-Za-z0-9]{8}|/[a-z]{2}/[a-z0-9-]+(/[a-z][a-z0-9-]{1,30})?)?)?/?)?$`)
 	// shipPath is 寄快递, the comparison of forwarders (docs/PARCEL_DESIGN.md §4.1), for a country or all
 	shipPath = regexp.MustCompile(`^/ship(/([a-z]{2}))?/?$`)
 )
@@ -180,8 +180,12 @@ func (a *App) PageHead(ctx context.Context, reqOrigin, host, uri, visitorLang st
 	// 黄页 (docs/YELLOW_PAGES_DESIGN.md §14)
 	yp := ypPagePath.FindStringSubmatch(rest)
 	yd := ypDirPath.FindStringSubmatch(rest)
+	// 房屋 (docs/HOMES_DESIGN.md §15; homes_seo.go)
+	hp := housePagePath.FindStringSubmatch(rest)
+	hb := houseBuildingPath.FindStringSubmatch(rest)
+	hc := homesPath.FindStringSubmatch(rest)
 	if m == nil && jm == nil && pm == nil && !jobs && mp == nil && jp == nil && !market && kp == nil && lm == nil && zp == nil && up == nil && nw == nil && sp == nil && bm == nil &&
-		ep == nil && ec == nil && xr == nil && yp == nil && yd == nil {
+		ep == nil && ec == nil && xr == nil && yp == nil && yd == nil && hp == nil && hb == nil && hc == nil {
 		return nil, nil
 	}
 	site, err := a.SiteFor(ctx, host)
@@ -255,6 +259,15 @@ func (a *App) PageHead(ctx context.Context, reqOrigin, host, uri, visitorLang st
 	case yd != nil:
 		kind = "plaza"
 		h, err = p.ypDirPage(yd[2], yd[3], yd[5])
+	case hp != nil:
+		kind = "plaza"
+		h, err = p.house(hp[1])
+	case hb != nil:
+		kind = "plaza"
+		h, err = p.houseBuilding(hb[1])
+	case hc != nil:
+		kind = "plaza"
+		h, err = p.homes(hc[2], hc[3], hc[4], hc[6])
 	default:
 		kind = "post"
 		id, _ := strconv.ParseInt(pm[1], 10, 64)
@@ -451,6 +464,10 @@ func (p *page) storePage(b *pageBrand, offers bool) (*PageHead, error) {
 	}
 	if b.HireOnly {
 		return p.hireOnlyPage(h, b, sf, name, in, here)
+	}
+	if b.HomesOnly {
+		// a real estate agent (docs/HOMES_DESIGN.md §23.9; homes_seo.go)
+		return p.homesOnlyPage(h, b, sf, name, in, here)
 	}
 	services := p.services(br.DeliveryEnabled, br.PickupEnabled)
 	hours := p.hours(br.OpenTime, br.CloseTime)
@@ -898,7 +915,7 @@ func (p *page) mallHome() (*PageHead, error) {
 		if !b.Main {
 			b.Domain = ""
 		}
-		if !b.indexable() || plaza == 0 || b.HireOnly {
+		if !b.indexable() || plaza == 0 || !b.sells() {
 			continue // the mall's stores sell (a merchant who only hires is in the jobs)
 		}
 		if p.lang != "zh" && p.lang != "zh-Hant" && nameEn != "" {

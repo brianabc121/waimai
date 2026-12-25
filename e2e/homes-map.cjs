@@ -292,6 +292,28 @@ await ann.click(tid('homes-map-toggle'))
 await ann.waitForSelector(tid('homes-map-phone'), { state: 'detached' })
 step('on a phone 地图 shows the map in place of the list, 列表 gives it back')
 
+// ---- a city's address, as search engines are given it (§23.9) ----
+// someone far from Makati opens /homes/rent/ph/<makati>/1br from a search:
+// that city, 租房 and one bedroom chosen; another tab keeps the city and the bedrooms
+const cityUrl = `/homes/rent/ph/${makati.slug}/1br`
+const first = await (await fetch(BASE + cityUrl)).text()
+expect(first.includes(`<link rel="canonical" href="`) && first.includes(`${cityUrl}"`) && first.includes('Makati'), 'the city page comes with its address and its first screen')
+const far = await open({ width: 1440, height: 900 }, { latitude: 10.3157, longitude: 123.8854 })
+const asked = far.waitForResponse(r => /\/api\/v1\/homes\/list\?/.test(r.url()) && r.url().includes(`plaza=${makati.id}`))
+await far.goto(BASE + cityUrl)
+const listUrl = (await asked).url()
+expect(listUrl.includes('tab=rent') && listUrl.includes('beds=1'), `the list asked is Makati's one-bedroom homes to rent: ${listUrl}`)
+await far.waitForSelector(tid('homes-list'))
+await search(far, word)
+const oneBed = await cards(far)
+expect(oneBed.includes(code) && same.every(c => oneBed.includes(c)) && !oneBed.includes(twoBed), `one bedroom: ${oneBed}`)
+expect((await far.locator(`${tid('homes-f-beds')}:visible`).first().innerText()).includes('1 房'), 'the bedrooms filter says 1 房')
+expect((await far.locator(`${tid('homes-loc')}:visible`).first().innerText()).includes('Makati'), 'the city is Makati')
+await far.click(`${tid('homes-tab')}[data-tab="sale"]:visible`)
+await far.waitForURL(u => u.pathname === `/homes/sale/ph/${makati.slug}/1br`)
+await shot(far, 'homes-map-09-city')
+step(`${cityUrl} from a search far away: Makati, 租房, 1 房 chosen (${oneBed.length} homes, not the two-bedroom); 买房 goes to /homes/sale/ph/${makati.slug}/1br`)
+
 // ---- the platform renames the building and merges a second one into it ----
 // (the same tower, written as another building by someone: straight in)
 const second = sql(`INSERT INTO house_buildings (code, country_code, plaza_id, name, keys, area, lat, lng)
