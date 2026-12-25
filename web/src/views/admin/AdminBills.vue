@@ -21,18 +21,26 @@ import '../../bills'
 // The back office is Chinese and English only.
 extend({
   'ad.mb.tab': ['商家余额', 'Merchant balances'],
-  'ad.mb.hint': ['平台券补贴在订单完成时记进商家余额，是平台欠商户的钱。它和平台服务费是两本独立的账，不会自动抵扣：要么打款给商户，要么在这里手动转去充服务费（两边各记一笔，各带备注）。订单完成后又退款，平台券不再补的部分跟着退款从余额收回；余额已经打款或转走、不够收回时记成负数，以后进来的补贴先补上，补平之前不能打款或转出。',
-    'The platform coupon discounts of an order go into the merchant\'s balance as the order is completed: money the platform owes it. The balance and the platform service fees are two books kept apart, and nothing is set against the fees by itself: transfer the money to the merchant, or move some to its fees here by hand (one line on each side, each with its note). When a completed order is refunded, what the platform\'s coupons no longer pay for comes back out of the balance with the refund; a balance already transferred or moved goes below 0 by it, is filled first by what comes in next, and nothing leaves it until then.'],
+  'ad.mb.hint': ['平台券补贴在订单完成时记进商家余额，是平台欠商户的钱。它和平台服务费是两本独立的账，不会自动抵扣：要么打款给商户，要么在这里手动转去充服务费或推广金（两边各记一笔，各带备注）。订单完成后又退款，平台券不再补的部分跟着退款从余额收回；余额已经打款或转走、不够收回时记成负数，以后进来的补贴先补上，补平之前不能打款或转出。',
+    'The platform coupon discounts of an order go into the merchant\'s balance as the order is completed: money the platform owes it. The balance and the platform service fees are two books kept apart, and nothing is set against the fees by itself: transfer the money to the merchant, or move some to its fees or its ads credit here by hand (one line on each side, each with its note). When a completed order is refunded, what the platform\'s coupons no longer pay for comes back out of the balance with the refund; a balance already transferred or moved goes below 0 by it, is filled first by what comes in next, and nothing leaves it until then.'],
   'ad.mb.search': ['搜商户名', 'Merchant name'], 'ad.mb.go': ['搜索', 'Search'], 'ad.mb.saved': ['已记下', 'Recorded'], 'ad.mb.undone': ['已撤销', 'Taken back'],
   'ad.mb.c.merchant': ['商户', 'Merchant'], 'ad.mb.c.balance': ['商家余额', 'Balance'], 'ad.mb.c.in': ['平台券补贴入账', 'Coupon discounts in'], 'ad.mb.c.back': ['退款收回', 'Taken back by refunds'],
   'ad.mb.neg': ['退款收回时余额不够，欠 {v}；以后进来的补贴先补上', 'Refunds took back more than it held: {v} short, filled first by what comes in next'],
   'ad.mb.c.paid': ['已打款', 'Transferred'], 'ad.mb.c.to_fee': ['已转去充服务费', 'Moved to fees'], 'ad.mb.c.fee_due': ['现在欠服务费', 'Fees owed now'],
   'ad.mb.prepaid': ['预存 {v}', '{v} paid ahead'],
-  'ad.mb.payout': ['打款', 'Transfer'], 'ad.mb.fee': ['转去充服务费', 'Move to fees'],
+  'ad.mb.payout': ['打款', 'Transfer'], 'ad.mb.fee': ['转去充服务费', 'Move to fees'], 'ad.mb.tg': ['转去充推广金', 'Move to ads credit'],
+  'ad.mb.c.to_tg': ['已转去充推广金', 'Moved to ads credit'],
   'ad.mb.none': ['还没有商户有商家余额。', 'No merchant has a balance yet.'],
   'ad.mb.f.payout': ['从 {m} 的商家余额打款', 'Transfer out of the balance of {m}'],
   'ad.mb.f.fee': ['把 {m} 的商家余额转去充平台服务费', 'Move some of the balance of {m} to its platform fees'],
   'ad.mb.f.payout_hint': ['先线下转账，再在这里记下：商家余额减少这么多。', 'Transfer the money first, then record it here: the balance goes down by this much.'],
+  'ad.mb.f.tg': ['把 {m} 的商家余额转去充推广金', 'Move some of the balance of {m} to its ads credit'],
+  'ad.mb.f.tg_hint': ['不转账，只动账：商家余额减少这么多，推广金那边入账同样多，各记一笔。推广金只能付推广的点击费，不抵服务费；转错了在下面撤销，推广金已经花掉、退掉的撤不回。',
+    'No money moves, only the books: the balance goes down by this much and the ads credit gets as much, one line on each side. Ads credit pays only for clicks and never for the fees; one moved by mistake is taken back below, except what the credit already spent or paid back.'],
+  'ad.mb.f.tg_note': ['推广金那边的备注', 'Note on the ads credit\'s line'],
+  'ad.mb.f.tg_note_default': ['商家余额转入', 'Moved in from the merchant balance'], 'ad.mb.f.note_tg_default': ['用于充值推广金', 'To top up the ads credit'],
+  'ad.mb.k.tg': ['提现充推广金', 'Moved to ads credit'], 'ad.mb.n.tg': ['推广金：{v}', 'Ads credit: {v}'],
+  'ad.mb.e.TG_REVOKE_SHORT': ['推广金可用的不够撤：最多 {v}（已经花掉、退掉的撤不回）', 'The ads credit does not hold this much: at most {v} (what it spent or paid back cannot come back)'],
   'ad.mb.f.fee_hint': ['不转账，只动账：商家余额减少这么多，服务费那边入账同样多，各记一笔。超过欠费的部分算预存。',
     'No money moves, only the books: the balance goes down by this much and the fees get as much paid in, one line on each side. What is over the fees owed stays there paid ahead.'],
   'ad.mb.f.now': ['商家余额 {b} · 现在欠服务费 {d}', 'Balance {b} · fees owed now {d}'],
@@ -51,7 +59,7 @@ extend({
   'ad.mb.n.balance': ['商家余额：{v}', 'Balance: {v}'], 'ad.mb.n.fee': ['服务费：{v}', 'Fees: {v}'], 'ad.mb.n.ref': ['{d} 转账 · {ref}', 'Transferred {d} · {ref}'],
   'ad.mb.s.done': ['有效', 'Stands'], 'ad.mb.s.revoked': ['已撤销', 'Taken back'], 'ad.mb.s.why': ['原因：{v}', 'Why: {v}'],
   'ad.mb.revoke': ['撤销', 'Take back'], 'ad.mb.revoke_why': ['撤销原因', 'Why it is taken back'],
-  'ad.mb.revoke_hint': ['撤销会记一张反向凭证：钱回到商家余额；转去充服务费的，服务费那边同时改回去。', 'Taking it back writes a reversing entry: the money returns to the balance, and a move to the fees is undone in the fee book too.'],
+  'ad.mb.revoke_hint': ['撤销会记一张反向凭证：钱回到商家余额；转去充服务费、充推广金的，那边同时改回去（推广金已经花掉、退掉的撤不回）。', 'Taking it back writes a reversing entry: the money returns to the balance, and a move to the fees or the ads credit is undone there too (what the ads credit spent or paid back cannot come back).'],
   'ad.mb.carried': ['之前的结算带过来的', 'Carried over from earlier statements'],
   'ad.mb.st_more': ['只列最近 {n} 张；搜商户名或店名看它的全部。', 'The newest {n} only: search a merchant\'s or a store\'s name for all of its own.'],
   'ad.mb.statements': ['平台券结算单', 'Coupon statements'], 'ad.mb.statements_hint': ['每月 1 号把上个月已完成订单的平台券补贴汇总成一张结算单，用来对账；这些钱在订单完成时已经进了商家余额。',
@@ -122,15 +130,16 @@ function viewStore(s: StoreBill) { setAdminView({ id: s.branch_id, name: s.name,
 
 // Taking money out of a balance: what is open is one merchant's balance of
 // one currency, as a transfer or as a move to its fees.
-const taking = ref<{ b: MerchantBalance; kind: 'payout' | 'fee' } | null>(null)
-const f = reactive({ amount: '', paid_on: today, transfer_ref: '', note: '', fee_note: '' })
+const taking = ref<{ b: MerchantBalance; kind: 'payout' | 'fee' | 'tg' } | null>(null)
+const f = reactive({ amount: '', paid_on: today, transfer_ref: '', note: '', fee_note: '', tg_note: '' })
 const feeDue = (b: MerchantBalance) => (b.fee_due ?? 0) < 0 ? t('ad.mb.prepaid', { v: money(-(b.fee_due ?? 0), b.currency) }) : money(b.fee_due ?? 0, b.currency)
-function take(b: MerchantBalance, kind: 'payout' | 'fee') {
+function take(b: MerchantBalance, kind: 'payout' | 'fee' | 'tg') {
   error.value = ''; note.value = ''
   // a move to the fees starts at what is owed, a transfer at all there is
   const start = kind === 'fee' && (b.fee_due ?? 0) > 0 ? Math.min(b.balance, b.fee_due ?? 0) : b.balance
   Object.assign(f, { amount: String(toMajor(start)), paid_on: today, transfer_ref: '',
-    note: kind === 'fee' ? t('ad.mb.f.note_default') : '', fee_note: kind === 'fee' ? t('ad.mb.f.fee_note_default') : '' })
+    note: kind === 'fee' ? t('ad.mb.f.note_default') : kind === 'tg' ? t('ad.mb.f.note_tg_default') : '', fee_note: kind === 'fee' ? t('ad.mb.f.fee_note_default') : '',
+    tg_note: kind === 'tg' ? t('ad.mb.f.tg_note_default') : '' })
   taking.value = { b, kind }
 }
 // one save at a time, and the same key while it is the same content: a
@@ -147,6 +156,9 @@ async function saveTake() {
   if (x.kind === 'payout') {
     if (!f.paid_on || !f.transfer_ref.trim()) { error.value = t('ad.mb.e.ref'); return }
     body.paid_on = f.paid_on; body.transfer_ref = f.transfer_ref.trim()
+  } else if (x.kind === 'tg') {
+    if (f.note.trim().length < 2 || f.tg_note.trim().length < 2) { error.value = t('ad.mb.e.notes'); return }
+    body.tg_note = f.tg_note.trim()
   } else {
     if (f.note.trim().length < 2 || f.fee_note.trim().length < 2) { error.value = t('ad.mb.e.notes'); return }
     body.fee_note = f.fee_note.trim()
@@ -174,7 +186,9 @@ async function saveRevoke() {
   try {
     await post(`/admin/merchant-withdrawals/${w.id}/revoke`, body, { 'Idempotency-Key': revokeKeys.for({ id: w.id, ...body }) })
     revokeKeys.done(); revoking.value = null; why.value = ''; await load(); note.value = t('ad.mb.undone')
-  } catch (e) { error.value = (e as Error).message } finally { saving.value = false }
+  } catch (e) {
+    error.value = e instanceof ApiError && has('ad.mb.e.' + e.code) ? t('ad.mb.e.' + e.code, { v: money(Number(e.details?.most ?? 0), w.currency), on: '' }) : (e as Error).message
+  } finally { saving.value = false }
 }
 async function showOrders(s: Settlement) {
   if (orders.value[s.id]) { delete orders.value[s.id]; return }
@@ -226,7 +240,7 @@ async function showOrders(s: Settlement) {
       <div class="card" style="padding:0;overflow:auto">
         <table class="data" data-testid="amb-balances">
           <thead><tr><th>{{ t('ad.mb.c.merchant') }}</th><th class="r">{{ t('ad.mb.c.balance') }}</th><th class="r">{{ t('ad.mb.c.in') }}</th><th class="r">{{ t('ad.mb.c.back') }}</th><th class="r">{{ t('ad.mb.c.paid') }}</th>
-            <th class="r">{{ t('ad.mb.c.to_fee') }}</th><th class="r">{{ t('ad.mb.c.fee_due') }}</th><th></th></tr></thead>
+            <th class="r">{{ t('ad.mb.c.to_fee') }}</th><th class="r">{{ t('ad.mb.c.to_tg') }}</th><th class="r">{{ t('ad.mb.c.fee_due') }}</th><th></th></tr></thead>
           <tbody>
             <template v-for="b in balances" :key="b.merchant_id + b.currency">
               <tr data-testid="amb-balance" :data-merchant="b.merchant_id" :data-currency="b.currency">
@@ -235,11 +249,12 @@ async function showOrders(s: Settlement) {
                   <div v-if="b.balance < 0" class="small owed" data-testid="amb-owed">{{ t('ad.mb.neg', { v: money(-b.balance, b.currency) }) }}</div></td>
                 <td class="r">{{ money(b.coupon_in, b.currency) }}</td><td class="r" data-testid="amb-back">{{ money(b.taken_back ?? 0, b.currency) }}</td>
                 <td class="r">{{ money(b.paid_out, b.currency) }}</td>
-                <td class="r">{{ money(b.to_fee, b.currency) }}</td><td class="r" data-testid="amb-fee-due">{{ feeDue(b) }}</td>
+                <td class="r">{{ money(b.to_fee, b.currency) }}</td><td class="r" data-testid="amb-to-tg">{{ money(b.to_tg ?? 0, b.currency) }}</td><td class="r" data-testid="amb-fee-due">{{ feeDue(b) }}</td>
                 <td class="r nowrap"><button class="btn small primary" :disabled="!(b.balance > 0)" data-testid="amb-payout" @click="take(b, 'payout')">{{ t('ad.mb.payout') }}</button>
-                  <button class="btn small" :disabled="!(b.balance > 0)" data-testid="amb-fee" @click="take(b, 'fee')">{{ t('ad.mb.fee') }}</button></td>
+                  <button class="btn small" :disabled="!(b.balance > 0)" data-testid="amb-fee" @click="take(b, 'fee')">{{ t('ad.mb.fee') }}</button>
+                  <button class="btn small" :disabled="!(b.balance > 0)" data-testid="amb-tg" @click="take(b, 'tg')">{{ t('ad.mb.tg') }}</button></td>
               </tr>
-              <tr v-if="taking?.b.merchant_id === b.merchant_id && taking?.b.currency === b.currency"><td colspan="8">
+              <tr v-if="taking?.b.merchant_id === b.merchant_id && taking?.b.currency === b.currency"><td colspan="9">
                 <form class="stack" style="gap:8px" data-testid="amb-form" :data-kind="taking.kind" @submit.prevent="saveTake">
                   <div><b>{{ t('ad.mb.f.' + taking.kind, { m: b.merchant_name ?? '' }) }}</b>
                     <div class="small muted">{{ t(`ad.mb.f.${taking.kind}_hint`) }}</div>
@@ -253,13 +268,14 @@ async function showOrders(s: Settlement) {
                     </template>
                     <template v-else>
                       <label class="field grow"><span>{{ t('ad.mb.f.note') }}</span><input v-model="f.note" maxlength="200" required data-testid="amb-note" /></label>
-                      <label class="field grow"><span>{{ t('ad.mb.f.fee_note') }}</span><input v-model="f.fee_note" maxlength="200" required data-testid="amb-fee-note" /></label>
+                      <label v-if="taking.kind === 'tg'" class="field grow"><span>{{ t('ad.mb.f.tg_note') }}</span><input v-model="f.tg_note" maxlength="200" required data-testid="amb-tg-note" /></label>
+                      <label v-else class="field grow"><span>{{ t('ad.mb.f.fee_note') }}</span><input v-model="f.fee_note" maxlength="200" required data-testid="amb-fee-note" /></label>
                     </template>
                     <button class="btn primary" :disabled="saving" data-testid="amb-save">{{ t('ad.mb.f.save') }}</button><button type="button" class="btn" @click="taking = null">{{ t('cancel') }}</button>
                   </div>
                 </form></td></tr>
             </template>
-            <tr v-if="!balances.length"><td colspan="7" class="muted">{{ t('ad.mb.none') }}</td></tr>
+            <tr v-if="!balances.length"><td colspan="9" class="muted">{{ t('ad.mb.none') }}</td></tr>
           </tbody>
         </table>
       </div>
@@ -279,7 +295,8 @@ async function showOrders(s: Settlement) {
                 <td class="small">
                   <div v-if="w.kind === 'payout' && w.paid_on">{{ t('ad.mb.n.ref', { d: w.paid_on, ref: w.transfer_ref ?? '' }) }}</div>
                   <div v-if="w.note" data-testid="amb-w-note">{{ t('ad.mb.n.balance', { v: w.note }) }}</div>
-                  <div v-if="w.fee_note" data-testid="amb-w-fee-note">{{ t('ad.mb.n.fee', { v: w.fee_note }) }}</div></td>
+                  <div v-if="w.fee_note" data-testid="amb-w-fee-note">{{ t('ad.mb.n.fee', { v: w.fee_note }) }}</div>
+                  <div v-if="w.tg_note" data-testid="amb-w-tg-note">{{ t('ad.mb.n.tg', { v: w.tg_note }) }}</div></td>
                 <td class="small">{{ w.by }}</td>
                 <td><span class="tag" :class="{ ok: w.status === 'done' }">{{ t('ad.mb.s.' + w.status) }}</span>
                   <div v-if="w.status === 'revoked'" class="small muted">{{ t('ad.mb.s.why', { v: w.revoke_note ?? '' }) }}</div></td>

@@ -198,7 +198,7 @@ func TestTgRefusals(t *testing.T) {
 	// the store sees what the platform did, not which administrator
 	page, err := a.MerchantTg(ctx, s.branchID, "")
 	noErr(t, err)
-	if page.Currency != "PHP" || len(page.Wallets) != 1 || page.Wallets[0].Available != 30000 || page.Wallets[0].PaidIn != 30000 {
+	if page.Currency != "PHP" || page.Timezone == "" || len(page.Wallets) != 1 || page.Wallets[0].Available != 30000 || page.Wallets[0].PaidIn != 30000 {
 		t.Fatalf("the store's page: %+v", page)
 	}
 	for _, p := range page.Topups.Topups {

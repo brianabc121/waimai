@@ -1086,6 +1086,7 @@ func (a *App) tgLines(ctx context.Context, platform bool, merchantID int64, curr
 // its requests to be paid back.
 type TgPage struct {
 	Currency string        `json:"currency"`
+	Timezone string        `json:"timezone"` // the store's, for the times on the page
 	Wallets  []TgWallet    `json:"wallets"`
 	Lines    []TgLine      `json:"lines"`
 	Topups   *TgTopupList  `json:"topups"`
@@ -1102,7 +1103,7 @@ func (a *App) MerchantTg(ctx context.Context, branchID int64, currency string) (
 	if err != nil {
 		return nil, err
 	}
-	out := &TgPage{Currency: strings.ToUpper(strings.TrimSpace(currency))}
+	out := &TgPage{Currency: strings.ToUpper(strings.TrimSpace(currency)), Timezone: b.Timezone}
 	if out.Currency == "" {
 		out.Currency = b.Currency
 	}
