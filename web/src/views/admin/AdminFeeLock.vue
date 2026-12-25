@@ -9,7 +9,7 @@ import { ApiError, api, post, put } from '../../api'
 import { type FeeBook, type FeeSummary, feeEventText } from '../../fees'
 import { feeTime } from '../../feeLock'
 import { has, money, t, toMajor } from '../../i18n'
-import { clock, dayOf, fromInput } from '../staff/time'
+import { clock, dayOf, fromInput, toInput } from '../staff/time'
 import './feeLockStrings'
 
 const props = defineProps<{ summary: FeeSummary }>()
@@ -22,8 +22,12 @@ const pf = reactive({ until: '', note: '' })
 const base = () => `/admin/fees/merchants/${props.summary.merchant_id}`
 const said = (e: unknown) => e instanceof ApiError && has('ad.fee.k.e.' + e.code) ? t('ad.fee.k.e.' + e.code) : (e as Error).message
 
+// All of the limit it has, its end too: with the end left out, changing the
+// amount of a limit for some weeks made it one for good (review d70f746 F18-5).
 function openOwn(b: FeeBook) {
-  own.value = b; of.limit = b.own && b.limit != null ? String(toMajor(b.limit)) : ''; of.until = ''; of.note = ''; error.value = ''
+  const has = b.own && b.limit != null
+  own.value = b; error.value = ''
+  of.limit = has ? String(toMajor(b.limit!)) : ''; of.until = has && b.own_until ? toInput(b.own_until, TZ) : ''; of.note = has ? b.own_note ?? '' : ''
 }
 async function saveOwn() {
   if (busy.value || !own.value) return
@@ -60,6 +64,8 @@ async function endPass() {
   try { emit('changed', await api<FeeSummary>('DELETE', base() + '/pass')) } catch (e) { error.value = said(e) } finally { busy.value = false }
 }
 const day = (iso?: string) => iso ? dayOf(iso, TZ) : ''
+// Manila's clock, as the forms say
+const until = (iso?: string) => feeTime(iso, TZ)
 </script>
 
 <template>
@@ -67,7 +73,7 @@ const day = (iso?: string) => iso ? dayOf(iso, TZ) : ''
     <div class="row wrap" style="gap:10px;align-items:center">
       <b>{{ t('ad.fee.k.m.title') }}</b>
       <span v-if="summary.locked" class="tag bad" data-testid="afee-lock-locked">{{ t('ad.fee.k.tag.locked') }}</span>
-      <span v-if="summary.pass_until" class="tag warn" data-testid="afee-lock-pass">{{ t('ad.fee.k.m.pass', { time: feeTime(summary.pass_until), by: summary.pass_by ?? '', note: summary.pass_note ?? '' }) }}</span>
+      <span v-if="summary.pass_until" class="tag warn" data-testid="afee-lock-pass">{{ t('ad.fee.k.m.pass', { time: until(summary.pass_until), by: summary.pass_by ?? '', note: summary.pass_note ?? '' }) }}</span>
       <span class="grow"></span>
       <button v-if="summary.stopped && !summary.pass_until" type="button" class="btn small" data-testid="afee-pass" @click="openPass">{{ t('ad.fee.k.m.pass_go') }}</button>
       <button v-if="summary.pass_until" type="button" class="btn small" :disabled="busy" data-testid="afee-pass-end" @click="endPass">{{ t('ad.fee.k.m.pass_end') }}</button>
@@ -79,7 +85,7 @@ const day = (iso?: string) => iso ? dayOf(iso, TZ) : ''
         <span v-if="b.own_note" class="muted small"> · {{ b.own_note }}</span></span>
       <span v-else>{{ t('ad.fee.k.m.default', { v: money(b.limit, b.currency) }) }}</span>
       <span v-if="b.locked" class="tag bad">{{ t('ad.fee.k.m.locked', { why: t('ad.fee.k.why.' + (b.lock_why || 'limit')), d: day(b.locked_at) }) }}</span>
-      <span v-else-if="b.grace_until" class="tag warn">{{ t('ad.fee.k.m.grace', { time: feeTime(b.grace_until) }) }}</span>
+      <span v-else-if="b.grace_until" class="tag warn">{{ t('ad.fee.k.m.grace', { time: until(b.grace_until) }) }}</span>
       <span v-else-if="b.level" class="tag warn">{{ t('ad.fee.k.tag.l' + b.level) }}</span>
       <span v-if="b.due > 0 && b.oldest_at" class="muted small">{{ t('ad.fee.k.oldest', { d: day(b.oldest_at) }) }}</span>
       <span class="grow"></span>
@@ -89,7 +95,7 @@ const day = (iso?: string) => iso ? dayOf(iso, TZ) : ''
     <template v-if="summary.events?.length">
       <button type="button" class="btn link small" data-testid="afee-lock-events-open" @click="showEvents = !showEvents">{{ t('ad.fee.k.ev') }} ({{ summary.events.length }}) {{ showEvents ? '▴' : '▾' }}</button>
       <ul v-if="showEvents" class="events" data-testid="afee-lock-events">
-        <li v-for="e in summary.events" :key="e.id" :data-kind="e.kind"><span class="muted">{{ day(e.at) }} {{ clock(e.at, TZ) }}</span> {{ feeEventText(e, money, feeTime) }}
+        <li v-for="e in summary.events" :key="e.id" :data-kind="e.kind"><span class="muted">{{ day(e.at) }} {{ clock(e.at, TZ) }}</span> {{ feeEventText(e, money, until) }}
           <span v-if="e.by || e.note" class="muted small"> · {{ e.by }}<template v-if="e.note">：{{ e.note }}</template></span></li>
       </ul>
     </template>

@@ -121,6 +121,19 @@ export function cleanLook(def: ThemeDef, look: ThemeLook, channel: Channel = 'de
   return out
 }
 
+// filledLook is a look with every page setting of the template: one put in
+// the template after the look was kept is at its default, as the server
+// fills it in when it keeps a draft (normalizeSettings). Two looks are
+// compared, and what changed between them said, only so: a draft put back by
+// hand to what guests see never compared equal to it, and the new setting
+// was listed as a change the owner had not made (review d70f746 F15+F16-15).
+// (the blocks have theirs from fullSections)
+export function filledLook(def: ThemeDef, look: ThemeLook, channel: Channel = 'delivery'): ThemeLook {
+  const settings = { ...(look.settings ?? {}) }
+  for (const s of def.settings) if (!(s.id in settings)) settings[s.id] = defaultOf(s, channel)
+  return { ...look, settings }
+}
+
 // typedHex is a colour as the owner typed it, as the look keeps it
 // (#rrggbb, small letters): "#abc" and either without the "#" are taken too;
 // null for anything else

@@ -764,12 +764,8 @@ func (a *App) FeeStatementNotesAt(ctx context.Context, now time.Time, merchantID
 	return a.feeStatementNotesAt(ctx, now, merchantID)
 }
 
-// FeeTexts are the notes of a month's fee statement and of a higher rate to come.
+// FeeStatementText is the note of a month's fee statement.
 func FeeStatementText(s *FeeStatement) string { return feeStatementText(s) }
-
-func FeeRateText(source string, kinds []string, bp *int, cap int64, capCur string, starts time.Time, tz string) string {
-	return feeRateText(source, kinds, bp, cap, capCur, starts, tz)
-}
 
 // BeginFeeLimitsTx is BeginFeeLimits in the caller's transaction: the limits
 // are the whole test database's, so the test tries it on a table it emptied

@@ -8,7 +8,7 @@ import { blob, get, post } from '../../api'
 import { sendFile } from '../../directUpload'
 import { type FeePayAccount } from '../../fees'
 import { t } from '../../i18n'
-import { shrink } from '../../photo'
+import { shrink, unreadable } from '../../photo'
 import './feePayStrings'
 
 const list = ref<FeePayAccount[]>([])
@@ -48,7 +48,7 @@ async function addCode(ev: Event) {
     const r = await sendFile<{ id: number }>('/admin/fees/files', 'fee_qr', small)
     if (f.shot) URL.revokeObjectURL(f.shot)
     f.qr = r.id; f.shot = URL.createObjectURL(small)
-  } catch (e) { error.value = (e as Error).message } finally { busy.value = false; sending.value = false }
+  } catch (e) { error.value = unreadable(e) ? t('fw.p.unread') : (e as Error).message } finally { busy.value = false; sending.value = false }
 }
 function dropCode() { if (f.shot) URL.revokeObjectURL(f.shot); f.shot = ''; f.qr = 0 }
 async function save() {

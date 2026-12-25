@@ -17,7 +17,7 @@ import '../signup/signupStrings'
 import { learnPresets, ownerTokens, presetName, takesColours, themeAuthor, themeErr, themeName, themeOfficial, themeSummary } from './catalog'
 import { devicesFor, firstDevice, type Device } from './frame'
 import { covers, offeredPresets } from './market'
-import { cleanLook, sameLook, storeThemeOf, type OwnerToken } from './themeLook'
+import { cleanLook, filledLook, sameLook, storeThemeOf, type OwnerToken } from './themeLook'
 import ThemeFrame from './ThemeFrame.vue'
 import ThemeQr from './ThemeQr.vue'
 
@@ -86,7 +86,7 @@ const preview = ref<ThemePreview | null>(null)
 const frameTheme = computed(() => def.value && look.value ? storeThemeOf(def.value, look.value, channel.value) : null)
 // own is the look to keep: what the template's page does not take here left out
 function own(l: ThemeLook): ThemeLook {
-  const c = cleanLook(def.value!, l, channel.value)
+  const c = filledLook(def.value!, cleanLook(def.value!, l, channel.value), channel.value)
   const keep = ownerTokens(l.theme, channel.value)
   for (const k of Object.keys(c.tokens ?? {})) if (!keep.includes(k as OwnerToken)) delete c.tokens![k]
   if (c.tokens && !Object.keys(c.tokens).length) delete c.tokens
@@ -153,7 +153,7 @@ const current = computed(() => {
   const c = ct.value
   if (!c) return null
   const d = themes.value.find(x => x.key === (c.draft ?? c.published).theme)
-  return d ? cleanLook(d, c.draft ?? c.published, channel.value) : null
+  return d ? filledLook(d, cleanLook(d, c.draft ?? c.published, channel.value), channel.value) : null
 })
 // nothing to keep: the look is the draft (or, with none, what guests see)
 const same = computed(() => !!look.value && !!def.value && sameLook(own(look.value), current.value))
@@ -171,7 +171,7 @@ async function use() {
   try {
     const l = own(look.value)
     const pd = themes.value.find(x => x.key === c.published.theme)
-    if (pd && sameLook(l, cleanLook(pd, c.published, channel.value))) await post(`${base()}/discard${brandQ}`)
+    if (pd && sameLook(l, filledLook(pd, cleanLook(pd, c.published, channel.value), channel.value))) await post(`${base()}/discard${brandQ}`)
     else await put(base() + brandQ, l)
     void router.push(editor)
   } catch (e) { error.value = themeErr(e) }
