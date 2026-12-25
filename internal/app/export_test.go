@@ -951,6 +951,9 @@ func (a *App) TgTokenForTest(c TgCardForTest) string {
 		Shown: time.Now().Add(-c.Age).Unix(), Nonce: tgNonce()})
 }
 
+// FxForgetForTest drops the rates page's cached answers and version.
+func FxForgetForTest() { fxForget() }
+
 // CheckWalletSince is the hourly check: what was written after a journal
 // and a posting.
 func (a *App) CheckWalletSince(ctx context.Context, journal, posting int64) ([]string, error) {

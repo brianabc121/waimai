@@ -85,7 +85,7 @@ func TestStoreMeetupsOverHTTP(t *testing.T) {
 	if st := owner.want(200, "", "GET", u+"/stats", nil); st["going"].(float64) != 1 || st["arrived"].(float64) != 0 {
 		t.Fatalf("what it brought: %v", st)
 	}
-	if n := owner.want(200, "", "GET", fmt.Sprintf("/merchant/branches/%d/meetup-badge", f.branchID), nil); n["here_new"].(float64) != 0 {
+	if n := owner.want(200, "", "GET", fmt.Sprintf("/merchant/branches/%d/badges?parts=meetups", f.branchID), nil); n["meetups"].(float64) != 0 {
 		t.Fatalf("the dot: %v", n)
 	}
 	owner.want(200, "", "POST", fmt.Sprintf("/merchant/branches/%d/meetup-seen", f.branchID), map[string]any{})

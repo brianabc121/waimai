@@ -65,9 +65,7 @@ async function load() {
 // every read goes through refreshNow: it keeps what a read failed with (the
 // signal can go while the read after a tick is on its way), where a bare
 // load() left a rejection nobody handled
-const { refreshNow } = useLive(() => `/merchant/branches/${bid}/events`, load)
-const timer = setInterval(() => { void refreshNow() }, 60000)
-onBeforeUnmount(() => clearInterval(timer))
+const { refreshNow } = useLive(() => `/merchant/branches/${bid}/events`, load, { quiet: true })
 watch(locale, () => { void refreshNow() })
 watch(() => props.active, on => { if (on) void refreshNow() })
 

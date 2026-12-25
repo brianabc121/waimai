@@ -3,6 +3,7 @@ package httpapi
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"log"
 	"net/http"
 	"slices"
@@ -110,9 +111,67 @@ type Hub struct {
 	// have been missed: what this process keeps of people is forgotten
 	// before a page asks again (app.HeardUsers)
 	heard func(ev app.Event, missed bool)
+	// lately: the hints of the last unchangedFor, so that a page whose read
+	// and stream started together is told that nothing changed in between
+	// and does not read everything twice (docs/PERFORMANCE_DESIGN.md P16).
+	// listening: hints do arrive; before that, nobody is told so.
+	lately    []heardHint
+	dropped   time.Time
+	listening bool
 	// closing ends the open streams when the server shuts down
 	closing   chan struct{}
 	closeOnce sync.Once
+}
+
+// unchangedFor is how far back a new stream is told that nothing changed,
+// and latelyMost the hints kept for it.
+const (
+	unchangedFor = 5 * time.Second
+	latelyMost   = 2000
+)
+
+// heardHint is a hint and when it came; all: every page was told to read again.
+type heardHint struct {
+	at  time.Time
+	ev  app.Event
+	all bool
+}
+
+// keep remembers a hint for a while; the caller holds the lock.
+func (h *Hub) keep(ev app.Event, all bool, now time.Time) {
+	if ev.Typing != nil {
+		return // nothing to read
+	}
+	n := 0
+	for n < len(h.lately) && now.Sub(h.lately[n].at) > unchangedFor {
+		n++
+	}
+	if len(h.lately)-n >= latelyMost {
+		h.dropped, n = h.lately[n].at, n+1
+	}
+	h.lately = append(h.lately[:0], h.lately[n:]...)
+	h.lately = append(h.lately, heardHint{at: now, ev: ev, all: all})
+}
+
+// unchanged says that this stream missed no hint in the last unchangedFor.
+func (h *Hub) unchanged(s *subscription, now time.Time) bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if !h.listening || now.Sub(h.dropped) <= unchangedFor {
+		return false
+	}
+	for _, x := range h.lately {
+		if now.Sub(x.at) <= unchangedFor && (x.all || s.matches(x.ev)) {
+			return false
+		}
+	}
+	return true
+}
+
+func (h *Hub) listens(on bool) {
+	h.mu.Lock()
+	h.listening = on
+	h.mu.Unlock()
 }
 
 func NewHub() *Hub { return &Hub{subs: map[*subscription]struct{}{}, closing: make(chan struct{})} }
@@ -152,6 +211,7 @@ func (h *Hub) publish(ev app.Event, all bool) {
 	if h.heard != nil {
 		h.heard(ev, all)
 	}
+	h.keep(ev, all, time.Now())
 	if ev.Typing != nil || ev.Chat != nil {
 		// a hint with data: "正在输入…", which a page that misses it misses
 		// for a moment; or which conversation to fetch, which the page also
@@ -217,6 +277,8 @@ func (h *Hub) listenOnce(ctx context.Context, url string) error {
 		return err
 	}
 	h.publish(app.Event{}, true)
+	h.listens(true)
+	defer h.listens(false)
 	for {
 		n, err := conn.WaitForNotification(ctx)
 		if err != nil {
@@ -248,7 +310,11 @@ func (h *Hub) serve(c *gin.Context, sub *subscription) {
 	w.Header().Set("Cache-Control", "no-cache, no-transform")
 	w.Header().Set("X-Accel-Buffering", "no")
 	w.WriteHeader(http.StatusOK)
-	_, _ = w.WriteString("retry: 3000\nevent: ready\ndata: {}\n\n")
+	ready := "{}"
+	if h.unchanged(sub, time.Now()) {
+		ready = fmt.Sprintf(`{"unchanged_s":%d}`, int(unchangedFor/time.Second))
+	}
+	_, _ = w.WriteString("retry: 3000\nevent: ready\ndata: " + ready + "\n\n")
 	w.Flush()
 
 	beat := time.NewTicker(sseHeartbeat)

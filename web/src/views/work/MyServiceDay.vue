@@ -7,7 +7,8 @@
 // the address), the conversation with the guest, and a call for help. A
 // teacher's classes (§5.11) show their rosters, to check guests in and mark
 // the ones missing.
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
+import { useEvery } from '../../live'
 import { ApiError, get, post } from '../../api'
 import { t } from '../../i18n'
 import { latest } from '../../retry'
@@ -37,9 +38,8 @@ async function load() {
     error.value = ''
   } catch (e) { if (fresh()) error.value = (e as Error).message }
 }
-let timer = 0
-onMounted(() => { void load(); timer = window.setInterval(load, 30000) })
-onBeforeUnmount(() => clearInterval(timer))
+onMounted(load)
+useEvery(30000, load)
 function go(n: number) { day.value = addDays(day.value, n); void load() }
 
 // a line done by two is on both people's day (review 5b80f72 B14-11)

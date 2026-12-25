@@ -92,6 +92,9 @@ var workerTasks = []struct {
 	{"news_sweep", newsSweepInterval},
 	// the safety alerts and the morning news pushed (§5.7)
 	{"news_push", newsPushInterval},
+	// 汇率页: the hourly read and the five years read back (docs/EXCHANGE_RATE_DESIGN.md §11.1)
+	{"fx_fetch", fxCheckEvery},
+	{"fx_backfill", fxCheckEvery},
 	// the city pages' lists each night, a city's monthly data each month (docs/GEO_DESIGN.md §6.7, §7)
 	{"geo_city", cleanupInterval},
 	// the AI check on Sundays (§8)
@@ -187,6 +190,7 @@ type Worker struct {
 	lastNewsFetch   time.Time
 	lastNewsSweep   time.Time
 	lastNewsPush    time.Time
+	lastFx          time.Time
 	lastParcelWatch time.Time
 	lastChecklists  time.Time
 	lastOpenAlerts  time.Time
@@ -460,6 +464,11 @@ func (w *Worker) tickSlow(ctx context.Context) {
 	if time.Since(w.lastNewsPush) > newsPushInterval {
 		w.runTask(ctx, "news_push", a.NewsPush)
 		w.lastNewsPush = time.Now()
+	}
+	if time.Since(w.lastFx) > fxCheckEvery {
+		w.runTask(ctx, "fx_fetch", a.FxFetchDue)
+		w.runTask(ctx, "fx_backfill", a.FxBackfillDue)
+		w.lastFx = time.Now()
 	}
 	if time.Since(w.lastCleanup) > cleanupInterval {
 		w.runTask(ctx, "cleanup", func(ctx context.Context) (int, error) { return 0, a.Cleanup(ctx) })
