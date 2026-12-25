@@ -71,6 +71,7 @@ export interface OwnRequest { id: number; who: GroupWho; note: string; inviter: 
 export interface OwnPatch {
   name?: string; intro?: string; notice?: string; speak?: 'all' | 'admins'; slow_secs?: number; join_approval?: boolean
   link_days?: number; link_max?: number; no_avatar?: boolean; members_hidden?: boolean; new_see_days?: number; invite_by_members?: boolean
+  anyway?: boolean // the name reads like a store's, and it is meant
 }
 
 export const OWN_NAME_MAX = 30, OWN_INTRO_MAX = 200, OWN_NOTICE_MAX = 500, OWN_NOTE_MAX = 50, OWN_NICK_MAX = 20
@@ -369,6 +370,8 @@ extend({
   'ug.e.GROUP_BANNED': ['你不能加入这个群', 'You cannot join this group'],
   'ug.e.GROUP_FULL': ['群满了', 'The group is full'],
   'ug.e.GROUP_PAUSED': ['平台暂停了这个群，暂时不能进人', 'The platform has paused this group. Nobody can join for now'],
+  'ug.e.THEY_BANNED': ['这个人在这个群的黑名单里，先移出黑名单', 'They are blocked from this group. Unblock them first'],
+  'ug.e.IMAGE_UNREAD': ['图片暂时没法检查，过一会儿再发', 'The picture cannot be checked right now. Try again in a while'],
   'ug.e.LINK_GONE': ['这个邀请链接失效了，请让群友再发一个', 'This invitation no longer works. Ask a member for a new one'],
   'ug.e.INVITE_OFF': ['这个群只有群主和管理员可以邀请', 'Only the owner and admins invite to this group'],
   'ug.e.NAME_RESERVED': ['群名里不能有“官方、客服、平台、河马”这类词', 'A group’s name cannot have words like “official”, “support”, “platform” or “Hippo”'],

@@ -14,243 +14,6 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
-// The store balance rules of docs/REFUND_BALANCE_DESIGN.md §11 (W1–W7),
-// checked by make pricing-check, cmd/pricecheck and every night (§10.1).
-
-// checkOrderCredit checks W4–W7 on one order; an error reading is reported
-// as a broken rule, so that nothing is skipped silently.
-func checkOrderCredit(ctx context.Context, q Querier, orderID int64) []string {
-	var bad []string
-	fail := func(f string, v ...any) { bad = append(bad, fmt.Sprintf(f, v...)) }
-	var total, paid, spent, refunded, cashPart, cashOut, toCredit, posted, branch, acctBranch int64
-	var sp, sb, spentP, spentB, partP, partB, postedP, postedB int64
-	var packPaid, keptCredit int64
-	var status, currency, acctCurrency string
-	var others int
-	err := q.QueryRow(ctx, `SELECT o.total, o.credit_paid, o.stored_principal_paid, o.stored_bonus_paid,
-		-COALESCE((SELECT sum(p.amount) FROM wallet_journals j JOIN wallet_postings p ON p.journal_id = j.id
-			JOIN wallet_accounts w ON w.id = p.account_id
-			WHERE j.order_id = o.id AND j.kind IN ('stored_spend', 'stored_return') AND w.kind = 'stored_principal'), 0),
-		-COALESCE((SELECT sum(p.amount) FROM wallet_journals j JOIN wallet_postings p ON p.journal_id = j.id
-			JOIN wallet_accounts w ON w.id = p.account_id
-			WHERE j.order_id = o.id AND j.kind IN ('stored_spend', 'stored_return') AND w.kind = 'stored_bonus'), 0),
-		COALESCE((SELECT sum(r.principal_part) FROM order_refunds r WHERE r.order_id = o.id), 0),
-		COALESCE((SELECT sum(r.bonus_part) FROM order_refunds r WHERE r.order_id = o.id), 0),
-		COALESCE((SELECT sum(p.amount) FROM wallet_journals j JOIN wallet_postings p ON p.journal_id = j.id
-			JOIN wallet_accounts w ON w.id = p.account_id
-			WHERE j.order_id = o.id AND j.kind = 'stored_refund' AND w.kind = 'stored_principal'), 0),
-		COALESCE((SELECT sum(p.amount) FROM wallet_journals j JOIN wallet_postings p ON p.journal_id = j.id
-			JOIN wallet_accounts w ON w.id = p.account_id
-			WHERE j.order_id = o.id AND j.kind = 'stored_refund' AND w.kind = 'stored_bonus'), 0),
-		o.acceptance_status, o.branch_id, o.currency,
-		-COALESCE((SELECT sum(p.amount) FROM wallet_journals j JOIN wallet_postings p ON p.journal_id = j.id
-			JOIN wallet_accounts w ON w.id = p.account_id
-			WHERE j.order_id = o.id AND j.kind IN ('spend', 'return') AND w.kind = 'store_credit'), 0),
-		COALESCE((SELECT sum(r.amount) FROM order_refunds r WHERE r.order_id = o.id), 0),
-		COALESCE((SELECT sum(r.cash_part) FROM order_refunds r WHERE r.order_id = o.id), 0),
-		COALESCE((SELECT sum(r.amount - r.to_credit) FROM order_refunds r WHERE r.order_id = o.id), 0),
-		COALESCE((SELECT sum(r.to_credit) FROM order_refunds r WHERE r.order_id = o.id), 0),
-		COALESCE((SELECT sum(p.amount) FROM wallet_journals j JOIN wallet_postings p ON p.journal_id = j.id
-			JOIN wallet_accounts w ON w.id = p.account_id
-			WHERE j.order_id = o.id AND j.kind IN ('refund', 'revoke') AND w.kind = 'store_credit'), 0),
-		COALESCE((SELECT min(w.branch_id) FROM wallet_journals j JOIN wallet_postings p ON p.journal_id = j.id
-			JOIN wallet_accounts w ON w.id = p.account_id WHERE j.order_id = o.id AND w.kind = 'store_credit'), o.branch_id),
-		COALESCE((SELECT min(w.currency) FROM wallet_journals j JOIN wallet_postings p ON p.journal_id = j.id
-			JOIN wallet_accounts w ON w.id = p.account_id WHERE j.order_id = o.id AND w.kind = 'store_credit'), o.currency),
-		(SELECT count(*) FROM wallet_journals j JOIN wallet_postings p ON p.journal_id = j.id
-			JOIN wallet_accounts w ON w.id = p.account_id
-			WHERE j.order_id = o.id AND (j.branch_id <> o.branch_id OR w.currency <> o.currency
-				OR w.scope_id NOT IN (o.branch_id, -(SELECT ob.merchant_id FROM branches ob WHERE ob.id = o.branch_id)))), o.pack_paid,
-		o.fail_kept - LEAST(o.fail_kept, CASE WHEN `+prepaidSQL+` THEN GREATEST(0, o.amount_received - o.topup_cash) ELSE 0 END)
-		FROM orders o WHERE o.id = $1`, orderID).Scan(&total, &paid, &sp, &sb, &spentP, &spentB, &partP, &partB, &postedP, &postedB,
-		&status, &branch, &currency, &spent, &refunded,
-		&cashPart, &cashOut, &toCredit, &posted, &acctBranch, &acctCurrency, &others, &packPaid, &keptCredit)
-	if err != nil {
-		return []string{"W read: " + err.Error()}
-	}
-	// W3 a balance is only used and filled at its own store, in its currency:
-	// the store's own or its merchant's shared wallet (W47)
-	if others > 0 {
-		fail("W3 %d postings on a balance of another store or currency", others)
-	}
-	// W4 the balance never pays more than the order (with what session cards
-	// paid, BK6); a closed order paid nothing from it
-	if paid < 0 || paid+packPaid > total {
-		fail("W4 paid %d from the balance and %d with cards, total %d", paid, packPaid, total)
-	}
-	// ... but what the store kept of it, closing a failed delivery for the
-	// customer's fault: kept out of what was paid in advance first, the
-	// rest out of the balance (docs/DELIVERY_FAIL_DESIGN.md SB3, §8.3)
-	if (status == "rejected" || status == "cancelled") && paid != keptCredit {
-		fail("W4 closed order still paid %d from the balance, %d of it kept", paid, keptCredit)
-	}
-	if spent != paid-sp-sb {
-		fail("W4 the books took %d from the refund balance, the order says %d", spent, paid-sp-sb)
-	}
-	// W10/W11 stored value is part of what balances paid, and the books agree
-	if sp < 0 || sb < 0 || sp+sb > paid {
-		fail("W10 stored value paid %d + %d, balances %d", sp, sb, paid)
-	}
-	if spentP != sp || spentB != sb {
-		fail("W11 the books took %d + %d from stored value, the order says %d + %d", spentP, spentB, sp, sb)
-	}
-	// W12/W13 refunds give stored value back to where it came from, never more
-	if partP > sp || partB > sb {
-		fail("W12 refunds gave back %d + %d of stored value, it paid %d + %d", partP, partB, sp, sb)
-	}
-	if refunded == total-packPaid && total-packPaid > 0 && (partP != sp || partB != sb) {
-		fail("W12 refunded in full but stored value got back %d + %d of %d + %d", partP, partB, sp, sb)
-	}
-	if postedP != partP || postedB != partB {
-		fail("W13 refunds say %d + %d went back to stored value, the books %d + %d", partP, partB, postedP, postedB)
-	}
-	// W5 refunds of every kind never exceed what was paid in money (D7
-	// counts them too); what cards paid goes back as uses (W22)
-	if refunded > total-packPaid {
-		fail("W5 refunded %d, total %d of which cards paid %d", refunded, total, packPaid)
-	}
-	// W6 the cash part follows the cash paid, and no more cash goes back than came in
-	if cashPart > total-paid-packPaid {
-		fail("W6 cash part of refunds %d, cash paid %d", cashPart, total-paid-packPaid)
-	}
-	if cashOut > total-paid-packPaid {
-		fail("W6 %d given back in cash, %d paid in cash", cashOut, total-paid-packPaid)
-	}
-	if refunded-cashPart > toCredit {
-		fail("W6 %d of refunds came from the balance but only %d went back to it", refunded-cashPart, toCredit)
-	}
-	// W7 every refund into the balance is in the books, to the cent
-	if posted+postedP+postedB != toCredit {
-		fail("W7 refunds say %d went into balances, the books %d", toCredit, posted+postedP+postedB)
-	}
-	bad = append(bad, checkOrderPayer(ctx, q, orderID)...)
-	return append(bad, checkOrderPacks(ctx, q, orderID)...)
-}
-
-// checkOrderPayer checks who paid an order from a balance
-// (docs/BALANCE_FIRST_DESIGN.md §8.1): one customer's balance pays it, the
-// one the order names (W58), and what a customer paid on their own took
-// only their own balance, at a table only while it was open and they were
-// its guest (W57); what the staff paid from it, the customer gave their code,
-// their pay code or their standing yes for (W55), and what the staff took
-// under a standing yes stayed under its cap and was told (W56).
-func checkOrderPayer(ctx context.Context, q Querier, orderID int64) []string {
-	var bad []string
-	fail := func(f string, v ...any) { bad = append(bad, fmt.Sprintf(f, v...)) }
-	var paid int64
-	var payer *int64
-	if err := q.QueryRow(ctx, `SELECT credit_paid, credit_customer_id FROM orders WHERE id=$1`, orderID).
-		Scan(&paid, &payer); err != nil {
-		return []string{"W58 read: " + err.Error()}
-	}
-	// W58 the order names its payer while a balance pays any of it, and
-	// what each customer's balance still pays of it is nothing but the payer's
-	if (paid > 0) != (payer != nil) {
-		fail("W58 the balance paid %d, the order names payer %v", paid, payer)
-	}
-	rows, err := q.Query(ctx, `SELECT w.customer_id, -sum(p.amount) FROM wallet_journals j
-		JOIN wallet_postings p ON p.journal_id = j.id JOIN wallet_accounts w ON w.id = p.account_id
-		WHERE j.order_id = $1 AND j.kind IN ('spend', 'stored_spend', 'return', 'stored_return')
-			AND w.kind IN ('store_credit', 'stored_principal', 'stored_bonus')
-		GROUP BY w.customer_id`, orderID)
-	if err != nil {
-		return append(bad, "W58 read: "+err.Error())
-	}
-	type net struct{ cust, amount int64 }
-	nets, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (net, error) {
-		var x net
-		return x, r.Scan(&x.cust, &x.amount)
-	})
-	if err != nil {
-		return append(bad, "W58 read: "+err.Error())
-	}
-	for _, x := range nets {
-		if x.amount != 0 && (payer == nil || x.cust != *payer) {
-			fail("W58 customer %d's balance pays %d of the order, its payer is %v", x.cust, x.amount, payer)
-		}
-	}
-	// W57 a customer's own payment takes their own balance; at a table, while
-	// it is open and they are its guest
-	var other, outside int
-	if err := q.QueryRow(ctx, `SELECT
-		(SELECT count(*) FROM wallet_journals j JOIN wallet_postings p ON p.journal_id = j.id
-			JOIN wallet_accounts w ON w.id = p.account_id
-			WHERE j.order_id = $1 AND j.kind IN ('spend', 'stored_spend') AND j.actor_type = 'customer'
-				AND w.customer_id IS NOT NULL AND w.customer_id IS DISTINCT FROM j.actor_id),
-		(SELECT count(*) FROM wallet_journals j JOIN dining_sessions s ON s.order_id = j.order_id
-			WHERE j.order_id = $1 AND j.kind IN ('spend', 'stored_spend') AND j.actor_type = 'customer'
-				AND (j.created_at < s.opened_at OR j.created_at > COALESCE(s.closed_at, 'infinity')
-					OR NOT EXISTS (SELECT 1 FROM table_guests g WHERE g.session_id = s.id AND g.customer_id = j.actor_id
-						AND g.first_at <= j.created_at)))`, orderID).Scan(&other, &outside); err != nil {
-		return append(bad, "W57 read: "+err.Error())
-	}
-	if other > 0 {
-		fail("W57 %d postings of a customer's own payment took another customer's balance", other)
-	}
-	if outside > 0 {
-		fail("W57 %d payments from a phone at a table that was not open, or by someone not at it", outside)
-	}
-	// W55 a balance paid on the staff's say has the customer's word for it:
-	// a code texted to the number of the customer whose balance it took,
-	// for this order (or the store, sent before it existed), the customer's
-	// own pay code given for this order, or their standing yes used on it,
-	// in the five minutes before (docs/BALANCE_FIRST_DESIGN.md §8.1). The
-	// code names the customer it was used for, and went to the number that
-	// customer has; found by the number alone, a customer who closed their
-	// account since (their number is gone from the account) had every such
-	// payment reported (review 21f1e0c B02+B03+B04-3).
-	var unasked int
-	if err := q.QueryRow(ctx, `SELECT count(DISTINCT j.id) FROM wallet_journals j
-		JOIN wallet_postings p ON p.journal_id = j.id AND p.amount < 0
-		JOIN wallet_accounts w ON w.id = p.account_id AND w.customer_id IS NOT NULL
-		JOIN customers c ON c.id = w.customer_id
-		WHERE j.order_id = $1 AND j.kind IN ('spend', 'stored_spend') AND j.actor_type IS DISTINCT FROM 'customer'
-			AND NOT EXISTS (SELECT 1 FROM wallet_verifications v WHERE v.order_id = j.order_id
-				AND v.purpose IN ('spend', 'desk_spend') AND v.customer_id = c.id AND (v.phone = c.phone OR c.closed_at IS NOT NULL)
-				AND v.consumed_at BETWEEN j.created_at - interval '5 minutes' AND j.created_at)
-			AND NOT EXISTS (SELECT 1 FROM wallet_pay_codes k WHERE k.order_id = j.order_id AND k.customer_id = c.id
-				AND k.consumed_at BETWEEN j.created_at - interval '5 minutes' AND j.created_at)
-			AND NOT EXISTS (SELECT 1 FROM wallet_auto_uses u WHERE u.order_id = j.order_id AND u.customer_id = c.id
-				AND u.created_at BETWEEN j.created_at - interval '5 minutes' AND j.created_at)`, orderID).Scan(&unasked); err != nil {
-		return append(bad, "W55 read: "+err.Error())
-	}
-	if unasked > 0 {
-		fail("W55 %d payments from a customer's balance on the staff's say without the customer's code", unasked)
-	}
-	// W56 what the staff took under a customer's standing yes: no more an
-	// order than the cap it was under, only while it was open and the
-	// customer's own, told to the customer, and in the books to the cent
-	// (journals of the same moment, of that customer)
-	var over, closedOrNot, untold, unbooked int
-	if err := q.QueryRow(ctx, `SELECT
-			count(*) FILTER (WHERE x.run > x.cap),
-			count(*) FILTER (WHERE x.created_at < a.opened_at OR a.closed_at IS NOT NULL AND x.created_at >= a.closed_at
-				OR a.customer_id <> x.customer_id),
-			count(*) FILTER (WHERE NOT EXISTS (SELECT 1 FROM customer_messages m WHERE m.id = x.message_id
-				AND m.customer_id = x.customer_id AND m.msg_key = 'store_credit_spent')),
-			count(*) FILTER (WHERE x.amount IS DISTINCT FROM (SELECT -sum(p.amount) FROM wallet_journals j
-				JOIN wallet_postings p ON p.journal_id = j.id JOIN wallet_accounts w ON w.id = p.account_id
-				WHERE j.order_id = x.order_id AND j.kind IN ('spend', 'stored_spend') AND j.created_at = x.created_at
-					AND j.actor_type IS DISTINCT FROM 'customer' AND w.customer_id = x.customer_id))
-		FROM (SELECT u.*, sum(u.amount) OVER (ORDER BY u.id) AS run FROM wallet_auto_uses u WHERE u.order_id = $1) x
-		JOIN wallet_auto_spend a ON a.id = x.auto_id`, orderID).Scan(&over, &closedOrNot, &untold, &unbooked); err != nil {
-		return append(bad, "W56 read: "+err.Error())
-	}
-	if over > 0 {
-		fail("W56 %d uses of a standing yes over the cap the order was under", over)
-	}
-	if closedOrNot > 0 {
-		fail("W56 %d uses of a standing yes not open then or not the customer's", closedOrNot)
-	}
-	if untold > 0 {
-		fail("W56 %d uses of a standing yes the customer was not told of", untold)
-	}
-	if unbooked > 0 {
-		fail("W56 %d uses of a standing yes not the same as the books", unbooked)
-	}
-	return bad
-}
-
 // CheckWallet checks the whole books (docs/BALANCE_CHECK.md §3): every
 // journal balances, stays at one store and currency and posts only to the
 // accounts its kind may (W1); every balance is the sum of its postings, its
@@ -396,28 +159,10 @@ func (a *App) checkWalletSince(ctx context.Context, sinceJ, sinceP int64) ([]str
 		}); err != nil {
 		return nil, err
 	}
-	for _, id := range orders {
-		for _, p := range checkOrderCredit(ctx, a.DB, id) {
-			fail("order %d: %s", id, p)
-		}
-		// the platform's fee of the order and its lines in the merchant's
-		// fee book (FW5–FW7, W64)
-		fees, err := checkOrderFee(ctx, a.DB, id)
-		if err != nil {
-			return nil, err
-		}
-		for _, p := range fees {
-			fail("order %d: %s", id, p)
-		}
-		// the platform's coupons on the order in its merchant's balance (W70)
-		subs, err := checkOrderSubsidy(ctx, a.DB, id)
-		if err != nil {
-			return nil, err
-		}
-		for _, p := range subs {
-			fail("order %d: %s", id, p)
-		}
+	if more, err = a.checkOrdersWallet(ctx, orders); err != nil {
+		return nil, err
 	}
+	bad = append(bad, more...)
 	if !full {
 		return bad, nil
 	}
@@ -610,10 +355,12 @@ func (a *App) CloseWalletDays(ctx context.Context) (int, error) {
 	}
 	var scopes []scope
 	// The last day that ended is the database's, which also dates the
-	// journals, not this server's clock (J12).
+	// journals, not this server's clock (J12). The first day of a book is
+	// looked for only while none of it is closed: it reads every journal
+	// (docs/RECOMPUTE_DESIGN.md CF4).
 	err := rowsEach(ctx, a.DB, `SELECT s.id, s.tz, c.day,
-			(SELECT min((j.created_at AT TIME ZONE s.tz)::date) FROM wallet_journals j
-				WHERE CASE WHEN s.id < 0 THEN j.merchant_id = -s.id ELSE COALESCE(j.branch_id, 0) = s.id END),
+			CASE WHEN c.day IS NULL THEN (SELECT min((j.created_at AT TIME ZONE s.tz)::date) FROM wallet_journals j
+				WHERE CASE WHEN s.id < 0 THEN j.merchant_id = -s.id ELSE COALESCE(j.branch_id, 0) = s.id END) END,
 			((now() - make_interval(secs => $1)) AT TIME ZONE s.tz)::date - 1
 		FROM (SELECT x.id, `+scopeTZ("x.id")+` AS tz FROM (SELECT DISTINCT scope_id AS id FROM wallet_accounts) x) s
 		LEFT JOIN wallet_days_closed c ON c.scope_id = s.id ORDER BY s.id`, []any{walletDayGrace.Seconds()}, func(r pgx.Rows) error {

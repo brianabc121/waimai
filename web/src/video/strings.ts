@@ -91,6 +91,7 @@ extend({
   'vdo.e.WAY_expired': ['24 小时没有传完，已经清掉了，重新选一次。', 'Not all sent within 24 hours, so it was removed. Pick it again.'],
   'vdo.e.WAY_cancelled': ['这条视频已经取消了。', 'This video was cancelled.'],
   'vdo.e.WAY_server': ['服务器处理时出了错，平台会看到。你也可以重新传一次。', 'The server had trouble with it, and the platform is told. You can also send it again.'],
+  'vdo.e.TAKEN_DOWN': ['带这个视频的动态被平台下架过，不能再发这个视频；申诉通过以后可以', 'The platform took down a post with this video, so it is not posted again unless your appeal is accepted'],
   'vdo.e.OTHER': ['出了点问题，再试一次。', 'Something went wrong. Try again.'],
   // choosing a part
   'vdo.c.title': ['选一段', 'Choose a part'],
@@ -151,6 +152,7 @@ export function videoError(code: string, d?: any): string {
   if (code === 'VIDEO_STAYS') return t('vdo.e.STAYS')
   if (code === 'VIDEO_FAILED') code = 'WAY_' + (d?.error || 'server')
   if (code === 'VIDEO_OFF') return t('vdo.off')
+  if (code === 'VIDEO_TAKEN_DOWN') return t('vdo.e.TAKEN_DOWN')
   if (code === 'VIDEO_DAY') return t('vdo.e.day_' + (d?.what === 'count' || d?.what === 'mins' ? d.what : 'bytes'), { limit: d?.limit ?? 0 })
   if (code === 'VIDEO_NOT_FOUND') code = 'VIDEO_STATE'
   if (CODES.includes(code)) return t('vdo.e.' + code, { mins: d?.mins ?? 30 })

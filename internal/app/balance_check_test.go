@@ -2943,7 +2943,7 @@ func TestBalanceSampleGroupRunPayFirst(t *testing.T) {
 	walletClean(t)
 }
 
-// B-S91 (W73, W76, W78; docs/MALL_ADS_DESIGN.md §9): 推广金 is paid first
+// B-S92 (W73, W76, W78; docs/MALL_ADS_DESIGN.md §9): 推广金 is paid first
 // and booked only when the platform finds the money; a photo is of one
 // transfer; what the platform takes back says why; it never goes below 0.
 //
@@ -2977,13 +2977,13 @@ func TestBalanceSampleTgTopups(t *testing.T) {
 	in := app.TgTopupInput{Amount: 200000, AccountID: acc.ID, PaidAt: &at, RefTail: "8173", ProofID: proof}
 	p1, err := a.SubmitTgTopup(ctx, owner, s.branchID, uniq("tg"), in)
 	noErr(t, err)
-	s.tg(t, "B-S91 2,000.00 sent in", tgAccts{})
+	s.tg(t, "B-S92 2,000.00 sent in", tgAccts{})
 	p1, err = a.ConfirmTgTopup(ctx, admin, p1.ID, 0, "", uniq("c"))
 	noErr(t, err)
 	if p1.Status != "confirmed" || p1.Confirmed == nil || *p1.Confirmed != 200000 {
-		t.Fatalf("B-S91 confirmed: %+v", p1)
+		t.Fatalf("B-S92 confirmed: %+v", p1)
 	}
-	s.tg(t, "B-S91 2,000.00 confirmed", tgAccts{Balance: 200000, Paid: -200000})
+	s.tg(t, "B-S92 2,000.00 confirmed", tgAccts{Balance: 200000, Paid: -200000})
 	_, err = a.ConfirmTgTopup(ctx, admin, p1.ID, 0, "", uniq("c"))
 	wantCode(t, err, "TG_TOPUP_DECIDED")
 
@@ -3007,49 +3007,49 @@ func TestBalanceSampleTgTopups(t *testing.T) {
 	wantCode(t, err, "VALIDATION")
 	p2, err = a.ConfirmTgTopup(ctx, admin, p2.ID, 48000, "到账少了 20.00 手续费", uniq("c"))
 	noErr(t, err)
-	s.tg(t, "B-S91 480.00 confirmed", tgAccts{Balance: 248000, Paid: -248000})
+	s.tg(t, "B-S92 480.00 confirmed", tgAccts{Balance: 248000, Paid: -248000})
 	r, err := a.RecordTgReceipt(ctx, admin, s.merchantID, app.TgReceiptInput{Currency: "PHP", Amount: 30000, Method: "现金",
 		Note: "业务员当面收"}, uniq("r"))
 	noErr(t, err)
 	if r.Source != "platform" || r.Status != "confirmed" {
-		t.Fatalf("B-S91 the receipt: %+v", r)
+		t.Fatalf("B-S92 the receipt: %+v", r)
 	}
-	s.tg(t, "B-S91 300.00 received in cash", tgAccts{Balance: 278000, Paid: -278000})
+	s.tg(t, "B-S92 300.00 received in cash", tgAccts{Balance: 278000, Paid: -278000})
 	_, err = a.RevokeTgTopup(ctx, admin, p2.ID, "", uniq("v"))
 	wantCode(t, err, "VALIDATION")
 	p2, err = a.RevokeTgTopup(ctx, admin, p2.ID, "其实没到账，银行退回了", uniq("v"))
 	noErr(t, err)
 	if p2.Status != "revoked" || p2.RevokeNote != "其实没到账，银行退回了" {
-		t.Fatalf("B-S91 taken back: %+v", p2)
+		t.Fatalf("B-S92 taken back: %+v", p2)
 	}
-	s.tg(t, "B-S91 480.00 taken back", tgAccts{Balance: 230000, Paid: -230000})
+	s.tg(t, "B-S92 480.00 taken back", tgAccts{Balance: 230000, Paid: -230000})
 
 	// asked back: never more than it holds, booked when it is sent
 	_, err = a.AskTgRefund(ctx, owner, s.branchID, uniq("f"), app.TgRefundAsk{Amount: 230001, SendTo: "BDO 林某 0012 3456 7890"})
 	if most := mostOf(t, err, "TG_SHORT"); most != 230000 {
-		t.Fatalf("B-S91 at most %d paid back, hand-worked 2,300.00", most)
+		t.Fatalf("B-S92 at most %d paid back, hand-worked 2,300.00", most)
 	}
 	f, err := a.AskTgRefund(ctx, owner, s.branchID, uniq("f"), app.TgRefundAsk{Amount: 230000, SendTo: "BDO 林某 0012 3456 7890"})
 	noErr(t, err)
 	_, err = a.AskTgRefund(ctx, owner, s.branchID, uniq("f"), app.TgRefundAsk{Amount: 100, SendTo: "BDO 林某 0012 3456 7890"})
 	wantCode(t, err, "TG_REFUND_WAITING")
-	s.tg(t, "B-S91 2,300.00 asked back", tgAccts{Balance: 230000, Paid: -230000})
+	s.tg(t, "B-S92 2,300.00 asked back", tgAccts{Balance: 230000, Paid: -230000})
 	key := uniq("p")
 	f, err = a.PayTgRefund(ctx, admin, f.ID, app.TgRefundPay{PaidOn: day, TransferRef: "BDO-7781"}, key)
 	noErr(t, err)
 	if f.Status != "paid" || f.Paid == nil || *f.Paid != 230000 || f.TransferRef != "BDO-7781" {
-		t.Fatalf("B-S91 paid back: %+v", f)
+		t.Fatalf("B-S92 paid back: %+v", f)
 	}
-	s.tg(t, "B-S91 2,300.00 paid back", tgAccts{Paid: -230000, Out: 230000})
+	s.tg(t, "B-S92 2,300.00 paid back", tgAccts{Paid: -230000, Out: 230000})
 	again, err := a.PayTgRefund(ctx, admin, f.ID, app.TgRefundPay{PaidOn: day, TransferRef: "BDO-7781"}, key)
 	noErr(t, err)
 	if again.ID != f.ID {
-		t.Fatalf("B-S91 the same key paid back another: %+v", again)
+		t.Fatalf("B-S92 the same key paid back another: %+v", again)
 	}
-	s.tg(t, "B-S91 the same key again", tgAccts{Paid: -230000, Out: 230000})
+	s.tg(t, "B-S92 the same key again", tgAccts{Paid: -230000, Out: 230000})
 	f, err = a.RevokeTgRefund(ctx, admin, f.ID, "转账被银行退回，钱没出去", uniq("v"))
 	noErr(t, err)
-	s.tg(t, "B-S91 the payment back taken back", tgAccts{Balance: 230000, Paid: -230000})
+	s.tg(t, "B-S92 the payment back taken back", tgAccts{Balance: 230000, Paid: -230000})
 
 	want := []tgBookLine{
 		{"tg_pay", fmt.Sprintf("tg_pay:%d", p1.ID), 200000, "tg_paid", -200000, 200000, ""},
@@ -3060,15 +3060,15 @@ func TestBalanceSampleTgTopups(t *testing.T) {
 		{"tg_refund_revoke", fmt.Sprintf("tg_refund_revoke:%d", f.ID), 230000, "tg_out", -230000, 230000, "转账被银行退回，钱没出去"},
 	}
 	if got := tgJournals(t, s.merchantID); !slices.Equal(got, want) {
-		t.Fatalf("B-S91 the 推广金's book:\n got %+v\nwant %+v", got, want)
+		t.Fatalf("B-S92 the 推广金's book:\n got %+v\nwant %+v", got, want)
 	}
 	// the other two books never moved (W77)
-	s.balance(t, "B-S91 the balance", mbAccts{})
-	s.book(t, "B-S91 the fee book", feeAccts{})
+	s.balance(t, "B-S92 the balance", mbAccts{})
+	s.book(t, "B-S92 the fee book", feeAccts{})
 	walletClean(t)
 }
 
-// B-S92 (W70, W71, W77): an administrator moves money out of a merchant's
+// B-S93 (W70, W71, W77): an administrator moves money out of a merchant's
 // balance into its 推广金, one line in each book, each with its note; taken
 // back in both at once, while the 推广金 still has it to spare.
 //
@@ -3090,9 +3090,9 @@ func TestBalanceSampleMerchantBalanceToTg(t *testing.T) {
 	admin := adminActor(t)
 	owner := hireOwner(t, s.store)
 	o := s.couponPickupOf(t, 390000, 124000, 19500)
-	s.balance(t, "B-S92 the coupon's 1,240.00", mbAccts{Balance: 124000, Coupon: -124000})
-	s.book(t, "B-S92 the fee", feeAccts{Due: 19500, Charged: -19500})
-	checked(t, "B-S92 the coupon's 1,240.00", o.ID)
+	s.balance(t, "B-S93 the coupon's 1,240.00", mbAccts{Balance: 124000, Coupon: -124000})
+	s.book(t, "B-S93 the fee", feeAccts{Due: 19500, Charged: -19500})
+	checked(t, "B-S93 the coupon's 1,240.00", o.ID)
 
 	move := app.MBWithdrawInput{Currency: "PHP", Kind: app.MBToTg, Amount: 50000, Note: "用于充值推广金", TgNote: "商家余额转入"}
 	_, err := a.WithdrawMerchantBalance(ctx, admin, s.merchantID, app.MBWithdrawInput{Currency: "PHP", Kind: app.MBToTg, Amount: 50000,
@@ -3105,53 +3105,53 @@ func TestBalanceSampleMerchantBalanceToTg(t *testing.T) {
 	w1, err := a.WithdrawMerchantBalance(ctx, admin, s.merchantID, move, key)
 	noErr(t, err)
 	if w1.Kind != app.MBToTg || w1.Note != "用于充值推广金" || w1.TgNote != "商家余额转入" || w1.FeeNote != "" {
-		t.Fatalf("B-S92 the move: %+v", w1)
+		t.Fatalf("B-S93 the move: %+v", w1)
 	}
-	s.balance(t, "B-S92 500.00 moved", mbAccts{Balance: 74000, Coupon: -124000, Tg: 50000})
-	s.tg(t, "B-S92 500.00 moved", tgAccts{Balance: 50000, FromMB: -50000})
-	s.book(t, "B-S92 500.00 moved", feeAccts{Due: 19500, Charged: -19500})
-	checked(t, "B-S92 500.00 moved", o.ID)
+	s.balance(t, "B-S93 500.00 moved", mbAccts{Balance: 74000, Coupon: -124000, Tg: 50000})
+	s.tg(t, "B-S93 500.00 moved", tgAccts{Balance: 50000, FromMB: -50000})
+	s.book(t, "B-S93 500.00 moved", feeAccts{Due: 19500, Charged: -19500})
+	checked(t, "B-S93 500.00 moved", o.ID)
 	again, err := a.WithdrawMerchantBalance(ctx, admin, s.merchantID, move, key)
 	noErr(t, err)
 	if again.ID != w1.ID {
-		t.Fatalf("B-S92 the same key moved again: %d, %d", w1.ID, again.ID)
+		t.Fatalf("B-S93 the same key moved again: %d, %d", w1.ID, again.ID)
 	}
-	s.tg(t, "B-S92 the same key again", tgAccts{Balance: 50000, FromMB: -50000})
+	s.tg(t, "B-S93 the same key again", tgAccts{Balance: 50000, FromMB: -50000})
 	_, err = a.WithdrawMerchantBalance(ctx, admin, s.merchantID, app.MBWithdrawInput{Currency: "PHP", Kind: app.MBToTg, Amount: 74001,
 		Note: "用于充值推广金", TgNote: "商家余额转入"}, uniq("m"))
 	if most := mostOf(t, err, "MB_SHORT"); most != 74000 {
-		t.Fatalf("B-S92 at most %d moved, hand-worked 740.00", most)
+		t.Fatalf("B-S93 at most %d moved, hand-worked 740.00", most)
 	}
 
 	// moved by mistake: taken back in both books
 	w1, err = a.RevokeMerchantWithdrawal(ctx, admin, w1.ID, "转错了，应该转去充服务费", uniq("v"))
 	noErr(t, err)
 	if w1.Status != "revoked" {
-		t.Fatalf("B-S92 taken back: %+v", w1)
+		t.Fatalf("B-S93 taken back: %+v", w1)
 	}
-	s.balance(t, "B-S92 taken back", mbAccts{Balance: 124000, Coupon: -124000})
-	s.tg(t, "B-S92 taken back", tgAccts{})
-	checked(t, "B-S92 taken back", o.ID)
+	s.balance(t, "B-S93 taken back", mbAccts{Balance: 124000, Coupon: -124000})
+	s.tg(t, "B-S93 taken back", tgAccts{})
+	checked(t, "B-S93 taken back", o.ID)
 
 	// moved again, 200.00 of it paid back: what left cannot come back
 	w2, err := a.WithdrawMerchantBalance(ctx, admin, s.merchantID, move, uniq("m"))
 	noErr(t, err)
-	s.balance(t, "B-S92 moved again", mbAccts{Balance: 74000, Coupon: -124000, Tg: 50000})
-	s.tg(t, "B-S92 moved again", tgAccts{Balance: 50000, FromMB: -50000})
+	s.balance(t, "B-S93 moved again", mbAccts{Balance: 74000, Coupon: -124000, Tg: 50000})
+	s.tg(t, "B-S93 moved again", tgAccts{Balance: 50000, FromMB: -50000})
 	f, err := a.AskTgRefund(ctx, owner, s.branchID, uniq("f"), app.TgRefundAsk{Amount: 20000, SendTo: "BDO 林某 0012 3456 7890"})
 	noErr(t, err)
 	day := time.Now().In(time.FixedZone("PHT", 8*3600)).Format("2006-01-02")
 	f, err = a.PayTgRefund(ctx, admin, f.ID, app.TgRefundPay{PaidOn: day, TransferRef: "BDO-2201"}, uniq("p"))
 	noErr(t, err)
-	s.tg(t, "B-S92 200.00 paid back", tgAccts{Balance: 30000, FromMB: -50000, Out: 20000})
+	s.tg(t, "B-S93 200.00 paid back", tgAccts{Balance: 30000, FromMB: -50000, Out: 20000})
 	_, err = a.RevokeMerchantWithdrawal(ctx, admin, w2.ID, "又转错了", uniq("v"))
 	if most := mostOf(t, err, "TG_REVOKE_SHORT"); most != 30000 {
-		t.Fatalf("B-S92 the 推广金 has %d to spare, hand-worked 300.00", most)
+		t.Fatalf("B-S93 the 推广金 has %d to spare, hand-worked 300.00", most)
 	}
-	s.balance(t, "B-S92 at the end", mbAccts{Balance: 74000, Coupon: -124000, Tg: 50000})
-	s.tg(t, "B-S92 at the end", tgAccts{Balance: 30000, FromMB: -50000, Out: 20000})
-	s.book(t, "B-S92 at the end", feeAccts{Due: 19500, Charged: -19500})
-	checked(t, "B-S92 at the end", o.ID)
+	s.balance(t, "B-S93 at the end", mbAccts{Balance: 74000, Coupon: -124000, Tg: 50000})
+	s.tg(t, "B-S93 at the end", tgAccts{Balance: 30000, FromMB: -50000, Out: 20000})
+	s.book(t, "B-S93 at the end", feeAccts{Due: 19500, Charged: -19500})
+	checked(t, "B-S93 at the end", o.ID)
 
 	wantMB := []mbBookLine{
 		{"mb_coupon", fmt.Sprintf("mb_coupon:o%d", o.ID), 124000, "mb_coupon", -124000, 124000, ""},
@@ -3160,7 +3160,7 @@ func TestBalanceSampleMerchantBalanceToTg(t *testing.T) {
 		{"mb_to_tg", fmt.Sprintf("mb_to_tg:%d", w2.ID), -50000, "mb_tg", 50000, 74000, "用于充值推广金"},
 	}
 	if got := mbJournals(t, s.merchantID); !slices.Equal(got, wantMB) {
-		t.Fatalf("B-S92 the balance's book:\n got %+v\nwant %+v", got, wantMB)
+		t.Fatalf("B-S93 the balance's book:\n got %+v\nwant %+v", got, wantMB)
 	}
 	wantTg := []tgBookLine{
 		{"tg_from_mb", fmt.Sprintf("tg_from_mb:%d", w1.ID), 50000, "tg_from_mb", -50000, 50000, "商家余额转入"},
@@ -3169,18 +3169,18 @@ func TestBalanceSampleMerchantBalanceToTg(t *testing.T) {
 		{"tg_refund", fmt.Sprintf("tg_refund:%d", f.ID), -20000, "tg_out", 20000, 30000, "BDO-2201"},
 	}
 	if got := tgJournals(t, s.merchantID); !slices.Equal(got, wantTg) {
-		t.Fatalf("B-S92 the 推广金's book:\n got %+v\nwant %+v", got, wantTg)
+		t.Fatalf("B-S93 the 推广金's book:\n got %+v\nwant %+v", got, wantTg)
 	}
 	// the store's bill page and the platform's board say where it went
 	board, err := a.AdminMerchantBalances(ctx, "", s.merchantID)
 	noErr(t, err)
 	if len(board.Balances) != 1 || board.Balances[0].ToTg != 50000 || board.Balances[0].Balance != 74000 {
-		t.Fatalf("B-S92 the platform's board: %+v", board.Balances)
+		t.Fatalf("B-S93 the platform's board: %+v", board.Balances)
 	}
 	tgb, err := a.AdminTgWallets(ctx, "", s.merchantID, "PHP")
 	noErr(t, err)
 	if len(tgb.Wallets) != 1 || tgb.Wallets[0].FromBalance != 50000 || tgb.Wallets[0].PaidBack != 20000 || len(tgb.Lines) != 4 {
-		t.Fatalf("B-S92 the platform's 推广金: %+v", tgb)
+		t.Fatalf("B-S93 the platform's 推广金: %+v", tgb)
 	}
 	walletClean(t)
 }

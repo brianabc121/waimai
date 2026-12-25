@@ -35,6 +35,8 @@ const (
 	meetupNoShowNoteMax = 300
 	// 晒一晒 within 30 days of its end (HZ37)
 	meetupShotFor = 30 * 24 * time.Hour
+	// so many posts of photos of one meetup are one person's
+	meetupShotsMax = 5
 	// shots on its page
 	meetupShotsShown = 60
 )
@@ -215,7 +217,10 @@ func (a *App) checkinCode(ctx context.Context, h meetupHost, id int64) (*MeetupC
 func (a *App) arrive(ctx context.Context, tx pgx.Tx, id, who int64, how string) error {
 	if _, err := tx.Exec(ctx, `UPDATE meetup_people SET arrived_at = coalesce(arrived_at, now()),
 			arrived_how = CASE WHEN arrived_at IS NULL THEN $3 ELSE arrived_how END,
-			noshow_at = NULL, noshow_note = '', noshow_said_at = NULL, noshow_state = '', updated_at = now()
+			noshow_at = CASE WHEN noshow_state = 'lifted' THEN noshow_at END,
+			noshow_note = CASE WHEN noshow_state = 'lifted' THEN noshow_note ELSE '' END,
+			noshow_said_at = CASE WHEN noshow_state = 'lifted' THEN noshow_said_at END,
+			noshow_state = CASE WHEN noshow_state = 'lifted' THEN noshow_state ELSE '' END, updated_at = now()
 		WHERE meetup_id=$1 AND customer_id=$2`, id, who, how); err != nil {
 		return err
 	}
@@ -348,10 +353,10 @@ func (a *App) meetupMark(ctx context.Context, h meetupHost, id int64, handle, wh
 		}
 		var who int64
 		var status string
-		var arrived, noshow bool
-		err = tx.QueryRow(ctx, `SELECT x.customer_id, x.status, x.arrived_at IS NOT NULL, x.noshow_at IS NOT NULL
+		var arrived, noshow, decided bool
+		err = tx.QueryRow(ctx, `SELECT x.customer_id, x.status, x.arrived_at IS NOT NULL, x.noshow_at IS NOT NULL, x.noshow_state IN ('lifted', 'kept')
 			FROM meetup_people x JOIN community_profiles p ON p.customer_id = x.customer_id
-			WHERE x.meetup_id=$1 AND p.handle=$2 FOR UPDATE OF x`, id, handle).Scan(&who, &status, &arrived, &noshow)
+			WHERE x.meetup_id=$1 AND p.handle=$2 FOR UPDATE OF x`, id, handle).Scan(&who, &status, &arrived, &noshow, &decided)
 		if isNoRows(err) {
 			return Err(http.StatusNotFound, "MEETUP_PERSON", "they are not in this meetup")
 		}
@@ -361,7 +366,12 @@ func (a *App) meetupMark(ctx context.Context, h meetupHost, id int64, handle, wh
 		if status != "going" {
 			return errNotGoing
 		}
+		// the platform read what they said and answered (HZ35): the mark is
+		// not the host's to take back and make again
 		now := time.Now()
+		if decided && (what == "noshow" || what == "clear" && !arrived) && m.noShowOpen(now) {
+			return errNoShowDone
+		}
 		switch what {
 		case "arrived":
 			if !m.checkinOpen(now) {
@@ -413,6 +423,8 @@ func (a *App) meetupMark(ctx context.Context, h meetupHost, id int64, handle, wh
 		return ErrValidation("arrived, noshow or clear")
 	})
 }
+
+var errNoShowDone = Err(http.StatusConflict, "MEETUP_NOSHOW_DONE", "the platform answered already")
 
 // noShowsSQL counts one's ($1) no-shows in so many days ($2), those the
 // platform lifted not counted.
@@ -557,7 +569,7 @@ func (a *App) DecideNoShow(ctx context.Context, actor AdminActor, meetupID, cust
 			return err
 		}
 		if state != "said" {
-			return Err(http.StatusConflict, "MEETUP_NOSHOW_DONE", "answered already")
+			return errNoShowDone
 		}
 		to := "kept"
 		if lift {
@@ -689,6 +701,16 @@ func (a *App) ShootMeetup(ctx context.Context, customerID, id int64, in MeetupSh
 			return errBlocked(chk.BlockRule)
 		case chk.Rude && !in.Anyway:
 			return errKindness
+		}
+		// so many of one meetup are one's, or one alone fills its page
+		var mine int
+		if err := tx.QueryRow(ctx, `SELECT count(*) FROM posts WHERE shot_of=$1 AND customer_id=$2 AND status <> 'deleted'`, m.ID, customerID).Scan(&mine); err != nil {
+			return err
+		}
+		if mine >= meetupShotsMax {
+			e := Err(http.StatusConflict, "MEETUP_SHOTS", fmt.Sprintf("%d posts of photos of one meetup at most", meetupShotsMax))
+			e.Details = map[string]any{"max": meetupShotsMax}
+			return e
 		}
 		media, _, err := readPhotos(ctx, tx, customerID, in.Photos)
 		if err != nil {

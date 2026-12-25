@@ -523,6 +523,22 @@ func (r *ChangeRule) forDoor() *ChangeRule {
 	return &c
 }
 
+// forStaff is the rule as the store's people get it with an order, n being
+// how many orders read with it put change into the same balance: the same as
+// the rider's. What the customer still has room for says what they hold
+// (the country's cap is known), and a look at a customer's balance is one
+// of the desk's own, written down each time (docs/CHANGE_TO_BALANCE_DESIGN.md
+// §14.2; review d70f746 B35+B41-4). Only when the orders of one customer
+// could together be over it does the desk's sheet of a rider back need it,
+// to give the change of the last of them in cash.
+func (r *ChangeRule) forStaff(n int64) *ChangeRule {
+	c := r.forDoor()
+	if n > 1 && r.Room != nil && *r.Room < n*r.Max {
+		c.Room = r.Room
+	}
+	return c
+}
+
 // doorRules gives a rider's orders still to be paid for at the door the
 // rule for change stored on the customer's yes there (Order.DoorRule, §4.4,
 // LQ14): a new choice, so the store's switch counts. None when it cannot be
@@ -625,6 +641,13 @@ func loadTenderChange(ctx context.Context, q Querier, byID map[int64]*Order, ids
 	if err != nil {
 		return err
 	}
+	// how many of these orders put change into one balance
+	same := map[[2]int64]int64{}
+	for _, x := range list {
+		if x.shown && !x.taken && x.cust != nil {
+			same[[2]int64{x.branch, *x.cust}]++
+		}
+	}
 	for _, x := range list {
 		o := byID[x.id]
 		if o == nil {
@@ -656,9 +679,11 @@ func loadTenderChange(ctx context.Context, q Querier, byID map[int64]*Order, ids
 		if x.cust != nil {
 			cust = *x.cust
 		}
-		if c.Rule, err = changeRuleOf(ctx, q, x.branch, cust, true); err != nil {
+		rule, err := changeRuleOf(ctx, q, x.branch, cust, true)
+		if err != nil {
 			return err
 		}
+		c.Rule = rule.forStaff(same[[2]int64{x.branch, cust}])
 		due := boardDue(o)
 		if o.CashTender == nil || *o.CashTender <= due {
 			continue
@@ -668,7 +693,7 @@ func loadTenderChange(ctx context.Context, q Querier, byID map[int64]*Order, ids
 		if cust == 0 {
 			perr = errChangeOff("customer")
 		} else {
-			c.Back, c.Store, perr = c.Rule.plan(c.To, change)
+			c.Back, c.Store, perr = rule.plan(c.To, change)
 		}
 		if perr != nil {
 			c.Back, c.Store, c.Why = change, 0, errCode(perr)

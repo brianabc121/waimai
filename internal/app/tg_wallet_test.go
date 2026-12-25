@@ -10,7 +10,7 @@ import (
 )
 
 // 推广金 (docs/MALL_ADS_DESIGN.md §9; W73, W76–W78 of docs/BALANCE_CHECK.md):
-// the samples worked by hand are in balance_check_test.go (B-S91, B-S92);
+// the samples worked by hand are in balance_check_test.go (B-S92, B-S93);
 // here the helpers, what is refused and what the checks catch.
 
 // tgAccts is a merchant's 推广金 of a currency: its five accounts. Balance

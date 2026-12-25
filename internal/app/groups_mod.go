@@ -86,11 +86,13 @@ const ownGoneDays = 30
 const groupPickKept = `EXISTS (SELECT 1 FROM group_picks k JOIN chat_groups g ON g.id = k.group_id AND g.status = 'active'
 	WHERE k.msg_id = m.id AND k.undone_at IS NULL)`
 
-// groupLastGone: a message dealt with that was the group's last one is no
-// longer what the lists show of it, as one recalled (review 5b80f72 B21-3).
+// groupLastGone: a message dealt with that was the last one said in the group
+// (last_msg_seq: a grey line since, or one held, is not what the lists show)
+// is no longer what the lists show of it, as one recalled (review 5b80f72
+// B21-3, d70f746 B48-7).
 func groupLastGone(ctx context.Context, q Querier, msgID int64) error {
 	_, err := q.Exec(ctx, `UPDATE chat_groups g SET last_kind='deleted', last_text='', last_sealed=NULL
-		FROM chat_group_messages m WHERE m.id=$1 AND g.id=m.group_id AND g.last_seq=m.seq`, msgID)
+		FROM chat_group_messages m WHERE m.id=$1 AND g.id=m.group_id AND g.last_msg_seq=m.seq`, msgID)
 	return err
 }
 
@@ -102,7 +104,7 @@ func (a *App) groupLastBack(ctx context.Context, tx pgx.Tx, msgID int64) error {
 	var kind, body string
 	var sealed []byte
 	err := tx.QueryRow(ctx, `SELECT m.group_id, m.seq, m.kind, m.body, m.sealed FROM chat_group_messages m
-		JOIN chat_groups g ON g.id = m.group_id WHERE m.id=$1 AND m.status='published' AND g.last_seq = m.seq FOR UPDATE OF g`, msgID).
+		JOIN chat_groups g ON g.id = m.group_id WHERE m.id=$1 AND m.status='published' AND m.kind <> 'sys' AND m.seq >= g.last_msg_seq FOR UPDATE OF g`, msgID).
 		Scan(&gid, &seq, &kind, &body, &sealed)
 	if isNoRows(err) {
 		return nil
@@ -120,7 +122,7 @@ func (a *App) groupLastBack(ctx context.Context, tx pgx.Tx, msgID int64) error {
 	if err != nil {
 		return err
 	}
-	_, err = tx.Exec(ctx, `UPDATE chat_groups SET last_kind=$2, last_text=$3, last_sealed=$4 WHERE id=$1 AND last_seq=$5`,
+	_, err = tx.Exec(ctx, `UPDATE chat_groups SET last_kind=$2, last_text=$3, last_sealed=$4, last_msg_seq=$5 WHERE id=$1`,
 		gid, lastKind, lastText, lastSealed, seq)
 	return err
 }

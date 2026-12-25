@@ -23,7 +23,7 @@ import { intlTag, locale, t } from '../../i18n'
 import { mall, mallCountry, mallStores, shortPlace, type MallStore } from '../../mall'
 import {
   MEETUP_CATS, MEETUP_GROUP_HOURS, MEETUP_PHOTOS_MAX, MEETUP_QUESTIONS_MAX, MEETUP_WEEKS, catLook, catName, createMeetup, editMeetup, meetupError, meetupPage, meetupQuota,
-  ownMeetup, type MeetupIn, type MeetupPhoto, type MeetupQuota,
+  ownMeetup, widerThan, type MeetupIn, type MeetupPhoto, type MeetupQuota,
 } from '../../meetups'
 import { minutesBetween } from '../../meetupWhen'
 import { postPhoto } from '../../plaza'
@@ -36,6 +36,8 @@ import { levelsShown, needLook } from '../../level/look'
 const props = defineProps<{ code?: string }>()
 const route = useRoute(), router = useRouter()
 const editing = computed(() => !!props.code)
+// who sees the meetup being changed: it only gets wider
+const seenBy = ref<MeetupIn['audience'] | ''>('')
 const again = computed(() => !props.code && typeof route.query.again === 'string' ? route.query.again : '')
 const LONGS = [30, 60, 90, 120, 180, 240, 360, 1440, 2880, 4320]
 const CLOSES = [30, 60, 120, 240, 720, 1440, 2880, 4320, 10080]
@@ -89,7 +91,7 @@ onMounted(async () => {
   try {
     const pg = await meetupPage(from)
     const x = await ownMeetup(pg.id)
-    if (props.code) { id.value = x.id; taken.value = !!x.taken; code.value = x.code } else againOf.value = x.id
+    if (props.code) { id.value = x.id; seenBy.value = x.audience; taken.value = !!x.taken; code.value = x.code } else againOf.value = x.id
     groupWas.value = x.group_on
     const s = new Date(x.starts_at)
     Object.assign(f, {
@@ -245,7 +247,7 @@ const look = computed(() => catLook(f.category || 'other'))
               {{ t('hz.f.pk.' + k) }}<small v-if="k === 'private'">{{ t('hz.f.pk.private_sub') }}</small></button></div>
             <template v-if="f.place_kind !== 'store'">
               <button type="button" class="btn small" data-testid="meetup-f-map" @click="picking = true">{{ f.at ? '✓ ' + t('hz.f.picked') + (f.area ? ' · ' + f.area : '') : t('hz.f.pick_map') }}</button>
-              <input v-model="f.place_name" maxlength="60" :placeholder="t('hz.f.place_name_ph')" data-testid="meetup-f-place" />
+              <input v-model="f.place_name" maxlength="60" :placeholder="t(f.place_kind === 'private' ? 'hz.f.place_name_in' : 'hz.f.place_name_ph')" data-testid="meetup-f-place" />
               <input v-if="f.place_kind === 'private'" v-model="f.place_line" maxlength="200" :placeholder="t('hz.f.place_line_ph')" data-testid="meetup-f-line" />
             </template>
             <template v-else>
@@ -286,7 +288,7 @@ const look = computed(() => catLook(f.category || 'other'))
             <button v-if="f.questions.length < MEETUP_QUESTIONS_MAX" type="button" class="btn small" data-testid="meetup-f-q-add" @click="addQuestion">+ {{ t('hz.f.q_add') }}</button>
             <small class="muted">{{ t('hz.f.q_note') }}</small></div>
           <div class="fld col"><span>{{ t('hz.f.audience') }}</span>
-            <div class="seg3"><button v-for="k in (['public', 'groups', 'link'] as const)" :key="k" type="button" :class="{ on: f.audience === k }" :data-au="k" @click="f.audience = k">
+            <div class="seg3"><button v-for="k in (['public', 'groups', 'link'] as const)" :key="k" type="button" :class="{ on: f.audience === k }" :disabled="!widerThan(seenBy, k)" :data-au="k" @click="f.audience = k">
               {{ t('hz.f.au.' + k) }}<small v-if="k === 'public'">{{ t('hz.f.au.public_sub') }}</small></button></div>
             <div v-if="f.audience === 'groups'" class="chips">
               <button v-for="g in groups ?? []" :key="g.id" type="button" :class="{ on: f.groups.includes(g.id) }" :data-group="g.id" @click="toggleGroup(g.id)">{{ g.name }}</button>

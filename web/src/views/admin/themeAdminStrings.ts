@@ -107,6 +107,8 @@ extend({
     '{n} {v} blocked by the watch: {b} of {o} opens broke and showed Classic ({p}); {s} stores back on Classic, their owners told'],
   'ad.th.al.few': ['{n} {v}：{o} 次打开里 {b} 次出错（{p}），但出错只来自 {s} 个网络地址（不到 {m} 个），可能是伪造的上报：没有自动停用，请看一下',
     '{n} {v}: {b} of {o} opens broke ({p}), told from only {s} addresses (fewer than {m}); the counts may be made up: nothing was blocked, have a look'],
+  'ad.th.al.few_same': ['{n} {v}：{o} 次打开里 {b} 次出错（{p}），但大多来自个别网络地址（每个地址最多算 {e} 次，只算 {c} 次），可能是伪造的上报：没有自动停用，请看一下',
+    '{n} {v}: {b} of {o} opens broke ({p}), but a few addresses told of most of them (at most {e} counted from each, {c} in all); the counts may be made up: nothing was blocked, have a look'],
   'ad.th.al.conversion': ['{n} 加购后去结算 {p}，上周同一小时 {w}，低了 {d}%（只提醒，没有停用）',
     '{n}: {p} went from the cart to checkout, {w} the same hour a week before, {d}% less (told, not blocked)'],
   'ad.th.al.read': ['知道了', 'Got it'], 'ad.th.al.hour': ['{h} 那个小时', 'the hour of {h}'],

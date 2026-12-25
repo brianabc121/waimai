@@ -1048,7 +1048,7 @@ func (a *App) Cleanup(ctx context.Context) error {
 		`DELETE FROM webhook_deliveries WHERE created_at < now() - interval '30 days'`,
 		`DELETE FROM open_events WHERE created_at < now() - interval '30 days'`,
 	}, append(append(append(append(append(chatCleanup, supportCleanup...), imageImportCleanup...), riderChatCleanup...), append(assistCleanup, communityCleanup...)...),
-		append(append(append(append(stickerCleanup, groupCleanup...), chatMediaCleanup...), newsCleanup...), append(append(append(newsLeadCleanup, newsStatsCleanup...), geoCleanup...), append(append(append(append(twoStepCleanup, viewLogCleanup...), pasteCleanup...), noteMemoryCleanup...), readCleanup...)...)...)...)...) {
+		append(append(append(append(stickerCleanup, groupCleanup...), chatMediaCleanup...), newsCleanup...), append(append(append(newsLeadCleanup, newsStatsCleanup...), geoCleanup...), append(append(append(append(append(twoStepCleanup, viewLogCleanup...), pasteCleanup...), noteMemoryCleanup...), readCleanup...), runProofCleanup...)...)...)...)...) {
 		if _, err := a.DB.Exec(ctx, q); err != nil {
 			errs = append(errs, err)
 		}

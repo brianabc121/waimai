@@ -244,6 +244,9 @@ type NewsPending struct {
 	FactChanged bool   `json:"fact_changed,omitempty"`
 	Correction  string `json:"correction,omitempty"`
 	Note        string `json:"note,omitempty"`
+	// AskedBy: who sent it to a reviewer: they are not the one who looks at
+	// it, whoever saves a word of it after (review d70f746 B25…-4)
+	AskedBy int64 `json:"asked_by,omitempty"`
 	// By: who changed it last, for the desk's page (not kept)
 	By string `json:"by,omitempty"`
 }
@@ -273,7 +276,7 @@ func pendingOf(in *NewsIn, was *NewsPending) *NewsPending {
 	p := &NewsPending{Title: in.Title, Dek: in.Dek, Body: in.Body, Impact: in.Impact, Cover: in.Cover, Sources: in.Sources, Facts: in.Facts,
 		LinkURL: in.LinkURL, StyleSkip: in.StyleSkip}
 	if was != nil {
-		p.FactChanged, p.Correction, p.Note = was.FactChanged, was.Correction, was.Note
+		p.FactChanged, p.Correction, p.Note, p.AskedBy = was.FactChanged, was.Correction, was.Note, was.AskedBy
 	}
 	p.fill()
 	return p
@@ -283,6 +286,14 @@ func pendingOf(in *NewsIn, was *NewsPending) *NewsPending {
 func (n *newsRow) liveWords() *NewsPending {
 	in := n.in()
 	return pendingOf(&in, nil)
+}
+
+// askedBy is who sent the 修改稿 of a published news to a reviewer, 0: nobody.
+func (n *newsRow) askedBy() int64 {
+	if n.Pending == nil {
+		return 0
+	}
+	return n.Pending.AskedBy
 }
 
 // put writes the words into a news.
@@ -384,7 +395,7 @@ func (a *App) UpdateNews(ctx context.Context, d NewsDesk, id int64, in NewsUpdat
 			// a reviewer looks first; what is out stays
 			out = "review"
 			p := *n.Pending
-			p.FactChanged, p.Correction, p.Note = true, in.Correction, in.Note
+			p.FactChanged, p.Correction, p.Note, p.AskedBy = true, in.Correction, in.Note, d.UserID
 			pj, _ := json.Marshal(&p)
 			if _, err := tx.Exec(ctx, `UPDATE news_articles SET pending=$2, pending_review=true, submitted_at=now(), submits=submits+1, review_note='',
 				rev=rev+1, updated_at=now() WHERE id=$1`, id, pj); err != nil {

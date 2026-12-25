@@ -8,6 +8,7 @@ import { get } from '../api'
 import { awake, leaving, net, newSender, onCellular, onItsWay, watchJob, type Job, type Sender } from './sender'
 import { job as postJob, pause as pausePost } from './send'
 import { chatVideoOn } from './shown'
+import { ofWho, onSignedOut } from '../signedOut'
 import type { Room, Way } from './plan'
 
 // To is a chat a video goes to, as its page knows it.
@@ -82,6 +83,9 @@ export function adopt(to: To, room: Room) {
     void it.s.adopt(to.base, room, 0, w)
   }
 }
+
+// signed out: whom it went to and its picture are not for whoever signs in next
+onSignedOut(who => { for (const it of items.filter(i => ofWho(i.to.base) === who)) { it.s.clear(); remove(it) } })
 
 // out ones leave the chat's bubbles: their message is in it by now
 watch(() => items.filter(i => i.job.step === 'ready').map(i => i.cid), cids => {

@@ -60,7 +60,8 @@ make balance-check      # = make pricing-check + 余额接口测试
 | 平台服务费第四批：收尾（总部付款、导出） | `internal/app/balance_check_test.go`（`TestBalanceSampleFeeHeadOffice`）、`platform_fee_hq_test.go`、`internal/httpapi/platform_fee_hq_test.go` | 第 4 节 B-S79 逐分相等（两家门店各一单记在商户的一本账上，总部提交、平台确认，3 张凭证、每一步欠多少）；不加账户、不加凭证种类、不改记账：总部的付款走门店那一个函数（`SubmitFeePayment`），到账才记（W65）；只管得到一部分门店的总部角色读不到别的门店订单的服务费行，付款和平台改动的行都读得到；总部的非老板、平台只读、别的商户提交不了付款；停用期间总部的付款接口照常开；导出的 Excel 读的是页面读的同一份明细，金额不重新算 |
 | 商家拼单（不成团、取消拼单） | `internal/app/balance_check_test.go`（`TestBalanceSampleGroupRun`）、`group_runs_test.go`（`TestGroupRunCancel`） | 第 4 节 B-S80 逐分相等：余额付的单下单记 `spend`、不成团拒单记 `return`，C 的余额 300.00 → 110.00 → 300.00；没用余额的单不记凭证；拼单不加新凭证种类；每步 `checked`、`walletClean` |
 | 商家拼单必须先付款（余额够自动扣、截单没付取消、取消拼单） | `internal/app/balance_check_test.go`（`TestBalanceSampleGroupRunPayFirst`）、`group_runs_pay_test.go`（`TestGroupRunPayFirst`） | 第 4 节 B-S81 逐分相等：余额够付整张单的下单自动记 `spend`（E 300.00 → 110.00），不够的一分不扣（F 50.00 不动），取消后 `return`（E 回到 300.00）；转账付的不进账本，取消后照 P6 提示退给顾客；不加新凭证种类；每步 `checked`、`walletClean` |
-| 按日期找凭证换了查法（docs/PERFORMANCE_DESIGN.md P10） | `internal/app/day_range_test.go`（`TestBalanceSampleBS90_TheStoresDay`、`TestOnDaysIsTheStoresDay`、`TestPricingSampleS79_FirstAndLastMomentOfADay`） | 第 4 节 B-S89 逐分相等：同一批凭证，店在基里巴斯、马尼拉、帕果帕果时分别只算在当地那一天，前后一天都是 0；不改记账，凭证和账户不变 |
+| 按日期找凭证换了查法（docs/PERFORMANCE_DESIGN.md P10） | `internal/app/day_range_test.go`（`TestBalanceSampleBS90_TheStoresDay`、`TestOnDaysIsTheStoresDay`、`TestPricingSampleS79_FirstAndLastMomentOfADay`） | 第 4 节 B-S90 逐分相等：同一批凭证，店在基里巴斯、马尼拉、帕果帕果时分别只算在当地那一天，前后一天都是 0；不改记账，凭证和账户不变 |
+| 核对换了查法：一次查一批订单（docs/RECOMPUTE_DESIGN.md CF7） | `internal/app/wallet_orders_check_test.go`（`TestBalanceSampleBS91_OrdersCheckedTogether`、`TestBooksLaneHoldsNothingBack`）、`zz_pricecheck_test.go`（`TestBooksTogetherAsAlone`） | 第 4 节 B-S91 逐字相等：一批里坏了两张，只说那两张；把 app 包所有测试留下的订单用 26 种办法弄坏，一张一张查和一起查，每张单报的问题必须一字不差，22 条逐单规则每条都要报到；核对卡住时别的后台任务照跑；不改记账，凭证和账户不变 |
 | 接口 | `internal/httpapi/wallet_test.go`、`me_test.go`、`staff_money_test.go`、`staff_money2_test.go` | 流水、日终试算、权限、幂等键；员工付款收钱、往来账、收据照片；采购、付供应商、月结单、离职 |
 
 CI 每个 PR 都跑 `go test ./...`，上面的 Go 部分都在里面。
@@ -1827,7 +1828,26 @@ brian 2026-12-24 定：订单完成后又退款，平台补的钱要收回（doc
 | 当地那一天 | 120.00 | 19.50 | 6.00 | **13.50** | 2 | 2 |
 | 前一天、后一天 | 0 | 0 | 0 | 0 | 0 | 0 |
 
-### B-S91 推广金：转账充值确认了才记，确认错了撤销，申请退回、平台转回去才记（`TestBalanceSampleTgTopups`，凭证 `tg_pay`、`tg_pay_revoke`、`tg_refund`、`tg_refund_revoke`，规则 W73、W76、W78；docs/MALL_ADS_DESIGN.md 第 9 节）
+### B-S91 几张单一起核对，只说坏的那张（`TestBalanceSampleBS91_OrdersCheckedTogether`，凭证 `refund`、`spend`，规则 W4、W7；docs/RECOMPUTE_DESIGN.md CF7）
+
+不改记账，改的是全账本检查怎么查订单：原来一张一张查，现在一次查一批。没有税和包装费的店，鸡 169.00、茶 69.00、水 30.00。
+
+| 单 | 谁 | 怎么付 | 凭证 | 记完后的退款余额 |
+|---|---|---|---|---|
+| 甲 | X | 两份鸡 338.00 付现金，退一份 169.00 进余额 | `refund` 169.00 | X **169.00** |
+| 乙 | X | 茶 + 水 69.00 + 30.00 = 99.00，全用余额 | `spend` 99.00 | X 169.00 − 99.00 = **70.00** |
+| 丙 | Y | 和甲一样 | `refund` 169.00 | Y **169.00** |
+
+三张一起查、换个顺序查、单独查，都没有问题。再直接改坏两张（改完还原）：
+
+| 改坏什么 | 应该报 |
+|---|---|
+| 乙单上写的余额付款 99.00 改成 98.00 | 乙：W4 账本从余额扣了 99.00，订单说 98.00 |
+| 丙的退款记录“进余额”169.00 改成 168.00 | 丙：W7 退款说进了 168.00，账本是 169.00 |
+
+甲和乙是同一位顾客，甲仍然没有问题；三张一起查、换顺序查、单独查，报的一字不差。
+
+### B-S92 推广金：转账充值确认了才记，确认错了撤销，申请退回、平台转回去才记（`TestBalanceSampleTgTopups`，凭证 `tg_pay`、`tg_pay_revoke`、`tg_refund`、`tg_refund_revoke`，规则 W73、W76、W78；docs/MALL_ADS_DESIGN.md 第 9 节）
 
 一家菲律宾的店（₱），店主林老板给推广金充值。推广金五个账户里 `tg_from_mb`、`tg_spent` 这个样例一直是 0，不列。
 
@@ -1852,7 +1872,7 @@ brian 2026-12-24 定：订单完成后又退款，平台补的钱要收回（doc
 - 四笔充值：第一笔、第三笔（平台记的）确认着，第二笔撤销了，`tg_paid` 2,000.00 + 300.00 = 2,300.00 = 没撤销的确认金额之和（W76）；一笔退回撤销了，`tg_out` 0（W78）
 - 商家余额六个账户、服务费账的账户全程都是 0（W77：推广金不碰另外两本账）
 
-### B-S92 管理员从商家余额转 500.00 去充推广金，转错了两边一起撤；推广金退掉了的撤不回（`TestBalanceSampleMerchantBalanceToTg`，凭证 `mb_coupon`、`mb_to_tg`、`mb_to_tg_revoke`、`tg_from_mb`、`tg_from_mb_revoke`、`tg_refund`，还有服务费的 `fee_charge`，规则 W70、W71、W73、W77）
+### B-S93 管理员从商家余额转 500.00 去充推广金，转错了两边一起撤；推广金退掉了的撤不回（`TestBalanceSampleMerchantBalanceToTg`，凭证 `mb_coupon`、`mb_to_tg`、`mb_to_tg_revoke`、`tg_from_mb`、`tg_from_mb_revoke`、`tg_refund`，还有服务费的 `fee_charge`，规则 W70、W71、W73、W77）
 
 商城自取单 3,900.00，顾客用了平台券 1,240.00，订单完成：补贴 1,240.00 进商家余额；服务费 3,900.00 × 5% = 195.00（平台出资的优惠不从计费金额里减，PRICING_CHECK.md 的 FW3）。
 
@@ -1876,7 +1896,7 @@ brian 2026-12-24 定：订单完成后又退款，平台补的钱要收回（doc
 - 服务费账全程欠 195.00、`fee_charged` −195.00：转来转去都不碰它（W77）
 - 平台后台“账单 → 商家余额”这一行“转去充推广金”500.00，推广金那页“商家余额转来”500.00、“退回”200.00、四行记录
 
-**和方案第 15.2 节的样例差在哪**（推广金第一批）：方案的 B-S91 把充值、27 次点击共 90.95、退回一次无效点击 3.68、退回剩下的 1,912.73 写在一起，但第一批还没有点击，所以这里的 B-S91 只验充值、确认、撤销和退回，点击那一段（`tg_charge`、`tg_click_back`，规则 W74、W75）第二批写成 B-S94。方案的 B-S92 是“花掉 200.00 以后再撤销被拒”，第一批用“退回 200.00”代替，验的是同一件事：出去了的钱撤不回。B-S93（欠服务费停用时广告不出、不扣钱、推广金不动）也在第二批。
+**和方案第 15.2 节的样例差在哪**（推广金第一批）：B-S91 先被余额全量核对按批算（PR #721）用了，推广金的余额样例整体往后挪一号，方案第 15.2 节跟着改成 B-S92–B-S94。方案的 B-S92 把充值、27 次点击共 90.95、退回一次无效点击 3.68、退回剩下的 1,912.73 写在一起，但第一批还没有点击，所以这里的 B-S92 只验充值、确认、撤销和退回，点击那一段（`tg_charge`、`tg_click_back`，规则 W74、W75）第二批写成 B-S95。方案的 B-S93 是“花掉 200.00 以后再撤销被拒”，第一批用“退回 200.00”代替，验的是同一件事：出去了的钱撤不回。B-S94（欠服务费停用时广告不出、不扣钱、推广金不动）也在第二批。
 
 ### HZ-S2 收费活动：报名约名额，到店结账用店铺余额付一部分（`TestBalanceSampleHZS2_ClassMeetup`，凭证 `refund`、`spend`，规则 W1、W4；PRICING_CHECK.md 的 HZ65、样例 HZ-S2；docs/MEETUP_DESIGN.md 第 12 节）
 
@@ -1921,6 +1941,8 @@ brian 2026-12-24 定：订单完成后又退款，平台补的钱要收回（doc
 每家门店（和平台、每个全连锁钱包：按商户第一次设钱包时第一家门店的时区，`merchant_wallets.timezone`）每天过了当地午夜 **1 小时**（按数据库的时钟，不按应用服务器的；2026-12-01 审查 J12：凭证的时间是它的事务开始的时间，午夜前开始、午夜后才提交的事务要等它提交完再关账，关过的日子不能再写），后台任务（每小时检查时顺带 `CloseWalletDays`）调 `wallet_close_day` 写下每个账户当天的期初、收、付、期末，关过的日子不能再改。函数自己也拦顺序（迁移 00264，审查 5b80f72 M1-6）：只关已经过完的日子；关过账的账本只能关“上一个已关日子的后一天”；第一次关账只能是账本第一笔明细那天（或更早的空日子）。跳过一天、关到未来，都报错，不会留下进不了任何日结的明细。商家后台“店铺余额 → 日终试算”、平台后台“余额账本 → 日终试算”能看到。
 
 ### 5.4 自动检查和告警
+
+订单逐张的规则（W3–W13、W22、W55–W58、FW3–FW7、W64、W70、W72）一次查 5,000 张（`internal/app/wallet_orders_check.go`，docs/RECOMPUTE_DESIGN.md CF7），每批在同一个快照里读，查的时候有人下单付款也不会误报；单张单的检查（`checked`、`make pricing-check-db`）就是一批只有一张，用的是同一份代码，两种查法不会各说各的。核对和平台月结单、服务费提醒、欠费停用在后台任务里单独一条线（`tickBooks`），查全部时不挡着别的任务。
 
 后台任务每小时查一次新记的账（W1、W2、W15、W16、W18、W47、W49、W52 和新动过的订单；W48 跟 W15 一起），每 24 小时查一次全部（再加 W8、W14、W19、W50、W51）。平台服务费账的 W63–W67 和停用状态 W69（`checkFeeBooks`、`checkFeeLocks`）跟全账本检查一起跑。欠费停用另有自己的后台任务 `fee_watch`（每 10 分钟）：只看跟时间走的事（最早一笔拖了多少天、商户单独上限和临时放行到期），不记账；同一轮把新的停用和待确认的付款推到 `WALLET_ALERT_WEBHOOK`（每件事只说一次）。
 

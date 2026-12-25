@@ -887,5 +887,17 @@ func (a *App) ChangeCustomerForTest(ctx context.Context, orderID int64) (id int6
 // number of a shared calling code is counted for.
 var LevelCostCodes = levelCostCodes
 
+// CheckOrdersBooks checks the orders the way the check of the whole books
+// does: all of them together.
+func CheckOrdersBooks(ctx context.Context, q Querier, ids []int64) (map[int64][]string, error) {
+	p := orderProblems{}
+	err := checkOrdersBooks(ctx, q, ids, p)
+	return p, err
+}
+
+// TickSlowForTest runs the worker's housekeeping once, without the lane of
+// the money books beside it.
+func (w *Worker) TickSlowForTest(ctx context.Context) { w.tickSlow(ctx) }
+
 // DropSmalls is the daily clean-up's part of the small pictures.
 func (a *App) DropSmalls(ctx context.Context) error { return a.dropSmalls(ctx) }

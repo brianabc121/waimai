@@ -143,11 +143,11 @@ func TestGroupOrderOnStorePage(t *testing.T) {
 	noErr(t, err)
 
 	// FX7: put out, what they added is gone and they cannot come in again
-	_, err = a.GroupOrderOut(ctx, g.ann, cart, 0, "zh")
+	_, err = a.GroupOrderOut(ctx, g.ann, cart, 0, 0, "zh")
 	wantCode(t, err, "VALIDATION")
-	_, err = a.GroupOrderOut(ctx, dan, cart, 0, "zh")
+	_, err = a.GroupOrderOut(ctx, dan, cart, 0, 0, "zh")
 	wantCode(t, err, "GORDER_STARTER")
-	v, err = a.GroupOrderOut(ctx, g.ann, cart, 1, "zh")
+	v, err = a.GroupOrderOut(ctx, g.ann, cart, 1, 0, "zh")
 	noErr(t, err)
 	if len(v.People) != 1 {
 		t.Fatalf("Dan still listed: %s", toJSON(t, v.People))
@@ -161,7 +161,7 @@ func TestGroupOrderOnStorePage(t *testing.T) {
 	wantCode(t, err, "GORDER_OUT")
 	_, err = a.GroupOrderMine(ctx, dan, cart, []app.QuoteLineInput{one(tea)}, "zh")
 	wantCode(t, err, "GORDER_OUT")
-	_, err = a.GroupOrderOut(ctx, g.ann, cart, 1, "zh")
+	_, err = a.GroupOrderOut(ctx, g.ann, cart, 1, 0, "zh")
 	wantCode(t, err, "NOT_FOUND")
 
 	// FX3 发到我的群聊: the same group order, its card in the group, its link goes on
@@ -266,7 +266,14 @@ func TestGroupOrderSampleHDS11(t *testing.T) {
 	if o.Totals.Total != 43900 || o.Totals.Discount != 3000 {
 		t.Fatalf("HD-S11 totals: %+v", o.Totals)
 	}
-	g.want(t, "HD-S11", cart, 43900, 0, 0)
+	// what Ann owes is hers to read (HD8): the others read no amount at all
+	owes := func(step string, due ...int64) {
+		t.Helper()
+		if got := g.dues(t, g.ann, cart); !slices.Equal(got, due) {
+			t.Fatalf("%s: they owe %v, by hand %v", step, got, due)
+		}
+	}
+	owes("HD-S11", 43900, 0, 0)
 	va := g.page(t, g.ann, cart)
 	spent = nil
 	for _, p := range va.People {
@@ -283,7 +290,7 @@ func TestGroupOrderSampleHDS11(t *testing.T) {
 		t.Fatalf("HD-S11 as Bob reads it: %s", toJSON(t, vb))
 	}
 	for _, p := range vb.People {
-		if p.Spent != nil || p.Goods != 0 || p.Share != 0 || p.Paid != nil || !p.Starter && p.Due != 0 {
+		if p.Spent != nil || p.Goods != 0 || p.Share != 0 || p.Paid != nil || p.Due != 0 {
 			t.Fatalf("HD-S11 Bob reads amounts of a treat: %s", toJSON(t, vb.People))
 		}
 	}
@@ -296,5 +303,5 @@ func TestGroupOrderSampleHDS11(t *testing.T) {
 	// a refund comes off Ann alone: Cat's tea back for her own reason, 90.00 (HD-S6)
 	o = deliver(t, g.store, o)
 	refundOf(t, g.store, o, "customer", 9000, nil, itemByName(o, "奶茶"))
-	g.want(t, "HD-S11 after the tea", cart, 34900, 0, 0)
+	owes("HD-S11 after the tea", 34900, 0, 0)
 }

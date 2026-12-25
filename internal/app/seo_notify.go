@@ -237,7 +237,8 @@ func (a *App) changedURLs(ctx context.Context, from, to time.Time) ([]string, er
 		// a post set for later is told when it goes out
 		// a group's own post is never told (PROFILE_MOMENTS_DESIGN §11.2)
 		{`SELECT id, lang FROM posts p WHERE ((seo_at > $1 AND seo_at <= $2) OR (publish_at > $1 AND publish_at <= $2)) AND publish_at <= $2
-			AND ` + postPublicSQL + ` ORDER BY id`, "/p/%d"},
+			AND ` + postPublicSQL + ` AND NOT EXISTS (SELECT 1 FROM meetups m WHERE m.id = coalesce(p.meetup_id, p.shot_of) AND m.audience <> 'public')
+			ORDER BY id`, "/p/%d"},
 	} {
 		rows, err = a.DB.Query(ctx, q.sql, from, to)
 		if err != nil {

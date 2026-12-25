@@ -40,13 +40,15 @@ export interface GOrderPerson {
   // on a treat: what their part came to, which nobody owes (the starter alone sees it)
   spent?: number
 }
+// one who came in and has nothing in it (the starter alone sees them, to put them out)
+export interface GOrderGuest { id: number; name: string }
 export interface GOrderOrder { public_no: string; status: string; placed_at: string; total: number; refunded?: number; whole: number; token?: string }
 export interface GOrderItem { item_id: number; qty: number; option_ids?: number[] | null; note?: string; note_tag_ids?: number[] | null }
 // a group order's page
 export interface GOrderView extends GOrderCard {
   // group_id 0 and group_name '': in no group, or the reader is not of it
   group_id: number; group_name: string; slug?: string; void_at?: string; can_add?: boolean
-  people_list: GOrderPerson[]; my_items: GOrderItem[]; subtotal: number; address_id?: number; order?: GOrderOrder
+  people_list: GOrderPerson[]; came?: GOrderGuest[]; my_items: GOrderItem[]; subtotal: number; address_id?: number; order?: GOrderOrder
   // place: where it goes, the place's name alone; origin: started in a group or on a store's page
   place?: string; origin: 'group' | 'store'
   // the names its starter and the reader go by in it
@@ -95,6 +97,7 @@ export const setGroupNick = (id: number, nick: string) => post<GOrderView>(`${G}
 export const setGroupLink = (id: number, on: boolean) => post<GOrderView>(`${G}/${id}/link`, { on })
 export const resetGroupLink = (id: number) => post<GOrderView>(`${G}/${id}/link/reset`)
 export const putOutOfGroupOrder = (id: number, pos: number) => post<GOrderView>(`${G}/${id}/out`, { pos })
+export const putGuestOut = (id: number, came: number) => post<GOrderView>(`${G}/${id}/out`, { came })
 // the link, on the address it was started on (FX3)
 export const goLinkUrl = (code: string) => `${location.origin}/go/${code}`
 export const GORDER_NICK_MAX = 12
@@ -167,6 +170,7 @@ extend({
   'ug.go.total_now': ['商品一共 {amt}', 'Goods so far {amt}'],
   'ug.go.total_hint': ['配送费、优惠和税在发起人结算时算，下单后这里写每人应给多少。', 'Fees, offers and tax are worked out when the starter checks out; after that this page says what each person owes.'],
   'ug.go.none_yet': ['还没加商品', 'Nothing added yet'],
+  'ug.go.came': ['进来了，还没加商品', 'Came in, nothing added yet'],
   'ug.go.remove': ['删掉', 'Remove'],
   'ug.go.remove_ask': ['把「{name}」从拼单里删掉？', 'Remove "{name}" from the group order?'],
   'ug.go.cancel': ['取消拼单', 'Cancel group order'],

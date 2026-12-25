@@ -18,7 +18,7 @@ import { deskGroups, type GroupDeskItem } from '../../groups'
 import { intlTag, locale, t } from '../../i18n'
 import { mall, shortPlace } from '../../mall'
 import {
-  MEETUP_GROUP_HOURS, MEETUP_ITEMS_MAX, MEETUP_PHOTOS_MAX, STORE_MEETUP_CATS, catLook, catName, couponText, meetupError, ownMeetup, type MeetupCard, type MeetupIn, type MeetupPhoto,
+  MEETUP_GROUP_HOURS, MEETUP_ITEMS_MAX, MEETUP_PHOTOS_MAX, STORE_MEETUP_CATS, catLook, catName, couponText, meetupError, ownMeetup, widerThan, type MeetupCard, type MeetupIn, type MeetupPhoto,
 } from '../../meetups'
 import { clockOf, dayOf, minutesBetween } from '../../meetupWhen'
 import { money } from '../../moneyFmt'
@@ -35,6 +35,8 @@ const props = defineProps<{ id?: string }>()
 const route = useRoute(), router = useRouter()
 const bid = session.branchId!
 const editId = computed(() => Number(props.id) || 0)
+// who sees the meetup being changed: it only gets wider
+const seenBy = ref<MeetupIn['audience'] | ''>('')
 const copyOf = computed(() => !editId.value ? Number(route.query.copy) || 0 : 0)
 const brands = computed(() => brandsHere().filter(b => b.active))
 const cur = computed(() => currentRole()?.currency || 'PHP')
@@ -79,7 +81,7 @@ onMounted(async () => {
   if (from) {
     try {
       const x = await ownMeetup(from, bid)
-      if (editId.value) taken.value = !!x.taken
+      if (editId.value) { taken.value = !!x.taken; seenBy.value = x.audience }
       else copyTitle.value = x.title
       Object.assign(f, {
         brand: x.brand_id || f.brand, category: x.category, photos: x.photos.map(p => ({ url: p.url, w: p.w ?? 0, h: p.h ?? 0 })), title: x.title, intro: x.intro,
@@ -296,7 +298,7 @@ const couponLine = (b: MeetupPickBatch) => `${b.name} · ${couponText(b)} · ${t
 
         <div class="row"><span class="k">{{ t('hz.sm.f.audience') }}</span>
           <div class="v col">
-            <div class="seg"><button v-for="k in (['public', 'groups', 'link'] as const)" :key="k" type="button" :class="{ on: f.audience === k }" :data-au="k" @click="f.audience = k">{{ t('hz.sm.f.au.' + k) }}</button></div>
+            <div class="seg"><button v-for="k in (['public', 'groups', 'link'] as const)" :key="k" type="button" :class="{ on: f.audience === k }" :disabled="!widerThan(seenBy, k)" :data-au="k" @click="f.audience = k">{{ t('hz.sm.f.au.' + k) }}</button></div>
             <div v-if="f.audience === 'groups'" class="ox-chips">
               <button v-for="g in groups ?? []" :key="g.id" type="button" :class="{ on: f.groups.includes(g.id) }" :data-group="g.id" @click="toggleGroup(g.id)">{{ g.name }}</button>
               <small v-if="groups && !groups.length" class="muted">{{ t('hz.sm.f.groups_none') }}</small></div>

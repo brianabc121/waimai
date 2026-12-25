@@ -588,9 +588,11 @@ func TestReviewR11B6OnePageAwayIsNotThePerson(t *testing.T) {
 	}
 }
 
-// B38-8 (does not hold): a post's groups are of one brand, and a customer is
-// in one group of a brand at most, so the gate of a group's post never has
-// two memberships to choose from. Kept as a test of those two rules.
+// B38-8: a post sent to the store's own groups finds one membership of its
+// reader at most: the groups are of one brand, and a customer is in one group
+// of a brand. Groups customers make themselves (#705) are not held to that: a
+// post of a meetup may be in several of them, see
+// TestReviewR12B3MutedInOneOfThePostsGroups (review d70f746 B38…-2).
 func TestReviewR11B6OneGroupOfThePostAtMost(t *testing.T) {
 	need(t)
 	ctx := context.Background()

@@ -23,7 +23,7 @@ extend({
   'ad.fee.p.revoke_h': ['撤销已确认的付款：{m}', 'Take back the confirmed payment of {m}'],
   'ad.fee.p.said': ['商家说转了 {v}', 'The merchant says {v} was sent'],
   'ad.fee.p.amount': ['实际到账', 'What arrived'],
-  'ad.fee.p.note_diff': ['原因（金额和提交的不一样时必填）', 'Why (needed when the amount is not the one sent in)'],
+  'ad.fee.p.note_diff': ['给商家的说明（商家看得到；金额和提交的不一样时必填）', 'A word to the merchant (they read it; needed when the amount is not the one sent in)'],
   'ad.fee.p.note': ['原因（必填，商家看得到）', 'Why (needed; the merchant reads it)'],
   'ad.fee.p.revoke_warn': ['撤销后这笔钱重新算进欠费，原来的记录留着。', 'The amount counts as owed again; the first record stays as it was.'],
   'ad.fee.p.bad_amount': ['请填实际到账的金额', 'Write the amount that arrived'],
