@@ -22231,8 +22231,6 @@
  "yp.share_qr":"QR-код",
  "yp.share_system":"Поделиться с телефона",
  "yp.share_group":"Отправить в мою группу",
- "msg.community.heat_up_far": "Ваша публикация стала популярной",
- "msg.community.heat_up_far.body": "Популярность {heat}: теперь её видят и более далёкие города.",
  "fy.title": "Жильё рядом с {city}",
  "fy.title_here": "Жильё рядом",
  "fy.search_ph": "Дом, район, улица",

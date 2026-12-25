@@ -22231,8 +22231,6 @@
  "yp.share_qr":"QRコード",
  "yp.share_system":"スマホで共有",
  "yp.share_group":"自分のグループに送る",
- "msg.community.heat_up_far": "あなたの投稿が人気になりました",
- "msg.community.heat_up_far.body": "人気度 {heat}。より遠くの都市でも見られるようになりました。",
  "fy.title": "{city}周辺の物件",
  "fy.title_here": "近くの物件",
  "fy.search_ph": "建物名・エリア・通りで検索",

@@ -22231,8 +22231,6 @@
  "yp.share_qr":"QR code",
  "yp.share_system":"Partager depuis le téléphone",
  "yp.share_group":"Envoyer à mon groupe",
- "msg.community.heat_up_far": "Votre publication est populaire",
- "msg.community.heat_up_far.body": "Popularité {heat} : des villes plus éloignées peuvent la voir aussi.",
  "fy.title": "Logements près de {city}",
  "fy.title_here": "Logements à proximité",
  "fy.search_ph": "Résidence, quartier, rue",
