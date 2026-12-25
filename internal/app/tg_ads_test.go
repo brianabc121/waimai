@@ -682,3 +682,74 @@ func TestTgClickCheckCatches(t *testing.T) {
 	tamper(t, `UPDATE tg_clicks SET spent_before = spent_before - 1 WHERE id = $1`, cs[1].ID)
 	walletClean(t)
 }
+
+// TG42: the owner is told once that the 推广金 cannot pay one more click
+// (the plans stopped) or holds less than three days of the budgets, and
+// told again only after it was back above.
+func TestTgTells(t *testing.T) {
+	tgAdsOn(t)
+	ctx := context.Background()
+	s := tgShopAt(t, tgSpot(), 0, nil)
+	s.bid(t, 300, 5000) // ₱3.00 a click, ₱50.00 a day: three days ₱150.00
+	s.fund(t, 200)
+	notes := func(like string) int {
+		t.Helper()
+		var n int
+		noErr(t, testApp.DB.QueryRow(ctx, `SELECT count(*) FROM jobs WHERE kind = 'community_store_note'
+			AND (payload->>'branch_id')::bigint = $1 AND payload->>'text' LIKE $2`, s.branchID, like).Scan(&n))
+		return n
+	}
+	tells := func() string {
+		t.Helper()
+		var kinds string
+		noErr(t, testApp.DB.QueryRow(ctx, `SELECT COALESCE(string_agg(kind, ',' ORDER BY kind), '') FROM tg_tells WHERE merchant_id = $1`,
+			s.merchantID).Scan(&kinds))
+		return kinds
+	}
+	_, err := testApp.TgCharge(ctx)
+	noErr(t, err)
+	// ₱2.00 left, below one click of ₱3.00: told it stopped, not also that it is low
+	if got := tells(); got != "low,out" {
+		t.Fatalf("marks %q, want low,out", got)
+	}
+	if n, low := notes("%推广金只剩 ₱2，不够付一次点击（最低出价 ₱3）%"), notes("%不到三天的预算%"); n != 1 || low != 0 {
+		t.Fatalf("notes: stopped %d, low %d; want 1, 0", n, low)
+	}
+	_, err = testApp.TgCharge(ctx)
+	noErr(t, err)
+	if n := notes("%不够付一次点击%"); n != 1 {
+		t.Fatalf("told %d times, want once", n)
+	}
+	// ₱100.00: clicks again, still under three days, said already
+	s.fund(t, 9800)
+	_, err = testApp.TgCharge(ctx)
+	noErr(t, err)
+	if got := tells(); got != "low" {
+		t.Fatalf("marks %q, want low", got)
+	}
+	if n, low := notes("%不够付一次点击%"), notes("%不到三天的预算%"); n != 1 || low != 0 {
+		t.Fatalf("notes: stopped %d, low %d; want 1, 0", n, low)
+	}
+	// ₱200.00: above three days, the marks go; spending down tells again
+	s.fund(t, 10000)
+	_, err = testApp.TgCharge(ctx)
+	noErr(t, err)
+	if got := tells(); got != "" {
+		t.Fatalf("marks %q, want none", got)
+	}
+	_, err = testApp.SaveTgPlan(ctx, s.owner, s.branchID, s.brand, app.TgPlanInput{Active: true, DailyBudget: 7000, NearbyBid: 300})
+	noErr(t, err)
+	_, err = testApp.TgCharge(ctx)
+	noErr(t, err)
+	if n := notes("%推广金还剩 ₱200，不到三天的预算（每天合计 ₱70）%"); n != 1 {
+		t.Fatalf("low told %d times, want once", n)
+	}
+	// a plan turned off: nothing to tell about, the mark goes
+	_, err = testApp.StopTgPlan(ctx, s.owner, s.branchID, s.brand)
+	noErr(t, err)
+	_, err = testApp.TgCharge(ctx)
+	noErr(t, err)
+	if got := tells(); got != "" {
+		t.Fatalf("marks %q after the plan stopped, want none", got)
+	}
+}

@@ -6,8 +6,9 @@
 // person to look at; nothing here changes what anyone is charged. The
 // counts, the shares and the mark are the server's.
 import { computed, onMounted, ref, watch } from 'vue'
-import { get } from '../../api'
+import { getKept } from '../../api'
 import { extend, locale, money, t } from '../../i18n'
+import KeptAt from '../KeptAt.vue'
 
 extend({
   'ad.fee.src.hint': ['订单在哪里下的就按哪里的费率收，不追踪顾客是怎么找到店的。这一页看每个商户完成的订单是从哪里来的，近 {n} 天和再往前 {n} 天比。只是给人看的：标出来的商户不会被多收，也不会被停用。',
@@ -28,14 +29,15 @@ interface Board { days: number; rows: Row[]; watched: number; min_mall: number; 
 
 const DAYS = [7, 30, 90]
 const days = ref(30), q = ref('')
-const board = ref<Board | null>(null), error = ref('')
+const board = ref<Board | null>(null), at = ref(''), busy = ref(false), error = ref('')
 const query = () => `days=${days.value}` + (q.value.trim() ? `&q=${encodeURIComponent(q.value.trim())}` : '')
-async function load() {
-  error.value = ''
-  try { board.value = await get<Board>('/admin/fees/sources?' + query()) } catch (e) { error.value = (e as Error).message }
+async function load(fresh = false) {
+  error.value = ''; busy.value = true
+  try { const r = await getKept<Board>('/admin/fees/sources?' + query(), fresh); board.value = r.data; at.value = r.at } catch (e) { error.value = (e as Error).message }
+  busy.value = false
 }
-onMounted(load)
-watch(days, load)
+onMounted(() => load())
+watch(days, () => load())
 const file = computed(() => `/api/v1/admin/fees/sources?${query()}&format=xlsx&lang=${locale.value}`)
 const share = (c: Count) => c.mall_share == null ? '—' : c.mall_share + '%'
 const change = (r: Row) => r.drop == null ? '—' : r.drop > 0 ? t('ad.fee.src.down', { n: r.drop }) : r.drop < 0 ? t('ad.fee.src.up', { n: -r.drop }) : t('ad.fee.src.same')
@@ -45,12 +47,13 @@ const change = (r: Row) => r.drop == null ? '—' : r.drop > 0 ? t('ad.fee.src.d
   <div class="stack" data-testid="afee-sources-tab">
     <p class="muted small" style="margin:0">{{ t('ad.fee.src.hint', { n: days }) }}</p>
     <p v-if="board" class="muted small" style="margin:0" data-testid="afee-src-rule">{{ t('ad.fee.src.rule', { min: board.min_mall, pts: board.drop_points }) }}</p>
-    <form class="row wrap" style="gap:8px;align-items:center" @submit.prevent="load">
+    <form class="row wrap" style="gap:8px;align-items:center" @submit.prevent="load()">
       <select v-model.number="days" data-testid="afee-src-days" style="width:auto"><option v-for="d in DAYS" :key="d" :value="d">{{ t('ad.fee.src.days', { n: d }) }}</option></select>
       <input v-model="q" :placeholder="t('ad.fee.search')" style="max-width:260px" data-testid="afee-src-q" />
       <button class="btn small">{{ t('ad.fee.go') }}</button>
       <span v-if="board?.watched" class="tag warn" data-testid="afee-src-watched">{{ t('ad.fee.src.watched', { n: board.watched }) }}</span>
       <span class="grow"></span>
+      <KeptAt :at="at" :busy="busy" @refresh="load(true)" />
       <a class="btn small" :href="file" download data-testid="afee-src-file">{{ t('ad.fee.export') }}</a>
     </form>
     <div v-if="error" class="banner bad" data-testid="afee-src-error">{{ error }}</div>

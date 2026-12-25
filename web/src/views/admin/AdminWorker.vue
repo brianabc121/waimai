@@ -4,8 +4,8 @@ import { ApiError, get, post } from '../../api'
 import { money, shown, t } from '../../i18n'
 import Pager from './Pager.vue'
 import { loadWorkerStatus, poll } from './monitor'
-import type { JobRow, JobStatus, QueueKind, WorkerStatus, WorkerTask } from './types'
-import { ago, fmtDateTime, fmtTime, qs } from './util'
+import type { JobRow, JobStatus, QueueKind, StoredFault, WorkerStatus, WorkerTask } from './types'
+import { ago, fmtBytes, fmtDateTime, fmtTime, qs } from './util'
 
 const SIZE = 30
 const status = ref<WorkerStatus | null>(null)
@@ -57,16 +57,27 @@ async function act(fn: () => Promise<unknown>) {
   busy.value = false
   await load()
 }
-// amounts worked out once and kept that did not match when they were
-// compared at night: worked out again once somebody looked (docs/RECOMPUTE_DESIGN.md 5.1)
-const faults = computed(() => status.value?.faults ?? [])
+// what the nightly checks found (docs/RECOMPUTE_DESIGN.md 5.1, CF13): kept
+// amounts, worked out again once somebody looked; orders that break a pricing
+// rule, which nothing here changes; what has grown past its limit
+const groups = computed(() => (['amounts', 'order_money', 'growth'] as const)
+  .map(g => ({ g, items: (status.value?.faults ?? []).filter(f => f.group === g) })).filter(x => x.items.length))
 // what was kept is an amount, or how many lines it was added up from ("× 3")
 const kept = (v: string, currency: string) => /^-?\d+$/.test(v) ? money(Number(v), currency) : v
-function fixFaults() {
-  if (!confirm(t('ad.stored.fix_confirm', { n: faults.value.length }))) return
+function line(f: StoredFault): string {
+  const at = fmtDateTime(f.found_at)
+  if (f.group === 'amounts') {
+    return t('ad.stored.line', { what: t('ad.stored.' + f.kind), who: [f.scope, f.part].filter(Boolean).join(' '), stored: kept(f.stored, f.currency), live: kept(f.live, f.currency), at })
+  }
+  if (f.group === 'order_money') return t('ad.stored.order', { who: f.scope, what: f.live, at })
+  const n = (v: string) => f.kind === 'grow_table' ? fmtBytes(Number(v)) : Number(v).toLocaleString('en-US')
+  return t('ad.stored.' + f.kind, { who: f.scope || f.part, page: f.kind === 'grow_read' ? t('ad.stored.page_' + f.part) : '', live: n(f.live), stored: n(f.stored) })
+}
+function fixFaults(g: string, items: StoredFault[]) {
+  if (g === 'amounts' && !confirm(t('ad.stored.fix_confirm', { n: items.length }))) return
   void act(async () => {
-    const out = await post<{ fixed: number }>('/admin/stored-faults/fix', { ids: faults.value.map(f => f.id) })
-    notice.value = t('ad.stored.fixed', { n: out.fixed })
+    const out = await post<{ fixed: number }>('/admin/stored-faults/fix', { ids: items.map(f => f.id) })
+    if (g === 'amounts') notice.value = t('ad.stored.fixed', { n: out.fixed })
   })
 }
 const retry = (j: JobRow) => act(async () => { await post(`/admin/jobs/${j.id}/retry`); detail.value = null })
@@ -98,7 +109,7 @@ function split(field: keyof Omit<QueueKind, 'kind'>): string {
   return (status.value?.queue.by_kind ?? []).filter(k => k[field] > 0).map(k => `${kindName(k.kind)} ${k[field]}`).join(' · ')
 }
 function counted(task: WorkerTask): string {
-  return task.task === 'cleanup' || !task.last_started_at ? '' : t('ad.count.' + task.task, { n: task.last_count })
+  return ['cleanup', 'parcel_clock', 'parcel_receivers'].includes(task.task) || !task.last_started_at ? '' : t('ad.count.' + task.task, { n: task.last_count })
 }
 const tagClass: Record<JobStatus, string> = { pending: '', running: 'info', done: 'ok', failed: 'bad', discarded: '' }
 const mark: Record<JobStatus, string> = { pending: '', running: '', done: '✓ ', failed: '✕ ', discarded: '' }
@@ -113,12 +124,11 @@ const anyOnline = computed(() => status.value?.instances.some(i => i.online) ?? 
     <div v-if="walletCheck?.problems?.length" class="banner bad" data-testid="wallet-check">{{ t('ad.wallet_bad', { n: walletCheck.problems.length, at: fmtDateTime(walletCheck.ran_at) }) }}
       <div v-for="(p, i) in walletCheck.problems.slice(0, 20)" :key="i" class="small mono">{{ p }}</div></div>
     <div v-else-if="walletCheck" class="small muted" data-testid="wallet-check">{{ t('ad.wallet_ok', { at: fmtDateTime(walletCheck.ran_at) }) }}</div>
-    <div v-if="faults.length" class="banner bad" data-testid="stored-faults">
-      {{ t('ad.stored.bad', { n: faults.length }) }}
-      <div v-for="f in faults.slice(0, 20)" :key="f.id" class="small mono" :data-fault="f.id">
-        {{ t('ad.stored.line', { what: t('ad.stored.' + f.kind), who: [f.scope, f.part].filter(Boolean).join(' '), stored: kept(f.stored, f.currency), live: kept(f.live, f.currency), at: fmtDateTime(f.found_at) }) }}
-      </div>
-      <button class="btn small" :disabled="busy" data-testid="stored-fix" @click="fixFaults">{{ t('ad.stored.fix') }}</button>
+    <div v-if="status?.order_check" class="small muted" data-testid="order-check">{{ t(status.order_check.wrong ? 'ad.orders_bad' : 'ad.orders_ok', { n: status.order_check.checked.toLocaleString('en-US'), w: status.order_check.wrong, at: fmtDateTime(status.order_check.ran_at) }) }}</div>
+    <div v-for="{ g, items } in groups" :key="g" class="banner" :class="{ bad: g !== 'growth' }" :data-testid="g === 'amounts' ? 'stored-faults' : 'faults-' + g">
+      {{ t('ad.stored.say_' + g, { n: items.length }) }}
+      <div v-for="f in items.slice(0, 20)" :key="f.id" class="small" :class="{ mono: g !== 'growth' }" :data-fault="f.id">{{ line(f) }}</div>
+      <button class="btn small" :disabled="busy" :data-testid="g === 'amounts' ? 'stored-fix' : 'faults-seen-' + g" @click="fixFaults(g, items)">{{ t(g === 'amounts' ? 'ad.stored.fix' : 'ad.stored.seen') }}</button>
     </div>
     <template v-if="status">
       <div class="adm-grid2">
