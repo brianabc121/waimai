@@ -866,32 +866,38 @@ func (a *App) HQMembersOf(ctx context.Context, s *HQScope, f HQMemberFilter) (*H
 		}
 		where = append(where, "("+strings.Join(cond, " OR ")+")")
 	}
+	// where they order most and last, and in which order they are listed, by
+	// what is kept of each (docs/RECOMPUTE_DESIGN.md CF8), a few seconds behind
+	// the orders; those shown are worked out from the orders now
 	if f.UsualStore != 0 {
-		where = append(where, "u.branch_id = "+arg(f.UsualStore))
+		where = append(where, "t.usual_branch_id = "+arg(f.UsualStore))
 	}
 	if f.LastStore != 0 {
-		where = append(where, "l.branch_id = "+arg(f.LastStore))
+		where = append(where, "t.last_branch_id = "+arg(f.LastStore))
 	}
-	// a member's orders: at any outlet of the brand, kept against them or by their phone
-	const orders = `FROM orders o JOIN brands ob ON ob.id = o.brand_id
-		WHERE ob.chain_brand_id = c.id AND (o.member_id = m.id OR (m.phone <> '' AND o.customer_phone = m.phone))
-			AND o.acceptance_status NOT IN ('rejected','cancelled')`
 	from := `FROM store_members m JOIN chain_brands c ON c.member_brand_id = m.brand_id
-		JOIN branches jb ON jb.id = m.branch_id
-		LEFT JOIN LATERAL (SELECT o.branch_id, count(*) AS n ` + orders + ` GROUP BY o.branch_id
-			ORDER BY count(*) DESC, max(o.created_at) DESC LIMIT 1) u ON true
-		LEFT JOIN LATERAL (SELECT o.branch_id, o.created_at ` + orders + ` ORDER BY o.created_at DESC LIMIT 1) l ON true
-		LEFT JOIN LATERAL (SELECT count(*) AS n ` + orders + `) t ON true
-		LEFT JOIN branches ub ON ub.id = u.branch_id LEFT JOIN branches lb ON lb.id = l.branch_id
-		WHERE ` + strings.Join(where, " AND ")
+		LEFT JOIN member_totals t ON t.member_id = m.id WHERE ` + strings.Join(where, " AND ")
 	out := &HQMembers{Items: []HQMember{}}
 	if err := a.DB.QueryRow(ctx, `SELECT count(*) `+from, args...).Scan(&out.Total); err != nil {
 		return nil, err
 	}
 	limit, offset := f.Page.limitOffset()
+	var ids []int64
+	if err := rowsEach(ctx, a.DB, `SELECT m.id `+from+` ORDER BY t.last_at DESC NULLS LAST, m.id DESC LIMIT `+arg(limit)+` OFFSET `+arg(offset),
+		args, func(r pgx.Rows) error {
+			var id int64
+			err := r.Scan(&id)
+			ids = append(ids, id)
+			return err
+		}); err != nil || len(ids) == 0 {
+		return out, err
+	}
 	err := rowsEach(ctx, a.DB, `SELECT m.id, c.id, c.code, m.member_no, m.name, m.phone, m.status, m.created_at, jb.name,
-			COALESCE(t.n, 0), l.created_at, COALESCE(lb.name, ''), COALESCE(ub.name, ''), COALESCE(u.branch_id, 0), COALESCE(l.branch_id, 0)
-		`+from+` ORDER BY l.created_at DESC NULLS LAST, m.id DESC LIMIT `+arg(limit)+` OFFSET `+arg(offset), args, func(r pgx.Rows) error {
+			s.orders, s.last_at, COALESCE(lb.name, ''), COALESCE(ub.name, ''), COALESCE(s.usual_branch_id, 0), COALESCE(s.last_branch_id, 0)
+		FROM store_members m JOIN chain_brands c ON c.member_brand_id = m.brand_id JOIN branches jb ON jb.id = m.branch_id
+			JOIN `+memberTotalsSQL("$1::bigint[]")+` s ON s.member_id = m.id
+			LEFT JOIN branches ub ON ub.id = s.usual_branch_id LEFT JOIN branches lb ON lb.id = s.last_branch_id
+		ORDER BY array_position($1::bigint[], m.id)`, []any{ids}, func(r pgx.Rows) error {
 		var x HQMember
 		if err := r.Scan(&x.ID, &x.ChainBrandID, &x.Code, &x.No, &x.Name, &x.Phone, &x.Status, &x.JoinedAt, &x.JoinedStore,
 			&x.Orders, &x.LastAt, &x.LastStore, &x.UsualStore, &x.UsualID, &x.LastID); err != nil {

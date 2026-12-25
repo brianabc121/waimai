@@ -227,6 +227,8 @@ func TestChainBrands(t *testing.T) {
 	if hm.Total != 1 || hm.Items[0].No != 112 || hm.Items[0].Orders != 5 || hm.Items[0].LastID != tt || hm.Items[0].UsualID != tt {
 		t.Fatalf("the head office's members: %+v", hm)
 	}
+	_, err = a.SettleMemberTotals(ctx) // where they ordered last, by the worker's last turn
+	noErr(t, err)
 	hm, err = a.HQMembersOf(ctx, boss, app.HQMemberFilter{ChainBrandID: ypx, LastStore: s})
 	noErr(t, err)
 	if hm.Total != 1 || hm.Items[0].No != 113 {

@@ -58,7 +58,7 @@ export async function loadCommunity() {
 
 export async function loadWorkerStatus(): Promise<WorkerStatus> {
   const s = await get<WorkerStatus>('/admin/worker')
-  monitor.failedJobs = s.queue.failed
+  monitor.failedJobs = s.queue.failed + s.faults.length
   return s
 }
 

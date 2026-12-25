@@ -78,15 +78,29 @@ const memberRowFrom = `FROM store_members m
 	JOIN branches b ON b.id = m.branch_id
 	JOIN brands br ON br.id = m.brand_id
 	LEFT JOIN chain_brands cb ON cb.id = br.chain_brand_id
-	JOIN merchants mc ON mc.id = b.merchant_id
-	LEFT JOIN LATERAL (SELECT count(*) AS n, COALESCE(sum(o.total) FILTER (WHERE o.currency = b.currency), 0) AS spent,
-			max(o.created_at) AS last
-		FROM orders o WHERE o.brand_id IN (SELECT x.id FROM brands x WHERE x.id = m.brand_id OR x.chain_brand_id = br.chain_brand_id)
-			AND (o.member_id = m.id OR (m.phone <> '' AND o.customer_phone = m.phone))
-			AND o.acceptance_status NOT IN ('rejected','cancelled')) s ON true`
+	JOIN merchants mc ON mc.id = b.merchant_id`
 
-const memberRowCols = `, b.id, b.name, COALESCE(cb.name, br.name), br.code, mc.name, b.currency, b.timezone, s.n, s.spent, s.last,
+const memberRowCols = `, b.id, b.name, COALESCE(cb.name, br.name), br.code, mc.name, b.currency, b.timezone, s.orders, s.spent, s.last_at,
 	(SELECT count(*) FROM store_member_addresses ad WHERE ad.member_id = m.id)`
+
+// memberRows reads these members in this order, what they ordered worked
+// out from the orders now.
+func (a *App) memberRows(ctx context.Context, ids []int64) ([]MemberRow, error) {
+	out := []MemberRow{}
+	if len(ids) == 0 {
+		return out, nil
+	}
+	err := rowsEach(ctx, a.DB, `SELECT `+memberColsM+memberRowCols+` `+memberRowFrom+`
+		JOIN `+memberTotalsSQL("$1::bigint[]")+` s ON s.member_id = m.id ORDER BY array_position($1::bigint[], m.id)`, []any{ids},
+		func(rows pgx.Rows) error {
+			r, err := scanMemberRow(rows)
+			if err == nil {
+				out = append(out, *r)
+			}
+			return err
+		})
+	return out, err
+}
 
 func scanMemberRow(row interface{ Scan(...any) error }) (*MemberRow, error) {
 	m := &Member{}
@@ -94,9 +108,6 @@ func scanMemberRow(row interface{ Scan(...any) error }) (*MemberRow, error) {
 	err := row.Scan(&m.ID, &m.BrandID, &m.No, &m.Status, &m.Phone, &m.Name, &m.Source, &m.Contact, &m.AddressLine,
 		&m.AddressUnit, &m.AddressNote, &m.Lat, &m.Lng, &m.Note, &m.ExpiresAt, &m.CreatedAt, &m.PlaceName, &m.PlaceID, &m.PinSource,
 		&r.BranchID, &r.BranchName, &r.BrandName, &r.BrandCode, &r.MerchantName, &r.Currency, &r.Timezone, &r.Orders, &r.Spent, &r.LastAt, &r.AddressCount)
-	if isNoRows(err) {
-		return nil, ErrNotFound
-	}
 	return r, err
 }
 
@@ -154,41 +165,72 @@ func (a *App) ListMembers(ctx context.Context, f MemberFilter) (*MemberList, err
 			return nil, err
 		}
 	}
-	order := "m.created_at DESC, m.id DESC"
+	// which twenty first, then what those twenty ordered: worked out for
+	// every member, a list of 15,000 took half a minute (docs/RECOMPUTE_DESIGN.md
+	// CF5). The sorts that need it of everybody go by what is kept (CF8), a few
+	// seconds behind the orders.
+	order, kept := "m.created_at DESC, m.id DESC", ""
 	switch f.Sort {
 	case "recent":
-		order = "s.last DESC NULLS LAST, m.id DESC"
+		order, kept = "s.last_at DESC NULLS LAST, m.id DESC", "member_totals"
 	case "orders":
-		order = "s.n DESC, m.id DESC"
+		order, kept = "COALESCE(s.orders, 0) DESC, m.id DESC", "member_totals"
 	case "spent":
-		order = "s.spent DESC, m.id DESC"
-	case "no":
-		order = "b.id, m.member_no"
-	}
-	limit, offset := f.limitOffset()
-	rows, err := a.DB.Query(ctx, `SELECT `+memberColsM+memberRowCols+` `+memberRowFrom+`
-		WHERE `+base+` ORDER BY `+order+` LIMIT `+arg(limit)+` OFFSET `+arg(offset), args...)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	for rows.Next() {
-		r, err := scanMemberRow(rows)
+		order, kept = "COALESCE(s.spent, 0) DESC, m.id DESC", "member_totals"
+		brands := ""
+		var of []any
+		if f.BranchID != 0 {
+			brands, of = storeMemberBrands("$1"), []any{f.BranchID}
+		}
+		sure, err := memberSpentSure(ctx, a.DB, brands, of...)
 		if err != nil {
 			return nil, err
 		}
-		out.Items = append(out.Items, *r)
+		if !sure {
+			// a kept amount did not match the orders: nobody is sorted by
+			// them until the platform looked (stored_check.go)
+			kept = memberTotalsSQL(`ARRAY(SELECT m.id FROM store_members m JOIN branches b ON b.id = m.branch_id WHERE ` + base + `)`)
+		}
+	case "no":
+		order = "b.id, m.member_no"
 	}
-	return out, rows.Err()
+	if kept != "" {
+		kept = " LEFT JOIN " + kept + " s ON s.member_id = m.id"
+	}
+	limit, offset := f.limitOffset()
+	var ids []int64
+	if err := rowsEach(ctx, a.DB, `SELECT m.id FROM store_members m JOIN branches b ON b.id = m.branch_id`+kept+`
+		WHERE `+base+` ORDER BY `+order+` LIMIT `+arg(limit)+` OFFSET `+arg(offset), args, func(r pgx.Rows) error {
+		var id int64
+		err := r.Scan(&id)
+		ids = append(ids, id)
+		return err
+	}); err != nil {
+		return nil, err
+	}
+	var err error
+	out.Items, err = a.memberRows(ctx, ids)
+	return out, err
 }
 
 // MemberDetail is one member with their store, counts and favourite dishes.
 func (a *App) MemberDetail(ctx context.Context, id int64) (*MemberRow, error) {
-	r, err := scanMemberRow(a.DB.QueryRow(ctx, `SELECT `+memberColsM+memberRowCols+` `+memberRowFrom+`
-		WHERE m.id = $1 AND (m.status = 'active' OR m.expires_at > now())`, id))
+	var live bool
+	if err := a.DB.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM store_members m WHERE m.id = $1 AND (m.status = 'active' OR m.expires_at > now()))`, id).
+		Scan(&live); err != nil {
+		return nil, err
+	}
+	if !live {
+		return nil, ErrNotFound
+	}
+	rows, err := a.memberRows(ctx, []int64{id})
 	if err != nil {
 		return nil, err
 	}
+	if len(rows) == 0 {
+		return nil, ErrNotFound
+	}
+	r := &rows[0]
 	if r.Stats, err = memberStats(ctx, a.DB, r.BranchID, r.Member); err != nil {
 		return nil, err
 	}
