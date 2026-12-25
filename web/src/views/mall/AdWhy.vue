@@ -9,8 +9,7 @@ import { computed, ref } from 'vue'
 import { ApiError, post } from '../../api'
 import { t } from '../../i18n'
 import { deviceID } from '../../postStats'
-import { TG_REPORT_REASONS } from '../../tg'
-import '../../tgAd'
+import { TG_REPORT_REASONS } from '../../tgAd'
 
 const props = defineProps<{ ad: { kind?: string; term?: string; token?: string } }>()
 const emit = defineEmits<{ (e: 'close'): void }>()

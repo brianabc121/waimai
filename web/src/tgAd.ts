@@ -36,6 +36,10 @@ if (typeof document !== 'undefined') {
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') flushSeen() })
 }
 
+// what a customer reports an ad for (docs/MALL_ADS_DESIGN.md §18.6): here, with
+// the card, so the mall does not load the back office's ads texts (tg.ts)
+export const TG_REPORT_REASONS = ['wrong', 'misleading', 'offensive', 'other'] as const
+
 // a card opened: what it was seen with goes first, then the click
 export function adOpened(token: string) {
   if (!token) return

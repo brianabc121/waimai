@@ -128,7 +128,8 @@ export interface TgAppeal {
   decided_by: string; decided_at?: string; click: TgClick; others: number; others_here: number
 }
 export interface TgAppealList { appeals: TgAppeal[]; more: boolean }
-export const TG_REPORT_REASONS = ['wrong', 'misleading', 'offensive', 'other'] as const
+// the reasons a customer reports an ad for, with the ad's card (tgAd)
+export { TG_REPORT_REASONS } from './tgAd'
 export interface TgReport {
   id: number; plan_id: number; merchant_id: number; merchant_name: string; branch_name: string; brand_name: string; kind: TgKind; term: string
   reason: string; detail: string; at: string; done_at?: string; done_by: string; answer: string; reports: number; paused: boolean
