@@ -96,13 +96,17 @@ func (a *App) ownMeetupInfo(ctx context.Context, g *chatGroup, customerID int64)
 		FROM meetups m WHERE m.id=$1`, g.MeetupID, g.ID, customerID).Scan(&o.ID, &o.Code, &o.Title, &ended, &o.Stay); err != nil {
 		return nil, err
 	}
-	if ended != nil {
-		u := ended.Add(meetupGroupFor)
-		o.Until = &u
-	}
 	var status string
 	if err := a.DB.QueryRow(ctx, `SELECT status FROM meetups WHERE id=$1`, g.MeetupID).Scan(&status); err != nil {
 		return nil, err
+	}
+	if ended != nil {
+		// called off, it closes sooner, as the clock closes it (HZ90; review d70f746 B47b-11)
+		u := ended.Add(meetupGroupFor)
+		if status == "cancelled" {
+			u = ended.Add(meetupGroupOffFor)
+		}
+		o.Until = &u
 	}
 	o.MayKeep = customerID == g.OwnerID && g.MeetupState == "live" && ended != nil && time.Now().Before(ended.Add(meetupGroupFor)) &&
 		status != "cancelled" && status != "removed"
@@ -131,10 +135,16 @@ func (a *App) ownMeetupInfo(ctx context.Context, g *chatGroup, customerID int64)
 	return o, nil
 }
 
+// groupStoreGone: the group (g) is of a store that was deleted.
+const groupStoreGone = `EXISTS (SELECT 1 FROM branches gb WHERE gb.id = g.branch_id AND gb.deleted_at IS NOT NULL)`
+
 // meetupGroupOf is the meetup's group while it is one; nil when none.
 func meetupGroupOf(ctx context.Context, q Querier, meetupID int64, lock bool) (*chatGroup, error) {
 	var id int64
-	err := q.QueryRow(ctx, `SELECT id FROM chat_groups WHERE meetup_id=$1 AND status='active' AND meetup_state IN ('live', 'keep')`, meetupID).Scan(&id)
+	// one of a store that is gone is no group any more (loadGroup), closed by
+	// the clock (review d70f746 B47b-1)
+	err := q.QueryRow(ctx, `SELECT g.id FROM chat_groups g WHERE g.meetup_id=$1 AND g.status='active' AND g.meetup_state IN ('live', 'keep')
+		AND NOT `+groupStoreGone, meetupID).Scan(&id)
 	if isNoRows(err) {
 		return nil, nil
 	}
@@ -416,7 +426,9 @@ func (a *App) KeepMeetupGroup(ctx context.Context, customerID, id int64) error {
 		if g.MeetupState != "live" || ended == nil || !time.Now().Before(ended.Add(meetupGroupFor)) {
 			return errMeetupGroupKeep
 		}
-		// kept, it counts as one of the host's groups (ZQ3)
+		// kept, it counts as one of the host's groups (ZQ3). Told once that it
+		// closes, its members are told anew that who does not stay goes (review
+		// d70f746 B47b-17)
 		q, _, _, err := a.ownQuota(ctx, tx, customerID, m.Country)
 		if err != nil {
 			return err
@@ -424,7 +436,7 @@ func (a *App) KeepMeetupGroup(ctx context.Context, customerID, id int64) error {
 		if q.Owned >= q.Max {
 			return errOwnLimit("owned", q.Max, q.Newbie)
 		}
-		if _, err := tx.Exec(ctx, `UPDATE chat_groups SET meetup_state='keep' WHERE id=$1`, g.ID); err != nil {
+		if _, err := tx.Exec(ctx, `UPDATE chat_groups SET meetup_state='keep', meetup_warned_at=NULL WHERE id=$1`, g.ID); err != nil {
 			return err
 		}
 		if _, err := tx.Exec(ctx, `UPDATE chat_group_members SET meetup_stay = (customer_id = $2) WHERE group_id=$1 AND left_at IS NULL`,
@@ -485,8 +497,26 @@ func (a *App) StayInMeetupGroup(ctx context.Context, customerID, groupID int64, 
 // keeps those its host kept with who stays, and says so the day before.
 func (a *App) meetupGroupsClock(ctx context.Context) (int, error) {
 	n := 0
+	var failed []error
+	// those of stores that are gone (review d70f746 B47b-1)
+	rows, err := a.DB.Query(ctx, `SELECT g.id FROM chat_groups g WHERE g.meetup_id IS NOT NULL AND g.status='active' AND `+groupStoreGone+`
+		ORDER BY g.id LIMIT 200`)
+	if err != nil {
+		return 0, err
+	}
+	gone, err := pgx.CollectRows(rows, pgx.RowTo[int64])
+	if err != nil {
+		return 0, err
+	}
+	for _, id := range gone {
+		if err := a.inTx(ctx, func(tx pgx.Tx) error { return dissolveGroup(ctx, tx, id, 0, true, "店铺已删除") }); err != nil {
+			failed = append(failed, fmt.Errorf("meetup group %d: %w", id, err))
+			continue
+		}
+		n++
+	}
 	// a week after its end; three days after it was called off (HZ90)
-	rows, err := a.DB.Query(ctx, `SELECT g.id, m.ended_at <= now() - make_interval(secs => CASE WHEN m.status = 'cancelled' THEN $3::float8 ELSE $1::float8 END)
+	rows, err = a.DB.Query(ctx, `SELECT g.id, m.ended_at <= now() - make_interval(secs => CASE WHEN m.status = 'cancelled' THEN $3::float8 ELSE $1::float8 END)
 		FROM chat_groups g JOIN meetups m ON m.id = g.meetup_id
 		WHERE g.status='active' AND g.meetup_state IN ('live', 'keep') AND m.ended_at IS NOT NULL
 			AND (m.ended_at <= now() - make_interval(secs => CASE WHEN m.status = 'cancelled' THEN $3::float8 ELSE $1::float8 END)
@@ -553,11 +583,13 @@ func (a *App) meetupGroupsClock(ctx context.Context) (int, error) {
 			return notify(ctx, tx, Event{GroupID: g.ID})
 		})
 		if err != nil {
-			return n, err
+			// the others go on (review d70f746 B47b-1)
+			failed = append(failed, fmt.Errorf("meetup group %d: %w", d.id, err))
+			continue
 		}
 		n++
 	}
-	return n, nil
+	return n, errors.Join(failed...)
 }
 
 // ---- before signing up (docs/MEETUP_GROUP_DESIGN.md §5) ----
@@ -994,6 +1026,7 @@ func (a *App) meetupPreClock(ctx context.Context) (int, error) {
 		return 0, err
 	}
 	n := 0
+	var failed []error
 	// near their time: told once, when their time was longer than that
 	rows, err := a.DB.Query(ctx, `SELECT x.group_id, x.customer_id FROM chat_group_members x
 			JOIN chat_groups g ON g.id = x.group_id AND g.status = 'active' AND g.meetup_state = 'live'
@@ -1001,6 +1034,8 @@ func (a *App) meetupPreClock(ctx context.Context) (int, error) {
 		WHERE x.left_at IS NULL AND x.meetup_until IS NOT NULL AND NOT x.meetup_warned
 			AND x.meetup_until > now() AND x.meetup_until <= now() + make_interval(mins => $1)
 			AND x.meetup_until - x.joined_at > make_interval(mins => $1)
+			AND NOT EXISTS (SELECT 1 FROM meetup_people p WHERE p.meetup_id = m.id AND p.customer_id = x.customer_id
+				AND p.status IN ('going', 'pending', 'wait'))
 		ORDER BY x.meetup_until LIMIT 500`, mr.PreWarnMins)
 	if err != nil {
 		return 0, err
@@ -1032,7 +1067,8 @@ func (a *App) meetupPreClock(ctx context.Context) (int, error) {
 				"Time is nearly up: sign up to stay in the event's group: %s", map[string]string{"hours": strconv.Itoa(max(left, 1))}, w.customer)
 		})
 		if err != nil {
-			return n, err
+			failed = append(failed, fmt.Errorf("meetup group %d: %w", w.group, err))
+			continue
 		}
 		n++
 	}
@@ -1084,7 +1120,8 @@ func (a *App) meetupPreClock(ctx context.Context) (int, error) {
 			return groupNotify(ctx, tx, g)
 		})
 		if err != nil {
-			return n, err
+			failed = append(failed, fmt.Errorf("meetup group %d: %w", w.group, err))
+			continue
 		}
 		n++
 	}
@@ -1093,7 +1130,7 @@ func (a *App) meetupPreClock(ctx context.Context) (int, error) {
 		WHERE r.group_id = g.id AND r.status = 'pending' AND (m.closes_at <= now() OR m.status NOT IN ('open', 'on'))`); err != nil {
 		return n, err
 	}
-	return n, nil
+	return n, errors.Join(failed...)
 }
 
 // meetupGroupOff is its group when the meetup is called off (HZ90): it says

@@ -34,6 +34,7 @@ var promoRe = regexp.MustCompile(`满\s*\d+\s*减\s*\d+|第\s*[二2]\s*[杯件�
 
 var (
 	errMeetupPromo      = Err(http.StatusUnprocessableEntity, "MEETUP_PROMO", "this reads as an offer: offers go in the store's offers; post it anyway?")
+	errMeetupClassHere  = Err(http.StatusConflict, "MEETUP_CLASS_HERE", "you are checked in at the store already: ask its desk to give the seat up")
 	errMeetupClassOff   = Err(http.StatusConflict, "MEETUP_CLASS_OFF", "a class's meetup is called off with its session, on the timetable")
 	errMeetupClassDesk  = Err(http.StatusConflict, "MEETUP_CLASS_DESK", "a class's sign-ups are its seats: the timetable's desk lets people in")
 	errCheckinClass     = Err(http.StatusConflict, "CHECKIN_CLASS", "a class's guests check in at the desk, as any class's")
@@ -241,8 +242,11 @@ func (a *App) meetupExtrasOK(ctx context.Context, tx pgx.Tx, h meetupHost, brand
 // meetupToPlaza puts a store's meetup post in the feed (HZ13): the brand's
 // own, StorePostsDay a store's day, beside its one plaza post a day (which
 // it does not take); held for the platform first as a store's plaza post
-// is, for a new store or one decided against lately. Once there it stays;
-// out when the city is not shown or the store is kept out.
+// is, for a new store or one decided against lately. Once there it stays.
+// It answers out when it does not go now (its day's are used, the city is
+// not shown, the store is paused): the post is then as one never sent,
+// listed with the meetups and sent again another day; its own out is the
+// platform's word alone (review d70f746 B47b-4).
 func (a *App) meetupToPlaza(ctx context.Context, tx pgx.Tx, rules CommunityRules, mr MeetupRules, postID, branchID, brandID, plazaID int64) (string, error) {
 	var now string
 	if err := tx.QueryRow(ctx, `SELECT plaza FROM posts WHERE id=$1`, postID).Scan(&now); err != nil {
@@ -294,6 +298,10 @@ func (a *App) meetupToPlaza(ctx context.Context, tx pgx.Tx, rules CommunityRules
 		if ns != nil || decided {
 			state = "held"
 		}
+	}
+	if state == "out" {
+		_, err := tx.Exec(ctx, `UPDATE posts SET plaza='' WHERE id=$1 AND plaza <> ''`, postID)
+		return state, err
 	}
 	if _, err := tx.Exec(ctx, `UPDATE posts SET plaza=$2, plaza_day=$3 WHERE id=$1`, postID, state, day); err != nil {
 		return "", err
@@ -524,8 +532,15 @@ func (a *App) StoreMeetupFeed(ctx context.Context, branchID, userID, id int64) (
 	if err != nil {
 		return "", err
 	}
+	if rules.Paused {
+		return "", errCommunityPaused
+	}
 	var state string
 	err = a.inTx(ctx, func(tx pgx.Tx) error {
+		// one at a time, as when one is made: so many a day (review d70f746 B47b-18)
+		if _, err := tx.Exec(ctx, `SELECT 1 FROM branches WHERE id=$1 FOR UPDATE`, branchID); err != nil {
+			return err
+		}
 		m, err := hostMeetup(ctx, tx, asStore(branchID, userID), id)
 		if err != nil {
 			return err
@@ -790,21 +805,26 @@ func (a *App) StoreMeetupStats(ctx context.Context, branchID, id int64) (*Meetup
 		m.PostID).Scan(&out.Views, &out.Opens); err != nil {
 		return nil, err
 	}
-	if err := a.DB.QueryRow(ctx, `SELECT count(*) FILTER (WHERE p.arrived_at IS NOT NULL), count(p.coupon_id),
+	// people, their friends with them, as going counts them (review d70f746 B47b-20)
+	if err := a.DB.QueryRow(ctx, `SELECT coalesce(sum(1 + p.plus) FILTER (WHERE p.arrived_at IS NOT NULL), 0)::int, count(p.coupon_id),
 			count(*) FILTER (WHERE c.status = 'used')
 		FROM meetup_people p LEFT JOIN customer_coupons c ON c.id = p.coupon_id
 		WHERE p.meetup_id=$1 AND p.status = 'going'`, id).Scan(&out.Arrived, &out.Coupons, &out.Used); err != nil {
 		return nil, err
 	}
-	// who went: checked in, or all going not marked 没来 when it had no check-in (HZ71)
+	// who went: checked in, or all going not marked 没来 when it had no
+	// check-in (HZ71, wentSQL). None checked in where it was held is nobody
+	// (review d70f746 B47b-14). A class's own seats are what it sold, not
+	// what it brought: left out of a class's, and only of a class's (every
+	// other meetup's orders were left out too: no session is not another one)
 	if err := a.DB.QueryRow(ctx, `SELECT b.currency, count(DISTINCT o.customer_id)::int, count(o.id)::int,
 			coalesce(sum(o.total) FILTER (WHERE o.currency = b.currency), 0)::bigint
 		FROM branches b LEFT JOIN orders o ON o.branch_id = b.id AND o.brand_id = $3 AND o.completed_at IS NOT NULL
-			AND o.created_at >= $4 AND o.created_at < $5 AND o.class_session_id IS DISTINCT FROM nullif($6, 0)
+			AND o.created_at >= $4 AND o.created_at < $5 AND ($6::bigint = 0 OR o.class_session_id IS DISTINCT FROM $6)
 			AND o.customer_id IN (SELECT x.customer_id FROM meetup_people x WHERE x.meetup_id = $2 AND x.status = 'going'
 				AND (x.arrived_at IS NOT NULL OR NOT $7 AND (x.noshow_at IS NULL OR x.noshow_state = 'lifted')))
 		WHERE b.id = $1 GROUP BY b.currency`, branchID, id, m.BrandID, m.StartsAt, m.EndsAt.AddDate(0, 0, meetupOrderDays), m.ClassID,
-		m.Checkin && out.Arrived > 0).Scan(&out.Currency, &out.Buyers, &out.Orders, &out.Amount); err != nil {
+		m.Checkin).Scan(&out.Currency, &out.Buyers, &out.Orders, &out.Amount); err != nil {
 		return nil, err
 	}
 	return out, nil

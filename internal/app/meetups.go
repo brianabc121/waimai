@@ -115,9 +115,11 @@ func defaultMeetupRules() MeetupRules {
 	return MeetupRules{MaxOpen: 3, PerDay: 2, NewbieDays: 7, NewbieOpen: 1, NewbiePeople: 10, MaxPeople: 200, StoreMaxPeople: 500,
 		AgeMin: 16, JoinsHour: 10, SameDay: 3, RemovedMax: 2, BlockDays: 30, NoShowMax: 3, NoShowDays: 90, AskDays: 30,
 		StoreOpen: 20, StorePostsDay: 2, CouponsDay: 3, PreGroups: 5, PreGroupsNew: 1, PreWarnMins: 120, GroupHours: 24,
-		// what may not be held (HZ55): money, gambling, selling people's time
+		// what may not be held (HZ55): money, gambling, selling people's time.
+		// Words of two that everyday ones hold are said longer: "大约会有 20
+		// 人" and "自带彩笔" were refused (review d70f746 B47a-25)
 		BlockWords: []string{"投资理财", "理财课", "虚拟币", "加密货币", "比特币", "币圈", "炒币", "传销", "招商加盟", "代理加盟", "贷款", "网贷",
-			"赌博", "博彩", "带彩", "百家乐", "陪玩", "陪聊", "约会", "一对一", "色情", "援交", "包养"},
+			"赌博", "博彩", "带彩头", "百家乐", "陪玩", "陪聊", "约会交友", "一对一", "色情", "援交", "包养"},
 		// what is looked at first (HZ57): money changing hands, offers too good
 		HeldWords: []string{"转账", "收款码", "定金", "押金", "订金", "预付", "先付", "投资", "回报", "收益", "包吃住", "包吃包住", "高薪",
 			"免费旅游", "免费体检", "保健品"},
@@ -415,7 +417,9 @@ func (in *MeetupIn) clean() error {
 	if in.Minutes == 0 {
 		in.Minutes = meetupLongStd
 	}
-	if in.Minutes < meetupLongMin || in.Minutes > meetupLongMax {
+	// a class's is as long as the class, which may be shorter (review
+	// d70f746 B47b-21)
+	if (in.Minutes < meetupLongMin && !(in.byStore && in.FeeKind == "class")) || in.Minutes < 1 || in.Minutes > meetupLongMax {
 		return ErrValidation("a meetup lasts 30 minutes to 3 days")
 	}
 	if in.CloseMinutes == 0 {
@@ -672,6 +676,10 @@ type MeetupQuota struct {
 	Newbie       bool       `json:"newbie"`
 	MaxPeople    int        `json:"max_people"`
 	NeedNotes    bool       `json:"need_notes"`
+	// AgeMin is what one hosting or signing up says they are at least: the
+	// platform's number for meetups, which may be above the community's
+	// (review d70f746 F20-6)
+	AgeMin int `json:"age_min"`
 }
 
 func (a *App) meetupQuota(ctx context.Context, q Querier, customerID int64, country string) (*MeetupQuota, *writerState, MeetupRules, error) {
@@ -687,7 +695,7 @@ func (a *App) meetupQuota(ctx context.Context, q Querier, customerID int64, coun
 	if err != nil {
 		return nil, nil, mr, err
 	}
-	out := &MeetupQuota{}
+	out := &MeetupQuota{AgeMin: mr.AgeMin}
 	if !w.ageOK || w.ageMin < mr.AgeMin {
 		out.Gate = append(out.Gate, "age")
 	}
@@ -879,7 +887,7 @@ func (a *App) CreateMeetup(ctx context.Context, customerID int64, in MeetupIn, i
 		}
 		switch quota.Why {
 		case "gate":
-			return errGate(quota.Gate...)
+			return errMeetupGate(quota.AgeMin, quota.Gate...)
 		case "closed":
 			return errMeetupOff
 		case "blocked":
@@ -1237,6 +1245,12 @@ func (a *App) editMeetup(ctx context.Context, h meetupHost, id int64, in MeetupI
 	var moved bool
 	var grew int
 	err = a.inTx(ctx, func(tx pgx.Tx) error {
+		// one at a time to the feed, as when it is made: so many a day
+		if h.branchID != 0 && in.ToFeed {
+			if _, err := tx.Exec(ctx, `SELECT 1 FROM branches WHERE id=$1 FOR UPDATE`, h.branchID); err != nil {
+				return err
+			}
+		}
 		m, err := hostMeetup(ctx, tx, h, id)
 		if err != nil {
 			return err
@@ -1256,7 +1270,8 @@ func (a *App) editMeetup(ctx context.Context, h meetupHost, id int64, in MeetupI
 			return err
 		}
 		ends := in.StartsAt.Add(time.Duration(in.Minutes) * time.Minute)
-		closes := in.StartsAt.Add(-time.Duration(in.CloseMinutes) * time.Minute)
+		// a class's when it starts (closes; review d70f746 B47a-13)
+		closes := in.closes()
 		most := mr.StoreMaxPeople
 		var words, plaza string
 		if err := tx.QueryRow(ctx, `SELECT coalesce(max(body), ''), coalesce(max(plaza), 'out') FROM posts WHERE id=$1`, m.PostID).Scan(&words, &plaza); err != nil {
@@ -1348,6 +1363,20 @@ func (a *App) editMeetup(ctx context.Context, h meetupHost, id int64, in MeetupI
 			if err := a.hostGroupsOK(ctx, tx, h, m.BrandID, in.Groups); err != nil {
 				return err
 			}
+			// a group it went to stays: those in it got its card (HZ12; review
+			// d70f746 B47a-37). One closed since, or its host left, may go
+			if m.Audience == "groups" {
+				var gone bool
+				if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM meetup_groups x JOIN chat_groups g ON g.id = x.group_id AND g.status = 'active'
+					WHERE x.meetup_id=$1 AND x.group_id <> ALL($2)
+						AND ($3::bigint = 0 OR EXISTS (SELECT 1 FROM chat_group_members y WHERE y.group_id = g.id AND y.customer_id = $3 AND y.left_at IS NULL)))`,
+					id, in.Groups, h.customerID).Scan(&gone); err != nil {
+					return err
+				}
+				if gone {
+					return Err(http.StatusConflict, "MEETUP_NARROWER", "who sees it can only get wider")
+				}
+			}
 			if _, err := tx.Exec(ctx, `DELETE FROM meetup_groups WHERE meetup_id=$1`, id); err != nil {
 				return err
 			}
@@ -1359,7 +1388,19 @@ func (a *App) editMeetup(ctx context.Context, h meetupHost, id int64, in MeetupI
 		} else if _, err := tx.Exec(ctx, `DELETE FROM meetup_groups WHERE meetup_id=$1`, id); err != nil {
 			return err
 		}
-		if err := a.meetupExtrasOK(ctx, tx, h, m.BrandID, &in); err != nil {
+		// what hangs on it is read when it is hung: a group order closed or a
+		// coupon stopped since holds up no other change (review d70f746
+		// B47a-35, B47b-12)
+		hung := in
+		if hung.GoCode == m.GoCode {
+			hung.GoCode = ""
+		}
+		if hung.CouponBatch == m.CouponBatch {
+			hung.CouponBatch = 0
+		}
+		hung.FanGroup = hung.FanGroup && !m.FanGroup
+		hung.Items = slices.DeleteFunc(slices.Clone(in.Items), func(x int64) bool { return slices.Contains(m.Items, x) })
+		if err := a.meetupExtrasOK(ctx, tx, h, m.BrandID, &hung); err != nil {
 			return err
 		}
 		media, err := a.hostPhotos(ctx, tx, h, in.Photos)
@@ -1392,7 +1433,8 @@ func (a *App) editMeetup(ctx context.Context, h meetupHost, id int64, in MeetupI
 				place_kind=$10, place_name=$11, place_line=$12, lat=$13, lng=$14, area=left($15, 80), plaza_id=nullif($16,0), country_code=$17,
 				at_branch_id=nullif($18,0), at_brand_id=nullif($19,0), min_people=$20, max_people=$21, plus_max=$22, closes_at=$23,
 				approve=$24, questions=$25, fee_kind=$26, fee_text=$27, audience=$28, list_shown=$29, moves=$30,
-				told = CASE WHEN $31 THEN array_remove(array_remove(told, 'eve'), 'soon') ELSE told END,
+				told = array_remove(CASE WHEN $31 THEN array_remove(array_remove(told, 'eve'), 'soon') ELSE told END, CASE WHEN $41 THEN 'closed' END),
+				min_own = CASE WHEN min_people IS DISTINCT FROM $20 THEN NULL ELSE min_own END,
 				checkin = $32, group_ask = $39, group_hours = $40,
 				was_starts = CASE WHEN $33 THEN (was_starts || $34::timestamptz)[greatest(1, cardinality(was_starts) - 3):] ELSE was_starts END,
 				go_code=$35, coupon_batch_id=nullif($36, 0), items=coalesce($37::bigint[], '{}'), fan_group=$38, updated_at=now()
@@ -1400,7 +1442,9 @@ func (a *App) editMeetup(ctx context.Context, h meetupHost, id int64, in MeetupI
 			in.PlaceKind, place.name, in.PlaceLine, place.at[0], place.at[1], place.area, place.plazaID, place.country,
 			place.branchID, place.brandID, in.MinPeople, in.MaxPeople, in.PlusMax, closes,
 			in.Approve, questions, in.FeeKind, in.FeeText, in.Audience, listShown, moves, timeMoved, checkin,
-			startMoved, m.StartsAt, in.GoCode, in.CouponBatch, in.Items, in.FanGroup, groupAsk, groupHours); err != nil {
+			startMoved, m.StartsAt, in.GoCode, in.CouponBatch, in.Items, in.FanGroup, groupAsk, groupHours,
+			// sign-ups open again: their new deadline is one to come (review d70f746 B47a-14)
+			closes.After(time.Now())); err != nil {
 			return err
 		}
 		// its post follows: the place, the feed (once there it stays), its words held when they need a look
@@ -1411,10 +1455,18 @@ func (a *App) editMeetup(ctx context.Context, h meetupHost, id int64, in MeetupI
 		// a customer's goes to the feed with the post; a store's as its brand's own (HZ13)
 		feedNow := in.ToFeed && in.Audience == "public"
 		if _, err := tx.Exec(ctx, `UPDATE posts SET body=$2, lang=$3, lat=$4, lng=$5, area=left($6, 80), plaza_id=nullif($7,0), edited_at=now(),
+				tr = CASE WHEN body = $2 AND lang = $3 THEN tr ELSE '{}' END,
 				feed_at = CASE WHEN $8 AND plaza = '' THEN now() ELSE feed_at END,
 				plaza = CASE WHEN $8 AND plaza = '' THEN 'in' ELSE plaza END
 			WHERE id=$1`, m.PostID, in.Words, in.Lang, pt[0], pt[1], place.area, place.plazaID, feedNow && h.branchID == 0); err != nil {
 			return err
+		}
+		// said something else: what it reached as it was, and what it was
+		// translated to, went with that (review d70f746 B47a-24)
+		if said {
+			if err := heatEdited(ctx, tx, m.PostID); err != nil {
+				return err
+			}
 		}
 		if h.branchID != 0 {
 			if feedNow && m.PostID != 0 {
@@ -1587,7 +1639,11 @@ func (a *App) goAnyway(ctx context.Context, h meetupHost, id int64) error {
 		if need := map[string]int{"customer": 3, "brand": 2}[m.HostKind]; m.Going < need {
 			return Err(http.StatusConflict, "MEETUP_TOO_FEW", "a meetup is for 3 people at least")
 		}
-		if _, err := tx.Exec(ctx, `UPDATE meetups SET status='on', min_people = least(coalesce(min_people, going), going), updated_at=now()
+		// the fewest is those going now (HZ21), three when they are fewer (a
+		// store's two; review d70f746 B47a-12), and the host's own is kept for
+		// the weeks after (B47a-27). None asked for, none said
+		if _, err := tx.Exec(ctx, `UPDATE meetups SET status='on', min_own = coalesce(min_own, min_people),
+				min_people = CASE WHEN min_people IS NOT NULL THEN greatest(3, least(min_people, going)) END, updated_at=now()
 			WHERE id=$1`, id); err != nil {
 			return err
 		}
@@ -1722,7 +1778,7 @@ func tellMeetupWith(ctx context.Context, tx pgx.Tx, id int64, states []string, k
 
 var (
 	// meetupHostKeys are told to its host too
-	meetupHostKeys = []string{"meetup.on", "meetup.few_off", "meetup.nobody", "meetup.removed", "meetup.eve", "meetup.soon", "meetup.after"}
+	meetupHostKeys = []string{"meetup.on", "meetup.few_off", "meetup.nobody", "meetup.unread", "meetup.removed", "meetup.eve", "meetup.soon", "meetup.after"}
 	// meetupSoftKeys are the reminders, meetupSoftDay of them a day for one meetup (HZ23)
 	meetupSoftKeys = []string{"meetup.few", "meetup.eve", "meetup.soon", "meetup.on"}
 )

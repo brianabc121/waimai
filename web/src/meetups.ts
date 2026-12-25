@@ -6,7 +6,7 @@
 import { ApiError, get, newKey, patch, post, put } from './api'
 import { extend, intlTag, t } from './i18n'
 import { money } from './moneyFmt'
-import { clockOf, dayOf, daysBetween, localDay, minutesBetween, progressOf } from './meetupWhen'
+import { clockOf, dayOf, localDay, minutesBetween, progressOf, soonOf } from './meetupWhen'
 import { ownError, type OwnRequest } from './ownGroups'
 import { plazaError } from './plaza'
 import type { CardView } from './cards'
@@ -60,6 +60,8 @@ export interface MeetupPage extends MeetupCard {
   // those going (HZ43); to the store, what it set
   items?: CardView[]; coupon?: MeetupCoupon; fan_group?: boolean; fan_code?: string
   item_ids?: number[]; coupon_batch?: number; class_id?: number; brand_id?: number
+  // to its host: the fewest they asked for, before "就这些人，去！" made it those going (HZ21)
+  min_own?: number
 }
 // a meetup held every week (HZ39), as its host sees it: the next week, not made yet, and whether it is skipped
 export interface MeetupSeries { no: number; weeks: number; next?: string; next_no?: number; skipped?: boolean; stopped?: boolean }
@@ -73,6 +75,8 @@ export interface MeetupList { meetups: MeetupCard[]; more: boolean; mode: 'open'
 export interface MeetupQuota {
   why?: '' | 'gate' | 'muted' | 'off' | 'paused' | 'closed' | 'blocked' | 'limit'; gate?: string[]; blocked_until?: string
   open: number; max: number; newbie: boolean; max_people: number; need_notes: boolean
+  // what one hosting or signing up says they are at least (HZ59)
+  age_min: number
 }
 export interface MeetupPhoto { url: string; w: number; h: number }
 export interface MeetupIn {
@@ -90,10 +94,13 @@ export interface MeetupIn {
   // a store's (§9): the brand holding it, a class's session (fee class), the coupon of checking in, goods shown, "进店铺粉丝群"
   brand_id?: number; class_id?: number; coupon_batch?: number; items?: number[]; fan_group?: boolean
 }
-export interface SavedMeetup { id: number; code: string; status: string; post_id: number }
+// feed: where a store's post went when it was sent there (HZ13)
+export interface SavedMeetup { id: number; code: string; status: string; post_id: number; feed?: MeetupFeed }
+export type MeetupFeed = 'in' | 'held' | 'out'
 export interface MeetupPerson extends PostFace {
   status: 'going' | 'pending' | 'wait' | 'interested' | 'left' | 'declined' | 'removed' | 'missed'
-  plus: number; answers: string[]; hidden: boolean; asked_at: string; late_leave?: boolean; moved_ok?: boolean
+  // asked: the questions as they were when answered; the host may change them after (F20-19)
+  plus: number; answers: string[]; asked?: string[]; hidden: boolean; asked_at: string; late_leave?: boolean; moved_ok?: boolean
   arrived_at?: string; arrived_how?: 'scan' | 'pass' | 'list' | 'class'; noshow_at?: string; noshow_done?: boolean; noshows?: number
 }
 // those in a meetup's group not signed up, to its host (HZ77)
@@ -160,7 +167,7 @@ export const checkinCode = (id: number, bid = 0) => get<MeetupCheckinCode>(`${H(
 export const checkIn = (id: number, token: string) => post(`${C}/${id}/checkin`, { token }, { 'Idempotency-Key': newKey() })
 export const checkInPass = (id: number, pass: string, bid = 0) => post<PostFace & { plus: number }>(`${H(bid)}/${id}/pass`, { pass }, { 'Idempotency-Key': newKey() })
 export const sayNoShow = (id: number, note: string) => post(`${C}/${id}/noshow-note`, { note }, { 'Idempotency-Key': newKey() })
-export const shootMeetup = (id: number, s: { body: string; photos: MeetupPhoto[]; to_feed: boolean; lang: string }, key = newKey()) =>
+export const shootMeetup = (id: number, s: { body: string; photos: MeetupPhoto[]; to_feed: boolean; lang: string; anyway?: boolean }, key = newKey()) =>
   post<{ id: number; status: string }>(`${C}/${id}/shots`, s, { 'Idempotency-Key': key })
 export const foldShot = (id: number, postID: number, folded: boolean, bid = 0) => put(`${H(bid)}/${id}/shots/${postID}/fold`, { folded })
 // again and its group (HZ38–HZ42)
@@ -209,10 +216,16 @@ export function spanText(m: { starts_at: string; ends_at: string; tz: string }):
   const same = localDay(m.starts_at, m.tz) === localDay(m.ends_at, m.tz)
   return `${whenText(m)}–${same ? '' : dayOf(m.ends_at, m.tz, tag) + ' '}${clockOf(m.ends_at, m.tz, tag)}`
 }
-// "还有 2 天", "今天", "明天", from the one looking's today on the meetup's clock
+// "还有 2 天", "今天", "明天", from the one looking's today on the meetup's
+// clock; "进行中" for one that began on a day before
 export function soonText(m: { starts_at: string; tz: string }): string {
-  const d = daysBetween(localDay(new Date().toISOString(), m.tz), localDay(m.starts_at, m.tz))
-  return d <= 0 ? t('hz.today') : d === 1 ? t('hz.tomorrow') : t('hz.in_days', { n: d })
+  const s = soonOf(m)
+  switch (s.k) {
+    case 'on': return t('hz.ph.started')
+    case 'today': return t('hz.today')
+    case 'tomorrow': return t('hz.tomorrow')
+    default: return t('hz.in_days', { n: s.n })
+  }
 }
 // the place on a card: "BGC 羽毛球馆 3 号场 · Taguig · 3.2 公里"; a private place is its area
 export function placeText(m: MeetupCard): string {
@@ -272,6 +285,15 @@ export function preUntilOf(m: Pick<MeetupPage, 'closes_at' | 'group_hours'>): { 
 
 export { widerThan } from './meetupWide'
 
+// one kept from meetups "for good" has a day no calendar reaches
+const forEver = (until: string) => new Date(until).getFullYear() > 9000
+export const blockedText = (until?: string) => !until ? t('hz.why.blocked')
+  : forEver(until) ? t('hz.e.blocked') : t('hz.e.blocked_until', { day: new Date(until).toLocaleDateString(intlTag()) })
+// asked again before it is out: a hand to send it all the same
+export const askedAgain = (e: unknown) => e instanceof ApiError && ['MEETUP_ASK_CONTACT', 'KINDNESS', 'MEETUP_PROMO'].includes(e.code)
+// the age the gate asks: the server's for meetups, which may be above the community's (F20-6)
+export const gateAge = (e: unknown) => e instanceof ApiError && Number((e.details as { age_min?: number } | undefined)?.age_min) || 16
+
 export function meetupError(e: unknown): string {
   if (!(e instanceof ApiError)) return (e as Error)?.message ?? String(e)
   const d = (e.details ?? {}) as Record<string, any>
@@ -286,7 +308,8 @@ export function meetupError(e: unknown): string {
     case 'MEETUP_OFF': return t('hz.e.off')
     case 'MEETUP_ASK_CONTACT': return t('hz.e.ask')
     case 'MEETUP_LIMIT': return t(d.newbie ? 'hz.e.limit_new' : 'hz.e.limit', { n: d.max ?? 0 })
-    case 'MEETUP_BLOCKED': return d.until ? t('hz.e.blocked_until', { day: new Date(d.until).toLocaleDateString(intlTag()) }) : t('hz.e.blocked')
+    case 'MEETUP_BLOCKED': return d.until ? blockedText(String(d.until)) : t('hz.e.blocked')
+    case 'KINDNESS': return t('fd.kind_title')
     case 'MEETUP_FORBIDDEN': return t('hz.e.forbidden', { word: String(d.word ?? '') })
     case 'MEETUP_STORE': return t('hz.e.store')
     case 'MEETUP_HOST': return t('hz.e.host')
@@ -339,6 +362,7 @@ export function meetupError(e: unknown): string {
     case 'MEETUP_GO_CODE': return t('hz.e.go_code')
     case 'MEETUP_NO_FANS': return t('hz.e.no_fans')
     case 'MEETUP_CLASS': return t('hz.e.class_fixed')
+    case 'MEETUP_CLASS_HERE': return t('hz.e.class_here')
     case 'MEETUP_CLASS_TAKEN': return t('hz.e.class_taken')
     case 'MEETUP_CLASS_UNKNOWN': return t('hz.e.class_unknown')
     case 'MEETUP_CLASS_OFF': return t('hz.e.class_off')
@@ -416,6 +440,7 @@ extend({
   'hz.ended': ['活动已结束', 'This event is over'], 'hz.cancelled': ['活动已取消', 'This event was called off'],
   'hz.why.host': ['发起人取消了：{note}', 'The host called it off: {note}'], 'hz.why.few': ['截止时人数不够，自动取消了', 'Not enough people by the deadline'],
   'hz.why.nobody': ['截止时没有人报名，自动取消了', 'Nobody signed up by the deadline'], 'hz.why.platform': ['违反社区规则，被平台下架', 'Taken down for breaking the rules'],
+  'hz.why.review': ['平台没来得及看完，自动取消了', 'The platform did not look at it in time; it was called off'],
   'hz.groups_only': ['这是群里的活动，你看不到', 'This event is for some groups only'],
   'hz.sign_in': ['登录后报名', 'Sign in to sign up'],
   // the sheet to sign up (HZ16)
@@ -654,6 +679,7 @@ extend({
   'hz.e.class_fixed': ['课程活动的名额到开课前都占着，不能提前成行或延长截止', 'A class\'s places stay taken until it starts'],
   'hz.e.class_taken': ['这节课已经挂在另一个活动上了', 'This session is on another event already'],
   'hz.e.class_unknown': ['找不到这节课程场次', 'No such session'],
+  'hz.e.class_here': ['你已经到店签到了，要取消名额请找店员', 'You are checked in at the store already: ask its staff to give the seat up'],
   'hz.e.class_off': ['课程活动要在课表里取消那一节，活动会跟着取消', 'Cancel the session in the timetable; the event follows'],
   'hz.e.class_desk': ['课程活动的名单在“服务 → 课程”里管', 'A class\'s people are managed in Services → Classes'],
   'hz.e.checkin_class': ['课程活动在前台给课程签到', 'A class\'s check-in is at the class desk'],
