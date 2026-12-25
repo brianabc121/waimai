@@ -74,7 +74,6 @@ func (s *Server) hireRoutes(api, auth, admin *gin.RouterGroup) {
 	auth.POST(b+"/applications/:id/phone-ask", s.askPhone)
 	auth.GET(b+"/applications/:id/hire-draft", s.hireDraft)
 	auth.POST(b+"/applications/:id/hire", s.hireApplicant)
-	auth.GET(b+"/badge", s.hireBadge)
 	auth.POST(b+"/seen", s.hireSeen)
 	auth.GET(b+"/actions", s.hireActions)
 	auth.POST(b+"/actions/:id/appeal", s.hireAppeal)
@@ -607,15 +606,6 @@ func (s *Server) hireApplicant(c *gin.Context) {
 	}
 	out, err := s.App.Hire(c, bid, currentUser(c), id, in)
 	reply(c, out, err)
-}
-
-func (s *Server) hireBadge(c *gin.Context) {
-	bid, ok := branchScope(c, pHire)
-	if !ok {
-		return
-	}
-	n, err := s.App.HireBadge(c, bid)
-	reply(c, gin.H{"count": n}, err)
 }
 
 func (s *Server) hireSeen(c *gin.Context) {

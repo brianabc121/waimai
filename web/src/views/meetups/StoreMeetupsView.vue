@@ -9,6 +9,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { t } from '../../i18n'
 import { catLook, countText, feeText, meetupError, meetupPath, ownMeetup, phaseText, placeText, progressText, whenText, type MeetupCard } from '../../meetups'
 import { communityError, REPORT_REASONS, storeReply } from '../../posts'
+import { latest } from '../../retry'
 import { session } from '../../session'
 import { STORE_MEETUP_TABS, meetupsHereNew, storeMeetups, storeMeetupsSeen, storeReportMeetup, type StoreMeetupTab } from '../../storeMeetups'
 import '../../officeStrings'
@@ -16,21 +17,25 @@ import '../../officeStrings'
 const bid = session.branchId!
 const route = useRoute(), router = useRouter()
 const tab = ref<StoreMeetupTab>(STORE_MEETUP_TABS.includes(route.query.tab as StoreMeetupTab) ? route.query.tab as StoreMeetupTab : 'open')
-const list = ref<MeetupCard[] | null>(null), error = ref(''), note = ref(''), busy = ref(false)
+const list = ref<MeetupCard[] | null>(null), error = ref(''), note = ref(''), bad = ref(false), busy = ref(false)
 
+// tabs tapped fast: the last one's answer is shown (review d70f746 F20-9)
+const turn = latest()
 async function load() {
+  const mine = turn.next()
   error.value = ''; list.value = null
   try {
     const r = await storeMeetups(bid, tab.value)
+    if (!mine()) return
     list.value = r.meetups
     meetupsHereNew.value = r.here_new
     if (tab.value === 'here' && r.here_new) { void storeMeetupsSeen(bid).catch(() => null); meetupsHereNew.value = 0 }
-  } catch (e) { error.value = meetupError(e) }
+  } catch (e) { if (mine()) error.value = meetupError(e) }
 }
 onMounted(load)
 watch(tab, v => { void router.replace({ query: v === 'open' ? {} : { tab: v } }); void load() })
 
-function say(s: string) { note.value = s; window.setTimeout(() => { if (note.value === s) note.value = '' }, 3000) }
+function say(s: string, wrong = false) { note.value = s; bad.value = wrong; window.setTimeout(() => { if (note.value === s) note.value = '' }, wrong ? 8000 : 3000) }
 const look = (m: MeetupCard) => catLook(m.category)
 const line = (m: MeetupCard) => [countText(m), phaseText(m) || progressText(m)].filter(Boolean).join(' · ')
 
@@ -51,7 +56,7 @@ async function send(m: MeetupCard) {
       say(t('hz.sm.report_done'))
     }
     open.id = 0
-  } catch (e) { say(open.what === 'comment' ? communityError(e) : meetupError(e)) }
+  } catch (e) { say(open.what === 'comment' ? communityError(e) : meetupError(e), true) }
   busy.value = false
 }
 const mineTab = computed(() => tab.value !== 'here')
@@ -64,7 +69,7 @@ const mineTab = computed(() => tab.value !== 'here')
       <div><h1>{{ t('hz.sm.nav') }}</h1><p class="ox-sub">{{ t('hz.sm.intro') }}</p></div>
       <div class="ox-acts"><router-link to="/merchant/meetups/new" class="btn primary" data-testid="store-meetup-new">＋ {{ t('hz.sm.new') }}</router-link></div>
     </div>
-    <div v-if="note" class="banner ok" data-testid="store-meetups-note">{{ note }}</div>
+    <div v-if="note" class="banner" :class="bad ? 'bad' : 'ok'" data-testid="store-meetups-note">{{ note }}</div>
     <div v-if="error" class="banner bad">{{ error }}</div>
 
     <div class="ox-tabs" role="tablist">
@@ -101,7 +106,7 @@ const mineTab = computed(() => tab.value !== 'here')
         <span class="ox-ops">
           <template v-if="mineTab">
             <router-link :to="`/merchant/meetups/${m.id}`" class="op red" data-testid="store-meetup-manage">{{ t('hz.sm.manage') }}</router-link>
-            <router-link v-if="tab === 'open' || tab === 'on'" :to="`/merchant/meetups/${m.id}/edit`" class="op" data-testid="store-meetup-edit">{{ t('ps.do_edit') }}</router-link>
+            <router-link v-if="(tab === 'open' || tab === 'on') && m.phase !== 'started'" :to="`/merchant/meetups/${m.id}/edit`" class="op" data-testid="store-meetup-edit">{{ t('ps.do_edit') }}</router-link>
             <router-link :to="`/merchant/meetups/new?copy=${m.id}`" class="op" data-testid="store-meetup-copy">{{ t('hz.sm.copy') }}</router-link>
           </template>
           <template v-else>

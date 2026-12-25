@@ -9,6 +9,7 @@ import { del, get, newKey, post, put } from './api'
 import { extend } from './i18n'
 import type { PostMedia } from './posts'
 import type { YpHours, YpSaved, YpState } from './yp'
+import './storeYpNav'
 
 export interface YpStats { views: number; reveals: number; navs: number; asks: number; enters: number; orders: number }
 export interface StoreYp {
@@ -41,7 +42,6 @@ export const claimStoreYp = (bid: number, brand: number, code: string) =>
 export const recLink = (code: string) => `${location.origin}/directory/${code}?rec=1`
 
 extend({
-  'yp.sm.nav': ['黄页', 'Directory'],
   'yp.sm.intro': ['你的店在广场“黄页”里的样子', 'How your store shows in the plaza\'s directory'],
   'yp.sm.not_open': ['门店开始营业以后，每个品牌自动有一条黄页。', 'Once the store opens, each brand gets a directory listing of its own.'],
   'yp.sm.mode_off': ['你的店所在的国家暂时没有开放黄页。', 'The directory is not open in your store\'s country yet.'],

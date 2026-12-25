@@ -72,7 +72,7 @@ async function load() {
 async function loadDone() {
   done.value = await get<DoneDay>(`/merchant/branches/${bid}/progress/done`)
 }
-const { online, lastSync, refreshNow } = useLive(() => `/merchant/branches/${bid}/events`, load)
+const { online, lastSync, refreshNow } = useLive(() => `/merchant/branches/${bid}/events`, load, { quiet: true })
 watch(tab, v => {
   flash.value = ''
   void router.replace({ query: { ...route.query, tab: v === 'orders' ? undefined : v } })
