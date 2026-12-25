@@ -245,11 +245,12 @@ async function pickup(o: Order) {
   if (await act(o, 'pickup', pickBody(o))) delete typedOff[o.id]
 }
 async function goAll() {
+  // first, not once they are out: by then the rider may have typed the next bag's digits
+  say('', '')
   for (const o of [...counterChecked.value]) {
     if (!(await act(o, 'pickup', pickBody(o)))) break
     delete typedOff[o.id]
   }
-  say('', '')
 }
 
 // ---- cash on delivery ----
