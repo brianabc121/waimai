@@ -3,7 +3,7 @@
 // and the helper answers by the same ones, so that what it says one can
 // open is what the menu shows. The head office's menu (views/hq/HqLayout.vue)
 // goes by hqCan and is here too.
-import { can, currentRole, hqCan, isOwner, sellsGoods, sellsHome, sellsParcel, sellsServices } from '../session'
+import { can, currentRole, hqCan, isOwner, sellsGoods, sellsHome, sellsParcel, sellsServices, session } from '../session'
 import { customer } from '../customer'
 import { pagePerms } from '../perms'
 
@@ -95,10 +95,19 @@ const IS: Record<string, () => boolean> = {
   hire: hireOnly, nohire: () => !hireOnly(),
 }
 
+// The platform's back office (views/admin/AdminLayout.vue): a platform admin
+// has every page; a news editor signs in there too and has the news only,
+// without its editors (docs/NEWS_DESIGN.md §6.10).
+export function adminShows(path: string): boolean {
+  if (session.user?.is_platform_admin) return true
+  return !!session.user?.news_editor && (path === '/admin/news' || path.startsWith('/admin/news/')) && path !== '/admin/news/editors'
+}
+
 export function reach(side: string, e: Reachable): Reach {
   const path = e.page || e.route || ''
   const extra = e.who?.perm ?? []
   if (side === 'customer') return e.who?.login && !customer.verified ? { why: 'login', perms: [] } : { why: '', perms: [] }
+  if (side === 'admin') return path && !adminShows(path) ? { why: 'perm', perms: ['platform'] } : { why: '', perms: [] }
   if (side === 'hq') {
     const need = hqNeeds(path)
     return need && !hqCan(need) ? { why: 'perm', perms: [need] } : { why: '', perms: [] }

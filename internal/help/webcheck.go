@@ -78,7 +78,7 @@ func WebCheck(web string) []string {
 		known[r.Path] = true
 	}
 	// 2. every link of the side menus
-	for file, side := range map[string]string{"views/StaffLayout.vue": "merchant", "views/hq/HqLayout.vue": "hq"} {
+	for file, side := range map[string]string{"views/StaffLayout.vue": "merchant", "views/hq/HqLayout.vue": "hq", "views/admin/AdminLayout.vue": "admin"} {
 		b, err := os.ReadFile(filepath.Join(src, file))
 		if err != nil {
 			add("%s: %v", file, err)

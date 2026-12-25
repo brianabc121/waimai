@@ -4,8 +4,10 @@
 // with numbers in them.
 import { extend } from '../../i18n'
 
-export type Side = 'customer' | 'merchant' | 'hq' | 'work'
-export const SIDES: Side[] = ['customer', 'merchant', 'hq', 'work']
+export type Side = 'customer' | 'merchant' | 'hq' | 'work' | 'admin'
+export const SIDES: Side[] = ['customer', 'merchant', 'hq', 'work', 'admin']
+// the sides the hippo says tips on: not the platform's own back office (help.TipSides)
+export const TIP_SIDES: Side[] = ['customer', 'merchant', 'hq', 'work']
 
 export interface Counts {
   asks: number; sure: number; model: number; local: number; none: number; choose: number
@@ -57,6 +59,23 @@ export interface Holiday {
 }
 // countriesOf: what the platform types, "PH, my sg" → ["MY", "PH", "SG"]
 export const countriesOf = (s: string) => [...new Set(s.split(/[\s,，、;]+/).map(x => x.trim().toUpperCase()).filter(Boolean))].sort()
+// the model evaluation (docs/HELPER_DESIGN.md 11.3, 第四批下之二): a run,
+// each question of the test set, and the questions people asked that the
+// platform mended, as lines of the test set
+export interface EvalRun {
+  id: number; by: string; status: 'running' | 'done' | 'failed'; model: string; catalog: string; platform_v: number
+  n: number; done: number; top1: number; top3: number; in_cands: number
+  right: number; choose: number; none: number; wrong: number; failed: number
+  cost_usd: number; calls: number; error: string; created_at: string; finished_at: string | null
+  results?: EvalRow[]
+}
+export interface EvalRow {
+  n: number; side: Side; lang: string; q: string; want: string[]; from?: string
+  top: string[]; in_cands: boolean; kind: '' | 'answer' | 'choose' | 'none' | 'failed'; got: string[]; right: boolean
+}
+export interface Evals { runs: EvalRun[]; model: string; questions: number; real: number }
+export interface RealQuestion { side: Side; lang: string; q: string; want: string[]; from: string; ask: number; at: string }
+
 // daysOf: "01-01, 2027-03-10" → the days as typed
 export const daysOf = (s: string) => [...new Set(s.split(/[\s,，、;]+/).map(x => x.trim()).filter(Boolean))]
 
@@ -67,17 +86,43 @@ export const LANG_NAMES: Record<string, string> = {
 }
 export const langName = (k: string) => LANG_NAMES[k] ?? k
 
-export { ASK_DEFAULT, ASK_KEYS, TIP_DEFAULT, TIP_KEYS, askLimits, askLimitsText, pct, tipLimits, tipLimitsText, wordsOf } from './helperLimits'
+export { ASK_DEFAULT, ASK_KEYS, TIP_DEFAULT, TIP_KEYS, askLimits, askLimitsText, asTestLines, pct, tipLimits, tipLimitsText, wordsOf } from './helperLimits'
 export type { AskLimits, TipLimits } from './helperLimits'
 
 extend({
-  'ad.fh.sub': ['顾客、商家后台、总部、工作台右下角的“问一问”和小河马：大家问了什么、哪里没找到、平台补的叫法和答案、开关和提示。',
-    'The “Ask” button and the hippo of the customers, the back office, the head office and the workbench: what people asked, what was not found, the platform’s own words and answers, the switches and the tips.'],
+  'ad.fh.sub': ['顾客、商家后台、总部、工作台和平台后台右下角的“问一问”和小河马：大家问了什么、哪里没找到、平台补的叫法和答案、开关、提示和模型评测。',
+    'The “Ask” button and the hippo of the customers, the back office, the head office, the workbench and this back office: what people asked, what was not found, the platform’s own words and answers, the switches, the tips and the model’s evaluation.'],
+  // 评测
+  'ad.fh.e.about': ['拿常见问题测试集（{n} 句）一句一句问服务器挑的候选和模型，看第一条就对、前三条里有、模型答对多少，花了多少。手动跑，一次只跑一个，不进 CI；花的钱记在 Token 用量里（功能助手评测），不占每天的预算。',
+    'Asks the {n} common questions of the test set one by one, through the server’s candidates and the model: how often the first is right, the first three have it, the model answers right, and what it cost. Run by hand, one at a time, never in CI; its cost is on Token usage (helper evaluation), outside the day’s budget.'],
+  'ad.fh.e.model': ['现在问的模型：{m}', 'The model asked now: {m}'],
+  'ad.fh.e.no_model': ['现在不问模型（设置里关了，或者模型接入里没有能用的线路），跑不了评测。', 'No model is asked now (switched off in Settings, or no line on Model relays): nothing to evaluate.'],
+  'ad.fh.e.run': ['跑一次评测', 'Run an evaluation'], 'ad.fh.e.running': ['正在跑：{d} / {n}', 'Running: {d} of {n}'],
+  'ad.fh.e.runs': ['跑过的', 'Runs'], 'ad.fh.e.none': ['还没跑过。', 'No run yet.'],
+  'ad.fh.e.at': ['时间', 'When'], 'ad.fh.e.by': ['谁跑的', 'By'], 'ad.fh.e.version': ['模型和版本', 'Model and version'],
+  'ad.fh.e.top1': ['第一条就对', 'First right'], 'ad.fh.e.top3': ['前三条里有', 'In the first three'], 'ad.fh.e.cands': ['候选里有', 'Among candidates'],
+  'ad.fh.e.right': ['模型答对', 'Model right'], 'ad.fh.e.choose': ['给选项里有', 'In its choices'], 'ad.fh.e.said_none': ['说没有', 'Said none'],
+  'ad.fh.e.wrong': ['答错', 'Wrong'], 'ad.fh.e.failed': ['出错或丢掉', 'Failed or dropped'], 'ad.fh.e.cost': ['花了', 'Cost'],
+  'ad.fh.e.catalog': ['目录 {c} · 平台补的 v{v}', 'catalog {c} · platform’s v{v}'],
+  'ad.fh.e.status.running': ['在跑', 'Running'], 'ad.fh.e.status.done': ['跑完', 'Done'], 'ad.fh.e.status.failed': ['中断', 'Stopped'],
+  'ad.fh.e.open': ['看每一句', 'Each question'], 'ad.fh.e.only_bad': ['只看没答对的', 'Only those not right'],
+  'ad.fh.e.q': ['问句', 'Question'], 'ad.fh.e.want': ['应该是', 'Should be'], 'ad.fh.e.server': ['服务器前三条', 'The server’s first three'],
+  'ad.fh.e.got': ['模型给的', 'The model gave'], 'ad.fh.e.kind.answer': ['回答', 'Answer'], 'ad.fh.e.kind.choose': ['给选项', 'Choices'],
+  'ad.fh.e.kind.none': ['说没有', 'None'], 'ad.fh.e.kind.failed': ['出错', 'Failed'], 'ad.fh.e.asked': ['真问题', 'Asked'],
+  'ad.fh.e.real': ['从真问题补测试句', 'Test questions from real ones'],
+  'ad.fh.e.real_about': ['“没找到的问题”里加成同义词或写成答案的那些（30 天内、测试集里还没有的），可以复制成测试句，贴进 internal/help/testdata/questions.json 的 questions 里，再跑 make help-check：搜不到就补目录的叫法，不改问句。平台自己写的答案不在文件里，只留它指向的目录条目。',
+    'The questions not found that became a word or an answer (in the last 30 days, not in the test set yet) can be copied as test questions: paste them into the questions of internal/help/testdata/questions.json and run make help-check; a miss is mended in the catalog’s words, never in the question. The platform’s own answers are not in the files: only the entries they point to are kept.'],
+  'ad.fh.e.real_n': ['有 {n} 句可以补', '{n} to add'], 'ad.fh.e.real_none': ['现在没有可以补的。', 'None to add now.'],
+  'ad.fh.e.copy': ['复制成测试句', 'Copy as test questions'], 'ad.fh.e.copied': ['已复制 {n} 句', '{n} copied'],
+  'ad.fh.e.err.HELPER_EVAL_RUNNING': ['已经有一次在跑，等它跑完。', 'One is running: wait for it to end.'],
+  'ad.fh.e.err.HELPER_NO_MODEL': ['现在不问模型，跑不了评测。', 'No model is asked now: nothing to evaluate.'],
   'ad.fh.tab.overview': ['概况', 'Overview'], 'ad.fh.tab.misses': ['没找到的问题', 'Not found'], 'ad.fh.tab.hard': ['最难找的地方', 'Hardest to find'],
   'ad.fh.tab.added': ['同义词和答案', 'Words and answers'], 'ad.fh.tab.settings': ['设置', 'Settings'], 'ad.fh.tab.tips': ['提示', 'Tips'],
+  'ad.fh.tab.eval': ['评测', 'Evaluation'],
   'ad.fh.d1': ['今天', 'Today'], 'ad.fh.d7': ['7 天', '7 days'], 'ad.fh.d30': ['30 天', '30 days'],
   'ad.fh.all_sides': ['所有端', 'Every side'],
   'ad.fh.side.customer': ['顾客端', 'Customers'], 'ad.fh.side.merchant': ['商家后台', 'Back office'], 'ad.fh.side.hq': ['总部', 'Head office'], 'ad.fh.side.work': ['工作台', 'Workbench'],
+  'ad.fh.side.admin': ['平台后台', 'Platform'],
   'ad.fh.model_off': ['问模型关着：现在只按关键词在目录里找。', 'Asking the model is off: the helper only searches the catalog by words.'],
   'ad.fh.tips_off': ['小河马的提示关着。', 'The hippo’s tips are off.'],
   // 概况

@@ -22516,5 +22516,6 @@
  "xr.hint":"Tỷ giá tham khảo hôm nay 1 nhân dân tệ = {v} {name} ({day}, chỉ để tham khảo, không tự đổi)",
  "me.rates":"Tỷ giá",
  "xr.copy":"Sao chép liên kết",
- "xr.qr_t":"Quét để mở trên điện thoại"
+ "xr.qr_t":"Quét để mở trên điện thoại",
+ "fh.why.platform":"Chỉ quản trị viên nền tảng mới dùng được."
 }

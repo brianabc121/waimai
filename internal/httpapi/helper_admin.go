@@ -37,6 +37,43 @@ func (s *Server) helperAdminRoutes(admin *gin.RouterGroup) {
 	admin.POST("/helper/own-holidays", s.adminHelperSaveHoliday)
 	admin.PUT("/helper/own-holidays/:id", s.adminHelperSaveHoliday)
 	admin.DELETE("/helper/own-holidays/:id", s.adminHelperDropHoliday)
+	// the model evaluation and the questions people asked, for the test set (11.3, 第四批下之二)
+	admin.GET("/helper/evals", s.adminHelperEvals)
+	admin.POST("/helper/evals", s.adminHelperStartEval)
+	admin.GET("/helper/evals/:id", s.adminHelperEval)
+	admin.GET("/helper/questions", s.adminHelperQuestions)
+}
+
+func (s *Server) adminHelperEvals(c *gin.Context) {
+	out, err := s.App.HelperEvalsOf(c)
+	reply(c, out, err)
+}
+
+func (s *Server) adminHelperStartEval(c *gin.Context) {
+	out, err := s.App.HelperStartEval(c, currentUser(c).ID)
+	if err != nil {
+		fail(c, err)
+		return
+	}
+	c.JSON(http.StatusAccepted, out)
+}
+
+func (s *Server) adminHelperEval(c *gin.Context) {
+	id, ok := idParam(c, "id")
+	if !ok {
+		return
+	}
+	out, err := s.App.HelperEvalOf(c, id)
+	reply(c, out, err)
+}
+
+func (s *Server) adminHelperQuestions(c *gin.Context) {
+	out, err := s.App.HelperRealQuestions(c)
+	if err != nil {
+		fail(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"questions": out})
 }
 
 func (s *Server) adminHelperOwnTips(c *gin.Context) {

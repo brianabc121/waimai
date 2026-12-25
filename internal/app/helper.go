@@ -52,7 +52,9 @@ func (a *App) HelperSwitchesFor(side string) HelperSwitches {
 	}
 	// on unless switched off (Q1: everyone has it, and may close it)
 	lim := tipLimitsFor(cfg.HelperTipLimits, side)
-	lim.On = cfg.HelperTipsOn != "false"
+	// the platform's back office has no tips written for it: the hippo there
+	// only answers (docs/HELPER_DESIGN.md 18.1, the fourth batch)
+	lim.On = cfg.HelperTipsOn != "false" && side != "admin"
 	return HelperSwitches{On: on != "false", Look: look, Tips: lim}
 }
 
@@ -61,7 +63,7 @@ func (a *App) HelperSwitchesFor(side string) HelperSwitches {
 func (a *App) HelperCatalog(ctx context.Context, side string) ([]byte, string, error) {
 	b, v, err := help.JSONWith(a.helperOverlay(ctx), side)
 	if errors.Is(err, help.ErrNoSide) {
-		return nil, "", ErrValidation("side is one of customer, merchant, hq, work")
+		return nil, "", ErrValidation("side is one of customer, merchant, hq, work, admin")
 	}
 	return b, v, err
 }

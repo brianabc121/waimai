@@ -4,7 +4,8 @@
 //
 // The settings follow the person: a signed-in customer's are kept by
 // /customer/helper, a member of staff's by /help/me (one for the back office,
-// the head office and the workbench), a visitor's in this browser.
+// the head office and the workbench; the platform's people have theirs), a
+// visitor's in this browser.
 import { reactive, watch } from 'vue'
 import { get, put } from '../api'
 import { customer, loadCustomer } from '../customer'
@@ -66,7 +67,7 @@ function localPrefs(): Prefs {
   try { return { ...DEFAULT, ...JSON.parse(localStorage.getItem(LOCAL) ?? '{}') } } catch { return { ...DEFAULT } }
 }
 
-const staffSide = () => helper.side === 'merchant' || helper.side === 'hq' || helper.side === 'work'
+const staffSide = () => helper.side === 'merchant' || helper.side === 'hq' || helper.side === 'work' || helper.side === 'admin'
 const whoNow = () => staffSide() ? (session.user ? 's' + session.user.id : '') : customer.verified ? 'c' : 'v'
 const path = () => helper.who.startsWith('s') ? '/help/me' : '/customer/helper'
 

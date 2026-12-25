@@ -111,7 +111,7 @@ const stepText = computed(() => {
 })
 
 // the close question and the line after it (ZS3)
-const staffSide = computed(() => helper.side === 'merchant' || helper.side === 'hq' || helper.side === 'work')
+const staffSide = computed(() => helper.side === 'merchant' || helper.side === 'hq' || helper.side === 'work' || helper.side === 'admin')
 let toastTimer = 0
 function closeTo(state: 'today_off' | 'off') {
   closeAs(state)

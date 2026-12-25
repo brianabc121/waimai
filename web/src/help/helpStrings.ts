@@ -42,6 +42,7 @@ extend({
   'fh.why.perm': ['要「{perm}」权限，你现在没有。请店主在 员工 › 角色权限 打开。', 'Needs “{perm}”, which you don’t have. The owner can allow it under Staff › Role permissions.'],
   'fh.why.perm_any': ['你的角色不能用这里。请店主在 员工 › 角色权限 打开。', 'Your role can’t use this. The owner can allow it under Staff › Role permissions.'],
   'fh.why.owner': ['只有店主能用。', 'Only the owner can use this.'],
+  'fh.why.platform': ['只有平台管理员能用。', 'Only the platform’s admins can use this.'],
   'fh.why.kind': ['你的店没有这一项。', 'Your store doesn’t have this.'],
   'fh.why.login': ['先登录再用。', 'Sign in first.'],
   'fh.why.hq': ['连锁店由总部定，门店不能改。', 'In a chain the head office decides this.'],

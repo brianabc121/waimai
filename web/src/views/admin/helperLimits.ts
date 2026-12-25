@@ -52,3 +52,9 @@ export function tipLimitsText(l: TipLimits): string {
 // words typed in a box, one a line or apart by commas
 export const wordsOf = (s: string) => s.split(/[\n,，、;；]+/).map(w => w.trim()).filter(Boolean)
 
+// asTestLines: the questions people asked that the platform mended, as lines
+// to paste into internal/help/testdata/questions.json, written as the file
+// writes its own (docs/HELPER_DESIGN.md 11.3 item 6, 第四批下之二)
+const asJSON = (v: unknown): string => Array.isArray(v) ? '[' + v.map(asJSON).join(', ') + ']' : JSON.stringify(v)
+export const asTestLines = (qs: { side: string; lang: string; q: string; want: string[] }[]) => qs.map(x =>
+  '    {' + Object.entries({ side: x.side, lang: x.lang, q: x.q, want: x.want, from: 'asked' }).map(([k, v]) => JSON.stringify(k) + ': ' + asJSON(v)).join(', ') + '}').join(',\n')

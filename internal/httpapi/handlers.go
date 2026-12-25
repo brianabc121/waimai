@@ -12,6 +12,7 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"github.com/brianabc121/waimai/internal/app"
+	"github.com/brianabc121/waimai/internal/help"
 )
 
 // ---- customer ----
@@ -1298,7 +1299,7 @@ func (s *Server) publicConfig(c *gin.Context) {
 	// the sides the platform turned the feature helper on for, so that a page
 	// downloads none of it where it is off (docs/HELPER_DESIGN.md §5)
 	helper := gin.H{}
-	for _, side := range []string{"customer", "merchant", "hq", "work"} {
+	for _, side := range help.Sides {
 		helper[side] = s.App.HelperSwitchesFor(side).On
 	}
 	c.JSON(200, gin.H{"maps_key": mapsKey, "push_key": pushKey, "app_push": appPush, "sandbox": s.App.OpenSandbox, "helper": helper})

@@ -102,7 +102,7 @@ seed:
 # e2e/news2.cjs needs NEWS_FETCH_LOCAL=true (its RSS feed is served on this machine; never on a live site).
 # e2e/geo.cjs needs GEO_TRUST_LOCAL=true (its "ChatGPT-User" reads come from this machine; never on a live site).
 # e2e/open_webhooks.cjs needs WEBHOOK_LOCAL=true (its receiver is on this machine, over http; never on a live site).
-# The scripts run with the feature helper off, as CI does: HELPER_CUSTOMER_ON=false HELPER_MERCHANT_ON=false HELPER_WORK_ON=false
+# The scripts run with the feature helper off, as CI does: HELPER_CUSTOMER_ON=false HELPER_MERCHANT_ON=false HELPER_WORK_ON=false HELPER_ADMIN_ON=false
 # (its button would stand over their buttons); e2e/helper.cjs turns it on and back off.
 # Single process for local use: API + worker + built frontend on :8080.
 run: build

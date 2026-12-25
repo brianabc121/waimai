@@ -27,6 +27,8 @@ import { useRoute, useRouter } from 'vue-router'
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { dropHere, keepHere } from '../../presence'
 import TwoStepDialog from '../TwoStepDialog.vue'
+import HelperNav from '../../help/HelperNav.vue'
+import { onReveal } from '../../help/walk'
 import '../twoStepStrings'
 import { locale, setLocale, t } from '../../i18n'
 import { logout, session } from '../../session'
@@ -60,7 +62,9 @@ onMounted(() => {
   stop = poll(() => Promise.all([loadWorkerStatus(), loadWalletCheck(), loadNewStores(), loadAIProblems(), loadOpenAlerts(), loadThemesWaiting(), loadFeePayWaiting(), loadTgWaiting()]).catch(() => {}), 60)
   stopSupport = poll(() => Promise.all([loadSupportUnread(), loadNewApplications(), loadCommunity()]).catch(() => {}), 20)
 })
-onUnmounted(() => { stop(); stopSupport(); stopNews() })
+// the helper's 看看在哪 (docs/HELPER_DESIGN.md ZS16, Q4): the drawer opens on a phone
+const unReveal = onReveal((_p, open) => { if (open && drawer.value) shell.open.value = true })
+onUnmounted(() => { stop(); stopSupport(); stopNews(); unReveal() })
 async function out() { if (!(await logout())) return; session.loaded = true; router.replace('/admin/login') }
 </script>
 
@@ -71,6 +75,7 @@ async function out() { if (!(await logout())) return; session.loaded = true; rou
       <div class="brand row between"><span>{{ t('ad.product') }}<small>{{ t('ad.title') }}</small></span>
         <button v-if="!shell.narrow.value && !compact" class="shell-fold" :title="t('nav_fold')" :aria-label="t('nav_fold')" @click="shell.fold()">«</button>
         <button v-else class="shell-fold" :aria-label="t('close')" @click="shell.open.value = false">×</button></div>
+      <HelperNav v-if="!drawer" part="search" />
       <template v-if="platform">
       <div class="grp">{{ t('ad.g_monitor') }}</div>
       <router-link to="/admin/dashboard">{{ t('ad.dashboard') }}</router-link>
@@ -159,6 +164,7 @@ async function out() { if (!(await logout())) return; session.loaded = true; rou
       <router-link to="/admin/audit">{{ t('ad.audit') }}</router-link>
       <router-link to="/admin/view-logs" data-testid="nav-view-logs">{{ t('ad.views') }}</router-link>
       </template>
+      <div class="adm-helper"><HelperNav part="row" /></div>
     </nav>
     <div class="adm-main">
       <div class="adm-top">

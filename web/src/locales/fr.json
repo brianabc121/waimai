@@ -22516,5 +22516,6 @@
  "xr.hint":"Taux de référence du jour : 1 yuan = {v} {name} ({day} ; à titre indicatif, rien ne change tout seul)",
  "me.rates":"Taux de change",
  "xr.copy":"Copier le lien",
- "xr.qr_t":"Scannez pour ouvrir sur un téléphone"
+ "xr.qr_t":"Scannez pour ouvrir sur un téléphone",
+ "fh.why.platform":"Réservé aux administrateurs de la plateforme."
 }

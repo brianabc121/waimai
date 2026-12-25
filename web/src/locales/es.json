@@ -22516,5 +22516,6 @@
  "xr.hint":"Tipo de referencia de hoy: 1 yuan = {v} {name} ({day}; solo orientativo, no cambia nada solo)",
  "me.rates":"Tipos de cambio",
  "xr.copy":"Copiar enlace",
- "xr.qr_t":"Escanea para abrir en el móvil"
+ "xr.qr_t":"Escanea para abrir en el móvil",
+ "fh.why.platform":"Solo los administradores de la plataforma pueden usarlo."
 }

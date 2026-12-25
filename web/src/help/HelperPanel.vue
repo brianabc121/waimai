@@ -161,9 +161,9 @@ const card = computed(() => {
 })
 const permName = (p: string) => p === 'owner' ? t('rp.owner_only') : t('rp.p.' + p)
 const why = (r: Reach) => r.why === 'login' ? t('fh.why.login') : r.why === 'kind' ? t('fh.why.kind')
-  : r.perms[0] === 'owner' ? t('fh.why.owner') : r.perms.length ? t('fh.why.perm', { perm: r.perms.map(permName).join(' / ') }) : t('fh.why.perm_any')
+  : r.perms[0] === 'owner' ? t('fh.why.owner') : r.perms[0] === 'platform' ? t('fh.why.platform') : r.perms.length ? t('fh.why.perm', { perm: r.perms.map(permName).join(' / ') }) : t('fh.why.perm_any')
 const canGo = computed(() => !!card.value && !card.value.r.why && !!card.value.e.page)
-const canShow = computed(() => !!card.value && !card.value.r.why && !!card.value.e.page && (side.value === 'merchant' || side.value === 'hq') && !!card.value.e.nav?.length)
+const canShow = computed(() => !!card.value && !card.value.r.why && !!card.value.e.page && (side.value === 'merchant' || side.value === 'hq' || side.value === 'admin') && !!card.value.e.nav?.length)
 
 async function go() {
   const e = card.value?.e
@@ -279,7 +279,7 @@ function toGuide() {
           <button v-if="canGo" type="button" class="btn primary small" data-testid="helper-go" @click="go">{{ t('fh.go') }}</button>
           <button v-if="canShow" type="button" class="btn small" data-testid="helper-show" @click="where">{{ t('fh.show') }}</button>
           <button v-if="card.r.why === 'login'" type="button" class="btn primary small" data-testid="helper-login" @click="login">{{ t('fh.login') }}</button>
-          <button v-if="card.r.why === 'perm' && card.r.perms[0] !== 'owner'" type="button" class="btn small" data-testid="helper-copy" @click="copyForOwner">{{ t(copied ? 'fh.copied' : 'fh.copy') }}</button>
+          <button v-if="card.r.why === 'perm' && card.r.perms[0] !== 'owner' && card.r.perms[0] !== 'platform'" type="button" class="btn small" data-testid="helper-copy" @click="copyForOwner">{{ t(copied ? 'fh.copied' : 'fh.copy') }}</button>
         </div>
         <div v-if="related.length" class="fh-rel">
           <button v-for="e in related" :key="e.id" type="button" class="fh-chip" @click="pick(e)">{{ titleOf(cat, e) }}</button>
