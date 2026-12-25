@@ -7,9 +7,50 @@
 // in-store services list.
 import { computed, ref } from 'vue'
 import { ApiError, post } from '../../api'
-import { t } from '../../i18n'
+import { extend, t } from '../../i18n'
 import { deviceID } from '../../postStats'
 import { TG_REPORT_REASONS } from '../../tgAd'
+
+// the box's texts are here, not in tgAd.ts: StoreCard and the services
+// list load this box only when the ⓘ is tapped, so the mall's first page
+// does not carry them (e2e/pageweight.cjs)
+extend({
+  'tg.ad.why_1': ['这家店付费推广了“附近的店”。', 'This store pays to be shown among the stores near you.'],
+  'tg.ad.why_search': ['这家店付费推广了“{w}”。', 'This store pays to be shown for “{w}”.'],
+  'tg.ad.why_services': ['这家店付费推广了“到店服务”。', 'This store pays to be shown among in-store services.'],
+  'tg.ad.why_2': ['广告按商家的出价和店铺质量（评分、点的人多不多、离你多远）排，只给能送到你这里、正在营业的店，不按你的个人资料投。',
+    'Ads are ranked by what the store bids and how good it is (its rating, how often people tap it, how far it is from you). Only stores that are open and deliver to you are shown, and nothing about you is used to pick them.'],
+  'tg.ad.why_2_search': ['广告按商家的出价和店铺质量（评分、点的人多不多、和你搜的有多相关）排，只给能送到你这里、正在营业的店，不按你的个人资料投。',
+    'Ads are ranked by what the store bids and how good it is (its rating, how often people tap it, how well it fits what you searched). Only stores that are open and deliver to you are shown, and nothing about you is used to pick them.'],
+  'tg.ad.why_2_services': ['广告按商家的出价和店铺质量（评分、点的人多不多、离你多远）排，只给今天或明天约得到的店，不按你的个人资料投。',
+    'Ads are ranked by what the store bids and how good it is (its rating, how often people tap it, how far it is from you). Only stores you can book today or tomorrow are shown, and nothing about you is used to pick them.'],
+  'tg.ad.why_3': ['每页广告不超过两成，其他店照综合排序。点进去的价钱、活动、配送费都和自己找进来的一样。',
+    'Ads are at most one in five on a page; the other stores keep their usual order. Prices, offers and delivery fees are the same as when you find the store yourself.'],
+  'tg.ad.why_3_search': ['广告不超过三成，其他店照搜索结果的顺序。点进去的价钱、活动、配送费都和自己找进来的一样。',
+    'Ads are at most three in ten; the other stores keep the order of the results. Prices, offers and delivery fees are the same as when you find the store yourself.'],
+  'tg.ad.why_3_services': ['每页广告不超过两成，其他店照离你远近排。点进去的价钱、活动都和自己找进来的一样。',
+    'Ads are at most one in five on a page; the other stores keep their order by distance. Prices and offers are the same as when you find the store yourself.'],
+  'tg.ad.why_4': ['评分和评价不能花钱买。', 'Ratings and reviews cannot be bought.'],
+  'tg.ad.ok': ['知道了', 'Got it'],
+})
+
+// reporting an ad's card (§11, §18.6 point 2): what is wrong with it; the
+// platform reads it with the card's place, never with who sent it
+extend({
+  'tg.ad.report': ['举报这个广告', 'Report this ad'],
+  'tg.ad.rp.title': ['这个广告有什么问题？', 'What is wrong with this ad?'],
+  'tg.ad.rp.wrong': ['店铺和广告上写的不符', 'The store is not what the ad says'],
+  'tg.ad.rp.misleading': ['误导人（价格、优惠、配送费写得不对）', 'It misleads (price, offers or delivery fee wrong)'],
+  'tg.ad.rp.offensive': ['让人不舒服', 'It is offensive'],
+  'tg.ad.rp.other': ['其他', 'Something else'],
+  'tg.ad.rp.detail': ['补充说明（可不填，最多 500 字）', 'More about it (optional, up to 500 characters)'],
+  'tg.ad.rp.send': ['提交', 'Send'],
+  'tg.ad.rp.back': ['返回', 'Back'],
+  'tg.ad.rp.thanks': ['谢谢，平台会看这条举报。', 'Thank you: the platform will look at it.'],
+  'tg.ad.rp.pick': ['选一个原因', 'Choose a reason'],
+  'tg.ad.rp.old': ['这个广告已经过了很久，刷新页面再举报', 'This ad was shown too long ago: reload the page and report it again'],
+  'tg.e.TG_REPORTED': ['你今天已经举报过这个广告了', 'You reported this ad today already'],
+})
 
 const props = defineProps<{ ad: { kind?: string; term?: string; token?: string } }>()
 const emit = defineEmits<{ (e: 'close'): void }>()

@@ -12,12 +12,13 @@
 // src/tgAd.ts).
 import { storePath } from '../../site'
 import { brandPath } from '../../mallBrand'
-import { computed, ref } from 'vue'
+import { computed, defineAsyncComponent, ref } from 'vue'
 import { money, pick, promoLabel, t, mn, sn } from '../../i18n'
 import { cart, useCart } from '../../cart'
 import { cartCount, catName, distanceText, type MallCategory, type MallStore } from '../../mall'
 import { adOpened, vAdSeen } from '../../tgAd'
-import AdWhy from './AdWhy.vue'
+// the box opens on a tap: its code and texts come then, not with the list
+const AdWhy = defineAsyncComponent(() => import('./AdWhy.vue'))
 
 const props = defineProps<{ store: MallStore; categories: MallCategory[] }>()
 
