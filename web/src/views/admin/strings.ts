@@ -427,6 +427,7 @@ extend({
   'ad.task.plaza_merge': ['相近的城市自动合并', 'Merging cities that are one place'], 'ad.count.plaza_merge': ['合并 {n} 个', '{n} merged'],
   'ad.task.post_heat': ['广场动态的热度重算', 'The heat of posts in the plaza worked out'], 'ad.count.post_heat': ['有变化 {n} 条', '{n} changed'],
   'ad.task.level_daily': ['用户等级每天计算（每月 1 号接着复核）', 'Customer levels worked out once a day (reviewed on the 1st)'], 'ad.count.level_daily': ['算了 {n} 人', '{n} worked out'],
+  'ad.task.yp_sweep': ['黄页：门店那一条跟着店铺更新、过期的记录清掉', 'Directory: store entries kept up with their shops, old marks dropped'], 'ad.count.yp_sweep': ['动了 {n} 条', '{n} changed'],
   'ad.task.group_clock': ['客户群抢券、投票、定时发送', 'Group rushes, polls and scheduled sends'], 'ad.count.group_clock': ['处理 {n} 条', '{n} handled'],
   'ad.task.meetup_clock': ['活动召集截止、提醒、结束', 'Meetups: deadlines, reminders, ends'], 'ad.count.meetup_clock': ['处理 {n} 个', '{n} handled'],
   'ad.task.hq_publish': ['总部定时下发商品', 'HQ goods handed down at a set time'], 'ad.count.hq_publish': ['下发 {n} 次', '{n} hand-downs'],
