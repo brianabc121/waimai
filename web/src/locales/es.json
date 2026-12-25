@@ -22747,5 +22747,7 @@
  "msg.community.house_off": "No puedes publicar viviendas durante {days} días",
  "msg.community.house_off.body": "Norma {rule} de la comunidad. Mientras tanto no puedes publicar ni preguntar por viviendas, y las tuyas se retiraron; puedes seguir pidiendo. Puedes recurrir en {appeal_days} días.",
  "msg.community.house_off_forever": "Ya no puedes publicar ni preguntar por viviendas",
- "msg.community.house_off_forever.body": "Norma {rule} de la comunidad. Puedes seguir pidiendo y recurrir en {appeal_days} días."
+ "msg.community.house_off_forever.body": "Norma {rule} de la comunidad. Puedes seguir pidiendo y recurrir en {appeal_days} días.",
+ "rp.p.house.write":"Viviendas",
+ "rp.d.house.write":"Publicar viviendas en «Viviendas», responder a quien pregunta, ver sus cifras y poner los números de licencia"
 }

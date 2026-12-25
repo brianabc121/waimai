@@ -22747,5 +22747,7 @@
  "msg.community.house_off": "{days}日間、物件を掲載できません",
  "msg.community.house_off.body": "コミュニティルール{rule}。この間は物件の掲載や問い合わせができず、掲載中の物件は取り下げられました。注文はいつも通りできます。{appeal_days}日以内に異議申し立てができます。",
  "msg.community.house_off_forever": "物件の掲載と問い合わせができなくなりました",
- "msg.community.house_off_forever.body": "コミュニティルール{rule}。注文はいつも通りでき、{appeal_days}日以内に異議申し立てができます。"
+ "msg.community.house_off_forever.body": "コミュニティルール{rule}。注文はいつも通りでき、{appeal_days}日以内に異議申し立てができます。",
+ "rp.p.house.write":"物件の掲載",
+ "rp.d.house.write":"「物件」で物件を掲載し、問い合わせに返信し、数字を確認し、免許番号を入力します"
 }

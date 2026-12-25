@@ -22747,5 +22747,7 @@
 "msg.community.house_off":"មិនអាចដាក់ផ្ទះ {days} ថ្ងៃ",
 "msg.community.house_off.body":"ច្បាប់សហគមន៍ {rule}។ ក្នុងរយៈពេលនេះ មិនអាចដាក់ ឬសួរពីផ្ទះ ហើយផ្ទះរបស់អ្នកត្រូវដកចេញ អាចកុម្ម៉ង់ដូចធម្មតា។ អាចប្ដឹងតវ៉ាក្នុង {appeal_days} ថ្ងៃ។",
 "msg.community.house_off_forever":"អ្នកមិនអាចដាក់ ឬសួរពីផ្ទះទៀតទេ",
-"msg.community.house_off_forever.body":"ច្បាប់សហគមន៍ {rule}។ អាចកុម្ម៉ង់ដូចធម្មតា និងប្ដឹងតវ៉ាក្នុង {appeal_days} ថ្ងៃ។"
+"msg.community.house_off_forever.body":"ច្បាប់សហគមន៍ {rule}។ អាចកុម្ម៉ង់ដូចធម្មតា និងប្ដឹងតវ៉ាក្នុង {appeal_days} ថ្ងៃ។",
+"rp.p.house.write":"ដាក់ផ្ទះ",
+"rp.d.house.write":"ដាក់ផ្ទះក្នុង «ផ្ទះ» ឆ្លើយអ្នកសួរ មើលលេខ និងបញ្ចូលលេខអាជ្ញាប័ណ្ណ"
 }

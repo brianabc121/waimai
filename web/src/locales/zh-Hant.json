@@ -22748,5 +22748,7 @@
 "msg.community.house_off": "你被停用房屋 {days} 天",
 "msg.community.house_off.body": "違反社羣規範第 {rule} 條。期間不能發房源、不能問房，在發的已下架；可以正常點單。可以在 {appeal_days} 天內申訴。",
 "msg.community.house_off_forever": "你已被永久停用房屋",
-"msg.community.house_off_forever.body": "違反社羣規範第 {rule} 條。可以正常點單。可以在 {appeal_days} 天內申訴。"
+"msg.community.house_off_forever.body": "違反社羣規範第 {rule} 條。可以正常點單。可以在 {appeal_days} 天內申訴。",
+"rp.p.house.write":"發房源",
+"rp.d.house.write":"在「房源」發房源、回覆問房的人、看數據、填執照號"
 }

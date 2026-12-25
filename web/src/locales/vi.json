@@ -22747,5 +22747,7 @@
  "msg.community.house_off": "Bạn bị dừng mục Nhà {days} ngày",
  "msg.community.house_off.body": "Vi phạm quy tắc cộng đồng điều {rule}. Trong thời gian này không được đăng hay hỏi nhà, tin đang đăng đã bị gỡ; vẫn đặt món bình thường. Bạn có thể khiếu nại trong {appeal_days} ngày.",
  "msg.community.house_off_forever": "Bạn bị dừng mục Nhà vĩnh viễn",
- "msg.community.house_off_forever.body": "Vi phạm quy tắc cộng đồng điều {rule}. Vẫn đặt món bình thường, có thể khiếu nại trong {appeal_days} ngày."
+ "msg.community.house_off_forever.body": "Vi phạm quy tắc cộng đồng điều {rule}. Vẫn đặt món bình thường, có thể khiếu nại trong {appeal_days} ngày.",
+ "rp.p.house.write":"Đăng nhà",
+ "rp.d.house.write":"Đăng nhà trong mục \"Nhà\", trả lời người hỏi, xem số liệu, điền số giấy phép"
 }

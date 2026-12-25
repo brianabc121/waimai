@@ -71,6 +71,9 @@ type BranchRole struct {
 	// HireOnly: the merchant only hires (docs/OPEN_HIRING_DESIGN.md §4.3):
 	// the back office shows its few pages
 	HireOnly bool `json:"hire_only"`
+	// HomesOnly: a real estate agent who only lists homes
+	// (docs/HOMES_DESIGN.md FY55): the back office shows its few pages
+	HomesOnly bool `json:"homes_only"`
 	// Goods and Services: the store sells goods, services or both
 	// (docs/ORDER_KIND_DESIGN.md §8.1): the back office shows the pages of
 	// what it sells.
@@ -247,7 +250,8 @@ func (a *App) loadUser(ctx context.Context, id int64) (*User, error) {
 	}
 	rows, err := a.DB.Query(ctx, `SELECT r.branch_id, b.name, b.merchant_id, COALESCE(r.via, ''), b.slug, b.currency, upper(b.country_code), r.role,
 		EXISTS (SELECT 1 FROM branch_platforms bp
-			WHERE bp.branch_id = b.id AND bp.enabled), `+ownBrandIDs+`, b.opened_at IS NULL, 'hire' = ANY (b.service_modes), b.service_modes,
+			WHERE bp.branch_id = b.id AND bp.enabled), `+ownBrandIDs+`, b.opened_at IS NULL, 'hire' = ANY (b.service_modes), 'homes' = ANY (b.service_modes),
+		b.service_modes,
 		EXISTS (SELECT 1 FROM resource_kinds k WHERE k.branch_id = b.id AND k.timed IS NOT NULL AND NOT k.archived),
 		EXISTS (SELECT 1 FROM menu_items m WHERE m.branch_id = b.id AND m.book_shape = 'class' AND NOT m.archived), r.stock_acts,
 		r.stock_pay_limit, fee_locked(b.merchant_id) IS NOT NULL
@@ -265,15 +269,15 @@ func (a *App) loadUser(ctx context.Context, id int64) (*User, error) {
 		var modes []string
 		var locked bool
 		if err := rows.Scan(&r.BranchID, &r.BranchName, &r.MerchantID, &r.Via, &r.Slug, &r.Currency, &r.Country, &r.Role, &r.Platforms, &r.BrandIDs, &r.Preparing, &r.HireOnly,
-			&modes, &r.Tables, &r.Classes, &r.stockTicked, &r.StockPayLimit, &locked); err != nil {
+			&r.HomesOnly, &modes, &r.Tables, &r.Classes, &r.stockTicked, &r.StockPayLimit, &locked); err != nil {
 			return nil, err
 		}
 		if locked {
 			feeLocked[r.MerchantID] = nil
 		}
 		mb := Branch{ServiceModes: modes}
-		r.Goods, r.Services, r.Home, r.Visit = mb.SellsGoods() && !r.HireOnly, mb.SellsServices(), mb.SellsHome(), mb.SellsVisit()
-		r.Parcel = mb.SellsParcel() && !r.HireOnly
+		r.Goods, r.Services, r.Home, r.Visit = mb.SellsGoods() && !r.HireOnly && !r.HomesOnly, mb.SellsServices(), mb.SellsHome(), mb.SellsVisit()
+		r.Parcel = mb.SellsParcel() && !r.HireOnly && !r.HomesOnly
 		r.Tables, r.Classes = r.Tables && r.Services, r.Classes && r.Services
 		u.Roles = append(u.Roles, r)
 	}

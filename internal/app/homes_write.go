@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -18,14 +19,22 @@ import (
 // page, one write here. What the checks hold or turn back is homes_check.go.
 
 // The kinds of a customer's home (FY20, FY21): to rent a whole one, a room
-// in one or a bed in a room; for sale one built (期房 and shops are the
-// stores', 第二批).
+// in one or a bed in a room; for sale one built. A home not built yet
+// (期房), shops, offices and warehouses are the stores' (FY17, FY58).
 var (
-	houseRentKinds = []string{"whole", "room", "bed"}
-	houseSaleKinds = []string{"ready"}
+	houseRentKinds  = []string{"whole", "room", "bed"}
+	houseSaleKinds  = []string{"ready"}
+	houseStoreSales = []string{"ready", "presale"}
+	houseBizKinds   = []string{"shop", "office", "warehouse"}
+	// a shop or an office is rented, sold, or its lease handed over with
+	// what is in it for a fee (转让, FY17)
+	houseBizDeals = []string{"rent", "sale", "transfer"}
 	// how a customer lists (FY20): the owner, for family or friends, a
 	// sublet (the landlord agreeing), a roommate wanted
 	housePersonRoles = []string{"owner", "family", "sublet", "roommate"}
+	// how a store lists (FY54): an agent, the developer, the building's
+	// manager, the store's own (a shop it lets, its staff's rooms)
+	houseStoreRoles = []string{"agent", "developer", "property", "own"}
 	// what is in the home and in its building (FY13)
 	HouseItems     = []string{"bed", "aircon", "fridge", "washer", "heater", "stove", "tv", "sofa", "wardrobe", "desk", "wifi", "microwave"}
 	HouseAmenities = []string{"pool", "gym", "security", "lift", "generator", "access", "parking", "playground", "laundry", "near_train"}
@@ -33,7 +42,11 @@ var (
 	houseVideoNames = []string{"tour", "estate", "area"}
 	houseMessengers = []string{"whatsapp", "viber", "wechat", "line", "telegram"}
 	housePhoneRe    = regexp.MustCompile(`^\+[1-9][0-9]{7,14}$`)
+	houseMonthRe    = regexp.MustCompile(`^[0-9]{4}-(0[1-9]|1[0-2])$`)
 )
+
+// houseRendersMax: the pictures of what a home not built yet will look like (FY24)
+const houseRendersMax = 10
 
 // HouseFee is one of the other costs (FY12): how it is paid, and how much
 // when it is a sum of its own.
@@ -119,11 +132,26 @@ type HouseVideo struct {
 	Name string `json:"name"` // tour, estate, area
 }
 
-// HouseIn is what a customer fills in (FY21, FY22).
+// HouseIn is what a customer, or a store, fills in (FY21, FY22, FY54).
 type HouseIn struct {
-	Deal string `json:"deal"` // rent, sale
-	Kind string `json:"kind"` // whole, room, bed; ready
-	Role string `json:"role"` // owner, family, sublet, roommate
+	Deal string `json:"deal"` // rent, sale; biz (a store's)
+	Kind string `json:"kind"` // whole, room, bed; ready, presale; shop, office, warehouse
+	Role string `json:"role"` // owner, family, sublet, roommate; agent, developer, property, own
+	// a store's (FY54): the brand it is listed in the name of (0: the main
+	// one) and the member of staff who handles it (0: the one writing)
+	BrandID int64 `json:"brand_id"`
+	AgentID int64 `json:"agent_id"`
+	// a shop's or an office's (FY17): rented, sold or 转让 (TransferFee for
+	// what is handed over); on the street; one may cook there
+	BizDeal     string `json:"biz_deal"`
+	TransferFee *int64 `json:"transfer_fee"`
+	Frontage    *bool  `json:"frontage"`
+	FoodOK      *bool  `json:"food_ok"`
+	// a home not built yet's (FY16, FY58): the month it is handed over, its
+	// license to sell, pictures of what it will look like
+	Handover  string      `json:"handover"`
+	LicenseNo string      `json:"license_no"`
+	Renders   []PostPhoto `json:"renders"`
 	// where (FY15): a condominium's building, its tower and how high; or a
 	// house's street or village
 	Building  string  `json:"building"`
@@ -186,11 +214,24 @@ func houseMonths(p *int, name string) error {
 	return nil
 }
 
-func (in *HouseIn) clean(r HouseRules) error {
+// clean checks what was filled in; store: a store's listing (FY54), with
+// its kinds and roles.
+func (in *HouseIn) clean(r HouseRules, store bool) error {
 	trim := func(s *string) { *s = strings.Join(strings.Fields(*s), " ") }
-	for _, s := range []*string{&in.Building, &in.Tower, &in.Street, &in.Area, &in.Title, &in.ViewTimes, &in.TaxNote, &in.MoveIn, &in.Phone} {
+	for _, s := range []*string{&in.Building, &in.Tower, &in.Street, &in.Area, &in.Title, &in.ViewTimes, &in.TaxNote, &in.MoveIn, &in.Phone,
+		&in.Handover, &in.LicenseNo} {
 		trim(s)
 	}
+	kinds := map[string][]string{"rent": houseRentKinds, "sale": houseSaleKinds}
+	roles := housePersonRoles
+	if store {
+		kinds = map[string][]string{"rent": houseRentKinds, "sale": houseStoreSales, "biz": houseBizKinds}
+		roles = houseStoreRoles
+	} else {
+		in.BrandID, in.AgentID = 0, 0
+	}
+	// sold, or a shop's: the price is of the whole; rented (a shop's too): a month's
+	sale := in.Deal == "sale" || in.Deal == "biz" && in.BizDeal == "sale"
 	in.Intro = strings.TrimSpace(in.Intro)
 	in.Phone = strings.NewReplacer(" ", "", "-", "", "(", "", ")", "").Replace(in.Phone)
 	if !IsLang(in.Lang) {
@@ -198,14 +239,21 @@ func (in *HouseIn) clean(r HouseRules) error {
 	}
 	runes := utf8.RuneCountInString
 	switch {
-	case in.Deal == "rent" && !slices.Contains(houseRentKinds, in.Kind), in.Deal == "sale" && !slices.Contains(houseSaleKinds, in.Kind):
-		if in.Kind == "presale" {
+	case in.Deal == "biz" && !store:
+		return Err(http.StatusUnprocessableEntity, "HOUSE_BIZ_STORE", "shops and offices are listed by a store")
+	case kinds[in.Deal] == nil:
+		return ErrValidation("to rent or to sell")
+	case !slices.Contains(kinds[in.Deal], in.Kind):
+		if in.Kind == "presale" && !store {
 			return Err(http.StatusUnprocessableEntity, "HOUSE_PRESALE_STORE", "a home not built yet is listed by its developer or an agent, as a store")
 		}
-		return ErrValidation("pick whole, a room or a bed to rent; built to sell")
-	case in.Deal != "rent" && in.Deal != "sale":
-		return ErrValidation("to rent or to sell")
-	case !slices.Contains(housePersonRoles, in.Role):
+		return ErrValidation("pick whole, a room or a bed to rent; built (or not yet) to sell; a shop, an office or a warehouse")
+	case in.Deal == "biz" && !slices.Contains(houseBizDeals, in.BizDeal):
+		return ErrValidation("a shop or an office is rented, sold or handed over (转让)")
+	case !slices.Contains(roles, in.Role):
+		if store {
+			return ErrValidation("say how the store lists it: an agent, the developer, the building's manager or its own")
+		}
 		return ErrValidation("say how you list it: the owner, for family, a sublet or a roommate")
 	case in.Deal == "sale" && (in.Role == "sublet" || in.Role == "roommate"):
 		return ErrValidation("a home for sale is listed by its owner, or for family")
@@ -229,17 +277,18 @@ func (in *HouseIn) clean(r HouseRules) error {
 		return ErrValidation("bedrooms and bathrooms are 0 to 20")
 	case !(in.SizeSqm > 0 && in.SizeSqm <= 100000):
 		return ErrValidation("the floor area in square metres")
-	case in.Deal == "rent" && !slices.Contains([]string{"full", "half", "none"}, in.Furnish), in.Deal == "sale" && !slices.Contains([]string{"", "full", "half", "none"}, in.Furnish):
+	case in.Deal == "rent" && !slices.Contains([]string{"full", "half", "none"}, in.Furnish), in.Deal != "rent" && !slices.Contains([]string{"", "full", "half", "none"}, in.Furnish):
 		return ErrValidation("say how furnished it is")
 	case !slices.Contains([]string{"", "fire", "electric", "no"}, in.Cook), !slices.Contains([]string{"", "yes", "no", "ask"}, in.Pets):
 		return ErrValidation("cooking and pets: pick one")
 	case in.Price <= 0 || in.Price > 1e15:
 		// a price always: never "面议" (FY22)
 		return ErrValidation("put the price")
-	case len(in.Photos) < r.PhotosMin:
+	case len(in.Photos) < r.PhotosMin && (in.Kind != "presale" || len(in.Photos)+len(in.Renders) < r.PhotosMin):
+		// one not built yet: pictures of the place and of what it will be
 		return ErrD(http.StatusUnprocessableEntity, "HOUSE_PHOTOS", fmt.Sprintf("%d pictures of the home at least", r.PhotosMin), map[string]any{"min": r.PhotosMin})
-	case len(in.Photos) > r.PhotosMax || len(in.Plans) > r.PlansMax:
-		return ErrValidation(fmt.Sprintf("at most %d pictures and %d plans", r.PhotosMax, r.PlansMax))
+	case len(in.Photos) > r.PhotosMax || len(in.Plans) > r.PlansMax || len(in.Renders) > houseRendersMax:
+		return ErrValidation(fmt.Sprintf("at most %d pictures, %d plans and %d pictures of what it will be", r.PhotosMax, r.PlansMax, houseRendersMax))
 	case len(in.Videos) > r.VideosMax:
 		return ErrValidation(fmt.Sprintf("at most %d videos", r.VideosMax))
 	case len(in.Langs) > 6:
@@ -273,10 +322,39 @@ func (in *HouseIn) clean(r HouseRules) error {
 	} else {
 		in.Roommates = nil
 	}
-	if err := in.Fees.clean(true); err != nil {
+	if err := in.Fees.clean(!store); err != nil {
 		return err
 	}
-	if in.Deal == "rent" {
+	// a shop's, an office's (FY17)
+	if in.Deal == "biz" {
+		if in.BizDeal == "transfer" {
+			if in.TransferFee == nil || *in.TransferFee <= 0 || *in.TransferFee > 1e15 {
+				return ErrValidation("put what the transfer costs")
+			}
+		} else {
+			in.TransferFee = nil
+		}
+		in.Roommates = nil
+	} else {
+		in.BizDeal, in.TransferFee, in.Frontage, in.FoodOK = "", nil, nil, nil
+	}
+	// one not built yet (FY16, FY58): the month it is handed over; its
+	// license to sell, which the country may ask for (the write checks)
+	if in.Kind == "presale" {
+		y, _ := strconv.Atoi(in.Handover[:min(4, len(in.Handover))])
+		switch {
+		case !houseMonthRe.MatchString(in.Handover) || y < time.Now().Year()-1 || y > time.Now().Year()+15:
+			return ErrValidation("the month it is handed over, 2027-06")
+		case utf8.RuneCountInString(in.LicenseNo) > 60:
+			return ErrValidation("the license to sell is 60 characters at most")
+		}
+	} else {
+		in.Handover, in.LicenseNo, in.Renders = "", "", nil
+	}
+	if in.Renders == nil {
+		in.Renders = []PostPhoto{}
+	}
+	if !sale {
 		if err := houseMonths(in.Advance, "rent ahead"); err != nil {
 			return err
 		}
@@ -608,9 +686,35 @@ type SavedHouse struct {
 	Flags  []string `json:"flags"`
 }
 
+// houseBy is who lists a home: a customer, their own (FY20); or a store,
+// in the name of one of its brands, by a member of staff (FY51–FY54).
+type houseBy struct {
+	CustomerID int64
+	BranchID   int64
+	UserID     int64
+}
+
+func (b houseBy) store() bool { return b.BranchID != 0 }
+
+// owner is the column that says a home is theirs, and its value.
+func (b houseBy) owner() (string, int64) {
+	if b.store() {
+		return "branch_id", b.BranchID
+	}
+	return "customer_id", b.CustomerID
+}
+
+// scope keeps a lister's writes, points and locks apart from the others'.
+func (b houseBy) scope() string {
+	if b.store() {
+		return fmt.Sprintf("house_store:%d", b.BranchID)
+	}
+	return fmt.Sprintf("house:%d", b.CustomerID)
+}
+
 // CreateHouse lists a home, or holds it for the platform (FY21, FY31).
 func (a *App) CreateHouse(ctx context.Context, customerID int64, in HouseIn, idemKey string) (*SavedHouse, error) {
-	return a.writeHouse(ctx, customerID, "", in, idemKey)
+	return a.writeHouse(ctx, houseBy{CustomerID: customerID}, "", in, idemKey)
 }
 
 // EditHouse changes a home; it is checked again, its place in "最新发布"
@@ -619,7 +723,7 @@ func (a *App) EditHouse(ctx context.Context, customerID int64, code string, in H
 	if !houseCodeOK(code) {
 		return nil, errHouseNotFound
 	}
-	return a.writeHouse(ctx, customerID, code, in, "")
+	return a.writeHouse(ctx, houseBy{CustomerID: customerID}, code, in, "")
 }
 
 // houseOld is the home before a change.
@@ -634,7 +738,7 @@ type houseOld struct {
 	photos, plans, videos []byte
 }
 
-func (a *App) writeHouse(ctx context.Context, customerID int64, code string, in HouseIn, idemKey string) (*SavedHouse, error) {
+func (a *App) writeHouse(ctx context.Context, by houseBy, code string, in HouseIn, idemKey string) (*SavedHouse, error) {
 	r, err := houseRules(ctx, a.DB)
 	if err != nil {
 		return nil, err
@@ -643,15 +747,16 @@ func (a *App) writeHouse(ctx context.Context, customerID int64, code string, in 
 	if err != nil {
 		return nil, err
 	}
-	if err := in.clean(r); err != nil {
+	if err := in.clean(r, by.store()); err != nil {
 		return nil, err
 	}
 	if err := a.syncPlazas(ctx); err != nil {
 		return nil, err
 	}
+	col, who := by.owner()
 	out := &SavedHouse{Flags: []string{}}
 	err = a.inTx(ctx, func(tx pgx.Tx) error {
-		scope := fmt.Sprintf("house:%d", customerID)
+		scope := by.scope()
 		if code == "" {
 			if replayed, err := idemBegin(ctx, tx, scope, idemKey, hashJSON(in), out); err != nil || replayed {
 				return err
@@ -660,7 +765,7 @@ func (a *App) writeHouse(ctx context.Context, customerID int64, code string, in 
 		var old houseOld
 		if code != "" {
 			err := tx.QueryRow(ctx, `SELECT id, deal, status, phase, lat, lng, shown_lat, shown_lng, price, currency, price_at, published_at IS NOT NULL,
-					photos, plans, videos FROM house_listings WHERE code=$1 AND customer_id=$2 FOR UPDATE`, code, customerID).
+					photos, plans, videos FROM house_listings WHERE code=$1 AND `+col+`=$2 FOR UPDATE`, code, who).
 				Scan(&old.id, &old.deal, &old.status, &old.phase, &old.lat, &old.lng, &old.slat, &old.slng, &old.price, &old.currency, &old.priceAt,
 					&old.published, &old.photos, &old.plans, &old.videos)
 			if isNoRows(err) {
@@ -680,11 +785,18 @@ func (a *App) writeHouse(ctx context.Context, customerID int64, code string, in 
 				return ErrValidation("a home to rent stays one to rent: list it again to sell it")
 			}
 		}
-		w, place, c, err := a.mayListHouse(ctx, tx, r, cr, customerID, LatLng{in.Lat, in.Lng}, code == "", in.NotesOK)
+		l := &houseLister{by: by}
+		var place *plazaInfo
+		var c *HouseCountry
+		if by.store() {
+			l.st, place, c, err = a.mayStoreListHouse(ctx, tx, r, cr, by, &in, code == "")
+		} else {
+			l.w, place, c, err = a.mayListHouse(ctx, tx, r, cr, by.CustomerID, LatLng{in.Lat, in.Lng}, code == "", in.NotesOK)
+		}
 		if err != nil {
 			return err
 		}
-		chk, err := a.checkHouse(ctx, tx, r, cr, w, place, c, customerID, old.id, &in)
+		chk, err := a.checkHouse(ctx, tx, r, cr, l, place, c, old.id, &in)
 		if err != nil {
 			return err
 		}
@@ -697,7 +809,12 @@ func (a *App) writeHouse(ctx context.Context, customerID int64, code string, in 
 			return ErrD(http.StatusConflict, "HOUSE_PRICE_UP", "the price goes up only a week after it last changed",
 				map[string]any{"after": old.priceAt.Add(time.Duration(r.PriceUpDays) * 24 * time.Hour)})
 		}
-		videos, err := a.houseVideosIn(ctx, tx, cr, w, place, customerID, old.id, in.Videos, old.videos)
+		var videos []HouseVideo
+		if by.store() {
+			videos, err = storeHouseVideosIn(ctx, tx, by.BranchID, old.id, in.Videos, old.videos)
+		} else {
+			videos, err = a.houseVideosIn(ctx, tx, cr, l.w, place, by.CustomerID, old.id, in.Videos, old.videos)
+		}
 		if err != nil {
 			return err
 		}
@@ -715,7 +832,7 @@ func (a *App) writeHouse(ctx context.Context, customerID int64, code string, in 
 		case exact:
 			slat, slng = in.Lat, in.Lng
 		case code == "" || metresBetween(LatLng{old.lat, old.lng}, LatLng{in.Lat, in.Lng}) > 50 || old.slat == old.lat && old.slng == old.lng:
-			slat, slng = a.blurPoint(fmt.Sprintf("house:%d", customerID), in.Lat, in.Lng)
+			slat, slng = a.blurPoint(scope, in.Lat, in.Lng)
 		}
 		var moveIn *string
 		if in.MoveIn != "" {
@@ -723,6 +840,7 @@ func (a *App) writeHouse(ctx context.Context, customerID int64, code string, in 
 		}
 		photos, _ := json.Marshal(chk.photos)
 		plans, _ := json.Marshal(chk.plans)
+		renders, _ := json.Marshal(chk.renders)
 		vj, _ := json.Marshal(videos)
 		fees, _ := json.Marshal(in.Fees)
 		msgrs, _ := json.Marshal(in.Msgrs)
@@ -732,18 +850,24 @@ func (a *App) writeHouse(ctx context.Context, customerID int64, code string, in 
 		}
 		key := houseKey(&in)
 		days := r.RentDays
-		if in.Deal == "sale" {
+		if in.Deal != "rent" {
 			days = r.SaleDays
 		}
 		cols := `deal, kind, role, building, tower, floor_band, floor, street, area, lat, lng, shown_lat, shown_lng, exact, plaza_id, country_code,
 			beds, baths, size_sqm, furnish, items, amenities, cook, pets, roommates, price, currency, advance_months, deposit_months, fees,
 			title_type, foreign_ok, loan, finish, built_year, tax_note, min_months, move_in, view_times, langs, title, intro, lang,
-			photos, plans, videos, phone, messengers, show_phone, status, held, flags, house_key`
+			photos, plans, videos, phone, messengers, show_phone, status, held, flags, house_key, biz_deal, transfer_fee, frontage, food_ok,
+			handover, license_no, renders`
 		vals := []any{in.Deal, in.Kind, in.Role, in.Building, in.Tower, in.FloorBand, in.Floor, in.Street, in.Area, in.Lat, in.Lng, slat, slng, exact,
 			place.ID, c.Code, in.Beds, in.Baths, in.SizeSqm, in.Furnish, in.Items, in.Amenities, in.Cook, in.Pets, mates, in.Price, currency,
 			in.Advance, in.Deposit, fees, in.TitleType, in.ForeignOK, in.Loan, in.Finish, in.BuiltYear, in.TaxNote, in.MinMonths, moveIn,
 			in.ViewTimes, in.Langs, in.Title, in.Intro, in.Lang, photos, plans, vj, in.Phone, msgrs, in.ShowPhone, status, status == "pending",
-			chk.flags, key}
+			chk.flags, key, in.BizDeal, in.TransferFee, in.Frontage, in.FoodOK, in.Handover, in.LicenseNo, renders}
+		if l.st != nil {
+			// the brand it is in the name of and who handles it (FY54)
+			cols += `, brand_id, agent_user_id`
+			vals = append(vals, l.st.brand.ID, l.st.agentID)
+		}
 		// where status is among vals, for the SQL that reads it again
 		st := slices.Index(strings.Split(strings.Join(strings.Fields(cols), " "), ", "), "status") + 1
 		if code == "" {
@@ -754,10 +878,10 @@ func (a *App) writeHouse(ctx context.Context, customerID int64, code string, in 
 			// month keeps the day it first went out (FY48)
 			var first *time.Time
 			if key != "" {
-				if err := tx.QueryRow(ctx, `SELECT min(first_published_at) FROM house_listings WHERE customer_id=$1 AND house_key=$2
+				if err := tx.QueryRow(ctx, `SELECT min(first_published_at) FROM house_listings WHERE `+col+`=$1 AND house_key=$2
 						AND abs(size_sqm - $3) <= 3 AND first_published_at IS NOT NULL
 						AND (status = 'deleted' OR phase IN ('off', 'expired')) AND coalesce(gone_at, updated_at) > now() - make_interval(days => $4)`,
-					customerID, key, in.SizeSqm, r.RelistDays).Scan(&first); err != nil {
+					who, key, in.SizeSqm, r.RelistDays).Scan(&first); err != nil {
 					return err
 				}
 			}
@@ -766,8 +890,8 @@ func (a *App) writeHouse(ctx context.Context, customerID int64, code string, in 
 			for i := range ph {
 				ph[i] = fmt.Sprintf("$%d", i+1)
 			}
-			vals = append(vals, customerID, code, idemKey, days, first)
-			err = tx.QueryRow(ctx, `INSERT INTO house_listings (`+cols+`, customer_id, code, idem_key, expires_at, first_published_at, published_at)
+			vals = append(vals, who, code, idemKey, days, first)
+			err = tx.QueryRow(ctx, `INSERT INTO house_listings (`+cols+`, `+col+`, code, idem_key, expires_at, first_published_at, published_at)
 				VALUES (`+strings.Join(ph, ",")+fmt.Sprintf(`, $%d, $%d, $%d, now() + make_interval(days => $%d),
 					CASE WHEN $%d = 'published' THEN coalesce($%d, now()) ELSE $%d END, CASE WHEN $%d = 'published' THEN now() END) RETURNING id`,
 				n+1, n+2, n+3, n+4, st, n+5, n+5, st), vals...).Scan(&old.id)
@@ -785,7 +909,7 @@ func (a *App) writeHouse(ctx context.Context, customerID int64, code string, in 
 			if _, err := tx.Exec(ctx, `UPDATE house_listings SET `+strings.Join(sets, ", ")+fmt.Sprintf(`, updated_at=now(),
 					published_at = CASE WHEN $%[1]d = 'published' THEN coalesce(published_at, now()) ELSE published_at END,
 					first_published_at = CASE WHEN $%[1]d = 'published' THEN coalesce(first_published_at, now()) ELSE first_published_at END
-				WHERE id=$1 AND customer_id=$2`, st+2), append([]any{old.id, customerID}, vals...)...); err != nil {
+				WHERE id=$1 AND `+col+`=$2`, st+2), append([]any{old.id, who}, vals...)...); err != nil {
 				return err
 			}
 			if in.Price != old.price || currency != old.currency {
@@ -801,7 +925,7 @@ func (a *App) writeHouse(ctx context.Context, customerID int64, code string, in 
 			}
 		}
 		out.ID, out.Code, out.Status, out.Flags = old.id, code, status, chk.flags
-		if err := a.afterHouseWrite(ctx, tx, cr, old.id, customerID, status, chk); err != nil {
+		if err := a.afterHouseWrite(ctx, tx, cr, old.id, by, status, chk); err != nil {
 			return err
 		}
 		if idemKey != "" && old.status == "" {
@@ -817,7 +941,7 @@ func (a *App) writeHouse(ctx context.Context, customerID int64, code string, in 
 
 // afterHouseWrite opens the home's case: held, it waits for the platform;
 // out, the model reads it, and some are looked at (FY31, §14).
-func (a *App) afterHouseWrite(ctx context.Context, tx pgx.Tx, cr CommunityRules, id, customerID int64, status string, chk *houseCheck) error {
+func (a *App) afterHouseWrite(ctx context.Context, tx pgx.Tx, cr CommunityRules, id int64, by houseBy, status string, chk *houseCheck) error {
 	if status == "published" {
 		if err := houseAskSmall(ctx, tx, id); err != nil {
 			return err
@@ -825,12 +949,12 @@ func (a *App) afterHouseWrite(ctx context.Context, tx pgx.Tx, cr CommunityRules,
 	}
 	switch {
 	case status == "pending":
-		if _, err := openCase(ctx, tx, caseIn{Kind: "house", ID: id, CustomerID: customerID, Source: "prereview", Priority: 2,
+		if _, err := openCase(ctx, tx, caseIn{Kind: "house", ID: id, CustomerID: by.CustomerID, BranchID: by.BranchID, Source: "prereview", Priority: 2,
 			Words: flagWords(chk.flags, chk.words)}); err != nil {
 			return err
 		}
 	case sampled(cr):
-		if _, err := openCase(ctx, tx, caseIn{Kind: "house", ID: id, CustomerID: customerID, Source: "sample", Priority: 3}); err != nil {
+		if _, err := openCase(ctx, tx, caseIn{Kind: "house", ID: id, CustomerID: by.CustomerID, BranchID: by.BranchID, Source: "sample", Priority: 3}); err != nil {
 			return err
 		}
 	}
@@ -911,12 +1035,17 @@ type HousePhaseIn struct {
 // SetHousePhase moves a home. Rented, sold or taken off, its conversations
 // close some days later.
 func (a *App) SetHousePhase(ctx context.Context, customerID int64, code string, in HousePhaseIn) error {
+	return a.setHousePhase(ctx, houseBy{CustomerID: customerID}, code, in)
+}
+
+func (a *App) setHousePhase(ctx context.Context, by houseBy, code string, in HousePhaseIn) error {
 	if !houseCodeOK(code) {
 		return errHouseNotFound
 	}
 	if in.Phase == "renew" {
-		return a.RenewHouse(ctx, customerID, code)
+		return a.renewHouse(ctx, by, code)
 	}
+	col, who := by.owner()
 	if !slices.Contains([]string{"open", "talking", "done", "off"}, in.Phase) {
 		return ErrValidation("unknown phase")
 	}
@@ -931,7 +1060,7 @@ func (a *App) SetHousePhase(ctx context.Context, customerID int64, code string, 
 	return a.inTx(ctx, func(tx pgx.Tx) error {
 		var id int64
 		var status, phase string
-		err := tx.QueryRow(ctx, `SELECT id, status, phase FROM house_listings WHERE code=$1 AND customer_id=$2 FOR UPDATE`, code, customerID).
+		err := tx.QueryRow(ctx, `SELECT id, status, phase FROM house_listings WHERE code=$1 AND `+col+`=$2 FOR UPDATE`, code, who).
 			Scan(&id, &status, &phase)
 		if isNoRows(err) || status == "removed" || status == "deleted" {
 			return errHouseNotFound
@@ -991,6 +1120,11 @@ func (a *App) endHouseDeals(ctx context.Context, tx pgx.Tx, rules ChannelRules, 
 // past its days comes back, one near the end goes on. It does not move up
 // in "最新发布" (FY48).
 func (a *App) RenewHouse(ctx context.Context, customerID int64, code string) error {
+	return a.renewHouse(ctx, houseBy{CustomerID: customerID}, code)
+}
+
+func (a *App) renewHouse(ctx context.Context, by houseBy, code string) error {
+	col, who := by.owner()
 	r, err := houseRules(ctx, a.DB)
 	if err != nil {
 		return err
@@ -1004,8 +1138,8 @@ func (a *App) RenewHouse(ctx context.Context, customerID int64, code string) err
 		var deal, status, phase string
 		var expires time.Time
 		var lat, lng float64
-		err := tx.QueryRow(ctx, `SELECT id, deal, status, phase, expires_at, lat, lng FROM house_listings WHERE code=$1 AND customer_id=$2 FOR UPDATE`,
-			code, customerID).Scan(&id, &deal, &status, &phase, &expires, &lat, &lng)
+		err := tx.QueryRow(ctx, `SELECT id, deal, status, phase, expires_at, lat, lng FROM house_listings WHERE code=$1 AND `+col+`=$2 FOR UPDATE`,
+			code, who).Scan(&id, &deal, &status, &phase, &expires, &lat, &lng)
 		if isNoRows(err) || status == "removed" || status == "deleted" {
 			return errHouseNotFound
 		}
@@ -1018,15 +1152,19 @@ func (a *App) RenewHouse(ctx context.Context, customerID int64, code string) err
 		if phase != "expired" && time.Until(expires) > 3*24*time.Hour {
 			return Err(http.StatusConflict, "TOO_EARLY", "a home is renewed in its last three days")
 		}
-		if phase == "expired" {
+		if phase == "expired" && by.store() {
+			if err := a.mayStoreRenew(ctx, tx, r, cr, by, LatLng{lat, lng}); err != nil {
+				return err
+			}
+		} else if phase == "expired" {
 			// as a new one: a lister stopped, muted or kept out does not
 			// come back, nor past the number up at once
-			w, _, _, err := a.mayListHouse(ctx, tx, r, cr, customerID, LatLng{lat, lng}, false, false)
+			w, _, _, err := a.mayListHouse(ctx, tx, r, cr, by.CustomerID, LatLng{lat, lng}, false, false)
 			if err != nil {
 				return err
 			}
 			var live, today int
-			if err := tx.QueryRow(ctx, houseCountsSQL, customerID).Scan(&live, &today); err != nil {
+			if err := tx.QueryRow(ctx, houseCountsSQL, by.CustomerID).Scan(&live, &today); err != nil {
 				return err
 			}
 			limit := r.LiveMax
@@ -1054,9 +1192,14 @@ func (a *App) RenewHouse(ctx context.Context, customerID int64, code string) err
 // DeleteHouse deletes a home of the owner's; the platform keeps it 90 days
 // and its conversations can still be read for a while.
 func (a *App) DeleteHouse(ctx context.Context, customerID int64, code string) error {
+	return a.deleteHouse(ctx, houseBy{CustomerID: customerID}, code)
+}
+
+func (a *App) deleteHouse(ctx context.Context, by houseBy, code string) error {
 	if !houseCodeOK(code) {
 		return errHouseNotFound
 	}
+	col, who := by.owner()
 	rules, err := a.channelRules(ctx)
 	if err != nil {
 		return err
@@ -1064,7 +1207,7 @@ func (a *App) DeleteHouse(ctx context.Context, customerID int64, code string) er
 	return a.inTx(ctx, func(tx pgx.Tx) error {
 		var id int64
 		var status, phase string
-		err := tx.QueryRow(ctx, `SELECT id, status, phase FROM house_listings WHERE code=$1 AND customer_id=$2 FOR UPDATE`, code, customerID).
+		err := tx.QueryRow(ctx, `SELECT id, status, phase FROM house_listings WHERE code=$1 AND `+col+`=$2 FOR UPDATE`, code, who).
 			Scan(&id, &status, &phase)
 		if isNoRows(err) || status == "deleted" {
 			return errHouseNotFound
@@ -1088,26 +1231,40 @@ func (a *App) DeleteHouse(ctx context.Context, customerID int64, code string) er
 
 // MyHouseOf is a home of the owner's as its form fills in again.
 func (a *App) MyHouseOf(ctx context.Context, customerID int64, code string) (*HouseIn, error) {
+	return a.houseInOf(ctx, houseBy{CustomerID: customerID}, code)
+}
+
+func (a *App) houseInOf(ctx context.Context, by houseBy, code string) (*HouseIn, error) {
 	if !houseCodeOK(code) {
 		return nil, errHouseNotFound
 	}
+	col, who := by.owner()
 	var in HouseIn
-	var fees, msgrs, mates, photos, plans, videos []byte
+	var fees, msgrs, mates, photos, plans, videos, renders []byte
 	var moveIn *time.Time
 	var status string
+	var brand, agent *int64
 	err := a.DB.QueryRow(ctx, `SELECT deal, kind, role, building, tower, floor_band, floor, street, area, lat, lng, beds, baths, size_sqm, furnish,
 			items, amenities, cook, pets, roommates, price, advance_months, deposit_months, fees, title_type, foreign_ok, loan, finish, built_year,
-			tax_note, min_months, move_in, view_times, langs, title, intro, lang, photos, plans, videos, phone, messengers, show_phone, status
-		FROM house_listings WHERE code=$1 AND customer_id=$2`, code, customerID).
+			tax_note, min_months, move_in, view_times, langs, title, intro, lang, photos, plans, videos, phone, messengers, show_phone, status,
+			brand_id, agent_user_id, biz_deal, transfer_fee, frontage, food_ok, handover, license_no, renders
+		FROM house_listings WHERE code=$1 AND `+col+`=$2`, code, who).
 		Scan(&in.Deal, &in.Kind, &in.Role, &in.Building, &in.Tower, &in.FloorBand, &in.Floor, &in.Street, &in.Area, &in.Lat, &in.Lng, &in.Beds,
 			&in.Baths, &in.SizeSqm, &in.Furnish, &in.Items, &in.Amenities, &in.Cook, &in.Pets, &mates, &in.Price, &in.Advance, &in.Deposit, &fees,
 			&in.TitleType, &in.ForeignOK, &in.Loan, &in.Finish, &in.BuiltYear, &in.TaxNote, &in.MinMonths, &moveIn, &in.ViewTimes, &in.Langs,
-			&in.Title, &in.Intro, &in.Lang, &photos, &plans, &videos, &in.Phone, &msgrs, &in.ShowPhone, &status)
+			&in.Title, &in.Intro, &in.Lang, &photos, &plans, &videos, &in.Phone, &msgrs, &in.ShowPhone, &status,
+			&brand, &agent, &in.BizDeal, &in.TransferFee, &in.Frontage, &in.FoodOK, &in.Handover, &in.LicenseNo, &renders)
 	if isNoRows(err) || status == "deleted" || status == "removed" {
 		return nil, errHouseNotFound
 	}
 	if err != nil {
 		return nil, err
+	}
+	if brand != nil {
+		in.BrandID = *brand
+	}
+	if agent != nil {
+		in.AgentID = *agent
 	}
 	_ = json.Unmarshal(fees, &in.Fees)
 	_ = json.Unmarshal(msgrs, &in.Msgrs)
@@ -1118,6 +1275,10 @@ func (a *App) MyHouseOf(ctx context.Context, customerID int64, code string) (*Ho
 	_ = json.Unmarshal(photos, &in.Photos)
 	_ = json.Unmarshal(plans, &in.Plans)
 	_ = json.Unmarshal(videos, &in.Videos)
+	_ = json.Unmarshal(renders, &in.Renders)
+	if in.Renders == nil {
+		in.Renders = []PostPhoto{}
+	}
 	if moveIn != nil {
 		in.MoveIn = moveIn.Format("2006-01-02")
 	}

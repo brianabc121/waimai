@@ -22747,5 +22747,7 @@
  "msg.community.house_off": "لا يمكنك نشر عقارات لمدة {days} أيام",
  "msg.community.house_off.body": "قاعدة المجتمع {rule}. خلال هذه المدة لا يمكنك نشر العقارات أو السؤال عنها، وأُزيلت عقاراتك؛ يمكنك الطلب كالمعتاد. يمكنك الاعتراض خلال {appeal_days} أيام.",
  "msg.community.house_off_forever": "لم يعد بإمكانك نشر العقارات أو السؤال عنها",
- "msg.community.house_off_forever.body": "قاعدة المجتمع {rule}. يمكنك الطلب كالمعتاد والاعتراض خلال {appeal_days} أيام."
+ "msg.community.house_off_forever.body": "قاعدة المجتمع {rule}. يمكنك الطلب كالمعتاد والاعتراض خلال {appeal_days} أيام.",
+ "rp.p.house.write":"العقارات",
+ "rp.d.house.write":"نشر العقارات في \"العقارات\"، والرد على من يسأل عنها، ومشاهدة أرقامها، وإدخال أرقام الترخيص"
 }

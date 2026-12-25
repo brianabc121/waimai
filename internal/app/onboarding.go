@@ -92,6 +92,9 @@ type Onboarding struct {
 	// HireOnly: the hiring guide of a merchant who only hires
 	// (docs/OPEN_HIRING_DESIGN.md §4.3): where it is, a first job, its pictures
 	HireOnly bool `json:"hire_only"`
+	// HomesOnly: the guide of a real estate agent who only lists homes
+	// (docs/HOMES_DESIGN.md FY55)
+	HomesOnly bool `json:"homes_only"`
 }
 
 type onboardingRow struct {
@@ -120,6 +123,9 @@ type guideData struct {
 	staff, rider, app, platforms, promoOn bool
 	posted, grouped                       bool
 	jobs                                  bool
+	// a real estate agent (docs/HOMES_DESIGN.md FY55): it listed a home,
+	// its brand has its license number
+	houses, houseNo bool
 	// the store has a daily checklist (docs/CHECKLIST_DESIGN.md §5.5)
 	checklists bool
 	// the store published a look of its page, its own choice of template
@@ -174,13 +180,16 @@ func readGuideData(ctx context.Context, q Querier, branchID int64) (guideData, e
 		EXISTS (SELECT 1 FROM licence_rules lr JOIN branch_licences bl ON bl.rule_id = lr.id AND bl.branch_id = b.id
 			WHERE lr.industry = 'parcel' AND bl.status = 'pending' AND `+ruleForSQL+`),
 		EXISTS (SELECT 1 FROM checklist_branches cb WHERE cb.branch_id = b.id),
-		EXISTS (SELECT 1 FROM store_themes t WHERE t.branch_id = b.id AND t.published IS NOT NULL)
+		EXISTS (SELECT 1 FROM store_themes t WHERE t.branch_id = b.id AND t.published IS NOT NULL),
+		EXISTS (SELECT 1 FROM house_listings h WHERE h.branch_id = b.id AND h.status <> 'deleted'),
+		EXISTS (SELECT 1 FROM house_licenses l JOIN brands br ON br.id = l.brand_id WHERE br.branch_id = b.id AND br.status = 'active')
 		FROM branches b
 		WHERE b.id = $1`, branchID).
 		Scan(&d.hasZone, &d.hasLogo, &d.hasCover, &d.goods, &d.tables, &d.accepted, &d.waiting,
 			&d.staff, &d.rider, &d.app, &d.platforms, &d.promoOn, &d.posted, &d.grouped, &d.jobs,
 			&d.services, &d.people, &d.rooms, &d.booked, &d.bookedWaiting,
-			&d.warehouse, &d.lines, &d.handover, &d.shipped, &d.checkAsked, &d.checked, &d.checkWaiting, &d.checklists, &d.themed)
+			&d.warehouse, &d.lines, &d.handover, &d.shipped, &d.checkAsked, &d.checked, &d.checkWaiting, &d.checklists, &d.themed,
+			&d.houses, &d.houseNo)
 	if isNoRows(err) {
 		return d, ErrNotFound
 	}
@@ -203,6 +212,16 @@ func guideSteps(b *Branch, d guideData, r onboardingRow) (steps, more []GuideSte
 			return GuideStep{Key: key, Done: done, Skipped: !done && slices.Contains(r.skipped, key)}
 		}
 		steps = []GuideStep{step("account", true), step("place", b.Lat != nil), step("job", d.jobs), step("images", d.hasLogo && d.hasCover)}
+		return steps, []GuideStep{}, GuideModes{}
+	}
+	if b.HomesOnly() {
+		// a real estate agent (docs/HOMES_DESIGN.md FY55): its license
+		// number, a first home, its colleagues, a logo and a picture
+		step := func(key string, done bool) GuideStep {
+			return GuideStep{Key: key, Done: done, Skipped: !done && slices.Contains(r.skipped, key)}
+		}
+		steps = []GuideStep{step("account", true), step("place", b.Lat != nil), step("house_no", d.houseNo), step("house", d.houses),
+			step("staff", d.staff), step("images", d.hasLogo && d.hasCover)}
 		return steps, []GuideStep{}, GuideModes{}
 	}
 	modes = guideModes(b, d)
@@ -353,7 +372,8 @@ func (a *App) Onboarding(ctx context.Context, branchID, userID int64) (*Onboardi
 	if err != nil {
 		return nil, err
 	}
-	out := &Onboarding{Preparing: b.Preparing, OpenedAt: b.OpenedAt, Prep: prep, Dismissed: r.dismissed != nil, Seen: []string{}, HireOnly: b.HireOnly()}
+	out := &Onboarding{Preparing: b.Preparing, OpenedAt: b.OpenedAt, Prep: prep, Dismissed: r.dismissed != nil, Seen: []string{}, HireOnly: b.HireOnly(),
+		HomesOnly: b.HomesOnly()}
 	out.Steps, out.More, out.Modes = guideSteps(b, d, r)
 	out.Missing = missingSteps(out.Steps)
 	out.Total = len(out.Steps)
@@ -375,8 +395,9 @@ func (a *App) Onboarding(ctx context.Context, branchID, userID int64) (*Onboardi
 	guided := r.exists || b.Preparing
 	recent := b.OpenedAt != nil && time.Since(*b.OpenedAt) < GuidePinnedDays*24*time.Hour
 	out.Pinned = guided && !out.Dismissed && (b.Preparing || recent)
-	if out.HireOnly {
-		// a merchant who only hires never opens: its guide is first until done
+	if out.HireOnly || out.HomesOnly {
+		// a merchant who only hires, an agent who only lists homes never
+		// opens: its guide is first until done
 		out.Pinned = !out.Dismissed && out.Done < out.Total
 		out.Next = ""
 		for _, s := range out.Steps {
@@ -547,7 +568,7 @@ func (a *App) RemindPreparing(ctx context.Context) (int, error) {
 		coalesce(o.reminded, '{}')
 		FROM branches b JOIN merchants m ON m.id = b.merchant_id LEFT JOIN branch_onboarding o ON o.branch_id = b.id
 		WHERE b.opened_at IS NULL AND b.deleted_at IS NULL AND b.created_at < now() - interval '1 day'
-			AND b.created_at > now() - interval '30 days' AND NOT 'hire' = ANY (b.service_modes)
+			AND b.created_at > now() - interval '30 days' AND NOT b.service_modes && ARRAY['hire', 'homes']
 			-- not a store stopped, archived or deleted, nor one that asked to
 			-- open and waits for the platform (review 5b80f72 B12b-20)
 			AND m.status = 'active' AND m.archived_at IS NULL AND m.deleted_at IS NULL AND b.open_requested_at IS NULL`)
