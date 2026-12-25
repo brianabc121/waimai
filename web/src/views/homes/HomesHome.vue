@@ -1,0 +1,284 @@
+<script setup lang="ts">
+// The plaza's channel 房屋 (docs/HOMES_DESIGN.md §5, FY1–FY10, 效果图 01 and
+// 03): homes to rent and to buy in the city's circle, newest first by the day
+// each first went out (nothing pays to come first), then what is further in
+// the country. Two tabs in the first batch, 租房 and 买房 (/homes, /homes/sale;
+// the last one is remembered); filters: how it is let, the price, bedrooms,
+// furniture, pets, cooking, a short stay, when one can move in, a video, a
+// foreigner may buy. On a computer one wide card a row and, on the right,
+// "我的房源" and the advice against scams; on a phone a big card each and the
+// filters in a sheet. A country that turned homes off has no channel; one
+// that made them read-only shows them without "发布房源".
+import { computed, onMounted, reactive, ref, watch } from 'vue'
+import { useRouter } from 'vue-router'
+import { customer, loadCustomer, loginRoute } from '../../customer'
+import { t } from '../../i18n'
+import { mall, regionName, shortPlace, start } from '../../mall'
+import { channelCity, type PlazaCity } from '../../plaza'
+import { wide } from '../../wide'
+import {
+  HOUSE_BEDS, HOUSE_FURNISH, HOUSE_RENT_KINDS, HOUSE_SORTS, HOUSE_TABS, favHouse, homesError, houseList, housesHome,
+  type HouseAsk, type HouseCard, type HouseDeal, type HousesHome,
+} from '../../homes'
+import MallLocation from '../mall/MallLocation.vue'
+import PlazaCities from '../plaza/PlazaCities.vue'
+import PlazaFrame from '../plaza/PlazaFrame.vue'
+import PzPick from '../plaza/PzPick.vue'
+import HomeCard from './HomeCard.vue'
+
+const props = defineProps<{ tab?: string }>()
+const router = useRouter()
+const TAB_KEY = 'homes-tab'
+const kept = (() => { try { return localStorage.getItem(TAB_KEY) } catch { return null } })()
+const tab = ref<HouseDeal>(props.tab === 'sale' ? 'sale' : props.tab === undefined && kept === 'sale' ? 'sale' : 'rent')
+const home = ref<HousesHome | null>(null)
+const list = ref<HouseCard[] | null>(null), more = ref(false), total = ref(0), mode = ref('open'), currency = ref('')
+const far = ref<HouseCard[]>([]), farMore = ref(false)
+const error = ref(''), busy = ref(false), typed = ref(''), q = ref(''), note = ref('')
+const showLoc = ref(false), showFilter = ref(false)
+const { list: cityList, city, choosing, init: initCity, pick } = channelCity()
+const place = computed(() => city.value?.name ?? (mall.loc ? shortPlace(mall.loc.name || regionName(mall.loc.region)) : t('jb.choose_loc')))
+const blank = () => ({ sort: 'new', kind: '', min: '', max: '', beds: [] as number[], furnish: '', pets: false, cook: false, short: false, move: '', video: false, foreign: false })
+const f = reactive(blank())
+const cur = computed(() => currency.value || home.value?.currency || '')
+// how many filters are on, beside the tab and the order
+const filters = computed(() => [f.kind, f.min || f.max, f.beds.length, f.furnish, f.pets, f.cook, f.short, f.move, f.video, f.foreign].filter(Boolean).length)
+// those only the sheet holds on a computer
+const extra = computed(() => [f.furnish, f.cook, f.short, f.move, f.foreign].filter(Boolean).length)
+const minor = (s: string) => { const n = Number(s); return s !== '' && n > 0 ? Math.round(n * 100) : undefined }
+const ask = (offset: number, isFar = false): HouseAsk => ({
+  plaza: city.value?.id, far: isFar, tab: tab.value, sort: f.sort === 'new' ? undefined : f.sort, q: q.value || undefined,
+  kind: tab.value === 'rent' ? f.kind || undefined : undefined, min_price: minor(f.min), max_price: minor(f.max),
+  beds: f.beds.length ? f.beds.join(',') : undefined, furnish: tab.value === 'rent' ? f.furnish || undefined : undefined,
+  pets: tab.value === 'rent' && f.pets, cook: tab.value === 'rent' && f.cook, short: tab.value === 'rent' && f.short,
+  move: tab.value === 'rent' ? f.move || undefined : undefined, video: f.video, foreign: tab.value === 'sale' && f.foreign, offset,
+})
+
+let seq = 0
+async function load(reset = true) {
+  const n = ++seq
+  busy.value = true; error.value = ''
+  if (reset) { far.value = []; farMore.value = false }
+  try {
+    const r = await houseList(ask(reset ? 0 : list.value?.length ?? 0))
+    if (n !== seq) return
+    list.value = reset ? r.homes : [...(list.value ?? []), ...r.homes]
+    more.value = r.more; total.value = r.total; mode.value = r.mode; currency.value = r.currency ?? ''
+    // the circle is all read: what is further in the country (FY2)
+    if (!r.more && city.value && reset) {
+      const fr = await houseList(ask(0, true))
+      if (n === seq) { far.value = fr.homes; farMore.value = fr.more }
+    }
+  } catch (e) { if (n === seq) error.value = homesError(e) }
+  if (n === seq) busy.value = false
+}
+async function loadFar() {
+  const n = ++seq
+  busy.value = true
+  try {
+    const fr = await houseList(ask(far.value.length, true))
+    if (n === seq) { far.value = [...far.value, ...fr.homes]; farMore.value = fr.more }
+  } catch (e) { if (n === seq) error.value = homesError(e) }
+  if (n === seq) busy.value = false
+}
+async function loadHome() {
+  try { home.value = await housesHome(city.value?.id) } catch { home.value = null }
+}
+const filterKey = () => JSON.stringify([f, tab.value])
+let listed = ''
+watch(() => [filterKey(), showFilter.value] as const, ([k, open]) => { if (!open && k !== listed) { listed = k; void load() } })
+watch(() => [city.value?.id, mall.loc?.lat, mall.loc?.lng].join('|'), () => { listed = filterKey(); void loadHome(); void load() })
+watch(tab, d => {
+  try { localStorage.setItem(TAB_KEY, d) } catch { /* not allowed */ }
+  void router.replace(d === 'sale' ? '/homes/sale' : '/homes')
+})
+function search() { q.value = typed.value.trim(); listed = filterKey(); void load() }
+function clear() { typed.value = ''; q.value = ''; void load() }
+function reset() { Object.assign(f, blank(), { sort: f.sort }) }
+const toggleBeds = (b: number) => { f.beds = f.beds.includes(b) ? f.beds.filter(x => x !== b) : [...f.beds, b].sort() }
+const priceName = computed(() => f.min || f.max ? `${f.min || '0'}–${f.max || '∞'}` : '')
+const bedsName = computed(() => f.beds.map(b => t('fy.beds.' + b)).join('、'))
+
+async function fav(h: HouseCard, on: boolean) {
+  if (!customer.verified && !(await loadCustomer())) { void router.push(loginRoute('/homes/' + h.code)); return }
+  h.fav = on
+  try { await favHouse(h.code, on) } catch (e) { h.fav = !on; note.value = homesError(e) }
+}
+async function create() {
+  const to = '/homes/new'
+  void router.push((await loadCustomer()) ? to : loginRoute(to))
+}
+function pickCity(c: PlazaCity) { pick(c) }
+onMounted(async () => {
+  void start()
+  listed = filterKey()
+  const c = await initCity()
+  if (!c) { void loadHome(); void load() }
+})
+</script>
+
+<template>
+  <PlazaFrame channel="homes" data-testid="homes-home" :where="place" where-id="homes-loc" :country="home?.country || city?.country"
+    v-model="typed" :query="q" :placeholder="t('fy.search_ph')" search-id="homes-search" @search="search" @clear="clear"
+    @where="cityList ? choosing = true : showLoc = true">
+    <template v-if="wide" #sort>
+      <div class="pz-seg" role="tablist">
+        <button v-for="d in HOUSE_TABS" :key="d" type="button" role="tab" :aria-selected="tab === d" :class="{ on: tab === d }" :data-tab="d" data-testid="homes-tab" @click="tab = d">
+          {{ t('fy.tab.' + d) }} <small v-if="home">{{ d === 'rent' ? home.rent : home.sale }}</small></button>
+      </div>
+    </template>
+    <template v-if="wide" #tools>
+      <PzPick v-if="tab === 'rent'" :label="f.kind ? t('fy.kind.' + f.kind) : t('fy.fl.kind')" :on="!!f.kind" tid="homes-f-kind" :width="220">
+        <template #default="{ close }">
+          <div class="k-chips"><button v-for="k in ['', ...HOUSE_RENT_KINDS]" :key="k" type="button" :class="{ on: f.kind === k }" :data-kind="k" @click="f.kind = k; close()">{{ k ? t('fy.kind.' + k) : t('fy.fl.any') }}</button></div>
+        </template>
+      </PzPick>
+      <PzPick :label="priceName || t(tab === 'rent' ? 'fy.fl.price_rent' : 'fy.fl.price_sale')" :on="!!priceName" tid="homes-f-price">
+        <template #default="{ close }">
+          <div class="k-range"><input v-model.lazy="f.min" type="number" min="0" inputmode="decimal" :placeholder="t('fy.fl.min')" :aria-label="t('fy.fl.min')" data-testid="homes-min" @keydown.enter="close()" />
+            <span>—</span><input v-model.lazy="f.max" type="number" min="0" inputmode="decimal" :placeholder="t('fy.fl.max')" :aria-label="t('fy.fl.max')" data-testid="homes-max" @keydown.enter="close()" /></div>
+          <div class="k-foot"><button type="button" @click="f.min = ''; f.max = ''">{{ t('fy.fl.reset') }}</button><button type="button" class="k-done" @click="close()">{{ t('fy.fl.done') }}</button></div>
+        </template>
+      </PzPick>
+      <PzPick :label="bedsName || t('fy.fl.beds')" :on="!!f.beds.length" tid="homes-f-beds" :width="260">
+        <div class="k-chips"><button v-for="b in HOUSE_BEDS" :key="b" type="button" :class="{ on: f.beds.includes(b) }" :data-beds="b" @click="toggleBeds(b)">{{ t('fy.beds.' + b) }}</button></div>
+      </PzPick>
+      <button v-if="tab === 'rent'" type="button" class="pzk-b tog" :class="{ on: f.pets }" :aria-pressed="f.pets" data-testid="homes-pets" @click="f.pets = !f.pets">{{ t('fy.fl.pets') }}</button>
+      <button type="button" class="pzk-b tog" :class="{ on: f.video }" :aria-pressed="f.video" data-testid="homes-video" @click="f.video = !f.video">{{ t('fy.fl.video') }}</button>
+      <button type="button" class="pzk-b" :class="{ on: extra }" data-testid="homes-filter" @click="showFilter = true">{{ t('fy.filters') }}<template v-if="extra"> {{ extra }}</template></button>
+    </template>
+    <template v-if="wide" #info>
+      <span data-testid="homes-total">{{ t('fy.total', { n: total }) }}<template v-if="city"> · {{ t('jb.city_km', { km: city.radius_km }) }}</template></span>
+      <select v-model="f.sort" class="h-sort" :aria-label="t('fy.sort.new')" data-testid="homes-sort">
+        <option v-for="s in HOUSE_SORTS" :key="s" :value="s">{{ t('fy.sort.' + s) }}</option>
+      </select>
+    </template>
+
+    <template v-if="!wide">
+      <div class="h-tabs" role="tablist">
+        <button v-for="d in HOUSE_TABS" :key="d" type="button" role="tab" :aria-selected="tab === d" :class="{ on: tab === d }" :data-tab="d" data-testid="homes-tab" @click="tab = d">{{ t('fy.tab.' + d) }}</button>
+      </div>
+      <div class="pz-sub">
+        <select v-model="f.sort" class="h-sort" :aria-label="t('fy.sort.new')" data-testid="homes-sort">
+          <option v-for="s in HOUSE_SORTS" :key="s" :value="s">{{ t('fy.sort.' + s) }}</option>
+        </select>
+        <div class="pz-end">
+          <span data-testid="homes-total">{{ t('fy.total', { n: total }) }}</span>
+          <button type="button" class="pz-filter" :class="{ on: filters }" data-testid="homes-filter" @click="showFilter = true">{{ t('fy.filters') }}<template v-if="filters"> {{ filters }}</template>
+            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 8h9M19 8h1M4 16h1M11 16h9" /><circle cx="16" cy="8" r="2.4" /><circle cx="8" cy="16" r="2.4" /></svg></button>
+        </div>
+      </div>
+    </template>
+
+    <div v-if="error" class="banner bad">{{ error }}</div>
+    <div v-if="note" class="banner" @click="note = ''">{{ note }}</div>
+    <div v-if="mode === 'off' || home?.mode === 'off'" class="card empty" data-testid="homes-off">{{ t('fy.off') }}</div>
+    <div v-else-if="!list" class="muted">{{ error ? '' : t('loading') }}</div>
+    <div v-else class="hh" :class="{ pc: wide }">
+      <div class="hh-main" :class="{ dim: busy }">
+        <p v-if="mode === 'view'" class="pz-note" data-testid="homes-view-only">{{ t('fy.view_only') }}</p>
+        <div class="hh-list" data-testid="homes-list">
+          <HomeCard v-for="h in list" :key="h.code" :h="h" :wide="wide" @fav="on => fav(h, on)" />
+        </div>
+        <div v-if="!list.length && !far.length" class="card empty" data-testid="homes-none">
+          {{ q ? t('fy.none_q', { q }) : filters ? t('fy.none_filtered') : t('fy.none') }}
+          <template v-if="mode === 'open' && !q && !filters"><br /><button type="button" class="lnk" @click="create">{{ t('fy.new') }} ›</button></template>
+        </div>
+        <button v-if="more" type="button" class="btn block" :disabled="busy" data-testid="homes-more" @click="load(false)">{{ t('fy.more') }}</button>
+        <template v-else-if="far.length && city">
+          <div class="farline" data-testid="homes-far">{{ t('pz.far_line', { km: city.radius_km }) }}</div>
+          <div class="hh-list" data-testid="homes-far-list">
+            <HomeCard v-for="h in far" :key="h.code" :h="h" :wide="wide" @fav="on => fav(h, on)" />
+          </div>
+          <button v-if="farMore" type="button" class="btn block" :disabled="busy" data-testid="homes-far-more" @click="loadFar">{{ t('fy.more') }}</button>
+        </template>
+      </div>
+      <aside v-if="wide" class="hh-side">
+        <router-link :to="customer.verified ? '/me/homes' : loginRoute('/me/homes')" class="card side-mine" data-testid="homes-side-mine"><b>{{ t('fy.mine') }}</b><small>{{ t('fy.mine_intro') }} ›</small></router-link>
+        <div class="card side-safe" data-testid="homes-safety">
+          <h4>🛡 {{ t('fy.safety_h') }}</h4>
+          <p>{{ t('fy.safety') }}</p>
+        </div>
+      </aside>
+      <div v-else class="card side-safe" data-testid="homes-safety"><h4>🛡 {{ t('fy.safety_h') }}</h4><p>{{ t('fy.safety') }}</p></div>
+    </div>
+
+    <template v-if="mode === 'open' && home?.mode !== 'off'" #act>
+      <button type="button" class="pz-fab" data-testid="homes-new" @click="create">
+        <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round"><path d="M12 5v14M5 12h14" /></svg>{{ t('fy.new') }}</button>
+    </template>
+    <template #after>
+      <MallLocation v-if="showLoc" @close="showLoc = false" />
+      <PlazaCities v-if="choosing && cityList" :list="cityList" :chosen="city?.id ?? 0" @pick="pickCity" @close="choosing = false" />
+      <div v-if="showFilter" class="sheet-mask hfilt" @click.self="showFilter = false">
+        <form class="sheet" data-testid="homes-filter-sheet" @submit.prevent="showFilter = false">
+          <div class="sheet-head"><b>{{ t('fy.filters') }}</b><button type="button" class="btn link small" data-testid="homes-f-reset" @click="reset">{{ t('fy.fl.reset') }}</button></div>
+          <div class="sheet-body hf">
+            <section v-if="tab === 'rent'"><h4>{{ t('fy.fl.kind') }}</h4>
+              <div class="seg"><button v-for="k in ['', ...HOUSE_RENT_KINDS]" :key="k" type="button" :class="{ on: f.kind === k }" :data-kind="k" data-testid="homes-sf-kind" @click="f.kind = k">{{ k ? t('fy.kind.' + k) : t('fy.fl.any') }}</button></div></section>
+            <section><h4>{{ t(tab === 'rent' ? 'fy.fl.price_rent' : 'fy.fl.price_sale') }}<small v-if="cur"> {{ cur }}</small></h4>
+              <div class="k-range"><input v-model="f.min" type="number" min="0" inputmode="decimal" :placeholder="t('fy.fl.min')" data-testid="homes-sf-min" /><span>—</span>
+                <input v-model="f.max" type="number" min="0" inputmode="decimal" :placeholder="t('fy.fl.max')" data-testid="homes-sf-max" /></div></section>
+            <section><h4>{{ t('fy.fl.beds') }}</h4>
+              <div class="chips"><button v-for="b in HOUSE_BEDS" :key="b" type="button" :class="{ on: f.beds.includes(b) }" :data-beds="b" data-testid="homes-sf-beds" @click="toggleBeds(b)">{{ t('fy.beds.' + b) }}</button></div></section>
+            <template v-if="tab === 'rent'">
+              <section><h4>{{ t('fy.fl.furnish') }}</h4>
+                <div class="chips"><button v-for="x in HOUSE_FURNISH" :key="x" type="button" :class="{ on: f.furnish === x }" :data-furnish="x" @click="f.furnish = f.furnish === x ? '' : x">{{ t('fy.furnish.' + x) }}</button></div></section>
+              <section><h4>{{ t('fy.fl.move') }}</h4>
+                <div class="chips"><button v-for="m in ['now', 'month', 'next']" :key="m" type="button" :class="{ on: f.move === m }" :data-move="m" @click="f.move = f.move === m ? '' : m">{{ t('fy.fl.move.' + m) }}</button></div></section>
+              <section><h4>{{ t('fy.fl.more') }}</h4>
+                <label class="tg"><span>{{ t('fy.fl.pets') }}</span><input v-model="f.pets" type="checkbox" data-testid="homes-sf-pets" /></label>
+                <label class="tg"><span>{{ t('fy.fl.cook') }}</span><input v-model="f.cook" type="checkbox" /></label>
+                <label class="tg"><span>{{ t('fy.fl.short') }}</span><input v-model="f.short" type="checkbox" /></label>
+              </section>
+            </template>
+            <label v-else class="tg"><span>{{ t('fy.fl.foreign') }}</span><input v-model="f.foreign" type="checkbox" data-testid="homes-sf-foreign" /></label>
+            <label class="tg"><span>{{ t('fy.fl.video') }}</span><input v-model="f.video" type="checkbox" /></label>
+          </div>
+          <div class="sheet-foot"><button class="btn primary block" data-testid="homes-sf-done">{{ t('fy.fl.done') }}</button></div>
+        </form>
+      </div>
+    </template>
+  </PlazaFrame>
+</template>
+
+<style scoped>
+.empty { text-align: center; color: var(--muted); padding: 28px 12px; line-height: 1.8; }
+.lnk { border: 0; background: none; padding: 0; color: var(--red); font: inherit; font-weight: 600; cursor: pointer; min-height: 0; }
+.hh { display: grid; gap: 14px; }
+.hh.pc { grid-template-columns: minmax(0, 1fr) 320px; align-items: start; gap: 20px; }
+.hh-main { display: grid; gap: 14px; min-width: 0; }
+.hh-main.dim { opacity: .6; }
+.hh-list { display: grid; gap: 14px; }
+@media (min-width: 640px) and (max-width: 1023px) { .hh-list { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.hh-side { display: grid; gap: 14px; position: sticky; top: 12px; }
+.side-mine { display: grid; gap: 2px; text-decoration: none; color: var(--ink); }
+.side-mine small { color: var(--muted); }
+.side-safe { background: #fff8e6; }
+.side-safe h4 { margin: 0 0 6px; font-size: 15px; }
+.side-safe p { margin: 0; font-size: 13px; line-height: 1.7; color: #8a5a24; }
+.farline { display: flex; align-items: center; gap: 10px; color: #6f5a4b; font-size: 12.5px; font-weight: 600; padding: 4px 2px; }
+.farline::before, .farline::after { content: ""; flex: 1; height: 1px; background: #dccbb4; }
+.h-tabs { display: flex; border-bottom: 1px solid #ecdcc4; margin: -4px 0 0; }
+.h-tabs button { flex: 1; border: 0; background: none; min-height: 0; padding: 10px 0; font: inherit; font-size: 15px; color: #6f5a4b; cursor: pointer; position: relative; }
+.h-tabs button.on { color: var(--red); font-weight: 700; }
+.h-tabs button.on::after { content: ""; position: absolute; left: 30%; right: 30%; bottom: -1px; height: 3px; border-radius: 2px; background: var(--red); }
+.pz-seg small { font-size: 11.5px; color: var(--muted); font-weight: 400; margin-inline-start: 2px; }
+.h-sort { width: auto; font: inherit; font-size: 13.5px; border: 1px solid #e3d2bb; border-radius: 999px; padding: 4px 10px; background: var(--paper); color: #6f5a4b; }
+.hfilt { z-index: 80; }
+.hf { display: grid; gap: 14px; }
+.hf section { display: grid; gap: 8px; }
+.hf h4 { margin: 0; font-size: 14px; }
+.hf h4 small { color: var(--muted); font-weight: 400; }
+.seg { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; border: 1px solid #e3d2bb; border-radius: 10px; overflow: hidden; }
+.seg button { border: 0; border-inline-end: 1px solid #e3d2bb; background: #fff; min-height: 0; padding: 8px 4px; font: inherit; font-size: 14px; cursor: pointer; }
+.seg button:last-child { border-inline-end: 0; }
+.seg button.on { background: #fbeee9; color: var(--red); font-weight: 700; }
+.chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.chips button { border: 1px solid #e3d2bb; background: #fff; border-radius: 999px; min-height: 0; padding: 5px 14px; font: inherit; font-size: 14px; cursor: pointer; }
+.chips button.on { border-color: var(--red); background: #fbeee9; color: var(--red); }
+.tg { display: flex; align-items: center; justify-content: space-between; gap: 10px; font-size: 14px; padding: 4px 0; }
+.tg input { width: 20px; height: 20px; accent-color: var(--red); }
+.k-range { display: flex; align-items: center; gap: 8px; }
+.k-range input { flex: 1; min-width: 0; font: inherit; border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; }
+</style>

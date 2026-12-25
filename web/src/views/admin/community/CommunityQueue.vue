@@ -45,6 +45,8 @@ watch([status, kind, source], load)
 const d = reactive({ decision: 'remove', rule: 0, note: '', mute: 0, pause: 0, tr: '', at: null as number | null, copied: false })
 // a listing, or a message of a listing's conversation: the stop is in the market, not the community (§8.6)
 const market = computed(() => cur.value?.kind === 'listing' || !!cur.value?.content?.link?.startsWith('/market/'))
+// a home, or a message of a home's conversation: the stop is in homes (docs/HOMES_DESIGN.md FY68)
+const house = computed(() => cur.value?.kind === 'house' || !!cur.value?.content?.link?.startsWith('/homes/'))
 // a private chat of two group mates (docs/USER_GROUP_DESIGN.md §21): only what
 // was reported of it is here; who wrote a line is the one reported or the other
 const dmSide = (sender: string) => {
@@ -177,7 +179,7 @@ function keys(e: KeyboardEvent) {
       </span>
       <select v-model="kind"><option value="">{{ t('cy.k_all') }}</option><option value="post">{{ t('cy.k_post') }}</option><option value="video">{{ t('cy.k_video') }}</option><option value="comment">{{ t('cy.k_comment') }}</option>
         <option value="gmsg">{{ t('cy.k_gmsg') }}</option><option value="group">{{ t('cy.k_group') }}</option>
-        <option value="job">{{ t('cy.k_job') }}</option><option value="listing">{{ t('cy.k_listing') }}</option><option value="deal">{{ t('cy.k_deal') }}</option>
+        <option value="job">{{ t('cy.k_job') }}</option><option value="listing">{{ t('cy.k_listing') }}</option><option value="house">{{ t('cy.k_house') }}</option><option value="deal">{{ t('cy.k_deal') }}</option>
         <option value="news_comment">{{ t('cy.k_news_comment') }}</option>
         <option value="review">{{ t('cy.k_review') }}</option></select>
       <select v-model="source"><option v-for="s in SOURCES" :key="s" :value="s">{{ t('cy.src.' + s) }}</option></select>
@@ -247,12 +249,12 @@ function keys(e: KeyboardEvent) {
             </div>
             <div v-if="cur.content?.link || cur.content?.flags?.length" class="finds">
               <div v-if="cur.content.flags?.length" data-testid="cyq-flags"><span class="tag warn">{{ t('cy.flags') }}</span> {{ cur.content.flags.map(f => t('hr.flag.' + f)).join('、') }}</div>
-              <a v-if="cur.content.link" :href="cur.content.link" target="_blank" rel="noopener" class="small">{{ market ? t('cy.open_listing') : cur.kind === 'news_comment' ? t('cy.open_news') : t('cy.open_job') }} ↗</a>
+              <a v-if="cur.content.link" :href="cur.content.link" target="_blank" rel="noopener" class="small">{{ house ? t('cy.open_house') : market ? t('cy.open_listing') : cur.kind === 'news_comment' ? t('cy.open_news') : t('cy.open_job') }} ↗</a>
             </div>
             <div v-if="cur.content?.thread?.length" class="thread" data-testid="cyq-thread">
               <h3>{{ t(cur.content.dm ? 'cy.dm_thread' : 'cy.thread') }}</h3>
               <div v-for="m in cur.content.thread" :key="m.id" class="msg" :class="[m.sender, { hit: m.id === cur.target_id }]">
-                <small class="muted">{{ cur.content.dm ? dmSide(m.sender) : t((market ? 'cy.side_m.' : 'cy.side.') + m.sender) }} · {{ fmtDateTime(m.at) }}<template v-if="m.id === cur.target_id"> · <b>{{ t('cy.reported_msg') }}</b></template></small>
+                <small class="muted">{{ cur.content.dm ? dmSide(m.sender) : t((house ? 'cy.side_h.' : market ? 'cy.side_m.' : 'cy.side.') + m.sender) }} · {{ fmtDateTime(m.at) }}<template v-if="m.id === cur.target_id"> · <b>{{ t('cy.reported_msg') }}</b></template></small>
                 <div>{{ m.body || m.kind }}</div>
                 <div v-if="m.risk?.length || m.removed" class="small"><span v-for="r in m.risk ?? []" :key="r" class="tag warn">{{ t('cy.risk.' + r) }}</span>
                   <span v-if="m.removed" class="tag bad">{{ t('cy.status.removed') }}</span></div>
@@ -305,7 +307,7 @@ function keys(e: KeyboardEvent) {
                   <button type="button" class="btn small" data-testid="cyq-at-now" @click="d.at = Math.round(now)">{{ t('cy.at_now', { at: clock(now) }) }}</button>
                   <button v-if="d.at != null" type="button" class="btn link small" @click="d.at = null">{{ t('cy.at_none') }}</button></span></div>
             </template>
-            <div v-if="customer && d.decision === 'remove'" class="fld"><span class="small">{{ market ? t('cy.mute_market') : t('cy.mute') }}</span>
+            <div v-if="customer && d.decision === 'remove'" class="fld"><span class="small">{{ house ? t('cy.mute_house') : market ? t('cy.mute_market') : t('cy.mute') }}</span>
               <div class="seg">
                 <button v-for="n in MUTE_DAYS" :key="n" type="button" :class="{ on: d.mute === n }" :data-mute="n" @click="d.mute = n">{{ t('cy.mute_' + n) }}</button>
               </div>
