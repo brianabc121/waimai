@@ -10,14 +10,14 @@ import { useRoute } from 'vue-router'
 import { extend, t } from '../i18n'
 import { calls } from '../riderCall'
 import { covered, free, lift } from '../dock'
-import { helper, hidden, isDesk, openPanel, platformOn, setSide, sideOf } from './helper'
+import { helper, hidden, isDesk, look, openPanel, platformOn, setSide, sideOf } from './helper'
 import HippoPet from './HippoPet.vue'
 
 // the button's name is here, not in helpStrings.ts: the rest of the texts come with HelperRoot
 extend({ 'fh.name': ['功能助手', 'Feature helper'] })
 
-const props = defineProps<{ on: Record<string, boolean> }>()
-watch(() => props.on, o => { helper.on = o }, { immediate: true })
+const props = defineProps<{ on: Record<string, boolean>; look?: string }>()
+watch(() => [props.on, props.look] as const, ([o, l]) => { helper.on = o; helper.look = l ?? '' }, { immediate: true })
 const route = useRoute()
 watch(() => route.path, p => setSide(sideOf(p)), { immediate: true })
 
@@ -75,9 +75,9 @@ onBeforeUnmount(() => {
 <template>
   <component :is="Root" v-if="Root" />
   <div v-else-if="helper.side" ref="root" class="fh-root no-print">
-    <button v-if="show" type="button" class="fh-fab" :class="[at, { pet: helper.prefs.look !== 'plain', half }]" :style="style"
+    <button v-if="show" type="button" class="fh-fab" :class="[at, { pet: look() === 'pet', half }]" :style="style"
       :aria-label="t('fh.name')" data-testid="helper-fab" @pointerenter="load" @pointerdown="load" @focus="load" @click="openPanel()">
-      <HippoPet v-if="helper.prefs.look !== 'plain'" />
+      <HippoPet v-if="look() === 'pet'" />
       <svg v-else viewBox="0 0 24 24" class="fh-icon" fill="none" stroke="#fff" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
         <path d="M12 3.6c4.7 0 8.5 3.3 8.5 7.4s-3.8 7.4-8.5 7.4c-1 0-1.9-.13-2.8-.37L5 19.9l1.05-3.55C4.5 15 3.5 13.1 3.5 11c0-4.1 3.8-7.4 8.5-7.4z" />
         <path d="M9.9 9.2a2.15 2.15 0 1 1 3.1 1.95c-.62.33-1 .76-1 1.45" /><path d="M12 14.9h.01" stroke-width="2.4" />

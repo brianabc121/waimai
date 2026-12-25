@@ -43,6 +43,8 @@ export const helper = reactive({
   // which sides the platform has on (GET /config): the switch before the
   // catalog has come, which is only fetched once something needs it
   on: {} as Record<string, boolean>,
+  // and how the button looks to one who did not choose (pet, plain)
+  look: '',
 })
 
 export { DESKS, isDesk, sideOf } from './side'
@@ -130,7 +132,7 @@ export function hidden(): boolean {
   if (p.state === 'off') return true
   return p.state === 'today_off' && !!p.off_until && new Date(p.off_until).getTime() > Date.now()
 }
-export const look = () => helper.prefs.look || helper.cat?.look || 'pet'
+export const look = () => helper.prefs.look || helper.cat?.look || helper.look || 'pet'
 
 export function openPanel(query = '') {
   if (!platformOn()) return

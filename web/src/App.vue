@@ -44,6 +44,7 @@ const ChatVideoPill = defineAsyncComponent(() => import('./video/ChatVideoPill.v
 // first only its button, the rest once it is needed (HelperStub)
 const HelperStub = defineAsyncComponent(() => import('./help/HelperStub.vue'))
 const helperOn = ref<Record<string, boolean>>({})
+const helperLook = ref('')
 // and only once the router is at the first page: until then the path is "/",
 // and the customer's helper would start on a back-office page
 const routed = ref(false)
@@ -55,7 +56,7 @@ onMounted(() => {
   else setTimeout(() => { settled.value = true }, 1200)
 })
 const sandbox = ref(false)
-get<{ sandbox?: boolean; helper?: Record<string, boolean> }>('/config').then(c => { sandbox.value = !!c.sandbox; helperOn.value = c.helper ?? {} }, () => {})
+get<{ sandbox?: boolean; helper?: Record<string, boolean>; helper_look?: string }>('/config').then(c => { sandbox.value = !!c.sandbox; helperOn.value = c.helper ?? {}; helperLook.value = c.helper_look ?? '' }, () => {})
 
 // the lists kept: the four channels of the plaza and a person's page
 const KEEP = ['PlazaHome', 'NewsHome', 'MarketHome', 'JobsHome', 'PersonPage']
@@ -112,5 +113,5 @@ function freshKey(r: RouteLocationNormalizedLoaded): string | undefined {
   <FeeLockDialog v-if="feeRefused.lock" />
   <VideoPill v-if="videoOn" />
   <ChatVideoPill v-if="chatVideoOn" />
-  <HelperStub v-if="settled && helperSide" :on="helperOn" />
+  <HelperStub v-if="settled && helperSide" :on="helperOn" :look="helperLook" />
 </template>
