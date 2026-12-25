@@ -63,9 +63,9 @@ chmod 600 .env
 - `DATA_KEY` 填了、至少 32 个字符、不带 `CHANGE`、和 `APP_SECRET` 不一样；它要能打开数据库里已有的数据钥匙（填错了会写 `REFUSED: DATA_KEY does not open …`）；
 - `COOKIE_SECURE` 没有被设成 `false`；
 - `MEDIA_URL` 填了（Compose 自己会填 `http://media:8090`，不用管；不用 Docker 时见第 12 节）；
-- `OTP_DEV_ECHO`、`NEWS_FETCH_LOCAL` 不是 `true`，`GOOGLE_MAPS_API_KEY`、`GOOGLE_ROUTES_API_KEY`、`MENU_VISION_MODEL`、`TRACK17_KEY`、`ASSISTANT_MODEL`、`TRANSLATE_PROVIDER` 不是测试用的 `stub`（开放接口沙箱站 `OPEN_SANDBOX=true` 例外，见第 27 节；沙箱站反过来必须 `SEO_NOINDEX=true`）；
+- `OTP_DEV_ECHO`、`NEWS_FETCH_LOCAL` 不是 `true`，`GOOGLE_MAPS_API_KEY`、`GOOGLE_ROUTES_API_KEY`、`MENU_VISION_MODEL`、`TRACK17_KEY`、`ASSISTANT_MODEL`、`TRANSLATE_PROVIDER`、`FX_SOURCE` 不是测试用的 `stub`（开放接口沙箱站 `OPEN_SANDBOX=true` 例外，见第 27 节；沙箱站反过来必须 `SEO_NOINDEX=true`）；
 - 数据库不在本机或 Docker 内网时，连接串用 `sslmode=verify-full`（第 10 节）；
-- `SMS_WEBHOOK_URL`、`AI_ALERT_WEBHOOK`、`WALLET_ALERT_WEBHOOK`、`AI_RELAY_BASE_URL`、`S3_ENDPOINT`、`CDN_BASE_URL` 是 `https://`，`LIVEKIT_URL` 是 `wss://`（只有本机、Docker 内网服务名和内网地址可以用 http/ws）。后台“密钥设置”页和“模型接入”页保存这些地址时也照这条检查。
+- `SMS_WEBHOOK_URL`、`AI_ALERT_WEBHOOK`、`WALLET_ALERT_WEBHOOK`、`FX_ALERT_WEBHOOK`、`FX_SOURCE_URL`、`AI_RELAY_BASE_URL`、`S3_ENDPOINT`、`CDN_BASE_URL` 是 `https://`，`LIVEKIT_URL` 是 `wss://`（只有本机、Docker 内网服务名和内网地址可以用 http/ws）。后台“密钥设置”页和“模型接入”页保存这些地址时也照这条检查。
 
 **换数据主密钥**（怀疑 `DATA_KEY` 泄露了，或者定期轮换）：数据本身不用重新加密，只是把每月的数据钥匙重新包一遍，几秒钟。
 
@@ -1094,3 +1094,12 @@ crontab -e
 - **收款账户**（“收款账户”标签）：加上商家转服务费用的银行账户或收款码。不加的话，商家的“去付款”页没有可以转账的地方。
 - **确认到账**（“付款”标签）：商家提交付款后要平台确认，欠费清零的那一刻自动恢复。设了 `WALLET_ALERT_WEBHOOK` 的话，新的停用和待确认的付款会推过去。
 - 提醒、拖欠到期、临时放行到期由 worker 的“平台服务费欠费巡查”任务（`fee_watch`）跑，要有 worker 在跑。
+
+## 29. 汇率页（数据源和告警）
+
+汇率页（docs/EXCHANGE_RATE_DESIGN.md）的数由 worker 每小时 5 分取一次（任务 `fx_fetch`），第一次取到以后再一年一年补 5 年历史（任务 `fx_backfill`，几分钟补完），要有 worker 在跑。**不用配置就能用**：默认读 Frankfurter 公共接口（`https://api.frankfurter.dev/v2`，免费、不要密钥，汇总各国央行公布的参考价），服务器要能访问外网。
+
+- 想换数据源，在平台后台“密钥设置 → 汇率页数据源”填（或 `.env`）：`FX_SOURCE=url` 加 `FX_SOURCE_URL=https://你部署的 Frankfurter/v2`（Frankfurter 是开源的，可以自己部署）；`FX_SOURCE=oxr` 加 `FX_OXR_APP_ID`（付费的 Open Exchange Rates，只用它的当天价，历史和央行价仍从 Frankfurter 取）。`FX_SOURCE=stub` 只给测试用，正式站不启动。
+- 想在手机上收到提醒，设 `FX_ALERT_WEBHOOK`（企业微信、飞书、Slack 机器人地址）：连续 6 小时取不到、有数跳得太多被扣下（主流货币 3%、其他 8%）、主流货币 4 个交易日没新数时推一条，同一种 6 小时内不重复。
+- 汇率表只给汇率页看，不进任何算钱的地方（订单、余额、服务费、集运）。
+

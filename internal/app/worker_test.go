@@ -64,7 +64,7 @@ func TestWorkerHeartbeatAndTasks(t *testing.T) {
 		{"opening_reminders", 600}, {"new_stores", 600}, {"ai_relay_check", 60}, {"assist_nightly", 600}, {"membership_reminders", 600}, {"comeback_reminders", 600},
 		{"class_waits", 600},
 		{"jobs_long", 5}, {"jobs_media", 5}, {"jobs_video", 5}, {"publish_posts", 5}, {"post_orders", 120}, {"hire_sweep", 600}, {"market_sweep", 600}, {"plaza_merge", 600}, {"group_clock", 5}, {"meetup_clock", 5}, {"hq_publish", 5},
-		{"group_brake", 600}, {"seo_notify", 300}, {"news_fetch", 60}, {"news_sweep", 600}, {"news_push", 60},
+		{"group_brake", 600}, {"seo_notify", 300}, {"news_fetch", 60}, {"news_sweep", 600}, {"news_push", 60}, {"fx_fetch", 60}, {"fx_backfill", 60},
 		{"geo_city", 600}, {"geo_check", 600}, {"parcel_clock", 600}, {"parcel_receivers", 600}, {"parcel_watch", 3600}, {"parcel_track", 3600},
 		{"training_clean", 600}, {"checklist_clock", 60}, {"checklist_purge", 600}, {"vision_spent", 600}, {"request_remind", 600}, {"leave_grant", 600}, {"training_due", 600},
 		{"rota_open_notice", 600}, {"stock_alerts", 600}, {"stock_daily", 600}, {"open_api_roll", 600}, {"open_alerts", 60}, {"open_key_remind", 600}, {"theme_watch", 300}, {"post_heat", 300}, {"level_daily", 60}}
