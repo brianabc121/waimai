@@ -36,15 +36,26 @@ const str = s => Function(`"use strict"; return (${s})`)()
 // source: key -> { zh, en, file }, from i18n.ts and every file that extend()s it.
 export function source() {
   const out = {}
+  for (const [file, key, zh, en] of texts()) out[key] = { zh: str(zh), en: str(en), file }
+  return out
+}
+
+// fileKeys: file -> the keys of the texts it holds, for the build (texts.mjs).
+export function fileKeys() {
+  const out = {}
+  for (const [file, key] of texts()) (out[file] ??= []).push(key)
+  return out
+}
+
+function* texts() {
   for (const f of files(root)) {
     const rel = relative(root, f)
     if (rel.startsWith('views/admin') || rel.startsWith('views/developers') || rel.startsWith('locales')) continue
     const s = readFileSync(f, 'utf8')
     if (rel !== 'i18n.ts' && !s.includes('extend(')) continue
     const body = rel === 'i18n.ts' ? s.slice(s.indexOf('const dict'), s.indexOf('export function extend')) : s
-    for (const m of body.matchAll(entry)) out[m[1] ?? m[2]] = { zh: str(m[3]), en: str(m[4]), file: rel }
+    for (const m of body.matchAll(entry)) yield [rel, m[1] ?? m[2], m[3], m[4]]
   }
-  return out
 }
 
 const holes = s => [...String(s).matchAll(/\{(\w+)(?:, plural,)?/g)].map(m => m[1]).filter((v, i, a) => a.indexOf(v) === i).sort().join(',')

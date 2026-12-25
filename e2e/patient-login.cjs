@@ -11,7 +11,7 @@ const pw = require('playwright')
 const LIMITED = /\/api\/v1\/((admin\/)?auth\/login|auth\/(login\/code|token|token\/code|entry|approve-pin|password\/reset|phone\/bind|two-step\/(on|off|backup-codes))|signup|(table-devices|queue-screens)\/pair)$/
 const wait = (ms) => new Promise(r => setTimeout(r, ms))
 async function patient(ctx) {
-  watchCSP(ctx)
+  watchConsole(ctx)
   await ctx.route(LIMITED, async route => {
     for (let i = 0; ; i++) {
       const res = await route.fetch()
@@ -28,15 +28,23 @@ async function patient(ctx) {
 // Only our own pages: another site a test opens (WhatsApp's share page)
 // answers to its own policy, and its messages are not ours to fail on.
 const blocked = new Set()
+// The same for a text that shows in English because the page came without
+// its translation (web/src/i18n.ts, docs/PERFORMANCE_DESIGN.md P13).
+const untranslated = new Set()
 const ownOrigin = new URL(process.env.BASE_URL || 'http://localhost:8080').origin
-function watchCSP(ctx) {
+function watchConsole(ctx) {
   ctx.on('page', page => page.on('console', m => {
+    if (/^no \S+ text: /.test(m.text())) untranslated.add(new URL(page.url()).pathname + ': ' + m.text())
     if (m.type() !== 'error' || !/Content Security Policy/i.test(m.text())) return
     const at = new URL(page.url())
     if (at.origin === ownOrigin) blocked.add(at.pathname + ': ' + m.text())
   }))
 }
 process.on('exit', () => {
+  if (untranslated.size) {
+    console.error('✗ without a translation:\n  ' + [...untranslated].join('\n  '))
+    process.exitCode = 1
+  }
   if (!blocked.size) return
   console.error('✗ blocked by the Content Security Policy:\n  ' + [...blocked].join('\n  '))
   process.exitCode = 1
