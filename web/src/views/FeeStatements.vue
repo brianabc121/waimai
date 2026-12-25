@@ -15,18 +15,22 @@ const list = ref<FeeStatement[] | null>(null), error = ref('')
 const signed = (v: number, cur: string) => signedMoney(v, cur, money)
 // what took off what is owed is written with a minus; nothing with a dash
 const off = (v: number, cur: string) => v ? signed(-v, cur) : '—'
-onMounted(async () => {
+// not read is not "no statements yet": it says so and can be tried again
+async function load() {
+  error.value = ''
   try {
     const path = props.path ?? `/merchant/branches/${session.branchId!}/fees/statements`
     list.value = (await get<{ statements: FeeStatement[] }>(`${path}?currency=${props.currency}`)).statements
-  } catch (e) { error.value = (e as Error).message; list.value = [] }
-})
+  } catch (e) { error.value = (e as Error).message }
+}
+onMounted(load)
 </script>
 
 <template>
   <div>
     <p class="muted small" style="margin:0 0 8px">{{ t('fw.st.hint') }}</p>
-    <div v-if="error" class="banner bad">{{ error }}</div>
+    <div v-if="error" class="banner bad row" style="gap:10px;align-items:center" data-testid="fee-statements-failed"><span class="grow">{{ error }}</span>
+      <button type="button" class="btn small" data-testid="fee-statements-retry" @click="load">{{ t('retry') }}</button></div>
     <div class="ox-scroll">
       <table class="data" data-testid="fee-statements">
         <thead><tr><th>{{ t('fw.st.c.month') }}</th><th class="r">{{ t('fw.st.c.opening') }}</th><th class="r">{{ t('fw.st.c.charged') }}</th><th class="r">{{ t('fw.st.c.returned') }}</th>

@@ -30,6 +30,7 @@ extend({
   'ad.mb.prepaid': ['预存 {v}', '{v} paid ahead'],
   'ad.mb.payout': ['打款', 'Transfer'], 'ad.mb.fee': ['转去充服务费', 'Move to fees'], 'ad.mb.tg': ['转去充推广金', 'Move to ads credit'],
   'ad.mb.c.to_tg': ['已转去充推广金', 'Moved to ads credit'],
+  'ad.mb.none_q': ['没有找到名字里有这几个字的商户余额。', 'No merchant with that in its name has a balance.'],
   'ad.mb.none': ['还没有商户有商家余额。', 'No merchant has a balance yet.'],
   'ad.mb.f.payout': ['从 {m} 的商家余额打款', 'Transfer out of the balance of {m}'],
   'ad.mb.f.fee': ['把 {m} 的商家余额转去充平台服务费', 'Move some of the balance of {m} to its platform fees'],
@@ -51,9 +52,11 @@ extend({
   'ad.mb.e.amount': ['金额要大于 0，最多两位小数，例如 1250.50', 'Enter an amount above 0 with at most two decimals, e.g. 1250.50'], 'ad.mb.e.MB_SHORT': ['不能超过商家余额：最多 {v}', 'No more than the balance holds: at most {v}'],
   'ad.mb.e.notes': ['两边的备注都要写（至少 2 个字）', 'Both notes are needed (2 characters or more)'],
   'ad.mb.e.ref': ['付款日期和转账单号都要填', 'The date paid and the transfer reference are needed'],
+  'ad.mb.e.MB_PAID_ON': ['付款日期只能是最近 90 天里的一天，最晚今天', 'The date paid is one of the last 90 days, today at the latest'],
   'ad.mb.e.MB_REF_USED': ['这个转账单号已经记过一笔：{on} 转了 {v}，不用再记。真的是另一笔就核对单号', 'A transfer with this reference is written down already: {v} on {on}. If this is another one, check its reference'],
   'ad.mb.e.why': ['写一下撤销原因（至少 2 个字）', 'Say why it is taken back (2 characters or more)'],
-  'ad.mb.log': ['提现记录', 'Taken out of balances'], 'ad.mb.log_none': ['还没有提现记录。', 'Nothing taken out yet.'], 'ad.mb.log_more': ['只列最近的记录；搜商户名看它的全部。', 'The newest only: search a merchant\'s name for all of its own.'],
+  'ad.mb.log': ['提现记录', 'Taken out of balances'], 'ad.mb.log_none': ['还没有提现记录。', 'Nothing taken out yet.'], 'ad.mb.log_more': ['更早的', 'Earlier ones'],
+  'ad.mb.bal_more': ['余额不够收回的排在最前，只列了一部分；搜商户名找其他的。', 'Those below 0 come first, and not all are listed: search a merchant\'s name for the others.'],
   'ad.mb.l.time': ['时间', 'Time'], 'ad.mb.l.kind': ['种类', 'Kind'], 'ad.mb.l.notes': ['备注', 'Notes'], 'ad.mb.l.by': ['操作人', 'By'], 'ad.mb.l.state': ['状态', 'State'],
   'ad.mb.k.payout': ['提现打款', 'Transfer to the merchant'], 'ad.mb.k.fee': ['提现充平台服务费', 'Moved to platform fees'],
   'ad.mb.n.balance': ['商家余额：{v}', 'Balance: {v}'], 'ad.mb.n.fee': ['服务费：{v}', 'Fees: {v}'], 'ad.mb.n.ref': ['{d} 转账 · {ref}', 'Transferred {d} · {ref}'],
@@ -87,7 +90,7 @@ const stores = ref<StoreBill[]>([])
 const settlements = ref<Settlement[]>([])
 const balances = ref<MerchantBalance[]>([])
 const withdrawals = ref<MerchantWithdrawal[]>([])
-const more = ref(false), moreStatements = ref(false)
+const more = ref(false), moreBalances = ref(false), moreStatements = ref(false)
 const q = ref('')
 const error = ref(''), note = ref('')
 const orders = ref<Record<number, BillOrder[]>>({})
@@ -105,17 +108,33 @@ async function load() {
       return
     }
     const name = encodeURIComponent(q.value.trim())
+    adding.value = false
     const [board, list] = await Promise.all([
-      get<{ balances: MerchantBalance[]; withdrawals: MerchantWithdrawal[]; more: boolean }>(`/admin/merchant-balances?q=${name}`),
+      get<Board>(`/admin/merchant-balances?q=${name}`),
       get<{ settlements: Settlement[]; more: boolean }>(`/admin/settlements?q=${name}`),
     ])
     if (!mine()) return
-    balances.value = board.balances; withdrawals.value = board.withdrawals; more.value = board.more
+    balances.value = board.balances; moreBalances.value = board.balances_more
+    withdrawals.value = board.withdrawals; more.value = board.more; found.value = name
     settlements.value = list.settlements; moreStatements.value = list.more
   } catch (e) { if (mine()) error.value = (e as Error).message }
 }
 onMounted(load)
 watch([from, to, tab], load)
+// what was taken out before the ones listed, of the names the list was read
+// with (review d70f746 B45-8: only the newest were ever to be seen)
+interface Board { balances: MerchantBalance[]; balances_more: boolean; withdrawals: MerchantWithdrawal[]; more: boolean }
+const adding = ref(false), found = ref('')
+async function earlier() {
+  const last = withdrawals.value[withdrawals.value.length - 1]
+  if (!last || adding.value) return
+  const mine = reads.next()
+  adding.value = true; error.value = ''
+  try {
+    const b = await get<Board>(`/admin/merchant-balances?q=${found.value}&before=${last.id}`)
+    if (mine()) { withdrawals.value = [...withdrawals.value, ...b.withdrawals]; more.value = b.more }
+  } catch (e) { if (mine()) error.value = (e as Error).message } finally { if (mine()) adding.value = false }
+}
 
 // sums per currency: amounts of different money do not add up
 const totals = computed(() => {
@@ -275,10 +294,12 @@ async function showOrders(s: Settlement) {
                   </div>
                 </form></td></tr>
             </template>
-            <tr v-if="!balances.length"><td colspan="9" class="muted">{{ t('ad.mb.none') }}</td></tr>
+            <tr v-if="!balances.length"><td colspan="9" class="muted" data-testid="amb-none">{{ t(found ? 'ad.mb.none_q' : 'ad.mb.none') }}</td></tr>
           </tbody>
         </table>
       </div>
+
+      <p v-if="moreBalances" class="muted small" data-testid="amb-balances-more">{{ t('ad.mb.bal_more') }}</p>
 
       <h3 style="margin:18px 0 8px">{{ t('ad.mb.log') }}</h3>
       <div class="card" style="padding:0;overflow:auto">
@@ -313,7 +334,7 @@ async function showOrders(s: Settlement) {
           </tbody>
         </table>
       </div>
-      <p v-if="more" class="muted small">{{ t('ad.mb.log_more') }}</p>
+      <div v-if="more" class="row" style="justify-content:center;margin-top:8px"><button type="button" class="btn small" :disabled="adding" data-testid="amb-earlier" @click="earlier">{{ t('ad.mb.log_more') }}</button></div>
 
       <h3 style="margin:18px 0 8px">{{ t('ad.mb.statements') }}</h3>
       <p class="muted small">{{ t('ad.mb.statements_hint') }}</p>

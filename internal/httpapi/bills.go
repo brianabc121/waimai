@@ -19,6 +19,7 @@ import (
 func (s *Server) billRoutes(auth, admin *gin.RouterGroup) {
 	auth.GET("/merchant/branches/:bid/bills", s.bills)
 	auth.GET("/merchant/branches/:bid/bills/summary", s.billSummary)
+	auth.GET("/merchant/branches/:bid/bills/withdrawals", s.billWithdrawals)
 	auth.GET("/merchant/branches/:bid/settlements/:id/orders", s.settlementOrders)
 	admin.GET("/bills", s.adminBills)
 	admin.GET("/settlements", s.adminSettlements)
@@ -138,6 +139,26 @@ func (s *Server) billSummary(c *gin.Context) {
 	reply(c, r, err)
 }
 
+// billWithdrawals: what was taken out of the merchant's balance before one
+// the bill page shows (?before=).
+func (s *Server) billWithdrawals(c *gin.Context) {
+	bid, ok := branchScope(c, pBills)
+	if !ok {
+		return
+	}
+	brands, ok := s.brandView(c, bid)
+	if !ok {
+		return
+	}
+	if brands != nil {
+		// the balance is the merchant's, not a brand's (BillSummary)
+		reply(c, gin.H{"withdrawals": []*app.MerchantWithdrawal{}, "more": false}, nil)
+		return
+	}
+	l, more, err := s.App.StoreWithdrawals(c, bid, queryInt(c, "before"))
+	reply(c, gin.H{"withdrawals": l, "more": more}, err)
+}
+
 func (s *Server) settlementOrders(c *gin.Context) {
 	bid, ok := branchScope(c, pBills)
 	if !ok {
@@ -176,9 +197,10 @@ func (s *Server) adminSettlementOrders(c *gin.Context) {
 }
 
 // adminMerchantBalances: every merchant's balance and what was taken out
-// of them; ?q= a name, ?merchant= one merchant.
+// of them; ?q= a name, ?merchant= one merchant, ?before= the next page of
+// what was taken out.
 func (s *Server) adminMerchantBalances(c *gin.Context) {
-	out, err := s.App.AdminMerchantBalances(c, c.Query("q"), queryInt(c, "merchant"))
+	out, err := s.App.AdminMerchantBalances(c, c.Query("q"), queryInt(c, "merchant"), queryInt(c, "before"))
 	reply(c, out, err)
 }
 

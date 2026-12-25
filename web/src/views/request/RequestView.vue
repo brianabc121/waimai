@@ -219,8 +219,11 @@ async function loadSettings() {
     types.value = (await get<{ types: LeaveType[] }>(`${base}/leave-types?${lang()}`)).types
   } catch (e) { error.value = rqError(e) }
 }
+// the boxes of money that cannot be read now: empty, they would mean "no limit"
+const badBox = ref<Record<string, boolean>>({})
 async function saveSettings() {
   if (!set.value) return
+  if (Object.values(badBox.value).some(Boolean)) { error.value = t('jc.s.bad_box'); return }
   busy.value = true; error.value = ''
   try { set.value = await put<RequestSettings>(`${base}/request-settings`, set.value); notice.value = t('rq.o.saved') } catch (e) { error.value = rqError(e) }
   busy.value = false
@@ -495,9 +498,9 @@ const fileOk = computed(() => !!fUser.value && (fk.value !== 'other' || !!fTitle
           <label class="rq-setrow">{{ t('rq.o.s.notice') }}<input v-model.number="set.notice_days" type="number" min="0" max="60" :disabled="!owner" data-testid="rq-s-notice" /></label>
           <label class="rq-setrow">{{ t('rq.o.s.day_hours') }}<input v-model.number="set.day_hours" type="number" min="1" max="24" step="0.5" :disabled="!owner" /></label>
           <label class="rq-setrow">{{ t('rq.o.s.punch_flag') }}<input v-model.number="set.punch_flag" type="number" min="0" max="31" :disabled="!owner" /></label>
-          <label class="rq-setrow">{{ t('jc.s.owner_over') }}<span class="rq-money">{{ currencySymbol(box?.currency) }}<MoneyBox v-model="set.owner_over" open
+          <label class="rq-setrow">{{ t('jc.s.owner_over') }}<span class="rq-money">{{ currencySymbol(box?.currency) }}<MoneyBox v-model="set.owner_over" open @bad="badBox.owner_over = $event"
             :placeholder="set.owner_over_default != null ? t('jc.s.owner_default', { n: toMajor(set.owner_over_default) }) : ''" :disabled="!owner" data-testid="rq-s-owner-over" /></span></label>
-          <label class="rq-setrow">{{ t('jc.s.advance_cap') }}<span class="rq-money">{{ currencySymbol(box?.currency) }}<MoneyBox v-model="set.advance_cap" open
+          <label class="rq-setrow">{{ t('jc.s.advance_cap') }}<span class="rq-money">{{ currencySymbol(box?.currency) }}<MoneyBox v-model="set.advance_cap" open @bad="badBox.advance_cap = $event"
             :placeholder="t('jc.s.no_limit')" :disabled="!owner" data-testid="rq-s-advance-cap" /></span></label>
           <label class="rq-setrow">{{ t('jc.s.purchase_over') }}<span class="rq-money"><input v-model.number="set.purchase_over" type="number" min="0" max="100" :disabled="!owner" data-testid="rq-s-purchase-over" />%</span></label>
           <p class="small muted">{{ t('jc.s.hint') }}</p>

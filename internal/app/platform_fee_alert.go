@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -106,10 +107,12 @@ func (a *App) FeeTellPlatform(ctx context.Context) (int, error) {
 	if a.tellWebhook(ctx, "fee alert", map[string]any{"text": text, "content": text, "kind": "platform_fee", "stopped": stops, "payments": payments}) {
 		return len(stops) + len(payments), nil
 	}
-	// not taken: told again at the next round
-	if _, err := a.DB.Exec(ctx, `UPDATE fee_events SET told_at = NULL WHERE id = ANY($1)`, stopIDs); err != nil {
-		return 0, err
-	}
-	_, err = a.DB.Exec(ctx, `UPDATE fee_payments SET told_at = NULL WHERE id = ANY($1)`, payIDs)
-	return 0, err
+	// not taken: told again at the next round. The worker may be stopping,
+	// which is why it was not taken: both are put back all the same (review
+	// d70f746 B44-11).
+	back, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+	defer cancel()
+	_, err1 := a.DB.Exec(back, `UPDATE fee_events SET told_at = NULL WHERE id = ANY($1)`, stopIDs)
+	_, err2 := a.DB.Exec(back, `UPDATE fee_payments SET told_at = NULL WHERE id = ANY($1)`, payIDs)
+	return 0, errors.Join(err1, err2)
 }

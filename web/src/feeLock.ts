@@ -37,15 +37,18 @@ extend({
   'fw.dlg.ok': ['知道了', 'OK'],
 })
 
-// feeTime writes when a pass or a grace ends, in the reader's own clock.
-export function feeTime(iso?: string): string {
+// feeTime writes when a pass or a grace ends, by the clock the rest of the
+// page goes by: the merchant's fee book's, Manila's on the platform's pages.
+// By the reader's own, "until 18:00" typed by Manila time read 17:00 once
+// saved (review d70f746 F18-24).
+export function feeTime(iso: string | undefined, tz: string): string {
   if (!iso) return ''
-  return new Date(iso).toLocaleString(intlTag(), { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })
+  return new Date(iso).toLocaleString(intlTag(), { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', timeZone: tz })
 }
 
 // feeBarText is the bar's sentence.
-export function feeBarText(b: FeeBar): string {
-  const p = { due: money(b.due, b.currency), limit: money(b.limit, b.currency), time: feeTime(b.until), n: b.left ?? 0 }
+export function feeBarText(b: FeeBar, tz: string): string {
+  const p = { due: money(b.due, b.currency), limit: money(b.limit, b.currency), time: feeTime(b.until, tz), n: b.left ?? 0 }
   switch (b.kind) {
     case 'locked': return t(b.why === 'overdue' ? 'fw.bar.locked_overdue' : 'fw.bar.locked_limit', p)
     case 'late': return t(b.left ? 'fw.bar.late' : 'fw.bar.late0', p)

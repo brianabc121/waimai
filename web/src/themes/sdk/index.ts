@@ -16,12 +16,13 @@ import { dishTag, limitTexts, promoHours } from '../../offerText'
 import { ownSite } from '../../site'
 import type { Item, Promotion, Storefront } from '../../types'
 import { bestTier, idList, sectionsOf, withWords } from './blocks'
-import { active, useShell, type ShellApi } from './shell'
+import { active, topBar, useShell, type ShellApi } from './shell'
+import { notTaking } from './taking'
 import './strings'
 import { ThemeError, type ChannelInfo, type Deal, type Entry, type ItemDeal, type Media, type PageSection, type StoreFacts, type StoreInfo, type TableInfo, type ThemeCategory, type ThemeItem, type Tokens } from './types'
 
 export * from './types'
-export const SDK_VERSION = '1.2.6'
+export const SDK_VERSION = '1.3.0'
 
 // ---- reading the store ----
 
@@ -244,8 +245,15 @@ export function useCart() {
   const s = sh.sums
   const next = computed(() => s.value.next ? { label: promoLabel(s.value.next, sh.currency.value), gap: s.value.next.threshold - s.value.goods } : null)
   const blockReason = computed(() => {
+    // adding to a group order: only whether it still takes goods counts, and
+    // nothing chosen takes the customer's own out again
+    if (sh.gorder.id) {
+      if (!sh.gorder.open.value) return platformT(sh.gorder.read.value ? 'ug.go.banner_closed' : 'loading')
+      if (sh.hasUnavailable.value) return platformT('sf.has_unavailable')
+      return s.value.count || sh.gorder.mine.value ? '' : platformT('cart_empty')
+    }
     if (sh.table) return !s.value.count ? platformT('cart_empty') : sh.hasUnavailable.value ? platformT('sf.has_unavailable') : ''
-    if (!sh.canOrder.value) return sh.soon.value ? platformT('sf.soon') : sh.store.value.branch.paused ? platformT('paused') : platformT('closed')
+    if (!sh.canOrder.value) return notTaking(sh)
     if (!s.value.count) return platformT('cart_empty')
     if (sh.hasUnavailable.value) return platformT('sf.has_unavailable')
     if (sh.minimum.value > s.value.subtotal) return platformT('below_min', { amt: fmtMoney(sh.minimum.value - s.value.subtotal, sh.currency.value) })
@@ -261,7 +269,9 @@ export function useCart() {
     belowMin: computed(() => Math.max(0, sh.minimum.value - s.value.subtotal)),
     // (a round with nothing in it cannot be sent either: at a table blocked
     // does not look at the count; review 21f1e0c F15-12)
-    canCheckout: computed(() => !sh.blocked.value && !sh.missing.value.length && s.value.count > 0),
+    // adding to a group order with nothing chosen takes the customer's own
+    // out of it: that can be sent (blocked says so; review d70f746 F15+F16-12)
+    canCheckout: computed(() => !sh.blocked.value && !sh.missing.value.length && (s.value.count > 0 || !!sh.gorder.id)),
     blockReason,
     // the cart sheet (at a table: this round, to be sent to the kitchen) is open
     open: computed(() => sh.ui.cart),
@@ -274,6 +284,13 @@ export function useCart() {
     checkout: () => sh.checkout(),
   })
 }
+
+// ---- the page ----
+
+// useTopBar is how much of the page's top the platform's own bar takes, in
+// pixels (可选, SDK 1.3): --hm-top as a number, for what is worked out in code
+// (which category is in sight). It is 0 until the bar is drawn, and changes.
+export function useTopBar(): ComputedRef<number> { return computed(() => topBar.value) }
 
 // ---- what the platform does; a template only opens it ----
 

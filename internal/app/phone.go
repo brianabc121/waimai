@@ -67,6 +67,16 @@ func phoneOf(raw, country string, use phone.Use) (string, error) {
 	return r.E164, nil
 }
 
+// bizPhoneNeeded is bizPhone where a number must be given: none is refused
+// as phoneOf refuses it (review d70f746 B28a…B32-1).
+func bizPhoneNeeded(raw, country string) (string, string, error) {
+	if strings.TrimSpace(raw) == "" {
+		_, err := phoneOf(raw, country, phone.Business)
+		return "", "", err
+	}
+	return bizPhone(raw, "", country)
+}
+
 // phoneField marks a refused number with the field it was typed in, for a
 // form with more than one number (the phone and WhatsApp): details.field.
 func phoneField(err error, field string) error {
