@@ -625,7 +625,7 @@ func (a *App) inboxOwns(ctx context.Context, customerID int64, kind string, conv
 		// and a group customers made that was closed, which stays on the list for a while to be read
 		sql = `SELECT EXISTS (SELECT 1 FROM chat_group_members WHERE customer_id=$1 AND group_id=$2 AND (left_at IS NULL OR left_how = 'dissolved'))`
 	case InboxDeal:
-		sql = `SELECT EXISTS (SELECT 1 FROM deal_threads WHERE kind='listing' AND id=$2 AND (customer_id=$1 OR seller_id=$1))`
+		sql = `SELECT EXISTS (SELECT 1 FROM deal_threads WHERE kind IN ('listing', 'house') AND id=$2 AND (customer_id=$1 OR seller_id=$1))`
 	case InboxDM:
 		sql = `SELECT EXISTS (SELECT 1 FROM deal_threads WHERE kind='member' AND id=$2 AND (customer_id=$1 OR seller_id=$1))`
 	case InboxJob:

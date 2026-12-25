@@ -381,9 +381,13 @@ type phoneStops struct {
 	// Groups: they make no groups of their own, Meetups: they hold no meetups
 	Groups  bool
 	Meetups bool
+	// Houses: they list no homes (docs/HOMES_DESIGN.md FY68)
+	Houses bool
 }
 
-func (st phoneStops) any() bool { return st.Muted || st.Market || st.Hire || st.Groups || st.Meetups }
+func (st phoneStops) any() bool {
+	return st.Muted || st.Market || st.Hire || st.Groups || st.Meetups || st.Houses
+}
 
 func (a *App) phoneStopHash(phone string) []byte {
 	m := hmac.New(sha256.New, a.Secret)
@@ -397,11 +401,12 @@ func (a *App) phoneStopHash(phone string) []byte {
 // read here: one left out ends with the account (review d70f746 B24-11, M3-3:
 // the stops on videos, own groups and meetups were not).
 func stopsOf(ctx context.Context, tx pgx.Tx, customerID int64) (st phoneStops, timed bool, err error) {
-	var muted, market, hire, meetups *time.Time
+	var muted, market, hire, meetups, houses *time.Time
 	if err := tx.QueryRow(ctx, `SELECT (SELECT muted_until FROM community_profiles WHERE customer_id=$1),
 			(SELECT market_off_until FROM community_profiles WHERE customer_id=$1),
 			(SELECT hire_off_until FROM customers WHERE id=$1),
-			(SELECT meetup_blocked_until FROM community_profiles WHERE customer_id=$1)`, customerID).Scan(&muted, &market, &hire, &meetups); err != nil {
+			(SELECT meetup_blocked_until FROM community_profiles WHERE customer_id=$1),
+			(SELECT house_off_until FROM community_profiles WHERE customer_id=$1)`, customerID).Scan(&muted, &market, &hire, &meetups, &houses); err != nil {
 		return st, false, err
 	}
 	rules, err := readOwnRules(ctx, tx)
@@ -430,7 +435,7 @@ func stopsOf(ctx context.Context, tx pgx.Tx, customerID int64) (st phoneStops, t
 		}
 		return true
 	}
-	st.Muted, st.Market, st.Hire, st.Groups, st.Meetups = read(muted), read(market), read(hire), read(groups), read(meetups)
+	st.Muted, st.Market, st.Hire, st.Groups, st.Meetups, st.Houses = read(muted), read(market), read(hire), read(groups), read(meetups), read(houses)
 	read(videos) // always has an end
 	if st.Muted {
 		err = tx.QueryRow(ctx, `SELECT COALESCE((SELECT rule FROM moderation_actions WHERE customer_id=$1 AND kind IN ('mute', 'severe')
@@ -447,8 +452,8 @@ func stopsOf(ctx context.Context, tx pgx.Tx, customerID int64) (st phoneStops, t
 // why, can appeal, and a later mute lifted does not take this one with it.
 func (a *App) carryStops(ctx context.Context, tx pgx.Tx, customerID int64, phone string) error {
 	var st phoneStops
-	err := tx.QueryRow(ctx, `DELETE FROM phone_stops WHERE phone_hash=$1 RETURNING muted, mute_rule, market_off, hire_off, groups_off, meetups_off`,
-		a.phoneStopHash(phone)).Scan(&st.Muted, &st.MuteRule, &st.Market, &st.Hire, &st.Groups, &st.Meetups)
+	err := tx.QueryRow(ctx, `DELETE FROM phone_stops WHERE phone_hash=$1 RETURNING muted, mute_rule, market_off, hire_off, groups_off, meetups_off, house_off`,
+		a.phoneStopHash(phone)).Scan(&st.Muted, &st.MuteRule, &st.Market, &st.Hire, &st.Groups, &st.Meetups, &st.Houses)
 	if isNoRows(err) {
 		return nil
 	} else if err != nil {
@@ -465,7 +470,7 @@ func (a *App) carryStops(ctx context.Context, tx pgx.Tx, customerID int64, phone
 			return err
 		}
 	}
-	if !st.Muted && !st.Market && !st.Meetups {
+	if !st.Muted && !st.Market && !st.Meetups && !st.Houses {
 		return nil
 	}
 	if _, err := communityProfile(ctx, tx, customerID); err != nil {
@@ -473,8 +478,9 @@ func (a *App) carryStops(ctx context.Context, tx pgx.Tx, customerID int64, phone
 	}
 	if _, err := tx.Exec(ctx, `UPDATE community_profiles SET muted_until = CASE WHEN $2 THEN $4 ELSE muted_until END,
 			market_off_until = CASE WHEN $3 THEN $4 ELSE market_off_until END,
-			meetup_blocked_until = CASE WHEN $5 THEN $6 ELSE meetup_blocked_until END WHERE customer_id=$1`,
-		customerID, st.Muted, st.Market, stopForEver, st.Meetups, meetupForever); err != nil {
+			meetup_blocked_until = CASE WHEN $5 THEN $6 ELSE meetup_blocked_until END,
+			house_off_until = CASE WHEN $7 THEN $4 ELSE house_off_until END WHERE customer_id=$1`,
+		customerID, st.Muted, st.Market, stopForEver, st.Meetups, meetupForever, st.Houses); err != nil {
 		return err
 	}
 	if st.Muted {
@@ -530,13 +536,14 @@ func (a *App) CloseAccount(ctx context.Context, customerID int64, confirm string
 			return errCloseStopped
 		}
 		if stops.any() {
-			if _, err := tx.Exec(ctx, `INSERT INTO phone_stops (phone_hash, muted, mute_rule, market_off, hire_off, groups_off, meetups_off)
-				VALUES ($1,$2,$3,$4,$5,$6,$7)
+			if _, err := tx.Exec(ctx, `INSERT INTO phone_stops (phone_hash, muted, mute_rule, market_off, hire_off, groups_off, meetups_off, house_off)
+				VALUES ($1,$2,$3,$4,$5,$6,$7,$8)
 				ON CONFLICT (phone_hash) DO UPDATE SET muted = phone_stops.muted OR EXCLUDED.muted,
 					mute_rule = CASE WHEN EXCLUDED.muted THEN EXCLUDED.mute_rule ELSE phone_stops.mute_rule END,
 					market_off = phone_stops.market_off OR EXCLUDED.market_off, hire_off = phone_stops.hire_off OR EXCLUDED.hire_off,
-					groups_off = phone_stops.groups_off OR EXCLUDED.groups_off, meetups_off = phone_stops.meetups_off OR EXCLUDED.meetups_off, kept_at = now()`,
-				a.phoneStopHash(phone), stops.Muted, stops.MuteRule, stops.Market, stops.Hire, stops.Groups, stops.Meetups); err != nil {
+					groups_off = phone_stops.groups_off OR EXCLUDED.groups_off, meetups_off = phone_stops.meetups_off OR EXCLUDED.meetups_off,
+					house_off = phone_stops.house_off OR EXCLUDED.house_off, kept_at = now()`,
+				a.phoneStopHash(phone), stops.Muted, stops.MuteRule, stops.Market, stops.Hire, stops.Groups, stops.Meetups, stops.Houses); err != nil {
 				return err
 			}
 		}
@@ -597,6 +604,12 @@ func (a *App) CloseAccount(ctx context.Context, customerID int64, confirm string
 			`DELETE FROM market_views WHERE customer_id=$1`,
 			`DELETE FROM deal_threads WHERE customer_id=$1 OR seller_id=$1`,
 			`DELETE FROM market_listings WHERE customer_id=$1`,
+			// the homes: those they listed, kept, looked at, whose numbers they saw (docs/HOMES_DESIGN.md §16)
+			`UPDATE house_listings h SET favs = greatest(h.favs - 1, 0) FROM house_favs f WHERE f.house_id = h.id AND f.customer_id = $1`,
+			`DELETE FROM house_favs WHERE customer_id=$1`,
+			`DELETE FROM house_views WHERE customer_id=$1`,
+			`DELETE FROM house_reveals WHERE customer_id=$1`,
+			`DELETE FROM house_listings WHERE customer_id=$1`,
 			`DELETE FROM hire_applications WHERE customer_id=$1 OR poster_id=$1`,
 			`DELETE FROM seeker_cards WHERE customer_id=$1`,
 			// the jobs they posted for their home (docs/OPEN_HIRING_DESIGN.md §10)

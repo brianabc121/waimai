@@ -410,6 +410,9 @@ type VideoRoom struct {
 // postVideoID is the long video of a post (p), as the index posts_video has it.
 const postVideoID = `(media->0->>'video')::bigint`
 
+// houseVideoIn: a home h has the video v among its videos (homes_write.go).
+const houseVideoIn = `h.videos @> jsonb_build_array(jsonb_build_object('id', v.id))`
+
 // videoDay is how many videos may be sent a day, and how many minutes in all.
 type videoDay struct{ count, mins int }
 
@@ -1119,9 +1122,11 @@ func (a *App) VideoLocation(ctx context.Context, token, file string, who FileVie
 	// one whose posts were all taken down is not given out any more, but to
 	// the platform
 	err := a.DB.QueryRow(ctx, `SELECT u.key, v.actor_type, v.actor_id, coalesce(v.branch_id, 0),
-			EXISTS (SELECT 1 FROM posts WHERE `+postVideoID+` = v.id AND status IN ('published', 'folded')),
-			EXISTS (SELECT 1 FROM posts WHERE `+postVideoID+` = v.id)
+			EXISTS (SELECT 1 FROM posts WHERE `+postVideoID+` = v.id AND status IN ('published', 'folded'))
+				OR EXISTS (SELECT 1 FROM house_listings h WHERE `+houseVideoIn+` AND h.status IN ('published', 'folded')),
+			(EXISTS (SELECT 1 FROM posts WHERE `+postVideoID+` = v.id) OR EXISTS (SELECT 1 FROM house_listings h WHERE `+houseVideoIn+`))
 				AND NOT EXISTS (SELECT 1 FROM posts WHERE `+postVideoID+` = v.id AND status NOT IN ('deleted', 'removed'))
+				AND NOT EXISTS (SELECT 1 FROM house_listings h WHERE `+houseVideoIn+` AND h.status NOT IN ('deleted', 'removed'))
 		FROM videos v JOIN uploads u ON u.token = v.`+videoFiles[file]+`
 		WHERE v.token=$1 AND v.use='post' AND u.state='ready' AND u.bucket='public'`, token).Scan(&key, &actor, &actorID, &branchID, &out, &gone)
 	if isNoRows(err) {

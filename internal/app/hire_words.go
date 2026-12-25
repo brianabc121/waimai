@@ -289,25 +289,38 @@ var dealRiskWords = map[string][]string{
 	"fee": {"培训费", "服装费", "工服费", "体检费", "介绍费", "中介费", "开号费", "报名费", "办证费", "入职费", "training fee", "uniform fee", "placement fee"},
 	// the passport or the papers handed over
 	"papers": {"护照", "身份证原件", "证件原件", "押证件", "扣证件", "passport", "original id"},
+	// a home's scam (docs/HOMES_DESIGN.md FY39): a fee to view it, the
+	// owner abroad who sends the keys once paid
+	"abroad": {"看房费", "预约费", "带看费", "占房费", "诚意金", "人在国外", "我在国外", "人不在菲律宾", "寄钥匙", "快递钥匙", "钥匙寄给你", "钥匙快递",
+		"viewing fee", "reservation fee", "holding fee", "i am abroad", "i'm abroad", "out of the country", "mail the keys", "send the keys",
+		"courier the keys"},
 	// meeting somewhere else than the store, or a job in another country
 	"place": {"换个地方面试", "换地方面试", "不在店里面试", "去别的地方", "到外地", "出国", "海外工作", "包机票", "机票报销", "abroad", "overseas"},
 }
 
 // dealRiskOrder is the order of the warnings.
-var dealRiskOrder = []string{"contact", "otp", "money", "fakebuyer", "fee", "papers", "place"}
+var dealRiskOrder = []string{"contact", "otp", "money", "fakebuyer", "abroad", "fee", "papers", "place"}
 
 // dealKindTags are the warnings that mean something in a kind of
 // conversation: a store asks no shipping, a buyer no training fee.
 var dealKindTags = map[string][]string{
 	"application": {"contact", "otp", "money", "fee", "papers", "place"},
 	"listing":     {"contact", "otp", "money", "fakebuyer", "papers"},
+	"house":       {"contact", "otp", "money", "fakebuyer", "abroad", "papers"},
 }
+
+// dealKindOnly are warnings only the kinds that list them give: one asked
+// to pay to see a home, or told the keys come by courier.
+var dealKindOnly = []string{"abroad"}
 
 // dealTagsFor keeps the warnings of the kind of conversation.
 func dealTagsFor(kind string, tags []string) []string {
 	keep := dealKindTags[kind]
 	var out []string
 	for _, t := range tags {
+		if keep == nil && slices.Contains(dealKindOnly, t) {
+			continue
+		}
 		if keep == nil || slices.Contains(keep, t) {
 			out = append(out, t)
 		}

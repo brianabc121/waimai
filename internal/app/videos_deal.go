@@ -23,6 +23,15 @@ import (
 // dealVideoKind: a kind of chat that is a conversation of two people.
 func dealVideoKind(k string) bool { return k == "member" || k == "listing" || k == "application" }
 
+// dealVideoFamily is the kind whose rules a conversation's videos follow:
+// a home's conversation is a listing's, on the same page (homes_contact.go).
+func dealVideoFamily(k string) string {
+	if k == "house" {
+		return "listing"
+	}
+	return k
+}
+
 // dealPeer names a conversation of two people as chat_media's peer.
 func dealPeer(threadID int64) string { return "d_" + idStr(threadID) }
 
@@ -52,7 +61,7 @@ func (a *App) dealVideoConv(ctx context.Context, tx pgx.Tx, to ChatVideoTo, c *c
 	if err != nil {
 		return err
 	}
-	if t.Kind != to.Kind || !t.belongs(to.Deal) {
+	if dealVideoFamily(t.Kind) != to.Kind || !t.belongs(to.Deal) {
 		return errDealNotFound
 	}
 	if _, err := a.dealWritable(ctx, tx, to.Deal, t); err != nil {
@@ -155,7 +164,7 @@ func (a *App) coverStrangers(ctx context.Context, q Querier, threadID int64, sid
 	}
 	// the one who applied for a job reached out first: the store or the
 	// person who posted it is no stranger to them
-	if !r.Chat.kind(kind).Blur || kind == "application" && side == "customer" {
+	if !r.Chat.kind(dealVideoFamily(kind)).Blur || kind == "application" && side == "customer" {
 		return nil
 	}
 	for i := range list {
