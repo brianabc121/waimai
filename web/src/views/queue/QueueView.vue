@@ -1,6 +1,7 @@
 <script setup lang="ts">
 // 点单 > 排队叫号 (docs/QUEUE_DISPLAY_DESIGN.md §7): the restaurant's line,
 // the tea shop's pickup numbers, the log and the settings, one tab each.
+import HelperAsk from '../../help/HelperAsk.vue'
 import { computed, ref, watch } from 'vue'
 import { get, post } from '../../api'
 import { t } from '../../i18n'
@@ -48,6 +49,7 @@ const takeOpen = ref(0)
       <div class="ox-head">
         <div><h1>{{ t('qu.nav') }}</h1><p class="ox-sub">{{ t('qu.sub') }}</p></div>
         <div class="ox-acts">
+          <HelperAsk />
           <button v-if="set?.restaurant" class="btn primary big" data-testid="qv-take" @click="tab = 'line'; takeOpen++">{{ t('qu.take') }}</button>
           <button v-if="set?.restaurant" class="btn" :class="{ danger: !set.paused }" :disabled="pausing" data-testid="qv-pause" @click="togglePause">
             {{ set.paused ? t('qu.resume') : t('qu.pause') }}</button>

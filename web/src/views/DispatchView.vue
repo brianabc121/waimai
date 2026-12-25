@@ -4,6 +4,7 @@
 // on the road. A rider is given only a packed
 // order (§7.3). Nothing here works out money: what is due at the door is the
 // order's own "due" from the server.
+import HelperAsk from '../help/HelperAsk.vue'
 import { seqText } from '../seq'
 import { dropRun, runTag } from '../runTag'
 import { creditPending } from '../deskCredit'
@@ -686,6 +687,7 @@ const when = (iso: string) => whenText(iso, tz.value)
           <span class="d-live" :class="{ off: !online }" data-testid="dp-live"><i></i>{{ online ? t('dsp.live') : t('dsp.offline') }}</span>
         </div><p class="ox-sub">{{ t('dsp.sub') }}</p></div>
         <div class="ox-acts">
+          <HelperAsk />
           <button type="button" class="btn small d-next-hint" data-testid="dp-queue-open" aria-haspopup="dialog" @click="queueOpen = true">
             <span>{{ t('dsp.queue.next') }}</span><b>{{ nextInQueue?.display_name || '—' }}</b><span aria-hidden="true">⌄</span>
           </button>

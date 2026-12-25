@@ -1,0 +1,238 @@
+<script setup lang="ts">
+// The helper's panel (docs/HELPER_DESIGN.md §7): a search box that answers
+// on every key, what is often asked on this page and what the person looked
+// up lately; a result opens its card: where it is, the steps, 带我去 and
+// 看看在哪, or why the person cannot use it (ZS19). A sheet from the bottom
+// on a phone, a window at the corner on a computer that leaves the page usable.
+import './helpStrings'
+import { computed, nextTick, onMounted, ref, watch } from 'vue'
+import { useRouter } from 'vue-router'
+import { shown, t } from '../i18n'
+import { type Entry, named, pathOf, titleOf, txt } from './catalog'
+import { closePanel, forget, helper, look, recent, remember, setLook, shared } from './helper'
+import { reach, type Reach } from './reach'
+import { groupOf, onPage, search, type Group } from './search'
+import { showWhere, takeMe } from './walk'
+
+const emit = defineEmits<{ (e: 'close-ask'): void; (e: 'move', side: 'left' | 'right'): void }>()
+const router = useRouter()
+const box = ref<HTMLInputElement | null>(null)
+const q = ref(helper.query)
+const open = ref<Entry | null>(null)
+const menu = ref(false)
+const sel = ref(0)
+const copied = ref(false)
+const cat = computed(() => helper.cat)
+const side = computed(() => helper.side || 'customer')
+const path = () => router.currentRoute.value.path
+
+const reachOf = (e: Entry): Reach => reach(side.value, e)
+const usable = (e: Entry) => !reachOf(e).why
+
+// the results: those the person can use first, the others greyed with why (ZS11)
+const hits = computed(() => {
+  if (!cat.value || !q.value.trim()) return []
+  const list = search(cat.value, q.value, { lang: shown.value, path: path(), max: 8 }).map(h => h.e)
+  return [...list.filter(usable), ...list.filter(e => !usable(e))]
+})
+const GROUPS: Group[] = ['page', 'howto', 'faq']
+const grouped = computed(() => GROUPS.map(g => ({ g, list: hits.value.filter(e => groupOf(e) === g) })).filter(x => x.list.length))
+const flat = computed(() => grouped.value.flatMap(x => x.list))
+watch(q, () => { sel.value = 0 })
+const here = computed(() => cat.value ? onPage(cat.value, path(), 3) : [])
+const lately = computed(() => {
+  if (!cat.value || shared()) return []
+  void open.value // read again after something was opened
+  return recent().map(id => cat.value!.entries.find(e => e.id === id)).filter((e): e is Entry => !!e && !here.value.includes(e)).slice(0, 3)
+})
+
+function pick(e: Entry) {
+  open.value = e
+  copied.value = false
+  remember(e.id)
+}
+function onKey(ev: KeyboardEvent) {
+  if (ev.key === 'ArrowDown') { sel.value = Math.min(sel.value + 1, flat.value.length - 1); ev.preventDefault() }
+  else if (ev.key === 'ArrowUp') { sel.value = Math.max(sel.value - 1, 0); ev.preventDefault() }
+  else if (ev.key === 'Enter' && flat.value[sel.value]) pick(flat.value[sel.value])
+}
+
+// the card
+const card = computed(() => {
+  const e = open.value
+  if (!e) return null
+  const r = reachOf(e)
+  const steps = (e.steps ?? []).map(s => {
+    const b = s.label ? `「${named(cat.value, s.label)}」` : ''
+    const x = txt(s.text)
+    return x.includes('{b}') ? x.replace('{b}', b) : b && !x ? b : x
+  })
+  return { e, r, title: titleOf(cat.value, e), where: pathOf(cat.value, e), steps, say: txt(e.say), note: txt(e.note) }
+})
+const permName = (p: string) => p === 'owner' ? t('rp.owner_only') : t('rp.p.' + p)
+const why = (r: Reach) => r.why === 'login' ? t('fh.why.login') : r.why === 'kind' ? t('fh.why.kind')
+  : r.perms[0] === 'owner' ? t('fh.why.owner') : r.perms.length ? t('fh.why.perm', { perm: r.perms.map(permName).join(' / ') }) : t('fh.why.perm_any')
+const canGo = computed(() => !!card.value && !card.value.r.why && !!card.value.e.page)
+const canShow = computed(() => !!card.value && !card.value.r.why && !!card.value.e.page && (side.value === 'merchant' || side.value === 'hq') && !!card.value.e.nav?.length)
+
+async function go() {
+  const e = card.value?.e
+  if (!e) return
+  closePanel()
+  await takeMe(e, router)
+}
+async function where() {
+  const e = card.value?.e
+  if (!e) return
+  closePanel()
+  await showWhere(e)
+}
+function login() {
+  closePanel()
+  void router.push({ path: '/account/login', query: { next: router.currentRoute.value.fullPath } })
+}
+async function copyForOwner() {
+  const c = card.value
+  if (!c) return
+  const text = t('fh.copy_text', { perm: c.r.perms.map(permName).join(' / '), what: c.title })
+  try { await navigator.clipboard.writeText(text); copied.value = true } catch { copied.value = false }
+}
+const related = computed(() => (open.value?.related ?? []).map(id => cat.value?.entries.find(e => e.id === id)).filter((e): e is Entry => !!e).slice(0, 3))
+
+// 找不到？问人工客服: the platform's support for a customer, 平台消息 for a store
+const human = computed(() => side.value === 'customer' ? (shared() ? '' : '/me/support') : side.value === 'merchant' ? '/merchant/support' : '')
+function toHuman() {
+  closePanel()
+  if (human.value) void router.push(human.value)
+}
+
+function clearAll() { forget(); menu.value = false; open.value = null }
+const rtl = () => document.documentElement.dir === 'rtl'
+const onLeft = computed(() => (helper.prefs.side || (rtl() ? 'left' : 'right')) === 'left')
+
+onMounted(() => { void nextTick(() => box.value?.focus()) })
+watch(() => helper.query, v => { if (v) { q.value = v; open.value = null } })
+</script>
+
+<template>
+  <div class="fh-panel" role="dialog" :aria-label="t('fh.name')" data-testid="helper-panel" @keydown.esc.stop="closePanel()">
+    <header class="fh-head">
+      <button v-if="open" type="button" class="fh-ic" :aria-label="t('fh.back')" data-testid="helper-back" @click="open = null"><span class="rtl-flip">‹</span></button>
+      <b class="fh-title">{{ t('fh.name') }}</b>
+      <div class="fh-menuwrap">
+        <button type="button" class="fh-ic" :aria-label="t('fh.more')" :aria-expanded="menu" data-testid="helper-menu" @click="menu = !menu">⋯</button>
+        <div v-if="menu" class="fh-menu" role="menu">
+          <button v-if="!onLeft" type="button" role="menuitem" @click="emit('move', 'left'); menu = false">{{ t('fh.m.left') }}</button>
+          <button v-else type="button" role="menuitem" @click="emit('move', 'right'); menu = false">{{ t('fh.m.right') }}</button>
+          <button v-if="!shared()" type="button" role="menuitem" @click="clearAll">{{ t('fh.m.clear') }}</button>
+          <button type="button" role="menuitem" data-testid="helper-look" @click="setLook(look() === 'pet' ? 'plain' : 'pet'); menu = false">{{ t(look() === 'pet' ? 'fh.m.plain' : 'fh.m.pet') }}</button>
+          <button type="button" role="menuitem" class="bad" data-testid="helper-off" @click="menu = false; emit('close-ask')">{{ t('fh.m.off') }}</button>
+        </div>
+      </div>
+      <button type="button" class="fh-ic" :aria-label="t('fh.close')" data-testid="helper-x" @click="closePanel()">×</button>
+    </header>
+
+    <div v-if="!open" class="fh-search">
+      <input ref="box" v-model="q" type="search" enterkeyhint="search" autocomplete="off" :placeholder="t('fh.ph.' + side)"
+        :aria-label="t('fh.search')" data-testid="helper-q" @keydown="onKey">
+    </div>
+
+    <div class="fh-body">
+      <!-- a card -->
+      <div v-if="card" class="fh-card" data-testid="helper-card" :data-id="card.e.id">
+        <h3>{{ card.title }}</h3>
+        <p v-if="card.say" class="fh-say">{{ card.say }}</p>
+        <p v-if="card.where.length" class="fh-where"><span class="muted">{{ t('fh.where') }}：</span>{{ card.where.join(' › ') }}</p>
+        <ol v-if="card.steps.length" class="fh-steps"><li v-for="(s, i) in card.steps" :key="i">{{ s }}</li></ol>
+        <p v-if="card.r.why" class="fh-why" data-testid="helper-why">{{ why(card.r) }}</p>
+        <p v-if="card.e.hq" class="fh-note">{{ t('fh.why.hq') }}</p>
+        <p v-if="card.e.member" class="fh-note">{{ t('fh.why.member') }}</p>
+        <p v-if="card.note" class="fh-note">{{ card.note }}</p>
+        <div class="fh-acts">
+          <button v-if="canGo" type="button" class="btn primary small" data-testid="helper-go" @click="go">{{ t('fh.go') }}</button>
+          <button v-if="canShow" type="button" class="btn small" data-testid="helper-show" @click="where">{{ t('fh.show') }}</button>
+          <button v-if="card.r.why === 'login'" type="button" class="btn primary small" data-testid="helper-login" @click="login">{{ t('fh.login') }}</button>
+          <button v-if="card.r.why === 'perm' && card.r.perms[0] !== 'owner'" type="button" class="btn small" data-testid="helper-copy" @click="copyForOwner">{{ t(copied ? 'fh.copied' : 'fh.copy') }}</button>
+        </div>
+        <div v-if="related.length" class="fh-rel">
+          <button v-for="e in related" :key="e.id" type="button" class="fh-chip" @click="pick(e)">{{ titleOf(cat, e) }}</button>
+        </div>
+      </div>
+
+      <!-- what it found -->
+      <template v-else-if="q.trim()">
+        <section v-for="g in grouped" :key="g.g" class="fh-group">
+          <h4>{{ t('fh.g.' + g.g) }}</h4>
+          <button v-for="e in g.list" :key="e.id" type="button" class="fh-hit" :class="{ off: !usable(e), sel: flat[sel] === e }"
+            :data-testid="'helper-hit'" :data-id="e.id" @click="pick(e)" @mouseenter="sel = flat.indexOf(e)">
+            <span class="fh-t">{{ titleOf(cat, e) }}</span>
+            <small v-if="!usable(e)" class="fh-w">{{ why(reachOf(e)) }}</small>
+            <small v-else-if="pathOf(cat, e).length > 1" class="fh-w">{{ pathOf(cat, e).join(' › ') }}</small>
+          </button>
+        </section>
+        <div v-if="!hits.length" class="fh-none" data-testid="helper-none">
+          <p><b>{{ t('fh.none') }}</b></p>
+          <p class="muted">{{ t('fh.none_try') }}</p>
+        </div>
+      </template>
+
+      <!-- before typing -->
+      <template v-else>
+        <section v-if="here.length" class="fh-group">
+          <h4>{{ t('fh.on_page') }}</h4>
+          <button v-for="e in here" :key="e.id" type="button" class="fh-hit" :class="{ off: !usable(e) }" @click="pick(e)"><span class="fh-t">{{ titleOf(cat, e) }}</span></button>
+        </section>
+        <section v-if="lately.length" class="fh-group">
+          <h4>{{ t('fh.recent') }}</h4>
+          <button v-for="e in lately" :key="e.id" type="button" class="fh-hit" :class="{ off: !usable(e) }" @click="pick(e)"><span class="fh-t">{{ titleOf(cat, e) }}</span></button>
+        </section>
+        <p v-if="!here.length && !lately.length" class="muted fh-hint">{{ t('fh.hint') }}</p>
+      </template>
+    </div>
+
+    <footer class="fh-foot">
+      <button v-if="human" type="button" class="btn link small" data-testid="helper-human" @click="toHuman">{{ t('fh.human') }}</button>
+      <span v-else-if="side === 'customer'" class="small muted">{{ t('fh.human_desk') }}</span>
+    </footer>
+  </div>
+</template>
+
+<style scoped>
+.fh-panel { position: fixed; z-index: 95; background: #fffdf9; color: #2f1810; display: flex; flex-direction: column; box-shadow: 0 16px 48px rgba(40, 14, 8, .28);
+  left: 0; right: 0; bottom: 0; height: 80vh; height: 80dvh; border-radius: 16px 16px 0 0; padding-bottom: env(safe-area-inset-bottom); }
+@media (min-width: 720px) {
+  .fh-panel { left: auto; right: 16px; bottom: 16px; width: 400px; height: min(640px, calc(100vh - 32px)); border-radius: 14px; }
+  .fh-panel.left { right: auto; left: 16px; }
+}
+.fh-head { display: flex; align-items: center; gap: 6px; padding: 10px 10px 6px 14px; border-bottom: 1px solid #f1e4d4; }
+.fh-title { flex: 1; font-size: 16px; }
+.fh-ic { background: none; border: 0; font-size: 20px; line-height: 1; width: 34px; height: 34px; border-radius: 8px; color: #6b4a3a; cursor: pointer; }
+.fh-ic:hover, .fh-ic:focus-visible { background: #f6ead9; }
+.fh-menuwrap { position: relative; }
+.fh-menu { position: absolute; inset-inline-end: 0; top: 36px; background: #fff; border-radius: 10px; box-shadow: 0 8px 24px rgba(0, 0, 0, .18); min-width: 170px; padding: 6px; z-index: 2; display: flex; flex-direction: column; }
+.fh-menu button { text-align: start; background: none; border: 0; padding: 9px 10px; border-radius: 8px; font-size: 14px; cursor: pointer; color: inherit; }
+.fh-menu button:hover { background: #f6ead9; }
+.fh-menu .bad { color: #b3261e; }
+.fh-search { padding: 10px 14px 4px; }
+.fh-search input { width: 100%; box-sizing: border-box; border: 1.5px solid #e2c9a6; border-radius: 10px; padding: 10px 12px; font-size: 15px; background: #fff; }
+.fh-search input:focus { outline: none; border-color: #a02c20; }
+.fh-body { flex: 1; overflow-y: auto; padding: 6px 14px 10px; }
+.fh-group h4 { font-size: 12px; color: #9a6b4f; margin: 12px 0 4px; font-weight: 600; }
+.fh-hit { display: flex; flex-direction: column; gap: 2px; width: 100%; text-align: start; background: none; border: 0; border-radius: 10px; padding: 9px 10px; cursor: pointer; color: inherit; }
+.fh-hit:hover, .fh-hit.sel { background: #f8eddf; }
+.fh-hit .fh-t { font-size: 14.5px; }
+.fh-hit .fh-w { font-size: 12px; color: #8b6f5f; }
+.fh-hit.off .fh-t { color: #9b8b80; }
+.fh-none { padding: 18px 4px; }
+.fh-hint { padding: 16px 4px; font-size: 13.5px; }
+.fh-card h3 { font-size: 17px; margin: 8px 0 6px; }
+.fh-say { line-height: 1.65; margin: 0 0 8px; font-size: 14.5px; }
+.fh-where { font-size: 13.5px; margin: 0 0 8px; }
+.fh-steps { margin: 0 0 8px; padding-inline-start: 20px; line-height: 1.7; font-size: 14px; }
+.fh-why { background: #fff4e5; border-radius: 8px; padding: 8px 10px; font-size: 13.5px; color: #8a4b0f; margin: 4px 0 8px; }
+.fh-note { font-size: 12.5px; color: #8b6f5f; margin: 0 0 6px; }
+.fh-acts { display: flex; gap: 8px; flex-wrap: wrap; margin: 10px 0; }
+.fh-rel { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.fh-chip { background: #f6ead9; border: 0; border-radius: 999px; padding: 5px 12px; font-size: 13px; cursor: pointer; color: inherit; }
+.fh-foot { border-top: 1px solid #f1e4d4; padding: 8px 14px; text-align: center; }
+</style>

@@ -14,7 +14,7 @@
 //
 // On a computer the top bar's message button opens the messages in a window
 // over the page (imPop.ts); the window stays, hidden, once opened.
-import { computed, defineAsyncComponent, h, ref, type Component, type VNode } from 'vue'
+import { computed, defineAsyncComponent, h, onMounted, ref, type Component, type VNode } from 'vue'
 import { useRoute, useRouter, type RouteLocationNormalizedLoaded } from 'vue-router'
 import { OVER_PATH, overFrom } from './plazaOverlay'
 import { viewAsk } from './viewReason'
@@ -22,6 +22,7 @@ import { imPop, popped } from './imPop'
 import { get } from './api'
 import { feeRefused } from './feeRefused'
 import { chatVideoOn, videoOn } from './video/shown'
+import { sideOf } from './help/side'
 
 const CallLayer = defineAsyncComponent(() => import('./views/chat/CallLayer.vue'))
 const ClipToast = defineAsyncComponent(() => import('./views/chat/ClipToast.vue'))
@@ -37,6 +38,15 @@ const FeeLockDialog = defineAsyncComponent(() => import('./views/FeeLockDialog.v
 // a video on its way, on whichever page (docs/PLAZA_VIDEO_DESIGN.md §6.3)
 const VideoPill = defineAsyncComponent(() => import('./video/VideoPill.vue'))
 const ChatVideoPill = defineAsyncComponent(() => import('./video/ChatVideoPill.vue'))
+// the helper, on the pages that have one, once the page is up (docs/HELPER_DESIGN.md §5)
+const HelperRoot = defineAsyncComponent(() => import('./help/HelperRoot.vue'))
+const helperSide = computed(() => !popped && !!sideOf(route.path))
+const settled = ref(false)
+onMounted(() => {
+  const w = window as Window & { requestIdleCallback?: (f: () => void, o?: { timeout: number }) => number }
+  if (w.requestIdleCallback) w.requestIdleCallback(() => { settled.value = true }, { timeout: 2500 })
+  else setTimeout(() => { settled.value = true }, 1200)
+})
 const sandbox = ref(false)
 get<{ sandbox?: boolean }>('/config').then(c => { sandbox.value = !!c.sandbox }, () => {})
 
@@ -94,4 +104,5 @@ function freshKey(r: RouteLocationNormalizedLoaded): string | undefined {
   <FeeLockDialog v-if="feeRefused.lock" />
   <VideoPill v-if="videoOn" />
   <ChatVideoPill v-if="chatVideoOn" />
+  <HelperRoot v-if="settled && helperSide" />
 </template>

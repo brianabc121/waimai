@@ -5,6 +5,7 @@
 // Right: the platform, its order number, who collects it, the two platform
 // discounts, a check against the platform's amount, the commission and what
 // the store should get paid. Every amount comes from the server's quote.
+import HelperAsk from '../help/HelperAsk.vue'
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { ApiError, get, post } from '../api'
@@ -293,7 +294,7 @@ const publicNo = computed(() => platform.value && f.no.trim() ? `${platform.valu
     <div class="page ox-page">
       <div class="ox-head">
         <div><h1>{{ t('pos.platform') }}</h1><p class="ox-sub">{{ t('po.sub') }}</p></div>
-        <span class="store muted">{{ store?.branch.name }}</span>
+        <span class="store muted">{{ store?.branch.name }} <HelperAsk /></span>
       </div>
       <div v-if="loadError" class="banner bad">{{ loadError }}</div>
       <div v-else-if="loaded && !platforms.length" class="banner info" data-testid="po-none">{{ t('po.none') }}</div>

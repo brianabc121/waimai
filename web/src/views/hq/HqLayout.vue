@@ -4,6 +4,8 @@
 // into any store in reach without signing in again, then the head office's
 // pages. Its people see only what their role reaches.
 import LangButton from '../LangButton.vue'
+import HelperNav from '../../help/HelperNav.vue'
+import { onReveal } from '../../help/walk'
 import '../loginStrings'
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
@@ -59,6 +61,10 @@ const enterRole = computed(() => t('role.' + (hq.value?.role === 'boss' ? 'owner
 function closeMenu(e: MouseEvent) { if (!(e.target as HTMLElement).closest('.hq-enter')) menu.value = false }
 onMounted(() => document.addEventListener('click', closeMenu))
 onBeforeUnmount(() => document.removeEventListener('click', closeMenu))
+// the helper's 看看在哪 (docs/HELPER_DESIGN.md ZS16): the drawer opens on a phone
+let unReveal: (() => void) | null = null
+onMounted(() => { unReveal = onReveal((_p, drawer) => { if (drawer && shell.narrow.value) shell.open.value = true }) })
+onBeforeUnmount(() => unReveal?.())
 
 // the platform's read-only look (§15)
 const viewing = computed(() => !!session.user?.is_platform_admin)
@@ -82,6 +88,7 @@ async function out() { if (!(await logout())) return; session.loaded = true; rou
         <button v-if="!shell.narrow.value" class="shell-fold" data-testid="nav-fold" :title="t('nav_fold')" :aria-label="t('nav_fold')" @click="shell.fold()">«</button>
         <button v-else class="shell-fold" :aria-label="t('close')" @click="shell.open.value = false">×</button>
       </div>
+      <HelperNav v-if="!shell.narrow.value" part="search" />
       <div v-if="canEnter" class="hq-enter">
         <button class="hq-enter-btn" data-testid="hq-enter" :aria-expanded="menu" @click.stop="openMenu"><span class="grow">{{ t('ls.enter') }}</span><i class="caret"></i></button>
         <div v-if="menu" class="hq-menu" data-testid="hq-enter-menu">
@@ -148,6 +155,7 @@ async function out() { if (!(await logout())) return; session.loaded = true; rou
           <span class="small grow who">{{ session.user?.display_name }}</span>
           <LangButton class="lang" />
         </div>
+        <HelperNav part="row" />
         <template v-if="!viewing">
           <router-link class="btn link" to="/login/pick" data-testid="switch-identity">{{ t('lg.switch') }}</router-link>
           <button class="btn link" @click="out">{{ t('sign_out') }}</button>
