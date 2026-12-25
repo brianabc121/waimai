@@ -74,7 +74,8 @@ type FxBoard struct {
 
 // FxBoardIn is what the page asks with.
 type FxBoardIn struct {
-	Country   string // what the page sent: the one picked, the mall's, the plaza's
+	Country   string // what the page sent: the one picked, or the mall's
+	Plaza     int64  // else the plaza city the customer reads (HL2 ③)
 	IPCountry string // Cloudflare's, only when the site is behind it
 	List      string // the customer's own list, "CNY,USD,…"
 	Lang      string
@@ -412,6 +413,13 @@ func fxLangText(m map[string]string, lang string) string {
 
 // FxBoardOf is the rates page for a country (HL1–HL13, HL36–HL38).
 func (a *App) FxBoardOf(ctx context.Context, in FxBoardIn) (*FxBoard, error) {
+	if strings.TrimSpace(in.Country) == "" && in.Plaza > 0 {
+		var cc string
+		if err := a.DB.QueryRow(ctx, `SELECT country_code FROM plazas WHERE id=$1`, in.Plaza).Scan(&cc); err != nil && !isNoRows(err) {
+			return nil, err
+		}
+		in.Country = cc
+	}
 	country, from := fxCountryOf(in.Country, in.IPCountry)
 	lang := langOrEmpty(in.Lang)
 	if lang == "" {
@@ -726,4 +734,43 @@ func fxRound(v float64, n int) float64 {
 	}
 	p := math.Pow(10, float64(n)-math.Ceil(math.Log10(math.Abs(v))))
 	return math.Round(v*p) / p
+}
+
+// FxCountryOption is a country the customer can pick (HL10): its money, and
+// whether the platform's mall is there (those are listed first).
+type FxCountryOption struct {
+	Country string `json:"country"`
+	Local   string `json:"local"`
+	Mall    bool   `json:"mall,omitempty"`
+}
+
+// FxCountryOptions is every country whose money the page shows.
+func (a *App) FxCountryOptions(ctx context.Context) ([]FxCountryOption, error) {
+	return fxCached(a, ctx, "countries", func() ([]FxCountryOption, error) {
+		curs, err := a.fxCurrencies(ctx)
+		if err != nil {
+			return nil, err
+		}
+		mall, err := a.fxMallCountries(ctx)
+		if err != nil {
+			return nil, err
+		}
+		inMall := map[string]bool{}
+		for _, c := range mall {
+			inMall[c] = true
+		}
+		out := []FxCountryOption{}
+		for cc := range currencyByCountry {
+			if local := fxLocalOf(cc); fxShownCode(curs, local) {
+				out = append(out, FxCountryOption{Country: cc, Local: local, Mall: inMall[cc]})
+			}
+		}
+		sort.Slice(out, func(i, j int) bool {
+			if out[i].Mall != out[j].Mall {
+				return out[i].Mall
+			}
+			return out[i].Country < out[j].Country
+		})
+		return out, nil
+	})
 }
