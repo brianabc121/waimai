@@ -4,6 +4,7 @@ import './pasteAdmin'
 import './i18nStrings'
 import './newStoreStrings'
 import './ratingStrings'
+import './fxStrings'
 import './cardSendStrings'
 import './stickerAdminStrings'
 import './trainingAdminStrings'
@@ -150,6 +151,7 @@ async function out() { if (!(await logout())) return; session.loaded = true; rou
       <router-link to="/admin/ai-usage" data-testid="nav-ai-usage">{{ t('ad.ai_usage') }}</router-link>
       <router-link to="/admin/address-paste" data-testid="nav-address-paste">{{ t('ad.paste.nav') }}</router-link>
       <router-link to="/admin/storage" data-testid="nav-storage">{{ t('ad.storage') }}</router-link>
+      <router-link to="/admin/rates" data-testid="nav-rates">{{ t('ad.fx.nav') }}</router-link>
       <router-link to="/admin/seo" data-testid="nav-seo">{{ t('ad.seo.nav') }}</router-link>
       <router-link to="/admin/i18n" data-testid="nav-i18n">{{ t('ad.i18n.nav') }}</router-link>
       <router-link to="/admin/slow-queries" data-testid="nav-slow-queries">{{ t('ad.sq.nav') }}</router-link>

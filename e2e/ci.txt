@@ -80,6 +80,7 @@ group-run-plaza.cjs  拼单发到广场: the store posts its run from the share 
 quiet-tabs.cjs  看不见的标签页少刷新：顾客页只问一次是谁登录；订单台打开时订单、骑手、左侧数字各读一次；左侧数字一个请求，20 秒问消息、1 分钟问其他；切到后台后新订单照样响、别的不再读，切回来马上全部刷新
 
 [2]
+rates.cjs  汇率: the platform reads the rates now, a phone with no place, one pair's chart, table and converting, another country, my own list, a computer's two columns, a currency's note
 assistant-debug.cjs  Message assistant models and debug page
 posts.cjs  Store posts and the community
 training.cjs  Training manuals: write step by step, a video, a PDF a page a step, publish, the cook learns it, switched off

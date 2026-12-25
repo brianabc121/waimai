@@ -65,6 +65,10 @@ export const router = createRouter({
     { path: '/news/topic/:topic', component: () => import('./views/news/NewsList.vue'), props: true },
     { path: '/news/:place(china|world|[a-z]{2})/:sub([a-z0-9-]+)?', component: () => import('./views/news/NewsList.vue'), props: true },
     { path: '/me/news', component: () => import('./views/news/MyNews.vue') },
+    // 汇率 (docs/EXCHANGE_RATE_DESIGN.md §6): only shown, nothing to buy or change
+    { path: '/rates', component: () => import('./views/rates/RatesView.vue') },
+    { path: '/rates/about', component: () => import('./views/rates/RatesAbout.vue') },
+    { path: '/rates/:pair([a-zA-Z]{3}-[a-zA-Z]{3})', component: () => import('./views/rates/RatesView.vue'), props: true },
     { path: '/o/:token/append', component: () => import('./views/AddonCheckout.vue'), props: true },
     // the owner's preview of a look for the table's QR menu or tablet (docs/STORE_THEME_DESIGN.md §7.2)
     { path: '/t/preview/:slug', component: () => import('./views/TableShell.vue'),
@@ -420,6 +424,8 @@ export const router = createRouter({
         { path: 'ai-relays', component: () => import('./views/admin/AdminAIRelays.vue'), meta: { title: 'ad.ai_relays' } },
         { path: 'ai-usage', component: () => import('./views/admin/AdminAIUsage.vue'), meta: { title: 'ad.ai_usage' } },
         { path: 'address-paste', component: () => import('./views/admin/AdminAddressPaste.vue'), meta: { title: 'ad.paste.nav' } },
+        // 汇率 (docs/EXCHANGE_RATE_DESIGN.md §10)
+        { path: 'rates', component: () => import('./views/admin/AdminRates.vue'), meta: { title: 'ad.fx.nav' } },
         { path: 'themes', component: () => import('./views/admin/AdminThemes.vue'), meta: { title: 'ad.th.nav' } },
         { path: 'themes/:key', component: () => import('./views/admin/AdminThemeDetail.vue'), meta: { title: 'ad.th.nav' } },
         { path: 'checklist-templates', component: () => import('./views/admin/AdminChecklistTemplates.vue'), meta: { title: 'ad.ckt.nav' } },
