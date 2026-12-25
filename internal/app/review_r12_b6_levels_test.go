@@ -159,14 +159,21 @@ func levelFallen(t *testing.T) int64 {
 	return id
 }
 
-// levelReviewMonth is a 1st with a month of 31 days before the next one
-// but one, as TestLevelMonthlyReview has it.
-func levelReviewMonth(n int) time.Time {
-	first := levelMonth(0, 0)
-	for m := first.In(levels.Manila).Month(); m == time.January || m == time.February; m = first.In(levels.Manila).Month() {
-		first = first.AddDate(0, 1, 0)
+// levelReviews is the clock ten minutes after the run of a 1st, the first of
+// so many in a row that can each have a review: none on a Monday, when
+// everyone is worked out again, and none 28 days after the one before, as
+// TestLevelMonthlyReview has it.
+func levelReviews(n int) time.Time {
+	for first := levelMonth(0, 0); ; first = first.AddDate(0, 1, 0) {
+		ok := true
+		for i := range n {
+			m := first.AddDate(0, i, 0)
+			ok = ok && m.Weekday() != time.Monday && (i == 0 || m.Month() != time.March)
+		}
+		if ok {
+			return first
+		}
 	}
-	return first.AddDate(0, n, 0)
 }
 
 // B46-4: a review that takes a level and will take another tells of both:
@@ -174,12 +181,12 @@ func levelReviewMonth(n int) time.Time {
 func TestReviewR12B6LevelDownAndWarned(t *testing.T) {
 	need(t)
 	levelRules(t, func(r *levels.Rules) { r.Mode = "on" })
-	id := levelFallen(t)
-	levelRunAt(t, levelReviewMonth(0), id)
+	id, first := levelFallen(t), levelReviews(2)
+	levelRunAt(t, first, id)
 	if n := msgs(t, id, "level.warn"); n != 1 {
 		t.Fatalf("told %d times before the first level", n)
 	}
-	levelRunAt(t, levelReviewMonth(1), id)
+	levelRunAt(t, first.AddDate(0, 1, 0), id)
 	u := leveled(t, "down a level, and another to come", id, 2, 30)
 	if u.WarnAt == nil || msgs(t, id, "level.down") != 1 || msgs(t, id, "level.warn") != 2 {
 		t.Fatalf("down a level, and another to come: down %d, warned %d", msgs(t, id, "level.down"), msgs(t, id, "level.warn"))
@@ -193,7 +200,7 @@ func TestReviewR12B6LevelReviewKeepsLater(t *testing.T) {
 	ctx := context.Background()
 	id, _ := customer(t)
 	levelPlus(t, id, 250)
-	clock := levelReviewMonth(0)
+	clock := levelReviews(1)
 	run := levels.Default().LastRun(clock)
 	// the 250 were given three minutes into the run
 	_, err := testApp.DB.Exec(ctx, `UPDATE growth_facts SET at = $2 WHERE customer_id = $1`, id, run.Add(3*time.Minute))
@@ -213,7 +220,7 @@ func TestReviewR12B6LevelReviewLate(t *testing.T) {
 	need(t)
 	ctx := context.Background()
 	id := levelFallen(t)
-	first := levelReviewMonth(3)
+	first := levelReviews(1)
 	month := levels.Day(first)
 	_, err := testApp.DB.Exec(ctx, `DELETE FROM level_runs WHERE day >= $1::date AND kind <> 'manual'`, month)
 	noErr(t, err)
@@ -253,7 +260,7 @@ func TestReviewR12B6LevelOneFails(t *testing.T) {
 		EXECUTE FUNCTION test_level_fails()`)
 	noErr(t, err)
 
-	clock := levelReviewMonth(5)
+	clock := levelReviews(1)
 	_, err = a.DB.Exec(ctx, `DELETE FROM level_dirty`)
 	noErr(t, err)
 	_, err = a.DB.Exec(ctx, `DELETE FROM level_runs WHERE day >= $1::date AND kind <> 'manual'`, levels.Day(clock))
