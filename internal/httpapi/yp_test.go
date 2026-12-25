@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"math/rand/v2"
+	"strings"
 	"testing"
 )
 
@@ -130,6 +131,10 @@ func TestYellowPagesOverHTTP(t *testing.T) {
 	}
 	if !seen {
 		t.Fatalf("the countries: %v", countries)
+	}
+	// the plaza's bar asks for the mode alone
+	if m := anon.want(200, "", "GET", "/yp/mode?country="+strings.ToLower(cc), nil); m["mode"] != "view" {
+		t.Fatalf("the mode: %v", m)
 	}
 	if len(admin.want(200, "", "GET", "/admin/community/yp-categories", nil)["categories"].([]any)) < 12 {
 		t.Fatal("the platform's categories")

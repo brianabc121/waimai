@@ -165,6 +165,14 @@ export const router = createRouter({
     { path: '/events/:code([A-Za-z0-9]{8})/edit', component: () => import('./views/meetups/MeetupForm.vue'), props: true },
     { path: '/events/:code([A-Za-z0-9]{8})/manage', component: () => import('./views/meetups/MeetupManage.vue'), props: true },
     { path: '/me/events', component: () => import('./views/meetups/MyMeetups.vue') },
+    // 黄页 (docs/YELLOW_PAGES_DESIGN.md §16.4): the plaza's channel, a city's category (HY63), an entry by its code
+    { path: '/directory', component: () => import('./views/yp/YpHome.vue') },
+    { path: '/directory/search', component: () => import('./views/yp/YpList.vue') },
+    { path: '/directory/:cc([a-z]{2})/:city/:cat?', component: () => import('./views/yp/YpList.vue'), props: true },
+    { path: '/directory/new', component: () => import('./views/yp/YpEdit.vue') },
+    { path: '/directory/:code([A-Za-z0-9]{8})', component: () => import('./views/yp/YpEntry.vue'), props: true },
+    { path: '/directory/:code([A-Za-z0-9]{8})/edit', component: () => import('./views/yp/YpEdit.vue'), props: true },
+    { path: '/me/directory', component: () => import('./views/yp/YpMine.vue') },
     { path: '/me/level', component: () => import('./views/me/MyLevel.vue') },
     { path: '/me/level/perks', component: () => import('./views/me/MyLevelPerks.vue') },
     { path: '/me/level/rules', component: () => import('./views/me/MyLevelRules.vue') },
@@ -382,6 +390,7 @@ export const router = createRouter({
         // the groups customers made (docs/USER_GROUP_DESIGN.md §10)
         { path: 'community/own-groups', component: () => import('./views/admin/community/CommunityOwnGroups.vue'), meta: { title: 'ad.ug.nav' } },
         { path: 'community/meetups', component: () => import('./views/admin/community/CommunityMeetups.vue'), meta: { title: 'ad.hz.nav' } },
+        { path: 'community/yp', component: () => import('./views/admin/community/CommunityYp.vue'), meta: { title: 'ad.yp.nav' } },
         { path: 'community/appeals', component: () => import('./views/admin/community/CommunityAppeals.vue'), meta: { title: 'cy.appeals' } },
         { path: 'community/words', component: () => import('./views/admin/community/CommunityWords.vue'), meta: { title: 'cy.words' } },
         { path: 'community/settings', component: () => import('./views/admin/community/CommunitySettings.vue'), meta: { title: 'cy.settings' } },
