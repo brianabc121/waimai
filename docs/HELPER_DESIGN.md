@@ -781,7 +781,7 @@ brian 2026-12-25 在决定卡上选“全部按推荐落实”（Q1–Q23 全按
 - 挑哪条（ZS42）：没办完的事 → 这一页的小技巧 → 哪页都能说的小技巧 → 新功能；用过的（`used:menu_import` 查这家店有没有导入过）、用不了的（`go` 那条按 `reach.ts` 算这个人用不了）、`at` 不在屏幕上的不说。“没办完”由页面自己告诉小河马（`web/src/help/todo.ts`，商家后台左侧已经在算的开店引导还差几步、等审批的申请数、今天的清单数），不另外问服务器。
 - 说多少（ZS44–ZS46）：按端的间隔和每天几句、当地日，一次停下一句；“知道了”和点了按钮这条不再说，没理（8 秒自己收起、或人开始动）7 天后最多再说一次、两次没理不再说，“×”永远不说；连续 3 句没理安静 7 天，面板里写“小河马最近很安静，想听提示点这里”。气泡上手指、鼠标、键盘焦点停着就不收（ZS48），读屏用礼貌播报。第一次开口先自我介绍（ZS49），“安静点”直接设成安静；自我介绍不算一句。
 - “⋯”菜单加“提示：偶尔 / 多一点 / 安静”（ZS50，多一点 = 间隔减半、每天多 2 句）。说过的话在面板打字框上面留一行，点它也能带我去。
-- 表（迁移 00443）：`helper_prefs` 加 `tips`、`quiet_until`、`ignored_run`、`intro_done`、`tips_day`、`tips_today`、`last_tip_at`；新表 `helper_tip_seen`（谁、哪条、说过几次、没理几次、最后一次、结果）。接口：顾客 `POST /customer/helper/tips`、员工 `POST /help/tips`（说了、点了、知道了、没理、别再说，服务器记次数和连续没理），`GET /merchant/branches/:bid/help/facts`（这家店用过什么），顾客的 `GET /customer/helper` 带上 `facts`（下过单没有）。顾客注销时一起删。
+- 表（迁移 00511）：`helper_prefs` 加 `tips`、`quiet_until`、`ignored_run`、`intro_done`、`tips_day`、`tips_today`、`last_tip_at`；新表 `helper_tip_seen`（谁、哪条、说过几次、没理几次、最后一次、结果）。接口：顾客 `POST /customer/helper/tips`、员工 `POST /help/tips`（说了、点了、知道了、没理、别再说，服务器记次数和连续没理），`GET /merchant/branches/:bid/help/facts`（这家店用过什么），顾客的 `GET /customer/helper` 带上 `facts`（下过单没有）。顾客注销时一起删。
 - 平台设置 `HELPER_TIPS_ON`（空着就是打开）和 `HELPER_TIP_LIMITS`（`idle:20,30,45 gap:3,5,10 day:3,5,2`，依次是顾客、商家后台和总部、工作台；空着就是这组），跟目录接口一起给（ETag 跟着变）；页面在第四批的“设置”标签。
 - 测试：`web/tests/helperidle.test.mjs`（自己的时钟测停下多久、不说的页面、间隔和每天几句、多一点、知道了/没理/别再说、连续 3 句没理安静 7 天、挑哪条，再拿真提示文件对着目录查一遍），在 `npm test` 和 `make help-check` 里跑；后端 `TestHelperTips`；`e2e/helper.cjs` 把发呆秒数调短，看到先自我介绍、再说本页的一条，“知道了”、下一条“带我去”，服务器记下了，“⋯ → 安静”以后不再说。
 
