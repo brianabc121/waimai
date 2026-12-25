@@ -28,18 +28,18 @@
     "ar": "الحد الأدنى {amt}"
   },
   "gallery.fav": {
-    "zh": "收藏这家店",
-    "zh-Hant": "收藏這家店",
-    "en": "Save this store",
-    "vi": "Lưu cửa hàng này",
-    "th": "บันทึกร้านนี้",
-    "my": "ဤဆိုင်ကို သိမ်းမည်",
-    "km": "រក្សាទុកហាងនេះ",
-    "fr": "Enregistrer cette boutique",
-    "es": "Guardar esta tienda",
-    "ru": "Сохранить магазин",
-    "ja": "このお店をお気に入りに",
-    "ar": "حفظ هذا المتجر"
+    "zh": "关注这家店",
+    "zh-Hant": "關注這家店",
+    "en": "Follow this store",
+    "vi": "Theo dõi cửa hàng này",
+    "th": "ติดตามร้านนี้",
+    "my": "ဤဆိုင်ကို ဖော်လိုလုပ်မည်",
+    "km": "តាមដានហាងនេះ",
+    "fr": "Suivre cette boutique",
+    "es": "Seguir esta tienda",
+    "ru": "Подписаться на магазин",
+    "ja": "このお店をフォロー",
+    "ar": "متابعة هذا المتجر"
   },
   "gallery.cats": {
     "zh": "商品分类",

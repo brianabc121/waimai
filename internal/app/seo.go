@@ -66,7 +66,7 @@ func (a *App) hostOrigin(site *Site, host, reqOrigin string) string {
 // PrivatePage says whether the path is one search engines must keep out of
 // (§5.1, §9.2): ordering, orders, sign-in, the back offices, anything with
 // a token in its address. deploy/nginx.conf has the same list.
-var privatePage = regexp.MustCompile(`^/(merchant|admin|kitchen|work|rider|login|signup|account|me|messages|orders|checkout|o|t|q|screen|ipad|chat|g|j|groups|ticket|go|group-orders)(/|$)|^/(mall/)?s/[^/]+/checkout|^/market/(new|[0-9]+/edit)(/|$)|^/plaza/(write|edit)(/|$)|^/events/(new|[A-Za-z0-9]{8}/(edit|manage))(/|$)|^/news/preview/`)
+var privatePage = regexp.MustCompile(`^/(merchant|admin|kitchen|work|rider|login|signup|account|me|messages|orders|checkout|o|t|q|screen|ipad|chat|g|j|groups|ticket|go|group-orders)(/|$)|^/(mall/)?s/[^/]+/checkout|^/market/(new|[0-9]+/edit)(/|$)|^/plaza/(write|edit)(/|$)|^/events/(new|[A-Za-z0-9]{8}/(edit|manage))(/|$)|^/news/preview/|^/directory/(new|search|[A-Za-z0-9]{8}/edit)(/|$)`)
 
 func PrivatePage(path string) bool {
 	_, rest := splitLang(path)
@@ -122,7 +122,7 @@ var robotsPrivate = []string{"/merchant", "/admin", "/kitchen", "/work", "/rider
 	"/orders", "/checkout", "/mall/s/*/checkout", "/s/*/checkout", "/o$", "/o/", "/t$", "/t/", "/q$", "/q/", "/screen", "/ipad", "/chat$", "/chat/",
 	"/g$", "/g/", "/j$", "/j/", "/groups$", "/groups/", "/ticket$", "/ticket/", "/go$", "/go/", "/group-orders", "/market/new", "/market/*/edit", "/plaza/write", "/plaza/edit$", "/plaza/edit/",
 	"/events/new", "/events/*/edit", "/events/*/manage",
-	"/news/preview/"}
+	"/news/preview/", "/directory/new", "/directory/search", "/directory/*/edit"}
 
 // ---- a store's address ----
 
@@ -301,7 +301,7 @@ func (a *App) Sitemap(ctx context.Context, host, reqOrigin, path string) (doc st
 }
 
 // mallSitemaps are the mall's sitemaps but the news's.
-var mallSitemaps = []string{"/sitemap-mall.xml", "/sitemap-stores.xml", "/sitemap-jobs.xml", "/sitemap-market.xml", "/sitemap-plaza.xml", "/sitemap-events.xml", fxSitemapPath}
+var mallSitemaps = []string{"/sitemap-mall.xml", "/sitemap-stores.xml", "/sitemap-jobs.xml", "/sitemap-market.xml", "/sitemap-plaza.xml", "/sitemap-events.xml", fxSitemapPath, "/sitemap-directory.xml"}
 
 // mallSitemap is what a sitemap of the mall lists; ok is false for another path.
 func (a *App) mallSitemap(ctx context.Context, path, origin, reqOrigin string) ([]smURL, bool, error) {
@@ -335,6 +335,9 @@ func (a *App) mallSitemap(ctx context.Context, path, origin, reqOrigin string) (
 	case fxSitemapPath:
 		// 汇率 (docs/EXCHANGE_RATE_DESIGN.md §14)
 		urls, err = a.fxSitemapURLs(ctx, origin)
+	case "/sitemap-directory.xml":
+		// 黄页 (docs/YELLOW_PAGES_DESIGN.md HY63)
+		urls, err = a.ypURLs(ctx, origin)
 	default:
 		return nil, false, nil
 	}

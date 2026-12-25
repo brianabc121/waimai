@@ -80,7 +80,7 @@ function how(c: TgClick): string {
             <tr v-for="c in rows" :key="c.id" data-testid="tg-cl-row" :data-reason="c.reason || undefined" :data-charged="c.charged && !c.backed_at ? '1' : undefined"
               :class="{ free: !c.charged || c.backed_at }">
               <td class="nowrap">{{ when(c.at) }}<div v-if="!brand && brands.length > 1" class="small muted">{{ c.brand_name }}</div></td>
-              <td class="nowrap">{{ t('tg.cl.at', { n: c.slot }) }}</td>
+              <td class="nowrap">{{ c.kind === 'search' ? t('tg.cl.at_search', { w: c.term, n: c.slot }) : c.kind === 'services' ? t('tg.cl.at_services', { n: c.slot }) : t('tg.cl.at', { n: c.slot }) }}</td>
               <td class="r">{{ m(c.bid, c) }}</td>
               <td class="nowrap mono">{{ hundredths(c.quality) }} = {{ hundredths(c.e) }} × {{ hundredths(c.c) }} × {{ hundredths(c.r) }}</td>
               <td class="r">{{ c.next_score ? tgScore(c.next_score) : t('tg.cl.nobody') }}</td>

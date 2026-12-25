@@ -58,8 +58,10 @@ type FollowList struct {
 	Fans   int    `json:"fans"`
 	// NewFans: followers since the reader's own list of them was last read
 	NewFans int `json:"new_fans,omitempty"`
-	// Mine: the lists are the reader's own
-	Mine bool `json:"mine,omitempty"`
+	// Mine: the lists are the reader's own; Public: and others may read
+	// them too (GS17), which the page says under them
+	Mine   bool `json:"mine,omitempty"`
+	Public bool `json:"public,omitempty"`
 }
 
 // FollowListQuery is which list, and what of it.
@@ -129,13 +131,15 @@ func (a *App) followList(ctx context.Context, owner, reader int64, q FollowListQ
 	out := &FollowList{Rows: []FollowRow{}, Mine: own}
 	var seen *time.Time
 	// how long each list is: the stores as the list has them, those still open
-	if err := a.DB.QueryRow(ctx, `SELECT cp.followers, cp.fans_seen_at, (SELECT count(*) FROM customer_follows f WHERE f.follower_id = cp.customer_id),
+	var public bool
+	if err := a.DB.QueryRow(ctx, `SELECT cp.followers, cp.fans_seen_at, cp.lists_public, (SELECT count(*) FROM customer_follows f WHERE f.follower_id = cp.customer_id),
 			(SELECT count(*) FROM customer_favorites f JOIN brands br ON br.id = f.brand_id AND br.status = 'active'
 				JOIN branches b ON b.id = br.branch_id AND b.deleted_at IS NULL WHERE f.customer_id = cp.customer_id
 				AND EXISTS (SELECT 1 FROM merchants m WHERE m.id = b.merchant_id AND m.deleted_at IS NULL))
-		FROM community_profiles cp WHERE cp.customer_id=$1`, owner).Scan(&out.Fans, &seen, &out.People, &out.Stores); err != nil {
+		FROM community_profiles cp WHERE cp.customer_id=$1`, owner).Scan(&out.Fans, &seen, &public, &out.People, &out.Stores); err != nil {
 		return nil, err
 	}
+	out.Public = own && public
 	if own {
 		if err := a.DB.QueryRow(ctx, `SELECT count(*) FROM customer_follows f
 			WHERE f.target_id=$1 AND ($2::timestamptz IS NULL OR f.created_at > $2)`, owner, seen).Scan(&out.NewFans); err != nil {

@@ -35,7 +35,7 @@ func (s *Server) seoRoutes(r *gin.Engine) {
 	both("/__page", s.page)
 	both("/robots.txt", s.robots)
 	for _, p := range []string{"/sitemap.xml", "/sitemap-mall.xml", "/sitemap-stores.xml", "/sitemap-jobs.xml", "/sitemap-market.xml", "/sitemap-plaza.xml",
-		"/sitemap-events.xml", "/sitemap-news.xml", "/sitemap-news-archive.xml", "/sitemap-news-pages.xml"} {
+		"/sitemap-events.xml", "/sitemap-directory.xml", "/sitemap-news.xml", "/sitemap-news-archive.xml", "/sitemap-news-pages.xml"} {
 		both(p, s.sitemap)
 	}
 }
