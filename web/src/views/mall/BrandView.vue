@@ -14,7 +14,8 @@ import { cart, useCart } from '../../cart'
 import { storePath } from '../../site'
 import { pageTitle } from '../../seo'
 import MePage from '../me/MePage.vue'
-import { isFavorite, setFavorite } from '../me/me'
+import { count, followError, followStore, storeFollow } from '../../follows'
+import '../me/me' // its texts (mf.*)
 import { loadCustomer, loginRoute } from '../../customer'
 import { ApiError } from '../../api'
 import { goneStatus } from '../../httpStatus'
@@ -50,20 +51,21 @@ async function load() {
 }
 watch(() => [props.slug, spot.value?.lat, spot.value?.lng, locale.value].join('|'), () => void load(), { immediate: true })
 
-// keeping the brand: kept at any outlet is kept at all of them (§8.3); the
-// calls go by an outlet's address
-const favorite = ref(false)
+// following the brand (what "收藏" was, docs/FOLLOW_DESIGN.md GS3): followed
+// at any outlet is followed at all of them (§8.3); the calls go by an
+// outlet's address. Its followers are those of every outlet together (GS50).
+const favorite = ref(false), followers = ref<number | null>(null)
 const toast = ref('')
 const favSlug = computed(() => chosen.value || page.value?.outlets[0]?.slug || '')
-watch(favSlug, sl => { if (sl) void isFavorite(sl).then(on => { favorite.value = on }).catch(() => null) })
+watch(favSlug, sl => { if (sl) void storeFollow(sl).then(f => { favorite.value = !!f.followed; followers.value = f.followers }).catch(() => null) })
 async function toggleFavorite() {
   if (!(await loadCustomer())) { void router.push(loginRoute(`/mall/b/${props.slug}`)); return }
   try {
-    await setFavorite(favSlug.value, !favorite.value)
-    favorite.value = !favorite.value
+    const st = await followStore(favSlug.value, !favorite.value, 'store')
+    favorite.value = st.followed; followers.value = st.followers
     toast.value = t(favorite.value ? 'ls.fv.on' : 'ls.fv.off', { brand: name.value })
-    setTimeout(() => { toast.value = '' }, 2000)
-  } catch { /* stays as it was */ }
+  } catch (e) { toast.value = followError(e) }
+  setTimeout(() => { toast.value = '' }, 2000)
 }
 
 const name = computed(() => page.value ? pick(page.value.name, page.value.name_en) : '')
@@ -99,6 +101,7 @@ function go() {
             <span data-testid="brand-outlets">{{ t('ls.bp.outlets', { n: page.outlets.length + page.far }) }}</span>
             <template v-if="page.rating != null"> · <b class="rate">★ {{ page.rating.toFixed(1) }}</b></template>
             <template v-if="page.reviews"> · <span data-testid="brand-reviews">{{ t('ls.bp.reviews', { n: page.reviews }) }}</span></template>
+            <template v-if="followers != null"> · <span data-testid="brand-fans">{{ t('fo.fans_n', { n: count(followers) }) }}</span></template>
           </p>
           <p v-if="page.intro" class="intro">{{ page.intro }}</p>
         </div>

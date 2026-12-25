@@ -1,7 +1,9 @@
 <script setup lang="ts">
-// The stores the customer keeps, and the ones they have ordered from. With no
-// store remembered on this device, "home" leads here too, so the page is open
-// to someone who is not logged in.
+// "我的关注" ("我的收藏" until docs/FOLLOW_DESIGN.md GS3, GS37): the stores the
+// customer follows, and the ones they have ordered from; a line on top leads
+// to the people they follow and their followers. With no store remembered on
+// this device, "home" leads here too, so the page is open to someone who is
+// not logged in.
 import { storePath } from '../../site'
 import { computed, ref, watch } from 'vue'
 import { pick, t, sn } from '../../i18n'
@@ -10,6 +12,7 @@ import MeIntro from './MeIntro.vue'
 import MePage from './MePage.vue'
 import { describe, me, myStores, setFavorite, type MyStore } from './me'
 import '../../mallBrand' // its texts (ls.fv.*)
+import '../../follows' // fo.me_people
 
 const stores = ref<MyStore[] | null>(null)
 const error = ref('')
@@ -43,6 +46,7 @@ async function toggle(s: MyStore) {
     <div v-if="error" class="banner bad">{{ error }}</div>
     <div v-if="!me.profile" class="card empty">{{ t('mf.no_store') }}<br /><router-link to="/account/login?next=/me/favorites" class="btn primary" style="margin-top:14px">{{ t('me.login') }}</router-link></div>
     <template v-else-if="stores">
+      <div class="card me-rows"><router-link to="/plaza/following/list" data-testid="fav-people">{{ t('fo.me_people') }}<span class="v">›</span></router-link></div>
       <div v-if="!kept.length" class="card empty" data-testid="fav-empty">{{ t(visited.length ? 'mf.none' : 'mf.no_store') }}</div>
       <div v-else class="card list">
         <div v-for="s in kept" :key="s.slug" class="store" :data-chain="s.chain?.slug" data-testid="fav-store">
