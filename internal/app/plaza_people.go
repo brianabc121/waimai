@@ -52,6 +52,9 @@ type PersonPage struct {
 	Mine       bool       `json:"mine,omitempty"`
 	// Blocked: the reader blocked them
 	Blocked bool `json:"blocked,omitempty"`
+	// Follow: the numbers under their name and the follow button
+	// (docs/FOLLOW_DESIGN.md GS15, GS48); nil on a page that is not public
+	Follow *PersonFollow `json:"follow,omitempty"`
 }
 
 // PersonPageOf is a customer's page as the reader may see it.
@@ -70,6 +73,9 @@ func (a *App) PersonPageOf(ctx context.Context, v PostViewer, handle string, off
 		return out, nil
 	}
 	id := s.id
+	if out.Follow, err = a.personFollow(ctx, v, s); err != nil {
+		return nil, err
+	}
 	if err := a.DB.QueryRow(ctx, `SELECT count(*), coalesce(sum(likes), 0) FROM posts p WHERE p.customer_id=$1 AND `+s.status+s.window, id).
 		Scan(&out.Posts, &out.Likes); err != nil {
 		return nil, err
@@ -143,6 +149,15 @@ type Privacy struct {
 	// FarOn: the platform has hot posts read further away, so the switch
 	// means something (read only)
 	FarOn bool `json:"far_on"`
+	// following (docs/FOLLOW_DESIGN.md GS66): FollowOK, others may follow
+	// them; ListsPublic, others may open the lists of whom they follow and
+	// who follows them (off unless they say so); SuggestOK, they may be
+	// suggested to others; FansNotify, they are told of new followers. Left
+	// out of a change, each stays.
+	FollowOK    *bool `json:"follow_ok"`
+	ListsPublic *bool `json:"lists_public"`
+	SuggestOK   *bool `json:"suggest_ok"`
+	FansNotify  *bool `json:"fans_notify"`
 }
 
 // PrivacyOf answers a customer's settings.
@@ -150,9 +165,11 @@ func (a *App) PrivacyOf(ctx context.Context, customerID int64) (*Privacy, error)
 	if _, err := communityProfile(ctx, a.DB, customerID); err != nil {
 		return nil, err
 	}
-	p := &Privacy{Search: new(bool), ShopsSee: new(bool), DM: new(bool), Far: new(bool)}
-	err := a.DB.QueryRow(ctx, `SELECT visibility, show_city, show_stores, search_ok, shops_see, dm_ok, far_ok FROM community_profiles WHERE customer_id=$1`, customerID).
-		Scan(&p.Visibility, &p.ShowCity, &p.ShowStores, p.Search, p.ShopsSee, p.DM, p.Far)
+	p := &Privacy{Search: new(bool), ShopsSee: new(bool), DM: new(bool), Far: new(bool),
+		FollowOK: new(bool), ListsPublic: new(bool), SuggestOK: new(bool), FansNotify: new(bool)}
+	err := a.DB.QueryRow(ctx, `SELECT visibility, show_city, show_stores, search_ok, shops_see, dm_ok, far_ok,
+			follow_ok, lists_public, suggest_ok, fans_notify FROM community_profiles WHERE customer_id=$1`, customerID).
+		Scan(&p.Visibility, &p.ShowCity, &p.ShowStores, p.Search, p.ShopsSee, p.DM, p.Far, p.FollowOK, p.ListsPublic, p.SuggestOK, p.FansNotify)
 	if err != nil {
 		return nil, err
 	}
@@ -174,8 +191,11 @@ func (a *App) SavePrivacy(ctx context.Context, customerID int64, in Privacy) (*P
 	}
 	err := a.inTx(ctx, func(tx pgx.Tx) error {
 		if _, err := tx.Exec(ctx, `UPDATE community_profiles SET visibility=$2, show_city=$3, show_stores=$4, search_ok=coalesce($5, search_ok),
-			shops_see=coalesce($6, shops_see), dm_ok=coalesce($7, dm_ok), far_ok=coalesce($8, far_ok) WHERE customer_id=$1`,
-			customerID, in.Visibility, in.ShowCity, in.ShowStores, in.Search, in.ShopsSee, in.DM, in.Far); err != nil {
+			shops_see=coalesce($6, shops_see), dm_ok=coalesce($7, dm_ok), far_ok=coalesce($8, far_ok),
+			follow_ok=coalesce($9, follow_ok), lists_public=coalesce($10, lists_public), suggest_ok=coalesce($11, suggest_ok),
+			fans_notify=coalesce($12, fans_notify) WHERE customer_id=$1`,
+			customerID, in.Visibility, in.ShowCity, in.ShowStores, in.Search, in.ShopsSee, in.DM, in.Far,
+			in.FollowOK, in.ListsPublic, in.SuggestOK, in.FansNotify); err != nil {
 			return err
 		}
 		if in.Far == nil || *in.Far {
@@ -283,8 +303,14 @@ func (a *App) Block(ctx context.Context, customerID int64, handle string, on boo
 	if n >= 1000 {
 		return ErrValidation("the block list is full")
 	}
-	_, err := a.DB.Exec(ctx, `INSERT INTO customer_blocks (customer_id, blocked_id) VALUES ($1,$2) ON CONFLICT DO NOTHING`, customerID, id)
-	return err
+	// blocking ends the follows between the two, both ways; neither is told
+	// (docs/FOLLOW_DESIGN.md GS5, GS68)
+	return a.inTx(ctx, func(tx pgx.Tx) error {
+		if _, err := tx.Exec(ctx, `INSERT INTO customer_blocks (customer_id, blocked_id) VALUES ($1,$2) ON CONFLICT DO NOTHING`, customerID, id); err != nil {
+			return err
+		}
+		return unfollowBoth(ctx, tx, customerID, id)
+	})
 }
 
 // HideBrand hides a store's posts from the customer in the plaza ("不看这家店"), or shows them again.
@@ -548,6 +574,11 @@ func (a *App) CloseAccount(ctx context.Context, customerID int64, confirm string
 			}
 		}
 		if err := a.leaveAllMeetups(ctx, tx, customerID); err != nil {
+			return err
+		}
+		// who they follow and who follows them, and the numbers of the others
+		// (docs/FOLLOW_DESIGN.md GS11, GS71)
+		if err := dropFollowsOf(ctx, tx, customerID); err != nil {
 			return err
 		}
 		for _, q := range []string{
