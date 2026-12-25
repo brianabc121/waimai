@@ -326,6 +326,7 @@ func TestImageRefsComplete(t *testing.T) {
 		"option_templates.icon":    true, // an emoji
 		"hq_option_templates.icon": true, // an emoji
 		"store_categories.icon":    true, // an emoji
+		"yp_categories.icon":       true, // an emoji (docs/YELLOW_PAGES_DESIGN.md)
 		"hire_industries.icon":     true, // the name of a drawn icon (docs/OPEN_HIRING_DESIGN.md §3)
 		"hire_posts.poster":        true, // store or person (docs/OPEN_HIRING_DESIGN.md §4)
 		"hire_posts.poster_name":   true, // what a person posting a job goes by
