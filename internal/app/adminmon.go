@@ -63,6 +63,9 @@ type WorkerStatus struct {
 	Instances []WorkerInstance `json:"instances"`
 	Tasks     []WorkerTask     `json:"tasks"`
 	Queue     QueueStats       `json:"queue"`
+	// Faults are the amounts worked out once and kept that did not match
+	// when they were compared (docs/RECOMPUTE_DESIGN.md 5.1).
+	Faults []StoredFault `json:"faults"`
 }
 
 // jobState is the status shown to administrators: a pending job whose lease
@@ -146,6 +149,10 @@ func (a *App) WorkerStatus(ctx context.Context) (*WorkerStatus, error) {
 	err = a.DB.QueryRow(ctx, `SELECT coalesce(extract(epoch FROM now() - min(run_at)), 0)::int FROM jobs j
 		WHERE j.status = 'pending' AND j.run_at <= now() AND (j.locked_until IS NULL OR j.locked_until < now())`).
 		Scan(&out.Queue.OldestWaitSeconds)
+	if err != nil {
+		return nil, err
+	}
+	out.Faults, err = a.StoredFaults(ctx)
 	return out, err
 }
 

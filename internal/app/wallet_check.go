@@ -476,8 +476,7 @@ func (a *App) WalletCheckDue(ctx context.Context) (int, error) {
 // to WALLET_ALERT_WEBHOOK (at most once every 6 hours while the problem
 // lasts) and the red banner on every platform page (LastWalletCheck).
 func (a *App) walletAlarm(ctx context.Context, runID int64, bad []string) {
-	url := a.walletAlertURL()
-	if url == "" {
+	if a.walletAlertURL() == "" {
 		return
 	}
 	var recent bool
@@ -490,26 +489,43 @@ func (a *App) walletAlarm(ctx context.Context, runID int64, bad []string) {
 		shown = shown[:10]
 	}
 	text := fmt.Sprintf("河马点餐：余额账本核对发现 %d 个问题（第 %d 次核对）\n%s", len(bad), runID, strings.Join(shown, "\n"))
-	body, _ := json.Marshal(map[string]any{"text": text, "content": text, "problems": bad, "run": runID})
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(body))
-	if err != nil {
-		log.Printf("wallet alarm: %v", err)
-		return
-	}
-	req.Header.Set("Content-Type", "application/json")
-	res, err := (&http.Client{Timeout: 10 * time.Second}).Do(req)
-	if err != nil {
-		log.Printf("wallet alarm: %v", err)
-		return
-	}
-	res.Body.Close()
-	if res.StatusCode >= 300 {
-		log.Printf("wallet alarm: webhook answered %d", res.StatusCode)
+	if !a.tellWebhook(ctx, "wallet alarm", map[string]any{"text": text, "content": text, "problems": bad, "run": runID}) {
 		return
 	}
 	if _, err := a.DB.Exec(ctx, `UPDATE wallet_check_runs SET alerted_at = now() WHERE id=$1`, runID); err != nil {
 		log.Printf("wallet alarm: %v", err)
 	}
+}
+
+// tellWebhook posts to the platform's alert webhook (WALLET_ALERT_WEBHOOK) and
+// says whether it was taken; what goes wrong is logged under what.
+func (a *App) tellWebhook(ctx context.Context, what string, body map[string]any) bool {
+	url := a.walletAlertURL()
+	if url == "" {
+		return false
+	}
+	b, err := json.Marshal(body)
+	if err != nil {
+		log.Printf("%s: %v", what, err)
+		return false
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(b))
+	if err != nil {
+		log.Printf("%s: %v", what, err)
+		return false
+	}
+	req.Header.Set("Content-Type", "application/json")
+	res, err := (&http.Client{Timeout: 10 * time.Second}).Do(req)
+	if err != nil {
+		log.Printf("%s: %v", what, err)
+		return false
+	}
+	res.Body.Close()
+	if res.StatusCode >= 300 {
+		log.Printf("%s: webhook answered %d", what, res.StatusCode)
+		return false
+	}
+	return true
 }
 
 func (a *App) walletAlertURL() string {

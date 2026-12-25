@@ -53,6 +53,10 @@ var workerTasks = []struct {
 	{"fee_notes", cleanupInterval},
 	{"fee_watch", cleanupInterval},
 	{"wallet_check", walletCheckInterval},
+	// what is worked out once and kept: the members something changed for,
+	// and each night's comparison (docs/RECOMPUTE_DESIGN.md 5.1)
+	{"member_totals", workerTick},
+	{"stored_check", storedCheckInterval},
 	{"opening_reminders", cleanupInterval},
 	{"new_stores", cleanupInterval},
 	{"ai_relay_check", relayCheckInterval},
@@ -170,6 +174,7 @@ type Worker struct {
 	startedAt       time.Time
 	lastCleanup     time.Time
 	lastBooks       time.Time
+	lastStored      time.Time
 	lastAttribution time.Time
 	lastTrips       time.Time
 	lastDomains     time.Time
@@ -262,6 +267,7 @@ func (w *Worker) Tick(ctx context.Context) {
 	w.tickJobs(ctx)
 	w.tickSlow(ctx)
 	w.tickBooks(ctx)
+	w.tickStored(ctx)
 	w.tickOrders(ctx)
 }
 
@@ -347,6 +353,17 @@ func (w *Worker) tickBooks(ctx context.Context) {
 	w.runTask(ctx, "fee_watch", a.FeeWatch)
 	w.runTask(ctx, "wallet_check", a.WalletCheckDue)
 	w.lastBooks = time.Now()
+}
+
+// tickStored is the lane of the numbers worked out once and kept
+// (docs/RECOMPUTE_DESIGN.md 5.1): the lists that sort by them are as far
+// behind the orders as this lane is, so it waits for nothing else.
+func (w *Worker) tickStored(ctx context.Context) {
+	w.runTask(ctx, "member_totals", w.app.SettleMemberTotals)
+	if time.Since(w.lastStored) > cleanupInterval {
+		w.runTask(ctx, "stored_check", w.app.StoredCheckDue)
+		w.lastStored = time.Now()
+	}
 }
 
 // tickSlow is the loop of the housekeeping that may take a while; the
@@ -530,7 +547,7 @@ func (a *App) RunWorker(ctx context.Context, logf func(string, ...any), embedded
 	w := a.NewWorker(logf, embedded)
 	defer w.Stop()
 	var lanes sync.WaitGroup
-	for _, tick := range []func(context.Context){w.tickJobs, w.tickSlow, w.tickBooks, w.tickLong, w.tickMedia, w.tickVideo} {
+	for _, tick := range []func(context.Context){w.tickJobs, w.tickSlow, w.tickBooks, w.tickStored, w.tickLong, w.tickMedia, w.tickVideo} {
 		lanes.Go(func() { loop(ctx, tick) })
 	}
 	loop(ctx, w.tickOrders)
