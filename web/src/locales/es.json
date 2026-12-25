@@ -22054,7 +22054,7 @@
  "tg.o.new":"Iniciar una campaña",
  "tg.o.stop":"Desactivar",
  "tg.o.stop_ask":"¿Desactivar la campaña de «{b}»? Sus anuncios se detienen de inmediato; el crédito se queda.",
- "tg.o.chain":"Las marcas de cadena tendrán su campaña junto con las páginas de la sede central",
+ "tg.o.chain":"Marca de la sede central: su campaña la abre la sede, y sus clics y gastos se consultan allí",
  "tg.s.on":"Activa",
  "tg.s.off":"Desactivada",
  "tg.s.paused":"Pausada por la plataforma",
@@ -22109,7 +22109,6 @@
  "tg.e.TG_BID_LOW":"La puja no puede ser menor que el precio mínimo de {v}",
  "tg.e.TG_BUDGET_LOW":"El presupuesto diario es de al menos {v}",
  "tg.e.TG_NOT_HERE":"La plataforma aún no fijó un precio mínimo para su país",
- "tg.e.TG_CHAIN_LATER":"Las marcas de cadena tendrán su campaña junto con las páginas de la sede central",
  "tg.e.TG_CURRENCY":"La tienda cambió de moneda, así que esta campaña no puede cambiar: desactívela",
  "tg.cl.brand_all":"Todas las marcas",
  "tg.cl.day":"Día",
@@ -22994,5 +22993,10 @@
  "tg.ad.rp.thanks":"Gracias: la plataforma lo revisará.",
  "tg.ad.rp.pick":"Elige un motivo",
  "tg.ad.rp.old":"Este anuncio se mostró hace demasiado tiempo: recarga la página y vuelve a denunciarlo",
- "tg.e.TG_REPORTED":"Ya denunciaste este anuncio hoy"
+ "tg.e.TG_REPORTED":"Ya denunciaste este anuncio hoy",
+ "tg.o.to_hq":"Abrir la sede central",
+ "tg.o.outlets":"{n} sucursales",
+ "tg.s.chain":"Sede central",
+ "tg.hq.hint":"Las campañas de las marcas de la sede central: una por marca; el anuncio muestra la sucursal más cercana que entrega al cliente y cada clic se registra en esa sucursal; el crédito publicitario es uno para todo el negocio. Las marcas propias de cada tienda tienen su campaña en el panel de esa tienda.",
+ "tg.e.TG_CHAIN_HQ":"La campaña de una marca de la sede central solo se abre desde la sede"
 }

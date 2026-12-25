@@ -38,8 +38,9 @@ const keyHeadOffice = "/api/v1/hq/"
 // keyHQNeverParts and keyHQNeverRoutes: at the head office a key never
 // gives roles, adds people or sets the stores' permissions, opens or closes
 // a store, reads a price list with the platform's model or accepts the
-// stored value terms for the merchant (§6.3).
-var keyHQNeverParts = []string{"/roles", "/people", "/perms", "/staff", "/image-imports", "/stored/terms"}
+// stored value terms for the merchant (§6.3). Nor the head office brands'
+// ads and their 推广金, as at a store (docs/MALL_ADS_DESIGN.md §17, §18.7).
+var keyHQNeverParts = []string{"/roles", "/people", "/perms", "/staff", "/image-imports", "/stored/terms", "/tg/"}
 
 var keyHQNeverRoutes = map[string]bool{
 	"POST /api/v1/hq/:mid/stores":                true,

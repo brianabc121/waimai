@@ -8,11 +8,12 @@ import { computed, onMounted, ref } from 'vue'
 import { get } from '../api'
 import { locale, money, t } from '../i18n'
 import { latest } from '../retry'
-import { session } from '../session'
 import { type TgBill, type TgBrandPlan, type TgData, type TgDataRow, type TgPlansPage, tgTimes } from '../tg'
 import { dayOf } from './staff/time'
+import { useTgWhere } from '../tgWhere'
 
-const base = `/merchant/branches/${session.branchId!}/tg`
+const where = useTgWhere()
+const base = where.base
 const MOST = 92
 const brands = ref<TgBrandPlan[]>([])
 const brand = ref(0), by = ref<'day' | 'place'>('day'), from = ref(''), to = ref('')

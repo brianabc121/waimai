@@ -22054,7 +22054,7 @@
  "tg.o.new":"Bắt đầu chiến dịch",
  "tg.o.stop":"Tắt",
  "tg.o.stop_ask":"Tắt chiến dịch của “{b}”? Quảng cáo dừng ngay; tín dụng vẫn giữ nguyên.",
- "tg.o.chain":"Chiến dịch của thương hiệu chuỗi sẽ mở cùng trang trụ sở chính",
+ "tg.o.chain":"Thương hiệu của trụ sở chính: chiến dịch do trụ sở chính mở, xem lượt nhấp và chi tiêu ở trang trụ sở chính",
  "tg.s.on":"Đang chạy",
  "tg.s.off":"Đã tắt",
  "tg.s.paused":"Nền tảng tạm dừng",
@@ -22109,7 +22109,6 @@
  "tg.e.TG_BID_LOW":"Giá đặt không được thấp hơn giá sàn {v}",
  "tg.e.TG_BUDGET_LOW":"Ngân sách ngày tối thiểu {v}",
  "tg.e.TG_NOT_HERE":"Nền tảng chưa đặt giá sàn cho nước bạn",
- "tg.e.TG_CHAIN_LATER":"Chiến dịch của thương hiệu chuỗi sẽ mở cùng trang trụ sở chính",
  "tg.e.TG_CURRENCY":"Cửa hàng đã đổi tiền tệ nên không thể sửa chiến dịch này: hãy tắt nó",
  "tg.cl.brand_all":"Tất cả thương hiệu",
  "tg.cl.day":"Ngày",
@@ -22994,5 +22993,10 @@
  "tg.ad.rp.thanks":"Cảm ơn bạn: nền tảng sẽ xem xét.",
  "tg.ad.rp.pick":"Chọn một lý do",
  "tg.ad.rp.old":"Quảng cáo này hiện đã quá lâu: hãy tải lại trang rồi báo cáo lại",
- "tg.e.TG_REPORTED":"Hôm nay bạn đã báo cáo quảng cáo này rồi"
+ "tg.e.TG_REPORTED":"Hôm nay bạn đã báo cáo quảng cáo này rồi",
+ "tg.o.to_hq":"Mở trụ sở chính",
+ "tg.o.outlets":"{n} chi nhánh",
+ "tg.s.chain":"Trụ sở chính",
+ "tg.hq.hint":"Đây là chiến dịch của các thương hiệu trụ sở chính: mỗi thương hiệu một chiến dịch, quảng cáo hiện chi nhánh gần nhất giao được tới khách, mỗi lượt nhấp được ghi ở chi nhánh đó; tín dụng quảng cáo dùng chung cho cả doanh nghiệp. Thương hiệu riêng của từng cửa hàng có chiến dịch trong trang quản lý của cửa hàng đó.",
+ "tg.e.TG_CHAIN_HQ":"Chiến dịch của thương hiệu trụ sở chính chỉ mở được ở trang trụ sở chính"
 }

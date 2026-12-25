@@ -14,14 +14,15 @@ import { ApiError, get, post, put } from '../api'
 import { exactMinor } from '../amountText'
 import { money, t } from '../i18n'
 import { latest } from '../retry'
-import { isOwner, session } from '../session'
 import { type TgEstimate, type TgGuess, type TgKind, type TgPlanInput, type TgPlansPage, type TgWord, hundredths, tgError, tgPart } from '../tg'
 import '../tgAd' // the customer's words for the preview (tg.ad.*)
 import { clock, dayOf } from './staff/time'
+import { useTgWhere } from '../tgWhere'
 
 const props = defineProps<{ brand?: number }>()
 const emit = defineEmits<{ (e: 'go', tab: string, brand?: number): void }>()
-const base = `/merchant/branches/${session.branchId!}/tg`
+const where = useTgWhere()
+const base = where.base
 const page = ref<TgPlansPage | null>(null)
 const error = ref(''), notice = ref(''), busy = ref(false)
 const ideas = ref<string[]>([])
@@ -39,7 +40,7 @@ onMounted(load)
 const WORDS_MAX = 30
 const cur = computed(() => page.value?.currency ?? '')
 const m = (v: number) => money(v, cur.value)
-const owner = computed(() => isOwner())
+const owner = computed(() => where.owner)
 const brandID = ref(0)
 const brand = computed(() => page.value?.brands.find(b => b.brand_id === brandID.value) ?? null)
 const plan = computed(() => brand.value?.plan ?? null)
