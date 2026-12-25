@@ -181,7 +181,11 @@ func TestReviewR12B3WastePageOfABrand(t *testing.T) {
 		noErr(t, err)
 		checked(t, fmt.Sprintf("closed %d", i), o.ID)
 		if i == 1 {
+			// the page's question alone: put back after, its member is of the
+			// first brand (D15, which every order is checked for at the end)
+			first := o.BrandID
 			tamper(t, `UPDATE orders SET brand_id=$2 WHERE id=$1`, o.ID, second)
+			t.Cleanup(func() { tamper(t, `UPDATE orders SET brand_id=$2 WHERE id=$1`, o.ID, first) })
 		}
 	}
 	tz := ""
