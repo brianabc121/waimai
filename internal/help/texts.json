@@ -160,5 +160,6 @@
 "wk.switch": {"zh":"切换身份","en":"Switch identity","zh-Hant":"切換身份","th":"สลับบทบาท","vi":"Đổi vai trò","fr":"Changer de profil","ar":"تبديل الهوية","es":"Cambiar de identidad","ru":"Сменить роль","ja":"担当を切り替え","my":"အမှတ်အသား ပြောင်းရန်","km":"ប្តូរតួនាទី"},
 "wr.nav": {"zh":"班次报表","en":"Shift report","zh-Hant":"班次報表","th":"รายงานกะ","vi":"Báo cáo ca","fr":"Rapport des postes","ar":"تقرير النوبات","es":"Informe de turnos","ru":"Отчёт по сменам","ja":"シフトレポート","my":"အလုပ်ဆိုင်းအစီရင်ခံစာ","km":"របាយការណ៍វេន"},
 "ws.title": {"zh":"班次","en":"Work shifts","zh-Hant":"班次","th":"กะการทำงาน","vi":"Ca làm việc","fr":"Postes de travail","ar":"نوبات العمل","es":"Turnos de trabajo","ru":"Смены","ja":"シフト","my":"အလုပ်ဆိုင်း","km":"វេនការងារ"},
+"yp.mine": {"zh":"我的黄页","en":"My listings","zh-Hant":"我的黃頁","th":"ประกาศของฉัน","vi":"Tin đăng của tôi","fr":"Mes fiches","ar":"قوائمي","es":"Mis fichas","ru":"Мои записи","ja":"マイ掲載","my":"ကျွန်ုပ်၏ စာရင်းများ","km":"ការចុះឈ្មោះរបស់ខ្ញុំ"},
 "zones": {"zh":"配送区","en":"Delivery areas","zh-Hant":"配送區","th":"พื้นที่จัดส่ง","vi":"Khu vực giao hàng","fr":"Zones de livraison","ar":"مناطق التوصيل","es":"Zonas de entrega","ru":"Зоны доставки","ja":"配達エリア","my":"ပို့ဆောင်ရေးဧရိယာများ","km":"តំបន់ដឹកជញ្ជូន"}
 }
