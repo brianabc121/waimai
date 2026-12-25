@@ -464,7 +464,9 @@ func communityProfile(ctx context.Context, q Querier, customerID int64) (string,
 		return h, err
 	}
 	for range 5 {
-		err = q.QueryRow(ctx, `INSERT INTO community_profiles (customer_id, handle) VALUES ($1,$2)
+		// following: the stores they kept before they had a page are followed (follows.go)
+		err = q.QueryRow(ctx, `INSERT INTO community_profiles (customer_id, handle, following)
+			VALUES ($1, $2, (SELECT count(*) FROM customer_favorites WHERE customer_id = $1))
 			ON CONFLICT (customer_id) DO UPDATE SET customer_id = EXCLUDED.customer_id RETURNING handle`, customerID, newHandle()).Scan(&h)
 		if err == nil || !isUnique(err, "community_profiles_handle_key") {
 			return h, err
