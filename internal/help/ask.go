@@ -293,3 +293,31 @@ func Find(side, q, lang, page string, max int) []Found {
 	}
 	return out
 }
+
+// PageOf is the title of the page entry a route is, in a language: what
+// 「订单详情」 the person asked on, for whoever reads the question later; ""
+// when no page entry is it. A page entry is at its page, or at its route
+// ("/o/:token").
+func PageOf(side, path, lang string) string {
+	s, err := Catalog(side)
+	if err != nil || path == "" {
+		return ""
+	}
+	var best *Entry
+	for i := range s.Entries {
+		e := &s.Entries[i]
+		if e.Kind != "page" {
+			continue
+		}
+		if e.Page == path {
+			return TitleOf(e, lang)
+		}
+		if best == nil && e.Route != "" && routeRe(e.Route).MatchString(path) {
+			best = e
+		}
+	}
+	if best != nil {
+		return TitleOf(best, lang)
+	}
+	return ""
+}

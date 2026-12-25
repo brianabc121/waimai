@@ -9,7 +9,7 @@ import { reactive, watch } from 'vue'
 import { post } from '../api'
 import { session } from '../session'
 import type { Entry } from './catalog'
-import { helper } from './helper'
+import { helper, shared } from './helper'
 import { reach } from './reach'
 import type { Hit } from './search'
 export { isQuestion, sure } from './search'
@@ -64,8 +64,9 @@ export async function ask(o: AskOpts): Promise<Answer> {
   return post<Answer>(base() + '/ask', body)
 }
 
-// told back: clicked 带我去, found the place, 👍 👎 (none takes it back)
-export function told(id: number, what: { result?: 'clicked' | 'found' | 'support'; feedback?: 'up' | 'down' | 'none' }) {
+// told back: clicked 带我去, found the place, 👍 👎 (none takes it back), with
+// 👎 what was wrong (ZS18)
+export function told(id: number, what: { result?: 'clicked' | 'found' | 'support'; feedback?: 'up' | 'down' | 'none'; note?: string }) {
   if (!id) return
   void post(`${base()}/asks/${id}/result`, { ...what, device: staff() ? '' : device() }).catch(() => {})
 }
@@ -82,3 +83,41 @@ watch(() => walk.found, v => {
   if (v && from.going && from.id) told(from.id, { result: 'found' })
   from.going = false
 })
+
+// 问人工客服 (ZS31): the question goes to the platform's support as a card, the
+// one asked, or what is in the box (kept only, never asked); the answer is
+// where the conversation is. A visitor logs in first.
+export interface SupportOpts { askID: number; q: string; page: string; lang: string; hits: Hit[] }
+export async function toSupport(o: SupportOpts): Promise<string> {
+  const side = helper.side || 'customer'
+  const body = {
+    side, ask_id: o.askID, q: o.askID ? '' : o.q, page: o.page, lang: o.lang,
+    local: o.hits.slice(0, 8).map(h => h.e.id),
+    device: staff() ? '' : device(),
+    branch_id: staff() ? session.branchId || 0 : 0,
+  }
+  const out = await post<{ to: string; ask_id?: number }>(base() + '/support', body)
+  return out.to
+}
+
+// 当天的问答 (§7.7): what was asked today and what came back, kept in this
+// browser by side so that the panel shows it again when it opens; by the
+// person who asked, never on a shared device (ZS34)
+export interface Turn { q: string; a: Answer; vote?: '' | 'up' | 'down' }
+const DAY = 'hm.fh.day.'
+const dayNow = () => new Date().toLocaleDateString('en-CA')
+export function turnsToday(): Turn[] {
+  if (!helper.side || shared()) return []
+  try {
+    const v = JSON.parse(localStorage.getItem(DAY + helper.side) ?? 'null')
+    return v && v.day === dayNow() && v.who === helper.who && Array.isArray(v.turns) ? v.turns : []
+  } catch { return [] }
+}
+export function keepTurn(t: Turn) {
+  if (!helper.side || shared() || !t.a.ask_id || !t.a.kind) return
+  const turns = [t, ...turnsToday().filter(x => x.a.ask_id !== t.a.ask_id)].slice(0, 10)
+  try { localStorage.setItem(DAY + helper.side, JSON.stringify({ day: dayNow(), who: helper.who, turns })) } catch { /* not kept */ }
+}
+export function forgetTurns() {
+  if (helper.side) try { localStorage.removeItem(DAY + helper.side) } catch { /* nothing */ }
+}

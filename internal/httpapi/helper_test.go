@@ -334,3 +334,130 @@ func TestHelperAsk(t *testing.T) {
 		t.Fatalf("emptied: %d %v", left, err)
 	}
 }
+
+// 问人工客服 (docs/HELPER_DESIGN.md ZS31): the question goes to the platform's
+// support as a card of the person's own, once; the platform sees what was
+// asked, where and what the helper gave; 👎 says what was wrong (ZS18).
+func TestHelperSupport(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	anon, admin, cust, other := newClient(t), adminClient(t), verifiedCustomer(t), verifiedCustomer(t)
+	keepIntegrations(t)
+	owner := login(t, f.owner)
+	set := func(v map[string]string) { admin.want(200, "", "PUT", "/admin/settings", map[string]any{"values": v}) }
+	set(map[string]string{"HELPER_MODEL": "stub", "HELPER_LIMITS": ""})
+	t.Cleanup(func() { set(map[string]string{"HELPER_MODEL": "", "HELPER_LIMITS": ""}) })
+	custID := int64(cust.want(200, "", "GET", "/customer/me", nil)["id"].(float64))
+	party := fmt.Sprintf("c_%d", custID)
+	cards := func(where string) int {
+		var n int
+		if err := a.DB.QueryRow(ctx, `SELECT count(*) FROM support_messages m JOIN support_threads t ON t.id = m.thread_id
+			WHERE t.party = $1 AND m.kind = 'cards' AND m.body LIKE '%"helper"%'`, where).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+
+	// a customer's question, answered by the model, then 👎 with what was wrong (veiled)
+	out := cust.want(200, "", "POST", "/customer/helper/ask", map[string]any{"side": "customer", "q": "下单后想改地址怎么办", "lang": "zh", "page": "/orders"})
+	id := int64(out["ask_id"].(float64))
+	res := fmt.Sprintf("/customer/helper/asks/%d/result", id)
+	cust.want(200, "", "POST", res, map[string]any{"feedback": "down"})
+	cust.want(200, "", "POST", res, map[string]any{"feedback": "down", "note": "  找不到按钮  我电话 0917 123 4567 "})
+	var fb, note string
+	if err := a.DB.QueryRow(ctx, `SELECT feedback, feedback_note FROM helper_asks WHERE id=$1`, id).Scan(&fb, &note); err != nil || fb != "down" ||
+		strings.Contains(note, "4567") || !strings.HasPrefix(note, "找不到按钮 我电话 [PHONE_") {
+		t.Fatalf("👎 and what was wrong: %q %q %v", fb, note, err)
+	}
+
+	// to a person: the card goes once, the question shows support
+	anon.want(401, "LOGIN_REQUIRED", "POST", "/customer/helper/support", map[string]any{"side": "customer", "ask_id": id, "device": "x"})
+	other.want(404, "NOT_FOUND", "POST", "/customer/helper/support", map[string]any{"side": "customer", "ask_id": id})
+	for range 2 {
+		if out := cust.want(200, "", "POST", "/customer/helper/support", map[string]any{"side": "customer", "ask_id": id}); out["to"] != "/me/support/chat" {
+			t.Fatalf("where to: %v", out)
+		}
+	}
+	var result string
+	if err := a.DB.QueryRow(ctx, `SELECT result FROM helper_asks WHERE id=$1`, id).Scan(&result); err != nil || result != "support" || cards(party) != 1 {
+		t.Fatalf("sent once: %q %d %v", result, cards(party), err)
+	}
+	// what was in the box, not asked yet: kept only, then sent
+	out = cust.want(200, "", "POST", "/customer/helper/support", map[string]any{"side": "customer", "q": "优惠券过期了还能用吗", "lang": "zh", "page": "/me/coupons"})
+	box := int64(out["ask_id"].(float64))
+	var via, why string
+	if err := a.DB.QueryRow(ctx, `SELECT via, local_why, result FROM helper_asks WHERE id=$1`, box).Scan(&via, &why, &result); err != nil ||
+		via != "local" || why != "" || result != "support" || cards(party) != 2 {
+		t.Fatalf("kept and sent: %q %q %q %d %v", via, why, result, cards(party), err)
+	}
+	// nothing asked, nothing in the box: only where the conversation is
+	if out := cust.want(200, "", "POST", "/customer/helper/support", map[string]any{"side": "customer"}); out["to"] != "/me/support/chat" || out["ask_id"] != nil {
+		t.Fatalf("only the way: %v", out)
+	}
+
+	// the card: the platform and the customer see the question; nobody else
+	ref := map[string]any{"cards": []map[string]any{{"k": "helper", "id": id}}}
+	v := list(admin.want(200, "", "POST", "/admin/chat-cards", ref), "cards")[0].(map[string]any)
+	if v["state"] != "ok" || v["name"] != "下单后想改地址怎么办" || v["where"] == "" || v["where"] == "/orders" || v["text"] == "" ||
+		v["vote"] != "down" || v["status"] != "support" || v["answer"] != "answer" || !strings.HasPrefix(v["note"].(string), "找不到按钮") {
+		t.Fatalf("the platform's card: %v", v)
+	}
+	if v := list(cust.want(200, "", "POST", "/customer/chat-cards", ref), "cards")[0].(map[string]any); v["state"] != "ok" || v["name"] == nil {
+		t.Fatalf("the customer's own: %v", v)
+	}
+	if v := list(other.want(200, "", "POST", "/customer/chat-cards", ref), "cards")[0].(map[string]any); v["state"] != "invalid" || v["name"] != nil {
+		t.Fatalf("not another's: %v", v)
+	}
+	// the card is not sent from a page: not someone else's, not to a store
+	other.want(403, "CARD_NOT_HERE", "POST", "/customer/im/p_1/messages", map[string]any{"data": fmt.Sprintf(`{"t":"cards","c":[{"k":"helper","id":%d}]}`, id)})
+	cust.want(403, "CARD_NOT_HERE", "POST", fmt.Sprintf("/customer/im/b_%d/messages", f.branchID), map[string]any{"data": fmt.Sprintf(`{"t":"cards","c":[{"k":"helper","id":%d}]}`, id)})
+
+	// a store's question goes to 平台消息, as the member of staff
+	out = owner.want(200, "", "POST", "/help/ask", map[string]any{"side": "merchant", "q": "为什么顾客看不到我的店", "lang": "zh", "page": "/merchant/menu",
+		"branch_id": f.branchID, "local": []string{"m.f.no_perm"}})
+	sid := int64(out["ask_id"].(float64))
+	owner.want(422, "VALIDATION", "POST", "/help/support", map[string]any{"side": "merchant", "ask_id": sid})
+	if out := owner.want(200, "", "POST", "/help/support", map[string]any{"side": "merchant", "ask_id": sid, "branch_id": f.branchID}); out["to"] != "/merchant/support" {
+		t.Fatalf("the store's way: %v", out)
+	}
+	if n := cards(fmt.Sprintf("s_%d", f.branchID)); n != 1 {
+		t.Fatalf("the store's card: %d", n)
+	}
+	sref := map[string]any{"cards": []map[string]any{{"k": "helper", "id": sid}}}
+	if v := list(owner.want(200, "", "POST", fmt.Sprintf("/merchant/branches/%d/support/cards", f.branchID), sref), "cards")[0].(map[string]any); v["state"] != "ok" || v["name"] == nil {
+		t.Fatalf("the store's own card: %v", v)
+	}
+	if v := list(admin.want(200, "", "POST", "/admin/chat-cards", sref), "cards")[0].(map[string]any); v["where"] == "" || v["name"] == nil {
+		t.Fatalf("the platform reads the store's: %v", v)
+	}
+
+	// the usage page: the call's question, its words and the cards by title
+	var call int64
+	if err := a.DB.QueryRow(ctx, `SELECT id FROM ai_calls WHERE ref_kind='helper_ask' AND ref_id=$1`, id).Scan(&call); err != nil {
+		t.Fatal(err)
+	}
+	d := admin.want(200, "", "GET", fmt.Sprintf("/admin/ai-usage/calls/%d", call), nil)
+	h, _ := d["helper"].(map[string]any)
+	if h == nil || h["text"] != "下单后想改地址怎么办" || h["page"] != "/orders" || h["page_title"] == "" || h["feedback"] != "down" || h["result"] != "support" {
+		t.Fatalf("the usage page's question: %v", d["helper"])
+	}
+	if es, _ := h["entries"].([]any); len(es) == 0 || strings.Contains(h["say"].(string), "{1}") {
+		t.Fatalf("the cards by title: %v", h)
+	}
+
+	// 👍 takes the note away; after 30 days it goes with the words
+	cust.want(200, "", "POST", res, map[string]any{"feedback": "up"})
+	if err := a.DB.QueryRow(ctx, `SELECT feedback_note FROM helper_asks WHERE id=$1`, id).Scan(&note); err != nil || note != "" {
+		t.Fatalf("note gone with 👍: %q %v", note, err)
+	}
+	cust.want(200, "", "POST", res, map[string]any{"feedback": "down", "note": "还是不对"})
+	if _, err := a.DB.Exec(ctx, `UPDATE helper_asks SET created_at = now() - interval '31 days' WHERE id=$1`, id); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.Cleanup(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if v := list(admin.want(200, "", "POST", "/admin/chat-cards", ref), "cards")[0].(map[string]any); v["state"] != "ended" || v["name"] != nil || v["note"] != nil {
+		t.Fatalf("the card after 30 days: %v", v)
+	}
+}

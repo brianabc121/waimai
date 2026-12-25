@@ -21884,5 +21884,17 @@
  "fh.up":"Hữu ích",
  "fh.down":"Không hữu ích",
  "fh.only_words":"Hiện tôi chỉ tìm được theo từ khóa; đây là kết quả tìm được.",
- "fh.only_today":"Hôm nay đã hỏi nhiều; tạm thời tìm theo từ khóa, đây là kết quả tìm được."
+ "fh.only_today":"Hôm nay đã hỏi nhiều; tạm thời tìm theo từ khóa, đây là kết quả tìm được.",
+ "fh.wrong":"Sai ở đâu? (không bắt buộc)",
+ "fh.send":"Gửi",
+ "fh.thanks":"Cảm ơn, chúng tôi sẽ cải thiện",
+ "fh.today":"Đã hỏi hôm nay",
+ "cm.kind_helper":"[Trợ lý tính năng]",
+ "cm.helper_from":"Từ trợ lý tính năng",
+ "cm.helper_where":"Hỏi tại “{p}”",
+ "cm.helper_gave":"Trợ lý đã đưa: {e}",
+ "cm.helper_none":"Trợ lý không tìm thấy chỗ làm việc này",
+ "cm.helper_up":"Đã bấm 👍",
+ "cm.helper_down":"Đã bấm 👎",
+ "cm.helper_gone":"Đã quá 30 ngày: câu hỏi đã được xóa"
 }

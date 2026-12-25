@@ -562,7 +562,7 @@ func TestAIRelayPoolFailover(t *testing.T) {
 	if len(u.Lines) != 1 || u.Lines[0].RelayName != "备用站" || u.Lines[0].Calls != 3 {
 		t.Fatalf("the standby's usage: %+v", u.Lines)
 	}
-	d, err := a.AICallDetail(ctx, call[1].ID)
+	d, err := a.AICallDetail(ctx, call[1].ID, "zh")
 	noErr(t, err)
 	if len(d.Trail) != 2 || d.Trail[0].RelayName != "主力站" || !d.Trail[0].Switched || d.Trail[1].ID != call[1].ID || d.Call.Switches != 1 ||
 		d.Call.Route != "weighted" || d.Call.KeyHint != "0002" {

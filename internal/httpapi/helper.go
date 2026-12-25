@@ -35,6 +35,9 @@ func (s *Server) helperRoutes(api, auth *gin.RouterGroup) {
 	api.POST("/customer/helper/asks/:id/result", w, s.customerHelperResult)
 	auth.POST("/help/ask", ask, s.staffHelperAsk)
 	auth.POST("/help/asks/:id/result", s.staffHelperResult)
+	// 问人工客服 (ZS31): the question's card to the platform's support
+	api.POST("/customer/helper/support", w, s.customerHelperSupport)
+	auth.POST("/help/support", s.staffHelperSupport)
 }
 
 // helperCatalog: a side's catalog with the platform's switches. It changes
@@ -205,4 +208,43 @@ func (s *Server) staffHelperResult(c *gin.Context) {
 	}
 	err := s.App.HelperAskResult(c, staffAsker(c, 0), id, in)
 	reply(c, gin.H{"ok": true}, err)
+}
+
+// customerHelperSupport: a signed-in customer takes the question to the
+// platform's support; a visitor logs in first.
+func (s *Server) customerHelperSupport(c *gin.Context) {
+	var in app.HelperSupportIn
+	if !bind(c, &in) {
+		return
+	}
+	if in.Side != "customer" {
+		fail(c, app.ErrValidation("a customer asks on the customer side"))
+		return
+	}
+	in.BranchID = 0
+	out, err := s.App.HelperSupport(c, s.customerAsker(c, in.Device), in)
+	reply(c, out, err)
+}
+
+// staffHelperSupport: a member of staff who may write to the platform for
+// the store (平台消息) takes the question there.
+func (s *Server) staffHelperSupport(c *gin.Context) {
+	var in app.HelperSupportIn
+	if !bind(c, &in) {
+		return
+	}
+	if in.Side != "merchant" {
+		fail(c, app.ErrValidation("a store's staff ask on the back office's side"))
+		return
+	}
+	if in.BranchID <= 0 {
+		fail(c, app.ErrValidation("say which store"))
+		return
+	}
+	if err := permError(c, in.BranchID, pSupport); err != nil {
+		fail(c, err)
+		return
+	}
+	out, err := s.App.HelperSupport(c, staffAsker(c, in.BranchID), in)
+	reply(c, out, err)
 }

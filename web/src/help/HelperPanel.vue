@@ -10,14 +10,14 @@ import { useRouter } from 'vue-router'
 import { shown, t } from '../i18n'
 import { type Entry, pathOf, quoted, stepWords, titleOf, txt } from './catalog'
 import './catalogStrings'
-import { closePanel, forget, helper, look, recent, remember, resting, said, setLook, setTips, shared, unquiet } from './helper'
+import { closePanel, forget, helper, look, recent, remember, resting, said, setLook, setTips, shared, unquiet, visitor } from './helper'
 import { reach, type Reach } from './reach'
 import { groupOf, onPage, search, sure, type Group } from './search'
 import { showWhere, takeMe } from './walk'
 import { newsNow, newsSeen, words } from './tips'
 import { todo } from './todo'
 import type { Tip } from './idle'
-import { type Answer, ask, from, going, told } from './ask'
+import { type Answer, ask, forgetTurns, from, going, keepTurn, told, toSupport, type Turn, turnsToday } from './ask'
 
 const emit = defineEmits<{ (e: 'close-ask'): void; (e: 'move', side: 'left' | 'right'): void }>()
 const router = useRouter()
@@ -79,6 +79,8 @@ const asked = ref('')
 const asking = ref(false)
 const voted = ref<'' | 'up' | 'down'>('')
 let before = 0 // the question before, in this panel: the next goes on from it (§7.7)
+// the last question of this panel, sure ones too: 问人工客服 takes it along (ZS31)
+const last = { id: 0, q: '' }
 watch(q, v => { moved.value = false; if (v.trim() !== asked.value) answer.value = null })
 async function askNow() {
   const text = q.value.trim()
@@ -87,10 +89,13 @@ async function askNow() {
   const o = { q: text, page: path(), lang: shown.value, hits: hs, follows: before }
   asked.value = text
   voted.value = ''
+  noted.value = false
+  last.id = 0
+  last.q = text
   if (sure(hs, text)) {
     pick(hs[0].e)
     const e = hs[0].e
-    void ask({ ...o, sure: true }).then(a => { if (open.value === e) from.id = a.ask_id }).catch(() => {})
+    void ask({ ...o, sure: true }).then(a => { if (last.q === text) last.id = a.ask_id; if (open.value === e) from.id = a.ask_id }).catch(() => {})
     return
   }
   asking.value = true
@@ -98,6 +103,8 @@ async function askNow() {
   try {
     const a = await ask({ ...o, sure: false })
     before = a.ask_id
+    if (last.q === text) last.id = a.ask_id
+    keepTurn({ q: text, a })
     if (q.value.trim() === text) answer.value = a
   } catch {
     if (q.value.trim() === text) answer.value = { ask_id: 0, via: 'local', why: 'failed', entries: [] }
@@ -112,10 +119,36 @@ const ans = computed(() => {
   return { a, es, say: say || (a.kind === 'none' ? t('fh.none') : '') }
 })
 function vote(v: 'up' | 'down') {
-  const id = answer.value?.ask_id ?? 0
+  const a = answer.value
+  const id = a?.ask_id ?? 0
   const again = voted.value === v
   voted.value = again ? '' : v
+  noted.value = false
+  note.value = ''
   told(id, { feedback: again ? 'none' : v })
+  if (a) keepTurn({ q: asked.value, a, vote: voted.value })
+}
+// 👎: 哪里不对（可不填）(ZS18)
+const note = ref('')
+const noted = ref(false)
+function sendNote() {
+  const id = answer.value?.ask_id ?? 0
+  if (!id || !note.value.trim()) return
+  told(id, { feedback: 'down', note: note.value.trim() })
+  noted.value = true
+}
+// 当天的问答 (§7.7): today's questions, opened again without asking
+const turns = ref<Turn[]>(turnsToday())
+const todayList = computed(() => turns.value.slice(0, 5))
+function reopen(tn: Turn) {
+  asked.value = tn.q
+  q.value = tn.q
+  answer.value = tn.a
+  voted.value = tn.vote ?? ''
+  noted.value = false
+  before = tn.a.ask_id
+  last.id = tn.a.ask_id
+  last.q = tn.q
 }
 
 // the card
@@ -157,14 +190,25 @@ async function copyForOwner() {
 }
 const related = computed(() => (open.value?.related ?? []).map(id => cat.value?.entries.find(e => e.id === id)).filter((e): e is Entry => !!e).slice(0, 3))
 
-// 找不到？问人工客服: the platform's support for a customer, 平台消息 for a store
+// 找不到？问人工客服: the platform's support for a customer, 平台消息 for a store,
+// with the question asked (or what is in the box) as a card (ZS31)
 const human = computed(() => side.value === 'customer' ? (shared() ? '' : '/me/support') : side.value === 'merchant' ? '/merchant/support' : '')
-function toHuman() {
+async function toHuman() {
+  const way = human.value
+  if (!way) return
+  const text = q.value.trim()
+  const askID = text ? (last.q === text ? last.id : 0) : last.id
   closePanel()
-  if (human.value) void router.push(human.value)
+  // a visitor logs in on the support page first: nothing to take along yet
+  if (side.value === 'customer' && visitor()) { void router.push(way); return }
+  let to = way
+  if (askID || text) {
+    try { to = await toSupport({ askID, q: text, page: path(), lang: shown.value, hits: raw.value }) || way } catch { to = way }
+  }
+  void router.push(to)
 }
 
-function clearAll() { forget(); menu.value = false; open.value = null }
+function clearAll() { forget(); forgetTurns(); turns.value = []; menu.value = false; open.value = null }
 const rtl = () => document.documentElement.dir === 'rtl'
 const onLeft = computed(() => (helper.prefs.side || (rtl() ? 'left' : 'right')) === 'left')
 
@@ -259,6 +303,11 @@ function toGuide() {
             <button type="button" :class="{ on: voted === 'up' }" :aria-label="t('fh.up')" :aria-pressed="voted === 'up'" data-testid="helper-up" @click="vote('up')">👍</button>
             <button type="button" :class="{ on: voted === 'down' }" :aria-label="t('fh.down')" :aria-pressed="voted === 'down'" data-testid="helper-down" @click="vote('down')">👎</button>
           </div>
+          <form v-if="voted === 'down' && !noted" class="fh-note-box" data-testid="helper-note" @submit.prevent="sendNote">
+            <input v-model="note" type="text" maxlength="200" :placeholder="t('fh.wrong')" :aria-label="t('fh.wrong')" data-testid="helper-note-text">
+            <button type="submit" class="btn small" :disabled="!note.trim()" data-testid="helper-note-send">{{ t('fh.send') }}</button>
+          </form>
+          <p v-else-if="voted === 'down'" class="fh-near muted" data-testid="helper-noted">{{ t('fh.thanks') }}</p>
         </div>
         <p v-else-if="answer && answer.why && answer.why !== 'sure'" class="fh-only muted" data-testid="helper-local" :data-why="answer.why">
           {{ t(answer.why === 'limit' || answer.why === 'budget' ? 'fh.only_today' : 'fh.only_words') }}</p>
@@ -295,11 +344,18 @@ function toGuide() {
           <h4>{{ t('fh.on_page') }}</h4>
           <button v-for="e in here" :key="e.id" type="button" class="fh-hit" :class="{ off: !usable(e) }" @click="pick(e)"><span class="fh-t">{{ titleOf(cat, e) }}</span></button>
         </section>
+        <section v-if="todayList.length" class="fh-group" data-testid="helper-today">
+          <h4>{{ t('fh.today') }}</h4>
+          <button v-for="tn in todayList" :key="tn.a.ask_id" type="button" class="fh-hit" data-testid="helper-today-q" :data-id="tn.a.ask_id" @click="reopen(tn)">
+            <span class="fh-t">{{ tn.q }}</span>
+            <small v-if="tn.a.entries.length && cat" class="fh-w">{{ tn.a.entries.map(id => cat!.entries.find(e => e.id === id)).filter(e => !!e).map(e => titleOf(cat, e!)).join(' · ') }}</small>
+          </button>
+        </section>
         <section v-if="lately.length" class="fh-group">
           <h4>{{ t('fh.recent') }}</h4>
           <button v-for="e in lately" :key="e.id" type="button" class="fh-hit" :class="{ off: !usable(e) }" @click="pick(e)"><span class="fh-t">{{ titleOf(cat, e) }}</span></button>
         </section>
-        <p v-if="!here.length && !lately.length" class="muted fh-hint">{{ t('fh.hint') }}</p>
+        <p v-if="!here.length && !lately.length && !todayList.length" class="muted fh-hint">{{ t('fh.hint') }}</p>
       </template>
     </div>
 
@@ -347,6 +403,8 @@ function toGuide() {
 .fh-vote { display: flex; align-items: center; justify-content: flex-end; gap: 4px; font-size: 12.5px; margin-top: 2px; }
 .fh-vote button { background: none; border: 1px solid transparent; border-radius: 8px; padding: 2px 6px; font-size: 15px; cursor: pointer; filter: grayscale(.6); }
 .fh-vote button.on { border-color: #e0c9a6; background: #fff; filter: none; }
+.fh-note-box { display: flex; gap: 6px; margin-top: 6px; }
+.fh-note-box input { flex: 1; min-width: 0; padding: 6px 10px; border: 1px solid #e6d3b8; border-radius: 8px; font-size: 13.5px; background: #fff; }
 .fh-only { margin: 8px 4px; font-size: 13px; }
 .fh-search input:focus { outline: none; border-color: #a02c20; }
 .fh-body { flex: 1; overflow-y: auto; padding: 6px 14px 10px; }

@@ -21885,5 +21885,17 @@
 "fh.up":"有用",
 "fh.down":"沒用",
 "fh.only_words":"現在只能按關鍵詞找，下面是找到的。",
-"fh.only_today":"今天問得多了，先按關鍵詞找，下面是找到的。"
+"fh.only_today":"今天問得多了，先按關鍵詞找，下面是找到的。",
+"fh.wrong":"哪裡不對？（可不填）",
+"fh.send":"傳送",
+"fh.thanks":"謝謝，我們會改進",
+"fh.today":"今天問過",
+"cm.kind_helper":"[功能助手]",
+"cm.helper_from":"來自功能助手",
+"cm.helper_where":"在「{p}」問的",
+"cm.helper_gave":"助手給了：{e}",
+"cm.helper_none":"助手沒找到能做這件事的地方",
+"cm.helper_up":"點了 👍",
+"cm.helper_down":"點了 👎",
+"cm.helper_gone":"這次提問已過 30 天，問句已清空"
 }

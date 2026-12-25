@@ -21884,5 +21884,17 @@
  "fh.up":"Útil",
  "fh.down":"No es útil",
  "fh.only_words":"Por ahora solo puedo buscar palabras; esto es lo que encontré.",
- "fh.only_today":"Hoy hubo muchas preguntas; por ahora busco por palabras, esto es lo que encontré."
+ "fh.only_today":"Hoy hubo muchas preguntas; por ahora busco por palabras, esto es lo que encontré.",
+ "fh.wrong":"¿Qué estuvo mal? (opcional)",
+ "fh.send":"Enviar",
+ "fh.thanks":"Gracias, lo mejoraremos",
+ "fh.today":"Preguntas de hoy",
+ "cm.kind_helper":"[Asistente de funciones]",
+ "cm.helper_from":"Desde el asistente de funciones",
+ "cm.helper_where":"Preguntado en «{p}»",
+ "cm.helper_gave":"El asistente dio: {e}",
+ "cm.helper_none":"El asistente no encontró dónde hacerlo",
+ "cm.helper_up":"Marcó 👍",
+ "cm.helper_down":"Marcó 👎",
+ "cm.helper_gone":"Más de 30 días: se borró la pregunta"
 }

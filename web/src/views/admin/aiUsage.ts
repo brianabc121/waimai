@@ -33,8 +33,18 @@ extend({
   'ai.f.news_tag': ['新闻采集整理', 'News inbox sorting'], 'ai.f.news_draft': ['新闻初稿', 'News first drafts'], 'ai.f.translate_news': ['新闻翻译', 'News translation'],
   'ai.r.post': ['动态 #{id}', 'Post #{id}'], 'ai.r.comment': ['评论 #{id}', 'Comment #{id}'],
   'ai.f.parcel_label': ['集运读面单', 'Parcel label reading'], 'ai.r.parcel': ['包裹 #{id}', 'Parcel #{id}'],
-  // a pasted address the rules were not sure of (docs/ADDRESS_PASTE_DESIGN.md section 8)
+  // the floating helper's questions (docs/HELPER_DESIGN.md §10): the call's question in the drawer
   'ai.f.helper': ['功能助手', 'Feature helper'], 'ai.r.helper_ask': ['提问 #{id}', 'Question #{id}'], 'ai.step.helper': ['挑做法', 'Picking how-tos'],
+  'ai.h.text': ['问的', 'Asked'], 'ai.h.page': ['页面', 'Page'], 'ai.h.answer': ['回答', 'Answer'], 'ai.h.then': ['后来', 'Then'],
+  'ai.h.gone': ['已过 30 天，问句已清空', 'Over 30 days old: the words were cleared'], 'ai.h.follows': ['接着提问 #{id}', 'Goes on from question #{id}'],
+  'ai.h.kind.answer': ['一句话 + 做法卡', 'A line and how-tos'], 'ai.h.kind.choose': ['问“你想做哪个？”', 'Asked “which one?”'], 'ai.h.kind.none': ['没找到', 'Found nothing'],
+  'ai.h.why.sure': ['浏览器有把握，没问模型', 'Sure in the browser, no model asked'], 'ai.h.why.off': ['没用模型', 'No model'],
+  'ai.h.why.limit': ['到了每天上限', 'Day’s limit reached'], 'ai.h.why.budget': ['今天的预算用完了', 'Day’s budget spent'],
+  'ai.h.why.failed': ['模型出错或超时', 'The model failed or timed out'], 'ai.h.why.dropped': ['回答不合格，整条丢掉了', 'The answer failed the checks and was dropped'],
+  'ai.h.why.none': ['只用了本地搜索', 'Only the browser’s search'],
+  'ai.h.res.clicked': ['点了带我去', 'Clicked Take me there'], 'ai.h.res.found': ['带我去找到了', 'Found the place'], 'ai.h.res.support': ['转了人工客服', 'Went to support'],
+  'ai.h.res.none': ['没有下文', 'Nothing more'],
+  // a pasted address the rules were not sure of (docs/ADDRESS_PASTE_DESIGN.md section 8)
   'ai.f.address_parse': ['整段识别', 'Paste reading'], 'ai.f.staff_translate': ['员工单子翻译', 'Staff letter translation'], 'ai.r.paste': ['粘贴 #{id}', 'Paste #{id}'], 'ai.d.open_paste': ['打开粘贴识别页 →', 'Open paste reading →'],
   // a supplier's delivery note read into a receipt (docs/INVENTORY_DESIGN.md §9.3)
   'ai.f.stock_invoice': ['供应商票据识别', 'Supplier note reading'], 'ai.r.stock_note': ['供应商票据 #{id}', 'Supplier note #{id}'],
@@ -120,7 +130,12 @@ export interface ImportTrace {
   uploader: string; created_count: number; updated_count: number
   images: { id: number; seq: number; filename: string; status: string; error: string; item_count: number; cached: boolean; has_content: boolean }[]
 }
-export interface CallDetail { call: AICall; trail: AICall[]; related: AICall[]; related_totals?: Totals; import?: ImportTrace }
+export interface CallDetail { call: AICall; trail: AICall[]; related: AICall[]; related_totals?: Totals; import?: ImportTrace; helper?: HelperTrace }
+// the helper's question the call answered (internal/app/helper_support.go): veiled, its words gone after 30 days
+export interface HelperTrace {
+  id: number; side: string; page: string; page_title: string; lang: string; text: string; via: string; why: string
+  kind: string; say: string; entries: { id: string; title: string }[]; result: string; feedback: string; note: string; follows?: number; created_at: string
+}
 
 // the line of a call: "中转站 A · …1359", or the address of a call from before the pool
 export const lineName = (c: { relay_name: string; key_hint: string; endpoint: string }) =>

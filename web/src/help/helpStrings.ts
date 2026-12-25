@@ -26,6 +26,11 @@ extend({
   'fh.down': ['没用', 'Not helpful'],
   'fh.only_words': ['现在只能按关键词找，下面是找到的。', 'For now I can only look up words; here is what I found.'],
   'fh.only_today': ['今天问得多了，先按关键词找，下面是找到的。', 'Lots of questions today; looking up words for now, here is what I found.'],
+  // 👎 what was wrong (ZS18), today's questions (§7.7)
+  'fh.wrong': ['哪里不对？（可不填）', 'What was wrong? (optional)'],
+  'fh.send': ['发送', 'Send'],
+  'fh.thanks': ['谢谢，我们会改进', 'Thanks, we will do better'],
+  'fh.today': ['今天问过', 'Asked today'],
   'fh.human': ['找不到？问人工客服', 'Can’t find it? Ask a person'],
   'fh.human_desk': ['找不到？问店员', 'Can’t find it? Ask the staff'],
   'fh.where': ['在哪：', 'Where: '],

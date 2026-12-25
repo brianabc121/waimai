@@ -8,8 +8,9 @@
 // svc: a booking card, a service with its next free times (docs/BOOKING_DESIGN.md §13)
 // meetup: a meetup, n the code of its link (docs/MEETUP_DESIGN.md HZ33)
 // run, gorder: a 商家拼单 and a 顾客拼单 on a post in the plaza (docs/MERCHANT_GROUP_ORDER_DESIGN.md GC7)
-export type CardKind = 'item' | 'promo' | 'coupon' | 'tier' | 'store' | 'order' | 'mycoupon' | 'pcoupon' | 'loc' | 'group' | 'listing' | 'job' | 'news' | 'svc' | 'meetup' | 'run' | 'gorder'
-export const cardKinds: CardKind[] = ['item', 'promo', 'coupon', 'tier', 'store', 'order', 'mycoupon', 'pcoupon', 'loc', 'group', 'listing', 'job', 'news', 'svc', 'meetup', 'run', 'gorder']
+// helper: a question of the helper taken to the platform's support (docs/HELPER_DESIGN.md ZS31)
+export type CardKind = 'item' | 'promo' | 'coupon' | 'tier' | 'store' | 'order' | 'mycoupon' | 'pcoupon' | 'loc' | 'group' | 'listing' | 'job' | 'news' | 'svc' | 'meetup' | 'run' | 'gorder' | 'helper'
+export const cardKinds: CardKind[] = ['item', 'promo', 'coupon', 'tier', 'store', 'order', 'mycoupon', 'pcoupon', 'loc', 'group', 'listing', 'job', 'news', 'svc', 'meetup', 'run', 'gorder', 'helper']
 // One card of a message. b is the brand a product or a store is shown as
 // (0: the store's main one), or for a booking card the person (0: anyone);
 // p, kept by the server, the price it was sent with; d the day a booking
