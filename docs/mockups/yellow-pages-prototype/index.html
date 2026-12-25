@@ -1,0 +1,521 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<title>广场黄页 · 效果图</title>
+<link rel="stylesheet" href="../user-group-prototype/desk.css" />
+<link rel="stylesheet" href="../user-group-prototype/pm.css" />
+<link rel="stylesheet" href="../user-group-prototype/ug.css" />
+<link rel="stylesheet" href="../merchant-group-order-prototype/mgo.css" />
+<link rel="stylesheet" href="../meetup-prototype/mt.css" />
+<link rel="stylesheet" href="yp.css" />
+</head>
+<body>
+<div id="app"></div>
+<script>
+// 广场黄页（docs/YELLOW_PAGES_DESIGN.md）· 效果图原型。?s=1..8 每一张图。
+// 示意：马尼拉，现在是 12 月 25 日（周五）上午 10:30。店名、人名、电话、价钱都是示意；
+// 使领馆的领事保护电话照外交部网站的提醒写，上线前平台编辑再核对一次。
+const P = n => `../../../web/public/demo/${n}.jpg`
+const sv = (d, s = 16, w = 2) => `<svg viewBox="0 0 24 24" width="${s}" height="${s}" fill="none" stroke="currentColor" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`
+const I = {
+  search: (s = 16) => sv('<circle cx="11" cy="11" r="6.5"/><path d="m20 20-4.2-4.2"/>', s, 2),
+  dots: (s = 18) => sv('<circle cx="5" cy="12" r="1.3"/><circle cx="12" cy="12" r="1.3"/><circle cx="19" cy="12" r="1.3"/>', s, 2.6),
+  add: (s = 16) => sv('<path d="M12 5v14M5 12h14"/>', s, 2.4),
+  back: (s = 22) => sv('<path d="m15 5-7 7 7 7"/>', s, 2.4),
+  wifi: (s = 15) => sv('<path d="M2 9a15 15 0 0 1 20 0M5 12.5a10 10 0 0 1 14 0M8.5 16a5 5 0 0 1 7 0M12 19.5h.01"/>', s, 2.2),
+  share: (s = 18) => sv('<circle cx="6" cy="12" r="2.5"/><circle cx="17" cy="6" r="2.5"/><circle cx="17" cy="18" r="2.5"/><path d="m8.2 10.8 6.6-3.6M8.2 13.2l6.6 3.6"/>', s, 1.9),
+  copy: (s = 16) => sv('<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3"/>', s, 1.9),
+  phone: (s = 16) => sv('<path d="M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a1 1 0 0 1-1 1A16 16 0 0 1 4 5a1 1 0 0 1 1-1z"/>', s, 1.9),
+  chat: (s = 16) => sv('<path d="M4 5h16v11H9l-5 4z"/>', s, 1.9),
+  info: (s = 15) => sv('<circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/>', s, 2.2),
+  check: (s = 14) => sv('<path d="m5 12.5 4.5 4.5L19 7.5"/>', s, 2.6),
+  dn: (s = 14) => sv('<path d="m6 9 6 6 6-6"/>', s, 2.4),
+  chev: (s = 14) => sv('<path d="m9 6 6 6-6 6"/>', s, 2.4),
+  clock: (s = 14) => sv('<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/>', s, 2.2),
+  pin: (s = 14) => sv('<path d="M12 21s-6.5-5.6-6.5-11a6.5 6.5 0 0 1 13 0c0 5.4-6.5 11-6.5 11z"/><circle cx="12" cy="10" r="2.3"/>', s, 1.9),
+  nav: (s = 16) => sv('<path d="m4 11 16-7-7 16-2-7z"/>', s, 1.9),
+  thumb: (s = 15) => sv('<path d="M7 11v9H4v-9zM7 11l4-7a2 2 0 0 1 3 1.7V9h5a2 2 0 0 1 2 2.3l-1.2 6.6A2.5 2.5 0 0 1 17.3 20H7"/>', s, 1.9),
+  cmt: (s = 15) => sv('<path d="M5 6.5h14v9.5H10l-4 3v-3H5z"/>', s, 1.8),
+  shield: (s = 13) => sv('<path d="M12 3.5 5 6.5v5c0 4.4 3 7.6 7 9 4-1.4 7-4.6 7-9v-5z"/><path d="m9 12 2.2 2.2L15.5 10"/>', s, 2),
+  flag: (s = 15) => sv('<path d="M5 21V4M5 4h11l-2 4 2 4H5"/>', s, 1.9),
+  warn: (s = 15) => sv('<path d="M12 4 2.5 20h19z"/><path d="M12 10v4.5M12 17.5h.01"/>', s, 2),
+  map: (s = 15) => sv('<path d="m3.5 6.5 5.5-2 6 2 5.5-2v13l-5.5 2-6-2-5.5 2z"/><path d="M9 4.5v13M15 6.5v13"/>', s, 1.9),
+  me: (s = 18) => sv('<circle cx="12" cy="8.5" r="3.8"/><path d="M4.5 20c1.2-3.6 4-5.4 7.5-5.4s6.3 1.8 7.5 5.4"/>', s, 1.9),
+  msg: (s = 18) => sv('<path d="M5 6.5h14v9.5H10l-4 3v-3H5z"/>', s, 1.8),
+  home: (s = 20) => sv('<path d="M4 11 12 4l8 7v9h-5v-5h-6v5H4z"/>', s, 1.8),
+  plaza: (s = 20) => sv('<circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17M12 3.5c2.5 2.5 2.5 14.5 0 17M12 3.5c-2.5 2.5-2.5 14.5 0 17"/>', s, 1.7),
+  bag: (s = 20) => sv('<path d="M6 8h12l-1 12H7z"/><path d="M9 8a3 3 0 0 1 6 0"/>', s, 1.8),
+  book: (s = 20) => sv('<path d="M5 4h11a3 3 0 0 1 3 3v13H8a3 3 0 0 1-3-3z"/><path d="M5 17a3 3 0 0 1 3-3h11"/>', s, 1.8),
+  lock: (s = 13) => sv('<rect x="5" y="10.5" width="14" height="10" rx="2"/><path d="M8 10.5V8a4 4 0 0 1 8 0v2.5"/>', s, 2),
+  cam: (s = 16) => sv('<path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/>', s, 1.9),
+  wa: (s = 16) => sv('<path d="M4 20l1.3-4A8 8 0 1 1 8 18.8z"/><path d="M9 9.5c.3 2 2.2 4.3 4.6 5l1.4-1.3 2 1"/>', s, 1.8),
+  bell: (s = 16) => sv('<path d="M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15z"/><path d="M10 20a2 2 0 0 0 4 0"/>', s, 1.9),
+  star: (s = 13) => sv('<path d="m12 4 2.4 5 5.4.6-4 3.7 1.1 5.4L12 16l-4.9 2.7 1.1-5.4-4-3.7 5.4-.6z"/>', s, 2),
+  pen: (s = 15) => sv('<path d="M4 20h4L19 9l-4-4L4 16z"/><path d="m13.5 6.5 4 4"/>', s, 2),
+  pause: (s = 15) => sv('<rect x="6" y="5" width="4" height="14" rx="1"/><rect x="14" y="5" width="4" height="14" rx="1"/>', s, 1.9),
+}
+const board = (title, lead, inner) => `<div class="board"><h2>${title}</h2><p class="lead">${lead}</p>${inner}</div>`
+const U = {
+  jie: { c: '#2f6b4f', l: '杰', name: '阿杰' }, maria: { c: '#7a4a8c', l: 'M', name: 'Maria' }, lina: { c: '#b5532a', l: 'L', name: 'Lina' },
+  me: { c: '#3b5b8c', l: '周', name: '小周' }, ken: { c: '#4f6d7a', l: 'K', name: 'Ken' }, ana: { c: '#9a5b2e', l: 'A', name: 'Ana' },
+  bo: { c: '#5c7a3a', l: '波', name: '波波' }, yu: { c: '#8c3b5b', l: '雨', name: '雨桐' }, chen: { c: '#2b5a8f', l: '陈', name: '陈师傅' },
+}
+const av = (u, st = '') => `<span class="av" style="background:${u.c};${st}">${u.l}</span>`
+const faces = (us, more = '') => `<span class="z-faces">${us.map(u => av(u)).join('')}${more ? `<small>${more}</small>` : ''}</span>`
+const sbar = (cls = 'qibao', t = '10:30') => `<div class="cbar-s ${cls}"><span>${t}</span><span style="display:flex;gap:6px;align-items:center">${I.wifi()}<span style="width:24px;height:11px;border:1.5px solid currentColor;border-radius:3px;display:inline-block;position:relative"><i style="position:absolute;inset:1.5px;right:5px;background:currentColor;border-radius:1px"></i></span></span></div>`
+const phone = (inner, cap, home = 'dk') => `<div class="colc"><div class="cphone"><div class="cscreen">${inner}<span class="homebar ${home}"></span></div></div>${cap ? `<div class="cap">${cap}</div>` : ''}</div>`
+const wbar = (t, r = '', cls = 'cream') => `${sbar(cls)}<div class="wbar"><span class="ic">${I.back()}</span><b>${t}</b>${r}</div>`
+const tabbar = (on = 1) => `<div class="tabbar">${[[I.home(), '首页'], [I.plaza(), '广场'], [I.bag(), '订单'], [I.me(20), '我的']].map(([i, t], k) => `<span class="${k === on ? 'on' : ''}">${i}${t}</span>`).join('')}</div>`
+const mk = n => `<b class="z-mk" style="position:static;display:inline-block;vertical-align:middle;margin-right:6px">${n}</b>`
+const sw = (on = true) => `<span class="z-sw ${on ? 'on' : ''}"></span>`
+function qr(seed = 7) {
+  let s = seed, cells = ''
+  const N = 29, rnd = () => (s = (s * 16807) % 2147483647) / 2147483647
+  const finder = (x, y) => `<rect x="${x}" y="${y}" width="7" height="7" fill="#2f1810"/><rect x="${x + 1}" y="${y + 1}" width="5" height="5" fill="#fff"/><rect x="${x + 2}" y="${y + 2}" width="3" height="3" fill="#2f1810"/>`
+  const inF = (x, y) => (x < 8 && y < 8) || (x > N - 9 && y < 8) || (x < 8 && y > N - 9)
+  for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) if (!inF(x, y) && rnd() > 0.52) cells += `<rect x="${x}" y="${y}" width="1" height="1" fill="#2f1810"/>`
+  return `<svg viewBox="0 0 ${N} ${N}" shape-rendering="crispEdges">${cells}${finder(0, 0)}${finder(N - 7, 0)}${finder(0, N - 7)}</svg>`
+}
+
+// ---------- 核实标记 ----------
+const B = {
+  biz: `<i class="y-bd biz">平台商家</i>`,
+  ph: `<i class="y-bd ph">${I.check(11)}电话已验证</i>`,
+  cl: `<i class="y-bd cl">已认领</i>`,
+  pf: `<i class="y-bd pf">${I.shield(11)}平台核实</i>`,
+  un: `<i class="y-bd un">网友登记 · 未认领</i>`,
+  no: `<i class="y-bd un">未核实</i>`,
+  per: `<i class="y-bd kd">个人服务</i>`,
+  org: `<i class="y-bd kd">机构</i>`,
+  held: `<i class="y-bd held">审核中</i>`,
+}
+const L = (...a) => `<span class="y-lang">${a.map(x => `<i class="${/中文|粤语|闽南/.test(x) ? 'zh' : ''}">${x}</i>`).join('')}</span>`
+
+// ---------- 黄页条目（示意数据） ----------
+const Y = {
+  mover: { n: '安心搬家 · 华人团队', em: '🚚', bg: 'linear-gradient(135deg,#3f8f63,#256447)', bd: B.ph + B.cl, cat: '搬家货运', at: 'Makati · 1.2 公里', tg: '中文团队，小搬大搬、钢琴、公司搬迁，可开收据', op: '营业中 · 08:00–20:00', lang: L('中文', '粤语', 'English'), price: '小搬 ₱1,500 起', rec: 46, cmt: 12 },
+  chen: { n: '陈师傅 · 空调清洗维修', em: '❄️', bg: 'linear-gradient(135deg,#4b86c2,#2b5a8f)', bd: B.per + B.ph, cat: '空调清洗维修', at: '上门 · Makati 10 公里内', tg: '挂机、吸顶机清洗加氟，修好再收钱', op: '营业中 · 08:00–19:00', lang: L('中文', '闽南话'), price: '挂机清洗 ₱800/台 起', rec: 31, cmt: 9, only: true },
+  li: { n: '小李 · 机场接送和包车', em: '🚐', bg: 'linear-gradient(135deg,#7a5bb0,#4e3a80)', bd: B.per + B.ph, cat: '接送机和包车', at: '上门 · 整个城市圈', tg: '7 座车，NAIA 接送、包车一日游，中文司机', op: '24 小时 · 要预约', lang: L('中文', 'English'), price: '接机 ₱1,800 起', rec: 58, cmt: 21 },
+  shun: { n: '顺通搬家货运', em: '📦', bg: 'linear-gradient(135deg,#b88a4a,#8a6230)', bd: B.un, cat: '搬家货运', at: 'Pasay · 4.8 公里', tg: '网友推荐：去年帮我搬过家，价钱公道', op: '营业时间没写', lang: L('中文', 'Filipino'), price: '', rec: 3, cmt: 2 },
+  truck: { n: '大力货运 · 小货车搬运', em: '🛻', bg: 'linear-gradient(135deg,#c0743b,#8f4f22)', bd: B.ph, cat: '搬家货运', at: 'Taguig · 3.5 公里', tg: '1 吨、3 吨小货车，跑大马尼拉', op: '营业中 · 07:00–21:00', lang: L('中文', 'English'), price: '₱2,500/趟 起', rec: 19, cmt: 6, flag: '有 3 位顾客说电话打不通，可能已经搬走了' },
+  old: { n: '好帮手搬家', em: '📦', bg: 'linear-gradient(135deg,#a89a8a,#7d7064)', bd: B.no, cat: '搬家货运', at: 'Makati · 2.1 公里', tg: '搬家、清运垃圾', op: '已休息 · 周一 9:00 开', lang: L('中文'), price: '', rec: 7, cmt: 1, stale: true },
+  shop: { n: '马卡蒂小馆', ph: 'beef-noodle-soup', bd: B.biz, cat: '中餐馆', at: 'Makati · 0.8 公里', tg: '川味家常菜、牛肉面，能外卖', op: '营业中 · 10:00–22:00', lang: L('中文', 'English'), price: '人均 ₱350', rec: 128, cmt: 40, order: true },
+  dent: { n: 'BGC 华人牙科', em: '🦷', bg: 'linear-gradient(135deg,#5aa6b3,#2f7480)', bd: B.pf, cat: '牙科', at: 'Taguig · 3.2 公里', tg: '洗牙、补牙、种植牙，中文医生', op: '营业中 · 09:00–18:00', lang: L('中文', 'English', 'Filipino'), price: '洗牙 ₱1,500', rec: 64, cmt: 18 },
+  emb: { n: '中国驻菲律宾大使馆 领事部', em: '🏛️', bg: 'linear-gradient(135deg,#b5402f,#7f1d14)', bd: B.org + B.pf, cat: '使领馆', at: 'Makati · 2.6 公里', tg: '护照、旅行证、公证认证；领事保护', op: '周一至周五 · 要预约', lang: L('中文', 'English'), price: '', rec: 0, cmt: 0 },
+  trans: { n: '金龙翻译公证', em: '📝', bg: 'linear-gradient(135deg,#9a7b3a,#6b5320)', bd: B.ph, cat: '翻译公证', at: '线上 · 也可到店（Binondo）', tg: '中英菲翻译、驾照公证，能线上办', op: '营业中 · 09:00–18:00', lang: L('中文', 'English', 'Filipino'), price: '驾照翻译 ₱1,200', rec: 22, cmt: 7 },
+  mart: { n: '好运来中国超市', em: '🛒', bg: 'linear-gradient(135deg,#d0503c,#9a2d1f)', bd: B.ph + B.cl, cat: '中国超市', at: 'Makati · 1.5 公里', tg: '国内调料、零食、冻品，满 ₱1,000 送货', op: '营业中 · 08:00–22:00', lang: L('中文', 'Filipino'), price: '', rec: 77, cmt: 25 },
+  tutor: { n: '王老师 · 小学数学英语家教', em: '📚', bg: 'linear-gradient(135deg,#c79a3a,#946c1e)', bd: B.per + B.ph, cat: '补习家教', at: '上门 · 10 公里内 · 也能线上', tg: '国内小学老师，周末和晚上', op: '要预约', lang: L('中文', 'English'), price: '₱600/小时', rec: 15, cmt: 4 },
+  assoc: { n: '福建同乡联谊会（示意）', em: '🏮', bg: 'linear-gradient(135deg,#c0392b,#8e2318)', bd: B.org + B.un, cat: '同乡会', at: 'Manila · 8.9 公里', tg: '网友推荐：每月有聚会，能帮新来的老乡', op: '营业时间没写', lang: L('中文', '闽南话'), price: '', rec: 9, cmt: 3 },
+}
+const th = (e, cls = '') => e.ph ? `<span class="y-th ph th0 ${cls}" style="background-image:url(${P(e.ph)})"></span>` : `<span class="y-th th0 ${cls}" style="background:${e.bg}">${e.em}</span>`
+
+function prow(e, o = {}) {
+  const right = o.phone
+    ? `<div class="y-num">+63 917 555 0142 <small>今天还能看 27 个</small></div><div class="bt"><span class="y-b sm pri">${I.phone(13)}拨打</span><span class="y-b sm">${I.copy(13)}复制</span><span class="y-b sm">${I.wa(13)}WhatsApp</span></div>`
+    : `<div class="bt">${e.order ? `<span class="y-b pri">在线点单</span>` : e.only ? '' : `<span class="y-b">${I.phone(13)}看电话</span>`}${e.order ? `<span class="y-b gr">${I.chat(13)}咨询</span>` : `<span class="y-b ${e.only ? 'pri' : 'gr'}">${I.chat(13)}咨询</span>`}</div>`
+  return `<div class="y-row ${o.cls || ''}">${o.no ? `<span class="no">${o.no}</span>` : ''}${th(e)}
+    <div><div class="nm">${e.n}${e.bd}</div>
+      <div class="ln">${e.cat} · ${I.pin(12)}${e.at}</div>
+      <div class="tg">${e.tg}</div>
+      <div class="mt"><span class="${/营业中|24 小时/.test(e.op) ? 'y-op' : 'y-cl'}">${e.op}</span>${e.lang}${e.price ? `<span>${e.price}</span>` : ''}${e.stale ? '<span style="color:#a08a75">· 半年多没确认</span>' : ''}${e.only ? '<span style="color:#6f5b4c">· 不公开电话，只站内咨询</span>' : ''}</div>
+      ${e.flag ? `<div class="y-flag">${I.warn(14)}<span><b>有人说这家可能已经关门了</b>：${e.flag}。登记人 7 天内没回应就先收起来。</span></div>` : ''}</div>
+    <div class="rt"><div class="cnt"><span>${I.thumb(13)} <b>${e.rec}</b> 推荐</span><span>${I.cmt(13)} <b>${e.cmt}</b></span></div>${right}</div></div>`
+}
+function mrow(e, o = {}) {
+  return `<div class="y-mrow">${th(e, 'sm')}<div class="nm">${e.n}</div><div class="nm" style="font-size:0;gap:3px">${e.bd}</div>
+    <div class="ln">${e.cat} · ${e.at}</div>
+    <div class="bt"><span class="${/营业中|24 小时/.test(e.op) ? 'y-op' : 'y-cl'}">${e.op.split(' · ')[0]}</span><span>${I.thumb(12)} ${e.rec}</span><span>${I.cmt(12)} ${e.cmt}</span>${o.btn === false ? '' : e.order ? '<span class="y-b sm pri">点单</span>' : e.only ? '<span class="y-b sm pri">咨询</span>' : '<span class="y-b sm">看电话</span>'}</div>
+    ${e.flag && o.flag !== false ? `<div class="y-flag">${I.warn(13)}<span>有人说可能已经搬走了</span></div>` : ''}</div>`
+}
+const ptop = (on = 'yp') => `${sbar()}<div class="z-ptop qibao"><div class="r1"><span class="ct">${I.pin(16)}Makati <small>100 公里内</small>${I.dn(13)}</span><span class="sr">${I.search(19)}</span><span class="sr" style="margin-left:0">${I.me(20)}</span></div>
+  <div class="chs" style="gap:12px">${[['fd', '动态'], ['ev', '活动'], ['nw', '新闻'], ['mk', '二手闲置'], ['jb', '求职招聘'], ['yp', '黄页']].map(([k, t]) => `<span class="${k === on ? 'on' : ''}">${t}</span>`).join('')}</div></div>`
+
+// ---------- 分类目录 ----------
+const CATS = [
+  ['🍜', '餐饮美食', 412, [['中餐馆', 186], ['火锅烧烤', 47], ['奶茶咖啡', 63], ['面包甜品', 28], ['小吃快餐', 54], ['宴会和外烩', 12], ['食材批发', 22]]],
+  ['🛒', '超市购物', 96, [['中国超市', 31], ['便利店', 18], ['手机数码', 22], ['家电家具', 9], ['服装母婴', 11], ['礼品鲜花', 5]]],
+  ['🧹', '生活服务', 188, [['家政保洁', 41], ['月嫂保姆', 9], ['搬家货运', 23, 'hl'], ['家电维修', 17], ['空调清洗维修', 18], ['水电维修', 14], ['开锁换锁', 6], ['管道疏通', 5], ['洗衣', 12], ['宠物', 15], ['摄影摄像', 21], ['婚庆', 7]]],
+  ['🔨', '装修建材', 61, [['装修设计', 19], ['水电改造', 8], ['家具定制', 11], ['建材五金', 16], ['窗帘灯具', 7]]],
+  ['🚗', '汽车出行', 88, [['接送机和包车', 36], ['租车', 14], ['汽车维修保养', 19], ['驾照驾校', 8], ['摩托车', 11]]],
+  ['🏢', '房产住宿', 47, [['房产中介', 21], ['酒店民宿', 18], ['物业管理', 8]]],
+  ['📚', '教育培训', 73, [['中文学校', 9], ['国际学校', 6], ['补习家教', 32], ['英语和菲语', 14], ['才艺兴趣', 9], ['留学咨询', 3]]],
+  ['🩺', '医疗健康', 52, [['医院诊所', 14], ['牙科', 11], ['中医针灸推拿', 9], ['药房', 10], ['体检化验', 5], ['心理咨询', 3]]],
+  ['💇', '美容美发', 84, [['理发', 29], ['美甲美睫', 21], ['美容护肤', 13], ['按摩足疗', 14], ['健身瑜伽', 7]]],
+  ['💼', '商务服务', 112, [['签证移民', 17], ['翻译公证', 12], ['会计报税', 15], ['公司注册', 9], ['律师', 6], ['广告印刷', 11], ['物流快递', 13], ['集运', 21], ['保险', 4], ['汇款', 4]]],
+  ['🏛️', '华人社团和机构', 34, [['使领馆', 2], ['政府机构', 5], ['同乡会', 8], ['商会', 6], ['华人社团', 7], ['宗教场所', 4], ['华文媒体', 2]]],
+  ['🎤', '休闲娱乐', 29, [['KTV', 6], ['球馆场地', 9], ['旅行社', 8], ['户外运动', 4], ['棋牌桌游', 0]]],
+]
+const hotNums = (h = '常用电话') => `<div class="y-hot"><h5>${I.phone(15)}${h}<small>平台编 · 12-20 核对过</small></h5>
+  <div class="it"><b>报警 · 急救 · 火警</b><small>菲律宾全国紧急电话</small><span class="n">911<i>${I.phone(14)}</i></span></div>
+  <div class="it"><b>中国驻菲律宾使馆 领事保护</b><small>遇到冒充使馆的电话先挂断，打这个核实</small><span class="n">+63 2 8231 1033<i>${I.phone(14)}</i></span></div>
+  <div class="it"><b>外交部全球领事保护热线</b><small>24 小时</small><span class="n">+86 10 12308<i>${I.phone(14)}</i></span></div>
+  <div class="src">来源：外交部网站的提醒。使馆不会打电话让你转账，也没授权任何中介代办证件。</div></div>`
+
+// ================= 第 1 张：电脑版黄页首页 =================
+function s1() {
+  const row1 = `<div class="z-row1">${mk(1)}<span class="z-city">${I.pin(17).replace('<svg', '<svg class="p"')}Makati<small>100 公里内</small>${I.dn()}</span><span class="z-vsep"></span>
+    <nav class="z-chans"><a>动态</a><a>活动</a><a>新闻<em>3</em></a><a>二手闲置</a><a>求职招聘</a><a class="on">黄页<i class="nw">新</i></a></nav>
+    <span class="z-search" style="flex-basis:300px">${I.search(16)}搜商家、服务、电话</span><span class="z-wbtn">${I.add(16)}登记一条</span><span class="z-mbtn">${I.me(17)}我的${I.dn(13)}</span></div>`
+  const dir = `<div class="y-dir">${mk(2).replace('margin-right:6px', 'position:absolute;left:-13px;top:14px')}
+    <h3><span class="lg">黄页</span>Makati 附近的商家、服务和机构 <small>圈里 1,276 条 · 这周新登记 37 条</small></h3>
+    <div class="y-dsearch"><span class="sel">全部分类${I.dn(13)}</span><span class="inp">${I.search(17)}搜“会说中文的牙医”“上门洗空调”“0917 555 0142”</span><span class="go">搜索</span></div>
+    <div class="y-hot-words">大家常搜：<a>搬家</a><a>洗空调</a><a>翻译公证</a><a>中国超市</a><a>接机</a><a>牙医</a><a>家政</a><a>驾照</a></div>
+    <div class="y-cats">${CATS.map(([ic, n, c, subs]) => `<div class="y-cat"><span class="ic">${ic}</span><h4>${n}<small>${c}</small></h4><p>${subs.map(([s, k, h]) => `<a class="${k === 0 ? 'z' : ''} ${h || ''}">${s}<i>(${k})</i></a>`).join('')}</p></div>`).join('')}</div>
+    <div class="y-dfoot">没找到要的？<b>登记一条</b>（你自己的店或接的活）· <b>推荐一家</b>（别人家的店，老板以后来认领）<span class="r"><span class="y-b sm">${I.add(12)}推荐一家</span><span class="y-b sm pri">${I.add(12)}登记一条</span></span></div>
+  </div>`
+  const mini = e => `<div class="y-mini">${th(e, 'sm')}<b>${e.n}</b><small>${e.cat} · ${e.at}</small><span class="mt">${e.bd}</span></div>`
+  const news = `<div style="display:grid;gap:10px"><div class="y-sech">${mk(3)}附近新登记 <small>14 天内 · 37 条</small><span class="r">全部 ${I.chev(12)}</span></div>
+    <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:10px">${mini(Y.tutor)}${mini(Y.trans)}${mini(Y.shun)}${mini(Y.chen)}</div>
+    <div class="y-sech" style="margin-top:6px">${mk(4)}大家推荐多的 <small>圈里最近一年推荐最多</small><span class="r">全部 ${I.chev(12)}</span></div>
+    <div class="y-list">${prow(Y.shop)}${prow(Y.mart)}${prow(Y.dent)}</div></div>`
+  const right = `<div style="display:grid;gap:12px;align-content:start">${mk(5)}${hotNums()}
+    <div class="y-hot"><h5>${mk(6)}我的黄页<small>/me/directory</small></h5>
+      <div class="it" style="grid-template-columns:1fr auto"><b>陈师傅 · 空调清洗维修</b><small>这周 23 人看了电话 · 3 个咨询</small><span class="n" style="font-size:12px;color:var(--ok)">已发布</span></div>
+      <div class="it" style="grid-template-columns:1fr auto"><b>推荐的：顺通搬家货运</b><small>还没被认领 · 2 条评论</small><span class="n" style="font-size:12px;color:#8a7a6c">未认领</span></div></div>
+    <div class="y-hot" style="background:#fffaf0;border-color:#f0d9a6"><h5>${I.shield(15)}用黄页的安全提示</h5>
+      <div class="src" style="font-size:12px;color:#6b4a00;line-height:1.6">平台不经手钱，也不担保服务。上门服务先问清价钱；<b>别提前转账</b>给没见过的人；医疗、签证、法律请核对对方的执照。标记点开都写清楚验证了什么。</div></div></div>`
+  const win = `<div class="z-win"><div class="z-chrome"><i></i><i></i><i></i><div class="url">order.example.com/directory</div></div>
+    <div class="z-cnav qibao"><span class="brand">外卖商城</span><a>首页</a><a class="on">广场</a><a>我的订单</a><a>个人中心</a><span class="grow"></span><span class="lang">中文</span><span>${I.msg()}</span><span class="avc">${I.me(20)}</span></div>
+    <div class="z-pcbody">${row1}<div class="z-pcmain" style="grid-template-columns:1fr 360px">${`<div style="display:grid;gap:14px">${dir}${news}</div>`}${right}</div></div></div>`
+  const notes = `<div class="z-notes">
+    <p><b class="n">1</b><span>广场第六个频道“黄页”（网址 /directory），排在“求职招聘”后面；主按钮跟着变“登记一条”，“我的”菜单里多“我的黄页”。范围和广场同一个城市圈（HY1、HY2）。</span></p>
+    <p><b class="n">2</b><span>早期黄页那样的分类目录：12 个大类、小类是一行行文字链接，后面写条数，0 条的变浅；顶上一个大搜索框，能搜名称、服务，<b>输入号码能查到是哪家商家</b>（HY3、HY4、HY8）。</span></p>
+    <p><b class="n">3</b><span>附近新登记（14 天内）：每张卡写核实标记，网友推荐的写“网友登记 · 未认领”（HY3、HY9）。</span></p>
+    <p><b class="n">4</b><span>大家推荐多的：按最近一年推荐的人数排，平台商家有“在线点单”。<b>没有花钱排前面</b>（HY6、HY14、Q9）。</span></p>
+    <p><b class="n">5</b><span>常用电话由平台按国家、城市编，写核对日期和来源，不是谁都能登；使馆的电话照外交部网站（HY60、Q14）。</span></p>
+    <p><b class="n">6</b><span>我的黄页：自己登的、推荐的，看电话和咨询的人数；下面一行安全提示（HY15）。</span></p></div>`
+  return board('电脑版广场“黄页”：像早期黄页一样按分类找',
+    '电脑 1440 宽，顶部和其他五个频道一样（2026-12-16 定的“频道放顶上”）。首页是一大块分类目录，旁边是常用电话；下面是附近新登记和大家推荐多的。',
+    `<div style="width:max-content;margin:0 auto">${win}${notes}</div>`)
+}
+
+// ================= 第 2 张：电脑版分类列表 =================
+function s2() {
+  const row1 = `<div class="z-row1"><span class="z-city">${I.pin(17).replace('<svg', '<svg class="p"')}Makati<small>100 公里内</small>${I.dn()}</span><span class="z-vsep"></span>
+    <nav class="z-chans"><a>动态</a><a>活动</a><a>新闻<em>3</em></a><a>二手闲置</a><a>求职招聘</a><a class="on">黄页</a></nav>
+    <span class="z-search" style="flex-basis:300px">${I.search(16)}在“搬家货运”里搜</span><span class="z-wbtn">${I.add(16)}登记一条</span><span class="z-mbtn">${I.me(17)}我的${I.dn(13)}</span></div>`
+  const crumb = `<div style="display:flex;align-items:center;gap:14px">${mk(1)}<span class="y-crumb">黄页 ${I.chev(12)} 生活服务 ${I.chev(12)} <b>搬家货运</b></span>
+    <span class="y-subcats" style="margin-left:8px"><span>家政保洁<i>41</i></span><span>月嫂保姆<i>9</i></span><span class="on">搬家货运<i>23</i></span><span>家电维修<i>17</i></span><span>空调清洗维修<i>18</i></span><span>水电维修<i>14</i></span><span>开锁换锁<i>6</i></span><span>管道疏通<i>5</i></span><span>洗衣<i>12</i></span><span>…</span></span></div>`
+  const row2 = `<div class="z-row2">${mk(2)}<span class="z-sortseg"><span class="on">离我近</span><span>推荐多</span><span>最新登记</span></span><span class="z-vsep"></span>
+    <span class="z-fchips"><span class="on">会说中文</span><span>现在营业</span><span>能上门</span><span>线上办</span><span>已核实</span><span class="dd">商家 · 个人 · 机构${I.dn(12)}</span></span>
+    <span style="margin-left:auto;font-size:12.5px;color:var(--muted)">圈里 23 条 · 会说中文的 19 条</span></div>`
+  const list = `<div style="display:grid;gap:10px;align-content:start"><div class="y-list">
+    ${prow(Y.mover, { cls: 'hl', phone: true, no: 'A' })}
+    ${prow(Y.shun, { no: 'B' })}
+    ${prow(Y.truck, { no: 'C' })}
+    ${prow({ ...Y.chen, n: '阿强 · 搬家帮手（两个人）', em: '💪', bg: 'linear-gradient(135deg,#6d8f3a,#4a6a22)', cat: '搬家货运', at: '上门 · Makati 10 公里内', tg: '两个人帮搬，自己有推车，周末也行', price: '₱600/小时 起', rec: 11, cmt: 3, only: false }, { no: 'D' })}
+    ${prow(Y.old, { cls: 'dim', no: 'E' })}
+  </div><div style="font-size:12.5px;color:var(--muted);text-align:center">还有 18 条 · 往下翻自动加载</div></div>`
+  const pinAt = (x, y, t, cls = '') => `<span class="z-mpin ${cls}" style="left:${x}%;top:${y}%"><b>${t}</b><i></i></span>`
+  const map = `<div class="z-mapcol">${mk(4)}<div class="z-bigmap" style="height:520px">
+      <span class="wt" style="left:-30px;top:360px;width:220px;height:220px;border-radius:50%"></span>
+      <span class="pk" style="left:160px;top:170px;width:80px;height:56px"></span>
+      <span class="rd y" style="left:-20px;right:-20px;top:130px;height:9px;transform:rotate(-14deg)"></span>
+      <span class="rd" style="left:-20px;right:-20px;top:280px;height:7px;transform:rotate(8deg)"></span>
+      <span class="rd" style="left:210px;top:-20px;bottom:-20px;width:7px;transform:rotate(18deg)"></span>
+      <span class="rd y" style="left:100px;top:-20px;bottom:-20px;width:8px;transform:rotate(-6deg)"></span>
+      <div class="z-mapbar"><span>${I.map(13).replace('<svg', '<svg style="display:inline;vertical-align:-2px"')} 跟着列表</span><span>+ −</span></div>
+      <span class="z-area" style="left:44%;top:44%;width:210px;height:210px"></span><span style="position:absolute;left:30%;top:64%;font-size:11px;color:#7f1d14;z-index:3">D 上门 10 公里，只画范围</span>
+      ${pinAt(46, 36, 'A 安心搬家', 'on')}${pinAt(26, 78, 'B 顺通')}${pinAt(78, 52, 'C 大力货运')}${pinAt(56, 24, 'E 好帮手')}
+    </div>
+    <div class="z-far">${mk(5)}<h6>标记验证了什么 <small>点任何一个标记都会弹出来</small></h6>
+      <div style="display:grid;gap:5px;font-size:12px;color:#5b4638;line-height:1.5">
+        <span>${B.biz} 在本平台开店营业，资料跟店铺同步</span>
+        <span>${B.ph} 这个号码 12 月 3 日收过我们的验证码</span>
+        <span>${B.cl} 老板本人在管这一条</span>
+        <span>${B.pf} 平台人工核对过地址和电话</span>
+        <span style="color:#8a7a6c">都不代表平台担保服务质量。</span></div></div></div>`
+  const win = `<div class="z-win"><div class="z-chrome"><i></i><i></i><i></i><div class="url">order.example.com/directory/ph/makati/movers</div></div>
+    <div class="z-cnav qibao"><span class="brand">外卖商城</span><a>首页</a><a class="on">广场</a><a>我的订单</a><a>个人中心</a><span class="grow"></span><span class="lang">中文</span><span>${I.msg()}</span><span class="avc">${I.me(20)}</span></div>
+    <div class="z-pcbody">${row1}${crumb}${row2}<div class="z-pcmain" style="grid-template-columns:1fr 360px">${list.replace('<div class="y-list">', `<div style="position:relative">${mk(3).replace('margin-right:6px', 'position:absolute;left:-14px;top:-12px')}</div><div class="y-list">`)}${map}</div></div></div>`
+  const notes = `<div class="z-notes">
+    <p><b class="n">1</b><span>面包屑和同一大类的兄弟小类，点一下就换；网址就是城市分类页 /directory/ph/makati/movers（HY4、HY63）。</span></p>
+    <p><b class="n">2</b><span>先排序再筛：离我近（默认）/ 推荐多 / 最新登记；会说中文、现在营业、能上门、线上办、已核实、商家 · 个人 · 机构（HY6、HY7）。</span></p>
+    <p><b class="n">3</b><span>一行一条像电话簿：名称和标记、分类和距离、一句话、营业状态、会说的语言、价钱说明、推荐和评论数。A 点了“看电话”：<b>登录后才显示</b>，每人每天 30 个；B 是网友推荐的、还没认领；C 挂着黄条；E 半年多没确认，变淡排后面（HY5、HY12、HY33、HY36）。</span></p>
+    <p><b class="n">4</b><span>右边地图跟着列表，点地图上的点那一行亮起来；上门服务（D）不标点，只画服务范围（HY10、第 15 节）。</span></p>
+    <p><b class="n">5</b><span>四种核实标记，每种都写清楚验证了什么、不代表平台担保（HY9）。</span></p></div>`
+  return board('电脑版黄页分类列表：生活服务 → 搬家货运',
+    '列表像电话簿一样一行一条、信息密；右边按钮是“看电话”和“咨询”，平台商家是“在线点单”。个人上门的不露住址。',
+    `<div style="width:max-content;margin:0 auto">${win}${notes}</div>`)
+}
+
+// ================= 第 3 张：手机版首页、分类列表、搜索 =================
+function s3() {
+  const home = `${ptop('yp')}<div style="flex:1;min-height:0;overflow:hidden;display:flex;flex-direction:column;background:var(--cream)">
+    <div class="y-msearch">${I.search(16)}搜商家、服务、电话</div>
+    <div class="y-mhot"><span><b>911</b><small>报警 · 急救</small></span><span><b>使馆领保</b><small>+63 2 8231 1033</small></span><span><b>12308</b><small>外交部领保</small></span></div>
+    <div class="y-mcats">${CATS.map(([ic, n, c]) => `<span><em>${ic}</em>${n.replace('华人社团和机构', '社团机构')}<small>${c}</small></span>`).join('')}</div>
+    <div style="padding:10px 12px 0;font-size:14.5px;font-weight:800;color:#2f1810">附近新登记 <small style="font-weight:400;color:var(--muted);font-size:11.5px">14 天内 37 条</small></div>
+    <div class="y-mlist" style="padding-top:6px">${mrow(Y.tutor)}${mrow(Y.trans)}</div>
+    <span class="z-fab" style="bottom:86px">${I.add(16)}登记一条</span></div>${tabbar(1)}`
+  const list = `${sbar('cream')}<div class="wbar"><span class="ic">${I.back()}</span><b>搬家货运</b><span class="ic">${I.search(18)}</span></div>
+    <div class="y-msubs"><span>家政保洁<i>41</i></span><span class="on">搬家货运<i>23</i></span><span>家电维修<i>17</i></span><span>空调清洗<i>18</i></span></div>
+    <div class="y-mfil"><span class="on">离我近 ▾</span><span class="on">会说中文</span><span>现在营业</span><span>能上门</span><span>已核实</span></div>
+    <div class="y-mlist">${mrow(Y.mover)}${mrow(Y.shun)}${mrow(Y.truck)}${mrow({ ...Y.chen, n: '阿强 · 搬家帮手', em: '💪', bg: 'linear-gradient(135deg,#6d8f3a,#4a6a22)', at: '上门 · 10 公里内', rec: 11, cmt: 3, only: false })}${mrow(Y.old, { btn: false })}</div>${tabbar(1)}`
+  const search = `${sbar('cream')}<div class="wbar" style="gap:6px"><span class="ic">${I.back()}</span><span class="z-in" style="flex:1;height:34px;min-height:0;border-color:#a02c20">${I.search(15)}0917 555 0142</span><span style="font-size:14px;color:#a02c20;font-weight:700;padding:0 4px">搜索</span></div>
+    <div class="z-form" style="gap:10px">
+      <div class="z-box"><h6>${I.phone(14)} 这个号码是</h6>${mrow(Y.mover, { btn: false })}
+        <span class="z-lb">按号码只查得到<b>商家和机构</b>。个人服务的号码查不到（个人号码不给反查）。</span></div>
+      <div class="z-tip bl">${I.info(14)}<span>接到自称“使馆”“移民局”的电话？先挂断，在这里搜官方电话打回去核实。</span></div>
+      <div class="z-box"><h6>没找到想要的？</h6>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px"><span class="y-b">${I.add(13)}推荐一家</span><span class="y-b">${I.cmt(13)}去广场问问</span></div>
+        <span class="z-lb">“去广场问问”会带着搜的词发一条动态，邻居在评论里告诉你。</span></div>
+      <div class="z-box"><h6>大家常搜</h6><div class="z-chips"><span>搬家</span><span>洗空调</span><span>翻译公证</span><span>中国超市</span><span>接机</span><span>牙医</span><span>家政</span><span>驾照</span></div></div>
+    </div>`
+  return board('手机版：黄页首页、分类列表、搜索',
+    '手机红色顶栏六个频道一行放得下（频道间距收到 20）；首页是常用电话一排、12 个大类的图标格子、附近新登记，右下角“登记一条”。列表一行一条，右边按钮看电话 / 咨询 / 点单。',
+    `<div style="display:flex;gap:26px;justify-content:center;align-items:flex-start">${phone(home, '① 首页：搜索、常用电话、12 个大类（点进去是小类）、附近新登记（HY1、HY3、HY60）。')}${phone(list, '② 分类列表：兄弟小类、排序筛选，一行一条；B 未认领，C 挂黄条，E 半年多没确认变淡（HY5–HY7、HY33、HY36）。')}${phone(search, '③ 搜索：输号码能查到是哪家商家，防冒充；没找到就推荐一家或去广场问（HY8）。')}</div>`)
+}
+
+// ================= 第 4 张：一条黄页 =================
+function s4() {
+  const e = Y.mover
+  const hero = `<div class="z-hero" style="height:200px"><div class="z-cover" style="background:${e.bg}"><span class="em" style="font-size:84px">${e.em}</span><span class="dots"></span></div>
+    <div class="tb"><span>${I.back(20)}</span><span class="g"><span>${I.share(17)}</span><span>${I.dots(17)}</span></span></div>${sbar('', '10:30').replace('cbar-s ', 'cbar-s " style="position:absolute;left:0;right:0;top:0;background:transparent;z-index:3')}</div>`
+  const detail = `${hero}<div class="z-page" style="gap:10px">
+    <div class="y-hd"><h3>${e.n}</h3><div class="bds">${B.ph}${B.cl}<i class="y-bd kd">商家</i></div>
+      <div class="ln">搬家货运 · Makati · 1.2 公里 · <span class="y-op">营业中</span> 08:00–20:00</div>
+      <div style="font-size:13.5px;color:#3b1f14">${e.tg}</div></div>
+    <div class="y-acts4"><span class="pri">${I.phone(18)}看电话</span><span>${I.wa(18)}WhatsApp</span><span>${I.chat(18)}咨询</span><span>${I.nav(18)}导航</span></div>
+    <div class="y-safe">${I.shield(12)}<span>平台不经手钱。上门服务先问清价钱，别提前转账给没见过的人。</span></div>
+    <div class="z-box"><div class="z-kvs">
+      <div class="z-kv">${I.pin(15)}<span>Salcedo Village, Makati<small>上门：整个城市圈 · 小地图和导航</small></span></div>
+      <div class="z-kv">${I.clock(15)}<span>每天 08:00–20:00<small>过年休息 2/16–2/18</small></span></div>
+      <div class="z-kv">${I.chat(15)}<span>会说：${e.lang}</span></div>
+      <div class="z-kv">${I.info(15)}<span>小搬 ₱1,500 起，按楼层和距离加价<small>价钱是登记人写的说明，平台不收、不算</small></span></div></div></div>
+    <div class="y-conf">${I.check(12)} 12 月 3 日确认过还在营业 · 登记人：安心搬家（已认领）</div>
+    <div class="y-recs">${faces([U.jie, U.maria, U.lina, U.ken])}<span><b>46</b> 人推荐</span><span class="y-b sm">${I.thumb(13)}推荐</span></div>
+  </div><div class="z-bot"><div class="l"><b>46</b> 推荐 · <b>12</b> 评论</div><span class="cbtn">${I.chat(15)}咨询</span><span class="cbtn pri">${I.phone(15)}看电话</span></div>`
+  const reveal = `${hero}<div class="z-page" style="gap:10px"><div class="y-hd"><h3>${e.n}</h3><div class="bds">${B.ph}${B.cl}</div></div></div>
+    <div class="mask"></div><div class="sheet" style="gap:10px"><span class="grip"></span><h4>联系安心搬家</h4>
+      <div class="y-num" style="justify-content:space-between">+63 917 555 0142 ${B.ph}</div>
+      <div class="btn3"><span class="pri">${I.phone(18)}拨打</span><span>${I.copy(18)}复制</span><span>${I.wa(18)}WhatsApp</span></div>
+      <div class="y-num" style="justify-content:space-between;border-color:var(--line)">+63 2 8812 3456 <small>座机</small></div>
+      <div class="z-kv" style="grid-template-columns:22px 1fr">${I.chat(15)}<span>微信 anxin-mover · Viber 同号</span></div>
+      <span class="z-lb">登录后才看得到号码。<b>今天还能看 27 个</b>（每人每天 30 个，防止有人整批抄号码）。登记人只看得到“这周 23 人看了电话”，看不到是谁。</span>
+      <div class="z-tip">${I.warn(14)}<span>对方让你先付定金、押金？平台不经手钱，见到人、谈好价钱再付。</span></div></div>`
+  const chat = `${sbar('cream')}<div class="wbar"><span class="ic">${I.back()}</span><b style="font-size:15px">陈师傅 · 空调清洗维修</b><span class="ic">${I.dots()}</span></div>
+    <div style="flex:none;display:flex;gap:9px;align-items:center;padding:8px 12px;background:#fff;border-bottom:1px solid var(--line2)">${th(Y.chen, 'sm').replace('th0', '')}<div style="display:grid;gap:2px"><b style="font-size:13px;color:#2f1810">黄页 · 站内咨询</b><small style="font-size:11px;color:var(--muted)">陈师傅不公开电话，只在这里聊 · 上门 10 公里内</small></div></div>
+    <div style="flex:1;min-height:0;overflow:hidden;padding:12px;display:flex;flex-direction:column;gap:10px;background:var(--cream)">
+      <div class="gm me"><span class="bb">师傅您好，Legaspi Village 两台挂机明天上午能洗吗？</span></div>
+      <div class="gm">${av(U.chen)}<div><span class="nm">陈师傅</span><span class="bb">可以，10 点到。挂机清洗 ₱800 一台，看了再定要不要加氟。</span></div></div>
+      <div class="gm">${av(U.chen)}<div><span class="bb">方便的话先转 ₱500 定金到 GCash，我给你留时间</span></div></div>
+      <div class="z-tip" style="margin:0 6px">${I.shield(14)}<span><b>小心先付定金。</b>平台不经手钱；上门服务修好再付，别给没见过的人转账。觉得不对可以举报。（只有你看得到这条提醒）</span></div>
+      <div class="gm me"><span class="bb">我们到时当面付可以吗？</span></div>
+      <div class="gm">${av(U.chen)}<div><span class="bb">也行，明天见 👍</span></div></div>
+    </div>
+    <div class="z-bot" style="padding-bottom:26px"><span class="z-in ph" style="flex:1">说点什么…</span><span class="cbtn pri" style="padding:0 16px">发送</span></div>`
+  const cmts = `${sbar('cream')}<div class="wbar"><span class="ic">${I.back()}</span><b>评论 12</b></div>
+    <div class="z-form" style="gap:12px">
+      <div class="y-cmt">${av(U.maria)}<div><div class="who">Maria<time>12-21</time></div>上周搬家，三个师傅两小时搞定，钢琴包得很好。价钱和说的一样。<div class="ims"><span>🎹</span><span>📦</span></div>
+        <div class="rp"><b>登记人回复：</b>谢谢 Maria，钢琴我们会多加一层膜～</div></div></div>
+      <div class="y-cmt">${av(U.ken)}<div><div class="who">Ken<time>12-18</time></div>周日也能约，很方便。就是晚到了 20 分钟。</div></div>
+      <div class="y-cmt">${av(U.bo)}<div><div class="who">波波<time>12-10</time></div>问一下能开公司收据吗？<div class="rp"><b>登记人回复：</b>可以开 OR，提前说就行。</div></div></div>
+      <div class="y-fold">有 1 条评论被登记人折叠 · 查看</div>
+      <div class="z-in ph">写评论…（可以带 3 张图）</div>
+    </div>
+    <div class="mask"></div><div class="sheet" style="gap:10px"><span class="grip"></span><h4>这条黄页有问题？</h4>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
+        <div class="z-box" style="border-color:#f0d9a6;background:#fffaf0"><h6>${I.pen(14)} 报错</h6><small style="font-size:11.5px;color:#6b4a00;line-height:1.45">信息过时：先告诉登记人</small></div>
+        <div class="z-box"><h6>${I.flag(14)} 举报</h6><small style="font-size:11.5px;color:var(--muted);line-height:1.45">违规：交给平台</small></div></div>
+      <div class="z-chips"><span class="on">电话打不通</span><span>已经关门</span><span>搬走了</span><span>地址不对</span><span>营业时间不对</span><span>重复了</span><span>其他</span></div>
+      <div class="z-in ta ph" style="min-height:44px">正确的应该是…（选填，登记人能一键采纳）</div>
+      <span class="z-lb">30 天内 3 个人报“打不通 / 关门 / 搬走”，这条会挂黄条提醒大家；登记人 7 天不理就先收起来。</span>
+      <span class="cbtn pri">提交报错</span></div>`
+  return board('一条黄页：详情、看电话、站内咨询、评论和报错',
+    '页面写清楚是谁、做什么、在哪、几点开门、说什么语言、大概多少钱，加上“哪天确认过还在营业”。推荐就是点赞；登记人能回复、能折叠，不能删评论。',
+    `<div style="display:flex;gap:22px;justify-content:center;align-items:flex-start">${phone(detail, '① 详情：核实标记、四个联系按钮、安全提示、地址和营业时间、会说的语言、价钱说明、确认日期、推荐（HY10–HY16、HY28）。')}${phone(reveal, '② 看电话：登录后点一下才显示，能拨打、复制、WhatsApp；每人每天 30 个（HY12）。')}${phone(chat, '③ 站内咨询：个人可以不公开电话；对方要先付定金时插一张只有你看得到的提醒（HY13）。')}${phone(cmts, '④ 评论（带图、登记人回复、折叠不能删）和“报错 / 举报”两种（HY30–HY33）。')}</div>`)
+}
+
+// ================= 第 5 张：登记一条 =================
+function s5() {
+  const st = n => `<div class="y-steps"><span class="${n === 1 ? 'on' : ''}">① 是谁</span><span class="${n === 2 ? 'on' : ''}">② 资料</span><span class="${n === 3 ? 'on' : ''}">③ 发出</span></div>`
+  const p1 = `${wbar('推荐一家', '')}<div class="z-form" style="gap:10px">${st(1)}
+    <div class="z-seg"><span>登我自己的<small>我的店、我接的活</small></span><span class="on">推荐一家<small>别人家的店或社团</small></span></div>
+    <div class="y-kinds"><span class="on"><em>🏪</em>商家<small>店和公司</small></span><span class="dis"><em>🧑‍🔧</em>个人服务<small>只能本人登</small></span><span><em>🏮</em>社团<small>同乡会、商会</small></span></div>
+    <div class="z-sec"><h5>分类</h5><div class="z-in">生活服务 ${I.chev(12)} 搬家货运<span class="r">${I.dn(12)}</span></div></div>
+    <div class="z-sec"><h5>名称 <small>招牌上的名字，不加广告语、电话、地点</small></h5><div class="z-in">顺通搬家</div>
+      <h5 style="margin-top:4px">电话</h5><div class="z-in">+63 &nbsp;0918 222 8830</div></div>
+    <div class="y-dup"><b>${I.warn(14)} 这家可能已经登过了</b>
+      <div class="it">${th(Y.shun).replace('th0', '')}<b>顺通搬家货运</b><small>网友登记 · 未认领 · Pasay 4.8 公里 · 同一个电话</small></div>
+      <div class="bt"><span class="y-b sm pri">就是这家，去补充</span><span class="y-b sm gr">不是，继续登</span></div>
+      <small style="font-size:11px;color:#8a5a12">是你自己的店？打开它点“认领”。同一个电话最多出现在 3 条。</small></div>
+  </div><div class="z-foot"><span class="cbtn pri">下一步</span></div>`
+  const p2 = `${wbar('登记一条', '')}<div class="z-form" style="gap:10px">${st(2)}
+    <div class="z-sec"><h5>名称 <span class="r">个人写“称呼 · 做什么”</span></h5><div class="z-in">陈师傅 · 空调清洗维修</div>
+      <h5>一句话</h5><div class="z-in">挂机、吸顶机清洗加氟，修好再收钱<span class="r">17/30</span></div></div>
+    <div class="z-sec"><h5>电话 <small>个人服务必须验证</small><span class="r"><span class="y-ok">${I.check(12)}已验证</span></span></h5><div class="z-in">+63 &nbsp;0917 331 2056</div>
+      <div class="z-line" style="display:flex;gap:8px;align-items:center;font-size:13px">${sw(false)}<span>公开电话<small style="display:block;font-size:11px;color:var(--muted)">关掉就只能站内咨询</small></span><span style="margin-left:auto;display:flex;gap:6px;align-items:center">${sw(true)}微信</span></div></div>
+    <div class="z-sec"><h5>在哪</h5><div class="z-seg"><span>有地址<small>到店</small></span><span class="on">上门<small>不露住址</small></span><span>线上</span></div>
+      <div class="z-chips"><span>5 公里</span><span class="on">10 公里</span><span>20 公里</span><span>50 公里</span><span>整个城市圈</span></div>
+      <span class="z-lb">从 Makati 你的位置往外 10 公里，地图上只画范围，不标点。</span></div>
+    <div class="z-sec"><h5>营业时间</h5><div class="z-in">每天 08:00–19:00<span class="r">改 ${I.chev(12)}</span></div>
+      <h5>会说的语言</h5><div class="z-chips"><span class="on">中文</span><span>粤语</span><span class="on">闽南话</span><span>English</span><span>Filipino</span></div>
+      <h5>价钱说明 <small>文字，平台不收、不算</small></h5><div class="z-in">挂机清洗 ₱800/台 起，加氟另算</div></div>
+  </div><div class="z-foot"><span class="cbtn">上一步</span><span class="cbtn pri">预览</span></div>`
+  const p3 = `${wbar('登记一条', '')}<div class="z-form" style="gap:10px">${st(3)}
+    <div class="z-sec"><h5>大家看到的样子</h5>${mrow(Y.chen)}</div>
+    <div class="z-sec" style="gap:7px"><h5>${I.shield(14)} 登记须知 <small>第一次登记看一次</small></h5>
+      <div style="font-size:12.5px;line-height:1.6;color:#2f1810;display:grid;gap:3px">
+        <span>① 写真实信息；名称只写招牌上的名字或“称呼 · 做什么”。</span>
+        <span>② <b>个人号码只能本人登</b>；别人的店可以推荐，号码不能是别人的私人号码。</span>
+        <span>③ 平台不经手钱，也不担保服务；不能拿好处换推荐。</span>
+        <span>④ 换汇、贷款、博彩、代孕、色情擦边、假证、代办使馆证件这些不能登。</span>
+        <span>⑤ 信息变了要更新；每 180 天会问你一次“还在营业吗”。</span></div></div>
+    <div class="z-sec"><div class="z-line" style="display:flex;gap:8px;align-items:center;font-size:13px">${sw(false)}<span>同时发到动态<small style="display:block;font-size:11px;color:var(--muted)">默认不勾；勾了算今天的一条发言</small></span></div></div>
+    <div class="z-tip">${I.clock(14)}<span>你注册 3 天、还没完成过订单，<b>先审核再出现</b>，一般 1 小时内。签证、医疗、法律这些分类也会先审。</span></div>
+  </div><div class="z-foot"><span class="cbtn">上一步</span><span class="cbtn pri">我知道了，登记</span></div>`
+  return board('登记一条：三步，先查重再填',
+    '“登我自己的”和“推荐一家”两种；个人服务只能本人登、电话必须验证。填完名称和电话马上查重：同一个电话、或名称相近又在 100 米内，就先问是不是这家。',
+    `<div style="display:flex;gap:26px;justify-content:center;align-items:flex-start">${phone(p1, '① 推荐一家：选种类和分类，名称和电话一填就查重，“这家可能已经登过了”（HY18–HY20）。')}${phone(p2, '② 资料：验证电话、能不公开电话、上门只设范围、营业时间、会说的语言、价钱说明（HY19、HY21）。')}${phone(p3, '③ 预览、登记须知、同时发到动态（默认不勾）；新号和要审的分类先审（HY23、HY26、HY54）。')}</div>`)
+}
+
+// ================= 第 6 张：登记人：我的黄页、认领、报错 =================
+function s6() {
+  const mine = `${sbar()}<div class="y-meintro qibao"><div style="display:flex;align-items:center;gap:8px;height:44px">${I.back(20)}<span style="flex:1"></span>${I.add(18)}</div>
+    <h4>${I.book(20)} 我的黄页</h4><small>你登的和你推荐的都在这里；每 180 天问你一次“还在营业吗”。</small></div>
+    <div class="y-mecard"><div><b>2</b><span>我登的</span></div><div><b>1</b><span>我推荐的</span></div><div><b>41</b><span>这周看电话</span></div></div>
+    <div class="z-form" style="gap:10px;padding-top:12px">
+      <div class="y-ask"><b>${I.bell(14)} 陈师傅 · 空调清洗维修 还在营业吗？</b><small>上次确认是 6 月 25 日。30 天内不确认会写“半年多没确认”排到后面，90 天收起来。</small>
+        <div class="bt"><span class="y-b sm pri" style="background:#1f7a46;border-color:#1f7a46">还在营业</span><span class="y-b sm gr">改资料</span><span class="y-b sm gr">${I.pause(12)}暂停</span></div></div>
+      <div class="y-own"><div class="top">${th(Y.chen, 'sm')}<b>陈师傅 · 空调清洗维修</b><small>${B.per}${B.ph} <span class="y-op" style="font-size:11.5px">已发布</span></small><small>上门 · Makati 10 公里内</small></div>
+        <div class="sts"><div><b>312</b>看过</div><div><b>41</b>看电话</div><div><b>6</b>咨询</div><div><b>31</b>推荐</div></div>
+        <div class="bt"><span class="y-b sm gr">${I.pen(12)}编辑</span><span class="y-b sm gr">${I.share(12)}分享</span><span class="y-b sm gr">看评论 9</span></div></div>
+      <div class="y-own"><div class="top">${th(Y.tutor, 'sm')}<b>王老师 · 数学英语家教</b><small>${B.per}${B.held}</small><small>补习家教 · 先审：新号</small></div></div>
+      <div class="y-own"><div class="top">${th(Y.shun, 'sm')}<b>推荐的：顺通搬家货运</b><small>${B.un}</small><small>还没被认领 · 2 条评论 · 1 条报错等你看</small></div></div>
+    </div>${tabbar(3)}`
+  const claim = `${sbar('cream')}<div class="wbar"><span class="ic">${I.back()}</span><b>顺通搬家货运</b><span class="ic">${I.dots()}</span></div>
+    <div class="z-form" style="gap:10px">${mrow(Y.shun, { btn: false })}
+      <div class="z-box" style="border-color:#c9dbef;background:#f4f8fd"><h6>${I.info(14)} 这是你的店？</h6><span style="font-size:12.5px;color:#2b5a8f">这一条是网友推荐的，还没人认领。认领以后由你来管，挂“已认领”。</span></div></div>
+    <div class="mask"></div><div class="sheet" style="gap:10px"><span class="grip"></span><h4>认领顺通搬家货运</h4>
+      <div class="z-seg"><span class="on">我是老板</span><span>我是店长</span></div>
+      <span class="z-lb">验证码发到<b>条目上的电话</b> 0918 *** 8830</span>
+      <div class="y-vcode"><i class="on">4</i><i class="on">7</i><i class="on">1</i><i>|</i><i></i><i></i></div>
+      <span class="z-lb">号码换了、是座机收不到？<b style="color:#a02c20">交照片给平台</b>（招牌、店内、营业执照或名片任两样，3 个工作日内看）。</span>
+      <div class="z-tip ok">${I.check(14)}<span>认领后：推荐和评论都留着，你能回复、折叠，不能删；推荐的人会收到“被老板认领了，谢谢你”。</span></div>
+      <span class="cbtn pri">认领</span></div>`
+  const flag = `${sbar('cream')}<div class="wbar"><span class="ic">${I.back()}</span><b>大力货运 · 小货车搬运</b><span class="ic">${I.pen(17)}</span></div>
+    <div class="z-form" style="gap:10px">
+      <div class="y-flag" style="margin:0;font-size:13px">${I.warn(15)}<span><b>3 位顾客说电话打不通</b>（12-20、12-22、12-24）。大家现在看到“有人说这家可能已经关门了”。<b>12 月 31 日前</b>不处理，这一条会先收起来。</span></div>
+      <div class="z-box"><h6>还在营业吗？</h6>
+        <div style="display:grid;gap:7px"><span class="cbtn pri" style="height:38px">还在营业（重新收一次验证码）</span><span class="cbtn" style="height:38px">电话换了，改电话</span><span class="cbtn" style="height:38px;color:#6f5b4c;border-color:#d8c8b4">我们已经关门了</span></div></div>
+      <div class="z-box"><h6>${I.pen(14)} 有人说营业时间不对 <small>12-23</small></h6>
+        <span style="font-size:12.5px;color:#2f1810">“周日其实不开，应该是周一到周六 07:00–21:00”</span>
+        <div style="display:flex;gap:7px"><span class="y-b sm pri">一键采纳</span><span class="y-b sm gr">不对，忽略</span></div></div>
+      <div class="z-box"><h6>这一条的数据 <small>最近 7 天</small></h6><div class="y-own" style="padding:0;box-shadow:none;background:none"><div class="sts"><div><b>188</b>看过</div><div><b>14</b>看电话</div><div><b>2</b>咨询</div><div><b>19</b>推荐</div></div></div></div>
+      <span class="z-lb">报错只给登记人看（不知道是谁报的）；违规的举报直接交平台，不在这里。</span>
+    </div>`
+  return board('登记人：我的黄页、认领、处理报错',
+    '黄页不过期，靠“定期确认”和“大家报错”保持新鲜；别人推荐的店，老板用条目上的电话收验证码就能认领。',
+    `<div style="display:flex;gap:26px;justify-content:center;align-items:flex-start">${phone(mine, '① 我的黄页（“我的”子页面的红色弧形头）：确认还在、数据、审核中、推荐的（HY35、HY36、第 15 节）。', 'dk')}${phone(claim, '② 认领：选身份，验证码发到条目上的电话；号码换了交照片给平台（HY39、HY40、HY42）。')}${phone(flag, '③ 报错黄条：3 个人报“打不通”就挂黄条，7 天内点“还在营业”；“时间不对”能一键采纳（HY33）。')}</div>`)
+}
+
+// ================= 第 7 张：商家后台 =================
+function s7() {
+  const nav = `<div class="nav"><div class="store">马卡蒂小馆</div><div class="who"><i>店主</i> owner1 · Makati</div>
+    <a>订单</a><a>点单</a><a>消息</a><a>客户管理</a><a>商品</a><a>店铺装修</a>
+    <a class="on">市场营销</a><a class="sub">优惠活动</a><a class="sub">商品营销</a><a class="sub">优惠券</a><a class="sub">拼单</a><a class="sub">活动召集</a><a class="sub" style="color:#fff;font-weight:700">黄页<i class="new">新</i></a>
+    <a>财务</a><a>配送管理</a><a>员工</a><a>设置</a></div>`
+  const auto = `<div class="m-box" style="gap:12px">
+    <h3>${mk(1)}自动的那一条 <small>马卡蒂小馆（堂食品牌）· 开始营业那天自动有</small><span class="r"><span class="m-ck on"><i>${I.check(12)}</i>在黄页显示</span></span></h3>
+    <div class="y-sync">
+      <span>名称</span><b>马卡蒂小馆</b><em>跟店铺资料同步</em>
+      <span>分类</span><b>餐饮美食 › 中餐馆 <small style="color:var(--muted);font-weight:400">（店铺分类“中餐”自动对上）</small></b><em>跟店铺资料同步</em>
+      <span>地址</span><b>Salcedo Village, Makati · 地图点</b><em>跟店铺资料同步</em>
+      <span>营业时间</span><b>每天 10:00–22:00 · 暂停营业时写“暂停营业”</b><em>跟店铺资料同步</em>
+      <span>电话</span><b>+63 2 8812 0001</b><em>跟店铺资料同步</em>
+      <span>标记</span><b>${B.biz} <small style="color:var(--muted);font-weight:400">不用确认还在，关店就收起来</small></b><em></em>
+    </div>
+    <div class="m-amb">${I.info(15)}<span>上面这些在“设置 → 店铺资料”里改，黄页跟着变。下面这些只在黄页里用：</span></div>
+    <div class="m-form" style="grid-template-columns:96px 1fr">
+      <label>一句话</label><div class="m-row"><span class="m-in w4">川味家常菜、牛肉面，能外卖</span><span class="m-hint">14/30</span></div>
+      <label>会说的语言</label><div class="m-row"><span class="m-ck on"><i>${I.check(12)}</i>中文</span><span class="m-ck on"><i>${I.check(12)}</i>English</span><span class="m-ck"><i></i>Filipino</span><span class="m-ck"><i></i>粤语</span></div>
+      <label>价钱说明</label><div class="m-row"><span class="m-in w4">人均 ₱350</span></div>
+      <label>更多照片</label><div class="m-row">${['beef-noodle-soup', 'braised-pork-rice', 'chicken-cutlet'].map(n => `<span style="width:52px;height:52px;border-radius:8px;background:url(${P(n)}) center/cover;display:inline-block"></span>`).join('')}<span class="m-in" style="width:52px;height:52px;justify-content:center">${I.add(16)}</span><span class="m-hint">最多 9 张</span></div>
+      <label>介绍</label><div><span class="m-in ta" style="width:100%">老板四川人，菜都是家里的做法。可以包场 30 人，午市有套餐。</span></div>
+    </div>
+    <div class="m-foot"><span class="btn">预览</span><span class="btn pri">保存</span></div></div>`
+  const others = `<div class="m-box"><h3>${mk(2)}另登的 <small>每个品牌另外最多 3 条，要选不同的分类</small><span class="r"><span class="btn" style="height:30px">${I.add(13)}另登一条</span><span class="btn" style="height:30px">认领一条已有的</span></span></h3>
+    <table class="m-tb"><tbody>
+      <tr><td><b>马卡蒂小馆 · 宴会和外烩</b><small>餐饮美食 › 宴会和外烩 · 30 人以上、公司年会</small></td><td><span class="m-tag ok">已发布</span></td><td class="num">推荐 6 · 评论 1</td></tr>
+      <tr><td><b>马卡蒂小馆（网友登记的那条）</b><small>2025 年网友推荐的，认领后和自动那一条合成一条，推荐 23、评论 8 一起合过来</small></td><td><span class="m-tag bl">已合并</span></td><td class="num">12-02</td></tr>
+    </tbody></table></div>`
+  const right = `<div style="width:440px;flex:none;display:grid;gap:12px;align-content:start">
+    <div class="m-box"><h3>顾客看到的样子 <small>黄页列表里的一行</small></h3><div class="y-list y-narrow">${prow(Y.shop)}</div></div>
+    <div class="m-box"><h3>${mk(3)}数据 <small>最近 30 天</small></h3>
+      <div class="m-stat"><div><b>1,284</b><span>看过</span></div><div><b>96</b><span>看电话</span></div><div><b>41</b><span>点导航</span></div></div>
+      <div class="m-stat"><div><b>233</b><span>点“在线点单”进店</span></div><div class="ok"><b>37</b><span>进店后 24 小时内下单</span></div><div><b>128</b><span>推荐</span></div></div>
+      <span class="m-hint">从黄页进店下的单和从广场、商城进店的一样算商城单，平台服务费照现在的规则，黄页本身不收钱。</span></div>
+    <div class="m-box"><h3>${mk(4)}请老顾客推荐</h3><div class="y-qr"><span class="q">${qr(11)}</span><small>打开就是这一条、底部“推荐这家”。打印贴在店里、发到粉丝群都行。<br><b style="color:var(--bad)">不能给好处换推荐</b>（送菜、返现、领券换推荐），查到会挂提醒 90 天、清掉推荐。</small></div>
+      <div style="display:flex;gap:8px"><span class="btn">复制链接</span><span class="btn">下载海报</span><span class="btn">发到粉丝群</span></div></div>
+    <div class="m-box"><h3>${mk(5)}评论和报错 <small>12 条新评论 · 0 条报错</small></h3>
+      <table class="m-tb"><tbody><tr><td><b>Lina</b><small>“牛肉面汤很足，就是周末要等位”</small></td><td class="num"><span class="btn" style="height:28px">以店名回复</span> <span class="btn link" style="height:28px">折叠</span></td></tr></tbody></table>
+      <span class="m-hint">能回复、折叠、举报，不能删顾客的评论。</span></div>
+  </div>`
+  return board('商家后台：市场营销 → 黄页',
+    '平台上营业的门店每个品牌自动有一条，名称、分类、地址、营业时间、电话跟店铺资料同步，商家只补一句话、语言、价钱和照片，也能关掉。另登最多 3 条；网友登过的同一家，认领后合成一条。',
+    `<div class="screenwrap" style="width:max-content;margin:0 auto"><div class="desk" style="height:1120px">${nav}<div class="main"><div class="phead"><h1>黄页</h1><span class="sub">你的店在广场“黄页”里的样子</span><span class="sp"></span><span class="hbtn">新评论 12</span><span class="hbtn">报错 0</span></div>
+      <div style="flex:1;min-height:0;display:flex;gap:14px"><div style="flex:1;display:grid;gap:14px;align-content:start">${auto}${others}</div>${right}</div></div></div></div>
+    <div class="z-notes" style="max-width:1240px">
+      <p><b class="n">1</b><span>自动的那一条：从店铺资料读、跟着同步，挂“平台商家”，不用确认还在；商家能补一句话、会说的语言、价钱说明、照片、介绍，能关掉（HY37、HY45）。</span></p>
+      <p><b class="n">2</b><span>另登的：每个品牌最多 3 条、分类不同；网友登过的同一家，用门店身份认领后合成一条，推荐和评论合在一起（HY25、HY41）。</span></p>
+      <p><b class="n">3</b><span>数据只给本门店看：看过、看电话、导航、进店、进店后 24 小时内下单；不改服务费口径（HY47）。</span></p>
+      <p><b class="n">4</b><span>请老顾客推荐的链接和二维码，写清楚不能给好处换推荐（HY29、HY46）。</span></p>
+      <p><b class="n">5</b><span>评论和报错：以店名回复、折叠、举报，不能删（HY31、HY49）。</span></p></div>`)
+}
+
+// ================= 第 8 张：平台后台和流程 =================
+function s8() {
+  const flow = `<div class="z-flow y-flow">
+    <div class="st"><div class="h"><i>1</i>登记</div><p>顾客登自己的或<b>推荐一家</b>；门店开始营业<b>自动有一条</b>；使领馆只能平台登。</p><span class="who">顾客 · 商家 · 平台</span></div>
+    <div class="st"><div class="h"><i>2</i>检查</div><p><b>查重</b>（电话、名称 + 100 米）、不能登的类和词、冒充词、别人账号的号码；个人服务<b>验证电话</b>。</p></div>
+    <div class="st"><div class="h"><i>3</i>出现</div><div class="fork"><span class="no">新号、先审分类、碰到词库 → <b>先审</b></span><span class="ok">其他 → <b>直接出现</b></span></div></div>
+    <div class="st"><div class="h"><i>4</i>挂着</div><p>推荐、评论、看电话、咨询；<b>报错</b>先给登记人，<b>举报</b>交平台；3 人举报诈骗先收起来。</p></div>
+    <div class="st"><div class="h"><i>5</i>保持新鲜</div><p>每 <b>180 天</b>问一次“还在营业吗”；3 人报打不通挂<b>黄条</b>，7 天不理收起来。</p></div>
+    <div class="st"><div class="h"><i>6</i>收起来</div><p>不在列表和搜索里，链接写“暂时收起来了”；登记人点“还在营业”马上<b>恢复</b>；未认领的可以被认领。</p></div>
+  </div>`
+  const adm = `<div class="screenwrap"><div class="desk" style="width:1600px;height:900px;zoom:.72"><div class="nav"><div class="store">平台后台</div><div class="who"><i>管理员</i> admin</div>
+      <a>首页</a><a>商户</a><a>订单</a><a class="on">社区管理</a><a class="sub">待审</a><a class="sub">举报</a><a class="sub">自建群</a><a class="sub">活动</a><a class="sub" style="color:#fff;font-weight:700">黄页<i class="new">新</i></a><a class="sub">广场城市</a><a>设置</a></div>
+    <div class="main"><div class="phead"><h1>黄页</h1><span class="sub">菲律宾 · 4,812 条 · 这周新登记 263 条</span></div>
+      <div class="tabs" style="padding:0"><span class="on">待审核 <b>4</b></span><span>举报 <b>2</b></span><span>报错多的 <b class="am">3</b></span><span>号码投诉 <b>1</b></span><span>认领申请 <b class="am">2</b></span><span>全部</span><span>分类</span><span>常用电话</span><span>设置</span></div>
+      <div style="display:flex;gap:14px;flex:1;min-height:0">
+      <div style="flex:1;display:grid;gap:12px;align-content:start">
+      <table class="m-tb"><thead><tr><th>条目</th><th>为什么在这里</th><th>登记人</th><th></th></tr></thead><tbody>
+        <tr class="on"><td><b>中国驻菲使馆 护照旅行证加急代办</b><small>商务服务 › 签证移民 · Pasay</small></td><td><span class="m-tag red">不能登：代办使馆证件</span> <span class="m-tag red">冒充词：使馆</span><small>已拦下，没出现过</small></td><td>Kevin<small>注册 1 天</small></td><td class="num"><span class="btn" style="color:var(--bad)">不通过并停用黄页 30 天</span></td></tr>
+        <tr><td><b>BGC 华人牙科</b><small>医疗健康 › 牙科 · Taguig · 交了执照照片</small></td><td><span class="m-tag am">先审分类：牙科</span></td><td>BGC 华人牙科<small>门店身份</small></td><td class="num"><span class="btn pri">通过并挂“平台核实”</span> <span class="btn">通过</span></td></tr>
+        <tr><td><b>王老师 · 小学数学英语家教</b><small>教育培训 › 补习家教 · 上门 10 公里</small></td><td><span class="m-tag gr">新号</span><small>注册 3 天，没完成过订单</small></td><td>王老师<small>电话已验证</small></td><td class="num"><span class="btn">通过</span> <span class="btn" style="color:var(--bad)">不通过</span></td></tr>
+        <tr><td><b>快捷换汇 · 人民币比索当面换</b><small>选了：商务服务 › 汇款</small></td><td><span class="m-tag red">不能登：换汇</span><small>已拦下</small></td><td>Leo<small>注册 40 天</small></td><td class="num"><span class="btn" style="color:var(--bad)">不通过</span></td></tr>
+      </tbody></table>
+      <div class="m-amb">${I.info(15)}<span>处理：通过、改分类后通过、不通过（写原因）、收起来、删除（回收站 90 天）、停用黄页（7 天 / 30 天 / 永久，<b>点单照常</b>）、转平台客服。每次都告诉登记人哪一条、违反哪条规则、怎么申诉。</span></div>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px">
+        <div class="m-box"><h3>分类 <small>两级，能排序</small></h3><table class="m-tb"><tbody>
+          <tr><td><b>商务服务 › 签证移民</b></td><td class="num"><span class="m-tag am">先审</span></td></tr>
+          <tr><td><b>华人社团和机构 › 使领馆</b></td><td class="num"><span class="m-tag bl">只能平台登</span></td></tr>
+          <tr><td><b>（不能登）换汇、贷款、博彩、代孕、涉外婚介…</b></td><td class="num"><span class="m-tag red">禁止</span></td></tr>
+          <tr><td><b>店铺分类对照</b><small>中餐 → 中餐馆 · 饮品 → 奶茶咖啡 · 集运 → 集运</small></td><td class="num"><span class="btn" style="height:26px">改</span></td></tr></tbody></table></div>
+        <div class="m-box"><h3>设置 <small>按国家</small></h3><div class="m-kv"><span>菲律宾</span><b>开放</b><span>越南</span><b>只能看</b><span>新号</span><b>同时 1 条 · 先审</b><span>看电话</span><b>每人每天 30 个</b><span>确认还在</span><b>每 180 天</b><span>挂黄条</span><b>30 天内 3 个人报同一种</b></div></div>
+      </div></div>
+      <div style="width:420px;flex:none;display:grid;gap:12px;align-content:start">
+        <div class="m-box"><h3>认领申请 <small>交照片的</small></h3><div class="m-kv"><span>条目</span><b>好运来中国超市（网友登记）</b><span>申请人</span><b>Tony · 说号码换了</b><span>照片</span><b>招牌 · 营业执照</b></div><div style="display:flex;gap:8px"><span class="btn pri">通过，换新号码再验证</span><span class="btn">退回</span></div></div>
+        <div class="m-box"><h3>号码投诉 <small>“这是我的私人号码”</small></h3><span class="m-hint">投诉人用这个号码收过验证码，号码已经先藏起来（显示“号码核对中”）。</span><div class="m-kv"><span>条目</span><b>阿芳 · 月嫂保姆（网友登记？）</b><span>处理</span><b>删号码 · 删条目 · 停用登的人</b></div></div>
+        <div class="m-box"><h3>常用电话 <small>Makati · 每 90 天核对</small></h3><table class="m-tb"><tbody><tr><td><b>报警 · 急救 · 火警</b><small>911</small></td><td class="num">12-20</td></tr><tr><td><b>中国驻菲使馆 领事保护</b><small>+63 2 8231 1033</small></td><td class="num">12-20</td></tr><tr><td><b>外交部全球领保热线</b><small>+86 10 12308</small></td><td class="num">12-20</td></tr></tbody></table></div>
+      </div></div>
+    </div></div></div>`
+  const report = `${sbar('cream')}<div class="wbar"><span class="ic">${I.back()}</span><b>举报</b></div><div class="z-form" style="gap:10px">${mrow(Y.chen, { btn: false })}
+    <div class="z-sec"><h5>为什么举报 <small>违规，交给平台</small></h5><div class="z-chips"><span class="on">诈骗、要先转账</span><span>冒充别人或机构</span><span>不能登的服务</span><span>色情擦边</span><span>信息虚假</span><span>拿好处换推荐</span><span>骚扰</span><span>泄露个人信息</span><span>广告刷屏</span><span>其他</span></div></div>
+    <div class="z-in ta ph">补充说明（选填），可以附聊天截图</div>
+    <span class="z-lb">30 天内 3 个不同的人举报“诈骗 / 冒充 / 不能登的服务”，这一条先收起来等平台看。</span>
+    <div class="z-box"><h6>${I.lock(13)} 这是我的私人号码，我没登过</h6><span style="font-size:12px;color:var(--muted)">用这个号码收一次验证码证明是你，号码马上先藏起来（HY34）。</span></div>
+  </div><div class="z-foot"><span class="cbtn pri">提交举报</span></div>`
+  return board('从登记到收起来，和平台后台“社区 → 黄页”',
+    '黄页最大的风险是假冒（上门师傅、使馆）和过时。办法：查重、个人电话必须验证、冒充词和不能登的类直接拦、先审的分类和新号进队列、举报多了先收起来、定期确认和报错黄条。',
+    `<div style="display:grid;gap:22px;justify-items:center">${flow}<div style="display:flex;gap:26px;align-items:flex-start">${phone(report, '举报原因和“这是我的私人号码”（HY32、HY34）。')}<div class="colc">${adm}<div class="cap" style="max-width:1100px">平台后台“社区管理 → 黄页”：待审核、举报、报错多的、号码投诉、认领申请、全部、分类（正常 / 先审 / 只能平台登 / 禁止）、常用电话、设置（按国家开关和各种上限）（HY56–HY62）。</div></div></div></div>`)
+}
+
+const screens = [s1, s2, s3, s4, s5, s6, s7, s8]
+const n = Number(new URLSearchParams(location.search).get('s') || 1)
+document.getElementById('app').innerHTML = screens[n - 1]()
+</script>
+</body>
+</html>
