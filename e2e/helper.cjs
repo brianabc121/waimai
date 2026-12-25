@@ -1,0 +1,202 @@
+// The feature helper in a real browser (docs/HELPER_DESIGN.md §5–§9, first
+// batch): the hippo at the corner standing above the customer's bottom tabs,
+// a search on every key, a card with where it is and why one cannot use it,
+// 带我去 and 看看在哪 lighting up the menu, put away for today with 撤销 and
+// turned on again in 我的 → 账号疑问; in the back office Ctrl K and the 搜功能
+// box, closed for good and turned on again from the row at the bottom of the
+// menu (kept on the server), the "?" of a desk instead of the button, and the
+// platform's switch taking all of it away.
+// Usage: BASE_URL=http://localhost:8080 node e2e/helper.cjs (needs seed data)
+// The other scripts run with the helper off (CI starts the server with
+// HELPER_*_ON=false, Makefile); this one turns it on and back off.
+const { chromium } = require('playwright')
+const { mkdirSync } = require('node:fs')
+
+;(async () => {
+
+const BASE = process.env.BASE_URL || 'http://localhost:8080'
+const SHOTS = process.env.SHOTS_DIR || 'e2e/shots'
+mkdirSync(SHOTS, { recursive: true })
+const browser = await chromium.launch()
+const errors = []
+const expect = (ok, msg) => { if (!ok) throw new Error('expected: ' + msg) }
+const step = s => console.log('✓ ' + s)
+const tid = id => `[data-testid=${id}]`
+async function open(viewport, mobile = false) {
+  const ctx = await browser.newContext({ viewport, locale: 'zh-CN', isMobile: mobile, hasTouch: mobile, deviceScaleFactor: Number(process.env.SHOTS_SCALE) || 1,
+    ignoreHTTPSErrors: process.env.E2E_INSECURE_TLS === '1' })
+  await ctx.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: BASE }).catch(() => {})
+  const page = await ctx.newPage()
+  page.on('pageerror', e => errors.push(`pageerror: ${e.message}`))
+  page.on('console', m => { if (m.type() === 'error' && !/favicon|Failed to load resource/.test(m.text())) errors.push(`console: ${m.text()}`) })
+  return page
+}
+const shot = (page, name) => page.screenshot({ path: `${SHOTS}/${name}.png` })
+async function login(page, user) {
+  await page.goto(BASE + '/login')
+  await page.fill('input[autocomplete=username]', user)
+  await page.fill('input[type=password]', 'demo1234')
+  await page.click('button.primary')
+  await page.waitForURL(u => !/\/login/.test(u.pathname))
+}
+const boxOf = async (page, sel) => page.locator(sel).first().boundingBox()
+const overlaps = (a, b) => !!a && !!b && a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height
+
+// ---- the platform turns it on for every side ----
+const admin = await open({ width: 1280, height: 900 })
+await admin.goto(BASE + '/admin/login')
+await admin.fill('input[autocomplete=username]', 'admin')
+await admin.fill('input[type=password]', 'demo1234')
+await admin.click('button.primary')
+await admin.waitForURL(u => !/\/login$/.test(u.pathname))
+const HA = { 'X-Requested-With': 'waimai-web', 'X-Session': 'admin' }
+const api = async (method, path, data) => {
+  const res = await admin.request.fetch(BASE + '/api/v1' + path, { method, headers: HA, data })
+  expect(res.ok(), `${method} ${path}: ${res.status()} ${await res.text()}`)
+  return res.json()
+}
+const KEYS = ['HELPER_CUSTOMER_ON', 'HELPER_MERCHANT_ON', 'HELPER_WORK_ON', 'HELPER_LOOK']
+const before = (await api('GET', '/admin/settings')).items.filter(i => KEYS.includes(i.key))
+const restore = Object.fromEntries(KEYS.map(k => { const i = before.find(x => x.key === k); return [k, i?.source === 'admin' ? i.value : ''] }))
+await api('PUT', '/admin/settings', { values: { HELPER_CUSTOMER_ON: 'true', HELPER_MERCHANT_ON: 'true', HELPER_WORK_ON: 'true', HELPER_LOOK: 'pet' } })
+
+try {
+  // ---- a visitor on a phone ----
+  const cust = await open({ width: 390, height: 844 }, true)
+  await cust.goto(BASE + '/')
+  await cust.waitForTimeout(1200)
+  if (await cust.locator(tid('mall-location')).count()) await cust.locator(`${tid('mall-location')} .mloc-head button`).last().click()
+  await cust.waitForSelector(tid('helper-fab'))
+  const fab = await boxOf(cust, tid('helper-fab')), tabs = await boxOf(cust, 'nav.ctabs')
+  expect(fab && tabs && fab.y + fab.height <= tabs.y, `the button stands above the bottom tabs: ${JSON.stringify(fab)} ${JSON.stringify(tabs)}`)
+  expect(await cust.locator(`${tid('helper-fab')} svg.hippo`).count() === 1, 'the hippo by default')
+  await shot(cust, 'fh1-mall')
+  step('a visitor sees the hippo above the bottom tabs')
+
+  await cust.click(tid('helper-fab'))
+  await cust.waitForSelector(tid('helper-panel'))
+  await cust.fill(tid('helper-q'), '收不到验证码')
+  await cust.locator(tid('helper-hit')).first().click()
+  const card = await cust.locator(tid('helper-card')).innerText()
+  expect(card.includes('60 秒'), 'a question is answered: ' + card)
+  await cust.click(tid('helper-back'))
+  await cust.fill(tid('helper-q'), '收货地址')
+  await cust.locator(`${tid('helper-hit')}[data-id="c.p.addresses"]`).click()
+  expect((await cust.locator(tid('helper-why')).innerText()).includes('登录'), 'the address book wants signing in')
+  expect(await cust.locator(tid('helper-login')).count() === 1 && await cust.locator(tid('helper-go')).count() === 0, 'sign in, not 带我去')
+  await shot(cust, 'fh2-card')
+  await cust.click(tid('helper-back'))
+  await cust.fill(tid('helper-q'), 'nonsense qqqzzz')
+  await cust.waitForSelector(tid('helper-none'))
+  await cust.fill(tid('helper-q'), '广场')
+  await cust.locator(`${tid('helper-hit')}[data-id="c.p.plaza"]`).click()
+  await cust.click(tid('helper-go'))
+  await cust.waitForURL(u => u.pathname === '/plaza')
+  step('it answers on every key, says why, and 带我去 goes to the page')
+
+  // put away for today, 撤销, again for today; 我的 → 账号疑问 turns it on
+  await cust.goto(BASE + '/me/help')
+  await cust.waitForSelector(tid('helper-fab'))
+  await cust.click(tid('helper-fab'))
+  await cust.click(tid('helper-menu'))
+  await cust.click(tid('helper-off'))
+  await cust.click(tid('helper-today'))
+  await cust.waitForSelector(tid('helper-toast'))
+  expect(await cust.locator(tid('helper-fab')).count() === 0, 'put away for today')
+  await cust.click(tid('helper-undo'))
+  await cust.waitForSelector(tid('helper-fab'))
+  await cust.click(tid('helper-fab'))
+  await cust.click(tid('helper-menu'))
+  await cust.click(tid('helper-off'))
+  await cust.click(tid('helper-close'))
+  await cust.reload()
+  await cust.waitForSelector(tid('me-helper'))
+  expect(await cust.locator(tid('helper-fab')).count() === 0, 'off stays off')
+  await cust.click(`${tid('helper-switch')} input`)
+  await cust.waitForSelector(tid('helper-fab'))
+  step('put away for today with 撤销, closed, and turned on again in 我的 → 账号疑问')
+
+  // ---- the owner on a computer ----
+  const owner = await open({ width: 1366, height: 860 })
+  await login(owner, 'owner1')
+  await owner.goto(BASE + '/merchant/orders')
+  await owner.waitForSelector(tid('helper-fab'))
+  await owner.waitForSelector(tid('helper-search-box'))
+  await owner.keyboard.press('Control+k')
+  await owner.waitForSelector(tid('helper-panel'))
+  await owner.keyboard.type('烹饪进度')
+  await owner.keyboard.press('Enter')
+  await owner.waitForSelector(`${tid('helper-card')}[data-id="m.p.progress"]`)
+  await owner.click(tid('helper-show'))
+  await owner.waitForSelector('.fh-ring')
+  await owner.waitForTimeout(300)
+  expect(overlaps(await boxOf(owner, '.fh-ring'), await boxOf(owner, 'nav.staffbar a[href="/merchant/progress"]')), 'the ring is on the menu item')
+  await shot(owner, 'fh3-where')
+  await owner.click(tid('helper-walk-end'))
+  await owner.click(tid('helper-search-box'))
+  await owner.fill(tid('helper-q'), '营业时间')
+  await owner.locator(`${tid('helper-hit')}[data-id="m.f.hours"]`).click()
+  await owner.click(tid('helper-go'))
+  await owner.waitForURL(u => u.pathname === '/merchant/settings')
+  step('the owner: Ctrl K, 看看在哪 lights up the menu, 带我去 goes to the settings')
+
+  // a desk has the "?" and no floating button
+  await owner.goto(BASE + '/merchant/order/dine')
+  await owner.waitForSelector(`${tid('helper-desk')} >> visible=true`)
+  expect(await owner.locator(tid('helper-fab')).count() === 0, 'no floating button on a desk')
+  await owner.click(`${tid('helper-desk')} >> visible=true`)
+  await owner.waitForSelector(tid('helper-panel'))
+  await owner.keyboard.press('Escape')
+  step('堂食下单 has the "?" in its top bar instead')
+
+  // closed for good: kept on the server, Ctrl K still opens it, the row turns it on
+  await owner.goto(BASE + '/merchant/orders')
+  await owner.waitForSelector(tid('helper-fab'))
+  await owner.hover(tid('helper-fab'))
+  await owner.click(tid('helper-fab-x'))
+  await owner.click(tid('helper-close'))
+  await owner.waitForSelector(tid('helper-off-row'))
+  await owner.reload()
+  await owner.waitForSelector(tid('helper-off-row'))
+  expect(await owner.locator(tid('helper-fab')).count() === 0, 'off after reloading')
+  await owner.keyboard.press('Control+k')
+  await owner.waitForSelector(tid('helper-panel'))
+  await owner.keyboard.press('Escape')
+  await owner.click(tid('helper-reopen'))
+  await owner.waitForSelector(tid('helper-fab'))
+  step('closed for good stays closed, Ctrl K still opens it, the row at the bottom turns it on')
+
+  // ---- an order taker on a phone: what their role cannot open ----
+  const cashier = await open({ width: 390, height: 844 }, true)
+  await login(cashier, 'cashier1')
+  await cashier.goto(BASE + '/merchant/orders')
+  await cashier.waitForSelector(tid('helper-fab'))
+  await cashier.click(tid('helper-fab'))
+  await cashier.fill(tid('helper-q'), '角色权限')
+  const hit = cashier.locator(`${tid('helper-hit')}[data-id="m.p.roles"]`)
+  expect(await hit.evaluate(e => e.classList.contains('off')), 'greyed')
+  await hit.click()
+  expect((await cashier.locator(tid('helper-why')).innerText()).includes('只有店主'), 'only the owner')
+  expect(await cashier.locator(tid('helper-go')).count() === 0, 'no 带我去 to a page they cannot open')
+  await shot(cashier, 'fh4-cashier')
+  step('an order taker hears that only the owner opens 角色权限, with no link')
+
+  // ---- the platform takes it away ----
+  await api('PUT', '/admin/settings', { values: { HELPER_MERCHANT_ON: 'false' } })
+  const later = await open({ width: 1366, height: 860 })
+  await login(later, 'owner1')
+  await later.goto(BASE + '/merchant/orders')
+  await later.waitForTimeout(3500)
+  expect(await later.locator(tid('helper-fab')).count() === 0 && await later.locator(tid('helper-search-box')).count() === 0, 'no button and no 搜功能')
+  await later.keyboard.press('Control+k')
+  await later.waitForTimeout(300)
+  expect(await later.locator(tid('helper-panel')).count() === 0, 'no Ctrl K')
+  step('the platform switches it off for the back office: no button, no 搜功能, no Ctrl K')
+} finally {
+  await api('PUT', '/admin/settings', { values: restore })
+}
+
+expect(errors.length === 0, 'browser errors:\n' + errors.join('\n'))
+await browser.close()
+console.log('helper: all good')
+})().catch(e => { console.error(e); process.exit(1) })
