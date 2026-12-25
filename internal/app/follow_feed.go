@@ -1,0 +1,416 @@
+package app
+
+import (
+	"context"
+	"fmt"
+	"slices"
+	"sort"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+)
+
+// The page "关注" (docs/FOLLOW_DESIGN.md §7, §17.2): the posts of the people
+// and the stores a customer follows, the newest first and nothing else
+// (GS25), wherever they are (GS31). It is read when the page is opened:
+// nothing is copied to each follower when a post is written (§3.7).
+
+const (
+	followPageSize = 20
+	// followRun: posts of one account in a row before the rest folds (GS28)
+	followRun = 3
+	// followStripMax: the faces in the row over the page (GS23)
+	followStripMax = 30
+
+	// what of a followed person's, and of a followed store's, the page reads
+	// (GS26): a person's as their own page shows them, a store's as its own
+	// feed does, whether or not they went to a city's plaza. A group's own
+	// posts are in neither (postPublicSQL).
+	followPersonPostSQL = `p.author = 'customer' AND p.status = 'published' AND ` + postPublicSQL + ` AND ` + meetupOutSQL
+	followBrandPostSQL  = `p.author = 'brand' AND p.status = 'published' AND ` + brandPublicSQL
+)
+
+// followedAccount is one account a customer follows whose posts they may
+// read now: a person, or a store by the brand it was followed at.
+type followedAccount struct {
+	person, brand int64
+	// outlets: the brands whose posts are the store's: itself, and with a
+	// head office brand every outlet of it (CHAIN_DESIGN §8.3)
+	outlets []int64
+	// month: their page shows its last 30 days only
+	month   bool
+	starred bool
+	at      time.Time
+	// last: their newest post in the days the page reads (the row of faces)
+	last *time.Time
+}
+
+// followedOf reads whose posts a customer's page "关注" has: the people they
+// follow whose page others may see, not blocked either way (GS31); the
+// stores they follow that are open to the public, not those they chose not
+// to see, nor one the platform keeps out of the plaza for now.
+func (a *App) followedOf(ctx context.Context, customerID int64) ([]*followedAccount, error) {
+	var out []*followedAccount
+	err := rowsEach(ctx, a.DB, `SELECT f.target_id, tp.visibility = 'month', f.starred, f.created_at FROM customer_follows f
+			JOIN community_profiles tp ON tp.customer_id = f.target_id JOIN customers c ON c.id = f.target_id
+		WHERE f.follower_id = $1 AND c.closed_at IS NULL AND tp.off_at IS NULL AND tp.visibility <> 'self'
+			AND NOT EXISTS (SELECT 1 FROM customer_blocks k WHERE (k.customer_id = $1 AND k.blocked_id = f.target_id)
+				OR (k.customer_id = f.target_id AND k.blocked_id = $1))`, []any{customerID}, func(r pgx.Rows) error {
+		f := &followedAccount{}
+		out = append(out, f)
+		return r.Scan(&f.person, &f.month, &f.starred, &f.at)
+	})
+	if err != nil {
+		return nil, err
+	}
+	err = rowsEach(ctx, a.DB, `SELECT f.brand_id, f.starred, f.created_at, array_agg(ob.id) FROM customer_favorites f
+			JOIN brands fb ON fb.id = f.brand_id
+			JOIN brands ob ON ob.id = fb.id OR (fb.chain_brand_id IS NOT NULL AND ob.chain_brand_id = fb.chain_brand_id)
+			JOIN branches b ON b.id = ob.branch_id
+		WHERE f.customer_id = $1 AND ob.status = 'active' AND b.deleted_at IS NULL
+			AND NOT EXISTS (SELECT 1 FROM customer_hidden_brands h WHERE h.customer_id = $1 AND h.brand_id = ob.id)
+			AND NOT EXISTS (SELECT 1 FROM moderation_actions ma WHERE ma.kind = 'plaza_pause' AND ma.branch_id = ob.branch_id
+				AND ma.until > now() AND ma.lifted_at IS NULL AND ma.appeal <> 'overturned')
+		GROUP BY f.brand_id, f.starred, f.created_at`, []any{customerID}, func(r pgx.Rows) error {
+		f := &followedAccount{}
+		out = append(out, f)
+		return r.Scan(&f.brand, &f.starred, &f.at, &f.outlets)
+	})
+	return out, err
+}
+
+// followedIDs are the people, those of them read 30 days back only, and the
+// brands of some accounts.
+func followedIDs(fs []*followedAccount) (people, month, brands []int64) {
+	people, month, brands = []int64{}, []int64{}, []int64{}
+	for _, f := range fs {
+		if f.person != 0 {
+			people = append(people, f.person)
+			if f.month {
+				month = append(month, f.person)
+			}
+		}
+		brands = append(brands, f.outlets...)
+	}
+	return people, month, brands
+}
+
+// FollowingQuery is what of the page "关注" is asked for.
+type FollowingQuery struct {
+	// Filter: "" all, people, stores, starred (GS24)
+	Filter string
+	// Who: one account's posts alone (GS23): "u:" and a person's page
+	// number, or "s:" and a store's brand
+	Who string
+	// After: the cursor the page before ended with
+	After string
+}
+
+// FollowingPage is a page of "关注".
+type FollowingPage struct {
+	Posts []FeedPost `json:"posts"`
+	// Next is the cursor of the next page; none when the days the page
+	// reads are read to their end ("都看完了", GS29)
+	Next string `json:"next,omitempty"`
+	// SeenAt: when the reader opened the page the last time. What is newer
+	// is new to them: the line "上次看到这里" is drawn under it (GS29).
+	SeenAt *time.Time `json:"seen_at,omitempty"`
+	// NeedLogin: the page is for those signed in (GS30)
+	NeedLogin bool `json:"need_login,omitempty"`
+	// Following: how many accounts the reader follows; with none the page
+	// says how to (GS30)
+	Following int `json:"following"`
+	// Days the page reads back (GS26)
+	Days int `json:"days"`
+}
+
+// followCursor is where a page ended: its last post, and how many of that
+// post's account were in a row there (GS28).
+type followCursor struct {
+	at  time.Time
+	id  int64
+	run int
+}
+
+func (c followCursor) String() string {
+	return fmt.Sprintf("%d.%d.%d", c.at.UnixMicro(), c.id, c.run)
+}
+
+func followCursorOf(s string) (*followCursor, error) {
+	if s == "" {
+		return nil, nil
+	}
+	parts := strings.Split(s, ".")
+	if len(parts) != 3 {
+		return nil, ErrValidation("unknown cursor")
+	}
+	var n [3]int64
+	for i, p := range parts {
+		v, err := strconv.ParseInt(p, 10, 64)
+		if err != nil || v < 0 {
+			return nil, ErrValidation("unknown cursor")
+		}
+		n[i] = v
+	}
+	return &followCursor{at: time.UnixMicro(n[0]), id: n[1], run: int(min(n[2], 1000))}, nil
+}
+
+// followedPosts reads the newest posts of some accounts, back to a moment
+// and from a cursor on. The people's and the stores' are read apart, each by
+// its own index, and put together.
+func (a *App) followedPosts(ctx context.Context, fs []*followedAccount, since time.Time, after *followCursor, limit int) ([]*postRow, error) {
+	people, month, brands := followedIDs(fs)
+	if len(people)+len(brands) == 0 {
+		return nil, nil
+	}
+	var at *time.Time
+	var id int64
+	if after != nil {
+		at, id = &after.at, after.id
+	}
+	const page = ` AND p.publish_at > $4 AND ($5::timestamptz IS NULL OR (p.publish_at, p.id) < ($5::timestamptz, $6::bigint))
+		ORDER BY p.publish_at DESC, p.id DESC LIMIT $7`
+	rows, err := a.DB.Query(ctx, `SELECT `+postCols+` FROM (
+			(SELECT p.* FROM posts p WHERE p.customer_id = ANY($1) AND `+followPersonPostSQL+`
+				AND (NOT p.customer_id = ANY($2) OR p.publish_at > now() - interval '30 days')`+page+`)
+			UNION ALL
+			(SELECT p.* FROM posts p WHERE p.brand_id = ANY($3) AND `+followBrandPostSQL+page+`)
+		) p ORDER BY p.publish_at DESC, p.id DESC LIMIT $7`, people, month, brands, since, at, id, limit)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, scanPost)
+}
+
+// followState reads when the customer opened "关注" the last time and how
+// many accounts they follow.
+func (a *App) followState(ctx context.Context, customerID int64) (seen *time.Time, following int, err error) {
+	err = a.DB.QueryRow(ctx, `SELECT follow_seen_at, following FROM community_profiles WHERE customer_id=$1`, customerID).Scan(&seen, &following)
+	if isNoRows(err) {
+		return nil, 0, nil
+	}
+	return seen, following, err
+}
+
+// Following is a page of "关注" (GS21–GS31): the newest first, the days the
+// rules say and no further. More than three in a row of one account are
+// marked tucked away; the page shows "还有 N 条" in their place (GS28).
+func (a *App) Following(ctx context.Context, v PostViewer, q FollowingQuery) (*FollowingPage, error) {
+	rules, err := readFollowRules(ctx, a.DB)
+	if err != nil {
+		return nil, err
+	}
+	out := &FollowingPage{Posts: []FeedPost{}, Days: rules.FeedDays}
+	if v.CustomerID == 0 {
+		out.NeedLogin = true
+		return out, nil
+	}
+	if !slices.Contains([]string{"", "people", "stores", "starred"}, q.Filter) {
+		return nil, ErrValidation("unknown filter")
+	}
+	after, err := followCursorOf(q.After)
+	if err != nil {
+		return nil, err
+	}
+	if out.SeenAt, out.Following, err = a.followState(ctx, v.CustomerID); err != nil {
+		return nil, err
+	}
+	fs, err := a.followedOf(ctx, v.CustomerID)
+	if err != nil {
+		return nil, err
+	}
+	one := q.Who != ""
+	if one {
+		var person, brand int64
+		kind, name, _ := strings.Cut(q.Who, ":")
+		switch kind {
+		case "u":
+			if err := a.DB.QueryRow(ctx, `SELECT customer_id FROM community_profiles WHERE handle=$1`, name).Scan(&person); err != nil && !isNoRows(err) {
+				return nil, err
+			}
+		case "s":
+			brand, _ = strconv.ParseInt(name, 10, 64)
+		default:
+			return nil, ErrValidation("unknown account")
+		}
+		fs = slices.DeleteFunc(fs, func(f *followedAccount) bool {
+			return person == 0 && brand == 0 || f.person != person || f.brand != brand
+		})
+	}
+	fs = slices.DeleteFunc(fs, func(f *followedAccount) bool {
+		return q.Filter == "people" && f.person == 0 || q.Filter == "stores" && f.brand == 0 || q.Filter == "starred" && !f.starred
+	})
+	since := time.Now().AddDate(0, 0, -rules.FeedDays)
+	ps, err := a.followedPosts(ctx, fs, since, after, followPageSize+1)
+	if err != nil {
+		return nil, err
+	}
+	more := len(ps) > followPageSize
+	if more {
+		ps = ps[:followPageSize]
+	}
+	if len(ps) == 0 {
+		return out, nil
+	}
+	// the run the page before ended in goes on in this one
+	var who [2]int64
+	run := 0
+	if after != nil && !one {
+		run = after.run
+		if err := a.DB.QueryRow(ctx, `SELECT coalesce(customer_id, 0), coalesce(brand_id, 0) FROM posts WHERE id=$1`, after.id).
+			Scan(&who[0], &who[1]); err != nil && !isNoRows(err) {
+			return nil, err
+		}
+	}
+	if err := a.dressPosts(ctx, v, ps, false); err != nil {
+		return nil, err
+	}
+	for _, r := range ps {
+		r.Area = r.area
+		if k := [2]int64{r.customerID, r.brandID}; k == who {
+			run++
+		} else {
+			who, run = k, 1
+		}
+		r.Tucked = !one && run > followRun
+	}
+	if more {
+		last := ps[len(ps)-1]
+		out.Next = followCursor{at: last.At, id: last.ID, run: run}.String()
+	}
+	out.Posts = postsOf(ps)
+	return out, nil
+}
+
+// FollowingSeen notes that the customer has the page "关注" open: what is
+// written after it is new to them (GS22, GS29).
+func (a *App) FollowingSeen(ctx context.Context, customerID int64) error {
+	if _, err := communityProfile(ctx, a.DB, customerID); err != nil {
+		return err
+	}
+	_, err := a.DB.Exec(ctx, `UPDATE community_profiles SET follow_seen_at = now() WHERE customer_id=$1`, customerID)
+	return err
+}
+
+// FollowStripEntry is one face of the row over "关注" (GS23).
+type FollowStripEntry struct {
+	Face PostFace `json:"face"`
+	// Who is what the page asks this account's posts alone with
+	Who string `json:"who"`
+	// Fresh: they wrote since the reader last opened the page
+	Fresh   bool `json:"fresh,omitempty"`
+	Starred bool `json:"starred,omitempty"`
+}
+
+// FollowStrip is the row of faces, and whether "关注" has a dot (GS22).
+type FollowStrip struct {
+	Accounts []FollowStripEntry `json:"accounts"`
+	Dot      bool               `json:"dot"`
+	// Following: how many accounts the reader follows
+	Following int `json:"following"`
+}
+
+// FollowingStrip lists the accounts a customer follows for the row of
+// faces: those who wrote since the page was last opened first, the newest
+// first; then "特别关注"; then by their last post. The first thirty.
+func (a *App) FollowingStrip(ctx context.Context, customerID int64) (*FollowStrip, error) {
+	out := &FollowStrip{Accounts: []FollowStripEntry{}}
+	if customerID == 0 {
+		return out, nil
+	}
+	rules, err := readFollowRules(ctx, a.DB)
+	if err != nil {
+		return nil, err
+	}
+	seen, following, err := a.followState(ctx, customerID)
+	if err != nil {
+		return nil, err
+	}
+	out.Following = following
+	fs, err := a.followedOf(ctx, customerID)
+	if err != nil || len(fs) == 0 {
+		return out, err
+	}
+	people, month, brands := followedIDs(fs)
+	since := time.Now().AddDate(0, 0, -rules.FeedDays)
+	lastPerson, lastBrand := map[int64]time.Time{}, map[int64]time.Time{}
+	err = rowsEach(ctx, a.DB, `SELECT false, p.customer_id, max(p.publish_at) FROM posts p WHERE p.customer_id = ANY($1) AND `+followPersonPostSQL+`
+			AND p.publish_at > $4 AND (NOT p.customer_id = ANY($2) OR p.publish_at > now() - interval '30 days') GROUP BY p.customer_id
+		UNION ALL SELECT true, p.brand_id, max(p.publish_at) FROM posts p WHERE p.brand_id = ANY($3) AND `+followBrandPostSQL+`
+			AND p.publish_at > $4 GROUP BY p.brand_id`, []any{people, month, brands, since}, func(r pgx.Rows) error {
+		var brand bool
+		var id int64
+		var at time.Time
+		if err := r.Scan(&brand, &id, &at); err != nil {
+			return err
+		}
+		if brand {
+			lastBrand[id] = at
+		} else {
+			lastPerson[id] = at
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	fresh := func(f *followedAccount) bool { return f.last != nil && (seen == nil || f.last.After(*seen)) }
+	for _, f := range fs {
+		if at, ok := lastPerson[f.person]; ok && f.person != 0 {
+			f.last = &at
+		}
+		for _, id := range f.outlets {
+			if at, ok := lastBrand[id]; ok && (f.last == nil || at.After(*f.last)) {
+				f.last = &at
+			}
+		}
+		out.Dot = out.Dot || fresh(f)
+	}
+	sort.SliceStable(fs, func(i, j int) bool {
+		x, y := fs[i], fs[j]
+		if fx, fy := fresh(x), fresh(y); fx != fy {
+			return fx
+		} else if !fx && x.starred != y.starred {
+			return x.starred
+		}
+		switch {
+		case x.last != nil && y.last != nil && !x.last.Equal(*y.last):
+			return x.last.After(*y.last)
+		case (x.last == nil) != (y.last == nil):
+			return x.last != nil
+		}
+		return x.at.After(y.at)
+	})
+	if len(fs) > followStripMax {
+		fs = fs[:followStripMax]
+	}
+	people, _, _ = followedIDs(fs)
+	brands = brands[:0]
+	for _, f := range fs {
+		if f.brand != 0 {
+			brands = append(brands, f.brand)
+		}
+	}
+	cf, err := customerFaces(ctx, a.DB, people)
+	if err != nil {
+		return nil, err
+	}
+	bf, err := brandFaces(ctx, a.DB, brands)
+	if err != nil {
+		return nil, err
+	}
+	for _, f := range fs {
+		e := FollowStripEntry{Fresh: fresh(f), Starred: f.starred}
+		if f.person != 0 {
+			e.Face = cf[f.person]
+			e.Who = "u:" + e.Face.Handle
+		} else {
+			e.Face = bf[f.brand]
+			e.Who = "s:" + strconv.FormatInt(f.brand, 10)
+		}
+		out.Accounts = append(out.Accounts, e)
+	}
+	return out, nil
+}

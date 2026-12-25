@@ -13,15 +13,15 @@ func TestStoreBadges(t *testing.T) {
 	f, other := newFixture(t), newFixture(t)
 	owner, desk, kitchen := login(t, f.owner), login(t, f.cashier), login(t, f.kitchen)
 	base := fmt.Sprintf("/merchant/branches/%d/badges", f.branchID)
-	const all = "?parts=chat,groups,checklists,requests,mine,comments,meetups,hires"
+	const all = "?parts=chat,groups,checklists,requests,mine,comments,meetups,hires,yp"
 
 	b := owner.want(200, "", "GET", base+all, nil)
-	for _, p := range []string{"chat", "groups", "checklists", "requests", "mine", "comments", "meetups", "hires"} {
+	for _, p := range []string{"chat", "groups", "checklists", "requests", "mine", "comments", "meetups", "hires", "yp"} {
 		if _, ok := b[p]; !ok {
 			t.Errorf("the owner's %s is missing: %v", p, b)
 		}
 	}
-	if len(b) != 8 {
+	if len(b) != 9 {
 		t.Errorf("the owner's: %v", b)
 	}
 	// only what was asked for, and an unknown name is no error
@@ -51,7 +51,7 @@ func TestStoreBadges(t *testing.T) {
 	// the kitchen may not read chats, posts or applications: they are left out,
 	// and their own checklists and requests still come
 	b = kitchen.want(200, "", "GET", base+all, nil)
-	for _, p := range []string{"chat", "groups", "checklists", "comments", "meetups", "hires"} {
+	for _, p := range []string{"chat", "groups", "checklists", "comments", "meetups", "hires", "yp"} {
 		if v, ok := b[p]; ok {
 			t.Errorf("the kitchen got %s: %v", p, v)
 		}
