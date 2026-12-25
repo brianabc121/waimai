@@ -27,8 +27,13 @@ const SHOTS = process.env.SHOTS_DIR || 'e2e/shots'
 mkdirSync(SHOTS, { recursive: true })
 const browser = await chromium.launch()
 const errors = []
+// everybody here comes from their own address, as people do: customers' writes
+// are limited by address, and one machine playing five people would use one
+// person's share up (the server takes the address a proxy on this machine names)
+const net = `${1 + Math.floor(Math.random() * 250)}.${1 + Math.floor(Math.random() * 250)}`
+let seat = 0
 async function open(viewport) {
-  const ctx = await browser.newContext({ viewport, locale: 'zh-CN', deviceScaleFactor: 2 })
+  const ctx = await browser.newContext({ viewport, locale: 'zh-CN', deviceScaleFactor: 2, extraHTTPHeaders: { 'X-Forwarded-For': `10.${net}.${++seat}` } })
   const page = await ctx.newPage()
   page.on('pageerror', e => errors.push(`pageerror: ${e.message}`))
   page.on('console', m => { if (m.type() === 'error' && !/favicon|Failed to load resource|EventSource/.test(m.text())) errors.push(`console: ${m.text()}`) })
@@ -46,11 +51,16 @@ async function login(p, user) {
   await p.click('button.primary')
   await p.waitForURL(u => !/\/login$/.test(u.pathname))
 }
+// customers' writes are limited by address (60 a minute), and the scripts
+// run before this one may have used them up: such a refusal is waited out
 const api = async (page, method, path, data, headers = {}) => {
-  const r = await page.request.fetch(BASE + '/api/v1' + path, { method, data, headers: { 'X-Requested-With': 'e2e', ...headers } })
-  if (!r.ok()) throw new Error(`${method} ${path}: ${r.status()} ${await r.text()}`)
-  const t = await r.text()
-  return t ? JSON.parse(t) : {}
+  for (let i = 0; ; i++) {
+    const r = await page.request.fetch(BASE + '/api/v1' + path, { method, data, headers: { 'X-Requested-With': 'e2e', ...headers } })
+    const t = await r.text()
+    if (r.status() === 429 && /RATE_LIMITED/.test(t) && i < 6) { await page.waitForTimeout(10000); continue }
+    if (!r.ok()) throw new Error(`${method} ${path}: ${r.status()} ${t}`)
+    return t ? JSON.parse(t) : {}
+  }
 }
 const stamp = Date.now() % 100000
 const phone = () => '9' + String(Math.floor(Math.random() * 1e9)).padStart(9, '0')
