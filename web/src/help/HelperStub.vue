@@ -15,7 +15,7 @@ import { extend, t } from '../i18n'
 import { calls } from '../riderCall'
 import { covered, free, lift } from '../dock'
 import { helper, hidden, isDesk, look, openPanel, platformOn, setSide, sideOf, stir } from './helper'
-import HippoPet from './HippoPet.vue'
+import { STILL } from './hippoArt'
 
 // the button's name is here, not in helpStrings.ts: the rest of the texts come with HelperRoot
 extend({ 'fh.name': ['功能助手', 'Feature helper'] })
@@ -92,7 +92,7 @@ onBeforeUnmount(() => {
   <div v-else-if="helper.side" ref="root" class="fh-root no-print">
     <button v-if="show" type="button" class="fh-fab" :class="[at, { pet: look() === 'pet', half }]" :style="style"
       :aria-label="t('fh.name')" data-testid="helper-fab" @pointerenter="load" @pointerdown="load" @focus="load" @click="openPanel()">
-      <HippoPet v-if="look() === 'pet'" />
+      <svg v-if="look() === 'pet'" viewBox="0 0 64 64" class="hippo" aria-hidden="true" focusable="false" v-html="STILL" />
       <svg v-else viewBox="0 0 24 24" class="fh-icon" fill="none" stroke="#fff" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
         <path d="M12 3.6c4.7 0 8.5 3.3 8.5 7.4s-3.8 7.4-8.5 7.4c-1 0-1.9-.13-2.8-.37L5 19.9l1.05-3.55C4.5 15 3.5 13.1 3.5 11c0-4.1 3.8-7.4 8.5-7.4z" />
         <path d="M9.9 9.2a2.15 2.15 0 1 1 3.1 1.95c-.62.33-1 .76-1 1.45" /><path d="M12 14.9h.01" stroke-width="2.4" />
@@ -107,7 +107,7 @@ onBeforeUnmount(() => {
 .fh-fab { position: fixed; z-index: 90; width: 52px; height: 52px; border-radius: 50%; padding: 0; background: #a02c20; border: 2.5px solid #f0c25e;
   box-shadow: 0 6px 18px #5a1d1055; display: grid; place-items: center; cursor: pointer; touch-action: none; transition: transform .25s, opacity .25s; }
 .fh-fab .fh-icon { width: 27px; height: 27px; }
-.fh-fab.pet :deep(.hippo) { width: 50px; height: 50px; }
+.fh-fab.pet .hippo { width: 50px; height: 50px; overflow: visible; display: block; }
 .fh-fab.half.right { transform: translateX(60%); opacity: .7; }
 .fh-fab.half.left { transform: translateX(-60%); opacity: .7; }
 .fh-x { position: absolute; top: -7px; inset-inline-start: -7px; width: 20px; height: 20px; border-radius: 50%; background: #fff; color: #6b4a3a; font-size: 14px; line-height: 20px;

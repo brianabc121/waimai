@@ -318,8 +318,19 @@ expect(await cSheet.locator(tid('cf-go')).isDisabled(), 'a reason first')
 await cSheet.locator(`${tid('cf-code')}[data-code=unreachable]`).click()
 expect((await cSheet.locator(tid('cf-fee')).inputValue()) === '90.00', 'the fee as typed when it left')
 await desk.screenshot({ path: `${SHOTS}/sb-09-courier-back.png` })
+// the board reads the order again before the answer is here, as on a slow
+// connection: the sheet waits for it, closes and says so
+const slowFail = /\/courier\/fail$/
+await desk.route(slowFail, async r => {
+  const res = await r.fetch()
+  await desk.locator(`[data-col=mid][data-order="${c.public_no}"]`).waitFor()
+  expect(await cSheet.isVisible(), 'the sheet stays until its answer is here')
+  await r.fulfill({ response: res })
+})
 await cSheet.locator(tid('cf-go')).click()
 await cSheet.waitFor({ state: 'detached' })
+await desk.locator(tid('dp-toast')).filter({ hasText: c.public_no }).filter({ hasText: 'Lalamove' }).waitFor()
+await desk.unroute(slowFail)
 c = await api(desk, 'GET', `/merchant/orders/${c.id}`)
 expect(c.fulfillment_status === 'delivery_failed' && c.payment_status === 'unpaid' && c.courier_fail?.code === 'unreachable' && c.courier_fail?.fee === 9000,
   `back with the courier: ${c.fulfillment_status} ${c.payment_status} ${JSON.stringify(c.courier_fail)}`)
