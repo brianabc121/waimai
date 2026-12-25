@@ -222,7 +222,10 @@ const people = sql(`SELECT id FROM customers WHERE nickname IN ('阿杰${stamp}'
 for (const c of people) sql(`INSERT INTO meetup_people (meetup_id, customer_id, status) VALUES (${sm.id}, ${c}, 'going')`)
 sql(`UPDATE meetups SET going = 2 WHERE id=${sm.id}`)
 await api(admin, 'PUT', '/admin/community/meetup-rules', { ...numbers, store_posts_day: 1 })
-sql(`UPDATE posts SET plaza = 'in', plaza_day = (now() AT TIME ZONE 'Asia/Manila')::date WHERE meetup_id=${sm.id}`)
+// the plaza's day of a store starts at 10 in its own time (PlazaDayHour), so
+// between midnight and 10 it is still yesterday's, as the server counts it
+sql(`UPDATE posts p SET plaza = 'in', plaza_day = (now() AT TIME ZONE coalesce(nullif(b.timezone, ''), 'UTC') - interval '10 hours')::date
+  FROM branches b WHERE b.id = ${bid} AND p.meetup_id = ${sm.id}`)
 const third = await api(owner, 'POST', `/merchant/branches/${bid}/meetups`, { title: `二牌品酒会 ${letters}`, category: 'store', intro: '来喝一杯。', brand_id: second.id,
   starts_at: new Date(Date.now() + 40 * 3600e3).toISOString(), minutes: 120, place_kind: 'store', max_people: 20, close_minutes: 120, fee_kind: 'free', audience: 'public', notes_ok: true })
 await owner.goto(`${BASE}/merchant/meetups/${third.id}`)
