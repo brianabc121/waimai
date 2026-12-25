@@ -479,7 +479,7 @@ func (a *App) WalletCheckDue(ctx context.Context) (int, error) {
 	if len(bad) > 0 {
 		a.walletAlarm(ctx, runID, bad)
 	}
-	return len(bad), nil
+	return len(bad), a.dropOld(ctx, oldWalletChecks)
 }
 
 // walletAlarm tells the platform that the books have a problem: a JSON POST

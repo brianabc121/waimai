@@ -31,6 +31,9 @@ const (
 
 	faultMemberSpent = "member_spent"
 	faultMemberCount = "member_count"
+	// faultFollowCount: a number of followers or of following (follows.go),
+	// counted again where it was found
+	faultFollowCount = "follow_count"
 )
 
 // storedFault is a kept number that is not what it should be.
@@ -43,7 +46,7 @@ type storedFault struct {
 
 // money says whether the fault is of an amount, or something else that waits
 // for an administrator to look at it.
-func (f storedFault) money() bool { return f.Kind != faultMemberCount }
+func (f storedFault) money() bool { return f.Kind != faultMemberCount && f.Kind != faultFollowCount }
 
 // StoredCheckDue runs the night's comparison once a day.
 func (a *App) StoredCheckDue(ctx context.Context) (int, error) {
@@ -69,7 +72,7 @@ func (a *App) CheckStored(ctx context.Context, since time.Time, part int) (int, 
 	for _, k := range []struct {
 		kind  string
 		check func(context.Context, time.Time, int) (int, []storedFault, error)
-	}{{"fee_months", a.checkFeeMonths}, {"members", a.checkMemberTotals}} {
+	}{{"fee_months", a.checkFeeMonths}, {"members", a.checkMemberTotals}, {"follows", a.checkFollowCounts}} {
 		n, faults, err := k.check(ctx, since, part)
 		if err != nil {
 			return wrong, wrap("check stored "+k.kind, err)
@@ -93,8 +96,10 @@ func (a *App) keepFaults(ctx context.Context, faults []storedFault) error {
 	return a.inTx(ctx, func(tx pgx.Tx) error {
 		var again []int64
 		for _, f := range faults {
-			if !f.money() {
+			if f.Kind == faultMemberCount {
 				again = append(again, f.RefID)
+			}
+			if !f.money() {
 				log.Printf("stored check: %s of %d was %s, is %s: worked out again", f.Kind, f.RefID, f.Stored, f.Live)
 			}
 			if _, err := tx.Exec(ctx, `INSERT INTO stored_faults (kind, ref_id, scope_id, part, stored, live, fixed_at)

@@ -38,9 +38,12 @@ var retention = []oldRows{
 	{table: "card_events", at: "at", keep: noticeKeep, but: "NOT EXISTS (SELECT 1 FROM card_send_targets t WHERE t.client_msg_id = x.client_msg_id)"},
 	// a post that reached the first tier counts for its writer's level by when it did (levels.go)
 	{table: "post_heat_log", at: "at", keep: "90 days", but: "(x.what <> 'up' OR x.tier < 1)"},
-	// the daily check's lines are kept for good
-	{table: "wallet_check_runs", at: "ran_at", keep: "90 days", but: "NOT x.full_check"},
 }
+
+// oldWalletChecks go right after a check of the books (WalletCheckDue) and
+// not with the clean-up, which waits for nothing of that lane (worker.go,
+// tickBooks). The daily check's lines are kept for good.
+var oldWalletChecks = oldRows{table: "wallet_check_runs", at: "ran_at", keep: "90 days", but: "NOT x.full_check"}
 
 // noticeKeep is as long as the conversations are kept; aiCallKeep how long
 // each call of a model is, before only the month's sums stay.
@@ -86,29 +89,36 @@ var foldAICalls = fmt.Sprintf(`WITH gone AS (
 // dropOldRows is the clean-up's part of the logs and notices.
 func (a *App) dropOldRows(ctx context.Context) error {
 	var errs []error
-	lots := func(what string, lot func() (int64, error)) {
-		for range oldRowsLots {
-			n, err := lot()
-			if err != nil {
-				errs = append(errs, fmt.Errorf("old rows of %s: %w", what, err))
-			}
-			if err != nil || n < oldRowsLot {
-				return
-			}
-		}
-	}
 	for _, o := range retention {
-		q := o.sql()
-		lots(o.table, func() (int64, error) {
-			tag, err := a.DB.Exec(ctx, q)
-			return tag.RowsAffected(), err
-		})
+		errs = append(errs, a.dropOld(ctx, o))
 	}
-	lots("ai_calls", func() (n int64, err error) {
+	errs = append(errs, dropLots("ai_calls", func() (n int64, err error) {
 		err = a.DB.QueryRow(ctx, foldAICalls).Scan(&n)
 		return n, err
-	})
+	}))
 	return errors.Join(errs...)
+}
+
+// dropOld drops one table's old rows.
+func (a *App) dropOld(ctx context.Context, o oldRows) error {
+	q := o.sql()
+	return dropLots(o.table, func() (int64, error) {
+		tag, err := a.DB.Exec(ctx, q)
+		return tag.RowsAffected(), err
+	})
+}
+
+func dropLots(what string, lot func() (int64, error)) error {
+	for range oldRowsLots {
+		n, err := lot()
+		if err != nil {
+			return fmt.Errorf("old rows of %s: %w", what, err)
+		}
+		if n < oldRowsLot {
+			break
+		}
+	}
+	return nil
 }
 
 // AIUsageMonth is a month's calls for one store, of which only the sums are

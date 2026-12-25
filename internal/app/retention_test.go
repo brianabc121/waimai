@@ -97,6 +97,11 @@ func TestOldRowsGo(t *testing.T) {
 	}
 
 	noErr(t, a.Cleanup(ctx))
+	// the books' own lines go with their check, whose lane the clean-up is not in
+	_, err := a.DB.Exec(ctx, `UPDATE wallet_check_runs SET ran_at = ran_at - interval '2 hours' WHERE ran_at > now() - interval '1 hour'`)
+	noErr(t, err)
+	_, err = a.WalletCheckDue(ctx)
+	noErr(t, err)
 	for _, r := range rows {
 		var there bool
 		noErr(t, a.DB.QueryRow(ctx, fmt.Sprintf(`SELECT EXISTS (SELECT 1 FROM %s WHERE id=$1)`, r.table), r.id).Scan(&there))
@@ -134,7 +139,7 @@ func TestOldRowsGo(t *testing.T) {
 		t.Fatalf("the platform's January: %+v", x)
 	}
 	// calls of a month that was summed up already are added to it
-	_, err := a.DB.Exec(ctx, call, jan.AddDate(0, 0, 1), feature, mid, s.branchID, 0.002, "ok", 1)
+	_, err = a.DB.Exec(ctx, call, jan.AddDate(0, 0, 1), feature, mid, s.branchID, 0.002, "ok", 1)
 	noErr(t, err)
 	noErr(t, a.Cleanup(ctx))
 	to := feb.AddDate(0, 0, -14) // the 1st of February, 03:00

@@ -1,0 +1,611 @@
+package app
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"slices"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+)
+
+// 关注 (docs/FOLLOW_DESIGN.md §5, §6, §17): a customer follows another
+// customer or a store, one way and without being let (GS1). A person
+// followed is a row of customer_follows; a store followed is the row of
+// customer_favorites it always was ("收藏" = 关注店铺, GS3). The numbers a
+// page shows are counted whole and kept whenever a follow of the account
+// changes (GS20), and compared each night (stored_check.go).
+
+// FollowRules are the limits and the mix, the platform's to change (GS80).
+type FollowRules struct {
+	// Max: how many accounts, people and stores together, one follows (GS9)
+	Max int `json:"max"`
+	// Day and Hour: new follows in 24 hours and in one; NewDay for an
+	// account younger than NewDays days
+	Day     int `json:"day"`
+	NewDay  int `json:"new_day"`
+	NewDays int `json:"new_days"`
+	Hour    int `json:"hour"`
+	// Again: follows of the same account in 24 hours (GS10)
+	Again int `json:"again"`
+	// Star: "特别关注" at most (GS12)
+	Star int `json:"star"`
+	// Mix of every 6 in "推荐", of the last MixHours hours (GS40); 0 mixes none
+	Mix      int `json:"mix"`
+	MixHours int `json:"mix_hours"`
+	// FeedDays: how far back the page "关注" reads (GS26)
+	FeedDays int `json:"feed_days"`
+	// PushDay: pushes of "特别关注" a day (GS62)
+	PushDay int `json:"push_day"`
+	// Paused: no new follows for now (GS85); what is followed stays
+	Paused bool `json:"paused"`
+}
+
+func defaultFollowRules() FollowRules {
+	return FollowRules{Max: 2000, Day: 100, NewDay: 20, NewDays: 7, Hour: 30, Again: 3, Star: 20, Mix: 2, MixHours: 72, FeedDays: 30, PushDay: 3}
+}
+
+func readFollowRules(ctx context.Context, q Querier) (FollowRules, error) {
+	r := defaultFollowRules()
+	var raw []byte
+	err := q.QueryRow(ctx, `SELECT follow_rules FROM community_settings`).Scan(&raw)
+	if isNoRows(err) {
+		return r, nil
+	}
+	if err != nil {
+		return r, err
+	}
+	// saved numbers over the defaults: one added later keeps its default
+	_ = json.Unmarshal(raw, &r)
+	return r, nil
+}
+
+var (
+	errFollowSelf    = ErrValidation("this is your own page")
+	errFollowPaused  = Err(http.StatusForbidden, "FOLLOW_PAUSED", "following is paused for now")
+	errFollowOff     = Err(http.StatusForbidden, "FOLLOW_OFF", "the community is switched off for this account")
+	errFollowBlocked = Err(http.StatusForbidden, "FOLLOW_BLOCKED", "this account cannot be followed")
+	errFollowHidden  = Err(http.StatusForbidden, "FOLLOW_HIDDEN", "their page is not public")
+	errFollowClosed  = Err(http.StatusForbidden, "FOLLOW_CLOSED", "they take no new followers")
+	errNotFollowing  = Err(http.StatusConflict, "NOT_FOLLOWING", "follow them first")
+)
+
+func errFollowLimit(code string, limit int) *Error {
+	return ErrD(http.StatusTooManyRequests, code, "too many follows", map[string]any{"limit": limit})
+}
+
+// followSources are where a follow button is (GS14); anything else is kept as none.
+var followSources = []string{"page", "post", "card", "store", "brand", "list", "suggest", "search", "link", "mall"}
+
+func followSource(s string) string {
+	if slices.Contains(followSources, s) {
+		return s
+	}
+	return ""
+}
+
+// FollowState is what a follow button shows after it was pressed.
+type FollowState struct {
+	Followed bool `json:"followed"`
+	// FollowsMe: they follow the reader ("回关", "互相关注")
+	FollowsMe bool `json:"follows_me,omitempty"`
+	Starred   bool `json:"starred,omitempty"`
+	// Followers of the account followed, now
+	Followers int `json:"followers"`
+}
+
+// followersSQL and followingSQL count a customer's (cp.customer_id) numbers
+// whole, from the rows alone: who follows them; the people they follow and
+// the stores they keep. An account that closes takes its rows with it
+// (dropFollowsOf), and nothing but a follow or an unfollow changes a row, so
+// a number kept is right until the next of them. What a store or an account
+// is like is not in the count: a store that closed counts until it is let
+// go, and is not in the list.
+const (
+	followersSQL = `(SELECT count(*) FROM customer_follows f WHERE f.target_id = cp.customer_id)`
+	followingSQL = `((SELECT count(*) FROM customer_follows f WHERE f.follower_id = cp.customer_id)
+		+ (SELECT count(*) FROM customer_favorites f WHERE f.customer_id = cp.customer_id))`
+	// a brand's own followers
+	brandFollowersSQL = `(SELECT count(*) FROM customer_favorites f WHERE f.brand_id = br.id)`
+	// storeFollowersSQL is the number a store's page shows: its brand's, and
+	// for an outlet of a head office brand every outlet's together (GS78;
+	// the brand is followed once, at one outlet: FollowStore)
+	storeFollowersSQL = `(SELECT coalesce(sum(ob.followers), 0)::int FROM brands ob
+		WHERE ob.id = br.id OR (br.chain_brand_id IS NOT NULL AND ob.chain_brand_id = br.chain_brand_id))`
+)
+
+// recountPeople counts the kept numbers of some customers again.
+func recountPeople(ctx context.Context, q Querier, ids ...int64) error {
+	if len(ids) == 0 {
+		return nil
+	}
+	_, err := q.Exec(ctx, `UPDATE community_profiles cp SET followers = `+followersSQL+`, following = `+followingSQL+`
+		WHERE cp.customer_id = ANY($1)`, ids)
+	return err
+}
+
+// recountBrands counts the followers of some brands again.
+func recountBrands(ctx context.Context, q Querier, ids ...int64) error {
+	if len(ids) == 0 {
+		return nil
+	}
+	_, err := q.Exec(ctx, `UPDATE brands br SET followers = `+brandFollowersSQL+` WHERE br.id = ANY($1)`, ids)
+	return err
+}
+
+// followRoom refuses a new follow past the limits (GS9, GS10). The
+// follower's own row is locked first, so two presses at once count each other.
+func followRoom(ctx context.Context, tx pgx.Tx, rules FollowRules, customerID int64, person, brand int64) error {
+	if rules.Paused {
+		return errFollowPaused
+	}
+	if _, err := communityProfile(ctx, tx, customerID); err != nil {
+		return err
+	}
+	var off bool
+	var total int
+	var joined time.Time
+	if err := tx.QueryRow(ctx, `SELECT cp.off_at IS NOT NULL, `+followingSQL+`, c.created_at FROM community_profiles cp
+		JOIN customers c ON c.id = cp.customer_id WHERE cp.customer_id=$1 FOR UPDATE OF cp`, customerID).Scan(&off, &total, &joined); err != nil {
+		return err
+	}
+	if off {
+		return errFollowOff
+	}
+	if total >= rules.Max {
+		return errFollowLimit("FOLLOW_MAX", rules.Max)
+	}
+	var day, hour, again int
+	if err := tx.QueryRow(ctx, `SELECT count(*), count(*) FILTER (WHERE at > now() - interval '1 hour'),
+			count(*) FILTER (WHERE ($2::bigint <> 0 AND target_customer = $2) OR ($3::bigint <> 0 AND target_brand = $3))
+		FROM follow_log WHERE customer_id=$1 AND followed AND at > now() - interval '24 hours'`, customerID, person, brand).
+		Scan(&day, &hour, &again); err != nil {
+		return err
+	}
+	limit := rules.Day
+	if time.Since(joined) < time.Duration(rules.NewDays)*24*time.Hour {
+		limit = rules.NewDay
+	}
+	switch {
+	case again >= rules.Again:
+		return errFollowLimit("FOLLOW_AGAIN", rules.Again)
+	case hour >= rules.Hour:
+		return errFollowLimit("FOLLOW_HOUR", rules.Hour)
+	case day >= limit:
+		return errFollowLimit("FOLLOW_DAY", limit)
+	}
+	return nil
+}
+
+func logFollow(ctx context.Context, q Querier, customerID, person, brand int64, on bool, source string) error {
+	_, err := q.Exec(ctx, `INSERT INTO follow_log (customer_id, target_customer, target_brand, followed, source)
+		VALUES ($1, nullif($2::bigint, 0), nullif($3::bigint, 0), $4, $5)`, customerID, person, brand, on, source)
+	return err
+}
+
+// FollowPerson follows a customer by their page's number, or stops. Pressed
+// twice it is the same as once (§17.4). Nobody is asked (GS1); who may not
+// be followed: oneself, one whose page is only theirs (GS6), who takes no
+// new followers (GS7), who blocked the reader or is blocked (GS5), whose
+// community is switched off (GS69).
+func (a *App) FollowPerson(ctx context.Context, customerID int64, handle, source string, on bool) (*FollowState, error) {
+	out := &FollowState{}
+	err := a.inTx(ctx, func(tx pgx.Tx) error {
+		*out = FollowState{}
+		var id int64
+		var vis string
+		var ok, off bool
+		err := tx.QueryRow(ctx, `SELECT p.customer_id, p.visibility, p.follow_ok, p.off_at IS NOT NULL FROM community_profiles p
+			JOIN customers c ON c.id = p.customer_id WHERE p.handle=$1 AND c.closed_at IS NULL`, handle).Scan(&id, &vis, &ok, &off)
+		if isNoRows(err) {
+			return errPersonNotFound
+		}
+		if err != nil {
+			return err
+		}
+		if id == customerID {
+			return errFollowSelf
+		}
+		state := func() error {
+			return tx.QueryRow(ctx, `SELECT coalesce((SELECT starred FROM customer_follows WHERE follower_id=$1 AND target_id=$2), false),
+					EXISTS (SELECT 1 FROM customer_follows WHERE follower_id=$1 AND target_id=$2),
+					EXISTS (SELECT 1 FROM customer_follows WHERE follower_id=$2 AND target_id=$1),
+					(SELECT followers FROM community_profiles WHERE customer_id=$2)`, customerID, id).
+				Scan(&out.Starred, &out.Followed, &out.FollowsMe, &out.Followers)
+		}
+		if !on {
+			tag, err := tx.Exec(ctx, `DELETE FROM customer_follows WHERE follower_id=$1 AND target_id=$2`, customerID, id)
+			if err != nil {
+				return err
+			}
+			if tag.RowsAffected() > 0 {
+				if err := logFollow(ctx, tx, customerID, id, 0, false, ""); err != nil {
+					return err
+				}
+				if err := recountPeople(ctx, tx, customerID, id); err != nil {
+					return err
+				}
+			}
+			return state()
+		}
+		if err := state(); err != nil {
+			return err
+		}
+		if out.Followed {
+			return nil
+		}
+		var blocked bool
+		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM customer_blocks WHERE (customer_id=$1 AND blocked_id=$2)
+			OR (customer_id=$2 AND blocked_id=$1))`, customerID, id).Scan(&blocked); err != nil {
+			return err
+		}
+		switch {
+		case blocked:
+			return errFollowBlocked
+		case off || vis == "self":
+			return errFollowHidden
+		case !ok:
+			return errFollowClosed
+		}
+		rules, err := readFollowRules(ctx, tx)
+		if err != nil {
+			return err
+		}
+		if err := followRoom(ctx, tx, rules, customerID, id, 0); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `INSERT INTO customer_follows (follower_id, target_id, source) VALUES ($1,$2,$3) ON CONFLICT DO NOTHING`,
+			customerID, id, followSource(source)); err != nil {
+			return err
+		}
+		if err := logFollow(ctx, tx, customerID, id, 0, true, followSource(source)); err != nil {
+			return err
+		}
+		if err := recountPeople(ctx, tx, customerID, id); err != nil {
+			return err
+		}
+		return state()
+	})
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// FollowStore follows a store ("收藏" as it was, GS3) or stops. An outlet of
+// a head office brand follows the brand: followed once, at the outlet it was
+// followed at, and let go at every outlet (docs/CHAIN_DESIGN.md §8.3).
+func (a *App) FollowStore(ctx context.Context, customerID int64, slug, source string, on bool) (*FollowState, error) {
+	b, err := branchBySlug(ctx, a.DB, slug)
+	if err != nil {
+		return nil, err
+	}
+	br, err := brandBySlug(ctx, a.DB, b.ID, slug)
+	if err != nil {
+		return nil, err
+	}
+	out := &FollowState{}
+	err = a.inTx(ctx, func(tx pgx.Tx) error {
+		*out = FollowState{}
+		state := func() error {
+			return tx.QueryRow(ctx, `SELECT `+favKept+`, coalesce((SELECT bool_or(f.starred) FROM customer_favorites f JOIN brands fb ON fb.id = f.brand_id
+					WHERE f.customer_id = $1 AND (f.brand_id = br.id OR (br.chain_brand_id IS NOT NULL AND fb.chain_brand_id = br.chain_brand_id))), false),
+					`+storeFollowersSQL+` FROM brands br WHERE br.id = $2`, customerID, br.ID).Scan(&out.Followed, &out.Starred, &out.Followers)
+		}
+		if !on {
+			rows, err := tx.Query(ctx, `DELETE FROM customer_favorites f USING brands fb WHERE f.customer_id = $1 AND fb.id = f.brand_id
+				AND (f.brand_id = $2 OR fb.chain_brand_id = (SELECT chain_brand_id FROM brands WHERE id = $2)) RETURNING f.brand_id`, customerID, br.ID)
+			if err != nil {
+				return err
+			}
+			gone, err := pgx.CollectRows(rows, pgx.RowTo[int64])
+			if err != nil {
+				return err
+			}
+			for _, id := range gone {
+				if err := logFollow(ctx, tx, customerID, 0, id, false, ""); err != nil {
+					return err
+				}
+			}
+			if len(gone) > 0 {
+				if err := recountBrands(ctx, tx, gone...); err != nil {
+					return err
+				}
+				if err := recountPeople(ctx, tx, customerID); err != nil {
+					return err
+				}
+			}
+			return state()
+		}
+		if err := state(); err != nil {
+			return err
+		}
+		if out.Followed {
+			return nil
+		}
+		rules, err := readFollowRules(ctx, tx)
+		if err != nil {
+			return err
+		}
+		if err := followRoom(ctx, tx, rules, customerID, 0, br.ID); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `INSERT INTO customer_favorites (customer_id, branch_id, brand_id, source) VALUES ($1,$2,$3,$4)
+			ON CONFLICT DO NOTHING`, customerID, b.ID, br.ID, followSource(source)); err != nil {
+			return err
+		}
+		if err := logFollow(ctx, tx, customerID, 0, br.ID, true, followSource(source)); err != nil {
+			return err
+		}
+		if err := recountBrands(ctx, tx, br.ID); err != nil {
+			return err
+		}
+		if err := recountPeople(ctx, tx, customerID); err != nil {
+			return err
+		}
+		return state()
+	})
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// starRoom refuses one more "特别关注" past the limit (GS12): people and stores together.
+func starRoom(ctx context.Context, tx pgx.Tx, customerID int64) error {
+	rules, err := readFollowRules(ctx, tx)
+	if err != nil {
+		return err
+	}
+	var n int
+	if err := tx.QueryRow(ctx, `SELECT (SELECT count(*) FROM customer_follows WHERE follower_id=$1 AND starred)
+		+ (SELECT count(*) FROM customer_favorites WHERE customer_id=$1 AND starred)`, customerID).Scan(&n); err != nil {
+		return err
+	}
+	if n >= rules.Star {
+		return errFollowLimit("FOLLOW_STAR_MAX", rules.Star)
+	}
+	return nil
+}
+
+// StarPerson marks a person followed as "特别关注", or takes the mark off.
+// They are not told (GS12).
+func (a *App) StarPerson(ctx context.Context, customerID int64, handle string, on bool) error {
+	return a.inTx(ctx, func(tx pgx.Tx) error {
+		var was bool
+		err := tx.QueryRow(ctx, `SELECT f.starred FROM customer_follows f JOIN community_profiles p ON p.customer_id = f.target_id
+			WHERE f.follower_id=$1 AND p.handle=$2 FOR UPDATE OF f`, customerID, handle).Scan(&was)
+		if isNoRows(err) {
+			return errNotFollowing
+		}
+		if err != nil || was == on {
+			return err
+		}
+		if on {
+			if err := starRoom(ctx, tx, customerID); err != nil {
+				return err
+			}
+		}
+		_, err = tx.Exec(ctx, `UPDATE customer_follows f SET starred=$3 FROM community_profiles p
+			WHERE p.customer_id = f.target_id AND f.follower_id=$1 AND p.handle=$2`, customerID, handle, on)
+		return err
+	})
+}
+
+// StarStore marks a store followed as "特别关注", or takes the mark off.
+func (a *App) StarStore(ctx context.Context, customerID int64, slug string, on bool) error {
+	b, err := branchBySlug(ctx, a.DB, slug)
+	if err != nil {
+		return err
+	}
+	br, err := brandBySlug(ctx, a.DB, b.ID, slug)
+	if err != nil {
+		return err
+	}
+	const kept = `f.customer_id = $1 AND f.brand_id IN (SELECT ob.id FROM brands ob, brands me WHERE me.id = $2
+		AND (ob.id = me.id OR (me.chain_brand_id IS NOT NULL AND ob.chain_brand_id = me.chain_brand_id)))`
+	return a.inTx(ctx, func(tx pgx.Tx) error {
+		rows, err := tx.Query(ctx, `SELECT f.starred FROM customer_favorites f WHERE `+kept+` FOR UPDATE`, customerID, br.ID)
+		if err != nil {
+			return err
+		}
+		was, err := pgx.CollectRows(rows, pgx.RowTo[bool])
+		if err != nil {
+			return err
+		}
+		if len(was) == 0 {
+			return errNotFollowing
+		}
+		if slices.Contains(was, true) == on {
+			return nil
+		}
+		if on {
+			if err := starRoom(ctx, tx, customerID); err != nil {
+				return err
+			}
+		}
+		_, err = tx.Exec(ctx, `UPDATE customer_favorites f SET starred=$3 WHERE `+kept, customerID, br.ID, on)
+		return err
+	})
+}
+
+// RemoveFan takes a follower off the customer's own list (GS8). The
+// follower is not told; they may follow again unless blocked.
+func (a *App) RemoveFan(ctx context.Context, customerID int64, handle string) error {
+	return a.inTx(ctx, func(tx pgx.Tx) error {
+		var id int64
+		err := tx.QueryRow(ctx, `DELETE FROM customer_follows f USING community_profiles p WHERE p.customer_id = f.follower_id
+			AND p.handle=$2 AND f.target_id=$1 RETURNING f.follower_id`, customerID, handle).Scan(&id)
+		if isNoRows(err) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		if err := logFollow(ctx, tx, id, customerID, 0, false, "removed"); err != nil {
+			return err
+		}
+		return recountPeople(ctx, tx, customerID, id)
+	})
+}
+
+// unfollowBoth ends the follows between two customers, both ways: one who
+// blocks the other follows them no more and is followed no more (GS5, GS68).
+func unfollowBoth(ctx context.Context, q Querier, a, b int64) error {
+	tag, err := q.Exec(ctx, `DELETE FROM customer_follows WHERE (follower_id=$1 AND target_id=$2) OR (follower_id=$2 AND target_id=$1)`, a, b)
+	if err != nil || tag.RowsAffected() == 0 {
+		return err
+	}
+	return recountPeople(ctx, q, a, b)
+}
+
+// dropFollowsOf ends every follow of an account that closes (GS11, GS71):
+// who they follow, who follows them, the stores they keep, and the record
+// of it. The numbers of the others are counted again.
+func dropFollowsOf(ctx context.Context, tx pgx.Tx, customerID int64) error {
+	rows, err := tx.Query(ctx, `DELETE FROM customer_follows WHERE follower_id=$1 OR target_id=$1
+		RETURNING CASE WHEN follower_id=$1 THEN target_id ELSE follower_id END`, customerID)
+	if err != nil {
+		return err
+	}
+	people, err := pgx.CollectRows(rows, pgx.RowTo[int64])
+	if err != nil {
+		return err
+	}
+	rows, err = tx.Query(ctx, `DELETE FROM customer_favorites WHERE customer_id=$1 RETURNING brand_id`, customerID)
+	if err != nil {
+		return err
+	}
+	brands, err := pgx.CollectRows(rows, pgx.RowTo[int64])
+	if err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, `DELETE FROM follow_log WHERE customer_id=$1 OR target_customer=$1`, customerID); err != nil {
+		return err
+	}
+	if err := recountBrands(ctx, tx, brands...); err != nil {
+		return err
+	}
+	return recountPeople(ctx, tx, people...)
+}
+
+// PersonFollow is what a person's page and card say of following them (GS15, GS48, GS51).
+type PersonFollow struct {
+	Followers int `json:"followers"`
+	Following int `json:"following"`
+	// Followed: the reader follows them; FollowsMe: they follow the reader;
+	// Starred: "特别关注"
+	Followed  bool `json:"followed,omitempty"`
+	FollowsMe bool `json:"follows_me,omitempty"`
+	Starred   bool `json:"starred,omitempty"`
+	// Can: a follow button shows, pressed or not ("" when it does not);
+	// "closed": it shows grey, they take no new followers (GS7)
+	Can string `json:"can,omitempty"`
+	// Lists: the reader may open their two lists (GS17)
+	Lists bool `json:"lists,omitempty"`
+}
+
+// personFollow answers the numbers and the button of a page the reader may
+// see (seePerson said so: not hidden).
+func (a *App) personFollow(ctx context.Context, v PostViewer, s *personSeen) (*PersonFollow, error) {
+	out := &PersonFollow{}
+	var ok, public bool
+	if err := a.DB.QueryRow(ctx, `SELECT followers, following, follow_ok, lists_public FROM community_profiles WHERE customer_id=$1`, s.id).
+		Scan(&out.Followers, &out.Following, &ok, &public); err != nil {
+		return nil, err
+	}
+	out.Lists = s.mine || public || v.Platform
+	if s.mine {
+		return out, nil
+	}
+	if v.CustomerID != 0 {
+		if err := a.DB.QueryRow(ctx, `SELECT coalesce((SELECT starred FROM customer_follows WHERE follower_id=$1 AND target_id=$2), false),
+				EXISTS (SELECT 1 FROM customer_follows WHERE follower_id=$1 AND target_id=$2),
+				EXISTS (SELECT 1 FROM customer_follows WHERE follower_id=$2 AND target_id=$1)`, v.CustomerID, s.id).
+			Scan(&out.Starred, &out.Followed, &out.FollowsMe); err != nil {
+			return nil, err
+		}
+	}
+	// one not signed in sees the button too: pressing it asks them to sign in
+	out.Can = "closed"
+	if out.Followed || ok {
+		out.Can = "yes"
+	}
+	return out, nil
+}
+
+// StoreFollow is what a store's page and card say of following it (GS50).
+type StoreFollow struct {
+	Followers int  `json:"followers"`
+	Followed  bool `json:"followed,omitempty"`
+	Starred   bool `json:"starred,omitempty"`
+}
+
+// StoreFollowOf answers a store's followers, and whether the customer (0:
+// nobody) follows it.
+func (a *App) StoreFollowOf(ctx context.Context, customerID, brandID int64) (*StoreFollow, error) {
+	out := &StoreFollow{}
+	err := a.DB.QueryRow(ctx, `SELECT `+storeFollowersSQL+`, $1::bigint <> 0 AND `+favKept+`,
+			coalesce((SELECT bool_or(f.starred) FROM customer_favorites f JOIN brands fb ON fb.id = f.brand_id
+				WHERE f.customer_id = $1 AND (f.brand_id = br.id OR (br.chain_brand_id IS NOT NULL AND fb.chain_brand_id = br.chain_brand_id))), false)
+		FROM brands br WHERE br.id = $2`, customerID, brandID).Scan(&out.Followers, &out.Followed, &out.Starred)
+	if isNoRows(err) {
+		return out, nil
+	}
+	return out, err
+}
+
+// checkFollowCounts compares the kept numbers of following with the rows
+// they count (stored_check.go): those whose follows changed since a moment,
+// and one part in thirty of the rest. A number that is not right is counted
+// again at once and leaves a line; it is no amount. The record of follows
+// older than 90 days goes with it.
+func (a *App) checkFollowCounts(ctx context.Context, since time.Time, part int) (checked int, faults []storedFault, err error) {
+	if _, err := a.DB.Exec(ctx, `DELETE FROM follow_log WHERE at < now() - interval '90 days'`); err != nil {
+		return 0, nil, err
+	}
+	var people, brands []int64
+	err = rowsEach(ctx, a.DB, `SELECT cp.customer_id, cp.followers, cp.following, `+followersSQL+`, `+followingSQL+` FROM community_profiles cp
+		WHERE ($2 < 0 OR cp.customer_id % $3 = $2 OR cp.customer_id IN (SELECT customer_id FROM follow_log WHERE at >= $1
+			UNION SELECT target_customer FROM follow_log WHERE at >= $1 AND target_customer IS NOT NULL))`,
+		[]any{since, part, storedCheckParts}, func(r pgx.Rows) error {
+			var id int64
+			var f, g, lf, lg int
+			if err := r.Scan(&id, &f, &g, &lf, &lg); err != nil {
+				return err
+			}
+			checked++
+			if f != lf || g != lg {
+				people = append(people, id)
+				faults = append(faults, storedFault{Kind: faultFollowCount, RefID: id, Part: "person", Stored: fmt.Sprint(f, g), Live: fmt.Sprint(lf, lg)})
+			}
+			return nil
+		})
+	if err != nil {
+		return checked, faults, err
+	}
+	err = rowsEach(ctx, a.DB, `SELECT br.id, br.followers, `+brandFollowersSQL+` FROM brands br
+		WHERE ($2 < 0 OR br.id % $3 = $2 OR br.id IN (SELECT target_brand FROM follow_log WHERE at >= $1 AND target_brand IS NOT NULL))`,
+		[]any{since, part, storedCheckParts}, func(r pgx.Rows) error {
+			var id int64
+			var f, lf int
+			if err := r.Scan(&id, &f, &lf); err != nil {
+				return err
+			}
+			checked++
+			if f != lf {
+				brands = append(brands, id)
+				faults = append(faults, storedFault{Kind: faultFollowCount, RefID: id, Part: "brand", Stored: fmt.Sprint(f), Live: fmt.Sprint(lf)})
+			}
+			return nil
+		})
+	if err != nil {
+		return checked, faults, err
+	}
+	if err := recountPeople(ctx, a.DB, people...); err != nil {
+		return checked, faults, err
+	}
+	return checked, faults, recountBrands(ctx, a.DB, brands...)
+}

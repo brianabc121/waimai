@@ -297,26 +297,10 @@ func (a *App) IsFavorite(ctx context.Context, customerID int64, slug string) (bo
 	return on, err
 }
 
-// SetFavorite keeps a store or lets it go. An outlet of a head office brand
-// keeps the brand: kept once, at the outlet it was kept at, and let go at
-// every outlet (docs/CHAIN_DESIGN.md §8.3).
+// SetFavorite keeps a store or lets it go: following it, as "收藏" is now
+// called (FollowStore, docs/FOLLOW_DESIGN.md GS3).
 func (a *App) SetFavorite(ctx context.Context, customerID int64, slug string, on bool) error {
-	b, err := branchBySlug(ctx, a.DB, slug)
-	if err != nil {
-		return err
-	}
-	br, err := brandBySlug(ctx, a.DB, b.ID, slug)
-	if err != nil {
-		return err
-	}
-	if on {
-		_, err = a.DB.Exec(ctx, `INSERT INTO customer_favorites (customer_id, branch_id, brand_id)
-			SELECT $1, $2, br.id FROM brands br WHERE br.id = $3 AND NOT `+favKept+`
-			ON CONFLICT DO NOTHING`, customerID, b.ID, br.ID)
-	} else {
-		_, err = a.DB.Exec(ctx, `DELETE FROM customer_favorites f USING brands fb WHERE f.customer_id = $1 AND fb.id = f.brand_id
-			AND (f.brand_id = $2 OR fb.chain_brand_id = (SELECT chain_brand_id FROM brands WHERE id = $2))`, customerID, br.ID)
-	}
+	_, err := a.FollowStore(ctx, customerID, slug, "", on)
 	return err
 }
 
