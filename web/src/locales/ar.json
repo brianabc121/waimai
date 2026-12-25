@@ -9105,6 +9105,8 @@
  "bk.pf.none": "لا توجد بطاقات بعد. تُحفظ هنا عندما تحجز في متجر يطلبها.",
  "bk.pf.delete_q": "حذف بطاقة \"{name}\"؟",
  "bk.pf.updated": "حُدّث {time}",
+ "kp.at": "حُدّث {time}",
+ "kp.refresh": "تحديث",
  "bk.pf.subject_person": "شخص",
  "bk.pf.subject_pet": "حيوان أليف",
  "bk.pf.subject_car": "سيارة",

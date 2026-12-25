@@ -9105,6 +9105,8 @@
  "bk.pf.none": "Карточек пока нет. Они появятся здесь, когда вы запишетесь в магазин, который их просит.",
  "bk.pf.delete_q": "Удалить карточку «{name}»?",
  "bk.pf.updated": "Обновлено {time}",
+ "kp.at": "Обновлено {time}",
+ "kp.refresh": "Обновить",
  "bk.pf.subject_person": "Человек",
  "bk.pf.subject_pet": "Питомец",
  "bk.pf.subject_car": "Машина",

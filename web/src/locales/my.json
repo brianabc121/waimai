@@ -9104,6 +9104,8 @@
 "bk.pf.none": "ကတ်မရှိသေးပါ။ တောင်းသည့်ဆိုင်ကို ချိန်းသောအခါ ဤနေရာတွင် သိမ်းမည်။",
 "bk.pf.delete_q": "\"{name}\" ၏ ကတ်ကို ဖျက်မလား?",
 "bk.pf.updated": "{time} တွင် ပြင်ခဲ့",
+"kp.at": "{time} တွင် ပြင်ခဲ့",
+"kp.refresh": "ပြန်ဖွင့်",
 "bk.pf.subject_person": "လူ",
 "bk.pf.subject_pet": "အိမ်မွေးတိရစ္ဆာန်",
 "bk.pf.subject_car": "ကား",

@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"context"
 	"math"
 	"strconv"
 	"strings"
@@ -59,11 +60,6 @@ func (s *Server) parcelMarketRoutes(api, auth *gin.RouterGroup) {
 // shipCompare answers /ship?country=PH&goods=general,battery&kg=2.5&l=40&w=30&h=20
 // &lat=&lng=&sort=price&mode=air&tax=1&door=1&pickup=1.
 func (s *Server) shipCompare(c *gin.Context) {
-	key := c.Request.URL.RawQuery
-	if v, ok := s.ships.get(key); ok {
-		c.JSON(200, v)
-		return
-	}
 	lat, lng, ok := place(c)
 	if !ok {
 		return
@@ -81,10 +77,7 @@ func (s *Server) shipCompare(c *gin.Context) {
 	if in.WeightG, in.L, in.W, in.H, ok = parcelSize(c); !ok {
 		return
 	}
-	out, err := s.App.ShipCompare(c, in)
-	if err == nil {
-		s.ships.put(key, out)
-	}
+	out, _, err := s.ships.Get(c, c.Request.URL.RawQuery, func(ctx context.Context) (*app.ShipList, error) { return s.App.ShipCompare(ctx, in) })
 	reply(c, out, err)
 }
 

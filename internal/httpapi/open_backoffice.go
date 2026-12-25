@@ -580,6 +580,7 @@ func (s *Server) keyAtBackOffice(c *gin.Context, token string) {
 	}
 	if writes(c) {
 		defer s.App.StaffWriting(oc.caller.User)()
+		defer s.forgetKept(c, oc.caller.User)
 	}
 	c.Next()
 }

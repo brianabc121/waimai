@@ -220,7 +220,11 @@ await admin.waitForSelector('tr[data-instance=online]')
 for (const task of ['expire_pending', 'release_scheduled', 'jobs', 'jobs_long', 'rider_trips', 'cleanup']) {
   await admin.waitForSelector(`tr[data-task=${task}] .tag.ok`)
 }
-step('the worker page shows a live worker and its periodic tasks')
+// the orders' money gone over by the worker (docs/RECOMPUTE_DESIGN.md CF13):
+// it says how many, and every order of the demo data follows the rules
+const nightly = await admin.textContent('[data-testid=order-check]')
+if (!/查了 [\d,]+ 张，全部符合/.test(nightly)) throw new Error('the check of the orders\' money: ' + nightly)
+step('the worker page shows a live worker, its periodic tasks and that the orders\' money was gone over')
 
 const failed = Number(await admin.textContent('[data-testid=q-failed]'))
 if (failed < 2) throw new Error(`expected the two failed demo jobs, found ${failed}: run the seed again`)
@@ -251,6 +255,12 @@ await admin.click(`tr[data-job="${jobId}"] [data-act=retry]`)
 await admin.click('[data-tab=done]')
 await admin.waitForSelector(`tr[data-job="${jobId}"][data-status=done]`, { timeout: 30000 })
 step('a job can be discarded, brought back and retried; retry-all clears the failed ones')
+
+// ---- the database's biggest tables ----
+await admin.goto(BASE + '/admin/slow-queries')
+await admin.waitForSelector('[data-testid=sq-table]')
+if (!/orders/.test(await admin.locator('[data-testid=sq-table]').allTextContents().then(x => x.join()))) throw new Error('the orders are not among the biggest tables')
+step('the slow queries page lists the biggest tables')
 
 // ---- a merchant account has no way in ----
 const other = await open({ width: 1280, height: 900 })

@@ -9105,6 +9105,8 @@
  "bk.pf.none": "カルテはまだありません。記入を求めるお店を予約するとここに保存されます。",
  "bk.pf.delete_q": "「{name}」のカルテを削除しますか？",
  "bk.pf.updated": "更新 {time}",
+ "kp.at": "更新 {time}",
+ "kp.refresh": "更新",
  "bk.pf.subject_person": "ご本人",
  "bk.pf.subject_pet": "ペット",
  "bk.pf.subject_car": "車",

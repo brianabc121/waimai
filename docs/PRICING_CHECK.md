@@ -55,6 +55,8 @@ DATABASE_URL='postgres://...' make pricing-check-db          # 最近 30 天的�
 DATABASE_URL='postgres://...' make pricing-check-db DAYS=0   # 全部订单
 ```
 
+**线上每晚自动复核**（`internal/app/night_check.go`，docs/RECOMPUTE_DESIGN.md CF13）：后台任务马尼拉时间凌晨 3 点起，用同一个 `CheckOrderMoney` 查最近两天动过的单，加全部订单的三十分之一（三十晚轮完一遍），只读。不符合规则的停一秒再查，连着三次都不对才算（有人正在改的单不误报）。查到的显示在平台后台“Worker 和任务”页顶上，配了 `WALLET_ALERT_WEBHOOK` 就推一条；**系统不改任何金额**，点“看过了”只是记下有人看过，同一张单同样的问题不再提，变了样会再提，数据改对了自己消失。看到了就照第 5 节第 8 条办：先停下告诉 brian，查清是哪条规则、差多少。
+
 有问题的订单会逐条列出违反的规则编号（如 `R2`、`D4`），退出码为 1。连锁店的门店商品（LS1）、它们用的总部选项模板的选项价（LS9）、总部品牌商品目录下发到分店的品牌价（LS13）和总部锁定的门店设置（LS14）也一起查，不对的一行写 `LS1 store … item …`、`LS9 store … item … choice …`、`LS13 outlet … item …` 或 `LS14 store …`，最后一行是 `head office goods at the stores checked, N broken`。上线新版本前后各跑一次，结果应该都是 `0 broken`。
 
 河马平台月结（codex 第二次审查 H4）：`go run ./cmd/pricecheck -settlement-audit`（同样要 `DATABASE_URL`，只读）列出把外卖平台自己出的优惠算进去的旧月结，每张写明金额、应为多少、多算多少。2026-12-24 起月结单只是汇总，商家余额按订单记（BALANCE_CHECK.md 的 W70），不受这种旧月结影响；只有以前整张入了商家余额的那几张要手动更正。
