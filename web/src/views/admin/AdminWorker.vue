@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, reactive, ref } from 'vue'
 import { ApiError, get, post } from '../../api'
-import { shown, t } from '../../i18n'
+import { money, shown, t } from '../../i18n'
 import Pager from './Pager.vue'
 import { loadWorkerStatus, poll } from './monitor'
 import type { JobRow, JobStatus, QueueKind, WorkerStatus, WorkerTask } from './types'
@@ -57,6 +57,16 @@ async function act(fn: () => Promise<unknown>) {
   busy.value = false
   await load()
 }
+// amounts worked out once and kept that did not match when they were
+// compared at night: worked out again once somebody looked (docs/RECOMPUTE_DESIGN.md 5.1)
+const faults = computed(() => status.value?.faults ?? [])
+function fixFaults() {
+  if (!confirm(t('ad.stored.fix_confirm', { n: faults.value.length }))) return
+  void act(async () => {
+    const out = await post<{ fixed: number }>('/admin/stored-faults/fix', { ids: faults.value.map(f => f.id) })
+    notice.value = t('ad.stored.fixed', { n: out.fixed })
+  })
+}
 const retry = (j: JobRow) => act(async () => { await post(`/admin/jobs/${j.id}/retry`); detail.value = null })
 function discard(j: JobRow) {
   if (!confirm(t('ad.discard_confirm', { id: j.id }))) return
@@ -101,6 +111,13 @@ const anyOnline = computed(() => status.value?.instances.some(i => i.online) ?? 
     <div v-if="walletCheck?.problems?.length" class="banner bad" data-testid="wallet-check">{{ t('ad.wallet_bad', { n: walletCheck.problems.length, at: fmtDateTime(walletCheck.ran_at) }) }}
       <div v-for="(p, i) in walletCheck.problems.slice(0, 20)" :key="i" class="small mono">{{ p }}</div></div>
     <div v-else-if="walletCheck" class="small muted" data-testid="wallet-check">{{ t('ad.wallet_ok', { at: fmtDateTime(walletCheck.ran_at) }) }}</div>
+    <div v-if="faults.length" class="banner bad" data-testid="stored-faults">
+      {{ t('ad.stored.bad', { n: faults.length }) }}
+      <div v-for="f in faults.slice(0, 20)" :key="f.id" class="small mono" :data-fault="f.id">
+        {{ t('ad.stored.line', { what: t('ad.stored.' + f.kind), who: f.scope, stored: money(Number(f.stored), f.currency), live: money(Number(f.live), f.currency), at: fmtDateTime(f.found_at) }) }}
+      </div>
+      <button class="btn small" :disabled="busy" data-testid="stored-fix" @click="fixFaults">{{ t('ad.stored.fix') }}</button>
+    </div>
     <template v-if="status">
       <div class="adm-grid2">
         <div class="card flush">

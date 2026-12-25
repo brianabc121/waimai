@@ -119,6 +119,7 @@ func (s *Server) adminRoutes(admin *gin.RouterGroup) {
 	admin.POST("/jobs/retry-failed", s.adminRetryFailedJobs)
 	admin.GET("/jobs/:id", s.adminGetJob)
 	admin.POST("/jobs/:id/:action", s.adminJobAction) // retry, discard
+	admin.POST("/stored-faults/fix", s.adminFixStoredFaults)
 
 	admin.GET("/audit", s.adminAudit)
 
@@ -542,6 +543,19 @@ func (s *Server) adminWorker(c *gin.Context) {
 		return
 	}
 	c.JSON(200, w)
+}
+
+// adminFixStoredFaults works kept amounts that did not match out again: the
+// ones the administrator was looking at (docs/RECOMPUTE_DESIGN.md 5.1).
+func (s *Server) adminFixStoredFaults(c *gin.Context) {
+	var in struct {
+		IDs []int64 `json:"ids" binding:"required"`
+	}
+	if !bind(c, &in) {
+		return
+	}
+	n, err := s.App.FixStoredFaults(c, adminActor(c), in.IDs)
+	reply(c, gin.H{"fixed": n}, err)
 }
 
 func (s *Server) adminSlowQueries(c *gin.Context) {
