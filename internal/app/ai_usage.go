@@ -309,6 +309,9 @@ type AIUsageSummary struct {
 	Assistant *AIAssistUsage `json:"assistant"`
 	// Lines are the relays' keys the calls went through (§8.4).
 	Lines []AIUsageLine `json:"lines"`
+	// Months are the calls of the period too old to be listed one by one
+	// (retention.go): in none of the sums above.
+	Months []AIUsageMonth `json:"months"`
 	// Service is the model service in use now.
 	Service struct {
 		Source   string `json:"source"` // pool, relay, anthropic, or "" for none
@@ -429,6 +432,9 @@ func (a *App) AIUsage(ctx context.Context, f AIUsageFilter) (*AIUsageSummary, er
 	}
 	lines.Close()
 	if err := lines.Err(); err != nil {
+		return nil, err
+	}
+	if out.Months, err = a.aiMonths(ctx, f); err != nil {
 		return nil, err
 	}
 	if err := a.assistUsage(ctx, f, where, args, out); err != nil {

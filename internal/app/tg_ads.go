@@ -1503,5 +1503,96 @@ func (a *App) tgChargeUntil(ctx context.Context, until time.Time) (int, error) {
 	if _, err := a.DB.Exec(ctx, `DELETE FROM tg_seen WHERE seen_at < now() - interval '2 days'`); err != nil {
 		return n, err
 	}
-	return n, nil
+	return n, a.tgTell(ctx)
+}
+
+// tgTell tells the owner, once, in the store's 平台消息 (TG42): the
+// 推广金 cannot pay one more click of the plans that are on (they stopped:
+// the auction asks for the bid in hand), or holds less than three days of
+// their budgets. Once it is back above, the mark goes, to tell again the
+// next time; a merchant with no plan on is not told. It moves no money.
+func (a *App) tgTell(ctx context.Context) error {
+	type book struct {
+		merchant         int64
+		currency         string
+		budgets, least   int64
+		branches         []int64
+		balance, pending int64
+	}
+	var books []book
+	err := rowsEach(ctx, a.DB, `SELECT p.merchant_id, p.currency, sum(p.daily_budget)::bigint, min(x.bid)::bigint, array_agg(DISTINCT p.branch_id)
+		FROM tg_plans p JOIN tg_bids x ON x.plan_id = p.id AND x.kind = 'nearby' AND x.term = ''
+		WHERE p.active AND p.paused_at IS NULL GROUP BY 1, 2 ORDER BY 1, 2`, nil, func(r pgx.Rows) error {
+		var b book
+		if err := r.Scan(&b.merchant, &b.currency, &b.budgets, &b.least, &b.branches); err != nil {
+			return err
+		}
+		books = append(books, b)
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+	if _, err := a.DB.Exec(ctx, `DELETE FROM tg_tells t WHERE NOT EXISTS (SELECT 1 FROM tg_plans p
+		WHERE p.merchant_id = t.merchant_id AND p.currency = t.currency AND p.active AND p.paused_at IS NULL)`); err != nil {
+		return err
+	}
+	for _, b := range books {
+		err := a.inTx(ctx, func(tx pgx.Tx) error {
+			if err := tx.QueryRow(ctx, `SELECT COALESCE(sum(balance), 0)::bigint FROM wallet_accounts WHERE merchant_id = $1
+				AND kind = 'tg_balance' AND currency = $2`, b.merchant, b.currency).Scan(&b.balance); err != nil {
+				return err
+			}
+			var err error
+			if b.pending, err = tgPending(ctx, tx, b.merchant, b.currency); err != nil {
+				return err
+			}
+			avail := b.balance - b.pending
+			say := map[string]bool{"out": avail < b.least, "low": avail < 3*b.budgets}
+			var zh, en string
+			for _, kind := range []string{"out", "low"} {
+				if !say[kind] {
+					if _, err := tx.Exec(ctx, `DELETE FROM tg_tells WHERE merchant_id = $1 AND currency = $2 AND kind = $3`,
+						b.merchant, b.currency, kind); err != nil {
+						return err
+					}
+					continue
+				}
+				tag, err := tx.Exec(ctx, `INSERT INTO tg_tells (merchant_id, currency, kind, available) VALUES ($1, $2, $3, $4)
+					ON CONFLICT DO NOTHING`, b.merchant, b.currency, kind, avail)
+				if err != nil {
+					return err
+				}
+				if tag.RowsAffected() == 0 || zh != "" {
+					continue // told before, or told the worse one now
+				}
+				left := fmtMoney(max(avail, 0), b.currency)
+				const where, whereEn = "请在“市场营销 → 竞价推广 → 推广金”充值。", "Top up under Marketing → Sponsored listings → Ads credit."
+				if kind == "out" {
+					zh = fmt.Sprintf("【竞价推广】推广金只剩 %s，不够付一次点击（最低出价 %s），推广已经停了，不会欠钱。%s", left,
+						fmtMoney(b.least, b.currency), where)
+					en = fmt.Sprintf("[Sponsored listings] Ads credit is down to %s, not enough for one click (lowest bid %s): your ads stopped, and nothing is owed. %s",
+						left, fmtMoney(b.least, b.currency), whereEn)
+				} else {
+					zh = fmt.Sprintf("【竞价推广】推广金还剩 %s，不到三天的预算（每天合计 %s），用完推广就停。%s", left,
+						fmtMoney(b.budgets, b.currency), where)
+					en = fmt.Sprintf("[Sponsored listings] Ads credit is down to %s, less than three days of your budgets (%s a day together); the ads stop when it runs out. %s",
+						left, fmtMoney(b.budgets, b.currency), whereEn)
+				}
+			}
+			if zh == "" {
+				return nil
+			}
+			for _, id := range b.branches {
+				if err := enqueue(ctx, tx, "community_store_note", storeNoteJob{BranchID: id, Text: zh + "\n" + en}); err != nil {
+					return err
+				}
+			}
+			return nil
+		})
+		if err != nil {
+			return err
+		}
+	}
+	return nil
 }

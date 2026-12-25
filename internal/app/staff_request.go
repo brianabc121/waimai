@@ -1636,12 +1636,15 @@ func storePeople(ctx context.Context, q Querier, branchID int64) ([]RequestPerso
 	return out, err
 }
 
+// requestTodoSQL: the request r waits for somebody's decision.
+const requestTodoSQL = `(r.status='pending' OR (r.status='approved' AND (r.revoke_asked_at IS NOT NULL OR r.settle = 'check')))`
+
 // todoRows reads what waits for the reader in a store: requests waiting,
 // and approved leave the person asked to call off.
 func todoRows(ctx context.Context, q Querier, u *User, branchID int64) ([]*requestRow, error) {
 	rows, err := q.Query(ctx, `SELECT `+requestCols+`, COALESCE(x.role, '') FROM staff_requests r
 		LEFT JOIN user_branch_roles x ON x.branch_id = r.branch_id AND x.user_id = r.user_id
-		WHERE r.branch_id=$1 AND (r.status='pending' OR (r.status='approved' AND (r.revoke_asked_at IS NOT NULL OR r.settle = 'check')))
+		WHERE r.branch_id=$1 AND `+requestTodoSQL+`
 		ORDER BY r.submitted_at, r.id`, branchID)
 	if err != nil {
 		return nil, err
