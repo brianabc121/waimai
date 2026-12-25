@@ -167,7 +167,7 @@ func TestNewsNotes(t *testing.T) {
 	}
 	// approved: said so
 	noErr(t, testApp.SubmitNews(ctx, d, id))
-	_, err = testApp.ApproveNews(ctx, lead, id)
+	_, err = testApp.ApproveNews(ctx, lead, id, 0)
 	noErr(t, err)
 	notes, err = testApp.NewsNotes(ctx, d, id)
 	noErr(t, err)
@@ -258,7 +258,7 @@ func TestNewsPending(t *testing.T) {
 	}
 
 	// 恢复成这版: the first version is the 修改稿
-	noErr(t, testApp.RestoreNewsVersion(ctx, d, id, art.Versions[len(art.Versions)-1].ID))
+	noErr(t, testApp.RestoreNewsVersion(ctx, d, id, art.Versions[len(art.Versions)-1].ID, 0))
 	art, err = testApp.NewsDeskArticleOf(ctx, d, id)
 	noErr(t, err)
 	if art.Pending == nil || art.Pending.Impact[1] != in.Impact[1] || art.Pending.Dek != in.Dek || art.Impact[1] != ch.Impact[1] {
@@ -272,7 +272,7 @@ func TestNewsPending(t *testing.T) {
 	rid, err := testApp.SaveNews(ctx, d, 0, rin)
 	noErr(t, err)
 	noErr(t, testApp.SubmitNews(ctx, d, rid))
-	_, err = testApp.ApproveNews(ctx, lead, rid)
+	_, err = testApp.ApproveNews(ctx, lead, rid, 0)
 	noErr(t, err)
 	rch := rin
 	rch.Dek = "外国人年度报到截止日期改到三月十五日"
@@ -304,9 +304,9 @@ func TestNewsPending(t *testing.T) {
 	if st != "review" {
 		t.Fatalf("again to review: %s", st)
 	}
-	_, err = testApp.ApproveNews(ctx, d, rid)
+	_, err = testApp.ApproveNews(ctx, d, rid, 0)
 	wantCode(t, err, "NEWS_REVIEWER_ONLY")
-	_, err = testApp.ApproveNews(ctx, lead, rid)
+	_, err = testApp.ApproveNews(ctx, lead, rid, 0)
 	noErr(t, err)
 	v, err = testApp.NewsDetail(ctx, viewer, rid)
 	noErr(t, err)
@@ -321,9 +321,9 @@ func TestNewsPending(t *testing.T) {
 	if st, err = testApp.UpdateNews(ctx, other, rid, app.NewsUpdateIn{FactChanged: true, Correction: "加了周六也办"}); err != nil || st != "review" {
 		t.Fatalf("a reviewer's own change: %s %v", st, err)
 	}
-	_, err = testApp.ApproveNews(ctx, other, rid)
+	_, err = testApp.ApproveNews(ctx, other, rid, 0)
 	wantCode(t, err, "OWN_NEWS")
-	_, err = testApp.ApproveNews(ctx, lead, rid)
+	_, err = testApp.ApproveNews(ctx, lead, rid, 0)
 	noErr(t, err)
 	// only the writing of a reviewed news: out at once
 	rch.Title = rin.Title + "（标点）"

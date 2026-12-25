@@ -34,11 +34,11 @@ const (
 func ownCountryCloses(ctx context.Context, q Querier, cc string) (*time.Time, error) {
 	var at *time.Time
 	err := q.QueryRow(ctx, `SELECT own_closed_at FROM group_countries WHERE country_code=$1 AND own_mode='closed'`, cc).Scan(&at)
-	if isNoRows(err) || at == nil {
-		return nil, nil
-	}
-	if err != nil {
+	if err != nil && !isNoRows(err) {
 		return nil, err
+	}
+	if at == nil {
+		return nil, nil
 	}
 	t := at.Add(ownCountryDays * 24 * time.Hour)
 	return &t, nil
@@ -139,8 +139,10 @@ func (a *App) ownClosedTell(ctx context.Context, tx pgx.Tx, groupID int64, m Mes
 // ownOwnerMuted hands on the groups of an owner the platform muted for good
 // (ZQ16: the nearest this system has to an account closed by the platform):
 // to the admin who came first, or else the member who came first. They stay
-// in the group, a member who reads. A group they are alone in stays theirs:
-// nothing is said in it, and it closes with the silent ones.
+// in the group, a member who reads. A group they are alone in, or with
+// nobody who may look after one (ownNextOwner), stays theirs: nothing is
+// said in it, and it closes with the silent ones. A meetup's group goes to
+// nobody: it closes (review d70f746 B48-9).
 func (a *App) ownOwnerMuted(ctx context.Context, tx pgx.Tx, customerID int64) error {
 	rows, err := tx.Query(ctx, `SELECT id FROM chat_groups WHERE kind='own' AND status='active' AND owner_id=$1 ORDER BY id`, customerID)
 	if err != nil {
@@ -158,14 +160,18 @@ func (a *App) ownOwnerMuted(ctx context.Context, tx pgx.Tx, customerID int64) er
 		if !g.active() || g.OwnerID != customerID {
 			continue
 		}
-		var next int64
-		err = tx.QueryRow(ctx, `SELECT customer_id FROM chat_group_members WHERE group_id=$1 AND left_at IS NULL AND customer_id <> $2
-			ORDER BY (role = 'admin') DESC, joined_at, customer_id LIMIT 1`, id, customerID).Scan(&next)
-		if isNoRows(err) {
+		if g.meetupLive() {
+			if err := a.ownHostGone(ctx, tx, g); err != nil {
+				return err
+			}
 			continue
 		}
+		next, may, err := ownNextOwner(ctx, tx, id, customerID)
 		if err != nil {
 			return err
+		}
+		if !may {
+			continue
 		}
 		if err := a.ownHandOverBy(ctx, tx, g, customerID, next, "owner_muted"); err != nil {
 			return err
@@ -183,6 +189,20 @@ func (a *App) ownOwnerMuted(ctx context.Context, tx pgx.Tx, customerID int64) er
 		}
 	}
 	return nil
+}
+
+// ownHostGone closes a meetup's group whose host can no longer look after it
+// (muted for good, or taken out by the platform), and says so to those in it.
+func (a *App) ownHostGone(ctx context.Context, tx pgx.Tx, g *chatGroup) error {
+	if err := ownDissolveAs(ctx, tx, g, "auto", "活动发起人不能再管理这个群"); err != nil {
+		return err
+	}
+	name := cutText(strings.TrimSpace(g.Name), 30)
+	return a.ownClosedTell(ctx, tx, g.ID, Message{Kind: "community", Key: "own.host_gone", Link: "/messages",
+		Title: "活动群已解散", TitleEn: "An event group was closed",
+		Body:   fmt.Sprintf("活动群“%s”的发起人不能再管理这个群，群已解散。", name),
+		BodyEn: fmt.Sprintf("The host of “%s” can no longer look after this event group, so it was closed.", name),
+		Args:   map[string]string{"name": name}})
 }
 
 // OwnGroupLogOf is an own group's record of the last 30 days, for its owner

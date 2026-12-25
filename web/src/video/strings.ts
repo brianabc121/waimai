@@ -114,6 +114,8 @@ extend({
   'vdo.k.slide': ['从视频里挑一帧', 'Pick any frame'],
   'vdo.k.album': ['从相册选一张', 'Pick a picture'],
   'vdo.k.done': ['完成', 'Done'],
+  'vdo.k.saving': ['封面上传中，传好才能发布…', 'Sending the cover. It can be posted once that is done…'],
+  'vdo.k.bad': ['封面没传上去。再试一次，不然会用自动截的一帧。', 'The cover was not sent. Try again, or a frame is taken by itself.'],
   // the pill
   'vdo.p.run': ['视频上传中', 'Sending the video'],
   'vdo.p.out': ['视频好了，已经发出去', 'The video is ready and out'],
@@ -155,6 +157,10 @@ export function videoError(code: string, d?: any): string {
   if (code === 'VIDEO_TAKEN_DOWN') return t('vdo.e.TAKEN_DOWN')
   if (code === 'VIDEO_DAY') return t('vdo.e.day_' + (d?.what === 'count' || d?.what === 'mins' ? d.what : 'bytes'), { limit: d?.limit ?? 0 })
   if (code === 'VIDEO_NOT_FOUND') code = 'VIDEO_STATE'
+  if (code === 'UPLOAD_LIMIT') return t('vdo.e.day_bytes')
+  // what the server found once it read the file itself (review d70f746 F22-30)
+  if (code === 'WAY_short') code = 'VIDEO_SHORT'
+  if (code === 'WAY_long') code = 'VIDEO_LONG'
   if (CODES.includes(code)) return t('vdo.e.' + code, { mins: d?.mins ?? 30 })
   // what stops a customer's post stops their video too: a rule of the
   // community, of the city they write in

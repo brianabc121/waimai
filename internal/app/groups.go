@@ -869,7 +869,7 @@ type MyGroup struct {
 func (a *App) MyGroups(ctx context.Context, customerID int64) ([]MyGroup, error) {
 	rows, err := a.DB.Query(ctx, `SELECT `+groupCols+`, m.read_seq, m.alert_seq, m.notify,
 			coalesce(g.notice_at > coalesce(m.notice_seen_at, m.joined_at), false),
-			(SELECT count(*) FROM chat_group_messages x WHERE x.group_id = g.id AND x.seq > m.read_seq AND x.status = 'published'
+			(SELECT count(*) FROM chat_group_messages x WHERE x.group_id = g.id AND x.seq > m.read_seq AND x.status = 'published' AND x.kind <> 'sys'
 				AND x.customer_id IS DISTINCT FROM m.customer_id
 				AND NOT EXISTS (SELECT 1 FROM chat_group_hides h WHERE h.group_id = g.id AND h.customer_id = m.customer_id AND h.hidden_id = x.customer_id)),
 			coalesce((SELECT CASE WHEN m.customer_id = ANY(x.mentions) THEN 'at' ELSE 'reply' END FROM chat_group_messages x

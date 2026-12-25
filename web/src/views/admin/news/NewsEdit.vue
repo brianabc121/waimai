@@ -14,22 +14,24 @@
 // itself to its 修改稿, out at "更新…"; the versions compared and brought
 // back; a preview link; on a phone, a brief in six fields and a bar for the
 // reviewer.
-import { computed, nextTick, onMounted, onUnmounted, reactive, ref, toRaw, watch, type Directive } from 'vue'
+import { computed, nextTick, onMounted, onUnmounted, reactive, ref, shallowRef, toRaw, watch, type Directive } from 'vue'
 import { session } from '../../../session'
 import { useRouter } from 'vue-router'
 import { ApiError } from '../../../api'
 import { t } from '../../../i18n'
 import { countryName } from '../../../coupons'
 import { keepDrop, keepJSON, keepSet } from '../../../keep'
+import { randomKey } from '../../../retry'
 import { fmtDateTime, fmtTime } from '../util'
 import type { NewsBlock, NewsSource } from '../../../news'
 import {
   BODY_RUNES, bodyPicture, checksOf, copyArticle, coverFrom, CREDIT_KINDS, deleteDraft, DEK_MAX, deskArticle, deskError, deskInfo, IMPACT_MAX,
   newsLicenses, newsSources, saveArticle, SOURCE_USES, stepArticle, TITLE_MAX, titleCover, type NewsDeskArticle, type NewsDeskInfo,
-  type NewsIn, type NewsLicense, type NewsSourceRow, type NewsStep, checkNews, draftNews, reportStyle, type NewsAIStyle, type NewsCheck, type NewsMark,
+  type NewsFact, type NewsIn, type NewsLicense, type NewsSourceRow, type NewsStep, type NewsStepIn, checkNews, draftNews, reportStyle, type NewsAIStyle, type NewsCheck, type NewsMark,
   lockArticle, unlockArticle, updateArticle, discardPending, restoreVersion, previewLink, loadDeskCounts, type NewsVersion,
 } from './newsAdmin'
-import { bodyRunes, diffStory, moveFacts, stillMissing, systemRows, type BodyEdit, type BodyMark, type StoryWords } from './paperText'
+import { bodyRunes, daysOf, diffStory, followFacts, markId, nearest, stillMissing, storyTexts, systemRows, type BodyMark, type StoryWords } from './paperText'
+import { placesOf, sortCopies, type Copy } from './keptCopies'
 import SideNotes from './SideNotes.vue'
 import SideReview from './SideReview.vue'
 import SideVersions from './SideVersions.vue'
@@ -54,7 +56,7 @@ const view = ref<'write' | 'comments'>('write')
 type Side = 'review' | 'check' | 'settings' | 'ai' | 'notes' | 'versions'
 const side = ref<Side>('check')
 const sideOpen = ref(false) // a drawer under 1100 wide
-const state = reactive({ error: '', uploading: false, busy: false, loaded: false, missed: 0 })
+const state = reactive({ error: '', said: '', uploading: false, busy: false, loaded: false, missed: 0 })
 const paper = ref<InstanceType<typeof PaperEditor> | null>(null)
 const titleEl = ref<HTMLTextAreaElement | null>(null), dekEl = ref<HTMLTextAreaElement | null>(null)
 
@@ -72,20 +74,26 @@ const lock = reactive({ mine: true, by: '', at: '', lost: false })
 const editable = computed(() => !a.value || (a.value.may_edit && a.value.status !== 'removed' && lock.mine))
 
 function fill(x: NewsDeskArticle) {
+  // read again and nothing changed (one who only reads it reads it each 30
+  // seconds): the marks stay. Taken away, they came back only when a word
+  // changed, which on such a page is never (review d70f746 F24-6)
+  const was = a.value?.id === x.id && chk.value ? JSON.stringify(checkIn()) : ''
   // a published story's 修改稿 is what is written (§11.1)
   const w = x.pending ? { ...x, ...x.pending } : x
   Object.assign(f, {
     kind: x.kind, lang: x.lang, title: w.title, dek: w.dek, body: w.body.length ? w.body.map(b => ({ ...b, items: b.items ? [...b.items] : undefined })) : [{ t: 'p', x: '' }],
     impact: w.impact.length ? [...w.impact] : ['', ''], cover: w.cover ? { ...w.cover } : null, section_id: x.section_id, scope: x.scope, country: x.country, plaza_id: x.plaza_id,
     weight: x.weight, pinned_until: x.pinned_until, sensitive: [...(x.sensitive ?? [])], comment_mode: x.comment_mode, comment_days: x.comment_days,
-    push: x.push, used_ai: x.used_ai, sources: w.sources.length ? w.sources.map(s => ({ ...s })) : [{ name: '', url: '', title: '', use: 'ref' }],
-    checks: { ...x.checks }, refs: x.refs, publish_at: x.publish_at, correction: '', note: '',
+    push: x.push, used_ai: w.used_ai, sources: w.sources.length ? w.sources.map(s => ({ ...s })) : [{ name: '', url: '', title: '', use: 'ref' }],
+    checks: { ...w.checks }, refs: x.refs, publish_at: x.publish_at, correction: '', note: '',
     topic_id: x.topic_id ?? 0, license_id: x.license_id ?? 0, link_url: w.link_url ?? '', facts: (w.facts ?? []).map(k => ({ ...k })),
     expires_at: x.expires_at ?? null, style_skip: [...(w.style_skip ?? [])],
   })
   a.value = x
   if (x.editing && !x.editing.mine) Object.assign(lock, { mine: false, by: x.editing.by ?? '', at: x.editing.at ?? '' })
-  chk.value = null; aiStyle.value = []
+  // taken down, or not mine to change: nothing to hold (review d70f746 F24-11)
+  if (!x.may_edit || x.status === 'removed') clearInterval(lockTimer)
+  if (!was || was !== JSON.stringify(checkIn())) unchecked()
   settled()
 }
 // a new story: the first open section and its place
@@ -97,16 +105,21 @@ function startNew() {
   if (sec?.scope === 'global') f.scope = 'global'
   // 写快讯 on the list (§12.1)
   if (router.currentRoute.value.query.kind === 'brief') f.kind = 'brief'
-  chk.value = null; aiStyle.value = []
+  newKey = randomKey()
+  unchecked()
   settled()
 }
+// the key of a new story's first save, the same until it is made (review d70f746 F24-19)
+let newKey = ''
 // what is on the page is what the server has: nothing to save, and a copy
 // kept on this device offered back if it says more
 function settled() {
   base.value = snapNow()
   save.st = 'idle'; save.why = ''; save.at = ''
   state.loaded = true
-  checkKept()
+  followed = storyTexts(f)
+  lookKept()
+  if (!chk.value) checkSoon(300)
 }
 
 onMounted(async () => {
@@ -135,13 +148,17 @@ async function readAgain() {
 }
 onUnmounted(() => { window.removeEventListener('beforeunload', onUnload); clearTimeout(timer); clearTimeout(keepTimer); letGo() })
 
+// the side's tabs keep what is typed in them for as long as the page is of one story (F24-22)
+const storyNo = ref(0)
 // another story on this same page (写新稿, a copy): nothing of the one before stays (review 5b80f72 F07b-10)
 function forget() {
   letGo()
   a.value = null
+  storyNo.value++
   Object.assign(f, blank())
-  chk.value = null; aiStyle.value = []; card.k = -1; view.value = 'write'; side.value = 'check'; sheet.mode = null; kept.value = null
-  state.error = ''; state.loaded = false; state.missed = 0
+  unchecked(); card.id = ''; view.value = 'write'; side.value = 'check'; sheet.mode = null; kept.value = null
+  state.error = ''; state.said = ''; state.loaded = false; state.missed = 0
+  Object.assign(moved, { n: 0, from: null })
   // the link to look at the one before, copied from here, showed that one (review d70f746 F24-12)
   Object.assign(pvLink, { url: '', until: '', busy: false, copied: false })
   Object.assign(diff, { title: '', from: null, to: null })
@@ -179,6 +196,9 @@ async function keepLock(take = false) {
       if (!was) await reload()
       return
     }
+    // nobody holds it, and it is not mine to: it was taken down meanwhile, or
+    // is another's now. "（） 接手编辑了" said so of nobody (review d70f746 F24-11)
+    if (!e.by_id) { clearInterval(lockTimer); return }
     if (lock.mine && lockOk && state.loaded) {
       // another took it over: what was typed stays on this device
       keepNow()
@@ -186,7 +206,14 @@ async function keepLock(take = false) {
     }
     Object.assign(lock, { mine: false, by: e.by ?? '', at: e.at ?? '' })
     // what they saved, to read
-    if (!dirty.value) { const x = await deskArticle(id).catch(() => null); if (x && a.value?.id === id && !lock.mine) fill(x) }
+    if (!dirty.value) {
+      const x = await deskArticle(id).catch(() => null)
+      if (x && a.value?.id === id && !lock.mine && !dirty.value) {
+        const was = reviewing.value && x.rev !== a.value.rev ? pageWords() : null
+        fill(x)
+        if (was) tellMoved(was)
+      }
+    }
   } catch { /* offline: the next time */ }
 }
 function letGo() {
@@ -209,14 +236,15 @@ const lockAgo = computed(() => {
 const section = computed(() => info.value?.sections.find(s => s.id === f.section_id))
 const isLink = computed(() => f.kind === 'link'), isRepost = computed(() => f.kind === 'repost')
 const fullLicenses = computed(() => licenses.value.filter(l => l.scope === 'full' && (l.usable || l.id === f.license_id)))
-watch(() => f.section_id, (_, was) => {
-  // a new section brings its comments and its place (NEWS_DESIGN §6.6)
-  if (!was) return
+// a new section brings its comments and its place (NEWS_DESIGN §6.6): when
+// one is picked, not when the story is read again with another (the comments
+// it had were set back to the section's, and saved; review d70f746 F24-24)
+function pickSection() {
   const s = section.value
   if (!s) return
   if (!out.value) f.comment_mode = s.comment_mode
   if (s.scope === 'global') f.scope = 'global'
-})
+}
 const places = computed(() => (info.value?.places ?? []).filter(p => !f.country || p.country === f.country))
 // another country: a city of the one before is not kept (review 5b80f72
 // F07b-8). The story's own country and city are left as they are: a city
@@ -242,33 +270,42 @@ const runes = computed(() => bodyRunes(f.body))
 const full = (b: NewsBlock) => b.t === 'img' ? !!b.url : b.t === 'store' ? !!b.id : b.t === 'ul' ? !!b.items?.some(s => s.trim())
   : b.t === 'table' || b.t === 'bars' ? !!b.rows?.length : !!b.x?.trim()
 const sp = (s?: string) => (s ?? '').replace(/\u00a0/g, ' ')
-function clean(): NewsIn {
-  const link = f.kind === 'link'
+// a picture on its way has a name of the page's (PaperEditor): not the story's
+const bare = (b: NewsBlock) => { const { up: _, ...rest } = b as NewsBlock & { up?: string }; return rest as NewsBlock }
+function clean(x: NewsIn = f): NewsIn {
+  const link = x.kind === 'link'
   return {
-    ...f,
-    title: f.title.trim(), dek: f.dek.trim(),
-    body: link ? [] : f.body.filter(full).map(b => b.t === 'store' ? { t: 'store', id: Number(b.id) }
+    ...x,
+    title: x.title.trim(), dek: x.dek.trim(),
+    body: link ? [] : x.body.filter(full).map(bare).map(b => b.t === 'store' ? { t: 'store', id: Number(b.id) }
       : b.t === 'ul' ? { ...b, items: (b.items ?? []).map(sp).filter(s => s.trim()) } : b.x !== undefined ? { ...b, x: sp(b.x) } : b),
-    impact: link ? [] : f.impact.map(x => x.trim()).filter(Boolean),
-    cover: link ? null : f.cover,
-    link_url: link ? f.link_url.trim() : '',
-    expires_at: f.kind === 'brief' ? f.expires_at ?? null : null,
-    license_id: f.kind === 'repost' ? f.license_id : 0,
-    sources: f.sources.filter(s => s.name.trim() || s.url.trim()).map(s => ({ ...s, name: s.name.trim(), url: s.url.trim(), title: s.title?.trim() })),
-    comment_mode: f.comment_mode || section.value?.comment_mode || 'open',
-    comment_days: f.comment_days ?? 7,
-    plaza_id: f.scope === 'city' ? f.plaza_id : 0,
-    country: f.scope === 'global' ? '' : f.country,
+    impact: link ? [] : x.impact.map(s => s.trim()).filter(Boolean),
+    cover: link ? null : x.cover,
+    link_url: link ? x.link_url.trim() : '',
+    expires_at: x.kind === 'brief' ? x.expires_at ?? null : null,
+    license_id: x.kind === 'repost' ? x.license_id : 0,
+    sources: x.sources.filter(s => s.name.trim() || s.url.trim()).map(s => ({ ...s, name: s.name.trim(), url: s.url.trim(), title: s.title?.trim() })),
+    checks: Object.fromEntries(Object.keys(x.checks).filter(k => x.checks[k]).sort().map(k => [k, true])),
+    comment_mode: x.comment_mode || info.value?.sections.find(s => s.id === x.section_id)?.comment_mode || 'open',
+    comment_days: daysOf(x.comment_days),
+    plaza_id: x.scope === 'city' ? x.plaza_id : 0,
+    country: x.scope === 'global' ? '' : x.country,
   }
 }
-// what is saved, without the words of one update
-function snapNow() {
-  const { correction: _c, note: _n, ...rest } = clean()
-  return JSON.stringify(rest)
+// what is saved, without the words of one update, and who checked a fact when (the server writes that)
+function snapOf(x: NewsIn) {
+  const { correction: _c, note: _n, facts, ...rest } = clean(x)
+  return JSON.stringify({ ...rest, facts: facts.map(k => [k.x, k.ok, k.ok ? k.how || 'ok' : '', k.ok ? k.basis ?? '' : '']) })
 }
+const snapNow = () => snapOf(f)
 const current = computed(snapNow)
 const base = ref('')
 const dirty = computed(() => state.loaded && current.value !== base.value)
+// a published story has something for 更新: its 修改稿, or words changed just
+// now. Its settings are in force once saved (review d70f746 F24-33)
+const WORDS = ['title', 'dek', 'body', 'impact', 'cover', 'sources', 'facts', 'link_url', 'style_skip', 'used_ai', 'checks']
+const wordsIn = (snap: string) => { const x = JSON.parse(snap) as Record<string, unknown>; return JSON.stringify(WORDS.map(k => x[k])) }
+const toUpdate = computed(() => !!a.value?.pending || dirty.value && wordsIn(current.value) !== wordsIn(base.value))
 
 // ---- saving by itself (§10.3) ----
 // a draft and one waiting for review save themselves; one out saves to its
@@ -302,17 +339,20 @@ async function persist(): Promise<string> {
     const sent = current.value, wasNew = !a.value
     save.st = 'saving'
     try {
-      const x = await saveArticle(a.value?.id ?? 0, { ...clean(), rev: a.value?.rev ?? 0 })
+      const x = await saveArticle(a.value?.id ?? 0, { ...clean(), rev: a.value?.rev ?? 0 }, newKey)
       a.value = x
       base.value = sent
       save.st = 'saved'; save.at = new Date().toISOString(); save.why = ''
       if (wasNew) {
-        keepDrop('nwdesk:new')
+        keepDrop(myPlace)
+        myPlace = placesOf(keepBase())[0]
         moving = true
         try { await router.replace(`/admin/news/${x.id}`) } finally { moving = false }
         hold()
       }
-      if (!dirty.value) keepDrop(keepKey())
+      // what was typed here is saved; a copy offered back stays until it is
+      // answered (review d70f746 F24-17)
+      if (!dirty.value) keepDrop(myPlace)
       else { save.st = 'waiting'; timer = window.setTimeout(() => void persist(), 2000) }
       return ''
     } catch (e) {
@@ -350,7 +390,7 @@ const savedLine = computed(() => {
   switch (save.st) {
     case 'waiting': return t('ad.nw.d.waiting')
     case 'saving': return t('ad.nw.d.saving')
-    case 'saved': return a.value?.status === 'published' ? t('ad.nw.d.saved_pending', { time: fmtTime(save.at) }) : t('ad.nw.d.saved', { time: fmtTime(save.at) })
+    case 'saved': return a.value?.pending ? t('ad.nw.d.saved_pending', { time: fmtTime(save.at) }) : t('ad.nw.d.saved', { time: fmtTime(save.at) })
     case 'error': return t('ad.nw.d.save_err', { why: save.why })
     case 'offline': return t('ad.nw.d.offline')
     case 'conflict': return t('ad.nw.d.conflict_short')
@@ -377,35 +417,42 @@ function onUnload(e: BeforeUnloadEvent) {
 }
 
 // ---- what was typed, kept on this device until saved ----
-const keepKey = () => 'nwdesk:' + (a.value?.id ?? 'new')
-interface Kept { at: string; rev: number; f: NewsIn }
-const kept = ref<Kept | null>(null)
+const keepBase = () => 'nwdesk:' + (a.value?.id ?? 'new')
+interface Kept { at: string; rev: number; f: NewsIn; key?: string }
+// the copy offered back, and where what is typed now is kept: never over a
+// copy not answered yet (keptCopies.ts)
+const kept = shallowRef<Copy<Kept> | null>(null)
+let myPlace = ''
 let keepTimer = 0
 function keepSoon() { clearTimeout(keepTimer); keepTimer = window.setTimeout(keepNow, 600) }
 function keepNow() {
-  // while one kept is offered back, it is not written over
-  if (!editable.value || kept.value || !state.loaded) return
-  if (!dirty.value) { if (save.st !== 'conflict') keepDrop(keepKey()); return }
+  if (!editable.value || !state.loaded) return
+  if (!dirty.value) { if (save.st !== 'conflict') keepDrop(myPlace); return }
   if (!worth.value && !a.value) return
-  keepSet(keepKey(), JSON.stringify({ at: new Date().toISOString(), rev: a.value?.rev ?? 0, f: toRaw(f) }))
+  keepSet(myPlace, JSON.stringify({ at: new Date().toISOString(), rev: a.value?.rev ?? 0, f: toRaw(f), key: a.value ? undefined : newKey }))
 }
-// the words of a story, as the server would keep them
-const words = (x: NewsIn) => JSON.stringify([x.title.trim(), x.dek.trim(), x.body.filter(full), x.impact.map(s => s.trim()).filter(Boolean),
-  x.sources.filter(s => s.name.trim() || s.url.trim()), x.cover, x.link_url.trim(), x.refs.trim(), x.facts, x.checks])
-function checkKept() {
-  const k = keepJSON<Kept | null>(keepKey(), null)
-  kept.value = null
-  if (!k?.f || !editable.value) return
-  if (words(k.f) === words(f)) { keepDrop(keepKey()); return }
-  kept.value = k
+// lookKept offers what this device kept and the server has not: compared by
+// all that is saved, or a change of the settings alone was dropped without a
+// word (review d70f746 F24-18). own: the place the page writes to already.
+function lookKept(own = '') {
+  const s = sortCopies<Kept>(keepBase(), k => { const c = keepJSON<Kept | null>(k, null); return c?.f ? { at: c.at, v: c } : null }, c => sameStory(c.f), own)
+  myPlace = s.mine
+  kept.value = editable.value ? s.offer[0] ?? null : null
+  if (editable.value) s.drop.forEach(k => keepDrop(k))
 }
+function sameStory(x: NewsIn) { try { return snapOf(x) === current.value } catch { return false } }
 function useKept() {
   const k = kept.value
-  kept.value = null
   if (!k) return
-  Object.assign(f, { ...k.f, body: k.f.body?.length ? k.f.body : [{ t: 'p', x: '' }] })
+  // what is on the page and not saved stays too, offered in its turn
+  if (dirty.value) keepNow()
+  const x = JSON.parse(JSON.stringify(k.v.f)) as NewsIn
+  Object.assign(f, { ...x, body: x.body?.length ? x.body.map(bare) : [{ t: 'p', x: '' }] })
+  followed = storyTexts(f)
+  if (!a.value && k.v.key) newKey = k.v.key
+  lookKept(k.key)
 }
-function dropKept() { keepDrop(keepKey()); kept.value = null }
+function dropKept() { if (kept.value) keepDrop(kept.value.key); lookKept(myPlace) }
 
 // ---- the check on the server (§6.1, §13.4): 2 seconds after the editor stops ----
 // the story as it is on the page, every block in its place (the marks name them), empty ones too
@@ -413,7 +460,7 @@ function checkIn(): NewsIn {
   const link = f.kind === 'link'
   return {
     ...clean(), title: sp(f.title), dek: sp(f.dek), impact: link ? [] : f.impact.map(sp),
-    body: link ? [] : f.body.map(b => !full(b) ? { t: 'p', x: '' } : b.t === 'store' ? { t: 'store', id: Number(b.id) }
+    body: link ? [] : f.body.map(bare).map(b => !full(b) ? { t: 'p', x: '' } : b.t === 'store' ? { t: 'store', id: Number(b.id) }
       : b.t === 'ul' ? { ...b, items: (b.items ?? []).map(sp) } : b.x !== undefined ? { ...b, x: sp(b.x) } : b),
   }
 }
@@ -421,14 +468,23 @@ const chk = ref<NewsCheck | null>(null)
 // the facts' words the check was of: its answers are matched to the facts by them
 let chkX: string[] = []
 let chkTimer = 0, chkTurn = 0
+// why the last check could not be made: then the page's own is what counts,
+// not the one before (review d70f746 F24-15)
+const chkWhy = ref('')
+function unchecked() { chkTurn++; chk.value = null; chkWhy.value = ''; aiStyle.value = [] }
+function checkSoon(ms: number) { clearTimeout(chkTimer); chkTimer = window.setTimeout(() => void runCheck(), ms) }
 async function runCheck() {
   clearTimeout(chkTimer)
   if (!state.loaded || !info.value) return
   const mine = ++chkTurn, sent = checkIn()
   try {
     const r = await checkNews(sent)
-    if (mine === chkTurn) { chkX = sent.facts.map(x => x.x); chk.value = r }
-  } catch { /* the page's own check stands */ }
+    if (mine === chkTurn) { chkX = sent.facts.map(x => x.x); chk.value = r; chkWhy.value = '' }
+  } catch (e) {
+    if (mine !== chkTurn) return
+    chkWhy.value = deskError(e)
+    if (e instanceof ApiError && e.status === 0) checkSoon(10000)
+  }
 }
 // how each fact stands now (§6.2): the last check, with what was ticked since
 type FactSt = 'open' | 'bad' | 'ok' | 'gone'
@@ -443,7 +499,7 @@ const factSt = computed<FactSt[]>(() => f.facts.map(x => {
 const factKind = { open: 'fact', bad: 'nosrc', ok: 'fact_ok', gone: 'fact' } as const
 watch(() => state.loaded && JSON.stringify(checkIn()), v => {
   clearTimeout(chkTimer)
-  if (v) chkTimer = window.setTimeout(runCheck, chk.value ? 2000 : 300)
+  if (v) checkSoon(chk.value ? 2000 : 300)
 })
 // the model's style notes (§6.3), found again in the words as they are now
 const aiStyle = ref<NewsAIStyle[]>([])
@@ -485,19 +541,49 @@ const liveMark = (m: NewsMark) => (m.field === 'body' ? bodyText(m) : fieldText(
 // the side lists the marks of the words as they are now
 const sideMarks = computed<BodyMark[]>(() => marks.value.flatMap((m, k) => liveMark(m) ? [{ ...m, k }] : []))
 
-// typing moved the facts' words (§6.2): a fact changed is to check again
-function onEdit(e: BodyEdit) {
-  const moved = moveFacts(f.facts, sp(e.before), sp(e.after))
-  if (moved) f.facts = moved
+// the facts follow the words, whatever changed them and wherever (§6.2): a
+// fact changed is to check again (review d70f746 F24-2, -3). A story read,
+// brought back or written over whole comes with facts of its own.
+let followed: string[] = []
+watch(() => storyTexts(f), now => {
+  const was = followed
+  followed = now
+  if (!state.loaded || JSON.stringify(was) === JSON.stringify(now)) return
+  const r = followFacts(f.facts, was, now)
+  if (!r) return
+  f.facts = r.facts
+  for (const [from, to] of r.moved) if (fixing.has(from)) { fixing.set(to, fixing.get(from)!); fixing.delete(from) }
+})
+// the story is another one whole (an AI draft used, or put back): its facts came with it
+const refollow = () => { followed = storyTexts(f) }
+// the words were put back (an undo): the facts they had come with them, those still there as they are now
+function factsBack(old: NewsFact[]) {
+  f.facts = old.map(o => f.facts.find(x => x.x === o.x) ?? o)
+  followed = storyTexts(f)
 }
 
 // ---- a mark's card ----
-const card = reactive({ k: -1, x: 0, y: 0, top: 0 })
-const cardMark = computed(() => card.k >= 0 ? marks.value[card.k] ?? null : null)
+// It is of the mark it was opened on (markId, and near where it was: the same
+// words may be twice in a line): the list is made anew by each check, and by
+// its place there the card turned into another fact's (review d70f746 F24-4).
+const card = reactive({ id: '', from: 0, x: 0, y: 0, top: 0 })
+const idOf = (m: NewsMark) => markId(m, m.fact >= 0 ? f.facts[m.fact]?.x ?? '' : '')
+const cardK = computed(() => {
+  let best = -1
+  if (card.id) marks.value.forEach((m, k) => {
+    if (idOf(m) === card.id && (best < 0 || Math.abs(m.from - card.from) < Math.abs(marks.value[best].from - card.from))) best = k
+  })
+  return best
+})
+const cardMark = computed(() => cardK.value >= 0 ? marks.value[cardK.value] : null)
+watch(cardMark, m => { if (!m) card.id = '' })
 function openCard(k: number, r: DOMRect | null) {
-  if (!r) return
-  card.k = k; card.x = r.left; card.y = r.bottom; card.top = r.top
+  const m = marks.value[k]
+  if (!r || !m) return
+  Object.assign(card, { id: idOf(m), from: m.from, x: r.left, y: r.bottom, top: r.top })
 }
+// where a mark's words are now, -1: gone
+const spotOf = (m: NewsMark) => liveMark(m) ? m.from : nearest(m.field === 'body' ? bodyText(m) : fieldText(m), m.text, m.from)
 // from the side's list: to the words, then the card
 async function openMark(k: number) {
   const m = marks.value[k]
@@ -511,11 +597,12 @@ async function openMark(k: number) {
     return
   }
   const el = m.field === 'title' ? titleEl.value : m.field === 'dek' ? dekEl.value
-    : root.value?.querySelectorAll<HTMLInputElement>('[data-testid=nf-impact] input')[m.block] ?? null
-  if (!el) return
+    : root.value?.querySelectorAll<HTMLInputElement>('[data-testid=nf-impact]')[m.block] ?? null
+  const at = spotOf(m)
+  if (!el || at < 0) return
   el.scrollIntoView({ block: 'center' })
   el.focus({ preventScroll: true })
-  el.setSelectionRange(m.from, m.to)
+  el.setSelectionRange(at, at + m.text.length)
   openCard(k, el.getBoundingClientRect())
 }
 function setField(m: NewsMark, v: string) {
@@ -523,14 +610,28 @@ function setField(m: NewsMark, v: string) {
   else if (m.field === 'dek') f.dek = v
   else if (m.field === 'impact') f.impact[m.block] = v
 }
-const fixing = new Set<string>()
+// the facts being put right as the source says: the words now, by the words
+// they had. Left as it was, it was right already (review d70f746 F24-23)
+const fixing = new Map<string, string>()
+const say = (x: string) => { state.said = x; clearTimeout(saidTimer); saidTimer = window.setTimeout(() => { state.said = '' }, 6000) }
+let saidTimer = 0
 function cardDo(what: string, arg = '') {
   const m = cardMark.value
   if (!m) return
   const fx = m.fact >= 0 ? f.facts[m.fact] : undefined
+  // the caret may be in the text still, and what was typed moved the words:
+  // put at the old place, the others went into the middle of a sentence
+  // (review d70f746 F24-5)
+  const at = spotOf(m), end = at + m.text.length
+  if (at < 0 && (what === 'select' || what === 'quote' || what === 'fix')) {
+    card.id = ''
+    say(t('ad.nw.d.mk.gone'))
+    void runCheck()
+    return
+  }
   switch (what) {
     case 'verify':
-      if (fx) Object.assign(fx, { ok: true, how: fixing.has(fx.x) ? 'fixed' : 'ok', basis: '' })
+      if (fx) Object.assign(fx, { ok: true, how: (fixing.get(fx.x) ?? fx.x) !== fx.x ? 'fixed' : 'ok', basis: '' })
       break
     case 'basis':
       if (fx) Object.assign(fx, { ok: true, how: 'other', basis: arg.trim() })
@@ -539,38 +640,39 @@ function cardDo(what: string, arg = '') {
       if (fx) Object.assign(fx, { ok: false, how: '', basis: '' })
       break
     case 'select':
-      if (fx) fixing.add(fx.x)
-      if (m.field === 'body') void paper.value?.selectRange(m.block, m.item, m.from, m.to)
-      else void openMark(card.k)
+      if (fx && !fixing.has(fx.x)) fixing.set(fx.x, fx.x)
+      if (m.field === 'body') void paper.value?.selectRange(m.block, m.item, at, end)
+      else void openMark(cardK.value)
       break
     case 'sources':
-      card.k = -1
+      card.id = ''
       void jump('sources')
       return
     case 'quote':
     case 'fix': {
       const to = what === 'quote' ? '“' + m.text + '”' : m.fix ?? ''
-      if (m.field === 'body') paper.value?.replaceRange(m.block, m.item, m.from, m.to, to)
-      else { const v = fieldText(m); setField(m, v.slice(0, m.from) + to + v.slice(m.to)) }
+      if (m.field === 'body') paper.value?.replaceRange(m.block, m.item, at, end, to)
+      else { const v = fieldText(m); setField(m, v.slice(0, at) + to + v.slice(end)) }
       break
     }
     case 'skip':
       if (m.key) f.style_skip = [...(f.style_skip ?? []), m.key]
       break
     case 'report': {
-      const ctx = m.field === 'body' ? sp(paper.value?.blockEl(m.block)?.textContent ?? '') : fieldText(m)
+      const ctx = m.field === 'body' ? bodyText(m) : fieldText(m)
       reportStyle({ rule: m.rule === 'word' || !m.rule ? 'word' : m.rule, word_id: m.word, text: m.text, context: ctx.slice(0, 300), article_id: a.value?.id ?? 0 })
-        .then(() => { save.why = t('ad.nw.d.mk.reported') }).catch(e => { state.error = deskError(e) })
+        .then(() => say(t('ad.nw.d.mk.reported'))).catch(e => { state.error = deskError(e) })
       break
     }
   }
-  if (what !== 'select' || m.field === 'body') card.k = -1
+  if (what !== 'select' || m.field === 'body') card.id = ''
 }
 const firstSource = computed(() => f.sources.find(s => /^https?:\/\//.test(s.url.trim()))?.url.trim() ?? '')
 
 // ---- the checks (§6.1): as far as this page can tell; the server says the rest ----
 const needsReview = computed(() => !!section.value && (section.value.review || section.value.alert) || f.sensitive.length > 0 || f.push)
-const missing = computed(() => chk.value?.missing ?? localMissing.value)
+// 有效到 gone by keeps a story from going out, not one that is out
+const missing = computed(() => (chk.value && !chkWhy.value ? chk.value.missing : localMissing.value).filter(k => k !== 'expires' || a.value?.status !== 'published'))
 const localMissing = computed(() => {
   const m: string[] = []
   if (!f.title.trim() || len(f.title) > TITLE_MAX) m.push('title')
@@ -586,6 +688,7 @@ const localMissing = computed(() => {
   if ((f.kind === 'report' || f.kind === 'brief') && similar.value.length) m.push('similar')
   if (f.scope === 'country' && !f.country || f.scope === 'city' && !f.plaza_id) m.push('where')
   if (!section.value) m.push('section')
+  if (f.kind === 'brief' && f.expires_at && new Date(f.expires_at).getTime() <= Math.max(Date.now(), new Date(f.publish_at ?? 0).getTime())) m.push('expires')
   return m
 })
 const rows = computed(() => systemRows({
@@ -639,20 +742,40 @@ async function openSheet(m: Mode) {
   sheet.error = ''
   sheet.mode = m
 }
-async function sheetGo() {
+async function sheetGo(c: { publish_at: string | null; weight: string }) {
   const m = sheet.mode
   if (!m) return
   state.busy = true; sheet.error = ''
   try {
     let x: NewsDeskArticle
-    if (m === 'reschedule') x = await saveArticle(a.value!.id, { ...clean(), rev: a.value!.rev })
-    else if (m === 'update') {
+    if (m === 'approve') {
+      // what the reviewer changed first; then the yes, to the save they read,
+      // with the time and weight they chose (review d70f746 F24-1, -7)
+      if (editable.value && dirty.value) {
+        const why = await persist()
+        if (why) { sheet.error = why; return }
+      }
+      const go: NewsStepIn = { rev: a.value!.rev, ...(a.value!.status === 'review' ? c : {}) }
+      try { x = await stepArticle(a.value!.id, m, go) } catch (e) {
+        if (!(e instanceof ApiError && e.code === 'NEWS_CHANGED')) throw e
+        // its writer saved it again: the reviewer looks once more
+        const was = pageWords()
+        sheet.mode = null
+        await reload()
+        if (!state.error && !tellMoved(was)) state.error = deskError(e)
+        return
+      }
+    } else if (m === 'reschedule') {
+      f.publish_at = c.publish_at
+      x = await saveArticle(a.value!.id, { ...clean(), rev: a.value!.rev })
+    } else if (m === 'update') {
       // the 修改稿 as it is on the page, then out (or to review)
       const why = await persist()
       if (why) { sheet.error = why; return }
       x = await updateArticle(a.value!.id, { fact_changed: !!upd.fact, correction: upd.fact ? f.correction ?? '' : '', note: f.note ?? '', rev: a.value!.rev })
     } else {
       // the time and weight chosen in the panel go with the words
+      f.publish_at = c.publish_at; f.weight = c.weight
       if (editable.value && (dirty.value || !a.value)) {
         const why = await persist()
         if (why) { sheet.error = why; return }
@@ -660,7 +783,7 @@ async function sheetGo() {
       x = await stepArticle(a.value!.id, m)
     }
     sheet.mode = null
-    keepDrop(keepKey())
+    keepDrop(myPlace)
     fill(x)
   } catch (e) {
     if (e instanceof ApiError && e.code === 'NEWS_CHANGED') { save.st = 'conflict'; save.theirs = fmtDateTime(e.details?.at ?? null); keepNow() }
@@ -668,7 +791,7 @@ async function sheetGo() {
   } finally { state.busy = false }
 }
 // the steps without a panel: send back, unschedule, take down
-async function step(s: NewsStep, body: { note?: string; reason?: string } = {}) {
+async function step(s: NewsStep, body: NewsStepIn = {}) {
   state.busy = true; state.error = ''; more.value = false
   try {
     if (autoKind.value && dirty.value) { const why = await persist(); if (why) { state.error = why; return } }
@@ -679,10 +802,7 @@ function sendBack() {
   // the reason is written in the review tab (§10.2), kept in the notes
   side.value = 'review'; sideOpen.value = true
 }
-async function giveBack(note: string) {
-  await step('return', { note })
-  if (!state.error) notesKey.value++
-}
+const giveBack = (note: string) => step('return', { note })
 function takeDown() {
   const reason = prompt(t('ad.nw.remove_ask'))
   if (reason) void step('remove', { reason })
@@ -693,7 +813,7 @@ async function drop() {
   if (!a.value || !confirm(t('ad.nw.delete_ask'))) return
   try {
     await deleteDraft(a.value.id)
-    keepDrop(keepKey())
+    placesOf(keepBase()).forEach(k => keepDrop(k))
     moving = true
     try { await router.replace('/admin/news') } finally { moving = false }
   } catch (e) { state.error = deskError(e) }
@@ -701,13 +821,23 @@ async function drop() {
 async function copy() {
   more.value = false
   if (!a.value) return
-  try { const { id } = await copyArticle(a.value.id); await router.push(`/admin/news/${id}`) } catch (e) { state.error = deskError(e) }
+  try {
+    // the copy is of what the page shows, the last words typed too (review
+    // d70f746 F24-35); a story waiting for its time saves only by its button
+    if (dirty.value && editable.value) {
+      const why = autoKind.value ? await persist() : confirm(t('ad.nw.d.copy_saved')) ? '' : null
+      if (why === null) return
+      if (why) { state.error = why; return }
+    }
+    const { id } = await copyArticle(a.value.id)
+    await router.push(`/admin/news/${id}`)
+  } catch (e) { state.error = deskError(e) }
 }
 // the comments' mode set on their page is the story's too (review 5b80f72 F07b-9)
-function onMode(m: string) {
+function onMode(m: string, until: string | null) {
   const was = dirty.value
   f.comment_mode = m
-  if (a.value) a.value.comment_mode = m
+  if (a.value) { a.value.comment_mode = m; a.value.comments_until = until }
   if (!was) base.value = snapNow()
 }
 
@@ -832,11 +962,40 @@ const lastP = computed(() => paper.value?.lastText ?? -1)
 const me = computed(() => session.user?.id ?? 0)
 const reviewing = computed(() => !!a.value?.may_approve && (a.value.status === 'review' || a.value.pending_review))
 const tabs = computed<Side[]>(() => [...(reviewing.value ? ['review' as const] : []), 'check', 'settings', 'ai', ...(a.value ? ['notes' as const, 'versions' as const] : [])])
-// the reviewer opens on the review tab
-watch(() => a.value?.id, () => { if (reviewing.value) side.value = 'review' })
-const pageWords = (): StoryWords => ({ title: sp(f.title), dek: sp(f.dek), body: clean().body, impact: clean().impact })
-const liveWords = (): StoryWords => ({ title: a.value!.title, dek: a.value!.dek, body: a.value!.body, impact: a.value!.impact })
-const vWords = (v: NewsVersion): StoryWords => ({ title: v.title, dek: v.dek, body: v.body, impact: v.impact })
+// the reviewer opens on the review tab; one @-ed in the notes on them, when
+// the side is on the page (a drawer shows the number on its button), for a
+// note is read by being shown (review d70f746 F24-38)
+watch(() => a.value?.id, () => {
+  if (reviewing.value) side.value = 'review'
+  else if (a.value?.unread_notes && window.matchMedia('(min-width: 1100px)').matches) side.value = 'notes'
+})
+// sent back, or passed: there is nothing to review any more (review d70f746 F24-29)
+watch(reviewing, on => { if (!on && side.value === 'review') side.value = 'check' })
+function toggleSide() {
+  sideOpen.value = !sideOpen.value
+  if (sideOpen.value && a.value?.unread_notes) side.value = 'notes'
+}
+function notesRead() {
+  if (a.value) a.value.unread_notes = 0
+  loadDeskCounts().catch(() => {})
+}
+const pageWords = (): StoryWords => { const x = clean(); return { title: x.title, dek: x.dek, body: x.body, impact: x.impact, cover: x.cover, sources: x.sources, link_url: x.link_url } }
+const vWords = (v: NewsVersion | NewsDeskArticle): StoryWords => ({ title: v.title, dek: v.dek, body: v.body, impact: v.impact, cover: v.cover, sources: v.sources, link_url: v.link_url })
+const liveWords = () => vWords(a.value!)
+// The writer saved the story again while its reviewer reads: what they read
+// is not what would go out. Said, with what changed; the panel closes.
+const moved = reactive<{ n: number; from: StoryWords | null }>({ n: 0, from: null })
+function tellMoved(was: StoryWords): boolean {
+  moved.from ??= was
+  moved.n = diffStory(moved.from, pageWords()).changes
+  if (!moved.n) { moved.from = null; return false }
+  sheet.mode = null
+  return true
+}
+function seeMoved() {
+  diff.title = t('ad.nw.d.rv.moved_title'); diff.from = moved.from; diff.to = pageWords()
+  Object.assign(moved, { n: 0, from: null })
+}
 // 和上次比: what was sent the time before; a published story's change, with what is out
 const lastSent = computed(() => a.value?.versions.filter(v => v.kind === 'submit')[1] ?? null)
 const sinceWords = computed<StoryWords | null>(() => a.value?.pending_review ? liveWords() : a.value && a.value.submits > 1 && lastSent.value ? vWords(lastSent.value) : null)
@@ -853,18 +1012,22 @@ function diffVersion(v: NewsVersion | null) {
   diff.from = v ? vWords(v) : liveWords(); diff.to = v ? liveWords() : pageWords()
 }
 async function restore(vid: number) {
-  if (!a.value || !confirm(t('ad.nw.d.vs.restore_ask'))) return
+  // what is written now is written over: said when there is any
+  if (!a.value || !confirm(t(toUpdate.value ? 'ad.nw.d.vs.restore_over' : 'ad.nw.d.vs.restore_ask'))) return
   state.busy = true; state.error = ''
   try {
     if (dirty.value) { const why = await persist(); if (why) { state.error = why; return } }
-    fill(await restoreVersion(a.value.id, vid))
-  } catch (e) { state.error = deskError(e) } finally { state.busy = false }
+    fill(await restoreVersion(a.value.id, vid, a.value.rev))
+  } catch (e) {
+    if (e instanceof ApiError && e.code === 'NEWS_CHANGED') await reload()
+    state.error = deskError(e)
+  } finally { state.busy = false }
 }
 async function discard() {
   if (!a.value || !confirm(t('ad.nw.d.pd.discard_ask'))) return
   state.busy = true; state.error = ''; more.value = false
   clearTimeout(timer)
-  try { const x = await discardPending(a.value.id); keepDrop(keepKey()); fill(x) } catch (e) { state.error = deskError(e) } finally { state.busy = false }
+  try { const x = await discardPending(a.value.id); keepDrop(myPlace); fill(x) } catch (e) { state.error = deskError(e) } finally { state.busy = false }
 }
 // the words selected in the text, for a note to quote
 const selected = ref('')
@@ -896,7 +1059,6 @@ async function toQuote(q: string) {
   }
   state.error = t('ad.nw.d.nt.gone')
 }
-const notesKey = ref(0)
 
 // ---- a preview link (§9): 24 hours, for someone not on the desk ----
 const pvLink = reactive({ url: '', until: '', busy: false, copied: false })
@@ -960,7 +1122,7 @@ onUnmounted(() => document.removeEventListener('keydown', onKey))
           <button v-if="a.pending && editable && !a.pending_review" type="button" class="del" :disabled="state.busy" @click="discard">{{ t('ad.nw.d.vs.discard') }}</button>
         </div>
       </span>
-      <button type="button" class="btn sm side-tg" data-testid="nf-side-toggle" @click="sideOpen = !sideOpen">{{ left ? t('ad.nw.d.side', { n: left }) : t('ad.nw.d.side_ok') }}</button>
+      <button type="button" class="btn sm side-tg" data-testid="nf-side-toggle" @click="toggleSide">{{ left ? t('ad.nw.d.side', { n: left }) : t('ad.nw.d.side_ok') }}<b v-if="a?.unread_notes" class="atn">@{{ a.unread_notes }}</b></button>
       <template v-if="reviewing">
         <button type="button" class="btn" :disabled="state.busy" data-testid="nf-return" @click="sendBack">{{ t('ad.nw.d.return') }}</button>
         <button type="button" class="btn primary" :disabled="state.busy" data-testid="nf-approve" @click="openSheet('approve')">{{ t('ad.nw.d.approve') }}</button>
@@ -968,13 +1130,13 @@ onUnmounted(() => document.removeEventListener('keydown', onKey))
       <small v-else-if="a?.status === 'review' || a?.pending_review" class="wait">{{ t('ad.nw.d.waits_review') }}</small>
       <button v-else-if="primary === 'publish' || primary === 'submit'" type="button" class="btn primary" :disabled="state.busy" data-testid="nf-publish" @click="openSheet(primary)">
         {{ primary === 'submit' ? t('ad.nw.d.submit') : t('ad.nw.d.publish') }}</button>
-      <button v-else-if="primary === 'update'" type="button" class="btn primary" :disabled="state.busy || !a?.pending && !dirty" data-testid="nf-update" @click="openSheet('update')">{{ t('ad.nw.d.update') }}</button>
+      <button v-else-if="primary === 'update'" type="button" class="btn primary" :disabled="state.busy || !toUpdate" data-testid="nf-update" @click="openSheet('update')">{{ t('ad.nw.d.update') }}</button>
       <button v-else-if="primary === 'reschedule'" type="button" class="btn primary" :disabled="state.busy" data-testid="nf-reschedule" @click="openSheet('reschedule')">{{ t('ad.nw.d.reschedule') }}</button>
     </div>
 
     <div v-if="view === 'comments' && a" class="cview">
       <div v-if="state.error" class="banner bad">{{ state.error }}</div>
-      <NewsComments :a="a" :info="info" @error="e => state.error = e" @mode="onMode" />
+      <NewsComments :a="a" :info="info" @error="e => state.error = e" @mode="onMode" @days="openSet('talk')" />
     </div>
 
     <div v-show="view === 'write'" class="desk">
@@ -983,6 +1145,9 @@ onUnmounted(() => document.removeEventListener('keydown', onKey))
           <button v-if="state.missed" type="button" class="btn sm" :disabled="state.busy" data-testid="nf-read-again" @click="readAgain">{{ t('ad.nw.d.read_again') }}</button></div>
         <div v-if="save.st === 'conflict'" class="banner warn" data-testid="nf-conflict">{{ t('ad.nw.d.conflict', { time: save.theirs }) }}
           <button type="button" class="btn sm" @click="reload">{{ t('ad.nw.d.reload') }}</button></div>
+        <div v-if="state.said" class="banner info" role="status" data-testid="nf-said">{{ state.said }}</div>
+        <div v-if="moved.from" class="banner warn" data-testid="nf-moved">{{ t('ad.nw.d.rv.moved', { n: moved.n }) }}
+          <button type="button" class="btn sm primary" data-testid="nf-moved-see" @click="seeMoved">{{ t('ad.nw.d.rv.see') }}</button></div>
         <div v-if="kept" class="banner warn" data-testid="nf-kept">{{ t('ad.nw.d.restore', { time: fmtDateTime(kept.at) }) }}
           <button type="button" class="btn sm primary" data-testid="nf-kept-use" @click="useKept">{{ t('ad.nw.d.restore_use') }}</button>
           <button type="button" class="btn sm" @click="dropKept">{{ t('ad.nw.d.restore_drop') }}</button></div>
@@ -1005,7 +1170,7 @@ onUnmounted(() => document.removeEventListener('keydown', onKey))
             <small v-if="a" class="muted">{{ a.author.name }}<template v-if="a.reviewer"> · {{ t('ad.nw.reviewer', { name: a.reviewer }) }}</template></small>
           </div>
           <fieldset v-if="briefPhone" class="brief6" :disabled="!editable" data-testid="nf-brief6">
-            <label>{{ t('ad.nw.f.section') }}<select v-model.number="f.section_id" data-testid="nf-brief-section"><option v-for="x in activeSections" :key="x.id" :value="x.id">{{ x.name }}</option></select></label>
+            <label>{{ t('ad.nw.f.section') }}<select v-model.number="f.section_id" data-testid="nf-brief-section" @change="pickSection"><option v-for="x in activeSections" :key="x.id" :value="x.id">{{ x.name }}</option></select></label>
             <label>{{ t('ad.nw.d.p.where') }}<select v-model="f.country" data-testid="nf-brief-country"><option v-for="c in info?.countries ?? []" :key="c" :value="c">{{ countryName(c) }}</option></select></label>
             <label class="wide">{{ t('ad.nw.d.s.expires') }}<input v-model="expiresLocal" type="datetime-local" data-testid="nf-brief-expires" /></label>
           </fieldset>
@@ -1044,7 +1209,7 @@ onUnmounted(() => document.removeEventListener('keydown', onKey))
               <small v-if="state.uploading" class="muted">{{ t('ad.nw.uploading') }}</small>
             </fieldset>
 
-            <PaperEditor ref="paper" :body="f.body" :editable="editable" :upload="upload" :marks="bodyMarks" @error="e => state.error = e" @mark="openCard" @edit="onEdit" />
+            <PaperEditor ref="paper" :body="f.body" :editable="editable" :upload="upload" :marks="bodyMarks" :facts="f.facts" @error="e => state.error = e" @mark="openCard" @facts="factsBack" />
             <small class="cnt body-cnt" :class="{ over: runes < lim[0] || runes > lim[1] }" data-testid="nf-body-count">{{ t('ad.nw.body_count', { n: runes, min: lim[0], max: lim[1] }) }}</small>
 
             <fieldset v-if="!briefPhone" ref="impactBox" class="impact" :disabled="!editable">
@@ -1075,20 +1240,22 @@ onUnmounted(() => document.removeEventListener('keydown', onKey))
       <aside class="side" :class="{ open: sideOpen }">
         <div class="stabs">
           <button v-for="x in tabs" :key="x" type="button" :class="{ on: side === x }" :data-side="x" @click="side = x">
-            {{ t('ad.nw.d.tab.' + x) }}<i v-if="x === 'check' && left" class="n">{{ left }}</i></button>
+            {{ t('ad.nw.d.tab.' + x) }}<i v-if="x === 'check' && left" class="n">{{ left }}</i><i v-if="x === 'notes' && a?.unread_notes" class="n" data-testid="nf-notes-unread">@{{ a.unread_notes }}</i></button>
           <button type="button" class="x" :aria-label="t('ad.nw.d.close')" @click="sideOpen = false">×</button>
         </div>
-        <div class="sbody">
-          <SideCheck v-if="side === 'check'" :f="f" :rows="rows" :left="left" :what="what" :editable="editable" :notes="notes" :marks="sideMarks" :chk="chk" :fact-st="factSt"
-            :ai-busy="aiBusy" @jump="jump" @mark="openMark" @ai-style="askAiStyle" @drop-fact="i => f.facts.splice(i, 1)" />
-          <SideSettings v-else-if="side === 'settings'" :f="f" :info="info" :a="a" :out="out" :editable="editable" :licenses="licenses" :section="section" :why="why" />
-          <SideAi v-else-if="side === 'ai'" :f="f" :info="info" :editable="editable" :focus-p="lastP" @flash="flash" @error="e => state.error = e" />
-          <SideReview v-else-if="side === 'review' && a" :left="left" :why="why" :facts="f.facts" :submits="a.submits" :changes="sinceChanges"
+        <!-- a tab left keeps what was typed in it and what the AI is asked: a reason, a note not sent, an answer on its way (F24-22) -->
+        <div class="sbody"><KeepAlive :key="storyNo">
+          <SideCheck v-if="side === 'check'" :f="f" :rows="rows" :left="left" :what="what" :editable="editable" :notes="notes" :marks="sideMarks" :chk="chk" :why="chkWhy" :fact-st="factSt"
+            :ai-busy="aiBusy" @again="runCheck" @jump="jump" @mark="openMark" @ai-style="askAiStyle" @drop-fact="i => f.facts.splice(i, 1)" />
+          <SideSettings v-else-if="side === 'settings'" :f="f" :info="info" :a="a" :out="out" :editable="editable" :licenses="licenses" :section="section" :why="why" @section="pickSection" />
+          <SideAi v-else-if="side === 'ai'" :f="f" :info="info" :editable="editable" :focus-p="lastP" @flash="flash" @error="e => state.error = e"
+            @facts="factsBack" @whole="refollow" />
+          <SideReview v-else-if="side === 'review' && a" :key="a.submits" :left="left" :why="why" :facts="f.facts" :submits="a.submits" :changes="sinceChanges"
             :pending-review="a.pending_review" :correction="a.pending?.correction" :busy="state.busy" @diff="diffSince" @return="giveBack" @approve="openSheet('approve')" @jump="jump" />
-          <SideNotes v-else-if="side === 'notes' && a" :key="notesKey" :id="a.id" :people="info?.people ?? []" :me="me" :selected="selected"
-            @quote="toQuote" @read="loadDeskCounts().catch(() => {})" />
+          <SideNotes v-else-if="side === 'notes' && a" :id="a.id" :people="info?.people ?? []" :me="me" :selected="selected"
+            @quote="toQuote" @read="notesRead" />
           <SideVersions v-else-if="side === 'versions' && a" :a="a" :editable="editable" :dirty="dirty" :busy="state.busy" @diff="diffVersion" @restore="restore" @discard="discard" />
-        </div>
+        </KeepAlive></div>
       </aside>
     </div>
 
@@ -1105,9 +1272,9 @@ onUnmounted(() => document.removeEventListener('keydown', onKey))
       <button v-else type="button" class="btn primary wide" :disabled="state.busy" data-testid="nf-phone-go" @click="openSheet(primary as Mode)">
         {{ primary === 'submit' ? t('ad.nw.d.submit') : t('ad.nw.d.publish') }}</button>
     </div>
-    <MarkCard v-if="cardMark" :key="card.k" :mark="cardMark" :fact="cardMark.fact >= 0 ? f.facts[cardMark.fact] : undefined"
+    <MarkCard v-if="cardMark" :key="card.id" :mark="cardMark" :fact="cardMark.fact >= 0 ? f.facts[cardMark.fact] : undefined"
       :state="cardMark.fact >= 0 ? chk?.facts[chkX.indexOf(f.facts[cardMark.fact]?.x)] : undefined" :x="card.x" :y="card.y" :top="card.top" :editable="editable" :url="firstSource"
-      @do="cardDo" @close="card.k = -1" />
+      @do="cardDo" @close="card.id = ''" />
     <div v-if="pv" class="pv-mask" @click.self="pv = false">
       <div class="pv-box"><div class="pv-head"><b>{{ t('ad.nw.d.preview') }}</b><button type="button" class="btn link" @click="pv = false">×</button></div>
         <div v-if="a" class="pv-link">
@@ -1190,6 +1357,7 @@ fieldset { border: 0; padding: 0; margin: 0; min-width: 0; }
 .stabs { display: flex; gap: 2px; padding: 8px 10px 0; border-bottom: 1px solid var(--line); position: sticky; top: 0; background: #fff; z-index: 2; }
 .stabs button { border: 0; background: none; padding: 8px 10px; font: inherit; font-size: 13.5px; color: #7a6a5c; cursor: pointer; border-bottom: 2px solid transparent; display: inline-flex; gap: 4px; align-items: center; }
 .stabs button.on { color: #2b211b; font-weight: 600; border-bottom-color: #9b1c1c; }
+.side-tg .atn { margin-inline-start: 6px; background: #b26a00; color: #fff; border-radius: 999px; font-size: 11px; padding: 0 6px; }
 .stabs .n { font-style: normal; background: #9b1c1c; color: #fff; border-radius: 999px; font-size: 11px; padding: 0 6px; line-height: 17px; }
 .stabs .x { margin-inline-start: auto; display: none; font-size: 20px; }
 .sbody { padding: 14px 16px 40px; }

@@ -289,7 +289,7 @@ async function show(list: Order[], changed?: number[]) {
   }
   await loadRiders()
 }
-const { online, refreshNow } = useLive(() => `/merchant/branches/${bid}/events`, load, { orders: loadSome })
+const { online, refreshNow } = useLive(() => `/merchant/branches/${bid}/events`, load, { orders: loadSome, told: true })
 // the rota, late riders and riders without a position go by the clock and send no hint (docs/ORDERS_RIDER_BAR_DESIGN.md §8)
 useEvery(30000, loadRiders)
 

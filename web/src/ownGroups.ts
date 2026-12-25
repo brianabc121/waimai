@@ -65,7 +65,8 @@ export interface OwnMember {
   pre?: boolean; pre_until?: string
 }
 // hidden: the group hides its members, and a plain member gets its owner and admins only
-export interface OwnMembers { members: OwnMember[]; total: number; hidden: boolean; role: OwnRole }
+// fixed: a meetup's group, its host's for as long as it is the meetup's (no handing over)
+export interface OwnMembers { members: OwnMember[]; total: number; hidden: boolean; role: OwnRole; fixed?: boolean }
 export interface OwnBan { handle: string; name: string; avatar?: boolean; at: string }
 export interface OwnRequest { id: number; who: GroupWho; note: string; inviter: string; new: boolean; at: string }
 export interface OwnPatch {
@@ -129,25 +130,6 @@ export const offerOwnGroup = (id: number, handle: string) => post(`${O}/${id}/tr
 export const answerOwnOffer = (id: number, accept: boolean) => post(`${O}/${id}/transfer/answer`, { accept })
 export const dissolveOwnGroup = (id: number) => post(`${O}/${id}/dissolve`)
 
-// textPieces cuts a message's words at the web addresses in them, so a group
-// customers made can show an address as a link (docs/USER_GROUP_DESIGN.md
-// §7.3: such a group lets links through; one tapped asks before leaving the
-// site, and no preview is fetched). Only http and https, and the marks that
-// end a sentence are not part of the address.
-export function textPieces(text: string): { t: string; url?: string }[] {
-  const out: { t: string; url?: string }[] = []
-  let at = 0
-  for (const m of text.matchAll(/https?:\/\/[^\s<>"'`，。！？、；：（）【】《》「」]+/gi)) {
-    const url = m[0].replace(/[.,!?;:)\]}]+$/, '')
-    try { if (!new URL(url).hostname.includes('.')) continue } catch { continue }
-    const i = m.index ?? 0
-    if (i > at) out.push({ t: text.slice(at, i) })
-    out.push({ t: url, url })
-    at = i + url.length
-  }
-  if (at < text.length || !out.length) out.push({ t: text.slice(at) })
-  return out
-}
 // openOutside asks, then opens the address in a new tab that knows nothing of this one
 export function openOutside(url: string) {
   let host = url
@@ -370,6 +352,9 @@ extend({
   'ug.e.GROUP_BANNED': ['你不能加入这个群', 'You cannot join this group'],
   'ug.e.GROUP_FULL': ['群满了', 'The group is full'],
   'ug.e.GROUP_PAUSED': ['平台暂停了这个群，暂时不能进人', 'The platform has paused this group. Nobody can join for now'],
+  'ug.e.REQUEST_OVER': ['这条申请已经过期了，请对方重新申请', 'This request has expired. Ask them to send a new one'],
+  'ug.e.MEETUP_GROUP_OWNER': ['活动群一直归活动发起人，不能转让', 'An event’s group stays with its host and cannot be handed over'],
+  'ug.e.CANNOT_OWN': ['对方现在不能当群主，请换一位', 'They cannot be a group’s owner now. Pick someone else'],
   'ug.e.THEY_BANNED': ['这个人在这个群的黑名单里，先移出黑名单', 'They are blocked from this group. Unblock them first'],
   'ug.e.IMAGE_UNREAD': ['图片暂时没法检查，过一会儿再发', 'The picture cannot be checked right now. Try again in a while'],
   'ug.e.LINK_GONE': ['这个邀请链接失效了，请让群友再发一个', 'This invitation no longer works. Ask a member for a new one'],

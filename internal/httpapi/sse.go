@@ -3,6 +3,7 @@ package httpapi
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log"
 	"net/http"
@@ -56,6 +57,11 @@ type subscription struct {
 	// with what they may hear now (codex review 08d6ec0 M07)
 	user int64
 	kick chan struct{}
+	// n counts what this connection was told, and the messages that found no
+	// room, under the hub's lock: each refresh and each heartbeat says it, so
+	// that the page knows whether it missed one, and does not read again to
+	// find out (docs/RECOMPUTE_DESIGN.md CF15).
+	n int64
 }
 
 // reauthed says whether an event changed what this connection's person may do.
@@ -102,11 +108,16 @@ func (h *Hub) told(s *subscription) []byte {
 	h.mu.Lock()
 	ids, all := s.changed, s.all
 	s.changed, s.all = nil, false
+	s.n++
+	n := s.n
 	h.mu.Unlock()
-	if all || len(ids) == 0 {
-		return []byte("{}")
+	if all {
+		ids = nil
 	}
-	b, _ := json.Marshal(gin.H{"orders": ids})
+	b, _ := json.Marshal(struct {
+		N      int64   `json:"n"`
+		Orders []int64 `json:"orders,omitempty"`
+	}{n, ids})
 	return b
 }
 
@@ -138,7 +149,8 @@ func (s *subscription) matches(ev app.Event) bool {
 }
 
 // Hub fans refresh hints out to SSE connections. Hints carry no data but the
-// numbers of the orders that changed, for those who may see them: a hint can be lost, so screens always re-read the snapshot and also poll slowly.
+// numbers of the orders that changed, for those who may see them: a hint can
+// be lost, so screens always re-read the snapshot and also poll slowly.
 type Hub struct {
 	mu   sync.Mutex
 	subs map[*subscription]struct{}
@@ -153,6 +165,9 @@ type Hub struct {
 	lately    []heardHint
 	dropped   time.Time
 	listening bool
+	// after quiet without a notification the listener asks whether its
+	// connection is alive, and gives it answer to say so
+	quiet, answer time.Duration
 	// closing ends the open streams when the server shuts down
 	closing   chan struct{}
 	closeOnce sync.Once
@@ -203,13 +218,23 @@ func (h *Hub) unchanged(s *subscription, now time.Time) bool {
 	return true
 }
 
+// beat is the heartbeat's data: how much the page was told, and whether hints
+// do arrive at all. Without them the page reads by the clock.
+func (h *Hub) beat(s *subscription) string {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return fmt.Sprintf(`{"n":%d,"hears":%t}`, s.n, h.listening)
+}
+
 func (h *Hub) listens(on bool) {
 	h.mu.Lock()
 	h.listening = on
 	h.mu.Unlock()
 }
 
-func NewHub() *Hub { return &Hub{subs: map[*subscription]struct{}{}, closing: make(chan struct{})} }
+func NewHub() *Hub {
+	return &Hub{subs: map[*subscription]struct{}{}, closing: make(chan struct{}), quiet: 15 * time.Second, answer: 5 * time.Second}
+}
 
 // Close ends the open streams: the server is shutting down, and the clients
 // reconnect (to the next server) while the requests at work finish (review
@@ -263,6 +288,9 @@ func (h *Hub) publish(ev app.Event, all bool) {
 				select {
 				case s.typ <- d:
 				default:
+					if ev.Chat != nil {
+						s.n++ // lost: the page reads again at the next heartbeat
+					}
 				}
 			}
 		}
@@ -308,7 +336,12 @@ func (h *Hub) listenOnce(ctx context.Context, url string) error {
 	if err != nil {
 		return err
 	}
-	defer conn.Close(context.Background())
+	defer func() {
+		// a broken connection is not waited for
+		bye, done := context.WithTimeout(context.Background(), time.Second)
+		defer done()
+		_ = conn.Close(bye)
+	}()
 	if _, err := conn.Exec(ctx, "LISTEN "+app.NotifyChannel); err != nil {
 		return err
 	}
@@ -316,13 +349,29 @@ func (h *Hub) listenOnce(ctx context.Context, url string) error {
 	h.listens(true)
 	defer h.listens(false)
 	for {
-		n, err := conn.WaitForNotification(ctx)
-		if err != nil {
+		wait, done := context.WithTimeout(ctx, h.quiet)
+		n, err := conn.WaitForNotification(wait)
+		done()
+		if n != nil {
+			var ev app.Event
+			if json.Unmarshal([]byte(n.Payload), &ev) == nil {
+				h.publish(ev, false)
+			}
+		}
+		if err == nil {
+			continue
+		}
+		if ctx.Err() != nil || !errors.Is(wait.Err(), context.DeadlineExceeded) || conn.IsClosed() {
 			return err
 		}
-		var ev app.Event
-		if json.Unmarshal([]byte(n.Payload), &ev) == nil {
-			h.publish(ev, false)
+		// nothing for a while: is the connection alive at all? One that broke
+		// without a word would leave the pages believing that nothing changed
+		// (docs/RECOMPUTE_DESIGN.md CF15).
+		ask, done := context.WithTimeout(ctx, h.answer)
+		err = conn.Ping(ask)
+		done()
+		if err != nil {
+			return fmt.Errorf("no answer on a quiet connection: %w", err)
 		}
 	}
 }
@@ -376,7 +425,7 @@ func (h *Hub) serve(c *gin.Context, sub *subscription) {
 			_, _ = w.WriteString("event: " + d.name + "\ndata: " + string(d.data) + "\n\n")
 		case <-beat.C:
 			// an event, not a comment, so that the page notices when they stop
-			_, _ = w.WriteString("event: beat\ndata: {}\n\n")
+			_, _ = w.WriteString("event: beat\ndata: " + h.beat(sub) + "\n\n")
 		}
 		w.Flush()
 	}

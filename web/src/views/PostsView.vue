@@ -8,7 +8,7 @@
 // it, and what the platform decided about its reach, with an appeal too
 // (docs/PLAZA_HEAT_DESIGN.md §8).
 import { computed, onMounted, reactive, ref, watch } from 'vue'
-import { useRoute } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { intlTag, t } from '../i18n'
 import { money } from '../moneyFmt'
 import { currentRole, session } from '../session'
@@ -59,7 +59,10 @@ watch(() => job.step, (now, was) => {
 const wayOf = (p: FeedPost) => p.media.find(m => m.way)?.way
 
 const newComments = ref(0)
-const route = useRoute()
+const route = useRoute(), router = useRouter()
+// closed, the address asks for the writing no more: pressed again, the bar at
+// the bottom went to the same address and nothing opened (review d70f746 F22-31)
+function unasked() { if (route.query.video) void router.replace({ query: { ...route.query, video: undefined } }) }
 watch(() => route.query.video, v => { if (v && job.step && !job.used) compose.value ??= { post: null } })
 onMounted(async () => {
   if (route.query.video && job.step && !job.used) compose.value = { post: null }
@@ -84,10 +87,11 @@ function say(msg: string) {
 }
 function done(msg: string) {
   compose.value = null; unwritten.value = false
+  unasked()
   say(msg)
   void load()
 }
-function closed() { compose.value = null; void lookForVideo() }
+function closed() { compose.value = null; unasked(); void lookForVideo() }
 
 // ---- a row ----
 const brandName = (p: FeedPost) => brands.value.find(b => b.id === p.brand_id)?.name ?? p.author.name

@@ -7,7 +7,7 @@ import { computed, onMounted, ref } from 'vue'
 import { t } from '../../../i18n'
 import { ago, count, fmtDateTime, pct } from '../util'
 import { countryName } from '../../../coupons'
-import { LV_MAX_LEVELS, LV_MIN_LEVELS, fitCoupons, loadLevels, lv, lvDirty, lvTried, reloadLevels, runLevels, saveNow, tryNow, type LvDiff, type LvLog, type LvRunResult } from './levels'
+import { LV_MAX_LEVELS, LV_MIN_LEVELS, fitCoupons, loadLevels, lv, lvDirty, lvTried, openLevels, reloadLevels, runLevels, saveNow, tryNow, type LvDiff, type LvLog, type LvRunResult } from './levels'
 import LevelsActs from './LevelsActs.vue'
 import LevelsCoupons from './LevelsCoupons.vue'
 import LevelsTry from './LevelsTry.vue'
@@ -22,7 +22,7 @@ const r = computed(() => lv.r), page = computed(() => lv.page)
 // the customer "试算" asked to see
 const pick = ref(0)
 
-onMounted(loadLevels)
+onMounted(openLevels)
 
 function goTry() {
   tab.value = 'try'
@@ -76,7 +76,7 @@ function pathText(path: string): string {
     case 'acts': return `${t('ad.lv.a.' + p[1])} ${p[2] === 'on' ? '' : p[2] === 'day_max' ? t('ad.lv.day_max') : t('ad.lv.pts')}`.trim()
     case 'per': return `${t('ad.lv.per')} ${p[1] ?? ''}`.trim()
     case 'day_caps': return `${t('ad.lv.c.' + p[1])} ${t('ad.lv.day_cap')}`
-    case 'caps': return `${t('ad.lv.c.' + p[1])} ${t('ad.lv.cap')}`
+    case 'caps': return `${t('ad.lv.c.' + p[1])} ${t(lv.page?.rules.window === 'total' ? 'ad.lv.cap_total' : 'ad.lv.cap')}`
     case 'suspect': return `${t('ad.lv.suspect')} ${t('ad.lv.s_' + p[1])}`
     case 'coupons': {
       const head = `${t('ad.lv.coupons')} ${countryName(p[1] ?? '', p[1] ?? '')}`
@@ -115,10 +115,12 @@ const logLine = (c: LvLog) => (c.changes.length > 4 && !open.value.includes(c.ve
         <span v-if="dirty" class="small unsaved" data-testid="lv-dirty">● {{ t('ad.lv.dirty') }}</span>
         <span v-else-if="lv.saved" class="small ok" data-testid="lv-saved">✓ {{ t('ad.lv.saved') }}</span>
         <button type="button" class="btn" :disabled="lv.trying" data-testid="lv-try" @click="goTry">{{ t('ad.lv.try_btn') }}</button>
-        <button type="button" class="btn primary" :disabled="lv.busy || !dirty || !tried" :title="t('ad.lv.save_hint')" data-testid="lv-save" @click="saveNow">{{ t('ad.lv.save') }}</button>
+        <button type="button" class="btn primary" :disabled="lv.busy || !dirty || !tried || lv.newer" :title="t('ad.lv.save_hint')" data-testid="lv-save" @click="saveNow">{{ t('ad.lv.save') }}</button>
       </template>
     </div>
     <div v-if="lv.error" class="banner bad" data-testid="lv-error">{{ lv.error }}</div>
+    <div v-if="lv.newer" class="banner warn" data-testid="lv-newer">{{ t('ad.lv.newer') }}
+      <button type="button" class="btn small" data-testid="lv-newer-read" @click="loadLevels">{{ t('ad.lv.newer_read') }}</button></div>
 
     <!-- 等级和权益 -->
     <template v-if="tab === 'levels' && r && page">

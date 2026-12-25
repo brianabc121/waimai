@@ -3,6 +3,7 @@ package httpapi
 import (
 	"net/http"
 	"strconv"
+	"time"
 
 	"github.com/gin-gonic/gin"
 
@@ -415,7 +416,7 @@ func (s *Server) saveNews(c *gin.Context) {
 		return
 	}
 	d := newsDesk(c)
-	id, err := s.App.SaveNews(c, d, id, in)
+	id, err := s.App.SaveNewsKeyed(c, d, id, in, c.GetHeader("Idempotency-Key"))
 	if err != nil {
 		fail(c, err)
 		return
@@ -443,6 +444,11 @@ func (s *Server) newsAction(what string) gin.HandlerFunc {
 		var in struct {
 			Note   string `json:"note"`
 			Reason string `json:"reason"`
+			// approving: the save the reviewer read, and for a news not out
+			// yet, how much it weighs and when it goes out (nil: now)
+			Rev       int        `json:"rev"`
+			Weight    string     `json:"weight"`
+			PublishAt *time.Time `json:"publish_at"`
 		}
 		if c.Request.ContentLength != 0 && !bind(c, &in) { // -1: sent in chunks (B31-9)
 			return
@@ -455,7 +461,7 @@ func (s *Server) newsAction(what string) gin.HandlerFunc {
 		case "submit":
 			err = s.App.SubmitNews(c, d, id)
 		case "approve":
-			_, err = s.App.ApproveNews(c, d, id)
+			_, err = s.App.ApproveNewsAs(c, d, id, app.NewsApproveIn{Rev: in.Rev, Weight: in.Weight, PublishAt: in.PublishAt})
 		case "return":
 			err = s.App.ReturnNews(c, d, id, in.Note)
 		case "unschedule":
@@ -802,8 +808,14 @@ func (s *Server) restoreNewsVersion(c *gin.Context) {
 	if !ok {
 		return
 	}
+	var in struct {
+		Rev int `json:"rev"`
+	}
+	if c.Request.ContentLength != 0 && !bind(c, &in) {
+		return
+	}
 	d := newsDesk(c)
-	if err := s.App.RestoreNewsVersion(c, d, id, vid); err != nil {
+	if err := s.App.RestoreNewsVersion(c, d, id, vid, in.Rev); err != nil {
 		fail(c, err)
 		return
 	}

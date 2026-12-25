@@ -135,6 +135,8 @@ export const router = createRouter({
         { path: '/me/deals/:id(\\d+)', component: () => import('./views/market/ListingDealPage.vue'), props: true },
         // a private chat with a group mate (docs/USER_GROUP_DESIGN.md §21)
         { path: '/me/chats/:id(\\d+)', component: () => import('./views/groups/MemberChatPage.vue'), props: true },
+        // a conversation of a 黄页 entry, 站内咨询 (docs/YELLOW_PAGES_DESIGN.md HY13)
+        { path: '/me/yp-chats/:id(\\d+)', component: () => import('./views/yp/YpChatPage.vue'), props: true },
         { path: '/me/jobs/:id(\\d+)', component: () => import('./views/jobs/MyApplicationPage.vue'), props: true },
         // one applicant to a person's job (docs/OPEN_HIRING_DESIGN.md §9)
         { path: '/me/hiring/a/:id(\\d+)', component: () => import('./views/jobs/HiringApplicant.vue'), props: true },
@@ -177,6 +179,12 @@ export const router = createRouter({
     { path: '/directory/:code([A-Za-z0-9]{8})', component: () => import('./views/yp/YpEntry.vue'), props: true },
     { path: '/directory/:code([A-Za-z0-9]{8})/edit', component: () => import('./views/yp/YpEdit.vue'), props: true },
     { path: '/me/directory', component: () => import('./views/yp/YpMine.vue') },
+    // 房屋 (docs/HOMES_DESIGN.md §5–§8): the plaza's channel (租房, 买房), listing one, a home by its code, 我的房源
+    { path: '/homes/:tab(sale)?', component: () => import('./views/homes/HomesHome.vue'), props: true },
+    { path: '/homes/new', component: () => import('./views/homes/HomeEdit.vue') },
+    { path: '/homes/:code([A-Za-z0-9]{8})', component: () => import('./views/homes/HomePage.vue'), props: true },
+    { path: '/homes/:code([A-Za-z0-9]{8})/edit', component: () => import('./views/homes/HomeEdit.vue'), props: true },
+    { path: '/me/homes', component: () => import('./views/homes/HomeMine.vue') },
     { path: '/me/level', component: () => import('./views/me/MyLevel.vue') },
     { path: '/me/level/perks', component: () => import('./views/me/MyLevelPerks.vue') },
     { path: '/me/level/rules', component: () => import('./views/me/MyLevelRules.vue') },
@@ -398,6 +406,7 @@ export const router = createRouter({
         { path: 'community/own-groups', component: () => import('./views/admin/community/CommunityOwnGroups.vue'), meta: { title: 'ad.ug.nav' } },
         { path: 'community/meetups', component: () => import('./views/admin/community/CommunityMeetups.vue'), meta: { title: 'ad.hz.nav' } },
         { path: 'community/yp', component: () => import('./views/admin/community/CommunityYp.vue'), meta: { title: 'ad.yp.nav' } },
+        { path: 'community/homes', component: () => import('./views/admin/community/CommunityHomes.vue'), meta: { title: 'ad.fy.nav' } },
         { path: 'community/appeals', component: () => import('./views/admin/community/CommunityAppeals.vue'), meta: { title: 'cy.appeals' } },
         { path: 'community/words', component: () => import('./views/admin/community/CommunityWords.vue'), meta: { title: 'cy.words' } },
         { path: 'community/settings', component: () => import('./views/admin/community/CommunitySettings.vue'), meta: { title: 'cy.settings' } },

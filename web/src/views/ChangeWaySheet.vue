@@ -8,7 +8,7 @@ import { computed, onMounted, ref } from 'vue'
 import { ApiError, get, post } from '../api'
 import { money, t } from '../i18n'
 import { cashKeys, cashRule, type CashRule } from '../cash'
-import { apiChangeError, changeChoices, planError, type ChangeRule, type ChangeTo } from '../change'
+import { apiChangeError, changeChoices, planError, wayText, type ChangeRule, type ChangeTo } from '../change'
 import type { Order } from '../types'
 
 const props = defineProps<{ order: Order }>()
@@ -85,7 +85,7 @@ async function save() {
               <div class="cw-ways" :data-change="change">
                 <button v-for="c in ways" :key="c.to" type="button" class="cw-way" :class="{ on: picked.to === c.to }" :disabled="!!c.err"
                   :data-testid="'change-way-' + c.to" :data-store="c.store" :data-back="c.back" @click="way = c.to">
-                  {{ c.to === 'cash' ? t('zl.cash', { s: m(change) }) : c.to === 'credit' ? t('zl.credit', { s: m(change) }) : t('zl.notes', { b: m(c.back), s: m(c.store) }) }}</button>
+                  {{ wayText(c.to, change, v.rule, cur) }}</button>
               </div>
               <div v-for="c in ways.filter(x => x.err)" :key="c.to" class="muted small" data-testid="change-way-why">{{ planError(c, cur) }}</div>
               <p class="small muted" style="margin:0">{{ t('zl.s.tell') }}</p>

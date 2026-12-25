@@ -258,7 +258,7 @@ func (a *App) AdminCustomers(ctx context.Context, q string, p Page) (*CustomerLi
 		pat = like(q)
 	}
 	out := &CustomerList{Items: []AdminCustomer{}}
-	ph := phoneSearch(q)
+	ph := phoneLook(q)
 	if err := a.DB.QueryRow(ctx, `SELECT count(*) FROM customers c WHERE `+strings.ReplaceAll(where, "$P", "$3"), pat, byID, ph).Scan(&out.Total); err != nil {
 		return nil, err
 	}

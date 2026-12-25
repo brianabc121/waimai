@@ -677,7 +677,7 @@ func (a *App) SubmitApplication(ctx context.Context, customerID int64, in Applic
 	// code (docs/PHONE_CHECK_DESIGN.md §5), and its extension when one was
 	// typed with it: read and then dropped, whoever rang the applicant
 	// reached a switchboard (review 21f1e0c B28…B30-6)
-	ph, ext, err := bizPhone(in.Phone, "", l.CountryCode)
+	ph, ext, err := bizPhoneNeeded(in.Phone, l.CountryCode)
 	if err != nil {
 		return nil, err
 	}

@@ -7,7 +7,7 @@ import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { ApiError, blob, get, post } from '../../api'
 import { type FeePayment, type FeePaymentList } from '../../fees'
 import { has, locale, money, t, toMinor } from '../../i18n'
-import { stableKey } from '../../retry'
+import { latest, stableKey } from '../../retry'
 import { clock, dayOf } from '../staff/time'
 import './feePayStrings'
 import { loadFeePayWaiting } from './monitor'
@@ -21,29 +21,39 @@ const status = ref<string>('submitted'), merchant = ref('')
 const list = ref<FeePayment[]>([]), more = ref(false), waiting = ref(0)
 const error = ref(''), notice = ref(''), busy = ref(false)
 
+// asked: what the list on the page was read with. "More" and the file go by
+// it, not by what is typed and not looked for yet (review d70f746 F18-12).
+const asked = ref({ status: 'submitted', merchant: 0 })
 const query = (before = 0) => {
   const p = new URLSearchParams()
-  if (status.value) p.set('status', status.value)
-  if (Number(merchant.value) > 0) p.set('merchant_id', String(Number(merchant.value)))
+  if (asked.value.status) p.set('status', asked.value.status)
+  if (asked.value.merchant) p.set('merchant_id', String(asked.value.merchant))
   if (before) p.set('before', String(before))
   const s = p.toString()
   return '/admin/fees/payments' + (s ? '?' + s : '')
 }
 // the payments listed, as a file
 const file = computed(() => { const u = query(); return `/api/v1${u}${u.includes('?') ? '&' : '?'}format=xlsx&lang=${locale.value}` })
+// the newest pick wins, whichever answer comes last (review d70f746 F18-19)
+const reads = latest()
 async function load() {
+  const mine = reads.next()
   error.value = ''
+  asked.value = { status: status.value, merchant: Number(merchant.value) > 0 ? Number(merchant.value) : 0 }
   try {
     const l = await get<FeePaymentList>(query())
+    if (!mine()) return
     list.value = l.payments; more.value = l.more; waiting.value = l.waiting
     loadFeePayWaiting().catch(() => {})
-  } catch (e) { error.value = (e as Error).message }
+  } catch (e) { if (mine()) { list.value = []; more.value = false; error.value = (e as Error).message } }
 }
 async function loadMore() {
   if (busy.value || !list.value.length) return
   busy.value = true
+  const of = asked.value
   try {
     const l = await get<FeePaymentList>(query(list.value[list.value.length - 1].id))
+    if (of !== asked.value) return // another list by now
     list.value = [...list.value, ...l.payments]; more.value = l.more
   } catch (e) { error.value = (e as Error).message } finally { busy.value = false }
 }

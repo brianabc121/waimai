@@ -10,7 +10,9 @@
 // Keeping it true (§22.4): the yellow bar three people hung (HY33); 报错 for
 // its lister; the owner of one someone else listed claims it, or appeals
 // one claimed by someone else (HY39–HY43); one whose private number it is
-// has it hidden (HY34); its lister answers all that in YpKeep.
+// has it hidden (HY34); its lister answers all that in YpKeep. 咨询 (§22.5)
+// writes to its keeper here when it is kept by a person (HY13): the first
+// message opens the conversation; 分享 hands on its link, QR or card.
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ApiError } from '../../api'
@@ -22,9 +24,10 @@ import { addComment, avatarOf, likePost, report, when } from '../../posts'
 import { flush, postEvent } from '../../postStats'
 import { storePath } from '../../site'
 import { copyText } from '../../voids'
+import { clientId } from '../../riderChat'
 import {
-  YP_MARKS, YP_REPORTS, catName, deleteYp, foldYpComment, hoursLines, langNameYp, openText, pauseYp, whereText, ypDate, ypError, ypHit, ypIcon, ypPage, ypReveal, ypTone,
-  type YpNumbers, type YpPage,
+  YP_MARKS, YP_REPORTS, catName, deleteYp, foldYpComment, hoursLines, langNameYp, openText, pauseYp, startYpChat, whereText, ypChatError, ypChatPath, ypDate, ypError, ypHit,
+  ypIcon, ypPage, ypReveal, ypTone, type YpNumbers, type YpPage,
 } from '../../yp'
 import MeetupGate from '../meetups/MeetupGate.vue'
 import PlazaPage from '../plaza/PlazaPage.vue'
@@ -32,6 +35,7 @@ import YpClaimSheet from './YpClaimSheet.vue'
 import YpFlagSheet from './YpFlagSheet.vue'
 import YpKeep from './YpKeep.vue'
 import YpNumberSheet from './YpNumberSheet.vue'
+import YpShare from './YpShare.vue'
 
 const props = defineProps<{ code: string }>()
 const route = useRoute(), router = useRouter()
@@ -41,6 +45,9 @@ const menu = ref(false), reporting = ref(false), showMarks = ref(false), gate = 
 const rp = reactive({ why: '', note: '', busy: false })
 const talk = reactive({ body: '', busy: false, error: '' })
 const photo = ref(0)
+// 咨询: the first message, written here; 分享
+const ask = reactive({ open: false, body: '', busy: false, error: '' })
+const sharing = ref(false)
 // the sheets of keeping it true: 报错, 认领 (or appeal), 这是我的私人号码
 const sheet = ref<'' | 'flag' | 'claim' | 'appeal' | 'number'>('')
 const mine = computed(() => !!e.value?.mine)
@@ -88,6 +95,28 @@ async function reveal() {
 }
 async function copy(n: string) { await copyText(n); copied.value = n; setTimeout(() => { if (copied.value === n) copied.value = '' }, 1500) }
 async function share() { menu.value = false; await copyText(location.origin + `/directory/${props.code}`); note.value = t('yp.copied') }
+
+// 咨询: the conversation there is opens again; else the first message
+async function chat() {
+  const v = e.value
+  if (!v) return
+  if (v.ask_id) { void router.push(ypChatPath(v.ask_id)); return }
+  if (!customer.verified && !(await loadCustomer())) { void router.push(loginRoute(route.fullPath)); return }
+  ask.error = ''; ask.open = true
+}
+async function sendAsk() {
+  const v = e.value, body = ask.body.trim()
+  if (!v || !body || ask.busy) return
+  ask.busy = true; ask.error = ''
+  try {
+    const r = await startYpChat(v.code, body, clientId())
+    ask.open = false; ask.body = ''
+    void router.push(ypChatPath(r.id))
+  } catch (err) {
+    if (err instanceof ApiError && err.code === 'COMMUNITY_GATE') { ask.open = false; gate.value = true } else ask.error = ypChatError(err)
+  }
+  ask.busy = false
+}
 
 async function recommend() {
   const v = e.value
@@ -161,6 +190,7 @@ async function remove() {
     <div v-else-if="hidden" class="card empty" data-testid="yp-entry-folded"><b>{{ e.name }}</b><br />{{ t('yp.st.folded') }}</div>
     <div v-else class="ye" data-testid="yp-entry" :data-code="e.code" :data-state="e.state">
       <div v-if="menu" class="ye-pop" data-testid="yp-menu-pop">
+        <button type="button" data-testid="yp-share-open" @click="menu = false; sharing = true">{{ t('yp.share_open') }}</button>
         <button type="button" @click="share">{{ t('yp.share') }}</button>
         <template v-if="mine">
           <router-link :to="`/directory/${e.code}/edit`" data-testid="yp-edit">{{ t('yp.edit') }}</router-link>
@@ -219,6 +249,8 @@ async function remove() {
             <span>📞</span>{{ customer.verified || e.kind === 'org' || nums ? t('yp.reveal') : t('yp.reveal_login') }}</button>
           <a v-if="e.lat != null && e.lng != null" class="act" :href="mapsTo(e.lat, e.lng)" target="_blank" rel="noopener" data-testid="yp-navigate" @click="!mine && ypHit(e.code, 'nav')"><span>🧭</span>{{ t('yp.navigate') }}</a>
           <router-link v-if="e.store && !e.hire && !mine" class="act" :to="`/chat/${e.store}`" data-testid="yp-ask" @click="ypHit(e.code, 'ask')"><span>💬</span>{{ t('yp.ask_store') }}</router-link>
+          <button v-else-if="e.ask && !mine" type="button" class="act" :class="{ main: !e.phones_shown || !e.phones }" data-testid="yp-chat" @click="chat">
+            <span>💬</span>{{ e.ask_id ? t('yp.chat_open') : t('yp.chat') }}</button>
           <a v-if="e.website" class="act" :href="e.website" target="_blank" rel="noopener nofollow ugc"><span>🌐</span>{{ t('yp.website') }}</a>
           <button v-if="!mine" type="button" class="act" :class="{ on: e.recommended }" data-testid="yp-recommend" @click="recommend"><span>👍</span>{{ e.recommended ? t('yp.recommended') : t('yp.recommend') }}</button>
         </div>
@@ -304,6 +336,18 @@ async function remove() {
     <YpFlagSheet v-if="sheet === 'flag' && e" :e="e" @close="sheet = ''" @done="done" />
     <YpClaimSheet v-if="(sheet === 'claim' || sheet === 'appeal') && e" :e="e" :appeal="sheet === 'appeal'" @close="sheet = ''" @done="done" />
     <YpNumberSheet v-if="sheet === 'number' && e" :e="e" @close="sheet = ''" @done="done" />
+    <div v-if="ask.open && e" class="sheet-mask ysheet" @click.self="ask.open = false">
+      <form class="sheet" data-testid="yp-chat-sheet" @submit.prevent="sendAsk">
+        <div class="sheet-head"><b>{{ t('yp.chat_h', { name: e.name }) }}</b></div>
+        <div class="sheet-body">
+          <textarea v-model="ask.body" rows="4" maxlength="1000" :placeholder="t('yp.chat_ph')" data-testid="yp-chat-input"></textarea>
+          <p class="warn small">⚠ {{ t('yp.chat_sub') }}</p>
+          <p v-if="ask.error" class="bad small" data-testid="yp-chat-error">{{ ask.error }}</p>
+        </div>
+        <div class="sheet-foot"><button class="btn primary block" :disabled="!ask.body.trim() || ask.busy" data-testid="yp-chat-send">{{ t('yp.chat_send') }}</button></div>
+      </form>
+    </div>
+    <YpShare v-if="sharing && e" :e="e" :id="e.id" @close="sharing = false" />
     <div v-if="gate" class="sheet-mask ysheet" @click.self="gate = false">
       <div class="sheet"><div class="sheet-body"><MeetupGate @done="gate = false" /></div></div>
     </div>

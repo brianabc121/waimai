@@ -66,6 +66,7 @@ func (a *App) OrdersMade(ctx context.Context, branchID int64, from, to time.Time
 // they are too old.
 func (a *App) ForgetSales() {
 	a.sales.Forget(nil)
+	a.monthly.Forget(nil)
 }
 
 // SetAIRetryWait shortens the wait before the model gateway sends again.
@@ -700,7 +701,15 @@ func ForgetPresence() {
 // ForgetThemePresetAsk lets the next look naming a colour scheme this
 // process does not know send it to the database at once (the tests do not
 // wait out themePresetsAskEvery).
-func ForgetThemePresetAsk() { themePresetsAsked.Store(0) }
+func ForgetThemePresetAsk() {
+	themePresetsOne.Lock()
+	themePresetsAsked = time.Time{}
+	themePresetsOne.Unlock()
+}
+
+// AskThemePresets is what a look naming a colour scheme this process does
+// not know does; it says whether they were read again.
+func AskThemePresets() bool { return schemeAddedElsewhere() }
 
 // ExpandPDFStep puts a PDF's pages where its step is in a manual's draft.
 func (a *App) ExpandPDFStep(ctx context.Context, manualID, fileID int64, pages []int64) error {
@@ -755,12 +764,8 @@ func (a *App) FeeStatementNotesAt(ctx context.Context, now time.Time, merchantID
 	return a.feeStatementNotesAt(ctx, now, merchantID)
 }
 
-// FeeTexts are the notes of a month's fee statement and of a higher rate to come.
+// FeeStatementText is the note of a month's fee statement.
 func FeeStatementText(s *FeeStatement) string { return feeStatementText(s) }
-
-func FeeRateText(source string, kinds []string, bp *int, cap int64, capCur string, starts time.Time, tz string) string {
-	return feeRateText(source, kinds, bp, cap, capCur, starts, tz)
-}
 
 // BeginFeeLimitsTx is BeginFeeLimits in the caller's transaction: the limits
 // are the whole test database's, so the test tries it on a table it emptied
@@ -916,13 +921,28 @@ type TgBidderForTest struct {
 func TgPlaceForTest(bs []TgBidderForTest, n int, slots []int) [][3]int {
 	in := make([]tgBidder, len(bs))
 	for i, b := range bs {
-		in[i] = tgBidder{merchant: b.Merchant, score: b.Score, card: b.Card}
+		in[i] = tgBidder{merchant: b.Merchant, score: b.Score, card: b.Card, spot: i}
 	}
 	var out [][3]int
 	for _, w := range tgPlace(in, n, slots) {
 		out = append(out, [3]int{w.bidder, w.slot, w.next})
 	}
 	return out
+}
+
+// TgSearchSlots are the places for ads in a search of n results (TG4).
+var TgSearchSlots = tgSearchSlots
+
+// TgRates works C out as the day's first hourly run does (TG22).
+func (a *App) TgRates(ctx context.Context) error { return a.tgRates(ctx) }
+
+// TgCardOf reads an ad's token as a click would.
+func (a *App) TgCardOf(token string) (kind, term string, slot int, bid int64, e, c, r, q int, price int64, ok bool) {
+	x, ok := a.tgRead(token)
+	if !ok {
+		return
+	}
+	return x.Kind, x.Term, x.Slot, x.Bid, x.E, x.C, x.R, x.Q, x.Price, true
 }
 
 // TgChargeUntil books the paid clicks made before until, by their hours.

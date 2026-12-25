@@ -14,6 +14,14 @@ export function perkLine(p: PerkView): string {
   return t(p.kind === 'rush' ? 'grpd.pk.line_rush' : 'grpd.pk.line_coupon', { what, n: p.total ?? '∞' })
 }
 
+// perkState: how a perk stands; a group order's end in the words of its own page
+export const perkState = (p: PerkView) => p.kind === 'run' && p.run && p.state === 'ended' ? t('grpd.run.st.' + (p.run.status === 'open' ? 'closed' : p.run.status))
+  : t(p.kind === 'run' && p.state === 'gone' ? 'rn.full' : 'grpd.pk.st.' + p.state)
+// perkClaims: how many took it
+export const perkClaims = (p: PerkView) => p.kind === 'poll' ? t('grp.pk.voters', { n: p.voters ?? 0 })
+  : p.kind === 'run' ? t('grpd.run.orders', { n: p.run?.orders ?? 0 }) + (p.run?.max_orders ? ' / ' + p.run.max_orders : '')
+  : (p.claims ?? 0) + (p.total ? ' / ' + p.total : '')
+
 // whyLine says why a group can take no offer now, or why a schedule did not send
 export function whyNot(why: string, until?: string, day = 0): string {
   const k = 'grpd.pk.why.' + why, s = t(k, { t: until ? whenShort(until) : '', n: day })

@@ -8,7 +8,8 @@ import './profile.css'
 
 defineProps<{ testid?: string; label?: string }>()
 const emit = defineEmits<{ close: [] }>()
-function key(e: KeyboardEvent) { if (e.key === 'Escape') emit('close') }
+// this Esc is the card's: the chat window under it stays (review d70f746 F10a-6)
+function key(e: KeyboardEvent) { if (e.key === 'Escape') { e.preventDefault(); emit('close') } }
 onMounted(() => window.addEventListener('keydown', key))
 onBeforeUnmount(() => window.removeEventListener('keydown', key))
 </script>

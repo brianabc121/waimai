@@ -68,7 +68,7 @@ const coupons = computed(() => (out.value?.coupons ?? []).map(c => ({
         <div class="tiles" style="margin-top: 12px">
           <div class="tile hot" data-testid="lv-try-ups" :data-n="out.ups"><b>{{ t('ad.lv.n_people', { n: count(out.ups) }) }}</b><small>{{ t('ad.lv.try_ups') }}</small></div>
           <div class="tile" data-testid="lv-try-top" :data-n="out.top_wait"><b>{{ t('ad.lv.n_people', { n: count(out.top_wait) }) }}</b><small>{{ t('ad.lv.try_top') }}</small></div>
-          <div class="tile cool" data-testid="lv-try-downs" :data-n="out.downs"><b>{{ t('ad.lv.n_people', { n: count(out.downs) }) }}</b><small>{{ t('ad.lv.try_downs') }}</small><small>{{ t('ad.lv.try_downs_hint') }}</small></div>
+          <div class="tile cool" data-testid="lv-try-downs" :data-n="out.downs"><b>{{ t('ad.lv.n_people', { n: count(out.downs) }) }}</b><small>{{ t('ad.lv.try_downs') }}</small><small>{{ t(lv.r?.notice ? 'ad.lv.try_downs_hint' : 'ad.lv.try_downs_hint_now', { n: lv.r?.max_down ?? 1 }) }}</small></div>
         </div>
         <p v-if="same" class="note small" data-testid="lv-try-same">{{ t('ad.lv.try_same') }}</p>
       </div>

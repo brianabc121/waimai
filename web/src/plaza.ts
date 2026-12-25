@@ -8,7 +8,7 @@ import { extend, intlTag, locale, t } from './i18n'
 import { mall } from './mall'
 import type { CardView } from './cards'
 import { communityError, type FeedPost, type PostFace, type PostMedia } from './posts'
-import { readingCity } from './postStats'
+import { reading, readingCity } from './postStats'
 
 // radius_km: the city is read with what is this far from its middle (docs/PLAZA_RADIUS_DESIGN.md §5.2)
 // places: the cities of the addresses merged into it, when more than one (§5.5)
@@ -97,7 +97,11 @@ export function plazaFeed(id: number, q: { tab: string; topic: string; q: string
   if (q.far) p.set('far', '1')
   const h = here()
   if (h) { p.set('lat', String(h[0])); p.set('lng', String(h[1])) }
-  return get<PlazaPage>(`/plaza/${id}/feed?${p}`).then(page => { readingCity(id, here(), page.city.name); return page })
+  return get<PlazaPage>(`/plaza/${id}/feed?${p}`).then(page => {
+    // another city was chosen meanwhile: this one is not read any more (review d70f746 F12-4)
+    if (reading.city === id) readingCity(id, here(), page.city.name)
+    return page
+  })
 }
 // where a post would go (PLAZA_RADIUS_DESIGN §7): about the store of an order,
 // or from a point of the customer's, or the city they look at
