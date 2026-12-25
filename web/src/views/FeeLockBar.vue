@@ -10,6 +10,7 @@ import { get } from '../api'
 import { type FeeLock, type FeeState, feeBarOf, hideKey } from '../feeBar'
 import { feeBarText } from '../feeLock'
 import { feeRefused } from '../feeRefused'
+import { aboutOrders } from '../live'
 import { t } from '../i18n'
 import { can, currentHQ, currentRole, hqCan, reloadUser, session } from '../session'
 
@@ -59,8 +60,10 @@ async function look() {
     if (locked !== !!lock.value) await reloadUser()
   } catch { /* the next look */ }
 }
-onMounted(() => { window.addEventListener('live-refresh', later); tick = window.setInterval(look, LOOK) })
-onBeforeUnmount(() => { window.removeEventListener('live-refresh', later); clearTimeout(soon); clearInterval(tick) })
+// (an order's own changes are left to the next look)
+const hint = (e: Event) => { if (!aboutOrders(e)) later() }
+onMounted(() => { window.addEventListener('live-refresh', hint); tick = window.setInterval(look, LOOK) })
+onBeforeUnmount(() => { window.removeEventListener('live-refresh', hint); clearTimeout(soon); clearInterval(tick) })
 
 const bar = computed(() => feeBarOf(lock.value, state.value))
 const text = computed(() => !bar.value ? '' : props.mode === 'work' && bar.value.kind === 'locked'

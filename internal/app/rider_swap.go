@@ -622,15 +622,23 @@ func troubleSettle(ctx context.Context, tx pgx.Tx, troubleID int64) error {
 	if err != nil {
 		return err
 	}
+	now := "arranged"
 	switch {
 	case going == 0 && len(carried) == 0:
+		now = "done"
 		_, err = tx.Exec(ctx, `UPDATE rider_troubles SET status = 'done', ended_at = now() WHERE id = $1`, troubleID)
 	case going == 0:
+		now = "open"
 		_, err = tx.Exec(ctx, `UPDATE rider_troubles SET status = 'open' WHERE id = $1`, troubleID)
 	default:
 		_, err = tx.Exec(ctx, `UPDATE rider_troubles SET status = 'arranged', arranged_at = COALESCE(arranged_at, now()) WHERE id = $1`, troubleID)
 	}
-	return err
+	if err != nil || now == status || len(carried) == 0 {
+		return err
+	}
+	// every order the rider still carries shows the breakdown, not only the
+	// one that changed: the desk reads them all again
+	return notify(ctx, tx, Event{BranchID: branchID})
 }
 
 // swapLeftTx is called when an order stops being on the road with its

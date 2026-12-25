@@ -43,8 +43,8 @@ func fxCacheHeader(c *gin.Context, byAddress bool) {
 }
 
 func (s *Server) fxBoard(c *gin.Context) {
-	in := app.FxBoardIn{Country: c.Query("country"), List: c.Query("list"), Lang: reqLang(c)}
-	if strings.TrimSpace(in.Country) == "" {
+	in := app.FxBoardIn{Country: c.Query("country"), Plaza: queryInt(c, "plaza"), List: c.Query("list"), Lang: reqLang(c)}
+	if strings.TrimSpace(in.Country) == "" && in.Plaza <= 0 {
 		in.IPCountry = s.callCountry(c)
 	}
 	out, err := s.App.FxBoardOf(c, in)
@@ -64,10 +64,15 @@ func (s *Server) fxHistory(c *gin.Context) {
 
 func (s *Server) fxCurrencies(c *gin.Context) {
 	out, err := s.App.FxCurrencyList(c, reqLang(c))
+	if err != nil {
+		reply(c, nil, err)
+		return
+	}
+	countries, err := s.App.FxCountryOptions(c)
 	if err == nil {
 		fxCacheHeader(c, true)
 	}
-	reply(c, gin.H{"currencies": out}, err)
+	reply(c, gin.H{"currencies": out, "countries": countries}, err)
 }
 
 func (s *Server) fxAdminStatus(c *gin.Context) {
