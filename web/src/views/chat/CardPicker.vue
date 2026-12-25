@@ -196,7 +196,7 @@ async function send() {
           <div v-if="g.key && g.rows.length" class="cp-group">{{ t(g.key) }}</div>
           <div v-for="p in g.rows" :key="g.key + cardKey(p.card)" class="cp-pickline">
           <button type="button" class="cp-row" :class="{ on: on(p), dis: !!p.why }" data-testid="card-pick" :data-kind="p.card.k" :data-id="p.card.id" @click="toggle(p)">
-            <span v-if="p.card.k === 'item' || p.card.k === 'store' || p.card.k === 'group' || (p.card.k === 'svc' && p.view.pic)" class="pic"><img v-if="p.view.pic || p.view.logo" :src="p.view.pic || p.view.logo" alt="" loading="lazy" /><i v-else>{{ (p.view.name ?? '').slice(0, 1) }}</i></span>
+            <span v-if="p.card.k === 'item' || p.card.k === 'store' || p.card.k === 'group' || (p.card.k === 'svc' && p.view.pic)" class="pic"><img v-small="80" v-if="p.view.pic || p.view.logo" :src="p.view.pic || p.view.logo" alt="" loading="lazy" /><i v-else>{{ (p.view.name ?? '').slice(0, 1) }}</i></span>
             <span v-else class="pic kind">{{ kindWord(p.view).replace(/[[\]]/g, '') }}</span>
             <span class="txt">
               <b>{{ p.code ? p.code + ' · ' : '' }}{{ p.view.k === 'promo' ? p.view.text : p.view.name }}</b>

@@ -14,7 +14,7 @@ const emit = defineEmits<{ open: [] }>()
     <span class="lb"><b>{{ label }}</b><small>{{ t('pf.n', { n: count }) }}</small></span>
     <span class="pf-thumbs">
       <span v-for="th in thumbs" :key="th.id" class="pf-th" data-testid="pf-thumb" :data-t="th.t">
-        <img v-if="th.url" :src="th.url" alt="" loading="lazy" />
+        <img v-small="100" v-if="th.url" :src="th.url" alt="" loading="lazy" />
         <span v-else class="tx">{{ th.text }}</span>
         <span v-if="th.t === 'video'" class="play" aria-hidden="true"><i>▶</i></span>
       </span>

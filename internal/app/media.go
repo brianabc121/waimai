@@ -544,16 +544,19 @@ func (a *App) AddImage(ctx context.Context, actor UploadActor, branchID int64, i
 	if tag.RowsAffected() == 0 {
 		return "", ErrNotFound
 	}
+	a.makeSmallNow(ctx, token, image)
 	return imagePath + token, nil
 }
 
 // Image returns an uploaded picture by the token in its address.
 func (a *App) Image(ctx context.Context, token string) (File, error) {
-	// a store's picture, or a customer's of a post (§8.2)
-	return a.fileBy(ctx, ErrNotFound, `SELECT content, object FROM store_images WHERE token=$1
-		UNION ALL SELECT image, object FROM post_photos WHERE token=$1
-		UNION ALL SELECT image, object FROM news_images WHERE token=$1 LIMIT 1`, token)
+	return a.fileBy(ctx, ErrNotFound, imageByToken, token)
 }
+
+// imageByToken: a store's picture, or a customer's of a post (§8.2), or one of the news.
+const imageByToken = `SELECT content, object FROM store_images WHERE token=$1
+	UNION ALL SELECT image, object FROM post_photos WHERE token=$1
+	UNION ALL SELECT image, object FROM news_images WHERE token=$1 LIMIT 1`
 
 // purgeUnusedImages is part of the daily clean-up: pictures kept in the
 // database that nothing listed in imageRefs (uploads.go) points at any more,

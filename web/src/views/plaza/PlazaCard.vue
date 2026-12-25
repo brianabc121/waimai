@@ -74,22 +74,22 @@ const to = computed(() => meetup.value ? meetupPath(meetup.value) : overTo(route
 <template>
   <router-link v-post-seen="[p.id, src ?? 'plaza']" :to="to" class="pc" :class="{ marked: hot && !checking }" data-testid="plaza-card" :data-id="p.id" :data-kind="p.author.kind" :data-far="p.far ? '1' : undefined">
     <div v-if="meetup && look" class="mtp" data-testid="card-meetup" :data-code="meetup.code">
-      <span class="mcv" :style="meetup.cover ? {} : { background: look.bg }"><img v-if="meetup.cover" :src="meetup.cover" alt="" loading="lazy" decoding="async" /><i v-else aria-hidden="true">{{ look.icon }}</i>
+      <span class="mcv" :style="meetup.cover ? {} : { background: look.bg }"><img v-small="190" v-if="meetup.cover" :src="meetup.cover" alt="" loading="lazy" decoding="async" /><i v-else aria-hidden="true">{{ look.icon }}</i>
         <em>{{ t('hz.nav') }}</em></span>
       <span class="mtx"><small>{{ whenText(meetup) }}</small><b>{{ meetup.title }}</b><small v-if="progressText(meetup)" class="pg">{{ progressText(meetup) }}</small></span>
     </div>
     <div v-else-if="cover" class="cv" :style="{ aspectRatio: String(cover.ratio) }">
-      <img :src="cover.url" alt="" loading="lazy" decoding="async" />
+      <img v-small="190" :src="cover.url" alt="" loading="lazy" decoding="async" />
       <i v-if="p.media[0]?.t === 'video'" class="play" aria-hidden="true"><svg viewBox="0 0 24 24" width="18" height="18"><path d="M8 5.5v13l11-6.5z" fill="currentColor" /></svg></i>
       <span v-if="p.media[0]?.secs" class="secs" data-testid="card-secs">{{ clock(p.media[0].secs) }}</span>
       <span v-if="tagName" class="ordered" data-testid="card-ordered">{{ t('pz.ordered', { name: tagName }) }}</span>
       <span v-else-if="shotOf" class="ordered" data-testid="card-shot">{{ t('hz.sh.badge', { title: shotOf.title }) }}</span>
     </div>
     <div v-else-if="news" class="nws" data-testid="card-news" :class="{ off: news.state !== 'ok' }">
-      <img v-if="news.pic && news.state === 'ok'" :src="news.pic" alt="" loading="lazy" decoding="async" />
+      <img v-small="190" v-if="news.pic && news.state === 'ok'" :src="news.pic" alt="" loading="lazy" decoding="async" />
       <span><i>{{ t('nw.title') }}</i>{{ news.name }}</span></div>
     <div v-else-if="goCard" class="nws gor" data-testid="card-go" :data-kind="goCard.k" :data-state="goCard.state" :class="{ off: !goOn }">
-      <img v-if="goPic" :src="goPic" alt="" loading="lazy" decoding="async" />
+      <img v-small="190" v-if="goPic" :src="goPic" alt="" loading="lazy" decoding="async" />
       <span><i>{{ t('gc.kind') }}</i>{{ goTitle }}</span>
       <small data-testid="card-go-line">{{ goLine }}</small></div>
     <div v-else class="txt"><p>{{ p.body }}</p>

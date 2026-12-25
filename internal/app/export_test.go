@@ -898,3 +898,6 @@ func CheckOrdersBooks(ctx context.Context, q Querier, ids []int64) (map[int64][]
 // TickSlowForTest runs the worker's housekeeping once, without the lane of
 // the money books beside it.
 func (w *Worker) TickSlowForTest(ctx context.Context) { w.tickSlow(ctx) }
+
+// DropSmalls is the daily clean-up's part of the small pictures.
+func (a *App) DropSmalls(ctx context.Context) error { return a.dropSmalls(ctx) }

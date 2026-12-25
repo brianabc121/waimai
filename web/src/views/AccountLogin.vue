@@ -158,7 +158,7 @@ onBeforeUnmount(() => clearInterval(timer))
           <LangButton class="lang" />
         </div>
         <div class="shop" v-if="store">
-          <img v-if="store?.logo" :src="store.logo" alt="" class="logo" />
+          <img v-small="80" v-if="store?.logo" :src="store.logo" alt="" class="logo" />
           <div v-else class="logo ph">{{ name.slice(0, 1) }}</div>
           <div><div class="sname">{{ name }}</div><div class="small muted">{{ t('al.continue') }}</div></div>
         </div>

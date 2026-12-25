@@ -45,6 +45,7 @@ var workerTasks = []struct {
 	{"ai_batch_poll", aiBatchCheck},
 	{"move_files", workerTick}, // only while files are being moved
 	{"check_domains", tripInterval},
+	{"small_images", smallInterval}, // each turn while there are pictures without a small copy
 	{"cleanup", cleanupInterval},
 	{"settlements", cleanupInterval},
 	// the platform's fees: last month's statement told to each merchant, a
@@ -169,6 +170,7 @@ type Worker struct {
 	lastAttribution time.Time
 	lastTrips       time.Time
 	lastDomains     time.Time
+	lastSmalls      time.Time
 	lastBatches     time.Time
 	lastRelays      time.Time
 	lastSEO         time.Time
@@ -383,6 +385,16 @@ func (w *Worker) tickSlow(ctx context.Context) {
 	}
 	if a.moveAtWork(ctx) {
 		w.runTask(ctx, "move_files", a.MoveFilesStep)
+	}
+	if time.Since(w.lastSmalls) > smallInterval {
+		w.lastSmalls = time.Now()
+		w.runTask(ctx, "small_images", func(ctx context.Context) (int, error) {
+			n, err := a.MakeSmallImages(ctx)
+			if n > 0 { // there may be more
+				w.lastSmalls = time.Time{}
+			}
+			return n, err
+		})
 	}
 	if time.Since(w.lastDomains) > tripInterval {
 		w.runTask(ctx, "check_domains", a.CheckDomains)

@@ -1,0 +1,785 @@
+<!doctype html><html lang="zh"><head><meta charset="utf-8"><title>商城竞价推广 · 效果图</title>
+<!-- 商城竞价推广（docs/MALL_ADS_DESIGN.md）· 效果图原型。index.html?s=1..8 每一张图，node render.cjs 导出。
+     示意：马尼拉，现在是 12 月 25 日（周五）中午 12:10。店名、人名、数字都是示意。 -->
+<style>
+:root{--brand:#a02c20;--ink:#3b1f14;--muted:#7b6657;--line:#e6d8c4;--card:#fffdf9;--bg:#f7f1e7;--ok:#166345;--okbg:#e5f4e9;--warn:#754811;--warnbg:#f7e6c5;--bad:#a62721;--badbg:#fbe1dc;--blue:#285b82;--bluebg:#dcecfb;--gold:#c99a2e;--goldbg:#fbeec8}
+*{box-sizing:border-box}
+body{margin:0;font-family:"WenQuanYi Zen Hei","Noto Sans CJK SC",sans-serif;color:var(--ink);background:var(--bg);font-size:13px}
+b,.b{-webkit-text-stroke:.35px currentColor;font-weight:700}
+.frame{display:none;width:max-content;flex-direction:column;align-items:flex-start;padding:22px;background:var(--bg)}
+.frame.show{display:flex}
+.ttl{font-size:21px;-webkit-text-stroke:.5px var(--ink);margin:0 0 4px}
+.sub{font-size:13px;color:var(--muted);margin:0 0 16px;line-height:1.6}
+.pair{display:flex;gap:26px;align-items:flex-start}
+.muted{color:var(--muted)}.small{font-size:12px}.sp{flex:1}.row{display:flex;gap:8px;align-items:center}
+.num{font-variant-numeric:tabular-nums}
+.cap{background:#fff;border-radius:10px;padding:9px 13px;margin-top:14px;font-size:13px;line-height:1.65;width:0;min-width:100%;color:#333}
+.cap b{color:var(--brand)}
+.red{color:var(--brand)}.green{color:var(--ok)}.warnc{color:var(--warn)}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:4px;border:1px solid var(--line);background:#fff;border-radius:8px;padding:6px 12px;font-size:13px;-webkit-text-stroke:.3px currentColor;white-space:nowrap}
+.btn.p{background:var(--brand);border-color:var(--brand);color:#fff}
+.btn.o{border:1.5px solid var(--brand);color:var(--brand);background:#fff}
+.btn.sm{padding:3px 9px;font-size:12px;border-radius:7px}
+.tag{display:inline-block;border-radius:6px;padding:1px 7px;font-size:11.5px;white-space:nowrap}
+.tag.warn{background:var(--warnbg);color:var(--warn)}.tag.ok{background:var(--okbg);color:var(--ok)}
+.tag.blue{background:var(--bluebg);color:var(--blue)}.tag.gray{background:#f1e9dd;color:#6d5a4a}
+.tag.gold{background:var(--goldbg);color:#7a5a12}.tag.red{background:var(--badbg);color:var(--bad)}
+.new{display:inline-block;background:var(--brand);color:#fff;border-radius:5px;padding:0 5px;font-size:10.5px;margin-left:4px;vertical-align:2px}
+.note{border-radius:10px;padding:8px 11px;font-size:12.5px;line-height:1.6}
+.note.gray{background:#efe7da;color:#5e4b3c}
+.note.warn{background:#fff4d6;color:#6b4407;border:1px solid #f0d394}
+.note.ok{background:#e9f6ec;color:#185a37;border:1px solid #bfe1c9}
+.note.blue{background:#eef4fb;color:#244e75;border:1px solid #c7dbf1}
+/* the "广告" label */
+.ad{display:inline-flex;align-items:center;gap:3px;border:1px solid #b9a58e;color:#5e4b3c;background:#fff;border-radius:5px;padding:0 4px 0 5px;font-size:11px;line-height:17px;-webkit-text-stroke:.2px currentColor;vertical-align:2px;white-space:nowrap;flex:none}
+.ad i{font-style:normal;width:13px;height:13px;border-radius:50%;border:1px solid #b9a58e;font-size:9px;line-height:11px;text-align:center;color:#7b6657;-webkit-text-stroke:0}
+.ad.big{font-size:12.5px;line-height:20px;padding:0 6px}
+/* customer phones */
+.phone{width:350px;height:740px;background:#f6efe2;border-radius:34px;border:9px solid #2b211c;overflow:hidden;position:relative;display:flex;flex-direction:column;flex:none}
+.ph-st{height:24px;display:flex;align-items:center;justify-content:space-between;padding:0 18px;font-size:11px;color:#fff;background:var(--brand)}
+.c-top{background:var(--brand);color:#fff;padding:6px 12px 12px;background-image:radial-gradient(circle at 20px 20px,#ffffff14 9px,transparent 10px),radial-gradient(circle at 40px 40px,#ffffff14 9px,transparent 10px);background-size:40px 40px}
+.c-loc{display:flex;align-items:center;gap:5px;font-size:12px;margin:2px 2px 8px}
+.c-loc small{color:#f7d27a;font-size:11.5px}
+.c-search{background:#fffaf2;border-radius:12px;display:flex;align-items:center;gap:7px;padding:5px 5px 5px 11px;color:#9a8572;font-size:13px}
+.c-search .go{margin-left:auto;background:var(--brand);color:#fff;border-radius:9px;padding:5px 12px;font-size:13px;-webkit-text-stroke:.3px #fff}
+.c-search .q{color:var(--ink);-webkit-text-stroke:.3px currentColor}
+.c-b{flex:1;padding:10px 12px 0;display:flex;flex-direction:column;gap:9px;overflow:hidden}
+.lh{display:flex;align-items:center;gap:8px;margin-top:2px}
+.lh h3{margin:0;font-size:18px;-webkit-text-stroke:.5px var(--ink)}
+.lh .cnt{background:#f8e4b3;border-radius:12px;padding:1px 9px;font-size:12px}
+.sorts{display:flex;align-items:center;gap:0;font-size:13px}
+.sorts span{padding:4px 9px;border-right:1px solid #ddcfba;line-height:1}
+.sorts span.on{background:var(--brand);color:#fff;border-radius:8px;border:0;padding:6px 12px;-webkit-text-stroke:.3px #fff}
+.sorts span:last-child{border:0;margin-left:auto}
+.sc{background:#fffaf2;border:1px solid #eadfce;border-radius:14px;padding:10px;display:flex;gap:10px;position:relative;box-shadow:0 3px 10px #3b1f140a}
+.sc::before{content:'';position:absolute;left:-1px;top:10px;bottom:10px;width:4px;border-radius:0 3px 3px 0;background:var(--brand);opacity:.85}
+.sc .im{width:74px;height:74px;border-radius:11px;flex:none;background:#e9d3b3 center/cover}
+.sc .bd{flex:1;min-width:0;display:flex;flex-direction:column;gap:4px}
+.sc h4{margin:0;font-size:15px;-webkit-text-stroke:.4px var(--ink);display:flex;align-items:center;gap:5px;white-space:nowrap}
+.sc .l{font-size:12px;color:#6d5a4a;display:flex;gap:7px;align-items:center;white-space:nowrap}
+.sc .l .rt{color:#c4651a;-webkit-text-stroke:.3px currentColor}
+.sc .l .fee b{color:var(--brand)}
+.sc .tg{display:flex;gap:5px;flex-wrap:wrap}
+.sc .tg span{border:1px solid #e7b4a8;color:var(--brand);border-radius:7px;padding:0 6px;font-size:11.5px}
+.sc .dish{display:flex;gap:6px;margin-top:2px}
+.sc .dish span{background:#f4ebde;border-radius:7px;padding:1px 7px;font-size:11.5px;color:#5e4b3c}
+.sc.adc{border-color:#e0cfb6}
+.found{font-size:13.5px;color:#5e4b3c;margin:2px 2px 0}
+.tabbar{height:58px;background:#fbf5ea;border-top:1px solid #eadfce;display:flex;align-items:center;justify-content:space-around;font-size:12px;color:#6d5a4a;flex:none}
+.tabbar .on{background:#f8e4b3;color:var(--brand);border-radius:12px;padding:6px 18px;-webkit-text-stroke:.3px currentColor}
+.mask{position:absolute;inset:0;background:#0007}
+.sheet{position:absolute;left:0;right:0;bottom:0;background:#fffdf9;border-radius:18px 18px 0 0;padding:16px 16px 18px;box-shadow:0 -10px 30px #0003;display:flex;flex-direction:column;gap:10px}
+.sheet h4{margin:0;font-size:16.5px;-webkit-text-stroke:.45px var(--ink)}
+.sheet p{margin:0;line-height:1.65;font-size:13px;color:#4a3427}
+.sheet ul{margin:0;padding-left:18px;line-height:1.7;font-size:12.5px;color:#4a3427}
+.grab{width:40px;height:4px;border-radius:3px;background:#d8cbb8;margin:0 auto 2px}
+.ann{position:absolute;right:-8px;background:#fff;border:1.5px solid var(--gold);border-radius:9px;padding:4px 8px;font-size:11.5px;color:#6b4407;box-shadow:0 4px 10px #0001;line-height:1.45}
+/* customer pc */
+.pc{width:1240px;background:#f6efe2;border:1px solid #ddcfba;border-radius:12px;overflow:hidden}
+.pc-top{background:var(--brand);color:#fff;display:flex;align-items:center;gap:14px;padding:10px 18px;background-image:radial-gradient(circle at 20px 20px,#ffffff14 9px,transparent 10px),radial-gradient(circle at 40px 40px,#ffffff14 9px,transparent 10px);background-size:40px 40px}
+.pc-top .logo{font-size:19px;-webkit-text-stroke:.5px #fff}
+.pc-top .loc{background:#ffffff22;border-radius:9px;padding:4px 10px;font-size:12px;line-height:1.25}
+.pc-top .loc small{display:block;color:#f7d27a;font-size:10.5px}
+.pc-top .srch{flex:1;max-width:560px;background:#fffaf2;border-radius:10px;display:flex;align-items:center;gap:8px;padding:5px 5px 5px 12px;color:var(--ink);font-size:14px}
+.pc-top .srch .go{margin-left:auto;background:var(--brand);color:#fff;border-radius:8px;padding:5px 14px;-webkit-text-stroke:.3px #fff}
+.pc-top .lnk{display:flex;gap:16px;font-size:13px;margin-left:auto;align-items:center}
+.pc-top .av{width:32px;height:32px;border-radius:50%;background:#f7d27a;color:var(--brand);display:grid;place-items:center;-webkit-text-stroke:.3px currentColor}
+.pc-b{display:flex;gap:18px;padding:16px 18px 18px}
+.pc-side{width:180px;flex:none;background:#fffaf2;border:1px solid #eadfce;border-radius:14px;padding:10px;display:flex;flex-direction:column;gap:3px;font-size:13.5px;align-self:flex-start}
+.pc-side span{padding:7px 10px;border-radius:9px;display:flex;gap:8px;align-items:center}
+.pc-side span.on{background:#f8e4b3;color:var(--brand);-webkit-text-stroke:.3px currentColor}
+.pc-side hr{border:0;border-top:1px solid #eadfce;margin:6px 4px;width:auto}
+.pc-side label{display:flex;gap:8px;align-items:center;padding:4px 10px;font-size:13px}
+.pc-side label i{width:15px;height:15px;border:1.5px solid #9a8572;border-radius:3px;display:inline-block}
+.pc-main{flex:1;min-width:0}
+.pc-lh{display:flex;align-items:center;gap:10px;margin-bottom:12px}
+.pc-lh h3{margin:0;font-size:19px;-webkit-text-stroke:.5px var(--ink)}
+.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:14px}
+.gc{background:#fffaf2;border:1px solid #eadfce;border-radius:14px;overflow:hidden;position:relative}
+.gc .cv{height:112px;background:#f3dfb7 center/cover;position:relative}
+.gc .cv .eta{position:absolute;right:8px;top:8px;background:#fff;border-radius:10px;padding:1px 8px;font-size:11.5px;-webkit-text-stroke:.3px currentColor}
+.gc .lg{position:absolute;left:12px;top:84px;width:46px;height:46px;border-radius:11px;border:3px solid #fff;background:#d9b98c center/cover}
+.gc .bd{padding:20px 12px 11px;display:flex;flex-direction:column;gap:5px}
+.gc h4{margin:0;font-size:15px;-webkit-text-stroke:.4px var(--ink);display:flex;align-items:center;gap:6px;white-space:nowrap}
+.gc .l{font-size:12px;color:#6d5a4a;display:flex;gap:7px;align-items:center;white-space:nowrap}
+.gc .l .rt{color:#c4651a;-webkit-text-stroke:.3px currentColor}
+.gc .l b{color:var(--brand)}
+.gc .dish{display:flex;gap:6px}
+.gc .dish span{background:#f4ebde;border-radius:7px;padding:1px 7px;font-size:11.5px;color:#5e4b3c}
+.gc .pos{position:absolute;left:8px;top:8px;background:#3b1f14cc;color:#fff;border-radius:7px;font-size:11px;padding:1px 7px}
+.gc.adc .pos{background:var(--gold)}
+.slotpanel{width:300px;flex:none;display:flex;flex-direction:column;gap:12px}
+.spc{background:#fff;border:1px solid var(--line);border-radius:12px;padding:12px 13px;line-height:1.6;font-size:12.5px}
+.spc h5{margin:0 0 6px;font-size:14px;-webkit-text-stroke:.4px var(--ink)}
+.slots{display:grid;grid-template-columns:repeat(10,1fr);gap:3px;margin:6px 0}
+.slots span{height:22px;border-radius:4px;background:#efe6d8;font-size:10.5px;display:grid;place-items:center;color:#7b6657}
+.slots span.a{background:var(--gold);color:#fff;-webkit-text-stroke:.2px #fff}
+/* merchant back office */
+.bo{width:1560px;background:#fffdf9;border:1px solid var(--line);border-radius:14px;overflow:hidden;display:flex}
+.bo .side{width:176px;flex:none;background:#fffaf2;border-right:1px solid var(--line);padding:12px 8px;display:flex;flex-direction:column;gap:1px;font-size:13px}
+.bo .side .brand{font-size:15px;-webkit-text-stroke:.45px var(--ink);padding:2px 10px 10px;line-height:1.35}
+.bo .side .brand small{display:block;font-size:11.5px;color:var(--muted);-webkit-text-stroke:0}
+.bo .side a{padding:7px 10px;border-radius:8px;color:#4a3427;display:flex;align-items:center;gap:6px}
+.bo .side a.s{padding-left:24px;font-size:12.5px;color:#6a5444;line-height:1.5}
+.bo .side a.on{background:#fbeae3;color:var(--brand);-webkit-text-stroke:.3px currentColor}
+.bo .side a .caret{margin-left:auto;color:#b9a58e;font-size:10px}
+.bo .main{flex:1;min-width:0;padding:16px 20px 20px;display:flex;flex-direction:column;gap:14px}
+.bo .hd{display:flex;align-items:center;gap:10px}
+.bo .hd h2{margin:0;font-size:22px;-webkit-text-stroke:.6px var(--ink)}
+.tabs{display:flex;gap:4px;border-bottom:1px solid var(--line)}
+.tabs span{padding:8px 14px;color:#6d5a4a;font-size:14px}
+.tabs span.on{color:var(--brand);border-bottom:2.5px solid var(--brand);margin-bottom:-1px;-webkit-text-stroke:.35px currentColor}
+.tiles{display:grid;gap:12px}
+.tile{background:#fff;border:1px solid var(--line);border-radius:12px;padding:11px 14px;line-height:1.5}
+.tile small{display:block;color:var(--muted);font-size:12px}
+.tile .v{font-size:23px;-webkit-text-stroke:.6px currentColor;line-height:1.3}
+.tile.hl{border:1.5px solid #e9b48c;background:#fff8f2}
+.prog{height:9px;border-radius:6px;background:#efe6d8;position:relative;overflow:hidden;margin:6px 0 2px}
+.prog i{position:absolute;left:0;top:0;bottom:0;border-radius:6px;background:#e8862b}
+.panel{background:#fff;border:1px solid var(--line);border-radius:12px;overflow:hidden}
+.panel .ph{padding:10px 14px;border-bottom:1px solid var(--line);display:flex;align-items:center;gap:8px;background:#fffaf2}
+.panel .ph b{font-size:14.5px}
+.panel .pb{padding:12px 14px;display:flex;flex-direction:column;gap:10px}
+table{border-collapse:collapse;width:100%}
+th{font-weight:400;color:var(--muted);text-align:left;font-size:12.5px;padding:8px 12px;background:#fbf4e8;border-bottom:1px solid var(--line);white-space:nowrap}
+td{padding:9px 12px;border-bottom:1px solid #f1e8da;font-size:13px;vertical-align:middle}
+td.r,th.r{text-align:right}
+tr.dim td{color:#9a8572}
+tr.hl td{background:#fff8e6}
+.sw{width:36px;height:21px;border-radius:12px;background:#1f7a4d;position:relative;flex:none;display:inline-block;vertical-align:middle}
+.sw::after{content:'';position:absolute;right:3px;top:3px;width:15px;height:15px;border-radius:50%;background:#fff}
+.sw.off{background:#d8cbb8}.sw.off::after{left:3px;right:auto}
+.inp{border:1px solid var(--line);border-radius:8px;background:#fff;padding:6px 10px;font-size:13.5px;display:inline-flex;align-items:center;gap:6px;min-height:32px}
+.inp.f{border:1.5px solid var(--brand)}
+.inp.ro{background:#faf6ef;color:#7b6657}
+.chk{width:16px;height:16px;border-radius:4px;border:1.5px solid #b9a58e;display:inline-grid;place-items:center;flex:none;background:#fff;font-size:11px;color:#fff}
+.chk.on{background:var(--brand);border-color:var(--brand)}
+.radio{width:16px;height:16px;border-radius:50%;border:1.5px solid #c9b8a2;flex:none;background:#fff;display:inline-block}
+.radio.on{border:5px solid var(--brand)}
+.sec{display:flex;gap:12px;padding:12px 0;border-bottom:1px dashed #eadfce}
+.sec:last-child{border-bottom:0}
+.sec .n{width:24px;height:24px;border-radius:50%;background:var(--brand);color:#fff;display:grid;place-items:center;font-size:12.5px;flex:none}
+.sec .c{flex:1;min-width:0;display:flex;flex-direction:column;gap:8px}
+.sec .c h4{margin:0;font-size:14.5px;-webkit-text-stroke:.4px var(--ink)}
+.pl{border:1px solid var(--line);border-radius:16px;padding:4px 12px;font-size:12.5px;background:#fff;white-space:nowrap}
+.pl.on{border:1.5px solid var(--brand);background:#fbeae3;color:var(--brand);-webkit-text-stroke:.3px currentColor}
+.qbar{display:inline-flex;gap:2px;vertical-align:middle}
+.qbar i{width:7px;height:12px;border-radius:2px;background:#e9dfcf}
+.qbar i.on{background:#2da44e}
+.fx{font-family:"WenQuanYi Zen Hei Mono",monospace;font-size:12px;color:#5e4b3c}
+.why{color:#7b6657;font-size:12px}
+.dlg{background:#fffdf9;border:1px solid var(--line);border-radius:14px;box-shadow:0 18px 50px #3021174d;overflow:hidden;font-size:13px}
+.dlg .dh{padding:12px 16px;border-bottom:1px solid var(--line);display:flex;align-items:center;gap:8px}
+.dlg .dh b{font-size:16px}
+.dlg .db{padding:12px 16px;display:flex;flex-direction:column;gap:9px;line-height:1.6}
+.dlg .df{padding:10px 16px;border-top:1px solid var(--line);display:flex;gap:8px;justify-content:flex-end}
+.led{display:grid;grid-template-columns:110px 1fr 120px 120px;align-items:center;border-bottom:1px solid #f1e8da;padding:8px 12px;font-size:13px;gap:10px}
+.led.h{background:#fbf4e8;color:var(--muted);font-size:12.5px}
+.led .r{text-align:right}
+.books{display:flex;flex-direction:column;gap:10px}
+.book{border-radius:12px;padding:10px 12px;border:1.5px solid;line-height:1.55;font-size:12.5px}
+.book .t{display:flex;align-items:baseline;gap:8px}
+.book .t b{font-size:14.5px}
+.book .t .v{margin-left:auto;font-size:18px;-webkit-text-stroke:.5px currentColor}
+.book.mb{border-color:#e3c37a;background:#fff8e6}
+.book.fee{border-color:#ecb1a6;background:#fff4f1}
+.book.tg{border-color:#9fc3e4;background:#f1f7fd}
+.shot{width:120px;height:150px;border:1px solid #d0d7de;border-radius:10px;background:#f4f8ff;padding:8px;font-size:10.5px;line-height:1.5;color:#234;flex:none}
+.shot .a{font-size:15px;color:#0b4fb3;-webkit-text-stroke:.4px #0b4fb3}
+/* admin */
+.adm{width:1600px;background:#fff;border:1px solid #dcdfe4;border-radius:12px;overflow:hidden;font-size:13px;color:#24292f}
+.adm .top{background:#24323f;color:#fff;padding:10px 16px;display:flex;gap:14px;align-items:center}
+.adm .atabs{display:flex;gap:4px;padding:10px 16px 0;border-bottom:1px solid #dcdfe4}
+.adm .atabs span{padding:7px 14px;border-radius:8px 8px 0 0;color:#57606a}
+.adm .atabs .on{background:#fff;border:1px solid #dcdfe4;border-bottom-color:#fff;margin-bottom:-1px;color:#24292f;-webkit-text-stroke:.3px currentColor}
+.adm th{background:#f6f8fa;color:#57606a;border-bottom:1px solid #dcdfe4}
+.adm td{border-bottom:1px solid #eef0f2}
+.adm .body{padding:14px 16px;display:flex;flex-direction:column;gap:14px}
+.adm .blk{border:1px solid #dcdfe4;border-radius:10px;overflow:hidden}
+.adm .blk>.bh{padding:9px 12px;background:#f6f8fa;border-bottom:1px solid #dcdfe4;display:flex;align-items:center;gap:8px}
+.adm .blk>.bh b{font-size:14px}
+.adm .cnt{display:inline-block;min-width:18px;text-align:center;background:#cf222e;color:#fff;border-radius:9px;font-size:11px;padding:0 5px;margin-left:4px}
+.adm .atabs span.cnt{padding:0 5px;border-radius:9px;margin-left:5px;color:#fff;background:#cf222e;border:0}
+.adm td.num{white-space:nowrap}
+.atiles{display:grid;grid-template-columns:repeat(5,1fr);gap:10px}
+.atile{border:1px solid #dcdfe4;border-radius:10px;padding:10px 12px;background:#fff}
+.atile small{display:block;color:#57606a;font-size:12px}
+.atile b{font-size:20px}
+.abtn{display:inline-block;border:1px solid #d0d7de;border-radius:6px;padding:2px 9px;font-size:12px;background:#f6f8fa;white-space:nowrap}
+.abtn.p{background:#1f7a4d;border-color:#1f7a4d;color:#fff}
+.abtn.r{color:#cf222e}
+.st{display:inline-block;border-radius:10px;padding:1px 8px;font-size:11.5px;white-space:nowrap}
+.st.ok{background:#dafbe1;color:#1a7f37}.st.y{background:#fff8c5;color:#7d4e00}.st.r{background:#ffebe9;color:#cf222e}.st.g{background:#eaeef2;color:#57606a}.st.b{background:#ddf4ff;color:#0969da}
+.asw{display:inline-block;width:34px;height:20px;border-radius:11px;background:#1f7a4d;position:relative;vertical-align:-5px}
+.asw::after{content:'';position:absolute;right:3px;top:3px;width:14px;height:14px;border-radius:50%;background:#fff}
+.asw.off{background:#c8ccd1}.asw.off::after{left:3px;right:auto}
+.hint{background:#f6f8fa;border-radius:8px;padding:8px 10px;color:#57606a;font-size:12.5px;line-height:1.6}
+.hint.y{background:#fff8e1;color:#6b4407}
+.alink{color:#0969da}
+/* auction flow */
+.flow{width:1500px;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:18px;display:flex;flex-direction:column;gap:16px}
+.fl{display:flex;align-items:stretch;gap:10px}
+.fb{border:1px solid var(--line);border-radius:12px;padding:11px 12px;background:#fff;line-height:1.6;font-size:12.5px}
+.fb h4{margin:0 0 5px;font-size:14.5px;-webkit-text-stroke:.4px var(--ink)}
+.fb.y{background:#fff6dd;border-color:#ecc77a}
+.fb.r{background:#fdf1ef;border-color:#efc1b9}
+.fb.g{background:#eef7f0;border-color:#b9dcc3}
+.fb.bl{background:#eef4fb;border-color:#bcd3ea}
+.auc td,.auc th{white-space:nowrap}
+.ar{align-self:center;font-size:22px;color:#b9a58e;flex:none}
+.bar{height:16px;border-radius:4px;background:var(--gold);display:inline-block;vertical-align:middle}
+.bar.gray{background:#d8cbb8}
+.sect{font-size:15.5px;-webkit-text-stroke:.45px var(--ink);display:flex;align-items:center;gap:8px}
+.sect .k{width:24px;height:24px;border-radius:50%;background:var(--brand);color:#fff;display:grid;place-items:center;font-size:13px}
+.x{color:#cf222e;-webkit-text-stroke:.3px currentColor}
+</style></head><body>
+
+<!-- ===================== 01 customer phones ===================== -->
+<div class="frame" data-s="1">
+<h1 class="ttl">图 01 · 顾客手机：广告卡和普通卡一个样子，标“广告”，点一下看为什么</h1>
+<p class="sub">左：商城“附近的店”（综合排序）第 2 位是推广位，茶屿奶茶自然排第 4，挪了上来。中：搜“奶茶”，最前面两个是推广位，自然排在第 3、5 的两家竞价赢了，挪上来，原来的位置不再出现。右：点“广告 ⓘ”弹出的说明。</p>
+<div class="pair">
+  <div class="phone">
+    <div class="ph-st"><span>12:10</span><span>●●●</span></div>
+    <div class="c-top">
+      <div class="c-loc">📍 <small>配送至</small> <b>6750 Ayala Ave, Makati</b> ▾</div>
+      <div class="c-search">🔍 搜索店铺或商品<span class="go">搜索</span></div>
+    </div>
+    <div class="c-b">
+      <div class="lh"><h3>附近的店</h3><span class="cnt">7 家可配送</span></div>
+      <div class="sorts"><span class="on">综合</span><span>距离近</span><span>评分高</span><span>配送费低</span><span>筛选 ⚙</span></div>
+      <div class="sc"><div class="im" style="background-image:url(../../../web/public/demo/chicken-cutlet.jpg)"></div><div class="bd">
+        <h4>台湾鸡排</h4>
+        <div class="l"><span class="rt">★ 4.6</span><span>月售 430</span><span>小吃</span></div>
+        <div class="l"><span>📍 300 m</span><span>20 分钟</span><span class="fee">配送 <b>₱39</b></span></div>
+        <div class="tg"><span>满200减20</span></div></div></div>
+      <div class="sc adc"><div class="im" style="background-image:url(../../../web/public/demo/bubble-milk-tea.jpg)"></div><div class="bd">
+        <h4><span class="ad">广告<i>i</i></span>茶屿奶茶</h4>
+        <div class="l"><span class="rt">★ 4.8</span><span>月售 1,203</span><span>饮品</span></div>
+        <div class="l"><span>📍 600 m</span><span>20 分钟</span><span class="fee">配送 <b>₱39</b></span></div>
+        <div class="tg"><span>第二杯半价</span><span>满300减30</span></div></div></div>
+      <div class="sc"><div class="im" style="background-image:url(../../../web/public/demo/beef-noodle-soup.jpg)"></div><div class="bd">
+        <h4>BGC 面馆</h4>
+        <div class="l"><span class="rt">★ 4.7</span><span>月售 512</span><span>中餐</span></div>
+        <div class="l"><span>📍 450 m</span><span>30 分钟</span><span class="fee">配送 <b>₱49</b></span></div>
+        <div class="tg"><span>满500免配送费</span></div></div></div>
+      <div class="sc"><div class="im" style="background-image:url(../../../web/public/demo/braised-pork-rice.jpg)"></div><div class="bd">
+        <h4>马卡蒂小馆</h4>
+        <div class="l"><span class="rt">★ 4.9</span><span>月售 860</span><span>中餐</span></div>
+        <div class="l"><span>📍 600 m</span><span>25 分钟</span><span class="fee">配送 <b>₱49</b></span></div></div></div>
+      <div class="sc"><div class="im" style="background-image:url(../../../web/public/demo/bento.jpg)"></div><div class="bd">
+        <h4>Sakura 便当</h4>
+        <div class="l"><span class="rt">★ 4.5</span><span>月售 288</span><span>便当简餐</span></div>
+        <div class="l"><span>📍 1.9 km</span><span>35 分钟</span><span class="fee">配送 <b>₱59</b></span></div></div></div>
+    </div>
+    <div class="tabbar"><span class="on">首页</span><span>消息</span><span>订单</span><span>我的</span></div>
+  </div>
+
+  <div class="phone">
+    <div class="ph-st"><span>12:10</span><span>●●●</span></div>
+    <div class="c-top">
+      <div class="c-loc">📍 <small>配送至</small> <b>6750 Ayala Ave, Makati</b> ▾</div>
+      <div class="c-search">🔍 <span class="q">奶茶</span><span class="go" style="background:#fff;color:#7b6657;border:1px solid #ddd">✕</span></div>
+    </div>
+    <div class="c-b">
+      <div class="found">找到 <b>9</b> 家有“奶茶”的店</div>
+      <div class="sc adc"><div class="im" style="background-image:url(../../../web/public/demo/bubble-milk-tea.jpg)"></div><div class="bd">
+        <h4><span class="ad">广告<i>i</i></span>茶屿奶茶</h4>
+        <div class="l"><span class="rt">★ 4.8</span><span>📍 600 m</span><span>20 分钟</span><span class="fee">配送 <b>₱39</b></span></div>
+        <div class="dish"><span>珍珠奶茶 ₱120</span><span>芋圆奶茶 ₱135</span></div>
+        <div class="tg"><span>第二杯半价</span></div></div></div>
+      <div class="sc adc"><div class="im" style="background-image:url(../../../web/public/demo/iced-lemon-tea.jpg)"></div><div class="bd">
+        <h4><span class="ad">广告<i>i</i></span>小满茶铺</h4>
+        <div class="l"><span class="rt">★ 4.2</span><span>📍 1.2 km</span><span>30 分钟</span><span class="fee">配送 <b>₱49</b></span></div>
+        <div class="dish"><span>黑糖奶茶 ₱110</span><span>柠檬茶 ₱95</span></div></div></div>
+      <div class="sc"><div class="im" style="background:linear-gradient(135deg,#f1e1c7,#c8a27a)"></div><div class="bd">
+        <h4>糖水阿婆</h4>
+        <div class="l"><span class="rt">★ 3.9</span><span>📍 300 m</span><span>15 分钟</span><span class="fee">配送 <b>₱39</b></span></div>
+        <div class="dish"><span>港式奶茶 ₱90</span></div></div></div>
+      <div class="sc"><div class="im" style="background:linear-gradient(135deg,#f6ead7,#d7b98f)"></div><div class="bd">
+        <h4>豆花妹</h4>
+        <div class="l"><span class="rt">★ 4.3</span><span>📍 350 m</span><span>20 分钟</span><span class="fee">配送 <b>₱39</b></span></div>
+        <div class="dish"><span>豆花奶茶 ₱100</span></div></div></div>
+      <div class="sc"><div class="im" style="background:linear-gradient(135deg,#f3d9a8,#d99c5b)"></div><div class="bd">
+        <h4>椰林冰室</h4>
+        <div class="l"><span class="rt">★ 4.6</span><span>📍 900 m</span><span>25 分钟</span><span class="fee">配送 <b>₱39</b></span></div>
+        <div class="dish"><span>椰子奶茶 ₱125</span></div></div></div>
+    </div>
+    <div class="tabbar"><span class="on">首页</span><span>消息</span><span>订单</span><span>我的</span></div>
+  </div>
+
+  <div class="phone">
+    <div class="ph-st"><span>12:10</span><span>●●●</span></div>
+    <div class="c-top">
+      <div class="c-loc">📍 <small>配送至</small> <b>6750 Ayala Ave, Makati</b> ▾</div>
+      <div class="c-search">🔍 <span class="q">奶茶</span><span class="go" style="background:#fff;color:#7b6657;border:1px solid #ddd">✕</span></div>
+    </div>
+    <div class="c-b">
+      <div class="found">找到 <b>9</b> 家有“奶茶”的店</div>
+      <div class="sc adc"><div class="im" style="background-image:url(../../../web/public/demo/bubble-milk-tea.jpg)"></div><div class="bd">
+        <h4><span class="ad" style="outline:2.5px solid #e8862b;outline-offset:1px">广告<i>i</i></span>茶屿奶茶</h4>
+        <div class="l"><span class="rt">★ 4.8</span><span>📍 600 m</span><span>20 分钟</span><span class="fee">配送 <b>₱39</b></span></div>
+        <div class="dish"><span>珍珠奶茶 ₱120</span><span>芋圆奶茶 ₱135</span></div></div></div>
+      <div class="sc adc"><div class="im" style="background-image:url(../../../web/public/demo/iced-lemon-tea.jpg)"></div><div class="bd">
+        <h4><span class="ad">广告<i>i</i></span>小满茶铺</h4>
+        <div class="l"><span class="rt">★ 4.2</span><span>📍 1.2 km</span><span>30 分钟</span></div></div></div>
+    </div>
+    <div class="mask"></div>
+    <div class="sheet">
+      <div class="grab"></div>
+      <h4>为什么看到这个广告</h4>
+      <p><b>茶屿奶茶</b>付费推广了“<b>奶茶</b>”这个词。</p>
+      <ul>
+        <li>广告按商家的<b>出价</b>和<b>店铺质量</b>排：评分、点的人多不多、和你搜的有多相关。</li>
+        <li>只给<b>能送到你这里、正在营业</b>的店，评分太低的店不能投。</li>
+        <li>不按你的个人资料投，只看你在哪、搜了什么。</li>
+        <li>每页广告不超过三成，其他店按综合排序。</li>
+        <li><b>评分和评价不能花钱买。</b>价钱、活动、配送费和自己找进店一样。</li>
+      </ul>
+      <div class="row" style="margin-top:4px"><span class="muted small">举报这个广告</span><span class="sp"></span><span class="btn p" style="padding:8px 22px">知道了</span></div>
+    </div>
+  </div>
+</div>
+<div class="cap">① <b>顾客那边只有“广告”两个字和一个“i”</b>：卡片本身和普通店一样（配送费、时间照实写）。附近的店第 1 位永远是自然排第一的店；搜索结果前面两个推广位要至少 7 家结果才放两个（这里 9 家）。同一家只出现一次：茶屿奶茶挪到第 1 位后，自然列表里原来那张卡就拿掉了。</div>
+</div>
+
+<!-- ===================== 02 customer pc ===================== -->
+<div class="frame" data-s="2">
+<h1 class="ttl">图 02 · 顾客电脑版：搜索结果里的推广位，和列表里哪些位置能放广告</h1>
+<p class="sub">左上角小标签是图上加的说明（真页面没有）：金色 = 推广位，深色 = 自然排序。右边一栏也是说明。</p>
+<div class="pair" style="gap:18px">
+<div class="pc">
+  <div class="pc-top"><span class="logo">外卖商城</span><span class="loc"><small>配送至</small>6750 Ayala Ave ▾</span>
+    <span class="srch">🔍 奶茶<span class="muted" style="margin-left:auto;margin-right:6px">✕</span><span class="go">搜索</span></span>
+    <span class="lnk"><span>收藏</span><span>广场</span><span>订单</span><span>🌐 中文</span><span class="av">林</span></span></div>
+  <div class="pc-b">
+    <div class="pc-side">
+      <span class="on">🍽️ 全部</span><span>🍜 中餐</span><span>🍗 快餐</span><span>🍱 便当简餐</span><span>🧋 饮品</span><span>🍢 小吃</span><span>🍰 甜点</span><span>🥗 轻食</span><span>💆 到店服务</span>
+      <hr/><label><i></i>只看营业中</label><label><i></i>有优惠</label><label><i></i>可预约</label>
+    </div>
+    <div class="pc-main">
+      <div class="pc-lh"><h3>找到 9 家有“奶茶”的店</h3><span class="muted">按综合排序</span></div>
+      <div class="grid">
+        <div class="gc adc"><div class="cv" style="background-image:url(../../../web/public/demo/bubble-milk-tea.jpg)"><span class="pos">推广位 1 · 自然第 3</span><span class="eta">20 分钟</span></div><div class="lg" style="background-image:url(../../../web/public/demo/bubble-milk-tea.jpg)"></div><div class="bd">
+          <h4><span class="ad">广告<i>i</i></span>茶屿奶茶</h4>
+          <div class="l"><span class="rt">★ 4.8</span><span>月售 1,203</span><span>📍 600 m</span><span>配送 <b>₱39</b></span></div>
+          <div class="dish"><span>珍珠奶茶 ₱120</span><span>芋圆奶茶 ₱135</span></div></div></div>
+        <div class="gc adc"><div class="cv" style="background-image:url(../../../web/public/demo/iced-lemon-tea.jpg)"><span class="pos">推广位 2 · 自然第 5</span><span class="eta">30 分钟</span></div><div class="lg" style="background-image:url(../../../web/public/demo/iced-lemon-tea.jpg)"></div><div class="bd">
+          <h4><span class="ad">广告<i>i</i></span>小满茶铺</h4>
+          <div class="l"><span class="rt">★ 4.2</span><span>月售 640</span><span>📍 1.2 km</span><span>配送 <b>₱49</b></span></div>
+          <div class="dish"><span>黑糖奶茶 ₱110</span><span>柠檬茶 ₱95</span></div></div></div>
+        <div class="gc"><div class="cv" style="background:linear-gradient(135deg,#f1e1c7,#c8a27a)"><span class="pos">自然第 1</span><span class="eta">15 分钟</span></div><div class="lg" style="background:#c8a27a"></div><div class="bd">
+          <h4>糖水阿婆</h4>
+          <div class="l"><span class="rt">★ 3.9</span><span>月售 210</span><span>📍 300 m</span><span>配送 <b>₱39</b></span></div>
+          <div class="dish"><span>港式奶茶 ₱90</span></div></div></div>
+        <div class="gc"><div class="cv" style="background:linear-gradient(135deg,#f6ead7,#d7b98f)"><span class="pos">自然第 2</span><span class="eta">20 分钟</span></div><div class="lg" style="background:#d7b98f"></div><div class="bd">
+          <h4>豆花妹</h4>
+          <div class="l"><span class="rt">★ 4.3</span><span>月售 330</span><span>📍 350 m</span><span>配送 <b>₱39</b></span></div>
+          <div class="dish"><span>豆花奶茶 ₱100</span></div></div></div>
+        <div class="gc"><div class="cv" style="background:linear-gradient(135deg,#f3d9a8,#d99c5b)"><span class="pos">自然第 4 · 竞价第三，没轮到</span><span class="eta">25 分钟</span></div><div class="lg"></div><div class="bd">
+          <h4>椰林冰室</h4>
+          <div class="l"><span class="rt">★ 4.6</span><span>月售 980</span><span>📍 900 m</span><span>配送 <b>₱39</b></span></div>
+          <div class="dish"><span>椰子奶茶 ₱125</span></div></div></div>
+        <div class="gc"><div class="cv" style="background:linear-gradient(135deg,#e8f0c9,#9bbf6a)"><span class="pos">自然第 6</span><span class="eta">30 分钟</span></div><div class="lg" style="background:#9bbf6a"></div><div class="bd">
+          <h4>Juice Lab</h4>
+          <div class="l"><span class="rt">★ 4.4</span><span>月售 377</span><span>📍 1.5 km</span><span>配送 <b>₱49</b></span></div>
+          <div class="dish"><span>Matcha milk tea ₱140</span></div></div></div>
+      </div>
+      <p class="muted" style="margin:12px 2px 0">…… 后面还有 BGC 果茶（自然第 7）、甜心铺、Tea Time。只有 9 家，不到 10 家，所以没有第 10 位的推广位。</p>
+    </div>
+  </div>
+</div>
+<div class="slotpanel">
+  <div class="spc"><h5>附近的店（综合、分类）</h5>
+    <div class="slots"><span>1</span><span class="a">2</span><span>3</span><span>4</span><span>5</span><span class="a">6</span><span>7</span><span>8</span><span>9</span><span>10</span><span class="a">11</span><span>12</span><span>13</span><span>14</span><span>15</span><span>16</span><span class="a">17</span><span>18</span><span>19</span><span>20</span></div>
+    之后每 10 家一个（27、37……），<b>不超过两成</b>。放第 n 个要至少 5n 家：不到 5 家不放，5–9 家只有第 2 位。第 1 位永远是自然第一。</div>
+  <div class="spc"><h5>搜索结果</h5>
+    <div class="slots"><span class="a">1</span><span class="a">2</span><span>3</span><span>4</span><span>5</span><span>6</span><span>7</span><span>8</span><span>9</span><span class="a">10</span><span>11</span><span>12</span><span>13</span><span>14</span><span>15</span><span>16</span><span>17</span><span>18</span><span>19</span><span class="a">20</span></div>
+    <b>不超过三成</b>：不到 4 家不放，4–6 家只有第 1 位，7–9 家第 1、2 位，10 家以上才有第 10 位。</div>
+  <div class="spc"><h5>同一家只出现一次</h5>
+    茶屿奶茶自然第 3，竞价第一 → 挪到推广位 1，<b>原来第 3 位的卡拿掉</b>，后面往前补。<br/>
+    要是它自然本来就排在推广位或者更前面（比如自然第 1、第 2），就<b>不进推广位、不标广告、点了不收钱</b>，推广位给下一名。</div>
+  <div class="spc"><h5>不出广告的时候</h5>
+    顾客选了“距离近 / 评分高 / 配送费低”；常点的店、收藏、店铺页里、“附近暂不配送的店”、城市页和榜单、黄页。</div>
+</div>
+</div>
+<div class="cap">② <b>电脑版和手机一样的规则</b>：9 家结果放 2 个推广位（≤ 三成）。小满茶铺出价最高（₱6.00），但质量分低，排在茶屿奶茶后面；椰林冰室也在竞价、排第三，这次只有两个推广位，它照自然顺序排（自然第 4），不标广告、不收钱，小满茶铺每次扣多少就按它的排名分算（图 08）。</div>
+</div>
+
+<!-- ===================== 03 merchant overview ===================== -->
+<div class="frame" data-s="3">
+<h1 class="ttl">图 03 · 商家后台“市场营销 → 竞价推广”：推广金、今天花了多少、带来了多少单</h1>
+<p class="sub">店主林老板的“马卡蒂小馆（Makati 店）”有两个外卖品牌：马卡蒂小馆、茶屿奶茶，各开一个推广计划，共用一本推广金。所有数字是服务器算好的。</p>
+<div class="bo">
+  <div class="side" data-on="tg"></div>
+  <div class="main">
+    <div class="hd"><h2>竞价推广</h2><span class="tag ok">投放中</span><span class="sp"></span><span class="btn">规则</span><span class="btn p">＋ 新建推广计划</span></div>
+    <div class="tabs"><span class="on">概况</span><span>推广计划</span><span>数据</span><span>点击明细</span><span>推广金</span></div>
+    <div class="tiles" style="grid-template-columns:1.25fr 1.25fr 1fr 1fr 1.25fr">
+      <div class="tile hl"><small>推广金可用</small><div class="v red num">₱1,857.64</div><div class="row small muted">按每天预算 ₱500 算，还够 3 天多<span class="sp"></span><span class="btn sm o">充值</span></div></div>
+      <div class="tile"><small>今天花了 / 每日预算合计</small><div class="v num">₱142.36 <span class="small muted" style="-webkit-text-stroke:0">/ ₱500</span></div><div class="prog"><i style="width:28.5%"></i></div><div class="small muted">午市过了一半，均匀花，不会超</div></div>
+      <div class="tile"><small>收费点击</small><div class="v num">44</div><div class="small muted">另有 6 次不收钱 · 曝光 1,284</div></div>
+      <div class="tile"><small>平均每次点击</small><div class="v num">₱3.24</div><div class="small muted">点击率 3.4%</div></div>
+      <div class="tile"><small>带来的订单（点了广告 24 小时内下的）</small><div class="v num">9 单 · ₱2,856.00</div><div class="small muted">投入产出比 <b class="green">1 : 20.1</b>（花 ₱1 带来 ₱20.1 的单）</div></div>
+    </div>
+    <div class="panel">
+      <div class="ph"><b>推广计划</b><span class="muted small">一个外卖品牌一个计划</span></div>
+      <table>
+        <tr><th>品牌</th><th>投在哪 · 出价</th><th class="r">今天花了 / 预算</th><th class="r">曝光</th><th class="r">收费点击</th><th class="r">平均每次</th><th class="r">带来的订单</th><th>投放时段</th><th>状态</th><th></th></tr>
+        <tr><td><b>茶屿奶茶</b><div class="small muted">饮品 · 评分 4.8</div></td><td>附近的店 ₱3.00<br/><span class="small muted">搜索 3 个词（奶茶 ₱5.00、珍珠奶茶 ₱4.50、milk tea ₱4.00），1 个词等平台看</span></td><td class="r num">₱118.24 / ₱300<div class="prog" style="width:120px;margin-left:auto"><i style="width:39%"></i></div></td><td class="r num">1,036</td><td class="r num">31</td><td class="r num">₱3.81</td><td class="r num">8 单 · ₱2,416.00</td><td class="small">10:30–14:00<br/>17:00–21:00</td><td><span class="sw"></span> <span class="small green">投放中</span></td><td><span class="btn sm">改</span></td></tr>
+        <tr><td><b>马卡蒂小馆</b><div class="small muted">中餐 · 评分 4.9</div></td><td>附近的店 ₱2.00<br/><span class="small muted">没投搜索</span></td><td class="r num">₱24.12 / ₱200<div class="prog" style="width:120px;margin-left:auto"><i style="width:12%"></i></div></td><td class="r num">248</td><td class="r num">13</td><td class="r num">₱1.86</td><td class="r num">1 单 · ₱440.00</td><td class="small">跟营业时间</td><td><span class="sw"></span> <span class="small green">投放中</span></td><td><span class="btn sm">改</span></td></tr>
+      </table>
+    </div>
+    <div class="pair" style="gap:14px;align-items:stretch">
+      <div class="panel" style="flex:1.4">
+        <div class="ph"><b>每天</b><span class="sp"></span><span class="small muted">12-23 下午开始投 · 金色横条是当天花的推广费</span></div>
+        <div class="pb">
+          <table>
+            <tr><th>日期</th><th>花费</th><th class="r">收费点击</th><th class="r">带来的订单</th><th class="r">投入产出比</th></tr>
+            <tr><td>12-25（今天，到 12:10）</td><td><span class="bar" style="width:28px"></span> <span class="num">₱142.36</span></td><td class="r num">44</td><td class="r num">9 单 · ₱2,856.00</td><td class="r num">1 : 20.1</td></tr>
+            <tr><td>12-24</td><td><span class="bar" style="width:77px"></span> <span class="num">₱386.70</span></td><td class="r num">102</td><td class="r num">21 单 · ₱6,712.00</td><td class="r num">1 : 17.4</td></tr>
+            <tr><td>12-23（下午开始投）</td><td><span class="bar" style="width:23px"></span> <span class="num">₱116.98</span></td><td class="r num">31</td><td class="r num">5 单 · ₱1,540.00</td><td class="r num">1 : 13.2</td></tr>
+          </table>
+          <div class="small muted">“带来的订单”只用来看效果，不按它收钱；金额读订单自己存的数，退了款跟着变。</div>
+        </div>
+      </div>
+      <div class="panel" style="flex:1">
+        <div class="ph"><b>提醒</b></div>
+        <div class="pb">
+          <div class="note warn">“果茶”这个搜索词在等平台看：店里没有叫“果茶”的商品。平台看过前不出广告、不扣钱。</div>
+          <div class="note gray">茶屿奶茶“顾客爱点”低于平均（最近 14 天搜索点击率 3.6%，城里平均 4%）。换一张好看的商品图、写清楚第二杯半价，能提高质量分，同样的位置扣得更少。</div>
+          <div class="note ok">有 1 次点击你申诉了（11:40 那一次），平台 3 个工作日内答复，核实是无效点击就退回 ₱4.17。</div>
+        </div>
+      </div>
+    </div>
+    <div class="note blue">点了才收钱 · 每次只扣刚好赢过下一名的钱（最多是你的出价）· 同一个顾客 24 小时内点你只算一次 · 永远不超每日预算 · 推广金用完就停，不会欠钱，也不会从商家余额或服务费里扣。</div>
+  </div>
+</div>
+<div class="cap">③ <b>店主一眼看到三件事</b>：还有多少推广金（₱1,857.64）、今天花了多少（₱142.36，预算 ₱500）、带来了多少单（9 单 ₱2,856）。两个品牌各一个计划，各有各的出价和预算。经理默认只能看和暂停；平台员工不能替店主开计划、改出价。</div>
+</div>
+
+<!-- ===================== 04 merchant plan ===================== -->
+<div class="frame" data-s="4">
+<h1 class="ttl">图 04 · 改推广计划：投在哪、出多少、搜什么词、每天最多花多少、什么时候投</h1>
+<p class="sub">茶屿奶茶的推广计划。每个出价旁边写着底价、上周的成交价和预计点击；右边是顾客看到的样子和“扣钱怎么算”。</p>
+<div class="bo">
+  <div class="side" data-on="tg"></div>
+  <div class="main">
+    <div class="hd"><h2>竞价推广</h2><span class="sp"></span></div>
+    <div class="tabs"><span>概况</span><span class="on">推广计划</span><span>数据</span><span>点击明细</span><span>推广金</span></div>
+    <div class="pair" style="gap:16px;align-items:flex-start">
+      <div class="panel" style="flex:1">
+        <div class="ph"><b>茶屿奶茶 · 推广计划</b><span class="tag ok">投放中</span><span class="sp"></span><span class="small muted">上次改：12-23 15:02 林老板</span></div>
+        <div class="pb" style="gap:0">
+          <div class="sec"><span class="n">1</span><div class="c"><h4>品牌</h4><div class="row"><span class="inp ro">茶屿奶茶（外卖品牌，马卡蒂小馆 Makati 店）</span><span class="small muted">一个品牌一个计划；连锁品牌一个计划管所有分店</span></div></div></div>
+          <div class="sec"><span class="n">2</span><div class="c"><h4>投在哪、每次点击最多出多少</h4>
+            <div class="row" style="align-items:flex-start;gap:10px"><span class="chk on">✓</span><div style="flex:1"><b>附近的店</b> <span class="small muted">（综合排序、点“饮品”分类）</span>
+              <div class="row" style="margin-top:6px"><span class="inp f num">₱ 3.00</span><span class="small muted">底价 ₱1.00 · 上周拿到第 2 位的点击价中位数 ₱2.45 · 按这个出价预计每天 40–55 次点击</span></div></div></div>
+            <div class="row" style="align-items:flex-start;gap:10px;margin-top:4px"><span class="chk on">✓</span><div style="flex:1"><b>搜索</b> <span class="small muted">（顾客搜的词包含你的词、或者是同一个词的翻译，就算命中）</span>
+              <table style="margin-top:6px;border:1px solid var(--line);border-radius:10px">
+                <tr><th>搜索词</th><th>出价</th><th>质量分</th><th class="r">上周平均每次</th><th class="r">上周点击</th><th class="r">带来的订单</th><th>状态</th></tr>
+                <tr><td><b>奶茶</b></td><td><span class="inp num" style="min-height:26px;padding:2px 8px">₱ 5.00</span></td><td><span class="qbar"><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i></i><i></i></span> 8/10</td><td class="r num">₱4.02</td><td class="r num">64</td><td class="r num">15</td><td><span class="tag ok">能用</span></td></tr>
+                <tr><td><b>珍珠奶茶</b></td><td><span class="inp num" style="min-height:26px;padding:2px 8px">₱ 4.50</span></td><td><span class="qbar"><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i></i><i></i></span> 8/10</td><td class="r num">₱3.11</td><td class="r num">22</td><td class="r num">6</td><td><span class="tag ok">能用</span></td></tr>
+                <tr><td><b>milk tea</b></td><td><span class="inp num" style="min-height:26px;padding:2px 8px">₱ 4.00</span></td><td><span class="qbar"><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i></i><i></i><i></i></span> 7/10</td><td class="r num">₱2.86</td><td class="r num">18</td><td class="r num">3</td><td><span class="tag ok">能用</span></td></tr>
+                <tr><td><b>果茶</b></td><td><span class="inp num" style="min-height:26px;padding:2px 8px">₱ 3.00</span></td><td class="muted">—</td><td class="r muted">—</td><td class="r muted">—</td><td class="r muted">—</td><td><span class="tag warn">等平台看</span> <span class="why">店里没有叫“果茶”的商品</span></td></tr>
+                <tr class="dim"><td><s>小满茶铺</s></td><td>—</td><td>—</td><td class="r">—</td><td class="r">—</td><td class="r">—</td><td><span class="tag red">不能用</span> <span class="why">这是别家的店名</span></td></tr>
+              </table>
+              <div class="row" style="margin-top:6px"><span class="btn sm">＋ 加搜索词</span><span class="small muted">建议（店里有这些商品）：</span><span class="pl">芋圆奶茶</span><span class="pl">柠檬茶</span><span class="pl">水果茶</span><span class="small muted">· 搜索底价 ₱2.00</span></div>
+            </div></div>
+            <div class="row" style="gap:10px;margin-top:4px;opacity:.5"><span class="chk"></span><b>到店服务</b><span class="small muted">这个品牌没有服务项目</span></div>
+          </div></div>
+          <div class="sec"><span class="n">3</span><div class="c"><h4>每日预算</h4><div class="row"><span class="inp f num">₱ 300</span><span class="small muted">最少 ₱50。一天里均匀花；<b>永远不会多花</b>，最后一次会超就不收钱，计划当天停。“一天”按门店时间。</span></div></div></div>
+          <div class="sec"><span class="n">4</span><div class="c"><h4>什么时候投</h4><div class="row"><span class="radio"></span>跟营业时间<span style="width:14px"></span><span class="radio on"></span>自己选：<span class="pl on">10:30–14:00</span><span class="pl on">17:00–21:00</span><span class="pl">＋ 加一段</span><span class="small muted">每天 · 不在营业时间、暂停接单时自动不出</span></div></div></div>
+          <div class="sec"><span class="n">5</span><div class="c"><div class="row"><span class="btn p" style="padding:8px 22px">保存</span><span class="btn">暂停这个计划</span><span class="sp"></span><span class="small muted">保存时再确认一次：每天最多花 ₱300，每次最多 ₱5.00，点了才收钱。</span></div></div></div>
+        </div>
+      </div>
+      <div style="width:380px;display:flex;flex-direction:column;gap:12px">
+        <div class="panel"><div class="ph"><b>顾客看到的样子</b></div><div class="pb">
+          <div class="sc adc" style="box-shadow:none"><div class="im" style="background-image:url(../../../web/public/demo/bubble-milk-tea.jpg)"></div><div class="bd">
+            <h4><span class="ad">广告<i>i</i></span>茶屿奶茶</h4>
+            <div class="l"><span class="rt">★ 4.8</span><span>📍 600 m</span><span>20 分钟</span><span class="fee">配送 <b>₱39</b></span></div>
+            <div class="tg"><span>第二杯半价</span><span>满300减30</span></div></div></div>
+          <div class="small muted">卡片和普通的店一样，配送费、时间照实写，只多了“广告 ⓘ”。</div></div></div>
+        <div class="panel"><div class="ph"><b>“奶茶”的质量分 8/10</b></div><div class="pb" style="gap:6px">
+          <div class="row"><span style="width:88px">店铺体验</span><span class="tag ok">高于平均</span><span class="small muted">评分 4.8 → 1.2</span></div>
+          <div class="row"><span style="width:88px">顾客爱点</span><span class="tag warn">低于平均</span><span class="small muted">点击率 3.6%，城里 4% → 0.90</span></div>
+          <div class="row"><span style="width:88px">相关</span><span class="tag ok">高</span><span class="small muted">“奶茶”在你的商品名里 → 1.2</span></div>
+          <div class="fx">质量分 = 1.2 × 0.90 × 1.2 = 1.296 → 1.30</div></div></div>
+        <div class="panel"><div class="ph"><b>扣钱怎么算</b></div><div class="pb" style="gap:6px;line-height:1.6">
+          <div>排名分 = 出价 × 质量分 = 5.00 × 1.30 = <b>6.50</b></div>
+          <div>下一名排名分 5.40 → 每次扣 5.40 ÷ 1.30 = 4.154 → 4.16 + 0.01 = <b class="red">₱4.17</b></div>
+          <div class="small muted">出的是“最多愿意付多少”，实际只扣刚好赢过下一名的钱，不会超过出价，不会低于底价。每一次的算式都在“点击明细”里。</div></div></div>
+        <div class="panel"><div class="ph"><b>按这个设置，预计每天</b></div><div class="pb" style="gap:4px">
+          <div class="row"><span>点击</span><span class="sp"></span><b class="num">60–80 次</b></div>
+          <div class="row"><span>花费</span><span class="sp"></span><b class="num">₱240–₱300</b></div>
+          <div class="row"><span>带来的订单</span><span class="sp"></span><b class="num">12–18 单</b></div>
+          <div class="small muted">按最近 7 天的竞价重新算一遍估的，不保证。</div></div></div>
+      </div>
+    </div>
+  </div>
+</div>
+<div class="cap">④ <b>店主只要想清楚“一次点击最多愿意付多少”</b>：实际扣的是刚好赢过下一名的钱（这里出 ₱5.00 只扣 ₱4.17）。搜索词要和自己卖的有关，店里没有的词要平台看过；别家的店名不能买。预算是硬上限，永远不会多花。</div>
+</div>
+
+<!-- ===================== 05 merchant clicks ===================== -->
+<div class="frame" data-s="5">
+<h1 class="ttl">图 05 · 点击明细：每一次扣了多少、怎么算出来的、哪些不收钱、不服可以申诉</h1>
+<p class="sub">茶屿奶茶今天到 12:10 的点击（只列一部分）。看不到是谁点的，只看到位置、搜的词和当时的算式。</p>
+<div class="bo">
+  <div class="side" data-on="tg"></div>
+  <div class="main" style="position:relative">
+    <div class="hd"><h2>竞价推广</h2><span class="sp"></span><span class="btn">导出 Excel</span></div>
+    <div class="tabs"><span>概况</span><span>推广计划</span><span>数据</span><span class="on">点击明细</span><span>推广金</span></div>
+    <div class="row"><span class="inp">计划：茶屿奶茶 ▾</span><span class="inp">今天 ▾</span><span class="pl on">全部 36</span><span class="pl">收费 31</span><span class="pl">不收钱 5</span><span class="pl">申诉过的 1</span><span class="sp"></span><span class="small muted">收费 31 次 · ₱118.24 · 曝光 1,036 · 点击率 3.0% · 带来的订单 8 单 ₱2,416.00 · 投入产出比 1 : 20.4</span></div>
+    <div class="panel">
+      <table>
+        <tr><th>时间</th><th>位置</th><th>搜的词</th><th class="r">出价</th><th>质量分（体验 × 爱点 × 相关）</th><th class="r">下一名排名分</th><th class="r">底价</th><th class="r">扣了</th><th>怎么算的 / 为什么不收</th><th></th></tr>
+        <tr><td class="num">12:08:41</td><td>搜索 · 第 1 位</td><td>奶茶</td><td class="r num">₱5.00</td><td class="num">1.30 = 1.2 × 0.90 × 1.2</td><td class="r num">5.40</td><td class="r num">₱2.00</td><td class="r num"><b>₱4.17</b></td><td class="fx">5.40 ÷ 1.30 = 4.154 → 4.16 + 0.01</td><td><span class="btn sm">申诉</span></td></tr>
+        <tr><td class="num">12:07:15</td><td>附近的店 · 第 2 位</td><td class="muted">—</td><td class="r num">₱3.00</td><td class="num">1.21 = 1.2 × 0.92 × 1.1</td><td class="r num">2.40</td><td class="r num">₱1.00</td><td class="r num"><b>₱2.00</b></td><td class="fx">2.40 ÷ 1.21 = 1.983 → 1.99 + 0.01</td><td><span class="btn sm">申诉</span></td></tr>
+        <tr><td class="num">12:05:02</td><td>搜索 · 第 1 位</td><td>milk tea</td><td class="r num">₱4.00</td><td class="num">1.30 = 1.2 × 0.90 × 1.2</td><td class="r num">4.62</td><td class="r num">₱2.00</td><td class="r num"><b>₱3.57</b></td><td class="fx">4.62 ÷ 1.30 = 3.554 → 3.56 + 0.01</td><td><span class="btn sm">申诉</span></td></tr>
+        <tr class="dim"><td class="num">12:04:30</td><td>搜索 · 第 1 位</td><td>奶茶</td><td class="r num">₱5.00</td><td class="num">1.30</td><td class="r num">5.40</td><td class="r num">₱2.00</td><td class="r">不收</td><td>同一位顾客 24 小时内第二次点你的广告</td><td></td></tr>
+        <tr class="dim"><td class="num">12:01:12</td><td>附近的店 · 第 2 位</td><td class="muted">—</td><td class="r num">₱3.00</td><td class="num">1.21</td><td class="r num">2.40</td><td class="r num">₱1.00</td><td class="r">不收</td><td>本店店主或店员的账号点的</td><td></td></tr>
+        <tr><td class="num">11:58:47</td><td>附近的店 · 第 6 位</td><td class="muted">—</td><td class="r num">₱3.00</td><td class="num">1.10 = 1.2 × 0.92 × 1.0</td><td class="r muted">后面没人</td><td class="r num">₱1.00</td><td class="r num"><b>₱1.00</b></td><td>后面没有别的计划，扣底价</td><td><span class="btn sm">申诉</span></td></tr>
+        <tr><td class="num">11:52:10</td><td>搜索 · 第 2 位</td><td>珍珠奶茶</td><td class="r num">₱4.50</td><td class="num">1.30 = 1.2 × 0.90 × 1.2</td><td class="r num">3.10</td><td class="r num">₱2.00</td><td class="r num"><b>₱2.40</b></td><td class="fx">3.10 ÷ 1.30 = 2.385 → 2.39 + 0.01</td><td><span class="btn sm">申诉</span></td></tr>
+        <tr class="dim"><td class="num">11:49:03</td><td>附近的店 · 第 2 位</td><td class="muted">—</td><td class="r num">₱3.00</td><td class="num">1.21</td><td class="r num">2.40</td><td class="r num">₱1.00</td><td class="r">不收</td><td>可疑：同一个网络一分钟内点了很多家</td><td></td></tr>
+        <tr class="hl"><td class="num">11:40:20</td><td>搜索 · 第 1 位</td><td>奶茶</td><td class="r num">₱5.00</td><td class="num">1.30 = 1.2 × 0.90 × 1.2</td><td class="r num">5.40</td><td class="r num">₱2.00</td><td class="r num"><b>₱4.17</b></td><td class="fx">5.40 ÷ 1.30 = 4.154 → 4.16 + 0.01</td><td><span class="tag warn">申诉中</span></td></tr>
+      </table>
+      <div class="row" style="padding:9px 14px;color:var(--muted);font-size:12.5px">还有 27 次 · 下一页 ›<span class="sp"></span>每一行的出价、质量分、下一名、底价都是那次展示时记下的，之后改规则也不会变</div>
+    </div>
+    <div class="pair" style="gap:14px;align-items:flex-start">
+      <div class="note gray" style="flex:1;line-height:1.7"><b>哪些点击不收钱</b>：同一个顾客 24 小时内点同一家只算第一次；本店店主、店员的账号和登录过本店后台的设备；机器人和刷点击（没打开页面、一分钟内点很多家、同一个网络大量点击）；一个顾客一天最多算 10 次；会超过当天预算的那一次。每条不收钱的都写原因。</div>
+      <div class="dlg" style="width:430px;flex:none">
+        <div class="dh"><b>申诉这次点击</b><span class="sp"></span><span class="muted">✕</span></div>
+        <div class="db">
+          <div class="small muted">11:40:20 · 搜索“奶茶”第 1 位 · 扣了 ₱4.17</div>
+          <div class="row"><span style="width:70px">原因</span><span class="inp f" style="flex:1">像是同行故意点的 ▾</span></div>
+          <div class="row" style="align-items:flex-start"><span style="width:70px">说明</span><span class="inp" style="flex:1;min-height:52px;align-items:flex-start">这个时间段连着有好几次点击，都没有下单。</span></div>
+          <div class="small muted">30 天内的点击都能申诉。平台 3 个工作日内答复；核实是无效点击，就把 ₱4.17 退回推广金（记一笔退回，原来那笔不动）。</div>
+        </div>
+        <div class="df"><span class="btn">取消</span><span class="btn p">提交申诉</span></div>
+      </div>
+    </div>
+  </div>
+</div>
+<div class="cap">⑤ <b>每一分钱都对得上</b>：每次点击记下当时的出价、质量分三样、下一名的排名分、底价和算式（谷歌被判“暗中调价”、亚马逊被起诉“偷偷加底价”的教训）。不收钱的点击写原因；系统没拦住的可以申诉，平台核实后退回。</div>
+</div>
+
+<!-- ===================== 06 merchant wallet ===================== -->
+<div class="frame" data-s="6">
+<h1 class="ttl">图 06 · 推广金：先充后用、用完就停；和商家余额、平台服务费三本账各管各的</h1>
+<p class="sub">推广金只能用来付点击费。充进来两条路：自己转账（平台确认到账才记），或者平台管理员手动从商家余额转过来。剩下的可以申请退回。</p>
+<div class="bo">
+  <div class="side" data-on="tg"></div>
+  <div class="main">
+    <div class="hd"><h2>竞价推广</h2><span class="sp"></span></div>
+    <div class="tabs"><span>概况</span><span>推广计划</span><span>数据</span><span>点击明细</span><span class="on">推广金</span></div>
+    <div class="pair" style="gap:16px;align-items:flex-start">
+      <div style="flex:1;display:flex;flex-direction:column;gap:14px">
+        <div class="tile hl" style="display:flex;gap:20px;align-items:center;padding:14px 18px">
+          <div><small>推广金可用</small><div class="v red num" style="font-size:34px">₱1,857.64</div></div>
+          <div class="small muted" style="line-height:1.7;flex:1">账上 ₱1,879.65，其中 ₱22.01 是 12:00 以后的 7 次点击，13:00 整点记账。<br/>可用的不够付一次出价时，所有计划自动停，不会欠钱。</div>
+          <span class="btn p" style="padding:9px 20px">转账充值</span><span class="btn">申请退回</span>
+        </div>
+        <div class="panel">
+          <div class="ph"><b>记录</b><span class="sp"></span><span class="small muted">点击费每个整点记一张，点开看是哪些点击</span></div>
+          <div class="led h"><span>时间</span><span>什么</span><span class="r">金额</span><span class="r">账上</span></div>
+          <div class="led"><span class="num">12-25 12:00</span><span>11:00–12:00 点击费（27 次）▸</span><span class="r num">−₱90.95</span><span class="r num">₱1,879.65</span></div>
+          <div class="led"><span class="num">12-25 11:00</span><span>10:00–11:00 点击费（10 次）▸</span><span class="r num">−₱29.40</span><span class="r num">₱1,970.60</span></div>
+          <div class="led"><span class="num">12-25 09:30</span><span>无效点击退回 <span class="small muted">你申诉的 12-24 18:41 那一次，平台核实通过</span></span><span class="r num green">+₱3.68</span><span class="r num">₱2,000.00</span></div>
+          <div class="led"><span class="num">12-24</span><span>当天点击费 11 张（10:00–21:00 每小时一张）▸</span><span class="r num">−₱386.70</span><span class="r num">₱1,996.32</span></div>
+          <div class="led"><span class="num">12-23</span><span>当天点击费 5 张（15:00 开始投）▸</span><span class="r num">−₱116.98</span><span class="r num">₱2,383.02</span></div>
+          <div class="led"><span class="num">12-20 14:02</span><span>商家余额转入 <span class="small muted">平台手动转 · 备注“商家余额转入” · 运营 小周</span></span><span class="r num green">+₱500.00</span><span class="r num">₱2,500.00</span></div>
+          <div class="led" style="border-bottom:0"><span class="num">12-18 10:15</span><span>转账充值 <span class="small muted">BDO 转账 · 平台 12-18 11:02 确认到账</span></span><span class="r num green">+₱2,000.00</span><span class="r num">₱2,000.00</span></div>
+          <div class="row" style="padding:9px 12px;background:#fbf4e8;font-size:12.5px;color:#5e4b3c">充进来 ₱2,000.00 + 商家余额转来 ₱500.00 − 点击费 ₱620.35（已扣掉退回的 ₱3.68）− 退回给你 ₱0.00 = 账上 <b>₱1,879.65</b></div>
+        </div>
+        <div class="dlg">
+          <div class="dh"><b>转账充值</b><span class="sp"></span><span class="small muted">和付平台服务费同一套</span></div>
+          <div class="db" style="flex-direction:row;gap:18px;align-items:flex-start">
+            <div style="flex:1;display:flex;flex-direction:column;gap:8px">
+              <div class="row"><span style="width:70px">收款账户</span><span class="inp ro" style="flex:1">BDO · 河马点餐（示意）· 0012 3456 7890</span></div>
+              <div class="row"><span style="width:70px">金额</span><span class="inp f num">₱ 2,000.00</span></div>
+              <div class="row"><span style="width:70px">转账截图</span><span class="btn sm">上传</span><span class="small muted">一张截图只能用一次（付服务费用过的也不行）</span></div>
+              <div class="small muted">提交以后不记账，平台确认到账才进推广金；截图可以造假，到账才算。</div>
+            </div>
+            <div class="shot"><div>BDO 转账成功</div><div class="a">₱2,000.00</div><div>12-18 10:15</div><div>参考号 81730…</div></div>
+          </div>
+          <div class="df"><span class="btn">取消</span><span class="btn p">提交给平台</span></div>
+        </div>
+      </div>
+      <div style="width:420px;display:flex;flex-direction:column;gap:12px">
+        <div class="panel"><div class="ph"><b>你在平台上的三本账</b></div><div class="pb books">
+          <div class="book mb"><div class="t"><b>商家余额</b><span class="v num">₱1,240.00</span></div>平台券补贴，平台欠你的钱。平台打款给你，或者<b>平台管理员手动</b>转去充服务费、充推广金（两边各记一笔、各带备注）。</div>
+          <div class="book fee"><div class="t"><b>平台服务费</b><span class="v num red">欠 ₱385.50</span></div>你转账付，或者平台管理员手动从商家余额转来。到上限整个店只能查看，广告也跟着停。</div>
+          <div class="book tg"><div class="t"><b>推广金</b><span class="v num" style="color:#285b82">₱1,857.64</span></div>只能付点击费。你转账充，或者平台管理员手动从商家余额转来。<b>不抵服务费</b>，要用别处先申请退回。</div>
+          <div class="note gray" style="font-size:12px">三本账<b>互不自动抵</b>：不会因为推广金多就少欠服务费，也不会自动从商家余额扣推广费。要从商家余额挪钱，联系平台客服。</div>
+        </div></div>
+        <div class="panel"><div class="ph"><b>申请退回</b></div><div class="pb" style="font-size:12.5px;line-height:1.65">
+          先停掉所有计划，再申请退回剩下的推广金。平台线下转回你的银行账户（从商家余额转来的那部分也转给你，不再回到商家余额），填好转账单号才记账，一般 3 个工作日。<br/><span class="muted">没花完的推广金不过期；商户注销前要先退完。</span></div></div>
+      </div>
+    </div>
+  </div>
+</div>
+<div class="cap">⑥ <b>推广的钱单独一本账，照“两边是彼此独立的额度”的规定</b>：商家余额 ₱1,240、欠服务费 ₱385.50、推广金 ₱1,857.64，三个数互不影响。12-20 那 ₱500 是平台管理员手动从商家余额转来的，两边各有一条备注。推广金永远不会是负数。</div>
+</div>
+
+<div class="frame" data-s="7">
+<h1 class="ttl">图 07 · 平台后台“商城 → 竞价推广”：确认充值、申诉、推广位和底价、禁投</h1>
+<p class="sub">平台管理员看的。平台员工在这里不能替商家开计划、改出价、改预算，只能暂停某个计划或禁投（写原因，商家看得到）。数字是今天到 12:10 的示意。</p>
+<div class="adm">
+  <div class="top"><b>河马点餐 · 平台后台</b><span style="opacity:.75">商城 › 竞价推广</span><span class="sp"></span><span style="opacity:.85">运营 小周</span></div>
+  <div class="atabs"><span class="on">总览</span><span>确认充值<span class="cnt">2</span></span><span>退回<span class="cnt">1</span></span><span>推广位和底价</span><span>申诉和举报<span class="cnt">2</span></span><span>禁投</span><span>规则更新记录</span></div>
+  <div class="body">
+    <div class="row"><span class="abtn">国家：菲律宾 ▾</span><span class="abtn">今天 ▾</span><span class="sp"></span><span class="small" style="color:#57606a">各国按自己的币种算，不换算、不加总 · 每 5 分钟刷新</span></div>
+    <div class="atiles">
+      <div class="atile"><small>今天的推广费（平台收入）</small><b class="num">₱18,426.50</b><div class="small" style="color:#57606a">昨天这个时候 ₱17,102.30</div></div>
+      <div class="atile"><small>收费点击</small><b class="num">5,212</b><div class="small" style="color:#57606a">平均 ₱3.54 · 曝光 168,904 · 点击率 3.1%</div></div>
+      <div class="atile"><small>不收钱的点击</small><b class="num">1,186</b> <span class="st y">占 18.5%</span><div class="small" style="color:#57606a">24 小时重复 702 · 可疑 389 · 店员 61 · 超每人 10 次 21 · 超预算 13</div></div>
+      <div class="atile"><small>在投的计划</small><b class="num">168</b><div class="small" style="color:#57606a">今天停了：推广金不够 6 · 预算花完 9 · 平台暂停 1</div></div>
+      <div class="atile"><small>商户的推广金合计（平台欠商户的）</small><b class="num">₱1,284,350.20</b><div class="small" style="color:#57606a">196 家商户 · 没花完的可以申请退回</div></div>
+    </div>
+    <div class="pair" style="gap:14px;align-items:flex-start">
+      <div style="flex:1.55;display:flex;flex-direction:column;gap:14px;min-width:0">
+        <div class="blk"><div class="bh"><b>按国家</b><span class="sp"></span><span class="small" style="color:#57606a">“带来的订单”只看效果，不按它收钱</span></div>
+          <table>
+            <tr><th>国家</th><th class="r">推广费</th><th class="r">收费点击</th><th class="r">平均每次</th><th class="r">不收钱占比</th><th class="r">带来的订单</th><th class="r">在投计划</th><th class="r">推广金合计</th></tr>
+            <tr><td>菲律宾</td><td class="r num">₱18,426.50</td><td class="r num">5,212</td><td class="r num">₱3.54</td><td class="r num">18.5%</td><td class="r num">1,208 单 · ₱386,420.00</td><td class="r num">168</td><td class="r num">₱1,284,350.20</td></tr>
+            <tr><td>新加坡</td><td class="r num">S$612.40</td><td class="r num">498</td><td class="r num">S$1.23</td><td class="r num">14.2%</td><td class="r num">96 单 · S$3,912.60</td><td class="r num">21</td><td class="r num">S$18,240.00</td></tr>
+            <tr><td>马来西亚</td><td class="r num">RM1,208.60</td><td class="r num">901</td><td class="r num">RM1.34</td><td class="r num">16.9%</td><td class="r num">162 单 · RM11,840.50</td><td class="r num">25</td><td class="r num">RM36,522.80</td></tr>
+          </table></div>
+        <div class="blk"><div class="bh"><b>确认充值</b><span class="cnt">2</span><span class="small" style="color:#57606a">商家转账到平台收款账户、传了截图；到账才记推广金</span><span class="sp"></span><span class="abtn">＋ 记一笔收款（当面给的）</span></div>
+          <table>
+            <tr><th>提交</th><th>商户</th><th class="r">金额</th><th>收款账户</th><th>截图</th><th>系统查过</th><th></th></tr>
+            <tr><td class="num">12-25 11:52</td><td>BGC 面馆<div class="small" style="color:#57606a">BGC 店 · 店主</div></td><td class="r num">₱1,000.00</td><td style="white-space:nowrap">BDO · 0012 3456 7890</td><td><span class="alink">查看</span> <span class="small" style="color:#57606a">参考号 90412…</span></td><td><span class="st ok">截图第一次用</span> <span class="st ok">金额对得上</span></td><td><span class="abtn p">确认到账</span> <span class="abtn r">退回</span></td></tr>
+            <tr><td class="num">12-25 10:31</td><td>Sakura 便当<div class="small" style="color:#57606a">Makati 店 · 店主</div></td><td class="r num">₱500.00</td><td style="white-space:nowrap">GCash · 0917 ··· 2210</td><td><span class="alink">查看</span> <span class="small" style="color:#57606a">参考号 55731…</span></td><td><span class="st r">这张截图 12-22 付服务费用过</span></td><td><span class="abtn" style="opacity:.45">确认到账</span> <span class="abtn r">退回</span></td></tr>
+          </table>
+          <div class="hint" style="margin:8px 12px 10px">一张截图在“付服务费”和“充推广金”里加起来只能用一次。确认错了可以撤销（必写原因）；推广金已经花掉、可用的不够撤就拒绝。</div></div>
+        <div class="blk"><div class="bh"><b>申诉和举报</b><span class="cnt">2</span><span class="sp"></span><span class="small" style="color:#57606a">平台 3 个工作日内答复</span></div>
+          <table>
+            <tr><th>时间</th><th>谁</th><th>什么</th><th>系统给的线索</th><th></th></tr>
+            <tr><td class="num">12-25 11:40</td><td>茶屿奶茶<div class="small" style="color:#57606a">商家申诉一次点击</div></td><td>搜索“奶茶”第 1 位 · 扣了 ₱4.17<div class="small" style="color:#57606a">“像是同行故意点的”</div></td><td><span class="st y">同一个设备 10 分钟内点了 4 家奶茶店的广告，都没下单</span></td><td><span class="alink">看这个人的点击</span> <span class="abtn p">退回 ₱4.17</span> <span class="abtn">不退</span></td></tr>
+            <tr><td class="num">12-25 09:12</td><td>顾客举报<div class="small" style="color:#57606a">附近的店第 6 位的广告</div></td><td>甜心铺 · “卡上写第二杯半价，进店没有”</td><td><span class="st g">这家 30 天内被举报 3 次</span></td><td><span class="abtn">让商家改</span> <span class="abtn r">暂停这个计划</span></td></tr>
+            <tr><td class="num" style="color:#57606a">12-24 18:41</td><td style="color:#57606a">茶屿奶茶</td><td style="color:#57606a">搜索“奶茶”第 2 位 · ₱3.68</td><td><span class="st ok">已退回 · 12-25 09:30 记一笔退回，原来那笔不动</span></td><td></td></tr>
+          </table></div>
+      </div>
+      <div style="flex:1;display:flex;flex-direction:column;gap:14px;min-width:0">
+        <div class="blk"><div class="bh"><b>推广位和底价</b><span class="sp"></span><span class="abtn">改</span></div>
+          <table>
+            <tr><th>国家</th><th class="r">附近的店</th><th class="r">搜索</th><th class="r">到店服务</th><th class="r">最低每日预算</th><th>开通</th></tr>
+            <tr><td>菲律宾</td><td class="r num">₱1.00</td><td class="r num">₱2.00</td><td class="r num">₱1.00</td><td class="r num">₱50</td><td><span class="asw"></span></td></tr>
+            <tr><td>新加坡</td><td class="r num">S$0.10</td><td class="r num">S$0.30</td><td class="r num">S$0.10</td><td class="r num">S$5</td><td><span class="asw"></span></td></tr>
+            <tr><td>马来西亚</td><td class="r num">RM0.20</td><td class="r num">RM0.40 <span class="st b">12-31 起 RM0.50</span></td><td class="r num">RM0.20</td><td class="r num">RM10</td><td><span class="asw"></span></td></tr>
+          </table>
+          <div style="padding:10px 12px;display:flex;flex-direction:column;gap:8px">
+            <div><b>推广位</b> <span class="small" style="color:#57606a">所有国家一样</span></div>
+            <div class="small" style="line-height:1.7">附近的店、到店服务：第 2、6、11、17 位，之后每 10 家一个；第 n 个要列表至少 5n 家<br/>搜索结果：第 1、2 位，第 10 位，之后每 10 家一个；第 n 个要结果至少 n ÷ 0.3 家</div>
+            <div class="hint y">抬底价、多放推广位<b>最早 7 天后生效</b>，保存时系统自动通知在投的商家、写进规则更新记录；降底价、少放推广位马上生效。改了推广位以后列表超过两成、搜索超过三成的，不让保存。</div>
+          </div></div>
+        <div class="blk"><div class="bh"><b>禁投</b><span class="sp"></span><span class="abtn">＋ 禁投一家</span></div>
+          <table>
+            <tr><th>谁 / 什么</th><th>到哪天</th><th>原因</th></tr>
+            <tr><td>Juice Lab</td><td class="num">01-08</td><td class="small">广告卡的商品图不是店里卖的，顾客举报属实 · 运营 小周 12-18</td></tr>
+            <tr><td>不能买的词</td><td>一直</td><td class="small">别家的店名和品牌（系统自动拦）；“最便宜”“全城第一”这类证明不了的说法</td></tr>
+          </table></div>
+        <div class="blk"><div class="bh"><b>规则更新记录</b><span class="small" style="color:#57606a">商家后台“规则”里看得到同一份</span></div>
+          <table>
+            <tr><th>发布</th><th>改了什么</th><th>生效</th></tr>
+            <tr><td class="num">12-24 10:02</td><td class="small">马来西亚搜索底价 RM0.40 → RM0.50（已通知在投的 25 家）· 运营 小周</td><td class="num">12-31</td></tr>
+            <tr><td class="num">12-18 15:30</td><td class="small">新加坡附近的店底价 S$0.15 → S$0.10（降价马上生效）· 运营 阿明</td><td class="num">12-18</td></tr>
+            <tr><td class="num">12-11 09:00</td><td class="small">开通竞价推广：推广位、底价、质量分算法、无效点击规则第一版</td><td class="num">12-18</td></tr>
+          </table></div>
+      </div>
+    </div>
+  </div>
+</div>
+<div class="cap">⑦ <b>平台只管规则和钱进出，不碰商家的出价</b>：充值要人确认到账、截图查重；申诉看同一个人的其他点击再决定，退回记新的一笔；改底价和推广位提前 7 天通知、留记录（第 7.6 节，学谷歌被判、亚马逊被诉的教训）。</div>
+</div>
+
+<div class="frame" data-s="8">
+<h1 class="ttl">图 08 · 竞价怎么排、一次点击怎么扣钱记账、推广的钱从哪来</h1>
+<p class="sub">用第 7.5 节的手算例：顾客在马卡蒂搜“奶茶”，菲律宾搜索底价 ₱2.00，这一页有 9 家结果，所以只有 2 个推广位。</p>
+<div class="flow">
+  <div class="sect"><span class="k">1</span>一次竞价：排名分 = 出价 × 质量分，扣的钱刚好赢过下一名</div>
+  <div class="pair" style="gap:14px;align-items:stretch">
+    <div class="fb" style="flex:1.9;padding:0;overflow:hidden">
+      <table class="auc">
+        <tr><th>店</th><th class="r">出价</th><th class="r">质量分</th><th>排名分（虚线是底价 ₱2.00）</th><th>结果</th><th>每次点击扣多少</th></tr>
+        <tr><td><b>茶屿奶茶</b></td><td class="r num">₱5.00</td><td class="r num">× 1.30</td><td><div style="position:relative;width:285px;height:22px"><span class="bar" style="width:234px;position:absolute;left:0;top:3px"></span><span class="num" style="position:absolute;left:240px;top:2px">6.50</span><i style="position:absolute;left:72px;top:-9px;bottom:-9px;border-left:2px dashed #a02c20"></i></div></td><td><span class="ad">广告<i>i</i></span> 推广位 1</td><td class="num">5.40 ÷ 1.30 = 4.154<br/>→ 4.16 + 0.01 = <b class="red">₱4.17</b></td></tr>
+        <tr><td><b>小满茶铺</b></td><td class="r num">₱6.00</td><td class="r num">× 0.90</td><td><div style="position:relative;width:285px;height:22px"><span class="bar" style="width:194px;position:absolute;left:0;top:3px"></span><span class="num" style="position:absolute;left:200px;top:2px">5.40</span><i style="position:absolute;left:72px;top:-9px;bottom:-9px;border-left:2px dashed #a02c20"></i></div></td><td><span class="ad">广告<i>i</i></span> 推广位 2</td><td class="num">3.30 ÷ 0.90 = 3.667<br/>→ 3.67 + 0.01 = <b class="red">₱3.68</b></td></tr>
+        <tr><td>椰林冰室</td><td class="r num">₱3.00</td><td class="r num">× 1.10</td><td><div style="position:relative;width:285px;height:22px"><span class="bar" style="width:119px;position:absolute;left:0;top:3px;opacity:.55"></span><span class="num" style="position:absolute;left:125px;top:2px">3.30</span><i style="position:absolute;left:72px;top:-9px;bottom:-9px;border-left:2px dashed #a02c20"></i></div></td><td class="muted">过了底价，没轮到<br/><span class="small">只有 2 个推广位</span></td><td class="small">不扣<br/>它是小满茶铺的“下一名”</td></tr>
+        <tr><td class="muted">糖水阿婆</td><td class="r num muted">₱2.50</td><td class="r num muted">× 0.70</td><td><div style="position:relative;width:285px;height:22px"><span class="bar gray" style="width:63px;position:absolute;left:0;top:3px"></span><span class="num muted" style="position:absolute;left:84px;top:2px">1.75</span><i style="position:absolute;left:72px;top:-9px;bottom:-9px;border-left:2px dashed #a02c20"></i></div></td><td class="muted">不到底价，不上</td><td class="small muted">不扣<br/>照常按自然排序出现（自然第 1）</td></tr>
+      </table>
+      <div class="small muted" style="padding:8px 12px 10px;line-height:1.6">小满茶铺出价最高，但质量分低，排第二、每次只扣 ₱3.68。扣的永远 ≤ 自己的出价、≥ 底价；后面没人就扣底价。价格在<b>展示</b>那一刻算好签进推广码，点的时候不再重算。</div>
+    </div>
+    <div style="flex:1;display:flex;flex-direction:column;gap:10px">
+      <div class="fb y"><h4>质量分 = 体验 × 爱点 × 相关</h4>
+        茶屿奶茶搜“奶茶”：<b class="num">1.2 × 0.90 × 1.2 = 1.296 → 1.30</b><br/>
+        <b>体验</b> 1.2：评分 4.8（4.8 及以上）<br/>
+        <b>爱点</b> 0.90：搜索点击率比城里平均低一成（0.8–1.2 之间）<br/>
+        <b>相关</b> 1.2：店里有商品名里带“奶茶”<br/>
+        <span class="muted">只看这三样，跟谁给平台钱多没关系；商家后台显示成 1–10 格。</span></div>
+      <div class="fb g"><h4>为什么不是出多少扣多少</h4>
+        像谷歌一样“刚好赢过下一名”：商家报心里真实愿意付的价最划算，不用天天猜别人出多少。<b>没有暗底价、不抬第二名的价、不按商家分别定价</b>（谷歌被判“暗中调价”、亚马逊被诉“偷偷加底价”的教训）。</div>
+    </div>
+  </div>
+
+  <div class="sect"><span class="k">2</span>一次点击：当场写清楚、当场从可用里减，整点合成一张账</div>
+  <div class="fl">
+    <div class="fb" style="flex:1"><h4>① 列表出来</h4>服务器竞价，价格（₱4.17）、质量分、下一名、底价签进这张卡的<b>推广码</b>，30 分钟有效</div>
+    <div class="ar">→</div>
+    <div class="fb" style="flex:1"><h4>② 顾客点了</h4>店铺页真打开了，带着推广码报给服务器。只看不点不收钱</div>
+    <div class="ar">→</div>
+    <div class="fb r" style="flex:1.25"><h4>③ 该不该收</h4>24 小时内点过这家？店主店员？机器人、刷点击？这个人今天已经算了 10 次？扣了会超今天的预算？<br/><b>是 → 不收</b>，写原因</div>
+    <div class="ar">→</div>
+    <div class="fb" style="flex:1.15"><h4>④ 收：写一行点击记录</h4>今天的预算 −₱4.17<br/>推广金可用 −₱4.17<br/><span class="muted">锁着计划当天那一行，永远不会多花</span></div>
+    <div class="ar">→</div>
+    <div class="fb bl" style="flex:1.3"><h4>⑤ 整点记一张账</h4><code style="font-size:11.5px">tg_charge:商户:币种:小时</code><br/>11:00–12:00 共 27 次 ₱90.95<br/>每条点击挂上这张账的号</div>
+    <div class="ar">→</div>
+    <div class="fb g" style="flex:1.15"><h4>⑥ 申诉通过</h4>记一张 <code style="font-size:11.5px">tg_click_back</code> 退回 ₱3.68，原来那张不动</div>
+  </div>
+  <div class="note gray" style="font-size:13px"><b>订单金额一分不动</b>：顾客从广告进店，商品价、优惠、包装费、配送费、平台服务费（商城单 5%）都照普通商城单算。推广费是商家另外付给平台的钱，不进订单。</div>
+
+  <div class="sect"><span class="k">3</span>推广的钱从哪来：第三本账，和商家余额、平台服务费互不自动抵</div>
+  <div class="pair" style="gap:14px;align-items:stretch">
+    <div style="flex:2.2;display:flex;flex-direction:column;gap:10px">
+      <div class="fl" style="align-items:center">
+        <div class="fb r" style="flex:1;text-align:center"><h4>平台服务费</h4>欠 ₱385.50<br/><span class="small muted">商家转账付</span></div>
+        <div style="flex:none;width:150px;text-align:center;font-size:12px;line-height:1.5">管理员手动转<br/><span style="font-size:22px;color:#b9a58e">⟵</span><br/><span class="muted">两边各一条备注（已有）</span></div>
+        <div class="fb y" style="flex:1;text-align:center"><h4>商家余额</h4>₱1,240.00<br/><span class="small muted">平台券补贴进来</span></div>
+        <div style="flex:none;width:150px;text-align:center;font-size:12px;line-height:1.5">管理员手动转<br/><span style="font-size:22px;color:#b9a58e">⟶</span><br/><span class="muted">两边各一条备注（新加）</span></div>
+        <div class="fb bl" style="flex:1;text-align:center"><h4>推广金</h4>₱1,857.64 可用<br/><span class="small muted">商家转账充，平台确认到账才记</span></div>
+        <div style="flex:none;width:165px;font-size:12px;line-height:1.7">⟶ 点击费<br/>⟶ 退回给商户（线下转）</div>
+      </div>
+      <div class="fb" style="background:#fff7f6;border-color:#efc1b9"><h4 class="x">没有这几条路</h4>
+        <span class="x">✕</span> 推广金抵欠的服务费 &nbsp; <span class="x">✕</span> 自动从商家余额扣推广费 &nbsp; <span class="x">✕</span> 推广金不够时记成欠款 &nbsp; <span class="x">✕</span> 推广金转回商家余额 &nbsp; <span class="x">✕</span> 平台送推广金<br/>
+        <span class="muted">照“两边是彼此独立的额度、只能管理员手动转”的规定。推广金不够付一次出价，所有计划自动停。</span></div>
+    </div>
+    <div class="fb" style="flex:1.2;padding:0;overflow:hidden">
+      <div style="padding:9px 12px 4px"><b>马卡蒂小馆的推广金账（12-25 12:00 记完账）</b></div>
+      <table>
+        <tr><th>账户</th><th class="r">金额</th><th>意思</th></tr>
+        <tr><td><code>tg_balance</code></td><td class="r num">1,879.65</td><td class="small">推广金余额（记了账的）</td></tr>
+        <tr><td><code>tg_paid</code></td><td class="r num">−2,000.00</td><td class="small">12-18 转账充进来</td></tr>
+        <tr><td><code>tg_from_mb</code></td><td class="r num">−500.00</td><td class="small">12-20 从商家余额转来</td></tr>
+        <tr><td><code>tg_spent</code></td><td class="r num">620.35</td><td class="small">点击费 624.03 − 退回 3.68</td></tr>
+        <tr><td><code>tg_out</code></td><td class="r num">0.00</td><td class="small">退回给商户</td></tr>
+        <tr><td><b>加起来</b></td><td class="r num"><b>0.00</b></td><td class="small">每一步都要等于 0（余额规则 W73）</td></tr>
+      </table>
+      <div class="small muted" style="padding:8px 12px 10px;line-height:1.6">可用 ₱1,857.64 = 余额 1,879.65 − 12:00 以后还没记账的 7 次点击 22.01。商家余额那边同一个事务记 <code>mb_balance</code> −500.00、<code>mb_tg</code> +500.00。</div>
+    </div>
+  </div>
+</div>
+<div class="cap">⑧ <b>三件事各自对得上</b>：竞价每一步有公开的算式，商家能逐条复算；点击费按小时进账，凭证金额 = 挂着的点击之和（W74）；推广金五个账户加起来永远是 0，和商家余额、服务费之间只有管理员手动转这一条路。</div>
+</div>
+
+<script>
+
+const SIDE = [['点单',1],['订单',1],['商品管理',0],['客户管理',1],['消息',1],['库存',1],['店铺装修',1],['市场营销',2],['营销活动',3],['商品营销',3],['优惠券',3],['竞价推广',4],['财务',1],['配送管理',1],['员工',1],['设置',1]]
+document.querySelectorAll('.bo .side').forEach(el => {
+  el.innerHTML = '<div class="brand">马卡蒂小馆<small>Makati 店 · 店主 林老板</small></div>' + SIDE.map(([n, k]) =>
+    k === 3 ? `<a class="s">${n}</a>` : k === 4 ? `<a class="s on">${n}<span class="new">新</span></a>` : `<a>${n}${k ? `<span class="caret">${k === 2 ? '▾' : '▸'}</span>` : ''}</a>`).join('')
+})
+const s = new URLSearchParams(location.search).get('s') || '1'
+const f = document.querySelector('.frame[data-s="' + s + '"]')
+if (f) f.classList.add('show')
+</script>
+</body></html>

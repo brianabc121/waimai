@@ -135,7 +135,7 @@ const about = (p: MeetupPerson) => [tab.value === 'out' ? t('hz.mine.' + p.statu
     <div v-if="m" class="ox-split wide">
       <div class="ox-stack">
         <section class="ox-panel sum" data-testid="sm-summary" :data-phase="m.phase">
-          <span class="cv" :style="m.cover ? {} : { background: look.bg }"><img v-if="m.cover" :src="m.cover" alt="" /><i v-else>{{ look.icon }}</i></span>
+          <span class="cv" :style="m.cover ? {} : { background: look.bg }"><img v-small="130" v-if="m.cover" :src="m.cover" alt="" /><i v-else>{{ look.icon }}</i></span>
           <div class="main">
             <b>{{ countText(m) }}<template v-if="progressText(m)"> · {{ progressText(m) }}</template></b>
             <small class="muted">{{ feeText(m) }}<template v-if="m.coupon"> · {{ t('hz.coupon.at_checkin', { what: couponText(m.coupon) }) }}</template></small>

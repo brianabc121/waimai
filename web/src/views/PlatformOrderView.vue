@@ -354,7 +354,7 @@ const publicNo = computed(() => platform.value && f.no.trim() ? `${platform.valu
             <div class="pfs" role="radiogroup">
               <button v-for="x in shops" :key="x.key" type="button" class="pf" :class="{ on: f.shop === x.key }" :style="{ '--pc': x.p.color }"
                 role="radio" :aria-checked="f.shop === x.key" :data-platform="x.p.prefix" :data-brand="x.brand.id" data-testid="po-platform" @click="f.shop = x.key">
-                <img v-if="x.p.logo_url" :src="x.p.logo_url" alt="" /><span>{{ shopName(x) }}</span></button>
+                <img v-small="60" v-if="x.p.logo_url" :src="x.p.logo_url" alt="" /><span>{{ shopName(x) }}</span></button>
             </div>
           </div>
           <div class="fld">

@@ -86,7 +86,7 @@ function saveNote(l: CartLine) {
     <div class="clines">
       <p v-if="!lines.length" class="muted none">{{ cart.lines.length ? t('sf.basket_empty') : t('cart_empty') }}</p>
       <div v-for="l in lines" :key="l.key" class="cline" :data-line="name(l)">
-        <img v-if="items.get(l.item_id)?.image_url" :src="items.get(l.item_id)!.image_url" alt="" />
+        <img v-small="64" v-if="items.get(l.item_id)?.image_url" :src="items.get(l.item_id)!.image_url" alt="" />
         <div v-else class="ph">{{ name(l).slice(0, 1) }}</div>
         <div class="grow">
           <div class="nm">{{ name(l) }}</div>

@@ -47,7 +47,7 @@ async function toggle(s: MyStore) {
       <div v-else class="card list">
         <div v-for="s in kept" :key="s.slug" class="store" :data-chain="s.chain?.slug" data-testid="fav-store">
           <router-link :to="where(s)" class="lnk">
-            <img v-if="s.logo_url" :src="s.logo_url" alt="" class="me-logo" /><span v-else class="me-logo">{{ title(s).slice(0, 1) }}</span>
+            <img v-small="90" v-if="s.logo_url" :src="s.logo_url" alt="" class="me-logo" /><span v-else class="me-logo">{{ title(s).slice(0, 1) }}</span>
             <span class="grow"><b>{{ title(s) }}</b><span class="small muted">{{ sub(s) }}</span></span>
           </router-link>
           <button class="pill" data-testid="fav-remove" @click="toggle(s)">{{ t('mf.unfav') }}</button>
@@ -58,7 +58,7 @@ async function toggle(s: MyStore) {
         <div class="card list">
           <div v-for="s in visited" :key="s.slug" class="store" :data-chain="s.chain?.slug" data-testid="visited-store">
             <router-link :to="where(s)" class="lnk">
-              <img v-if="s.logo_url" :src="s.logo_url" alt="" class="me-logo" /><span v-else class="me-logo">{{ title(s).slice(0, 1) }}</span>
+              <img v-small="90" v-if="s.logo_url" :src="s.logo_url" alt="" class="me-logo" /><span v-else class="me-logo">{{ title(s).slice(0, 1) }}</span>
               <span class="grow"><b>{{ title(s) }}</b><span class="small muted">{{ sub(s) }}</span></span>
             </router-link>
             <button class="pill red" data-testid="fav-add" @click="toggle(s)">{{ t('mf.fav') }}</button>

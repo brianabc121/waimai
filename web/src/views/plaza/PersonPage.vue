@@ -184,7 +184,7 @@ watch(() => fx.dropped.length, () => {
           </div>
           <div v-else class="stores" data-testid="person-stores">
             <router-link v-for="s in page.stores" :key="s.slug" :to="storePath(s.slug ?? '')" class="st">
-              <span class="lg" :style="s.color && !s.logo ? { background: s.color } : {}"><img v-if="s.logo" :src="s.logo" alt="" /><template v-else>{{ [...s.name][0] }}</template></span>
+              <span class="lg" :style="s.color && !s.logo ? { background: s.color } : {}"><img v-small="60" v-if="s.logo" :src="s.logo" alt="" /><template v-else>{{ [...s.name][0] }}</template></span>
               <b>{{ s.name }}</b></router-link>
           </div>
         </template>

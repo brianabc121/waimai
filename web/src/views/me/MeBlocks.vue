@@ -39,7 +39,7 @@ async function unhide(id: number) {
       <div class="card me-rows" data-testid="blocks-stores">
         <p v-if="!list.brands.length" class="empty">{{ t('pz.hidden_none') }}</p>
         <div v-for="b in list.brands" :key="b.id" class="one">
-          <span class="av sq" :style="b.store.color && !b.store.logo ? { background: b.store.color } : {}"><img v-if="b.store.logo" :src="b.store.logo" alt="" /><template v-else>{{ [...b.store.name][0] }}</template></span>
+          <span class="av sq" :style="b.store.color && !b.store.logo ? { background: b.store.color } : {}"><img v-small="60" v-if="b.store.logo" :src="b.store.logo" alt="" /><template v-else>{{ [...b.store.name][0] }}</template></span>
           <span class="nm">{{ pick(b.store.name, b.store.name_en || b.store.name) }}</span>
           <button type="button" class="btn small" data-testid="unhide" @click="unhide(b.id)">{{ t('pz.show_again') }}</button>
         </div>
