@@ -16,7 +16,10 @@ export interface ChatVideoPage {
   title: () => string // who it goes to
   ping: () => (() => unknown) | undefined // "正在发送视频…"
   brand?: () => number | undefined
-  reply?: () => string // the message it answers, taken off the box
+  reply?: () => string // the message it answers, read as the video is picked
+  // answered: that video is sent. The box lets go of the message only now:
+  // a video looked at and not sent leaves it there (review d70f746 F10b-12)
+  answered?: (reply: string) => void
   blocked: () => boolean
   say: (s: string) => void
   on: () => boolean // this server makes videos at all
@@ -63,5 +66,6 @@ export function useChatVideos(o: ChatVideoPage) {
     if ((r.hour_left ?? 1) <= 0) return o.say(t('cv.e.CHAT_TOO_FAST'))
     looking.value = pick(to(), f, r, o.reply?.() ?? '')
   }
-  return { input, ask, picked, looking, going }
+  const sent = () => { const r = looking.value?.reply; if (r) o.answered?.(r) }
+  return { input, ask, picked, looking, going, sent }
 }

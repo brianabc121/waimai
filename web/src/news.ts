@@ -308,6 +308,8 @@ extend({
   'nw.s_own': ['群聊', 'Group chat'],
   'nw.s_group_ph': ['说一句（可以不写）', 'Add a line (optional)'],
   'nw.s_group_sent': ['已发到“{name}”', 'Sent to “{name}”'],
+  'nw.s_words_failed': ['新闻已发到“{name}”，这句话没发出去：{why}', 'The story is in “{name}”, but your line was not sent: {why}'],
+  'nw.s_words_again': ['重发这句话', 'Send the line again'],
   'nw.s_no_groups': ['你还没有加入任何群', 'You are not in any group yet'],
   'nw.s_members': ['{n} 人', '{n} members'],
   'nw.s_wechat': ['微信', 'WeChat'],

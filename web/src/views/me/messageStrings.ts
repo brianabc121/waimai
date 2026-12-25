@@ -285,6 +285,8 @@ extend({
   'msg.own.idle_closed.body': ['群“{name}”里只有你一个人，{days} 天没有动静，已自动解散。想再用可以新建一个。', 'You were alone in “{name}” and nothing happened in it for {days} days, so it was closed. You can make a new one any time.'],
   'msg.own.country_closed': ['一个群已解散', 'A group you were in was closed'],
   'msg.own.country_closed.body': ['群“{name}”所在的国家或地区不再开放群聊，已解散。', 'Group chats are no longer open where “{name}” was made, so it was closed.'],
+  'msg.own.host_gone': ['活动群已解散', 'An event group was closed'],
+  'msg.own.host_gone.body': ['活动群“{name}”的发起人不能再管理这个群，群已解散。', 'The host of “{name}” can no longer look after this event group, so it was closed.'],
   'msg.own.owner_now': ['你成了群主', 'You are now a group’s owner'],
   'msg.own.owner_now.body': ['群“{name}”原来的群主不能再管理这个群，群主自动交给了你。', 'The owner of “{name}” can no longer look after it, so the group is now yours.'],
   // the news (docs/NEWS_DESIGN.md §5.4, §5.7)
@@ -309,8 +311,6 @@ extend({
   'msg.community.heat_up.body': ['热度 {heat}，{cities}的广场也能看到。', 'Heat {heat}: people in {cities} can see it in their plaza too.'],
   'msg.community.heat_up_n': ['你的动态上热门了', 'Your post is trending'],
   'msg.community.heat_up_n.body': ['热度 {heat}，{cities}等 {n} 个城市的广场也能看到。', 'Heat {heat}: people in {cities} and {more} more cities can see it in their plaza too.'],
-  'msg.community.heat_up_far': ['你的动态上热门了', 'Your post is trending'],
-  'msg.community.heat_up_far.body': ['热度 {heat}，更远的城市也能看到了。', 'Heat {heat}: cities further away can see it too.'],
   'msg.community.reach_hold': ['你的一条热门动态暂时不再往更远的城市展示', 'A trending post of yours is not shown to cities further away for now'],
   'msg.community.reach_hold.body': ['“{excerpt}”。原因：{why}。可以在 {appeal_days} 天内申诉。', '“{excerpt}”. Why: {why}. You can appeal within {appeal_days} days.'],
   'msg.community.reach_local': ['你的一条动态现在只在本城展示', 'A post of yours is now shown in its own city only'],

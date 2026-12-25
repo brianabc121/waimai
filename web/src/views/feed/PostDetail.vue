@@ -41,7 +41,7 @@ watch(() => props.id, async id => {
   const n = ++seq
   post.value = null; error.value = ''
   try {
-    const p = await postDetail(Number(id))
+    const p = await postDetail(Number(id), src.value === 'plaza')
     if (n !== seq) return
     post.value = p
     postEvent(p.id, 'open', src.value)

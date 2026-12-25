@@ -1,7 +1,6 @@
 package httpapi
 
 import (
-	"fmt"
 	"testing"
 
 	"github.com/brianabc121/waimai/internal/app"
@@ -29,32 +28,5 @@ func TestWorkerView(t *testing.T) {
 			o.DestLat != nil || o.DestLng != nil {
 			t.Fatalf("%s: the place after the visit: %+v", st, o)
 		}
-	}
-}
-
-// R18: the comparison of parcel stores is kept a short while, and not at all
-// with PAGE_CACHE_SECONDS=0.
-func TestAnswerCache(t *testing.T) {
-	c := newAnswerCache("60")
-	if _, ok := c.get("to=PH"); ok {
-		t.Fatal("an answer before any")
-	}
-	c.put("to=PH", 7)
-	if v, ok := c.get("to=PH"); !ok || v != 7 {
-		t.Fatalf("kept: %v %v", v, ok)
-	}
-	if _, ok := c.get("to=MY"); ok {
-		t.Fatal("another question's answer")
-	}
-	off := newAnswerCache("0")
-	off.put("to=PH", 7)
-	if _, ok := off.get("to=PH"); ok {
-		t.Fatal("kept with the cache off")
-	}
-	for i := range answerCacheMax + 1 {
-		c.put(fmt.Sprint("k", i), i)
-	}
-	if len(c.m) > answerCacheMax {
-		t.Fatalf("%d kept", len(c.m))
 	}
 }

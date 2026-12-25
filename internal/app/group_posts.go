@@ -84,15 +84,17 @@ type GroupPostRoom struct {
 // groupPostRoom counts the group's posts of the store's day of at: the day
 // a post goes out, not the day it was written, so posts written over a
 // week and all set for one noon are that noon's (review 21f1e0c B38-4).
-// One taken down before its time never went out and takes no room; except
-// is the post being moved.
+// One taken down while it waited, for its time, its video or the platform,
+// never went out and takes no room (review d70f746 B38…-8: by the time it
+// was to go out, one waiting for its video took it still); except is the
+// post being moved.
 func groupPostRoom(ctx context.Context, q Querier, g *chatGroup, at time.Time, except int64) (GroupPostRoom, error) {
 	start := storeDayStart(at, g.location())
 	end := storeDayStart(start.Add(36*time.Hour), g.location())
 	var n, pinged int
 	if err := q.QueryRow(ctx, `SELECT count(*), count(*) FILTER (WHERE pg.ping) FROM post_groups pg JOIN posts p ON p.id = pg.post_id
 		WHERE pg.group_id=$1 AND pg.post_id <> $4 AND p.publish_at >= $2 AND p.publish_at < $3
-			AND NOT (p.status IN ('deleted', 'removed') AND p.gone_at IS NOT NULL AND p.gone_at < p.publish_at)`,
+			AND NOT p.never_out`,
 		g.ID, start, end, except).Scan(&n, &pinged); err != nil {
 		return GroupPostRoom{}, err
 	}
@@ -113,8 +115,8 @@ func (a *App) putPostGroups(ctx context.Context, tx pgx.Tx, postID int64, gs []*
 		if err != nil {
 			return err
 		}
-		if _, err := tx.Exec(ctx, `INSERT INTO post_groups (post_id, group_id, offer, ping) VALUES ($1,$2,$3,$4)`,
-			postID, g.ID, offer, ping && room.Pings > 0); err != nil {
+		if _, err := tx.Exec(ctx, `INSERT INTO post_groups (post_id, group_id, offer, ping, want_ping) VALUES ($1,$2,$3,$4,$5)`,
+			postID, g.ID, offer, ping && room.Pings > 0, ping); err != nil {
 			return err
 		}
 	}
@@ -146,7 +148,9 @@ func (a *App) postGroupRoom(ctx context.Context, tx pgx.Tx, postID int64, g *cha
 
 // movePostGroups is a waiting post set for another time, or its cards
 // changed: its groups are asked again for the new day, and it holds a
-// reminder there only if that day has one left (review 21f1e0c B38-4).
+// reminder there only if the store asked for one and that day has one left
+// (review 21f1e0c B38-4); moved again to a day that has, it holds one again
+// (review d70f746 B38…-7).
 func (a *App) movePostGroups(ctx context.Context, tx pgx.Tx, branchID, postID int64, offer bool, at time.Time) error {
 	rows, err := tx.Query(ctx, `SELECT group_id FROM post_groups WHERE post_id=$1 ORDER BY group_id`, postID)
 	if err != nil {
@@ -175,7 +179,7 @@ func (a *App) movePostGroups(ctx context.Context, tx pgx.Tx, branchID, postID in
 		if err != nil {
 			return err
 		}
-		if _, err := tx.Exec(ctx, `UPDATE post_groups SET offer=$3, ping = ping AND $4 WHERE post_id=$1 AND group_id=$2`,
+		if _, err := tx.Exec(ctx, `UPDATE post_groups SET offer=$3, ping = want_ping AND $4 WHERE post_id=$1 AND group_id=$2`,
 			postID, id, offer, room.Pings > 0); err != nil {
 			return err
 		}

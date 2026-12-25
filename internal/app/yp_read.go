@@ -579,10 +579,16 @@ type YpPage struct {
 	// Masked: its numbers but the last digits, and whether each takes a
 	// text, to claim it or to say one is theirs (HY34, HY39)
 	Masked []YpMaskedPhone `json:"masked,omitempty"`
+	// Ask: its keeper takes messages here (站内咨询, HY13); AskID: the
+	// reader's conversation of it, to open again
+	Ask   bool  `json:"ask,omitempty"`
+	AskID int64 `json:"ask_id,omitempty"`
 	// State to the reader: live, folded (这一条暂时收起来了), paused, review, removed
 	State string `json:"state"`
 	// Logo: a store's (HY45)
 	Logo string `json:"logo,omitempty"`
+	// ID names it in a card sent in a chat (分享, HY16)
+	ID int64 `json:"id"`
 }
 
 // YpMaskedPhone is one of an entry's numbers, hidden but the last digits.
@@ -712,7 +718,7 @@ func (a *App) YpByCode(ctx context.Context, viewer int64, code, lang string, at 
 	} else if c != nil {
 		from = c.Center
 	}
-	out := &YpPage{YpCard: *e.card(yr, cats, from, time.Now()), Extra: []*YpCatRef{}, Intro: e.Intro, Price: e.PriceNote, Photos: e.Photos,
+	out := &YpPage{ID: e.ID, YpCard: *e.card(yr, cats, from, time.Now()), Extra: []*YpCatRef{}, Intro: e.Intro, Price: e.PriceNote, Photos: e.Photos,
 		Hours: e.Hours, TZ: e.TZ, Website: e.Website, Country: e.Country, PlazaID: e.PlazaID, Confirm: e.ConfirmedAt, Created: e.CreatedAt,
 		ByOthers: !e.own(), PhonesShown: e.PhonesShown, Messengers: []string{}, State: st, Logo: e.Logo}
 	if len(out.Photos) == 0 && e.Cover != "" {
@@ -774,8 +780,12 @@ func (a *App) YpByCode(ctx context.Context, viewer int64, code, lang string, at 
 			}
 		}
 		out.Appeal = viewer != 0 && e.CustomerID != 0 && e.BranchID == 0 && e.ByAdmin == 0 && e.Kind != "person"
+		out.Ask = ypAskable(e) && e.state() == "live"
 		if viewer != 0 {
 			if out.Asked, err = a.myYpClaim(ctx, a.DB, viewer, e.ID); err != nil {
+				return nil, err
+			}
+			if out.AskID, err = ypAskOf(ctx, a.DB, e.ID, viewer); err != nil {
 				return nil, err
 			}
 		}

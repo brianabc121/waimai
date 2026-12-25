@@ -13,7 +13,7 @@ import { timeText } from './strings'
 import VideoTrim from './VideoTrim.vue'
 
 const props = defineProps<{ it: Item }>()
-const emit = defineEmits<{ close: [] }>()
+const emit = defineEmits<{ close: []; sent: [] }>()
 const job = props.it.job, s = props.it.s
 
 const src = ref('')
@@ -39,6 +39,7 @@ function useCut(c: { start: number; end: number }) { trim.value = false; void s.
 function go() {
   if (!canSend.value) return
   send(props.it)
+  emit('sent')
   emit('close')
 }
 async function cancel() {

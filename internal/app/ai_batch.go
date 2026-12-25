@@ -274,7 +274,7 @@ func (a *App) AIBatchPoll(ctx context.Context) (int, error) {
 		done, err := a.readBatch(ctx, g, br)
 		status, msg := "sent", ""
 		switch {
-		case err != nil && (errors.Is(err, errBatchLineGone) || time.Since(o.created) > 30*time.Hour):
+		case err != nil && (errors.Is(err, errBatchLineGone) || time.Since(o.created) > batchPatience(err)):
 			// given up: what waits for its answers is told they will not
 			// come (review 5b80f72 B23-4)
 			status, msg = "failed", shortError(err.Error())
@@ -294,6 +294,16 @@ func (a *App) AIBatchPoll(ctx context.Context) (int, error) {
 		}
 	}
 	return n, nil
+}
+
+// batchPatience is how old a batch may get before it is given up for err:
+// not for want of a model service to ask, while the service at the other end
+// still keeps its answers (review d70f746 B09…B23-13).
+func batchPatience(err error) time.Duration {
+	if errors.Is(err, errBatchNoService) {
+		return 29 * 24 * time.Hour
+	}
+	return 30 * time.Hour
 }
 
 // batchRead is one batch out with the service, and how far it was read.

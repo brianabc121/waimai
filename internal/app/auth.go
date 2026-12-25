@@ -775,13 +775,15 @@ func (a *App) sendCode(ctx context.Context, phone, ip, purpose string, check fun
 		// to wait, not one of its ten. It is still one the address asked
 		// for, and a number is not tried more than ten times a day that way:
 		// asking over and over for numbers the gateway refuses reached the
-		// SMS provider every time (review 21f1e0c B09+B10+B11+B12a-14).
+		// SMS provider every time (review 21f1e0c B09+B10+B11+B12a-14). That
+		// is for the hour, not the day: the gateway down for ten minutes
+		// kept a customer out until tomorrow (review d70f746 B09…B23-9).
 		var recent bool
 		var today, failed, fromIP int
 		if err := tx.QueryRow(ctx, `SELECT
 			EXISTS (SELECT 1 FROM phone_verifications WHERE phone=$1 AND NOT unsent AND created_at > now() - make_interval(secs => $2)),
 			(SELECT count(*) FROM phone_verifications WHERE phone=$1 AND NOT unsent AND created_at > now() - interval '24 hours'),
-			(SELECT count(*) FROM phone_verifications WHERE phone=$1 AND unsent AND created_at > now() - interval '24 hours'),
+			(SELECT count(*) FROM phone_verifications WHERE phone=$1 AND unsent AND created_at > now() - interval '1 hour'),
 			(SELECT count(*) FROM phone_verifications WHERE ip=$3 AND ip <> '' AND created_at > now() - interval '24 hours')`,
 			phone, otpResendInterval.Seconds(), ip).Scan(&recent, &today, &failed, &fromIP); err != nil {
 			return err
@@ -789,8 +791,13 @@ func (a *App) sendCode(ctx context.Context, phone, ip, purpose string, check fun
 		if recent {
 			return Err(http.StatusTooManyRequests, "OTP_WAIT", "please wait a minute before requesting another code")
 		}
-		if today >= OTPDailyPerPhone || failed >= OTPDailyPerPhone || (a.ipCapsOn() && fromIP >= OTPDailyPerIP) {
+		if today >= OTPDailyPerPhone || (a.ipCapsOn() && fromIP >= OTPDailyPerIP) {
 			return Err(http.StatusTooManyRequests, "OTP_DAILY_LIMIT", "too many codes today, please try again tomorrow")
+		}
+		if failed >= OTPDailyPerPhone {
+			e := Err(http.StatusTooManyRequests, "OTP_DAILY_LIMIT", "the codes for this number could not be sent, please try again in an hour")
+			e.Details = map[string]any{"retry": "hour"}
+			return e
 		}
 		// A new code ends the ones before it: an older code must not come
 		// back to life once the newer one has been used.
@@ -876,9 +883,10 @@ func (a *App) useCode(ctx context.Context, tx pgx.Tx, phone, code, purpose strin
 	return err == nil, err
 }
 
-// OTPSentToday is how many verification codes were texted in the last 24 hours.
+// OTPSentToday is how many verification codes were texted in the last 24
+// hours; one that never went out is none (review d70f746 B09…B23-11).
 func (a *App) OTPSentToday(ctx context.Context) (n int, err error) {
-	err = a.DB.QueryRow(ctx, `SELECT count(*) FROM phone_verifications WHERE created_at > now() - interval '24 hours'`).Scan(&n)
+	err = a.DB.QueryRow(ctx, `SELECT count(*) FROM phone_verifications WHERE NOT unsent AND created_at > now() - interval '24 hours'`).Scan(&n)
 	return n, err
 }
 

@@ -108,9 +108,11 @@ export const TEMPLATES = ['new', 'special', 'event', 'closed', 'soldout', ''] as
 // ---- customers ----
 export const storeFeed = (slug: string, offset = 0, brand = 0) =>
   get<FeedPage>(`/stores/${encodeURIComponent(slug)}/posts?offset=${offset}${brand ? '&brand=' + brand : ''}&lang=${encodeURIComponent(document.documentElement.lang || '')}`)
-// opened from a city's plaza, it says when it is there from afar (PLAZA_HEAT_DESIGN §7.3)
-export const postDetail = (id: number) =>
-  get<FeedPost>(`/posts/${id}${reading.city ? `?plaza=${reading.city}${reading.at ? `&lat=${reading.at[0]}&lng=${reading.at[1]}` : ''}` : ''}`)
+// opened from a city's plaza, it says when it is there from afar
+// (PLAZA_HEAT_DESIGN §7.3); from a store's page, a person's or a link it is
+// not in any plaza (review d70f746 F12-6)
+export const postDetail = (id: number, plaza = false) =>
+  get<FeedPost>(`/posts/${id}${plaza && reading.city ? `?plaza=${reading.city}${reading.at ? `&lat=${reading.at[0]}&lng=${reading.at[1]}` : ''}` : ''}`)
 export const likePost = (id: number, on: boolean) => post<{ likes: number; liked: boolean }>(`/posts/${id}/like`, { on })
 export const addComment = (id: number, body: string, replyTo = 0, anyway = false) =>
   post<{ id: number; status: string }>(`/posts/${id}/comments`, { body, reply_to: replyTo, anyway })

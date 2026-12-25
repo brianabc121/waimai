@@ -1258,12 +1258,12 @@ type ReconPacks struct {
 }
 
 func packRecon(ctx context.Context, q Querier, branchID int64, brands []int64, w reconWin, out *ReconPacks) error {
-	if err := q.QueryRow(ctx, `SELECT count(*) FILTER (WHERE `+w.in("o.paid_at")+`), COALESCE(sum(o.pack_paid), 0),
-			COALESCE(sum(o.pack_principal_paid), 0), COALESCE(sum(o.pack_discount_paid), 0)
-		FROM orders o JOIN branches b ON b.id = o.branch_id WHERE `+w.paid()+` AND o.pack_paid > 0`,
-		branchID, w.from, w.to, brands).Scan(&out.Orders, &out.Paid, &out.Principal, &out.Discount); err != nil {
+	paid, err := packsPaid(ctx, q, w, branchID, brands)
+	if err != nil {
 		return err
 	}
+	p := paid[branchID]
+	out.Orders, out.Paid, out.Principal, out.Discount = p.Orders, p.Paid, p.Principal, p.Discount
 	if err := q.QueryRow(ctx, `SELECT COALESCE(sum(r.pack_part), 0) FROM order_refunds r JOIN orders o ON o.id = r.order_id
 		JOIN branches b ON b.id = r.branch_id WHERE r.branch_id = $1 AND `+w.in("r.created_at")+`
 			AND ($4::bigint[] IS NULL OR o.brand_id = ANY($4))`, branchID, w.from, w.to, brands).Scan(&out.Returned); err != nil {

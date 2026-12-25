@@ -2,11 +2,12 @@
 import { onMounted, ref } from 'vue'
 import { get } from '../../api'
 import { t } from '../../i18n'
-import { fmtDate, fmtDateTime, qs } from './util'
+import { fmtBytes, fmtDate, fmtDateTime, qs } from './util'
 
 // What the database spends its time on (docs/PERFORMANCE_DESIGN.md P5).
 interface SlowQuery { query: string; calls: number; mean_ms: number; max_ms: number; total_ms: number; share: number; rows: number }
-interface SlowQueries { on: boolean; jit: boolean; since: string | null; items: SlowQuery[] }
+interface TableSize { name: string; bytes: number; total: number; rows: number; before: number | null; since: string | null }
+interface SlowQueries { on: boolean; jit: boolean; since: string | null; items: SlowQuery[]; tables: TableSize[]; cache: number }
 
 const by = ref<'total' | 'mean'>('total')
 const data = ref<SlowQueries | null>(null)
@@ -58,6 +59,22 @@ const number = (n: number) => n.toLocaleString('en-US', { maximumFractionDigits:
               <td class="right num">{{ number(q.rows) }}</td>
             </tr>
             <tr v-if="!data.items.length"><td colspan="7" class="muted">{{ t('ad.empty') }}</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <!-- how big the tables are and how fast they grow (docs/RECOMPUTE_DESIGN.md CF18) -->
+      <div class="card flush">
+        <div class="head"><h2>{{ t('ad.sq.tables') }}</h2><span class="small muted">{{ t('ad.sq.tables_hint', { size: fmtBytes(data.cache) }) }}</span></div>
+        <table class="data">
+          <thead><tr><th>{{ t('ad.sq.table') }}</th><th class="right">{{ t('ad.sq.table_rows') }}</th><th class="right">{{ t('ad.sq.size') }}</th><th class="right">{{ t('ad.sq.with_files') }}</th><th class="right">{{ t('ad.sq.grew') }}</th></tr></thead>
+          <tbody>
+            <tr v-for="x in data.tables" :key="x.name" data-testid="sq-table">
+              <td class="mono">{{ x.name }}</td>
+              <td class="right num">{{ number(x.rows) }}</td>
+              <td class="right num" :style="x.bytes > data.cache ? 'color:var(--bad)' : ''">{{ fmtBytes(x.bytes) }}</td>
+              <td class="right num">{{ fmtBytes(x.total) }}</td>
+              <td class="right num">{{ x.before === null || !x.since ? '—' : t('ad.sq.since_day', { size: (x.total < x.before ? '−' : '+') + fmtBytes(Math.abs(x.total - x.before)), day: x.since }) }}</td>
+            </tr>
           </tbody>
         </table>
       </div>

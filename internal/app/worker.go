@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"encoding/hex"
+	"errors"
 	"os"
 	"strings"
 	"sync"
@@ -62,6 +63,8 @@ var workerTasks = []struct {
 	{"member_totals", workerTick},
 	{"fee_months", cleanupInterval},
 	{"stored_check", storedCheckInterval},
+	{"order_money", storedCheckInterval},
+	{"growth", storedCheckInterval},
 	{"opening_reminders", cleanupInterval},
 	{"new_stores", cleanupInterval},
 	{"ai_relay_check", relayCheckInterval},
@@ -183,6 +186,7 @@ type Worker struct {
 	lastCleanup     time.Time
 	lastBooks       time.Time
 	lastStored      time.Time
+	lastNight       time.Time
 	lastAttribution time.Time
 	lastTrips       time.Time
 	lastDomains     time.Time
@@ -214,6 +218,24 @@ func (a *App) NewWorker(logf func(string, ...any), embedded bool) *Worker {
 
 // Instance is the id this worker reports its heartbeat under.
 func (w *Worker) Instance() string { return w.instance }
+
+// taskSteps makes one task of a few that have nothing to do with each other:
+// each runs whatever became of those before it (review d70f746 B09…B23-8:
+// one bad row of the statistics kept customers' numbers from being hidden).
+func taskSteps(steps ...func(context.Context) (int, error)) func(context.Context) (int, error) {
+	return func(ctx context.Context) (int, error) {
+		n := 0
+		var failed []error
+		for _, step := range steps {
+			k, err := step(ctx)
+			n += k
+			if err != nil {
+				failed = append(failed, err)
+			}
+		}
+		return n, errors.Join(failed...)
+	}
+}
 
 // runTask runs one periodic task and records the outcome. Recording is best
 // effort: a failure to write the status never stops the task loop.
@@ -276,6 +298,7 @@ func (w *Worker) Tick(ctx context.Context) {
 	w.tickSlow(ctx)
 	w.tickBooks(ctx)
 	w.tickStored(ctx)
+	w.tickNight(ctx)
 	w.tickOrders(ctx)
 }
 
@@ -375,6 +398,17 @@ func (w *Worker) tickStored(ctx context.Context) {
 		w.runTask(ctx, "stored_check", w.app.StoredCheckDue)
 		w.lastStored = time.Now()
 	}
+}
+
+// tickNight is the lane of the checks that go over a lot at night, once each
+// (docs/RECOMPUTE_DESIGN.md CF13): it may take minutes and nothing waits for it.
+func (w *Worker) tickNight(ctx context.Context) {
+	if time.Since(w.lastNight) <= cleanupInterval {
+		return
+	}
+	w.runTask(ctx, "order_money", w.app.OrderMoneyDue)
+	w.runTask(ctx, "growth", w.app.GrowthDue)
+	w.lastNight = time.Now()
 }
 
 // tickSlow is the loop of the housekeeping that may take a while; the
@@ -488,27 +522,9 @@ func (w *Worker) tickSlow(ctx context.Context) {
 		// cities whose middles are close merge by themselves (docs/PLAZA_RADIUS_DESIGN.md §5.3)
 		w.runTask(ctx, "plaza_merge", a.AutoMergePlazas)
 		// and the groups customers made whose time has come (docs/USER_GROUP_DESIGN.md §14.5)
-		w.runTask(ctx, "group_brake", func(ctx context.Context) (int, error) {
-			n, err := a.GroupBrake(ctx)
-			if err != nil {
-				return n, err
-			}
-			m, err := a.OwnGroupSweep(ctx)
-			if err != nil {
-				return n + m, err
-			}
-			// and their group orders nobody placed in time (ZQ29)
-			k, err := a.GroupOrderSweep(ctx)
-			return n + m + k, err
-		})
-		w.runTask(ctx, "geo_city", func(ctx context.Context) (int, error) {
-			n, err := a.MakeCityLists(ctx)
-			if err != nil {
-				return n, err
-			}
-			m, err := a.MakeCityReports(ctx)
-			return n + m, err
-		})
+		// and their group orders nobody placed in time (ZQ29)
+		w.runTask(ctx, "group_brake", taskSteps(a.GroupBrake, a.OwnGroupSweep, a.GroupOrderSweep))
+		w.runTask(ctx, "geo_city", taskSteps(a.MakeCityLists, a.MakeCityReports))
 		w.runTask(ctx, "geo_check", a.GeoCheckDue)
 		w.runTask(ctx, "parcel_clock", func(ctx context.Context) (int, error) { return 0, a.ParcelClock(ctx) })
 		w.runTask(ctx, "parcel_receivers", func(ctx context.Context) (int, error) { return 0, a.forgetReceivers(ctx) })
@@ -522,14 +538,9 @@ func (w *Worker) tickSlow(ctx context.Context) {
 		w.runTask(ctx, "rota_open_notice", a.RotaOpenNotice)
 		w.runTask(ctx, "stock_daily", a.StockDaily)
 		w.runTask(ctx, "stock_alerts", a.StockAlerts)
-		w.runTask(ctx, "open_api_roll", func(ctx context.Context) (int, error) {
-			if err := a.RollOpenStats(ctx); err != nil {
-				return 0, err
-			}
-			// and the platforms' customers' numbers and doors, kept to
-			// deliver their orders, hidden once those are 30 days over
-			return a.MaskPushContacts(ctx)
-		})
+		// and the platforms' customers' numbers and doors, kept to deliver
+		// their orders, hidden once those are 30 days over
+		w.runTask(ctx, "open_api_roll", taskSteps(func(ctx context.Context) (int, error) { return 0, a.RollOpenStats(ctx) }, a.MaskPushContacts))
 		w.runTask(ctx, "open_key_remind", a.RemindOpenKeys)
 		w.runTask(ctx, "yp_sweep", a.SweepYp)
 		w.lastCleanup = time.Now()
@@ -553,13 +564,13 @@ func (w *Worker) Stop() {
 
 // RunWorker loops until ctx is cancelled: the order timers and the heartbeat
 // in one loop, the quick jobs (texts, pushes, alerts) in another, the
-// housekeeping in a third, and the money books, the long jobs and the media
-// in their own.
+// housekeeping in a third, and the money books, the kept numbers, the
+// nightly checks, the long jobs and the media in their own.
 func (a *App) RunWorker(ctx context.Context, logf func(string, ...any), embedded bool) {
 	w := a.NewWorker(logf, embedded)
 	defer w.Stop()
 	var lanes sync.WaitGroup
-	for _, tick := range []func(context.Context){w.tickJobs, w.tickSlow, w.tickBooks, w.tickStored, w.tickLong, w.tickMedia, w.tickVideo} {
+	for _, tick := range []func(context.Context){w.tickJobs, w.tickSlow, w.tickBooks, w.tickStored, w.tickNight, w.tickLong, w.tickMedia, w.tickVideo} {
 		lanes.Go(func() { loop(ctx, tick) })
 	}
 	loop(ctx, w.tickOrders)

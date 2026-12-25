@@ -34,7 +34,7 @@ async function load() {
   const n = ++seq
   error.value = ''
   try {
-    const p = await postDetail(Number(props.id))
+    const p = await postDetail(Number(props.id), src === 'plaza')
     if (n !== seq) return
     post.value = p
     postEvent(p.id, 'open', src)

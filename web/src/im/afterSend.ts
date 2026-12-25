@@ -1,13 +1,12 @@
-// What stays in the box once a message was sent, where the box is kept until
-// the server answers. No Vue, no DOM (tests/aftersend.test.mjs).
+// The box a message is written in, where what is sent leaves it at once and
+// comes back if it did not go. No Vue, no DOM (tests/aftersend.test.mjs).
 
-// leftAfter: the words typed after the ones sent, while they went. The box
-// as it was when sent: empty. The same words with more after them: the more
-// stays (the sent words stayed in front of them, to be sent a second time:
-// review 21f1e0c F11a+F11b-6). Anything else, the words rewritten meanwhile:
-// left as the person has them.
-export function leftAfter(now: string, sent: string): string {
-  if (now === sent) return ''
-  if (sent && now.startsWith(sent)) return now.slice(sent.length).replace(/^\s+/, '')
-  return now
+// backIn: the words that did not go are in the box again, before those typed
+// meanwhile. The box used to keep the words until the server answered and
+// then took away what they began with: someone who had cleared it and written
+// a new message beginning the same lost its beginning (review d70f746
+// F10a-10; before it, review 21f1e0c F11a+F11b-6).
+export function backIn(now: string, sent: string): string {
+  if (!now.trim()) return sent
+  return sent + '\n' + now
 }

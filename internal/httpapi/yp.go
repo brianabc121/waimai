@@ -44,6 +44,19 @@ func (s *Server) ypRoutes(api, auth, admin *gin.RouterGroup) {
 	api.POST("/yp/entries/:code/claim-ask", w, s.askYpClaim)
 	api.POST("/yp/entries/:code/number-code", s.limit(s.otpLimit), s.ypNumberCode)
 	api.POST("/yp/entries/:code/number", w, s.complainYpNumber)
+	// 站内咨询 (yp_ask.go): a conversation of an entry, as the deals' (market.go)
+	api.POST("/yp/entries/:code/ask", w, s.ypAskStart)
+	api.GET("/customer/yp-asks/:id", s.ypAskView)
+	api.POST("/customer/yp-asks/:id/messages", w, s.ypAskSend)
+	api.POST("/customer/yp-asks/:id/messages/:mid/recall", w, s.dealRecallBy(s.ypAskThread))
+	api.PUT("/customer/yp-asks/:id/messages/:mid/reaction", w, s.dealReactBy(s.ypAskThread))
+	api.GET("/customer/yp-asks/:id/messages/:mid/receipt", s.dealReceipt(s.ypAskThread))
+	api.POST("/customer/yp-asks/:id/reacts-seen", s.dealReactsSeen(s.ypAskThread))
+	api.POST("/customer/yp-asks/:id/photo", w, s.ypAskPhoto)
+	api.POST("/customer/yp-asks/:id/read", s.ypAskRead)
+	api.POST("/customer/yp-asks/:id/block", w, s.ypAskBlock)
+	api.POST("/customer/yp-asks/:id/report", s.limit(s.reportLimit), s.ypAskReport)
+	api.POST("/customer/yp-asks/:id/typing", w, s.ypAskTyping)
 
 	// a store's (HY44): 市场营销 → 黄页, for those who write its posts
 	b := "/merchant/branches/:bid/yp"
@@ -573,4 +586,100 @@ func (s *Server) storeClaimYp(c *gin.Context) {
 	}
 	out, err := s.App.ClaimYpForStore(c, bid, currentUser(c).ID, in.BrandID, strings.ToUpper(in.Code))
 	reply(c, out, err)
+}
+
+// ---- 站内咨询 ----
+
+func (s *Server) ypAskStart(c *gin.Context) {
+	cu, ok := s.me(c)
+	var in app.DealIn
+	if !ok || !bind(c, &in) {
+		return
+	}
+	if in.Lang == "" {
+		in.Lang = reqLang(c)
+	}
+	out, err := s.App.StartYpAsk(c, cu.ID, c.Param("code"), in)
+	reply(c, out, err)
+}
+
+// ypAskThread is the customer and the conversation of an entry of the path, theirs.
+func (s *Server) ypAskThread(c *gin.Context) (app.DealParty, int64, bool) {
+	cu, id, ok := s.myDealID(c)
+	if !ok {
+		return app.DealParty{}, 0, false
+	}
+	if _, err := s.App.MyYpAskThread(c, cu, id); err != nil {
+		fail(c, err)
+		return app.DealParty{}, 0, false
+	}
+	return app.DealParty{CustomerID: cu}, id, true
+}
+
+func (s *Server) ypAskView(c *gin.Context) {
+	if cu, id, ok := s.myDealID(c); ok {
+		out, err := s.App.YpAskOf(c, cu, id, queryInt(c, "before"))
+		reply(c, out, err)
+	}
+}
+
+func (s *Server) ypAskSend(c *gin.Context) {
+	cu, id, ok := s.myDealID(c)
+	var in app.DealIn
+	if !ok || !bind(c, &in) {
+		return
+	}
+	if in.Lang == "" {
+		in.Lang = reqLang(c)
+	}
+	out, err := s.App.SendYpAsk(c, cu, id, in)
+	reply(c, out, err)
+}
+
+func (s *Server) ypAskPhoto(c *gin.Context) {
+	cu, id, ok := s.myDealID(c)
+	var in app.DealPhotoIn
+	if !ok || !bind(c, &in) {
+		return
+	}
+	out, err := s.App.SendYpAskPhoto(c, cu, id, in)
+	reply(c, out, err)
+}
+
+func (s *Server) ypAskRead(c *gin.Context) {
+	p, id, ok := s.ypAskThread(c)
+	if !ok {
+		return
+	}
+	if to, ok := readUpTo(c); ok {
+		r, err := s.App.ReadDeal(c, p, id, to)
+		reply(c, r, err)
+	}
+}
+
+func (s *Server) ypAskBlock(c *gin.Context) {
+	cu, id, ok := s.myDealID(c)
+	var in struct {
+		On bool `json:"on"`
+	}
+	if !ok || !bind(c, &in) {
+		return
+	}
+	reply(c, gin.H{"ok": true}, s.App.BlockYpAsk(c, cu, id, in.On))
+}
+
+func (s *Server) ypAskReport(c *gin.Context) {
+	p, _, ok := s.ypAskThread(c)
+	var in dealReport
+	if !ok || !bind(c, &in) {
+		return
+	}
+	reply(c, gin.H{"ok": true}, s.App.ReportHire(c, app.Reporter{CustomerID: p.CustomerID},
+		app.ReportIn{Kind: "deal", ID: in.MessageID, Reason: in.Reason, Note: in.Note}))
+}
+
+func (s *Server) ypAskTyping(c *gin.Context) {
+	if cu, id, ok := s.myDealID(c); ok {
+		reply(c, gin.H{"ok": true}, s.App.CustomerTyping(typingCtx(c), cu, app.InboxYp, id))
+	}
 }

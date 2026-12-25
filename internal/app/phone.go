@@ -142,10 +142,24 @@ func phoneSearch(raw string) string {
 	return d
 }
 
+// phoneLook is phoneSearch for a list searched by a part of a number
+// (phoneHas): half a number written with 00 and its code may as well be the
+// end of one typed as it is ("006301" of +63 917 900 6301), so both are
+// looked for then, "a|b" (review d70f746 B38…-9: only the first was).
+func phoneLook(raw string) string {
+	d := phoneSearch(raw)
+	if all := phone.Digits(raw); d != "" && strings.HasPrefix(all, "00") && all != d && !strings.ContainsAny(raw, "+＋") {
+		return d + "|" + all
+	}
+	return d
+}
+
 // phoneHas is the condition that the number in col holds what param (a
-// phoneSearch) says: nothing when it is "".
+// phoneLook) says, either of the two when there are two: nothing when it
+// is "".
 func phoneHas(col, param string) string {
-	return `(` + param + ` <> '' AND ` + col + ` LIKE '%' || ` + param + ` || '%')`
+	return `(` + param + ` <> '' AND (` + col + ` LIKE '%' || split_part(` + param + `, '|', 1) || '%'
+		OR split_part(` + param + `, '|', 2) <> '' AND ` + col + ` LIKE '%' || split_part(` + param + `, '|', 2) || '%'))`
 }
 
 // What a number is for, for code where a variable is called phone.
