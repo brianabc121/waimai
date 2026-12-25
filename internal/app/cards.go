@@ -53,12 +53,13 @@ func cardOK(r CardRef) bool {
 }
 
 // cardTidy keeps only what a card of its kind has: an order card its number,
-// a meetup's card the code of its link (HZ32), the others no number.
+// a meetup's card the code of its link (HZ32), a home's the code of its page
+// (HOMES_DESIGN FY18), the others no number.
 func cardTidy(r *CardRef) {
 	switch {
 	case r.K == "order":
 		r.ID, r.B = 0, 0
-	case r.K == "meetup":
+	case r.K == "meetup" || r.K == "house":
 		if !meetupCodeOK(r.N) {
 			r.N = ""
 		}
@@ -99,6 +100,9 @@ var cardKinds = map[string]bool{
 	// an entry of the directory (docs/YELLOW_PAGES_DESIGN.md HY16): on its
 	// post, and passed on by a customer in a chat or one of their groups
 	"yp": true,
+	// a home (docs/HOMES_DESIGN.md FY18): copied from its page into a chat,
+	// a store's own sent by it, and on its post in the feed (FY29)
+	"house": true,
 	// a 商家拼单 and a 顾客拼单 on a post in the plaza
 	// (docs/MERCHANT_GROUP_ORDER_DESIGN.md GC7): never sent in a chat
 	"run": true, "gorder": true,
@@ -112,9 +116,9 @@ var cardKinds = map[string]bool{
 // what a store sells; the platform also a platform coupon it has just
 // given the customer (§7.4).
 var cardsFor = map[string][]string{
-	"customer": {"item", "coupon", "mycoupon", "order", "loc", "listing", "news", "meetup", "yp", "helper"},
-	"store":    {"item", "promo", "coupon", "tier", "store", "order", "group", "job", "svc", "meetup", "helper"},
-	"platform": {"item", "promo", "coupon", "tier", "store", "order", "pcoupon", "listing", "job", "news", "svc", "meetup"},
+	"customer": {"item", "coupon", "mycoupon", "order", "loc", "listing", "news", "meetup", "yp", "house", "helper"},
+	"store":    {"item", "promo", "coupon", "tier", "store", "order", "group", "job", "svc", "meetup", "house", "helper"},
+	"platform": {"item", "promo", "coupon", "tier", "store", "order", "pcoupon", "listing", "job", "news", "svc", "meetup", "house"},
 }
 
 // readCards checks a message's cards have the shape this system knows: 1 to
@@ -275,6 +279,12 @@ func (a *App) cardSendable(ctx context.Context, q Querier, s cardScope, r CardRe
 			AND coalesce((SELECT mode FROM group_countries WHERE country_code = b.country_code), 'open') <> 'closed')`, r.ID, scope).Scan(&ok)
 	case "listing": // cards_market.go
 		err = q.QueryRow(ctx, listingSendableSQL, r.ID).Scan(&ok)
+	case "house": // homes_feed.go: anyone's that is out; a store its own
+		var store int64
+		if s.Sender == "store" {
+			store = s.BranchID
+		}
+		err = q.QueryRow(ctx, houseSendableSQL, r.ID, store).Scan(&ok)
 	case "job":
 		err = q.QueryRow(ctx, jobSendableSQL, r.ID, scope).Scan(&ok)
 	case "news": // news_read.go
@@ -415,6 +425,9 @@ type CardView struct {
 	Meetup *MeetupCard `json:"meetup,omitempty"`
 	// an entry of the directory (yp_read.go), Code its page's
 	Yp *YpCard `json:"yp,omitempty"`
+	// a home (homes_feed.go): Code its page's, Unit "month" for a rent,
+	// Status its phase (open, talking, done, off, expired)
+	House *HouseCardBit `json:"house,omitempty"`
 	// a group order in the plaza (plaza_runs.go): a 商家拼单 as the fan
 	// groups' card shows it, a 顾客拼单 with nothing of who owes what;
 	// StoreNo builds the store's own address its link is on
@@ -474,7 +487,7 @@ func (a *App) cardViewsAll(ctx context.Context, v CardViewer, refs []CardRef, la
 		{"item", a.viewItems}, {"promo", a.viewPromos}, {"coupon", a.viewClaims}, {"tier", a.viewTiers},
 		{"store", a.viewStores}, {"order", a.viewOrders}, {"mycoupon", a.viewMyCoupons}, {"pcoupon", a.viewPlatformCoupons}, {"loc", a.viewLocations},
 		{"group", a.viewGroupCards}, {"listing", a.viewListings}, {"job", a.viewJobs}, {"news", a.viewNews},
-		{"svc", a.viewServiceCards}, {"meetup", a.viewMeetups}, {"yp", a.viewYps}, {"run", a.viewRunCards}, {"gorder", a.viewGOrderCards},
+		{"svc", a.viewServiceCards}, {"meetup", a.viewMeetups}, {"yp", a.viewYps}, {"house", a.viewHouses}, {"run", a.viewRunCards}, {"gorder", a.viewGOrderCards},
 		{"helper", a.viewHelperCards},
 	}
 	for _, s := range steps {

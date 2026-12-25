@@ -32,11 +32,13 @@ import (
 const ypStoreExtras = 3
 
 // ypStoreLiveSQL: a store (b, of the merchant m) whose brands are in the
-// directory: opened (or one that only hires, which never opens, HY48),
+// directory: opened (or one that only hires, which never opens, HY48; or a
+// real estate agency's, which lists homes and never opens, §23.7 of
+// docs/HOMES_DESIGN.md),
 // on the map, not suspended, its licences checked where its trade needs
 // them (as the mall and the plaza).
 const ypStoreLiveSQL = `b.deleted_at IS NULL AND b.lat IS NOT NULL AND b.lng IS NOT NULL AND m.deleted_at IS NULL AND m.status = 'active'
-	AND (b.opened_at IS NOT NULL OR 'hire' = ANY (b.service_modes)) AND ` + licensedSQL
+	AND (b.opened_at IS NOT NULL OR 'hire' = ANY (b.service_modes) OR 'homes' = ANY (b.service_modes)) AND ` + licensedSQL
 
 // ypStoreFrom joins a brand (br) to its store (b) and merchant (m).
 const ypStoreFrom = ` FROM brands br JOIN branches b ON b.id = br.branch_id JOIN merchants m ON m.id = b.merchant_id`

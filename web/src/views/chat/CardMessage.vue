@@ -17,6 +17,7 @@ import { dayLabel } from '../../service'
 import '../service/svcStrings'
 import { catLook, countText, phaseText, placeText, progressText, whenText } from '../../meetups'
 import { catName, openText, whereText, ypIcon, ypTone } from '../../yp'
+import { houseCardPrice, houseCardShape, houseCardTag } from '../../homesNav'
 // a group order on a post in the plaza: only posts carry one
 const RunPostCard = defineAsyncComponent(() => import('../runs/RunPostCard.vue'))
 
@@ -52,6 +53,7 @@ const did = computed(() => {
 })
 const go = (v: CardView) => { if (props.viewer === 'customer' && !dead(v) && !loading(v)) emit('go', v) }
 const stateWord = (v: CardView) => v.state === 'ok' ? '' : v.k === 'listing' && v.state === 'ended' ? t('cm.state_listing_ended')
+  : v.k === 'house' && v.state === 'ended' ? t('cm.state_house_ended')
   : v.k === 'job' && v.state === 'gone' ? t('cm.state_job_gone') : t('cm.state_' + v.state)
 const forWord = (v: CardView) => v.for ? t('cm.for_' + v.for) : ''
 const day = (s?: string) => s ? s.slice(5, 10) : ''
@@ -219,6 +221,20 @@ const svcStatus = (v: CardView) => v.status?.startsWith('svc_') ? t('bk.st.' + v
             </template>
           </span>
         </button>
+        <!-- a home to rent or sell (docs/HOMES_DESIGN.md FY18): read as it is now, its first photo -->
+        <button v-else-if="v.k === 'house'" type="button" class="cm-card cm-item cm-house" :class="{ off: v.state !== 'ok' }" data-testid="card-house" :data-state="v.state" :data-code="v.code" @click="go(v)">
+          <span class="pic"><img v-small="250" v-if="v.pic" :src="v.pic" alt="" loading="lazy" /><i v-else>🏠</i>
+            <em v-if="stateWord(v)" class="st">{{ stateWord(v) }}</em></span>
+          <span class="body">
+            <i class="kd">{{ v.house ? houseCardTag(v.house) : t('cm.kind_house').replace(/[[\]]/g, '') }}</i>
+            <b class="nm">{{ v.name || t('cm.gone') }}</b>
+            <template v-if="v.house">
+              <b class="pr" data-testid="card-house-price">{{ houseCardPrice(v) }}</b>
+              <small class="sub">{{ [houseCardShape(v.house), v.where].filter(Boolean).join(' · ') }}</small>
+              <span v-if="!many && viewer === 'customer' && v.state === 'ok'" class="btn small primary go">{{ t('cm.see_house') }}</span>
+            </template>
+          </span>
+        </button>
         <!-- a group order on a post in the plaza (docs/MERCHANT_GROUP_ORDER_DESIGN.md GC7) -->
         <RunPostCard v-else-if="v.k === 'run' || v.k === 'gorder'" :v="v" :customer="viewer === 'customer'" @go="go(v)" />
         <!-- a store's job -->
@@ -347,6 +363,9 @@ const svcStatus = (v: CardView) => v.status?.startsWith('svc_') ? t('bk.st.' + v
 .cm-meetup .when { color: #a02c20; font-weight: 600; }
 .cm-yp .kd { font-style: normal; font-size: 11px; color: #6b4a1f; background: #f3e3c6; border-radius: 5px; padding: 0 6px; width: fit-content; }
 .cm-yp .pic i { font-size: 34px; font-weight: 400; }
+.cm-house .kd { font-style: normal; font-size: 11px; color: #fff; background: #2f6f5e; border-radius: 5px; padding: 0 6px; width: fit-content; }
+.cm-house .pic i { font-size: 34px; font-style: normal; }
+.cm-house .pr { color: var(--red); font-size: 15px; }
 .cm-order .go-l { color: #a02c20; }
 /* small: the card waiting above the box, or the one just copied — a line, no buttons */
 .small .cm-card { cursor: default; }

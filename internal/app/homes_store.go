@@ -507,6 +507,8 @@ type StoreHouse struct {
 	// Missing: what a reader asks for that is not there (FY53): video,
 	// assoc (no word on the association dues), photos (under eight), move_in, plans
 	Missing []string `json:"missing"`
+	// PostID: its post in the feed, once sent there (FY29)
+	PostID int64 `json:"post_id,omitempty"`
 }
 
 // HouseStats are how many looked, kept, asked and saw the number (FY57).
@@ -600,7 +602,8 @@ func (a *App) StoreHouses(ctx context.Context, branchID int64, q StoreHouseQuery
 			(SELECT count(*) FROM deal_threads t WHERE t.house_id = h.id AND t.opened_at > now() - interval '7 days'),
 			(SELECT count(DISTINCT x.customer_id) FROM house_reveals x WHERE x.house_id = h.id AND x.at > now() - interval '7 days'),
 			(SELECT coalesce(sum(t.other_unread), 0) FROM deal_threads t WHERE t.house_id = h.id),
-			jsonb_array_length(h.photos), jsonb_array_length(h.videos), h.fees->'assoc'->>'how', h.move_in IS NULL AND h.deal = 'rent'
+			jsonb_array_length(h.photos), jsonb_array_length(h.videos), h.fees->'assoc'->>'how', h.move_in IS NULL AND h.deal = 'rent',
+			coalesce((SELECT p.id FROM posts p WHERE p.house_id = h.id), 0)
 		FROM house_listings h LEFT JOIN users u ON u.id = h.agent_user_id
 		WHERE h.branch_id=$1 AND h.status <> 'deleted'`+where+` ORDER BY h.id DESC LIMIT `+arg(storeHousePage+1)+` OFFSET `+arg(q.Offset), args...)
 	if err != nil {
@@ -613,7 +616,7 @@ func (a *App) StoreHouses(ctx context.Context, branchID int64, q StoreHouseQuery
 		var assoc *string
 		var noMove bool
 		c, err := scanHouseCardWith(row, &s.Status, &s.Flags, &s.ExpiresAt, &s.AgentID, &s.AgentName, &s.Week.Views, &s.Week.Favs, &s.Week.Chats,
-			&s.Week.Reveals, &s.Unread, &photos, &videos, &assoc, &noMove)
+			&s.Week.Reveals, &s.Unread, &photos, &videos, &assoc, &noMove, &s.PostID)
 		if err != nil {
 			return nil, err
 		}
@@ -1084,6 +1087,8 @@ type BrandHousesOut struct {
 	Total int          `json:"total"`
 	// StoreNo: the brand's license number, where it gave one
 	StoreNo *HouseLicense `json:"store_no,omitempty"`
+	// Seen: its visits of 90 days and what they said (FY40)
+	Seen *HouseBrandSeen `json:"seen,omitempty"`
 }
 
 // BrandHouses lists the homes of a brand that are out, wherever they are,
@@ -1116,6 +1121,9 @@ func (a *App) BrandHouses(ctx context.Context, brandID, viewer int64, offset int
 	}
 	out.Homes = list
 	if err := dressHouses(ctx, a.DB, viewer, list); err != nil {
+		return nil, err
+	}
+	if out.Seen, err = houseBrandSeen(ctx, a.DB, brandID); err != nil {
 		return nil, err
 	}
 	var country, number string

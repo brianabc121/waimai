@@ -76,6 +76,9 @@ type YpRules struct {
 	ReservedWords []string `json:"reserved_words"`
 	BannedWords   []string `json:"banned_words"`
 	HeldWords     []string `json:"held_words"`
+	// HomesWords: a home to rent or sell is listed in 房屋, not here (HY50,
+	// docs/HOMES_DESIGN.md §23.7); a real estate agency's entry is not asked
+	HomesWords []string `json:"homes_words"`
 }
 
 func defaultYpRules() YpRules {
@@ -91,6 +94,9 @@ func defaultYpRules() YpRules {
 			"减肥药", "处方药", "枪支", "管制刀具", "查人", "查开房", "黑客"},
 		HeldWords: []string{"先付定金", "先交定金", "付定金", "押金", "先转账", "预付", "保下签", "包下签", "下签", "返现",
 			"加我领", "推荐送", "推荐有礼", "好评返现", "点赞领", "点赞送"},
+		HomesWords: []string{"房屋出租", "房间出租", "单间出租", "整套出租", "整租", "合租", "招租", "转租", "床位出租", "求租",
+			"一房一厅", "两房一厅", "房子出售", "房屋出售", "卖房", "room for rent", "unit for rent", "condo for rent", "condo for sale",
+			"house for rent", "house for sale", "bedspace", "for lease"},
 	}
 }
 
@@ -110,7 +116,7 @@ func (r YpRules) check() error {
 	case !in(r.FlagMin, 1, 20), !in(r.FlagDays, 1, 60), !in(r.HeldRecs, 1, 10000), !in(r.AgeMin, 13, 21), !in(r.NewDays, 1, 90):
 		return ErrValidation("numbers out of range")
 	}
-	for _, l := range [][]string{r.ReservedWords, r.BannedWords, r.HeldWords} {
+	for _, l := range [][]string{r.ReservedWords, r.BannedWords, r.HeldWords, r.HomesWords} {
 		if len(l) > 500 {
 			return ErrValidation("500 words at most a list")
 		}
@@ -152,7 +158,7 @@ func (a *App) SaveYpRules(ctx context.Context, actor AdminActor, r YpRules) (YpR
 		}
 		return out
 	}
-	r.ReservedWords, r.BannedWords, r.HeldWords = clean(r.ReservedWords), clean(r.BannedWords), clean(r.HeldWords)
+	r.ReservedWords, r.BannedWords, r.HeldWords, r.HomesWords = clean(r.ReservedWords), clean(r.BannedWords), clean(r.HeldWords), clean(r.HomesWords)
 	if err := r.check(); err != nil {
 		return r, err
 	}

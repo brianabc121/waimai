@@ -27,6 +27,7 @@ import OpsBadge from '../ops/OpsBadge.vue'
 import { lvRing } from '../../level/look'
 import { runLeft, runOpen, runTitle } from '../../runs'
 import '../../plazaRuns'
+import { houseCardPrice, houseCardShape, houseCardTag } from '../../homesNav'
 
 // src: the plaza, or a person's page (§5.3)
 const props = defineProps<{ post: FeedPost; src?: 'plaza' | 'person'; far?: boolean }>()
@@ -47,6 +48,8 @@ const look = computed(() => meetup.value ? catLook(meetup.value.category) : null
 // a directory entry sent to the feed (docs/YELLOW_PAGES_DESIGN.md HY26): the
 // entry stands for it, its first photo or its category's look, and opens its page
 const yp = computed(() => meetup.value ? undefined : p.value.cards.find(c => c.k === 'yp'))
+// a home sent to the feed (docs/HOMES_DESIGN.md FY29): its first photo, price and rooms stand for it
+const house = computed(() => p.value.media.length ? undefined : p.value.cards.find(c => c.k === 'house'))
 // a group order passed on to the plaza (docs/MERCHANT_GROUP_ORDER_DESIGN.md
 // GC7): its picture, where and when, how it goes now; over, greyed
 const goCard = computed(() => p.value.cards.find(c => c.k === 'run' || c.k === 'gorder'))
@@ -91,6 +94,12 @@ const to = computed(() => meetup.value ? meetupPath(meetup.value) : yp.value?.co
         <em>{{ t('yp.nav') }}</em></span>
       <span class="mtx"><small v-if="yp.yp">{{ catName(yp.yp.category) }}</small><b>{{ yp.name }}</b><small v-if="yp.yp?.tagline" class="pg">{{ yp.yp.tagline }}</small></span>
     </div>
+    <div v-else-if="house" class="mtp hs" data-testid="card-house" :data-code="house.code" :data-state="house.state" :class="{ off: house.state !== 'ok' }">
+      <span class="mcv"><img v-small="190" v-if="house.pic" :src="house.pic" alt="" loading="lazy" decoding="async" /><i v-else aria-hidden="true">🏠</i>
+        <em>{{ house.house ? houseCardTag(house.house) : t('fy.nav') }}</em></span>
+      <span class="mtx"><small>{{ house.state === 'ok' ? houseCardPrice(house) : t('fy.pin.ph.' + (house.status === 'done' ? 'done' : 'off')) }}</small><b>{{ house.name }}</b>
+        <small v-if="house.house" class="pg">{{ houseCardShape(house.house) }}</small></span>
+    </div>
     <div v-else-if="cover" class="cv" :style="{ aspectRatio: String(cover.ratio) }">
       <img v-small="190" :src="cover.url" alt="" loading="lazy" decoding="async" />
       <i v-if="p.media[0]?.t === 'video'" class="play" aria-hidden="true"><svg viewBox="0 0 24 24" width="18" height="18"><path d="M8 5.5v13l11-6.5z" fill="currentColor" /></svg></i>
@@ -109,7 +118,7 @@ const to = computed(() => meetup.value ? meetupPath(meetup.value) : yp.value?.co
       <span v-if="tagName" class="ordered in" data-testid="card-ordered">{{ t('pz.ordered', { name: tagName }) }}</span></div>
     <i v-if="p.coupon" class="coupon" data-testid="card-coupon">{{ t('pz.coupon') }}</i>
     <i v-else-if="goCard && cover" class="coupon" data-testid="card-go-mark">{{ t('gc.kind') }}</i>
-    <p v-if="(cover || news || meetup || goCard) && p.body" class="title">{{ p.body }}</p>
+    <p v-if="(cover || news || meetup || goCard || house) && p.body" class="title">{{ p.body }}</p>
     <span v-if="p.followed && !checking" class="hotb fo" data-testid="card-followed">{{ t('fo.badge') }}</span>
     <span v-else-if="hot && !checking" class="hotb" :class="p.hot" data-testid="card-hot">
       <svg v-if="p.hot === 'hot'" viewBox="0 0 24 24" width="11" height="11" aria-hidden="true"><path fill-rule="evenodd" clip-rule="evenodd" d="M12.963 2.286a.75.75 0 0 0-1.071-.136 9.742 9.742 0 0 0-3.539 6.177A7.547 7.547 0 0 1 6.648 6.61a.75.75 0 0 0-1.152-.082A9 9 0 1 0 15.68 4.534a7.46 7.46 0 0 1-2.717-2.248zM15.75 14.25a3.75 3.75 0 1 1-7.313-1.172c.628.465 1.35.81 2.133 1a5.99 5.99 0 0 1 1.925-3.545 3.75 3.75 0 0 1 3.255 3.717z" fill="currentColor" /></svg>{{ hot }}</span>
@@ -146,6 +155,8 @@ const to = computed(() => meetup.value ? meetupPath(meetup.value) : yp.value?.co
 .mtx { display: grid; gap: 2px; padding: 8px 10px; }
 .mtx small { font-size: 12px; color: var(--red); font-weight: 600; }
 .mtx small.pg { color: #8a6d4f; font-weight: 400; }
+.hs .mcv em { background: #2f6f5e; color: #fff; }
+.hs.off .mtx small, .hs.off .mtx b { color: #9b8b7d; }
 .mtx b { font-size: 14px; line-height: 1.45; display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .nws img { display: block; width: 100%; aspect-ratio: 16 / 9; object-fit: cover; }
 .nws span { display: block; padding: 8px 10px; font-size: 14px; font-weight: 600; line-height: 1.45; display: -webkit-box; -webkit-line-clamp: 3; line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }

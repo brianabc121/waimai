@@ -283,9 +283,12 @@ func (a *App) UnfurlCard(ctx context.Context, v CardViewer, raw string, ownHosts
 	}
 	var ref CardRef
 	mk, isMarket := marketLinkCard(path)
+	hk, isHouse := houseLinkCard(ctx, a.DB, path)
 	switch {
 	case isMarket && own && !site.OwnSite():
 		ref = mk
+	case isHouse && own && !site.OwnSite():
+		ref = hk
 	case path == "/me/coupons" && num("c") > 0:
 		ref = CardRef{K: "mycoupon", ID: num("c")}
 	case path == "/orders" && q.Get("no") != "":
@@ -374,7 +377,7 @@ func (a *App) PasteTargets(ctx context.Context, customerID int64, card CardRef) 
 	}
 	card = refs[0]
 	out := []PasteTarget{}
-	if !(card.K == "item" || card.K == "coupon" || card.K == "mycoupon" || card.K == "order" || card.K == "store" || card.K == "listing" || card.K == "news") {
+	if !(card.K == "item" || card.K == "coupon" || card.K == "mycoupon" || card.K == "order" || card.K == "store" || card.K == "listing" || card.K == "news" || card.K == "house") {
 		return out, nil
 	}
 	// the platform takes every card a customer may send it
