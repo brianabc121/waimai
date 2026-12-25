@@ -788,6 +788,8 @@
 "tables": {"zh":"桌台","en":"Tables","zh-Hant":"桌臺","th":"โต๊ะ","vi":"Bàn","fr":"Tables","ar":"الطاولات","es":"Mesas","ru":"Столы","ja":"テーブル","my":"စားပွဲများ","km":"តុ"},
 "templates": {"zh":"模板","en":"Templates","zh-Hant":"模板","th":"เทมเพลต","vi":"Mẫu giao diện","fr":"Modèles","ar":"القوالب","es":"Plantillas","ru":"Шаблоны","ja":"テンプレート","my":"ပုံစံများ","km":"គំរូ"},
 "tg.nav": {"zh":"竞价推广","en":"Sponsored listings","zh-Hant":"競價推廣","th":"โปรโมตร้านแบบประมูล","vi":"Quảng cáo đấu giá","fr":"Annonces sponsorisées","ar":"الإعلانات المموّلة","es":"Anuncios patrocinados","ru":"Продвижение (аукцион)","ja":"入札型プロモーション","my":"လေလံ ကြော်ငြာ","km":"ការផ្សព្វផ្សាយដេញថ្លៃ"},
+"tg.t.clicks": {"zh":"点击明细","en":"Clicks","zh-Hant":"點選明細","th":"รายการคลิก","vi":"Lượt nhấp","fr":"Clics","ar":"النقرات","es":"Clics","ru":"Клики","ja":"クリック明細","my":"ကလစ်များ","km":"ការចុច"},
+"tg.t.plan": {"zh":"推广计划","en":"Campaign","zh-Hant":"推廣計劃","th":"แคมเปญ","vi":"Chiến dịch","fr":"Campagne","ar":"الحملة","es":"Campaña","ru":"Кампания","ja":"キャンペーン","my":"ကမ်ပိန်း","km":"យុទ្ធនាការ"},
 "tj.excel": {"zh":"Excel","en":"Excel","zh-Hant":"Excel","th":"Excel","vi":"Excel","fr":"Excel","ar":"Excel","es":"Excel","ru":"Excel","ja":"Excel","my":"Excel","km":"Excel"},
 "tj.nav": {"zh":"店铺统计","en":"Store statistics","zh-Hant":"店鋪統計","th":"สถิติร้าน","vi":"Thống kê cửa hàng","fr":"Statistiques du magasin","ar":"إحصاءات المتجر","es":"Estadísticas de la tienda","ru":"Статистика магазина","ja":"店舗統計","my":"ဆိုင်စာရင်းအင်း","km":"ស្ថិតិហាង"},
 "tj.tab.waste": {"zh":"报损","en":"Waste","zh-Hant":"報損","th":"ของเสีย","vi":"Hủy hàng","fr":"Pertes","ar":"الهدر","es":"Mermas","ru":"Списания","ja":"廃棄","my":"ဆုံးရှုံးမှု","km":"ខូចខាត"},

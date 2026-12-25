@@ -30,6 +30,13 @@ export function ago(iso: string | null, now = Date.now()): string {
   return fmtDateTime(iso)
 }
 
+// fmtBytes is a size as people read it: "640 KB", "12 MB", "1.4 GB".
+export function fmtBytes(n: number): string {
+  if (n < 1048576) return Math.ceil(n / 1024) + ' KB'
+  if (n < 1073741824) return (n / 1048576).toFixed(n < 10485760 ? 1 : 0) + ' MB'
+  return (n / 1073741824).toFixed(1) + ' GB'
+}
+
 export const pages = (total: number, size: number) => Math.max(1, Math.ceil(total / size))
 
 export function qs(params: Record<string, string | number | null | undefined>): string {

@@ -61,7 +61,7 @@ try {
   await adminApi('POST', '/admin/fees/pay-accounts', { country: 'ph', title, holder: 'Hippo Order Inc.', account_no: '0012 3456 7890', active: true })
 
   // ---- the owner tops up 500.00 by transfer ----
-  await owner.goto(BASE + '/merchant/tg')
+  await owner.goto(BASE + '/merchant/tg?tab=wallet')
   await owner.waitForSelector(tid('tg-books'))
   await owner.waitForSelector(tid('nav-tg'))
   expect(cents(await text(owner, tid('tg-available'))), before.available, 'the credit available, as the server says')
@@ -123,7 +123,7 @@ try {
   step('the platform writes 120.00 the salesperson got in cash: in the credit at once, on its record')
 
   // ---- the owner asks 100.00 back; the platform sends it ----
-  await owner.goto(BASE + '/merchant/tg')
+  await owner.goto(BASE + '/merchant/tg?tab=wallet')
   await owner.waitForSelector(tid('tg-books'))
   expect(cents(await text(owner, tid('tg-available'))), before.available + 60000, 'the store reads the new credit')
   await owner.click(tid('tg-ask-open'))
@@ -153,7 +153,7 @@ try {
   step('the owner asks for 100.00 back (a cent more than it holds is refused); the platform records it sent (more than asked refused)')
 
   // ---- the store's page: the record adds up; the other two books never moved ----
-  await owner.goto(BASE + '/merchant/tg')
+  await owner.goto(BASE + '/merchant/tg?tab=wallet')
   await owner.waitForSelector(tid('tg-books'))
   const now = await ownerApi('GET', `/merchant/branches/${bid}/tg/wallet`)
   w = wallet(now)
