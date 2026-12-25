@@ -5,7 +5,7 @@
 // services, storage and payment, what may not be sent (the platform's table
 // for the country, read only, and what the store also refuses) and the
 // platform's check (the licence form, the rules for 快递集运).
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, defineAsyncComponent, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ApiError, del, get, post, put } from '../../api'
 import { money, t } from '../../i18n'
@@ -18,6 +18,8 @@ import { days, departText, extraName, goodsText, kg, lineName, parcelBase, parce
 import ParcelLineForm from './ParcelLineForm.vue'
 import { LABEL_SIZES, forgetLabelSettings, printLabels, sampleLabel } from './labels'
 import LicenceForm from '../service/LicenceForm.vue'
+// today's reference rate under 人民币汇率, only to look at (docs/EXCHANGE_RATE_DESIGN.md HL44, Q11)
+const RateHint = defineAsyncComponent(() => import('../rates/RateHint.vue'))
 
 const route = useRoute(), router = useRouter()
 const TABS = ['lines', 'places', 'extras', 'settings', 'rules', 'check'] as const
@@ -241,7 +243,8 @@ const planText = (l: ParcelLine) => l.plan.calc === 'first_extra' ? `${kg(l.plan
         <label class="field"><span>{{ t('jy.s.min_parcels') }}</span><input v-model.number="sf.min_parcels" type="number" min="0" /></label>
         <label class="field"><span>{{ t('jy.s.min_kg') }}</span><input v-model="sf.min_kg" type="number" min="0" step="0.1" /></label>
       </div>
-      <label class="field"><span>{{ t('jy.s.cny_rate') }}</span><input v-model="sf.cny_rate" type="number" min="0" step="0.001" data-testid="st-rate" /></label>
+      <label class="field"><span>{{ t('jy.s.cny_rate') }}</span><input v-model="sf.cny_rate" type="number" min="0" step="0.001" data-testid="st-rate" />
+        <RateHint :quote="cur" /></label>
       <label class="check"><input v-model="sf.cod" type="checkbox" data-testid="st-cod" />{{ t('jy.s.cod') }}</label>
       <h3>{{ t('jy.s.after') }}</h3>
       <div class="g2">

@@ -18,6 +18,8 @@ export interface AdminMeetup extends MeetupCard {
   // its host's record: taken down in 90 days, kept from meetups until
   host_removed: number; blocked_until?: string
 }
+// one meetup's page to the platform, with its row (its host's state, its case)
+export interface AdminMeetupPage extends MeetupPage { row: AdminMeetup }
 export interface AdminMeetupList { meetups: AdminMeetup[]; more: boolean; review: number; reported: number; noshows: number }
 // one marked 没来 who said why (HZ35)
 export interface AdminNoShow {
@@ -46,7 +48,7 @@ export interface MeetupCountry { country: string; mode: MeetupMode }
 const A = '/admin/community'
 export const adminMeetups = (f: { tab: AdminMeetupTab; q: string; country: string; offset: number }) =>
   get<AdminMeetupList>(`${A}/meetups?tab=${f.tab}&q=${encodeURIComponent(f.q)}&country=${encodeURIComponent(f.country)}&offset=${f.offset}`)
-export const adminMeetup = (id: number) => get<MeetupPage>(`${A}/meetups/${id}`)
+export const adminMeetup = (id: number) => get<AdminMeetupPage>(`${A}/meetups/${id}`)
 // days: 1–365, -1 for good, 0 to lift it
 export const blockMeetupHost = (id: number, days: number, note: string) => post(`${A}/meetups/${id}/block-host`, { days, note })
 export const meetupRules = () => get<MeetupRules>(`${A}/meetup-rules`)

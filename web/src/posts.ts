@@ -144,7 +144,6 @@ export const reportComment = (bid: number, id: number, reason: string, note: str
 export const seenComments = (bid: number) => post(`${base(bid)}/post-seen`)
 // new comments under the store's posts, for the side bar
 export const postsNew = ref(0)
-export const postBadge = (bid: number) => get<{ new_comments: number }>(`${base(bid)}/post-badge`)
 export const storeActions = (bid: number) => get<{ actions: ModAction[] }>(`${base(bid)}/post-actions`)
 export const appealStore = (bid: number, id: number, text: string) => post(`${base(bid)}/post-actions/${id}/appeal`, { text })
 export const postNudge = (bid: number) => get<PostNudge>(`${base(bid)}/post-nudge`)

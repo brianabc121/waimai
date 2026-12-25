@@ -2,7 +2,7 @@
 // Riders as the order desk sees them: who is on duty, where they are and what
 // they carry. The list is in the order the desk should pick from; the map
 // appears when the platform has a map key.
-import { computed, onBeforeUnmount, ref, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { get } from '../api'
 import { minutesSince, t } from '../i18n'
 import { shopPhone } from '../phoneText'
@@ -27,10 +27,8 @@ async function load() {
   const r = await get<{ riders: RiderInfo[]; store: LatLng | null }>(`/merchant/branches/${bid}/riders`)
   riders.value = r.riders; store.value = r.store; now.value = Date.now()
 }
-useLive(() => `/merchant/branches/${bid}/events`, load)
-// Positions change without any order changing, so also ask every 15 seconds.
-const timer = window.setInterval(() => void load().catch(() => {}), 15000)
-onBeforeUnmount(() => window.clearInterval(timer))
+// Positions change without any order changing, so ask every 15 seconds.
+useLive(() => `/merchant/branches/${bid}/events`, load, { quiet: true, every: 15000 })
 void loadMapsKey().then(k => (key.value = k))
 
 const placed = computed(() => riders.value.filter(r => r.lat != null && r.lng != null))

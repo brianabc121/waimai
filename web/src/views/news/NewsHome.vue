@@ -9,7 +9,7 @@
 // sections in the row on top, the top story with its picture on the left
 // and its words on the right, the topics three to a row, the list; the
 // briefs and Google's button in a column on the right that stays in view.
-import { computed, nextTick, onActivated, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
+import { computed, defineAsyncComponent, nextTick, onActivated, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { addPage } from '../../im/pageMerge'
 import { useRoute, useRouter } from 'vue-router'
 import { intlTag, t } from '../../i18n'
@@ -20,6 +20,8 @@ import PlazaCities from '../plaza/PlazaCities.vue'
 import { wide } from '../../wide'
 import NewsGoogle from './NewsGoogle.vue'
 import NewsRow from './NewsRow.vue'
+// 今日汇率 (docs/EXCHANGE_RATE_DESIGN.md HL44), loaded apart so its texts stay out of the news' bundle
+const RateStrip = defineAsyncComponent(() => import('../rates/RateStrip.vue'))
 
 const router = useRouter(), route = useRoute()
 const ask = reactive({ section: String(route.query.s || ''), kind: '', q: '' })
@@ -143,6 +145,8 @@ const country = computed(() => (home.value?.country || '').toLowerCase())
 
     <div v-else-if="home" class="nw-two" :class="{ on: wide }">
      <div class="nw-main">
+      <!-- 今日汇率 (docs/EXCHANGE_RATE_DESIGN.md HL44) -->
+      <RateStrip v-if="rec && !wide" class="nw-rates" />
       <!-- 头条 -->
       <router-link v-if="rec && home.top" :to="newsPath(home.top.id)" class="card nw-top" data-testid="news-top" :class="{ seen: seen.has(home.top.id) }">
         <img v-if="home.top.cover" :src="home.top.cover" alt="" width="1200" height="675" />
@@ -180,6 +184,7 @@ const country = computed(() => (home.value?.country || '').toLowerCase())
         <router-link :to="`/news/${country}`" data-testid="news-country-list">{{ t('nw.all_news') }} ›</router-link></p>
      </div>
       <aside v-if="wide" class="nw-side">
+        <RateStrip v-if="rec" card />
         <section v-if="rec && home.flash.length" class="card nw-flash" data-testid="news-flash">
           <header><b>{{ t('nw.flash') }}</b><button type="button" class="link" @click="briefs">{{ t('nw.flash_more') }} ›</button></header>
           <router-link v-for="c in home.flash" :key="c.id" :to="newsPath(c.id)" :class="{ seen: seen.has(c.id) }" data-testid="news-brief">
@@ -234,6 +239,7 @@ const country = computed(() => (home.value?.country || '').toLowerCase())
 .nw-two, .nw-main { display: contents; }
 .nw-two.on { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 20px; align-items: start; }
 .on .nw-main { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; align-content: start; min-width: 0; }
+.nw-rates { margin: 0 0 10px; }
 .nw-side { position: sticky; top: 16px; display: grid; gap: 14px; align-content: start; min-width: 0; }
 .nw-side .nw-g { justify-self: stretch; width: auto; border-radius: 14px; }
 .on .nw-top { display: grid; grid-template-columns: minmax(0, 340px) minmax(0, 1fr); gap: 18px; padding: 16px; align-items: start; }

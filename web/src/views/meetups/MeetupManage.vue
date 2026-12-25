@@ -11,13 +11,13 @@
 // counts those going, those not signed up and those asking, lists the ones
 // not signed up with their time and the asking, and sets asking and hours
 // (HZ76, HZ77, HZ79).
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { t } from '../../i18n'
 import { tick } from '../../tick'
 import {
   MEETUP_GROUP_HOURS, cancelMeetup, countText, decideMeetupGroupAsk, extendMeetup, goAnyway, leftText, meetupDecide, meetupError, meetupGroupAsks,
-  meetupGroupPeople, meetupPage, meetupPeople, meetupSeriesDo, newMeetupLink, ownMeetup, progressText, setMeetupCheckin, setMeetupGroup, spanText,
+  meetupGroupPeople, meetupPage, meetupPeople, meetupSeriesDo, newMeetupLink, ownMeetup, phaseText, progressText, setMeetupCheckin, setMeetupGroup, spanText,
   whenText, type MeetupGroupPeople, type MeetupGroupPerson, type MeetupPage, type MeetupPerson,
 } from '../../meetups'
 import { removeOwnMember, type OwnRequest } from '../../ownGroups'
@@ -53,6 +53,8 @@ async function load() {
   } catch (e) { error.value = meetupError(e) }
 }
 onMounted(load)
+// a new link is a new address, and the page stays (review d70f746 F20-1)
+watch(() => props.code, () => void load())
 
 const inTab = (p: MeetupPerson, k: Tab) => k === 'out' ? ['left', 'declined', 'removed', 'missed'].includes(p.status) : p.status === k
 const shown = computed(() => people.value.filter(p => inTab(p, tab.value)))
@@ -83,9 +85,12 @@ const decide = (p: MeetupPerson, what: 'approve' | 'decline' | 'remove' | 'nosho
 }
 const go = () => { if (m.value && confirm(t('hz.m.go_ok', { n: m.value.going }))) void act(() => goAnyway(m.value!.id), t('hz.pg.on')) }
 const extend = () => { if (m.value && until.value) void act(async () => { await extendMeetup(m.value!.id, new Date(until.value).toISOString()); extending.value = false }) }
-const relink = () => {
-  if (!m.value || !confirm(t('hz.m.link_ok'))) return
-  void act(async () => { const r = await newMeetupLink(m.value!.id); say(t('hz.m.link_done')); void router.replace(`/events/${r.code}/manage`) })
+// the old code is no more: it is read again at its new address, not here
+async function relink() {
+  if (!m.value || busy.value || !confirm(t('hz.m.link_ok'))) return
+  busy.value = true
+  try { const r = await newMeetupLink(m.value.id); say(t('hz.m.link_done')); await router.replace(`/events/${r.code}/manage`) } catch (e) { say(meetupError(e)) }
+  busy.value = false
 }
 const group = (on: boolean) => {
   if (!m.value || (!on && !confirm(t('hz.m.group_off_ok')))) return
@@ -131,7 +136,7 @@ const initial = (p: MeetupPerson) => [...p.name][0] ?? ''
       <section class="card sum">
         <router-link :to="`/events/${m.code}`" class="tt"><b>{{ m.title }}</b> ›</router-link>
         <small>{{ spanText(m) }}</small>
-        <span>{{ countText(m) }}<template v-if="progressText(m)"> · {{ progressText(m) }}</template></span>
+        <span>{{ countText(m) }}<template v-if="phaseText(m) || progressText(m)"> · {{ phaseText(m) || progressText(m) }}</template></span>
         <button v-if="m.checkin && m.checkin_open" type="button" class="btn primary" data-testid="meetup-checkin-open" @click="checking = true">
           {{ t('hz.ci.open') }}</button>
         <small v-else-if="m.checkin && !['done', 'cancelled', 'removed'].includes(m.phase)" class="muted">{{ t('hz.ci.shut') }}</small>
@@ -223,7 +228,7 @@ const initial = (p: MeetupPerson) => [...p.name][0] ?? ''
               <template v-if="p.noshow_at"> · {{ t('hz.ns.marked') }}</template></small>
             <small v-if="p.status === 'pending' && p.noshows" class="noshows" data-testid="meetup-noshows">{{ t('hz.ns.noshows', { n: p.noshows }) }}</small>
             <button v-if="p.answers.length" type="button" class="linkish small" @click="open = open === p.handle ? '' : (p.handle ?? '')">{{ t('hz.m.answers') }} ▾</button>
-            <ol v-if="open === p.handle" class="ans"><li v-for="(a, i) in p.answers" :key="i"><small>{{ m.questions[i] }}</small><span>{{ a }}</span></li></ol>
+            <ol v-if="open === p.handle" class="ans"><li v-for="(a, i) in p.answers" :key="i"><small>{{ p.asked?.[i] ?? m.questions[i] }}</small><span>{{ a }}</span></li></ol>
           </span>
           <span class="ops">
             <template v-if="p.status === 'pending'">

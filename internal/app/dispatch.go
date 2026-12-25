@@ -728,6 +728,9 @@ func expectBack(left *time.Time, durationS, distM *int, stops int) *time.Time {
 // each was promised, the riders in turn and the counts on top.
 type DispatchBoard struct {
 	Orders []*Order `json:"orders"`
+	// OrderIDs: every order of the board, when only some were asked for
+	// (Only).
+	OrderIDs []int64 `json:"order_ids,omitempty"`
 	// Promise is when each order was promised to the customer: the time
 	// asked for, or accepted + preparing + the delivery area's minutes.
 	Promise map[int64]time.Time `json:"promise"`
@@ -948,6 +951,21 @@ func (a *App) Dispatch(ctx context.Context, branchID int64) (*DispatchBoard, err
 		return nil, ErrNotFound
 	}
 	return b, err
+}
+
+// Only leaves of the orders in the answer those a page was told changed
+// (docs/PERFORMANCE_DESIGN.md P14), and the numbers of all of them. The sums
+// and everything else on the board were worked out from every order before.
+func (b *DispatchBoard) Only(ids []int64) {
+	b.OrderIDs = make([]int64, len(b.Orders))
+	some := []*Order{}
+	for i, o := range b.Orders {
+		b.OrderIDs[i] = o.ID
+		if slices.Contains(ids, o.ID) {
+			some = append(some, o)
+		}
+	}
+	b.Orders = some
 }
 
 // SetTripMax sets how many orders a trip may have before the desk warns.

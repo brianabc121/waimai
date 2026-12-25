@@ -53,7 +53,6 @@ func (s *Server) groupRoutes(api, auth, admin *gin.RouterGroup) {
 	auth.GET("/merchant/branches/:bid/groups", s.storeGroups)
 	auth.POST("/merchant/branches/:bid/groups", s.createGroup)
 	auth.GET("/merchant/branches/:bid/groups/events", s.storeGroupEvents)
-	auth.GET("/merchant/branches/:bid/group-badge", s.storeGroupBadge)
 	auth.POST("/merchant/branches/:bid/group-codes/reset", s.resetBrandGroupCode)
 	auth.GET("/merchant/branches/:bid/group-bans", s.groupBans)
 	auth.POST("/merchant/branches/:bid/group-bans/:cid/unban", s.groupUnban)
@@ -465,13 +464,6 @@ func (s *Server) createGroup(c *gin.Context) {
 func (s *Server) storeGroupEvents(c *gin.Context) {
 	if bid, ok := branchScope(c, pGroupDesk); ok {
 		s.Hub.serve(c, &subscription{groupBranch: bid})
-	}
-}
-
-func (s *Server) storeGroupBadge(c *gin.Context) {
-	if bid, ok := branchScope(c, pGroupDesk); ok {
-		out, err := s.App.StoreGroupBadge(c, bid, currentUser(c))
-		reply(c, out, err)
 	}
 }
 

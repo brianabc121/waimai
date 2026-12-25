@@ -55,7 +55,7 @@ async function load() {
   if (!anyOn.value && !filter.q.trim()) bots.value = r.chats.filter(c => c.assist?.status === 'active' || c.assist?.status === 'confirming').length
   void loadCases()
 }
-const live = useLive(() => `/merchant/branches/${bid}/events`, load)
+const live = useLive(() => `/merchant/branches/${bid}/events`, load, { quiet: true })
 let typing = 0
 watch(() => filter.q, () => { clearTimeout(typing); typing = window.setTimeout(() => void live.refreshNow(), 250) })
 watch(() => [filter.unread, filter.active, filter.need, filter.bot, filter.waiting, brandPick.value], () => void live.refreshNow())

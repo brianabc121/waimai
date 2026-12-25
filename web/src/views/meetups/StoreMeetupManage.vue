@@ -10,7 +10,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { intlTag, t } from '../../i18n'
 import {
   cancelMeetup, catLook, classFeeText, countText, couponText, extendMeetup, feeText, goAnyway, meetupDecide, meetupError, meetupPath, meetupPeople,
-  newMeetupLink, ownMeetup, progressText, setMeetupCheckin, spanText, type MeetupGroupPeople, type MeetupPage, type MeetupPerson,
+  newMeetupLink, ownMeetup, progressText, phaseText, setMeetupCheckin, spanText, type MeetupGroupPeople, type MeetupPage, type MeetupPerson,
 } from '../../meetups'
 import { money } from '../../moneyFmt'
 import { avatarOf } from '../../posts'
@@ -31,7 +31,7 @@ type Tab = typeof TABS[number]
 const m = ref<MeetupPage | null>(null), people = ref<MeetupPerson[]>([]), stats = ref<MeetupStats | null>(null)
 // its group (docs/MEETUP_GROUP_DESIGN.md HZ89): who is in it not signed up, who asks to come in
 const group = ref<MeetupGroupPeople | null>(null), asks = ref<OwnRequest[]>([])
-const tab = ref<Tab>('going'), error = ref(''), note = ref(''), busy = ref(false)
+const tab = ref<Tab>('going'), error = ref(''), note = ref(''), bad = ref(false), busy = ref(false)
 const cancelling = ref(false), why = ref(''), extending = ref(false), until = ref(''), checking = ref(false)
 
 async function load() {
@@ -50,7 +50,10 @@ async function load() {
 onMounted(async () => {
   await load()
   const n = route.query.note
-  if (n === 'saved' || n === 'published') { say(t(n === 'saved' ? 'hz.sm.f.saved' : 'hz.sm.f.published')); void router.replace({ query: {} }) }
+  if (n === 'saved') say(t('hz.sm.f.saved'))
+  // out, and whether it went to the feed as asked (review d70f746 F20-18)
+  if (n === 'published') say(route.query.feed === 'out' ? t('hz.sm.f.published_out') : route.query.feed === 'held' ? t('hz.sm.f.published_held') : t('hz.sm.f.published'), route.query.feed === 'out')
+  if (n) void router.replace({ query: {} })
 })
 
 const inTab = (p: MeetupPerson, k: Tab) => k === 'out' ? ['left', 'declined', 'removed', 'missed'].includes(p.status) : p.status === k
@@ -59,7 +62,8 @@ const count = (k: Tab) => people.value.filter(p => inTab(p, k)).length
 const live = computed(() => !!m.value && ['signing', 'full', 'closed', 'review', 'folded'].includes(m.value.phase))
 const over = computed(() => !!m.value && ['done', 'cancelled', 'removed'].includes(m.value.phase))
 const beforeClose = computed(() => !!m.value && Date.parse(m.value.closes_at) > Date.now())
-const canGo = computed(() => live.value && beforeClose.value && !m.value!.on && !m.value!.class && m.value!.going >= 3)
+// the store is not one of those going, as a customer who hosts is: two are three
+const canGo = computed(() => live.value && beforeClose.value && !m.value!.on && !m.value!.class && m.value!.going >= 2)
 const canExtend = computed(() => live.value && !m.value!.class && !m.value!.on && !m.value!.extended && Date.parse(m.value!.starts_at) - Date.now() > 30 * 60e3)
 const canFeed = computed(() => !!m.value && !over.value && m.value.audience === 'public' && !m.value.in_feed)
 const pad = (n: number) => String(n).padStart(2, '0')
@@ -67,11 +71,11 @@ const localInput = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${p
 const extendMax = computed(() => m.value ? localInput(new Date(Date.parse(m.value.starts_at) - 30 * 60e3)) : '')
 const extendMin = computed(() => m.value ? localInput(new Date(Math.max(Date.parse(m.value.closes_at), Date.now()) + 60e3)) : '')
 
-function say(s: string) { note.value = s; window.setTimeout(() => { if (note.value === s) note.value = '' }, 3000) }
+function say(s: string, wrong = false) { note.value = s; bad.value = wrong; window.setTimeout(() => { if (note.value === s) note.value = '' }, wrong ? 8000 : 3000) }
 async function act(f: () => Promise<unknown>, done = '') {
   if (busy.value) return
   busy.value = true
-  try { await f(); if (done) say(done); await load() } catch (e) { say(meetupError(e)) }
+  try { await f(); if (done) say(done); await load() } catch (e) { say(meetupError(e), true) }
   busy.value = false
 }
 const decide = (p: MeetupPerson, what: 'approve' | 'decline' | 'remove' | 'noshow' | 'clear') => {
@@ -102,12 +106,15 @@ const extend = () => { if (m.value && until.value) void act(async () => { await 
 const relink = () => { if (m.value && confirm(t('hz.m.link_ok'))) void act(() => newMeetupLink(m.value!.id, bid), t('hz.m.link_done')) }
 const feed = () => {
   if (!m.value) return
-  void act(async () => { const r = await storeMeetupFeed(bid, m.value!.id); say(t(r.feed === 'held' ? 'hz.sm.m.feed_held' : 'hz.sm.m.feed_done')) })
+  void act(async () => {
+    const r = await storeMeetupFeed(bid, m.value!.id)
+    say(t(r.feed === 'out' ? 'hz.sm.m.feed_out' : r.feed === 'held' ? 'hz.sm.m.feed_held' : 'hz.sm.m.feed_done'), r.feed === 'out')
+  })
 }
 async function cancel() {
   if (!m.value || !why.value.trim() || busy.value) return
   busy.value = true
-  try { await cancelMeetup(m.value.id, why.value.trim(), bid); cancelling.value = false; say(t('hz.ph.cancelled')); await load() } catch (e) { say(meetupError(e)) }
+  try { await cancelMeetup(m.value.id, why.value.trim(), bid); cancelling.value = false; say(t('hz.ph.cancelled')); await load() } catch (e) { say(meetupError(e), true) }
   busy.value = false
 }
 const look = computed(() => catLook(m.value?.category ?? 'store'))
@@ -124,11 +131,11 @@ const about = (p: MeetupPerson) => [tab.value === 'out' ? t('hz.mine.' + p.statu
         <p class="ox-sub"><router-link to="/merchant/meetups">{{ t('hz.sm.crumb') }}</router-link><template v-if="m"> / {{ spanText(m) }}</template></p></div>
       <div v-if="m" class="ox-acts">
         <a :href="meetupPath(m)" target="_blank" rel="noopener" class="btn" data-testid="sm-look">{{ t('hz.sm.look') }}</a>
-        <router-link v-if="!over" :to="`/merchant/meetups/${m.id}/edit`" class="btn" data-testid="sm-edit">{{ t('ps.do_edit') }}</router-link>
+        <router-link v-if="!over && m.phase !== 'started'" :to="`/merchant/meetups/${m.id}/edit`" class="btn" data-testid="sm-edit">{{ t('ps.do_edit') }}</router-link>
         <router-link :to="`/merchant/meetups/new?copy=${m.id}`" class="btn" data-testid="sm-copy">{{ t('hz.sm.copy') }}</router-link>
       </div>
     </div>
-    <div v-if="note" class="banner ok" data-testid="sm-note">{{ note }}</div>
+    <div v-if="note" class="banner" :class="bad ? 'bad' : 'ok'" data-testid="sm-note">{{ note }}</div>
     <div v-if="error" class="banner bad">{{ error }}</div>
     <div v-else-if="!m" class="muted">{{ t('loading') }}</div>
 
@@ -137,7 +144,7 @@ const about = (p: MeetupPerson) => [tab.value === 'out' ? t('hz.mine.' + p.statu
         <section class="ox-panel sum" data-testid="sm-summary" :data-phase="m.phase">
           <span class="cv" :style="m.cover ? {} : { background: look.bg }"><img v-small="130" v-if="m.cover" :src="m.cover" alt="" /><i v-else>{{ look.icon }}</i></span>
           <div class="main">
-            <b>{{ countText(m) }}<template v-if="progressText(m)"> · {{ progressText(m) }}</template></b>
+            <b>{{ countText(m) }}<template v-if="!phaseText(m) && progressText(m)"> · {{ progressText(m) }}</template></b>
             <small class="muted">{{ feeText(m) }}<template v-if="m.coupon"> · {{ t('hz.coupon.at_checkin', { what: couponText(m.coupon) }) }}</template></small>
             <span class="sub"><span class="ox-pill plain" :class="{ ok: m.on, bad: over }">{{ t('hz.ph.' + m.phase) }}</span>
               <span v-if="m.in_feed" class="ox-tag gold" data-testid="sm-in-feed">{{ t('hz.sm.m.feed_in') }}</span></span>
