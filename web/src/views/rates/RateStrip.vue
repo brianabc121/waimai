@@ -8,7 +8,6 @@ import { computed, onMounted, ref, watch } from 'vue'
 import { locale, t } from '../../i18n'
 import { mallCountry } from '../../mall'
 import { ccyName, changeClass, changeText, loadBoard, pairPath, sig, unitText, type RateBoard, type RateRow } from '../../rates'
-import './rates.css'
 
 const props = defineProps<{ card?: boolean }>()
 const board = ref<RateBoard | null>(null)
@@ -49,5 +48,7 @@ const line = (r: RateRow) => `${unitText(r.unit)} ${ccyName(r.base)} = ${sig(r.v
 .xr-stripcard header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 4px; }
 .xr-stripcard header .link { color: var(--red); font-size: 13px; text-decoration: none; }
 .xr-sc-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 0; border-top: 1px solid var(--line); color: var(--ink); text-decoration: none; font-size: 13px; font-variant-numeric: tabular-nums; }
+.xr-red { color: var(--xr-red); } .xr-green { color: var(--xr-green); } .xr-flat { color: var(--xr-flat); }
+.xr-chg { flex: none; font-weight: 700; font-size: 12.5px; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .xr-sc-row span:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 </style>

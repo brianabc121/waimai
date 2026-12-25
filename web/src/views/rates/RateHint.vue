@@ -4,6 +4,7 @@
 // declared values and insurance keep the store's own number.
 import { ref, watch } from 'vue'
 import { t } from '../../i18n'
+import '../../ratesTexts'
 import { ccyName, loadHistory, shortDay, sig } from '../../rates'
 
 const props = defineProps<{ quote: string }>()
