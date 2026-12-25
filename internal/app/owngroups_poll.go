@@ -190,10 +190,30 @@ func pollLast(kind, body string) string {
 	return readOwnPoll(body).Q
 }
 
+// ownPollNames is what a poll's cards are called as its asker reads them,
+// read before the message's transaction: inside it, it took a second
+// connection of the pool (review d70f746 B42-8).
+func (a *App) ownPollNames(ctx context.Context, customerID int64, p *OwnPollIn, lang string) (map[string]string, error) {
+	names := map[string]string{}
+	refs := p.cards()
+	if len(refs) == 0 {
+		return names, nil
+	}
+	vs, err := a.cardViewsAll(ctx, CardViewer{Kind: "customer", CustomerID: customerID}, refs, lang)
+	if err != nil {
+		return nil, err
+	}
+	for _, v := range vs {
+		names[cardKey(v.K, v.ID, v.B)] = v.Name
+	}
+	return names, nil
+}
+
 // ownPollStart is the part of sending a message that is a poll's own, before
 // the message is written: no more than a few open at a time, answers that
-// are cards anyone can open, and the words as they are kept.
-func (a *App) ownPollStart(ctx context.Context, tx pgx.Tx, customerID, groupID int64, in *GroupSendIn) error {
+// are cards anyone can open, and the words as they are kept. names is
+// ownPollNames'.
+func (a *App) ownPollStart(ctx context.Context, tx pgx.Tx, groupID int64, in *GroupSendIn, names map[string]string) error {
 	var open int
 	if err := tx.QueryRow(ctx, `SELECT count(*) FROM own_polls p JOIN chat_group_messages m ON m.id = p.msg_id
 		WHERE p.group_id = $1 AND p.ended_at IS NULL AND p.ends_at > now() AND m.status = 'published'`, groupID).Scan(&open); err != nil {
@@ -202,23 +222,13 @@ func (a *App) ownPollStart(ctx context.Context, tx pgx.Tx, customerID, groupID i
 	if open >= ownPollsOpen {
 		return errOwnPollsOpen
 	}
-	names := map[string]string{}
-	if refs := in.Poll.cards(); len(refs) > 0 {
-		for _, r := range refs {
-			ok, err := a.cardSendable(ctx, tx, cardScope{Sender: "customer", AnyStore: true}, r)
-			if err != nil {
-				return err
-			}
-			if !ok {
-				return errCardNotHere
-			}
-		}
-		vs, err := a.cardViewsAll(ctx, CardViewer{Kind: "customer", CustomerID: customerID}, refs, in.Lang)
+	for _, r := range in.Poll.cards() {
+		ok, err := a.cardSendable(ctx, tx, cardScope{Sender: "customer", AnyStore: true}, r)
 		if err != nil {
 			return err
 		}
-		for _, v := range vs {
-			names[cardKey(v.K, v.ID, v.B)] = v.Name
+		if !ok {
+			return errCardNotHere
 		}
 	}
 	kept := ownPollKept{Q: in.Poll.Question}

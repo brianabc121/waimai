@@ -82,3 +82,22 @@ test('a sign-in that ran out keeps the steps for when the rider signs in again',
   assert.deepEqual(sent, ['pick', 'drop', 'cash'])
   assert.equal(q.state.ops.length, 0)
 })
+
+test('sendAll waits for a send going on, then sends what came meanwhile', async () => {
+  const keep = memory(), sent = []
+  let go
+  const q = opQueue(keep, async o => { if (o.id === 'pick') await new Promise(r => { go = r }); sent.push(o.id) })
+  q.own(1)
+  q.enqueue(op('pick', 10))
+  const live = q.send() // the page's own, at the next live update
+  let done = false
+  const all = q.sendAll().then(r => { done = true; return r })
+  await new Promise(r => setImmediate(r))
+  assert.equal(done, false) // a door photo sent now would come before the step (review d70f746 F02-1)
+  q.enqueue(op('fail', 10))
+  go()
+  await live
+  assert.deepEqual(await all, [])
+  assert.deepEqual(sent, ['pick', 'fail'])
+  assert.equal(q.state.ops.length, 0)
+})

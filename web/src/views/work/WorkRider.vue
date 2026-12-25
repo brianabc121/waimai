@@ -8,7 +8,6 @@ import ZoneTag from '../ZoneTag.vue'
 import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ApiError, get, post } from '../../api'
-import { sendFile } from '../../directUpload'
 import { both, money, t, toMajor, toMinor, whenText } from '../../i18n'
 import { addons, totalBefore } from '../../addon'
 import { useLive } from '../../live'
@@ -40,8 +39,7 @@ import { maskedNo, printOk, waitLeft, type HandoffCheckResult, type HandoffOrder
 import '../../handoffWords'
 import { useNow } from '../../now'
 import { FAIL_CODES, clock as mmss, needsPhoto, needsWait, photoTaken, waitEnd } from '../../deliveryFail'
-import { keepPhoto, later, sendLater, supersede } from './laterPhoto'
-import { photoRefused } from './photoKeys'
+import { later, sendLater, sendPhoto } from './laterPhoto'
 import RiderTrouble from './RiderTrouble.vue'
 import RiderTakeover from './RiderTakeover.vue'
 import type { RiderTrouble as Trouble, SwapLine } from '../../riderSwap'
@@ -205,7 +203,7 @@ function checkHere(d: string, o: Order | null) {
   const hits = mineAll.filter(x => printOk(x.check?.print, d))
   const pick = o && hits.some(x => x.id === o.id) ? [o] : hits
   if (pick.length > 1) {
-    hc.choose = pick.map(x => ({ task_id: x.delivery!.id, order_id: x.id, public_no: x.public_no, day_seq: x.day_seq, seq_day: x.seq_day, seq_today: x.seq_today }))
+    hc.choose = pick.map(x => ({ task_id: x.delivery!.id, order_id: x.id, public_no: x.public_no, day_seq: x.day_seq, seq_day: x.seq_day, seq_today: x.seq_today, run_no: x.run_no }))
     return say(t('hc.choose', { list: pick.map(seqOf).join(' / ') }), 'warn')
   }
   if (!pick.length) return say(t('hc.offline_bad'), 'bad')
@@ -356,6 +354,9 @@ async function deliver(o: Order) {
       : { collected_amount: 0, expect_due })) void back()
 }
 
+// a paid bag nobody came for is left at the shelf (SJ30): done, with or without signal
+async function leaveBag(o: Order) { if (await act(o, 'leave')) void back() }
+
 // ---- photo at the door (optional) ----
 const photo = reactive({ busy: false, error: '' })
 async function addPhoto(o: Order, e: Event) {
@@ -363,20 +364,14 @@ async function addPhoto(o: Order, e: Event) {
   input.value = ''
   if (!file) return
   photo.busy = true; photo.error = ''
-  let small: Blob | null = null
   try {
-    small = await shrink(file)
-    // this one is the delivery's photo now: one kept from before is not sent over it
-    await supersede(o.delivery!.id)
-    await sendFile(`/rider/tasks/${o.delivery!.id}/proof`, 'proof', new File([small], 'proof.jpg', { type: 'image/jpeg' }))
-    await refreshNow()
-  } catch (err) {
-    // no signal, or the server cannot take it just now: the phone keeps it and sends it later
-    // (docs/DELIVERY_FAIL_DESIGN.md §4.1, Q3); only what the server turned down is said to have failed
-    if (small && !photoRefused(err)) {
-      if (!(await keepPhoto(o.delivery!.id, small))) photo.error = t('wk.photo_offline')
-    } else photo.error = t('wk.photo_failed')
-  }
+    // this one is the delivery's photo now: the phone keeps it until the store has it, without signal
+    // too (docs/DELIVERY_FAIL_DESIGN.md §4.1, Q3); only what the server turned down is said to have failed
+    const out = await sendPhoto(o.delivery!.id, await shrink(file))
+    if (out === 'sent') await refreshNow()
+    else if (out === 'lost') photo.error = t('wk.photo_offline')
+    else if (out !== 'later') photo.error = t('wk.photo_failed')
+  } catch { photo.error = t('wk.photo_failed') }
   photo.busy = false
 }
 // the door photo of this trip: sent, or kept on the phone for later
@@ -641,7 +636,7 @@ const geoText = computed(() => !duty.on ? t('wk.duty.off_hint') : !props.active 
               <div class="small">{{ t('rk.r.hand') }}</div>
               <template v-if="!due(cur) && cur.run_trip.shelf">
                 <div class="small muted">{{ t('rk.r.shelf', { n: cur.run_trip.wait, shelf: cur.run_trip.shelf }) }}</div>
-                <button class="btn block" :disabled="busy || runLeftMs(cur) > 0 || !cur.delivery?.proof_at" data-act="run-leave" @click="act(cur, 'leave')">
+                <button class="btn block" :disabled="busy || runLeftMs(cur) > 0 || !cur.delivery?.proof_at" data-act="run-leave" @click="leaveBag(cur)">
                   {{ runLeftMs(cur) > 0 ? t('rk.r.wait', { time: mmss(runLeftMs(cur)) }) : !cur.delivery?.proof_at ? t('rk.r.photo') : t('rk.r.leave') }}</button>
               </template>
               <div v-else class="small muted" data-testid="rider-run-back">{{ t('rk.r.back', { n: cur.run_trip.wait }) }}</div>

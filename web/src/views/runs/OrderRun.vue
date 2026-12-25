@@ -9,7 +9,8 @@
 import { computed, ref, watch } from 'vue'
 import { ApiError } from '../../api'
 import { locale, money, t, whenText } from '../../i18n'
-import { shrinkTo } from '../../photo'
+import '../../addresses'
+import { shrinkTo, unreadable } from '../../photo'
 import { claimRunPay, runCodePath, runError, runOpen, runTitle, sendRunProof } from '../../runs'
 import type { Order } from '../../types'
 
@@ -45,7 +46,7 @@ const way = ref(0)
 watch(() => pay.value?.ways, ws => { if (ws?.length && !ws.some(w => w.channel_id === way.value)) way.value = ws[0].channel_id }, { immediate: true })
 const chosen = computed(() => pay.value?.ways.find(w => w.channel_id === way.value) ?? null)
 const wayName = (w: { name: string; names?: Record<string, string> }) => w.names?.[locale.value] || w.name
-const codeSrc = computed(() => chosen.value ? '/api/v1' + runCodePath(props.token, chosen.value.channel_id) : '')
+const codeSrc = computed(() => chosen.value ? '/api/v1' + runCodePath(props.token, chosen.value.channel_id) + '?v=' + (chosen.value.pic ?? 0) : '')
 
 const shot = ref<Blob | null>(null)
 // what was left to pay when the screenshot was chosen: the page reads the
@@ -68,7 +69,7 @@ async function picked(ev: Event) {
     if (b.size > 590 << 10) { err.value = t('rn.o.too_big'); return }
     if (shotUrl.value) URL.revokeObjectURL(shotUrl.value)
     shot.value = b; shotUrl.value = URL.createObjectURL(b); shotDue.value = due
-  } catch { err.value = t('rn.o.too_big') }
+  } catch (e) { err.value = t(unreadable(e) ? 'ad.e.photo_read' : 'rn.o.too_big') }
 }
 function dropShot() {
   if (shotUrl.value) URL.revokeObjectURL(shotUrl.value)

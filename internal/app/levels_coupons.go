@@ -190,7 +190,7 @@ func giveLevelCoupon(ctx context.Context, tx pgx.Tx, cc string, c levels.Coupons
 	}
 	// told as the platform's other coupons are: what it takes off, where it
 	// works and until when
-	zhWhere, enWhere := platformWhere(country, "", 0)
+	zhWhere, enWhere := platformWhere(country, "", "all", 0)
 	zh, en := couponWords(CouponPlatformFree, x.Value, x.Min, currency)
 	day := levels.Day(g.ExpiresAt.Add(-time.Second))
 	key, zhT, enT := "level.coupon_up", "Lv"+lv+" 升级券到了："+zh, "Your Lv"+lv+" upgrade coupon: "+en

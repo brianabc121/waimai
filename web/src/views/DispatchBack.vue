@@ -11,10 +11,10 @@
 import { computed, reactive, ref, watch } from 'vue'
 import { ApiError, get, post } from '../api'
 import { money, t, toMajor, toMinor } from '../i18n'
-import { refused, stableKey } from '../retry'
+import { sameAgain } from '../retry'
 import { can } from '../session'
 import { channelName } from '../checkout'
-import { seqText } from '../seq'
+import { bagText } from '../runTag'
 import type { BoardChange, FinishResult, Order, PayChannel, PayOptions } from '../types'
 import '../dispatch'
 import '../riderFloat'
@@ -47,14 +47,19 @@ const rowOf = (o: Order): Row => ({ o, outcome: 'delivered', pay: 'cash', got: S
 const rows = reactive<Row[]>(props.orders.map(rowOf))
 // the board was read again: an order the rider finished on the phone leaves, one whose amount changed is
 // collected in full again
-watch(() => props.orders, os => {
+watch(() => props.orders, os => { if (!lost.value) follow(os) })
+function follow(os: Order[]) {
   for (let i = rows.length - 1; i >= 0; i--) {
     const o = os.find(x => x.id === rows[i].o.id)
     if (!o) { rows.splice(i, 1); continue }
     if (doorDue(o) !== doorDue(rows[i].o)) rows[i].got = String(toMajor(startGot(o)))
     rows[i].o = o
   }
-})
+}
+// the answer of the last try was lost: it may have gone through, so the sheet
+// stays as it was sent, whatever the board says meanwhile, and the button
+// sends the same again (review d70f746 F14-1)
+const lost = ref(false)
 const error = ref('')
 const busy = ref(false)
 
@@ -106,7 +111,7 @@ const keeps = computed(() => can('cash'))
 const counted = ref(String(toMajor(owed.value)))
 // the total follows the rows until the desk types what it counted
 const typed = ref(false)
-watch(owed, v => { if (!typed.value) counted.value = String(toMajor(v)) })
+watch(owed, v => { if (!typed.value && !lost.value) counted.value = String(toMajor(v)) })
 const badCounted = computed(() => counted.value.trim() === '' || !isFinite(Number(counted.value)) || Number(counted.value) < 0)
 
 // after: the orders confirmed and the cash out by diff (05), or some passed over
@@ -116,7 +121,7 @@ const done = ref(false)
 // how many the sheet confirmed: the rows leave once the board is read again
 const sent = ref(0)
 
-const key = stableKey()
+const tries = sameAgain<Record<string, unknown>>()
 // While the request is on its way the sheet stays: its answer says which
 // orders were skipped and whether the money was taken, and a sheet closed
 // would show none of it (review 21f1e0c F14-7).
@@ -126,7 +131,7 @@ function shut() {
   else emit('close')
 }
 async function go() {
-  if (!ready.value || busy.value || (keeps.value && badCounted.value)) return
+  if (busy.value || !lost.value && (!ready.value || (keeps.value && badCounted.value))) return
   const body: Record<string, unknown> = {
     orders: rows.map(r => {
       const due = rowDue(r)
@@ -139,11 +144,12 @@ async function go() {
     }),
   }
   if (keeps.value) body.counted = toMinor(counted.value)
+  const x = tries.take(body)
   busy.value = true; error.value = ''; sent.value = rows.length
   try {
-    const res = await post<FinishResult>(`/merchant/branches/${props.branchId}/riders/${props.riderId}/finish`, body,
-      { 'Idempotency-Key': key.for(body) })
-    key.done()
+    const res = await post<FinishResult>(`/merchant/branches/${props.branchId}/riders/${props.riderId}/finish`, x.body,
+      { 'Idempotency-Key': x.key })
+    tries.done(); lost.value = false
     const n = rows.filter(r => r.outcome === 'delivered').length - (res.skipped ?? []).length
     skipped.value = (res.skipped ?? []).map(x => x.public_no)
     emit('changed')
@@ -158,7 +164,9 @@ async function go() {
       done.value = true
     }
   } catch (e) {
-    if (refused(e)) key.done()
+    if (tries.failed(e, x)) { lost.value = true; error.value = t('dsp.fin.lost'); return }
+    // the server said no: the rows are the board's again
+    if (lost.value) { lost.value = false; follow(props.orders) }
     const d = e instanceof ApiError ? e.details as Record<string, unknown> | undefined : undefined
     if (e instanceof ApiError && e.code === 'AMOUNT_CHANGED') {
       error.value = t('dsp.bk.changed', { no: String(d?.public_no ?? '') })
@@ -187,11 +195,11 @@ async function go() {
         </div>
         <p class="muted small">{{ t('dsp.fin.hint') }}</p>
         <p v-if="anyStore" class="muted small" data-testid="dp-back-store-hint">{{ t('zl.d.owed') }}</p>
-        <div class="fin-t">
+        <div class="fin-t" :inert="lost">
           <div class="fin-h" :class="{ s5: anyStore }"><span>{{ t('dsp.fin.h_no') }}</span><span>{{ t('dsp.fin.h_door') }}</span><span v-if="anyStore">{{ t('zl.d.h_store') }}</span><span>{{ t('dsp.fin.h_change') }}</span><span>{{ t('dsp.fin.h_back') }}</span></div>
           <div v-for="r in rows" :key="r.o.id" class="fin-r" :class="{ off: r.outcome === 'failed' }" :data-back="r.o.public_no">
             <div class="fin-l" :class="{ s5: anyStore }">
-              <span class="fin-no"><b>{{ seqText(r.o) }}</b> {{ r.o.public_no }}</span>
+              <span class="fin-no"><b>{{ bagText(r.o) }}</b> {{ r.o.public_no }}</span>
               <span v-if="r.outcome === 'failed'" class="d-chg" data-testid="dp-back-failed">{{ t('dsp.fin.failed') }}</span>
               <span v-else-if="doorDue(r.o) === 0" class="d-paid">{{ t('dsp.paid') }}</span>
               <span v-else-if="r.pay === 'online'" class="d-money">{{ t('dsp.bk.online') }}</span>
@@ -232,11 +240,11 @@ async function go() {
         </div>
         <p v-if="still > 0" class="muted small" data-testid="dp-back-still">{{ t('rf.b.still', { s: money(still, currency) }) }}</p>
         <label v-if="keeps" class="bk-got">{{ t('dsp.bk.returned') }}
-          <input v-model="counted" class="input" inputmode="decimal" :class="{ bad: badCounted }" data-testid="dp-back-counted"
+          <input v-model="counted" class="input" :disabled="lost" inputmode="decimal" :class="{ bad: badCounted }" data-testid="dp-back-counted"
             @input="typed = true" @keydown.enter="go"></label>
         <p v-else class="muted small" data-testid="dp-back-no-perm">{{ t('dsp.fin.no_perm', { s: money(owed, currency) }) }}</p>
         <div class="row"><span class="sp"></span><button type="button" class="btn" :disabled="busy" data-testid="dp-back-close" @click="shut">{{ t('dsp.cancel') }}</button>
-          <button type="button" class="btn primary" :disabled="!ready || busy || (keeps && badCounted)" data-testid="dp-back-go" @click="go">
+          <button type="button" class="btn primary" :disabled="busy || !lost && (!ready || (keeps && badCounted))" data-testid="dp-back-go" @click="go">
             {{ keeps ? t('dsp.fin.go') : t('dsp.fin.go_orders', { n: rows.length }) }}</button></div>
       </template>
 

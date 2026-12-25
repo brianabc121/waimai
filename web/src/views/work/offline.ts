@@ -22,7 +22,9 @@ export function enqueue(o: Order, action: string, body: Record<string, unknown>)
 // What a queued step will do to a task, so the screen moves on while offline.
 const after: Record<string, [string, string]> = {
   pickup: ['picked_up', 'out_for_delivery'], arrive: ['arrived', 'arrived'],
-  deliver: ['delivered', 'delivered'], fail: ['failed', 'delivery_failed'],
+  deliver: ['delivered', 'delivered'],
+  // a 商家拼单's bag left at the shelf: without it the order stayed open, and a second tap queued a second step (review d70f746 F02-2)
+  leave: ['delivered', 'delivered'], fail: ['failed', 'delivery_failed'],
 }
 const rank = ['assigned', 'picked_up', 'arrived', 'delivered', 'failed']
 export function overlay(tasks: Order[]): Order[] {
@@ -52,3 +54,4 @@ export function overlay(tasks: Order[]): Order[] {
 }
 
 export const send = () => q.send()
+export const sendAll = () => q.sendAll()

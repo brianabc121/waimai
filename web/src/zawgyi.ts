@@ -85,12 +85,15 @@ export async function fixZawgyi<T>(path: string, body: T): Promise<{ body: T, co
 }
 
 // notice shows a short message at the bottom of the page for a few seconds.
-export function notice(text: string) {
+// notice shows a word on the page for a while; what it returns takes it off
+// sooner.
+export function notice(text: string, ms = 6000): () => void {
   const el = document.createElement('div')
   el.className = 'zawgyi-notice'
   el.setAttribute('role', 'status')
   el.dataset.testid = 'zawgyi-notice'
   el.textContent = text
   document.body.appendChild(el)
-  setTimeout(() => el.remove(), 6000)
+  setTimeout(() => el.remove(), ms)
+  return () => el.remove()
 }

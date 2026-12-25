@@ -65,6 +65,18 @@ func (a *App) staffChangeTo(ctx context.Context, tx pgx.Tx, orderID int64, to st
 		return ErrValidation("change_to is cash, credit or notes")
 	}
 	if rank > 0 {
+		// no account is made for an order whose note leaves no change: there
+		// is nothing to keep under it (review d70f746 B35+B41-3)
+		var tender *int64
+		if err := tx.QueryRow(ctx, `SELECT cash_tender FROM orders WHERE id=$1`, orderID).Scan(&tender); err != nil {
+			return err
+		}
+		if tender == nil {
+			return nil
+		}
+		if due, err := cashDoorDue(ctx, tx, orderID); err != nil || *tender <= due {
+			return err
+		}
 		if _, err := a.changeCustomer(ctx, tx, orderID); err != nil {
 			return err
 		}
@@ -149,6 +161,32 @@ func (a *App) tellChangeCourier(ctx context.Context, tx pgx.Tx, orderID, due int
 		Body: fmt.Sprintf("%s 把这单交给了外部跑腿配送，跑腿不能替你把找零存进余额：你用 %s 付，应付 %s，跑腿找回现金 %s。",
 			store, args["tender"], args["due"], args["back"]),
 		BodyEn: fmt.Sprintf("%s sent this order with an outside courier, who cannot put change into your balance: you pay with %s for %s due, and the courier gives %s back in cash.",
+			store, args["tender"], args["due"], args["back"])})
+}
+
+// tellChangeUndone tells the customer whose change was to go into their
+// balance that the store wrote down cash instead: they did not tap it
+// themselves (review d70f746 B35+B41-8).
+func (a *App) tellChangeUndone(ctx context.Context, tx pgx.Tx, orderID, due int64) error {
+	var cust, tender *int64
+	var currency, no, store string
+	var nonce []byte
+	if err := tx.QueryRow(ctx, `SELECT o.customer_id, o.cash_tender, o.currency, o.public_no, b.name, o.token_nonce
+		FROM orders o JOIN branches b ON b.id = o.branch_id WHERE o.id=$1`, orderID).
+		Scan(&cust, &tender, &currency, &no, &store, &nonce); err != nil {
+		return err
+	}
+	if cust == nil || tender == nil || *tender <= due {
+		return nil
+	}
+	args := map[string]string{"store": store, "no": no, "tender": fmtMoney(*tender, currency), "due": fmtMoney(due, currency),
+		"back": fmtMoney(*tender-due, currency)}
+	return tell(ctx, tx, *cust, Message{Kind: "wallet", Key: "store_change_undone", Link: "/o/" + a.orderToken(nonce), Args: args,
+		Title:   fmt.Sprintf("订单 %s 的找零改成找现金，不存余额了", no),
+		TitleEn: fmt.Sprintf("The change of order %s comes back in cash, not into your balance", no),
+		Body: fmt.Sprintf("%s 的店员把你选的“找零存进余额”改成了找现金：你用 %s 付，应付 %s，找回现金 %s。不是你要的？在订单里改，或者联系店铺。",
+			store, args["tender"], args["due"], args["back"]),
+		BodyEn: fmt.Sprintf("The staff of %s changed how you get your change, from your balance to cash: you pay with %s for %s due and get %s back in cash. Not what you asked for? Change it in the order, or contact the store.",
 			store, args["tender"], args["due"], args["back"])})
 }
 
@@ -285,7 +323,9 @@ func (a *App) StaffSetChange(ctx context.Context, orderID int64, in StaffChangeI
 			// with what the note comes to now
 			err = a.staffChangeTo(ctx, tx, o.ID, in.ChangeTo)
 		default:
-			err = setChangeTo(ctx, tx, o.ID, in.ChangeTo)
+			if err = setChangeTo(ctx, tx, o.ID, in.ChangeTo); err == nil && changeWays[before] > 0 {
+				err = a.tellChangeUndone(ctx, tx, o.ID, due)
+			}
 		}
 		if err != nil {
 			return err
@@ -578,13 +618,30 @@ func (a *App) fixChangeTx(ctx context.Context, tx pgx.Tx, cashID int64, in Chang
 	if change == 0 {
 		way = pricing.ChangeCash
 	}
-	cust, err := a.changeCustomer(ctx, tx, orderID)
-	if err != nil {
+	// whose balance: the order's customer. An order under a number alone gets
+	// its account only when some of the change is to be kept in it: putting a
+	// slip of cash right makes nobody an account (review d70f746 B35+B41-3)
+	var has *int64
+	if err := tx.QueryRow(ctx, `SELECT customer_id FROM orders WHERE id=$1`, orderID).Scan(&has); err != nil {
 		return err
+	}
+	cust, stores := int64(0), changeWays[way] > 0
+	if has != nil {
+		cust = *has
+	} else if stores {
+		r, err := changeRuleOf(ctx, tx, o.BranchID, 0, true)
+		if err != nil {
+			return err
+		}
+		if _, some := pricing.ChangeSplit(change, way, r.notes); some == 0 {
+			stores = false
+		} else if cust, err = a.changeCustomer(ctx, tx, orderID); err != nil {
+			return err
+		}
 	}
 	// the truth as it is said now: back in cash, want in the balance
 	back, want := change, int64(0)
-	if changeWays[way] > 0 {
+	if stores {
 		if cust == 0 {
 			return errChangeOff("customer")
 		}
@@ -707,7 +764,9 @@ func (a *App) fixChangeTx(ctx context.Context, tx pgx.Tx, cashID int64, in Chang
 	if err := audit(ctx, tx, o.BranchID, orderID, actor, "cash.change_fixed", detail); err != nil {
 		return err
 	}
-	if cust != 0 && (posted != 0 || in0 > 0) {
+	// and whoever said it was not right hears what came of it, though no
+	// balance moved (review d70f746 B35+B41-10)
+	if cust != 0 && (posted != 0 || in0 > 0 || disputeOpen) {
 		if err := a.tellChangeFixed(ctx, tx, o, cust, currency, in.Given, due, back, in1, in0, posted); err != nil {
 			return err
 		}

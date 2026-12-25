@@ -343,7 +343,8 @@ func (a *App) deskDrops(ctx context.Context, brandID int64, phone string, mine [
 
 // deskUses counts, for the store's own addresses offered (keys, "" for a
 // place of the book, which has its own count), the orders the store took
-// to each that were not turned down.
+// to each that were not turned down. A platform's order is not the store's,
+// as deskAddresses leaves it out too (review d70f746 B01…-11).
 func (a *App) deskUses(ctx context.Context, branchID int64, out []AddressHint, keys []string) error {
 	ask := []string{}
 	for _, k := range keys {
@@ -355,7 +356,7 @@ func (a *App) deskUses(ctx context.Context, branchID int64, out []AddressHint, k
 		return nil
 	}
 	rows, err := a.DB.Query(ctx, `SELECT addr_key(address_line), count(*) FROM orders
-		WHERE branch_id=$1 AND service_type='delivery' AND acceptance_status NOT IN ('rejected','cancelled')
+		WHERE branch_id=$1 AND service_type='delivery' AND order_type <> 'platform' AND acceptance_status NOT IN ('rejected','cancelled')
 			AND addr_key(address_line) = ANY($2) GROUP BY 1`, branchID, ask)
 	if err != nil {
 		return err

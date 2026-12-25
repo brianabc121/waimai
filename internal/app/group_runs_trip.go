@@ -106,6 +106,11 @@ func (a *App) runArriveTx(ctx context.Context, tx pgx.Tx, o *lockedOrder, riderI
 		if err := audit(ctx, tx, x.BranchID, x.ID, actor, "delivery.arrived", map[string]any{"run": runID, "with": o.ID}); err != nil {
 			return err
 		}
+		// there after a breakdown: nobody comes for this bag either (review
+		// d70f746 B43-15, B01…-5, B37-1)
+		if err := a.swapLeftTx(ctx, tx, x.ID, riderID, actor); err != nil {
+			return err
+		}
 		if err := notify(ctx, tx, Event{BranchID: x.BranchID, OrderID: x.ID, RiderIDs: []int64{riderID}}); err != nil {
 			return err
 		}

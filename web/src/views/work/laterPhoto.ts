@@ -4,16 +4,20 @@
 // delivery moved on, another rider) is dropped.
 //
 // The photos are the signed-in rider's own, kept under their account
-// (photoKeys.ts), and gone from the phone when they sign out: session.ts
-// sends what it can, then deletes them. They were kept by the delivery
-// alone: on a shared phone the next rider's sign-in sent the one before's
-// photo as their own, the server refused it, and it was deleted unsent;
-// signed out, a customer's door was still in the phone's storage (review
-// 21f1e0c F03-3).
+// (photoKeys.ts), and gone from the phone when they sign out: leave.ts
+// sends what it can first and asks before the rest is lost. They were kept
+// by the delivery alone: on a shared phone the next rider's sign-in sent the
+// one before's photo as their own, the server refused it, and it was deleted
+// unsent; signed out, a customer's door was still in the phone's storage
+// (review 21f1e0c F03-3). How they are sent is in photoSend.ts.
 import { reactive, watch } from 'vue'
+import { get } from '../../api'
 import { sendFile } from '../../directUpload'
 import { session } from '../../session'
-import { photoKey, photoRefused, photoTasks } from './photoKeys'
+import type { User } from '../../types'
+import { queue } from './offline'
+import { photoRefused, photoTasks } from './photoKeys'
+import { photoSender, type Sent } from './photoSend'
 
 const me = () => session.user?.id ?? 0
 function stored(): number[] {
@@ -24,65 +28,53 @@ function stored(): number[] {
 export const later = reactive<{ ids: number[] }>({ ids: [] })
 watch(() => session.user?.id, () => { later.ids = stored() }, { immediate: true, flush: 'sync' })
 
-// keepPhoto keeps a photo for a delivery; false when the phone has no room.
-export function keepPhoto(task: number, photo: Blob): Promise<boolean> {
-  return new Promise(done => {
-    if (!session.user) { done(false); return }
-    const key = photoKey(me(), task)
-    const r = new FileReader()
-    r.onload = () => {
-      try { localStorage.setItem(key, String(r.result)) } catch { done(false); return }
-      if (!later.ids.includes(task)) later.ids.push(task)
-      done(true)
-    }
-    r.onerror = () => done(false)
-    r.readAsDataURL(photo)
-  })
-}
+const read = (photo: Blob) => new Promise<string>((done, fail) => {
+  const r = new FileReader()
+  r.onload = () => done(String(r.result))
+  r.onerror = () => fail(r.error)
+  r.readAsDataURL(photo)
+})
+const post = (task: number, photo: Blob) =>
+  sendFile(`/rider/tasks/${task}/proof`, 'proof', new File([photo], 'proof.jpg', { type: 'image/jpeg' })).then(() => {})
 
-const drop = (key: string, task: number) => {
-  try { localStorage.removeItem(key) } catch { /* gone already */ }
-  later.ids = later.ids.filter(id => id !== task)
-}
+const sender = photoSender({
+  keep: localStorage, me,
+  waits: task => queue.ops.some(op => op.task === task),
+  async send(task, url) {
+    let photo: Blob
+    // what is kept is no picture any more: nothing to send, ever
+    try { photo = await (await fetch(url)).blob() } catch { throw { status: 422 } }
+    await post(task, photo)
+  },
+  still: user => get<User>('/auth/me').then(u => u.id === user, () => false),
+  changed(task, kept) {
+    if (kept) { if (!later.ids.includes(task)) later.ids.push(task) } else later.ids = later.ids.filter(id => id !== task)
+  },
+})
 
 // sendLater sends the photos kept, one run at a time (every live update and
 // every "online" calls it: on a weak signal the same photo was being sent
 // several times at once, review R11 F03-12). It stops at the first photo the
 // server did not answer for or cannot take just now, which stays for the
 // next run; a photo is dropped once sent, or once the server said it will
-// never take it (photoRefused).
+// never take it (photoRefused). One whose delivery has steps waiting on the
+// phone goes after them.
 let running: Promise<void> | null = null
 export function sendLater(): Promise<void> {
-  running ??= sendKept().finally(() => { running = null })
+  running ??= sender.all([...later.ids]).finally(() => { running = null })
   return running
 }
-async function sendKept(): Promise<void> {
-  const user = me()
-  if (!user) return
-  for (const task of [...later.ids]) {
-    const key = photoKey(user, task)
-    const url = localStorage.getItem(key)
-    if (!url) { drop(key, task); continue }
-    let photo: Blob
-    // what is kept is no picture any more: nothing to send, ever
-    try { photo = await (await fetch(url)).blob() } catch { drop(key, task); continue }
-    try {
-      await sendFile(`/rider/tasks/${task}/proof`, 'proof', new File([photo], 'proof.jpg', { type: 'image/jpeg' }))
-    } catch (e) {
-      if (!photoRefused(e)) return
-    }
-    // unless a newer photo of the delivery was kept meanwhile
-    if (localStorage.getItem(key) === url) drop(key, task)
-  }
-}
 
-// supersede: a newer photo of the delivery is about to be sent, so the one
-// kept for it is not the delivery's any more. It was sent after the new one
-// at the next refresh and, the server keeping one photo a delivery, replaced
-// it (review R11 F03-2). A run already sending is waited for, so that the
-// new photo is the last to arrive.
-export async function supersede(task: number): Promise<void> {
-  const user = me()
-  if (user) drop(photoKey(user, task), task)
-  if (running) await running.catch(() => {})
+// sendPhoto sends a photo just taken; the newest is the delivery's, whatever
+// was kept or is on its way. later: the phone keeps it and sends it by
+// itself; lost: no signal and no room on the phone.
+export async function sendPhoto(task: number, photo: Blob): Promise<Sent | 'lost'> {
+  const url = await read(photo).catch(() => '')
+  const out = url ? await sender.fresh(task, url) : null
+  if (out) return out
+  // no room to keep it: sent as it is, after an older one that is on its way
+  await sender.settled(task)
+  try { await post(task, photo) } catch (e) { return photoRefused(e) ? 'refused' : 'lost' }
+  await sender.clear(task)
+  return 'sent'
 }

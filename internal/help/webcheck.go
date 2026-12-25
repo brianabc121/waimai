@@ -1,0 +1,374 @@
+package help
+
+import (
+	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"sort"
+	"strings"
+)
+
+// The checks of the catalog against the app's own files (§11.3, `make
+// help-check`): every page of the router has its entry, every link of the
+// side menus too, every place to light up is marked on a page, every text's
+// key is a text of the app. web is the web app's folder (web/ of the
+// repository).
+
+// Route is one page of the router.
+type Route struct {
+	Path     string // with its parts' patterns taken out: /news/:id
+	Pattern  string // as the router has it: /news/:id(\d+)
+	Redirect bool   // a way to another page, nothing to show
+	Layout   bool   // the frame of the pages under it (children), no page itself
+}
+
+// WebCheck finds what in the catalog does not match the app in web.
+func WebCheck(web string) []string {
+	sides, err := All()
+	if err != nil {
+		return []string{err.Error()}
+	}
+	src := filepath.Join(web, "src")
+	router, err := os.ReadFile(filepath.Join(src, "router.ts"))
+	if err != nil {
+		return []string{err.Error()}
+	}
+	routes := Routes(string(router))
+	keys, err := textKeys(src)
+	if err != nil {
+		return []string{err.Error()}
+	}
+	marks, err := helpMarks(src)
+	if err != nil {
+		return []string{err.Error()}
+	}
+	var bad []string
+	add := func(f string, a ...any) { bad = append(bad, fmt.Sprintf(f, a...)) }
+
+	bySide := map[string]*Side{}
+	for _, s := range sides {
+		bySide[s.Side] = s
+	}
+	// 1. every page of the router
+	for _, r := range routes {
+		side := SideOf(r.Path)
+		s := bySide[side]
+		if s == nil || r.Redirect || r.Layout {
+			continue
+		}
+		if _, ok := s.Skip[r.Path]; ok {
+			continue
+		}
+		if !hasPage(s, r.Path) {
+			add("route %s (%s side): no page entry has it as page or route, and it is not in skip", r.Path, side)
+		}
+	}
+	for _, s := range sides {
+		for p := range s.Skip {
+			if !slices.ContainsFunc(routes, func(r Route) bool { return r.Path == p }) {
+				add("%s skip %s: no such route", s.Side, p)
+			}
+		}
+	}
+	known := map[string]bool{}
+	for _, r := range routes {
+		known[r.Path] = true
+	}
+	// 2. every link of the side menus
+	for file, side := range map[string]string{"views/StaffLayout.vue": "merchant", "views/hq/HqLayout.vue": "hq"} {
+		b, err := os.ReadFile(filepath.Join(src, file))
+		if err != nil {
+			add("%s: %v", file, err)
+			continue
+		}
+		for _, p := range menuLinks(string(b)) {
+			if !hasPage(bySide[side], p) && !hasPage(bySide[SideOf(p)], p) {
+				add("%s: the menu's link %s has no page entry", file, p)
+			}
+		}
+	}
+	// 3. the places, the texts' keys, the permissions
+	for _, s := range sides {
+		for _, e := range s.Entries {
+			for i, st := range e.Steps {
+				if !marks[st.Anchor] {
+					add("%s step %d: no page has data-help=%q", e.ID, i+1, st.Anchor)
+				}
+				if st.Label != "" && !keys[st.Label] {
+					add("%s step %d: label %q is not a text of the app", e.ID, i+1, st.Label)
+				}
+			}
+			for _, k := range append(slices.Clone(e.Nav), e.Label) {
+				if k != "" && !keys[k] {
+					add("%s: %q is not a text of the app", e.ID, k)
+				}
+			}
+			if e.Who != nil {
+				for _, p := range e.Who.Perm {
+					if !slices.Contains(pseudoPerms, p) && !keys["rp.p."+p] {
+						add("%s: permission %q is not on the role permissions page (rp.p.%s)", e.ID, p, p)
+					}
+				}
+			}
+			if e.Page != "" && !known[e.Page] && !matchesRoute(routes, e.Page) {
+				add("%s: page %s is not a page of the router", e.ID, e.Page)
+			}
+			if e.Route != "" && !known[e.Route] {
+				add("%s: route %s is not a route of the router", e.ID, e.Route)
+			}
+			for _, p := range e.On {
+				if !known[p] && !matchesRoute(routes, p) {
+					add("%s: on %s is not a page of the router", e.ID, p)
+				}
+			}
+		}
+	}
+	sort.Strings(bad)
+	return bad
+}
+
+// pseudoPerms: what perms.ts names that is not a permission of the role
+// page: whoever works a station or the packing counter, holds a post.
+var pseudoPerms = []string{"kitchen", "warehouse", "pickup_point"}
+
+func hasPage(s *Side, p string) bool {
+	if s == nil {
+		return false
+	}
+	for _, e := range s.Entries {
+		if (e.Kind == KPage || e.Kind == KPlace || e.Kind == KHowTo) && (e.Page == p || e.Route == p) {
+			return true
+		}
+	}
+	return false
+}
+
+// matchesRoute: a path is one of the router's routes with its parts filled
+// (/merchant/stock/receive of /merchant/stock/:tab(receive|buy)).
+func matchesRoute(routes []Route, p string) bool {
+	for _, r := range routes {
+		if !strings.Contains(r.Path, ":") {
+			continue
+		}
+		if routeRe(r.Pattern).MatchString(p) {
+			return true
+		}
+	}
+	return false
+}
+
+var partRe = regexp.MustCompile(`:([A-Za-z_]\w*)(\(((?:[^()]|\([^()]*\))*)\))?([?*]?)`)
+
+// Short is a route without the patterns of its parts (/news/:id(\d+) is
+// /news/:id), as the catalog names routes.
+func Short(path string) string {
+	return partRe.ReplaceAllString(path, ":$1$4")
+}
+
+func routeRe(path string) *regexp.Regexp {
+	var b strings.Builder
+	b.WriteString("^")
+	last := 0
+	for _, m := range partRe.FindAllStringSubmatchIndex(path, -1) {
+		b.WriteString(regexp.QuoteMeta(path[last:m[0]]))
+		pat := `[^/]+`
+		if m[6] >= 0 {
+			pat = path[m[6]:m[7]]
+		}
+		opt := m[8] < m[9]
+		if opt {
+			// "/:city?" — the slash goes with it
+			s := b.String()
+			if strings.HasSuffix(s, "/") {
+				b.Reset()
+				b.WriteString(strings.TrimSuffix(s, "/"))
+				b.WriteString("(?:/(?:" + pat + "))?")
+			} else {
+				b.WriteString("(?:" + pat + ")?")
+			}
+		} else {
+			b.WriteString("(?:" + pat + ")")
+		}
+		last = m[1]
+	}
+	b.WriteString(regexp.QuoteMeta(path[last:]))
+	b.WriteString("$")
+	re, err := regexp.Compile(b.String())
+	if err != nil {
+		return regexp.MustCompile(`^$`)
+	}
+	return re
+}
+
+// Routes reads the pages of web/src/router.ts: each `path: '…'` with the
+// paths of the routes it is a child of before it.
+func Routes(src string) []Route {
+	type frame struct {
+		children bool
+		parent   string
+	}
+	var out []Route
+	stack := []frame{}
+	parent := func() string {
+		for i := len(stack) - 1; i >= 0; i-- {
+			if stack[i].children {
+				return stack[i].parent
+			}
+		}
+		return ""
+	}
+	last := "" // the full path of the route last seen at this level
+	i := 0
+	start := strings.Index(src, "routes: [")
+	if start < 0 {
+		return nil
+	}
+	i = start + len("routes: ")
+	for i < len(src) {
+		c := src[i]
+		switch {
+		case c == '/' && i+1 < len(src) && src[i+1] == '/':
+			for i < len(src) && src[i] != '\n' {
+				i++
+			}
+			continue
+		case c == '\'' || c == '"' || c == '`':
+			j := i + 1
+			for j < len(src) && src[j] != c {
+				if src[j] == '\\' {
+					j++
+				}
+				j++
+			}
+			i = j + 1
+			continue
+		case c == '[':
+			ch := strings.HasSuffix(strings.TrimRight(src[:i], " "), "children:")
+			stack = append(stack, frame{children: ch, parent: last})
+		case c == ']':
+			if len(stack) == 0 {
+				return out
+			}
+			stack = stack[:len(stack)-1]
+			if len(stack) == 0 {
+				return out
+			}
+		case strings.HasPrefix(src[i:], "path: '"):
+			j := i + len("path: '")
+			k := strings.IndexByte(src[j:], '\'')
+			p := strings.ReplaceAll(src[j:j+k], `\\`, `\`)
+			full := p
+			if !strings.HasPrefix(p, "/") {
+				par := parent()
+				if p == "" {
+					full = par
+				} else {
+					full = strings.TrimSuffix(par, "/") + "/" + p
+				}
+			}
+			last = full
+			// the rest of this route's object, to its end at this level
+			body := objectRest(src[j+k:])
+			out = append(out, Route{Path: Short(full), Pattern: full, Redirect: strings.Contains(body, "redirect:") || strings.Contains(body, "NotFound.vue"),
+				Layout: strings.HasSuffix(strings.TrimRight(body, " \n"), "children:")})
+			i = j + k + 1
+			continue
+		}
+		i++
+	}
+	return out
+}
+
+// objectRest is the text of a route object after its path, up to its
+// children or its end.
+func objectRest(s string) string {
+	depth := 0
+	for i := 0; i < len(s); i++ {
+		switch s[i] {
+		case '{', '(':
+			depth++
+		case '}', ')':
+			if depth == 0 {
+				return s[:i]
+			}
+			depth--
+		case '[':
+			if depth == 0 {
+				return s[:i]
+			}
+		}
+	}
+	return s
+}
+
+var linkRe = regexp.MustCompile(`(?:\bto="(/[^"?#]*)|:to="\{ path: '(/[^']*)')`)
+
+// menuLinks: where the side menu's links go.
+func menuLinks(src string) []string {
+	var out []string
+	for _, m := range linkRe.FindAllStringSubmatch(src, -1) {
+		p := m[1] + m[2]
+		if !slices.Contains(out, p) {
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
+var (
+	entryRe = regexp.MustCompile(`(?:'([^']+)'|\b([A-Za-z_]\w*))\s*:\s*\[\s*(?:'(?:\\.|[^'\\])*'|"(?:\\.|[^"\\])*")\s*,\s*(?:'(?:\\.|[^'\\])*'|"(?:\\.|[^"\\])*")\s*\]`)
+	markRe  = regexp.MustCompile(`\bdata-help="([^"]+)"`)
+)
+
+// textKeys: the keys of the app's texts, in i18n.ts and every file that
+// extend()s it (as scripts/i18n.mjs reads them).
+func textKeys(src string) (map[string]bool, error) {
+	out := map[string]bool{}
+	err := filepath.WalkDir(src, func(p string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() || !(strings.HasSuffix(p, ".ts") || strings.HasSuffix(p, ".vue")) {
+			return err
+		}
+		if strings.Contains(p, string(filepath.Separator)+"locales"+string(filepath.Separator)) {
+			return nil
+		}
+		b, err := os.ReadFile(p)
+		if err != nil {
+			return err
+		}
+		s := string(b)
+		if filepath.Base(p) == "i18n.ts" {
+			if i, j := strings.Index(s, "const dict"), strings.Index(s, "export function extend"); i >= 0 && j > i {
+				s = s[i:j]
+			}
+		} else if !strings.Contains(s, "extend(") {
+			return nil
+		}
+		for _, m := range entryRe.FindAllStringSubmatch(s, -1) {
+			out[m[1]+m[2]] = true
+		}
+		return nil
+	})
+	return out, err
+}
+
+// helpMarks: the places marked data-help="…" on the pages.
+func helpMarks(src string) (map[string]bool, error) {
+	out := map[string]bool{}
+	err := filepath.WalkDir(src, func(p string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() || !strings.HasSuffix(p, ".vue") {
+			return err
+		}
+		b, err := os.ReadFile(p)
+		if err != nil {
+			return err
+		}
+		for _, m := range markRe.FindAllStringSubmatch(string(b), -1) {
+			out[m[1]] = true
+		}
+		return nil
+	})
+	return out, err
+}

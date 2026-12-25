@@ -105,7 +105,7 @@ function permsShort(k: Key): string {
   const names = k.perms.map(permText)
   return names.length <= 3 ? names.join('、') : `${names.slice(0, 3).join('、')} ${t('oa.perm_more', { n: names.length - 3 })}`
 }
-const storesText = (k: Key) => k.all_branches ? t('oa.all_stores', { n: stores.value.length })
+const storesText = (k: Key) => k.stranded ? '—' : k.all_branches ? t('oa.all_stores', { n: stores.value.length })
   : k.branch_ids.length <= 2 ? k.branch_ids.map(storeName).join('、') : t('oa.stores_n', { n: k.branch_ids.length })
 const capsText = (k: Key) => Object.entries(k.money_caps).map(([cur, v]) => money(v, cur)).join(' + ')
 // what the key moved today against its caps (KF6)

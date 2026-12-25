@@ -59,7 +59,8 @@ export const feeText = (fee: number, cur: string) => t('gr.fee_each', { s: money
 
 export function placeError(e: unknown): string {
   if (e instanceof ApiError) {
-    for (const k of ['gp.e.' + e.code, 'gr.e.' + e.code]) if (has(k)) return t(k, { n: Number((e.details as { limit?: number } | undefined)?.limit ?? 50) })
+    const d = (e.details ?? {}) as { limit?: number; from?: number; to?: number }
+    for (const k of ['gp.e.' + e.code, 'gr.e.' + e.code]) if (has(k)) return t(k, { n: Number(d.limit ?? 50), from: d.from ?? '', to: d.to ?? '' })
     return e.message
   }
   return (e as Error).message
@@ -154,6 +155,7 @@ extend({
   'gp.from_map': ['地图上选新地点', 'A new place on the map'],
   'gp.tell': ['提醒关注这里的 {n} 人', 'Tell the {n} watching here'],
   'gp.e.RUN_PLAN_TIME': ['自动发出要比截单早 10 分钟以上，并且留够出餐时间', 'It is sent 10+ minutes before the deadline, leaving time to make the goods'],
+  'gp.e.SCHEDULE_QUIET': ['晚上 {from} 点到早上 {to} 点不往群里发。换个发出时间，或者不选群', 'Nothing goes to groups from {from}:00 to {to}:00. Pick another time to send it, or no groups'],
   'gp.e.RUN_PLACES_MANY': ['一个门店最多存 {n} 个常用地点', 'A store saves at most {n} places'],
   'gp.e.RUN_PLACE_NOT_FOUND': ['没有这个地点', 'No such place'],
 })

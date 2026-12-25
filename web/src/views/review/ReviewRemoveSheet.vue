@@ -22,6 +22,9 @@ const emit = defineEmits<{ close: []; removed: [state: OrderReview] }>()
 const busy = ref(false)
 const error = ref('')
 
+// While it is on its way the sheet stays: closed, the review was gone and the
+// page went on showing it (review d70f746 F17-7)
+function shut() { if (!busy.value) emit('close') }
 async function go() {
   busy.value = true; error.value = ''
   // deleting twice answers the same, so a second tap or a lost answer does no harm
@@ -31,7 +34,7 @@ async function go() {
 </script>
 
 <template>
-  <div class="sheet-mask" @click.self="emit('close')">
+  <div class="sheet-mask" @click.self="shut">
     <div class="sheet rv-sheet rvx" role="alertdialog" aria-modal="true" :aria-label="t('rv.rm_title')" data-testid="review-remove-sheet">
       <div class="rv-body">
         <span class="rv-grab" aria-hidden="true"></span>
@@ -53,7 +56,7 @@ async function go() {
         </ul>
         <div v-if="error" class="banner bad">{{ error }}</div>
         <div class="rm-acts">
-          <button type="button" class="rv-btn line" data-testid="review-remove-keep" @click="emit('close')">{{ t('rv.rm_keep') }}</button>
+          <button type="button" class="rv-btn line" :disabled="busy" data-testid="review-remove-keep" @click="shut">{{ t('rv.rm_keep') }}</button>
           <button type="button" class="rv-btn" :disabled="busy" data-testid="review-remove-go" @click="go">{{ t('rv.rm_go') }}</button>
         </div>
       </div>

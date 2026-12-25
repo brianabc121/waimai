@@ -655,6 +655,7 @@ func (s *Server) Router() *gin.Engine {
 	s.riderChatRoutes(api, auth)
 	s.signupRoutes(api, auth)
 	auth.GET("/auth/me", func(c *gin.Context) { c.JSON(200, currentUser(c)) })
+	s.helperRoutes(api, auth)
 	auth.POST("/auth/entry", s.limit(s.loginLimit), s.switchEntry)
 
 	// merchant order desk

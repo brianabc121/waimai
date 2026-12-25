@@ -10,13 +10,14 @@ import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { money, t, whenText } from '../../i18n'
 import type { CardView } from '../../cards'
 import { runLeft, runOpen, runTitle } from '../../runs'
+import { serverNow } from '../../serverClock'
 import '../../plazaRuns'
 
 const props = defineProps<{ v: CardView; customer: boolean }>()
 const emit = defineEmits<{ go: [] }>()
-const now = ref(Date.now())
+const now = ref(serverNow())
 let tick = 0
-onMounted(() => { tick = window.setInterval(() => { now.value = Date.now() }, 30000) })
+onMounted(() => { tick = window.setInterval(() => { now.value = serverNow() }, 30000) })
 onUnmounted(() => window.clearInterval(tick))
 
 const r = computed(() => props.v.run)

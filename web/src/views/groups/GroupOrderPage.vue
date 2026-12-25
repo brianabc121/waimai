@@ -14,6 +14,7 @@ import {
 } from '../../groupOrders'
 import { gorderShows } from '../../gorderState'
 import { savedRows } from '../../itemRows'
+import { tick } from '../../tick'
 import { checkoutPath, storePath } from '../../site'
 import { customerWords } from '../../itemWords'
 import ItemRows from '../ItemRows.vue'
@@ -24,7 +25,8 @@ import LevelBadge from '../../level/LevelBadge.vue'
 const props = defineProps<{ id: string }>()
 const router = useRouter()
 const gid = computed(() => Number(props.id) || 0)
-const v = ref<GOrderView | null>(null), error = ref(''), busy = ref(false)
+// error: why what was pressed failed; stale: why the page could not be read
+const v = ref<GOrderView | null>(null), error = ref(''), stale = ref(''), busy = ref(false)
 const cur = computed(() => v.value?.currency)
 const live = computed(() => v.value?.state === 'open' || v.value?.state === 'closed')
 const ordered = computed(() => gorderShows(v.value).ordered)
@@ -35,7 +37,8 @@ const hidden = computed(() => !!v.value?.treat && !v.value.starter)
 const rows = (l: GOrderLine) => savedRows({ options: l.options ?? [], note: l.note, note_tags: l.note_tags }, customerWords(cur.value))
 
 async function load() {
-  try { v.value = await groupOrder(gid.value); error.value = '' } catch (e) { error.value = gorderError(e) }
+  // the reason a press failed stays until the next one (review d70f746 F19-15)
+  try { v.value = await groupOrder(gid.value); stale.value = '' } catch (e) { stale.value = gorderError(e) }
 }
 // while it moves (people add, the order goes on), read again every 15 seconds the page is seen
 let timer = 0
@@ -87,7 +90,7 @@ async function rename() {
 
 <template>
   <MePage class="ug-page" :title="t('ug.go.title')" :back="back" active="messages" layout="narrow">
-    <div v-if="error" class="banner bad" data-testid="gop-error">{{ error }}</div>
+    <div v-if="error || stale" class="banner bad" data-testid="gop-error">{{ error || stale }}</div>
     <template v-if="v">
       <div class="card gop-head" data-testid="gop" :data-state="v.state">
         <div class="gop-store">
@@ -98,7 +101,7 @@ async function rename() {
         <p v-if="v.note" class="gop-note">{{ v.note }}</p>
         <div class="gop-state" data-testid="gop-state">{{ gorderLine(v, whenShort) }}</div>
         <small v-if="v.void_at && v.starter" class="muted" data-testid="gop-void">{{ t('ug.go.void_at', { time: whenShort(v.void_at) }) }}</small>
-        <small v-if="v.state === 'open' && !v.can_add" class="muted" data-testid="gop-left">{{ t(v.group_id ? 'ug.go.left_group' : 'ug.go.no_add') }}</small>
+        <small v-if="v.state === 'open' && !v.can_add" class="muted" data-testid="gop-left">{{ t('ug.go.no_add') }}</small>
         <div v-if="live && v.my_nick && (v.can_add || v.mine)" class="gop-nick small" data-testid="gop-nick">{{ t('ug.go.my_nick', { name: v.my_nick }) }}
           <button type="button" class="btn link small" :disabled="busy" data-testid="gop-rename" @click="rename">{{ t('ug.go.nick_change') }}</button></div>
       </div>
@@ -143,7 +146,7 @@ async function rename() {
         <div v-if="ordered && !dead && !v.treat" class="gop-split">
           <small class="muted" data-testid="gop-split">{{ t('ug.go.split', { goods: money(p.goods, cur), share: money(p.share, cur) }) }}</small>
           <label v-if="v.starter && !p.starter" class="gop-paid"><input type="checkbox" :checked="!!p.paid" :disabled="busy" data-testid="gop-paid"
-            @change="paid(p, ($event.target as HTMLInputElement).checked)" />{{ t('ug.go.paid') }}</label>
+            @change="tick($event, on => paid(p, on), () => !!v?.people_list.find(x => x.pos === p.pos)?.paid)" />{{ t('ug.go.paid') }}</label>
           <small v-else-if="p.me && p.paid" class="gop-got" data-testid="gop-paid-me">✓ {{ t('ug.go.paid_you') }}</small>
         </div>
       </div>

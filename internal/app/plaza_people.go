@@ -573,11 +573,18 @@ func (a *App) CloseAccount(ctx context.Context, customerID int64, confirm string
 			`UPDATE chat_group_messages SET status='deleted', deleted_by='self', gone_at=now() WHERE customer_id=$1
 				AND status NOT IN ('deleted', 'removed') AND kind <> 'sys'`,
 			`UPDATE moderation_cases SET status='closed', closed_at=now(), note='账号已注销' WHERE customer_id=$1 AND status='open'`,
+			// the group orders they started and did not order: only they could,
+			// and one of a store's page went on by its link (review d70f746 B42-13)
+			// told no more of the runs at a place (review d70f746 B43-29)
+			`DELETE FROM group_run_watchers WHERE customer_id=$1`,
+			`UPDATE group_carts SET status='cancelled', ended_at=now() WHERE customer_id=$1 AND status='open'`,
 			`DELETE FROM customer_blocks WHERE customer_id=$1 OR blocked_id=$1`,
 			`DELETE FROM customer_hidden_brands WHERE customer_id=$1`,
 			`DELETE FROM community_profiles WHERE customer_id=$1`,
 			`DELETE FROM customer_avatars WHERE customer_id=$1`,
 			`DELETE FROM customer_favorites WHERE customer_id=$1`,
+			// the helper's switch and place (docs/HELPER_DESIGN.md §16.1)
+			`DELETE FROM helper_prefs WHERE account_kind='customer' AND account_id=$1`,
 			// the notes they wrote and kept to tap again (docs/NOTE_MEMORY_DESIGN.md §7)
 			`DELETE FROM note_memory WHERE owner_kind='customer' AND owner_id=$1`,
 			`DELETE FROM customer_sessions WHERE customer_id=$1`,

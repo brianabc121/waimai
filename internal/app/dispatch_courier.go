@@ -147,6 +147,11 @@ func (a *App) HandToCourier(ctx context.Context, orderID int64, in CourierInput,
 		if o.Fulfillment != "awaiting_handoff" && o.Fulfillment != "delivery_failed" {
 			return Err(http.StatusConflict, "ITEMS_NOT_READY", "only a packed order waiting for a rider goes with a courier")
 		}
+		// the bags of a run to one place leave together, whoever carries
+		// them (SJ27)
+		if err := runReadyTx(ctx, tx, o.ID); err != nil {
+			return err
+		}
 		var rider bool
 		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM delivery_tasks WHERE order_id=$1
 			AND status IN ('assigned','picked_up','arrived'))`, o.ID).Scan(&rider); err != nil {

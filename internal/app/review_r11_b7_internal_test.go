@@ -25,7 +25,7 @@ func TestReviewR11B7WhereAPlatformCouponWorks(t *testing.T) {
 		{"", "", 3, "限指定店铺使用", "Some stores only"},
 		{"", "", 0, "全平台通用", "Any store on the platform"},
 	} {
-		if zh, en := platformWhere(c.country, c.province, c.stores); zh != c.zh || en != c.en {
+		if zh, en := platformWhere(c.country, c.province, "only", c.stores); zh != c.zh || en != c.en {
 			t.Errorf("platformWhere(%q, %q, %d) = %q, %q; want %q, %q", c.country, c.province, c.stores, zh, en, c.zh, c.en)
 		}
 	}
