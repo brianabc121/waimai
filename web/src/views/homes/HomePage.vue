@@ -1,0 +1,386 @@
+<script setup lang="ts">
+// A home's page, /homes/<8 位码> (docs/HOMES_DESIGN.md §6, FY11–FY19, 效果图
+// 02): its videos first, then the photos (floor plans apart); the title, the
+// price and what one pays on moving in line by line; what to know before
+// signing, with "没写" for what was left out; what is in the home and the
+// building; the words; where (a building's name and tower, never the unit; a
+// house only as a 500 m circle); who listed it and how; 聊一聊 and 看电话
+// (signed in, so many a day); the record of prices; the advice against
+// scams. No comments (FY36). One rented, sold, run out or taken off still
+// opens and says so, with its first photo only (FY19). The lister sees more:
+// its state, how many looked, and the buttons to change it.
+import { computed, onMounted, ref } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
+import { customer, loadCustomer, loginRoute } from '../../customer'
+import { prettyPhone, telHref, waHref } from '../../dial'
+import { t } from '../../i18n'
+import { personPath } from '../../plaza'
+import { avatarOf, type PostMedia } from '../../posts'
+import { clientId } from '../../riderChat'
+import { copyText } from '../../voids'
+import { wide } from '../../wide'
+import {
+  HOUSE_MESSENGERS, HOUSE_REPORTS, chatHouse, deleteHouse, favHouse, feeText, homesError, houseDate, houseDay, houseMoney,
+  housePage, housePrice, houseShape, houseWhere, langLabel, moveText, phaseName, renewHouse, reportHouse, revealHouse, roleName, setHousePhase,
+  type HouseDetail, type HouseNumber,
+} from '../../homes'
+import VideoPlayer from '../../video/VideoPlayer.vue'
+import PlazaPage from '../plaza/PlazaPage.vue'
+
+const props = defineProps<{ code: string }>()
+const route = useRoute(), router = useRouter()
+const h = ref<HouseDetail | null>(null), error = ref(''), note = ref(''), busy = ref(false)
+const shown = ref<'media' | 'plans'>('media'), at = ref(0)
+const nums = ref<HouseNumber | null>(null), copied = ref('')
+const ask = ref(''), asking = ref(false)
+const menu = ref(false), reporting = ref(false), rp = ref({ reason: '', note: '' }), reported = ref(false)
+
+async function load() {
+  try { h.value = await housePage(props.code); error.value = '' } catch (e) { error.value = homesError(e) }
+}
+onMounted(async () => {
+  await load()
+  if (route.query.ask && h.value) document.getElementById('h-ask')?.focus()
+})
+const say = (s: string) => { note.value = s; window.setTimeout(() => { if (note.value === s) note.value = '' }, 3500) }
+const mine = computed(() => h.value?.mine)
+const ended = computed(() => h.value?.ended ?? '')
+const endedText = computed(() => {
+  const e = ended.value, d = h.value
+  if (!e || !d) return ''
+  return e === 'done' ? t('fy.ended.done_' + d.deal) : t('fy.ended.' + e)
+})
+// the videos first, then the photos (FY11)
+type Slide = { kind: 'video'; m: PostMedia } | { kind: 'photo'; url: string }
+const slides = computed<Slide[]>(() => {
+  const d = h.value
+  if (!d) return []
+  if (shown.value === 'plans') return d.plans_list.map(p => ({ kind: 'photo' as const, url: p.url }))
+  return [...d.videos.map(m => ({ kind: 'video' as const, m })), ...d.photos_list.map(p => ({ kind: 'photo' as const, url: p.url }))]
+})
+const slide = computed(() => slides.value[Math.min(at.value, slides.value.length - 1)])
+const face = computed(() => h.value?.lister.face)
+const pic = computed(() => face.value ? avatarOf(face.value) : '')
+const cur = computed(() => h.value?.currency ?? '')
+const m$ = (n: number) => houseMoney(n, cur.value)
+const months = (n?: number) => n == null ? '' : t('fy.months', { n })
+// what to know before signing (FY12, FY16): [label, value or '' for 没写, test id]
+const needs = computed<[string, string, string][]>(() => {
+  const d = h.value
+  if (!d) return []
+  const fee = (k: 'assoc' | 'utilities' | 'internet' | 'parking') => feeText(k, d.fees[k], cur.value)
+  if (d.deal === 'sale') return [
+    ['fy.n.price', m$(d.price), 'price'], ['fy.n.per_sqm', d.per_sqm ? t('fy.per_sqm', { p: m$(d.per_sqm) }) : '', 'per_sqm'],
+    ['fy.n.title', d.title_type ? t('fy.title.' + d.title_type) : '', 'title'], ['fy.n.foreign', d.foreign_ok ? t('fy.foreign.' + d.foreign_ok) : '', 'foreign'],
+    ['fy.n.loan', d.loan ? t('fy.loan.' + d.loan) : '', 'loan'], ['fy.n.finish', d.finish ? t('fy.finish.' + d.finish) : '', 'finish'],
+    ['fy.n.built', d.built_year ? String(d.built_year) : '', 'built'], ['fy.n.assoc', fee('assoc'), 'assoc'], ['fy.n.parking', fee('parking'), 'parking'],
+    ['fy.n.tax', d.tax_note ?? '', 'tax'], ['fy.n.furnish', d.furnish ? t('fy.furnish.' + d.furnish) : '', 'furnish'],
+  ]
+  const rows: [string, string, string][] = [
+    ['fy.n.rent', housePrice(d), 'rent'], ['fy.n.deposit', months(d.deposit_months), 'deposit'], ['fy.n.advance', months(d.advance_months), 'advance'],
+    ['fy.n.assoc', fee('assoc'), 'assoc'], ['fy.n.utilities', fee('utilities'), 'utilities'], ['fy.n.internet', fee('internet'), 'internet'],
+    ['fy.n.parking', fee('parking'), 'parking'], ['fy.n.agent', d.fees.agent_fee.how === 'none' ? t('fy.agent_none') : '', 'agent'],
+    ['fy.n.min', months(d.min_months), 'min'], ['fy.n.move', moveText(d.move_in), 'move'],
+    ['fy.n.furnish', t('fy.furnish.' + d.furnish), 'furnish'], ['fy.n.pets', d.pets ? t('fy.pets.' + d.pets) : '', 'pets'],
+    ['fy.n.cook', d.cook ? t('fy.cook.' + d.cook) : '', 'cook'],
+  ]
+  if (d.roommates) rows.push(['fy.n.mates', `${t('fy.mates', { n: d.roommates.people })} · ${t('fy.gender.' + d.roommates.gender)}`, 'mates'],
+    ['fy.n.bath', t('fy.bath.' + d.roommates.bath), 'bath'])
+  return rows
+})
+const up = computed(() => h.value?.upfront_of)
+const where = computed(() => {
+  const d = h.value
+  if (!d) return ''
+  return [[d.building, d.tower].filter(Boolean).join(' · '), d.floor != null && d.building ? t('fy.floor', { n: d.floor }) : '', d.street, d.area].filter(Boolean).join(' · ')
+})
+const quick = computed(() => h.value?.deal === 'sale' ? ['fy.q.sale_1', 'fy.q.sale_2', 'fy.q.2'] : ['fy.q.1', 'fy.q.2', 'fy.q.3', 'fy.q.4'])
+
+async function signedIn() {
+  if (customer.verified || await loadCustomer()) return true
+  void router.push(loginRoute(route.fullPath))
+  return false
+}
+async function reveal() {
+  if (!(await signedIn())) return
+  busy.value = true
+  try { nums.value = await revealHouse(props.code) } catch (e) { say(homesError(e)) }
+  busy.value = false
+}
+async function copy(s: string) { await copyText(s); copied.value = s; window.setTimeout(() => { if (copied.value === s) copied.value = '' }, 1500) }
+async function sendAsk(text = ask.value) {
+  const body = text.trim()
+  if (!body || asking.value || !(await signedIn())) return
+  asking.value = true
+  try {
+    const r = await chatHouse(props.code, body, clientId())
+    void router.push(`/me/deals/${r.id}`)
+  } catch (e) { say(homesError(e)) }
+  asking.value = false
+}
+async function toggleFav() {
+  const d = h.value
+  if (!d || !(await signedIn())) return
+  const on = !d.fav
+  d.fav = on
+  try { await favHouse(d.code, on) } catch (e) { d.fav = !on; say(homesError(e)) }
+}
+async function share() { menu.value = false; await copyText(location.origin + '/homes/' + props.code); say(t('fy.copied')) }
+async function sendReport() {
+  if (!rp.value.reason) return
+  try { await reportHouse(props.code, rp.value.reason, rp.value.note.trim()); reported.value = true; reporting.value = false; say(t('fy.rp.done')) } catch (e) { say(homesError(e)) }
+}
+async function openReport() { menu.value = false; if (await signedIn()) reporting.value = true }
+// the lister's buttons (FY18, FY46, FY47)
+async function act(f: () => Promise<unknown>, ok = '') {
+  busy.value = true
+  try { await f(); await load(); if (ok) say(ok) } catch (e) { say(homesError(e)) }
+  busy.value = false
+}
+const phase = (p: 'open' | 'talking' | 'done' | 'off') => {
+  if ((p === 'done' && !confirm(t('fy.done_confirm'))) || (p === 'off' && !confirm(t('fy.off_confirm')))) return
+  void act(() => setHousePhase(props.code, p))
+}
+const renew = () => act(() => renewHouse(props.code), t('fy.f.saved'))
+async function remove() {
+  if (!confirm(t('fy.del_confirm'))) return
+  try { await deleteHouse(props.code); void router.replace('/me/homes') } catch (e) { say(homesError(e)) }
+}
+const canRenew = computed(() => {
+  const d = h.value, m = mine.value
+  if (!d || !m || (d.phase !== 'open' && d.phase !== 'talking' && d.phase !== 'expired')) return false
+  return d.phase === 'expired' || new Date(m.expires_at).getTime() - Date.now() < 3 * 86400000
+})
+</script>
+
+<template>
+  <PlazaPage channel="homes" :title="h?.title ?? t('fy.page')" back="/homes">
+    <template #right>
+      <button v-if="h" type="button" class="btn link small hp-menu-b" :aria-label="t('fy.menu')" data-testid="home-menu" @click="menu = !menu">⋯</button>
+    </template>
+    <div v-if="error" class="banner bad" data-testid="home-error">{{ error }}</div>
+    <div v-else-if="!h" class="muted">{{ t('loading') }}</div>
+    <article v-else class="hp" :class="{ pc: wide }" data-testid="home-page" :data-code="h.code" :data-phase="h.phase" :data-ended="ended">
+      <div v-if="endedText" class="banner hp-ended" data-testid="home-ended">{{ endedText }}
+        <router-link to="/homes" class="lnk">{{ t('fy.see_like') }} ›</router-link></div>
+      <div v-if="mine" class="card hp-mine" data-testid="home-mine" :data-status="mine.status">
+        <div class="st"><b :class="mine.status">{{ t('fy.st.' + mine.status) }}</b>
+          <span>{{ phaseName(h) }}</span>
+          <span v-if="h.phase === 'talking' && mine.talking_until" class="muted">{{ t('fy.talking_until', { d: houseDay(mine.talking_until) }) }}</span>
+          <span v-else-if="!ended" class="muted">{{ t('fy.ends_on', { d: houseDay(mine.expires_at) }) }}</span></div>
+        <small class="muted" data-testid="home-mine-stats">{{ t('fy.mine_stats', { v: mine.views, f: mine.favs, c: mine.chats, r: mine.reveals }) }}</small>
+        <div class="ops">
+          <router-link v-if="h.phase === 'open' || h.phase === 'talking' || h.phase === 'expired'" :to="`/homes/${h.code}/edit`" class="btn small" data-testid="home-edit">{{ t('fy.edit') }}</router-link>
+          <button v-if="h.phase === 'open' && mine.status === 'published'" type="button" class="btn small" :disabled="busy" data-testid="home-talking" @click="phase('talking')">{{ t('fy.talking') }}</button>
+          <button v-if="h.phase === 'talking'" type="button" class="btn small" :disabled="busy" data-testid="home-reopen" @click="phase('open')">{{ t('fy.reopen_' + h.deal) }}</button>
+          <button v-if="h.phase === 'open' || h.phase === 'talking'" type="button" class="btn small" :disabled="busy" data-testid="home-done" @click="phase('done')">{{ t('fy.done_' + h.deal) }}</button>
+          <button v-if="canRenew" type="button" class="btn small primary" :disabled="busy" data-testid="home-renew" @click="renew">{{ h.phase === 'expired' ? t('fy.relist') : t('fy.renew') }}</button>
+          <button v-if="h.phase === 'open' || h.phase === 'talking'" type="button" class="btn small" :disabled="busy" data-testid="home-off" @click="phase('off')">{{ t('fy.take_off') }}</button>
+          <button type="button" class="btn small link bad" data-testid="home-delete" @click="remove">{{ t('fy.delete') }}</button>
+        </div>
+      </div>
+
+      <section class="hp-media" data-testid="home-media">
+        <div class="hp-big">
+          <VideoPlayer v-if="slide?.kind === 'video'" :key="slide.m.url" :m="slide.m" />
+          <img v-else-if="slide" :key="slide.url" :src="slide.url" alt="" />
+          <span v-if="slides.length > 1" class="count">{{ at + 1 }} / {{ slides.length }}</span>
+        </div>
+        <div v-if="h.plans_list.length" class="hp-kinds">
+          <button type="button" :class="{ on: shown === 'media' }" @click="shown = 'media'; at = 0">{{ t('fy.photos') }}</button>
+          <button type="button" :class="{ on: shown === 'plans' }" data-testid="home-plans" @click="shown = 'plans'; at = 0">{{ t('fy.plans') }}</button>
+        </div>
+        <div v-if="slides.length > 1" class="hp-thumbs">
+          <button v-for="(s, i) in slides" :key="i" type="button" :class="{ on: i === at }" :aria-label="`${i + 1} / ${slides.length}`" data-testid="home-thumb" @click="at = i">
+            <img v-if="s.kind === 'photo'" :src="s.url" alt="" loading="lazy" />
+            <template v-else><img v-if="s.m.poster" :src="s.m.poster" alt="" loading="lazy" /><i>▶</i></template>
+          </button>
+        </div>
+      </section>
+
+      <div class="hp-cols">
+        <div class="hp-main">
+          <section class="card hp-head">
+            <h1 data-testid="home-title">{{ h.title }}</h1>
+            <p class="price"><b data-testid="home-price">{{ housePrice(h) }}</b>
+              <small v-if="h.deal === 'sale' && h.per_sqm">{{ t('fy.per_sqm', { p: m$(h.per_sqm) }) }}</small>
+              <span v-if="h.was_price && h.was_price > h.price" class="cut">{{ t('fy.cut', { p: m$(h.was_price - h.price) }) }}</span></p>
+            <p class="shape">{{ houseShape(h) }}<template v-if="h.deal === 'rent'"> · {{ moveText(h.move_in) }}</template></p>
+            <p class="where">📍 {{ houseWhere(h) }}</p>
+            <div v-if="up && up.total" class="up" data-testid="home-upfront">
+              <b>{{ t('fy.upfront_h') }} {{ m$(up.total) }}</b>
+              <span v-if="up.advance">{{ t('fy.upfront_adv', { n: h.advance_months ?? 0 }) }} {{ m$(up.advance) }}</span>
+              <span v-if="up.deposit">+ {{ t('fy.upfront_dep', { n: h.deposit_months ?? 0 }) }} {{ m$(up.deposit) }}</span>
+              <span v-if="up.agent_fee">+ {{ t('fy.upfront_agent') }} {{ m$(up.agent_fee) }}</span>
+              <small>{{ t('fy.upfront_note') }}</small>
+            </div>
+            <p v-if="h.sale_note" class="sale-note" data-testid="home-sale-note">{{ h.sale_note }}</p>
+          </section>
+
+          <section class="card" data-testid="home-needs">
+            <h3>{{ t('fy.need_h') }}</h3>
+            <dl class="needs">
+              <template v-for="[k, v, id] in needs" :key="id">
+                <dt>{{ t(k) }}</dt><dd :class="{ unsaid: !v }" :data-need="id">{{ v || t('fy.not_said') }}</dd>
+              </template>
+            </dl>
+          </section>
+
+          <section v-if="h.items.length || h.amenities.length" class="card">
+            <template v-if="h.items.length"><h3>{{ t('fy.items_h') }}</h3>
+              <p class="icons"><span v-for="x in h.items" :key="x">{{ t('fy.item.' + x) }}</span></p></template>
+            <template v-if="h.amenities.length"><h3>{{ t('fy.amen_h') }}</h3>
+              <p class="icons"><span v-for="x in h.amenities" :key="x">{{ t('fy.item.' + x) }}</span></p></template>
+          </section>
+
+          <section v-if="h.intro || h.view_times || h.langs.length" class="card">
+            <h3>{{ t('fy.intro_h') }}</h3>
+            <p v-if="h.intro" class="intro" data-testid="home-intro">{{ h.intro }}</p>
+            <p v-if="h.view_times" class="small"><b>{{ t('fy.view_times') }}</b>：{{ h.view_times }}</p>
+            <p v-if="h.langs.length" class="small"><b>{{ t('fy.langs') }}</b>：{{ h.langs.map(langLabel).join('、') }}</p>
+          </section>
+
+          <section class="card" data-testid="home-where">
+            <h3>{{ t('fy.where_h') }}</h3>
+            <p>{{ where }}<template v-if="h.distance_km != null"> · {{ houseWhere({ distance_km: h.distance_km }) }}</template></p>
+            <p class="small muted">{{ h.point.circle_m ? t('fy.where_circle') : t('fy.where_building') }}</p>
+          </section>
+
+          <section v-if="h.prices.length > 1" class="card">
+            <h3>{{ t('fy.prices_h') }}</h3>
+            <p v-for="p in h.prices" :key="p.at" class="small">{{ houseDay(p.at) }} · {{ m$(p.price) }}</p>
+          </section>
+        </div>
+
+        <aside class="hp-side">
+          <section class="card hp-who" data-testid="home-lister">
+            <h3>{{ t('fy.lister_h') }}</h3>
+            <div class="who-row">
+              <router-link v-if="face?.handle" :to="personPath(face.handle)"><img v-if="pic" :src="pic" alt="" class="ava" /><span v-else class="ava ph">{{ [...(face?.name || '?')][0] }}</span></router-link>
+              <span class="grow"><b>{{ face?.name }}</b>
+                <small><span class="role">{{ roleName(h.role) }}</span> {{ t('fy.unchecked') }}</small>
+                <small v-if="h.lister.joined" class="muted">{{ t('fy.joined', { d: houseDate(h.lister.joined) }) }}<template v-if="h.lister.listed"> · {{ t('fy.listed_n', { n: h.lister.listed }) }}</template></small></span>
+            </div>
+            <template v-if="!mine && !ended">
+              <router-link v-if="h.my_thread" :to="`/me/deals/${h.my_thread}`" class="btn primary block" data-testid="home-chat-open">{{ t('fy.chat_open') }}</router-link>
+              <form v-else class="ask" data-testid="home-ask" @submit.prevent="sendAsk()">
+                <div class="qs"><button v-for="k in quick" :key="k" type="button" :disabled="asking" data-testid="home-quick" @click="sendAsk(t(k))">{{ t(k) }}</button></div>
+                <textarea id="h-ask" v-model="ask" rows="2" maxlength="500" :placeholder="t('fy.chat_ph')" data-testid="home-ask-text"></textarea>
+                <button class="btn primary block" :disabled="!ask.trim() || asking" data-testid="home-chat">{{ t('fy.chat') }}</button>
+              </form>
+              <template v-if="h.phone">
+                <div v-if="nums" class="nums" data-testid="home-numbers">
+                  <p><b>{{ prettyPhone(nums.phone) }}</b> <a :href="telHref(nums.phone)" class="btn small">{{ t('fy.call') }}</a>
+                    <button type="button" class="btn small" @click="copy(nums.phone)">{{ copied === nums.phone ? t('fy.copied') : t('fy.copy') }}</button></p>
+                  <p v-for="k in HOUSE_MESSENGERS.filter(k => nums?.messengers[k])" :key="k" class="small">{{ t('fy.msg.' + k) }}：
+                    <a v-if="k === 'whatsapp'" :href="waHref(nums.messengers[k])" target="_blank" rel="noopener">{{ nums.messengers[k] }}</a><template v-else>{{ nums.messengers[k] }}</template></p>
+                  <small v-if="nums.left != null" class="muted">{{ t('fy.left', { n: nums.left }) }}</small>
+                </div>
+                <button v-else type="button" class="btn block" :disabled="busy" data-testid="home-reveal" @click="reveal">{{ customer.verified ? t('fy.reveal') : t('fy.reveal_login') }}</button>
+              </template>
+              <p v-else class="small muted">{{ t('fy.no_phone') }}</p>
+              <button type="button" class="btn block fav" :class="{ on: h.fav }" data-testid="home-fav" @click="toggleFav">{{ h.fav ? '♥ ' + t('fy.faved') : '♡ ' + t('fy.fav') }}</button>
+            </template>
+            <p class="no-pay">🛡 {{ t('fy.no_pay') }}</p>
+          </section>
+          <section class="card hp-safe"><h4>🛡 {{ t('fy.safety_h') }}</h4><p>{{ t('fy.safety') }}</p></section>
+          <p class="small muted foot">
+            <template v-if="h.published_at">{{ t('fy.posted_on', { d: houseDate(h.published_at) }) }} · </template>{{ t('fy.code', { c: h.code }) }}</p>
+        </aside>
+      </div>
+    </article>
+
+    <div v-if="menu && h" class="sheet-mask" @click.self="menu = false">
+      <div class="sheet hp-sheet" data-testid="home-menu-sheet">
+        <button type="button" class="it" data-testid="home-share" @click="share">{{ t('fy.share') }}</button>
+        <button v-if="!mine && !reported" type="button" class="it" data-testid="home-report" @click="openReport">{{ t('fy.report') }}</button>
+        <button type="button" class="it muted" @click="menu = false">{{ t('close') }}</button>
+      </div>
+    </div>
+    <div v-if="reporting" class="sheet-mask" @click.self="reporting = false">
+      <form class="sheet" data-testid="home-report-sheet" @submit.prevent="sendReport">
+        <div class="sheet-head"><b>{{ t('fy.rp.h') }}</b></div>
+        <div class="sheet-body rps">
+          <label v-for="r in HOUSE_REPORTS" :key="r" class="rp"><input v-model="rp.reason" type="radio" :value="r" :data-reason="r" /> {{ t('fy.rp.' + r) }}</label>
+          <textarea v-model="rp.note" rows="2" maxlength="300" :placeholder="t('fy.rp.note')"></textarea>
+          <small class="muted">{{ t('fy.rp.rule') }}</small>
+        </div>
+        <div class="sheet-foot"><button class="btn primary block" :disabled="!rp.reason" data-testid="home-report-send">{{ t('fy.rp.go') }}</button></div>
+      </form>
+    </div>
+    <div v-if="note" class="hp-note" role="status" data-testid="home-note">{{ note }}</div>
+  </PlazaPage>
+</template>
+
+<style scoped>
+.hp { display: grid; gap: 12px; }
+.hp-ended { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; background: #f3ebe0; color: #6b5444; font-weight: 600; }
+.lnk { color: var(--red); font-weight: 400; }
+.hp-mine { display: grid; gap: 6px; border: 1.5px dashed #e3c9a3; }
+.hp-mine .st { display: flex; flex-wrap: wrap; gap: 8px; align-items: baseline; font-size: 14px; }
+.hp-mine .st b { color: #23784b; } .hp-mine .st b.pending { color: #a15c07; } .hp-mine .st b.folded, .hp-mine .st b.removed { color: var(--red); }
+.ops { display: flex; flex-wrap: wrap; gap: 8px; }
+.bad { color: var(--red); }
+.hp-media { display: grid; gap: 8px; }
+.hp-big { position: relative; background: #1e1611; border-radius: 12px; overflow: hidden; aspect-ratio: 16 / 10; display: grid; place-items: center; }
+.hp-big > img { width: 100%; height: 100%; object-fit: contain; display: block; }
+.hp-big :deep(.vp), .hp-big :deep(video) { width: 100%; height: 100%; }
+.count { position: absolute; right: 10px; bottom: 10px; font-size: 12px; color: #fff; background: rgba(0, 0, 0, .55); border-radius: 6px; padding: 1px 7px; }
+.hp-kinds { display: flex; gap: 6px; }
+.hp-kinds button { border: 1px solid #e3d2bb; background: #fff; border-radius: 999px; min-height: 0; padding: 3px 12px; font: inherit; font-size: 13px; cursor: pointer; }
+.hp-kinds button.on { border-color: var(--red); color: var(--red); background: #fbeee9; }
+.hp-thumbs { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; }
+.hp-thumbs button { position: relative; flex: none; width: 72px; height: 54px; padding: 0; border: 2px solid transparent; border-radius: 8px; overflow: hidden; background: #2a201a; cursor: pointer; opacity: .75; }
+.hp-thumbs button.on { border-color: var(--red); opacity: 1; }
+.hp-thumbs img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.hp-thumbs i { position: absolute; inset: 0; display: grid; place-items: center; color: #fff; font-style: normal; font-size: 18px; text-shadow: 0 1px 3px rgba(0, 0, 0, .6); }
+.hp-cols { display: grid; gap: 12px; }
+.hp.pc .hp-cols { grid-template-columns: minmax(0, 1fr) 340px; align-items: start; gap: 18px; }
+.hp-main, .hp-side { display: grid; gap: 12px; min-width: 0; align-content: start; }
+.hp.pc .hp-side { position: sticky; top: 12px; }
+.card h3 { margin: 0 0 8px; font-size: 16px; }
+.hp-head h1 { margin: 0 0 6px; font-size: 19px; line-height: 1.35; }
+.price { margin: 0; display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; }
+.price b { font-size: 24px; color: var(--red); }
+.price small { color: var(--muted); }
+.cut { font-size: 12px; color: var(--red); background: #fbe6e1; border-radius: 4px; padding: 0 6px; }
+.shape, .where { margin: 4px 0 0; font-size: 14px; color: #6b5444; }
+.up { margin-top: 10px; display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: baseline; background: #fff3d8; border: 1px solid #f2d79c; border-radius: 10px; padding: 8px 12px; font-size: 13.5px; color: #8a4b0f; }
+.up b { width: 100%; font-size: 15px; }
+.up small { width: 100%; color: #a07a4a; font-size: 12px; }
+.sale-note { margin: 10px 0 0; font-size: 13px; color: #6b5444; background: #f3ebe0; border-radius: 8px; padding: 6px 10px; }
+.needs { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 6px 14px; margin: 0; font-size: 14px; }
+.needs dt { color: var(--muted); }
+.needs dd { margin: 0; }
+.needs dd.unsaid { color: #b3a08d; }
+.icons { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 10px; }
+.icons span { font-size: 13px; background: #f3ebe0; border-radius: 6px; padding: 2px 9px; }
+.intro { white-space: pre-wrap; margin: 0 0 8px; line-height: 1.7; font-size: 14.5px; }
+.hp-who { display: grid; gap: 10px; }
+.hp-who h3 { margin: 0; }
+.hp-who .who-row { display: flex; gap: 10px; align-items: center; }
+.ava { width: 44px; height: 44px; border-radius: 50%; object-fit: cover; display: block; }
+.ava.ph { display: grid; place-items: center; background: #a3412f; color: #fff; font-size: 18px; }
+.grow { flex: 1; min-width: 0; display: grid; gap: 2px; }
+.role { font-size: 12px; border: 1px solid #d9c6ae; border-radius: 4px; padding: 0 5px; color: #6b5444; }
+.ask { display: grid; gap: 8px; }
+.qs { display: flex; flex-wrap: wrap; gap: 6px; }
+.qs button { border: 1px solid #e3d2bb; background: #fff; border-radius: 999px; min-height: 0; padding: 4px 10px; font: inherit; font-size: 13px; cursor: pointer; }
+.ask textarea { font: inherit; font-size: 14px; border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; resize: none; }
+.nums { display: grid; gap: 4px; }
+.nums p { margin: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.nums b { font-size: 17px; }
+.fav.on { color: var(--red); border-color: var(--red); }
+.no-pay { margin: 0; font-size: 13px; color: #8a5a24; text-align: center; }
+.hp-safe { background: #fff8e6; }
+.hp-safe h4 { margin: 0 0 6px; font-size: 15px; }
+.hp-safe p { margin: 0; font-size: 13px; line-height: 1.7; color: #8a5a24; }
+.foot { text-align: center; }
+.hp-menu-b { font-size: 22px; line-height: 1; color: inherit; }
+.hp-sheet { display: grid; padding: 8px 0; }
+.hp-sheet .it { border: 0; background: none; padding: 14px 18px; font: inherit; font-size: 15px; text-align: start; cursor: pointer; }
+.rps { display: grid; gap: 8px; }
+.rp { display: flex; gap: 8px; align-items: center; font-size: 14px; }
+.rps textarea { font: inherit; font-size: 14px; border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; resize: none; }
+.hp-note { position: fixed; left: 50%; bottom: calc(86px + env(safe-area-inset-bottom)); transform: translateX(-50%); z-index: 95; max-width: calc(100% - 32px); background: rgba(30, 20, 14, .88); color: #fff; padding: 9px 16px; border-radius: 10px; font-size: 14px; }
+</style>

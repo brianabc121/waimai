@@ -210,7 +210,7 @@ try {
     const w3 = admin.locator(`${tid('amb-withdrawal')}[data-kind=tg][data-status=done]`).first()
     await w3.waitFor()
     expect(await text(admin, `${tid('amb-withdrawal')}[data-kind=tg][data-status=done] ${tid('amb-w-tg-note')}`), '推广金：商家余额转入', 'the ads credit\'s note')
-    await owner.goto(BASE + '/merchant/tg')
+    await owner.goto(BASE + '/merchant/tg?tab=wallet')
     await owner.waitForSelector(`${tid('tg-line')}[data-kind=tg_from_mb]`)
     expect((await text(owner, `${tid('tg-line')}[data-kind=tg_from_mb]`)).includes('商家余额转入'), true, 'the line on the store\'s ads credit')
     await shot(owner, 'c18b-tg-from-balance')

@@ -7,7 +7,7 @@
 // order panel. Nothing here works out money: the blocks, the lines and the
 // amount to pay come from the server.
 import { computed, onMounted, ref } from 'vue'
-import { useEvery } from '../../live'
+import { useLive } from '../../live'
 import { ApiError, get, post } from '../../api'
 import { money, pick, t } from '../../i18n'
 import { currentRole, session, storeCountry } from '../../session'
@@ -31,8 +31,9 @@ async function load() {
   if (!session.branchId) return
   try { board.value = await get<VenueBoard>(`${base.value}/venues`); error.value = '' } catch (e) { error.value = venueErr(e) }
 }
-onMounted(() => { void desk.load(); void load() })
-useEvery(20000, load)
+onMounted(() => void desk.load())
+// a table opened, moved or paid is told of; the time so far goes by the clock
+useLive(() => `${base.value}/events`, load, { quiet: true })
 
 const sel = ref(0)
 const allTables = computed(() => (board.value?.kinds ?? []).flatMap(k => k.tables.map(x => ({ ...x, kind: k }))))

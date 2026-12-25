@@ -19,8 +19,12 @@ import (
 // wrote it (items[2].qty), details.expected and details.got, the JSON
 // types. A body that is not JSON says at which byte it stops being so.
 
-// bindError is the 422 of a body bind could not read into its type.
-func bindError(raw []byte, err error) *app.Error {
+// bindError is the 422 of a body bind could not read into its type. open:
+// the route is one of /open/v1, whose bodies may write an id as a string of
+// digits (openNumberIDs); the others take the number, and "must be a string
+// of digits, not a string" sent their callers round in circles (review
+// d70f746 B28a…B32-8).
+func bindError(raw []byte, err error, open bool) *app.Error {
 	var te *json.UnmarshalTypeError
 	var se *json.SyntaxError
 	switch {
@@ -30,7 +34,7 @@ func bindError(raw []byte, err error) *app.Error {
 			field = te.Field
 		}
 		want := jsonTypeName(te.Type)
-		if jsonIDField(field) && want == "integer" {
+		if open && jsonIDField(field) && want == "integer" {
 			// the stable API writes ids as strings of digits (§6.4)
 			want = "id"
 		}
@@ -44,7 +48,9 @@ func bindError(raw []byte, err error) *app.Error {
 		return app.ErrD(http.StatusUnprocessableEntity, "VALIDATION",
 			fmt.Sprintf("invalid JSON body: %s must be %s, not %s", field, jsonArticle(want), jsonArticle(got)), d)
 	case errors.As(err, &se):
-		if se.Offset >= int64(len(bytes.TrimSpace(raw))) && len(bytes.TrimSpace(raw)) > 0 {
+		// not by where it stops: a last comma or a wrong bracket at the end is
+		// a slip there, not a body cut short (review d70f746 B28a…B32-7)
+		if se.Error() == "unexpected end of JSON input" && len(bytes.TrimSpace(raw)) > 0 {
 			return app.ErrD(http.StatusUnprocessableEntity, "VALIDATION", "invalid JSON body: it ends early",
 				map[string]any{"offset": len(raw)})
 		}

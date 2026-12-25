@@ -437,7 +437,7 @@ const barOn = computed(() => !(tab.value === 'menu' && (onSvc.value || parcel.on
   .menuwrap { background: none; }
   .menuwrap :deep(.pre) { padding-inline: 0; }
   .menuwrap :deep(.menu.list .body) { --rail: 112px; background: none; gap: 14px; }
-  .menuwrap :deep(.menu.list .cats) { position: sticky; top: calc(var(--menu-top) + var(--hm-top, 0px)); width: var(--rail); padding: 6px; background: var(--paper); border: 1px solid #efe3d1; border-radius: 12px; max-height: calc(100vh - var(--menu-top) - 16px); }
+  .menuwrap :deep(.menu.list .cats) { position: sticky; top: calc(var(--menu-top) + var(--hm-top, 0px)); width: var(--rail); padding: 6px; background: var(--paper); border: 1px solid #efe3d1; border-radius: 12px; max-height: calc(100vh - var(--menu-top) - var(--hm-top, 0px) - 16px); }
   .menuwrap :deep(.menu.list .cats button) { border-radius: 8px; padding: 12px 10px; text-align: start; }
   .menuwrap :deep(.menu.list .cats button.on) { background: #fff; color: var(--red); box-shadow: 0 1px 4px rgba(59, 31, 20, .08); }
   .menuwrap :deep(.menu.list .cats button.on::before) { top: 10px; bottom: 10px; border-radius: 2px; }

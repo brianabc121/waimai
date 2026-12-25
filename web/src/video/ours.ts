@@ -16,6 +16,11 @@ export interface OwnVideo<D> {
   waits?: () => boolean // …which is not out yet: its video may be on its way still
   had?: () => number // the video the post has: another takes its place, sent or not
   plaza?: () => number // the city a customer writes in
+  // taken: there are pictures in it already; alone: it passes something on (a
+  // story, a group order). Neither takes up a video left from before, nor the
+  // words that were with it (review d70f746 F12-8, F12-9)
+  taken?: () => boolean
+  alone?: boolean
   words: () => D
   put: (d: D) => void
   say: (error: string) => void
@@ -34,9 +39,12 @@ export function useOwnVideo<D>(o: OwnVideo<D>) {
   // before the browser was closed
   async function begin() {
     room.value = await read().catch(() => null)
-    if (o.editing || !room.value) return
+    if (o.editing || o.alone || !room.value || o.taken?.()) return
+    const open = room.value.open
     if (job.step && job.base === o.base && !job.used) own.value = true
-    else if (room.value.open && !room.value.open.post) { void adopt(o.base, room.value, o.plaza?.()); own.value = !!job.step }
+    // not while another post's (or another person's) is on its way here: that
+    // one was taken for this post's (review d70f746 F22-11)
+    else if (open && !open.post && !job.step) { void adopt(o.base, room.value, o.plaza?.()); own.value = job.id === open.id }
     if (!own.value) return
     try {
       const d = JSON.parse(localStorage.getItem(o.draft) ?? 'null')
@@ -49,30 +57,37 @@ export function useOwnVideo<D>(o: OwnVideo<D>) {
   }
   watch([o.words, () => job.id], store, { deep: true })
 
-  async function ask() {
+  const shut = (r: Room) => r.off ? t('vdo.off') : r.why ? videoWhy(r.why, r.until) : ''
+  // ask opens the phone's videos at once: the picker needs the press itself,
+  // and after a question to the server it stayed shut (review d70f746 F22-12)
+  function ask() {
     o.say('')
     if (onItsWay() && !own.value && !(job.used && job.id === o.had?.())) return o.say(t('vdo.other', { p: Math.floor(job.sent * 100 / (secsOf(job.cut) || 1)) }))
-    // what is left of the day may have changed since
-    room.value = await read().catch(() => room.value)
-    const r = room.value
-    if (!r) return o.say(t('vdo.e.OTHER'))
-    if (r.off) return o.say(t('vdo.off'))
-    if (r.why) return o.say(videoWhy(r.why, r.until))
+    const no = room.value && shut(room.value)
+    if (no) return o.say(no)
     input.value?.click()
   }
-  // picked answers whether there was a file
-  function picked(e: Event): boolean {
+  // picked answers whether there was a file, and it may be sent
+  let away = false
+  async function picked(e: Event): Promise<boolean> {
     const el = e.target as HTMLInputElement, file = el.files?.[0]
     el.value = ''
-    if (!file || !room.value) return false
+    if (!file) return false
+    // what is left of the day may have changed since
+    const r = await read().catch(() => room.value)
+    if (away) return false
+    if (!r) { o.say(t('vdo.e.OTHER')); return false }
+    room.value = r
+    const no = shut(r)
+    if (no) { o.say(no); return false }
     own.value = true
     o.say('')
-    void pick(o.base, file, room.value, o.plaza?.())
+    void pick(o.base, file, r, o.plaza?.())
     return true
   }
   const dropped = () => { own.value = false; forget() }
   // a post that is out changes to a video once that one is ready, not before
-  const ok = computed(() => !own.value || (job.plain ? true : job.id > 0 && ['run', 'sent', 'ready'].includes(job.step)
+  const ok = computed(() => !own.value || !(job.cover?.mine && job.cover.saving) && (job.plain ? true : job.id > 0 && ['run', 'sent', 'ready'].includes(job.step)
     && (!o.editing || !!o.waits?.() || (job.step === 'ready' && !job.way?.held))))
   const later = computed(() => own.value && !job.plain && job.step !== 'ready')
   // the post is with the server: its video goes out with it, or after it
@@ -83,6 +98,6 @@ export function useOwnVideo<D>(o: OwnVideo<D>) {
     if (job.step === 'ready') clear()
   }
   onMounted(begin)
-  onBeforeUnmount(() => { if (own.value && !job.used && ['failed', 'cut', 'ask', 'busy', 'look', 'try'].includes(job.step) && !job.id) { clear(); forget() } })
+  onBeforeUnmount(() => { away = true; if (own.value && !job.used && ['failed', 'cut', 'ask', 'busy', 'look', 'try'].includes(job.step) && !job.id) { clear(); forget() } })
   return { room, own, input, ask, picked, dropped, ok, later, posted }
 }

@@ -6,6 +6,7 @@ import { intlTag, locale, t } from './i18n'
 import { mallSpot } from './mall'
 import { communityError, type CommunityMe, type FeedPost, type PostFace } from './posts'
 import type { PersonDM } from './dm'
+import type { PersonFollow, StoreFollow } from './follows'
 import './views/profile/pfStrings'
 
 // a post as a small square: its first picture, a video's still (▶), or the start of its words
@@ -19,12 +20,14 @@ export interface PersonCard {
   blocked?: boolean; mine?: boolean; member?: boolean; hidden_here?: boolean
   dm?: PersonDM // writing to them in private, as a group mate (dm.ts)
   lv?: number // their level as others see it (docs/USER_LEVEL_DESIGN.md §9.4); none shows nothing
+  follow?: PersonFollow // their followers, and how the reader stands to them (docs/FOLLOW_DESIGN.md GS51)
 }
 export interface StoreGroupEntry { code: string; name: string; members: number; mine?: number }
 // A store's card: the brand, open or not, rating, how far, its last posts, its fans' group.
 export interface StoreCard {
   store: PostFace; brand_id: number; open_now: boolean; rating: number; reviews: number; km?: number
   posts: number; thumbs: MomentThumb[]; group?: StoreGroupEntry | null
+  follow?: StoreFollow // its followers, and whether the reader follows it (docs/FOLLOW_DESIGN.md GS51)
 }
 
 const lang = () => `lang=${encodeURIComponent(locale.value)}`

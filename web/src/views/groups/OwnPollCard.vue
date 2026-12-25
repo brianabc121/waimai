@@ -6,7 +6,7 @@
 // until it ends; its starter, the owner and the admins may end it early.
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import type { CardView } from '../../cards'
-import { t } from '../../i18n'
+import { intlTag, t } from '../../i18n'
 import { POLL_NAMES, type OwnPoll, type OwnPollOption } from '../../ownPolls'
 // the look of a poll (.pk-poll) is PerkCard.vue's: a group's bubble loads both
 
@@ -27,12 +27,23 @@ const pic = (o: OwnPollOption) => o.card?.pic || o.card?.logo || ''
 
 function choose(i: number) {
   if (!canVote.value || props.busy) return
-  if (!props.p.multi) { emit('vote', [i]); return }
+  if (!props.p.multi) { vote([i]); return }
   picks.value = picks.value.includes(i) ? picks.value.filter(x => x !== i) : [...picks.value, i]
 }
-function sendVotes() { if (picks.value.length && !props.busy) emit('vote', [...picks.value].sort((a, b) => a - b)) }
+function sendVotes() { if (picks.value.length && !props.busy) vote([...picks.value].sort((a, b) => a - b)) }
 function change() { changing.value = true; picks.value = [...(props.p.voted ?? [])] }
-watch(() => (props.p.voted ?? []).join(','), () => { changing.value = false; picks.value = [] })
+function stay() { changing.value = false; picks.value = [] }
+// the vote on its way. Kept as it was before counts as changed all the same:
+// the votes are then the ones already there, nothing on the card moves, and
+// it stayed in "改投" without the results (review d70f746 F21-4)
+let sent = ''
+function vote(choices: number[]) { sent = choices.join(','); emit('vote', choices) }
+watch(() => props.busy, on => {
+  if (on || !sent) return
+  if (sent === (props.p.voted ?? []).join(',')) stay()
+  sent = ''
+})
+watch(() => (props.p.voted ?? []).join(','), stay)
 watch(open, on => { if (!on) changing.value = false })
 
 // who chose an answer: the first few, the rest on a tap
@@ -41,7 +52,7 @@ const names = (o: OwnPollOption, i: number) => (o.who ?? []).slice(0, wide.value
 const rest = (o: OwnPollOption, i: number) => o.count - (wide.value.includes(i) ? (o.who ?? []).length : Math.min((o.who ?? []).length, POLL_NAMES))
 function widen(i: number) { wide.value = wide.value.includes(i) ? wide.value.filter(x => x !== i) : [...wide.value, i] }
 
-const when = (at: string) => new Date(at).toLocaleString(undefined, { month: 'numeric', day: 'numeric', weekday: 'short', hour: '2-digit', minute: '2-digit' })
+const when = (at: string) => new Date(at).toLocaleString(intlTag(), { month: 'numeric', day: 'numeric', weekday: 'short', hour: '2-digit', minute: '2-digit' })
 function end() { if (!props.busy && window.confirm(t('ug.pl.end_ask'))) emit('end') }
 
 // its time comes while the page is open
@@ -79,8 +90,9 @@ onBeforeUnmount(() => clearInterval(timer))
     </div>
     <small v-if="!open && p.ended_by" class="pk-hint" data-testid="own-poll-ended-by">{{ t(p.ended_by === 'starter' ? 'ug.pl.ended_starter' : 'ug.pl.ended_keeper') }}</small>
     <small v-else-if="open && !voted" class="pk-hint">{{ t(p.named ? 'ug.pl.see_after_named' : 'ug.pl.see_after') }}</small>
-    <div v-if="open && (voted && !changing || p.can_end)" class="opl-links">
+    <div v-if="open && (voted || p.can_end)" class="opl-links">
       <button v-if="voted && !changing" type="button" class="pk-link" data-testid="own-poll-change" @click.stop="change">{{ t('ug.pl.change') }}</button>
+      <button v-else-if="voted" type="button" class="pk-link" :disabled="busy" data-testid="own-poll-stay" @click.stop="stay">{{ t('cancel') }}</button>
       <button v-if="p.can_end" type="button" class="pk-link" data-testid="own-poll-end" @click.stop="end">{{ t('grp.pk.end_poll') }}</button>
     </div>
   </div>

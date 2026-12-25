@@ -30,7 +30,14 @@ const expect = (ok, what) => { if (!ok) throw new Error(what) }
 const tid = (id) => `[data-testid=${id}]`
 const call = (page, method, path, data) => page.request.fetch(BASE + '/api/v1' + path, { method, data, headers: { 'X-Requested-With': 'e2e' } })
 const api = async (page, method, path, data) => {
-  const r = await call(page, method, path, data)
+  let r
+  // the scripts run back to back from one address, which may write 60 times a
+  // minute; what is turned away for that (429) was not handled: asked again
+  for (let i = 0; ; i++) {
+    r = await call(page, method, path, data)
+    if (r.status() !== 429 || i >= 6) break
+    await page.waitForTimeout(10_000)
+  }
   if (!r.ok()) throw new Error(`${method} ${path}: ${r.status()} ${await r.text()}`)
   const t = await r.text()
   return t ? JSON.parse(t) : {}

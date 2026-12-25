@@ -852,7 +852,7 @@ func (a *App) ParcelOrdersAs(ctx context.Context, branchID int64, sc ParcelScope
 		// 21f1e0c B12b…B16-2)
 		phone := ""
 		if !sc.Partner {
-			args = append(args, phoneSearch(q))
+			args = append(args, phoneLook(q))
 			phone = ` OR ` + phoneHas("o.customer_phone", "$"+strconv.Itoa(len(args)))
 		}
 		where += ` AND (upper(o.public_no) LIKE '%' || $` + n + ` || '%'` + phone + `

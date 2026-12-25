@@ -244,7 +244,7 @@ func (a *App) SearchMembers(ctx context.Context, branchID, brandID int64, q stri
 		WHERE brand_id=$1 AND `+liveMember+` AND (
 			lpad(member_no::text, greatest(6, length(member_no::text)), '0') LIKE $2 || '%' OR member_no = $3
 			OR `+phoneHas("phone", "$4")+` OR name ILIKE '%' || $2 || '%')
-		ORDER BY (member_no = $3) DESC, updated_at DESC LIMIT 10`, brandID, q, n, phoneSearch(q))
+		ORDER BY (member_no = $3) DESC, updated_at DESC LIMIT 10`, brandID, q, n, phoneLook(q))
 	if err != nil {
 		return nil, err
 	}

@@ -132,7 +132,7 @@ func (f *LedgerFilter) where() (string, []any, error) {
 		}
 		add(`w.customer_id IN (SELECT c.id FROM customers c WHERE `+phoneWholeSQL("c.phone", "?")+`)`, d)
 	} else if p != "" {
-		add(`w.customer_id IN (SELECT id FROM customers WHERE `+phoneHas("phone", "?")+`)`, phoneSearch(p))
+		add(`w.customer_id IN (SELECT id FROM customers WHERE `+phoneHas("phone", "?")+`)`, phoneLook(p))
 	}
 	if o := strings.TrimSpace(f.Order); o != "" {
 		// the order number (with its spaces or not), the store's own number

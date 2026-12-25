@@ -1,6 +1,6 @@
 # 店铺模板接口规范（模板接口 v1）· v1.1
 
-> **状态（2026-12-20）：现行** · 草稿 v0.1 和方案 [STORE_THEME_DESIGN.md](STORE_THEME_DESIGN.md) 同在 PR #553；SDK v1 的代码在第一批中 PR #555；第一批下 PR #556 按代码定稿成 v1.0（第 4–7、9 节照 `web/src/themes/sdk/` 改写，和草稿不一样的地方见方案第 17.3 节）；第二批上加了对比度 `accent` 一行、店主改配色、`?preview=`（方案第 17.4 节）；第二批中①加了 `theme.json` 的 `owner_tokens` 和设置名字的文案键（方案第 17.5 节），第二批中② PR #559 写明 `kinds` 要有店里卖的每一种（方案第 17.6 节）；第二批中③上加了区块（`theme.json` 的 `sections`、`useSections`、`<HmSections>`）、七种新设置、店主写的字自动翻译和 `THEME_DEV`（4.1、4.5、4.6、6.2、6.4、9 节，方案第 17.7 节）；第二批中③下 PR #561 店主在装修页排区块、写字（4.6 节，方案第 17.8 节）；第三批上 PR #563 加了测试店、`make theme-lab` 和渲染测试，`make theme-check` 四关一起跑（第 9 节，方案第 17.10 节）；第三批中上 PR #564 加了版本号检查 MB14（第 10 节，方案第 17.11 节）；第四批下 SDK 升到 1.1：活动加每天时段 `daily`、桌台的购物车卡片放商品旁边（4.1、4.5、5、10 节，方案第 17.17 节）；2026-12-22 `<HmBill>` 在扫码的手机上自带“用余额买单”（[BALANCE_FIRST_DESIGN.md](BALANCE_FIRST_DESIGN.md) 第 4.4 节，模板不用改，SDK 接口不变）。类型以 `web/src/themes/sdk/types.ts`、`index.ts` 为准 · 全部文档见[总目录](README.md)
+> **状态（2026-12-20）：现行** · 草稿 v0.1 和方案 [STORE_THEME_DESIGN.md](STORE_THEME_DESIGN.md) 同在 PR #553；SDK v1 的代码在第一批中 PR #555；第一批下 PR #556 按代码定稿成 v1.0（第 4–7、9 节照 `web/src/themes/sdk/` 改写，和草稿不一样的地方见方案第 17.3 节）；第二批上加了对比度 `accent` 一行、店主改配色、`?preview=`（方案第 17.4 节）；第二批中①加了 `theme.json` 的 `owner_tokens` 和设置名字的文案键（方案第 17.5 节），第二批中② PR #559 写明 `kinds` 要有店里卖的每一种（方案第 17.6 节）；第二批中③上加了区块（`theme.json` 的 `sections`、`useSections`、`<HmSections>`）、七种新设置、店主写的字自动翻译和 `THEME_DEV`（4.1、4.5、4.6、6.2、6.4、9 节，方案第 17.7 节）；第二批中③下 PR #561 店主在装修页排区块、写字（4.6 节，方案第 17.8 节）；第三批上 PR #563 加了测试店、`make theme-lab` 和渲染测试，`make theme-check` 四关一起跑（第 9 节，方案第 17.10 节）；第三批中上 PR #564 加了版本号检查 MB14（第 10 节，方案第 17.11 节）；第四批下 SDK 升到 1.1：活动加每天时段 `daily`、桌台的购物车卡片放商品旁边（4.1、4.5、5、10 节，方案第 17.17 节）；2026-12-22 `<HmBill>` 在扫码的手机上自带“用余额买单”（[BALANCE_FIRST_DESIGN.md](BALANCE_FIRST_DESIGN.md) 第 4.4 节，模板不用改，SDK 接口不变）。2026-12-25 SDK 1.3：`useTopBar()`（代码审查 d70f746 第 8 批，PR #764）；SDK 1.4：“收藏”改叫“关注”，`useCustomer()` 多 `followers`（[FOLLOW_DESIGN.md](FOLLOW_DESIGN.md) 第 23.2 节，第 4、10 节）。类型以 `web/src/themes/sdk/types.ts`、`index.ts` 为准 · 全部文档见[总目录](README.md)
 >
 > 还没做：颜色设置 `color`
 
@@ -28,7 +28,7 @@ import { HmPage, HmStatusBar, HmCartBar, HmLangButton, HmImg, HmMoney, HmAdd } f
 | R5 | 图片地址是平台给的（`/api/v1/images/…` 或 CDN） | 只用 `<HmImg>`（懒加载、坏图兜底、要写 `alt`） |
 | R6 | 列表统一成 `{items, more}`，翻页 `loadMore()` | 第一版要翻页的列表都在平台块里（`HmReviews`、`HmFeed` 自己翻页）；以后 SDK 加的列表也长这样 |
 | R7 | 错误是 `{error:{code,message,details,request_id}}` | SDK 抛 `ThemeError{code, text}`，`text` 已是顾客语言，只显示 `text` |
-| R8 | 写操作带 `X-Requested-With`；要登录的 SDK 先拉起平台登录；下单类带 `Idempotency-Key` | 模板只调 SDK 的写（收藏 `toggleFavorite()`；领券在 `<HmCoupons>` 里），别的都是平台动作 |
+| R8 | 写操作带 `X-Requested-With`；要登录的 SDK 先拉起平台登录；下单类带 `Idempotency-Key` | 模板只调 SDK 的写（关注这家店 `toggleFavorite()`；领券在 `<HmCoupons>` 里），别的都是平台动作 |
 | R9 | 模板拿不到顾客手机号、地址、订单、余额 | 顾客只有 `loggedIn` 和 `nickname` |
 | R10 | SDK 用 `主.次.修` 版本号；同一主版本只加不删；要删先标“将废弃”留 6 个月 | `theme.json` 写 `"sdk": "^1.0"` |
 
@@ -65,7 +65,7 @@ import { HmPage, HmStatusBar, HmCartBar, HmLangButton, HmImg, HmMoney, HmAdd } f
 | `useTokens()` | 可选 | 当前配色方案的设计变量（一般直接用 CSS 变量，见 6.3） |
 | `useDeals()` | 推荐 | `{all, orderDeals, itemDeal(id), gift(id), limit(id), tags(id)}`：店铺所有活动（`Deal`）、整单活动（满减、打折、免配送）、商品的活动（`ItemDeal`）、买赠文字、限购文字、一件商品的全部标签（`<HmDealTag>` 显示的就是它） |
 | `useMedia()` | 推荐 | `Media[]`：宣传物料（图、动图、视频）；`media` 设置存的是这里的 `id` |
-| `useCustomer()` | 推荐 | `{loggedIn, menuOpen, favorite, toggleFavorite()}`：登录没有、账号菜单开着没有、收藏了这家店没有、收藏/取消（没登录先拉起登录）。**拿不到手机号、地址、订单、余额**（R9） |
+| `useCustomer()` | 推荐 | `{loggedIn, menuOpen, favorite, followers, toggleFavorite()}`：登录没有、账号菜单开着没有、关注了这家店没有、这家店有多少粉丝（数字，谁都能看）、关注/取消（没登录先拉起登录）。“关注”就是原来的“收藏”（[FOLLOW_DESIGN](FOLLOW_DESIGN.md) GS3），名字 `favorite`、`toggleFavorite()` 没变；按钮上的字写“关注”。**拿不到手机号、地址、订单、余额，也拿不到粉丝是谁**（R9） |
 | `useFeed()` | 推荐 | `{count, latest, unseen}`：店铺动态有几条、最新一条、有没有顾客没看过的 |
 | `useEntry()` | 可选 | `{tab: ''\|'feed', side: ''\|'svc'\|'goods'}`：从“动态”链接、“预约服务”链接进来的 |
 | `useStoredOffer()` | 可选 | `{on, name, best: {pay, bonus}}`：储值活动（这位顾客还能充、又送钱的档位里最划算的一档；没有送钱的档位时 `best` 是 `null`，写活动名 `name`），**不含顾客余额** |
@@ -107,6 +107,7 @@ import { HmPage, HmStatusBar, HmCartBar, HmLangButton, HmImg, HmMoney, HmAdd } f
 | `setLang(lang)` | 换语言（一般用 `<HmLangButton>`） |
 | `setTableView('menu'\|'bill')` | 桌台页在“点单”和“已点”之间切换（`useTable().view` 跟着变） |
 | `onShowCategory(fn)` | 平台要模板滚到某个分类时调 `fn(id)`（购物车提示“请选必选分类”时） |
+| `useTopBar()` | 页面顶上平台提示条的高度（像素，会变；和 `--hm-top` 是同一个数，平时是 0）。在代码里算位置的地方用它，比如“滚到哪个分类亮哪个”的 `rootMargin`；它变了就重建（SDK 1.3） |
 
 平台的其他页面用 `<HmLink to="…">` 链过去：`mall` 商城、`chat` 和店铺聊天、`offers` 优惠活动和储值、`orders` 我的订单、`me` 我的、`parcels` 我的包裹。草稿里的 `call()`、`openReviews()`、`go()` 等第一版没有：评价、动态直接放平台块；模板自己的多个页面等第二批。
 
@@ -120,7 +121,7 @@ import { HmPage, HmStatusBar, HmCartBar, HmLangButton, HmImg, HmMoney, HmAdd } f
 | `t(key, vars?)` | 文案：先找模板自己的 `strings.json`，再找平台的；`{name}` 换成 `vars.name` |
 | `remember(key, value?)` | 在顾客这台设备上记一点东西（例如上次选的分类），每个值 2 KB 以内；不给 `value` 是读。每套模板、每家店各记各的（SDK 1.2 起按店分开，原来用同一套模板的店共用一份） |
 | `oftenRead(kept)` / `oftenBump(counts, id, most)` / `oftenOrder(counts)` / `oftenText(counts)` | “常买”“常点”这类货架用（SDK 1.2）：`oftenRead(remember('usual') ?? '')` 读出每个商品点过几次，`oftenBump` 给一个商品加一次、最多留 `most` 个（满了去掉点得最少、最久没点的，刚点的不会被挤掉），`oftenOrder` 按点得多少排出商品编号，`oftenText` 变回文字交给 `remember` 存。照 mart 的 `state.ts` 用 |
-| `SDK_VERSION` | `'1.2.6'` |
+| `SDK_VERSION` | `'1.4.0'` |
 | `ThemeError` | SDK 抛的错：`code` 和顾客语言的 `text`，只显示 `text` |
 
 ### 4.5 平台组件
@@ -440,7 +441,7 @@ web/src/themes/<key>/
 | `POST /stores/{slug}/coupons/{id}/claim` | 推荐 | `<HmCoupons>` | 要登录 |
 | `GET /stores/{slug}/posts?brand&offset` | 推荐 | `useFeed` `<HmFeed>` | |
 | `GET /customer/session` | 推荐 | `useCustomer` | 接口会给手机号，SDK 只给 `loggedIn` |
-| `GET/PUT/DELETE /customer/favorites/{slug}` | 推荐 | `useCustomer().toggleFavorite` | 要登录 |
+| `GET/PUT/DELETE /customer/favorites/{slug}` | 推荐 | `useCustomer().favorite`、`followers`、`toggleFavorite` | 读不用登录（没登录只有粉丝数），关注/取消要登录 |
 | `GET /stores/{slug}/stored` | 可选 | `useStoredOffer` | 接口带顾客余额，SDK 只给活动 |
 | `GET /stores/{slug}/group?brand` | 可选 | `<HmGroupEntry>` | 返回 `{group}` |
 | `GET /mall/b/{slug}` | 可选 | `pickOutlet()` | 连锁品牌的分店 |
@@ -516,6 +517,8 @@ web/src/themes/<key>/
 - SDK 1.2.4（商家拼单，[MERCHANT_GROUP_ORDER_DESIGN.md](MERCHANT_GROUP_ORDER_DESIGN.md) SJ17、SJ18）：顾客从拼单页点“我也要”进店铺页（网址带 `?run=拼单码`）时，`<HmPage>` 顶上多一条“拼单 · 时间地点 · 几点截单（还剩多久）”的提示条（同一个位置，高度算进 `--hm-top`），右边“拼单页”回去；页面只列这个拼单卖的商品，卖完份数的点不了；`<HmCartBar>` 空的时候写“每人配送费 · 起送”，截单后按钮写“已截单”，结算去这个拼单的结算页。不在拼单里时，店铺有在店铺页显示的拼单，`<HmPage>` 顶上列一行一个（最多 3 个，不吸顶），点了进拼单页。模板不用改，也没有新的导出。
 - SDK 1.2.5（活动召集，[MEETUP_DESIGN.md](MEETUP_DESIGN.md) 第 9 节；1.2.3 是用户等级，1.2.4 是商家拼单）：`<HmFeed>` 第一页顶上多一栏“近期活动”：这个品牌自己办的、公开的、还没结束的活动（最多 6 个，按开始时间），横着滑，点了进活动页；没有就不出这一栏。接口 `GET /api/stores/:slug/posts` 第一页（`offset=0`）多一个 `meetups`。模板不用改，也没有新的导出。
 - SDK 1.2.6（提速，[PERFORMANCE_DESIGN.md](PERFORMANCE_DESIGN.md) P11）：`<HmImg>` 放到页面上以后自己量一下显示多宽，小图够清楚时浏览器就下载宽 320 的那份（省约三分之二流量），不够清楚照旧下载原图；写了 `eager` 的那张不等量，马上下载原图。`<HmMedia>` 轮播只先下载第一张，后面的快轮到或者手指碰到时才下载。模板不用改，也没有新的导出。经典模板跟着出 1.0.4（商品列表用小图）。
+- SDK 1.3（代码审查 d70f746 第 8 批，经典、大图橱窗、超市货架、夜宵、速点、品牌故事都跟着出了修订版）。**新加的**：`useTopBar()`，顶上那条平台提示条的高度（像素，和 `--hm-top` 是同一个数，会变），给在代码里算位置的地方用，比如“滚到哪个分类亮哪个”的 `rootMargin` 要加上它、它变了就重建。**修的**：平台自己的弹层（商品详情、选规格、购物篮、活动、举报、轻提示）放进一个真正的子组件，画的时候出错不再算成模板坏了（1.2 时只挡住了一部分）；`<HmCartBar place="side">` 在 `look="brand"` 下是白底（原来跟着配色方案的 `surface`，深色方案上看不清），最大高度减去 `--hm-top`；活动弹层的提示行、关闭按钮和活动标签跟配色方案走；在商家拼单里点东西，拼单还没读到时按钮写“加载中”，不再写“已截单”，没读到会自己再读；在群里的拼单点东西，按钮只看这张拼单收不收，店铺暂停接单也写“加进拼单”；`useCart()` 在群里的拼单里，自己的商品全去掉时 `canCheckout` 是 `true`（点了就把自己的取出来），拼单截止时 `blockReason` 有原因。
+- SDK 1.4（关注功能，[FOLLOW_DESIGN.md](FOLLOW_DESIGN.md) GS3、GS50、GS53）。**新加的**：`useCustomer().followers`（这家店有多少粉丝，连锁品牌是各分店加起来；没登录也有）。**改的叫法**：“收藏”改叫“关注”，`favorite`、`toggleFavorite()` 名字和用法不变，关注以后这家店的新动态出现在顾客广场的“关注”里；经典模板那颗星的说明跟着平台文案改了，大图橱窗出 1.0.3 改自己的那一句。`<HmFeed>` 第一页顶上多一行数字“粉丝 · 动态 · 获赞”（接口 `GET /api/stores/:slug/posts` 第一页多一个 `numbers`）。模板不用改；想写“1,280 粉丝”的用 `followers`，`theme.json` 的 `sdk` 写 `^1.3`。
 - 要删或改意思：先在 SDK 里标“将废弃”（检查时出黄色提示），这份文档写清楚换成什么，**留 6 个月**，再在下一个主版本删。
 - **模板的版本号（MB14，`make theme-check` 查）**：文件夹里改了什么都要升版本号：修问题升修订号（1.0.0 → 1.0.1），加设置、加区块（新区块默认关）升次版本号（1.0 → 1.1）；删设置、删下拉选项、删区块（店主可能存过）是主版本。
 - **平台自带的模板不在原文件夹里出主版本**：部署包里每套模板只有一份代码，已经在用的店会马上换成新代码、存的设置对不上。要出主版本就另起一套新的 key（比如 `night2`），旧的留着，店主在市场里自己换（[STORE_THEME_DESIGN.md](STORE_THEME_DESIGN.md) 第 17.11 节）。`theme.json` 的 `migrate`（旧设置怎么搬）现在平台不会搬，留空 `{}`。

@@ -5,7 +5,9 @@
 // §8.5); whether their hot posts are read in cities further away
 // (docs/PLAZA_HEAT_DESIGN.md §8); whether the notes they write are kept to tap again (常用备注,
 // docs/NOTE_MEMORY_DESIGN.md §7, Q10); the block list, the community record
-// and rules, closing the account.
+// and rules, closing the account. 关注 (docs/FOLLOW_DESIGN.md GS66): whether
+// others may follow them, open their lists of following and followers,
+// have them suggested, and whether new followers are told to them.
 import { computed, onMounted, reactive, ref } from 'vue'
 import { t } from '../../i18n'
 import { myBlocks, myPrivacy, plazaError, savePrivacy, type Privacy } from '../../plaza'
@@ -15,6 +17,7 @@ import MeIntro from './MeIntro.vue'
 import MePage from './MePage.vue'
 import '../profile/pfStrings'
 import '../../dm' // 允许群友私聊我
+import '../../follows' // 关注
 import { myLevel, setLevelShown } from '../../level/level'
 
 const p = reactive<Privacy>({ visibility: 'all', show_city: true, show_stores: false, search: true, shops_see: true, dm: true, far: true })
@@ -97,8 +100,16 @@ const tiers = ['all', 'month', 'self'] as const
         <h2>{{ t('pz.who_sees') }}</h2>
         <label v-for="v in tiers" :key="v" class="tier" :data-v="v">
           <input v-model="p.visibility" type="radio" :value="v" @change="save" />
-          <span><b>{{ t('pz.v.' + v) }}</b><small>{{ t('pz.v.' + v + '_sub') }}</small></span>
+          <span><b>{{ t('pz.v.' + v) }}</b><small>{{ t('pz.v.' + v + '_sub') }}<template v-if="v === 'self'"> · {{ t('fo.pv.self_note') }}</template></small></span>
         </label>
+      </div>
+      <!-- 关注 (docs/FOLLOW_DESIGN.md GS66) -->
+      <div v-if="got && p.follow_ok !== undefined" class="card me-rows" data-testid="privacy-follow">
+        <h2 class="rows-h">{{ t('fo.pv.h') }}</h2>
+        <label class="sw"><span>{{ t('fo.pv.follow_ok') }}<small>{{ t('fo.pv.follow_ok_s') }}</small></span><input v-model="p.follow_ok" type="checkbox" role="switch" data-testid="privacy-follow-ok" @change="save" /></label>
+        <label class="sw"><span>{{ t('fo.pv.lists') }}<small>{{ t('fo.pv.lists_s') }}</small></span><input v-model="p.lists_public" type="checkbox" role="switch" data-testid="privacy-lists" @change="save" /></label>
+        <label class="sw"><span>{{ t('fo.pv.suggest') }}<small>{{ t('fo.pv.suggest_s') }}</small></span><input v-model="p.suggest_ok" type="checkbox" role="switch" data-testid="privacy-suggest" @change="save" /></label>
+        <label class="sw"><span>{{ t('fo.pv.notify') }}<small>{{ t('fo.pv.notify_s') }}</small></span><input v-model="p.fans_notify" type="checkbox" role="switch" data-testid="privacy-fans-notify" @change="save" /></label>
       </div>
       <div v-if="levelShown !== null" class="card me-rows">
         <label class="sw"><span>{{ t('lv.shown') }}<small>{{ t('lv.shown_sub') }}</small></span><input :checked="levelShown" type="checkbox" role="switch" data-testid="privacy-level" @change="saveLevel" /></label>
@@ -139,6 +150,7 @@ const tiers = ['all', 'month', 'self'] as const
 .tier span { display: grid; gap: 2px; }
 .tier small, .sw small { color: var(--muted); font-size: 12px; display: block; }
 .sw { justify-content: space-between; }
+.rows-h { display: block; min-height: 0; padding: 12px 0 2px; border-bottom: 0; cursor: default; }
 .sw input { appearance: none; -webkit-appearance: none; width: 46px; height: 28px; border-radius: 14px; background: #e3d6c4; position: relative; cursor: pointer; flex: none; border: 0; transition: background .2s; }
 .sw input::after { content: ""; position: absolute; top: 3px; inset-inline-start: 3px; width: 22px; height: 22px; border-radius: 50%; background: #fff; box-shadow: 0 1px 3px rgba(0, 0, 0, .25); transition: inset-inline-start .2s; }
 .sw input:checked { background: var(--red); }

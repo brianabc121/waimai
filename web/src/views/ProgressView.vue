@@ -80,7 +80,7 @@ async function loadSome(ids: number[]) {
 async function loadDone() {
   done.value = await get<DoneDay>(`/merchant/branches/${bid}/progress/done`)
 }
-const { online, lastSync, refreshNow } = useLive(() => `/merchant/branches/${bid}/events`, load, { quiet: true, orders: loadSome })
+const { online, lastSync, refreshNow } = useLive(() => `/merchant/branches/${bid}/events`, load, { quiet: true, orders: loadSome, told: true })
 watch(tab, v => {
   flash.value = ''
   void router.replace({ query: { ...route.query, tab: v === 'orders' ? undefined : v } })
@@ -109,7 +109,8 @@ const stations = computed(() => {
 const released = (o: Order) => { void now.value; return !o.release_at || new Date(o.release_at).getTime() <= Date.now() }
 const live = computed(() => orders.value.filter(o => o.acceptance_status === 'accepted' && released(o)))
 const later = computed(() => orders.value.filter(o => o.acceptance_status === 'accepted' && !released(o)))
-const cancelled = computed(() => orders.value.filter(o => o.acceptance_status === 'cancelled'))
+// said for 10 minutes, as in the server's list, which is not read again just for that
+const cancelled = computed(() => { void now.value; return orders.value.filter(o => o.acceptance_status === 'cancelled' && Date.now() - Date.parse(o.closed_at ?? '') < 10 * 60000) })
 
 interface Card { o: Order; lines: OrderItem[]; col: Column; minutes: number; free: number }
 function card(o: Order): Card | null {

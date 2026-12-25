@@ -48,14 +48,33 @@ export function splitPhone(p: string): { dial: string; local: string } | null {
 // under a box that said Malaysia went as +60 63917… (review 21f1e0c X1-3,
 // X1-10).
 //   text: what goes to the server, as typed
-//   intl: written with a country code ("+63 917…", "0063 917…")
-//   digits: its digits (after the + or the 00)
+//   intl: written with a country code ("+63 917…", "0063 917…", also with a
+//         bracket or a dash before or in it: "(+63) 917…", "00-63 917…")
+//   digits: its digits, of any script (after the + or the 00), without an
+//           extension at the end ("ext 1234"), as the server counts them
 //   country: for one written with a code, the one country that code is of
 //            ('' when several share it, or none has it): the box follows it
+const EXT = /\s*(?:ext\.?|extension|x|#|转|轉|分机|分機|内线|內線|内線|ต่อ)\s*[:：.]?\s*[0-9]{1,8}\s*$/i
+const INVISIBLE = /[\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufeff]/g
+// a digit of any script as 0-9: the ten of a script stand in a row, so how
+// far one is from the first of them is what it says; anything else as it is
+function digitOf(c: string): string {
+  if (!/\p{Nd}/u.test(c) || c <= '9') return c
+  const at = c.codePointAt(0)!
+  let n = 0
+  while (n < 9 && /\p{Nd}/u.test(String.fromCodePoint(at - n - 1))) n++
+  return String(n)
+}
 export function typedNumber(typed: string): { text: string; intl: boolean; digits: string; country: string } {
   const text = typed.normalize('NFKC').trim()
-  const plus = text.startsWith('+'), zeros = !plus && /^00\s*[1-9]/.test(text)
-  const all = text.replace(/\D/g, ''), digits = zeros ? all.slice(2) : all
+  // as internal/phone clean() reads it (review d70f746 X1-10, X1-11): the
+  // extension was counted into the number, a number in Thai digits had none,
+  // and one that began with a bracket was one at home
+  const plain = [...text].map(digitOf).join('').replace(INVISIBLE, '').trim()
+  const ext = EXT.exec(plain), number = ext && ext.index > 0 ? plain.slice(0, ext.index) : plain
+  const at = number.replace(/^[^0-9+]+/, '')
+  const plus = at.startsWith('+'), zeros = !plus && /^00[^0-9]*[1-9]/.test(at)
+  const all = number.replace(/\D/g, ''), digits = zeros ? all.slice(2) : all
   const intl = plus || zeros
   let country = ''
   if (intl) {

@@ -4,7 +4,9 @@
 //   - each page asks for the order the hint named (…&ids=N), not for its list,
 //     and shows the same as the server's whole list;
 //   - an order that is done leaves the pages;
-//   - every minute, and when the stream was cut, the whole list is read again.
+//   - nothing changed: nothing is read (docs/RECOMPUTE_DESIGN.md CF15); a
+//     heartbeat that says a hint was missed, a stream gone quiet, and one that
+//     was cut have the whole list read again.
 // Usage: BASE_URL=http://localhost:8080 node -r ./e2e/patient-login.cjs e2e/order-hints.cjs   (needs seed data and OTP_DEV_ECHO=true)
 const { chromium } = require('playwright')
 
@@ -69,7 +71,11 @@ for (const [name, path, re] of [['orders', '/merchant/orders', /\/orders\?scope=
   await page.clock.install()
   await page.addInitScript(() => {
     const Real = window.EventSource
-    window.EventSource = class extends Real { constructor(...a) { super(...a); window.stream = this } }
+    // the heartbeats are this script's own (beat below): the server's come when they like
+    window.EventSource = class extends Real {
+      constructor(...a) { super(...a); window.stream = this }
+      addEventListener(type, fn, ...o) { if (type === 'beat') window.beat = fn; else super.addEventListener(type, fn, ...o) }
+    }
   })
   const row = pages[name] = { page, asked: [], got: {} }
   page.on('response', async r => {
@@ -119,17 +125,26 @@ expect(!whole('orders'), 'cancelling had the whole list read')
 expect(await pages.orders.page.locator('.ord', { hasText: b.public_no }).count(), 'the other order is gone too')
 step('cancelled by a colleague: gone from the desk, the other order stays')
 
-// ---- the minute's check, and a stream that was cut ----
+// ---- the minute's check, a missed hint, and a stream that was cut ----
+const beat = (page, n) => page.evaluate(n => window.beat(new MessageEvent('beat', { data: `{"n":${n},"hears":true}` })), n)
 clear()
+await beat(pages.orders.page, 999)
+await until('the whole list after a missed hint', () => whole('orders') >= 1)
+await sleep(500)
+clear()
+for (let i = 0; i < 3; i++) { await beat(pages.orders.page, 999); await pages.orders.page.clock.fastForward(30000) }
+await sleep(500)
+expect(!pages.orders.asked.length, 'nothing changed, and it read: ' + pages.orders.asked)
 await pages.orders.page.clock.fastForward(61000)
-await until('the whole list, a minute later', () => whole('orders') >= 1)
+await until('the whole list once no heartbeat comes', () => whole('orders') >= 1)
+step('nothing changed: nothing read; a hint missed, or no heartbeat: the whole list')
 clear()
 await pages.dispatch.page.evaluate(() => { // the line cut, and back
   window.stream.dispatchEvent(new Event('error'))
   window.stream.dispatchEvent(new MessageEvent('ready', { data: '{}' }))
 })
 await until('the whole board after the line was cut', () => whole('dispatch') >= 1)
-step('the whole list every minute, and after the line was cut')
+step('the whole board after the line was cut')
 
 await api(mate, 'POST', `/merchant/orders/${b.id}/reject`, { reason: 'e2e' })
 expect(!errors.length, errors.join('\n'))

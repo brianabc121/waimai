@@ -99,9 +99,12 @@ func TestPlatformMatchLater(t *testing.T) {
 	_, err = a.MatchPlatformItem(ctx, u, st.branchID, app.PlatformMatchInput{PlatformID: f.grab, ItemID: st.tea})
 	wantCode(t, err, "VALIDATION")
 
-	res, err := a.MatchPlatformItem(ctx, u, st.branchID, app.PlatformMatchInput{BrandID: tea.BrandID, PlatformID: f.grab, Ref: "g-555",
-		ItemID: st.tea})
-	noErr(t, err)
+	var res *app.PlatformMatchResult
+	tells(t, "KC-S36 对上", st.branchID, []int64{idA, idB, idC}, func() {
+		res, err = a.MatchPlatformItem(ctx, u, st.branchID, app.PlatformMatchInput{BrandID: tea.BrandID, PlatformID: f.grab, Ref: "g-555",
+			ItemID: st.tea})
+		noErr(t, err)
+	})
 	if res.Lines != 3 || res.Orders != 3 || res.Skipped != 0 {
 		t.Fatalf("matched: %+v", res)
 	}

@@ -26,10 +26,17 @@ for (const p of pages) {
 if (bad.length) { console.error(bad.join('\n')); process.exit(1) }
 console.log(`checked ${pages.length} pages: titles, descriptions and links are fine`)
 // Built without the website's own address: said, so it is not found out from
-// a search engine. The pages are marked noindex (src/siteAddress.ts).
+// a search engine. Every page is marked noindex and the stand-in's address is
+// written nowhere (src/siteAddress.ts): one that slips in fails the build.
 let host = ''
 try { host = new URL(process.env.SITE_URL || 'https://example.com').hostname } catch { /* astro refused it already */ }
 if (/(^|\.)example\.(com|org|net)$/i.test(host)) {
-  const marked = pages.filter(p => /<meta name="robots" content="noindex"/.test(readFileSync(p, 'utf8'))).length
-  console.warn(`\n!! SITE_URL is not set (or is example.com): this build is for trying the website out.\n!! ${marked} of ${pages.length} pages are marked noindex and robots.txt lets nothing in. Set SITE_URL to the website's own address before it goes live.\n`)
+  const open = pages.filter(p => !/<meta name="robots" content="noindex"/.test(readFileSync(p, 'utf8')))
+  const files = [...pages, ...['robots.txt', 'sitemap.xml', 'llms.txt'].map(n => join(dist, n))]
+  const said = files.filter(p => readFileSync(p, 'utf8').includes('://' + host))
+  if (open.length || said.length) {
+    console.error([...open.map(p => `/${relative(dist, p)}: no noindex, and SITE_URL is not set`), ...said.map(p => `/${relative(dist, p)}: says ${host}, and SITE_URL is not set`)].join('\n'))
+    process.exit(1)
+  }
+  console.warn(`\n!! SITE_URL is not set (or is example.com): this build is for trying the website out.\n!! All ${pages.length} pages are marked noindex and the sitemap is empty. Set SITE_URL to the website's own address before it goes live.\n`)
 }

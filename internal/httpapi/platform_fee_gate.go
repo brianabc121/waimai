@@ -168,6 +168,21 @@ var feeOpen = map[string]bool{
 	"POST " + bo + "parcel/boxes/:id/photos":          true,
 	"POST " + bo + "parcel/claims/:id/photos":         true,
 	"POST " + bo + "parcel/claims/:id/revoke":         true,
+	// finish: the group orders and the meetups that were there before
+	// (review d70f746 B28a…B32-3): customers are in them and may have paid.
+	// Seeing a transfer, ending, calling off or putting off; who may come,
+	// who came. A new one, and more goods or places in an old one, wait.
+	"POST " + bo + "group-runs/:id/close":              true,
+	"POST " + bo + "group-runs/:id/cancel":             true,
+	"POST " + bo + "group-runs/:id/postpone":           true,
+	"POST " + bo + "group-runs/:id/orders/:oid/pay":    true,
+	"POST " + bo + "meetups/:id/cancel":                true,
+	"POST " + bo + "meetups/:id/go":                    true,
+	"POST " + bo + "meetups/:id/people/:handle/:what":  true,
+	"PUT " + bo + "meetups/:id/checkin-on":             true,
+	"POST " + bo + "meetups/:id/pass":                  true,
+	"POST " + bo + "meetups/:id/group/asks/:rid/:what": true,
+	"POST " + bo + "meetup-seen":                       true,
 	// asking for an export of a report reads (评估 96a6f25 第 7 批)
 	"POST /open/v1/stores/:store/exports": true,
 	// refund: money on its way back to a customer

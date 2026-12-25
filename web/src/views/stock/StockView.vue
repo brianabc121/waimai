@@ -92,6 +92,9 @@ const lastText = (x: StockItem) => {
   return d == null ? t('kc.lv.never') : d <= 0 ? t('kc.lv.today') : t('kc.lv.days_ago', { n: d })
 }
 const filter = ref<(typeof FILTERS)[number]>(FILTERS.find(x => x === route.query.filter) ?? 'all')
+// a reminder pressed while this page is open goes to it by the router: the
+// same page with another ?filter= (review d70f746 X1-1)
+watch(() => route.query.filter, f => { const x = FILTERS.find(k => k === f); if (x) filter.value = x })
 const cat = ref(0)
 const q = ref('')
 const items = computed(() => (ov.value?.items ?? []).filter(x => {

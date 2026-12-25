@@ -289,7 +289,7 @@ async function show(list: Order[], changed?: number[]) {
   }
   await loadRiders()
 }
-const { online, refreshNow } = useLive(() => `/merchant/branches/${bid}/events`, load, { orders: loadSome })
+const { online, refreshNow } = useLive(() => `/merchant/branches/${bid}/events`, load, { orders: loadSome, told: true })
 // the rota, late riders and riders without a position go by the clock and send no hint (docs/ORDERS_RIDER_BAR_DESIGN.md §8)
 useEvery(30000, loadRiders)
 
@@ -1121,7 +1121,7 @@ const guideCard = computed(() => {
             <div v-if="otherMarked(selected) && riderUnseen(selected)" class="small" style="color:var(--bad)" data-testid="details-rider-unseen">{{ markText(selected) }} · {{ t('oe.rider_unseen') }}</div>
             <div v-if="editDone" class="banner ok small" data-testid="oe-done">{{ editDone }}</div>
             <ChangeRequestBar v-if="waitingRequest(selected)" :key="'crb' + waitingRequest(selected)!.id" :order="selected"
-              :can-answer="can('order.edit')" @done="requestDone" />
+              :can-answer="can('order.edit')" :answered="requestDone" />
             <PlatformBlock v-if="selected.platform" :order="selected" @changed="refreshNow" />
             <div v-if="pendingAddon(selected)" class="banner warn stack" data-testid="addon-pending">
               <div class="row between wrap"><b>{{ t('ao.pending_head', { n: lineCount(pendingAddon(selected)!.lines), s: money(pendingSum(selected), selected.currency) }) }}</b>

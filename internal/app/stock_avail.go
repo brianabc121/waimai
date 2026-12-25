@@ -315,6 +315,15 @@ const countLeftSQL = `(SELECT CASE WHEN COALESCE(sl.stop, si.stop_default)
 	LEFT JOIN stock_levels sl ON sl.stock_item_id = ms.stock_item_id AND sl.branch_id = i.branch_id
 	WHERE ms.item_id = i.id AND ms.mode = 'count')`
 
+// countOutSQL are the items by the piece with none left, countLeftSQL of 0 or
+// less, as one set: asked of each item in turn, the estimate grows with every
+// store's items (docs/PERFORMANCE_DESIGN.md P18).
+const countOutSQL = `(SELECT ms.item_id FROM menu_item_stock ms JOIN menu_items x ON x.id = ms.item_id
+		JOIN stock_items si ON si.id = ms.stock_item_id
+		LEFT JOIN stock_levels sl ON sl.stock_item_id = ms.stock_item_id AND sl.branch_id = x.branch_id
+	WHERE ms.mode = 'count' AND COALESCE(sl.stop, si.stop_default)
+		AND floor((COALESCE(sl.qty, 0) - COALESCE(sl.held, 0)) / 1000.0) <= 0)`
+
 // stockOutSet is stockOutIDs as a set, to go (what the assistant offers),
 // read only when the store takes any item from stock.
 func stockOutSet(ctx context.Context, q Querier, branchID int64) (map[int64]bool, error) {

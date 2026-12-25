@@ -9,6 +9,7 @@
 // The bubbles carry their number in data-seq. Without IntersectionObserver
 // (old browsers, tests) everything in the list counts as on screen.
 import { onBeforeUnmount, onMounted, watch, type Ref } from 'vue'
+import { nextWait, turnedDown } from './reconnect'
 import { born as pageBorn, quiet, told } from './seenCore'
 
 export { leaveUnread } from './seenCore'
@@ -16,10 +17,6 @@ export { leaveUnread } from './seenCore'
 export interface SeenOpts {
   every?: number // the least time between two reports, in milliseconds
 }
-
-// a report that did not get through is made again after this long, while
-// the page is still looked at
-const AGAIN = 5000
 
 // a message still on its way carries a stand-in number near
 // Number.MAX_SAFE_INTEGER (it sorts last): it is nobody's to read
@@ -41,7 +38,7 @@ export function useSeen(box: Ref<HTMLElement | null>, report: (to: number) => un
   // 21f1e0c F10a-1)
   const shown = new Set<HTMLElement>()
   const sent = told()
-  let last = 0, timer = 0, again = 0, hover = false, born = pageBorn(), closed = false
+  let last = 0, timer = 0, again = 0, waited = 0, hover = false, born = pageBorn(), closed = false
   let io: IntersectionObserver | null = null, mo: MutationObserver | null = null, cur: HTMLElement | null = null
 
   const attentive = () => document.visibilityState === 'visible' && (hover || focused())
@@ -70,12 +67,18 @@ export function useSeen(box: Ref<HTMLElement | null>, report: (to: number) => un
     let p: unknown
     try { p = report(n) } catch (e) { p = Promise.reject(e) }
     if (p && typeof (p as Promise<unknown>).then === 'function') {
-      (p as Promise<unknown>).then(undefined, () => {
+      (p as Promise<unknown>).then(() => { waited = 0 }, e => {
+        // The server said no (left the group, no right to the chat): asked
+        // again it says the same, so only a newer message is reported. It
+        // was asked every 5 seconds for as long as the page stayed open
+        // (review d70f746 F10a-7).
+        waited = nextWait(waited, turnedDown((e as { status?: number } | null)?.status ?? 0))
+        if (!waited) return
         // not told after all: again at the next look, and by itself in a while
         back()
         if (closed) return
         clearTimeout(again)
-        again = window.setTimeout(poke, AGAIN)
+        again = window.setTimeout(poke, waited)
       })
     }
   }

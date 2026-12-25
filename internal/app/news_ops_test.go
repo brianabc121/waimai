@@ -52,7 +52,7 @@ func pushedNews(t *testing.T, lead, other app.NewsDesk, cc, title string) int64 
 	id, err := testApp.SaveNews(ctx, lead, 0, in)
 	noErr(t, err)
 	noErr(t, testApp.SubmitNews(ctx, lead, id))
-	st, err := testApp.ApproveNews(ctx, other, id)
+	st, err := testApp.ApproveNews(ctx, other, id, 0)
 	noErr(t, err)
 	if st != "published" {
 		t.Fatalf("approved: %s", st)

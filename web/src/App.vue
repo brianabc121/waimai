@@ -40,9 +40,11 @@ const FeeLockDialog = defineAsyncComponent(() => import('./views/FeeLockDialog.v
 const VideoPill = defineAsyncComponent(() => import('./video/VideoPill.vue'))
 const ChatVideoPill = defineAsyncComponent(() => import('./video/ChatVideoPill.vue'))
 // the helper, on the pages that have one, once the page is up and only where
-// the platform has it on: none of it is downloaded elsewhere (docs/HELPER_DESIGN.md §5)
-const HelperRoot = defineAsyncComponent(() => import('./help/HelperRoot.vue'))
+// the platform has it on: none of it is downloaded elsewhere (docs/HELPER_DESIGN.md §5);
+// first only its button, the rest once it is needed (HelperStub)
+const HelperStub = defineAsyncComponent(() => import('./help/HelperStub.vue'))
 const helperOn = ref<Record<string, boolean>>({})
+const helperLook = ref('')
 // and only once the router is at the first page: until then the path is "/",
 // and the customer's helper would start on a back-office page
 const routed = ref(false)
@@ -54,10 +56,10 @@ onMounted(() => {
   else setTimeout(() => { settled.value = true }, 1200)
 })
 const sandbox = ref(false)
-get<{ sandbox?: boolean; helper?: Record<string, boolean> }>('/config').then(c => { sandbox.value = !!c.sandbox; helperOn.value = c.helper ?? {} }, () => {})
+get<{ sandbox?: boolean; helper?: Record<string, boolean>; helper_look?: string }>('/config').then(c => { sandbox.value = !!c.sandbox; helperOn.value = c.helper ?? {}; helperLook.value = c.helper_look ?? '' }, () => {})
 
 // the lists kept: the four channels of the plaza and a person's page
-const KEEP = ['PlazaHome', 'NewsHome', 'MarketHome', 'JobsHome', 'PersonPage']
+const KEEP = ['PlazaHome', 'FollowingHome', 'NewsHome', 'MarketHome', 'JobsHome', 'PersonPage']
 const nameOf = (c: unknown) => c && typeof c === 'object' ? String((c as { name?: string; __name?: string }).name || (c as { __name?: string }).__name || '') : ''
 function keyOf(path: string, c: unknown, q: Record<string, unknown> = {}): string | undefined {
   const n = nameOf(c)
@@ -111,5 +113,5 @@ function freshKey(r: RouteLocationNormalizedLoaded): string | undefined {
   <FeeLockDialog v-if="feeRefused.lock" />
   <VideoPill v-if="videoOn" />
   <ChatVideoPill v-if="chatVideoOn" />
-  <HelperRoot v-if="settled && helperSide" />
+  <HelperStub v-if="settled && helperSide" :on="helperOn" :look="helperLook" />
 </template>

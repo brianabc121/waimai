@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"slices"
 	"strconv"
@@ -42,10 +43,18 @@ const levelDoneAtSQL = `coalesce(o.completed_at, o.updated_at)`
 const levelPaidSQL = `(o.total - o.short_waived
 	- coalesce((SELECT sum(rf.amount + rf.pack_part) FROM order_refunds rf WHERE rf.order_id = o.id), 0))`
 
-// levelOwnSQL: the order is of the customer's own store — their number is
-// that of one of the merchant's owners or staff (DJ22). c is the customer.
-const levelOwnSQL = `EXISTS (SELECT 1 FROM users u JOIN user_branch_roles ur ON ur.user_id = u.id JOIN branches ub ON ub.id = ur.branch_id
-	WHERE u.phone = c.phone AND u.phone <> '' AND u.deleted_at IS NULL AND ub.merchant_id = o.merchant_id)`
+// levelOwnSQL: the order is of the customer's own store (DJ22). c is the
+// customer.
+var levelOwnSQL = levelStaffSQL("o.merchant_id")
+
+// levelStaffSQL: the number of the customer c is that of one of the
+// merchant's owners or staff, in its stores or at its head office only
+// (review d70f746 B46-17: its finance has no store of their own).
+func levelStaffSQL(merchant string) string {
+	return `EXISTS (SELECT 1 FROM users u WHERE u.phone = c.phone AND u.phone <> '' AND u.deleted_at IS NULL AND (
+		EXISTS (SELECT 1 FROM user_branch_roles ur JOIN branches ub ON ub.id = ur.branch_id WHERE ur.user_id = u.id AND ub.merchant_id = ` + merchant + `)
+		OR EXISTS (SELECT 1 FROM merchant_roles mr WHERE mr.user_id = u.id AND mr.merchant_id = ` + merchant + `)))`
+}
 
 // levelFactDays: how far back the facts are read from their tables again.
 // More than the window, so that a fact about to leave it is still right.
@@ -74,7 +83,8 @@ var levelForever = time.Date(9999, 1, 1, 0, 0, 0, 0, time.UTC)
 
 // levelRules are the rules in force and their version (0: never saved, the
 // defaults). Saved numbers are read over the defaults, so that a number
-// added later keeps its default.
+// added later keeps its default; what a point costs is the list saved, for
+// a currency taken off it to stay off (review d70f746 B46-3).
 func levelRules(ctx context.Context, q Querier) (levels.Rules, int, error) {
 	r := levels.Default()
 	var raw []byte
@@ -85,6 +95,12 @@ func levelRules(ctx context.Context, q Querier) (levels.Rules, int, error) {
 	}
 	if err != nil {
 		return r, 0, err
+	}
+	var saved struct {
+		Per map[string]int64 `json:"per"`
+	}
+	if err := json.Unmarshal(raw, &saved); err == nil && saved.Per != nil {
+		r.Per = nil
 	}
 	if err := json.Unmarshal(raw, &r); err != nil {
 		return levels.Default(), ver, nil
@@ -168,13 +184,30 @@ func levelMeetupRepeats(days []time.Time, people [][]int64) []bool {
 	return out
 }
 
+// levelSince is how far back the facts are read from their tables: all of
+// them where levels never go down (review d70f746 B46-16).
+func levelSince(r levels.Rules, now time.Time) time.Time {
+	if r.Window != "rolling" {
+		return time.Unix(0, 0)
+	}
+	return now.AddDate(0, 0, -levelFactDays)
+}
+
 // syncLevelFacts reads what a customer did in the last levelFactDays from
 // the orders, reviews, posts, comments, likes and group orders, and makes
 // growth_facts say the same: new facts written, changed ones changed (an
 // order refunded in part is its new amount), ones no longer there undone.
 // It reads amounts and writes none.
-func syncLevelFacts(ctx context.Context, tx pgx.Tx, id int64, now time.Time) error {
-	since := now.AddDate(0, 0, -levelFactDays)
+//
+// now is the run's time. What happened after it, before the run came to
+// this customer, is read too but not counted by it: the customer is put
+// with those to work out again, for the next run (review d70f746 B46-1).
+func syncLevelFacts(ctx context.Context, tx pgx.Tx, r levels.Rules, id int64, now time.Time) error {
+	since := levelSince(r, now)
+	cr, err := readCommunityRules(ctx, tx)
+	if err != nil {
+		return err
+	}
 	var facts []levelFact
 	collect := func(sql string, scan func(pgx.Rows) error, args ...any) error {
 		rows, err := tx.Query(ctx, sql, args...)
@@ -191,7 +224,7 @@ func syncLevelFacts(ctx context.Context, tx pgx.Tx, id int64, now time.Time) err
 	}
 
 	// completed orders (DJ1, DJ2, DJ22): what was paid less what was refunded
-	err := collect(`SELECT o.id, `+levelDoneAtSQL+`, `+levelPaidSQL+`, o.currency, o.branch_id, o.order_type = 'staff', b.name, `+levelOwnSQL+`
+	err = collect(`SELECT o.id, `+levelDoneAtSQL+`, `+levelPaidSQL+`, o.currency, o.branch_id, o.order_type = 'staff', b.name, `+levelOwnSQL+`
 		FROM orders o JOIN branches b ON b.id = o.branch_id JOIN customers c ON c.id = o.customer_id
 		WHERE o.customer_id = $1 AND `+levelDoneSQL+` AND `+levelDoneAtSQL+` >= $2`, func(r pgx.Rows) error {
 		f := levelFact{kind: levels.KOrder}
@@ -274,9 +307,14 @@ func syncLevelFacts(ctx context.Context, tx pgx.Tx, id int64, now time.Time) err
 		}
 		facts = append(facts, f)
 	}
+	// with an order of theirs on it that counts itself: paid in the end, and
+	// not at their own store (review d70f746 B46-18). One taken down while
+	// its video was still on its way was seen by nobody and costs nothing
+	// (B46-20)
 	err = collect(`SELECT p.id, p.status, p.held, p.plaza, p.publish_at, p.gone_at, left(p.body, 40),
-			p.tag_order_id IS NOT NULL AND EXISTS (SELECT 1 FROM orders o WHERE o.id = p.tag_order_id AND o.customer_id = $1 AND `+levelDoneSQL+`)
-		FROM posts p WHERE p.author = 'customer' AND p.customer_id = $1 AND p.publish_at >= $2 AND p.meetup_id IS NULL AND p.yp_id IS NULL
+			p.tag_order_id IS NOT NULL AND EXISTS (SELECT 1 FROM orders o JOIN customers c ON c.id = o.customer_id
+				WHERE o.id = p.tag_order_id AND o.customer_id = $1 AND `+levelDoneSQL+` AND `+levelPaidSQL+` > 0 AND NOT `+levelOwnSQL+`)
+		FROM posts p WHERE p.author = 'customer' AND p.customer_id = $1 AND p.publish_at >= $2 AND p.meetup_id IS NULL AND p.yp_id IS NULL AND NOT p.never_out
 			AND p.status IN ('published', 'folded', 'removed', 'deleted')`, func(r pgx.Rows) error {
 		var pid int64
 		var status, plaza, title string
@@ -336,25 +374,29 @@ func syncLevelFacts(ctx context.Context, tx pgx.Tx, id int64, now time.Time) err
 		f.ref, f.at = "likes:"+day, d.Add(12*time.Hour)
 		facts = append(facts, f)
 		return nil
-	}, id, since, levelNewDays, defaultCommunityRules().LimitedDays)
+	}, id, since, levelNewDays, cr.LimitedDays)
 	if err != nil {
 		return err
 	}
 	// a group order they started that was completed (DJ10): how many
-	// others put something in
+	// others put something in. Refunded in full it is worth nothing to any
+	// of them (§12.1; review d70f746 B46-7)
 	err = collect(`SELECT g.id, `+levelDoneAtSQL+`, g.branch_id, g.store_name,
-			(SELECT count(*) FROM group_cart_payers gp WHERE gp.cart_id = g.id AND gp.customer_id <> g.customer_id), `+levelOwnSQL+`
+			(SELECT count(*) FROM group_cart_payers gp WHERE gp.cart_id = g.id AND gp.customer_id <> g.customer_id), `+levelOwnSQL+`, `+levelPaidSQL+` <= 0
 		FROM group_carts g JOIN orders o ON o.id = g.order_id JOIN customers c ON c.id = g.customer_id
 		WHERE g.customer_id = $1 AND g.status = 'ordered' AND `+levelDoneSQL+` AND `+levelDoneAtSQL+` >= $2`, func(r pgx.Rows) error {
 		f := levelFact{kind: levels.KGroupHost}
 		var gid int64
-		var own bool
-		if err := r.Scan(&gid, &f.at, &f.branch, &f.title, &f.n, &own); err != nil {
+		var own, back bool
+		if err := r.Scan(&gid, &f.at, &f.branch, &f.title, &f.n, &own, &back); err != nil {
 			return err
 		}
 		f.ref = "cart:" + strconv.FormatInt(gid, 10)
-		if own {
+		switch {
+		case own:
 			f.void = "own_store"
+		case back:
+			f.void = "refunded"
 		}
 		facts = append(facts, f)
 		return nil
@@ -362,17 +404,25 @@ func syncLevelFacts(ctx context.Context, tx pgx.Tx, id int64, now time.Time) err
 	if err != nil {
 		return err
 	}
-	// one somebody else started that they put something in (DJ11)
-	err = collect(`SELECT g.id, `+levelDoneAtSQL+`, g.branch_id, g.store_name
-		FROM group_cart_payers gp JOIN group_carts g ON g.id = gp.cart_id JOIN orders o ON o.id = g.order_id
+	// one somebody else started that they put something in (DJ11), unless
+	// the store is their own (DJ22; review d70f746 B46-10)
+	err = collect(`SELECT g.id, `+levelDoneAtSQL+`, g.branch_id, g.store_name, `+levelOwnSQL+`, `+levelPaidSQL+` <= 0
+		FROM group_cart_payers gp JOIN group_carts g ON g.id = gp.cart_id JOIN orders o ON o.id = g.order_id JOIN customers c ON c.id = gp.customer_id
 		WHERE gp.customer_id = $1 AND g.customer_id <> $1 AND g.status = 'ordered' AND `+levelDoneSQL+` AND `+levelDoneAtSQL+` >= $2`,
 		func(r pgx.Rows) error {
 			f := levelFact{kind: levels.KGroupJoin}
 			var gid int64
-			if err := r.Scan(&gid, &f.at, &f.branch, &f.title); err != nil {
+			var own, back bool
+			if err := r.Scan(&gid, &f.at, &f.branch, &f.title, &own, &back); err != nil {
 				return err
 			}
 			f.ref = "cart:" + strconv.FormatInt(gid, 10)
+			switch {
+			case own:
+				f.void = "own_store"
+			case back:
+				f.void = "refunded"
+			}
 			facts = append(facts, f)
 			return nil
 		}, id, since)
@@ -410,7 +460,7 @@ func syncLevelFacts(ctx context.Context, tx pgx.Tx, id int64, now time.Time) err
 				WHERE x.meetup_id = m.id AND x.arrived_at IS NOT NULL AND x.customer_id <> m.customer_id
 					AND NOT `+levelNewSQL("x.arrived_at", 3)+` ORDER BY x.customer_id)
 		FROM meetups m WHERE m.host_kind = 'customer' AND m.customer_id = $1 AND m.status = 'done'
-			AND m.ends_at >= $2::timestamptz - interval '10 days' AND m.ends_at <= $4
+			AND m.ends_at >= $2::timestamptz - interval '10 days' AND m.ends_at <= greatest($4::timestamptz, now())
 		ORDER BY m.starts_at, m.id`, func(r pgx.Rows) error {
 		f := levelFact{kind: levels.KMeetupHost}
 		var mid int64
@@ -439,10 +489,9 @@ func syncLevelFacts(ctx context.Context, tx pgx.Tx, id int64, now time.Time) err
 	// somebody else's meetup they signed in at (DJ8); a store's too, unless
 	// the store is their own (DJ22)
 	err = collect(`SELECT m.id, x.arrived_at, m.title, coalesce(m.branch_id, 0),
-			m.host_kind = 'brand' AND EXISTS (SELECT 1 FROM users u JOIN user_branch_roles ur ON ur.user_id = u.id
-				JOIN branches ub ON ub.id = ur.branch_id JOIN branches mb ON mb.id = m.branch_id
-				WHERE u.phone = c.phone AND u.phone <> '' AND u.deleted_at IS NULL AND ub.merchant_id = mb.merchant_id)
+			m.host_kind = 'brand' AND `+levelStaffSQL("mb.merchant_id")+`
 		FROM meetup_people x JOIN meetups m ON m.id = x.meetup_id JOIN customers c ON c.id = x.customer_id
+			LEFT JOIN branches mb ON mb.id = m.branch_id
 		WHERE x.customer_id = $1 AND x.arrived_at >= $2 AND m.customer_id IS DISTINCT FROM $1
 			AND m.status NOT IN ('cancelled', 'removed')`, func(r pgx.Rows) error {
 		f := levelFact{kind: levels.KMeetupJoin}
@@ -510,6 +559,14 @@ func syncLevelFacts(ctx context.Context, tx pgx.Tx, id int64, now time.Time) err
 		return err
 	}
 
+	if slices.ContainsFunc(facts, func(f levelFact) bool { return f.at.After(now) }) {
+		// after the run's time, for the next one to take
+		if _, err := tx.Exec(ctx, `INSERT INTO level_dirty (customer_id, at) VALUES ($1, greatest(now(), $2::timestamptz + interval '1 second'))
+			ON CONFLICT DO NOTHING`, id, now); err != nil {
+			return err
+		}
+	}
+
 	n := len(facts)
 	kinds, refs, ats := make([]string, n), make([]string, n), make([]time.Time, n)
 	amounts, currencies, ns := make([]int64, n), make([]string, n), make([]int32, n)
@@ -535,21 +592,27 @@ func syncLevelFacts(ctx context.Context, tx pgx.Tx, id int64, now time.Time) err
 		return err
 	}
 	// what is no longer in its table: a review deleted, a day without
-	// likes left, a post gone for good
-	if _, err := tx.Exec(ctx, `UPDATE growth_facts SET voided_at = now(), void_reason = 'gone'
+	// likes left, a post gone for good. Not a comment: it goes from its
+	// table with the post it was on, whose writer deleted that, and only
+	// what is done to the comment itself undoes it (DJ17, DJ18; review
+	// d70f746 B46-14)
+	if _, err := tx.Exec(ctx, `UPDATE growth_facts f SET voided_at = now(), void_reason = 'gone'
 		WHERE customer_id = $1 AND voided_at IS NULL AND kind = ANY($2) AND (at >= $3 OR kind = 'first')
-			AND NOT (kind || '|' || ref = ANY($4))`, id, levelSourceKinds, since, keys); err != nil {
+			AND NOT (kind || '|' || ref = ANY($4))
+			AND CASE WHEN kind = 'comment' THEN EXISTS (SELECT 1 FROM post_comments m WHERE m.id = split_part(f.ref, ':', 2)::bigint) ELSE true END`, id, levelSourceKinds, since, keys); err != nil {
 		return err
 	}
 	// a post or comment put back on appeal: what was taken away for it is
-	// undone. One gone for good from its table keeps what it cost.
+	// undone. One gone for good from its table keeps what it cost, and so
+	// does one still down that is only too old to be read above (review
+	// d70f746 B46-6).
 	if removed == nil {
 		removed = []string{}
 	}
 	_, err = tx.Exec(ctx, `UPDATE growth_facts f SET voided_at = now(), void_reason = 'restored'
 		WHERE f.customer_id = $1 AND f.kind = 'removed' AND f.voided_at IS NULL AND NOT (f.ref = ANY($2))
-			AND ((f.ref LIKE 'post:%' AND EXISTS (SELECT 1 FROM posts p WHERE p.id = split_part(f.ref, ':', 2)::bigint))
-				OR (f.ref LIKE 'comment:%' AND EXISTS (SELECT 1 FROM post_comments m WHERE m.id = split_part(f.ref, ':', 2)::bigint)))`,
+			AND ((f.ref LIKE 'post:%' AND EXISTS (SELECT 1 FROM posts p WHERE p.id = split_part(f.ref, ':', 2)::bigint AND p.status <> 'removed'))
+				OR (f.ref LIKE 'comment:%' AND EXISTS (SELECT 1 FROM post_comments m WHERE m.id = split_part(f.ref, ':', 2)::bigint AND m.status <> 'removed')))`,
 		id, removed)
 	return err
 }
@@ -564,10 +627,7 @@ type levelFactRow struct {
 // loadLevelFacts are a customer's facts for the score at now: those of the
 // window (all of them when levels never go down).
 func loadLevelFacts(ctx context.Context, q Querier, r levels.Rules, id int64, now time.Time) ([]levelFactRow, error) {
-	since := now.AddDate(0, 0, -levelFactDays)
-	if r.Window != "rolling" {
-		since = time.Time{}
-	}
+	since := levelSince(r, now)
 	rows, err := q.Query(ctx, `SELECT id, kind, ref, at, amount, currency, n, coalesce(branch_id, 0), flag, title,
 			void_reason, voided_at IS NOT NULL, struck_at IS NOT NULL, note, shown
 		FROM growth_facts WHERE customer_id = $1 AND at >= $2 ORDER BY at, id`, id, since)
@@ -757,6 +817,7 @@ type levelRow struct {
 	suspectOK          *time.Time
 	frozenUntil        *time.Time
 	version            int
+	computedAt         time.Time
 }
 
 func lockLevelRow(ctx context.Context, tx pgx.Tx, id int64, now time.Time) (levelRow, error) {
@@ -765,9 +826,9 @@ func lockLevelRow(ctx context.Context, tx pgx.Tx, id int64, now time.Time) (leve
 		ON CONFLICT DO NOTHING`, id, now); err != nil {
 		return l, err
 	}
-	err := tx.QueryRow(ctx, `SELECT level, level_at, hold_until, warn_at, top_ok_at, top_no_at, suspect_at, suspect_ok_at, frozen_until, rules_version
+	err := tx.QueryRow(ctx, `SELECT level, level_at, hold_until, warn_at, top_ok_at, top_no_at, suspect_at, suspect_ok_at, frozen_until, rules_version, computed_at
 		FROM customer_levels WHERE customer_id = $1 FOR UPDATE`, id).
-		Scan(&l.level, &l.levelAt, &l.holdUntil, &l.warnAt, &l.topOK, &l.topNo, &l.suspectAt, &l.suspectOK, &l.frozenUntil, &l.version)
+		Scan(&l.level, &l.levelAt, &l.holdUntil, &l.warnAt, &l.topOK, &l.topNo, &l.suspectAt, &l.suspectOK, &l.frozenUntil, &l.version, &l.computedAt)
 	return l, err
 }
 
@@ -807,7 +868,14 @@ func recalcLevel(ctx context.Context, tx pgx.Tx, r levels.Rules, ver int, id int
 	if err != nil {
 		return done, err
 	}
-	score := r.Score(levelFactsOf(facts), now)
+	// worked out since the run's time already (the platform changed their
+	// points while a review was going on), they keep what that counted: the
+	// sums do not go back (review d70f746 B46-5)
+	at := now
+	if row.computedAt.After(at) {
+		at = row.computedAt
+	}
+	score := r.Score(levelFactsOf(facts), at)
 	reach := r.Reach(score)
 
 	// a freeze that ended
@@ -834,6 +902,11 @@ func recalcLevel(ctx context.Context, tx pgx.Tx, r levels.Rules, ver int, id int
 	done.From, done.Growth = row.level, score.Growth
 	to, wait := r.Settle(st, reach)
 	reason := "up"
+	if to < row.level {
+		// the rules have fewer levels now, and theirs is not one of them
+		// (review d70f746 B46-15)
+		reason = "rules"
+	}
 	switch step {
 	case levelTop:
 		reason = "top"
@@ -842,6 +915,11 @@ func recalcLevel(ctx context.Context, tx pgx.Tx, r levels.Rules, ver int, id int
 		if reach < to {
 			to, reason = reach, "spam"
 			st.WarnAt = nil
+		}
+		// the top level is asked for again when they reach it again: the yes
+		// was to points that turned out gamed (review d70f746 B46-21)
+		if len(r.Levels) > 0 && to < len(r.Levels) {
+			row.topOK = nil
 		}
 	case levelReview:
 		st.Level = to
@@ -879,10 +957,10 @@ func recalcLevel(ctx context.Context, tx pgx.Tx, r levels.Rules, ver int, id int
 		return done, err
 	}
 	sql := `UPDATE customer_levels SET growth = $2, scores = $3, orders = $4, reviews = $5, reach = $6, level = $7, level_at = $8,
-		hold_until = $9, warn_at = $10, top_wait = $11, frozen_until = $12, frozen_reason = CASE WHEN $12::timestamptz IS NULL THEN '' ELSE frozen_reason END,
+		hold_until = $9, warn_at = $10, top_wait = $11, top_ok_at = $15, frozen_until = $12, frozen_reason = CASE WHEN $12::timestamptz IS NULL THEN '' ELSE frozen_reason END,
 		rules_version = $13, computed_at = $14`
 	args := []any{id, score.Growth, scores, score.Orders, score.Reviews, reach, to, row.levelAt, row.holdUntil, st.WarnAt, wait,
-		row.frozenUntil, ver, now}
+		row.frozenUntil, ver, at, row.topOK}
 	if suspect != nil {
 		sql += fmt.Sprintf(`, suspect = $%d, suspect_at = $%d`, len(args)+1, len(args)+2)
 		args = append(args, suspect, row.suspectAt)
@@ -921,7 +999,7 @@ func (a *App) LevelRecalc(ctx context.Context, customerID int64, now time.Time) 
 		if _, err := tx.Exec(ctx, `DELETE FROM level_dirty WHERE customer_id = $1`, customerID); err != nil {
 			return err
 		}
-		if err := syncLevelFacts(ctx, tx, customerID, now); err != nil {
+		if err := syncLevelFacts(ctx, tx, r, customerID, now); err != nil {
 			return err
 		}
 		_, err := recalcLevel(ctx, tx, r, ver, customerID, now, levelRun, 0)
@@ -950,8 +1028,8 @@ const levelRunFor = 30 * time.Second
 
 // LevelDaily is the worker's task (level_daily): once a day, at the
 // rules' hour in Manila, everyone something changed for is worked out
-// (DJ30); after the run of the 1st of a month, the review (DJ31); after the
-// month's first run, the month's coupons (DJ35). A turn that could not
+// (DJ30); after the month's first run, the review (DJ31) and the month's
+// coupons (DJ35). A turn that could not
 // finish goes on at the next.
 func (a *App) LevelDaily(ctx context.Context) (int, error) {
 	res, err := a.LevelDailyAt(ctx, time.Now())
@@ -989,29 +1067,47 @@ func (a *App) LevelDailyAt(ctx context.Context, clock time.Time) (LevelRunResult
 	if err != nil {
 		return res, err
 	}
+	// those who cannot be worked out are tried again at the next turn, and
+	// hold up neither the others nor what follows (review d70f746 B46-12)
+	var failed error
 	if finished == nil {
-		res, err = a.runLevels(ctx, r, ver, run, time.Now().Add(levelRunFor))
+		var stuck int
+		res, stuck, err = a.runLevels(ctx, r, ver, run, time.Now().Add(levelRunFor))
 		if _, e := a.DB.Exec(ctx, `UPDATE level_runs SET people = people + $2, ups = ups + $3, coupons = coupons + $5,
 			finished_at = CASE WHEN $4 THEN now() ELSE NULL END WHERE id = $1 AND finished_at IS NULL`,
-			runID, res.People, res.Ups, err == nil && res.Left == 0, res.Coupons); e != nil && err == nil {
-			err = e
+			runID, res.People, res.Ups, err == nil && res.Left == 0, res.Coupons); e != nil {
+			return res, errors.Join(err, e)
 		}
-		if err != nil || res.Left > 0 {
+		if res.Left > stuck {
 			return res, err
 		}
+		failed = err
 	}
-	// the review follows the run of the 1st
-	if run.In(levels.Manila).Day() == 1 && r.Window == "rolling" {
-		rev, err := a.reviewLevels(ctx, r, ver, run, time.Now().Add(levelRunFor))
-		res.People, res.Downs, res.Warned, res.Left = res.People+rev.People, rev.Downs, rev.Warned, rev.Left
-		if err != nil || rev.Left > 0 {
-			return res, err
+	// the review follows the run of the 1st, or the first one there is that
+	// month (review d70f746 B46-11: the worker down on the 1st, or a run
+	// that took the day, left the month without one). Levels switched on
+	// for the first time wait for the 1st
+	if r.Window == "rolling" {
+		month := levelMonth(run)
+		due := run.In(levels.Manila).Day() == 1
+		if !due {
+			if err := a.DB.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM level_runs WHERE kind = 'daily' AND day < $1::date)`, month).Scan(&due); err != nil {
+				return res, errors.Join(failed, err)
+			}
+		}
+		if due {
+			rev, stuck, err := a.reviewLevels(ctx, r, ver, month, run, time.Now().Add(levelRunFor))
+			res.People, res.Downs, res.Warned, res.Left = res.People+rev.People, rev.Downs, rev.Warned, res.Left+rev.Left
+			failed = errors.Join(failed, err)
+			if rev.Left > stuck {
+				return res, failed
+			}
 		}
 	}
 	// the month's coupons follow, for the levels as the review left them
 	given, left, err := a.monthLevelCoupons(ctx, r, run, time.Now().Add(levelRunFor))
-	res.Coupons, res.Left = res.Coupons+given, left
-	return res, err
+	res.Coupons, res.Left = res.Coupons+given, res.Left+left
+	return res, errors.Join(failed, err)
 }
 
 // markLevelsDue puts with those to work out the customers nothing touched
@@ -1032,28 +1128,33 @@ func markLevelsDue(ctx context.Context, tx pgx.Tx, r levels.Rules, run time.Time
 	_, err := tx.Exec(ctx, `INSERT INTO level_dirty (customer_id, at)
 		SELECT customer_id, $1::timestamptz FROM customer_levels
 		UNION SELECT DISTINCT o.customer_id, $1 FROM orders o WHERE o.customer_id IS NOT NULL AND `+levelDoneSQL+`
-			AND `+levelDoneAtSQL+` >= $1::timestamptz - make_interval(days => $2)
-		ON CONFLICT DO NOTHING`, run, levelFactDays)
+			AND `+levelDoneAtSQL+` >= $2
+		ON CONFLICT DO NOTHING`, run, levelSince(r, run))
 	return err
 }
 
 // runLevels works out everyone put with those to work out up to the run's
 // time, one customer a transaction, until none is left or until stop. Two
-// workers take different customers.
-func (a *App) runLevels(ctx context.Context, r levels.Rules, ver int, run, stop time.Time) (LevelRunResult, error) {
+// workers take different customers. It says how many could not be worked out.
+func (a *App) runLevels(ctx context.Context, r levels.Rules, ver int, run, stop time.Time) (LevelRunResult, int, error) {
 	var res LevelRunResult
 	failed := []int64{}
 	var firstErr error
 	for ctx.Err() == nil && time.Now().Before(stop) {
 		var id int64
 		err := a.inTx(ctx, func(tx pgx.Tx) error {
+			// saved meanwhile, the rules put everyone with those to work out
+			// again: not one more of them by the old ones (review d70f746 B46-1)
+			if err := levelRulesStill(ctx, tx, ver); err != nil {
+				return err
+			}
 			err := tx.QueryRow(ctx, `DELETE FROM level_dirty WHERE customer_id = (SELECT customer_id FROM level_dirty
 					WHERE at <= $1 AND NOT (customer_id = ANY($2)) ORDER BY at, customer_id LIMIT 1 FOR UPDATE SKIP LOCKED)
 				RETURNING customer_id`, run, failed).Scan(&id)
 			if err != nil {
 				return err
 			}
-			if err := syncLevelFacts(ctx, tx, id, run); err != nil {
+			if err := syncLevelFacts(ctx, tx, r, id, run); err != nil {
 				return err
 			}
 			done, err := recalcLevel(ctx, tx, r, ver, id, run, levelRun, 0)
@@ -1063,7 +1164,7 @@ func (a *App) runLevels(ctx context.Context, r levels.Rules, ver int, run, stop 
 			}
 			return err
 		})
-		if isNoRows(err) {
+		if isNoRows(err) || errors.Is(err, errLevelRulesMoved) {
 			break
 		}
 		if err != nil {
@@ -1079,32 +1180,53 @@ func (a *App) runLevels(ctx context.Context, r levels.Rules, ver int, run, stop 
 		}
 		res.People++
 	}
-	if err := a.DB.QueryRow(ctx, `SELECT count(*) FROM level_dirty WHERE at <= $1`, run).Scan(&res.Left); err != nil && firstErr == nil {
-		firstErr = err
+	if err := a.DB.QueryRow(ctx, `SELECT count(*) FROM level_dirty WHERE at <= $1`, run).Scan(&res.Left); err != nil {
+		return res, 0, errors.Join(firstErr, err)
 	}
-	return res, firstErr
+	return res, len(failed), firstErr
+}
+
+// errLevelRulesMoved: the rules were saved while a run was going on.
+var errLevelRulesMoved = errors.New("the levels' rules were saved meanwhile")
+
+// levelRulesStill holds the rules a run goes by, for one customer of it:
+// saving others waits for the end of it, or the run stops here and its next
+// turn reads them.
+func levelRulesStill(ctx context.Context, tx pgx.Tx, ver int) error {
+	var now int
+	if err := tx.QueryRow(ctx, `SELECT version FROM level_rules WHERE id = 1 FOR SHARE`).Scan(&now); err != nil && !isNoRows(err) {
+		return err
+	}
+	if now != ver {
+		return errLevelRulesMoved
+	}
+	return nil
 }
 
 // reviewLevels is the month's review (DJ31): everyone above the first
-// level, once a month, after the day's run of the 1st.
-func (a *App) reviewLevels(ctx context.Context, r levels.Rules, ver int, run, stop time.Time) (LevelRunResult, error) {
+// level, once a month, after the month's first run. day is the 1st. It says
+// how many could not be reviewed.
+func (a *App) reviewLevels(ctx context.Context, r levels.Rules, ver int, day string, run, stop time.Time) (LevelRunResult, int, error) {
 	var res LevelRunResult
-	day := levels.Day(run)
 	var runID int64
 	var finished *time.Time
 	if err := a.DB.QueryRow(ctx, `INSERT INTO level_runs (kind, day) VALUES ('review', $1)
 		ON CONFLICT (kind, day) WHERE kind <> 'manual' DO UPDATE SET day = excluded.day RETURNING id, finished_at`, day).Scan(&runID, &finished); err != nil {
-		return res, err
+		return res, 0, err
 	}
 	if finished != nil {
-		return res, nil
+		return res, 0, nil
 	}
+	failed := []int64{}
 	var firstErr error
 	for ctx.Err() == nil && time.Now().Before(stop) {
 		var id int64
 		err := a.inTx(ctx, func(tx pgx.Tx) error {
+			if err := levelRulesStill(ctx, tx, ver); err != nil {
+				return err
+			}
 			err := tx.QueryRow(ctx, `SELECT customer_id FROM customer_levels WHERE level > 1 AND (reviewed_on IS NULL OR reviewed_on < $1)
-				ORDER BY customer_id LIMIT 1 FOR UPDATE SKIP LOCKED`, day).Scan(&id)
+				AND NOT (customer_id = ANY($2)) ORDER BY customer_id LIMIT 1 FOR UPDATE SKIP LOCKED`, day, failed).Scan(&id)
 			if err != nil {
 				return err
 			}
@@ -1120,23 +1242,29 @@ func (a *App) reviewLevels(ctx context.Context, r levels.Rules, ver int, run, st
 			}
 			return nil
 		})
-		if isNoRows(err) {
+		if isNoRows(err) || errors.Is(err, errLevelRulesMoved) {
 			break
 		}
 		if err != nil {
-			firstErr = fmt.Errorf("customer %d: %w", id, err)
-			break
+			if firstErr == nil {
+				firstErr = fmt.Errorf("customer %d: %w", id, err)
+			}
+			if id == 0 || len(failed) >= 100 {
+				break
+			}
+			failed = append(failed, id)
+			continue
 		}
 		res.People++
 	}
 	if err := a.DB.QueryRow(ctx, `SELECT count(*) FROM customer_levels WHERE level > 1 AND (reviewed_on IS NULL OR reviewed_on < $1)`,
-		day).Scan(&res.Left); err != nil && firstErr == nil {
-		firstErr = err
+		day).Scan(&res.Left); err != nil {
+		return res, 0, errors.Join(firstErr, err)
 	}
 	if _, err := a.DB.Exec(ctx, `UPDATE level_runs SET people = people + $2, downs = downs + $3, warned = warned + $4,
 		finished_at = CASE WHEN $5 THEN now() ELSE NULL END WHERE id = $1 AND finished_at IS NULL`,
-		runID, res.People, res.Downs, res.Warned, firstErr == nil && res.Left == 0); err != nil && firstErr == nil {
-		firstErr = err
+		runID, res.People, res.Downs, res.Warned, firstErr == nil && res.Left == 0); err != nil {
+		return res, 0, errors.Join(firstErr, err)
 	}
-	return res, firstErr
+	return res, len(failed), firstErr
 }

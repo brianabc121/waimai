@@ -8,6 +8,7 @@
 // receipts (or "到了" when the store pays the supplier, §7.3); leaving asks
 // the owner for a last day (§7.7).
 import { computed, onMounted, ref, watch } from 'vue'
+import { useRoute } from 'vue-router'
 import { get, post, put } from '../../api'
 import { sendFile } from '../../directUpload'
 import { locale, money, t, whenText } from '../../i18n'
@@ -48,11 +49,21 @@ async function loadBalances() {
 onMounted(async () => {
   await load()
   if (props.openId) void openOne(props.openId)
-  // a push about money paid opens 我的往来 (§7.4)
-  else if (new URLSearchParams(location.search).get('ledger') && !props.desk) void openLedger()
-  // 让员工去买 (docs/INVENTORY_DESIGN.md §9.7): the purchase filled in
-  else if (new URLSearchParams(location.search).get('buy') && !props.desk) void startBuy(new URLSearchParams(location.search))
+  else openAsked()
 })
+// what a reminder's address asks for: on opening, and when one is pressed
+// while the workbench is open, which goes to the same page with another
+// ?query (review d70f746 X1-1)
+const route = useRoute()
+watch(() => route.fullPath, () => { if (!props.openId) openAsked() })
+function openAsked() {
+  if (props.desk) return
+  const q = new URLSearchParams(location.search)
+  // a push about money paid opens 我的往来 (§7.4)
+  if (q.get('ledger')) void openLedger()
+  // 让员工去买 (docs/INVENTORY_DESIGN.md §9.7): the purchase filled in
+  else if (q.get('buy')) void startBuy(q)
+}
 async function startBuy(q: URLSearchParams) {
   if (mine.value && !mine.value.kinds.includes('purchase')) return
   await start('purchase')

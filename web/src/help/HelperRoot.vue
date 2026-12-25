@@ -1,15 +1,15 @@
 <script setup lang="ts">
 // The helper on every page that has one (docs/HELPER_DESIGN.md §5–§8): the
 // floating button (the hippo, or a plain one), its panel, the close question
-// and the line after it, and the ring of 带我去 / 看看在哪. It sits beside
-// the router's view (App.vue), loaded after the page.
+// and the line after it, and the ring of 带我去 / 看看在哪. HelperStub loads
+// it the first time it is needed; until then the stub draws the button.
 import './helpStrings'
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { t } from '../i18n'
 import { calls } from '../riderCall'
-import { covered, lift } from '../dock'
-import { closeAs, closePanel, hello, helper, hidden, isDesk, look, openPanel, place, platformOn, said, setSide, sideOf, undoClose } from './helper'
+import { covered, free, lift } from '../dock'
+import { closeAs, closePanel, hello, helper, hidden, isDesk, look, openPanel, place, platformOn, said, setSide, sideOf, undoClose, wantCat } from './helper'
 import { stepWords, txt } from './catalog'
 import { endWalk, firstHere, goOn, next, takeMe, walk, walkHere } from './walk'
 import { localDay } from './idle'
@@ -33,7 +33,7 @@ const at = computed<'left' | 'right'>(() => helper.prefs.side || (rtl.value ? 'l
 const narrow = ref(window.innerWidth < 720)
 
 // what is around it, looked at twice a second while the page is in view
-const near = reactive({ covered: false, lift: 0 })
+const near = reactive({ covered: false, lift: 0, up: 0, from: 0 })
 let poll = 0
 function looked() {
   if (document.visibilityState !== 'visible') return
@@ -41,15 +41,19 @@ function looked() {
   narrow.value = window.innerWidth < 720
   const x = at.value === 'left' ? 16 + 26 : window.innerWidth - 16 - 26
   near.covered = covered(root.value)
-  near.lift = near.covered ? near.lift : lift(x, root.value)
+  if (near.covered) return
+  near.lift = lift(x, root.value)
+  // and above what can be pressed there (dock.ts free), unless it is being dragged
+  if (drag.on) return
+  near.from = base()
+  near.up = free(x, near.from, 52, root.value) - near.from
 }
 
 const showButton = computed(() => !!helper.side && platformOn() && helper.known && !hidden() && !isDesk(route.path) &&
   !(calls.call && !calls.small) && !near.covered && !helper.panel)
-const bottom = computed(() => {
-  const mine = helper.prefs.y !== null ? helper.prefs.y * window.innerHeight : 16
-  return Math.round(Math.max(mine, near.lift ? near.lift + 12 : 16))
-})
+const base = () => Math.round(Math.max(helper.prefs.y !== null ? helper.prefs.y * window.innerHeight : 16, near.lift ? near.lift + 12 : 16))
+// a new place of its own (dragged there) waits for the next look before it climbs
+const bottom = computed(() => base() + (base() === near.from ? near.up : 0))
 
 // on a phone it slips half behind the edge after 4 seconds untouched (ZS6)
 const half = ref(false)
@@ -173,6 +177,7 @@ function tipHello(quiet: boolean) {
 }
 
 onMounted(() => {
+  wantCat()
   poll = window.setInterval(looked, 500)
   looked(); wake(); blinkSoon()
   window.addEventListener('keydown', key)

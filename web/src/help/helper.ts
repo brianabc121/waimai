@@ -9,7 +9,8 @@ import { reactive, watch } from 'vue'
 import { get, put } from '../api'
 import { customer, loadCustomer } from '../customer'
 import { session } from '../session'
-import { catalog, type Catalog } from './catalog'
+import type { Catalog } from './catalog'
+import type { Look } from './idle'
 
 import type { Side } from './side'
 export type { Side } from './side'
@@ -57,6 +58,11 @@ export const helper = reactive({
   before: null as Prefs | null,
   // the walk of 带我去 (ZS15): the entry, the step lit up, how many
   walk: null as null | { id: string; i: number; n: number },
+  // which sides the platform has on (GET /config): the switch before the
+  // catalog has come, which is only fetched once something needs it
+  on: {} as Record<string, boolean>,
+  // and how the button looks to one who did not choose (pet, plain)
+  look: '',
 })
 
 export { DESKS, isDesk, sideOf } from './side'
@@ -132,24 +138,54 @@ export function setSide(side: Side | '') {
   helper.cat = null
   helper.panel = false
   if (!side) return
-  void catalog(side).then(c => { if (helper.side === side) helper.cat = c })
+  if (catWanted) void loadCat()
   if (side === 'customer' && !customer.loaded) void loadCustomer().catch(() => null)
   void loadPrefs()
 }
 watch(() => [customer.verified, session.user?.id], () => { if (helper.side) void loadPrefs() })
 
+// the side's catalog is fetched the first time something needs it (the panel,
+// a walk, HelperRoot at all), not with the button: the first visit to a page
+// downloads only the button (docs/HELPER_DESIGN.md 18.1)
+let catWanted = false
+export function wantCat() {
+  catWanted = true
+  void loadCat()
+}
+async function loadCat() {
+  const side = helper.side
+  if (!side || helper.cat) return
+  const { catalog } = await import('./catalog')
+  const c = await catalog(side)
+  if (helper.side === side) helper.cat = c
+}
+
 // on: the platform has the helper for this side (ZS2): without it there is
-// no button, no 搜功能 box and no Ctrl K
-export const platformOn = () => !!helper.cat?.on
+// no button, no 搜功能 box and no Ctrl K; before the catalog has come, as
+// GET /config says
+export const platformOn = () => helper.cat ? !!helper.cat.on : !!helper.on[helper.side]
 // hidden: the person closed it, for today or for good (ZS3)
 export function hidden(): boolean {
   const p = helper.prefs
   if (p.state === 'off') return true
   return p.state === 'today_off' && !!p.off_until && new Date(p.off_until).getTime() > Date.now()
 }
-export const look = () => helper.prefs.look || helper.cat?.look || 'pet'
+export const look = () => helper.prefs.look || helper.cat?.look || helper.look || 'pet'
 // said: what the hippo said that opened the panel (ZS48: 小河马说：……)
 export const said = reactive({ text: '', go: '' })
+// stir: when the person last did something on the page and when the page was
+// opened, as HelperStub counts them before HelperRoot is loaded; tips.ts goes
+// on from there, so a stop is not counted again from the start (ZS39); and
+// the presses of 找什么 (ZS29) so far
+export const stir = { act: Date.now(), page: Date.now(), looks: [] as { k: Look; at: number }[] }
+// lookOf: what a press on the page is to 找什么 (ZS29): a menu group opened or
+// closed, a tab; null for another press; undefined for no press at all
+export function lookOf(el: Element | null): Look | null | undefined {
+  const b = el?.closest('button, a, [role=tab], input, select, label, summary')
+  if (!b) return undefined
+  return b.closest('nav') && b.hasAttribute('aria-expanded') && !b.closest('a') ? 'group'
+    : b.closest('[role=tablist], .ox-tabs, .tabs') && !b.closest('[role=dialog]') ? 'tab' : null
+}
 
 export function openPanel(query = '') {
   if (!platformOn()) return

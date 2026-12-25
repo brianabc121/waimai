@@ -262,6 +262,8 @@ DATABASE_URL=postgres://waimai_app:应用角色密码@postgres:5432/waimai?sslmo
 
 *2）自动检查和告警*。后台任务每小时检查新记的账、每天检查全部账本，每家店过了当地午夜关一次账（日终试算）。结果在平台后台左侧“余额账本”，有问题显示红色数字。想在手机上收到提醒，在 `.env` 设 `WALLET_ALERT_WEBHOOK` 为企业微信/钉钉/Slack/Telegram 机器人的地址，出问题会推一条（6 小时内不重复）。收到后照 docs/BALANCE_CHECK.md 第 7 节处理。
 
+每天凌晨 3 点（马尼拉时间）还会复核订单金额（最近两天动过的单，加历史的三十分之一）、验算存下来的合计数、看数据量有没有长到该优化的地步，结果都在平台后台“Worker 和任务”页顶上，也推到同一个地址；复核只读，不改订单。
+
 *3）指纹*。“余额账本”页显示账本的指纹（一串字母数字）。建议每天把它抄到账本之外（例如截图发到群里）；以后有人改过历史数据，指纹就对不上。
 
 *4）升级到 00085 迁移*（余额账本加固）：迁移会把老的平台钱包流水搬进复式账本、给历史数据补哈希链和重分类凭证，**不能回退**。升级前务必备份；升级后跑一次 `docker compose exec api pricecheck -days 0` 或在平台后台“余额账本”页确认 0 个问题。
@@ -393,7 +395,7 @@ api 台数 × (DB_MAX_CONNS + 1) + worker 台数 × DB_MAX_CONNS + 5  ≤  max_c
 | api 开到 4 台以上 | 84 + 20 + 5 = 109 > 97 | 调小 `DB_MAX_CONNS`（比如 15），或者调大数据库的 `max_connections`，或者前面加连接池（10.1） |
 | 托管数据库的小规格（常见只给 25 到 50 个连接） | 先在数据库里查 `SHOW max_connections;` | 按上面的式子反过来算：`max_connections` 是 25 时，1 台 api + 1 台 worker 每个进程最多 8 |
 
-怎么设：在 `.env` 里写 `DB_MAX_CONNS=数字`，然后 `docker compose up -d api worker`。也可以直接在 `DATABASE_URL` 后面加 `pool_max_conns=数字`，写了就以它为准（两个进程用同一个地址，所以是同一个数）。
+怎么设：在 `.env` 里写 `DB_MAX_CONNS=数字`，然后 `docker compose up -d api worker`。也可以直接在 `DATABASE_URL` 后面加 `pool_max_conns=数字`，写了就以它为准（两个进程用同一个地址，所以是同一个数）。最多 1,000：填得更大按 1,000 算，启动日志里会写一句。
 
 进程启动时会查一次数据库的 `max_connections`：如果单这一个进程的上限就比数据库允许的还多，日志里会有一行 `database: this process may open …`，照上面调。它只查自己这一个进程，几个进程加起来有没有超，要你按式子算。
 
@@ -401,13 +403,15 @@ api 台数 × (DB_MAX_CONNS + 1) + worker 台数 × DB_MAX_CONNS + 5  ≤  max_c
 
 ### 10.6 数据库设置（JIT、内存、慢查询）
 
-**JIT 要关。** PostgreSQL 默认会把“估计很费时”的查询先编译再执行。订单页一次读一百多列，一家店累计几千单以后就会触发，打开一次多等两三秒（docs/PERFORMANCE_DESIGN.md P2，6 万单的店实测 2.7 秒，关掉后 0.3 秒）。`migrate` 每次运行都会对本数据库执行 `ALTER DATABASE … SET jit = off`，自带的和托管的都管用，备份恢复到新库以后再跑一次 `migrate` 也会补上。检查：
+**JIT 要开着。** 这是 PostgreSQL 先把估计很费时的查询编译一遍再执行的功能，大报表用得上。`migrate` 每次运行都会看一眼，关着就对本数据库执行 `ALTER DATABASE … SET jit = on`，自带的和托管的都管用，备份恢复到新库以后再跑一次 `migrate` 也会补上（2026-12-24 的版本曾经把它关掉，升级后跑一次 `migrate` 就改回来；PostgreSQL 19 起默认是关的，也由它打开）。检查：
 
 ```bash
-docker compose exec postgres psql -U waimai -c 'SHOW jit'    # 要显示 off
+docker compose exec postgres psql -U waimai -c 'SHOW jit'    # 要显示 on
 ```
 
-托管数据库不许改的话，`docker compose logs migrate` 里会有一行 `database: jit is on and could not be turned off`，照它给的那条语句，用数据库所有者在控制台执行。
+托管数据库不许改的话，`docker compose logs migrate` 里会有一行 `database: jit is off and could not be turned on`，照它给的那条语句，用数据库所有者在控制台执行。
+
+编译一次要 0.1 到 1 秒，所以天天打开的页面不该用到它。平台后台“系统 → 慢查询 → 编译用时最多”会列出用到的查询，常用页面出现在那里，就把那条 SQL 发给开发改（docs/PERFORMANCE_DESIGN.md P18）。
 
 **内存。** 自带的 postgres 容器按 2 GB 内存的服务器设。服务器更大就在 `.env` 里调，然后 `docker compose up -d`（数据库会重启，停几秒）：
 
@@ -420,7 +424,7 @@ docker compose exec postgres psql -U waimai -c 'SHOW jit'    # 要显示 off
 
 托管数据库自己会按规格设好，不用管。
 
-**慢查询。** 平台后台“系统 → 慢查询”列出数据库花时间最多的 20 条查询，用来决定下一步优化哪里。它靠 PostgreSQL 自带的 `pg_stat_statements`：自带的容器已经打开；托管数据库要在控制台把 `pg_stat_statements` 加进 `shared_preload_libraries`（多数云厂商默认就有），重启数据库，再跑一次 `docker compose up -d migrate`。统计里只有查询的写法，具体的值都换成 `$1`、`$2`，不含顾客资料；没打开也不影响其他功能。
+**慢查询。** 平台后台“系统 → 慢查询”列出数据库花时间最多的 20 条查询，用来决定下一步优化哪里。它靠 PostgreSQL 自带的 `pg_stat_statements`：自带的容器已经打开；托管数据库要在控制台把 `pg_stat_statements` 加进 `shared_preload_libraries`（多数云厂商默认就有），重启数据库，再跑一次 `docker compose up -d migrate`。统计里只有查询的写法，具体的值都换成 `$1`、`$2`，不含顾客资料；没打开也不影响其他功能。同一页下面列出最大的 12 张数据表和一个月来长了多少；某张表比 `PG_CACHE_SIZE` 还大，或者单店、连锁、订单总数到了 docs/RECOMPUTE_DESIGN.md 写的条件，“Worker 和任务”页会提示。
 
 ## 11. 常见问题
 
@@ -777,7 +781,7 @@ BASE_URL=http://localhost:8000 node e2e/chat.cjs
 1. 两个域名的 A 记录都指向这台服务器，例如 `example.com`、`www.example.com` 和 `order.example.com`。
 2. `.env` 里填好：
    - `PUBLIC_BASE_URL=https://order.example.com`（点餐系统，官网的“登录”和“我是顾客，去点餐”链接到这里）
-   - `SITE_URL=https://example.com`（官网自己的地址，用于规范链接、多语言链接和站点地图。**一定要填**：没填或还是 example.com 时官网照样能构建出来给人试，但每一页都带 `noindex`、不写规范链接，`robots.txt` 不让收录，构建结束有一段提醒（审查 21f1e0c X1-6，PR #624）；`api` 也读它：商城首页和新闻的结构化数据把平台写成官网上的同一个机构 `https://example.com/#org`，见 docs/GEO_DESIGN.md §11.2）
+   - `SITE_URL=https://example.com`（官网自己的地址，用于规范链接、多语言链接和站点地图。**一定要填**：没填或还是 example.com 时官网照样能构建出来给人试，但每一页都带 `noindex`、不写规范链接，网站地图是空的（`robots.txt` 不拦：拦了搜索引擎就看不到 `noindex`），构建结束有一段提醒（审查 21f1e0c X1-6，PR #624）；`api` 也读它：商城首页和新闻的结构化数据把平台写成官网上的同一个机构 `https://example.com/#org`，见 docs/GEO_DESIGN.md §11.2）
    - `SITE_PORT=127.0.0.1:8001`
    - 可选 `SAME_AS=https://www.youtube.com/@...,https://www.facebook.com/...`：平台自己在其他网站的主页，逗号隔开，只收 https。官网构建时写进结构化数据；平台后台“搜索引擎 → 平台的其他主页”填一样的（商城首页用后台的）。
 3. `/etc/caddy/Caddyfile` 再加两段，然后 `sudo systemctl reload caddy`：
@@ -939,7 +943,7 @@ docker compose exec web sh -c 'rm -rf /var/cache/nginx/pictures/*'
 - 店铺页、商城首页、招聘频道 `/jobs`、职位 `/jobs/编号`、店铺动态 `/p/编号` 由后端直接给出页面内容（店名、营业时间、地址、商品和价格、职位、动态正文），不跑脚本的爬虫和 AI 也能读到；脚本加载后换成完整页面。页面头里有按语言的标题和描述、`hreflang`、结构化数据（店铺 `Restaurant` + 商品目录、职位 `JobPosting`）。
 - 每个公开页面都有带语言的网址：`/zh/`、`/zh-Hant/`、`/en/`、`/th/`……（例如 `https://10001.example.com/th/`），打开就是那种语言，并且在站内继续保持。不带语言的网址照旧按顾客的选择和浏览器语言显示。每家店只把简中、繁中、英文和所在国家的语言交给搜索引擎。
 - 标题和描述的模板在平台后台“语言适配”里能改（`sys.seo.*`）。
-- 后端把每个公开页面读到的内容缓存 60 秒（`PAGE_CACHE_SECONDS`，0 表示不缓存），爬虫一次抓很多页时数据库压力不大；店铺改了资料最多 1 分钟后出现在服务器给出的页面里（顾客看到的完整页面一直是最新的）。
+- 后端把每个公开页面读到的内容缓存 60 秒（`PAGE_CACHE_SECONDS`，0 表示不缓存），爬虫一次抓很多页时数据库压力不大；店铺改了资料最多 1 分钟后出现在服务器给出的页面里（顾客看到的完整页面一直是最新的）。后台几个算得多的页面（总部首页 1 分钟，平台的服务费、送餐地址、社区总览等 5 分钟）也放在内存里，页面上写着“更新于 10:32”，点“刷新”就现算；设成 0 时这些也一律现算。
 
 第三批（城市页、通知搜索引擎、平台“搜索引擎”页）更新后也直接生效：
 
@@ -1019,7 +1023,7 @@ docker compose exec web sh -c 'rm -rf /var/cache/nginx/pictures/*'
 动态里的视频（docs/PLAZA_VIDEO_DESIGN.md），商家的和顾客的一样，先在手机或电脑上统一格式，一分钟一段传到对象存储，由 media 容器接起来：
 
 - **要先配好对象存储**（第 21 节），并在那一页点“一键配置桶”，浏览器才能直接传。没配时商家只能发 1 分钟以内的，存在数据库里。
-- `media-work` 这个卷所在的磁盘**至少留 10 GB**：处理不了视频的手机会传原片，最大 4 GB，转码时原片和结果都要写盘。处理完就删。
+- `media-work` 这个卷所在的磁盘**至少留 10 GB**：处理不了视频的手机会传原片，最大 4 GB，转码时原片和结果都要写盘。处理完就删；处理到一半容器停了，下次启动时会清掉上次留下的（只清 `TMPDIR` 指的这个文件夹）。
 - 规则在平台后台“社区 → 视频”：最长几分钟、清晰度、每个顾客和每家店每天几条、顾客的哪些先给平台看、全平台每天最多传多少；哪个国家不让发，在“社区 → 广场城市”关。**AI 检查没开时，顾客的每条视频都要平台自己看过才公开**，在“社区设置”打开（先配好模型接入）。出问题时勾“暂停收新视频”，已经发出去的不受影响。
 - 动态公开以后，media 容器空闲时会再做一份 480p 给网慢的人看，4 核的机器 30 分钟的视频大约做 3 分钟。机器吃紧可以在“社区 → 视频”去掉“另外做一份 480p”。
 - “社区 → 视频”的“用了多少”看条数、成功率、占的空间和费用。24 小时里传的到了全平台上限的 80%，那一页会提醒；在“模型接入”填了告警 Webhook 的，还会往那里发一条。

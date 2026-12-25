@@ -3,7 +3,7 @@
 // categories as neon chips that stay at the top (the best sellers first,
 // unless the owner turned them off), each category's goods as dark cards.
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { onShowCategory, t, useCatalog, useSettings, type ThemeItem } from '@hm/theme'
+import { onShowCategory, t, useCatalog, useSettings, useTopBar, type ThemeItem } from '@hm/theme'
 import Card from './Card.vue'
 
 const catalog = useCatalog()
@@ -33,23 +33,27 @@ function showChip(row: HTMLElement | null | undefined, chip: HTMLElement | null 
   if (c.left < r.left) row.scrollLeft -= r.left - c.left + 8
   else if (c.right > r.right) row.scrollLeft += c.right - r.right + 8
 }
+// The category in sight is looked for under the platform's own bar, when the
+// page has it on top: from a line inside the bar the category before the one
+// tapped was still in sight, and its tab lit (review d70f746 F15+F16-5)
+const bar = useTopBar()
 let seen: IntersectionObserver | null = null
 onMounted(() => {
   current.value = hot.value.length ? HOT : catalog.categories[0]?.id ?? 0
-  if (typeof IntersectionObserver === 'undefined') return
-  seen = new IntersectionObserver(es => {
-    const hit = es.filter(e => e.isIntersecting).sort((a, b) => a.boundingClientRect.top - b.boundingClientRect.top)[0]
-    if (hit) current.value = Number((hit.target as HTMLElement).dataset.id)
-  }, { rootMargin: '-70px 0px -70% 0px' })
   watchGroups()
 })
 function watchGroups() {
   seen?.disconnect()
+  if (typeof IntersectionObserver === 'undefined') return
+  seen = new IntersectionObserver(es => {
+    const hit = es.filter(e => e.isIntersecting).sort((a, b) => a.boundingClientRect.top - b.boundingClientRect.top)[0]
+    if (hit) current.value = Number((hit.target as HTMLElement).dataset.id)
+  }, { rootMargin: `-${70 + bar.value}px 0px -70% 0px` })
   document.querySelectorAll('.nt-goods .nt-group').forEach(el => seen?.observe(el))
 }
 // the sections there are change (delivery to pickup, the store read again):
 // the new ones are watched too, or their chip never lit (review 21f1e0c F15-15)
-watch(() => [hot.value.length > 0, ...catalog.categories.map(c => c.id)].join(), () => nextTick(watchGroups))
+watch(() => [bar.value, hot.value.length > 0, ...catalog.categories.map(c => c.id)].join(), () => nextTick(watchGroups))
 onBeforeUnmount(() => seen?.disconnect())
 watch(current, id => showChip(row.value, row.value?.querySelector<HTMLElement>(`[data-chip="${id}"]`)))
 </script>
