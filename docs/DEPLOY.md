@@ -401,13 +401,15 @@ api 台数 × (DB_MAX_CONNS + 1) + worker 台数 × DB_MAX_CONNS + 5  ≤  max_c
 
 ### 10.6 数据库设置（JIT、内存、慢查询）
 
-**JIT 要关。** PostgreSQL 默认会把“估计很费时”的查询先编译再执行。订单页一次读一百多列，一家店累计几千单以后就会触发，打开一次多等两三秒（docs/PERFORMANCE_DESIGN.md P2，6 万单的店实测 2.7 秒，关掉后 0.3 秒）。`migrate` 每次运行都会对本数据库执行 `ALTER DATABASE … SET jit = off`，自带的和托管的都管用，备份恢复到新库以后再跑一次 `migrate` 也会补上。检查：
+**JIT 要开着。** 这是 PostgreSQL 先把估计很费时的查询编译一遍再执行的功能，大报表用得上。`migrate` 每次运行都会看一眼，关着就对本数据库执行 `ALTER DATABASE … SET jit = on`，自带的和托管的都管用，备份恢复到新库以后再跑一次 `migrate` 也会补上（2026-12-24 的版本曾经把它关掉，升级后跑一次 `migrate` 就改回来；PostgreSQL 19 起默认是关的，也由它打开）。检查：
 
 ```bash
-docker compose exec postgres psql -U waimai -c 'SHOW jit'    # 要显示 off
+docker compose exec postgres psql -U waimai -c 'SHOW jit'    # 要显示 on
 ```
 
-托管数据库不许改的话，`docker compose logs migrate` 里会有一行 `database: jit is on and could not be turned off`，照它给的那条语句，用数据库所有者在控制台执行。
+托管数据库不许改的话，`docker compose logs migrate` 里会有一行 `database: jit is off and could not be turned on`，照它给的那条语句，用数据库所有者在控制台执行。
+
+编译一次要 0.1 到 1 秒，所以天天打开的页面不该用到它。平台后台“系统 → 慢查询 → 编译用时最多”会列出用到的查询，常用页面出现在那里，就把那条 SQL 发给开发改（docs/PERFORMANCE_DESIGN.md P18）。
 
 **内存。** 自带的 postgres 容器按 2 GB 内存的服务器设。服务器更大就在 `.env` 里调，然后 `docker compose up -d`（数据库会重启，停几秒）：
 

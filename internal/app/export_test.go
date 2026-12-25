@@ -68,6 +68,7 @@ func (a *App) ForgetSales() {
 	a.sales.mu.Lock()
 	defer a.sales.mu.Unlock()
 	clear(a.sales.m)
+	a.sales.month = brandSales{}
 }
 
 // SetAIRetryWait shortens the wait before the model gateway sends again.

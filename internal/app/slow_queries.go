@@ -25,14 +25,18 @@ type SlowQuery struct {
 	Share float64 `json:"share"`
 	// Rows it returned or changed, a call
 	Rows float64 `json:"rows"`
+	// CompileMS is the part of MeanMS the database spent compiling the query
+	// (JIT) before it ran: a page's query that has any asks for too much at
+	// once (P18)
+	CompileMS float64 `json:"compile_ms"`
 }
 
 // SlowQueries is the page's answer.
 type SlowQueries struct {
 	// On: the database counts its queries. Off, the page says how to turn it on.
 	On bool `json:"on"`
-	// JIT: the database compiles queries it guesses to be costly, which makes
-	// the order pages of a busy store slow (P2); it should be off.
+	// JIT: the database compiles queries it guesses to be costly before it
+	// runs them; it should be on (P2), migrate sees to it.
 	JIT   bool        `json:"jit"`
 	Since *time.Time  `json:"since"`
 	Items []SlowQuery `json:"items"`
@@ -48,42 +52,54 @@ const (
 )
 
 // SlowQueries lists the queries that took the most time in all (by "total",
-// the default) or a call (by "mean").
+// the default), the most a call (by "mean") or the most to compile (by
+// "compile": only those that were).
 func (a *App) SlowQueries(ctx context.Context, by string) (*SlowQueries, error) {
-	order, least := "total", 1
+	order, least, only := "total", 1, ""
 	switch by {
 	case "", "total":
 	case "mean":
 		order, least = "mean", slowQueryCalls
+	case "compile":
+		order, only = "compile", `WHERE compile > 0`
 	default:
-		return nil, ErrValidation("by must be total or mean")
+		return nil, ErrValidation("by must be total, mean or compile")
 	}
 	out := &SlowQueries{Items: []SlowQuery{}}
 	var schema string
-	err := a.DB.QueryRow(ctx, `SELECT current_setting('jit') = 'on', coalesce((SELECT quote_ident(n.nspname)
-		FROM pg_extension e JOIN pg_namespace n ON n.oid = e.extnamespace WHERE e.extname = 'pg_stat_statements'), '')`).Scan(&out.JIT, &schema)
+	var timed bool // the compiling is timed since version 1.10 (PostgreSQL 15)
+	err := a.DB.QueryRow(ctx, `SELECT current_setting('jit') = 'on', coalesce(e.schema, ''), coalesce(EXISTS (SELECT 1 FROM pg_attribute
+			WHERE attrelid = to_regclass(e.schema || '.pg_stat_statements') AND attname = 'jit_generation_time'), false)
+		FROM (SELECT 1) one LEFT JOIN (SELECT quote_ident(n.nspname) AS schema
+			FROM pg_extension e JOIN pg_namespace n ON n.oid = e.extnamespace WHERE e.extname = 'pg_stat_statements') e ON true`).
+		Scan(&out.JIT, &schema, &timed)
 	if err != nil {
 		return nil, err
 	}
 	if schema == "" {
 		return out, nil
 	}
+	compile := `0::float8`
+	if timed {
+		compile = `sum(jit_generation_time + jit_inlining_time + jit_optimization_time + jit_emission_time)`
+	}
 	rows, err := a.DB.Query(ctx, `WITH q AS (
 			SELECT min(query) AS query, sum(calls)::bigint AS calls, sum(total_exec_time) AS total,
-				sum(total_exec_time) / sum(calls) AS mean, max(max_exec_time) AS most, sum(rows)::float8 / sum(calls) AS rows
+				sum(total_exec_time) / sum(calls) AS mean, max(max_exec_time) AS most, sum(rows)::float8 / sum(calls) AS rows,
+				`+compile+` AS compile
 			FROM `+schema+`.pg_stat_statements
 			WHERE dbid = (SELECT oid FROM pg_database WHERE datname = current_database()) AND calls > 0
 				AND query ~* '^\s*(--[^\n]*\n\s*)*(select|insert|update|delete|with)\y'
 				AND query !~ 'pg_stat_statements'
 			GROUP BY queryid)
-		SELECT left(query, $1), calls, mean, most, total, coalesce(total / nullif(sum(total) OVER (), 0), 0), rows
-		FROM q ORDER BY calls >= $2 DESC, CASE WHEN $3 = 'mean' THEN mean ELSE total END DESC LIMIT $4`,
+		SELECT left(query, $1), calls, mean, most, total, coalesce(total / nullif((SELECT sum(total) FROM q), 0), 0), rows, compile / calls
+		FROM q `+only+` ORDER BY calls >= $2 DESC, CASE $3 WHEN 'mean' THEN mean WHEN 'compile' THEN compile ELSE total END DESC LIMIT $4`,
 		slowQueryText, least, order, slowQueriesShown)
 	if err == nil {
 		defer rows.Close()
 		for rows.Next() {
 			var q SlowQuery
-			if err := rows.Scan(&q.Query, &q.Calls, &q.MeanMS, &q.MaxMS, &q.TotalMS, &q.Share, &q.Rows); err != nil {
+			if err := rows.Scan(&q.Query, &q.Calls, &q.MeanMS, &q.MaxMS, &q.TotalMS, &q.Share, &q.Rows, &q.CompileMS); err != nil {
 				return nil, err
 			}
 			q.Query = strings.Join(strings.Fields(q.Query), " ")

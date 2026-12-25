@@ -35,7 +35,7 @@ var (
 var meetupSEOSQL = `m.audience = 'public' AND NOT m.approve AND m.place_kind <> 'private' AND m.status <> 'removed'
 	AND p.status = 'published' AND NOT p.held AND p.plaza <> 'out'
 	AND m.ends_at > now() - interval '` + strconv.Itoa(meetupSEODays) + ` days'
-	AND (m.host_kind = 'customer' AND ` + writerOKSQL("m.customer_id") + `
+	AND (m.host_kind = 'customer' AND ` + writerOKSQL(false, "m.customer_id") + `
 		OR m.host_kind = 'brand' AND EXISTS (SELECT 1 FROM brands hbr JOIN branches hb ON hb.id = hbr.branch_id AND hb.deleted_at IS NULL
 			JOIN merchants hm ON hm.id = hb.merchant_id AND hm.deleted_at IS NULL
 			WHERE hbr.id = m.brand_id AND hbr.status = 'active' AND hm.status <> 'suspended' AND (hb.opened_at IS NOT NULL OR 'hire' = ANY (hb.service_modes))))

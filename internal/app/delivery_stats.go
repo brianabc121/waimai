@@ -22,7 +22,7 @@ import (
 // to deliver that one order, never the store's to count, rank or map
 // (docs/PLATFORM_ORDER_CHANGES_DESIGN.md §5.5, Q5).
 const countedDelivery = `o.service_type = 'delivery' AND o.acceptance_status NOT IN ('rejected','cancelled')
-	AND o.fulfillment_status <> 'delivery_failed' AND addr_key(o.address_line) <> '' AND o.order_type <> 'platform'`
+	AND o.fulfillment_status <> 'delivery_failed' AND o.address_key <> '' AND o.order_type <> 'platform'`
 
 // custKey tells customers apart: by phone, else by account, else the order.
 const custKey = `COALESCE(NULLIF(o.customer_phone, ''), 'c' || o.customer_id::text, 'o' || o.id::text)`
@@ -171,8 +171,12 @@ func textMatch(q string, args *sqlArgs) string {
 	cond := []string{"o.customer_name ILIKE " + args.add(like(q))}
 	if terms := searchTerms(q); len(terms) > 0 {
 		n := args.add(terms)
-		cond = append(cond, `NOT EXISTS (SELECT 1 FROM unnest(`+n+`::text[]) t
-			WHERE addr_key(o.address_line || ' ' || o.address_unit) NOT LIKE '%' || addr_key(t) || '%')`)
+		// address_key is addr_key(address_line), kept with the order; the words
+		// are made ready once, not for each order (docs/PERFORMANCE_DESIGN.md P18).
+		// coalesce: of a bare LIKE ALL PostgreSQL expects no more than one row,
+		// and then goes over the orders again for each store
+		cond = append(cond, `coalesce(o.address_key || CASE WHEN o.address_unit = '' THEN '' ELSE addr_key(o.address_unit) END
+			LIKE ALL ((SELECT array_agg('%' || addr_key(t) || '%') FROM unnest(`+n+`::text[]) t)::text[]), false)`)
 	}
 	if d := phoneSearch(q); d != "" {
 		cond = append(cond, "o.customer_phone LIKE "+args.add("%"+d+"%"))
@@ -207,7 +211,7 @@ func (a *App) CustomerAddresses(ctx context.Context, f CustomerAddressFilter) (*
 	limit, offset := f.limitOffset()
 	out := &CustomerAddressList{Items: []CustomerAddress{}}
 	groups := `WITH g AS MATERIALIZED (
-		SELECT o.branch_id, ` + custKey + ` AS cust, addr_key(o.address_line) AS akey, lower(btrim(o.address_unit)) AS ukey,
+		SELECT o.branch_id, ` + custKey + ` AS cust, o.address_key AS akey, lower(btrim(o.address_unit)) AS ukey,
 			count(*) AS n, min(o.created_at) AS first_at, max(o.created_at) AS last_at,
 			(array_agg(o.id ORDER BY o.created_at DESC, o.id DESC))[1] AS last_id,
 			(array_agg(o.id ORDER BY o.created_at DESC, o.id DESC) FILTER (WHERE o.dest_lat IS NOT NULL))[1] AS pin_id,
@@ -215,20 +219,23 @@ func (a *App) CustomerAddresses(ctx context.Context, f CustomerAddressFilter) (*
 		FROM orders o JOIN branches b ON b.id = o.branch_id
 		WHERE ` + strings.Join(w, " AND ") + `
 		GROUP BY 1, 2, 3, 4),
-		s AS (SELECT count(*) AS total, count(DISTINCT (branch_id, cust)) AS custs, count(DISTINCT (branch_id, akey)) AS addrs FROM g)`
+		s AS (SELECT (SELECT count(*) FROM g) AS total, (SELECT count(*) FROM (SELECT DISTINCT branch_id, cust FROM g) c) AS custs,
+			(SELECT count(*) FROM (SELECT DISTINCT branch_id, akey FROM g) k) AS addrs)`
 	scope := args
-	// the page and the totals go over the deliveries once
-	rows, err := a.DB.Query(ctx, groups+`
+	// the page and the totals go over the deliveries once; whose they are is
+	// looked up for the page's rows only
+	rows, err := a.DB.Query(ctx, groups+`,
+		p AS (SELECT * FROM g ORDER BY `+order+` LIMIT `+args.add(limit)+` OFFSET `+args.add(offset)+`)
 		SELECT s.*, g.branch_id, b.name, mc.name, g.cust, g.akey, g.ukey, lo.address_line, lo.address_unit, lo.customer_name,
 			lo.customer_phone, mb.member_no, g.by_staff, g.by_customer, g.n, g.first_at, g.last_at, po.dest_lat, po.dest_lng
-		FROM g CROSS JOIN s JOIN orders lo ON lo.id = g.last_id
+		FROM p AS g CROSS JOIN s JOIN orders lo ON lo.id = g.last_id
 			LEFT JOIN orders po ON po.id = g.pin_id
 			JOIN branches b ON b.id = g.branch_id JOIN merchants mc ON mc.id = b.merchant_id
 			LEFT JOIN LATERAL (SELECT sm.member_no FROM store_members sm
 				WHERE (sm.status = 'active' OR sm.expires_at > now())
 					AND (sm.id = lo.member_id OR (sm.branch_id = g.branch_id AND lo.customer_phone <> '' AND sm.phone = lo.customer_phone))
 				ORDER BY (sm.id = lo.member_id) DESC NULLS LAST LIMIT 1) mb ON true
-		ORDER BY `+order+` LIMIT `+args.add(limit)+` OFFSET `+args.add(offset), args...)
+		ORDER BY `+order, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -255,7 +262,7 @@ func (a *App) CustomerAddresses(ctx context.Context, f CustomerAddressFilter) (*
 // them to some of the store's brands (nil: all).
 func (a *App) AddressOrders(ctx context.Context, branchID int64, brands []int64, cust, key, unitKey string, p Page) (*MemberOrders, error) {
 	const mine = `o.branch_id = $1 AND o.service_type = 'delivery' AND ` + custKey + ` = $2
-		AND addr_key(o.address_line) = $3 AND lower(btrim(o.address_unit)) = $4
+		AND o.address_key = $3 AND lower(btrim(o.address_unit)) = $4
 		AND ($5::bigint[] IS NULL OR o.brand_id = ANY($5))`
 	out := &MemberOrders{Items: []MemberOrder{}}
 	if err := a.DB.QueryRow(ctx, `SELECT count(*) FROM orders o WHERE `+mine, branchID, cust, key, unitKey, brands).
@@ -327,7 +334,7 @@ func filtered(s DeliveryScope, r DeliveryRange, args *sqlArgs) (string, error) {
 	}
 	w = append(w, rw...)
 	return `f AS (SELECT o.id, o.branch_id, o.brand_id, o.created_at, o.total, o.currency, o.dest_lat, o.address_unit, o.customer_name,
-			o.customer_phone, ` + custKey + ` AS cust, addr_key(o.address_line) AS akey
+			o.customer_phone, ` + custKey + ` AS cust, o.address_key AS akey
 		FROM orders o JOIN branches b ON b.id = o.branch_id WHERE ` + strings.Join(w, " AND ") + `)`, nil
 }
 

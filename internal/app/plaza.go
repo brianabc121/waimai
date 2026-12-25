@@ -594,9 +594,9 @@ func (a *App) PlazaFeed(ctx context.Context, v PostViewer, plazaID int64, q Plaz
 	// (a head office brand kept at one outlet: every outlet's posts)
 	in := `((p.author = 'brand' AND p.branch_id = ANY($2)) OR (p.author = 'customer' AND p.plaza_id = $1 AND $3))`
 	if q.Tab == "follow" {
-		in = `(p.author = 'brand' AND EXISTS (SELECT 1 FROM customer_favorites f JOIN brands fb ON fb.id = f.brand_id
-			JOIN brands pb ON pb.id = p.brand_id
-			WHERE f.customer_id = $4 AND (f.brand_id = p.brand_id OR fb.chain_brand_id = pb.chain_brand_id)))`
+		in = `(p.author = 'brand' AND p.brand_id IN (SELECT pb.id FROM customer_favorites f JOIN brands fb ON fb.id = f.brand_id
+			JOIN brands pb ON pb.id = f.brand_id OR pb.chain_brand_id = fb.chain_brand_id
+			WHERE f.customer_id = $4))`
 	}
 	// the distance of a post from the city's middle, in km (flat: fine within some hundred km)
 	dist := ""
@@ -608,16 +608,16 @@ func (a *App) PlazaFeed(ctx context.Context, v PostViewer, plazaID int64, q Plaz
 		}
 		// the same country only (§6.6); a customer's where the country lets
 		// them write, a store's while it is in the mall (the city's own stores are)
-		home := `EXISTS (SELECT 1 FROM plazas z WHERE z.id = p.plaza_id AND z.country_code = (SELECT x.country_code FROM plazas x WHERE x.id = $1))`
+		home := `p.plaza_id IN (SELECT z.id FROM plazas z WHERE z.country_code = (SELECT x.country_code FROM plazas x WHERE x.id = $1))`
 		who := `((p.author = 'customer' AND $3) OR (p.author = 'brand' AND (p.branch_id = ANY($2)
-				OR EXISTS (SELECT 1 FROM branches b WHERE b.id = p.branch_id AND ` + plazaStoreSQL + `))))`
+				OR p.branch_id IN (SELECT b.id FROM branches b WHERE ` + plazaStoreSQL + `))))`
 		// a hot post is read as far past the circle as its reach
 		// (PLAZA_HEAT_DESIGN §6.2), in a city that takes posts from afar, and
 		// across a border only where both countries have it open (§6.5)
 		reached := `false`
 		if heatOn && p.HeatIn {
 			reached = `(p.reach_km > 0 AND p.lat IS NOT NULL AND ` + circleDistSQL("p.lat", "p.lng", *p.Center, arg) + ` <= ` + arg(float64(p.RadiusKm)) + `::float8 + p.reach_km
-				AND EXISTS (SELECT 1 FROM plazas z WHERE z.id = p.plaza_id AND z.country_code = ANY(` + arg(hr.sources(p.Country)) + `)))`
+				AND p.plaza_id IN (SELECT z.id FROM plazas z WHERE z.country_code = ANY(` + arg(hr.sources(p.Country)) + `)))`
 		}
 		if far {
 			// what was in the city's own list as hot is not again here (§7.1)
@@ -635,22 +635,25 @@ func (a *App) PlazaFeed(ctx context.Context, v PostViewer, plazaID int64, q Plaz
 	if far || hot {
 		mine = ""
 	}
+	// Whom the list leaves out is looked up once, as IN (SELECT …), not asked
+	// of each post by an EXISTS that names it: even where PostgreSQL then does
+	// look it up once, it prices it as once a post (docs/PERFORMANCE_DESIGN.md P18).
+	//
 	// num_nulls names each of $1–$7 with its type, whichever of them the tab
 	// uses: a parameter used nowhere has no type and the query is refused
 	// a directory entry's post (docs/YELLOW_PAGES_DESIGN.md) only once sent to the plaza
 	where := `num_nulls($1::bigint, $2::bigint[], $3::bool, $4::bigint, $5::text, $6::text, $7::bool) >= 0 AND ` + postPublicSQL + `
 		AND (p.yp_id IS NULL OR p.plaza = 'in')
 		AND ((p.status = 'published' AND (p.plaza = 'in' OR $7) AND ` + in + `)` + mine + `)
-		AND (p.author = 'customer' OR NOT EXISTS (SELECT 1 FROM moderation_actions ma WHERE ma.kind = 'plaza_pause' AND ma.branch_id = p.branch_id
-			AND ma.until > now() AND ma.lifted_at IS NULL AND ma.appeal <> 'overturned'))
-		AND (p.customer_id IS NULL OR NOT EXISTS (SELECT 1 FROM community_profiles cp WHERE cp.customer_id = p.customer_id AND cp.off_at IS NOT NULL))
-		AND ($4::bigint = 0 OR p.customer_id IS NULL OR p.customer_id = $4 OR NOT EXISTS (SELECT 1 FROM customer_blocks k
-			WHERE (k.customer_id = $4 AND k.blocked_id = p.customer_id) OR (k.customer_id = p.customer_id AND k.blocked_id = $4)))
-		AND ($4::bigint = 0 OR p.brand_id IS NULL OR NOT EXISTS (SELECT 1 FROM customer_hidden_brands h WHERE h.customer_id = $4 AND h.brand_id = p.brand_id))
+		AND (p.author = 'customer' OR p.branch_id IS NULL OR p.branch_id NOT IN (SELECT ma.branch_id FROM moderation_actions ma WHERE ma.kind = 'plaza_pause'
+			AND ma.branch_id IS NOT NULL AND ma.until > now() AND ma.lifted_at IS NULL AND ma.appeal <> 'overturned'))
+		AND (p.customer_id IS NULL OR p.customer_id NOT IN (SELECT cp.customer_id FROM community_profiles cp WHERE cp.off_at IS NOT NULL))
+		AND ($4::bigint = 0 OR p.customer_id IS NULL OR p.customer_id = $4 OR p.customer_id NOT IN (SELECT k.blocked_id FROM customer_blocks k WHERE k.customer_id = $4
+			UNION ALL SELECT k.customer_id FROM customer_blocks k WHERE k.blocked_id = $4))
+		AND ($4::bigint = 0 OR p.brand_id IS NULL OR p.brand_id NOT IN (SELECT h.brand_id FROM customer_hidden_brands h WHERE h.customer_id = $4))
 		AND (` + plazaTopicSQL + `)
 		AND ($6 = '' OR strpos(lower(p.body), lower($6)) > 0 OR strpos(lower(p.tag_items::text), lower($6)) > 0
-			OR EXISTS (SELECT 1 FROM brands br JOIN branches b ON b.id = br.branch_id WHERE br.id IN (p.brand_id, p.tag_brand_id)
-				AND strpos(lower(CASE WHEN br.is_main AND br.chain_brand_id IS NULL THEN b.name || ' ' || b.name_en ELSE br.name || ' ' || br.name_en END), lower($6)) > 0))`
+			OR p.brand_id IN (` + plazaNamedSQL + `) OR p.tag_brand_id IN (` + plazaNamedSQL + `))`
 	order := `p.publish_at DESC, p.id DESC`
 	switch {
 	case hot:
@@ -663,7 +666,7 @@ func (a *App) PlazaFeed(ctx context.Context, v PostViewer, plazaID int64, q Plaz
 			+ CASE WHEN jsonb_array_length(p.media) > 0 THEN 10 ELSE 0 END
 			+ CASE WHEN p.tag_brand_id IS NOT NULL THEN 8 ELSE 0 END
 			+ CASE WHEN p.author = 'brand' AND jsonb_array_length(p.cards) > 0 THEN 5 ELSE 0 END
-			- CASE WHEN EXISTS (SELECT 1 FROM moderation_cases m WHERE m.target_kind = 'post' AND m.target_id = p.id AND m.status = 'open'
+			- CASE WHEN p.id IN (SELECT m.target_id FROM moderation_cases m WHERE m.target_kind = 'post' AND m.status = 'open'
 				AND 'report' = ANY(m.sources)) THEN 30 ELSE 0 END`
 		if q.At != nil {
 			// near the reader: where the post is, or the middle of the city for one with no point
@@ -754,7 +757,12 @@ func (hr HeatRules) mark(r *postRow, hotTab bool) {
 }
 
 // plazaFreshSQL: a post loses half its freshness each 12 hours, so after two days little is left (§7.5).
-const plazaFreshSQL = `100 * power(0.5, greatest(extract(epoch FROM now() - p.publish_at), 0) / 43200.0)`
+const plazaFreshSQL = `100 * power(0.5::float8, greatest(extract(epoch FROM now() - p.publish_at), 0)::float8 / 43200)`
+
+// plazaNamedSQL is the brands whose name, or the store's for its main one,
+// has the words looked for ($6).
+const plazaNamedSQL = `SELECT br.id FROM brands br JOIN branches b ON b.id = br.branch_id
+	WHERE strpos(lower(CASE WHEN br.is_main AND br.chain_brand_id IS NULL THEN b.name || ' ' || b.name_en ELSE br.name || ' ' || br.name_en END), lower($6)) > 0`
 
 // plazaTopicSQL picks a topic ($5): a store's post is "store", and "deal"
 // with offers on it, and "new" from a store open less than 30 days; "run"

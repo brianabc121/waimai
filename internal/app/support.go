@@ -509,7 +509,7 @@ func supportOrders(ctx context.Context, q Querier, kind string, id int64) ([]Cha
 		col = "o.branch_id"
 	}
 	rows, err := q.Query(ctx, `SELECT o.id, o.order_no, o.public_no, o.acceptance_status, o.fulfillment_status, o.service_type, o.total, o.currency, o.created_at,
-			o.closed_at IS NULL AND o.acceptance_status IN ('pending','accepted'), o.token_nonce, b.name,
+			`+openOrder("o")+`, o.token_nonce, b.name,
 			COALESCE(br.id,0), COALESCE(br.name,''), COALESCE(br.color,'')
 		FROM orders o JOIN branches b ON b.id=o.branch_id LEFT JOIN brands br ON br.id=o.brand_id WHERE `+col+`=$1 AND o.channel <> 'dine_in' ORDER BY o.id DESC LIMIT $2`, id, supportOrdersShown)
 	if err != nil {
