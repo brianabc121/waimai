@@ -26,8 +26,11 @@ export const helper = reactive({
   side: '' as Side | '',
   cat: null as Catalog | null,
   prefs: { ...DEFAULT } as Prefs,
-  // whose settings these are: 'c' a customer, 's' staff, 'v' a visitor
+  // whose settings these are: 'c' a customer, 's' staff, 'v' a visitor;
+  // known: they have come (until then the button waits, so that someone
+  // who closed it does not see it come and go)
   who: '',
+  known: false,
   panel: false,
   // what the panel opens with (the 搜功能 box hands its words over)
   query: '',
@@ -50,13 +53,20 @@ const staffSide = () => helper.side === 'merchant' || helper.side === 'hq' || he
 const whoNow = () => staffSide() ? (session.user ? 's' + session.user.id : '') : customer.verified ? 'c' : 'v'
 const path = () => helper.who.startsWith('s') ? '/help/me' : '/customer/helper'
 
+// edits counts the changes made here: a change made while the saved
+// settings are on their way wins over them
+let edits = 0
 async function loadPrefs() {
   const who = whoNow()
   if (!who || who === helper.who) return
   helper.who = who
-  if (who === 'v') { helper.prefs = localPrefs(); return }
+  if (who === 'v') { helper.prefs = localPrefs(); helper.known = true; return }
+  helper.known = false
+  const at = edits
   const p = await get<Prefs & { saved: boolean }>(path()).catch(() => null)
   if (helper.who !== who) return
+  helper.known = true
+  if (edits !== at) return
   if (!p) { helper.prefs = { ...DEFAULT }; return }
   // what a visitor set before signing in carries over, once
   const mine = localPrefs()
@@ -70,6 +80,7 @@ async function loadPrefs() {
 
 // save keeps a change: on the server for someone signed in, here otherwise
 async function save(change: Record<string, unknown>) {
+  edits++
   if (helper.who === 'v' || !helper.who) {
     try { localStorage.setItem(LOCAL, JSON.stringify(helper.prefs)) } catch { /* nothing to keep it in */ }
     return
