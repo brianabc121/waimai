@@ -4,7 +4,7 @@
 // of TestPricingCheckChange worked out by hand (not copied from the program).
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { changeChoices, changePlan, changeSplit, notesUpTo, planAtDoor, storesMore } from '../src/changeSplit.ts'
+import { changeChoices, changePlan, changeSplit, doorPlans, notesUpTo, planAtDoor, storesMore } from '../src/changeSplit.ts'
 
 // notes in cents: the Philippines ₱50–₱1,000 (₱20 is a coin now), the US $1–$100,
 // Singapore S$2–S$1,000 (no S$1 note), Malaysia RM1–RM100, Japan ¥1,000–¥10,000
@@ -136,4 +136,31 @@ test('what the checkout page offers', () => {
   assert.deepEqual(changeChoices(0, rule(PH)), [])
   assert.deepEqual(changeChoices(57000, { ...rule(PH), allowed: false, why: 'store' }), [])
   assert.deepEqual(changeChoices(57000, null), [])
+})
+
+test('the switch turned off after the way was chosen: that way and less, nothing more', () => {
+  // review d70f746 B35…-9: up_to is the way the order keeps
+  const kept = up_to => rule(PH, { allowed: false, why: 'store', up_to })
+  assert.deepEqual(changePlan(kept('credit'), 'credit', 7000), { back: 0, store: 7000 })
+  assert.deepEqual(changePlan(kept('credit'), 'notes', 57000), { back: 55000, store: 2000 })
+  assert.deepEqual(changePlan(kept('notes'), 'notes', 57000), { back: 55000, store: 2000 })
+  assert.deepEqual(changePlan(kept('notes'), 'credit', 57000), { back: 57000, store: 0, err: 'CHANGE_OFF', why: 'store' })
+  assert.deepEqual(changeChoices(57000, kept('credit')).map(c => c.to), ['cash', 'credit', 'notes'])
+  assert.deepEqual(changeChoices(57000, kept('notes')).map(c => c.to), ['cash', 'notes'])
+})
+
+test('two orders of one customer on a rider\'s sheet share what the customer may still hold', () => {
+  // review d70f746 F14-2: ₱800 more may be held; each order is ₱430 paid with ₱1,000, ₱570 of change stored.
+  // One by one both fit; together 1,140 is over: the first goes in, the second is given back in cash
+  const ann = { who: '+639170000001', given: 100000, due: 43000, chosen: 'credit', rule: rule(PH, { room: 80000 }) }
+  const [a, b, c] = doorPlans([ann, ann, { ...ann, who: '+639170000002' }])
+  assert.equal(a.store, 57000)
+  assert.equal(a.err, undefined)
+  assert.deepEqual([b.store, b.back, b.err, b.room], [0, 57000, 'STORED_CAP', 23000]) // 800 − 570 = 230 left
+  assert.equal(c.store, 57000) // another customer's own room
+  // ₱100 stored of the first leaves ₱700, and the second's ₱570 fits
+  const small = { ...ann, given: 50000, due: 40000 }
+  assert.deepEqual(doorPlans([small, ann]).map(p => p.store), [10000, 57000])
+  // no most: every one goes in
+  assert.deepEqual(doorPlans([ann, ann].map(o => ({ ...o, rule: rule(PH) }))).map(p => p.store), [57000, 57000])
 })

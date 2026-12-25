@@ -87,6 +87,15 @@ func TestPricingCheckSamplesPlatformFee(t *testing.T) {
 			t.Errorf("FW-S5: %d at %dbp (cap %d) = %d, want %d", f.base, f.bp, f.cap, got, f.want)
 		}
 	}
+	// FW-S16 (FW15): two of 195.00, 390.00 × 5% = 19.50, corrected to a half, 9.75. One given back:
+	// 195.00 × 5% = 9.75, a half of it 4.875 → 4.88; both: nothing. 19.50 corrected up to 25.00, one given
+	// back: 9.75 × 25.00 / 19.50 = 12.50. Corrected to nothing: nothing whatever is left. Never corrected: 9.75
+	for _, f := range [][4]int64{{975, 1950, 975, 488}, {0, 1950, 975, 0}, {1950, 1950, 975, 975}, {975, 1950, 2500, 1250},
+		{975, 1950, 0, 0}, {975, 0, 0, 975}} {
+		if got := FeeCorrected(f[0], f[1], f[2]); got != f[3] {
+			t.Errorf("FW-S16: %d of an order corrected from %d to %d = %d, want %d", f[0], f[1], f[2], got, f[3])
+		}
+	}
 	// C12 is looked at: totals whose two bases differ are caught
 	in := cases[1].in
 	r, _ := Price(in)

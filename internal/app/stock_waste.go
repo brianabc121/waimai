@@ -575,7 +575,10 @@ func (a *App) CreateWaste(ctx context.Context, u *User, branchID int64, in Waste
 // whose photos it takes: askPhotos).
 func (a *App) createWaste(ctx context.Context, u *User, branchID int64, in WasteInput, idemKey string, actor Actor, hook docHook,
 	askPhotos bool) (*Waste, error) {
-	sent := hashJSON(in)
+	sent, goods := hashJSON(in), sentGoods{}
+	for _, l := range in.Lines {
+		goods.add(l.StockItemID, l.UnitID, l.UnitQty)
+	}
 	in.Note = strings.TrimSpace(in.Note)
 	if utf8.RuneCountInString(in.Note) > wasteNoteMax {
 		return nil, ErrValidation("the note is up to 200 characters")
@@ -624,7 +627,7 @@ func (a *App) createWaste(ctx context.Context, u *User, branchID int64, in Waste
 	onWork := u != nil && u.Entry == EntryWork
 	err = a.inTx(ctx, func(tx pgx.Tx) error {
 		var err error
-		if docID, err = stockDocSent(ctx, tx, key, sent); err != nil || docID != 0 {
+		if docID, err = stockDocSent(ctx, tx, key, sent, goods); err != nil || docID != 0 {
 			return err
 		}
 		lines, label, err := wasteBuild(ctx, tx, branchID, &in)

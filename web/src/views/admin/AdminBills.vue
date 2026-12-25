@@ -10,7 +10,8 @@
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ApiError, get, post } from '../../api'
-import { extend, has, money, t, toMajor, toMinor } from '../../i18n'
+import { extend, has, money, t, toMajor } from '../../i18n'
+import { exactMinor } from '../../amountText'
 import { setAdminView } from '../../session'
 import type { BillOrder, MerchantBalance, MerchantWithdrawal, Settlement } from '../../types'
 import { addDays, addMonths, dayOf, monthEnd, monthStart } from '../staff/time'
@@ -39,9 +40,10 @@ extend({
   'ad.mb.f.fee_note': ['服务费那边的备注', 'Note on the fee book\'s line'],
   'ad.mb.f.note_default': ['用于充值商家服务费', 'To pay the merchant\'s platform fees'], 'ad.mb.f.fee_note_default': ['商家余额充值', 'Paid in from the merchant\'s balance'],
   'ad.mb.f.save': ['确认', 'Confirm'],
-  'ad.mb.e.amount': ['金额要大于 0', 'The amount must be above 0'], 'ad.mb.e.MB_SHORT': ['不能超过商家余额：最多 {v}', 'No more than the balance holds: at most {v}'],
+  'ad.mb.e.amount': ['金额要大于 0，最多两位小数，例如 1250.50', 'Enter an amount above 0 with at most two decimals, e.g. 1250.50'], 'ad.mb.e.MB_SHORT': ['不能超过商家余额：最多 {v}', 'No more than the balance holds: at most {v}'],
   'ad.mb.e.notes': ['两边的备注都要写（至少 2 个字）', 'Both notes are needed (2 characters or more)'],
   'ad.mb.e.ref': ['付款日期和转账单号都要填', 'The date paid and the transfer reference are needed'],
+  'ad.mb.e.MB_REF_USED': ['这个转账单号已经记过一笔：{on} 转了 {v}，不用再记。真的是另一笔就核对单号', 'A transfer with this reference is written down already: {v} on {on}. If this is another one, check its reference'],
   'ad.mb.e.why': ['写一下撤销原因（至少 2 个字）', 'Say why it is taken back (2 characters or more)'],
   'ad.mb.log': ['提现记录', 'Taken out of balances'], 'ad.mb.log_none': ['还没有提现记录。', 'Nothing taken out yet.'], 'ad.mb.log_more': ['只列最近的记录；搜商户名看它的全部。', 'The newest only: search a merchant\'s name for all of its own.'],
   'ad.mb.l.time': ['时间', 'Time'], 'ad.mb.l.kind': ['种类', 'Kind'], 'ad.mb.l.notes': ['备注', 'Notes'], 'ad.mb.l.by': ['操作人', 'By'], 'ad.mb.l.state': ['状态', 'State'],
@@ -139,8 +141,8 @@ async function saveTake() {
   const x = taking.value
   if (!x || saving.value) return
   error.value = ''; note.value = ''
-  const amount = toMinor(f.amount)
-  if (!(amount > 0)) { error.value = t('ad.mb.e.amount'); return }
+  const amount = exactMinor(f.amount)
+  if (!amount) { error.value = t('ad.mb.e.amount'); return }
   const body: Record<string, unknown> = { currency: x.b.currency, kind: x.kind, amount, note: f.note.trim() }
   if (x.kind === 'payout') {
     if (!f.paid_on || !f.transfer_ref.trim()) { error.value = t('ad.mb.e.ref'); return }
@@ -154,7 +156,7 @@ async function saveTake() {
     await post(`/admin/merchant-balances/${x.b.merchant_id}/withdraw`, body, { 'Idempotency-Key': takeKeys.for({ merchant: x.b.merchant_id, ...body }) })
     takeKeys.done(); taking.value = null; await load(); note.value = t('ad.mb.saved')
   } catch (e) {
-    error.value = e instanceof ApiError && has('ad.mb.e.' + e.code) ? t('ad.mb.e.' + e.code, { v: money(Number(e.details?.most ?? 0), x.b.currency) }) : (e as Error).message
+    error.value = e instanceof ApiError && has('ad.mb.e.' + e.code) ? t('ad.mb.e.' + e.code, { v: money(Number(e.details?.most ?? e.details?.amount ?? 0), x.b.currency), on: String(e.details?.paid_on ?? '') }) : (e as Error).message
   } finally { saving.value = false }
 }
 

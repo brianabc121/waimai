@@ -277,13 +277,13 @@ func (a *App) voidLine(ctx context.Context, tx pgx.Tx, itemID int64, in VoidInpu
 		status, name            string
 		menuItem, unit, batchID int64
 		lineQty                 int
-		needsPrep, isGift       bool
+		needsPrep, isGift, bag  bool
 		served, started         *time.Time
 		stationID               *int64
 	)
 	if err := tx.QueryRow(ctx, `SELECT prep_status, name, item_id, qty, unit_price, batch_id, needs_prep, served_at,
-		prep_started_at, station_id, is_gift FROM order_items WHERE id=$1 FOR UPDATE`, itemID).
-		Scan(&status, &name, &menuItem, &lineQty, &unit, &batchID, &needsPrep, &served, &started, &stationID, &isGift); err != nil {
+		prep_started_at, station_id, is_gift, packed FROM order_items WHERE id=$1 FOR UPDATE`, itemID).
+		Scan(&status, &name, &menuItem, &lineQty, &unit, &batchID, &needsPrep, &served, &started, &stationID, &isGift, &bag); err != nil {
 		return nil, err
 	}
 	b, err := readBranch(ctx, tx, o.BranchID)
@@ -316,7 +316,10 @@ func (a *App) voidLine(ctx context.Context, tx pgx.Tx, itemID int64, in VoidInpu
 	switch {
 	case served != nil:
 		was = "served"
-	case o.ServiceType != "dine_in" && o.Packing == "packed":
+	case o.ServiceType != "dine_in" && (o.Packing == "packed" || bag):
+		// packed with the order, also once the order is open again: the first
+		// line taken off opened it, and the second one was put back on the
+		// shelf although both had been in the bag (review d70f746 B34-10)
 		was = "packed"
 	}
 	// A dish that needs no cooking (a bottle from the fridge) is never lost
@@ -357,11 +360,11 @@ func (a *App) voidLine(ctx context.Context, tx pgx.Tx, itemID int64, in VoidInpu
 		if err := tx.QueryRow(ctx, `INSERT INTO order_items (order_id, branch_id, batch_id, item_id, name, name_en,
 			unit_price, qty, line_total, options, note, needs_prep, prep_status, name_customer, note_tags,
 			station_id, station_name, served_at, void_reason, basket_no, prep_started_at, prep_started_by, ready_at, ready_by, base_name,
-			is_gift, gift_promo_id, gift_for, gift_per, gift_value, ready_via, undo_count, rush_at, price_source, added_by)
+			is_gift, gift_promo_id, gift_for, gift_per, gift_value, ready_via, undo_count, rush_at, price_source, added_by, packed)
 			SELECT order_id, branch_id, batch_id, item_id, name, name_en, unit_price, $2::int, unit_price * $2::int, options, note,
 			needs_prep, 'cancelled', name_customer, note_tags, station_id, station_name, served_at, $3, basket_no,
 			prep_started_at, prep_started_by, ready_at, ready_by, base_name, is_gift, gift_promo_id, gift_for, gift_per, gift_value,
-			ready_via, undo_count, rush_at, price_source, added_by
+			ready_via, undo_count, rush_at, price_source, added_by, packed
 			FROM order_items WHERE id=$1 RETURNING id`, itemID, qty, reason).Scan(&voidedLine); err != nil {
 			return nil, wrap("split voided line", err)
 		}

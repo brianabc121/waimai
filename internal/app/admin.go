@@ -826,6 +826,20 @@ func (a *App) DeleteMerchant(ctx context.Context, actor AdminActor, id int64, co
 		} else if !isNoRows(err) {
 			return err
 		}
+		// nor is one whose balance with the platform is not settled: what the
+		// platform still holds for it (its customers' platform coupons) is
+		// paid out or moved to its fees first, what it owes there comes back
+		// first (§13.8; review d70f746 B45-3)
+		var mbCur string
+		var mb int64
+		err = tx.QueryRow(ctx, `SELECT currency, balance FROM wallet_accounts WHERE merchant_id=$1 AND kind='mb_balance' AND balance <> 0
+			ORDER BY abs(balance) DESC, currency LIMIT 1`, id).Scan(&mbCur, &mb)
+		if err == nil {
+			return ErrD(http.StatusConflict, "MB_OPEN", "the merchant's balance with the platform is not 0: it is settled before the merchant is deleted",
+				map[string]any{"currency": mbCur, "balance": mb})
+		} else if !isNoRows(err) {
+			return err
+		}
 		if _, err := tx.Exec(ctx, `UPDATE merchants SET deleted_at=now(), updated_at=now() WHERE id=$1`, id); err != nil {
 			return err
 		}

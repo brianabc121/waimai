@@ -82,16 +82,47 @@ export function lostNet(e: unknown): boolean {
 }
 
 // rowRefused: the server answered and will not take this row as it is (the
-// count was handed in, the line is gone, the number is not one). Only then
-// is a row kept on the phone dropped when it is sent later. A sign-in that
-// ran out (401), a wait asked for (408, 425, 429) and a server that is down
-// (5xx) say nothing about the row: it stays kept and is tried again (review
-// 21f1e0c F05a+F05b-4: ten rows counted in the cold room were deleted by one
-// 502 when the phone came back online).
+// number is not one, the line is gone, the count was handed in: 400, 404,
+// 409, 422). Only then is a row kept on the phone dropped when it is sent
+// later. Anything else says nothing about the row: a sign-in that ran out
+// (401), a store that may only look while it owes the platform's fee (402),
+// a permission taken away for now (403), a wait asked for, a server that is
+// down. It stays kept and is tried again (review 21f1e0c F05a+F05b-4: ten
+// rows counted in the cold room were deleted by one 502 when the phone came
+// back online; review d70f746 F05a+F05b-10: and by a 402, for good, paid or
+// not).
 export function rowRefused(e: unknown): boolean {
   if (lostNet(e)) return false
-  const s = (e as { status: number }).status
-  return s >= 400 && s < 500 && ![401, 408, 425, 429].includes(s)
+  return [400, 404, 409, 422].includes((e as { status: number }).status)
+}
+// tryAgain: worth asking again by itself in a while (not when only somebody
+// else can change the answer: the fee paid, the permission given back)
+export const tryAgain = (e: unknown) => !rowRefused(e) && ![402, 403].includes((e as { status?: number } | null)?.status ?? 0)
+
+// ---- the rows kept on the phone: what was typed, and when (its clock) ----
+export interface Kept { qty: number | null; typed: string; at?: number }
+type Shelf = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>
+export function readKept(s: Shelf, name: string): Record<string, Kept> {
+  try { return JSON.parse(s.getItem(name) || '{}') } catch { return {} }
+}
+// Is what is kept of a row something typed after what was sent? Then the
+// answer to what was sent does not take it off.
+const newer = (k: Kept, sent: Kept) => (k.qty !== sent.qty || k.typed !== sent.typed) && (k.at ?? 0) > (sent.at ?? 0)
+export function dropSent(kept: Record<string, Kept>, key: string, sent: Kept): void {
+  const k = kept[key]
+  if (k && !newer(k, sent)) delete kept[key]
+}
+// One row of what is kept, put or (w undefined) taken off, the others as they
+// are on the phone now: a count closed and opened again is two pages for a
+// while, and the old one, whose last answer came late, wrote its own list
+// over the new one's (review d70f746 F05a+F05b-7).
+export function shelveRow(s: Shelf, name: string, key: string, w: Kept | undefined, sent?: Kept): void {
+  const kept = readKept(s, name)
+  if (w) kept[key] = w
+  else if (sent) dropSent(kept, key, sent)
+  else delete kept[key]
+  if (Object.keys(kept).length) s.setItem(name, JSON.stringify(kept))
+  else s.removeItem(name)
 }
 
 // inTime waits for p so long and no longer: its answer, or LATE when it did

@@ -88,6 +88,13 @@ var feeOpen = map[string]bool{
 	"POST " + wk + "training/:id/progress":             true,
 	"POST " + wk + "store-rules/read":                  true,
 	"POST /api/v1/staff-actions/:id/translate":         true,
+	// a POST only so that the phone number is not in the address: the
+	// balance of a customer at an open table, or whose balance is paid out
+	// (review d70f746 B28a…B32-4)
+	"POST " + bo + "customer-balance": true,
+	// finish: a customer who takes back their yes to paying from the
+	// balance is always heard
+	"POST " + bo + "customer-auto/close": true,
 	// pay, finish: a ticket to send a file straight to the object store
 	// (the screenshot of a transfer, a photo for an order in hand). A ticket
 	// changes nothing of the business: the write that names the file is

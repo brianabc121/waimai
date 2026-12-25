@@ -483,6 +483,24 @@ func (a *App) WithdrawMerchantBalance(ctx context.Context, actor AdminActor, mer
 		if in.Amount > bal.Balance {
 			return errMBShort(bal.Balance, in.Currency)
 		}
+		if in.Kind == MBPayout {
+			// one transfer is written down once: two administrators with the
+			// page open each wrote the same one, and the merchant was owed
+			// less than it was (review d70f746 B45-7). The balance is held, so
+			// the other one is seen here.
+			var first int64
+			var paid int64
+			var on string
+			err := tx.QueryRow(ctx, `SELECT id, amount, paid_on::text FROM merchant_withdrawals WHERE merchant_id = $1 AND currency = $2
+				AND kind = 'payout' AND status = 'done' AND upper(btrim(transfer_ref)) = upper($3) ORDER BY id LIMIT 1`, merchantID,
+				in.Currency, in.TransferRef).Scan(&first, &paid, &on)
+			if err == nil {
+				return ErrD(http.StatusConflict, "MB_REF_USED", "a transfer with this reference is written down for this merchant already",
+					map[string]any{"id": first, "amount": paid, "paid_on": on, "currency": in.Currency})
+			} else if !isNoRows(err) {
+				return err
+			}
+		}
 		var feeKey *string
 		if err := tx.QueryRow(ctx, `SELECT nextval(pg_get_serial_sequence('merchant_withdrawals', 'id'))`).Scan(&id); err != nil {
 			return err
@@ -612,8 +630,9 @@ func (a *App) RevokeMerchantWithdrawal(ctx context.Context, actor AdminActor, id
 				Currency: currency, Actor: who, Note: note, Reverses: paid}, posting{due.ID, x}, posting{off.ID, -x}); err != nil {
 				return err
 			}
-			// what is owed is back: at the limit the merchant can only look again
-			if err := feeBookSync(ctx, tx, merchantID, currency, feeSync{By: actor}); err != nil {
+			// what is owed is back, as old as it was: at the limit, or late,
+			// the merchant can only look again
+			if err := feeBookSync(ctx, tx, merchantID, currency, feeSync{Late: true, By: actor}); err != nil {
 				return err
 			}
 		}

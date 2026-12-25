@@ -22,7 +22,7 @@ import StockItemForm from './StockItemForm.vue'
 import TplBar from './TplBar.vue'
 import { can } from '../../session'
 import { differs, fillQty, keepAsSent, offerTemplate, type StockTemplate, type TemplateFill, type TplUsed } from '../../stockTemplates'
-import { sentBefore } from '../../stockGridMore'
+import { sendAgain, sentBefore, sentNo, sentSame } from '../../stockGridMore'
 
 // canNew: a new stock item may be made from the grid (inventory.manage)
 const props = defineProps<{ base: string; overview: StockOverview; stores: StockStore[]; prefill: TransferPrefill; canNew?: boolean; cur?: string }>()
@@ -43,6 +43,8 @@ const f = reactive({
     : [blank()],
 })
 let key = newKey()
+// the document in the books under this key when what is on the page is not what was sent then ('' none)
+let sentAs = ''
 const error = ref('')
 const busy = ref(false)
 // what keeps a book of its own: not a good's own, not taken from its parts
@@ -81,6 +83,7 @@ async function save() {
   if (!f.store || !lines.length) { error.value = t('kc.tf.form.need'); return }
   const over = overLines.value[0]
   if (over) { error.value = t('kc.tf.form.over', over); return }
+  if (sentAs) { if (!sendAgain(sentAs)) return; sentAs = ''; key = newKey(); tools.rekey() }
   error.value = ''; busy.value = true
   const body = {
     note: f.note, template_id: used.value?.fill.template_id ?? null,
@@ -100,10 +103,10 @@ async function save() {
     emit('done', d)
   } catch (e) {
     error.value = stockError(e)
-    // in the books already under this key, with other lines: said, and what
-    // is on the page goes as a new document when pressed again
+    // in the books already under this key, not as it is now: said, and what is
+    // on the page goes as a new document when pressed again and confirmed
     const was = sentBefore(e)
-    if (was) { error.value = was; key = newKey(); tools.rekey() }
+    if (was) { error.value = was; sentAs = sentNo(e); if (sentSame(e)) tools.clearKept() }
   } finally { busy.value = false }
 }
 

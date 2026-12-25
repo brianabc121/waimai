@@ -100,7 +100,8 @@ func (a *App) tellChangeAsked(ctx context.Context, tx pgx.Tx, orderID int64) err
 	if err != nil || *tender <= due {
 		return err
 	}
-	r, err := changeRuleOf(ctx, tx, branchID, *cust, false)
+	// written down already: chosen
+	r, err := changeRuleOf(ctx, tx, branchID, *cust, true)
 	if err != nil {
 		return err
 	}
@@ -200,8 +201,10 @@ func (a *App) StaffChange(ctx context.Context, orderID int64) (*StaffChange, err
 		var c int64
 		if cust != nil {
 			c = *cust
+		} else if c, err = customerOfPhone(ctx, tx, phone); err != nil {
+			return err
 		}
-		r, err := changeRuleOf(ctx, tx, branchID, c, false)
+		r, err := changeRuleKept(ctx, tx, branchID, c, v.ChangeTo)
 		if err != nil {
 			return err
 		}
@@ -601,10 +604,16 @@ func (a *App) fixChangeTx(ctx context.Context, tx pgx.Tx, cashID int64, in Chang
 				r.Why, r.Allowed = "", true
 			}
 		}
-		if back, want, err = r.plan(way, change); err != nil {
-			return err
+		// taking back is no storing: only more than the order put in is
+		// held to what may be stored now (W60, W61). A customer or a store
+		// frozen since, the country's switch or a lower most an order may
+		// store does not keep in the balance what should not be there.
+		if back, want = pricing.ChangeSplit(change, way, r.notes); want > in0 {
+			if back, want, err = r.plan(way, change); err != nil {
+				return err
+			}
+			cap = &r.Max
 		}
-		cap = &r.Max
 	} else if cust != 0 {
 		if err := lockCustomer(ctx, tx, cust); err != nil {
 			return err

@@ -63,6 +63,8 @@ type StoreCredit struct {
 	// cards, so not in Balance.
 	Packs  int64 `json:"packs"`
 	Frozen bool  `json:"frozen"`
+	// FrozenNote is why it is frozen, for the platform only.
+	FrozenNote string `json:"frozen_note,omitempty"`
 	// Closed: the store no longer takes orders (§7.3).
 	Closed bool `json:"closed"`
 	// Chain: the balance is the merchant's shared wallet, good at every
@@ -81,6 +83,7 @@ func storeCredits(ctx context.Context, q Querier, customerID int64, all bool) ([
 			COALESCE(sum(w.balance) FILTER (WHERE w.kind = 'stored_principal'), 0),
 			COALESCE(sum(w.balance) FILTER (WHERE w.kind = 'stored_bonus'), 0),
 			COALESCE(sum(w.balance) FILTER (WHERE w.kind = 'pack_principal'), 0), bool_or(w.frozen),
+			COALESCE(max(w.frozen_note) FILTER (WHERE w.frozen), ''),
 			b.deleted_at IS NOT NULL OR EXISTS (SELECT 1 FROM merchants m WHERE m.id = b.merchant_id AND (m.deleted_at IS NOT NULL OR m.status = 'suspended'))
 		FROM wallet_accounts w JOIN branches b ON b.id = w.branch_id
 		WHERE w.kind IN ('store_credit', 'stored_principal', 'stored_bonus', 'pack_principal') AND w.customer_id=$1
@@ -92,7 +95,7 @@ func storeCredits(ctx context.Context, q Querier, customerID int64, all bool) ([
 	stores, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (StoreCredit, error) {
 		var s StoreCredit
 		return s, r.Scan(&s.AccountID, &s.BranchID, &s.StoreName, &s.Slug, &s.Currency, &s.Balance, &s.Credit, &s.Principal,
-			&s.Bonus, &s.Packs, &s.Frozen, &s.Closed)
+			&s.Bonus, &s.Packs, &s.Frozen, &s.FrozenNote, &s.Closed)
 	})
 	if err != nil {
 		return nil, err
@@ -103,6 +106,7 @@ func storeCredits(ctx context.Context, q Querier, customerID int64, all bool) ([
 			COALESCE(sum(w.balance) FILTER (WHERE w.kind = 'store_credit'), 0),
 			COALESCE(sum(w.balance) FILTER (WHERE w.kind = 'stored_principal'), 0),
 			COALESCE(sum(w.balance) FILTER (WHERE w.kind = 'stored_bonus'), 0), bool_or(w.frozen),
+			COALESCE(max(w.frozen_note) FILTER (WHERE w.frozen), ''),
 			rep.id IS NULL OR rep.deleted_at IS NOT NULL OR m.deleted_at IS NOT NULL OR m.status = 'suspended',
 			m.id, (SELECT count(*) FROM branches x WHERE x.merchant_id = m.id AND x.currency = w.currency AND x.deleted_at IS NULL)::int,
 			COALESCE((SELECT mw.mode = 'chain' FROM merchant_wallets mw WHERE mw.merchant_id = m.id AND mw.currency = w.currency), false)
@@ -120,7 +124,7 @@ func storeCredits(ctx context.Context, q Querier, customerID int64, all bool) ([
 		s := StoreCredit{Chain: &ChainWallet{}}
 		var live bool
 		err := r.Scan(&s.AccountID, &s.BranchID, &s.StoreName, &s.Slug, &s.Currency, &s.Balance, &s.Credit, &s.Principal,
-			&s.Bonus, &s.Frozen, &s.Closed, &s.Chain.MerchantID, &s.Chain.Stores, &live)
+			&s.Bonus, &s.Frozen, &s.FrozenNote, &s.Closed, &s.Chain.MerchantID, &s.Chain.Stores, &live)
 		shared[s.AccountID] = live
 		return s, err
 	})
@@ -143,6 +147,7 @@ func storeCredits(ctx context.Context, q Querier, customerID int64, all bool) ([
 			}
 			chains[i].Packs += s.Packs
 			chains[i].Frozen = chains[i].Frozen || s.Frozen
+			chains[i].FrozenNote = cmp.Or(chains[i].FrozenNote, s.FrozenNote)
 			return true
 		})
 	}
@@ -158,7 +163,11 @@ func storeCredits(ctx context.Context, q Querier, customerID int64, all bool) ([
 
 // MyStoreCredits is the customer's balances at stores, largest first.
 func (a *App) MyStoreCredits(ctx context.Context, customerID int64) ([]StoreCredit, error) {
-	return storeCredits(ctx, a.DB, customerID, false)
+	out, err := storeCredits(ctx, a.DB, customerID, false)
+	for i := range out {
+		out[i].FrozenNote = "" // the platform's words, for itself
+	}
+	return out, err
 }
 
 // MyStoreCreditEntries is how the customer's balance at a store changed.

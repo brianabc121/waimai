@@ -37,3 +37,16 @@ func PlatformFee(base int64, rateBP int, cap int64) int64 {
 	}
 	return fee
 }
+
+// FeeCorrected is what a refund leaves of an order's fee once the platform
+// corrected it by hand (FW15): the correction left to of the from that the
+// rate gave on the order then, so of the fee the rate gives on what is left
+// of it now the same share is due, rounded half up to the cent. 19.50
+// corrected to 9.75, and half of the order given back: 9.75 × 9.75 / 19.50 =
+// 4.88. Never corrected (from 0): the rate's fee.
+func FeeCorrected(rated, from, to int64) int64 {
+	if from <= 0 {
+		return rated
+	}
+	return MulDivRound(rated, max(to, 0), from)
+}

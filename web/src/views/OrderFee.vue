@@ -28,7 +28,8 @@ watch(() => [props.orderId, props.version], async () => {
   <!-- one line: its words name the fee themselves, so no label beside it -->
   <div v-if="fee" class="order-fee muted" data-testid="order-fee" :data-state="fee.state">
     <template v-if="fee.state === 'charged'">{{ t('fw.o.charged', { v: money(fee.fee, fee.currency), s: feeSourceName(fee.source), r: rateText(fee.rate_bp) }) }}
-      <div v-if="fee.returned" class="small" data-testid="order-fee-returned">{{ t('fw.o.returned', { c: money(fee.charged, fee.currency), b: money(fee.returned, fee.currency) }) }}</div></template>
+      <div v-if="fee.returned" class="small" data-testid="order-fee-returned">{{ t('fw.o.returned', { c: money(fee.charged, fee.currency), b: money(fee.returned, fee.currency) }) }}</div>
+      <div v-if="fee.adjusted" class="small" data-testid="order-fee-adjusted">{{ t(fee.adjusted < 0 ? 'fw.o.adjusted_less' : 'fw.o.adjusted_more', { v: money(Math.abs(fee.adjusted), fee.currency) }) }}</div></template>
     <template v-else-if="fee.state === 'estimate'">{{ t('fw.o.estimate', { v: money(fee.fee, fee.currency), s: feeSourceName(fee.source), r: rateText(fee.rate_bp) }) }}</template>
     <template v-else>{{ t('fw.o.none') }}</template>
   </div>

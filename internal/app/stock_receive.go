@@ -185,7 +185,9 @@ type StockDocLine struct {
 	// a line that came as something else goes back to when the correction
 	// unticks it (the page has no order open then, and fell back on the
 	// item's buying unit: 24 瓶 ordered became 24 箱, review 21f1e0c
-	// F05a+F05b-6)
+	// F05a+F05b-6). 0: the item's base unit; left out when the line fills
+	// no order line (24 bottles ordered in bottles, the base unit, became
+	// 24 cases the same way, review d70f746 B04…B08-3)
 	OrderUnitID *int64 `json:"order_unit_id,omitempty"`
 	// the price of one of the unit; more than the last price by so many
 	// percent; what a supplier took a returned line back at (costs only)
@@ -412,7 +414,10 @@ type orderLine struct {
 
 func (a *App) receive(ctx context.Context, u *User, branchID int64, fix *int64, in ReceiptInput, idemKey string, actor Actor) (*StockDoc, error) {
 	// what was sent, and of which receipt it is the correction (stockDocSent)
-	sent := hashJSON([]any{in, fix})
+	sent, goods := hashJSON([]any{in, fix}), sentGoods{supplier: ptrOr(in.SupplierID), supplierName: in.SupplierName}
+	for _, l := range in.Lines {
+		goods.add(l.StockItemID, l.UnitID, l.UnitQty)
+	}
 	in.SupplierName = strings.TrimSpace(in.SupplierName)
 	in.Note = strings.TrimSpace(in.Note)
 	if utf8.RuneCountInString(in.SupplierName) > 60 || utf8.RuneCountInString(in.Note) > 300 {
@@ -473,7 +478,7 @@ func (a *App) receive(ctx context.Context, u *User, branchID int64, fix *int64, 
 	var docID int64
 	err = a.inTx(ctx, func(tx pgx.Tx) error {
 		var err error
-		if docID, err = stockDocSent(ctx, tx, key, sent); err != nil || docID != 0 {
+		if docID, err = stockDocSent(ctx, tx, key, sent, goods); err != nil || docID != 0 {
 			return err
 		}
 		// the receipt corrected: still standing, within 7 days
@@ -1202,7 +1207,7 @@ func stockDocs(ctx context.Context, q Querier, branchID int64, id *int64, kind s
 		COALESCE(to_char(l.expires_on, 'YYYY-MM-DD'), ''), COALESCE(l.invoice_name, ''), l.short, COALESCE(l.reject_reason, ''), l.gift,
 		d.kind = 'order' AND COALESCE(l.price, 0) = 0,
 		ARRAY(SELECT p.id FROM stock_photos p WHERE p.doc_line_id = l.id ORDER BY p.id), l.alloc,
-		(SELECT ol.unit_id FROM stock_doc_lines ol WHERE ol.id = l.order_line)
+		(SELECT COALESCE(ol.unit_id, 0) FROM stock_doc_lines ol WHERE ol.id = l.order_line)
 		FROM stock_doc_lines l JOIN stock_items s ON s.id = l.stock_item_id JOIN stock_docs d ON d.id = l.doc_id
 		LEFT JOIN stock_items sf ON sf.id = l.sub_for
 		WHERE l.doc_id = ANY($1) ORDER BY l.sort, l.id`, ids)

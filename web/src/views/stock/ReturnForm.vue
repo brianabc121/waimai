@@ -27,7 +27,7 @@ import StockPick from './StockPick.vue'
 import StockPaste from './StockPaste.vue'
 import StockItemForm from './StockItemForm.vue'
 import StockPhotos from './StockPhotos.vue'
-import { sentBefore } from '../../stockGridMore'
+import { sendAgain, sentBefore, sentNo, sentSame } from '../../stockGridMore'
 
 // canNew: a new stock item may be made from the grid (inventory.manage)
 const props = defineProps<{ base: string; cur: string; overview: StockOverview; suppliers: Supplier[]; canNew?: boolean; ask?: ReturnAsk | null }>()
@@ -50,6 +50,8 @@ if (ask) {
 }
 const showBill = computed(() => !ask || !!props.overview.can_cost)
 let key = newKey()
+// the document in the books under this key when what is on the page is not what was sent then ('' none)
+let sentAs = ''
 const error = ref('')
 const busy = ref(false)
 const shooting = ref(false)
@@ -71,6 +73,7 @@ async function save() {
   const lines = f.lines.filter(l => l.stock_item_id && Number(l.qty) > 0)
   if (!f.supplier_id || !lines.length) { error.value = t('kc.b.t.need'); return }
   if (backZero.value) { error.value = t('kc.b.t.back_zero'); return }
+  if (sentAs) { if (!sendAgain(sentAs)) return; sentAs = ''; key = newKey(); tools.rekey() }
   error.value = ''; busy.value = true
   try {
     const d = await post<StockDoc>(`${props.base}/stock/returns`, {
@@ -84,7 +87,7 @@ async function save() {
   } catch (e) {
     error.value = stockError(e)
     const was = sentBefore(e)
-    if (was) { error.value = was; key = newKey(); tools.rekey() }
+    if (was) { error.value = was; sentAs = sentNo(e); if (sentSame(e)) tools.clearKept() }
   } finally { busy.value = false }
 }
 

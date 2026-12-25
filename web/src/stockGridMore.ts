@@ -35,16 +35,25 @@ export function clearDraft(kind: string, branch: number | string, ref: number | 
 // sentBefore: the server has another document under this form's key (409
 // STOCK_DOC_SENT): it went in once, its answer was lost, and what is on the
 // page now is not what was sent then. The words to say so, naming that
-// document; '' for any other error. The form then takes a new key, so the
-// next press sends what is on the page as a new document. The server used
+// document; '' for any other error. The same goods with other photos, another
+// payment or template (a draft has none of those) is said to be just that,
+// not "something else". Pressed again, the form asks (sendAgain) and only
+// then takes a new key and sends what is on the page as a new document: a
+// second press alone booked the same goods twice (review d70f746
+// F05a+F05b-11). The server used
 // to answer with the old document and the page said "已入库" of goods that
 // were in no book (review 21f1e0c F05a+F05b-3).
 export function sentBefore(e: unknown): string {
   if (!(e instanceof ApiError) || e.code !== 'STOCK_DOC_SENT') return ''
   const at = new Date(String(e.details?.at ?? ''))
   const when = Number.isNaN(at.getTime()) ? '' : at.toLocaleString([], { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })
-  return t('kc.gm.sent_before', { no: String(e.details?.no ?? ''), at: when })
+  return t(e.details?.same_goods ? 'kc.gm.sent_same' : 'kc.gm.sent_before', { no: String(e.details?.no ?? ''), at: when })
 }
+// asked before what was sent once goes as another document
+export const sendAgain = (no: string) => confirm(t('kc.gm.send_new', { no }))
+// the same goods: they are in, and the draft kept of them is of no more use
+export const sentSame = (e: unknown) => e instanceof ApiError && !!e.details?.same_goods
+export const sentNo = (e: unknown) => e instanceof ApiError ? String(e.details?.no ?? '') : ''
 
 // ---- what the server says of the row's stock item (GET …/stock/items/:id/buying) ----
 export interface BuyingPrice { doc_no: string; at: string; supplier: string; unit_name: string; unit_qty: number; price: number }
@@ -55,8 +64,11 @@ export type PasteMatch = InvoiceLine['match'] | 'hand'
 
 extend({
   'kc.gm.code': ['编号', 'Code'],
-  'kc.gm.sent_before': ['这张单之前已经交过一次，记成了 {no}（{at}），只是那次的回应没收到。现在页面上的内容和那张不一样，这次没有交。请先到单据里看一下 {no}；现在的内容确实是另一张的话，再点一次，就按新的一张交',
-    'This was sent once before and is in the books as {no} ({at}); only its answer never arrived. What is on the page now is not what was sent then, so nothing was sent this time. Look at {no} among the documents first; if this really is another one, press again and it goes as a new document'],
+  'kc.gm.sent_before': ['这张单之前已经交过一次，记成了 {no}（{at}），只是那次的回应没收到。现在页面上的内容和那张不一样，这次没有交。请先到单据里看一下 {no}；现在的内容确实是另一张的话，再点一次，确认以后按新的一张交',
+    'This was sent once before and is in the books as {no} ({at}); only its answer never arrived. What is on the page now is not what was sent then, so nothing was sent this time. Look at {no} among the documents first; if this really is another one, press again and confirm, and it goes as a new document'],
+  'kc.gm.sent_same': ['这张单之前已经交过一次，记成了 {no}（{at}），只是那次的回应没收到。商品和数量和那张一样，不用再交；照片、付款或备注要改，请到 {no} 里看',
+    'This was sent once before and is in the books as {no} ({at}); only its answer never arrived. The goods and quantities are the same, so there is nothing more to send; for its photos, payment or note look at {no}'],
+  'kc.gm.send_new': ['{no} 已经记过一张了。现在页面上的确实是另一批货，要按新的一张再记一次吗？', '{no} is in the books already. Is what is on the page really other goods, to be booked as a new document?'],
   'kc.gm.code_ph': ['可不填，如 R001', 'Optional, like R001'],
   'kc.err.STOCK_CODE_TAKEN': ['编号 {code} 已经是“{name}”的', 'The code {code} is already on “{name}”'],
   'kc.op.e.item_code': ['编号最多 20 个字母或数字，不能有空格', 'A code is up to 20 letters or digits, without spaces'],

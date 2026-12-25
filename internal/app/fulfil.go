@@ -522,6 +522,10 @@ func (a *App) packTx(ctx context.Context, tx pgx.Tx, o *lockedOrder, bags int, a
 		o.ID, bags, next, who, actor.Via); err != nil {
 		return err
 	}
+	// what is in the bags stays packed if the order is opened again
+	if _, err := tx.Exec(ctx, `UPDATE order_items SET packed=true WHERE order_id=$1 AND prep_status <> 'cancelled'`, o.ID); err != nil {
+		return err
+	}
 	if actor.Type == "staff" && actor.Via == "work" {
 		if err := autoClockOn(ctx, tx, actor.ID, o.BranchID); err != nil {
 			return err

@@ -336,7 +336,7 @@ func checkMerchantBalances(ctx context.Context, q Querier) ([]string, error) {
 	err = rowsEach(ctx, q, `SELECT d.id, d.kind, d.status, d.amount, d.booked_at IS NOT NULL, x.posts, x.posted, x.revokes, x.back, x.named,
 			d.carried OR (x.by_admin AND x.logged = 1 AND CASE WHEN d.kind = 'fee' THEN d.note <> '' AND d.fee_note <> ''
 				ELSE d.transfer_ref <> '' END),
-			d.status <> 'revoked' OR x.unlogged = 1
+			d.status <> 'revoked' OR (x.unlogged = 1 AND d.revoke_note <> '' AND x.back_by_admin)
 		FROM merchant_withdrawals d CROSS JOIN LATERAL (SELECT k.post, k.revoke, k.acct
 			FROM (VALUES ('payout', 'mb_payout', 'mb_payout_revoke', 'mb_paid'), ('fee', 'mb_to_fee', 'mb_to_fee_revoke', 'mb_fee'))
 				k(kind, post, revoke, acct) WHERE k.kind = d.kind) k
@@ -355,6 +355,8 @@ func checkMerchantBalances(ctx context.Context, q Querier) ([]string, error) {
 				WHERE r.idem_key = k.revoke || ':' || d.id AND j.idem_key = k.post || ':' || d.id) AS named,
 			COALESCE((SELECT bool_and(j.actor_type = 'admin' AND j.actor_id IS NOT NULL) FROM wallet_journals j
 				WHERE j.idem_key = k.post || ':' || d.id), false) AS by_admin,
+			COALESCE((SELECT bool_and(j.actor_type = 'admin' AND j.actor_id IS NOT NULL AND j.note <> '') FROM wallet_journals j
+				WHERE j.idem_key = k.revoke || ':' || d.id), false) AS back_by_admin,
 			(SELECT count(*) FROM admin_audit_logs l WHERE l.target_type = 'merchant_withdrawal' AND l.target_id = d.id
 				AND l.action = 'mb.withdrawn') AS logged,
 			(SELECT count(*) FROM admin_audit_logs l WHERE l.target_type = 'merchant_withdrawal' AND l.target_id = d.id
@@ -365,7 +367,7 @@ func checkMerchantBalances(ctx context.Context, q Querier) ([]string, error) {
 			OR x.back <> CASE WHEN d.status = 'revoked' THEN -d.amount ELSE 0 END
 			OR NOT (d.carried OR (x.by_admin AND x.logged = 1 AND CASE WHEN d.kind = 'fee' THEN d.note <> '' AND d.fee_note <> ''
 				ELSE d.transfer_ref <> '' END))
-			OR NOT (d.status <> 'revoked' OR x.unlogged = 1)
+			OR NOT (d.status <> 'revoked' OR (x.unlogged = 1 AND d.revoke_note <> '' AND x.back_by_admin))
 		ORDER BY d.id`, nil, func(r pgx.Rows) error {
 		var id, amount, posts, posted, revokes, back, named int64
 		var kind, status string

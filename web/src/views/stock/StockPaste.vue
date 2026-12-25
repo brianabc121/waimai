@@ -21,7 +21,7 @@ const buyUnit = (id: number) => props.items.find(x => x.id === id)?.units.find(u
 const rows = reactive(props.lines.map((l, i) => ({
   name: l.name, unit_text: l.unit_text ?? '', label: props.labels[i] ?? l.name, stock_item_id: l.stock_item_id,
   unit_id: l.unit_id ?? (!l.unit_sure && !l.unit_text ? buyUnit(l.stock_item_id) : 0),
-  qty: l.unit_qty ? qtyNum(l.unit_qty) : '', price: l.price != null ? String(l.price / 100) : '',
+  qty: l.unit_qty ? qtyNum(l.unit_qty) : '', was: l.unit_qty ? qtyNum(l.unit_qty) : '', price: l.price != null ? String(l.price / 100) : '',
   match: l.match as string, hand: false, gone: false,
 })))
 // as the form gives them (a transfer leaves out those of goods sold by the piece)
@@ -36,7 +36,8 @@ function chose(r: (typeof rows)[number]) {
   r.unit_id = it?.units.find(u => u.buy_default)?.id ?? 0
 }
 function put() {
-  emit('add', live.value.map(r => ({ stock_item_id: r.stock_item_id, unit_id: r.unit_id || null, qty: r.qty, price: r.price, invoice: r.name, unit_text: r.unit_text, hand: r.hand })))
+  emit('add', live.value.map(r => ({ stock_item_id: r.stock_item_id, unit_id: r.unit_id || null, qty: r.qty, price: r.price, invoice: r.name, unit_text: r.unit_text,
+    hand: r.hand, qty_changed: !!r.was && r.qty.trim() !== r.was })))
 }
 </script>
 

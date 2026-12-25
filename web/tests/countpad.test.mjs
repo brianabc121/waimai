@@ -11,9 +11,16 @@ const keys = (s, from = '') => [...s].reduce((t, k) => press(t, k), from)
 test('digits, a point once a number, back', () => {
   assert.equal(keys('93'), '93')
   assert.equal(keys('2.5.'), '2.5')
-  assert.equal(keys('1.5+.5'), '1.5+.5')
+  assert.equal(keys('1.5+.5'), '1.5+0.5')
   assert.equal(press('120', 'back'), '12')
   assert.equal(press('', 'back'), '')
+})
+
+test('R12 F05a+F05b-14: a point first is 0. and something, never "." alone', () => {
+  assert.equal(press('', '.'), '0.')
+  assert.equal(calcQty(press('', '.')), 0)
+  assert.equal(keys('.5'), '0.5')
+  assert.equal(keys('3×.5'), '3×0.5')
 })
 
 test('+ × − between numbers only, the last one pressed counts', () => {
@@ -77,4 +84,69 @@ test('a press that fails does not stop the ones after it', async () => {
     await Promise.all([tap('1'), tap('x'), tap('2')])
   } finally { console.error = was }
   assert.deepEqual(got, ['1', '2'])
+})
+
+// The count page's keypad on a slow line, as CountRun.vue drives it: rows, the
+// box in hand, 下一个 (n) and 没有了 (z) waiting for the row's answer.
+function slowPad(...names) {
+  const box = Object.fromEntries(names.map(n => [n, '']))
+  const p = { box, at: names[0], busy: false, sent: [], answer: null, stay: false }
+  const go = async () => {
+    p.sent.push(p.at)
+    await new Promise(r => { p.answer = r })
+    if (p.stay) return false
+    p.at = names[names.indexOf(p.at) + 1]
+  }
+  p.tap = inOrder(k => {
+    if (k === 'n') return go()
+    if (k === 'z') { box[p.at] = '0'; return go() }
+    box[p.at] = press(box[p.at], k)
+  }, k => k === 'n' || k === 'z', on => { p.busy = on })
+  return p
+}
+const tick = () => new Promise(r => setTimeout(r, 0))
+
+test('R12 F05a+F05b-1: 没有了 pressed twice on a slow line is one 0, not one for the next row too', async () => {
+  const p = slowPad('A', 'B', 'C')
+  const done = [p.tap('z'), p.tap('z')]
+  assert.equal(p.busy, true, 'the page can show that it is at it')
+  await tick()
+  p.answer()
+  await Promise.all(done)
+  assert.deepEqual([p.box, p.at, p.busy], [{ A: '0', B: '', C: '' }, 'B', false])
+  // the same of 下一个, and of one after the other
+  for (const [a, b] of ['nn', 'nz', 'zn']) {
+    const q = slowPad('A', 'B', 'C')
+    const all = [q.tap(a), q.tap(b)]
+    await tick(); q.answer(); await Promise.all(all)
+    assert.equal(q.at, 'B', a + b)
+    assert.equal(q.box.B, '', a + b)
+  }
+})
+
+test('R12 F05a+F05b-1: with a number typed for the next row in between, the second one is of that row', async () => {
+  const p = slowPad('A', 'B', 'C')
+  const all = ['n', '5', 'n', '3'].map(k => p.tap(k))
+  await tick(); p.answer(); await tick(); await tick(); p.answer()
+  await Promise.all(all)
+  assert.deepEqual([p.box, p.sent], [{ A: '', B: '5', C: '3' }, ['A', 'B']])
+})
+
+test('R12 F05a+F05b-3: what waited is handed over when the person goes to another box, and nothing comes after it', async () => {
+  const p = slowPad('A', 'B', 'C')
+  p.tap('n'); p.tap('1'); p.tap('2')
+  assert.deepEqual(p.tap.take(), ['1', '2'])
+  p.answer()
+  await p.tap.idle()
+  assert.equal(p.box.B, '', 'taken off the line')
+  await p.tap('7')
+  assert.equal(p.box.B, '7')
+})
+
+test('R12: a row that does not leave (its sum does not work out) drops what was typed for the next one', async () => {
+  const p = slowPad('A', 'B')
+  p.stay = true
+  const all = ['4', 'n', '5'].map(k => p.tap(k))
+  await tick(); p.answer(); await Promise.all(all)
+  assert.deepEqual([p.box, p.at], [{ A: '4', B: '' }, 'A'])
 })
