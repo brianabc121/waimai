@@ -19,7 +19,7 @@
 - 商家余额（docs/PLATFORM_FEE_DESIGN.md 第 13.6、13.7 节，brian 2026-12-24 定）：顾客用平台券减掉的钱是平台欠商户的，**订单一完成**，这张单的平台券补贴就记进商户的**商家余额**（`mb_balance`、`mb_coupon`、`mb_back`、`mb_paid`、`mb_fee`；每月的平台券月结单只是当月的汇总，用来对账，不入账），平台管理员从里面打款给商户或手动转去充平台服务费，记错了撤销；**订单完成以后又按商品退款，平台券不再补的那部分跟着退款从余额收回**（第 13.8 节，brian 2026-12-24 定；`returnOrderSubsidy`，表 `order_subsidy_returns`，`internal/app/voids.go` 的 `Refund`）；表 `merchant_withdrawals`、订单上的 `subsidy_booked`、`subsidy_statement_id`、`platform_settlements.booked_at`（只有改成按订单入账以前整张入账的月结单有值）；文件 `internal/app/merchant_balance.go`、`merchant_balance_check.go`、订单完成的六处（都走 `booksOnCompletion`）、`bills.go` 里写月结单的地方、`internal/httpapi/bills.go`、`web/src/views/admin/AdminBills.vue`、`web/src/views/BillsView.vue`、`web/src/views/RefundSheet.vue`（规则 W66、W70、W71、W72）。**商家余额和平台服务费是两本独立的账：任何改动都不能让它们自动互抵，钱从这边到那边只有管理员手动转这一条路。**
 - 账户种类、凭证种类、记账规则表 `wallet_journal_rules`
 - 对账、账单里和余额、储值有关的数（钱箱里的储值现金、储值卡片）
-- 文件：`internal/app/wallet*.go`、`stored.go`、`service_packs*.go`（次卡）、`class_forfeits.go` 和 `classes.go`（课程扣课包）、`voids.go`（退款拆分）、`me.go`、`me_admin.go`（平台钱包）、`reconcile.go`、`bills.go` 里的余额部分，`web/src/walletLedger.ts`、`stored.ts`、`credit.ts`
+- 文件：`internal/app/wallet*.go`、`day_range.go`（余额账本、对账、服务费“哪几笔算哪一天”）、`stored.go`、`service_packs*.go`（次卡）、`class_forfeits.go` 和 `classes.go`（课程扣课包）、`voids.go`（退款拆分）、`me.go`、`me_admin.go`（平台钱包）、`reconcile.go`、`bills.go` 里的余额部分，`web/src/walletLedger.ts`、`stored.ts`、`credit.ts`
 - 开放接口用密钥动钱（`internal/app/open_money.go`、`internal/httpapi/open_money.go`、`open_stored.go`、`open_backoffice.go` 的动钱清单 `keyMoneyOpen`，迁移 00278 账本上的 `wallet.changed` 事件触发器）：退到余额、储值充值和撤销、退储值，和后台按钮同一个函数、同一种凭证，多了每天上限和接口幂等键（PRICING_CHECK.md 规则 KF6）；代客下单用顾客的店铺余额付款（稳定接口 `openManualOrder`、后台同款 `keyMoneyFields` 的 `credit`）也要密钥开着“动钱”（样例 KF-B4）；稳定接口的对账、账单汇总和它们的导出（`internal/httpapi/open_reports.go`、`internal/app/open_exports.go`，评估 96a6f25 第 7 批）读得到余额和储值的数（退到余额、用余额付的、储值），只读、不记凭证（样例 KF-B5）
 - 任何碰 `wallet_*` 表、`order_refunds`、`topups`、`stored_cashouts`、`customer_packs`、`pack_uses`、`pack_forfeits`、`orders.credit_paid / stored_*_paid / pack_*_paid` 的迁移或 SQL
 
@@ -58,6 +58,7 @@ make balance-check      # = make pricing-check + 余额接口测试
 | 平台服务费第四批：收尾（总部付款、导出） | `internal/app/balance_check_test.go`（`TestBalanceSampleFeeHeadOffice`）、`platform_fee_hq_test.go`、`internal/httpapi/platform_fee_hq_test.go` | 第 4 节 B-S79 逐分相等（两家门店各一单记在商户的一本账上，总部提交、平台确认，3 张凭证、每一步欠多少）；不加账户、不加凭证种类、不改记账：总部的付款走门店那一个函数（`SubmitFeePayment`），到账才记（W65）；只管得到一部分门店的总部角色读不到别的门店订单的服务费行，付款和平台改动的行都读得到；总部的非老板、平台只读、别的商户提交不了付款；停用期间总部的付款接口照常开；导出的 Excel 读的是页面读的同一份明细，金额不重新算 |
 | 商家拼单（不成团、取消拼单） | `internal/app/balance_check_test.go`（`TestBalanceSampleGroupRun`）、`group_runs_test.go`（`TestGroupRunCancel`） | 第 4 节 B-S80 逐分相等：余额付的单下单记 `spend`、不成团拒单记 `return`，C 的余额 300.00 → 110.00 → 300.00；没用余额的单不记凭证；拼单不加新凭证种类；每步 `checked`、`walletClean` |
 | 商家拼单必须先付款（余额够自动扣、截单没付取消、取消拼单） | `internal/app/balance_check_test.go`（`TestBalanceSampleGroupRunPayFirst`）、`group_runs_pay_test.go`（`TestGroupRunPayFirst`） | 第 4 节 B-S81 逐分相等：余额够付整张单的下单自动记 `spend`（E 300.00 → 110.00），不够的一分不扣（F 50.00 不动），取消后 `return`（E 回到 300.00）；转账付的不进账本，取消后照 P6 提示退给顾客；不加新凭证种类；每步 `checked`、`walletClean` |
+| 按日期找凭证换了查法（docs/PERFORMANCE_DESIGN.md P10） | `internal/app/day_range_test.go`（`TestBalanceSampleBS89_TheStoresDay`、`TestOnDaysIsTheStoresDay`、`TestPricingSampleS79_FirstAndLastMomentOfADay`） | 第 4 节 B-S89 逐分相等：同一批凭证，店在基里巴斯、马尼拉、帕果帕果时分别只算在当地那一天，前后一天都是 0；不改记账，凭证和账户不变 |
 | 接口 | `internal/httpapi/wallet_test.go`、`me_test.go`、`staff_money_test.go`、`staff_money2_test.go` | 流水、日终试算、权限、幂等键；员工付款收钱、往来账、收据照片；采购、付供应商、月结单、离职 |
 
 CI 每个 PR 都跑 `go test ./...`，上面的 Go 部分都在里面。
@@ -1747,6 +1748,22 @@ brian 2026-12-24 定：订单完成后又退款，平台补的钱要收回（doc
 - 账本六行，记完后的余额依次 50.00、0、−50.00、−20.00、30.00、0；两笔打款记完都不小于 0（W71）
 
 以前的订单（`TestMerchantBalanceRefundFromBefore`）：以前完成、补贴 40.00 还没进余额的订单整单退，退款时先入账再收回，余额 0（`mb_coupon` −40.00、`mb_back` +40.00），后台再跑一轮不重记；以前整张入账的月结单（60.00）后面的订单整单退，收回 60.00；这次改动以前已经整单退过、没收回的订单（补贴 20.00 还在余额里），逐单检查报 BT1，后台一轮补收回一次（键是这张订单最后一笔退款的 `mb_coupon_back:退款id`），再跑不重记；订单还没完成就有退款让补贴变少时（现在走不到：完成前按商品退款只有集运丢件，集运单不带平台券），收回记录先等着，订单入账时紧跟着记。
+
+### B-S89 同一批凭证算在店铺当地的哪一天（`TestBalanceSampleBS89_TheStoresDay`，凭证 `refund`、`fee_charge`、`fee_return`，规则 W2、W64；PRICING_CHECK.md 样例 S79；docs/PERFORMANCE_DESIGN.md P10）
+
+不改记账，改的是余额账本、对账页余额、平台服务费按日期找凭证的查法。B-S73 的店：商城单饭 120.00 × 1、面 130.00 × 2、包装费 10.00，服务费 5%。
+
+| 步骤 | 凭证 | 顾客的退款余额 | 服务费 |
+|---|---|---|---|
+| 送达：计费 380.00 + 10.00 = 390.00，390.00 × 5% = 19.50 | `fee_charge` 19.50 | | **19.50** |
+| 退饭 120.00 进店铺余额：120.00 × 5% = 6.00 | `refund` 120.00、`fee_return` 6.00 | **120.00** | 19.50 − 6.00 = **13.50** |
+
+凭证的时间不能改（哈希链写着），所以改的是店铺的时区：同一刻，基里巴斯（UTC+14）比帕果帕果（UTC−11）晚一两天的日期。三个时区各查一遍：
+
+| 看哪一天 | 退进余额 | 记服务费 | 退服务费 | 净 | 余额账本 `refund` 行 | 服务费明细行 |
+|---|---|---|---|---|---|---|
+| 当地那一天 | 120.00 | 19.50 | 6.00 | **13.50** | 2 | 2 |
+| 前一天、后一天 | 0 | 0 | 0 | 0 | 0 | 0 |
 
 ### HZ-S2 收费活动：报名约名额，到店结账用店铺余额付一部分（`TestBalanceSampleHZS2_ClassMeetup`，凭证 `refund`、`spend`，规则 W1、W4；PRICING_CHECK.md 的 HZ65、样例 HZ-S2；docs/MEETUP_DESIGN.md 第 12 节）
 

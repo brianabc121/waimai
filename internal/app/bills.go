@@ -99,6 +99,13 @@ const billKindsSQL = `o.service_type IN ('delivery','pickup','visit','home')`
 // order the time it was booked for (the day it happens, K6).
 const billAtSQL = `(CASE WHEN o.kind = 'service' THEN o.starts_at ELSE o.created_at END)`
 
+// billOnDays: the order counts on the bill of one of the store's days. The
+// two times it may count by are named apart first, each has its index.
+func billOnDays(from, to string) string {
+	return `((o.kind <> 'service' AND ` + nearDays("o.created_at", from, to) + `) OR (o.kind = 'service' AND ` + nearDays("o.starts_at", from, to) + `))
+		AND ` + onDays(billAtSQL, "b.timezone", from, to)
+}
+
 const billState = `CASE WHEN ` + orderDoneSQL + ` THEN 'completed'
 	WHEN o.acceptance_status IN ('rejected','cancelled') THEN 'cancelled'
 	WHEN o.fulfillment_status = 'delivery_failed' THEN 'failed' ELSE 'open' END`
@@ -161,7 +168,7 @@ func (a *App) bills(ctx context.Context, branchID int64, brands []int64, from, t
 			COALESCE((SELECT f.fee FROM order_fees f WHERE f.order_id = o.id), 0)
 		FROM orders o JOIN branches b ON b.id = o.branch_id
 		WHERE o.branch_id = $1 AND `+billKindsSQL+`
-			AND (`+billAtSQL+` AT TIME ZONE b.timezone)::date BETWEEN $2::date AND $3::date
+			AND `+billOnDays("$2", "$3")+`
 			AND ($4::bigint[] IS NULL OR o.brand_id = ANY($4))`+cond+`
 		ORDER BY `+billAtSQL+` DESC, o.id DESC`, branchID, from, to, brands)
 	if err != nil {
@@ -345,7 +352,7 @@ func (a *App) BillSummary(ctx context.Context, branchID int64, brands []int64, f
 	}
 	s := &BillSummary{From: from, To: to, Currency: b.Currency, Timezone: b.Timezone, Kinds: []BillKind{}, Days: []BillDay{}, ByKind: []BillOrderKind{}}
 	in := `o.branch_id = $1 AND ` + billKindsSQL + `
-		AND (` + billAtSQL + ` AT TIME ZONE b.timezone)::date BETWEEN $2::date AND $3::date
+		AND ` + billOnDays("$2", "$3") + `
 		AND ($4::bigint[] IS NULL OR o.brand_id = ANY($4))`
 	done := ` AND ` + orderDoneSQL
 	err = a.DB.QueryRow(ctx, `SELECT count(*) FILTER (WHERE `+strings.TrimPrefix(done, " AND ")+`),
@@ -411,7 +418,7 @@ func (a *App) BillSummary(ctx context.Context, branchID int64, brands []int64, f
 			COALESCE(sum(o.subtotal) FILTER (WHERE c.status='used' AND `+orderDoneSQL+`), 0)
 		FROM customer_coupons c JOIN branches b ON b.id = c.branch_id LEFT JOIN orders o ON o.id = c.order_id
 		WHERE c.branch_id=$1 AND c.source='repurchase'
-			AND (c.issued_at AT TIME ZONE b.timezone)::date BETWEEN $2::date AND $3::date
+			AND `+onDays("c.issued_at", "b.timezone", "$2", "$3")+`
 			AND ($4::bigint[] IS NULL OR c.brand_id = ANY($4))`, branchID, from, to, brands).
 		Scan(&s.Repurchase.Issued, &s.Repurchase.Used, &s.Repurchase.Sales)
 	if err != nil {
@@ -646,8 +653,7 @@ func (a *App) StoreBills(ctx context.Context, from, to string) ([]StoreBill, err
 			COALESCE(sum(o.platform_subsidy) FILTER (WHERE o.order_type <> 'platform'), 0), sum(o.total)
 		FROM orders o JOIN branches b ON b.id = o.branch_id
 		WHERE `+billKindsSQL+` AND `+orderDoneSQL+`
-			AND `+billAtSQL+` >= $1::date - interval '1 day' AND `+billAtSQL+` < $2::date + interval '2 days'
-			AND (`+billAtSQL+` AT TIME ZONE b.timezone)::date BETWEEN $1::date AND $2::date
+			AND `+billOnDays("$1", "$2")+`
 		GROUP BY b.id, b.name, b.slug, o.currency ORDER BY sum(o.total) DESC`, from, to)
 	if err != nil {
 		return nil, err

@@ -17,7 +17,7 @@
 - 服务费、包装费、配送费、税（含税 / 不含税）
 - 改单：加单、退菜（顾客原因 / 店铺原因）、按菜退款、换桌、堂食加菜和结账
 - 对账、账单、金额流水、退款记录、币种
-- `internal/pricing/`、`internal/app/money.go`、`rules.go`、`promos.go`、`coupons.go`、`checkout.go`、`addon.go`、`voids.go`、`dinein.go`、`quote.go`、`order.go`、`members.go`（代客下单）、`reconcile.go`、`bills.go`、`gifts.go`（买赠）、`hq_items.go` 和 `hq_store_items.go`（总部商品下发、门店价）、`internal/pricing/chain.go`，以及 `web/src/dishPromo.ts`、`web/src/hqPrice.ts`
+- `internal/pricing/`、`internal/app/money.go`、`rules.go`、`promos.go`、`coupons.go`、`checkout.go`、`addon.go`、`voids.go`、`dinein.go`、`quote.go`、`order.go`、`members.go`（代客下单）、`reconcile.go`、`bills.go`、`day_range.go`（账单和对账“哪几张单算哪一天”）、`gifts.go`（买赠）、`hq_items.go` 和 `hq_store_items.go`（总部商品下发、门店价）、`internal/pricing/chain.go`，以及 `web/src/dishPromo.ts`、`web/src/hqPrice.ts`
 - 自建群拼单里“每人应给发起人多少”的分账（`internal/pricing/group.go`、`internal/app/group_orders.go`；第 2.2p 节；拼单走出群、“我请客”是 HD8）
 - 平台服务费（docs/PLATFORM_FEE_DESIGN.md）：下单来源和费率快照、计费金额、订单完成时记、退款退回；`internal/pricing/fee.go`、`internal/app/platform_fee.go`、`platform_fee_views.go`；第二批的付款、减免、更正不改订单金额和服务费的算法，只动服务费账（BALANCE_CHECK.md W65–W67）；平台券月结单的金额怎么算没变，写出来以后整张记进商家余额（`internal/app/merchant_balance.go`，BALANCE_CHECK.md W66、W70、W71）。2026-12-24 起不再自动抵服务费：月结单上没有“抵服务费、实付”了（`internal/app/bills.go` 的 `Settlement` 只剩“入没入商家余额”），账单汇总多了商家余额和提现记录，页面只显示不计算；第四批（总部页、导出、店铺链接页和开店页写费率、开放接口订单上的服务费、来源占比）只读不算：`platform_fee_hq.go`、`platform_fee_sources.go`、`internal/httpapi/platform_fee_export.go`
 - 稳定接口（`/open/v1`）读出来的对账、账单、账单汇总、班次报表和它们的导出（`internal/httpapi/open_reports.go`、`internal/app/open_exports.go`；规则 KF7）：只读，但每个数都要和商家后台同一页一样
@@ -701,6 +701,7 @@ R 这一组是最重要的：任何一条改金额的路径如果绕开了 `load
 | 152 | 平台券补贴订单一完成就进商家余额（brian 2026-12-24 定：“改为订单一完成就进入余额”，docs/PLATFORM_FEE_DESIGN.md 第 13.7 节；BALANCE_CHECK.md 规则 W70 改写，样例 B-S82–B-S85；订单金额、每张单的服务费、平台券补贴和月结单的金额怎么算都不变，规则 P8、FW9–FW11，改的只是补贴什么时候进余额）。用了 600.00 平台券的商城自取单 3,900.00 取走：同一刻商家余额 600.00、欠服务费 195.00；四张都取走欠 780.00，余额还是 600.00，一分没抵；这个月过完写月结单 1 单 600.00，余额不变（不是 1,200.00），再写一遍也不变；提 500.00 充服务费、打款 100.00 同第 150 格。欠 19.50 到上限停用着的店，取走那一刻余额就有 50.00，也不自动抵。两家门店的单先后取走，余额 50.00、80.00。以前完成的一张 40.00 由后台一轮补记一次，再跑不重记；以前整张入账的 60.00 月结单后面的单不重记：余额 100.00，不是 160.00。接口上：69.00 的茶用 50.00 平台券送达，余额 50.00、欠 3.45，月结单写出来余额不变。直接改坏订单上记的数、订单的补贴、月结单标记，逐单检查和全账本检查都查得出来。每一步订单的应付不变（每步 `checked`，现在连 W70 一起查），最后 `walletClean`；页面上的余额和月结单都是接口给的，页面不加减 | `TestBalanceSampleMerchantBalance`、`TestBalanceSampleMerchantBalanceRevoke`、`TestBalanceSampleMerchantBalanceTwoStores`、`TestBalanceSampleMerchantBalanceFromBefore`、`TestMerchantBalanceChecks`、`TestBills`、httpapi `TestPlatformFeeBalanceOverHTTP`、`e2e/bills.cjs` |
 | 153 | 订单完成后又退款，平台券补贴从商家余额收回（brian 2026-12-24 定，docs/PLATFORM_FEE_DESIGN.md 第 13.8 节；规则 BT1，BALANCE_CHECK.md 规则 W72、W70、W71，样例 BT-S1、B-S86、B-S87；订单金额、退款的建议金额、服务费的退回、月结单的金额怎么算都不变，规则 D7a、FW7、P8）。A 单 380.00 用 50.00 平台券、B 单 230.00 用 50.00 平台券，都取走：余额 100.00。A 退饭 120.00：剩下的还够抵，补贴不动；A 再退两份面（最后的商品）：收回 50.00，余额 50.00。B 先试算，再退蛋糕：只剩茶 30.00，平台券只抵 30.00，收回 20.00，余额 30.00；月结单还是 2 单 100.00。余额已经打款的 C 单整单退：余额 −50.00，打款和转去充服务费都拒绝；后面两张单的补贴 30.00、50.00 先补上，余额 30.00，最多打款 30.00；服务费账一分没被抵。以前完成没入账的订单、以前整张入账的月结单后面的订单、以前整单退过没收回的订单，都只收回一次。接口上：69.00 的茶整单退，试算和实记都说收回 50.00，余额 46.55 − 50.00 = −3.45。直接改坏收回记录、凭证、余额，逐单检查和全账本检查都查得出来。每一步 `checked`，最后 `walletClean`；页面上的“会收回多少”“退款收回”“还差多少”都是接口给的 | `TestPricingCheckSamples`（BT-S1）、`TestPricingCheckSubsidyKept`、`TestBalanceSampleMerchantBalanceRefund`、`TestBalanceSampleMerchantBalanceRefundShort`、`TestMerchantBalanceRefundFromBefore`、`TestMerchantBalanceRefundChecks`、httpapi `TestPlatformFeeBalanceOverHTTP`、`e2e/bills.cjs` |
 | 154 | 拼单发到广场（docs/MERCHANT_GROUP_ORDER_DESIGN.md 第 21 节，GC1–GC12；样例 SJ-S8）。商家拼单、顾客拼单发成广场帖子，卡片每次从拼单现读（每人配送费、已有几单、我的取餐号都是拼单的数，顾客拼单的卡片不写谁欠谁多少），帖子不算钱；广场上的人点卡片进拼单页下单，钱就是拼单的单：卤肉饭 150.00 × 2 + 每人配送费 20.00 = **320.00**，同一购物车不在拼单里照区域配送费 49.00 = **349.00**；截单后卡片写“已截单”、帖子留着 `checked` | `TestPricingCheckSamples`（SJ-S8 两条）、`TestPlazaGroupOrders`、`TestPlazaCustomerGroupOrder`；`e2e/group-run-plaza.cjs` |
+| 155 | 账单、对账、总部报表、数据总览找“哪几天的单”换了查法（docs/PERFORMANCE_DESIGN.md P10，brian 2026-12-24 选“全部按推荐落实”；样例 S79，BALANCE_CHECK.md 样例 B-S89；规则 R、P1–P7、P10、P11、SH1、TJ 各条的算法都不变，只是先用索引把日期前后一天的单找出来，再按原来的条件一张一张定是不是这一天）。门店营业日的第一刻、最后一刻、前一刻、后一刻各一张 161.34 的货到付款单，隔天交回、当天和隔天各退一笔：当天 2 张 **322.68**、骑手交回 **322.68**（其中以前收的 161.34）、退 **20.00**、钱箱应有 **302.68**；马尼拉平常的一天和哈瓦那拨回一小时的 25 小时的一天算出来一样。`TestOnDaysIsTheStoresDay` 用数据库知道的全部时区、换三种连接时区，把新旧条件逐个时刻对过，没有一个不同；`TestOverpaidAreTheSame` 把前面所有测试建的订单按新旧条件各找一遍“多收待退”，结果相同 |
 
 ---
 
@@ -3135,6 +3136,28 @@ PS-S13 的店（马卡蒂 CBD 配送费 49.00，不设税、服务费、包装�
 - 店里把第二位单独改到另一张台：两张台各一段，预计 2 张 × 2 块 × 90.00 = **360.00**
 - 到店，两张台都开台；一小时后都停：2 × 2 × 90.00 = **360.00**
 - 修之前：第二张台没有计时段，开不了台、不收钱，看板显示空闲，这单只收 **180.00**
+
+### S79 营业日的第一刻和最后一刻（真库测试 `TestPricingSampleS79_FirstAndLastMomentOfADay`，规则 R、P3；docs/PERFORMANCE_DESIGN.md P10）
+
+外卖一杯茶货到付款 **161.34**（和样例 S17 同一种单），四张，分别在某个营业日 D 的边上收钱。三张的现金后来交回，两张又退了一部分现金。
+
+| 单 | 下单、收钱 | 骑手交回 | 退现金 |
+|---|---|---|---|
+| 4 | 前一天 23:59:59.999999 | D 00:00:00 | – |
+| 1 | D 00:00:00 | D 23:59:59.999999 | – |
+| 2 | D 23:59:59.999999 | 后一天 00:00:00 | 20.00，D 23:59:59.999999 |
+| 3 | 后一天 00:00:00 | 还没交 | 10.00，后一天 00:00:00 |
+
+| 看哪几天 | 单数 | 账单已收、现金营业额 | 骑手当天收 | 当天交回 | 其中以前收的 | 当天收了没交 | 退款 | 钱箱应有 |
+|---|---|---|---|---|---|---|---|---|
+| 前一天 | 1 | 161.34 | 161.34 | 0 | 0 | 161.34 | 0 | **0** |
+| D | 2 | 161.34 × 2 = **322.68** | 322.68 | 161.34 × 2 = 322.68 | 161.34（单 4） | 161.34（单 2） | 20.00 | 322.68 − 20.00 = **302.68** |
+| 后一天 | 1 | 161.34 | 161.34 | 161.34 | 161.34（单 2） | 161.34（单 3） | 10.00 | 161.34 − 10.00 = **151.34** |
+| 三天合起来 | 4 | 161.34 × 4 = **645.36** | 645.36 | 161.34 × 3 = 484.02 | 0 | 161.34（单 3） | 30.00 | 484.02 − 30.00 = **454.02** |
+
+- 单店账单、账单列表、对账页、按品牌的退款、平台的门店账单，五处的数都一样
+- 两个地方各做一遍：马尼拉 2026-12-10（D 从 UTC 前一天 16:00 开始）；哈瓦那 2025-11-02（这天半夜 1:00 拨回 0:00，有 25 小时，0 点来了两次，两个小时都算这一天：从 UTC 04:00 到第二天 05:00）
+- 如果简单地写成“从当地 0 点到第二天 0 点”，数据库会取哈瓦那**第二次** 0 点（UTC 05:00），头一个小时的单会算到前一天。所以只用宽一天的范围找单，是不是这一天还照原来的写法定
 
 ### LS-S5 门店价保存不带出总部草稿（真库测试 `TestPricingSampleLSS5_StorePriceKeepsHandedDownChoice`，规则 LS9；审查 21f1e0c B09+B10+B11+B12a-3）
 

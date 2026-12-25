@@ -102,7 +102,7 @@ func (f *LedgerFilter) where() (string, []any, error) {
 		return "", nil, err
 	}
 	args := []any{f.From, f.To}
-	conds := []string{`(j.created_at AT TIME ZONE COALESCE(b.timezone, 'UTC'))::date BETWEEN $1::date AND $2::date`}
+	conds := []string{onDays("j.created_at", "COALESCE(b.timezone, 'UTC')", "$1", "$2")}
 	add := func(cond string, v any) {
 		args = append(args, v)
 		conds = append(conds, strings.ReplaceAll(cond, "?", "$"+strconv.Itoa(len(args))))

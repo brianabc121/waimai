@@ -342,11 +342,11 @@ func (a *App) BranchCredit(ctx context.Context, branchID int64, f CreditFilter) 
 		return nil, err
 	}
 	// the entries of the period, as filtered
-	const entries = ` FROM wallet_journals j JOIN wallet_postings p ON p.journal_id = j.id JOIN wallet_accounts w ON w.id = p.account_id
+	entries := ` FROM wallet_journals j JOIN wallet_postings p ON p.journal_id = j.id JOIN wallet_accounts w ON w.id = p.account_id
 			JOIN customers c ON c.id = w.customer_id JOIN branches b ON b.id = j.branch_id
 			LEFT JOIN orders o ON o.id = j.order_id LEFT JOIN order_refunds r ON r.id = j.refund_id
 		WHERE j.branch_id=$1 AND w.kind='store_credit' AND j.kind NOT IN ('merge_out', 'merge_in')
-			AND (j.created_at AT TIME ZONE b.timezone)::date BETWEEN $2::date AND $3::date
+			AND ` + onDays("j.created_at", "b.timezone", "$2", "$3") + `
 			AND ($4::bigint[] IS NULL OR o.brand_id = ANY($4))
 			AND ($5 = 0 OR (j.actor_type = 'staff' AND j.actor_id = $5))
 			AND ($6 = 0 OR w.customer_id = $6)`

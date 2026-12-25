@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -704,8 +705,8 @@ func (a *App) feeLines(ctx context.Context, f FeeLineFilter) (*FeeLineList, erro
 			tz = "UTC"
 		}
 		args = append(args, f.From, f.To, tz)
-		n := len(args)
-		conds = append(conds, fmt.Sprintf(`(j.created_at AT TIME ZONE $%d)::date BETWEEN $%d::date AND $%d::date`, n, n-2, n-1))
+		arg := func(back int) string { return "$" + strconv.Itoa(len(args)-back) }
+		conds = append(conds, onDays("j.created_at", arg(0), arg(2), arg(1)))
 	}
 	if f.Before > 0 {
 		add(`p.id < ?`, f.Before)
@@ -1018,7 +1019,7 @@ func (a *App) FeePeriod(ctx context.Context, branchID int64, from, to string) (*
 		FROM wallet_journals j JOIN wallet_postings p ON p.journal_id = j.id
 			JOIN wallet_accounts w ON w.id = p.account_id AND w.kind = 'fee_due'
 		WHERE j.branch_id = $1 AND j.merchant_id = $2 AND j.currency = $3 AND j.kind IN ('fee_charge', 'fee_return')
-			AND (j.created_at AT TIME ZONE $6)::date BETWEEN $4::date AND $5::date`,
+			AND `+onDays("j.created_at", "$6", "$4", "$5"),
 		b.ID, b.MerchantID, b.Currency, from, to, b.Timezone).
 		Scan(&out.Orders, &out.Charged, &out.Returns, &out.Returned, &out.Due, &out.Stores)
 	out.Net = out.Charged - out.Returned

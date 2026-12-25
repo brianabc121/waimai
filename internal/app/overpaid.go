@@ -84,6 +84,14 @@ var overpaidSQL = `(CASE WHEN ` + prepaidSQL + ` THEN GREATEST(0, o.amount_recei
 // overpaidBackSQL is what of it the staff gave back to the customer.
 const overpaidBackSQL = `COALESCE((SELECT sum(x.amount) FROM order_overpaid_refunds x WHERE x.order_id = o.id AND x.payee = 'customer'), 0)`
 
+// owedBackSQL: order o took in more from its customer than went back. The
+// second line says less, in words the index orders_overpaid (migration 00428)
+// has: without it every order ever paid in advance was gone through each time
+// (docs/PERFORMANCE_DESIGN.md P10).
+var owedBackSQL = `(` + prepaidSQL + `
+	AND o.amount_received + o.credit_paid > ` + prepaidCostSQL + `
+	AND ` + overpaidSQL + ` > ` + overpaidBackSQL + `)`
+
 // PayeeCustomer, PayeeCourier: whose money an order took in too much of, and
 // who has it back (order_overpaid_refunds.payee).
 const (
@@ -408,7 +416,7 @@ func (a *App) overpaidOrders(ctx context.Context, branchID int64) ([]OverpaidOrd
 	rows, err := a.DB.Query(ctx, `SELECT o.id, o.public_no, o.service_type, o.pay_type,
 			COALESCE(NULLIF(o.pay_method, ''), o.pay_type), o.amount_received + o.credit_paid, `+prepaidCostSQL+`,
 			`+overpaidSQL+`, `+overpaidBackSQL+`, o.acceptance_status, o.fulfillment_status, COALESCE(o.paid_at, o.created_at)
-		FROM orders o WHERE o.branch_id = $1 AND `+prepaidSQL+` AND `+overpaidSQL+` > `+overpaidBackSQL+`
+		FROM orders o WHERE o.branch_id = $1 AND `+owedBackSQL+`
 		ORDER BY COALESCE(o.paid_at, o.created_at), o.id LIMIT 500`, branchID)
 	if err != nil {
 		return nil, err

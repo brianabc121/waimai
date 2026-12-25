@@ -37,10 +37,10 @@ type reconWin struct {
 // them), so the shifts of a day never count anything twice.
 func (w reconWin) in(col string) string {
 	if !w.shift {
-		return `(` + col + ` AT TIME ZONE b.timezone)::date BETWEEN $2::date AND $3::date`
+		return onDays(col, "b.timezone", "$2", "$3")
 	}
 	// the days around the period first, so an index on the time is of use
-	s := `(` + col + ` >= $2::date - 2 AND ` + col + ` < $3::date + 3
+	s := `(` + w.near(col) + `
 		AND (work_shift_at($1, ` + col + `)).shift_day BETWEEN $2::date AND $3::date`
 	switch {
 	case w.def > 0:
@@ -49,6 +49,15 @@ func (w reconWin) in(col string) string {
 		s += ` AND (work_shift_at($1, ` + col + `)).def_id IS NULL`
 	}
 	return s + `)`
+}
+
+// near holds for every time in the period and for those of the days around
+// it: what an index is asked for before in says which of them count.
+func (w reconWin) near(col string) string {
+	if !w.shift {
+		return nearDays(col, "$2", "$3")
+	}
+	return col + ` >= $2::date - 2 AND ` + col + ` < $3::date + 3`
 }
 
 // paid is the orders paid in the period. A platform order the platform
@@ -573,7 +582,8 @@ func (a *App) reconcile(ctx context.Context, branchID int64, brands []int64, w r
 			COALESCE(sum(cc.change_in) FILTER (WHERE `+took+` AND (cc.reconcile_status = 'pending' OR (`+handed+`) IS NOT TRUE)), 0),
 			COALESCE(sum(`+chg+`) FILTER (WHERE cc.reconcile_status <> 'pending' AND `+handed+`), 0)
 		FROM cash_collections cc JOIN orders o ON o.id = cc.order_id JOIN branches b ON b.id = cc.branch_id
-		WHERE cc.branch_id = $1 AND (`+took+` OR (cc.reconcile_status <> 'pending' AND `+handed+`))
+		WHERE cc.branch_id = $1 AND (`+w.near("cc.created_at")+` OR `+w.near("cc.reconciled_at")+`)
+			AND (`+took+` OR (cc.reconcile_status <> 'pending' AND `+handed+`))
 			AND ($4::bigint[] IS NULL OR o.brand_id = ANY($4))`, branchID, from, to, brands).Scan(&out.Cash.RiderCollected,
 		&out.Cash.RiderReturned, &out.Cash.RiderEarlier, &out.Cash.RiderPending, &out.Cash.RiderShort,
 		&out.Cash.ChangeTaken, &out.Cash.ChangeCount, &out.Cash.ChangePending, &out.Cash.ChangeIn); err != nil {
@@ -740,7 +750,7 @@ func overpaidRecon(ctx context.Context, q Querier, branchID int64, brands []int6
 		return err
 	}
 	if err := q.QueryRow(ctx, `SELECT COALESCE(sum(`+overpaidSQL+` - `+overpaidBackSQL+`), 0), count(*)
-		FROM orders o WHERE o.branch_id = $1 AND `+prepaidSQL+` AND `+overpaidSQL+` > `+overpaidBackSQL+`
+		FROM orders o WHERE o.branch_id = $1 AND `+owedBackSQL+`
 			AND ($2::bigint[] IS NULL OR o.brand_id = ANY($2))`, branchID, brands).Scan(&out.Owed, &out.OwedOrders); err != nil {
 		return err
 	}
