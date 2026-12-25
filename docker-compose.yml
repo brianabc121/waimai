@@ -2,7 +2,7 @@
 # at a managed PostgreSQL and drop the postgres service.
 services:
   postgres:
-    image: postgres:16-alpine
+    image: postgres:19-alpine
     # Beyond the image's own settings, which are made to start on anything
     # (docs/DEPLOY.md §10.6): memory by the server's size, the price of a
     # random read as an SSD has it, and counting the queries for the back
