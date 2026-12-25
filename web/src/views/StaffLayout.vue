@@ -48,6 +48,7 @@ import '../cardSends'
 import '../groupRuns'
 import { postsNew } from '../posts'
 import { meetupsHereNew } from '../storeMeetups'
+import '../storeYpNav'
 import './groups/deskStrings'
 import './service/svcStrings'
 import './service/svcStrings2'
@@ -128,7 +129,7 @@ const groupPages: Record<string, string[]> = {
   pos: ['/merchant/order/', '/merchant/queue'], orders: ['/merchant/orders', '/merchant/progress', '/merchant/voids'], svc: ['/merchant/service-desk', '/merchant/venues', '/merchant/home-visits', '/merchant/classes', '/merchant/booking', '/merchant/schedule'],
   cm: ['/merchant/members', '/merchant/addresses'], msg: ['/merchant/messages', '/merchant/groups', '/merchant/rider-chats', '/merchant/support', '/merchant/assistant'],
   deco: ['/merchant/media', '/merchant/templates', '/merchant/site-link'], fin: ['/merchant/cash', '/merchant/bills', '/merchant/reconcile', '/merchant/shifts', '/merchant/commission', '/merchant/credit', '/merchant/fees'],
-  dlv: ['/merchant/dispatch', '/merchant/riders', '/merchant/delivery-map'], stock: ['/merchant/stock'], parcel: ['/merchant/parcel/'], mk: ['/merchant/marketing', '/merchant/packs', '/merchant/promos', '/merchant/item-promos', '/merchant/card-sends', '/merchant/posts', '/merchant/group-runs', '/merchant/meetups', '/merchant/tg'],
+  dlv: ['/merchant/dispatch', '/merchant/riders', '/merchant/delivery-map'], stock: ['/merchant/stock'], parcel: ['/merchant/parcel/'], mk: ['/merchant/marketing', '/merchant/packs', '/merchant/promos', '/merchant/item-promos', '/merchant/card-sends', '/merchant/posts', '/merchant/group-runs', '/merchant/meetups', '/merchant/tg', '/merchant/yp'],
 }
 const openGrps = ref<Record<string, boolean>>({})
 const isOpen = (g: string) => !!openGrps.value[g]
@@ -453,7 +454,7 @@ const myHQ = computed(() => viewing.value ? null : hqOfStore())
             <router-link v-if="show('/merchant/site-link')" to="/merchant/site-link" class="navsub" data-testid="nav-site-link">{{ t('sl.title') }}</router-link>
           </template>
         </template>
-        <template v-if="show('/merchant/marketing') || show('/merchant/packs') || show('/merchant/promos') || show('/merchant/item-promos') || show('/merchant/card-sends') || show('/merchant/posts') || show('/merchant/group-runs') || show('/merchant/meetups') || show('/merchant/tg')">
+        <template v-if="show('/merchant/marketing') || show('/merchant/packs') || show('/merchant/promos') || show('/merchant/item-promos') || show('/merchant/card-sends') || show('/merchant/posts') || show('/merchant/group-runs') || show('/merchant/meetups') || show('/merchant/tg') || show('/merchant/yp')">
           <button class="navgrp" :class="{ open: isOpen('mk') }" :aria-expanded="isOpen('mk')" data-testid="nav-mk" @click="toggleGrp('mk')"><span class="grow">{{ t('mk.nav') }}</span><span v-if="!isOpen('mk') && postsNew + meetupsHereNew" class="navnum">{{ postsNew + meetupsHereNew > 99 ? '99+' : postsNew + meetupsHereNew }}</span><i class="caret"></i></button>
           <template v-if="isOpen('mk')">
             <router-link v-if="show('/merchant/marketing')" to="/merchant/marketing" class="navsub" data-testid="nav-marketing">{{ t('mk.campaigns') }}</router-link>
@@ -465,6 +466,7 @@ const myHQ = computed(() => viewing.value ? null : hqOfStore())
             <router-link v-if="show('/merchant/card-sends')" to="/merchant/card-sends" class="navsub" data-testid="nav-card-sends">{{ t('sd.nav') }}</router-link>
             <router-link v-if="show('/merchant/posts')" to="/merchant/posts" class="navsub" data-testid="nav-posts">{{ t('ps.nav') }}<span v-if="postsNew" class="navnum" data-testid="nav-posts-new">{{ postsNew > 99 ? '99+' : postsNew }}</span></router-link>
             <router-link v-if="show('/merchant/meetups')" to="/merchant/meetups" class="navsub" data-testid="nav-meetups">{{ t('hz.sm.nav') }}<span v-if="meetupsHereNew" class="navnum" data-testid="nav-meetups-new">{{ meetupsHereNew > 99 ? '99+' : meetupsHereNew }}</span></router-link>
+            <router-link v-if="show('/merchant/yp')" to="/merchant/yp" class="navsub" data-testid="nav-yp">{{ t('yp.sm.nav') }}</router-link>
           </template>
         </template>
         <router-link v-if="show('/merchant/stats')" to="/merchant/stats" data-testid="nav-stats">{{ t('tj.nav') }}</router-link>

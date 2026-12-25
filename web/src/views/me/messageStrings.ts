@@ -444,4 +444,6 @@ extend({
   'msg.level.frozen_forever.body': ['冻结期间等级不升不降。有疑问请联系平台客服。', 'Your level does not move while it is frozen. Contact platform support with any question.'],
   'msg.level.unfrozen': ['你的等级解冻了', 'Your level is no longer frozen'],
   'msg.level.unfrozen.body': ['等级会在下一次每天更新时重新计算。', 'It is worked out again at the next daily update.'],
+  // 黄页 (docs/YELLOW_PAGES_DESIGN.md HY41): one recommended was claimed by its store
+  'msg.yp.claimed': ['你推荐的 {name} 被老板认领了，谢谢你', 'The owner claimed {name}, which you recommended. Thank you'],
 })

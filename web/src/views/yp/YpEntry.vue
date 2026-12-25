@@ -15,9 +15,11 @@ import { prettyPhone, telHref, waHref } from '../../dial'
 import { t } from '../../i18n'
 import { mapsTo } from '../../riderSwap'
 import { addComment, avatarOf, likePost, report, when } from '../../posts'
+import { flush, postEvent } from '../../postStats'
+import { storePath } from '../../site'
 import { copyText } from '../../voids'
 import {
-  YP_MARKS, YP_REPORTS, catName, deleteYp, foldYpComment, hoursLines, langNameYp, openText, pauseYp, whereText, ypDate, ypError, ypIcon, ypPage, ypReveal, ypTone,
+  YP_MARKS, YP_REPORTS, catName, deleteYp, foldYpComment, hoursLines, langNameYp, openText, pauseYp, whereText, ypDate, ypError, ypHit, ypIcon, ypPage, ypReveal, ypTone,
   type YpNumbers, type YpPage,
 } from '../../yp'
 import MeetupGate from '../meetups/MeetupGate.vue'
@@ -39,13 +41,30 @@ const cert = computed(() => !!e.value?.category && (e.value.category.top === 'he
 const hours = computed(() => e.value ? hoursLines(e.value.hours) : [])
 const comments = computed(() => (e.value?.post?.comments ?? []).slice(0, 5))
 
+// one opened: its post's numbers count it (what a store's brought, HY47)
+let opened = ''
 async function load() {
   error.value = ''
   try {
     e.value = await ypPage(props.code)
     nums.value = e.value.numbers ?? null
-  } catch (err) { error.value = ypError(err) }
+    if (opened !== e.value.code && !e.value.mine && e.value.post_id) { opened = e.value.code; postEvent(e.value.post_id, 'open', 'detail') }
+  } catch (err) {
+    // made one with a store's own (HY41): its link leads there
+    const to = err instanceof ApiError && err.code === 'YP_MERGED' ? String((err.details as { code?: string } | undefined)?.code ?? '') : ''
+    if (to) { void router.replace({ path: `/directory/${to}`, query: route.query }); return }
+    error.value = ypError(err)
+  }
 }
+// a store's: 在线点单 (or its jobs) opens its page in the mall, counted as gone in from here (HY14, HY47)
+function order() {
+  const v = e.value
+  if (!v?.store) return
+  if (v.post_id) { postEvent(v.post_id, 'enter', 'detail'); flush() }
+  void router.push(storePath(v.store))
+}
+// the link a store hands its regulars ends in ?rec=1: "推荐这家" at the bottom (HY46)
+const recAsk = computed(() => route.query.rec === '1' && !!e.value && !mine.value && e.value.state === 'live')
 watch(() => props.code, () => { photo.value = 0; nums.value = null; void load() })
 onMounted(load)
 
@@ -157,13 +176,16 @@ async function remove() {
         <p class="line1">{{ [catName(e.category), whereText(e)].filter(Boolean).join(' · ') }} · <b :class="'op-' + e.open.state">{{ openText(e.open) }}</b></p>
         <p v-if="e.tagline" class="ye-tagline">{{ e.tagline }}</p>
         <div class="acts">
-          <button v-if="!mine && e.phones_shown && (e.phones || nums)" type="button" class="act main" :disabled="revealing" data-testid="yp-entry-reveal" @click="reveal">
+          <a v-if="e.store && !mine" class="act main" :href="storePath(e.store)" data-testid="yp-order" @click.prevent="order"><span>{{ e.hire ? '💼' : '🛒' }}</span>{{ e.hire ? t('yp.jobs') : t('yp.order') }}</a>
+          <button v-if="!mine && e.phones_shown && (e.phones || nums)" type="button" class="act" :class="{ main: !e.store }" :disabled="revealing" data-testid="yp-entry-reveal" @click="reveal">
             <span>📞</span>{{ customer.verified || e.kind === 'org' || nums ? t('yp.reveal') : t('yp.reveal_login') }}</button>
-          <a v-if="e.lat != null && e.lng != null" class="act" :href="mapsTo(e.lat, e.lng)" target="_blank" rel="noopener" data-testid="yp-navigate"><span>🧭</span>{{ t('yp.navigate') }}</a>
+          <a v-if="e.lat != null && e.lng != null" class="act" :href="mapsTo(e.lat, e.lng)" target="_blank" rel="noopener" data-testid="yp-navigate" @click="!mine && ypHit(e.code, 'nav')"><span>🧭</span>{{ t('yp.navigate') }}</a>
+          <router-link v-if="e.store && !e.hire && !mine" class="act" :to="`/chat/${e.store}`" data-testid="yp-ask" @click="ypHit(e.code, 'ask')"><span>💬</span>{{ t('yp.ask_store') }}</router-link>
           <a v-if="e.website" class="act" :href="e.website" target="_blank" rel="noopener nofollow ugc"><span>🌐</span>{{ t('yp.website') }}</a>
           <button v-if="!mine" type="button" class="act" :class="{ on: e.recommended }" data-testid="yp-recommend" @click="recommend"><span>👍</span>{{ e.recommended ? t('yp.recommended') : t('yp.recommend') }}</button>
         </div>
         <p v-if="!e.phones_shown" class="muted small">{{ t('yp.no_phones') }}</p>
+        <p v-if="e.open.state === 'paused'" class="warn small" data-testid="yp-store-paused">{{ t('yp.store_paused') }}</p>
         <p class="safe">🛡 {{ t('yp.safe') }}<template v-if="cert">；{{ t('yp.safe_cert') }}</template></p>
       </section>
 
@@ -205,6 +227,10 @@ async function remove() {
         <small v-if="talk.error" class="bad" data-testid="yp-talk-error">{{ talk.error }}</small>
       </section>
       <p class="muted small ye-listed">{{ t('yp.listed_on', { d: ypDate(e.created_at) }) }} · {{ e.code }}</p>
+      <div v-if="recAsk" class="ye-rec" data-testid="yp-rec-bar">
+        <span>{{ e.recommended ? t('yp.rec_bar_done') : t('yp.rec_bar') }}</span>
+        <button v-if="!e.recommended" type="button" class="btn primary small" data-testid="yp-rec-go" @click="recommend">👍 {{ t('yp.rec_bar_go') }}</button>
+      </div>
     </div>
 
     <div v-if="showNums && nums && e" class="sheet-mask ysheet" @click.self="showNums = false">
@@ -307,6 +333,9 @@ async function remove() {
 .say input { flex: 1; min-width: 0; font: inherit; border: 1px solid var(--line); border-radius: 999px; padding: 7px 14px; }
 .bad { color: var(--red); }
 .ye-listed { text-align: center; margin: 0; }
+.ye-rec { position: sticky; bottom: calc(10px + env(safe-area-inset-bottom)); z-index: 5; display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: 14px; background: #fff7ef; border: 1px solid #f0cdb5; box-shadow: 0 6px 18px rgba(90, 40, 15, .16); font-size: 14px; }
+.ye-rec span { flex: 1; min-width: 0; }
+.op-paused { color: #a15c07; }
 .ysheet { z-index: 90; }
 .pn { display: grid; gap: 6px; padding: 10px 0; border-bottom: 1px solid #f0e6d8; }
 .pn b { font-size: 20px; letter-spacing: .02em; }
