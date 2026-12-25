@@ -484,7 +484,7 @@ func (a *App) CreatePosts(ctx context.Context, branchID, userID int64, in PostIn
 			}
 			// a meetup's post is the brand's own beside these (docs/MEETUP_DESIGN.md HZ13)
 			var today int
-			if err := tx.QueryRow(ctx, `SELECT count(*) FROM posts WHERE brand_id=$1 AND created_at > now() - interval '1 day' AND meetup_id IS NULL`,
+			if err := tx.QueryRow(ctx, `SELECT count(*) FROM posts WHERE brand_id=$1 AND created_at > now() - interval '1 day' AND meetup_id IS NULL AND yp_id IS NULL`,
 				br.ID).Scan(&today); err != nil {
 				return err
 			}
@@ -1406,7 +1406,8 @@ func (a *App) StorePosts(ctx context.Context, branchID, brandID int64, status st
 	if offset < 0 || offset > 5000 {
 		return nil, ErrValidation("offset out of range")
 	}
-	where := `p.branch_id=$1 AND p.author='brand' AND p.status <> 'deleted' AND ($2::bigint = 0 OR p.brand_id = $2)`
+	// a directory entry's post is on its own page (docs/YELLOW_PAGES_DESIGN.md HY44)
+	where := `p.branch_id=$1 AND p.author='brand' AND p.status <> 'deleted' AND ($2::bigint = 0 OR p.brand_id = $2) AND p.yp_id IS NULL`
 	switch status {
 	case "", "all":
 	case "scheduled", "published":

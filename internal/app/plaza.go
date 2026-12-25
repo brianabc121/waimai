@@ -637,7 +637,9 @@ func (a *App) PlazaFeed(ctx context.Context, v PostViewer, plazaID int64, q Plaz
 	}
 	// num_nulls names each of $1–$7 with its type, whichever of them the tab
 	// uses: a parameter used nowhere has no type and the query is refused
+	// a directory entry's post (docs/YELLOW_PAGES_DESIGN.md) only once sent to the plaza
 	where := `num_nulls($1::bigint, $2::bigint[], $3::bool, $4::bigint, $5::text, $6::text, $7::bool) >= 0 AND ` + postPublicSQL + `
+		AND (p.yp_id IS NULL OR p.plaza = 'in')
 		AND ((p.status = 'published' AND (p.plaza = 'in' OR $7) AND ` + in + `)` + mine + `)
 		AND (p.author = 'customer' OR NOT EXISTS (SELECT 1 FROM moderation_actions ma WHERE ma.kind = 'plaza_pause' AND ma.branch_id = p.branch_id
 			AND ma.until > now() AND ma.lifted_at IS NULL AND ma.appeal <> 'overturned'))

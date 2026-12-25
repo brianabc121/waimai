@@ -12,6 +12,8 @@ import { useRoute, useRouter } from 'vue-router'
 import { locale, t } from '../../i18n'
 import { wide } from '../../wide'
 import { shareUrl } from '../../share'
+import { pageTitle } from '../../seo'
+import '../../ratesTexts'
 import CustomerNav from '../me/CustomerNav.vue'
 import CustomerTabs from '../me/CustomerTabs.vue'
 import { ccyName, changeClass, changeText, colon, countryFlag, dayText, flag, humanText, loadBoard, loadHistory, pairPath, parsePair, regionName, riseText, sig, unitText, yearDay, type RateBoard, type RateRow } from '../../rates'
@@ -23,6 +25,7 @@ import RateList from './RateList.vue'
 import RateSpark from './RateSpark.vue'
 import RateCountry from './RateCountry.vue'
 import RateEdit from './RateEdit.vue'
+import RateShare from './RateShare.vue'
 import './rates.css'
 
 const props = defineProps<{ pair?: string }>()
@@ -62,7 +65,8 @@ watch([sel, board], async () => {
 }, { immediate: true })
 
 const title = computed(() => sel.value && parsed.value ? `${ccyName(sel.value[0])} → ${ccyName(sel.value[1])}` : t('xr.title'))
-watch(title, v => { document.title = v }, { immediate: true })
+// the server's title stays on the first page (seo.ts)
+watch(title, v => { pageTitle(v) }, { immediate: true })
 
 // the central bank's own rate for the pair, either way round (HL36)
 const officials = computed(() => {
@@ -89,6 +93,12 @@ const codes = computed(() => {
   return [...new Set([b.local, 'CNY', 'USD', ...(b.hero ? [b.hero.base] : []), ...b.rows.map(r => r.base)])]
 })
 
+// the number the page is about, for "数字不对？" (HL48)
+const footLine = computed(() => {
+  const r = detail.value ? row.value : board.value?.hero
+  return r ? `${unitText(r.unit)} ${ccyName(r.base)} = ${sig(r.v * r.unit, 5)} ${ccyName(r.quote)}` : ''
+})
+const footDay = computed(() => (detail.value ? row.value : board.value?.hero)?.day ?? '')
 const picking = ref(false), editing = ref(false)
 async function picked() { picking.value = false; await load() }
 async function saved() { editing.value = false; await load() }
@@ -96,15 +106,14 @@ const placeName = computed(() => board.value ? `${regionName(board.value.country
 
 function back() { if (window.history.state?.back) router.back(); else void router.replace(parsed.value ? '/rates' : '/') }
 function swap() { if (sel.value) void router.push(pairPath(sel.value[1], sel.value[0])) }
-const toast = ref('')
+// a computer gets the QR code and the link (RateShare); a phone its own share sheet
+const sharing = ref(false)
+const shareLink = computed(() => shareUrl(location.origin, route.path))
 async function share() {
-  const url = shareUrl(location.origin, route.path)
-  const text = row.value ? `${unitText(row.value.unit)} ${ccyName(row.value.base)} = ${sig(row.value.v * row.value.unit, 5)} ${ccyName(row.value.quote)}` : title.value
+  const url = shareLink.value
+  if (wide.value || typeof navigator.share !== 'function') { sharing.value = true; return }
   try {
-    if (typeof navigator.share === 'function') { await navigator.share({ title: title.value, text, url }); return }
-    await navigator.clipboard.writeText(url)
-    toast.value = t('xr.copied')
-    setTimeout(() => { toast.value = '' }, 1800)
+    await navigator.share({ title: title.value, text: footLine.value || title.value, url })
   } catch { /* the customer closed the share sheet */ }
 }
 </script>
@@ -117,7 +126,7 @@ async function share() {
       <div class="r1">
         <button class="xr-ib" :aria-label="t('back')" @click="back"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 5-7 7 7 7" /></svg></button>
         <b>{{ t('xr.title') }}</b>
-        <span class="acts"><button class="xr-ib" :aria-label="t('xr.share')" @click="share"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="18" cy="5" r="2.5" /><circle cx="6" cy="12" r="2.5" /><circle cx="18" cy="19" r="2.5" /><path d="m8.2 10.8 7.6-4.400M8.2 13.2l7.6 4.4" /></svg></button></span>
+        <span class="acts"><button class="xr-ib" :aria-label="t('xr.share')" @click="share"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="18" cy="5" r="2.5" /><circle cx="6" cy="12" r="2.5" /><circle cx="18" cy="19" r="2.5" /><path d="m8.2 10.8 7.6-4.4M8.2 13.2l7.6 4.4" /></svg></button></span>
       </div>
       <div class="r2">
         <button v-if="board" class="xr-place" data-testid="rate-place" @click="picking = true">
@@ -171,7 +180,7 @@ async function share() {
           <div v-for="n in notes" :key="n" class="xr-note">{{ n }}</div>
           <RateList :board="board" @edit="editing = true" />
           <RateConvert v-if="board.hero" :base="board.hero.base" :quote="board.hero.quote" :v="board.hero.v" :unit="1" :day="board.hero.day" :codes="codes" />
-          <RateFoot :board="board" />
+          <RateFoot :board="board" :line="footLine" :day="footDay" />
         </template>
 
         <!-- one pair -->
@@ -180,7 +189,7 @@ async function share() {
             <span class="xr-pr"><span class="fl" aria-hidden="true">{{ flag(sel[0]) }}</span>{{ ccyName(sel[0]) }} {{ sel[0] }} → {{ ccyName(sel[1]) }} {{ sel[1] }}
               <span class="go xr-pcacts" style="gap: 6px">
                 <button class="xr-b ln" data-testid="rate-swap-pc" @click="swap">{{ t('xr.swap') }}</button>
-                <button class="xr-b ln" @click="share">{{ t('xr.share') }}</button>
+                <button class="xr-b ln" data-testid="rate-share" @click="share">{{ t('xr.share') }}</button>
               </span></span>
             <template v-if="row">
               <span class="xr-big" data-testid="rate-big">{{ unitText(row.unit) }} {{ ccyName(row.base) }} = {{ sig(row.v * row.unit, 5) }} <small>{{ ccyName(row.quote) }}</small></span>
@@ -208,7 +217,7 @@ async function share() {
           </div>
           <!-- a phone ends the pair with its foot and a way to the others -->
           <template v-if="!wide">
-            <RateFoot :board="board" />
+            <RateFoot :board="board" :line="footLine" :day="footDay" />
             <div class="xr-sech">{{ t('xr.others') }} <router-link to="/rates" class="xr-link r" data-testid="rate-all">{{ t('xr.all_rates') }} ›</router-link></div>
           </template>
         </template>
@@ -222,12 +231,12 @@ async function share() {
             <span>{{ o.bank_name }} · <b>{{ o.text }}</b></span><span class="r">{{ o.blend ? t('xr.blend', { v: o.blend }) + ' · ' : '' }}{{ dayText(o.day) }}</span>
           </div>
         </section>
-        <RateFoot :board="board" />
+        <RateFoot :board="board" :line="footLine" :day="footDay" />
       </aside>
     </div>
     <CustomerTabs active="home" />
     <RateCountry v-if="picking && board" :country="board.country" @close="picking = false" @picked="picked" />
     <RateEdit v-if="editing && board" :board="board" @close="editing = false" @saved="saved" />
-    <div v-if="toast" class="me-toast" role="status">{{ toast }}</div>
+    <RateShare v-if="sharing" :url="shareLink" :line="footLine" @close="sharing = false" />
   </div>
 </template>

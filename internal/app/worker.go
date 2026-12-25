@@ -143,6 +143,9 @@ var workerTasks = []struct {
 	// 用户等级: once a day everyone something changed for is worked out, on
 	// the 1st the month's review (docs/USER_LEVEL_DESIGN.md §7.2, DJ30)
 	{"level_daily", levelDailyInterval},
+	// 黄页: the stores' entries kept from their shops, who saw what
+	// forgotten after its days (docs/YELLOW_PAGES_DESIGN.md §16.5)
+	{"yp_sweep", cleanupInterval},
 }
 
 // levelDailyInterval is how often the worker looks whether the day's run
@@ -524,6 +527,7 @@ func (w *Worker) tickSlow(ctx context.Context) {
 		// their orders, hidden once those are 30 days over
 		w.runTask(ctx, "open_api_roll", taskSteps(func(ctx context.Context) (int, error) { return 0, a.RollOpenStats(ctx) }, a.MaskPushContacts))
 		w.runTask(ctx, "open_key_remind", a.RemindOpenKeys)
+		w.runTask(ctx, "yp_sweep", a.SweepYp)
 		w.lastCleanup = time.Now()
 	}
 	if time.Since(w.lastParcelWatch) > parcelWatchInterval {
