@@ -56,7 +56,7 @@ const cur = ref<AdminOwnView | null>(null)
 const around = ref<{ report: number; list: OwnAround[] } | null>(null)
 async function read() {
   const id = openId.value
-  cur.value = null; around.value = null
+  cur.value = null; around.value = null; error.value = ''
   if (!id) return
   try {
     const v = await adminOwnGroup(id)
@@ -73,7 +73,9 @@ const regions = (() => { try { return new Intl.DisplayNames([intlTag()], { type:
 const countryName = (c: OwnCountryRow) => { try { return c.name || regions?.of(c.country_code) || c.country_code } catch { return c.name || c.country_code } }
 const reasonName = (r: string) => has('fd.r.' + r) ? t('fd.r.' + r) : has('cy.rr.' + r) ? t('cy.rr.' + r) : r
 const show = (id: number) => router.replace({ query: { ...route.query, id: String(id), seq: undefined } })
-const stateLine = (g: AdminOwnGroup) => [g.how ? t('ad.ug.how.' + g.how) : '', g.note ?? ''].filter(Boolean).join(' · ')
+// why it closed or stopped; one the page has no words for yet closed by itself
+const howName = (how: string) => t(has('ad.ug.how.' + how) ? 'ad.ug.how.' + how : 'ad.ug.how.auto')
+const stateLine = (g: AdminOwnGroup) => [g.how ? howName(g.how) : '', g.note ?? ''].filter(Boolean).join(' · ')
 const settings = computed(() => {
   const g = cur.value
   if (!g) return ''
@@ -94,16 +96,16 @@ const NO_WHY = ['joins_on', 'resume', 'restore', 'unblock_owner']
 async function act(a: OwnAct, confirmText = '') {
   const g = cur.value
   if (!g || busy.value) return
-  note.value = ''
-  if (!NO_WHY.includes(a.action) && !why.value.trim()) { note.value = t('ad.ug.need_why'); return }
-  if (a.action === 'dissolve' && !rule.value) { note.value = t('ad.ug.need_rule'); return }
+  note.value = ''; error.value = ''
+  if (!NO_WHY.includes(a.action) && !why.value.trim()) { error.value = t('ad.ug.need_why'); return }
+  if (a.action === 'dissolve' && !rule.value) { error.value = t('ad.ug.need_rule'); return }
   if (confirmText && !window.confirm(confirmText)) return
   busy.value = true
   try {
     await adminOwnAct(g.id, { ...a, note: why.value.trim(), rule: a.action === 'dissolve' ? rule.value : undefined })
     why.value = ''; rule.value = 0; note.value = t('ad.ug.done')
     await Promise.all([read(), load()])
-  } catch (e) { note.value = say(e) } finally { busy.value = false }
+  } catch (e) { error.value = say(e) } finally { busy.value = false }
 }
 const dissolve = () => act({ action: 'dissolve' }, t('ad.ug.dissolve_confirm', { name: cur.value?.name ?? '' }))
 const removeWriter = (r: AdminOwnReport) => act({ action: 'remove_member', handle: r.who_handle }, t('ad.ug.remove_confirm', { name: r.who ?? '' }))
@@ -112,33 +114,39 @@ const removeWriter = (r: AdminOwnReport) => act({ action: 'remove_member', handl
 async function openAround(of: AdminOwnReport) {
   const g = cur.value
   if (!g || !of.seq) return
+  error.value = ''
   try {
     const r = await adminOwnContext(g.id, of.seq)
     if (cur.value?.id === g.id) around.value = { report: of.id, list: r.messages }
-  } catch (e) { if (!(e instanceof ApiError && e.code === 'VIEW_REASON')) note.value = say(e) }
+  } catch (e) { if (!(e instanceof ApiError && e.code === 'VIEW_REASON')) error.value = say(e) }
 }
 function logLine(l: OwnLogLine): string {
   const key = 'ad.ug.log.' + l.action, s = t(key, { who: l.customer || '—', by: l.platform ? t('ad.ug.platform') : l.by || '—' })
-  const how = (l.action === 'joins_off' || l.action === 'dissolve') && typeof l.detail?.how === 'string' ? ` · ${t('ad.ug.how.' + l.detail.how)}` : ''
+  const how = (l.action === 'joins_off' || l.action === 'dissolve') && typeof l.detail?.how === 'string' ? ` · ${howName(l.detail.how)}` : ''
   const noteOf = typeof l.detail?.note === 'string' && l.detail.note ? ` · ${l.detail.note}` : ''
   return (s === key ? l.action : s) + how + noteOf
 }
 
-// ---- the numbers ----
+// ---- the numbers, and each country's switch ----
+// both before the watch: it reads them at setup, on the tab the address names
 const rules = ref<OwnRules | null>(null)
+const countries = ref<OwnCountryRow[]>([])
 watch(tab, async v => {
+  error.value = ''; note.value = ''
   if (v === 'rules' && !rules.value) rules.value = await ownRules().catch(e => { error.value = say(e); return null })
   if (v === 'countries' && !countries.value.length) countries.value = (await ownCountries().catch(e => { error.value = say(e); return { countries: [] } })).countries
 }, { immediate: true })
 async function saveRules() {
   if (!rules.value) return
-  try { rules.value = await saveOwnRules(rules.value); note.value = t('ad.ug.saved') } catch (e) { note.value = say(e) }
+  note.value = ''; error.value = ''
+  try { rules.value = await saveOwnRules(rules.value); note.value = t('ad.ug.saved') } catch (e) { error.value = say(e) }
 }
 
-// ---- each country's switch ----
-const countries = ref<OwnCountryRow[]>([])
-async function setCountry(c: OwnCountryRow) {
-  try { await setOwnCountry(c); note.value = t('ad.ug.saved') } catch (e) { note.value = say(e) }
+// a switch that was not kept goes back to what is
+async function setCountry(c: OwnCountryRow, e: Event) {
+  const el = e.target as HTMLSelectElement, own_mode = el.value as OwnCountryRow['own_mode']
+  note.value = ''; error.value = ''
+  try { await setOwnCountry({ ...c, own_mode }); c.own_mode = own_mode; note.value = t('ad.ug.saved') } catch (e) { error.value = say(e) } finally { el.value = c.own_mode }
 }
 </script>
 
@@ -150,7 +158,7 @@ async function setCountry(c: OwnCountryRow) {
       <button type="button" :class="{ on: tab === 'rules' }" data-testid="cyo-t-rules" @click="tab = 'rules'">{{ t('ad.ug.t_rules') }}</button>
       <button type="button" :class="{ on: tab === 'countries' }" data-testid="cyo-t-countries" @click="tab = 'countries'">{{ t('ad.ug.t_countries') }}</button>
     </div>
-    <div v-if="error" class="banner bad">{{ error }}</div>
+    <div v-if="error" class="banner bad" data-testid="cyo-error">{{ error }}</div>
     <div v-if="note" class="banner ok" data-testid="cyo-note" @click="note = ''">{{ note }}</div>
 
     <template v-if="tab === 'list'">
@@ -277,7 +285,7 @@ async function setCountry(c: OwnCountryRow) {
         <tbody>
           <tr v-for="c in countries" :key="c.country_code" data-testid="cyo-country" :data-cc="c.country_code">
             <td>{{ countryName(c) }} <small>{{ c.country_code }}</small></td><td>{{ c.groups }}</td>
-            <td><select v-model="c.own_mode" data-testid="cyo-mode" @change="setCountry(c)"><option v-for="m in ['open', 'join_only', 'closed']" :key="m" :value="m">{{ t('ad.ug.m.' + m) }}</option></select></td>
+            <td><select :value="c.own_mode" data-testid="cyo-mode" @change="setCountry(c, $event)"><option v-for="m in ['open', 'join_only', 'closed']" :key="m" :value="m">{{ t('ad.ug.m.' + m) }}</option></select></td>
           </tr>
         </tbody>
       </table>

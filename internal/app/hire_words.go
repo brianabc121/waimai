@@ -307,6 +307,8 @@ var dealKindTags = map[string][]string{
 	"application": {"contact", "otp", "money", "fee", "papers", "place"},
 	"listing":     {"contact", "otp", "money", "fakebuyer", "papers"},
 	"house":       {"contact", "otp", "money", "fakebuyer", "abroad", "papers"},
+	// 黄页 站内咨询 (docs/YELLOW_PAGES_DESIGN.md HY13): a deposit before the work, a code, papers
+	"yp": {"contact", "otp", "money", "papers"},
 }
 
 // dealKindOnly are warnings only the kinds that list them give: one asked

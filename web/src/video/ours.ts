@@ -16,6 +16,11 @@ export interface OwnVideo<D> {
   waits?: () => boolean // …which is not out yet: its video may be on its way still
   had?: () => number // the video the post has: another takes its place, sent or not
   plaza?: () => number // the city a customer writes in
+  // taken: there are pictures in it already; alone: it passes something on (a
+  // story, a group order). Neither takes up a video left from before, nor the
+  // words that were with it (review d70f746 F12-8, F12-9)
+  taken?: () => boolean
+  alone?: boolean
   words: () => D
   put: (d: D) => void
   say: (error: string) => void
@@ -34,7 +39,7 @@ export function useOwnVideo<D>(o: OwnVideo<D>) {
   // before the browser was closed
   async function begin() {
     room.value = await read().catch(() => null)
-    if (o.editing || !room.value) return
+    if (o.editing || o.alone || !room.value || o.taken?.()) return
     if (job.step && job.base === o.base && !job.used) own.value = true
     else if (room.value.open && !room.value.open.post) { void adopt(o.base, room.value, o.plaza?.()); own.value = !!job.step }
     if (!own.value) return

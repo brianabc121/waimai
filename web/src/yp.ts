@@ -6,9 +6,11 @@
 // through posts.ts by its post_id.
 import { ApiError, get, newKey, post, put, del } from './api'
 import { extend, has, intlTag, locale, t } from './i18n'
-import { communityError, type FeedPost, type PostMedia } from './posts'
+import { communityError, type FeedPost, type PostFace, type PostMedia } from './posts'
 import type { PostPhoto } from './plaza'
 import { mall } from './mall'
+import { jobError, type DealSide, type DealView } from './jobs'
+import { dealLast, type ListingPhoto } from './market'
 import { isPhoneCheck, phoneApiText } from './phoneMsg'
 import { deviceID } from './postStats'
 
@@ -62,6 +64,9 @@ export interface YpPage extends YpCard {
   }
   // claim: not claimed, its owner may (HY39); appeal: claimed by someone else (HY43); asked: the reader's claim waiting (photos, appeal)
   claim?: boolean; appeal?: boolean; asked?: 'photos' | 'appeal'; masked?: YpMasked[]
+  // 站内咨询 (HY13): its keeper takes messages here; ask_id the reader's conversation of it, to open again
+  ask?: boolean; ask_id?: number
+  id: number // names it in a card sent in a chat (分享, HY16)
 }
 export interface YpMineCard extends YpCard {
   state: YpState; fold_why?: string; own: boolean; reveals: number; views: number; created_at: string
@@ -151,6 +156,41 @@ export const askYpClaim = (code: string, a: { kind: 'photos' | 'appeal'; role: Y
   post<{ id: number }>(`${E(code)}/claim-ask`, a)
 export const ypNumberCode = (code: string, phone: number) => post<{ sent: boolean; dev_code?: string }>(`${E(code)}/number-code`, { phone })
 export const complainYpNumber = (code: string, phone: number, otp: string) => post(`${E(code)}/number`, { phone, code: otp })
+
+// 站内咨询 (HY13, §22.5): a conversation of an entry, the asker's and its
+// keeper's, as a listing's (jobs/DealChat.vue). The first message opens it.
+// side: asker (who asks), keeper (whose entry it is); gone: the entry was
+// deleted or taken down, the conversation only read
+export interface YpChatView extends DealView { side: 'asker' | 'keeper'; entry: YpCard; other: PostFace; gone?: boolean }
+export interface YpChatRow {
+  id: number; side: 'asker' | 'keeper'; code: string; name: string; other: PostFace
+  last_text: string; last_sender: 'me' | 'them' | ''; last_at: string; unread: number; open: boolean; blocked: boolean
+}
+const YC = '/customer/yp-asks'
+export const ypChatPath = (id: number) => `/me/yp-chats/${id}`
+export const ypChatSide = (id: number): DealSide => ({ base: `${YC}/${id}` })
+export const startYpChat = (code: string, body: string, clientId: string) =>
+  post<{ id: number }>(`${E(code)}/ask`, { body, client_id: clientId }, { 'Idempotency-Key': newKey() })
+export const ypChatOf = (id: number, before = 0) => get<YpChatView>(`${YC}/${id}` + (before ? `?before=${before}` : ''))
+export const sendYpChatPhoto = (id: number, photo: ListingPhoto, clientId: string) =>
+  post<{ id: number }>(`${YC}/${id}/photo`, { photo, client_id: clientId }, { 'Idempotency-Key': newKey() })
+// the line of the inbox: the last message
+export function ypChatLast(r: YpChatRow): string {
+  if (r.last_text === '[recalled]') return t(r.last_sender === 'me' ? 'ix.recalled_me' : 'ix.recalled_them')
+  return (r.last_sender === 'me' ? t('ch.you') : '') + dealLast(r.last_text)
+}
+export function ypChatError(e: unknown): string {
+  if (e instanceof ApiError) {
+    const d = (e.details ?? {}) as Record<string, any>
+    switch (e.code) {
+      case 'YP_NO_ASK': return t('yp.chat.e.no_ask')
+      case 'YP_NOT_FOUND': return t('yp.e.gone')
+      case 'DAILY_LIMIT': if (d.what === 'yp_asks') return t('yp.chat.e.daily', { n: d.limit ?? 0 }); break
+      case 'MUTED': case 'COMMUNITY_OFF': case 'COMMUNITY_PAUSED': case 'WORDS_BLOCKED': return communityError(e)
+    }
+  }
+  return jobError(e)
+}
 export const YP_FLAG_REASONS: YpFlagReason[] = ['dead_number', 'closed', 'moved', 'wrong_address', 'wrong_hours', 'duplicate', 'other']
 export const YP_BAR_REASONS: YpFlagReason[] = ['dead_number', 'closed', 'moved']
 // the days a yellow bar's flags came, "12-20、12-22"
@@ -634,4 +674,32 @@ extend({
   'yp.e.claim_pending': ['你的申请平台正在看，请耐心等等', 'The platform is looking at your claim already'],
   'yp.e.claims_open': ['你有好几条申请在等平台看，处理完再提交', 'The platform is looking at enough of your claims: wait for those first'],
   'yp.e.flag_daily': ['今天报错已经 {n} 次了，明天再来', 'You flagged {n} times today: come back tomorrow'],
+})
+
+// 第二批③ (docs/YELLOW_PAGES_DESIGN.md §22.5): 站内咨询, the entry's card and 分享
+extend({
+  'yp.chat': ['咨询', 'Message'],
+  'yp.chat_h': ['咨询 {name}', 'Message {name}'],
+  'yp.chat_sub': ['消息发给登记这一条的人。不要提前转账，不要把验证码告诉别人。', 'It goes to whoever keeps this entry. Never pay ahead, never pass on a code you were sent.'],
+  'yp.chat_ph': ['想问什么？比如：周六上午能上门吗', 'What would you like to ask? e.g. Can you come on Saturday morning?'],
+  'yp.chat_send': ['发送', 'Send'],
+  'yp.chat_open': ['继续咨询', 'Open the chat'],
+  'yp.chat.title': ['黄页咨询', 'Directory chat'],
+  'yp.chat.tag': ['黄页咨询', 'Directory'],
+  'yp.chat.asker': ['你在咨询这一条', 'You are asking about this listing'],
+  'yp.chat.keeper': ['有人在咨询你登记的这一条', 'Someone is asking about your listing'],
+  'yp.chat.gone': ['这一条黄页已经删除或下架了，聊天只能看不能发。', 'This listing was deleted or taken down: the chat can only be read.'],
+  'yp.chat.safety': ['链接不会发出去。见面交易、上门服务前先核对对方身份，不要提前转账。', 'Links are not sent. Check who they are before you meet or let them in, and never pay ahead.'],
+  'yp.chat.hello_asker': ['说说你想问什么，对方回复了会通知你。', 'Say what you would like to know: you will hear when they answer.'],
+  'yp.chat.photo': ['图片', 'Photo'],
+  'yp.chat.e.no_ask': ['这一条不接受站内咨询，请打电话联系', 'This listing takes no messages here: call instead'],
+  'yp.chat.e.daily': ['今天已经咨询了 {n} 家，明天再来', 'You messaged {n} listings today: come back tomorrow'],
+  'yp.chat.e.photo': ['图片没传上去，再试一次', 'The photo did not go: try again'],
+  // 分享 (HY16)
+  'yp.share_open': ['分享', 'Share'],
+  'yp.share_h': ['分享这一条黄页', 'Share this listing'],
+  'yp.share_note': ['朋友打开链接就能看到这一条，看电话要先登录。', 'Anyone with the link sees it; numbers show once they sign in.'],
+  'yp.share_qr': ['二维码', 'QR code'],
+  'yp.share_system': ['用手机分享', 'Share from your phone'],
+  'yp.share_group': ['发到我的群', 'Send to my group'],
 })

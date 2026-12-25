@@ -98,7 +98,10 @@ type MallStore struct {
 	// RatingDefault says it is the default one, too few recent reviews.
 	Rating        *float64 `json:"rating"`
 	RatingDefault bool     `json:"rating_default"`
-	MonthlySales  int      `json:"monthly_sales"`
+	// Rated says somebody has reviewed it, lately or not: it is no new store
+	// (review d70f746 F12-10)
+	Rated        bool `json:"rated"`
+	MonthlySales int  `json:"monthly_sales"`
 	// Status is open, closed (outside opening hours) or paused.
 	Status string `json:"status"`
 	// OpensAt is when a closed store opens next ("10:00"), tomorrow or today.
@@ -289,6 +292,16 @@ func (a *App) mallCandidates(ctx context.Context, where, order string, args ...a
 	if err := crows.Err(); err != nil {
 		return nil, err
 	}
+	// those somebody has ever reviewed
+	var ever []int64
+	if err := a.DB.QueryRow(ctx, `SELECT coalesce(array_agg(x.id), '{}') FROM brands x
+		WHERE x.branch_id = ANY($1) AND EXISTS (SELECT 1 FROM reviews r WHERE r.brand_id = x.id)`, ids).Scan(&ever); err != nil {
+		return nil, err
+	}
+	rated := make(map[int64]bool, len(ever))
+	for _, id := range ever {
+		rated[id] = true
+	}
 	brows, err := a.DB.Query(ctx, `SELECT `+branchCols+` FROM branches WHERE id = ANY($1) ORDER BY id`, ids)
 	if err != nil {
 		return nil, err
@@ -325,7 +338,7 @@ func (a *App) mallCandidates(ctx context.Context, where, order string, args ...a
 				s.Store = store.Name
 			}
 			r, def := rules.score(c.rating, c.reviews)
-			s.Rating, s.RatingDefault = &r, def
+			s.Rating, s.RatingDefault, s.Rated = &r, def, rated[c.brand.ID]
 			if !def {
 				s.reviews = c.reviews
 			}

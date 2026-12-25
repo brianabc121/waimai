@@ -680,28 +680,44 @@ func (a *App) PlazaFeed(ctx context.Context, v PostViewer, plazaID int64, q Plaz
 	if hot {
 		limit = heatHotMax
 	}
-	rows, err := a.DB.Query(ctx, `SELECT `+postCols+` FROM posts p WHERE `+where+` ORDER BY `+order+` LIMIT `+arg(limit+1), args...)
-	if err != nil {
-		return nil, err
-	}
-	ps, err := pgx.CollectRows(rows, scanPost)
-	if err != nil {
-		return nil, err
-	}
-	complete := len(ps) <= limit
-	if !complete {
-		ps = ps[:limit]
-	}
-	// the hottest 50 and no more
-	complete = complete || hot
-	// from past the city's circle: here because it is hot
-	if circle && !far {
-		for _, r := range ps {
-			r.far = r.lat != nil && r.lng != nil && circleKm(*p.Center, LatLng{*r.lat, *r.lng}) > float64(p.RadiusKm)
+	query := `SELECT ` + postCols + ` FROM posts p WHERE ` + where + ` ORDER BY ` + order + ` LIMIT ` + arg(limit+1)
+	var ps []*postRow
+	var complete bool
+	for {
+		args[len(args)-1] = limit + 1
+		rows, err := a.DB.Query(ctx, query, args...)
+		if err != nil {
+			return nil, err
 		}
-	}
-	if q.Tab != "follow" && !hot {
-		ps = plazaAssemble(ps, complete, hr.FarMax)
+		if ps, err = pgx.CollectRows(rows, scanPost); err != nil {
+			return nil, err
+		}
+		complete = len(ps) <= limit
+		if !complete {
+			ps = ps[:limit]
+		}
+		// the hottest 50 and no more
+		complete = complete || hot
+		// from past the city's circle, or its country: here because it is hot
+		if circle && !far {
+			if err := markFar(ctx, a.DB, p, ps); err != nil {
+				return nil, err
+			}
+		}
+		if q.Tab == "follow" || hot {
+			break
+		}
+		// what was looked at was mostly from afar, which waits: the page is
+		// not full while there is more. Look at more; at the most one looks
+		// at, what waits goes on (review d70f746 B24-2: the list ended after
+		// a few, before any of the city's own)
+		most := limit >= plazaFetchMax
+		list := plazaAssemble(ps, complete || most, hr.FarMax)
+		if complete || most || len(list) > q.Offset+plazaPageSize {
+			ps = list
+			break
+		}
+		limit = min(limit*2, plazaFetchMax)
 	}
 	if q.Offset >= len(ps) {
 		return out, nil
@@ -731,6 +747,35 @@ func (a *App) PlazaFeed(ctx context.Context, v PostViewer, plazaID int64, q Plaz
 	}
 	out.Posts = postsOf(ps)
 	return out, nil
+}
+
+// markFar says which posts of a city's list are from past its circle, or
+// from another country's side of it: there because they are hot (cityBook.far
+// goes by the same).
+func markFar(ctx context.Context, q Querier, p *plazaInfo, ps []*postRow) error {
+	var ids []int64
+	for _, r := range ps {
+		r.far = r.lat != nil && r.lng != nil && circleKm(*p.Center, LatLng{*r.lat, *r.lng}) > float64(p.RadiusKm)
+		if !r.far && r.PlazaID != 0 && r.PlazaID != p.ID && r.reachKm > 0 {
+			ids = append(ids, r.PlazaID)
+		}
+	}
+	if len(ids) == 0 {
+		return nil
+	}
+	abroad := map[int64]bool{}
+	if err := rowsEach(ctx, q, `SELECT id FROM plazas WHERE id = ANY($1) AND country_code <> $2`, []any{ids, p.Country}, func(rows pgx.Rows) error {
+		var id int64
+		err := rows.Scan(&id)
+		abroad[id] = true
+		return err
+	}); err != nil {
+		return err
+	}
+	for _, r := range ps {
+		r.far = r.far || abroad[r.PlazaID]
+	}
+	return nil
 }
 
 // mark says on a post read in a city what its heat brought it (PLAZA_HEAT_DESIGN

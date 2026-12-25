@@ -76,8 +76,9 @@ func loadDealThread(ctx context.Context, q Querier, id int64, lock bool) (*dealT
 	if isNoRows(err) {
 		return nil, errDealNotFound
 	}
-	if err == nil && t.Kind == "member" {
-		// a private chat of two group mates: blocked is the people's own block (dm.go)
+	if err == nil && (t.Kind == "member" || t.Kind == "yp") {
+		// a private chat of two group mates, and a directory entry's (yp_ask.go):
+		// blocked is the people's own block (dm.go)
 		err = dmBlocks(ctx, q, t)
 	}
 	return t, err
@@ -426,6 +427,14 @@ func (a *App) dealWritable(ctx context.Context, tx pgx.Tx, p DealParty, t *dealT
 			return false, err
 		}
 	}
+	if t.Kind == "yp" {
+		// a directory entry deleted or taken down: only read (yp_ask.go)
+		if _, gone, err := ypAskEntry(ctx, tx, t.ID); err != nil {
+			return false, err
+		} else if gone {
+			return false, errDealClosed
+		}
+	}
 	// a mute of the community does not reach a conversation about a job
 	// or a listing; a decision against the customer slows them down (§9)
 	return w.struckAt != nil && time.Since(*w.struckAt) < 30*24*time.Hour, nil
@@ -467,8 +476,8 @@ func (a *App) sendDealIn(ctx context.Context, tx pgx.Tx, rules ChannelRules, p D
 	if _, err := tx.Exec(ctx, `UPDATE deal_threads SET `+rs.col+`_read_id = greatest(`+rs.col+`_read_id, $2), `+rs.col+`_unread = 0 WHERE id=$1`, t.ID, id); err != nil {
 		return err
 	}
-	if t.Kind == "member" {
-		// a private chat is kept half a year after its last message
+	if t.Kind == "member" || t.Kind == "yp" {
+		// a private chat, or one of a 黄页 entry, is kept half a year after its last message
 		if _, err := tx.Exec(ctx, `UPDATE deal_threads SET delete_at = now() + interval '180 days' WHERE id=$1`, t.ID); err != nil {
 			return err
 		}
@@ -540,6 +549,9 @@ func (a *App) runDealAlert(ctx context.Context, j dealAlertJob) error {
 	}
 	if t.Kind == "member" {
 		return a.runMemberAlert(ctx, t, j) // dm.go
+	}
+	if t.Kind == "yp" {
+		return a.runYpAlert(ctx, t, j) // yp_ask.go
 	}
 	var custUnread, otherUnread int
 	var store string

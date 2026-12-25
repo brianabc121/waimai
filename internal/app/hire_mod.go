@@ -66,7 +66,9 @@ func loadDealTarget(ctx context.Context, q Querier, t *modTarget, forUpdate stri
 	t.DM = kind == "member"
 	// a home's conversation: a mute for it is 停用房源 (homes_admin.go)
 	t.House = kind == "house"
-	t.Market = sellerID != 0 && !t.DM && !t.House
+	// 黄页 站内咨询 (yp_ask.go): a mute for it is the community's too
+	t.Yp = kind == "yp"
+	t.Market = sellerID != 0 && !t.DM && !t.House && !t.Yp
 	switch {
 	case sender == "customer":
 		t.Author, t.CustomerID = "customer", customerID
@@ -155,6 +157,9 @@ func hireTargetText(t *modTarget) (what, where string) {
 	}
 	if t.Kind == "deal" && t.Market {
 		return "买卖会话里的消息", "二手"
+	}
+	if t.Kind == "deal" && t.Yp {
+		return "黄页咨询里的消息", "黄页"
 	}
 	if t.Kind == "deal" {
 		return "应聘会话里的消息", "招聘"

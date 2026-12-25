@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"fmt"
+	"log"
 	"slices"
 	"sort"
 	"strings"
@@ -92,6 +93,11 @@ func sameTime(a, b *time.Time) bool {
 	return a == nil && b == nil || a != nil && b != nil && a.Equal(*b)
 }
 
+// offHand is how far a post is read by itself once the platform no longer
+// pushes it: what it let through, not where the push had it. A tier past
+// that which waits for a look waits for it (review d70f746 B24-7).
+func (s reachState) offHand() int { return min(s.Km, s.OkKm) }
+
 func (s reachState) same(o reachState) bool {
 	return s.Heat == o.Heat && s.Tier == o.Tier && s.Km == o.Km && s.Sticky == o.Sticky && s.Mode == o.Mode && s.SetKm == o.SetKm &&
 		s.OkKm == o.OkKm && s.Wait == o.Wait && sameTime(s.Until, o.Until) && sameTime(s.LowAt, o.LowAt) && s.Flag == o.Flag
@@ -136,6 +142,9 @@ type reachFacts struct {
 func (r HeatRules) reach(s reachState, f reachFacts, c *heatCounts, now time.Time) (n reachState, expired bool) {
 	n = s
 	if (s.Mode == "manual" || s.Mode == "local") && s.Until != nil && !s.Until.After(now) {
+		if s.Mode == "manual" {
+			s.Km = s.offHand()
+		}
 		n.Mode, n.SetKm, n.Until, expired = "auto", 0, nil, true
 	}
 	n.Heat = 0
@@ -362,10 +371,15 @@ func (a *App) runHeat(ctx context.Context, only []int64) (int, error) {
 			if !told {
 				return nil
 			}
+			// no city reads it from afar yet: nothing to tell (review d70f746 B24-15)
+			cities := book.far(p.plazaID, p.at, next.Km)
+			if len(cities) == 0 {
+				return nil
+			}
 			if _, err := tx.Exec(ctx, `UPDATE posts SET reach_told_km=$2 WHERE id=$1`, p.id, next.Km); err != nil {
 				return err
 			}
-			return a.tellHeatUp(ctx, tx, p, next, book)
+			return a.tellHeatUp(ctx, tx, p, next, cities)
 		})
 		if err != nil {
 			return changed, err
@@ -533,7 +547,9 @@ type farCity struct {
 // far lists the cities that read a post from afar: those whose circle it
 // is outside of, by no more than km (§6.2), that take posts from afar, in
 // its country or across a border open both ways (§6.5); the nearest first.
-// The same rule as the plaza's list (PlazaFeed).
+// Across a border it is from afar however near it is: a city's own list is
+// of its own country (review d70f746 B24-8). The same rule as the plaza's
+// list (PlazaFeed).
 func (b *cityBook) far(plazaID int64, at *LatLng, km int) []farCity {
 	home := b.byID[plazaID]
 	if home == nil || at == nil || km <= 0 {
@@ -544,7 +560,7 @@ func (b *cityBook) far(plazaID int64, at *LatLng, km int) []farCity {
 		if !z.HeatIn || !b.rules.crosses(home.Country, z.Country) {
 			continue
 		}
-		if d := circleKm(*z.Center, *at); d > float64(z.RadiusKm) && d <= float64(z.RadiusKm+km) {
+		if d := circleKm(*z.Center, *at); (d > float64(z.RadiusKm) || z.Country != home.Country) && d <= float64(z.RadiusKm+km) {
 			out = append(out, farCity{z, d})
 		}
 	}
@@ -562,19 +578,17 @@ func cityNames(list []farCity, lang string, n int) []string {
 }
 
 // tellHeatUp tells a post's writer it is read in more cities now (§8):
-// a customer in their messages, a store in the platform's notes.
-func (a *App) tellHeatUp(ctx context.Context, tx pgx.Tx, p *heatPost, s reachState, book *cityBook) error {
-	cities := book.far(p.plazaID, p.at, s.Km)
+// a customer in their messages, a store in the platform's notes. cities are
+// those that read it from afar, one at least.
+func (a *App) tellHeatUp(ctx context.Context, tx pgx.Tx, p *heatPost, s reachState, cities []farCity) error {
 	if p.customerID == 0 {
 		if p.branchID == 0 {
 			return nil
 		}
-		text := fmt.Sprintf("你的一条动态上热门了：热度 %d，更远的城市也能看到了。", s.Heat)
-		switch names := cityNames(cities, "zh", 3); {
-		case len(cities) > 3:
-			text = fmt.Sprintf("你的一条动态上热门了：热度 %d，%s等 %d 个城市的广场也能看到。", s.Heat, strings.Join(names, "、"), len(cities))
-		case len(cities) > 0:
-			text = fmt.Sprintf("你的一条动态上热门了：热度 %d，%s的广场也能看到。", s.Heat, strings.Join(names, "、"))
+		names := strings.Join(cityNames(cities, "zh", 3), "、")
+		text := fmt.Sprintf("你的一条动态上热门了：热度 %d，%s的广场也能看到。", s.Heat, names)
+		if len(cities) > 3 {
+			text = fmt.Sprintf("你的一条动态上热门了：热度 %d，%s等 %d 个城市的广场也能看到。", s.Heat, names, len(cities))
 		}
 		return enqueue(ctx, tx, "community_store_note", &storeNoteJob{BranchID: p.branchID, Text: text + "在“店铺动态”里能看到每个城市有多少人看过。"})
 	}
@@ -585,20 +599,15 @@ func (a *App) tellHeatUp(ctx context.Context, tx pgx.Tx, p *heatPost, s reachSta
 	zh, en := cityNames(cities, "zh", 3), cityNames(cities, "en", 3)
 	m := Message{Kind: "community", Link: fmt.Sprintf("/p/%d", p.id), Title: "你的动态上热门了", TitleEn: "Your post is trending",
 		Args: map[string]string{"heat": fmt.Sprint(s.Heat), "n": fmt.Sprint(len(cities)), "cities": strings.Join(cityNames(cities, lang, 3), cityJoin(lang))}}
-	switch {
-	case len(cities) > 3:
+	if len(cities) > 3 {
 		m.Key = "community.heat_up_n"
 		m.Body = fmt.Sprintf("热度 %d，%s等 %d 个城市的广场也能看到。", s.Heat, strings.Join(zh, "、"), len(cities))
 		m.BodyEn = fmt.Sprintf("Heat %d: people in %s and %d more cities can see it in their plaza too.", s.Heat, strings.Join(en, ", "), len(cities)-3)
 		m.Args["more"] = fmt.Sprint(len(cities) - 3)
-	case len(cities) > 0:
+	} else {
 		m.Key = "community.heat_up"
 		m.Body = fmt.Sprintf("热度 %d，%s的广场也能看到。", s.Heat, strings.Join(zh, "、"))
 		m.BodyEn = fmt.Sprintf("Heat %d: people in %s can see it in their plaza too.", s.Heat, strings.Join(en, ", "))
-	default:
-		m.Key = "community.heat_up_far"
-		m.Body = fmt.Sprintf("热度 %d，更远的城市也能看到了。", s.Heat)
-		m.BodyEn = fmt.Sprintf("Heat %d: cities further away can see it too.", s.Heat)
 	}
 	return tell(ctx, tx, p.customerID, m)
 }
@@ -710,6 +719,9 @@ func (a *App) SetPostReach(ctx context.Context, actor AdminActor, id int64, in R
 		case "hold":
 			s.Mode, s.SetKm, s.Until, action = "held", s.Km, nil, "reach_hold"
 		case "auto":
+			if s.Mode == "manual" {
+				s.Km = s.offHand()
+			}
 			s.Mode, s.SetKm, s.Until = "auto", 0, nil
 		case "local":
 			s.Mode, s.SetKm, s.Until, s.Km, action = "local", 0, until, 0, "reach_local"
@@ -782,8 +794,17 @@ func (a *App) SetPostReach(ctx context.Context, actor AdminActor, id int64, in R
 	if err != nil {
 		return err
 	}
-	_, err = a.runHeat(ctx, []int64{id})
-	return err
+	a.reheat(ctx, id)
+	return nil
+}
+
+// reheat works one post out again after what was decided about it was
+// saved: the decision stands whatever comes of it, the worker does it again
+// within five minutes (review d70f746 B24-14: the platform read "failed").
+func (a *App) reheat(ctx context.Context, id int64) {
+	if _, err := a.runHeat(ctx, []int64{id}); err != nil {
+		log.Printf("post %d: heat not worked out after a decision, the worker does: %v", id, err)
+	}
 }
 
 // storeReachText tells a store what the platform decided about a post's reach.
@@ -884,13 +905,13 @@ func (a *App) markFarPost(ctx context.Context, r *postRow, plazaID int64, at *La
 		return err
 	}
 	// a city that takes none from afar; one of a country the post does not cross into (§6.5)
-	var in bool
-	if err := a.DB.QueryRow(ctx, `SELECT plaza = 'in' AND EXISTS (SELECT 1 FROM plazas z WHERE z.id = posts.plaza_id AND z.country_code = ANY($2))
-		FROM posts WHERE id=$1`, r.ID, hr.sources(z.Country)).Scan(&in); err != nil || !in || !z.HeatIn || z.Center == nil {
+	var in, abroad bool
+	if err := a.DB.QueryRow(ctx, `SELECT p.plaza = 'in' AND z.country_code = ANY($2), z.country_code <> $3
+		FROM posts p JOIN plazas z ON z.id = p.plaza_id WHERE p.id=$1`, r.ID, hr.sources(z.Country), z.Country).Scan(&in, &abroad); err != nil || !in || !z.HeatIn || z.Center == nil {
 		return err
 	}
 	here := LatLng{*r.lat, *r.lng}
-	if d := circleKm(*z.Center, here); d <= float64(z.RadiusKm) || d > float64(z.RadiusKm+r.reachKm) {
+	if d := circleKm(*z.Center, here); d <= float64(z.RadiusKm) && !abroad || d > float64(z.RadiusKm+r.reachKm) {
 		return nil
 	}
 	r.far, r.Area = true, r.area
@@ -997,9 +1018,11 @@ func (a *App) storeReach(ctx context.Context, branchID int64, cr CommunityRules,
 		}
 		out[i].Reach = r
 	}
-	// what the platform decided about a post's reach and still stands
+	// what the platform decided about a post's reach and still stands: kept
+	// in its city for a time, not once that is over (review d70f746 B24-6)
 	return rowsEach(ctx, a.DB, `SELECT DISTINCT ON (target_id) target_id, id, kind, created_at, appeal, note FROM moderation_actions
 		WHERE branch_id=$1 AND target_kind='post' AND target_id = ANY($2) AND kind = ANY($3) AND lifted_at IS NULL AND appeal <> 'overturned'
+			AND (kind <> 'reach_local' OR until IS NULL OR until > now())
 		ORDER BY target_id, id DESC`, []any{branchID, ids, heatActionKinds}, func(rows pgx.Rows) error {
 		var postID int64
 		var act PostAction
