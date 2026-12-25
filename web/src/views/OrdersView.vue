@@ -498,9 +498,9 @@ async function edited() {
   editDone.value = t('oe.saved')
   await refreshNow()
 }
-// the customer's request answered (§7)
-async function requestDone(_o: Order, text: string) {
-  editDone.value = text
+// the customer's request answered (§7); said on that order, not on another opened meanwhile
+async function requestDone(o: Order, text: string) {
+  if (selected.value?.id === o.id) editDone.value = text
   await refreshNow()
 }
 const waitingRequest = (o: Order) => o.change_request?.status === 'pending' ? o.change_request : null
