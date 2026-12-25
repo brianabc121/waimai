@@ -2567,4 +2567,20 @@ func TestPricingCheckSamplesTg(t *testing.T) {
 	if p := TgPrice(TgScore(100, 100), 150, 300, 100); p != 100 {
 		t.Fatalf("TG26 floor: %d", p)
 	}
+	// TG-S11 (the third batch) C of two plans in one city over 14 days:
+	// A 40 clicks of 800 shown, B 60 of 1,700; the city 100 of 2,500 = 4%.
+	// A: (40 + 10) × 2,500 ÷ (800 × 100 + 10 × 2,500) = 125,000 ÷ 105,000 = 1.1905 → 1.19
+	// B: (60 + 10) × 2,500 ÷ (1,700 × 100 + 10 × 2,500) = 175,000 ÷ 195,000 = 0.8974 → 0.90
+	if a, b := TgClickRate(40, 800, 100, 2500), TgClickRate(60, 1700, 100, 2500); a != 119 || b != 90 {
+		t.Fatalf("TG-S11 C %d and %d, hand-worked 1.19 and 0.90", a, b)
+	}
+	// TG23 in a search: the words in a good's name 1.2, else 1.0; TG-S12's
+	// q: score 4.9 (E 1.2) × C 0.90 × 1.2 = 1.296 → 1.30; only in its
+	// search words: 1.2 × 0.90 × 1.0 = 1.08
+	if TgReachSearch(true) != 120 || TgReachSearch(false) != 100 {
+		t.Fatal("TG23 R in a search")
+	}
+	if e, _ := TgExperience(4.9, false); TgQuality(e, 90, TgReachSearch(true)) != 130 || TgQuality(e, 90, TgReachSearch(false)) != 108 {
+		t.Fatalf("TG-S12 q %d and %d, hand-worked 1.30 and 1.08", TgQuality(e, 90, 120), TgQuality(e, 90, 100))
+	}
 }

@@ -464,11 +464,17 @@ func (a *App) MallStores(ctx context.Context, q MallQuery) (*MallList, error) {
 			return nil, err
 		}
 	}
+	// keepAny: the customer's category and filters, whatever was searched
+	// (the stores a search word may bring as ads, TG2)
+	var keepAny func(s *MallStore) bool
 	keep := func(s *MallStore) bool {
-		if q.Category != "" && !slices.Contains(s.Categories, q.Category) {
+		if !keepAny(s) {
 			return false
 		}
-		if strings.TrimSpace(q.Q) != "" && len(s.Dishes) == 0 && !s.matched(q.Q) {
+		return strings.TrimSpace(q.Q) == "" || len(s.Dishes) > 0 || s.matched(q.Q)
+	}
+	keepAny = func(s *MallStore) bool {
+		if q.Category != "" && !slices.Contains(s.Categories, q.Category) {
 			return false
 		}
 		for _, f := range q.Filters {
@@ -533,15 +539,29 @@ func (a *App) MallStores(ctx context.Context, q MallQuery) (*MallList, error) {
 		}
 		cards = append(cards, card)
 	}
-	// the places for ads, in 附近的店 and its categories in the order 综合
-	// (TG1, TG2): the stores the customer asked for, at a spot
-	if q.Ads && q.At != nil && q.Sort == "" && strings.TrimSpace(q.Q) == "" && out.Region != nil {
+	// the places for ads, in 附近的店 and its categories in the order 综合,
+	// and in a search (TG1, TG2): the stores the customer asked for, at a
+	// spot
+	if q.Ads && q.At != nil && q.Sort == "" && out.Region != nil {
 		page := mallMaxStores
 		if q.All {
 			page = 0
 		}
 		var err error
-		if cards, err = a.tgAds(ctx, out.Region.CountryCode, cards, page); err != nil {
+		if strings.TrimSpace(q.Q) == "" {
+			cards, err = a.tgAds(ctx, out.Region.CountryCode, cards, page)
+		} else {
+			// the stores around that deliver and pass the filters but do
+			// not have the words: a word of theirs may bring them in (TG18)
+			pool := []MallStore{}
+			for _, s := range delivers {
+				if s.Chain == nil && keepAny(s) && !keep(s) {
+					pool = append(pool, *s)
+				}
+			}
+			cards, err = a.tgSearchAds(ctx, out.Region.CountryCode, q.Q, cards, pool, page)
+		}
+		if err != nil {
 			return nil, err
 		}
 	}
