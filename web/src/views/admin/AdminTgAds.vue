@@ -6,20 +6,24 @@
 // a lower one at once); the merchants' campaigns, which the platform may
 // pause with why and resume, never start or change (TG52); and the clicks,
 // with who clicked as a hash, to find one person's other clicks and give a
-// click back with why (TG38). The money itself is on the 推广金 page.
+// click back with why (TG38). The third batch: the search words to look at
+// (yes, or no with why the owner reads; a word holding another store's
+// name or one kept off stays off), the words kept off in a country or
+// everywhere, and every change of the floors (TG28). The money itself is
+// on the 推广金 page.
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { ApiError, get, post, put } from '../../api'
+import { ApiError, del, get, post, put } from '../../api'
 import { exactMinor } from '../../amountText'
 import { extend, money, t } from '../../i18n'
 import { stableKey } from '../../retry'
-import { type TgClick, type TgClickList, type TgCountry, type TgKind, type TgPlan, type TgPlanList, type TgSetup, hundredths, tgScore } from '../../tg'
+import { type TgBanned, type TgClick, type TgClickList, type TgCountry, type TgKind, type TgPlan, type TgPlanList, type TgRules, type TgSetup, type TgWordList, type TgWordToLook, hundredths, tgScore } from '../../tg'
 import { clock, dayOf } from '../staff/time'
 
 // The back office is Chinese and English only.
 extend({
-  'ad.tga.hint': ['商城“附近的店”里的广告位：平台只管开关、底价、暂停和退回无效点击，不替商家开计划、改出价和预算。钱在“推广金”页。',
-    'The places for ads among the stores nearby in the mall: the platform sets the switches and floors, pauses campaigns and gives bad clicks back; it never starts a campaign or changes a bid or budget for a merchant. The money is on the Ads credit page.'],
+  'ad.tga.hint': ['商城“附近的店”、搜索、到店服务里的广告位：平台只管开关、底价、看搜索词、暂停和退回无效点击，不替商家开计划、改出价和预算。钱在“推广金”页。',
+    'The places for ads among the stores nearby, in the search and in in-store services: the platform sets the switches and floors, looks at search words, pauses campaigns and gives bad clicks back; it never starts a campaign or changes a bid or budget for a merchant. The money is on the Ads credit page.'],
   'ad.tga.t.setup': ['开关和底价', 'Switches and floors'], 'ad.tga.t.plans': ['推广计划', 'Campaigns'], 'ad.tga.t.clicks': ['点击', 'Clicks'],
   'ad.tga.switch': ['竞价推广总开关', 'Sponsored listings, the whole platform'],
   'ad.tga.on': ['开着', 'On'], 'ad.tga.off': ['关着', 'Off'], 'ad.tga.turn_on': ['打开', 'Turn on'], 'ad.tga.turn_off': ['关掉', 'Turn off'],
@@ -34,8 +38,8 @@ extend({
   'ad.tga.floor_hint': ['抬底价或最低预算最早 7 天后生效（不填时间就是第 7 天），保存后在投的商家在“概况”里看得到；降价马上生效。', 'A higher floor or least budget begins 7 days after it is set at the soonest (the 7th day when no time is given), and the merchants running see it on their overview; a lower one begins at once.'],
   'ad.tga.f.kind': ['位置', 'Place'], 'ad.tga.f.floor': ['底价', 'Floor'], 'ad.tga.f.min': ['最低每日预算', 'Least a day'], 'ad.tga.f.at': ['什么时候生效（可不填）', 'Begins (optional)'],
   'ad.tga.f.note': ['为什么改（会写进记录）', 'Why (kept with it)'], 'ad.tga.f.save': ['保存', 'Save'],
-  'ad.tga.slots': ['推广位（所有国家一样）：附近的店第 2、6、11、17 位，之后每 10 家一个；第 n 个要列表里至少 5n 家能送到的店。搜索、到店服务第三批开放。',
-    'Places (the same everywhere): stores nearby at 2, 6, 11, 17, then every 10; the n-th needs at least 5n stores that deliver in the list. Search and in-store services come in the third batch.'],
+  'ad.tga.slots': ['推广位（所有国家一样）：附近的店、到店服务第 2、6、11、17 位，之后每 10 家一个，第 n 个要列表里至少 5n 家店；搜索第 1、2、10 位，之后每 10 位一个，第 n 个要至少 n ÷ 0.3 个结果。',
+    'Places (the same everywhere): stores nearby and in-store services at 2, 6, 11, 17, then every 10, the n-th needing 5n stores in the list; the search at 1, 2, 10, then every 10, the n-th needing n ÷ 0.3 results.'],
   'ad.tga.q': ['商户、门店或品牌名', 'Merchant, store or brand'], 'ad.tga.country_q': ['国家', 'Country'], 'ad.tga.merchant_id': ['商户号', 'Merchant no.'], 'ad.tga.go': ['搜索', 'Search'],
   'ad.tga.p.c.who': ['商户 · 门店 · 品牌', 'Merchant · store · brand'], 'ad.tga.p.c.bid': ['出价', 'Bid'], 'ad.tga.p.c.budget': ['每日预算', 'A day'],
   'ad.tga.p.c.today': ['今天', 'Today'], 'ad.tga.p.c.state': ['状态', 'State'],
@@ -61,20 +65,43 @@ extend({
   'ad.tga.e.money': ['底价和最低每日预算都要大于 0，最多两位小数', 'The floor and the least budget are above 0 with at most two decimals'],
   'ad.tga.e.note': ['写一下原因（至少 2 个字）', 'Say why (2 characters or more)'],
   'ad.tga.e.FLOOR_NOTICE': ['抬底价最早 7 天后生效：最早 {d}', 'A higher floor begins 7 days on at the soonest: {d}'],
+  'ad.tga.t.words': ['搜索词', 'Search words'], 'ad.tga.t.banned': ['不能买的词', 'Words kept off'], 'ad.tga.t.log': ['规则更新记录', 'Rule changes'],
+  'ad.tga.w.hint': ['店里没有这个东西的词等平台看：能用就出广告；不能用写原因，店主看得到。含别家店名、或者是不能买的词的，平台也放不开。',
+    'A word nothing of the store holds waits for the platform: yes, and its ads show; no, with why the owner reads. A word holding another store’s name, or one kept off, stays off whatever the platform says.'],
+  'ad.tga.w.s.review': ['等看的', 'Waiting'], 'ad.tga.w.s.ok': ['能用的', 'Usable'], 'ad.tga.w.s.refused': ['不能用的', 'Not usable'],
+  'ad.tga.w.c.word': ['搜索词', 'Word'], 'ad.tga.w.c.who': ['商户 · 门店 · 品牌', 'Merchant · store · brand'], 'ad.tga.w.c.bid': ['出价', 'Bid'],
+  'ad.tga.w.c.alias': ['也命中', 'Also matches'], 'ad.tga.w.c.when': ['时间', 'When'], 'ad.tga.w.c.state': ['怎么定的', 'Decided'],
+  'ad.tga.w.ok': ['能用', 'Usable'], 'ad.tga.w.refuse': ['不能用', 'Not usable'], 'ad.tga.w.refuse_h': ['“{w}”不能用', '“{w}” is not usable'],
+  'ad.tga.w.why': ['原因（必填，店主看得到）', 'Why (needed; the owner sees it)'],
+  'ad.tga.w.by': ['{b} · {d}', '{b} · {d}'], 'ad.tga.w.why_brand': ['含别家店名', 'Another store’s name'], 'ad.tga.w.why_banned': ['不能买的词', 'Kept off'],
+  'ad.tga.w.none': ['没有这样的词。', 'No such words.'],
+  'ad.tga.b.hint': ['设成不能买以后，所有计划里含这个词的搜索词马上不能用；删掉以后要店主再保存才重新判断。', 'Once kept off, every campaign’s search words holding it stop at once; let go, the owner saves again for them to be judged anew.'],
+  'ad.tga.b.country': ['国家（空着是所有国家）', 'Country (empty: everywhere)'], 'ad.tga.b.word': ['词', 'Word'], 'ad.tga.b.note': ['为什么', 'Why'],
+  'ad.tga.b.add': ['设成不能买', 'Keep it off'], 'ad.tga.b.all': ['所有国家', 'Everywhere'], 'ad.tga.b.remove': ['放开', 'Let go'],
+  'ad.tga.b.remove_ask': ['放开“{w}”？已经不能用的词要店主再保存才重新判断。', 'Let “{w}” go? Words already off are judged anew once the owner saves again.'],
+  'ad.tga.b.none': ['还没有不能买的词。', 'No words kept off yet.'],
+  'ad.tga.l.c.when': ['改的时间', 'Changed'], 'ad.tga.l.c.who': ['谁', 'Who'], 'ad.tga.l.c.what': ['改了什么', 'What'], 'ad.tga.l.c.start': ['哪天生效', 'Takes effect'], 'ad.tga.l.c.note': ['说明', 'Note'],
+  'ad.tga.l.what': ['{k}：底价 {f}，最低每日预算 {m}', '{k}: floor {f}, least a day {m}'],
+  'ad.tga.l.hint': ['商家在“竞价推广 → 规则”看到同样的记录（不写是谁改的）；抬价的那一刻已经给在投的商家发了平台消息。', 'Merchants see the same record under Sponsored listings → Rules (without who); a raise was sent to the merchants running as a platform message when it was set.'],
+  'ad.tga.l.none': ['还没有改过。', 'No changes yet.'],
+  'ad.tga.k.at_search': ['搜“{w}” · 第 {n} 位', 'Search “{w}” · {n}'], 'ad.tga.k.at_services': ['到店服务 · 第 {n} 位', 'Services · {n}'],
+  'ad.tga.p.words': ['搜索 {n} 个词', '{n} search words'], 'ad.tga.p.services': ['到店 {v}', 'Services {v}'],
+  'ad.tga.e.TG_WORD_KEPT_OFF': ['这个词含别家店名或者是不能买的词，放不开', 'The word holds another store’s name or a word kept off, so it stays off'],
+  'ad.tga.e.TG_WORD_BANNED': ['这个词已经是不能买的了', 'The word is kept off already'],
   'ad.tga.e.TG_NOT_PAID': ['这次点击没收钱，或者已经退回过了，列表已刷新', 'This click was not charged or was given back already: the list is fresh now'],
 })
 
 const TZ = 'Asia/Manila'
 const when = (iso: string) => `${dayOf(iso, TZ)} ${clock(iso, TZ)}`
 const route = useRoute(), router = useRouter()
-type Tab = 'setup' | 'plans' | 'clicks'
-const TABS: Tab[] = ['setup', 'plans', 'clicks']
+type Tab = 'setup' | 'plans' | 'words' | 'banned' | 'clicks' | 'log'
+const TABS: Tab[] = ['setup', 'plans', 'words', 'banned', 'clicks', 'log']
 const tab = computed<Tab>(() => TABS.includes(route.query.tab as Tab) ? route.query.tab as Tab : 'setup')
 const setTab = (k: Tab, query: Record<string, string> = {}) => router.replace({ query: k === 'setup' ? {} : { tab: k, ...query } })
 const error = ref(''), notice = ref(''), busy = ref(false)
 function said(e: unknown): string {
   if (e instanceof ApiError && e.code === 'FLOOR_NOTICE') return t('ad.tga.e.FLOOR_NOTICE', { d: when(String(e.details?.soonest ?? '')) })
-  if (e instanceof ApiError && e.code === 'TG_NOT_PAID') return t('ad.tga.e.TG_NOT_PAID')
+  if (e instanceof ApiError && ['TG_NOT_PAID', 'TG_WORD_KEPT_OFF', 'TG_WORD_BANNED'].includes(e.code ?? '')) return t('ad.tga.e.' + e.code)
   return (e as Error).message
 }
 
@@ -196,10 +223,76 @@ async function giveBack(c: TgClick) {
   } finally { busy.value = false }
 }
 
+// ---- search words: the platform's look (TG19) ----
+const wq = reactive({ status: 'review' as 'review' | 'ok' | 'refused', country: '' })
+const words = ref<TgWordList | null>(null)
+async function loadWords(more = false) {
+  error.value = ''
+  const p = new URLSearchParams({ status: wq.status })
+  if (wq.country.trim()) p.set('country', wq.country.trim())
+  const last = more ? words.value?.words[words.value.words.length - 1]?.id ?? 0 : 0
+  if (last) p.set('before', String(last))
+  try {
+    const l = await get<TgWordList>('/admin/tg/words?' + p)
+    words.value = more && words.value ? { ...l, words: [...words.value.words, ...l.words] } : l
+  } catch (e) { error.value = (e as Error).message }
+}
+const wa = reactive({ id: 0, note: '', error: '' })
+async function lookAt(w: TgWordToLook, ok: boolean) {
+  if (busy.value) return
+  wa.error = ''; error.value = ''
+  const note = ok ? '' : wa.note.trim()
+  if (!ok && note.length < 2) { wa.error = t('ad.tga.e.note'); return }
+  busy.value = true
+  try {
+    await post<{ word: TgWordToLook }>(`/admin/tg/words/${w.id}/${ok ? 'ok' : 'refuse'}`, { note })
+    wa.id = 0; notice.value = t('ad.tga.done')
+    if (words.value) words.value.words = words.value.words.filter(x => x.id !== w.id)
+  } catch (e) { if (ok) error.value = said(e); else wa.error = said(e) } finally { busy.value = false }
+}
+
+// ---- words kept off ----
+const banned = ref<TgBanned[] | null>(null)
+const bf = reactive({ country: '', word: '', note: '', error: '' })
+async function loadBanned() {
+  error.value = ''
+  try { banned.value = (await get<{ banned: TgBanned[] }>('/admin/tg/banned')).banned } catch (e) { error.value = (e as Error).message }
+}
+async function ban() {
+  if (busy.value) return
+  bf.error = ''
+  const word = bf.word.trim(), country = bf.country.trim().toUpperCase()
+  if (!word) return
+  if (country && !/^[A-Z]{2}$/.test(country)) { bf.error = t('ad.tga.e.code'); return }
+  busy.value = true
+  try {
+    banned.value = (await post<{ banned: TgBanned[] }>('/admin/tg/banned', { country, word, note: bf.note.trim() })).banned
+    Object.assign(bf, { word: '', note: '' }); notice.value = t('ad.tga.done')
+  } catch (e) { bf.error = said(e) } finally { busy.value = false }
+}
+async function unban(b: TgBanned) {
+  if (busy.value || !confirm(t('ad.tga.b.remove_ask', { w: b.word }))) return
+  busy.value = true; error.value = ''
+  try { banned.value = (await del<{ banned: TgBanned[] }>(`/admin/tg/banned/${b.id}`)).banned; notice.value = t('ad.tga.done') } catch (e) { error.value = said(e) } finally { busy.value = false }
+}
+
+// ---- the changes of the floors (TG28) ----
+const lq = ref('PH')
+const rules = ref<TgRules | null>(null)
+async function loadLog() {
+  error.value = ''
+  try { rules.value = await get<TgRules>('/admin/tg/rules?country=' + encodeURIComponent(lq.value.trim().toUpperCase())) } catch (e) { error.value = (e as Error).message }
+}
+const kindName = (k: TgKind) => t('ad.tga.c.' + k)
+const at = (c: TgClick) => c.kind === 'search' ? t('ad.tga.k.at_search', { w: c.term, n: c.slot }) : c.kind === 'services' ? t('ad.tga.k.at_services', { n: c.slot }) : t('ad.tga.k.at', { n: c.slot })
+
 function loadTab() {
   notice.value = ''
   if (tab.value === 'setup') loadSetup()
   else if (tab.value === 'plans') loadPlans()
+  else if (tab.value === 'words') loadWords()
+  else if (tab.value === 'banned') loadBanned()
+  else if (tab.value === 'log') loadLog()
   else { if (route.query.plan) kq.plan = String(route.query.plan); loadClicks() }
 }
 onMounted(loadTab)
@@ -275,7 +368,9 @@ watch(tab, loadTab)
             <template v-for="p in plans?.plans ?? []" :key="p.id">
               <tr data-testid="atga-plan" :data-plan="p.id" :data-state="planState(p)">
                 <td><b>{{ p.merchant_name }}</b> <span class="muted small">#{{ p.merchant_id }}</span><div class="small muted">{{ p.branch_name }} · {{ p.brand_name }} · {{ t('ad.tga.k.plan') }} {{ p.id }}</div></td>
-                <td class="r">{{ money(p.nearby_bid, p.currency) }}</td>
+                <td class="r">{{ p.nearby_bid ? money(p.nearby_bid, p.currency) : '—' }}
+                  <div v-if="p.words?.length" class="small muted">{{ t('ad.tga.p.words', { n: p.words.length }) }}</div>
+                  <div v-if="p.services_bid" class="small muted">{{ t('ad.tga.p.services', { v: money(p.services_bid, p.currency) }) }}</div></td>
                 <td class="r">{{ money(p.daily_budget, p.currency) }}<div v-if="p.hours.length" class="small muted">{{ hours(p.hours) }}</div></td>
                 <td class="small">{{ t('ad.tga.p.today', { v: money(p.spent, p.currency), c: p.clicks, p: p.paid, s: p.shows }) }}</td>
                 <td><span class="tag" :class="{ ok: planState(p) === 'on', bad: planState(p) === 'paused', warn: planState(p) === 'stopped' }">{{ t('ad.tga.p.' + planState(p)) }}</span>
@@ -301,6 +396,94 @@ watch(tab, loadTab)
       <button v-if="plans?.more" class="btn small" @click="loadPlans(true)">{{ t('ad.tga.more') }}</button>
     </template>
 
+    <template v-else-if="tab === 'words'">
+      <p class="small muted" style="margin:0">{{ t('ad.tga.w.hint') }}</p>
+      <form class="row wrap" style="gap:8px;align-items:flex-end" @submit.prevent="loadWords()">
+        <div class="subtabs small">
+          <button v-for="k in (['review', 'ok', 'refused'] as const)" :key="k" type="button" :class="{ on: wq.status === k }" :data-testid="'atga-w-' + k" @click="wq.status = k; loadWords()">{{ t('ad.tga.w.s.' + k) }}</button>
+        </div>
+        <label class="field">{{ t('ad.tga.country_q') }}<input v-model="wq.country" maxlength="2" style="width:70px" /></label>
+        <button class="btn small primary">{{ t('ad.tga.go') }}</button>
+      </form>
+      <div class="card" style="padding:0;overflow:auto">
+        <table class="data" data-testid="atga-words">
+          <thead><tr><th>{{ t('ad.tga.w.c.word') }}</th><th>{{ t('ad.tga.w.c.who') }}</th><th class="r">{{ t('ad.tga.w.c.bid') }}</th><th>{{ t('ad.tga.w.c.alias') }}</th>
+            <th>{{ t('ad.tga.w.c.when') }}</th><th>{{ t('ad.tga.w.c.state') }}</th><th></th></tr></thead>
+          <tbody>
+            <template v-for="w in words?.words ?? []" :key="w.id">
+              <tr data-testid="atga-word" :data-term="w.term">
+                <td><b>{{ w.term }}</b></td>
+                <td>{{ w.merchant_name }} <span class="muted small">#{{ w.merchant_id }}</span><div class="small muted">{{ w.branch_name }} · {{ w.brand_name }} · {{ w.country }}</div></td>
+                <td class="r">{{ money(w.bid, w.currency) }}</td>
+                <td class="small">{{ w.alias.join('、') || '—' }}</td>
+                <td class="nowrap small">{{ when(w.created_at) }}</td>
+                <td class="small"><template v-if="w.why === 'brand'">{{ t('ad.tga.w.why_brand') }}</template><template v-else-if="w.why === 'banned'">{{ t('ad.tga.w.why_banned') }}</template>
+                  <template v-else-if="w.reviewed_at">{{ t('ad.tga.w.by', { b: w.reviewed_by || '—', d: when(w.reviewed_at) }) }}<div v-if="w.note" class="muted">{{ w.note }}</div></template><template v-else>—</template></td>
+                <td class="r nowrap">
+                  <button v-if="w.status !== 'ok' && w.why !== 'brand' && w.why !== 'banned'" class="btn small primary" :disabled="busy" data-testid="atga-w-yes" @click="lookAt(w, true)">{{ t('ad.tga.w.ok') }}</button>
+                  <button v-if="w.status !== 'refused'" class="btn small" data-testid="atga-w-no-open" @click="Object.assign(wa, { id: w.id, note: '', error: '' })">{{ t('ad.tga.w.refuse') }}</button>
+                </td>
+              </tr>
+              <tr v-if="wa.id === w.id"><td colspan="7">
+                <form class="row wrap" style="gap:8px;align-items:flex-end" data-testid="atga-w-no" @submit.prevent="lookAt(w, false)">
+                  <b style="width:100%">{{ t('ad.tga.w.refuse_h', { w: w.term }) }}</b>
+                  <label class="field grow">{{ t('ad.tga.w.why') }}<input v-model="wa.note" maxlength="200" data-testid="atga-w-note" /></label>
+                  <button class="btn primary" :disabled="busy" data-testid="atga-w-no-save">{{ t('ad.tga.w.refuse') }}</button><button type="button" class="btn" @click="wa.id = 0">{{ t('cancel') }}</button>
+                  <div v-if="wa.error" class="banner bad" style="width:100%">{{ wa.error }}</div>
+                </form></td></tr>
+            </template>
+            <tr v-if="words && !words.words.length"><td colspan="7" class="muted">{{ t('ad.tga.w.none') }}</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <button v-if="words?.more" class="btn small" @click="loadWords(true)">{{ t('ad.tga.more') }}</button>
+    </template>
+
+    <template v-else-if="tab === 'banned'">
+      <p class="small muted" style="margin:0">{{ t('ad.tga.b.hint') }}</p>
+      <form class="card row wrap" style="gap:8px;align-items:flex-end" data-testid="atga-ban" @submit.prevent="ban">
+        <label class="field">{{ t('ad.tga.b.country') }}<input v-model="bf.country" maxlength="2" style="width:120px;text-transform:uppercase" data-testid="atga-ban-cc" /></label>
+        <label class="field">{{ t('ad.tga.b.word') }}<input v-model="bf.word" maxlength="40" style="width:160px" data-testid="atga-ban-word" /></label>
+        <label class="field grow">{{ t('ad.tga.b.note') }}<input v-model="bf.note" maxlength="200" data-testid="atga-ban-note" /></label>
+        <button class="btn primary" :disabled="busy || !bf.word.trim()" data-testid="atga-ban-save">{{ t('ad.tga.b.add') }}</button>
+        <div v-if="bf.error" class="banner bad" style="width:100%" data-testid="atga-ban-error">{{ bf.error }}</div>
+      </form>
+      <div class="card" style="padding:0;overflow:auto">
+        <table class="data" data-testid="atga-banned">
+          <thead><tr><th>{{ t('ad.tga.b.word') }}</th><th>{{ t('ad.tga.c.country') }}</th><th>{{ t('ad.tga.b.note') }}</th><th>{{ t('ad.tga.l.c.who') }}</th><th>{{ t('ad.tga.w.c.when') }}</th><th></th></tr></thead>
+          <tbody>
+            <tr v-for="b in banned ?? []" :key="b.id" data-testid="atga-banned-word" :data-word="b.word">
+              <td><b>{{ b.word }}</b></td><td>{{ b.country || t('ad.tga.b.all') }}</td><td class="small">{{ b.note || '—' }}</td><td class="small">{{ b.by || '—' }}</td>
+              <td class="nowrap small">{{ when(b.created_at) }}</td>
+              <td class="r"><button class="btn small" :disabled="busy" data-testid="atga-unban" @click="unban(b)">{{ t('ad.tga.b.remove') }}</button></td>
+            </tr>
+            <tr v-if="banned && !banned.length"><td colspan="6" class="muted">{{ t('ad.tga.b.none') }}</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </template>
+
+    <template v-else-if="tab === 'log'">
+      <p class="small muted" style="margin:0">{{ t('ad.tga.l.hint') }}</p>
+      <form class="row wrap" style="gap:8px;align-items:flex-end" @submit.prevent="loadLog">
+        <label class="field">{{ t('ad.tga.c.country') }}<input v-model="lq" maxlength="2" style="width:70px;text-transform:uppercase" data-testid="atga-log-cc" /></label>
+        <button class="btn small primary">{{ t('ad.tga.go') }}</button>
+      </form>
+      <div class="card" style="padding:0;overflow:auto">
+        <table class="data" data-testid="atga-log">
+          <thead><tr><th>{{ t('ad.tga.l.c.when') }}</th><th>{{ t('ad.tga.l.c.who') }}</th><th>{{ t('ad.tga.l.c.what') }}</th><th>{{ t('ad.tga.l.c.start') }}</th><th>{{ t('ad.tga.l.c.note') }}</th></tr></thead>
+          <tbody>
+            <tr v-for="f in rules?.log ?? []" :key="f.id" data-testid="atga-log-row">
+              <td class="nowrap">{{ when(f.created_at) }}</td><td>{{ f.by || '—' }}</td>
+              <td>{{ t('ad.tga.l.what', { k: kindName(f.kind), f: money(f.floor, f.currency), m: money(f.min_daily, f.currency) }) }}</td>
+              <td class="nowrap">{{ when(f.starts_at) }}</td><td class="small">{{ f.note || '—' }}</td>
+            </tr>
+            <tr v-if="rules && !rules.log.length"><td colspan="5" class="muted">{{ t('ad.tga.l.none') }}</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </template>
+
     <template v-else-if="tab === 'clicks'">
       <form class="row wrap" style="gap:8px;align-items:flex-end" @submit.prevent="loadClicks()">
         <label class="field">{{ t('ad.tga.merchant_id') }}<input v-model="kq.merchant" inputmode="numeric" style="width:110px" data-testid="atga-k-merchant" /></label>
@@ -320,7 +503,7 @@ watch(tab, loadTab)
               <tr data-testid="atga-click" :data-click="c.id" :data-reason="c.reason || undefined" :data-charged="c.charged && !c.backed_at ? '1' : undefined">
                 <td class="nowrap">{{ when(c.at) }}</td>
                 <td><b>{{ c.merchant_name }}</b><div class="small muted">{{ c.brand_name }} · {{ t('ad.tga.k.plan') }} {{ c.plan_id }}</div></td>
-                <td class="nowrap">{{ t('ad.tga.k.at', { n: c.slot }) }}</td>
+                <td class="nowrap">{{ at(c) }}</td>
                 <td class="r">{{ money(c.bid, c.currency) }}</td>
                 <td class="nowrap small">{{ hundredths(c.quality) }} = {{ hundredths(c.e) }} × {{ hundredths(c.c) }} × {{ hundredths(c.r) }}</td>
                 <td class="r">{{ c.next_score ? tgScore(c.next_score) : t('ad.tga.k.nobody') }}</td>

@@ -75,6 +75,15 @@ func TgQuality(e, c, r int) int {
 	return int((p + 5000) / 10000)
 }
 
+// TgPoints is the quality the owner reads (TG24): q × 6, half up, on a
+// scale of 1 to 10 (no more than 10). Only shown: the auction uses q.
+func TgPoints(quality int) int {
+	if quality <= 0 {
+		return 0
+	}
+	return max(1, min(10, (quality*6+50)/100))
+}
+
 // TgScore is the bid times the quality (TG25).
 func TgScore(bid int64, quality int) int64 { return bid * int64(quality) }
 

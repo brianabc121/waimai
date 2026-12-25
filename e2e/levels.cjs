@@ -192,6 +192,9 @@ await admin.fill(tid('lv-min-2'), '22')
 await admin.waitForSelector(tid('lv-dirty'))
 expect(await admin.isDisabled(tid('lv-save')), 'no saving before "试算"')
 await admin.click(tid('lv-try'))
+// it can be saved once these rules' own answer is there: until then the page
+// still shows the trial of 55 above, when anybody had points by then
+await admin.waitForSelector(`${tid('lv-save')}:not([disabled])`, { timeout: 60000 })
 await admin.waitForSelector(tid('lv-try-out'))
 expect(await num(admin, tid('lv-try-out'), 'data-customers') >= 1 && await num(admin, tid('lv-try-ups'), 'data-n') >= 1, 'the customer is among those who go up')
 expect(await num(admin, `${tid('lv-try-level')}[data-n="2"]`, 'data-after') >= 1, 'Lv2 has people after')

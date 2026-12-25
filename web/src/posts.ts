@@ -61,11 +61,16 @@ export interface FeedPost {
   area?: string; km?: number
   // a store's post to some of its fans' groups only, and (the store's own list) which (PROFILE_MOMENTS_DESIGN §7.4)
   audience?: 'groups'; groups?: { id: number; name: string }[]
+  // the reader follows who wrote it (docs/FOLLOW_DESIGN.md GS44, GS45). On the page "关注": tucked, one of
+  // more than three in a row of the same account ("还发了 N 条", GS28); no_delivery, its store does not
+  // bring orders to where the reader is (GS31)
+  followed?: boolean; tucked?: boolean; no_delivery?: boolean
 }
 // people who saw, opened, went to the store; finished orders within 24 hours and their total
 export interface PostStats { views: number; opens: number; enters: number; orders: number; amount: number }
 // meetups: the store page's first page, the brand's own meetups to come (docs/MEETUP_DESIGN.md §9, at most 6)
-export interface FeedPage { posts: FeedPost[]; more: boolean; brand?: PostFace; meetups?: MeetupCard[] }
+// numbers: the line over the store page's posts, 粉丝 · 动态 · 获赞 (docs/FOLLOW_DESIGN.md GS50), on its first page
+export interface FeedPage { posts: FeedPost[]; more: boolean; brand?: PostFace; meetups?: MeetupCard[]; numbers?: { followers: number; posts: number; likes: number } }
 export interface StorePostWeek { posts: number; likes: number; comments: number; views: number; orders: number; amount: number }
 // reach: where its posts show in the plaza, or that the store is not on the map (PLAZA_RADIUS_DESIGN §12)
 export interface PlazaReach { city: string; radius_km: number; located: boolean }

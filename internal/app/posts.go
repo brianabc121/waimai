@@ -132,6 +132,9 @@ type FeedPost struct {
 	// Tucked: on the page "关注", one of more than three in a row of the
 	// same account; the page shows "还有 N 条" in their place (GS28)
 	Tucked bool `json:"tucked,omitempty"`
+	// NoDelivery: on the page "关注", a store's post whose store brings
+	// orders, but not to where the reader is: "不在配送范围" beside "进店" (GS31)
+	NoDelivery bool `json:"no_delivery,omitempty"`
 	// the store's own list: what the platform decided, and the appeal
 	Action *PostAction `json:"action,omitempty"`
 	// Stats: what it brought, for its store's list (§5.3)
@@ -1216,6 +1219,17 @@ type FeedPage struct {
 	// Meetups: on the store page's first page, the brand's own meetups to
 	// come that anyone may see, the soonest first (近期活动, docs/MEETUP_DESIGN.md §15)
 	Meetups []*MeetupCard `json:"meetups,omitempty"`
+	// Numbers: on the store page's first page, the line over the brand's
+	// posts: 粉丝 · 动态 · 获赞 (docs/FOLLOW_DESIGN.md GS50)
+	Numbers *StoreNumbers `json:"numbers,omitempty"`
+}
+
+// StoreNumbers are a brand's followers, the posts anyone may read and the
+// likes those have.
+type StoreNumbers struct {
+	Followers int `json:"followers"`
+	Posts     int `json:"posts"`
+	Likes     int `json:"likes"`
 }
 
 func postsOf(ps []*postRow) []FeedPost {
@@ -1275,6 +1289,14 @@ func (a *App) StoreFeed(ctx context.Context, slug string, brandID int64, v PostV
 		if out.Meetups, err = a.brandMeetups(ctx, br.ID, v.CustomerID); err != nil {
 			return nil, err
 		}
+		n := StoreNumbers{}
+		if err := a.DB.QueryRow(ctx, `SELECT `+storeFollowersSQL+`,
+				(SELECT count(*) FROM posts p WHERE p.brand_id = br.id AND p.author='brand' AND p.status='published' AND `+brandPublicSQL+`),
+				(SELECT coalesce(sum(p.likes), 0) FROM posts p WHERE p.brand_id = br.id AND p.author='brand' AND p.status='published' AND `+brandPublicSQL+`)
+			FROM brands br WHERE br.id = $1`, br.ID).Scan(&n.Followers, &n.Posts, &n.Likes); err != nil {
+			return nil, err
+		}
+		out.Numbers = &n
 	}
 	return out, nil
 }
