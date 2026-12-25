@@ -9,7 +9,7 @@
 > - 按城市看改成看城市中心 100 公里内，见 [PLAZA_RADIUS_DESIGN.md](PLAZA_RADIUS_DESIGN.md)
 > - 广场分成动态、新闻、二手闲置、求职招聘几个频道（PR #244、#252）；电脑版见 [PLAZA_PC_DESIGN.md](PLAZA_PC_DESIGN.md)
 > - 2026-12-24 加第五个频道“活动”（附近活动召集），活动帖在动态里整张卡就是活动，见 [MEETUP_DESIGN.md](MEETUP_DESIGN.md)（PR #666）
-> - 2026-12-25 加第六个频道“黄页”（附近的商家、服务和机构，排最后，`/directory`），手机频道间距 24 改 20；黄页的帖子不进动态，见 [YELLOW_PAGES_DESIGN.md](YELLOW_PAGES_DESIGN.md) 第 22 节（PR #725）
+> - 2026-12-25 加第六个频道“黄页”（附近的商家、服务和机构，排最后，`/directory`），手机频道间距 24 改 20；黄页的帖子不进动态，见 [YELLOW_PAGES_DESIGN.md](YELLOW_PAGES_DESIGN.md) 第 22 节（PR #733）
 > - 第 9.1 节个人主页的三列方格换成朋友圈相册时间线，加主页封面和签名；群里点头像先出资料卡，见 [PROFILE_MOMENTS_DESIGN.md](PROFILE_MOMENTS_DESIGN.md)（PR #569）
 > - 代码审查 21f1e0c 第 6 批（2026-12-22，PR #618）：编辑店铺动态不改它的语言和“给谁看”；带置顶的定时动态通过编辑发出去也把原来那条的置顶接过来；广场列表翻页按服务器给过多少条来要，一页什么都没给就到头；解除拉黑的人、取消隐藏的店的动态不再过后从列表里拿掉；品牌页换品牌读取失败显示“没读出来”和重试
 > - 拼单发到广场（2026-12-23）：广场多一个话题“拼单”，商家和顾客能把拼单发成帖子（带拼单卡片，别人评论、点卡片加入），拼单帖每店每个广场日另外 2 条，不占店铺那 1 条，见 [MERCHANT_GROUP_ORDER_DESIGN.md](MERCHANT_GROUP_ORDER_DESIGN.md) 第 21 节
