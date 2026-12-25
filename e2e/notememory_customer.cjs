@@ -136,12 +136,26 @@ expect(['少放辣', '分开打包', '放门口', '不用敲门'].every(s => row
 expect(/写过 2 次/.test(await page.locator(`${box} ${tid('nm-row')}`, { hasText: '少放辣' }).innerText()), '少放辣 written twice')
 expect(await page.locator(`${box} ${tid('nm-keep')}[aria-checked=true]`).count() === 1, '记住我写的备注 starts on')
 await shot('nmc-04-manage')
+// the answer to ✕ is slow, and 记住我写的备注 is turned off before it is
+// there: it still had the other three, and coming last it brought them back
+const slow = async r => {
+  if (r.request().method() !== 'DELETE') return r.fallback()
+  const answer = await r.fetch()
+  await new Promise(done => setTimeout(done, 1200))
+  await r.fulfill({ response: answer })
+}
+await page.route('**/api/v1/customer/note-memory', slow)
+const dropped = page.waitForResponse(r => r.request().method() === 'DELETE' && r.url().endsWith('/customer/note-memory'))
 await page.locator(`${box} ${tid('nm-row')}`, { hasText: '分开打包' }).locator(tid('nm-del')).click()
 await page.locator(`${box} ${tid('nm-row')}`, { hasText: '分开打包' }).waitFor({ state: 'detached' })
 expect(!(await texts(mine(sheet))).includes('分开打包'), '分开打包 still offered after ✕')
 await page.click(`${box} ${tid('nm-keep')}`)
 await page.locator(`${box} ${tid('nm-empty')}`).filter({ hasText: '已关闭' }).waitFor()
 expect(await page.locator(`${box} ${tid('nm-row')}`).count() === 0, 'turned off, rows left')
+await dropped
+await page.unroute('**/api/v1/customer/note-memory', slow)
+await page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))))
+expect(await page.locator(`${box} ${tid('nm-row')}`).count() === 0, 'turned off, the answer to ✕ brought the others back')
 await shot('nmc-05-off')
 await page.click(`${box} ${tid('nm-close')}`)
 expect(await page.locator(`${sheet} ${tid('note-memory')}`).count() === 0, 'turned off, the sheet still offers phrases')

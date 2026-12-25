@@ -199,6 +199,19 @@ expect(await bottle.locator(tid('fc-more')).isDisabled(), 'no more back than cam
 await bottle.locator(tid('fc-less')).click()
 await sheet.locator(tid('fc-doc-note')).filter({ hasText: orderNo }).waitFor()
 await desk.screenshot({ path: `${SHOTS}/sb-07-close-dialog.png` })
+// the order changed meanwhile: said, read again, and the next press goes out
+// with the order as it is (it kept the old one: refused every time)
+const closeAsk = u => /\/merchant\/orders\/\d+\/close-failed$/.test(u.pathname)
+let turned = 0
+const changed = r => r.request().method() === 'POST' && !turned++
+  ? r.fulfill({ status: 409, json: { error: { code: 'VERSION_CONFLICT', message: 'the order changed, reload and retry' } } }) : r.fallback()
+await desk.route(closeAsk, changed)
+const reread = desk.waitForResponse(r => r.request().method() === 'GET' && /\/merchant\/orders\/\d+$/.test(new URL(r.url()).pathname), { timeout: 10000 })
+await sheet.locator(tid('fc-go')).click()
+await reread
+await sheet.locator(tid('fc-error')).filter({ hasText: '已刷新' }).waitFor()
+await desk.unroute(closeAsk, changed)
+await sheet.locator(`${tid('fc-go')}:enabled`).waitFor()
 await sheet.locator(tid('fc-go')).click()
 await sheet.waitFor({ state: 'detached' })
 await row.waitFor({ state: 'detached' })
