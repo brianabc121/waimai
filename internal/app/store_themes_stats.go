@@ -50,9 +50,14 @@ const (
 	// blocked a template for every store (review 21f1e0c B31+B32-2, B39-1).
 	// Fewer addresses than this is told to the platform and blocks nothing.
 	themeWatchSources = 5
-	// themeSourcesKept: the addresses kept an hour and template, no more
-	// than the watch has any use for
-	themeSourcesKept = 64
+	// themeSourceBad: the broken opens of one address the watch counts, an
+	// hour and template version: the rest of what it tells of are written
+	// down but block nothing (review d70f746 B38…-6: five guests' broken
+	// opens and one made-up beacon of fifty took a template off every store)
+	themeSourceBad = 3
+	// themeSourcesKept: the addresses kept an hour and template, no more; a
+	// broken open told of by one more is not counted by the watch
+	themeSourcesKept = 4096
 )
 
 // ThemeBeacon is what a store page's shell sends: for each template version
@@ -83,7 +88,9 @@ type themeStatKey struct {
 
 type themeTally struct {
 	opens, errors, fallbacks, adds, checkouts int
-	ms                                        [len(ThemeMsBuckets) + 1]int
+	// counted: the broken ones as the watch counts them (themeSourceBad)
+	counted int
+	ms      [len(ThemeMsBuckets) + 1]int
 }
 
 func (t *themeTally) add(o *themeTally) {
@@ -92,6 +99,7 @@ func (t *themeTally) add(o *themeTally) {
 	t.fallbacks += o.fallbacks
 	t.adds += o.adds
 	t.checkouts += o.checkouts
+	t.counted += o.counted
 	for i := range t.ms {
 		t.ms[i] += o.ms[i]
 	}
@@ -106,8 +114,8 @@ type ThemeStats struct {
 	// bad: the addresses that told of a broken open of a template version
 	// this hour and the one before, as a number made of each with salt (the
 	// addresses themselves are not kept, here or in the database: only how
-	// many there were)
-	bad  map[themeStatKey]map[uint64]struct{}
+	// many there were), and how many of its broken opens were counted
+	bad  map[themeStatKey]map[uint64]int
 	salt [8]byte
 	// Now is the clock (tests set it)
 	Now func() time.Time
@@ -118,7 +126,7 @@ func (a *App) NewThemeStats(logf func(string, ...any)) *ThemeStats {
 	if logf == nil {
 		logf = log.Printf
 	}
-	s := &ThemeStats{app: a, logf: logf, counts: map[themeStatKey]*themeTally{}, bad: map[themeStatKey]map[uint64]struct{}{}, Now: time.Now}
+	s := &ThemeStats{app: a, logf: logf, counts: map[themeStatKey]*themeTally{}, bad: map[themeStatKey]map[uint64]int{}, Now: time.Now}
 	_, _ = rand.Read(s.salt[:])
 	return s
 }
@@ -183,20 +191,23 @@ func (s *ThemeStats) NoteFrom(b ThemeBeacon, addr string) int {
 		told[d.Key] = true
 		k := themeStatKey{d.Key, d.Version, hour}
 		s.mu.Lock()
+		if bad := max(e.Errors, e.Fallbacks); bad > 0 {
+			from := s.bad[k]
+			if from == nil {
+				from = map[uint64]int{}
+				s.bad[k] = from
+			}
+			src := s.source(addr)
+			had, known := from[src]
+			if known || len(from) < themeSourcesKept {
+				t.counted = min(bad, themeSourceBad-had)
+				from[src] = had + t.counted
+			}
+		}
 		if c := s.counts[k]; c != nil {
 			c.add(t)
 		} else {
 			s.counts[k] = t
-		}
-		if e.Errors > 0 || e.Fallbacks > 0 {
-			from := s.bad[k]
-			if from == nil {
-				from = map[uint64]struct{}{}
-				s.bad[k] = from
-			}
-			if len(from) < themeSourcesKept {
-				from[s.source(addr)] = struct{}{}
-			}
 		}
 		s.mu.Unlock()
 		kept++
@@ -232,14 +243,14 @@ func (s *ThemeStats) Flush(ctx context.Context) error {
 	for k, c := range counts {
 		// bad_sources: the most any one server counted (the same address at
 		// two servers is not counted twice)
-		b.Queue(`INSERT INTO theme_stats_hourly AS t (theme, version, hour, opens, errors, fallbacks, adds, checkouts, ms, bad_sources)
-			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)
+		b.Queue(`INSERT INTO theme_stats_hourly AS t (theme, version, hour, opens, errors, fallbacks, adds, checkouts, ms, bad_sources, bad_counted)
+			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)
 			ON CONFLICT (theme, version, hour) DO UPDATE SET opens = t.opens + excluded.opens, errors = t.errors + excluded.errors,
 				fallbacks = t.fallbacks + excluded.fallbacks, adds = t.adds + excluded.adds, checkouts = t.checkouts + excluded.checkouts,
 				ms = ARRAY(SELECT coalesce(t.ms[i], 0) + coalesce(excluded.ms[i], 0)
 					FROM generate_series(1, greatest(cardinality(t.ms), cardinality(excluded.ms))) i ORDER BY i),
-				bad_sources = greatest(t.bad_sources, excluded.bad_sources)`,
-			k.theme, k.version, k.hour, c.opens, c.errors, c.fallbacks, c.adds, c.checkouts, c.ms[:], sources[k])
+				bad_sources = greatest(t.bad_sources, excluded.bad_sources), bad_counted = t.bad_counted + excluded.bad_counted`,
+			k.theme, k.version, k.hour, c.opens, c.errors, c.fallbacks, c.adds, c.checkouts, c.ms[:], sources[k], c.counted)
 	}
 	if err := s.app.DB.SendBatch(ctx, b).Close(); err != nil {
 		s.mu.Lock()
@@ -448,6 +459,11 @@ func (al ThemeAlert) Text() string {
 		return fmt.Sprintf("店铺模板 %s %s 自动停用：%d 次打开里 %d 次出错换成了经典（%s），%d 家店退回经典",
 			name, al.Version, factInt(f, "opens"), factInt(f, "bad"), share(factInt(f, "bad"), factInt(f, "opens")), factInt(f, "stores"))
 	case "few_sources":
+		if factInt(f, "sources") >= factInt(f, "need") {
+			// enough addresses, but most of it told by few of them
+			return fmt.Sprintf("店铺模板 %s %s：%d 次打开里 %d 次出错（%s），但大多来自个别网络地址（每个地址最多算 %d 次，只算 %d 次），可能是伪造的上报：没有自动停用，请看一下",
+				name, al.Version, factInt(f, "opens"), factInt(f, "bad"), share(factInt(f, "bad"), factInt(f, "opens")), factInt(f, "each"), factInt(f, "counted"))
+		}
 		return fmt.Sprintf("店铺模板 %s %s：%d 次打开里 %d 次出错（%s），但出错只来自 %d 个网络地址（不到 %d 个），可能是伪造的上报：没有自动停用，请看一下",
 			name, al.Version, factInt(f, "opens"), factInt(f, "bad"), share(factInt(f, "bad"), factInt(f, "opens")), factInt(f, "sources"), factInt(f, "need"))
 	case "conversion":
@@ -485,6 +501,7 @@ func (a *App) ThemeWatchAt(ctx context.Context, now time.Time) (int, error) {
 			key, version   string
 			opens, e, f    int
 			sources        int
+			counted        int
 			adds, checkout int
 		}
 		var list []watched
@@ -496,10 +513,10 @@ func (a *App) ThemeWatchAt(ctx context.Context, now time.Time) (int, error) {
 			// the addresses of the two hours are not added up: the same ones
 			// may have told in both
 			err := tx.QueryRow(ctx, `SELECT coalesce(sum(s.opens), 0), coalesce(sum(s.errors), 0), coalesce(sum(s.fallbacks), 0),
-					coalesce(max(s.bad_sources), 0)
+					coalesce(max(s.bad_sources), 0), coalesce(sum(s.bad_counted), 0)
 				FROM themes t JOIN theme_stats_hourly s ON s.theme = t.key AND s.version = $2
 				WHERE t.key = $1 AND t.state IN ('trial', 'listed') AND s.hour >= $3 AND (t.watch_from IS NULL OR s.hour >= t.watch_from)`,
-				d.Key, d.Version, hour.Add(-time.Hour)).Scan(&w.opens, &w.e, &w.f, &w.sources)
+				d.Key, d.Version, hour.Add(-time.Hour)).Scan(&w.opens, &w.e, &w.f, &w.sources, &w.counted)
 			if err != nil {
 				return err
 			}
@@ -510,11 +527,12 @@ func (a *App) ThemeWatchAt(ctx context.Context, now time.Time) (int, error) {
 			if w.opens < themeWatchOpens || bad*100 <= w.opens*themeWatchBadPct {
 				continue
 			}
-			if w.sources < themeWatchSources {
-				// broken by the counts, told by too few to believe: the
-				// platform is told and looks, nothing is blocked
+			if w.sources < themeWatchSources || w.counted*100 <= w.opens*themeWatchBadPct {
+				// broken by the counts, told by too few to believe, or most
+				// of it by one: the platform is told and looks, nothing is
+				// blocked
 				facts, _ := json.Marshal(map[string]any{"opens": w.opens, "errors": w.e, "fallbacks": w.f, "bad": bad, "sources": w.sources,
-					"need": themeWatchSources})
+					"need": themeWatchSources, "counted": w.counted, "each": themeSourceBad})
 				tag, err := tx.Exec(ctx, `INSERT INTO theme_alerts (theme, version, kind, hour, facts) VALUES ($1,$2,'few_sources',$3,$4)
 					ON CONFLICT (theme, kind, hour) DO NOTHING`, w.key, w.version, hour, facts)
 				if err != nil {

@@ -134,11 +134,11 @@ func (a *App) GoLink(ctx context.Context, code string, customerID int64, lang st
 }
 
 // gorderNick checks a name taken for a group order (FX5): 2 to 12
-// characters, none the community's words keep out, nor a name kept for the
-// platform.
+// characters that can be seen, none the community's words keep out, nor a
+// name kept for the platform.
 func (a *App) gorderNick(ctx context.Context, nick string) (string, error) {
-	nick = strings.Join(strings.Fields(nick), " ")
-	if n := utf8.RuneCountInString(nick); n < gorderNickMin || n > gorderNickMax {
+	nick = strings.Join(strings.Fields(noInvisible(nick)), " ")
+	if n := utf8.RuneCountInString(nick); shownRunes(nick) < gorderNickMin || n > gorderNickMax {
 		return "", ErrD(http.StatusUnprocessableEntity, "GORDER_NICK", "a name for the group order is 2 to 12 characters", map[string]any{"min": gorderNickMin, "max": gorderNickMax})
 	}
 	if err := a.ownTextOK(ctx, nick, gorderNickMax, true); err != nil {
@@ -204,14 +204,15 @@ func (a *App) GoJoin(ctx context.Context, customerID int64, code, nick, lang str
 
 // gorderNickSet keeps the name one of a group order takes for it (FX6).
 func gorderNickSet(ctx context.Context, tx pgx.Tx, st *gorderSeat, nick string) error {
+	// 'link' lets one add goods, and is only GoJoin's to give, which looks at
+	// the link: written here for one who had left the group, a new name put
+	// them back into it (review d70f746 B42-2)
 	via := "group"
 	switch {
 	case st.p != nil:
 		via = st.p.via
 	case st.starter():
 		via = "start"
-	case !st.member:
-		via = "link"
 	}
 	if _, err := tx.Exec(ctx, `INSERT INTO group_cart_people (cart_id, customer_id, via, nick) VALUES ($1, $2, $3, $4)
 		ON CONFLICT (cart_id, customer_id) DO UPDATE SET nick = EXCLUDED.nick`, st.c.id, st.me, via, nick); err != nil {
@@ -297,8 +298,10 @@ func (a *App) GroupOrderNewLink(ctx context.Context, customerID, cartID int64, l
 
 // GroupOrderOut is its starter putting one of a group order out of it,
 // until it is ordered (FX7): what they added is gone, and neither its link
-// nor its group lets them in again. pos is where they stand in it.
-func (a *App) GroupOrderOut(ctx context.Context, customerID, cartID int64, pos int, lang string) (*GOrderView, error) {
+// nor its group lets them in again. pos is where they stand in it; came,
+// instead, one of those with nothing in it (GOrderView.Came), who could not
+// be put out and still held one of the link's seats (review d70f746 B42-3).
+func (a *App) GroupOrderOut(ctx context.Context, customerID, cartID int64, pos int, came int64, lang string) (*GOrderView, error) {
 	err := a.inTx(ctx, func(tx pgx.Tx) error {
 		st, err := a.gorderStarter(ctx, tx, customerID, cartID)
 		if err != nil {
@@ -307,12 +310,20 @@ func (a *App) GroupOrderOut(ctx context.Context, customerID, cartID int64, pos i
 		if !st.c.live() {
 			return errGOrderOver
 		}
-		if pos <= 0 {
-			return ErrValidation("the starter cannot put themselves out")
-		}
 		var whose int64
-		err = tx.QueryRow(ctx, `DELETE FROM group_cart_payers WHERE cart_id = $1 AND pos = $2 AND customer_id <> $3 RETURNING customer_id`,
-			cartID, pos, customerID).Scan(&whose)
+		if came != 0 {
+			err = tx.QueryRow(ctx, `SELECT customer_id FROM group_cart_people WHERE cart_id = $1 AND id = $2 AND customer_id <> $3
+				AND out_at IS NULL`, cartID, came, customerID).Scan(&whose)
+			if err == nil {
+				// what they added since the starter looked goes with them
+				_, err = tx.Exec(ctx, `DELETE FROM group_cart_payers WHERE cart_id = $1 AND customer_id = $2`, cartID, whose)
+			}
+		} else if pos <= 0 {
+			return ErrValidation("the starter cannot put themselves out")
+		} else {
+			err = tx.QueryRow(ctx, `DELETE FROM group_cart_payers WHERE cart_id = $1 AND pos = $2 AND customer_id <> $3 RETURNING customer_id`,
+				cartID, pos, customerID).Scan(&whose)
+		}
 		if isNoRows(err) {
 			return ErrNotFound
 		}

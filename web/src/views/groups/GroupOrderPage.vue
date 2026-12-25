@@ -9,8 +9,8 @@ import { useRouter } from 'vue-router'
 import { money, mn, t } from '../../i18n'
 import { whenShort } from '../../groups'
 import {
-  cancelGroupOrder, closeGroupOrder, gorderError, gorderLine, groupOrder, markGroupPaid, putOutOfGroupOrder, removeGroupLine, setGroupNick,
-  type GOrderLine, type GOrderPerson, type GOrderView,
+  cancelGroupOrder, closeGroupOrder, gorderError, gorderLine, groupOrder, markGroupPaid, putGuestOut, putOutOfGroupOrder, removeGroupLine, setGroupNick,
+  type GOrderGuest, type GOrderLine, type GOrderPerson, type GOrderView,
 } from '../../groupOrders'
 import { gorderShows } from '../../gorderState'
 import { savedRows } from '../../itemRows'
@@ -30,6 +30,8 @@ const live = computed(() => v.value?.state === 'open' || v.value?.state === 'clo
 const ordered = computed(() => gorderShows(v.value).ordered)
 // the order was refused or cancelled: nobody owes anything
 const dead = computed(() => gorderShows(v.value).dead)
+// on a treat the amounts are its starter's alone (FX10; the server sends 0)
+const hidden = computed(() => !!v.value?.treat && !v.value.starter)
 const rows = (l: GOrderLine) => savedRows({ options: l.options ?? [], note: l.note, note_tags: l.note_tags }, customerWords(cur.value))
 
 async function load() {
@@ -74,6 +76,9 @@ const back = computed(() => v.value?.group_id ? `/groups/${v.value.group_id}` : 
 async function putOut(p: GOrderPerson) {
   if (window.confirm(t('ug.go.out_ask', { name: p.name }))) await act(() => putOutOfGroupOrder(gid.value, p.pos))
 }
+async function guestOut(g: GOrderGuest) {
+  if (window.confirm(t('ug.go.out_ask', { name: g.name }))) await act(() => putGuestOut(gid.value, g.id))
+}
 async function rename() {
   const n = window.prompt(t('ug.go.nick_ask'), v.value?.my_nick ?? '')
   if (n != null && n.trim() && n.trim() !== v.value?.my_nick) await act(() => setGroupNick(gid.value, n.trim()))
@@ -101,7 +106,7 @@ async function rename() {
       <!-- the order, once placed -->
       <div v-if="v.order" class="card gop-order" data-testid="gop-order">
         <div class="row between"><b>{{ t('ug.go.order_no', { no: v.order.public_no }) }}</b><span class="ug-tag" data-testid="gop-order-status">{{ t('s.' + v.order.status) }}</span></div>
-        <div class="gop-sum"><span>{{ t('ug.go.order_total', { amt: money(v.order.total, cur) }) }}</span>
+        <div v-if="!hidden" class="gop-sum"><span>{{ t('ug.go.order_total', { amt: money(v.order.total, cur) }) }}</span>
           <span v-if="v.order.refunded" data-testid="gop-refunded">{{ t('ug.go.refunded', { amt: money(v.order.refunded, cur) }) }}</span></div>
         <p v-if="dead" class="small muted" data-testid="gop-dead">{{ t('ug.go.dead') }}</p>
         <div v-else-if="v.treat" class="gop-mine" data-testid="gop-due">{{ v.starter ? t('ug.go.treat_you') : t('ug.go.treat_line', { name: v.starter_name }) }}</div>
@@ -121,7 +126,7 @@ async function rename() {
             <b>{{ t(p.starter ? 'ug.go.own_part' : 'ug.go.due', { amt: money(p.due, cur) }) }}</b>
             <small v-if="p.was != null" data-testid="gop-person-was">{{ t('ug.go.was', { amt: money(p.was, cur) }) }}</small>
           </span>
-          <span v-else-if="!ordered && p.lines.length" class="gop-amt"><b>{{ t('ug.go.sub', { amt: money(p.subtotal, cur) }) }}</b></span>
+          <span v-else-if="!ordered && p.lines.length && (!hidden || p.me)" class="gop-amt"><b>{{ t('ug.go.sub', { amt: money(p.subtotal, cur) }) }}</b></span>
         </div>
         <button v-if="live && v.starter && !p.starter" type="button" class="btn link small gop-out" :disabled="busy" data-testid="gop-out" @click="putOut(p)">{{ t('ug.go.out') }}</button>
         <p v-if="!p.lines.length" class="small muted">{{ t('ug.go.none_yet') }}</p>
@@ -130,7 +135,7 @@ async function rename() {
             <span class="nm"><span class="t">{{ mn(l) }}</span><i v-if="l.gift" class="ug-tag new">{{ t('ug.go.gift') }}</i><i v-if="l.gone" class="ug-tag bad">{{ t('ug.go.gone') }}</i>
               <i v-else-if="l.back" class="ug-tag bad">{{ t('ug.go.back_n', { n: l.back }) }}</i></span>
             <span class="qty">×{{ l.qty }}</span>
-            <span class="amt">{{ money(l.line_total, cur) }}</span>
+            <span v-if="!hidden || p.me && !ordered" class="amt" data-testid="gop-line-amt">{{ money(l.line_total, cur) }}</span>
             <button v-if="live && v.starter && l.id" type="button" class="btn link small" :disabled="busy" data-testid="gop-remove" @click="remove(l)">{{ t('ug.go.remove') }}</button>
           </div>
           <ItemRows :rows="rows(l)" tid="gop" />
@@ -143,7 +148,13 @@ async function rename() {
         </div>
       </div>
 
-      <div v-if="!ordered" class="card gop-total">
+      <div v-if="v.came?.length" class="card gop-came" data-testid="gop-came">
+        <small class="muted">{{ t('ug.go.came') }}</small>
+        <div v-for="g in v.came" :key="g.id" class="row between"><span>{{ g.name }}</span>
+          <button type="button" class="btn link small" :disabled="busy" data-testid="gop-guest-out" @click="guestOut(g)">{{ t('ug.go.out') }}</button></div>
+      </div>
+
+      <div v-if="!ordered && !hidden" class="card gop-total">
         <b data-testid="gop-subtotal">{{ t('ug.go.total_now', { amt: money(v.subtotal, cur) }) }}</b>
         <small class="muted">{{ t('ug.go.total_hint') }}</small>
       </div>
@@ -166,6 +177,7 @@ async function rename() {
 .goc-ph { display: grid; place-items: center; background: #ead9cc; color: #6b5a4c; font-weight: 700; }
 .gop-note { margin: 0; overflow-wrap: anywhere; }
 .gop-state { font-weight: 600; }
+.gop-came { display: grid; gap: 6px; }
 .gop-treat { font-weight: 600; color: var(--red); }
 .gop-nick { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; color: var(--muted); }
 .gop-out { justify-self: end; margin-top: -6px; }

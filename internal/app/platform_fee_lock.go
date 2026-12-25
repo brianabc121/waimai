@@ -478,9 +478,12 @@ func feeEventText(e feeEvent, tz string) (zh, en, short string) {
 		short = fmt.Sprintf("%s，店铺已恢复。%s: the store works again.", how, howEn)
 	case "pass":
 		at := feeWhen(e.Until, tz)
-		zh = fmt.Sprintf("【平台服务费】平台已临时放行到 %s：%s。到时还没付清，店铺只能查看。现在欠 %s。%s", at, e.Note, due, where)
-		en = fmt.Sprintf("[Platform service fee] The platform lets the store work until %s: %s. Unpaid by then, it can only be looked at. You owe %s now. %s",
-			at, e.Note, due, whereEn)
+		// why (e.Note) is the platform's own: its form says the merchant does
+		// not see it, and the store's page does not show it (feeLockView;
+		// review d70f746 B44-4)
+		zh = fmt.Sprintf("【平台服务费】平台已临时放行到 %s，到时还没付清，店铺只能查看。现在欠 %s。%s", at, due, where)
+		en = fmt.Sprintf("[Platform service fee] The platform lets the store work until %s. Unpaid by then, it can only be looked at. You owe %s now. %s",
+			at, due, whereEn)
 	case "pass_off", "pass_end":
 		how, howEn := "临时放行已到期", "The time the platform let the store work is over"
 		if e.Kind == "pass_off" {

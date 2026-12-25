@@ -142,6 +142,10 @@ function forget() {
   Object.assign(f, blank())
   chk.value = null; aiStyle.value = []; card.k = -1; view.value = 'write'; side.value = 'check'; sheet.mode = null; kept.value = null
   state.error = ''; state.loaded = false; state.missed = 0
+  // the link to look at the one before, copied from here, showed that one (review d70f746 F24-12)
+  Object.assign(pvLink, { url: '', until: '', busy: false, copied: false })
+  Object.assign(diff, { title: '', from: null, to: null })
+  selected.value = ''; fixing.clear()
   clearTimeout(timer)
 }
 watch(() => props.id, async v => {

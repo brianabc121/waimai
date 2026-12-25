@@ -180,13 +180,16 @@ type StatsWasteDay struct {
 }
 
 // StatsGoods is, for a store keeping no stock, the goods of the failed
-// deliveries closed and of the voids after made, at what they sold for.
+// deliveries closed and of the voids after made, at what they sold for: of
+// the orders of the brands the person works on, and the amounts only for one
+// who may see takings, as the other two pages (review d70f746 B37-5). The
+// raw stock's figures are the whole store's: a stock item is of no brand.
 type StatsGoods struct {
-	FailOrders   int   `json:"fail_orders"`
-	FailPortions int   `json:"fail_portions"`
-	FailValue    int64 `json:"fail_value"`
-	VoidPortions int   `json:"void_portions"`
-	VoidValue    int64 `json:"void_value"`
+	FailOrders   int    `json:"fail_orders"`
+	FailPortions int    `json:"fail_portions"`
+	FailValue    *int64 `json:"fail_value"`
+	VoidPortions int    `json:"void_portions"`
+	VoidValue    *int64 `json:"void_value"`
 }
 
 // wasteKinds are the moves of a waste or an undoing of one.
@@ -409,17 +412,21 @@ func (a *App) StoreWasteStats(ctx context.Context, u *User, branchID int64, peri
 	}
 
 	if !stock {
-		g := &StatsGoods{}
+		g, brands := &StatsGoods{}, statsBrands(u, branchID)
+		var failed, voided int64
 		if err := a.DB.QueryRow(ctx, `SELECT count(DISTINCT o.id), COALESCE(sum(oi.qty), 0), COALESCE(sum(oi.line_total), 0)
 			FROM orders o JOIN order_items oi ON oi.order_id = o.id AND oi.prep_status <> 'cancelled'
-			WHERE o.branch_id=$1 AND `+failClosedSQL+` AND o.closed_at >= $2 AND o.closed_at < $3`,
-			branchID, p.from, p.to).Scan(&g.FailOrders, &g.FailPortions, &g.FailValue); err != nil {
+			WHERE o.branch_id=$1 AND `+failClosedSQL+` AND o.closed_at >= $2 AND o.closed_at < $3`+brandOrders(4, "o.id"),
+			branchID, p.from, p.to, brands).Scan(&g.FailOrders, &g.FailPortions, &failed); err != nil {
 			return nil, err
 		}
 		if err := a.DB.QueryRow(ctx, `SELECT COALESCE(sum(qty), 0), COALESCE(sum(amount), 0) FROM order_voids
-			WHERE branch_id=$1 AND wasted AND created_at >= $2 AND created_at < $3`, branchID, p.from, p.to).
-			Scan(&g.VoidPortions, &g.VoidValue); err != nil {
+			WHERE branch_id=$1 AND wasted AND created_at >= $2 AND created_at < $3`+brandOrders(4, "order_id"), branchID, p.from, p.to, brands).
+			Scan(&g.VoidPortions, &voided); err != nil {
 			return nil, err
+		}
+		if u == nil || u.Can(branchID, PermReconcile) {
+			g.FailValue, g.VoidValue = &failed, &voided
 		}
 		r.Goods = g
 	}

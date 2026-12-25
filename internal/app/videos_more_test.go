@@ -47,9 +47,9 @@ func TestVideoSmall(t *testing.T) {
 	if m.W != 960 || m.H != 540 || m.Small == 0 || m.Small > m.Size*4/5 {
 		t.Fatalf("the sizes: %+v", m)
 	}
-	small, err := a.VideoLocation(ctx, token, "small")
+	small, err := a.VideoLocation(ctx, token, "small", app.FileViewer{})
 	noErr(t, err)
-	if full, err := a.VideoLocation(ctx, token, ""); err != nil || full == small || !strings.HasSuffix(small, ".mp4") {
+	if full, err := a.VideoLocation(ctx, token, "", app.FileViewer{}); err != nil || full == small || !strings.HasSuffix(small, ".mp4") {
 		t.Fatalf("a file of its own: %s, %s, %v", small, full, err)
 	}
 	// posted again, it is there at once, and not made again
@@ -71,7 +71,7 @@ func TestVideoSmall(t *testing.T) {
 	if got := media(short); got.Small != 0 || got.Size == 0 {
 		t.Fatalf("a short one: %+v", got)
 	}
-	_, err = a.VideoLocation(ctx, token2, "small")
+	_, err = a.VideoLocation(ctx, token2, "small", app.FileViewer{})
 	wantCode(t, err, "VIDEO_NOT_FOUND")
 	videoRules(t, func(r *app.VideoRules) { r.Small = false })
 	if off, _ := send(61, clip); media(off).Small != 0 {
@@ -81,7 +81,7 @@ func TestVideoSmall(t *testing.T) {
 	_, err = a.DB.Exec(ctx, `UPDATE posts SET status='removed' WHERE id = ANY($1)`, []int64{post, again})
 	noErr(t, err)
 	for _, file := range []string{"", "small", "poster"} {
-		_, err := a.VideoLocation(ctx, token, file)
+		_, err := a.VideoLocation(ctx, token, file, app.FileViewer{})
 		wantCode(t, err, "VIDEO_NOT_FOUND")
 	}
 }

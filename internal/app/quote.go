@@ -76,6 +76,9 @@ type QuoteInput struct {
 	feeOverride *int64
 }
 
+// lineNoteMax is how long the note of one line (商品备注) may be.
+const lineNoteMax = 200
+
 type LineOption struct {
 	// OptionID is the menu option chosen (lines from before it was kept have 0).
 	OptionID   int64  `json:"option_id,omitempty"`
@@ -546,7 +549,7 @@ func priceLinesOn(ctx context.Context, q Querier, branchID int64, brand *Brand, 
 		}
 		// characters, as the pages count them: a service line's note goes
 		// through here too (review 5b80f72 B14-21)
-		if len([]rune(line.Note)) > 200 {
+		if len([]rune(line.Note)) > lineNoteMax {
 			return nil, 0, ErrValidation("note too long")
 		}
 		if line.Basket < 0 || line.Basket > maxBaskets {

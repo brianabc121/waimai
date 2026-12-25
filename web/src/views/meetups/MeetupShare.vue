@@ -28,7 +28,8 @@ async function poster() {
   busy.value = true
   try {
     const look = catLook(props.m.category)
-    const url = await drawMeetupPoster({ title: props.m.title, when: spanText(props.m), place: placeText(props.m), fee: feeText(props.m),
+    // how far it is from the one who made the poster is nobody else's (review d70f746 F20-15)
+    const url = await drawMeetupPoster({ title: props.m.title, when: spanText(props.m), place: placeText({ ...props.m, distance_km: undefined }), fee: feeText(props.m),
       host: hostName(props.m), link: link.value, cover: props.m.cover, bg: look.bg, icon: look.icon })
     const a = document.createElement('a')
     a.href = url; a.download = `event-${props.m.code}.png`; a.click()

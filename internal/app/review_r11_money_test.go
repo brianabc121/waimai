@@ -447,7 +447,7 @@ func TestReviewR11FailedClosedOther(t *testing.T) {
 	}
 	w, err := a.StoreWasteStats(ctx, nil, g.branchID, "custom", from, to)
 	noErr(t, err)
-	if w.Goods == nil || w.Goods.FailOrders != 3 || w.Goods.FailPortions != 6 || w.Goods.FailValue != 95400 {
+	if w.Goods == nil || w.Goods.FailOrders != 3 || w.Goods.FailPortions != 6 || w.Goods.FailValue == nil || *w.Goods.FailValue != 95400 {
 		t.Fatalf("what came back: %+v; hand-worked 3 orders, 6 portions, 954.00", w.Goods)
 	}
 }

@@ -27,7 +27,7 @@ export interface StatsWaste {
   items: { stock_item_id: number; name: string; unit: string; qty: number; amount: number | null }[]
   people: { name: string; n: number; amount: number | null }[]
   // a store keeping no stock: the goods, at what they sold for
-  goods?: { fail_orders: number; fail_portions: number; fail_value: number; void_portions: number; void_value: number }
+  goods?: { fail_orders: number; fail_portions: number; fail_value: number | null; void_portions: number; void_value: number | null }
 }
 
 export interface StatsFailRow {

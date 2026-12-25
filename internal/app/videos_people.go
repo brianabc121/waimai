@@ -218,6 +218,9 @@ func readCustomerVideo(ctx context.Context, q Querier, customerID, postID int64,
 	if other {
 		return nil, ErrValidation("this video is in another post of yours")
 	}
+	if err := videoTakenDown(ctx, q, customerID, 0, PostMedia{URL: v.url()}); err != nil {
+		return nil, err
+	}
 	cover := ""
 	if postPhotoRe.MatchString(m.Poster) {
 		if _, _, err := readPhotos(ctx, q, customerID, []PostPhoto{{URL: m.Poster}}); err != nil {

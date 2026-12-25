@@ -429,6 +429,11 @@ func (a *App) runCommunityReview(ctx context.Context, j communityReviewJob) erro
 	if !slices.Contains([]string{"checking", "pending", "published"}, t.Status) {
 		return nil
 	}
+	if j.Kind == "post" {
+		if err := meetupToRead(ctx, a.DB, t); err != nil {
+			return err
+		}
+	}
 	v := aiVerdict{Verdict: "error", Reason: "AI 审核已关闭"}
 	if a.aiReviewOn(rules) {
 		v = a.aiReview(ctx, rules, t)
@@ -443,6 +448,31 @@ func (a *App) runCommunityReview(ctx context.Context, j communityReviewJob) erro
 		}
 		return a.applyVerdict(ctx, tx, rules, t, v)
 	})
+}
+
+// meetupToRead adds a meetup's own words and pictures to its post for the
+// model: the post has only the line written with it, often none
+// (docs/MEETUP_DESIGN.md HZ3). The address of a private place is not sent.
+func meetupToRead(ctx context.Context, q Querier, t *modTarget) error {
+	var words string
+	var photos []byte
+	err := q.QueryRow(ctx, `SELECT concat_ws(E'\n', m.title, nullif(m.intro, ''), nullif(m.place_name, ''),
+			CASE WHEN m.place_kind <> 'private' THEN nullif(m.place_line, '') END, nullif(m.fee_text, ''),
+			(SELECT string_agg(x, E'\n') FROM jsonb_array_elements_text(m.questions) x), nullif(m.end_note, '')), m.photos
+		FROM meetups m JOIN posts p ON p.meetup_id = m.id WHERE p.id=$1`, t.PostID).Scan(&words, &photos)
+	if isNoRows(err) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	var media []PostMedia
+	if err := json.Unmarshal(photos, &media); err != nil {
+		return err
+	}
+	t.Body = strings.TrimSpace(words + "\n" + t.Body)
+	t.Media = append(media, t.Media...)
+	return nil
 }
 
 // applyVerdict does what the model's answer means for the target (§11.1).

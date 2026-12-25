@@ -647,6 +647,14 @@ func (a *App) GroupOrderMine(ctx context.Context, customerID, cartID int64, item
 		// wrongly, is said to the one adding it
 		var lines []QuoteLine
 		if len(items) > 0 {
+			// a line's note is read by everyone of it, and by whoever opens
+			// its link, like the note for the whole of it (review d70f746
+			// B42-15)
+			for _, it := range items {
+				if err := a.ownTextOK(ctx, it.Note, lineNoteMax, false); err != nil {
+					return err
+				}
+			}
 			b, br, err := a.gorderStore(ctx, tx, c.branchID, c.brandID)
 			if err != nil {
 				return err
@@ -699,7 +707,11 @@ func (a *App) GroupOrderMine(ctx context.Context, customerID, cartID int64, item
 				return err
 			}
 		case len(items) == 0 && payer && c.starter != customerID:
-			// one who took everything out again is no person of it (HD7)
+			// one who took everything out again is no person of it (HD7);
+			// the starter can still put them out (GOrderView.Came)
+			if err := gorderKeep(ctx, tx, cartID, customerID); err != nil {
+				return err
+			}
 			if _, err := tx.Exec(ctx, `DELETE FROM group_cart_payers WHERE cart_id = $1 AND customer_id = $2`, cartID, customerID); err != nil {
 				return err
 			}
@@ -806,6 +818,9 @@ func (a *App) GroupOrderRemove(ctx context.Context, customerID, cartID, lineID i
 			return err
 		}
 		if whose != c.starter {
+			if err := gorderKeep(ctx, tx, cartID, whose); err != nil {
+				return err
+			}
 			if _, err := tx.Exec(ctx, `DELETE FROM group_cart_payers p WHERE p.cart_id = $1 AND p.customer_id = $2
 				AND NOT EXISTS (SELECT 1 FROM group_cart_items i WHERE i.cart_id = p.cart_id AND i.customer_id = p.customer_id)`, cartID, whose); err != nil {
 				return err
@@ -817,6 +832,15 @@ func (a *App) GroupOrderRemove(ctx context.Context, customerID, cartID, lineID i
 		return nil, err
 	}
 	return a.GroupOrder(ctx, customerID, cartID, lang)
+}
+
+// gorderKeep writes down one of a group order who came without its link (a
+// member of its group), so that its starter can put them out when nothing of
+// theirs is in it.
+func gorderKeep(ctx context.Context, tx pgx.Tx, cartID, customerID int64) error {
+	_, err := tx.Exec(ctx, `INSERT INTO group_cart_people (cart_id, customer_id, via) VALUES ($1, $2, 'group')
+		ON CONFLICT (cart_id, customer_id) DO NOTHING`, cartID, customerID)
+	return err
 }
 
 // GroupOrderPaid is the starter noting that one of the people gave them
@@ -1137,6 +1161,9 @@ type GOrderView struct {
 	// CanAdd: the reader may put goods into it now
 	CanAdd bool           `json:"can_add,omitempty"`
 	People []GOrderPerson `json:"people_list"`
+	// Came: who is of it with no goods in it, for its starter to put out
+	// (FX7): each came in by its link or took a name in it
+	Came []GOrderGuest `json:"came,omitempty"`
 	// MyItems: the reader's own lines as a cart holds them, to change
 	MyItems []QuoteLineInput `json:"my_items"`
 	// Subtotal: what the goods in it come to at the prices they were added
@@ -1158,6 +1185,14 @@ type GOrderView struct {
 	LinkOn bool   `json:"link_on,omitempty"`
 	// once ordered
 	Order *GOrderOrder `json:"order,omitempty"`
+}
+
+// GOrderGuest is one of a group order who has put nothing into it (or whose
+// goods are all gone): ID names them to the starter's button, and nothing
+// else does.
+type GOrderGuest struct {
+	ID   int64  `json:"id"`
+	Name string `json:"name"`
 }
 
 // GOrderPerson is one who put goods into a group order.
@@ -1346,13 +1381,15 @@ func (a *App) gorderCardsWhere(ctx context.Context, q Querier, where string, arg
 
 // gorderNames are the names the people of a group order go by in it (FX6):
 // the name each took for it, else their name in its group, else their
-// community name.
-func gorderNames(ctx context.Context, q Querier, c *groupCart, ids []int64, faces map[int64]PostFace) (map[int64]string, error) {
+// community name. The name one has in a group is the group's: only a reader
+// who is of it (ofGroup) gets it, one who came by the link reads the
+// community name (FX5; review d70f746 B42-10).
+func gorderNames(ctx context.Context, q Querier, c *groupCart, ids []int64, faces map[int64]PostFace, ofGroup bool) (map[int64]string, error) {
 	out := map[int64]string{}
 	for _, id := range ids {
 		out[id] = faces[id].Name
 	}
-	if c.groupID != 0 {
+	if c.groupID != 0 && ofGroup {
 		nicks, err := ownNames(ctx, q, c.groupID, ids)
 		if err != nil {
 			return nil, err
@@ -1397,7 +1434,9 @@ func gorderPlace(ctx context.Context, q Querier, c *groupCart) (string, error) {
 // into it, and once ordered how far the order is and what each one owes its
 // starter. They see each other's goods and amounts; never the address, a
 // phone number, or whether another paid (§13). One who is not of its group
-// sees no group, and nobody's community page (FX5).
+// sees no group, and nobody's community page (FX5). On a treat only its
+// starter sees amounts (HD8; review d70f746 B42-7): before it is ordered
+// each other one still sees their own, which the cap is on (FX9).
 func (a *App) GroupOrder(ctx context.Context, customerID, cartID int64, lang string) (*GOrderView, error) {
 	st, err := a.gorderFor(ctx, a.DB, customerID, cartID, false)
 	if err != nil {
@@ -1438,6 +1477,7 @@ func (a *App) gorderPage(ctx context.Context, st *gorderSeat, lang string) (*GOr
 		v.VoidAt = &t
 	}
 	v.CanAdd = v.State == "open" && st.in()
+	hidden := c.treat && !v.Starter
 	if v.Starter {
 		v.AddressID = c.addressID
 		v.Code, v.LinkOn = c.code, c.linkOn
@@ -1473,7 +1513,7 @@ func (a *App) gorderPage(ctx context.Context, st *gorderSeat, lang string) (*GOr
 	if err != nil {
 		return nil, err
 	}
-	names, err := gorderNames(ctx, a.DB, c, append(slices.Clone(ids), c.starter, customerID), faces)
+	names, err := gorderNames(ctx, a.DB, c, append(slices.Clone(ids), c.starter, customerID), faces, ofGroup)
 	if err != nil {
 		return nil, err
 	}
@@ -1515,6 +1555,10 @@ func (a *App) gorderPage(ctx context.Context, st *gorderSeat, lang string) (*GOr
 			}
 			line := GOrderLine{ItemID: in.ItemID, Name: l.Name, NameEn: l.NameEn, Qty: in.Qty, UnitPrice: l.UnitPrice,
 				LineTotal: l.LineTotal, Options: l.Options, Note: in.Note, NoteTags: l.NoteTags}
+			if hidden && who != customerID {
+				line.noMoney()
+				l.LineTotal = 0
+			}
 			if v.Starter || who == customerID {
 				line.ID = id
 			}
@@ -1527,6 +1571,14 @@ func (a *App) gorderPage(ctx context.Context, st *gorderSeat, lang string) (*GOr
 		}
 		if err := rows.Err(); err != nil {
 			return nil, err
+		}
+		if hidden {
+			v.Subtotal = 0
+		}
+		if v.Starter && c.live() {
+			if v.Came, err = gorderCame(ctx, a.DB, c, ofGroup); err != nil {
+				return nil, err
+			}
 		}
 		// the starter stands first whatever they added; another who added nothing is not listed
 		for i, p := range people {
@@ -1556,6 +1608,9 @@ func (a *App) gorderPage(ctx context.Context, st *gorderSeat, lang string) (*GOr
 		return nil, err
 	}
 	o.Whole = s.whole
+	if hidden {
+		v.Subtotal, o.Total, o.Refunded, o.Whole = 0, 0, 0, 0
+	}
 	v.Order = &o
 	lrows, err := a.DB.Query(ctx, `SELECT coalesce(i.added_by, 0), coalesce(i.item_id, 0), i.name, i.name_en, i.qty, i.unit_price, i.line_total, i.options,
 			i.note, i.note_tags, i.is_gift, i.prep_status = 'cancelled',
@@ -1576,6 +1631,9 @@ func (a *App) gorderPage(ctx context.Context, st *gorderSeat, lang string) (*GOr
 		l.Options = []LineOption{}
 		_ = json.Unmarshal(opts, &l.Options)
 		_ = json.Unmarshal(tags, &l.NoteTags)
+		if hidden {
+			l.noMoney()
+		}
 		if i := max(0, at[by]); i < len(people) {
 			people[i].Lines = append(people[i].Lines, l)
 		}
@@ -1596,9 +1654,9 @@ func (a *App) gorderPage(ctx context.Context, st *gorderSeat, lang string) (*GOr
 			if v.Starter {
 				spent := s.due[k]
 				pp.Spent = &spent
-			}
-			if pp.Starter {
-				pp.Due = owes[k]
+				if pp.Starter {
+					pp.Due = owes[k]
+				}
 			}
 			continue
 		}
@@ -1615,6 +1673,54 @@ func (a *App) gorderPage(ctx context.Context, st *gorderSeat, lang string) (*GOr
 	}
 	v.People = people
 	return v, nil
+}
+
+// noMoney takes what a line costs off it: on a treat the others see what was
+// ordered, not what it came to (HD8).
+func (l *GOrderLine) noMoney() {
+	l.UnitPrice, l.LineTotal = 0, 0
+	opts := make([]LineOption, len(l.Options))
+	for i, o := range l.Options {
+		o.PriceDelta = 0
+		opts[i] = o
+	}
+	l.Options = opts
+}
+
+// gorderCame are the people of a group order with nothing in it (GOrderView.Came).
+func gorderCame(ctx context.Context, q Querier, c *groupCart, ofGroup bool) ([]GOrderGuest, error) {
+	rows, err := q.Query(ctx, `SELECT p.id, p.customer_id FROM group_cart_people p
+		WHERE p.cart_id = $1 AND p.customer_id <> $2 AND p.out_at IS NULL
+			AND NOT EXISTS (SELECT 1 FROM group_cart_payers x WHERE x.cart_id = p.cart_id AND x.customer_id = p.customer_id)
+		ORDER BY p.joined_at, p.id`, c.id, c.starter)
+	if err != nil {
+		return nil, err
+	}
+	type came struct{ id, who int64 }
+	list, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (came, error) {
+		var x came
+		return x, r.Scan(&x.id, &x.who)
+	})
+	if err != nil || len(list) == 0 {
+		return nil, err
+	}
+	who := make([]int64, len(list))
+	for i, x := range list {
+		who[i] = x.who
+	}
+	faces, err := customerFaces(ctx, q, who)
+	if err != nil {
+		return nil, err
+	}
+	names, err := gorderNames(ctx, q, c, who, faces, ofGroup)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]GOrderGuest, len(list))
+	for i, x := range list {
+		out[i] = GOrderGuest{ID: x.id, Name: names[x.who]}
+	}
+	return out, nil
 }
 
 // GroupOrderCards are group orders of a group as a member sees them now, by
@@ -1742,7 +1848,7 @@ func (a *App) gorderQuoted(ctx context.Context, quote *Quote) (*QuoteGroup, erro
 	if err != nil {
 		return nil, err
 	}
-	names, err := gorderNames(ctx, a.DB, c, who, faces)
+	names, err := gorderNames(ctx, a.DB, c, who, faces, c.groupID != 0)
 	if err != nil {
 		return nil, err
 	}

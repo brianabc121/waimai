@@ -906,6 +906,11 @@ func (a *App) BanGroupMember(ctx context.Context, branchID int64, u *User, id, c
 			g.BrandID, customerID, u.ID); err != nil {
 			return err
 		}
+		// what they asked into is not let in any more
+		if _, err := tx.Exec(ctx, `UPDATE group_join_requests r SET status='rejected', decided_at=now() FROM chat_groups g
+			WHERE g.id = r.group_id AND g.kind = 'fan' AND g.brand_id=$1 AND r.customer_id=$2 AND r.status='pending'`, g.BrandID, customerID); err != nil {
+			return err
+		}
 		// out of the brand's groups, its meetups' too (HZ89)
 		rows, err := tx.Query(ctx, `SELECT m.group_id FROM chat_group_members m JOIN chat_groups g ON g.id = m.group_id AND g.kind = 'fan'
 			WHERE g.brand_id=$1 AND m.customer_id=$2 AND m.left_at IS NULL ORDER BY m.group_id`, g.BrandID, customerID)

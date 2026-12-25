@@ -76,6 +76,22 @@ func meetupFor(ctx context.Context, tx pgx.Tx, customerID, id int64, code string
 	return m, s, nil
 }
 
+var errMeetupNotLetIn = Err(http.StatusForbidden, "MEETUP_NOT_LET_IN", "its host did not let you in")
+
+// notLetIn: its host said no to them or took them off; or one of the two
+// blocked the other since. One who was in it once still sees it to the end
+// (seesMeetup), but does not come in again: a private place's address is for
+// those its host lets in (HZ58).
+func notLetIn(ctx context.Context, q Querier, m *meetupRow, s *meetupSeen, customerID int64) (bool, error) {
+	if s.role == "declined" || s.role == "removed" {
+		return true, nil
+	}
+	if m.HostKind != "customer" {
+		return false, nil
+	}
+	return blockedEither(ctx, q, m.CustomerID, customerID)
+}
+
 // JoinMeetup signs the customer up (HZ15, HZ16): going while there is room,
 // else waiting for a place (HZ19); waiting for its host when it asks for
 // that, or when they signed up to many in an hour (HZ63).
@@ -118,8 +134,10 @@ func (a *App) JoinMeetup(ctx context.Context, customerID, id int64, in MeetupJoi
 			out.Status = s.role
 			return nil
 		}
-		if slices.Contains([]string{"declined", "removed"}, s.role) {
-			return Err(http.StatusForbidden, "MEETUP_NOT_LET_IN", "its host did not let you in")
+		if no, err := notLetIn(ctx, tx, m, s, customerID); err != nil {
+			return err
+		} else if no {
+			return errMeetupNotLetIn
 		}
 		if !m.live() {
 			return errMeetupOver
@@ -352,7 +370,11 @@ func (a *App) fillPlaces(ctx context.Context, tx pgx.Tx, id int64) error {
 	if room <= 0 {
 		return nil
 	}
-	rows, err := tx.Query(ctx, `SELECT customer_id, plus FROM meetup_people WHERE meetup_id=$1 AND status='wait' ORDER BY asked_at, customer_id`, id)
+	// one its host blocked while they waited, or who blocked its host, waits on
+	rows, err := tx.Query(ctx, `SELECT x.customer_id, x.plus FROM meetup_people x WHERE x.meetup_id=$1 AND x.status='wait'
+			AND NOT EXISTS (SELECT 1 FROM customer_blocks k WHERE (k.customer_id = x.customer_id AND k.blocked_id = $2)
+				OR (k.customer_id = $2 AND k.blocked_id = x.customer_id))
+		ORDER BY x.asked_at, x.customer_id`, id, m.CustomerID)
 	if err != nil {
 		return err
 	}
@@ -420,6 +442,9 @@ type MeetupPerson struct {
 	ArrivedAt  *time.Time `json:"arrived_at,omitempty"`
 	ArrivedHow string     `json:"arrived_how,omitempty"`
 	NoShowAt   *time.Time `json:"noshow_at,omitempty"`
+	// NoShowDone: the platform answered what they said of it: the mark is
+	// its business now, the host neither takes it back nor makes it again
+	NoShowDone bool `json:"noshow_done,omitempty"`
 	// NoShows: one waiting for the host who missed so many lately (HZ36),
 	// shown to the host there alone
 	NoShows int `json:"noshows,omitempty"`
@@ -443,7 +468,8 @@ func (a *App) meetupPeople(ctx context.Context, h meetupHost, id int64) ([]Meetu
 	if err != nil {
 		return nil, err
 	}
-	rows, err := a.DB.Query(ctx, `SELECT customer_id, status, plus, answers, hidden, asked_at, late_leave, moved_ok, arrived_at, arrived_how, noshow_at
+	rows, err := a.DB.Query(ctx, `SELECT customer_id, status, plus, answers, hidden, asked_at, late_leave, moved_ok, arrived_at, arrived_how, noshow_at,
+			noshow_state IN ('kept', 'lifted')
 		FROM meetup_people
 		WHERE meetup_id=$1 AND status <> 'interested'
 		ORDER BY array_position(ARRAY['pending', 'going', 'wait', 'left', 'declined', 'removed', 'missed'], status), asked_at, customer_id`, id)
@@ -457,7 +483,7 @@ func (a *App) meetupPeople(ctx context.Context, h meetupHost, id int64) ([]Meetu
 	}
 	list, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (one, error) {
 		var o one
-		return o, r.Scan(&o.id, &o.Status, &o.Plus, &o.sealed, &o.Hidden, &o.AskedAt, &o.LateLeave, &o.MovedOK, &o.ArrivedAt, &o.ArrivedHow, &o.NoShowAt)
+		return o, r.Scan(&o.id, &o.Status, &o.Plus, &o.sealed, &o.Hidden, &o.AskedAt, &o.LateLeave, &o.MovedOK, &o.ArrivedAt, &o.ArrivedHow, &o.NoShowAt, &o.NoShowDone)
 	})
 	if err != nil {
 		return nil, err
@@ -542,6 +568,10 @@ func (a *App) meetupDecide(ctx context.Context, h meetupHost, id int64, handle, 
 				return nil
 			}
 			if _, err := tx.Exec(ctx, `UPDATE meetup_people SET status='declined', updated_at=now() WHERE meetup_id=$1 AND customer_id=$2`, id, who); err != nil {
+				return err
+			}
+			// out of its group with it (HZ82)
+			if err := a.meetupGroupSync(ctx, tx, id, who); err != nil {
 				return err
 			}
 			return tellMeetup(ctx, tx, id, nil, "meetup.declined", "报名没有通过：%s", "Your sign-up was not taken: %s", who)

@@ -737,6 +737,7 @@ func (s *Server) listRiders(c *gin.Context) {
 		fail(c, err)
 		return
 	}
+	ridersForKey(c, riders)
 	if c.Query("bar") != "1" {
 		c.JSON(200, gin.H{"riders": riders, "store": store})
 		return
@@ -751,6 +752,19 @@ func (s *Server) listRiders(c *gin.Context) {
 	}
 	c.JSON(200, gin.H{"riders": riders, "store": store, "couriers": bar.Couriers, "rota_kept": bar.RotaKept,
 		"delivers": bar.Delivers, "timezone": bar.Timezone})
+}
+
+// ridersForKey takes the riders' phones and the names they sign in with off
+// for a key: those of the staff are never a key's, whatever it may read of
+// the customers (listStaff; docs/OPEN_API_DESIGN.md §6.2; review d70f746
+// B28a…-5).
+func ridersForKey(c *gin.Context, riders []app.QueuedRider) {
+	if openCaller(c) == nil {
+		return
+	}
+	for i := range riders {
+		riders[i].Username, riders[i].Phone = "", ""
+	}
 }
 
 // getOrder is the whole order, contact details and money included: for the
@@ -827,6 +841,7 @@ func (s *Server) orderCmd(c *gin.Context, roles []string, fn func(id int64, in o
 // it. Who the customer is, where they live and what was paid are taken off.
 func kitchenView(o *app.Order) *app.Order {
 	o.CustomerPhone, o.ContactPhone, o.ContactTitle = "", "", ""
+	o.CustomerPhoneRaw, o.ContactPin = "", ""
 	o.ContactWechat, o.ContactTelegram, o.ContactLine, o.ContactWhatsapp = "", "", "", ""
 	o.AddressLine, o.AddressUnit, o.AddressNote, o.AddressPhoto = "", "", "", false
 	o.PlaceName, o.PlaceID = "", ""
@@ -835,6 +850,10 @@ func kitchenView(o *app.Order) *app.Order {
 	o.Totals = app.Totals{}
 	o.AmountReceived, o.PaymentNote, o.PayMethod, o.PayType, o.PayChannelID = nil, "", "", "", 0
 	o.CreditPaid, o.StoredPrincipalPaid, o.StoredBonusPaid, o.Due, o.FailKept = 0, 0, 0, 0, 0
+	// what the customer pays with and where their change goes (review
+	// d70f746 B01…-2)
+	o.CashTender, o.ChangeTo, o.TenderChange, o.DoorRule, o.ChangeOpen = nil, "", nil, nil, nil
+	o.CashDue, o.CashOff = nil, 0
 	o.PackPaid, o.PackPrincipalPaid, o.PackDiscountPaid, o.Tips = 0, 0, 0, nil
 	o.PayCheck, o.PayCheckNote, o.AdjReason, o.AdjBy, o.AdjApprovedBy, o.AdjAt = "", "", "", "", "", nil
 	o.Discounts, o.Refunds, o.Refunded, o.RefundOpen = nil, nil, 0, false
@@ -844,6 +863,19 @@ func kitchenView(o *app.Order) *app.Order {
 	o.CourierOverCash, o.CourierOverBy = 0, ""
 	o.Platform = nil
 	o.OldAddress, o.ChangeRequest = nil, nil
+	// the page of its customer's 商家拼单: what is left to transfer, their
+	// screenshot, the coupon it earned
+	o.RunPay, o.Run, o.Gift = nil, nil, nil
+	// of goods taken off the kitchen sees which, how many and why
+	for i := range o.Voids {
+		o.Voids[i].Amount, o.Voids[i].Before, o.Voids[i].After = 0, 0, 0
+	}
+	for i := range o.Batches {
+		o.Batches[i].Before, o.Batches[i].After = nil, nil
+	}
+	if o.Delivery != nil {
+		o.Delivery.Change = 0
+	}
 	// the balance waiting on the customer's word and what the courier was
 	// paid are money too (review 21f1e0c B28a…B30-11)
 	o.CreditWanted, o.CreditVerifyID = 0, 0
@@ -1774,6 +1806,7 @@ func riderView(o *app.Order) *app.Order {
 	o.TenderChange.ForRider()
 	if o.Delivery != nil && (o.Delivery.Status == "delivered" || o.Delivery.Status == "failed") {
 		o.CustomerPhone, o.AddressUnit, o.AddressNote = "", "", ""
+		o.CustomerPhoneRaw, o.ContactPin = "", ""
 		o.ContactPhone, o.ContactWechat, o.ContactTelegram, o.AddressPhoto = "", "", "", false
 		o.ContactLine, o.ContactWhatsapp = "", ""
 		// what a change was before and after, too

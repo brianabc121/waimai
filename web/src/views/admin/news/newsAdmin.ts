@@ -525,6 +525,7 @@ extend({
   // errors
   'ad.nw.e_not_ready': ['还不能发：{what}', 'Not ready: {what}'], 'ad.nw.e_picture': ['图片处理失败', 'The picture could not be drawn'],
   'ad.nw.e.NEWS_NOT_YOURS': ['只能改自己的稿子', 'You may change only your own stories'],
+  'ad.nw.e.NEWS_KEEPS_REVIEW': ['这篇发布前是要复核的：去掉“涉及”、换到不用复核的栏目，要由可以复核的编辑来改', 'This one was reviewed before it went out: only an editor who may review takes its marks off or moves it to a section without review'],
   'ad.nw.e.NEEDS_REVIEW': ['这篇要提交复核', 'This one needs a review'], 'ad.nw.e.NEWS_REVIEWER_ONLY': ['只有可以复核的编辑能这样做', 'Only an editor who may review can do this'],
   'ad.nw.e.OWN_NEWS': ['不能复核自己写的稿子', 'You cannot review your own story'], 'ad.nw.e.NEWS_STATE': ['稿件状态已经变了，刷新看看', 'The story moved on; reload'],
   'ad.nw.e.SECTION_CODE_TAKEN': ['代码被别的栏目用了', 'Another section has this code'], 'ad.nw.e.FORBIDDEN': ['没有权限', 'Not allowed'],

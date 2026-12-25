@@ -4,6 +4,7 @@ import { chosen, locale, onLocaleChosen, setLocale, t } from './i18n'
 import { signOut } from './retry'
 import { isLocale } from './langs'
 import { lastAccount, signedIn } from './im/local'
+import { signedOut } from './signedOut'
 
 // The logged-in customer (a phone number confirmed by a texted code). One
 // account works in every store.
@@ -19,6 +20,8 @@ export async function loadCustomer(force = false): Promise<boolean> {
       return off ? { verified: true, phone: lastAccount(), lang: '' } : { verified: false, phone: '', lang: '' }
     })
     Object.assign(customer, { loaded: !off, verified: s.verified, phone: s.phone ?? '' })
+    // another account than the one before, whose sign-in ran out: nothing of theirs stays
+    if (s.verified && s.phone && lastAccount() && lastAccount() !== s.phone) leaveNothing()
     // the chats this device keeps are of this account (docs/IM_UX_DESIGN.md §8)
     if (s.verified && s.phone) signedIn(s.phone)
     // A new phone or browser opens in the language the account chose, unless
@@ -52,9 +55,16 @@ export async function customerLogout(): Promise<boolean> {
   }
   Object.assign(customer, { loaded: true, verified: false, phone: '' })
   signedIn('') // the drafts and the chats kept on this device go too
-  // the name the last booking was made in: the next person on a shared device must not see it (review R36)
-  try { localStorage.removeItem('book-name') } catch { /* private window */ }
+  leaveNothing()
   return true
+}
+
+// leaveNothing takes away what the next person on a shared device must not
+// see: the name the last booking was made in (review R36), a post not sent
+// yet and the videos on their way (review d70f746 F22-14).
+function leaveNothing() {
+  try { for (const k of ['book-name', 'plaza-draft']) localStorage.removeItem(k) } catch { /* private window */ }
+  signedOut('customer')
 }
 
 // Where to send someone who has to log in first; they come back to `next`.

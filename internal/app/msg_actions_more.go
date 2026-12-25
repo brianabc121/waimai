@@ -348,7 +348,7 @@ func (a *App) GroupRecall(ctx context.Context, customerID, groupID, seq int64) e
 			WHERE id=$1`, id); err != nil {
 			return err
 		}
-		if _, err := tx.Exec(ctx, `UPDATE chat_groups SET last_kind='recalled', last_text='', last_sealed=NULL WHERE id=$1 AND last_seq=$2`, groupID, seq); err != nil {
+		if _, err := tx.Exec(ctx, `UPDATE chat_groups SET last_kind='recalled', last_text='', last_sealed=NULL WHERE id=$1 AND last_msg_seq=$2`, groupID, seq); err != nil {
 			return err
 		}
 		return groupNotify(ctx, tx, g)
