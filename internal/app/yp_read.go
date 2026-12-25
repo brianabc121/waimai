@@ -6,6 +6,7 @@ package app
 // customer's own (我的黄页).
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -63,6 +64,12 @@ type YpCard struct {
 	PostID int64  `json:"post_id"`
 	// Phones: it has numbers to show (看电话), none when kept back
 	Phones bool `json:"phones"`
+	// Unclaimed: recommended by someone, its owner has not claimed it (网友登记 · 未认领)
+	Unclaimed bool `json:"unclaimed,omitempty"`
+	// Store: a store's brand page (在线点单, HY14); Hire: one that only
+	// hires, whose page shows its jobs (看职位, HY48)
+	Store string `json:"store,omitempty"`
+	Hire  bool   `json:"hire,omitempty"`
 }
 
 // ypCity is where a list is read: a city's circle in its country, from a point.
@@ -129,7 +136,20 @@ func ypReachSQL(c *ypCity, search bool, arg func(any) string) string {
 // one, anyone else half.
 const ypRecSQL = `(SELECT coalesce(sum(CASE WHEN c.created_at < now() - interval '30 days' OR EXISTS (SELECT 1 FROM orders o
 		WHERE o.customer_id = l.customer_id AND o.fulfillment_status IN ('delivered', 'picked_up')) THEN 1 ELSE 0.5 END), 0)
-	FROM post_likes l JOIN customers c ON c.id = l.customer_id WHERE l.post_id = e.post_id AND l.created_at > now() - interval '365 days')`
+	FROM post_likes l JOIN customers c ON c.id = l.customer_id WHERE l.post_id = e.post_id AND l.created_at > now() - interval '365 days'
+		AND (e.branch_id IS NULL OR NOT ` + ypStaffSQL + `))`
+
+// ypStaffSQL: the customer c who recommends a store's entry (e) is one of
+// its merchant's owners or staff, by their number: theirs does not count
+// (HY28, as an order of one's own store does not for the levels, DJ22).
+const ypStaffSQL = `EXISTS (SELECT 1 FROM users u JOIN user_branch_roles ur ON ur.user_id = u.id JOIN branches ub ON ub.id = ur.branch_id
+		JOIN branches eb ON eb.id = e.branch_id
+	WHERE u.phone = c.phone AND u.phone <> '' AND u.deleted_at IS NULL AND ub.merchant_id = eb.merchant_id)`
+
+// ypLikesSQL is how many recommend an entry (e, its post p): of a store's,
+// not its own staff (HY28).
+const ypLikesSQL = `CASE WHEN e.branch_id IS NULL THEN coalesce(p.likes, 0) ELSE (SELECT count(*)::int FROM post_likes l
+	JOIN customers c ON c.id = l.customer_id WHERE l.post_id = e.post_id AND NOT ` + ypStaffSQL + `) END`
 
 // ypMarkedSQL: an entry with a mark (HY9).
 const ypMarkedSQL = `(e.verified OR e.branch_id IS NOT NULL OR e.claimed_at IS NOT NULL
@@ -171,6 +191,10 @@ func (e *ypRow) open(now time.Time) YpOpen {
 		loc = time.UTC
 	}
 	t := now.In(loc)
+	if e.StorePaused {
+		// the store paused its orders (暂停营业, HY37)
+		return YpOpen{State: "paused"}
+	}
 	if e.RestUntil != nil && t.Format("2006-01-02") <= e.RestUntil.Format("2006-01-02") {
 		return YpOpen{State: "rest", Until: e.RestUntil.Format("2006-01-02")}
 	}
@@ -209,7 +233,7 @@ func ypCatRef(cats map[int64]*YpCategory, id int64) *YpCatRef {
 func (e *ypRow) card(r YpRules, cats map[int64]*YpCategory, from *LatLng, now time.Time) *YpCard {
 	c := &YpCard{Code: e.Code, Kind: e.Kind, Name: e.Name, Tagline: e.Tagline, Category: ypCatRef(cats, e.CategoryID), Area: e.Area,
 		PlaceMode: e.PlaceMode, Open: e.open(now), Langs: e.Langs, Recs: e.Likes, Comments: e.Comments, Marks: e.marks(),
-		Stale: e.stale(r), PostID: e.PostID, Phones: e.PhonesShown && len(e.Phones) > 0}
+		Stale: e.stale(r), PostID: e.PostID, Phones: e.PhonesShown && len(e.Phones) > 0, Unclaimed: !e.own()}
 	if c.Langs == nil {
 		c.Langs = []string{}
 	}
@@ -226,6 +250,12 @@ func (e *ypRow) card(r YpRules, cats map[int64]*YpCategory, from *LatLng, now ti
 			break
 		}
 	}
+	if c.Photo == "" {
+		c.Photo = cmp.Or(e.Cover, e.Logo)
+	}
+	if e.BranchID != 0 {
+		c.Store, c.Hire = e.StoreSlug, e.StoreHire
+	}
 	return c
 }
 
@@ -240,8 +270,9 @@ type YpHome struct {
 	Categories []*YpCategory `json:"categories"`
 	Total      int           `json:"total"`
 	// New: listed in the last NewDays days; Top: the most recommended
-	New []*YpCard `json:"new"`
-	Top []*YpCard `json:"top"`
+	New     []*YpCard `json:"new"`
+	Top     []*YpCard `json:"top"`
+	NewDays int       `json:"new_days"`
 }
 
 const ypHomeSize = 6
@@ -257,7 +288,7 @@ func (a *App) YpHomeOf(ctx context.Context, viewer, plazaID int64, at *LatLng) (
 	if err != nil {
 		return nil, err
 	}
-	out.Categories = tops
+	out.Categories, out.NewDays = tops, yr.NewDays
 	city, err := a.ypCityOf(ctx, plazaID, at)
 	if err != nil || city == nil {
 		return out, err
@@ -535,6 +566,8 @@ type YpPage struct {
 	Mine        *YpPageForMine `json:"mine,omitempty"`
 	// State to the reader: live, folded (这一条暂时收起来了), paused, review, removed
 	State string `json:"state"`
+	// Logo: a store's (HY45)
+	Logo string `json:"logo,omitempty"`
 }
 
 // YpPageForMine is what the keeper sees of their own (HY16, §15).
@@ -595,6 +628,15 @@ func (a *App) YpByCode(ctx context.Context, viewer int64, code, lang string, at 
 	if err != nil {
 		return nil, err
 	}
+	if e.MergedInto != 0 {
+		// made one with a store's (HY41): its link leads there
+		var to string
+		if err := a.DB.QueryRow(ctx, `SELECT code FROM yp_entries WHERE id=$1 AND status <> 'deleted'`, e.MergedInto).Scan(&to); err == nil {
+			return nil, ErrD(http.StatusNotFound, "YP_MERGED", "this entry is one with another now", map[string]any{"code": to})
+		} else if !isNoRows(err) {
+			return nil, err
+		}
+	}
 	mine := e.keeps(viewer)
 	st := e.state()
 	switch {
@@ -636,7 +678,11 @@ func (a *App) YpByCode(ctx context.Context, viewer int64, code, lang string, at 
 	}
 	out := &YpPage{YpCard: *e.card(yr, cats, from, time.Now()), Extra: []*YpCatRef{}, Intro: e.Intro, Price: e.PriceNote, Photos: e.Photos,
 		Hours: e.Hours, TZ: e.TZ, Website: e.Website, Country: e.Country, PlazaID: e.PlazaID, Confirm: e.ConfirmedAt, Created: e.CreatedAt,
-		ByOthers: !e.own(), PhonesShown: e.PhonesShown, Messengers: []string{}, State: st}
+		ByOthers: !e.own(), PhonesShown: e.PhonesShown, Messengers: []string{}, State: st, Logo: e.Logo}
+	if len(out.Photos) == 0 && e.Cover != "" {
+		// a store's cover, as its page in the mall has it
+		out.Photos = []PostMedia{{T: "image", URL: e.Cover}}
+	}
 	for _, id := range e.ExtraCats {
 		out.Extra = append(out.Extra, ypCatRef(cats, id))
 	}

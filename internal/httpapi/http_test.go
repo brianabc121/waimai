@@ -38,6 +38,8 @@ func TestMain(m *testing.M) {
 	}
 	// accounts made here need no real strength (app.PasswordCost)
 	app.PasswordCost = bcrypt.MinCost
+	// the exchange-rate page never reads the real source in tests (docs/EXCHANGE_RATE_DESIGN.md §11.1)
+	os.Setenv("FX_SOURCE", "stub")
 	ctx, cancel := context.WithCancel(context.Background())
 	if err := db.Migrate(ctx, dbURL); err != nil {
 		panic(err)

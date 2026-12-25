@@ -5,7 +5,8 @@
 // and a map, who goes, and where they are on the way (not left yet, on the
 // way since, arrived and how near the address). The order itself opens on
 // the service orders page.
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
+import { useEvery } from '../../live'
 import { useRoute, useRouter } from 'vue-router'
 import { get, post } from '../../api'
 import { t } from '../../i18n'
@@ -29,9 +30,8 @@ async function load() {
     error.value = ''
   } catch (e) { error.value = (e as Error).message }
 }
-let timer = 0
-onMounted(() => { void load(); timer = window.setInterval(load, 30000) })
-onBeforeUnmount(() => clearInterval(timer))
+onMounted(load)
+useEvery(30000, load)
 watch(day, d => { void router.replace({ query: { ...route.query, day: d } }); void load() })
 
 const orders = computed(() => data.value?.orders ?? [])

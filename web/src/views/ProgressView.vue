@@ -13,6 +13,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { get, post } from '../api'
 import { both, minutesSince, t, whenText } from '../i18n'
 import { useLive } from '../live'
+import { mergeOrders } from '../orderMerge'
 import { can, session } from '../session'
 import { batchSource, batchTitle, itemsByBatch, pendingAddon } from '../addon'
 import { column, counts, kitchenLines, timerClass, type Column } from '../progress'
@@ -69,10 +70,17 @@ async function load() {
   loaded.value = true
   if (tab.value === 'done') await loadDone()
 }
+// a hint named the orders that changed: just those are read again
+async function loadSome(ids: number[]) {
+  if (!loaded.value || tab.value === 'done') return load()
+  const p = await get<{ orders: Order[]; target_minutes: number; timezone: string; today: Summary }>(`/merchant/branches/${bid}/progress?ids=${ids.join(',')}`)
+  orders.value = mergeOrders(orders.value, ids, p.orders, o => o.accepted_at)
+  target.value = p.target_minutes; tz.value = p.timezone; today.value = p.today
+}
 async function loadDone() {
   done.value = await get<DoneDay>(`/merchant/branches/${bid}/progress/done`)
 }
-const { online, lastSync, refreshNow } = useLive(() => `/merchant/branches/${bid}/events`, load)
+const { online, lastSync, refreshNow } = useLive(() => `/merchant/branches/${bid}/events`, load, { quiet: true, orders: loadSome })
 watch(tab, v => {
   flash.value = ''
   void router.replace({ query: { ...route.query, tab: v === 'orders' ? undefined : v } })

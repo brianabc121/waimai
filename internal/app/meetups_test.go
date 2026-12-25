@@ -2,6 +2,7 @@ package app_test
 
 import (
 	"context"
+	"fmt"
 	"testing"
 	"time"
 
@@ -100,6 +101,16 @@ func listed(t *testing.T, q app.MeetupQuery, id int64) *app.MeetupCard {
 		}
 	}
 	return nil
+}
+
+// zoneAtNight is a time zone where it is past nine in the evening now: six
+// hours on it is tomorrow there.
+func zoneAtNight() string {
+	off := (21 - time.Now().UTC().Hour() + 24) % 24
+	if off > 12 {
+		off -= 24
+	}
+	return fmt.Sprintf("Etc/GMT%+d", -off)
 }
 
 // A meetup goes out with its post in the feed; people sign up, bring
@@ -243,7 +254,8 @@ func TestMeetupSignUps(t *testing.T) {
 	_, err = testApp.JoinMeetup(ctx, old(t), m.ID, app.MeetupJoinIn{})
 	wantCode(t, err, "MEETUP_CLOSED")
 	// the evening before, two hours before, then over
-	_, err = testApp.DB.Exec(ctx, `UPDATE meetups SET starts_at = now() + interval '3 hours', ends_at = now() + interval '5 hours' WHERE id=$1`, m.ID)
+	_, err = testApp.DB.Exec(ctx, `UPDATE meetups SET starts_at = now() + interval '6 hours', ends_at = now() + interval '8 hours', tz=$2 WHERE id=$1`,
+		m.ID, zoneAtNight())
 	noErr(t, err)
 	_, err = testApp.RunMeetupClock(ctx)
 	noErr(t, err)

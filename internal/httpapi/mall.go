@@ -76,6 +76,9 @@ func (s *Server) mallStores(c *gin.Context) {
 		return
 	}
 	q.At = at
+	// a browser asks: the places for ads are held (never in the pages
+	// for search engines, TG10)
+	q.Ads = true
 	// Someone logged in also gets the stores they use; anyone else just the list.
 	if cu, err := s.customer(c); err == nil {
 		q.CustomerID = cu.ID

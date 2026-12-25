@@ -7,7 +7,8 @@
 // missed taken back, give a seat up, add someone, pay the seats a card pays
 // all of, cancel the class). A seat's order is the usual service order:
 // paying it at the desk opens the order panel. Nothing here works out money.
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
+import { useEvery } from '../../live'
 import { useRoute, useRouter } from 'vue-router'
 import { ApiError, get, newKey, post, put } from '../../api'
 import { money, pick, t } from '../../i18n'
@@ -38,9 +39,8 @@ async function load() {
     if (!from.value) from.value = week.value.from
   } catch (e) { error.value = classErr(e) }
 }
-let timer = 0
-onMounted(() => { void desk.load(); void load(); if (Number(route.query.id)) void open(Number(route.query.id)); timer = window.setInterval(() => { void load(); if (sel.value) void open(sel.value) }, 30000) })
-onBeforeUnmount(() => clearInterval(timer))
+onMounted(() => { void desk.load(); void load(); if (Number(route.query.id)) void open(Number(route.query.id)) })
+useEvery(30000, () => { void load(); if (sel.value) void open(sel.value) })
 watch(from, d => { void router.replace({ query: { ...route.query, day: d } }); void load() })
 
 const days = computed(() => Array.from({ length: 7 }, (_, i) => addDays(from.value || todayIn(tz.value), i)))

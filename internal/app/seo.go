@@ -300,7 +300,7 @@ func (a *App) Sitemap(ctx context.Context, host, reqOrigin, path string) (doc st
 }
 
 // mallSitemaps are the mall's sitemaps but the news's.
-var mallSitemaps = []string{"/sitemap-mall.xml", "/sitemap-stores.xml", "/sitemap-jobs.xml", "/sitemap-market.xml", "/sitemap-plaza.xml", "/sitemap-events.xml"}
+var mallSitemaps = []string{"/sitemap-mall.xml", "/sitemap-stores.xml", "/sitemap-jobs.xml", "/sitemap-market.xml", "/sitemap-plaza.xml", "/sitemap-events.xml", fxSitemapPath}
 
 // mallSitemap is what a sitemap of the mall lists; ok is false for another path.
 func (a *App) mallSitemap(ctx context.Context, path, origin, reqOrigin string) ([]smURL, bool, error) {
@@ -331,6 +331,9 @@ func (a *App) mallSitemap(ctx context.Context, path, origin, reqOrigin string) (
 	case "/sitemap-events.xml":
 		// 活动召集 (docs/MEETUP_DESIGN.md HZ68)
 		urls, err = a.eventURLs(ctx, origin)
+	case fxSitemapPath:
+		// 汇率 (docs/EXCHANGE_RATE_DESIGN.md §14)
+		urls, err = a.fxSitemapURLs(ctx, origin)
 	default:
 		return nil, false, nil
 	}

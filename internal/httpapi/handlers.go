@@ -706,12 +706,40 @@ func (s *Server) listOrders(c *gin.Context) {
 	if !ok {
 		return
 	}
-	orders, err := s.App.ListOrders(c, bid, c.Query("scope"))
+	ids, ok := idsParam(c)
+	if !ok {
+		return
+	}
+	orders, err := s.App.ListOrders(c, bid, c.Query("scope"), ids...)
 	if err != nil {
 		fail(c, err)
 		return
 	}
 	c.JSON(200, gin.H{"orders": orders})
+}
+
+// idsParam reads ?ids=1,2: the orders a hint named, to read again just those
+// (docs/PERFORMANCE_DESIGN.md P14); none: the whole list.
+func idsParam(c *gin.Context) ([]int64, bool) {
+	q := c.Query("ids")
+	if q == "" {
+		return nil, true
+	}
+	parts := strings.Split(q, ",")
+	if len(parts) > changedMost {
+		fail(c, app.ErrValidation("too many ids"))
+		return nil, false
+	}
+	ids := make([]int64, len(parts))
+	for i, p := range parts {
+		n, err := strconv.ParseInt(p, 10, 64)
+		if err != nil || n <= 0 {
+			fail(c, app.ErrValidation("ids must be numbers"))
+			return nil, false
+		}
+		ids[i] = n
+	}
+	return ids, true
 }
 
 func (s *Server) branchEvents(c *gin.Context) {
@@ -723,6 +751,8 @@ func (s *Server) branchEvents(c *gin.Context) {
 	sub := &subscription{branch: bid, typing: true, scoped: true,
 		chat: permError(c, bid, pChat) == nil, support: permError(c, bid, pSupport) == nil, hire: permError(c, bid, pHire) == nil}
 	sub.brands, sub.user = myBrands(c, bid), currentUser(c).ID
+	// whoever may read an order of the store may be told its number
+	sub.orders = permError(c, bid, pOrderRead) == nil
 	s.Hub.serve(c, sub)
 }
 

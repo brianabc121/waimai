@@ -52,10 +52,15 @@ var workerTasks = []struct {
 	// rate that goes up told before it starts (docs/PLATFORM_FEE_DESIGN.md §4.5, §4.1)
 	{"fee_notes", cleanupInterval},
 	{"fee_watch", cleanupInterval},
+	// the paid clicks on ads of each hour that ended, one journal a merchant
+	// (docs/MALL_ADS_DESIGN.md §9.4)
+	{"tg_charge", cleanupInterval},
 	{"wallet_check", walletCheckInterval},
 	// what is worked out once and kept: the members something changed for,
-	// and each night's comparison (docs/RECOMPUTE_DESIGN.md 5.1)
+	// the months of the fee books that are over, and each night's comparison
+	// (docs/RECOMPUTE_DESIGN.md 5.1)
 	{"member_totals", workerTick},
+	{"fee_months", cleanupInterval},
 	{"stored_check", storedCheckInterval},
 	{"opening_reminders", cleanupInterval},
 	{"new_stores", cleanupInterval},
@@ -87,6 +92,9 @@ var workerTasks = []struct {
 	{"news_sweep", newsSweepInterval},
 	// the safety alerts and the morning news pushed (§5.7)
 	{"news_push", newsPushInterval},
+	// 汇率页: the hourly read and the five years read back (docs/EXCHANGE_RATE_DESIGN.md §11.1)
+	{"fx_fetch", fxCheckEvery},
+	{"fx_backfill", fxCheckEvery},
 	// the city pages' lists each night, a city's monthly data each month (docs/GEO_DESIGN.md §6.7, §7)
 	{"geo_city", cleanupInterval},
 	// the AI check on Sundays (§8)
@@ -134,6 +142,9 @@ var workerTasks = []struct {
 	// 用户等级: once a day everyone something changed for is worked out, on
 	// the 1st the month's review (docs/USER_LEVEL_DESIGN.md §7.2, DJ30)
 	{"level_daily", levelDailyInterval},
+	// 黄页: the stores' entries kept from their shops, who saw what
+	// forgotten after its days (docs/YELLOW_PAGES_DESIGN.md §16.5)
+	{"yp_sweep", cleanupInterval},
 }
 
 // levelDailyInterval is how often the worker looks whether the day's run
@@ -182,6 +193,7 @@ type Worker struct {
 	lastNewsFetch   time.Time
 	lastNewsSweep   time.Time
 	lastNewsPush    time.Time
+	lastFx          time.Time
 	lastParcelWatch time.Time
 	lastChecklists  time.Time
 	lastOpenAlerts  time.Time
@@ -347,6 +359,8 @@ func (w *Worker) tickBooks(ctx context.Context) {
 	// who is stopped for what it owes, as far as time decides it: a pass
 	// that ended, an oldest fee standing too long (FW12)
 	w.runTask(ctx, "fee_watch", a.FeeWatch)
+	// the clicks on ads of the hours that ended (W74)
+	w.runTask(ctx, "tg_charge", a.TgCharge)
 	w.runTask(ctx, "wallet_check", a.WalletCheckDue)
 	w.lastBooks = time.Now()
 }
@@ -357,6 +371,7 @@ func (w *Worker) tickBooks(ctx context.Context) {
 func (w *Worker) tickStored(ctx context.Context) {
 	w.runTask(ctx, "member_totals", w.app.SettleMemberTotals)
 	if time.Since(w.lastStored) > cleanupInterval {
+		w.runTask(ctx, "fee_months", w.app.CloseFeeMonths)
 		w.runTask(ctx, "stored_check", w.app.StoredCheckDue)
 		w.lastStored = time.Now()
 	}
@@ -453,6 +468,11 @@ func (w *Worker) tickSlow(ctx context.Context) {
 		w.runTask(ctx, "news_push", a.NewsPush)
 		w.lastNewsPush = time.Now()
 	}
+	if time.Since(w.lastFx) > fxCheckEvery {
+		w.runTask(ctx, "fx_fetch", a.FxFetchDue)
+		w.runTask(ctx, "fx_backfill", a.FxBackfillDue)
+		w.lastFx = time.Now()
+	}
 	if time.Since(w.lastCleanup) > cleanupInterval {
 		w.runTask(ctx, "cleanup", func(ctx context.Context) (int, error) { return 0, a.Cleanup(ctx) })
 		w.runTask(ctx, "opening_reminders", a.RemindPreparing)
@@ -511,6 +531,7 @@ func (w *Worker) tickSlow(ctx context.Context) {
 			return a.MaskPushContacts(ctx)
 		})
 		w.runTask(ctx, "open_key_remind", a.RemindOpenKeys)
+		w.runTask(ctx, "yp_sweep", a.SweepYp)
 		w.lastCleanup = time.Now()
 	}
 	if time.Since(w.lastParcelWatch) > parcelWatchInterval {

@@ -23,6 +23,8 @@ import '../service/svcStrings2'
 import '../parcel/parcelBrief'
 // 今日要闻 (docs/NEWS_DESIGN.md §5.1), loaded apart so the news texts stay out of the home's bundle
 const NewsToday = defineAsyncComponent(() => import('../news/NewsToday.vue'))
+// 今日汇率 (docs/EXCHANGE_RATE_DESIGN.md HL44), loaded apart the same way
+const RateStrip = defineAsyncComponent(() => import('../rates/RateStrip.vue'))
 
 const router = useRouter()
 const home = ref<MallHome | null>(null)
@@ -233,6 +235,7 @@ onBeforeUnmount(() => clearInterval(timer))
             <div v-if="banners.length > 1" class="dots"><i v-for="(b, i) in banners" :key="b.id" :class="{ on: i === slide }" @click="pickDot(i)"></i></div>
           </div>
           <NewsToday v-if="!narrowed" />
+          <RateStrip v-if="!narrowed" />
 
           <div v-if="categories.length" class="cats" data-testid="mall-categories">
             <button :class="{ on: !ask.category && !svcMode }" @click="ask.category = ''; svcMode = false"><span>🍽️</span>{{ t('ml.all') }}</button>

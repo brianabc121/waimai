@@ -43,7 +43,10 @@ const ChatVideoPill = defineAsyncComponent(() => import('./video/ChatVideoPill.v
 // the platform has it on: none of it is downloaded elsewhere (docs/HELPER_DESIGN.md §5)
 const HelperRoot = defineAsyncComponent(() => import('./help/HelperRoot.vue'))
 const helperOn = ref<Record<string, boolean>>({})
-const helperSide = computed(() => { const s = sideOf(route.path); return !popped && !!s && !!helperOn.value[s] })
+// and only once the router is at the first page: until then the path is "/",
+// and the customer's helper would start on a back-office page
+const routed = ref(false)
+const helperSide = computed(() => { const s = sideOf(route.path); return routed.value && !popped && !!s && !!helperOn.value[s] })
 const settled = ref(false)
 onMounted(() => {
   const w = window as Window & { requestIdleCallback?: (f: () => void, o?: { timeout: number }) => number }
@@ -66,6 +69,7 @@ function keyOf(path: string, c: unknown, q: Record<string, unknown> = {}): strin
 }
 
 const route = useRoute(), router = useRouter()
+void router.isReady().then(() => { routed.value = true }, () => { routed.value = true })
 // the list under the window: its page, as it was, if it was opened already
 // (a page loaded afresh at the post's address has no list to show under it)
 const under = computed(() => {

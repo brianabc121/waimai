@@ -60,6 +60,8 @@ async function act(fn: () => Promise<unknown>) {
 // amounts worked out once and kept that did not match when they were
 // compared at night: worked out again once somebody looked (docs/RECOMPUTE_DESIGN.md 5.1)
 const faults = computed(() => status.value?.faults ?? [])
+// what was kept is an amount, or how many lines it was added up from ("× 3")
+const kept = (v: string, currency: string) => /^-?\d+$/.test(v) ? money(Number(v), currency) : v
 function fixFaults() {
   if (!confirm(t('ad.stored.fix_confirm', { n: faults.value.length }))) return
   void act(async () => {
@@ -114,7 +116,7 @@ const anyOnline = computed(() => status.value?.instances.some(i => i.online) ?? 
     <div v-if="faults.length" class="banner bad" data-testid="stored-faults">
       {{ t('ad.stored.bad', { n: faults.length }) }}
       <div v-for="f in faults.slice(0, 20)" :key="f.id" class="small mono" :data-fault="f.id">
-        {{ t('ad.stored.line', { what: t('ad.stored.' + f.kind), who: f.scope, stored: money(Number(f.stored), f.currency), live: money(Number(f.live), f.currency), at: fmtDateTime(f.found_at) }) }}
+        {{ t('ad.stored.line', { what: t('ad.stored.' + f.kind), who: [f.scope, f.part].filter(Boolean).join(' '), stored: kept(f.stored, f.currency), live: kept(f.live, f.currency), at: fmtDateTime(f.found_at) }) }}
       </div>
       <button class="btn small" :disabled="busy" data-testid="stored-fix" @click="fixFaults">{{ t('ad.stored.fix') }}</button>
     </div>
