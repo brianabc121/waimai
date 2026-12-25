@@ -22,7 +22,6 @@ var (
 func (s *Server) requestRoutes(auth *gin.RouterGroup) {
 	b := "/merchant/branches/:bid"
 	auth.GET(b+"/requests", s.withBranch(pRequests, s.requestBox))
-	auth.GET(b+"/requests/badge", s.withBranch(pAny, s.requestBadge))
 	auth.GET(b+"/requests/:id", s.withBranch(pRequests, s.boxRequest))
 	auth.POST(b+"/requests", s.withBranch(pRequests, s.fileRequest))
 	auth.POST(b+"/requests/:id/decide", s.withBranch(pRequests, s.decideRequest))
@@ -95,11 +94,6 @@ func (s *Server) requestBox(c *gin.Context, bid int64) {
 	}
 	v, err := s.App.RequestBoxOf(c, currentUser(c), bid, q, reqLang(c), time.Now())
 	answer(c, v, err)
-}
-
-func (s *Server) requestBadge(c *gin.Context, bid int64) {
-	n, err := s.App.RequestBadge(c, currentUser(c), bid)
-	answer(c, gin.H{"todo": n}, err)
 }
 
 // branchRequest reads :id and checks the request is the store's.

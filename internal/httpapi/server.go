@@ -934,6 +934,7 @@ func (s *Server) Router() *gin.Engine {
 	s.newStoreRoutes(auth, admin)
 	s.ratingRoutes(admin)
 	s.checklistRoutes(auth)
+	auth.GET("/merchant/branches/:bid/badges", s.withBranch(pAny, s.storeBadges))
 	s.stockRoutes(auth)
 	s.statsRoutes(auth)
 	s.stockToolRoutes(auth, admin)

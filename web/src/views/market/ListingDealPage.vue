@@ -41,7 +41,7 @@ onMounted(async () => {
   // heard nothing (the page only read itself every 30 s)
   live.reconnect()
 })
-const live = useLive(() => ready.value ? '/customer/events' : null, load)
+const live = useLive(() => ready.value ? '/customer/events' : null, load, { quiet: true })
 
 const writable = computed(() => !!v.value && v.value.open && !v.value.blocked && !v.value.blocked_me)
 const pin = computed(() => v.value?.listing)

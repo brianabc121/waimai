@@ -73,7 +73,6 @@ export const askPhone = (bid: number, id: number) => post(hb(bid) + `/applicatio
 export const hireDraft = (bid: number, id: number) => get<HireDraft>(hb(bid) + `/applications/${id}/hire-draft`)
 export const hireApplicant = (bid: number, id: number, addStaff: boolean, staff: NewStaff | null) =>
   post<{ user_id?: number }>(hb(bid) + `/applications/${id}/hire`, { add_staff: addStaff, staff: staff ?? undefined })
-export const hireBadge = (bid: number) => get<{ count: number }>(hb(bid) + '/badge')
 export const hireSeen = (bid: number) => post(hb(bid) + '/seen')
 export const hireActions = (bid: number) => get<{ actions: ModAction[] }>(hb(bid) + '/actions')
 export const hireAppeal = (bid: number, id: number, text: string) => post(hb(bid) + `/actions/${id}/appeal`, { text })
