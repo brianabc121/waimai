@@ -904,3 +904,12 @@ func (a *App) DropSmalls(ctx context.Context) error { return a.dropSmalls(ctx) }
 
 // FxForgetForTest drops the rates page's cached answers and version.
 func FxForgetForTest() { fxForget() }
+
+// CheckWalletSince is the hourly check: what was written after a journal
+// and a posting.
+func (a *App) CheckWalletSince(ctx context.Context, journal, posting int64) ([]string, error) {
+	return a.checkWalletSince(ctx, journal, posting)
+}
+
+// FeeLineKinds are the kinds of journal the fee pages know.
+var FeeLineKinds = feeLineKinds

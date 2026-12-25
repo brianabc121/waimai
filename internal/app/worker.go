@@ -54,8 +54,10 @@ var workerTasks = []struct {
 	{"fee_watch", cleanupInterval},
 	{"wallet_check", walletCheckInterval},
 	// what is worked out once and kept: the members something changed for,
-	// and each night's comparison (docs/RECOMPUTE_DESIGN.md 5.1)
+	// the months of the fee books that are over, and each night's comparison
+	// (docs/RECOMPUTE_DESIGN.md 5.1)
 	{"member_totals", workerTick},
+	{"fee_months", cleanupInterval},
 	{"stored_check", storedCheckInterval},
 	{"opening_reminders", cleanupInterval},
 	{"new_stores", cleanupInterval},
@@ -361,6 +363,7 @@ func (w *Worker) tickBooks(ctx context.Context) {
 func (w *Worker) tickStored(ctx context.Context) {
 	w.runTask(ctx, "member_totals", w.app.SettleMemberTotals)
 	if time.Since(w.lastStored) > cleanupInterval {
+		w.runTask(ctx, "fee_months", w.app.CloseFeeMonths)
 		w.runTask(ctx, "stored_check", w.app.StoredCheckDue)
 		w.lastStored = time.Now()
 	}
