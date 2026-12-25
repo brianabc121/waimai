@@ -43,12 +43,18 @@ func reachCity(t *testing.T, p plazaPlace, cc string, dLat float64) (int64, *sto
 	return plazaOf(t, st), st
 }
 
-// otherCountry is another of the tests' fake countries.
-func otherCountry(cc string) string {
-	if cc[1] == 'Z' {
-		return "XA"
+// otherCountry is another of the tests' fake countries, one with no store
+// near p: a city an earlier test left there reads p's hot posts as well once
+// the border is open, and was counted (TestReachBorders: 3 cities for 2).
+func otherCountry(t *testing.T, p plazaPlace) string {
+	t.Helper()
+	next := func(n int) string { return "X" + string('A'+(p.cc[1]-'A'+byte(n))%26) }
+	for n := 1; n < 26; n++ {
+		if cc := next(n); !p.storesNear(t, cc) {
+			return cc
+		}
 	}
-	return "X" + string(cc[1]+1)
+	return next(1)
 }
 
 func runHeat(t *testing.T) {
@@ -128,7 +134,7 @@ func TestReachTiers(t *testing.T) {
 	near, _ := reachCity(t, p, p.cc, 1.35)
 	mid, _ := reachCity(t, p, p.cc, 3.15)
 	farAway, _ := reachCity(t, p, p.cc, 9.5)
-	abroad, _ := reachCity(t, p, otherCountry(p.cc), -1.35)
+	abroad, _ := reachCity(t, p, otherCountry(t, p), -1.35)
 	post, err := customerPost(t, writer, s, "排队三小时的烧鹅 "+word("r"))
 	noErr(t, err)
 	id := post.ID
