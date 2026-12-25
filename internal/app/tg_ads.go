@@ -411,6 +411,9 @@ type TgPlansPage struct {
 	// the platform has set none
 	Floors map[string]*TgFloor `json:"floors"`
 	Brands []TgBrandPlan       `json:"brands"`
+	// Blocked: the platform keeps the merchant off the ads now, why and
+	// until when (TG52)
+	Blocked *TgBlock `json:"blocked"`
 }
 
 // MerchantTgPlans is the store's delivery brands with their plans.
@@ -443,6 +446,9 @@ func (a *App) MerchantTgPlans(ctx context.Context, branchID int64) (*TgPlansPage
 		return nil, err
 	}
 	out.Available = bal - pending
+	if out.Blocked, err = tgBlockOf(ctx, a.DB, b.MerchantID); err != nil {
+		return nil, err
+	}
 	rules, err := readRatingRules(ctx, a.DB)
 	if err != nil {
 		return nil, err
@@ -982,7 +988,7 @@ func (a *App) tgAuction(ctx context.Context, in tgAuctionIn) ([]tgWon, error) {
 		JOIN branches b ON b.id = p.branch_id
 		LEFT JOIN tg_day_spend d ON d.plan_id = p.id AND d.day = (now() AT TIME ZONE b.timezone)::date
 		LEFT JOIN tg_rates rt ON rt.plan_id = p.id AND rt.kind = $3
-		WHERE p.brand_id = ANY($1) AND p.active AND p.paused_at IS NULL AND p.currency = $2
+		WHERE p.brand_id = ANY($1) AND p.active AND p.paused_at IS NULL AND p.currency = $2 AND NOT tg_blocked(p.merchant_id)
 			AND NOT EXISTS (SELECT 1 FROM tg_refunds r WHERE r.merchant_id = p.merchant_id AND r.currency = p.currency AND r.status = 'asked')`,
 		[]any{brands, floor.Currency, in.kind, in.query},
 		func(r pgx.Rows) error {
@@ -1307,7 +1313,7 @@ func (a *App) ClickTgAd(ctx context.Context, in TgClickInput) (*TgClickResult, e
 		// no 推广金 asked back meanwhile (its plans stop for it, TG47)
 		err := tx.QueryRow(ctx, `SELECT b.timezone, b.country_code, p.daily_budget, p.active AND p.paused_at IS NULL AND p.merchant_id = $2
 				AND p.brand_id = $3 AND p.currency = $4 AND b.deleted_at IS NULL AND m.deleted_at IS NULL AND m.status = 'active'
-				AND fee_locked(m.id) IS NULL AND NOT EXISTS (SELECT 1 FROM tg_refunds r WHERE r.merchant_id = p.merchant_id
+				AND fee_locked(m.id) IS NULL AND NOT tg_blocked(m.id) AND NOT EXISTS (SELECT 1 FROM tg_refunds r WHERE r.merchant_id = p.merchant_id
 					AND r.currency = p.currency AND r.status = 'asked')
 			FROM tg_plans p JOIN branches b ON b.id = p.branch_id JOIN merchants m ON m.id = p.merchant_id WHERE p.id = $1`,
 			c.Plan, c.Merchant, c.Brand, c.Currency).
@@ -1502,9 +1508,23 @@ type TgClick struct {
 	Day       string     `json:"day"`
 	At        time.Time  `json:"at"`
 	// the platform's: the person's and the network's hashes, to look for
-	// their other clicks
+	// their other clicks (gone after 13 months, TG59)
 	Viewer string `json:"viewer,omitempty"`
 	Net    string `json:"net,omitempty"`
+	// Appeal: the merchant's appeal of it (TG38); CanAppeal: paid, not
+	// given back, not appealed, within 30 days
+	Appeal    *TgAppealOf `json:"appeal,omitempty"`
+	CanAppeal bool        `json:"can_appeal"`
+}
+
+// TgAppealOf is a click's appeal as its list shows it.
+type TgAppealOf struct {
+	ID        int64      `json:"id"`
+	Status    string     `json:"status"`
+	Note      string     `json:"note"`
+	Answer    string     `json:"answer"`
+	At        time.Time  `json:"at"`
+	DecidedAt *time.Time `json:"decided_at,omitempty"`
 }
 
 // TgClickList is a page of clicks.
@@ -1517,14 +1537,24 @@ func (a *App) tgClicks(ctx context.Context, platform bool, where string, args []
 	out := &TgClickList{Clicks: []TgClick{}}
 	err := rowsEach(ctx, a.DB, `SELECT c.id, c.plan_id, c.brand_id, br.name, c.branch_id, m.name, c.currency, c.kind, c.term, c.slot, c.bid,
 			c.q_e, c.q_c, c.q_r, c.quality, c.next_score, c.floor, c.price, c.charged, c.reason, c.journal_id IS NOT NULL, c.backed_at,
-			c.back_note, c.day::text, c.created_at, c.viewer, c.net
+			c.back_note, c.day::text, c.created_at, c.viewer, c.net,
+			ap.id, COALESCE(ap.status, ''), COALESCE(ap.note, ''), COALESCE(ap.answer, ''), ap.created_at, ap.decided_at,
+			c.charged AND c.backed_at IS NULL AND ap.id IS NULL AND c.created_at > now() - $`+fmt.Sprint(len(args)+1)+`::interval
 		FROM tg_clicks c JOIN brands br ON br.id = c.brand_id JOIN merchants m ON m.id = c.merchant_id
-		WHERE `+where+` ORDER BY c.id DESC LIMIT 101`, args, func(r pgx.Rows) error {
+			LEFT JOIN tg_appeals ap ON ap.click_id = c.id
+		WHERE `+where+` ORDER BY c.id DESC LIMIT 101`, append(args, fmt.Sprintf("%d days", tgAppealDays)), func(r pgx.Rows) error {
 		var x TgClick
+		var apID *int64
+		var ap TgAppealOf
+		var apAt *time.Time
 		if err := r.Scan(&x.ID, &x.PlanID, &x.BrandID, &x.BrandName, &x.BranchID, &x.Merchant, &x.Currency, &x.Kind, &x.Term, &x.Slot, &x.Bid,
 			&x.E, &x.C, &x.R, &x.Quality, &x.NextScore, &x.Floor, &x.Price, &x.Charged, &x.Reason, &x.Booked, &x.BackedAt, &x.BackNote,
-			&x.Day, &x.At, &x.Viewer, &x.Net); err != nil {
+			&x.Day, &x.At, &x.Viewer, &x.Net, &apID, &ap.Status, &ap.Note, &ap.Answer, &apAt, &ap.DecidedAt, &x.CanAppeal); err != nil {
 			return err
+		}
+		if apID != nil {
+			ap.ID, ap.At = *apID, *apAt
+			x.Appeal = &ap
 		}
 		if !platform {
 			x.Merchant, x.Viewer, x.Net = "", "", ""
@@ -1602,43 +1632,7 @@ func (a *App) BackTgClick(ctx context.Context, actor AdminActor, id int64, note,
 		if replayed, err := idemBegin(ctx, tx, scope, idemKey, hashJSON([]any{note}), &done); err != nil || replayed {
 			return err
 		}
-		var merchant, branch, price int64
-		var cur string
-		var charged bool
-		var booked *int64
-		var backed *time.Time
-		err := tx.QueryRow(ctx, `SELECT merchant_id, branch_id, currency, price, charged, journal_id, backed_at FROM tg_clicks WHERE id = $1 FOR UPDATE`,
-			id).Scan(&merchant, &branch, &cur, &price, &charged, &booked, &backed)
-		if isNoRows(err) {
-			return ErrNotFound
-		} else if err != nil {
-			return err
-		}
-		if !charged || backed != nil {
-			return Err(http.StatusConflict, "TG_NOT_PAID", "this click was not paid for, or was given back already")
-		}
-		var back *int64
-		if booked != nil {
-			bal, spent, err := tgPair(ctx, tx, acctTgSpent, merchant, branch, cur)
-			if err != nil {
-				return err
-			}
-			jid, fresh, err := postJournal(ctx, tx, journal{Kind: "tg_click_back", Idem: fmt.Sprintf("tg_click_back:%d", id), BranchID: branch,
-				Currency: cur, Actor: Actor{Type: "admin", ID: actor.ID}, Note: note}, posting{bal.ID, price}, posting{spent.ID, -price})
-			if err != nil {
-				return err
-			}
-			if !fresh {
-				return Err(http.StatusConflict, "WALLET_DUPLICATE", "this click was given back already: look again")
-			}
-			back = &jid
-		}
-		if _, err := tx.Exec(ctx, `UPDATE tg_clicks SET backed_at = now(), backed_by = $2, back_note = $3, back_journal_id = $4 WHERE id = $1`,
-			id, actor.ID, note, back); err != nil {
-			return err
-		}
-		if err := adminAudit(ctx, tx, actor, "tg.click_back", "tg_click", id, map[string]any{"merchant": merchant, "currency": cur,
-			"price": price, "booked": booked != nil, "note": note}); err != nil {
+		if err := backTgClick(ctx, tx, actor, id, note); err != nil {
 			return err
 		}
 		return idemSave(ctx, tx, scope, idemKey, true)
@@ -1646,6 +1640,11 @@ func (a *App) BackTgClick(ctx context.Context, actor AdminActor, id int64, note,
 	if err != nil {
 		return nil, err
 	}
+	return a.tgClick(ctx, id)
+}
+
+// tgClick is one click as the platform reads it.
+func (a *App) tgClick(ctx context.Context, id int64) (*TgClick, error) {
 	l, err := a.tgClicks(ctx, true, "c.id = $1", []any{id})
 	if err != nil {
 		return nil, err
@@ -1654,6 +1653,54 @@ func (a *App) BackTgClick(ctx context.Context, actor AdminActor, id int64, note,
 		return nil, ErrNotFound
 	}
 	return &l.Clicks[0], nil
+}
+
+// backTgClick gives a paid click back in tx (TG38): not booked yet, it is
+// left out of the hour's journal; booked, a tg_click_back of the platform
+// with why puts its price back in the 推广金. The day's budget stays spent.
+// An appeal of it waiting is answered by it.
+func backTgClick(ctx context.Context, tx pgx.Tx, actor AdminActor, id int64, note string) error {
+	var merchant, branch, price int64
+	var cur string
+	var charged bool
+	var booked *int64
+	var backed *time.Time
+	err := tx.QueryRow(ctx, `SELECT merchant_id, branch_id, currency, price, charged, journal_id, backed_at FROM tg_clicks WHERE id = $1 FOR UPDATE`,
+		id).Scan(&merchant, &branch, &cur, &price, &charged, &booked, &backed)
+	if isNoRows(err) {
+		return ErrNotFound
+	} else if err != nil {
+		return err
+	}
+	if !charged || backed != nil {
+		return Err(http.StatusConflict, "TG_NOT_PAID", "this click was not paid for, or was given back already")
+	}
+	var back *int64
+	if booked != nil {
+		bal, spent, err := tgPair(ctx, tx, acctTgSpent, merchant, branch, cur)
+		if err != nil {
+			return err
+		}
+		jid, fresh, err := postJournal(ctx, tx, journal{Kind: "tg_click_back", Idem: fmt.Sprintf("tg_click_back:%d", id), BranchID: branch,
+			Currency: cur, Actor: Actor{Type: "admin", ID: actor.ID}, Note: note}, posting{bal.ID, price}, posting{spent.ID, -price})
+		if err != nil {
+			return err
+		}
+		if !fresh {
+			return Err(http.StatusConflict, "WALLET_DUPLICATE", "this click was given back already: look again")
+		}
+		back = &jid
+	}
+	if _, err := tx.Exec(ctx, `UPDATE tg_clicks SET backed_at = now(), backed_by = $2, back_note = $3, back_journal_id = $4 WHERE id = $1`,
+		id, actor.ID, note, back); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, `UPDATE tg_appeals SET status = 'backed', answer = $2, decided_by = $3, decided_at = now()
+			WHERE click_id = $1 AND status = 'asked'`, id, note, actor.ID); err != nil {
+		return err
+	}
+	return adminAudit(ctx, tx, actor, "tg.click_back", "tg_click", id, map[string]any{"merchant": merchant, "currency": cur,
+		"price": price, "booked": booked != nil, "note": note})
 }
 
 // ---- the hour's journal (W74) ----
@@ -1748,6 +1795,10 @@ func (a *App) tgChargeUntil(ctx context.Context, until time.Time) (int, error) {
 		return n, err
 	}
 	if err := a.tgTell(ctx); err != nil {
+		return n, err
+	}
+	// who clicked, off the clicks older than 13 months (TG59)
+	if err := a.tgForget(ctx); err != nil {
 		return n, err
 	}
 	// once a day, C from the last 14 days (TG22)
