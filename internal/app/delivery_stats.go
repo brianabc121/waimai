@@ -125,6 +125,9 @@ type CustomerAddressFilter struct {
 	Source string
 	// Sort is "recent" (the default), "orders" or "first".
 	Sort string
+	// Days keeps the deliveries ordered in so many days (0: all there ever
+	// were, each of which has to be read: docs/PERFORMANCE_DESIGN.md P9).
+	Days int
 	Page
 }
 
@@ -178,12 +181,15 @@ func textMatch(q string, args *sqlArgs) string {
 }
 
 // CustomerAddresses pages through every address the scope has delivered to,
-// whenever that was.
+// whenever that was or in the last Days days.
 func (a *App) CustomerAddresses(ctx context.Context, f CustomerAddressFilter) (*CustomerAddressList, error) {
 	args := sqlArgs{}
 	w := f.where(&args)
 	if m := textMatch(f.Q, &args); m != "" {
 		w = append(w, m)
+	}
+	if f.Days > 0 {
+		w = append(w, "o.created_at >= "+args.add(time.Now().AddDate(0, 0, -f.Days)))
 	}
 	switch f.Source {
 	case "staff":
@@ -200,7 +206,7 @@ func (a *App) CustomerAddresses(ctx context.Context, f CustomerAddressFilter) (*
 	}
 	limit, offset := f.limitOffset()
 	out := &CustomerAddressList{Items: []CustomerAddress{}}
-	groups := `WITH g AS (
+	groups := `WITH g AS MATERIALIZED (
 		SELECT o.branch_id, ` + custKey + ` AS cust, addr_key(o.address_line) AS akey, lower(btrim(o.address_unit)) AS ukey,
 			count(*) AS n, min(o.created_at) AS first_at, max(o.created_at) AS last_at,
 			(array_agg(o.id ORDER BY o.created_at DESC, o.id DESC))[1] AS last_id,
@@ -208,15 +214,14 @@ func (a *App) CustomerAddresses(ctx context.Context, f CustomerAddressFilter) (*
 			bool_or(o.channel = 'staff') AS by_staff, bool_or(o.channel <> 'staff') AS by_customer
 		FROM orders o JOIN branches b ON b.id = o.branch_id
 		WHERE ` + strings.Join(w, " AND ") + `
-		GROUP BY 1, 2, 3, 4)`
-	if err := a.DB.QueryRow(ctx, groups+` SELECT count(*), count(DISTINCT (branch_id, cust)), count(DISTINCT (branch_id, akey)) FROM g`,
-		args...).Scan(&out.Total, &out.Customers, &out.Addresses); err != nil {
-		return nil, err
-	}
+		GROUP BY 1, 2, 3, 4),
+		s AS (SELECT count(*) AS total, count(DISTINCT (branch_id, cust)) AS custs, count(DISTINCT (branch_id, akey)) AS addrs FROM g)`
+	scope := args
+	// the page and the totals go over the deliveries once
 	rows, err := a.DB.Query(ctx, groups+`
-		SELECT g.branch_id, b.name, mc.name, g.cust, g.akey, g.ukey, lo.address_line, lo.address_unit, lo.customer_name,
+		SELECT s.*, g.branch_id, b.name, mc.name, g.cust, g.akey, g.ukey, lo.address_line, lo.address_unit, lo.customer_name,
 			lo.customer_phone, mb.member_no, g.by_staff, g.by_customer, g.n, g.first_at, g.last_at, po.dest_lat, po.dest_lng
-		FROM g JOIN orders lo ON lo.id = g.last_id
+		FROM g CROSS JOIN s JOIN orders lo ON lo.id = g.last_id
 			LEFT JOIN orders po ON po.id = g.pin_id
 			JOIN branches b ON b.id = g.branch_id JOIN merchants mc ON mc.id = b.merchant_id
 			LEFT JOIN LATERAL (SELECT sm.member_no FROM store_members sm
@@ -229,11 +234,16 @@ func (a *App) CustomerAddresses(ctx context.Context, f CustomerAddressFilter) (*
 	}
 	out.Items, err = pgx.CollectRows(rows, func(r pgx.CollectableRow) (CustomerAddress, error) {
 		var c CustomerAddress
-		err := r.Scan(&c.BranchID, &c.BranchName, &c.MerchantName, &c.Cust, &c.Key, &c.UnitKey, &c.Line, &c.Unit, &c.Name,
+		err := r.Scan(&out.Total, &out.Customers, &out.Addresses,
+			&c.BranchID, &c.BranchName, &c.MerchantName, &c.Cust, &c.Key, &c.UnitKey, &c.Line, &c.Unit, &c.Name,
 			&c.Phone, &c.MemberNo, &c.ByStaff, &c.ByCustomer, &c.Orders, &c.FirstAt, &c.LastAt, &c.Lat, &c.Lng)
 		c.Line, c.Unit = strings.TrimSpace(c.Line), strings.TrimSpace(c.Unit)
 		return c, err
 	})
+	if err == nil && len(out.Items) == 0 && offset > 0 {
+		// a page past the end has no row to say how many there are
+		err = a.DB.QueryRow(ctx, groups+` SELECT * FROM s`, scope...).Scan(&out.Total, &out.Customers, &out.Addresses)
+	}
 	if err != nil {
 		return nil, err
 	}

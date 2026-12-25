@@ -53,7 +53,7 @@ func deliveryRange(c *gin.Context) app.DeliveryRange {
 func (s *Server) customerAddresses(c *gin.Context) {
 	if sc, ok := s.deliveryScope(c); ok {
 		l, err := s.App.CustomerAddresses(c, app.CustomerAddressFilter{DeliveryScope: sc, Q: c.Query("q"),
-			Source: c.Query("source"), Sort: c.Query("sort"), Page: queryPage(c)})
+			Source: c.Query("source"), Sort: c.Query("sort"), Days: int(queryInt(c, "days")), Page: queryPage(c)})
 		reply(c, l, err)
 	}
 }

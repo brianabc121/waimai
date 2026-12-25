@@ -21221,5 +21221,11 @@
 "grp.e.APPEALED":"這個影片已經申訴過了，平台在看",
 "cv.e.NOT_MEMBER":"你已經不在這個群裡，影片沒發出去。",
 "cv.e.GROUP_CANT_SPEAK":"你現在不能在這個群裡說話，影片沒發出去。",
-"cv.e.GROUP_GONE":"這個群已經解散了，影片沒發出去。"
+"cv.e.GROUP_GONE":"這個群已經解散了，影片沒發出去。",
+"da.days":"近 {n} 天",
+"da.days_all":"全部時間",
+"da.col.orders_days":"近 {n} 天單數",
+"da.col.first_days":"近 {n} 天首單",
+"da.empty_days":"近 {n} 天沒有送過外賣。",
+"da.look_all":"看全部時間"
 }

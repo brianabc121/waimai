@@ -145,6 +145,8 @@ type App struct {
 	fixed *sysFixCache
 	// sales keeps the sales shown on the stores' pages.
 	sales *salesCache
+	// users keeps who is signed in, for the requests that only read.
+	users *userCache
 
 	// JobLease and JobRenewEvery override how long a claimed job is held and
 	// how often a running one renews; zero means the defaults. Tests shorten them.
@@ -162,7 +164,7 @@ func (a *App) forCustomer(b *Branch) *Branch {
 // New makes the App; the stored data is sealed with a master key made from
 // the secret until UseDataKey sets DATA_KEY.
 func New(pool *pgxpool.Pool, secret string) *App {
-	a := &App{DB: pool, Secret: []byte(secret), SMS: LogSMS{}, mu: &sync.RWMutex{}, fixed: &sysFixCache{}, sales: &salesCache{},
+	a := &App{DB: pool, Secret: []byte(secret), SMS: LogSMS{}, mu: &sync.RWMutex{}, fixed: &sysFixCache{}, sales: &salesCache{}, users: &userCache{},
 		relayRT: newRelayRuntime(), media: media.Local{}}
 	a.UseDataKey("", "")
 	return a
@@ -332,6 +334,10 @@ type Event struct {
 	// they may hear now (codex review 08d6ec0 M07).
 	Reauth    []int64 `json:"ra,omitempty"`
 	ReauthAll bool    `json:"raa,omitempty"`
+	// SignedOut: these people's sign-ins ended (they signed out, were
+	// stopped, changed the password): nobody answers them from memory
+	// (user_cache.go).
+	SignedOut []int64 `json:"so,omitempty"`
 }
 
 // HintArea says what part of a store's work a Typing or Chat hint for the

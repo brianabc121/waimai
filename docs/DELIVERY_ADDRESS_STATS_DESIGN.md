@@ -4,6 +4,7 @@
 >
 > 后来改过：
 > - 按品牌合并或分开看、地图点按品牌上色（PR #148、#149）
+> - 地址列表默认看近 90 天，可选全部时间（PR #714，[PERFORMANCE_DESIGN.md](PERFORMANCE_DESIGN.md) P9）
 
 brian 的要求：
 
@@ -146,7 +147,7 @@ brian 说“打开谷歌地图把所有送餐地址标注出来”。谷歌地�
 
 商家端（门店权限同会员页）：
 
-- `GET /merchant/branches/:bid/customer-addresses?q=&source=&sort=&page=` 地址列表
+- `GET /merchant/branches/:bid/customer-addresses?q=&source=&sort=&days=&page=` 地址列表（`days`：只看最近多少天，页面默认 90；不带是全部）
 - `GET /merchant/branches/:bid/customer-addresses/orders?key=&unit=&customer=` 某客户某地址的订单
 - `GET /merchant/branches/:bid/delivery-stats/top?from=&to=` 排行（前 100，含展开明细）
 - `GET /merchant/branches/:bid/delivery-stats/points?from=&to=` 地图点：`[{lat, lng, count, label}]`

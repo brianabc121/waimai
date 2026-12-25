@@ -124,6 +124,7 @@ func NewServer(a *app.App, cfg config.Config, hub *Hub) *Server {
 		open:            newOpenGate(),
 	}
 	s.Webhooks = newWebhookSender(s)
+	hub.tell(a.HeardUsers)
 	return s
 }
 
@@ -485,7 +486,9 @@ func (s *Server) requireUser(c *gin.Context) {
 	token, admin := sessionFor(c)
 	var u *app.User
 	var err error
-	if token != "" {
+	if token != "" && fromMemory(c) {
+		u, err = s.App.UserToRead(c, token)
+	} else if token != "" {
 		u, err = s.App.UserBySession(c, token)
 	}
 	if token == "" || err != nil || admin != (u.Entry == app.EntryAdmin) {
@@ -502,7 +505,28 @@ func (s *Server) requireUser(c *gin.Context) {
 	if !s.feeGate(c) {
 		return
 	}
+	if writes(c) {
+		defer s.App.StaffWriting(u)()
+	}
 	c.Next()
+}
+
+// writes says that the request may change something.
+func writes(c *gin.Context) bool {
+	return c.Request.Method != http.MethodGet && c.Request.Method != http.MethodHead
+}
+
+// fromMemory says whether who asks may be known from memory
+// (docs/PERFORMANCE_DESIGN.md P8): a request that only looks at something. Not
+// those that ask just that, who they are and whether their store is stopped,
+// nor a stream, which stays open for long.
+func fromMemory(c *gin.Context) bool {
+	switch route := c.FullPath(); route {
+	case "/api/v1/auth/me", "/api/v1/merchant/branches/:bid/fees/lock":
+		return false
+	default:
+		return !writes(c) && !strings.HasSuffix(route, "/events")
+	}
 }
 
 func requireAdmin(c *gin.Context) {

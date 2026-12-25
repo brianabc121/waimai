@@ -57,7 +57,7 @@
 | [PRICING_CHECK.md](PRICING_CHECK.md) | 金额验算方法：凡是动商品价格、订单金额的改动，都要按它验算（`make pricing-check`、手算样例、PR 写“金额验算”） | **现行** | #125 起，每次动钱都更新第 2–4 节 |  |
 | [BALANCE_CHECK.md](BALANCE_CHECK.md) | 余额验算方法：凡是动余额（店铺余额、储值、平台余额、余额账本）的改动，都要按它重新验算（`make balance-check`） | **现行** | #158 起，每次动余额都更新 |  |
 | [DEPLOY.md](DEPLOY.md) | 部署教程：服务器、Docker Compose、HTTPS、备份恢复、托管数据库、对象存储、沙箱站等 | **现行** | #7 起，随功能更新 |  |
-| [PERFORMANCE_DESIGN.md](PERFORMANCE_DESIGN.md) | 全站提速、减轻服务器、省流量：压缩、数据库 JIT 和索引、店铺页销量、图片小图、词典拆分、实时刷新，共 17 条分四批 | **部分落实** | #707，第一批① #709、② #711，第二批① #712 | 还没做：P8–P17，见文末“实现记录” |
+| [PERFORMANCE_DESIGN.md](PERFORMANCE_DESIGN.md) | 全站提速、减轻服务器、省流量：压缩、数据库 JIT 和索引、店铺页销量、图片小图、词典拆分、实时刷新，共 17 条分四批 | **部分落实** | #707，第一批① #709、② #711，第二批① #712、② #714 | 还没做：P9 的数据总览、P10–P17，见文末“实现记录” |
 | [DESIGN.md](DESIGN.md) | 首版设计稿 v1.1：首版范围（外卖优先）、基础业务规则、首批假设 | **历史记录** | #1–#8 | 后来改过：界面和商品名从“中英双语”改成 12 种语言，见 [I18N_DESIGN.md](I18N_DESIGN.md)、[I18N_SIMPLE_DESIGN.md](I18N_SIMPLE_DESIGN.md)；订单类型、单号和编号见 [ORDER_TYPES_DESIGN.md](ORDER_TYPES_DESIGN.md)、[ORDER_KIND_DESIGN.md](ORDER_KIND_DESIGN.md)、[ORDER_NO_DESIGN.md](ORDER_NO_DESIGN.md)；活动和金额计算换成统一计价引擎，见 [PRICING_REVIEW.md](PRICING_REVIEW.md)，现行规则以 [PRICING_CHECK.md](PRICING_CHECK.md) 第 2 节为准；规格、加料、口味换成选项模板，见 [OPTION_TEMPLATE_DESIGN.md](OPTION_TEMPLATE_DESIGN.md)；界面文案“菜/菜品”统一改成“商品”（PR #165）；外卖平台订单：店员手录（PR #141）和外卖平台推单接口（[OPEN_API_DESIGN.md](OPEN_API_DESIGN.md) 第五批）<br>还没做：线上支付、GrabFood / foodpanda 官方对接（要等商户授权） |
 | [APP_STORE_LISTING.md](APP_STORE_LISTING.md) | 员工工作台上架 Google Play / App Store 要填的内容草稿 | **草稿** | #25 | 还没做：提交商店（由 brian 自己提交） |
 | [archive/codex-pack-v1.0](archive/codex-pack-v1.0/) | Codex 原始资料包（首版设计稿的来源） | **历史记录** | #1 |  |

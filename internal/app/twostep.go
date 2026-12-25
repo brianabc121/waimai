@@ -719,6 +719,9 @@ func (a *App) ResetTwoStep(ctx context.Context, actor AdminActor, userID int64) 
 		if _, err := tx.Exec(ctx, `DELETE FROM sessions WHERE user_id=$1`, userID); err != nil {
 			return err
 		}
+		if err := signedOut(ctx, tx, userID); err != nil {
+			return err
+		}
 		return adminAudit(ctx, tx, actor, "two_step.reset", "user", userID, nil)
 	})
 	if err != nil || phone == "" {
@@ -766,6 +769,9 @@ func (a *App) TwoStepOffByName(ctx context.Context, username string) error {
 			return err
 		}
 		if _, err := tx.Exec(ctx, `DELETE FROM sessions WHERE user_id=$1`, id); err != nil {
+			return err
+		}
+		if err := signedOut(ctx, tx, id); err != nil {
 			return err
 		}
 		return userAudit(ctx, tx, id, "two_step.reset", map[string]any{"by": "command line"})

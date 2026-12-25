@@ -1,0 +1,196 @@
+package app
+
+import (
+	"context"
+	"slices"
+	"strconv"
+	"sync"
+	"time"
+
+	"golang.org/x/sync/singleflight"
+)
+
+// userKeep is how long who is signed in, and what they may do, may be
+// answered from memory when they only look at something
+// (docs/PERFORMANCE_DESIGN.md P8, Q2). Finding it out takes eight queries,
+// and a page asks for a dozen things at once.
+//
+// Whatever changes something reads it afresh, always. And nothing old is
+// served after a change made here: a write by someone of a store makes this
+// process forget everybody of that merchant (StaffWriting), and what other
+// processes changed about somebody's sign-in or permissions is told by
+// Event.Reauth, Event.ReauthAll and Event.SignedOut (HeardUsers). What is
+// left is a change whose hint got lost: that person can look for ten seconds
+// more, and do nothing.
+const userKeep = 10 * time.Second
+
+type userCache struct {
+	mu sync.Mutex
+	m  map[string]keptUser // by the session's token hash
+	// gen counts the beginnings and ends of writes and the forgettings: what
+	// was read while it moved is not kept, since it may be from before.
+	gen uint64
+	// writing: requests changing something now, by merchant and (negative)
+	// by person; all: those of the platform's administrators, who may change
+	// anybody.
+	writing map[int64]int
+	all     int
+	reading singleflight.Group
+}
+
+type keptUser struct {
+	at time.Time
+	u  *User
+}
+
+// UserToRead is UserBySession for a request that only reads.
+func (a *App) UserToRead(ctx context.Context, token string) (*User, error) {
+	c, key := a.users, string(hashToken(token))
+	c.mu.Lock()
+	k, ok := c.m[key]
+	if ok && time.Since(k.at) < userKeep && !c.changing(k.u) {
+		c.mu.Unlock()
+		return k.u.copy(), nil
+	}
+	gen := c.gen
+	c.mu.Unlock()
+	// The requests of one page come together and wait for one reading. One
+	// that comes after a change does not join a reading from before it.
+	ch := c.reading.DoChan(key+strconv.FormatUint(gen, 10), func() (any, error) {
+		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
+		defer cancel()
+		at := time.Now()
+		u, err := a.UserBySession(ctx, token)
+		if err != nil {
+			return nil, err
+		}
+		c.put(key, keptUser{at, u}, gen)
+		return u, nil
+	})
+	select {
+	case r := <-ch:
+		if r.Err != nil {
+			return nil, r.Err
+		}
+		return r.Val.(*User).copy(), nil
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+}
+
+// copy is the user for one request: the lists of roles are its own.
+func (u *User) copy() *User {
+	x := *u
+	x.Roles, x.HQ = slices.Clone(u.Roles), slices.Clone(u.HQ)
+	return &x
+}
+
+func (c *userCache) put(key string, k keptUser, gen uint64) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.gen != gen {
+		return
+	}
+	if c.m == nil {
+		c.m = map[string]keptUser{}
+	}
+	if len(c.m) >= 1000 {
+		c.drop(func(k keptUser) bool { return time.Since(k.at) >= userKeep })
+	}
+	c.m[key] = k
+}
+
+func (c *userCache) drop(which func(keptUser) bool) {
+	for key, k := range c.m {
+		if which(k) {
+			delete(c.m, key)
+		}
+	}
+}
+
+// circle is whom a change by u may be about: themselves and the merchants
+// they work for.
+func circle(u *User) []int64 {
+	out := []int64{-u.ID}
+	for _, r := range u.Roles {
+		if !slices.Contains(out, r.MerchantID) {
+			out = append(out, r.MerchantID)
+		}
+	}
+	for _, h := range u.HQ {
+		if !slices.Contains(out, h.MerchantID) {
+			out = append(out, h.MerchantID)
+		}
+	}
+	return out
+}
+
+// changing says whether a request at work now may change what is known of u.
+func (c *userCache) changing(u *User) bool {
+	return c.all > 0 || slices.ContainsFunc(circle(u), func(id int64) bool { return c.writing[id] > 0 })
+}
+
+// StaffWriting says that a request by u that changes something begins; the
+// function it returns, that it ended. Between the two nobody it may be about
+// is answered from memory, and afterwards nothing older is.
+func (a *App) StaffWriting(u *User) (done func()) {
+	c, ids := a.users, circle(u)
+	c.count(ids, u.IsPlatformAdmin, 1)
+	return func() { c.count(ids, u.IsPlatformAdmin, -1) }
+}
+
+func (c *userCache) count(ids []int64, all bool, by int) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.gen++
+	if c.writing == nil {
+		c.writing = map[int64]int{}
+	}
+	for _, id := range ids {
+		if c.writing[id] += by; c.writing[id] <= 0 {
+			delete(c.writing, id)
+		}
+	}
+	if all {
+		c.all += by
+	}
+	if by < 0 {
+		c.drop(func(k keptUser) bool {
+			return all || slices.ContainsFunc(circle(k.u), func(id int64) bool { return slices.Contains(ids, id) })
+		})
+	}
+}
+
+// HeardUsers forgets the people an event is about; missed: events may have
+// been missed, so everybody.
+func (a *App) HeardUsers(ev Event, missed bool) {
+	if !missed && !ev.ReauthAll && len(ev.Reauth) == 0 && len(ev.SignedOut) == 0 {
+		return
+	}
+	c := a.users
+	if c == nil {
+		return
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.gen++
+	c.drop(func(k keptUser) bool {
+		return missed || slices.Contains(ev.Reauth, k.u.ID) || slices.Contains(ev.SignedOut, k.u.ID) ||
+			// head office people have the store's permissions too
+			ev.ReauthAll && (len(k.u.HQ) > 0 || slices.ContainsFunc(k.u.Roles, func(r BranchRole) bool { return r.BranchID == ev.BranchID }))
+	})
+}
+
+// forgetSession forgets one sign-in, which just ended.
+func (a *App) forgetSession(token string) {
+	c := a.users
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.gen++
+	delete(c.m, string(hashToken(token)))
+}
+
+// signedOut tells every process that these people's sign-ins ended.
+func signedOut(ctx context.Context, q Querier, userIDs ...int64) error {
+	return notify(ctx, q, Event{SignedOut: userIDs})
+}

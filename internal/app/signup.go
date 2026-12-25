@@ -669,6 +669,9 @@ func endSessions(ctx context.Context, tx pgx.Tx, userID int64, keep []byte) erro
 	if _, err := tx.Exec(ctx, `DELETE FROM sessions WHERE user_id=$1 AND token_hash IS DISTINCT FROM $2`, userID, keep); err != nil {
 		return err
 	}
+	if err := signedOut(ctx, tx, userID); err != nil {
+		return err
+	}
 	if _, err := tx.Exec(ctx, `DELETE FROM login_tickets WHERE user_id=$1`, userID); err != nil {
 		return err
 	}

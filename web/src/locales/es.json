@@ -21220,5 +21220,11 @@
  "grp.e.APPEALED":"Este vídeo ya se apeló: la plataforma lo está revisando",
  "cv.e.NOT_MEMBER":"Ya no estás en este grupo, así que el vídeo no se envió.",
  "cv.e.GROUP_CANT_SPEAK":"Ahora no puedes hablar en este grupo, así que el vídeo no se envió.",
- "cv.e.GROUP_GONE":"Este grupo se cerró, así que el vídeo no se envió."
+ "cv.e.GROUP_GONE":"Este grupo se cerró, así que el vídeo no se envió.",
+ "da.days":"Últimos {n} días",
+ "da.days_all":"Todo el tiempo",
+ "da.col.orders_days":"Pedidos, {n} días",
+ "da.col.first_days":"Primero en {n} días",
+ "da.empty_days":"No hay entregas en los últimos {n} días.",
+ "da.look_all":"Ver todo el tiempo"
 }
