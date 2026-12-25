@@ -584,7 +584,7 @@ brian 2026-12-23 的原话：“再给我新增一个活动召集的功能，类
 
 迁移 00384。只有后端和测试，后台页面、顾客活动页上商家的那几块、店铺页“近期活动”在第三批下。
 
-- **接口**（HZ44）：`/merchant/branches/:bid/meetups`（列表 `?tab=open|on|done|cancelled|here`、发起、看、改、数据 `stats`、取消、人不够照办 `go`、延长截止 `extend`、换链接 `link`、发到动态 `feed`、名单 `people` 和 `people/:handle/:what`、签到码 `checkin-code`、输 4 位码 `pass`、折叠晒一晒、举报），另有 `meetup-badge`、`meetup-seen`。**权限跟着“发动态”**（`pPost`，店主、经理和能发动态的人），厨房这些角色没有。写接口都登记在开放接口的分类里（不给密钥用）。
+- **接口**（HZ44）：`/merchant/branches/:bid/meetups`（列表 `?tab=open|on|done|cancelled|here`、发起、看、改、数据 `stats`、取消、人不够照办 `go`、延长截止 `extend`、换链接 `link`、发到动态 `feed`、名单 `people` 和 `people/:handle/:what`、签到码 `checkin-code`、输 4 位码 `pass`、折叠晒一晒、举报），另有 `meetup-seen`（菜单上的数字在 `badges?parts=meetups` 里，docs/PERFORMANCE_DESIGN.md P15）。**权限跟着“发动态”**（`pPost`，店主、经理和能发动态的人），厨房这些角色没有。写接口都登记在开放接口的分类里（不给密钥用）。
 - **商家的活动是品牌发的**：`host_kind = 'brand'`，一店多品牌时选品牌（不选就是主品牌）。活动帖作者是品牌，**直接发出**，和店铺动态一样发出后再看（文字违规开审核单，不扣住）。发到动态：**每个品牌每天另算 2 条**（平台参数 `store_posts_day`），不占店铺每天那一条动态、也不算品牌每天发几条动态；新店和最近被处理过的店照店铺动态的规矩先审。
 - **商家同时最多 20 个**没结束的活动（`store_open`，按品牌算）；人数上限照平台的商家上限。**店铺自己不算一个人**（顾客发起的活动发起人算 1 个）。
 - **不能发起的**（HZ45）：标题或介绍像优惠（“满 300 减 50”“第二杯半价”“买一送一”“8 折”“50% off”）回 `MEETUP_PROMO`，页面问“这是优惠，还要发吗”，确认后带 `anyway` 能发（词库挡不住的靠举报）。**我定的：商家活动不能在私人地点**（`MEETUP_STORE_PLACE`，只能本店或公共地点），**不能每周重复、没有“再办一次”**（在列表里复制一个），**没有活动群**（HZ43 给的是店铺粉丝群）。

@@ -81,7 +81,7 @@ const { online, refreshNow } = useLive(() => `${base}/events`, async () => {
   else if (!tb?.session && screen.value === 'tables') bill.value = null
   // the queue holds tables through the day: read them again (review 5b80f72 F02-16)
   if (loadedDesk) void loadDesk(true)
-})
+}, { quiet: true })
 let loadedDesk = false
 async function loadDesk(quiet = false) {
   try {

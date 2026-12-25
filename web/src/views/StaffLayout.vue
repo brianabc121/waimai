@@ -37,7 +37,7 @@ import { isDesk } from '../help/side'
 import { onReveal } from '../help/walk'
 import '../training'
 import { useShell } from '../shell'
-import { storeChats } from '../chat'
+import { useBadges, type BadgePart, type Badges } from '../badges'
 import { intentName } from '../assist'
 import '../brands'
 import '../stored'
@@ -45,13 +45,12 @@ import '../packs'
 import './service/venue'
 import '../cardSends'
 import '../groupRuns'
-import { postBadge, postsNew } from '../posts'
-import { meetupsHereNew, storeMeetupBadge } from '../storeMeetups'
-import { deskBadge } from '../groups'
+import { postsNew } from '../posts'
+import { meetupsHereNew } from '../storeMeetups'
 import './groups/deskStrings'
 import './service/svcStrings'
 import './service/svcStrings2'
-import { hireBadge, hireNew } from '../hiring'
+import { hireNew } from '../hiring'
 import '../checklist'
 import '../stock'
 import '../stockBuy'
@@ -153,19 +152,8 @@ onMounted(async () => { if (role.value) shift.value = await get<{ on_duty: boole
 // at the desk, "我的清单" opens them in a drawer (docs/CHECKLIST_DESIGN.md §7.5)
 const ckMine = ref(false), ckLeft = ref(0), ckLate = ref(0), ckOpen = ref(false)
 const WorkChecklist = defineAsyncComponent(() => import('./work/WorkChecklist.vue'))
-async function countMine() {
-  if (!role.value || session.user?.is_platform_admin || !session.branchId) return
-  const d = await get<{ any: boolean; left: number; late: number; runs: unknown[] }>(`/work/checklists?branch=${session.branchId}`).catch(() => null)
-  if (!d) return
-  ckMine.value = d.any || d.runs.length > 0; ckLeft.value = d.left; ckLate.value = d.late
-}
 // the number on "每日清单": items overdue and answers abnormal no manager looked at (§8.2)
 const ckBadge = ref(0)
-async function countChecklists() {
-  if (!session.branchId || !can('checklist.view')) return
-  const b = await get<{ overdue: number; unseen: number }>(`/merchant/branches/${session.branchId}/checklists/badge`).catch(() => null)
-  if (b) ckBadge.value = b.overdue + b.unseen
-}
 // the number on "申请审批": requests waiting for the reader (docs/STAFF_REQUEST_DESIGN.md §10);
 // "我的申请" opens the person's own in a drawer, as on the workbench (§9)
 const rqBadge = ref(0), rqOpen = ref(false), rqTodo = ref(0), jgTodo = ref(0)
@@ -173,18 +161,6 @@ const WorkRequests = defineAsyncComponent(() => import('./work/WorkRequests.vue'
 // the person's warnings and the store's rules sit in the same drawer (§8)
 const WorkDiscipline = defineAsyncComponent(() => import('./work/WorkDiscipline.vue'))
 const rqMine = computed(() => !!role.value && role.value !== 'owner' && !session.user?.is_platform_admin && !!session.branchId)
-async function countRequests() {
-  if (!session.branchId || !can('request.approve', 'discipline.manage')) return
-  const b = await get<{ todo: number }>(`/merchant/branches/${session.branchId}/requests/badge`).catch(() => null)
-  if (b) rqBadge.value = b.todo
-}
-let ckTimer = 0
-onMounted(() => {
-  void countMine(); void countChecklists(); void countRequests()
-  ckTimer = window.setInterval(() => { void countMine(); void countChecklists(); void countRequests() }, 60000)
-  window.addEventListener('requests-changed', countRequests)
-})
-onBeforeUnmount(() => { clearInterval(ckTimer); window.removeEventListener('requests-changed', countRequests) })
 function onCk(n: number, late: number) { ckLeft.value = n; ckLate.value = late }
 // a clock-on that did not go through says so: the button alone not moving
 // was read as clocked on (review 5b80f72 F03-18)
@@ -202,7 +178,7 @@ async function toggleShift() {
 const chatUnread = ref(0), chatNew = ref(false)
 // and the platform's answers on "platform support"
 const supportUnread = ref(0)
-let chatTimer = 0, chatKnown = -1, chatSoon = 0, supportKnown = -1
+let chatKnown = -1, supportKnown = -1
 function tone() {
   if (keepGet('order-sound') === 'off') return
   tones([[660, 0, 0.4, 0.2]])
@@ -215,9 +191,7 @@ function needTone() {
   if (keepGet('order-sound') === 'off') return
   tones([[880, 0, 0.32, 0.18], [1175, 0.18, 0.32, 0.18]])
 }
-async function countChats() {
-  if (!can('chat.reply') || !session.branchId || document.visibilityState !== 'visible') return
-  const r = await storeChats(session.branchId, { unread: true }).catch(() => ({ unread: chatUnread.value, support_unread: supportUnread.value, needs: undefined }))
+function onChats(r: NonNullable<Badges['chat']>) {
   const nd = r.needs
   if (nd && needKnown >= 0 && nd.latest > needKnown && nd.pending > 0) {
     need.value = { kind: intentName(nd.intent || 'other'), urgent: nd.urgent > 0 }
@@ -232,10 +206,41 @@ async function countChats() {
   if (supportKnown >= 0 && r.support_unread > supportKnown && route.path !== '/merchant/support') tone()
   supportKnown = supportUnread.value = r.support_unread
 }
+// new comments under the store's posts (docs/FEED_PLAZA_DESIGN.md §5.3),
+// customers' meetups held at the store since it last looked
+// (docs/MEETUP_DESIGN.md HZ49), the customer groups' @me, in red and counted
+// in the groups' number (docs/CUSTOMER_GROUP_DESIGN.md §9.1), new applications
+// to the store's jobs (docs/SECONDHAND_JOBS_DESIGN.md §7.5)
+const groupAts = ref(0)
+// all the menu's numbers come in one request, the ones this person may see
+const count = useBadges(() => session.branchId, () => {
+  const w: BadgePart[] = []
+  if (can('chat.reply')) w.push('chat')
+  if (can('chat.reply') && show('/merchant/groups')) w.push('groups')
+  if (can('checklist.view')) w.push('checklists')
+  if (can('request.approve', 'discipline.manage')) w.push('requests')
+  if (role.value && !session.user?.is_platform_admin) w.push('mine')
+  if (can('post.write')) w.push('comments', 'meetups')
+  if (can('hire.manage')) w.push('hires')
+  return w
+}, b => {
+  if (b.chat) onChats(b.chat)
+  if (b.groups) groupAts.value = b.groups.ats
+  if (b.checklists) ckBadge.value = b.checklists.overdue + b.checklists.unseen
+  if (b.requests != null) rqBadge.value = b.requests
+  if (b.mine) { ckMine.value = b.mine.any; onCk(b.mine.left, b.mine.late) }
+  if (b.comments != null) postsNew.value = b.comments
+  if (b.meetups != null) meetupsHereNew.value = b.meetups
+  if (b.hires != null) hireNew.value = b.hires
+})
+const requestsChanged = () => void count('requests')
 // a change of the store's role permissions or of this person's role comes as a
 // refresh of the store: re-read what this person may do
-let permSoon = 0
-const countSoon = () => { clearTimeout(chatSoon); chatSoon = window.setTimeout(countChats, 400); clearTimeout(permSoon); permSoon = window.setTimeout(reloadUser, 1500) }
+let chatSoon = 0, permSoon = 0
+const countSoon = () => {
+  clearTimeout(chatSoon); chatSoon = window.setTimeout(() => void count('chat', 'groups'), 400)
+  clearTimeout(permSoon); permSoon = window.setTimeout(reloadUser, 1500)
+}
 // the running work shift under the role (docs/SHIFT_DESIGN.md §7); read again now and then, as shifts change with the clock
 let shiftTimer = 0
 const readShifts = () => { if (session.branchId && role.value) void loadWorkShifts(session.branchId) }
@@ -247,37 +252,12 @@ const herePath = computed(() => session.branchId ? `/merchant/branches/${session
 watch(herePath, (p, was) => { if (was) dropHere(was); keepHere(p) }, { immediate: true })
 onBeforeUnmount(() => { if (herePath.value) dropHere(herePath.value) })
 onBeforeUnmount(() => window.clearInterval(shiftTimer))
-onMounted(() => { void countChats(); chatTimer = window.setInterval(countChats, 20000); window.addEventListener('live-refresh', countSoon) })
-onBeforeUnmount(() => { clearInterval(chatTimer); clearTimeout(chatSoon); clearTimeout(permSoon); window.removeEventListener('live-refresh', countSoon) })
+onMounted(() => { window.addEventListener('live-refresh', countSoon); window.addEventListener('requests-changed', requestsChanged) })
+onBeforeUnmount(() => {
+  clearTimeout(chatSoon); clearTimeout(permSoon)
+  window.removeEventListener('live-refresh', countSoon); window.removeEventListener('requests-changed', requestsChanged)
+})
 watch(() => route.path, p => { if (p === '/merchant/messages') chatNew.value = false })
-// new comments under the store's posts (docs/FEED_PLAZA_DESIGN.md §5.3), looked at every two minutes
-let postTimer = 0
-async function countPosts() {
-  if (!session.branchId || !can('post.write') || document.visibilityState !== 'visible') return
-  postsNew.value = (await postBadge(session.branchId).catch(() => ({ new_comments: postsNew.value }))).new_comments
-  // customers' meetups held at the store since it last looked (docs/MEETUP_DESIGN.md HZ49)
-  meetupsHereNew.value = (await storeMeetupBadge(session.branchId).catch(() => ({ here_new: meetupsHereNew.value }))).here_new
-}
-onMounted(() => { void countPosts(); postTimer = window.setInterval(countPosts, 120000) })
-onBeforeUnmount(() => clearInterval(postTimer))
-// the customer groups (docs/CUSTOMER_GROUP_DESIGN.md §9.1): @me in red, counted in the group's number
-const groupAts = ref(0)
-let groupTimer = 0
-async function countGroups() {
-  if (!session.branchId || !show('/merchant/groups') || !can('chat.reply') || document.visibilityState !== 'visible') return
-  groupAts.value = (await deskBadge(session.branchId).catch(() => ({ ats: groupAts.value, unread: 0 }))).ats
-}
-onMounted(() => { void countGroups(); groupTimer = window.setInterval(countGroups, 60000); window.addEventListener('live-refresh', countGroups) })
-onBeforeUnmount(() => { clearInterval(groupTimer); window.removeEventListener('live-refresh', countGroups) })
-// new applications to the store's jobs (docs/SECONDHAND_JOBS_DESIGN.md §7.5), looked at every two minutes
-let hireTimer = 0
-async function countHires() {
-  if (!session.branchId || !can('hire.manage') || document.visibilityState !== 'visible') return
-  hireNew.value = (await hireBadge(session.branchId).catch(() => ({ count: hireNew.value }))).count
-}
-onMounted(() => { void countHires(); hireTimer = window.setInterval(countHires, 120000) })
-onBeforeUnmount(() => clearInterval(hireTimer))
-
 async function out() { if (!(await logout())) return; session.loaded = true; router.replace('/login') }
 const viewing = computed(() => !!session.user?.is_platform_admin)
 // Managers and owners keep their own approval code (docs/STAFF_ACCESS_DESIGN.md §7).
@@ -375,7 +355,7 @@ const myHQ = computed(() => viewing.value ? null : hqOfStore())
         <template v-if="hireOnly">
           <router-link v-if="show('/merchant/hiring')" to="/merchant/hiring" data-testid="nav-hiring">{{ t('hr.nav') }}<span v-if="hireNew" class="navnum" data-testid="nav-hiring-new">{{ hireNew > 99 ? '99+' : hireNew }}</span></router-link>
           <router-link v-if="show('/merchant/staff')" to="/merchant/staff" data-testid="nav-staff">{{ t('staff') }}</router-link>
-          <router-link v-if="show('/merchant/messages')" to="/merchant/messages" data-testid="nav-messages" @click="countChats">{{ t('msg.nav') }}<span v-if="chatUnread + supportUnread" class="navnum">{{ chatUnread + supportUnread > 99 ? '99+' : chatUnread + supportUnread }}</span></router-link>
+          <router-link v-if="show('/merchant/messages')" to="/merchant/messages" data-testid="nav-messages" @click="count('chat')">{{ t('msg.nav') }}<span v-if="chatUnread + supportUnread" class="navnum">{{ chatUnread + supportUnread > 99 ? '99+' : chatUnread + supportUnread }}</span></router-link>
           <router-link v-if="show('/merchant/settings')" :to="{ path: '/merchant/settings', hash: '#set-pictures' }" data-testid="nav-profile">{{ t('ho.profile') }}</router-link>
           <router-link v-if="show('/merchant/settings')" to="/merchant/settings">{{ t('settings') }}</router-link>
         </template>
@@ -440,10 +420,10 @@ const myHQ = computed(() => viewing.value ? null : hqOfStore())
         <template v-if="show('/merchant/messages') || show('/merchant/groups') || show('/merchant/rider-chats') || show('/merchant/support')">
           <button class="navgrp" :class="{ open: isOpen('msg') }" :aria-expanded="isOpen('msg')" data-testid="nav-msg" @click="toggleGrp('msg')"><span class="grow">{{ t('msg.nav') }}</span><span v-if="!isOpen('msg') && chatUnread + supportUnread + groupAts" class="navnum" data-testid="nav-msg-unread">{{ chatUnread + supportUnread + groupAts > 99 ? '99+' : chatUnread + supportUnread + groupAts }}</span><i class="caret"></i></button>
           <template v-if="isOpen('msg')">
-            <router-link v-if="show('/merchant/messages')" to="/merchant/messages" class="navsub" data-testid="nav-messages" @click="countChats">{{ t('msg.customer') }}<span v-if="chatUnread" class="navnum" data-testid="nav-chat-unread">{{ chatUnread > 99 ? '99+' : chatUnread }}</span></router-link>
-            <router-link v-if="show('/merchant/groups')" to="/merchant/groups" class="navsub" data-testid="nav-groups" @click="countGroups">{{ t('grpd.nav') }}<span v-if="groupAts" class="navnum" data-testid="nav-group-ats">{{ groupAts > 99 ? '99+' : groupAts }}</span></router-link>
+            <router-link v-if="show('/merchant/messages')" to="/merchant/messages" class="navsub" data-testid="nav-messages" @click="count('chat')">{{ t('msg.customer') }}<span v-if="chatUnread" class="navnum" data-testid="nav-chat-unread">{{ chatUnread > 99 ? '99+' : chatUnread }}</span></router-link>
+            <router-link v-if="show('/merchant/groups')" to="/merchant/groups" class="navsub" data-testid="nav-groups" @click="count('groups')">{{ t('grpd.nav') }}<span v-if="groupAts" class="navnum" data-testid="nav-group-ats">{{ groupAts > 99 ? '99+' : groupAts }}</span></router-link>
             <router-link v-if="show('/merchant/rider-chats')" to="/merchant/rider-chats" class="navsub" data-testid="nav-rider-chats">{{ t('rcd.nav') }}</router-link>
-            <router-link v-if="show('/merchant/support')" to="/merchant/support" class="navsub" data-testid="nav-support" @click="countChats">{{ t('msg.platform') }}<span v-if="supportUnread" class="navnum" data-testid="nav-support-unread">{{ supportUnread > 99 ? '99+' : supportUnread }}</span></router-link>
+            <router-link v-if="show('/merchant/support')" to="/merchant/support" class="navsub" data-testid="nav-support" @click="count('chat')">{{ t('msg.platform') }}<span v-if="supportUnread" class="navnum" data-testid="nav-support-unread">{{ supportUnread > 99 ? '99+' : supportUnread }}</span></router-link>
             <router-link v-if="show('/merchant/assistant')" to="/merchant/assistant" class="navsub" data-testid="nav-assistant">{{ t('ast.nav') }}</router-link>
           </template>
         </template>
@@ -514,9 +494,9 @@ const myHQ = computed(() => viewing.value ? null : hqOfStore())
         <template v-if="isOpen('staff') || !show('/merchant/staff')">
           <router-link v-if="show('/merchant/hiring')" to="/merchant/hiring" class="navsub" data-testid="nav-hiring">{{ t('hr.nav') }}<span v-if="hireNew" class="navnum" data-testid="nav-hiring-new">{{ hireNew > 99 ? '99+' : hireNew }}</span></router-link>
           <router-link to="/merchant/training" :class="{ navsub: show('/merchant/staff') }" data-testid="nav-training">{{ t('trn.nav') }}</router-link>
-          <router-link v-if="show('/merchant/checklists')" to="/merchant/checklists" class="navsub" data-testid="nav-checklists" @click="countChecklists">{{ t('dk.nav') }}<span v-if="ckBadge" class="navnum" data-testid="nav-checklists-n">{{ ckBadge > 99 ? '99+' : ckBadge }}</span></router-link>
+          <router-link v-if="show('/merchant/checklists')" to="/merchant/checklists" class="navsub" data-testid="nav-checklists" @click="count('checklists')">{{ t('dk.nav') }}<span v-if="ckBadge" class="navnum" data-testid="nav-checklists-n">{{ ckBadge > 99 ? '99+' : ckBadge }}</span></router-link>
           <router-link v-if="show('/merchant/rota')" to="/merchant/rota" class="navsub" data-testid="nav-rota">{{ t('ro.nav') }}</router-link>
-          <router-link v-if="show('/merchant/requests')" to="/merchant/requests" class="navsub" data-testid="nav-requests" @click="countRequests">{{ t('rq.nav') }}<span v-if="rqBadge" class="navnum" data-testid="nav-requests-n">{{ rqBadge > 99 ? '99+' : rqBadge }}</span></router-link>
+          <router-link v-if="show('/merchant/requests')" to="/merchant/requests" class="navsub" data-testid="nav-requests" @click="count('requests')">{{ t('rq.nav') }}<span v-if="rqBadge" class="navnum" data-testid="nav-requests-n">{{ rqBadge > 99 ? '99+' : rqBadge }}</span></router-link>
         </template>
         <router-link v-if="show('/merchant/brands')" to="/merchant/brands" data-testid="nav-brands">{{ t('br.nav') }}</router-link>
         <div v-if="show('/merchant/settings')" class="navrow" data-testid="nav-settings-row">
