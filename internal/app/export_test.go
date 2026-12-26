@@ -994,3 +994,7 @@ var NightOf = nightOf
 func (a *App) OrdersToCheck(ctx context.Context, since time.Time, part int) ([]int64, error) {
 	return a.ordersToCheck(ctx, since, part)
 }
+
+// HashTokenOf is how a session's token is kept, for a test that makes a
+// session no page would hand out.
+func HashTokenOf(token string) []byte { return hashToken(token) }

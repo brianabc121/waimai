@@ -962,6 +962,8 @@ func (s *Server) Router() *gin.Engine {
 	s.openRoutes(r)
 	// and the delivery platforms' pushed orders, with a partner's token (§7)
 	s.pushRoutes(r)
+	// and the platform's own scripts, with an ops key (docs/OPS_API_DESIGN.md)
+	s.opsRoutes(r)
 
 	s.static(r)
 	return r

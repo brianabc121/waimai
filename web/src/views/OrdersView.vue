@@ -485,6 +485,7 @@ const notePacked = (o: Order) => o.packing_status === 'packed' || !['none', 'awa
 const noteEdit = (o: Order) => corner(o) === 'edit' && o.kind === 'goods' && !notePacked(o)
 function openEdit(o: Order, focus?: EditPart) {
   const off = editOff(o)
+  editDone.value = '' // of the edit before this one
   editing.value = off ? { o, tab: 'log', off } : { o, focus }
 }
 const openLog = (o: Order, only = false) => { editing.value = { o, tab: 'log', only, off: editOff(o) } }

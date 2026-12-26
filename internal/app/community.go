@@ -491,6 +491,10 @@ type writerState struct {
 	// ageMin is the age they said they are; phone their number (§13.1, §13.3)
 	ageMin int
 	phone  string
+	// ops: an account of the platform (docs/OPS_API_DESIGN.md YY23): its
+	// words are checked as anyone's, but it is not new and has no orders to
+	// wait for; what it may write a day are the ops rules' (YY30)
+	ops bool
 }
 
 func (a *App) writer(ctx context.Context, q Querier, customerID int64) (*writerState, error) {
@@ -504,10 +508,10 @@ func (a *App) writer(ctx context.Context, q Querier, customerID int64) (*writerS
 			(SELECT count(*) FROM posts WHERE customer_id = c.id AND status IN ('published', 'folded')),
 			(SELECT count(*) FROM post_comments WHERE customer_id = c.id AND status IN ('published', 'folded'))
 			+ (SELECT count(*) FROM news_comments WHERE customer_id = c.id AND status IN ('published', 'folded')),
-			p.age_ok_min, c.phone
+			p.age_ok_min, c.phone, c.ops_at IS NOT NULL
 		FROM customers c JOIN community_profiles p ON p.customer_id = c.id WHERE c.id=$1`, customerID).
 		Scan(&w.nickname, &w.joined, &w.ageOK, &w.rulesOK, &w.muted, &w.off, &w.struckAt, &w.hasOrder, &w.posts, &w.writes,
-			&w.ageMin, &w.phone)
+			&w.ageMin, &w.phone, &w.ops)
 	w.writes += w.posts
 	if w.muted != nil && !w.muted.After(time.Now()) {
 		w.muted = nil
@@ -518,7 +522,7 @@ func (a *App) writer(ctx context.Context, q Querier, customerID int64) (*writerS
 // heldNoOrder: a customer who has had no order here waits for the platform
 // with their first posts and comments (rules.NewHeld of them, §8.1).
 func (w *writerState) heldNoOrder(r CommunityRules) bool {
-	return !w.hasOrder && w.writes < r.NewHeld
+	return !w.ops && !w.hasOrder && w.writes < r.NewHeld
 }
 
 // level is the customer's level (§12.1).
@@ -526,7 +530,7 @@ func (w *writerState) level(r CommunityRules) string {
 	if w.struckAt != nil && time.Since(*w.struckAt) < time.Duration(r.LimitedDays)*24*time.Hour {
 		return "limited"
 	}
-	if time.Since(w.joined) < time.Duration(r.NewDays)*24*time.Hour || w.writes < r.NewWrites {
+	if !w.ops && (time.Since(w.joined) < time.Duration(r.NewDays)*24*time.Hour || w.writes < r.NewWrites) {
 		return "new"
 	}
 	return "normal"

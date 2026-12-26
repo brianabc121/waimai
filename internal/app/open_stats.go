@@ -16,10 +16,12 @@ import (
 
 // OpenRequest is one call, as the request log keeps it: never the bodies.
 type OpenRequest struct {
-	At         time.Time
-	RequestID  string
-	KeyID      int64
-	PartnerID  int64
+	At        time.Time
+	RequestID string
+	KeyID     int64
+	PartnerID int64
+	// OpsKeyID: a platform's key to /ops/v1 (docs/OPS_API_DESIGN.md YY7)
+	OpsKeyID   int64
 	MerchantID int64
 	BranchID   int64
 	Method     string
@@ -44,10 +46,10 @@ type OpenRequest struct {
 }
 
 type openCellKey struct {
-	minute                 int64
-	key, partner, merchant int64
-	method, route          string
-	class                  int
+	minute                      int64
+	key, partner, ops, merchant int64
+	method, route               string
+	class                       int
 }
 
 const (
@@ -116,7 +118,7 @@ func (s *OpenStats) Record(r OpenRequest) {
 		// key it can no longer use; the request log still names it
 		merchant = 0
 	}
-	k := openCellKey{minute: r.At.Truncate(time.Minute).Unix(), key: r.KeyID, partner: r.PartnerID, merchant: merchant,
+	k := openCellKey{minute: r.At.Truncate(time.Minute).Unix(), key: r.KeyID, partner: r.PartnerID, ops: r.OpsKeyID, merchant: merchant,
 		method: method, route: r.Route, class: class}
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -154,6 +156,11 @@ func (s *OpenStats) Record(r OpenRequest) {
 		if r.MerchantID != 0 {
 			s.pendMerch[r.MerchantID]++
 		}
+		// an ops key's day (YY5) is kept beside the merchants' under its id
+		// made negative
+		if r.OpsKeyID != 0 {
+			s.pendMerch[-r.OpsKeyID]++
+		}
 	}
 	if len(s.reqs) < openReqBuffer || r.Status >= 400 && len(s.reqs) < 2*openReqBuffer {
 		s.reqs = append(s.reqs, r)
@@ -177,6 +184,13 @@ func (s *OpenStats) PartnerUsed(partnerID int64) int {
 	defer s.mu.Unlock()
 	s.rollQuarter(time.Now())
 	return s.baseKey[-partnerID] + s.flyKey[-partnerID] + s.pendKey[-partnerID]
+}
+
+// OpsUsed is what a platform's ops key used of its day.
+func (s *OpenStats) OpsUsed(opsKeyID int64) int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.baseMerch[-opsKeyID] + s.flyMerch[-opsKeyID] + s.pendMerch[-opsKeyID]
 }
 
 // PushRoute is the route of a pushed order, which no quota counts (§7.9).
@@ -223,13 +237,13 @@ func (s *OpenStats) Flush(ctx context.Context) error {
 				hist[i] = int32(n)
 			}
 			b.Queue(`INSERT INTO open_api_stats AS t (grain, bucket, key_id, partner_id, merchant_id, method, route, class,
-				count, limited, sum_ms, max_ms, hist) VALUES ('m',$1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)
-				ON CONFLICT (grain, bucket, key_id, partner_id, merchant_id, method, route, class) DO UPDATE SET
+				count, limited, sum_ms, max_ms, hist, ops_key_id) VALUES ('m',$1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)
+				ON CONFLICT (grain, bucket, key_id, partner_id, ops_key_id, merchant_id, method, route, class) DO UPDATE SET
 					count = t.count + excluded.count, limited = t.limited + excluded.limited, sum_ms = t.sum_ms + excluded.sum_ms,
 					max_ms = greatest(t.max_ms, excluded.max_ms),
 					hist = ARRAY(SELECT x + y FROM unnest(t.hist, excluded.hist) AS u(x, y))`,
 				time.Unix(k.minute, 0), k.key, k.partner, k.merchant, k.method, k.route, k.class, c.count, c.limited,
-				c.sumMS, c.maxMS, hist)
+				c.sumMS, c.maxMS, hist, k.ops)
 		}
 		if err := s.app.DB.SendBatch(ctx, b).Close(); err != nil {
 			return err
@@ -240,11 +254,11 @@ func (s *OpenStats) Flush(ctx context.Context) error {
 		for i, r := range reqs {
 			rows[i] = []any{r.At, r.RequestID, r.KeyID, r.PartnerID, r.MerchantID, r.BranchID, r.Method, truncate(r.Route, 200),
 				r.Status, truncate(r.Code, 60), truncate(r.Field, 120), r.DurationMS, truncate(r.IP, 60), truncate(r.IdemKey, 100),
-				r.Replayed, r.LimitLayer, r.Remaining, truncate(r.Message, 500), r.Country}
+				r.Replayed, r.LimitLayer, r.Remaining, truncate(r.Message, 500), r.Country, r.OpsKeyID}
 		}
 		if _, err := s.app.DB.CopyFrom(ctx, pgx.Identifier{"open_api_requests"}, []string{"at", "request_id", "key_id",
 			"partner_id", "merchant_id", "branch_id", "method", "route", "status", "code", "field", "duration_ms", "ip",
-			"idem_key", "replayed", "limit_layer", "remaining", "message", "country"}, pgx.CopyFromRows(rows)); err != nil {
+			"idem_key", "replayed", "limit_layer", "remaining", "message", "country", "ops_key_id"}, pgx.CopyFromRows(rows)); err != nil {
 			return err
 		}
 	}
@@ -323,7 +337,12 @@ func (s *OpenStats) merchantDays(ctx context.Context) (map[int64]int, error) {
 		JOIN LATERAL (SELECT b.timezone FROM branches b WHERE b.merchant_id = s.merchant_id ORDER BY b.id LIMIT 1) t ON true
 		WHERE s.grain='m' AND s.merchant_id <> 0 AND s.bucket >= now() - interval '26 hours'
 			AND s.bucket >= (date_trunc('day', now() AT TIME ZONE t.timezone) AT TIME ZONE t.timezone)
-		GROUP BY s.merchant_id`)
+		GROUP BY s.merchant_id
+		UNION ALL
+		SELECT -ops_key_id, sum(count - limited) FROM open_api_stats
+		WHERE grain='m' AND ops_key_id <> 0 AND bucket >= now() - interval '26 hours'
+			AND bucket >= (date_trunc('day', now() AT TIME ZONE '`+opsZone+`') AT TIME ZONE '`+opsZone+`')
+		GROUP BY ops_key_id`)
 	if err != nil {
 		return nil, err
 	}
@@ -398,7 +417,7 @@ func (a *App) RollOpenStats(ctx context.Context) error {
 }
 
 func (a *App) rollOpen(ctx context.Context, from, to, unit string, back time.Duration) error {
-	rows, err := a.DB.Query(ctx, `SELECT date_trunc('`+unit+`', bucket), key_id, partner_id, merchant_id, method, route, class,
+	rows, err := a.DB.Query(ctx, `SELECT date_trunc('`+unit+`', bucket), key_id, partner_id, ops_key_id, merchant_id, method, route, class,
 		count, limited, sum_ms, max_ms, hist FROM open_api_stats
 		WHERE grain=$1 AND bucket >= date_trunc('`+unit+`', now() - $2 * interval '1 second') AND bucket < date_trunc('`+unit+`', now())`,
 		from, int64(back.Seconds()))
@@ -406,10 +425,10 @@ func (a *App) rollOpen(ctx context.Context, from, to, unit string, back time.Dur
 		return err
 	}
 	type key struct {
-		bucket                 time.Time
-		key, partner, merchant int64
-		method, route          string
-		class                  int
+		bucket                      time.Time
+		key, partner, ops, merchant int64
+		method, route               string
+		class                       int
 	}
 	sums := map[key]*metricCell{}
 	for rows.Next() {
@@ -417,7 +436,7 @@ func (a *App) rollOpen(ctx context.Context, from, to, unit string, back time.Dur
 		var count, limited, maxMS int
 		var sumMS int64
 		var hist []int32
-		if err := rows.Scan(&k.bucket, &k.key, &k.partner, &k.merchant, &k.method, &k.route, &k.class, &count, &limited, &sumMS,
+		if err := rows.Scan(&k.bucket, &k.key, &k.partner, &k.ops, &k.merchant, &k.method, &k.route, &k.class, &count, &limited, &sumMS,
 			&maxMS, &hist); err != nil {
 			rows.Close()
 			return err
@@ -449,11 +468,11 @@ func (a *App) rollOpen(ctx context.Context, from, to, unit string, back time.Dur
 			hist[i] = int32(n)
 		}
 		b.Queue(`INSERT INTO open_api_stats (grain, bucket, key_id, partner_id, merchant_id, method, route, class,
-			count, limited, sum_ms, max_ms, hist) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)
-			ON CONFLICT (grain, bucket, key_id, partner_id, merchant_id, method, route, class) DO UPDATE SET
+			count, limited, sum_ms, max_ms, hist, ops_key_id) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)
+			ON CONFLICT (grain, bucket, key_id, partner_id, ops_key_id, merchant_id, method, route, class) DO UPDATE SET
 				count = excluded.count, limited = excluded.limited, sum_ms = excluded.sum_ms, max_ms = excluded.max_ms,
 				hist = excluded.hist`,
-			to, k.bucket, k.key, k.partner, k.merchant, k.method, k.route, k.class, c.count, c.limited, c.sumMS, c.maxMS, hist)
+			to, k.bucket, k.key, k.partner, k.merchant, k.method, k.route, k.class, c.count, c.limited, c.sumMS, c.maxMS, hist, k.ops)
 	}
 	return a.DB.SendBatch(ctx, b).Close()
 }

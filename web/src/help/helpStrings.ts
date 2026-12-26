@@ -2,7 +2,6 @@
 import { extend } from '../i18n'
 
 extend({
-  'fh.name': ['功能助手', 'Feature helper'],
   'fh.hint': ['不知道按钮在哪？问我', 'Can’t find a button? Ask me'],
   'fh.ph.customer': ['想做什么？比如：改收货地址', 'What do you want to do? e.g. change my address'],
   'fh.ph.merchant': ['想做什么？比如：改营业时间', 'What do you want to do? e.g. change opening hours'],
