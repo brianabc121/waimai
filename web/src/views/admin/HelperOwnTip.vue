@@ -6,7 +6,7 @@
 import { computed, ref, watch } from 'vue'
 import { get, post, put } from '../../api'
 import { t } from '../../i18n'
-import { SIDES, langName, type OwnTip, type OwnTipForm, type Side } from './helperAdmin'
+import { TIP_SIDES, langName, type OwnTip, type OwnTipForm, type Side } from './helperAdmin'
 
 const props = defineProps<{ edit: OwnTip | null; side: Side }>()
 const emit = defineEmits<{ done: [saved: boolean] }>()
@@ -51,7 +51,7 @@ async function save() {
     <div v-if="error" class="banner error" data-testid="fh-own-error">{{ error }}</div>
     <div class="row wrap">
       <label>{{ t('ad.fh.o.side') }}
-        <select v-model="f.side" class="fh-auto" :disabled="!!f.id" data-testid="fh-own-side"><option v-for="s in SIDES" :key="s" :value="s">{{ t('ad.fh.side.' + s) }}</option></select></label>
+        <select v-model="f.side" class="fh-auto" :disabled="!!f.id" data-testid="fh-own-side"><option v-for="s in TIP_SIDES" :key="s" :value="s">{{ t('ad.fh.side.' + s) }}</option></select></label>
       <div class="tabs">
         <button v-for="k in ['trick', 'news'] as const" :key="k" :class="{ on: f.kind === k }" :data-testid="'fh-own-kind-' + k" @click="f.kind = k">{{ t('ad.fh.t.kind.' + k) }}</button>
       </div>

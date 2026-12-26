@@ -5,7 +5,8 @@
 // written as nothing, and what the server reads comes back the same.
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { ASK_DEFAULT, TIP_DEFAULT, askLimits, askLimitsText, pct, tipLimits, tipLimitsText, wordsOf } from '../src/views/admin/helperLimits.ts'
+import { readFileSync } from 'node:fs'
+import { ASK_DEFAULT, TIP_DEFAULT, asTestLines, askLimits, askLimitsText, pct, tipLimits, tipLimitsText, wordsOf } from '../src/views/admin/helperLimits.ts'
 
 test('the model calls of a day', () => {
   assert.deepEqual(askLimits(''), ASK_DEFAULT)
@@ -32,4 +33,16 @@ test('words in a box, and a share', () => {
   assert.deepEqual(wordsOf('沽清，估清、 sold out\n\n86;'), ['沽清', '估清', 'sold out', '86'])
   assert.equal(pct(1, 3), '33%')
   assert.equal(pct(0, 0), '—')
+})
+
+// the questions people asked, copied as lines of the test set: as the file
+// writes its own, and read back the same
+test('real questions as lines of the test set', () => {
+  const file = readFileSync(new URL('../../internal/help/testdata/questions.json', import.meta.url), 'utf8').split('\n')
+  const one = { side: 'admin', lang: 'zh', q: '汇率在哪里改', want: ['a.p.rates'] }
+  assert.ok(file.includes(asTestLines([one]).replace(', "from": "asked"', '') + ','), 'written as the file writes them')
+  const two = [one, { side: 'customer', lang: 'en', q: 'where is "my" coupon', want: ['c.p.coupons', 'c.p.offers'] }]
+  const back = JSON.parse('[' + asTestLines(two) + ']')
+  assert.deepEqual(back, two.map(x => ({ ...x, from: 'asked' })))
+  assert.equal(asTestLines([]), '')
 })

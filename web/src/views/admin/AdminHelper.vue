@@ -14,13 +14,14 @@ import { usd } from './aiUsage'
 import { fmtDateTime } from './util'
 import HelperHolidays from './HelperHolidays.vue'
 import HelperOwnTip from './HelperOwnTip.vue'
+import HelperEval from './HelperEval.vue'
 import {
-  ASK_KEYS, SIDES, TIP_KEYS, askLimits, askLimitsText, langName, pct, tipLimits, tipLimitsText, wordsOf,
+  ASK_KEYS, SIDES, TIP_KEYS, TIP_SIDES, askLimits, askLimitsText, langName, pct, tipLimits, tipLimitsText, wordsOf,
   type Added, type AskLimits, type Card, type Hard, type Miss, type OwnTip, type OwnTipForm, type Overview, type Pick, type Side, type TipLimits, type TipRow,
 } from './helperAdmin'
 
-type Tab = 'overview' | 'misses' | 'hard' | 'added' | 'settings' | 'tips'
-const TABS: Tab[] = ['overview', 'misses', 'hard', 'added', 'settings', 'tips']
+type Tab = 'overview' | 'misses' | 'hard' | 'added' | 'settings' | 'tips' | 'eval'
+const TABS: Tab[] = ['overview', 'misses', 'hard', 'added', 'settings', 'tips', 'eval']
 const tab = ref<Tab>('overview')
 const days = ref<1 | 7 | 30>(7)
 const side = ref<Side | ''>('')
@@ -150,8 +151,8 @@ function saveSettings(which: string[]) {
   if (which.includes('HELPER_TIP_LIMITS')) values.HELPER_TIP_LIMITS = tipLimitsText(tipNums.value)
   return run(() => put('/admin/settings', { values }), t('ad.fh.s.saved')).then(loadSettings)
 }
-const SETTING_KEYS = ['HELPER_CUSTOMER_ON', 'HELPER_MERCHANT_ON', 'HELPER_WORK_ON', 'HELPER_MODEL_ON', 'HELPER_LOOK', 'HELPER_LIMITS', 'HELPER_DAY_BUDGET']
-const SIDE_KEYS: [string, string][] = [['HELPER_CUSTOMER_ON', 'customer'], ['HELPER_MERCHANT_ON', 'merchant'], ['HELPER_WORK_ON', 'work']]
+const SETTING_KEYS = ['HELPER_CUSTOMER_ON', 'HELPER_MERCHANT_ON', 'HELPER_WORK_ON', 'HELPER_ADMIN_ON', 'HELPER_MODEL_ON', 'HELPER_LOOK', 'HELPER_LIMITS', 'HELPER_DAY_BUDGET']
+const SIDE_KEYS: [string, string][] = [['HELPER_CUSTOMER_ON', 'customer'], ['HELPER_MERCHANT_ON', 'merchant'], ['HELPER_WORK_ON', 'work'], ['HELPER_ADMIN_ON', 'admin']]
 
 // ---- 提示 ----
 const tips = ref<TipRow[]>([])
@@ -189,6 +190,8 @@ function load() {
   }
 }
 watch([tab, days, side], () => { note.value = ''; void load() })
+// the tips are not said on the platform's own side
+watch(tab, v => { if (v === 'tips' && side.value === 'admin') side.value = '' })
 watch(sideAdded, () => { form.value = null; void loadAdded() })
 onMounted(load)
 const sideName = (s: string) => t('ad.fh.side.' + s)
@@ -207,7 +210,7 @@ const sideName = (s: string) => t('ad.fh.side.' + s)
         </div>
         <select v-if="tab !== 'overview'" v-model="side" class="fh-auto" data-testid="fh-side">
           <option value="">{{ t('ad.fh.all_sides') }}</option>
-          <option v-for="s in SIDES" :key="s" :value="s">{{ sideName(s) }}</option>
+          <option v-for="s in (tab === 'tips' ? TIP_SIDES : SIDES)" :key="s" :value="s">{{ sideName(s) }}</option>
         </select>
       </template>
     </div>
@@ -405,6 +408,9 @@ const sideName = (s: string) => t('ad.fh.side.' + s)
         <input v-model.trim="keys.HELPER_DAY_BUDGET" inputmode="decimal" placeholder="10" data-testid="fh-budget" /></label>
       <div class="row"><button class="btn primary" :disabled="busy" data-testid="fh-settings-save" @click="saveSettings(SETTING_KEYS)">{{ t('save') }}</button></div>
     </div>
+
+    <!-- 评测 -->
+    <HelperEval v-if="tab === 'eval'" />
 
     <!-- 提示 -->
     <template v-if="tab === 'tips'">

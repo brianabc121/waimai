@@ -621,7 +621,7 @@ func (a *App) HelperAddWord(ctx context.Context, by int64, in HelperWordIn) (*He
 	if err != nil {
 		return nil, err
 	}
-	if err := helperHandled(ctx, tx, in.Asks, "word"); err != nil {
+	if err := helperHandled(ctx, tx, in.Asks, "word", []string{in.Entry}); err != nil {
 		return nil, err
 	}
 	if err := a.helperSaved(ctx, tx); err != nil {
@@ -630,14 +630,21 @@ func (a *App) HelperAddWord(ctx context.Context, by int64, in HelperWordIn) (*He
 	return out, a.helperCommit(ctx, tx)
 }
 
-func helperHandled(ctx context.Context, q Querier, asks []int64, how string) error {
+// helperHandled marks the questions not found as mended: how, and the
+// entries of the catalog they were mended with (to: the word's entry, the
+// answer's; none for a card that says the app has not got it), which make
+// them questions for the test set (HelperRealQuestions).
+func helperHandled(ctx context.Context, q Querier, asks []int64, how string, to []string) error {
 	if len(asks) == 0 {
 		return nil
 	}
 	if len(asks) > helperMissRows {
 		return ErrValidation("too many questions")
 	}
-	_, err := q.Exec(ctx, `UPDATE helper_asks SET handled = $2 WHERE id = ANY($1) AND handled = ''`, asks, how)
+	if to == nil {
+		to = []string{}
+	}
+	_, err := q.Exec(ctx, `UPDATE helper_asks SET handled = $2, handled_to = $3 WHERE id = ANY($1) AND handled = ''`, asks, how, to)
 	return err
 }
 
@@ -756,7 +763,7 @@ const (
 // cleanCard checks a card and puts it in order.
 func cleanCard(in *HelperCardIn) error {
 	if !slices.Contains(help.Sides, in.Side) {
-		return ErrValidation("side is one of customer, merchant, hq, work")
+		return ErrValidation("side is one of customer, merchant, hq, work, admin")
 	}
 	if in.Kind != "answer" && in.Kind != "none" {
 		return ErrValidation("kind is answer or none")
@@ -925,7 +932,11 @@ func (a *App) HelperSaveCard(ctx context.Context, by, id int64, in HelperCardIn)
 	if err != nil {
 		return nil, err
 	}
-	if err := helperHandled(ctx, tx, in.Asks, "card"); err != nil {
+	var to []string
+	if in.Kind == "answer" {
+		to = in.Related
+	}
+	if err := helperHandled(ctx, tx, in.Asks, "card", to); err != nil {
 		return nil, err
 	}
 	if err := a.helperSaved(ctx, tx); err != nil {
@@ -986,7 +997,7 @@ type HelperPickRow struct {
 // HelperAdded is what the platform added on a side (all sides when "").
 func (a *App) HelperAdded(ctx context.Context, side string) (*HelperPlatformAdded, error) {
 	if side != "" && !slices.Contains(help.Sides, side) {
-		return nil, ErrValidation("side is one of customer, merchant, hq, work")
+		return nil, ErrValidation("side is one of customer, merchant, hq, work, admin")
 	}
 	out := &HelperPlatformAdded{Words: []HelperWord{}, Langs: help.Langs, Kinds: help.StoreKinds(), Pick: []HelperPickRow{}}
 	rows, err := a.DB.Query(ctx, `SELECT w.id, w.side, w.entry_id, w.lang, w.word, COALESCE(u.display_name, ''), w.created_at
@@ -1090,9 +1101,9 @@ func (a *App) HelperTips(ctx context.Context, days int, side string) ([]HelperTi
 	days = helperDays(days)
 	got := map[string]*HelperTipStats{}
 	var out []HelperTipStats
-	sides := help.Sides
+	sides := help.TipSides
 	if side != "" {
-		if !slices.Contains(help.Sides, side) {
+		if !slices.Contains(sides, side) {
 			return nil, ErrValidation("side is one of customer, merchant, hq, work")
 		}
 		sides = []string{side}

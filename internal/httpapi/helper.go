@@ -192,7 +192,9 @@ func (s *Server) staffHelperAsk(c *gin.Context) {
 	if !bind(c, &in) {
 		return
 	}
-	if in.Side == "customer" {
+	// the platform's own side is for those who sign in to it (a platform
+	// admin looking at a store asks on the store's side)
+	if in.Side == "customer" || in.Side == "admin" && staffKind(currentUser(c)) != "admin" {
 		fail(c, app.ErrValidation("the back office asks on its own side"))
 		return
 	}

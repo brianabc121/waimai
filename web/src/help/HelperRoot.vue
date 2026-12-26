@@ -11,7 +11,7 @@ import { calls } from '../riderCall'
 import { covered, free, lift } from '../dock'
 import { closePanel, helper, hidden, isDesk, look, openPanel, platformOn, said, setSide, sideOf, wantCat } from './helper'
 import { closeAs, hello, place, undoClose } from './acts'
-import { stepWords, txt } from './catalog'
+import { catalog, stepWords, txt } from './catalog'
 import { endWalk, firstHere, goOn, next, takeMe, walk, walkHere } from './walk'
 import { localDay } from './idle'
 import { acted, bubble, button, end, hatOn, justWoke, newPage, placard, pressed, seen, tick, tipEntry, toPanel, words } from './tips'
@@ -116,7 +116,7 @@ const stepText = computed(() => {
 })
 
 // the close question and the line after it (ZS3)
-const staffSide = computed(() => helper.side === 'merchant' || helper.side === 'hq' || helper.side === 'work')
+const staffSide = computed(() => helper.side === 'merchant' || helper.side === 'hq' || helper.side === 'work' || helper.side === 'admin')
 let toastTimer = 0
 function closeTo(state: 'today_off' | 'off') {
   closeAs(state)
@@ -178,7 +178,7 @@ function tipHello(quiet: boolean) {
 }
 
 onMounted(() => {
-  wantCat()
+  wantCat(catalog)
   poll = window.setInterval(looked, 500)
   looked(); wake(); blinkSoon()
   window.addEventListener('keydown', key)

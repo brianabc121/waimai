@@ -45,9 +45,10 @@ function looked() {
   near.rtl = document.documentElement.dir === 'rtl'
   near.narrow = window.innerWidth < 720
   near.covered = covered(root.value)
-  // a stop: HelperRoot, for the tips (only with the button out and the tab in front)
+  // a stop: HelperRoot, for the tips (only with the button out and the tab in front;
+  // the platform's back office has no tips)
   const now = Date.now()
-  if (show.value && document.hasFocus() && now - stir.act >= STOP && now - stir.page >= 5000) load()
+  if (show.value && helper.side !== 'admin' && document.hasFocus() && now - stir.act >= STOP && now - stir.page >= 5000) load()
   if (near.covered) return
   const x = at.value === 'left' ? 42 : window.innerWidth - 42
   near.lift = lift(x, root.value)
@@ -69,7 +70,7 @@ function stirred(e: Event) {
   if (e.type === 'pointermove' && (e as PointerEvent).pointerType !== 'mouse') return
   stir.act = Date.now()
   // 找什么 (ZS29, the back office): the first menu group or tab pressed loads HelperRoot, which counts on
-  if (e.type !== 'pointerdown' || helper.side === 'customer' || Root.value) return
+  if (e.type !== 'pointerdown' || helper.side === 'customer' || helper.side === 'admin' || Root.value) return
   const k = lookOf(e.target as Element | null)
   if (k) { stir.looks.push({ k, at: stir.act }); load() } else if (k === null) stir.looks = []
 }

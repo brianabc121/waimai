@@ -163,7 +163,7 @@ func (a *App) HelperAsk(ctx context.Context, w HelperAsker, in HelperAskIn) (*He
 	ov := a.helperOverlay(ctx)
 	entries, err := help.EntriesIn(ov, in.Side)
 	if err != nil {
-		return nil, ErrValidation("side is one of customer, merchant, hq, work")
+		return nil, ErrValidation("side is one of customer, merchant, hq, work, admin")
 	}
 	q := strings.TrimSpace(strings.ToValidUTF8(in.Q, ""))
 	if q == "" {
@@ -321,7 +321,8 @@ func (a *App) helperModel(ctx context.Context, cfg *config.Config) (string, Assi
 // helperSpentToday is what the helper's model cost today.
 func (a *App) helperSpentToday(ctx context.Context) (float64, error) {
 	var f float64
-	err := a.DB.QueryRow(ctx, `SELECT COALESCE(sum(cost_usd), 0)::float8 FROM ai_calls WHERE feature='helper' AND created_at >= current_date`).Scan(&f)
+	// the platform's own evaluations (helper_eval.go) are not people's questions
+	err := a.DB.QueryRow(ctx, `SELECT COALESCE(sum(cost_usd), 0)::float8 FROM ai_calls WHERE feature='helper' AND ref_kind <> 'helper_eval' AND created_at >= current_date`).Scan(&f)
 	return f, err
 }
 
@@ -468,7 +469,7 @@ type helperAsk struct {
 }
 
 var helperSideName = map[string]string{"customer": "a customer or visitor of the mall and the stores' pages", "merchant": "a store's staff, in the store's back office",
-	"hq": "a chain's head office", "work": "a staff member, in the workbench app"}
+	"hq": "a chain's head office", "work": "a staff member, in the workbench app", "admin": "the platform's own staff, in the platform's back office"}
 
 func helperAskOf(side, lang, page, q string, history []helperTurn, cands []*help.Entry, blocked map[string]string) helperAsk {
 	out := helperAsk{Lang: lang, Side: helperSideName[side], Page: page, History: history, Question: q}
@@ -521,7 +522,12 @@ func (a *App) askHelperModel(ctx context.Context, w HelperAsker, askID int64, mo
 	default:
 		use.ActorKind, use.Detail = "system", strings.TrimSpace("visitor "+ask.Page)
 	}
-	ctx = withAIUse(ctx, use)
+	return a.callHelperModel(withAIUse(ctx, use), model, step, ask)
+}
+
+// callHelperModel asks the model, as the usage of ctx says who for; why
+// is "failed" when no answer came that reads.
+func (a *App) callHelperModel(ctx context.Context, model string, step AssistStep, ask helperAsk) (helperSaid, string) {
 	var said helperSaid
 	if isStubModel(model) {
 		said = stubHelper(ask)

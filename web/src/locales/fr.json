@@ -22653,6 +22653,7 @@
  "me.rates":"Taux de change",
  "xr.copy":"Copier le lien",
  "xr.qr_t":"Scannez pour ouvrir sur un téléphone",
+ "fh.why.platform":"Réservé aux administrateurs de la plateforme.",
  "yp.sm.flags_h":"On signale une erreur",
  "yp.sm.flags_sub":"Vous seul les voyez, jamais qui les a envoyés",
  "yp.sm.bar":"On a signalé « {what} » ({days}) et les clients voient une bande jaune. Touchez « Toujours ouvert » avant le {d}, sinon la fiche est masquée.",

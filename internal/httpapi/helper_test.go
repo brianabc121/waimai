@@ -15,14 +15,14 @@ import (
 func TestHelperCatalog(t *testing.T) {
 	anon, admin := newClient(t), adminClient(t)
 	keepIntegrations(t)
-	for _, side := range []string{"customer", "merchant", "hq", "work"} {
+	for _, side := range []string{"customer", "merchant", "hq", "work", "admin"} {
 		out := anon.want(200, "", "GET", "/help/catalog?side="+side, nil)
 		es, _ := out["entries"].([]any)
 		if out["side"] != side || out["on"] != true || out["look"] != "pet" || len(es) < 8 || len(out["version"].(string)) != 12 {
-			t.Fatalf("%s: %v %v %v %d entries", side, out["side"], out["on"], out["look"], len(es))
+			t.Fatalf("%s: %v %v %v %d entries, version %v", side, out["side"], out["on"], out["look"], len(es), out["version"])
 		}
 	}
-	anon.want(422, "VALIDATION", "GET", "/help/catalog?side=admin", nil)
+	anon.want(422, "VALIDATION", "GET", "/help/catalog?side=kitchen", nil)
 	etag := func(side, have string) (int, string) {
 		req, _ := http.NewRequest("GET", server.URL+"/api/v1/help/catalog?side="+side, nil)
 		if have != "" {
@@ -55,7 +55,7 @@ func TestHelperCatalog(t *testing.T) {
 	}
 	// every page knows from /config whether to download the helper at all (§5)
 	conf := anon.want(200, "", "GET", "/config", nil)
-	if h, _ := conf["helper"].(map[string]any); h["customer"] != false || h["merchant"] != true || h["hq"] != true || h["work"] != true {
+	if h, _ := conf["helper"].(map[string]any); h["customer"] != false || h["merchant"] != true || h["hq"] != true || h["work"] != true || h["admin"] != true {
 		t.Fatalf("/config's helper: %v", h)
 	}
 	// and the look, for the first button before the catalog has come

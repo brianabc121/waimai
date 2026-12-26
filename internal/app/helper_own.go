@@ -130,7 +130,7 @@ func helperPages(side string) ([]HelperPage, error) {
 }
 
 func cleanOwnTip(in *HelperOwnTipIn) error {
-	if !slices.Contains(help.Sides, in.Side) {
+	if !slices.Contains(help.TipSides, in.Side) {
 		return ErrValidation("side is one of customer, merchant, hq, work")
 	}
 	if in.Kind != help.TTrick && in.Kind != help.TNews {
@@ -323,7 +323,7 @@ type HelperOwnTips struct {
 
 // HelperOwnTipsOf is a side's own tips and what a tip there can pick.
 func (a *App) HelperOwnTipsOf(ctx context.Context, side string) (*HelperOwnTips, error) {
-	if !slices.Contains(help.Sides, side) {
+	if !slices.Contains(help.TipSides, side) {
 		return nil, ErrValidation("side is one of customer, merchant, hq, work")
 	}
 	out := &HelperOwnTips{Conds: []string{}, Entries: []HelperPickRow{}, Langs: help.Langs, Kinds: []string{}}

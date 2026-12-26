@@ -22653,6 +22653,7 @@
  "me.rates":"Tipos de cambio",
  "xr.copy":"Copiar enlace",
  "xr.qr_t":"Escanea para abrir en el móvil",
+ "fh.why.platform":"Solo los administradores de la plataforma pueden usarlo.",
  "yp.sm.flags_h":"Avisan de un error",
  "yp.sm.flags_sub":"Solo tú los ves, nunca quién los envió",
  "yp.sm.bar":"Avisaron «{what}» ({days}) y los clientes ven una franja amarilla. Toca «Sigue abierto» antes del {d} o la ficha se ocultará.",

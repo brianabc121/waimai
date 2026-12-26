@@ -37,7 +37,7 @@ extend({
   'ai.r.post': ['动态 #{id}', 'Post #{id}'], 'ai.r.comment': ['评论 #{id}', 'Comment #{id}'],
   'ai.f.parcel_label': ['集运读面单', 'Parcel label reading'], 'ai.r.parcel': ['包裹 #{id}', 'Parcel #{id}'],
   // the floating helper's questions (docs/HELPER_DESIGN.md §10): the call's question in the drawer
-  'ai.f.helper': ['功能助手', 'Feature helper'], 'ai.r.helper_ask': ['提问 #{id}', 'Question #{id}'], 'ai.step.helper': ['挑做法', 'Picking how-tos'],
+  'ai.f.helper': ['功能助手', 'Feature helper'], 'ai.r.helper_ask': ['提问 #{id}', 'Question #{id}'], 'ai.r.helper_eval': ['功能助手评测 #{id} 第 {n} 句', 'Helper evaluation #{id}, question {n}'], 'ai.step.helper': ['挑做法', 'Picking how-tos'],
   'ai.h.text': ['问的', 'Asked'], 'ai.h.page': ['页面', 'Page'], 'ai.h.answer': ['回答', 'Answer'], 'ai.h.then': ['后来', 'Then'],
   'ai.h.gone': ['已过 30 天，问句已清空', 'Over 30 days old: the words were cleared'], 'ai.h.follows': ['接着提问 #{id}', 'Goes on from question #{id}'],
   'ai.h.kind.answer': ['一句话 + 做法卡', 'A line and how-tos'], 'ai.h.kind.choose': ['问“你想做哪个？”', 'Asked “which one?”'], 'ai.h.kind.none': ['没找到', 'Found nothing'],
@@ -174,6 +174,9 @@ export function refText(c: AICall): string {
   } else if (c.ref_kind === 'helper_ask' && c.ref_id) {
     // a question of the floating helper (helper_asks; its words go after 30 days)
     out.push(t('ai.r.helper_ask', { id: c.ref_id }))
+  } else if (c.ref_kind === 'helper_eval' && c.ref_id) {
+    // a question of the test set the platform ran through the model (helper_evals)
+    out.push(t('ai.r.helper_eval', { id: c.ref_id, n: c.ref_item_id ?? 0 }))
   } else if (c.ref_kind === 'paste' && c.ref_id) {
     // a paste (address_parses, its words never kept); who: the detail
     out.push(t('ai.r.paste', { id: c.ref_id }))

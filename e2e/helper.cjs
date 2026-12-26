@@ -64,7 +64,7 @@ const api = async (method, path, data) => {
   expect(res.ok(), `${method} ${path}: ${res.status()} ${await res.text()}`)
   return res.json()
 }
-const KEYS = ['HELPER_CUSTOMER_ON', 'HELPER_MERCHANT_ON', 'HELPER_WORK_ON', 'HELPER_LOOK', 'HELPER_TIPS_ON', 'HELPER_TIP_LIMITS', 'HELPER_MODEL', 'HELPER_MODEL_ON', 'HELPER_LIMITS']
+const KEYS = ['HELPER_CUSTOMER_ON', 'HELPER_MERCHANT_ON', 'HELPER_WORK_ON', 'HELPER_ADMIN_ON', 'HELPER_LOOK', 'HELPER_TIPS_ON', 'HELPER_TIP_LIMITS', 'HELPER_MODEL', 'HELPER_MODEL_ON', 'HELPER_LIMITS']
 const before = (await api('GET', '/admin/settings')).items.filter(i => KEYS.includes(i.key))
 const restore = Object.fromEntries(KEYS.map(k => { const i = before.find(x => x.key === k); return [k, i?.source === 'admin' ? i.value : ''] }))
 await api('PUT', '/admin/settings', { values: { HELPER_CUSTOMER_ON: 'true', HELPER_MERCHANT_ON: 'true', HELPER_WORK_ON: 'true', HELPER_LOOK: 'pet', HELPER_TIPS_ON: 'false', HELPER_TIP_LIMITS: '' } })
@@ -460,6 +460,45 @@ try {
   expect(quiet.tips === 'quiet', `quiet kept: ${quiet.tips}`)
   step('安静 in the ⋯ menu: nothing more, kept on the server')
   await api('PUT', '/admin/settings', { values: { HELPER_TIP_LIMITS: '' } })
+
+  // ---- the platform's own back office (Q4, 第四批下之二) ----
+  await api('PUT', '/admin/settings', { values: { HELPER_ADMIN_ON: 'true', HELPER_MODEL: 'stub', HELPER_MODEL_ON: '' } })
+  await admin.goto(BASE + '/admin/dashboard')
+  await admin.waitForSelector(tid('helper-fab'))
+  await admin.click(`nav.adm-side ${tid('helper-search-box')}`)
+  await admin.waitForSelector(tid('helper-panel'))
+  await admin.fill(tid('helper-q'), '汇率')
+  await admin.keyboard.press('Enter')
+  await admin.waitForSelector(`${tid('helper-card')}[data-id="a.p.rates"]`)
+  await admin.click(tid('helper-show'))
+  await admin.waitForSelector('.hs-ring')
+  await admin.waitForTimeout(300)
+  expect(overlaps(await boxOf(admin, '.hs-ring'), await boxOf(admin, 'nav.adm-side a[href="/admin/rates"]')), 'the ring is on the menu item')
+  await shot(admin, 'fh10-admin')
+  await admin.click(tid('helper-walk-end'))
+  await admin.click(`nav.adm-side ${tid('helper-search-box')}`)
+  await admin.fill(tid('helper-q'), '慢查询')
+  await admin.locator(`${tid('helper-hit')}[data-id="a.p.slow_queries"]`).click()
+  await admin.click(tid('helper-go'))
+  await admin.waitForURL(u => u.pathname === '/admin/slow-queries')
+  const acat = await api('GET', '/help/catalog?side=admin')
+  expect(acat.on === true && acat.tip_limits.on === false && acat.tips.length === 0, `no tips on the platform's side: ${JSON.stringify(acat.tip_limits)}`)
+  expect(await admin.locator(tid('helper-bubble')).count() === 0, 'nothing said')
+  step('the platform\'s own back office: the hippo, 搜功能 in the dark menu, 看看在哪 on its menu, 带我去 to a page')
+
+  // the model evaluation, run by hand: its numbers, and each question not right
+  await admin.goto(BASE + '/admin/helper')
+  await admin.click(tid('fh-tab-eval'))
+  await admin.waitForSelector(tid('fh-eval-model'))
+  await admin.click(tid('fh-eval-run'))
+  await admin.waitForSelector(`${tid('fh-eval-row')}[data-status="done"]`, { timeout: 120000 })
+  const top3 = await admin.locator(`${tid('fh-eval-row')}[data-status="done"] ${tid('fh-eval-top3')}`).first().innerText()
+  expect(/^\d+%$/.test(top3) && parseInt(top3) >= 80, `the server's first three: ${top3}`)
+  await admin.locator(`${tid('fh-eval-row')}[data-status="done"] ${tid('fh-eval-open')}`).first().click()
+  await admin.waitForSelector(`${tid('fh-eval-detail')} ${tid('fh-eval-q')}`)
+  await shot(admin, 'fh11-eval')
+  step(`the evaluation: run by hand, the server's first three ${top3}, each question not right`)
+  await api('PUT', '/admin/settings', { values: { HELPER_ADMIN_ON: 'false', HELPER_MODEL: '' } })
 
   // ---- the platform takes it away ----
   await api('PUT', '/admin/settings', { values: { HELPER_MERCHANT_ON: 'false' } })

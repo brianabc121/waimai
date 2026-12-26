@@ -32,9 +32,9 @@ import (
 //go:embed catalog/*.json texts.json tips/*.json
 var files embed.FS
 
-// Sides are the four sides of the app that have a helper in its first
-// batch; the platform's back office comes with the fourth (Q4).
-var Sides = []string{"customer", "merchant", "hq", "work"}
+// Sides are the sides of the app that have a helper: four from its first
+// batch, and the platform's back office from the fourth (Q4).
+var Sides = []string{"customer", "merchant", "hq", "work", "admin"}
 
 // Kinds of entries (§4).
 const (
@@ -351,7 +351,7 @@ var (
 )
 
 // prefix: an entry's id starts with its side's letter.
-var prefix = map[string]string{"customer": "c.", "merchant": "m.", "hq": "h.", "work": "w."}
+var prefix = map[string]string{"customer": "c.", "merchant": "m.", "hq": "h.", "work": "w.", "admin": "a."}
 
 // SideOf is the side a page of the app belongs to.
 // shared: pages every back office may send people to (they sit with the

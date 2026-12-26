@@ -22654,6 +22654,7 @@
 "me.rates":"匯率",
 "xr.copy":"複製連結",
 "xr.qr_t":"用手機掃一掃打開",
+"fh.why.platform":"只有平台管理員能用。",
 "yp.sm.flags_h":"有人報錯",
 "yp.sm.flags_sub":"只有你看得到，不知道是誰報的",
 "yp.sm.bar":"有人報“{what}”（{days}），顧客現在看到黃條。{d}前點“還在營業”，不然先收起來。",

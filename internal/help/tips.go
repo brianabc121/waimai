@@ -196,6 +196,10 @@ func TipIn(o *Overlay, id string) *Tip {
 	return nil
 }
 
+// TipSides are the sides the hippo says tips on: not the platform's back
+// office, which has none written for it (its hippo only answers).
+var TipSides = []string{"customer", "merchant", "hq", "work"}
+
 // checkTips finds what is wrong with the tips on their own (§11.3 item 7,
 // without the router: WebCheck has that).
 func checkTips(ids map[string]*Entry, add func(string, string, ...any)) {

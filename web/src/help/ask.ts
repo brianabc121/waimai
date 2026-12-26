@@ -60,7 +60,8 @@ export async function ask(o: AskOpts): Promise<Answer> {
     local: o.hits.slice(0, 8).map(h => h.e.id),
     blocked: o.sure ? {} : blocked(helper.cat?.entries ?? [], side),
     device: staff() ? '' : device(),
-    branch_id: staff() ? session.branchId || 0 : 0,
+    // the platform's back office is no store's (a platform admin may have one open)
+    branch_id: staff() && side !== 'admin' ? session.branchId || 0 : 0,
   }
   return post<Answer>(base() + '/ask', body)
 }
