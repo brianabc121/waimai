@@ -99,6 +99,9 @@ var uploadKinds = map[string]uploadKind{
 	// (docs/PLATFORM_FEE_DESIGN.md §4.7)
 	"fee_proof": {storage.Private, ProofMaxBytes, []string{jpegOnly}, photoTTL, []string{"staff"}, false},
 	"fee_qr":    {storage.Private, ProofMaxBytes, []string{jpegOnly}, photoTTL, []string{"admin"}, false},
+	// a person's photo of a transfer for their 个人推广金
+	// (docs/LISTING_ADS_DESIGN.md TG94)
+	"tgc_proof": {storage.Private, ProofMaxBytes, []string{jpegOnly}, photoTTL, []string{"customer"}, false},
 	// the code a store is paid by transfer with, of one of its online ways,
 	// and a customer's screenshot of a transfer to it (a 商家拼单 paid first,
 	// docs/MERCHANT_GROUP_ORDER_DESIGN.md SJ43, SJ45)

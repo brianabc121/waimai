@@ -571,7 +571,9 @@ func (a *App) carryStops(ctx context.Context, tx pgx.Tx, customerID int64, phone
 // addresses and favourites go, their sessions end, and the number is free
 // to sign up again. Their orders stay with the stores. An account with
 // money on it, or an order under way, is not closed: the balances are only
-// read here, nothing is posted to the ledger.
+// read here, nothing is posted to the ledger. Money on it is also a
+// 个人推广金 that holds some, is asked back or waits for a transfer to be
+// confirmed (TG95); what came in, was spent and went back are only counts.
 func (a *App) CloseAccount(ctx context.Context, customerID int64, confirm string) error {
 	if strings.TrimSpace(confirm) == "" || utf8.RuneCountInString(confirm) > 20 {
 		return ErrValidation("type the word asked to confirm")
@@ -588,7 +590,10 @@ func (a *App) CloseAccount(ctx context.Context, customerID int64, confirm string
 			return ErrNotFound
 		}
 		var money, orders bool
-		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM wallet_accounts WHERE customer_id=$1 AND balance <> 0),
+		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM wallet_accounts WHERE customer_id=$1 AND balance <> 0
+					AND kind NOT IN ('tgc_paid', 'tgc_spent', 'tgc_out'))
+				OR EXISTS (SELECT 1 FROM tgc_refunds WHERE customer_id=$1 AND status = 'asked')
+				OR EXISTS (SELECT 1 FROM tgc_topups WHERE customer_id=$1 AND status = 'submitted'),
 				EXISTS (SELECT 1 FROM orders WHERE customer_id=$1 AND acceptance_status IN ('pending', 'accepted')
 					AND closed_at IS NULL AND completed_at IS NULL AND created_at > now() - interval '30 days')`, customerID).Scan(&money, &orders); err != nil {
 			return err

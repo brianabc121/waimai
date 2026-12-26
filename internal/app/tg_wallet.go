@@ -212,8 +212,9 @@ type TgTopupInput struct {
 
 // proofFree holds the photo of a transfer and says whether it is the
 // merchant's own, and whether a transfer sent in before has it: a top-up or
-// a payment of the fees (W76). Held, two sent at once with the same photo
-// wait for each other, here and in SubmitFeePayment.
+// a payment of the fees (W76), or the same picture a person's top-up of
+// their 个人推广金 (W83). Held, two sent at once with the same photo wait
+// for each other, here and in SubmitFeePayment.
 func proofFree(ctx context.Context, tx pgx.Tx, proofID, merchantID int64) (own, used bool, err error) {
 	var id int64
 	err = tx.QueryRow(ctx, `SELECT f.id FROM fee_files f WHERE f.id = $1 AND f.kind = 'proof' AND f.merchant_id = $2 FOR UPDATE`,
@@ -225,6 +226,10 @@ func proofFree(ctx context.Context, tx pgx.Tx, proofID, merchantID int64) (own, 
 	}
 	err = tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM fee_payments WHERE proof_file = $1)
 		OR EXISTS (SELECT 1 FROM tg_topups WHERE proof_file = $1)`, id).Scan(&used)
+	if err != nil || used {
+		return true, used, err
+	}
+	used, err = shotUsed(ctx, tx, id, false)
 	return true, used, err
 }
 
