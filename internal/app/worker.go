@@ -153,6 +153,8 @@ var workerTasks = []struct {
 	// 关注: new followers told in one notice, the new posts of "特别关注"
 	// pushed (docs/FOLLOW_DESIGN.md §12)
 	{"follow_sweep", followSweepInterval},
+	// the platform's accounts' batches, item by item (docs/OPS_API_DESIGN.md YY34, YY40)
+	{"ops_jobs", workerTick},
 }
 
 // levelDailyInterval is how often the worker looks whether the day's run
@@ -306,6 +308,13 @@ func (w *Worker) Tick(ctx context.Context) {
 	w.tickStored(ctx)
 	w.tickNight(ctx)
 	w.tickOrders(ctx)
+	w.tickOps(ctx)
+}
+
+// tickOps is the lane of the platform's accounts' batches: a turn of
+// writing posts never waits behind a customer's text, nor holds one back.
+func (w *Worker) tickOps(ctx context.Context) {
+	w.runTask(ctx, "ops_jobs", w.app.RunOpsJobs)
 }
 
 // tickJobs is the lane of the quick jobs (texts, pushes, alerts, the
@@ -584,7 +593,7 @@ func (a *App) RunWorker(ctx context.Context, logf func(string, ...any), embedded
 	w := a.NewWorker(logf, embedded)
 	defer w.Stop()
 	var lanes sync.WaitGroup
-	for _, tick := range []func(context.Context){w.tickJobs, w.tickSlow, w.tickBooks, w.tickStored, w.tickNight, w.tickLong, w.tickMedia, w.tickVideo} {
+	for _, tick := range []func(context.Context){w.tickJobs, w.tickSlow, w.tickBooks, w.tickStored, w.tickNight, w.tickLong, w.tickMedia, w.tickVideo, w.tickOps} {
 		lanes.Go(func() { loop(ctx, tick) })
 	}
 	loop(ctx, w.tickOrders)

@@ -936,12 +936,15 @@ func (a *App) AdminOpsActions(ctx context.Context, f OpsActionFilter) ([]OpsActi
 	return out, more, rows.Err()
 }
 
-// RollOpsActions drops the record past two years (YY7), the refs past 90 days.
+// RollOpsActions drops the record past two years (YY7), the refs past 90
+// days, the batches and the callbacks past 30.
 func (a *App) RollOpsActions(ctx context.Context) (int, error) {
 	n := 0
 	for _, q := range []string{
 		`DELETE FROM ops_actions WHERE at < now() - interval '2 years'`,
 		`DELETE FROM ops_refs WHERE created_at < now() - interval '90 days'`,
+		`DELETE FROM ops_jobs WHERE created_at < now() - interval '30 days' AND status IN ('done', 'cancelled')`,
+		`DELETE FROM ops_callbacks WHERE created_at < now() - interval '30 days' AND status <> 'pending'`,
 	} {
 		tag, err := a.DB.Exec(ctx, q)
 		if err != nil {

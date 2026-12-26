@@ -55,11 +55,21 @@ func (s *Server) idemOf(c *gin.Context, oc *openContext, keyID int64) (finish fu
 			map[string]any{"field": "Idempotency-Key"}))
 		return nil, false
 	}
-	body, err := io.ReadAll(io.LimitReader(c.Request.Body, 1<<20))
+	// a batch's JSONL file is larger than any other write (docs/OPS_API_DESIGN.md YY34)
+	limit := int64(1 << 20)
+	if c.FullPath() == "/ops/v1/jobs" {
+		limit = app.OpsJobFileBytes
+	}
+	body, err := io.ReadAll(io.LimitReader(c.Request.Body, limit+1))
 	if err != nil {
 		fail(c, app.ErrValidation("the request's body could not be read"))
 		return nil, false
 	}
+	if int64(len(body)) > limit && limit > 1<<20 {
+		fail(c, app.ErrD(http.StatusRequestEntityTooLarge, "TOO_LARGE", "the file is larger than 20 MB", map[string]any{"max_bytes": limit}))
+		return nil, false
+	}
+	body = body[:min(int64(len(body)), limit)]
 	c.Request.Body = io.NopCloser(bytes.NewReader(body))
 	h := sha256.New()
 	h.Write([]byte(c.Request.Method + " " + c.Request.URL.Path + "?" + c.Request.URL.RawQuery + "\n"))

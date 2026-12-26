@@ -1478,6 +1478,12 @@ func (a *App) DecideCase(ctx context.Context, actor AdminActor, id int64, in Dec
 			WHERE id=$1`, id, actor.ID, in.Decision, in.Rule, in.Note); err != nil {
 			return err
 		}
+		// a post of an account of the platform: its key hears (docs/OPS_API_DESIGN.md YY41)
+		if kind == "post" {
+			if err := opsDecided(ctx, tx, target, in.Decision, outcome, in.Rule); err != nil {
+				return err
+			}
+		}
 		if err := a.tellReporters(ctx, tx, kind, target, outcome); err != nil {
 			return err
 		}

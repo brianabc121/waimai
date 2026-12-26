@@ -448,6 +448,7 @@ extend({
   'ad.task.meetup_clock': ['活动召集截止、提醒、结束', 'Meetups: deadlines, reminders, ends'], 'ad.count.meetup_clock': ['处理 {n} 个', '{n} handled'],
   'ad.task.hq_publish': ['总部定时下发商品', 'HQ goods handed down at a set time'], 'ad.count.hq_publish': ['下发 {n} 次', '{n} hand-downs'],
   'ad.task.group_brake': ['客户群刹车（退群、举报太多）', 'Group brake (too many leaving or reporting)'], 'ad.count.group_brake': ['暂停 {n} 个群', '{n} groups paused'],
+  'ad.task.ops_jobs': ['平台运营接口的批量任务（运营号发动态）', 'The operations API’s batch jobs (accounts’ posts)'], 'ad.count.ops_jobs': ['做了 {n} 条', '{n} items done'],
   // the search engines page (docs/SEO_DESIGN.md §13.2)
   'ad.seo.nav': ['搜索引擎', 'Search engines'],
   'ad.seo.intro': ['店铺页、商城、城市页和招聘页会被 Google、Bing 等搜索引擎收录。这里填站长平台的验证码、设城市页上线的门槛、看站点地图和通知记录，还能看任意网址服务器给搜索引擎的首屏。', 'Store pages, the mall, city pages and jobs are listed by Google, Bing and others. Here go the webmaster verification codes and the thresholds for city pages; here are the sitemaps and what was told to the engines, and what the server gives a search engine for any address.'],

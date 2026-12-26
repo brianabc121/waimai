@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"math"
+	"math/rand/v2"
 	"net/http"
 	"net/url"
 	"slices"
@@ -236,6 +237,8 @@ type opsPostHook struct {
 	plazaID int64
 	day     string
 	url     string
+	// jobID: the batch that writes it
+	jobID int64
 	// check: why a person looks at it before it is out (YY23), worked out in room
 	check string
 }
@@ -248,11 +251,12 @@ func (h *opsPostHook) room(ctx context.Context, tx pgx.Tx, body string) error {
 	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtext('ops_city_posts'), $1::int)`, h.plazaID); err != nil {
 		return err
 	}
-	var mine, city, keyDay int
+	var mine, city, keyDay, ofJob int
 	if err := tx.QueryRow(ctx, `SELECT count(*) FILTER (WHERE account_id = $1), count(*) FILTER (WHERE plaza_id = $2),
-			count(*) FILTER (WHERE key_id = $3)
+			count(*) FILTER (WHERE key_id = $3 AND job_id IS NULL),
+			(SELECT count(*) FROM ops_posts WHERE job_id = $5)
 		FROM ops_posts WHERE day = $4::date AND (account_id = $1 OR plaza_id = $2 OR key_id = $3)`,
-		h.account.ID, h.plazaID, h.key.ID, h.day).Scan(&mine, &city, &keyDay); err != nil {
+		h.account.ID, h.plazaID, h.key.ID, h.day, h.jobID).Scan(&mine, &city, &keyDay, &ofJob); err != nil {
 		return err
 	}
 	if mine >= h.rules.PostDay {
@@ -271,7 +275,13 @@ func (h *opsPostHook) room(ctx context.Context, tx pgx.Tx, body string) error {
 	if err := opsSeen(ctx, tx, h.url, sameKey(body, postSameLeast), 0); err != nil {
 		return err
 	}
-	if keyDay < h.rules.CheckDay {
+	// a batch's first ones and one in so many after; a key's first single ones of the day
+	switch {
+	case h.jobID != 0 && ofJob < h.rules.CheckFirst:
+		h.check = "first"
+	case h.jobID != 0 && h.rules.CheckShare > 0 && rand.IntN(100) < h.rules.CheckShare:
+		h.check = "random"
+	case h.jobID == 0 && keyDay < h.rules.CheckDay:
 		h.check = "day"
 	}
 	return nil
@@ -324,9 +334,9 @@ func (h *opsPostHook) saved(ctx context.Context, tx pgx.Tx, postID int64, status
 		postID, snap, h.in.PublishAt); err != nil {
 		return err
 	}
-	if _, err := tx.Exec(ctx, `INSERT INTO ops_posts (post_id, key_id, account_id, plaza_id, source_id, source_url, ai, kind, ref, day, check_why)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10::date, $11)`, postID, h.key.ID, h.account.ID, h.plazaID, h.src.ID, h.in.Source.URL,
-		h.in.AI, h.in.Kind, h.in.Ref, h.day, h.check); err != nil {
+	if _, err := tx.Exec(ctx, `INSERT INTO ops_posts (post_id, key_id, account_id, plaza_id, source_id, source_url, ai, kind, ref, day, check_why, job_id)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10::date, $11, nullif($12, 0))`, postID, h.key.ID, h.account.ID, h.plazaID, h.src.ID, h.in.Source.URL,
+		h.in.AI, h.in.Kind, h.in.Ref, h.day, h.check, h.jobID); err != nil {
 		return err
 	}
 	if h.url != "" {
@@ -341,7 +351,7 @@ func (h *opsPostHook) saved(ctx context.Context, tx pgx.Tx, postID int64, status
 	}
 	return opsLog(ctx, tx, opsAct{KeyID: h.key.ID, AccountID: h.account.ID, Action: "post.create", Kind: "post", ObjectID: postID,
 		Ref: h.in.Ref, PlazaID: h.plazaID, Detail: map[string]any{"status": status, "source_id": h.src.ID, "kind": h.in.Kind,
-			"check": h.check, "publish_at": h.in.PublishAt}})
+			"check": h.check, "publish_at": h.in.PublishAt, "job_id": h.jobID}})
 }
 
 // opsHeldFor says why a person looks at a post of an account before it is
@@ -366,13 +376,19 @@ type OpsPostSaved struct {
 
 // OpsCreatePost writes a post as an account of the platform.
 func (a *App) OpsCreatePost(ctx context.Context, key *OpsKey, in OpsPostIn) (*OpsPostSaved, error) {
+	return a.opsCreatePost(ctx, key, in, 0)
+}
+
+// opsPostPlan is a post checked before it is written: the account, the
+// source, the hook that carries it.
+func (a *App) opsPostPlan(ctx context.Context, key *OpsKey, in *OpsPostIn, jobID int64) (*opsPostHook, *OpsPostSaved, error) {
 	now := time.Now()
 	if err := in.clean(now); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	o, rules, err := a.opsWriter(ctx, a.DB, key, in.As)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	if in.Ref != "" {
 		var id int64
@@ -380,10 +396,10 @@ func (a *App) OpsCreatePost(ctx context.Context, key *OpsKey, in OpsPostIn) (*Op
 		err := a.DB.QueryRow(ctx, `SELECT r.object_id, p.status FROM ops_refs r JOIN posts p ON p.id = r.object_id
 			WHERE r.key_id = $1 AND r.kind = 'post' AND r.ref = $2`, key.ID, in.Ref).Scan(&id, &status)
 		if err == nil {
-			return &OpsPostSaved{ID: id, Status: status, Existing: true}, nil
+			return nil, &OpsPostSaved{ID: id, Status: status, Existing: true}, nil
 		}
 		if !isNoRows(err) {
-			return nil, err
+			return nil, nil, err
 		}
 	}
 	if in.Plaza == 0 {
@@ -391,35 +407,73 @@ func (a *App) OpsCreatePost(ctx context.Context, key *OpsKey, in OpsPostIn) (*Op
 	}
 	// another city than the account's: one of the key's, when it names some
 	if in.Plaza != o.PlazaID && len(key.PlazaIDs) > 0 && !slices.Contains(key.PlazaIDs, in.Plaza) {
-		return nil, ErrD(http.StatusForbidden, "PLAZA_NOT_ALLOWED", "this key may not write in that city", map[string]any{"field": "plaza"})
+		return nil, nil, ErrD(http.StatusForbidden, "PLAZA_NOT_ALLOWED", "this key may not write in that city", map[string]any{"field": "plaza"})
 	}
 	src, err := opsSourceByID(ctx, a.DB, in.Source.ID)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	if err := src.usable(now); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	if src.Kind != "own" && src.Uses == "link" && in.Source.URL == "" {
-		return nil, OpenFieldError("source.url", "the address of what this source's post links to")
+		return nil, nil, OpenFieldError("source.url", "the address of what this source's post links to")
 	}
 	at := now
 	if in.PublishAt != nil {
 		at = *in.PublishAt
 	}
-	h := &opsPostHook{key: key, rules: rules, account: o, src: src, in: in, plazaID: in.Plaza, day: opsDay(at)}
+	h := &opsPostHook{key: key, rules: rules, account: o, src: src, in: *in, plazaID: in.Plaza, day: opsDay(at), jobID: jobID}
 	if in.Source.URL != "" {
 		h.url, _ = opsNormURL(in.Source.URL)
+	}
+	return h, nil, nil
+}
+
+func (a *App) opsCreatePost(ctx context.Context, key *OpsKey, in OpsPostIn, jobID int64) (*OpsPostSaved, error) {
+	h, existing, err := a.opsPostPlan(ctx, key, &in, jobID)
+	if err != nil || existing != nil {
+		return existing, err
 	}
 	cin := CustomerPostIn{Body: in.Body, Topic: in.Topic, PlazaID: in.Plaza, Lang: in.Lang, Anyway: in.Anyway, ops: h}
 	for _, c := range in.Cards {
 		cin.NewsID = c.ID
 	}
-	saved, err := a.CreateCustomerPost(ctx, o.ID, cin, "")
+	saved, err := a.CreateCustomerPost(ctx, h.account.ID, cin, "")
 	if err != nil {
 		return nil, err
 	}
 	return &OpsPostSaved{ID: saved.ID, Status: saved.Status, Check: h.check != "" && saved.Status == "pending"}, nil
+}
+
+// opsCheckPost checks a post without writing it (validate_only): what its
+// writing would refuse first, but the day's numbers, which change by then.
+func (a *App) opsCheckPost(ctx context.Context, key *OpsKey, in OpsPostIn) error {
+	h, existing, err := a.opsPostPlan(ctx, key, &in, 0)
+	if err != nil || existing != nil {
+		return err
+	}
+	if _, err := loadPlaza(ctx, a.DB, h.plazaID); err != nil {
+		return err
+	}
+	cin := CustomerPostIn{Body: in.Body, Topic: in.Topic, Lang: in.Lang, opsEdit: true}
+	for _, c := range in.Cards {
+		cin.NewsID = c.ID
+	}
+	if err := cin.clean(); err != nil {
+		return err
+	}
+	chk, err := a.checkText(ctx, in.Body, false)
+	if err != nil {
+		return err
+	}
+	switch {
+	case chk.Contact != "":
+		return errContact(chk.Contact)
+	case chk.Block:
+		return errBlocked(chk.BlockRule)
+	}
+	return opsSeen(ctx, a.DB, h.url, sameKey(in.Body, postSameLeast), 0)
 }
 
 // opsPostOf is a post of the key's accounts, by its number.
