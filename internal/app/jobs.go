@@ -340,7 +340,7 @@ func (a *App) claimJob(ctx context.Context, lane string) (*claimedJob, error) {
 		locked_until = now() + make_interval(secs => $1)
 		WHERE id = (SELECT id FROM jobs WHERE status='pending' AND run_at <= now()
 			AND (locked_until IS NULL OR locked_until < now()) AND (kind = ANY($3)) = $2
-			ORDER BY kind = '`+smallJob+`', payload->>'chat' IS NULL, run_at LIMIT 1 FOR UPDATE SKIP LOCKED)
+			ORDER BY kind = '`+smallJob+`', payload->>'chat' IS NULL, payload->>'ops' IS NOT NULL, run_at LIMIT 1 FOR UPDATE SKIP LOCKED)
 		RETURNING id, kind, payload, attempts, lease_token::text`, a.jobLease().Seconds(), in, kinds).
 		Scan(&j.ID, &j.Kind, &j.Payload, &j.Attempts, &j.Token)
 	if isNoRows(err) {

@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"errors"
 	"fmt"
+	"io"
 	"math"
 	"net/http"
 	"strconv"
@@ -14,6 +15,7 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"github.com/brianabc121/waimai/internal/app"
+	"github.com/brianabc121/waimai/internal/media"
 )
 
 // The platform's own API (docs/OPS_API_DESIGN.md §5, §16): the scripts that
@@ -80,6 +82,16 @@ func (s *Server) opsRoutes(r *gin.Engine) {
 	s.opsHandle(g, "POST", "/posts", classWrite, "post", "Write a post as an account; publish_at puts it off", s.opsCreatePost)
 	s.opsHandle(g, "PATCH", "/posts/:id", classWrite, "post", "Change the words of a post of an account", s.opsEditPost)
 	s.opsHandle(g, "DELETE", "/posts/:id", classWrite, "post", "Take down a post of an account", s.opsDeletePost)
+	// pictures and videos (YY43–YY45), the accounts' faces (YY14)
+	s.opsHandle(g, "POST", "/photos", classWrite, "post", "Send a picture for an account's posts (the body: JPEG, PNG, WebP or GIF, 10 MB at most; as= the account)", s.opsPhoto)
+	s.opsHandle(g, "PUT", "/accounts/:id/avatar", classWrite, "accounts", "Give an account its face (the body: a picture, 10 MB at most)", s.opsAvatar)
+	s.opsHandle(g, "POST", "/videos", classWrite, "post", "Write a video down before its pieces are sent (route copy or raw)", s.opsBeginVideo)
+	s.opsHandle(g, "GET", "/videos/:id", classRead, "post", "A video and how far it is", s.videoOf(s.opsVideoActor))
+	s.opsHandle(g, "DELETE", "/videos/:id", classWrite, "post", "Give a video up", s.cancelVideo(s.opsVideoActor))
+	s.opsHandle(g, "POST", "/videos/:id/parts", classWrite, "post", "Where to send pieces of the video", s.videoParts(s.opsVideoActor))
+	s.opsHandle(g, "PUT", "/videos/:id/parts/:n", classWrite, "post", "Send a piece through this server (the body; 40 MB at most)", s.putVideoPart(s.opsVideoActor))
+	s.opsHandle(g, "POST", "/videos/:id/parts/:n/done", classWrite, "post", "A piece sent to the object store", s.videoPartDone(s.opsVideoActor))
+	s.opsHandle(g, "POST", "/videos/:id/finish", classWrite, "post", "Every piece is sent: make the video", s.finishVideo(s.opsVideoActor))
 	// batches (YY34, YY40)
 	s.opsHandle(g, "POST", "/jobs", classWrite, "post", "Start a batch: up to 100 items, or a JSONL file of 2,000 (Content-Type application/x-ndjson)", s.opsCreateJob)
 	s.opsHandle(g, "GET", "/jobs", classRead, "post", "The key's batches, newest first", s.opsJobs)
@@ -202,11 +214,13 @@ func (s *Server) opsDoor(c *gin.Context) {
 		return
 	}
 	defer release()
-	ctx, cancel := context.WithTimeout(c.Request.Context(), openTimeout)
+	big := opsBigOf(c.Request.Method, route)
+	ctx, cancel := context.WithTimeout(c.Request.Context(), max(openTimeout, big.wait))
 	defer cancel()
 	c.Request = c.Request.WithContext(ctx)
-	// every write carries its Idempotency-Key (YY8)
-	if c.Request.Method != http.MethodGet && c.Request.Method != http.MethodHead {
+	// every write carries its Idempotency-Key (YY8), but a piece of a
+	// video: the same piece sent again is the same piece
+	if c.Request.Method != http.MethodGet && c.Request.Method != http.MethodHead && !big.noIdem {
 		finish, ok := s.idemOf(c, oc, opsSlot(k.ID))
 		if !ok {
 			return
@@ -214,6 +228,29 @@ func (s *Server) opsDoor(c *gin.Context) {
 		defer finish()
 	}
 	c.Next()
+}
+
+// opsBig is a route that takes more than a JSON body, or longer than a
+// call is given: a file of a batch, a picture, a piece of a video, a post
+// whose pictures are fetched from a source's site.
+type opsBig struct {
+	bytes  int64
+	wait   time.Duration
+	noIdem bool
+}
+
+func opsBigOf(method, route string) opsBig {
+	switch method + " " + route {
+	case "POST /ops/v1/jobs":
+		return opsBig{bytes: app.OpsJobFileBytes, wait: 30 * time.Second}
+	case "POST /ops/v1/photos", "PUT /ops/v1/accounts/:id/avatar":
+		return opsBig{bytes: media.PictureInMax, wait: time.Minute}
+	case "POST /ops/v1/posts":
+		return opsBig{bytes: 1 << 20, wait: 2 * time.Minute}
+	case "PUT /ops/v1/videos/:id/parts/:n":
+		return opsBig{bytes: app.VideoPartMax, wait: 3 * time.Minute, noIdem: true}
+	}
+	return opsBig{bytes: 1 << 20}
 }
 
 // opsLimit takes the call from the key's day and its bucket of reads or
@@ -530,6 +567,69 @@ func (s *Server) opsDeletePost(c *gin.Context) {
 		return
 	}
 	ok(c, s.App.OpsDeletePost(c, opsKeyOf(c), id))
+}
+
+// opsBody is the request's body as a picture is sent.
+func opsBody(c *gin.Context) ([]byte, bool) {
+	body, err := io.ReadAll(http.MaxBytesReader(c.Writer, c.Request.Body, media.PictureInMax+1))
+	if err != nil || len(body) > media.PictureInMax {
+		fail(c, app.Err(http.StatusRequestEntityTooLarge, "FILE_TOO_LARGE", "a picture is 10 MB at most"))
+		return nil, false
+	}
+	return body, true
+}
+
+func (s *Server) opsPhoto(c *gin.Context) {
+	body, ok := opsBody(c)
+	if !ok {
+		return
+	}
+	p, err := s.App.OpsSavePhoto(c, opsKeyOf(c), queryInt(c, "as"), body)
+	if err != nil {
+		fail(c, err)
+		return
+	}
+	c.JSON(http.StatusCreated, gin.H{"photo": p})
+}
+
+func (s *Server) opsAvatar(c *gin.Context) {
+	id, ok := idParam(c, "id")
+	if !ok {
+		return
+	}
+	body, ok := opsBody(c)
+	if !ok {
+		return
+	}
+	o, err := s.App.OpsSaveAvatar(c, opsKeyOf(c), id, body)
+	reply(c, gin.H{"account": o}, err)
+}
+
+func (s *Server) opsBeginVideo(c *gin.Context) {
+	var in app.OpsVideoIn
+	if !bind(c, &in) {
+		return
+	}
+	v, err := s.App.OpsBeginVideo(c, opsKeyOf(c), in)
+	if err != nil {
+		fail(c, err)
+		return
+	}
+	c.JSON(http.StatusCreated, v)
+}
+
+// opsVideoActor: the video is one of an account the key writes as.
+func (s *Server) opsVideoActor(c *gin.Context) (app.UploadActor, bool) {
+	id, ok := idParam(c, "id")
+	if !ok {
+		return app.UploadActor{}, false
+	}
+	by, err := s.App.OpsVideoActor(c, opsKeyOf(c), id)
+	if err != nil {
+		fail(c, err)
+		return by, false
+	}
+	return by, true
 }
 
 // opsCreateJob takes a batch as JSON ({"kind", "items", …}) or as a JSONL

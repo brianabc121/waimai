@@ -32,6 +32,9 @@ type videoJob struct {
 	Video int64 `json:"video"`
 	// Chat: a chat's, which goes before the posts' (claimJob): somebody waits for it
 	Chat bool `json:"chat,omitempty"`
+	// Ops: an account of the platform's, which goes after everyone's
+	// (docs/OPS_API_DESIGN.md YY44)
+	Ops bool `json:"ops,omitempty"`
 }
 
 // videoJobs have a lane of their own, two at a time: joining takes seconds
@@ -185,7 +188,7 @@ func (a *App) runVideoMake(ctx context.Context, id int64, render bool) error {
 			if err != nil || tag.RowsAffected() == 0 {
 				return err
 			}
-			return enqueue(ctx, tx, "video_render", videoJob{Video: id, Chat: v.chat()})
+			return enqueue(ctx, tx, "video_render", videoJob{Video: id, Chat: v.chat(), Ops: opsVideoJob(ctx, tx, v)})
 		})
 	}
 	if err != nil {

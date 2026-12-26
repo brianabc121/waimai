@@ -75,12 +75,12 @@ func (s *OpsSource) ended(now time.Time) bool {
 
 // pullsFrom says whether a picture at link may be fetched as from this
 // source (YY43): one that lets its pictures be fetched, from one of its sites.
-func (s *OpsSource) pullsFrom(link string) bool {
+func (s *OpsSource) pullsFrom(link string, local bool) bool {
 	if s.Uses != "pull" {
 		return false
 	}
 	u, err := url.Parse(link)
-	if err != nil || u.Scheme != "https" {
+	if err != nil || u.Scheme != "https" && (u.Scheme != "http" || !local) {
 		return false
 	}
 	host := strings.ToLower(u.Hostname())

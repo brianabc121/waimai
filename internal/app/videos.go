@@ -946,7 +946,7 @@ func handOver(ctx context.Context, tx pgx.Tx, v *video, client []byte) error {
 		WHERE id=$1`, v.id, state, client); err != nil {
 		return err
 	}
-	return enqueue(ctx, tx, job, videoJob{Video: v.id, Chat: v.chat()})
+	return enqueue(ctx, tx, job, videoJob{Video: v.id, Chat: v.chat(), Ops: opsVideoJob(ctx, tx, v)})
 }
 
 // PutVideoPart takes a piece through this server, for a phone that cannot
