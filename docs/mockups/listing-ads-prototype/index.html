@@ -1,0 +1,588 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<title>分类信息竞价推广 · 效果图</title>
+<link rel="stylesheet" href="../user-group-prototype/desk.css" />
+<link rel="stylesheet" href="../user-group-prototype/pm.css" />
+<link rel="stylesheet" href="../user-group-prototype/ug.css" />
+<link rel="stylesheet" href="../merchant-group-order-prototype/mgo.css" />
+<link rel="stylesheet" href="../meetup-prototype/mt.css" />
+<link rel="stylesheet" href="../yellow-pages-prototype/yp.css" />
+<link rel="stylesheet" href="../homes-prototype/hm.css" />
+<link rel="stylesheet" href="la.css" />
+</head>
+<body>
+<div id="app"></div>
+<script>
+// 广场分类信息竞价推广（docs/LISTING_ADS_DESIGN.md）· 效果图原型。?s=1..8 每一张图，node render.cjs 导出。
+// 示意：马尼拉，现在是 12 月 26 日（周六）晚上 6 点。人名、楼盘、店名、执照号、电话、数字都是示意；房间照片是画出来的插画。
+// 下面的工具函数照搬 homes-prototype 和 yellow-pages-prototype（黄页的标记改名 YB、手机行改名 ymrow，免得和房屋的撞名）。
+// ---- 照搬 homes-prototype ----
+const sv = (d, s = 16, w = 2) => `<svg viewBox="0 0 24 24" width="${s}" height="${s}" fill="none" stroke="currentColor" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`
+const I = {
+  heart: (s = 16) => sv('<path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z"/>', s, 1.9),
+  cal: (s = 16) => sv('<rect x="4" y="5" width="16" height="15" rx="2"/><path d="M4 10h16M9 3v4M15 3v4"/>', s, 1.9),
+  video: (s = 14) => sv('<rect x="3" y="6" width="13" height="12" rx="2"/><path d="m16 10 5-3v10l-5-3z"/>', s, 1.9),
+  img: (s = 14) => sv('<rect x="3.5" y="5" width="17" height="14" rx="2"/><circle cx="9" cy="10" r="1.6"/><path d="m4 17 5-4 4 3 3-2 4 3"/>', s, 1.9),
+  filter: (s = 15) => sv('<path d="M4 6h16M7 12h10M10 18h4"/>', s, 2.2),
+  key: (s = 15) => sv('<circle cx="8" cy="14" r="4"/><path d="m11 11 8-8M16 6l2 2M14 8l2 2"/>', s, 1.9),
+  doc: (s = 15) => sv('<path d="M6 3h9l4 4v14H6z"/><path d="M14 3v5h5M9 13h7M9 17h5"/>', s, 1.9),
+  search: (s = 16) => sv('<circle cx="11" cy="11" r="6.5"/><path d="m20 20-4.2-4.2"/>', s, 2),
+  dots: (s = 18) => sv('<circle cx="5" cy="12" r="1.3"/><circle cx="12" cy="12" r="1.3"/><circle cx="19" cy="12" r="1.3"/>', s, 2.6),
+  add: (s = 16) => sv('<path d="M12 5v14M5 12h14"/>', s, 2.4),
+  back: (s = 22) => sv('<path d="m15 5-7 7 7 7"/>', s, 2.4),
+  wifi: (s = 15) => sv('<path d="M2 9a15 15 0 0 1 20 0M5 12.5a10 10 0 0 1 14 0M8.5 16a5 5 0 0 1 7 0M12 19.5h.01"/>', s, 2.2),
+  share: (s = 18) => sv('<circle cx="6" cy="12" r="2.5"/><circle cx="17" cy="6" r="2.5"/><circle cx="17" cy="18" r="2.5"/><path d="m8.2 10.8 6.6-3.6M8.2 13.2l6.6 3.6"/>', s, 1.9),
+  copy: (s = 16) => sv('<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3"/>', s, 1.9),
+  phone: (s = 16) => sv('<path d="M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a1 1 0 0 1-1 1A16 16 0 0 1 4 5a1 1 0 0 1 1-1z"/>', s, 1.9),
+  chat: (s = 16) => sv('<path d="M4 5h16v11H9l-5 4z"/>', s, 1.9),
+  info: (s = 15) => sv('<circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/>', s, 2.2),
+  check: (s = 14) => sv('<path d="m5 12.5 4.5 4.5L19 7.5"/>', s, 2.6),
+  dn: (s = 14) => sv('<path d="m6 9 6 6 6-6"/>', s, 2.4),
+  chev: (s = 14) => sv('<path d="m9 6 6 6-6 6"/>', s, 2.4),
+  clock: (s = 14) => sv('<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/>', s, 2.2),
+  pin: (s = 14) => sv('<path d="M12 21s-6.5-5.6-6.5-11a6.5 6.5 0 0 1 13 0c0 5.4-6.5 11-6.5 11z"/><circle cx="12" cy="10" r="2.3"/>', s, 1.9),
+  nav: (s = 16) => sv('<path d="m4 11 16-7-7 16-2-7z"/>', s, 1.9),
+  thumb: (s = 15) => sv('<path d="M7 11v9H4v-9zM7 11l4-7a2 2 0 0 1 3 1.7V9h5a2 2 0 0 1 2 2.3l-1.2 6.6A2.5 2.5 0 0 1 17.3 20H7"/>', s, 1.9),
+  cmt: (s = 15) => sv('<path d="M5 6.5h14v9.5H10l-4 3v-3H5z"/>', s, 1.8),
+  shield: (s = 13) => sv('<path d="M12 3.5 5 6.5v5c0 4.4 3 7.6 7 9 4-1.4 7-4.6 7-9v-5z"/><path d="m9 12 2.2 2.2L15.5 10"/>', s, 2),
+  flag: (s = 15) => sv('<path d="M5 21V4M5 4h11l-2 4 2 4H5"/>', s, 1.9),
+  warn: (s = 15) => sv('<path d="M12 4 2.5 20h19z"/><path d="M12 10v4.5M12 17.5h.01"/>', s, 2),
+  map: (s = 15) => sv('<path d="m3.5 6.5 5.5-2 6 2 5.5-2v13l-5.5 2-6-2-5.5 2z"/><path d="M9 4.5v13M15 6.5v13"/>', s, 1.9),
+  me: (s = 18) => sv('<circle cx="12" cy="8.5" r="3.8"/><path d="M4.5 20c1.2-3.6 4-5.4 7.5-5.4s6.3 1.8 7.5 5.4"/>', s, 1.9),
+  msg: (s = 18) => sv('<path d="M5 6.5h14v9.5H10l-4 3v-3H5z"/>', s, 1.8),
+  home: (s = 20) => sv('<path d="M4 11 12 4l8 7v9h-5v-5h-6v5H4z"/>', s, 1.8),
+  plaza: (s = 20) => sv('<circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17M12 3.5c2.5 2.5 2.5 14.5 0 17M12 3.5c-2.5 2.5-2.5 14.5 0 17"/>', s, 1.7),
+  bag: (s = 20) => sv('<path d="M6 8h12l-1 12H7z"/><path d="M9 8a3 3 0 0 1 6 0"/>', s, 1.8),
+  book: (s = 20) => sv('<path d="M5 4h11a3 3 0 0 1 3 3v13H8a3 3 0 0 1-3-3z"/><path d="M5 17a3 3 0 0 1 3-3h11"/>', s, 1.8),
+  lock: (s = 13) => sv('<rect x="5" y="10.5" width="14" height="10" rx="2"/><path d="M8 10.5V8a4 4 0 0 1 8 0v2.5"/>', s, 2),
+  cam: (s = 16) => sv('<path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/>', s, 1.9),
+  wa: (s = 16) => sv('<path d="M4 20l1.3-4A8 8 0 1 1 8 18.8z"/><path d="M9 9.5c.3 2 2.2 4.3 4.6 5l1.4-1.3 2 1"/>', s, 1.8),
+  bell: (s = 16) => sv('<path d="M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15z"/><path d="M10 20a2 2 0 0 0 4 0"/>', s, 1.9),
+  star: (s = 13) => sv('<path d="m12 4 2.4 5 5.4.6-4 3.7 1.1 5.4L12 16l-4.9 2.7 1.1-5.4-4-3.7 5.4-.6z"/>', s, 2),
+  pen: (s = 15) => sv('<path d="M4 20h4L19 9l-4-4L4 16z"/><path d="m13.5 6.5 4 4"/>', s, 2),
+  pause: (s = 15) => sv('<rect x="6" y="5" width="4" height="14" rx="1"/><rect x="14" y="5" width="4" height="14" rx="1"/>', s, 1.9),
+}
+const board = (title, lead, inner) => `<div class="board"><h2>${title}</h2><p class="lead">${lead}</p>${inner}</div>`
+const U = {
+  wang: { c: '#9a5b2e', l: '王', name: '王姐' }, lin: { c: '#2b5a8f', l: '林', name: '林经理' }, yu: { c: '#8c3b5b', l: '雨', name: '小雨' },
+  jie: { c: '#2f6b4f', l: '杰', name: '阿杰' }, zhou: { c: '#3b5b8c', l: '周', name: '小周' }, maria: { c: '#7a4a8c', l: 'M', name: 'Maria' },
+  ken: { c: '#4f6d7a', l: 'K', name: 'Ken' }, ana: { c: '#b5532a', l: 'A', name: 'Ana' }, bo: { c: '#5c7a3a', l: '波', name: '波波' }, chen: { c: '#6d4c8a', l: '陈', name: '陈小姐' },
+}
+const av = (u, st = '') => `<span class="av" style="background:${u.c};${st}">${u.l}</span>`
+const faces = (us, more = '') => `<span class="z-faces">${us.map(u => av(u)).join('')}${more ? `<small>${more}</small>` : ''}</span>`
+const sbar = (cls = 'qibao', t = '10:30') => `<div class="cbar-s ${cls}"><span>${t}</span><span style="display:flex;gap:6px;align-items:center">${I.wifi()}<span style="width:24px;height:11px;border:1.5px solid currentColor;border-radius:3px;display:inline-block;position:relative"><i style="position:absolute;inset:1.5px;right:5px;background:currentColor;border-radius:1px"></i></span></span></div>`
+const phone = (inner, cap, home = 'dk') => `<div class="colc"><div class="cphone"><div class="cscreen">${inner}<span class="homebar ${home}"></span></div></div>${cap ? `<div class="cap">${cap}</div>` : ''}</div>`
+const wbar = (t, r = '', cls = 'cream') => `${sbar(cls)}<div class="wbar"><span class="ic">${I.back()}</span><b>${t}</b>${r}</div>`
+const tabbar = (on = 1) => `<div class="tabbar">${[[I.home(), '首页'], [I.plaza(), '广场'], [I.bag(), '订单'], [I.me(20), '我的']].map(([i, t], k) => `<span class="${k === on ? 'on' : ''}">${i}${t}</span>`).join('')}</div>`
+const mk = n => `<b class="z-mk" style="position:static;display:inline-block;vertical-align:middle;margin-right:6px">${n}</b>`
+const mka = n => mk(n).replace('position:static;display:inline-block;vertical-align:middle;margin-right:6px', 'position:absolute;left:-12px;top:-10px;z-index:4')
+const sw = (on = true) => `<span class="z-sw ${on ? 'on' : ''}"></span>`
+
+// ---------- 房间插画（SVG） ----------
+let gid = 0
+const PAL = [
+  { wall: '#eadfcd', floor: '#b98a5e', fl2: '#a47650', sofa: '#5f7a8a', sofa2: '#4c6573', acc: '#c0583b', acc2: '#f2c9a8', sky: '#8fbde0', sky2: '#d9ebf7', art: '#3f7f6a' },
+  { wall: '#f1ebe1', floor: '#c9a27a', fl2: '#b58c63', sofa: '#8a6f5a', sofa2: '#745c49', acc: '#3f7f6a', acc2: '#cfe3d6', sky: '#f0b77d', sky2: '#fbe1bd', art: '#c0583b' },
+  { wall: '#dfe6e3', floor: '#9c7b5b', fl2: '#8a6a4b', sofa: '#c9b79c', sofa2: '#b3a083', acc: '#2b5a8f', acc2: '#c9d9ee', sky: '#86b6d8', sky2: '#cfe3f1', art: '#a02c20' },
+  { wall: '#f3e6e0', floor: '#d1b08a', fl2: '#bf9c76', sofa: '#7a4a5c', sofa2: '#653c4c', acc: '#c99a2e', acc2: '#f7e3b0', sky: '#a6c8e6', sky2: '#e3eff9', art: '#2b5a8f' },
+]
+function sky(p, x, y, w, h) {
+  const id = 'g' + (++gid)
+  let b = ''
+  const xs = [0, .12, .22, .3, .44, .53, .66, .74, .86]
+  xs.forEach((f, i) => { const bw = w * .1, bh = h * (.28 + ((i * 37) % 50) / 100); b += `<rect x="${x + f * w}" y="${y + h - bh}" width="${bw}" height="${bh}" fill="${i % 2 ? '#7d93a8' : '#90a5b8'}" opacity=".85"/>` })
+  return `<defs><linearGradient id="${id}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${p.sky}"/><stop offset="1" stop-color="${p.sky2}"/></linearGradient></defs><rect x="${x}" y="${y}" width="${w}" height="${h}" fill="url(#${id})"/>${b}`
+}
+const planks = (p, y0) => [0, 1, 2, 3].map(i => `<line x1="0" y1="${y0 + 10 + i * 22}" x2="400" y2="${y0 + 10 + i * 22}" stroke="${p.fl2}" stroke-width="2"/>`).join('') + [60, 170, 290, 110, 240, 350].map((x, i) => `<line x1="${x}" y1="${y0 + 10 + (i % 4) * 22}" x2="${x}" y2="${y0 + 32 + (i % 4) * 22}" stroke="${p.fl2}" stroke-width="2"/>`).join('')
+const ROOMS = {
+  living: p => `<rect width="400" height="300" fill="${p.wall}"/>${sky(p, 36, 34, 196, 132)}<rect x="36" y="34" width="196" height="132" fill="none" stroke="#fff" stroke-width="7"/><line x1="134" y1="34" x2="134" y2="166" stroke="#fff" stroke-width="5"/><rect x="22" y="26" width="16" height="160" rx="3" fill="${p.acc2}"/><rect x="230" y="26" width="16" height="160" rx="3" fill="${p.acc2}"/>
+    <rect y="206" width="400" height="94" fill="${p.floor}"/>${planks(p, 206)}<ellipse cx="262" cy="262" rx="132" ry="22" fill="${p.acc2}" opacity=".8"/>
+    <rect x="276" y="56" width="74" height="54" rx="3" fill="${p.art}"/><rect x="282" y="62" width="62" height="42" fill="none" stroke="#fff" stroke-opacity=".5" stroke-width="2"/>
+    <rect x="178" y="140" width="190" height="46" rx="12" fill="${p.sofa2}"/><rect x="170" y="172" width="206" height="44" rx="10" fill="${p.sofa}"/><rect x="160" y="160" width="24" height="58" rx="8" fill="${p.sofa2}"/><rect x="362" y="160" width="24" height="58" rx="8" fill="${p.sofa2}"/>
+    <rect x="196" y="152" width="44" height="30" rx="8" fill="${p.acc}"/><rect x="300" y="152" width="44" height="30" rx="8" fill="${p.acc2}"/>
+    <rect x="210" y="240" width="110" height="10" rx="4" fill="#6b4a2f"/><rect x="220" y="250" width="6" height="18" fill="#6b4a2f"/><rect x="304" y="250" width="6" height="18" fill="#6b4a2f"/><rect x="240" y="226" width="22" height="14" rx="3" fill="#fff" opacity=".85"/>
+    <rect x="96" y="194" width="34" height="28" rx="4" fill="#9a6b45"/><ellipse cx="104" cy="180" rx="12" ry="22" fill="#4f8a5b"/><ellipse cx="122" cy="176" rx="12" ry="26" fill="#3f7a4c"/><ellipse cx="113" cy="166" rx="9" ry="20" fill="#5c9a68"/>
+    <line x1="150" y1="120" x2="150" y2="218" stroke="#3b2a1e" stroke-width="3"/><path d="M134 104h32l-6 20h-20z" fill="#f7e7c6"/>`,
+  bed: p => `<rect width="400" height="300" fill="${p.wall}"/>${sky(p, 252, 40, 120, 110)}<rect x="252" y="40" width="120" height="110" fill="none" stroke="#fff" stroke-width="7"/><line x1="312" y1="40" x2="312" y2="150" stroke="#fff" stroke-width="5"/>
+    <rect y="214" width="400" height="86" fill="${p.floor}"/>${planks(p, 214)}
+    <rect x="60" y="96" width="170" height="80" rx="10" fill="${p.sofa2}"/><rect x="48" y="166" width="194" height="62" rx="8" fill="#fbf7f0"/><rect x="48" y="186" width="194" height="46" rx="8" fill="${p.acc}"/><rect x="48" y="186" width="194" height="10" fill="${p.acc2}" opacity=".8"/>
+    <rect x="70" y="150" width="62" height="26" rx="10" fill="#fff"/><rect x="146" y="150" width="62" height="26" rx="10" fill="#fff"/><rect x="58" y="226" width="10" height="16" fill="#5a3d27"/><rect x="222" y="226" width="10" height="16" fill="#5a3d27"/>
+    <rect x="16" y="176" width="30" height="40" rx="3" fill="#8a6142"/><line x1="31" y1="148" x2="31" y2="176" stroke="#3b2a1e" stroke-width="2"/><path d="M20 134h22l-4 14h-14z" fill="#f7e7c6"/>
+    <rect x="264" y="176" width="96" height="46" rx="4" fill="#a57b55"/><line x1="312" y1="176" x2="312" y2="222" stroke="#8a6142" stroke-width="2"/><rect x="252" y="20" width="0" height="0"/>
+    <rect x="96" y="40" width="98" height="40" rx="3" fill="${p.art}" opacity=".9"/>`,
+  kitchen: p => `<rect width="400" height="300" fill="${p.wall}"/>${[0, 1, 2, 3, 4, 5, 6, 7, 8, 9].map(i => `<line x1="${i * 40}" y1="120" x2="${i * 40}" y2="176" stroke="#fff" stroke-width="2" opacity=".6"/>`).join('')}<line x1="0" y1="148" x2="400" y2="148" stroke="#fff" stroke-width="2" opacity=".6"/>
+    <rect x="20" y="30" width="250" height="80" rx="4" fill="${p.sofa}"/>${[0, 1, 2, 3].map(i => `<rect x="${26 + i * 61}" y="36" width="55" height="68" rx="3" fill="${p.sofa2}"/>`).join('')}
+    <rect x="290" y="30" width="90" height="190" rx="6" fill="#e9edf0"/><line x1="290" y1="100" x2="380" y2="100" stroke="#c9d0d6" stroke-width="3"/><rect x="368" y="60" width="5" height="26" rx="2" fill="#9aa5ae"/><rect x="368" y="114" width="5" height="40" rx="2" fill="#9aa5ae"/>
+    <rect x="0" y="176" width="280" height="14" fill="#efe7da"/><rect x="0" y="190" width="280" height="110" fill="${p.sofa}"/>${[0, 1, 2, 3].map(i => `<rect x="${8 + i * 68}" y="198" width="60" height="90" rx="3" fill="${p.sofa2}"/>`).join('')}
+    <rect x="40" y="166" width="70" height="10" rx="2" fill="#3b3b3b"/><circle cx="58" cy="171" r="4" fill="#666"/><circle cx="90" cy="171" r="4" fill="#666"/><rect x="170" y="150" width="34" height="26" rx="4" fill="${p.acc}"/><rect x="214" y="156" width="20" height="20" rx="3" fill="#fff"/>
+    <rect y="290" width="400" height="10" fill="${p.floor}"/>`,
+  room: p => `<rect width="400" height="300" fill="${p.wall}"/>${sky(p, 150, 36, 110, 96)}<rect x="150" y="36" width="110" height="96" fill="none" stroke="#fff" stroke-width="7"/>
+    <rect x="290" y="40" width="80" height="26" rx="5" fill="#f4f6f7"/><line x1="300" y1="58" x2="360" y2="58" stroke="#c9d0d6" stroke-width="2"/>
+    <rect y="216" width="400" height="84" fill="${p.floor}"/>${planks(p, 216)}
+    <rect x="24" y="150" width="150" height="46" rx="6" fill="#fbf7f0"/><rect x="24" y="168" width="150" height="40" rx="6" fill="${p.acc}"/><rect x="18" y="120" width="12" height="96" rx="3" fill="${p.sofa2}"/><rect x="32" y="142" width="46" height="20" rx="8" fill="#fff"/>
+    <rect x="236" y="160" width="140" height="10" rx="2" fill="#8a6142"/><rect x="244" y="170" width="6" height="48" fill="#8a6142"/><rect x="362" y="170" width="6" height="48" fill="#8a6142"/><rect x="290" y="126" width="46" height="34" rx="3" fill="#3b3b3b"/><rect x="294" y="130" width="38" height="24" fill="#86b6d8"/>
+    <rect x="262" y="184" width="30" height="34" rx="6" fill="${p.sofa}"/>`,
+  bunk: p => `<rect width="400" height="300" fill="${p.wall}"/><rect y="226" width="400" height="74" fill="${p.floor}"/>${planks(p, 226)}
+    ${[40, 220].map(x => `<rect x="${x}" y="40" width="10" height="196" fill="#6a7b88"/><rect x="${x + 140}" y="40" width="10" height="196" fill="#6a7b88"/><rect x="${x}" y="96" width="150" height="10" fill="#6a7b88"/><rect x="${x}" y="196" width="150" height="10" fill="#6a7b88"/><rect x="${x + 10}" y="80" width="130" height="18" rx="5" fill="${p.acc}"/><rect x="${x + 10}" y="180" width="130" height="18" rx="5" fill="${p.acc2}"/><rect x="${x + 14}" y="70" width="34" height="12" rx="5" fill="#fff"/><rect x="${x + 14}" y="170" width="34" height="12" rx="5" fill="#fff"/>`).join('')}
+    <rect x="186" y="150" width="28" height="76" rx="3" fill="#8a6142"/>`,
+  tower: p => { const id = 'g' + (++gid); return `<defs><linearGradient id="${id}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${p.sky}"/><stop offset="1" stop-color="${p.sky2}"/></linearGradient></defs><rect width="400" height="300" fill="url(#${id})"/>
+    <rect x="40" y="110" width="70" height="170" fill="#b9c6d0"/><rect x="300" y="90" width="80" height="190" fill="#c3ced7"/>
+    <rect x="130" y="20" width="150" height="270" fill="#e9eef2"/><rect x="130" y="20" width="150" height="14" fill="${p.acc}"/>${Array.from({ length: 18 }, (_, r) => Array.from({ length: 6 }, (_, c) => `<rect x="${140 + c * 23}" y="${42 + r * 13.5}" width="17" height="8" fill="${(r + c) % 5 ? '#8fb3cf' : '#f3d9a0'}"/>`).join('')).join('')}
+    ${Array.from({ length: 10 }, (_, r) => `<rect x="50" y="${120 + r * 15}" width="50" height="7" fill="#9fb3c3"/><rect x="310" y="${100 + r * 17}" width="60" height="7" fill="#a9bccb"/>`).join('')}
+    <rect y="276" width="400" height="24" fill="#7aa36b"/><path d="M350 276v-60" stroke="#6b4a2f" stroke-width="6"/><ellipse cx="336" cy="214" rx="22" ry="8" fill="#3f7a4c" transform="rotate(-25 336 214)"/><ellipse cx="366" cy="214" rx="22" ry="8" fill="#3f7a4c" transform="rotate(25 366 214)"/><ellipse cx="350" cy="208" rx="8" ry="20" fill="#4f8a5b"/>` },
+  pool: p => { const id = 'g' + (++gid); return `<defs><linearGradient id="${id}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${p.sky}"/><stop offset="1" stop-color="${p.sky2}"/></linearGradient></defs><rect width="400" height="300" fill="url(#${id})"/>
+    <rect x="200" y="10" width="120" height="160" fill="#e9eef2"/>${Array.from({ length: 10 }, (_, r) => `<rect x="210" y="${20 + r * 15}" width="100" height="7" fill="#8fb3cf"/>`).join('')}
+    <rect y="160" width="400" height="140" fill="#efe3cf"/><path d="M30 190h340l20 90H10z" fill="#3fa7c9"/><path d="M60 214h120M200 236h140M90 258h100" stroke="#bfe9f5" stroke-width="4" stroke-linecap="round"/>
+    <rect x="300" y="168" width="70" height="12" rx="4" fill="#fff"/><rect x="40" y="168" width="70" height="12" rx="4" fill="#fff"/><path d="M60 168v-34" stroke="#6b4a2f" stroke-width="3"/><path d="M36 136q24-24 48 0z" fill="${p.acc}"/>` },
+  shop: p => `<rect width="400" height="300" fill="#d9d2c6"/><rect x="0" y="0" width="400" height="70" fill="#c9bfae"/>${[0, 1, 2, 3, 4, 5].map(i => `<rect x="${20 + i * 64}" y="14" width="44" height="40" fill="#a7b9c6"/>`).join('')}
+    <rect x="20" y="86" width="360" height="34" fill="${p.acc}"/><text x="200" y="110" text-anchor="middle" font-size="18" font-weight="800" fill="#fff" font-family="sans-serif">FOR LEASE · 招租</text>
+    <path d="M20 120h360l-14 26H34z" fill="#f2f2f2"/>${[0, 1, 2, 3, 4, 5, 6, 7].map(i => `<path d="M${34 + i * 42} 146l14-26h21l-14 26z" fill="${p.acc}" opacity=".85"/>`).join('')}
+    <rect x="34" y="150" width="332" height="126" fill="#9fb8c8" opacity=".75"/><rect x="34" y="150" width="332" height="126" fill="none" stroke="#5a5a5a" stroke-width="5"/><line x1="200" y1="150" x2="200" y2="276" stroke="#5a5a5a" stroke-width="5"/>
+    <rect y="276" width="400" height="24" fill="#9a9184"/>`,
+  plan: () => `<rect width="400" height="300" fill="#fbf8f2"/><g fill="none" stroke="#3b2a1e" stroke-width="5"><rect x="30" y="30" width="340" height="240"/><line x1="200" y1="30" x2="200" y2="170"/><line x1="30" y1="170" x2="260" y2="170"/><line x1="260" y1="170" x2="260" y2="270"/><line x1="300" y1="30" x2="300" y2="110"/><line x1="300" y1="110" x2="370" y2="110"/></g>
+    <g fill="#fbf8f2"><rect x="150" y="166" width="34" height="9"/><rect x="255" y="210" width="9" height="30"/><rect x="196" y="120" width="9" height="30"/><rect x="310" y="106" width="30" height="9"/></g>
+    <g font-family="sans-serif" font-size="15" fill="#6f5b4c" text-anchor="middle"><text x="115" y="105">客厅 Living</text><text x="250" y="80">卧室 Bedroom</text><text x="335" y="75" font-size="12">卫 Bath</text><text x="145" y="225">厨房和餐厅</text><text x="315" y="225">阳台</text></g>
+    <text x="200" y="292" text-anchor="middle" font-family="sans-serif" font-size="12" fill="#a08a75">52㎡ · 1 房 1 卫（户型图，示意）</text>`,
+  office: p => `<rect width="400" height="300" fill="#eef0f1"/>${sky(p, 0, 20, 400, 120)}${[0, 1, 2, 3, 4].map(i => `<line x1="${i * 100}" y1="20" x2="${i * 100}" y2="140" stroke="#fff" stroke-width="6"/>`).join('')}
+    <rect y="200" width="400" height="100" fill="#b7aa98"/>${[40, 180, 300].map(x => `<rect x="${x}" y="176" width="90" height="8" fill="#fff"/><rect x="${x + 6}" y="184" width="4" height="30" fill="#888"/><rect x="${x + 80}" y="184" width="4" height="30" fill="#888"/><rect x="${x + 30}" y="156" width="30" height="20" fill="#333"/>`).join('')}`,
+}
+const room = (k, v = 0, cls = '', inner = '', st = '') => `<span class="h-pic ${cls}" style="${st}"><svg viewBox="0 0 400 300" preserveAspectRatio="xMidYMid slice">${ROOMS[k](PAL[v % PAL.length])}</svg>${inner}</span>`
+const vb = t => `<span class="bdg br">${I.video(12)} ${t}</span>`
+const nb = n => `<span class="bdg bl">${I.img(12)} ${n} 张</span>`
+
+// ---------- 标记 ----------
+const B = {
+  deed: `<i class="h-bd deed">${I.shield(11)}产权已核验</i>`,
+  lic: `<i class="h-bd lic">${I.check(11)}执照已核对</i>`,
+  seen: n => `<i class="h-bd seen">${I.check(11)}看过的人说一样 ${n}</i>`,
+  none: `<i class="h-bd none">未核验</i>`,
+  talk: `<i class="h-bd talk">有人在谈</i>`,
+  held: `<i class="h-bd held">审核中</i>`,
+  lts: `<i class="h-bd lts">预售许可 LTS 041234</i>`,
+  own: t => `<i class="h-bd own">${t}</i>`,
+  ag: t => `<i class="h-bd ag">${t}</i>`,
+  drop: t => `<i class="h-bd drop">降 ${t}</i>`,
+}
+const T = (...a) => `<span class="h-tags">${a.map(x => x.startsWith('zh:') ? `<i class="zh">${x.slice(3)}</i>` : x.startsWith('g:') ? `<i class="g">${x.slice(2)}</i>` : `<i>${x}</i>`).join('')}</span>`
+
+// ---------- 房源（示意） ----------
+const H = {
+  palm: { t: 'Palm Grove Tower 高层 1 房 全配 可养小狗', pic: ['living', 0], p: '₱38,000', u: '/月', sz: ['1 房 1 卫', '52㎡', '32 楼'], at: 'Salcedo Village · Makati · 0.8 公里', up: '入住先付 <b>₱114,000</b>（预付 1 + 押金 2）', tags: T('全配家具', '能养宠物', 'zh:房东说中文', '拎包入住'), who: U.wang, wt: B.own('个人房东') + ' 王姐', bd: B.deed + B.seen(5), ft: '3 天前更新 · 1 月 5 日可住 · 最短 6 个月', v: '3:24', n: 18, fee: '中介费：没有' },
+  bon: { t: 'Bonifacio Lane Residences 单间公寓 近高街 有泳池', pic: ['living', 2], p: '₱24,000', u: '/月', sz: ['Studio', '28㎡', '18 楼'], at: 'Fort Bonifacio · Taguig · 3.1 公里', up: '入住先付 <b>₱72,000</b>（预付 1 + 押金 2）· 物业费另付 ₱2,800/月', tags: T('全配家具', '泳池健身房', '24 小时保安'), who: U.lin, wt: B.ag('中介') + ' 嘉华地产 · 林经理 <small style="color:#8a7a6c">PRC REB 0012345</small>', bd: B.lic, ft: '1 天前发布 · 现在能住 · 最短 1 年 · 中介费租客不付', v: '1:50', n: 22 },
+  leg: { t: '合租 · Legaspi Garden Suites 三房里的主卧 限女生', pic: ['bed', 3], p: '₱13,500', u: '/月 包水电网', sz: ['合租单间', '独立卫生间', '16㎡'], at: 'Legaspi Village · Makati · 1.1 公里', up: '入住先付 <b>₱27,000</b>（预付 1 + 押金 1）', tags: T('限女生', '能做饭', 'zh:房东说中文', '同住 2 人'), who: U.yu, wt: B.own('找室友') + ' 小雨', bd: B.none + B.talk, ft: '2 天前发布 · 1 月 1 日可住', n: 9 },
+  harbor: { t: 'Harbor View 近 MOA 两房 半配 低层', pic: ['living', 1], p: '₱30,000', u: '/月', sz: ['2 房 1 卫', '61㎡', '低层'], at: 'Bay Area · Pasay · 6.4 公里', up: '入住先付 <b>₱90,000</b>（预付 1 + 押金 2）', tags: T('半配家具', '能做饭', '有车位 ₱3,500'), who: U.jie, wt: B.own('转租 · 房东同意') + ' 阿杰', bd: B.none + B.drop('₱2,000'), ft: '5 天前发布 · 1 月 15 日可住', v: '2:10', n: 12 },
+  serendra: { t: 'One Serendra 两房 带车位 外国人能买', pic: ['living', 3], p: '₱1,850 万', u: '', sz: ['2 房 2 卫', '98㎡', '中层'], at: 'BGC · Taguig', up: '₱188,776/㎡ · 公寓产权 CCT · 能贷款', tags: T('g:外国人能买', '精装', '现房'), who: U.lin, wt: B.ag('中介') + ' 嘉华地产 · 林经理', bd: B.lic + B.deed, ft: '8 天前发布', v: '4:05', n: 26 },
+  bed: { t: 'Pasay 床位 女生宿舍 近 LRT', pic: ['bunk', 1], p: '₱5,500', u: '/月 包水电', sz: ['床位', '4 人间', '共用卫生间'], at: 'Libertad · Pasay · 5.2 公里', up: '入住先付 <b>₱11,000</b>（预付 1 + 押金 1）', tags: T('限女生', 'zh:房东说中文'), who: U.chen, wt: B.own('房东本人') + ' 陈小姐', bd: B.seen(3), ft: '今天发布', n: 7 },
+}
+function card(h, o = {}) {
+  return `<div class="h-card ${o.cls || ''}">${o.no ? `<b class="z-mk" style="left:-12px;top:-10px">${o.no}</b>` : ''}${room(h.pic[0], h.pic[1], '', `${h.v ? vb(h.v) : ''}${nb(h.n)}`)}<span class="fav">${I.heart(16)}</span>
+    <div class="bd"><div class="tt">${h.t}</div><div class="sz">${h.sz.join('<em>|</em>')}</div><div class="ln">${I.pin(12)}${h.at}</div>
+      <div class="up">${h.up}</div>${h.tags}
+      <div class="who">${av(h.who)}${h.wt}${h.bd}</div><div class="ft">${h.ft}</div>${o.extra || ''}</div>
+    <div class="rt"><div class="pr">${h.p}<small>${h.u}</small></div>${o.pr2 ? `<div class="pr2">${o.pr2}</div>` : ''}<div class="bt"><span class="y-b pri">${I.chat(14)}聊一聊</span>${o.phone === false ? '' : `<span class="y-b">${I.phone(13)}看电话</span>`}<span class="y-b gr">${I.cal(13)}约看房</span></div></div></div>`
+}
+function mcard(h, o = {}) {
+  return `<div class="h-mcard">${room(h.pic[0], h.pic[1], '', `${h.v ? vb(h.v) : ''}${nb(h.n)}${o.tl || ''}`)}
+    <div class="bd"><div class="pr">${h.p}<small>${h.u}</small><span class="fv">♡</span></div><div class="tt">${h.t}</div>
+      <div class="ln">${h.sz.join(' · ')} · ${h.at.split(' · ').slice(1).join(' · ')}</div><div class="up">${h.up.replace(/（.*?）.*/, '')}</div>
+      <div class="who">${av(h.who)}${h.wt.replace(/<small.*<\/small>/, '')}${h.bd}<span class="t">${h.ft.split(' · ')[0]}</span></div></div></div>`
+}
+function mrow(h) {
+  return `<div class="h-mcard row">${room(h.pic[0], h.pic[1], '', h.v ? vb(h.v) : '')}<div class="bd"><div class="pr">${h.p}<small>${h.u}</small></div><div class="tt" style="font-size:12.5px">${h.t}</div><div class="ln">${h.sz.join(' · ')}</div><div class="who">${h.wt.replace(/<small.*<\/small>/, '')}</div></div></div>`
+}
+
+// ---------- 地图（SVG） ----------
+function mapSvg(o = {}) {
+  return `<svg viewBox="0 0 600 700" preserveAspectRatio="xMidYMid slice">
+    <rect width="600" height="700" fill="#efe9dd"/>
+    <path d="M-20 120 C 120 160, 200 90, 320 150 S 520 200, 640 140 L 640 170 C 520 230, 420 190, 320 180 S 120 190, -20 150z" fill="#b7d4e6"/>
+    <path d="M-20 520 C 60 540, 80 620, 40 720 L -20 720z" fill="#b7d4e6"/>
+    <rect x="300" y="420" width="120" height="90" rx="14" fill="#cfe2c2"/><rect x="90" y="300" width="70" height="60" rx="12" fill="#cfe2c2"/>
+    <g stroke="#fff" stroke-linecap="round" fill="none"><path d="M60 700 L 260 250 L 420 -20" stroke-width="16"/><path d="M-20 360 L 640 300" stroke-width="12"/><path d="M180 700 L 560 200" stroke-width="10"/><path d="M-20 600 L 640 560" stroke-width="10"/><path d="M120 -20 L 230 700" stroke-width="7"/><path d="M380 -20 L 470 700" stroke-width="7"/><path d="M-20 450 L 640 470" stroke-width="7"/><path d="M-20 250 L 640 230" stroke-width="6"/></g>
+    <g stroke="#f4cf73" stroke-width="5" fill="none" stroke-linecap="round"><path d="M60 700 L 260 250 L 420 -20"/></g>
+    <g font-family="sans-serif" fill="#8a7a6c" font-weight="700"><text x="150" y="420" font-size="22">Makati</text><text x="455" y="470" font-size="22">BGC</text><text x="40" y="640" font-size="20">Pasay</text><text x="250" y="110" font-size="16" fill="#6d8ea5">Pasig River</text><text x="300" y="560" font-size="14">McKinley</text><text x="236" y="236" font-size="12" fill="#b08a2e">EDSA</text></g>
+  </svg>`
+}
+
+// ---------- 电脑顶栏 ----------
+const pcTop = (on, sr = '搜楼盘、区、街道') => `<div class="z-row1">${on.mk ? mk(on.mk) : ''}<span class="z-city">${I.pin(17).replace('<svg', '<svg class="p"')}Makati<small>100 公里内</small>${I.dn()}</span><span class="z-vsep"></span>
+  <nav class="z-chans"><a>动态</a><a>活动</a><a>新闻<em>3</em></a><a>二手闲置</a><a class="on">房屋<i class="nw">新</i></a><a>求职招聘</a><a>黄页</a></nav>
+  <span class="z-search" style="flex-basis:250px">${I.search(16)}${sr}</span><span class="z-wbtn">${I.add(16)}发布房源</span><span class="z-mbtn">${I.me(17)}我的${I.dn(13)}</span></div>`
+const win = (url, body) => `<div class="z-win"><div class="z-chrome"><i></i><i></i><i></i><div class="url">${url}</div></div>
+  <div class="z-cnav qibao"><span class="brand">外卖商城</span><a>首页</a><a class="on">广场</a><a>我的订单</a><a>个人中心</a><span class="grow"></span><span class="lang">中文</span><span>${I.msg()}</span><span class="avc">${I.me(20)}</span></div>
+  <div class="z-pcbody">${body}</div></div>`
+const notes = (arr, st = '') => `<div class="z-notes" style="${st}">${arr.map((t, i) => `<p><b class="n">${i + 1}</b><span>${t}</span></p>`).join('')}</div>`
+
+// ================= 第 1 张：电脑版房屋首页 =================
+const ptop = (on = 'hm') => `${sbar()}<div class="z-ptop qibao"><div class="r1"><span class="ct">${I.pin(16)}Makati <small>100 公里内</small>${I.dn(13)}</span><span class="sr">${I.search(19)}</span><span class="sr" style="margin-left:0">${I.me(20)}</span></div>
+  <div class="chs" style="gap:18px">${[['fd', '动态'], ['ev', '活动'], ['nw', '新闻'], ['mk', '二手'], ['hm', '房屋'], ['jb', '招聘'], ['yp', '黄页']].map(([k, t]) => `<span class="${k === on ? 'on' : ''}">${t}</span>`).join('')}</div></div>`
+const mtabs = on => `<div class="h-mtabs">${['租房', '买房', '商铺写字楼', '求租求购'].map((t, i) => `<span class="${i === on ? 'on' : ''}">${t}</span>`).join('')}</div>`
+const col = (inner, st = '') => `<div style="flex:1;min-height:0;overflow:hidden;display:flex;flex-direction:column;background:var(--cream);${st}">${inner}</div>`
+
+// ---- 照搬 yellow-pages-prototype ----
+const P = n => `../../../web/public/demo/${n}.jpg`
+const YB = {
+  biz: `<i class="y-bd biz">平台商家</i>`,
+  ph: `<i class="y-bd ph">${I.check(11)}电话已验证</i>`,
+  cl: `<i class="y-bd cl">已认领</i>`,
+  pf: `<i class="y-bd pf">${I.shield(11)}平台核实</i>`,
+  un: `<i class="y-bd un">网友登记 · 未认领</i>`,
+  no: `<i class="y-bd un">未核实</i>`,
+  per: `<i class="y-bd kd">个人服务</i>`,
+  org: `<i class="y-bd kd">机构</i>`,
+  held: `<i class="y-bd held">审核中</i>`,
+}
+const L = (...a) => `<span class="y-lang">${a.map(x => `<i class="${/中文|粤语|闽南/.test(x) ? 'zh' : ''}">${x}</i>`).join('')}</span>`
+
+// ---------- 黄页条目（示意数据） ----------
+const Y = {
+  mover: { n: '安心搬家 · 华人团队', em: '🚚', bg: 'linear-gradient(135deg,#3f8f63,#256447)', bd: YB.ph + YB.cl, cat: '搬家货运', at: 'Makati · 1.2 公里', tg: '中文团队，小搬大搬、钢琴、公司搬迁，可开收据', op: '营业中 · 08:00–20:00', lang: L('中文', '粤语', 'English'), price: '小搬 ₱1,500 起', rec: 46, cmt: 12 },
+  chen: { n: '陈师傅 · 空调清洗维修', em: '❄️', bg: 'linear-gradient(135deg,#4b86c2,#2b5a8f)', bd: YB.per + YB.ph, cat: '空调清洗维修', at: '上门 · Makati 10 公里内', tg: '挂机、吸顶机清洗加氟，修好再收钱', op: '营业中 · 08:00–19:00', lang: L('中文', '闽南话'), price: '挂机清洗 ₱800/台 起', rec: 31, cmt: 9, only: true },
+  li: { n: '小李 · 机场接送和包车', em: '🚐', bg: 'linear-gradient(135deg,#7a5bb0,#4e3a80)', bd: YB.per + YB.ph, cat: '接送机和包车', at: '上门 · 整个城市圈', tg: '7 座车，NAIA 接送、包车一日游，中文司机', op: '24 小时 · 要预约', lang: L('中文', 'English'), price: '接机 ₱1,800 起', rec: 58, cmt: 21 },
+  shun: { n: '顺通搬家货运', em: '📦', bg: 'linear-gradient(135deg,#b88a4a,#8a6230)', bd: YB.un, cat: '搬家货运', at: 'Pasay · 4.8 公里', tg: '网友推荐：去年帮我搬过家，价钱公道', op: '营业时间没写', lang: L('中文', 'Filipino'), price: '', rec: 3, cmt: 2 },
+  truck: { n: '大力货运 · 小货车搬运', em: '🛻', bg: 'linear-gradient(135deg,#c0743b,#8f4f22)', bd: YB.ph, cat: '搬家货运', at: 'Taguig · 3.5 公里', tg: '1 吨、3 吨小货车，跑大马尼拉', op: '营业中 · 07:00–21:00', lang: L('中文', 'English'), price: '₱2,500/趟 起', rec: 19, cmt: 6, flag: '有 3 位顾客说电话打不通，可能已经搬走了' },
+  old: { n: '好帮手搬家', em: '📦', bg: 'linear-gradient(135deg,#a89a8a,#7d7064)', bd: YB.no, cat: '搬家货运', at: 'Makati · 2.1 公里', tg: '搬家、清运垃圾', op: '已休息 · 周一 9:00 开', lang: L('中文'), price: '', rec: 7, cmt: 1, stale: true },
+  shop: { n: '马卡蒂小馆', ph: 'beef-noodle-soup', bd: YB.biz, cat: '中餐馆', at: 'Makati · 0.8 公里', tg: '川味家常菜、牛肉面，能外卖', op: '营业中 · 10:00–22:00', lang: L('中文', 'English'), price: '人均 ₱350', rec: 128, cmt: 40, order: true },
+  dent: { n: 'BGC 华人牙科', em: '🦷', bg: 'linear-gradient(135deg,#5aa6b3,#2f7480)', bd: YB.pf, cat: '牙科', at: 'Taguig · 3.2 公里', tg: '洗牙、补牙、种植牙，中文医生', op: '营业中 · 09:00–18:00', lang: L('中文', 'English', 'Filipino'), price: '洗牙 ₱1,500', rec: 64, cmt: 18 },
+  emb: { n: '中国驻菲律宾大使馆 领事部', em: '🏛️', bg: 'linear-gradient(135deg,#b5402f,#7f1d14)', bd: YB.org + YB.pf, cat: '使领馆', at: 'Makati · 2.6 公里', tg: '护照、旅行证、公证认证；领事保护', op: '周一至周五 · 要预约', lang: L('中文', 'English'), price: '', rec: 0, cmt: 0 },
+  trans: { n: '金龙翻译公证', em: '📝', bg: 'linear-gradient(135deg,#9a7b3a,#6b5320)', bd: YB.ph, cat: '翻译公证', at: '线上 · 也可到店（Binondo）', tg: '中英菲翻译、驾照公证，能线上办', op: '营业中 · 09:00–18:00', lang: L('中文', 'English', 'Filipino'), price: '驾照翻译 ₱1,200', rec: 22, cmt: 7 },
+  mart: { n: '好运来中国超市', em: '🛒', bg: 'linear-gradient(135deg,#d0503c,#9a2d1f)', bd: YB.ph + YB.cl, cat: '中国超市', at: 'Makati · 1.5 公里', tg: '国内调料、零食、冻品，满 ₱1,000 送货', op: '营业中 · 08:00–22:00', lang: L('中文', 'Filipino'), price: '', rec: 77, cmt: 25 },
+  tutor: { n: '王老师 · 小学数学英语家教', em: '📚', bg: 'linear-gradient(135deg,#c79a3a,#946c1e)', bd: YB.per + YB.ph, cat: '补习家教', at: '上门 · 10 公里内 · 也能线上', tg: '国内小学老师，周末和晚上', op: '要预约', lang: L('中文', 'English'), price: '₱600/小时', rec: 15, cmt: 4 },
+  assoc: { n: '福建同乡联谊会（示意）', em: '🏮', bg: 'linear-gradient(135deg,#c0392b,#8e2318)', bd: YB.org + YB.un, cat: '同乡会', at: 'Manila · 8.9 公里', tg: '网友推荐：每月有聚会，能帮新来的老乡', op: '营业时间没写', lang: L('中文', '闽南话'), price: '', rec: 9, cmt: 3 },
+}
+const th = (e, cls = '') => e.ph ? `<span class="y-th ph th0 ${cls}" style="background-image:url(${P(e.ph)})"></span>` : `<span class="y-th th0 ${cls}" style="background:${e.bg}">${e.em}</span>`
+
+function prow(e, o = {}) {
+  const right = o.phone
+    ? `<div class="y-num">+63 917 555 0142 <small>今天还能看 27 个</small></div><div class="bt"><span class="y-b sm pri">${I.phone(13)}拨打</span><span class="y-b sm">${I.copy(13)}复制</span><span class="y-b sm">${I.wa(13)}WhatsApp</span></div>`
+    : `<div class="bt">${e.order ? `<span class="y-b pri">在线点单</span>` : e.only ? '' : `<span class="y-b">${I.phone(13)}看电话</span>`}${e.order ? `<span class="y-b gr">${I.chat(13)}咨询</span>` : `<span class="y-b ${e.only ? 'pri' : 'gr'}">${I.chat(13)}咨询</span>`}</div>`
+  return `<div class="y-row ${o.cls || ''}">${o.no ? `<span class="no">${o.no}</span>` : ''}${th(e)}
+    <div><div class="nm">${e.n}${e.ad ? AD() : ''}${e.bd}</div>
+      <div class="ln">${e.cat} · ${I.pin(12)}${e.at}</div>
+      <div class="tg">${e.tg}</div>
+      <div class="mt"><span class="${/营业中|24 小时/.test(e.op) ? 'y-op' : 'y-cl'}">${e.op}</span>${e.lang}${e.price ? `<span>${e.price}</span>` : ''}${e.stale ? '<span style="color:#a08a75">· 半年多没确认</span>' : ''}${e.only ? '<span style="color:#6f5b4c">· 不公开电话，只站内咨询</span>' : ''}</div>
+      ${e.flag ? `<div class="y-flag">${I.warn(14)}<span><b>有人说这家可能已经关门了</b>：${e.flag}。登记人 7 天内没回应就先收起来。</span></div>` : ''}</div>
+    <div class="rt"><div class="cnt"><span>${I.thumb(13)} <b>${e.rec}</b> 推荐</span><span>${I.cmt(13)} <b>${e.cmt}</b></span></div>${right}</div></div>`
+}
+
+// ================= 这份效果图自己的（la-） =================
+const AD = (cls = '') => `<span class="la-ad ${cls}">广告<em>i</em></span>`
+U.tan = { c: '#5b6d3a', l: 'T', name: 'Mr. Tan' }
+U.ming = { c: '#4a6b8c', l: '明', name: '阿明' }
+U.lisa = { c: '#a0522d', l: 'L', name: 'Lisa' }
+U.mei = { c: '#b5532a', l: '美', name: '小美' }
+const H2 = {
+  rock: { t: 'Rockwell Edades 一房 全配 近 Power Plant', pic: ['living', 1], p: '₱32,000', u: '/月', sz: ['1 房 1 卫', '48㎡', '21 楼'], at: 'Rockwell · Makati · 1.6 公里', up: '入住先付 <b>₱96,000</b>（预付 1 + 押金 2）', tags: T('全配家具', '能做饭'), who: U.tan, wt: B.own('房东本人') + ' Mr. Tan', bd: B.none, ft: '今天发布', n: 14 },
+  bon: { t: 'Bonifacio Lane 一房 近高街 有泳池', pic: ['living', 2], p: '₱28,000', u: '/月', sz: ['1 房 1 卫', '40㎡', '18 楼'], at: 'Fort Bonifacio · Taguig · 3.1 公里', up: '入住先付 <b>₱84,000</b>（预付 1 + 押金 2）', tags: T('全配家具', '泳池健身房'), who: U.lin, wt: B.ag('中介') + ' 嘉华地产 <em class="la-lic">PRC REB 0012345</em>', bd: B.lic, ft: '6 天前发布', v: '1:50', n: 22 },
+}
+const fridge = (c = '#e9eef2') => `<svg viewBox="0 0 60 90"><rect x="9" y="3" width="42" height="84" rx="6" fill="${c}" stroke="#94a1ab" stroke-width="2"/><line x1="9" y1="33" x2="51" y2="33" stroke="#94a1ab" stroke-width="2"/><rect x="42" y="12" width="3" height="13" rx="1.5" fill="#76838d"/><rect x="42" y="41" width="3" height="20" rx="1.5" fill="#76838d"/></svg>`
+const M = {
+  sofa: { t: '宜家三人沙发 灰色 带脚凳 搬家急出', p: '₱6,000', o: '₱18,000', em: '🛋️', bg: '#efe2cf', km: '0.6', who: U.yu, tm: '1 小时前' },
+  tv: { t: '小米电视 55 寸 4K 回国清仓 送挂架', p: '₱7,000', o: '₱21,000', em: '📺', bg: '#e3e8ee', km: '3.2', who: U.ming, tm: '3 天前' },
+  bike: { t: '捷安特山地车 27 速 刚保养过', p: '₱8,800', em: '🚲', bg: '#e2ecdf', km: '1.4', who: U.bo, tm: '2 小时前' },
+  rice: { t: '美的电饭煲 4 升 9 成新', p: '₱1,200', em: '🍚', bg: '#f3e6d8', km: '0.9', who: U.chen, tm: '5 小时前' },
+  guitar: { t: '雅马哈民谣吉他 送琴包和调音器', p: '₱3,800', em: '🎸', bg: '#f1e1d2', km: '2.1', who: U.ken, tm: '昨天' },
+  stroller: { t: '好孩子婴儿推车 可躺可坐 带雨罩', p: '₱2,500', o: '₱9,800', em: '👶', bg: '#f6e5ea', km: '1.8', who: U.mei, tm: '2 天前' },
+  fridge: { t: '三星双门冰箱 280 升 用了两年 不结霜', p: '₱9,500', o: '₱26,000', svg: fridge(), bg: '#e8eef3', km: '4.1', who: U.lisa, tm: '4 天前' },
+  fridge2: { t: '宿舍小冰箱 90 升 单门 能放啤酒', p: '₱2,200', svg: fridge('#f2f2ee'), bg: '#eef0ec', km: '1.2', who: U.ana, tm: '1 小时前' },
+  fridge3: { t: 'LG 对开门冰箱 回国急出 能送上门', p: '₱12,000', svg: fridge('#dfe4ea'), bg: '#e6e9ee', km: '6.8', who: U.ken, tm: '今天' },
+  fridge4: { t: '冰箱 + 洗衣机一起出 整套优惠', p: '₱8,000', svg: fridge('#eceae2'), bg: '#efede6', km: '2.5', who: U.maria, tm: '昨天' },
+  books: { t: '旧书一箱 小说和杂志', p: '₱300', em: '📚', bg: '#efe6d6' },
+  box: { t: '搬家纸箱 20 个', p: '免费送', em: '📦', bg: '#efe2cf' },
+}
+const gi = (m, o = {}) => `<div class="la-it ${o.ad ? 'adc' : ''}"><div class="ph" style="background:${m.bg}">${m.svg || m.em}${o.ad ? AD() : ''}${o.tl ? `<span class="tl2">${o.tl}</span>` : ''}</div>
+  <div class="bd"><div class="pr">${m.p}${m.o ? `<s>原价 ${m.o}</s>` : ''}</div><div class="tt">${m.t}</div><div class="ln">${av(m.who)} ${m.who.name} · ${m.km} 公里 · ${m.tm}</div></div></div>`
+const J = {
+  kitchen: { t: '厨房帮工（包吃住）', pay: '₱16,000–18,000/月', who: '马卡蒂小馆', ln: 'Makati · 0.8 公里 · 全职', tg: ['包吃住', '会中文优先', '月休 4 天'], tm: '今天' },
+  nanny: { t: '住家阿姨 · 带一个 3 岁孩子', pay: '₱20,000/月', who: '陈小姐（个人）', u: U.chen, ln: 'BGC · 3.4 公里 · 住家', tg: ['会做中餐', '有带孩子经验'], tm: '2 天前' },
+  driver: { t: '公司司机', pay: '₱22,000–25,000/月', who: '嘉华地产', ln: 'Makati · 1.1 公里 · 全职', tg: ['有驾照', '熟悉大马尼拉'], tm: '3 天前' },
+  cashier: { t: '超市收银员', pay: '₱15,000/月', who: '好运来中国超市', ln: 'Makati · 1.5 公里 · 全职', tg: ['会中文', '有培训'], tm: '昨天' },
+}
+const jr = (j, o = {}) => `<div class="la-job"><div class="tt">${j.t}${o.ad ? AD() : ''}</div><div class="pay">${j.pay}</div>
+  <div class="who">${j.u ? av(j.u) : `<span class="av" style="background:#a02c20">${I.bag(12)}</span>`}${j.who}</div><div class="ln">${I.pin(12)}${j.ln} · ${j.tm}</div>
+  <div class="tg">${j.tg.map(t => `<i>${t}</i>`).join('')}</div><span class="bt la-pill">投递</span></div>`
+const YF = {
+  fast: { n: '快马搬家 · 中文团队', em: '🚛', bg: 'linear-gradient(135deg,#3f6f9f,#264d75)', bd: YB.ph + YB.cl, cat: '搬家货运', at: 'Mandaluyong · 6.3 公里', tg: '公寓小搬、办公室搬迁，周末不加价，可开收据', op: '营业中 · 07:00–21:00', lang: L('中文', 'English'), price: '小搬 ₱1,800 起', rec: 21, cmt: 5, ad: true },
+  qiang: { ...Y.chen, n: '阿强 · 搬家帮手（两个人）', em: '💪', bg: 'linear-gradient(135deg,#6d8f3a,#4a6a22)', cat: '搬家货运', at: '上门 · Makati 10 公里内', tg: '两个人帮搬，自己有推车，周末也行', price: '₱600/小时 起', rec: 11, cmt: 3, only: false },
+}
+const whyHome = `<div class="la-why"><div class="pay">${av(U.wang)}<span><b>这是广告</b>，由 <b>王姐（个人房东）</b>付费推广</span></div>
+  <p>给你看，是因为它符合你选的条件：</p><div class="k"><i>租房</i><i>Makati 100 公里内</i><i>1–2 房</i><i>₱15,000–45,000</i></div>
+  <p>广告按推广人的出价和信息质量（写得全不全、有没有核验、看的人多不多）排，只从符合你条件的房源里挑，不按你的个人资料投。每页广告不超过两成，其他房源照“最新发布”排。</p>
+  <p style="color:#6f5b4c">“看过的人说”、核验标记和评价不能花钱买。</p>
+  <div class="lnk"><span>${I.flag(14)} 举报这个广告</span><span style="color:#6f5b4c;font-weight:400">推广规则 ›</span></div></div>`
+
+// ================= 第 1 张：房屋手机 =================
+function s1() {
+  const fil = `<div class="h-mfil"><span>区域 ▾</span><span class="on">₱15k–45k ▾</span><span class="on">1–2 房 ▾</span><span>${I.filter(12)} 筛选</span></div>`
+  const sortRow = on => `<div class="la-sortrow">${['最新发布', '离我近', '价钱 ↑', '价钱 ↓'].map((t, i) => `<span class="${i === on ? 'on' : ''}">${t}</span>`).join('')}<span class="r">12 套</span></div>`
+  const list = (cards, ann = '') => `<div class="h-mlist la-small" style="padding:4px 12px;display:grid;gap:10px;position:relative">${cards}${ann}</div>`
+  const p1 = `${ptop()}${col(`${mtabs(0)}${fil}${sortRow(0)}${list(mcard(H2.rock) + mcard(H2.bon, { tl: AD() }), `<span class="la-ann r" style="top:300px">第 2 位：<b>广告</b>（嘉华地产推的）<br>卡片内容和普通的一样，执照号照写</span>`)}`)}${tabbar(1)}`
+  const p2 = `${ptop()}${col(`${mtabs(0)}${fil}${sortRow(0)}${list(mcard(H.palm, { tl: AD() }), `<span class="la-ann r" style="top:10px">第 6 位：王姐（个人）推的</span>`)}`)}
+    <div class="mask"></div><div class="sheet" style="gap:10px"><span class="grip"></span><h4>为什么看到这个广告</h4>${whyHome}</div>`
+  const p3 = `${ptop()}${col(`${mtabs(0)}${fil}${sortRow(2)}${list(mcard(H.harbor) + mcard(H2.rock), `<span class="la-ann l" style="top:6px;left:auto;right:8px">换了排序：<b>这一页没有广告</b></span>`)}`)}${tabbar(1)}`
+  return board('顾客手机：房屋 → 租房里的广告',
+    '默认“最新发布”的列表里，第 2、6 位可以是广告；广告只从符合顾客条件的房源里挑（这里筛了 1–2 房、₱15k–45k）。卡片和普通的一模一样，照片左上角多一个“广告 ⓘ”。',
+    `<div style="display:flex;gap:26px;justify-content:center;align-items:flex-start">${phone(p1, '① 第 2 位是门店推的广告：内容不改一个字，中介执照号照样在（TG66、TG69、TG70）。')}${phone(p2, '② 第 6 位是个人推的（王姐推一推）；点“ⓘ”写清谁出的钱、符合你哪些条件、怎么排（TG71）。')}${phone(p3, '③ 顾客自己换成“价钱 ↑”：照他说的排，不出广告（TG64）。')}</div>`)
+}
+
+// ================= 第 2 张：二手和招聘手机 =================
+function s2() {
+  const head = on => `${ptop('mk')}<div class="la-subtabs">${['附近', '最新', '免费送'].map((t, i) => `<span class="${i === on ? 'on' : ''}">${t}</span>`).join('')}</div>`
+  const p1 = `${head(0)}${col(`<div class="la-cats"><span class="on">全部</span><span>家电</span><span>家具</span><span>母婴</span><span>数码</span><span>自行车</span><span>乐器</span></div>
+    <div class="la-grid">${gi(M.sofa)}${gi(M.tv, { ad: 1 })}${gi(M.bike)}${gi(M.rice)}${gi(M.guitar)}${gi(M.stroller)}</div>`)}${tabbar(1)}`
+  const p2 = `${sbar('cream')}<div class="wbar" style="gap:6px"><span class="ic">${I.back()}</span><span class="z-in" style="flex:1;height:34px;min-height:0">${I.search(15)}冰箱</span><span style="font-size:13px;color:#a02c20;font-weight:700;padding:0 4px">搜索</span></div>
+    ${col(`<div class="la-found">在 Makati 100 公里内找到 8 件“冰箱” · 按离我近</div><div class="la-grid">${gi(M.fridge, { ad: 1 })}${gi(M.fridge2)}${gi(M.fridge4)}${gi(M.fridge3)}
+      <span class="la-ann" style="left:14px;top:478px;max-width:300px">第 1 位是广告：Lisa 推的，<b>标题里有“冰箱”</b>才会出；<br>第 2 个推广位这次没有合格的，自然排序补上</span></div>`)}`
+  const p3 = `${ptop('jb')}${col(`<div class="la-sortrow"><span class="on">附近</span><span>最新</span><span>工资高</span><span class="r">全职 · 兼职 ▾</span></div>
+    <div class="la-jobs">${jr(J.kitchen)}${jr(J.nanny, { ad: 1 })}${jr(J.driver)}${jr(J.cashier)}</div>`)}${tabbar(1)}`
+  return board('顾客手机：二手闲置、搜索、招聘里的广告',
+    '二手只有个人能发，所以二手的广告都是个人推的；招聘里商家和个人都能推。规则都一样：默认排序才有、只从本来就搜得到的条目里挑、同一个人一页最多一条。',
+    `<div style="display:flex;gap:26px;justify-content:center;align-items:flex-start">${phone(p1, '① 二手“附近”（默认）：第 2 格是广告；点“最新”“免费送”就没有广告（TG63、TG64、TG77）。')}${phone(p2, '② 在二手里搜“冰箱”：搜索最前面两个是推广位，只有标题或介绍里有冰箱的才进得来（TG68）。')}${phone(p3, '③ 招聘“附近”：第 2 位是陈小姐（个人）推的住家阿姨；“投递”也算一次点击（TG90）。')}</div>`)
+}
+
+// ================= 第 3 张：黄页电脑版 =================
+function s3() {
+  const row1 = `<div class="z-row1"><span class="z-city">${I.pin(17).replace('<svg', '<svg class="p"')}Makati<small>100 公里内</small>${I.dn()}</span><span class="z-vsep"></span>
+    <nav class="z-chans"><a>动态</a><a>活动</a><a>新闻<em>3</em></a><a>二手闲置</a><a>房屋</a><a>求职招聘</a><a class="on">黄页</a></nav>
+    <span class="z-search" style="flex-basis:260px">${I.search(16)}在“搬家货运”里搜</span><span class="z-wbtn">${I.add(16)}登记一条</span><span class="z-mbtn">${I.me(17)}我的${I.dn(13)}</span></div>`
+  const crumb = `<div style="display:flex;align-items:center;gap:14px">${mk(1)}<span class="y-crumb">黄页 ${I.chev(12)} 生活服务 ${I.chev(12)} <b>搬家货运</b></span>
+    <span class="y-subcats" style="margin-left:8px"><span>家政保洁<i>41</i></span><span>月嫂保姆<i>9</i></span><span class="on">搬家货运<i>23</i></span><span>家电维修<i>17</i></span><span>空调清洗维修<i>18</i></span><span>水电维修<i>14</i></span><span>…</span></span></div>`
+  const row2 = `<div class="z-row2">${mk(2)}<span class="z-sortseg"><span class="on">离我近</span><span>推荐多</span><span>最新登记</span></span><span class="z-vsep"></span>
+    <span class="z-fchips"><span class="on">会说中文</span><span>现在营业</span><span>能上门</span><span>线上办</span><span>已核实</span></span>
+    <span style="margin-left:auto;font-size:12.5px;color:var(--muted)">圈里 23 条 · 会说中文的 19 条</span></div>`
+  const pop = `<div class="la-pop" style="left:236px;top:156px"><h5>为什么看到这个广告<span class="x">✕</span></h5><div class="la-why">
+    <div class="pay"><span class="y-th th0" style="background:${YF.fast.bg};width:26px;height:26px;font-size:14px;border-radius:7px">${YF.fast.em}</span><span><b>这是广告</b>，由 <b>快马搬家</b>（老板本人登记、已认领）付费推广</span></div>
+    <p>给你看，是因为它符合你选的条件：</p><div class="k"><i>黄页 · 搬家货运</i><i>Makati 100 公里内</i><i>会说中文</i></div>
+    <p>按出价和信息质量（写得全不全、推荐多少、有没有核实）排，只从符合条件的条目里挑。“推荐多”排序、推荐数和核实标记不能花钱买。</p>
+    <div class="lnk"><span>${I.flag(14)} 举报这个广告</span></div></div></div>`
+  const list = `<div style="position:relative;display:grid;gap:10px;align-content:start">${mk(3).replace('margin-right:6px', 'position:absolute;left:-14px;top:-12px;z-index:5')}<div class="y-list">
+    ${prow(Y.mover, { no: '1' })}${prow(YF.fast, { no: '2', cls: 'la-adrow' })}${prow(Y.truck, { no: '3' })}${prow(YF.qiang, { no: '4' })}</div>${pop}
+    <div style="font-size:12.5px;color:var(--muted);text-align:center">还有 19 条 · 往下翻，第 6、11、17 位还有推广位</div></div>`
+  const slots = Array.from({ length: 24 }, (_, i) => i < 23 ? `<span class="${[2, 6, 11, 17].includes(i + 1) ? 'a' : ''}">${i + 1}</span>` : '<span style="background:none"></span>').join('')
+  const side = `<div style="display:grid;gap:12px;align-content:start">
+    <div class="z-far" style="position:relative">${mk(4).replace('margin-right:6px', 'position:absolute;left:-12px;top:-10px')}<h6>这一页的推广位 <small>只有“离我近”有</small></h6><div class="la-slots">${slots}</div>
+      <div class="m-hint">圈里 23 条：第 2、6、11、17 位能放广告，最多 4 条（不到两成）。自然已经排在前面的不进推广位；同一个推广人一页最多一条；选了“推荐多”“最新登记”就没有。</div></div>
+    <div class="z-far" style="position:relative">${mk(5).replace('margin-right:6px', 'position:absolute;left:-12px;top:-10px')}<h6>黄页哪些分类能推 <small>平台按分类设</small></h6><div class="la-rules">
+      <div><span><span class="m-tag red">不能推</span></span><span>换汇、借贷和贷款中介、博彩和代投注</span></div>
+      <div><span><span class="m-tag am">先看资质</span></span><span>签证移民、医疗和牙科、法律、留学和学校（传执照，平台看过才推）</span></div>
+      <div><span><span class="m-tag gr">不出广告</span></span><span>使领馆、常用电话、平台登记的</span></div>
+      <div><span><span class="m-tag ok">能推</span></span><span>其余：搬家、维修、家政、翻译公证、超市、餐馆……</span></div></div></div>
+    <div class="z-far" style="position:relative">${mk(6).replace('margin-right:6px', 'position:absolute;left:-12px;top:-10px')}<h6>这一页里不能推的</h6><div class="la-rules">
+      <div><b>大力货运</b><span>挂着“可能已经关门”的黄条，处理完才能推</span></div>
+      <div><b>顺通搬家</b><span>网友登记、没认领：谁都不能推，认领以后老板自己推</span></div></div></div></div>`
+  const body = `${row1}${crumb}${row2}<div class="z-pcmain" style="grid-template-columns:1fr 380px">${list}${side}</div>`
+  return board('顾客电脑版：黄页 → 搬家货运里的广告',
+    '黄页的分类列表默认“离我近”，第 2 位是快马搬家推的广告：名字后面“广告 ⓘ”，其余和普通的一行一样（推荐数、营业时间、看电话、咨询）。在广告行上直接点“看电话”“咨询”也算一次点击。',
+    `<div style="width:max-content;margin:0 auto">${win('order.example.com/directory/ph/makati/movers', body)}${notes([
+      '黄页的面包屑和小类不变；只有分类列表和黄页搜索有推广位，黄页首页（分类目录、常用电话）不出（TG63）。',
+      '默认“离我近”才有广告；“推荐多”“最新登记”照顾客说的排（TG64）。',
+      '广告行和普通行同一个样子，名字后面“广告 ⓘ”；点开写推广人、符合你哪些条件、怎么排，能举报（TG69、TG71）。在广告行上点“看电话”“咨询”算一次点击，同一个人 24 小时只算一次（TG90）。',
+      '推广位和商城一样：列表第 2、6、11、17 位，之后每 10 条一个，不超过两成（TG65）。',
+      '黄页按分类设能不能推：换汇、借贷、博彩不能推；签证移民、医疗、法律、留学先看资质（第 6.3 节）。',
+      '有黄条、没认领的条目不能推；认领以后由认领的人推（TG74、TG75）。',
+    ])}</div>`)
+}
+
+// ================= 第 4 张：个人推一推和我的推广 =================
+function s4() {
+  const mi = (m, st, bt) => `<div class="la-mi"><span class="th" style="background:${m.bg}">${m.svg || m.em}</span><div class="bd"><div class="tt">${m.t}</div><div class="pr">${m.p}</div><div class="st">${st}</div><div class="bt">${bt}</div></div></div>`
+  const p1 = `${wbar('我的闲置')}<div class="la-mtabs" style="background:#fffaf2"><span class="on">在卖 4</span><span>已卖</span><span>已下架</span></div>${col(`<div class="la-mine">
+    ${mi(M.fridge, `<span class="la-on">${I.check(11)}推广中 · 还剩 2 天</span><br><span style="color:#6f5b4c">今天 ₱18.40 / ₱50 · 点击 23 · 聊一聊 4</span>`, `<span class="la-pill gr">数据</span><span class="la-pill gr">改</span><span class="la-pill gr">停止</span>`)}
+    ${mi(M.stroller, `<span style="color:#6f5b4c">完整度 80 分 · 质量分 7</span>`, `<span class="la-pill pri">推一推</span><span class="la-pill gr">编辑</span>`)}
+    ${mi(M.books, `<span class="la-no">${I.info(12)} 不能推：完整度 35 分，不到 40 分<br>再加 2 张照片、写上成色就够了</span>`, `<span class="la-pill">去补全</span>`)}
+    ${mi(M.box, `<span style="color:#8a7a6c">免费送的不用推，本来就有人要</span>`, '')}
+    <div class="z-tip bl" style="font-size:12px">${I.info(14)}<span>同时最多推 5 条；推广不改发布时间和到期时间。</span></div></div>`)}`
+  const p2 = `${wbar('推一推')}<div class="z-form" style="gap:9px">
+    <div class="z-sec"><h5>顾客看到的样子 <small>二手“附近”和搜索的推广位</small></h5><div style="display:grid;grid-template-columns:150px 1fr;gap:10px;align-items:center">${gi(M.stroller, { ad: 1 }).replace('class="ph"', 'class="ph" style="height:96px;font-size:40px;background:#f6e5ea"')}
+      <div style="display:grid;gap:6px"><div class="la-score"><b>80</b><span>分 信息完整度</span></div><div class="la-prog"><i style="width:80%;background:#2da44e"></i></div><span style="font-size:11.5px;color:#6f5b4c">写上原价 +15 分<br>（90 分以上排得更前、每次扣得更少）</span></div></div></div>
+    <div class="z-sec"><h5>每天最多花</h5><div class="z-chips"><span>₱20</span><span class="on">₱50</span><span>₱100</span><span>自己填</span></div><h5 style="margin-top:2px">推几天</h5><div class="z-seg"><span>1 天</span><span class="on">3 天</span><span>7 天</span><span>14 天</span></div></div>
+    <div class="z-sec"><h5>每次点击最多出 <span class="r">自己出价 ›</span></h5><div style="font-size:13px;color:#2f1810"><b style="font-size:17px">₱0.80</b> 建议出价 <small style="color:#8a7a6c;display:block;font-size:11.5px">上周 Makati 圈二手推广位的点击价中位数 · 预计每天 8–15 次点击</small></div></div>
+    <div class="la-sum"><b>最多一共花 ₱150</b>（每天 ₱50 × 3 天）。点了才收钱，每次最多 ₱0.80，只扣刚好赢过下一名的钱。推完自动停，随时能停。</div>
+    <div class="la-wal">个人推广金可用 <b>₱198.21</b><span class="la-pill" style="margin-left:auto">充值</span></div></div><div class="z-foot"><span class="cbtn pri">开始推</span></div>`
+  const p3 = `${sbar()}<div class="la-meintro"><div class="t">${I.back(20)}我的推广</div><div style="font-size:12px;opacity:.9">只用来推一推：先充后用、用完就停、随时能退</div></div>
+    <div class="la-card"><small>个人推广金 · 可用</small><div class="v">₱198.21</div><small>其中 ₱0.62 是 18:00 以后的点击，19:00 记账</small>
+      <div style="display:flex;gap:8px"><span class="cbtn pri" style="flex:1;height:36px;font-size:14px">充值</span><span class="cbtn" style="flex:1;height:36px;font-size:14px">申请退回</span></div></div>
+    <div class="la-mtabs"><span>推一推 1</span><span class="on">记录</span><span>点击明细</span><span>规则</span></div>
+    ${col(`<div class="la-led">
+      <div><span>无效点击退回<br><small>12-26 17:52 · 申诉通过（同一个人点了两次）</small></span><span class="a p">+₱0.80</span><span></span><small>余 ₱198.83</small></div>
+      <div><span>点击费 · 3 次<br><small>12-26 17:00 · 16:00–17:00 三星双门冰箱</small></span><span class="a">−₱1.97</span><span></span><small>余 ₱198.03</small></div>
+      <div><span>充值 · GCash •••• 4821<br><small>12-25 20:14 · 平台 12-25 21:03 确认到账</small></span><span class="a p">+₱200.00</span><span></span><small>余 ₱200.00</small></div>
+    </div><div class="z-tip" style="margin:10px 12px;font-size:12px">${I.info(14)}<span>个人推广金不能买东西、不能转给别人，和店铺余额、储值不通；不过期。</span></div>`, 'background:#f8efe1')}`
+  const p4 = `${wbar('充值个人推广金')}<div class="z-form" style="gap:9px">
+    <div class="z-sec"><h5>① 转到平台的收款账户</h5><div class="la-acct"><span>GCash · 平台收款（示意）</span><b>0917 000 0000</b><span style="font-size:11.5px;color:#8a7a6c">只认这个号；别人私下给的号都不是平台的</span></div></div>
+    <div class="z-sec"><h5>② 金额 <small>一次 ₱100–5,000，最多存 ₱20,000</small></h5><div class="z-chips"><span>₱100</span><span class="on">₱200</span><span>₱500</span><span>₱1,000</span><span>自己填</span></div></div>
+    <div class="z-sec"><h5>③ 你用哪个账户付的</h5><div class="m-row"><span class="m-in" style="flex:1">GCash •••• 4821</span></div><span style="font-size:11.5px;color:#8a5a12">以后申请退回，只退到这个账户</span></div>
+    <div class="z-sec"><h5>④ 转账截图</h5><div style="display:flex;gap:10px;align-items:center"><div class="la-shot"><div>GCash</div><div class="a">₱200.00</div><div>Sent to 0917 000 0000</div><div>Ref 8012 4471 9905</div><div>Dec 26, 6:02 PM</div></div><span style="font-size:12px;color:#6f5b4c;line-height:1.6">同一张截图只能用一次（服务费、推广金也算在内）</span></div></div>
+    <div class="z-tip bl" style="font-size:12px">${I.info(14)}<span>平台确认到账后才记进个人推广金，一般 1 个工作日；没确认前不能用。</span></div></div><div class="z-foot"><span class="cbtn pri">提交，等平台确认</span></div>`
+  return board('个人：推一推和“我的推广”',
+    '个人在“我的闲置 / 我的房源 / 我的黄页 / 我的招聘”点“推一推”：只选每天花多少、推几天，出价默认用建议出价。钱用单独的“个人推广金”：GCash 或银行转账传截图，平台确认才记；先充后用、永远不欠，退只退回原来付款的账户。',
+    `<div style="display:flex;gap:22px;justify-content:center;align-items:flex-start">${phone(p1, '① 我的闲置：推着的写还剩几天、今天花了多少；不能推的写原因和怎么补（TG75、TG80）。')}${phone(p2, '② 推一推：每天 ₱50 × 3 天，出价用建议的 ₱0.80；页面写清最多花多少（TG80、TG81）。')}${phone(p3, '③ 我的推广：可用多少、记录、点击明细、申请退回（TG95、TG97）。')}${phone(p4, '④ 充值：转到平台收款账户、写付款账户、传截图，平台确认才记（TG94）。')}</div>`)
+}
+
+// ================= 第 5 张：商家后台的房屋推广计划 =================
+const agNav = on => `<div class="nav"><div class="store">嘉华地产</div><div class="who"><i>店主</i> 林经理 · Makati</div>
+  <a>房源</a><a class="sub">房源列表</a><a class="sub">线索 <i class="new">5</i></a><a class="sub">约看房</a><a class="sub">数据</a><a class="sub ${on ? 'on' : ''}" style="color:#fff;font-weight:700">推广 <i class="new" style="background:#c99a2e">新</i></a><a>消息</a><a>店铺装修</a><a>员工</a><a>设置</a></div>`
+const tgTabs = on => `<div class="tabs" style="padding:0">${['概况', '推广计划', '数据', '点击明细', '推广金', '规则'].map((t, i) => `<span class="${i === on ? 'on' : ''}">${t}</span>`).join('')}</div>`
+const chans = `<div class="la-chs"><span class="off">商城 <small>没开商城</small></span><span class="on">房屋 <small>在推 3 套</small></span><span>黄页 <small>没开</small></span><span>招聘 <small>没开</small></span><span class="m-hint" style="border:0;background:none;padding:0 0 0 8px">一个品牌每个频道一个计划，各自的出价和每日预算</span></div>`
+const qb = n => `<span class="la-q">${Array.from({ length: 10 }, (_, i) => `<i class="${i < n ? 'on' : ''}"></i>`).join('')}</span>${n}`
+const cb = (n, cls = '') => `<span class="la-bar ${cls}"><i style="width:${n}%"></i></span>${n}`
+function s5() {
+  const bids = `<div class="m-box"><h3>${mk(1)}出价 <small>每次点击最多出多少；只扣刚好赢过下一名的钱</small></h3>
+    <div class="la-bids"><span class="h">位置</span><span class="h">出价</span><span class="h">参考</span>
+      <b>租房</b><span class="m-in w2">₱ 6.00</span><span class="m-hint">底价 ₱2.00 · 上周拿到推广位的点击价中位数 <b>₱4.77</b> · 按这个价预计每天 20–35 次点击</span>
+      <b>买房</b><span class="m-in w2">₱ 15.00</span><span class="m-hint">底价 ₱2.00 · 上周中位数 <b>₱11.20</b> · 预计每天 6–12 次</span>
+      <b>商铺写字楼</b><span class="m-in w2">₱ 8.00</span><span class="m-hint">底价 ₱2.00 · 上周中位数 <b>₱3.10</b> · 预计每天 10–18 次</span></div></div>`
+  const row = (k, v, t, p, c, q, ok, wk, on) => `<tr class="${ok.startsWith('✓') ? '' : 'dim'}"><td><span style="display:flex;gap:9px;align-items:center">${room(k, v, '', '', 'width:60px;height:44px;border-radius:6px;flex:none')}<span><b>${t}</b><small>${p}</small></span></span></td>
+    <td class="num">${c}</td><td class="num">${q}</td><td>${ok}</td><td class="num">${wk}</td><td class="num"><span class="la-sw ${on ? '' : 'off'}"></span></td></tr>`
+  const items = `<div class="m-box"><h3>${mk(2)}推哪些</h3>
+    <div class="m-row"><span class="m-ck"><i></i>全部能推的 <small>在架 48 套里 41 套能推</small></span><span class="m-ck on"><i>${I.check(12)}</i>只推选中的 <small>3 套</small></span><span class="m-hint" style="margin-left:auto">同一页最多出你一条：系统每次挑这次结果里质量分最高的那套</span></div>
+    <table class="m-tb"><thead><tr><th>房源</th><th class="num">信息完整度</th><th class="num">质量分</th><th>能不能推</th><th class="num">这周 曝光 / 点击 / 咨询</th><th class="num">推</th></tr></thead><tbody>
+      ${row('living', 2, 'Bonifacio Lane 一房 近高街', '出租 · ₱28,000/月 · 林经理', cb(92), qb(8), '<span class="m-tag ok">✓ 能推</span>', '6,210 / 214 / 35', true)}
+      ${row('living', 3, 'One Serendra 两房 带车位', '出售 · ₱1,850 万 · 林经理', cb(96), qb(8), '<span class="m-tag ok">✓ 能推</span>', '2,140 / 61 / 13', true)}
+      ${row('office', 0, 'Ayala 大道 写字楼 120㎡', '写字楼 · ₱180,000/月 · Anna Cruz', cb(68, 'mid'), qb(6), '<span class="m-tag ok">✓ 能推</span><small>没写物业费、照片少于 8 张：补上到 90 分以上</small>', '4,130 / 111 / 13', true)}
+      ${row('bed', 2, 'Palm Grove Tower 两房 高层', '出租 · ₱45,000/月 · Anna Cruz', cb(72), '—', '<span class="m-tag am">不能推</span><small>Anna Cruz 的执照还在核对，核对完就能推</small>', '96 / — / —', false)}
+      ${row('tower', 0, 'The Seasons Residences 期房', '出售 · ₱1,260 万起', '—', '—', '<span class="m-tag bl">不能推</span><small>审核中：等平台核对预售许可 LTS 041234</small>', '— / — / —', false)}
+      ${row('bunk', 0, 'Harbor Bay 一房', '出租 · ₱18,000/月 · 林经理', cb(35, 'low'), '—', '<span class="m-tag red">不能推</span><small>完整度 35 分，不到 40 分：只有 3 张照片、费用没写</small>', '— / — / —', false)}
+    </tbody></table></div>`
+  const budget = `<div class="m-box"><h3>${mk(3)}每日预算和时段</h3><div class="m-form" style="grid-template-columns:110px 1fr">
+      <label>每日预算</label><div class="m-row"><span class="m-in w2">₱ 300</span><span class="m-hint">房屋这个计划自己的；最少 ₱50；<b>永远不会多花</b></span></div>
+      <label>时段</label><div class="m-row"><span class="m-ck on"><i>${I.check(12)}</i>全天</span><span class="m-ck"><i></i>只在 8:00–22:00</span></div></div>
+    <div class="z-tip bl" style="font-size:12.5px">${I.info(14)}<span>保存时确认一次：“房屋每天最多花 ₱300，点了才收钱，每次最多 租房 ₱6.00 / 买房 ₱15.00 / 商铺写字楼 ₱8.00。”只有店主能改；经理只能看和暂停。</span></div></div>`
+  const right = `<div style="width:400px;flex:none;display:grid;gap:12px;align-content:start">
+    <div class="m-box"><h3>${mk(4)}顾客看到的样子 <small>租房列表的推广位</small></h3><div style="width:330px">${mcard(H2.bon, { tl: AD() })}</div></div>
+    <div class="m-box"><h3>${mk(5)}Bonifacio Lane 的质量分 8 <small>满分 10</small></h3><div class="m-kv"><span>信息完整度</span><b>92 分 · 高于平均</b><span></span><b style="font-weight:400;color:#6f5b4c;font-size:12.5px">还差：看过的人说“一样”0 个（+10 分）</b><span>点击率</span><b>高于平均</b><span>相关</span><b>平均（租房列表都一样）</b></div></div>
+    <div class="m-box"><h3>${mk(6)}推广金 <small>商城、房屋、黄页、招聘共用这一本</small></h3><div class="m-kv"><span>可用</span><b>₱1,912.73</b><span>今天房屋</span><b>₱86.40 / ₱300</b></div><span class="m-hint">推广金、商家余额、平台服务费三本账互不相抵；不够一次出价时所有计划停，会发消息提醒。</span></div></div>`
+  return board('商家后台：竞价推广多了频道，房屋按套推',
+    '房产中介门店在左侧“房源 → 推广”，其他门店在“市场营销 → 竞价推广”，是同一页：顶上一排频道（商城 / 房屋 / 黄页 / 招聘）。房屋计划按租房、买房、商铺写字楼各出一个价，选推全部能推的或几套；每套写完整度、质量分、能不能推和原因。',
+    `<div style="display:flex;justify-content:center"><div class="screenwrap"><div class="desk" style="height:auto;width:1700px">${agNav(true)}<div class="main"><div class="phead"><h1>竞价推广</h1><span class="sub">嘉华地产 · 推广金可用 ₱1,912.73</span></div>${tgTabs(1)}${chans}
+      <div style="flex:none;display:flex;gap:14px"><div style="flex:1;display:grid;gap:12px;align-content:start">${bids}${items}${budget}</div>${right}</div></div></div></div></div>
+    ${notes([
+      '出价按租房、买房、商铺写字楼分开（卖房一个咨询值钱得多）；旁边写底价、上周拿到推广位的点击价中位数和预计点击（TG78、TG79）。',
+      '推全部能推的或只推选中的；每套写信息完整度（0–100）、质量分（1–10）、能不能推和原因：执照在核对、期房在审、完整度不到 40 分的不能推（TG75、TG84、TG87）。',
+      '每个频道一个计划、一个每日预算，永远不会多花；只有店主能改（TG14、TG89）。',
+      '右边是顾客看到的样子：普通房源卡加“广告 ⓘ”，执照号照写（TG69、TG70）。',
+      '质量分拆开写：完整度、点击率、相关各在平均的哪边，还差什么（TG87）。',
+      '钱从原来那本推广金扣，商城和四个频道共用，整点一张 tg_charge（TG92）。',
+    ], 'max-width:1700px')}`)
+}
+
+// ================= 第 6 张：推广数据 =================
+function s6() {
+  const tiles = `<div class="la-tiles" style="grid-template-columns:repeat(6,1fr)">
+    <div><small>曝光</small><b>12,480</b><em>最近 7 天 · 房屋</em></div><div><small>点击</small><b>386</b><em>点击率 3.1%</em></div>
+    <div><small>花费</small><b>₱1,604.20</b><em>平均每次 ₱4.16</em></div><div class="hl"><small>咨询</small><b>61</b><em>聊一聊 34 · 看电话 18 · 约看房 9</em></div>
+    <div class="hl"><small>每个咨询花了</small><b>₱26.30</b><em>花费 ÷ 咨询</em></div><div><small>不收钱的点击</small><b>27</b><em>24 小时内第二次 19 · 员工 5 · 可疑 3</em></div></div>`
+  const per = `<div class="m-box"><h3>${mk(1)}按房源 <small>最近 7 天 · 咨询 = 点了广告的人 24 小时内聊一聊、看电话、约看房</small><span class="r"><span class="btn" style="height:30px">导出 Excel</span></span></h3>
+    <table class="m-tb"><thead><tr><th>房源</th><th class="num">曝光</th><th class="num">点击</th><th class="num">点击率</th><th class="num">平均点击价</th><th class="num">花费</th><th class="num">聊一聊</th><th class="num">看电话</th><th class="num">约看房</th><th class="num">每个咨询</th></tr></thead><tbody>
+      <tr><td><b>Bonifacio Lane 一房</b><small>出租 · 租房出价 ₱6.00</small></td><td class="num">6,210</td><td class="num">214</td><td class="num">3.45%</td><td class="num">₱4.45</td><td class="num">₱952.60</td><td class="num">19</td><td class="num">11</td><td class="num">5</td><td class="num"><b>₱27.22</b></td></tr>
+      <tr><td><b>One Serendra 两房</b><small>出售 · 买房出价 ₱15.00</small></td><td class="num">2,140</td><td class="num">61</td><td class="num">2.85%</td><td class="num">₱6.77</td><td class="num">₱412.80</td><td class="num">6</td><td class="num">4</td><td class="num">3</td><td class="num"><b>₱31.75</b></td></tr>
+      <tr><td><b>Ayala 大道 写字楼 120㎡</b><small>写字楼 · 商铺写字楼出价 ₱8.00</small></td><td class="num">4,130</td><td class="num">111</td><td class="num">2.69%</td><td class="num">₱2.15</td><td class="num">₱238.80</td><td class="num">9</td><td class="num">3</td><td class="num">1</td><td class="num"><b>₱18.37</b></td></tr>
+      <tr style="font-weight:700"><td><b>合计</b></td><td class="num">12,480</td><td class="num">386</td><td class="num">3.09%</td><td class="num">₱4.16</td><td class="num">₱1,604.20</td><td class="num">34</td><td class="num">18</td><td class="num">9</td><td class="num">₱26.30</td></tr>
+    </tbody></table></div>`
+  const clicks = `<div class="m-box"><h3>${mk(2)}点击明细 <small>每一次点击怎么算出来的；看不到是谁点的</small></h3>
+    <table class="m-tb"><thead><tr><th>时间</th><th>房源</th><th>位置</th><th class="num">出价</th><th class="num">质量分</th><th class="num">下一名排名分</th><th class="num">底价</th><th class="num">扣了</th><th></th></tr></thead><tbody>
+      <tr><td>12-26 17:42</td><td>Bonifacio Lane 一房</td><td>租房列表 · 第 2 位</td><td class="num">₱6.00</td><td class="num">1.25</td><td class="num">5.94</td><td class="num">₱2.00</td><td class="num"><b>₱4.77</b><small>5.94 ÷ 1.25 → 4.76 + 0.01</small></td><td class="num"><span class="btn" style="height:26px">申诉</span></td></tr>
+      <tr><td>12-26 17:31</td><td>Bonifacio Lane 一房</td><td>搜“BGC 一房” · 第 1 位</td><td class="num">₱6.00</td><td class="num">1.50</td><td class="num">4.80</td><td class="num">₱2.00</td><td class="num"><b>₱3.21</b><small>4.80 ÷ 1.50 → 3.20 + 0.01</small></td><td class="num"><span class="btn" style="height:26px">申诉</span></td></tr>
+      <tr><td>12-26 17:20</td><td>One Serendra 两房</td><td>买房列表 · 第 2 位</td><td class="num">₱15.00</td><td class="num">1.30</td><td class="num">8.40</td><td class="num">₱2.00</td><td class="num"><b>₱6.48</b><small>8.40 ÷ 1.30 → 6.47 + 0.01</small></td><td class="num"><span class="btn" style="height:26px">申诉</span></td></tr>
+      <tr><td>12-26 17:05</td><td>Bonifacio Lane 一房</td><td>租房列表 · 第 6 位</td><td class="num">₱6.00</td><td class="num">1.25</td><td class="num">3.60</td><td class="num">₱2.00</td><td class="num"><b>₱2.89</b><small>3.60 ÷ 1.25 → 2.88 + 0.01</small></td><td class="num"><span class="btn" style="height:26px">申诉</span></td></tr>
+      <tr class="dim"><td>12-26 16:58</td><td>Bonifacio Lane 一房</td><td>租房列表 · 第 2 位</td><td class="num">₱6.00</td><td class="num">1.25</td><td class="num">5.94</td><td class="num">₱2.00</td><td class="num">₱0<small>同一个人 24 小时内第二次</small></td><td></td></tr>
+      <tr class="dim"><td>12-26 16:40</td><td>Ayala 大道 写字楼</td><td>商铺写字楼列表 · 第 2 位</td><td class="num">₱8.00</td><td class="num">1.05</td><td class="num">2.10</td><td class="num">₱2.00</td><td class="num">₱0<small>本门店员工的账号点的</small></td><td></td></tr>
+    </tbody></table></div>`
+  return board('商家后台：推广数据和点击明细',
+    '分类信息最要紧的是有没有人来问。数据按房源写曝光、点击、花费，和点了广告的人 24 小时内来的咨询（聊一聊、看电话、约看房），算出“每个咨询花了多少”。只用来看效果，不按咨询收钱。',
+    `<div style="display:flex;justify-content:center"><div class="screenwrap"><div class="desk" style="height:auto;width:1700px">${agNav(true)}<div class="main"><div class="phead"><h1>竞价推广</h1><span class="sub">嘉华地产 · 最近 7 天</span></div>${tgTabs(2)}${chans}${tiles}${per}${clicks}</div></div></div></div>
+    ${notes([
+      '按房源：曝光、点击、点击率、平均点击价、花费、三种咨询和每个咨询花了多少；能导出（TG99）。',
+      '点击明细：每次的出价、质量分、下一名、底价和扣了多少都写出来，能自己算一遍；不收钱的写原因；30 天内能申诉（TG29、TG38）。',
+    ], 'max-width:1700px')}`)
+}
+
+// ================= 第 7 张：平台后台 =================
+function s7() {
+  const nav = `<div class="nav"><div class="store">平台后台</div><div class="who"><i>管理员</i> admin</div>
+    <a>首页</a><a>商户</a><a>订单</a><a>社区管理</a><a>商城</a><a class="sub on" style="color:#fff;font-weight:700">竞价推广</a><a class="sub">推广金 <i class="new">3</i></a><a>账单</a><a>设置</a></div>`
+  const tabs = `<div class="tabs" style="padding:0"><span>总览</span><span class="on">开关和底价</span><span>分类</span><span>推广先审 <b class="am">2</b></span><span>推广计划</span><span>申诉 <b>1</b></span><span>举报</span><span>禁投</span><span>不能买的词</span><span>规则更新记录</span></div>`
+  const sw = on => `<span class="la-sw ${on ? '' : 'off'}"></span>`
+  const floors = `<div class="m-box"><h3>${mk(1)}按频道的开关和底价 <small>菲律宾 · 比索；调高要提前 7 天，调低马上生效</small><span class="r"><span class="m-in" style="height:30px">菲律宾 ${I.dn(12)}</span></span></h3>
+    <table class="m-tb"><thead><tr><th>频道</th><th>开关</th><th>每次点击底价</th><th class="num">商家每天最少</th><th class="num">个人每天最少</th><th>在推</th><th>生效</th></tr></thead><tbody>
+      <tr><td><b>商城</b><small>原来那套</small></td><td>${sw(true)}</td><td>附近的店 ₱1.00 · 搜索 ₱2.00 · 到店服务 ₱1.00</td><td class="num">₱50</td><td class="num">—</td><td>212 个计划</td><td>已生效</td></tr>
+      <tr class="on"><td><b>房屋</b></td><td>${sw(true)}</td><td>租房 / 买房 / 商铺写字楼 都是 ₱2.00</td><td class="num">₱50</td><td class="num">₱20</td><td>38 个计划 · 61 个推一推</td><td>已生效</td></tr>
+      <tr><td><b>二手闲置</b><small>只有个人</small></td><td>${sw(true)}</td><td>₱0.50</td><td class="num">—</td><td class="num">₱20</td><td>153 个推一推</td><td>已生效</td></tr>
+      <tr><td><b>黄页</b></td><td>${sw(true)}</td><td>₱1.00</td><td class="num">₱50</td><td class="num">₱20</td><td>44 个计划 · 9 个推一推</td><td>已生效</td></tr>
+      <tr><td><b>招聘</b></td><td>${sw(false)}</td><td>₱1.00</td><td class="num">₱50</td><td class="num">₱20</td><td>—</td><td><span class="m-tag am">1 月 2 日打开</span><small>12-26 公告，7 天后生效</small></td></tr>
+    </tbody></table>
+    <div class="m-kv" style="grid-template-columns:auto 1fr auto 1fr"><span>个人充值一次</span><b>₱100–5,000</b><span>个人推广金最多存</span><b>₱20,000</b><span>个人同时推</span><b>最多 5 条</b><span>个人账号</span><b>注册满 7 天、近 30 天没违规</b></div></div>`
+  const cats = `<div class="m-box"><h3>${mk(2)}分类能不能推 <small>黄页、二手；改了写进规则更新记录</small></h3>
+    <table class="m-tb"><thead><tr><th>频道</th><th>分类</th><th>能不能推</th><th>为什么</th></tr></thead><tbody>
+      <tr><td>黄页</td><td>换汇 · 借贷和贷款中介 · 博彩和代投注</td><td><span class="m-tag red">不能推</span></td><td>要政府执照、骗局多；博彩相关已全面禁止</td></tr>
+      <tr><td>黄页</td><td>签证移民 · 医疗和牙科 · 法律 · 留学和学校</td><td><span class="m-tag am">先看资质</span></td><td>推广人传执照或登记证明，平台看过挂一年</td></tr>
+      <tr><td>黄页</td><td>使领馆 · 常用电话 · 平台登记的</td><td><span class="m-tag gr">不出广告</span></td><td>不是生意</td></tr>
+      <tr><td>二手</td><td>免费送</td><td><span class="m-tag gr">不能推</span></td><td>本来就有人要</td></tr>
+      <tr><td>其余</td><td>—</td><td><span class="m-tag ok">能推</span></td><td></td></tr></tbody></table></div>`
+  const topups = `<div class="m-box"><h3>${mk(3)}个人推广金 · 确认充值 <small>“推广金 → 个人”</small></h3><table class="m-tb"><tbody>
+      <tr><td><b>小美 · ₱200.00</b><small>GCash •••• 4821 · Ref 8012 4471 9905 · 以前确认过 0 次</small></td><td class="num"><span class="btn pri" style="height:26px">确认到账</span> <span class="btn" style="height:26px">驳回</span></td></tr>
+      <tr><td><b>阿杰 · ₱500.00</b><small style="color:#a62721">这张截图 12-20 在“快马搬家”的推广金充值里用过</small></td><td class="num"><span class="btn" style="height:26px">驳回</span></td></tr>
+      <tr><td><b>Lisa · ₱1,000.00</b><small>BPI •••• 7710 · 以前确认过 2 次</small></td><td class="num"><span class="btn pri" style="height:26px">确认到账</span></td></tr></tbody></table>
+    <span class="m-hint">退回只能转到这个人最近一次确认的付款账户；每一步写平台操作记录。</span></div>`
+  const reviews = `<div class="m-box"><h3>${mk(4)}推广先审 <small>先看资质的黄页分类</small></h3><table class="m-tb"><tbody>
+      <tr><td><b>华信签证移民服务</b><small>黄页 · 签证移民 · 传了公司登记和代理资格证明</small></td><td class="num"><span class="btn pri" style="height:26px">通过，挂一年</span> <span class="btn" style="height:26px">退回</span></td></tr>
+      <tr><td><b>BGC 华人牙科</b><small>黄页 · 牙科 · 传了 PRC 牙医执照</small></td><td class="num"><span class="btn pri" style="height:26px">通过，挂一年</span></td></tr></tbody></table></div>`
+  const over = `<div class="m-box"><h3>${mk(5)}今天 <small>按频道</small></h3><div class="m-kv" style="grid-template-columns:auto 1fr"><span>房屋</span><b>₱8,420 · 1,904 次点击</b><span>二手闲置</span><b>₱1,260 · 2,331 次</b><span>黄页</span><b>₱2,115 · 1,688 次</b><span>商城</span><b>₱18,300 · 4,920 次</b><span>无效点击</span><b>6.2%</b><span>个人占花费</span><b>23%</b></div></div>`
+  return board('平台后台：按频道的开关和底价、分类、个人推广金',
+    '平台在“竞价推广”按国家 × 频道开关、设底价和最低预算；按分类设能不能推；先看资质的黄页推广在“推广先审”；个人的转账充值在“推广金 → 个人”确认，同一张截图在服务费、推广金、个人推广金里只能用一次。平台员工不能替人推，只能暂停和禁投。',
+    `<div style="display:flex;justify-content:center"><div class="screenwrap"><div class="desk" style="width:1700px;height:auto">${nav}<div class="main"><div class="phead"><h1>竞价推广</h1><span class="sub">菲律宾 · 五个频道</span></div>${tabs}
+      <div style="display:flex;gap:14px;flex:none"><div style="flex:1;display:grid;gap:12px;align-content:start">${floors}${cats}</div><div style="width:470px;flex:none;display:grid;gap:12px;align-content:start">${topups}${reviews}${over}</div></div></div></div></div></div>
+    ${notes([
+      '按国家 × 频道的开关（默认关）、底价、商家和个人的最低预算、个人充值上下限；调高提前 7 天公告（TG73、TG28）。',
+      '黄页和二手按分类设能推 / 先看资质 / 不能推（第 6.3、6.4 节）。',
+      '个人充值：看截图、付款账户、以前确认过几次；截图用过的直接驳回（TG94、W83）。',
+      '推广先审：签证移民、医疗、法律、留学的执照或登记证明，通过挂一年（第 9.4 节）。',
+      '总览按频道：花费、点击、无效点击占比、个人占多少。',
+    ], 'max-width:1700px')}`)
+}
+
+// ================= 第 8 张：一次竞价和钱 =================
+function s8() {
+  const cells = Array.from({ length: 12 }, (_, i) => ({ 2: '推广位<br>嘉华地产', 6: '推广位<br>王姐' })[i + 1] ? `<span class="a">${i + 1}<br>${({ 2: '嘉华地产', 6: '王姐' })[i + 1]}</span>` : `<span>${i + 1}</span>`).join('')
+  const auction = `<div class="la-box8"><h3>${mk(1)}一次竞价：房屋 → 租房，Makati 圈，筛了 1–2 房、₱15k–45k <small>这次结果 12 套，所以只有第 2、6 位两个推广位（列表至少 5n 条才放第 n 个）；底价 ₱2.00</small></h3>
+    <div class="la-list12">${cells}</div>
+    <table class="la-tb8"><thead><tr><th>推广人</th><th>房源</th><th class="num">出价</th><th>质量分 = 完整度 E × 点击率 C × 相关 R</th><th class="num">排名分</th><th>名次</th><th>实际点击价 = 下一名排名分 ÷ 自己的质量分，进到分 + ₱0.01</th></tr></thead><tbody>
+      <tr><td><b>嘉华地产</b>（门店）</td><td>Bonifacio Lane 一房</td><td class="num">₱6.00</td><td class="fx">1.2（92 分）× 1.04 × 1.00 = 1.248 → 1.25</td><td class="num">7.50</td><td>第 2 位</td><td class="fx">5.94 ÷ 1.25 = 4.752 → 4.76 + 0.01 = <b>₱4.77</b></td></tr>
+      <tr><td><b>王姐</b>（个人，推一推）</td><td>Palm Grove 1 房</td><td class="num">₱4.50</td><td class="fx">1.1（84 分）× 1.20 × 1.00 = 1.32</td><td class="num">5.94</td><td>第 6 位</td><td class="fx">4.50 ÷ 1.32 = 3.4091 → 3.41 + 0.01 = <b>₱3.42</b></td></tr>
+      <tr class="dim"><td>安居地产（门店）</td><td>Salcedo 两房</td><td class="num">₱5.00</td><td class="fx">1.0 × 0.90 × 1.00 = 0.90</td><td class="num">4.50</td><td>没轮到</td><td>不扣</td></tr>
+      <tr class="dim"><td>阿杰（个人）</td><td>Harbor View 两房</td><td class="num">₱3.00</td><td class="fx">0.8 × 0.80 × 1.00 = 0.64</td><td class="num">1.92</td><td>不到底价</td><td>不扣</td></tr>
+    </tbody></table>
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;font-size:13px;line-height:1.65;color:#3b2a20">
+      <div class="la-sum"><b>一个推广人只拿一条</b>：嘉华地产这次有三套在结果里（质量分 1.25、1.10、0.95），只拿 1.25 那套去比；价钱按别人（王姐 5.94）算，不按自家 1.10 那套的 6.60 抬到 ₱5.29。</div>
+      <div class="la-sum"><b>广告要符合筛选</b>：阿杰另一套 3 房 ₱52,000 也在推、排名分 6.20，但不符合“1–2 房、₱15k–45k”，不在候选里，不参加，也不算“下一名”。</div></div></div>`
+  const money = `<div class="la-box8"><h3>${mk(2)}钱从哪里来、到哪里去 <small>四本账各管各的，彼此没有任何自动互抵</small></h3>
+    <div class="la-books">
+      <div class="la-book tg"><b>商家推广金</b><span>商户 × 币种一本（原来那本）</span><span>进：线下转账确认 / 管理员从商家余额转</span><span>出：商城和四个频道的点击（整点一张 <code>tg_charge</code>）、退回</span></div>
+      <div class="la-book tgc"><b>个人推广金（新）</b><span>个人 × 币种一本：<code>tgc_balance</code>、<code>tgc_paid</code>、<code>tgc_spent</code>、<code>tgc_out</code></span><span>进：只有线下转账、平台确认</span><span>出：推一推的点击（整点一张 <code>tgc_charge</code>）、退回原付款账户</span></div>
+      <div class="la-book mb"><b>商家余额</b><span>平台券补贴；只有管理员能打款或手动转去充服务费 / 推广金</span><span>和个人推广金没有任何往来</span></div>
+      <div class="la-book fee"><b>平台服务费</b><span>按订单收；分类信息没有订单，不收</span><span>推广金、个人推广金都不能拿去抵</span></div></div>
+    <div class="la-flow">
+      <div><b>展示</b>竞价时算好价钱，签进这张广告卡的推广码（30 分钟）</div>
+      <div><b>点击</b>打开详情页，或在卡上点聊一聊、看电话、咨询、约看房、投递；24 小时同一个人只算一次</div>
+      <div><b>当场</b>从今天的预算和可用的推广金里减；会超预算的这次不收、今天停</div>
+      <div><b>整点</b>商户：上一小时五个频道的点击合成一张 <code>tg_charge</code>；个人：一张 <code>tgc_charge</code></div>
+      <div><b>每小时检查</b>凭证金额 = 挂的点击之和（W74、W81）；加起来 = 0（W73、W80）</div></div>
+    <table class="la-tb8"><thead><tr><th>个人推广金一圈（B-S99）</th><th class="num">tgc_balance</th><th class="num">tgc_paid</th><th class="num">tgc_spent</th><th class="num">tgc_out</th><th class="num">加起来</th></tr></thead><tbody>
+      <tr><td>转账 ₱200，平台确认（<code>tgc_pay</code>）</td><td class="num">200.00</td><td class="num">−200.00</td><td class="num">0</td><td class="num">0</td><td class="num">0</td></tr>
+      <tr><td>一小时 3 次点击 ₱0.62 + ₱0.55 + ₱0.80，整点记账（<code>tgc_charge</code>）</td><td class="num">198.03</td><td class="num">−200.00</td><td class="num">1.97</td><td class="num">0</td><td class="num">0</td></tr>
+      <tr><td>₱0.80 那次申诉通过退回（<code>tgc_click_back</code>）</td><td class="num">198.83</td><td class="num">−200.00</td><td class="num">1.17</td><td class="num">0</td><td class="num">0</td></tr>
+      <tr><td>申请退回剩下的，平台转回原 GCash 号（<code>tgc_refund</code>）</td><td class="num">0</td><td class="num">−200.00</td><td class="num">1.17</td><td class="num">198.83</td><td class="num">0</td></tr>
+    </tbody></table></div>`
+  return board('一次竞价怎么排、每条扣多少，钱从哪里来',
+    '和商城同一个公式：排名分 = 出价 × 质量分，只扣刚好赢过下一名的钱。不一样的是：质量分里看信息完整度，一个推广人一次只拿一条，广告只从符合筛选的条目里挑；个人的钱是单独一本个人推广金。',
+    `<div style="display:flex;justify-content:center"><div class="la-sheet8">${auction}${money}</div></div>`)
+}
+
+const screens = [s1, s2, s3, s4, s5, s6, s7, s8]
+const n = Number(new URLSearchParams(location.search).get('s') || 1)
+document.getElementById('app').innerHTML = screens[n - 1]()
+</script>
+</body>
+</html>
