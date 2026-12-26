@@ -110,13 +110,19 @@ step('Bob writes two posts in the other city, Dan two in Makati')
 // ---- Ann reads Makati: nothing of Bob's ----
 const ann = await customer(phoneSize, `安安${stamp}`)
 const card = (id) => `${tid('plaza-card')}[data-id="${id}"]`
+// The city's own list. Once a city's posts are read through, what is past its
+// circle follows under a line of its own ("更远的", PLAZA_RADIUS_DESIGN): in a
+// city with few posts that is on the first screen, Bob's among it, and it is
+// there for anyone, followed or not. What a follow brings is in the list above.
+const farLists = `${tid('plaza-far-cards')}, ${tid('plaza-far-hot-cards')}`
+const inOwn = (p, sel) => p.locator(sel).evaluateAll((els, far) => els.filter(e => !e.closest(far)).length, farLists)
 async function makatiFeed(p) {
   await p.goto(BASE + herePath)
   await p.waitForSelector(`${tid('plaza')}[data-city="${makati.id}"]`)
   await p.waitForSelector(tid('plaza-card'))
 }
 await makatiFeed(ann.p)
-expect(await ann.p.locator(card(bobNew.id)).count() === 0 && await ann.p.locator(tid('card-followed')).count() === 0, 'following nobody, Makati shows nothing of the other city, and no post is marked 关注')
+expect(await inOwn(ann.p, card(bobNew.id)) === 0 && await ann.p.locator(tid('card-followed')).count() === 0, 'following nobody, Makati\'s own list has nothing of the other city, and no post is marked 关注')
 expect(await ann.p.locator(tid('plaza-follow-fresh')).count() === 0, 'following nobody: no row of faces over the list')
 step('Ann, following nobody, reads Makati\'s 推荐: nothing from the other city')
 
@@ -137,14 +143,14 @@ const mixed = ann.p.locator(card(bobNew.id))
 await mixed.waitFor()
 expect(await mixed.locator(tid('card-followed')).innerText() === '关注', 'Bob\'s post is marked "关注"')
 expect(await mixed.getAttribute('data-far') === '1' && /Quezon City/.test(await mixed.locator(tid('card-where')).innerText()), `it says where it is from: ${await mixed.locator(tid('card-where')).innerText()}`)
-expect(await ann.p.locator(card(bobOld.id)).count() === 0, 'of one account one a page: his older post is not mixed in')
+expect(await inOwn(ann.p, card(bobOld.id)) === 0, 'of one account one a page: his older post is not mixed in')
 const ids = await ann.p.locator(tid('plaza-card')).evaluateAll(els => els.map(e => Number(e.getAttribute('data-id'))))
 expect(ids[0] !== bobNew.id, 'the first of the list is the city\'s own')
 await ann.p.waitForSelector(tid('plaza-follow-fresh'))
 expect(/关注的人有新动态/.test(await ann.p.locator(tid('plaza-follow-fresh')).innerText()), 'the row over the list says the followed have something new')
 await shot(ann.p, 'fm-02-rec')
 await ann.p.click('[data-tab=new]')
-await ann.p.waitForFunction(([a, b]) => !document.querySelector(a) && !!document.querySelector(b), [card(bobNew.id), tid('plaza-card')])
+await ann.p.waitForFunction(([a, b, far]) => ![...document.querySelectorAll(a)].some(e => !e.closest(far)) && !!document.querySelector(b), [card(bobNew.id), tid('plaza-card'), farLists])
 expect(await ann.p.locator(tid('plaza-follow-fresh')).count() === 0, '"最新" has no row of faces')
 step('Bob\'s newest is in Makati\'s 推荐 for Ann, marked "关注 · 来自 Quezon City", never first; "最新" has none of it')
 
