@@ -391,6 +391,12 @@ func (a *App) ypChecks(ctx context.Context, yr YpRules, in *YpIn, cat *YpCategor
 	if w := ypWordsHit(text, yr.BannedWords); w != "" {
 		return nil, "", ErrD(http.StatusUnprocessableEntity, "YP_BANNED", "this cannot be listed in the directory", map[string]any{"word": w})
 	}
+	// a home to rent or sell goes to 房屋 (HY50); an agency's entry says it rents and sells
+	if cat == nil || cat.Slug != "real-estate" {
+		if w := ypWordsHit(text, yr.HomesWords); w != "" {
+			return nil, "", ErrD(http.StatusUnprocessableEntity, "YP_GO_HOMES", "a home to rent or sell is listed in Homes", map[string]any{"word": w, "to": "/homes/new"})
+		}
+	}
 	if m := postLinkRe.FindString(halfWidth(text)); m != "" {
 		return nil, "", ErrD(http.StatusUnprocessableEntity, "YP_LINK", "a link goes in the website's field", map[string]any{"found": m})
 	}

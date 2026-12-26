@@ -154,6 +154,7 @@ var keyWrites = map[string]bool{
 	"PUT /api/v1/merchant/branches/:bid/homes/one/:code":                           true,
 	"DELETE /api/v1/merchant/branches/:bid/homes/one/:code":                        true,
 	"POST /api/v1/merchant/branches/:bid/homes/one/:code/phase":                    true,
+	"POST /api/v1/merchant/branches/:bid/homes/one/:code/feed":                     true,
 	"POST /api/v1/merchant/branches/:bid/homes/one/:code/keep":                     true,
 	"POST /api/v1/merchant/branches/:bid/homes/talks/read-all":                     true,
 	"POST /api/v1/merchant/branches/:bid/homes/talks/:id/read":                     true,
