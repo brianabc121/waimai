@@ -155,6 +155,7 @@ async function out() { if (!(await logout())) return; session.loaded = true; rou
       <router-link to="/admin/settings">{{ t('ad.settings') }}</router-link>
       <router-link to="/admin/ai-relays" data-testid="nav-ai-relays">{{ t('ad.ai_relays') }}<span v-if="monitor.aiProblems" class="badge" data-testid="ai-relays-badge">{{ monitor.aiProblems }}</span></router-link>
       <router-link to="/admin/ai-usage" data-testid="nav-ai-usage">{{ t('ad.ai_usage') }}</router-link>
+      <router-link to="/admin/helper" data-testid="nav-helper">{{ t('ad.fh.nav') }}</router-link>
       <router-link to="/admin/address-paste" data-testid="nav-address-paste">{{ t('ad.paste.nav') }}</router-link>
       <router-link to="/admin/storage" data-testid="nav-storage">{{ t('ad.storage') }}</router-link>
       <router-link to="/admin/rates" data-testid="nav-rates">{{ t('ad.fx.nav') }}</router-link>

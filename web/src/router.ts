@@ -459,6 +459,8 @@ export const router = createRouter({
         { path: 'discipline', component: () => import('./views/admin/AdminDiscipline.vue'), meta: { title: 'ad.jg.nav' } },
         { path: 'stock-templates', component: () => import('./views/admin/AdminStockTemplates.vue'), meta: { title: 'ad.kc.nav' } },
         { path: 'assistant', component: () => import('./views/admin/AdminAssistant.vue'), meta: { title: 'ad.assistant' } },
+        // the helper's page (docs/HELPER_DESIGN.md §13)
+        { path: 'helper', component: () => import('./views/admin/AdminHelper.vue'), meta: { title: 'ad.fh.nav' } },
         { path: 'storage', component: () => import('./views/admin/AdminStorage.vue'), meta: { title: 'ad.storage' } },
         { path: 'seo', component: () => import('./views/admin/AdminSEO.vue'), meta: { title: 'ad.seo.nav' } },
         { path: 'i18n', component: () => import('./views/admin/AdminI18n.vue'), meta: { title: 'ad.i18n.nav' } },

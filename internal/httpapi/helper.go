@@ -45,7 +45,7 @@ func (s *Server) helperRoutes(api, auth *gin.RouterGroup) {
 // has and mostly gets 304.
 func (s *Server) helperCatalog(c *gin.Context) {
 	side := c.Query("side")
-	b, version, err := s.App.HelperCatalog(side)
+	b, version, err := s.App.HelperCatalog(c, side)
 	if err != nil {
 		fail(c, err)
 		return

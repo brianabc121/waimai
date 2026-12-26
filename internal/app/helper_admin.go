@@ -1,0 +1,1210 @@
+package app
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"slices"
+	"sort"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+	"unicode/utf8"
+
+	"github.com/jackc/pgx/v5"
+
+	"github.com/brianabc121/waimai/internal/help"
+)
+
+// The platform's page of the helper, "系统 → 功能助手" (docs/HELPER_DESIGN.md
+// §13, 第四批上): how it is used (概况), the questions it did not find
+// (没找到的问题), the entries people had to ask for most (最难找的地方), the
+// platform's own words, answers and "没有" (同义词和答案, §11.4 ZS28), the
+// switches (设置) and how the tips do (提示, §12.9 ZS47). Nothing here is
+// money (§15).
+
+// helperPlatform keeps what the platform added, as the catalog is served
+// with it: read again when the version in helper_platform moved (another
+// process saved something), looked at once in a while.
+type helperPlatform struct {
+	mu sync.Mutex
+	v  int64
+	ov *help.Overlay
+	at time.Time
+}
+
+// helperLook is how often a process looks whether the platform changed
+// something; the one that saved reads it at once.
+const helperLook = 15 * time.Second
+
+// helperOverlay is what the platform added, nil when nothing.
+func (a *App) helperOverlay(ctx context.Context) *help.Overlay {
+	p := a.helper
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.ov != nil && time.Since(p.at) < helperLook {
+		return p.ov
+	}
+	var v int64
+	if err := a.DB.QueryRow(ctx, `SELECT v FROM helper_platform WHERE id = 1`).Scan(&v); err != nil {
+		return p.ov
+	}
+	p.at = time.Now()
+	if p.ov != nil && v == p.v {
+		return p.ov
+	}
+	ov, err := a.readHelperOverlay(ctx)
+	if err != nil {
+		return p.ov
+	}
+	ov.Version = strconv.FormatInt(v, 10)
+	p.v, p.ov = v, ov
+	return ov
+}
+
+// helperSaved: the platform changed something; every process reads it again
+// (this one at once, by helperCommit).
+func (a *App) helperSaved(ctx context.Context, q Querier) error {
+	_, err := q.Exec(ctx, `UPDATE helper_platform SET v = v + 1 WHERE id = 1`)
+	return err
+}
+
+// helperCommit commits a change of the platform's and has this process
+// read it at the next ask.
+func (a *App) helperCommit(ctx context.Context, tx pgx.Tx) error {
+	if err := tx.Commit(ctx); err != nil {
+		return err
+	}
+	a.helperStale()
+	return nil
+}
+
+// helperStale: this process reads what the platform added at the next ask.
+func (a *App) helperStale() {
+	a.helper.mu.Lock()
+	a.helper.at = time.Time{}
+	a.helper.mu.Unlock()
+}
+
+func (a *App) readHelperOverlay(ctx context.Context) (*help.Overlay, error) {
+	ov := &help.Overlay{Words: map[string]map[string]map[string][]string{}, Entries: map[string][]help.Entry{}, Paused: map[string]bool{}}
+	rows, err := a.DB.Query(ctx, `SELECT side, entry_id, lang, word FROM helper_words ORDER BY id`)
+	if err != nil {
+		return nil, err
+	}
+	for rows.Next() {
+		var side, entry, lang, word string
+		if err := rows.Scan(&side, &entry, &lang, &word); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		if ov.Words[side] == nil {
+			ov.Words[side] = map[string]map[string][]string{}
+		}
+		if ov.Words[side][entry] == nil {
+			ov.Words[side][entry] = map[string][]string{}
+		}
+		ov.Words[side][entry][lang] = append(ov.Words[side][entry][lang], word)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	cards, err := a.helperCards(ctx, "")
+	if err != nil {
+		return nil, err
+	}
+	for _, c := range cards {
+		ov.Entries[c.Side] = append(ov.Entries[c.Side], c.entry())
+	}
+	prow, err := a.DB.Query(ctx, `SELECT tip_id FROM helper_tip_paused`)
+	if err != nil {
+		return nil, err
+	}
+	defer prow.Close()
+	for prow.Next() {
+		var id string
+		if err := prow.Scan(&id); err != nil {
+			return nil, err
+		}
+		ov.Paused[id] = true
+	}
+	return ov, prow.Err()
+}
+
+// helperEntry is a side's entry by its id, the platform's own ones too.
+func (a *App) helperEntry(ctx context.Context, side, id string) *help.Entry {
+	return help.EntryIn(a.helperOverlay(ctx), side, id)
+}
+
+// ---- 概况 ----
+
+// HelperCounts: what came of the questions (§13 item 1).
+type HelperCounts struct {
+	Asks int `json:"asks"`
+	// Sure: the browser's first hit answered it and opened at once; Model:
+	// the model answered; Local: the model was not asked (off, the limit,
+	// the budget, it failed or what it said was dropped)
+	Sure  int `json:"sure"`
+	Model int `json:"model"`
+	Local int `json:"local"`
+	// None: the model found nothing among the candidates; Choose: it asked
+	// "你想做哪个？"
+	None   int `json:"none"`
+	Choose int `json:"choose"`
+	// Clicked: 带我去 pressed; Found: the way walked to its end (找到率)
+	Clicked int `json:"clicked"`
+	Found   int `json:"found"`
+	Support int `json:"support"`
+	Up      int `json:"up"`
+	Down    int `json:"down"`
+}
+
+func (c *HelperCounts) add(o HelperCounts) {
+	c.Asks += o.Asks
+	c.Sure += o.Sure
+	c.Model += o.Model
+	c.Local += o.Local
+	c.None += o.None
+	c.Choose += o.Choose
+	c.Clicked += o.Clicked
+	c.Found += o.Found
+	c.Support += o.Support
+	c.Up += o.Up
+	c.Down += o.Down
+}
+
+// HelperPeriod is one of today, 7 days, 30 days.
+type HelperPeriod struct {
+	Days int `json:"days"`
+	HelperCounts
+	CostUSD float64 `json:"cost_usd"`
+}
+
+// HelperRow is the counts of one side or one language.
+type HelperRow struct {
+	Key string `json:"key"`
+	HelperCounts
+}
+
+// HelperOverview is the 概况 tab.
+type HelperOverview struct {
+	Periods []HelperPeriod `json:"periods"`
+	// of the days asked for: by side, by language, and why the model was not
+	// asked
+	Days   int            `json:"days"`
+	Sides  []HelperRow    `json:"sides"`
+	Langs  []HelperRow    `json:"langs"`
+	Why    map[string]int `json:"why"`
+	Model  bool           `json:"model"`
+	Tips   bool           `json:"tips"`
+	Budget float64        `json:"budget_usd"`
+}
+
+func helperDays(d int) int {
+	switch d {
+	case 1, 7, 30:
+		return d
+	}
+	return 7
+}
+
+// HelperOverview counts the questions of today, 7 and 30 days, and of the
+// days asked for by side and language.
+func (a *App) HelperOverview(ctx context.Context, days int) (*HelperOverview, error) {
+	days = helperDays(days)
+	rows, err := a.DB.Query(ctx, `SELECT side, lang, local_why,
+			CASE WHEN created_at >= current_date THEN 1 WHEN created_at >= current_date - 6 THEN 7 ELSE 30 END,
+			count(*), count(*) FILTER (WHERE local_why = 'sure'), count(*) FILTER (WHERE via = 'model'),
+			count(*) FILTER (WHERE via = 'local' AND local_why IN ('off', 'limit', 'budget', 'failed', 'dropped')),
+			count(*) FILTER (WHERE kind = 'none'), count(*) FILTER (WHERE kind = 'choose'),
+			count(*) FILTER (WHERE result IN ('clicked', 'found')), count(*) FILTER (WHERE result = 'found'),
+			count(*) FILTER (WHERE result = 'support'), count(*) FILTER (WHERE feedback = 'up'), count(*) FILTER (WHERE feedback = 'down')
+		FROM helper_asks WHERE created_at >= current_date - 29 GROUP BY 1, 2, 3, 4`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := &HelperOverview{Days: days, Why: map[string]int{}, Periods: []HelperPeriod{{Days: 1}, {Days: 7}, {Days: 30}}}
+	sides, langs := map[string]*HelperRow{}, map[string]*HelperRow{}
+	for rows.Next() {
+		var side, lang, why string
+		var bucket int
+		var c HelperCounts
+		if err := rows.Scan(&side, &lang, &why, &bucket, &c.Asks, &c.Sure, &c.Model, &c.Local, &c.None, &c.Choose, &c.Clicked, &c.Found, &c.Support, &c.Up, &c.Down); err != nil {
+			return nil, err
+		}
+		for i := range out.Periods {
+			if bucket <= out.Periods[i].Days {
+				out.Periods[i].add(c)
+			}
+		}
+		if bucket > days {
+			continue
+		}
+		for _, x := range []struct {
+			m map[string]*HelperRow
+			k string
+		}{{sides, side}, {langs, lang}} {
+			if x.m[x.k] == nil {
+				x.m[x.k] = &HelperRow{Key: x.k}
+			}
+			x.m[x.k].add(c)
+		}
+		if why != "" && why != "sure" {
+			out.Why[why] += c.Asks
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	for _, x := range []struct {
+		m   map[string]*HelperRow
+		out *[]HelperRow
+	}{{sides, &out.Sides}, {langs, &out.Langs}} {
+		*x.out = []HelperRow{}
+		for _, r := range x.m {
+			*x.out = append(*x.out, *r)
+		}
+		sort.Slice(*x.out, func(i, j int) bool {
+			if (*x.out)[i].Asks != (*x.out)[j].Asks {
+				return (*x.out)[i].Asks > (*x.out)[j].Asks
+			}
+			return (*x.out)[i].Key < (*x.out)[j].Key
+		})
+	}
+	var c1, c7, c30 float64
+	if err := a.DB.QueryRow(ctx, `SELECT COALESCE(sum(cost_usd) FILTER (WHERE created_at >= current_date), 0)::float8,
+			COALESCE(sum(cost_usd) FILTER (WHERE created_at >= current_date - 6), 0)::float8, COALESCE(sum(cost_usd), 0)::float8
+		FROM ai_calls WHERE feature = 'helper' AND created_at >= current_date - 29`).Scan(&c1, &c7, &c30); err != nil {
+		return nil, err
+	}
+	out.Periods[0].CostUSD, out.Periods[1].CostUSD, out.Periods[2].CostUSD = c1, c7, c30
+	cfg := a.helperCfg()
+	out.Model = cfg.HelperModelOn != "false"
+	out.Tips = cfg.HelperTipsOn != "false"
+	out.Budget = helperBudget(cfg.HelperDayBudget)
+	return out, nil
+}
+
+// ---- 没找到的问题 ----
+
+// HelperMiss is a group of alike questions the helper did not find (§13
+// item 2): the model found nothing, a 👎, taken to a person, or nothing of
+// what was shown pressed. Their words are the veiled ones, and go after 30
+// days (ZS26).
+type HelperMiss struct {
+	Side  string `json:"side"`
+	Lang  string `json:"lang"`
+	Text  string `json:"text"`
+	N     int    `json:"n"`
+	Whose int    `json:"people"`
+	// Why: none, down, support, unclicked, and how many of each
+	Why   map[string]int `json:"why"`
+	Pages []string       `json:"pages"`
+	// Gave: the entries the helper gave them, most often first
+	Gave  []HelperEntryRef `json:"gave"`
+	Notes []string         `json:"notes"`
+	Also  []string         `json:"also"`
+	Asks  []int64          `json:"asks"`
+	Last  time.Time        `json:"last"`
+}
+
+const (
+	helperMissAlike = 0.5
+	helperMissRows  = 3000
+	helperMissMax   = 100
+)
+
+type helperMissRow struct {
+	id                                       int64
+	side, lang, page, text, why, note, whose string
+	gave                                     []string
+	at                                       time.Time
+}
+
+// HelperMisses are the questions not found of the days asked for, the alike
+// together, the most asked first.
+func (a *App) HelperMisses(ctx context.Context, days int, side, lang string) ([]*HelperMiss, error) {
+	days = helperDays(days)
+	rows, err := a.DB.Query(ctx, `SELECT id, side, lang, page, text_veiled, feedback_note,
+			CASE WHEN kind = 'none' THEN 'none' WHEN feedback = 'down' THEN 'down' WHEN result = 'support' THEN 'support' ELSE 'unclicked' END,
+			COALESCE(account_kind || ':' || account_id, 'd:' || device),
+			CASE WHEN via = 'model' THEN entries ELSE local[1:3] END, created_at
+		FROM helper_asks
+		WHERE created_at >= current_date - ($1::int - 1) AND handled = '' AND text_veiled <> ''
+			AND ($2 = '' OR side = $2) AND ($3 = '' OR lang = $3)
+			AND (kind = 'none' OR feedback = 'down' OR result = 'support'
+				OR (result = '' AND feedback = '' AND (via = 'model' OR local_why IN ('off', 'limit', 'budget', 'failed', 'dropped'))))
+		ORDER BY created_at DESC LIMIT $4`, days, side, lang, helperMissRows)
+	if err != nil {
+		return nil, err
+	}
+	var all []helperMissRow
+	for rows.Next() {
+		var r helperMissRow
+		if err := rows.Scan(&r.id, &r.side, &r.lang, &r.page, &r.text, &r.note, &r.why, &r.whose, &r.gave, &r.at); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		all = append(all, r)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	// the alike together: each question joins the first group (the newest
+	// first) whose first question it is like
+	type group struct {
+		rows []helperMissRow
+	}
+	var groups []*group
+	for _, r := range all {
+		var to *group
+		for _, g := range groups {
+			if g.rows[0].side == r.side && (help.Norm(g.rows[0].text) == help.Norm(r.text) || help.Similar(g.rows[0].text, r.text) >= helperMissAlike) {
+				to = g
+				break
+			}
+		}
+		if to == nil {
+			to = &group{}
+			groups = append(groups, to)
+		}
+		to.rows = append(to.rows, r)
+	}
+	sort.SliceStable(groups, func(i, j int) bool { return len(groups[i].rows) > len(groups[j].rows) })
+	if len(groups) > helperMissMax {
+		groups = groups[:helperMissMax]
+	}
+	out := []*HelperMiss{}
+	for _, g := range groups {
+		m := &HelperMiss{Side: g.rows[0].side, Text: g.rows[0].text, N: len(g.rows), Why: map[string]int{}, Last: g.rows[0].at,
+			Pages: []string{}, Gave: []HelperEntryRef{}, Notes: []string{}, Also: []string{}, Asks: []int64{}}
+		whose, langs, pages, gave := map[string]bool{}, map[string]int{}, map[string]int{}, map[string]int{}
+		texts := map[string]bool{help.Norm(m.Text): true}
+		for _, r := range g.rows {
+			m.Asks = append(m.Asks, r.id)
+			m.Why[r.why]++
+			whose[r.whose] = true
+			langs[r.lang]++
+			if r.page != "" {
+				pages[r.page]++
+			}
+			for _, e := range r.gave {
+				gave[e]++
+			}
+			if r.note != "" && len(m.Notes) < 5 {
+				m.Notes = append(m.Notes, r.note)
+			}
+			if n := help.Norm(r.text); !texts[n] && len(m.Also) < 5 {
+				texts[n] = true
+				m.Also = append(m.Also, r.text)
+			}
+		}
+		m.Whose = len(whose)
+		m.Lang = mostOf(langs)
+		for _, p := range topOf(pages, 3) {
+			if t := help.PageOf(m.Side, p, "zh"); t != "" {
+				p = t + " (" + p + ")"
+			}
+			m.Pages = append(m.Pages, p)
+		}
+		for _, e := range topOf(gave, 3) {
+			m.Gave = append(m.Gave, a.helperRef(ctx, m.Side, e))
+		}
+		out = append(out, m)
+	}
+	return out, nil
+}
+
+func mostOf(m map[string]int) string {
+	if t := topOf(m, 1); len(t) > 0 {
+		return t[0]
+	}
+	return ""
+}
+
+func topOf(m map[string]int, n int) []string {
+	keys := make([]string, 0, len(m))
+	for k := range m {
+		keys = append(keys, k)
+	}
+	sort.Slice(keys, func(i, j int) bool {
+		if m[keys[i]] != m[keys[j]] {
+			return m[keys[i]] > m[keys[j]]
+		}
+		return keys[i] < keys[j]
+	})
+	if len(keys) > n {
+		keys = keys[:n]
+	}
+	return keys
+}
+
+// helperRef is an entry as the platform's page names it, in Chinese.
+func (a *App) helperRef(ctx context.Context, side, id string) HelperEntryRef {
+	r := HelperEntryRef{ID: id, Title: id}
+	if e := a.helperEntry(ctx, side, id); e != nil {
+		r.Title = help.TitleOf(e, "zh")
+	}
+	return r
+}
+
+// HelperIgnoreMisses: the platform looked at these and there is nothing to
+// do.
+func (a *App) HelperIgnoreMisses(ctx context.Context, asks []int64) (int, error) {
+	if len(asks) == 0 || len(asks) > helperMissRows {
+		return 0, ErrValidation("say which questions")
+	}
+	tag, err := a.DB.Exec(ctx, `UPDATE helper_asks SET handled = 'ignored' WHERE id = ANY($1) AND handled = ''`, asks)
+	if err != nil {
+		return 0, err
+	}
+	return int(tag.RowsAffected()), nil
+}
+
+// ---- 最难找的地方 ----
+
+// HelperHard is an entry people asked for (§13 item 3): how many asked and
+// what came of it. The more people had to ask, the more likely its button is
+// in a poor place.
+type HelperHard struct {
+	Side    string `json:"side"`
+	Entry   string `json:"entry"`
+	Title   string `json:"title"`
+	Where   string `json:"where"`
+	Kind    string `json:"kind"`
+	Asks    int    `json:"asks"`
+	People  int    `json:"people"`
+	Clicked int    `json:"clicked"`
+	Found   int    `json:"found"`
+	Down    int    `json:"down"`
+	Support int    `json:"support"`
+}
+
+// helperAbout: the entry a question was about, when it is known: the
+// model's first card, or the hit the browser opened at once.
+const helperAbout = `CASE WHEN via = 'model' AND kind = 'answer' THEN entries[1] WHEN local_why = 'sure' THEN local[1] END`
+
+// HelperHardest are the entries of the days asked for that the most people
+// had to ask for.
+func (a *App) HelperHardest(ctx context.Context, days int, side string) ([]HelperHard, error) {
+	days = helperDays(days)
+	rows, err := a.DB.Query(ctx, `SELECT side, about, count(*), count(DISTINCT COALESCE(account_kind || ':' || account_id, 'd:' || device)),
+			count(*) FILTER (WHERE result IN ('clicked', 'found')), count(*) FILTER (WHERE result = 'found'),
+			count(*) FILTER (WHERE feedback = 'down'), count(*) FILTER (WHERE result = 'support')
+		FROM (SELECT *, `+helperAbout+` AS about FROM helper_asks
+			WHERE created_at >= current_date - ($1::int - 1) AND ($2 = '' OR side = $2)) x
+		WHERE about IS NOT NULL GROUP BY 1, 2 ORDER BY 4 DESC, 3 DESC, 2 LIMIT 50`, days, side)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []HelperHard{}
+	for rows.Next() {
+		var h HelperHard
+		if err := rows.Scan(&h.Side, &h.Entry, &h.Asks, &h.People, &h.Clicked, &h.Found, &h.Down, &h.Support); err != nil {
+			return nil, err
+		}
+		h.Title = h.Entry
+		if e := a.helperEntry(ctx, h.Side, h.Entry); e != nil {
+			h.Title, h.Where, h.Kind = help.TitleOf(e, "zh"), help.WhereOf(e, "zh"), e.Kind
+		}
+		out = append(out, h)
+	}
+	return out, rows.Err()
+}
+
+// HelperAsked is how people asked for an entry (the veiled words, the
+// newest first, while they are kept).
+func (a *App) HelperAsked(ctx context.Context, days int, side, entry string) ([]string, error) {
+	days = helperDays(days)
+	rows, err := a.DB.Query(ctx, `SELECT text_veiled FROM helper_asks
+		WHERE created_at >= current_date - ($1::int - 1) AND side = $2 AND `+helperAbout+` = $3 AND text_veiled <> ''
+		ORDER BY created_at DESC LIMIT 200`, days, side, entry)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out, seen := []string{}, map[string]bool{}
+	for rows.Next() {
+		var s string
+		if err := rows.Scan(&s); err != nil {
+			return nil, err
+		}
+		if n := help.Norm(s); !seen[n] && len(out) < 20 {
+			seen[n] = true
+			out = append(out, s)
+		}
+	}
+	return out, rows.Err()
+}
+
+// ---- 同义词和答案 (§11.4, ZS28) ----
+
+// HelperWord is a word the platform added to an entry.
+type HelperWord struct {
+	ID        int64     `json:"id"`
+	Side      string    `json:"side"`
+	Entry     string    `json:"entry"`
+	Title     string    `json:"title"`
+	Lang      string    `json:"lang"`
+	Word      string    `json:"word"`
+	By        string    `json:"by"`
+	CreatedAt time.Time `json:"created_at"`
+}
+
+// HelperWordIn is a word to add; Asks: the questions it came from (没找到的
+// 问题), done with by it.
+type HelperWordIn struct {
+	Side  string  `json:"side"`
+	Entry string  `json:"entry"`
+	Lang  string  `json:"lang"`
+	Word  string  `json:"word"`
+	Asks  []int64 `json:"asks"`
+}
+
+const helperMaxWord = 60
+
+var errHelperWordThere = Err(http.StatusConflict, "HELPER_WORD_THERE", "that entry has this word already")
+
+// HelperAddWord adds a word to an entry of the files (the platform's own
+// entries have their words on them).
+func (a *App) HelperAddWord(ctx context.Context, by int64, in HelperWordIn) (*HelperWord, error) {
+	word := strings.Join(strings.Fields(strings.ToValidUTF8(in.Word, "")), " ")
+	if word == "" || utf8.RuneCountInString(word) > helperMaxWord {
+		return nil, ErrValidation("a word is 1 to 60 characters")
+	}
+	if !slices.Contains(help.Langs, in.Lang) {
+		return nil, ErrValidation("lang is one of the app's languages")
+	}
+	e := help.EntryOf(in.Side, in.Entry)
+	if e == nil {
+		return nil, ErrValidation("entry is one of that side's catalog")
+	}
+	for _, w := range e.Words[in.Lang] {
+		if help.Norm(w) == help.Norm(word) {
+			return nil, errHelperWordThere
+		}
+	}
+	tx, err := a.DB.Begin(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback(ctx)
+	out := &HelperWord{Side: in.Side, Entry: in.Entry, Lang: in.Lang, Word: word, Title: help.TitleOf(e, "zh")}
+	err = tx.QueryRow(ctx, `INSERT INTO helper_words (side, entry_id, lang, word, by_admin) VALUES ($1, $2, $3, $4, $5)
+		RETURNING id, created_at, COALESCE((SELECT display_name FROM users WHERE id = $5), '')`, in.Side, in.Entry, in.Lang, word, nullID(by)).Scan(&out.ID, &out.CreatedAt, &out.By)
+	if isUnique(err, "") {
+		return nil, errHelperWordThere
+	}
+	if err != nil {
+		return nil, err
+	}
+	if err := helperHandled(ctx, tx, in.Asks, "word"); err != nil {
+		return nil, err
+	}
+	if err := a.helperSaved(ctx, tx); err != nil {
+		return nil, err
+	}
+	return out, a.helperCommit(ctx, tx)
+}
+
+func helperHandled(ctx context.Context, q Querier, asks []int64, how string) error {
+	if len(asks) == 0 {
+		return nil
+	}
+	if len(asks) > helperMissRows {
+		return ErrValidation("too many questions")
+	}
+	_, err := q.Exec(ctx, `UPDATE helper_asks SET handled = $2 WHERE id = ANY($1) AND handled = ''`, asks, how)
+	return err
+}
+
+// HelperDropWord takes a word away.
+func (a *App) HelperDropWord(ctx context.Context, id int64) error {
+	tx, err := a.DB.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(ctx)
+	tag, err := tx.Exec(ctx, `DELETE FROM helper_words WHERE id = $1`, id)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 0 {
+		return ErrNotFound
+	}
+	if err := a.helperSaved(ctx, tx); err != nil {
+		return err
+	}
+	return a.helperCommit(ctx, tx)
+}
+
+// HelperCard is one of the platform's answers or "没有" (§11.4): a title
+// and a sentence by language, its words, the entries it points to.
+type HelperCard struct {
+	ID      int64               `json:"id"`
+	EntryID string              `json:"entry_id"`
+	Side    string              `json:"side"`
+	Kind    string              `json:"kind"` // answer, none
+	Title   map[string]string   `json:"title"`
+	Say     map[string]string   `json:"say"`
+	Words   map[string][]string `json:"words"`
+	Related []HelperEntryRef    `json:"related"`
+	Kinds   []string            `json:"kinds"`
+	By      string              `json:"by"`
+	// Asked: how many questions of the last 30 days it answered
+	Asked     int       `json:"asked"`
+	CreatedAt time.Time `json:"created_at"`
+	UpdatedAt time.Time `json:"updated_at"`
+}
+
+func (c *HelperCard) entry() help.Entry {
+	e := help.Entry{ID: c.EntryID, Kind: help.KFAQ, Title: help.Text(c.Title), Words: c.Words}
+	if c.Kind == "none" {
+		e.Kind = help.KNone
+	}
+	if len(c.Say) > 0 {
+		e.Say = help.Text(c.Say)
+	}
+	for _, r := range c.Related {
+		e.Related = append(e.Related, r.ID)
+	}
+	if len(c.Kinds) > 0 {
+		e.For = &help.For{Kinds: c.Kinds}
+	}
+	if e.Words == nil {
+		e.Words = map[string][]string{}
+	}
+	return e
+}
+
+// helperCards are the platform's cards, of one side or all.
+func (a *App) helperCards(ctx context.Context, side string) ([]*HelperCard, error) {
+	rows, err := a.DB.Query(ctx, `SELECT c.id, c.side, c.kind, c.title, c.say, c.words, c.related, c.kinds, COALESCE(u.display_name, ''), c.created_at, c.updated_at
+		FROM helper_cards c LEFT JOIN users u ON u.id = c.by_admin WHERE $1 = '' OR c.side = $1 ORDER BY c.side, c.id`, side)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []*HelperCard{}
+	for rows.Next() {
+		c := &HelperCard{}
+		var title, say, words []byte
+		var related []string
+		if err := rows.Scan(&c.ID, &c.Side, &c.Kind, &title, &say, &words, &related, &c.Kinds, &c.By, &c.CreatedAt, &c.UpdatedAt); err != nil {
+			return nil, err
+		}
+		_ = json.Unmarshal(title, &c.Title)
+		_ = json.Unmarshal(say, &c.Say)
+		_ = json.Unmarshal(words, &c.Words)
+		c.EntryID = help.PlatformID(c.Side, c.ID)
+		c.Related = []HelperEntryRef{}
+		for _, r := range related {
+			ref := HelperEntryRef{ID: r, Title: r}
+			if e := help.EntryOf(c.Side, r); e != nil {
+				ref.Title = help.TitleOf(e, "zh")
+			}
+			c.Related = append(c.Related, ref)
+		}
+		out = append(out, c)
+	}
+	return out, rows.Err()
+}
+
+// HelperCardIn is a card to write or change. Related are entries of the
+// side's files; Asks: the questions it came from (没找到的问题).
+type HelperCardIn struct {
+	Side    string              `json:"side"`
+	Kind    string              `json:"kind"`
+	Title   map[string]string   `json:"title"`
+	Say     map[string]string   `json:"say"`
+	Words   map[string][]string `json:"words"`
+	Related []string            `json:"related"`
+	Kinds   []string            `json:"kinds"`
+	Asks    []int64             `json:"asks"`
+}
+
+const (
+	helperMaxTitle   = 40
+	helperMaxSay     = 200
+	helperMaxRelated = 5
+	helperMaxWords   = 30
+)
+
+// cleanCard checks a card and puts it in order.
+func cleanCard(in *HelperCardIn) error {
+	if !slices.Contains(help.Sides, in.Side) {
+		return ErrValidation("side is one of customer, merchant, hq, work")
+	}
+	if in.Kind != "answer" && in.Kind != "none" {
+		return ErrValidation("kind is answer or none")
+	}
+	clean := func(m map[string]string, max int, what string) (map[string]string, error) {
+		out := map[string]string{}
+		for l, s := range m {
+			s = strings.TrimSpace(strings.ToValidUTF8(s, ""))
+			if s == "" {
+				continue
+			}
+			if !slices.Contains(help.Langs, l) {
+				return nil, ErrValidation(what + " is by the app's languages")
+			}
+			if utf8.RuneCountInString(s) > max {
+				return nil, ErrValidation(what + " is at most " + strconv.Itoa(max) + " characters")
+			}
+			out[l] = s
+		}
+		return out, nil
+	}
+	var err error
+	if in.Title, err = clean(in.Title, helperMaxTitle, "the title"); err != nil {
+		return err
+	}
+	if in.Title["zh"] == "" {
+		return ErrValidation("a card has its title in Chinese")
+	}
+	if in.Say, err = clean(in.Say, helperMaxSay, "what it says"); err != nil {
+		return err
+	}
+	if in.Say["zh"] == "" {
+		return ErrValidation("a card says something in Chinese")
+	}
+	words, n := map[string][]string{}, 0
+	for l, ws := range in.Words {
+		if !slices.Contains(help.Langs, l) {
+			return ErrValidation("words are by the app's languages")
+		}
+		for _, w := range ws {
+			w = strings.Join(strings.Fields(strings.ToValidUTF8(w, "")), " ")
+			if w == "" || sameWordIn(words[l], w) {
+				continue
+			}
+			if utf8.RuneCountInString(w) > helperMaxWord {
+				return ErrValidation("a word is at most 60 characters")
+			}
+			words[l] = append(words[l], w)
+			n++
+		}
+	}
+	if n > helperMaxWords {
+		return ErrValidation("a card has at most 30 words")
+	}
+	in.Words = words
+	var related []string
+	for _, r := range in.Related {
+		if help.EntryOf(in.Side, r) == nil {
+			return ErrValidation("related are entries of that side's catalog")
+		}
+		if !slices.Contains(related, r) {
+			related = append(related, r)
+		}
+	}
+	if len(related) > helperMaxRelated {
+		return ErrValidation("a card points to at most 5 entries")
+	}
+	if in.Kind == "answer" && len(related) == 0 {
+		return ErrValidation("an answer points to at least one entry")
+	}
+	in.Related = related
+	if in.Related == nil {
+		in.Related = []string{}
+	}
+	var kinds []string
+	for _, k := range in.Kinds {
+		if !help.IsStoreKind(k) || (in.Side != "merchant" && in.Side != "hq") {
+			return ErrValidation("kinds are kinds of store, on the back office's sides")
+		}
+		if !slices.Contains(kinds, k) {
+			kinds = append(kinds, k)
+		}
+	}
+	in.Kinds = kinds
+	if in.Kinds == nil {
+		in.Kinds = []string{}
+	}
+	return nil
+}
+
+func sameWordIn(ws []string, w string) bool {
+	for _, x := range ws {
+		if help.Norm(x) == help.Norm(w) {
+			return true
+		}
+	}
+	return false
+}
+
+// helperTranslate fills the languages a card left empty, from the Chinese,
+// when the platform has a translation service; what it cannot is left to
+// the browser (English, else Chinese).
+func (a *App) helperTranslate(ctx context.Context, in *HelperCardIn) {
+	tr := a.translator()
+	if tr == nil {
+		return
+	}
+	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
+	defer cancel()
+	for _, l := range help.Langs {
+		if l == "zh" || (in.Title[l] != "" && in.Say[l] != "") {
+			continue
+		}
+		got, err := tr.Translate(ctx, "zh", l, []string{in.Title["zh"], in.Say["zh"]})
+		if err != nil || len(got) != 2 {
+			continue
+		}
+		if in.Title[l] == "" && strings.TrimSpace(got[0]) != "" {
+			in.Title[l] = strings.TrimSpace(got[0])
+		}
+		if in.Say[l] == "" && strings.TrimSpace(got[1]) != "" {
+			in.Say[l] = strings.TrimSpace(got[1])
+		}
+	}
+}
+
+// HelperSaveCard writes a card (id 0) or changes one.
+func (a *App) HelperSaveCard(ctx context.Context, by, id int64, in HelperCardIn) (*HelperCard, error) {
+	if err := cleanCard(&in); err != nil {
+		return nil, err
+	}
+	a.helperTranslate(ctx, &in)
+	title, _ := json.Marshal(in.Title)
+	say, _ := json.Marshal(in.Say)
+	words, _ := json.Marshal(in.Words)
+	tx, err := a.DB.Begin(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback(ctx)
+	if id == 0 {
+		err = tx.QueryRow(ctx, `INSERT INTO helper_cards (side, kind, title, say, words, related, kinds, by_admin) VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING id`,
+			in.Side, in.Kind, title, say, words, in.Related, in.Kinds, nullID(by)).Scan(&id)
+	} else {
+		// a card keeps its side: its id is in people's browsers by it
+		var tag interface{ RowsAffected() int64 }
+		tag, err = tx.Exec(ctx, `UPDATE helper_cards SET kind=$3, title=$4, say=$5, words=$6, related=$7, kinds=$8, by_admin=$9, updated_at=now()
+			WHERE id=$1 AND side=$2`, id, in.Side, in.Kind, title, say, words, in.Related, in.Kinds, nullID(by))
+		if err == nil && tag.RowsAffected() == 0 {
+			err = ErrNotFound
+		}
+	}
+	if err != nil {
+		return nil, err
+	}
+	if err := helperHandled(ctx, tx, in.Asks, "card"); err != nil {
+		return nil, err
+	}
+	if err := a.helperSaved(ctx, tx); err != nil {
+		return nil, err
+	}
+	if err := a.helperCommit(ctx, tx); err != nil {
+		return nil, err
+	}
+	cards, err := a.helperCards(ctx, in.Side)
+	if err != nil {
+		return nil, err
+	}
+	for _, c := range cards {
+		if c.ID == id {
+			return c, nil
+		}
+	}
+	return nil, ErrNotFound
+}
+
+// HelperDropCard takes a card away.
+func (a *App) HelperDropCard(ctx context.Context, id int64) error {
+	tx, err := a.DB.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(ctx)
+	tag, err := tx.Exec(ctx, `DELETE FROM helper_cards WHERE id = $1`, id)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 0 {
+		return ErrNotFound
+	}
+	if err := a.helperSaved(ctx, tx); err != nil {
+		return err
+	}
+	return a.helperCommit(ctx, tx)
+}
+
+// HelperPlatformAdded is the 同义词和答案 tab: the platform's words and cards.
+type HelperPlatformAdded struct {
+	Words []HelperWord    `json:"words"`
+	Cards []*HelperCard   `json:"cards"`
+	Kinds []string        `json:"kinds"`
+	Langs []string        `json:"langs"`
+	Pick  []HelperPickRow `json:"entries"`
+}
+
+// HelperPickRow is an entry the platform can point to.
+type HelperPickRow struct {
+	ID    string `json:"id"`
+	Kind  string `json:"kind"`
+	Title string `json:"title"`
+	Where string `json:"where"`
+}
+
+// HelperAdded is what the platform added on a side (all sides when "").
+func (a *App) HelperAdded(ctx context.Context, side string) (*HelperPlatformAdded, error) {
+	if side != "" && !slices.Contains(help.Sides, side) {
+		return nil, ErrValidation("side is one of customer, merchant, hq, work")
+	}
+	out := &HelperPlatformAdded{Words: []HelperWord{}, Langs: help.Langs, Kinds: help.StoreKinds(), Pick: []HelperPickRow{}}
+	rows, err := a.DB.Query(ctx, `SELECT w.id, w.side, w.entry_id, w.lang, w.word, COALESCE(u.display_name, ''), w.created_at
+		FROM helper_words w LEFT JOIN users u ON u.id = w.by_admin WHERE $1 = '' OR w.side = $1 ORDER BY w.created_at DESC, w.id DESC`, side)
+	if err != nil {
+		return nil, err
+	}
+	for rows.Next() {
+		var w HelperWord
+		if err := rows.Scan(&w.ID, &w.Side, &w.Entry, &w.Lang, &w.Word, &w.By, &w.CreatedAt); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		w.Title = w.Entry
+		if e := help.EntryOf(w.Side, w.Entry); e != nil {
+			w.Title = help.TitleOf(e, "zh")
+		}
+		out.Words = append(out.Words, w)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	if out.Cards, err = a.helperCards(ctx, side); err != nil {
+		return nil, err
+	}
+	// how many questions each card answered: the browser opened it at once,
+	// or the model gave it
+	asked := map[string]int{}
+	crow, err := a.DB.Query(ctx, `SELECT side, about, count(*) FROM (SELECT side, `+helperAbout+` AS about FROM helper_asks
+		WHERE created_at >= current_date - 29) x WHERE about LIKE '_.pf.%' GROUP BY 1, 2`)
+	if err != nil {
+		return nil, err
+	}
+	for crow.Next() {
+		var s, e string
+		var n int
+		if err := crow.Scan(&s, &e, &n); err != nil {
+			crow.Close()
+			return nil, err
+		}
+		asked[s+" "+e] = n
+	}
+	crow.Close()
+	for _, c := range out.Cards {
+		c.Asked = asked[c.Side+" "+c.EntryID]
+	}
+	if side != "" {
+		s, err := help.Catalog(side)
+		if err != nil {
+			return nil, err
+		}
+		for i := range s.Entries {
+			e := &s.Entries[i]
+			out.Pick = append(out.Pick, HelperPickRow{ID: e.ID, Kind: e.Kind, Title: help.TitleOf(e, "zh"), Where: help.WhereOf(e, "zh")})
+		}
+	}
+	return out, nil
+}
+
+// ---- 提示 (§12.9, ZS47) ----
+
+// HelperTipStats is a tip of the files and how it did.
+type HelperTipStats struct {
+	ID    string `json:"id"`
+	Side  string `json:"side"`
+	Page  string `json:"page"`
+	Kind  string `json:"kind"`
+	Text  string `json:"text"`
+	Go    string `json:"go"`
+	GoTo  string `json:"go_title"`
+	From  string `json:"from"`
+	Shown int    `json:"shown"`
+	// clicked: its button; ok: 知道了; ignored: nobody answered; never: ×
+	Clicked int `json:"clicked"`
+	OK      int `json:"ok"`
+	Ignored int `json:"ignored"`
+	Never   int `json:"never"`
+	Quieted int `json:"quieted"`
+	// Paused: by ZS47 (auto) or by hand, and the counts that paused it
+	Paused   bool       `json:"paused"`
+	Auto     bool       `json:"auto"`
+	PausedAt *time.Time `json:"paused_at,omitempty"`
+	PausedBy string     `json:"paused_by,omitempty"`
+}
+
+// HelperTipRules: ZS47's numbers, for the page to say.
+type HelperTipRules struct {
+	Shown   int     `json:"shown"`
+	Ignored float64 `json:"ignored"`
+}
+
+// HelperTips is every tip of the files (of a side, or all) with what came of
+// it in the days asked for, the least heard first.
+func (a *App) HelperTips(ctx context.Context, days int, side string) ([]HelperTipStats, error) {
+	days = helperDays(days)
+	got := map[string]*HelperTipStats{}
+	var out []HelperTipStats
+	sides := help.Sides
+	if side != "" {
+		if !slices.Contains(help.Sides, side) {
+			return nil, ErrValidation("side is one of customer, merchant, hq, work")
+		}
+		sides = []string{side}
+	}
+	for _, s := range sides {
+		tips, err := help.TipsOf(s)
+		if err != nil {
+			return nil, err
+		}
+		for _, t := range tips {
+			st := HelperTipStats{ID: t.ID, Side: s, Page: t.Page, Kind: t.Kind, Text: help.In(help.Text{"key": t.Text}, "zh"), Go: t.Go, From: t.From}
+			if e := help.EntryOf(s, t.Go); e != nil {
+				st.GoTo = help.TitleOf(e, "zh")
+			}
+			out = append(out, st)
+		}
+	}
+	for i := range out {
+		got[out[i].ID] = &out[i]
+	}
+	rows, err := a.DB.Query(ctx, `SELECT tip_id, sum(shown), sum(clicked), sum(ok), sum(ignored), sum(never), sum(quieted)
+		FROM helper_tip_daily WHERE day >= current_date - ($1::int - 1) GROUP BY 1`, days)
+	if err != nil {
+		return nil, err
+	}
+	for rows.Next() {
+		var id string
+		var x HelperTipStats
+		if err := rows.Scan(&id, &x.Shown, &x.Clicked, &x.OK, &x.Ignored, &x.Never, &x.Quieted); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		if t := got[id]; t != nil {
+			t.Shown, t.Clicked, t.OK, t.Ignored, t.Never, t.Quieted = x.Shown, x.Clicked, x.OK, x.Ignored, x.Never, x.Quieted
+		}
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	prow, err := a.DB.Query(ctx, `SELECT p.tip_id, p.auto, p.created_at, COALESCE(u.display_name, '') FROM helper_tip_paused p LEFT JOIN users u ON u.id = p.by_admin`)
+	if err != nil {
+		return nil, err
+	}
+	defer prow.Close()
+	for prow.Next() {
+		var id, by string
+		var auto bool
+		var at time.Time
+		if err := prow.Scan(&id, &auto, &at, &by); err != nil {
+			return nil, err
+		}
+		if t := got[id]; t != nil {
+			t.Paused, t.Auto, t.PausedAt, t.PausedBy = true, auto, &at, by
+		}
+	}
+	if err := prow.Err(); err != nil {
+		return nil, err
+	}
+	rate := func(t HelperTipStats) float64 {
+		if t.Shown == 0 {
+			return -1
+		}
+		return float64(t.Ignored) / float64(t.Shown)
+	}
+	sort.SliceStable(out, func(i, j int) bool {
+		if out[i].Auto != out[j].Auto {
+			return out[i].Auto
+		}
+		if ri, rj := rate(out[i]), rate(out[j]); ri != rj {
+			return ri > rj
+		}
+		return out[i].Shown > out[j].Shown
+	})
+	if out == nil {
+		out = []HelperTipStats{}
+	}
+	return out, nil
+}
+
+// HelperPauseTip pauses a tip by hand, or (paused false) says it again:
+// ZS47 then counts from that day.
+func (a *App) HelperPauseTip(ctx context.Context, by int64, tip string, paused bool) error {
+	if !help.IsTip(tip) || tip == help.StuckTip {
+		return ErrValidation("no such tip")
+	}
+	tx, err := a.DB.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(ctx)
+	if paused {
+		_, err = tx.Exec(ctx, `INSERT INTO helper_tip_paused (tip_id, auto, by_admin) VALUES ($1, false, $2)
+			ON CONFLICT (tip_id) DO UPDATE SET auto = false, by_admin = $2, created_at = now()`, tip, nullID(by))
+	} else {
+		var tag interface{ RowsAffected() int64 }
+		tag, err = tx.Exec(ctx, `DELETE FROM helper_tip_paused WHERE tip_id = $1`, tip)
+		if err == nil && tag.RowsAffected() > 0 {
+			_, err = tx.Exec(ctx, `INSERT INTO helper_tip_counted (tip_id, since) VALUES ($1, current_date)
+				ON CONFLICT (tip_id) DO UPDATE SET since = current_date`, tip)
+		}
+	}
+	if err != nil {
+		return err
+	}
+	if err := a.helperSaved(ctx, tx); err != nil {
+		return err
+	}
+	return a.helperCommit(ctx, tx)
+}
+
+// ZS47: a tip shown more than this many times since it was last let go,
+// more than this share of them heard by nobody, is paused.
+const (
+	TipPauseShown   = 200
+	TipPauseIgnored = 0.8
+)
+
+// countTip adds a tip's outcome to its day, and pauses it by ZS47 when
+// nobody heard it once too often.
+// It says whether it paused it.
+func (a *App) countTip(ctx context.Context, tx pgx.Tx, tip, outcome string, quieted bool) (bool, error) {
+	col := map[string]string{"shown": "shown", "clicked": "clicked", "ok": "ok", "ignored": "ignored", "never": "never"}[outcome]
+	if col == "" {
+		return false, nil
+	}
+	q := 0
+	if quieted {
+		q = 1
+	}
+	if _, err := tx.Exec(ctx, `INSERT INTO helper_tip_daily (day, tip_id, `+col+`, quieted) VALUES (current_date, $1, 1, $2)
+		ON CONFLICT (day, tip_id) DO UPDATE SET `+col+` = helper_tip_daily.`+col+` + 1, quieted = helper_tip_daily.quieted + $2`, tip, q); err != nil {
+		return false, err
+	}
+	if outcome != "ignored" || tip == help.StuckTip {
+		return false, nil
+	}
+	var shown, ignored int
+	if err := tx.QueryRow(ctx, `SELECT COALESCE(sum(shown), 0), COALESCE(sum(ignored), 0) FROM helper_tip_daily
+		WHERE tip_id = $1 AND day >= COALESCE((SELECT since FROM helper_tip_counted WHERE tip_id = $1), '-infinity'::date)`, tip).Scan(&shown, &ignored); err != nil {
+		return false, err
+	}
+	if shown <= TipPauseShown || float64(ignored) <= TipPauseIgnored*float64(shown) {
+		return false, nil
+	}
+	tag, err := tx.Exec(ctx, `INSERT INTO helper_tip_paused (tip_id, auto, shown, ignored) VALUES ($1, true, $2, $3) ON CONFLICT DO NOTHING`, tip, shown, ignored)
+	if err != nil || tag.RowsAffected() == 0 {
+		return false, err
+	}
+	return true, a.helperSaved(ctx, tx)
+}

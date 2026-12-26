@@ -431,6 +431,9 @@ func checkEntry(side string, e *Entry, ids map[string]*Entry, add func(string, s
 	if !idRe.MatchString(e.ID) || !strings.HasPrefix(e.ID, prefix[side]) {
 		add(e.ID, "id must be %s<name>, lower case", prefix[side])
 	}
+	if strings.HasPrefix(e.ID, prefix[side]+"pf.") {
+		add(e.ID, "%spf. is the platform's own entries' (platform.go)", prefix[side])
+	}
 	if !slices.Contains(kinds, e.Kind) {
 		add(e.ID, "kind %q is not one of %v", e.Kind, kinds)
 	}

@@ -53,8 +53,8 @@ review-prs:
 # `cd web && node scripts/i18n.mjs help` 写进 internal/help/texts.json。小河马的提示（internal/help/tips/*.json，12.5 节）
 # 也在这里查。CI 里 Go 的几条跟后端整包跑，网页的 helper*.test.mjs 在 web 那一步按名字单独跑（不进 package.json 的 test 清单，免得和别的 PR 加测试撞同一行），i18n 那条跟 npm test 跑。
 help-check:
-	go test -count=1 -v -run 'TestHelpCatalog|TestRoutesOfTheRouter|TestEverySideLoads|TestCheckCatches' ./internal/help/
-	cd web && node --test tests/helpersearch.test.mjs && node --test tests/helperidle.test.mjs && node --test --test-name-pattern='helper names' tests/i18n.test.mjs
+	go test -count=1 -v -run 'TestHelpCatalog|TestRoutesOfTheRouter|TestEverySideLoads|TestCheckCatches|TestOverlay' ./internal/help/
+	cd web && node --test tests/helpersearch.test.mjs && node --test tests/helperidle.test.mjs && node --test tests/helperadmin.test.mjs && node --test --test-name-pattern='helper names' tests/i18n.test.mjs
 
 # 店铺模板（docs/STORE_THEME_API.md）：新增或改模板必须 make theme-check 全过，PR 写“模板检查”一节。
 #   make theme-check [THEME=gallery]          第 ①–④ 关：先看模板的文件（theme.json、配色对比度、文案、只用 SDK、金额不自己算、体积、版本号：MB1–MB7、MB11、MB12、MB14），

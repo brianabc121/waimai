@@ -100,6 +100,7 @@ func TestCheckCatches(t *testing.T) {
 		"no title":            {ID: "m.p.v", Label: "menu_admin", Title: Text{"zh": "商品", "en": "Items"}},
 		"1 to 6 steps":        {ID: "m.h.a", Kind: KHowTo, Page: "/merchant/menu"},
 		"is not an entry":     {ID: "m.p.u", Related: []string{"m.p.nobody"}},
+		"platform's own":      {ID: "m.pf.1"},
 	}
 	for want, e := range cases {
 		var got []string

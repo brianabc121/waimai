@@ -56,10 +56,10 @@ func (a *App) HelperSwitchesFor(side string) HelperSwitches {
 	return HelperSwitches{On: on != "false", Look: look, Tips: lim}
 }
 
-// HelperCatalog: one side's catalog as it is served, with the version the
-// browser keeps it by.
-func (a *App) HelperCatalog(side string) ([]byte, string, error) {
-	b, v, err := help.JSON(side)
+// HelperCatalog: one side's catalog as it is served, with what the platform
+// added (helper_admin.go), and the version the browser keeps it by.
+func (a *App) HelperCatalog(ctx context.Context, side string) ([]byte, string, error) {
+	b, v, err := help.JSONWith(a.helperOverlay(ctx), side)
 	if errors.Is(err, help.ErrNoSide) {
 		return nil, "", ErrValidation("side is one of customer, merchant, hq, work")
 	}

@@ -160,7 +160,8 @@ const (
 
 // HelperAsk answers a question.
 func (a *App) HelperAsk(ctx context.Context, w HelperAsker, in HelperAskIn) (*HelperAnswer, error) {
-	side, err := help.Catalog(in.Side)
+	ov := a.helperOverlay(ctx)
+	entries, err := help.EntriesIn(ov, in.Side)
 	if err != nil {
 		return nil, ErrValidation("side is one of customer, merchant, hq, work")
 	}
@@ -180,7 +181,7 @@ func (a *App) HelperAsk(ctx context.Context, w HelperAsker, in HelperAskIn) (*He
 		page = ""
 	}
 	ids := map[string]bool{}
-	for _, e := range side.Entries {
+	for _, e := range entries {
 		ids[e.ID] = true
 	}
 	var local []string
@@ -205,9 +206,12 @@ func (a *App) HelperAsk(ctx context.Context, w HelperAsker, in HelperAskIn) (*He
 		who, account = w.Kind, w.ID
 	}
 	var id int64
-	err = a.DB.QueryRow(ctx, `INSERT INTO helper_asks (side, account_kind, account_id, device, merchant_id, branch_id, lang, page, text_veiled, follows, via, local_why)
-		VALUES ($1, $2, $3, $4, COALESCE($5, (SELECT merchant_id FROM branches WHERE id = $6)), $6, $7, $8, $9, $10, 'local', $11) RETURNING id`,
-		in.Side, who, account, w.device(), nullID(w.MerchantID), nullID(w.BranchID), lang, page, veiled, nullID(follows), map[bool]string{true: "sure"}[in.Sure]).Scan(&id)
+	if local == nil {
+		local = []string{}
+	}
+	err = a.DB.QueryRow(ctx, `INSERT INTO helper_asks (side, account_kind, account_id, device, merchant_id, branch_id, lang, page, text_veiled, follows, via, local_why, local)
+		VALUES ($1, $2, $3, $4, COALESCE($5, (SELECT merchant_id FROM branches WHERE id = $6)), $6, $7, $8, $9, $10, 'local', $11, $12) RETURNING id`,
+		in.Side, who, account, w.device(), nullID(w.MerchantID), nullID(w.BranchID), lang, page, veiled, nullID(follows), map[bool]string{true: "sure"}[in.Sure], local).Scan(&id)
 	if err != nil {
 		return nil, err
 	}
@@ -236,9 +240,9 @@ func (a *App) HelperAsk(ctx context.Context, w HelperAsker, in HelperAskIn) (*He
 	// the candidates: the browser's hits, then the server's own
 	cands := []*help.Entry{}
 	for _, x := range local {
-		cands = append(cands, help.EntryOf(in.Side, x))
+		cands = append(cands, help.EntryIn(ov, in.Side, x))
 	}
-	for _, f := range help.Find(in.Side, q, lang, page, helperMaxCands) {
+	for _, f := range help.FindIn(ov, in.Side, q, lang, page, helperMaxCands) {
 		if len(cands) >= helperMaxCands {
 			break
 		}
@@ -425,7 +429,7 @@ func (a *App) helperHistory(ctx context.Context, w HelperAsker, follows int64) (
 			first = id
 		}
 		for i, e := range t.Entries {
-			if en := help.EntryOf(side, e); en != nil {
+			if en := a.helperEntry(ctx, side, e); en != nil {
 				t.Entries[i] = help.TitleOf(en, lang)
 			}
 		}

@@ -1,0 +1,35 @@
+// Run with: node --test tests/helperadmin.test.mjs
+// The helper's two settings with numbers in them, as the platform's page
+// reads and writes them (src/views/admin/helperLimits.ts, docs/HELPER_DESIGN.md
+// ZS24, ZS39, ZS44): what is not said is the default, the defaults are
+// written as nothing, and what the server reads comes back the same.
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { ASK_DEFAULT, TIP_DEFAULT, askLimits, askLimitsText, pct, tipLimits, tipLimitsText, wordsOf } from '../src/views/admin/helperLimits.ts'
+
+test('the model calls of a day', () => {
+  assert.deepEqual(askLimits(''), ASK_DEFAULT)
+  assert.deepEqual(askLimits('visitor:3 store:100'), { visitor: 3, customer: 20, staff: 50, store: 100 })
+  assert.deepEqual(askLimits('visitor:x nobody:4 customer:-1'), ASK_DEFAULT)
+  assert.equal(askLimitsText(ASK_DEFAULT), '')
+  assert.equal(askLimitsText({ ...ASK_DEFAULT, staff: 0 }), 'visitor:5 customer:20 staff:0 store:300')
+  assert.deepEqual(askLimits(askLimitsText({ visitor: 1, customer: 2, staff: 3, store: 4 })), { visitor: 1, customer: 2, staff: 3, store: 4 })
+})
+
+test('the tips: seconds still, minutes between, a day at most', () => {
+  assert.deepEqual(tipLimits(''), TIP_DEFAULT)
+  assert.deepEqual(tipLimits('idle:10,20,30').idle, [10, 20, 30])
+  assert.deepEqual(tipLimits('idle:10,20 day:1,1,1'), { ...TIP_DEFAULT, day: [1, 1, 1] })
+  assert.equal(tipLimitsText(tipLimits('')), '')
+  const l = tipLimits('')
+  l.gap[1] = 7
+  assert.equal(tipLimitsText(l), 'idle:20,30,45 gap:3,7,10 day:3,5,2')
+  // the default is not changed by it
+  assert.deepEqual(TIP_DEFAULT.gap, [3, 5, 10])
+})
+
+test('words in a box, and a share', () => {
+  assert.deepEqual(wordsOf('沽清，估清、 sold out\n\n86;'), ['沽清', '估清', 'sold out', '86'])
+  assert.equal(pct(1, 3), '33%')
+  assert.equal(pct(0, 0), '—')
+})
