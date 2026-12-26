@@ -198,3 +198,89 @@ func TestFollowOpsNotCounted(t *testing.T) {
 		t.Fatalf("the nightly check of the numbers: %d faults, %v", n, err)
 	}
 }
+
+// What an account of the platform writes (docs/OPS_API_DESIGN.md YY36, YY39),
+// for one who follows it from another city: mixed into 推荐 as anyone's they
+// follow is (docs/FOLLOW_DESIGN.md GS39), with where it is from under its
+// words, and on the page of following; of any five in 推荐 still one of the
+// platform's accounts at most; one who does not follow it does not see it.
+func TestFollowOpsPostsMixed(t *testing.T) {
+	a := need(t)
+	ctx := context.Background()
+	opsRules(t, func(r *app.OpsRules) { r.PostDay, r.CityPostDay, r.CheckDay = 10, 10, 0 })
+	_, far := opsPlace(t)
+	// the reader's city, of another country
+	p := newPlace(t)
+	s := newStore(t, false)
+	p.in(t, s, 0)
+	for range 2 {
+		p.in(t, newStore(t, false), 0.01)
+	}
+	p.mode(t, "open", "")
+	plaza := plazaOf(t, s)
+	communityRules(t, func(r *app.CommunityRules) { r.PostGapMinutes, r.NewHeld, r.New.Posts, r.Normal.Posts = 0, 0, 100, 100 })
+	k, _ := opsKey(t, app.OpsKeyInput{})
+	o := opsAccount(t, k, far, app.OpsAccountIn{})
+	ann, dan := eater(t, s), eater(t, s)
+	for i := range 12 {
+		post, err := customerPost(t, dan, s, "本城的动态 "+word("fo"))
+		noErr(t, err)
+		postAt(t, post.ID, time.Duration(i+1)*10*time.Minute)
+	}
+	var theirs []int64
+	for i := range 2 {
+		saved, err := a.OpsCreatePost(ctx, k, app.OpsPostIn{As: o.ID, Body: fresh("周末的夜市"), Source: app.OpsSourceRef{ID: ownSource(t)}})
+		noErr(t, err)
+		if saved.Status != "published" {
+			t.Fatalf("the account's post went out: %+v", saved)
+		}
+		postAt(t, saved.ID, time.Duration(i+1)*time.Hour)
+		theirs = append(theirs, saved.ID)
+	}
+	rec := func(who int64) (at []int, posts []app.FeedPost) {
+		t.Helper()
+		page, err := a.PlazaFeed(ctx, app.PostViewer{CustomerID: who}, plaza, app.PlazaQuery{})
+		noErr(t, err)
+		for i, fp := range page.Posts {
+			if fp.ID == theirs[0] || fp.ID == theirs[1] {
+				at = append(at, i)
+			}
+		}
+		return at, page.Posts
+	}
+	if at, _ := rec(ann); len(at) != 0 {
+		t.Fatalf("following nobody, nothing of the other city: %v", at)
+	}
+	_, err := a.FollowPerson(ctx, ann, o.Handle, "page", true)
+	noErr(t, err)
+	at, posts := rec(ann)
+	if len(at) == 0 {
+		t.Fatal("what the account she follows wrote is mixed in")
+	}
+	for i, n := range at {
+		fp := posts[n]
+		if !fp.Mix || fp.Src == nil || fp.Author.Ops == nil {
+			t.Fatalf("mixed in for whom she follows, with where it is from and whose it is: %+v", fp)
+		}
+		if i > 0 && n-at[i-1] < 5 {
+			t.Fatalf("of any five one of the platform's accounts at most: %v", at)
+		}
+	}
+	if at, _ := rec(dan); len(at) != 0 {
+		t.Fatalf("one who does not follow the account sees nothing of it: %v", at)
+	}
+	page, err := a.Following(ctx, app.PostViewer{CustomerID: ann}, app.FollowingQuery{})
+	noErr(t, err)
+	n := 0
+	for _, fp := range page.Posts {
+		if fp.ID == theirs[0] || fp.ID == theirs[1] {
+			n++
+			if fp.Src == nil {
+				t.Fatalf("with where it is from on the page of following: %+v", fp)
+			}
+		}
+	}
+	if n != 2 {
+		t.Fatalf("both of the account's on the page of following: %d", n)
+	}
+}

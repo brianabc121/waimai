@@ -124,7 +124,10 @@ async function saveRules() {
 }
 const groups: { g: string; keys: string[] }[] = [
   { g: 'accounts', keys: ['max', 'city_max'] }, { g: 'comments', keys: ['comment_day', 'comment_city_day', 'comment_gap', 'comment_post'] },
-  { g: 'follows', keys: ['follow_day', 'follow_max'] }, { g: 'calls', keys: ['read', 'write', 'running', 'daily'] },
+  { g: 'follows', keys: ['follow_day', 'follow_max'] },
+  { g: 'posts', keys: ['post_day', 'city_post_day', 'cap_from', 'cap_share', 'cap_info'] },
+  { g: 'checks', keys: ['check_first', 'check_share', 'check_day'] },
+  { g: 'calls', keys: ['read', 'write', 'running', 'daily'] },
 ]
 const rowOf = (k: string) => opsRuleRows.find(r => r.k === k)!
 

@@ -779,6 +779,10 @@ func (a *App) mayWrite(ctx context.Context, tx pgx.Tx, customerID int64, kind st
 			return nil, rules, errTooSoon(gap - time.Since(*last))
 		}
 	case "post", "video":
+		// an account of the platform's posts go by its own numbers (ops_posts.go, docs/OPS_API_DESIGN.md YY39)
+		if w.ops {
+			break
+		}
 		// (a video is for a post of the day: begun, its post follows, so the
 		// pause between two posts is for the post)
 		// a meetup's post, and a 晒一晒, counts when it goes to the feed (docs/MEETUP_DESIGN.md HZ13, HZ37);

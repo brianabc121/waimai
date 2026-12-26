@@ -52,7 +52,9 @@ export interface TgPlan {
   day: string; spent: number; clicks: number; paid: number; shows: number; stopped: boolean
 }
 // e: the brand's part of the quality, in hundredths; 0 below 3.5, when it cannot show
-export interface TgBrandPlan { brand_id: number; brand_name: string; rating: number | null; rating_made: boolean; e: number; chain: boolean; plan: TgPlan | null }
+// chain: an outlet of a head office brand, whose plan is the head office's;
+// outlets: on the head office's page, how many outlets deliver (§18.7)
+export interface TgBrandPlan { brand_id: number; brand_name: string; rating: number | null; rating_made: boolean; e: number; chain: boolean; outlets?: number; plan: TgPlan | null }
 export interface TgPlansPage {
   currency: string; timezone: string; country: string; on: boolean; available: number
   floor: TgFloor | null; coming: TgFloor | null; brands: TgBrandPlan[]
@@ -98,7 +100,7 @@ export const tgPart = (v: number) => v > 100 ? 'above' : v < 100 ? 'below' : 'av
 export const TG_REASONS = ['again', 'staff', 'fast', 'net', 'day_cap', 'budget', 'short', 'off'] as const
 // a click as the merchant reads it, never who clicked; the platform sees the viewer's and the network's hashes
 export interface TgClick {
-  id: number; plan_id: number; brand_id: number; brand_name: string; branch_id: number; merchant_name?: string; currency: string
+  id: number; plan_id: number; brand_id: number; brand_name: string; branch_id: number; store: string; merchant_name?: string; currency: string
   kind: TgKind; term: string; slot: number; bid: number; e: number; c: number; r: number; quality: number; next_score: number | null
   floor: number; price: number; charged: boolean; reason: string; booked: boolean; backed_at?: string; back_note: string; day: string; at: string
   viewer?: string; net?: string
@@ -255,7 +257,11 @@ extend({
   'tg.o.rating': ['评分 {v}', 'Rated {v}'], 'tg.o.rating_made': ['评价还少', 'Few reviews yet'],
   'tg.o.edit': ['改', 'Edit'], 'tg.o.new': ['开推广计划', 'Start a campaign'], 'tg.o.stop': ['关掉', 'Turn off'],
   'tg.o.stop_ask': ['关掉“{b}”的推广计划？马上不出广告，推广金不动。', 'Turn off the campaign of “{b}”? Its ads stop at once; your credit stays.'],
-  'tg.o.chain': ['连锁品牌的推广计划跟总部后台一起开放', 'Chain brands get their campaign with the head office pages'],
+  'tg.o.chain': ['总部品牌：推广计划由总部开，点击和花费在总部后台看', "A head office brand: its campaign is the head office's, its clicks and spending are read there"],
+  'tg.o.to_hq': ['去总部看', 'Open the head office'],
+  'tg.o.outlets': ['{n} 家分店', '{n} outlets'],
+  'tg.s.chain': ['总部开', 'Head office'],
+  'tg.hq.hint': ['这里是总部品牌的推广计划：一个品牌一个计划，广告卡用能送到顾客的最近一家分店，点击记在那家分店；推广金全商户一本。各店自己品牌的计划在各店后台。', "The head office brands' campaigns: one a brand, its ad the nearest outlet that delivers to the customer, each click kept at that outlet; the ads credit is one for the whole merchant. A store's own brands have their campaigns in the store's back office."],
   'tg.s.on': ['投放中', 'Running'], 'tg.s.off': ['已关', 'Off'], 'tg.s.paused': ['平台暂停', 'Paused by the platform'],
   'tg.s.stopped': ['今天预算花完', 'Budget spent today'], 'tg.s.short': ['推广金不够', 'Out of credit'], 'tg.s.low_rating': ['评分低于 3.5，不出', 'Rated below 3.5: not shown'],
   'tg.s.country_off': ['平台还没开放', 'Not open yet'], 'tg.s.none': ['没开', 'None'],
@@ -298,7 +304,7 @@ extend({
   'tg.e.TG_BID_LOW': ['出价不能低于底价 {v}', 'The bid cannot be below the floor of {v}'],
   'tg.e.TG_BUDGET_LOW': ['每日预算最少 {v}', 'The daily budget is at least {v}'],
   'tg.e.TG_NOT_HERE': ['平台还没在你所在的国家定底价，暂时开不了推广计划', 'The platform has not set a floor for your country yet'],
-  'tg.e.TG_CHAIN_LATER': ['连锁品牌的推广计划跟总部后台一起开放', 'Chain brands get their campaign with the head office pages'],
+  'tg.e.TG_CHAIN_HQ': ['总部品牌的推广计划只能在总部后台开', "A head office brand's campaign is opened at the head office"],
   'tg.e.TG_CURRENCY': ['门店换了币种，这个计划不能再改；先关掉它', 'The store changed its currency, so this campaign cannot change: turn it off'],
   'tg.cl.brand_all': ['所有品牌', 'All brands'], 'tg.cl.day': ['日期', 'Day'],
   'tg.cl.all': ['全部 {n}', 'All {n}'], 'tg.cl.paid': ['收费 {n}', 'Charged {n}'], 'tg.cl.free': ['不收钱 {n}', 'Not charged {n}'],

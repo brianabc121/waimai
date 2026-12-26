@@ -2592,4 +2592,10 @@ func TestPricingCheckSamplesTg(t *testing.T) {
 			t.Fatalf("TG-S14 q %d: %d points, hand-worked %d", q, got, want)
 		}
 	}
+	// TG-S17 (the head office's plan, TG8): 一品湘 3.00 × 1.00 = 300 at the
+	// 2nd place, F next 2.50 × 1.10 = 275: 275 ÷ 1.00 = 2.75 + 0.01 = 2.76,
+	// no more than the bid 3.00; two paid clicks 2.76 + 2.76 = 5.52
+	if p := TgPrice(27500, 100, 300, 100); p != 276 || 2*p != 552 {
+		t.Fatalf("TG-S17 pays %d, hand-worked 2.76", p)
+	}
 }

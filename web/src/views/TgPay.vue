@@ -12,15 +12,16 @@ import type { FeePayAccount } from '../fees'
 import { money, t, toMinor } from '../i18n'
 import { shrink } from '../photo'
 import { refused, stableKey } from '../retry'
-import { currentRole, session } from '../session'
+import { currentRole } from '../session'
 import { type TgTopup, tgError } from '../tg'
 import { fromInput, toInput } from './staff/time'
+import { useTgWhere } from '../tgWhere'
 
 const props = defineProps<{ currency: string; available: number; tz: string }>()
 const emit = defineEmits<{ close: [unsure: boolean]; sent: [TgTopup] }>()
 // the transfer's accounts and the screenshot go where the fees' do
-const store = `/merchant/branches/${session.branchId!}`
-const fees = `${store}/fees`
+const where = useTgWhere()
+const fees = where.fees
 const accounts = ref<FeePayAccount[] | null>(null)
 const picked = ref(0)
 const qr = ref('')
@@ -78,7 +79,7 @@ async function submit() {
   const body = { currency: props.currency, amount, account_id: picked.value, paid_at: at, ref_tail: f.ref.trim(), proof_id: f.proof, note: f.note.trim() }
   busy.value = true
   try {
-    const r = await post<{ topup: TgTopup }>(`${store}/tg/topups`, body, { 'Idempotency-Key': keys.for(body) })
+    const r = await post<{ topup: TgTopup }>(`${where.base}/topups`, body, { 'Idempotency-Key': keys.for(body) })
     keys.done()
     emit('sent', r.topup)
   } catch (e) { if (refused(e)) keys.done(); else unsure.value = true; error.value = tgError(e) } finally { busy.value = false }
@@ -102,7 +103,7 @@ async function submit() {
             <div class="grow">
               <div v-if="a.holder"><span class="muted small">{{ t('fw.p.holder') }}</span> <b>{{ a.holder }}</b></div>
               <div v-if="a.account_no"><span class="muted small">{{ t('fw.p.account_no') }}</span> <b class="no">{{ a.account_no }}</b></div>
-              <div v-if="currentRole()?.merchant_id" class="memo">{{ t('fw.p.memo', { m: 'M-' + currentRole()?.merchant_id }) }}</div>
+              <div v-if="where.hq || currentRole()?.merchant_id" class="memo">{{ t('fw.p.memo', { m: 'M-' + (where.hq || currentRole()?.merchant_id) }) }}</div>
               <div v-if="a.note" class="muted small">{{ a.note }}</div>
             </div>
             <img v-if="qr" :src="qr" alt="" class="qr" />

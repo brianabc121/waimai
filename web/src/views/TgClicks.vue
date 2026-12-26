@@ -11,11 +11,12 @@ import { computed, onMounted, reactive, ref } from 'vue'
 import { get, post } from '../api'
 import { money, t } from '../i18n'
 import { latest } from '../retry'
-import { session } from '../session'
 import { type TgBrandPlan, type TgClick, type TgClickList, type TgPlansPage, hundredths, tgError, tgScore, tgSum } from '../tg'
 import { clock, dayOf } from './staff/time'
+import { useTgWhere } from '../tgWhere'
 
-const base = `/merchant/branches/${session.branchId!}/tg`
+const where = useTgWhere()
+const base = where.base
 const brands = ref<TgBrandPlan[]>([])
 const tz = ref('Asia/Manila')
 const brand = ref(0), day = ref(''), show = ref<'all' | 'paid' | 'free'>('all')
@@ -103,7 +104,8 @@ function how(c: TgClick): string {
             <template v-for="c in rows" :key="c.id">
             <tr data-testid="tg-cl-row" :data-reason="c.reason || undefined" :data-charged="c.charged && !c.backed_at ? '1' : undefined"
               :data-appeal="c.appeal?.status" :class="{ free: !c.charged || c.backed_at }">
-              <td class="nowrap">{{ when(c.at) }}<div v-if="!brand && brands.length > 1" class="small muted">{{ c.brand_name }}</div></td>
+              <td class="nowrap">{{ when(c.at) }}<div v-if="!brand && brands.length > 1" class="small muted">{{ c.brand_name }}</div>
+                <div v-if="where.hq" class="small muted" data-testid="tg-cl-store">{{ c.store }}</div></td>
               <td class="nowrap">{{ c.kind === 'search' ? t('tg.cl.at_search', { w: c.term, n: c.slot }) : c.kind === 'services' ? t('tg.cl.at_services', { n: c.slot }) : t('tg.cl.at', { n: c.slot }) }}</td>
               <td class="r">{{ m(c.bid, c) }}</td>
               <td class="nowrap mono">{{ hundredths(c.quality) }} = {{ hundredths(c.e) }} × {{ hundredths(c.c) }} × {{ hundredths(c.r) }}</td>

@@ -183,3 +183,62 @@ func TestOpsAPI(t *testing.T) {
 	}
 	_ = app.OpsPerms
 }
+
+// The second batch's routes (docs/OPS_API_DESIGN.md §8, §13): the back
+// office registers the sources; a key with "post" reads them and writes.
+func TestOpsPostAPI(t *testing.T) {
+	ctx := context.Background()
+	var plaza int64
+	if err := a.DB.QueryRow(ctx, `SELECT coalesce(min(id), 0) FROM plazas`).Scan(&plaza); err != nil {
+		t.Fatal(err)
+	}
+	admin := opsAdminClient(t)
+	me := newClient(t)
+	admin.want(422, "VALIDATION", "POST", "/admin/ops/sources", map[string]any{"name": "某报", "kind": "licensed", "uses": "full"})
+	out := admin.want(200, "", "POST", "/admin/ops/sources", map[string]any{"name": uniq("商报"), "kind": "licensed", "uses": "summary",
+		"credit": "经 商报 授权", "license_note": "授权书在私有存储"})
+	sid := int64(out["source"].(map[string]any)["id"].(float64))
+	path := fmt.Sprintf("/admin/ops/sources/%d", sid)
+	admin.want(200, "", "PUT", path, map[string]any{"name": uniq("商报"), "kind": "licensed", "uses": "link", "license_note": "只能链接"})
+	admin.want(200, "", "POST", path+"/off", nil)
+	admin.want(404, "NOT_FOUND", "POST", path+"/sideways", nil)
+	list := admin.want(200, "", "GET", "/admin/ops/sources", nil)
+	if len(list["kinds"].([]any)) != len(app.OpsSourceKinds) || len(list["sources"].([]any)) < 2 {
+		t.Fatalf("the back office's sources: %v", list)
+	}
+	admin.want(200, "", "POST", path+"/on", nil)
+	admin.want(200, "", "GET", "/admin/ops/posts", nil)
+	if plaza != 0 {
+		admin.want(200, "", "GET", fmt.Sprintf("/admin/ops/plazas/%d/today", plaza), nil)
+	}
+
+	out = admin.want(201, "", "POST", "/admin/ops/keys", map[string]any{"name": uniq("发帖"), "perms": []string{"post"},
+		"allowed_ips": []string{me.ip}, "password": "password1"})
+	kid := int64(out["key"].(map[string]any)["id"].(float64))
+	t.Cleanup(func() {
+		_, _ = a.DB.Exec(context.Background(), `UPDATE ops_keys SET revoked_at = coalesce(revoked_at, now()) WHERE id=$1`, kid)
+	})
+	oc := &opsCall{t: t, ip: me.ip, token: out["token"].(string)}
+	_, got := oc.want(200, "", "GET", "/sources", nil)
+	found := false
+	for _, s := range got["sources"].([]any) {
+		m := s.(map[string]any)
+		found = found || int64(m["id"].(float64)) == sid
+		if m["license_note"] != nil {
+			t.Fatalf("a key does not read the licence: %v", m)
+		}
+	}
+	if !found {
+		t.Fatalf("the key's sources: %v", got)
+	}
+	if plaza != 0 {
+		oc.want(200, "", "GET", fmt.Sprintf("/plazas/%d/today", plaza), nil)
+	}
+	oc.want(422, "VALIDATION", "POST", "/posts", map[string]any{"as": 1, "body": "没有来源"}, "Idempotency-Key", uniq("i"))
+	oc.want(404, "ACCOUNT_NOT_FOUND", "POST", "/posts", map[string]any{"as": -1, "body": "x", "source": map[string]any{"id": sid}},
+		"Idempotency-Key", uniq("i"))
+	oc.want(404, "POST_NOT_FOUND", "PATCH", "/posts/999999999999", map[string]any{"body": "x"}, "Idempotency-Key", uniq("i"))
+	oc.want(404, "POST_NOT_FOUND", "DELETE", "/posts/999999999999", nil, "Idempotency-Key", uniq("i"))
+	// reading the plaza is another permission
+	oc.want(403, "KEY_NOT_ALLOWED", "GET", "/feed?plaza_id=1", nil)
+}

@@ -576,7 +576,9 @@ func (a *App) PlazaFeed(ctx context.Context, v PostViewer, plazaID int64, q Plaz
 		return out, nil
 	}
 	if v.CustomerID != 0 && q.Offset == 0 && !far {
-		if _, err := a.DB.Exec(ctx, `UPDATE community_profiles SET plaza_id=$2 WHERE customer_id=$1`, v.CustomerID, plazaID); err != nil {
+		// an account of the platform reading another city stays in its own (docs/OPS_API_DESIGN.md YY11)
+		if _, err := a.DB.Exec(ctx, `UPDATE community_profiles SET plaza_id=$2 WHERE customer_id=$1
+			AND customer_id NOT IN (SELECT c.id FROM customers c WHERE c.id = $1 AND c.ops_at IS NOT NULL)`, v.CustomerID, plazaID); err != nil {
 			return nil, err
 		}
 	}
@@ -608,7 +610,7 @@ func (a *App) PlazaFeed(ctx context.Context, v PostViewer, plazaID int64, q Plaz
 		// across a border only where both countries have it open (§6.5)
 		reached := `false`
 		if heatOn && p.HeatIn {
-			reached = `(p.reach_km > 0 AND p.lat IS NOT NULL AND ` + circleDistSQL("p.lat", "p.lng", *p.Center, arg) + ` <= ` + arg(float64(p.RadiusKm)) + `::float8 + p.reach_km
+			reached = `(p.reach_km > 0 AND p.ops_src IS NULL AND p.lat IS NOT NULL AND ` + circleDistSQL("p.lat", "p.lng", *p.Center, arg) + ` <= ` + arg(float64(p.RadiusKm)) + `::float8 + p.reach_km
 				AND p.plaza_id IN (SELECT z.id FROM plazas z WHERE z.country_code = ANY(` + arg(hr.sources(p.Country)) + `)))`
 		}
 		if far {
@@ -619,7 +621,8 @@ func (a *App) PlazaFeed(ctx context.Context, v PostViewer, plazaID int64, q Plaz
 		}
 	}
 	if hot {
-		in += ` AND p.heat >= ` + arg(heatHotMin)
+		// the platform's accounts' posts are not in 热门 (docs/OPS_API_DESIGN.md YY39)
+		in += ` AND p.heat >= ` + arg(heatHotMin) + ` AND p.ops_src IS NULL`
 	}
 	// the customer's own posts waiting for their video, or to be checked, show
 	// to them in their city
@@ -724,6 +727,9 @@ func (a *App) PlazaFeed(ctx context.Context, v PostViewer, plazaID int64, q Plaz
 		}
 		limit = min(limit*2, plazaFetchMax)
 	}
+	if q.Tab == "rec" {
+		ps = opsSpaced(ps, complete)
+	}
 	if q.Offset >= len(ps) {
 		return out, nil
 	}
@@ -752,6 +758,36 @@ func (a *App) PlazaFeed(ctx context.Context, v PostViewer, plazaID int64, q Plaz
 	}
 	out.Posts = postsOf(ps)
 	return out, nil
+}
+
+// opsRecEvery: in 推荐 at most one post of the platform's accounts in any
+// so many (docs/OPS_API_DESIGN.md YY39)
+const opsRecEvery = 5
+
+// opsSpaced moves a post of the platform's accounts that comes too soon
+// after another down 推荐 to where it may be. What still waits when the
+// list ends is at its end, or, when there is more of the list, waits for it.
+func opsSpaced(ps []*postRow, complete bool) []*postRow {
+	out := make([]*postRow, 0, len(ps))
+	var wait []*postRow
+	last := -opsRecEvery
+	for _, p := range ps {
+		if len(wait) > 0 && len(out)-last >= opsRecEvery {
+			out, last, wait = append(out, wait[0]), len(out), wait[1:]
+		}
+		switch {
+		case p.Src == nil:
+			out = append(out, p)
+		case len(wait) == 0 && len(out)-last >= opsRecEvery:
+			out, last = append(out, p), len(out)
+		default:
+			wait = append(wait, p)
+		}
+	}
+	if complete {
+		out = append(out, wait...)
+	}
+	return out
 }
 
 // markFar says which posts of a city's list are from past its circle, or

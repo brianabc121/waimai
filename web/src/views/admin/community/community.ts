@@ -113,7 +113,7 @@ export interface OverviewDay extends Partial<OverviewMarket> { day: string; open
 
 export const RULES = [1, 2, 3, 4, 5, 6] as const
 export const MUTE_DAYS = [0, 1, 7, 30, -1] as const
-export const SOURCES = ['', 'report', 'words', 'ai', 'prereview', 'video_new', 'video_long', 'video_unseen', 'stopped', 'risk', 'dupe', 'strict', 'plaza', 'industry', 'sample', 'rescan', 'manual'] as const
+export const SOURCES = ['', 'report', 'words', 'ai', 'prereview', 'video_new', 'video_long', 'video_unseen', 'stopped', 'risk', 'dupe', 'strict', 'plaza', 'industry', 'sample', 'ops_check', 'rescan', 'manual'] as const
 export const PAUSE_DAYS = [0, 7, 30] as const
 export const PLAZA_STATES = ['normal', 'slow', 'strict', 'readonly'] as const
 
@@ -180,7 +180,7 @@ extend({
   'cy.open': ['待处理', 'Open'], 'cy.closed': ['已处理', 'Done'],
   'cy.k_all': ['全部', 'All'], 'cy.k_post': ['动态', 'Posts'], 'cy.k_comment': ['评论', 'Comments'],
   'cy.src.report': ['举报', 'Reports'], 'cy.src.words': ['词库', 'Words'], 'cy.src.ai': ['AI', 'AI'], 'cy.src.prereview': ['新用户先审', 'New writer'],
-  'cy.src.sample': ['抽检', 'Sample'], 'cy.src.rescan': ['词库回查', 'Word check'], 'cy.src.': ['全部来源', 'Any source'],
+  'cy.src.sample': ['抽检', 'Sample'], 'cy.src.ops_check': ['运营内容抽查', 'Platform account check'], 'cy.src.rescan': ['词库回查', 'Word check'], 'cy.src.': ['全部来源', 'Any source'],
   'cy.src.video_new': ['新人的视频', 'A new writer\'s video'], 'cy.src.video_long': ['长视频', 'Long video'], 'cy.src.video_unseen': ['视频 AI 没看', 'Video not looked at by AI'],
   'cy.src.stopped': ['处罚期间的视频', 'Video while limited'], 'cy.src.manual': ['手工打开', 'Opened by hand'], 'cy.src.appeal': ['群视频申诉', 'Appeal of a group video'],
   'cy.src.dupe': ['疑似刷屏', 'Same again'], 'cy.src.strict': ['城市严格模式', 'Strict city'], 'cy.src.plaza': ['进广场前审核', 'Before the plaza'], 'cy.src.industry': ['按摩类店铺', 'Massage store'],
