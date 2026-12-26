@@ -40,7 +40,7 @@ export interface TgPage {
 // ---- the ads (the second batch, §18.2) ----
 export type TgKind = 'nearby' | 'search' | 'services'
 export interface TgFloor {
-  id: number; country_code: string; kind: TgKind; currency: string; floor: number; min_daily: number; starts_at: string; note: string; by?: string; created_at: string
+  id: number; country_code: string; kind: TgKind | 'homes' | 'yp' | 'jobs' | 'market'; currency: string; floor: number; min_daily: number; starts_at: string; note: string; by?: string; created_at: string
 }
 export interface TgPlan {
   id: number; merchant_id: number; merchant_name?: string; branch_id: number; branch_name?: string; brand_id: number; brand_name: string; currency: string
@@ -50,6 +50,8 @@ export interface TgPlan {
   created_at: string; updated_at: string
   // the store's day so far: spent, clicks (all), paid (charged and not given back), shows; stopped: the budget is spent
   day: string; spent: number; clicks: number; paid: number; shows: number; stopped: boolean
+  // the plaza's channels (docs/LISTING_ADS_DESIGN.md §7): mall, homes or yp; a channel's bids by kind, the listings ticked
+  channel?: string; items_mode?: 'all' | 'picked'; bids?: Record<string, number>; picked?: string[]
 }
 // e: the brand's part of the quality, in hundredths; 0 below 3.5, when it cannot show
 // chain: an outlet of a head office brand, whose plan is the head office's;
@@ -79,7 +81,7 @@ export interface TgGuess {
 export interface TgEstimate { days: number; places: TgGuess[]; low: number; high: number; spend_low: number; spend_high: number }
 // 竞价推广 → 规则 (TG28)
 export interface TgRules {
-  country: string; currency: string; on: boolean; floors: Record<TgKind, TgFloor | null>; coming: Record<TgKind, TgFloor[]>
+  country: string; currency: string; on: boolean; floors: Partial<Record<string, TgFloor | null>>; coming: Partial<Record<string, TgFloor[]>>
   slots: Record<TgKind, number[]>; log: TgFloor[]; limits: Record<string, number>; notice_days: number; timezone?: string
 }
 export interface TgWordToLook extends TgWord {
@@ -144,7 +146,7 @@ export interface TgCountryDay {
 export interface TgOverviewDay { enabled: boolean; countries: TgCountryDay[]; appeals: number; reports: number; words: number; blocks: number }
 // a ratio the server sends in hundredths (the return 10059 is 100.59)
 export const tgTimes = (v: number | null) => v == null ? '—' : (v / 100).toFixed(2)
-export interface TgCountry { country_code: string; currency: string; enabled: boolean; floors: TgFloor[]; coming: TgFloor[] }
+export interface TgCountry { country_code: string; currency: string; enabled: boolean; floors: TgFloor[]; coming: TgFloor[]; channels?: Record<string, boolean> }
 export interface TgSetup { enabled: boolean; countries: TgCountry[] }
 export interface TgPlanList { plans: TgPlan[]; more: boolean }
 

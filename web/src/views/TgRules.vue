@@ -9,6 +9,7 @@ import { computed, onMounted, ref } from 'vue'
 import { get } from '../api'
 import { money, t } from '../i18n'
 import { TG_KINDS, type TgKind, type TgRules } from '../tg'
+import { TG_CHANNELS } from '../tgChannel'
 import { clock, dayOf } from './staff/time'
 import { useTgWhere } from '../tgWhere'
 
@@ -20,7 +21,9 @@ onMounted(async () => {
 const tz = computed(() => page.value?.timezone || 'Asia/Manila')
 const when = (iso: string) => `${dayOf(iso, tz.value)} ${clock(iso, tz.value)}`
 const m = (v: number) => money(v, page.value?.currency)
-const kindName = (k: TgKind) => t(k === 'nearby' ? 'tg.pl.nearby' : k === 'search' ? 'tg.pl.search' : 'tg.pl.services')
+const kindName = (k: string) => t(k === 'nearby' ? 'tg.pl.nearby' : k === 'search' ? 'tg.pl.search' : k === 'services' ? 'tg.pl.services' : 'tg.ch.' + k)
+// the mall's places, then the plaza's channels (docs/LISTING_ADS_DESIGN.md §7.6)
+const ROWS: string[] = [...TG_KINDS, ...TG_CHANNELS]
 const places = (k: TgKind) => (page.value?.slots[k] ?? []).slice(0, 5).join('、')
 const lim = (k: string) => page.value?.limits[k] ?? 0
 </script>
@@ -42,7 +45,7 @@ const lim = (k: string) => page.value?.limits[k] ?? 0
           <table class="ox-table" data-testid="tg-rules-floors">
             <thead><tr><th>{{ t('tg.r.c.kind') }}</th><th class="r">{{ t('tg.r.c.floor') }}</th><th class="r">{{ t('tg.r.c.min') }}</th><th>{{ t('tg.r.c.coming') }}</th></tr></thead>
             <tbody>
-              <tr v-for="k in TG_KINDS" :key="k" :data-kind="k">
+              <tr v-for="k in ROWS" :key="k" :data-kind="k">
                 <td>{{ kindName(k) }}</td>
                 <td class="r">{{ page.floors[k] ? m(page.floors[k]!.floor) : t('tg.r.none') }}</td>
                 <td class="r">{{ page.floors[k] ? m(page.floors[k]!.min_daily) : '—' }}</td>

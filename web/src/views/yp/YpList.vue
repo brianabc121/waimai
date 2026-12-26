@@ -22,6 +22,7 @@ import PlazaCities from '../plaza/PlazaCities.vue'
 import PlazaFrame from '../plaza/PlazaFrame.vue'
 import PzPick from '../plaza/PzPick.vue'
 import YpItem from './YpItem.vue'
+import { adMore, adSeenCodes } from '../../tgAd'
 import YpMap from './YpMap.vue'
 
 const props = defineProps<{ cc?: string; city?: string; cat?: string }>()
@@ -61,14 +62,18 @@ const filters = computed(() => [ask.zh, ask.open, ask.visit, ask.online, ask.mar
 const to = (slug: string) => ypListTo(city.value, slug, { q: ask.q || undefined, sort: ask.sort !== 'near' ? ask.sort : undefined })
 
 let seq = 0
+// where the next page starts: an ad from further down makes a page longer (TG66)
+let next = 0
 async function load(reset = true) {
   const n = ++seq
   busy.value = true; error.value = ''
   try {
+    // ads by 离我近 (docs/LISTING_ADS_DESIGN.md TG63, TG64), the ads of the pages before kept out (TG67)
     const p = await ypList({ plaza: city.value?.id, cat: catSlug.value, sort: ask.sort, q: ask.q, zh: ask.zh, open: ask.open, visit: ask.visit,
-      online: ask.online, marked: ask.marked, kind: ask.kind, offset: reset ? 0 : list.value?.length ?? 0 })
+      online: ask.online, marked: ask.marked, kind: ask.kind, offset: reset ? 0 : next, ads: ask.sort === 'near', seen: reset ? undefined : adSeenCodes(list.value) })
     if (n !== seq) return
-    list.value = reset ? p.entries : [...(list.value ?? []), ...p.entries]
+    list.value = reset ? p.entries : adMore(list.value ?? [], p.entries)
+    next = p.next ?? list.value.length
     more.value = p.more; mode.value = p.mode
   } catch (e) { if (n === seq) { error.value = ypError(e); list.value = list.value ?? [] } }
   if (n === seq) busy.value = false

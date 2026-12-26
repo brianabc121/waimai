@@ -16,10 +16,11 @@ const HIRE_ONLY_PAGES = ['/merchant/start', '/merchant/hiring', '/merchant/staff
   '/merchant/media', '/merchant/settings', '/merchant/delivery-map', '/merchant/membership']
 export const hireOnlyPage = (path: string) => under(HIRE_ONLY_PAGES, path)
 // A real estate agent (docs/HOMES_DESIGN.md FY55) has one too: its guide,
-// 房源, staff, messages, its profile and settings.
+// 房源, staff, messages, its profile and settings, and promoting its homes
+// (竞价推广, docs/LISTING_ADS_DESIGN.md §9.3).
 export const homesOnly = () => !!currentRole()?.homes_only
 const HOMES_ONLY_PAGES = ['/merchant/start', '/merchant/homes', '/merchant/hiring', '/merchant/staff', '/merchant/messages', '/merchant/support',
-  '/merchant/media', '/merchant/settings', '/merchant/delivery-map', '/merchant/membership']
+  '/merchant/media', '/merchant/settings', '/merchant/delivery-map', '/merchant/membership', '/merchant/tg']
 export const homesOnlyPage = (path: string) => under(HOMES_ONLY_PAGES, path)
 // The pages of goods orders (docs/ORDER_KIND_DESIGN.md §8.1): ordering, the
 // goods orders, the kitchen, tables, delivery. A store that only sells

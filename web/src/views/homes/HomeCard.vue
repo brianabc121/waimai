@@ -7,9 +7,13 @@
 // cheaper than before says by how much; one rented or sold lately is grey.
 // On a computer a wide card with the price on the right; on a phone a big
 // photo over the words. still: not a link (the preview while listing).
+// An ad (docs/LISTING_ADS_DESIGN.md TG69) is the same card with “广告 ⓘ” on
+// its photo; opening it sends the card's token back (seen, clicked).
 import { computed } from 'vue'
 import { RouterLink } from 'vue-router'
 import { t } from '../../i18n'
+import { adOpened, vAdSeen } from '../../tgAd'
+import AdMark from '../mall/AdMark.vue'
 import { houseMoney, housePrice, houseShape, houseUpfrontLine, houseWhere, monthly, moveText, phaseName, roleName, updatedText, videoClock, type HouseCard } from '../../homes'
 import { avatarOf } from '../../posts'
 
@@ -20,11 +24,14 @@ const face = computed(() => props.h.lister.face)
 const pic = computed(() => avatarOf(face.value))
 const cut = computed(() => props.h.was_price && props.h.was_price > props.h.price ? props.h.was_price - props.h.price : 0)
 const done = computed(() => props.h.phase === 'done')
+function opened() { if (props.h.ad && !props.still) adOpened(props.h.ad.token) }
 </script>
 
 <template>
-  <article class="hc" :class="{ wide, done }" data-testid="home-card" :data-code="h.code" :data-phase="h.phase" :data-deal="h.deal">
-    <component :is="still ? 'span' : RouterLink" :to="still ? undefined : to" class="hc-pic" tabindex="-1" aria-hidden="true">
+  <article v-ad-seen="h.ad?.token" class="hc" :class="{ wide, done }" data-testid="home-card" :data-code="h.code" :data-phase="h.phase" :data-deal="h.deal"
+    :data-ad="h.ad ? '1' : undefined">
+    <span v-if="h.ad" class="hc-ad"><AdMark :ad="h.ad" /></span>
+    <component :is="still ? 'span' : RouterLink" :to="still ? undefined : to" class="hc-pic" tabindex="-1" aria-hidden="true" @click="opened">
       <img v-if="h.cover" :src="h.cover.url" alt="" loading="lazy" decoding="async" />
       <span v-else class="hc-none">🏠</span>
       <span v-if="h.photos" class="hc-chip l">▣ {{ t('fy.photos_n', { n: h.photos }) }}<template v-if="h.plans"> · {{ t('fy.plans') }}</template></span>
@@ -39,7 +46,7 @@ const done = computed(() => props.h.phase === 'done')
         <small v-if="!monthly(h) && h.per_sqm">{{ t('fy.per_sqm', { p: houseMoney(h.per_sqm, h.currency) }) }}</small>
         <span v-if="cut" class="hc-cut">{{ t('fy.cut', { p: houseMoney(cut, h.currency) }) }}</span>
       </div>
-      <component :is="still ? 'b' : RouterLink" :to="still ? undefined : to" class="hc-title" data-testid="home-card-title">{{ h.title }}</component>
+      <component :is="still ? 'b' : RouterLink" :to="still ? undefined : to" class="hc-title" data-testid="home-card-title" @click="opened">{{ h.title }}</component>
       <p class="hc-shape"><span v-if="h.deal === 'biz' && h.biz_deal" class="hc-k">{{ t('fy.biz.' + h.biz_deal) }}</span><span v-else-if="h.kind === 'presale'" class="hc-k">{{ t('fy.kind.presale') }}</span>{{ houseShape(h) }}</p>
       <p class="hc-where">📍 {{ houseWhere(h) }}</p>
       <p v-if="h.deal === 'rent' && h.upfront" class="hc-up" data-testid="home-card-upfront">{{ houseUpfrontLine(h) }}</p>
@@ -57,6 +64,7 @@ const done = computed(() => props.h.phase === 'done')
 </template>
 
 <style scoped>
+.hc-ad { position: absolute; top: 8px; inset-inline-start: 8px; z-index: 2; }
 .hc { position: relative; display: grid; background: var(--paper); border-radius: 14px; overflow: hidden; box-shadow: 0 2px 10px rgba(90, 40, 15, .08); min-width: 0; }
 .hc.done { opacity: .62; filter: grayscale(.4); }
 .hc-pic { position: relative; display: block; aspect-ratio: 16 / 10; background: #efe4d3; overflow: hidden; }

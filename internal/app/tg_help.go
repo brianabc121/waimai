@@ -305,7 +305,8 @@ func (a *App) tgRules(ctx context.Context, country string, platform bool) (*TgRu
 	if out.On, err = tgOn(ctx, a.DB, country); err != nil {
 		return nil, err
 	}
-	for _, k := range []string{tgNearby, tgSearch, tgServices} {
+	// the mall's places, then the plaza's channels with ads (docs/LISTING_ADS_DESIGN.md §7.6)
+	for _, k := range []string{tgNearby, tgSearch, tgServices, tgChHomes, tgChYp} {
 		if out.Floors[k], err = tgFloorNow(ctx, a.DB, country, k); err != nil {
 			return nil, err
 		}

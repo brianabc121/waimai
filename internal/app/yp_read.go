@@ -421,7 +421,9 @@ type YpQuery struct {
 type YpList struct {
 	Entries []*YpCard `json:"entries"`
 	More    bool      `json:"more"`
-	Mode    string    `json:"mode"`
+	// Next: where the next page starts (an ad from further down makes a page longer, TG66)
+	Next int    `json:"next"`
+	Mode string `json:"mode"`
 	// Category: the one asked for
 	Category *YpCatRef `json:"category,omitempty"`
 }
@@ -577,6 +579,7 @@ func (a *App) YpEntries(ctx context.Context, q YpQuery) (*YpList, error) {
 	for _, e := range list {
 		out.Entries = append(out.Entries, card(e))
 	}
+	out.Next = offset + len(list)
 	// ads by 离我近 (the default) and in a search by it (TG63, TG64), from
 	// the entries the list has anyway (TG68)
 	if q.Ads && (q.Sort == "" || q.Sort == "near") && len(list) > 0 {

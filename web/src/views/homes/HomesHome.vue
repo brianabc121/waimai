@@ -23,6 +23,7 @@ import {
   HOUSE_BEDS, HOUSE_BIZ_DEALS, HOUSE_BIZ_KINDS, HOUSE_FURNISH, HOUSE_RENT_KINDS, HOUSE_SALE_KINDS, HOUSE_SORTS, HOUSE_TABS, favHouse, homesError, houseList, housesHome,
   type HouseAsk, type HouseCard, type HouseDeal, type HousesHome,
 } from '../../homes'
+import { adMore, adSeenCodes } from '../../tgAd'
 import MallLocation from '../mall/MallLocation.vue'
 import PlazaCities from '../plaza/PlazaCities.vue'
 import PlazaFrame from '../plaza/PlazaFrame.vue'
@@ -62,17 +63,22 @@ const ask = (offset: number, isFar = false): HouseAsk => ({
   beds: f.beds.length && tab.value !== 'biz' ? f.beds.join(',') : undefined, furnish: tab.value === 'rent' ? f.furnish || undefined : undefined,
   pets: tab.value === 'rent' && f.pets, cook: tab.value === 'rent' && f.cook, short: tab.value === 'rent' && f.short,
   move: tab.value === 'rent' ? f.move || undefined : undefined, video: f.video, foreign: tab.value === 'sale' && f.foreign, offset,
+  // ads by the default order in the circle (docs/LISTING_ADS_DESIGN.md TG63, TG64); the ads of the pages before (TG67)
+  ads: !isFar && f.sort === 'new', seen: !isFar && offset ? adSeenCodes(list.value) : undefined,
 })
 
 let seq = 0
+// where the next page starts: an ad from further down makes a page longer (TG66)
+let next = 0
 async function load(reset = true) {
   const n = ++seq
   busy.value = true; error.value = ''
   if (reset) { far.value = []; farMore.value = false }
   try {
-    const r = await houseList(ask(reset ? 0 : list.value?.length ?? 0))
+    const r = await houseList(ask(reset ? 0 : next))
     if (n !== seq) return
-    list.value = reset ? r.homes : [...(list.value ?? []), ...r.homes]
+    list.value = reset ? r.homes : adMore(list.value ?? [], r.homes)
+    next = r.next ?? list.value.length
     more.value = r.more; total.value = r.total; mode.value = r.mode; currency.value = r.currency ?? ''
     // the circle is all read: what is further in the country (FY2)
     if (!r.more && city.value && reset) {

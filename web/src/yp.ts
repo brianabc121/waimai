@@ -13,6 +13,7 @@ import { jobError, type DealSide, type DealView } from './jobs'
 import { dealLast, type ListingPhoto } from './market'
 import { isPhoneCheck, phoneApiText } from './phoneMsg'
 import { deviceID } from './postStats'
+import type { ListingAd } from './tgAd'
 
 export type YpKind = 'business' | 'person' | 'org'
 export type YpPlace = 'shop' | 'visit' | 'online'
@@ -36,6 +37,8 @@ export interface YpCard {
   // pin: where it is on the list's map (a shop at its address; one who goes to people a round of area_m
   // about where they start, never their door); ask: 咨询 on its line, its keeper takes messages (HY5, HY13)
   pin?: YpPin; ask?: boolean
+  // a store pays for it to be here (docs/LISTING_ADS_DESIGN.md TG69)
+  ad?: ListingAd
 }
 export interface YpPin { lat: number; lng: number; area_m?: number }
 // its post in the plaza's feed (同时发到动态, HY26): '' never sent, in, held (the platform looks first), out
@@ -47,7 +50,7 @@ export interface YpCategory {
 export interface YpHome { mode: YpMode; country?: string; categories: YpCategory[]; total: number; new: YpCard[]; top: YpCard[]; new_days: number; hotlines: YpHotline[] }
 // 常用电话 (HY60): the platform keeps them for a country, or one city of it; checked_at the day an editor checked it
 export interface YpHotline { id: number; country: string; plaza_id?: number; names: Record<string, string>; notes: Record<string, string>; phone: string; sort: number; checked_at: string }
-export interface YpList { entries: YpCard[]; more: boolean; mode: YpMode; category?: YpCatRef }
+export interface YpList { entries: YpCard[]; more: boolean; next?: number; mode: YpMode; category?: YpCatRef }
 // days: Monday first, each day up to three spans ["08:00", "20:00"]
 export interface YpHours { mode: 'week' | '24h' | 'ask' | 'none'; days?: [string, string][][] }
 export interface YpNumbers { phones: string[]; messengers: Record<string, string>; left?: number; held?: boolean }
@@ -104,6 +107,8 @@ export interface YpSaved { id: number; code: string; status: 'review' | 'live'; 
 export interface YpAsk {
   plaza?: number; lat?: number; lng?: number; cat?: string; sort?: string; q?: string
   zh?: boolean; open?: boolean; visit?: boolean; online?: boolean; marked?: boolean; kind?: string; offset?: number
+  // ads by 离我近 (docs/LISTING_ADS_DESIGN.md TG63); seen: the ads' codes of the pages before (TG67)
+  ads?: boolean; seen?: string
 }
 
 export const YP_KINDS: YpKind[] = ['business', 'person', 'org']

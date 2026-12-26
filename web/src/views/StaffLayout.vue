@@ -389,6 +389,7 @@ const myHQ = computed(() => viewing.value ? null : hqOfStore())
               <router-link to="/merchant/homes" class="navsub" exact-active-class="router-link-active" data-testid="nav-homes">{{ t('fy.sm.nav_list') }}<span v-if="homesBadge.ending" class="navnum">{{ homesBadge.ending }}</span></router-link>
               <router-link to="/merchant/homes/talks" class="navsub" data-testid="nav-homes-talks">{{ t('fy.sm.nav_talks') }}<span v-if="homesBadge.unread" class="navnum" data-testid="nav-homes-unread">{{ homesBadge.unread > 99 ? '99+' : homesBadge.unread }}</span></router-link>
               <router-link to="/merchant/homes/stats" class="navsub" data-testid="nav-homes-stats">{{ t('fy.sm.nav_stats') }}</router-link>
+              <router-link v-if="show('/merchant/tg')" :to="{ path: '/merchant/tg', query: { tab: 'plan', ch: 'homes' } }" class="navsub" data-testid="nav-homes-tg">{{ t('tg.ch.nav_homes') }}</router-link>
             </template>
           </template>
           <router-link v-if="show('/merchant/hiring')" to="/merchant/hiring" data-testid="nav-hiring">{{ t('hr.nav') }}<span v-if="hireNew" class="navnum" data-testid="nav-hiring-new">{{ hireNew > 99 ? '99+' : hireNew }}</span></router-link>
