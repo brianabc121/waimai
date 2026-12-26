@@ -8,14 +8,14 @@
 import { computed, onMounted, ref } from 'vue'
 import { get } from '../api'
 import { money, t } from '../i18n'
-import { session } from '../session'
 import { TG_KINDS, type TgKind, type TgRules } from '../tg'
 import { clock, dayOf } from './staff/time'
+import { useTgWhere } from '../tgWhere'
 
 const page = ref<TgRules | null>(null)
 const error = ref('')
 onMounted(async () => {
-  try { page.value = await get<TgRules>(`/merchant/branches/${session.branchId!}/tg/rules`) } catch (e) { error.value = (e as Error).message }
+  try { page.value = await get<TgRules>(`${useTgWhere().base}/rules`) } catch (e) { error.value = (e as Error).message }
 })
 const tz = computed(() => page.value?.timezone || 'Asia/Manila')
 const when = (iso: string) => `${dayOf(iso, tz.value)} ${clock(iso, tz.value)}`

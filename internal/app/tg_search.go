@@ -314,10 +314,10 @@ func (a *App) AdminTgWords(ctx context.Context, status, country string, before i
 		order, cmp = "x.id", "($3 = 0 OR x.id > $3)"
 	}
 	out := &TgWordList{Words: []TgWordToLook{}}
-	err := rowsEach(ctx, a.DB, `SELECT x.id, x.term, x.bid, x.status, x.why, x.note, x.alias, p.id, p.merchant_id, m.name, b.name, br.name,
+	err := rowsEach(ctx, a.DB, `SELECT x.id, x.term, x.bid, x.status, x.why, x.note, x.alias, p.id, p.merchant_id, m.name, b.name, COALESCE(cb.name, br.name),
 			b.country_code, p.currency, x.created_at, x.reviewed_at, COALESCE(u.display_name, '')
 		FROM tg_bids x JOIN tg_plans p ON p.id = x.plan_id JOIN merchants m ON m.id = p.merchant_id JOIN branches b ON b.id = p.branch_id
-		JOIN brands br ON br.id = p.brand_id LEFT JOIN users u ON u.id = x.reviewed_by
+		LEFT JOIN brands br ON br.id = p.brand_id LEFT JOIN chain_brands cb ON cb.id = p.chain_brand_id LEFT JOIN users u ON u.id = x.reviewed_by
 		WHERE x.kind = 'search' AND x.status = $1 AND ($2 = '' OR b.country_code = $2) AND `+cmp+`
 		ORDER BY `+order+` LIMIT 51`, []any{status, strings.ToUpper(country), before}, func(r pgx.Rows) error {
 		var w TgWordToLook
@@ -370,10 +370,10 @@ func (a *App) LookAtTgWord(ctx context.Context, actor AdminActor, id int64, ok b
 		return nil, err
 	}
 	var w TgWordToLook
-	err = a.DB.QueryRow(ctx, `SELECT x.id, x.term, x.bid, x.status, x.why, x.note, x.alias, p.id, p.merchant_id, m.name, b.name, br.name,
+	err = a.DB.QueryRow(ctx, `SELECT x.id, x.term, x.bid, x.status, x.why, x.note, x.alias, p.id, p.merchant_id, m.name, b.name, COALESCE(cb.name, br.name),
 			b.country_code, p.currency, x.created_at, x.reviewed_at, COALESCE(u.display_name, '')
 		FROM tg_bids x JOIN tg_plans p ON p.id = x.plan_id JOIN merchants m ON m.id = p.merchant_id JOIN branches b ON b.id = p.branch_id
-		JOIN brands br ON br.id = p.brand_id LEFT JOIN users u ON u.id = x.reviewed_by WHERE x.id = $1`, id).Scan(&w.ID, &w.Term, &w.Bid,
+		LEFT JOIN brands br ON br.id = p.brand_id LEFT JOIN chain_brands cb ON cb.id = p.chain_brand_id LEFT JOIN users u ON u.id = x.reviewed_by WHERE x.id = $1`, id).Scan(&w.ID, &w.Term, &w.Bid,
 		&w.Status, &w.Why, &w.Note, &w.Alias, &w.PlanID, &w.MerchantID, &w.MerchantName, &w.BranchName, &w.BrandName, &w.Country,
 		&w.Currency, &w.CreatedAt, &w.ReviewedAt, &w.ReviewedBy)
 	return &w, err
@@ -534,17 +534,20 @@ func (a *App) tgServiceAds(ctx context.Context, country string, cards []MallServ
 		}
 	}
 	// the main brands with a plan at 到店服务: only those look at their diary
-	brandOf := map[int64]int64{}
-	err := rowsEach(ctx, a.DB, `SELECT br.branch_id, br.id FROM brands br WHERE br.branch_id = ANY($1) AND br.is_main AND br.status = 'active'
-		AND br.chain_brand_id IS NULL AND EXISTS (SELECT 1 FROM tg_plans p JOIN tg_bids x ON x.plan_id = p.id AND x.kind = 'services'
-			WHERE p.brand_id = br.id AND p.active AND p.paused_at IS NULL)`, []any{ids}, func(r pgx.Rows) error {
-		var b, br int64
-		if err := r.Scan(&b, &br); err != nil {
-			return err
-		}
-		brandOf[b] = br
-		return nil
-	})
+	// (an outlet of a head office brand: the head office's plan, §18.7)
+	brandOf, chainOf := map[int64]int64{}, map[int64]int64{}
+	err := rowsEach(ctx, a.DB, `SELECT br.branch_id, br.id, COALESCE(br.chain_brand_id, 0) FROM brands br
+		WHERE br.branch_id = ANY($1) AND br.is_main AND br.status = 'active'
+			AND EXISTS (SELECT 1 FROM tg_plans p JOIN tg_bids x ON x.plan_id = p.id AND x.kind = 'services'
+				WHERE (p.brand_id = br.id AND br.chain_brand_id IS NULL OR p.chain_brand_id = br.chain_brand_id) AND p.active AND p.paused_at IS NULL)`,
+		[]any{ids}, func(r pgx.Rows) error {
+			var b, br, chain int64
+			if err := r.Scan(&b, &br, &chain); err != nil {
+				return err
+			}
+			brandOf[b], chainOf[b] = br, chain
+			return nil
+		})
 	if err != nil || len(brandOf) == 0 {
 		return cards, err
 	}
@@ -563,7 +566,8 @@ func (a *App) tgServiceAds(ctx context.Context, country string, cards []MallServ
 				continue
 			}
 		}
-		sp := tgSpot{brand: br, currency: s.Currency, card: i, extra: -1, rating: s.Rating, made: s.RatingDefault}
+		sp := tgSpot{brand: br, chain: chainOf[s.branch.ID], branch: s.branch.ID, currency: s.Currency, card: i, extra: -1, rating: s.Rating,
+			made: s.RatingDefault}
 		if s.DistanceM != nil {
 			sp.distance = *s.DistanceM
 		}
