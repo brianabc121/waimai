@@ -2117,12 +2117,12 @@ onBeforeUnmount(() => { window.removeEventListener('keydown', onKey); clearTimeo
                 <label class="k" for="mo-member-id">{{ t('vo.member_id') }}</label>
                 <div class="member-lookup grow rel">
                   <div class="inp member-field" :class="{ ro: f.no }">
-                    <input id="mo-member-id" ref="memberInput" v-model="memberQ" data-testid="mo-member" autocomplete="off" :placeholder="t('vo.member_ph')"
+                    <input data-help="mo-member" id="mo-member-id" ref="memberInput" v-model="memberQ" data-testid="mo-member" autocomplete="off" :placeholder="t('vo.member_ph')"
                       :readonly="!!f.no || creatingMember" @keydown="memberKey" @focus="memberFocus" @blur="memberBlur" />
                     <button v-if="f.no" type="button" class="member-clear" data-testid="mo-clear-member" :disabled="placing"
                       :aria-label="`${t('clear')} · ${t('vo.member_id')}`" @click="next">×</button>
                   </div>
-                  <button type="button" class="btn panel-action accent-action" data-testid="mo-new-member" :disabled="!!f.no || creatingMember" @click="newMember">{{ t('vo.new_member') }}</button>
+                  <button data-help="mo-new-member" type="button" class="btn panel-action accent-action" data-testid="mo-new-member" :disabled="!!f.no || creatingMember" @click="newMember">{{ t('vo.new_member') }}</button>
                   <div v-if="memberOpen && memberQ" class="drop">
                     <div v-for="(x, i) in memberHits" :key="x.id" class="it" :class="{ on: i === memberAt }" @mousedown.prevent="findMember(x.no)">
                       <em>{{ pad(x.no) }}</em>　{{ x.name }}　{{ x.phone }}<span class="grow"></span><span v-if="x.status === 'temp'" class="tag warn">{{ t('vo.temp') }}</span>
@@ -2167,15 +2167,15 @@ onBeforeUnmount(() => { window.removeEventListener('keydown', onKey); clearTimeo
             <div class="form-group address-group">
               <div class="sec"><span class="k">{{ t('vo.address') }} <i v-if="service === 'delivery'" class="req">*</i></span>
                 <div class="btnrow">
-                  <button class="btn panel-action accent-action" :disabled="service === 'pickup'" data-testid="mo-map" @click="openMap">
+                  <button data-help="mo-map" class="btn panel-action accent-action" :disabled="service === 'pickup'" data-testid="mo-map" @click="openMap">
                     <svg viewBox="0 0 16 16" class="pin-icon" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.3">
                       <path d="M12.5 6.5c0 3-4.5 6.5-4.5 6.5S3.5 9.5 3.5 6.5a4.5 4.5 0 1 1 9 0Z" /><circle cx="8" cy="6.5" r="1.5" />
                     </svg>{{ t('mad.find_map') }}
                   </button>
-                  <button type="button" class="btn panel-action" :class="{ on: feeOverride != null }" :disabled="service === 'pickup'" aria-haspopup="dialog" data-testid="mo-fee" @click="adjustFee">{{ t('vo.fee_adjust') }}</button>
-                  <button class="btn panel-action" :class="{ on: service === 'pickup' }" data-testid="mo-pickup"
+                  <button data-help="mo-fee" type="button" class="btn panel-action" :class="{ on: feeOverride != null }" :disabled="service === 'pickup'" aria-haspopup="dialog" data-testid="mo-fee" @click="adjustFee">{{ t('vo.fee_adjust') }}</button>
+                  <button data-help="mo-pickup" class="btn panel-action" :class="{ on: service === 'pickup' }" data-testid="mo-pickup"
                     @click="service = service === 'pickup' ? 'delivery' : 'pickup'">{{ service === 'pickup' ? t('vo.delivery') : t('vo.pickup') }}</button>
-                  <button class="btn panel-action" aria-haspopup="dialog" data-testid="mo-scripts" @click="openScripts">{{ t('vo.scripts') }}</button>
+                  <button data-help="mo-scripts" class="btn panel-action" aria-haspopup="dialog" data-testid="mo-scripts" @click="openScripts">{{ t('vo.scripts') }}</button>
                 </div>
               </div>
               <template v-if="service === 'delivery'">
@@ -2198,7 +2198,7 @@ onBeforeUnmount(() => { window.removeEventListener('keydown', onKey); clearTimeo
                 <div class="sec"><span class="k kt"></span>
                   <div class="grow stack0">
                     <div class="addrbox">
-                      <textarea ref="addrBox" v-model="f.line" class="inp ta" rows="3" data-testid="mo-address" autocomplete="off" maxlength="300" :placeholder="t('vo.addr_ph')"
+                      <textarea data-help="mo-address" ref="addrBox" v-model="f.line" class="inp ta" rows="3" data-testid="mo-address" autocomplete="off" maxlength="300" :placeholder="t('vo.addr_ph')"
                         @input="lineInput" @focus="loadHints" @blur="closeHints" @keydown="addrKey" @paste="addrPaste"></textarea>
                       <a class="btn addrview" :class="{ off: f.lat == null }" data-testid="mo-view" target="_blank" rel="noopener"
                         :href="viewLink(f.lat, f.lng, f.placeId) || undefined" :title="f.lat == null ? t('vo.view_none') : t('vo.view_hint')"
@@ -2325,7 +2325,7 @@ onBeforeUnmount(() => { window.removeEventListener('keydown', onKey); clearTimeo
               </div>
               <div v-else-if="changeNeedsPhone" class="sec"><span class="k"></span><span class="muted small" data-testid="mo-change-phone">{{ t('zl.mo.need_phone') }}</span></div>
               <div class="sec"><span class="k">{{ t('ck.adj') }}</span>
-                <button class="inp adjbtn" :class="{ set: !!adjust }" data-testid="mo-adj" @click="openAdjust"><span>{{ adjLabel }}</span><span class="field-chevron" aria-hidden="true"></span></button>
+                <button data-help="mo-adj" class="inp adjbtn" :class="{ set: !!adjust }" data-testid="mo-adj" @click="openAdjust"><span>{{ adjLabel }}</span><span class="field-chevron" aria-hidden="true"></span></button>
               </div>
               <div v-if="approvedNote && adjust" class="sec"><span class="k"></span><span class="muted small">{{ approvedNote }}</span></div>
               <div class="sec"><span class="k">{{ t('vo.order_note') }}</span><input v-model="orderNote" class="inp" autocomplete="off" maxlength="300" :placeholder="t('vo.order_note_ph')" /></div>
@@ -2364,7 +2364,7 @@ onBeforeUnmount(() => { window.removeEventListener('keydown', onKey); clearTimeo
           <label v-if="!appendId" class="row small"><input v-model="accept" type="checkbox" /> {{ t('vo.accept') }}</label>
           <button v-if="appendId" class="btn primary confirm" data-testid="ao-place" :disabled="placing || !target?.addon?.open" @click="place">
             {{ placing ? t('vo.placing') : t('ao.m.confirm', { s: m(extra) }) }}</button>
-          <button v-else class="btn primary confirm" data-testid="mo-place" :disabled="placing" @click="place">
+          <button data-help="mo-place" v-else class="btn primary confirm" data-testid="mo-place" :disabled="placing" @click="place">
             {{ placing ? t('vo.placing') : creditNow > 0 ? (collect ? t(service === 'delivery' ? 'bf.mo.confirm_rider' : 'bf.mo.confirm_counter', { s: m(collect) }) : t('bf.mo.confirm_paid'))
               : brandName ? t('vo.confirm_brand', { brand: brandName, s: total != null ? m(total) : '—' }) : t('vo.confirm', { s: total != null ? m(total) : '—' }) }}</button>
         </div>

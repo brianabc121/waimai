@@ -59,6 +59,8 @@ func (s *Server) badges() map[string]struct {
 		// the store's directory entries people said are wrong, not yet answered
 		// (docs/YELLOW_PAGES_DESIGN.md HY49)
 		"yp": {pPost, func(c *gin.Context, bid int64) (any, error) { return s.App.StoreYpBadge(c, bid) }},
+		// the homes' conversations nobody read (docs/HOMES_DESIGN.md FY52)
+		"homes": {pHouse, func(c *gin.Context, bid int64) (any, error) { return s.App.StoreHouseBadge(c, bid) }},
 	}
 }
 

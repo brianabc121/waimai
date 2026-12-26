@@ -21,6 +21,7 @@ import { clock } from '../../video/plan'
 import '../../video/strings'
 import MerchantBadge from '../im/MerchantBadge.vue'
 import LevelBadge from '../../level/LevelBadge.vue'
+import OpsBadge from '../ops/OpsBadge.vue'
 import { lvRing } from '../../level/look'
 import { runLeft, runOpen, runTitle } from '../../runs'
 import '../../plazaRuns'
@@ -108,6 +109,7 @@ const to = computed(() => meetup.value ? meetupPath(meetup.value) : overTo(route
       <span class="nm">{{ name }}</span>
       <MerchantBadge v-if="p.author.kind === 'brand'" />
       <LevelBadge v-else :lv="p.author.lv" />
+      <OpsBadge :tag="p.author.ops" />
       <span class="grow"></span>
       <span class="lk" :class="{ on: p.liked }"><svg viewBox="0 0 24 24" width="13" height="13"><path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z" :fill="p.liked ? 'currentColor' : 'none'" stroke="currentColor" stroke-width="2" stroke-linejoin="round" /></svg>{{ p.likes }}</span>
     </div>

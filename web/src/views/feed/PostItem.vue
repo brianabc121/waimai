@@ -20,6 +20,7 @@ import { wayText } from '../../video/strings'
 import CardMessage from '../chat/CardMessage.vue'
 import MerchantBadge from '../im/MerchantBadge.vue'
 import LevelBadge from '../../level/LevelBadge.vue'
+import OpsBadge from '../ops/OpsBadge.vue'
 import { lvRing } from '../../level/look'
 import { blocked, dropped, fresh, fx, hidBrand, jump, note, reportIt, signedIn, toggleLike, writeComment } from './feed'
 import { toClipboard } from '../../cardClip'
@@ -207,6 +208,7 @@ async function remove() {
         <b v-else class="nm">{{ nameOf(p.author) }}</b>
         <MerchantBadge v-if="detail && p.author.kind === 'brand'" />
         <LevelBadge v-if="p.author.kind === 'customer'" :lv="p.author.lv" />
+        <OpsBadge :tag="p.author.ops" link />
         <i v-if="p.audience === 'groups'" class="gonly" data-testid="post-group-only">{{ t('gh.group_only') }}</i>
         <span class="grow"></span>
         <FollowButton v-if="followOf" :kind="followOf.kind" :id="followOf.id" :name="nameOf(p.author)" :followed="p.followed" source="post" :slug="slug" menu
@@ -310,7 +312,7 @@ async function remove() {
       <div v-for="c in tops" :key="c.id" class="dc" data-testid="post-cm" :data-id="c.id">
         <span class="av sm"><img v-if="avatarOf(c.author)" :src="avatarOf(c.author)" alt="" /><i v-else>{{ initial(c.author) }}</i></span>
         <div class="dc-main">
-          <div class="who"><router-link v-if="authorTo(c.author)" :to="authorTo(c.author)">{{ nameOf(c.author) }}</router-link><template v-else>{{ nameOf(c.author) }}</template><MerchantBadge v-if="c.author.kind === 'brand'" class="cm-mb" /><LevelBadge v-else :lv="c.author.lv" class="cm-mb" /><em v-if="c.folded" class="fmark">{{ t('fd.folded_mark') }}</em></div>
+          <div class="who"><router-link v-if="authorTo(c.author)" :to="authorTo(c.author)">{{ nameOf(c.author) }}</router-link><template v-else>{{ nameOf(c.author) }}</template><MerchantBadge v-if="c.author.kind === 'brand'" class="cm-mb" /><LevelBadge v-else :lv="c.author.lv" class="cm-mb" /><OpsBadge :tag="c.author.ops" link /><em v-if="c.folded" class="fmark">{{ t('fd.folded_mark') }}</em></div>
           <p><TimedText :text="textOf('comment', c.id, c.body)" :secs="timed" @jump="to" /></p>
           <div class="dc-ops">
             <time>{{ when(c.at) }}</time>
@@ -324,7 +326,7 @@ async function remove() {
             </template>
           </div>
           <div v-for="a in answers(c)" :key="a.id" class="ans" data-testid="post-cm" :data-id="a.id">
-            <b class="who" :class="{ store: a.author.kind === 'brand' }">{{ nameOf(a.author) }}</b><MerchantBadge v-if="a.author.kind === 'brand'" class="cm-mb" /><LevelBadge v-else :lv="a.author.lv" class="cm-mb" />
+            <b class="who" :class="{ store: a.author.kind === 'brand' }">{{ nameOf(a.author) }}</b><MerchantBadge v-if="a.author.kind === 'brand'" class="cm-mb" /><LevelBadge v-else :lv="a.author.lv" class="cm-mb" /><OpsBadge :tag="a.author.ops" link />
             <template v-if="a.reply_to"> {{ t('fd.reply_to') }} <b class="who">{{ a.reply_to }}</b></template>：<TimedText :text="textOf('comment', a.id, a.body)" :secs="timed" @jump="to" />
             <span class="dc-ops">
               <time>{{ when(a.at) }}</time>

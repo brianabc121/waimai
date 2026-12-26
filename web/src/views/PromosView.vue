@@ -236,7 +236,7 @@ async function runTrial() {
   <div class="page ox-page">
     <div class="ox-head">
       <div><h1>{{ items ? t('ip.page') : t('cr.page') }}</h1><p class="ox-sub">{{ items ? t('ip.sub') : t('ox.pr.sub') }}</p></div>
-      <div class="ox-acts"><button v-if="tab !== 'coupons' && (localPromos || items)" class="btn primary" data-testid="promo-new" @click="edit(null)">＋ {{ items ? t('ip.new') : dine ? t('ck.new_dine') : t('new_promo') }}</button></div>
+      <div class="ox-acts"><button data-help="promo-new" v-if="tab !== 'coupons' && (localPromos || items)" class="btn primary" data-testid="promo-new" @click="edit(null)">＋ {{ items ? t('ip.new') : dine ? t('ck.new_dine') : t('new_promo') }}</button></div>
     </div>
     <div class="ox-tabs" role="tablist">
       <button v-if="!parcelOnly || items" type="button" role="tab" :class="{ on: tab === 'promos' }" data-testid="promo-tab" @click="setTab('promos')">{{ t('ck.tab_delivery') }}</button>
@@ -288,11 +288,11 @@ async function runTrial() {
                     <span v-if="fromHQ(p)" class="muted small">{{ t('ls.hp.store_hq') }}</span>
                     <span v-else-if="p.status !== 'ended'" class="ox-ops">
                       <button v-if="p.status === 'draft' && localPromos" class="op red" @click="setStatus(p, 'active')">{{ t('publish') }}</button>
-                      <button v-if="p.status === 'active' && !notDelivery && can('chat.reply')" class="op red" data-testid="promo-send" @click="sendRefs = [{ k: 'promo', id: p.id }]">{{ t('sd.send_to') }}</button>
-                      <button v-if="p.status === 'active'" class="op" @click="setStatus(p, 'paused')">{{ t('pause') }}</button>
+                      <button data-help="promo-send" v-if="p.status === 'active' && !notDelivery && can('chat.reply')" class="op red" data-testid="promo-send" @click="sendRefs = [{ k: 'promo', id: p.id }]">{{ t('sd.send_to') }}</button>
+                      <button data-help="promo-pause" v-if="p.status === 'active'" class="op" @click="setStatus(p, 'paused')">{{ t('pause') }}</button>
                       <button v-if="p.status === 'paused' && localPromos" class="op red" @click="setStatus(p, 'active')">{{ t('resume') }}</button>
                       <button class="op red" @click="edit(p)">{{ t('edit') }}</button>
-                      <button class="op bad" @click="setStatus(p, 'ended')">{{ t('end') }}</button>
+                      <button data-help="promo-end" class="op bad" @click="setStatus(p, 'ended')">{{ t('end') }}</button>
                     </span>
                   </td>
                 </tr>
@@ -311,7 +311,7 @@ async function runTrial() {
             </select>
             <label class="row" style="gap:6px">{{ t('subtotal') }}<input type="number" min="0" step="0.01" v-model.number="trial.subtotal" style="width:110px" /></label>
             <label class="row" style="gap:6px" v-if="trial.service_type === 'delivery'">{{ t('delivery_fee') }}<input type="number" min="0" step="0.01" v-model.number="trial.delivery_fee" style="width:110px" /></label>
-            <button class="btn primary">{{ t('trial_run') }}</button>
+            <button data-help="promo-try" class="btn primary">{{ t('trial_run') }}</button>
           </div>
           <template v-if="result">
             <table class="data">
@@ -338,7 +338,7 @@ async function runTrial() {
           <div v-if="error" class="banner bad" style="margin-bottom:12px">{{ error }}</div>
           <div class="grid2">
             <label class="field" style="grid-column:1 / -1"><span>{{ t('lg.name') }}</span><input v-model="form.f.name" name="promo_name" required :placeholder="t('promo_name_ph')" /></label>
-            <label class="field"><span>{{ t('promo_kind') }}</span><select v-model="form.f.kind" data-testid="promo-kind">
+            <label class="field"><span>{{ t('promo_kind') }}</span><select data-help="promo-kind" v-model="form.f.kind" data-testid="promo-kind">
               <template v-if="items">
                 <option value="dish_second">{{ t('kind.dish_second') }}</option>
                 <option value="dish_gift">{{ t('kind.dish_gift') }}</option>
@@ -412,7 +412,7 @@ async function runTrial() {
         </div>
         <div class="sheet-foot row">
           <button type="button" class="btn grow" @click="form.open = false">{{ t('cancel') }}</button>
-          <button class="btn primary grow" :disabled="saving" data-testid="promo-save">{{ t('save') }}</button>
+          <button data-help="promo-save" class="btn primary grow" :disabled="saving" data-testid="promo-save">{{ t('save') }}</button>
         </div>
       </form>
     </div>

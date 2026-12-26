@@ -27,38 +27,64 @@ const (
 // HouseLister is who listed a home, as its card says (FY4, FY64): always
 // how (个人房东, 转租, 找室友 …).
 type HouseLister struct {
-	Kind string   `json:"kind"` // customer (stores come with the second batch)
+	Kind string   `json:"kind"` // customer, store
 	Role string   `json:"role"`
 	Face PostFace `json:"face"`
-	// Joined: when the account began; Listed: homes it put up before
+	// Joined: when the account (the store) began; Listed: homes it put up before
 	Joined *time.Time `json:"joined,omitempty"`
 	Listed int        `json:"listed,omitempty"`
-	id     int64
+	// a store's (FY54, FY56): who handles the home, and the store's number;
+	// the numbers on the home's page only
+	Agent   *HouseAgent   `json:"agent,omitempty"`
+	StoreNo *HouseLicense `json:"store_no,omitempty"`
+	id      int64
+	branch  int64
+	brand   int64
+	agent   int64
+}
+
+// HouseAgent is the member of staff who handles a store's home (FY54).
+type HouseAgent struct {
+	Name string        `json:"name"`
+	No   *HouseLicense `json:"no,omitempty"`
+}
+
+// HouseLicense is a number as a home's page shows it (FY56, FY58): what
+// the country calls it (PRC REB), the number, the day the platform found
+// it in the official list (a year good, 第三批), where one looks it up.
+type HouseLicense struct {
+	Name    string     `json:"name"`
+	Number  string     `json:"number"`
+	Checked *time.Time `json:"checked_at,omitempty"`
+	URL     string     `json:"url,omitempty"`
 }
 
 // HouseCard is a home in a list (FY4).
 type HouseCard struct {
-	Code      string     `json:"code"`
-	Deal      string     `json:"deal"`
-	Kind      string     `json:"kind"`
-	Title     string     `json:"title"`
-	Price     int64      `json:"price"`
-	Currency  string     `json:"currency"`
-	WasPrice  *int64     `json:"was_price,omitempty"`
-	PerSqm    int64      `json:"per_sqm,omitempty"`
-	Upfront   *int64     `json:"upfront,omitempty"`
-	Advance   *int       `json:"advance_months,omitempty"`
-	Deposit   *int       `json:"deposit_months,omitempty"`
-	Beds      int        `json:"beds"`
-	Baths     int        `json:"baths"`
-	SizeSqm   float64    `json:"size_sqm"`
-	FloorBand string     `json:"floor_band,omitempty"`
-	Building  string     `json:"building,omitempty"`
-	Tower     string     `json:"tower,omitempty"`
-	Area      string     `json:"area,omitempty"`
-	Cover     *PostPhoto `json:"cover,omitempty"`
-	Photos    int        `json:"photos"`
-	Plans     bool       `json:"plans,omitempty"`
+	Code     string `json:"code"`
+	Deal     string `json:"deal"`
+	Kind     string `json:"kind"`
+	Title    string `json:"title"`
+	Price    int64  `json:"price"`
+	Currency string `json:"currency"`
+	// a shop's or an office's (FY17): rent, sale or transfer, and what is paid for what is handed over
+	BizDeal     string     `json:"biz_deal,omitempty"`
+	TransferFee *int64     `json:"transfer_fee,omitempty"`
+	WasPrice    *int64     `json:"was_price,omitempty"`
+	PerSqm      int64      `json:"per_sqm,omitempty"`
+	Upfront     *int64     `json:"upfront,omitempty"`
+	Advance     *int       `json:"advance_months,omitempty"`
+	Deposit     *int       `json:"deposit_months,omitempty"`
+	Beds        int        `json:"beds"`
+	Baths       int        `json:"baths"`
+	SizeSqm     float64    `json:"size_sqm"`
+	FloorBand   string     `json:"floor_band,omitempty"`
+	Building    string     `json:"building,omitempty"`
+	Tower       string     `json:"tower,omitempty"`
+	Area        string     `json:"area,omitempty"`
+	Cover       *PostPhoto `json:"cover,omitempty"`
+	Photos      int        `json:"photos"`
+	Plans       bool       `json:"plans,omitempty"`
 	// VideoSecs: how long its first video is, 0 none shown
 	VideoSecs int `json:"video_secs,omitempty"`
 	// Tags: at most four of furnished, pets, cooking, move in now, speaks Chinese
@@ -77,21 +103,28 @@ type HouseCard struct {
 	furnish    string
 	pets, cook string
 	fees       HouseFees
+	// a shop's: on the street, may serve food
+	frontage, foodOK *bool
 }
 
 const houseCardCols = `h.id, h.code, h.deal, h.kind, h.title, h.price, h.currency, h.was_price, h.advance_months, h.deposit_months, h.beds, h.baths,
 	h.size_sqm, h.floor_band, h.building, h.tower, h.area, h.photos, jsonb_array_length(h.plans) > 0, h.videos, h.phase, h.move_in,
 	coalesce(h.first_published_at, h.created_at), h.updated_at, h.shown_lat, h.shown_lng, h.customer_id, h.role, h.langs, h.furnish, h.pets,
-	h.cook, h.fees`
+	h.cook, h.fees, coalesce(h.branch_id, 0), coalesce(h.brand_id, 0), coalesce(h.agent_user_id, 0), h.biz_deal, h.transfer_fee,
+	h.frontage, h.food_ok`
 
-func scanHouseCard(r pgx.CollectableRow) (*HouseCard, error) {
+func scanHouseCard(r pgx.CollectableRow) (*HouseCard, error) { return scanHouseCardWith(r) }
+
+// scanHouseCardWith reads houseCardCols and, after them, more columns into more.
+func scanHouseCardWith(r pgx.CollectableRow, more ...any) (*HouseCard, error) {
 	c := &HouseCard{Tags: []string{}}
 	var photos, videos, fees []byte
 	var customer *int64
-	err := r.Scan(&c.id, &c.Code, &c.Deal, &c.Kind, &c.Title, &c.Price, &c.Currency, &c.WasPrice, &c.Advance, &c.Deposit, &c.Beds, &c.Baths,
+	dest := []any{&c.id, &c.Code, &c.Deal, &c.Kind, &c.Title, &c.Price, &c.Currency, &c.WasPrice, &c.Advance, &c.Deposit, &c.Beds, &c.Baths,
 		&c.SizeSqm, &c.FloorBand, &c.Building, &c.Tower, &c.Area, &photos, &c.Plans, &videos, &c.Phase, &c.MoveIn, &c.FirstAt, &c.UpdatedAt,
-		&c.shown[0], &c.shown[1], &customer, &c.Lister.Role, &c.langs, &c.furnish, &c.pets, &c.cook, &fees)
-	if err != nil {
+		&c.shown[0], &c.shown[1], &customer, &c.Lister.Role, &c.langs, &c.furnish, &c.pets, &c.cook, &fees,
+		&c.Lister.branch, &c.Lister.brand, &c.Lister.agent, &c.BizDeal, &c.TransferFee, &c.frontage, &c.foodOK}
+	if err := r.Scan(append(dest, more...)...); err != nil {
 		return nil, err
 	}
 	var list []PostPhoto
@@ -104,11 +137,13 @@ func scanHouseCard(r pgx.CollectableRow) (*HouseCard, error) {
 	_ = json.Unmarshal(fees, &c.fees)
 	if customer != nil {
 		c.Lister.Kind, c.Lister.id = "customer", *customer
+	} else if c.Lister.branch != 0 {
+		c.Lister.Kind = "store"
 	}
 	if c.WasPrice != nil && *c.WasPrice <= c.Price {
 		c.WasPrice = nil
 	}
-	if c.Deal == "sale" {
+	if c.Deal == "sale" || c.BizDeal == "sale" {
 		c.PerSqm = housePerSqm(c.Price, c.SizeSqm)
 	} else {
 		u := houseUpfront(c.Price, c.Advance, c.Deposit, c.fees.AgentFee).Total
@@ -122,18 +157,28 @@ func scanHouseCard(r pgx.CollectableRow) (*HouseCard, error) {
 	return c, nil
 }
 
-// tag picks the card's four marks (FY4).
+// tag picks the card's four marks (FY4): a shop's are of a shop (FY17); a
+// store's people, not a landlord, speak Chinese.
 func (c *HouseCard) tag() {
 	add := func(t string, on bool) {
 		if on && len(c.Tags) < 4 {
 			c.Tags = append(c.Tags, t)
 		}
 	}
-	add("furnished", c.furnish == "full")
-	add("pets", c.pets == "yes")
-	add("cook", c.cook == "fire" || c.cook == "electric")
-	add("move_now", c.MoveIn == nil || !c.MoveIn.After(time.Now()))
-	add("zh", slices.Contains(c.langs, "zh"))
+	if c.Deal == "biz" {
+		add("frontage", c.frontage != nil && *c.frontage)
+		add("food", c.foodOK != nil && *c.foodOK)
+	} else {
+		add("furnished", c.furnish == "full")
+		add("pets", c.pets == "yes")
+		add("cook", c.cook == "fire" || c.cook == "electric")
+		add("move_now", c.Kind != "presale" && (c.MoveIn == nil || !c.MoveIn.After(time.Now())))
+	}
+	if c.Lister.Kind == "store" {
+		add("zh_store", slices.Contains(c.langs, "zh"))
+	} else {
+		add("zh", slices.Contains(c.langs, "zh"))
+	}
 }
 
 // dressHouses fills in who listed them, and their first videos that are out.
@@ -141,10 +186,16 @@ func dressHouses(ctx context.Context, q Querier, viewer int64, list []*HouseCard
 	if len(list) == 0 {
 		return nil
 	}
-	var people, homes, vids []int64
+	var people, homes, vids, brands, agents []int64
 	for _, c := range list {
 		if c.Lister.id != 0 {
 			people = append(people, c.Lister.id)
+		}
+		if c.Lister.brand != 0 {
+			brands = append(brands, c.Lister.brand)
+		}
+		if c.Lister.agent != 0 {
+			agents = append(agents, c.Lister.agent)
 		}
 		homes = append(homes, c.id)
 		if len(c.videos) > 0 {
@@ -152,6 +203,14 @@ func dressHouses(ctx context.Context, q Querier, viewer int64, list []*HouseCard
 		}
 	}
 	faces, err := customerFaces(ctx, q, people)
+	if err != nil {
+		return err
+	}
+	stores, err := brandFaces(ctx, q, brands)
+	if err != nil {
+		return err
+	}
+	names, err := userNames(ctx, q, agents)
 	if err != nil {
 		return err
 	}
@@ -175,12 +234,41 @@ func dressHouses(ctx context.Context, q Querier, viewer int64, list []*HouseCard
 	}
 	for _, c := range list {
 		c.Lister.Face = faces[c.Lister.id]
+		if c.Lister.Kind == "store" {
+			// a store's: always its brand and who handles it (FY64)
+			c.Lister.Face = stores[c.Lister.brand]
+			if n, ok := names[c.Lister.agent]; ok {
+				c.Lister.Agent = &HouseAgent{Name: n}
+			}
+		}
 		if len(c.videos) > 0 {
 			c.VideoSecs = secs[c.videos[0].ID]
 		}
 		c.Fav = favs[c.id]
 	}
 	return nil
+}
+
+// userNames are the names members of staff go by.
+func userNames(ctx context.Context, q Querier, ids []int64) (map[int64]string, error) {
+	out := map[int64]string{}
+	if len(ids) == 0 {
+		return out, nil
+	}
+	rows, err := q.Query(ctx, `SELECT id, coalesce(nullif(display_name, ''), username) FROM users WHERE id = ANY($1)`, ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id int64
+		var n string
+		if err := rows.Scan(&id, &n); err != nil {
+			return nil, err
+		}
+		out[id] = n
+	}
+	return out, rows.Err()
 }
 
 // houseVideoSecs are how long the videos are that can be shown: made, and
@@ -214,8 +302,15 @@ const houseLiveSQL = `h.status = 'published' AND (h.phase IN ('open', 'talking')
 	AND NOT EXISTS (SELECT 1 FROM house_countries k WHERE k.country_code = h.country_code AND k.mode = 'off')
 	AND (h.customer_id IS NULL OR EXISTS (SELECT 1 FROM customers c JOIN community_profiles cp ON cp.customer_id = c.id
 		WHERE c.id = h.customer_id AND c.closed_at IS NULL AND cp.off_at IS NULL))
+	AND (h.branch_id IS NULL OR ` + houseStoreLiveSQL + `)
 	AND ($1::bigint = 0 OR h.customer_id IS NULL OR h.customer_id = $1 OR NOT EXISTS (SELECT 1 FROM customer_blocks b
 		WHERE (b.customer_id = $1 AND b.blocked_id = h.customer_id) OR (b.customer_id = h.customer_id AND b.blocked_id = $1)))`
+
+// houseStoreLiveSQL: the store of a home (h) stands, and its brand, and the
+// platform did not stop it listing (FY68).
+const houseStoreLiveSQL = `EXISTS (SELECT 1 FROM branches hb JOIN merchants hm ON hm.id = hb.merchant_id JOIN brands hbr ON hbr.id = h.brand_id
+	WHERE hb.id = h.branch_id AND hb.deleted_at IS NULL AND hm.deleted_at IS NULL AND hm.status = 'active' AND hbr.status = 'active'
+		AND (hb.house_off_until IS NULL OR hb.house_off_until <= now()))`
 
 // HouseQuery is what the channel asks for (FY3, FY5, FY6).
 type HouseQuery struct {
@@ -224,7 +319,9 @@ type HouseQuery struct {
 	// PlazaID: the city whose circle is read (FY2); Far what is past it
 	PlazaID int64
 	Far     bool
-	Tab     string // rent (default), sale
+	Tab     string // rent (default), sale, biz (商铺写字楼)
+	// BizDeal: of shops and offices, those rented, sold or handed over (转让)
+	BizDeal string
 	Kinds   []string
 	// the price (a month, or in all), minor units
 	MinPrice int64
@@ -274,10 +371,13 @@ func (a *App) Houses(ctx context.Context, q HouseQuery) (*HousePage, error) {
 	arg := func(v any) string { args = append(args, v); return fmt.Sprintf("$%d", len(args)) }
 	where := ""
 	deal := "rent"
-	if q.Tab == "sale" {
-		deal = "sale"
+	if q.Tab == "sale" || q.Tab == "biz" {
+		deal = q.Tab
 	}
 	where += ` AND h.deal = ` + arg(deal)
+	if deal == "biz" && slices.Contains(houseBizDeals, q.BizDeal) {
+		where += ` AND h.biz_deal = ` + arg(q.BizDeal)
+	}
 	if len(q.Kinds) > 0 {
 		where += ` AND h.kind = ANY(` + arg(q.Kinds) + `)`
 	}
@@ -419,6 +519,7 @@ type HousesHome struct {
 	Currency string `json:"currency,omitempty"`
 	Rent     int    `json:"rent"`
 	Sale     int    `json:"sale"`
+	Biz      int    `json:"biz"`
 }
 
 // HousesHomeOf answers the channel's head: off hides it from the plaza's bar.
@@ -461,8 +562,9 @@ func (a *App) HousesHomeOf(ctx context.Context, plazaID int64, at *LatLng) (*Hou
 	args := []any{int64(0), r.DoneDays, city.Country}
 	arg := func(v any) string { args = append(args, v); return fmt.Sprintf("$%d", len(args)) }
 	in := circleSQL("h.shown_lat", "h.shown_lng", *city.Center, float64(city.RadiusKm), arg)
-	err = a.DB.QueryRow(ctx, `SELECT count(*) FILTER (WHERE h.deal = 'rent' AND h.phase <> 'done'), count(*) FILTER (WHERE h.deal = 'sale' AND h.phase <> 'done')
-		FROM house_listings h WHERE `+houseLiveSQL+` AND h.country_code = $3 AND `+in, args...).Scan(&out.Rent, &out.Sale)
+	err = a.DB.QueryRow(ctx, `SELECT count(*) FILTER (WHERE h.deal = 'rent' AND h.phase <> 'done'), count(*) FILTER (WHERE h.deal = 'sale' AND h.phase <> 'done'),
+			count(*) FILTER (WHERE h.deal = 'biz' AND h.phase <> 'done')
+		FROM house_listings h WHERE `+houseLiveSQL+` AND h.country_code = $3 AND `+in, args...).Scan(&out.Rent, &out.Sale, &out.Biz)
 	return out, err
 }
 
@@ -518,9 +620,17 @@ type HouseDetail struct {
 	BuiltYear *int          `json:"built_year,omitempty"`
 	TaxNote   string        `json:"tax_note,omitempty"`
 	SaleNote  string        `json:"sale_note,omitempty"`
-	MinMonths *int          `json:"min_months,omitempty"`
-	ViewTimes string        `json:"view_times,omitempty"`
-	Langs     []string      `json:"langs"`
+	// a home not built yet's (FY16, FY58): handed over that month, its
+	// license to sell (and where one looks it up), what it will look like
+	Handover string        `json:"handover,omitempty"`
+	Presale  *HouseLicense `json:"presale_no,omitempty"`
+	Renders  []PostPhoto   `json:"renders"`
+	// a shop's (FY17)
+	Frontage  *bool    `json:"frontage,omitempty"`
+	FoodOK    *bool    `json:"food_ok,omitempty"`
+	MinMonths *int     `json:"min_months,omitempty"`
+	ViewTimes string   `json:"view_times,omitempty"`
+	Langs     []string `json:"langs"`
 	// all the pictures; one ended keeps its first only (FY19)
 	AllPhotos []PostPhoto  `json:"photos_list"`
 	PlansList []PostPhoto  `json:"plans_list"`
@@ -542,6 +652,18 @@ type HouseDetail struct {
 // HouseOf reads a home's page for a reader (0 none signed in). A home
 // waiting for the platform is its owner's only; one taken down nobody's.
 func (a *App) HouseOf(ctx context.Context, code string, viewer int64, at *LatLng, lang string) (*HouseDetail, error) {
+	return a.houseOf(ctx, code, viewer, 0, at, lang)
+}
+
+// StoreHousePage is a store's home's page as its people see it: waiting,
+// ended or taken down, with what its owner sees more.
+func (a *App) StoreHousePage(ctx context.Context, branchID int64, code, lang string) (*HouseDetail, error) {
+	return a.houseOf(ctx, code, 0, branchID, nil, lang)
+}
+
+// houseOf reads the page for a customer (viewer), or for the store that
+// listed it (store).
+func (a *App) houseOf(ctx context.Context, code string, viewer, store int64, at *LatLng, lang string) (*HouseDetail, error) {
 	if !houseCodeOK(code) {
 		return nil, errHouseNotFound
 	}
@@ -557,9 +679,9 @@ func (a *App) HouseOf(ctx context.Context, code string, viewer int64, at *LatLng
 		return nil, err
 	}
 	d := &HouseDetail{HouseCard: card, Role: card.Lister.Role, Furnish: card.furnish, Cook: card.cook, Pets: card.pets, Fees: card.fees, Langs: card.langs}
-	var status, country string
+	var status, country, licenseNo string
 	var items, amenities []string
-	var mates, photos, plans, msgrs []byte
+	var mates, photos, plans, msgrs, renders []byte
 	var phone string
 	var showPhone, exact bool
 	var expires time.Time
@@ -567,20 +689,33 @@ func (a *App) HouseOf(ctx context.Context, code string, viewer int64, at *LatLng
 	var mine HouseMine
 	err = a.DB.QueryRow(ctx, `SELECT status, flags, country_code, intro, lang, floor, street, items, amenities, roommates, title_type, foreign_ok, loan,
 			finish, built_year, tax_note, min_months, view_times, photos, plans, phone, messengers, show_phone, exact, published_at, expires_at,
-			talking_until, views, favs, chats, reveals
+			talking_until, views, favs, chats, reveals, handover, license_no, renders, frontage, food_ok
 		FROM house_listings WHERE id=$1`, card.id).
 		Scan(&status, &mine.Flags, &country, &d.Intro, &d.Lang, &d.Floor, &d.Street, &items, &amenities, &mates, &d.TitleType, &d.ForeignOK, &d.Loan,
 			&d.Finish, &d.BuiltYear, &d.TaxNote, &d.MinMonths, &d.ViewTimes, &photos, &plans, &phone, &msgrs, &showPhone, &exact, &d.Published,
-			&expires, &talking, &mine.Views, &mine.Favs, &mine.Chats, &mine.Reveals)
+			&expires, &talking, &mine.Views, &mine.Favs, &mine.Chats, &mine.Reveals, &d.Handover, &licenseNo, &renders, &d.Frontage, &d.FoodOK)
 	if err != nil {
 		return nil, err
 	}
-	own := card.Lister.id != 0 && card.Lister.id == viewer
+	own := card.Lister.id != 0 && card.Lister.id == viewer || store != 0 && card.Lister.branch == store
+	if store != 0 && !own {
+		return nil, errHouseNotFound
+	}
 	switch {
 	case status == "deleted" || status == "removed" && !own:
 		return nil, errHouseNotFound
 	case status == "pending" && !own:
 		return nil, errHouseNotFound
+	}
+	if card.Lister.branch != 0 && !own {
+		// a store stopped, suspended or gone shows none of its homes
+		var live bool
+		if err := a.DB.QueryRow(ctx, `SELECT `+houseStoreLiveSQL+` FROM house_listings h WHERE h.id=$1`, card.id).Scan(&live); err != nil {
+			return nil, err
+		}
+		if !live {
+			return nil, errHouseNotFound
+		}
 	}
 	if !own && card.Lister.id != 0 && viewer != 0 {
 		var blocked bool
@@ -607,7 +742,15 @@ func (a *App) HouseOf(ctx context.Context, code string, viewer int64, at *LatLng
 	if d.PlansList == nil {
 		d.PlansList = []PostPhoto{}
 	}
-	if card.Deal == "rent" {
+	_ = json.Unmarshal(renders, &d.Renders)
+	if d.Renders == nil {
+		d.Renders = []PostPhoto{}
+	}
+	if card.Kind == "presale" && licenseNo != "" {
+		// the platform does not vouch for it: the page says so (FY58)
+		d.Presale = &HouseLicense{Name: c.PresaleNoName, Number: licenseNo, URL: c.PresaleCheckURL}
+	}
+	if card.Deal == "rent" || card.Deal == "biz" && card.BizDeal != "sale" {
 		u := houseUpfront(card.Price, card.Advance, card.Deposit, card.fees.AgentFee)
 		d.UpfrontOf = &u
 	} else {
@@ -652,7 +795,7 @@ func (a *App) HouseOf(ctx context.Context, code string, viewer int64, at *LatLng
 		if len(d.AllPhotos) > 1 {
 			d.AllPhotos = d.AllPhotos[:1]
 		}
-		d.PlansList, d.Phone, d.Messenger = []PostPhoto{}, false, []string{}
+		d.PlansList, d.Renders, d.Phone, d.Messenger = []PostPhoto{}, []PostPhoto{}, false, []string{}
 	}
 	if d.AllPhotos == nil {
 		d.AllPhotos = []PostPhoto{}
@@ -685,6 +828,11 @@ func (a *App) HouseOf(ctx context.Context, code string, viewer int64, at *LatLng
 		}
 		card.Lister.Joined = &joined
 	}
+	if card.Lister.branch != 0 {
+		if err := a.houseStoreNos(ctx, card, c); err != nil {
+			return nil, err
+		}
+	}
 	if own {
 		mine.Status, mine.ExpiresAt, mine.Talking = status, expires, talking
 		if mine.Flags == nil {
@@ -704,6 +852,43 @@ func (a *App) HouseOf(ctx context.Context, code string, viewer int64, at *LatLng
 		}
 	}
 	return d, nil
+}
+
+// houseStoreNos fills in a store's numbers on its home's page (FY56): the
+// store's (its brand's) and that of who handles it, with where one looks
+// them up; and since when the store lists, and how many.
+func (a *App) houseStoreNos(ctx context.Context, card *HouseCard, c *HouseCountry) error {
+	l := &card.Lister
+	var joined time.Time
+	if err := a.DB.QueryRow(ctx, `SELECT b.created_at, (SELECT count(*) FROM house_listings WHERE branch_id = b.id AND published_at IS NOT NULL)
+		FROM branches b WHERE b.id=$1`, l.branch).Scan(&joined, &l.Listed); err != nil {
+		return err
+	}
+	l.Joined = &joined
+	rows, err := a.DB.Query(ctx, `SELECT coalesce(brand_id, 0), number, checked_at FROM house_licenses WHERE brand_id=$1 OR user_id=$2`, l.brand, l.agent)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var brand int64
+		x := &HouseLicense{URL: c.AgentCheckURL}
+		if err := rows.Scan(&brand, &x.Number, &x.Checked); err != nil {
+			return err
+		}
+		// checked a year ago is no longer checked (FY56)
+		if x.Checked != nil && time.Since(*x.Checked) > 365*24*time.Hour {
+			x.Checked = nil
+		}
+		if brand != 0 {
+			x.Name = c.AgentNoName
+			l.StoreNo = x
+		} else if l.Agent != nil {
+			x.Name = c.StaffNoName
+			l.Agent.No = x
+		}
+	}
+	return rows.Err()
 }
 
 func coalesceStr(s ...string) string {
@@ -768,32 +953,15 @@ func (a *App) MyHouses(ctx context.Context, customerID int64, tab string) ([]*My
 	}
 	var cards []*HouseCard
 	list, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (*MyHouse, error) {
-		m := &MyHouse{HouseCard: &HouseCard{Tags: []string{}}}
-		c := m.HouseCard
-		var photos, videos, fees []byte
-		var customer *int64
-		err := r.Scan(&c.id, &c.Code, &c.Deal, &c.Kind, &c.Title, &c.Price, &c.Currency, &c.WasPrice, &c.Advance, &c.Deposit, &c.Beds, &c.Baths,
-			&c.SizeSqm, &c.FloorBand, &c.Building, &c.Tower, &c.Area, &photos, &c.Plans, &videos, &c.Phase, &c.MoveIn, &c.FirstAt, &c.UpdatedAt,
-			&c.shown[0], &c.shown[1], &customer, &c.Lister.Role, &c.langs, &c.furnish, &c.pets, &c.cook, &fees,
-			&m.Status, &m.Flags, &m.ExpiresAt, &m.Views, &m.Favs, &m.Chats, &m.Reveals, &m.Unread)
+		m := &MyHouse{}
+		c, err := scanHouseCardWith(r, &m.Status, &m.Flags, &m.ExpiresAt, &m.Views, &m.Favs, &m.Chats, &m.Reveals, &m.Unread)
 		if err != nil {
 			return nil, err
 		}
-		var ph []PostPhoto
-		_ = json.Unmarshal(photos, &ph)
-		c.Photos = len(ph)
-		if len(ph) > 0 {
-			c.Cover = &ph[0]
-		}
-		_ = json.Unmarshal(videos, &c.videos)
-		_ = json.Unmarshal(fees, &c.fees)
-		if customer != nil {
-			c.Lister.Kind, c.Lister.id = "customer", *customer
-		}
+		m.HouseCard = c
 		if c.Phase != "done" && c.Phase != "off" && !m.ExpiresAt.After(time.Now()) {
 			c.Phase = "expired"
 		}
-		c.tag()
 		cards = append(cards, c)
 		return m, nil
 	})

@@ -15,6 +15,8 @@ export interface Onboarding {
   preparing: boolean; opened_at: string | null; pinned: boolean; listed: boolean; dismissed: boolean
   // the hiring guide of a merchant who only hires (docs/OPEN_HIRING_DESIGN.md §4.3)
   hire_only?: boolean
+  // a real estate agent's: the numbers, the first home (docs/HOMES_DESIGN.md FY55)
+  homes_only?: boolean
   modes: { delivery: boolean; pickup: boolean; dine_in: boolean; visit?: boolean; goods?: boolean; parcel?: boolean }
   prep: StorePrep; seen: string[]
 }
@@ -59,6 +61,9 @@ const PLACES: Record<string, { path: string; query?: Record<string, string>; has
   translate: { path: '/merchant/settings', hash: '#set-texts' },
   kitchen: { path: '/merchant/settings', hash: '#set-stations' },
   job: { path: '/merchant/hiring' },
+  // a real estate agent (docs/HOMES_DESIGN.md FY55): the numbers beside the list, the first home
+  house_no: { path: '/merchant/homes', query: { lic: '1' } },
+  house: { path: '/merchant/homes/new' },
   // the opening and closing checklists, from a template (docs/CHECKLIST_DESIGN.md §5.5)
   checklist: { path: '/merchant/checklists', query: { tab: 'templates' } },
   // a store that sells services (docs/BOOKING_DESIGN.md §4.1)
@@ -76,10 +81,11 @@ const PLACES: Record<string, { path: string; query?: Record<string, string>; has
 const TIPPED = ['profile', 'place', 'goods', 'tables', 'images', 'payments', 'try']
 
 // StepKind is what the store is, as far as the links go: a merchant who only
-// hires, a store that only sells services or only forwards parcels, and
+// hires (or only lists homes: homesOnly, with hireOnly), a store that only
+// sells services or only forwards parcels, and
 // pinOnly: on the map there is only the pin to place (a store that delivers
 // nothing, or a phone, where the map draws no areas).
-export interface StepKind { hireOnly?: boolean; services?: boolean; parcels?: boolean; pinOnly?: boolean }
+export interface StepKind { hireOnly?: boolean; homesOnly?: boolean; services?: boolean; parcels?: boolean; pinOnly?: boolean }
 
 export function stepLink(key: string, again = false, kind: StepKind = {}) {
   // a store that only sells services tries a booking: it shows on the service orders

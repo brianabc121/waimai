@@ -79,6 +79,11 @@ type HouseRules struct {
 	FoldReports int `json:"fold_reports"`
 	// AgeMin: who lists said they are this old (FY20)
 	AgeMin int `json:"age_min"`
+	// a store's (FY51–FY54): StoreLive homes up at once, StoreDay listed a
+	// day; its first StoreNewHeld are looked at first (FY31: 新店前 2 套)
+	StoreLive    int `json:"store_live"`
+	StoreDay     int `json:"store_day"`
+	StoreNewHeld int `json:"store_new_held"`
 	// pictures (FY24): at least PhotosMin of the home, at most PhotosMax;
 	// PlansMax floor plans; VideosMax videos (FY25)
 	PhotosMin int `json:"photos_min"`
@@ -99,7 +104,7 @@ func defaultHouseRules() HouseRules {
 	return HouseRules{LiveMax: 5, NewbieLive: 1, NewbieDays: 7, NewDay: 3, NewHeld: 2, LowPct: 50, LowMin: 5, SameBits: 6,
 		RentDays: 30, SaleDays: 90, TalkingDays: 14, DoneDays: 7, RelistDays: 30, PriceUpDays: 7,
 		RevealsDay: 30, RevealsHour: 20, RevealStopHours: 24, ChatsDay: 30, ChatsNew: 10, FoldReports: 3, AgeMin: 18,
-		PhotosMin: 3, PhotosMax: 30, PlansMax: 3, VideosMax: 3,
+		PhotosMin: 3, PhotosMax: 30, PlansMax: 3, VideosMax: 3, StoreLive: 200, StoreDay: 30, StoreNewHeld: 2,
 		HeldWords: []string{"定金", "订金", "预约费", "带看费", "诚意金", "意向金", "占房费", "先转账", "先付款", "先打款", "转账给我",
 			"人在国外", "我在国外", "人不在菲律宾", "寄钥匙", "快递钥匙", "钥匙寄给你", "gcash", "汇款",
 			"reservation fee", "viewing fee", "holding fee", "deposit first", "pay first", "send the deposit", "i am abroad", "i'm abroad",
@@ -131,6 +136,8 @@ func (r HouseRules) check() error {
 		return ErrValidation("numbers out of range")
 	case !in(r.PhotosMin, 1, 10), !in(r.PhotosMax, r.PhotosMin, 50), !in(r.PlansMax, 0, 10), !in(r.VideosMax, 0, 5):
 		return ErrValidation("pictures: at least 1–10, at most 50; plans 0–10; videos 0–5")
+	case !in(r.StoreLive, 1, 5000), !in(r.StoreDay, 1, 1000), !in(r.StoreNewHeld, 0, 50):
+		return ErrValidation("a store's homes at once 1–5000, 1–1000 a day, its first 0–50 looked at")
 	}
 	for _, l := range [][]string{r.HeldWords, r.BannedWords, r.DiscrimWords, r.GenderWords} {
 		if len(l) > 500 {
@@ -206,6 +213,16 @@ type HouseCountry struct {
 	SaleNote    map[string]string `json:"sale_note"`
 	AreaUnit    string            `json:"area_unit"` // sqm, sqft
 	Currency    string            `json:"currency"`
+	// the numbers of agents (FY56) and of homes not built yet (FY58): what
+	// the country calls them (PRC REB, PRC, DHSUD LTS), whether one lists
+	// without them, where they are looked up
+	AgentNoName       string `json:"agent_no_name"`
+	StaffNoName       string `json:"staff_no_name"`
+	AgentNoRequired   bool   `json:"agent_no_required"`
+	AgentCheckURL     string `json:"agent_check_url"`
+	PresaleNoName     string `json:"presale_no_name"`
+	PresaleNoRequired bool   `json:"presale_no_required"`
+	PresaleCheckURL   string `json:"presale_check_url"`
 	// Homes: how many are up there now, for the platform's list
 	Homes int `json:"homes"`
 }
@@ -229,9 +246,11 @@ func houseCountry(ctx context.Context, q Querier, cc string) (*HouseCountry, err
 		return c, nil
 	}
 	var note []byte
-	err := q.QueryRow(ctx, `SELECT mode, advance_max, deposit_max, rent_line, line_advance, line_deposit, sale_note, area_unit
+	err := q.QueryRow(ctx, `SELECT mode, advance_max, deposit_max, rent_line, line_advance, line_deposit, sale_note, area_unit,
+			agent_no_name, staff_no_name, agent_no_required, agent_check_url, presale_no_name, presale_no_required, presale_check_url
 		FROM house_countries WHERE country_code=$1`, cc).Scan(&c.Mode, &c.AdvanceMax, &c.DepositMax, &c.RentLine, &c.LineAdvance, &c.LineDeposit,
-		&note, &c.AreaUnit)
+		&note, &c.AreaUnit, &c.AgentNoName, &c.StaffNoName, &c.AgentNoRequired, &c.AgentCheckURL, &c.PresaleNoName, &c.PresaleNoRequired,
+		&c.PresaleCheckURL)
 	if isNoRows(err) {
 		return c, nil
 	}
@@ -309,6 +328,18 @@ func (a *App) SaveHouseCountry(ctx context.Context, actor AdminActor, in HouseCo
 	case in.AreaUnit != "sqm" && in.AreaUnit != "sqft":
 		return nil, ErrValidation("square metres or feet")
 	}
+	for _, s := range []*string{&in.AgentNoName, &in.StaffNoName, &in.PresaleNoName, &in.AgentCheckURL, &in.PresaleCheckURL} {
+		*s = strings.TrimSpace(*s)
+	}
+	switch {
+	case utf8.RuneCountInString(in.AgentNoName) > 30 || utf8.RuneCountInString(in.StaffNoName) > 30 || utf8.RuneCountInString(in.PresaleNoName) > 30:
+		return nil, ErrValidation("a number's name is 30 characters at most")
+	case in.AgentCheckURL != "" && !strings.HasPrefix(in.AgentCheckURL, "https://"), in.PresaleCheckURL != "" && !strings.HasPrefix(in.PresaleCheckURL, "https://"),
+		len(in.AgentCheckURL) > 300, len(in.PresaleCheckURL) > 300:
+		return nil, ErrValidation("where one looks a number up is an https:// address")
+	case in.AgentNoRequired && in.AgentNoName == "", in.PresaleNoRequired && in.PresaleNoName == "":
+		return nil, ErrValidation("name the number a store has to give")
+	}
 	note := map[string]string{}
 	for k, v := range in.SaleNote {
 		if v = strings.TrimSpace(v); v != "" && IsLang(k) {
@@ -321,11 +352,15 @@ func (a *App) SaveHouseCountry(ctx context.Context, actor AdminActor, in HouseCo
 	nb, _ := json.Marshal(note)
 	err := a.inTx(ctx, func(tx pgx.Tx) error {
 		if _, err := tx.Exec(ctx, `INSERT INTO house_countries (country_code, mode, advance_max, deposit_max, rent_line, line_advance, line_deposit,
-				sale_note, area_unit, updated_at, updated_by) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,now(),$10)
+				sale_note, area_unit, agent_no_name, staff_no_name, agent_no_required, agent_check_url, presale_no_name, presale_no_required,
+				presale_check_url, updated_at, updated_by) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$11,$12,$13,$14,$15,$16,$17,now(),$10)
 			ON CONFLICT (country_code) DO UPDATE SET mode=EXCLUDED.mode, advance_max=EXCLUDED.advance_max, deposit_max=EXCLUDED.deposit_max,
 				rent_line=EXCLUDED.rent_line, line_advance=EXCLUDED.line_advance, line_deposit=EXCLUDED.line_deposit, sale_note=EXCLUDED.sale_note,
-				area_unit=EXCLUDED.area_unit, updated_at=now(), updated_by=EXCLUDED.updated_by`,
-			in.Code, in.Mode, in.AdvanceMax, in.DepositMax, in.RentLine, in.LineAdvance, in.LineDeposit, nb, in.AreaUnit, actor.ID); err != nil {
+				area_unit=EXCLUDED.area_unit, agent_no_name=EXCLUDED.agent_no_name, staff_no_name=EXCLUDED.staff_no_name,
+				agent_no_required=EXCLUDED.agent_no_required, agent_check_url=EXCLUDED.agent_check_url, presale_no_name=EXCLUDED.presale_no_name,
+				presale_no_required=EXCLUDED.presale_no_required, presale_check_url=EXCLUDED.presale_check_url, updated_at=now(), updated_by=EXCLUDED.updated_by`,
+			in.Code, in.Mode, in.AdvanceMax, in.DepositMax, in.RentLine, in.LineAdvance, in.LineDeposit, nb, in.AreaUnit, actor.ID,
+			in.AgentNoName, in.StaffNoName, in.AgentNoRequired, in.AgentCheckURL, in.PresaleNoName, in.PresaleNoRequired, in.PresaleCheckURL); err != nil {
 			return err
 		}
 		return adminAudit(ctx, tx, actor, "homes.country", "house_countries", 0, in)

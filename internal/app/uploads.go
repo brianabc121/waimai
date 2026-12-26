@@ -774,9 +774,10 @@ var imageRefs = [][2]string{
 	{"market_listings", "photos"},
 	{"house_listings", "photos"}, // a home's pictures and plans (docs/HOMES_DESIGN.md)
 	{"house_listings", "plans"},
-	{"meetups", "photos"},    // a meetup's cover and pictures (docs/MEETUP_DESIGN.md)
-	{"yp_entries", "photos"}, // a directory entry's pictures (docs/YELLOW_PAGES_DESIGN.md)
-	{"yp_entries", "logo"},   // a store's entry: the store's logo and cover, copied
+	{"house_listings", "renders"}, // a presale's drawings (FY60)
+	{"meetups", "photos"},         // a meetup's cover and pictures (docs/MEETUP_DESIGN.md)
+	{"yp_entries", "photos"},      // a directory entry's pictures (docs/YELLOW_PAGES_DESIGN.md)
+	{"yp_entries", "logo"},        // a store's entry: the store's logo and cover, copied
 	{"yp_entries", "cover"},
 	{"deal_messages", "data"},
 	{"news_articles", "cover"},

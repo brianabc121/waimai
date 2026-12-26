@@ -65,6 +65,9 @@ const (
 	// PermHireManage posts the store's jobs and handles the applications
 	// (docs/SECONDHAND_JOBS_DESIGN.md §7.2, Q33).
 	PermHireManage = "hire.manage"
+	// PermHouseWrite lists the store's homes, answers who asks about them
+	// and reads their numbers (docs/HOMES_DESIGN.md FY52).
+	PermHouseWrite = "house.write"
 	// Training manuals (docs/TRAINING_DESIGN.md §9, Q20): write, publish and
 	// switch off manuals and see who read them; and confirm that someone can
 	// do what a manual teaches (the fourth batch).
@@ -165,6 +168,7 @@ var PermCatalog = []PermDef{
 	{Code: PermPromo, Group: "store", Cashier: false, Manager: true},
 	{Code: PermMall, Group: "store", Cashier: false, Manager: true},
 	{Code: PermPostWrite, Group: "store", Cashier: false, Manager: true},
+	{Code: PermHouseWrite, Group: "store", Cashier: false, Manager: true},
 	{Code: PermCash, Group: "money", Cashier: false, Manager: true},
 	{Code: PermBills, Group: "money", Cashier: false, Manager: true},
 	{Code: PermReconcile, Group: "money", Cashier: false, Manager: true},

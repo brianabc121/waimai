@@ -132,7 +132,7 @@ defineExpose({ save, settable })
     <template v-if="tab">
       <div v-if="hq" class="banner small hqlock" data-testid="item-stock-hq">🔒 {{ t('ls.us.' + hq) }}
         <template v-if="hq === 'recipe'"> {{ t(tab.enabled ? 'ls.us.recipe_on' : 'ls.us.recipe_off') }}</template></div>
-      <div class="kinds" role="radiogroup" :aria-label="t(service ? 'kc.us.svc_title' : 'kc.us.title')" data-testid="item-stock-mode">
+      <div data-help="item-stock-mode" class="kinds" role="radiogroup" :aria-label="t(service ? 'kc.us.svc_title' : 'kc.us.title')" data-testid="item-stock-mode">
         <button type="button" role="radio" :aria-checked="f.mode === ''" :class="{ on: f.mode === '' }" data-mode="none" :disabled="!modeOK('')" @click="f.mode = ''">{{ t('kc.us.none') }}</button>
         <button v-if="!service" type="button" role="radio" :aria-checked="f.mode === 'count'" :class="{ on: f.mode === 'count' }" data-mode="count" :disabled="!modeOK('count')" @click="f.mode = 'count'">{{ t(hq === 'none' || hq === 'recipe' ? 'ls.us.own' : 'kc.us.count') }}</button>
         <button type="button" role="radio" :aria-checked="f.mode === 'recipe'" :class="{ on: f.mode === 'recipe' }" data-mode="recipe" :disabled="!modeOK('recipe')"

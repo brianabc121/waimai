@@ -333,11 +333,11 @@ async function drop(kind: 'categories' | 'places', id: number) {
       <div class="ox-head">
         <div><h1>{{ t('kc.n.' + tab) }}</h1><p class="ox-sub">{{ tab === 'offsale' ? t('kc.gx.sub') : tab === 'buy' ? t('kc.b.sub') : tab === 'report' ? t('kc.rp.sub') : tab === 'make' ? t('kc.mk.sub') : tab === 'transfer' ? t('kc.tf.sub') : tab === 'templates' ? t('kc.tp.sub') : t('kc.sub') }}</p></div>
         <div class="ox-acts">
-          <button v-if="tab === 'receive' || tab === 'home' || tab === 'buy'" class="btn" :class="{ primary: tab === 'receive' }" data-testid="stock-receive" @click="receiving = true; asked.tpl = null">＋ {{ t('kc.rc.new') }}</button>
-          <button v-if="manage && ov?.settings.enabled && (tab === 'home' || tab === 'receive')" class="btn" data-testid="stock-opening" @click="opening = true">{{ t('kc.op.btn') }}</button>
-          <button v-if="manage && ov?.settings.enabled && tab === 'home'" class="btn" data-testid="stock-recipes" @click="recipes = true; notice = ''">{{ t('kc.rs.btn') }}</button>
-          <button v-if="manage && tab === 'home'" class="btn primary" data-testid="stock-new" @click="edit(null)">＋ {{ t('kc.new') }}</button>
-          <button v-if="tab === 'waste' && ov?.settings.enabled" class="btn primary" data-testid="stock-waste-new" @click="wasting = true; asked = { tpl: null, mark: null }; notice = ''">＋ {{ t('kc.ws.new') }}</button>
+          <button data-help="stock-receive" v-if="tab === 'receive' || tab === 'home' || tab === 'buy'" class="btn" :class="{ primary: tab === 'receive' }" data-testid="stock-receive" @click="receiving = true; asked.tpl = null">＋ {{ t('kc.rc.new') }}</button>
+          <button data-help="stock-opening" v-if="manage && ov?.settings.enabled && (tab === 'home' || tab === 'receive')" class="btn" data-testid="stock-opening" @click="opening = true">{{ t('kc.op.btn') }}</button>
+          <button data-help="stock-recipes" v-if="manage && ov?.settings.enabled && tab === 'home'" class="btn" data-testid="stock-recipes" @click="recipes = true; notice = ''">{{ t('kc.rs.btn') }}</button>
+          <button data-help="stock-new" v-if="manage && tab === 'home'" class="btn primary" data-testid="stock-new" @click="edit(null)">＋ {{ t('kc.new') }}</button>
+          <button data-help="stock-waste-new" v-if="tab === 'waste' && ov?.settings.enabled" class="btn primary" data-testid="stock-waste-new" @click="wasting = true; asked = { tpl: null, mark: null }; notice = ''">＋ {{ t('kc.ws.new') }}</button>
           <button v-if="tab === 'templates' && ov?.settings.enabled && manage" class="btn primary" data-testid="tpl-new" @click="tpanel?.create()">＋ {{ t('kc.tp.new') }}</button>
         </div>
       </div>
@@ -351,7 +351,7 @@ async function drop(kind: 'categories' | 'places', id: number) {
 
       <div v-if="ov && !ov.settings.enabled && tab !== 'settings' && tab !== 'offsale'" class="ox-panel offbox" data-testid="stock-off">
         <b>{{ t('kc.off.title') }}</b><p class="small muted">{{ t('kc.off.body') }}</p>
-        <button v-if="manage" class="btn primary small" data-testid="stock-enable" @click="enable(true)">{{ t('kc.off.go') }}</button>
+        <button data-help="stock-enable" v-if="manage" class="btn primary small" data-testid="stock-enable" @click="enable(true)">{{ t('kc.off.go') }}</button>
         <span v-else class="small muted">{{ t('kc.off.ask') }}</span>
       </div>
 
@@ -439,7 +439,7 @@ async function drop(kind: 'categories' | 'places', id: number) {
                 <td :data-label="t('kc.col.stop')">{{ x.level?.stop ? '✓' : '' }}</td>
                 <td class="right nowrap">
                   <button class="btn small link" data-act="moves" @click="movesOf(x)">{{ t('kc.n.moves') }}</button>
-                  <button v-if="manage" class="btn small" data-act="edit" @click="edit(x)">{{ t('edit') }}</button></td>
+                  <button data-help="stock-edit" v-if="manage" class="btn small" data-act="edit" @click="edit(x)">{{ t('edit') }}</button></td>
               </tr>
               <tr v-if="!items.length"><td :colspan="canOff ? 9 : 8" class="ox-empty">{{ ov.items.length ? t('kc.none_match') : t('kc.empty') }}</td></tr>
             </tbody>
@@ -458,7 +458,7 @@ async function drop(kind: 'categories' | 'places', id: number) {
       <template v-else-if="tab === 'count' && ov?.settings.enabled">
         <section class="ox-panel stack" data-testid="count-sheets">
           <div class="ox-panel-h row between"><div><h2>{{ t('kc.ct.sheets') }}</h2><p class="small muted">{{ t('kc.ct.sheets_hint') }}</p></div>
-            <button v-if="manage" class="btn primary small" data-testid="count-sheet-new" @click="editSheet(null)">＋ {{ t('kc.ct.new_sheet') }}</button></div>
+            <button data-help="count-new" v-if="manage" class="btn primary small" data-testid="count-sheet-new" @click="editSheet(null)">＋ {{ t('kc.ct.new_sheet') }}</button></div>
           <div v-for="s in sheets" :key="s.id" class="row between srow" :data-sheet="s.name">
             <div class="grow"><b>{{ s.name }}</b>
               <div class="small muted">{{ s.full ? t('kc.ct.full') + ' · ' : '' }}{{ t('kc.ct.items_n', { n: s.items }) }} · {{ s.blind ? t('kc.ct.blind') : t('kc.ct.not_blind') }}

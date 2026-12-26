@@ -72,7 +72,7 @@ func splitQuery(c *gin.Context, name string) []string {
 
 func (s *Server) homesList(c *gin.Context) {
 	q := app.HouseQuery{Viewer: s.viewer(c).CustomerID, At: position(c), PlazaID: queryInt(c, "plaza"), Far: c.Query("far") == "1",
-		Tab: c.Query("tab"), Kinds: splitQuery(c, "kind"), MinPrice: queryInt(c, "min_price"), MaxPrice: queryInt(c, "max_price"),
+		Tab: c.Query("tab"), BizDeal: c.Query("biz_deal"), Kinds: splitQuery(c, "kind"), MinPrice: queryInt(c, "min_price"), MaxPrice: queryInt(c, "max_price"),
 		Furnish: c.Query("furnish"), Pets: c.Query("pets") == "1", Cook: c.Query("cook") == "1", Short: c.Query("short") == "1",
 		MoveBy: c.Query("move"), Video: c.Query("video") == "1", ForeignOK: c.Query("foreign") == "1", Q: app.SearchText(c.Query("q"), 60),
 		Sort: c.Query("sort"), Offset: offsetOf(c)}
@@ -218,7 +218,7 @@ func (s *Server) renewHome(c *gin.Context) {
 
 func (s *Server) adminHomes(c *gin.Context) {
 	list, err := s.App.AdminHouses(c, app.AdminHouseQuery{Status: c.Query("status"), Country: c.Query("country"), Q: app.SearchText(c.Query("q"), 60),
-		CustomerID: queryInt(c, "customer"), Offset: offsetOf(c)})
+		CustomerID: queryInt(c, "customer"), BranchID: queryInt(c, "store"), Offset: offsetOf(c)})
 	reply(c, gin.H{"homes": list}, err)
 }
 

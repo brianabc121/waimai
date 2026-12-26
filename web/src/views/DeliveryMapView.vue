@@ -785,7 +785,7 @@ async function fbSave() {
             <div><div class="bold">{{ zname(z) }} <span class="tag" :class="z.active ? 'ok' : ''">{{ z.active ? t('mz.on') : t('mz.off') }}</span>
                 <span v-if="z.polygon.length < 3" class="tag warn" style="margin-inline-start:4px">{{ t('mz.undrawn') }}</span></div>
               <div class="small muted">{{ t('mz.fee') }} {{ money(z.fee, cur) }} · {{ t('mz.min') }} {{ money(z.min_order, cur) }}<template v-if="z.eta_minutes"> · {{ t('mz.eta', { n: z.eta_minutes }) }}</template></div></div>
-            <button v-if="!readOnly" class="btn small" :data-testid="'edit-' + i" @click.stop="editZone(z)">{{ z.polygon.length < 3 && !narrow ? t('mz.go_draw') : t('mz.edit') }}</button>
+            <button data-help="map-zone" v-if="!readOnly" class="btn small" :data-testid="'edit-' + i" @click.stop="editZone(z)">{{ z.polygon.length < 3 && !narrow ? t('mz.go_draw') : t('mz.edit') }}</button>
           </div>
           <div v-if="colorFor === z.id" class="dmap-colors" :data-testid="'zone-colors-' + i">
             <div class="swatches">

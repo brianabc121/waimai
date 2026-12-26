@@ -18,6 +18,7 @@ import MePage from './MePage.vue'
 import '../profile/pfStrings'
 import '../../dm' // 允许群友私聊我
 import '../../follows' // 关注
+import '../../ops' // 平台运营号
 import { myLevel, setLevelShown } from '../../level/level'
 
 const p = reactive<Privacy>({ visibility: 'all', show_city: true, show_stores: false, search: true, shops_see: true, dm: true, far: true })
@@ -111,16 +112,21 @@ const tiers = ['all', 'month', 'self'] as const
         <label class="sw"><span>{{ t('fo.pv.suggest') }}<small>{{ t('fo.pv.suggest_s') }}</small></span><input v-model="p.suggest_ok" type="checkbox" role="switch" data-testid="privacy-suggest" @change="save" /></label>
         <label class="sw"><span>{{ t('fo.pv.notify') }}<small>{{ t('fo.pv.notify_s') }}</small></span><input v-model="p.fans_notify" type="checkbox" role="switch" data-testid="privacy-fans-notify" @change="save" /></label>
       </div>
+      <!-- 平台运营号 (docs/OPS_API_DESIGN.md YY18) -->
+      <div v-if="got && p.ops_ok !== undefined" class="card me-rows" data-testid="privacy-ops">
+        <label class="sw"><span>{{ t('ops.pv.ok') }}<small>{{ t('ops.pv.ok_s') }}</small></span><input v-model="p.ops_ok" type="checkbox" role="switch" data-testid="privacy-ops-ok" @change="save" /></label>
+        <router-link to="/about/ops-accounts" data-testid="privacy-ops-about">{{ t('ops.about_link') }}<span class="v">›</span></router-link>
+      </div>
       <div v-if="levelShown !== null" class="card me-rows">
         <label class="sw"><span>{{ t('lv.shown') }}<small>{{ t('lv.shown_sub') }}</small></span><input :checked="levelShown" type="checkbox" role="switch" data-testid="privacy-level" @change="saveLevel" /></label>
       </div>
       <div v-if="got" class="card me-rows">
-        <label class="sw"><span>{{ t('pz.show_city') }}</span><input v-model="p.show_city" type="checkbox" role="switch" data-testid="privacy-city" @change="save" /></label>
+        <label class="sw"><span>{{ t('pz.show_city') }}</span><input data-help="pv-city" v-model="p.show_city" type="checkbox" role="switch" data-testid="privacy-city" @change="save" /></label>
         <label class="sw"><span>{{ t('pz.show_stores') }}<small>{{ t('pz.show_stores_sub') }}</small></span><input v-model="p.show_stores" type="checkbox" role="switch" data-testid="privacy-stores" @change="save" /></label>
         <!-- docs/PROFILE_MOMENTS_DESIGN.md §6.3, §8.4 -->
         <label class="sw"><span>{{ t('pf.shops_see') }}<small>{{ t('pf.shops_see_sub') }}</small></span><input v-model="p.shops_see" type="checkbox" role="switch" data-testid="privacy-shops" @change="save" /></label>
         <!-- 群友私聊 (docs/USER_GROUP_DESIGN.md §21) -->
-        <label class="sw"><span>{{ t('dm.set') }}<small>{{ t('dm.set_hint') }}</small></span><input v-model="p.dm" type="checkbox" role="switch" data-testid="privacy-dm" @change="save" /></label>
+        <label class="sw"><span>{{ t('dm.set') }}<small>{{ t('dm.set_hint') }}</small></span><input data-help="pv-dm" v-model="p.dm" type="checkbox" role="switch" data-testid="privacy-dm" @change="save" /></label>
       </div>
       <div v-if="got && p.far_on" class="card me-rows">
         <label class="sw"><span>{{ t('pz.far_ok') }}<small>{{ t('pz.far_ok_sub') }}</small></span><input v-model="p.far" type="checkbox" role="switch" data-testid="privacy-far" @change="save" /></label>

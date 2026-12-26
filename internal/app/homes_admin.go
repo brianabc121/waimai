@@ -22,15 +22,20 @@ import (
 // loadHouseTarget reads a home as the queue handles it.
 func loadHouseTarget(ctx context.Context, q Querier, t *modTarget, forUpdate string) error {
 	var title, intro, building, street, area string
-	var customer *int64
+	var customer, branch, brand *int64
 	var photos, plans []byte
-	err := q.QueryRow(ctx, `SELECT status, held, customer_id, title, intro, building, street, area, photos, plans, created_at FROM house_listings WHERE id=$1`+forUpdate, t.ID).
-		Scan(&t.Status, &t.Held, &customer, &title, &intro, &building, &street, &area, &photos, &plans, &t.At)
+	err := q.QueryRow(ctx, `SELECT status, held, customer_id, branch_id, brand_id, title, intro, building, street, area, photos, plans, created_at
+		FROM house_listings WHERE id=$1`+forUpdate, t.ID).
+		Scan(&t.Status, &t.Held, &customer, &branch, &brand, &title, &intro, &building, &street, &area, &photos, &plans, &t.At)
 	if err != nil {
 		return err
 	}
 	if customer != nil {
 		t.Author, t.CustomerID = "customer", *customer
+	}
+	if branch != nil && brand != nil {
+		// a store's (homes_store.go), in the name of its brand
+		t.Author, t.BranchID, t.BrandID = "brand", *branch, *brand
 	}
 	t.Body = strings.TrimSpace(title + "\n" + intro + "\n" + strings.Join(nonEmpty(building, street, area), " · "))
 	var pics []PostMedia
@@ -89,10 +94,13 @@ func (a *App) houseOut(ctx context.Context, tx pgx.Tx, t *modTarget) error {
 // The kinds of homes and deals as the platform's queue (in Chinese) shows them.
 var (
 	houseDealZh = map[string]string{"rent": "出租", "sale": "出售", "biz": "商铺写字楼"}
-	houseKindZh = map[string]string{"whole": "整租", "room": "合租单间", "bed": "床位", "ready": "现房"}
-	houseRoleZh = map[string]string{"owner": "房东本人", "family": "帮家人朋友发", "sublet": "转租", "roommate": "找室友"}
+	houseKindZh = map[string]string{"whole": "整租", "room": "合租单间", "bed": "床位", "ready": "现房", "presale": "期房", "shop": "商铺",
+		"office": "写字楼", "warehouse": "仓库厂房"}
+	houseRoleZh = map[string]string{"owner": "房东本人", "family": "帮家人朋友发", "sublet": "转租", "roommate": "找室友", "agent": "中介",
+		"developer": "开发商", "property": "物业", "own": "商家自有"}
+	houseBizZh  = map[string]string{"rent": "出租", "sale": "出售", "transfer": "转让"}
 	houseFlagZh = map[string]string{"words": "像骗局的话", "new_seller": "新号", "struck": "被处理过", "strict": "城市从严", "low_price": "比附近低一半",
-		"same_photo": "照片和别人的一样"}
+		"same_photo": "照片和别人的一样", "presale": "期房", "transfer": "转让"}
 )
 
 // houseModContent reads a home for the platform.
@@ -102,14 +110,19 @@ func (a *App) houseModContent(ctx context.Context, id int64, out *ModContent) (i
 	var beds, baths int
 	var size float64
 	var advance, deposit *int
-	var photos, plans []byte
+	var photos, plans, renders []byte
 	var flags []string
 	var customer *int64
-	var code string
-	err := a.DB.QueryRow(ctx, `SELECT status, code, deal, kind, role, title, intro, lang, building, tower, floor_band, street, area, price, currency, beds, baths,
-			size_sqm, advance_months, deposit_months, photos, plans, coalesce(published_at, created_at), customer_id, flags FROM house_listings WHERE id=$1`, id).
+	var code, bizDeal, handover, licenseNo, store, agent string
+	var transfer *int64
+	err := a.DB.QueryRow(ctx, `SELECT h.status, h.code, h.deal, h.kind, h.role, h.title, h.intro, h.lang, h.building, h.tower, h.floor_band, h.street, h.area,
+			h.price, h.currency, h.beds, h.baths, h.size_sqm, h.advance_months, h.deposit_months, h.photos, h.plans, coalesce(h.published_at, h.created_at),
+			h.customer_id, h.flags, h.biz_deal, h.transfer_fee, h.handover, h.license_no, h.renders,
+			coalesce(CASE WHEN br.is_main THEN b.name ELSE br.name END, ''), coalesce(nullif(u.display_name, ''), u.username, '')
+		FROM house_listings h LEFT JOIN brands br ON br.id = h.brand_id LEFT JOIN branches b ON b.id = h.branch_id LEFT JOIN users u ON u.id = h.agent_user_id
+		WHERE h.id=$1`, id).
 		Scan(&out.Status, &code, &deal, &kind, &role, &title, &intro, &out.Lang, &building, &tower, &floorBand, &street, &area, &price, &cur, &beds, &baths,
-			&size, &advance, &deposit, &photos, &plans, &out.At, &customer, &flags)
+			&size, &advance, &deposit, &photos, &plans, &out.At, &customer, &flags, &bizDeal, &transfer, &handover, &licenseNo, &renders, &store, &agent)
 	if isNoRows(err) {
 		out.Gone = true
 		return 0, nil
@@ -118,23 +131,46 @@ func (a *App) houseModContent(ctx context.Context, id int64, out *ModContent) (i
 		return 0, err
 	}
 	money := fmt.Sprintf("%s %d.%02d", cur, price/100, price%100)
-	if deal == "rent" {
+	if deal == "rent" || deal == "biz" && bizDeal != "sale" {
 		money += " / 月"
 		if advance != nil || deposit != nil {
 			money += fmt.Sprintf("（预付 %s 押 %s）", monthsZh(advance), monthsZh(deposit))
 		}
+	}
+	if transfer != nil {
+		money += fmt.Sprintf(" · 转让费 %s %d.%02d", cur, *transfer/100, *transfer%100)
+	}
+	if deal == "biz" {
+		deal = "biz_" + bizDeal
+	}
+	if kind == "presale" {
+		// the platform does not vouch for the license: the queue reads it (FY58)
+		money += " · 交房 " + handover + " · 预售许可 " + coalesceStr(licenseNo, "没填")
+	}
+	if store != "" {
+		role += "|" + store + "（经纪人 " + coalesceStr(agent, "没有") + "）"
 	}
 	where := strings.Join(nonEmpty(building, tower, floorBand, street, area), " · ")
 	home := fmt.Sprintf("%d 房 %d 卫 · %.0f㎡", beds, baths, size)
 	if beds == 0 {
 		home = fmt.Sprintf("开间 · %.0f㎡", size)
 	}
-	out.Body = strings.TrimSpace(fmt.Sprintf("【%s · %s · %s】%s\n%s · %s\n%s\n%s", zhOr(houseDealZh, deal), zhOr(houseKindZh, kind), zhOr(houseRoleZh, role),
+	who, store, _ := strings.Cut(role, "|")
+	label := zhOr(houseRoleZh, who)
+	if store != "" {
+		label += " · " + store
+	}
+	dealZh := zhOr(houseDealZh, deal)
+	if b, ok := strings.CutPrefix(deal, "biz_"); ok {
+		dealZh = "商铺写字楼" + zhOr(houseBizZh, b)
+	}
+	out.Body = strings.TrimSpace(fmt.Sprintf("【%s · %s · %s】%s\n%s · %s\n%s\n%s", dealZh, zhOr(houseKindZh, kind), label,
 		title, money, home, where, intro))
-	var pics, more []PostMedia
+	var pics, more, drawn []PostMedia
 	_ = json.Unmarshal(photos, &pics)
 	_ = json.Unmarshal(plans, &more)
-	out.Media = append(pics, more...)
+	_ = json.Unmarshal(renders, &drawn)
+	out.Media = append(append(pics, more...), drawn...)
 	out.Link = "/homes/" + code
 	out.Flags = make([]string, 0, len(flags))
 	for _, f := range flags {
@@ -256,26 +292,30 @@ func (a *App) HouseOnCustomer(ctx context.Context, actor AdminActor, customerID 
 
 // AdminHouse is a home as the platform's list shows it.
 type AdminHouse struct {
-	ID        int64      `json:"id"`
-	Code      string     `json:"code"`
-	Deal      string     `json:"deal"`
-	Kind      string     `json:"kind"`
-	Role      string     `json:"role"`
-	Title     string     `json:"title"`
-	Price     int64      `json:"price"`
-	Currency  string     `json:"currency"`
-	Status    string     `json:"status"`
-	Phase     string     `json:"phase"`
-	Held      bool       `json:"held"`
-	Flags     []string   `json:"flags"`
-	Area      string     `json:"area"`
-	Building  string     `json:"building"`
-	Country   string     `json:"country"`
-	Cover     *PostPhoto `json:"cover,omitempty"`
-	Photos    int        `json:"photos"`
-	Videos    int        `json:"videos"`
-	Customer  int64      `json:"customer_id"`
-	Nickname  string     `json:"nickname"`
+	ID       int64      `json:"id"`
+	Code     string     `json:"code"`
+	Deal     string     `json:"deal"`
+	Kind     string     `json:"kind"`
+	Role     string     `json:"role"`
+	Title    string     `json:"title"`
+	Price    int64      `json:"price"`
+	Currency string     `json:"currency"`
+	Status   string     `json:"status"`
+	Phase    string     `json:"phase"`
+	Held     bool       `json:"held"`
+	Flags    []string   `json:"flags"`
+	Area     string     `json:"area"`
+	Building string     `json:"building"`
+	Country  string     `json:"country"`
+	Cover    *PostPhoto `json:"cover,omitempty"`
+	Photos   int        `json:"photos"`
+	Videos   int        `json:"videos"`
+	Customer int64      `json:"customer_id"`
+	Nickname string     `json:"nickname"`
+	// a store's (homes_store.go): the store, the brand it is listed in the name of, who handles it
+	BranchID  int64      `json:"branch_id,omitempty"`
+	Store     string     `json:"store,omitempty"`
+	Agent     string     `json:"agent,omitempty"`
 	Views     int        `json:"views"`
 	Chats     int        `json:"chats"`
 	Reveals   int        `json:"reveals"`
@@ -295,6 +335,7 @@ type AdminHouseQuery struct {
 	Country    string
 	Q          string
 	CustomerID int64
+	BranchID   int64
 	Offset     int
 }
 
@@ -317,6 +358,9 @@ func (a *App) AdminHouses(ctx context.Context, f AdminHouseQuery) ([]*AdminHouse
 	if f.CustomerID != 0 {
 		where = append(where, "h.customer_id = "+arg(f.CustomerID))
 	}
+	if f.BranchID != 0 {
+		where = append(where, "h.branch_id = "+arg(f.BranchID))
+	}
 	if q := strings.TrimSpace(f.Q); q != "" {
 		like := arg("%" + likeEscape(q) + "%")
 		where = append(where, "(h.title ILIKE "+like+" OR h.building ILIKE "+like+" OR h.area ILIKE "+like+" OR h.code = "+arg(strings.ToUpper(q))+")")
@@ -326,8 +370,10 @@ func (a *App) AdminHouses(ctx context.Context, f AdminHouseQuery) ([]*AdminHouse
 			h.country_code, h.photos, jsonb_array_length(h.videos), coalesce(h.customer_id, 0), coalesce(c.nickname, ''), h.views, h.chats, h.reveals, h.favs,
 			(SELECT count(*) FROM content_reports r WHERE r.target_kind='house' AND r.target_id=h.id),
 			coalesce((SELECT max(c.id) FROM moderation_cases c WHERE c.target_kind='house' AND c.target_id=h.id AND c.status='open'), 0),
-			h.created_at, h.published_at, h.expires_at
-		FROM house_listings h LEFT JOIN customers c ON c.id = h.customer_id
+			h.created_at, h.published_at, h.expires_at, coalesce(h.branch_id, 0), coalesce(CASE WHEN br.is_main THEN b.name ELSE br.name END, ''),
+			coalesce(nullif(u.display_name, ''), u.username, '')
+		FROM house_listings h LEFT JOIN customers c ON c.id = h.customer_id LEFT JOIN brands br ON br.id = h.brand_id
+			LEFT JOIN branches b ON b.id = h.branch_id LEFT JOIN users u ON u.id = h.agent_user_id
 		WHERE `+strings.Join(where, " AND ")+` ORDER BY h.id DESC LIMIT 50 OFFSET `+off, args...)
 	if err != nil {
 		return nil, err
@@ -337,7 +383,7 @@ func (a *App) AdminHouses(ctx context.Context, f AdminHouseQuery) ([]*AdminHouse
 		var photos []byte
 		err := r.Scan(&h.ID, &h.Code, &h.Deal, &h.Kind, &h.Role, &h.Title, &h.Price, &h.Currency, &h.Status, &h.Phase, &h.Held, &h.Flags, &h.Area, &h.Building,
 			&h.Country, &photos, &h.Videos, &h.Customer, &h.Nickname, &h.Views, &h.Chats, &h.Reveals, &h.Favs, &h.Reports, &h.CaseID,
-			&h.CreatedAt, &h.Published, &h.ExpiresAt)
+			&h.CreatedAt, &h.Published, &h.ExpiresAt, &h.BranchID, &h.Store, &h.Agent)
 		if err != nil {
 			return nil, err
 		}
@@ -363,18 +409,15 @@ func (a *App) AdminHouses(ctx context.Context, f AdminHouseQuery) ([]*AdminHouse
 func (a *App) HouseToQueue(ctx context.Context, actor AdminActor, id int64) (int64, error) {
 	var caseID int64
 	err := a.inTx(ctx, func(tx pgx.Tx) error {
-		var customer *int64
-		if err := tx.QueryRow(ctx, `SELECT customer_id FROM house_listings WHERE id=$1 AND status <> 'deleted'`, id).Scan(&customer); isNoRows(err) {
+		var who, store int64
+		if err := tx.QueryRow(ctx, `SELECT coalesce(customer_id, 0), coalesce(branch_id, 0) FROM house_listings WHERE id=$1 AND status <> 'deleted'`, id).
+			Scan(&who, &store); isNoRows(err) {
 			return errHouseNotFound
 		} else if err != nil {
 			return err
 		}
-		var who int64
-		if customer != nil {
-			who = *customer
-		}
 		var err error
-		if caseID, err = openCase(ctx, tx, caseIn{Kind: "house", ID: id, CustomerID: who, Source: "sample", Priority: 2}); err != nil {
+		if caseID, err = openCase(ctx, tx, caseIn{Kind: "house", ID: id, CustomerID: who, BranchID: store, Source: "sample", Priority: 2}); err != nil {
 			return err
 		}
 		return adminAudit(ctx, tx, actor, "homes.to_queue", "house", id, nil)

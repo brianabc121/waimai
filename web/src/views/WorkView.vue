@@ -252,12 +252,12 @@ const standalone = native || window.matchMedia('(display-mode: standalone)').mat
           <div class="row between" style="align-items:flex-start"><span class="muted">{{ t('wk.posts') }}</span>
             <span style="text-align: end" data-testid="my-posts"><span v-for="p in posts" :key="p.kind + (p.station_id ?? '') + (p.custom_post_id ?? '')" class="tag" style="margin:0 0 4px 4px">{{ postName(p) }}</span></span></div>
         </div>
-        <button class="card row between wk-certs" data-testid="my-certs" @click="certs"><span>🏅 {{ t('exm.my.certs') }}</span><span class="rtl-flip muted">›</span></button>
+        <button data-help="wk-certs" class="card row between wk-certs" data-testid="my-certs" @click="certs"><span>🏅 {{ t('exm.my.certs') }}</span><span class="rtl-flip muted">›</span></button>
         <MyShifts />
         <MyCommission v-if="serves" />
         <div class="card stack">
           <div class="row between"><span>{{ t('wk.language') }}</span>
-            <LangButton class="btn small" /></div>
+            <LangButton data-help="wk-lang" class="btn small" /></div>
           <HelperNav part="switch" />
           <router-link v-if="ids.includes('store')" class="row between" to="/kitchen"><span>{{ t('wk.kitchen_screen') }}</span><span><span class="rtl-flip">›</span></span></router-link>
           <router-link v-if="office" class="row between" to="/merchant/orders"><span>{{ t('wk.back_office') }}</span><span><span class="rtl-flip">›</span></span></router-link>
@@ -279,10 +279,10 @@ const standalone = native || window.matchMedia('(display-mode: standalone)').mat
 
       <nav class="wk-tabs">
         <button v-if="hasTasks" :class="{ on: tab === 'tasks' }" data-testid="tab-tasks" @click="tab = 'tasks'">{{ t('wk.tab.tasks') }}<em v-if="counts[identity] + svcLeft + stockLeft">{{ counts[identity] + svcLeft + stockLeft }}</em></button>
-        <button v-if="ck.any" :class="{ on: tab === 'checklist' }" data-testid="tab-checklist" @click="tab = 'checklist'">{{ t('dk.w.tab') }}<em v-if="ck.left" :class="{ late: ck.late }">{{ ck.left }}</em></button>
-        <button v-if="hasTasks" :class="{ on: tab === 'done' }" data-testid="tab-done" @click="tab = 'done'">{{ t('wk.tab.done') }}</button>
-        <button :class="{ on: tab === 'learn' }" data-testid="tab-learn" @click="tab = 'learn'">{{ t('trn.learn') }}<em v-if="learn.left">{{ learn.left }}</em></button>
-        <button :class="{ on: tab === 'me' }" data-testid="tab-me" @click="tab = 'me'">{{ t('wk.tab.me') }}<i v-if="rqTodo || jgTodo" class="wk-dot"></i></button>
+        <button data-help="wk-checklist" v-if="ck.any" :class="{ on: tab === 'checklist' }" data-testid="tab-checklist" @click="tab = 'checklist'">{{ t('dk.w.tab') }}<em v-if="ck.left" :class="{ late: ck.late }">{{ ck.left }}</em></button>
+        <button data-help="wk-done" v-if="hasTasks" :class="{ on: tab === 'done' }" data-testid="tab-done" @click="tab = 'done'">{{ t('wk.tab.done') }}</button>
+        <button data-help="wk-learn" :class="{ on: tab === 'learn' }" data-testid="tab-learn" @click="tab = 'learn'">{{ t('trn.learn') }}<em v-if="learn.left">{{ learn.left }}</em></button>
+        <button data-help="wk-me" :class="{ on: tab === 'me' }" data-testid="tab-me" @click="tab = 'me'">{{ t('wk.tab.me') }}<i v-if="rqTodo || jgTodo" class="wk-dot"></i></button>
       </nav>
     </template>
 

@@ -30,7 +30,7 @@ import '../stats'
 import '../approve'
 import ApprovePinDialog from './ApprovePinDialog.vue'
 import { pagePerms } from '../perms'
-import { hireOnly as hireOnlyNow, hireOnlyPage, parcelOnly, storeShows } from '../help/reach'
+import { hireOnly as hireOnlyNow, hireOnlyPage, homesOnly as homesOnlyNow, homesOnlyPage, parcelOnly, storeShows } from '../help/reach'
 import HelperNav from '../help/HelperNav.vue'
 import HelperAsk from '../help/HelperAsk.vue'
 import { isDesk } from '../help/side'
@@ -49,6 +49,7 @@ import '../groupRuns'
 import { postsNew } from '../posts'
 import { meetupsHereNew } from '../storeMeetups'
 import { ypFlagged } from '../storeYpNav'
+import { homesBadge } from '../storeHomesNav'
 import './groups/deskStrings'
 import './service/svcStrings'
 import './service/svcStrings2'
@@ -92,10 +93,12 @@ const blocked = computed(() => { const p = pagePerms(route.path); return !!p && 
 // what the menu shows: the rules live in help/reach.ts, which the helper
 // answers by too (docs/HELPER_DESIGN.md 18.1)
 const hireOnly = computed(() => hireOnlyNow())
+// a real estate agent's slim back office (docs/HOMES_DESIGN.md FY55)
+const homesOnly = computed(() => homesOnlyNow())
 const show = storeShows
 // any other page of the back office takes it to its guide
-watch(() => [route.path, hireOnly.value] as const, ([p, ho]) => {
-  if (ho && p.startsWith('/merchant') && !hireOnlyPage(p)) void router.replace('/merchant/start')
+watch(() => [route.path, hireOnly.value, homesOnly.value] as const, ([p, ho, hm]) => {
+  if ((ho && p.startsWith('/merchant') && !hireOnlyPage(p)) || (hm && p.startsWith('/merchant') && !homesOnlyPage(p))) void router.replace('/merchant/start')
   // a store that only sells services opens on its service orders
   else if (p === '/merchant/orders' && !sellsGoods() && sellsServices()) void router.replace('/merchant/service-orders')
   // and one that only sends parcels on its shipments
@@ -129,7 +132,8 @@ const groupPages: Record<string, string[]> = {
   pos: ['/merchant/order/', '/merchant/queue'], orders: ['/merchant/orders', '/merchant/progress', '/merchant/voids'], svc: ['/merchant/service-desk', '/merchant/venues', '/merchant/home-visits', '/merchant/classes', '/merchant/booking', '/merchant/schedule'],
   cm: ['/merchant/members', '/merchant/addresses'], msg: ['/merchant/messages', '/merchant/groups', '/merchant/rider-chats', '/merchant/support', '/merchant/assistant'],
   deco: ['/merchant/media', '/merchant/templates', '/merchant/site-link'], fin: ['/merchant/cash', '/merchant/bills', '/merchant/reconcile', '/merchant/shifts', '/merchant/commission', '/merchant/credit', '/merchant/fees'],
-  dlv: ['/merchant/dispatch', '/merchant/riders', '/merchant/delivery-map'], stock: ['/merchant/stock'], parcel: ['/merchant/parcel/'], mk: ['/merchant/marketing', '/merchant/packs', '/merchant/promos', '/merchant/item-promos', '/merchant/card-sends', '/merchant/posts', '/merchant/group-runs', '/merchant/meetups', '/merchant/tg', '/merchant/yp'],
+  dlv: ['/merchant/dispatch', '/merchant/riders', '/merchant/delivery-map'], stock: ['/merchant/stock'], parcel: ['/merchant/parcel/'], mk: ['/merchant/marketing', '/merchant/packs', '/merchant/promos', '/merchant/item-promos', '/merchant/card-sends', '/merchant/posts', '/merchant/group-runs', '/merchant/meetups', '/merchant/tg', '/merchant/yp', '/merchant/homes'],
+  fy: ['/merchant/homes'],
 }
 const openGrps = ref<Record<string, boolean>>({})
 const isOpen = (g: string) => !!openGrps.value[g]
@@ -226,6 +230,7 @@ const count = useBadges(() => session.branchId, () => {
   if (can('post.write')) w.push('comments', 'meetups')
   if (can('hire.manage')) w.push('hires')
   if (can('post.write') && show('/merchant/yp')) w.push('yp')
+  if (show('/merchant/homes')) w.push('homes')
   return w
 }, b => {
   if (b.chat) onChats(b.chat)
@@ -237,7 +242,10 @@ const count = useBadges(() => session.branchId, () => {
   if (b.meetups != null) meetupsHereNew.value = b.meetups
   if (b.hires != null) hireNew.value = b.hires
   if (b.yp != null) ypFlagged.value = b.yp
+  if (b.homes) homesBadge.value = b.homes
 })
+// 房源's red number: conversations not read and homes about to end (FY53)
+const homesNew = computed(() => homesBadge.value.unread + homesBadge.value.ending)
 const requestsChanged = () => void count('requests')
 // a change of the store's role permissions or of this person's role comes as a
 // refresh of the store: re-read what this person may do
@@ -355,14 +363,29 @@ const myHQ = computed(() => viewing.value ? null : hqOfStore())
         <span class="who">{{ workShifts.now.shift ? `${workShifts.now.shift.name} ${workShifts.now.shift.start}–${workShifts.now.shift.end}` : t('ws.outside') }}</span>
       </component>
       <div class="shell-links">
-        <router-link v-if="guidePinned" to="/merchant/start" class="navstart" data-testid="nav-start"><span class="grow">{{ t(hireOnly ? 'ho.guide' : 'og.nav') }}</span>
+        <router-link v-if="guidePinned" to="/merchant/start" class="navstart" data-testid="nav-start"><span class="grow">{{ t(hireOnly ? 'ho.guide' : homesOnly ? 'fy.sm.guide' : 'og.nav') }}</span>
           <span class="navprog">{{ myGuide!.done }}/{{ myGuide!.total }}</span></router-link>
-        <router-link v-else-if="hireOnly" to="/merchant/start" data-testid="nav-home">{{ t('ho.home') }}</router-link>
+        <router-link v-else-if="hireOnly || homesOnly" to="/merchant/start" data-testid="nav-home">{{ t('ho.home') }}</router-link>
         <template v-if="hireOnly">
           <router-link v-if="show('/merchant/hiring')" to="/merchant/hiring" data-testid="nav-hiring">{{ t('hr.nav') }}<span v-if="hireNew" class="navnum" data-testid="nav-hiring-new">{{ hireNew > 99 ? '99+' : hireNew }}</span></router-link>
           <router-link v-if="show('/merchant/staff')" to="/merchant/staff" data-testid="nav-staff">{{ t('staff') }}</router-link>
           <router-link v-if="show('/merchant/messages')" to="/merchant/messages" data-testid="nav-messages" @click="count('chat')">{{ t('msg.nav') }}<span v-if="chatUnread + supportUnread" class="navnum">{{ chatUnread + supportUnread > 99 ? '99+' : chatUnread + supportUnread }}</span></router-link>
           <router-link v-if="show('/merchant/settings')" :to="{ path: '/merchant/settings', hash: '#set-pictures' }" data-testid="nav-profile">{{ t('ho.profile') }}</router-link>
+          <router-link v-if="show('/merchant/settings')" to="/merchant/settings">{{ t('settings') }}</router-link>
+        </template>
+        <template v-else-if="homesOnly">
+          <template v-if="show('/merchant/homes')">
+            <button class="navgrp" :class="{ open: isOpen('fy') }" :aria-expanded="isOpen('fy')" data-testid="nav-fy" @click="toggleGrp('fy')"><span class="grow">{{ t('fy.sm.nav') }}</span><span v-if="!isOpen('fy') && homesNew" class="navnum">{{ homesNew > 99 ? '99+' : homesNew }}</span><i class="caret"></i></button>
+            <template v-if="isOpen('fy')">
+              <router-link to="/merchant/homes" class="navsub" exact-active-class="router-link-active" data-testid="nav-homes">{{ t('fy.sm.nav_list') }}<span v-if="homesBadge.ending" class="navnum">{{ homesBadge.ending }}</span></router-link>
+              <router-link to="/merchant/homes/talks" class="navsub" data-testid="nav-homes-talks">{{ t('fy.sm.nav_talks') }}<span v-if="homesBadge.unread" class="navnum" data-testid="nav-homes-unread">{{ homesBadge.unread > 99 ? '99+' : homesBadge.unread }}</span></router-link>
+              <router-link to="/merchant/homes/stats" class="navsub" data-testid="nav-homes-stats">{{ t('fy.sm.nav_stats') }}</router-link>
+            </template>
+          </template>
+          <router-link v-if="show('/merchant/hiring')" to="/merchant/hiring" data-testid="nav-hiring">{{ t('hr.nav') }}<span v-if="hireNew" class="navnum" data-testid="nav-hiring-new">{{ hireNew > 99 ? '99+' : hireNew }}</span></router-link>
+          <router-link v-if="show('/merchant/staff')" to="/merchant/staff" data-testid="nav-staff">{{ t('staff') }}</router-link>
+          <router-link v-if="show('/merchant/messages')" to="/merchant/messages" data-testid="nav-messages" @click="count('chat')">{{ t('msg.nav') }}<span v-if="chatUnread + supportUnread" class="navnum">{{ chatUnread + supportUnread > 99 ? '99+' : chatUnread + supportUnread }}</span></router-link>
+          <router-link v-if="show('/merchant/settings')" :to="{ path: '/merchant/settings', hash: '#set-pictures' }" data-testid="nav-profile">{{ t('fy.sm.profile') }}</router-link>
           <router-link v-if="show('/merchant/settings')" to="/merchant/settings">{{ t('settings') }}</router-link>
         </template>
         <template v-else>
@@ -457,8 +480,8 @@ const myHQ = computed(() => viewing.value ? null : hqOfStore())
             <router-link v-if="show('/merchant/site-link')" to="/merchant/site-link" class="navsub" data-testid="nav-site-link">{{ t('sl.title') }}</router-link>
           </template>
         </template>
-        <template v-if="show('/merchant/marketing') || show('/merchant/packs') || show('/merchant/promos') || show('/merchant/item-promos') || show('/merchant/card-sends') || show('/merchant/posts') || show('/merchant/group-runs') || show('/merchant/meetups') || show('/merchant/tg') || show('/merchant/yp')">
-          <button class="navgrp" :class="{ open: isOpen('mk') }" :aria-expanded="isOpen('mk')" data-testid="nav-mk" @click="toggleGrp('mk')"><span class="grow">{{ t('mk.nav') }}</span><span v-if="!isOpen('mk') && postsNew + meetupsHereNew + ypFlagged" class="navnum">{{ postsNew + meetupsHereNew + ypFlagged > 99 ? '99+' : postsNew + meetupsHereNew + ypFlagged }}</span><i class="caret"></i></button>
+        <template v-if="show('/merchant/marketing') || show('/merchant/packs') || show('/merchant/promos') || show('/merchant/item-promos') || show('/merchant/card-sends') || show('/merchant/posts') || show('/merchant/group-runs') || show('/merchant/meetups') || show('/merchant/tg') || show('/merchant/yp') || show('/merchant/homes')">
+          <button class="navgrp" :class="{ open: isOpen('mk') }" :aria-expanded="isOpen('mk')" data-testid="nav-mk" @click="toggleGrp('mk')"><span class="grow">{{ t('mk.nav') }}</span><span v-if="!isOpen('mk') && postsNew + meetupsHereNew + ypFlagged + homesNew" class="navnum">{{ postsNew + meetupsHereNew + ypFlagged + homesNew > 99 ? '99+' : postsNew + meetupsHereNew + ypFlagged + homesNew }}</span><i class="caret"></i></button>
           <template v-if="isOpen('mk')">
             <router-link v-if="show('/merchant/marketing')" to="/merchant/marketing" class="navsub" data-testid="nav-marketing">{{ t('mk.campaigns') }}</router-link>
             <router-link v-if="show('/merchant/packs')" to="/merchant/packs" class="navsub" data-testid="nav-packs">{{ t('pk.title') }}</router-link>
@@ -470,6 +493,7 @@ const myHQ = computed(() => viewing.value ? null : hqOfStore())
             <router-link v-if="show('/merchant/posts')" to="/merchant/posts" class="navsub" data-testid="nav-posts">{{ t('ps.nav') }}<span v-if="postsNew" class="navnum" data-testid="nav-posts-new">{{ postsNew > 99 ? '99+' : postsNew }}</span></router-link>
             <router-link v-if="show('/merchant/meetups')" to="/merchant/meetups" class="navsub" data-testid="nav-meetups">{{ t('hz.sm.nav') }}<span v-if="meetupsHereNew" class="navnum" data-testid="nav-meetups-new">{{ meetupsHereNew > 99 ? '99+' : meetupsHereNew }}</span></router-link>
             <router-link v-if="show('/merchant/yp')" to="/merchant/yp" class="navsub" data-testid="nav-yp">{{ t('yp.sm.nav') }}<span v-if="ypFlagged" class="navnum" data-testid="nav-yp-flagged">{{ ypFlagged }}</span></router-link>
+            <router-link v-if="show('/merchant/homes')" to="/merchant/homes" class="navsub" data-testid="nav-homes">{{ t('fy.sm.nav') }}<span v-if="homesNew" class="navnum" data-testid="nav-homes-new">{{ homesNew > 99 ? '99+' : homesNew }}</span></router-link>
           </template>
         </template>
         <router-link v-if="show('/merchant/stats')" to="/merchant/stats" data-testid="nav-stats">{{ t('tj.nav') }}</router-link>
@@ -531,7 +555,7 @@ const myHQ = computed(() => viewing.value ? null : hqOfStore())
           <LangButton class="lang" />
         </div>
         <HelperNav part="row" />
-        <button v-if="!viewing && (role === 'owner' || role === 'manager')" class="btn link" data-testid="pin-open" @click="pinOpen = true">{{ t('ap.my') }}<span v-if="!session.user?.has_approve_pin" class="small muted"> · {{ t('ap.not_set') }}</span></button>
+        <button data-help="pin-open" v-if="!viewing && (role === 'owner' || role === 'manager')" class="btn link" data-testid="pin-open" @click="pinOpen = true">{{ t('ap.my') }}<span v-if="!session.user?.has_approve_pin" class="small muted"> · {{ t('ap.not_set') }}</span></button>
         <button v-if="!viewing && (role === 'owner' || role === 'manager')" class="btn link" data-testid="two-step-open" @click="twoStepOpen = true; shell.open.value = false">{{ t('ts.menu') }}<span v-if="!session.user?.two_step" class="small tsuggest"> · {{ t('ts.suggest') }}</span></button>
         <button v-if="!viewing && session.user?.entry !== 'work'" class="btn link" data-testid="phone-open" @click="phoneOpen = true; shell.open.value = false">{{ t('pb.title') }}<span v-if="!session.user?.phone_verified" class="small muted"> · {{ t('ap.not_set') }}</span></button>
         <router-link v-if="!viewing" class="btn link" to="/login/pick" data-testid="switch-identity">{{ t('lg.switch') }}</router-link>
@@ -558,6 +582,7 @@ const myHQ = computed(() => viewing.value ? null : hqOfStore())
       <div v-if="hireOnly" class="banner info no-print mb-banner" data-testid="hire-only-bar">
         <span class="grow">{{ t('ho.bar') }}</span>
         <button v-if="owner" type="button" class="btn small" data-testid="open-ordering" @click="opening = true">{{ t('ho.open') }} ›</button></div>
+      <div v-else-if="homesOnly" class="banner info no-print mb-banner" data-testid="homes-only-bar"><span class="grow">{{ t('fy.sm.bar') }}</span></div>
       <PrepBanner v-else-if="session.branchId && officePage && route.path !== '/merchant/start'" :branch="session.branchId" :owner="owner" />
       <div v-if="!session.branchId" class="page"><div class="banner warn">{{ t('not_found') }}</div></div>
       <div v-else-if="blocked" class="page"><div class="banner warn" data-testid="no-perm">{{ t('rp.no_page') }}</div></div>

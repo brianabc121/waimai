@@ -5,19 +5,22 @@
 // country's switch, its caps on months ahead and of deposit, and its note on
 // homes for sale.
 import { computed, onMounted, reactive, ref, watch } from 'vue'
-import { useRouter } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { t } from '../../../i18n'
 import { money } from '../../../moneyFmt'
 import { ApiError } from '../../../api'
 import {
   ADMIN_HOUSE_TABS, HOUSE_COUNTRY_MODES, HOUSE_RULE_KEYS, HOUSE_WORD_KEYS, adminHouses, houseCountries, houseRules, houseToQueue,
-  saveHouseCountry, saveHouseRules, type AdminHouse, type HouseCountry, type HouseRules,
+  houseOffStore, houseOnStore, saveHouseCountry, saveHouseRules, type AdminHouse, type HouseCountry, type HouseRules,
 } from './homesAdmin'
+import { MUTE_DAYS, RULES } from './community'
 
 type Tab = typeof ADMIN_HOUSE_TABS[number] | 'rules' | 'countries'
 const TABS: Tab[] = [...ADMIN_HOUSE_TABS, 'rules', 'countries']
 const router = useRouter()
-const tab = ref<Tab>('pending')
+// one store's homes (?store=): all of them, and stopping it listing them (FY68)
+const store = reactive({ id: Number(useRoute().query.store) || 0, name: '', days: 7, rule: 0, note: '' })
+const tab = ref<Tab>(store.id ? '' : 'pending')
 const list = ref<AdminHouse[]>([]), more = ref(false), error = ref(''), note = ref(''), busy = ref(false)
 const f = reactive({ q: '', country: '' })
 const listTab = computed(() => tab.value !== 'rules' && tab.value !== 'countries')
@@ -27,12 +30,26 @@ const fail = (e: unknown) => { error.value = e instanceof ApiError ? e.message :
 async function load(next = false) {
   if (!listTab.value) return
   try {
-    const got = await adminHouses({ status: tab.value, q: f.q.trim(), country: f.country.trim().toUpperCase(), offset: next ? list.value.length : 0 })
+    const got = await adminHouses({ status: tab.value, q: f.q.trim(), country: f.country.trim().toUpperCase(), store: store.id || undefined, offset: next ? list.value.length : 0 })
     list.value = next ? [...list.value, ...got] : got
     more.value = got.length >= 20
+    if (store.id && !store.name) store.name = got.find(h => h.branch_id === store.id)?.store ?? ''
   } catch (e) { fail(e) }
 }
 let tm = 0
+function pickStore(h: AdminHouse) { Object.assign(store, { id: h.branch_id ?? 0, name: h.store ?? '', rule: 0, note: '' }); void router.replace({ query: { store: store.id } }); void load() }
+function allStores() { store.id = 0; store.name = ''; void router.replace({ query: {} }); void load() }
+async function storeOff() {
+  if (!store.id || !store.rule || !confirm(t('ad.fy.store_off_q'))) return
+  busy.value = true
+  try { await houseOffStore(store.id, store.days, store.rule, store.note.trim()); say(t('ad.fy.store_done')); await load() } catch (e) { fail(e) }
+  busy.value = false
+}
+async function storeOn() {
+  busy.value = true
+  try { await houseOnStore(store.id); say(t('ad.fy.store_back')) } catch (e) { fail(e) }
+  busy.value = false
+}
 watch(() => [f.q, f.country], () => { window.clearTimeout(tm); tm = window.setTimeout(() => void load(), 300) })
 watch(tab, v => { error.value = ''; if (v === 'rules') void loadRules(); else if (v === 'countries') void loadCountries(); else void load() })
 onMounted(() => load())
@@ -101,6 +118,17 @@ async function saveCountry(c: CountryRow) {
         <input v-model="f.q" type="search" maxlength="60" :placeholder="t('ad.fy.q')" data-testid="cyh-q" />
         <input v-model="f.country" class="cc" maxlength="2" :placeholder="t('ad.fy.country')" data-testid="cyh-country" />
       </div>
+      <form v-if="store.id" class="card cyh-store" data-testid="cyh-store" @submit.prevent="storeOff">
+        <b>{{ t('ad.fy.store', { name: store.name || '#' + store.id }) }}</b>
+        <button type="button" class="btn link small" @click="allStores">{{ t('ad.fy.store_all') }}</button>
+        <span class="grow" />
+        <select v-model.number="store.days" data-testid="cyh-store-days"><option v-for="n in MUTE_DAYS.filter(x => x)" :key="n" :value="n">{{ t('cy.mute_' + n) }}</option></select>
+        <select v-model.number="store.rule" required data-testid="cyh-store-rule"><option :value="0" disabled>{{ t('cy.rule') }}</option><option v-for="r in RULES" :key="r" :value="r">{{ t('cy.rule.' + r) }}</option></select>
+        <input v-model="store.note" maxlength="500" :placeholder="t('cy.note')" />
+        <button class="btn primary small" :disabled="busy || !store.rule" data-testid="cyh-store-off">{{ t('ad.fy.store_off') }}</button>
+        <button type="button" class="btn small" :disabled="busy" data-testid="cyh-store-on" @click="storeOn">{{ t('ad.fy.store_on') }}</button>
+        <small class="muted hint">{{ t('ad.fy.store_hint') }}</small>
+      </form>
       <div class="card cyh-list">
         <div v-if="!list.length" class="muted small none">{{ t('ad.fy.none') }}</div>
         <table v-else class="cyh-table">
@@ -112,7 +140,9 @@ async function saveCountry(c: CountryRow) {
                   <small>{{ t('ad.fy.' + h.deal) }} · {{ price(h) }} · {{ [h.building, h.area].filter(Boolean).join(' · ') }} · {{ h.country }} · {{ h.code }}</small>
                   <small>{{ h.photos }} 📷<template v-if="h.videos"> · {{ h.videos }} 🎬</template> · {{ fmt(h.created_at) }}</small>
                   <small v-if="h.flags.length" class="hot">{{ h.flags.map(x => t('ad.fy.flag.' + x)).join('、') }}</small></span></td>
-              <td><router-link :to="{ path: '/admin/community/people', query: { id: h.customer_id } }">{{ h.nickname || '#' + h.customer_id }}</router-link></td>
+              <td v-if="h.branch_id"><button type="button" class="btn link small" data-testid="cyh-store-pick" @click="pickStore(h)">{{ h.store || '#' + h.branch_id }}</button>
+                <small v-if="h.agent" class="muted blk">{{ t('ad.fy.agent', { name: h.agent }) }}</small></td>
+              <td v-else><router-link :to="{ path: '/admin/community/people', query: { id: h.customer_id } }">{{ h.nickname || '#' + h.customer_id }}</router-link></td>
               <td><small :class="{ hot: h.reports > 0 }">{{ h.views }} · {{ h.chats }} · {{ h.reveals }} · {{ h.reports }}</small></td>
               <td><span class="tag" :class="{ bad: h.status === 'removed' || h.status === 'folded', warn: h.status === 'pending' }">{{ t('ad.fy.st.' + h.status) }}</span>
                 <small v-if="h.held" class="muted">{{ t('ad.fy.held') }}</small>
@@ -162,6 +192,10 @@ async function saveCountry(c: CountryRow) {
 .seg button:last-child { border-inline-end: 0; }
 .seg button.on { background: var(--brand); color: #fff; }
 .cyh-bar { display: flex; flex-wrap: wrap; gap: 8px; }
+.cyh-store { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.cyh-store .grow { flex: 1; }
+.cyh-store .hint { flex-basis: 100%; }
+.blk { display: block; }
 .cyh-bar input { flex: 1 1 220px; max-width: 360px; padding: 6px 8px; }
 .cyh-bar input.cc { flex: 0 0 180px; text-transform: uppercase; }
 .cyh-list { padding: 0; overflow-x: auto; }

@@ -217,6 +217,9 @@ type SignupConfig struct {
 	// hire (docs/OPEN_HIRING_DESIGN.md §4.3): the platform turned it or the
 	// jobs off there.
 	HireOnlyOff []string `json:"hire_only_off"`
+	// HomesOnlyOff are the countries where homes are not open, so a real
+	// estate agent cannot sign up there (docs/HOMES_DESIGN.md FY55)
+	HomesOnlyOff []string `json:"homes_only_off"`
 }
 
 func (a *App) SignupConfig(ctx context.Context) (*SignupConfig, error) {
@@ -244,7 +247,20 @@ func (a *App) SignupConfig(ctx context.Context) (*SignupConfig, error) {
 	}
 	chanCache.mu.Unlock()
 	slices.Sort(out.HireOnlyOff)
-	return out, nil
+	out.HomesOnlyOff = []string{}
+	rows, err := a.DB.Query(ctx, `SELECT country_code FROM house_countries WHERE mode <> 'open' ORDER BY country_code`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var cc string
+		if err := rows.Scan(&cc); err != nil {
+			return nil, err
+		}
+		out.HomesOnlyOff = append(out.HomesOnlyOff, cc)
+	}
+	return out, rows.Err()
 }
 
 // ---- a new store (§8.2) ----
@@ -550,9 +566,11 @@ type NewStoreRow struct {
 	BusinessType string `json:"business_type"`
 	SignupFrom   string `json:"signup_from"`
 	// HireOnly: it signed up only to hire (docs/OPEN_HIRING_DESIGN.md §4.3)
-	HireOnly bool   `json:"hire_only"`
-	LogoURL  string `json:"logo_url"`
-	CoverURL string `json:"cover_url"`
+	HireOnly bool `json:"hire_only"`
+	// HomesOnly: a real estate agent who only lists homes (docs/HOMES_DESIGN.md FY55)
+	HomesOnly bool   `json:"homes_only"`
+	LogoURL   string `json:"logo_url"`
+	CoverURL  string `json:"cover_url"`
 	// Done of Total steps of the opening guide; Next is where the store is stuck.
 	Done    int            `json:"done"`
 	Total   int            `json:"total"`
@@ -666,14 +684,14 @@ func (a *App) newStoreRow(ctx context.Context, merchantID, branchID int64) (*New
 	err := a.DB.QueryRow(ctx, `SELECT m.id, m.name, `+merchantStatus+`, m.archived_at IS NOT NULL, b.id, b.name, b.slug, b.currency,
 			b.country, b.country_code, m.contact_phone, m.created_at, m.new_until, m.reviewed_at, b.opened_at, b.open_requested_at,
 			b.mall_listed, b.mall_hidden, b.business_type, m.signup_from, 'hire' = ANY (b.service_modes),
-			b.logo_url, b.cover_url,
+			'homes' = ANY (b.service_modes), b.logo_url, b.cover_url,
 			(SELECT count(*) FROM menu_items i WHERE i.branch_id = b.id AND NOT i.archived),
 			(SELECT count(*) FROM orders o WHERE o.branch_id = b.id),
 			(SELECT count(*) FROM store_reports s JOIN branches sb ON sb.id = s.branch_id WHERE sb.merchant_id = m.id)
 		FROM merchants m JOIN branches b ON b.merchant_id = m.id WHERE m.id=$1 AND b.id=$2`, merchantID, branchID).
 		Scan(&r.MerchantID, &r.Name, &r.Status, &r.Archived, &r.BranchID, &r.BranchName, &r.Slug, &r.Currency, &r.Country,
 			&r.CountryCode, &phone, &r.CreatedAt, &r.NewUntil, &r.ReviewedAt, &r.OpenedAt, &r.OpenRequestedAt, &r.MallListed,
-			&r.MallHidden, &r.BusinessType, &r.SignupFrom, &r.HireOnly, &r.LogoURL, &r.CoverURL, &r.Items, &r.Orders, &r.Reports)
+			&r.MallHidden, &r.BusinessType, &r.SignupFrom, &r.HireOnly, &r.HomesOnly, &r.LogoURL, &r.CoverURL, &r.Items, &r.Orders, &r.Reports)
 	if isNoRows(err) {
 		return nil, ErrNotFound
 	}
@@ -1052,7 +1070,7 @@ func (a *App) SweepNewStores(ctx context.Context) (int, error) {
 		SELECT m.id, 'idle', '' FROM merchants m
 		WHERE m.source = 'self' AND m.deleted_at IS NULL AND m.archived_at IS NULL AND m.created_at < now() - interval '14 days'
 			AND EXISTS (SELECT 1 FROM branches b WHERE b.merchant_id = m.id AND b.deleted_at IS NULL AND b.opened_at IS NULL
-				AND NOT 'hire' = ANY (b.service_modes))
+				AND NOT b.service_modes && ARRAY['hire', 'homes'])
 			AND NOT EXISTS (SELECT 1 FROM merchant_flags f WHERE f.merchant_id = m.id AND f.kind = 'idle')
 		ON CONFLICT (merchant_id, kind) WHERE cleared_at IS NULL DO NOTHING`); err != nil {
 		return 0, err
@@ -1070,8 +1088,9 @@ func (a *App) SweepNewStores(ctx context.Context) (int, error) {
 		ON CONFLICT (merchant_id, kind) WHERE cleared_at IS NULL DO NOTHING`); err != nil {
 		return 0, err
 	}
-	// one that only hires (docs/OPEN_HIRING_DESIGN.md §4.3) is archived once
-	// it posted no job and nobody of it signed in for HireOnlyArchiveDays
+	// one that only hires (docs/OPEN_HIRING_DESIGN.md §4.3), or only lists
+	// homes (docs/HOMES_DESIGN.md FY55), is archived once it posted no job
+	// nor home and nobody of it signed in for HireOnlyArchiveDays
 	rows, err := a.DB.Query(ctx, `SELECT m.id FROM merchants m
 		WHERE m.source = 'self' AND m.deleted_at IS NULL AND m.status = 'active' AND m.archived_at IS NULL
 			AND NOT EXISTS (SELECT 1 FROM branches b WHERE b.merchant_id = m.id AND b.deleted_at IS NULL AND b.opened_at IS NOT NULL)
@@ -1080,10 +1099,14 @@ func (a *App) SweepNewStores(ctx context.Context) (int, error) {
 			-- (review 5b80f72 B12b-9)
 			AND NOT EXISTS (SELECT 1 FROM branches b WHERE b.merchant_id = m.id AND b.deleted_at IS NULL
 				AND b.open_requested_at IS NOT NULL)
-			AND CASE WHEN EXISTS (SELECT 1 FROM branches b WHERE b.merchant_id = m.id AND b.deleted_at IS NULL AND 'hire' = ANY (b.service_modes))
+			AND CASE WHEN EXISTS (SELECT 1 FROM branches b WHERE b.merchant_id = m.id AND b.deleted_at IS NULL
+					AND b.service_modes && ARRAY['hire', 'homes'])
 				THEN coalesce(m.restored_at, m.created_at) < now() - make_interval(days => $2)
 					AND NOT EXISTS (SELECT 1 FROM hire_posts p JOIN branches b ON b.id = p.branch_id
 						WHERE b.merchant_id = m.id AND p.created_at > now() - make_interval(days => $2))
+					-- nor one that lists homes (docs/HOMES_DESIGN.md FY55)
+					AND NOT EXISTS (SELECT 1 FROM house_listings h JOIN branches b ON b.id = h.branch_id
+						WHERE b.merchant_id = m.id AND h.created_at > now() - make_interval(days => $2))
 					AND NOT EXISTS (SELECT 1 FROM user_branch_roles r JOIN branches b ON b.id = r.branch_id JOIN users u ON u.id = r.user_id
 						WHERE b.merchant_id = m.id AND u.last_login_at > now() - make_interval(days => $2))
 				ELSE coalesce(m.restored_at, m.created_at) < now() - make_interval(days => $1) END

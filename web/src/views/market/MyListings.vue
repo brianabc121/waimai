@@ -111,8 +111,8 @@ async function allOff() {
               <router-link :to="`/market/${l.id}/edit`" class="btn small">{{ t('xz.edit') }}</router-link>
               <button v-if="daysLeft(l.expires_at) <= 3" type="button" class="btn small" :disabled="busy" @click="renew(l)">{{ t('xz.renew') }}</button>
               <button type="button" class="btn small" :disabled="busy" data-testid="my-reserve" @click="reserve(l)">{{ l.phase === 'reserved' ? t('xz.unreserve') : t('xz.reserve') }}</button>
-              <button type="button" class="btn small" :disabled="busy" data-testid="my-off" @click="takeOff(l)">{{ t('xz.take_off') }}</button>
-              <button type="button" class="btn primary small" :disabled="busy" data-testid="my-sold" @click="selling = l">{{ t('xz.sold') }}</button>
+              <button data-help="ml-off" type="button" class="btn small" :disabled="busy" data-testid="my-off" @click="takeOff(l)">{{ t('xz.take_off') }}</button>
+              <button data-help="ml-sold" type="button" class="btn primary small" :disabled="busy" data-testid="my-sold" @click="selling = l">{{ t('xz.sold') }}</button>
             </template>
             <template v-else>
               <button v-if="l.phase !== 'off' && l.phase !== 'sold' && daysLeft(l.expires_at) <= 0 && l.status !== 'removed'" type="button" class="btn small" :disabled="busy" data-testid="my-renew"

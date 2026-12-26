@@ -122,7 +122,7 @@ async function save() {
   <div class="page ox-page" data-testid="hq-people">
     <div class="ox-head">
       <div><h1>{{ t('ls.nav.people') }}</h1><p class="ox-sub">{{ t('ls.pp.sub', { n: counts.all }) }}</p></div>
-      <div class="ox-acts"><button v-if="mayAdd && data?.stores.length" class="btn primary" data-testid="hq-people-new" @click="fresh">＋ {{ t('ls.pp.new') }}</button></div>
+      <div class="ox-acts"><button data-help="hq-people-new" v-if="mayAdd && data?.stores.length" class="btn primary" data-testid="hq-people-new" @click="fresh">＋ {{ t('ls.pp.new') }}</button></div>
     </div>
     <div v-if="error" class="banner bad">{{ error }}</div>
     <div v-if="notice" class="banner ok" data-testid="hq-people-notice">{{ notice }}</div>

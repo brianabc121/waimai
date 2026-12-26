@@ -10,11 +10,27 @@ export interface Hit { e: Entry; score: number }
 export type Group = 'page' | 'howto' | 'faq'
 export const groupOf = (e: Entry): Group => e.kind === 'page' || e.kind === 'place' ? 'page' : e.kind === 'howto' ? 'howto' : 'faq'
 
-export const norm = (s: string) => s.normalize('NFKC').toLowerCase().replace(/[\s\p{P}\p{S}]+/gu, ' ').trim()
+// norm: lower case, no punctuation, and a Latin word apart from the Chinese
+// around it ("grab上的价格" is "grab 上的价格")
+export const norm = (s: string) => s.normalize('NFKC').toLowerCase().replace(/[\s\p{P}\p{S}]+/gu, ' ')
+  .replace(/([\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}])(?=[a-z\d])|([a-z\d])(?=[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}])/gu, '$1$2 ').trim()
 
 // what a question says around what it asks for
-const FILL_ZH = /怎么样|怎么|怎样|如何|在哪里|在哪儿|在哪|哪里|哪儿|我想要|我想|我要|想要|能不能|可不可以|可以|能否|请问|一下|为什么|是什么|什么|吗|呢|吧|啊|呀|的|了|得/g
-const FILL_EN = new Set(['how', 'do', 'does', 'i', 'to', 'where', 'is', 'are', 'the', 'a', 'an', 'can', 'my', 'what', 'why', 'want', 'please', 'find', 'of', 'in', 'on', 'for', 'me', 'it'])
+// (in both ways of writing Chinese), and what English says around it, short
+// forms ("I'm", "won't") included
+const FILL_ZH = /怎么样|怎麼樣|怎么|怎麼|怎样|怎樣|如何|在哪里|在哪裡|在哪儿|在哪兒|在哪|哪里|哪裡|哪儿|哪兒|我想要|我想|我要|想要|能不能|可不可以|可以|能否|请问|請問|一下|一个|這個|这个|那个|那個|为什么|為什麼|是什么|是什麼|什么|什麼|吗|嗎|呢|吧|啊|呀|的|了|得/g
+// Japanese: the endings and the little words between (を, の, に)
+const FILL_JA = /してほしい|したいです|したい|ほしい|ください|どうやって|どうすれば|どこで|どこ|ですか|ますか|です|ます|する|には|では|を|が|は|の|に|で|と|へ|も/g
+const FILL_EN = new Set(['how', 'do', 'does', 'i', 'to', 'where', 'is', 'are', 'the', 'a', 'an', 'can', 'my', 'what', 'why', 'want', 'please', 'find', 'of', 'in', 'on', 'for', 'me', 'it',
+  'this', 'that', 'there', 'with', 'at', 'be', 'am', 'im', 'was', 'will', 'would', 'should', 'could', 'get', 'got', 's', 't', 'm', 'll', 'd', 've', 're', 'didn', 'don', 'doesn', 'won', 'isn', 'wasn', 'aren', 'cannot', 'when',
+  // French, Spanish, Russian, Vietnamese and Arabic: articles, "my", "how", "where", "I want"
+  'le', 'la', 'les', 'l', 'un', 'une', 'des', 'de', 'du', 'ma', 'mon', 'mes', 'je', 'j', 'comment', 'où', 'est', 'pour', 'à', 'au', 'aux', 'en', 'que', 'qu', 'veux',
+  'el', 'los', 'las', 'una', 'unos', 'unas', 'del', 'mi', 'mis', 'tu', 'su', 'yo', 'como', 'cómo', 'donde', 'dónde', 'quiero', 'para', 'por', 'qué', 'y', 'al', 'lo',
+  'мой', 'моя', 'мои', 'как', 'где', 'я', 'мне', 'хочу', 'можно', 'ли', 'это', 'в', 'на', 'и', 'с', 'к', 'по',
+  'tôi', 'của', 'sao', 'thế', 'nào', 'ở', 'đâu', 'muốn', 'cách', 'này', 'đó',
+  'كيف', 'أين', 'أريد', 'من', 'في', 'على', 'إلى', 'عن', 'هل', 'ما', 'ماذا', 'لي'])
+// a word without what it starts with that every word can start with (Arabic "al-")
+const bare = (w: string) => /^[\p{Script=Arabic}]+$/u.test(w) && [...w].length > 3 ? w.replace(/^(وال|ال)/u, '') : w
 const SPACED = /^[\p{Script=Latin}\p{Script=Cyrillic}\p{Script=Arabic}\p{Script=Greek}\d ]+$/u
 
 function grams(s: string): string[] {
@@ -30,7 +46,41 @@ function grams(s: string): string[] {
 }
 
 // plain: the query without what every question says
-const plain = (q: string) => q.replace(FILL_ZH, ' ').split(' ').filter(w => w && !FILL_EN.has(w)).join(' ')
+// (a number in it is what the person has, not what they ask for: "20份", "table 5")
+const plain = (q: string) => q.replace(FILL_ZH, '').replace(FILL_JA, '').split(' ')
+  .filter(w => w && !FILL_EN.has(w) && !/^\d+$/.test(w)).map(bare).join(' ')
+
+// near: a word of the phrase that the query's word is the start of, or the
+// other way round ("order" and "orders")
+const near = (g: string, has: Iterable<string>) => {
+  if (!SPACED.test(g) || g.length < 3) return false
+  for (const x of has) if (x.startsWith(g) || g.startsWith(x) && x.length >= 3) return true
+  return false
+}
+
+// cover: how much of the query the grams in has explain, 0 to 1. A letter of
+// Chinese, Thai, Khmer or Burmese counts once if any pair it is in is there
+// (so the pair across two words, "单下" in "订单下错", costs nothing); a word
+// of the other languages counts once.
+function cover(p: string, has: Set<string>): number {
+  let all = 0, got = 0
+  for (const w of p.split(' ')) {
+    if (!w) continue
+    if (SPACED.test(w)) {
+      if (FILL_EN.has(w)) continue
+      all++
+      got += has.has(w) ? 1 : near(w, has) ? 0.8 : 0
+      continue
+    }
+    const cs = [...w]
+    all += cs.length
+    if (cs.length === 1) { if (has.has(w)) got++; continue }
+    const on = cs.map(() => false)
+    for (let i = 0; i + 1 < cs.length; i++) if (has.has(cs[i] + cs[i + 1])) on[i] = on[i + 1] = true
+    got += on.filter(Boolean).length
+  }
+  return all ? got / all : 0
+}
 
 // fit: how well a phrase answers a query, 0 to 1 (both norm()ed)
 export function fit(q: string, w: string): number {
@@ -39,19 +89,19 @@ export function fit(q: string, w: string): number {
   const ql = [...q].length, wl = [...w].length
   if (ql >= 2 && w.startsWith(q)) return 0.7 + 0.25 * ql / wl
   if (ql >= 2 && w.includes(q)) return 0.6 + 0.25 * ql / wl
-  const p = plain(q)
-  if (p && p === w) return 0.95
-  if (wl >= 2 && (p || q).includes(w)) return 0.55 + 0.4 * wl / [...(p || q)].length
-  const qg = grams(p || q), wg = grams(w)
-  if (!qg.length || !wg.length) return 0
+  // what both say once the question words are gone ("卖完了" in "今天鱼卖完了")
+  const p = plain(q) || q, pw = plain(w) || w, pwl = [...pw].length
+  const pl = [...p].length
+  if (p === pw) return 0.95
+  if (pl >= 2 && pw.includes(p)) return 0.6 + 0.25 * pl / pwl
+  if (pwl >= 2 && p.includes(pw)) return 0.55 + 0.4 * pwl / pl
+  const wg = grams(pw)
+  if (!wg.length) return 0
+  const has = new Set(wg), qg = grams(p)
   let got = 0
-  for (const g of qg) {
-    if (wg.includes(g)) got++
-    else if (SPACED.test(g) && g.length >= 3 && wg.some(x => x.startsWith(g) || g.startsWith(x) && x.length >= 3)) got += 0.8
-  }
-  const cover = got / qg.length // how much of the question it has
-  const tight = got / Math.max(wg.length, 1) // and how little else
-  return 0.6 * cover + 0.15 * Math.min(tight, 1)
+  for (const g of qg) if (has.has(g) || near(g, has)) got++
+  const tight = got / wg.length // how little else the phrase says
+  return 0.6 * cover(p, has) + 0.15 * Math.min(tight, 1)
 }
 
 // matches: a route of the catalog ("/mall/s/:slug") and a path
@@ -61,18 +111,57 @@ export function matches(route: string, path: string): boolean {
   return a.length === b.length && a.every((x, i) => x.startsWith(':') ? !!b[i] : x === b[i])
 }
 
+// SAME: words that mean the same to the person asking, whichever the catalog
+// says ("菜" and "商品", "driver" and "rider"): each phrase is also there with
+// the others in its place
+const SAME: string[][] = [
+  ['商品', '菜品', '菜'], ['图片', '照片'], ['顾客', '客人', '客户'], ['店铺', '门店'], ['删除', '删掉'],
+  ['修改', '更改', '改'], ['手机号', '电话号码', '电话'], ['昵称', '名字', '名称'], ['物流', '快递'],
+  ['优惠券', '券', '红包'], ['取消', '撤销'], ['设置', '设定'], ['关闭', '关掉'],
+  ['item', 'dish', 'product'], ['store', 'shop', 'restaurant'], ['rider', 'driver', 'courier'],
+  ['coupon', 'voucher', 'promo code'], ['picture', 'photo', 'image'], ['support', 'customer service'],
+  ['outlet', 'branch'], ['name', 'nickname'], ['phone', 'mobile'],
+]
+const LATIN = /^[a-z ]+$/
+function alike(w: string): string[] {
+  const out: string[] = []
+  for (const group of SAME) for (const a of group) {
+    const at = LATIN.test(a) ? ` ${w} `.indexOf(` ${a} `) : w.indexOf(a)
+    if (at < 0) continue
+    for (const b of group) if (b !== a) out.push(w.slice(0, at) + b + w.slice(at + a.length))
+  }
+  return out
+}
+
 const entryPhrases = new WeakMap<Entry, [string, boolean][]>()
 function phrases(cat: Catalog, e: Entry, lang: string): [string, boolean][] {
   let ps = entryPhrases.get(e)
   if (!ps) {
     ps = []
-    const add = (l: string, s?: string) => { if (s) ps!.push([norm(s), l === lang]) }
+    const seen = new Set<string>()
+    const add = (l: string, s?: string) => {
+      if (!s) return
+      const w = norm(s)
+      for (const x of [w, ...alike(w)]) if (!seen.has(x)) { seen.add(x); ps!.push([x, l === lang]) }
+    }
     const named = e.label ? cat.texts[e.label] : e.title
     for (const [l, s] of Object.entries(named ?? {})) add(l, s)
     for (const [l, list] of Object.entries(e.words ?? {})) for (const s of list) add(l, s)
     entryPhrases.set(e, ps)
   }
   return ps
+}
+
+// all: the pairs and words of all that an entry is called, in every language
+const entryAll = new WeakMap<Entry, Set<string>>()
+function allOf(cat: Catalog, e: Entry, lang: string): Set<string> {
+  let set = entryAll.get(e)
+  if (!set) {
+    set = new Set()
+    for (const [w] of phrases(cat, e, lang)) for (const g of grams(plain(w) || w)) set.add(g)
+    entryAll.set(e, set)
+  }
+  return set
 }
 
 const MIN = 0.45
@@ -82,6 +171,7 @@ const MIN = 0.45
 export function search(cat: Catalog, query: string, opt: { lang: string; path?: string; max?: number }): Hit[] {
   const q = norm(query)
   if (!q) return []
+  const p = plain(q) || q
   const hits: Hit[] = []
   for (const e of cat.entries) {
     let best = 0
@@ -89,6 +179,10 @@ export function search(cat: Catalog, query: string, opt: { lang: string; path?: 
       const f = fit(q, w) * (mine ? 1 : 0.92)
       if (f > best) best = f
     }
+    // a question that says what two of its words say, each in part
+    // ("订单下错了想取消": "取消订单" and "下错单了")
+    const both = 0.57 * cover(p, allOf(cat, e, opt.lang))
+    if (both > best) best = both
     if (best < MIN) continue
     if (opt.path && e.on?.some(r => matches(r, opt.path!))) best += 0.08
     if (e.kind === 'howto' || e.kind === 'faq') best += 0.02

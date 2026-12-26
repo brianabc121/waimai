@@ -10,7 +10,7 @@
 import { computed } from 'vue'
 import { RouterLink } from 'vue-router'
 import { t } from '../../i18n'
-import { houseMoney, housePrice, houseShape, houseUpfrontLine, houseWhere, moveText, phaseName, roleName, updatedText, videoClock, type HouseCard } from '../../homes'
+import { houseMoney, housePrice, houseShape, houseUpfrontLine, houseWhere, monthly, moveText, phaseName, roleName, updatedText, videoClock, type HouseCard } from '../../homes'
 import { avatarOf } from '../../posts'
 
 const props = defineProps<{ h: HouseCard; still?: boolean; wide?: boolean }>()
@@ -36,18 +36,18 @@ const done = computed(() => props.h.phase === 'done')
     <div class="hc-bd">
       <div class="hc-price">
         <b data-testid="home-card-price">{{ housePrice(h) }}</b>
-        <small v-if="h.deal === 'sale' && h.per_sqm">{{ t('fy.per_sqm', { p: houseMoney(h.per_sqm, h.currency) }) }}</small>
+        <small v-if="!monthly(h) && h.per_sqm">{{ t('fy.per_sqm', { p: houseMoney(h.per_sqm, h.currency) }) }}</small>
         <span v-if="cut" class="hc-cut">{{ t('fy.cut', { p: houseMoney(cut, h.currency) }) }}</span>
       </div>
       <component :is="still ? 'b' : RouterLink" :to="still ? undefined : to" class="hc-title" data-testid="home-card-title">{{ h.title }}</component>
-      <p class="hc-shape">{{ houseShape(h) }}</p>
+      <p class="hc-shape"><span v-if="h.deal === 'biz' && h.biz_deal" class="hc-k">{{ t('fy.biz.' + h.biz_deal) }}</span><span v-else-if="h.kind === 'presale'" class="hc-k">{{ t('fy.kind.presale') }}</span>{{ houseShape(h) }}</p>
       <p class="hc-where">📍 {{ houseWhere(h) }}</p>
       <p v-if="h.deal === 'rent' && h.upfront" class="hc-up" data-testid="home-card-upfront">{{ houseUpfrontLine(h) }}</p>
-      <p v-if="h.tags.length" class="hc-tags"><span v-for="g in h.tags" :key="g" :class="{ zh: g === 'zh' }">{{ t('fy.tag.' + g) }}</span></p>
+      <p v-if="h.tags.length" class="hc-tags"><span v-for="g in h.tags" :key="g" :class="{ zh: g === 'zh' || g === 'zh_store' }">{{ t('fy.tag.' + g) }}</span></p>
       <p class="hc-who">
         <img v-if="pic" :src="pic" alt="" class="ava" /><span v-else class="ava ph">{{ [...(face.name || '?')][0] }}</span>
         <span class="role">{{ roleName(h.lister.role) }}</span><span class="nm">{{ face.name }}</span>
-        <span class="mk">{{ t('fy.unchecked') }}</span>
+        <span v-if="h.lister.kind !== 'store'" class="mk">{{ t('fy.unchecked') }}</span>
         <span v-if="h.phase !== 'open'" class="ph" :data-phase="h.phase">{{ phaseName(h) }}</span>
       </p>
       <p class="hc-when">{{ updatedText(h.updated_at) }}<template v-if="h.deal === 'rent'"> · {{ moveText(h.move_in) }}</template></p>
@@ -68,6 +68,7 @@ const done = computed(() => props.h.phase === 'done')
 .hc-price { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 8px; }
 .hc-price b { font-size: 20px; color: var(--red); font-weight: 700; }
 .hc-price small { font-size: 12.5px; color: var(--muted); }
+.hc-k { display: inline-block; font-size: 11.5px; color: #fff; background: #a5532a; border-radius: 4px; padding: 0 5px; margin-inline-end: 6px; }
 .hc-cut { font-size: 12px; color: var(--red); background: #fbe6e1; border-radius: 4px; padding: 0 6px; }
 .hc-title { font-size: 15.5px; font-weight: 600; color: var(--ink); text-decoration: none; line-height: 1.35; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .hc-shape, .hc-where, .hc-when { margin: 0; font-size: 13px; color: #6b5444; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
