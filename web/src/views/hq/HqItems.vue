@@ -158,10 +158,10 @@ const bulk = ref(false)
     <div class="ox-head">
       <div><h1>{{ t('ls.i.title') }}</h1><p class="ox-sub">{{ t('ls.i.sub', { n: data?.items.length ?? 0 }) }}</p></div>
       <div v-if="may" class="ox-acts">
-        <button class="btn" data-testid="hq-import" @click="bulk = true">⤓ {{ t('ls.bi.btn') }}</button>
+        <button data-help="hq-import" class="btn" data-testid="hq-import" @click="bulk = true">⤓ {{ t('ls.bi.btn') }}</button>
         <button class="btn" data-testid="hq-cat-new" @click="newCat">{{ t('ls.i.new_cat') }}</button>
-        <button class="btn" data-testid="hq-item-new" :disabled="!data?.categories.length" :title="data && !data.categories.length ? t('ls.ie.e.cat') : ''" @click="open(null)">+ {{ t('ls.i.new') }}</button>
-        <button class="btn primary" data-testid="hq-publish" :disabled="!data?.items.length" @click="publishing = picked.size ? [...picked] : []">
+        <button data-help="hq-item-new" class="btn" data-testid="hq-item-new" :disabled="!data?.categories.length" :title="data && !data.categories.length ? t('ls.ie.e.cat') : ''" @click="open(null)">+ {{ t('ls.i.new') }}</button>
+        <button data-help="hq-publish" class="btn primary" data-testid="hq-publish" :disabled="!data?.items.length" @click="publishing = picked.size ? [...picked] : []">
           {{ picked.size ? t('ls.i.publish_n', { n: picked.size }) : t('ls.i.publish') }}</button>
       </div>
     </div>

@@ -95,6 +95,25 @@ try {
   await cust.waitForURL(u => u.pathname === '/plaza')
   step('it answers on every key, says why, and 带我去 goes to the page')
 
+  // the customer's how-tos (first batch, second half): the steps in the page's
+  // language, the button named as the page names it ({@键} in the note), and
+  // a how-to of the checkout (a route, no page to take one to) shows its steps
+  // without 带我去
+  await cust.waitForSelector(tid('helper-fab'))
+  await cust.click(tid('helper-fab'))
+  await cust.fill(tid('helper-q'), '订单下错了想取消')
+  await cust.locator(`${tid('helper-hit')}[data-id="c.h.order_cancel"]`).click()
+  const how = await cust.locator(tid('helper-card')).innerText()
+  expect(how.includes('点开那张订单') && how.includes('取消订单') && how.includes('「联系商家」'), 'the cancel how-to: ' + how)
+  await cust.click(tid('helper-back'))
+  await cust.fill(tid('helper-q'), '优惠券怎么用不了')
+  await cust.locator(`${tid('helper-hit')}[data-id="c.h.use_coupon"]`).click()
+  const co = await cust.locator(tid('helper-card')).innerText()
+  expect(co.includes('勾上要用的券') && await cust.locator(tid('helper-go')).count() === 0, 'the checkout how-to has its steps and no 带我去: ' + co)
+  await shot(cust, 'fh2b-howto')
+  await cust.click(tid('helper-x'))
+  step('a customer how-to: its steps, the button by its name, and none of 带我去 for the checkout')
+
   // put away for today, 撤销, again for today; 我的 → 账号疑问 turns it on
   await cust.goto(BASE + '/me/help')
   await cust.waitForSelector(tid('helper-fab'))

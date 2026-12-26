@@ -127,7 +127,7 @@ const tone = (o: OrderCard) => closedStatus(o.display_status) || o.display_statu
       <div v-else-if="state === 'error'" class="ol-note"><p>{{ t('offline') }}</p><button class="btn small" style="margin-top:10px" @click="load()">{{ t('retry') }}</button></div>
       <div v-else-if="!orders.length" class="ol-note" data-testid="orders-empty">{{ t(linkedNo && q.trim() === linkedNo ? 'cc.no_order' : q.trim() ? 'ol.empty_search' : tab === 'all' ? 'ol.empty' : 'ol.empty_tab') }}</div>
 
-      <article v-for="o in shown" :key="o.token" class="ol-card" :class="{ ahead: ahead(o) }" :data-order="o.public_no" @click="open(o)">
+      <article data-help="co-card" v-for="o in shown" :key="o.token" class="ol-card" :class="{ ahead: ahead(o) }" :data-order="o.public_no" @click="open(o)">
         <div class="ol-store">
           <a class="ol-name" :href="storePath(o.store.slug)" @click.prevent.stop="router.push(storePath(o.store.slug))">
             <img v-small="28" v-if="o.store.logo_url" :src="o.store.logo_url" alt="" />
@@ -173,11 +173,11 @@ const tone = (o: OrderCard) => closedStatus(o.display_status) || o.display_statu
           </div>
           <span class="grow ol-left" data-testid="card-review-left"><template v-if="o.can_review && o.review_days_left">{{ t('rv.days_left', { n: o.review_days_left }) }}</template></span>
           <button v-if="o.aftersale" class="pill" @click="open(o)">{{ t('as.' + o.aftersale) }}</button>
-          <button v-if="o.can_review" class="pill" data-testid="card-review" @click="open(o, { review: '1' })">{{ t('ol.review') }}</button>
+          <button data-help="co-review" v-if="o.can_review" class="pill" data-testid="card-review" @click="open(o, { review: '1' })">{{ t('ol.review') }}</button>
           <button v-if="o.service && ahead(o)" class="pill" data-testid="card-change" @click="open(o)">{{ t('bk.c.change') }}</button>
           <button v-else-if="o.service" class="pill brand" data-testid="card-book-again" @click="router.push(bookPath(o.store.slug))">{{ t('bk.c.again') }}</button>
           <button v-else-if="o.parcel" class="pill brand" data-testid="card-parcel-open" @click="open(o)">{{ t('ol.detail') }}</button>
-          <button v-else class="pill brand" data-testid="card-again" :disabled="busy === o.token" @click="again(o)">{{ t('ol.again') }}</button>
+          <button data-help="co-again" v-else class="pill brand" data-testid="card-again" :disabled="busy === o.token" @click="again(o)">{{ t('ol.again') }}</button>
         </div>
       </article>
 

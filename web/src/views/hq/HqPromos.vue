@@ -161,7 +161,7 @@ async function save() {
       <div class="stack" style="gap:16px;min-width:0">
         <section class="ox-panel flush">
           <div class="ox-panel-h hp-h"><h2>{{ t('ls.hp.hq') }} <small class="muted">{{ t('ls.hp.hq_hint') }}</small></h2>
-            <button v-if="may" class="btn primary small" data-testid="hq-promo-new" :disabled="!data" @click="edit(null)">+ {{ t('ls.hp.new') }}</button></div>
+            <button data-help="hq-promo-new" v-if="may" class="btn primary small" data-testid="hq-promo-new" :disabled="!data" @click="edit(null)">+ {{ t('ls.hp.new') }}</button></div>
           <div class="ox-scroll">
             <table class="data" data-testid="hq-promo-list">
               <thead><tr><th>{{ t('ls.hp.c.promo') }}</th><th>{{ t('ls.hp.c.stores') }}</th><th>{{ t('ls.hp.c.brands') }}</th><th>{{ t('ls.hp.c.funder') }}</th>
