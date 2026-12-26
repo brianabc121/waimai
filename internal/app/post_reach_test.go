@@ -232,8 +232,9 @@ func TestReachTiers(t *testing.T) {
 	}
 	wantReads("the first tier", map[int64]bool{home: true, near: true, mid: false, farAway: false, abroad: false})
 	f, _ := reads(near)
-	if !f.Far || f.Hot != "hot" || f.Heat != 120 || f.Km == nil || *f.Km < 148 || *f.Km > 152 || f.City == "" {
-		t.Fatalf("its card 150 km away: far %v hot %q heat %d km %v city %q", f.Far, f.Hot, f.Heat, f.Km, f.City)
+	// hot from afar, and at 150 km not where from (postPlaceKm)
+	if !f.Far || f.Hot != "hot" || f.Heat != 120 || f.Km != nil || f.City != "" || f.Area != "" {
+		t.Fatalf("its card 150 km away: far %v hot %q heat %d km %v city %q area %q", f.Far, f.Hot, f.Heat, f.Km, f.City, f.Area)
 	}
 	if f, _ := reads(home); f.Far || f.Hot != "" || f.Heat != 0 {
 		t.Fatalf("its card at home: %+v", f)
@@ -260,11 +261,18 @@ func TestReachTiers(t *testing.T) {
 	if in(near) || !in(mid) {
 		t.Fatalf("更远的动态: near %v, mid %v", in(near), in(mid))
 	}
-	// opened from that city it says where it is from; opened by itself it does not
+	// opened from that city it says it is hot from afar (at 150 km not
+	// where from, postPlaceKm); opened by itself it does not
 	d, err := testApp.PostDetailIn(ctx, app.PostViewer{}, id, near, nil)
 	noErr(t, err)
-	if !d.Far || d.Hot != "hot" || d.Km == nil || d.Heat != 120 {
-		t.Fatalf("opened 150 km away: far %v hot %q km %v heat %d", d.Far, d.Hot, d.Km, d.Heat)
+	if !d.Far || d.Hot != "hot" || d.Km != nil || d.City != "" || d.Area != "" || d.Heat != 120 {
+		t.Fatalf("opened 150 km away: far %v hot %q km %v city %q area %q heat %d", d.Far, d.Hot, d.Km, d.City, d.Area, d.Heat)
+	}
+	// opened by a reader 67 km south of that city's middle, 83 km from the
+	// post: with its city and how far
+	if d, err := testApp.PostDetailIn(ctx, app.PostViewer{}, id, near, &app.LatLng{p.lat + 0.75, p.lng}); err != nil || !d.Far ||
+		d.Km == nil || *d.Km < 79 || *d.Km > 87 || d.City == "" {
+		t.Fatalf("opened 83 km away: %v far %v km %v city %q", err, d.Far, d.Km, d.City)
 	}
 	for _, from := range []int64{0, home, mid, abroad} {
 		if d, err := testApp.PostDetailIn(ctx, app.PostViewer{}, id, from, nil); err != nil || d.Far || d.Hot != "" {

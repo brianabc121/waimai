@@ -122,8 +122,16 @@ func TestPlazaRadius(t *testing.T) {
 	if !has(ids, far) || has(ids, inCity) || has(ids, nextDoor) || has(ids, abroad) {
 		t.Fatalf("更远的动态: %v", ids)
 	}
-	if k := fb[far].Km; k == nil || *k < 150 || *k > 160 {
-		t.Fatalf("how far from the middle when the reader is not known: %+v", k)
+	// more than 100 km away a post does not say where it is (brian
+	// 2026-12-27): from the middle when the reader is not known, 155 km
+	if f := fb[far]; f.Km != nil || f.Area != "" || f.City != "" {
+		t.Fatalf("155 km from the middle, the reader not known: %v km, at %q of %q", f.Km, f.Area, f.City)
+	}
+	// from a reader 67 km north of the middle it is 89 km: said with its
+	// place and how far
+	_, nearer := farIDs(t, app.PostViewer{}, manila, &app.LatLng{p.lat + 0.6, p.lng})
+	if f := nearer[far]; f.Km == nil || *f.Km < 85 || *f.Km > 93 || f.Area != p.city+"-Far" || f.City == "" {
+		t.Fatalf("89 km from the reader: %v km, at %q of %q", f.Km, f.Area, f.City)
 	}
 	// "推荐" reads it too; the old tab "关注" is a page of its own now (docs/FOLLOW_DESIGN.md GS38)
 	if !has(feedIDs(t, app.PostViewer{}, manila, app.PlazaQuery{At: reader}), nextDoor) {

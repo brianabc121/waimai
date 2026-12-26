@@ -321,6 +321,22 @@ func plazaGrid(at LatLng) LatLng {
 	return LatLng{lat, math.Remainder(math.Round(at[1]/step)*step, 360)}
 }
 
+// postPlaceKm: a post more than so many km from the reader does not say
+// where it is (brian 2026-12-27: "当超过100公里的时候 该条动态不再需要显示地址
+// 信息"): no place, no city and no distance on its card, on its page opened
+// from a list, or in a line about it. From the reader where they are known,
+// else from the middle of the city they read.
+const postPlaceKm = 100
+
+// placeOff takes off a post where it is when that is too far from the
+// reader: outside says it is from past the city's circle, for one whose
+// distance is not known.
+func (r *postRow) placeOff(outside bool) {
+	if r.Km != nil && *r.Km > postPlaceKm || r.Km == nil && outside {
+		r.Area, r.City, r.Km = "", "", nil
+	}
+}
+
 // plazaKm is a distance as the plaza's cards say it (§6.3, §9): whole
 // kilometres, and 0 for "within one".
 func plazaKm(from, to LatLng) int {
@@ -754,6 +770,7 @@ func (a *App) PlazaFeed(ctx context.Context, v PostViewer, plazaID int64, q Plaz
 			km := plazaKm(*from, LatLng{*r.lat, *r.lng})
 			r.Km = &km
 		}
+		r.placeOff(far || r.far)
 		hr.mark(r, hot)
 	}
 	out.Posts = postsOf(ps)
@@ -880,12 +897,23 @@ func (cs *plazaParts) world() string {
 // postOverSQL: a post (p) of something that is over (RC26): a group order
 // closed, a meetup held or called off, a coupon none of which is left.
 // Its heat goes on; it is no longer among what is hot or recommended.
-const postOverSQL = `((p.run_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM group_runs gr WHERE gr.id = p.run_id AND gr.status = 'open' AND gr.closes_at > now()))
-	OR (p.gorder_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM group_carts gc WHERE gc.id = p.gorder_id AND gc.status = 'open' AND gc.closes_at > now()))
-	OR (p.meetup_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM meetups mu WHERE mu.id = p.meetup_id AND mu.status IN ('open', 'on') AND mu.ends_at > now()))
-	OR (p.cards @> '[{"k":"coupon"}]' AND NOT EXISTS (SELECT 1 FROM jsonb_array_elements(p.cards) c WHERE c->>'k' <> 'coupon')
-		AND NOT EXISTS (SELECT 1 FROM jsonb_array_elements(p.cards) c JOIN coupon_batches cb ON cb.id = (c->>'id')::bigint
-			WHERE c->>'k' = 'coupon' AND cb.status = 'active' AND (cb.total_quota IS NULL OR cb.issued_count < cb.total_quota))))`
+const postOverSQL = `(` + postClosedSQL + ` OR ` + postSpentSQL + `)`
+
+// postClosedSQL: a post (p) of a group order closed, or of a meetup held or
+// called off. Written as the lists of what is still open, which the database
+// reads once, not as a look for every post (docs/PERFORMANCE_DESIGN.md P18).
+const postClosedSQL = `((p.run_id IS NOT NULL AND p.run_id NOT IN (SELECT gr.id FROM group_runs gr WHERE gr.status = 'open' AND gr.closes_at > now()))
+	OR (p.gorder_id IS NOT NULL AND p.gorder_id NOT IN (SELECT gc.id FROM group_carts gc WHERE gc.status = 'open' AND gc.closes_at > now()))
+	OR (p.meetup_id IS NOT NULL AND p.meetup_id NOT IN (SELECT mu.id FROM meetups mu WHERE mu.status IN ('open', 'on') AND mu.ends_at > now())))`
+
+// postSpentSQL: a post (p) with coupons and nothing else, none of which is
+// left. It opens the post's cards, so a list of many posts asks it of the
+// rows it has found (recoFind), not of every post it looks through: the
+// database counts it for each of those, which a city of 10,000 posts is
+// over the limit by (TestQueryCosts).
+const postSpentSQL = `(p.cards @> '[{"k":"coupon"}]' AND NOT EXISTS (SELECT 1 FROM jsonb_array_elements(p.cards) c WHERE c->>'k' <> 'coupon')
+	AND NOT EXISTS (SELECT 1 FROM jsonb_array_elements(p.cards) c JOIN coupon_batches cb ON cb.id = (c->>'id')::bigint
+		WHERE c->>'k' = 'coupon' AND cb.status = 'active' AND (cb.total_quota IS NULL OR cb.issued_count < cb.total_quota)))`
 
 // opsRecEvery: in 推荐 at most one post of the platform's accounts in any
 // so many (docs/OPS_API_DESIGN.md YY39; the mixing keeps it, reco_mix.go)

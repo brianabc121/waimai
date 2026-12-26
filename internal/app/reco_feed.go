@@ -29,6 +29,9 @@ const (
 	recoHotMax                = 60
 	recoTravelMax             = 100
 	recoTrialMax              = 20
+	// where most of so many found turn out to be coupons none of which is
+	// left, the next so many are read, this many times at most
+	recoSpentSkips = 4
 )
 
 // recoPool is what was found for a reader (reco_pools.cands).
@@ -239,6 +242,7 @@ func (a *App) recoFeed(ctx context.Context, v PostViewer, p *plazaInfo, stores [
 			km := plazaKm(*from, LatLng{*r.lat, *r.lng})
 			r.Km = &km
 		}
+		r.placeOff(outside)
 		hr.mark(r, false)
 		if !picked {
 			continue
@@ -287,9 +291,10 @@ func (a *App) recoFind(ctx context.Context, v PostViewer, p *plazaInfo, stores [
 	}
 	// what every place leaves out: what is too old to be recommended at all,
 	// what is over, what the reader saw (twice, or opened) and what this
-	// reading showed
+	// reading showed. Of what is over, the coupons none of which is left
+	// are told of the rows found (postSpentSQL) and left out in scan.
 	common := func(arg func(any) string) string {
-		s := `p.publish_at > now() - interval '90 days' AND NOT ` + postOverSQL + ` AND NOT p.id = ANY(` + arg(before) + `::bigint[])`
+		s := `p.publish_at > now() - interval '90 days' AND NOT ` + postClosedSQL + ` AND NOT p.id = ANY(` + arg(before) + `::bigint[])`
 		if who != "" {
 			s += ` AND p.id NOT IN (SELECT s.post_id FROM post_seen s WHERE s.who = ` + arg(who) + ` AND s.day > current_date - ` + arg(rr.SeenDays) + `::int
 				AND s.kind IN ('view', 'open') GROUP BY s.post_id HAVING bool_or(s.kind = 'open') OR sum(s.n) >= ` + arg(rr.SeenViews) + `)`
@@ -308,30 +313,37 @@ func (a *App) recoFind(ctx context.Context, v PostViewer, p *plazaInfo, stores [
 		return `p.id, coalesce(p.brand_id, 0), coalesce(p.customer_id, 0), p.ops_src IS NOT NULL, coalesce(p.media->0->>'t' = 'video', false),
 			coalesce((SELECT pt.tag_id FROM post_tags pt WHERE pt.post_id = p.id ORDER BY pt.w DESC, pt.tag_id LIMIT 1), 0),
 			p.heat_views, p.heat_q, p.content_score, p.heat_tier, p.publish_at, p.life, p.lat, p.lng, coalesce(p.plaza_id, 0),
-			coalesce((SELECT z.country_code FROM plazas z WHERE z.id = p.plaza_id), ''), ` + trial(arg) + `, ` + recoSoonSQL
+			coalesce((SELECT z.country_code FROM plazas z WHERE z.id = p.plaza_id), ''), ` + trial(arg) + `, ` + recoSoonSQL + `, ` + postSpentSQL
 	}
 	// have: where in the pool a post is, from 1; farOf: of the followed's,
 	// those from past the city (followMix)
 	have := map[int64]int{}
 	farOf := map[int64]bool{}
-	scan := func(src string, rows pgx.Rows, limit int) error {
+	// scan takes the rows of one place, limit of them at most: full when
+	// there were more, kept how many of them are left to be recommended
+	scan := func(src string, rows pgx.Rows, limit int) (full bool, kept int, err error) {
 		defer rows.Close()
 		n := 0
 		for rows.Next() {
 			var c recoCand
+			var spent bool
 			var brandID, customerID, plazaID int64
 			var views, q100, content, tier int
 			var at time.Time
 			var lat, lng *float64
 			var country string
 			if err := rows.Scan(&c.ID, &brandID, &customerID, &c.Ops, &c.Video, &c.Tag, &views, &q100, &content, &tier, &at, &c.Life, &lat, &lng,
-				&plazaID, &country, &c.Trial, &c.Soon); err != nil {
-				return err
+				&plazaID, &country, &c.Trial, &c.Soon, &spent); err != nil {
+				return false, 0, err
 			}
 			if n++; n > limit {
-				pool.Capped = true
+				full = true
 				break
 			}
+			if spent {
+				continue
+			}
+			kept++
 			if at := have[c.ID]; at > 0 {
 				// one of the city's own that the reader follows the writer
 				// of: shown once, and marked as the followed's (GS41)
@@ -373,7 +385,7 @@ func (a *App) recoFind(ctx context.Context, v PostViewer, p *plazaInfo, stores [
 			c.Trial = c.Trial && !plain && (c.local() || src == "trial")
 			pool.C = append(pool.C, c)
 		}
-		return rows.Err()
+		return full, kept, rows.Err()
 	}
 	find := func(src string, limit int, in func(cs *plazaParts, arg func(any) string) string, order string) error {
 		args := []any{p.ID, stores, p.Mode == "open", v.CustomerID, q.Topic, q.Q}
@@ -384,11 +396,28 @@ func (a *App) recoFind(ctx context.Context, v PostViewer, p *plazaInfo, stores [
 		}
 		sel := cols(arg)
 		where := plazaWhere(`(`+in(c, arg)+` AND `+common(arg)+`)`, "")
-		rows, err := a.DB.Query(ctx, `SELECT `+sel+` FROM posts p WHERE `+where+` ORDER BY `+order+` LIMIT `+arg(limit+1), args...)
-		if err != nil {
-			return err
+		query := `SELECT ` + sel + ` FROM posts p WHERE ` + where + ` ORDER BY ` + order + ` LIMIT ` + arg(limit+1) + ` OFFSET ` + arg(0)
+		// where most of what was found is coupons none of which is left, the
+		// next ones are read too: a city whose stores post a coupon a day
+		// has its older posts recommended all the same
+		for skip, kept := 0, 0; ; skip += limit {
+			args[len(args)-1] = skip
+			rows, err := a.DB.Query(ctx, query, args...)
+			if err != nil {
+				return err
+			}
+			full, n, err := scan(src, rows, limit)
+			if err != nil {
+				return err
+			}
+			if kept += n; !full {
+				return nil
+			}
+			if kept*2 >= limit || skip >= recoSpentSkips*limit {
+				pool.Capped = true
+				return nil
+			}
 		}
-		return scan(src, rows, limit)
 	}
 	// the city's own: the newest, and where there are more than those the best of two weeks
 	own := func(c *plazaParts, arg func(any) string) string {
@@ -438,7 +467,7 @@ func (a *App) recoFind(ctx context.Context, v PostViewer, p *plazaInfo, stores [
 			if err != nil {
 				return nil, err
 			}
-			if err := scan("follow", rows, len(ids)); err != nil {
+			if _, _, err := scan("follow", rows, len(ids)); err != nil {
 				return nil, err
 			}
 		}

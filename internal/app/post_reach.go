@@ -1071,6 +1071,7 @@ func (a *App) markFarPost(ctx context.Context, r *postRow, plazaID int64, at *La
 	}
 	km := plazaKm(*from, here)
 	r.Km = &km
+	r.placeOff(true)
 	hr.mark(r, false)
 	return nil
 }

@@ -3,7 +3,7 @@
 // （不需要考虑地区限制）"): Bob writes in another city, 150 km away. Ann reads
 // Makati's 推荐 and does not see it; she searches his name, finds him under
 // 用户 and follows him there. Now his newest post is among Makati's own,
-// marked "关注" and "来自 Quezon City"; "附近" has none of it; over the list a
+// marked "关注" (150 km away, so without where it is); "附近" has none of it; over the list a
 // row says the people she follows have something new. Opened, the post says
 // "你关注了 阿波，所以在这里看到" and lists his other post under "TA 的其他动态".
 // The page 关注 suggests whom to follow, who follows her first, each with
@@ -143,7 +143,7 @@ await makatiFeed(ann.p)
 const mixed = ann.p.locator(card(bobNew.id))
 await mixed.waitFor()
 expect(await mixed.locator(tid('card-followed')).innerText() === '关注', 'Bob\'s post is marked "关注"')
-expect(await mixed.getAttribute('data-far') === '1' && /Quezon City/.test(await mixed.locator(tid('card-where')).innerText()), `it says where it is from: ${await mixed.locator(tid('card-where')).innerText()}`)
+expect(await mixed.getAttribute('data-far') === '1' && await mixed.locator(tid('card-where')).count() === 0, 'it is from past the city, and more than 100 km away does not say where it is')
 // (the cards are put in columns: asked of the server for their order, ten at a time)
 const firstTen = (await api(ann.p, 'GET', `/plaza/${makati.id}/feed?tab=rec`)).posts.map(x => x.id)
 expect(firstTen.length === 10 && firstTen.includes(bobNew.id) && !firstTen.includes(bobOld.id), `of one account one in ten: his newest is among the first ten and his older post is not: ${firstTen}`)
@@ -155,7 +155,7 @@ await ann.p.click('[data-tab=new]')
 await ann.p.waitForFunction(([a, b, far]) => ![...document.querySelectorAll(a)].some(e => !e.closest(far)) && !!document.querySelector(b), [card(bobNew.id), tid('plaza-card'), farLists])
 expect(await ann.p.locator('[data-tab=new]').innerText() === '附近', 'the second tab is "附近"')
 expect(await ann.p.locator(tid('plaza-follow-fresh')).count() === 0, '"附近" has no row of faces')
-step('Bob\'s newest is in Makati\'s 推荐 for Ann, marked "关注 · 来自 Quezon City", the third or the sixth; "附近" has none of it')
+step('Bob\'s newest is in Makati\'s 推荐 for Ann, marked "关注" and without a place (150 km away), the third or the sixth; "附近" has none of it')
 
 // ---- opened: why it is here, and his other post ----
 await ann.p.click('[data-tab=rec]')

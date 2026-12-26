@@ -149,8 +149,9 @@ func TestFollowMix(t *testing.T) {
 	for _, fp := range posts {
 		switch fp.ID {
 		case bob1, farPost:
-			if !fp.Mix || !fp.Far || !fp.Followed || fp.Hot != "" || fp.Km == nil || *fp.Km < 100 {
-				t.Fatalf("one followed from far away says so, and how far: %+v", fp)
+			// 150 km off: not where it is from, nor how far (postPlaceKm)
+			if !fp.Mix || !fp.Far || !fp.Followed || fp.Hot != "" || fp.Km != nil || fp.City != "" || fp.Area != "" {
+				t.Fatalf("one followed from far away says so, and not where it is: %+v", fp)
 			}
 		case eve1:
 			if !fp.Mix || fp.Far || !fp.Followed {
@@ -202,7 +203,7 @@ func TestFollowMix(t *testing.T) {
 	// from elsewhere, or by one who does not follow bob, it does not
 	fp, err := a.PostDetailIn(ctx, me, bob1, plaza, nil)
 	noErr(t, err)
-	if !fp.Mix || !fp.Far || fp.Hot != "" || fp.Km == nil || *fp.Km < 100 {
+	if !fp.Mix || !fp.Far || fp.Hot != "" || fp.Km != nil || fp.City != "" || fp.Area != "" {
 		t.Fatalf("bob's post opened from ann's city: %+v", fp)
 	}
 	if fp, err = a.PostDetailIn(ctx, me, bob1, 0, nil); err != nil || fp.Mix || fp.Far {
@@ -213,6 +214,27 @@ func TestFollowMix(t *testing.T) {
 	}
 	if fp, err = a.PostDetailIn(ctx, me, eve1, plaza, nil); err != nil || fp.Mix || fp.Far {
 		t.Fatalf("eve's post of the city itself: %+v, %v", fp, err)
+	}
+	// in "关注" a post far from the city the reader reads does not say where
+	// it is (postPlaceKm), one of the city does; read from where bob wrote,
+	// it is the other way round
+	areas := func(at *app.LatLng) (string, string) {
+		t.Helper()
+		page, err := a.Following(ctx, me, app.FollowingQuery{At: at})
+		noErr(t, err)
+		got := map[int64]string{bob1: "-", eve1: "-"}
+		for _, fp := range page.Posts {
+			if _, ok := got[fp.ID]; ok {
+				got[fp.ID] = fp.Area
+			}
+		}
+		return got[bob1], got[eve1]
+	}
+	if far, near := areas(nil); far != "" || near == "" || near == "-" {
+		t.Fatalf("关注 read in ann's city: bob's post far away at %q, eve's of the city at %q", far, near)
+	}
+	if far, near := areas(&app.LatLng{q.lat, q.lng}); far == "" || far == "-" || near != "" {
+		t.Fatalf("关注 read where bob is: his post at %q, eve's now far away at %q", far, near)
 	}
 	// "TA 的其他动态": the newest three of who wrote it, never the post
 	// itself; a store's without what is a group's own; none of one whose

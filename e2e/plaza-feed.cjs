@@ -3,8 +3,9 @@
 // own; in Makati somebody writes two, and the platform pushes one of them to
 // the whole country. A reader of Quezon City's 推荐 gets the city's own two
 // first, then the card "Quezon City附近的新动态都看过了，下面是全国和各地的精选" with
-// "发一条动态" and "邀请朋友", and under it the post from Makati, "平台推荐" and
-// "来自Makati · 150 公里"; the other post of Makati is not there at all.
+// "发一条动态" and "邀请朋友", and under it the post from Makati, "平台推荐" (more
+// than 100 km away, its card does not say where it is: brian 2026-12-27);
+// the other post of Makati is not there at all.
 // "附近" is the city's own alone, the newest or the nearest first, and "更远的
 // 动态" is under it and nowhere else. "热门" has three lists, 本城 · 全国 · 各地:
 // the post from Makati is in the first two. Opened once, it is not in 推荐 again
@@ -141,9 +142,10 @@ expect(await endCard.getAttribute('data-how') === 'mid' && (await endCard.innerT
 // (where earlier posts of this place are left, it may stand among the city's own, which keep half of any six)
 const fromAfar = reader.locator(card(hot.id))
 await fromAfar.waitFor()
-const whereLine = (await fromAfar.locator(tid('card-where')).innerText()).replace(/\s+/g, ' ').trim()
-expect(await fromAfar.getAttribute('data-far') === '1' && await fromAfar.getAttribute('data-ring') === 'near' && /^来自\s?Makati · 1[45]\d 公里$/.test(whereLine),
-  `the post from Makati says where it is from: "${whereLine}"`)
+// 150 km away: no place, no city and no distance on the card
+expect(await fromAfar.getAttribute('data-far') === '1' && await fromAfar.getAttribute('data-ring') === 'near' && await fromAfar.locator(tid('card-where')).count() === 0,
+  `the post from Makati is from past the city, and more than 100 km away does not say where it is: "${(await fromAfar.innerText()).replace(/\s+/g, ' ').trim()}"`)
+expect(await reader.locator(`${card(own1.id)} ${tid('card-where')}`).count() === 1, 'a post of the city itself says where it is')
 const mark = (await fromAfar.locator(tid('card-hot')).innerText()).trim()
 expect(mark === '平台推荐', `and why it is here, pushed by the platform: "${mark}"`)
 expect(await reader.locator(card(plain.id)).count() === 0, 'the other post of Makati is not in 推荐: nothing takes it out of its city')
@@ -155,7 +157,7 @@ expect(await yOf(reader.locator(card(own1.id))) < await yOf(endCard) && await yO
 expect(await reader.locator(tid('plaza-far')).count() === 0, '"更远的动态" is not under 推荐')
 await endCard.scrollIntoViewIfNeeded()
 await shot(reader, 'feed-01-rec')
-step(`推荐 of Quezon City: its own two, the card "${(await endCard.locator('p').innerText()).trim()}", then #${hot.id} "${whereLine}" marked "${mark}"`)
+step(`推荐 of Quezon City: its own two, the card "${(await endCard.locator('p').innerText()).trim()}", then #${hot.id} from Makati marked "${mark}", with no place on it (150 km away)`)
 
 // "邀请朋友": where a phone has no sharing of its own, the link is copied
 await reader.click(tid('plaza-le-invite'))

@@ -24318,5 +24318,6 @@
  "pz.le.write":"Publicar",
  "pz.le.invite":"Invitar amigos",
  "pz.le.share":"Mira de qué habla la gente cerca de {city}",
- "pz.le.copied":"Enlace copiado. Envíalo a un amigo"
+ "pz.le.copied":"Enlace copiado. Envíalo a un amigo",
+ "pz.far_t0":"Popular en otra ciudad"
 }

@@ -134,13 +134,18 @@ func TestRecoRings(t *testing.T) {
 			t.Fatalf("the city's own: ring %q why %q far %v", f.Ring, f.Why, f.Far)
 		}
 	}
+	// all three are more than 100 km away: their cards do not say where
+	// they are from, nor how far (postPlaceKm)
 	for id, ring := range map[int64]string{nearOK: "near", farOK: "country", anyZh: "world"} {
-		if f := by[id]; f.Ring != ring || f.Why != "travel" || f.Far || f.Hot != "" || f.Km == nil || f.City == "" {
-			t.Fatalf("from the ring %s: ring %q why %q far %v hot %q km %v city %q", ring, f.Ring, f.Why, f.Far, f.Hot, f.Km, f.City)
+		if f := by[id]; f.Ring != ring || f.Why != "travel" || f.Far || f.Hot != "" || f.Km != nil || f.City != "" || f.Area != "" {
+			t.Fatalf("from the ring %s: ring %q why %q far %v hot %q km %v city %q area %q", ring, f.Ring, f.Why, f.Far, f.Hot, f.Km, f.City, f.Area)
 		}
 	}
-	if km := *by[nearOK].Km; km < 148 || km > 152 {
-		t.Fatalf("150 km away: %d km", km)
+	// read from 67 km north of the middle, the one 150 km north is 83 km
+	// away: with its city and how far
+	_, from67 := plazaPostsAs(t, app.PostViewer{}, home, app.PlazaQuery{Tab: "rec", At: &app.LatLng{p.lat + 0.6, p.lng}})
+	if f := from67[nearOK]; f.Ring != "near" || f.Km == nil || *f.Km < 79 || *f.Km > 87 || f.City == "" {
+		t.Fatalf("83 km from the reader: ring %q km %v city %q", f.Ring, f.Km, f.City)
 	}
 	// one who does not read Chinese has nothing in it from abroad
 	if _, by := plazaPostsIn(t, home, "rec", "en"); by[anyZh].ID != 0 || by[farOK].ID == 0 {
@@ -421,6 +426,64 @@ func TestRecoOver(t *testing.T) {
 	tamper(t, `UPDATE meetups SET closes_at = now() - interval '4 hours', starts_at = now() - interval '3 hours', ends_at = now() - interval '1 hour' WHERE id=$1`, m.ID)
 	if in("rec") || in("hot") || !in("new") {
 		t.Fatalf("a meetup held: in 推荐 %v, 热门 %v, 附近 %v", in("rec"), in("hot"), in("new"))
+	}
+}
+
+// A post with coupons and nothing else is over once none of them is left
+// (RC26): no longer recommended nor among what is hot, still in "附近". One
+// with something else on it stays. Where the newest of a city are mostly
+// such posts (its stores post a coupon a day), what was written before them
+// is recommended all the same.
+func TestRecoSpent(t *testing.T) {
+	a := need(t)
+	ctx := context.Background()
+	reachOn(t, nil)
+	_, s, writer := heatCity(t)
+	home := plazaOf(t, s)
+	ownOnly(t, home)
+	var batch int64
+	noErr(t, a.DB.QueryRow(ctx, `INSERT INTO coupon_batches (issuer, kind, source, name, currency, value, valid_days, total_quota)
+		VALUES ('platform', 'platform_free', 'manual', '三张券', 'PHP', 100, 7, 3) RETURNING id`).Scan(&batch))
+	t.Cleanup(func() {
+		_, _ = a.DB.Exec(context.Background(), `UPDATE coupon_batches SET status = 'ended' WHERE id=$1`, batch)
+	})
+	before := recoPost(t, writer, s, "十天前写的", `publish_at = now() - interval '10 days'`)
+	dealer := eater(t, s)
+	deal := recoPost(t, dealer, s, "三张券", `cards = jsonb_build_array(jsonb_build_object('k', 'coupon', 'id', $2::bigint)), heat = 50`, batch)
+	both := recoPost(t, eater(t, s), s, "券和商品", `cards = jsonb_build_array(jsonb_build_object('k', 'coupon', 'id', $2::bigint),
+		jsonb_build_object('k', 'item', 'id', 1)), heat = 50`, batch)
+	in := func(tab string) [3]bool {
+		t.Helper()
+		_, by := plazaPosts(t, home, tab)
+		return [3]bool{by[before].ID != 0, by[deal].ID != 0, by[both].ID != 0}
+	}
+	if rec, hot, near := in("rec"), in("hot"), in("new"); rec != [3]bool{true, true, true} || hot != [3]bool{false, true, true} || near != [3]bool{true, true, true} {
+		t.Fatalf("a coupon to be had (the old post, the coupon, the coupon with an item): 推荐 %v, 热门 %v, 附近 %v", rec, hot, near)
+	}
+	tamper(t, `UPDATE coupon_batches SET issued_count = 3 WHERE id=$1`, batch)
+	if rec, hot, near := in("rec"), in("hot"), in("new"); rec != [3]bool{true, false, true} || hot != [3]bool{false, false, true} || near != [3]bool{true, true, true} {
+		t.Fatalf("none of the coupon left: 推荐 %v, 热门 %v, 附近 %v", rec, hot, near)
+	}
+	// 450 more of them, all newer than the post of ten days ago: more than
+	// two readings of the newest hold
+	tamper(t, `INSERT INTO posts (author, customer_id, body, lang, status, plaza_id, plaza, lat, lng, area, publish_at, created_at, cards)
+		SELECT p.author, p.customer_id, p.body || ' ' || i, p.lang, p.status, p.plaza_id, p.plaza, p.lat, p.lng, p.area,
+			p.publish_at - i * interval '1 minute', p.created_at, p.cards
+		FROM posts p, generate_series(1, 450) i WHERE p.id=$1`, deal)
+	var gone []int64
+	noErr(t, a.DB.QueryRow(ctx, `SELECT array_agg(id) FROM posts WHERE customer_id=$1`, dealer).Scan(&gone))
+	if len(gone) != 451 {
+		t.Fatalf("%d posts with the coupon", len(gone))
+	}
+	_, by := plazaPosts(t, home, "rec")
+	if by[before].ID == 0 || by[both].ID == 0 {
+		t.Fatalf("推荐 of a city with 451 coupons gone and two other posts: the post of ten days ago in it %v, the one with an item %v",
+			by[before].ID != 0, by[both].ID != 0)
+	}
+	for _, id := range gone {
+		if by[id].ID != 0 {
+			t.Fatalf("post %d, a coupon none of which is left, is recommended", id)
+		}
 	}
 }
 

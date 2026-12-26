@@ -72,8 +72,13 @@ const goLine = computed(() => {
   return c.gorder ? `${t('gc.people', { n: c.gorder.people })} · ${t('rn.left', { s: runLeft(c.gorder.closes_at) })}` : ''
 })
 const outside = computed(() => !!p.value.far || !!p.value.ring)
-const where = computed(() => [outside.value ? t('pz.from', { city: p.value.city || p.value.area || '' }) : p.value.area,
-  p.value.km != null && p.value.ring !== 'world' ? kmName(p.value.km) : ''].filter(Boolean).join(' · '))
+// where it is, and how far: one more than 100 km away comes without either,
+// and its card says nothing of where it is from
+const where = computed(() => {
+  const place = p.value.city || p.value.area || ''
+  return [outside.value ? (place ? t('pz.from', { city: place }) : '') : p.value.area,
+    p.value.km != null && p.value.ring !== 'world' ? kmName(p.value.km) : ''].filter(Boolean).join(' · ')
+})
 const hot = computed(() => p.value.hot === 'pick' ? t('pz.pick') : p.value.hot ? (p.value.heat ? t('pz.hot_n', { n: p.value.heat }) : t('pz.hot')) : '')
 const checking = computed(() => p.value.status !== 'published' && !!p.value.mine)
 // on a computer it opens over the list (docs/PLAZA_PC_DESIGN.md §7)

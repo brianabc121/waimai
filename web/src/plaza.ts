@@ -263,7 +263,7 @@ extend({
   'pz.hot': ['热门', 'Hot'], 'pz.hot_n': ['热门 {n}', 'Hot {n}'], 'pz.pick': ['平台推荐', 'Featured'],
   'pz.from': ['来自{city}', 'From {city}'],
   'pz.none_hot': ['这里最近还没有热门动态', 'No hot posts here lately'],
-  'pz.far_t': ['外地热门 · 来自{city}', 'Hot from elsewhere · {city}'],
+  'pz.far_t': ['外地热门 · 来自{city}', 'Hot from elsewhere · {city}'], 'pz.far_t0': ['外地热门', 'Hot from elsewhere'],
   'pz.far_pick_t': ['平台推荐 · 来自{city}', 'Featured · from {city}'],
   'pz.far_s': ['离这里约 {km} 公里。很多人点赞和评论，所以{here}也能看到', 'About {km} km from here. Many people liked and commented, so {here} sees it too'],
   'pz.far_s0': ['很多人点赞和评论，所以{here}也能看到', 'Many people liked and commented, so {here} sees it too'],
