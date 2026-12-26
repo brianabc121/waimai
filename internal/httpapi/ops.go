@@ -8,6 +8,7 @@ import (
 	"math"
 	"net/http"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/gin-gonic/gin"
@@ -79,6 +80,12 @@ func (s *Server) opsRoutes(r *gin.Engine) {
 	s.opsHandle(g, "POST", "/posts", classWrite, "post", "Write a post as an account; publish_at puts it off", s.opsCreatePost)
 	s.opsHandle(g, "PATCH", "/posts/:id", classWrite, "post", "Change the words of a post of an account", s.opsEditPost)
 	s.opsHandle(g, "DELETE", "/posts/:id", classWrite, "post", "Take down a post of an account", s.opsDeletePost)
+	// batches (YY34, YY40)
+	s.opsHandle(g, "POST", "/jobs", classWrite, "post", "Start a batch: up to 100 items, or a JSONL file of 2,000 (Content-Type application/x-ndjson)", s.opsCreateJob)
+	s.opsHandle(g, "GET", "/jobs", classRead, "post", "The key's batches, newest first", s.opsJobs)
+	s.opsHandle(g, "GET", "/jobs/:id", classRead, "post", "A batch and how far it is", s.opsJob)
+	s.opsHandle(g, "GET", "/jobs/:id/items", classRead, "post", "A batch's items and what came of each; status= only one result", s.opsJobItems)
+	s.opsHandle(g, "POST", "/jobs/:id/cancel", classWrite, "post", "Stop a batch: what is not written is not, what is stays", s.opsCancelJob)
 }
 
 func opsKeyOf(c *gin.Context) *app.OpsKey {
@@ -525,6 +532,93 @@ func (s *Server) opsDeletePost(c *gin.Context) {
 	ok(c, s.App.OpsDeletePost(c, opsKeyOf(c), id))
 }
 
+// opsCreateJob takes a batch as JSON ({"kind", "items", …}) or as a JSONL
+// file of items with the rest in the address (kind, validate_only, note,
+// publish_at, spread_from, spread_to).
+func (s *Server) opsCreateJob(c *gin.Context) {
+	var in app.OpsJobIn
+	file := strings.HasPrefix(c.ContentType(), "application/x-ndjson") || strings.HasPrefix(c.ContentType(), "application/jsonl")
+	if file {
+		items, err := app.ParseOpsJobFile(c.Request.Body)
+		if err != nil {
+			fail(c, err)
+			return
+		}
+		in = app.OpsJobIn{Kind: c.Query("kind"), Items: items, ValidateOnly: c.Query("validate_only") == "true", Note: c.Query("note")}
+		at := func(name string) (*time.Time, bool) {
+			v := c.Query(name)
+			if v == "" {
+				return nil, true
+			}
+			t, err := time.Parse(time.RFC3339, v)
+			if err != nil {
+				fail(c, app.OpenFieldError(name, "a time like 2026-01-02T15:04:05+08:00"))
+				return nil, false
+			}
+			return &t, true
+		}
+		var ok bool
+		if in.PublishAt, ok = at("publish_at"); !ok {
+			return
+		}
+		from, ok := at("spread_from")
+		if !ok {
+			return
+		}
+		to, ok := at("spread_to")
+		if !ok {
+			return
+		}
+		if (from == nil) != (to == nil) {
+			fail(c, app.OpenFieldError("spread", "spread_from and spread_to together"))
+			return
+		}
+		if from != nil {
+			in.Spread = &app.OpsSpread{From: *from, To: *to}
+		}
+	} else if !bind(c, &in) {
+		return
+	}
+	j, err := s.App.OpsCreateJob(c, opsKeyOf(c), in, file)
+	if err != nil {
+		fail(c, err)
+		return
+	}
+	c.JSON(http.StatusAccepted, gin.H{"job": j})
+}
+
+func (s *Server) opsJobs(c *gin.Context) {
+	l, more, err := s.App.OpsJobs(c, opsKeyOf(c), int(queryInt(c, "offset")))
+	reply(c, gin.H{"jobs": l, "more": more}, err)
+}
+
+func (s *Server) opsJob(c *gin.Context) {
+	id, ok := idParam(c, "id")
+	if !ok {
+		return
+	}
+	j, err := s.App.OpsJobOf(c, opsKeyOf(c), id)
+	reply(c, gin.H{"job": j}, err)
+}
+
+func (s *Server) opsJobItems(c *gin.Context) {
+	id, ok := idParam(c, "id")
+	if !ok {
+		return
+	}
+	l, more, err := s.App.OpsJobItems(c, opsKeyOf(c), id, c.Query("status"), int(queryInt(c, "offset")))
+	reply(c, gin.H{"items": l, "more": more}, err)
+}
+
+func (s *Server) opsCancelJob(c *gin.Context) {
+	id, ok := idParam(c, "id")
+	if !ok {
+		return
+	}
+	j, err := s.App.OpsCancelJob(c, opsKeyOf(c), id)
+	reply(c, gin.H{"job": j}, err)
+}
+
 // opsLang is the language the key reads in: ?lang=, else Chinese.
 func opsLang(c *gin.Context) string {
 	if l := c.Query("lang"); app.IsLang(l) {
@@ -555,6 +649,74 @@ func (s *Server) opsAdminRoutes(admin *gin.RouterGroup) {
 	admin.POST("/ops/sources/:sid/:action", s.adminOpsSourceOff) // off, on
 	admin.GET("/ops/posts", s.adminOpsPosts)
 	admin.GET("/ops/plazas/:pid/today", s.adminOpsCityToday)
+	admin.GET("/ops/jobs", s.adminOpsJobs)
+	admin.GET("/ops/jobs/:jid", s.adminOpsJob)
+	admin.GET("/ops/jobs/:jid/items", s.adminOpsJobItems)
+	admin.POST("/ops/jobs/:jid/cancel", s.adminOpsCancelJob)
+	admin.PUT("/ops/keys/:kid/webhook", s.adminSetOpsWebhook)
+	admin.GET("/ops/keys/:kid/callbacks", s.adminOpsCallbacks)
+}
+
+// The back office sees every key's batches, and stops any.
+func (s *Server) adminOpsJobs(c *gin.Context) {
+	l, more, err := s.App.OpsJobs(c, nil, int(queryInt(c, "offset")))
+	reply(c, gin.H{"jobs": l, "more": more}, err)
+}
+
+func (s *Server) adminOpsJob(c *gin.Context) {
+	id, ok := idParam(c, "jid")
+	if !ok {
+		return
+	}
+	j, err := s.App.OpsJobOf(c, nil, id)
+	reply(c, gin.H{"job": j}, err)
+}
+
+func (s *Server) adminOpsJobItems(c *gin.Context) {
+	id, ok := idParam(c, "jid")
+	if !ok {
+		return
+	}
+	l, more, err := s.App.OpsJobItems(c, nil, id, c.Query("status"), int(queryInt(c, "offset")))
+	reply(c, gin.H{"items": l, "more": more}, err)
+}
+
+func (s *Server) adminOpsCancelJob(c *gin.Context) {
+	id, ok := idParam(c, "jid")
+	if !ok {
+		return
+	}
+	j, err := s.App.AdminOpsCancelJob(c, adminActor(c), id)
+	reply(c, gin.H{"job": j}, err)
+}
+
+// The key's address; the secret is in the answer this once.
+func (s *Server) adminSetOpsWebhook(c *gin.Context) {
+	id, ok := idParam(c, "kid")
+	if !ok {
+		return
+	}
+	var in struct {
+		URL   string `json:"url"`
+		Renew bool   `json:"renew"`
+	}
+	if !bind(c, &in) {
+		return
+	}
+	k, secret, err := s.App.AdminSetOpsWebhook(c, adminActor(c), id, in.URL, in.Renew)
+	if err == nil {
+		s.ForgetOpsKey(id)
+	}
+	reply(c, gin.H{"key": k, "secret": secret}, err)
+}
+
+func (s *Server) adminOpsCallbacks(c *gin.Context) {
+	id, ok := idParam(c, "kid")
+	if !ok {
+		return
+	}
+	l, err := s.App.AdminOpsCallbacks(c, id)
+	reply(c, gin.H{"callbacks": l}, err)
 }
 
 func (s *Server) adminOpsSources(c *gin.Context) {

@@ -118,6 +118,10 @@ type OpsKey struct {
 	// ExpiresSoon: it ends within 14 days; Unused: nobody used it for 30
 	ExpiresSoon bool `json:"expires_soon,omitempty"`
 	Unused      bool `json:"unused,omitempty"`
+	// WebhookURL: the key's own address, told of batches done and posts
+	// decided (YY34, YY41); WebhookHint the end of its signing secret
+	WebhookURL  string `json:"webhook_url"`
+	WebhookHint string `json:"webhook_hint,omitempty"`
 	createdByID int64
 }
 
@@ -143,15 +147,18 @@ func (k *OpsKey) AllowsIP(ip string) bool {
 
 const opsKeyCols = `k.id, k.name, k.mode, k.last4, k.old_last4, k.old_until, k.perms, k.account_ids, k.plaza_ids, k.allowed_ips,
 	k.expires_at, k.note, k.created_by, coalesce((SELECT u.display_name FROM users u WHERE u.id = k.created_by), ''), k.created_at,
-	k.updated_at, k.revoked_at, k.revoke_reason, k.paused_at, k.pause_reason, k.last_used_at, k.last_used_ip`
+	k.updated_at, k.revoked_at, k.revoke_reason, k.paused_at, k.pause_reason, k.last_used_at, k.last_used_ip, k.webhook_url, k.webhook_last4`
 
 func scanOpsKey(row pgx.Row) (*OpsKey, error) {
 	k := &OpsKey{}
-	var last4, oldLast4 string
+	var last4, oldLast4, hookLast4 string
 	if err := row.Scan(&k.ID, &k.Name, &k.Mode, &last4, &oldLast4, &k.OldUntil, &k.Perms, &k.AccountIDs, &k.PlazaIDs, &k.AllowedIPs,
 		&k.ExpiresAt, &k.Note, &k.createdByID, &k.CreatedBy, &k.CreatedAt, &k.UpdatedAt, &k.RevokedAt, &k.RevokeWhy, &k.PausedAt,
-		&k.PauseWhy, &k.LastUsedAt, &k.LastUsedIP); err != nil {
+		&k.PauseWhy, &k.LastUsedAt, &k.LastUsedIP, &k.WebhookURL, &hookLast4); err != nil {
 		return nil, err
+	}
+	if hookLast4 != "" {
+		k.WebhookHint = "whsec_…" + hookLast4
 	}
 	now := time.Now()
 	k.Hint = OpsKeyPrefix(k.Mode) + "…" + last4

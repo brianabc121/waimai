@@ -1208,6 +1208,7 @@ func keyStops(t *webhookTarget, e app.OpenEvent) string {
 func (w *WebhookSender) turn(ctx context.Context, wg *sync.WaitGroup) {
 	w.turnWebhooks(ctx, wg)
 	w.turnPartners(ctx, wg)
+	w.turnOps(ctx, wg)
 	w.turnExports(ctx, wg)
 }
 
@@ -1478,6 +1479,75 @@ func (w *WebhookSender) turnPartners(ctx context.Context, wg *sync.WaitGroup) {
 	}
 	if err := a.ReleasePartnerCallbacks(context.WithoutCancel(ctx), back); err != nil {
 		log.Printf("callbacks: hand back: %v", err)
+	}
+}
+
+// turnOps sends the platform's ops keys what they hear (batches done,
+// posts decided: docs/OPS_API_DESIGN.md YY34, YY41), each key admitted as
+// an address is, under its own number apart from the others.
+func (w *WebhookSender) turnOps(ctx context.Context, wg *sync.WaitGroup) {
+	a := w.s.App
+	due, err := a.ClaimOpsCallbacks(ctx, webhookTake, webhookPerSecond)
+	if err != nil {
+		if ctx.Err() == nil {
+			log.Printf("ops callbacks: take: %v", err)
+		}
+		return
+	}
+	targets := map[int64]*app.OpsHookTarget{}
+	errs := map[int64]error{}
+	back := []int64{}
+	now := time.Now()
+	for _, d := range due {
+		if ctx.Err() != nil {
+			back = append(back, d.ID)
+			continue
+		}
+		t, seen := targets[d.KeyID]
+		if !seen {
+			t, errs[d.KeyID] = a.OpsHookTargetOf(ctx, d.KeyID)
+			targets[d.KeyID] = t
+		}
+		terr := errs[d.KeyID]
+		switch {
+		case gone(terr) || terr == nil && !t.Working:
+			_ = a.DropOpsCallback(ctx, d.ID, "the key was revoked or has no address any more")
+			continue
+		case terr != nil:
+			log.Printf("ops callbacks: key %d: %v", d.KeyID, terr)
+			switch whyUnsent(ctx, terr) {
+			case unsentBack:
+				back = append(back, d.ID)
+			case unsentTried:
+				_ = a.OpsCallbackDone(context.WithoutCancel(ctx), d, app.DeliveryResult{Error: "the key's signing secret could not be read"})
+			default:
+				_ = a.OpsCallbackHeld(context.WithoutCancel(ctx), d, heldWords("read the key"))
+			}
+			continue
+		}
+		body, err := app.OpsCallbackMessage(d)
+		if err != nil {
+			log.Printf("ops callbacks: %d: %v", d.ID, err)
+			_ = a.OpsCallbackHeld(context.WithoutCancel(ctx), d, heldWords("make the message"))
+			continue
+		}
+		slot := opsSlot(d.KeyID)
+		if !w.admit(slot, now) {
+			back = append(back, d.ID)
+			continue
+		}
+		wg.Add(1)
+		go func(d app.DueOpsCallback, t *app.OpsHookTarget, body []byte) {
+			defer wg.Done()
+			defer w.done(slot)
+			r := w.post(ctx, t.URL, app.OpsCallbackID(d.ID), t.Secrets, body)
+			if err := a.OpsCallbackDone(context.WithoutCancel(ctx), d, r); err != nil {
+				log.Printf("ops callbacks: %d: %v", d.ID, err)
+			}
+		}(d, t, body)
+	}
+	if err := a.ReleaseOpsCallbacks(context.WithoutCancel(ctx), back); err != nil {
+		log.Printf("ops callbacks: hand back: %v", err)
 	}
 }
 

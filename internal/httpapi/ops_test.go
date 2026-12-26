@@ -27,7 +27,9 @@ type opsCall struct {
 func (o *opsCall) want(status int, code, method, path string, body any, headers ...string) (http.Header, map[string]any) {
 	o.t.Helper()
 	var rd io.Reader = http.NoBody
-	if body != nil {
+	if raw, ok := body.([]byte); ok {
+		rd = bytes.NewReader(raw)
+	} else if body != nil {
 		b, _ := json.Marshal(body)
 		rd = bytes.NewReader(b)
 	}
@@ -241,4 +243,88 @@ func TestOpsPostAPI(t *testing.T) {
 	oc.want(404, "POST_NOT_FOUND", "DELETE", "/posts/999999999999", nil, "Idempotency-Key", uniq("i"))
 	// reading the plaza is another permission
 	oc.want(403, "KEY_NOT_ALLOWED", "GET", "/feed?plaza_id=1", nil)
+}
+
+// Batches over the wire: items as JSON or a JSONL file larger than any
+// other write, the same Idempotency-Key the same batch, two at work a key,
+// stopped; the back office reads every key's and sets the key's address.
+func TestOpsJobAPI(t *testing.T) {
+	ctx := context.Background()
+	// the writes of this test one after another: more than two a second
+	if _, err := a.DB.Exec(ctx, `UPDATE community_settings SET ops_rules = '{"write": 50}'`); err != nil {
+		t.Fatal(err)
+	}
+	httpSrv.ForgetOpsRules()
+	t.Cleanup(func() {
+		_, _ = a.DB.Exec(context.Background(), `UPDATE community_settings SET ops_rules = '{}'`)
+		httpSrv.ForgetOpsRules()
+	})
+	admin := opsAdminClient(t)
+	me := newClient(t)
+	out := admin.want(201, "", "POST", "/admin/ops/keys", map[string]any{"name": uniq("批量"), "perms": []string{"post"},
+		"allowed_ips": []string{me.ip}, "password": "password1"})
+	kid := int64(out["key"].(map[string]any)["id"].(float64))
+	t.Cleanup(func() {
+		_, _ = a.DB.Exec(context.Background(), `UPDATE ops_keys SET revoked_at = coalesce(revoked_at, now()) WHERE id=$1`, kid)
+	})
+	oc := &opsCall{t: t, ip: me.ip, token: out["token"].(string)}
+	oc.want(422, "VALIDATION", "POST", "/jobs", map[string]any{"items": []any{}}, "Idempotency-Key", uniq("i"))
+	idem := uniq("i")
+	item := map[string]any{"as": -1, "body": "x", "source": map[string]any{"id": 1}}
+	_, got := oc.want(202, "", "POST", "/jobs", map[string]any{"items": []any{item}, "note": "试一下"}, "Idempotency-Key", idem)
+	job := got["job"].(map[string]any)
+	id := int64(job["id"].(float64))
+	if job["status"] != "queued" || job["total"].(float64) != 1 {
+		t.Fatalf("taken: %v", job)
+	}
+	// sent again: the same batch
+	_, again := oc.want(202, "", "POST", "/jobs", map[string]any{"items": []any{item}, "note": "试一下"}, "Idempotency-Key", idem)
+	if int64(again["job"].(map[string]any)["id"].(float64)) != id {
+		t.Fatalf("the same key, the same batch: %v", again)
+	}
+	oc.want(200, "", "GET", fmt.Sprintf("/jobs/%d", id), nil)
+	_, l := oc.want(200, "", "GET", fmt.Sprintf("/jobs/%d/items?status=queued", id), nil)
+	if len(l["items"].([]any)) != 1 {
+		t.Fatalf("the items: %v", l)
+	}
+
+	// a file past 1 MB, only checked
+	var file bytes.Buffer
+	body := strings.Repeat("长", 300)
+	for i := range 1300 {
+		fmt.Fprintf(&file, "{\"as\": -1, \"body\": \"%s %d\", \"source\": {\"id\": 1}}\n", body, i)
+	}
+	if file.Len() < 1<<20 {
+		t.Fatalf("the file is %d bytes", file.Len())
+	}
+	_, got = oc.want(202, "", "POST", "/jobs?validate_only=true&note=file", file.Bytes(), "Idempotency-Key", uniq("i"),
+		"Content-Type", "application/x-ndjson")
+	if f := got["job"].(map[string]any); f["total"].(float64) != 1300 || f["validate_only"] != true {
+		t.Fatalf("the file: %v", f)
+	}
+	_, got = oc.want(422, "VALIDATION", "POST", "/jobs", []byte("{\"as\": 1}\nnope\n"), "Idempotency-Key", uniq("i"),
+		"Content-Type", "application/x-ndjson")
+	if got["error"].(map[string]any)["details"].(map[string]any)["line"].(float64) != 2 {
+		t.Fatalf("the bad line: %v", got)
+	}
+	oc.want(429, "JOBS_BUSY", "POST", "/jobs", map[string]any{"items": []any{item}}, "Idempotency-Key", uniq("i"))
+	oc.want(200, "", "POST", fmt.Sprintf("/jobs/%d/cancel", id), nil, "Idempotency-Key", uniq("i"))
+	oc.want(409, "JOB_DONE", "POST", fmt.Sprintf("/jobs/%d/cancel", id), nil, "Idempotency-Key", uniq("i"))
+	_, jobs := oc.want(200, "", "GET", "/jobs", nil)
+	if len(jobs["jobs"].([]any)) != 2 {
+		t.Fatalf("the key's batches: %v", jobs)
+	}
+
+	all := admin.want(200, "", "GET", "/admin/ops/jobs", nil)
+	if len(all["jobs"].([]any)) < 2 {
+		t.Fatalf("the back office's batches: %v", all)
+	}
+	admin.want(200, "", "GET", fmt.Sprintf("/admin/ops/jobs/%d/items", id), nil)
+	path := fmt.Sprintf("/admin/ops/keys/%d/webhook", kid)
+	admin.want(422, "VALIDATION", "PUT", path, map[string]any{"url": "ftp://x"})
+	set := admin.want(200, "", "PUT", path, map[string]any{"url": "https://hooks.example.com/ops"})
+	if s, _ := set["secret"].(string); !strings.HasPrefix(s, "whsec_") || set["key"].(map[string]any)["webhook_url"] != "https://hooks.example.com/ops" {
+		t.Fatalf("the address: %v", set)
+	}
+	admin.want(200, "", "GET", fmt.Sprintf("/admin/ops/keys/%d/callbacks", kid), nil)
 }
