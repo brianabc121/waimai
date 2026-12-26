@@ -205,7 +205,7 @@ func TestReachBorders(t *testing.T) {
 	ctx := context.Background()
 	reachOn(t, nil)
 	p, s, writer := heatCity(t)
-	xx := otherCountry(p.cc)
+	xx := otherCountry(t, p)
 	near, _ := reachCity(t, p, p.cc, 1.35)
 	mid, _ := reachCity(t, p, p.cc, 3.15)
 	abroad, as := reachCity(t, p, xx, -1.35)

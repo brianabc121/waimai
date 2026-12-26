@@ -52,6 +52,9 @@ type PersonPage struct {
 	Mine       bool       `json:"mine,omitempty"`
 	// Blocked: the reader blocked them
 	Blocked bool `json:"blocked,omitempty"`
+	// Follow: the numbers under their name and the follow button
+	// (docs/FOLLOW_DESIGN.md GS15, GS48); nil on a page that is not public
+	Follow *PersonFollow `json:"follow,omitempty"`
 }
 
 // PersonPageOf is a customer's page as the reader may see it.
@@ -70,6 +73,9 @@ func (a *App) PersonPageOf(ctx context.Context, v PostViewer, handle string, off
 		return out, nil
 	}
 	id := s.id
+	if out.Follow, err = a.personFollow(ctx, v, s); err != nil {
+		return nil, err
+	}
 	if err := a.DB.QueryRow(ctx, `SELECT count(*), coalesce(sum(likes), 0) FROM posts p WHERE p.customer_id=$1 AND `+s.status+s.window, id).
 		Scan(&out.Posts, &out.Likes); err != nil {
 		return nil, err
@@ -143,6 +149,15 @@ type Privacy struct {
 	// FarOn: the platform has hot posts read further away, so the switch
 	// means something (read only)
 	FarOn bool `json:"far_on"`
+	// following (docs/FOLLOW_DESIGN.md GS66): FollowOK, others may follow
+	// them; ListsPublic, others may open the lists of whom they follow and
+	// who follows them (off unless they say so); SuggestOK, they may be
+	// suggested to others; FansNotify, they are told of new followers. Left
+	// out of a change, each stays.
+	FollowOK    *bool `json:"follow_ok"`
+	ListsPublic *bool `json:"lists_public"`
+	SuggestOK   *bool `json:"suggest_ok"`
+	FansNotify  *bool `json:"fans_notify"`
 }
 
 // PrivacyOf answers a customer's settings.
@@ -150,9 +165,11 @@ func (a *App) PrivacyOf(ctx context.Context, customerID int64) (*Privacy, error)
 	if _, err := communityProfile(ctx, a.DB, customerID); err != nil {
 		return nil, err
 	}
-	p := &Privacy{Search: new(bool), ShopsSee: new(bool), DM: new(bool), Far: new(bool)}
-	err := a.DB.QueryRow(ctx, `SELECT visibility, show_city, show_stores, search_ok, shops_see, dm_ok, far_ok FROM community_profiles WHERE customer_id=$1`, customerID).
-		Scan(&p.Visibility, &p.ShowCity, &p.ShowStores, p.Search, p.ShopsSee, p.DM, p.Far)
+	p := &Privacy{Search: new(bool), ShopsSee: new(bool), DM: new(bool), Far: new(bool),
+		FollowOK: new(bool), ListsPublic: new(bool), SuggestOK: new(bool), FansNotify: new(bool)}
+	err := a.DB.QueryRow(ctx, `SELECT visibility, show_city, show_stores, search_ok, shops_see, dm_ok, far_ok,
+			follow_ok, lists_public, suggest_ok, fans_notify FROM community_profiles WHERE customer_id=$1`, customerID).
+		Scan(&p.Visibility, &p.ShowCity, &p.ShowStores, p.Search, p.ShopsSee, p.DM, p.Far, p.FollowOK, p.ListsPublic, p.SuggestOK, p.FansNotify)
 	if err != nil {
 		return nil, err
 	}
@@ -174,8 +191,11 @@ func (a *App) SavePrivacy(ctx context.Context, customerID int64, in Privacy) (*P
 	}
 	err := a.inTx(ctx, func(tx pgx.Tx) error {
 		if _, err := tx.Exec(ctx, `UPDATE community_profiles SET visibility=$2, show_city=$3, show_stores=$4, search_ok=coalesce($5, search_ok),
-			shops_see=coalesce($6, shops_see), dm_ok=coalesce($7, dm_ok), far_ok=coalesce($8, far_ok) WHERE customer_id=$1`,
-			customerID, in.Visibility, in.ShowCity, in.ShowStores, in.Search, in.ShopsSee, in.DM, in.Far); err != nil {
+			shops_see=coalesce($6, shops_see), dm_ok=coalesce($7, dm_ok), far_ok=coalesce($8, far_ok),
+			follow_ok=coalesce($9, follow_ok), lists_public=coalesce($10, lists_public), suggest_ok=coalesce($11, suggest_ok),
+			fans_notify=coalesce($12, fans_notify) WHERE customer_id=$1`,
+			customerID, in.Visibility, in.ShowCity, in.ShowStores, in.Search, in.ShopsSee, in.DM, in.Far,
+			in.FollowOK, in.ListsPublic, in.SuggestOK, in.FansNotify); err != nil {
 			return err
 		}
 		if in.Far == nil || *in.Far {
@@ -283,8 +303,14 @@ func (a *App) Block(ctx context.Context, customerID int64, handle string, on boo
 	if n >= 1000 {
 		return ErrValidation("the block list is full")
 	}
-	_, err := a.DB.Exec(ctx, `INSERT INTO customer_blocks (customer_id, blocked_id) VALUES ($1,$2) ON CONFLICT DO NOTHING`, customerID, id)
-	return err
+	// blocking ends the follows between the two, both ways; neither is told
+	// (docs/FOLLOW_DESIGN.md GS5, GS68)
+	return a.inTx(ctx, func(tx pgx.Tx) error {
+		if _, err := tx.Exec(ctx, `INSERT INTO customer_blocks (customer_id, blocked_id) VALUES ($1,$2) ON CONFLICT DO NOTHING`, customerID, id); err != nil {
+			return err
+		}
+		return unfollowBoth(ctx, tx, customerID, id)
+	})
 }
 
 // HideBrand hides a store's posts from the customer in the plaza ("不看这家店"), or shows them again.
@@ -378,12 +404,18 @@ type phoneStops struct {
 	MuteRule int
 	Market   bool
 	Hire     bool
+	// the rules the two went by, as MuteRule
+	MarketRule, HireRule int
 	// Groups: they make no groups of their own, Meetups: they hold no meetups
 	Groups  bool
 	Meetups bool
+	// Houses: they list no homes (docs/HOMES_DESIGN.md FY68)
+	Houses bool
 }
 
-func (st phoneStops) any() bool { return st.Muted || st.Market || st.Hire || st.Groups || st.Meetups }
+func (st phoneStops) any() bool {
+	return st.Muted || st.Market || st.Hire || st.Groups || st.Meetups || st.Houses
+}
 
 func (a *App) phoneStopHash(phone string) []byte {
 	m := hmac.New(sha256.New, a.Secret)
@@ -397,11 +429,12 @@ func (a *App) phoneStopHash(phone string) []byte {
 // read here: one left out ends with the account (review d70f746 B24-11, M3-3:
 // the stops on videos, own groups and meetups were not).
 func stopsOf(ctx context.Context, tx pgx.Tx, customerID int64) (st phoneStops, timed bool, err error) {
-	var muted, market, hire, meetups *time.Time
+	var muted, market, hire, meetups, houses *time.Time
 	if err := tx.QueryRow(ctx, `SELECT (SELECT muted_until FROM community_profiles WHERE customer_id=$1),
 			(SELECT market_off_until FROM community_profiles WHERE customer_id=$1),
 			(SELECT hire_off_until FROM customers WHERE id=$1),
-			(SELECT meetup_blocked_until FROM community_profiles WHERE customer_id=$1)`, customerID).Scan(&muted, &market, &hire, &meetups); err != nil {
+			(SELECT meetup_blocked_until FROM community_profiles WHERE customer_id=$1),
+			(SELECT house_off_until FROM community_profiles WHERE customer_id=$1)`, customerID).Scan(&muted, &market, &hire, &meetups, &houses); err != nil {
 		return st, false, err
 	}
 	rules, err := readOwnRules(ctx, tx)
@@ -430,11 +463,19 @@ func stopsOf(ctx context.Context, tx pgx.Tx, customerID int64) (st phoneStops, t
 		}
 		return true
 	}
-	st.Muted, st.Market, st.Hire, st.Groups, st.Meetups = read(muted), read(market), read(hire), read(groups), read(meetups)
+	st.Muted, st.Market, st.Hire, st.Groups, st.Meetups, st.Houses = read(muted), read(market), read(hire), read(groups), read(meetups), read(houses)
 	read(videos) // always has an end
 	if st.Muted {
 		err = tx.QueryRow(ctx, `SELECT COALESCE((SELECT rule FROM moderation_actions WHERE customer_id=$1 AND kind IN ('mute', 'severe')
 			AND days < 0 AND lifted_at IS NULL AND appeal <> 'overturned' ORDER BY id DESC LIMIT 1), 0)`, customerID).Scan(&st.MuteRule)
+		if err != nil {
+			return st, false, err
+		}
+	}
+	if st.Market || st.Hire {
+		err = tx.QueryRow(ctx, `SELECT COALESCE(max(rule) FILTER (WHERE kind='market_off'), 0), COALESCE(max(rule) FILTER (WHERE kind='hire_off_customer'), 0)
+			FROM (SELECT DISTINCT ON (kind) kind, rule FROM moderation_actions WHERE customer_id=$1 AND kind IN ('market_off', 'hire_off_customer')
+				AND lifted_at IS NULL AND appeal <> 'overturned' ORDER BY kind, id DESC) x`, customerID).Scan(&st.MarketRule, &st.HireRule)
 	}
 	return st, timed, err
 }
@@ -444,11 +485,14 @@ func stopsOf(ctx context.Context, tx pgx.Tx, customerID int64) (st phoneStops, t
 // 21f1e0c B22b…B27-10: such a customer could never close their account;
 // now they can, and the number signed up again starts where it left off).
 // The mute is written down as one of the new account's, so that it is told
-// why, can appeal, and a later mute lifted does not take this one with it.
+// why, can appeal, and a later mute lifted does not take this one with it;
+// and so are the stops on the market and on hiring (review d70f746 B24-12:
+// they were set, with no word of it anywhere to appeal).
 func (a *App) carryStops(ctx context.Context, tx pgx.Tx, customerID int64, phone string) error {
 	var st phoneStops
-	err := tx.QueryRow(ctx, `DELETE FROM phone_stops WHERE phone_hash=$1 RETURNING muted, mute_rule, market_off, hire_off, groups_off, meetups_off`,
-		a.phoneStopHash(phone)).Scan(&st.Muted, &st.MuteRule, &st.Market, &st.Hire, &st.Groups, &st.Meetups)
+	err := tx.QueryRow(ctx, `DELETE FROM phone_stops WHERE phone_hash=$1 RETURNING muted, mute_rule, market_off, market_rule, hire_off, hire_rule,
+			groups_off, meetups_off, house_off`, a.phoneStopHash(phone)).Scan(&st.Muted, &st.MuteRule, &st.Market, &st.MarketRule, &st.Hire, &st.HireRule,
+		&st.Groups, &st.Meetups, &st.Houses)
 	if isNoRows(err) {
 		return nil
 	} else if err != nil {
@@ -458,6 +502,11 @@ func (a *App) carryStops(ctx context.Context, tx pgx.Tx, customerID int64, phone
 		if _, err := tx.Exec(ctx, `UPDATE customers SET hire_off_until=$2 WHERE id=$1`, customerID, stopForEver); err != nil {
 			return err
 		}
+		until := stopForEver
+		if _, err := a.recordAction(ctx, tx, actionIn{Kind: "hire_off_customer", Target: &modTarget{Kind: "job", CustomerID: customerID},
+			Rule: st.HireRule, Auto: true, Until: &until, Days: -1, Note: "这个号码以前的账号注销时还在永久停用招聘，随号码保留"}); err != nil {
+			return err
+		}
 	}
 	if st.Groups {
 		if _, err := tx.Exec(ctx, `INSERT INTO own_group_blocks (customer_id, until, note) VALUES ($1, NULL, '这个号码以前的账号注销时还不能建群，随号码保留')
@@ -465,7 +514,7 @@ func (a *App) carryStops(ctx context.Context, tx pgx.Tx, customerID int64, phone
 			return err
 		}
 	}
-	if !st.Muted && !st.Market && !st.Meetups {
+	if !st.Muted && !st.Market && !st.Meetups && !st.Houses {
 		return nil
 	}
 	if _, err := communityProfile(ctx, tx, customerID); err != nil {
@@ -473,9 +522,17 @@ func (a *App) carryStops(ctx context.Context, tx pgx.Tx, customerID int64, phone
 	}
 	if _, err := tx.Exec(ctx, `UPDATE community_profiles SET muted_until = CASE WHEN $2 THEN $4 ELSE muted_until END,
 			market_off_until = CASE WHEN $3 THEN $4 ELSE market_off_until END,
-			meetup_blocked_until = CASE WHEN $5 THEN $6 ELSE meetup_blocked_until END WHERE customer_id=$1`,
-		customerID, st.Muted, st.Market, stopForEver, st.Meetups, meetupForever); err != nil {
+			meetup_blocked_until = CASE WHEN $5 THEN $6 ELSE meetup_blocked_until END,
+			house_off_until = CASE WHEN $7 THEN $4 ELSE house_off_until END WHERE customer_id=$1`,
+		customerID, st.Muted, st.Market, stopForEver, st.Meetups, meetupForever, st.Houses); err != nil {
 		return err
+	}
+	if st.Market {
+		until := stopForEver
+		if _, err := a.recordAction(ctx, tx, actionIn{Kind: "market_off", CustomerID: customerID, Rule: st.MarketRule, Auto: true, Until: &until, Days: -1,
+			Note: "这个号码以前的账号注销时还在永久停用二手，随号码保留"}); err != nil {
+			return err
+		}
 	}
 	if st.Muted {
 		until := stopForEver
@@ -530,17 +587,27 @@ func (a *App) CloseAccount(ctx context.Context, customerID int64, confirm string
 			return errCloseStopped
 		}
 		if stops.any() {
-			if _, err := tx.Exec(ctx, `INSERT INTO phone_stops (phone_hash, muted, mute_rule, market_off, hire_off, groups_off, meetups_off)
-				VALUES ($1,$2,$3,$4,$5,$6,$7)
+			if _, err := tx.Exec(ctx, `INSERT INTO phone_stops (phone_hash, muted, mute_rule, market_off, hire_off, groups_off, meetups_off, market_rule, hire_rule,
+					house_off)
+				VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)
 				ON CONFLICT (phone_hash) DO UPDATE SET muted = phone_stops.muted OR EXCLUDED.muted,
 					mute_rule = CASE WHEN EXCLUDED.muted THEN EXCLUDED.mute_rule ELSE phone_stops.mute_rule END,
+					market_rule = CASE WHEN EXCLUDED.market_off THEN EXCLUDED.market_rule ELSE phone_stops.market_rule END,
+					hire_rule = CASE WHEN EXCLUDED.hire_off THEN EXCLUDED.hire_rule ELSE phone_stops.hire_rule END,
 					market_off = phone_stops.market_off OR EXCLUDED.market_off, hire_off = phone_stops.hire_off OR EXCLUDED.hire_off,
-					groups_off = phone_stops.groups_off OR EXCLUDED.groups_off, meetups_off = phone_stops.meetups_off OR EXCLUDED.meetups_off, kept_at = now()`,
-				a.phoneStopHash(phone), stops.Muted, stops.MuteRule, stops.Market, stops.Hire, stops.Groups, stops.Meetups); err != nil {
+					groups_off = phone_stops.groups_off OR EXCLUDED.groups_off, meetups_off = phone_stops.meetups_off OR EXCLUDED.meetups_off,
+					house_off = phone_stops.house_off OR EXCLUDED.house_off, kept_at = now()`,
+				a.phoneStopHash(phone), stops.Muted, stops.MuteRule, stops.Market, stops.Hire, stops.Groups, stops.Meetups,
+				stops.MarketRule, stops.HireRule, stops.Houses); err != nil {
 				return err
 			}
 		}
 		if err := a.leaveAllMeetups(ctx, tx, customerID); err != nil {
+			return err
+		}
+		// who they follow and who follows them, and the numbers of the others
+		// (docs/FOLLOW_DESIGN.md GS11, GS71)
+		if err := dropFollowsOf(ctx, tx, customerID); err != nil {
 			return err
 		}
 		for _, q := range []string{
@@ -598,6 +665,12 @@ func (a *App) CloseAccount(ctx context.Context, customerID int64, confirm string
 			`DELETE FROM market_views WHERE customer_id=$1`,
 			`DELETE FROM deal_threads WHERE customer_id=$1 OR seller_id=$1`,
 			`DELETE FROM market_listings WHERE customer_id=$1`,
+			// the homes: those they listed, kept, looked at, whose numbers they saw (docs/HOMES_DESIGN.md §16)
+			`UPDATE house_listings h SET favs = greatest(h.favs - 1, 0) FROM house_favs f WHERE f.house_id = h.id AND f.customer_id = $1`,
+			`DELETE FROM house_favs WHERE customer_id=$1`,
+			`DELETE FROM house_views WHERE customer_id=$1`,
+			`DELETE FROM house_reveals WHERE customer_id=$1`,
+			`DELETE FROM house_listings WHERE customer_id=$1`,
 			`DELETE FROM hire_applications WHERE customer_id=$1 OR poster_id=$1`,
 			`DELETE FROM seeker_cards WHERE customer_id=$1`,
 			// the jobs they posted for their home (docs/OPEN_HIRING_DESIGN.md §10)
@@ -611,6 +684,10 @@ func (a *App) CloseAccount(ctx context.Context, customerID int64, confirm string
 			if _, err := tx.Exec(ctx, q, customerID); err != nil {
 				return err
 			}
+		}
+		// what they asked for is over with the account (review d70f746 B48-8)
+		if _, err := tx.Exec(ctx, `UPDATE group_join_requests SET status='expired', decided_at=now() WHERE customer_id=$1 AND status='pending'`, customerID); err != nil {
+			return err
 		}
 		rows, err := tx.Query(ctx, `SELECT group_id FROM chat_group_members WHERE customer_id=$1 AND left_at IS NULL`, customerID)
 		if err != nil {

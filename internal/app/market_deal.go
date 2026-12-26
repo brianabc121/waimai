@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -202,7 +203,7 @@ func (a *App) dealRiskCase(ctx context.Context, tx pgx.Tx, t *dealThread, writer
 	if hasAny(tags, "contact") {
 		var first, young bool
 		if err := tx.QueryRow(ctx, `SELECT NOT EXISTS (SELECT 1 FROM deal_messages m JOIN deal_threads d ON d.id = m.thread_id
-				WHERE m.id <> $2 AND m.sender <> 'system' AND d.kind='listing'
+				WHERE m.id <> $2 AND m.sender <> 'system' AND d.kind IN ('listing', 'house')
 				AND ((d.customer_id=$1 AND m.sender='customer') OR (d.seller_id=$1 AND m.sender='other'))),
 			(SELECT created_at > now() - interval '7 days' FROM customers WHERE id=$1)`, writer, msgID).Scan(&first, &young); err != nil {
 			return err
@@ -211,10 +212,10 @@ func (a *App) dealRiskCase(ctx context.Context, tx pgx.Tx, t *dealThread, writer
 			why = "新号第一条消息就给站外联系方式"
 		}
 	}
-	if why == "" && hasAny(tags, "money", "fakebuyer") {
+	if why == "" && hasAny(tags, "money", "fakebuyer", "abroad") {
 		var n int
 		if err := tx.QueryRow(ctx, `SELECT count(DISTINCT m.thread_id) FROM deal_messages m JOIN deal_threads d ON d.id = m.thread_id
-			WHERE d.kind='listing' AND m.sent_at > now() - interval '1 day' AND (m.risk && ARRAY['money', 'fakebuyer'])
+			WHERE d.kind IN ('listing', 'house') AND m.sent_at > now() - interval '1 day' AND (m.risk && ARRAY['money', 'fakebuyer', 'abroad'])
 				AND ((d.customer_id=$1 AND m.sender='customer') OR (d.seller_id=$1 AND m.sender='other'))`, writer).Scan(&n); err != nil {
 			return err
 		}
@@ -257,8 +258,8 @@ func blockedRisk(ctx context.Context, tx pgx.Tx, who int64) error {
 	// people, not conversations: one buyer blocking two of a seller's
 	// listings is one (review 5b80f72 B25-4)
 	if err := tx.QueryRow(ctx, `SELECT (SELECT count(DISTINCT CASE WHEN customer_id=$1 THEN seller_id ELSE customer_id END) FROM deal_threads
-			WHERE kind='listing' AND ((customer_id=$1 AND other_blocked_at IS NOT NULL) OR (seller_id=$1 AND customer_blocked_at IS NOT NULL))),
-		coalesce((SELECT max(m.id) FROM deal_messages m JOIN deal_threads d ON d.id = m.thread_id WHERE d.kind='listing'
+			WHERE kind IN ('listing', 'house') AND ((customer_id=$1 AND other_blocked_at IS NOT NULL) OR (seller_id=$1 AND customer_blocked_at IS NOT NULL))),
+		coalesce((SELECT max(m.id) FROM deal_messages m JOIN deal_threads d ON d.id = m.thread_id WHERE d.kind IN ('listing', 'house')
 			AND ((d.customer_id=$1 AND m.sender='customer') OR (d.seller_id=$1 AND m.sender='other'))), 0)`, who).Scan(&n, &msg); err != nil {
 		return err
 	}
@@ -303,17 +304,29 @@ func (a *App) SendDealPhoto(ctx context.Context, customerID, threadID int64, in 
 	return out, nil
 }
 
-// listingThread is a conversation of a listing that the customer is a side of.
+// listingThread is a conversation of a listing, or of a home (homes_contact.go:
+// the same page, without the card to meet and the reviews), that the
+// customer is a side of.
 func listingThread(ctx context.Context, q Querier, customerID, threadID int64, lock bool) (DealParty, *dealThread, error) {
 	p := DealParty{CustomerID: customerID}
 	t, err := loadDealThread(ctx, q, threadID, lock)
 	if err != nil {
 		return p, nil, err
 	}
-	if t.Kind != "listing" || !t.belongs(p) {
+	if (t.Kind != "listing" && t.Kind != "house") || !t.belongs(p) {
 		return p, nil, errNotListing
 	}
 	return p, t, nil
+}
+
+// saleThread is a conversation of a listing only: the card to meet, the
+// places to meet and the reviews of a sale are not a home's.
+func saleThread(ctx context.Context, q Querier, customerID, threadID int64, lock bool) (DealParty, *dealThread, error) {
+	p, t, err := listingThread(ctx, q, customerID, threadID, lock)
+	if err == nil && t.Kind != "listing" {
+		return p, nil, errNotListing
+	}
+	return p, t, err
 }
 
 // MeetIn is the card to meet (§6.4): a time, and a public place by its name.
@@ -343,7 +356,7 @@ func (a *App) ProposeMeet(ctx context.Context, customerID, threadID int64, in Me
 	in.Place = strings.TrimSpace(in.Place)
 	var spot *MeetSpot
 	if in.Spot != 0 {
-		if _, _, err := listingThread(ctx, a.DB, customerID, threadID, false); err != nil {
+		if _, _, err := saleThread(ctx, a.DB, customerID, threadID, false); err != nil {
 			return nil, err
 		}
 		s, err := meetSpotFor(ctx, a.DB, threadID, in.Spot)
@@ -383,7 +396,7 @@ func (a *App) ProposeMeet(ctx context.Context, customerID, threadID int64, in Me
 	}
 	out := &SentDeal{Tips: []string{}}
 	err = a.inTx(ctx, func(tx pgx.Tx) error {
-		p, t, err := listingThread(ctx, tx, customerID, threadID, true)
+		p, t, err := saleThread(ctx, tx, customerID, threadID, true)
 		if err != nil {
 			return err
 		}
@@ -414,7 +427,7 @@ func (a *App) ReplyMeet(ctx context.Context, customerID, threadID, msgID int64, 
 		return err
 	}
 	return a.inTx(ctx, func(tx pgx.Tx) error {
-		p, t, err := listingThread(ctx, tx, customerID, threadID, true)
+		p, t, err := saleThread(ctx, tx, customerID, threadID, true)
 		if err != nil {
 			return err
 		}
@@ -505,7 +518,10 @@ type ListingDealView struct {
 	// Side: buyer or seller
 	Side    string     `json:"side"`
 	Listing ListingPin `json:"listing"`
-	Other   PostFace   `json:"other"`
+	// Kind: listing, or house with House the home it is about (homes_contact.go)
+	Kind  string    `json:"kind"`
+	House *HousePin `json:"house,omitempty"`
+	Other PostFace  `json:"other"`
 	// Review: the reviews of the sale, once it was sold to this buyer (§6.7)
 	Review *DealReview `json:"review,omitempty"`
 	// Buyer: what sellers said of the buyer, for the seller only
@@ -522,10 +538,23 @@ func (a *App) ListingDealOf(ctx context.Context, customerID, threadID, before in
 	if err != nil {
 		return nil, err
 	}
-	out := &ListingDealView{DealView: v, Side: "buyer"}
+	out := &ListingDealView{DealView: v, Side: "buyer", Kind: t.Kind}
 	other := t.SellerID
 	if t.sideOf(p) == "other" {
 		out.Side, other = "seller", t.CustomerID
+	}
+	if t.Kind == "house" {
+		out.House = &HousePin{}
+		if err := scanHousePin(a.DB.QueryRow(ctx, `SELECT `+housePinCols+` FROM house_listings h JOIN deal_threads t ON t.house_id = h.id WHERE t.id=$1`, t.ID),
+			out.House); err != nil {
+			return nil, err
+		}
+		faces, err := customerFaces(ctx, a.DB, []int64{other})
+		if err != nil {
+			return nil, err
+		}
+		out.Other = faces[other]
+		return out, nil
 	}
 	if err := scanListingPin(a.DB.QueryRow(ctx, `SELECT `+listingPinCols+` FROM market_listings l JOIN deal_threads t ON t.listing_id = l.id WHERE t.id=$1`, t.ID),
 		&out.Listing, t.CustomerID); err != nil {
@@ -549,16 +578,19 @@ func (a *App) ListingDealOf(ctx context.Context, customerID, threadID, before in
 
 // DealRow is a conversation of a listing in a customer's list.
 type DealRow struct {
-	ID         int64      `json:"id"`
-	Side       string     `json:"side"` // buyer, seller
-	Listing    ListingPin `json:"listing"`
-	Other      PostFace   `json:"other"`
-	LastText   string     `json:"last_text"`
-	LastSender string     `json:"last_sender"`
-	LastAt     time.Time  `json:"last_at"`
-	Unread     int        `json:"unread"`
-	Open       bool       `json:"open"`
-	Blocked    bool       `json:"blocked"`
+	ID      int64      `json:"id"`
+	Side    string     `json:"side"` // buyer, seller
+	Listing ListingPin `json:"listing"`
+	// Kind: listing, or house with House the home (homes_contact.go)
+	Kind       string    `json:"kind"`
+	House      *HousePin `json:"house,omitempty"`
+	Other      PostFace  `json:"other"`
+	LastText   string    `json:"last_text"`
+	LastSender string    `json:"last_sender"`
+	LastAt     time.Time `json:"last_at"`
+	Unread     int       `json:"unread"`
+	Open       bool      `json:"open"`
+	Blocked    bool      `json:"blocked"`
 	otherID    int64
 }
 
@@ -578,7 +610,7 @@ func (a *App) MyDeals(ctx context.Context, customerID, listingID int64) ([]*Deal
 		return nil, err
 	}
 	list, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (*DealRow, error) {
-		d := &DealRow{}
+		d := &DealRow{Kind: "listing"}
 		var buyer, seller int64
 		var cu, ou int
 		var cb, ob, current bool
@@ -605,6 +637,20 @@ func (a *App) MyDeals(ctx context.Context, customerID, listingID int64) ([]*Deal
 	})
 	if err != nil {
 		return nil, err
+	}
+	if listingID == 0 {
+		// and the conversations of homes, in the same list (docs/HOMES_DESIGN.md §8)
+		houses, err := a.houseDeals(ctx, customerID)
+		if err != nil {
+			return nil, err
+		}
+		if len(houses) > 0 {
+			list = append(list, houses...)
+			slices.SortStableFunc(list, func(x, y *DealRow) int { return y.LastAt.Compare(x.LastAt) })
+			if len(list) > 200 {
+				list = list[:200]
+			}
+		}
 	}
 	ids := make([]int64, 0, len(list))
 	for _, d := range list {

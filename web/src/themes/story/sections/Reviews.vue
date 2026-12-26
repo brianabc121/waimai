@@ -13,6 +13,6 @@ defineProps<{ section: PageSection }>()
 </template>
 
 <style scoped>
-.sy-reviews { max-width: 1160px; margin: 0 auto; padding: calc(36px * var(--hm-density, 1)) 20px 0; scroll-margin-top: 64px; }
+.sy-reviews { max-width: 1160px; margin: 0 auto; padding: calc(36px * var(--hm-density, 1)) 20px 0; scroll-margin-top: calc(64px + var(--hm-top, 0px)); }
 .sy-reviews h2 { margin: 0 0 14px; font-size: clamp(24px, 5.5vw, 32px); font-weight: 600; }
 </style>

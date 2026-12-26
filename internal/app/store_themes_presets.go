@@ -18,6 +18,7 @@ import (
 	"net/http"
 	"slices"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 	"unicode/utf8"
@@ -39,10 +40,13 @@ const themePresetNameMax = 20
 var themePresets atomic.Pointer[map[string][]ThemePreset]
 
 // themePresetsFrom is the server whose database the schemes are read from
-// again; themePresetsAsked when it was last asked for a scheme not known.
+// again; themePresetsAsked when it was last asked for a scheme not known,
+// and themePresetsRead when that was answered, one at a time.
 var (
-	themePresetsFrom  atomic.Pointer[App]
-	themePresetsAsked atomic.Int64
+	themePresetsFrom atomic.Pointer[App]
+	themePresetsOne  sync.Mutex
+	themePresetsAsked,
+	themePresetsRead time.Time
 )
 
 // themePresetsAskEvery is how often at most a scheme not known sends this
@@ -54,22 +58,31 @@ const themePresetsAskEvery = 2 * time.Second
 // through another server since the last read (the worker read them only
 // at its start, and a second API server up to a minute late: the store's
 // own words were then never translated, and its guests saw classic;
-// review 21f1e0c B39-2). It says whether they were read.
+// review 21f1e0c B39-2). One asking while another reads waits for it and
+// looks again too (review d70f746 B38…-10: it was told there is no such
+// scheme, and its guest saw classic). It says whether they were read.
 func schemeAddedElsewhere() bool {
 	a := themePresetsFrom.Load()
 	if a == nil {
 		return false
 	}
-	now := time.Now().UnixNano()
-	if last := themePresetsAsked.Load(); now-last < int64(themePresetsAskEvery) || !themePresetsAsked.CompareAndSwap(last, now) {
+	asked := time.Now()
+	themePresetsOne.Lock()
+	defer themePresetsOne.Unlock()
+	if themePresetsRead.After(asked) {
+		return true
+	}
+	if time.Since(themePresetsAsked) < themePresetsAskEvery {
 		return false
 	}
+	themePresetsAsked = time.Now()
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
 	if err := a.LoadThemePresets(ctx); err != nil {
 		log.Printf("theme presets: %v", err)
 		return false
 	}
+	themePresetsRead = time.Now()
 	return true
 }
 

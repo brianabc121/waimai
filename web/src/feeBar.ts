@@ -12,7 +12,8 @@ export interface FeeLock { merchant_id: number; currency: string; due: number; l
 export interface FeeStateBook {
   currency: string; due: number; limit: number; level: number; locked: boolean; lock_why?: string; grace_until?: string; late_left?: number
 }
-export interface FeeState { merchant_id: number; locked: boolean; stopped: boolean; pass_until?: string; books: FeeStateBook[] }
+// timezone: the one the merchant's fee book counts its days in
+export interface FeeState { merchant_id: number; locked: boolean; stopped: boolean; pass_until?: string; timezone?: string; books: FeeStateBook[] }
 
 export type FeeBarKind = 'locked' | 'pass' | 'grace' | 'late' | 'warn2' | 'warn1'
 export interface FeeBar {
@@ -61,4 +62,13 @@ export function feeBarOf(lock: FeeLock | null | undefined, state: FeeState | nul
 // day, or at once when it turns orange or red.
 export function hideKey(merchant: number, bar: FeeBar, day: string): string {
   return `fee_bar:${merchant}:${bar.kind}:${bar.currency}:${day}`
+}
+
+// bookShown is the book the fee page shows, pays and lists the months of:
+// the one picked, else the one that stopped the merchant (that is the one to
+// pay), else the store's own currency. A merchant with stores in two
+// countries owes in two: the page knew only the first store's, and paying it
+// did not start a merchant the other had stopped (review d70f746 F18-7).
+export function bookShown<B extends { currency: string; locked: boolean }>(books: readonly B[], own: string, picked = ''): B | null {
+  return books.find(b => b.currency === picked) ?? books.find(b => b.locked) ?? books.find(b => b.currency === own) ?? null
 }

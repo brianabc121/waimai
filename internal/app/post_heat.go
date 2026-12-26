@@ -712,7 +712,10 @@ func (a *App) dressHeatPosts(ctx context.Context, rules HeatRules, ps []*heatPos
 			c = &heatCounts{kinds: map[string]HeatCount{}}
 		}
 		nowOf[p.ID] = c
-		p.Today = rules.score(c) - rules.score(counts[heatKey{p.ID, 1}])
+		// one whose heat was found made up has none, today neither (review d70f746 B24-16)
+		if !p.Gamed {
+			p.Today = rules.score(c) - rules.score(counts[heatKey{p.ID, 1}])
+		}
 		p.Reports = c.reports
 		p.NewPct = c.newPct()
 	}

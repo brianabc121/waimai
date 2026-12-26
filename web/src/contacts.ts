@@ -21,10 +21,25 @@ export const MAX_PHONES = 3
 // The Latin words only as a word of their own ("Lisa Ms"), never the end of
 // one: "Williams", "Adams" and "Amr" are names (review 5b80f72 F12-1). Right
 // after a name not written in Latin letters they are a word of their own
-// too: "陈Mr", "王Miss" (review 21f1e0c F12-16).
-const OWN = String.raw`(?:\s+|(?<![\p{Script=Latin}\s]))`
-const MR = new RegExp(String.raw`(?:\s*(?:先生|\(mr\.?\))|${OWN}mr\.?)$`, 'iu')
-const MS = new RegExp(String.raw`(?:\s*(?:女士|小姐|太太|\(ms\.?\)|\(mrs\.?\))|${OWN}(?:ms\.?|mrs\.?|miss))$`, 'iu')
+// too: "陈Mr", "王Miss" (review 21f1e0c F12-16). What stands before the word
+// is looked at here and not in the pattern: iPhones before iOS 16.4 cannot
+// read a pattern that looks behind, and the address form did not open there
+// (review d70f746 F12-3).
+const TITLES = [
+  { is: 'mr', any: /\s*(?:先生|\(mr\.?\))$/iu, word: /mr\.?$/iu },
+  { is: 'ms', any: /\s*(?:女士|小姐|太太|\(ms\.?\)|\(mrs\.?\))$/iu, word: /(?:ms\.?|mrs\.?|miss)$/iu },
+] as const
+// titleAt: where the title at the end of a name begins, with the space
+// before it; 0 when there is none, or nothing before it
+function titleAt(n: string, x: typeof TITLES[number]): number {
+  const m = n.match(x.any)
+  if (m) return m.index!
+  const w = n.match(x.word)
+  if (!w) return 0
+  const before = n.slice(0, w.index)
+  if (/\s$/.test(before)) return before.trimEnd().length
+  return /\p{Script=Latin}$/u.test(before) ? 0 : before.length
+}
 
 // A name as it is compared: full and half width alike, spaces squeezed, case ignored.
 export const bare = (s: string) => s.normalize('NFKC').trim().replace(/\s+/g, ' ').toLowerCase()
@@ -33,9 +48,9 @@ export const bare = (s: string) => s.normalize('NFKC').trim().replace(/\s+/g, ' 
 // Mr and "朱先生" with Mr are one person, as the form shows both as 朱先生.
 export function who(name: string, title: Title): { base: string; title: Title } {
   const n = bare(name)
-  for (const [re, x] of [[MR, 'mr'], [MS, 'ms']] as const) {
-    const m = n.match(re)
-    if (m && m.index! > 0 && (title === '' || title === x)) return { base: n.slice(0, m.index), title: x }
+  for (const x of TITLES) {
+    const at = titleAt(n, x)
+    if (at > 0 && (title === '' || title === x.is)) return { base: n.slice(0, at), title: x.is }
   }
   return { base: n, title }
 }
@@ -43,7 +58,7 @@ export function who(name: string, title: Title): { base: string; title: Title } 
 // then shows no Mr / Ms of its own after it.
 export function saysTitle(name: string): boolean {
   const n = bare(name)
-  return [MR, MS].some(re => { const m = n.match(re); return !!m && m.index! > 0 })
+  return TITLES.some(x => titleAt(n, x) > 0)
 }
 export const personKey = (name: string, title: Title) => { const w = who(name, title); return w.base + '|' + w.title }
 

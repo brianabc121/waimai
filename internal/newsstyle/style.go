@@ -195,7 +195,18 @@ var relDays = func() []string {
 	return l
 }()
 
-func dates(s []rune) []Mark { return find(s, relDays) }
+func dates(s []rune) []Mark {
+	var out []Mark
+	for _, m := range find(s, relDays) {
+		// "三天后天气转晴" is no 后天: 天后, 日后, 周后 and then 天 (review
+		// d70f746 B25…-26)
+		if string(s[m.From:m.To]) == "后天" && m.From > 0 && strings.ContainsRune("天日周月年", s[m.From-1]) {
+			continue
+		}
+		out = append(out, m)
+	}
+	return out
+}
 
 // baits: the words of a headline that shouts.
 var baitWords = []string{"震惊", "速看", "紧急扩散", "转发扩散", "全网疯传", "疯传", "惊呆", "吓尿", "重磅", "必看", "速转", "不看后悔", "炸锅"}
@@ -223,11 +234,41 @@ func twice(s []rune) []Mark {
 		switch {
 		case c == '了' && i > 0 && s[i-1] == '不',
 			c == '是' && next == '非',
-			c == '的' && next == '确':
+			c == '的' && next == '确',
+			// the end of a word and the beginning of the next: "为了了解",
+			// "我的的士" (review d70f746 B25…-24)
+			c == '了' && next == '解',
+			c == '的' && next == '士':
 			continue
 		}
 		out = append(out, Mark{From: i, To: i + 2, Fix: ptr(string(c))})
 		i++
+	}
+	return out
+}
+
+// brackets are the pairs of Latin brackets, each side by its place: marked
+// together when Chinese stands by either, or neither is. By itself each,
+// "移民局(BI)。" became "移民局（BI)。" (review d70f746 B25…-25).
+func brackets(s []rune) map[int]bool {
+	out := map[int]bool{}
+	var open []int
+	at := func(i int) rune {
+		if i < 0 || i >= len(s) {
+			return 0
+		}
+		return s[i]
+	}
+	for i, c := range s {
+		switch {
+		case c == '(':
+			open = append(open, i)
+		case c == ')' && len(open) > 0:
+			from := open[len(open)-1]
+			open = open[:len(open)-1]
+			hit := isHan(at(from-1)) || isHan(at(from+1)) || isHan(at(i-1)) || isHan(at(i+1))
+			out[from], out[i] = hit, hit
+		}
 	}
 	return out
 }
@@ -237,9 +278,20 @@ var fullPunct = map[rune]string{',': "，", ';': "；", ':': "：", '!': "！", 
 
 func puncts(s []rune) []Mark {
 	var out []Mark
+	both := brackets(s)
 	for i, c := range s {
 		full, ok := fullPunct[c]
 		if !ok {
+			continue
+		}
+		if hit, ok := both[i]; ok {
+			if hit {
+				to := i + 1
+				if c == ')' && to < len(s) && s[to] == ' ' {
+					to++
+				}
+				out = append(out, Mark{From: i, To: to, Fix: ptr(full)})
+			}
 			continue
 		}
 		var prev, next rune

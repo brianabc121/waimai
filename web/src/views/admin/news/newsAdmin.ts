@@ -100,12 +100,14 @@ export const doneStyleReport = (id: number) => post(`${D}/style-reports/${id}/do
 // what a story said before an update (update), or what was sent to review (submit)
 export interface NewsVersion {
   id: number; kind: 'update' | 'submit'; by: string; title: string; dek: string; body: NewsBlock[]; impact: string[]; cover?: NewsCover | null
-  sources?: NewsSource[]; note: string; fact_changed: boolean; at: string
+  sources?: NewsSource[]; link_url?: string; note: string; fact_changed: boolean; at: string
 }
 // a published story's 修改稿 (§11.1): its words as changed, not out yet; what it was sent to review with
 export interface NewsPending {
   title: string; dek: string; body: NewsBlock[]; impact: string[]; cover: NewsCover | null; sources: NewsSource[]; facts: NewsFact[]; link_url: string
   style_skip: string[]; fact_changed?: boolean; correction?: string; note?: string; by?: string
+  // whether AI helped with these words, and the boxes ticked for them (review d70f746 F24-9)
+  used_ai: boolean; checks: Record<string, boolean>
 }
 // who writes a story (§10.4): me, or another, who last saved it at
 export interface NewsEditing { mine: boolean; by?: string; by_id?: number; at?: string }
@@ -122,6 +124,8 @@ export interface NewsDeskArticle extends Omit<NewsIn, 'comment_days'> {
   rev: number
   // the third batch: the 修改稿 and whether it waits for review, how many times sent to review, another editor writing it
   pending?: NewsPending; pending_at?: string; pending_review: boolean; submits: number; editing?: NewsEditing
+  // the notes that @ me, not read yet
+  unread_notes?: number
 }
 export interface NewsDeskComment extends NewsComment { held: boolean; sources?: string[]; case_id?: number; reports?: number; editor?: string }
 export interface NewsSourceRow {
@@ -142,10 +146,14 @@ export const deskInfo = () => get<NewsDeskInfo>(D + '/me')
 export const deskList = (q: { status: string; view?: string; kind: string; section: number; country: string; mine: boolean; q: string; page: number }) =>
   get<NewsDeskPage>(`${D}/articles?status=${q.status}&view=${q.view ?? ''}&kind=${q.kind}&section=${q.section || ''}&country=${encodeURIComponent(q.country)}&mine=${q.mine ? 1 : ''}&q=${encodeURIComponent(q.q)}&page=${q.page}`)
 export const deskArticle = (id: number) => get<NewsDeskArticle>(`${D}/articles/${id}`)
-export const saveArticle = (id: number, n: NewsIn) => id ? put<NewsDeskArticle>(`${D}/articles/${id}`, n) : post<NewsDeskArticle>(D + '/articles', n)
+// key: a new story's own, the same until it is made: a try whose answer was lost made it already (review d70f746 F24-19)
+export const saveArticle = (id: number, n: NewsIn, key = '') => id ? put<NewsDeskArticle>(`${D}/articles/${id}`, n)
+  : post<NewsDeskArticle>(D + '/articles', n, key ? { 'Idempotency-Key': key } : undefined)
 export const deleteDraft = (id: number) => del(`${D}/articles/${id}`)
 export type NewsStep = 'publish' | 'submit' | 'approve' | 'return' | 'unschedule' | 'remove'
-export const stepArticle = (id: number, step: NewsStep, body: { note?: string; reason?: string } = {}) => post<NewsDeskArticle>(`${D}/articles/${id}/${step}`, body)
+// approve: the save the reviewer read (rev), and for a story not out yet how much it weighs and when it goes out (null: now)
+export interface NewsStepIn { note?: string; reason?: string; rev?: number; weight?: string; publish_at?: string | null }
+export const stepArticle = (id: number, step: NewsStep, body: NewsStepIn = {}) => post<NewsDeskArticle>(`${D}/articles/${id}/${step}`, body)
 export const copyArticle = (id: number) => post<{ id: number }>(`${D}/articles/${id}/copy`)
 // one writer at a time (§10.4): held every 30 seconds by the page, let go when it closes, taken over
 export const lockArticle = (id: number, take = false) => post<NewsEditing>(`${D}/articles/${id}/${take ? 'takeover' : 'lock'}`, {})
@@ -160,7 +168,8 @@ export const addNote = (id: number, n: { body: string; quote: string; mentions: 
 // 更新 (§11): the 修改稿 out, or to review when a fact changed in a story that is reviewed
 export const updateArticle = (id: number, u: { fact_changed: boolean; correction: string; note: string; rev: number }) => post<NewsDeskArticle>(`${D}/articles/${id}/update`, u)
 export const discardPending = (id: number) => del<NewsDeskArticle>(`${D}/articles/${id}/pending`)
-export const restoreVersion = (id: number, vid: number) => post<NewsDeskArticle>(`${D}/articles/${id}/versions/${vid}/restore`, {})
+// rev: the save the page read, whose 修改稿 the editor said yes to writing over
+export const restoreVersion = (id: number, vid: number, rev: number) => post<NewsDeskArticle>(`${D}/articles/${id}/versions/${vid}/restore`, { rev })
 // a preview link (§9): 24 hours, for someone not on the desk
 export const previewLink = (id: number) => post<{ path: string; expires_at: string }>(`${D}/articles/${id}/preview-link`, {})
 export const setCommentMode = (id: number, mode: string, until: string | null) => put(`${D}/articles/${id}/comment-mode`, { mode, until })

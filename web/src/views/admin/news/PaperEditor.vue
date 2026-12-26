@@ -13,10 +13,11 @@
 import { computed, nextTick, onMounted, onUnmounted, onUpdated, reactive, ref, toRaw, watch, type Directive } from 'vue'
 import { t } from '../../../i18n'
 import type { NewsBlock } from '../../../news'
-import { blankBlock, blocksOf, insertsFor, isText, pasted, shortcut, slashQuery, type BlockKind, type BodyEdit, type BodyMark } from './paperText'
-import type { NewsMark } from './newsAdmin'
-const props = defineProps<{ body: NewsBlock[]; editable: boolean; upload: (f: File) => Promise<{ url: string; w: number; h: number }>; marks?: BodyMark[] }>()
-const emit = defineEmits<{ error: [string]; focus: [number]; mark: [number, DOMRect]; edit: [BodyEdit] }>()
+import { blankBlock, blocksOf, insertsFor, isText, pasted, shortcut, slashQuery, type BlockKind, type BodyMark } from './paperText'
+import type { NewsFact, NewsMark } from './newsAdmin'
+const props = defineProps<{ body: NewsBlock[]; editable: boolean; upload: (f: File) => Promise<{ url: string; w: number; h: number }>; marks?: BodyMark[]; facts: NewsFact[] }>()
+// facts: an undo brings the words back, and the facts as they were with them
+const emit = defineEmits<{ error: [string]; focus: [number]; mark: [number, DOMRect]; facts: [NewsFact[]] }>()
 const root = ref<HTMLElement | null>(null)
 
 // The checks are drawn over the words (§6.2, §13.3): a layer under the
@@ -113,13 +114,13 @@ function go(el: HTMLElement, by: number) {
 }
 
 // ---- undo ----
-interface Snap { body: string; at: Pos | null; off: number }
+interface Snap { body: string; facts: string; at: Pos | null; off: number }
 const undos: Snap[] = [], redos: Snap[] = []
 let lastTyped = 0
 function snap(): Snap {
   const el = document.activeElement as HTMLElement | null
   const at = el && root.value?.contains(el) && el.classList.contains('ed') ? posOf(el) : null
-  return { body: JSON.stringify(props.body), at, off: at && el ? selIn(el)[0] : 0 }
+  return { body: JSON.stringify(props.body), facts: JSON.stringify(props.facts), at, off: at && el ? selIn(el)[0] : 0 }
 }
 function remember() {
   const s = snap()
@@ -135,6 +136,7 @@ function typing() {
 }
 function restore(s: Snap) {
   props.body.splice(0, props.body.length, ...(JSON.parse(s.body) as NewsBlock[]))
+  emit('facts', JSON.parse(s.facts) as NewsFact[])
   if (s.at) void focusAt(s.at, s.off)
   lastTyped = 0
 }
@@ -150,9 +152,7 @@ function onInput(e: Event) {
   if (!el.textContent) el.replaceChildren()
   const v = el.textContent ?? ''
   typing()
-  const was = textOf(p)
   setText(p, v)
-  if (was !== v) emit('edit', { i: p.i, j: p.j, before: was, after: v })
   const ie = e as InputEvent
   if (p.j < 0 && props.body[p.i].t === 'p' && ie.inputType === 'insertText' && ie.data === ' ') {
     const s = shortcut(v)
@@ -318,9 +318,10 @@ function onPaste(e: ClipboardEvent) {
   const el = e.target as HTMLElement, p = posOf(el)
   const pics = [...(e.clipboardData?.files ?? [])].filter(f => f.type.startsWith('image/'))
   e.preventDefault()
-  if (pics.length) { void addPictures(pics, p.i); return }
+  // words first: a spreadsheet's cells come with a picture of themselves
+  // too, and that was uploaded in place of a table (review d70f746 F24-14)
   const text = e.clipboardData?.getData('text/plain') ?? ''
-  if (!text) return
+  if (!text.trim()) { if (pics.length) void addPictures(pics, p.i); return }
   remember()
   const got = pasted(text), b = props.body[p.i], v = textOf(p), [s, end] = selIn(el)
   const before = v.slice(0, s), after = v.slice(end)
@@ -350,30 +351,54 @@ function onPaste(e: ClipboardEvent) {
   props.body.splice(p.i + 1, 0, ...more)
   void focusAt({ i: p.i + more.length, j: tail.t === 'ul' ? tail.items!.length - 1 : -1 }, end2)
 }
-const uploading = reactive(new Set<number>())
+// A picture on its way has a name of its own (up): an undo or a redo makes
+// every block anew, and what arrives is put where that name is by then, in
+// the steps to undo and redo as well. Put into the block it began with, it
+// was in no story any more: an empty picture stayed (review d70f746 F24-36).
+interface Loading extends NewsBlock { up?: string }
+let ups = 0
+const uploading = reactive(new Set<string>())
+const loading = (b: NewsBlock) => uploading.has((b as Loading).up ?? '')
+const isUp = (up: string) => (b: NewsBlock) => (b as Loading).up === up
+function arrived(up: string, got: { url: string; w: number; h: number } | null) {
+  const put = (list: NewsBlock[]) => {
+    for (const b of list.filter(isUp(up)) as Loading[]) { if (got) Object.assign(b, got); delete b.up }
+  }
+  put(props.body)
+  for (const s of [...undos, ...redos]) {
+    if (!s.body.includes(up)) continue
+    const list = JSON.parse(s.body) as NewsBlock[]
+    put(list)
+    s.body = JSON.stringify(list)
+  }
+}
 async function addPictures(files: File[], after: number) {
   remember()
-  const blocks = files.map(() => reactive(blankBlock('img')))
+  const names = files.map(() => 'up-' + Date.now().toString(36) + '-' + ++ups)
+  const blocks: Loading[] = names.map(up => ({ ...blankBlock('img'), up }))
+  names.forEach(up => uploading.add(up))
   props.body.splice(after + 1, 0, ...blocks)
   if (after + blocks.length === props.body.length - 1) props.body.push({ t: 'p', x: '' })
   await Promise.all(files.map(async (f, k) => {
-    const b = blocks[k]
-    uploading.add(keyOf(b))
-    try { Object.assign(b, await props.upload(f)) } catch (err) {
+    const up = names[k]
+    try { arrived(up, await props.upload(f)) } catch (err) {
       emit('error', (err as Error)?.message || String(err))
-      const at = props.body.findIndex(x => toRaw(x) === toRaw(b))
+      const at = props.body.findIndex(isUp(up))
       if (at >= 0) props.body.splice(at, 1)
+      arrived(up, null)
     }
-    uploading.delete(keyOf(b))
+    uploading.delete(up)
   }))
 }
 async function pickPicture(b: NewsBlock, e: Event) {
   const input = e.target as HTMLInputElement, file = input.files?.[0]
   input.value = ''
   if (!file) return
-  uploading.add(keyOf(b))
-  try { Object.assign(b, await props.upload(file)) } catch (err) { emit('error', (err as Error)?.message || String(err)) }
-  uploading.delete(keyOf(b))
+  const up = 'up-' + Date.now().toString(36) + '-' + ++ups
+  ;(b as Loading).up = up
+  uploading.add(up)
+  try { arrived(up, await props.upload(file)) } catch (err) { emit('error', (err as Error)?.message || String(err)); arrived(up, null) }
+  uploading.delete(up)
 }
 // a block dragged by its ⋮⋮, or pictures from outside
 const drag = reactive({ from: -1, to: -1 })
@@ -596,7 +621,6 @@ function replaceRange(i: number, j: number, from: number, to: number, text: stri
   remember()
   const before = textOf(p), after = before.slice(0, from) + text + before.slice(to)
   setText(p, after)
-  emit('edit', { i, j, before, after })
   void focusAt(p, from + text.length)
 }
 defineExpose({ focusBlock, flash, blockEl, lastText, markRect, selectRange, replaceRange })
@@ -629,7 +653,7 @@ defineExpose({ focusBlock, flash, blockEl, lastText, markRect, selectRange, repl
       <figure v-else-if="b.t === 'img'" class="cardb img" tabindex="0" @keydown="onCardKey(i, $event)">
         <img v-if="b.url" :src="b.url" alt="" />
         <div v-else class="pick">
-          <span v-if="uploading.has(keyOf(b))" class="muted">{{ t('ad.nw.uploading') }}</span>
+          <span v-if="loading(b)" class="muted">{{ t('ad.nw.uploading') }}</span>
           <template v-else>
             <label class="btn sm" tabindex="0">{{ t('ad.nw.d.img_pick') }}<input type="file" accept="image/*" hidden :disabled="!editable" @change="pickPicture(b, $event)" /></label>
             <small class="muted">{{ t('ad.nw.d.ins.img') }}</small>

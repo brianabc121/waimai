@@ -31,7 +31,7 @@ function describe(e: unknown): string {
     case 'PHONE_TAKEN': return t('pb.taken')
     case 'OTP_INVALID': return t('su.e.bad_code')
     case 'OTP_WAIT': return t('su.e.wait')
-    case 'OTP_DAILY_LIMIT': return t('su.e.daily')
+    case 'OTP_DAILY_LIMIT': return t(e.details?.retry === 'hour' ? 'su.e.hour' : 'su.e.daily')
     case 'SMS_FAILED': return t('su.e.sms')
     case 'BAD_PASSWORD': return t('lg.bad_password')
     default: return e.message

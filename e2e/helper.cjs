@@ -1,5 +1,6 @@
 // The feature helper in a real browser (docs/HELPER_DESIGN.md §5–§9, first
-// batch): the hippo at the corner standing above the customer's bottom tabs,
+// batch): the hippo at the corner standing above the customer's bottom tabs
+// and above a chat's 发送 (laid out at the bottom, not fixed),
 // a search on every key, a card with where it is and why one cannot use it,
 // 带我去 and 看看在哪 lighting up the menu, put away for today with 撤销 and
 // turned on again in 我的 → 账号疑问; in the back office Ctrl K and the 搜功能
@@ -143,6 +144,32 @@ try {
   await cust.click(`${tid('helper-switch')} input`)
   await cust.waitForSelector(tid('helper-fab'))
   step('put away for today with 撤销, closed, and turned on again in 我的 → 账号疑问')
+
+  // a chat's input bar is laid out at the bottom, not fixed: the hippo stands
+  // above 发送 rather than on it, also once it slips half behind the edge
+  await cust.goto(BASE + '/chat/salon')
+  await cust.waitForURL(u => u.pathname === '/account/login')
+  await cust.fill(tid('login-phone'), '9' + String(Math.floor(Math.random() * 1e9)).padStart(9, '0'))
+  await cust.check(tid('login-agree'))
+  await cust.click(tid('login-send'))
+  await cust.waitForURL(u => u.pathname === '/chat/salon')
+  await cust.waitForSelector(tid('chat-pane') + '[data-state=on]')
+  await cust.fill(tid('chat-input'), '明天下午有空吗？')
+  await cust.evaluate(() => document.activeElement.blur())
+  await cust.waitForSelector(tid('helper-fab'))
+  const clear = async () => {
+    const f = await boxOf(cust, tid('helper-fab')), b = await boxOf(cust, tid('chat-send'))
+    const on = await cust.evaluate(sel => { const e = document.querySelector(sel), r = e.getBoundingClientRect(); return e.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)) }, tid('chat-send'))
+    return { ok: f && b && f.y + f.height <= b.y && on, f, b }
+  }
+  await cust.waitForTimeout(1200)
+  let c = await clear()
+  expect(c.ok, `the hippo stands above 发送: ${JSON.stringify(c.f)} ${JSON.stringify(c.b)}`)
+  await cust.waitForTimeout(4500)
+  c = await clear()
+  expect(c.ok, `and half behind the edge too: ${JSON.stringify(c.f)} ${JSON.stringify(c.b)}`)
+  await shot(cust, 'fh2-chat')
+  step('in a chat the hippo stands above 发送, not on it')
 
   // ---- the owner on a computer ----
   const owner = await open({ width: 1366, height: 860 })

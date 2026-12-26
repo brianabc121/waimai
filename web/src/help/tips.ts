@@ -11,7 +11,7 @@ import { customer } from '../customer'
 import { session, storeCountry } from '../session'
 import { lastChime } from '../tones'
 import { txt, type Entry } from './catalog'
-import { helper, type Prefs, save, said as saidLine, tipPath, visitor } from './helper'
+import { helper, lookOf, type Prefs, save, said as saidLine, stir, tipPath, visitor } from './helper'
 import { dozing, ended, fresh, fresh0, heard, holidayOf, localDay, LOOK_FOR, looking, may, MIN, news, night, pick, said, SHOW_FOR, stopped, unheard, AWAY,
   type Clock, type Holiday, type Look, type Mine, type Outcome, type Tip } from './idle'
 import { busyNow, quietPage } from './quiet'
@@ -27,13 +27,15 @@ const talkingNow = () => !!(bubble.tip || bubble.intro || bubble.holiday)
 
 // 找什么？问我 (ZS29): said when someone opens and closes menu groups or tabs
 export const STUCK: Tip = { id: 't.any.stuck', kind: 'stuck', text: 'fh.stuck' }
-let looks: { k: Look; at: number }[] = []
+// from HelperStub, which loads HelperRoot at the first press of 找什么
+let looks: { k: Look; at: number }[] = stir.looks.slice()
 // wokeAt: when a move woke the dozing hippo; a tap on it says 我在呢 (ZS42 5.)
 let wokeAt = 0
 export const justWoke = () => Date.now() - wokeAt < 2000
 let lookPath = ''
 
-const clock: Clock = { act: Date.now(), page: Date.now(), back: 0 }
+// from HelperStub's count: HelperRoot, and this with it, is loaded in a stop
+const clock: Clock = { act: stir.act, page: stir.page, back: 0 }
 let hiddenAt = 0
 // spoke: one tip a stop on a page (ZS44): the next waits for a move
 let spoke = false
@@ -196,10 +198,8 @@ export function newPage() {
 // pressed: a press on the page (not the helper's): a menu group or a tab is
 // looking for something (ZS29); anything else, or a page, starts it again
 export function pressed(el: Element | null) {
-  const b = el?.closest('button, a, [role=tab], input, select, label, summary')
-  if (!b) return
-  const k: Look | null = b.closest('nav') && b.hasAttribute('aria-expanded') && !b.closest('a') ? 'group'
-    : b.closest('[role=tablist], .ox-tabs, .tabs') && !b.closest('[role=dialog]') ? 'tab' : null
+  const k = lookOf(el)
+  if (k === undefined) return
   if (!k) { looks = []; return }
   const now = Date.now()
   looks = [...looks.filter(x => now - x.at <= LOOK_FOR), { k, at: now }]

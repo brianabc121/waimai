@@ -23,6 +23,15 @@ import (
 // dealVideoKind: a kind of chat that is a conversation of two people.
 func dealVideoKind(k string) bool { return k == "member" || k == "listing" || k == "application" }
 
+// dealVideoFamily is the kind whose rules a conversation's videos follow:
+// a home's conversation is a listing's, on the same page (homes_contact.go).
+func dealVideoFamily(k string) string {
+	if k == "house" {
+		return "listing"
+	}
+	return k
+}
+
 // dealPeer names a conversation of two people as chat_media's peer.
 func dealPeer(threadID int64) string { return "d_" + idStr(threadID) }
 
@@ -52,20 +61,22 @@ func (a *App) dealVideoConv(ctx context.Context, tx pgx.Tx, to ChatVideoTo, c *c
 	if err != nil {
 		return err
 	}
-	if t.Kind != to.Kind || !t.belongs(to.Deal) {
+	if dealVideoFamily(t.Kind) != to.Kind || !t.belongs(to.Deal) {
 		return errDealNotFound
 	}
 	if _, err := a.dealWritable(ctx, tx, to.Deal, t); err != nil {
 		return err
 	}
 	c.Thread, c.Customer, c.User, c.Branch = t.ID, to.Deal.CustomerID, to.Deal.UserID, to.Deal.BranchID
-	c.Key = "d" + idStr(t.ID) + ":" + t.sideOf(to.Deal)
+	c.Key = dealVideoKey(t, to.Deal)
 	c.Self, c.Peer = customerIM(to.Deal.CustomerID), dealPeer(t.ID)
 	if to.Deal.BranchID != 0 {
 		c.Self = branchIM(to.Deal.BranchID)
 	}
 	return nil
 }
+
+func dealVideoKey(t *dealThread, p DealParty) string { return "d" + idStr(t.ID) + ":" + t.sideOf(p) }
 
 // sendDealVideo sends the message of a video into a conversation of two
 // people, as its side would send it, and answers its id.
@@ -155,7 +166,7 @@ func (a *App) coverStrangers(ctx context.Context, q Querier, threadID int64, sid
 	}
 	// the one who applied for a job reached out first: the store or the
 	// person who posted it is no stranger to them
-	if !r.Chat.kind(kind).Blur || kind == "application" && side == "customer" {
+	if !r.Chat.kind(dealVideoFamily(kind)).Blur || kind == "application" && side == "customer" {
 		return nil
 	}
 	for i := range list {

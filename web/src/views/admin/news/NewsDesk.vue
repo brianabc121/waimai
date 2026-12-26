@@ -53,8 +53,9 @@ async function copy(r: NewsDeskRow) {
   try { const { id } = await copyArticle(r.id); await router.push(`/admin/news/${id}`) } catch (e) { error.value = deskError(e) }
 }
 const noByline = computed(() => info.value && info.value.admin && !info.value.editor)
-// a quick pick and a state are one choice
-function pick(view: string, status: string) { f.view = view; f.status = status }
+// a quick pick and a state are one choice. What waits for me to review is
+// by others: 只看我的 with it was always an empty list (review d70f746 F24-34)
+function pick(view: string, status: string) { f.view = view; f.status = status; if (view === 'review_me') f.mine = false }
 const lack = (r: NewsDeskRow) => (r.missing ?? []).map(missingWord).join('、')
 const waitedMin = (r: NewsDeskRow) => r.submitted_at ? Math.max(0, Math.round((Date.now() - new Date(r.submitted_at).getTime()) / 60000)) : 0
 function waited(r: NewsDeskRow) {
@@ -85,7 +86,7 @@ function waited(r: NewsDeskRow) {
       <select v-model="f.kind"><option value="">{{ t('ad.nw.k_all') }}</option><option v-for="k in KINDS" :key="k" :value="k">{{ t('ad.nw.k.' + k) }}</option></select>
       <select v-model.number="f.section"><option :value="0">{{ t('ad.nw.sec_all') }}</option><option v-for="s in info?.sections ?? []" :key="s.id" :value="s.id">{{ s.name }}</option></select>
       <select v-model="f.country"><option value="">{{ t('ad.nw.cc_all') }}</option><option v-for="c in info?.countries ?? []" :key="c" :value="c">{{ countryName(c) }}</option></select>
-      <label class="chk"><input v-model="f.mine" type="checkbox" /> {{ t('ad.nw.mine') }}</label>
+      <label class="chk"><input v-model="f.mine" type="checkbox" :disabled="f.view === 'review_me'" data-testid="news-desk-mine" /> {{ t('ad.nw.mine') }}</label>
       <form class="q" @submit.prevent="f.q = typed.trim()"><input v-model="typed" type="search" :placeholder="t('ad.nw.search')" data-testid="news-desk-q" /></form>
     </div>
     <div v-if="error" class="banner bad" data-testid="news-desk-error">{{ error }}</div>

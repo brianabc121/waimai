@@ -2,6 +2,8 @@
 package config
 
 import (
+	"errors"
+	"log"
 	"os"
 	"strconv"
 	"strings"
@@ -245,14 +247,25 @@ type Config struct {
 }
 
 // dbMaxConns reads DB_MAX_CONNS: 0 (the default, db.DefaultMaxConns) when
-// it is empty, not a number or not positive.
+// it is empty, not a number or not positive. More than maxDBConns is a slip
+// of the hand: the most is taken, and said in the log. 3000000000 went over
+// what the pool counts in, and neither process started (review d70f746
+// B33-7).
 func dbMaxConns(v string) int {
-	n, err := strconv.Atoi(strings.TrimSpace(v))
-	if err != nil || n <= 0 {
+	v = strings.TrimSpace(v)
+	n, err := strconv.Atoi(v)
+	switch {
+	case errors.Is(err, strconv.ErrRange) && !strings.HasPrefix(v, "-"), err == nil && n > maxDBConns:
+		log.Printf("DB_MAX_CONNS=%s is more than a process can use: %d is taken (docs/DEPLOY.md §10.5)", v, maxDBConns)
+		return maxDBConns
+	case err != nil || n <= 0:
 		return 0
 	}
 	return n
 }
+
+// maxDBConns is the most connections one process may be told to open.
+const maxDBConns = 1000
 
 func env(key, def string) string {
 	if v := os.Getenv(key); v != "" {

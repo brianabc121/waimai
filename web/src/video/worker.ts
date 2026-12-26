@@ -7,9 +7,11 @@ import {
   Input, Mp4OutputFormat, Output, VideoSample, VideoSampleSink, VideoSampleSource, type InputAudioTrack, type InputVideoTrack,
 } from 'mediabunny'
 import type { Info, Make, Still } from './plan'
+import { printOf } from './print'
+import { keptName } from './rules'
 
-export interface SegAsk extends Make { start: number; end: number; keep?: string; limit?: number }
-export interface SegDone { size: number; secs: number; frames: number; ms: number; blob?: Blob; kept?: boolean }
+export interface SegAsk extends Make { start: number; end: number; keep?: { id: number; n: number }; limit?: number }
+export interface SegDone { size: number; secs: number; frames: number; ms: number; blob?: Blob; kept?: string }
 export interface StillDone extends Still { blob: Blob }
 export interface TryDone { ok: boolean; x: number; frames: number; ms: number; why: string }
 export type Ask =
@@ -19,13 +21,6 @@ export type Ask =
 const port = self as unknown as { postMessage: (m: unknown) => void; onmessage: ((e: MessageEvent) => void) | null }
 let v: InputVideoTrack | null = null, a: InputAudioTrack | null = null
 let info: Info | null = null
-
-// The same file is told again by its size and its two ends.
-async function printOf(f: Blob): Promise<string> {
-  const end = 256 << 10
-  const bytes = await new Blob([String(f.size), f.slice(0, end), f.slice(Math.max(0, f.size - end))]).arrayBuffer()
-  return [...new Uint8Array(await crypto.subtle.digest('SHA-256', bytes))].slice(0, 16).map(b => b.toString(16).padStart(2, '0')).join('')
-}
 
 async function open(file: File): Promise<Info> {
   const print = await printOf(file)
@@ -50,9 +45,12 @@ async function open(file: File): Promise<Info> {
 }
 
 // ---- stills ----
-const small = new OffscreenCanvas(64, 36)
+// made when it is first drawn on: a browser without it (iOS before 16.4)
+// could not start this worker at all (review d70f746 F22-9)
+let small: OffscreenCanvas | null = null
+const smallG = () => (small ??= new OffscreenCanvas(64, 36)).getContext('2d', { willReadFrequently: true })!
 function measure(s: VideoSample): { light: number; sharp: number } {
-  const g = small.getContext('2d', { willReadFrequently: true })!
+  const g = smallG()
   s.draw(g, 0, 0, 64, 36)
   const d = g.getImageData(0, 0, 64, 36).data
   let light = 0, sharp = 0, last = 0
@@ -70,12 +68,13 @@ async function jpeg(s: VideoSample, side: number, q: number): Promise<Blob> {
   s.draw(c.getContext('2d', { alpha: false })!, 0, 0, c.width, c.height)
   return c.convertToBlob({ type: 'image/jpeg', quality: q })
 }
-async function stills(times: number[], wide: number): Promise<StillDone[]> {
+async function stills(times: number[], wide: number, tell: (n: number) => void): Promise<StillDone[]> {
   const out: StillDone[] = []
   if (!v || !info?.can) return out
   let i = 0
   for await (const s of new VideoSampleSink(v).samplesAtTimestamps(times)) {
     const at = times[i++]
+    tell(i)
     if (!s) continue
     out.push({ at, ...measure(s), blob: await jpeg(s, wide, 0.7) })
     s.close()
@@ -138,7 +137,7 @@ async function sound(out: Output, start: number, end: number): Promise<(() => Pr
 
 // seg makes one piece: from 0, its last frame lasting to its end, so that the
 // pieces put one after the other are the video. limit: stop after so many ms
-// (the try); keep: write it to this browser's own storage under that name.
+// (the try); keep: write it to this browser's own storage as that piece of that video.
 async function seg(q: SegAsk, tell: (secs: number) => void): Promise<SegDone & { data?: ArrayBuffer }> {
   if (!v || !info) throw new Error('no file')
   const t0 = performance.now(), long = q.end - q.start, thin = info.fps > q.fps + 0.5
@@ -187,31 +186,35 @@ async function seg(q: SegAsk, tell: (secs: number) => void): Promise<SegDone & {
 
 // Written from here, because Safari lets a page write there only from a worker.
 async function keepAs(name: string, data: ArrayBuffer): Promise<boolean> {
+  let dir: FileSystemDirectoryHandle | null = null
   try {
-    const dir = await (await navigator.storage.getDirectory()).getDirectoryHandle(DIR, { create: true })
+    dir = await (await navigator.storage.getDirectory()).getDirectoryHandle(DIR, { create: true })
     const h = await dir.getFileHandle(name, { create: true }) as FileSystemFileHandle & {
       createSyncAccessHandle(): Promise<{ truncate(n: number): void; write(b: ArrayBuffer): number; flush(): void; close(): void }>
     }
     const w = await h.createSyncAccessHandle()
-    try { w.truncate(0); if (w.write(data) !== data.byteLength) return false; w.flush() } finally { w.close() }
+    try { w.truncate(0); if (w.write(data) !== data.byteLength) throw new Error('no room'); w.flush() } finally { w.close() }
     return true
-  } catch { return false } // a private window, or no room: it stays in memory
+  } catch { // a private window, or no room: it stays in memory
+    await dir?.removeEntry(name).catch(() => { /* never made */ })
+    return false
+  }
 }
 const DIR = 'post-videos'
 
 // attempt makes some seconds of the middle and looks at what came out: some
 // phones say they can and give green or black (§6.2 way 2).
-async function attempt(q: Make & { at: number; secs: number }): Promise<TryDone> {
+async function attempt(q: Make & { at: number; secs: number }, tell: (secs: number) => void): Promise<TryDone> {
   const none = (why: string) => ({ ok: false, x: 0, frames: 0, ms: 0, why })
   if (!v || !info?.can) return none('decode')
   if (typeof VideoEncoder === 'undefined' || !await canEncodeVideo('avc', { width: q.w, height: q.h, bitrate: q.kbps * 1000 })) return none('encode')
-  const r = await seg({ ...q, start: q.at, end: q.at + q.secs, limit: 6000 }, () => {})
+  const r = await seg({ ...q, start: q.at, end: q.at + q.secs, limit: 6000 }, tell)
   const back = await new Input({ source: new BlobSource(new Blob([r.data!])), formats: ALL_FORMATS }).getPrimaryVideoTrack()
   const mid = r.secs / 2
   const mine = back && await new VideoSampleSink(back).getSample(mid), was = await new VideoSampleSink(v).getSample(q.at + mid)
   if (!mine || !was) { mine?.close(); was?.close(); return none('back') }
   const px = (s: VideoSample) => {
-    const g = small.getContext('2d', { willReadFrequently: true })!
+    const g = smallG()
     s.draw(g, 0, 0, 64, 36)
     s.close()
     return g.getImageData(0, 0, 64, 36).data
@@ -225,16 +228,19 @@ async function attempt(q: Make & { at: number; secs: number }): Promise<TryDone>
 
 port.onmessage = async ({ data: m }: MessageEvent<{ id: number } & Ask>) => {
   const say = (r: unknown) => port.postMessage({ id: m.id, r })
+  // how far it is: the page takes a worker that says nothing for dead
+  const tell = (at: number) => port.postMessage({ id: m.id, at })
   try {
     switch (m.do) {
       case 'open': return say(await open(m.file))
-      case 'stills': return say(await stills(m.times, m.wide))
+      case 'stills': return say(await stills(m.times, m.wide, tell))
       case 'frame': return say(await frame(m.at, m.side))
       case 'hold': hold(m.on); return say(true)
-      case 'try': return say(await attempt(m))
+      case 'try': return say(await attempt(m, tell))
       case 'seg': {
-        const { data, ...r } = await seg(m, secs => port.postMessage({ id: m.id, at: secs }))
-        if (m.keep && await keepAs(m.keep, data!)) return say({ ...r, kept: true })
+        const { data, ...r } = await seg(m, tell)
+        const name = m.keep ? keptName(m.keep.id, m.keep.n, data!.byteLength) : ''
+        if (name && await keepAs(name, data!)) return say({ ...r, kept: name })
         return say({ ...r, blob: new Blob([data!], { type: 'video/mp4' }) })
       }
     }

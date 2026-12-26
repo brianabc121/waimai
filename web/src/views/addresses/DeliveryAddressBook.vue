@@ -6,7 +6,7 @@
 // merchant, store, country or city.
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { ApiError, get } from '../../api'
+import { ApiError, get, getKept } from '../../api'
 import { has, money, t } from '../../i18n'
 import { session } from '../../session'
 import { mapsKey as loadMapsKey } from '../../maps'
@@ -14,6 +14,7 @@ import DeliveryMap, { type MapData } from './DeliveryMap.vue'
 import { addDays, isoDay, lastMonth, spanDays } from './heat'
 import '../members/memberStrings'
 import './deliveryStrings'
+import KeptAt from '../KeptAt.vue'
 import OxPager from '../OxPager.vue'
 import '../../officeStrings'
 import { brandsHere, multiBrand, useBrandPick } from '../../brands'
@@ -120,18 +121,20 @@ const period = () => ({ from: range.from, to: range.to })
 // ever made (docs/PERFORMANCE_DESIGN.md P9).
 const DAYS = 90
 const f = reactive({ q: '', source: '', sort: 'recent', days: DAYS, page: 1 })
-const list = reactive({ items: [] as Row[], total: 0, customers: 0, addresses: 0, loaded: false, error: '' })
+const list = reactive({ items: [] as Row[], total: 0, customers: 0, addresses: 0, at: '', busy: false, loaded: false, error: '' })
 const pages = computed(() => Math.max(1, Math.ceil(list.total / SIZE)))
 // Each read takes a ticket: an answer for the filters picked before (a slow
 // merchant A after store B) is dropped (review 5b80f72 F12-3).
 const listTurn = latest(), topTurn = latest(), mapTurn = latest(), unitTurn = latest(), ordTurn = latest()
-async function loadList() {
+async function loadList(fresh = false) {
   const mine = listTurn.next()
+  list.busy = true
   try {
-    const r = await get<{ items: Row[]; total: number; customers: number; addresses: number }>(
-      listPath() + qs({ q: f.q.trim(), source: f.source, sort: f.sort, days: f.days, page: f.page, page_size: SIZE }))
-    if (mine()) Object.assign(list, r, { loaded: true, error: '' })
+    const r = await getKept<{ items: Row[]; total: number; customers: number; addresses: number }>(
+      listPath() + qs({ q: f.q.trim(), source: f.source, sort: f.sort, days: f.days, page: f.page, page_size: SIZE }), fresh)
+    if (mine()) Object.assign(list, r.data, { at: r.at, loaded: true, error: '' })
   } catch (e) { if (mine()) { list.error = errText(e); stale.list = true } }
+  if (mine()) list.busy = false
 }
 function search() { f.page = 1; void loadList() }
 function go(p: number) { f.page = p; void loadList() }
@@ -315,6 +318,7 @@ const filtered = computed(() => !!(f.q || f.source))
           <option v-for="s in ['recent', 'orders', 'first']" :key="s" :value="s">{{ t('da.sort.' + s) }}</option>
         </select>
         <button class="btn primary">{{ t('da.search') }}</button>
+        <KeptAt :at="list.at" :busy="list.busy" @refresh="loadList(true)" />
       </form>
       <div v-if="list.error" class="banner bad">{{ list.error }} <button type="button" class="btn small" data-testid="addr-list-retry" @click="again">{{ t('retry') }}</button></div>
       <div class="ox-scroll">

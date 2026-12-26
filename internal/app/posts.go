@@ -126,6 +126,15 @@ type FeedPost struct {
 	Folded int           `json:"folded"`
 	// Mine: the reader wrote it
 	Mine bool `json:"mine,omitempty"`
+	// Followed: the reader follows who wrote it, a person or a store
+	// (docs/FOLLOW_DESIGN.md GS44, GS45)
+	Followed bool `json:"followed,omitempty"`
+	// Tucked: on the page "关注", one of more than three in a row of the
+	// same account; the page shows "还有 N 条" in their place (GS28)
+	Tucked bool `json:"tucked,omitempty"`
+	// NoDelivery: on the page "关注", a store's post whose store brings
+	// orders, but not to where the reader is: "不在配送范围" beside "进店" (GS31)
+	NoDelivery bool `json:"no_delivery,omitempty"`
 	// the store's own list: what the platform decided, and the appeal
 	Action *PostAction `json:"action,omitempty"`
 	// Stats: what it brought, for its store's list (§5.3)
@@ -667,7 +676,7 @@ func (a *App) EditPost(ctx context.Context, branchID, postID int64, in PostIn) e
 		if waiting {
 			s, t := postStatusFor(in.PublishAt)
 			next, at = s, &t
-		} else if err := videoForOut(ctx, tx, wasMedia, media); err != nil {
+		} else if err := a.videoForOut(ctx, tx, postID, branchID, wasMedia, media); err != nil {
 			return err
 		}
 		// the language it is written in now, as a customer's edit keeps it
@@ -695,6 +704,13 @@ func (a *App) EditPost(ctx context.Context, branchID, postID int64, in PostIn) e
 			}
 		}
 		if waiting {
+			// the video it had, still on its way, is given up as when the post
+			// is deleted (review d70f746 B24-17)
+			var had []PostMedia
+			_ = json.Unmarshal(wasMedia, &had)
+			if err := dropStoreVideo(ctx, tx, had, media); err != nil {
+				return err
+			}
 			// the platform was asked about a video it no longer has
 			if status == "pending" && !sameMedia(wasMedia, media) {
 				if _, err := tx.Exec(ctx, `UPDATE moderation_cases SET status='closed', closed_at=now(), note='作者换了视频'
@@ -727,8 +743,9 @@ func (a *App) EditPost(ctx context.Context, branchID, postID int64, in PostIn) e
 }
 
 // videoForOut checks what a post that is out is given: a video that is made
-// and may be read, unless it had it before.
-func videoForOut(ctx context.Context, tx pgx.Tx, was []byte, media []PostMedia) error {
+// and may be read, unless it had it before. It goes out as with a new post:
+// one no model looked at is put before a person (review d70f746 B49-16).
+func (a *App) videoForOut(ctx context.Context, tx pgx.Tx, postID, branchID int64, was []byte, media []PostMedia) error {
 	if sameMedia(was, media) {
 		return nil
 	}
@@ -749,8 +766,13 @@ func videoForOut(ctx context.Context, tx pgx.Tx, was []byte, media []PostMedia) 
 	case "pending":
 		return Err(http.StatusConflict, "VIDEO_HELD", "the platform looks at this video first: write a new post with it")
 	}
-	return askSmall(ctx, tx, v.id)
+	return a.videoOut(ctx, tx, postID, branchID, v, false)
 }
+
+// postWaitsSQL: a store's post not out yet: it waits for its time, for its
+// video, or for the platform to look at its video. Taken down so, nobody
+// ever saw it (posts.never_out).
+const postWaitsSQL = `(author = 'brand' AND status IN ('scheduled', 'preparing', 'pending'))`
 
 // DeletePost takes a store's post down; the platform keeps it 90 days. A
 // case open about it closes, as one about a customer's own post does: what
@@ -764,7 +786,7 @@ func (a *App) DeletePost(ctx context.Context, branchID, postID int64) error {
 			return err
 		}
 		var raw []byte
-		err := tx.QueryRow(ctx, `UPDATE posts SET status='deleted', gone_at=now(), pinned_at=NULL
+		err := tx.QueryRow(ctx, `UPDATE posts SET status='deleted', gone_at=now(), pinned_at=NULL, never_out=`+postWaitsSQL+`
 			WHERE id=$1 AND branch_id=$2 AND author='brand' AND status NOT IN ('deleted', 'removed') RETURNING media`, postID, branchID).Scan(&raw)
 		if isNoRows(err) {
 			return errPostNotFound
@@ -775,23 +797,33 @@ func (a *App) DeletePost(ctx context.Context, branchID, postID int64) error {
 		// its video still on its way is given up, unless another post waits for it
 		var media []PostMedia
 		_ = json.Unmarshal(raw, &media)
-		for _, m := range media {
-			if m.Video == 0 {
-				continue
-			}
-			var other bool
-			if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM posts WHERE status NOT IN ('deleted', 'removed')
-				AND `+postVideoID+` = $1)`, m.Video).Scan(&other); err != nil {
-				return err
-			}
-			if !other {
-				if err := failVideo(ctx, tx, m.Video, "cancelled", ""); err != nil {
-					return err
-				}
-			}
+		if err := dropStoreVideo(ctx, tx, media, nil); err != nil {
+			return err
 		}
 		return a.contentGone(ctx, tx, "post", postID, "作者已删除")
 	})
+}
+
+// dropStoreVideo gives up the videos a store's post no longer has (keeps:
+// what it has now) while they are still on their way, unless another post
+// waits for one.
+func dropStoreVideo(ctx context.Context, tx pgx.Tx, had, keeps []PostMedia) error {
+	for _, m := range had {
+		if m.Video == 0 || slices.ContainsFunc(keeps, func(k PostMedia) bool { return k.Video == m.Video }) {
+			continue
+		}
+		var other bool
+		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM posts WHERE status NOT IN ('deleted', 'removed')
+			AND `+postVideoID+` = $1)`, m.Video).Scan(&other); err != nil {
+			return err
+		}
+		if !other {
+			if err := failVideo(ctx, tx, m.Video, "cancelled", ""); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
 }
 
 // PinPost puts a post at the top of its brand's feed, in place of the one
@@ -977,6 +1009,27 @@ func (a *App) dressPosts(ctx context.Context, v PostViewer, ps []*postRow, allCo
 			liked[id] = true
 		}
 	}
+	// whom of the writers the reader follows: people, and stores by the
+	// brand or its head office brand
+	followedPeople, followedBrands := map[int64]bool{}, map[int64]bool{}
+	if v.CustomerID != 0 {
+		if err := rowsEach(ctx, a.DB, `SELECT target_id, false FROM customer_follows WHERE follower_id=$1 AND target_id = ANY($2)
+			UNION ALL SELECT br.id, true FROM brands br WHERE br.id = ANY($3) AND `+favKept, []any{v.CustomerID, people, brands}, func(r pgx.Rows) error {
+			var id int64
+			var brand bool
+			if err := r.Scan(&id, &brand); err != nil {
+				return err
+			}
+			if brand {
+				followedBrands[id] = true
+			} else {
+				followedPeople[id] = true
+			}
+			return nil
+		}); err != nil {
+			return err
+		}
+	}
 	likers := map[int64][]string{}
 	rows, err := a.DB.Query(ctx, `SELECT l.post_id, coalesce(nullif(c.nickname, ''), '食客') FROM (
 			SELECT post_id, customer_id, created_at, row_number() OVER (PARTITION BY post_id ORDER BY created_at) AS n
@@ -1020,6 +1073,7 @@ func (a *App) dressPosts(ctx context.Context, v PostViewer, ps []*postRow, allCo
 			}
 		}
 		p.Liked = liked[p.ID]
+		p.Followed = p.customerID != 0 && followedPeople[p.customerID] || p.customerID == 0 && followedBrands[p.brandID]
 		p.Likers = likers[p.ID]
 		if p.Likers == nil {
 			p.Likers = []string{}
@@ -1165,6 +1219,17 @@ type FeedPage struct {
 	// Meetups: on the store page's first page, the brand's own meetups to
 	// come that anyone may see, the soonest first (近期活动, docs/MEETUP_DESIGN.md §15)
 	Meetups []*MeetupCard `json:"meetups,omitempty"`
+	// Numbers: on the store page's first page, the line over the brand's
+	// posts: 粉丝 · 动态 · 获赞 (docs/FOLLOW_DESIGN.md GS50)
+	Numbers *StoreNumbers `json:"numbers,omitempty"`
+}
+
+// StoreNumbers are a brand's followers, the posts anyone may read and the
+// likes those have.
+type StoreNumbers struct {
+	Followers int `json:"followers"`
+	Posts     int `json:"posts"`
+	Likes     int `json:"likes"`
 }
 
 func postsOf(ps []*postRow) []FeedPost {
@@ -1224,6 +1289,14 @@ func (a *App) StoreFeed(ctx context.Context, slug string, brandID int64, v PostV
 		if out.Meetups, err = a.brandMeetups(ctx, br.ID, v.CustomerID); err != nil {
 			return nil, err
 		}
+		n := StoreNumbers{}
+		if err := a.DB.QueryRow(ctx, `SELECT `+storeFollowersSQL+`,
+				(SELECT count(*) FROM posts p WHERE p.brand_id = br.id AND p.author='brand' AND p.status='published' AND `+brandPublicSQL+`),
+				(SELECT coalesce(sum(p.likes), 0) FROM posts p WHERE p.brand_id = br.id AND p.author='brand' AND p.status='published' AND `+brandPublicSQL+`)
+			FROM brands br WHERE br.id = $1`, br.ID).Scan(&n.Followers, &n.Posts, &n.Likes); err != nil {
+			return nil, err
+		}
+		out.Numbers = &n
 	}
 	return out, nil
 }

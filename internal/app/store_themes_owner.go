@@ -422,11 +422,7 @@ func errThemeKind() error {
 // stores that use one keep it; nobody picks it anew: it was only left out
 // of the page's list; review 21f1e0c B39-10).
 func needPresetOffered(ctx context.Context, q Querier, branchID, brandID int64, channel string, l ThemeLook) error {
-	d, ok := themeDef(l.Theme)
-	if !ok {
-		return nil
-	}
-	if p, ok := d.preset(l.Preset); !ok || !p.Hidden {
+	if !l.presetPutAway() {
 		return nil
 	}
 	var theme, preset *string
@@ -438,6 +434,21 @@ func needPresetOffered(ctx context.Context, q Querier, branchID, brandID int64, 
 	if theme != nil && preset != nil && *theme == l.Theme && *preset == l.Preset {
 		return nil
 	}
+	return errPresetGone()
+}
+
+// presetPutAway says the look is painted with a colour scheme the platform
+// has put away.
+func (l ThemeLook) presetPutAway() bool {
+	d, ok := themeDef(l.Theme)
+	if !ok {
+		return false
+	}
+	p, ok := d.preset(l.Preset)
+	return ok && p.Hidden
+}
+
+func errPresetGone() error {
 	return Err(http.StatusConflict, "THEME_PRESET_GONE", "the platform no longer offers this colour scheme")
 }
 
@@ -586,6 +597,10 @@ func (a *App) RestoreTheme(ctx context.Context, branchID, brandID int64, channel
 			return Err(http.StatusConflict, "THEME_GONE", "the platform no longer has this template, version or colour scheme")
 		}
 		if err := checkThemeLock(ctx, tx, branchID, brandID, channel, l); err != nil {
+			return err
+		}
+		// gone back to, it is picked anew (review d70f746 B38…-5)
+		if err := needPresetOffered(ctx, tx, branchID, brandID, channel, l); err != nil {
 			return err
 		}
 		return publishLook(ctx, tx, branchID, brandID, channel, l, actor, historyID, true)

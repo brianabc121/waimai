@@ -37,8 +37,8 @@ extend({
   'ls.os.go': ['换到{name}', 'Switch to {name}'],
   'ls.os.empty': ['购物车是空的，直接换过去', 'The cart is empty: just switch'],
   'ls.os.none': ['附近没有别的分店', 'No other outlet near you'],
-  'ls.fv.on': ['已收藏{brand}，所有分店都算', '{brand} kept: every outlet'],
-  'ls.fv.off': ['已取消收藏{brand}（所有分店）', '{brand} removed (every outlet)'],
+  'ls.fv.on': ['已关注{brand}，所有分店都算', 'Following {brand}: every outlet'],
+  'ls.fv.off': ['已取消关注{brand}（所有分店）', 'Unfollowed {brand} (every outlet)'],
   'ls.fv.outlets': ['{n} 家分店', '{n} outlets'],
 })
 

@@ -359,7 +359,8 @@ const videos = useChatVideos({
   title: () => props.title || '',
   ping: () => props.typing ? () => props.typing!('video') : undefined,
   brand: () => props.brand,
-  reply: () => { const q = quoting.value; quoting.value = null; return q && !q.id.startsWith('local-') ? q.id : '' },
+  reply: () => quoting.value && !quoting.value.id.startsWith('local-') ? quoting.value.id : '',
+  answered: id => { if (quoting.value?.id === id) quoting.value = null },
   blocked: () => !!props.blocked,
   say: showToast,
   on: () => chat.video,
@@ -1046,7 +1047,7 @@ onMounted(() => { if (props.draftKey && !draft.value) draft.value = draftOf(prop
     <StickerLock v-if="locking" :bid="deskBid" :owner="owner" :customer="self === 'customer'" @close="locking = false" />
     <LocationPick v-if="placing" privacy="lc.privacy_store" :busy="placeBusy" :error="placeErr" @send="sendPlace" @close="placing = false" />
     <PhotoSend v-if="photos" :files="photos" :to="title" @close="photos = null" @send="sendPhotos" />
-    <ChatVideoPick v-if="videos.looking.value" :it="videos.looking.value" @close="videos.looking.value = null" />
+    <ChatVideoPick v-if="videos.looking.value" :it="videos.looking.value" @sent="videos.sent" @close="videos.looking.value = null" />
     <MediaViewer v-if="viewing >= 0 && pics.length" :pics="pics" :start="viewing" :title="title" @close="viewing = -1" @locate="locate" />
     <MsgMenu v-if="menu" :anchor="menu.at" :note="menuNote" :react="acts && !menu.m.recalled" :mine-emoji="myEmoji(menu.m)" :reply="canQuote(menu.m)" :copy="canCopy(menu.m)"
       :recall="menu.all.some(recallable)" :items="menuItems(menu.m)"

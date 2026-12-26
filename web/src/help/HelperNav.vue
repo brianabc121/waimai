@@ -8,7 +8,8 @@
 import './helpStrings'
 import { computed } from 'vue'
 import { t } from '../i18n'
-import { helper, hidden, openPanel, platformOn, reopen, setTips } from './helper'
+import { helper, hidden, openPanel, platformOn } from './helper'
+import { reopen, setTips } from './acts'
 
 const props = defineProps<{ part: 'search' | 'row' | 'switch' }>()
 const mac = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent)

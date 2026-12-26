@@ -1,7 +1,7 @@
 // Two small helpers for requests whose answer may be late or lost
 // (docs/CODE_REVIEW_FIX_PLAN.md H08, H09, M14).
 
-function randomKey(): string {
+export function randomKey(): string {
   return globalThis.crypto?.randomUUID ? globalThis.crypto.randomUUID() : String(Date.now()) + Math.random().toString(16).slice(2)
 }
 
