@@ -113,6 +113,7 @@ func (s *Server) adminRoutes(admin *gin.RouterGroup) {
 	admin.GET("/metrics/errors", s.adminAPIErrors)
 	s.openAdminRoutes(admin)
 	s.partnerAdminRoutes(admin)
+	s.opsAdminRoutes(admin)
 	admin.GET("/worker", s.adminWorker)
 	admin.GET("/slow-queries", s.adminSlowQueries)
 	admin.GET("/jobs", s.adminListJobs)
