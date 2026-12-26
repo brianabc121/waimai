@@ -48,6 +48,8 @@ onMounted(() => load())
         <li v-if="no" data-testid="homes-only-no"><i :class="{ wait: !licenseChecked(no) }">{{ licenseChecked(no) ? '✓' : 'i' }}</i><span><b>{{ licenseText(no) }}</b>
           <small>{{ licenseChecked(no) ? t('fy.no_checked') : t('fy.no_waiting') }}
             <a v-if="no.url" :href="no.url" target="_blank" rel="noopener">{{ t('fy.no_check') }}</a></small></span></li>
+        <!-- what its visits said in 90 days (FY40) -->
+        <li v-if="out?.seen" data-testid="homes-only-seen"><i>✓</i><span><b>{{ out.seen.said ? t('fy.brand_seen', { n: out.seen.viewings, p: out.seen.same_pct }) : t('fy.brand_seen_none', { n: out.seen.viewings }) }}</b></span></li>
       </ul>
       <p v-if="b.intro_tr || b.intro" class="intro">{{ b.intro_tr || b.intro }}</p>
     </div>

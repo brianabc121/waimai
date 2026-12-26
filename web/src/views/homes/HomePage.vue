@@ -12,6 +12,7 @@
 // 第二批② (§23.6): 约看房 beside 聊一聊, 看过的人说, the yellow bar of 有人说
 // 已经租出了 ("还在租" for the lister, with a code), and for the lister the
 // wants nearby the home fits (FY44).
+// 第二批③ (§23.7): 分享 (link, QR, poster, its card) and 发到动态 once (FY18, FY29).
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { customer, loadCustomer, loginRoute } from '../../customer'
@@ -24,12 +25,13 @@ import { copyText } from '../../voids'
 import { wide } from '../../wide'
 import {
   HOUSE_MESSENGERS, HOUSE_REPORTS, chatHouse, deleteHouse, favHouse, feeText, homesError, houseDate, houseDay, houseMoney,
-  housePage, housePrice, houseShape, houseWhere, langLabel, licenseChecked, licenseText, monthly, moveText, phaseName, renewHouse, reportHouse, revealHouse,
+  houseToFeed, housePage, housePrice, houseShape, houseWhere, langLabel, licenseChecked, licenseText, monthly, moveText, phaseName, renewHouse, reportHouse, revealHouse,
   roleName, setHousePhase, type HouseDetail, type HouseLicense, type HouseNumber,
 } from '../../homes'
 import { storePath } from '../../site'
 import { answerWant, keepCode, keepHouse, moreError, saidText, sayGone, wantBudget, wantShape, wantsForHome, whenText, type HouseWant } from '../../homesMore'
 import HouseViewingSheet from './HouseViewingSheet.vue'
+import HomeShare from './HomeShare.vue'
 import VideoPlayer from '../../video/VideoPlayer.vue'
 import PlazaPage from '../plaza/PlazaPage.vue'
 
@@ -153,7 +155,23 @@ async function toggleFav() {
   d.fav = on
   try { await favHouse(d.code, on) } catch (e) { d.fav = !on; say(homesError(e)) }
 }
-async function share() { menu.value = false; await copyText(location.origin + '/homes/' + props.code); say(t('fy.copied')) }
+// 分享 (FY18) and 发到动态 once (FY29), with a line or none
+const sharing = ref(false)
+function share() { menu.value = false; sharing.value = true }
+const feeding = ref(false), feedWords = ref('')
+const canFeed = computed(() => !!mine.value && (h.value?.phase === 'open' || h.value?.phase === 'talking')
+  && (mine.value.status === 'published' || mine.value.status === 'pending'))
+async function toFeed() {
+  if (busy.value) return
+  busy.value = true
+  try {
+    const r = await houseToFeed(props.code, feedWords.value.trim())
+    feeding.value = false; feedWords.value = ''
+    await load()
+    say(t(r.status === 'published' ? 'fy.feed.done' : 'fy.feed.waiting'))
+  } catch (e) { say(homesError(e)) }
+  busy.value = false
+}
 async function sendReport() {
   if (!rp.value.reason) return
   try { await reportHouse(props.code, rp.value.reason, rp.value.note.trim()); reported.value = true; reporting.value = false; say(t('fy.rp.done')) } catch (e) { say(homesError(e)) }
@@ -247,6 +265,13 @@ const canRenew = computed(() => {
           <button v-if="h.phase === 'open' || h.phase === 'talking'" type="button" class="btn small" :disabled="busy" data-testid="home-off" @click="phase('off')">{{ t('fy.take_off') }}</button>
           <button type="button" class="btn small link bad" data-testid="home-delete" @click="remove">{{ t('fy.delete') }}</button>
         </div>
+        <div v-if="mine.post_id" class="feed-row"><router-link :to="`/p/${mine.post_id}`" class="lnk" data-testid="home-fed">📣 {{ t('fy.feed.see') }}</router-link></div>
+        <template v-else-if="canFeed">
+          <div v-if="route.query.unfed" class="banner small" data-testid="home-unfed">{{ t('fy.feed.failed') }}</div>
+          <button v-if="!feeding" type="button" class="btn small feed-b" data-testid="home-feed" @click="feeding = true">📣 {{ t('fy.feed.send') }}</button>
+          <div v-else class="feed-row"><input v-model="feedWords" maxlength="200" :placeholder="t('fy.feed.words_ph')" data-testid="home-feed-words" />
+            <button type="button" class="btn small primary" :disabled="busy" data-testid="home-feed-go" @click="toFeed">{{ t('fy.feed.go') }}</button></div>
+        </template>
         <template v-if="fits.length">
           <button type="button" class="btn link small fit-b" data-testid="home-fits" @click="fitsOpen = !fitsOpen">🔎 {{ t('fy.fit.n', { n: fits.length }) }} {{ fitsOpen ? '▴' : '▾' }}</button>
           <div v-if="fitsOpen" class="fits" data-testid="home-fits-list">
@@ -400,7 +425,7 @@ const canRenew = computed(() => {
 
     <div v-if="menu && h" class="sheet-mask" @click.self="menu = false">
       <div class="sheet hp-sheet" data-testid="home-menu-sheet">
-        <button type="button" class="it" data-testid="home-share" @click="share">{{ t('fy.share') }}</button>
+        <button type="button" class="it" data-testid="home-share" @click="share">{{ t('fy.sh.menu') }}</button>
         <template v-if="!mine && !ended">
           <span v-if="h.my_gone" class="it muted" data-testid="home-gone-said">{{ t('fy.g.said') }}</span>
           <button v-else type="button" class="it" data-testid="home-gone" @click="openGone">{{ t(monthly(h) ? 'fy.g.say' : 'fy.g.say_sale') }}</button>
@@ -420,6 +445,7 @@ const canRenew = computed(() => {
         <div class="sheet-foot"><button class="btn primary block" :disabled="!rp.reason" data-testid="home-report-send">{{ t('fy.rp.go') }}</button></div>
       </form>
     </div>
+    <HomeShare v-if="sharing && h" :h="h" @close="sharing = false" />
     <HouseViewingSheet v-if="viewing && h" :code="h.code" :view-times="h.view_times" @close="viewing = false" @done="viewed" />
     <div v-if="going && h" class="sheet-mask" @click.self="going = false">
       <div class="sheet hp-sheet" data-testid="home-gone-sheet">
@@ -449,6 +475,9 @@ const canRenew = computed(() => {
 .hp-ended { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; background: #f3ebe0; color: #6b5444; font-weight: 600; }
 .lnk { color: var(--red); font-weight: 400; }
 .hp-mine { display: grid; gap: 6px; border: 1.5px dashed #e3c9a3; }
+.hp-mine .feed-b { width: fit-content; }
+.hp-mine .feed-row { display: flex; gap: 8px; align-items: center; }
+.hp-mine .feed-row input { flex: 1; min-width: 0; font: inherit; font-size: 14px; border: 1px solid var(--line); border-radius: 10px; padding: 6px 10px; background: #fffaf2; }
 .hp-mine .st { display: flex; flex-wrap: wrap; gap: 8px; align-items: baseline; font-size: 14px; }
 .hp-mine .st b { color: #23784b; } .hp-mine .st b.pending { color: #a15c07; } .hp-mine .st b.folded, .hp-mine .st b.removed { color: var(--red); }
 .ops { display: flex; flex-wrap: wrap; gap: 8px; }
