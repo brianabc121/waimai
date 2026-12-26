@@ -82,7 +82,8 @@ func (s *Server) tgRoutes(api, auth, admin *gin.RouterGroup) {
 	admin.POST("/tg/refunds/:id/pay", s.adminPayTgRefund)
 	admin.POST("/tg/refunds/:id/reject", s.adminRejectTgRefund)
 	admin.POST("/tg/refunds/:id/revoke", s.adminRevokeTgRefund)
-	s.hqTgRoutes(auth) // the head office brands' plans (§18.7), tg_hq.go
+	s.hqTgRoutes(auth)      // the head office brands' plans (§18.7), tg_hq.go
+	s.tgcRoutes(api, admin) // 个人推广金 (docs/LISTING_ADS_DESIGN.md §8.2), tgc.go
 }
 
 func (s *Server) tgWallet(c *gin.Context) {
