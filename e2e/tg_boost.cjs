@@ -1,15 +1,18 @@
-// 推一推 第二批下 (docs/LISTING_ADS_DESIGN.md §20.5): a person promotes their
+// 推一推 第二批下 (docs/LISTING_ADS_DESIGN.md §20.5, §20.6): a person promotes their
 // own pram in 二手闲置 with their own 个人推广金. They list it with where
 // to meet, what it cost new and the month bought (TG84); on 我的 → 我的推广
 // they top up ₱100.00 by a transfer (the account, the amount, from which
-// account, the reference, a screenshot) and it waits for the platform; the
-// platform confirms it. On 我的闲置 the pram has 推一推: what people see,
+// account, the reference, a screenshot) and it waits for the platform; on
+// its page 个人推广金 → 确认充值 the platform opens the whole account it came
+// from and confirms it. On 我的闲置 the pram has 推一推: what people see,
 // how complete it is, ₱20.00 a day for a day at the bid suggested. Someone
 // else in Makati reads 附近 and sees it second of six, marked 广告 ⓘ,
 // whose why says the person who posted it pays and to report the listing on
 // its page; opens it, charged the floor (nobody next). On 我的推广 the owner
-// sees the click and the plan on. At the end the plan stops and the
-// platform's switches are as they were.
+// sees the click and the plan on, and appeals the click; the platform finds
+// the plan under 推一推 and the click under 点击, accepts the appeal, and the
+// ₱0.50 is back. At the end the plan stops and the platform's switches are
+// as they were.
 // Usage: BASE_URL=http://localhost:8080 DATABASE_URL=... node e2e/tg_boost.cjs   (needs seed data)
 const { chromium } = require('playwright')
 const { execFileSync } = require('node:child_process')
@@ -25,6 +28,7 @@ if (!process.env.DATABASE_URL) throw new Error('tg_boost.cjs ages the account an
 const sql = (q) => execFileSync('psql', [process.env.DATABASE_URL, '-Atc', q]).toString().trim()
 const browser = await chromium.launch()
 const errors = []
+let answer = ''
 // near the Makati demo store
 const HERE = { latitude: 14.5547, longitude: 121.0244 }
 async function open(viewport, init) {
@@ -34,7 +38,8 @@ async function open(viewport, init) {
   const page = await ctx.newPage()
   page.on('pageerror', e => errors.push(`pageerror: ${e.message}`))
   page.on('console', m => { if (m.type() === 'error' && !/favicon|Failed to load resource/.test(m.text())) errors.push(`console: ${m.text()}`) })
-  page.on('dialog', d => d.accept())
+  // a prompt is answered with what the step set (answer)
+  page.on('dialog', d => d.type() === 'prompt' ? d.accept(answer) : d.accept())
   return page
 }
 const step = (s) => console.log('✓ ' + s)
@@ -207,7 +212,20 @@ try {
   await waiting.waitFor()
   expect((await text(seller, tid('tb-topup-waiting'))).includes('₱100'), true, 'the transfer waits for the platform')
   const topup = await waiting.getAttribute('data-id')
-  await adminApi('POST', `/admin/tgc/topups/${topup}/confirm`, { amount: 0, note: '' }, { 'Idempotency-Key': `e2e-tg-boost-${stamp}` })
+  // the platform: 个人推广金 → 确认充值, the account it came from, confirmed as said
+  await admin.goto(BASE + '/admin/tgc?tab=topups')
+  const prow = `${tid('atgc-topup')}[data-id="${topup}"]`
+  await admin.waitForSelector(`${prow}[data-status=submitted]`)
+  expect((await text(admin, prow)).includes('•••• 0123'), true, 'the account\'s last four')
+  await admin.click(`${prow} ${tid('atgc-p-payer')}`)
+  await admin.waitForSelector(`${prow} ${tid('atgc-p-payer-is')}:has-text("GCash 0917 555 0123")`)
+  await admin.click(`${prow} ${tid('atgc-p-confirm')}`)
+  await admin.waitForSelector(tid('atgc-p-sheet'))
+  expect(await admin.inputValue(tid('atgc-p-amount')), '100', 'what they said, to begin with')
+  await shot(admin, 'tg-boost-02b-confirm')
+  await admin.click(tid('atgc-p-do'))
+  await admin.waitForSelector(tid('atgc-p-sheet'), { state: 'detached' })
+  await admin.waitForSelector(tid('atgc-notice'))
   await seller.reload()
   await seller.waitForSelector(tid('tb-wallet'))
   expect(/^₱100(\.00)?$/.test(await text(seller, tid('tb-available'))), true, 'confirmed: ₱100.00 to promote with')
@@ -282,6 +300,38 @@ try {
   expect((await text(seller, tid('tb-click'))).includes('₱0.50'), true, 'at the floor')
   await shot(seller, 'tg-boost-06-clicks')
   step('我的推广 lists the click at ₱0.50 and the plan on')
+
+  // ---- the appeal: the platform gives the click back ----
+  answer = '是我自己的另一个手机点的'
+  await seller.click(`${tid('tb-click')} ${tid('tb-click-appeal-go')}`)
+  await seller.waitForSelector(`${tid('tb-click')} ${tid('tb-click-appeal')}`)
+  await admin.goto(BASE + `/admin/tgc?tab=boosts`)
+  const brow = `${tid('atgcb-boost')}[data-customer="${me}"][data-status=on]`
+  await admin.waitForSelector(brow)
+  expect((await text(admin, brow)).includes(title), true, 'the platform sees the plan')
+  await admin.click(`${brow} ${tid('atgcb-b-clicks')}`)
+  await admin.waitForSelector(`${tid('atgcb-click')}[data-charged="1"]`)
+  expect((await text(admin, tid('atgcb-click'))).includes('1.10'), true, 'the click with its quality')
+  await admin.click(tid('atgc-tab-appeals'))
+  const arow = tid('atgcb-appeal')
+  await admin.waitForSelector(`${arow}[data-status=asked]:has-text("另一个手机")`)
+  await shot(admin, 'tg-boost-07-appeal')
+  answer = '核实了，退给你'
+  await admin.click(`${arow}:has-text("另一个手机") ${tid('atgcb-a-ok')}`)
+  await admin.waitForSelector(tid('atgcb-notice'))
+  await admin.click(`${tid('atgcb-a-st-backed')}`)
+  await admin.waitForSelector(`${arow}[data-status=backed]:has-text("另一个手机")`)
+  await admin.goto(BASE + '/admin/tgc')
+  await admin.fill(tid('atgc-q'), sql(`SELECT right(phone, 7) FROM customers WHERE id = ${me}`))
+  await admin.click(tid('atgc-go'))
+  const wrow = `${tid('atgc-wallet')}[data-customer="${me}"]`
+  await admin.waitForSelector(wrow)
+  expect(/₱100(\.00)?$/.test(await text(admin, `${wrow} ${tid('atgc-available')}`)), true, 'the platform sees ₱100.00 again')
+  await seller.reload()
+  await seller.waitForSelector(tid('tb-click'))
+  expect((await text(seller, tid('tb-click'))).includes('核实了'), true, 'the answer, on the click')
+  expect(/^₱100(\.00)?$/.test(await text(seller, tid('tb-available'))), true, 'the ₱0.50 is back')
+  step('the click is appealed; the platform finds the plan and the click, accepts it and the ₱0.50 is back')
 
   // ---- it stops ----
   await seller.goto(BASE + `/me/promote/boost?kind=market&ref=${id}`)
