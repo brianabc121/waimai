@@ -18,7 +18,9 @@ export interface OpsAccount {
 }
 export interface OpsRules {
   max: number; city_max: number; comment_day: number; comment_city_day: number; comment_gap: number; comment_post: number
-  follow_day: number; follow_max: number; read: number; write: number; running: number; daily: number; off: boolean
+  follow_day: number; follow_max: number; read: number; write: number; running: number; daily: number
+  post_day: number; city_post_day: number; cap_from: number; cap_share: number; cap_info: number
+  check_first: number; check_share: number; check_day: number; off: boolean
 }
 export interface OpsAction {
   id: number; at: string; key_id?: number; key_name?: string; admin_name?: string; account_id?: number; account?: string; action: string
@@ -30,6 +32,8 @@ export const opsRuleRows: { k: Exclude<keyof OpsRules, 'off'>; min: number; max:
   { k: 'comment_day', min: 0, max: 200 }, { k: 'comment_city_day', min: 0, max: 2000 }, { k: 'comment_gap', min: 0, max: 3600 }, { k: 'comment_post', min: 0, max: 10 },
   { k: 'follow_day', min: 0, max: 200 }, { k: 'follow_max', min: 0, max: 5000 },
   { k: 'read', min: 1, max: 100 }, { k: 'write', min: 1, max: 50 }, { k: 'running', min: 1, max: 20 }, { k: 'daily', min: 100, max: 1000000 },
+  { k: 'post_day', min: 0, max: 50 }, { k: 'city_post_day', min: 0, max: 500 }, { k: 'cap_from', min: 1, max: 10000 }, { k: 'cap_share', min: 0, max: 100 },
+  { k: 'cap_info', min: 1, max: 10000 }, { k: 'check_first', min: 0, max: 100 }, { k: 'check_share', min: 0, max: 100 }, { k: 'check_day', min: 0, max: 50 },
 ]
 
 extend({
@@ -127,5 +131,12 @@ extend({
   'ad.ops.r.follow_day': ['每个运营号每天最多关注', 'Follows an account a day'], 'ad.ops.r.follow_max': ['每个运营号最多关注', 'Follows an account, at most'],
   'ad.ops.r.read': ['读：每秒几次', 'Reads a second'], 'ad.ops.r.write': ['写：每秒几次', 'Writes a second'],
   'ad.ops.r.running': ['同时在跑几个请求', 'Requests at once'], 'ad.ops.r.daily': ['每天最多几次', 'Calls a day'],
+  'ad.ops.r.g_posts': ['发动态', 'Posts'], 'ad.ops.r.g_checks': ['运营内容抽查', 'Checks before posts go out'],
+  'ad.ops.r.post_day': ['每个运营号每天最多发', 'Posts an account a day'], 'ad.ops.r.city_post_day': ['每个城市每天最多（所有运营号）', 'Posts a city a day (all accounts)'],
+  'ad.ops.r.cap_from': ['真实动态每天达到几条后，城市上限改按比例', 'Real posts a day from which the city’s number goes by share'],
+  'ad.ops.r.cap_share': ['那时上限是真实动态的百分之几', 'Then: per cent of the real posts'],
+  'ad.ops.r.cap_info': ['真实动态每天达到几条后，只发信息类', 'Real posts a day from which accounts write information only'],
+  'ad.ops.r.check_first': ['每个批量任务前几条先审', 'First items of a batch checked'], 'ad.ops.r.check_share': ['之后随机抽查百分之几', 'Then per cent checked at random'],
+  'ad.ops.r.check_day': ['单条发的每把密钥每天前几条先审', 'First single posts of a key a day checked'],
   'ad.ops.r.foot': ['服务器忙时运营密钥第一个让路（p95 超过 500 毫秒先拒运营密钥）。', 'When the server is busy ops keys are the first refused (p95 over 500 ms).'],
 })

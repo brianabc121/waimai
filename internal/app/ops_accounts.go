@@ -53,13 +53,28 @@ type OpsRules struct {
 	Write   int `json:"write"`
 	Running int `json:"running"`
 	Daily   int `json:"daily"`
+	// posts (YY39, YY99): an account's a day; a city's (every account's) a
+	// day while its real posts are fewer than CapFrom a day (the 7 days
+	// before), then CapShare per cent of them; from CapInfo real ones a day
+	// only information
+	PostDay     int `json:"post_day"`
+	CityPostDay int `json:"city_post_day"`
+	CapFrom     int `json:"cap_from"`
+	CapShare    int `json:"cap_share"`
+	CapInfo     int `json:"cap_info"`
+	// 运营内容抽查 (YY23): a job's first, one in so many hundred after, a
+	// key's first single posts of the day
+	CheckFirst int `json:"check_first"`
+	CheckShare int `json:"check_share"`
+	CheckDay   int `json:"check_day"`
 	// Off: every write of every key is refused for now (YY102 紧急开关)
 	Off bool `json:"off"`
 }
 
 func defaultOpsRules() OpsRules {
 	return OpsRules{Max: 200, CityMax: 10, CommentDay: 30, CommentCityDay: 100, CommentGap: 10, CommentPost: 3, FollowDay: 50,
-		FollowMax: 2000, Read: 10, Write: 2, Running: 3, Daily: 50000}
+		FollowMax: 2000, Read: 10, Write: 2, Running: 3, Daily: 50000, PostDay: 5, CityPostDay: 20, CapFrom: 20, CapShare: 30, CapInfo: 100,
+		CheckFirst: 10, CheckShare: 5, CheckDay: 5}
 }
 
 func readOpsRules(ctx context.Context, q Querier) (OpsRules, error) {
@@ -88,7 +103,10 @@ func (a *App) AdminSaveOpsRules(ctx context.Context, actor AdminActor, r OpsRule
 	}{{r.Max, "max", 0, 1000}, {r.CityMax, "city_max", 0, 100}, {r.CommentDay, "comment_day", 0, 200},
 		{r.CommentCityDay, "comment_city_day", 0, 2000}, {r.CommentGap, "comment_gap", 0, 3600}, {r.CommentPost, "comment_post", 0, 10},
 		{r.FollowDay, "follow_day", 0, 200}, {r.FollowMax, "follow_max", 0, 5000}, {r.Read, "read", 1, 100}, {r.Write, "write", 1, 50},
-		{r.Running, "running", 1, 20}, {r.Daily, "daily", 100, 1000000}} {
+		{r.Running, "running", 1, 20}, {r.Daily, "daily", 100, 1000000}, {r.PostDay, "post_day", 0, 50},
+		{r.CityPostDay, "city_post_day", 0, 500}, {r.CapFrom, "cap_from", 1, 10000}, {r.CapShare, "cap_share", 0, 100},
+		{r.CapInfo, "cap_info", 1, 10000}, {r.CheckFirst, "check_first", 0, 100}, {r.CheckShare, "check_share", 0, 100},
+		{r.CheckDay, "check_day", 0, 50}} {
 		if n.v < n.min || n.v > n.max {
 			return r, OpenFieldError(n.name, fmt.Sprintf("between %d and %d", n.min, n.max))
 		}

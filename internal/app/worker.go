@@ -543,9 +543,10 @@ func (w *Worker) tickSlow(ctx context.Context) {
 		w.runTask(ctx, "stock_alerts", a.StockAlerts)
 		// and the platforms' customers' numbers and doors, kept to deliver
 		// their orders, hidden once those are 30 days over
-		// (and the record of the ops keys: two years, their refs 90 days; docs/OPS_API_DESIGN.md §13)
+		// (and the record of the ops keys: two years, their refs 90 days; what came
+		// from a source whose licence ended put away; docs/OPS_API_DESIGN.md §13, YY94)
 		w.runTask(ctx, "open_api_roll", taskSteps(func(ctx context.Context) (int, error) { return 0, a.RollOpenStats(ctx) }, a.MaskPushContacts,
-			a.RollOpsActions))
+			a.RollOpsActions, a.RollOpsSources))
 		w.runTask(ctx, "open_key_remind", a.RemindOpenKeys)
 		w.runTask(ctx, "yp_sweep", a.SweepYp)
 		w.lastCleanup = time.Now()

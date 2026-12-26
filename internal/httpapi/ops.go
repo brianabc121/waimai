@@ -73,6 +73,12 @@ func (s *Server) opsRoutes(r *gin.Engine) {
 	// commenting (YY27–YY33)
 	s.opsHandle(g, "POST", "/posts/:id/comments", classWrite, "comment", "Write a comment as an account", s.opsComment)
 	s.opsHandle(g, "DELETE", "/comments/:id", classWrite, "comment", "Take down a comment of an account", s.opsDeleteComment)
+	// posting (YY34–YY48, §13)
+	s.opsHandle(g, "GET", "/sources", classRead, "post", "The sources a post may name now", s.opsSources)
+	s.opsHandle(g, "GET", "/plazas/:id/today", classRead, "post", "How many posts the accounts wrote in a city today, and may", s.opsCityToday)
+	s.opsHandle(g, "POST", "/posts", classWrite, "post", "Write a post as an account; publish_at puts it off", s.opsCreatePost)
+	s.opsHandle(g, "PATCH", "/posts/:id", classWrite, "post", "Change the words of a post of an account", s.opsEditPost)
+	s.opsHandle(g, "DELETE", "/posts/:id", classWrite, "post", "Take down a post of an account", s.opsDeletePost)
 }
 
 func opsKeyOf(c *gin.Context) *app.OpsKey {
@@ -467,6 +473,58 @@ func (s *Server) opsDeleteComment(c *gin.Context) {
 	ok(c, s.App.OpsDeleteComment(c, opsKeyOf(c), id))
 }
 
+func (s *Server) opsSources(c *gin.Context) {
+	l, err := s.App.OpsSources(c, false)
+	reply(c, gin.H{"sources": l}, err)
+}
+
+func (s *Server) opsCityToday(c *gin.Context) {
+	id, ok := idParam(c, "id")
+	if !ok {
+		return
+	}
+	d, err := s.App.OpsCityToday(c, id)
+	reply(c, gin.H{"today": d}, err)
+}
+
+func (s *Server) opsCreatePost(c *gin.Context) {
+	var in app.OpsPostIn
+	if !bind(c, &in) {
+		return
+	}
+	saved, err := s.App.OpsCreatePost(c, opsKeyOf(c), in)
+	if err != nil {
+		fail(c, err)
+		return
+	}
+	status := http.StatusCreated
+	if saved.Existing {
+		status = http.StatusOK
+	}
+	c.JSON(status, gin.H{"post": saved})
+}
+
+func (s *Server) opsEditPost(c *gin.Context) {
+	id, ok := idParam(c, "id")
+	if !ok {
+		return
+	}
+	var in app.OpsPostPatch
+	if !bind(c, &in) {
+		return
+	}
+	saved, err := s.App.OpsEditPost(c, opsKeyOf(c), id, in)
+	reply(c, gin.H{"post": saved}, err)
+}
+
+func (s *Server) opsDeletePost(c *gin.Context) {
+	id, found := idParam(c, "id")
+	if !found {
+		return
+	}
+	ok(c, s.App.OpsDeletePost(c, opsKeyOf(c), id))
+}
+
 // opsLang is the language the key reads in: ?lang=, else Chinese.
 func opsLang(c *gin.Context) string {
 	if l := c.Query("lang"); app.IsLang(l) {
@@ -491,6 +549,62 @@ func (s *Server) opsAdminRoutes(admin *gin.RouterGroup) {
 	admin.GET("/ops/actions", s.adminOpsActions)
 	admin.GET("/ops/rules", s.adminOpsRules)
 	admin.PUT("/ops/rules", s.adminSaveOpsRules)
+	admin.GET("/ops/sources", s.adminOpsSources)
+	admin.POST("/ops/sources", s.adminSaveOpsSource)
+	admin.PUT("/ops/sources/:sid", s.adminSaveOpsSource)
+	admin.POST("/ops/sources/:sid/:action", s.adminOpsSourceOff) // off, on
+	admin.GET("/ops/posts", s.adminOpsPosts)
+	admin.GET("/ops/plazas/:pid/today", s.adminOpsCityToday)
+}
+
+func (s *Server) adminOpsSources(c *gin.Context) {
+	l, err := s.App.OpsSources(c, true)
+	reply(c, gin.H{"sources": l, "kinds": app.OpsSourceKinds, "uses": app.OpsSourceUses}, err)
+}
+
+func (s *Server) adminSaveOpsSource(c *gin.Context) {
+	var id int64
+	if c.Param("sid") != "" {
+		var ok bool
+		if id, ok = idParam(c, "sid"); !ok {
+			return
+		}
+	}
+	var in app.OpsSourceInput
+	if !bind(c, &in) {
+		return
+	}
+	src, err := s.App.AdminSaveOpsSource(c, adminActor(c), id, in)
+	reply(c, gin.H{"source": src}, err)
+}
+
+func (s *Server) adminOpsSourceOff(c *gin.Context) {
+	id, ok := idParam(c, "sid")
+	if !ok {
+		return
+	}
+	action := c.Param("action")
+	if action != "off" && action != "on" {
+		fail(c, app.ErrNotFound)
+		return
+	}
+	src, err := s.App.AdminOpsSourceOff(c, adminActor(c), id, action == "off")
+	reply(c, gin.H{"source": src}, err)
+}
+
+func (s *Server) adminOpsPosts(c *gin.Context) {
+	l, more, err := s.App.AdminOpsPosts(c, app.OpsPostFilter{AccountID: queryInt(c, "account_id"), KeyID: queryInt(c, "key_id"),
+		PlazaID: queryInt(c, "plaza_id"), SourceID: queryInt(c, "source_id"), Status: c.Query("status"), Offset: int(queryInt(c, "offset"))})
+	reply(c, gin.H{"posts": l, "more": more}, err)
+}
+
+func (s *Server) adminOpsCityToday(c *gin.Context) {
+	id, ok := idParam(c, "pid")
+	if !ok {
+		return
+	}
+	d, err := s.App.OpsCityToday(c, id)
+	reply(c, gin.H{"today": d}, err)
 }
 
 func (s *Server) adminOpsKeys(c *gin.Context) {

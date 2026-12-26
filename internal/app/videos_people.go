@@ -273,7 +273,8 @@ func heldBy(ctx context.Context, q Querier, rules CommunityRules, w *writerState
 		return "dupe", nil
 	case strict:
 		return "strict", nil
-	case w.level(rules) == "limited" || w.posts-counted < rules.NewHeld || w.heldNoOrder(rules):
+	// an account of the platform is not new (docs/OPS_API_DESIGN.md YY23)
+	case w.level(rules) == "limited" || !w.ops && w.posts-counted < rules.NewHeld || w.heldNoOrder(rules):
 		return "prereview", nil
 	}
 	return "", nil
@@ -421,6 +422,14 @@ func (a *App) customerPostOut(ctx context.Context, tx pgx.Tx, rules CommunityRul
 		return "", err
 	}
 	srcs = append(srcs, more...)
+	// one of an account's picked for a person's look (docs/OPS_API_DESIGN.md YY23)
+	why, err := opsHeldFor(ctx, tx, postID)
+	if err != nil {
+		return "", err
+	}
+	if why != "" {
+		srcs = append(srcs, "ops_check")
+	}
 	status := "published"
 	switch {
 	case len(srcs) > 0:
