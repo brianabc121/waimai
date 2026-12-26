@@ -26,25 +26,44 @@ export interface PostComment {
 export interface PostAction { id: number; kind: string; rule: number; at: string; appeal: string; appeal_until?: string; note?: string }
 // what a city saw of a post: its own city (home), or one that reads it from afar, km from its middle (now: at this time)
 export interface HeatCity { id: number; name: string; home?: boolean; now?: boolean; km?: number; views: number; opens: number; enters: number }
-// how far a store's post is read (docs/PLAZA_HEAT_DESIGN.md §8): the tier its
-// heat reached, the heat missing to the next, in how many cities from afar
-// (all: its whole country; pick: by the platform's hand), and why it stays in
-// its city when it does
-export interface PostReach { tier: number; next?: number; city_n: number; all?: boolean; pick?: boolean; stay?: HeatStay; cities: HeatCity[] }
+// how far a store's post is read (docs/PLAZA_HEAT_DESIGN.md §8, 热度 2.0:
+// docs/PLAZA_RECO_DESIGN.md §7.4): the tier its heat reached, the heat and the
+// people missing to the next, in how many cities from afar (all: its whole
+// country; world: abroad too; pick: by the platform's hand), why it stays in
+// its city when it does, and whether the readers further away sent it back a tier
+export interface PostReach { tier: number; next?: number; next_people?: number; city_n: number; all?: boolean; world?: boolean; pick?: boolean; stay?: HeatStay; back?: boolean; cities: HeatCity[] }
 export type HeatStay = '' | 'off' | 'topic' | 'wait' | 'reports' | 'held' | 'local' | 'gamed'
 export const HEAT_ACTIONS = ['reach_hold', 'reach_local', 'heat_gamed']
 // how far a post of one's own is read, in words: its tier and the cities, or
 // its own city and what is missing; second, why it stays (社区记录 and the store's list)
-export function reachWords(r: { tier?: number; next?: number; home?: string; cities?: string[]; city_n?: number; all?: boolean; pick?: boolean; stay?: HeatStay }): { where: string; note: string } {
+export function reachWords(r: { tier?: number; next?: number; next_people?: number; home?: string; cities?: string[]; city_n?: number; all?: boolean; world?: boolean; pick?: boolean; stay?: HeatStay; back?: boolean }): { where: string; note: string } {
   const tier = r.tier ?? 0, n = r.city_n ?? 0
   const head = r.pick ? t('fd.ht.pick') : tier > 0 ? t('fd.ht.tier', { n: tier }) : ''
   const list = (r.cities ?? []).join(t('fd.ht.sep'))
-  const reach = r.all ? t('fd.ht.all')
+  const reach = r.world ? t('fd.ht.world') : r.all ? t('fd.ht.all')
     : n > 0 ? (n > (r.cities ?? []).length ? t('fd.ht.cities_n', { list, n }) : t('fd.ht.cities', { list }))
     : (tier > 0 || r.pick) && !r.stay ? t('fd.ht.no_city')
     : r.home ? t('fd.ht.home', { city: r.home }) : t('fd.ht.home0')
-  const note = r.stay ? t('fd.ht.stay.' + r.stay) : (r.next ?? 0) > 0 ? t('fd.ht.next', { tier: tier + 1, n: r.next ?? 0 }) : ''
+  // what the next tier still asks for: of heat, of people, or both
+  const heat = r.next ?? 0, people = r.next_people ?? 0
+  const note = r.stay ? t('fd.ht.stay.' + r.stay)
+    : r.back ? t('fd.ht.back')
+    : heat > 0 && people > 0 ? t('fd.ht.next_both', { tier: tier + 1, n: heat, p: people })
+    : heat > 0 ? t('fd.ht.next', { tier: tier + 1, n: heat })
+    : people > 0 ? t('fd.ht.next_people', { tier: tier + 1, n: people }) : ''
   return { where: [head, reach].filter(Boolean).join(' · '), note }
+}
+// What a heat is made of, for its writer (RC34): the kinds in a row, people
+// each. A short comment is a comment; a comment the writer answered is no
+// other person, and who said 不感兴趣 is not theirs to count.
+export const MY_HEAT_KINDS = ['open', 'read', 'like', 'save', 'comment', 'share', 'follow'] as const
+export function heatParts(lines: { kind: string; people: number }[] | undefined): { kind: string; people: number }[] {
+  const n: Record<string, number> = {}
+  for (const l of lines ?? []) {
+    const k = l.kind === 'comment_short' ? 'comment' : l.kind
+    n[k] = (n[k] ?? 0) + l.people
+  }
+  return MY_HEAT_KINDS.filter(k => n[k] > 0).map(k => ({ kind: k, people: n[k] }))
 }
 export interface FeedPost {
   id: number; author: PostFace; body: string; lang: string; media: PostMedia[]; cards: CardView[]; status: string
@@ -62,6 +81,8 @@ export interface FeedPost {
   // platform's hand ("平台推荐"), and marks every post of the tab "热门";
   // far_head: the first of those under the line "外地热门"
   far?: boolean; hot?: 'hot' | 'pick'; far_head?: boolean
+  // rising: its heat is half as much again as some hours ago (the card's small arrow, RC32)
+  rising?: boolean
   // in the plaza's list: the city of the address where it is, and how far in whole km, 0 within one (PLAZA_RADIUS_DESIGN §6.3)
   area?: string; km?: number
   // a store's post to some of its fans' groups only, and (the store's own list) which (PROFILE_MOMENTS_DESIGN §7.4)
@@ -143,13 +164,18 @@ export const report = (kind: 'post' | 'comment' | 'news_comment', id: number, re
 export const myCommunity = () => get<CommunityMe>('/customer/community')
 export const joinCommunity = (nickname: string, ageMin = 0) => post<CommunityMe>('/customer/community/join', { age_ok: true, rules_ok: true, nickname, age_min: ageMin })
 export const myActions = () => get<{ actions: ModAction[] }>('/customer/community/actions')
-// the heat of my posts in the plaza (docs/PLAZA_HEAT_DESIGN.md §8); of each post: the
-// tier its heat reached, the heat missing to the next, its own city, the
-// first cities that read it from afar (city_n of them; all: its whole
-// country; pick: by the platform's hand), and why it stays in its city
+// the heat of my posts in the plaza (docs/PLAZA_HEAT_DESIGN.md §8, 热度 2.0:
+// docs/PLAZA_RECO_DESIGN.md §11); of each post: the tier its heat reached,
+// the heat and the people missing to the next, its own city, the first
+// cities that read it from afar (city_n of them; all: its whole country;
+// world: abroad too; pick: by the platform's hand), why it stays in its
+// city, whether readers further away sent it back a tier, how it does
+// against posts of its kind (vs: in three words, no number, RC73), what its
+// heat is made of and how many people did more than look
 export interface MyHeatPost { id: number; body: string; thumb?: string; at: string; heat: number; likes: number; comments: number
-  tier?: number; next?: number; home?: string; cities?: string[]; city_n?: number; all?: boolean; pick?: boolean; stay?: HeatStay }
-export interface MyHeat { posts: MyHeatPost[]; points: Record<string, number>; days: number; far_ok: boolean }
+  tier?: number; next?: number; next_people?: number; home?: string; cities?: string[]; city_n?: number; all?: boolean; world?: boolean; pick?: boolean; stay?: HeatStay
+  back?: boolean; vs?: '' | 'more' | 'same' | 'less'; lines?: { kind: string; people: number }[]; people?: number }
+export interface MyHeat { posts: MyHeatPost[]; points: Record<string, number>; days: number; half_hours: number; far_ok: boolean }
 export const myHeat = () => get<MyHeat>('/customer/community/heat')
 export const appealMine = (id: number, text: string) => post(`/customer/community/actions/${id}/appeal`, { text })
 export const avatarOf = (f: PostFace) => f.kind === 'brand' ? f.logo ?? '' : f.avatar && f.handle ? `/api/v1/people/${f.handle}/avatar` : ''
@@ -309,13 +335,13 @@ extend({
   'fd.me_none': ['没有处理记录', 'Nothing here'],
   // the heat of my posts (docs/PLAZA_HEAT_DESIGN.md §8)
   'fd.ht.title': ['我的动态热度', 'The heat of my posts'],
-  'fd.ht.sub': ['最近 30 天发到广场的动态。热度按最近 {days} 天点赞、评论、分享和点开的人数算，每人只算一次，大约每 5 分钟更新；热度不能花钱买。',
-    'Your posts in the plaza of the last 30 days. The heat counts the people who liked, commented on, shared and opened a post in the last {days} days, each of them once, and is worked out about every 5 minutes. It cannot be bought.'],
+  'fd.ht.sub': ['最近 30 天发到广场的动态。热度看最近 {days} 天有多少人点开、认真看、点赞、收藏、评论、分享和关注你，越新越值钱；看到的人里愿意互动的越多，热度越高。每人每种只算一次，大约每 5 分钟更新；热度不能花钱买。',
+    'Your posts in the plaza of the last 30 days. The heat counts the people who opened, read, liked, saved, commented on or shared a post, or followed you from it, in the last {days} days: the more recent, the more it counts, and the larger the share of readers who did something, the higher the heat. Each person counts once for each, and it is worked out about every 5 minutes. It cannot be bought.'],
   'fd.ht.heat': ['热度 {n}', 'Heat {n}'],
   'fd.ht.nums': ['{likes} 赞 · {comments} 评论', '{likes} likes · {comments} comments'],
   'fd.ht.none': ['最近 30 天没有发到广场的动态', 'No posts in the plaza in the last 30 days'],
   // read in cities further away (§8): the tier, where, and why not
-  'fd.ht.far_sub': ['热度到了档位，附近城市的广场也能看到你的动态。', 'Once its heat reaches a tier, the plazas of cities nearby show your post too.'],
+  'fd.ht.far_sub': ['热度到了档位，周边城市、全国，甚至各地读得懂的人也能看到你的动态。', 'Once its heat reaches a tier, your post is shown in cities nearby, across the country, and even to readers of its language everywhere.'],
   'fd.ht.tier': ['第 {n} 档', 'Tier {n}'], 'fd.ht.pick': ['平台推荐', 'Featured'],
   'fd.ht.cities': ['{list}也能看到', 'Also shown in {list}'],
   'fd.ht.cities_n': ['{list}等 {n} 个城市也能看到', 'Also shown in {list} and more, {n} cities in all'],
@@ -323,6 +349,17 @@ extend({
   'fd.ht.no_city': ['这个范围里暂时没有别的城市', 'No other city within its range yet'],
   'fd.ht.home': ['只在{city}', 'In {city} only'], 'fd.ht.home0': ['只在本城', 'In its own city only'],
   'fd.ht.next': ['离第 {tier} 档还差 {n}', '{n} more to tier {tier}'],
+  // 热度 2.0 (docs/PLAZA_RECO_DESIGN.md §11): the furthest tier, what the next one asks for, and what the heat is made of
+  'fd.ht.world': ['各地读得懂的人都能看到', 'Shown to readers of its language everywhere'],
+  'fd.ht.next_people': ['离第 {tier} 档还差 {n} 人互动', '{n} more people to tier {tier}'],
+  'fd.ht.next_both': ['离第 {tier} 档：热度还差 {n}，还差 {p} 人互动', 'To tier {tier}: {n} more heat and {p} more people'],
+  'fd.ht.back': ['更远的读者互动不多，回到上一档的范围（不是处罚）', 'Readers further away did little with it, so it is back to the tier before (not a penalty)'],
+  'fd.ht.vs.more': ['比同类动态更受欢迎', 'Doing better than similar posts'],
+  'fd.ht.vs.same': ['和同类动态差不多', 'About the same as similar posts'],
+  'fd.ht.vs.less': ['看到的人不少，互动的不多', 'Seen by many, but few did anything with it'],
+  'fd.ht.people': ['{n} 人互动', '{n} people engaged'],
+  'fd.ht.k.open': ['点开', 'Opened'], 'fd.ht.k.read': ['认真看', 'Read'], 'fd.ht.k.like': ['点赞', 'Liked'], 'fd.ht.k.save': ['收藏', 'Saved'],
+  'fd.ht.k.comment': ['评论', 'Commented'], 'fd.ht.k.share': ['分享', 'Shared'], 'fd.ht.k.follow': ['关注', 'Followed'],
   'fd.ht.stay.off': ['你关了“热门时让更远的城市看到”', 'You switched off "Let cities further away see my hot posts"'],
   'fd.ht.stay.topic': ['这个话题只在本城显示', 'Posts of this topic stay in their own city'],
   'fd.ht.stay.wait': ['热度够了，平台看过以后再放到更远的城市', 'Hot enough; it goes further once the platform has looked at it'],

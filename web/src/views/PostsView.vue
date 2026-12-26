@@ -141,7 +141,8 @@ const cityOpen = ref(0)
 function reachOf(p: FeedPost) {
   const r = p.reach!
   const far = r.cities.filter(c => c.now)
-  return reachWords({ tier: r.tier, next: r.next, home: r.cities.find(c => c.home)?.name, cities: far.slice(0, 3).map(c => c.name), city_n: r.city_n, all: r.all, pick: r.pick, stay: r.stay })
+  return reachWords({ tier: r.tier, next: r.next, next_people: r.next_people, home: r.cities.find(c => c.home)?.name, cities: far.slice(0, 3).map(c => c.name), city_n: r.city_n,
+    all: r.all, world: r.world, pick: r.pick, stay: r.stay, back: r.back })
 }
 
 // ---- the comments drawer ----

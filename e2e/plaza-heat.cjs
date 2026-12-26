@@ -1,36 +1,47 @@
-// The heat of posts in the plaza in a real browser (docs/PLAZA_HEAT_DESIGN.md):
-// the heat is worked out and shown, and hot posts are read in a city further
-// away. There is no switch over it (brian, 2026-12-26): the rules page says
-// so where the switch was. A customer writes in Makati's plaza; two new customers like it,
-// comment and pass it on, one of them with "复制链接" on the post's page.
-// By hand: a new customer counts for half a person, so each brings
-// 0.5 (like) + 1.5 (comment) + 1 (share) + 0.1 (open) = 3.1; two, 6.2: heat 6.
-// The platform's "推荐和热度": no switch on the page; the first tier
-// lowered to 5 on the page says "有没保存的改动", "试算" lists the post among
-// those that would reach a tier, the numbers are saved and noted; "现在重算"
-// and "热门动态" lists the post at 6 in tier 1, its heat taken apart kind by
-// kind. The writer reads the 6 in "社区记录". The store's own post, liked by
-// both, shows 热度 1 in its list.
+// The heat of posts in the plaza in a real browser (热度 2.0,
+// docs/PLAZA_RECO_DESIGN.md §7, on the pages of docs/PLAZA_HEAT_DESIGN.md):
+// the heat is the points of what people did times a quality factor, and hot
+// posts are read further away: nearby, the whole country, everywhere. There
+// is no switch over it (brian, 2026-12-26).
+// A customer writes in Makati's plaza; two new customers like it, comment
+// and pass it on, one of them with "复制链接" on the post's page. By hand: a
+// new customer counts for half a person, so each brings
+// 0.5 (like) + 1.5 (comment) + 1 (share) + 0.1 (open) = 3.1; two, 6.2 points.
+// Fewer than 30 people met it, so the quality factor is 1: heat 6.
+// The platform's "推荐和热度": no switch on the page; the table is 周边 ·
+// 全国 · 各地, each starting where the night worked it out (30 · 80 · 200 on a
+// new platform). The first tier set to a heat of 5 and 2 people on the page
+// says "有没保存的改动"; "试算" lists the post among those that would reach a
+// tier and, against the rules as saved, as one that would rise; the numbers
+// are saved and noted; "现在重算" and "热门动态" lists the post at 6 in tier 1,
+// its heat taken apart kind by kind, the points, the factor and what the
+// next tier asks for. The writer reads the 6 in "社区记录" with what it is
+// made of. The store's own post, liked by both, shows 热度 1 in its list.
 // Then a second city 150 km north (Quezon City taken out of Makati, its
 // middle moved), and the platform saves the first tier 200 km further and a
-// comment worth 20: the post is 1 + 20 + 2 + 0.2 = 23. Both
+// comment worth 20: the post is 1 + 20 + 2 + 0.2 = 23.2, heat 23. Both
 // who stand behind it are new customers, so it waits ("等放行"); the platform
 // lets it through, and a reader in the other city sees it marked "热门 23",
 // "来自 … · … 公里", in the tab "热门" too, with a line on the post's page
-// saying why it is there; what that reader opened is counted for their city.
-// The writer reads the city in "社区记录" and gets a notice; their switch
-// "热门时让更远的城市看到" takes it back and gives it out again. The platform
-// pushes the store's post by hand: "平台推荐" to the reader, the city's
-// numbers in the store's list. "只在本城" with a reason takes the customer's
-// post back, and the writer reads the reason with an appeal to make.
+// saying why it is there; what that reader opened is counted for their city
+// (and for the heat: a new reader from another city, 0.2 × 0.5 × 1.2 = 0.12,
+// still 23). The writer reads the city in "社区记录" and gets a notice; their
+// switch "热门时让更远的城市看到" takes it back and gives it out again. The
+// platform pushes the store's post by hand, to 周边 as offered or a distance
+// of the table: "平台推荐" to the reader, the city's numbers in the store's
+// list. "只在本城" with a reason takes the customer's post back, and the
+// writer reads the reason with an appeal to make.
 // The third part: a word that asks for likes is added in "词库"; a post with
-// it, liked and commented on by three new customers ((0.5 + 10) × 3 = 31.5,
-// heat 32), is marked "可疑：诱导互动" and waits, counted on the menu and in
-// the overview, until the platform says "没问题". The other city switched off
-// in "广场城市" reads nothing from afar. The Philippines given its own table
-// (250 km where the platform's says 200) on the rules page: the post stays
-// at its 200 km and waits (those behind it are new customers); let through,
-// it is read 250 km further.
+// it, liked and commented on by three new customers, one of whom opened it
+// ((0.5 + 10) × 3 + 0.1 = 31.6, heat 32), is marked "可疑：诱导互动" and
+// waits, counted on the menu and in the overview, until the platform says
+// "没问题". The other city switched off in "广场城市" reads nothing from afar.
+// The Philippines given its own table (250 km where the platform's says
+// 200) and kept from crossing borders on the rules page: the post stays at
+// its 200 km and waits (those behind it are new customers); let through, it
+// is read 250 km further. A reader who follows the writer from the post is
+// counted for that post: a line "关注" in its heat (4 × 0.5 × 1.2 = 2.4 of
+// the 36 it has by then).
 // Usage: BASE_URL=http://localhost:8080 node e2e/plaza-heat.cjs   (needs seed data and OTP_DEV_ECHO=true)
 const { chromium } = require('playwright')
 const { mkdirSync } = require('node:fs')
@@ -95,6 +106,10 @@ await api(admin, 'PUT', `/admin/community/plazas/${makati.id}`, { name: makati.n
 const heatBefore = await api(admin, 'GET', '/admin/community/heat/rules')
 await api(admin, 'PUT', '/admin/community/heat/rules', heatBefore.defaults)
 expect(heatBefore.defaults.mode === undefined && heatBefore.defaults.tiers.length === 3, 'a new platform has three tiers and no switch over them')
+expect(heatBefore.defaults.tiers.map(x => x.scope).join() === 'km,country,world' && heatBefore.defaults.tiers.every(x => x.auto) && heatBefore.defaults.tiers[2].gate === 'review',
+  'the tiers are 周边 · 全国 · 各地, worked out every night, the last let through by the platform')
+// a night of before leaves no number behind: the tiers start at their floors
+await api(admin, 'POST', '/admin/community/heat/run', {})
 
 // ---- a post in the plaza, and two new customers who like it, comment and pass it on ----
 const writer = await customer({ width: 390, height: 844 })
@@ -115,6 +130,8 @@ const marks = fan1.waitForRequest(r => r.url().endsWith('/posts/events') && (r.p
 await fan1.locator(tid('post-share')).first().click()
 await marks
 expect((await fan1.evaluate(() => navigator.clipboard.readText())).endsWith(`/p/${post.id}`), 'the link is on the clipboard')
+// (off the post's page before ten seconds are over: staying is reading with care, which counts too)
+await fan1.goto(BASE + '/me')
 // the other one through the same route, by hand
 await api(fan1, 'POST', '/posts/events', { events: [{ id: post.id, k: 'open', src: 'detail' }] })
 await api(fan2, 'POST', '/posts/events', { events: [{ id: post.id, k: 'open', src: 'plaza' }, { id: post.id, k: 'share', src: 'plaza' }] })
@@ -127,12 +144,28 @@ await admin.waitForSelector(tid('community-heat'))
 await admin.waitForSelector(tid('cyh-tiers'))
 expect((await admin.locator(tid('cyh-always')).innerText()).includes('没有总开关') && await admin.locator('[data-testid^="cyh-mode-"]').count() === 0,
   'the page says there is no switch, and has none')
-expect(await admin.inputValue(tid('cyh-pt-comment')) === '3' && await admin.inputValue(tid('cyh-tier-heat-0')) === '100', 'the defaults are on the page')
+expect(await admin.inputValue(tid('cyh-pt-comment')) === '3' && await admin.inputValue(tid('cyh-pt-save')) === '2' && await admin.inputValue(tid('cyh-pt-follow')) === '4' &&
+  await admin.inputValue(tid('cyh-pt-dislike')) === '-2' && await admin.inputValue(tid('cyh-half')) === '48' && await admin.inputValue(tid('cyh-window')) === '14',
+  'the points of 热度 2.0 are on the page')
+expect(await admin.inputValue(tid('cyh-q-min')) === '0.5' && await admin.inputValue(tid('cyh-q-max')) === '2' && await admin.inputValue(tid('cyh-q-views')) === '30' &&
+  await admin.inputValue(tid('cyh-step-views')) === '50' && await admin.inputValue(tid('cyh-stop-days')) === '90' && await admin.inputValue(tid('cyh-rank-min')) === '200',
+  'the quality factor and the steps are on the page')
+expect(await admin.locator(`${tid('cyh-tier')}[data-scope=km]`).count() === 1 && await admin.locator(`${tid('cyh-tier')}[data-scope=country]`).count() === 1 &&
+  await admin.locator(`${tid('cyh-tier')}[data-scope=world]`).count() === 1, 'the table is 周边 · 全国 · 各地')
+expect(await admin.inputValue(tid('cyh-tier-start-0')) === 'auto' && await admin.inputValue(tid('cyh-tier-pct-0')) === '15' && await admin.inputValue(tid('cyh-tier-floor-0')) === '30' &&
+  await admin.inputValue(tid('cyh-tier-people-0')) === '10' && await admin.inputValue(tid('cyh-tier-km-0')) === '300', 'the first tier: 300 km, the top 15%, never below 30, 10 people')
+// where the tiers start today: too few posts on a new platform, so the floors
+const todayAll = admin.locator(`${tid('cyh-today-row')}[data-cc=""]`)
+await todayAll.waitFor()
+expect((await todayAll.innerText()).includes('30 · 80 · 200'), `today's starts: ${await todayAll.innerText()}`)
 expect(await admin.isDisabled(tid('cyh-save')), 'nothing to save yet')
+// the first tier at a heat the platform writes, and two people
+await admin.selectOption(tid('cyh-tier-start-0'), 'fixed')
 await admin.fill(tid('cyh-tier-heat-0'), '5')
+await admin.fill(tid('cyh-tier-people-0'), '2')
 await admin.waitForSelector(tid('cyh-dirty'))
 await shot(admin, 'heat-01-rules')
-step('"推荐和热度 → 规则": no switch; the first tier lowered to 5 is not saved')
+step('"推荐和热度 → 规则": no switch; the points, the quality factor and 周边 · 全国 · 各地 starting at 30 · 80 · 200 today; the first tier set to a heat of 5 and 2 people is not saved')
 
 await admin.click(tid('cyh-try'))
 await admin.waitForSelector(tid('cyh-try-out'))
@@ -142,6 +175,12 @@ expect((await top.innerText()).includes('6'), `试算 says 6: ${await top.innerT
 expect(Number(await admin.locator(tid('cyh-far')).getAttribute('data-n')) >= 1, 'a post would be read further away')
 expect(await admin.locator(`${tid('cyh-band')}[data-tier="1"]`).count() === 1 && await admin.locator(tid('cyh-city')).count() >= 1, 'the bands and the cities are there')
 expect((await admin.locator(tid('cyh-alts')).innerText()).includes('10'), 'the first tier at twice its heat is tried too')
+// held against the rules as saved: this post would rise from no tier to the first
+expect((await admin.locator(tid('cyh-try-cuts')).getAttribute('data-cuts')).startsWith('5,'), `the tiers would start at ${await admin.locator(tid('cyh-try-cuts')).getAttribute('data-cuts')}`)
+expect(Number(await admin.locator(tid('cyh-try-vs')).getAttribute('data-up')) >= 1 && await admin.locator(tid('cyh-try-vs')).getAttribute('data-down') === '0', 'against the saved rules: some rise, none falls')
+const moved = admin.locator(`${tid('cyh-move')}[data-id="${post.id}"]`)
+await moved.waitFor()
+expect(await moved.getAttribute('data-was') === '0' && await moved.getAttribute('data-tier') === '1', `the post would move: ${await moved.innerText()}`)
 await shot(admin, 'heat-02-try')
 // what the worker has is still by the saved rules: nothing in a tier
 await api(admin, 'POST', '/admin/community/heat/run', {})
@@ -150,7 +189,7 @@ let row = hot.posts.find(p => p.id === post.id)
 expect(row && row.heat === 6 && row.tier === 0, `before saving: ${JSON.stringify(row)}`)
 await admin.click(tid('cyh-save'))
 await admin.waitForSelector(tid('cyh-saved'))
-step('"试算" by the numbers not saved lists the post at 6 among those reaching a tier; saved')
+step('"试算" by the numbers not saved lists the post at 6 among those reaching a tier and, against the saved rules, as rising to the first; saved')
 
 // ---- 热门动态: worked out now, taken apart ----
 await admin.click(tid('cyh-tab-posts'))
@@ -161,6 +200,7 @@ await admin.click(tid('cyh-f-tier'))
 const line = admin.locator(`${tid('cyh-post')}[data-id="${post.id}"]`)
 await line.waitFor()
 expect(await line.getAttribute('data-heat') === '6', `the list says ${await line.getAttribute('data-heat')}`)
+expect(await line.getAttribute('data-q') === '100' && await line.getAttribute('data-people') === '2', `two people behind it, too few readers for a quality factor: ${await line.innerText()}`)
 expect((await line.innerText()).includes('第 1 档') && (await line.innerText()).includes('Makati'), `the row: ${await line.innerText()}`)
 await line.locator(tid('cyh-post-open')).click()
 await admin.waitForSelector(tid('cyh-detail'))
@@ -168,22 +208,30 @@ const heatOf = async (kind) => admin.locator(`${tid('cyh-line')}[data-kind=${kin
 // two new customers: 2 × 0.5 = 1 person for each kind
 expect(await heatOf('like') === '1' && await heatOf('comment') === '3' && await heatOf('share') === '2' && await heatOf('open') === '0.2',
   `taken apart: ${await heatOf('like')} ${await heatOf('comment')} ${await heatOf('share')} ${await heatOf('open')}`)
+expect(await admin.locator(tid('cyh-detail-base')).getAttribute('data-base') === '6.2' && await admin.locator(tid('cyh-detail-q')).getAttribute('data-q') === '100',
+  `6.2 points × 1: ${await admin.locator(tid('cyh-detail-base')).innerText()} ${await admin.locator(tid('cyh-detail-q')).innerText()}`)
 expect((await admin.locator(tid('cyh-detail-heat')).innerText()).includes('6'), 'the heat is 6')
+// the next tier (全国) starts at 80 and asks for 30 people
+const next = admin.locator(tid('cyh-detail-next'))
+expect(await next.getAttribute('data-next') === '74' && await next.getAttribute('data-people') === '28', `to the next tier: ${await next.innerText()}`)
 expect((await admin.locator(tid('cyh-detail')).innerText()).includes('到第 1 档'), 'reaching the tier is noted')
 await shot(admin, 'heat-03-detail')
 await admin.click(tid('cyh-detail-close'))
 await admin.click(tid('cyh-tab-rules'))
 await admin.locator(tid('cyh-log')).first().waitFor()
 expect((await admin.locator(tid('cyh-log')).first().innerText()).includes('档位表'), 'the change of the tiers is noted')
-step('"现在重算", then "热门动态" lists the post at 6 in tier 1; taken apart: likes 1, comments 3, shares 2, opens 0.2; the change is in the log')
+step('"现在重算", then "热门动态" lists the post at 6 in tier 1; taken apart: likes 1, comments 3, shares 2, opens 0.2, 6.2 points × 1, and 74 of heat and 28 people short of the next tier; the change is in the log')
 
 // ---- the writer's "社区记录" ----
 await writer.goto(BASE + '/me/community')
 const mine = writer.locator(`${tid('my-heat-post')}[data-id="${post.id}"]`)
 await mine.waitFor()
 expect(await mine.getAttribute('data-heat') === '6' && (await mine.innerText()).includes('热度 6'), `my heat: ${await mine.innerText()}`)
+const madeOf = await mine.locator(tid('my-heat-lines')).innerText()
+expect(madeOf.includes('点赞 2') && madeOf.includes('评论 2') && madeOf.includes('分享 2') && madeOf.includes('点开 2') && (await mine.locator(tid('my-heat-vs')).innerText()).includes('2 人互动'),
+  `what it is made of: ${madeOf}`)
 await shot(writer, 'heat-04-mine')
-step('the writer reads 热度 6 in "社区记录"')
+step('the writer reads 热度 6 in "社区记录", and what it is made of')
 
 // ---- the store's own list ----
 const owner = await open({ width: 1440, height: 900 })
@@ -224,7 +272,7 @@ await reader.waitForSelector(`${tid('plaza-empty')}, ${tid('plaza-cards')}`)
 expect(await reader.locator('[data-tab=hot]').count() === 1 && await reader.locator(`${tid('plaza-card')}[data-far="1"]`).count() === 0 && await reader.locator(tid('card-hot')).count() === 0,
   'the tab "热门" is there, and no post from afar is marked hot yet')
 
-// the first tier 200 km further, a comment worth 20: 1 + 20 + 2 + 0.2 = 23
+// the first tier 200 km further, a comment worth 20: 1 + 20 + 2 + 0.2 = 23.2
 await admin.fill(tid('cyh-tier-km-0'), '200')
 await admin.fill(tid('cyh-pt-comment'), '20')
 expect(await admin.inputValue(tid('cyh-far-max')) === '2' && await admin.isChecked(tid('cyh-hot-tab')) && await admin.inputValue(tid('cyh-new-share')) === '60',
@@ -280,6 +328,12 @@ for (let i = 0; i < 40; i++) {
   await reader.waitForTimeout(250)
 }
 expect(there && there.now && there.opens === 1 && detail.far_pct > 0, `the other city's numbers: ${JSON.stringify(detail.city_list)}`)
+// (off the post's page before ten seconds are over, as above)
+await reader.goto(BASE + farPath)
+// a reader from another city is worth more than one at home: a new one, 0.2 × 0.5 × 1.2 = 0.12 on the open's line; 23.32 is still 23
+await api(admin, 'POST', '/admin/community/heat/run', {})
+detail = await api(admin, 'GET', `/admin/community/heat/posts/${post.id}`)
+expect(detail.heat === 23 && detail.far_views === 1 && detail.lines.find(l => l.kind === 'open').heat === 0.3, `the reader from afar in the heat: ${detail.heat} ${detail.far_views} ${JSON.stringify(detail.lines.find(l => l.kind === 'open'))}`)
 step(`a reader in the other city sees it "热门 23 · ${where}", in the tab "热门" too; the post's page says "${farNote.split('\n')[0]}"; their opening it is counted for that city`)
 
 // ---- the writer: the city in "社区记录", a notice, and the switch ----
@@ -313,7 +367,10 @@ if (inPlaza === 'in') {
   await admin.waitForSelector(`${tid('cyh-detail')}[data-id="${storePost}"]`)
   await admin.click(tid('cyh-x-push'))
   await admin.waitForSelector(`${tid('cyh-act')}[data-what=manual]`)
-  expect(await admin.inputValue(tid('cyh-act-km')) === '200' && await admin.inputValue(tid('cyh-act-days')) === '7', 'pushed 200 km further for 7 days, as offered')
+  // 周边 is offered first, then the table's own distance, 全国 and 各地
+  expect(await admin.inputValue(tid('cyh-act-km')) === 'near' && await admin.inputValue(tid('cyh-act-days')) === '7', 'pushed to 周边 for 7 days, as offered')
+  expect((await admin.locator(`${tid('cyh-act-km')} option`).evaluateAll(os => os.map(o => o.value))).join() === 'near,km:200,country,world', 'a push goes to 周边, a distance of the table, 全国 or 各地')
+  await admin.selectOption(tid('cyh-act-km'), 'km:200')
   await admin.click(tid('cyh-act-send'))
   await admin.waitForSelector(`${tid('cyh-reach')}[data-mode=manual][data-km="200"]`)
   await shot(admin, 'heat-11-pushed')
@@ -375,13 +432,14 @@ await admin.fill(tid('cyw-words'), ask)
 await admin.click(tid('cyw-add'))
 await admin.locator(`.grp[data-kind=heat] ${tid('cyw-word')}[data-word="${ask}"]`).waitFor()
 await shot(admin, 'heat-15-words')
-// a post with that word goes out as written; three new customers like it and comment: (0.5 + 10) × 3 = 31.5, heat 32
+// a post with that word goes out as written; three new customers like it and comment, one opens it: (0.5 + 10) × 3 + 0.1 = 31.6, heat 32
 const bait = await api(writer, 'POST', '/customer/posts', { body: `${ask}送一杯奶茶，评论区见`, topic: 'show', plaza_id: makati.id, anyway: true })
 expect(bait.status === 'published', `a word that asks for likes stops nothing: ${bait.status}`)
 for (const [i, fan] of [fan1, fan2, reader].entries()) {
   await api(fan, 'POST', `/posts/${bait.id}/like`, { on: true })
   await api(fan, 'POST', `/posts/${bait.id}/comments`, { body: `我也来一个 ${stamp}-${i}`, anyway: true })
 }
+await api(fan1, 'POST', '/posts/events', { events: [{ id: bait.id, k: 'open', src: 'plaza' }] })
 await api(admin, 'POST', '/admin/community/heat/run', {})
 expect((await api(admin, 'GET', '/admin/community/overview')).heat.waiting === 1, 'the overview counts one post waiting')
 await admin.goto(BASE + '/admin/community/heat')
@@ -437,8 +495,10 @@ expect(await admin.inputValue(tid('cyh-surge-people')) === '20' && await admin.i
 await admin.click(tid('cyh-cc-own-PH'))
 expect(await admin.inputValue(tid('cyh-cc-PH-tier-km-0')) === '200' && await admin.inputValue(tid('cyh-cc-PH-tier-heat-0')) === '5', 'its own table starts as the platform\'s')
 await admin.fill(tid('cyh-cc-PH-tier-km-0'), '250')
-await admin.check(tid('cyh-cc-out-PH'))
-expect((await admin.locator(tid('cyh-cc-cross')).innerText()).includes('都不出国'), 'out of one country and into none: nothing crosses a border')
+// borders are open unless a country is switched off (RC15)
+expect(await admin.isChecked(tid('cyh-cc-out-PH')) && await admin.isChecked(tid('cyh-cc-in-PH')) && (await admin.locator(tid('cyh-cc-cross')).innerText()).includes('都通'), 'every country is open to every other as it comes')
+await admin.uncheck(tid('cyh-cc-out-PH'))
+expect((await admin.locator(tid('cyh-cc-cross')).innerText()).includes('的动态不出国'), `kept in: ${await admin.locator(tid('cyh-cc-cross')).innerText()}`)
 await admin.locator(tid('cyh-countries')).scrollIntoViewIfNeeded()
 await shot(admin, 'heat-18-by-country')
 await admin.click(tid('cyh-save'))
@@ -456,7 +516,27 @@ const standing = admin.locator(tid('cyo-heat'))
 await standing.waitFor()
 expect(Number(await standing.getAttribute('data-far')) >= 1 && await standing.getAttribute('data-waiting') === '0', `the overview: ${await standing.innerText()}`)
 await shot(admin, 'heat-19-overview')
-step('the Philippines with its own table (250 km where the platform says 200): saved and noted; the post stays at 200 km until the platform lets it through, then is read 250 km further; the overview says how many are read past their city')
+expect((await api(admin, 'GET', '/admin/community/heat/rules')).rules.countries.PH.out_off === true, 'the Philippines keeps its posts in')
+step('the Philippines with its own table (250 km where the platform says 200) and its posts kept in: saved and noted; the post stays at 200 km until the platform lets it through, then is read 250 km further; the overview says how many are read past their city')
+
+// ---- a follow from the post is counted for the post ----
+await reader.goto(BASE + `/p/${bait.id}`)
+const followBtn = reader.locator(`${tid('follow-btn')}[data-look=follow]`).first()
+await followBtn.waitFor()
+const followed = reader.waitForRequest(r => r.method() === 'PUT' && r.url().includes('/customer/follows/people/') && r.url().includes(`source=post&post=${bait.id}`), { timeout: 15000 })
+await followBtn.click()
+await followed
+await reader.locator(`${tid('follow-btn')}:not([data-look=follow])`).first().waitFor()
+await reader.goto(BASE + farPath)
+await api(admin, 'POST', '/admin/community/heat/run', {})
+detail = await api(admin, 'GET', `/admin/community/heat/posts/${bait.id}`)
+const followLine = detail.lines.find(l => l.kind === 'follow')
+// by hand: the reader, a new customer who met the post from another city, counts 0.5 × 1.2 = 0.6 for all they did on it:
+// two at home (0.5 + 10) × 2 = 21, the reader's like and comment (1 + 20) × 0.6 = 12.6, the opens 0.1 + 0.12,
+// the follow 4 × 0.6 = 2.4; 36.22, heat 36
+expect(followLine && followLine.people === 1 && followLine.new === 1 && followLine.heat === 2.4 && detail.base === 36.2 && detail.heat === 36,
+  `the follow in the heat: ${JSON.stringify(followLine)} ${detail.base} ${detail.heat}`)
+step(`a reader follows the writer with the button on the post: the follow is counted for that post (${followLine.heat} of its ${detail.heat})`)
 
 // ---- a switch sent along is not kept: there is none to turn the heat off with ----
 const kept = await api(admin, 'PUT', '/admin/community/heat/rules', { ...(await api(admin, 'GET', '/admin/community/heat/rules')).rules, mode: 'off' })

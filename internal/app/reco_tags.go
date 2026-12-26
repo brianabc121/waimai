@@ -612,11 +612,13 @@ func (a *App) keepKeywords(ctx context.Context, tx pgx.Tx, postID int64, text st
 }
 
 // recoEdited: a post's words, pictures or topic changed (RC9): what it is
-// about is worked out again, and until then it is of its city, unless the
-// platform said by hand how far it travels. Called inside that change.
+// about is worked out again, and until then it is of its city (one that
+// asks for a recommendation never leaves it, RC5: not for a minute either),
+// unless the platform said by hand how far it travels. Called inside that
+// change, after it.
 func recoEdited(ctx context.Context, tx pgx.Tx, postID int64) error {
 	_, err := tx.Exec(ctx, `UPDATE posts SET tagged_at = NULL,
-			travel = CASE WHEN travel_by = 'admin' THEN travel ELSE 'local' END,
+			travel = CASE WHEN travel_by = 'admin' THEN travel WHEN author = 'customer' AND topic = 'ask' THEN 'local_only' ELSE 'local' END,
 			travel_by = CASE WHEN travel_by = 'admin' THEN travel_by ELSE 'rule' END
 		WHERE id=$1`, postID)
 	return err

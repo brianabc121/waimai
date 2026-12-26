@@ -9,10 +9,11 @@ import (
 	"github.com/brianabc121/waimai/internal/app"
 )
 
-// The third part of the heat (docs/PLAZA_HEAT_DESIGN.md §6.5, §9.4, §10):
-// posts that look made up wait for the platform, a country has its own
-// table of tiers, hot posts cross a border only where both countries have
-// it open, and a city can take none from afar.
+// The third part of the heat (docs/PLAZA_HEAT_DESIGN.md §6.5, §9.4, §10; the
+// borders as docs/PLAZA_RECO_DESIGN.md RC15, RC16 have them now): posts that
+// look made up wait for the platform, a country has its own table of tiers,
+// a post read everywhere crosses borders for those who read its language
+// unless a country stays out, and a city can take none from afar.
 
 // suspects lists "可疑" and says whether the post is there.
 func suspects(t *testing.T, postID int64) (*app.HeatPostList, *app.HeatPostRow) {
@@ -197,71 +198,122 @@ func cityHeatIn(t *testing.T, plazaID int64, on bool) {
 	noErr(t, testApp.SavePlaza(ctx, adminActor(t), plazaID, app.PlazaIn{Name: name, Open: open, HeatIn: &on}))
 }
 
-// A hot post crosses a border only where its country lets hot posts out
-// and the other lets them in; a city can take none from afar; a country's
-// own table of tiers goes for the posts of its cities.
+// A post read everywhere (各地) crosses borders (RC15), for those who read
+// its language (RC16), unless its country keeps its posts in or the other
+// takes none from abroad; nothing else does. The platform's own pick goes
+// as far as it says (RC27). A city can take none from afar; a country's own
+// table of tiers goes for the posts of its cities.
 func TestReachBorders(t *testing.T) {
 	need(t)
 	ctx := context.Background()
-	reachOn(t, nil)
+	// 100 km further from a heat of 100, everywhere from 300
+	table := func(r *app.HeatRules) {
+		r.Tiers = []app.HeatTier{{Scope: "km", Km: 100, Heat: 100, Gate: "auto"}, {Scope: "world", Heat: 300, Gate: "auto"}}
+	}
+	reachOn(t, table)
 	p, s, writer := heatCity(t)
 	xx := otherCountry(t, p)
+	home := plazaOf(t, s)
 	near, _ := reachCity(t, p, p.cc, 1.35)
 	mid, _ := reachCity(t, p, p.cc, 3.15)
 	abroad, as := reachCity(t, p, xx, -1.35)
-	fans := crowd(t, 6, false)
+	fans := crowd(t, 16, false)
+	// written with the pages in 中文
+	zh := func(ids ...int64) {
+		t.Helper()
+		_, err := testApp.DB.Exec(ctx, `UPDATE posts SET lang = 'zh' WHERE id = ANY($1)`, ids)
+		noErr(t, err)
+	}
 	post, err := customerPost(t, writer, s, "排队三小时的烧鹅 "+word("b"))
 	noErr(t, err)
 	id := post.ID
-	did(t, "comment", id, fans)
+	zh(id)
+	did(t, "comment", id, fans[:6])
 	if r := reachOf(t, id); r.heat != 120 || r.km != 100 {
 		t.Fatalf("the first tier: %+v", r)
 	}
-	reads := func(plazaID int64) bool {
+	// reads: a city's list, every page, as someone whose pages are in a language
+	reads := func(plazaID, postID int64, v app.PostViewer, lang string) bool {
 		t.Helper()
-		_, byID := plazaPosts(t, plazaID, "new")
-		f, ok := byID[id]
-		if ok && !f.Far {
-			t.Fatalf("read in city %d, not marked as from afar: %+v", plazaID, f)
+		for off := 0; ; {
+			page, err := testApp.PlazaFeed(ctx, v, plazaID, app.PlazaQuery{Tab: "new", Lang: lang, Offset: off})
+			noErr(t, err)
+			for _, f := range page.Posts {
+				if f.ID == postID {
+					if !f.Far {
+						t.Fatalf("read in city %d, not marked as from afar: %+v", plazaID, f)
+					}
+					return true
+				}
+			}
+			off += len(page.Posts)
+			if !page.More || len(page.Posts) == 0 {
+				return false
+			}
 		}
-		return ok
 	}
-	cityN := func() int {
+	anyone := app.PostViewer{}
+	my := func() app.MyHeatPost {
 		t.Helper()
 		mine, err := testApp.MyHeatOf(ctx, writer)
 		noErr(t, err)
 		for _, mp := range mine.Posts {
 			if mp.ID == id {
-				return mp.CityN
+				return mp
 			}
 		}
 		t.Fatal("社区记录 has not the post")
-		return 0
+		return app.MyHeatPost{}
 	}
-	if !reads(near) || reads(abroad) || cityN() != 1 {
-		t.Fatalf("to begin with: near %v abroad %v cities %d", reads(near), reads(abroad), cityN())
+	// by kilometres: its own country only, 150 km off on either side of the border
+	if m := my(); !reads(near, id, anyone, "zh") || reads(abroad, id, anyone, "zh") || m.CityN != 1 || m.World || m.All {
+		t.Fatalf("to begin with: near %v abroad %v, %+v", reads(near, id, anyone, "zh"), reads(abroad, id, anyone, "zh"), m)
 	}
 
-	// let out by the one country only: not read across the border
-	reachOn(t, func(r *app.HeatRules) { r.Countries = map[string]app.HeatCountry{p.cc: {Out: true}} })
-	if r := reachOf(t, id); r.km != 100 || reads(abroad) {
-		t.Fatalf("let out, not let in: %+v, abroad %v", r, reads(abroad))
+	// 16 comments: 320, read everywhere
+	did(t, "comment", id, fans[6:])
+	if r := reachOf(t, id); r.heat != 320 || r.tier != 2 || r.km != 40000 || r.wait != "" {
+		t.Fatalf("read everywhere: %+v", r)
 	}
-	// let in by the other only: neither
-	reachOn(t, func(r *app.HeatRules) { r.Countries = map[string]app.HeatCountry{xx: {In: true}} })
-	if reachOf(t, id); reads(abroad) {
-		t.Fatal("let in, not let out: read abroad")
+	var scope string
+	noErr(t, testApp.DB.QueryRow(ctx, `SELECT reach_scope FROM posts WHERE id=$1`, id).Scan(&scope))
+	if scope != "world" {
+		t.Fatalf("how far it is read, in a word: %q", scope)
 	}
-	// open both ways: read there, 150 km off, and the writer is shown one city more
-	open := map[string]app.HeatCountry{p.cc: {Out: true}, xx: {In: true}}
-	saved := reachOn(t, func(r *app.HeatRules) { r.Countries = open })
-	if len(saved.Countries) != 2 || !saved.Countries[p.cc].Out || !saved.Countries[xx].In {
-		t.Fatalf("the countries as saved: %+v", saved.Countries)
+	// abroad by those who read its language: pages in 简体 or 繁體; not in
+	// English, and not while nothing says what a reader reads
+	for lang, want := range map[string]bool{"zh": true, "zh-Hant": true, "en": false, "": false} {
+		if got := reads(abroad, id, anyone, lang); got != want {
+			t.Fatalf("read abroad with the pages in %q: %v", lang, got)
+		}
 	}
-	if reachOf(t, id); !reads(abroad) || !reads(near) || cityN() != 2 {
-		t.Fatalf("the border open both ways: abroad %v near %v cities %d", reads(abroad), reads(near), cityN())
+	// in its own country whatever the language
+	if !reads(near, id, anyone, "en") || !reads(mid, id, anyone, "") {
+		t.Fatal("read everywhere, not read in its own country")
 	}
-	if d, err := testApp.PostDetailIn(ctx, app.PostViewer{}, id, abroad, nil); err != nil || !d.Far || d.Hot != "hot" {
+	// zed's pages are in English: once he liked three posts in 中文 within
+	// the month, he reads what comes from abroad in it too
+	zed := app.PostViewer{CustomerID: eater(t, as)}
+	var liked []int64
+	for range 3 {
+		lp, err := customerPost(t, writer, s, "街角的糖水铺 "+word("l"))
+		noErr(t, err)
+		liked = append(liked, lp.ID)
+	}
+	zh(liked...)
+	did(t, "like", liked[0], []int64{zed.CustomerID})
+	did(t, "like", liked[1], []int64{zed.CustomerID})
+	if reads(abroad, id, zed, "en") {
+		t.Fatal("two posts liked in a language are not three")
+	}
+	did(t, "like", liked[2], []int64{zed.CustomerID})
+	if !reads(abroad, id, zed, "en") {
+		t.Fatal("three posts liked in its language, and not read abroad")
+	}
+	if m := my(); !m.World || !m.All || m.CityN < 3 {
+		t.Fatalf("社区记录 of a post read everywhere: %+v", m)
+	}
+	if d, err := testApp.PostDetailIn(ctx, anyone, id, abroad, nil); err != nil || !d.Far || d.Hot != "hot" {
 		t.Fatalf("opened abroad: %+v %v", d, err)
 	}
 	d, err := testApp.HeatPostOf(ctx, id)
@@ -270,88 +322,118 @@ func TestReachBorders(t *testing.T) {
 	for _, c := range d.CityList {
 		now[c.ID] = c.Now
 	}
-	if !now[near] || !now[abroad] || now[mid] || d.Cities != 2 {
-		t.Fatalf("明细 with the border open: cities %d %+v", d.Cities, d.CityList)
+	if !now[near] || !now[mid] || !now[abroad] || d.Cities < 3 || !d.ReachWorld || !d.ReachAll || d.ReachTier != 2 {
+		t.Fatalf("明细 of a post read everywhere: cities %d tier %d %+v", d.Cities, d.ReachTier, d.CityList)
 	}
-	// not the other way round: a hot post of the other country stays there
+
+	// its country keeps its posts in: not read abroad, in its own as before
+	saved := reachOn(t, func(r *app.HeatRules) { table(r); r.Countries = map[string]app.HeatCountry{p.cc: {OutOff: true}} })
+	if len(saved.Countries) != 1 || !saved.Countries[p.cc].OutOff || saved.Countries[p.cc].InOff {
+		t.Fatalf("the countries as saved: %+v", saved.Countries)
+	}
+	if reads(abroad, id, anyone, "zh") || !reads(mid, id, anyone, "zh") {
+		t.Fatalf("its country keeps its posts in: abroad %v, at home %v", reads(abroad, id, anyone, "zh"), reads(mid, id, anyone, "zh"))
+	}
+	if d, err := testApp.PostDetailIn(ctx, anyone, id, abroad, nil); err != nil || d.Far {
+		t.Fatalf("opened abroad with its country keeping its posts in: far %v %v", d.Far, err)
+	}
+	if m := my(); m.CityN < 2 || !m.World {
+		t.Fatalf("社区记录 with its country keeping its posts in: %+v", m)
+	}
+	// the other takes none from abroad
+	reachOn(t, func(r *app.HeatRules) { table(r); r.Countries = map[string]app.HeatCountry{xx: {InOff: true}} })
+	if reads(abroad, id, anyone, "zh") {
+		t.Fatal("a country that takes none from abroad reads it")
+	}
+	// the other way round all the same: a post of the other country read
+	// everywhere is read at home, unless that country keeps its posts in
+	reachOn(t, table)
 	theirs, err := customerPost(t, eater(t, as), as, "对面的海鲜粥 "+word("b"))
 	noErr(t, err)
+	zh(theirs.ID)
 	did(t, "comment", theirs.ID, fans)
-	if r := reachOf(t, theirs.ID); r.km != 100 {
+	if r := reachOf(t, theirs.ID); r.km != 40000 {
 		t.Fatalf("the other country's post: %+v", r)
 	}
-	if _, byID := plazaPosts(t, plazaOf(t, s), "new"); byID[theirs.ID].ID != 0 {
-		t.Fatal("a country that lets none in reads the other's hot post")
+	if !reads(home, theirs.ID, anyone, "zh") || !reads(abroad, id, anyone, "zh") {
+		t.Fatal("open both ways, and not read both ways")
 	}
+	reachOn(t, func(r *app.HeatRules) { table(r); r.Countries = map[string]app.HeatCountry{xx: {OutOff: true}} })
+	if reads(home, theirs.ID, anyone, "zh") || !reads(abroad, id, anyone, "zh") {
+		t.Fatal("the other country keeps its posts in: it still takes this one's, and gives none")
+	}
+	reachOn(t, table)
+
+	// the platform's own pick goes as far as it says: 周边 is the rules' 300
+	// km, 全国 its country, 各地 abroad too
+	admin := adminActor(t)
+	pick, err := customerPost(t, writer, s, "社区义卖周六开始 "+word("p"))
+	noErr(t, err)
+	zh(pick.ID)
+	for _, c := range []struct {
+		scope   string
+		km      int
+		in, out bool
+	}{{"near", 300, true, false}, {"country", 20000, true, false}, {"world", 40000, true, true}} {
+		noErr(t, testApp.SetPostReach(ctx, admin, pick.ID, app.ReachIn{Do: "manual", Scope: c.scope, Days: 1}))
+		if r := reachNow(t, pick.ID); r.km != c.km || r.mode != "manual" {
+			t.Fatalf("pushed to %s: %+v", c.scope, r)
+		}
+		if in, out := reads(mid, pick.ID, anyone, "zh"), reads(abroad, pick.ID, anyone, "zh"); in != c.in || out != c.out {
+			t.Fatalf("pushed to %s: read 351 km off %v, abroad %v", c.scope, in, out)
+		}
+	}
+	wantCode(t, testApp.SetPostReach(ctx, admin, pick.ID, app.ReachIn{Do: "manual", Scope: "moon", Days: 1}), "VALIDATION")
+	noErr(t, testApp.SetPostReach(ctx, admin, pick.ID, app.ReachIn{Do: "auto"}))
 
 	// a city that takes none from afar: not in its list, not in its "热门", not marked when opened from there
 	cityHeatIn(t, abroad, false)
-	if reads(abroad) || cityN() != 1 {
-		t.Fatalf("a city that takes none: abroad %v cities %d", reads(abroad), cityN())
+	if reads(abroad, id, anyone, "zh") {
+		t.Fatal("a city that takes none reads it")
 	}
-	if d, err := testApp.PostDetailIn(ctx, app.PostViewer{}, id, abroad, nil); err != nil || d.Far {
+	if d, err := testApp.PostDetailIn(ctx, anyone, id, abroad, nil); err != nil || d.Far {
 		t.Fatalf("opened in a city that takes none: far %v %v", d.Far, err)
 	}
 	cityHeatIn(t, near, false)
-	if reads(near) || cityN() != 0 {
-		t.Fatalf("the near city takes none: near %v cities %d", reads(near), cityN())
+	if reads(near, id, anyone, "zh") {
+		t.Fatal("the near city takes none, and reads it")
 	}
 	if hot, _ := plazaPosts(t, near, "hot"); len(hot) != 0 {
 		t.Fatalf("热门 of a city that takes none: %d posts", len(hot))
 	}
 	cityHeatIn(t, near, true)
-	if !reads(near) || cityN() != 1 {
-		t.Fatalf("the near city takes them again: near %v cities %d", reads(near), cityN())
+	if !reads(near, id, anyone, "zh") {
+		t.Fatal("the near city takes them again, and does not read it")
 	}
 
 	// the country's own table: a first tier at 50 that reaches 500 km
 	// further goes for its posts, not for the other country's
-	open[p.cc] = app.HeatCountry{Out: true, Tiers: []app.HeatTier{{Heat: 50, Km: 500, Gate: "auto"}}}
-	reachOn(t, func(r *app.HeatRules) { r.Countries = open })
+	reachOn(t, func(r *app.HeatRules) {
+		table(r)
+		r.Countries = map[string]app.HeatCountry{p.cc: {Tiers: []app.HeatTier{{Scope: "km", Km: 500, Heat: 50, Gate: "auto"}}}}
+	})
 	small, err := customerPost(t, writer, s, "楼下新开的肠粉 "+word("b"))
 	noErr(t, err)
 	did(t, "comment", small.ID, fans[:3])
 	if r := reachOf(t, small.ID); r.heat != 60 || r.tier != 1 || r.km != 500 {
 		t.Fatalf("by the country's table: %+v", r)
 	}
-	if _, byID := plazaPosts(t, mid, "new"); !byID[small.ID].Far {
+	if !reads(mid, small.ID, anyone, "") {
 		t.Fatal("350 km off, a post 500 km further is not read")
 	}
-	if r := reachNow(t, id); r.heat != 120 || r.tier != 1 || r.km != 500 {
+	// (which has no tier that is read everywhere: the first post is back in its country)
+	if r := reachNow(t, id); r.heat != 320 || r.tier != 1 || r.km != 500 {
 		t.Fatalf("the first post by the country's table: %+v", r)
 	}
 	sd, err := testApp.HeatPostOf(ctx, small.ID)
 	noErr(t, err)
-	if len(sd.Rules.Tiers) != 1 || sd.Rules.Tiers[0].Heat != 50 || sd.ReachTier != 1 {
-		t.Fatalf("明细 by the country's table: %+v tier %d", sd.Rules.Tiers, sd.ReachTier)
+	if len(sd.Rules.Tiers) != 1 || sd.Rules.Tiers[0].Heat != 50 || sd.ReachTier != 1 || !slices.Equal(sd.Cuts, []int{50}) {
+		t.Fatalf("明细 by the country's table: %+v tier %d cuts %v", sd.Rules.Tiers, sd.ReachTier, sd.Cuts)
 	}
 	theirSmall, err := customerPost(t, eater(t, as), as, "对面的烧烤 "+word("b"))
 	noErr(t, err)
 	did(t, "comment", theirSmall.ID, fans[:3])
 	if r := reachOf(t, theirSmall.ID); r.heat != 60 || r.tier != 0 || r.km != 0 {
 		t.Fatalf("the other country by the platform's table: %+v", r)
-	}
-
-	// what cannot be saved
-	page, err := testApp.HeatRulesOf(ctx)
-	noErr(t, err)
-	for name, mod := range map[string]func(*app.HeatRules){
-		"a country's code": func(r *app.HeatRules) { r.Countries = map[string]app.HeatCountry{"ph": {Out: true}} },
-		"a country's tiers": func(r *app.HeatRules) {
-			r.Countries = map[string]app.HeatCountry{"PH": {Tiers: []app.HeatTier{{Heat: 0, Km: 10, Gate: "auto"}}}}
-		},
-		"people below nothing":  func(r *app.HeatRules) { r.SurgePeople = -1 },
-		"more than all of them": func(r *app.HeatRules) { r.MutualShare = 101 },
-	} {
-		r := page.Rules
-		mod(&r)
-		if _, err := testApp.SaveHeatRules(ctx, adminActor(t), r); err == nil {
-			t.Fatalf("%s was saved", name)
-		}
-	}
-	// a country that sets nothing apart is not kept
-	kept := reachOn(t, func(r *app.HeatRules) { r.Countries = map[string]app.HeatCountry{"PH": {}} })
-	if len(kept.Countries) != 0 {
-		t.Fatalf("a country with nothing of its own was kept: %+v", kept.Countries)
 	}
 }

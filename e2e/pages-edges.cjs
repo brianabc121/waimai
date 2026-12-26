@@ -238,22 +238,25 @@ await part('the ways to pay not read is not "none set" (F18-20); a picture that 
 // ---- the plaza's heat ----
 const heat = (await api(admin, 'GET', '/admin/community/heat/rules', undefined, 'admin')).defaults
 const hot = (id, o = {}) => ({ id, by: 'customer', author: `作者${id}`, body: `动态 ${id}`, country: 'PH', city: 'Makati', plaza_id: 1, heat: 5, tier: 0, reach_km: 0, mode: 'auto',
-  created_at: '2026-12-24T04:00:00Z', at: '2026-12-24T04:00:00Z', live: true, takes: true, far_ok: true, ok_km: 0, lines: [], curve: [], log: [], today: 0, new_pct: 0, reports: 0, reach_tier: 0, store: false, cities: 0, city_list: [], report_heat: 0, far_pct: 0, set_km: 0, topic: 'show', status: 'published', ...o })
-await part('a post opened next does not read "done", and one with no distances goes to the whole country (F06…-1, -4)', async () => {
+  created_at: '2026-12-24T04:00:00Z', at: '2026-12-24T04:00:00Z', live: true, takes: true, far_ok: true, ok_km: 0, lines: [], curve: [], log: [], today: 0, new_pct: 0, reports: 0, reach_tier: 0, store: false, cities: 0, city_list: [], report_heat: 0, far_pct: 0, set_km: 0, topic: 'show', status: 'published',
+  base: 5, q: 100, people: 2, views: 2, far_views: 0, far_q: 0, form: 'note', avg: 0.2, cuts: [80], next: 75, next_people: 28, ...o })
+await part('a post opened next does not read "done", and with a table of no distances a push is to 周边, never 0 km (F06…-1, -4)', async () => {
   const real = (await api(admin, 'GET', '/admin/community/heat/posts', undefined, 'admin'))
-  const rules = { ...real.rules, tiers: [{ ...heat.tiers[0], all: true, km: 0 }] }
+  // 热度 2.0: the table may be 全国 alone; the box then offers 周边, 全国 and 各地
+  const rules = { ...real.rules, tiers: [{ scope: 'country', heat: 5, people: 1, gate: 'auto' }] }
   await admin.route(/\/heat\/posts\?.*$/, r => json(r, { ...real, rules, total: 2, posts: [hot(1), hot(2)] }))
   await admin.route(/\/heat\/posts\/\d+$/, r => json(r, { ...hot(Number(r.request().url().split('/').pop())), rules }))
   const sent = []
-  await admin.route(/\/heat\/posts\/\d+\/reach$/, r => { sent.push(r.request().postDataJSON()); return json(r, { ...hot(1, { mode: 'manual', reach_all: true }), rules }) })
+  await admin.route(/\/heat\/posts\/\d+\/reach$/, r => { sent.push(r.request().postDataJSON()); return json(r, { ...hot(1, { mode: 'manual', reach_km: heat.near_km }), rules }) })
   await admin.goto(BASE + '/admin/community/heat')
   await admin.click(tid('cyh-tab-posts'))
   await admin.click(`${tid('cyh-post')}[data-id="1"] ${tid('cyh-post-open')}`)
   await admin.click(tid('cyh-x-push'))
-  expect(await admin.locator(tid('cyh-act-km')).evaluate(e => e.selectedOptions[0]?.value) === 'all', 'the box says the whole country')
+  expect(await admin.locator(tid('cyh-act-km')).evaluate(e => e.selectedOptions[0]?.value) === 'near', 'the box says 周边')
+  expect((await admin.locator(`${tid('cyh-act-km')} option`).evaluateAll(os => os.map(o => o.value))).join() === 'near,country,world', 'with no distance in the table, none is offered')
   await admin.click(tid('cyh-act-send'))
   await admin.waitForSelector(tid('cyh-act-done'))
-  expect(sent[0]?.all === true, `and that is sent: ${JSON.stringify(sent[0])}`)
+  expect(sent[0]?.scope === 'near' && sent[0].km === undefined, `and that is sent: ${JSON.stringify(sent[0])}`)
   await admin.click(tid('cyh-detail-close'))
   await admin.click(`${tid('cyh-post')}[data-id="2"] ${tid('cyh-post-open')}`)
   await admin.waitForSelector(`${tid('cyh-detail')}:has-text("动态 2")`)

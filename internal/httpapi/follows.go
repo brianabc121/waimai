@@ -119,9 +119,14 @@ func (s *Server) followSearch(c *gin.Context) {
 }
 
 // followSource is where the button pressed was (GS14): ?source=, or in the
-// body of a request that has one.
+// body of a request that has one. On a post, ?post= names it: a follow from
+// a post counts for its heat (docs/PLAZA_RECO_DESIGN.md §7.1).
 func followSource(c *gin.Context) string {
-	return c.Query("source")
+	s := c.Query("source")
+	if post := c.Query("post"); s == "post" && post != "" {
+		s += ":" + post
+	}
+	return s
 }
 
 func (s *Server) followPerson(c *gin.Context) {

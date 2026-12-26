@@ -29,13 +29,11 @@ const postTouchHours = 24
 // the reader's interests, no number of the store's either.
 var postEventKinds = []string{"view", "open", "enter", "share", "read"}
 
-// recoNearKm: how far past a city's circle is still "周边" (§4).
-const recoNearKm = 300
-
 // seenScope says where a reader of the city z is, seen from a post: in its
-// city, near it, elsewhere in its country, or abroad (§16.1); "": not told.
-// The post's own city is its city wherever its point is.
-func seenScope(z *plazaInfo, postPlaza int64, postCountry string, at *LatLng) string {
+// city, near it (nearKm past the city's circle at most: the heat rules'
+// 周边), elsewhere in its country, or abroad (§16.1); "": not told. The
+// post's own city is its city wherever its point is.
+func seenScope(z *plazaInfo, postPlaza int64, postCountry string, at *LatLng, nearKm int) string {
 	switch {
 	case z == nil || postPlaza == 0:
 		return ""
@@ -48,7 +46,7 @@ func seenScope(z *plazaInfo, postPlaza int64, postCountry string, at *LatLng) st
 		switch d := circleKm(*z.Center, *at); {
 		case d <= float64(z.RadiusKm):
 			return "city"
-		case d <= float64(z.RadiusKm+recoNearKm):
+		case d <= float64(z.RadiusKm+nearKm):
 			return "near"
 		}
 	}
@@ -151,6 +149,14 @@ func (a *App) RecordPostEvents(ctx context.Context, customerID int64, in PostEve
 	}
 	// the reader's city: a post's numbers city by city, and how far from the
 	// post each reader was
+	nearKm := defaultHeatRules().NearKm
+	if in.City > 0 {
+		hr, err := readHeatRules(ctx, a.DB)
+		if err != nil {
+			return err
+		}
+		nearKm = hr.NearKm
+	}
 	city := in.City
 	var reader *plazaInfo
 	if city > 0 {
@@ -174,7 +180,7 @@ func (a *App) RecordPostEvents(ctx context.Context, customerID int64, in PostEve
 			// (GS39): the plaza's own, and counted for the platform besides (GS84)
 			plaza := e.Src == "plaza" || e.Src == "person" || e.Src == "mix"
 			tag, err := tx.Exec(ctx, `INSERT INTO post_seen (post_id, kind, who, day, scope) VALUES ($1, $2, $3, current_date, $4) ON CONFLICT DO NOTHING`,
-				e.ID, e.K, who, seenScope(reader, p.plaza, p.country, p.at))
+				e.ID, e.K, who, seenScope(reader, p.plaza, p.country, p.at, nearKm))
 			if err != nil {
 				return err
 			}
