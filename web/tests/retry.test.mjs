@@ -1,7 +1,7 @@
 // Run with: node --test tests/retry.test.mjs
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { latest, openTurns, refused, sameAgain, stableKey } from '../src/retry.ts'
+import { latest, oneList, openTurns, refused, sameAgain, stableKey } from '../src/retry.ts'
 
 function memory() {
   const m = new Map()
@@ -131,4 +131,34 @@ test('sameAgain: after a lost answer the same is sent again, whatever the page s
   assert.notEqual(next.key, first.key)
   s.failed({ status: 502 }, next); s.done()
   assert.notEqual(s.take({ orders: [3], cash: 100 }).key, next.key)
+})
+
+// 常用备注: one phrase taken out and the memory switched off right after. The
+// answer of the first still had the other phrases and came last: they were
+// back on the page, though nothing was kept any more.
+test('two changes to one list go one after the other, and only the last answer is kept', async () => {
+  const list = oneList()
+  let server = ['a', 'b', 'c'], shown = null
+  const asked = []
+  const ask = (name, ms, change) => () => { asked.push(name); change(); const answer = [...server]
+    return new Promise(done => { setTimeout(() => done(answer), ms) }) }
+  const keep = v => { shown = v; seen.push(v.join('')) }
+  const seen = []
+  const one = list.change(ask('drop a', 30, () => { server = server.filter(x => x !== 'a') }), keep)
+  const two = list.change(ask('clear', 1, () => { server = [] }), keep)
+  await Promise.all([one, two])
+  assert.deepEqual(asked, ['drop a', 'clear'])
+  assert.deepEqual(shown, [])
+  assert.deepEqual(seen, ['']) // "bc", the first answer, never showed
+})
+
+test('a read a change overtook is left; one that fails does not stop what comes after it', async () => {
+  const list = oneList()
+  const seen = []
+  const read = list.read(async () => 'old', v => seen.push(v))
+  const lost = list.change(async () => { throw new Error('lost') }, v => seen.push(v))
+  await read
+  await assert.rejects(lost, /lost/)
+  await list.read(async () => 'new', v => seen.push(v))
+  assert.deepEqual(seen, ['new'])
 })

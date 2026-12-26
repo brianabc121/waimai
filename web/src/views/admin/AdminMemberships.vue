@@ -157,7 +157,8 @@ const nums = computed(() => list.value?.numbers)
       </div>
     </div>
 
-    <form class="card stack mbs-form" data-testid="mbs-settings" @submit.prevent="saveWords">
+    <!-- not before the words are read: saved then, both were emptied -->
+    <form v-if="list" class="card stack mbs-form" data-testid="mbs-settings" @submit.prevent="saveWords">
       <h2 style="margin:0">{{ t('ad.mbs.settings') }}</h2>
       <label>{{ t('ad.mbs.price_note') }}<textarea v-model="words.price_note" rows="3" maxlength="500" data-testid="mbs-price-note"></textarea></label>
       <label>{{ t('ad.mbs.wechat') }}<input v-model="words.wechat" maxlength="60" /></label>

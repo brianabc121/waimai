@@ -221,7 +221,8 @@ const ROTATIONS = ['', 'free_longest', 'fewest_any', 'fixed', 'off']
       </template>
 
       <!-- levels -->
-      <template v-if="tab === 'levels'">
+      <!-- the whole list is sent: not before it is read, or the levels were deleted -->
+      <template v-if="tab === 'levels' && setup">
         <div class="ox-panel">
           <p class="muted small">{{ t('bk.sch.levels_hint') }}</p>
           <div v-for="(l, i) in levelRows" :key="i" class="lv"><span class="muted">{{ i + 1 }}</span><input v-model="l.name" :placeholder="t('bk.sch.level_name')" data-testid="sch-level" />

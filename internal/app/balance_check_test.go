@@ -3364,3 +3364,73 @@ func TestBalanceSampleTgClicksBooked(t *testing.T) {
 	}
 	walletClean(t)
 }
+
+// B-S97 a merchant's appeal let through gives the click back as the
+// platform's own giving back does; one refused moves nothing (TG38;
+// docs/MALL_ADS_DESIGN.md §18.6). By hand:
+//
+//	推广金 500.00 the platform got itself; clicks 2.75, 2.40 and 1.85 that
+//	  day, the hour booked: tg_charge 7.00, the 推广金 493.00, spent 7.00
+//	the merchant appeals 2.75 and 2.40; the platform refuses 2.40 (with
+//	  why, no journal) and lets 2.75 through: tg_click_back 2.75 on its
+//	  own key, the 推广金 495.75, spent 4.25; the same request again
+//	  answers the same, with no other journal
+//	the day's spend stays 7.00 (§18.2: the budget was used)
+func TestBalanceSampleTgAppeal(t *testing.T) {
+	tgAdsOn(t)
+	ctx, a := context.Background(), testApp
+	admin := adminActor(t)
+	s := tgShopAt(t, tgSpot(), 100, nil)
+	s.fund(t, 50000)
+	s.bid(t, 300, 10000)
+	for _, price := range []int64{275, 240, 185} {
+		if r := tgClick(t, s.token(price, 300, 0), app.TgClickInput{}); !r.Charged {
+			t.Fatalf("B-S97 a click: %+v", r)
+		}
+	}
+	tgBookHour(t, s.merchantID)
+	s.tg(t, "B-S97 the hour", tgAccts{Balance: 49300, Paid: -50000, Spent: 700})
+	cs := s.clicks(t) // newest first: 1.85, 2.40, 2.75
+	for _, c := range cs[1:] {
+		_, err := a.AppealTgClick(ctx, s.owner, s.branchID, c.ID, "同一台手机一分钟点了三次")
+		noErr(t, err)
+	}
+	l, err := a.AdminTgAppeals(ctx, "asked", s.merchantID, 0)
+	noErr(t, err)
+	if len(l.Appeals) != 2 || l.Appeals[0].Click.Price != 240 || l.Appeals[1].Click.Price != 275 {
+		t.Fatalf("B-S97 the appeals, the oldest first: %+v", l.Appeals)
+	}
+	refused, ok := l.Appeals[0].ID, l.Appeals[1].ID
+	_, err = a.DecideTgAppeal(ctx, admin, refused, false, "间隔正常、不同网络", "")
+	noErr(t, err)
+	s.tg(t, "B-S97 refused", tgAccts{Balance: 49300, Paid: -50000, Spent: 700})
+	_, err = a.DecideTgAppeal(ctx, admin, ok, true, "", "")
+	wantCode(t, err, "VALIDATION")
+	key := uniq("ap")
+	ap, err := a.DecideTgAppeal(ctx, admin, ok, true, "", key)
+	noErr(t, err)
+	if ap.Status != "backed" || ap.Click.BackedAt == nil {
+		t.Fatalf("B-S97 let through: %+v", ap)
+	}
+	s.tg(t, "B-S97 2.75 given back", tgAccts{Balance: 49575, Paid: -50000, Spent: 425})
+	if _, err = a.DecideTgAppeal(ctx, admin, ok, true, "", key); err != nil {
+		t.Fatalf("B-S97 the same request again: %v", err)
+	}
+	_, err = a.DecideTgAppeal(ctx, admin, ok, true, "", uniq("ap"))
+	wantCode(t, err, "TG_DECIDED")
+	s.tg(t, "B-S97 once", tgAccts{Balance: 49575, Paid: -50000, Spent: 425})
+	lines := tgJournals(t, s.merchantID)
+	var kinds []string
+	for _, l := range lines {
+		kinds = append(kinds, l.Kind)
+	}
+	last := lines[len(lines)-1]
+	if !slices.Equal(kinds, []string{"tg_pay", "tg_charge", "tg_click_back"}) || last.Balance != 275 || last.Other != "tg_spent" ||
+		last.After != 49575 || last.Key != fmt.Sprintf("tg_click_back:%d", cs[2].ID) || last.Note != "申诉通过 / appeal let through: 同一台手机一分钟点了三次" {
+		t.Fatalf("B-S97 the journals: %+v", lines)
+	}
+	if spent, n, _ := s.day(t); spent != 700 || n != 3 {
+		t.Fatalf("B-S97 the day: %d in %d", spent, n)
+	}
+	walletClean(t)
+}

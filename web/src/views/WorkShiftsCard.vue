@@ -30,7 +30,15 @@ function fill(ws: WorkShiftSettings | null) {
   if (p) f.shifts = fromPlan(p)
   else preset(3)
 }
-onMounted(async () => { await loadWorkShifts(props.branchId); fill(workShifts.value) })
+// no form until the store's shifts are read: it said "off" meanwhile, and a
+// save switched the store's shifts off without asking
+const state = ref<'loading' | 'read' | 'failed'>('loading')
+async function read() {
+  state.value = 'loading'
+  if (!await loadWorkShifts(props.branchId)) { state.value = 'failed'; return }
+  fill(workShifts.value); state.value = 'read'
+}
+onMounted(read)
 
 const lay = computed(() => layout(f.shifts))
 const gaps = computed(() => lay.value.blocks.filter(b => b.gap).map(b => `${hhmm(lay.value.dayStart + b.from)}–${hhmm(lay.value.dayStart + b.to)}`).join(', '))
@@ -66,18 +74,22 @@ async function save() {
   <form class="ox-panel stack" data-testid="work-shifts" @submit.prevent="ask">
     <div class="ox-panel-h" style="margin:0">
       <h2>{{ t('ws.title') }}</h2>
-      <span class="tag" :class="f.on ? 'ok' : ''" data-testid="ws-state">{{ t(f.on ? 'ws.on' : 'ws.off') }}</span>
-      <span class="grow"></span>
-      <label class="check" style="margin:0"><input type="checkbox" v-model="f.on" :disabled="!owner" data-testid="ws-on" />{{ t('ws.on') }}</label>
-      <button v-if="owner" class="btn primary" data-testid="ws-save">{{ t('save') }}</button>
+      <template v-if="state === 'read'">
+        <span class="tag" :class="f.on ? 'ok' : ''" data-testid="ws-state">{{ t(f.on ? 'ws.on' : 'ws.off') }}</span>
+        <span class="grow"></span>
+        <label class="check" style="margin:0"><input type="checkbox" v-model="f.on" :disabled="!owner" data-testid="ws-on" />{{ t('ws.on') }}</label>
+        <button v-if="owner" class="btn primary" data-testid="ws-save">{{ t('save') }}</button>
+      </template>
     </div>
     <p class="muted small" style="margin:0">{{ t('ws.sub') }}</p>
+    <div v-if="state === 'loading'" class="muted small">{{ t('loading') }}</div>
+    <div v-else-if="state === 'failed'" class="small" data-testid="ws-failed">{{ t('load_failed') }} <button type="button" class="btn small" @click="read">{{ t('retry') }}</button></div>
     <div v-if="error" class="banner bad" data-testid="ws-error">{{ error }}</div>
     <div v-else-if="ok" class="banner ok">{{ t('saved') }}</div>
     <div v-if="pending" class="banner info" data-testid="ws-pending">{{ pending }}</div>
     <p v-if="!owner" class="muted small" style="margin:0">{{ t('ws.owner_only') }}</p>
 
-    <template v-if="f.on">
+    <template v-if="state === 'read' && f.on">
       <div class="row wrap" style="gap:8px;align-items:center">
         <h3 style="margin:0">{{ t('ws.times') }}</h3>
         <span class="grow"></span>
@@ -111,7 +123,7 @@ async function save() {
       <div v-else-if="gaps" class="banner info" data-testid="ws-check">{{ t('ws.gap', { t: gaps }) }}</div>
       <div v-else class="banner ok" data-testid="ws-check">✓ {{ t('ws.full') }}</div>
     </template>
-    <p v-else class="muted small" style="margin:0">{{ t('ws.note_off') }}</p>
+    <p v-else-if="state === 'read'" class="muted small" style="margin:0">{{ t('ws.note_off') }}</p>
 
     <div class="sheet-mask" v-if="asking" @click.self="asking = false">
       <div class="sheet center" data-testid="ws-confirm">
