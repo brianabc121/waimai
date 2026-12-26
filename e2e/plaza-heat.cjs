@@ -1,18 +1,19 @@
 // The heat of posts in the plaza in a real browser (docs/PLAZA_HEAT_DESIGN.md):
-// first the heat is worked out and shown, then hot posts are read in a city
-// further away. A customer writes in Makati's plaza; two new customers like it,
+// the heat is worked out and shown, and hot posts are read in a city further
+// away. There is no switch over it (brian, 2026-12-26): the rules page says
+// so where the switch was. A customer writes in Makati's plaza; two new customers like it,
 // comment and pass it on, one of them with "复制链接" on the post's page.
 // By hand: a new customer counts for half a person, so each brings
 // 0.5 (like) + 1.5 (comment) + 1 (share) + 0.1 (open) = 3.1; two, 6.2: heat 6.
-// The platform's "热度和跨地区": only worked out to begin with; the first tier
+// The platform's "热度和跨地区": no switch on the page; the first tier
 // lowered to 5 on the page says "有没保存的改动", "试算" lists the post among
 // those that would reach a tier, the numbers are saved and noted; "现在重算"
 // and "热门动态" lists the post at 6 in tier 1, its heat taken apart kind by
 // kind. The writer reads the 6 in "社区记录". The store's own post, liked by
 // both, shows 热度 1 in its list.
 // Then a second city 150 km north (Quezon City taken out of Makati, its
-// middle moved), and the platform switches "打开" with the first tier 200 km
-// further and a comment worth 20: the post is 1 + 20 + 2 + 0.2 = 23. Both
+// middle moved), and the platform saves the first tier 200 km further and a
+// comment worth 20: the post is 1 + 20 + 2 + 0.2 = 23. Both
 // who stand behind it are new customers, so it waits ("等放行"); the platform
 // lets it through, and a reader in the other city sees it marked "热门 23",
 // "来自 … · … 公里", in the tab "热门" too, with a line on the post's page
@@ -93,7 +94,7 @@ await api(admin, 'PUT', '/admin/community/countries/PH', { mode: 'open', age_min
 await api(admin, 'PUT', `/admin/community/plazas/${makati.id}`, { name: makati.name, open: 'on', names: makati.names ?? {} })
 const heatBefore = await api(admin, 'GET', '/admin/community/heat/rules')
 await api(admin, 'PUT', '/admin/community/heat/rules', heatBefore.defaults)
-expect(heatBefore.defaults.mode === 'watch' && heatBefore.defaults.tiers.length === 3, 'a new platform only works the heat out, with three tiers')
+expect(heatBefore.defaults.mode === undefined && heatBefore.defaults.tiers.length === 3, 'a new platform has three tiers and no switch over them')
 
 // ---- a post in the plaza, and two new customers who like it, comment and pass it on ----
 const writer = await customer({ width: 390, height: 844 })
@@ -119,19 +120,19 @@ await api(fan1, 'POST', '/posts/events', { events: [{ id: post.id, k: 'open', sr
 await api(fan2, 'POST', '/posts/events', { events: [{ id: post.id, k: 'open', src: 'plaza' }, { id: post.id, k: 'share', src: 'plaza' }] })
 step(`a customer writes #${post.id}; two new customers like it, comment, open it and pass it on (one with "复制链接")`)
 
-// ---- 规则: the switch, a tier changed, 试算 before saving ----
+// ---- 规则: no switch, a tier changed, 试算 before saving ----
 await admin.goto(BASE + '/admin/community')
 await admin.click(tid('nav-community-heat'))
 await admin.waitForSelector(tid('community-heat'))
 await admin.waitForSelector(tid('cyh-tiers'))
-expect(await admin.locator(tid('cyh-mode-watch')).evaluate(e => e.classList.contains('on')), '"只算热度，先不扩" is the switch')
-expect(!(await admin.isDisabled(tid('cyh-mode-on'))), '"打开" can be chosen')
+expect((await admin.locator(tid('cyh-always')).innerText()).includes('没有总开关') && await admin.locator('[data-testid^="cyh-mode-"]').count() === 0,
+  'the page says there is no switch, and has none')
 expect(await admin.inputValue(tid('cyh-pt-comment')) === '3' && await admin.inputValue(tid('cyh-tier-heat-0')) === '100', 'the defaults are on the page')
 expect(await admin.isDisabled(tid('cyh-save')), 'nothing to save yet')
 await admin.fill(tid('cyh-tier-heat-0'), '5')
 await admin.waitForSelector(tid('cyh-dirty'))
 await shot(admin, 'heat-01-rules')
-step('"热度和跨地区 → 规则": only worked out for now; the first tier lowered to 5 is not saved')
+step('"热度和跨地区 → 规则": no switch; the first tier lowered to 5 is not saved')
 
 await admin.click(tid('cyh-try'))
 await admin.waitForSelector(tid('cyh-try-out'))
@@ -214,17 +215,16 @@ const cityList = await api(admin, 'GET', '/plaza/cities')
 const far = cityList.countries.flatMap(c => c.cities).find(c => c.id === qc)
 expect(far && far.open && far.slug, `the second city is open: ${JSON.stringify(far)}`)
 const farPath = `/plaza/ph/${far.slug}`
-// while the platform only watches, the other city's plaza is as it was
+// nothing is hot enough for the other city yet: its plaza has the tab "热门" and nothing from afar
 const reader = await customer({ width: 390, height: 844 })
 await reader.goto(BASE + farPath)
 await reader.waitForSelector(`${tid('plaza')}[data-city="${qc}"]`)
 await reader.waitForSelector(`${tid('plaza-empty')}, ${tid('plaza-cards')}`)
 // (past the city's circle it is under "更远的动态", as it always was: no mark on it)
-expect(await reader.locator('[data-tab=hot]').count() === 0 && await reader.locator(`${tid('plaza-card')}[data-far="1"]`).count() === 0 && await reader.locator(tid('card-hot')).count() === 0,
-  'only watched: no tab "热门" and no post marked hot')
+expect(await reader.locator('[data-tab=hot]').count() === 1 && await reader.locator(`${tid('plaza-card')}[data-far="1"]`).count() === 0 && await reader.locator(tid('card-hot')).count() === 0,
+  'the tab "热门" is there, and no post from afar is marked hot yet')
 
-// "打开", the first tier 200 km further, a comment worth 20: 1 + 20 + 2 + 0.2 = 23
-await admin.click(tid('cyh-mode-on'))
+// the first tier 200 km further, a comment worth 20: 1 + 20 + 2 + 0.2 = 23
 await admin.fill(tid('cyh-tier-km-0'), '200')
 await admin.fill(tid('cyh-pt-comment'), '20')
 expect(await admin.inputValue(tid('cyh-far-max')) === '2' && await admin.isChecked(tid('cyh-hot-tab')) && await admin.inputValue(tid('cyh-new-share')) === '60',
@@ -234,7 +234,6 @@ const tickRow = await admin.locator(tid('cyh-hot-tab')).locator('xpath=..').boun
 expect(tickRow && tickRow.width > 300 && tickRow.height < 80, `the row of the switch "热门标签页" is laid out: ${JSON.stringify(tickRow)}`)
 await admin.click(tid('cyh-save'))
 await admin.waitForSelector(tid('cyh-saved'))
-expect((await admin.locator(tid('cyh-mode-hint')).innerText()).includes('已打开'), 'the switch says it is on')
 await admin.click(tid('cyh-tab-posts'))
 await admin.waitForSelector(tid('cyh-posts'))
 await admin.click(tid('cyh-run'))
@@ -251,7 +250,7 @@ await admin.click(tid('cyh-f-far'))
 const farRow = admin.locator(`${tid('cyh-post')}[data-id="${post.id}"][data-reach="200"]`)
 await farRow.waitFor()
 expect((await farRow.locator(tid('cyh-post-reach')).innerText()).includes('1 个外地城市'), `one city from afar: ${await farRow.innerText()}`)
-step(`"打开" with the first tier 200 km further: the post is 23, waits because both behind it are new customers; "放行" and it is read 200 km further, in 1 city`)
+step(`the first tier 200 km further: the post is 23, waits because both behind it are new customers; "放行" and it is read 200 km further, in 1 city`)
 
 // ---- the reader in the other city ----
 await reader.reload()
@@ -459,18 +458,14 @@ expect(Number(await standing.getAttribute('data-far')) >= 1 && await standing.ge
 await shot(admin, 'heat-19-overview')
 step('the Philippines with its own table (250 km where the platform says 200): saved and noted; the post stays at 200 km until the platform lets it through, then is read 250 km further; the overview says how many are read past their city')
 
-// ---- switched off: nobody is shown a heat ----
-await api(admin, 'PUT', '/admin/community/heat/rules', { ...heatBefore.defaults, mode: 'off' })
+// ---- a switch sent along is not kept: there is none to turn the heat off with ----
+const kept = await api(admin, 'PUT', '/admin/community/heat/rules', { ...(await api(admin, 'GET', '/admin/community/heat/rules')).rules, mode: 'off' })
 await api(admin, 'POST', '/admin/community/heat/run', {})
+expect(kept.mode === undefined, `no switch is saved: ${kept.mode}`)
 await writer.reload()
-// (what the platform decided about the post is still in the record)
-await writer.waitForSelector(tid('community-action'))
-expect(await writer.locator(tid('my-heat')).count() === 0, 'switched off, "社区记录" has no heat')
-await reader.goto(BASE + farPath)
-await reader.waitForSelector(`${tid('plaza')}[data-city="${qc}"]`)
-await reader.waitForSelector(`${tid('plaza-empty')}, ${tid('plaza-cards')}`)
-expect(await reader.locator('[data-tab=hot]').count() === 0 && await reader.locator(`${tid('plaza-card')}[data-far="1"]`).count() === 0, 'switched off, the other city reads nothing from afar')
-step('switched off, the heat is gone from "社区记录", and the other city has no tab "热门" and nothing from afar')
+await writer.waitForSelector(tid('my-heat'))
+expect(await writer.locator(tid('my-heat-post')).count() >= 1, '"社区记录" still has the heat of the posts')
+step('rules sent with an old "off" are saved without it; "社区记录" still shows the heat')
 
 // clean up: the posts go; the rules, the country and the city as they were
 await api(writer, 'DELETE', `/customer/posts/${post.id}`)

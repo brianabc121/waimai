@@ -10,7 +10,6 @@ export interface HeatTier { heat: number; km: number; all?: boolean; gate: 'auto
 // whether its hot posts are read abroad, whether its cities read those of others
 export interface HeatCountry { tiers?: HeatTier[]; out?: boolean; in?: boolean }
 export interface HeatRules {
-  mode: 'off' | 'watch' | 'on'
   points: Record<string, number>
   window_days: number; new_factor: number
   tiers: HeatTier[]; topics: string[]
@@ -101,7 +100,7 @@ export function cleanRules(r: HeatRules): HeatRules {
     countries[cc] = { ...(own.length ? { tiers: own } : {}), ...(c.out ? { out: true } : {}), ...(c.in ? { in: true } : {}) }
   }
   return {
-    mode: r.mode, points, window_days: Math.round(n(r.window_days)), new_factor: n(r.new_factor),
+    points, window_days: Math.round(n(r.window_days)), new_factor: n(r.new_factor),
     tiers: tiers(r.tiers),
     topics: HEAT_TOPICS.filter(x => r.topics.includes(x)),
     far_max: Math.round(n(r.far_max)), hot_tab: !!r.hot_tab, show_heat: !!r.show_heat,
@@ -128,16 +127,9 @@ extend({
   'cy.ht.tab_rules': ['规则', 'Rules'], 'cy.ht.tab_try': ['试算', 'Try'], 'cy.ht.tab_posts': ['热门动态', 'Hot posts'],
   'cy.ht.intro': ['广场里每条动态都有一个热度值，按最近几天点赞、评论、分享、点开的人数算，每 5 分钟算一次。热度到了下面的档位，这条动态就可以给更远的城市看。',
     'Every post in the plaza has a heat, from the people who liked, commented on, shared and opened it in the last days, worked out every 5 minutes. Past a tier below, a post may be shown to cities further away.'],
-  'cy.ht.mode': ['跨地区展示', 'Reading further away'],
-  'cy.ht.mode_off': ['关闭', 'Off'], 'cy.ht.mode_watch': ['只算热度，先不扩（观察）', 'Heat only, nothing further (watching)'], 'cy.ht.mode_on': ['打开', 'On'],
-  'cy.ht.mode_off_hint': ['不算热度，顾客和商家也看不到热度。', 'No heat is worked out; customers and stores see none.'],
-  'cy.ht.mode_watch_hint': ['现在是观察阶段：热度照常算，平台、作者和商家看得到；动态还只在自己的城市圈里显示。',
-    'Watching for now: the heat is worked out and shown to the platform, the writer and the store; posts still show in their own city only.'],
-  'cy.ht.mode_on_hint': ['已打开：热度到了档位的动态，离它够近的城市的广场也能看到。关掉或回到观察，5 分钟内全部收回。',
-    'On: a post whose heat reaches a tier shows in the plazas of the cities near enough. Switched off or back to watching, all of it comes back within 5 minutes.'],
-  'cy.ht.mode_try_first': ['打开之前，建议先用“试算”看看档位定多少合适。', 'Before switching on, use "Try" to find the right tiers.'],
-  'cy.ht.on_confirm': ['打开以后，过了档位的动态会出现在别的城市的广场里（最高档按档位表先等放行）。确定打开吗？',
-    'Once on, posts past a tier show in the plazas of other cities (those of a tier that waits, after the platform lets them). Switch on?'],
+  'cy.ht.always': ['热度一直在算，到了档位的动态自动给更远的城市看', 'The heat is always worked out, and a post that reaches a tier is read further away'],
+  'cy.ht.always_hint': ['这里没有总开关。想让某条动态留在本城，在“热门动态”里点开它选“只在本城”；想让一个城市不收外地热门，在“广场城市”里去掉“接收外地热门”；最高档按档位表先等平台放行。',
+    'There is no switch over this. To keep one post in its city, open it under "Hot posts" and choose "In its city only"; to keep hot posts from afar out of a city, untick "Reads hot posts from afar" under "Plaza cities"; the top tier waits for the platform as the table says.'],
   // in the cities that read them
   'cy.ht.show': ['在别的城市怎么出现', 'In the cities that read them'],
   'cy.ht.far_max': ['外地热门最多占多少', 'How many from afar'], 'cy.ht.far_max_hint': ['每 6 条里最多几条外地的；平台手动推的也算在里面。0 = 只接在本地的后面', 'Of six posts in a row; those pushed by hand count too. 0: only after the city\'s own'],
@@ -210,7 +202,7 @@ extend({
   'cy.ht.topics_hint': ['“求推荐”一般是问本地的事（附近哪里有好吃的），默认不跨地区。', '"Asking" is mostly about what is near: at home by default.'],
   // the log and the buttons
   'cy.ht.log': ['改动记录', 'Changes'], 'cy.ht.log_none': ['还没改过', 'None yet'],
-  'cy.ht.d.mode': ['跨地区展示', 'Reading further away'], 'cy.ht.d.window_days': ['只算最近几天', 'Days counted'], 'cy.ht.d.new_factor': ['新顾客算几个人', 'A new customer'],
+  'cy.ht.d.window_days': ['只算最近几天', 'Days counted'], 'cy.ht.d.new_factor': ['新顾客算几个人', 'A new customer'],
   'cy.ht.d.tiers': ['档位表', 'The tiers'], 'cy.ht.d.topics': ['可以跨地区的内容', 'What may be read further away'], 'cy.ht.d.points': ['{k}的分数', 'Points of {k}'],
   'cy.ht.d.far_max': ['外地热门最多占多少', 'How many from afar'], 'cy.ht.d.hot_tab': ['“热门”标签页', 'The tab "Hot"'], 'cy.ht.d.show_heat': ['卡片上显示热度数字', 'The number on a hot card'],
   'cy.ht.d.hold_reports': ['有举报先不往外扩', 'Reports hold it'], 'cy.ht.d.new_share': ['新顾客比例', 'Share of new customers'], 'cy.ht.d.edit_back': ['改了正文回本城', 'Changed, back home'],
@@ -245,9 +237,7 @@ extend({
     'By these numbers no post of the last 30 days reaches the first tier. Try a lower first tier.'],
   'cy.ht.peak': ['最高 {n}', 'peak {n}'], 'cy.ht.stays': ['话题不参加', 'Stays at home'],
   // the posts
-  'cy.ht.p_intro': ['所有有热度的动态，按热度从高到低，每 5 分钟更新。现在是观察阶段，这里只看不扩。',
-    'Every post with a heat, the hottest first, every 5 minutes. Watching for now: nothing here is read further away yet.'],
-  'cy.ht.p_intro_on': ['所有有热度的动态和平台手动处理过的动态，等放行的排最前，然后是可疑的，其余按热度从高到低，每 5 分钟更新。',
+  'cy.ht.p_intro': ['所有有热度的动态和平台手动处理过的动态，等放行的排最前，然后是可疑的，其余按热度从高到低，每 5 分钟更新。',
     'Every post with a heat or in the platform\'s hand: those waiting first, then the doubtful, then the hottest, every 5 minutes.'],
   'cy.ht.f_wait': ['等放行 {n}', 'Waiting {n}'], 'cy.ht.f_suspect': ['可疑 {n}', 'Doubtful {n}'], 'cy.ht.f_far': ['已在外地 {n}', 'Read further {n}'], 'cy.ht.f_manual': ['平台推荐 {n}', 'Pushed {n}'],
   'cy.ht.f_local': ['限本城 {n}', 'Kept local {n}'], 'cy.ht.f_held': ['不放 {n}', 'Held {n}'],
@@ -278,7 +268,6 @@ extend({
   'cy.ht.x_hold_hint': ['留在现在的范围，热度再涨也不再往外扩。会通知作者，可以申诉。', 'It stays as far as it is, whatever its heat. The writer is told and may appeal.'],
   'cy.ht.x_local_hint': ['马上从别的城市收回。会通知作者，可以申诉。', 'It comes back from the other cities at once. The writer is told and may appeal.'],
   'cy.ht.x_done': ['已处理', 'Done'],
-  'cy.ht.e_off': ['热度现在没有打开（关着，或者只在观察），推不出去；先在规则里打开', 'Posts are not taken further now (the heat is off, or only watched): turn it on in the rules first'],
   'cy.ht.e_not_waiting': ['这条动态现在不在等放行', 'This post is not waiting now'], 'cy.ht.e_not_live': ['这条动态不在广场里，或者发出已经超过 30 天', 'This post is not in the plaza, or went out more than 30 days ago'],
   'cy.ht.e_gamed': ['这条动态已经认定过刷热度', 'The heat of this post was found made up already'],
   'cy.ht.e_far_off': ['作者关了“热门时让更远的城市看到”，不能推远', 'Its writer does not let cities further away read their posts'],
@@ -298,10 +287,9 @@ extend({
   'cy.ht.l.flag_bait': ['标为可疑：正文里有诱导互动的词“{word}”', 'Marked doubtful: the text has "{word}", a word that asks for likes'],
   'cy.ht.l.far_off': ['作者关了“热门时让更远的城市看到”，回到本城', 'Its writer switched "let cities further away read it" off: back in its city'],
   'cy.ht.f_all': ['全部 {n}', 'All {n}'], 'cy.ht.f_tier': ['过了第 1 档 {n}', 'Past the first tier {n}'], 'cy.ht.f_country': ['国家', 'Country'], 'cy.ht.f_any': ['所有国家', 'Every country'],
-  'cy.ht.h_post': ['动态', 'Post'], 'cy.ht.h_from': ['来自', 'From'], 'cy.ht.h_heat': ['热度', 'Heat'], 'cy.ht.h_tier': ['档位', 'Tier'], 'cy.ht.h_note': ['情况', 'Notes'],
-  'cy.ht.today': ['今天 {n}', 'today {n}'], 'cy.ht.below': ['没到第 1 档', 'Below the first tier'],
-  'cy.ht.would_km': ['打开后多 {km} 公里', '{km} km further once on'], 'cy.ht.would_all': ['打开后全国', 'The whole country once on'],
-  'cy.ht.n_auto': ['自动', 'By itself'], 'cy.ht.n_review': ['要先放行', 'The platform first'], 'cy.ht.n_stays': ['话题不参加', 'Stays at home'],
+  'cy.ht.h_post': ['动态', 'Post'], 'cy.ht.h_from': ['来自', 'From'], 'cy.ht.h_heat': ['热度', 'Heat'], 'cy.ht.h_note': ['情况', 'Notes'],
+  'cy.ht.today': ['今天 {n}', 'today {n}'],
+  'cy.ht.n_stays': ['话题不参加', 'Stays at home'],
   'cy.ht.n_new': ['新顾客占 {pct}%', '{pct}% new customers'], 'cy.ht.n_reports': ['有举报没处理', 'Reports open'],
   'cy.ht.store': ['商家', 'Store'], 'cy.ht.customer': ['顾客', 'Customer'],
   'cy.ht.detail': ['明细', 'Details'], 'cy.ht.p_none': ['还没有动态有热度', 'No post has a heat yet'], 'cy.ht.p_none_f': ['这一类现在没有动态', 'None of this kind now'], 'cy.ht.open_post': ['打开动态', 'Open the post'],

@@ -68,7 +68,7 @@ func TestReachGuards(t *testing.T) {
 	if row == nil || row.Flag != "surge" || row.FlagOK || row.Wait != "suspect" || list.Suspect < 1 || list.Waiting < 1 {
 		t.Fatalf("可疑: suspect %d waiting %d %+v", list.Suspect, list.Waiting, row)
 	}
-	if o, err := testApp.CommunityOverview(ctx, ""); err != nil || !o.Heat.On || o.Heat.Waiting < 1 {
+	if o, err := testApp.CommunityOverview(ctx, ""); err != nil || o.Heat.Waiting < 1 {
 		t.Fatalf("社区总览: %+v %v", o.Heat, err)
 	}
 	if mine, err := testApp.MyHeatOf(ctx, writer); err != nil || mine.Posts[0].Stay != "wait" {

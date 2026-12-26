@@ -169,7 +169,7 @@ func (r HeatRules) reach(s reachState, f reachFacts, c *heatCounts, now time.Tim
 		n.Flag = f.flag
 	}
 	suspect := n.Flag != "" && !f.flagOK
-	if r.Mode != "on" || !f.live || !f.farOK || f.gamed || f.void || n.Mode == "local" {
+	if !f.live || !f.farOK || f.gamed || f.void || n.Mode == "local" {
 		return n, expired
 	}
 	// the platform's own pick goes whatever its heat and its topic
@@ -267,12 +267,6 @@ func (a *App) runHeat(ctx context.Context, only []int64) (int, error) {
 	rules, err := readHeatRules(ctx, a.DB)
 	if err != nil {
 		return 0, err
-	}
-	if rules.Mode == "off" {
-		// switched off: no post keeps a heat, none is read further away
-		tag, err := a.DB.Exec(ctx, `UPDATE posts SET heat=0, heat_tier=0, heat_at=now(), reach_km=0, reach_tier=0, reach_wait='', heat_low_at=NULL
-			WHERE heat > 0 OR heat_tier > 0 OR reach_km > 0 OR reach_tier > 0 OR reach_wait <> ''`)
-		return int(tag.RowsAffected()), err
 	}
 	cr, err := a.communityRules(ctx)
 	if err != nil {
@@ -643,7 +637,6 @@ var (
 	errHeatNotLive    = Err(409, "HEAT_NOT_LIVE", "this post is not in the plaza, or went out more than 30 days ago")
 	errHeatGamed      = Err(409, "HEAT_GAMED", "the heat of this post was found made up already")
 	errHeatFarOff     = Err(409, "HEAT_FAR_OFF", "its writer does not let cities further away read their posts")
-	errHeatOff        = Err(409, "HEAT_OFF", "posts are not taken further now: turn the heat on first (it is off, or only watched)")
 	errHeatStays      = Err(409, "HEAT_STAYS", "the posts of this writer stay in their city for now: a heat of theirs was found made up")
 )
 
@@ -729,8 +722,6 @@ func (a *App) SetPostReach(ctx context.Context, actor AdminActor, id int64, in R
 		case "manual":
 			// said here, not left to do nothing: a post that cannot go anywhere
 			switch {
-			case rules.Mode != "on":
-				return errHeatOff // reach() takes none anywhere (review d70f746 B28a…B32-9)
 			case !p.facts.live:
 				return errHeatNotLive
 			case !p.facts.farOK:
@@ -868,7 +859,7 @@ func heatEdited(ctx context.Context, tx pgx.Tx, postID int64) error {
 		return err
 	}
 	rules, err := readHeatRules(ctx, tx)
-	if err != nil || !rules.EditBack || rules.Mode == "off" {
+	if err != nil || !rules.EditBack {
 		return err
 	}
 	var heat, tier int
@@ -897,7 +888,7 @@ func (a *App) markFarPost(ctx context.Context, r *postRow, plazaID int64, at *La
 		return nil
 	}
 	hr, err := readHeatRules(ctx, a.DB)
-	if err != nil || hr.Mode != "on" {
+	if err != nil {
 		return err
 	}
 	z, err := loadPlaza(ctx, a.DB, plazaID)
@@ -948,11 +939,10 @@ type PostReach struct {
 
 // storeReach fills in, on a store's own list, how far each post in the
 // plaza is read with the numbers city by city, and what the platform last
-// decided about its reach (to appeal). Nothing while hot posts are not read
-// further away.
+// decided about its reach (to appeal).
 func (a *App) storeReach(ctx context.Context, branchID int64, cr CommunityRules, ps []*postRow, out []FeedPost) error {
 	rules, err := readHeatRules(ctx, a.DB)
-	if err != nil || rules.Mode != "on" || len(ps) == 0 {
+	if err != nil || len(ps) == 0 {
 		return err
 	}
 	book, err := a.cityBook(ctx, cr, rules)

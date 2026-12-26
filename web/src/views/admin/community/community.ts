@@ -100,7 +100,7 @@ export interface CommunityOverview {
   days: OverviewDay[]; cities: OverviewCity[]
   // hot posts (docs/PLAZA_HEAT_DESIGN.md §9.4): on with the switch on "打开";
   // far: read past their city now; waiting: for the platform before going further
-  heat?: { on: boolean; far: number; waiting: number }
+  heat?: { far: number; waiting: number }
   // the second-hand market and the jobs (docs/SECONDHAND_JOBS_DESIGN.md §16)
   market?: OverviewMarket
 }
@@ -339,8 +339,8 @@ extend({
   'cy.ov.appeals': ['申诉', 'Appeals'], 'cy.ov.overturned': ['改判 {n}（{pct}）', 'Overturned {n} ({pct})'],
   'cy.ov.m': ['{n} 分钟', '{n} min'], 'cy.ov.hm': ['{h} 小时 {m} 分', '{h} h {m} min'],
   'cy.pz.heat_in': ['接收外地热门', 'Reads hot posts from afar'],
-  'cy.pz.heat_in_hint': ['关掉以后，这个城市的广场只显示自己圈里的动态；它自己的热门动态照样可以给别的城市看。总开关和档位在“热度和跨地区”。',
-    'Off: this city\'s plaza shows only what is in its own circle; its own hot posts are still read elsewhere. The switch and the tiers are under "Heat & reach".'],
+  'cy.pz.heat_in_hint': ['关掉以后，这个城市的广场只显示自己圈里的动态；它自己的热门动态照样可以给别的城市看。档位在“热度和跨地区”。',
+    'Off: this city\'s plaza shows only what is in its own circle; its own hot posts are still read elsewhere. The tiers are under "Heat & reach".'],
   'cy.ov.heat_far': ['热门动态：{n} 条正在跨地区展示', 'Hot posts: {n} read past their city'], 'cy.ov.heat_wait': ['{n} 条等平台放行', '{n} waiting for the platform'],
   'cy.ov.heat_go': ['去看', 'Open'],
   'cy.ov.queue': ['现在的队列和最近 30 天', 'The queue now and the last 30 days'],

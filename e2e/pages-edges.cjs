@@ -241,7 +241,7 @@ const hot = (id, o = {}) => ({ id, by: 'customer', author: `作者${id}`, body: 
   created_at: '2026-12-24T04:00:00Z', at: '2026-12-24T04:00:00Z', live: true, takes: true, far_ok: true, ok_km: 0, lines: [], curve: [], log: [], today: 0, new_pct: 0, reports: 0, reach_tier: 0, store: false, cities: 0, city_list: [], report_heat: 0, far_pct: 0, set_km: 0, topic: 'show', status: 'published', ...o })
 await part('a post opened next does not read "done", and one with no distances goes to the whole country (F06…-1, -4)', async () => {
   const real = (await api(admin, 'GET', '/admin/community/heat/posts', undefined, 'admin'))
-  const rules = { ...real.rules, mode: 'on', tiers: [{ ...heat.tiers[0], all: true, km: 0 }] }
+  const rules = { ...real.rules, tiers: [{ ...heat.tiers[0], all: true, km: 0 }] }
   await admin.route(/\/heat\/posts\?.*$/, r => json(r, { ...real, rules, total: 2, posts: [hot(1), hot(2)] }))
   await admin.route(/\/heat\/posts\/\d+$/, r => json(r, { ...hot(Number(r.request().url().split('/').pop())), rules }))
   const sent = []

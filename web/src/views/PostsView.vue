@@ -262,7 +262,7 @@ const cur = computed(() => currentRole()?.currency || 'PHP')
               <span>{{ wayText(wayOf(p)!) }}</span></div>
             <div v-else-if="p.status === 'pending' && p.media[0]?.video" class="reach way" data-testid="post-way" data-state="held">{{ t('vdo.held') }}</div>
             <div v-if="p.stats && p.status !== 'preparing' && p.status !== 'scheduled' && p.status !== 'removed'" class="nums" data-testid="post-stats" :data-views="p.stats.views" :data-orders="p.stats.orders">
-              <b v-if="data?.heat && p.plaza === 'in' && p.status === 'published'" class="heat" :title="t('ps.heat_tip')" data-testid="post-heat" :data-heat="p.heat ?? 0">🔥 {{ t('ps.heat', { n: p.heat ?? 0 }) }}</b>
+              <b v-if="p.plaza === 'in' && p.status === 'published'" class="heat" :title="t('ps.heat_tip')" data-testid="post-heat" :data-heat="p.heat ?? 0">🔥 {{ t('ps.heat', { n: p.heat ?? 0 }) }}</b>
               <span>{{ t('ps.stats', { views: p.stats.views, opens: p.stats.opens, enters: p.stats.enters }) }}</span>
               <span v-if="p.stats.follow_views" data-testid="post-follow-views" :data-n="p.stats.follow_views">{{ t('fo.sm.p_views', { n: p.stats.follow_views }) }}</span>
               <b v-if="p.stats.orders" class="got">{{ t('ps.stats_orders', { n: p.stats.orders, amount: money(p.stats.amount, cur) }) }}</b>

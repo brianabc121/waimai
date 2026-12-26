@@ -160,9 +160,6 @@ type Privacy struct {
 	// Far: when a post of theirs is hot, cities further away may read it
 	// (docs/PLAZA_HEAT_DESIGN.md §8); left out of a change, it stays.
 	Far *bool `json:"far"`
-	// FarOn: the platform has hot posts read further away, so the switch
-	// means something (read only)
-	FarOn bool `json:"far_on"`
 	// following (docs/FOLLOW_DESIGN.md GS66): FollowOK, others may follow
 	// them; ListsPublic, others may open the lists of whom they follow and
 	// who follows them (off unless they say so); SuggestOK, they may be
@@ -196,11 +193,6 @@ func (a *App) PrivacyOf(ctx context.Context, customerID int64) (*Privacy, error)
 	if err != nil {
 		return nil, err
 	}
-	hr, err := readHeatRules(ctx, a.DB)
-	if err != nil {
-		return nil, err
-	}
-	p.FarOn = hr.Mode == "on"
 	return p, nil
 }
 

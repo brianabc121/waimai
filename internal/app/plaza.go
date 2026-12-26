@@ -561,11 +561,8 @@ func (a *App) PlazaFeed(ctx context.Context, v PostViewer, plazaID int64, q Plaz
 	if err != nil {
 		return nil, err
 	}
-	// the heat shows to readers only once it is switched on: while the
-	// platform only watches it, the plaza is as it was
-	heatOn := hr.Mode == "on"
 	hot := q.Tab == "hot"
-	out := &PlazaPage{Posts: []FeedPost{}, City: p.city(rules, q.Lang), Paused: rules.Paused, HotTab: heatOn && hr.HotTab}
+	out := &PlazaPage{Posts: []FeedPost{}, City: p.city(rules, q.Lang), Paused: rules.Paused, HotTab: hr.HotTab}
 	// the tab the platform took away, or what is past its 50: nothing
 	if hot && (!out.HotTab || q.Far || q.Offset >= heatHotMax) {
 		return out, nil
@@ -609,7 +606,7 @@ func (a *App) PlazaFeed(ctx context.Context, v PostViewer, plazaID int64, q Plaz
 		// (PLAZA_HEAT_DESIGN §6.2), in a city that takes posts from afar, and
 		// across a border only where both countries have it open (§6.5)
 		reached := `false`
-		if heatOn && p.HeatIn {
+		if p.HeatIn {
 			reached = `(p.reach_km > 0 AND p.ops_src IS NULL AND p.lat IS NOT NULL AND ` + circleDistSQL("p.lat", "p.lng", *p.Center, arg) + ` <= ` + arg(float64(p.RadiusKm)) + `::float8 + p.reach_km
 				AND p.plaza_id IN (SELECT z.id FROM plazas z WHERE z.country_code = ANY(` + arg(hr.sources(p.Country)) + `)))`
 		}

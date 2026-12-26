@@ -553,15 +553,11 @@ type MyHeatPost struct {
 
 // MyHeat is the heat of the customer's posts in the plaza.
 type MyHeat struct {
-	// On: the platform works the heat out
-	On    bool         `json:"on"`
 	Posts []MyHeatPost `json:"posts"`
 	// Points: what a person is worth for each kind, to say how the heat is made
 	Points map[string]float64 `json:"points"`
 	Days   int                `json:"days"`
-	// Far: hot posts are read in cities further away (§6); FarOK: and the
-	// customer lets theirs be
-	Far   bool `json:"far"`
+	// FarOK: the customer lets cities further away read their hot posts (§6)
 	FarOK bool `json:"far_ok"`
 }
 
@@ -572,10 +568,7 @@ func (a *App) MyHeatOf(ctx context.Context, customerID int64) (*MyHeat, error) {
 	if err != nil {
 		return nil, err
 	}
-	out := &MyHeat{On: rules.Mode != "off", Posts: []MyHeatPost{}, Points: rules.Points, Days: rules.WindowDays, Far: rules.Mode == "on", FarOK: true}
-	if !out.On {
-		return out, nil
-	}
+	out := &MyHeat{Posts: []MyHeatPost{}, Points: rules.Points, Days: rules.WindowDays, FarOK: true}
 	if err := a.DB.QueryRow(ctx, `SELECT far_ok FROM community_profiles WHERE customer_id=$1`, customerID).Scan(&out.FarOK); err != nil && !isNoRows(err) {
 		return nil, err
 	}
@@ -587,11 +580,9 @@ func (a *App) MyHeatOf(ctx context.Context, customerID int64) (*MyHeat, error) {
 	if err := a.DB.QueryRow(ctx, `SELECT lang FROM customers WHERE id=$1`, customerID).Scan(&lang); err != nil && !isNoRows(err) {
 		return nil, err
 	}
-	var book *cityBook
-	if out.Far {
-		if book, err = a.cityBook(ctx, cr, rules); err != nil {
-			return nil, err
-		}
+	book, err := a.cityBook(ctx, cr, rules)
+	if err != nil {
+		return nil, err
 	}
 	err = rowsEach(ctx, a.DB, `SELECT p.id, left(p.body, 80), coalesce(CASE WHEN p.media->0->>'t' = 'image' THEN p.media->0->>'url' ELSE p.media->0->>'poster' END, ''), p.publish_at, p.heat, p.likes, p.comments,
 			p.heat_tier, p.reach_km, p.reach_mode, p.reach_wait, p.topic,
@@ -608,35 +599,33 @@ func (a *App) MyHeatOf(ctx context.Context, customerID int64) (*MyHeat, error) {
 			if err := rows.Scan(&p.ID, &p.Body, &p.Thumb, &p.At, &p.Heat, &p.Likes, &p.Comments, &tier, &km, &mode, &wait, &topic, &gamed, &plazaID, &lat, &lng); err != nil {
 				return err
 			}
-			if out.Far {
-				p.Tier = tier
-				tiers := rules.Tiers
-				if z := book.byID[plazaID]; z != nil {
-					p.Home = z.nameIn(lang)
-					// by the table of its country where it has one
-					tiers = rules.in(z.Country).Tiers
-				}
-				if tier < len(tiers) {
-					p.Next = tiers[tier].Heat - p.Heat
-				}
-				if km > 0 && lat != nil && lng != nil {
-					far := book.far(plazaID, &LatLng{*lat, *lng}, km)
-					p.Cities, p.CityN, p.All, p.Pick = cityNames(far, lang, 3), len(far), km >= heatAllKm, mode == "manual"
-				}
-				switch {
-				case gamed:
-					p.Stay = "gamed"
-				case mode == "local" || mode == "held":
-					p.Stay = mode
-				case !out.FarOK:
-					p.Stay = "off"
-				case mode != "manual" && !slices.Contains(rules.Topics, topic):
-					p.Stay = "topic"
-				case wait == "review" || wait == "new" || wait == "suspect":
-					p.Stay = "wait"
-				case wait == "reports":
-					p.Stay = "reports"
-				}
+			p.Tier = tier
+			tiers := rules.Tiers
+			if z := book.byID[plazaID]; z != nil {
+				p.Home = z.nameIn(lang)
+				// by the table of its country where it has one
+				tiers = rules.in(z.Country).Tiers
+			}
+			if tier < len(tiers) {
+				p.Next = tiers[tier].Heat - p.Heat
+			}
+			if km > 0 && lat != nil && lng != nil {
+				far := book.far(plazaID, &LatLng{*lat, *lng}, km)
+				p.Cities, p.CityN, p.All, p.Pick = cityNames(far, lang, 3), len(far), km >= heatAllKm, mode == "manual"
+			}
+			switch {
+			case gamed:
+				p.Stay = "gamed"
+			case mode == "local" || mode == "held":
+				p.Stay = mode
+			case !out.FarOK:
+				p.Stay = "off"
+			case mode != "manual" && !slices.Contains(rules.Topics, topic):
+				p.Stay = "topic"
+			case wait == "review" || wait == "new" || wait == "suspect":
+				p.Stay = "wait"
+			case wait == "reports":
+				p.Stay = "reports"
 			}
 			out.Posts = append(out.Posts, p)
 			return nil
@@ -649,15 +638,13 @@ func (a *App) MyHeatOf(ctx context.Context, customerID int64) (*MyHeat, error) {
 	return out, nil
 }
 
-// postHeats reads the heat of posts: 0 for those with none, and for all
-// while the platform does not work it out.
-func (a *App) postHeats(ctx context.Context, ids []int64) (map[int64]int, bool, error) {
+// postHeats reads the heat of posts: 0 for those with none.
+func (a *App) postHeats(ctx context.Context, ids []int64) (map[int64]int, error) {
 	out := map[int64]int{}
-	rules, err := readHeatRules(ctx, a.DB)
-	if err != nil || rules.Mode == "off" || len(ids) == 0 {
-		return out, err == nil && rules.Mode != "off", err
+	if len(ids) == 0 {
+		return out, nil
 	}
-	err = rowsEach(ctx, a.DB, `SELECT id, heat FROM posts WHERE id = ANY($1) AND heat > 0`, []any{ids}, func(rows pgx.Rows) error {
+	err := rowsEach(ctx, a.DB, `SELECT id, heat FROM posts WHERE id = ANY($1) AND heat > 0`, []any{ids}, func(rows pgx.Rows) error {
 		var id int64
 		var heat int
 		if err := rows.Scan(&id, &heat); err != nil {
@@ -666,5 +653,5 @@ func (a *App) postHeats(ctx context.Context, ids []int64) (map[int64]int, bool, 
 		out[id] = heat
 		return nil
 	})
-	return out, true, err
+	return out, err
 }

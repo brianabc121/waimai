@@ -129,7 +129,7 @@ const tiers = ['all', 'month', 'self'] as const
         <!-- 群友私聊 (docs/USER_GROUP_DESIGN.md §21) -->
         <label class="sw"><span>{{ t('dm.set') }}<small>{{ t('dm.set_hint') }}</small></span><input data-help="pv-dm" v-model="p.dm" type="checkbox" role="switch" data-testid="privacy-dm" @change="save" /></label>
       </div>
-      <div v-if="got && p.far_on" class="card me-rows">
+      <div v-if="got" class="card me-rows">
         <label class="sw"><span>{{ t('pz.far_ok') }}<small>{{ t('pz.far_ok_sub') }}</small></span><input v-model="p.far" type="checkbox" role="switch" data-testid="privacy-far" @change="save" /></label>
       </div>
       <div v-if="got" class="card me-rows">

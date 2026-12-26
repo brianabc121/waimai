@@ -148,11 +148,12 @@ func TestHeatSample(t *testing.T) {
 	} else if d2, _ := testApp.HeatPostOf(ctx, post.ID); len(d2.Log) != 1 {
 		t.Fatalf("a run that changed nothing (%d) noted a tier again: %+v", n, d2.Log)
 	}
-	// nothing is read further away yet
+	// there is no switch over it: at the second tier it is read 300 km
+	// further (7% new customers behind it, far from the 60 that wait)
 	var reach int
 	noErr(t, testApp.DB.QueryRow(ctx, `SELECT reach_km FROM posts WHERE id=$1`, post.ID).Scan(&reach))
-	if reach != 0 {
-		t.Fatalf("reach %d before reading further away is there", reach)
+	if reach != 300 {
+		t.Fatalf("reach %d at the second tier, want 300", reach)
 	}
 
 	// the platform's list has it
@@ -311,7 +312,7 @@ func TestHeatWhoCounts(t *testing.T) {
 	// the writer sees it in "社区记录"
 	mine, err := testApp.MyHeatOf(ctx, writer)
 	noErr(t, err)
-	if !mine.On || len(mine.Posts) != 1 || mine.Posts[0].ID != id || mine.Posts[0].Heat != 7 || mine.Days != 7 || mine.Points["comment"] != 3 {
+	if len(mine.Posts) != 1 || mine.Posts[0].ID != id || mine.Posts[0].Heat != 7 || mine.Days != 7 || mine.Points["comment"] != 3 {
 		t.Fatalf("my heat: %+v", mine)
 	}
 	if other, err := testApp.MyHeatOf(ctx, ann); err != nil || len(other.Posts) != 0 {
@@ -337,7 +338,7 @@ func TestHeatWhoCounts(t *testing.T) {
 	}
 	list, err := testApp.StorePosts(ctx, s.branchID, 0, "", 0)
 	noErr(t, err)
-	if !list.Heat || len(list.Posts) != 1 || list.Posts[0].Heat != 2 {
+	if len(list.Posts) != 1 || list.Posts[0].Heat != 2 {
 		t.Fatalf("the store's list: %+v", list.Posts)
 	}
 
@@ -348,18 +349,6 @@ func TestHeatWhoCounts(t *testing.T) {
 	if d, err := testApp.HeatPostOf(ctx, id); err != nil || d.Live {
 		t.Fatalf("an old post still live: %+v %v", d, err)
 	}
-
-	// switched off: no post keeps a heat, nobody is shown one
-	heatRules(t, func(r *app.HeatRules) { r.Mode = "off" })
-	if h, _ := heatOf(t, sp); h != 0 {
-		t.Fatalf("switched off, the store's post kept %d", h)
-	}
-	if mine, err := testApp.MyHeatOf(ctx, writer); err != nil || mine.On {
-		t.Fatalf("switched off: %+v %v", mine, err)
-	}
-	if list, err := testApp.StorePosts(ctx, s.branchID, 0, "", 0); err != nil || list.Heat || list.Posts[0].Heat != 0 {
-		t.Fatalf("switched off, the store's list: %+v %v", list, err)
-	}
 }
 
 // The platform's rules (§9.1): checked, saved with who changed what.
@@ -368,7 +357,7 @@ func TestHeatRules(t *testing.T) {
 	ctx := context.Background()
 	admin := adminActor(t)
 	rules := heatRules(t, nil)
-	if rules.Mode != "watch" || len(rules.Tiers) != 3 || rules.Tiers[0] != (app.HeatTier{Heat: 100, Km: 100, Gate: "auto"}) ||
+	if len(rules.Tiers) != 3 || rules.Tiers[0] != (app.HeatTier{Heat: 100, Km: 100, Gate: "auto"}) ||
 		rules.Tiers[2] != (app.HeatTier{Heat: 1000, Km: 1000, Gate: "review"}) || rules.WindowDays != 7 || rules.NewFactor != 0.5 ||
 		rules.Points["like"] != 1 || rules.Points["comment"] != 3 || rules.Points["share"] != 2 || rules.Points["open"] != 0.2 || rules.Points["report"] != -10 {
 		t.Fatalf("the defaults: %+v", rules)
@@ -391,7 +380,6 @@ func TestHeatRules(t *testing.T) {
 			t.Fatalf("%s was tried", name)
 		}
 	}
-	bad("an unknown switch", func(r *app.HeatRules) { r.Mode = "maybe" })
 	bad("four of six from afar", func(r *app.HeatRules) { r.FarMax = 4 })
 	bad("more new customers than people", func(r *app.HeatRules) { r.NewShare = 101 })
 	bad("no day in the city", func(r *app.HeatRules) { r.GamedDays = 0 })
@@ -440,7 +428,7 @@ func TestHeatRules(t *testing.T) {
 		t.Fatalf("what changed: %+v", page.Log[0].Changes)
 	}
 	heatRules(t, func(r *app.HeatRules) { r.Tiers = nil })
-	if try, err := testApp.TryHeatRules(ctx, app.HeatRules{Mode: "on", Points: rules.Points, WindowDays: 7, NewFactor: 0.5, GamedDays: 30}); err != nil || try.Far != 0 || len(try.Alts) != 0 {
+	if try, err := testApp.TryHeatRules(ctx, app.HeatRules{Points: rules.Points, WindowDays: 7, NewFactor: 0.5, GamedDays: 30}); err != nil || try.Far != 0 || len(try.Alts) != 0 {
 		t.Fatalf("试算 with no tiers: %+v %v", try, err)
 	}
 }
@@ -492,7 +480,7 @@ func TestHeatTryCities(t *testing.T) {
 	did(t, "like", quiet.ID, fans[:1])
 
 	// a comment 20 points: 120 for the two; the first tier at 100 reaches 100 km further
-	rules := app.HeatRules{Mode: "watch", Points: map[string]float64{"like": 1, "comment": 20, "share": 2, "open": 0.2, "report": -10},
+	rules := app.HeatRules{Points: map[string]float64{"like": 1, "comment": 20, "share": 2, "open": 0.2, "report": -10},
 		WindowDays: 7, NewFactor: 0.5, Tiers: []app.HeatTier{{Heat: 100, Km: 100, Gate: "auto"}}, Topics: []string{"show", "new", "deal", "store"},
 		FarMax: 2, GamedDays: 30}
 	city := func(out *app.HeatTry, id int64) app.HeatTryCity {
