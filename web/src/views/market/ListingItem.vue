@@ -2,13 +2,17 @@
 // A listing in the two columns of the channel (docs/SECONDHAND_JOBS_DESIGN.md
 // §6.1, screen 02): the cover in its own shape (at most 4:5 tall), the
 // title, the price, how worn and how far, the seller. A reserved one is
-// faded and says so.
+// faded and says so. An ad (docs/LISTING_ADS_DESIGN.md TG69, the seller's
+// own 推一推) is the same card with “广告 ⓘ” on its cover; opening it sends
+// the card's token back (seen, clicked).
 import { computed } from 'vue'
 import { useRoute } from 'vue-router'
 import { t } from '../../i18n'
 import { condName, coverRatio, kmText, priceText, type ListingCard } from '../../market'
 import { overTo } from '../../plazaOverlay'
 import { avatarOf } from '../../posts'
+import { adOpened, vAdSeen } from '../../tgAd'
+import AdMark from '../mall/AdMark.vue'
 
 const props = defineProps<{ item: ListingCard; seller?: boolean; over?: boolean }>()
 const route = useRoute()
@@ -17,11 +21,14 @@ const to = computed(() => props.over ? overTo(route, `/market/${props.item.id}`)
 const ratio = computed(() => coverRatio(props.item.cover))
 const pic = computed(() => avatarOf(props.item.seller))
 const line = computed(() => [condName(props.item.condition), kmText(props.item.distance_km)].filter(Boolean).join(' · '))
+function opened() { if (props.item.ad) adOpened(props.item.ad.token) }
 </script>
 
 <template>
-  <router-link :to="to" class="li" :class="{ dim: item.phase === 'reserved' }" data-testid="listing-item" :data-id="item.id" :data-phase="item.phase">
+  <router-link v-ad-seen="item.ad?.token" :to="to" class="li" :class="{ dim: item.phase === 'reserved' }" data-testid="listing-item" :data-id="item.id" :data-phase="item.phase"
+    :data-ad="item.ad ? '1' : undefined" @click="opened">
     <span class="cover" :style="{ aspectRatio: String(ratio) }">
+      <span v-if="item.ad" class="admk"><AdMark :ad="item.ad" /></span>
       <img v-if="item.cover" v-small="230" :src="item.cover.url" :alt="item.title" loading="lazy" decoding="async" />
       <span v-if="item.leaving_on" class="badge left">{{ t('xz.leaving') }}</span>
       <span v-else-if="item.deliver" class="badge right">{{ t('xz.deliver') }}</span>
@@ -48,6 +55,7 @@ const line = computed(() => [condName(props.item.condition), kmText(props.item.d
 .badge { position: absolute; top: 8px; font-size: 11px; padding: 1px 7px; border-radius: 6px; }
 .badge.left { left: 8px; background: #3b2416; color: #f6d79a; }
 .badge.right { right: 8px; background: rgba(255, 255, 255, .92); color: #23784b; }
+.admk { position: absolute; bottom: 8px; inset-inline-start: 8px; z-index: 1; }
 .held { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); background: rgba(40, 28, 20, .72); color: #fff; padding: 4px 12px; border-radius: 8px; font-size: 13px; }
 .txt { display: grid; gap: 3px; padding: 8px 10px 10px; min-width: 0; }
 .ttl { font-size: 14px; line-height: 1.4; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
