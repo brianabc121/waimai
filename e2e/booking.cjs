@@ -53,6 +53,8 @@ try {
   await cust.waitForSelector(tid('store-services'))
   // a store that only sells services shows its services and people, no cart
   expect(!(await cust.locator(tid('store-sides')).count()), 'a store that only sells services has no goods side')
+  // the people are read apart from the services, and may come after them
+  await cust.locator(tid('svc-person-Amy')).first().waitFor()
   expect(await cust.locator(tid('svc-person-Amy')).count() === 1, 'Amy is on the store page')
   await cust.click(tid('svc-item-男士剪发'))
   await cust.click(tid('book-go'))

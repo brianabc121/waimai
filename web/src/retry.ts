@@ -90,6 +90,25 @@ export function openTurns() {
   }
 }
 
+// oneList is for a list whose every change is answered with the whole of it
+// as it then is. Changes and reads go to the server one after another, in the
+// order they were asked for, and an answer is kept only when no change was
+// asked for since: with two on their way at once, the answer of the first,
+// coming last, brought back what the second had taken out.
+export function oneList() {
+  let line: Promise<unknown> = Promise.resolve(), changes = 0
+  function go<T>(ask: () => Promise<T>, keep: (list: T) => void): Promise<void> {
+    const at = changes
+    const mine = line.then(ask)
+    line = mine.catch(() => { /* the one asking hears of it */ })
+    return mine.then(list => { if (at === changes) keep(list) })
+  }
+  return {
+    read: go,
+    change<T>(ask: () => Promise<T>, keep: (list: T) => void): Promise<void> { changes++; return go(ask, keep) },
+  }
+}
+
 // parts runs several reads on their own: one that fails does not hold back
 // what the others brought. The caller shows what arrived and reports what
 // did not (docs/CODE_REVIEW_FIX_PLAN.md M12).
