@@ -849,11 +849,19 @@ func (p *page) person(handle string) (*PageHead, error) {
 	}
 	h.Body = render(fsPlaceTpl, v)
 	if h.Robots == "" {
+		// the numbers as Google's ProfilePage reads them: what others did to
+		// them (their followers, the likes they got) and what they did (their
+		// posts, whom they follow). docs/FOLLOW_DESIGN.md GS86
+		counter := func(kind string, n int) any {
+			return map[string]any{"@type": "InteractionCounter", "interactionType": "https://schema.org/" + kind, "userInteractionCount": n}
+		}
+		got, did := []any{counter("LikeAction", pp.Likes)}, []any{counter("WriteAction", pp.Posts)}
+		if pp.Follow != nil {
+			got = append([]any{counter("FollowAction", pp.Follow.Followers)}, got...)
+			did = append(did, counter("FollowAction", pp.Follow.Following))
+		}
 		person := map[string]any{"@type": "Person", "name": pp.Name, "identifier": handle, "url": h.Canonical,
-			"interactionStatistic": []any{
-				map[string]any{"@type": "InteractionCounter", "interactionType": "https://schema.org/WriteAction", "userInteractionCount": pp.Posts},
-				map[string]any{"@type": "InteractionCounter", "interactionType": "https://schema.org/LikeAction", "userInteractionCount": pp.Likes},
-			}}
+			"interactionStatistic": got, "agentInteractionStatistic": did}
 		if img := p.avatarURL(face); img != "" {
 			person["image"] = img
 		}

@@ -10,7 +10,7 @@
 // blocks them; one's own page leads to the profile and the privacy settings.
 // On a computer the cover, picture, name and numbers are a card on the left,
 // and the days beside it; a post opens over the page (docs/PLAZA_PC_DESIGN.md §11).
-import { computed, onActivated, onMounted, ref, watch } from 'vue'
+import { computed, defineAsyncComponent, onActivated, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { t } from '../../i18n'
 import { count, type FollowState } from '../../follows'
@@ -34,6 +34,10 @@ import OpsBadge from '../ops/OpsBadge.vue'
 import { lvRing } from '../../level/look'
 import FollowButton from './FollowButton.vue'
 import { dmError, dmPath, startDM } from '../../dm'
+import type { ProfileCardIn } from './profilePoster'
+
+// 分享主页 (GS88): the sheet and what draws the poster come when it is opened
+const ProfileShare = defineAsyncComponent(() => import('./ProfileShare.vue'))
 
 const props = defineProps<{ handle: string }>()
 const router = useRouter()
@@ -83,6 +87,15 @@ const pic = computed(() => face.value ? avatarOf(face.value) : '')
 const initial = computed(() => [...(page.value?.name ?? '')][0] ?? '')
 // the colour of their picture in a group's chat and on their card
 const tone = computed(() => 't' + [...(page.value?.name ?? '')].reduce((n, c) => n + c.charCodeAt(0), 0) % 6)
+// the poster of the page: the numbers the page shows, 粉丝 first (GS88)
+const TONES = ['#6f8f3a', '#2f6ea3', '#b4584a', '#8a6a2b', '#5d6fa8', '#3f8a7a']
+const sharing = ref(false)
+const card = computed<ProfileCardIn | null>(() => {
+  const p = page.value
+  if (!p || p.hidden) return null
+  return { name: p.name, pic: pic.value, color: TONES[Number(tone.value.slice(1))], line: p.bio || '', fans: p.follow?.followers, following: p.follow?.following, likes: p.likes,
+    link: `${location.origin}/u/${encodeURIComponent(p.handle)}` }
+})
 // the two lists: one's own, or theirs once they made them public (GS17)
 const listTo = (tab: 'people' | 'fans') => {
   const p = page.value
@@ -143,6 +156,8 @@ const blockWord = computed(() => page.value?.ops ? t(page.value.blocked ? 'ops.s
           <button type="button" :aria-label="t('back')" data-testid="person-back" @click="back">
             <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 5-7 7 7 7" /></svg></button>
           <span class="grow"></span>
+          <button v-if="card" type="button" :aria-label="t('fo.ps.title')" data-testid="person-share" @click="sharing = true">
+            <svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 15V4M8 7.5 12 3.5l4 4M5 12.5V19a1.5 1.5 0 0 0 1.5 1.5h11A1.5 1.5 0 0 0 19 19v-6.5" /></svg></button>
           <span v-if="page && !page.mine" class="menu-wrap">
             <button type="button" :aria-label="t('fd.report')" data-testid="person-more" @click="menu = !menu">⋯</button>
             <span v-if="menu" class="menu">
@@ -180,8 +195,10 @@ const blockWord = computed(() => page.value?.ops ? t(page.value.blocked ? 'ops.s
       <div v-if="page?.mine" class="mine">
         <router-link to="/me/profile" class="btn small" data-testid="person-edit">{{ t('pz.edit_profile') }}</router-link>
         <router-link to="/me/privacy" class="btn small" data-testid="person-privacy">{{ t('pz.privacy') }}</router-link>
+        <button v-if="wide && card" type="button" class="btn small" data-testid="person-share" @click="sharing = true">{{ t('fo.ps.go') }}</button>
       </div>
       <div v-else-if="page && wide" class="mine acts">
+        <button v-if="card" type="button" class="btn small" data-testid="person-share" @click="sharing = true">{{ t('fo.ps.go') }}</button>
         <button data-help="pp-block" type="button" class="btn small" data-testid="person-block" @click="block(!page.blocked)">{{ blockWord }}</button>
         <button type="button" class="btn small" data-testid="person-report" @click="report">{{ t('pz.report_page') }}</button>
       </div>
@@ -236,6 +253,7 @@ const blockWord = computed(() => page.value?.ops ? t(page.value.blocked ? 'ops.s
     </div>
     <CustomerTabs active="plaza" />
     <FeedDialogs v-if="!over.open" />
+    <ProfileShare v-if="sharing && card" :card="card" :file="`${handle}.png`" @close="sharing = false" />
   </div>
 </template>
 

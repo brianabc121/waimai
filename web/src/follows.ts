@@ -26,7 +26,11 @@ export interface PersonFollow { followers: number; following: number; followed?:
 export interface StoreFollow { followers: number; followed?: boolean; starred?: boolean }
 // the page "关注": seen_at is when it was last opened (what is newer is over
 // the line "上次看到这里"); no next: the days it reads are read to their end
-export interface FollowingPage { posts: FeedPost[]; next?: string; seen_at?: string; need_login?: boolean; following: number; days: number }
+// what an account one follows put up in the plaza's other channels: one line among the posts (GS32)
+export interface FollowNote { kind: 'market' | 'job' | 'house' | 'yp'; id: number; code?: string; title: string; at: string; by: PostFace }
+export const noteTo = (n: FollowNote) => n.kind === 'market' ? `/market/${n.id}` : n.kind === 'job' ? `/jobs/${n.id}`
+  : n.kind === 'house' ? `/homes/${n.code}` : `/directory/${n.code}`
+export interface FollowingPage { posts: FeedPost[]; next?: string; seen_at?: string; need_login?: boolean; following: number; days: number; notes?: FollowNote[] }
 // who: what the page is asked one account's posts alone with
 export interface StripEntry { face: PostFace; who: string; fresh?: boolean; starred?: boolean }
 export interface FollowStrip { accounts: StripEntry[]; dot: boolean; following: number; fans: number }
@@ -57,8 +61,9 @@ export const myFollows = (a: ListAsk) => get<FollowList>(`/customer/follows?${li
 export const personFollows = (handle: string, a: ListAsk) => get<FollowList>(`/people/${enc(handle)}/follows?${listQuery(a)}`)
 
 // where the reader is goes along: a store that does not bring orders there says so (GS31)
-export function following(q: { filter: string; who: string; after: string }) {
+export function following(q: { filter: string; who: string; after: string; notes?: boolean }) {
   const p = new URLSearchParams({ filter: q.filter, who: q.who, after: q.after, lang: locale.value })
+  if (q.notes === false) p.set('notes', '0')
   const spot = mallSpot()
   if (spot) { p.set('lat', String(spot.lat)); p.set('lng', String(spot.lng)) }
   return get<FollowingPage>(`/plaza/following?${p}`)
@@ -157,6 +162,27 @@ extend({
   'fo.only_x': ['看全部', 'Show all'],
   'fo.tucked': ['{name} 还发了 {n} 条', '{n} more from {name}'],
   'fo.seen_line': ['上次看到这里', 'You were here last time'],
+  // 分享主页 (GS88): the poster with the numbers and the page's QR
+  'fo.ps.go': ['分享主页', 'Share page'],
+  'fo.ps.title': ['分享主页', 'Share this page'],
+  'fo.ps.scan': ['扫码打开主页，登录后点关注', 'Scan to open the page, sign in and follow'],
+  'fo.ps.scan_store': ['扫码进店，登录后点关注', 'Scan to open the store, sign in and follow'],
+  'fo.ps.tip': ['保存图片发给朋友，或者长按图片转发', 'Save the picture and send it, or press and hold it to forward'],
+  'fo.ps.save': ['保存图片', 'Save picture'],
+  'fo.ps.share': ['分享', 'Share'],
+  'fo.ps.copy': ['复制链接', 'Copy link'],
+  'fo.ps.saved': ['图片已保存', 'Picture saved'],
+  'fo.ps.copied': ['链接已复制', 'Link copied'],
+  'fo.ps.drawing': ['正在生成图片…', 'Drawing the picture…'],
+  'fo.ps.failed': ['图片没生成出来，可以先复制链接', 'The picture could not be drawn. Copy the link instead.'],
+  'fo.ps.alt': ['{name} 的主页海报', 'Poster of {name}’s page'],
+  'fo.ps.text': ['来看看 {name} 的主页', 'Have a look at {name}’s page'],
+  'fo.nt.market': ['{name} 发布了一件闲置：{title}', '{name} listed for sale: {title}'],
+  'fo.nt.job': ['{name} 发布了一个职位：{title}', '{name} posted a job: {title}'],
+  'fo.nt.house': ['{name} 发布了一套房源：{title}', '{name} listed a home: {title}'],
+  'fo.nt.yp': ['{name} 登记了黄页：{title}', '{name} added to the directory: {title}'],
+  'fo.nt.chip': ['发布', 'Listings'],
+  'fo.nt.chip_t': ['显示关注的人和店发布的闲置、职位、房源、黄页', 'Show what the accounts you follow put up: second-hand, jobs, homes, directory'],
   'fo.end_t': ['都看完了', 'You’re all caught up'],
   'fo.end_s': ['你关注的人和店最近 {n} 天的动态就这些', 'That is everything from the last {n} days'],
   'fo.go_feed': ['去“动态”逛逛', 'Browse the feed'],
@@ -216,6 +242,8 @@ extend({
   'fo.pv.suggest_s': ['只有发过公开动态的人才会被推荐', 'Only people with public posts are suggested'],
   'fo.pv.notify': ['新粉丝通知', 'New follower notices'],
   'fo.pv.notify_s': ['合并成一条；要不要在设备上提醒，在“消息设置”里选', 'Grouped into one; choose in Message settings whether your device alerts you'],
+  'fo.pv.tell': ['把我发布的职位、房源、黄页告诉粉丝', 'Tell my followers of the jobs, homes and directory entries I put up'],
+  'fo.pv.tell_s': ['关着的时候，粉丝不会从你这里知道这些是你发的。你发的二手闲置本来就在主页的“在卖”里，不归这个开关管', 'When off, followers are not told these are yours. What you sell second-hand is on your page already, whatever this says'],
   'fo.pv.self_note': ['设成“仅自己”就不能被关注', 'A page for you alone cannot be followed'],
   // "我的 → 我的关注"
   'fo.badge': ['关注', 'Following'],

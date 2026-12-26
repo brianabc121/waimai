@@ -7,17 +7,20 @@
 // the text, the pictures, likes and comments right under each. More than
 // three in a row of one account fold into "还发了 N 条" (GS28); under what is
 // new since the last visit a line says "上次看到这里", and at the end of the
-// days "都看完了" (GS29). On a computer a card beside it has one's numbers.
+// days "都看完了" (GS29). Among the posts, by time, one line for each thing
+// the followed put up in the plaza's other channels (GS32): the reader may
+// turn those off, and the device remembers. On a computer a card beside it
+// has one's numbers.
 import { computed, nextTick, onActivated, onBeforeUnmount, onDeactivated, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { cardLink, type CardView } from '../../cards'
 import { customer } from '../../customer'
-import { count, followDot, followError, following, followingSeen, followingStrip, type FollowStrip as Strip } from '../../follows'
+import { count, followDot, followError, following, followingSeen, followingStrip, noteTo, type FollowNote, type FollowStrip as Strip } from '../../follows'
 import { pick, t } from '../../i18n'
 import { addPage } from '../../im/pageMerge'
 import { channelCity } from '../../plaza'
 import { over, overList, overTo } from '../../plazaOverlay'
-import type { FeedPost, PostFace } from '../../posts'
+import { avatarOf, when, type FeedPost, type PostFace } from '../../posts'
 import { wide } from '../../wide'
 import FeedDialogs from '../feed/FeedDialogs.vue'
 import PostItem from '../feed/PostItem.vue'
@@ -32,7 +35,18 @@ const router = useRouter(), route = useRoute()
 const FILTERS = ['', 'people', 'stores', 'starred'] as const
 const ask = reactive({ filter: '' as string, who: '' })
 const typed = ref('')
-const state = reactive({ posts: [] as FeedPost[], next: '', busy: false, error: '', needLogin: false, done: false, following: 0, days: 30 })
+const state = reactive({ posts: [] as FeedPost[], notes: [] as FollowNote[], next: '', busy: false, error: '', needLogin: false, done: false, following: 0, days: 30 })
+// the lines "发布了…": shown unless the reader turned them off on this device
+const NOTES_KEY = 'hm.fo.notes'
+const kept = () => { try { return localStorage.getItem(NOTES_KEY) } catch { return null } }
+const showNotes = ref(kept() !== '0')
+// the switch shows once there is something it would hide, and while it hides
+const hadNotes = ref(false)
+function toggleNotes() {
+  showNotes.value = !showNotes.value
+  try { localStorage.setItem(NOTES_KEY, showNotes.value ? '1' : '0') } catch { /* private mode: this visit only */ }
+  void load(true)
+}
 const strip = ref<Strip | null>(null)
 // the plaza's city on the bar: the other channels read it, this one does not
 const { list: cityList, city, choosing, init: initCity, pick: pickCity } = channelCity()
@@ -46,9 +60,11 @@ async function load(reset: boolean) {
   const n = ++seq
   state.busy = true; state.error = ''
   try {
-    const p = await following({ ...ask, after: reset ? '' : state.next })
+    const p = await following({ ...ask, after: reset ? '' : state.next, notes: showNotes.value })
     if (n !== seq) return
     state.posts = reset ? p.posts : addPage(state.posts, p.posts, x => x.id)
+    state.notes = reset ? p.notes ?? [] : addPage(state.notes, p.notes ?? [], x => x.kind + x.id)
+    if (state.notes.length) hadNotes.value = true
     state.next = p.posts.length ? p.next ?? '' : ''
     state.needLogin = !!p.need_login; state.following = p.following; state.days = p.days; state.done = true
     if (reset) opened.clear()
@@ -72,17 +88,27 @@ const nameOf = (f: PostFace) => f.kind === 'brand' ? pick(f.name, f.name_en || f
 const only = computed(() => strip.value?.accounts.find(a => a.who === ask.who)?.face ?? null)
 
 // what the list shows: posts, a line where a run of one account is folded,
-// and the line "上次看到这里" under what is new
-type Item = { k: 'post'; p: FeedPost } | { k: 'more'; id: number; face: PostFace; n: number } | { k: 'seen' }
+// the lines "发布了…" each at its time, and the line "上次看到这里" under what
+// is new
+type Item = { k: 'post'; p: FeedPost } | { k: 'more'; id: number; face: PostFace; n: number } | { k: 'seen' } | { k: 'note'; n: FollowNote }
 const opened = reactive(new Set<number>())
 const same = (a: FeedPost, b: FeedPost) => a.author.kind === b.author.kind && (a.author.kind === 'customer' ? a.author.handle === b.author.handle : a.brand_id === b.brand_id)
 const items = computed(() => {
-  const out: Item[] = [], ps = state.posts
-  let lined = !seenAt.value || !!ask.who, fresh = false
-  for (let i = 0; i < ps.length; i++) {
-    const p = ps[i], at = new Date(p.at).getTime()
+  const out: Item[] = [], ps = state.posts, ns = state.notes
+  let lined = !seenAt.value || !!ask.who, fresh = false, ni = 0
+  const line = (at: number) => {
     if (!lined && at <= seenAt.value) { lined = true; if (fresh) out.push({ k: 'seen' }) }
     if (at > seenAt.value) fresh = true
+  }
+  // the lines newer than a moment, before what is of that moment. A page's
+  // lines go back to its last post; those of the last page to the end of the days.
+  const notesTo = (at: number) => {
+    for (; ni < ns.length && new Date(ns[ni].at).getTime() > at; ni++) { line(new Date(ns[ni].at).getTime()); out.push({ k: 'note', n: ns[ni] }) }
+  }
+  for (let i = 0; i < ps.length; i++) {
+    const p = ps[i], at = new Date(p.at).getTime()
+    notesTo(at)
+    line(at)
     if (!p.tucked) { out.push({ k: 'post', p }); continue }
     let j = i
     while (j < ps.length && ps[j].tucked && same(ps[j], p)) j++
@@ -90,8 +116,10 @@ const items = computed(() => {
     else out.push({ k: 'more', id: p.id, face: p.author, n: j - i })
     i = j - 1
   }
+  if (!state.next) notesTo(-Infinity)
   return out
 })
+const tone = (f: PostFace) => 't' + [...f.name].reduce((n, c) => n + c.charCodeAt(0), 0) % 6
 const ended = computed(() => state.done && !state.busy && !state.next && !state.error)
 
 // more as the end comes near; a page that still leaves it in reach reads the next
@@ -157,6 +185,8 @@ const login = () => signedIn(router)
       </div>
     </template>
     <template v-if="wide && !state.needLogin" #info>
+      <button v-if="hadNotes || !showNotes" type="button" class="fw-nt" :class="{ on: showNotes }" :aria-pressed="showNotes" :title="t('fo.nt.chip_t')" :aria-label="t('fo.nt.chip_t')"
+        data-testid="follow-notes-toggle" @click="toggleNotes"><i aria-hidden="true"></i>{{ t('fo.nt.chip') }}</button>
       <router-link to="/plaza/following/list" class="fw-list" data-testid="follow-list-link">{{ t('fo.list') }} ›</router-link>
     </template>
 
@@ -175,6 +205,8 @@ const login = () => signedIn(router)
           <div v-if="!wide && state.following > 0" class="fw-bar">
             <nav class="pz-chips" data-testid="follow-filters">
               <button v-for="k in FILTERS" :key="k" type="button" :class="{ on: ask.filter === k }" :data-filter="k || 'all'" @click="ask.filter = k">{{ t('fo.f.' + (k || 'all')) }}</button>
+              <button v-if="hadNotes || !showNotes" type="button" class="fw-nt" :class="{ on: showNotes }" :aria-pressed="showNotes" :title="t('fo.nt.chip_t')" :aria-label="t('fo.nt.chip_t')"
+                data-testid="follow-notes-toggle" @click="toggleNotes"><i aria-hidden="true"></i>{{ t('fo.nt.chip') }}</button>
             </nav>
             <router-link to="/plaza/following/list" class="fw-list" data-testid="follow-list-link">{{ t('fo.list') }} ›</router-link>
           </div>
@@ -192,21 +224,27 @@ const login = () => signedIn(router)
           </div>
           <template v-else>
             <div v-if="items.length" class="fw-posts" data-testid="following-posts">
-              <template v-for="it in items" :key="it.k === 'post' ? 'p' + it.p.id : it.k === 'more' ? 'm' + it.id : 'seen'">
+              <template v-for="it in items" :key="it.k === 'post' ? 'p' + it.p.id : it.k === 'more' ? 'm' + it.id : it.k === 'note' ? 'n' + it.n.kind + it.n.id : 'seen'">
                 <PostItem v-if="it.k === 'post'" :post="it.p" :slug="it.p.author.slug ?? ''" src="follow" enter @card="card" @open="open(it.p)" @gone="gone(it.p)" />
                 <button v-else-if="it.k === 'more'" type="button" class="fw-more" data-testid="follow-tucked" :data-n="it.n" @click="opened.add(it.id)">
                   {{ t('fo.tucked', { name: nameOf(it.face), n: it.n }) }} ›</button>
+                <router-link v-else-if="it.k === 'note'" :to="noteTo(it.n)" class="fw-note" data-testid="follow-note" :data-kind="it.n.kind">
+                  <span class="av" :class="[it.n.by.kind === 'brand' ? 'sq' : tone(it.n.by)]" :style="it.n.by.kind === 'brand' && it.n.by.color && !avatarOf(it.n.by) ? { background: it.n.by.color } : {}">
+                    <img v-if="avatarOf(it.n.by)" :src="avatarOf(it.n.by)" alt="" loading="lazy" /><template v-else>{{ [...nameOf(it.n.by)][0] ?? '' }}</template></span>
+                  <span class="tx">{{ t('fo.nt.' + it.n.kind, { name: nameOf(it.n.by), title: it.n.title }) }}</span>
+                  <small>{{ when(it.n.at) }}</small><span class="go" aria-hidden="true">›</span>
+                </router-link>
                 <div v-else class="fw-seen" data-testid="follow-seen-line">{{ t('fo.seen_line') }}</div>
               </template>
             </div>
             <!-- the end of the days: nothing is hidden further down (GS29) -->
-            <div v-if="ended && state.posts.length && !ask.who" class="fw-end" data-testid="following-end">
+            <div v-if="ended && items.length && !ask.who" class="fw-end" data-testid="following-end">
               <span class="ok"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12.500 4.500 4.500L19 7.500" /></svg></span>
               <b>{{ t('fo.end_t') }}</b>
               <small>{{ t('fo.end_s', { n: state.days }) }}</small>
               <router-link to="/plaza" class="btn" data-testid="following-go-feed">{{ t('fo.go_feed') }}</router-link>
             </div>
-            <div v-else-if="ended && !state.posts.length" class="pz-empty fw-empty" data-testid="following-quiet">
+            <div v-else-if="ended && !items.length" class="pz-empty fw-empty" data-testid="following-quiet">
               <template v-if="ask.who || ask.filter"><p class="quiet">{{ t('fo.none_here') }}</p></template>
               <template v-else>
                 <h3>{{ t('fo.quiet_t', { n: state.days }) }}</h3>
@@ -252,9 +290,24 @@ const login = () => signedIn(router)
 .fw-list { flex: none; color: var(--red); font-size: 13.5px; text-decoration: none; white-space: nowrap; }
 .fw-only { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 8px 12px; border-radius: 10px; background: var(--gold-soft); color: var(--red-deep); font-size: 13.5px; }
 .fw-only .link { border: 0; background: none; color: var(--red); font: inherit; font-weight: 600; cursor: pointer; padding: 2px 4px; white-space: nowrap; }
-.fw-posts { margin: 0 -10px; background: var(--paper); }
+/* min-width: a line of one row (.fw-note) is cut at the column's width, never makes the column wider */
+.fw-posts { margin: 0 -10px; background: var(--paper); min-width: 0; }
 .fw-posts :deep(.fp:last-child) { border-bottom: 0; }
 .fw-more { display: block; width: 100%; border: 0; border-bottom: 1px solid #f1e7da; background: var(--paper); color: #2f6ea3; font: inherit; font-size: 14px; text-align: start; padding: 12px 16px 12px 72px; cursor: pointer; }
+.fw-note { display: flex; align-items: center; gap: 12px; padding: 9px 16px; border-bottom: 1px solid #f1e7da; background: var(--paper); color: #5c4638; font-size: 14px; text-decoration: none; min-width: 0; }
+.fw-note .av { flex: none; width: 32px; height: 32px; margin: 0 6px; border-radius: 50%; background: #c98b4a; color: #fff; display: grid; place-items: center; overflow: hidden; font-size: 14px; font-weight: 700; }
+.fw-note .av.sq { border-radius: 9px; background: var(--red); }
+.fw-note .av img { width: 100%; height: 100%; object-fit: cover; }
+.fw-note .av.t0 { background: #6f8f3a; } .fw-note .av.t1 { background: #2f6ea3; } .fw-note .av.t2 { background: #b4584a; }
+.fw-note .av.t3 { background: #8a6a2b; } .fw-note .av.t4 { background: #5d6fa8; } .fw-note .av.t5 { background: #3f8a7a; }
+.fw-note .tx { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fw-note small { flex: none; color: var(--muted); font-size: 12px; }
+.fw-note .go { flex: none; color: #c3a98c; font-size: 18px; line-height: 1; }
+.fw-nt { flex: none; display: inline-flex; align-items: center; gap: 5px; border: 1px solid #e3d3bd; border-radius: 999px; background: none; color: #7a6453; font: inherit; font-size: 13px; padding: 4px 11px; cursor: pointer; white-space: nowrap; }
+.fw-nt i { width: 13px; height: 13px; border-radius: 3px; border: 1.5px solid #c3a98c; display: inline-block; position: relative; }
+.fw-nt.on { color: var(--red-deep); border-color: #e0b98c; background: var(--gold-soft); }
+.fw-nt.on i { border-color: var(--red); background: var(--red); }
+.fw-nt.on i::after { content: ""; position: absolute; inset-inline-start: 3px; top: 0; width: 3.5px; height: 7px; border: solid #fff; border-width: 0 1.6px 1.6px 0; transform: rotate(45deg); }
 .fw-seen { display: flex; align-items: center; gap: 12px; padding: 12px 18px; background: var(--bg); color: #a8623a; font-size: 12.5px; }
 .fw-seen::before, .fw-seen::after { content: ""; flex: 1; height: 1px; background: #e6c9a8; }
 .fw-end { display: grid; justify-items: center; gap: 6px; padding: 26px 18px 8px; text-align: center; }

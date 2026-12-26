@@ -6,6 +6,7 @@
 > - 代码审查 21f1e0c 第 7 批（2026-12-23，PR #622）：平台自己的账号或商城主站被搜索引擎回 401、403（凭证没配好）算“下次再问”，不再把等着通知的改动全部跳过（店铺自有域名被拒照旧只算那个域名的）；给搜索引擎看的页面和结构化数据里店铺电话带分机；巡检认出来的自有域名被平台保存一次以后照样巡检（原来变成“手工启用”不再看）
 > - 活动召集（2026-12-24，PR #681）：活动页 `/events/<码>` 出首屏和 schema.org `Event`，城市页 `/events/<国家>/<城市>`，站点地图 `/sitemap-events.xml`；私人地点、只给链接、要同意的活动 `noindex`；活动帖的帖子页 `/p/<号>` 不再收录，收录的是活动页（[MEETUP_DESIGN.md](MEETUP_DESIGN.md) 第 20.5 节）
 > - 黄页（2026-12-25，PR #761）：一条黄页 `/directory/<码>` 出首屏和 schema.org `LocalBusiness` 的子类（个人服务是 `Service`，不放电话），城市页 `/directory/<国家>/<城市>`、城市分类页 `/directory/<国家>/<城市>/<小类>`，站点地图 `/sitemap-directory.xml`；未认领、先审中、挂黄条的 `noindex`；店铺页和门店的黄页互相链接（[YELLOW_PAGES_DESIGN.md](YELLOW_PAGES_DESIGN.md) 第 22.6 节）
+> - 关注（2026-12-26，PR #796）：`/plaza/following`、`/plaza/following/list`、`/u/<编号>/follows` 进了第 9.2 节“不给收录”的清单（`privatePage`、robots.txt、`deploy/nginx.conf`）；个人主页的 `ProfilePage` 里 `interactionStatistic` 写粉丝数和获赞、`agentInteractionStatistic` 写发了几条和关注了几个（原来“发了几条”写在前一个里）；店铺自己地址上的页面多粉丝数（[FOLLOW_DESIGN.md](FOLLOW_DESIGN.md) 第 23.8 节）
 >
 > 还没做：上线后要设 PUBLIC_BASE_URL、填 Search Console 验证码
 

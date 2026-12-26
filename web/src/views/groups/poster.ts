@@ -8,13 +8,13 @@ import { extend, t } from '../../i18n'
 export type PosterSize = 'a5' | 'bag'
 // A5 at 150 dpi; the bag sticker 80 mm square at the same
 const SIZES: Record<PosterSize, [number, number]> = { a5: [874, 1240], bag: [472, 472] }
-const RED = '#a02c20', CREAM = '#fbf3e6', GOLD = '#f4cf73', INK = '#3b1d14'
+export const RED = '#a02c20', CREAM = '#fbf3e6', GOLD = '#f4cf73', INK = '#3b1d14'
 const FONT = '"PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans SC", system-ui, "Noto Sans Myanmar", "Noto Sans Khmer", sans-serif'
 
 export interface PosterIn { size: PosterSize; brand: string; group: string; gift: string; link: string; code: string }
 
 // fit is a line that fits the width, shrinking the font down to min
-function fit(c: CanvasRenderingContext2D, text: string, x: number, y: number, max: number, px: number, weight = 600, min = 14) {
+export function fit(c: CanvasRenderingContext2D, text: string, x: number, y: number, max: number, px: number, weight = 600, min = 14) {
   let size = px
   for (; size > min; size -= 2) {
     c.font = `${weight} ${size}px ${FONT}`
@@ -71,7 +71,7 @@ export interface ShareIn { brand: string; logo?: string; group: string; line: st
 
 // the brand's logo when the browser may draw it (same site, or a server that
 // allows it); none, and the card has the brand's first letter instead
-async function logoOf(src?: string): Promise<HTMLImageElement | null> {
+export async function logoOf(src?: string): Promise<HTMLImageElement | null> {
   if (!src) return null
   const img = new Image()
   img.crossOrigin = 'anonymous'
