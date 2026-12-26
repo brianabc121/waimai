@@ -87,7 +87,7 @@ const hours = (b: Brand) => b.open_time ? `${b.open_time}–${b.close_time}` : t
   <div class="page ox-page stack" data-testid="brands-page">
     <div class="ox-head">
       <div><h1>{{ t('br.title') }}</h1><p class="ox-sub">{{ t('br.sub') }}</p></div>
-      <button v-if="mayEdit" class="btn primary" data-testid="brand-add" @click="add">＋ {{ t('br.add') }}</button>
+      <button data-help="brand-add" v-if="mayEdit" class="btn primary" data-testid="brand-add" @click="add">＋ {{ t('br.add') }}</button>
     </div>
     <div v-if="error" class="banner bad">{{ error }}</div>
     <p class="muted small" style="margin:0">{{ currentRole()?.branch_name }} · {{ t('br.store_note') }}</p>

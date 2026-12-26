@@ -127,7 +127,8 @@ function look(i: number) {
       walk.waiting = false
       els[0].scrollIntoView({ block: 'center', behavior: 'smooth' })
       els[0].focus?.({ preventScroll: true })
-      follow(() => anchorsOf(st.anchor))
+      // a place marked on every row (each item's 售罄) is lit on the first
+      follow(() => anchorsOf(st.anchor).slice(0, 1))
       // pressing the place lit up goes on to the next
       const onClick = (ev: Event) => {
         if (anchorsOf(st.anchor).some(x => x.contains(ev.target as Node))) setTimeout(() => next(), 120)
@@ -136,6 +137,9 @@ function look(i: number) {
       clickOff = () => document.removeEventListener('click', onClick, true)
       return
     }
+    // not here while the next one is (a tab that a phone does not have): on to it
+    const ahead = steps()[i + 1]
+    if (ahead && anchorsOf(ahead.anchor).length) { look(i + 1); return }
     walk.waiting = true
     if (Date.now() - since > limit) {
       // not on the page: the next one (it still counts in "a/b", as the opening guide does)

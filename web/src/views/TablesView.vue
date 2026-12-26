@@ -163,7 +163,7 @@ async function setActive(tb: DiningTable, active: boolean) {
               <div class="small muted">{{ t('n_guests', { n: tb.session.guests }) }} · {{ waited(tb.session.opened_at) }} {{ t('min') }}</div>
               <div class="small"><span v-if="tb.session.unserved" class="tag warn">{{ t('not_served_n', { n: tb.session.unserved }) }}</span></div>
             </template>
-            <div class="tc-foot"><button class="op red gear" @click.stop="openSetup(tb)">{{ t('qr_code') }}</button></div>
+            <div class="tc-foot"><button data-help="tbl-qr" class="op red gear" @click.stop="openSetup(tb)">{{ t('qr_code') }}</button></div>
           </div>
         </div>
       </section>
@@ -230,7 +230,7 @@ async function setActive(tb: DiningTable, active: boolean) {
         <div class="sheet-head row between"><h2>{{ t('table') }} {{ setup.table.name }}</h2><button class="btn link" @click="setup.table = null">✕</button></div>
         <div class="sheet-body stack">
           <div class="row top" style="gap:14px">
-            <img :src="setup.qr" alt="QR" width="160" height="160" />
+            <img :src="setup.qr" alt="QR" width="160" height="160" data-help="tbl-qr-img" />
             <div class="stack grow">
               <div class="small muted">{{ t('qr_hint') }}</div>
               <code class="small" style="word-break:break-all" data-test="table-link">{{ link(setup.table) }}</code>
@@ -246,7 +246,7 @@ async function setActive(tb: DiningTable, active: boolean) {
             <div>{{ t('pair_code') }}: <b style="font-size:22px;letter-spacing:3px" data-test="pair-code">{{ setup.code }}</b></div>
             <div class="small">{{ t('pair_hint', { url: ipadUrl }) }}</div>
           </div>
-          <button class="btn" data-test="pair-tablet" @click="pairTablet">{{ t('pair_tablet') }}</button>
+          <button data-help="tbl-pair" class="btn" data-test="pair-tablet" @click="pairTablet">{{ t('pair_tablet') }}</button>
           <div class="row" v-if="manager" style="gap:8px">
             <button class="btn small" data-test="edit-table" @click="startEdit(setup.table); setup.table = null">{{ t('dd.edit_table') }}</button>
             <button class="btn small" :disabled="!!setup.table.session && setup.table.active" @click="setActive(setup.table, !setup.table.active)">{{ setup.table.active ? t('disable') : t('enable') }}</button>

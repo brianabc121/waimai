@@ -188,7 +188,7 @@ const resultPill = (r: StatsFailed['rows'][number]) => r.result === 'closed' ? (
         </div>
         <select class="tj-pick" :value="custom ? 'custom' : period" data-testid="stats-period" @change="pick(($event.target as HTMLSelectElement).value as StatsPeriodKey)">
           <option v-for="p in STATS_PERIODS" :key="p" :value="p">{{ t('tj.p.' + p) }}</option></select>
-        <a class="btn small" :href="exportHref" download data-testid="stats-export">⬇ {{ t('tj.excel') }}</a>
+        <a data-help="stats-export" class="btn small" :href="exportHref" download data-testid="stats-export">⬇ {{ t('tj.excel') }}</a>
       </div>
     </div>
     <div v-if="custom" class="ox-tools tj-days">
@@ -198,7 +198,7 @@ const resultPill = (r: StatsFailed['rows'][number]) => r.result === 'closed' ? (
     </div>
     <div class="ox-tabs" role="tablist">
       <button type="button" role="tab" :class="{ on: tab === 'overview' }" data-testid="stats-tab-overview" @click="setTab('overview')">{{ t('tj.tab.overview') }}</button>
-      <button type="button" role="tab" :class="{ on: tab === 'waste' }" data-testid="stats-tab-waste" @click="setTab('waste')">{{ t('tj.tab.waste') }}</button>
+      <button data-help="stats-waste" type="button" role="tab" :class="{ on: tab === 'waste' }" data-testid="stats-tab-waste" @click="setTab('waste')">{{ t('tj.tab.waste') }}</button>
       <button type="button" role="tab" :class="{ on: tab === 'failed' }" data-testid="stats-tab-failed" @click="setTab('failed')">{{ t('tj.tab.failed') }}</button>
       <span v-if="per" class="end small muted" data-testid="stats-days">{{ t('tj.days', { from: per.from, to: per.to }) }}</span>
     </div>

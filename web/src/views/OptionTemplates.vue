@@ -303,7 +303,7 @@ const purposeName = (p: TemplatePurpose) => p === 'item_note' ? t('ot.note_pinne
         <aside class="tp-card tp-list">
           <div class="tp-lh">
             <h2>{{ t('ot.tab') }}</h2>
-            <button v-if="merchantLayout && canEdit" type="button" class="btn primary small" data-testid="ot-new" @click="newTemplate()">{{ t('ot.new') }}</button>
+            <button data-help="ot-new" v-if="merchantLayout && canEdit" type="button" class="btn primary small" data-testid="ot-new" @click="newTemplate()">{{ t('ot.new') }}</button>
             <span v-else class="muted">{{ t('mx.n_tpl', { n: others.length }) }}</span>
           </div>
           <label v-if="merchantLayout" class="tp-search"><MxIcon name="search" class="si" /><input v-model="search" type="search" :aria-label="t('mx.search_tpl')" :placeholder="t('mx.search_tpl')" /></label>
@@ -328,8 +328,8 @@ const purposeName = (p: TemplatePurpose) => p === 'item_note' ? t('ot.note_pinne
             <div v-if="sel === -1" class="tp-li on" aria-current="true"><span class="tp-ico">{{ form.icon || '➕' }}</span><span class="grow"><b>{{ form.name || t('ot.new_title') }}</b></span></div>
           </div>
           <div v-if="canEdit" class="tp-foot">
-            <button v-if="!merchantLayout" class="btn tp-newbtn" data-testid="ot-new" @click="newTemplate()">{{ t('ot.new') }}</button>
-            <button v-if="!isHQ" type="button" class="btn" :class="{ link: !merchantLayout, 'tp-starters-btn': merchantLayout }" data-testid="ot-starters" @click="openStarters">{{ t('nt.starters') }}</button>
+            <button data-help="ot-new" v-if="!merchantLayout" class="btn tp-newbtn" data-testid="ot-new" @click="newTemplate()">{{ t('ot.new') }}</button>
+            <button data-help="ot-starters" v-if="!isHQ" type="button" class="btn" :class="{ link: !merchantLayout, 'tp-starters-btn': merchantLayout }" data-testid="ot-starters" @click="openStarters">{{ t('nt.starters') }}</button>
           </div>
         </aside>
         <div v-if="!merchantLayout" class="tp-why"><b><MxIcon name="info" /> {{ t('ot.why_title') }}</b><br />{{ t('ot.why') }}</div>

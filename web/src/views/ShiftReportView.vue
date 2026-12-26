@@ -134,7 +134,7 @@ const tableDays = computed(() => (range.value?.days ?? []).filter(d => d.enabled
   <div class="page ox-page wr" data-testid="shift-report">
     <div class="ox-head">
       <div><h1>{{ t('wr.nav') }}</h1><p class="ox-sub">{{ t('wr.sub') }}</p></div>
-      <div class="ox-acts"><a class="btn" data-testid="wr-export" :href="exportHref" download>{{ t('bl.export') }}</a></div>
+      <div class="ox-acts"><a data-help="wr-export" class="btn" data-testid="wr-export" :href="exportHref" download>{{ t('bl.export') }}</a></div>
     </div>
     <div class="ox-tools ox-chips" style="margin:0">
       <div class="seg" role="tablist">
@@ -201,7 +201,7 @@ const tableDays = computed(() => (range.value?.days ?? []).filter(d => d.enabled
                   <td v-for="c in cols" :key="c.id" class="r"><template v-if="c.id > 0">
                     <span v-if="c.count" class="tag" :class="c.count.counted === c.count.expected ? 'ok' : 'warn'">{{ t('wc.counted') }} · {{ countDiff(c.count) }}</span>
                     <span v-else class="tag">{{ t('wc.not_counted') }}</span></template></td>
-                  <td class="r"><button type="button" class="btn small" data-testid="wr-count" @click="counting = true">{{ t('wc.count') }}</button></td></tr>
+                  <td class="r"><button data-help="wr-count" type="button" class="btn small" data-testid="wr-count" @click="counting = true">{{ t('wc.count') }}</button></td></tr>
                 <tr><td></td><td v-for="c in cols" :key="c.id" class="r"><button type="button" class="btn link" :data-testid="'wr-detail-' + c.id" @click="sel = sel === c.id ? null : c.id">{{ t('wr.detail') }}</button></td><td></td></tr>
               </tbody>
             </table>

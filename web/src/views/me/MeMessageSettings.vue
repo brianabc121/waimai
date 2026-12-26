@@ -102,7 +102,7 @@ async function clearDevice() {
 
     <h3 class="mst-h">{{ t('mst.h_alerts') }}</h3>
     <div class="card me-rows">
-      <div class="mst-on" data-testid="mst-push">
+      <div data-help="ms-push" class="mst-on" data-testid="mst-push">
         <span class="grow">{{ t('mst.push') }}
           <small v-if="chatPush.supported">{{ t(chatPush.denied ? 'mst.push_denied' : chatPush.on ? 'mst.push_on' : 'mst.push_off_state') }}</small>
           <small v-else>{{ t(home.ios && !home.standalone ? 'mst.push_ios' : 'mst.push_none') }}</small></span>
@@ -114,7 +114,7 @@ async function clearDevice() {
         <input type="checkbox" :key="'mst-preview' + redrawn" class="switch" :checked="set.push_preview" :disabled="busy" data-testid="mst-preview" @change="preview(on($event))" /></label>
       <label class="mst-on"><span class="grow">{{ t('mst.sound') }}</span>
         <input type="checkbox" class="switch" :checked="sounds" data-testid="mst-sound" @change="setSounds(on($event))" /></label>
-      <div class="mst-on" data-testid="mst-home">
+      <div data-help="ms-home" class="mst-on" data-testid="mst-home">
         <span class="grow">{{ t('mst.home') }}<small v-if="home.standalone">{{ t('mst.home_done') }}</small>
           <small v-else-if="!home.canInstall && !home.ios">{{ t('mst.home_menu') }}</small></span>
         <button v-if="!home.standalone && home.canInstall" type="button" class="pill" data-testid="mst-install" @click="install">{{ t('hi.install') }}</button>

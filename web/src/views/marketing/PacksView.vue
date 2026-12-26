@@ -136,7 +136,7 @@ const payTypes = ['cash', 'transfer', 'online', 'other']
       <div><h1>{{ t('pk.title') }}</h1><p class="ox-sub">{{ t('pk.sub') }}</p></div>
       <div class="ox-acts">
         <router-link v-if="can('stored.topup')" class="btn" to="/merchant/order/topup?tab=pack">{{ t('pk.d.tab_pack') }} ›</router-link>
-        <button v-if="info?.enabled && can('promo')" class="btn primary" data-testid="pk-new" @click="edit()">＋ {{ t('pk.new') }}</button>
+        <button data-help="pk-new" v-if="info?.enabled && can('promo')" class="btn primary" data-testid="pk-new" @click="edit()">＋ {{ t('pk.new') }}</button>
       </div>
     </div>
     <div v-if="error" class="banner bad" data-testid="pk-error" @click="error = ''">{{ error }}</div>

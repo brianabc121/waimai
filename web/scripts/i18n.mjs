@@ -59,7 +59,7 @@ function* texts() {
   }
 }
 
-const holes = s => [...String(s).matchAll(/\{(\w+)(?:, plural,)?/g)].map(m => m[1]).filter((v, i, a) => a.indexOf(v) === i).sort().join(',')
+const holes = s => [...String(s).matchAll(/\{(@[\w.>-]+|\w+)(?:, plural,)?/g)].map(m => m[1]).filter((v, i, a) => a.indexOf(v) === i).sort().join(',')
 
 export function check() {
   const src = source()
@@ -109,9 +109,15 @@ export function helpTexts() {
     for (const e of JSON.parse(readFileSync(join(dir, n), 'utf8')).entries) {
       if (e.label) keys.add(e.label)
       for (const k of e.nav ?? []) keys.add(k)
-      for (const st of e.steps ?? []) if (st.label) keys.add(st.label)
+      for (const st of e.steps ?? []) {
+        if (st.label) keys.add(st.label)
+        if (typeof st.text === 'string') keys.add(st.text)
+      }
+      for (const x of [e.say, e.note]) if (typeof x === 'string') keys.add(x)
     }
   }
+  // and the texts those name: {@mx.restore}, {@settings>stations} (src/help/catalog.ts fill)
+  for (const k of keys) for (const m of String(src[k]?.zh ?? '').matchAll(/\{@([\w.>-]+)\}/g)) for (const r of m[1].split('>')) keys.add(r)
   const tr = Object.fromEntries(LANGS.map(l => [l, JSON.parse(readFileSync(join(root, 'locales', l + '.json'), 'utf8'))]))
   const texts = {}
   for (const k of [...keys].sort()) {

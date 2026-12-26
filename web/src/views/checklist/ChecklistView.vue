@@ -127,8 +127,8 @@ function open(which: Tab) {
       <template v-else>
         <div class="ox-head">
           <div><h1>{{ t('dk.nav') }}</h1><p class="ox-sub">{{ t('dk.sub') }}</p></div>
-          <div class="ox-acts"><button v-if="manage" class="btn" data-testid="ck-from-tpl" @click="open('templates')">{{ t('dk.tpl.from') }}</button>
-            <button v-if="manage" class="btn primary" data-testid="ck-new" @click="edit(null)">＋ {{ t('dk.new') }}</button></div>
+          <div class="ox-acts"><button data-help="ck-from-tpl" v-if="manage" class="btn" data-testid="ck-from-tpl" @click="open('templates')">{{ t('dk.tpl.from') }}</button>
+            <button data-help="ck-new" v-if="manage" class="btn primary" data-testid="ck-new" @click="edit(null)">＋ {{ t('dk.new') }}</button></div>
         </div>
         <nav class="ox-tabs">
           <button :class="{ on: tab === 'today' }" data-tab="today" @click="open('today')">{{ t('dk.tab.today') }}</button>

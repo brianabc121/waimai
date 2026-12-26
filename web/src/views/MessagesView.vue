@@ -327,7 +327,7 @@ const pushTitle = computed(() => t(chatPush.on ? 'ch.push_is_on' : chatPush.deni
         <button v-if="unread && manager && !readOnly" type="button" class="dk-hbtn" data-testid="chat-read-all" @click="readAll">{{ t('rcp.read_all') }}</button>
         <button v-if="needs?.pending" type="button" class="dk-pill amber dk-hide-phone" data-testid="pill-need" @click="only('need')">{{ t('cmx.need_n', { n: needs.pending }) }}</button>
         <button v-if="waiting" type="button" class="dk-pill amber dk-hide-phone" data-testid="pill-waiting" :title="t('rcp.waiting_hint')" @click="only('waiting')">{{ t('rcp.waiting_n', { n: waiting }) }}</button>
-        <button v-if="setup && !readOnly" type="button" class="dk-hbtn" data-testid="chat-setup-open" :title="t('cmx.setup')" :aria-label="t('cmx.setup')" @click="managing = true">
+        <button data-help="chat-setup" v-if="setup && !readOnly" type="button" class="dk-hbtn" data-testid="chat-setup-open" :title="t('cmx.setup')" :aria-label="t('cmx.setup')" @click="managing = true">
           <DeskIcon name="bolt" :size="14" /><span class="dk-word">{{ t('cmx.setup') }}</span></button>
         <span v-if="chatPush.supported && !readOnly" class="dk-push" data-testid="desk-push">
           <button type="button" class="dk-hbtn" :class="{ lit: chatPush.on }" :disabled="chatPush.busy || (chatPush.denied && !chatPush.on)" :title="pushTitle" :aria-label="pushTitle"
