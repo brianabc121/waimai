@@ -24277,5 +24277,21 @@
  "fy.vd.price":"el precio",
  "fy.vd.other":"otra cosa",
  "dl.viewing":"[Visita]",
- "fy.tag.said_gone":"Dicen que quizá ya se alquiló o vendió"
+ "fy.tag.said_gone":"Dicen que quizá ya se alquiló o vendió",
+ "fd.save":"Guardar",
+ "fd.saved":"Guardado",
+ "fd.saves":"Publicaciones guardadas",
+ "fd.save_done":"Guardado. Lo encuentras en Yo → Publicaciones guardadas",
+ "fd.save_soon":"Demasiado rápido; inténtalo de nuevo en un momento",
+ "fd.save_full":"Tu lista está llena; quita algunas primero",
+ "me.saves":"Publicaciones guardadas",
+ "sv.title":"Tus publicaciones guardadas, para volver cuando quieras",
+ "sv.sub":"Toca «Guardar» debajo de una publicación y aparecerá aquí. Solo tú ves esta lista.",
+ "sv.none":"Aún no has guardado nada. Toca «Guardar» en una publicación útil.",
+ "sv.total":"{n} en total",
+ "sv.gone":"Esta publicación ya no está disponible",
+ "sv.no_words":"(sin texto)",
+ "sv.remove":"Quitar",
+ "sv.by":"{name} · guardado el {day}",
+ "sv.at":"Guardado el {day}"
 }

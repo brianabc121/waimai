@@ -49,6 +49,8 @@ export function reachWords(r: { tier?: number; next?: number; home?: string; cit
 export interface FeedPost {
   id: number; author: PostFace; body: string; lang: string; media: PostMedia[]; cards: CardView[]; status: string
   pinned?: boolean; comments_on: boolean; at: string; edited?: boolean; likes: number; comment_count: number; liked?: boolean
+  // 收藏 (docs/PLAZA_RECO_DESIGN.md Q14): how many kept it, and whether the reader did
+  saves?: number; saved?: boolean
   likers: string[]; comments: PostComment[]; folded: number; mine?: boolean
   action?: PostAction; template?: string; brand_id?: number; card_refs?: CardRef[]
   // the plaza (§7): topic, city, whether it is in the plaza, the store a customer tagged and "同款"
@@ -127,6 +129,11 @@ export const postDetail = (id: number, plaza = false) =>
 // "TA 的其他动态" under a post (docs/FOLLOW_DESIGN.md GS45)
 export const postOthers = (id: number) => get<{ posts: FeedPost[] }>(`/posts/${id}/others`)
 export const likePost = (id: number, on: boolean) => post<{ likes: number; liked: boolean }>(`/posts/${id}/like`, { on })
+// 收藏: kept to find again; the list is the keeper's alone (views/me/MeSaves.vue)
+export const savePost = (id: number, on: boolean) =>
+  (on ? post<{ saves: number; saved: boolean }>(`/customer/posts/${id}/save`, {}) : del<{ saves: number; saved: boolean }>(`/customer/posts/${id}/save`))
+export interface PostSave { id: number; at: string; post: FeedPost | null }
+export const mySaves = (offset = 0) => get<{ items: PostSave[]; more: boolean; total: number }>(`/customer/saves?offset=${offset}`)
 export const addComment = (id: number, body: string, replyTo = 0, anyway = false) =>
   post<{ id: number; status: string }>(`/posts/${id}/comments`, { body, reply_to: replyTo, anyway })
 export const deleteMyComment = (id: number) => del(`/customer/post-comments/${id}`)
@@ -204,6 +211,7 @@ export function communityError(e: unknown): string {
     case 'COMMUNITY_OFF': return t('fd.e_off')
     case 'DAILY_LIMIT': return t(d.what === 'comments_here' ? 'fd.e_here_limit' : 'fd.e_daily', { n: d.limit ?? 0 })
     case 'TOO_SOON': return t('fd.e_soon', { n: d.wait_secs ?? 1 })
+    case 'SAVES_FULL': return t('fd.save_full')
     case 'COMMENTS_OFF': return t('fd.e_comments_off')
     case 'POST_NOT_FOUND': case 'COMMENT_NOT_FOUND': return t('fd.e_gone')
     case 'APPEALED': return t('fd.e_appealed')
@@ -227,6 +235,8 @@ extend({
   'fd.pinned': ['置顶', 'Pinned'], 'fd.edited': ['已编辑', 'Edited'],
   'fd.just_now': ['刚刚', 'just now'], 'fd.yesterday': ['昨天 {time}', 'Yesterday {time}'],
   'fd.like': ['赞', 'Like'], 'fd.comment': ['评论', 'Comment'],
+  'fd.save': ['收藏', 'Save'], 'fd.saved': ['已收藏', 'Saved'], 'fd.saves': ['收藏的动态', 'Saved posts'], 'fd.save_done': ['已收藏，在“我的 → 收藏的动态”里能找到', 'Saved. Find it under Me → Saved posts'],
+  'fd.save_soon': ['收藏得太快了，稍等一下再试', 'Too fast; try again in a moment'], 'fd.save_full': ['收藏已经满了，先取消一些再收藏', 'Your saved posts are full; remove some first'],
   'fd.likers': ['{names} 等 {n} 人', '{names} and {n} in all'], 'fd.likers_few': ['{names}', '{names}'],
   'fd.all_comments': ['查看全部 {n} 条评论', 'See all {n} comments'],
   'fd.folded': ['有 {n} 条评论被商家折叠 · 查看', '{n} comments folded by the store · Show'],

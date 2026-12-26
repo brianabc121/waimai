@@ -24277,5 +24277,21 @@
  "fy.vd.price":"giá",
  "fy.vd.other":"khác",
  "dl.viewing":"[Hẹn xem nhà]",
- "fy.tag.said_gone":"Có người nói có thể đã cho thuê hoặc đã bán"
+ "fy.tag.said_gone":"Có người nói có thể đã cho thuê hoặc đã bán",
+ "fd.save":"Lưu",
+ "fd.saved":"Đã lưu",
+ "fd.saves":"Bài đã lưu",
+ "fd.save_done":"Đã lưu. Xem lại ở \"Tôi → Bài đã lưu\"",
+ "fd.save_soon":"Thao tác quá nhanh, vui lòng thử lại sau giây lát",
+ "fd.save_full":"Danh sách đã lưu đã đầy, hãy bỏ bớt trước",
+ "me.saves":"Bài đã lưu",
+ "sv.title":"Bài đã lưu, xem lại bất cứ lúc nào",
+ "sv.sub":"Nhấn \"Lưu\" dưới bài viết là bài sẽ hiện ở đây. Chỉ mình bạn thấy danh sách này.",
+ "sv.none":"Chưa lưu bài nào. Thấy bài hữu ích, hãy nhấn \"Lưu\".",
+ "sv.total":"Tổng {n} bài",
+ "sv.gone":"Bài viết này không còn xem được",
+ "sv.no_words":"(không có chữ)",
+ "sv.remove":"Bỏ lưu",
+ "sv.by":"{name} · lưu ngày {day}",
+ "sv.at":"Lưu ngày {day}"
 }

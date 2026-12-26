@@ -5,7 +5,9 @@
 import type { Directive } from 'vue'
 
 // share: passed on, for the post's heat (docs/PLAZA_HEAT_DESIGN.md §5.1)
-export type PostEventKind = 'view' | 'open' | 'enter' | 'share'
+// read: read with care (认真看: ten seconds on the post's own page, or half of
+// its video; docs/PLAZA_RECO_DESIGN.md §4)
+export type PostEventKind = 'view' | 'open' | 'enter' | 'share' | 'read'
 // where it happened: the store's page, the plaza, a person's page, a post opened by itself
 // mix: in the plaza's "推荐" because the reader follows who wrote it (docs/FOLLOW_DESIGN.md GS84)
 export type PostSrc = '' | 'store' | 'plaza' | 'person' | 'detail' | 'group' | 'follow' | 'mix'

@@ -5,7 +5,7 @@
 // comment and pass it on, one of them with "复制链接" on the post's page.
 // By hand: a new customer counts for half a person, so each brings
 // 0.5 (like) + 1.5 (comment) + 1 (share) + 0.1 (open) = 3.1; two, 6.2: heat 6.
-// The platform's "热度和跨地区": no switch on the page; the first tier
+// The platform's "推荐和热度": no switch on the page; the first tier
 // lowered to 5 on the page says "有没保存的改动", "试算" lists the post among
 // those that would reach a tier, the numbers are saved and noted; "现在重算"
 // and "热门动态" lists the post at 6 in tier 1, its heat taken apart kind by
@@ -132,7 +132,7 @@ expect(await admin.isDisabled(tid('cyh-save')), 'nothing to save yet')
 await admin.fill(tid('cyh-tier-heat-0'), '5')
 await admin.waitForSelector(tid('cyh-dirty'))
 await shot(admin, 'heat-01-rules')
-step('"热度和跨地区 → 规则": no switch; the first tier lowered to 5 is not saved')
+step('"推荐和热度 → 规则": no switch; the first tier lowered to 5 is not saved')
 
 await admin.click(tid('cyh-try'))
 await admin.waitForSelector(tid('cyh-try-out'))

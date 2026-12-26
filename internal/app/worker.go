@@ -144,6 +144,8 @@ var workerTasks = []struct {
 	{"theme_watch", themeWatchInterval},
 	// the heat of the posts in the plaza worked out again (docs/PLAZA_HEAT_DESIGN.md §5.4)
 	{"post_heat", heatInterval},
+	// what new and changed posts are about, worked out (docs/PLAZA_RECO_DESIGN.md §16.2)
+	{"post_tag", postTagInterval},
 	// 用户等级: once a day everyone something changed for is worked out, on
 	// the 1st the month's review (docs/USER_LEVEL_DESIGN.md §7.2, DJ30)
 	{"level_daily", levelDailyInterval},
@@ -210,6 +212,7 @@ type Worker struct {
 	lastOpenAlerts  time.Time
 	lastThemeWatch  time.Time
 	lastHeat        time.Time
+	lastPostTags    time.Time
 	lastFollows     time.Time
 	lastLevels      time.Time
 }
@@ -496,6 +499,10 @@ func (w *Worker) tickSlow(ctx context.Context) {
 	if time.Since(w.lastHeat) > heatInterval {
 		w.runTask(ctx, "post_heat", a.RunPostHeat)
 		w.lastHeat = time.Now()
+	}
+	if time.Since(w.lastPostTags) > postTagInterval {
+		w.runTask(ctx, "post_tag", a.RunPostTags)
+		w.lastPostTags = time.Now()
 	}
 	if time.Since(w.lastFollows) > followSweepInterval {
 		w.runTask(ctx, "follow_sweep", a.FollowSweep)

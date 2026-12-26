@@ -684,13 +684,13 @@ func (a *App) EditCustomerPost(ctx context.Context, customerID, postID int64, in
 	}
 	out := &SavedPost{ID: postID}
 	err = a.inTx(ctx, func(tx pgx.Tx) error {
-		var status, wasBody string
+		var status, wasBody, wasTopic string
 		var since time.Time
 		var plazaID int64
 		var raw []byte
 		err := tx.QueryRow(ctx, `SELECT status, body, CASE WHEN `+postVideoID+` IS NULL THEN created_at ELSE publish_at END,
-				coalesce(plaza_id, 0), media FROM posts WHERE id=$1 AND customer_id=$2 FOR UPDATE`,
-			postID, customerID).Scan(&status, &wasBody, &since, &plazaID, &raw)
+				coalesce(plaza_id, 0), media, topic FROM posts WHERE id=$1 AND customer_id=$2 FOR UPDATE`,
+			postID, customerID).Scan(&status, &wasBody, &since, &plazaID, &raw, &wasTopic)
 		if isNoRows(err) || err == nil && (status == "deleted" || status == "removed") {
 			return errPostNotFound
 		}
@@ -789,6 +789,12 @@ func (a *App) EditCustomerPost(ctx context.Context, customerID, postID int64, in
 		// (review d70f746 B24-13)
 		if in.Body != wasBody || !sameMedia(raw, media) {
 			if err := heatEdited(ctx, tx, postID); err != nil {
+				return err
+			}
+		} else if in.Topic != wasTopic {
+			// another topic says how far it may travel ("求推荐" stays in its
+			// city, docs/PLAZA_RECO_DESIGN.md RC5): worked out again
+			if err := recoEdited(ctx, tx, postID); err != nil {
 				return err
 			}
 		}

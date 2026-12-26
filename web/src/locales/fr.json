@@ -24277,5 +24277,21 @@
  "fy.vd.price":"le prix",
  "fy.vd.other":"autre chose",
  "dl.viewing":"[Visite]",
- "fy.tag.said_gone":"Certains disent qu'il est peut-être déjà loué ou vendu"
+ "fy.tag.said_gone":"Certains disent qu'il est peut-être déjà loué ou vendu",
+ "fd.save":"Enregistrer",
+ "fd.saved":"Enregistré",
+ "fd.saves":"Publications enregistrées",
+ "fd.save_done":"Enregistré. À retrouver dans Moi → Publications enregistrées",
+ "fd.save_soon":"Trop rapide ; réessayez dans un instant",
+ "fd.save_full":"Votre liste est pleine ; retirez-en d'abord",
+ "me.saves":"Publications enregistrées",
+ "sv.title":"Vos publications enregistrées, à retrouver à tout moment",
+ "sv.sub":"Touchez « Enregistrer » sous une publication pour la retrouver ici. Vous seul voyez cette liste.",
+ "sv.none":"Rien d'enregistré pour l'instant. Touchez « Enregistrer » sous une publication utile.",
+ "sv.total":"{n} au total",
+ "sv.gone":"Cette publication n'est plus disponible",
+ "sv.no_words":"(sans texte)",
+ "sv.remove":"Retirer",
+ "sv.by":"{name} · enregistré le {day}",
+ "sv.at":"Enregistré le {day}"
 }

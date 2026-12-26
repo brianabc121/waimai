@@ -851,6 +851,11 @@ func heatAppealWon(ctx context.Context, tx pgx.Tx, kind string, postID int64) er
 // pick of what the post said then: that push is over too. Called where a
 // post's words or pictures are changed, inside that change.
 func heatEdited(ctx context.Context, tx pgx.Tx, postID int64) error {
+	// what it is about and how far it may travel is worked out again
+	// (docs/PLAZA_RECO_DESIGN.md RC9)
+	if err := recoEdited(ctx, tx, postID); err != nil {
+		return err
+	}
 	// the platform let what was suspect of it through as it was then: changed,
 	// it is looked at again like any other, whatever the rules say of where it
 	// is shown meanwhile (review d70f746 B24-4: rewritten as a "like to win"

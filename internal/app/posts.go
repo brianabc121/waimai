@@ -122,6 +122,10 @@ type FeedPost struct {
 	Likes      int         `json:"likes"`
 	Comments   int         `json:"comment_count"`
 	Liked      bool        `json:"liked,omitempty"`
+	// Saves: how many customers kept it (收藏); Saved: the reader did
+	// (post_saves.go)
+	Saves int  `json:"saves"`
+	Saved bool `json:"saved,omitempty"`
 	// Likers are the first names of those who liked it
 	Likers []string `json:"likers"`
 	// Shown are the comments shown under it; Folded counts those the store folded
@@ -1033,6 +1037,21 @@ func (a *App) dressPosts(ctx context.Context, v PostViewer, ps []*postRow, allCo
 			liked[id] = true
 		}
 	}
+	// 收藏: how many kept each post, and whether the reader did
+	saves, saved := map[int64]int{}, map[int64]bool{}
+	if err := rowsEach(ctx, a.DB, `SELECT p.id, p.saves, $1::bigint <> 0 AND EXISTS (SELECT 1 FROM post_saves s WHERE s.post_id = p.id AND s.customer_id = $1)
+		FROM posts p WHERE p.id = ANY($2) AND (p.saves > 0)`, []any{v.CustomerID, ids}, func(r pgx.Rows) error {
+		var id int64
+		var n int
+		var mine bool
+		if err := r.Scan(&id, &n, &mine); err != nil {
+			return err
+		}
+		saves[id], saved[id] = n, mine
+		return nil
+	}); err != nil {
+		return err
+	}
 	// whom of the writers the reader follows: people, and stores by the
 	// brand or its head office brand
 	followedPeople, followedBrands := map[int64]bool{}, map[int64]bool{}
@@ -1097,6 +1116,7 @@ func (a *App) dressPosts(ctx context.Context, v PostViewer, ps []*postRow, allCo
 			}
 		}
 		p.Liked = liked[p.ID]
+		p.Saves, p.Saved = saves[p.ID], saved[p.ID]
 		p.Followed = p.customerID != 0 && followedPeople[p.customerID] || p.customerID == 0 && followedBrands[p.brandID]
 		p.Likers = likers[p.ID]
 		if p.Likers == nil {

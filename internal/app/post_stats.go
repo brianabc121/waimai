@@ -24,7 +24,36 @@ const postTouchHours = 24
 
 // "share" is only who passed a post on, for its heat (docs/PLAZA_HEAT_DESIGN.md
 // §5.1): no number of the store's counts it.
-var postEventKinds = []string{"view", "open", "enter", "share"}
+// "read" is a careful read (认真看, docs/PLAZA_RECO_DESIGN.md §4): ten
+// seconds in the post's own page, or half of its video; for its heat and
+// the reader's interests, no number of the store's either.
+var postEventKinds = []string{"view", "open", "enter", "share", "read"}
+
+// recoNearKm: how far past a city's circle is still "周边" (§4).
+const recoNearKm = 300
+
+// seenScope says where a reader of the city z is, seen from a post: in its
+// city, near it, elsewhere in its country, or abroad (§16.1); "": not told.
+// The post's own city is its city wherever its point is.
+func seenScope(z *plazaInfo, postPlaza int64, postCountry string, at *LatLng) string {
+	switch {
+	case z == nil || postPlaza == 0:
+		return ""
+	case z.ID == postPlaza:
+		return "city"
+	case z.Country != postCountry:
+		return "world"
+	}
+	if at != nil && z.Center != nil {
+		switch d := circleKm(*z.Center, *at); {
+		case d <= float64(z.RadiusKm):
+			return "city"
+		case d <= float64(z.RadiusKm+recoNearKm):
+			return "near"
+		}
+	}
+	return "country"
+}
 
 // postEventSources: where it happened. The plaza and a person's page are
 // the plaza; a post opened from a link is neither; group is a fans' group's home
@@ -37,7 +66,7 @@ var deviceRe = regexp.MustCompile(`^[A-Za-z0-9_-]{8,64}$`)
 
 // PostEvent is one thing a person did with a post: saw it on the screen for
 // a second (view), opened it or its pictures (open), went to the store from
-// it (enter), passed it on (share).
+// it (enter), passed it on (share), read it with care (read).
 type PostEvent struct {
 	ID  int64  `json:"id"`
 	K   string `json:"k"`
@@ -90,32 +119,49 @@ func (a *App) RecordPostEvents(ctx context.Context, customerID int64, in PostEve
 	if len(evs) == 0 {
 		return nil
 	}
-	type postOf struct{ brand int64 }
+	type postOf struct {
+		brand, plaza int64
+		country      string
+		at           *LatLng
+	}
 	posts := map[int64]postOf{}
-	rows, err := a.DB.Query(ctx, `SELECT id, coalesce(CASE WHEN author = 'brand' THEN brand_id ELSE tag_brand_id END, 0) FROM posts
-		WHERE id = ANY($1) AND status IN ('published', 'folded') AND ($2::bigint = 0 OR customer_id IS DISTINCT FROM $2)`, ids, customerID)
+	rows, err := a.DB.Query(ctx, `SELECT p.id, coalesce(CASE WHEN p.author = 'brand' THEN p.brand_id ELSE p.tag_brand_id END, 0),
+			coalesce(p.plaza_id, 0), coalesce(z.country_code, ''), p.lat, p.lng
+		FROM posts p LEFT JOIN plazas z ON z.id = p.plaza_id
+		WHERE p.id = ANY($1) AND p.status IN ('published', 'folded') AND ($2::bigint = 0 OR p.customer_id IS DISTINCT FROM $2)`, ids, customerID)
 	if err != nil {
 		return err
 	}
 	for rows.Next() {
-		var id, brand int64
-		if err := rows.Scan(&id, &brand); err != nil {
+		var id int64
+		var p postOf
+		var lat, lng *float64
+		if err := rows.Scan(&id, &p.brand, &p.plaza, &p.country, &lat, &lng); err != nil {
 			rows.Close()
 			return err
 		}
-		posts[id] = postOf{brand}
+		if lat != nil && lng != nil {
+			p.at = &LatLng{*lat, *lng}
+		}
+		posts[id] = p
 	}
 	rows.Close()
 	if err := rows.Err(); err != nil {
 		return err
 	}
+	// the reader's city: a post's numbers city by city, and how far from the
+	// post each reader was
 	city := in.City
+	var reader *plazaInfo
 	if city > 0 {
-		var ok bool
-		if err := a.DB.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM plazas WHERE id=$1)`, city).Scan(&ok); err != nil {
-			return err
-		} else if !ok {
+		z, err := loadPlaza(ctx, a.DB, city)
+		switch {
+		case err == errPlazaNotFound:
 			city = 0
+		case err != nil:
+			return err
+		default:
+			reader = z
 		}
 	}
 	return a.inTx(ctx, func(tx pgx.Tx) error {
@@ -127,12 +173,12 @@ func (a *App) RecordPostEvents(ctx context.Context, customerID int64, in PostEve
 			// mix: in the plaza's "推荐" because the reader follows who wrote it
 			// (GS39): the plaza's own, and counted for the platform besides (GS84)
 			plaza := e.Src == "plaza" || e.Src == "person" || e.Src == "mix"
-			tag, err := tx.Exec(ctx, `INSERT INTO post_seen (post_id, kind, who, day) VALUES ($1, $2, $3, current_date) ON CONFLICT DO NOTHING`,
-				e.ID, e.K, who)
+			tag, err := tx.Exec(ctx, `INSERT INTO post_seen (post_id, kind, who, day, scope) VALUES ($1, $2, $3, current_date, $4) ON CONFLICT DO NOTHING`,
+				e.ID, e.K, who, seenScope(reader, p.plaza, p.country, p.at))
 			if err != nil {
 				return err
 			}
-			if e.K == "share" {
+			if e.K == "share" || e.K == "read" {
 				continue
 			}
 			if tag.RowsAffected() == 1 {

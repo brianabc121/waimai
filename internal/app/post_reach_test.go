@@ -173,16 +173,23 @@ func TestReachTiers(t *testing.T) {
 		t.Fatalf("its card at home: %+v", f)
 	}
 	// not again under "更远的动态" where it is in the list already; still there where it is not
+	// every page of it: the fake countries are shared, and a city another
+	// test left nearer by fills the first page (seen in CI, 2026-12-26)
 	in := func(plazaID int64) bool {
 		t.Helper()
-		page, err := testApp.PlazaFeed(ctx, app.PostViewer{}, plazaID, app.PlazaQuery{Tab: "new", Far: true})
-		noErr(t, err)
-		for _, x := range page.Posts {
-			if x.ID == id {
-				return true
+		for off := 0; ; {
+			page, err := testApp.PlazaFeed(ctx, app.PostViewer{}, plazaID, app.PlazaQuery{Tab: "new", Far: true, Offset: off})
+			noErr(t, err)
+			for _, x := range page.Posts {
+				if x.ID == id {
+					return true
+				}
+			}
+			off += len(page.Posts)
+			if !page.More || len(page.Posts) == 0 {
+				return false
 			}
 		}
-		return false
 	}
 	if in(near) || !in(mid) {
 		t.Fatalf("更远的动态: near %v, mid %v", in(near), in(mid))

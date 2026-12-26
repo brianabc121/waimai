@@ -24,6 +24,10 @@ func (s *Server) postRoutes(api, auth, admin *gin.RouterGroup) {
 	api.GET("/posts/:id/others", s.postOthers)
 	api.GET("/post-comments/:id/translation", s.postTranslation("comment"))
 	api.POST("/posts/:id/like", w, s.likePost)
+	// 收藏 (docs/PLAZA_RECO_DESIGN.md Q14, §16.4)
+	api.POST("/customer/posts/:id/save", w, s.savePost(true))
+	api.DELETE("/customer/posts/:id/save", w, s.savePost(false))
+	api.GET("/customer/saves", s.mySaves)
 	api.POST("/posts/:id/comments", w, s.addComment)
 	api.DELETE("/customer/post-comments/:id", w, s.deleteMyComment)
 	api.POST("/community/reports", s.limit(s.reportLimit), s.reportContent)
@@ -174,6 +178,30 @@ func (s *Server) likePost(c *gin.Context) {
 	}
 	n, err := s.App.LikePost(c, cu.ID, id, in.On)
 	reply(c, gin.H{"likes": n, "liked": in.On}, err)
+}
+
+func (s *Server) savePost(on bool) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		cu, ok := s.me(c)
+		if !ok {
+			return
+		}
+		id, ok := idParam(c, "id")
+		if !ok {
+			return
+		}
+		n, err := s.App.SavePost(c, cu.ID, id, on)
+		reply(c, gin.H{"saves": n, "saved": on}, err)
+	}
+}
+
+func (s *Server) mySaves(c *gin.Context) {
+	cu, ok := s.me(c)
+	if !ok {
+		return
+	}
+	out, err := s.App.MySaves(c, app.PostViewer{CustomerID: cu.ID, Lang: reqLang(c)}, offsetOf(c))
+	reply(c, out, err)
 }
 
 func (s *Server) addComment(c *gin.Context) {

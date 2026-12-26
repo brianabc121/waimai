@@ -123,8 +123,8 @@ export function flagNote(note: string): { kind: HeatFlag | ''; a: number; b: num
 }
 
 extend({
-  'cy.heat': ['热度和跨地区', 'Heat & reach'],
-  'cy.ht.tab_rules': ['规则', 'Rules'], 'cy.ht.tab_try': ['试算', 'Try'], 'cy.ht.tab_posts': ['热门动态', 'Hot posts'],
+  'cy.heat': ['推荐和热度', 'Recommendations & heat'],
+  'cy.ht.tab_rules': ['规则', 'Rules'], 'cy.ht.tab_try': ['试算', 'Try'], 'cy.ht.tab_posts': ['热门动态', 'Hot posts'], 'cy.ht.tab_tags': ['兴趣标签', 'Interest tags'],
   'cy.ht.intro': ['广场里每条动态都有一个热度值，按最近几天点赞、评论、分享、点开的人数算，每 5 分钟算一次。热度到了下面的档位，这条动态就可以给更远的城市看。',
     'Every post in the plaza has a heat, from the people who liked, commented on, shared and opened it in the last days, worked out every 5 minutes. Past a tier below, a post may be shown to cities further away.'],
   'cy.ht.always': ['热度一直在算，到了档位的动态自动给更远的城市看', 'The heat is always worked out, and a post that reaches a tier is read further away'],

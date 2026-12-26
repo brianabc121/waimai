@@ -19,7 +19,7 @@ import VideoPlayer from '../../video/VideoPlayer.vue'
 import { wideVideo } from '../../video/watch'
 import PlazaPage from '../plaza/PlazaPage.vue'
 import FeedDialogs from './FeedDialogs.vue'
-import { fx, toggleLike, writeComment } from './feed'
+import { fx, toggleLike, toggleSave, writeComment } from './feed'
 import PostItem from './PostItem.vue'
 import PostPanes from './PostPanes.vue'
 
@@ -69,13 +69,16 @@ function card(v: CardView) {
     <div v-else-if="!post" class="muted">{{ t('loading') }}</div>
     <div v-else-if="tablet" class="pd-two card" :class="{ solo: !post.media.length, film: wideVideo(post.media) }"><PostPanes :post="post" :slug="slug" :src="src" @card="card" @gone="gone" /></div>
     <template v-else>
-      <div v-if="video" class="pd-video" :style="{ aspectRatio: String(shape) }"><VideoPlayer :key="video.url" :m="video" :autoplay="src !== 'detail'" :seek="seek" /></div>
+      <div v-if="video" class="pd-video" :style="{ aspectRatio: String(shape) }"><VideoPlayer :key="video.url" :m="video" :autoplay="src !== 'detail'" :seek="seek" @half="postEvent(post.id, 'read', src)" /></div>
       <div class="pd card" :class="{ under: video }"><PostItem :post="post" :slug="slug" detail :split="!!video" :src="src" @card="card" @gone="gone" /></div>
       <div class="pd-bar">
         <button type="button" class="ph" data-testid="detail-write" @click="writeComment(router, post, slug)">{{ post.comments_on ? t('fd.comment_ph') : t('fd.comments_off') }}</button>
         <button type="button" class="lk" :class="{ on: post.liked }" data-testid="detail-like" @click="toggleLike(router, post, slug)">
           <svg viewBox="0 0 24 24" width="20" height="20"><path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z" :fill="post.liked ? 'currentColor' : 'none'" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" /></svg>
           {{ post.likes }}</button>
+        <button v-if="!post.mine" type="button" class="lk sv" :class="{ on: post.saved }" data-testid="detail-save" :aria-pressed="!!post.saved" :aria-label="t(post.saved ? 'fd.saved' : 'fd.save')" @click="toggleSave(router, post, slug)">
+          <svg viewBox="0 0 24 24" width="20" height="20"><path d="M6.5 4.5h11V20l-5.5-3.6L6.5 20z" :fill="post.saved ? 'currentColor' : 'none'" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" /></svg>
+          {{ post.saves || '' }}</button>
         <button v-if="post.author.kind === 'brand' && slug" type="button" class="order" data-testid="detail-order" @click="order">{{ t('pz.order_now') }}</button>
       </div>
     </template>
@@ -90,6 +93,7 @@ function card(v: CardView) {
 .ph { flex: 1; text-align: start; border: 0; background: #f4ede3; color: var(--muted); border-radius: 999px; padding: 10px 16px; font-size: 14px; cursor: text; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .lk { display: inline-flex; align-items: center; gap: 4px; border: 0; background: none; color: var(--muted); cursor: pointer; font-size: 14px; }
 .lk.on { color: var(--red, #9b1c1c); }
+.lk.sv.on { color: #b7791f; }
 .order { flex: none; border: 0; border-radius: 999px; background: var(--red, #9b1c1c); color: #fff; font-weight: 700; padding: 10px 18px; cursor: pointer; font-size: 14px; }
 @media (min-width: 768px) {
   .pd-bar { position: sticky; border-radius: 12px; border: 1px solid #efe3d1; }

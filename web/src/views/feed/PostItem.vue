@@ -3,7 +3,7 @@
 // who wrote it, the text folded after six lines, the pictures in a grid, a
 // video behind its poster, the cards, the time, likes and comments. On the
 // post's own page (detail) every comment shows, with answers under it.
-import { computed, nextTick, onMounted, reactive, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { post as send } from '../../api'
 import { cardKey, cardLink, type CardView } from '../../cards'
@@ -23,7 +23,7 @@ import MerchantBadge from '../im/MerchantBadge.vue'
 import LevelBadge from '../../level/LevelBadge.vue'
 import OpsBadge from '../ops/OpsBadge.vue'
 import { lvRing } from '../../level/look'
-import { blocked, dropped, fresh, fx, hidBrand, jump, note, reportIt, signedIn, toggleLike, writeComment } from './feed'
+import { blocked, dropped, fresh, fx, hidBrand, jump, note, reportIt, signedIn, toggleLike, toggleSave, writeComment } from './feed'
 import { toClipboard } from '../../cardClip'
 import FollowButton from '../plaza/FollowButton.vue'
 import '../../follows'
@@ -60,6 +60,19 @@ const farNote = computed(() => {
   }
 })
 const initial = (f: PostFace) => [...nameOf(f)][0] ?? ''
+// 认真看 (docs/PLAZA_RECO_DESIGN.md §4): ten seconds on the post's own page
+// with the page in front. Half of its video says so too (VideoPlayer).
+let readTimer = 0
+watch(() => props.detail && props.part !== 'says' && p.value.status === 'published' && !p.value.mine ? p.value.id : 0, id => {
+  clearInterval(readTimer)
+  if (!id) return
+  let secs = 0
+  readTimer = window.setInterval(() => {
+    if (document.visibilityState !== 'visible') return
+    if (++secs >= 10) { clearInterval(readTimer); postEvent(id, 'read', props.src ?? '') }
+  }, 1000)
+}, { immediate: true })
+onBeforeUnmount(() => clearInterval(readTimer))
 // "TA 的其他动态" under the comments: three more of who wrote it (GS45)
 const others = ref<FeedPost[]>([])
 watch(() => props.detail && props.part !== 'says' && p.value.status === 'published' ? p.value.id : 0, async id => {
@@ -298,6 +311,9 @@ async function remove() {
         <button type="button" class="act" data-testid="post-comment" @click="writeComment(router, p, slug)">
           <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M4 5h16v11H9l-5 4z" /></svg>
           <span>{{ p.comment_count || t('fd.comment') }}</span></button>
+        <button v-if="!p.mine" type="button" class="act sv" :class="{ on: p.saved }" data-testid="post-save" :aria-pressed="!!p.saved" :aria-label="t(p.saved ? 'fd.saved' : 'fd.save')" @click="toggleSave(router, p, slug)">
+          <svg viewBox="0 0 24 24" width="16" height="16"><path d="M6.5 4.5h11V20l-5.5-3.6L6.5 20z" :fill="p.saved ? 'currentColor' : 'none'" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" /></svg>
+          <span>{{ p.saves || t('fd.save') }}</span></button>
         <span class="menu-wrap">
           <button type="button" class="act dots" :aria-label="t('fd.report')" data-testid="post-more" @click="menu = !menu">⋯</button>
           <span v-if="menu" class="menu">
@@ -455,6 +471,7 @@ async function remove() {
 .pin { font-style: normal; color: var(--red, #9b1c1c); }
 .act { display: inline-flex; align-items: center; gap: 4px; border: 0; background: none; color: var(--muted); cursor: pointer; padding: 2px 4px; font-size: 13px; }
 .act.on { color: var(--red, #9b1c1c); }
+.act.sv.on { color: #b7791f; }
 .dots { font-size: 18px; line-height: 1; }
 .menu-wrap { position: relative; }
 .menu { position: absolute; inset-inline-end: 0; top: 26px; z-index: 5; background: #fff; border-radius: 8px; box-shadow: 0 6px 20px rgba(0, 0, 0, .15); padding: 4px; }
