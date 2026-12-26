@@ -1,6 +1,6 @@
 # 平台运营接口（冷启动补数据：运营号、动态和评论、聊天、黄页、新闻、汇率）· 设计方案 v0.2
 
-> **状态（2026-12-25）：只有方案**（方案 PR #763），等 brian 定第 20 节的 Q1–Q16。没有改代码。全部文档见[总目录](README.md)。
+> **状态（2026-12-26）：落实中（第一批上：运营密钥、运营号、看动态、评论和关注的后端）** · 方案 PR #763；brian 2026-12-26（上海时间 06:18）在卡上选“按 v0.2 落实”，Q1–Q16 全按推荐，分四批；第一批上（后端）PR #781（迁移 00490）。和方案不一样的地方见第 23 节“实现记录”。全部文档见[总目录](README.md)。
 
 - v0.1（2026-12-25，对照 main `44ca870`）：现状、业内做法、规则 YY1–YY102、9 张效果图、16 个问题。只有文档，不改代码。
 - v0.2（2026-12-26，按 brian 的两处意见改）：① 标识改成管理员按运营号选“处处显示 / 只在主页和资料卡”两档，小标文字也能选；完全不显示没有照做，原因和底线在第 3.7 节；② 运营号能评论（含商家动态、黄页、新闻）、能关注顾客和店铺、能主动私聊顾客和商家，保留限流、防骚扰和顾客自己能关掉的开关。改了 YY12、YY13、YY15–YY18、YY27–YY31、YY51–YY56、第 0、3.6、17.3、19、20 节，效果图 01、03、04、06 跟着改，加效果图 10（标识两档对比）。
@@ -572,3 +572,22 @@ brian 要“是否显示平台运营的标签由管理员决定，改成可选�
 - Ghost 后台接口：[Ghost Admin API](https://docs.ghost.org/admin-api)
 - IPTC ninjs：[iptc.org/standards/ninjs](https://iptc.org/standards/ninjs/)
 - 谷歌云服务账号代入和审计日志：[Google Cloud 文档](https://docs.cloud.google.com/iam/docs/service-account-impersonation)
+
+---
+
+## 23. 实现记录
+
+### 23.1 第一批上（后端，PR #781，2026-12-26）
+
+做了：运营密钥（建、改、换新、暂停、作废，两步验证和再输密码，IP 白名单必填，最长 90 天，最多 10 把，只存 HMAC）；`/ops/v1` 的门（防猜锁、IP、权限、忙时先让路、每天额度和每秒读写额度、同时在跑几个、10 秒超时、写操作必带 `Idempotency-Key`、平台总开关、调用记录和统计）；运营号（批量建最多 100 个、`validate_only`、`ref` 幂等、起名规则、标识两档和小标文字、改名 30 天一次和曾用名、暂停 / 恢复 / 注销、每城和全平台上限）；看动态（`/feed`、`/posts/{id}`、`/inbox`）；以运营号评论（YY27–YY33）和关注顾客、店铺（YY17）；隐私设置的 `ops_ok`（关掉时运营号对这位顾客的关注一起取消）；不算数（粉丝数、热度、商家动态周统计、社区总览、等级人数）；运营号不能登录（`CustomerBySession` 一处拒，`OPS_NOT_ALLOWED`）；平台后台接口 `/admin/ops/keys`、`/admin/ops/accounts`、`/admin/ops/actions`、`/admin/ops/rules`。页面在第一批下。
+
+和方案不一样的地方：
+
+1. **运营密钥单独一张表 `ops_keys`**，没有放进 `api_keys.kind`（第 17.1 节）：商家密钥的查询、额度、提醒、后台页面很多，放一张表每处都要多写“不是运营密钥”，漏一处运营密钥就会被当成商家密钥用。调用记录和统计仍和开放接口共用 `open_api_requests`、`open_api_stats`（加了 `ops_key_id` 列），每天额度按马尼拉时间算。
+2. **路径没用冒号**：`POST /accounts:batchCreate` 改成 `POST /accounts/batch`，`/accounts/{id}:pause`、`:resume` 改成 `/accounts/{id}/pause`、`/resume`（路由库把冒号当参数）。`GET /posts/{id}/comments` 没单独做，`GET /posts/{id}` 带全部评论。
+3. **限额放在 `community_settings.ops_rules`**，后台“冷启动”页改（`/admin/ops/rules`），没放进开放接口的“额度规则”页；暂时有：运营号总数 200、每城 10、每号每天评论 30、每城每天 100、间隔 10 秒、每帖运营号合计 3 条、每号每天关注 50、最多 2000、每秒读 10 写 2、同时 3 个、每天 5 万次、总开关。测试密钥（沙箱站）都减半。
+4. **推迟到第二批**：运营号头像（跟图片上传一起）、Webhook（`ops.job.finished` 等，跟批量任务一起）、`ops_watch`（举报和拉黑多了自动暂停）、`/ops/v1/openapi.json` 和开发者页“运营接口”一节、两个登记式守卫（所有回作者信息的接口登记 `ops` 字段，照 `open_shapes.txt`；新加的计数查询不用 `opsOut` 就挂）。这一批的守卫是 `TestOpsNeverCounts`（商家动态周统计、社区总览）、`TestOpsFollow`（粉丝数）、`TestOpsLabelFloor`（评论的小标、主页和资料卡的说明两档都在）、`TestOpsAccountSignsInNowhere`（运营号的登录一律 `OPS_NOT_ALLOWED`）。
+5. 运营号的评论不进先审（新人前几条先审、没下过单先审都不算它），但照样过敏感词、联系方式、重复内容和 AI 审核；在设了手机区号限制的国家照样能写（运营号没有手机号）。
+6. `ops_actions` 保留 2 年、`ops_refs` 90 天，接在每小时的 `open_api_roll` 任务里清，没加新任务。
+7. 部署：`deploy/nginx.conf` 加了 `/ops/`（和 `/platform/` 一样转给 api），更新时要换新的 nginx.conf（DEPLOY.md 第 30 节）。
+

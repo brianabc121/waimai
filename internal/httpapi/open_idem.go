@@ -43,6 +43,12 @@ func (w *idemWriter) WriteString(s string) (int, error) {
 // the answer when something was done (2xx, or 409: the order had moved on)
 // and lets the key go otherwise.
 func (s *Server) openIdem(c *gin.Context, oc *openContext) (finish func(), ok bool) {
+	return s.idemOf(c, oc, oc.caller.Key.ID)
+}
+
+// idemOf is openIdem for the key numbered keyID: a merchant's, or a
+// platform's ops key (its routes are /ops/v1's, so the two never meet).
+func (s *Server) idemOf(c *gin.Context, oc *openContext, keyID int64) (finish func(), ok bool) {
 	key := c.GetHeader("Idempotency-Key")
 	if key == "" || utf8.RuneCountInString(key) > openIdemMax {
 		fail(c, app.ErrD(http.StatusUnprocessableEntity, "VALIDATION", "every write needs an Idempotency-Key header of at most 100 characters (a UUID will do)",
@@ -58,7 +64,7 @@ func (s *Server) openIdem(c *gin.Context, oc *openContext) (finish func(), ok bo
 	h := sha256.New()
 	h.Write([]byte(c.Request.Method + " " + c.Request.URL.Path + "?" + c.Request.URL.RawQuery + "\n"))
 	h.Write(body)
-	keyID, route := oc.caller.Key.ID, c.FullPath()
+	route := c.FullPath()
 	hit, err := s.App.OpenIdemClaim(c, keyID, route, key, h.Sum(nil))
 	if err != nil {
 		fail(c, err)

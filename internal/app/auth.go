@@ -957,12 +957,20 @@ type Customer struct {
 func (a *App) CustomerBySession(ctx context.Context, token string) (*Customer, error) {
 	var c Customer
 	var id *int64
-	err := a.DB.QueryRow(ctx, `SELECT customer_id, phone FROM customer_sessions WHERE token_hash=$1 AND expires_at > now()`,
-		hashToken(token)).Scan(&id, &c.Phone)
+	var ops bool
+	err := a.DB.QueryRow(ctx, `SELECT s.customer_id, s.phone, coalesce(c.ops_at IS NOT NULL, false) FROM customer_sessions s
+		LEFT JOIN customers c ON c.id = s.customer_id WHERE s.token_hash=$1 AND s.expires_at > now()`,
+		hashToken(token)).Scan(&id, &c.Phone, &ops)
 	if isNoRows(err) {
 		return nil, Err(http.StatusForbidden, "PHONE_NOT_VERIFIED", "verify your phone number first")
 	} else if err != nil {
 		return nil, err
+	}
+	// an account of the platform signs in nowhere: whatever a session of it
+	// asks of the customers' pages is refused, all of it in this one place
+	// (docs/OPS_API_DESIGN.md YY11, YY15)
+	if ops || strings.HasPrefix(c.Phone, "ops:") {
+		return nil, ErrOpsNotAllowed
 	}
 	if id != nil {
 		c.ID = *id

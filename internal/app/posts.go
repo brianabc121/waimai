@@ -101,6 +101,9 @@ type PostFace struct {
 	// Lv: their level, where others may see it (docs/USER_LEVEL_DESIGN.md
 	// §9.4, DJ37, DJ38); 0 shows nothing
 	Lv int `json:"lv,omitempty"`
+	// Ops: an account of the platform, where its label shows and its words
+	// (docs/OPS_API_DESIGN.md YY12): always there for one, whatever it shows
+	Ops *OpsTag `json:"ops,omitempty"`
 }
 
 // FeedPost is one post as its reader sees it.
@@ -944,7 +947,8 @@ func customerFaces(ctx context.Context, q Querier, ids []int64) (map[int64]PostF
 	if len(ids) == 0 {
 		return out, nil
 	}
-	rows, err := q.Query(ctx, `SELECT c.id, coalesce(nullif(c.nickname, ''), '食客'), c.avatar_at IS NOT NULL, coalesce(p.handle, ''), customer_lv(c.id)
+	rows, err := q.Query(ctx, `SELECT c.id, coalesce(nullif(c.nickname, ''), '食客'), c.avatar_at IS NOT NULL, coalesce(p.handle, ''),
+			CASE WHEN c.ops_at IS NULL THEN customer_lv(c.id) ELSE 0 END, c.ops_at IS NOT NULL, c.ops_label, c.ops_label_text
 		FROM customers c LEFT JOIN community_profiles p ON p.customer_id = c.id WHERE c.id = ANY($1)`, ids)
 	if err != nil {
 		return nil, err
@@ -952,9 +956,15 @@ func customerFaces(ctx context.Context, q Querier, ids []int64) (map[int64]PostF
 	defer rows.Close()
 	for rows.Next() {
 		var id int64
+		var ops bool
+		var label, text string
 		f := PostFace{Kind: "customer"}
-		if err := rows.Scan(&id, &f.Name, &f.Avatar, &f.Handle, &f.Lv); err != nil {
+		if err := rows.Scan(&id, &f.Name, &f.Avatar, &f.Handle, &f.Lv, &ops, &label, &text); err != nil {
 			return nil, err
+		}
+		// an account of the platform has no level (YY13) and always its tag
+		if ops {
+			f.Ops = &OpsTag{Label: label, Text: opsLabelText(text)}
 		}
 		out[id] = f
 	}
@@ -1795,6 +1805,13 @@ func (a *App) AddComment(ctx context.Context, customerID, postID int64, in Comme
 		if err != nil {
 			return err
 		}
+		// an account of the platform: whom it may answer and how often
+		// (docs/OPS_API_DESIGN.md YY27–YY30), under the post's lock
+		if w.ops {
+			if err := opsCommentRoom(ctx, tx, customerID, postID, postCustomer, in.ReplyTo); err != nil {
+				return err
+			}
+		}
 		place, err := postPlaza(ctx, tx, author, postPlazaID, postBranch)
 		if err != nil {
 			return err
@@ -1929,7 +1946,9 @@ func (a *App) commentNotices(ctx context.Context, tx pgx.Tx, id int64) error {
 		if err != nil {
 			return err
 		}
-		name = f[writer].Name
+		// "平台运营 · 河马吃喝 评论了你的动态" where its label shows everywhere
+		// (docs/OPS_API_DESIGN.md YY31)
+		name = f[writer].shownName()
 	}
 	link := fmt.Sprintf("/p/%d", postID)
 	send := func(to int64, key, zh, en string) error {
@@ -2067,10 +2086,25 @@ func (a *App) FoldComment(ctx context.Context, branchID, id int64, on bool) erro
 	return err
 }
 
-// DeleteStoreComment takes down one of the store's own answers.
+// DeleteStoreComment takes down one of the store's own answers, or a
+// comment an account of the platform wrote under the store's post: the
+// writer of a post may (docs/OPS_API_DESIGN.md YY32), a customer's it folds.
 func (a *App) DeleteStoreComment(ctx context.Context, branchID, id int64) error {
 	return a.inTx(ctx, func(tx pgx.Tx) error {
 		t, err := a.loadTarget(ctx, tx, "comment", id, true)
+		if err == nil && t.Author == "customer" && t.Status != "deleted" && t.Status != "removed" {
+			var ours bool
+			if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM posts p JOIN customers c ON c.id = $3 WHERE p.id=$1 AND p.author='brand'
+				AND p.branch_id=$2 AND c.ops_at IS NOT NULL)`, t.PostID, branchID, t.CustomerID).Scan(&ours); err != nil {
+				return err
+			}
+			if ours {
+				if err := setTargetStatus(ctx, tx, t, "deleted"); err != nil {
+					return err
+				}
+				return a.contentGone(ctx, tx, "comment", id, "动态作者已删除")
+			}
+		}
 		if err == ErrNotFound || err == nil && (t.Author != "brand" || t.BranchID != branchID || t.Status == "deleted" || t.Status == "removed") {
 			return Err(http.StatusNotFound, "COMMENT_NOT_FOUND", "no such comment")
 		}
