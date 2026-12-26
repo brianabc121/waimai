@@ -15,6 +15,8 @@ export interface AdminHouse {
   cover?: PostPhoto; photos: number; videos: number; customer_id: number; nickname: string
   views: number; chats: number; reveals: number; favs: number; reports: number; case_id?: number
   created_at: string; published_at?: string; expires_at: string
+  // a store's: the store, who handles it
+  branch_id?: number; store?: string; agent?: string
 }
 export interface HouseRules {
   live_max: number; newbie_live: number; newbie_days: number; new_day: number; new_held: number; low_pct: number; low_min: number; same_bits: number
@@ -35,8 +37,11 @@ export interface HouseCountry {
 }
 
 const A = '/admin/community'
-export const adminHouses = (f: { status: string; q: string; country: string; customer?: number; offset: number }) =>
-  get<{ homes: AdminHouse[] }>(`${A}/homes?status=${f.status}&q=${encodeURIComponent(f.q)}&country=${encodeURIComponent(f.country)}&offset=${f.offset}${f.customer ? '&customer=' + f.customer : ''}`).then(r => r.homes)
+export const adminHouses = (f: { status: string; q: string; country: string; customer?: number; store?: number; offset: number }) =>
+  get<{ homes: AdminHouse[] }>(`${A}/homes?status=${f.status}&q=${encodeURIComponent(f.q)}&country=${encodeURIComponent(f.country)}&offset=${f.offset}${f.customer ? '&customer=' + f.customer : ''}${f.store ? '&store=' + f.store : ''}`).then(r => r.homes)
+// a store stopped listing homes (FY68): 1, 7, 30 days or for ever (-1), and the rule
+export const houseOffStore = (bid: number, days: number, rule: number, note: string) => post(`${A}/homes-stores/${bid}/house-off`, { days, rule, note })
+export const houseOnStore = (bid: number) => post(`${A}/homes-stores/${bid}/house-on`, {})
 export const houseToQueue = (id: number) => post<{ case_id: number }>(`${A}/homes/${id}/queue`, {}).then(r => r.case_id)
 export const houseRules = () => get<HouseRules>(`${A}/homes-rules`)
 export const saveHouseRules = (r: HouseRules) => put<HouseRules>(`${A}/homes-rules`, r)
@@ -83,5 +88,10 @@ extend({
   'ad.fy.cn.caps': ['预付/押金上限（月）', 'Months ahead / deposit at most'], 'ad.fy.cn.line': ['月租在这以下（{c}）', 'Rent up to ({c})'],
   'ad.fy.cn.line_caps': ['…的上限', '…its caps'], 'ad.fy.cn.unit': ['面积单位', 'Area unit'], 'ad.fy.cn.note': ['出售页的提示（中文 / 英文）', 'Note on homes for sale (Chinese / English)'],
   'ad.fy.cn.add': ['加一个国家', 'Add a country'], 'ad.fy.cn.new': ['两个字母，比如 TH', 'Two letters, like TH'],
+  'ad.fy.store': ['门店：{name}', 'Store: {name}'], 'ad.fy.agent': ['经纪人 {name}', 'Agent {name}'], 'ad.fy.store_all': ['看全部', 'All'],
+  'ad.fy.store_off': ['停用本店发房源', 'Stop this store listing homes'], 'ad.fy.store_on': ['恢复', 'Let it list again'],
+  'ad.fy.store_off_q': ['停用后本店在架的房源都下架，到期前不能再发。确定吗？', 'Its homes up are taken off and it lists none until then. Sure?'],
+  'ad.fy.store_done': ['已停用', 'Stopped'], 'ad.fy.store_back': ['已恢复', 'It may list again'],
+  'ad.fy.store_hint': ['门店在“房源”页能看到停用到哪天、违反第几条，可以申诉；停用时下架的房源不会自己回来。', 'The store sees until when and which rule on its Homes page, and may appeal; homes taken off do not come back by themselves.'],
   'ad.fy.mode.open': ['开放', 'Open'], 'ad.fy.mode.view': ['只能看', 'View only'], 'ad.fy.mode.off': ['关闭', 'Off'],
 })

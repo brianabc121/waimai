@@ -35,8 +35,11 @@ const isDone = (k: string) => k === 'account' || !!info.value?.steps.find(s => s
 watch(() => info.value?.next, n => { if (n !== undefined && (!openKey.value || isDone(openKey.value))) openKey.value = n || '' }, { immediate: true })
 
 // a merchant who only hires has the hiring guide (docs/OPEN_HIRING_DESIGN.md §4.3)
-const ho = computed(() => !!info.value?.hire_only)
-const hoText = (kind: string, key: string) => { const k = `ho.${kind}.${key}`, x = t(k); return x === k ? '' : x }
+// and a real estate agent the guide to listing homes (docs/HOMES_DESIGN.md FY55)
+const hm = computed(() => !!info.value?.homes_only)
+const ho = computed(() => !!info.value?.hire_only || hm.value)
+const gp = computed(() => hm.value ? 'fy.sm.g' : 'ho')
+const hoText = (kind: string, key: string) => { const k = `${gp.value}.${kind}.${key}`, x = t(k); return x === k ? '' : x }
 // a store that only sells services has the booking guide (docs/BOOKING_DESIGN.md §4.1)
 const svc = computed(() => !!info.value?.modes.visit && !info.value?.modes.goods)
 // one that only forwards parcels has the parcel guide (docs/PARCEL_DESIGN.md §5.1):
@@ -59,7 +62,7 @@ const todo = (s: GuideStep) => {
 // computer or tablet only (DeliveryMapView's narrow), and the step says so
 const phoneMap = window.matchMedia('(max-width: 767px)').matches
 const drawElsewhere = computed(() => phoneMap && !pinOnly.value && !ho.value)
-const kind = computed(() => ({ hireOnly: ho.value, services: svc.value, parcels: pcl.value, pinOnly: pinOnly.value || phoneMap }))
+const kind = computed(() => ({ hireOnly: ho.value, homesOnly: hm.value, services: svc.value, parcels: pcl.value, pinOnly: pinOnly.value || phoneMap }))
 const go = (key: string, again = false) => stepLink(key, again, kind.value)
 const moreName = (s: GuideStep) => s.key === 'tables' ? t('og.s.tables_more') : t('og.s.' + s.key)
 const left = computed(() => info.value ? info.value.steps.filter(s => (s.required || ho.value) && !s.done).length : 0)
@@ -158,8 +161,8 @@ async function poster() {
   <div class="ox warm">
   <div class="page ox-page st-page" data-testid="start">
     <div class="ox-head">
-      <div><h1>{{ t(ho ? 'ho.title' : 'og.title') }}</h1>
-        <p v-if="info?.preparing" class="ox-sub">{{ t(ho ? 'ho.sub' : 'og.sub') }}</p></div>
+      <div><h1>{{ t(ho ? gp + '.title' : 'og.title') }}</h1>
+        <p v-if="info?.preparing" class="ox-sub">{{ t(ho ? gp + '.sub' : 'og.sub') }}</p></div>
       <div class="ox-acts">
         <router-link class="btn" to="/merchant/support">{{ t('og.support') }}</router-link>
         <button v-if="info?.listed" class="btn" :title="info.dismissed ? '' : t('og.fold_hint')" :disabled="busy" data-testid="start-fold" @click="fold">
@@ -168,7 +171,7 @@ async function poster() {
     </div>
     <div v-if="error" class="banner bad" data-testid="start-error">{{ error }}</div>
     <div v-if="info?.prep.archived" class="banner bad row wrap" style="gap:8px" data-testid="start-archived">
-      <span class="grow">{{ t(ho ? 'ho.archived' : 'ns.archived') }}</span>
+      <span class="grow">{{ t(ho ? gp + '.archived' : 'ns.archived') }}</span>
       <button class="btn small primary" :disabled="busy" data-testid="start-restore" @click="restore">{{ t('ns.restore') }}</button></div>
 
     <template v-if="info">
@@ -176,12 +179,12 @@ async function poster() {
       <section class="ox-panel st-top">
         <div class="st-prog">
           <div class="row between"><b data-testid="start-progress">{{ info.done }}/{{ info.total }}</b>
-            <span v-if="ho" class="muted small">{{ left ? t('ho.left', { n: left }) : t('ho.ready') }}</span>
+            <span v-if="ho" class="muted small">{{ left ? t('ho.left', { n: left }) : t(gp + '.ready') }}</span>
             <span v-else class="muted small">{{ info.preparing ? (left ? t('og.left', { n: left }) : t('og.ready')) : t('op.opened') }}</span></div>
           <div class="st-bar"><i :style="{ width: pct + '%' }"></i></div>
         </div>
         <div class="st-link">
-          <span v-if="ho" class="muted small">{{ t('ho.link') }} · {{ t('ho.link_hint') }}</span>
+          <span v-if="ho" class="muted small">{{ t(gp + '.link') }} · {{ t(gp + '.link_hint') }}</span>
           <span v-else class="muted small">{{ t('og.link') }}<template v-if="info.preparing"> · {{ t('og.link_hint') }}</template></span>
           <div class="row" style="gap:8px;min-width:0"><a :href="link" target="_blank" rel="noopener" data-testid="start-link">{{ link }}</a>
             <button class="btn small" @click="copy(link, 'link')">{{ copied === 'link' ? t('og.copied') : t('og.copy') }}</button></div>

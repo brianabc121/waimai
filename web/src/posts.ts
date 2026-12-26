@@ -1,5 +1,6 @@
 // Store posts and the community under them (docs/FEED_PLAZA_DESIGN.md):
 // what the pages read and send, and the texts customers and stores see.
+import type { OpsTag } from './ops'
 import { ref } from 'vue'
 import { ApiError, del, get, newKey, post, put } from './api'
 import { extend, intlTag, t } from './i18n'
@@ -14,7 +15,9 @@ export interface PostMedia { t: 'image' | 'video'; url: string; poster?: string;
   // a video's bytes, and those of its copy at 480p, where it has one
   size?: number; small?: number }
 // lv: a customer's level as others see it (docs/USER_LEVEL_DESIGN.md §9.4); none or 0 shows nothing
-export interface PostFace { kind: 'brand' | 'customer'; slug?: string; name: string; name_en?: string; logo?: string; color?: string; handle?: string; avatar?: boolean; lv?: number }
+export interface PostFace { kind: 'brand' | 'customer'; slug?: string; name: string; name_en?: string; logo?: string; color?: string; handle?: string; avatar?: boolean; lv?: number
+  // an account of the platform (docs/OPS_API_DESIGN.md YY12): its label, shown where it says
+  ops?: OpsTag }
 export interface PostComment {
   id: number; post_id: number; parent_id?: number; author: PostFace; reply_to?: string; body: string; lang: string
   status: string; folded?: boolean; at: string; mine?: boolean

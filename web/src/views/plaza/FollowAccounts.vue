@@ -10,6 +10,7 @@ import { storePath } from '../../site'
 import LevelBadge from '../../level/LevelBadge.vue'
 import { lvRing } from '../../level/look'
 import MerchantBadge from '../im/MerchantBadge.vue'
+import OpsBadge from '../ops/OpsBadge.vue'
 import FollowButton from './FollowButton.vue'
 
 type Row = FollowRow & { why?: SuggestWhy }
@@ -30,7 +31,7 @@ function changed(r: Row, st: FollowState) { r.followed = st.followed; r.follower
       <component :is="to(r.face) ? 'router-link' : 'span'" :to="to(r.face)" class="who">
         <span class="av" :class="[r.face.kind === 'brand' ? 'sq' : tone(r.face)]" :style="[r.face.kind === 'brand' && r.face.color && !avatarOf(r.face) ? { background: r.face.color } : {}, r.face.kind === 'customer' ? lvRing(r.face.lv) : {}]">
           <img v-if="avatarOf(r.face)" :src="avatarOf(r.face)" alt="" loading="lazy" /><template v-else>{{ [...nameOf(r.face)][0] ?? '' }}</template></span>
-        <span class="nm"><b><span>{{ nameOf(r.face) }}</span><template v-if="!compact"><MerchantBadge v-if="r.face.kind === 'brand'" /><LevelBadge v-else :lv="r.face.lv" /></template></b>
+        <span class="nm"><b><span>{{ nameOf(r.face) }}</span><template v-if="!compact"><MerchantBadge v-if="r.face.kind === 'brand'" /><LevelBadge v-else :lv="r.face.lv" /></template><OpsBadge :tag="r.face.ops" /></b>
           <small>{{ sub(r) }}</small></span>
       </component>
       <FollowButton v-if="r.can" :kind="r.face.kind === 'brand' ? 'store' : 'person'" :id="idOf(r.face)" :name="nameOf(r.face)" :followed="r.followed" :follows-me="r.follows_me"

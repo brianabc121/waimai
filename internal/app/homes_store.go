@@ -1065,6 +1065,11 @@ func (a *App) HouseOnStore(ctx context.Context, actor AdminActor, branchID int64
 		if tag.RowsAffected() == 0 {
 			return ErrNotFound
 		}
+		// the store's 房源 page stops saying it is stopped
+		if _, err := tx.Exec(ctx, `UPDATE moderation_actions SET lifted_at=now() WHERE branch_id=$1 AND kind='house_off'
+			AND lifted_at IS NULL AND (until IS NULL OR until > now())`, branchID); err != nil {
+			return err
+		}
 		return adminAudit(ctx, tx, actor, "homes.store_on", "branches", branchID, nil)
 	})
 }

@@ -20,6 +20,7 @@ import './community/meetupsAdmin'
 import './community/ypAdmin'
 import './community/homesAdmin'
 import './openAdminStrings'
+import './opsAdmin'
 import './themeAdminStrings'
 import './channels/channels'
 import './news/newsAdmin'
@@ -82,6 +83,7 @@ async function out() { if (!(await logout())) return; session.loaded = true; rou
       <router-link to="/admin/open-api" data-testid="nav-open-api">{{ t('ad.oa.nav') }}<span v-if="monitor.openAlerts" class="badge" data-testid="open-alerts-badge">{{ monitor.openAlerts }}</span></router-link>
       <router-link to="/admin/open-partners" data-testid="nav-open-partners">{{ t('ad.op.nav') }}</router-link>
       <router-link to="/admin/open-limits" data-testid="nav-open-limits">{{ t('ad.ol.nav') }}</router-link>
+      <router-link to="/admin/ops-keys" data-testid="nav-ops-keys">{{ t('ad.ops.keys_nav') }}</router-link>
       <div class="grp">{{ t('ad.g_merchants') }}</div>
       <router-link to="/admin/merchants">{{ t('ad.merchants') }}<span v-if="monitor.newStores" class="badge" data-testid="new-stores-badge">{{ monitor.newStores }}</span></router-link>
       <router-link to="/admin/items">{{ t('ad.items') }}</router-link>
@@ -126,6 +128,7 @@ async function out() { if (!(await logout())) return; session.loaded = true; rou
       <router-link to="/admin/community/own-groups" data-testid="nav-community-own-groups">{{ t('ad.ug.nav') }}</router-link>
       <router-link to="/admin/community/meetups" data-testid="nav-community-meetups">{{ t('ad.hz.nav') }}</router-link>
       <router-link to="/admin/community/yp" data-testid="nav-community-yp">{{ t('ad.yp.nav') }}</router-link>
+      <router-link to="/admin/community/cold-start" data-testid="nav-cold-start">{{ t('ad.ops.cold_nav') }}</router-link>
       <router-link to="/admin/community/homes" data-testid="nav-community-homes">{{ t('ad.fy.nav') }}</router-link>
       <router-link to="/admin/community/appeals" data-testid="nav-community-appeals">{{ t('cy.appeals') }}<span v-if="monitor.appeals" class="badge">{{ monitor.appeals }}</span></router-link>
       <router-link to="/admin/community/words" data-testid="nav-community-words">{{ t('cy.words') }}</router-link>

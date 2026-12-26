@@ -52,6 +52,8 @@ const pages: [string, string[]][] = [
   ['/merchant/posts', ['post.write']],
   ['/merchant/meetups', ['post.write']],
   ['/merchant/yp', ['post.write']],
+  // 房源 (docs/HOMES_DESIGN.md FY52)
+  ['/merchant/homes', ['house.write']],
   ['/merchant/marketing', ['promo', 'wallet.view']],
   ['/merchant/packs', ['promo', 'stored.topup', 'wallet.view']],
   // 竞价推广: its 推广金 is read with the bills; paying in is the owner's (the server says so)

@@ -21,16 +21,17 @@ import { copyText } from '../../voids'
 import { wide } from '../../wide'
 import {
   HOUSE_MESSENGERS, HOUSE_REPORTS, chatHouse, deleteHouse, favHouse, feeText, homesError, houseDate, houseDay, houseMoney,
-  housePage, housePrice, houseShape, houseWhere, langLabel, moveText, phaseName, renewHouse, reportHouse, revealHouse, roleName, setHousePhase,
-  type HouseDetail, type HouseNumber,
+  housePage, housePrice, houseShape, houseWhere, langLabel, licenseChecked, licenseText, monthly, moveText, phaseName, renewHouse, reportHouse, revealHouse,
+  roleName, setHousePhase, type HouseDetail, type HouseLicense, type HouseNumber,
 } from '../../homes'
+import { storePath } from '../../site'
 import VideoPlayer from '../../video/VideoPlayer.vue'
 import PlazaPage from '../plaza/PlazaPage.vue'
 
 const props = defineProps<{ code: string }>()
 const route = useRoute(), router = useRouter()
 const h = ref<HouseDetail | null>(null), error = ref(''), note = ref(''), busy = ref(false)
-const shown = ref<'media' | 'plans'>('media'), at = ref(0)
+const shown = ref<'media' | 'plans' | 'renders'>('media'), at = ref(0)
 const nums = ref<HouseNumber | null>(null), copied = ref('')
 const ask = ref(''), asking = ref(false)
 const menu = ref(false), reporting = ref(false), rp = ref({ reason: '', note: '' }), reported = ref(false)
@@ -48,7 +49,7 @@ const ended = computed(() => h.value?.ended ?? '')
 const endedText = computed(() => {
   const e = ended.value, d = h.value
   if (!e || !d) return ''
-  return e === 'done' ? t('fy.ended.done_' + d.deal) : t('fy.ended.' + e)
+  return e === 'done' ? t('fy.ended.done_' + (monthly(d) ? 'rent' : 'sale')) : t('fy.ended.' + e)
 })
 // the videos first, then the photos (FY11)
 type Slide = { kind: 'video'; m: PostMedia } | { kind: 'photo'; url: string }
@@ -56,10 +57,15 @@ const slides = computed<Slide[]>(() => {
   const d = h.value
   if (!d) return []
   if (shown.value === 'plans') return d.plans_list.map(p => ({ kind: 'photo' as const, url: p.url }))
+  if (shown.value === 'renders') return d.renders.map(p => ({ kind: 'photo' as const, url: p.url }))
   return [...d.videos.map(m => ({ kind: 'video' as const, m })), ...d.photos_list.map(p => ({ kind: 'photo' as const, url: p.url }))]
 })
 const slide = computed(() => slides.value[Math.min(at.value, slides.value.length - 1)])
 const face = computed(() => h.value?.lister.face)
+// a store's home (FY54, FY56): its brand's page, who handles it and the numbers
+const store = computed(() => h.value?.lister.kind === 'store')
+const faceTo = computed(() => face.value?.kind === 'brand' ? (face.value.slug ? storePath(face.value.slug) : '') : face.value?.handle ? personPath(face.value.handle) : '')
+const yn = (b?: boolean) => b == null ? '' : t(b ? 'fy.yn.yes' : 'fy.yn.no')
 const pic = computed(() => face.value ? avatarOf(face.value) : '')
 const cur = computed(() => h.value?.currency ?? '')
 const m$ = (n: number) => houseMoney(n, cur.value)
@@ -69,20 +75,30 @@ const needs = computed<[string, string, string][]>(() => {
   const d = h.value
   if (!d) return []
   const fee = (k: 'assoc' | 'utilities' | 'internet' | 'parking') => feeText(k, d.fees[k], cur.value)
-  if (d.deal === 'sale') return [
+  const a = d.fees.agent_fee
+  const agent = a.how === 'none' ? t(store.value ? 'fy.agent_free' : 'fy.agent_none') : a.how === 'months' ? t('fy.agent_months', { n: (a.tenths ?? 0) / 10 })
+    : a.how === 'amount' ? m$(a.amount ?? 0) : a.how === 'other' ? a.note ?? '' : ''
+  // a shop's or an office's (FY17), one not built yet's (FY16, FY58)
+  const biz: [string, string, string][] = d.deal !== 'biz' ? [] : [['fy.n.biz', d.biz_deal ? t('fy.biz.' + d.biz_deal) : '', 'biz'],
+    ...(d.biz_deal === 'transfer' ? [['fy.n.transfer', d.transfer_fee ? m$(d.transfer_fee) : '', 'transfer'] as [string, string, string]] : []),
+    ['fy.n.frontage', yn(d.frontage), 'frontage'], ['fy.n.food', yn(d.food_ok), 'food']]
+  const presale: [string, string, string][] = d.kind !== 'presale' ? [] : [['fy.n.handover', d.handover ?? '', 'handover'],
+    ['fy.n.presale_no', d.presale_no ? licenseText(d.presale_no) : '', 'presale_no']]
+  if (!monthly(d)) return [...biz, ...presale,
     ['fy.n.price', m$(d.price), 'price'], ['fy.n.per_sqm', d.per_sqm ? t('fy.per_sqm', { p: m$(d.per_sqm) }) : '', 'per_sqm'],
     ['fy.n.title', d.title_type ? t('fy.title.' + d.title_type) : '', 'title'], ['fy.n.foreign', d.foreign_ok ? t('fy.foreign.' + d.foreign_ok) : '', 'foreign'],
     ['fy.n.loan', d.loan ? t('fy.loan.' + d.loan) : '', 'loan'], ['fy.n.finish', d.finish ? t('fy.finish.' + d.finish) : '', 'finish'],
     ['fy.n.built', d.built_year ? String(d.built_year) : '', 'built'], ['fy.n.assoc', fee('assoc'), 'assoc'], ['fy.n.parking', fee('parking'), 'parking'],
     ['fy.n.tax', d.tax_note ?? '', 'tax'], ['fy.n.furnish', d.furnish ? t('fy.furnish.' + d.furnish) : '', 'furnish'],
+    ...(store.value ? [['fy.n.agent', agent, 'agent'] as [string, string, string]] : []),
   ]
-  const rows: [string, string, string][] = [
+  const rows: [string, string, string][] = [...biz,
     ['fy.n.rent', housePrice(d), 'rent'], ['fy.n.deposit', months(d.deposit_months), 'deposit'], ['fy.n.advance', months(d.advance_months), 'advance'],
     ['fy.n.assoc', fee('assoc'), 'assoc'], ['fy.n.utilities', fee('utilities'), 'utilities'], ['fy.n.internet', fee('internet'), 'internet'],
-    ['fy.n.parking', fee('parking'), 'parking'], ['fy.n.agent', d.fees.agent_fee.how === 'none' ? t('fy.agent_none') : '', 'agent'],
+    ['fy.n.parking', fee('parking'), 'parking'], ['fy.n.agent', agent, 'agent'],
     ['fy.n.min', months(d.min_months), 'min'], ['fy.n.move', moveText(d.move_in), 'move'],
-    ['fy.n.furnish', t('fy.furnish.' + d.furnish), 'furnish'], ['fy.n.pets', d.pets ? t('fy.pets.' + d.pets) : '', 'pets'],
-    ['fy.n.cook', d.cook ? t('fy.cook.' + d.cook) : '', 'cook'],
+    ...(d.deal === 'biz' ? [] : [['fy.n.furnish', t('fy.furnish.' + d.furnish), 'furnish'], ['fy.n.pets', d.pets ? t('fy.pets.' + d.pets) : '', 'pets'],
+      ['fy.n.cook', d.cook ? t('fy.cook.' + d.cook) : '', 'cook']] as [string, string, string][]),
   ]
   if (d.roommates) rows.push(['fy.n.mates', `${t('fy.mates', { n: d.roommates.people })} · ${t('fy.gender.' + d.roommates.gender)}`, 'mates'],
     ['fy.n.bath', t('fy.bath.' + d.roommates.bath), 'bath'])
@@ -94,7 +110,14 @@ const where = computed(() => {
   if (!d) return ''
   return [[d.building, d.tower].filter(Boolean).join(' · '), d.floor != null && d.building ? t('fy.floor', { n: d.floor }) : '', d.street, d.area].filter(Boolean).join(' · ')
 })
-const quick = computed(() => h.value?.deal === 'sale' ? ['fy.q.sale_1', 'fy.q.sale_2', 'fy.q.2'] : ['fy.q.1', 'fy.q.2', 'fy.q.3', 'fy.q.4'])
+const quick = computed(() => h.value && !monthly(h.value) ? ['fy.q.sale_1', 'fy.q.sale_2', 'fy.q.2'] : ['fy.q.1', 'fy.q.2', 'fy.q.3', 'fy.q.4'])
+// the numbers a store's home shows, each with where to look it up (FY56)
+const numbers = computed<{ who: string; no: HouseLicense; id: string }[]>(() => {
+  const l = h.value?.lister
+  if (!l || l.kind !== 'store') return []
+  return [...(l.store_no ? [{ who: face.value?.name ?? '', no: l.store_no, id: 'store' }] : []),
+    ...(l.agent?.no ? [{ who: l.agent.name, no: l.agent.no, id: 'agent' }] : [])]
+})
 
 async function signedIn() {
   if (customer.verified || await loadCustomer()) return true
@@ -186,9 +209,10 @@ const canRenew = computed(() => {
           <img v-else-if="slide" :key="slide.url" :src="slide.url" alt="" />
           <span v-if="slides.length > 1" class="count">{{ at + 1 }} / {{ slides.length }}</span>
         </div>
-        <div v-if="h.plans_list.length" class="hp-kinds">
+        <div v-if="h.plans_list.length || h.renders.length" class="hp-kinds">
           <button type="button" :class="{ on: shown === 'media' }" @click="shown = 'media'; at = 0">{{ t('fy.photos') }}</button>
-          <button type="button" :class="{ on: shown === 'plans' }" data-testid="home-plans" @click="shown = 'plans'; at = 0">{{ t('fy.plans') }}</button>
+          <button v-if="h.plans_list.length" type="button" :class="{ on: shown === 'plans' }" data-testid="home-plans" @click="shown = 'plans'; at = 0">{{ t('fy.plans') }}</button>
+          <button v-if="h.renders.length" type="button" :class="{ on: shown === 'renders' }" data-testid="home-renders" @click="shown = 'renders'; at = 0">{{ t('fy.renders') }}</button>
         </div>
         <div v-if="slides.length > 1" class="hp-thumbs">
           <button v-for="(s, i) in slides" :key="i" type="button" :class="{ on: i === at }" :aria-label="`${i + 1} / ${slides.length}`" data-testid="home-thumb" @click="at = i">
@@ -203,9 +227,10 @@ const canRenew = computed(() => {
           <section class="card hp-head">
             <h1 data-testid="home-title">{{ h.title }}</h1>
             <p class="price"><b data-testid="home-price">{{ housePrice(h) }}</b>
-              <small v-if="h.deal === 'sale' && h.per_sqm">{{ t('fy.per_sqm', { p: m$(h.per_sqm) }) }}</small>
+              <small v-if="!monthly(h) && h.per_sqm">{{ t('fy.per_sqm', { p: m$(h.per_sqm) }) }}</small>
               <span v-if="h.was_price && h.was_price > h.price" class="cut">{{ t('fy.cut', { p: m$(h.was_price - h.price) }) }}</span></p>
-            <p class="shape">{{ houseShape(h) }}<template v-if="h.deal === 'rent'"> · {{ moveText(h.move_in) }}</template></p>
+            <p class="shape"><span v-if="h.deal === 'biz' && h.biz_deal" class="bizd" data-testid="home-biz">{{ t('fy.biz.' + h.biz_deal) }}</span>{{ houseShape(h) }}<template v-if="h.deal === 'rent'"> · {{ moveText(h.move_in) }}</template>
+              <template v-if="h.kind === 'presale' && h.handover"> · {{ t('fy.handover_on', { d: h.handover }) }}</template></p>
             <p class="where">📍 {{ houseWhere(h) }}</p>
             <div v-if="up && up.total" class="up" data-testid="home-upfront">
               <b>{{ t('fy.upfront_h') }} {{ m$(up.total) }}</b>
@@ -256,11 +281,18 @@ const canRenew = computed(() => {
           <section class="card hp-who" data-testid="home-lister">
             <h3>{{ t('fy.lister_h') }}</h3>
             <div class="who-row">
-              <router-link v-if="face?.handle" :to="personPath(face.handle)"><img v-if="pic" :src="pic" alt="" class="ava" /><span v-else class="ava ph">{{ [...(face?.name || '?')][0] }}</span></router-link>
+              <router-link v-if="faceTo" :to="faceTo"><img v-if="pic" :src="pic" alt="" class="ava" /><span v-else class="ava ph">{{ [...(face?.name || '?')][0] }}</span></router-link>
               <span class="grow"><b>{{ face?.name }}</b>
-                <small><span class="role">{{ roleName(h.role) }}</span> {{ t('fy.unchecked') }}</small>
+                <small><span class="role">{{ roleName(h.role) }}</span> <template v-if="!store">{{ t('fy.unchecked') }}</template></small>
+                <small v-if="h.lister.agent" data-testid="home-agent">{{ t('fy.agent_h') }}：{{ h.lister.agent.name }}</small>
                 <small v-if="h.lister.joined" class="muted">{{ t('fy.joined', { d: houseDate(h.lister.joined) }) }}<template v-if="h.lister.listed"> · {{ t('fy.listed_n', { n: h.lister.listed }) }}</template></small></span>
             </div>
+            <div v-if="numbers.length" class="nos" data-testid="home-license">
+              <p v-for="x in numbers" :key="x.id" :data-no="x.id"><small class="muted">{{ x.who }}</small> {{ licenseText(x.no) }}
+                <span v-if="licenseChecked(x.no)" class="okno">✓ {{ t('fy.no_checked') }}</span>
+                <a v-else-if="x.no.url" :href="x.no.url" target="_blank" rel="noopener nofollow" class="small">{{ t('fy.no_check') }}</a></p>
+            </div>
+            <router-link v-if="store && faceTo" :to="faceTo" class="small more-homes" data-testid="home-store-link">{{ t('fy.store_homes') }} ›</router-link>
             <template v-if="!mine && !ended">
               <router-link v-if="h.my_thread" :to="`/me/deals/${h.my_thread}`" class="btn primary block" data-testid="home-chat-open">{{ t('fy.chat_open') }}</router-link>
               <form v-else class="ask" data-testid="home-ask" @submit.prevent="sendAsk()">
@@ -363,6 +395,11 @@ const canRenew = computed(() => {
 .ava.ph { display: grid; place-items: center; background: #a3412f; color: #fff; font-size: 18px; }
 .grow { flex: 1; min-width: 0; display: grid; gap: 2px; }
 .role { font-size: 12px; border: 1px solid #d9c6ae; border-radius: 4px; padding: 0 5px; color: #6b5444; }
+.nos { display: grid; gap: 4px; background: #faf5ec; border-radius: 8px; padding: 8px 10px; }
+.nos p { margin: 0; font-size: 13px; line-height: 1.5; }
+.nos .okno { color: #2f7d3a; font-size: 12px; }
+.more-homes { color: var(--red); text-decoration: none; }
+.bizd { display: inline-block; font-size: 12px; color: #fff; background: #a5532a; border-radius: 4px; padding: 0 6px; margin-inline-end: 6px; }
 .ask { display: grid; gap: 8px; }
 .qs { display: flex; flex-wrap: wrap; gap: 6px; }
 .qs button { border: 1px solid #e3d2bb; background: #fff; border-radius: 999px; min-height: 0; padding: 4px 10px; font: inherit; font-size: 13px; cursor: pointer; }

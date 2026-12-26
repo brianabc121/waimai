@@ -15,10 +15,12 @@ import { dmError, dmPath, startDM } from '../../dm'
 import { avatarOf, PERSON_REASON } from '../../posts'
 import { count, type FollowState } from '../../follows'
 import { personCard, type PersonCard } from '../../profile'
+import { opsAboutPath } from '../../ops'
 import GroupReport from '../groups/GroupReport.vue'
 import ProfileSheet from './ProfileSheet.vue'
 import ThumbStrip from './ThumbStrip.vue'
 import LevelBadge from '../../level/LevelBadge.vue'
+import OpsBadge from '../ops/OpsBadge.vue'
 import { lvRing } from '../../level/look'
 import FollowButton from '../plaza/FollowButton.vue'
 
@@ -79,8 +81,10 @@ async function chat() {
   <ProfileSheet v-if="!reporting" testid="person-card" :label="name" @close="emit('close')">
     <div class="pf-who" :data-handle="handle">
       <span class="pf-ava" :class="tone" :style="lvRing(card?.lv)"><img v-if="pic" :src="pic" alt="" /><template v-else>{{ [...name][0] ?? '' }}</template></span>
-      <span class="pf-nm"><b><span data-testid="pf-name">{{ name }}</span><LevelBadge :lv="card?.lv" /></b><small v-if="sub" data-testid="pf-sub">{{ sub }}</small></span>
+      <span class="pf-nm"><b><span data-testid="pf-name">{{ name }}</span><LevelBadge :lv="card?.lv" /><OpsBadge :tag="card?.ops" page /></b><small v-if="sub" data-testid="pf-sub">{{ sub }}</small></span>
     </div>
+    <!-- an account of the platform: said whatever its label (docs/OPS_API_DESIGN.md YY13) -->
+    <p v-if="card?.ops" class="pf-ops" data-testid="pf-ops">{{ t('ops.card_line') }} · <router-link :to="opsAboutPath" @click="emit('close')">{{ t('ops.about_link') }} ›</router-link></p>
     <div v-if="error" class="banner bad small" style="margin-top:10px" data-testid="pf-error">{{ error }}</div>
     <template v-if="card">
       <p v-if="card.bio" class="pf-bio" data-testid="pf-bio">“{{ card.bio }}”</p>

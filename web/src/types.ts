@@ -779,6 +779,8 @@ export interface BranchRole { branch_id: number; branch_name: string; slug: stri
   preparing?: boolean
   // hire_only: a business that only hires, with a slim back office (docs/OPEN_HIRING_DESIGN.md §4.3)
   hire_only?: boolean
+  // homes_only: a real estate agent, who only lists homes (docs/HOMES_DESIGN.md FY55)
+  homes_only?: boolean
   // goods, services: what the store sells (docs/ORDER_KIND_DESIGN.md §8.1); the back office shows those pages
   goods?: boolean; services?: boolean; tables?: boolean; home?: boolean; visit?: boolean
   // the store sells classes: the timetable (§5.11)

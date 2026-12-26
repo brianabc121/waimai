@@ -176,6 +176,8 @@ func TestStoreHouseListing(t *testing.T) {
 	}
 	office := h.storeHomeIn(t)
 	office.Deal, office.Kind, office.Role, office.BizDeal, office.Beds, office.Baths, office.Furnish = "biz", "office", "property", "rent", 0, 2, ""
+	street := true
+	office.Frontage, office.Langs = &street, []string{"zh", "en"}
 	leased, err := testApp.CreateStoreHouse(ctx, bid, owner, office, uniq("k"))
 	noErr(t, err)
 	if leased.Status != "published" {
@@ -188,6 +190,10 @@ func TestStoreHouseListing(t *testing.T) {
 	if !slices.ContainsFunc(list.Homes, func(c *app.HouseCard) bool { return c.Code == leased.Code }) ||
 		slices.ContainsFunc(list.Homes, func(c *app.HouseCard) bool { return c.Code == rent.Code }) {
 		t.Fatalf("the offices %d", len(list.Homes))
+	}
+	// a shop's marks are a shop's; a store's people speak Chinese (FY4, FY17)
+	if c := list.Homes[slices.IndexFunc(list.Homes, func(c *app.HouseCard) bool { return c.Code == leased.Code })]; !slices.Equal(c.Tags, []string{"frontage", "zh_store"}) {
+		t.Fatalf("an office's marks %v", c.Tags)
 	}
 
 	// the store's list: tabs, who handles each, what is missing (FY53)
@@ -348,10 +354,19 @@ func TestStoreHouseOff(t *testing.T) {
 	wantCode(t, err, "HOUSE_NOT_FOUND")
 
 	noErr(t, testApp.HouseOnStore(ctx, adminActor(t), bid))
+	// the store's page no longer says it is stopped
+	acts, err = testApp.StoreHouseActions(ctx, bid)
+	noErr(t, err)
+	if len(acts) != 1 || !acts[0].Lifted {
+		t.Fatalf("lifted %+v", acts)
+	}
 	again, err := testApp.CreateStoreHouse(ctx, bid, owner, h.storeHomeIn(t), uniq("k"))
 	noErr(t, err)
 	if again.Status != "published" {
 		t.Fatalf("let go %+v", again)
+	}
+	if _, _, phase := houseRow(t, home.Code); phase != "off" {
+		t.Fatalf("what was taken off stays off: %s", phase)
 	}
 }
 

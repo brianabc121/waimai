@@ -15,6 +15,12 @@ export const hireOnly = () => !!currentRole()?.hire_only
 const HIRE_ONLY_PAGES = ['/merchant/start', '/merchant/hiring', '/merchant/staff', '/merchant/messages', '/merchant/support',
   '/merchant/media', '/merchant/settings', '/merchant/delivery-map', '/merchant/membership']
 export const hireOnlyPage = (path: string) => under(HIRE_ONLY_PAGES, path)
+// A real estate agent (docs/HOMES_DESIGN.md FY55) has one too: its guide,
+// 房源, staff, messages, its profile and settings.
+export const homesOnly = () => !!currentRole()?.homes_only
+const HOMES_ONLY_PAGES = ['/merchant/start', '/merchant/homes', '/merchant/hiring', '/merchant/staff', '/merchant/messages', '/merchant/support',
+  '/merchant/media', '/merchant/settings', '/merchant/delivery-map', '/merchant/membership']
+export const homesOnlyPage = (path: string) => under(HOMES_ONLY_PAGES, path)
 // The pages of goods orders (docs/ORDER_KIND_DESIGN.md §8.1): ordering, the
 // goods orders, the kitchen, tables, delivery. A store that only sells
 // services has none of them; stored value is sold at the desk either way.
@@ -35,6 +41,7 @@ export const parcelOnly = () => sellsParcel() && !sellsGoods() && !sellsServices
 // kindShown: the store's kind of business has the page (whoever looks).
 export function kindShown(path: string): boolean {
   if (hireOnly() && !hireOnlyPage(path)) return false
+  if (homesOnly() && !homesOnlyPage(path)) return false
   if (path.startsWith('/merchant/parcel/') && !sellsParcel()) return false
   if (parcelOnly() && under(['/merchant/menu', '/merchant/queue', '/merchant/item-promos'], path)) return false
   if (!sellsGoods() && under(GOODS_PAGES, path) && !(sellsHome() && under(HOME_PAGES, path)) && !(sellsParcel() && PARCEL_DELIVERY.includes(path))) return false

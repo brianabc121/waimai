@@ -15,12 +15,14 @@ export interface Badges {
   meetups?: number
   hires?: number
   yp?: number
+  // 房源 (docs/HOMES_DESIGN.md FY53)
+  homes?: { unread: number; ending: number; pending: number }
 }
 export type BadgePart = keyof Badges
 
 // how old each may get, in turns of the timer
 const TURN = 20000
-const TURNS: Record<BadgePart, number> = { chat: 1, groups: 3, checklists: 3, requests: 3, mine: 3, comments: 6, meetups: 6, hires: 6, yp: 6 }
+const TURNS: Record<BadgePart, number> = { chat: 1, groups: 3, checklists: 3, requests: 3, mine: 3, comments: 6, meetups: 6, hires: 6, yp: 6, homes: 6 }
 
 // useBadges asks the store's numbers for as long as the component is there.
 // `wants` are the ones this person may see now; `show` gets what came. The

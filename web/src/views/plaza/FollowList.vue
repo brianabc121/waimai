@@ -16,6 +16,7 @@ import { blockPerson, personPath, plazaError } from '../../plaza'
 import { avatarOf, type PostFace } from '../../posts'
 import { storePath } from '../../site'
 import LevelBadge from '../../level/LevelBadge.vue'
+import OpsBadge from '../ops/OpsBadge.vue'
 import { lvRing } from '../../level/look'
 import MerchantBadge from '../im/MerchantBadge.vue'
 import MePage from '../me/MePage.vue'
@@ -147,7 +148,7 @@ const login = () => router.push(loginRoute(route.fullPath))
             <component :is="to(r.face) && !r.hidden ? 'router-link' : 'span'" :to="to(r.face)" class="who">
               <span class="av" :class="[r.face.kind === 'brand' ? 'sq' : tone(r.face)]" :style="[r.face.kind === 'brand' && r.face.color && !avatarOf(r.face) ? { background: r.face.color } : {}, r.face.kind === 'customer' ? lvRing(r.face.lv) : {}]">
                 <img v-if="avatarOf(r.face)" :src="avatarOf(r.face)" alt="" loading="lazy" /><template v-else>{{ [...nameOf(r.face)][0] ?? '' }}</template></span>
-              <span class="nm"><b><span>{{ nameOf(r.face) }}</span><MerchantBadge v-if="r.face.kind === 'brand'" /><LevelBadge v-else :lv="r.face.lv" /><i v-if="r.new" class="new" data-testid="follow-row-new">{{ t('fo.l.new') }}</i></b>
+              <span class="nm"><b><span>{{ nameOf(r.face) }}</span><MerchantBadge v-if="r.face.kind === 'brand'" /><LevelBadge v-else :lv="r.face.lv" /><OpsBadge :tag="r.face.ops" /><i v-if="r.new" class="new" data-testid="follow-row-new">{{ t('fo.l.new') }}</i></b>
                 <small>{{ sub(r) }}</small></span>
             </component>
             <button v-if="list.mine && tab !== 'fans' && r.followed" type="button" class="star" :class="{ on: r.starred }" :aria-pressed="!!r.starred" :aria-label="t(r.starred ? 'fo.unstar' : 'fo.star')" :title="t(r.starred ? 'fo.unstar' : 'fo.star')"
