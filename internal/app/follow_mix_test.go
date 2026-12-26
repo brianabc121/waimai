@@ -9,10 +9,12 @@ import (
 )
 
 // "动态 · 推荐" of a city mixes in what the accounts the reader follows wrote
-// in the last 72 hours, wherever they are (docs/FOLLOW_DESIGN.md GS39–GS42):
-// marked, never the first, at most two of six and one an account a page; not
-// in "最新", under a topic or a search, nor for one not signed in; nothing of
-// a group's own; none once the platform sets the mix to 0.
+// in the last 72 hours, wherever they are (docs/FOLLOW_DESIGN.md GS39–GS42,
+// docs/PLAZA_RECO_DESIGN.md RC59): marked; those from past the city at the
+// third and the sixth of any six, so never the first and at most two of
+// six; one an account in a batch of ten; not in "附近", under a topic or a
+// search, nor for one not signed in; nothing of a group's own; none once the
+// platform sets the mix to 0.
 func TestFollowMix(t *testing.T) {
 	a := need(t)
 	ctx := context.Background()
@@ -68,10 +70,13 @@ func TestFollowMix(t *testing.T) {
 	grp, err := groupPost(t, far, "群友先尝 "+word("fm"), app.PostIn{}, gid)
 	noErr(t, err)
 
+	// rec reads a batch of a list; cursor says where the next one goes on
+	cursor := ""
 	rec := func(v app.PostViewer, q app.PlazaQuery) (map[int64]int, []app.FeedPost) {
 		t.Helper()
 		page, err := a.PlazaFeed(ctx, v, plaza, q)
 		noErr(t, err)
+		cursor = page.Cursor
 		at := map[int64]int{}
 		for i, fp := range page.Posts {
 			if _, twice := at[fp.ID]; twice {
@@ -113,8 +118,19 @@ func TestFollowMix(t *testing.T) {
 		t.Fatalf("a second of one account, one of three days ago, one not followed or a group's own is in 推荐: %v (bob2 %d, old %d, cat %d, group %d)",
 			at, bob2, bobOld, cat1, grp)
 	}
-	if len(posts) != 20 || posts[0].Mix || !posts[1].Mix {
-		t.Fatalf("20 a page, the first the city's own and the second a followed account's: %d, %v, %v", len(posts), posts[0].Mix, posts[1].Mix)
+	if len(posts) != 10 {
+		t.Fatalf("ten at a time: %d", len(posts))
+	}
+	for i, fp := range posts {
+		// from past the city: in the followed's places alone
+		if fp.Mix && fp.Far && i%6 != 2 && i%6 != 5 {
+			t.Fatalf("a followed account's post from far away at place %d: neither the third nor the sixth of six", i+1)
+		}
+	}
+	// eve's is of the city: it has its place among the city's own, the
+	// second (dan's are newer, and never two of one writer in a row)
+	if at[eve1] != 1 {
+		t.Fatalf("eve's, of the city, is at place %d; want the second", at[eve1]+1)
 	}
 	for i := 0; i+6 <= len(posts); i++ {
 		mixed, away := 0, 0
@@ -146,22 +162,30 @@ func TestFollowMix(t *testing.T) {
 			}
 		}
 	}
-	// the next page: the rest of the city's, and bob's second (one an account a page)
-	at2, posts2 := rec(me, app.PlazaQuery{Offset: 20})
+	// the next ten: more of the city's, and bob's second (one an account a
+	// batch); then the rest. Each once
+	at2, posts2 := rec(me, app.PlazaQuery{Cursor: cursor})
 	for id := range at2 {
 		if _, twice := at[id]; twice {
-			t.Fatalf("post %d on both pages", id)
+			t.Fatalf("post %d in both batches", id)
 		}
 	}
 	if has(at2, bob2) != 1 || has(at2, bobOld, cat1, grp) != 0 {
-		t.Fatalf("the second page has bob's second and nothing else from afar: %v (bob2 %d)", at2, bob2)
+		t.Fatalf("the second batch has bob's second and nothing else from afar: %v (bob2 %d)", at2, bob2)
 	}
-	if got := len(posts) + len(posts2); got != len(own)+1+3 {
-		t.Fatalf("both pages: %d posts, want the city's %d and the three followed from afar", got, len(own)+1+3)
+	at3, posts3 := rec(me, app.PlazaQuery{Cursor: cursor})
+	for id := range at3 {
+		_, first := at[id]
+		if _, second := at2[id]; first || second {
+			t.Fatalf("post %d in two batches", id)
+		}
+	}
+	if got := len(posts) + len(posts2) + len(posts3); got != len(own)+1+3 {
+		t.Fatalf("all three batches: %d posts, want the city's %d and the three followed from afar", got, len(own)+1+3)
 	}
 
-	// "最新", a topic, a search and one not signed in: the city's own alone
-	for what, q := range map[string]app.PlazaQuery{"最新": {Tab: "new"}, "a topic": {Topic: "show"}, "a search": {Q: "动态"}} {
+	// "附近", a topic, a search and one not signed in: the city's own alone
+	for what, q := range map[string]app.PlazaQuery{"附近": {Tab: "new"}, "a topic": {Topic: "show"}, "a search": {Q: "动态"}} {
 		if at, _ := rec(me, q); has(at, bob1, bob2, farPost) != 0 {
 			t.Fatalf("%s mixes the followed in: %v", what, at)
 		}

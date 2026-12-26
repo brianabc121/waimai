@@ -6,78 +6,25 @@ import (
 	"time"
 )
 
-// The order of a city's list with posts from afar (docs/PLAZA_HEAT_DESIGN.md
-// §7.1): never more than farMax of six in a row before the line, a longer
-// window starts as a shorter one did, and what is left of them follows the
-// city's own, the first marked.
-func TestPlazaAssembleFar(t *testing.T) {
-	var ps []*postRow
-	for i := range 60 {
-		p := &postRow{far: i%2 == 0, brandID: int64(i % 5 / 4)}
-		p.ID = int64(i + 1)
-		ps = append(ps, p)
-	}
-	for _, farMax := range []int{0, 1, 2, 3} {
-		short := plazaAssemble(ps[:25], false, farMax, nil, 0)
-		long := plazaAssemble(ps, false, farMax, nil, 0)
-		for i, p := range short {
-			if long[i].ID != p.ID {
-				t.Fatalf("farMax %d, place %d: %d in the short window, %d in the long one", farMax, i, p.ID, long[i].ID)
-			}
-		}
-		for i := 0; i+6 <= len(long); i++ {
-			far, stores := 0, 0
-			for _, p := range long[i : i+6] {
-				if p.far {
-					far++
-				}
-				if p.brandID != 0 {
-					stores++
-				}
-			}
-			if far > farMax || stores > plazaStoreMax {
-				t.Fatalf("farMax %d: %d from afar and %d stores' of six at %d", farMax, far, stores, i)
-			}
-		}
-		for _, p := range ps {
-			p.FarHead = false
-		}
-		all := plazaAssemble(ps, true, farMax, nil, 0)
-		if len(all) != len(ps) {
-			t.Fatalf("farMax %d: %d of %d shown when all are read", farMax, len(all), len(ps))
-		}
-		heads, under := 0, false
-		for _, p := range all {
-			if p.FarHead {
-				heads++
-				under = true
-			}
-			if under && !p.far {
-				t.Fatalf("farMax %d: a post of the city under the line", farMax)
-			}
-		}
-		// 30 from afar among 30 of the city: with fewer than three of six
-		// let in, some are left for under the line; with three, all fit
-		if want := map[bool]int{true: 1, false: 0}[farMax < 3]; heads != want {
-			t.Fatalf("farMax %d: %d lines, want %d", farMax, heads, want)
-		}
-		// what is before the line is what the window not all read shows
-		for i, p := range long {
-			if all[i].ID != p.ID {
-				t.Fatalf("farMax %d, place %d: all read changes what came before", farMax, i)
-			}
-		}
-	}
-	// nothing from afar: no line, the order as it always was
+// A list of customers' posts alone is shown in the order it was read
+// (plazaAssemble moves stores' posts only; what is from afar is mixed into
+// "推荐" by recoMix, TestRecoMix).
+func TestPlazaAssembleOwn(t *testing.T) {
 	var own []*postRow
 	for i := range 12 {
 		p := &postRow{}
 		p.ID = int64(i + 1)
 		own = append(own, p)
 	}
-	for i, p := range plazaAssemble(own, true, 2, nil, 0) {
-		if p.ID != int64(i+1) || p.FarHead {
-			t.Fatalf("a city's own posts changed place: %d at %d", p.ID, i)
+	for _, complete := range []bool{false, true} {
+		got := plazaAssemble(own, complete)
+		if len(got) != len(own) {
+			t.Fatalf("%d of %d shown", len(got), len(own))
+		}
+		for i, p := range got {
+			if p.ID != int64(i+1) {
+				t.Fatalf("a city's own posts changed place: %d at %d", p.ID, i)
+			}
 		}
 	}
 }

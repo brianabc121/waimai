@@ -3,7 +3,7 @@
 // （不需要考虑地区限制）"): Bob writes in another city, 150 km away. Ann reads
 // Makati's 推荐 and does not see it; she searches his name, finds him under
 // 用户 and follows him there. Now his newest post is among Makati's own,
-// marked "关注" and "来自 Quezon City"; "最新" has none of it; over the list a
+// marked "关注" and "来自 Quezon City"; "附近" has none of it; over the list a
 // row says the people she follows have something new. Opened, the post says
 // "你关注了 阿波，所以在这里看到" and lists his other post under "TA 的其他动态".
 // The page 关注 suggests whom to follow, who follows her first, each with
@@ -110,11 +110,12 @@ step('Bob writes two posts in the other city, Dan two in Makati')
 // ---- Ann reads Makati: nothing of Bob's ----
 const ann = await customer(phoneSize, `安安${stamp}`)
 const card = (id) => `${tid('plaza-card')}[data-id="${id}"]`
-// The city's own list. Once a city's posts are read through, what is past its
+// The city's own list. Once "附近" is read through, what is past the city's
 // circle follows under a line of its own ("更远的", PLAZA_RADIUS_DESIGN): in a
 // city with few posts that is on the first screen, Bob's among it, and it is
-// there for anyone, followed or not. What a follow brings is in the list above.
-const farLists = `${tid('plaza-far-cards')}, ${tid('plaza-far-hot-cards')}`
+// there for anyone, followed or not. In "推荐" what follows the city's own
+// comes after the card "本城的看完了". What a follow brings is in the list above.
+const farLists = `${tid('plaza-far-cards')}, ${tid('plaza-beyond-cards')}`
 const inOwn = (p, sel) => p.locator(sel).evaluateAll((els, far) => els.filter(e => !e.closest(far)).length, farLists)
 async function makatiFeed(p) {
   await p.goto(BASE + herePath)
@@ -143,16 +144,18 @@ const mixed = ann.p.locator(card(bobNew.id))
 await mixed.waitFor()
 expect(await mixed.locator(tid('card-followed')).innerText() === '关注', 'Bob\'s post is marked "关注"')
 expect(await mixed.getAttribute('data-far') === '1' && /Quezon City/.test(await mixed.locator(tid('card-where')).innerText()), `it says where it is from: ${await mixed.locator(tid('card-where')).innerText()}`)
-expect(await inOwn(ann.p, card(bobOld.id)) === 0, 'of one account one a page: his older post is not mixed in')
-const ids = await ann.p.locator(tid('plaza-card')).evaluateAll(els => els.map(e => Number(e.getAttribute('data-id'))))
-expect(ids[0] !== bobNew.id, 'the first of the list is the city\'s own')
+// (the cards are put in columns: asked of the server for their order, ten at a time)
+const firstTen = (await api(ann.p, 'GET', `/plaza/${makati.id}/feed?tab=rec`)).posts.map(x => x.id)
+expect(firstTen.length === 10 && firstTen.includes(bobNew.id) && !firstTen.includes(bobOld.id), `of one account one in ten: his newest is among the first ten and his older post is not: ${firstTen}`)
+expect([2, 5].includes(firstTen.indexOf(bobNew.id)), `a followed account's post from afar is the third or the sixth: ${firstTen.indexOf(bobNew.id) + 1}`)
 await ann.p.waitForSelector(tid('plaza-follow-fresh'))
 expect(/关注的人有新动态/.test(await ann.p.locator(tid('plaza-follow-fresh')).innerText()), 'the row over the list says the followed have something new')
 await shot(ann.p, 'fm-02-rec')
 await ann.p.click('[data-tab=new]')
 await ann.p.waitForFunction(([a, b, far]) => ![...document.querySelectorAll(a)].some(e => !e.closest(far)) && !!document.querySelector(b), [card(bobNew.id), tid('plaza-card'), farLists])
-expect(await ann.p.locator(tid('plaza-follow-fresh')).count() === 0, '"最新" has no row of faces')
-step('Bob\'s newest is in Makati\'s 推荐 for Ann, marked "关注 · 来自 Quezon City", never first; "最新" has none of it')
+expect(await ann.p.locator('[data-tab=new]').innerText() === '附近', 'the second tab is "附近"')
+expect(await ann.p.locator(tid('plaza-follow-fresh')).count() === 0, '"附近" has no row of faces')
+step('Bob\'s newest is in Makati\'s 推荐 for Ann, marked "关注 · 来自 Quezon City", the third or the sixth; "附近" has none of it')
 
 // ---- opened: why it is here, and his other post ----
 await ann.p.click('[data-tab=rec]')

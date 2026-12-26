@@ -74,7 +74,8 @@ func (s *Server) plazaFeed(c *gin.Context) {
 	}
 	v := s.viewer(c)
 	out, err := s.App.PlazaFeed(c, v, id, app.PlazaQuery{Tab: c.Query("tab"), Topic: c.Query("topic"), Q: c.Query("q"),
-		Offset: offsetOf(c), At: position(c), Lang: v.Lang, Far: c.Query("far") == "1"})
+		Offset: offsetOf(c), At: position(c), Lang: v.Lang, Far: c.Query("far") == "1",
+		Cursor: c.Query("cursor"), Scope: c.Query("scope"), Sort: c.Query("sort")})
 	reply(c, out, err)
 }
 
