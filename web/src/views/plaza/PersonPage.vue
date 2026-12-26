@@ -136,7 +136,7 @@ const blockWord = computed(() => page.value?.ops ? t(page.value.blocked ? 'ops.s
             <button type="button" :aria-label="t('fd.report')" data-testid="person-more" @click="menu = !menu">⋯</button>
             <span v-if="menu" class="menu">
               <button type="button" data-testid="person-report" @click="report">{{ t('pz.report_page') }}</button>
-              <button type="button" data-testid="person-block" @click="block(!page.blocked)">{{ blockWord }}</button>
+              <button data-help="pp-block" type="button" data-testid="person-block" @click="block(!page.blocked)">{{ blockWord }}</button>
             </span>
           </span>
         </div>
@@ -170,7 +170,7 @@ const blockWord = computed(() => page.value?.ops ? t(page.value.blocked ? 'ops.s
         <router-link to="/me/privacy" class="btn small" data-testid="person-privacy">{{ t('pz.privacy') }}</router-link>
       </div>
       <div v-else-if="page && wide" class="mine acts">
-        <button type="button" class="btn small" data-testid="person-block" @click="block(!page.blocked)">{{ blockWord }}</button>
+        <button data-help="pp-block" type="button" class="btn small" data-testid="person-block" @click="block(!page.blocked)">{{ blockWord }}</button>
         <button type="button" class="btn small" data-testid="person-report" @click="report">{{ t('pz.report_page') }}</button>
       </div>
     </header>

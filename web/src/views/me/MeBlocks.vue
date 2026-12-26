@@ -32,7 +32,7 @@ async function unhide(id: number) {
         <div v-for="b in list.people" :key="b.handle" class="one" :data-handle="b.handle">
           <span class="av"><img v-if="avatarOf({ kind: 'customer', name: b.name, handle: b.handle, avatar: b.avatar })" :src="avatarOf({ kind: 'customer', name: b.name, handle: b.handle, avatar: b.avatar })" alt="" /><template v-else>{{ [...b.name][0] }}</template></span>
           <router-link :to="personPath(b.handle)" class="nm">{{ b.name }}</router-link>
-          <button type="button" class="btn small" data-testid="unblock" @click="unblock(b.handle)">{{ t('pz.unblock') }}</button>
+          <button data-help="bk-unblock" type="button" class="btn small" data-testid="unblock" @click="unblock(b.handle)">{{ t('pz.unblock') }}</button>
         </div>
       </div>
       <h2 class="me-sec">{{ t('pz.hidden_stores') }}</h2>

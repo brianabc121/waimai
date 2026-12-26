@@ -8,7 +8,8 @@ import './helpStrings'
 import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { shown, t } from '../i18n'
-import { type Entry, named, pathOf, titleOf, txt } from './catalog'
+import { type Entry, pathOf, stepWords, titleOf, txt } from './catalog'
+import './catalogStrings'
 import { closePanel, forget, helper, look, recent, remember, setLook, shared } from './helper'
 import { reach, type Reach } from './reach'
 import { groupOf, onPage, search, type Group } from './search'
@@ -62,12 +63,8 @@ const card = computed(() => {
   const e = open.value
   if (!e) return null
   const r = reachOf(e)
-  const steps = (e.steps ?? []).map(s => {
-    const b = s.label ? `「${named(cat.value, s.label)}」` : ''
-    const x = txt(s.text)
-    return x.includes('{b}') ? x.replace('{b}', b) : b && !x ? b : x
-  })
-  return { e, r, title: titleOf(cat.value, e), where: pathOf(cat.value, e), steps, say: txt(e.say), note: txt(e.note) }
+  const steps = (e.steps ?? []).map(s => stepWords(cat.value, s))
+  return { e, r, title: titleOf(cat.value, e), where: pathOf(cat.value, e), steps, say: txt(e.say, cat.value), note: txt(e.note, cat.value) }
 })
 const permName = (p: string) => p === 'owner' ? t('rp.owner_only') : t('rp.p.' + p)
 const why = (r: Reach) => r.why === 'login' ? t('fh.why.login') : r.why === 'kind' ? t('fh.why.kind')
@@ -142,7 +139,7 @@ watch(() => helper.query, v => { if (v) { q.value = v; open.value = null } })
       <div v-if="card" class="fh-card" data-testid="helper-card" :data-id="card.e.id">
         <h3>{{ card.title }}</h3>
         <p v-if="card.say" class="fh-say">{{ card.say }}</p>
-        <p v-if="card.where.length" class="fh-where"><span class="muted">{{ t('fh.where') }}：</span>{{ card.where.join(' › ') }}</p>
+        <p v-if="card.where.length" class="fh-where"><span class="muted">{{ t('fh.where') }}</span>{{ card.where.join(' › ') }}</p>
         <ol v-if="card.steps.length" class="fh-steps"><li v-for="(s, i) in card.steps" :key="i">{{ s }}</li></ol>
         <p v-if="card.r.why" class="fh-why" data-testid="helper-why">{{ why(card.r) }}</p>
         <p v-if="card.e.hq" class="fh-note">{{ t('fh.why.hq') }}</p>

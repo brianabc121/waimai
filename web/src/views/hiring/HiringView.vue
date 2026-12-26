@@ -87,7 +87,7 @@ const storeOff = computed(() => actions.value.find(a => a.kind === 'hire_off' &&
     <div class="ox-head">
       <div><h1>{{ t('hr.nav') }}</h1><p class="ox-sub">{{ t('hr.intro') }}</p></div>
       <div class="ox-acts">
-        <button v-if="tab === 'jobs' && !editing && canPost" class="btn primary" data-testid="job-new" @click="startNew">＋ {{ t('hr.new') }}</button>
+        <button data-help="job-new" v-if="tab === 'jobs' && !editing && canPost" class="btn primary" data-testid="job-new" @click="startNew">＋ {{ t('hr.new') }}</button>
       </div>
     </div>
     <div v-if="note" class="banner ok" data-testid="hiring-note">{{ note }}</div>

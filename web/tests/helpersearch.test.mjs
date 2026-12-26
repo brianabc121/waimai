@@ -45,12 +45,39 @@ test('nothing for nonsense, at most eight, the page first on a tie', () => {
   assert.ok(search(cat('merchant'), '设置', { lang: 'zh' }).length <= 8)
 })
 
+// The common questions (docs/HELPER_DESIGN.md 11.3 item 6): 300 of them, in
+// Chinese 150, English 60 and 10 in each other language; at least 90 in a
+// hundred find what they want in the first three. A miss is mended in the
+// catalog's words, not in the question.
+test('300 common questions: at least 90% find their entry in the first three', () => {
+  const { questions } = JSON.parse(readFileSync(new URL('../../internal/help/testdata/questions.json', import.meta.url), 'utf8'))
+  assert.equal(questions.length, 300)
+  const n = {}
+  for (const x of questions) n[x.lang] = (n[x.lang] ?? 0) + 1
+  assert.equal((n.zh ?? 0) + (n['zh-Hant'] ?? 0), 150, 'Chinese')
+  assert.equal(n.en, 60, 'English')
+  for (const l of ['ja', 'fr', 'es', 'ru', 'vi', 'th', 'ar', 'my', 'km']) assert.equal(n[l], 10, l)
+  const cats = {}, misses = []
+  for (const x of questions) {
+    const c = cats[x.side] ??= cat(x.side)
+    for (const w of x.want) assert.ok(c.entries.some(e => e.id === w), `${x.q}: no entry ${w} on the ${x.side} side`)
+    const got = search(c, x.q, { lang: x.lang }).slice(0, 3).map(h => h.e.id)
+    if (!x.want.some(w => got.includes(w))) misses.push(`${x.side} ${x.lang} “${x.q}” → ${got.join(' ') || 'nothing'} (want ${x.want.join(' ')})`)
+  }
+  const rate = 1 - misses.length / questions.length
+  assert.ok(rate >= 0.9, `${(rate * 100).toFixed(1)}% found, misses:\n${misses.join('\n')}`)
+})
+
 test('the parts it is made of', () => {
   assert.equal(norm('  Opening-Hours？ '), 'opening hours')
   assert.equal(fit('营业时间', '营业时间'), 1)
   assert.ok(fit('怎么改营业时间', '营业时间') > 0.7, 'a question that holds the word')
   assert.ok(fit('opening', 'opening hours') > 0.7, 'the start of the words')
   assert.equal(fit('打印机', '库存'), 0)
+  assert.ok(fit('今天鱼卖完了', '卖完了') > 0.6, 'the question words gone on both sides')
+  assert.ok(fit('annuler ma commande', 'annuler une commande que le magasin n’a pas encore acceptée') > 0.6, 'small words of other languages')
+  assert.ok(fit('تغيير السعر', 'تغيير سعر منتج') > 0.6, 'Arabic al-')
+  assert.equal(norm('grab上的价格'), 'grab 上的价格')
   assert.ok(matches('/mall/s/:slug', '/mall/s/tea-house'))
   assert.ok(!matches('/mall/s/:slug', '/mall/s'))
   assert.ok(!matches('/merchant/menu', '/merchant/menus'))

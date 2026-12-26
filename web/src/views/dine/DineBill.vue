@@ -270,8 +270,8 @@ const done = ref(false)
             <div v-if="sel === it.id" class="acts">
               <button class="dd-ch" :disabled="it.prep_status !== 'ready' || !!it.served_at" data-testid="dd-serve" @click="act(it, 'serve')">{{ t('dd.serve') }}</button>
               <button class="dd-ch" data-testid="dd-again" @click="again(it)">{{ t('dd.again') }}</button>
-              <button class="dd-ch" :disabled="!(it.prep_status === 'pending' || it.prep_status === 'preparing')" data-testid="dd-rush" @click="act(it, 'rush')">{{ it.rush_at ? t('dd.rushed') : t('dd.rush') }}</button>
-              <button class="dd-ch red" data-testid="dd-void" @click="startVoid(it)">{{ t('dd.void') }}</button>
+              <button data-help="dd-rush" class="dd-ch" :disabled="!(it.prep_status === 'pending' || it.prep_status === 'preparing')" data-testid="dd-rush" @click="act(it, 'rush')">{{ it.rush_at ? t('dd.rushed') : t('dd.rush') }}</button>
+              <button data-help="dd-void" class="dd-ch red" data-testid="dd-void" @click="startVoid(it)">{{ t('dd.void') }}</button>
             </div>
           </template>
         </template>
@@ -288,7 +288,7 @@ const done = ref(false)
         <div v-if="o.totals.discount" class="kv promo" data-testid="dd-promo"><span>{{ t('ck.tab_dine') }} · {{ pick(o.totals.promotion_name, o.totals.promotion_name_en) }}</span><span>−{{ m(o.totals.discount) }}</span></div>
         <div v-if="o.totals.service_charge" class="kv"><span>{{ t('dd.service') }}</span><span>{{ m(o.totals.service_charge) }}</span></div>
         <div v-if="o.totals.tax_amount" class="kv"><span>{{ o.totals.tax_inclusive ? t('dd.tax_incl') : t('dd.tax') }} {{ o.totals.tax_rate_bp / 100 }}%</span><span>{{ m(o.totals.tax_amount) }}</span></div>
-        <button class="kv adj" :class="{ set: !!adjust }" data-testid="dd-adj" @click="openAdjust">
+        <button data-help="dd-adj" class="kv adj" :class="{ set: !!adjust }" data-testid="dd-adj" @click="openAdjust">
           <span>{{ t('ck.adj') }}</span><span>{{ adjLabel }} <span class="rtl-flip">›</span></span></button>
         <div v-if="notice" class="muted small" data-testid="dd-approved">{{ notice }}</div>
         <div v-if="o.credit_paid" class="kv promo" data-testid="dd-credit"><span>{{ t('co.credit_line') }}</span><span>−{{ m(o.credit_paid) }}</span></div>
@@ -310,7 +310,7 @@ const done = ref(false)
         </template>
         <div class="pf">
           <div v-if="cooking" class="banner warn small">{{ t('dd.cooking_block', { n: cooking }) }}</div>
-          <button class="dd-big" :disabled="!canClose" data-testid="dd-close" @click="close">{{ t('dd.close') }}</button>
+          <button data-help="dd-close" class="dd-big" :disabled="!canClose" data-testid="dd-close" @click="close">{{ t('dd.close') }}</button>
         </div>
       </section>
     </div>

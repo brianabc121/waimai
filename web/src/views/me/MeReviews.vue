@@ -54,7 +54,7 @@ function removed() {
       <div v-if="r.items.length" class="rv-chips"><span v-for="(it, i) in r.items" :key="i">{{ pick(it.name, it.name_en) }}</span></div>
       <div class="foot">
         <router-link :to="`/o/${r.token}`" class="me-go">{{ t('mr.order') }} ›</router-link>
-        <button type="button" class="rv-del box" data-testid="my-review-remove" @click="removing = r">
+        <button data-help="rv-remove" type="button" class="rv-del box" data-testid="my-review-remove" @click="removing = r">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M9.5 7V4.5h5V7M6.5 7l1 12.5h9l1-12.5M10 11v5M14 11v5" /></svg>{{ t('rv.remove_short') }}</button>
       </div>
     </div>

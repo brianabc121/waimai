@@ -226,8 +226,8 @@ async function savePeople() {
             </div>
             <div class="ops">
               <template v-if="x.status !== 'skipped'">
-                <button class="btn small" :class="x.status === 'called' ? '' : 'primary'" :disabled="busy === x.id" data-testid="ql-call" @click="call(x)">{{ t(x.status === 'called' ? 'qu.act.recall' : 'qu.act.call') }}</button>
-                <button class="btn small ok" :disabled="busy === x.id" data-testid="ql-seat" @click="openSeat(x)">{{ t('qu.act.seat') }}</button>
+                <button data-help="ql-call" class="btn small" :class="x.status === 'called' ? '' : 'primary'" :disabled="busy === x.id" data-testid="ql-call" @click="call(x)">{{ t(x.status === 'called' ? 'qu.act.recall' : 'qu.act.call') }}</button>
+                <button data-help="ql-seat" class="btn small ok" :disabled="busy === x.id" data-testid="ql-seat" @click="openSeat(x)">{{ t('qu.act.seat') }}</button>
               </template>
               <button v-else class="btn small primary" :disabled="busy === x.id" data-testid="ql-requeue" @click="act(x, 'requeue')">{{ t('qu.act.requeue') }}</button>
               <button class="btn small qmore" :aria-label="t('qu.more')" data-testid="ql-more" @click="toggleMenu(x.id)">⋯</button>
