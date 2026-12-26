@@ -6,7 +6,7 @@
 import { extend } from '../../i18n'
 
 export interface OpsKey {
-  id: number; name: string; mode: string; hint: string; old_hint?: string; old_until?: string | null; perms: string[]
+  id: number; name: string; mode: string; hint: string; webhook_url?: string; webhook_hint?: string; old_hint?: string; old_until?: string | null; perms: string[]
   account_ids: number[]; plaza_ids: number[]; allowed_ips: string[]; expires_at: string; note: string; created_by: string; created_at: string
   revoked_at?: string | null; revoke_reason?: string; paused_at?: string | null; pause_reason?: string; last_used_at: string | null; last_used_ip: string
   state: 'active' | 'paused' | 'revoked' | 'expired'; expires_soon?: boolean; unused?: boolean
@@ -15,6 +15,7 @@ export interface OpsAccount {
   id: number; handle: string; name: string; old_name?: string; named_at?: string | null; intro: string; plaza_id: number; plaza_name: string
   lang: string; topic: string; note: string; owner_id: number; owner: string; label: 'everywhere' | 'profile'; label_text: string
   state: 'active' | 'paused' | 'closed'; pause_reason?: string; followers: number; following: number; created_at: string; key_id?: number
+  avatar?: boolean; watched?: boolean
 }
 export interface OpsRules {
   max: number; city_max: number; comment_day: number; comment_city_day: number; comment_gap: number; comment_post: number
@@ -22,6 +23,41 @@ export interface OpsRules {
   post_day: number; city_post_day: number; cap_from: number; cap_share: number; cap_info: number
   check_first: number; check_share: number; check_day: number; video_day: number; video_mins: number; render_mins: number; off: boolean
 }
+// what the second batch's tabs read (docs/OPS_API_DESIGN.md §8, §13, §14, YY24, YY92)
+export interface OpsWatchRow {
+  account_id: number; name: string; plaza_id: number; reporters: number; blocks: number; views: number; block_rate: number
+  posts: number; comments: number; watched: boolean
+}
+export interface OpsCityOverview {
+  plaza_id: number; name: string; accounts: number; today: number; cap: number; real_avg: number; info_only: boolean
+  real_7: number; ops_7: number; share: number; replies_7: number; followers: number
+  reporters_7: number; blocks_7: number; viewers_7: number; watched: number; checked_30: number; removed_30: number
+}
+export interface OpsOverview { cities: OpsCityOverview[]; days: { day: string; real: number; ops: number }[] }
+export interface OpsJob {
+  id: number; kind: string; status: 'queued' | 'running' | 'done' | 'cancelled'; validate_only: boolean; spread?: { from: string; to: string } | null
+  total: number; done: number; counts: Record<string, number>; note?: string; key_id: number; created_at: string; started_at?: string | null; finished_at?: string | null
+}
+export interface OpsJobItem { seq: number; ref?: string; status: string; post_id?: number; publish_at?: string | null; error?: Record<string, unknown>; at?: string | null }
+export interface OpsSrcLine { name: string; kind: string; date?: string; url?: string; by?: string; ai?: boolean }
+export interface OpsPostRow {
+  id: number; account_id: number; account: string; key_id: number; key: string; plaza_id: number; plaza: string; body: string; status: string
+  src: OpsSrcLine; kind: string; check?: string; ref?: string; day: string; publish_at: string; created_at: string; likes: number; comments: number
+}
+export interface OpsSource {
+  id: number; name: string; url: string; kind: string; uses: string; domains: string[]; credit: string; license_note?: string
+  expires_on: string | null; off: boolean; created_at: string; updated_at: string; off_at?: string | null; posts: number; ended?: boolean
+}
+export interface OpsTakedown {
+  id: number; kind: 'post' | 'comment' | 'account'; target_id: number; account_id: number; account: string; reason: 'mine' | 'work'
+  body: string; email: string; case_id: number; status: 'open' | 'rejected' | 'removed'; result: string; overdue: boolean
+  handled_at: string | null; created_at: string
+}
+export interface OpsCallback { id: number; type: string; status: string; attempts: number; last_code: number; last_error: string; created_at: string; done_at: string | null }
+export const JOB_ITEM_STATUSES = ['ok', 'checking', 'scheduled', 'rolled', 'duplicate', 'refused', 'valid', 'cancelled', 'queued'] as const
+export const SOURCE_KINDS = ['own', 'licensed', 'gov', 'open', 'ugc'] as const
+export const SOURCE_USES = ['link', 'summary', 'full', 'pull'] as const
+
 export interface OpsAction {
   id: number; at: string; key_id?: number; key_name?: string; admin_name?: string; account_id?: number; account?: string; action: string
   object_kind: string; object_id: number; ref?: string; plaza_id?: number; detail: Record<string, unknown>
@@ -51,7 +87,7 @@ extend({
   'ad.ops.st.active': ['正常', 'Working'], 'ad.ops.st.paused': ['暂停', 'Paused'], 'ad.ops.st.revoked': ['已作废', 'Revoked'], 'ad.ops.st.expired': ['已过期', 'Expired'],
   'ad.ops.st.soon': ['快到期', 'Ends soon'],
   'ad.ops.p.accounts': ['建和管运营号', 'Make and manage accounts'], 'ad.ops.p.feed': ['看动态和评论', 'Read posts and comments'],
-  'ad.ops.p.comment': ['以运营号评论和关注', 'Comment and follow as an account'], 'ad.ops.p.post': ['以运营号发动态（第二批）', 'Post as an account (batch 2)'],
+  'ad.ops.p.comment': ['以运营号评论和关注', 'Comment and follow as an account'], 'ad.ops.p.post': ['以运营号发动态和视频、批量任务', 'Post and send videos as an account, batch jobs'],
   'ad.ops.p.chat': ['运营号私聊（第三批）', 'Messages as an account (batch 3)'], 'ad.ops.p.support': ['平台客服会话（第三批）', 'Support chats (batch 3)'],
   'ad.ops.p.directory': ['黄页（第四批）', 'Directory (batch 4)'], 'ad.ops.p.news': ['新闻线索和草稿（第四批）', 'News leads and drafts (batch 4)'],
   'ad.ops.p.fx': ['汇率推送（第四批）', 'Exchange rates (batch 4)'],
@@ -83,7 +119,89 @@ extend({
   // ---- 冷启动 ----
   'ad.ops.cold_sub': ['平台运营号和它们做的事 · 运营号 {n} 个（全平台最多 {max}，每城最多 {city}）', 'The platform’s accounts and what they did · {n} accounts (at most {max}, {city} a city)'],
   'ad.ops.tab.accounts': ['运营号', 'Accounts'], 'ad.ops.tab.log': ['记录', 'Log'], 'ad.ops.tab.rules': ['设置', 'Settings'],
-  'ad.ops.later': ['批量任务、运营内容、私聊、来源和总览在后面几批加上。', 'Batch jobs, posts, messages, sources and the overview come in later batches.'],
+  'ad.ops.later': ['私聊在第三批加上。', 'Messages come in the third batch.'],
+  'ad.ops.tab.overview': ['总览', 'Overview'], 'ad.ops.tab.jobs': ['批量任务', 'Batch jobs'], 'ad.ops.tab.posts': ['运营内容', 'Posts'],
+  'ad.ops.tab.sources': ['来源', 'Sources'], 'ad.ops.tab.takedowns': ['删除请求', 'Takedowns'],
+  // the accounts' week (YY24)
+  'ad.ops.a.week': ['7 天 动态 / 评论', '7 days: posts / comments'], 'ad.ops.a.watch': ['7 天 举报 / 拉黑', '7 days: reported / blocked'],
+  'ad.ops.a.watch_tip': ['{r} 个人举报 · {b} 人拉黑 · 看过的 {v} 人（每千人 {rate}）', '{r} people reported · {b} blocked · {v} saw it ({rate} a thousand)'],
+  'ad.ops.a.watched': ['自动暂停', 'Paused by the watch'],
+  'ad.ops.a.watched_hint': ['举报或拉黑太多被自动暂停（7 天内 3 个人举报，或看过的人里超过 2% 拉黑）。看过内容后在这里恢复；密钥不能自己恢复，恢复后重新数（YY24）。', 'Paused by itself for reports or blocks (3 people in 7 days, or more than 2% of those who saw it). Resume it here once you have looked; a key cannot, and the count starts again (YY24).'],
+  // 总览 (YY98)
+  'ad.ops.ov.hint': ['按城市看真实动态和运营动态。真实动态多起来以后城市上限自动降，到每天 100 条只发信息类（YY99）；运营号的互动不算进热度、粉丝数和报表（YY16）。', 'Real posts beside the accounts’, city by city. As the real ones grow the cap falls by itself, and from 100 a day the accounts post information only (YY99); their doings count in no heat, follower number or report (YY16).'],
+  'ad.ops.ov.city': ['城市', 'City'], 'ad.ops.ov.accounts': ['运营号', 'Accounts'], 'ad.ops.ov.today': ['今天 / 上限', 'Today / cap'],
+  'ad.ops.ov.info_only': ['只发信息类', 'Information only'],
+  'ad.ops.ov.week': ['7 天 真实 / 运营', '7 days: real / accounts'], 'ad.ops.ov.share': ['运营占比', 'Accounts’ share'],
+  'ad.ops.ov.replies': ['真实回复', 'Real replies'], 'ad.ops.ov.fans': ['粉丝', 'Followers'],
+  'ad.ops.ov.watch': ['举报 / 拉黑', 'Reported / blocked'], 'ad.ops.ov.watched_n': ['{n} 个自动暂停', '{n} paused by the watch'],
+  'ad.ops.ov.checks': ['30 天抽查 删 / 看', '30 days of checks: removed / seen'],
+  'ad.ops.ov.real_avg': ['真实动态 7 天日均 {n}', '{n} real posts a day over 7 days'],
+  'ad.ops.ov.none': ['还没有哪个城市有运营号。', 'No city has an account yet.'],
+  'ad.ops.ov.days': ['最近 8 周每天的动态', 'Posts a day, last 8 weeks'], 'ad.ops.ov.all': ['全部城市', 'Every city'],
+  'ad.ops.ov.real': ['真实动态', 'Real posts'], 'ad.ops.ov.ops': ['运营动态', 'Accounts’ posts'],
+  'ad.ops.ov.day_tip': ['{day}：真实 {r} · 运营 {o}', '{day}: real {r} · accounts {o}'],
+  'ad.ops.ov.share_high': ['运营占比超过一半：考虑少发，多做“不靠假账号”的那些办法（第 15 节）。', 'More than half are the accounts’: think of posting less and of the ways that need no accounts (§15).'],
+  // 批量任务 (YY34, YY40)
+  'ad.ops.j.id': ['任务', 'Job'], 'ad.ops.j.key': ['密钥', 'Key'], 'ad.ops.j.progress': ['进度', 'Progress'], 'ad.ops.j.counts': ['结果', 'Results'],
+  'ad.ops.j.made': ['提交', 'Sent'], 'ad.ops.j.status': ['状态', 'State'], 'ad.ops.j.validate': ['只检查', 'Check only'],
+  'ad.ops.j.spread': ['排开：{from} — {to}', 'Spread: {from} — {to}'],
+  'ad.ops.j.none': ['还没有批量任务。用有 post 权限的运营密钥调 POST /ops/v1/jobs 提交。', 'No batch jobs yet. Send one with POST /ops/v1/jobs and a key that has “post”.'],
+  'ad.ops.j.st.queued': ['排队', 'Queued'], 'ad.ops.j.st.running': ['在做', 'Running'], 'ad.ops.j.st.done': ['做完', 'Done'], 'ad.ops.j.st.cancelled': ['已停', 'Stopped'],
+  'ad.ops.j.cancel': ['停掉这个任务', 'Stop this job'],
+  'ad.ops.j.cancel_q': ['停掉任务 #{id}？还没发的不发了，已经发的留着。', 'Stop job #{id}? What is not written is not; what is stays.'],
+  'ad.ops.j.items': ['逐条结果', 'Item by item'], 'ad.ops.j.all': ['全部', 'All'], 'ad.ops.j.seq': ['第几条', 'Item'],
+  'ad.ops.j.ref': ['ref', 'ref'], 'ad.ops.j.post': ['动态', 'Post'], 'ad.ops.j.why': ['原因', 'Why'],
+  'ad.ops.j.more': ['再看后面的', 'More'],
+  'ad.ops.ji.ok': ['发了', 'Posted'], 'ad.ops.ji.checking': ['待审', 'Being checked'], 'ad.ops.ji.scheduled': ['定时', 'Scheduled'],
+  'ad.ops.ji.rolled': ['顺延', 'Moved to a later day'], 'ad.ops.ji.duplicate': ['重复', 'Duplicate'], 'ad.ops.ji.refused': ['被拦', 'Refused'],
+  'ad.ops.ji.valid': ['检查通过', 'Valid'], 'ad.ops.ji.cancelled': ['没发', 'Not posted'], 'ad.ops.ji.queued': ['还没做', 'Not yet'],
+  // 运营内容 (YY36, YY41)
+  'ad.ops.c.account_all': ['全部运营号', 'Every account'], 'ad.ops.c.status_all': ['全部状态', 'Every state'],
+  'ad.ops.c.src_all': ['全部来源', 'Every source'],   'ad.ops.c.src': ['来源', 'Source'], 'ad.ops.c.body': ['内容', 'Words'], 'ad.ops.c.when': ['发布', 'Out'],
+  'ad.ops.c.numbers': ['赞 / 评论', 'Likes / comments'], 'ad.ops.c.checked': ['先审：{why}', 'Checked first: {why}'],
+  'ad.ops.c.ai': ['AI 辅助', 'AI helped'], 'ad.ops.c.none': ['还没有运营动态。', 'No posts of the accounts yet.'],
+  'ad.ops.c.queue': ['抽查队列', 'The checks waiting'], 'ad.ops.c.queue_hint': ['先审和抽查的在社区审核里（来源“运营内容抽查”），审核的人照平常一样决定。', 'Those checked first wait in the community’s queue (source “Platform account check”) and are decided as any other.'],
+  'ad.ops.c.st.published': ['已发', 'Out'], 'ad.ops.c.st.pending': ['待审', 'Waiting'], 'ad.ops.c.st.checking': ['检查中', 'Being checked'],
+  'ad.ops.c.st.scheduled': ['定时', 'Scheduled'], 'ad.ops.c.st.folded': ['已折叠', 'Folded'], 'ad.ops.c.st.removed': ['已删除', 'Taken down'],
+  'ad.ops.c.st.deleted': ['已撤回', 'Deleted'],
+  'ad.ops.c.see': ['看动态', 'See it'],
+  // 来源 (YY89–YY94)
+  'ad.ops.s.new': ['登记一个来源', 'Register a source'], 'ad.ops.s.name': ['名称', 'Name'], 'ad.ops.s.url': ['网址', 'Address'],
+  'ad.ops.s.kind': ['是什么', 'Kind'], 'ad.ops.s.uses': ['能怎么用', 'May be used for'], 'ad.ops.s.domains': ['可以拉图片的域名', 'Domains pictures may be taken from'],
+  'ad.ops.s.domains_hint': ['一行一个；只有“能怎么用”是“可以拉取”的才用得上', 'One a line; only for a source that may be pulled'],
+  'ad.ops.s.credit': ['动态底部怎么写', 'What a post says under it'], 'ad.ops.s.credit_hint': ['不填就写名称，比如“经 菲华商报 授权”“平台自己拍摄”', 'Left empty, the name; like “经 菲华商报 授权” or “平台自己拍摄”'],
+  'ad.ops.s.license': ['授权说明', 'Licence'], 'ad.ops.s.license_hint': ['有授权的要写：授权是什么、合同放在哪里', 'For a licence: what it is and where it is kept'], 'ad.ops.s.expires': ['授权到期', 'Licence ends'],
+  'ad.ops.s.expires_hint': ['到期前 14 天提醒；到期后用它的动态自动收起来（YY94）', 'Told 14 days before; the posts naming it are put away when it ends (YY94)'],
+  'ad.ops.s.posts': ['用过的动态', 'Posts'], 'ad.ops.s.off': ['停用', 'Take away'], 'ad.ops.s.on': ['重新启用', 'Bring back'],
+  'ad.ops.s.off_q': ['停用“{name}”？以后的动态不能再写这个来源，已经发的留着。', 'Take “{name}” away? No new post may name it; those out stay.'],
+  'ad.ops.s.st.off': ['停用了', 'Taken away'], 'ad.ops.s.st.ended': ['授权到期', 'Licence ended'], 'ad.ops.s.st.ok': ['能用', 'In use'],
+  'ad.ops.s.none': ['还没有登记来源。', 'No sources yet.'], 'ad.ops.s.edit': ['改', 'Edit'],
+  'ad.ops.sk.own': ['平台自己的', 'The platform’s own'], 'ad.ops.sk.licensed': ['有授权', 'Licensed'], 'ad.ops.sk.gov': ['政府和公共机构', 'Government and public bodies'],
+  'ad.ops.sk.open': ['开放许可', 'Open licence'], 'ad.ops.sk.ugc': ['用户内容（要授权）', 'Users’ content (needs permission)'],
+  'ad.ops.su.link': ['只放链接', 'A link only'], 'ad.ops.su.summary': ['摘要加链接', 'A summary and a link'], 'ad.ops.su.full': ['全文', 'All of it'],
+  'ad.ops.su.pull': ['可以拉取（含图片）', 'May be pulled (pictures too)'],
+  'ad.ops.s.hint': ['运营号的每条动态都要写一个登记过的来源（YY90）；从谷歌地图、Facebook、小红书、TikTok 抓来的帖子不能用（YY37）。', 'Every post of an account names a registered source (YY90); posts taken from Google Maps, Facebook, Xiaohongshu or TikTok may not be used (YY37).'],
+  // 删除请求 (YY92)
+  'ad.ops.t.hint': ['有人说运营号的内容用了他的信息或作品。请求在社区审核里排最前面（来源“运营号删除请求”），审核的人决定以后自动发邮件告诉他结果；2 个工作日内处理。', 'Someone says an account used their information or work. The request waits first in the community’s queue (source “Takedown request”); once decided they are emailed the result. Within 2 working days.'],
+  'ad.ops.t.open': ['等处理', 'Waiting'], 'ad.ops.t.done': ['处理过的', 'Handled'],
+  'ad.ops.t.what': ['哪一条', 'Which'], 'ad.ops.t.reason': ['理由', 'Why'], 'ad.ops.t.body': ['说明', 'Their words'], 'ad.ops.t.email': ['邮箱', 'Email'],
+  'ad.ops.t.when': ['提交', 'Sent'], 'ad.ops.t.state': ['状态', 'State'], 'ad.ops.t.go': ['去审核', 'Decide it'],
+  'ad.ops.t.r.mine': ['我的信息', 'My information'], 'ad.ops.t.r.work': ['我的作品', 'My work'],
+  'ad.ops.t.k.post': ['动态 #{id}', 'Post #{id}'], 'ad.ops.t.k.comment': ['评论 #{id}', 'Comment #{id}'], 'ad.ops.t.k.account': ['运营号本身', 'The account itself'],
+  'ad.ops.t.st.open': ['等处理', 'Waiting'], 'ad.ops.t.st.removed': ['删了', 'Taken down'], 'ad.ops.t.st.rejected': ['没删', 'Kept'],
+  'ad.ops.t.overdue': ['超过 2 个工作日', 'Over 2 working days'], 'ad.ops.t.none': ['没有删除请求。', 'No requests.'],
+  // the key's webhook (YY10, YY34, YY41)
+  'ad.ops.w.title': ['Webhook', 'Webhook'],
+  'ad.ops.w.hint': ['批量任务做完（ops.job.finished）和运营动态审核有结果（ops.content.decided）时，POST 到这个地址；用 Standard Webhooks 签名，失败重试 3 天。', 'When a batch is done (ops.job.finished) and a post of an account is decided (ops.content.decided) we POST here, signed as Standard Webhooks, trying again for 3 days.'],
+  'ad.ops.w.url': ['地址（https）', 'Address (https)'], 'ad.ops.w.save': ['保存地址', 'Save the address'], 'ad.ops.w.clear': ['不发了', 'Stop sending'],
+  'ad.ops.w.renew': ['换签名密钥', 'New signing secret'], 'ad.ops.w.secret': ['签名密钥 · 只显示这一次', 'Signing secret · shown this once'],
+  'ad.ops.w.hint_secret': ['现在的签名密钥：{hint}', 'The signing secret now: {hint}'],
+  'ad.ops.w.recent': ['最近的回调', 'Latest callbacks'], 'ad.ops.w.none': ['还没有回调。', 'No callbacks yet.'],
+  'ad.ops.w.st.pending': ['在发', 'Sending'], 'ad.ops.w.st.ok': ['送到了', 'Delivered'], 'ad.ops.w.st.failed': ['放弃了', 'Given up'],
+  'ad.ops.w.attempts': ['试了 {n} 次', '{n} tries'],
+  'ad.ops.doc': ['接口说明（openapi.json）', 'The API (openapi.json)'],
+  'ad.ops.doc_hint': ['{n} 个接口 · 带运营密钥也能读 GET /ops/v1/openapi.json', '{n} routes · a key reads it at GET /ops/v1/openapi.json too'],
+  'ad.ops.doc_perm': ['权限', 'Permission'], 'ad.ops.doc_route': ['接口', 'Route'], 'ad.ops.doc_what': ['做什么', 'What it does'],
   'ad.ops.off_banner': ['紧急开关开着：所有运营密钥的写操作都被拒绝（只读还能用）。', 'The emergency switch is on: every write of every ops key is refused (reads still work).'],
   'ad.ops.a.account': ['运营号', 'Account'], 'ad.ops.a.city': ['城市', 'City'], 'ad.ops.a.topic': ['主题', 'Topic'], 'ad.ops.a.owner': ['负责人', 'Owner'],
   'ad.ops.a.label': ['标识（YY12）', 'Label (YY12)'], 'ad.ops.a.fans': ['粉丝 / 关注', 'Followers / following'], 'ad.ops.a.state': ['状态', 'State'],
@@ -120,6 +238,12 @@ extend({
   'ad.ops.act.account.pause': ['暂停', 'Paused'], 'ad.ops.act.account.resume': ['恢复', 'Resumed'], 'ad.ops.act.account.close': ['注销', 'Closed'],
   'ad.ops.act.comment.create': ['评论', 'Commented'], 'ad.ops.act.comment.delete': ['删评论', 'Deleted a comment'],
   'ad.ops.act.follow.create': ['关注', 'Followed'], 'ad.ops.act.follow.delete': ['取消关注', 'Unfollowed'],
+  'ad.ops.act.post': ['动态', 'Posts'], 'ad.ops.act.job': ['批量任务', 'Batch jobs'], 'ad.ops.act.takedown': ['删除请求', 'Takedowns'],
+  'ad.ops.act.post.create': ['发动态', 'Posted'], 'ad.ops.act.post.update': ['改动态', 'Changed a post'], 'ad.ops.act.post.delete': ['删动态', 'Deleted a post'],
+  'ad.ops.act.job.create': ['提交批量任务', 'Sent a batch job'], 'ad.ops.act.job.cancel': ['停掉批量任务', 'Stopped a batch job'], 'ad.ops.act.job.finish': ['批量任务做完', 'A batch job done'],
+  'ad.ops.act.photo.upload': ['传图片', 'Sent a picture'], 'ad.ops.act.video.begin': ['传视频', 'Began a video'], 'ad.ops.act.account.avatar': ['换头像', 'Changed its face'],
+  'ad.ops.act.account.watch_pause': ['被自动暂停', 'Paused by the watch'], 'ad.ops.act.takedown.asked': ['有人请求删除', 'Asked to be taken down'],
+  'ad.ops.obj.post': ['动态 #{id}', 'Post #{id}'], 'ad.ops.obj.job': ['任务 #{id}', 'Job #{id}'], 'ad.ops.obj.photo': ['图片', 'Picture'], 'ad.ops.obj.video': ['视频 #{id}', 'Video #{id}'],
   'ad.ops.obj.account': ['运营号 #{id}', 'Account #{id}'], 'ad.ops.obj.comment': ['评论 #{id}', 'Comment #{id}'],
   'ad.ops.obj.customer': ['顾客 #{id}', 'Customer #{id}'], 'ad.ops.obj.brand': ['店铺品牌 #{id}', 'Store brand #{id}'],
   // the rules

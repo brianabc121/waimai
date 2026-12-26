@@ -1,6 +1,6 @@
 // Store posts and the community under them (docs/FEED_PLAZA_DESIGN.md):
 // what the pages read and send, and the texts customers and stores see.
-import type { OpsTag } from './ops'
+import type { OpsSrc, OpsTag } from './ops'
 import { ref } from 'vue'
 import { ApiError, del, get, newKey, post, put } from './api'
 import { extend, intlTag, t } from './i18n'
@@ -71,6 +71,8 @@ export interface FeedPost {
   // 收藏 (docs/PLAZA_RECO_DESIGN.md Q14): how many kept it, and whether the reader did
   saves?: number; saved?: boolean
   likers: string[]; comments: PostComment[]; folded: number; mine?: boolean
+  // a post of an account of the platform: where it is from (docs/OPS_API_DESIGN.md YY36)
+  src?: OpsSrc
   action?: PostAction; template?: string; brand_id?: number; card_refs?: CardRef[]
   // the plaza (§7): topic, city, whether it is in the plaza, the store a customer tagged and "同款"
   topic?: string; plaza_id?: number; city?: string; plaza?: 'in' | 'held' | 'out' | 'ask'; tag?: { store: CardView; items: CardView[] }; coupon?: boolean; edit_until?: string

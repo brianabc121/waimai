@@ -34,9 +34,17 @@ func (s *Server) addOpsTakedown(c *gin.Context) {
 }
 
 func (s *Server) opsWatchAdminRoutes(admin *gin.RouterGroup) {
+	admin.GET("/ops/overview", s.adminOpsOverview)
 	admin.GET("/ops/watch", s.adminOpsWatch)
 	admin.GET("/ops/takedowns", s.adminOpsTakedowns)
 	admin.GET("/ops/openapi.json", s.opsAPIDoc)
+}
+
+// adminOpsOverview is the cold start city by city (YY98), and the days of
+// one (plaza_id) or of all.
+func (s *Server) adminOpsOverview(c *gin.Context) {
+	o, err := s.App.AdminOpsOverview(c, queryInt(c, "plaza_id"))
+	reply(c, gin.H{"overview": o}, err)
 }
 
 func (s *Server) adminOpsWatch(c *gin.Context) {

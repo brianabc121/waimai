@@ -20,7 +20,8 @@ import { latest } from '../../../retry'
 
 const route = useRoute(), router = useRouter()
 const status = ref<'open' | 'closed'>('open')
-const kind = ref(''), source = ref('')
+// ?source= opens the queue on one source (冷启动 links to its checks and takedowns)
+const kind = ref(''), source = ref((SOURCES as readonly string[]).includes(String(route.query.source ?? '')) ? String(route.query.source) : '')
 const list = ref<ModCase[]>([]), counts = ref<Record<string, number>>({}), total = ref(0)
 const error = ref(''), busy = ref(false)
 const openId = computed(() => Number(route.query.case) || 0)
