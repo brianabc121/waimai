@@ -100,8 +100,11 @@ func WebCheck(web string) []string {
 				if st.Label != "" && !keys[st.Label] {
 					add("%s step %d: label %q is not a text of the app", e.ID, i+1, st.Label)
 				}
+				if k := st.Text.Key(); k != "" && !keys[k] {
+					add("%s step %d: text %q is not a text of the app", e.ID, i+1, k)
+				}
 			}
-			for _, k := range append(slices.Clone(e.Nav), e.Label) {
+			for _, k := range append(slices.Clone(e.Nav), e.Label, e.Say.Key(), e.Note.Key()) {
 				if k != "" && !keys[k] {
 					add("%s: %q is not a text of the app", e.ID, k)
 				}
@@ -126,9 +129,53 @@ func WebCheck(web string) []string {
 			}
 		}
 	}
+	// 4. the opening guide's tips are how-tos of the merchant side (web/src/guide.ts)
+	if g, err := os.ReadFile(filepath.Join(src, "guide.ts")); err != nil {
+		add("guide.ts: %v", err)
+	} else {
+		for _, m := range guideSetRe.FindAllStringSubmatch(string(g), -1) {
+			page, id, set := m[1], m[2], m[0]
+			var e *Entry
+			for i := range bySide["merchant"].Entries {
+				if bySide["merchant"].Entries[i].ID == id {
+					e = &bySide["merchant"].Entries[i]
+				}
+			}
+			if e == nil || len(e.Steps) == 0 {
+				add("guide.ts %s: %s is not a merchant how-to with steps", page, id)
+				continue
+			}
+			from, to := 0, len(e.Steps)
+			if f := guideFromRe.FindStringSubmatch(set); f != nil {
+				fmt.Sscan(f[1], &from)
+			}
+			if t := guideToRe.FindStringSubmatch(set); t != nil {
+				fmt.Sscan(t[1], &to)
+			}
+			if from < 0 || from >= to || to > len(e.Steps) {
+				add("guide.ts %s: steps %d..%d of %s, which has %d", page, from, to, id, len(e.Steps))
+			}
+			for _, sy := range guideSayRe.FindAllStringSubmatch(set, -1) {
+				if !slices.ContainsFunc(e.Steps, func(st Step) bool { return st.Anchor == sy[1] }) {
+					add("guide.ts %s: says something at %s, which is not a step of %s", page, sy[1], id)
+				}
+				if !keys[sy[2]] {
+					add("guide.ts %s: %q is not a text of the app", page, sy[2])
+				}
+			}
+		}
+	}
 	sort.Strings(bad)
 	return bad
 }
+
+// guideSetRe: a set of web/src/guide.ts's TIPS, { page: 'map', entry: 'm.h.zone_draw', from: 1, say: { 'set-save': 'gt.set.save' } }
+var (
+	guideSetRe  = regexp.MustCompile(`\{ page: '([^']+)'[^{}]*?entry: '([^']+)'[^{}]*(?:\{[^{}]*\}[^{}]*)?\}`)
+	guideFromRe = regexp.MustCompile(`\bfrom: (\d+)`)
+	guideToRe   = regexp.MustCompile(`\bto: (\d+)`)
+	guideSayRe  = regexp.MustCompile(`'([a-z0-9-]+)': '([a-z0-9_.]+)'`)
+)
 
 // pseudoPerms: what perms.ts names that is not a permission of the role
 // page: whoever works a station or the packing counter, holds a post.
@@ -320,7 +367,9 @@ func menuLinks(src string) []string {
 
 var (
 	entryRe = regexp.MustCompile(`(?:'([^']+)'|\b([A-Za-z_]\w*))\s*:\s*\[\s*(?:'(?:\\.|[^'\\])*'|"(?:\\.|[^"\\])*")\s*,\s*(?:'(?:\\.|[^'\\])*'|"(?:\\.|[^"\\])*")\s*\]`)
-	markRe  = regexp.MustCompile(`\bdata-help="([^"]+)"`)
+	markRe  = regexp.MustCompile(`(:?)\bdata-help="([^"]+)"`)
+	// the names in a bound mark: :data-help="oi === 0 ? 'ord-card' : undefined"
+	litRe = regexp.MustCompile(`'([a-z0-9][a-z0-9_. -]*)'`)
 )
 
 // textKeys: the keys of the app's texts, in i18n.ts and every file that
@@ -366,7 +415,17 @@ func helpMarks(src string) (map[string]bool, error) {
 			return err
 		}
 		for _, m := range markRe.FindAllStringSubmatch(string(b), -1) {
-			out[m[1]] = true
+			if m[1] == "" {
+				for _, n := range strings.Fields(m[2]) {
+					out[n] = true
+				}
+				continue
+			}
+			for _, l := range litRe.FindAllStringSubmatch(m[2], -1) {
+				for _, n := range strings.Fields(l[1]) {
+					out[n] = true
+				}
+			}
 		}
 		return nil
 	})

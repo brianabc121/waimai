@@ -105,7 +105,7 @@ const ready = computed(() => !!sel.value && (sel.value.source !== 'staff' || ph.
     <div class="ox-head"><div><h1>{{ t('sv.desk') }}</h1><p class="ox-sub">{{ t(tab === 'pack' ? 'pk.d.hint' : 'sv.d.hint') }}</p></div></div>
     <div v-if="sellsServices()" class="ox-tabs" role="tablist">
       <button role="tab" class="ox-tab" :class="{ on: tab === 'topup' }" :aria-selected="tab === 'topup'" data-testid="td-tab-topup" @click="setTab('topup')">{{ t('pk.d.tab_topup') }}</button>
-      <button role="tab" class="ox-tab" :class="{ on: tab === 'pack' }" :aria-selected="tab === 'pack'" data-testid="td-tab-pack" @click="setTab('pack')">{{ t('pk.d.tab_pack') }}</button>
+      <button data-help="td-pack" role="tab" class="ox-tab" :class="{ on: tab === 'pack' }" :aria-selected="tab === 'pack'" data-testid="td-tab-pack" @click="setTab('pack')">{{ t('pk.d.tab_pack') }}</button>
     </div>
     <PackDesk v-if="tab === 'pack'" />
     <template v-else>
@@ -118,13 +118,13 @@ const ready = computed(() => !!sel.value && (sel.value.source !== 'staff' || ph.
         <h2>{{ t('sv.d.by_code') }}</h2>
         <form class="row" @submit.prevent="find">
           <input v-model="code" class="codein grow" inputmode="numeric" maxlength="6" :placeholder="t('sv.d.code_ph')" data-testid="td-code" />
-          <button class="btn primary" :disabled="code.length !== 6" data-testid="td-find">{{ t('sv.d.find') }}</button>
+          <button data-help="td-find" class="btn primary" :disabled="code.length !== 6" data-testid="td-find">{{ t('sv.d.find') }}</button>
         </form>
         <h2 style="margin-top:8px">{{ t('sv.d.by_phone') }}</h2>
         <div class="pfield" style="margin:0"><span>{{ t('sv.d.phone') }}</span>
           <PhoneInput ref="phoneBox" v-model="ph.phone" use="sms" required :country="storeCountry()" :label="t('sv.d.phone')" testid="td-phone" /></div>
         <div v-if="running" class="tiers">
-          <button v-for="x in running.tiers" :key="x.id" class="tb" :class="{ on: ph.tier === x.id }" data-testid="td-tier" @click="ph.tier = x.id">
+          <button data-help="td-tier" v-for="x in running.tiers" :key="x.id" class="tb" :class="{ on: ph.tier === x.id }" data-testid="td-tier" @click="ph.tier = x.id">
             <b>{{ m(x.pay) }}</b><span>{{ t('sv.t.give', { amt: m(x.bonus) }) }}</span></button>
           <button v-if="running.custom_ok" class="tb" :class="{ on: !ph.tier }" @click="ph.tier = 0"><b>{{ t('sv.d.other') }}</b><span>≥ {{ m(running.custom_min) }}</span></button>
         </div>
@@ -146,7 +146,7 @@ const ready = computed(() => !!sel.value && (sel.value.source !== 'staff' || ph.
             <input v-model="ph.otp" class="codein" inputmode="numeric" maxlength="6" data-testid="td-otp" /></label>
           <div class="small muted">{{ t('sv.c.way') }}</div>
           <PayPicker v-model="pay" :options="payOpts" />
-          <button class="btn primary big-btn" :disabled="busy || !ready" data-testid="td-ok" @click="confirm()">{{ t('sv.d.ok', { amt: m(sel.pay) }) }}</button>
+          <button data-help="td-ok" class="btn primary big-btn" :disabled="busy || !ready" data-testid="td-ok" @click="confirm()">{{ t('sv.d.ok', { amt: m(sel.pay) }) }}</button>
           <button class="btn link" @click="reset">{{ t('sv.e.cancel') }}</button>
         </template>
       </section>

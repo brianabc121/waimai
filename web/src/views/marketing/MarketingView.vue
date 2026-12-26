@@ -70,7 +70,7 @@ function saved() { editing.value = undefined; notice.value = t('sv.m.saved'); vo
       <div><h1>{{ t('mk.campaigns') }}</h1><p class="ox-sub">{{ t('sv.m.hint') }}</p></div>
       <div class="ox-acts">
         <router-link v-if="can('promo')" class="btn" to="/merchant/promos">{{ t('promos') }} ›</router-link>
-        <button v-if="data?.enabled && data.terms_at && !data.hq && can('promo')" class="btn primary" data-testid="mk-new" @click="editing = null">＋ {{ t('sv.m.new') }}</button>
+        <button data-help="mk-new" v-if="data?.enabled && data.terms_at && !data.hq && can('promo')" class="btn primary" data-testid="mk-new" @click="editing = null">＋ {{ t('sv.m.new') }}</button>
       </div>
     </div>
     <div v-if="error" class="banner bad" data-testid="mk-error">{{ error }}</div>
@@ -82,7 +82,7 @@ function saved() { editing.value = undefined; notice.value = t('sv.m.saved'); vo
       <div v-else-if="!data.terms_at" class="ox-tip terms" data-testid="mk-terms">
         <b>{{ t('sv.m.terms_t') }}</b>
         <p>{{ t('sv.m.terms', { cap: m(data.cap) }) }}</p>
-        <button v-if="isOwner" class="btn primary" data-testid="mk-terms-ok" @click="accept">{{ t('sv.m.terms_ok') }}</button>
+        <button data-help="mk-terms" v-if="isOwner" class="btn primary" data-testid="mk-terms-ok" @click="accept">{{ t('sv.m.terms_ok') }}</button>
         <span v-else class="small">{{ t('sv.m.terms_owner') }}</span>
       </div>
 

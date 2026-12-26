@@ -227,7 +227,7 @@ const resetPw = () => act(() => post(`/merchant/branches/${bid}/staff/${f.id}/pa
 <template>
   <div class="ox warm">
   <div class="page staffpage">
-    <StaffTabs><button class="btn primary" data-testid="staff-new" @click="edit(null)">＋ {{ t('st.new') }}</button></StaffTabs>
+    <StaffTabs><button data-help="staff-new" class="btn primary" data-testid="staff-new" @click="edit(null)">＋ {{ t('st.new') }}</button></StaffTabs>
     <div v-if="error" class="banner bad" style="margin-bottom:12px">{{ error }}</div>
     <div v-if="notice" class="banner ok" style="margin-bottom:12px" data-testid="staff-notice">{{ notice }}</div>
 
@@ -270,7 +270,7 @@ const resetPw = () => act(() => post(`/merchant/branches/${bid}/staff/${f.id}/pa
                 <td><span class="ox-pill" :class="!m.active ? 'bad' : busy(m) ? 'ok' : ''">{{ nowText(m) }}</span></td>
                 <td class="right"><span class="ox-ops">
                   <button v-if="!m.active && editable(m)" class="op red" @click="restore(m)">{{ t('st.restore') }}</button>
-                  <button v-if="editable(m)" class="op" :class="{ red: m.active }" @click="edit(m)">{{ t('edit') }}</button>
+                  <button data-help="staff-edit" v-if="editable(m)" class="op" :class="{ red: m.active }" @click="edit(m)">{{ t('edit') }}</button>
                   <!-- after 编辑, which stays a row's first button -->
                   <button v-if="mayFile && m.role !== 'owner'" class="op" data-testid="staff-file-open" @click="fileOf = m.id">{{ t('jg.file.open') }}</button></span></td>
               </tr>
@@ -294,7 +294,7 @@ const resetPw = () => act(() => post(`/merchant/branches/${bid}/staff/${f.id}/pa
           <label v-if="f.role !== 'owner'" class="field" :title="t('rq.staff.hired_hint')"><span>{{ t('rq.staff.hired') }}</span><input v-model="f.hired" name="hired_on" type="date" data-testid="staff-hired" /></label>
           <label class="field"><span>{{ t('st.username') }}</span><input v-model="f.username" name="username" required autocapitalize="none" /></label>
           <label v-if="!f.id" class="field"><span>{{ t('st.password') }}</span><input v-model="f.password" name="password" type="password" required minlength="8" autocomplete="new-password" /></label>
-          <label v-else class="field"><span>{{ t('password') }}</span><button type="button" class="btn block" @click="f.pw = !f.pw">{{ t('st.reset_pw') }}</button></label>
+          <label v-else class="field"><span>{{ t('password') }}</span><button data-help="staff-pw" type="button" class="btn block" @click="f.pw = !f.pw">{{ t('st.reset_pw') }}</button></label>
         </div>
         <div v-if="f.pw" class="row wrap">
           <input v-if="self" v-model="f.curPw" name="current_password" type="password" autocomplete="current-password" :placeholder="t('st.cur_pw')" data-testid="staff-cur-pw" />
@@ -316,7 +316,7 @@ const resetPw = () => act(() => post(`/merchant/branches/${bid}/staff/${f.id}/pa
           <div class="gh"><b>{{ t('dk.post.title') }}</b> <span class="muted small">{{ t('st.custom_hint') }}</span></div>
           <div class="opts">
             <button v-for="c in customs" :key="c.id" type="button" class="opt" :class="{ on: f.customs.includes(c.id) }" :data-post="'custom-' + c.name" @click="toggleCustom(c.id)"><i></i>{{ c.name }}</button>
-            <button v-if="mayName && !addingCustom" type="button" class="opt add" data-testid="custom-new" @click="addingCustom = true">＋ {{ t('st.custom_new') }}</button>
+            <button data-help="staff-post" v-if="mayName && !addingCustom" type="button" class="opt add" data-testid="custom-new" @click="addingCustom = true">＋ {{ t('st.custom_new') }}</button>
             <span v-if="addingCustom" class="row addc"><input v-model="newCustom" maxlength="20" :placeholder="t('dk.post.placeholder')" data-testid="custom-name" @keydown.enter.prevent="addCustom" />
               <button type="button" class="btn small" :disabled="!newCustom.trim()" data-testid="custom-add" @click="addCustom">{{ t('dk.post.add') }}</button></span>
             <span v-if="!customs.length && !mayName" class="muted small">{{ t('st.custom_none') }}</span>
@@ -379,7 +379,7 @@ const resetPw = () => act(() => post(`/merchant/branches/${bid}/staff/${f.id}/pa
 
         <div class="foot">
           <template v-if="f.id && !self">
-            <button type="button" class="btn danger" :disabled="f.busy" data-testid="staff-toggle" @click="setActive(f.id, !f.active)">{{ f.active ? t('disable') : t('enable') }}</button>
+            <button data-help="staff-off" type="button" class="btn danger" :disabled="f.busy" data-testid="staff-toggle" @click="setActive(f.id, !f.active)">{{ f.active ? t('disable') : t('enable') }}</button>
             <button type="button" class="btn link" style="color:var(--bad)" :disabled="f.busy" data-testid="staff-delete" @click="remove">{{ t('st.delete') }}</button>
           </template>
           <span class="grow"></span>

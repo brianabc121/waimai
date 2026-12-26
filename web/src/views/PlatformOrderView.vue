@@ -352,7 +352,7 @@ const publicNo = computed(() => platform.value && f.no.trim() ? `${platform.valu
         <form class="ox-panel form" @submit.prevent="place">
           <div class="fld">
             <label class="k">{{ t('po.platform') }}</label>
-            <div class="pfs" role="radiogroup">
+            <div class="pfs" role="radiogroup" data-help="po-platform">
               <button v-for="x in shops" :key="x.key" type="button" class="pf" :class="{ on: f.shop === x.key }" :style="{ '--pc': x.p.color }"
                 role="radio" :aria-checked="f.shop === x.key" :data-platform="x.p.prefix" :data-brand="x.brand.id" data-testid="po-platform" @click="f.shop = x.key">
                 <img v-small="60" v-if="x.p.logo_url" :src="x.p.logo_url" alt="" /><span>{{ shopName(x) }}</span></button>
@@ -428,7 +428,7 @@ const publicNo = computed(() => platform.value && f.no.trim() ? `${platform.valu
             <div class="mrow payout"><span>{{ t('po.payout') }}</span><b>{{ quote ? m(quote.payout) : '—' }}</b></div>
           </div>
           <div v-if="error" class="banner bad" data-testid="po-error">{{ error }}</div>
-          <button class="btn primary confirm" :disabled="placing" data-testid="po-confirm">
+          <button data-help="po-confirm" class="btn primary confirm" :disabled="placing" data-testid="po-confirm">
             {{ publicNo && totals ? t('po.confirm_bar', { no: publicNo, s: m(totals.total) }) : t('po.confirm') }}</button>
         </form>
       </div>

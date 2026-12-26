@@ -17,7 +17,7 @@ extend({
   'fh.none_try': ['换个说法试试，比如说要点的按钮名字。', 'Try other words, such as the name of the button.'],
   'fh.human': ['找不到？问人工客服', 'Can’t find it? Ask a person'],
   'fh.human_desk': ['找不到？问店员', 'Can’t find it? Ask the staff'],
-  'fh.where': ['在哪', 'Where'],
+  'fh.where': ['在哪：', 'Where: '],
   'fh.go': ['带我去', 'Take me there'],
   'fh.show': ['看看在哪', 'Show me where'],
   'fh.back': ['返回', 'Back'],
@@ -53,6 +53,8 @@ extend({
   'fh.undo': ['撤销', 'Undo'],
   'fh.drop': ['拖到这里关掉', 'Drop here to close'],
   'fh.step': ['第 {a}/{b} 步', 'Step {a} of {b}'],
+  // a step that only names its button: {b} is the button, in quotes
+  'fh.s.tap': ['点{b}', 'Select {b}'],
   'fh.next': ['下一步', 'Next'],
   'fh.end': ['结束', 'Done'],
   'fh.go_on': ['继续', 'Go on'],

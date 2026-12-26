@@ -148,7 +148,7 @@ async function saved(r: CropResult) { await save(r); stamp.value = Date.now() }
       <div><h1>{{ t('promo_media') }}</h1><p class="ox-sub">{{ t('ox.pm.sub') }}</p></div>
       <div class="ox-acts">
         <a v-if="slug" class="btn" :href="'/s/' + slug" target="_blank" rel="noopener">{{ t('pm.preview') }}</a>
-        <button class="btn primary" data-testid="media-upload" :disabled="list.length >= max" @click="picker?.click()">＋ {{ t('pm.upload') }}</button>
+        <button data-help="media-upload" class="btn primary" data-testid="media-upload" :disabled="list.length >= max" @click="picker?.click()">＋ {{ t('pm.upload') }}</button>
         <input ref="picker" type="file" hidden data-testid="media-file" accept="image/jpeg,image/png,image/webp,image/gif,video/mp4,video/webm,video/quicktime" @change="picked" />
       </div>
     </div>
