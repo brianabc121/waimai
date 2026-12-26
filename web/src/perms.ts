@@ -183,6 +183,8 @@ extend({
   'rp.d.group.manage': ['建群、改群设置和公告、重置群码、拉黑、解散；在群里说话和禁言要“回复顾客消息”', 'Make groups, change settings and notices, reset codes, ban, close; speaking and muting need Reply to customers'],
   'rp.p.post.write': ['发布动态', 'Store posts'],
   'rp.d.post.write': ['在“店铺动态”发动态、回复和折叠评论、举报评论', 'Write store posts, answer and fold comments, report a comment'],
+  'rp.p.house.write': ['发房源', 'Homes'],
+  'rp.d.house.write': ['在“房源”发房源、回问房的人、看数据、填执照号', 'List homes, answer who asks about them, see their numbers, put the license numbers'],
   'rp.p.hire.manage': ['招聘', 'Hiring'],
   'rp.d.hire.manage': ['在“员工 → 招聘”发职位、看投递和名片、在应聘会话里回复、约面试、录用', 'Post jobs, read applications and cards, answer in their conversations, set interviews and hire'],
   'rp.p.training.manage': ['管理培训手册', 'Manage training'],

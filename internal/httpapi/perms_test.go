@@ -100,7 +100,11 @@ func TestRolePermissions(t *testing.T) {
 	if !slices.Contains(permsOf(t, mgr), "report.view") || slices.Contains(permsOf(t, desk), "report.view") {
 		t.Fatalf("store statistics: managers by default, order takers not")
 	}
-	if p := permsOf(t, owner); len(p) != 73 {
+	// listing homes (docs/HOMES_DESIGN.md FY52): managers by default, order takers not
+	if !slices.Contains(permsOf(t, mgr), "house.write") || slices.Contains(permsOf(t, desk), "house.write") {
+		t.Fatalf("homes: managers by default, order takers not")
+	}
+	if p := permsOf(t, owner); len(p) != 74 {
 		t.Fatalf("owner: %d perms", len(p))
 	}
 	mgr.want(403, "OWNER_ONLY", "GET", permsURL, nil)

@@ -23432,5 +23432,7 @@
  "tg.ad.rp.thanks":"Gracias: la plataforma lo revisará.",
  "tg.ad.rp.pick":"Elige un motivo",
  "tg.ad.rp.old":"Este anuncio se mostró hace demasiado tiempo: recarga la página y vuelve a denunciarlo",
- "tg.e.TG_REPORTED":"Ya denunciaste este anuncio hoy"
+ "tg.e.TG_REPORTED":"Ya denunciaste este anuncio hoy",
+ "rp.p.house.write":"Viviendas",
+ "rp.d.house.write":"Publicar viviendas en «Viviendas», responder a quien pregunta, ver sus cifras y poner los números de licencia"
 }
