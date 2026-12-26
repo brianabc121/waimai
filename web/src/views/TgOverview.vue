@@ -46,12 +46,13 @@ const days = computed(() => budgets.value > 0 ? Math.floor(Math.max(available.va
 const pct = (a: number, b: number) => b > 0 ? Math.min(100, Math.round(a / b * 100)) : 0
 const rate = (c: number, s: number) => s > 0 ? `${(c / s * 100).toFixed(1)}%` : '—'
 
-type State = 'none' | 'off' | 'paused' | 'country_off' | 'low_rating' | 'stopped' | 'short' | 'on'
+type State = 'none' | 'off' | 'paused' | 'blocked' | 'country_off' | 'low_rating' | 'stopped' | 'short' | 'on'
 function state(b: TgBrandPlan): State {
   const p = b.plan
   if (!p) return 'none'
   if (!p.active) return 'off'
   if (p.paused) return 'paused'
+  if (page.value?.blocked) return 'blocked'
   if (!page.value?.on) return 'country_off'
   if (b.e === 0) return 'low_rating'
   if (p.stopped) return 'stopped'
@@ -64,6 +65,8 @@ const notes = computed(() => {
   const p = page.value
   if (!p) return []
   const out: { text: string; kind: string }[] = []
+  // kept off by the platform (TG52): why and until when, never who
+  if (p.blocked) out.push({ text: p.blocked.until ? t('tg.n.blocked_until', { d: dayOf(p.blocked.until, p.timezone), s: p.blocked.note }) : t('tg.n.blocked', { s: p.blocked.note }), kind: 'bad' })
   if (!p.floor) out.push({ text: t('tg.n.not_here'), kind: 'warn' })
   else if (!p.on) out.push({ text: t('tg.n.country_off'), kind: 'warn' })
   if (running.value.length && available.value < least.value) out.push({ text: t('tg.n.short', { v: m(Math.max(available.value, 0)) }), kind: 'bad' })
@@ -134,7 +137,7 @@ async function stop(b: TgBrandPlan) {
                   <td class="small">{{ hours(b.plan.hours) }}</td>
                 </template>
                 <td v-else colspan="6" class="muted small">{{ b.chain ? t('tg.o.chain') : '' }}</td>
-                <td><span class="tag" :class="{ ok: state(b) === 'on', warn: ['stopped', 'short', 'country_off', 'low_rating'].includes(state(b)), bad: state(b) === 'paused' }">{{ t('tg.s.' + state(b)) }}</span></td>
+                <td><span class="tag" :class="{ ok: state(b) === 'on', warn: ['stopped', 'short', 'country_off', 'low_rating'].includes(state(b)), bad: state(b) === 'paused' || state(b) === 'blocked' }">{{ t('tg.s.' + state(b)) }}</span></td>
                 <td class="r nowrap">
                   <template v-if="!b.chain">
                     <button v-if="owner" class="btn small" data-testid="tg-o-edit" @click="emit('go', 'plan', b.brand_id)">{{ b.plan ? t('tg.o.edit') : t('tg.o.new') }}</button>

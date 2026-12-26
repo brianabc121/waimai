@@ -36,6 +36,10 @@ if (typeof document !== 'undefined') {
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') flushSeen() })
 }
 
+// what a customer reports an ad for (docs/MALL_ADS_DESIGN.md §18.6): here, with
+// the card, so the mall does not load the back office's ads texts (tg.ts)
+export const TG_REPORT_REASONS = ['wrong', 'misleading', 'offensive', 'other'] as const
+
 // a card opened: what it was seen with goes first, then the click
 export function adOpened(token: string) {
   if (!token) return
@@ -84,24 +88,10 @@ export const vAdSeen: Directive<Element, string | undefined> = {
   unmounted(el) { unwatchAd(el) },
 }
 
+// the card's own texts; the box's (why, report) are in AdWhy.vue, which
+// the mall loads only when the ⓘ is tapped
 extend({
   'tg.ad.label': ['广告', 'Ad'],
   'tg.ad.why': ['为什么看到这个广告', 'Why you see this ad'],
-  'tg.ad.why_1': ['这家店付费推广了“附近的店”。', 'This store pays to be shown among the stores near you.'],
-  'tg.ad.why_search': ['这家店付费推广了“{w}”。', 'This store pays to be shown for “{w}”.'],
-  'tg.ad.why_services': ['这家店付费推广了“到店服务”。', 'This store pays to be shown among in-store services.'],
-  'tg.ad.why_2': ['广告按商家的出价和店铺质量（评分、点的人多不多、离你多远）排，只给能送到你这里、正在营业的店，不按你的个人资料投。',
-    'Ads are ranked by what the store bids and how good it is (its rating, how often people tap it, how far it is from you). Only stores that are open and deliver to you are shown, and nothing about you is used to pick them.'],
-  'tg.ad.why_2_search': ['广告按商家的出价和店铺质量（评分、点的人多不多、和你搜的有多相关）排，只给能送到你这里、正在营业的店，不按你的个人资料投。',
-    'Ads are ranked by what the store bids and how good it is (its rating, how often people tap it, how well it fits what you searched). Only stores that are open and deliver to you are shown, and nothing about you is used to pick them.'],
-  'tg.ad.why_2_services': ['广告按商家的出价和店铺质量（评分、点的人多不多、离你多远）排，只给今天或明天约得到的店，不按你的个人资料投。',
-    'Ads are ranked by what the store bids and how good it is (its rating, how often people tap it, how far it is from you). Only stores you can book today or tomorrow are shown, and nothing about you is used to pick them.'],
-  'tg.ad.why_3': ['每页广告不超过两成，其他店照综合排序。点进去的价钱、活动、配送费都和自己找进来的一样。',
-    'Ads are at most one in five on a page; the other stores keep their usual order. Prices, offers and delivery fees are the same as when you find the store yourself.'],
-  'tg.ad.why_3_search': ['广告不超过三成，其他店照搜索结果的顺序。点进去的价钱、活动、配送费都和自己找进来的一样。',
-    'Ads are at most three in ten; the other stores keep the order of the results. Prices, offers and delivery fees are the same as when you find the store yourself.'],
-  'tg.ad.why_3_services': ['每页广告不超过两成，其他店照离你远近排。点进去的价钱、活动都和自己找进来的一样。',
-    'Ads are at most one in five on a page; the other stores keep their order by distance. Prices and offers are the same as when you find the store yourself.'],
-  'tg.ad.why_4': ['评分和评价不能花钱买。', 'Ratings and reviews cannot be bought.'],
-  'tg.ad.ok': ['知道了', 'Got it'],
 })
+

@@ -6,7 +6,7 @@
 // asks for one (§9 of SERVICE_DESIGN). Asked with the customer's spot, a
 // card may be at a place for ads (docs/MALL_ADS_DESIGN.md §18.4 point 6):
 // marked “广告 ⓘ” as a store's card is, seen and opened sent back.
-import { ref, watch } from 'vue'
+import { defineAsyncComponent, ref, watch } from 'vue'
 import { get } from '../../api'
 import { money, pick, t } from '../../i18n'
 import { distanceText, type MallLoc } from '../../mall'
@@ -16,7 +16,8 @@ import '../service/svcStrings2'
 import '../service/homeStrings'
 import '../signup/signupStrings'
 import { adOpened, vAdSeen } from '../../tgAd'
-import AdWhy from './AdWhy.vue'
+// the box opens on a tap: its code and texts come then, not with the list
+const AdWhy = defineAsyncComponent(() => import('./AdWhy.vue'))
 
 const props = defineProps<{ loc: MallLoc }>()
 const INDUSTRIES = ['', 'hair', 'nails', 'skin', 'massage', 'pet', 'photo', 'car', 'venue', 'fitness', 'tutor']

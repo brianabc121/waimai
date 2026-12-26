@@ -172,6 +172,8 @@ const leastDaily = computed(() => Math.max(0, ...[f.nearby && floors.value.nearb
       <div v-if="error" class="banner bad">{{ error }}</div>
       <div v-if="page && !anyFloor" class="banner warn" data-testid="tg-plan-not-here">{{ t('tg.n.not_here') }}</div>
       <div v-else-if="page && !page.on" class="banner warn">{{ t('tg.n.country_off') }}</div>
+      <div v-if="page?.blocked" class="banner bad" data-testid="tg-plan-blocked">{{ page.blocked.until
+        ? t('tg.n.blocked_until', { d: dayOf(page.blocked.until, page.timezone), s: page.blocked.note }) : t('tg.n.blocked', { s: page.blocked.note }) }}</div>
       <div v-if="page && !owner" class="banner warn" data-testid="tg-plan-owner">{{ t('tg.pl.owner') }}</div>
       <form v-if="page && brand" class="ox-panel stack" @submit.prevent="save">
         <div class="ox-panel-h row between">
