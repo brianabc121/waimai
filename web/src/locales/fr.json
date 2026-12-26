@@ -24630,5 +24630,13 @@
  "dl.ev.ops_ai":"Je suis l’assistant IA de Hippo. Si ma réponse ne convient pas, écrivez « Parler à une personne » à tout moment.",
  "dl.ev.ops_human":"Transmis à une personne de la plateforme. Elle vous répondra sous peu.",
  "ccd.ops":"Compte de la plateforme",
- "ccd.ops_line":"C’est un compte géré par la plateforme Hippo, pas un client ordinaire. Ses messages ne comptent pas dans votre temps de réponse et l’assistant de messages n’y répond pas."
+ "ccd.ops_line":"C’est un compte géré par la plateforme Hippo, pas un client ordinaire. Ses messages ne comptent pas dans votre temps de réponse et l’assistant de messages n’y répond pas.",
+ "yp.ops":"Rassemblé par nous · à confirmer par le propriétaire",
+ "yp.ops_from":"Source : {name}",
+ "yp.ops_from_d":"Source : {name} ({date})",
+ "yp.ops_own":"Relevé sur place par nous",
+ "yp.ops_link":"Voir la source",
+ "yp.ops_unchecked":"Personne ne l’a encore vérifié ; le numéro et les horaires ont pu changer.",
+ "yp.ops_checked":"Notre équipe a vérifié le nom, l’adresse et le numéro.",
+ "yp.ops_claim_d":"Nous l’avons rassemblé et personne ne l’a repris. Reprenez-le pour gérer vous-même les informations ; la mention « Rassemblé par nous » disparaîtra."
 }

@@ -8,12 +8,13 @@
 import { del, get, patch, post, put } from '../../../api'
 import { extend } from '../../../i18n'
 import type { FeedPost } from '../../../posts'
-import type { YpCard, YpCategory, YpHours, YpPhone } from '../../../yp'
+import type { YpCard, YpCategory, YpHours, YpPhone, YpSame } from '../../../yp'
 
 // flagged: 报错多的, flags open or the yellow bar (HY56)
 // platform: its own entries (HY61), the longest not checked first
-export type AdminYpTab = 'review' | 'reported' | 'flagged' | 'folded' | 'all' | 'platform'
-export const ADMIN_YP_TABS: AdminYpTab[] = ['review', 'reported', 'flagged', 'folded', 'all', 'platform']
+// imported: 待核实, put in by the platform's keys, not checked yet or not for 180 days (YY63, YY67)
+export type AdminYpTab = 'review' | 'reported' | 'flagged' | 'folded' | 'all' | 'platform' | 'imported'
+export const ADMIN_YP_TABS: AdminYpTab[] = ['review', 'reported', 'flagged', 'folded', 'all', 'platform', 'imported']
 export interface AdminYpWho { id: number; handle: string; nickname: string; removed: number; blocked_until?: string }
 export interface AdminYp extends Omit<YpCard, 'phones'> {
   id: number; state: string; fold_why?: string; intro: string; price_note?: string; address?: string
@@ -25,12 +26,25 @@ export interface AdminYp extends Omit<YpCard, 'phones'> {
   flag_counts?: Record<string, number>; flag_until?: string
   // the platform's own (HY61); due: not checked for 90 days; confirmed_at: last said to be still there
   by_platform?: boolean; due?: boolean; confirmed_at: string
+  // put in by the platform's key, nobody claimed it (YY63): due then when not checked yet or not for 180 days; ops: where it is from
+  imported?: boolean
 }
 export interface AdminYpPage extends AdminYp { hours: YpHours; lat: number; lng: number; post?: FeedPost; extra: string[] }
 // platform, hotlines: its own entries and 常用电话 due to be checked again (HY60, HY61)
 export interface AdminYpList {
   entries: AdminYp[]; more: boolean; review: number; reported: number; folded: number; flagged: number; numbers: number; claims: number
   platform: number; hotlines: number
+  // 待核实 and 导入 (YY63, YY65)
+  imported: number; imports: number
+}
+// 黄页 › 导入 (YY65): one a key put in that may be an entry there already, as it came, with the ones it may be
+export interface AdminYpHeldIn {
+  kind: string; category: string; name: string; tagline?: string; phones?: string[]; website?: string; address?: string; at?: [number, number] | null
+  source: { id: number; url?: string; by?: string; date?: string }; ref?: string
+}
+export interface AdminYpHeld {
+  id: number; key_id: number; key_name: string; job_id?: number; ref?: string; input: AdminYpHeldIn; same: YpSame[]
+  status: 'pending' | 'merged' | 'created' | 'dropped'; code?: string; note?: string; decided_by?: string; decided_at?: string; created_at: string
 }
 // an entry the platform lists or changes (HY61): a business or an institution, at a point on the map
 export interface AdminYpEntryIn {
@@ -103,6 +117,11 @@ export const createAdminYp = (v: AdminYpEntryIn) => post<{ id: number; code: str
 export const editAdminYp = (id: number, v: AdminYpEntryIn) => put<{ id: number; code: string }>(`${A}/yp/${id}`, v)
 export const confirmAdminYp = (id: number) => post(`${A}/yp/${id}/confirm`, {})
 export const deleteAdminYp = (id: number, note: string) => del(`${A}/yp/${id}?note=${encodeURIComponent(note)}`)
+// 黄页 › 导入 (YY65): merge into the entry it is (filling in what that lacks), put it in as its own, or drop it
+export const adminYpHeld = (status: string, offset: number) => get<{ held: AdminYpHeld[]; more: boolean }>(`${A}/yp-imports?status=${status}&offset=${offset}`)
+export const mergeYpHeld = (id: number, code: string, note: string) => post<{ merged: { code: string; filled: string[] } }>(`${A}/yp-imports/${id}/merge`, { code, note })
+export const createYpHeld = (id: number, note: string) => post<{ entry: { id: number; code: string; status: string } }>(`${A}/yp-imports/${id}/create`, { note })
+export const dropYpHeld = (id: number, note: string) => post(`${A}/yp-imports/${id}/drop`, { note })
 // 常用电话 (HY60)
 export const adminYpHotlines = (country = '') => get<{ hotlines: AdminYpHotline[] }>(`${A}/yp-hotlines?country=${encodeURIComponent(country)}`).then(r => r.hotlines)
 export const saveYpHotline = (id: number, h: YpHotlineIn) => id ? put<AdminYpHotline>(`${A}/yp-hotlines/${id}`, h) : post<AdminYpHotline>(`${A}/yp-hotlines`, h)
@@ -238,4 +257,34 @@ extend({
   'ad.yp.hl.checked': ['核对日期', 'Checked'], 'ad.yp.hl.due': ['超过 90 天，该核对了', 'Over 90 days: check it'],
   'ad.yp.hl.check': ['核对过了', 'Checked'], 'ad.yp.hl.checked_now': ['已记下今天核对过', 'Marked as checked today'],
   'ad.yp.hl.edit': ['改', 'Edit'], 'ad.yp.hl.del_confirm': ['删除「{name}」？', 'Delete “{name}”?'],
+  // put in by the platform's keys (docs/OPS_API_DESIGN.md YY63–YY67)
+  'ad.yp.t.imported': ['待核实', 'To check'], 'ad.yp.t.imports': ['导入', 'Imports'],
+  'ad.yp.im.tab_note': ['运营接口导入、还没人认领的条目：还没核实的，和核实过但超过 180 天的。打电话或去现场核对后点“核实无误”，页面上就从“平台整理 · 待商家确认”变成“平台核实”。',
+    'Entries the operations API put in that nobody claimed: those not checked yet, and those checked over 180 days ago. Call or visit, then tap “Checked”: the page then says “Verified by us” instead of “Put together by us · owner to confirm”.'],
+  'ad.yp.im.by': ['接口导入', 'Put in by the API'],
+  'ad.yp.im.h': ['接口导入 · 平台整理', 'Put in by the API'],
+  'ad.yp.im.unchecked': ['还没人核实，页面上标“平台整理 · 待商家确认”', 'Not checked yet: its page says “Put together by us · owner to confirm”'],
+  'ad.yp.im.due': ['超过 180 天没核实', 'Not checked for over 180 days'],
+  'ad.yp.im.checked': ['{d} 核实过，页面上挂“平台核实”', 'Checked {d}: its page says “Verified by us”'],
+  'ad.yp.im.confirm': ['核实无误', 'Checked'], 'ad.yp.im.again': ['又核实了一次', 'Checked again'],
+  'ad.yp.im.confirmed': ['已核实，页面上挂“平台核实”', 'Checked: its page says “Verified by us”'],
+  'ad.yp.im.note': ['核实是打电话或去现场确认名称、地址、电话都对。老板认领后归老板管，这里就不再出现。', 'Checking means calling or going there to see the name, address and number are right. Once its owner claims it, it is theirs and leaves this tab.'],
+  // 黄页 › 导入 (YY65)
+  'ad.yp.ip.note': ['运营接口导入时查到可能已经有了的（同一个电话，或名称相近而且在 100 米内）：合并进已有的那一条只补它缺的资料，不改已有的；不是同一家就照样导入；不要了就丢掉。',
+    'What the operations API put in that may be there already (the same number, or a like name within 100 m): merging fills in only what that entry lacks and changes nothing it has; if it is not the same place, put it in as its own; or drop it.'],
+  'ad.yp.ip.st.pending': ['等你看', 'Waiting'], 'ad.yp.ip.st.merged': ['合并了', 'Merged'], 'ad.yp.ip.st.created': ['照样导入了', 'Put in'], 'ad.yp.ip.st.dropped': ['丢掉了', 'Dropped'],
+  'ad.yp.ip.c_in': ['导入的', 'Put in'], 'ad.yp.ip.c_same': ['可能就是这一条', 'May be this one'], 'ad.yp.ip.c_why': ['为什么像', 'Why'],
+  'ad.yp.ip.why.phone': ['同一个电话', 'Same number'], 'ad.yp.ip.why.name': ['名称相近，100 米内', 'A like name within 100 m'],
+  'ad.yp.ip.claimed': ['已认领', 'Claimed'], 'ad.yp.ip.unclaimed': ['没人认领', 'Unclaimed'],
+  'ad.yp.ip.merge': ['合并补资料', 'Merge in'], 'ad.yp.ip.create': ['不是同一家，照样导入', 'Not the same: put it in'], 'ad.yp.ip.drop': ['丢掉', 'Drop'],
+  'ad.yp.ip.note_ph': ['备注（可不填，记进操作记录）', 'A note (may be empty; it goes in the record)'],
+  'ad.yp.ip.merged': ['合并进 {code}，补上了：{what}', 'Merged into {code}; filled in: {what}'], 'ad.yp.ip.merged_none': ['合并进 {code}，它的资料都有了，没补什么', 'Merged into {code}; it had it all, nothing filled in'],
+  'ad.yp.ip.created': ['照样导入了，黄页码 {code}', 'Put in as {code}'], 'ad.yp.ip.dropped': ['丢掉了', 'Dropped'],
+  'ad.yp.ip.drop_q': ['丢掉「{name}」？接口那边这一条就算没导入。', 'Drop “{name}”? For the API it was never put in.'],
+  'ad.yp.ip.f.phones': ['电话', 'number'], 'ad.yp.ip.f.website': ['网站', 'website'], 'ad.yp.ip.f.tagline': ['一句话', 'one line'], 'ad.yp.ip.f.intro': ['介绍', 'about'],
+  'ad.yp.ip.f.hours': ['营业时间', 'hours'], 'ad.yp.ip.f.langs': ['语言', 'languages'], 'ad.yp.ip.f.messengers': ['聊天软件', 'messengers'],
+  'ad.yp.ip.f.price_note': ['价格说明', 'prices'], 'ad.yp.ip.f.address': ['地址', 'address'], 'ad.yp.ip.f.extra': ['另外的分类', 'other categories'],
+  'ad.yp.ip.key': ['密钥：{name}', 'Key: {name}'], 'ad.yp.ip.job': ['任务 #{id}', 'Job #{id}'],
+  'ad.yp.ip.decided': ['{who} {d}', '{who} {d}'],
+  'ad.yp.ip.none': ['没有等你看的。', 'Nothing waiting.'], 'ad.yp.ip.none_done': ['还没有。', 'None yet.'],
 })

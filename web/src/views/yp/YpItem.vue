@@ -65,6 +65,7 @@ async function copy(n: string) { await copyText(n); copied.value = n; setTimeout
         <AdMark v-if="e.ad" :ad="e.ad" />
         <span v-if="e.kind === 'person'" class="yk">{{ t('yp.kind.person') }}</span>
         <span v-for="m in e.marks" :key="m" class="ymk" :class="'m-' + m" :data-mark="m">{{ m === 'phone' ? '✓ ' : '' }}{{ t('yp.mark.' + m) }}</span>
+        <span v-if="e.ops && !e.marks.includes('platform')" class="ymk m-ops" data-testid="yp-item-ops">{{ t('yp.ops') }}</span>
         <span v-if="e.unclaimed" class="yk dim" data-testid="yp-item-unclaimed">{{ t('yp.unclaimed') }}</span>
       </div>
       <small class="ypi-where">{{ [catName(e.category), whereText(e)].filter(Boolean).join(' · ') }}</small>
@@ -115,6 +116,8 @@ async function copy(n: string) { await copyText(n); copied.value = n; setTimeout
 .ymk, .yk { font-size: 11.5px; line-height: 1.5; padding: 0 6px; border-radius: 4px; white-space: nowrap; background: #eef0f4; color: #4b5563; }
 .ymk.m-phone { background: #e6f4ec; color: #23784b; }
 .ymk.m-claimed { background: #e8eefc; color: #3554a5; }
+/* put in by the platform, not checked yet (YY63) */
+.ymk.m-ops { background: #f3eefa; color: #5b3a8c; }
 .ymk.m-store { background: var(--gold-soft, #fbe7b3); color: var(--red-deep, #7a1d14); }
 .ymk.m-platform { background: var(--red, #9b1c1c); color: #fff; }
 .yk.dim { background: #f3eee6; color: #8a7765; }
