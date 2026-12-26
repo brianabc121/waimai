@@ -140,12 +140,14 @@ const nothing = computed(() => !!plan.value && plan.value.changes === 0 && !plan
       <template v-else>{{ t('ls.bm.never') }}</template>
     </div>
 
-    <section class="ox-panel stack">
+    <!-- not before it is read: saved then, the brand lost its catalog -->
+    <p v-if="!data && !error" class="muted">{{ t('loading') }}</p>
+    <section v-if="data" class="ox-panel stack">
       <label class="check"><input v-model="own" type="checkbox" :disabled="!may" data-testid="hbm-own" /><b>{{ t('ls.bm.own') }}</b></label>
       <p class="muted small" style="margin:0">{{ own ? t('ls.bm.own_hint') : t('ls.bm.off_hint') }}</p>
       <template v-if="own">
         <label class="check"><input v-model="local" type="checkbox" :disabled="!may" data-testid="hbm-local" />{{ t('ls.bm.local') }}</label>
-        <div v-if="may && data?.outlets.length" class="row wrap" style="gap:8px">
+        <div v-if="may && data.outlets.length" class="row wrap" style="gap:8px">
           <select v-model.number="fromOutlet" style="max-width:260px" :aria-label="t('ls.bm.from')" data-testid="hbm-from">
             <option :value="0">{{ t('ls.bm.from') }}…</option>
             <option v-for="o in data.outlets" :key="o.brand_id" :value="o.brand_id">{{ o.name }}</option>
@@ -208,9 +210,9 @@ const nothing = computed(() => !!plan.value && plan.value.changes === 0 && !plan
       </section>
     </template>
 
-    <div v-if="may" class="row" style="justify-content:flex-end;gap:8px">
+    <div v-if="may && data" class="row" style="justify-content:flex-end;gap:8px">
       <button class="btn" :disabled="busy" data-testid="hbm-save" @click="save">{{ t('save') }}</button>
-      <button class="btn primary" :disabled="busy || !data?.outlets.length" data-testid="hbm-publish" @click="preview">{{ t('ls.bm.publish') }}</button>
+      <button class="btn primary" :disabled="busy || !data.outlets.length" data-testid="hbm-publish" @click="preview">{{ t('ls.bm.publish') }}</button>
     </div>
 
     <template v-if="pic">

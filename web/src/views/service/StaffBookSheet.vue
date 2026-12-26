@@ -21,7 +21,7 @@ const PlaceDesk = defineAsyncComponent(() => import('../PlaceDesk.vue'))
 
 const props = defineProps<{ desk: Desk; mode: 'new' | 'walkin' | 'move' | 'add'; tz: string; currency: string
   order?: Order | null; at?: { day: string; time: string; staffId: number } | null }>()
-const emit = defineEmits<{ close: []; done: [orderId: number] }>()
+const emit = defineEmits<{ close: []; done: [orderId: number]; stale: [] }>()
 const m = (v: number) => money(v, props.currency)
 const error = ref(''), busy = ref(false)
 
@@ -153,7 +153,7 @@ async function go() {
     }
   } catch (e) {
     if (e instanceof ApiError && e.code === 'SLOT_TAKEN') { error.value = t('bk.taken'); void loadSlots() }
-    else if (e instanceof ApiError && e.code === 'VERSION_CONFLICT') error.value = t('bk.changed')
+    else if (e instanceof ApiError && e.code === 'VERSION_CONFLICT') { error.value = t('bk.changed'); emit('stale') }
     else if (e instanceof ApiError && e.code === 'IDEMPOTENCY_CONFLICT') { error.value = t('bk.sheet.maybe'); key = newKey() }
     else if (e instanceof ApiError && isPhoneCheck(e.code) && phoneBox.value) phoneBox.value.showError(e.code, e.details)
     else error.value = errText(e)

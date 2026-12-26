@@ -44,6 +44,7 @@ const CODES = ['unreachable', 'refused', 'address', 'gone', 'vehicle', 'late', '
 const faultOf = (c: string): Fault => ['unreachable', 'refused', 'address', 'gone'].includes(c) ? 'customer'
   : c === 'vehicle' || c === 'late' ? 'store' : ''
 
+const version = ref(props.order.version)
 const cur = computed(() => props.order.currency)
 const m = (v: number) => money(v, cur.value)
 const q = ref<Quote | null>(null)
@@ -150,7 +151,7 @@ async function go() {
   error.value = ''
   try {
     await post(`/merchant/orders/${props.order.id}/close-failed`, {
-      expected_version: props.order.version, code: code.value, reason: code.value === 'other' ? words.value.trim() : '',
+      expected_version: version.value, code: code.value, reason: code.value === 'other' ? words.value.trim() : '',
       fault: fault.value, kept: q.value.plan.kept, expect_paid: q.value.paid,
       back: stockLines.value.filter(l => putOf(l) > 0).map(l => ({ order_item_id: l.order_item_id, put_back: putOf(l) })),
       photo_ids: wastes.value ? photos.value : [],
@@ -160,7 +161,12 @@ async function go() {
     if (e instanceof ApiError && e.code === 'AMOUNT_CHANGED') {
       error.value = t('sb.cl.changed')
       await load(false)
-    } else if (e instanceof ApiError && e.code === 'VERSION_CONFLICT') error.value = t('conflict')
+    } else if (e instanceof ApiError && e.code === 'VERSION_CONFLICT') {
+      // the message says it was read again: it is, or every try after this
+      // one was refused as well
+      error.value = t('conflict')
+      try { version.value = (await get<Order>(`/merchant/orders/${props.order.id}`)).version; await load(false) } catch (x) { error.value = (x as Error).message }
+    }
     else if (e instanceof ApiError && has('sb.cl.err.' + e.code)) error.value = t('sb.cl.err.' + e.code)
     else error.value = (e as Error).message
   }

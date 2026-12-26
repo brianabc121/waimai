@@ -63,7 +63,9 @@ async function act(path: string, body: unknown = {}) {
     emit('changed', got)
     return true
   } catch (e) {
-    if (id === props.id) error.value = e instanceof ApiError && e.code === 'TOO_EARLY' ? t('bk.too_early') : (e as Error).message
+    // read again, or the next try goes out with the old version too
+    if (e instanceof ApiError && e.code === 'VERSION_CONFLICT') { await load(); if (id === props.id && !error.value) error.value = t('bk.changed') }
+    else if (id === props.id) error.value = e instanceof ApiError && e.code === 'TOO_EARLY' ? t('bk.too_early') : (e as Error).message
     return false
   } finally { busy.value = false }
 }
@@ -233,7 +235,7 @@ const fromWhere = computed(() => o.value ? t('ok.src.' + (o.value.order_type ?? 
       <div v-if="st === 'no_show'" class="acts"><button class="btn" :disabled="busy" data-testid="svc-undo-no-show" @click="act('undo-no-show')">{{ t('bk.undo_no_show') }}</button></div>
     </template>
     <div v-else-if="!error" class="muted">{{ t('loading') }}</div>
-    <StaffBookSheet v-if="sheet && o" :desk="desk" :mode="sheet" :order="o" :tz="tz" :currency="o.currency" @close="sheet = ''" @done="sheetDone" />
+    <StaffBookSheet v-if="sheet && o" :desk="desk" :mode="sheet" :order="o" :tz="tz" :currency="o.currency" @close="sheet = ''" @done="sheetDone" @stale="load()" />
     <ServicePaySheet v-if="paying && o" :order="o" @close="paying = false" @paid="paid" @stale="load()" />
     <RefundSheet v-if="refunding && o" :order="o" :branch-id="o.branch_id" @done="refunded" @close="refunding = false" />
     <OrderEditPanel v-if="editing && o" :key="'oe' + o.id + '.' + o.version" :order="o" :can-log="can('order.view')" @close="editing = false" @saved="edited" />

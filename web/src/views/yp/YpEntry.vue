@@ -271,14 +271,14 @@ async function remove() {
         <div v-if="e.langs.length" class="row"><span>💬</span><p class="yls">{{ t('yp.langs') }}：<i v-for="l in e.langs" :key="l" class="yl">{{ langNameYp(l) }}</i></p></div>
         <div v-if="e.price_note" class="row"><span>ⓘ</span><div><b>{{ e.price_note }}</b><small>{{ t('yp.price_note') }}</small></div></div>
         <div v-if="e.extra.length" class="row"><span>🗂</span><div>{{ t('yp.also_in') }}：{{ e.extra.map(c => catName(c)).join('、') }}</div></div>
-        <div v-if="nums && (mine || e.kind === 'org')" class="row nums" data-testid="yp-entry-numbers"><span>📞</span><div>
+        <div v-if="nums && (mine || e.kind === 'org' || e.by_platform)" class="row nums" data-testid="yp-entry-numbers"><span>📞</span><div>
           <p v-for="n in nums.phones" :key="n"><a :href="telHref(n)"><b>{{ prettyPhone(n) }}</b></a></p>
           <p v-for="(v, k) in nums.messengers" :key="k"><small>{{ t('yp.msg.' + k) }}</small> {{ v }}</p></div></div>
       </section>
 
       <section v-if="e.intro" class="card ye-intro"><h3>{{ t('yp.intro') }}</h3><p>{{ e.intro }}</p></section>
 
-      <p class="ye-confirm">✓ {{ t('yp.confirmed', { d: ypDate(e.confirmed_at) }) }}<template v-if="e.by_others"> · {{ t('yp.by_others') }}</template></p>
+      <p class="ye-confirm">✓ {{ t('yp.confirmed', { d: ypDate(e.confirmed_at) }) }}<template v-if="e.by_others"> · {{ t('yp.by_others') }}</template><template v-if="e.by_platform"> · {{ t('yp.by_platform') }}</template></p>
 
       <section class="card ye-talk" data-testid="yp-talk">
         <h3><span>{{ e.recs ? t('yp.recs_people', { n: e.recs }) : t('yp.recs_none') }}</span><span class="sep">·</span>{{ t('yp.talk') }} {{ e.post?.comment_count ?? e.comments }}
