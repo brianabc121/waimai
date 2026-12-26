@@ -23386,5 +23386,7 @@
  "tg.ad.rp.thanks":"Cảm ơn bạn: nền tảng sẽ xem xét.",
  "tg.ad.rp.pick":"Chọn một lý do",
  "tg.ad.rp.old":"Quảng cáo này hiện đã quá lâu: hãy tải lại trang rồi báo cáo lại",
- "tg.e.TG_REPORTED":"Hôm nay bạn đã báo cáo quảng cáo này rồi"
+ "tg.e.TG_REPORTED":"Hôm nay bạn đã báo cáo quảng cáo này rồi",
+ "rp.p.house.write":"Đăng nhà",
+ "rp.d.house.write":"Đăng nhà trong mục \"Nhà\", trả lời người hỏi, xem số liệu, điền số giấy phép"
 }

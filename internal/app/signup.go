@@ -54,6 +54,8 @@ var businessTypes = map[string][]string{
 	"service": {},
 	// a parcel agent (集运, docs/PARCEL_DESIGN.md §5.1)
 	"parcel": {},
+	// a real estate agent, who only lists homes (docs/HOMES_DESIGN.md FY55)
+	"real_estate": {},
 }
 
 // businessTypeOK says whether the owner may say the store is this: a kind
@@ -72,6 +74,10 @@ func businessTypeOK(ctx context.Context, q Querier, bt string) (bool, error) {
 
 // errHireOnlyClosed: merchants cannot sign up only to hire in the country.
 var errHireOnlyClosed = Err(http.StatusForbidden, "HIRE_ONLY_CLOSED", "merchants cannot sign up only to hire in this country yet")
+
+// errHomesOnlyClosed: homes are not open in the country, so an agent who
+// only lists homes cannot sign up there yet (docs/HOMES_DESIGN.md FY55).
+var errHomesOnlyClosed = Err(http.StatusForbidden, "HOMES_ONLY_CLOSED", "homes are not open in this country yet")
 
 type SignupPlace struct {
 	CountryCode string   `json:"country_code"`
@@ -179,18 +185,25 @@ func (in *SignupInput) clean() error {
 	modes := map[string]bool{}
 	for _, m := range in.Modes {
 		switch m {
-		case "delivery", "pickup", "dine_in", "visit", "home", "parcel", "hire":
+		case "delivery", "pickup", "dine_in", "visit", "home", "parcel", "hire", "homes":
 			modes[m] = true
 		default:
-			return ErrValidation("modes are delivery, pickup, dine_in, visit, home, parcel or hire")
+			return ErrValidation("modes are delivery, pickup, dine_in, visit, home, parcel, hire or homes")
 		}
 	}
-	// only hiring (docs/OPEN_HIRING_DESIGN.md §4.3) goes with no way of selling
+	// only hiring (docs/OPEN_HIRING_DESIGN.md §4.3), only listing homes
+	// (docs/HOMES_DESIGN.md FY55) go with no way of selling
 	if modes["hire"] && len(modes) > 1 {
 		return ErrValidation("a merchant who only hires sells nothing")
 	}
+	if modes["homes"] && len(modes) > 1 {
+		return ErrValidation("a real estate agent only lists homes")
+	}
+	if modes["homes"] {
+		in.BusinessType = "real_estate"
+	}
 	in.Modes = in.Modes[:0]
-	for _, m := range []string{"delivery", "pickup", "dine_in", "visit", "home", "parcel", "hire"} {
+	for _, m := range []string{"delivery", "pickup", "dine_in", "visit", "home", "parcel", "hire", "homes"} {
 		if modes[m] {
 			in.Modes = append(in.Modes, m)
 		}
@@ -288,6 +301,17 @@ func (a *App) Signup(ctx context.Context, in SignupInput, verifiedPhone, ip stri
 			}
 			if !c.HireOnlySignup || !c.JobsOn {
 				refused = errHireOnlyClosed
+				return attempt("country", nil)
+			}
+		}
+		homesOnly := slices.Contains(in.Modes, "homes")
+		if homesOnly {
+			c, err := houseCountry(ctx, tx, in.Place.CountryCode)
+			if err != nil {
+				return err
+			}
+			if c.Mode != "open" {
+				refused = errHomesOnlyClosed
 				return attempt("country", nil)
 			}
 		}
@@ -442,7 +466,8 @@ func (a *App) Signup(ctx context.Context, in SignupInput, verifiedPhone, ip stri
 			return err
 		}
 		if err := adminAudit(ctx, tx, AdminActor{ID: userID, IP: ip}, "merchant.self_signup", "merchant", merchantID, map[string]any{
-			"name": in.StoreName, "slug": slug, "phone": phone, "from": in.From, "country": p.CountryCode, "hire_only": hireOnly}); err != nil {
+			"name": in.StoreName, "slug": slug, "phone": phone, "from": in.From, "country": p.CountryCode, "hire_only": hireOnly,
+			"homes_only": homesOnly}); err != nil {
 			return err
 		}
 		token, th := newToken()
@@ -810,6 +835,8 @@ type StorePrep struct {
 	// HireOnly: a merchant who only hires (docs/OPEN_HIRING_DESIGN.md §4.3):
 	// it never opens; "开通点单" makes it a store that sells
 	HireOnly bool `json:"hire_only"`
+	// HomesOnly: a real estate agent who only lists homes (docs/HOMES_DESIGN.md FY55): it never opens
+	HomesOnly bool `json:"homes_only"`
 }
 
 // needsApproval says whether a store of the merchant waits for the
@@ -833,7 +860,7 @@ func (a *App) storePrep(ctx context.Context, q Querier, branchID int64) (*StoreP
 	var day *time.Time
 	var count int
 	out := &StorePrep{Preparing: b.Preparing, OpenedAt: b.OpenedAt, Slug: b.Slug, StoreNo: b.StoreNo, Sells: b.DeliveryEnabled || b.PickupEnabled,
-		TryLeft: TryDailyLimit, HireOnly: b.HireOnly()}
+		TryLeft: TryDailyLimit, HireOnly: b.HireOnly(), HomesOnly: b.HomesOnly()}
 	if err := q.QueryRow(ctx, `SELECT b.try_day, b.try_count, b.open_requested_at, m.archived_at IS NOT NULL AND m.status = 'suspended'
 		FROM branches b JOIN merchants m ON m.id = b.merchant_id WHERE b.id=$1`, branchID).
 		Scan(&day, &count, &out.OpenRequestedAt, &out.Archived); err != nil {
@@ -929,12 +956,16 @@ func (a *App) OpenStore(ctx context.Context, branchID int64, mall bool, actor Ac
 		if suspended {
 			return Err(http.StatusConflict, "MERCHANT_SUSPENDED", "the store is suspended or archived and cannot open")
 		}
-		var hireOnly bool
-		if err := tx.QueryRow(ctx, `SELECT 'hire' = ANY (service_modes) FROM branches WHERE id=$1`, branchID).Scan(&hireOnly); err != nil {
+		var hireOnly, homesOnly bool
+		if err := tx.QueryRow(ctx, `SELECT 'hire' = ANY (service_modes), 'homes' = ANY (service_modes) FROM branches WHERE id=$1`, branchID).
+			Scan(&hireOnly, &homesOnly); err != nil {
 			return err
 		}
 		if hireOnly {
 			return errHireOnlyStore
+		}
+		if homesOnly {
+			return errHomesOnlyStore
 		}
 		// the steps of the opening guide it cannot open without (§6.2)
 		if err := checkReadyToOpen(ctx, tx, branchID); err != nil {
@@ -1014,12 +1045,20 @@ func (a *App) SaveModes(ctx context.Context, branchID int64, modes []string, act
 		return nil, err
 	}
 	err = a.inTx(ctx, func(tx pgx.Tx) error {
-		tag, err := tx.Exec(ctx, `UPDATE branches SET service_modes=$2 WHERE id=$1 AND NOT 'hire' = ANY (service_modes)
+		tag, err := tx.Exec(ctx, `UPDATE branches SET service_modes=$2 WHERE id=$1 AND NOT service_modes && ARRAY['hire', 'homes']
 			AND deleted_at IS NULL`, branchID, clean)
 		if err != nil {
 			return err
 		}
 		if tag.RowsAffected() == 0 {
+			var homes bool
+			if err := tx.QueryRow(ctx, `SELECT coalesce((SELECT 'homes' = ANY (service_modes) FROM branches WHERE id=$1), false)`, branchID).
+				Scan(&homes); err != nil {
+				return err
+			}
+			if homes {
+				return errHomesOnlyStore
+			}
 			return errHireOnlyStore
 		}
 		if err := parcelOwnWallet(ctx, tx, branchID, clean); err != nil {
@@ -1072,6 +1111,10 @@ func startModes(ctx context.Context, tx pgx.Tx, branchID int64, modes []string) 
 // errHireOnlyStore: a merchant who only hires has nothing to open; it opens
 // ordering first (OpenOrdering).
 var errHireOnlyStore = Err(http.StatusConflict, "HIRE_ONLY", "this merchant only hires: open ordering first")
+
+// errHomesOnlyStore: a real estate agent who only lists homes has nothing to
+// open nor to sell (docs/HOMES_DESIGN.md FY55).
+var errHomesOnlyStore = Err(http.StatusConflict, "HOMES_ONLY", "this store only lists homes")
 
 // parcelOwnWallet: a parcel forwarder's store keeps its balances its own
 // (claims are paid into them), so a store whose merchant's wallet of its

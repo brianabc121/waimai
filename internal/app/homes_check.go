@@ -19,10 +19,28 @@ const houseSamePhotoDays = 90
 // houseCheck is what the checks found: why it waits (flags), the words,
 // and its pictures as kept.
 type houseCheck struct {
-	flags  []string
-	words  *TextCheck
-	photos []PostPhoto
-	plans  []PostPhoto
+	flags   []string
+	words   *TextCheck
+	photos  []PostPhoto
+	plans   []PostPhoto
+	renders []PostPhoto
+}
+
+// houseLister is who lists, as the checks see them: a customer (w) or a
+// store (st, homes_store.go).
+type houseLister struct {
+	by houseBy
+	w  *houseWriter
+	st *houseStore
+}
+
+// pictures checks the pictures are the lister's own uploads: a customer's
+// (post_photos), a store's (its images).
+func (l *houseLister) pictures(ctx context.Context, q Querier, in []PostPhoto) ([]PostPhoto, []string, error) {
+	if l.st != nil {
+		return storeHousePhotos(ctx, q, l.by.BranchID, in)
+	}
+	return listingPhotos(ctx, q, l.by.CustomerID, in)
 }
 
 func (c *houseCheck) held() bool { return len(c.flags) > 0 }
@@ -32,8 +50,8 @@ func errHouseWords(code, msg string, words []string) *Error {
 }
 
 // checkHouse runs the checks; place and c are the home's city and country.
-func (a *App) checkHouse(ctx context.Context, tx pgx.Tx, r HouseRules, cr CommunityRules, w *houseWriter, place *plazaInfo, c *HouseCountry,
-	customerID, id int64, in *HouseIn) (*houseCheck, error) {
+func (a *App) checkHouse(ctx context.Context, tx pgx.Tx, r HouseRules, cr CommunityRules, l *houseLister, place *plazaInfo, c *HouseCountry,
+	id int64, in *HouseIn) (*houseCheck, error) {
 	text := in.Title + "\n" + in.Intro + "\n" + in.Building + "\n" + in.Street + "\n" + in.Area + "\n" + in.ViewTimes + "\n" + in.TaxNote
 	list := readList(text)
 	// what is never listed here (FY66): short stays, gambling, a name lent, a visa sold
@@ -71,22 +89,27 @@ func (a *App) checkHouse(ctx context.Context, tx pgx.Tx, r HouseRules, cr Commun
 				map[string]any{"advance_max": adv, "deposit_max": dep, "rent_line": c.RentLine})
 		}
 	}
-	photos, tokens, err := listingPhotos(ctx, tx, customerID, in.Photos)
+	photos, tokens, err := l.pictures(ctx, tx, in.Photos)
 	if err != nil {
 		return nil, err
 	}
-	plans, planTokens, err := listingPhotos(ctx, tx, customerID, in.Plans)
+	plans, planTokens, err := l.pictures(ctx, tx, in.Plans)
 	if err != nil {
 		return nil, err
 	}
-	if len(photos) < r.PhotosMin {
+	renders, _, err := l.pictures(ctx, tx, in.Renders)
+	if err != nil {
+		return nil, err
+	}
+	if len(photos) < r.PhotosMin && (in.Kind != "presale" || len(photos)+len(renders) < r.PhotosMin) {
 		return nil, ErrD(http.StatusUnprocessableEntity, "HOUSE_PHOTOS", "more pictures of the home", map[string]any{"min": r.PhotosMin})
 	}
-	// one home, one listing of an account (FY26)
+	// one home, one listing of an account, or of a store (FY26)
+	col, who := l.by.owner()
 	if key := houseKey(in); key != "" {
 		var same string
-		err := tx.QueryRow(ctx, `SELECT code FROM house_listings WHERE customer_id=$1 AND id <> $2 AND house_key=$3 AND abs(size_sqm - $4) <= 3
-			AND status IN ('pending', 'published', 'folded') AND phase IN ('open', 'talking') ORDER BY id LIMIT 1`, customerID, id, key, in.SizeSqm).Scan(&same)
+		err := tx.QueryRow(ctx, `SELECT code FROM house_listings WHERE `+col+`=$1 AND id <> $2 AND house_key=$3 AND abs(size_sqm - $4) <= 3
+			AND status IN ('pending', 'published', 'folded') AND phase IN ('open', 'talking') ORDER BY id LIMIT 1`, who, id, key, in.SizeSqm).Scan(&same)
 		if err == nil {
 			return nil, ErrD(http.StatusConflict, "HOUSE_REPEAT", "you listed this home already: change that one", map[string]any{"code": same})
 		}
@@ -94,7 +117,7 @@ func (a *App) checkHouse(ctx context.Context, tx pgx.Tx, r HouseRules, cr Commun
 			return nil, err
 		}
 	}
-	out := &houseCheck{words: tc, flags: []string{}, photos: photos, plans: plans}
+	out := &houseCheck{words: tc, flags: []string{}, photos: photos, plans: plans, renders: renders}
 	add := func(f string) {
 		if !slices.Contains(out.flags, f) {
 			out.flags = append(out.flags, f)
@@ -108,28 +131,49 @@ func (a *App) checkHouse(ctx context.Context, tx pgx.Tx, r HouseRules, cr Commun
 	if tc.Held || tc.Rude {
 		add("words")
 	}
-	if w.newbie(r) && w.listed < r.NewHeld {
-		add("new_seller")
+	if w := l.w; w != nil {
+		if w.newbie(r) && w.listed < r.NewHeld {
+			add("new_seller")
+		}
+		if w.level(cr) == "limited" {
+			add("struck")
+		}
 	}
-	if w.level(cr) == "limited" {
-		add("struck")
+	if st := l.st; st != nil {
+		// a new store's first ones (FY31: 新店前 2 套); one not built yet,
+		// and a shop handed over for a fee, always (期房、转让)
+		if st.listed < r.StoreNewHeld {
+			add("new_seller")
+		}
+		if in.Kind == "presale" {
+			add("presale")
+		}
+		if in.BizDeal == "transfer" {
+			add("transfer")
+		}
 	}
 	if place.State() == "strict" {
 		add("strict")
 	}
-	low, err := houseLow(ctx, tx, r, place.ID, id, in, c.Currency)
-	if err != nil {
-		return nil, err
+	if in.Deal != "biz" {
+		// a shop's price is too much its own to say low by the others'
+		low, err := houseLow(ctx, tx, r, place.ID, id, in, c.Currency)
+		if err != nil {
+			return nil, err
+		}
+		if low {
+			add("low_price")
+		}
 	}
-	if low {
-		add("low_price")
-	}
-	n, err := housePhotosElsewhere(ctx, tx, r, customerID, append(tokens, planTokens...))
-	if err != nil {
-		return nil, err
-	}
-	if n >= 1 {
-		add("same_photo")
+	if l.w != nil {
+		// a store's pictures have no hash: the same picture is a person's check
+		n, err := housePhotosElsewhere(ctx, tx, r, l.by.CustomerID, append(tokens, planTokens...))
+		if err != nil {
+			return nil, err
+		}
+		if n >= 1 {
+			add("same_photo")
+		}
 	}
 	return out, nil
 }

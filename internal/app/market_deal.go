@@ -549,6 +549,20 @@ func (a *App) ListingDealOf(ctx context.Context, customerID, threadID, before in
 			out.House); err != nil {
 			return nil, err
 		}
+		if t.BranchID != 0 {
+			// a store's home: the store's brand (homes_store.go)
+			var brand int64
+			if err := a.DB.QueryRow(ctx, `SELECT coalesce(h.brand_id, 0) FROM house_listings h JOIN deal_threads t ON t.house_id = h.id WHERE t.id=$1`, t.ID).
+				Scan(&brand); err != nil {
+				return nil, err
+			}
+			faces, err := brandFaces(ctx, a.DB, []int64{brand})
+			if err != nil {
+				return nil, err
+			}
+			out.Other = faces[brand]
+			return out, nil
+		}
 		faces, err := customerFaces(ctx, a.DB, []int64{other})
 		if err != nil {
 			return nil, err
@@ -592,6 +606,8 @@ type DealRow struct {
 	Open       bool      `json:"open"`
 	Blocked    bool      `json:"blocked"`
 	otherID    int64
+	// otherBrand: a store's home, asked about (homes_store.go)
+	otherBrand int64
 }
 
 // MyDeals are a customer's conversations of listings, buying and selling,
@@ -653,15 +669,26 @@ func (a *App) MyDeals(ctx context.Context, customerID, listingID int64) ([]*Deal
 		}
 	}
 	ids := make([]int64, 0, len(list))
+	var brands []int64
 	for _, d := range list {
 		ids = append(ids, d.otherID)
+		if d.otherBrand != 0 {
+			brands = append(brands, d.otherBrand)
+		}
 	}
 	faces, err := customerFaces(ctx, a.DB, ids)
 	if err != nil {
 		return nil, err
 	}
+	stores, err := brandFaces(ctx, a.DB, brands)
+	if err != nil {
+		return nil, err
+	}
 	for _, d := range list {
 		d.Other = faces[d.otherID]
+		if d.otherBrand != 0 {
+			d.Other = stores[d.otherBrand]
+		}
 	}
 	if list == nil {
 		list = []*DealRow{}
@@ -679,6 +706,10 @@ func (a *App) BlockListingDeal(ctx context.Context, customerID, threadID int64, 
 	}
 	if err := a.BlockDeal(ctx, DealParty{CustomerID: customerID}, threadID, on); err != nil {
 		return err
+	}
+	if t.BranchID != 0 {
+		// a store's home: the conversation only (no customer to block)
+		return nil
 	}
 	other := t.SellerID
 	if other == customerID {

@@ -23386,5 +23386,7 @@
  "tg.ad.rp.thanks":"Merci : la plateforme va l’examiner.",
  "tg.ad.rp.pick":"Choisissez une raison",
  "tg.ad.rp.old":"Cette publicité a été affichée il y a trop longtemps : rechargez la page et signalez-la à nouveau",
- "tg.e.TG_REPORTED":"Vous avez déjà signalé cette publicité aujourd’hui"
+ "tg.e.TG_REPORTED":"Vous avez déjà signalé cette publicité aujourd’hui",
+ "rp.p.house.write":"Logements",
+ "rp.d.house.write":"Publier des logements dans « Logements », répondre à ceux qui demandent, voir leurs chiffres, saisir les numéros de licence"
 }

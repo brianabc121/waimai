@@ -218,7 +218,7 @@ func (s *Server) renewHome(c *gin.Context) {
 
 func (s *Server) adminHomes(c *gin.Context) {
 	list, err := s.App.AdminHouses(c, app.AdminHouseQuery{Status: c.Query("status"), Country: c.Query("country"), Q: app.SearchText(c.Query("q"), 60),
-		CustomerID: queryInt(c, "customer"), Offset: offsetOf(c)})
+		CustomerID: queryInt(c, "customer"), BranchID: queryInt(c, "store"), Offset: offsetOf(c)})
 	reply(c, gin.H{"homes": list}, err)
 }
 

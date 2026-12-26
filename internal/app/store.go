@@ -136,6 +136,11 @@ type Branch struct {
 // §4.3): it sells nothing, is in no mall and never opens.
 func (b *Branch) HireOnly() bool { return slices.Contains(b.ServiceModes, "hire") }
 
+// HomesOnly says the store only lists homes, a real estate agent's
+// (docs/HOMES_DESIGN.md FY55): like one that only hires, it sells nothing,
+// is in no mall and never opens.
+func (b *Branch) HomesOnly() bool { return slices.Contains(b.ServiceModes, "homes") }
+
 var errOpeningSoon = Err(http.StatusConflict, "STORE_OPENING_SOON", "this store is opening soon and does not take orders yet")
 
 var errStoreClosed = Err(http.StatusConflict, "STORE_CLOSED", "the store is not taking orders right now")
