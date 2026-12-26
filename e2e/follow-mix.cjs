@@ -95,17 +95,26 @@ expect(here && here.slug, `Makati has an address in the plaza: ${JSON.stringify(
 const herePath = `/plaza/ph/${here.slug}`
 step(`customers may write in Makati (#${makati.id}) and in a second city 150 km north (#${qc})`)
 
-// ---- who writes: Bob twice in the other city, Dan twice in Makati ----
+// ---- who writes: Bob twice in the other city; Dan, Wei and Fang three times each in Makati ----
+// (nine of the city's own by three people: a batch of ten is then the city's
+// own and one of Bob's, whatever else the city has. On a new database the
+// city had four posts and the batch was those and both of Bob's.)
 let wrote = 0
-const write = (who, body, plaza) => api(who.p, 'POST', '/customer/posts', { body: `${body} e2e${stamp}-${++wrote}`, photos: [], topic: 'show', order_no: '', items: [], plaza_id: plaza, anyway: true })
+const write = (who, body, plaza) => api(who.p, 'POST', '/customer/posts', { body: `${body} e2e${stamp}第${++wrote}条`, photos: [], topic: 'show', order_no: '', items: [], plaza_id: plaza, anyway: true })
 const bob = await customer(phoneSize, `阿波${stamp}`)
 const dan = await customer(phoneSize, `阿丹${stamp}`)
+const wei = await customer(phoneSize, `阿伟${stamp}`)
+const fang = await customer(phoneSize, `阿芳${stamp}`)
 const bobOld = await write(bob, '阿波在奎松写的第一条', qc)
-await write(dan, '阿丹在马卡蒂写的第一条', makati.id)
-await write(dan, '阿丹在马卡蒂写的第二条', makati.id)
+for (const nth of ['一', '二', '三']) {
+  for (const [who, name] of [[dan, '阿丹'], [wei, '阿伟'], [fang, '阿芳']]) {
+    const own = await write(who, `${name}在马卡蒂写的第${nth}条`, makati.id)
+    expect(own.status === 'published', `${name}'s post is out: ${own.status}`)
+  }
+}
 const bobNew = await write(bob, '阿波在奎松写的第二条', qc)
 expect(bobOld.status === 'published' && bobNew.status === 'published', `Bob's posts are out: ${bobOld.status}, ${bobNew.status}`)
-step('Bob writes two posts in the other city, Dan two in Makati')
+step('Bob writes two posts in the other city; Dan, Wei and Fang three each in Makati')
 
 // ---- Ann reads Makati: nothing of Bob's ----
 const ann = await customer(phoneSize, `安安${stamp}`)
@@ -139,13 +148,15 @@ await ann.p.waitForFunction(([sel]) => /已关注/.test(document.querySelector(s
 step(`a search for "${bob.name}" finds Bob under 用户; Ann follows him there`)
 
 // ---- now his newest is in Makati's 推荐, marked ----
+// The order is asked of the server (the cards are put in columns), ten at a
+// time, and before the page is read again: what a reader saw twice is not
+// recommended for a while, and the page is about to show these a second time.
+const firstTen = (await api(ann.p, 'GET', `/plaza/${makati.id}/feed?tab=rec`)).posts.map(x => x.id)
 await makatiFeed(ann.p)
 const mixed = ann.p.locator(card(bobNew.id))
 await mixed.waitFor()
 expect(await mixed.locator(tid('card-followed')).innerText() === '关注', 'Bob\'s post is marked "关注"')
 expect(await mixed.getAttribute('data-far') === '1' && await mixed.locator(tid('card-where')).count() === 0, 'it is from past the city, and more than 100 km away does not say where it is')
-// (the cards are put in columns: asked of the server for their order, ten at a time)
-const firstTen = (await api(ann.p, 'GET', `/plaza/${makati.id}/feed?tab=rec`)).posts.map(x => x.id)
 expect(firstTen.length === 10 && firstTen.includes(bobNew.id) && !firstTen.includes(bobOld.id), `of one account one in ten: his newest is among the first ten and his older post is not: ${firstTen}`)
 expect([2, 5].includes(firstTen.indexOf(bobNew.id)), `a followed account's post from afar is the third or the sixth: ${firstTen.indexOf(bobNew.id) + 1}`)
 await ann.p.waitForSelector(tid('plaza-follow-fresh'))
