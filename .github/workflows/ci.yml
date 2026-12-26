@@ -285,7 +285,7 @@ jobs:
       - name: The scripts of group ${{ matrix.group }} (e2e/ci.txt)
         run: e2e/ci-run.sh ${{ matrix.group }}
       - if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: e2e-failure-${{ matrix.group }}
           path: |
@@ -296,7 +296,7 @@ jobs:
       # the store templates' report (e2e/theme_check.cjs): the screenshot wall,
       # the findings and the quality scores, kept whether it passed or not
       - if: always() && hashFiles('e2e/shots/theme-report/theme-report.json') != ''
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: theme-report
           path: e2e/shots/theme-report
