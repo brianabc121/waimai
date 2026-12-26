@@ -50,18 +50,16 @@ async function send(a: ModAction) {
   <PlazaPage channel="feed" :title="t('fd.me_title')" back="/me" :open="false" narrow tab="me">
     <MeIntro :title="t('mi.community')" :sub="t('mi.community_sub')" icon="M8.5 4h7v3h-7zM8.5 5.5H5.5v15h13v-15h-3M8.5 11.5h7M8.5 15h4.5" />
     <div v-if="error" class="banner bad" data-testid="community-error">{{ error }}</div>
-    <div v-if="heat?.on" class="card heat" data-testid="my-heat">
+    <div v-if="heat" class="card heat" data-testid="my-heat">
       <b>🔥 {{ t('fd.ht.title') }}</b>
-      <p class="small muted">{{ t('fd.ht.sub', { days: heat.days }) }}<template v-if="heat.far"> {{ t('fd.ht.far_sub') }}</template></p>
-      <p v-if="heat.far && !heat.far_ok" class="small off" data-testid="my-heat-off">{{ t('fd.ht.off_hint') }} <router-link to="/me/privacy">{{ t('fd.ht.off_go') }}</router-link></p>
+      <p class="small muted">{{ t('fd.ht.sub', { days: heat.days }) }} {{ t('fd.ht.far_sub') }}</p>
+      <p v-if="!heat.far_ok" class="small off" data-testid="my-heat-off">{{ t('fd.ht.off_hint') }} <router-link to="/me/privacy">{{ t('fd.ht.off_go') }}</router-link></p>
       <p v-if="!heat.posts.length" class="small muted" data-testid="my-heat-none">{{ t('fd.ht.none') }}</p>
       <router-link v-for="p in heat.posts" :key="p.id" :to="'/p/' + p.id" class="hp" data-testid="my-heat-post" :data-id="p.id" :data-heat="p.heat">
         <img v-small="80" v-if="p.thumb" :src="p.thumb" alt="" />
         <span class="tx"><span class="bd">{{ p.body }}</span><small class="muted">{{ day(p.at) }} · {{ t('fd.ht.nums', { likes: p.likes, comments: p.comments }) }}</small>
-          <template v-if="heat.far">
-            <small class="rc" :class="{ far: (p.city_n ?? 0) > 0 || p.all }" data-testid="my-heat-reach" :data-tier="p.tier ?? 0" :data-cities="p.city_n ?? 0">{{ reachWords(p).where }}</small>
-            <small v-if="reachWords(p).note" class="rn" :class="{ stay: !!p.stay }" data-testid="my-heat-note" :data-stay="p.stay || undefined">{{ reachWords(p).note }}</small>
-          </template></span>
+          <small class="rc" :class="{ far: (p.city_n ?? 0) > 0 || p.all }" data-testid="my-heat-reach" :data-tier="p.tier ?? 0" :data-cities="p.city_n ?? 0">{{ reachWords(p).where }}</small>
+          <small v-if="reachWords(p).note" class="rn" :class="{ stay: !!p.stay }" data-testid="my-heat-note" :data-stay="p.stay || undefined">{{ reachWords(p).note }}</small></span>
         <b class="n">{{ t('fd.ht.heat', { n: p.heat }) }}</b>
       </router-link>
     </div>

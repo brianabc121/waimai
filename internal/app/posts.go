@@ -1439,8 +1439,6 @@ type StorePostList struct {
 	AIWrite bool `json:"ai_write"`
 	// Reach: where its posts show in the plaza (PLAZA_RADIUS_DESIGN §12)
 	Reach *PlazaReach `json:"reach"`
-	// Heat: the platform works out the heat of posts in the plaza (PLAZA_HEAT_DESIGN §8)
-	Heat bool `json:"heat"`
 	// Fans: who follows the store, and how many came since it last looked
 	// (docs/FOLLOW_DESIGN.md GS63, GS75)
 	Fans *StoreFansNote `json:"fans"`
@@ -1588,11 +1586,10 @@ func (a *App) StorePosts(ctx context.Context, branchID, brandID int64, status st
 	if err != nil {
 		return nil, err
 	}
-	heats, on, err := a.postHeats(ctx, ids)
+	heats, err := a.postHeats(ctx, ids)
 	if err != nil {
 		return nil, err
 	}
-	out.Heat = on
 	for i := range out.Posts {
 		out.Posts[i].Stats = stats[out.Posts[i].ID]
 		out.Posts[i].Heat = heats[out.Posts[i].ID]

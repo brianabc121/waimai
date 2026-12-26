@@ -72,10 +72,12 @@ type HeatCountry struct {
 }
 
 // HeatRules are the platform's numbers of the heat (§9.1).
+//
+// There is no switch over them (brian, 2026-12-26: "不需要设置开关，外地热门
+// 也需要推送给用户"): the heat is always worked out and a hot post is always
+// read further away. What keeps one post at home is finer: its writer's own
+// switch, its topic, a city that takes none from afar, the platform's hand.
 type HeatRules struct {
-	// Mode: off (nothing is worked out), watch (the heat is worked out and
-	// shown, nothing is read further away), on (the second part)
-	Mode string `json:"mode"`
 	// Points: what one person is worth for each kind, and what each point of
 	// the reports not yet decided takes off (a number below 0)
 	Points map[string]float64 `json:"points"`
@@ -150,7 +152,6 @@ func (r HeatRules) sources(to string) []string {
 
 func defaultHeatRules() HeatRules {
 	return HeatRules{
-		Mode:       "watch",
 		Points:     map[string]float64{"like": 1, "comment": 3, "share": 2, "open": 0.2, heatReport: -10},
 		WindowDays: 7, NewFactor: 0.5,
 		Tiers:  []HeatTier{{Heat: 100, Km: 100, Gate: "auto"}, {Heat: 300, Km: 300, Gate: "auto"}, {Heat: 1000, Km: 1000, Gate: "review"}},
@@ -164,9 +165,6 @@ func defaultHeatRules() HeatRules {
 
 // check says whether the numbers can be saved.
 func (r HeatRules) check() error {
-	if !slices.Contains([]string{"off", "watch", "on"}, r.Mode) {
-		return ErrValidation("unknown switch")
-	}
 	if len(r.Points) != len(heatKinds)+1 {
 		return ErrValidation("the points of the heat are those of likes, comments, shares, opens and reports")
 	}
@@ -328,7 +326,6 @@ func heatDiff(old, r HeatRules) []HeatDiff {
 			out = append(out, HeatDiff{k, from, to})
 		}
 	}
-	add("mode", old.Mode, r.Mode)
 	for _, k := range append(slices.Clone(heatKinds), heatReport) {
 		add("points."+k, old.Points[k], r.Points[k])
 	}

@@ -74,7 +74,7 @@ const sum = computed(() => cities.value.reduce((s, x) => ({ views: s.views + x.v
           <router-link to="/admin/community" class="go">{{ t('cy.ov.q_go') }} ›</router-link>
         </p>
         <!-- hot posts read past their city now, and those that wait for the platform (docs/PLAZA_HEAT_DESIGN.md §9.4) -->
-        <p v-if="data.heat?.on" class="qnow" data-testid="cyo-heat" :data-far="data.heat.far" :data-waiting="data.heat.waiting">
+        <p v-if="data.heat" class="qnow" data-testid="cyo-heat" :data-far="data.heat.far" :data-waiting="data.heat.waiting">
           <span>{{ t('cy.ov.heat_far', { n: data.heat.far }) }}</span>
           <span :class="{ p1: data.heat.waiting > 0 }">{{ t('cy.ov.heat_wait', { n: data.heat.waiting }) }}</span>
           <router-link to="/admin/community/heat" class="go">{{ t('cy.ov.heat_go') }} ›</router-link>

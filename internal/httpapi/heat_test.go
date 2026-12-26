@@ -23,21 +23,22 @@ func TestHeatOverHTTP(t *testing.T) {
 
 	page := admin.want(200, "", "GET", "/admin/community/heat/rules", nil)
 	rules := page["defaults"].(map[string]any)
-	if rules["mode"] != "watch" || len(rules["tiers"].([]any)) != 3 || rules["points"].(map[string]any)["comment"].(float64) != 3 {
+	if _, has := rules["mode"]; has || len(rules["tiers"].([]any)) != 3 || rules["points"].(map[string]any)["comment"].(float64) != 3 {
 		t.Fatalf("the defaults: %v", rules)
 	}
 	t.Cleanup(func() {
-		rules["mode"], rules["window_days"] = "watch", 7
+		rules["window_days"] = 7
 		admin.want(200, "", "PUT", "/admin/community/heat/rules", rules)
 	})
 	if rules["far_max"].(float64) != 2 || rules["hot_tab"] != true || rules["gamed_days"].(float64) != 30 {
 		t.Fatalf("the defaults of reading further away: %v", rules)
 	}
-	// reading further away can be switched on; "试算" takes any switch
-	rules["mode"] = "on"
-	if saved := admin.want(200, "", "PUT", "/admin/community/heat/rules", rules); saved["mode"] != "on" {
-		t.Fatalf("switched on: %v", saved)
+	// there is no switch over the rules: one sent along is not kept
+	rules["mode"] = "off"
+	if saved := admin.want(200, "", "PUT", "/admin/community/heat/rules", rules); saved["mode"] != nil {
+		t.Fatalf("a switch was kept: %v", saved)
 	}
+	delete(rules, "mode")
 	rules["far_max"] = 4
 	admin.want(422, "VALIDATION", "PUT", "/admin/community/heat/rules", rules)
 	rules["far_max"] = 2
@@ -45,7 +46,6 @@ func TestHeatOverHTTP(t *testing.T) {
 	if try["days"].(float64) != 30 || len(try["bands"].([]any)) != 6 || len(try["alts"].([]any)) != 3 {
 		t.Fatalf("试算: %v", try)
 	}
-	rules["mode"] = "watch"
 	rules["window_days"] = 99
 	admin.want(422, "VALIDATION", "POST", "/admin/community/heat/try", rules)
 	rules["window_days"] = 14
@@ -160,8 +160,10 @@ func TestHeatOverHTTP(t *testing.T) {
 		t.Fatalf("it breaks no rule: %v", found)
 	}
 	over := admin.want(200, "", "GET", "/admin/community/overview", nil)
-	if h, ok := over["heat"].(map[string]any); !ok || h["on"] != false || h["far"].(float64) != 0 || h["waiting"].(float64) != 0 {
-		t.Fatalf("the overview while only watched: %v", over["heat"])
+	// always there (no switch says whether): how many are read past their
+	// city and how many wait, whatever other tests left in the plaza
+	if h, ok := over["heat"].(map[string]any); !ok || h["on"] != nil || h["far"] == nil || h["waiting"] == nil {
+		t.Fatalf("the overview: %v", over["heat"])
 	}
 	if q := admin.want(200, "", "GET", "/admin/community/queue", nil); q["counts"].(map[string]any)["heat_wait"] == nil {
 		t.Fatalf("the menu's number: %v", q["counts"])
@@ -170,7 +172,7 @@ func TestHeatOverHTTP(t *testing.T) {
 	// the writer's own
 	anon.want(403, "PHONE_NOT_VERIFIED", "GET", "/customer/community/heat", nil)
 	mine := ann.want(200, "", "GET", "/customer/community/heat", nil)
-	if mine["on"] != true || len(mine["posts"].([]any)) != 0 || mine["days"].(float64) != 14 {
+	if mine["on"] != nil || mine["far_ok"] != true || len(mine["posts"].([]any)) != 0 || mine["days"].(float64) != 14 {
 		t.Fatalf("my heat: %v", mine)
 	}
 	// a share is a mark like the others

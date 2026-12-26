@@ -82,7 +82,7 @@ export interface StorePostWeek { posts: number; likes: number; comments: number;
 // reach: where its posts show in the plaza, or that the store is not on the map (PLAZA_RADIUS_DESIGN §12)
 export interface PlazaReach { city: string; radius_km: number; located: boolean }
 // fans: who follows the store, and how many came since it last read its list (GS63, GS75)
-export interface StorePostList { posts: FeedPost[]; more: boolean; new_comments: number; week: StorePostWeek; last_week: StorePostWeek; ai_write: boolean; reach?: PlazaReach | null; heat?: boolean
+export interface StorePostList { posts: FeedPost[]; more: boolean; new_comments: number; week: StorePostWeek; last_week: StorePostWeek; ai_write: boolean; reach?: PlazaReach | null
   fans?: { followers: number; new: number } | null }
 // the line on the orders page (§5.1): no post yet, or none for some days
 export interface PostNudge { kind: '' | 'first' | 'quiet'; days?: number; new?: boolean }
@@ -136,14 +136,13 @@ export const report = (kind: 'post' | 'comment' | 'news_comment', id: number, re
 export const myCommunity = () => get<CommunityMe>('/customer/community')
 export const joinCommunity = (nickname: string, ageMin = 0) => post<CommunityMe>('/customer/community/join', { age_ok: true, rules_ok: true, nickname, age_min: ageMin })
 export const myActions = () => get<{ actions: ModAction[] }>('/customer/community/actions')
-// the heat of my posts in the plaza (docs/PLAZA_HEAT_DESIGN.md §8); on: the platform works it out
-// far: hot posts are read in cities further away, and then of each post: the
+// the heat of my posts in the plaza (docs/PLAZA_HEAT_DESIGN.md §8); of each post: the
 // tier its heat reached, the heat missing to the next, its own city, the
 // first cities that read it from afar (city_n of them; all: its whole
 // country; pick: by the platform's hand), and why it stays in its city
 export interface MyHeatPost { id: number; body: string; thumb?: string; at: string; heat: number; likes: number; comments: number
   tier?: number; next?: number; home?: string; cities?: string[]; city_n?: number; all?: boolean; pick?: boolean; stay?: HeatStay }
-export interface MyHeat { on: boolean; posts: MyHeatPost[]; points: Record<string, number>; days: number; far: boolean; far_ok: boolean }
+export interface MyHeat { posts: MyHeatPost[]; points: Record<string, number>; days: number; far_ok: boolean }
 export const myHeat = () => get<MyHeat>('/customer/community/heat')
 export const appealMine = (id: number, text: string) => post(`/customer/community/actions/${id}/appeal`, { text })
 export const avatarOf = (f: PostFace) => f.kind === 'brand' ? f.logo ?? '' : f.avatar && f.handle ? `/api/v1/people/${f.handle}/avatar` : ''

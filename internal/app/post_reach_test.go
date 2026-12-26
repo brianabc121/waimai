@@ -16,12 +16,11 @@ import (
 // cities 1.35°, 3.15° and 9.5° north of home are 150, 351 and 1058 km off:
 // with their own 100 km, in reach of the tiers' 100, 300 and 1000 km.
 
-// reachOn switches reading further away on, a comment worth 20.
+// reachOn makes a comment worth 20 and lets the tests' writers post freely.
 func reachOn(t *testing.T, mod func(*app.HeatRules)) app.HeatRules {
 	t.Helper()
 	communityRules(t, func(r *app.CommunityRules) { r.PostGapMinutes, r.NewHeld, r.Normal.Posts, r.New.Posts = 0, 0, 50, 50 })
 	return heatRules(t, func(r *app.HeatRules) {
-		r.Mode = "on"
 		r.Points["comment"] = 20
 		if mod != nil {
 			mod(r)
@@ -206,7 +205,7 @@ func TestReachTiers(t *testing.T) {
 	}
 	mine, err := testApp.MyHeatOf(ctx, writer)
 	noErr(t, err)
-	if !mine.Far || !mine.FarOK || len(mine.Posts) != 1 || mine.Posts[0].Tier != 1 || mine.Posts[0].Next != 180 || mine.Posts[0].CityN < 1 ||
+	if !mine.FarOK || len(mine.Posts) != 1 || mine.Posts[0].Tier != 1 || mine.Posts[0].Next != 180 || mine.Posts[0].CityN < 1 ||
 		len(mine.Posts[0].Cities) < 1 || mine.Posts[0].Home == "" || mine.Posts[0].Stay != "" {
 		t.Fatalf("社区记录: %+v", mine)
 	}
@@ -298,21 +297,17 @@ func TestReachTiers(t *testing.T) {
 		t.Fatal("the plaza does not say it has 热门")
 	}
 
-	// only watched again: everything is back at home, the tab is gone
-	heatRules(t, func(r *app.HeatRules) { r.Mode = "watch"; r.Points["comment"] = 20 })
-	if r := reachOf(t, id); r.km != 0 || r.heat != 1020 || r.tier != 3 {
-		t.Fatalf("only watched: %+v", r)
-	}
-	wantReads("only watched", map[int64]bool{home: true, near: false, mid: false, farAway: false})
+	// the tab taken away: the plaza says so, and "热门" lists nothing
+	heatRules(t, func(r *app.HeatRules) { r.HotTab = false; r.Points["comment"] = 20 })
 	page, err = testApp.PlazaFeed(ctx, app.PostViewer{}, home, app.PlazaQuery{Tab: "hot"})
 	noErr(t, err)
 	if page.HotTab || len(page.Posts) != 0 {
-		t.Fatalf("热门 while only watched: %+v", page)
+		t.Fatalf("热门 with the tab taken away: %+v", page)
 	}
-	// on again: what the platform let through still is
-	heatRules(t, func(r *app.HeatRules) { r.Mode = "on"; r.Points["comment"] = 20 })
+	// the rules saved again: what the platform let through still is
+	heatRules(t, func(r *app.HeatRules) { r.Points["comment"] = 20 })
 	if r := reachOf(t, id); r.km != 1000 {
-		t.Fatalf("on again: %+v", r)
+		t.Fatalf("the rules saved again: %+v", r)
 	}
 	// and no new message for a reach the writer knows of
 	if n := heatTold(t, writer, "community.heat_up%"); n != 3 {
@@ -727,7 +722,7 @@ func TestReachWho(t *testing.T) {
 		t.Fatalf("pushed, then changed, after the next run: %+v", r)
 	}
 	// with the rule off a change leaves it where it is
-	heatRules(t, func(r *app.HeatRules) { r.Mode = "on"; r.Points["comment"] = 20; r.EditBack = false })
+	heatRules(t, func(r *app.HeatRules) { r.Points["comment"] = 20; r.EditBack = false })
 	noErr(t, testApp.EditPost(ctx, s.branchID, sp, app.PostIn{Body: "周末全场第二份半价 " + word("s")}))
 	if r := reachNow(t, sp); r.km != 100 {
 		t.Fatalf("changed with the rule off: %+v", r)
@@ -812,7 +807,7 @@ func TestReachMix(t *testing.T) {
 	check("new")
 	check("rec")
 	// none mixed in when the platform says 0: all of them under the line
-	heatRules(t, func(r *app.HeatRules) { r.Mode = "on"; r.Points["comment"] = 20; r.FarMax = 0 })
+	heatRules(t, func(r *app.HeatRules) { r.Points["comment"] = 20; r.FarMax = 0 })
 	list, _ := plazaPosts(t, near, "new")
 	seenOwn := 0
 	for _, f := range list {

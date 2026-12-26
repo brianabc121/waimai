@@ -53,7 +53,6 @@ export interface PersonPage {
 export interface Privacy { visibility: 'all' | 'month' | 'self'; show_city: boolean; show_stores: boolean; search: boolean; shops_see: boolean
   dm: boolean // group mates may write in private (dm.ts)
   far: boolean // their hot posts are read in cities further away (docs/PLAZA_HEAT_DESIGN.md §8)
-  far_on?: boolean // the platform has hot posts read further away: the switch shows
   // following (docs/FOLLOW_DESIGN.md GS66): others may follow them; others may open their lists of
   // following and followers; they may be suggested to others; they are told of new followers
   follow_ok?: boolean; lists_public?: boolean; suggest_ok?: boolean; fans_notify?: boolean; tell_posted?: boolean

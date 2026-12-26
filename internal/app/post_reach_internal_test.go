@@ -85,7 +85,6 @@ func TestPlazaAssembleFar(t *testing.T) {
 // How far a post is read, case by case (§6, §10).
 func TestHeatReach(t *testing.T) {
 	r := defaultHeatRules()
-	r.Mode = "on"
 	now := time.Date(2026, 12, 24, 12, 0, 0, 0, time.UTC)
 	ago := func(d time.Duration) *time.Time { x := now.Add(-d); return &x }
 	// n whole people commenting, 3 points each; fresh of them new customers
@@ -131,7 +130,6 @@ func TestHeatReach(t *testing.T) {
 		{name: "mostly new, out already, a tier more", s: reachState{Mode: "auto", Km: 100, Sticky: 1}, f: ok, c: counts(260, 200, 0), km: 100, sticky: 2, wait: "new"},
 		{name: "mostly new, let through", s: reachState{Mode: "auto", OkKm: 100}, f: ok, c: counts(80, 60, 0), km: 100, sticky: 1},
 		{name: "mostly new, the rule off", rules: func(r *HeatRules) { r.NewShare = 0 }, s: reachState{Mode: "auto"}, f: ok, c: counts(80, 60, 0), km: 100, sticky: 1},
-		{name: "only watched", rules: func(r *HeatRules) { r.Mode = "watch" }, s: reachState{Mode: "auto", Km: 100, Sticky: 1}, f: ok, c: counts(34, 0, 0), sticky: 1},
 		{name: "the whole country", rules: func(r *HeatRules) { r.Tiers = []HeatTier{{Heat: 50, All: true, Gate: "auto"}} }, s: reachState{Mode: "auto"}, f: ok, c: counts(34, 0, 0), km: heatAllKm, sticky: 1},
 		{name: "a tier taken away", rules: func(r *HeatRules) { r.Tiers = r.Tiers[:1] }, s: reachState{Mode: "auto", Km: 300, Sticky: 2}, f: ok, c: counts(100, 0, 0), km: 100, sticky: 1},
 		// a tier moved further out while the post is read: it waits for the
