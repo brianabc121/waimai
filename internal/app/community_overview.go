@@ -158,9 +158,9 @@ func (a *App) CommunityOverview(ctx context.Context, month string) (*CommunityOv
 	}
 	c := &out.Counts
 	if err := a.DB.QueryRow(ctx, `SELECT
-		(SELECT count(*) FROM posts WHERE author='customer' AND created_at >= $1 AND created_at < $2),
+		(SELECT count(*) FROM posts WHERE author='customer' AND created_at >= $1 AND created_at < $2 AND `+opsOut("posts.customer_id")+`),
 		(SELECT count(*) FROM posts WHERE author='brand' AND yp_id IS NULL AND created_at >= $1 AND created_at < $2),
-		(SELECT count(*) FROM post_comments WHERE created_at >= $1 AND created_at < $2),
+		(SELECT count(*) FROM post_comments WHERE created_at >= $1 AND created_at < $2 AND `+opsOut("post_comments.customer_id")+`),
 		(SELECT count(*) FROM content_reports WHERE created_at >= $1 AND created_at < $2),
 		(SELECT count(*) FROM moderation_cases WHERE opened_at >= $1 AND opened_at < $2),
 		(SELECT count(*) FROM moderation_cases WHERE status='closed' AND closed_at >= $1 AND closed_at < $2),

@@ -191,6 +191,9 @@ type PersonCard struct {
 	// Follow: their followers and the follow button (docs/FOLLOW_DESIGN.md
 	// GS51); nil on a card that shows nothing
 	Follow *PersonFollow `json:"follow,omitempty"`
+	// Ops: "河马平台的运营账号" on the card of one, whatever its label shows
+	// (docs/OPS_API_DESIGN.md YY12a, YY13)
+	Ops *OpsProfile `json:"ops,omitempty"`
 }
 
 // PersonCardOf is a customer's card as the reader may see it. groupID is
@@ -202,6 +205,9 @@ func (a *App) PersonCardOf(ctx context.Context, v PostViewer, handle string, gro
 	}
 	out := &PersonCard{Handle: handle, Name: s.face.Name, Avatar: s.face.Avatar, Lv: s.face.Lv, Bio: s.bio, Cover: s.cover, Thumbs: []MomentThumb{},
 		Hidden: s.hidden, Blocked: s.blocked, Mine: s.mine}
+	if out.Ops, err = opsProfileOf(ctx, a.DB, s); err != nil {
+		return nil, err
+	}
 	if groupID > 0 && v.CustomerID != 0 {
 		var reader bool
 		if err := a.DB.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM chat_group_members WHERE group_id=$1 AND customer_id=$2 AND left_at IS NULL),

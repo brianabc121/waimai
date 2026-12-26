@@ -1035,7 +1035,8 @@ func (a *App) checkPlace(ctx context.Context, tx pgx.Tx, rules CommunityRules, w
 	if customers && p.Mode != "open" {
 		return nil, errPlazaStores
 	}
-	if p.PhonePrefix != "" && !strings.HasPrefix(w.phone, p.PhonePrefix) {
+	// the platform's accounts have no phone: the rule of the country's numbers is not theirs (docs/OPS_API_DESIGN.md YY13)
+	if p.PhonePrefix != "" && !w.ops && !strings.HasPrefix(w.phone, p.PhonePrefix) {
 		return nil, errPlazaPhone(p.PhonePrefix)
 	}
 	if need := max(rules.AgeMin, p.AgeMin); w.ageMin < need {
