@@ -185,7 +185,7 @@ async function copyLink() { try { await navigator.clipboard.writeText(link()); c
 // owner ticks them; the side menu follows. A merchant that only hires opens
 // ordering from its own bar instead.
 const modes = ref<string[]>([]), modesBusy = ref(false), modesSaved = ref(false)
-const showModes = computed(() => isOwner() && !currentRole()?.hire_only)
+const showModes = computed(() => isOwner() && !currentRole()?.hire_only && !currentRole()?.homes_only)
 function toggleMode(m: string) { modesSaved.value = false; modes.value = modes.value.includes(m) ? modes.value.filter(x => x !== m) : [...modes.value, m] }
 async function saveModes() {
   modesBusy.value = true; error.value = ''

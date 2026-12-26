@@ -103,12 +103,15 @@ type HouseCard struct {
 	furnish    string
 	pets, cook string
 	fees       HouseFees
+	// a shop's: on the street, may serve food
+	frontage, foodOK *bool
 }
 
 const houseCardCols = `h.id, h.code, h.deal, h.kind, h.title, h.price, h.currency, h.was_price, h.advance_months, h.deposit_months, h.beds, h.baths,
 	h.size_sqm, h.floor_band, h.building, h.tower, h.area, h.photos, jsonb_array_length(h.plans) > 0, h.videos, h.phase, h.move_in,
 	coalesce(h.first_published_at, h.created_at), h.updated_at, h.shown_lat, h.shown_lng, h.customer_id, h.role, h.langs, h.furnish, h.pets,
-	h.cook, h.fees, coalesce(h.branch_id, 0), coalesce(h.brand_id, 0), coalesce(h.agent_user_id, 0), h.biz_deal, h.transfer_fee`
+	h.cook, h.fees, coalesce(h.branch_id, 0), coalesce(h.brand_id, 0), coalesce(h.agent_user_id, 0), h.biz_deal, h.transfer_fee,
+	h.frontage, h.food_ok`
 
 func scanHouseCard(r pgx.CollectableRow) (*HouseCard, error) { return scanHouseCardWith(r) }
 
@@ -120,7 +123,7 @@ func scanHouseCardWith(r pgx.CollectableRow, more ...any) (*HouseCard, error) {
 	dest := []any{&c.id, &c.Code, &c.Deal, &c.Kind, &c.Title, &c.Price, &c.Currency, &c.WasPrice, &c.Advance, &c.Deposit, &c.Beds, &c.Baths,
 		&c.SizeSqm, &c.FloorBand, &c.Building, &c.Tower, &c.Area, &photos, &c.Plans, &videos, &c.Phase, &c.MoveIn, &c.FirstAt, &c.UpdatedAt,
 		&c.shown[0], &c.shown[1], &customer, &c.Lister.Role, &c.langs, &c.furnish, &c.pets, &c.cook, &fees,
-		&c.Lister.branch, &c.Lister.brand, &c.Lister.agent, &c.BizDeal, &c.TransferFee}
+		&c.Lister.branch, &c.Lister.brand, &c.Lister.agent, &c.BizDeal, &c.TransferFee, &c.frontage, &c.foodOK}
 	if err := r.Scan(append(dest, more...)...); err != nil {
 		return nil, err
 	}
@@ -154,18 +157,28 @@ func scanHouseCardWith(r pgx.CollectableRow, more ...any) (*HouseCard, error) {
 	return c, nil
 }
 
-// tag picks the card's four marks (FY4).
+// tag picks the card's four marks (FY4): a shop's are of a shop (FY17); a
+// store's people, not a landlord, speak Chinese.
 func (c *HouseCard) tag() {
 	add := func(t string, on bool) {
 		if on && len(c.Tags) < 4 {
 			c.Tags = append(c.Tags, t)
 		}
 	}
-	add("furnished", c.furnish == "full")
-	add("pets", c.pets == "yes")
-	add("cook", c.cook == "fire" || c.cook == "electric")
-	add("move_now", c.MoveIn == nil || !c.MoveIn.After(time.Now()))
-	add("zh", slices.Contains(c.langs, "zh"))
+	if c.Deal == "biz" {
+		add("frontage", c.frontage != nil && *c.frontage)
+		add("food", c.foodOK != nil && *c.foodOK)
+	} else {
+		add("furnished", c.furnish == "full")
+		add("pets", c.pets == "yes")
+		add("cook", c.cook == "fire" || c.cook == "electric")
+		add("move_now", c.Kind != "presale" && (c.MoveIn == nil || !c.MoveIn.After(time.Now())))
+	}
+	if c.Lister.Kind == "store" {
+		add("zh_store", slices.Contains(c.langs, "zh"))
+	} else {
+		add("zh", slices.Contains(c.langs, "zh"))
+	}
 }
 
 // dressHouses fills in who listed them, and their first videos that are out.
