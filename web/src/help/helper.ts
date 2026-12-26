@@ -123,7 +123,7 @@ export function setSide(side: Side | '') {
   helper.cat = null
   helper.panel = false
   if (!side) return
-  if (catWanted) void loadCat()
+  if (fetchCat) void loadCat()
   if (side === 'customer' && !customer.loaded) void loadCustomer().catch(() => null)
   void loadPrefs()
 }
@@ -131,17 +131,17 @@ watch(() => [customer.verified, session.user?.id], () => { if (helper.side) void
 
 // the side's catalog is fetched the first time something needs it (the panel,
 // a walk, HelperRoot at all), not with the button: the first visit to a page
-// downloads only the button (docs/HELPER_DESIGN.md 18.1)
-let catWanted = false
-export function wantCat() {
-  catWanted = true
+// downloads only the button (docs/HELPER_DESIGN.md 18.1). HelperRoot hands over
+// how (catalog.ts comes with it), so the first screen has none of it.
+let fetchCat: ((side: Side) => Promise<Catalog | null>) | null = null
+export function wantCat(get: (side: Side) => Promise<Catalog | null>) {
+  fetchCat = get
   void loadCat()
 }
 async function loadCat() {
   const side = helper.side
-  if (!side || helper.cat) return
-  const { catalog } = await import('./catalog')
-  const c = await catalog(side)
+  if (!side || helper.cat || !fetchCat) return
+  const c = await fetchCat(side)
   if (helper.side === side) helper.cat = c
 }
 
