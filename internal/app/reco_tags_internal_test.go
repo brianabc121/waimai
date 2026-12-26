@@ -207,7 +207,7 @@ func TestSeenScope(t *testing.T) {
 		{"no point: the country", z, 2, "XA", nil, "country"},
 		{"across a border, however near", z, 2, "XB", &LatLng{10.1, 120}, "world"},
 	} {
-		if got := seenScope(c.z, c.plaza, c.country, c.at); got != c.want {
+		if got := seenScope(c.z, c.plaza, c.country, c.at, 300); got != c.want {
 			t.Errorf("%s: %q, want %q", c.name, got, c.want)
 		}
 	}

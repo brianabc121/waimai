@@ -5,14 +5,23 @@
 // feebar.test.mjs, the change's in changesplit.test.mjs.
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { blank, blanks, firstPush, handDays, pushKms, tiersOf } from '../src/views/admin/community/heatForm.ts'
+import { blank, blanks, handDays, pushKms, pushOf, pushValue, tierBoxes, tierStart, tiersOf } from '../src/views/admin/community/heatForm.ts'
 import { cleanLook, filledLook, lookChanges, sameLook } from '../src/views/themes/themeLook.ts'
 import { typedNumber } from '../src/dial.ts'
 import { isPrivatePage } from '../src/privatePage.ts'
 
-const tiers = [{ heat: 0, km: 5, gate: 'auto' }, { heat: 40, km: 30, gate: 'auto' }, { heat: 90, km: 0, all: true, gate: 'review' }]
+// 热度 2.0 (docs/PLAZA_RECO_DESIGN.md §7.4): 周边 · 全国 · 各地, the first two
+// worked out every night, the last at a heat the platform wrote
+const tiers = [
+  { scope: 'km', km: 300, auto: true, pct: 15, floor: 30, people: 10, gate: 'auto' },
+  { scope: 'country', auto: true, pct: 5, floor: 80, people: 30, gate: 'auto' },
+  { scope: 'world', heat: 500, people: 100, gate: 'review' },
+]
 const rules = (o = {}) => ({
-  points: { like: 1, comment: 3 }, window_days: 7, new_factor: 0.5, tiers, far_max: 10, new_share: 0.6, gamed_days: 30, countries: {},
+  points: { like: 1, comment: 3 }, half_hours: 48, window_days: 14, new_factor: 0.5, fan_factor: 0.7, far_factor: 1.2,
+  q_min: 0.5, q_max: 2, q_pad: 50, q_views: 30, base_default: 0.2, neg_cap: 30,
+  tiers, near_km: 300, step_views: 50, step_min: 0.5, stop_days: 90, rank_min: 200,
+  far_max: 2, new_share: 60, gamed_days: 30, countries: {},
   surge_people: 0, surge_cold: '', mutual_people: 0, mutual_share: '', ...o,
 })
 
@@ -25,27 +34,44 @@ test('F06…F09b-8: an emptied box is an empty box, not 0', () => {
   assert.equal(blanks(rules({ points: { like: '', comment: 3 } })), 1)
   assert.equal(blanks(rules({ surge_people: 5, mutual_people: 3 })), 2)
   assert.equal(blanks(rules({ surge_people: 5, surge_cold: 2, window_days: '' })), 1)
-  // the tiers too, of a country's own table as well; "the whole country" has no distance to fill in
-  assert.equal(blanks(rules({ tiers: [{ heat: '', km: '', gate: 'auto' }, { heat: 90, km: '', all: true, gate: 'auto' }] })), 2)
-  assert.equal(blanks(rules({ countries: { SG: { tiers: [{ heat: 0, km: '', gate: 'auto' }] } } })), 1)
+  assert.equal(blanks(rules({ half_hours: '', fan_factor: '', q_pad: '', rank_min: '' })), 4)
+  // the tiers too, of a country's own table as well. A tier has the boxes of
+  // what it is: a distance only by km, the night's two numbers or a heat
+  assert.deepEqual(tierBoxes(tiers[0]), [300, 15, 30, 10])
+  assert.deepEqual(tierBoxes(tiers[1]), [5, 80, 30])
+  assert.deepEqual(tierBoxes(tiers[2]), [500, 100])
+  assert.equal(blanks(rules({ tiers: [{ scope: 'km', km: '', heat: '', people: 0, gate: 'auto' }, { scope: 'country', km: '', auto: true, pct: 5, floor: '', heat: '', people: '', gate: 'auto' }] })), 4)
+  assert.equal(blanks(rules({ countries: { SG: { tiers: [{ scope: 'km', km: '', heat: 50, people: 0, gate: 'auto' }] } } })), 1)
 })
 
 test('F06…F09b-6: a post goes by the table of its own country', () => {
-  const sg = [{ heat: 0, km: 3, gate: 'review' }]
+  const sg = [{ scope: 'km', km: 3, heat: 10, people: 0, gate: 'review' }]
   const r = rules({ countries: { SG: { tiers: sg }, MY: {} } })
   assert.equal(tiersOf(r, 'SG'), sg)
   assert.equal(tiersOf(r, 'PH'), tiers)
   assert.equal(tiersOf(r, 'MY'), tiers)
 })
 
-test('F06…F09b-4: a push by hand starts at a distance that is offered', () => {
-  assert.deepEqual(pushKms([...tiers, { heat: 60, km: 30, gate: 'auto' }]), [5, 30])
-  assert.deepEqual(firstPush(tiers), { km: 5, all: false })
-  // the first tier is the whole country: the shortest distance there is
-  assert.deepEqual(firstPush([tiers[2], tiers[1]]), { km: 30, all: false })
-  // no distance at all, or no table: the whole country, which is always there
-  assert.deepEqual(firstPush([tiers[2]]), { km: 0, all: true })
-  assert.deepEqual(firstPush([]), { km: 0, all: true })
+test('F06…F09b-4: a push by hand starts at a choice that is offered', () => {
+  // 周边 is the rules' distance and always there: the table's other distances besides
+  const more = [{ scope: 'km', km: 100, heat: 50, people: 0, gate: 'auto' }, ...tiers, { scope: 'km', km: 100, heat: 60, people: 0, gate: 'auto' }]
+  assert.deepEqual(pushKms(more, 300), [100])
+  assert.deepEqual(pushKms(tiers, 300), [])
+  assert.deepEqual(pushKms(tiers, 200), [300])
+  assert.deepEqual(pushKms([], 300), [])
+  for (const p of [{ scope: 'near', km: 0 }, { scope: 'km', km: 100 }, { scope: 'country', km: 0 }, { scope: 'world', km: 0 }]) {
+    assert.deepEqual(pushOf(pushValue(p)), p)
+  }
+  // anything else is 周边, never a blank
+  for (const v of ['', 'km:', 'km:0', 'km:x', 'moon']) assert.deepEqual(pushOf(v), { scope: 'near', km: 0 })
+})
+
+test('RC21: where a tier starts today', () => {
+  // the night's number; before a night its floor; a tier at a heat its own
+  assert.equal(tierStart(tiers[0], 46), 46)
+  assert.equal(tierStart(tiers[0], undefined), 30)
+  assert.equal(tierStart(tiers[0], 0), 30)
+  assert.equal(tierStart(tiers[2], 310), 500)
 })
 
 test('F06…F09b-3: the last day offered is one the server takes', () => {

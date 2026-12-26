@@ -247,7 +247,7 @@ async function remove() {
         <OpsBadge :tag="p.author.ops" link />
         <i v-if="p.audience === 'groups'" class="gonly" data-testid="post-group-only">{{ t('gh.group_only') }}</i>
         <span class="grow"></span>
-        <FollowButton v-if="followOf" :kind="followOf.kind" :id="followOf.id" :name="nameOf(p.author)" :followed="p.followed" source="post" :slug="slug" menu
+        <FollowButton v-if="followOf" :kind="followOf.kind" :id="followOf.id" :name="nameOf(p.author)" :followed="p.followed" source="post" :post="p.id" :slug="slug" menu
           @change="st => { p.followed = st.followed }" />
         <small v-if="enter && p.no_delivery" class="nodeliv" data-testid="post-no-delivery">{{ t('fo.no_delivery') }}</small>
         <button v-if="(detail || enter) && p.author.slug" type="button" class="btn small enter" data-testid="post-enter" @click="toStore">{{ t('fd.enter_store') }}</button>

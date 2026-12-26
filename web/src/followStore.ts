@@ -20,7 +20,8 @@ extend({
   'cb.fg.toast': ['已关注，店铺送你一张券：{c}', 'Following. The store gave you a coupon: {c}'],
 })
 
-export const followStore = (slug: string, on: boolean, source: FollowSource = '') =>
-  on ? put<FollowState>(`/customer/favorites/${enc(slug)}${source ? `?source=${source}` : ''}`, {}) : del<FollowState>(`/customer/favorites/${enc(slug)}`)
+// post: the post the button is on (a follow from a post counts for its heat)
+export const followStore = (slug: string, on: boolean, source: FollowSource = '', post = 0) =>
+  on ? put<FollowState>(`/customer/favorites/${enc(slug)}${source ? `?source=${source}${source === 'post' && post > 0 ? `&post=${post}` : ''}` : ''}`, {}) : del<FollowState>(`/customer/favorites/${enc(slug)}`)
 // a store's followers, which anyone sees, and whether the reader follows it
 export const storeFollow = (slug: string) => get<StoreFollow>(`/customer/favorites/${enc(slug)}`)

@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"net/http"
 	"slices"
+	"strconv"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -85,14 +87,29 @@ func errFollowLimit(code string, limit int) *Error {
 	return ErrD(http.StatusTooManyRequests, code, "too many follows", map[string]any{"limit": limit})
 }
 
-// followSources are where a follow button is (GS14); anything else is kept as none.
+// followSources are where a follow button is (GS14); anything else is kept
+// as none. A button on a post names it: "post:<its number>".
 var followSources = []string{"page", "post", "card", "store", "brand", "list", "suggest", "search", "link", "mall"}
 
 func followSource(s string) string {
-	if slices.Contains(followSources, s) {
+	if s, _, _ = strings.Cut(s, ":"); slices.Contains(followSources, s) {
 		return s
 	}
 	return ""
+}
+
+// followPost is the post a follow button was pressed on (看完关注了作者: it
+// counts for that post's heat, docs/PLAZA_RECO_DESIGN.md §7.1); 0 for none.
+func followPost(s string) int64 {
+	src, id, ok := strings.Cut(s, ":")
+	if !ok || src != "post" {
+		return 0
+	}
+	n, err := strconv.ParseInt(id, 10, 64)
+	if err != nil || n < 0 {
+		return 0
+	}
+	return n
 }
 
 // FollowState is what a follow button shows after it was pressed.
@@ -288,8 +305,10 @@ func (a *App) FollowPerson(ctx context.Context, customerID int64, handle, source
 		if err := followRoom(ctx, tx, rules, customerID, id, 0); err != nil {
 			return err
 		}
-		if _, err := tx.Exec(ctx, `INSERT INTO customer_follows (follower_id, target_id, source) VALUES ($1,$2,$3) ON CONFLICT DO NOTHING`,
-			customerID, id, followSource(source)); err != nil {
+		// the post it was pressed on is kept when it is one of the person followed
+		if _, err := tx.Exec(ctx, `INSERT INTO customer_follows (follower_id, target_id, source, src_post_id) VALUES ($1,$2,$3,
+				(SELECT p.id FROM posts p WHERE p.id = $4 AND p.author = 'customer' AND p.customer_id = $2)) ON CONFLICT DO NOTHING`,
+			customerID, id, followSource(source), followPost(source)); err != nil {
 			return err
 		}
 		if err := logFollow(ctx, tx, customerID, id, 0, true, followSource(source)); err != nil {
@@ -373,8 +392,11 @@ func (a *App) FollowStore(ctx context.Context, customerID int64, slug, source st
 		if err := followRoom(ctx, tx, rules, customerID, 0, br.ID); err != nil {
 			return err
 		}
-		kept, err := tx.Exec(ctx, `INSERT INTO customer_favorites (customer_id, branch_id, brand_id, source) VALUES ($1,$2,$3,$4)
-			ON CONFLICT DO NOTHING`, customerID, b.ID, br.ID, followSource(source))
+		// the post it was pressed on is kept when it is one of this store (or of its chain)
+		kept, err := tx.Exec(ctx, `INSERT INTO customer_favorites (customer_id, branch_id, brand_id, source, src_post_id) VALUES ($1,$2,$3,$4,
+				(SELECT p.id FROM posts p WHERE p.id = $5 AND p.author = 'brand' AND p.brand_id IN (SELECT x.id FROM brands x
+					WHERE x.id = $3 OR x.chain_brand_id = (SELECT y.chain_brand_id FROM brands y WHERE y.id = $3))))
+			ON CONFLICT DO NOTHING`, customerID, b.ID, br.ID, followSource(source), followPost(source))
 		if err != nil {
 			return err
 		}

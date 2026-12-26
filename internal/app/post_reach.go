@@ -12,19 +12,26 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
-// The second part of the heat (docs/PLAZA_HEAT_DESIGN.md §6–§10): a post
-// whose heat passed a tier of the platform's table is read in the cities
-// whose circle it is no further past than the tier's kilometres
-// (posts.reach_km). The heat's tier counts at once when it rises and after
-// six hours below when it falls; a tier the platform wants to look at waits
-// for it; the platform can hold a post, keep it in its city, push it by
-// hand, or find its heat made up; the writer can keep what they write
-// around their own city. One function works a post's reach out (reach), for
-// the worker and for what the platform does by hand. No money, no balance.
+// The second part of the heat (docs/PLAZA_RECO_DESIGN.md §7.4;
+// docs/PLAZA_HEAT_DESIGN.md §6–§10): a post whose heat passed a tier of the
+// platform's table, with the people the tier asks for behind it, is read
+// further away: in the cities whose circle it is no further past than the
+// tier's kilometres, in its whole country, or abroad too (posts.reach_km).
+// The heat's tier counts at once when it rises and after six hours below
+// when it falls; a tier the platform wants to look at waits for it; each
+// step further is asked of the readers there, and a post they did little
+// with goes back one (RC24); the platform can hold a post, keep it in its
+// city, push it by hand, or find its heat made up; the writer can keep what
+// they write around their own city. One function works a post's reach out
+// (reach), for the worker and for what the platform does by hand. No money,
+// no balance.
 
 const (
 	// heatAllKm stands for "全国": further than any two places of a country
 	heatAllKm = 20000
+	// heatWorldKm stands for "各地": further than any two places, and across
+	// borders too (RC15)
+	heatWorldKm = 40000
 	// heatDownWait: a heat below its tier for this long takes the post back (§6.3)
 	heatDownWait = 6 * time.Hour
 	// heatHotMin: a post is in the tab "热门" from this heat, heatHotMax of them (§7.2)
@@ -39,10 +46,44 @@ func (r HeatRules) kmOf(tier int) int {
 	if tier < 1 || tier > len(r.Tiers) {
 		return 0
 	}
-	if t := r.Tiers[tier-1]; !t.All {
+	switch t := r.Tiers[tier-1]; t.Scope {
+	case "country":
+		return heatAllKm
+	case "world":
+		return heatWorldKm
+	default:
 		return t.Km
 	}
-	return heatAllKm
+}
+
+// classOf says which readers a tier is new to, by how far they are from the
+// post (the places of heatCounts): 1 near it, 2 elsewhere in its country, 3
+// abroad. A tier that reaches further than 周边 is new to those past it.
+func (r HeatRules) classOf(tier int) int {
+	if tier < 1 || tier > len(r.Tiers) {
+		return 0
+	}
+	switch t := r.Tiers[tier-1]; {
+	case t.Scope == "world":
+		return 3
+	case t.Scope == "country" || t.Km > r.NearKm:
+		return 2
+	}
+	return 1
+}
+
+// scopeOfKm is how far a reach is, in a word: near (past its city),
+// country, world; "" for none. As posts.reach_scope says it.
+func scopeOfKm(km int) string {
+	switch {
+	case km <= 0:
+		return ""
+	case km < heatAllKm:
+		return "near"
+	case km < heatWorldKm:
+		return "country"
+	}
+	return "world"
 }
 
 // tierOfKm is the furthest tier read no further than km: what a reach is called.
@@ -56,24 +97,26 @@ func (r HeatRules) tierOfKm(km int) int {
 	return n
 }
 
-// newPct is the part of the people behind a heat who are new customers, in a hundred.
+// newPct is the part of the people behind a heat (those who did more than
+// look) who are new customers, in a hundred.
 func (c *heatCounts) newPct() int {
-	if c == nil {
+	if c == nil || c.people == 0 {
 		return 0
 	}
-	people, fresh := 0, 0
-	for _, k := range heatKinds {
-		people, fresh = people+c.kinds[k].People+c.kinds[k].New, fresh+c.kinds[k].New
-	}
-	if people == 0 {
-		return 0
-	}
-	return (fresh*200 + people) / (2 * people) // rounded
+	return (c.fresh*200 + c.people) / (2 * c.people) // rounded
 }
 
 // reachState is a post's heat and reach as kept on it.
 type reachState struct {
 	Heat, Tier int
+	// what the heat is made of, as last written: the points times ten, the
+	// quality factor times a hundred, the people who did more than look,
+	// those who met it
+	Base10, Q100, People, Views int
+	// Back: the tier the readers there sent it back from (0: none): it does
+	// not rise to it by itself again; Tried: the furthest tier whose
+	// readers were asked and kept it (RC24)
+	Back, Tried int
 	// Km: how far past a city's circle it is read now; Sticky: the tier
 	// that goes by (the heat's, kept for a while when the heat falls)
 	Km, Sticky int
@@ -98,17 +141,28 @@ func sameTime(a, b *time.Time) bool {
 // that which waits for a look waits for it (review d70f746 B24-7).
 func (s reachState) offHand() int { return min(s.Km, s.OkKm) }
 
+// same says nothing of it changed that is worth writing: the points and the
+// readers move with every reader and every hour, and are written along when
+// something else is (the heat, the quality, the people, the reach).
 func (s reachState) same(o reachState) bool {
 	return s.Heat == o.Heat && s.Tier == o.Tier && s.Km == o.Km && s.Sticky == o.Sticky && s.Mode == o.Mode && s.SetKm == o.SetKm &&
-		s.OkKm == o.OkKm && s.Wait == o.Wait && sameTime(s.Until, o.Until) && sameTime(s.LowAt, o.LowAt) && s.Flag == o.Flag
+		s.OkKm == o.OkKm && s.Wait == o.Wait && sameTime(s.Until, o.Until) && sameTime(s.LowAt, o.LowAt) && s.Flag == o.Flag &&
+		s.Q100 == o.Q100 && s.People == o.People && s.Back == o.Back && s.Tried == o.Tried
 }
 
 // reachFacts is what else a post's reach goes by.
 type reachFacts struct {
-	// live: out in the plaza for everyone, 30 days at most
+	// live: out in the plaza for everyone, 30 days and for as long after as it has a heat
 	live bool
-	// takes: its topic is one that may be read further away (§6.4)
+	// takes: what it is about may be read further away (RC4: not one that
+	// asks for a recommendation, which never leaves its city)
 	takes bool
+	// old: out for the rules' days: it rises no further (RC25)
+	old bool
+	// cuts: where the tiers of its country start today; base: the points a
+	// reader of a post of its country and form brings on average
+	cuts []int
+	base float64
 	// farOK: its writer lets it (我的 → 隐私设置; a store always does)
 	farOK bool
 	// void: its own heat was found made up: it has none
@@ -125,21 +179,28 @@ type reachFacts struct {
 // (s), what is known of it (f) and the people behind its heat (c). The one
 // place that decides how far a post is read:
 //   - what the platform set by hand for a time is over once that time is;
+//   - its heat is its points by its quality (score), and the tier that is
+//     needs the people the tier asks for too (tierOf); out for the rules'
+//     days, it rises no further (RC25);
+//   - each step further is asked of the readers there: once enough of those
+//     a tier is new to met it, what they did with it is held against the
+//     average; too little, and it goes back one tier and does not rise to
+//     that one by itself again (RC24; back says it just happened);
 //   - the tier that goes by rises with the heat at once and falls after
-//     heatDownWait below it (§6.3);
+//     heatDownWait below it;
 //   - tier by tier it goes as far as the platform's table lets it by itself:
 //     a tier that asks for a look, and every tier further than it is while
 //     new customers are more than the rules' part of the people behind it,
-//     waits until the platform let it that far (§6.1, §10); so does one
-//     that looks made up, until the platform looked at it;
+//     waits until the platform let it that far; so does one that looks made
+//     up, until the platform looked at it;
 //   - held, it goes no further than where the platform stopped it; by hand,
 //     as far as the platform said; kept local, nowhere;
-//   - with reports not decided it goes no further than it is (§10);
-//   - and nowhere at all while the switch is not on, once it is not in the
-//     plaza, when its writer does not take part, when the heat of its
-//     writer was found made up, or, unless the platform pushed it by hand,
-//     when its topic does not take part.
-func (r HeatRules) reach(s reachState, f reachFacts, c *heatCounts, now time.Time) (n reachState, expired bool) {
+//   - with reports not decided it goes no further than it is;
+//   - and nowhere at all once it is not in the plaza, when its writer does
+//     not take part, when the heat of its writer was found made up, or,
+//     unless the platform pushed it by hand, when what it is about stays in
+//     its city.
+func (r HeatRules) reach(s reachState, f reachFacts, c *heatCounts, now time.Time) (n reachState, expired, back bool) {
 	n = s
 	if (s.Mode == "manual" || s.Mode == "local") && s.Until != nil && !s.Until.After(now) {
 		if s.Mode == "manual" {
@@ -147,21 +208,49 @@ func (r HeatRules) reach(s reachState, f reachFacts, c *heatCounts, now time.Tim
 		}
 		n.Mode, n.SetKm, n.Until, expired = "auto", 0, nil, true
 	}
-	n.Heat = 0
+	n.Heat, n.Base10, n.Q100, n.People, n.Views = 0, 0, 100, 0, 0
 	if f.live && !f.void {
-		n.Heat = r.score(c)
+		sc := r.score(c, f.base)
+		n.Heat, n.Base10, n.Q100, n.Views = sc.Heat, sc.Base10, sc.Q100, c.met(0)
+		if c != nil {
+			n.People = c.people
+		}
 	}
-	n.Tier = r.tierOf(n.Heat)
+	n.Tier = r.tierOf(n.Heat, n.People, f.cuts)
 	st := min(s.Sticky, len(r.Tiers))
+	if f.old {
+		n.Tier = min(n.Tier, max(st, min(s.Tier, len(r.Tiers))))
+	}
+	// the readers of each tier it is read in by itself, asked once
+	if f.live && !f.void && n.Mode != "manual" && n.Back == 0 {
+		for i := n.Tried + 1; i <= len(r.Tiers) && r.kmOf(i) <= s.Km; i++ {
+			q, ok := r.stepQ(c, r.classOf(i), f.base)
+			if !ok {
+				break
+			}
+			if q < r.StepMin {
+				n.Back, back = i, true
+				break
+			}
+			n.Tried = i
+		}
+	}
+	// the tier it may go by: its heat's, but not one it was sent back from
+	may := n.Tier
+	if n.Back > 0 {
+		may = min(may, n.Back-1)
+	}
 	switch {
 	case !f.live:
 		st, n.LowAt = 0, nil
-	case n.Tier >= st:
-		st, n.LowAt = n.Tier, nil
+	case back:
+		st, n.LowAt = min(st, may), nil
+	case may >= st:
+		st, n.LowAt = may, nil
 	case s.LowAt == nil:
 		n.LowAt = &now
 	case now.Sub(*s.LowAt) >= heatDownWait:
-		st, n.LowAt = n.Tier, nil
+		st, n.LowAt = may, nil
 	}
 	n.Sticky, n.Wait, n.Km = st, "", 0
 	// what looks made up stays marked; it holds the post until the platform looked
@@ -170,22 +259,27 @@ func (r HeatRules) reach(s reachState, f reachFacts, c *heatCounts, now time.Tim
 	}
 	suspect := n.Flag != "" && !f.flagOK
 	if !f.live || !f.farOK || f.gamed || f.void || n.Mode == "local" {
-		return n, expired
+		return n, expired, back
 	}
-	// the platform's own pick goes whatever its heat and its topic
+	// the platform's own pick goes whatever its heat and what it is about
 	if n.Mode == "manual" {
 		n.Km = n.SetKm
-		return n, expired
+		return n, expired, back
 	}
 	if !f.takes {
-		return n, expired
+		return n, expired, back
+	}
+	// sent back, it is read no further than the tier before at once
+	was := s.Km
+	if back {
+		was = min(was, r.kmOf(n.Back-1))
 	}
 	// mostly new customers behind it: no further than it is without a look
 	// (where it is already, it stays: no more is taken back than for reports)
 	look := r.NewShare > 0 && c.newPct() > r.NewShare
 	for i := 1; i <= st; i++ {
 		km := r.kmOf(i)
-		if review := r.Tiers[i-1].Gate == "review"; km > n.OkKm && (review || ((look || suspect) && km > s.Km)) {
+		if review := r.Tiers[i-1].Gate == "review"; km > n.OkKm && (review || ((look || suspect) && km > was)) {
 			switch n.Wait = "new"; {
 			case review:
 				n.Wait = "review"
@@ -198,7 +292,7 @@ func (r HeatRules) reach(s reachState, f reachFacts, c *heatCounts, now time.Tim
 			// and, where only a look is asked, where it is
 			n.Km = max(n.Km, n.OkKm)
 			if !review {
-				n.Km = max(n.Km, s.Km)
+				n.Km = max(n.Km, was)
 			}
 			break
 		}
@@ -207,10 +301,10 @@ func (r HeatRules) reach(s reachState, f reachFacts, c *heatCounts, now time.Tim
 	if n.Mode == "held" {
 		n.Km, n.Wait = min(n.Km, n.SetKm), ""
 	}
-	if r.HoldReports && c != nil && c.reports > 0 && n.Km > s.Km {
-		n.Km, n.Wait = s.Km, "reports"
+	if r.HoldReports && c != nil && c.reports > 0 && n.Km > was {
+		n.Km, n.Wait = was, "reports"
 	}
-	return n, expired
+	return n, expired, back
 }
 
 // heatPost is a post as the worker reads it.
@@ -219,47 +313,64 @@ type heatPost struct {
 	was    reachState
 	toldKm int
 	facts  reachFacts
-	// who wrote it, where it is (country: of its city)
+	// who wrote it, where it is (country: of its city), what kind of post
+	// it is (heatForms) and since when it is out
 	customerID, branchID, plazaID int64
 	at                            *LatLng
-	country                       string
+	country, form                 string
+	publishAt                     time.Time
 }
 
 // heatStateSQL reads what a post's reach goes by; $1: the days a writer
 // whose heat was found made up stays in their city.
 const heatStateSQL = `SELECT p.id, p.heat, p.heat_tier, p.reach_km, p.reach_tier, p.reach_mode, p.reach_set_km, p.reach_until, p.reach_ok_km,
-		p.reach_wait, p.heat_low_at, p.reach_told_km, (` + heatLiveSQL + `), CASE WHEN p.author = 'brand' THEN 'store' ELSE p.topic END,
+		p.reach_wait, p.heat_low_at, p.reach_told_km, (` + heatLiveSQL + `), p.travel <> 'local_only',
 		coalesce(cp.far_ok, true), p.heat_gamed_at IS NOT NULL,
 		EXISTS (SELECT 1 FROM posts g WHERE g.heat_gamed_at > now() - make_interval(days => $1)
 			AND ((p.customer_id IS NOT NULL AND g.customer_id = p.customer_id) OR (p.author = 'brand' AND g.author = 'brand' AND g.brand_id = p.brand_id))),
 		coalesce(p.customer_id, 0), coalesce(p.branch_id, 0), coalesce(p.plaza_id, 0), p.lat, p.lng,
-		coalesce((SELECT z.country_code FROM plazas z WHERE z.id = p.plaza_id), ''), p.heat_flag, p.heat_flag_ok
+		coalesce((SELECT z.country_code FROM plazas z WHERE z.id = p.plaza_id), ''), p.heat_flag, p.heat_flag_ok,
+		p.heat_base, p.heat_q, p.heat_people, p.heat_views, p.reach_back, p.reach_tried, ` + heatFormSQL + `, p.publish_at
 	FROM posts p LEFT JOIN community_profiles cp ON cp.customer_id = p.customer_id`
 
-func scanHeatState(rows pgx.Rows, topics []string) (*heatPost, error) {
+// scanHeatState reads a post of heatStateSQL, with what the last night
+// worked out for its country and its kind.
+func scanHeatState(rows pgx.Rows, env *heatEnv) (*heatPost, error) {
 	p := &heatPost{}
-	var topic string
 	var lat, lng *float64
 	if err := rows.Scan(&p.id, &p.was.Heat, &p.was.Tier, &p.was.Km, &p.was.Sticky, &p.was.Mode, &p.was.SetKm, &p.was.Until, &p.was.OkKm,
-		&p.was.Wait, &p.was.LowAt, &p.toldKm, &p.facts.live, &topic, &p.facts.farOK, &p.facts.void, &p.facts.gamed,
-		&p.customerID, &p.branchID, &p.plazaID, &lat, &lng, &p.country, &p.was.Flag, &p.facts.flagOK); err != nil {
+		&p.was.Wait, &p.was.LowAt, &p.toldKm, &p.facts.live, &p.facts.takes, &p.facts.farOK, &p.facts.void, &p.facts.gamed,
+		&p.customerID, &p.branchID, &p.plazaID, &lat, &lng, &p.country, &p.was.Flag, &p.facts.flagOK,
+		&p.was.Base10, &p.was.Q100, &p.was.People, &p.was.Views, &p.was.Back, &p.was.Tried, &p.form, &p.publishAt); err != nil {
 		return nil, err
 	}
-	p.facts.takes = slices.Contains(topics, topic)
 	if lat != nil && lng != nil {
 		p.at = &LatLng{*lat, *lng}
 	}
+	p.facts.cuts, p.facts.base = env.cuts(p.country), env.base(p.country, p.form)
+	p.facts.old = time.Since(p.publishAt) >= time.Duration(env.rules.StopDays)*24*time.Hour
 	return p, nil
 }
 
-// RunPostHeat works out the heat of every post in the plaza again (§5.4),
-// and with it how far each is read (§6): those out for 30 days at most by
-// what people did in the rules' last days, and back to nothing those that
-// are no longer there. Only what changed is written; what happened to a
-// post's tier and reach is noted, and a writer is told when their post is
-// read in more cities than before. Answers how many posts changed. Run by
-// the worker every five minutes.
-func (a *App) RunPostHeat(ctx context.Context) (int, error) { return a.runHeat(ctx, nil) }
+// RunPostHeat works out the heat of every post in the plaza again (§16.2),
+// and with it how far each is read (§7.4): those out for 30 days, and older
+// ones for as long as they have a heat, by what people did in the rules'
+// last days; back to nothing those that are no longer there. Only what
+// changed is written; what happened to a post's tier and reach is noted,
+// and a writer is told when their post is read in more cities than before.
+// Answers how many posts changed. Run by the worker every five minutes.
+func (a *App) RunPostHeat(ctx context.Context) (int, error) {
+	n, err := a.runHeat(ctx, nil)
+	if err != nil {
+		return n, err
+	}
+	// what the heat was some hours ago, for the arrow of one that rises
+	// fast (RC32): two marks three hours apart, the older one is what a
+	// heat is held against
+	_, err = a.DB.Exec(ctx, `UPDATE posts SET heat_prev = heat_mid, heat_mid = heat, heat_prev_at = now()
+		WHERE (heat > 0 OR heat_mid > 0 OR heat_prev > 0) AND (heat_prev_at IS NULL OR heat_prev_at <= now() - interval '3 hours')`)
+	return n, err
+}
 
 // runHeat is RunPostHeat for every post, or for only some (after the
 // platform did something to them by hand: they do not wait for the worker).
@@ -277,10 +388,14 @@ func (a *App) runHeat(ctx context.Context, only []int64) (int, error) {
 	if only != nil {
 		where, args = ` WHERE p.id = ANY($2) ORDER BY p.id`, append(args, only)
 	}
+	env, err := readHeatEnv(ctx, a.DB, rules)
+	if err != nil {
+		return 0, err
+	}
 	var posts []*heatPost
 	var live []int64
 	err = rowsEach(ctx, a.DB, heatStateSQL+where, args, func(rows pgx.Rows) error {
-		p, err := scanHeatState(rows, rules.Topics)
+		p, err := scanHeatState(rows, env)
 		if err != nil {
 			return err
 		}
@@ -307,7 +422,7 @@ func (a *App) runHeat(ctx context.Context, only []int64) (int, error) {
 	for _, p := range posts {
 		p.facts.flag = flags[p.id].kind
 		// by the table of its country where it has one (§6.5)
-		next, expired := rules.in(p.country).reach(p.was, p.facts, counts[heatKey{p.id, 0}], now)
+		next, expired, back := rules.in(p.country).reach(p.was, p.facts, counts[heatKey{p.id, 0}], now)
 		if next.same(p.was) {
 			continue
 		}
@@ -323,11 +438,13 @@ func (a *App) runHeat(ctx context.Context, only []int64) (int, error) {
 			// only over what was read: what the platform did meanwhile stands, the next run goes by it
 			tag, err := tx.Exec(ctx, `UPDATE posts SET heat=$2, heat_tier=$3, heat_at = CASE WHEN heat <> $2 THEN now() ELSE heat_at END,
 					reach_km=$4, reach_tier=$5, reach_mode=$6, reach_set_km=$7, reach_until=$8, reach_wait=$9, heat_low_at=$10,
-					heat_flag=$17, heat_flag_at = CASE WHEN heat_flag = $17 THEN heat_flag_at ELSE now() END
+					heat_flag=$17, heat_flag_at = CASE WHEN heat_flag = $17 THEN heat_flag_at ELSE now() END,
+					heat_base=$19, heat_q=$20, heat_people=$21, heat_views=$22, heat_top = greatest(heat_top, $2), reach_back=$23, reach_tried=$24
 				WHERE id=$1 AND heat=$11 AND heat_tier=$12 AND reach_km=$13 AND reach_mode=$14 AND reach_set_km=$15 AND reach_ok_km=$16
 					AND heat_flag_ok = $18`,
 				p.id, next.Heat, next.Tier, next.Km, next.Sticky, next.Mode, next.SetKm, next.Until, next.Wait, next.LowAt,
-				p.was.Heat, p.was.Tier, p.was.Km, p.was.Mode, p.was.SetKm, p.was.OkKm, next.Flag, p.facts.flagOK)
+				p.was.Heat, p.was.Tier, p.was.Km, p.was.Mode, p.was.SetKm, p.was.OkKm, next.Flag, p.facts.flagOK,
+				next.Base10, next.Q100, next.People, next.Views, next.Back, next.Tried)
 			if err != nil || tag.RowsAffected() == 0 {
 				return err
 			}
@@ -335,6 +452,13 @@ func (a *App) runHeat(ctx context.Context, only []int64) (int, error) {
 			var whats []string
 			if expired {
 				whats = append(whats, "expire")
+			}
+			// the readers further away did little with it (RC24): the record
+			// says from which tier it went back
+			if back {
+				if err := heatLog(ctx, tx, p.id, next, "back", 0, fmt.Sprintf("back %d", next.Back)); err != nil {
+					return err
+				}
 			}
 			switch {
 			case next.Tier > p.was.Tier:
@@ -432,10 +556,10 @@ func (a *App) heatFlags(ctx context.Context, rules HeatRules, posts []*heatPost,
 	var ids []int64
 	for _, p := range posts {
 		rc := rules.in(p.country)
-		if !p.facts.live || p.facts.void || p.facts.flagOK || p.was.Flag != "" || len(rc.Tiers) == 0 {
+		if !p.facts.live || p.facts.void || p.facts.flagOK || p.was.Flag != "" || len(rc.Tiers) == 0 || len(p.facts.cuts) == 0 {
 			continue
 		}
-		if rc.score(counts[heatKey{p.id, 0}])*2 >= rc.Tiers[0].Heat {
+		if rc.score(counts[heatKey{p.id, 0}], p.facts.base).Heat*2 >= p.facts.cuts[0] {
 			ids = append(ids, p.id)
 		}
 	}
@@ -539,11 +663,12 @@ type farCity struct {
 }
 
 // far lists the cities that read a post from afar: those whose circle it
-// is outside of, by no more than km (§6.2), that take posts from afar, in
-// its country or across a border open both ways (§6.5); the nearest first.
-// Across a border it is from afar however near it is: a city's own list is
-// of its own country (review d70f746 B24-8). The same rule as the plaza's
-// list (PlazaFeed).
+// is outside of, by no more than km, that take posts from afar, in its
+// country, and abroad too once it is read everywhere (heatWorldKm) unless a
+// country keeps out of that (RC15); the nearest first. Across a border it
+// is from afar however near it is: a city's own list is of its own country
+// (review d70f746 B24-8). The same rule as the plaza's list (PlazaFeed),
+// which also asks whether the reader reads the post's language (RC16).
 func (b *cityBook) far(plazaID int64, at *LatLng, km int) []farCity {
 	home := b.byID[plazaID]
 	if home == nil || at == nil || km <= 0 {
@@ -551,7 +676,7 @@ func (b *cityBook) far(plazaID int64, at *LatLng, km int) []farCity {
 	}
 	var out []farCity
 	for _, z := range b.all {
-		if !z.HeatIn || !b.rules.crosses(home.Country, z.Country) {
+		if !z.HeatIn || (z.Country != home.Country && (km < heatWorldKm || !b.rules.crosses(home.Country, z.Country))) {
 			continue
 		}
 		if d := circleKm(*z.Center, *at); (d > float64(z.RadiusKm) || z.Country != home.Country) && d <= float64(z.RadiusKm+km) {
@@ -619,11 +744,14 @@ func cityJoin(lang string) string {
 // ReachIn is what the platform does to a post's reach.
 type ReachIn struct {
 	// Do: pass (放行: as far as its tier says), hold (不放: no further than
-	// it is), auto (跟着热度走), local (只在本城), manual (推远: Km or All),
+	// it is), auto (跟着热度走), local (只在本城), manual (推远: to a Scope),
 	// gamed (认定刷热度)
-	Do  string `json:"do"`
-	Km  int    `json:"km"`
-	All bool   `json:"all"`
+	Do string `json:"do"`
+	// Scope: how far the platform pushes it (RC27): near (周边, the rules'
+	// kilometres), country (全国), world (各地, abroad too), km or nothing
+	// (Km further than a city's circle)
+	Scope string `json:"scope"`
+	Km    int    `json:"km"`
 	// Days: manual and local last this long (local: 0 until the platform
 	// changes it); Until: or until this time
 	Days  int        `json:"days"`
@@ -673,26 +801,39 @@ func (a *App) SetPostReach(ctx context.Context, actor AdminActor, id int64, in R
 		u := now.AddDate(0, 0, in.Days)
 		until = &u
 	}
-	km := in.Km
-	if in.Do == "manual" {
-		if in.All {
-			km = heatAllKm
-		} else if km < 1 || km > 5000 {
-			return ErrValidation("a post is pushed 1 to 5000 km further, or to the whole country")
-		}
-	}
 	rules, err := readHeatRules(ctx, a.DB)
 	if err != nil {
 		return err
 	}
+	km := in.Km
+	if in.Do == "manual" {
+		switch in.Scope {
+		case "near":
+			km = rules.NearKm
+		case "country":
+			km = heatAllKm
+		case "world":
+			km = heatWorldKm
+		case "", "km":
+			if km < 1 || km > 5000 {
+				return ErrValidation("a post is pushed 1 to 5000 km further, to the whole country, or everywhere")
+			}
+		default:
+			return ErrValidation("a post is pushed 1 to 5000 km further, to the whole country, or everywhere")
+		}
+	}
 	cr, err := a.communityRules(ctx)
+	if err != nil {
+		return err
+	}
+	env, err := readHeatEnv(ctx, a.DB, rules)
 	if err != nil {
 		return err
 	}
 	err = a.inTx(ctx, func(tx pgx.Tx) error {
 		var p *heatPost
 		err := rowsEach(ctx, tx, heatStateSQL+` WHERE p.id=$2 AND p.status NOT IN ('deleted', 'removed') FOR UPDATE OF p`, []any{rules.GamedDays, id},
-			func(rows pgx.Rows) (err error) { p, err = scanHeatState(rows, rules.Topics); return })
+			func(rows pgx.Rows) (err error) { p, err = scanHeatState(rows, env); return })
 		if err != nil {
 			return err
 		}
@@ -783,7 +924,7 @@ func (a *App) SetPostReach(ctx context.Context, actor AdminActor, id int64, in R
 			}
 		}
 		return adminAudit(ctx, tx, actor, "community.heat_reach", "post", id,
-			map[string]any{"do": in.Do, "km": km, "days": in.Days, "until": until, "note": in.Note})
+			map[string]any{"do": in.Do, "scope": in.Scope, "km": km, "days": in.Days, "until": until, "note": in.Note})
 	})
 	if err != nil {
 		return err
@@ -885,9 +1026,10 @@ func heatEdited(ctx context.Context, tx pgx.Tx, postID int64) error {
 // ---- what readers see ----
 
 // markFarPost says on a post opened from a city's plaza that it is there
-// from afar (§7.3): out in the plaza, past the city's circle by no more
-// than its reach, in the city's country. Where it is and how far, from the
-// reader when known, else from the city's middle.
+// from afar: out in the plaza, past the city's circle by no more than its
+// reach, in the city's country, or from abroad when it is read everywhere
+// (RC15). Where it is and how far, from the reader when known, else from
+// the city's middle.
 func (a *App) markFarPost(ctx context.Context, r *postRow, plazaID int64, at *LatLng) error {
 	if r.Status != "published" || r.lat == nil || r.lng == nil || r.reachKm <= 0 || r.PlazaID == 0 {
 		return nil
@@ -903,11 +1045,19 @@ func (a *App) markFarPost(ctx context.Context, r *postRow, plazaID int64, at *La
 	if err != nil {
 		return err
 	}
-	// a city that takes none from afar; one of a country the post does not cross into (§6.5)
-	var in, abroad bool
-	if err := a.DB.QueryRow(ctx, `SELECT p.plaza = 'in' AND z.country_code = ANY($2), z.country_code <> $3
-		FROM posts p JOIN plazas z ON z.id = p.plaza_id WHERE p.id=$1`, r.ID, hr.sources(z.Country), z.Country).Scan(&in, &abroad); err != nil || !in || !z.HeatIn || z.Center == nil {
+	// a city that takes none from afar; one of a country the post does not cross into (RC15)
+	var in bool
+	var country string
+	if err := a.DB.QueryRow(ctx, `SELECT p.plaza = 'in', z.country_code FROM posts p JOIN plazas z ON z.id = p.plaza_id WHERE p.id=$1`, r.ID).
+		Scan(&in, &country); err != nil || !in || !z.HeatIn || z.Center == nil {
+		if isNoRows(err) {
+			err = nil
+		}
 		return err
+	}
+	abroad := country != z.Country
+	if abroad && (r.reachKm < heatWorldKm || !hr.crosses(country, z.Country)) {
+		return nil
 	}
 	here := LatLng{*r.lat, *r.lng}
 	if d := circleKm(*z.Center, here); d <= float64(z.RadiusKm) && !abroad || d > float64(z.RadiusKm+r.reachKm) {
@@ -925,21 +1075,72 @@ func (a *App) markFarPost(ctx context.Context, r *postRow, plazaID int64, at *La
 	return nil
 }
 
+// readLangs are the languages a reader reads (RC16): the one their pages
+// are in, and those of the posts they liked, kept or commented on, three at
+// least of a language in the last 30 days. 简体 and 繁体 are one. What
+// comes from abroad is shown to those who read it only.
+func (a *App) readLangs(ctx context.Context, customerID int64, lang string) ([]string, error) {
+	out := []string{}
+	add := func(l string) {
+		if !IsLang(l) {
+			return
+		}
+		for _, x := range []string{l, map[string]string{"zh": "zh-Hant", "zh-Hant": "zh"}[l]} {
+			if x != "" && !slices.Contains(out, x) {
+				out = append(out, x)
+			}
+		}
+	}
+	add(lang)
+	if customerID == 0 {
+		return out, nil
+	}
+	err := rowsEach(ctx, a.DB, `SELECT p.lang FROM (
+			SELECT l.post_id FROM post_likes l WHERE l.customer_id = $1 AND l.created_at > now() - interval '30 days'
+			UNION SELECT k.post_id FROM post_saves k WHERE k.customer_id = $1 AND k.created_at > now() - interval '30 days'
+			UNION SELECT c.post_id FROM post_comments c WHERE c.customer_id = $1 AND c.created_at > now() - interval '30 days'
+		) x JOIN posts p ON p.id = x.post_id WHERE p.lang <> '' GROUP BY 1 HAVING count(*) >= 3`, []any{customerID}, func(rows pgx.Rows) error {
+		var l string
+		if err := rows.Scan(&l); err != nil {
+			return err
+		}
+		add(l)
+		return nil
+	})
+	return out, err
+}
+
 // ---- what a store sees of its posts' reach (§8) ----
 
 // PostReach is how far a store's post is read: the tier its heat reached
-// and what is missing to the next (Next; 0 at the last), in how many cities
-// from afar (All: its whole country; Pick: by the platform's hand), why it
-// stays in its city when it does (Stay: topic, wait, reports, held, local,
-// gamed), and what each city saw of it.
+// and what is missing to the next (Next: of heat, NextPeople: of people
+// who did more than look; both 0 at the last), in how many cities from afar
+// (All: its whole country; World: abroad too; Pick: by the platform's
+// hand), why it stays in its city when it does (Stay: topic, wait, reports,
+// held, local, gamed), whether the readers further away sent it back a
+// tier (Back, RC24), and what each city saw of it.
 type PostReach struct {
-	Tier   int        `json:"tier"`
-	Next   int        `json:"next,omitempty"`
-	CityN  int        `json:"city_n"`
-	All    bool       `json:"all,omitempty"`
-	Pick   bool       `json:"pick,omitempty"`
-	Stay   string     `json:"stay,omitempty"`
-	Cities []HeatCity `json:"cities"`
+	Tier       int        `json:"tier"`
+	Next       int        `json:"next,omitempty"`
+	NextPeople int        `json:"next_people,omitempty"`
+	CityN      int        `json:"city_n"`
+	All        bool       `json:"all,omitempty"`
+	World      bool       `json:"world,omitempty"`
+	Pick       bool       `json:"pick,omitempty"`
+	Stay       string     `json:"stay,omitempty"`
+	Back       bool       `json:"back,omitempty"`
+	Cities     []HeatCity `json:"cities"`
+}
+
+// nextTier is what a post at a tier is missing to the next one of its
+// country's table: of heat and of people; nothing at the last, or when the
+// readers sent it back from that one.
+func (e *heatEnv) nextTier(country string, tier, heat, people, back int) (int, int) {
+	tiers, cuts := e.rules.in(country).Tiers, e.cuts(country)
+	if tier < 0 || tier >= len(tiers) || (back > 0 && tier+1 >= back) {
+		return 0, 0
+	}
+	return max(0, cuts[tier]-heat), max(0, tiers[tier].People-people)
 }
 
 // storeReach fills in, on a store's own list, how far each post in the
@@ -958,19 +1159,25 @@ func (a *App) storeReach(ctx context.Context, branchID int64, cr CommunityRules,
 	for _, p := range ps {
 		ids = append(ids, p.ID)
 	}
+	env, err := readHeatEnv(ctx, a.DB, rules)
+	if err != nil {
+		return err
+	}
 	type state struct {
-		wait  string
-		gamed bool
+		wait         string
+		gamed, stays bool
+		people, back int
 	}
 	states := map[int64]state{}
 	// gamed: its own heat was found made up, or that of another post of
 	// its brand in the rules' last days (as reach goes by)
 	if err := rowsEach(ctx, a.DB, `SELECT p.id, p.reach_wait, p.heat_gamed_at IS NOT NULL OR EXISTS (SELECT 1 FROM posts g
-			WHERE g.heat_gamed_at > now() - make_interval(days => $2) AND g.author = 'brand' AND g.brand_id = p.brand_id)
+			WHERE g.heat_gamed_at > now() - make_interval(days => $2) AND g.author = 'brand' AND g.brand_id = p.brand_id),
+			p.travel = 'local_only', p.heat_people, p.reach_back
 		FROM posts p WHERE p.id = ANY($1)`, []any{ids, rules.GamedDays}, func(rows pgx.Rows) error {
 		var id int64
 		var s state
-		if err := rows.Scan(&id, &s.wait, &s.gamed); err != nil {
+		if err := rows.Scan(&id, &s.wait, &s.gamed, &s.stays, &s.people, &s.back); err != nil {
 			return err
 		}
 		states[id] = s
@@ -982,14 +1189,13 @@ func (a *App) storeReach(ctx context.Context, branchID int64, cr CommunityRules,
 		if p.Status != "published" || p.Plaza != "in" || p.Audience == "groups" {
 			continue
 		}
-		r := &PostReach{Tier: p.heatTier, All: p.reachKm >= heatAllKm, Pick: p.reachMode == "manual"}
-		tiers := rules.Tiers
+		st := states[p.ID]
+		r := &PostReach{Tier: p.heatTier, All: p.reachKm >= heatAllKm, World: p.reachKm >= heatWorldKm, Pick: p.reachMode == "manual", Back: st.back > 0}
+		country := ""
 		if z := book.byID[p.PlazaID]; z != nil {
-			tiers = rules.in(z.Country).Tiers
+			country = z.Country
 		}
-		if p.heatTier < len(tiers) {
-			r.Next = tiers[p.heatTier].Heat - p.heatNow
-		}
+		r.Next, r.NextPeople = env.nextTier(country, p.heatTier, p.heatNow, st.people, st.back)
 		var at *LatLng
 		if p.lat != nil && p.lng != nil {
 			at = &LatLng{*p.lat, *p.lng}
@@ -1002,12 +1208,12 @@ func (a *App) storeReach(ctx context.Context, branchID int64, cr CommunityRules,
 				r.CityN++
 			}
 		}
-		switch s := states[p.ID]; {
+		switch s := st; {
 		case s.gamed:
 			r.Stay = "gamed"
 		case p.reachMode == "local" || p.reachMode == "held":
 			r.Stay = p.reachMode
-		case p.reachMode != "manual" && !slices.Contains(rules.Topics, "store"):
+		case p.reachMode != "manual" && s.stays:
 			r.Stay = "topic"
 		case s.wait == "review" || s.wait == "new" || s.wait == "suspect":
 			r.Stay = "wait"

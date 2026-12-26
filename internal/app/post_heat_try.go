@@ -11,13 +11,13 @@ import (
 )
 
 // The heat's "试算", a post's heat taken apart, and the writer's own list
-// (docs/PLAZA_HEAT_DESIGN.md §8, §9.2, §9.3). All of them count the people
-// behind a heat with heatCountsAt, as the worker does: a number tried here
-// is the number the worker would write.
+// (docs/PLAZA_RECO_DESIGN.md §11, §12.3, §12.4). All of them count the
+// people behind a heat with heatCountsAt, as the worker does: a number
+// tried here is the number the worker would write.
 
 // HeatLine is one kind of a post's heat: the people behind it, how many of
-// them are new customers, what they count as, a person's points and what
-// the kind brings.
+// them are new customers, what they count as by the three factors (§7.1),
+// a person's points and what the kind brings.
 type HeatLine struct {
 	Kind    string  `json:"kind"`
 	People  int     `json:"people"`
@@ -34,8 +34,9 @@ type HeatDay struct {
 }
 
 // HeatLogLine is something that happened to a post's tier or reach: by its
-// heat (up, down, out, in, expire, edit) or by the platform's hand (pass,
-// hold, manual, local, auto, gamed: By did it, with Note).
+// heat (up, down, out, in, expire, edit), by its readers further away
+// (back, RC24) or by the platform's hand (pass, hold, manual, local, auto,
+// gamed: By did it, with Note).
 type HeatLogLine struct {
 	At      time.Time `json:"at"`
 	Heat    int       `json:"heat"`
@@ -80,6 +81,13 @@ type HeatPostDetail struct {
 	OkKm  int  `json:"ok_km"`
 	SetKm int  `json:"set_km"`
 	FarOK bool `json:"far_ok"`
+	// Avg: the points a reader of a post of its kind brings on average
+	// (同类基准); Cuts: where the tiers of its country start today; Next,
+	// NextPeople: what it is missing to the next tier
+	Avg        float64 `json:"avg"`
+	Cuts       []int   `json:"cuts"`
+	Next       int     `json:"next"`
+	NextPeople int     `json:"next_people"`
 }
 
 // postCities lists the cities a post is read in with what was seen in each
@@ -121,17 +129,28 @@ func (a *App) postCities(ctx context.Context, book *cityBook, postID, plazaID in
 	return out, err
 }
 
-// lines takes a heat apart by kind.
+// lines takes a heat apart by kind; the last one is 不感兴趣, with what it
+// takes off (no more than the rules' part of the rest).
 func (r HeatRules) lines(c *heatCounts) []HeatLine {
-	out := make([]HeatLine, 0, len(heatKinds))
-	for _, k := range heatKinds {
+	out := make([]HeatLine, 0, len(heatKinds)+1)
+	pos := 0.0
+	for _, k := range append(slices.Clone(heatKinds), heatDislike) {
 		var n HeatCount
 		if c != nil {
 			n = c.kinds[k]
 		}
-		counted := r.counted(n)
-		out = append(out, HeatLine{Kind: k, People: n.People + n.New, New: n.New, Counted: counted, Points: r.Points[k],
-			Heat: math.Round(counted*r.Points[k]*10) / 10})
+		counted := c.counted(k, 0)
+		heat := counted * r.Points[k]
+		if k == heatDislike {
+			// (0 with nobody: never "-0" on a page)
+			if heat = -math.Max(0, math.Min(-heat, pos*float64(r.NegCap)/100)); heat == 0 {
+				heat = 0
+			}
+		} else {
+			pos += heat
+		}
+		out = append(out, HeatLine{Kind: k, People: n.People + n.New, New: n.New, Counted: math.Round(counted*10) / 10, Points: r.Points[k],
+			Heat: math.Round(heat*10) / 10})
 	}
 	return out
 }
@@ -159,8 +178,14 @@ func (a *App) HeatPostOf(ctx context.Context, id int64) (*HeatPostDetail, error)
 	if err != nil {
 		return nil, err
 	}
+	env, err := readHeatEnv(ctx, a.DB, rules)
+	if err != nil {
+		return nil, err
+	}
 	// the table of tiers as it is for the post's country
 	out := &HeatPostDetail{HeatPostRow: ps[0].HeatPostRow, Rules: rules.in(ps[0].Country), Curve: []HeatDay{}, Log: []HeatLogLine{}}
+	out.Avg, out.Cuts = env.base(out.Country, out.Form), env.cuts(out.Country)
+	out.Next, out.NextPeople = env.nextTier(out.Country, out.Tier, out.Heat, out.People, out.Back)
 	c := now[id]
 	out.Lines = rules.lines(c)
 	out.ReportHeat = math.Round(c.reports*rules.Points[heatReport]*10) / 10
@@ -195,7 +220,7 @@ func (a *App) HeatPostOf(ctx context.Context, id int64) (*HeatPostDetail, error)
 	}
 	for i, t := range ats {
 		if !t.Before(out.At) {
-			heat := rules.score(days[heatKey{id, i}])
+			heat := rules.score(days[heatKey{id, i}], out.Avg).Heat
 			if gamedAt != nil && !t.Before(*gamedAt) {
 				heat = 0
 			}
@@ -240,7 +265,8 @@ func (a *App) HeatPostOf(ctx context.Context, id int64) (*HeatPostDetail, error)
 // ---- 试算 ----
 
 // HeatTryBand is a part of the posts by the highest heat they reached:
-// From up to To (0: and above); Tier is the tier that is, 0 below the first.
+// From up to To (0: and above); Tier is the tier that starts there, 0 below
+// the first.
 type HeatTryBand struct {
 	From  int `json:"from"`
 	To    int `json:"to"`
@@ -282,40 +308,108 @@ type HeatTryPost struct {
 	City   string    `json:"city"`
 	Topic  string    `json:"topic"`
 	At     time.Time `json:"at"`
-	// Peak: the highest heat it reached, on PeakAt
+	// Peak: the highest heat it reached, on PeakAt, with People behind it
+	// who did more than look
 	Peak   int       `json:"peak"`
 	PeakAt time.Time `json:"peak_at"`
+	People int       `json:"people"`
 	Tier   int       `json:"tier"`
 	Takes  bool      `json:"takes"`
+	// by the rules as they are saved: the tier and the highest heat
+	// (§12.3 "和现在的算法并排比")
+	WasTier int `json:"was_tier"`
+	WasPeak int `json:"was_peak"`
 }
 
-// HeatTry is the last 30 days counted again by rules not saved (§9.2).
+// HeatTry is the last 30 days counted again by rules not saved (§12.3).
 type HeatTry struct {
 	Days  int `json:"days"`
 	Posts int `json:"posts"`
 	// Capped: only the newest posts were counted
 	Capped bool          `json:"capped"`
 	Bands  []HeatTryBand `json:"bands"`
-	// Far: posts that would be read further away (a tier, and a topic that
-	// takes part); Review: of them, those the platform would look at first
+	// Cuts: where the tiers of the platform's table would start, worked out
+	// from these posts as a night does (RC21)
+	Cuts []int `json:"cuts"`
+	// Far: posts that would be read further away (a tier, and nothing that
+	// keeps them in their city); Review: of them, those the platform would
+	// look at first
 	Far    int           `json:"far"`
 	Review int           `json:"review"`
 	Cities []HeatTryCity `json:"cities"`
 	Alts   []HeatTryAlt  `json:"alts"`
 	Top    []HeatTryPost `json:"top"`
+	// against the rules as they are saved: Up, Down: the posts that would
+	// reach a higher and a lower tier; Moves: the first of them, those that
+	// move the most first
+	Up    int           `json:"up"`
+	Down  int           `json:"down"`
+	Moves []HeatTryPost `json:"moves"`
 }
 
 type heatTryPost struct {
 	HeatTryPost
 	brandID, customerID int64
-	country             string
+	country, form       string
 	at                  *LatLng
+}
+
+// heatTried is what a set of rules makes of some posts over the last days:
+// the highest heat of each with the day and the people then, the furthest
+// tier it reached, and what a night would work out from them.
+type heatTried struct {
+	peak, people, tier map[int64]int
+	peakAt             map[int64]time.Time
+	env                *heatEnv
+}
+
+// tryHeat counts the posts at each of the times by the rules given (ats:
+// now first). As a night does, the average of each kind of post is that of
+// these posts as they stand now, and the tiers start where their highest
+// heats say (without the day's limit of a fifth: there is no day before).
+func (a *App) tryHeat(ctx context.Context, r HeatRules, cr CommunityRules, ps []*heatTryPost, ats []time.Time) (*heatTried, error) {
+	ids := make([]int64, len(ps))
+	for i, p := range ps {
+		ids[i] = p.ID
+	}
+	counts, err := heatCountsAt(ctx, a.DB, ids, ats, r, cr)
+	if err != nil {
+		return nil, err
+	}
+	samples := make([]heatSample, len(ps))
+	for i, p := range ps {
+		c := counts[heatKey{p.ID, 0}]
+		samples[i] = heatSample{country: p.country, form: p.form, points: r.points(c, 0), views: c.met(0)}
+	}
+	out := &heatTried{peak: map[int64]int{}, people: map[int64]int{}, tier: map[int64]int{}, peakAt: map[int64]time.Time{}}
+	env := heatNightOf(samples, r.RankMin).env(r)
+	for i, p := range ps {
+		base := env.base(p.country, p.form)
+		out.peakAt[p.ID] = p.At
+		for j, t := range ats {
+			if h := r.score(counts[heatKey{p.ID, j}], base).Heat; h > out.peak[p.ID] {
+				out.peak[p.ID], out.peakAt[p.ID], out.people[p.ID] = h, t, counts[heatKey{p.ID, j}].people
+			}
+		}
+		samples[i].top = out.peak[p.ID]
+	}
+	out.env = heatNightOf(samples, r.RankMin).env(r)
+	for _, p := range ps {
+		rc, cuts, base := r.in(p.country), out.env.cuts(p.country), out.env.base(p.country, p.form)
+		for j := range ats {
+			if c := counts[heatKey{p.ID, j}]; c != nil {
+				out.tier[p.ID] = max(out.tier[p.ID], rc.tierOf(r.score(c, base).Heat, c.people, cuts))
+			}
+		}
+	}
+	return out, nil
 }
 
 // TryHeatRules counts the posts of the last 30 days again by the rules
 // given, day by day, and answers what they would do: how many posts reach
-// each tier, what each city would read from further away, and the same with
-// the first tier at half and at twice its heat. Nothing is written.
+// each tier, what each city would read from further away, the same with the
+// first tier at half and at twice its heat, and which posts would stand
+// higher or lower than by the rules as they are saved. Nothing is written.
 func (a *App) TryHeatRules(ctx context.Context, r HeatRules) (*HeatTry, error) {
 	if err := r.check(); err != nil {
 		return nil, err
@@ -324,21 +418,27 @@ func (a *App) TryHeatRules(ctx context.Context, r HeatRules) (*HeatTry, error) {
 	if err != nil {
 		return nil, err
 	}
-	out := &HeatTry{Days: heatTryDays, Bands: []HeatTryBand{}, Cities: []HeatTryCity{}, Alts: []HeatTryAlt{}, Top: []HeatTryPost{}}
+	saved, err := readHeatRules(ctx, a.DB)
+	if err != nil {
+		return nil, err
+	}
+	out := &HeatTry{Days: heatTryDays, Bands: []HeatTryBand{}, Cities: []HeatTryCity{}, Alts: []HeatTryAlt{}, Top: []HeatTryPost{}, Moves: []HeatTryPost{}}
 	var ps []*heatTryPost
 	err = rowsEach(ctx, a.DB, `SELECT p.id, left(p.body, 120), p.author = 'brand', coalesce(p.brand_id, 0), coalesce(p.customer_id, 0),
-			coalesce(z.name, ''), coalesce(z.country_code, ''), CASE WHEN p.author = 'brand' THEN 'store' ELSE p.topic END, p.publish_at, p.lat, p.lng
-		FROM posts p LEFT JOIN plazas z ON z.id = p.plaza_id WHERE `+heatLiveSQL+` ORDER BY p.publish_at DESC, p.id DESC LIMIT $1`,
-		[]any{heatTryMax + 1}, func(rows pgx.Rows) error {
+			coalesce(z.name, ''), coalesce(z.country_code, ''), CASE WHEN p.author = 'brand' THEN 'store' ELSE p.topic END, p.publish_at, p.lat, p.lng,
+			p.travel <> 'local_only', `+heatFormSQL+`
+		FROM posts p LEFT JOIN plazas z ON z.id = p.plaza_id
+		WHERE `+heatInSQL+` AND p.publish_at > now() - make_interval(days => $2) ORDER BY p.publish_at DESC, p.id DESC LIMIT $1`,
+		[]any{heatTryMax + 1, heatTryDays}, func(rows pgx.Rows) error {
 			p := &heatTryPost{}
 			var lat, lng *float64
-			if err := rows.Scan(&p.ID, &p.Body, &p.Store, &p.brandID, &p.customerID, &p.City, &p.country, &p.Topic, &p.At, &lat, &lng); err != nil {
+			if err := rows.Scan(&p.ID, &p.Body, &p.Store, &p.brandID, &p.customerID, &p.City, &p.country, &p.Topic, &p.At, &lat, &lng,
+				&p.Takes, &p.form); err != nil {
 				return err
 			}
 			if lat != nil && lng != nil {
 				p.at = &LatLng{*lat, *lng}
 			}
-			p.Takes = slices.Contains(r.Topics, p.Topic)
 			ps = append(ps, p)
 			return nil
 		})
@@ -355,31 +455,25 @@ func (a *App) TryHeatRules(ctx context.Context, r HeatRules) (*HeatTry, error) {
 	for i := range ats {
 		ats[i] = now.AddDate(0, 0, -i)
 	}
-	ids := make([]int64, len(ps))
-	for i, p := range ps {
-		ids[i] = p.ID
-	}
-	counts, err := heatCountsAt(ctx, a.DB, ids, ats, r, cr)
+	tried, err := a.tryHeat(ctx, r, cr, ps, ats)
 	if err != nil {
 		return nil, err
 	}
-	// a post's highest heat of those days
-	for _, p := range ps {
-		p.PeakAt = p.At
-		for i, t := range ats {
-			if h := r.score(counts[heatKey{p.ID, i}]); h > p.Peak {
-				p.Peak, p.PeakAt = h, t
-			}
-		}
-		// by the table of its country where it has one (§6.5)
-		p.Tier = r.in(p.country).tierOf(p.Peak)
+	was, err := a.tryHeat(ctx, saved, cr, ps, ats)
+	if err != nil {
+		return nil, err
 	}
+	for _, p := range ps {
+		p.Peak, p.PeakAt, p.People, p.Tier = tried.peak[p.ID], tried.peakAt[p.ID], tried.people[p.ID], tried.tier[p.ID]
+		p.WasPeak, p.WasTier = was.peak[p.ID], was.tier[p.ID]
+	}
+	out.Cuts = tried.env.cuts("")
 
 	// the bands: three below the first tier, then each tier (by the
 	// platform's table; a country's own is counted in the tiers below)
 	t1 := 100
-	if len(r.Tiers) > 0 {
-		t1 = r.Tiers[0].Heat
+	if len(out.Cuts) > 0 {
+		t1 = out.Cuts[0]
 	}
 	edges := []int{0}
 	for _, e := range []int{t1 / 10, t1 / 2} {
@@ -397,10 +491,10 @@ func (a *App) TryHeatRules(ctx context.Context, r HeatRules) (*HeatTry, error) {
 		}
 		out.Bands = append(out.Bands, b)
 	}
-	for i, t := range r.Tiers {
-		b := HeatTryBand{From: t.Heat, Tier: i + 1}
-		if i+1 < len(r.Tiers) {
-			b.To = r.Tiers[i+1].Heat
+	for i, cut := range out.Cuts {
+		b := HeatTryBand{From: cut, Tier: i + 1}
+		if i+1 < len(out.Cuts) {
+			b.To = out.Cuts[i+1]
 		}
 		out.Bands = append(out.Bands, b)
 	}
@@ -417,6 +511,12 @@ func (a *App) TryHeatRules(ctx context.Context, r HeatRules) (*HeatTry, error) {
 				out.Review++
 			}
 		}
+		switch {
+		case p.Tier > p.WasTier:
+			out.Up++
+		case p.Tier < p.WasTier:
+			out.Down++
+		}
 	}
 
 	// the first tier at half, at its own and at twice its heat
@@ -424,7 +524,7 @@ func (a *App) TryHeatRules(ctx context.Context, r HeatRules) (*HeatTry, error) {
 		for _, h := range []int{max(1, t1/2), t1, t1 * 2} {
 			alt := HeatTryAlt{Heat: h}
 			for _, p := range ps {
-				if p.Takes && p.Peak >= h {
+				if p.Takes && p.Peak >= h && p.People >= r.in(p.country).Tiers[0].People {
 					alt.Posts++
 				}
 			}
@@ -445,12 +545,12 @@ func (a *App) TryHeatRules(ctx context.Context, r HeatRules) (*HeatTry, error) {
 		city := HeatTryCity{ID: z.ID, Name: z.Name, Country: z.Country, From: []HeatTryFrom{}}
 		from := map[string]int{}
 		for _, p := range ps {
-			// its own country's, and those of a country the border is open with (§6.5)
-			if p.at == nil || !r.crosses(p.country, z.Country) {
+			if p.at == nil {
 				continue
 			}
+			same := p.country == z.Country
 			km := circleKm(*z.Center, *p.at)
-			if km <= float64(z.RadiusKm) && p.country == z.Country {
+			if same && km <= float64(z.RadiusKm) {
 				city.Own++
 				continue
 			}
@@ -458,7 +558,9 @@ func (a *App) TryHeatRules(ctx context.Context, r HeatRules) (*HeatTry, error) {
 			if !z.HeatIn || p.Tier == 0 || !p.Takes {
 				continue
 			}
-			if t := r.in(p.country).Tiers[p.Tier-1]; t.All || km <= float64(z.RadiusKm+t.Km) {
+			// its own country's, and from abroad what is read everywhere (RC15)
+			reach := r.in(p.country).kmOf(p.Tier)
+			if (same || (reach >= heatWorldKm && r.crosses(p.country, z.Country))) && km <= float64(z.RadiusKm+reach) {
 				city.Gain++
 				from[p.City]++
 			}
@@ -484,19 +586,33 @@ func (a *App) TryHeatRules(ctx context.Context, r HeatRules) (*HeatTry, error) {
 		return out.Cities[i].Own > out.Cities[j].Own
 	})
 
-	// the posts that would reach a tier, the hottest first
-	var top []*heatTryPost
+	// the posts that would reach a tier, the hottest first; and those that
+	// would stand elsewhere than by the saved rules, the furthest moved first
+	var top, moves []*heatTryPost
 	for _, p := range ps {
 		if p.Tier > 0 {
 			top = append(top, p)
+		}
+		if p.Tier != p.WasTier {
+			moves = append(moves, p)
 		}
 	}
 	sort.SliceStable(top, func(i, j int) bool { return top[i].Peak > top[j].Peak })
 	if len(top) > 30 {
 		top = top[:30]
 	}
+	abs := func(n int) int { return max(n, -n) }
+	sort.SliceStable(moves, func(i, j int) bool {
+		if a, b := abs(moves[i].Tier-moves[i].WasTier), abs(moves[j].Tier-moves[j].WasTier); a != b {
+			return a > b
+		}
+		return max(moves[i].Peak, moves[i].WasPeak) > max(moves[j].Peak, moves[j].WasPeak)
+	})
+	if len(moves) > 30 {
+		moves = moves[:30]
+	}
 	var brands, customers []int64
-	for _, p := range top {
+	for _, p := range append(slices.Clone(top), moves...) {
 		if p.brandID != 0 {
 			brands = append(brands, p.brandID)
 		} else {
@@ -511,20 +627,27 @@ func (a *App) TryHeatRules(ctx context.Context, r HeatRules) (*HeatTry, error) {
 	if err != nil {
 		return nil, err
 	}
-	for _, p := range top {
+	name := func(p *heatTryPost) {
 		if p.brandID != 0 {
 			p.Author = bf[p.brandID].Name
 		} else {
 			p.Author = cf[p.customerID].Name
 		}
+	}
+	for _, p := range top {
+		name(p)
 		out.Top = append(out.Top, p.HeatTryPost)
+	}
+	for _, p := range moves {
+		name(p)
+		out.Moves = append(out.Moves, p.HeatTryPost)
 	}
 	return out, nil
 }
 
 // ---- the writer's own ----
 
-// MyHeatPost is a post of the customer's with its heat (§8).
+// MyHeatPost is a post of the customer's with its heat (§11, RC73).
 type MyHeatPost struct {
 	ID       int64     `json:"id"`
 	Body     string    `json:"body"`
@@ -533,42 +656,71 @@ type MyHeatPost struct {
 	Heat     int       `json:"heat"`
 	Likes    int       `json:"likes"`
 	Comments int       `json:"comments"`
-	// with posts read further away (MyHeat.Far): the tier its heat reached;
-	// Next: the heat still missing to the next one (0 at the last); Home: its
-	// own city; Cities: the first of those that read it from afar, CityN of
-	// them (All: its whole country); Pick: by the platform's hand
-	Tier   int      `json:"tier,omitempty"`
-	Next   int      `json:"next,omitempty"`
-	Home   string   `json:"home,omitempty"`
-	Cities []string `json:"cities,omitempty"`
-	CityN  int      `json:"city_n,omitempty"`
-	All    bool     `json:"all,omitempty"`
-	Pick   bool     `json:"pick,omitempty"`
+	// the tier its heat reached; Next, NextPeople: the heat and the people
+	// still missing to the next one (0 at the last); Home: its own city;
+	// Cities: the first of those that read it from afar, CityN of them (All:
+	// its whole country; World: abroad too); Pick: by the platform's hand
+	Tier       int      `json:"tier,omitempty"`
+	Next       int      `json:"next,omitempty"`
+	NextPeople int      `json:"next_people,omitempty"`
+	Home       string   `json:"home,omitempty"`
+	Cities     []string `json:"cities,omitempty"`
+	CityN      int      `json:"city_n,omitempty"`
+	All        bool     `json:"all,omitempty"`
+	World      bool     `json:"world,omitempty"`
+	Pick       bool     `json:"pick,omitempty"`
 	// Stay: why it stays in its city whatever its heat: off (the writer's
-	// own switch), topic (its topic does not go further), wait (the
+	// own switch), topic (what it is about does not go further), wait (the
 	// platform looks first), reports (reports not decided), held, local,
 	// gamed (the platform decided; see the record below)
 	Stay string `json:"stay,omitempty"`
+	// Back: the readers further away did little with it: it went back a
+	// tier (RC24: said as it is, no penalty)
+	Back bool `json:"back,omitempty"`
+	// Vs: how it does against posts of its kind, in three words only
+	// (more, same, less; RC73: no number, which would be one more thing to
+	// game); "" while too few people met it to say
+	Vs string `json:"vs,omitempty"`
+	// Lines: what the heat is made of, kind by kind (those with nobody left out)
+	Lines []HeatLine `json:"lines,omitempty"`
+	// People: those who did more than look
+	People int `json:"people,omitempty"`
 }
 
 // MyHeat is the heat of the customer's posts in the plaza.
 type MyHeat struct {
 	Posts []MyHeatPost `json:"posts"`
-	// Points: what a person is worth for each kind, to say how the heat is made
-	Points map[string]float64 `json:"points"`
-	Days   int                `json:"days"`
-	// FarOK: the customer lets cities further away read their hot posts (§6)
+	// Points: what a person is worth for each kind, to say how the heat is
+	// made; Days: what people did counts for this long, half after HalfHours
+	Points    map[string]float64 `json:"points"`
+	Days      int                `json:"days"`
+	HalfHours int                `json:"half_hours"`
+	// FarOK: the customer lets cities further away read their hot posts
 	FarOK bool `json:"far_ok"`
 }
 
-// MyHeatOf lists the customer's posts in the plaza of the last 30 days with
-// their heat, the newest first: for "社区记录".
+// heatVs says how a quality factor reads to a writer (RC73).
+func heatVs(q100, views, least int) string {
+	switch {
+	case views < least:
+		return ""
+	case q100 >= 120:
+		return "more"
+	case q100 < 80:
+		return "less"
+	}
+	return "same"
+}
+
+// MyHeatOf lists the customer's posts in the plaza of the last 30 days (and
+// older ones that still have a heat) with their heat, the newest first: for
+// "社区记录".
 func (a *App) MyHeatOf(ctx context.Context, customerID int64) (*MyHeat, error) {
 	rules, err := readHeatRules(ctx, a.DB)
 	if err != nil {
 		return nil, err
 	}
-	out := &MyHeat{Posts: []MyHeatPost{}, Points: rules.Points, Days: rules.WindowDays, FarOK: true}
+	out := &MyHeat{Posts: []MyHeatPost{}, Points: rules.Points, Days: rules.WindowDays, HalfHours: rules.HalfHours, FarOK: true}
 	if err := a.DB.QueryRow(ctx, `SELECT far_ok FROM community_profiles WHERE customer_id=$1`, customerID).Scan(&out.FarOK); err != nil && !isNoRows(err) {
 		return nil, err
 	}
@@ -584,34 +736,40 @@ func (a *App) MyHeatOf(ctx context.Context, customerID int64) (*MyHeat, error) {
 	if err != nil {
 		return nil, err
 	}
+	env, err := readHeatEnv(ctx, a.DB, rules)
+	if err != nil {
+		return nil, err
+	}
+	var ids []int64
 	err = rowsEach(ctx, a.DB, `SELECT p.id, left(p.body, 80), coalesce(CASE WHEN p.media->0->>'t' = 'image' THEN p.media->0->>'url' ELSE p.media->0->>'poster' END, ''), p.publish_at, p.heat, p.likes, p.comments,
-			p.heat_tier, p.reach_km, p.reach_mode, p.reach_wait, p.topic,
+			p.heat_tier, p.reach_km, p.reach_mode, p.reach_wait, p.travel = 'local_only',
 			p.heat_gamed_at IS NOT NULL OR EXISTS (SELECT 1 FROM posts g WHERE g.customer_id = p.customer_id AND g.heat_gamed_at > now() - make_interval(days => $2)),
-			coalesce(p.plaza_id, 0), p.lat, p.lng
+			coalesce(p.plaza_id, 0), p.lat, p.lng, p.heat_q, p.heat_people, p.heat_views, p.reach_back
 		FROM posts p WHERE p.customer_id=$1 AND p.author = 'customer' AND `+heatLiveSQL+` ORDER BY p.publish_at DESC, p.id DESC LIMIT 30`,
 		[]any{customerID, rules.GamedDays}, func(rows pgx.Rows) error {
 			var p MyHeatPost
-			var tier, km int
-			var mode, wait, topic string
-			var gamed bool
+			var tier, km, q100, views, back int
+			var mode, wait string
+			var gamed, stays bool
 			var plazaID int64
 			var lat, lng *float64
-			if err := rows.Scan(&p.ID, &p.Body, &p.Thumb, &p.At, &p.Heat, &p.Likes, &p.Comments, &tier, &km, &mode, &wait, &topic, &gamed, &plazaID, &lat, &lng); err != nil {
+			if err := rows.Scan(&p.ID, &p.Body, &p.Thumb, &p.At, &p.Heat, &p.Likes, &p.Comments, &tier, &km, &mode, &wait, &stays, &gamed, &plazaID, &lat, &lng,
+				&q100, &p.People, &views, &back); err != nil {
 				return err
 			}
-			p.Tier = tier
-			tiers := rules.Tiers
+			p.Tier, p.Back = tier, back > 0
+			country := ""
 			if z := book.byID[plazaID]; z != nil {
-				p.Home = z.nameIn(lang)
-				// by the table of its country where it has one
-				tiers = rules.in(z.Country).Tiers
+				p.Home, country = z.nameIn(lang), z.Country
 			}
-			if tier < len(tiers) {
-				p.Next = tiers[tier].Heat - p.Heat
+			// by the table of its country where it has one
+			p.Next, p.NextPeople = env.nextTier(country, tier, p.Heat, p.People, back)
+			if !gamed {
+				p.Vs = heatVs(q100, views, rules.QViews)
 			}
 			if km > 0 && lat != nil && lng != nil {
 				far := book.far(plazaID, &LatLng{*lat, *lng}, km)
-				p.Cities, p.CityN, p.All, p.Pick = cityNames(far, lang, 3), len(far), km >= heatAllKm, mode == "manual"
+				p.Cities, p.CityN, p.All, p.World, p.Pick = cityNames(far, lang, 3), len(far), km >= heatAllKm, km >= heatWorldKm, mode == "manual"
 			}
 			switch {
 			case gamed:
@@ -620,12 +778,15 @@ func (a *App) MyHeatOf(ctx context.Context, customerID int64) (*MyHeat, error) {
 				p.Stay = mode
 			case !out.FarOK:
 				p.Stay = "off"
-			case mode != "manual" && !slices.Contains(rules.Topics, topic):
+			case mode != "manual" && stays:
 				p.Stay = "topic"
 			case wait == "review" || wait == "new" || wait == "suspect":
 				p.Stay = "wait"
 			case wait == "reports":
 				p.Stay = "reports"
+			}
+			if !gamed {
+				ids = append(ids, p.ID)
 			}
 			out.Posts = append(out.Posts, p)
 			return nil
@@ -633,7 +794,23 @@ func (a *App) MyHeatOf(ctx context.Context, customerID int64) (*MyHeat, error) {
 	if err != nil {
 		return nil, err
 	}
-	// what is read further away comes first, the furthest on top (§8)
+	// what each heat is made of now, kind by kind
+	counts, err := heatCountsAt(ctx, a.DB, ids, []time.Time{time.Now()}, rules, cr)
+	if err != nil {
+		return nil, err
+	}
+	for i := range out.Posts {
+		c := counts[heatKey{out.Posts[i].ID, 0}]
+		if c == nil {
+			continue
+		}
+		for _, l := range rules.lines(c) {
+			if l.People > 0 {
+				out.Posts[i].Lines = append(out.Posts[i].Lines, l)
+			}
+		}
+	}
+	// what is read further away comes first, the furthest on top
 	sort.SliceStable(out.Posts, func(i, j int) bool { return out.Posts[i].CityN > out.Posts[j].CityN })
 	return out, nil
 }

@@ -1,12 +1,13 @@
 package httpapi_test
 
 import (
+	"encoding/json"
 	"fmt"
 	"testing"
 )
 
-// The heat of posts in the plaza over HTTP (docs/PLAZA_HEAT_DESIGN.md
-// §12.4): the platform's rules, "试算", list and its hand on a post need the
+// The heat of posts in the plaza over HTTP (docs/PLAZA_RECO_DESIGN.md §7,
+// §16): the platform's rules, "试算", list and its hand on a post need the
 // platform's sign-in; a customer reads the heat of their own posts and the
 // plaza's tab "热门".
 func TestHeatOverHTTP(t *testing.T) {
@@ -26,10 +27,24 @@ func TestHeatOverHTTP(t *testing.T) {
 	if _, has := rules["mode"]; has || len(rules["tiers"].([]any)) != 3 || rules["points"].(map[string]any)["comment"].(float64) != 3 {
 		t.Fatalf("the defaults: %v", rules)
 	}
-	t.Cleanup(func() {
-		rules["window_days"] = 7
-		admin.want(200, "", "PUT", "/admin/community/heat/rules", rules)
-	})
+	// 热度 2.0: what the heat counts, and the table 周边 · 全国 · 各地 with
+	// where each starts worked out every night
+	if rules["window_days"].(float64) != 14 || rules["half_hours"].(float64) != 48 || rules["rank_min"].(float64) != 200 ||
+		rules["points"].(map[string]any)["save"].(float64) != 2 || rules["points"].(map[string]any)["dislike"].(float64) != -2 {
+		t.Fatalf("the defaults of the heat: %v", rules)
+	}
+	if first, last := rules["tiers"].([]any)[0].(map[string]any), rules["tiers"].([]any)[2].(map[string]any); first["scope"] != "km" || first["km"].(float64) != 300 ||
+		first["auto"] != true || first["pct"].(float64) != 15 || first["floor"].(float64) != 30 || first["people"].(float64) != 10 ||
+		last["scope"] != "world" || last["gate"] != "review" {
+		t.Fatalf("the default tiers: %v", rules["tiers"])
+	}
+	if page["today"] == nil {
+		t.Fatalf("where the tiers start today: %v", page)
+	}
+	var asItComes map[string]any
+	raw, _ := json.Marshal(rules)
+	_ = json.Unmarshal(raw, &asItComes)
+	t.Cleanup(func() { admin.want(200, "", "PUT", "/admin/community/heat/rules", asItComes) })
 	if rules["far_max"].(float64) != 2 || rules["hot_tab"] != true || rules["gamed_days"].(float64) != 30 {
 		t.Fatalf("the defaults of reading further away: %v", rules)
 	}
@@ -43,24 +58,35 @@ func TestHeatOverHTTP(t *testing.T) {
 	admin.want(422, "VALIDATION", "PUT", "/admin/community/heat/rules", rules)
 	rules["far_max"] = 2
 	try := admin.want(200, "", "POST", "/admin/community/heat/try", rules)
-	if try["days"].(float64) != 30 || len(try["bands"].([]any)) != 6 || len(try["alts"].([]any)) != 3 {
-		t.Fatalf("试算: %v", try)
+	if try["days"].(float64) != 30 || len(try["bands"].([]any)) != 6 || len(try["alts"].([]any)) != 3 ||
+		len(try["cuts"].([]any)) != 3 || try["up"].(float64) != 0 || try["down"].(float64) != 0 || len(try["moves"].([]any)) != 0 {
+		t.Fatalf("试算, and the rules as they are saved move no post: %v", try)
 	}
 	rules["window_days"] = 99
 	admin.want(422, "VALIDATION", "POST", "/admin/community/heat/try", rules)
-	rules["window_days"] = 14
+	rules["window_days"] = 10
 	saved := admin.want(200, "", "PUT", "/admin/community/heat/rules", rules)
-	if saved["window_days"].(float64) != 14 {
+	if saved["window_days"].(float64) != 10 {
 		t.Fatalf("saved: %v", saved)
 	}
 	page = admin.want(200, "", "GET", "/admin/community/heat/rules", nil)
-	if page["rules"].(map[string]any)["window_days"].(float64) != 14 || len(page["log"].([]any)) == 0 {
+	if page["rules"].(map[string]any)["window_days"].(float64) != 10 || len(page["log"].([]any)) == 0 {
 		t.Fatalf("after saving: %v", page)
 	}
-	rules["window_days"] = 7
+	// a tier says how far it reaches
+	tiers := rules["tiers"]
+	rules["tiers"] = []map[string]any{{"heat": 50, "km": 80, "gate": "auto"}}
+	admin.want(422, "VALIDATION", "PUT", "/admin/community/heat/rules", rules)
+	rules["tiers"] = []map[string]any{{"scope": "moon", "heat": 50, "gate": "auto"}}
+	admin.want(422, "VALIDATION", "POST", "/admin/community/heat/try", rules)
+	rules["tiers"] = tiers
 
-	if out := admin.want(200, "", "POST", "/admin/community/heat/run", map[string]any{}); out["changed"] == nil {
+	if out := admin.want(200, "", "POST", "/admin/community/heat/run", map[string]any{}); out["changed"] == nil || out["night"] == nil {
 		t.Fatalf("worked out now: %v", out)
+	}
+	// and with it where the tiers start today, were the night yet to come
+	if today := admin.want(200, "", "GET", "/admin/community/heat/rules", nil); today["night_at"] == nil || len(today["today"].([]any)) == 0 {
+		t.Fatalf("today's numbers: %v", today)
 	}
 	list := admin.want(200, "", "GET", "/admin/community/heat/posts?tier=1&country=ph", nil)
 	if list["posts"] == nil || list["rules"] == nil {
@@ -68,12 +94,17 @@ func TestHeatOverHTTP(t *testing.T) {
 	}
 	admin.want(422, "VALIDATION", "GET", "/admin/community/heat/posts?tier=9", nil)
 	admin.want(422, "VALIDATION", "GET", "/admin/community/heat/posts?state=nowhere", nil)
+	if list := admin.want(200, "", "GET", "/admin/community/heat/posts?state=back", nil); list["posts"] == nil {
+		t.Fatalf("退回来的: %v", list)
+	}
 	if list := admin.want(200, "", "GET", "/admin/community/heat/posts?state=wait", nil); list["waiting"] == nil {
 		t.Fatalf("等放行: %v", list)
 	}
 	admin.want(404, "NOT_FOUND", "GET", "/admin/community/heat/posts/999999999", nil)
 	admin.want(404, "NOT_FOUND", "POST", "/admin/community/heat/posts/999999999/reach", map[string]any{"do": "auto"})
 	admin.want(422, "VALIDATION", "POST", "/admin/community/heat/posts/999999999/reach", map[string]any{"do": "hold"})
+	admin.want(422, "VALIDATION", "POST", "/admin/community/heat/posts/999999999/reach", map[string]any{"do": "manual", "scope": "moon", "days": 3})
+	admin.want(404, "NOT_FOUND", "POST", "/admin/community/heat/posts/999999999/reach", map[string]any{"do": "manual", "scope": "world", "days": 3})
 
 	// the third part (§6.5, §10): what a country sets apart, the numbers
 	// that make the platform look, the posts it should look at, a city that
@@ -85,18 +116,25 @@ func TestHeatOverHTTP(t *testing.T) {
 	if rules["surge_people"].(float64) != 20 || rules["surge_cold"].(float64) != 70 || rules["mutual_people"].(float64) != 5 || rules["mutual_share"].(float64) != 50 {
 		t.Fatalf("the defaults of what makes the platform look: %v", rules)
 	}
-	rules["window_days"] = 14
-	rules["countries"] = map[string]any{"PH": map[string]any{"out": true, "tiers": []map[string]any{{"heat": 50, "km": 80, "gate": "auto"}}}, "TH": map[string]any{}}
+	// a country's own: its table, and its two ways across the border, open
+	// unless switched off (RC15)
+	rules["countries"] = map[string]any{"PH": map[string]any{"out_off": true, "tiers": []map[string]any{{"scope": "km", "heat": 50, "km": 80, "gate": "auto"}}}, "TH": map[string]any{}}
 	rules["surge_people"] = 30
 	saved = admin.want(200, "", "PUT", "/admin/community/heat/rules", rules)
 	kept := saved["countries"].(map[string]any)
-	if ph, _ := kept["PH"].(map[string]any); len(kept) != 1 || ph["out"] != true || len(ph["tiers"].([]any)) != 1 || saved["surge_people"].(float64) != 30 {
+	ph, _ := kept["PH"].(map[string]any)
+	if len(kept) != 1 || ph["out_off"] != true || ph["in_off"] != nil || len(ph["tiers"].([]any)) != 1 || saved["surge_people"].(float64) != 30 {
 		t.Fatalf("a country's own, and one that sets nothing is not kept: %v", saved)
 	}
+	// as it was written: nothing of the platform's first tier in it
+	if tier := ph["tiers"].([]any)[0].(map[string]any); tier["heat"].(float64) != 50 || tier["km"].(float64) != 80 || tier["auto"] != nil || tier["pct"] != nil || tier["floor"] != nil {
+		t.Fatalf("the country's tier: %v", tier)
+	}
 	for _, bad := range []map[string]any{
-		{"ph": map[string]any{"out": true}},
-		{"PHL": map[string]any{"in": true}},
-		{"PH": map[string]any{"tiers": []map[string]any{{"heat": 0, "km": 80, "gate": "auto"}}}},
+		{"ph": map[string]any{"out_off": true}},
+		{"PHL": map[string]any{"in_off": true}},
+		{"PH": map[string]any{"tiers": []map[string]any{{"scope": "km", "heat": 0, "km": 80, "gate": "auto"}}}},
+		{"PH": map[string]any{"tiers": []map[string]any{{"heat": 50, "km": 80, "gate": "auto"}}}},
 	} {
 		rules["countries"] = bad
 		admin.want(422, "VALIDATION", "PUT", "/admin/community/heat/rules", rules)
@@ -108,7 +146,6 @@ func TestHeatOverHTTP(t *testing.T) {
 	if saved := admin.want(200, "", "PUT", "/admin/community/heat/rules", rules); len(saved["countries"].(map[string]any)) != 0 {
 		t.Fatalf("the countries taken off again: %v", saved)
 	}
-	rules["window_days"] = 7
 	if list := admin.want(200, "", "GET", "/admin/community/heat/posts?state=suspect", nil); list["suspect"] == nil || list["posts"] == nil {
 		t.Fatalf("可疑: %v", list)
 	}
@@ -172,7 +209,7 @@ func TestHeatOverHTTP(t *testing.T) {
 	// the writer's own
 	anon.want(403, "PHONE_NOT_VERIFIED", "GET", "/customer/community/heat", nil)
 	mine := ann.want(200, "", "GET", "/customer/community/heat", nil)
-	if mine["on"] != nil || mine["far_ok"] != true || len(mine["posts"].([]any)) != 0 || mine["days"].(float64) != 14 {
+	if mine["on"] != nil || mine["far_ok"] != true || len(mine["posts"].([]any)) != 0 || mine["days"].(float64) != 10 || mine["half_hours"].(float64) != 48 {
 		t.Fatalf("my heat: %v", mine)
 	}
 	// a share is a mark like the others

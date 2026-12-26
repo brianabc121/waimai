@@ -603,12 +603,23 @@ func (a *App) PlazaFeed(ctx context.Context, v PostViewer, plazaID int64, q Plaz
 		who := `((p.author = 'customer' AND $3) OR (p.author = 'brand' AND (p.branch_id = ANY($2)
 				OR p.branch_id IN (SELECT b.id FROM branches b WHERE ` + plazaStoreSQL + `))))`
 		// a hot post is read as far past the circle as its reach
-		// (PLAZA_HEAT_DESIGN §6.2), in a city that takes posts from afar, and
-		// across a border only where both countries have it open (§6.5)
+		// (PLAZA_RECO_DESIGN §7.4), in a city that takes posts from afar. One
+		// read everywhere crosses borders too, unless its country keeps its
+		// posts in or this one takes none (RC15), for those who read its
+		// language (RC16)
 		reached := `false`
 		if p.HeatIn {
+			abroad := `false`
+			if p.Country != "" && !hr.Countries[p.Country].InOff {
+				langs, err := a.readLangs(ctx, v.CustomerID, q.Lang)
+				if err != nil {
+					return nil, err
+				}
+				abroad = `(p.reach_km >= ` + arg(heatWorldKm) + ` AND p.lang = ANY(` + arg(langs) + `) AND p.plaza_id IN (SELECT z.id FROM plazas z
+					WHERE z.country_code <> ` + arg(p.Country) + ` AND NOT z.country_code = ANY(` + arg(hr.outOff()) + `)))`
+			}
 			reached = `(p.reach_km > 0 AND p.ops_src IS NULL AND p.lat IS NOT NULL AND ` + circleDistSQL("p.lat", "p.lng", *p.Center, arg) + ` <= ` + arg(float64(p.RadiusKm)) + `::float8 + p.reach_km
-				AND p.plaza_id IN (SELECT z.id FROM plazas z WHERE z.country_code = ANY(` + arg(hr.sources(p.Country)) + `)))`
+				AND (p.plaza_id IN (SELECT z.id FROM plazas z WHERE z.country_code = ` + arg(p.Country) + `) OR ` + abroad + `))`
 		}
 		if far {
 			// what was in the city's own list as hot is not again here (§7.1)
@@ -820,7 +831,8 @@ func markFar(ctx context.Context, q Querier, p *plazaInfo, ps []*postRow) error 
 // §7.1): one from past the city's circle is there as "热门", or as "平台推荐"
 // when the platform pushed it by hand; in the tab "热门" every post is
 // marked. The number shows when the platform lets it, on one past the first
-// tier and on every post of the tab.
+// tier and on every post of the tab, with an arrow when it is half as much
+// again as some hours ago (PLAZA_RECO_DESIGN RC32).
 func (hr HeatRules) mark(r *postRow, hotTab bool) {
 	r.Far = r.far
 	// there for whom the reader follows, not for its heat (FOLLOW_DESIGN GS39)
@@ -837,6 +849,7 @@ func (hr HeatRules) mark(r *postRow, hotTab bool) {
 	}
 	if hr.ShowHeat && r.Hot == "hot" && (hotTab || r.heatTier >= 1) {
 		r.Heat = r.heatNow
+		r.Rising = r.heatNow > 0 && r.heatNow*2 >= max(r.heatPrev, 1)*3
 	}
 }
 
