@@ -7,11 +7,13 @@
 // is of, never a person's (HY8); nothing found offers "推荐一家" and asking the
 // plaza with the words searched. /directory/ph/makati/movers is a city's
 // category (HY63); without a city's address, /directory/search?cat=movers.
-import { computed, onMounted, reactive, ref, watch } from 'vue'
+// On a computer the map beside it follows the list (效果图 02, YpMap).
+import { computed, nextTick, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { loadCustomer, loginRoute } from '../../customer'
 import { t } from '../../i18n'
 import { mall, regionName, shortPlace, start } from '../../mall'
+import { mapsKey } from '../../maps'
 import { channelCity, type PlazaCity } from '../../plaza'
 import { wide } from '../../wide'
 import { YP_KINDS, YP_SORTS, catName, ypCategories, ypError, ypList, ypListTo, type YpCard, type YpCategory, type YpMode } from '../../yp'
@@ -20,6 +22,7 @@ import PlazaCities from '../plaza/PlazaCities.vue'
 import PlazaFrame from '../plaza/PlazaFrame.vue'
 import PzPick from '../plaza/PzPick.vue'
 import YpItem from './YpItem.vue'
+import YpMap from './YpMap.vue'
 
 const props = defineProps<{ cc?: string; city?: string; cat?: string }>()
 const route = useRoute(), router = useRouter()
@@ -31,6 +34,16 @@ const cats = ref<YpCategory[]>([])
 const showLoc = ref(false), showFilter = ref(false)
 const { list: cityList, city, choosing, init: initCity, pick } = channelCity()
 const place = computed(() => city.value?.name ?? (mall.loc ? shortPlace(mall.loc.name || regionName(mall.loc.region)) : t('jb.choose_loc')))
+// the map: its key ('' for none), on a computer only; the line it and the list point at
+const key = ref(''), hot = ref('')
+const mapOn = computed(() => !!key.value && wide.value)
+const mapCenter = computed<[number, number] | null>(() => city.value?.center ?? (mall.loc?.lat != null && mall.loc.lng != null ? [mall.loc.lat, mall.loc.lng] : null))
+// a pin tapped: its line lit, and brought into view
+async function pickPin(code: string) {
+  hot.value = code
+  await nextTick()
+  document.querySelector(`[data-testid="yp-item"][data-code="${code}"]`)?.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
+}
 
 const catSlug = computed(() => props.cat || qs('cat'))
 // the category asked for, its group, and the group's categories
@@ -88,6 +101,7 @@ async function askPlaza() {
 }
 onMounted(async () => {
   void start()
+  void mapsKey().then(k => { key.value = k }).catch(() => null)
   void ypCategories().then(c => { cats.value = c }).catch(() => null)
   const c = await initCity(), at = named()
   if (at && at.id !== c?.id) pick(at)
@@ -146,28 +160,34 @@ onMounted(async () => {
       </nav>
     </template>
 
-    <div v-if="error" class="banner bad">{{ error }}</div>
-    <div v-if="mode === 'off'" class="card empty" data-testid="yp-off">{{ t('yp.off') }}</div>
-    <div v-else-if="!list" class="muted">{{ t('loading') }}</div>
-    <template v-else>
-      <div v-if="ask.q && isNumber" class="card yl-num" data-testid="yp-number">
-        <h4>📞 {{ t('yp.phone_hit') }}</h4>
-        <small class="muted">{{ t('yp.phone_note') }}</small>
+    <div class="yl-body" :class="{ split: mapOn }">
+      <div class="yl-main">
+        <div v-if="error" class="banner bad">{{ error }}</div>
+        <div v-if="mode === 'off'" class="card empty" data-testid="yp-off">{{ t('yp.off') }}</div>
+        <div v-else-if="!list" class="muted">{{ t('loading') }}</div>
+        <template v-else>
+          <div v-if="ask.q && isNumber" class="card yl-num" data-testid="yp-number">
+            <h4>📞 {{ t('yp.phone_hit') }}</h4>
+            <small class="muted">{{ t('yp.phone_note') }}</small>
+          </div>
+          <div class="yl-list" :class="{ dim: busy }" data-testid="yp-list">
+            <YpItem v-for="(e, i) in list" :key="e.code" :e="e" :n="mapOn && e.pin ? i + 1 : undefined" :lit="hot === e.code"
+              @mouseenter="hot = e.code" @mouseleave="hot = ''" />
+          </div>
+          <p v-if="ask.q && isNumber" class="yl-tip" data-testid="yp-scam-tip">ⓘ {{ t('yp.scam_tip') }}</p>
+          <div v-if="!list.length && !busy" class="card yl-none" data-testid="yp-none">
+            <h3>{{ ask.q ? t('yp.none_q', { q: ask.q }) : filters ? t('yp.none_filtered') : t('yp.none') }}</h3>
+            <div class="acts">
+              <button v-if="mode === 'open'" type="button" class="btn" data-testid="yp-none-add" @click="create(false)">+ {{ t('yp.add') }}</button>
+              <button v-if="ask.q" type="button" class="btn" data-testid="yp-ask-plaza" @click="askPlaza">💬 {{ t('yp.ask_plaza') }}</button>
+            </div>
+            <small v-if="ask.q" class="muted">{{ t('yp.ask_plaza_note') }}</small>
+          </div>
+          <button v-if="more" type="button" class="btn block" :disabled="busy" data-testid="yp-more" @click="load(false)">{{ t('yp.more') }}</button>
+        </template>
       </div>
-      <div class="yl-list" :class="{ dim: busy }" data-testid="yp-list">
-        <YpItem v-for="e in list" :key="e.code" :e="e" />
-      </div>
-      <p v-if="ask.q && isNumber" class="yl-tip" data-testid="yp-scam-tip">ⓘ {{ t('yp.scam_tip') }}</p>
-      <div v-if="!list.length && !busy" class="card yl-none" data-testid="yp-none">
-        <h3>{{ ask.q ? t('yp.none_q', { q: ask.q }) : filters ? t('yp.none_filtered') : t('yp.none') }}</h3>
-        <div class="acts">
-          <button v-if="mode === 'open'" type="button" class="btn" data-testid="yp-none-add" @click="create(false)">+ {{ t('yp.add') }}</button>
-          <button v-if="ask.q" type="button" class="btn" data-testid="yp-ask-plaza" @click="askPlaza">💬 {{ t('yp.ask_plaza') }}</button>
-        </div>
-        <small v-if="ask.q" class="muted">{{ t('yp.ask_plaza_note') }}</small>
-      </div>
-      <button v-if="more" type="button" class="btn block" :disabled="busy" data-testid="yp-more" @click="load(false)">{{ t('yp.more') }}</button>
-    </template>
+      <div v-if="mapOn && mode !== 'off'" class="yl-map"><YpMap :maps-key="key" :list="list ?? []" :center="mapCenter" :hot="hot" @pick="pickPin" /></div>
+    </div>
 
     <template v-if="mode === 'open'" #act>
       <button type="button" class="pz-fab" data-testid="yp-new" @click="create(true)">
@@ -207,6 +227,10 @@ onMounted(async () => {
 .yl-subs a.on { background: var(--red); border-color: var(--red); color: #fff; font-weight: 600; }
 .yl-subs a.on small { color: #ffd9cf; }
 .yl-list { display: grid; gap: 8px; }
+.yl-body, .yl-main { display: grid; gap: inherit; align-content: start; min-width: 0; }
+/* a computer: the list, and the map beside it all the way down (效果图 02) */
+.yl-body.split { grid-template-columns: minmax(0, 1fr) minmax(300px, 38%); column-gap: 16px; align-items: start; }
+.yl-map { position: sticky; top: 12px; height: calc(100vh - 220px); min-height: 420px; }
 .yl-num h4 { margin: 0 0 4px; font-size: 15px; }
 .yl-tip { margin: 0; font-size: 13px; color: #31588a; background: #eef4fb; border: 1px solid #cddcf0; border-radius: 10px; padding: 8px 12px; line-height: 1.6; }
 .yl-none { display: grid; gap: 10px; justify-items: center; text-align: center; padding: 22px 14px; }

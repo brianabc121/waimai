@@ -60,12 +60,16 @@ const favSlug = computed(() => chosen.value || page.value?.outlets[0]?.slug || '
 watch(favSlug, sl => { if (sl) void storeFollow(sl).then(f => { favorite.value = !!f.followed; followers.value = f.followers }).catch(() => null) })
 async function toggleFavorite() {
   if (!(await loadCustomer())) { void router.push(loginRoute(`/mall/b/${props.slug}`)); return }
+  let gift = false
   try {
     const st = await followStore(favSlug.value, !favorite.value, 'store')
     favorite.value = st.followed; followers.value = st.followers
-    toast.value = t(favorite.value ? 'ls.fv.on' : 'ls.fv.off', { brand: name.value })
+    // the outlet's coupon for this follow (关注礼, GS77) is said first, and stays longer
+    gift = !!st.gift
+    toast.value = st.gift ? t('fo.done_gift', { c: (await import('../../coupons')).couponTitle(st.gift, st.gift.currency) })
+      : t(favorite.value ? 'ls.fv.on' : 'ls.fv.off', { brand: name.value })
   } catch (e) { toast.value = followError(e) }
-  setTimeout(() => { toast.value = '' }, 2000)
+  setTimeout(() => { toast.value = '' }, gift ? 4000 : 2000)
 }
 
 const name = computed(() => page.value ? pick(page.value.name, page.value.name_en) : '')

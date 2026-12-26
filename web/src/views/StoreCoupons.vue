@@ -1,22 +1,49 @@
 <script setup lang="ts">
 // The coupons a store lets customers claim, as a row of small tickets on its
-// page (docs/COUPON_DESIGN.md §3.5). Claiming needs an account.
+// page (docs/COUPON_DESIGN.md §3.5). Claiming needs an account. The first
+// ticket is the store's gift to whoever follows it for the first time (关注礼,
+// docs/FOLLOW_DESIGN.md GS77), while following would give this reader one:
+// its button follows the store.
 import { storePath } from '../site'
-import { nextTick, onMounted, ref } from 'vue'
+import { nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { get, post } from '../api'
 import { chainPlace, couponName, couponStub } from '../coupons'
 import { money, t } from '../i18n'
 import { loadCustomer, loginRoute } from '../customer'
 import { copyCard } from '../cardClip'
+import { followStore } from '../followStore'
 import type { ClaimableCoupon } from '../types'
 
 const props = defineProps<{ slug: string; currency: string; store?: string }>()
 const router = useRouter()
-const list = ref<ClaimableCoupon[]>([])
+interface FollowGift { kind: string; value: number; threshold: number; valid_days: number; currency: string }
+const list = ref<ClaimableCoupon[]>([]), gift = ref<FollowGift | null>(null)
 const note = ref(''), busy = ref(0)
 async function load() {
-  try { list.value = (await get<{ coupons: ClaimableCoupon[] }>(`/stores/${props.slug}/coupons`)).coupons } catch { list.value = [] }
+  try {
+    const r = await get<{ coupons: ClaimableCoupon[]; follow_gift?: FollowGift }>(`/stores/${props.slug}/coupons`)
+    list.value = r.coupons; gift.value = r.follow_gift ?? null
+  } catch { list.value = []; gift.value = null }
+}
+// the store was followed or let go by the page's own button: the gift's
+// ticket is read again. What this strip did, it tells the page the same way.
+const FOLLOWED = 'hm:followed'
+function onFollowed(e: Event) {
+  const d = (e as CustomEvent<{ slug: string; by: string }>).detail
+  if (d?.slug === props.slug && d.by !== 'strip') void load()
+}
+window.addEventListener(FOLLOWED, onFollowed)
+onBeforeUnmount(() => window.removeEventListener(FOLLOWED, onFollowed))
+async function followForGift() {
+  if (!(await loadCustomer())) { router.push(loginRoute(storePath(props.slug), props.slug)); return }
+  busy.value = -1; note.value = ''
+  try {
+    const st = await followStore(props.slug, true, 'store')
+    note.value = t(st.gift ? 'cb.fg.got' : 'cb.fg.none')
+    window.dispatchEvent(new CustomEvent(FOLLOWED, { detail: { slug: props.slug, by: 'strip', followed: st.followed, followers: st.followers } }))
+  } catch (e) { note.value = (await import('../follows')).followError(e) }
+  finally { busy.value = 0; await load() }
 }
 // ?coupon=<id>: the coupon a copied card leads to, lit up (docs/CARD_MESSAGE_DESIGN.md §6.6.2)
 const lit = Number(useRoute().query.coupon) || 0
@@ -40,8 +67,13 @@ async function claim(c: ClaimableCoupon) {
 </script>
 
 <template>
-  <div v-if="list.length" class="scp" data-testid="store-coupons">
+  <div v-if="list.length || gift || note" class="scp" data-testid="store-coupons">
     <div class="scp-list">
+      <div v-if="gift" class="scp-c" data-testid="follow-gift" data-help="follow-gift">
+        <span class="amt"><b>{{ couponStub(gift, currency)[0] }}</b><small>{{ couponStub(gift, currency)[1] }}</small></span>
+        <span class="nm"><span>{{ t('cb.fg.name') }}</span><em class="chain">{{ t('cb.fg.hint') }}</em></span>
+        <button type="button" :disabled="busy === -1" data-testid="follow-gift-btn" @click="followForGift">{{ t('cb.fg.btn') }}</button>
+      </div>
       <div v-for="c in list" :key="c.id" class="scp-c" :class="{ done: c.claimed || c.gone, lit: lit === c.id }" data-testid="store-coupon" :data-claim-id="c.id">
         <button type="button" class="cc" :aria-label="t('cc.copy')" :title="t('cc.copy')" data-testid="claim-copy-card" @click="copy(c)">
           <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="8" y="8" width="12" height="12" rx="2.500" /><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2" /></svg></button>

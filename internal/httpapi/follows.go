@@ -17,6 +17,10 @@ func (s *Server) followRoutes(api, auth, admin *gin.RouterGroup) {
 	// the store's followers (§14): for whoever may see its posts (GS79)
 	auth.GET("/merchant/branches/:bid/fans", s.storeFans)
 	auth.POST("/merchant/branches/:bid/fans/seen", s.storeFansSeen)
+	// the store's gift to new followers (GS77): read with the followers, set
+	// by whoever may set its promotions (GS79)
+	auth.GET("/merchant/branches/:bid/follow-gift", s.followGift)
+	auth.PUT("/merchant/branches/:bid/follow-gift", s.saveFollowGift)
 
 	// the platform's: the notices and pushes of following sent now, not at
 	// the worker's next turn (§12)
@@ -54,6 +58,36 @@ func (s *Server) storeFansSeen(c *gin.Context) {
 	if bid, ok := branchScope(c, pPost); ok {
 		reply(c, gin.H{"ok": true}, s.App.StoreFansSeen(c, bid))
 	}
+}
+
+// pFollowGift is who may read the gift to new followers: whoever sees the
+// followers or sets the promotions.
+var pFollowGift = need(app.PermPostWrite, app.PermPromo)
+
+// followGift: ?brand= one of the store's brands.
+func (s *Server) followGift(c *gin.Context) {
+	if bid, brand, ok := s.brandScope(c, pFollowGift, queryInt(c, "brand")); ok {
+		g, err := s.App.FollowGiftOf(c, bid, brand)
+		reply(c, g, err)
+	}
+}
+
+func (s *Server) saveFollowGift(c *gin.Context) {
+	var in app.FollowGiftIn
+	if !bind(c, &in) {
+		return
+	}
+	bid, brand, ok := s.brandScope(c, pPromo, in.BrandID)
+	if !ok {
+		return
+	}
+	in.BrandID = brand
+	if err := s.App.SaveFollowGift(c, bid, in, staffActor(c)); err != nil {
+		fail(c, err)
+		return
+	}
+	g, err := s.App.FollowGiftOf(c, bid, brand)
+	reply(c, g, err)
 }
 
 func (s *Server) runFollowSweep(c *gin.Context) {

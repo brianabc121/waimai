@@ -74,7 +74,24 @@ type YpCard struct {
 	// hires, whose page shows its jobs (看职位, HY48)
 	Store string `json:"store,omitempty"`
 	Hire  bool   `json:"hire,omitempty"`
+	// Pin: where it is on the list's map (电脑版右边地图, 效果图 02): a shop
+	// at its address; one who goes to people only the round they go, about
+	// where they start (never their door, §15); none online or the whole city
+	Pin *YpPin `json:"pin,omitempty"`
+	// Ask: 咨询 on its line (HY5, HY13), its keeper takes messages here
+	Ask bool `json:"ask,omitempty"`
 }
+
+// YpPin is a point on the map; AreaM, a round of so many metres about it.
+type YpPin struct {
+	Lat   float64 `json:"lat"`
+	Lng   float64 `json:"lng"`
+	AreaM int     `json:"area_m,omitempty"`
+}
+
+// ypAreaCell: the middle of a round one goes to people in is only so near
+// where they start, to about two kilometres
+const ypAreaCell = 0.02
 
 // ypCity is where a list is read: a city's circle in its country, from a point.
 type ypCity struct {
@@ -260,6 +277,13 @@ func (e *ypRow) card(r YpRules, cats map[int64]*YpCategory, from *LatLng, now ti
 	}
 	if e.BranchID != 0 {
 		c.Store, c.Hire = e.StoreSlug, e.StoreHire
+	}
+	switch {
+	case e.PlaceMode == "shop":
+		c.Pin = &YpPin{Lat: e.Lat, Lng: e.Lng}
+	case e.PlaceMode == "visit" && c.VisitKm > 0:
+		cell := func(v float64) float64 { return math.Round(math.Round(v/ypAreaCell)*ypAreaCell*1e4) / 1e4 }
+		c.Pin = &YpPin{Lat: cell(e.Lat), Lng: cell(e.Lng), AreaM: c.VisitKm * 1000}
 	}
 	return c
 }
@@ -538,7 +562,9 @@ func (a *App) YpEntries(ctx context.Context, q YpQuery) (*YpList, error) {
 		list, out.More = list[:size], true
 	}
 	for _, e := range list {
-		out.Entries = append(out.Entries, e.card(yr, cats, city.origin, now))
+		c := e.card(yr, cats, city.origin, now)
+		c.Ask = ypAskable(e) && e.CustomerID != q.Viewer
+		out.Entries = append(out.Entries, c)
 	}
 	return out, nil
 }
@@ -939,6 +965,10 @@ type YpMineCard struct {
 	Confirmed time.Time  `json:"confirmed_at"`
 	Flags     int        `json:"flags,omitempty"`
 	FlagUntil *time.Time `json:"flag_until,omitempty"`
+	// Feed: its post in the plaza's feed ('' never sent, in, held, out);
+	// Feedable: they may send it there now, once (同时发到动态, HY26)
+	Feed     string `json:"feed"`
+	Feedable bool   `json:"feedable,omitempty"`
 }
 
 // YpMine is 我的黄页.
@@ -1014,7 +1044,8 @@ func (a *App) MyYp(ctx context.Context, customerID int64, country string) (*YpMi
 	now := time.Now()
 	for _, e := range list {
 		c := &YpMineCard{YpCard: *e.card(yr, cats, nil, now), State: e.state(), FoldWhy: e.FoldWhy, Own: e.own(),
-			Reveals: week[e.ID], Views: e.Views, Created: e.CreatedAt, Confirmed: e.ConfirmedAt, Flags: flags[e.ID]}
+			Reveals: week[e.ID], Views: e.Views, Created: e.CreatedAt, Confirmed: e.ConfirmedAt, Flags: flags[e.ID], Feed: e.PostPlaza}
+		c.Feedable = e.PostBy == customerID && e.PostPlaza == "" && c.State == "live"
 		c.Ask = e.BranchID == 0 && now.Sub(e.ConfirmedAt) > time.Duration(yr.ConfirmDays)*24*time.Hour
 		if c.Flag != "" {
 			c.FlagUntil = e.FlagUntil

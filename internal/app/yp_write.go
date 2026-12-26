@@ -177,6 +177,8 @@ type YpIn struct {
 	NotSame bool   `json:"not_same"`
 	NotesOK bool   `json:"notes_ok"`
 	Lang    string `json:"lang"`
+	// ToFeed: 同时发到动态 (HY26), only as it is listed; it is the day's post
+	ToFeed bool `json:"to_feed"`
 }
 
 func (in *YpIn) clean() error {
@@ -744,6 +746,10 @@ type SavedYp struct {
 	Code   string `json:"code"`
 	Status string `json:"status"`
 	PostID int64  `json:"post_id"`
+	// Feed: where its post went in the plaza's feed (HY26): in, held (the
+	// platform looks first), full (the store's post of the day is out
+	// already), out (not in the plaza now); none when not sent
+	Feed string `json:"feed,omitempty"`
 }
 
 // CreateYp lists an entry: the customer's own, or someone else's shop.
@@ -838,6 +844,19 @@ func (a *App) CreateYp(ctx context.Context, customerID int64, in YpIn, idemKey s
 				return errYpSame(same)
 			}
 		}
+		// to the feed too: a post of the day, in a city customers see (HY26);
+		// a strict city's waits for the platform (held), the entry out meanwhile
+		feed := ""
+		if in.ToFeed {
+			strict, err := a.ypFeedOK(ctx, tx, rules, w, customerID, where.plazaID)
+			if err != nil {
+				return err
+			}
+			feed = "in"
+			if strict {
+				feed = "held"
+			}
+		}
 		if held == "" && (quota.Newbie || w.level(rules) == "limited") {
 			held = "prereview"
 		}
@@ -883,17 +902,18 @@ func (a *App) CreateYp(ctx context.Context, customerID int64, in YpIn, idemKey s
 		case a.aiReviewOn(rules):
 			status = "checking"
 		}
-		// its post: where it is (one who goes to people only near), out of the feed
+		// its post: where it is (one who goes to people only near), in the feed when they said
 		pt := where.at
 		if in.PlaceMode != "shop" {
 			pt[0], pt[1] = a.blurPoint(fmt.Sprintf("yp:%d", out.ID), pt[0], pt[1])
 		}
+		out.Feed = feed
 		media2, _ := json.Marshal(media)
 		if err := tx.QueryRow(ctx, `INSERT INTO posts (author, customer_id, body, lang, media, status, held, plaza_id, plaza, topic,
 				tag_items, same_key, lat, lng, area, cards, yp_id)
-			VALUES ('customer',$1,$2,$3,$4,$5,$6,nullif($7,0),'','yp','[]','',$8,$9,left($10, 80),$11,$12) RETURNING id`,
+			VALUES ('customer',$1,$2,$3,$4,$5,$6,nullif($7,0),$13,'yp','[]','',$8,$9,left($10, 80),$11,$12) RETURNING id`,
 			customerID, ypPostBody(in.Name, in.Tagline, in.PriceNote, in.Intro), in.Lang, media2, status, held != "", where.plazaID,
-			pt[0], pt[1], where.area, cardsBody([]CardRef{{K: "yp", ID: out.ID, N: code}}), out.ID).Scan(&out.PostID); err != nil {
+			pt[0], pt[1], where.area, cardsBody([]CardRef{{K: "yp", ID: out.ID, N: code}}), out.ID, feed).Scan(&out.PostID); err != nil {
 			return err
 		}
 		if _, err := tx.Exec(ctx, `UPDATE yp_entries SET post_id=$2 WHERE id=$1`, out.ID, out.PostID); err != nil {
@@ -901,6 +921,11 @@ func (a *App) CreateYp(ctx context.Context, customerID int64, in YpIn, idemKey s
 		}
 		if err := a.afterCustomerPost(ctx, tx, rules, out.PostID, customerID, status, held, chk); err != nil {
 			return err
+		}
+		if feed == "held" {
+			if _, err := openCase(ctx, tx, caseIn{Kind: "post", ID: out.PostID, CustomerID: customerID, Source: "plaza", Priority: 2}); err != nil {
+				return err
+			}
 		}
 		out.Status = "live"
 		if status == "pending" {
@@ -972,10 +997,14 @@ type ypRow struct {
 	FlagReason string
 	AskedAt    *time.Time
 	HeldAt     *time.Time
-	// its post: its state, its recommendations and comments
+	// its post: its state, its recommendations and comments; in the
+	// plaza's feed ('' never sent, in, held, out: HY26) and the customer
+	// whose post it is (0 a store's or the platform's)
 	PostStatus string
 	Likes      int
 	Comments   int
+	PostPlaza  string
+	PostBy     int64
 }
 
 const ypCols = `e.id, e.code, e.kind, coalesce(e.customer_id, 0), coalesce(e.branch_id, 0), coalesce(e.brand_id, 0), coalesce(e.added_by, 0),
@@ -983,7 +1012,8 @@ const ypCols = `e.id, e.code, e.kind, coalesce(e.customer_id, 0), coalesce(e.bra
 	e.messengers, e.website, e.place_mode, e.address, e.lat, e.lng, e.visit_km, e.area, coalesce(e.plaza_id, 0), e.country_code, e.tz, e.hours,
 	e.rest_until, e.langs, e.price_note, e.status, e.fold_why, e.verified, e.confirmed_at, coalesce(e.post_id, 0), e.reveals, e.views,
 	e.changed_at, e.created_at, e.updated_at, e.logo, e.cover, e.store_slug, e.store_paused, e.store_hire, coalesce(e.merged_into, 0),
-	e.flag_until, e.flag_reason, e.asked_at, e.held_at, coalesce(p.status, 'deleted'), ` + ypLikesSQL + `, coalesce(p.comments, 0)`
+	e.flag_until, e.flag_reason, e.asked_at, e.held_at, coalesce(p.status, 'deleted'), ` + ypLikesSQL + `, coalesce(p.comments, 0),
+	coalesce(p.plaza, ''), coalesce(p.customer_id, 0)`
 
 const ypFrom = ` FROM yp_entries e LEFT JOIN posts p ON p.id = e.post_id`
 
@@ -998,7 +1028,8 @@ func scanYpWith(r pgx.CollectableRow, more ...any) (*ypRow, error) {
 		&e.Address, &e.Lat, &e.Lng, &e.VisitKm, &e.Area, &e.PlazaID, &e.Country, &e.TZ, &hours, &e.RestUntil, &e.Langs, &e.PriceNote,
 		&e.Status, &e.FoldWhy, &e.Verified, &e.ConfirmedAt, &e.PostID, &e.Reveals, &e.Views, &e.ChangedAt, &e.CreatedAt, &e.UpdatedAt,
 		&e.Logo, &e.Cover, &e.StoreSlug, &e.StorePaused, &e.StoreHire, &e.MergedInto,
-		&e.FlagUntil, &e.FlagReason, &e.AskedAt, &e.HeldAt, &e.PostStatus, &e.Likes, &e.Comments}, more...)...); err != nil {
+		&e.FlagUntil, &e.FlagReason, &e.AskedAt, &e.HeldAt, &e.PostStatus, &e.Likes, &e.Comments,
+		&e.PostPlaza, &e.PostBy}, more...)...); err != nil {
 		return nil, err
 	}
 	_ = json.Unmarshal(photos, &e.Photos)

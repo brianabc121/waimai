@@ -15,6 +15,7 @@ import OpsBadge from '../ops/OpsBadge.vue'
 import CustomerCard from '../chat/CustomerCard.vue'
 import CustomerMoments from '../chat/CustomerMoments.vue'
 import { avaColour } from '../chat/deskAva'
+import FollowGiftCard from './FollowGiftCard.vue'
 import TrendLines from './TrendLines.vue'
 
 const props = defineProps<{ bid: number; brand: number }>()
@@ -108,6 +109,8 @@ function cardOf(r: StoreFan, e: Event) {
         <div class="ox-stat"><span class="l">{{ t('fo.sm.n_views') }}</span><span class="v" data-testid="sf-views">{{ n(data.follow_views) }}</span>
           <small class="s">{{ t('fo.sm.n_views_unit') }}</small></div>
       </div>
+
+      <FollowGiftCard :bid="bid" :brand="brand" />
 
       <div class="sf-two">
         <section class="ox-panel">
