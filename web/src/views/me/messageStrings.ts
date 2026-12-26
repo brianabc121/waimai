@@ -434,7 +434,7 @@ extend({
   'msg.meetup.group_out.body': ['报名后会自动回到群里', 'Sign up and you are back in it'],
   // 用户等级 (docs/USER_LEVEL_DESIGN.md §9.3, DJ36): told after the day's run, or when the platform acts by
   // hand. Content taken down is named, never how much growth it cost (DJ41).
-  'me.level': ['我的等级', 'My level'], 'mm.kind_level': ['等级', 'Level'],
+  'mm.kind_level': ['等级', 'Level'],
   'msg.level.up': ['你升到 Lv{lv} 了', 'You are Lv{lv} now'],
   'msg.level.up.body': ['看看新等级的权益', 'See what your new level gives you'],
   'msg.level.down': ['你的等级调整为 Lv{lv}', 'Your level is now Lv{lv}'],
