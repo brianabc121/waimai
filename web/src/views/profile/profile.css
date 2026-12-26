@@ -68,3 +68,6 @@
 .pf-grp .g img { width: 100%; height: 100%; object-fit: cover; }
 .pf-grp span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pf-grp em { font-style: normal; color: var(--red); flex: none; }
+/* an account of the platform (docs/OPS_API_DESIGN.md YY13) */
+.pf-ops { margin: 10px 0 0; padding: 8px 10px; border-radius: 8px; background: #f5f0fd; color: #4a2b85; font-size: 12.5px; line-height: 1.5; }
+.pf-ops a { color: #5b2fa6; font-weight: 600; }

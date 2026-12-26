@@ -73,6 +73,8 @@ export const router = createRouter({
     // 汇率 (docs/EXCHANGE_RATE_DESIGN.md §6): only shown, nothing to buy or change
     { path: '/rates', component: () => import('./views/rates/RatesView.vue') },
     { path: '/rates/about', component: () => import('./views/rates/RatesAbout.vue') },
+    // 关于运营号 (docs/OPS_API_DESIGN.md YY13)
+    { path: '/about/ops-accounts', component: () => import('./views/ops/OpsAbout.vue') },
     { path: '/rates/:pair([a-zA-Z]{3}-[a-zA-Z]{3})', component: () => import('./views/rates/RatesView.vue'), props: true },
     { path: '/o/:token/append', component: () => import('./views/AddonCheckout.vue'), props: true },
     // the owner's preview of a look for the table's QR menu or tablet (docs/STORE_THEME_DESIGN.md §7.2)
@@ -372,6 +374,7 @@ export const router = createRouter({
         { path: 'open-api', component: () => import('./views/admin/AdminOpenApi.vue'), meta: { title: 'ad.oa.nav' } },
         { path: 'open-partners', component: () => import('./views/admin/AdminOpenPartners.vue'), meta: { title: 'ad.op.nav' } },
         { path: 'open-limits', component: () => import('./views/admin/AdminOpenLimits.vue'), meta: { title: 'ad.ol.nav' } },
+        { path: 'ops-keys', component: () => import('./views/admin/AdminOpsKeys.vue'), meta: { title: 'ad.ops.keys_nav' } },
         { path: 'merchants', component: () => import('./views/admin/AdminMerchants.vue'), meta: { title: 'ad.merchants' } },
         { path: 'merchants/:id', component: () => import('./views/admin/AdminMerchantDetail.vue'), props: true, meta: { title: 'ad.merchants' } },
         { path: 'stickers', component: () => import('./views/admin/AdminStickers.vue'), meta: { title: 'ad.stk.nav' } },
@@ -411,6 +414,7 @@ export const router = createRouter({
         { path: 'community/own-groups', component: () => import('./views/admin/community/CommunityOwnGroups.vue'), meta: { title: 'ad.ug.nav' } },
         { path: 'community/meetups', component: () => import('./views/admin/community/CommunityMeetups.vue'), meta: { title: 'ad.hz.nav' } },
         { path: 'community/yp', component: () => import('./views/admin/community/CommunityYp.vue'), meta: { title: 'ad.yp.nav' } },
+        { path: 'community/cold-start', component: () => import('./views/admin/community/CommunityColdStart.vue'), meta: { title: 'ad.ops.cold_nav' } },
         { path: 'community/homes', component: () => import('./views/admin/community/CommunityHomes.vue'), meta: { title: 'ad.fy.nav' } },
         { path: 'community/appeals', component: () => import('./views/admin/community/CommunityAppeals.vue'), meta: { title: 'cy.appeals' } },
         { path: 'community/words', component: () => import('./views/admin/community/CommunityWords.vue'), meta: { title: 'cy.words' } },

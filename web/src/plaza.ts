@@ -1,6 +1,7 @@
 // The plaza (docs/FEED_PLAZA_DESIGN.md §7–§10): the cities and their posts,
 // what customers write there, people's pages, privacy, blocking, closing an
 // account; what the pages read and send, and their texts.
+import type { OpsProfile } from './ops'
 import { reactive, ref } from 'vue'
 import { ApiError, del, get, newKey, post, put } from './api'
 import { sendFile } from './directUpload'
@@ -42,6 +43,8 @@ export interface PersonPage {
   selling?: number
   // whom they follow and who follows them, and how the reader stands to them (docs/FOLLOW_DESIGN.md §6, §10)
   follow?: PersonFollow
+  // an account of the platform: said at the top of its page whatever its label (docs/OPS_API_DESIGN.md YY13)
+  ops?: OpsProfile
 }
 // search: search engines may show what they write (docs/SEO_DESIGN.md §8.5)
 // shops_see: stores they deal with see their posts when they tap their picture (docs/PROFILE_MOMENTS_DESIGN.md §6.3)
@@ -52,6 +55,8 @@ export interface Privacy { visibility: 'all' | 'month' | 'self'; show_city: bool
   // following (docs/FOLLOW_DESIGN.md GS66): others may follow them; others may open their lists of
   // following and followers; they may be suggested to others; they are told of new followers
   follow_ok?: boolean; lists_public?: boolean; suggest_ok?: boolean; fans_notify?: boolean
+  // the platform's accounts may comment on their posts, follow and write to them (docs/OPS_API_DESIGN.md YY18)
+  ops_ok?: boolean
 }
 export interface BlockList { people: { handle: string; name: string; avatar: boolean; at: string }[]; brands: { id: number; store: PostFace; at: string }[] }
 

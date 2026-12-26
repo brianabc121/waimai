@@ -1,5 +1,6 @@
 // Tapping a picture (docs/PROFILE_MOMENTS_DESIGN.md §5, §6): a card of who
 // it is first, with their last posts as small squares, then their page.
+import type { OpsProfile } from './ops'
 import { ApiError, get, put } from './api'
 import { albumDayKind } from './albumDay'
 import { intlTag, locale, t } from './i18n'
@@ -21,6 +22,7 @@ export interface PersonCard {
   dm?: PersonDM // writing to them in private, as a group mate (dm.ts)
   lv?: number // their level as others see it (docs/USER_LEVEL_DESIGN.md §9.4); none shows nothing
   follow?: PersonFollow // their followers, and how the reader stands to them (docs/FOLLOW_DESIGN.md GS51)
+  ops?: OpsProfile // an account of the platform: said on its card whatever its label (docs/OPS_API_DESIGN.md YY13)
 }
 export interface StoreGroupEntry { code: string; name: string; members: number; mine?: number }
 // A store's card: the brand, open or not, rating, how far, its last posts, its fans' group.

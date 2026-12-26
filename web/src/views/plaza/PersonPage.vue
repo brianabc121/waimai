@@ -19,6 +19,7 @@ import { over, overList, overTo } from '../../plazaOverlay'
 import { wide } from '../../wide'
 import { avatarOf } from '../../posts'
 import { storePath } from '../../site'
+import { opsAboutPath } from '../../ops'
 import FeedDialogs from '../feed/FeedDialogs.vue'
 import { blocked, fx, gonePost, note, reportIt, signedIn, unblocked } from '../feed/feed'
 import CustomerNav from '../me/CustomerNav.vue'
@@ -29,6 +30,7 @@ import ListingGrid from '../market/ListingGrid.vue'
 import MomentsAlbum from '../profile/MomentsAlbum.vue'
 import '../profile/pfStrings'
 import LevelBadge from '../../level/LevelBadge.vue'
+import OpsBadge from '../ops/OpsBadge.vue'
 import { lvRing } from '../../level/look'
 import FollowButton from './FollowButton.vue'
 
@@ -112,6 +114,8 @@ watch(() => fx.dropped.length, () => {
   const p = page.value
   if (p && p.grid.some(x => gonePost(x))) p.grid = p.grid.filter(x => !gonePost(x))
 })
+// an account of the platform is "not seen" rather than blocked (docs/OPS_API_DESIGN.md YY18): the same list
+const blockWord = computed(() => page.value?.ops ? t(page.value.blocked ? 'ops.see_again' : 'ops.no_see') : t(page.value?.blocked ? 'pz.unblock' : 'pz.block'))
 </script>
 
 <template>
@@ -132,15 +136,22 @@ watch(() => fx.dropped.length, () => {
             <button type="button" :aria-label="t('fd.report')" data-testid="person-more" @click="menu = !menu">⋯</button>
             <span v-if="menu" class="menu">
               <button type="button" data-testid="person-report" @click="report">{{ t('pz.report_page') }}</button>
-              <button data-help="pp-block" type="button" data-testid="person-block" @click="block(!page.blocked)">{{ page.blocked ? t('pz.unblock') : t('pz.block') }}</button>
+              <button data-help="pp-block" type="button" data-testid="person-block" @click="block(!page.blocked)">{{ blockWord }}</button>
             </span>
           </span>
         </div>
-        <b v-if="page && !wide" class="cv-name" data-testid="person-name">{{ page.name }} <LevelBadge :lv="page.lv" /></b>
+        <b v-if="page && !wide" class="cv-name" data-testid="person-name">{{ page.name }} <LevelBadge :lv="page.lv" /><OpsBadge :tag="page.ops" page link /></b>
         <span v-if="page" class="av" :class="tone" :style="lvRing(page.lv)"><img v-if="pic" :src="pic" alt="" /><template v-else>{{ initial }}</template></span>
       </div>
       <div v-if="page" class="who">
-        <b v-if="wide" class="nm" data-testid="person-name">{{ page.name }} <LevelBadge :lv="page.lv" /></b>
+        <b v-if="wide" class="nm" data-testid="person-name">{{ page.name }} <LevelBadge :lv="page.lv" /><OpsBadge :tag="page.ops" page link /></b>
+        <!-- an account of the platform: said at the top whatever its label (docs/OPS_API_DESIGN.md YY13) -->
+        <div v-if="page.ops" class="ops-note" data-testid="person-ops">
+          <p>{{ t('ops.page_note') }}</p>
+          <p v-if="page.ops.intro" data-testid="person-ops-intro">{{ page.ops.intro }}</p>
+          <small>{{ t('ops.page_team', { team: t('ops.team') }) }}<template v-if="page.ops.topic"> · {{ t('ops.topic', { topic: page.ops.topic }) }}</template><template v-if="page.ops.old_name"> · {{ t('ops.old_name', { name: page.ops.old_name }) }}</template></small>
+          <router-link :to="opsAboutPath" data-testid="person-ops-about">{{ t('ops.about_link') }} ›</router-link>
+        </div>
         <p v-if="page.bio || page.city" class="bio"><span v-if="page.bio" data-testid="person-bio">{{ page.bio }}</span><template v-if="page.bio && page.city"> · </template><span v-if="page.city" data-testid="person-city">📍 {{ page.city }}</span></p>
       </div>
       <div v-if="page && !page.hidden" class="stats" data-testid="person-stats">
@@ -159,7 +170,7 @@ watch(() => fx.dropped.length, () => {
         <router-link to="/me/privacy" class="btn small" data-testid="person-privacy">{{ t('pz.privacy') }}</router-link>
       </div>
       <div v-else-if="page && wide" class="mine acts">
-        <button data-help="pp-block" type="button" class="btn small" data-testid="person-block" @click="block(!page.blocked)">{{ page.blocked ? t('pz.unblock') : t('pz.block') }}</button>
+        <button data-help="pp-block" type="button" class="btn small" data-testid="person-block" @click="block(!page.blocked)">{{ blockWord }}</button>
         <button type="button" class="btn small" data-testid="person-report" @click="report">{{ t('pz.report_page') }}</button>
       </div>
     </header>
@@ -293,4 +304,8 @@ watch(() => fx.dropped.length, () => {
   .ph-body { max-width: none; margin: 0; min-width: 0; }
   .tabs { background: none; padding: 0 2px; margin-bottom: 12px; }
 }
+.ops-note { margin: 8px 0 4px; padding: 10px 12px; border-radius: 10px; background: #f5f0fd; border: 1px solid #e2d6f6; color: #3f2570; font-size: 13px; line-height: 1.55; display: grid; gap: 4px; text-align: start; }
+.ops-note p { margin: 0; }
+.ops-note small { color: #6d5a93; font-size: 12px; }
+.ops-note a { color: #5b2fa6; font-weight: 600; font-size: 12.5px; }
 </style>

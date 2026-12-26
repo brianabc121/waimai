@@ -82,6 +82,7 @@ group-run-plaza.cjs  拼单发到广场: the store posts its run from the share 
 helper.cjs  The feature helper: the hippo above the bottom tabs, search, why not, 带我去 and 看看在哪, put away and on again, Ctrl K, a desk's "?", the platform's switch
 quiet-tabs.cjs  看不见的标签页少刷新：顾客页只问一次是谁登录；订单台打开时订单、骑手、左侧数字各读一次；左侧数字一个请求，20 秒问消息、1 分钟问其他；切到后台后新订单照样响、别的不再读，切回来马上全部刷新
 settings-early.cjs  设置页在慢网络下：门店原来的设置没读出来以前，没有可填的表格和“保存”，读出来以后显示原来的（商家会员的价格说明、班次、门店和总部的品牌商品目录、带教人、集运设置、技师级别）；班次读不出来时说明并可以重试；品牌商品目录读出来马上保存，商品和品牌价都在
+ops_api.cjs  平台运营接口第一批：后台建运营密钥（再输密码、只显示一次），脚本建运营号、在顾客动态下评论；顾客看到紫色“平台运营”小标和主页说明；冷启动页改成只在主页和资料卡显示；顾客关掉隐私开关后评论被拒；记录、紧急开关、作废密钥
 
 [2]
 rates.cjs  汇率: the platform reads the rates now, a phone with no place, one pair's chart, table and converting, another country, my own list, a computer's two columns, a currency's note; sharing with a QR code, the server's first screen for search engines, the ways in from the mall, the news, Me and the forwarder's settings, 数字不对？ with the number written into the support chat
