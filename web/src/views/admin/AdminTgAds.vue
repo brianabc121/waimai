@@ -69,7 +69,7 @@ extend({
   'ad.tga.e.note': ['写一下原因（至少 2 个字）', 'Say why (2 characters or more)'],
   'ad.tga.e.FLOOR_NOTICE': ['抬底价最早 7 天后生效：最早 {d}', 'A higher floor begins 7 days on at the soonest: {d}'],
   'ad.tga.t.overview': ['总览', 'Today'], 'ad.tga.t.appeals': ['申诉', 'Appeals'], 'ad.tga.t.reports': ['举报', 'Reports'], 'ad.tga.t.blocks': ['禁投', 'Kept off'],
-  'ad.tga.c.homes': ['房屋', 'Homes'], 'ad.tga.c.yp': ['黄页', 'Directory'],
+  'ad.tga.c.homes': ['房屋', 'Homes'], 'ad.tga.c.yp': ['黄页', 'Directory'], 'ad.tga.c.market': ['二手', 'Second-hand'],
   'ad.tga.ch_floor': ['底价 {f} · 每天最少 {m}', 'Floor {f} · least a day {m}'],
   'ad.tga.t.cats': ['黄页分类', 'Directory categories'], 'ad.tga.t.reviews': ['推广先审', 'Proof first'],
   'ad.tga.t.words': ['搜索词', 'Search words'], 'ad.tga.t.banned': ['不能买的词', 'Words kept off'], 'ad.tga.t.log': ['规则更新记录', 'Rule changes'],
@@ -118,8 +118,8 @@ function said(e: unknown): string {
 // ---- switches and floors ----
 const KINDS: TgKind[] = ['nearby', 'search', 'services']
 // the plaza's channels, each with its own switch by country and its own floor (§7.6, TG73)
-type Ch = 'homes' | 'yp'
-const CHANNELS: Ch[] = ['homes', 'yp']
+type Ch = 'homes' | 'yp' | 'market'
+const CHANNELS: Ch[] = ['homes', 'yp', 'market']
 type FloorKind = TgKind | Ch
 async function channel(code: string, ch: Ch, on: boolean) {
   if (busy.value) return
