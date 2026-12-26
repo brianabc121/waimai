@@ -62,7 +62,9 @@ type dmState struct {
 	// before signing up (HZ86): no group for this
 	pre bool
 	// mutual: the two follow each other (FOLLOW_DESIGN GS13): as good as a
-	// group together
+	// group together. Not with an account of the platform: it follows and is
+	// followed, and is written to in a conversation of its own kind
+	// (docs/OPS_API_DESIGN.md YY51)
 	mutual bool
 }
 
@@ -84,7 +86,7 @@ func dmStateOf(ctx context.Context, q Querier, me, other int64) (dmState, error)
 			coalesce((SELECT p.dm_ok FROM community_profiles p WHERE p.customer_id = $2), true),
 			coalesce((SELECT c.closed_at IS NOT NULL FROM customers c WHERE c.id = $2), true),
 			EXISTS (SELECT 1 FROM customer_follows x JOIN customer_follows y ON y.follower_id = x.target_id AND y.target_id = x.follower_id
-				WHERE x.follower_id = $1 AND x.target_id = $2)`, me, other).Scan(&s.group, &s.pre, &s.ok, &s.gone, &s.mutual)
+				WHERE x.follower_id = $1 AND x.target_id = $2 AND NOT x.by_ops AND NOT y.by_ops)`, me, other).Scan(&s.group, &s.pre, &s.ok, &s.gone, &s.mutual)
 	s.pre = s.pre && !s.together()
 	return s, err
 }

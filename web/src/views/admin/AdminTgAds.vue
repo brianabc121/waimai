@@ -9,8 +9,9 @@
 // click back with why (TG38). The third batch: the search words to look at
 // (yes, or no with why the owner reads; a word holding another store's
 // name or one kept off stays off), the words kept off in a country or
-// everywhere, and every change of the floors (TG28). The money itself is
-// on the 推广金 page.
+// everywhere, and every change of the floors (TG28). The last part (§18.6):
+// today by country, appeals, reports and keeping a merchant off, in
+// AdminTgCare. The money itself is on the 推广金 page.
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ApiError, del, get, post, put } from '../../api'
@@ -19,6 +20,7 @@ import { extend, money, t } from '../../i18n'
 import { stableKey } from '../../retry'
 import { type TgBanned, type TgClick, type TgClickList, type TgCountry, type TgKind, type TgPlan, type TgPlanList, type TgRules, type TgSetup, type TgWordList, type TgWordToLook, hundredths, tgScore } from '../../tg'
 import { clock, dayOf } from '../staff/time'
+import AdminTgCare from './AdminTgCare.vue'
 
 // The back office is Chinese and English only.
 extend({
@@ -65,6 +67,7 @@ extend({
   'ad.tga.e.money': ['底价和最低每日预算都要大于 0，最多两位小数', 'The floor and the least budget are above 0 with at most two decimals'],
   'ad.tga.e.note': ['写一下原因（至少 2 个字）', 'Say why (2 characters or more)'],
   'ad.tga.e.FLOOR_NOTICE': ['抬底价最早 7 天后生效：最早 {d}', 'A higher floor begins 7 days on at the soonest: {d}'],
+  'ad.tga.t.overview': ['总览', 'Today'], 'ad.tga.t.appeals': ['申诉', 'Appeals'], 'ad.tga.t.reports': ['举报', 'Reports'], 'ad.tga.t.blocks': ['禁投', 'Kept off'],
   'ad.tga.t.words': ['搜索词', 'Search words'], 'ad.tga.t.banned': ['不能买的词', 'Words kept off'], 'ad.tga.t.log': ['规则更新记录', 'Rule changes'],
   'ad.tga.w.hint': ['店里没有这个东西的词等平台看：能用就出广告；不能用写原因，店主看得到。含别家店名、或者是不能买的词的，平台也放不开。',
     'A word nothing of the store holds waits for the platform: yes, and its ads show; no, with why the owner reads. A word holding another store’s name, or one kept off, stays off whatever the platform says.'],
@@ -94,8 +97,9 @@ extend({
 const TZ = 'Asia/Manila'
 const when = (iso: string) => `${dayOf(iso, TZ)} ${clock(iso, TZ)}`
 const route = useRoute(), router = useRouter()
-type Tab = 'setup' | 'plans' | 'words' | 'banned' | 'clicks' | 'log'
-const TABS: Tab[] = ['setup', 'plans', 'words', 'banned', 'clicks', 'log']
+type Tab = 'setup' | 'overview' | 'plans' | 'appeals' | 'reports' | 'blocks' | 'words' | 'banned' | 'clicks' | 'log'
+const TABS: Tab[] = ['setup', 'overview', 'plans', 'appeals', 'reports', 'blocks', 'words', 'banned', 'clicks', 'log']
+const CARE: Tab[] = ['overview', 'appeals', 'reports', 'blocks']
 const tab = computed<Tab>(() => TABS.includes(route.query.tab as Tab) ? route.query.tab as Tab : 'setup')
 const setTab = (k: Tab, query: Record<string, string> = {}) => router.replace({ query: k === 'setup' ? {} : { tab: k, ...query } })
 const error = ref(''), notice = ref(''), busy = ref(false)
@@ -293,7 +297,12 @@ function loadTab() {
   else if (tab.value === 'words') loadWords()
   else if (tab.value === 'banned') loadBanned()
   else if (tab.value === 'log') loadLog()
-  else { if (route.query.plan) kq.plan = String(route.query.plan); loadClicks() }
+  else if (CARE.includes(tab.value)) return
+  else {
+    if (route.query.plan) kq.plan = String(route.query.plan)
+    if (route.query.viewer) kq.viewer = String(route.query.viewer)
+    loadClicks()
+  }
 }
 onMounted(loadTab)
 watch(tab, loadTab)
@@ -308,7 +317,9 @@ watch(tab, loadTab)
     <div v-if="error" class="banner bad" data-testid="atga-error">{{ error }}</div>
     <div v-if="notice" class="banner ok" data-testid="atga-notice" @click="notice = ''">{{ notice }}</div>
 
-    <template v-if="tab === 'setup' && setup">
+    <AdminTgCare v-if="CARE.includes(tab)" :part="tab as 'overview' | 'appeals' | 'reports' | 'blocks'" @go="(k: string) => setTab(k as Tab)" />
+
+    <template v-else-if="tab === 'setup' && setup">
       <div class="card row between wrap" style="gap:10px">
         <div><b>{{ t('ad.tga.switch') }}</b> <span class="tag" :class="setup.enabled ? 'ok' : 'warn'" data-testid="atga-switch-state">{{ setup.enabled ? t('ad.tga.on') : t('ad.tga.off') }}</span>
           <div class="small muted">{{ t('ad.tga.switch_hint') }}</div></div>

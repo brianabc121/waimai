@@ -1012,3 +1012,7 @@ func (a *App) FollowCountFaults(ctx context.Context) (int, error) {
 	_, faults, err := a.checkFollowCounts(ctx, time.Now(), -1)
 	return len(faults), err
 }
+
+// HashTokenOf is how a session's token is kept, for a test that makes a
+// session no page would hand out.
+func HashTokenOf(token string) []byte { return hashToken(token) }

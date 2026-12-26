@@ -35,6 +35,9 @@ type StoreFan struct {
 	Source string `json:"source"`
 	// New: came since the list was last opened (GS63)
 	New bool `json:"new,omitempty"`
+	// an account of the platform is in the list with its mark (Face.Ops),
+	// whatever its label shows, and in none of the page's numbers
+	// (docs/OPS_API_DESIGN.md YY12a, YY17)
 }
 
 // FanDay is a day of the trend: who followed and who let go.
@@ -125,13 +128,14 @@ func (a *App) fanBrands(ctx context.Context, branchID, brandID int64, mine []int
 
 // fanNumbers counts the followers of some brands of a store: the brands'
 // whole (their head office brands' outlets together), who followed here,
-// and who came since seen.
+// and who came since seen. The platform's accounts are in the list, marked,
+// and in none of the numbers (docs/OPS_API_DESIGN.md YY16, YY17).
 func fanNumbers(ctx context.Context, q Querier, branchID int64, brands []int64) (whole, here, fresh int, chain bool, err error) {
 	err = q.QueryRow(ctx, `SELECT
 		(SELECT coalesce(sum(ob.followers), 0)::int FROM brands ob WHERE ob.id = ANY($2)
 			OR ob.chain_brand_id IN (SELECT chain_brand_id FROM brands WHERE id = ANY($2) AND chain_brand_id IS NOT NULL)),
 		(SELECT coalesce(sum(ob.followers), 0)::int FROM brands ob WHERE ob.id = ANY($2)),
-		(SELECT count(*)::int FROM customer_favorites f WHERE f.brand_id = ANY($2) AND `+notFakeBrandSQL+`
+		(SELECT count(*)::int FROM customer_favorites f WHERE f.brand_id = ANY($2) AND NOT f.by_ops AND `+notFakeBrandSQL+`
 			AND f.created_at > coalesce(b.fans_seen_at, now() - make_interval(days => $3))),
 		EXISTS (SELECT 1 FROM brands WHERE id = ANY($2) AND chain_brand_id IS NOT NULL)
 		FROM branches b WHERE b.id = $1`, branchID, brands, storeFansFreshDay).Scan(&whole, &here, &fresh, &chain)
@@ -217,7 +221,8 @@ func (a *App) StoreFans(ctx context.Context, branchID, brandID int64, mine []int
 		CROSS JOIN LATERAL generate_series((now() AT TIME ZONE b.timezone)::date - ($3::int - 1), (now() AT TIME ZONE b.timezone)::date, interval '1 day') AS d(day)
 		LEFT JOIN LATERAL (SELECT count(DISTINCT l.customer_id) FILTER (WHERE l.followed)::int AS new,
 				count(DISTINCT l.customer_id) FILTER (WHERE NOT l.followed)::int AS gone
-			FROM follow_log l WHERE l.target_brand = ANY($2) AND (l.at AT TIME ZONE b.timezone)::date = d.day::date) n ON true
+			FROM follow_log l WHERE l.target_brand = ANY($2) AND (l.at AT TIME ZONE b.timezone)::date = d.day::date
+				AND `+opsOut("l.customer_id")+`) n ON true
 		WHERE b.id = $1 ORDER BY d.day`, []any{branchID, brands, storeFansDays}, func(r pgx.Rows) error {
 		var d FanDay
 		if err := r.Scan(&d.Day, &d.New, &d.Gone); err != nil {
@@ -233,7 +238,7 @@ func (a *App) StoreFans(ctx context.Context, branchID, brandID int64, mine []int
 	got := map[string]int{}
 	if err := rowsEach(ctx, a.DB, `SELECT s.k, count(*)::int FROM (SELECT DISTINCT l.customer_id, (l.at AT TIME ZONE b.timezone)::date, `+fanSourceSQL("l.source")+` AS k
 			FROM follow_log l JOIN branches b ON b.id = $1
-			WHERE l.target_brand = ANY($2) AND l.followed
+			WHERE l.target_brand = ANY($2) AND l.followed AND `+opsOut("l.customer_id")+`
 				AND (l.at AT TIME ZONE b.timezone)::date > (now() AT TIME ZONE b.timezone)::date - $3::int) s GROUP BY s.k`,
 		[]any{branchID, brands, storeFansDays}, func(r pgx.Rows) error {
 			var k string

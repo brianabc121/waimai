@@ -40,6 +40,13 @@ type FollowSuggestions struct {
 	More bool               `json:"more"`
 }
 
+// realCommentsSQL: a post's (p) comments that are not an account of the
+// platform's. Nothing such an account does makes a suggestion: not what it
+// wrote, not whom it follows, not what it said under a post
+// (docs/OPS_API_DESIGN.md YY16).
+const realCommentsSQL = `greatest(p.comments - CASE WHEN p.comments = 0 THEN 0 ELSE (SELECT count(*) FROM post_comments oc
+	JOIN customers ox ON ox.id = oc.customer_id AND ox.ops_at IS NOT NULL WHERE oc.post_id = p.id AND oc.status = 'published') END, 0)`
+
 // suggestSkipped: the reader ($1) said "不感兴趣" to the person x, or to the
 // store br or one of its chain, in the days that holds.
 const (
@@ -63,7 +70,8 @@ type suggested struct {
 // another five with the next round (GS57). Those the reader follows, blocked
 // either way, chose not to see, or said "不感兴趣" to are left out; so are
 // those the platform keeps out of it, and for 30 days those it decided
-// against (GS59).
+// against (GS59); and the platform's own accounts (docs/OPS_API_DESIGN.md
+// YY16).
 func (a *App) FollowSuggest(ctx context.Context, v PostViewer, plazaID int64, round int) (*FollowSuggestions, error) {
 	if round < 0 || round > 1000 {
 		return nil, ErrValidation("round out of range")
@@ -96,7 +104,7 @@ func (a *App) FollowSuggest(ctx context.Context, v PostViewer, plazaID int64, ro
 				WHERE m.customer_id = $1 AND m.status = 'published' AND m.created_at > now() - interval '90 days' AND p.customer_id IS NOT NULL
 				GROUP BY p.customer_id
 			UNION ALL
-			SELECT p.customer_id, 5, 'city', sum(1 + p.likes + 3 * p.comments)::float8 FROM posts p
+			SELECT p.customer_id, 5, 'city', sum(1 + p.likes + 3 * `+realCommentsSQL+`)::float8 FROM posts p
 				WHERE $2::bigint <> 0 AND p.plaza_id = $2 AND p.plaza = 'in' AND p.publish_at > now() - interval '30 days' AND `+followPersonPostSQL+`
 				GROUP BY p.customer_id
 		)
@@ -104,6 +112,8 @@ func (a *App) FollowSuggest(ctx context.Context, v PostViewer, plazaID int64, ro
 			EXISTS (SELECT 1 FROM customer_follows y WHERE y.follower_id = c.id AND y.target_id = $1)
 		FROM c JOIN community_profiles tp ON tp.customer_id = c.id JOIN customers cu ON cu.id = c.id
 		WHERE c.id <> $1 AND cu.closed_at IS NULL AND tp.off_at IS NULL AND tp.visibility <> 'self' AND tp.follow_ok AND tp.suggest_ok
+			-- an account of the platform is found by its name or its posts, never suggested (YY16)
+			AND cu.ops_at IS NULL
 			AND `+suggestablePersonSQL+`
 			AND NOT EXISTS (SELECT 1 FROM customer_follows y WHERE y.follower_id = $1 AND y.target_id = c.id)
 			AND NOT EXISTS (SELECT 1 FROM customer_blocks k WHERE (k.customer_id = $1 AND k.blocked_id = c.id) OR (k.customer_id = c.id AND k.blocked_id = $1))
@@ -138,7 +148,7 @@ func (a *App) FollowSuggest(ctx context.Context, v PostViewer, plazaID int64, ro
 			SELECT nb.id, 4, 'new', extract(epoch FROM b.opened_at)::float8 FROM brands nb JOIN branches b ON b.id = nb.branch_id
 				WHERE b.id = ANY($4) AND nb.is_main AND b.opened_at > now() - interval '30 days'
 			UNION ALL
-			SELECT p.brand_id, 5, 'city', sum(1 + p.likes + 3 * p.comments)::float8 FROM posts p
+			SELECT p.brand_id, 5, 'city', sum(1 + p.likes + 3 * `+realCommentsSQL+`)::float8 FROM posts p
 				WHERE p.branch_id = ANY($4) AND p.plaza = 'in' AND p.publish_at > now() - interval '30 days' AND `+followBrandPostSQL+`
 				GROUP BY p.brand_id
 		)

@@ -86,11 +86,12 @@ type LevelRulesView struct {
 func levelPeople(ctx context.Context, q Querier, n int) ([]int, int, error) {
 	people := make([]int, n)
 	var total int
-	if err := q.QueryRow(ctx, `SELECT count(*) FROM customers WHERE closed_at IS NULL`).Scan(&total); err != nil {
+	// the platform's accounts have no level (docs/OPS_API_DESIGN.md YY13, YY16)
+	if err := q.QueryRow(ctx, `SELECT count(*) FROM customers WHERE closed_at IS NULL AND ops_at IS NULL`).Scan(&total); err != nil {
 		return nil, 0, err
 	}
 	rows, err := q.Query(ctx, `SELECT l.level, count(*) FROM customer_levels l JOIN customers c ON c.id = l.customer_id
-		WHERE c.closed_at IS NULL AND l.level > 1 GROUP BY l.level`)
+		WHERE c.closed_at IS NULL AND c.ops_at IS NULL AND l.level > 1 GROUP BY l.level`)
 	if err != nil {
 		return nil, 0, err
 	}

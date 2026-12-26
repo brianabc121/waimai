@@ -1,0 +1,185 @@
+package httpapi_test
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"strings"
+	"testing"
+
+	"github.com/brianabc121/waimai/internal/app"
+)
+
+// The platform's own API at /ops/v1 (docs/OPS_API_DESIGN.md §5, §16): the
+// back office makes a key with its addresses; the key signs in from them
+// only, does what its permissions say, carries an Idempotency-Key on every
+// write, and every call is in the request log under the key.
+
+type opsCall struct {
+	t     *testing.T
+	ip    string
+	token string
+}
+
+func (o *opsCall) want(status int, code, method, path string, body any, headers ...string) (http.Header, map[string]any) {
+	o.t.Helper()
+	var rd io.Reader = http.NoBody
+	if body != nil {
+		b, _ := json.Marshal(body)
+		rd = bytes.NewReader(b)
+	}
+	req, _ := http.NewRequest(method, server.URL+"/ops/v1"+path, rd)
+	req.Header.Set("X-Forwarded-For", o.ip)
+	req.Header.Set("Content-Type", "application/json")
+	if o.token != "" {
+		req.Header.Set("Authorization", "Bearer "+o.token)
+	}
+	for i := 0; i+1 < len(headers); i += 2 {
+		req.Header.Set(headers[i], headers[i+1])
+	}
+	res, err := http.DefaultClient.Do(req)
+	if err != nil {
+		o.t.Fatal(err)
+	}
+	defer res.Body.Close()
+	b, _ := io.ReadAll(res.Body)
+	out := map[string]any{}
+	_ = json.Unmarshal(b, &out)
+	if res.StatusCode != status || errCode(out) != code {
+		o.t.Fatalf("%s %s: want %d %q, got %d %q (%s)", method, path, status, code, res.StatusCode, errCode(out), b)
+	}
+	return res.Header, out
+}
+
+// opsAdminClient is a platform administrator signed in, with two steps on.
+func opsAdminClient(t *testing.T) *client {
+	t.Helper()
+	ctx := context.Background()
+	if err := a.EnsurePlatformAdmin(ctx, "admin-opshttp", "password1"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.DB.Exec(ctx, `UPDATE users SET totp_on_at = NULL WHERE username='admin-opshttp'`); err != nil {
+		t.Fatal(err)
+	}
+	c := adminLogin(t, "admin-opshttp")
+	// two steps turned on after signing in (the sign-in would ask for its code)
+	if _, err := a.DB.Exec(ctx, `UPDATE users SET totp_on_at = now() WHERE username='admin-opshttp'`); err != nil {
+		t.Fatal(err)
+	}
+	return c
+}
+
+func TestOpsAPI(t *testing.T) {
+	ctx := context.Background()
+	f := newFixture(t)
+	_ = f
+	var plaza int64
+	if err := a.DB.QueryRow(ctx, `SELECT coalesce(min(id), 0) FROM plazas`).Scan(&plaza); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.DB.Exec(ctx, `UPDATE community_settings SET ops_rules = '{}'`); err != nil {
+		t.Fatal(err)
+	}
+
+	admin := opsAdminClient(t)
+	me := newClient(t)
+	admin.want(422, "VALIDATION", "POST", "/admin/ops/keys", map[string]any{"name": "采集", "perms": []string{"feed"},
+		"allowed_ips": []string{}, "password": "password1"})
+	admin.want(401, "BAD_PASSWORD", "POST", "/admin/ops/keys", map[string]any{"name": "采集", "perms": []string{"feed"},
+		"allowed_ips": []string{me.ip}, "password": "nope"})
+	out := admin.want(201, "", "POST", "/admin/ops/keys", map[string]any{"name": uniq("采集"), "perms": []string{"feed", "accounts"},
+		"allowed_ips": []string{me.ip}, "password": "password1"})
+	token := out["token"].(string)
+	kid := int64(out["key"].(map[string]any)["id"].(float64))
+	t.Cleanup(func() {
+		_, _ = a.DB.Exec(context.Background(), `UPDATE ops_keys SET revoked_at = coalesce(revoked_at, now()) WHERE id=$1`, kid)
+	})
+	list := admin.want(200, "", "GET", "/admin/ops/keys", nil)
+	if b, _ := json.Marshal(list); strings.Contains(string(b), token) {
+		t.Fatal("the list shows the key")
+	}
+	newClient(t).want(401, "UNAUTHENTICATED", "GET", "/admin/ops/keys", nil)
+
+	// signed in from its address only
+	(&opsCall{t: t, ip: me.ip}).want(401, "UNAUTHENTICATED", "GET", "/me", nil)
+	(&opsCall{t: t, ip: me.ip, token: "hm_ops_" + strings.Repeat("a", 40)}).want(401, "KEY_INVALID", "GET", "/me", nil)
+	(&opsCall{t: t, ip: newClient(t).ip, token: token}).want(403, "IP_NOT_ALLOWED", "GET", "/me", nil)
+	oc := &opsCall{t: t, ip: me.ip, token: token}
+	h, out := oc.want(200, "", "GET", "/me", nil)
+	if k := out["key"].(map[string]any); int64(k["id"].(float64)) != kid || h.Get("RateLimit") == "" || h.Get("Hippo-Api-Version") != "v1" {
+		t.Fatalf("me: %v %v", out, h)
+	}
+	oc.want(200, "", "GET", "/plazas", nil)
+	oc.want(404, "NOT_FOUND", "GET", "/nothing-here", nil)
+
+	// writes carry an Idempotency-Key; the same key answers the same
+	body := map[string]any{"accounts": []map[string]any{{"ref": uniq("r"), "name": "城市美食栏目",
+		"plaza_id": plaza}}, "validate_only": true}
+	oc.want(422, "VALIDATION", "POST", "/accounts/batch", body)
+	idem := uniq("idem")
+	_, out = oc.want(200, "", "POST", "/accounts/batch", body, "Idempotency-Key", idem)
+	if out["validate_only"] != true || len(out["results"].([]any)) != 1 {
+		t.Fatalf("checked: %v", out)
+	}
+	_, again := oc.want(200, "", "POST", "/accounts/batch", body, "Idempotency-Key", idem)
+	if fmt.Sprint(again) != fmt.Sprint(out) {
+		t.Fatalf("the same key, the same answer: %v / %v", out, again)
+	}
+	oc.want(200, "", "GET", "/accounts", nil)
+	// a permission the key has not
+	oc.want(403, "KEY_NOT_ALLOWED", "POST", "/posts/1/comments", map[string]any{"account_id": 1, "body": "x"}, "Idempotency-Key", uniq("i"))
+	// the platform switches them all off: writes wait
+	if _, err := a.DB.Exec(ctx, `UPDATE community_settings SET ops_rules = '{"off": true}'`); err != nil {
+		t.Fatal(err)
+	}
+	httpSrv.ForgetOpsRules()
+	body["validate_only"] = false
+	oc.want(503, "OPS_OFF", "POST", "/accounts/batch", body, "Idempotency-Key", uniq("i"))
+	if _, err := a.DB.Exec(ctx, `UPDATE community_settings SET ops_rules = '{}'`); err != nil {
+		t.Fatal(err)
+	}
+	httpSrv.ForgetOpsRules()
+
+	// paused and revoked in the back office: refused at once
+	path := fmt.Sprintf("/admin/ops/keys/%d", kid)
+	admin.want(200, "", "POST", path+"/pause", map[string]any{"reason": "核对"})
+	oc.want(403, "KEY_PAUSED", "GET", "/me", nil)
+	admin.want(200, "", "POST", path+"/resume", map[string]any{})
+	oc.want(200, "", "GET", "/me", nil)
+	admin.want(200, "", "POST", path+"/revoke", map[string]any{"reason": "不用了", "password": "password1"})
+	oc.want(401, "KEY_REVOKED", "GET", "/me", nil)
+
+	// the rules page
+	r := admin.want(200, "", "GET", "/admin/ops/rules", nil)["rules"].(map[string]any)
+	r["comment_day"] = 20
+	admin.want(200, "", "PUT", "/admin/ops/rules", r)
+	if got, err := a.OpsRulesOf(ctx); err != nil || got.CommentDay != 20 {
+		t.Fatalf("rules: %+v %v", got, err)
+	}
+	if _, err := a.DB.Exec(ctx, `UPDATE community_settings SET ops_rules = '{}'`); err != nil {
+		t.Fatal(err)
+	}
+	httpSrv.ForgetOpsRules()
+	admin.want(200, "", "GET", "/admin/ops/accounts", nil)
+	admin.want(200, "", "GET", fmt.Sprintf("/admin/ops/actions?key_id=%d", kid), nil)
+
+	// every call is in the request log under the key, the refused ones not counted
+	if err := httpSrv.OpenStats.Flush(ctx); err != nil {
+		t.Fatal(err)
+	}
+	var calls, refused int
+	if err := a.DB.QueryRow(ctx, `SELECT count(*), count(*) FILTER (WHERE status IN (401, 403))
+		FROM open_api_requests WHERE ops_key_id=$1`, kid).Scan(&calls, &refused); err != nil {
+		t.Fatal(err)
+	}
+	if calls < 10 || refused < 3 {
+		t.Fatalf("request log: %d calls, %d refused", calls, refused)
+	}
+	if used := httpSrv.OpenStats.OpsUsed(kid); used == 0 {
+		t.Fatal("today's calls of the key")
+	}
+	_ = app.OpsPerms
+}

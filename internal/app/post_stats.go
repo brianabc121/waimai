@@ -294,8 +294,10 @@ func (a *App) storePostWeek(ctx context.Context, branchID, brandID int64, from, 
 			AND ($2::bigint = 0 OR brand_id = $2) AND publish_at > now() - make_interval(days => $3) AND publish_at <= now() - make_interval(days => $4)),
 		(SELECT coalesce(sum(likes), 0) FROM posts WHERE branch_id=$1 AND author='brand' AND status IN ('published', 'pending', 'folded') AND yp_id IS NULL
 			AND ($2::bigint = 0 OR brand_id = $2) AND publish_at > now() - make_interval(days => $3) AND publish_at <= now() - make_interval(days => $4)),
-		(SELECT coalesce(sum(comments), 0) FROM posts WHERE branch_id=$1 AND author='brand' AND status IN ('published', 'pending', 'folded') AND yp_id IS NULL
-			AND ($2::bigint = 0 OR brand_id = $2) AND publish_at > now() - make_interval(days => $3) AND publish_at <= now() - make_interval(days => $4)),
+		(SELECT count(*) FROM post_comments c JOIN posts p ON p.id = c.post_id WHERE p.branch_id=$1 AND p.author='brand'
+			AND p.status IN ('published', 'pending', 'folded') AND p.yp_id IS NULL AND ($2::bigint = 0 OR p.brand_id = $2)
+			AND p.publish_at > now() - make_interval(days => $3) AND p.publish_at <= now() - make_interval(days => $4)
+			AND c.status = 'published' AND `+opsOut("c.customer_id")+`),
 		(SELECT coalesce(sum(s.views), 0) FROM post_stats_daily s JOIN posts p ON p.id = s.post_id
 			WHERE p.branch_id=$1 AND p.author='brand' AND p.yp_id IS NULL AND ($2::bigint = 0 OR p.brand_id = $2)
 			  AND s.day > current_date - $3::int AND s.day <= current_date - $4::int),

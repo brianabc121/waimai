@@ -141,7 +141,7 @@ function cardOf(r: StoreFan, e: Event) {
           <div v-for="r in rows" :key="r.customer_id" class="sf-row" role="row" data-testid="sf-row" :data-cid="r.customer_id" :data-source="r.source">
             <span class="who" role="cell">
               <span class="av" :style="avatarOf(r.face) ? {} : { background: avaColour(r.customer_id) }"><img v-if="avatarOf(r.face)" :src="avatarOf(r.face)" alt="" loading="lazy" /><template v-else>{{ [...r.face.name][0] ?? '' }}</template></span>
-              <b class="nm">{{ r.face.name }}</b><LevelBadge :lv="r.face.lv" /><i v-if="r.new" class="new" data-testid="sf-row-new">{{ t('fo.sm.new') }}</i>
+              <b class="nm">{{ r.face.name }}</b><LevelBadge :lv="r.face.lv" /><i v-if="r.face.ops" class="ops" data-testid="sf-row-ops" :title="t('fo.sm.ops_tip')">{{ t('fo.sm.ops') }}</i><i v-if="r.new" class="new" data-testid="sf-row-new">{{ t('fo.sm.new') }}</i>
             </span>
             <span class="at" role="cell">{{ when(r.at) }}<small class="src-in"> · {{ t('fo.sm.src.' + r.source) }}</small></span>
             <span class="src" role="cell">{{ t('fo.sm.src.' + r.source) }}</span>
@@ -183,6 +183,7 @@ function cardOf(r: StoreFan, e: Event) {
 .sf-row .av img { width: 100%; height: 100%; object-fit: cover; }
 .sf-row .nm { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #2f1810; }
 .sf-row .new { flex: none; font-style: normal; font-size: 11.5px; font-weight: 700; color: var(--brand); background: var(--pink, #fbe9e5); border-radius: 5px; padding: 0 6px; }
+.sf-row .ops { flex: none; font-style: normal; font-size: 11.5px; font-weight: 700; color: #5b4636; background: #f1e9dc; border-radius: 5px; padding: 0 6px; }
 .sf-row .at, .sf-row .src { color: #5b4636; min-width: 0; overflow-wrap: anywhere; }
 .sf-row .op { text-align: end; }
 .sf-row .link { border: 0; background: none; font: inherit; color: var(--brand); font-weight: 600; cursor: pointer; padding: 4px 0; white-space: nowrap; }

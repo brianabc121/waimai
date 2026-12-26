@@ -8,7 +8,12 @@ import { extend } from './i18n'
 import type { PostFace } from './posts'
 
 export type FanSourceKey = 'store' | 'post' | 'card' | 'suggest' | 'link' | 'other'
-export interface StoreFan { customer_id: number; face: PostFace; at: string; source: FanSourceKey; new?: boolean }
+// face.ops: an account of the platform. It is in the list with its mark,
+// whatever its label shows, and in none of the page's numbers
+// (docs/OPS_API_DESIGN.md YY12a, YY17).
+export interface StoreFan {
+  customer_id: number; face: PostFace & { ops?: { label: string; text: string } }; at: string; source: FanSourceKey; new?: boolean
+}
 export interface FanDay { day: string; new: number; gone: number }
 export interface StoreFans {
   followers: number; here: number; chain?: boolean
@@ -59,6 +64,7 @@ extend({
   'fo.sm.list': ['粉丝', 'Followers'], 'fo.sm.list_sub': ['{n} 位 · 新的在上面', '{n} · newest first'], 'fo.sm.search': ['搜昵称', 'Search a name'],
   'fo.sm.c_fan': ['粉丝', 'Follower'], 'fo.sm.c_at': ['关注时间', 'Followed'], 'fo.sm.c_src': ['从哪关注的', 'From'],
   'fo.sm.card': ['看资料卡', 'Open card'], 'fo.sm.new': ['新', 'New'],
+  'fo.sm.ops': ['平台运营号', 'Platform account'], 'fo.sm.ops_tip': ['平台运营号的关注不计入粉丝数', 'Follows by the platform’s accounts are not counted in your followers'],
   'fo.sm.empty': ['还没有粉丝。顾客在店铺页或你的动态上点“关注”，就会出现在这里。', 'No followers yet. Customers who tap “Follow” on the store page or on a post of yours appear here.'],
   'fo.sm.none_found': ['没有找到这个昵称的粉丝', 'No follower of that name'], 'fo.sm.more': ['再看 30 位', 'Show 30 more'],
   'fo.sm.privacy': ['只显示社区昵称、头像和等级。没有手机号，不能导出；看不到粉丝还关注了哪些别的店。',

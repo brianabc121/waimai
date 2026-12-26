@@ -126,11 +126,14 @@ func firstFollow(ctx context.Context, q Querier, customerID int64) (bool, error)
 // counted (GS18, GS82; fake_fans), and a number is counted again when it
 // finds some or takes that back.
 const (
-	followersSQL = `(SELECT count(*) FROM customer_follows f WHERE f.target_id = cp.customer_id AND ` + notFakePersonSQL + `)`
+	// the platform's accounts follow and are listed, never counted
+	// (docs/OPS_API_DESIGN.md YY16, YY17); nor are the followers the platform
+	// found not to be real (docs/FOLLOW_DESIGN.md GS81)
+	followersSQL = `(SELECT count(*) FROM customer_follows f WHERE f.target_id = cp.customer_id AND NOT f.by_ops AND ` + notFakePersonSQL + `)`
 	followingSQL = `((SELECT count(*) FROM customer_follows f WHERE f.follower_id = cp.customer_id)
 		+ (SELECT count(*) FROM customer_favorites f WHERE f.customer_id = cp.customer_id))`
 	// a brand's own followers
-	brandFollowersSQL = `(SELECT count(*) FROM customer_favorites f WHERE f.brand_id = br.id AND ` + notFakeBrandSQL + `)`
+	brandFollowersSQL = `(SELECT count(*) FROM customer_favorites f WHERE f.brand_id = br.id AND NOT f.by_ops AND ` + notFakeBrandSQL + `)`
 	// storeFollowersSQL is the number a store's page shows: its brand's, and
 	// for an outlet of a head office brand every outlet's together (GS78;
 	// the brand is followed once, at one outlet: FollowStore)

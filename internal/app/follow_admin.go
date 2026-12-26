@@ -180,17 +180,19 @@ func suspectSince(ctx context.Context, q Querier, person, brand int64) (time.Tim
 	return since, err
 }
 
-// newFans reads who followed an account since a moment and still does.
+// newFans reads who followed an account since a moment and still does. An
+// account of the platform that follows is not a follower counted, so not one
+// looked at (docs/OPS_API_DESIGN.md YY16).
 func newFans(ctx context.Context, q Querier, rules FollowRules, person, brand int64, since time.Time, only []int64) ([]suspectFan, error) {
 	sql := `SELECT c.id, c.created_at > now() - make_interval(days => $3), ` + hollowSQL + `
 		FROM customer_follows f JOIN customers c ON c.id = f.follower_id
-		WHERE f.target_id = $1 AND f.created_at > $2 AND c.closed_at IS NULL AND ` + notFakePersonSQL
+		WHERE f.target_id = $1 AND f.created_at > $2 AND c.closed_at IS NULL AND NOT f.by_ops AND ` + notFakePersonSQL
 	id := person
 	if brand != 0 {
 		id = brand
 		sql = `SELECT c.id, c.created_at > now() - make_interval(days => $3), ` + hollowSQL + `
 			FROM customer_favorites f JOIN customers c ON c.id = f.customer_id
-			WHERE f.brand_id = $1 AND f.created_at > $2 AND c.closed_at IS NULL AND ` + notFakeBrandSQL
+			WHERE f.brand_id = $1 AND f.created_at > $2 AND c.closed_at IS NULL AND NOT f.by_ops AND ` + notFakeBrandSQL
 	}
 	args := []any{id, since, max(rules.NewDays, 1)}
 	if only != nil {
@@ -253,8 +255,9 @@ func (a *App) FollowScan(ctx context.Context) (int, error) {
 	}
 	type target struct{ person, brand int64 }
 	var ts []target
-	err = rowsEach(ctx, a.DB, `SELECT coalesce(target_customer, 0), coalesce(target_brand, 0) FROM follow_log
-		WHERE followed AND at > now() - interval '24 hours' GROUP BY 1, 2 HAVING count(DISTINCT customer_id) >= $1`,
+	err = rowsEach(ctx, a.DB, `SELECT coalesce(l.target_customer, 0), coalesce(l.target_brand, 0) FROM follow_log l
+		WHERE l.followed AND l.at > now() - interval '24 hours' AND `+opsOut("l.customer_id")+`
+		GROUP BY 1, 2 HAVING count(DISTINCT l.customer_id) >= $1`,
 		[]any{rules.SuspectDay}, func(r pgx.Rows) error {
 			var t target
 			ts = append(ts, t)
@@ -284,9 +287,9 @@ func (a *App) FollowScan(ctx context.Context) (int, error) {
 		}
 		// what a day brought before: the fortnight before the last day
 		var usual float64
-		if err := a.DB.QueryRow(ctx, `SELECT round(count(DISTINCT customer_id) / 14.0, 1)::float8 FROM follow_log
-			WHERE followed AND at > now() - interval '15 days' AND at <= now() - interval '1 day'
-				AND (($1::bigint <> 0 AND target_customer = $1) OR ($2::bigint <> 0 AND target_brand = $2))`, t.person, t.brand).Scan(&usual); err != nil {
+		if err := a.DB.QueryRow(ctx, `SELECT round(count(DISTINCT l.customer_id) / 14.0, 1)::float8 FROM follow_log l
+			WHERE l.followed AND l.at > now() - interval '15 days' AND l.at <= now() - interval '1 day' AND `+opsOut("l.customer_id")+`
+				AND (($1::bigint <> 0 AND l.target_customer = $1) OR ($2::bigint <> 0 AND l.target_brand = $2))`, t.person, t.brand).Scan(&usual); err != nil {
 			return found, err
 		}
 		fresh, err := suspect(ctx, a.DB, t.person, t.brand, "surge", fans, usual)
@@ -306,6 +309,8 @@ func (a *App) FollowScan(ctx context.Context) (int, error) {
 	err = rowsEach(ctx, a.DB, `SELECT f.target_id, array_agg(f.follower_id) FROM customer_follows f
 			JOIN customer_follows b ON b.follower_id = f.target_id AND b.target_id = f.follower_id
 		WHERE f.created_at > now() - interval '24 hours' AND b.created_at > now() - interval '24 hours' AND `+notFakePersonSQL+`
+			-- an account of the platform follows many and is followed back: that is its work, not a ring
+			AND NOT f.by_ops AND NOT b.by_ops
 		GROUP BY f.target_id HAVING count(*) >= $1`, []any{rules.SuspectRing}, func(r pgx.Rows) error {
 		var x ring
 		rings = append(rings, x)
@@ -1103,10 +1108,13 @@ const followDataDays = 30
 
 // FollowDataOf answers the numbers of following. They are read, never
 // written: the platform has no way to change anyone's followers (GS84).
+// What the platform's own accounts follow is in none of them
+// (docs/OPS_API_DESIGN.md YY16, YY101).
 func (a *App) FollowDataOf(ctx context.Context) (*FollowData, error) {
 	out := &FollowData{Days: []FollowDay{}}
-	if err := a.DB.QueryRow(ctx, `SELECT (SELECT count(*) FROM customer_follows), (SELECT count(*) FROM customer_favorites),
-			(SELECT count(*) FROM (SELECT follower_id FROM customer_follows UNION SELECT customer_id FROM customer_favorites) x),
+	if err := a.DB.QueryRow(ctx, `SELECT (SELECT count(*) FROM customer_follows WHERE NOT by_ops), (SELECT count(*) FROM customer_favorites WHERE NOT by_ops),
+			(SELECT count(*) FROM (SELECT follower_id FROM customer_follows WHERE NOT by_ops
+				UNION SELECT customer_id FROM customer_favorites WHERE NOT by_ops) x),
 			(SELECT count(*) FROM fake_fans), (SELECT count(*) FROM community_profiles WHERE follow_stop_until > now())`).
 		Scan(&out.People, &out.Stores, &out.Followers, &out.Fake, &out.Stopped); err != nil {
 		return nil, err
@@ -1114,8 +1122,8 @@ func (a *App) FollowDataOf(ctx context.Context) (*FollowData, error) {
 	err := rowsEach(ctx, a.DB, `SELECT to_char(d.day, 'YYYY-MM-DD'), coalesce(l.new, 0), coalesce(l.gone, 0), coalesce(f.opens, 0),
 			coalesce(f.mix_views, 0), coalesce(f.mix_opens, 0)
 		FROM (SELECT generate_series(current_date - ($1::int - 1), current_date, interval '1 day')::date AS day) d
-			LEFT JOIN (SELECT at::date AS day, count(*) FILTER (WHERE followed) AS new, count(*) FILTER (WHERE NOT followed) AS gone
-				FROM follow_log WHERE at >= current_date - ($1::int - 1) GROUP BY 1) l ON l.day = d.day
+			LEFT JOIN (SELECT fl.at::date AS day, count(*) FILTER (WHERE fl.followed) AS new, count(*) FILTER (WHERE NOT fl.followed) AS gone
+				FROM follow_log fl WHERE fl.at >= current_date - ($1::int - 1) AND `+opsOut("fl.customer_id")+` GROUP BY 1) l ON l.day = d.day
 			LEFT JOIN follow_days f ON f.day = d.day
 		ORDER BY d.day`, []any{followDataDays}, func(r pgx.Rows) error {
 		var d FollowDay
@@ -1140,6 +1148,7 @@ func (a *App) FollowDataOf(ctx context.Context) (*FollowData, error) {
 	// old enough to have had their week
 	err = a.DB.QueryRow(ctx, `WITH f AS (SELECT DISTINCT ON (l.customer_id, l.target_brand) l.customer_id, l.target_brand, l.at FROM follow_log l
 			WHERE l.followed AND l.target_brand IS NOT NULL AND l.at > now() - make_interval(days => $1 + 7) AND l.at <= now() - interval '7 days'
+				AND `+opsOut("l.customer_id")+`
 			ORDER BY l.customer_id, l.target_brand, l.at)
 		SELECT count(*), count(*) FILTER (WHERE EXISTS (SELECT 1 FROM orders o JOIN brands ob ON ob.id = o.brand_id JOIN brands fb ON fb.id = f.target_brand
 			WHERE o.customer_id = f.customer_id AND (ob.id = fb.id OR (fb.chain_brand_id IS NOT NULL AND ob.chain_brand_id = fb.chain_brand_id))

@@ -485,7 +485,7 @@ const heatCountSQL = `WITH t AS (
 			AND s.day <= t.at::date AND s.day > t.at::date - $3::int
 	), f AS (
 		SELECT ev.id, ev.n, ev.kind, CASE
-			WHEN ev.who = ev.writer OR c.id IS NULL OR c.closed_at IS NOT NULL THEN 0
+			WHEN ev.who = ev.writer OR c.id IS NULL OR c.closed_at IS NOT NULL OR c.ops_at IS NOT NULL THEN 0
 			WHEN cp.off_at IS NOT NULL OR cp.muted_until > ev.at OR cp.struck_at > ev.at - make_interval(days => $5) THEN 0
 			WHEN c.created_at > ev.at - make_interval(days => $4) AND NOT EXISTS (SELECT 1 FROM orders o
 				WHERE o.customer_id = c.id AND o.completed_at <= ev.at) THEN 2

@@ -87,6 +87,13 @@ func fansPush(m Message) PushMessage {
 	return p
 }
 
+// shownNameSQL is a customer's (c) name as a notice says it: PostFace's
+// shownName in a query. An account of the platform that follows is told of as
+// anyone (docs/OPS_API_DESIGN.md YY17), with its label in front where that
+// shows everywhere (YY12).
+var shownNameSQL = `(CASE WHEN c.ops_at IS NOT NULL AND c.ops_label = '` + OpsLabelEverywhere + `'
+	THEN coalesce(nullif(c.ops_label_text, ''), '` + OpsLabelTexts[0] + `') || ' · ' ELSE '' END || coalesce(nullif(c.nickname, ''), '食客'))`
+
 // tellNewFans writes the notices of new followers.
 func (a *App) tellNewFans(ctx context.Context, now time.Time) (int, error) {
 	rows, err := a.DB.Query(ctx, `SELECT DISTINCT target_id FROM customer_follows WHERE told_at IS NULL ORDER BY target_id LIMIT $1`, followSweepMax)
@@ -117,7 +124,7 @@ func (a *App) tellNewFans(ctx context.Context, now time.Time) (int, error) {
 			// the notices on later is told of who follows from then
 			rows, err := tx.Query(ctx, `WITH told AS (UPDATE customer_follows f SET told_at = $2 WHERE f.target_id=$1 AND f.told_at IS NULL
 					RETURNING f.follower_id, f.created_at)
-				SELECT coalesce(nullif(c.nickname, ''), '食客') FROM told JOIN customers c ON c.id = told.follower_id
+				SELECT `+shownNameSQL+` FROM told JOIN customers c ON c.id = told.follower_id
 				WHERE c.closed_at IS NULL
 					-- who followed this account before is not news (GS10)
 					AND (SELECT count(*) FROM follow_log l WHERE l.customer_id = told.follower_id AND l.target_customer = $1 AND l.followed) < 2
@@ -189,7 +196,7 @@ func tellMutual(ctx context.Context, tx pgx.Tx, me, other int64) error {
 	for _, pair := range [][2]int64{{me, other}, {other, me}} {
 		var notify bool
 		var name, handle string
-		err := tx.QueryRow(ctx, `SELECT mine.fans_notify AND mine.off_at IS NULL, coalesce(nullif(c.nickname, ''), '食客'), them.handle
+		err := tx.QueryRow(ctx, `SELECT mine.fans_notify AND mine.off_at IS NULL, `+shownNameSQL+`, them.handle
 			FROM community_profiles mine, community_profiles them JOIN customers c ON c.id = them.customer_id
 			WHERE mine.customer_id=$1 AND them.customer_id=$2`, pair[0], pair[1]).Scan(&notify, &name, &handle)
 		if isNoRows(err) || (err == nil && !notify) {

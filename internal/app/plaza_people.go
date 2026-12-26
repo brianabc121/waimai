@@ -58,6 +58,9 @@ type PersonPage struct {
 	// DM: whether the reader may write to them in private, as on their card:
 	// the two follow each other, or are in a group together (GS48)
 	DM *PersonDM `json:"dm,omitempty"`
+	// Ops: an account of the platform says so at the top of its page,
+	// whatever its label shows (docs/OPS_API_DESIGN.md YY12a, YY13)
+	Ops *OpsProfile `json:"ops,omitempty"`
 }
 
 // PersonPageOf is a customer's page as the reader may see it.
@@ -71,6 +74,9 @@ func (a *App) PersonPageOf(ctx context.Context, v PostViewer, handle string, off
 	}
 	out := &PersonPage{Handle: handle, Name: s.face.Name, Avatar: s.face.Avatar, Lv: s.face.Lv, Bio: s.bio, Cover: s.cover, Visibility: s.vis,
 		Stores: []PostFace{}, Grid: []FeedPost{}, Mine: s.mine, Blocked: s.blocked}
+	if out.Ops, err = opsProfileOf(ctx, a.DB, s); err != nil {
+		return nil, err
+	}
 	if s.hidden {
 		out.Hidden, out.Visibility = true, ""
 		return out, nil
@@ -166,6 +172,10 @@ type Privacy struct {
 	ListsPublic *bool `json:"lists_public"`
 	SuggestOK   *bool `json:"suggest_ok"`
 	FansNotify  *bool `json:"fans_notify"`
+	// OpsOK: the platform's accounts may comment on their posts, follow
+	// them and write to them (docs/OPS_API_DESIGN.md YY18); on unless they
+	// say no. Left out of a change, it stays.
+	OpsOK *bool `json:"ops_ok"`
 }
 
 // PrivacyOf answers a customer's settings.
@@ -174,10 +184,11 @@ func (a *App) PrivacyOf(ctx context.Context, customerID int64) (*Privacy, error)
 		return nil, err
 	}
 	p := &Privacy{Search: new(bool), ShopsSee: new(bool), DM: new(bool), Far: new(bool),
-		FollowOK: new(bool), ListsPublic: new(bool), SuggestOK: new(bool), FansNotify: new(bool)}
+		FollowOK: new(bool), ListsPublic: new(bool), SuggestOK: new(bool), FansNotify: new(bool), OpsOK: new(bool)}
 	err := a.DB.QueryRow(ctx, `SELECT visibility, show_city, show_stores, search_ok, shops_see, dm_ok, far_ok,
-			follow_ok, lists_public, suggest_ok, fans_notify FROM community_profiles WHERE customer_id=$1`, customerID).
-		Scan(&p.Visibility, &p.ShowCity, &p.ShowStores, p.Search, p.ShopsSee, p.DM, p.Far, p.FollowOK, p.ListsPublic, p.SuggestOK, p.FansNotify)
+			follow_ok, lists_public, suggest_ok, fans_notify, ops_ok FROM community_profiles WHERE customer_id=$1`, customerID).
+		Scan(&p.Visibility, &p.ShowCity, &p.ShowStores, p.Search, p.ShopsSee, p.DM, p.Far, p.FollowOK, p.ListsPublic, p.SuggestOK, p.FansNotify,
+			p.OpsOK)
 	if err != nil {
 		return nil, err
 	}
@@ -201,10 +212,17 @@ func (a *App) SavePrivacy(ctx context.Context, customerID int64, in Privacy) (*P
 		if _, err := tx.Exec(ctx, `UPDATE community_profiles SET visibility=$2, show_city=$3, show_stores=$4, search_ok=coalesce($5, search_ok),
 			shops_see=coalesce($6, shops_see), dm_ok=coalesce($7, dm_ok), far_ok=coalesce($8, far_ok),
 			follow_ok=coalesce($9, follow_ok), lists_public=coalesce($10, lists_public), suggest_ok=coalesce($11, suggest_ok),
-			fans_notify=coalesce($12, fans_notify) WHERE customer_id=$1`,
+			fans_notify=coalesce($12, fans_notify), ops_ok=coalesce($13, ops_ok) WHERE customer_id=$1`,
 			customerID, in.Visibility, in.ShowCity, in.ShowStores, in.Search, in.ShopsSee, in.DM, in.Far,
-			in.FollowOK, in.ListsPublic, in.SuggestOK, in.FansNotify); err != nil {
+			in.FollowOK, in.ListsPublic, in.SuggestOK, in.FansNotify, in.OpsOK); err != nil {
 			return err
+		}
+		// no means no from now on: the platform's accounts follow them no
+		// more either (docs/OPS_API_DESIGN.md YY18)
+		if in.OpsOK != nil && !*in.OpsOK {
+			if err := opsUnfollowAll(ctx, tx, customerID); err != nil {
+				return err
+			}
 		}
 		if in.Far == nil || *in.Far {
 			return nil

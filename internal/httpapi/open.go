@@ -71,6 +71,13 @@ type openGate struct {
 	list   []openRoute
 	// platform is the delivery platforms' routes (/platform/v1)
 	platform map[string]platformRoute
+	// ops is the platform's own routes (/ops/v1, docs/OPS_API_DESIGN.md)
+	ops     map[string]opsRoute
+	opsList []opsRoute
+	opsKeys map[[32]byte]opsCached
+	// opsRules: the platform's numbers of the ops keys, read each half minute
+	opsRules   atomic.Pointer[app.OpsRules]
+	opsRulesAt atomic.Int64
 
 	buckets *rateBuckets
 	fails   *authFails
@@ -109,7 +116,8 @@ type partnerCached struct {
 }
 
 func newOpenGate() *openGate {
-	return &openGate{routes: map[string]openRoute{}, platform: map[string]platformRoute{}, buckets: newRateBuckets(),
+	return &openGate{routes: map[string]openRoute{}, platform: map[string]platformRoute{}, ops: map[string]opsRoute{},
+		opsKeys: map[[32]byte]opsCached{}, buckets: newRateBuckets(),
 		fails: newAuthFails(), callers: map[[32]byte]openCached{}, partners: map[[32]byte]partnerCached{},
 		touched: map[int64]time.Time{}, running: map[int64]int{}, latency: newLatencyWindow()}
 }
@@ -169,11 +177,15 @@ func (s *Server) openHandle(g *gin.RouterGroup, method, path, class, tag, summar
 
 // openContext is what the door found out about a call, for its record.
 type openContext struct {
-	caller    *app.OpenCaller
-	partner   *app.OpenPartner
-	layer     string
-	remaining *int
-	replayed  bool
+	caller  *app.OpenCaller
+	partner *app.OpenPartner
+	// ops: a platform's ops key (/ops/v1); opsRefused one of ours that may
+	// not be used now
+	ops        *app.OpsKey
+	opsRefused *app.OpsKeyRefusal
+	layer      string
+	remaining  *int
+	replayed   bool
 	// refused is the key of ours that may not be used now (revoked, …)
 	refused *app.KeyRefusal
 	// heavy: a report or an export, slow by what it is; it says nothing of
@@ -254,6 +266,11 @@ func (s *Server) openRecord(c *gin.Context, start time.Time, route string) *open
 		}
 		if oc.partner != nil {
 			rec.PartnerID = oc.partner.ID
+		}
+		if oc.ops != nil {
+			rec.OpsKeyID = oc.ops.ID
+		} else if oc.opsRefused != nil {
+			rec.OpsKeyID, rec.NoQuota = oc.opsRefused.KeyID, true
 		}
 		if s.OpenStats != nil {
 			s.OpenStats.Record(rec)
