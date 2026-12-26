@@ -32,11 +32,17 @@ async function open(viewport = { width: 390, height: 844 }, geolocation = MAKATI
   // read from the same: a read turned away with 429 waits and goes again,
   // as a person would try again, rather than the list staying as it was
   await ctx.route(u => /^\/api\/v1\/(homes|mall)\//.test(u.pathname), async route => {
-    if (route.request().method() !== 'GET') return route.fallback()
-    for (let i = 0; ; i++) {
-      const res = await route.fetch()
-      if (res.status() !== 429 || i >= 20) return route.fulfill({ response: res })
-      await new Promise(r => setTimeout(r, 3000))
+    // a read still on its way when the page or the browser closes is dropped;
+    // one the server never answered fails as it would have
+    try {
+      if (route.request().method() !== 'GET') return await route.fallback()
+      for (let i = 0; ; i++) {
+        const res = await route.fetch()
+        if (res.status() !== 429 || i >= 20) return await route.fulfill({ response: res })
+        await new Promise(r => setTimeout(r, 3000))
+      }
+    } catch {
+      await route.abort().catch(() => null)
     }
   })
   const page = await ctx.newPage()
