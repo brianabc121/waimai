@@ -7,7 +7,8 @@
 // the end "没找到？登记一条 / 推荐一家". The search finds names, categories and
 // words; a number finds the business or organisation it is of (HY8).
 // A country that turned the directory off has no channel; one that made it
-// read-only shows it without "登记一条". 常用电话 comes with the third batch.
+// read-only shows it without "登记一条". 常用电话 (HY60) beside the directory on
+// a computer, under it on a phone.
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { loadCustomer, loginRoute } from '../../customer'
@@ -19,6 +20,7 @@ import { YP_MARKS, YP_POPULAR, catName, ypError, ypHome, ypListTo, type YpCatego
 import MallLocation from '../mall/MallLocation.vue'
 import PlazaCities from '../plaza/PlazaCities.vue'
 import PlazaFrame from '../plaza/PlazaFrame.vue'
+import YpHotlines from './YpHotlines.vue'
 import YpItem from './YpItem.vue'
 
 const router = useRouter()
@@ -111,6 +113,7 @@ onMounted(async () => {
             <button type="button" class="lnk" data-testid="yp-home-add" @click="create(false)">{{ t('yp.add') }}</button><small>（{{ t('yp.add_sub') }}）</small>
           </div>
         </section>
+        <YpHotlines v-if="!wide && home.hotlines.length" :list="home.hotlines" />
 
         <section v-if="home.new.length" class="yh-sec" data-testid="yp-new-list">
           <h3>{{ t('yp.new_h') }} <small>{{ t('yp.new_sub', { n: home.new_days }) }}</small>
@@ -126,6 +129,7 @@ onMounted(async () => {
       </div>
 
       <aside v-if="wide" class="yh-side">
+        <YpHotlines v-if="home.hotlines.length" :list="home.hotlines" />
         <router-link to="/me/directory" class="card side-mine" data-testid="yp-side-mine"><b>{{ t('yp.mine') }}</b><small>{{ t('yp.mine_intro') }} ›</small></router-link>
         <div class="card side-marks">
           <h4>{{ t('yp.marks_h') }}</h4>

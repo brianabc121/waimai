@@ -38,7 +38,9 @@ export interface YpCategory {
   id: number; parent_id?: number; slug: string; names: Record<string, string>
   mode: 'open' | 'held' | 'platform' | 'banned'; kinds: YpKind[]; icon?: string; sort: number; hidden?: boolean; count: number; subs?: YpCategory[]
 }
-export interface YpHome { mode: YpMode; country?: string; categories: YpCategory[]; total: number; new: YpCard[]; top: YpCard[]; new_days: number }
+export interface YpHome { mode: YpMode; country?: string; categories: YpCategory[]; total: number; new: YpCard[]; top: YpCard[]; new_days: number; hotlines: YpHotline[] }
+// 常用电话 (HY60): the platform keeps them for a country, or one city of it; checked_at the day an editor checked it
+export interface YpHotline { id: number; country: string; plaza_id?: number; names: Record<string, string>; notes: Record<string, string>; phone: string; sort: number; checked_at: string }
 export interface YpList { entries: YpCard[]; more: boolean; mode: YpMode; category?: YpCatRef }
 // days: Monday first, each day up to three spans ["08:00", "20:00"]
 export interface YpHours { mode: 'week' | '24h' | 'ask' | 'none'; days?: [string, string][][] }
@@ -56,6 +58,8 @@ export interface YpPage extends YpCard {
   extra: YpCatRef[]; intro?: string; price_note?: string; photos: PostMedia[]; address?: string; lat?: number; lng?: number
   hours: YpHours; rest_until?: string; tz: string; website?: string; country: string; plaza_id?: number
   confirmed_at: string; created_at: string; by_others?: boolean; messengers: string[]
+  // listed and kept by the platform (HY61)
+  by_platform?: boolean
   phones_shown: boolean; numbers?: YpNumbers; recommended?: boolean; post?: FeedPost; state: YpState; logo?: string
   mine?: {
     fold_why?: string; phones: YpPhone[]; reveals: number; views: number
@@ -110,6 +114,14 @@ export const YP_REPORTS: Record<string, string> = {
   scam: 'scam', impersonate: 'fake', banned: 'illegal', sexual: 'sexual', false_info: 'fake', paid_recs: 'spam',
   harass: 'harass', privacy: 'privacy', spam: 'spam', other: 'other',
 }
+
+// a text the platform wrote in a few languages, in the reader's
+export function langText(m: Record<string, string> | null | undefined): string {
+  const n = m ?? {}
+  return n[locale.value] || (locale.value.startsWith('zh') ? n.zh : n.en) || n.zh || n.en || ''
+}
+// a number as dialled: digits and a plus
+export const telOf = (phone: string) => 'tel:' + phone.replace(/[^\d+]/g, '')
 
 function query(a: Record<string, unknown>): string {
   const p = new URLSearchParams()
@@ -402,6 +414,12 @@ extend({
   'yp.confirmed': ['{d} 确认过还在营业', 'Confirmed still open on {d}'],
   'yp.listed_on': ['{d} 登记', 'Listed on {d}'],
   'yp.by_others': ['网友推荐的，老板还没认领', 'Recommended by a neighbour; the owner has not claimed it'],
+  'yp.by_platform': ['平台登记，照官方网站核对', 'Listed by the platform, checked against the official site'],
+  'yp.hot_h': ['常用电话', 'Useful numbers'],
+  'yp.hot_by': ['平台编 · {d} 核对过', 'By the platform · checked {d}'],
+  'yp.hot_call': ['拨打 {n}', 'Call {n}'],
+  'yp.hot_note': ['平台照官方网站编写、定期核对。使馆、警察和领保热线不会打电话让你转账，接到这样的电话先挂断，再打这里的号码核实。',
+    'Kept by the platform from the official sites and checked again and again. Embassies, the police and consular hotlines never call you to transfer money: hang up and call the number here.'],
   'yp.recommend': ['推荐', 'Recommend'], 'yp.recommended': ['已推荐', 'Recommended'],
   'yp.recs_people': ['{n} 人推荐', '{n} recommend'], 'yp.recs_none': ['还没有人推荐', 'No recommendations yet'],
   'yp.talk': ['评论', 'Comments'], 'yp.talk_all': ['全部评论', 'All comments'], 'yp.talk_none': ['还没有评论', 'No comments yet'],

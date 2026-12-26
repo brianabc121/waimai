@@ -6,16 +6,18 @@ import { ref } from 'vue'
 import { del, get } from './api'
 import { forgetLocal, type MemField, type NoteMemory } from './noteMemory'
 import './noteMemoryStrings'
+import { oneList } from './retry'
 
 export const staffMemory = ref<NoteMemory | null>(null)
+const list = oneList()
 
 // loadStaffMemory reads the list; a failure leaves the old one (the desk
 // works without it).
 export async function loadStaffMemory() {
-  try { staffMemory.value = await get<NoteMemory>('/merchant/note-memory') } catch { /* the desk works without it */ }
+  try { await list.read(() => get<NoteMemory>('/merchant/note-memory'), m => { staffMemory.value = m }) } catch { /* the desk works without it */ }
 }
 
 export async function forgetStaffNote(field: MemField, text: string) {
   if (staffMemory.value) staffMemory.value = forgetLocal(staffMemory.value, field, text)
-  try { staffMemory.value = await del<NoteMemory>('/merchant/note-memory', { field, text }) } catch { await loadStaffMemory() }
+  try { await list.change(() => del<NoteMemory>('/merchant/note-memory', { field, text }), m => { staffMemory.value = m }) } catch { await loadStaffMemory() }
 }

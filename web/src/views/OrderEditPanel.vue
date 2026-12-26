@@ -44,7 +44,8 @@ import OrderChangeLog from './OrderChangeLog.vue'
 const props = withDefaults(defineProps<{ order: Order; focus?: EditPart; tab?: 'edit' | 'log'; only?: boolean; off?: string; canLog?: boolean }>(),
   { focus: undefined, tab: 'edit', only: false, off: '', canLog: true })
 const emit = defineEmits<{ close: []; saved: [o: Order] }>()
-const o = props.order
+// the order as last read: the one opened, read again when a save says it changed since
+const o = reactive({ ...props.order }) as Order
 const editDirections = o.kind === 'parcel' || o.service_type === 'home'
 
 const win = ref<OrderEdit | null>(null)
@@ -62,11 +63,11 @@ const open = (f: string) => !!win.value && !win.value.why && why(f) === ''
 
 // the numbers are kept whole (+639171234567); a new one without its code is
 // of the country of the number it replaces, else of the store's
-const phoneNow = o.contact_phone || o.customer_phone
+const phoneNow = computed(() => o.contact_phone || o.customer_phone)
 // a number without its code is one of the store's country: the store's page is only read for the map, so without it
 // every store's was the Philippines' (review 21f1e0c F14-19)
 const homeCountry = computed(() => shop.value?.branch.country_code || storeCountry())
-const phoneCountry = computed(() => splitE164(phoneNow)?.country || homeCountry.value)
+const phoneCountry = computed(() => splitE164(phoneNow.value)?.country || homeCountry.value)
 // both boxes sit in a v-for of the panel's parts: Vue keeps their refs as lists. The phone's was read as one box, so a
 // number the server refused threw here, the panel stayed busy and nothing closed it (review 21f1e0c F14-1)
 const phoneBox = ref<InstanceType<typeof PhoneInput>[]>([]), waBox = ref<InstanceType<typeof PhoneInput>[]>([])
@@ -75,11 +76,12 @@ const IM = ['wechat', 'telegram', 'line', 'whatsapp'] as const
 type Im = typeof IM[number]
 const im = (k: Im) => (o[`contact_${k}`] ?? '') as string
 
-const was = {
-  customer_name: o.customer_name, phone: phoneNow,
+const now = () => ({
+  customer_name: o.customer_name, phone: phoneNow.value,
   wechat: im('wechat'), telegram: im('telegram'), line: im('line'), whatsapp: im('whatsapp'),
   address_unit: o.address_unit, address_note: o.address_note, note: o.note, scheduled_for: o.scheduled_for ?? '',
-}
+})
+const was = reactive(now())
 const f = reactive({ ...was, reason: '', reason_note: '' })
 
 // ---- the place ----
@@ -121,11 +123,12 @@ function picked(p: Picked) {
 }
 // ---- a parcel's pickup point (GZ11): another of the store's, no money ----
 const hasPoint = computed(() => !!win.value && 'parcel_point' in win.value.fields)
-const pointNow = o.parcel?.point ?? null
-const pointId = ref<number | null>(pointNow?.id ?? null)
+const pointNow = computed(() => o.parcel?.point ?? null)
+const pointId = ref<number | null>(pointNow.value?.id ?? null)
 const points = computed(() => {
   const list = [...(win.value?.points ?? [])]
-  if (pointNow && !list.some(p => p.id === pointNow.id)) list.unshift(pointNow)
+  const at = pointNow.value
+  if (at && !list.some(p => p.id === at.id)) list.unshift(at)
   return list
 })
 const pointName = (id: number | null) => points.value.find(p => p.id === id)?.name ?? ''
@@ -192,12 +195,12 @@ const changes = computed(() => {
   const out: { field: string; from: string; to: string }[] = []
   const add = (field: string, from: string, to: string) => { if (from.trim() !== to.trim()) out.push({ field, from, to: to.trim() }) }
   add('customer_name', was.customer_name, f.customer_name)
-  if (f.phone.trim() !== was.phone.trim()) out.push({ field: 'contact_phone', from: phoneNow, to: f.phone.trim() })
+  if (f.phone.trim() !== was.phone.trim()) out.push({ field: 'contact_phone', from: phoneNow.value, to: f.phone.trim() })
   for (const k of IM) add('contact_' + k, was[k], f[k])
   if (placeChanged.value) out.push({ field: 'address_line', from: o.address_line, to: place.value!.line.trim() })
   add('address_unit', was.address_unit, f.address_unit)
   if (editDirections) add('address_note', was.address_note, f.address_note)
-  if (hasPoint.value && pointId.value !== (pointNow?.id ?? null)) out.push({ field: 'parcel_point', from: pointNow?.name ?? '', to: pointName(pointId.value) })
+  if (hasPoint.value && pointId.value !== (pointNow.value?.id ?? null)) out.push({ field: 'parcel_point', from: pointNow.value?.name ?? '', to: pointName(pointId.value) })
   add('note', was.note, f.note)
   if (f.scheduled_for !== was.scheduled_for) out.push({ field: 'scheduled_for', from: was.scheduled_for, to: f.scheduled_for })
   return out
@@ -241,9 +244,34 @@ async function save() {
     emit('saved', r)
   } catch (e) {
     error.value = problem(e)
+    if (e instanceof ApiError && e.code === 'VERSION_CONFLICT') await again().catch(x => { error.value = (x as Error).message })
   } finally {
     // whatever came of it, the panel can be closed and saved again
     busy.value = false
+  }
+}
+// The order changed since it was opened here: the rider set off, a colleague
+// edited it. It is read again, and what staff typed stays, but for what can
+// no longer change. The panel used to say the order was read again while it
+// kept the old one: every save after that was refused too, until it was
+// closed and all of it typed once more.
+async function again() {
+  const [order, w] = await Promise.all([get<Order>(`/merchant/orders/${o.id}`), get<OrderEdit>(`/merchant/orders/${o.id}/details`)])
+  const before = { ...was }, point = pointNow.value?.id ?? null, moved = placeChanged.value
+  for (const k of Object.keys(o) as (keyof Order)[]) if (!(k in order)) delete o[k]
+  Object.assign(o, order)
+  win.value = w
+  Object.assign(was, now())
+  const fieldOf = (k: string) => k === 'phone' || (IM as readonly string[]).includes(k) ? 'contact_' + k : k
+  for (const k of Object.keys(before) as (keyof typeof before)[]) {
+    if (f[k].trim() === before[k].trim() || !open(fieldOf(k))) f[k] = was[k]
+  }
+  if (pointId.value === point || !open('parcel_point')) pointId.value = pointNow.value?.id ?? null
+  if (!moved || !open('address_line')) keepPlace()
+  else {
+    // the money of the new place, worked out for the order as it is now
+    if (w.fee_typed) feeAsk.value = 'rider'
+    await askQuote()
   }
 }
 function problem(e: unknown): string {

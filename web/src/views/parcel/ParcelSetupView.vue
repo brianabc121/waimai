@@ -234,6 +234,9 @@ const planText = (l: ParcelLine) => l.plan.calc === 'first_extra' ? `${kg(l.plan
     </section>
 
     <!-- storage and payment -->
+    <!-- not before the settings are read: saved then, the form's own starting
+         values took the place of the store's -->
+    <p v-else-if="!settings" class="muted">{{ error ? '' : t('loading') }}</p>
     <section v-else class="ox-panel narrow">
       <div class="g2">
         <label class="field"><span>{{ t('jy.s.free_days') }}</span><input v-model.number="sf.free_days" type="number" min="0" max="365" data-testid="st-free" /></label>
