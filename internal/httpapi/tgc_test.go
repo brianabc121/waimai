@@ -95,6 +95,18 @@ func TestTgcWalletOverHTTP(t *testing.T) {
 	if theirs := other.want(200, "", "GET", "/customer/tg/wallet", nil); len(theirs["wallets"].([]any)) != 0 {
 		t.Fatalf("another person's page: %v", theirs)
 	}
+	// the month's bill (个人的月账单): one's own; the platform's by whom
+	bill := me.want(200, "", "GET", "/customer/tg/bill?currency=PHP", nil)
+	if book := bill["book"].(map[string]any); book["paid"].(float64) != 15000 || book["after"].(float64) != 15000 || book["journals"].(float64) != 1 {
+		t.Fatalf("the person's bill: %v", bill)
+	}
+	if theirs := other.want(200, "", "GET", "/customer/tg/bill?currency=PHP", nil); theirs["book"].(map[string]any)["journals"].(float64) != 0 {
+		t.Fatalf("another person's bill: %v", theirs)
+	}
+	me.want(422, "VALIDATION", "GET", "/customer/tg/bill?month=12-2026", nil)
+	newClient(t).want(403, "PHONE_NOT_VERIFIED", "GET", "/customer/tg/bill", nil)
+	me.want(401, "UNAUTHENTICATED", "GET", "/admin/tgc/bill?customer_id=1", nil)
+	admin.want(422, "VALIDATION", "GET", "/admin/tgc/bill", nil)
 
 	// all of it asked back, to the account paid from, sent by the platform
 	me.want(409, "TG_SHORT", "POST", "/customer/tg/refunds", map[string]any{"currency": "PHP", "amount": 15001}, "Idempotency-Key", uniq("k"))

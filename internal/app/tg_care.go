@@ -303,29 +303,45 @@ func (a *App) ReportTgAd(ctx context.Context, in TgReportInput) error {
 			return Err(http.StatusConflict, "TG_REPORTED", "you reported this ad today already")
 		}
 		// the card's store and brand: an outlet's, of a head office brand's plan
-		_, err := tx.Exec(ctx, `INSERT INTO tg_reports (plan_id, merchant_id, branch_id, brand_id, kind, term, reason, detail, viewer)
-			SELECT p.id, p.merchant_id, $7, $8, $2, $3, $4, $5, $6 FROM tg_plans p WHERE p.id = $1 AND p.merchant_id = $9`,
-			c.Plan, kind, c.Term, in.Reason, detail, viewer, c.Branch, c.Brand, c.Merchant)
+		// and its listing's, of a channel of the plaza (docs/LISTING_ADS_DESIGN.md §9.1)
+		ch := c.Ch
+		if ch == "" {
+			ch = "mall"
+		}
+		var ti *int64
+		if c.Tk != "" {
+			ti = &c.Ti
+		}
+		_, err := tx.Exec(ctx, `INSERT INTO tg_reports (plan_id, merchant_id, branch_id, brand_id, kind, term, reason, detail, viewer, channel, target_kind, target_id)
+			SELECT p.id, p.merchant_id, $7, $8, $2, $3, $4, $5, $6, $10, $11, $12 FROM tg_plans p WHERE p.id = $1 AND p.merchant_id = $9`,
+			c.Plan, kind, c.Term, in.Reason, detail, viewer, c.Branch, c.Brand, c.Merchant, ch, c.Tk, ti)
 		return err
 	})
 }
 
 // TgReport is a report of an ad, for the platform.
 type TgReport struct {
-	ID           int64      `json:"id"`
-	PlanID       int64      `json:"plan_id"`
-	MerchantID   int64      `json:"merchant_id"`
-	MerchantName string     `json:"merchant_name"`
-	BranchName   string     `json:"branch_name"`
-	BrandName    string     `json:"brand_name"`
-	Kind         string     `json:"kind"`
-	Term         string     `json:"term"`
-	Reason       string     `json:"reason"`
-	Detail       string     `json:"detail"`
-	At           time.Time  `json:"at"`
-	DoneAt       *time.Time `json:"done_at,omitempty"`
-	DoneBy       string     `json:"done_by"`
-	Answer       string     `json:"answer"`
+	ID           int64  `json:"id"`
+	PlanID       int64  `json:"plan_id"`
+	MerchantID   int64  `json:"merchant_id"`
+	MerchantName string `json:"merchant_name"`
+	BranchName   string `json:"branch_name"`
+	BrandName    string `json:"brand_name"`
+	Kind         string `json:"kind"`
+	Term         string `json:"term"`
+	// Channel: mall, homes, yp or jobs; a listing's ad, which listing, its
+	// number and title (none when gone)
+	Channel    string     `json:"channel"`
+	TargetKind string     `json:"target_kind,omitempty"`
+	TargetID   int64      `json:"target_id,omitempty"`
+	Ref        string     `json:"ref,omitempty"`
+	Item       string     `json:"item,omitempty"`
+	Reason     string     `json:"reason"`
+	Detail     string     `json:"detail"`
+	At         time.Time  `json:"at"`
+	DoneAt     *time.Time `json:"done_at,omitempty"`
+	DoneBy     string     `json:"done_by"`
+	Answer     string     `json:"answer"`
 	// Reports: how many reports the plan has had in 30 days; Paused: the
 	// plan is paused now
 	Reports int  `json:"reports"`
@@ -355,22 +371,39 @@ func (a *App) AdminTgReports(ctx context.Context, done bool, before int64) (*TgR
 		}
 	}
 	out := &TgReportList{Reports: []TgReport{}}
-	err := rowsEach(ctx, a.DB, `SELECT r.id, r.plan_id, r.merchant_id, m.name, b.name, br.name, r.kind, r.term, r.reason, r.detail, r.created_at,
+	err := rowsEach(ctx, a.DB, `SELECT r.id, r.plan_id, r.merchant_id, m.name, b.name, br.name, r.kind, r.term, r.channel, r.target_kind,
+			COALESCE(r.target_id, 0), r.reason, r.detail, r.created_at,
 			r.done_at, COALESCE(u.display_name, ''), r.answer,
 			(SELECT count(*) FROM tg_reports o WHERE o.plan_id = r.plan_id AND o.created_at > now() - interval '30 days'), p.paused_at IS NOT NULL
 		FROM tg_reports r JOIN tg_plans p ON p.id = r.plan_id JOIN merchants m ON m.id = r.merchant_id JOIN branches b ON b.id = r.branch_id
 			JOIN brands br ON br.id = r.brand_id LEFT JOIN users u ON u.id = r.done_by
 		WHERE `+where+` ORDER BY `+order+` LIMIT 51`, args, func(r pgx.Rows) error {
 		var x TgReport
-		if err := r.Scan(&x.ID, &x.PlanID, &x.MerchantID, &x.MerchantName, &x.BranchName, &x.BrandName, &x.Kind, &x.Term, &x.Reason, &x.Detail,
-			&x.At, &x.DoneAt, &x.DoneBy, &x.Answer, &x.Reports, &x.Paused); err != nil {
+		if err := r.Scan(&x.ID, &x.PlanID, &x.MerchantID, &x.MerchantName, &x.BranchName, &x.BrandName, &x.Kind, &x.Term, &x.Channel, &x.TargetKind,
+			&x.TargetID, &x.Reason, &x.Detail, &x.At, &x.DoneAt, &x.DoneBy, &x.Answer, &x.Reports, &x.Paused); err != nil {
 			return err
 		}
 		out.Reports = append(out.Reports, x)
 		return nil
 	})
+	if err != nil {
+		return nil, err
+	}
 	if len(out.Reports) > 50 {
 		out.Reports, out.More = out.Reports[:50], true
+	}
+	var items []tgItemRef
+	for _, x := range out.Reports {
+		if x.TargetKind != "" {
+			items = append(items, tgItemRef{x.TargetKind, x.TargetID})
+		}
+	}
+	names, err := tgItemNames(ctx, a.DB, items)
+	for i := range out.Reports {
+		x := &out.Reports[i]
+		if n, ok := names[tgItemRef{x.TargetKind, x.TargetID}]; ok {
+			x.Ref, x.Item = n.ref, n.title
+		}
 	}
 	return out, err
 }

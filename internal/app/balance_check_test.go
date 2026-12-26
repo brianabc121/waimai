@@ -3964,3 +3964,93 @@ func TestBalanceSampleTgcSpentStays(t *testing.T) {
 	tgc(t, "B-S101 stays", cy, tgcAccts{Balance: 37960, Paid: -50000, Spent: 12040})
 	walletClean(t)
 }
+
+// B-S105 (W80–W84; docs/LISTING_ADS_DESIGN.md §9.2, §20.9): a person's month
+// of 个人推广金 is what its journals did, before + every line = after.
+//
+//	300.00 confirmed; 150.00 confirmed, then revoked (a wrong photo)
+//	clicks of 0.62, 0.55, 0.80 on their fridge, booked in one tgc_charge 1.97
+//	the 0.55 found not to count, given back (tgc_click_back 0.55)
+//	100.00 asked back and paid, then the transfer bounced (revoked)
+//	this month: before 0; + 450.00 − 150.00 − 1.97 + 0.55 − 100.00 + 100.00
+//	  = 298.58 after, 7 journals; the clicks: 3 paid, 1.97 taken, 0.55
+//	  back, 1.42 spent
+//	the books: tgc_balance 298.58, tgc_paid −300.00, tgc_spent 1.42,
+//	  tgc_out 0: 298.58 − 300.00 + 1.42 + 0 = 0
+//	the month before: 0 to 0, nothing; the next: before 298.58, nothing
+func TestBalanceSampleTgcBill(t *testing.T) {
+	ctx, a := context.Background(), testApp
+	admin := adminActor(t)
+	m := tgMarket(t)
+	mei := m.seller(t)
+	tgcFunded(t, mei, 30000)
+	wrong := tgcSay(t, mei, feePayAccount(t).ID, 15000, "9911")
+	_, err := a.ConfirmTgcTopup(ctx, admin, wrong.ID, 0, "", uniq("c"))
+	noErr(t, err)
+	_, err = a.RevokeTgcTopup(ctx, admin, wrong.ID, "截图是别人的", uniq("v"))
+	noErr(t, err)
+	fridge := m.tgThing(t, mei, "冰箱 "+word(""), 1)
+	b, err := a.StartTgBoost(ctx, mei, uniq("b"), app.TgBoostInput{TargetKind: "market", Ref: fmt.Sprint(fridge), Daily: 2000, Days: 3, Bid: 80})
+	noErr(t, err)
+	for _, p := range []int64{62, 55, 80} {
+		if r := tgClick(t, tgcToken(b, mei, 80, p), app.TgClickInput{}); !r.Charged {
+			t.Fatalf("B-S105 a click at %d: %+v", p, r)
+		}
+	}
+	tgcBookHour(t, mei)
+	clicks, err := a.MyTgcClicks(ctx, mei, b.ID, 0)
+	noErr(t, err)
+	for _, c := range clicks.Clicks {
+		if c.Price == 55 {
+			_, err = a.BackTgcClick(ctx, admin, c.ID, "同一网络连着点", uniq("k"))
+			noErr(t, err)
+		}
+	}
+	f, err := a.AskTgcRefund(ctx, mei, uniq("f"), app.TgcRefundAsk{Currency: "PHP", Amount: 10000})
+	noErr(t, err)
+	day := time.Now().In(time.FixedZone("PHT", 8*3600)).Format("2006-01-02")
+	_, err = a.PayTgcRefund(ctx, admin, f.ID, app.TgRefundPay{PaidOn: day, TransferRef: "GC-7001"}, uniq("p"))
+	noErr(t, err)
+	_, err = a.RevokeTgcRefund(ctx, admin, f.ID, "转账被退回来了", uniq("r"))
+	noErr(t, err)
+	tgc(t, "B-S105 the books", mei, tgcAccts{Balance: 29858, Paid: -30000, Spent: 142})
+
+	bill, err := a.MyTgcBill(ctx, mei, "PHP", "")
+	noErr(t, err)
+	k := bill.Book
+	if k.Before != 0 || k.Paid != 45000 || k.PayRevoked != 15000 || k.Charged != 197 || k.Back != 55 || k.Refunded != 10000 ||
+		k.RefundRevoked != 10000 || k.After != 29858 || k.Journals != 7 || !bill.Open || bill.Currency != "PHP" {
+		t.Fatalf("B-S105 the month's book %+v (%+v), hand-worked 0 + 450.00 − 150.00 − 1.97 + 0.55 − 100.00 + 100.00 = 298.58, 7 journals", k, bill)
+	}
+	if k.Before+k.Paid-k.PayRevoked-k.Charged+k.Back-k.Refunded+k.RefundRevoked != k.After {
+		t.Fatalf("B-S105 before + the lines is not after: %+v", k)
+	}
+	r := bill.Total
+	if len(bill.Rows) != 1 || bill.Rows[0].BoostID != b.ID || bill.Rows[0].Channel != "market" || bill.Rows[0].Title == "" ||
+		r.Clicks != 3 || r.Paid != 3 || r.Taken != 197 || r.Back != 55 || r.Spent != 142 || r.Spent != k.Charged-k.Back {
+		t.Fatalf("B-S105 the month's clicks %+v %+v, hand-worked 3 paid, 1.97 taken, 0.55 back, 1.42 spent", bill.Rows, r)
+	}
+	// the platform reads the same; the months around it have nothing
+	same, err := a.AdminTgcBill(ctx, mei, "PHP", bill.Month)
+	noErr(t, err)
+	if same.Book != k || same.Total != r {
+		t.Fatalf("B-S105 the platform's %+v", same)
+	}
+	_, err = a.AdminTgcBill(ctx, 0, "PHP", "")
+	wantCode(t, err, "VALIDATION")
+	this, err := time.Parse("2006-01", bill.Month)
+	noErr(t, err)
+	before, err := a.MyTgcBill(ctx, mei, "PHP", this.AddDate(0, -1, 0).Format("2006-01"))
+	noErr(t, err)
+	if before.Book != (app.TgcBillBook{}) || len(before.Rows) != 0 || before.Open {
+		t.Fatalf("B-S105 the month before: %+v", before)
+	}
+	next, err := a.MyTgcBill(ctx, mei, "PHP", this.AddDate(0, 1, 0).Format("2006-01"))
+	noErr(t, err)
+	if next.Book.Before != 29858 || next.Book.After != 29858 || next.Book.Journals != 0 || len(next.Rows) != 0 || !next.Open {
+		t.Fatalf("B-S105 the next month: %+v", next)
+	}
+	_, err = a.MyTgcBill(ctx, mei, "PHP", "2026-13")
+	wantCode(t, err, "VALIDATION")
+	walletClean(t)
+}
