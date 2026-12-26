@@ -3093,6 +3093,20 @@
   "my": "{name} သည် ပလာဇာတွင် ပို့စ် {n} ခု တင်ထားသည်။",
   "km": "{name} មានការបង្ហោះ {n} នៅលើផ្សារ។"
  },
+ "sys.seo.ops_note": {
+  "zh": "这是河马平台的运营账号，发的是平台整理的本地信息，每条都写了来源；不是普通用户。",
+  "en": "This is an account run by the Hippo platform. It posts local information the platform puts together, each with its source. It is not a regular user.",
+  "zh-Hant": "這是河馬平台的營運帳號，發的是平台整理的本地資訊，每則都寫了來源；不是一般用戶。",
+  "th": "นี่คือบัญชีที่แพลตฟอร์ม Hippo ดูแลเอง โพสต์ข้อมูลท้องถิ่นที่แพลตฟอร์มรวบรวม ทุกโพสต์บอกแหล่งที่มา ไม่ใช่ผู้ใช้ทั่วไป",
+  "vi": "Đây là tài khoản do nền tảng Hippo vận hành. Tài khoản đăng thông tin địa phương do nền tảng tổng hợp, mỗi bài đều ghi nguồn. Đây không phải người dùng thông thường.",
+  "fr": "Ce compte est géré par la plateforme Hippo. Il publie des informations locales réunies par la plateforme, chacune avec sa source. Ce n’est pas un utilisateur ordinaire.",
+  "ar": "هذا حساب تديره منصة Hippo. ينشر معلومات محلية تجمعها المنصة، ولكل منشور مصدره. ليس مستخدمًا عاديًا.",
+  "es": "Esta cuenta la gestiona la plataforma Hippo. Publica información local que reúne la plataforma, cada una con su fuente. No es un usuario normal.",
+  "ru": "Это аккаунт платформы Hippo. Он публикует местную информацию, которую собирает платформа, и у каждой записи указан источник. Это не обычный пользователь.",
+  "ja": "これは河馬プラットフォームの運営アカウントです。プラットフォームがまとめた地域の情報を投稿し、どの投稿にも出典を書いています。一般ユーザーではありません。",
+  "my": "ဤအကောင့်သည် Hippo ပလက်ဖောင်းက လည်ပတ်သော အကောင့်ဖြစ်သည်။ ပလက်ဖောင်းက စုစည်းထားသော ဒေသတွင်း သတင်းအချက်အလက်များကို တင်ပြီး တစ်ခုချင်းစီတွင် ရင်းမြစ်ကို ဖော်ပြထားသည်။ သာမန်အသုံးပြုသူ မဟုတ်ပါ။",
+  "km": "នេះជាគណនីដែលវេទិកា Hippo ដំណើរការ។ វាបង្ហោះព័ត៌មានក្នុងតំបន់ដែលវេទិកាប្រមូលផ្តុំ ហើយនីមួយៗមានប្រភព។ មិនមែនអ្នកប្រើធម្មតាទេ។"
+ },
  "sys.seo.xz.f.cond": {
   "zh": "成色",
   "en": "Condition",

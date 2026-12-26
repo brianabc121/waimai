@@ -155,6 +155,8 @@ var workerTasks = []struct {
 	{"follow_sweep", followSweepInterval},
 	// the platform's accounts' batches, item by item (docs/OPS_API_DESIGN.md YY34, YY40)
 	{"ops_jobs", workerTick},
+	// the platform's accounts reported or blocked too much, paused (docs/OPS_API_DESIGN.md YY24)
+	{"ops_watch", cleanupInterval},
 }
 
 // levelDailyInterval is how often the worker looks whether the day's run
@@ -566,6 +568,7 @@ func (w *Worker) tickSlow(ctx context.Context) {
 			a.RollOpsActions, a.RollOpsSources))
 		w.runTask(ctx, "open_key_remind", a.RemindOpenKeys)
 		w.runTask(ctx, "yp_sweep", a.SweepYp)
+		w.runTask(ctx, "ops_watch", a.RunOpsWatch)
 		w.lastCleanup = time.Now()
 	}
 	if time.Since(w.lastParcelWatch) > parcelWatchInterval {
