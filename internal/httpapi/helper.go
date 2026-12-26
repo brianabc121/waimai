@@ -29,6 +29,12 @@ func (s *Server) helperRoutes(api, auth *gin.RouterGroup) {
 	api.POST("/customer/helper/tips", w, s.customerTipSeen)
 	auth.POST("/help/tips", s.staffTipSeen)
 	auth.GET("/merchant/branches/:bid/help/facts", s.withBranch(pAny, s.storeTipFacts))
+	// a question for the model (§10), and what came of it
+	ask := s.limit(s.helperLimit)
+	api.POST("/customer/helper/ask", ask, s.customerHelperAsk)
+	api.POST("/customer/helper/asks/:id/result", w, s.customerHelperResult)
+	auth.POST("/help/ask", ask, s.staffHelperAsk)
+	auth.POST("/help/asks/:id/result", s.staffHelperResult)
 }
 
 // helperCatalog: a side's catalog with the platform's switches. It changes
@@ -128,4 +134,75 @@ func (s *Server) staffTipSeen(c *gin.Context) {
 func (s *Server) storeTipFacts(c *gin.Context, bid int64) {
 	facts, err := s.App.StoreTipFacts(c, bid)
 	reply(c, gin.H{"facts": facts}, err)
+}
+
+// customerAsker: a signed-in customer, or a visitor by their browser's device
+// and their address.
+func (s *Server) customerAsker(c *gin.Context, device string) app.HelperAsker {
+	w := app.HelperAsker{Device: device, IP: c.ClientIP()}
+	if cu, err := s.customer(c); err == nil && cu != nil {
+		w.Kind, w.ID = "customer", cu.ID
+	}
+	return w
+}
+
+func (s *Server) customerHelperAsk(c *gin.Context) {
+	var in app.HelperAskIn
+	if !bind(c, &in) {
+		return
+	}
+	if in.Side != "customer" {
+		fail(c, app.ErrValidation("a customer asks on the customer side"))
+		return
+	}
+	in.BranchID = 0
+	out, err := s.App.HelperAsk(c, s.customerAsker(c, in.Device), in)
+	reply(c, out, err)
+}
+
+func (s *Server) customerHelperResult(c *gin.Context) {
+	id, ok := idParam(c, "id")
+	var in app.HelperAskResultIn
+	if !ok || !bind(c, &in) {
+		return
+	}
+	err := s.App.HelperAskResult(c, s.customerAsker(c, in.Device), id, in)
+	reply(c, gin.H{"ok": true}, err)
+}
+
+// staffAsker: the staff member (or the administrator looking at a store), in
+// the store they say when they may see it.
+func staffAsker(c *gin.Context, branchID int64) app.HelperAsker {
+	u := currentUser(c)
+	w := app.HelperAsker{Kind: staffKind(u), ID: u.ID, Name: u.DisplayName, IP: c.ClientIP()}
+	if w.Name == "" {
+		w.Name = u.Username
+	}
+	if branchID > 0 && permError(c, branchID, pAny) == nil {
+		w.BranchID = branchID
+	}
+	return w
+}
+
+func (s *Server) staffHelperAsk(c *gin.Context) {
+	var in app.HelperAskIn
+	if !bind(c, &in) {
+		return
+	}
+	if in.Side == "customer" {
+		fail(c, app.ErrValidation("the back office asks on its own side"))
+		return
+	}
+	out, err := s.App.HelperAsk(c, staffAsker(c, in.BranchID), in)
+	reply(c, out, err)
+}
+
+func (s *Server) staffHelperResult(c *gin.Context) {
+	id, ok := idParam(c, "id")
+	var in app.HelperAskResultIn
+	if !ok || !bind(c, &in) {
+		return
+	}
+	err := s.App.HelperAskResult(c, staffAsker(c, 0), id, in)
+	reply(c, gin.H{"ok": true}, err)
 }

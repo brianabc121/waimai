@@ -27,6 +27,7 @@ extend({
   'am.s.summary': ['需求总结', 'Summary'], 'am.s.summary_d': ['交给店员的卡片', 'The card for the staff'],
   'am.s.learn': ['学习和顾客记忆', 'Learning and memory'], 'am.s.trial': ['自动试答', 'Trial answers'], 'am.s.trial_same': ['跟回复同一档', 'As the reply'],
   'am.s.compress': ['知识库压缩、周报', 'Knowledge upkeep, weekly report'], 'am.s.judge': ['裁判', 'Judge'], 'am.s.judge_d': ['调试页一批对话打分', 'Scores the debug page’s sets'],
+  'am.s.helper': ['功能助手', 'Feature helper'], 'am.s.helper_d': ['问一问：从功能目录里挑做法', 'Picks the how-tos for questions'],
   'am.code': ['代码', 'Code'], 'am.live': ['实时', 'Live'], 'am.night': ['夜里批量', 'At night, in a batch'], 'am.debug_only': ['调试时', 'When debugging'],
   'am.effort.': ['模型默认', 'Model’s own'], 'am.effort.low': ['低', 'Low'], 'am.effort.medium': ['中', 'Medium'], 'am.effort.high': ['高', 'High'],
   'am.compared_at': ['已比较 {d}', 'Compared {d}'], 'am.never': ['未比较', 'Not compared'],
@@ -144,7 +145,7 @@ export interface AssistStep { model: string; effort: string; max_out: number; ba
 export type Tier = 's' | 'm' | 'l'
 export interface AssistModels {
   route: AssistStep; tiers: number; reply: Record<Tier, AssistStep>; summary: AssistStep; learn: AssistStep; trial: AssistStep
-  compress: AssistStep; judge: AssistStep; rules: Record<string, boolean>
+  compress: AssistStep; judge: AssistStep; helper: AssistStep; rules: Record<string, boolean>
 }
 export interface ModelPrice { in: number; out: number; cache_read: number }
 export interface ServiceState { on: boolean; source: string; protocol: string; batch: '' | 'yes' | 'no'; checked_at: string | null }

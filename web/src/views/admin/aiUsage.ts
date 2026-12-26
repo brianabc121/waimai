@@ -37,6 +37,7 @@ extend({
   'ai.r.post': ['动态 #{id}', 'Post #{id}'], 'ai.r.comment': ['评论 #{id}', 'Comment #{id}'],
   'ai.f.parcel_label': ['集运读面单', 'Parcel label reading'], 'ai.r.parcel': ['包裹 #{id}', 'Parcel #{id}'],
   // a pasted address the rules were not sure of (docs/ADDRESS_PASTE_DESIGN.md section 8)
+  'ai.f.helper': ['功能助手', 'Feature helper'], 'ai.r.helper_ask': ['提问 #{id}', 'Question #{id}'], 'ai.step.helper': ['挑做法', 'Picking how-tos'],
   'ai.f.address_parse': ['整段识别', 'Paste reading'], 'ai.f.staff_translate': ['员工单子翻译', 'Staff letter translation'], 'ai.r.paste': ['粘贴 #{id}', 'Paste #{id}'], 'ai.d.open_paste': ['打开粘贴识别页 →', 'Open paste reading →'],
   // a supplier's delivery note read into a receipt (docs/INVENTORY_DESIGN.md §9.3)
   'ai.f.stock_invoice': ['供应商票据识别', 'Supplier note reading'], 'ai.r.stock_note': ['供应商票据 #{id}', 'Supplier note #{id}'],
@@ -155,6 +156,9 @@ export function refText(c: AICall): string {
   } else if (c.ref_kind === 'stock_note' && c.ref_id) {
     // a supplier's note, its pages (docs/INVOICE_SCAN_DESIGN.md §9)
     out.push(t('ai.r.stock_note', { id: c.ref_id }))
+  } else if (c.ref_kind === 'helper_ask' && c.ref_id) {
+    // a question of the floating helper (helper_asks; its words go after 30 days)
+    out.push(t('ai.r.helper_ask', { id: c.ref_id }))
   } else if (c.ref_kind === 'paste' && c.ref_id) {
     // a paste (address_parses, its words never kept); who: the detail
     out.push(t('ai.r.paste', { id: c.ref_id }))

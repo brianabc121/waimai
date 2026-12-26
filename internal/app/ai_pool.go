@@ -470,7 +470,9 @@ func aiPrivate(u AIUse) bool {
 		// a pasted address (docs/ADDRESS_PASTE_DESIGN.md section 8)
 		"address_parse",
 		// what a store wrote about one of its staff (docs/STAFF_REQUEST_DESIGN.md §14)
-		"staff_translate":
+		"staff_translate",
+		// a question asked of the floating helper (docs/HELPER_DESIGN.md §10)
+		"helper":
 		return true
 	case "community_review":
 		return u.RefKind == "group"

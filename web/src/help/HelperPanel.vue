@@ -8,16 +8,17 @@ import './helpStrings'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { shown, t } from '../i18n'
-import { type Entry, pathOf, stepWords, titleOf, txt } from './catalog'
+import { type Entry, pathOf, quoted, stepWords, titleOf, txt } from './catalog'
 import './catalogStrings'
 import { closePanel, helper, look, said } from './helper'
 import { forget, recent, remember, resting, setLook, setTips, shared, unquiet } from './acts'
 import { reach, type Reach } from './reach'
-import { groupOf, onPage, search, type Group } from './search'
+import { groupOf, onPage, search, sure, type Group } from './search'
 import { showWhere, takeMe } from './walk'
 import { newsNow, newsSeen, words } from './tips'
 import { todo } from './todo'
 import type { Tip } from './idle'
+import { type Answer, ask, from, going, told } from './ask'
 
 const emit = defineEmits<{ (e: 'close-ask'): void; (e: 'move', side: 'left' | 'right'): void }>()
 const router = useRouter()
@@ -35,13 +36,14 @@ const reachOf = (e: Entry): Reach => reach(side.value, e)
 const usable = (e: Entry) => !reachOf(e).why
 
 // the results: those the person can use first, the others greyed with why (ZS11)
+const raw = computed(() => cat.value && q.value.trim() ? search(cat.value, q.value, { lang: shown.value, path: path(), max: 8 }) : [])
 const hits = computed(() => {
-  if (!cat.value || !q.value.trim()) return []
-  const list = search(cat.value, q.value, { lang: shown.value, path: path(), max: 8 }).map(h => h.e)
+  const list = raw.value.map(h => h.e)
   return [...list.filter(usable), ...list.filter(e => !usable(e))]
 })
 const GROUPS: Group[] = ['page', 'howto', 'faq']
-const grouped = computed(() => GROUPS.map(g => ({ g, list: hits.value.filter(e => groupOf(e) === g) })).filter(x => x.list.length))
+// what the model's answer shows on top is not listed again under it
+const grouped = computed(() => GROUPS.map(g => ({ g, list: hits.value.filter(e => groupOf(e) === g && !ans.value?.es.includes(e)) })).filter(x => x.list.length))
 const flat = computed(() => grouped.value.flatMap(x => x.list))
 watch(q, () => { sel.value = 0 })
 const here = computed(() => cat.value ? onPage(cat.value, path(), 3) : [])
@@ -51,15 +53,70 @@ const lately = computed(() => {
   return recent().map(id => cat.value!.entries.find(e => e.id === id)).filter((e): e is Entry => !!e && !here.value.includes(e)).slice(0, 3)
 })
 
-function pick(e: Entry) {
+// askID: the question whose answer the card came from (its 带我去 is told)
+function pick(e: Entry, askID = 0) {
   open.value = e
   copied.value = false
+  from.id = askID
+  from.going = false
   remember(e.id)
 }
+// the arrows pick a result; Enter then opens it, otherwise Enter asks
+const moved = ref(false)
 function onKey(ev: KeyboardEvent) {
-  if (ev.key === 'ArrowDown') { sel.value = Math.min(sel.value + 1, flat.value.length - 1); ev.preventDefault() }
-  else if (ev.key === 'ArrowUp') { sel.value = Math.max(sel.value - 1, 0); ev.preventDefault() }
-  else if (ev.key === 'Enter' && flat.value[sel.value]) pick(flat.value[sel.value])
+  if (ev.key === 'ArrowDown') { sel.value = Math.min(sel.value + 1, flat.value.length - 1); moved.value = true; ev.preventDefault() }
+  else if (ev.key === 'ArrowUp') { sel.value = Math.max(sel.value - 1, 0); moved.value = true; ev.preventDefault() }
+  else if (ev.key === 'Enter') {
+    ev.preventDefault()
+    if (moved.value && flat.value[sel.value]) pick(flat.value[sel.value])
+    else void askNow()
+  }
+}
+
+// 问 (§7.3): sure of the first hit, its card; otherwise the model is asked,
+// the search's results showing meanwhile, its answer on top
+const answer = ref<Answer | null>(null)
+const asked = ref('')
+const asking = ref(false)
+const voted = ref<'' | 'up' | 'down'>('')
+let before = 0 // the question before, in this panel: the next goes on from it (§7.7)
+watch(q, v => { moved.value = false; if (v.trim() !== asked.value) answer.value = null })
+async function askNow() {
+  const text = q.value.trim()
+  if (!text || !cat.value || asking.value) return
+  const hs = raw.value
+  const o = { q: text, page: path(), lang: shown.value, hits: hs, follows: before }
+  asked.value = text
+  voted.value = ''
+  if (sure(hs, text)) {
+    pick(hs[0].e)
+    const e = hs[0].e
+    void ask({ ...o, sure: true }).then(a => { if (open.value === e) from.id = a.ask_id }).catch(() => {})
+    return
+  }
+  asking.value = true
+  answer.value = null
+  try {
+    const a = await ask({ ...o, sure: false })
+    before = a.ask_id
+    if (q.value.trim() === text) answer.value = a
+  } catch {
+    if (q.value.trim() === text) answer.value = { ask_id: 0, via: 'local', why: 'failed', entries: [] }
+  }
+  asking.value = false
+}
+const ans = computed(() => {
+  const a = answer.value
+  if (!a || !cat.value || !a.kind) return null
+  const es = a.entries.map(id => cat.value!.entries.find(e => e.id === id)).filter((e): e is Entry => !!e)
+  const say = (a.say ?? '').replace(/\{(\d)\}/g, (_, k: string) => es[+k - 1] ? quoted(titleOf(cat.value, es[+k - 1])) : '')
+  return { a, es, say: say || (a.kind === 'none' ? t('fh.none') : '') }
+})
+function vote(v: 'up' | 'down') {
+  const id = answer.value?.ask_id ?? 0
+  const again = voted.value === v
+  voted.value = again ? '' : v
+  told(id, { feedback: again ? 'none' : v })
 }
 
 // the card
@@ -79,6 +136,7 @@ const canShow = computed(() => !!card.value && !card.value.r.why && !!card.value
 async function go() {
   const e = card.value?.e
   if (!e) return
+  going()
   closePanel()
   await takeMe(e, router)
 }
@@ -160,6 +218,7 @@ function toGuide() {
     <div v-if="!open" class="fh-search">
       <input ref="box" v-model="q" type="search" enterkeyhint="search" autocomplete="off" :placeholder="t('fh.ph.' + side)"
         :aria-label="t('fh.search')" data-testid="helper-q" @keydown="onKey">
+      <button v-if="q.trim()" type="button" class="fh-askbtn" :disabled="asking" data-testid="helper-ask" @click="askNow">{{ t('fh.ask') }}</button>
     </div>
 
     <div class="fh-body">
@@ -186,6 +245,24 @@ function toGuide() {
 
       <!-- what it found -->
       <template v-else-if="q.trim()">
+        <p v-if="asking" class="fh-think" role="status" data-testid="helper-thinking">{{ t('fh.thinking') }}</p>
+        <div v-else-if="ans" class="fh-ans" data-testid="helper-answer" :data-kind="ans.a.kind" :data-via="ans.a.via">
+          <p class="fh-ans-say">{{ ans.say }}</p>
+          <button v-for="e in ans.es" :key="e.id" type="button" class="fh-hit" :class="{ off: !usable(e) }" data-testid="helper-ans-hit" :data-id="e.id"
+            @click="pick(e, ans.a.ask_id)">
+            <span class="fh-t">{{ titleOf(cat, e) }}</span>
+            <small v-if="!usable(e)" class="fh-w">{{ why(reachOf(e)) }}</small>
+            <small v-else-if="pathOf(cat, e).length > 1" class="fh-w">{{ pathOf(cat, e).join(' › ') }}</small>
+          </button>
+          <p v-if="ans.a.kind === 'none' && hits.length" class="fh-near muted">{{ t('fh.nearest') }}</p>
+          <div v-if="ans.a.via === 'model'" class="fh-vote">
+            <span class="muted">{{ t(voted ? 'fh.voted' : 'fh.vote') }}</span>
+            <button type="button" :class="{ on: voted === 'up' }" :aria-label="t('fh.up')" :aria-pressed="voted === 'up'" data-testid="helper-up" @click="vote('up')">👍</button>
+            <button type="button" :class="{ on: voted === 'down' }" :aria-label="t('fh.down')" :aria-pressed="voted === 'down'" data-testid="helper-down" @click="vote('down')">👎</button>
+          </div>
+        </div>
+        <p v-else-if="answer && answer.why && answer.why !== 'sure'" class="fh-only muted" data-testid="helper-local" :data-why="answer.why">
+          {{ t(answer.why === 'limit' || answer.why === 'budget' ? 'fh.only_today' : 'fh.only_words') }}</p>
         <section v-for="g in grouped" :key="g.g" class="fh-group">
           <h4>{{ t('fh.g.' + g.g) }}</h4>
           <button v-for="e in g.list" :key="e.id" type="button" class="fh-hit" :class="{ off: !usable(e), sel: flat[sel] === e }"
@@ -195,7 +272,7 @@ function toGuide() {
             <small v-else-if="pathOf(cat, e).length > 1" class="fh-w">{{ pathOf(cat, e).join(' › ') }}</small>
           </button>
         </section>
-        <div v-if="!hits.length" class="fh-none" data-testid="helper-none">
+        <div v-if="!hits.length && !asking && ans?.a.kind !== 'none'" class="fh-none" data-testid="helper-none">
           <p><b>{{ t('fh.none') }}</b></p>
           <p class="muted">{{ t('fh.none_try') }}</p>
         </div>
@@ -260,8 +337,18 @@ function toGuide() {
 .fh-said p { margin: 0 0 6px; font-size: 14px; }
 .fh-quietline { display: block; width: 100%; text-align: start; background: #f8f1e7; border: 1px dashed #e0c9a6; border-radius: 10px; padding: 8px 12px;
   color: #6b4a3a; font-size: 13px; margin-bottom: 10px; cursor: pointer; }
-.fh-search { padding: 10px 14px 4px; }
-.fh-search input { width: 100%; box-sizing: border-box; border: 1.5px solid #e2c9a6; border-radius: 10px; padding: 10px 12px; font-size: 15px; background: #fff; }
+.fh-search { padding: 10px 14px 4px; position: relative; }
+.fh-search input { width: 100%; box-sizing: border-box; border: 1.5px solid #e2c9a6; border-radius: 10px; padding: 10px 12px; padding-inline-end: 64px; font-size: 15px; background: #fff; }
+.fh-askbtn { position: absolute; inset-inline-end: 20px; top: 15px; border: 0; background: #a02c20; color: #fff; border-radius: 8px; padding: 6px 12px; font-size: 14px; cursor: pointer; }
+.fh-askbtn:disabled { opacity: .6; }
+.fh-think { margin: 10px 4px; font-size: 14px; color: #8b6f5f; }
+.fh-ans { background: #fff6e3; border: 1px solid #f0d9a8; border-radius: 12px; padding: 10px 8px 6px; margin: 8px 0 4px; }
+.fh-ans-say { margin: 0 4px 6px; font-size: 14.5px; line-height: 1.6; }
+.fh-near { margin: 6px 4px 0; font-size: 12.5px; }
+.fh-vote { display: flex; align-items: center; justify-content: flex-end; gap: 4px; font-size: 12.5px; margin-top: 2px; }
+.fh-vote button { background: none; border: 1px solid transparent; border-radius: 8px; padding: 2px 6px; font-size: 15px; cursor: pointer; filter: grayscale(.6); }
+.fh-vote button.on { border-color: #e0c9a6; background: #fff; filter: none; }
+.fh-only { margin: 8px 4px; font-size: 13px; }
 .fh-search input:focus { outline: none; border-color: #a02c20; }
 .fh-body { flex: 1; overflow-y: auto; padding: 6px 14px 10px; }
 .fh-group h4 { font-size: 12px; color: #9a6b4f; margin: 12px 0 4px; font-weight: 600; }

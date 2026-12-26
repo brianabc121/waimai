@@ -53,6 +53,7 @@ type Server struct {
 	publicWrites *limiter // quotes, orders
 	reportLimit  *limiter // reports against a store
 	leadLimit    *limiter // the website's form to join
+	helperLimit  *limiter // questions to the helper's model (docs/HELPER_DESIGN.md §16.3)
 	mallLimit    *limiter // marketplace listings
 	otpLimit     *limiter
 	loginLimit   *limiter
@@ -102,8 +103,9 @@ func NewServer(a *app.App, cfg config.Config, hub *Hub) *Server {
 		publicWrites: newLimiter(60, 30),
 		reportLimit:  newLimiter(3, 3),
 		// a few sends of the website's form, then one a minute
-		leadLimit: newLimiter(1, 5),
-		mallLimit: newLimiter(120, 60),
+		leadLimit:   newLimiter(1, 5),
+		helperLimit: newLimiter(20, 10),
+		mallLimit:   newLimiter(120, 60),
 		// Everyone who orders logs in, and many customers can share one
 		// address; the daily caps in RequestOTP are what limit the cost.
 		otpLimit:     newLimiter(20, 20),
