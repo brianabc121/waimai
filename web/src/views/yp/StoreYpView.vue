@@ -14,7 +14,7 @@ import { t } from '../../i18n'
 import { REPORT_REASONS, communityError, foldComment, reportComment, storeComments, storeReply, when, type PostComment, type PostMedia } from '../../posts'
 import { session } from '../../session'
 import {
-  claimStoreYp, confirmStoreYp, createStoreYp, deleteStoreYp, pauseStoreYp, recLink, setStoreYp, settleStoreYpFlag, storeYpClaimables, storeYps, ypFlagged,
+  claimStoreYp, confirmStoreYp, createStoreYp, deleteStoreYp, pauseStoreYp, recLink, setStoreYp, settleStoreYpFlag, storeYpClaimables, storeYpToFeed, storeYps, ypFlagged,
   type StoreYp, type StoreYpClaimable, type StoreYpIn, type StoreYpPage, type YpStats,
 } from '../../storeYp'
 import { copyText } from '../../voids'
@@ -63,6 +63,8 @@ const oops = (e: unknown) => say(ypError(e), true)
 const editing = ref('') // the code of the entry in the form; '' the brand's own, 'new' a new one
 const f = reactive({ name: '', category: '', tagline: '', langs: [] as string[], price_note: '', intro: '', website: '', photos: [] as PostMedia[], messengers: {} as Record<string, string> })
 const uploading = ref(0), held = ref(false)
+// 同时发到动态 (HY26): a new one, as it is listed; it is the store's plaza post of the day
+const feedNew = ref(false)
 const inForm = computed<StoreYp | null>(() => editing.value === 'new' ? null : editing.value ? extras.value.find(e => e.code === editing.value) ?? null : own.value)
 function fill(e: StoreYp | null) {
   Object.assign(f, {
@@ -88,7 +90,7 @@ async function addPics(ev: Event) {
 }
 const body = (): StoreYpIn => ({
   brand_id: brand.value, name: f.name.trim(), category: f.category, tagline: f.tagline.trim(), intro: f.intro.trim(), price_note: f.price_note.trim(),
-  langs: f.langs, photos: f.photos, messengers: f.messengers, website: f.website.trim(),
+  langs: f.langs, photos: f.photos, messengers: f.messengers, website: f.website.trim(), to_feed: editing.value === 'new' && feedNew.value,
 })
 let newKeyOf = newKey()
 async function save() {
@@ -98,8 +100,8 @@ async function save() {
     if (editing.value === 'new') {
       const r = await createStoreYp(bid, body(), newKeyOf)
       newKeyOf = newKey()
-      say(r.status === 'review' ? t('yp.sm.held') : t('yp.sm.saved'))
-      editing.value = ''
+      say([r.status === 'review' ? t('yp.sm.held') : t('yp.sm.saved'), r.feed ? t('yp.sm.feed.' + r.feed) : ''].filter(Boolean).join(' · '), r.feed === 'full' || r.feed === 'out')
+      editing.value = ''; feedNew.value = false
     } else {
       const e = inForm.value
       if (!e) return
@@ -118,6 +120,12 @@ async function pause(e: StoreYp, off: boolean) {
 async function remove(e: StoreYp) {
   if (!window.confirm(t('yp.sm.del_confirm', { name: e.name }))) return
   try { await deleteStoreYp(bid, e.code); if (editing.value === e.code) editing.value = ''; await load() } catch (err) { oops(err) }
+}
+// 发到动态 after it was listed, once, as the store's plaza post of the day (HY26)
+const feedable = (e: StoreYp) => e.feed === '' && e.state === 'live' && !e.store_paused
+async function toFeed(e: StoreYp) {
+  if (!window.confirm(t('yp.sm.feed_confirm', { name: e.name }))) return
+  try { const r = await storeYpToFeed(bid, e.code); say(t('yp.sm.feed.' + r.feed)); await load() } catch (err) { oops(err) }
 }
 // ---- what people said is wrong (HY49) ----
 const flagged = computed(() => page.value?.entries.filter(e => e.flags) ?? [])
@@ -248,6 +256,11 @@ const hoursText = (e: StoreYp) => {
               <div><dt>{{ t('yp.sm.f.marks') }}</dt><dd><span v-for="m in own.marks" :key="m" class="sy-mark">{{ t('yp.mark.' + m) }}</span> <small class="muted">{{ t('yp.sm.marks_note') }}</small></dd></div>
             </dl>
             <p v-if="!editing" class="sy-tip">ⓘ {{ t('yp.sm.sync_tip') }}</p>
+            <div v-if="!editing && (feedable(own) || own.feed === 'in' || own.feed === 'held')" class="sy-feed" data-testid="store-yp-feed-row" :data-feed="own.feed">
+              <template v-if="feedable(own)"><span>{{ t('yp.sm.feed_tip') }}</span>
+                <button type="button" class="btn small" data-testid="store-yp-feed" @click="toFeed(own)">{{ t('yp.to_feed') }}</button></template>
+              <span v-else class="fed">✓ {{ t('yp.fed.' + own.feed) }}</span>
+            </div>
             <form class="sy-form" @submit.prevent="save">
               <label v-if="editing"><span>{{ t('yp.sm.extra_name') }}</span>
                 <input v-model="f.name" :maxlength="YP_NAME_MAX" :placeholder="t('yp.sm.extra_name_ph')" data-testid="store-yp-f-name" /></label>
@@ -274,6 +287,8 @@ const hoursText = (e: StoreYp) => {
               <label><span>{{ t('yp.sm.f.intro') }}</span><textarea v-model="f.intro" rows="3" :maxlength="YP_INTRO_MAX" data-testid="store-yp-f-intro"></textarea></label>
               <label><span>{{ t('yp.sm.f.website') }}</span><input v-model="f.website" type="url" maxlength="200" placeholder="https://" /></label>
               <p v-if="editing" class="muted small">{{ t('yp.sm.extra_note') }}</p>
+              <label v-if="editing === 'new'" class="sy-feed-ck" data-testid="store-yp-f-feed"><input v-model="feedNew" type="checkbox" data-testid="store-yp-f-feed-on" />
+                <span><b>{{ t('yp.f.feed') }}</b><small class="muted">{{ t('yp.sm.feed_sub') }}</small></span></label>
               <p v-if="held" class="sy-held" data-testid="store-yp-held">{{ t('yp.sm.held') }}</p>
               <div class="sy-acts">
                 <button v-if="inForm" type="button" class="btn" data-testid="store-yp-preview" @click="preview(inForm)">{{ t('yp.sm.preview') }}</button>
@@ -308,6 +323,8 @@ const hoursText = (e: StoreYp) => {
               <small class="muted nw">{{ t('yp.sm.recs_comments', { r: e.recs, c: e.comments }) }}</small>
               <span class="ox-ops">
                 <button type="button" class="op red" data-testid="store-yp-extra-edit" @click="editing = e.code">{{ t('yp.sm.edit') }}</button>
+                <button v-if="feedable(e)" type="button" class="op" data-testid="store-yp-extra-feed" @click="toFeed(e)">{{ t('yp.to_feed') }}</button>
+                <span v-else-if="e.feed === 'in' || e.feed === 'held'" class="op fed" data-testid="store-yp-extra-fed">{{ t('yp.fed.' + e.feed) }}</span>
                 <button v-if="e.state === 'live'" type="button" class="op" data-testid="store-yp-extra-off" @click="pause(e, true)">{{ t('yp.sm.off') }}</button>
                 <button v-else-if="e.state === 'paused'" type="button" class="op" data-testid="store-yp-extra-on" @click="pause(e, false)">{{ t('yp.sm.on') }}</button>
                 <button type="button" class="op bad" data-testid="store-yp-extra-delete" @click="remove(e)">{{ t('yp.sm.delete') }}</button>
@@ -400,6 +417,13 @@ const hoursText = (e: StoreYp) => {
 .sy-pics .x { position: absolute; top: 2px; inset-inline-end: 2px; border: 0; width: 20px; height: 20px; border-radius: 50%; background: rgba(0, 0, 0, .55); color: #fff; cursor: pointer; line-height: 1; padding: 0; min-height: 0; }
 .sy-pics .add { width: 64px; height: 64px; border: 1px dashed #c9b49b; border-radius: 8px; background: #fff; font-size: 22px; cursor: pointer; color: #6f5a4b; }
 .sy-held { margin: 0; color: #a15c07; font-size: 13.5px; }
+.sy-feed { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin: 0 0 12px; padding: 8px 12px; border: 1px solid #e3d5c0; border-radius: 10px; font-size: 13.5px; color: #5b4636; }
+.sy-feed span:first-child { flex: 1 1 240px; }
+.fed { color: #3554a5; }
+.sy-feed-ck { display: flex; align-items: flex-start; gap: 8px; padding: 10px 12px; border: 1px solid #ead9c4; border-radius: 10px; background: #fffaf2; font-size: 14px; }
+.sy-feed-ck input { width: 18px; height: 18px; accent-color: var(--red); flex: none; margin-top: 2px; }
+.sy-feed-ck span { display: grid; gap: 2px; }
+.sy-feed-ck small { font-size: 12.5px; line-height: 1.5; }
 .sy-acts { display: flex; gap: 10px; justify-content: flex-end; flex-wrap: wrap; }
 .sy-acts.start { justify-content: flex-start; margin-top: 10px; }
 .sy-claim { background: #faf6ef; border-radius: 10px; padding: 10px 12px; margin-bottom: 10px; }

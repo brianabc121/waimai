@@ -34,6 +34,8 @@ const route = useRoute(), router = useRouter()
 const editing = computed(() => !!props.code)
 const quota = ref<YpQuota | null>(null), cats = ref<YpCategory[]>([])
 const step = ref(1), error = ref(''), busy = ref(false), uploading = ref(0), picking = ref(false), notesOK = ref(false)
+// 同时发到动态 (HY26): not unless said; it is the day's post
+const toFeed = ref(false)
 const plazaID = ref(0)
 const same = ref<YpSame[]>([]), notSame = ref(false)
 const day = (): [string, string][] => [['09:00', '18:00']]
@@ -180,6 +182,7 @@ function body(): YpIn {
     website: f.kind === 'person' ? '' : f.website.trim(), place_mode: f.place_mode, address: f.place_mode === 'shop' ? f.address.trim() : '',
     at: f.at, visit_km: f.place_mode === 'visit' ? f.visit_km : 0, plaza: plazaID.value, hours: h, rest_until: f.rest_until,
     langs: f.langs, price_note: f.price_note.trim(), not_same: notSame.value || editing.value, notes_ok: notesOK.value, lang: locale.value,
+    to_feed: !editing.value && toFeed.value,
   }
 }
 // what the list will show of it
@@ -328,6 +331,8 @@ function next() { error.value = ''; if (step.value === 1 && ok1.value) step.valu
             <ol><li v-for="n in 5" :key="n">{{ t('yp.notes.' + n) }}</li></ol>
             <label class="ck"><input v-model="notesOK" type="checkbox" data-testid="yp-notes-ok" />{{ t('yp.f.notes_ok') }}</label>
           </div>
+          <label v-if="!editing" class="ck feed" data-testid="yp-f-feed"><input v-model="toFeed" type="checkbox" data-testid="yp-f-feed-on" />
+            <span><b>{{ t('yp.f.feed') }}</b><small class="muted">{{ t('yp.f.feed_sub') }}</small></span></label>
           <p v-if="held && !editing" class="note small" data-testid="yp-held">ⓘ {{ quota.newbie ? t('yp.f.held') : t('yp.f.held_cat') }}</p>
           <p v-if="!editing" class="small muted">{{ t('yp.f.quota', { own: quota.own, max: quota.max, adds: quota.adds_today, day: quota.adds_day }) }}</p>
         </template>
@@ -395,6 +400,9 @@ function next() { error.value = ''; if (step.value === 1 && ok1.value) step.valu
 .sub input { min-width: 0; }
 .ck { display: flex; align-items: center; gap: 6px; font-size: 14px; }
 .ck input { width: 18px; height: 18px; accent-color: var(--red); flex: none; }
+.ck.feed { align-items: flex-start; padding: 10px 12px; border: 1px solid #ead9c4; border-radius: 10px; background: #fffaf2; }
+.ck.feed span { display: grid; gap: 2px; }
+.ck.feed small { font-size: 12.5px; line-height: 1.5; }
 .sw { display: flex; align-items: center; justify-content: space-between; gap: 10px; font-size: 14px; }
 .sw > span { display: grid; } .sw small { color: var(--muted); font-size: 12px; }
 .sw input { width: 20px; height: 20px; accent-color: var(--red); }

@@ -66,6 +66,13 @@ async function load() {
     e.value = await ypPage(props.code)
     nums.value = e.value.numbers ?? null
     if (opened !== e.value.code && !e.value.mine && e.value.post_id) { opened = e.value.code; postEvent(e.value.post_id, 'open', 'detail') }
+    // 咨询 on a list's line (HY5): the first message's sheet, or the conversation there is
+    if (route.query.ask === '1') {
+      const rest = { ...route.query }
+      delete rest.ask
+      void router.replace({ query: rest })
+      if (e.value.ask && !e.value.mine) void chat()
+    }
   } catch (err) {
     // made one with a store's own (HY41): its link leads there
     const to = err instanceof ApiError && err.code === 'YP_MERGED' ? String((err.details as { code?: string } | undefined)?.code ?? '') : ''

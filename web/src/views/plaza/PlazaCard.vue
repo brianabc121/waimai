@@ -17,6 +17,7 @@ import { coverOf, kmName } from '../../plaza'
 import { overTo } from '../../plazaOverlay'
 import { avatarOf, type FeedPost } from '../../posts'
 import { catLook, meetupPath, progressText, whenText } from '../../meetups'
+import { catName, ypIcon, ypTone } from '../../yp'
 import { vPostSeen } from '../../postStats'
 import { clock } from '../../video/plan'
 import '../../video/strings'
@@ -43,6 +44,9 @@ const meetupCard = computed(() => p.value.cards.find(c => c.k === 'meetup')?.mee
 const meetup = computed(() => p.value.media.length ? undefined : meetupCard.value)
 const shotOf = computed(() => p.value.media.length ? meetupCard.value : undefined)
 const look = computed(() => meetup.value ? catLook(meetup.value.category) : null)
+// a directory entry sent to the feed (docs/YELLOW_PAGES_DESIGN.md HY26): the
+// entry stands for it, its first photo or its category's look, and opens its page
+const yp = computed(() => meetup.value ? undefined : p.value.cards.find(c => c.k === 'yp'))
 // a group order passed on to the plaza (docs/MERCHANT_GROUP_ORDER_DESIGN.md
 // GC7): its picture, where and when, how it goes now; over, greyed
 const goCard = computed(() => p.value.cards.find(c => c.k === 'run' || c.k === 'gorder'))
@@ -72,7 +76,7 @@ const checking = computed(() => p.value.status !== 'published' && !!p.value.mine
 const route = useRoute()
 // a post "推荐" shows because the reader follows its writer is counted apart (GS84)
 const from = computed(() => p.value.mix && (props.src ?? 'plaza') === 'plaza' ? 'mix' as const : props.src ?? 'plaza')
-const to = computed(() => meetup.value ? meetupPath(meetup.value) : overTo(route, `/p/${p.value.id}`, { from: from.value }))
+const to = computed(() => meetup.value ? meetupPath(meetup.value) : yp.value?.code ? `/directory/${yp.value.code}` : overTo(route, `/p/${p.value.id}`, { from: from.value }))
 </script>
 
 <template>
@@ -81,6 +85,11 @@ const to = computed(() => meetup.value ? meetupPath(meetup.value) : overTo(route
       <span class="mcv" :style="meetup.cover ? {} : { background: look.bg }"><img v-small="190" v-if="meetup.cover" :src="meetup.cover" alt="" loading="lazy" decoding="async" /><i v-else aria-hidden="true">{{ look.icon }}</i>
         <em>{{ t('hz.nav') }}</em></span>
       <span class="mtx"><small>{{ whenText(meetup) }}</small><b>{{ meetup.title }}</b><small v-if="progressText(meetup)" class="pg">{{ progressText(meetup) }}</small></span>
+    </div>
+    <div v-else-if="yp" class="mtp ypt" :class="{ off: yp.state !== 'ok' }" data-testid="card-yp" :data-code="yp.code" :data-state="yp.state">
+      <span class="mcv" :style="yp.pic || !yp.yp ? {} : { background: ypTone(yp.yp.category) }"><img v-small="190" v-if="yp.pic" :src="yp.pic" alt="" loading="lazy" decoding="async" /><i v-else aria-hidden="true">{{ yp.yp ? ypIcon(yp.yp.category) : '📒' }}</i>
+        <em>{{ t('yp.nav') }}</em></span>
+      <span class="mtx"><small v-if="yp.yp">{{ catName(yp.yp.category) }}</small><b>{{ yp.name }}</b><small v-if="yp.yp?.tagline" class="pg">{{ yp.yp.tagline }}</small></span>
     </div>
     <div v-else-if="cover" class="cv" :style="{ aspectRatio: String(cover.ratio) }">
       <img v-small="190" :src="cover.url" alt="" loading="lazy" decoding="async" />
@@ -129,6 +138,7 @@ const to = computed(() => meetup.value ? meetupPath(meetup.value) : overTo(route
 .play { position: absolute; top: 8px; inset-inline-start: 8px; width: 28px; height: 28px; border-radius: 50%; background: rgba(0, 0, 0, .45); color: #fff; display: grid; place-items: center; }
 .nws { background: #fbefdc; }
 .mtp { background: #fbefdc; }
+.ypt.off { filter: grayscale(1); opacity: .7; }
 .mcv { position: relative; display: grid; place-items: center; aspect-ratio: 4 / 3; overflow: hidden; }
 .mcv img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
 .mcv i { font-style: normal; font-size: 48px; }

@@ -38,6 +38,7 @@ func (s *Server) ypRoutes(api, auth, admin *gin.RouterGroup) {
 	api.POST("/yp/entries/:code/flag", w, s.flagYp)
 	api.GET("/customer/yp/:code/flags", s.ypFlags)
 	api.PUT("/customer/yp/:code/confirm", w, s.confirmYp)
+	api.POST("/customer/yp/:code/feed", w, s.ypToFeed)
 	api.PUT("/customer/yp/:code/flags/:id", w, s.settleYpFlag)
 	api.POST("/yp/entries/:code/claim-code", s.limit(s.otpLimit), s.ypClaimCode)
 	api.POST("/yp/entries/:code/claim", w, s.claimYp)
@@ -66,6 +67,7 @@ func (s *Server) ypRoutes(api, auth, admin *gin.RouterGroup) {
 	auth.PUT(b+"/:code/pause", s.storePauseYp)
 	auth.DELETE(b+"/:code", s.storeDeleteYp)
 	auth.PUT(b+"/:code/confirm", s.storeConfirmYp)
+	auth.POST(b+"/:code/feed", s.storeYpToFeed)
 	auth.PUT(b+"/:code/flags/:id", s.storeSettleYpFlag)
 	auth.GET("/merchant/branches/:bid/yp-claimable", s.storeYpClaimables)
 	auth.POST("/merchant/branches/:bid/yp-claim", s.storeClaimYp)
@@ -272,6 +274,14 @@ func (s *Server) ypFlags(c *gin.Context) {
 func (s *Server) confirmYp(c *gin.Context) {
 	if cu, ok := s.me(c); ok {
 		reply(c, gin.H{"ok": true}, s.App.ConfirmYp(c, cu.ID, strings.ToUpper(c.Param("code"))))
+	}
+}
+
+// ypToFeed: 同时发到动态 after it was listed, once (HY26)
+func (s *Server) ypToFeed(c *gin.Context) {
+	if cu, ok := s.me(c); ok {
+		out, err := s.App.YpToFeed(c, cu.ID, strings.ToUpper(c.Param("code")))
+		reply(c, out, err)
 	}
 }
 
@@ -624,6 +634,13 @@ func (s *Server) storePauseYp(c *gin.Context) {
 func (s *Server) storeConfirmYp(c *gin.Context) {
 	if bid, ok := branchScope(c, pPost); ok {
 		reply(c, gin.H{"ok": true}, s.App.ConfirmStoreYp(c, bid, currentUser(c).ID, strings.ToUpper(c.Param("code"))))
+	}
+}
+
+func (s *Server) storeYpToFeed(c *gin.Context) {
+	if bid, ok := branchScope(c, pPost); ok {
+		out, err := s.App.StoreYpToFeed(c, bid, currentUser(c).ID, strings.ToUpper(c.Param("code")))
+		reply(c, out, err)
 	}
 }
 

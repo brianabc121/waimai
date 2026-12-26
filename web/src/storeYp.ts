@@ -8,7 +8,7 @@
 import { del, get, newKey, post, put } from './api'
 import { extend } from './i18n'
 import type { PostMedia } from './posts'
-import type { YpFlags, YpHours, YpSaved, YpState } from './yp'
+import type { YpFeed, YpFlags, YpHours, YpSaved, YpState } from './yp'
 import './storeYpNav'
 
 export interface YpStats { views: number; reveals: number; navs: number; asks: number; enters: number; orders: number }
@@ -20,12 +20,15 @@ export interface StoreYp {
   week: YpStats; month: YpStats
   // the yellow bar and what people said is wrong (HY49)
   flags?: YpFlags
+  // its post in the plaza's feed (HY26)
+  feed: YpFeed
 }
 export interface StoreYpBrand { id: number; name: string; extras: number }
 export interface StoreYpPage { entries: StoreYp[]; brands: StoreYpBrand[]; extras_max: number; mode: 'open' | 'view' | 'off'; open: boolean }
 export interface StoreYpIn {
   brand_id?: number; name?: string; category: string; extra?: string[]; tagline: string; intro: string; price_note: string
   langs: string[]; photos: PostMedia[]; messengers: Record<string, string>; website: string; lang?: string
+  to_feed?: boolean
 }
 // why: phone (the shop's number), near (beside the shop, a name alike), staff (one of the store's people listed it)
 export interface StoreYpClaimable { code: string; name: string; address?: string; recs: number; why: 'phone' | 'near' | 'staff' }
@@ -42,6 +45,8 @@ export const claimStoreYp = (bid: number, brand: number, code: string) =>
   post<YpSaved>(`${base(bid)}/yp-claim`, { brand_id: brand, code })
 // what people said is wrong (HY49): 还在营业, a flag set aside (a store's address and hours are its shop's); the menu's number
 export const confirmStoreYp = (bid: number, code: string) => put(`${base(bid)}/yp/${encodeURIComponent(code)}/confirm`, {})
+// 发到动态 after it was listed, once: the store's plaza post of the day (HY26)
+export const storeYpToFeed = (bid: number, code: string) => post<{ feed: 'in' | 'held' }>(`${base(bid)}/yp/${encodeURIComponent(code)}/feed`, {})
 export const settleStoreYpFlag = (bid: number, code: string, id: number) => put(`${base(bid)}/yp/${encodeURIComponent(code)}/flags/${id}`, {})
 export { ypFlagged } from './storeYpNav'
 // the link the store hands its regulars: the entry, its "推荐这家" at the bottom (HY46)
@@ -86,6 +91,13 @@ extend({
   'yp.sm.folded_store': ['门店还没营业或停用了，黄页先收起来', 'The store is not open or is suspended, so the listing is put away'],
   'yp.sm.recs_comments': ['推荐 {r} · 评论 {c}', '{r} recommend · {c} comments'],
   'yp.sm.edit': ['编辑', 'Edit'], 'yp.sm.off': ['关掉', 'Turn off'], 'yp.sm.on': ['打开', 'Turn on'], 'yp.sm.delete': ['删除', 'Delete'],
+  'yp.sm.feed_sub': ['算店铺今天那一条广场动态；今天已经发过的话，这一条先不发，明天可以在这里补发。', 'It is the store’s plaza post of the day; if today’s is out already, it waits and can be posted here tomorrow.'],
+  'yp.sm.feed_tip': ['还没发到广场动态，可以补发一次（算店铺今天那一条广场动态）', 'Not in the plaza feed yet; it can be posted once (the store’s plaza post of the day)'],
+  'yp.sm.feed_confirm': ['把“{name}”发到广场动态？算店铺今天那一条广场动态，每条只能发一次。', 'Post “{name}” to the plaza feed? It is the store’s plaza post of the day, and each listing goes once.'],
+  'yp.sm.feed.in': ['已发到广场动态', 'Posted to the plaza feed'],
+  'yp.sm.feed.held': ['店铺的广场动态现在要平台先看一下，看过就出现在动态里', 'The store’s plaza posts are checked first for now; it shows in the feed once checked'],
+  'yp.sm.feed.full': ['今天的广场动态已经发过了，这一条明天可以补发', 'Today’s plaza post is out already; post this one tomorrow'],
+  'yp.sm.feed.out': ['店铺现在上不了广场，这一条没有发到动态', 'The store cannot post to the plaza now; this one did not go to the feed'],
   'yp.sm.del_confirm': ['删除“{name}”？它的推荐和评论也看不到了。', 'Delete “{name}”? Its recommendations and comments go with it.'],
   'yp.sm.off_confirm': ['关掉以后这一条收起来，推荐和评论都留着，打开就恢复。', 'Turned off, it is put away; its recommendations and comments stay, and turning it on brings it back.'],
   // claiming (HY41)
