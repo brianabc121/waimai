@@ -133,6 +133,9 @@ type HelperAskIn struct {
 	Follows  int64  `json:"follows"`
 	Device   string `json:"device"`
 	BranchID int64  `json:"branch_id"`
+	// human: kept only, as the question the person takes to a person
+	// (HelperSupport): what was in the box when they had not asked it yet
+	human bool
 }
 
 // HelperAnswer is what the server says. Entries are the cards of an
@@ -216,6 +219,9 @@ func (a *App) HelperAsk(ctx context.Context, w HelperAsker, in HelperAskIn) (*He
 	}
 	if in.Sure {
 		out.Why = "sure"
+		return out, nil
+	}
+	if in.human {
 		return out, nil
 	}
 
@@ -662,8 +668,12 @@ func checkHelperSaid(s helperSaid, n int, lang string, cands []*help.Entry) stri
 type HelperAskResultIn struct {
 	Result   string `json:"result"`
 	Feedback string `json:"feedback"`
-	Device   string `json:"device"`
+	// Note: with 👎, what was wrong (ZS18), may be empty; veiled and kept 30 days
+	Note   string `json:"note"`
+	Device string `json:"device"`
 }
+
+const helperMaxNote = 200
 
 // HelperAskResult keeps it, on the person's own question of the last day.
 // A result only goes forward (clicked, then found); support stays.
@@ -674,13 +684,29 @@ func (a *App) HelperAskResult(ctx context.Context, w HelperAsker, id int64, in H
 	if in.Feedback != "" && in.Feedback != "up" && in.Feedback != "down" && in.Feedback != "none" {
 		return ErrValidation("feedback is up, down or none")
 	}
+	note := strings.TrimSpace(strings.ToValidUTF8(in.Note, ""))
+	if in.Feedback != "down" {
+		note = ""
+	} else if note != "" {
+		if utf8.RuneCountInString(note) > helperMaxNote {
+			note = string([]rune(note)[:helperMaxNote])
+		}
+		var words []veilWord
+		if w.Kind == "customer" {
+			words = a.customerVeil(ctx, w.ID)
+		}
+		note = newAIVeil(words).hide(strings.Join(strings.Fields(note), " "))
+	}
+	// the note goes with 👎: a vote again without one keeps it, any other vote clears it
 	tag, err := a.DB.Exec(ctx, `UPDATE helper_asks SET
 			result = CASE WHEN $5 = '' OR result = 'support' THEN result
 				WHEN $5 = 'support' THEN 'support'
 				WHEN $5 = 'found' THEN 'found'
 				WHEN result = '' THEN $5 ELSE result END,
-			feedback = CASE WHEN $6 = '' THEN feedback WHEN $6 = 'none' THEN '' ELSE $6 END
-		WHERE id=$1 AND created_at > now() - interval '1 day' AND `+helperMine, id, w.Kind, w.ID, w.device(), in.Result, in.Feedback)
+			feedback = CASE WHEN $6 = '' THEN feedback WHEN $6 = 'none' THEN '' ELSE $6 END,
+			feedback_note = CASE WHEN $6 = '' THEN feedback_note WHEN $6 = 'down' AND $7 = '' THEN feedback_note
+				WHEN $6 = 'down' THEN $7 ELSE '' END
+		WHERE id=$1 AND created_at > now() - interval '1 day' AND `+helperMine, id, w.Kind, w.ID, w.device(), in.Result, in.Feedback, note)
 	if err != nil {
 		return err
 	}
@@ -693,7 +719,7 @@ func (a *App) HelperAskResult(ctx context.Context, w HelperAsker, id int64, in H
 // helperCleanup (ZS26, Q11): after 30 days the words of a question, what was
 // said and who asked go, the numbers stay; the counts of days gone.
 var helperCleanup = []string{
-	`UPDATE helper_asks SET text_veiled='', say='', account_kind=NULL, account_id=NULL, device=''
-		WHERE created_at < now() - interval '30 days' AND (text_veiled <> '' OR account_id IS NOT NULL OR device <> '')`,
+	`UPDATE helper_asks SET text_veiled='', say='', feedback_note='', account_kind=NULL, account_id=NULL, device=''
+		WHERE created_at < now() - interval '30 days' AND (text_veiled <> '' OR feedback_note <> '' OR account_id IS NOT NULL OR device <> '')`,
 	`DELETE FROM helper_ask_quota WHERE day < current_date - 2`,
 }

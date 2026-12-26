@@ -97,7 +97,7 @@ func (s *Server) adminAICall(c *gin.Context) {
 	if !ok {
 		return
 	}
-	d, err := s.App.AICallDetail(c, id)
+	d, err := s.App.AICallDetail(c, id, reqLang(c))
 	if err != nil {
 		fail(c, err)
 		return

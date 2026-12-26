@@ -11,7 +11,9 @@
 // there, kept on the server; a holiday's hat and greeting; 找什么？问我 after
 // opening and closing menu groups, and 新功能 in the panel; 安静 in the ⋯ menu.
 // Asking (§10): the model (the tests' stand-in) picks a card or the ones to
-// choose from; switched off, the search alone.
+// choose from; 👎 with what was wrong; today's questions when the panel opens
+// again; 问人工客服 sends the question to 平台消息 as a card the platform reads;
+// switched off, the search alone.
 // Usage: BASE_URL=http://localhost:8080 node e2e/helper.cjs (needs seed data)
 // The other scripts run with the helper off (CI starts the server with
 // HELPER_*_ON=false, Makefile); this one turns it on and back off.
@@ -242,6 +244,37 @@ try {
   expect(await owner.locator(tid('helper-ans-hit')).count() >= 2, 'two or more to choose from')
   await shot(owner, 'fh7-choose')
   step('too broad a question: 你想做哪个？ with the ones to choose from (ZS13)')
+  // 👎 asks what was wrong (ZS18); closed and opened again, today's questions (§7.7)
+  await owner.click(tid('helper-down'))
+  await owner.fill(tid('helper-note-text'), '我要的是只退一部分')
+  await owner.click(tid('helper-note-send'))
+  await owner.waitForSelector(tid('helper-noted'))
+  step('👎 asks what was wrong, and takes the words (ZS18)')
+  await owner.keyboard.press('Escape')
+  await owner.click(tid('helper-search-box'))
+  await owner.waitForSelector(tid('helper-today'))
+  const lastQ = await owner.locator(tid('helper-today-q')).first().innerText()
+  expect(lastQ.includes('怎么退钱给顾客') && await owner.locator(tid('helper-today-q')).count() >= 2, `today's questions, the last on top: ${lastQ}`)
+  await owner.locator(tid('helper-today-q')).first().click()
+  await owner.waitForSelector(`${tid('helper-answer')}[data-kind="choose"]`)
+  await owner.waitForSelector(`${tid('helper-down')}[aria-pressed="true"]`)
+  step('closed and opened again: today’s questions, each opens its answer again without asking (§7.7)')
+  // 问人工客服 takes the question along (ZS31): 平台消息 shows the helper's card, and so does the platform
+  await owner.click(tid('helper-human'))
+  await owner.waitForURL(u => u.pathname === '/merchant/support')
+  await owner.waitForSelector(`${tid('card-helper')}[data-state="ok"]`)
+  const helperCard = await owner.locator(tid('card-helper')).last().innerText()
+  expect(helperCard.includes('怎么退钱给顾客') && helperCard.includes('来自功能助手') && helperCard.includes('👎') && helperCard.includes('只退一部分'), `the card says what was asked: ${helperCard}`)
+  await shot(owner, 'fh8-support')
+  const sup = (await api('GET', '/admin/support')).list.chats.find(c => c.kind === 'store' && c.last_kind === 'card:helper')
+  expect(!!sup, 'the platform has the conversation, the helper’s card last')
+  await admin.goto(BASE + '/admin/support?party=' + sup.party)
+  await admin.waitForSelector(`${tid('card-helper')}[data-state="ok"]`)
+  expect((await admin.locator(tid('card-helper')).last().innerText()).includes('怎么退钱给顾客'), 'the platform reads the question')
+  await shot(admin, 'fh8-support-admin')
+  step('问人工客服: 平台消息 opens with the question, where it was asked, what the helper gave and 👎; the platform sees it too')
+  await owner.click(tid('helper-search-box'))
+  await owner.waitForSelector(tid('helper-panel'))
   await api('PUT', '/admin/settings', { values: { HELPER_MODEL_ON: 'false' } })
   await owner.fill(tid('helper-q'), '能不能把店里的东西都改掉？')
   await owner.keyboard.press('Enter')

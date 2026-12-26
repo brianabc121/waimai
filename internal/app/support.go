@@ -107,7 +107,7 @@ func (h *ChatIn) readSupport() (*supportMsg, error) {
 // platform, and a customer writing to it, may name any store's things; a
 // store its own.
 func (m *supportMsg) cardScope() cardScope {
-	s := cardScope{Sender: m.sender, AnyStore: m.sender != "store"}
+	s := cardScope{Sender: m.sender, AnyStore: m.sender != "store", Support: true}
 	if m.kind == "customer" {
 		s.CustomerID = m.id
 	} else {
