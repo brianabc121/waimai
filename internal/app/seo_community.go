@@ -827,10 +827,17 @@ func (p *page) person(handle string) (*PageHead, error) {
 		return h, nil
 	}
 	h.Description = seoClip(p.t("sys.seo.person_desc", "name", pp.Name, "n", strconv.Itoa(pp.Posts)), p.lang)
+	// an account of the platform says so on its page, whichever label it has (docs/OPS_API_DESIGN.md YY13)
+	if pp.Ops != nil {
+		h.Description = seoClip(p.t("sys.seo.ops_note")+" "+h.Description, p.lang)
+	}
 	h.OGDescription = h.Description
 	face := PostFace{Kind: "customer", Handle: handle, Avatar: pp.Avatar, Name: pp.Name}
 	h.OGImage = p.avatarURL(face)
 	intro := strings.Join(nonEmpty(pp.City, p.t("sys.seo.pz.posts_n")+" "+strconv.Itoa(pp.Posts), p.t("sys.seo.pz.likes_n")+" "+strconv.Itoa(pp.Likes)), " · ")
+	if pp.Ops != nil {
+		intro = p.t("sys.seo.ops_note") + " " + intro
+	}
 	v := fsPlace{Crumbs: []fsLink{{Text: p.t("sys.seo.ot.t.mall"), Href: p.local("/")}, {Text: p.t("sys.seo.pz.title"), Href: p.local("/plaza")}},
 		H1: pp.Name, Intro: intro}
 	var customerID int64

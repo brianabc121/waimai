@@ -1484,6 +1484,12 @@ func (a *App) DecideCase(ctx context.Context, actor AdminActor, id int64, in Dec
 				return err
 			}
 		}
+		// someone asked for what an account of the platform wrote to come down (YY92): they hear by email
+		if slices.Contains(sources, "ops_takedown") {
+			if err := opsTakedownsDecided(ctx, tx, actor, id, outcome); err != nil {
+				return err
+			}
+		}
 		if err := a.tellReporters(ctx, tx, kind, target, outcome); err != nil {
 			return err
 		}
@@ -2415,19 +2421,21 @@ func (a *App) DecideAppeal(ctx context.Context, actor AdminActor, actionID int64
 
 // CommunityPerson is a customer as the platform sees them in the community.
 type CommunityPerson struct {
-	CustomerID int64      `json:"customer_id"`
-	Handle     string     `json:"handle"`
-	Nickname   string     `json:"nickname"`
-	Phone      string     `json:"phone"`
-	Avatar     bool       `json:"avatar"`
-	Joined     time.Time  `json:"joined"`
-	Level      string     `json:"level"`
-	Strikes    int        `json:"strikes"`
-	Muted      *time.Time `json:"muted_until,omitempty"`
-	Forever    bool       `json:"muted_forever,omitempty"`
-	MarketOff  *time.Time `json:"market_off_until,omitempty"`
-	MarketNo   bool       `json:"market_off_forever,omitempty"`
-	Listings   int        `json:"listings"`
+	CustomerID int64  `json:"customer_id"`
+	Handle     string `json:"handle"`
+	// Ops: an account of the platform (docs/OPS_API_DESIGN.md YY12: the back office always says so)
+	Ops       bool       `json:"ops,omitempty"`
+	Nickname  string     `json:"nickname"`
+	Phone     string     `json:"phone"`
+	Avatar    bool       `json:"avatar"`
+	Joined    time.Time  `json:"joined"`
+	Level     string     `json:"level"`
+	Strikes   int        `json:"strikes"`
+	Muted     *time.Time `json:"muted_until,omitempty"`
+	Forever   bool       `json:"muted_forever,omitempty"`
+	MarketOff *time.Time `json:"market_off_until,omitempty"`
+	MarketNo  bool       `json:"market_off_forever,omitempty"`
+	Listings  int        `json:"listings"`
 	// HouseOff: 停用房屋 (docs/HOMES_DESIGN.md FY68); Houses: the homes they listed
 	HouseOff *time.Time `json:"house_off_until,omitempty"`
 	HouseNo  bool       `json:"house_off_forever,omitempty"`
@@ -2492,6 +2500,7 @@ func (a *App) CommunityPersonOf(ctx context.Context, customerID int64) (*Communi
 			p.NoSuggestUntil = nil
 		}
 	}
+	p.Ops = opsPhone(p.Phone)
 	if p.HireOff != nil {
 		switch {
 		case p.HireOff.Year() >= 9000:
@@ -2550,6 +2559,7 @@ func (a *App) CommunityPersonOf(ctx context.Context, customerID int64) (*Communi
 type CommunityPeopleRow struct {
 	CustomerID int64      `json:"customer_id"`
 	Handle     string     `json:"handle"`
+	Ops        bool       `json:"ops,omitempty"`
 	Nickname   string     `json:"nickname"`
 	Phone      string     `json:"phone"`
 	Strikes    int        `json:"strikes"`
@@ -2585,6 +2595,7 @@ func (a *App) CommunityPeople(ctx context.Context, q, filter string) ([]Communit
 	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (CommunityPeopleRow, error) {
 		var m CommunityPeopleRow
 		err := r.Scan(&m.CustomerID, &m.Handle, &m.Nickname, &m.Phone, &m.Strikes, &m.Muted, &m.Writes, &m.Last)
+		m.Ops = opsPhone(m.Phone)
 		if m.Muted != nil {
 			switch {
 			case m.Muted.Year() >= 9000:

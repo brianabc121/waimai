@@ -356,3 +356,50 @@ func TestOpsMediaAPI(t *testing.T) {
 	oc.want(404, "VIDEO_NOT_FOUND", "PUT", "/videos/999999999999/parts/1", []byte("piece"), "Content-Type", "application/octet-stream")
 	oc.want(404, "VIDEO_NOT_FOUND", "GET", "/videos/999999999999", nil)
 }
+
+// The description of /ops/v1, for a key and for the back office; the
+// accounts watched; a request to take down what an account wrote, from
+// anyone (docs/OPS_API_DESIGN.md §16, YY24, YY92).
+func TestOpsDocAndTakedownAPI(t *testing.T) {
+	admin := opsAdminClient(t)
+	me := newClient(t)
+	out := admin.want(201, "", "POST", "/admin/ops/keys", map[string]any{"name": uniq("说明"), "perms": []string{"feed"},
+		"allowed_ips": []string{me.ip}, "password": "password1"})
+	kid := int64(out["key"].(map[string]any)["id"].(float64))
+	t.Cleanup(func() {
+		_, _ = a.DB.Exec(context.Background(), `UPDATE ops_keys SET revoked_at = coalesce(revoked_at, now()) WHERE id=$1`, kid)
+	})
+	oc := &opsCall{t: t, ip: me.ip, token: out["token"].(string)}
+	_, doc := oc.want(200, "", "GET", "/openapi.json", nil)
+	paths := doc["paths"].(map[string]any)
+	job, ok := paths["/jobs/{id}/cancel"].(map[string]any)
+	if !ok || doc["servers"].([]any)[0].(map[string]any)["url"] != "/ops/v1" {
+		t.Fatalf("the routes: %v", doc["servers"])
+	}
+	post := job["post"].(map[string]any)
+	if post["x-hippo-permission"] != "post" || !strings.Contains(fmt.Sprint(post["parameters"]), "Idempotency-Key") {
+		t.Fatalf("a write: %v", post)
+	}
+	piece := paths["/videos/{id}/parts/{n}"].(map[string]any)["put"].(map[string]any)
+	if strings.Contains(fmt.Sprint(piece["parameters"]), "Idempotency-Key") {
+		t.Fatalf("a piece of a video takes no Idempotency-Key: %v", piece)
+	}
+	if _, ok := doc["webhooks"].(map[string]any)["ops.job.finished"]; !ok {
+		t.Fatalf("the callbacks: %v", doc["webhooks"])
+	}
+	admin.want(200, "", "GET", "/admin/ops/openapi.json", nil)
+	(&opsCall{t: t, ip: me.ip}).want(401, "UNAUTHENTICATED", "GET", "/openapi.json", nil)
+	newClient(t).want(401, "UNAUTHENTICATED", "GET", "/admin/ops/openapi.json", nil)
+
+	admin.want(200, "", "GET", "/admin/ops/watch", nil)
+	admin.want(200, "", "GET", "/admin/ops/takedowns?status=open", nil)
+	admin.want(422, "VALIDATION", "GET", "/admin/ops/takedowns?status=maybe", nil)
+	// anyone, signed in or not: only what an account wrote
+	anon := newClient(t)
+	anon.want(422, "VALIDATION", "POST", "/ops-takedowns", map[string]any{"kind": "post", "id": 1, "reason": "mine",
+		"body": "我的", "email": "nope"})
+	anon.want(404, "NOT_FOUND", "POST", "/ops-takedowns", map[string]any{"kind": "account", "handle": "nobody-" + uniq("h"),
+		"reason": "mine", "body": "用了我的名字", "email": "me@example.com"})
+	anon.want(200, "", "POST", "/ops-takedowns", map[string]any{"kind": "account", "handle": "nobody", "reason": "mine",
+		"body": "用了我的名字", "email": "me@example.com", "website": "http://spam.example"})
+}
