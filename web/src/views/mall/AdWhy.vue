@@ -4,8 +4,9 @@
 // ranked and what they are not; and reporting the ad (§11, §18.6 point 2),
 // from the card's own token, signed in or not. A sheet from the bottom on
 // a phone, a box in the middle from a tablet up. StoreCard, the in-store
-// services list, and the plaza's homes and directory (AdMark,
-// docs/LISTING_ADS_DESIGN.md TG71: who pays for it, why it fits).
+// services list, and the plaza's homes, directory and 二手 (AdMark,
+// docs/LISTING_ADS_DESIGN.md TG71: who pays for it, why it fits; a person's
+// own 推一推 is reported as the listing itself, on its page, §20.4).
 import { computed, ref } from 'vue'
 import { ApiError, post } from '../../api'
 import { extend, t } from '../../i18n'
@@ -45,6 +46,13 @@ extend({
   'tg.ad.why_yp_3': ['广告不超过两成（搜索时三成），同一个推广人一页最多一条，其他条目照“离我近”排。',
     'Ads are at most one in five (three in ten in a search), one per advertiser on a page; the other entries keep their order by distance.'],
   'tg.ad.why_yp_4': ['推荐、评论和“平台核实”不能花钱买。', 'Recommendations, comments and the platform\'s check cannot be bought.'],
+  // a person's own 推一推 (docs/LISTING_ADS_DESIGN.md TG80): who pays is who listed it
+  'tg.ad.why_person': ['这是广告，由发布的人自己付费推广（推一推）。', 'This is an ad, paid for by the person who posted it.'],
+  'tg.ad.why_market_2': ['给你看是因为它在这个城市圈里，也符合你搜的和选的条件。广告按出价和信息质量（写得全不全、卖家评价、点的人多不多、离你多远）排，不按你的个人资料投。',
+    'You see it because it is in this city and fits what you searched and chose. Ads are ranked by the bid and how good the listing is (how complete, the seller’s reviews, whether people tap it, how far it is); nothing about you is used.'],
+  'tg.ad.why_market_3': ['广告不超过两成（搜索时三成），同一个人一页最多一条，其他闲置照“附近”排。', 'Ads are at most one in five (three in ten in a search), one per person on a page; the other listings keep their order by distance.'],
+  'tg.ad.why_market_4': ['卖家评价和价钱不能花钱买，点进去和自己找进来的一样。', 'Reviews and prices cannot be bought; the listing is the same as when you find it yourself.'],
+  'tg.ad.rp.listing': ['个人推的广告，请到信息页里举报这条信息。', 'For an ad a person paid for, report the listing itself on its page.'],
 })
 
 // reporting an ad's card (§11, §18.6 point 2): what is wrong with it; the
@@ -65,13 +73,14 @@ extend({
   'tg.e.TG_REPORTED': ['你今天已经举报过这个广告了', 'You reported this ad today already'],
 })
 
-const props = defineProps<{ ad: { kind?: string; term?: string; token?: string; by?: string } }>()
+const props = defineProps<{ ad: { kind?: string; term?: string; token?: string; by?: string; person?: boolean } }>()
 const emit = defineEmits<{ (e: 'close'): void }>()
 const lines = computed(() => {
   const k = props.ad.kind
-  const by = t('tg.ad.why_by', { b: props.ad.by ?? '' })
+  const by = props.ad.person ? t('tg.ad.why_person') : t('tg.ad.why_by', { b: props.ad.by ?? '' })
   if (k?.startsWith('homes_')) return [by, t('tg.ad.why_home_2'), t('tg.ad.why_home_3'), t('tg.ad.why_home_4')]
   if (k === 'yp') return [by, t('tg.ad.why_yp_2'), t('tg.ad.why_yp_3'), t('tg.ad.why_yp_4')]
+  if (k === 'market') return [by, t('tg.ad.why_market_2'), t('tg.ad.why_market_3'), t('tg.ad.why_market_4')]
   if (k === 'search') return [t('tg.ad.why_search', { w: props.ad.term ?? '' }), t('tg.ad.why_2_search'), t('tg.ad.why_3_search'), t('tg.ad.why_4')]
   if (k === 'services') return [t('tg.ad.why_services'), t('tg.ad.why_2_services'), t('tg.ad.why_3_services'), t('tg.ad.why_4')]
   return [t('tg.ad.why_1'), t('tg.ad.why_2'), t('tg.ad.why_3'), t('tg.ad.why_4')]
@@ -88,7 +97,7 @@ async function send() {
     sent.value = true
   } catch (e) {
     const code = e instanceof ApiError ? e.code : ''
-    error.value = code === 'TG_REPORTED' ? t('tg.e.TG_REPORTED') : code === 'VALIDATION' ? t('tg.ad.rp.old') : (e as Error).message
+    error.value = code === 'TG_REPORTED' ? t('tg.e.TG_REPORTED') : code === 'TG_REPORT_LISTING' ? t('tg.ad.rp.listing') : code === 'VALIDATION' ? t('tg.ad.rp.old') : (e as Error).message
   } finally { busy.value = false }
 }
 </script>
@@ -101,7 +110,8 @@ async function send() {
           <h4>{{ t('tg.ad.why') }}</h4>
           <ul><li v-for="(l, i) in lines" :key="i">{{ l }}</li></ul>
           <button class="ok" data-testid="mall-ad-why-ok" @click="emit('close')">{{ t('tg.ad.ok') }}</button>
-          <button v-if="ad.token" class="link" data-testid="mall-ad-report" @click="reporting = true">{{ t('tg.ad.report') }}</button>
+          <p v-if="ad.person" class="plain" data-testid="mall-ad-report-listing">{{ t('tg.ad.rp.listing') }}</p>
+          <button v-else-if="ad.token" class="link" data-testid="mall-ad-report" @click="reporting = true">{{ t('tg.ad.report') }}</button>
         </template>
         <template v-else-if="sent">
           <h4>{{ t('tg.ad.report') }}</h4>
@@ -128,6 +138,7 @@ async function send() {
 .adwhy ul { margin: 0; padding-inline-start: 18px; display: grid; gap: 6px; font-size: 14px; line-height: 1.55; color: #5b4636; }
 .adwhy .ok { margin-top: 14px; width: 100%; height: 44px; border: 0; border-radius: 22px; background: var(--red, #9a2a1c); color: #fff; font-size: 15px; font-weight: 700; cursor: pointer; }
 .adwhy .ok:disabled { opacity: .6; }
+.adwhy .plain { margin: 10px 0 0; text-align: center; color: #8a6a55; font-size: 13px; line-height: 1.5; }
 .adwhy .link { display: block; margin: 10px auto 0; border: 0; background: none; color: #8a6a55; font-size: 13px; text-decoration: underline; cursor: pointer; padding: 4px; }
 .adwhy .pick { display: flex; gap: 8px; align-items: center; font-size: 14px; color: #4a3428; padding: 7px 0; border-bottom: 1px solid #efe3d4; cursor: pointer; }
 .adwhy textarea { width: 100%; margin-top: 10px; border: 1px solid #e2d3c1; border-radius: 10px; padding: 8px 10px; font: inherit; font-size: 14px; resize: vertical; background: #fff; }

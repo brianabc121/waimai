@@ -62,6 +62,8 @@ extend({
   'fh.k.c.logout': ['退出登录', 'Log out'],
   'fh.k.c.listing_sold': ['闲置卖掉了，标记已卖出', 'Mark an item as sold'],
   'fh.k.c.listing_sold.1': ['在那件闲置下面点{b}。', 'Choose {b} under the item.'],
+  'fh.k.c.boost': ['推一推，让更多人看到我的闲置', 'Promote an item so more people see it'],
+  'fh.k.c.boost.1': ['在那件闲置下面点{b}，选每天最多花多少、推几天；钱从“我的推广”的个人推广金里扣。', 'Choose {b} under the item, then the most a day and how many days; it is paid from your promotion credit in My promotions.'],
   'fh.k.c.listing_off': ['闲置先不卖了', 'Stop selling an item'],
   'fh.k.c.listing_off.1': ['在那件闲置下面点{b}，以后还能重新上架。', 'Choose {b} under the item; you can put it back later.'],
   // == merchant ==

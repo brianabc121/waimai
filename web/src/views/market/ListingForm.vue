@@ -28,6 +28,8 @@ const gate = reactive({ age: false, rules: false, nickname: '', error: '' })
 const f = reactive({
   category: '', title: '', body: '', condition: '', price: '', free: false, haggle: false, deliver: false, deliver_note: '',
   leaving: false, leaving_on: '', photos: [] as ListingPhoto[], lat: 0, lng: 0, area: '',
+  // TG84: where to meet, what it cost new, the month bought; none a must
+  meet_note: '', orig_price: '', bought_on: '',
 })
 let key = newKey()
 
@@ -66,6 +68,7 @@ onMounted(async () => {
       Object.assign(f, {
         category: x.category, title: x.title, body: x.body, condition: x.condition, price: x.free ? '' : String(x.price / 100), free: x.free, haggle: x.haggle,
         deliver: x.deliver, deliver_note: x.deliver_note, leaving: !!x.leaving_on, leaving_on: x.leaving_on, photos: x.photos, lat: x.lat, lng: x.lng, area: x.area,
+        meet_note: x.meet_note ?? '', orig_price: x.orig_price ? String(x.orig_price / 100) : '', bought_on: x.bought_on ?? '',
       })
     } catch (e) { error.value = marketError(e) }
   } else here()
@@ -120,6 +123,7 @@ function body(): ListingIn {
     category: f.category, title: f.title.trim(), body: f.body.trim(), condition: f.condition, price: f.free ? 0 : Math.round(Number(f.price) * 100),
     free: f.free, haggle: f.haggle && !f.free, deliver: f.deliver, deliver_note: f.deliver ? f.deliver_note.trim() : '',
     leaving_on: f.leaving ? f.leaving_on : '', photos: f.photos, lat: f.lat, lng: f.lng, area: f.area.trim(),
+    meet_note: f.meet_note.trim(), orig_price: Number(f.orig_price) > 0 ? Math.round(Number(f.orig_price) * 100) : 0, bought_on: f.bought_on,
   }
 }
 async function publish() {
@@ -200,7 +204,13 @@ async function publish() {
         <div class="fld col"><span>{{ t('xz.f_how') }}</span>
           <p class="fixed">✓ {{ t('xz.face') }}</p>
           <label class="ck"><input v-model="f.deliver" type="checkbox" data-testid="listing-deliver" />{{ t('xz.f_deliver') }}</label>
-          <input v-if="f.deliver" v-model="f.deliver_note" maxlength="60" :placeholder="t('xz.f_deliver_ph')" /></div>
+          <input v-if="f.deliver" v-model="f.deliver_note" maxlength="60" :placeholder="t('xz.f_deliver_ph')" />
+          <label class="row"><span class="small muted">{{ t('xz.f_meet') }}</span><input v-model="f.meet_note" maxlength="60" :placeholder="t('xz.f_meet_ph')" data-testid="listing-meet" /></label></div>
+        <div class="fld col"><div class="two">
+          <label class="col"><span class="small muted">{{ t('xz.f_orig') }}</span>
+            <span class="price"><b>{{ cur }}</b><input v-model="f.orig_price" type="number" min="0" step="0.01" inputmode="decimal" data-testid="listing-orig" /></span></label>
+          <label class="col"><span class="small muted">{{ t('xz.f_bought') }}</span><input v-model="f.bought_on" type="month" :max="today.slice(0, 7)" data-testid="listing-bought" /></label></div>
+          <small class="muted">{{ t('xz.f_more_hint') }}</small></div>
         <div class="fld col"><span>{{ t('xz.f_where') }}</span>
           <input v-model="f.area" maxlength="60" :placeholder="t('xz.f_area')" data-testid="listing-area" />
           <small class="muted">{{ t('xz.f_where_hint') }}</small>
@@ -258,6 +268,9 @@ async function publish() {
 .chips button { border: 1px solid #e3d5c0; background: #fff; color: #5b4636; border-radius: 999px; padding: 5px 12px; font-size: 14px; cursor: pointer; }
 .chips button.on { border-color: var(--red, #9b1c1c); color: var(--red, #9b1c1c); background: #fff3ee; }
 .price { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.two { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 10px; }
+.two .col { display: grid; gap: 4px; }
+.two .price { flex-wrap: nowrap; }
 .price b { color: var(--red, #9b1c1c); }
 .price input[type=number] { flex: 1; min-width: 90px; }
 .price label, .ck { display: flex; align-items: center; gap: 6px; font-size: 14px; white-space: nowrap; }
