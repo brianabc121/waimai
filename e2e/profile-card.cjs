@@ -197,6 +197,9 @@ await store.locator(tid('pf-order')).waitFor()
 expect(await store.locator(tid('pf-dm')).count() === 0, 'no 私聊店铺 in the chat with the store')
 await bob.click(tid('pf-close'))
 await store.waitFor({ state: 'detached' })
+// the message may still be on its way when the page is opened again (it waits in the outbox and the
+// conversation is made when it gets there): the title leads to the information once the page knows it
+await bob.waitForSelector(`${tid('chat-who')}[href*="/messages/about/store/"]`)
 await bob.click(tid('chat-who'))
 await bob.waitForURL(u => u.pathname.startsWith('/messages/about/store/'))
 await bob.waitForSelector(tid('about-feed'))
