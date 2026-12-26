@@ -24638,5 +24638,10 @@
  "yp.ops_link":"Voir la source",
  "yp.ops_unchecked":"Personne ne l’a encore vérifié ; le numéro et les horaires ont pu changer.",
  "yp.ops_checked":"Notre équipe a vérifié le nom, l’adresse et le numéro.",
- "yp.ops_claim_d":"Nous l’avons rassemblé et personne ne l’a repris. Reprenez-le pour gérer vous-même les informations ; la mention « Rassemblé par nous » disparaîtra."
+ "yp.ops_claim_d":"Nous l’avons rassemblé et personne ne l’a repris. Reprenez-le pour gérer vous-même les informations ; la mention « Rassemblé par nous » disparaîtra.",
+ "xr.pushed":"Taux de référence rassemblé par la plateforme",
+ "cm.kind_fx":"[Taux de change]",
+ "cm.see_fx":"Voir le taux",
+ "cm.fx_sub":"Taux de référence du jour et courbe",
+ "ops.src.not_ad":"Informations rassemblées par la plateforme ; ce n’est pas une publicité"
 }

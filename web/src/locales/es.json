@@ -24638,5 +24638,10 @@
  "yp.ops_link":"Ver la fuente",
  "yp.ops_unchecked":"Nadie lo ha comprobado todavía; el número y el horario pueden haber cambiado.",
  "yp.ops_checked":"Nuestro equipo comprobó el nombre, la dirección y el número.",
- "yp.ops_claim_d":"Lo recopilamos nosotros y nadie lo ha reclamado. Reclámalo para gestionar tú los datos; la etiqueta «Recopilado por nosotros» desaparecerá."
+ "yp.ops_claim_d":"Lo recopilamos nosotros y nadie lo ha reclamado. Reclámalo para gestionar tú los datos; la etiqueta «Recopilado por nosotros» desaparecerá.",
+ "xr.pushed":"Tipo de referencia recopilado por la plataforma",
+ "cm.kind_fx":"[Tipos de cambio]",
+ "cm.see_fx":"Ver el tipo",
+ "cm.fx_sub":"Tipo de referencia de hoy y gráfico",
+ "ops.src.not_ad":"Información recopilada por la plataforma; no es publicidad"
 }

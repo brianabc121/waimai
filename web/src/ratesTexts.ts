@@ -45,6 +45,7 @@ extend({
   'xr.source_day': ['数据日期 {day}', 'Data of {day}'],
   'xr.source': ['来源：各国央行和官方机构公布的参考价，经 Frankfurter 汇总', 'Source: reference rates published by central banks and official bodies, gathered by Frankfurter'],
   'xr.about': ['汇率从哪来', 'About these rates'],
+  'xr.pushed': ['平台整理的参考价', 'Reference rate gathered by the platform'],
   'xr.wrong': ['数字不对？告诉平台客服', 'A number looks wrong? Tell support'],
   'xr.wrong_say': ['汇率页这个数好像不对：{line}（{day}）{link}', 'This number on the rates page looks wrong: {line} ({day}) {link}'],
   'xr.hint': ['今天参考价 1 人民币 = {v} {name}（{day}，只供参考，不会自动改）', 'Today’s reference rate: 1 yuan = {v} {name} ({day}; for reference only, nothing changes by itself)'],

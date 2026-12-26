@@ -3,7 +3,7 @@
 // coupon to claim, a top-up tier, a store, an order or a customer's coupon,
 // as they are now. One product is a big card; several are a row to swipe.
 import { computed, defineAsyncComponent, ref } from 'vue'
-import { money, t } from '../../i18n'
+import { intlTag, money, t } from '../../i18n'
 import '../../cardSends'
 import { cardKey, couponWords, payWords, type CardMsg, type CardRef, type CardView } from '../../cards'
 import { clock } from '../../chat'
@@ -51,6 +51,10 @@ const did = computed(() => {
   if (props.info.claimed?.length) parts.push(t('cm.claimed_by'))
   return parts.join(' · ')
 })
+// a rates card's two currencies (docs/OPS_API_DESIGN.md YY35), in the page's
+// language, never a price (HL45)
+const fxPair = (v: CardView) => (v.n ?? '').split('-').filter(c => /^[A-Z]{3}$/.test(c))
+const fxName = (c: string) => { try { return new Intl.DisplayNames([intlTag()], { type: 'currency' }).of(c) || c } catch { return c } }
 const go = (v: CardView) => { if (props.viewer === 'customer' && !dead(v) && !loading(v)) emit('go', v) }
 const stateWord = (v: CardView) => v.state === 'ok' ? '' : v.k === 'listing' && v.state === 'ended' ? t('cm.state_listing_ended')
   : v.k === 'house' && v.state === 'ended' ? t('cm.state_house_ended')
@@ -235,6 +239,16 @@ const svcStatus = (v: CardView) => v.status?.startsWith('svc_') ? t('bk.st.' + v
             </template>
           </span>
         </button>
+        <!-- a pair of the rates page on a post of the platform's accounts (docs/OPS_API_DESIGN.md YY35) -->
+        <button v-else-if="v.k === 'fx'" type="button" class="cm-card cm-item cm-fx" :class="{ off: v.state !== 'ok' }" data-testid="card-fx" :data-state="v.state" @click="go(v)">
+          <span class="pic"><i>💱</i></span>
+          <span class="body">
+            <i class="kd">{{ t('cm.kind_fx').replace(/[[\]]/g, '') }}</i>
+            <b class="nm">{{ fxPair(v).length === 2 ? fxPair(v).map(fxName).join(' → ') : t('cm.gone') }}</b>
+            <small class="sub">{{ fxPair(v).join(' / ') }} · {{ t('cm.fx_sub') }}</small>
+            <span v-if="!many && viewer === 'customer' && v.state === 'ok'" class="btn small primary go">{{ t('cm.see_fx') }}</span>
+          </span>
+        </button>
         <!-- a group order on a post in the plaza (docs/MERCHANT_GROUP_ORDER_DESIGN.md GC7) -->
         <RunPostCard v-else-if="v.k === 'run' || v.k === 'gorder'" :v="v" :customer="viewer === 'customer'" @go="go(v)" />
         <!-- a store's job -->
@@ -366,6 +380,9 @@ const svcStatus = (v: CardView) => v.status?.startsWith('svc_') ? t('bk.st.' + v
 .cm-house .kd { font-style: normal; font-size: 11px; color: #fff; background: #2f6f5e; border-radius: 5px; padding: 0 6px; width: fit-content; }
 .cm-house .pic i { font-size: 34px; font-style: normal; }
 .cm-house .pr { color: var(--red); font-size: 15px; }
+.cm-fx .kd { font-style: normal; font-size: 11px; color: #1f4f6b; background: #dcecf5; border-radius: 5px; padding: 0 6px; width: fit-content; }
+.cm-fx .pic { background: #eaf3f8; }
+.cm-fx .pic i { font-size: 34px; font-weight: 400; }
 .cm-order .go-l { color: #a02c20; }
 /* small: the card waiting above the box, or the one just copied — a line, no buttons */
 .small .cm-card { cursor: default; }
