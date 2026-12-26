@@ -181,9 +181,10 @@ export const SHIFT_COLORS = ['#d98a1f', '#a02c20', '#3b47b5', '#1f7a35', '#7a3b9
 export const OUTSIDE_COLOR = '#8a7b6f'
 
 // The store's shifts, read once by the back office's frame and again after a save.
+// Says whether it was read: the pages work without it, the form that changes it does not.
 export const workShifts = ref<WorkShiftSettings | null>(null)
-export async function loadWorkShifts(branchId: number) {
-  try { workShifts.value = await get<WorkShiftSettings>(`/merchant/branches/${branchId}/work-shifts`) } catch { /* the pages work without it */ }
+export async function loadWorkShifts(branchId: number): Promise<boolean> {
+  try { workShifts.value = await get<WorkShiftSettings>(`/merchant/branches/${branchId}/work-shifts`); return true } catch { return false }
 }
 
 const mins = (s: string) => { const [h, m] = s.split(':').map(Number); return h * 60 + m }

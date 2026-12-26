@@ -11,8 +11,9 @@ import type { FeedPost } from '../../../posts'
 import type { YpCard, YpCategory, YpHours, YpPhone } from '../../../yp'
 
 // flagged: 报错多的, flags open or the yellow bar (HY56)
-export type AdminYpTab = 'review' | 'reported' | 'flagged' | 'folded' | 'all'
-export const ADMIN_YP_TABS: AdminYpTab[] = ['review', 'reported', 'flagged', 'folded', 'all']
+// platform: its own entries (HY61), the longest not checked first
+export type AdminYpTab = 'review' | 'reported' | 'flagged' | 'folded' | 'all' | 'platform'
+export const ADMIN_YP_TABS: AdminYpTab[] = ['review', 'reported', 'flagged', 'folded', 'all', 'platform']
 export interface AdminYpWho { id: number; handle: string; nickname: string; removed: number; blocked_until?: string }
 export interface AdminYp extends Omit<YpCard, 'phones'> {
   id: number; state: string; fold_why?: string; intro: string; price_note?: string; address?: string
@@ -22,9 +23,30 @@ export interface AdminYp extends Omit<YpCard, 'phones'> {
   case_id?: number; sources: string[]; reports: number
   // what people said is wrong, open, by reason; the yellow bar's end (HY33)
   flag_counts?: Record<string, number>; flag_until?: string
+  // the platform's own (HY61); due: not checked for 90 days; confirmed_at: last said to be still there
+  by_platform?: boolean; due?: boolean; confirmed_at: string
 }
-export interface AdminYpPage extends AdminYp { hours: YpHours; lat: number; lng: number; post?: FeedPost }
-export interface AdminYpList { entries: AdminYp[]; more: boolean; review: number; reported: number; folded: number; flagged: number; numbers: number; claims: number }
+export interface AdminYpPage extends AdminYp { hours: YpHours; lat: number; lng: number; post?: FeedPost; extra: string[] }
+// platform, hotlines: its own entries and 常用电话 due to be checked again (HY60, HY61)
+export interface AdminYpList {
+  entries: AdminYp[]; more: boolean; review: number; reported: number; folded: number; flagged: number; numbers: number; claims: number
+  platform: number; hotlines: number
+}
+// an entry the platform lists or changes (HY61): a business or an institution, at a point on the map
+export interface AdminYpEntryIn {
+  kind: 'business' | 'org'; category: string; extra: string[]; name: string; tagline: string; intro: string
+  phones: string[]; messengers: Record<string, string>; website: string
+  place_mode: 'shop' | 'visit' | 'online'; address: string; at: [number, number] | null; visit_km: number
+  hours: YpHours; langs: string[]; price_note: string; note: string
+}
+// 常用电话 (HY60) as the platform keeps them: source where it was checked, due after 90 days
+export interface AdminYpHotline {
+  id: number; country: string; plaza_id?: number; city?: string; names: Record<string, string>; notes: Record<string, string>
+  phone: string; source?: string; sort: number; checked_at: string; due?: boolean
+}
+export interface YpHotlineIn {
+  country: string; plaza_id: number; names: Record<string, string>; notes: Record<string, string>; phone: string; source: string; sort: number; checked: boolean
+}
 // 认领申请 (HY40, HY43, HY58): photos (its number changed or takes no texts; the photos are in 平台客服) or an appeal;
 // for an appeal, who keeps it now and how they came to
 export interface AdminYpClaim {
@@ -75,6 +97,16 @@ export const setYpCountry = (code: string, mode: YpCountryMode) => put(`${A}/yp-
 export interface YpStoreMapRow { source: string; category: string; name?: string }
 export const ypStoreMap = () => get<{ map: YpStoreMapRow[] }>(`${A}/yp-store-map`).then(r => r.map)
 export const setYpStoreMap = (source: string, category: string) => put(`${A}/yp-store-map`, { source, category })
+// the platform's own entries (HY61)
+export const createAdminYp = (v: AdminYpEntryIn) => post<{ id: number; code: string }>(`${A}/yp`, v)
+export const editAdminYp = (id: number, v: AdminYpEntryIn) => put<{ id: number; code: string }>(`${A}/yp/${id}`, v)
+export const confirmAdminYp = (id: number) => post(`${A}/yp/${id}/confirm`, {})
+export const deleteAdminYp = (id: number, note: string) => del(`${A}/yp/${id}?note=${encodeURIComponent(note)}`)
+// 常用电话 (HY60)
+export const adminYpHotlines = (country = '') => get<{ hotlines: AdminYpHotline[] }>(`${A}/yp-hotlines?country=${encodeURIComponent(country)}`).then(r => r.hotlines)
+export const saveYpHotline = (id: number, h: YpHotlineIn) => id ? put<AdminYpHotline>(`${A}/yp-hotlines/${id}`, h) : post<AdminYpHotline>(`${A}/yp-hotlines`, h)
+export const checkYpHotline = (id: number) => post<AdminYpHotline>(`${A}/yp-hotlines/${id}/check`, {})
+export const deleteYpHotline = (id: number) => del(`${A}/yp-hotlines/${id}`)
 
 extend({
   'ad.yp.nav': ['黄页', 'Directory'],
@@ -82,6 +114,7 @@ extend({
     'Businesses, personal services and organisations people list. Checking and reports follow each entry\'s post in the queue; here are the list, moving categories, “verified by us”, putting away, stopping a lister, the categories, the numbers and each country\'s switch.'],
   'ad.yp.t.review': ['待审核', 'To look at'], 'ad.yp.t.reported': ['举报', 'Reported'], 'ad.yp.t.folded': ['收起来的', 'Put away'], 'ad.yp.t.all': ['全部', 'All'],
   'ad.yp.t.flagged': ['报错多的', 'Flagged'], 'ad.yp.t.numbers': ['号码投诉', 'Number complaints'], 'ad.yp.t.claims': ['认领申请', 'Claims'],
+  'ad.yp.t.platform': ['平台登的', 'The platform\'s'], 'ad.yp.t.hotlines': ['常用电话', 'Useful numbers'],
   'ad.yp.t.cats': ['分类', 'Categories'], 'ad.yp.t.rules': ['设置', 'Numbers'], 'ad.yp.t.countries': ['各国开关', 'Countries'],
   'ad.yp.q': ['搜名称、黄页码、电话或登记人 @账号', 'Name, code, number or the lister\'s handle'],
   'ad.yp.country': ['国家代码（空 = 全部）', 'Country code (empty: all)'],
@@ -170,4 +203,37 @@ extend({
   'ad.yp.k_country': ['国家', 'Country'], 'ad.yp.k_mode': ['黄页', 'Directory'], 'ad.yp.k_entries': ['条目', 'Entries'],
   'ad.yp.m.open': ['开放', 'Open'], 'ad.yp.m.view': ['只能看', 'Read-only'], 'ad.yp.m.off': ['关闭', 'Off'],
   'ad.yp.add_country': ['国家代码', 'Country code'], 'ad.yp.add': ['添加', 'Add'],
+  // the platform's own (HY60, HY61)
+  'ad.yp.by_platform': ['平台登记', 'Listed by the platform'], 'ad.yp.due_h': ['超过 90 天没核对', 'Not checked for 90 days'],
+  'ad.yp.pf.new': ['平台登记', 'List as the platform'],
+  'ad.yp.pf.tab_note': ['平台自己登的机构和商家（使领馆、政府机构等），自动挂“平台核实”。每 90 天照官方网站核对一次，最久没核对的排在前面。',
+    'Entries the platform listed itself (consulates, government offices…), marked 平台核实. Check each on the official site every 90 days; the longest unchecked come first.'],
+  'ad.yp.pf.due': ['超过 90 天没核对', 'Due for a check'], 'ad.yp.pf.checked': ['{d} 核对过', 'Checked {d}'],
+  'ad.yp.pf.edit': ['改资料', 'Edit'], 'ad.yp.pf.confirm': ['核对过了，还在', 'Checked: still there'],
+  'ad.yp.pf.confirmed': ['已记下今天核对过', 'Marked as checked today'], 'ad.yp.pf.delete': ['删除这条', 'Delete it'],
+  'ad.yp.pf.del_confirm': ['删除「{name}」？它的页面会显示已不存在。', 'Delete “{name}”? Its page will say it is gone.'],
+  'ad.yp.pf.del_note': ['删除前先在下面“原因”里写上为什么（记进操作记录）。只能删平台自己登的。', 'Write why below first (it goes in the record). Only the platform\'s own can be deleted here.'],
+  'ad.yp.pf.new_h': ['平台登记一条', 'List an entry as the platform'], 'ad.yp.pf.edit_h': ['改平台登的资料', 'Edit the platform\'s entry'],
+  'ad.yp.pf.cancel': ['取消', 'Cancel'],
+  'ad.yp.pf.intro': ['只登机构和商家（个人服务只能本人登）。号码照官方网站核对后再填；保存后自动挂“平台核实”，直接出现，不用审核。',
+    'Institutions and businesses only (a person lists their own services). Check the numbers on the official site first; it is marked 平台核实 and out at once.'],
+  'ad.yp.pf.kind': ['类型', 'Kind'], 'ad.yp.pf.extra': ['另外的分类', 'Also in'], 'ad.yp.pf.name': ['名称', 'Name'], 'ad.yp.pf.tagline': ['一句话', 'One line'],
+  'ad.yp.pf.where': ['在哪儿办', 'Where'], 'ad.yp.pf.pm.shop': ['有地址', 'At an address'], 'ad.yp.pf.pm.visit': ['上门', 'Goes to people'],
+  'ad.yp.pf.pm.online': ['线上办', 'Online'], 'ad.yp.pf.visit': ['上门范围', 'How far'], 'ad.yp.pf.visit_city': ['全城', 'The whole city'],
+  'ad.yp.pf.at': ['地图上的位置（纬度, 经度）', 'On the map (lat, lng)'], 'ad.yp.pf.pick': ['地图上选', 'Pick on the map'],
+  'ad.yp.pf.at_note': ['城市按这个位置定；有地址的会显示在地图上。', 'The city comes from it; one at an address is shown on the map.'],
+  'ad.yp.pf.at_bad': ['位置要写成“纬度, 经度”，或者在地图上选', 'Type the place as “lat, lng”, or pick it on the map'],
+  'ad.yp.pf.same_week': ['周一到周五一样', 'Same Monday to Friday'], 'ad.yp.pf.langs': ['会说的语言', 'Languages'],
+  'ad.yp.pf.note_ph': ['比如：照使馆官网核对', 'e.g. checked on the embassy\'s site'], 'ad.yp.pf.create': ['登记并发布', 'List it'],
+  'ad.yp.pf.verified': ['保存后挂“平台核实”，今天算核对过。', 'It is marked 平台核实, checked today.'],
+  'ad.yp.hl.intro': ['按国家（或某个城市）编的报警、急救、使领馆领事保护电话，显示在黄页首页（全国的在前）。每 90 天照官方网站核对一次，到期的标红。',
+    'Police, ambulance and consular numbers for a country (or one city), shown on the directory\'s first page, the country\'s first. Check each on the official site every 90 days; due ones are red.'],
+  'ad.yp.hl.add': ['加一个电话', 'Add a number'], 'ad.yp.hl.city': ['城市', 'City'], 'ad.yp.hl.whole': ['全国', 'Whole country'],
+  'ad.yp.hl.name_zh': ['名称（中文）', 'Name (Chinese)'], 'ad.yp.hl.name_en': ['名称（英文）', 'Name (English)'],
+  'ad.yp.hl.note_zh': ['说明（中文）', 'Note (Chinese)'], 'ad.yp.hl.note_en': ['说明（英文）', 'Note (English)'],
+  'ad.yp.hl.phone': ['电话（照拨的写）', 'Number (as dialled)'], 'ad.yp.hl.source': ['在哪儿核对的（官方网页）', 'Where it was checked (official page)'],
+  'ad.yp.hl.source_link': ['来源', 'Source'], 'ad.yp.hl.checked_box': ['我刚照官方网站核对过', 'I just checked it on the official site'],
+  'ad.yp.hl.checked': ['核对日期', 'Checked'], 'ad.yp.hl.due': ['超过 90 天，该核对了', 'Over 90 days: check it'],
+  'ad.yp.hl.check': ['核对过了', 'Checked'], 'ad.yp.hl.checked_now': ['已记下今天核对过', 'Marked as checked today'],
+  'ad.yp.hl.edit': ['改', 'Edit'], 'ad.yp.hl.del_confirm': ['删除「{name}」？', 'Delete “{name}”?'],
 })

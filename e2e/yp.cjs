@@ -64,6 +64,10 @@ async function gate(page, name) {
 async function toMakati(page, id) {
   await page.waitForSelector(tid('yp-home'))
   await page.waitForFunction(() => document.querySelector('[data-testid=plaza-cities]') || document.querySelector('[data-testid=yp-directory]'))
+  // the directory may be there before the list of cities, and a tap then
+  // opens the choice of a place instead
+  await page.waitForFunction(() => performance.getEntriesByType('resource').some(r => r.name.includes('/plaza/cities?') && r.responseEnd > 0))
+  await page.evaluate(() => new Promise(r => setTimeout(r, 50)))
   if (!(await page.locator(tid('plaza-cities')).count())) await page.click(tid('yp-loc'))
   await page.click(`${tid('city')}[data-id="${id}"]`)
   await page.waitForSelector(tid('plaza-cities'), { state: 'detached' })
