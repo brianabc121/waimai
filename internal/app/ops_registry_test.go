@@ -35,6 +35,7 @@ var opsFaces = map[string]string{
 	"LevelUser":      "the back office's levels: the accounts have none (YY13)",
 	"LevelUserRow":   "the back office's levels: the accounts have none",
 	"OpsAccount":     "is the account",
+	"OpsChatIn":      "what a key sends: the person it writes to is never an account",
 	"OpsFollowed":    "whom an account follows, for its key",
 	"OpsTakedownIn":  "what someone sends",
 	"OwnBan":         "own groups: the accounts never join groups",

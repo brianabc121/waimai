@@ -403,3 +403,41 @@ func TestOpsDocAndTakedownAPI(t *testing.T) {
 	anon.want(200, "", "POST", "/ops-takedowns", map[string]any{"kind": "account", "handle": "nobody", "reason": "mine",
 		"body": "用了我的名字", "email": "me@example.com", "website": "http://spam.example"})
 }
+
+// The third batch's private chats over the wire (docs/OPS_API_DESIGN.md
+// YY57): a key with "chat" lists and writes, the person's routes and the
+// back office's are there; the rules are in internal/app/ops_chat_test.go.
+func TestOpsChatAPI(t *testing.T) {
+	admin := opsAdminClient(t)
+	me := newClient(t)
+	out := admin.want(201, "", "POST", "/admin/ops/keys", map[string]any{"name": uniq("私聊"), "perms": []string{"chat"},
+		"allowed_ips": []string{me.ip}, "password": "password1"})
+	kid := int64(out["key"].(map[string]any)["id"].(float64))
+	t.Cleanup(func() {
+		_, _ = a.DB.Exec(context.Background(), `UPDATE ops_keys SET revoked_at = coalesce(revoked_at, now()) WHERE id=$1`, kid)
+	})
+	oc := &opsCall{t: t, ip: me.ip, token: out["token"].(string)}
+	_, got := oc.want(200, "", "GET", "/chats?unread=1", nil)
+	if _, ok := got["chats"].([]any); !ok {
+		t.Fatalf("the key's chats: %v", got)
+	}
+	oc.want(422, "VALIDATION", "POST", "/chats", map[string]any{"as": 1, "body": "你好"}, "Idempotency-Key", uniq("i"))
+	oc.want(404, "ACCOUNT_NOT_FOUND", "POST", "/chats", map[string]any{"as": -1, "handle": "someone", "body": "你好"}, "Idempotency-Key", uniq("i"))
+	oc.want(404, "CHAT_NOT_FOUND", "GET", "/chats/999999999999/messages", nil)
+	oc.want(404, "CHAT_NOT_FOUND", "POST", "/chats/999999999999/messages", map[string]any{"body": "你好"}, "Idempotency-Key", uniq("i"))
+	oc.want(404, "CHAT_NOT_FOUND", "POST", "/chats/999999999999/handoff", nil, "Idempotency-Key", uniq("i"))
+	oc.want(403, "KEY_NOT_ALLOWED", "GET", "/feed?plaza_id=1", nil)
+
+	admin.want(200, "", "GET", "/admin/ops/chats?human=yes", nil)
+	admin.want(404, "CHAT_NOT_FOUND", "GET", "/admin/ops/chats/999999999999", nil)
+	if r := admin.want(200, "", "GET", "/admin/ops/rules", nil)["rules"].(map[string]any); r["chat_first"] != float64(2) || r["chat_day"] != float64(50) {
+		t.Fatalf("the chat's numbers: %v", r)
+	}
+
+	cu := verifiedCustomer(t)
+	cu.want(200, "", "POST", "/customer/community/join", map[string]any{"age_ok": true, "rules_ok": true})
+	cu.want(404, "PERSON_NOT_FOUND", "POST", "/customer/ops-chats", map[string]any{"handle": "nobody-here"})
+	cu.want(404, "DEAL_NOT_FOUND", "GET", "/customer/ops-chats/999999999999", nil)
+	cu.want(404, "DEAL_NOT_FOUND", "POST", "/customer/ops-chats/999999999999/messages", map[string]any{"body": "你好"})
+	newClient(t).want(403, "PHONE_NOT_VERIFIED", "GET", "/customer/ops-chats/1", nil)
+}

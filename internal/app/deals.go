@@ -76,9 +76,10 @@ func loadDealThread(ctx context.Context, q Querier, id int64, lock bool) (*dealT
 	if isNoRows(err) {
 		return nil, errDealNotFound
 	}
-	if err == nil && (t.Kind == "member" || t.Kind == "yp") {
-		// a private chat of two group mates, and a directory entry's (yp_ask.go):
-		// blocked is the people's own block (dm.go)
+	if err == nil && (t.Kind == "member" || t.Kind == "yp" || t.Kind == "ops") {
+		// a private chat of two group mates, a directory entry's (yp_ask.go),
+		// an account of the platform's (ops_chat.go): blocked is the people's
+		// own block (dm.go)
 		err = dmBlocks(ctx, q, t)
 	}
 	return t, err
@@ -435,6 +436,12 @@ func (a *App) dealWritable(ctx context.Context, tx pgx.Tx, p DealParty, t *dealT
 			return false, errDealClosed
 		}
 	}
+	if t.Kind == "ops" {
+		// an account of the platform closed: only read (ops_chat.go)
+		if err := opsChatWritable(ctx, tx, t); err != nil {
+			return false, err
+		}
+	}
 	// a mute of the community does not reach a conversation about a job
 	// or a listing; a decision against the customer slows them down (§9)
 	return w.struckAt != nil && time.Since(*w.struckAt) < 30*24*time.Hour, nil
@@ -476,8 +483,9 @@ func (a *App) sendDealIn(ctx context.Context, tx pgx.Tx, rules ChannelRules, p D
 	if _, err := tx.Exec(ctx, `UPDATE deal_threads SET `+rs.col+`_read_id = greatest(`+rs.col+`_read_id, $2), `+rs.col+`_unread = 0 WHERE id=$1`, t.ID, id); err != nil {
 		return err
 	}
-	if t.Kind == "member" || t.Kind == "yp" {
-		// a private chat, or one of a 黄页 entry, is kept half a year after its last message
+	if t.Kind == "member" || t.Kind == "yp" || t.Kind == "ops" {
+		// a private chat, one of a 黄页 entry or of an account of the
+		// platform, is kept half a year after its last message
 		if _, err := tx.Exec(ctx, `UPDATE deal_threads SET delete_at = now() + interval '180 days' WHERE id=$1`, t.ID); err != nil {
 			return err
 		}
@@ -552,6 +560,9 @@ func (a *App) runDealAlert(ctx context.Context, j dealAlertJob) error {
 	}
 	if t.Kind == "yp" {
 		return a.runYpAlert(ctx, t, j) // yp_ask.go
+	}
+	if t.Kind == "ops" {
+		return a.runOpsChatAlert(ctx, t, j) // ops_chat.go
 	}
 	var custUnread, otherUnread int
 	var store string
