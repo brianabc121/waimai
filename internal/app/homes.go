@@ -84,6 +84,25 @@ type HouseRules struct {
 	StoreLive    int `json:"store_live"`
 	StoreDay     int `json:"store_day"`
 	StoreNewHeld int `json:"store_new_held"`
+	// 求租求购 (FY41, FY43): a want lasts WantDays; WantAnswersDay people
+	// answer one a day; a person answers WantPersonDay wants a day, a
+	// store's brand WantBrandDay
+	WantDays       int `json:"want_days"`
+	WantAnswersDay int `json:"want_answers_day"`
+	WantPersonDay  int `json:"want_person_day"`
+	WantBrandDay   int `json:"want_brand_day"`
+	// 约看房 (FY35, FY38): ViewingsOpen asked at once; one who did not come
+	// ViewingNoShows times in 30 days asks none for ViewingStopDays
+	ViewingsOpen    int `json:"viewings_open"`
+	ViewingNoShows  int `json:"viewing_no_shows"`
+	ViewingStopDays int `json:"viewing_stop_days"`
+	// 有人说已经租出了 (FY50): GoneVotes people in 30 days put the yellow
+	// bar up; the lister has GoneDays to say it is still there
+	GoneVotes int `json:"gone_votes"`
+	GoneDays  int `json:"gone_days"`
+	// 找房提醒 (FY9): AlertsMax kept a person, AlertsDay told a day each
+	AlertsMax int `json:"alerts_max"`
+	AlertsDay int `json:"alerts_day"`
 	// pictures (FY24): at least PhotosMin of the home, at most PhotosMax;
 	// PlansMax floor plans; VideosMax videos (FY25)
 	PhotosMin int `json:"photos_min"`
@@ -105,6 +124,8 @@ func defaultHouseRules() HouseRules {
 		RentDays: 30, SaleDays: 90, TalkingDays: 14, DoneDays: 7, RelistDays: 30, PriceUpDays: 7,
 		RevealsDay: 30, RevealsHour: 20, RevealStopHours: 24, ChatsDay: 30, ChatsNew: 10, FoldReports: 3, AgeMin: 18,
 		PhotosMin: 3, PhotosMax: 30, PlansMax: 3, VideosMax: 3, StoreLive: 200, StoreDay: 30, StoreNewHeld: 2,
+		WantDays: 30, WantAnswersDay: 20, WantPersonDay: 10, WantBrandDay: 30, ViewingsOpen: 5, ViewingNoShows: 3, ViewingStopDays: 7,
+		GoneVotes: 3, GoneDays: 3, AlertsMax: 5, AlertsDay: 3,
 		HeldWords: []string{"定金", "订金", "预约费", "带看费", "诚意金", "意向金", "占房费", "先转账", "先付款", "先打款", "转账给我",
 			"人在国外", "我在国外", "人不在菲律宾", "寄钥匙", "快递钥匙", "钥匙寄给你", "gcash", "汇款",
 			"reservation fee", "viewing fee", "holding fee", "deposit first", "pay first", "send the deposit", "i am abroad", "i'm abroad",
@@ -138,6 +159,12 @@ func (r HouseRules) check() error {
 		return ErrValidation("pictures: at least 1–10, at most 50; plans 0–10; videos 0–5")
 	case !in(r.StoreLive, 1, 5000), !in(r.StoreDay, 1, 1000), !in(r.StoreNewHeld, 0, 50):
 		return ErrValidation("a store's homes at once 1–5000, 1–1000 a day, its first 0–50 looked at")
+	case !in(r.WantDays, 7, 90), !in(r.WantAnswersDay, 1, 200), !in(r.WantPersonDay, 1, 200), !in(r.WantBrandDay, 1, 1000):
+		return ErrValidation("a want lasts 7–90 days; 1–200 answer one a day; a person answers 1–200 a day, a brand 1–1000")
+	case !in(r.ViewingsOpen, 1, 20), !in(r.ViewingNoShows, 1, 20), !in(r.ViewingStopDays, 1, 90):
+		return ErrValidation("visits asked at once 1–20; 1–20 missed stop one for 1–90 days")
+	case !in(r.GoneVotes, 1, 50), !in(r.GoneDays, 1, 30), !in(r.AlertsMax, 1, 20), !in(r.AlertsDay, 1, 20):
+		return ErrValidation("1–50 people say it is gone, 1–30 days to answer; 1–20 searches kept, told 1–20 times a day")
 	}
 	for _, l := range [][]string{r.HeldWords, r.BannedWords, r.DiscrimWords, r.GenderWords} {
 		if len(l) > 500 {

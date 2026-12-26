@@ -221,6 +221,12 @@ var keyNeverRoutes = map[string]bool{
 	"POST /api/v1/merchant/branches/:bid/post-actions/:id/appeal":      true,
 	"POST /api/v1/merchant/branches/:bid/homes/talks/:id/report":       true,
 	"POST /api/v1/merchant/branches/:bid/homes/actions/:id/appeal":     true,
+	// a visit, the answer to what a visitor said, whether they came, a home
+	// sent to one who wants: words to a customer (docs/HOMES_DESIGN.md FY35–FY44)
+	"POST /api/v1/merchant/branches/:bid/homes/viewings/:id":        true,
+	"POST /api/v1/merchant/branches/:bid/homes/viewings/:id/reply":  true,
+	"POST /api/v1/merchant/branches/:bid/homes/viewings/:id/came":   true,
+	"POST /api/v1/merchant/branches/:bid/homes/wanted/:code/answer": true,
 	// a person's own stickers (the ones they keep and used last), like the
 	// notes they write often
 	"POST /api/v1/merchant/branches/:bid/stickers/picked":    true,
