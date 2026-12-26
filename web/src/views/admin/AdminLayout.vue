@@ -11,6 +11,7 @@ import './trainingAdminStrings'
 import './stockAdminStrings'
 import './community/community'
 import './community/heat'
+import './community/followAdmin'
 import './community/videos'
 import './levels/levels'
 import './community/groupsAdmin'
@@ -139,6 +140,7 @@ async function out() { if (!(await logout())) return; session.loaded = true; rou
       <router-link to="/admin/community/plazas" data-testid="nav-community-plazas">{{ t('cy.plazas') }}<span v-if="monitor.communityPaused" class="badge" data-testid="community-paused-badge">!</span></router-link>
       <router-link to="/admin/community/videos" data-testid="nav-community-videos">{{ t('cy.vd') }}</router-link>
       <router-link to="/admin/community/heat" data-testid="nav-community-heat">{{ t('cy.heat') }}<span v-if="monitor.heatWaiting" class="badge" data-testid="heat-waiting-badge">{{ monitor.heatWaiting > 99 ? '99+' : monitor.heatWaiting }}</span></router-link>
+      <router-link to="/admin/community/follows" data-testid="nav-community-follows">{{ t('ad.fo.nav') }}<span v-if="monitor.followWaiting" class="badge" data-testid="follow-waiting-badge">{{ monitor.followWaiting > 99 ? '99+' : monitor.followWaiting }}</span></router-link>
       <router-link to="/admin/community/overview" data-testid="nav-community-overview">{{ t('cy.overview') }}</router-link>
       <router-link to="/admin/community/settings" data-testid="nav-community-settings">{{ t('cy.settings') }}</router-link>
       <router-link to="/admin/hire-stores" data-testid="nav-hire-stores">{{ t('ad.hs.nav') }}</router-link>

@@ -445,6 +445,8 @@ export const router = createRouter({
         // the posts' heat (docs/PLAZA_HEAT_DESIGN.md §9)
         { path: 'community/videos', component: () => import('./views/admin/community/CommunityVideos.vue'), meta: { title: 'cy.vd' } },
         { path: 'community/heat', component: () => import('./views/admin/community/CommunityHeat.vue'), meta: { title: 'cy.heat' } },
+        // following: what looks made up, the rules, the numbers (docs/FOLLOW_DESIGN.md §15)
+        { path: 'community/follows', component: () => import('./views/admin/community/CommunityFollows.vue'), meta: { title: 'ad.fo.nav' } },
         { path: 'worker', component: () => import('./views/admin/AdminWorker.vue'), meta: { title: 'ad.worker' } },
         { path: 'slow-queries', component: () => import('./views/admin/AdminSlowQueries.vue'), meta: { title: 'ad.sq.nav' } },
         { path: 'settings', component: () => import('./views/admin/AdminSettings.vue'), meta: { title: 'ad.settings' } },

@@ -449,7 +449,7 @@ extend({
   'msg.meetup.group_out.body': ['报名后会自动回到群里', 'Sign up and you are back in it'],
   // 用户等级 (docs/USER_LEVEL_DESIGN.md §9.3, DJ36): told after the day's run, or when the platform acts by
   // hand. Content taken down is named, never how much growth it cost (DJ41).
-  'me.level': ['我的等级', 'My level'], 'mm.kind_level': ['等级', 'Level'],
+  'mm.kind_level': ['等级', 'Level'],
   'msg.level.up': ['你升到 Lv{lv} 了', 'You are Lv{lv} now'],
   'msg.level.up.body': ['看看新等级的权益', 'See what your new level gives you'],
   'msg.level.down': ['你的等级调整为 Lv{lv}', 'Your level is now Lv{lv}'],
@@ -489,4 +489,21 @@ extend({
   'msg.yp.number_held': ['有人说 {name} 上的号码是他的私人号码：号码先藏起来，平台核对中', 'Someone says a number on {name} is their private one: it is hidden while the platform looks'],
   'msg.yp.number_removed': ['{name} 上有一个号码经平台核实是别人的私人号码，已经拿掉', 'A number on {name} was found to be someone else’s private one and was taken off'],
   'msg.yp.number_kept': ['你说 {name} 上的号码是你的：平台核对后没有拿掉。{why}', 'You said a number on {name} is yours: the platform looked and kept it. {why}'],
+  // 关注 (docs/FOLLOW_DESIGN.md §12): new followers in one line, two who follow each other
+  'msg.fo.fan1': ['{a} 关注了你', '{a} followed you'],
+  'msg.fo.fan2': ['{a}、{b} 关注了你', '{a} and {b} followed you'],
+  'msg.fo.fans': ['{a}、{b} 等 {n} 人关注了你', '{a}, {b} and {m} more followed you'],
+  'msg.fo.mutual': ['你和 {name} 互相关注了', 'You and {name} follow each other'],
+  'msg.fo.mutual.body': ['互相关注的人可以私聊', 'People who follow each other can message in private'],
+  // what the platform decided about following (docs/FOLLOW_DESIGN.md GS82, GS83)
+  'msg.community.follow_stop': ['你 {days} 天内不能关注别人', 'You cannot follow anyone for {days} days'],
+  'msg.community.follow_stop.body': ['违反社区规范第 {rule} 条：反复关注打扰别人。已经关注的人和店不受影响，发动态、点单照常。可以在 {appeal_days} 天内申诉。', 'Rule {rule} of the community: following again and again to pester someone. Whom you follow already stays, and you can still post and order. You can appeal within {appeal_days} days.'],
+  'msg.community.follow_go': ['你可以关注别人了', 'You can follow people again'],
+  'msg.community.fans_fake_surge': ['你的 {n} 位粉丝不再计入粉丝数', '{n} of your followers are no longer counted'],
+  'msg.community.fans_fake_surge.body': ['平台认定这些粉丝不是真实关注：一天里新增的 {fresh} 位粉丝里，{hollow} 位没有下过单也没有发过言。{days} 天内你不出现在“推荐关注”里；发动态、点单都不受影响。可以在 {appeal_days} 天内申诉。', 'The platform found these followers not to be real: of {fresh} new followers in one day, {hollow} never ordered and never wrote. For {days} days you are not among the suggested accounts; posting and ordering go on as before. You can appeal within {appeal_days} days.'],
+  'msg.community.fans_fake_mutual': ['你的 {n} 位粉丝不再计入粉丝数', '{n} of your followers are no longer counted'],
+  'msg.community.fans_fake_mutual.body': ['平台认定这些粉丝不是真实关注：同一天里和 {fresh} 个账号互相关注。{days} 天内你不出现在“推荐关注”里；发动态、点单都不受影响。可以在 {appeal_days} 天内申诉。', 'The platform found these followers not to be real: following each other with {fresh} accounts within one day. For {days} days you are not among the suggested accounts; posting and ordering go on as before. You can appeal within {appeal_days} days.'],
+  'msg.community.fans_back': ['你的粉丝数已恢复', 'Your followers are counted again'],
+  'msg.community.fans_back.body': ['平台撤销了之前“粉丝不计入粉丝数”的处理。', 'The platform took back its decision not to count some of your followers.'],
+  'msg.community.report_acted': ['你举报的账号已被处理', 'The account you reported was dealt with'],
 })

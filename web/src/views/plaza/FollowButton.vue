@@ -47,7 +47,7 @@ async function set(on: boolean) {
   try {
     const st = props.kind === 'person' ? await followPerson(props.id, on, props.source) : await followStore(props.id, on, props.source)
     emit('change', st)
-    say(on ? t(props.kind === 'person' ? 'fo.done' : 'fo.done_store') : t('fo.undone'))
+    say(on ? t(st.first ? 'fo.done_first' : props.kind === 'person' ? 'fo.done' : 'fo.done_store') : t('fo.undone'))
     checkFollowDot(true)
   } catch (e) { say(followError(e)) } finally { busy.value = false }
 }

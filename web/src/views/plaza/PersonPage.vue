@@ -33,6 +33,7 @@ import LevelBadge from '../../level/LevelBadge.vue'
 import OpsBadge from '../ops/OpsBadge.vue'
 import { lvRing } from '../../level/look'
 import FollowButton from './FollowButton.vue'
+import { dmError, dmPath, startDM } from '../../dm'
 
 const props = defineProps<{ handle: string }>()
 const router = useRouter()
@@ -89,8 +90,18 @@ const listTo = (tab: 'people' | 'fans') => {
   return (p.mine ? '/plaza/following/list' : `/u/${encodeURIComponent(p.handle)}/follows`) + (tab === 'fans' ? '?tab=fans' : '')
 }
 function followed(st: FollowState) {
-  const f = page.value?.follow
+  const p = page.value, f = p?.follow
   if (f) Object.assign(f, { followed: st.followed, follows_me: !!st.follows_me, followers: st.followers, starred: st.followed && !!f.starred })
+  // two who follow each other may write in private (GS13); whether they
+  // still may once one lets go is asked when the button is pressed
+  if (p && st.followed && st.follows_me && !p.dm) p.dm = { can: true }
+}
+// 私聊: the chat with them, begun if there is none; nothing is sent yet
+const chatting = ref(false)
+async function chat() {
+  if (chatting.value || !page.value) return
+  chatting.value = true
+  try { void router.push(dmPath((await startDM(page.value.handle)).id)) } catch (e) { note(dmError(e)) } finally { chatting.value = false }
 }
 
 function back() { if (window.history.state?.back) router.back(); else void router.replace('/plaza') }
@@ -164,6 +175,7 @@ const blockWord = computed(() => page.value?.ops ? t(page.value.blocked ? 'ops.s
       <div v-if="page && !page.mine && page.follow?.can" class="mine fo">
         <FollowButton kind="person" :id="page.handle" :name="page.name" :followed="page.follow.followed" :follows-me="page.follow.follows_me" :starred="page.follow.starred"
           :closed="page.follow.can === 'closed'" source="page" menu wide @change="followed" @star="on => { if (page?.follow) page.follow.starred = on }" />
+        <button v-if="page.dm?.can" type="button" class="btn small dm" :disabled="chatting" data-testid="person-chat" @click="chat">{{ t('dm.go') }}</button>
       </div>
       <div v-if="page?.mine" class="mine">
         <router-link to="/me/profile" class="btn small" data-testid="person-edit">{{ t('pz.edit_profile') }}</router-link>
@@ -253,6 +265,7 @@ const blockWord = computed(() => page.value?.ops ? t(page.value.blocked ? 'ops.s
 .stats > * { display: flex; align-items: baseline; gap: 4px; color: var(--ink); text-decoration: none; }
 .mine.fo { padding-top: 12px; }
 .mine.fo :deep(.fb-wrap) { max-width: 260px; }
+.mine.fo .dm { flex: none; align-self: stretch; border-radius: 999px; padding: 0 18px; }
 .stats b { font-size: 17px; }
 .stats small { font-size: 13px; color: var(--muted); }
 .mine { display: flex; justify-content: flex-end; gap: 8px; padding: 12px 18px 0; max-width: 960px; margin: 0 auto; }

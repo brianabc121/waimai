@@ -182,6 +182,10 @@ type FeedPost struct {
 	Far     bool   `json:"far,omitempty"`
 	Hot     string `json:"hot,omitempty"`
 	FarHead bool   `json:"far_head,omitempty"`
+	// Mix: it is in "推荐" because the reader follows who wrote it, not
+	// because of where it is (docs/FOLLOW_DESIGN.md GS39); with Far it is
+	// from past the city's circle, and the page says why it is there (GS45)
+	Mix bool `json:"mix,omitempty"`
 	// Src: where a post of an account of the platform is from, shown under
 	// its words (docs/OPS_API_DESIGN.md YY36, YY46)
 	Src *OpsSrc `json:"src,omitempty"`
@@ -885,6 +889,9 @@ type postRow struct {
 	heatNow, heatTier, reachKm int
 	reachMode                  string
 	far                        bool
+	// mix: in "推荐" because the reader follows who wrote it (FOLLOW_DESIGN
+	// GS39), wherever it was written
+	mix bool
 }
 
 // tagItem is a product of a customer's post ("同款"): its name as it was, to search by.
@@ -1412,6 +1419,9 @@ func (a *App) PostDetailIn(ctx context.Context, v PostViewer, id, plazaID int64,
 		if err := a.markFarPost(ctx, p, plazaID, at); err != nil {
 			return nil, err
 		}
+		if err := a.markMixPost(ctx, p, plazaID, at); err != nil {
+			return nil, err
+		}
 	}
 	return &p.FeedPost, nil
 }
@@ -1431,6 +1441,9 @@ type StorePostList struct {
 	Reach *PlazaReach `json:"reach"`
 	// Heat: the platform works out the heat of posts in the plaza (PLAZA_HEAT_DESIGN §8)
 	Heat bool `json:"heat"`
+	// Fans: who follows the store, and how many came since it last looked
+	// (docs/FOLLOW_DESIGN.md GS63, GS75)
+	Fans *StoreFansNote `json:"fans"`
 }
 
 // videoWay fills in how far the video of a post is while it is not out, for
@@ -1466,6 +1479,9 @@ type StorePostWeek struct {
 	Views    int   `json:"views"`
 	Orders   int   `json:"orders"`
 	Amount   int64 `json:"amount"`
+	// who followed the store in those days, and who let go (GS63)
+	Fans     int `json:"fans"`
+	FansGone int `json:"fans_gone"`
 }
 
 // StorePosts lists a store's posts for its back office: every state, with
@@ -1559,6 +1575,9 @@ func (a *App) StorePosts(ctx context.Context, branchID, brandID int64, status st
 		return nil, err
 	}
 	if err := a.storePostWeek(ctx, branchID, brandID, 14, 7, &out.LastWeek); err != nil {
+		return nil, err
+	}
+	if out.Fans, err = a.storeFansNote(ctx, branchID, brandID); err != nil {
 		return nil, err
 	}
 	ids := make([]int64, len(out.Posts))

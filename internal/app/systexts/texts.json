@@ -12276,5 +12276,61 @@
   "ja": "{date}に営業中と確認済み。",
   "my": "{date} တွင် ဖွင့်နေဆဲဟု အတည်ပြုထားသည်။",
   "km": "បានបញ្ជាក់ថានៅបើកនៅ {date}។"
+ },
+ "sys.push.follow.fan1": {
+  "zh": "{a} 关注了你",
+  "en": "{a} followed you",
+  "zh-Hant": "{a} 關注了你",
+  "th": "{a} ติดตามคุณแล้ว",
+  "vi": "{a} đã theo dõi bạn",
+  "fr": "{a} vous suit",
+  "ar": "{a} بدأ بمتابعتك",
+  "es": "{a} te sigue",
+  "ru": "{a} подписался на вас",
+  "ja": "{a} さんにフォローされました",
+  "my": "{a} က သင့်ကို စောင့်ကြည့်လိုက်သည်",
+  "km": "{a} បានតាមដានអ្នក"
+ },
+ "sys.push.follow.fan2": {
+  "zh": "{a}、{b} 关注了你",
+  "en": "{a} and {b} followed you",
+  "zh-Hant": "{a}、{b} 關注了你",
+  "th": "{a} และ {b} ติดตามคุณแล้ว",
+  "vi": "{a} và {b} đã theo dõi bạn",
+  "fr": "{a} et {b} vous suivent",
+  "ar": "{a} و{b} بدآ بمتابعتك",
+  "es": "{a} y {b} te siguen",
+  "ru": "{a} и {b} подписались на вас",
+  "ja": "{a} さんと {b} さんにフォローされました",
+  "my": "{a} နှင့် {b} က သင့်ကို စောင့်ကြည့်လိုက်သည်",
+  "km": "{a} និង {b} បានតាមដានអ្នក"
+ },
+ "sys.push.follow.fans": {
+  "zh": "{a}、{b} 等 {n} 人关注了你",
+  "en": "{a}, {b} and {m} more followed you",
+  "zh-Hant": "{a}、{b} 等 {n} 人關注了你",
+  "th": "{a}, {b} และอีก {m} คนติดตามคุณแล้ว",
+  "vi": "{a}, {b} và {m} người khác đã theo dõi bạn",
+  "fr": "{a}, {b} et {m} autres vous suivent",
+  "ar": "{a} و{b} و{m} آخرون بدأوا بمتابعتك",
+  "es": "{a}, {b} y {m} más te siguen",
+  "ru": "{a}, {b} и ещё {m} подписались на вас",
+  "ja": "{a} さん、{b} さんほか {m} 人にフォローされました",
+  "my": "{a}၊ {b} နှင့် အခြား {m} ဦးက သင့်ကို စောင့်ကြည့်လိုက်သည်",
+  "km": "{a}, {b} និង {m} នាក់ទៀតបានតាមដានអ្នក"
+ },
+ "sys.push.follow.star": {
+  "zh": "{name} 发了新动态",
+  "en": "{name} posted something new",
+  "zh-Hant": "{name} 發了新動態",
+  "th": "{name} โพสต์ใหม่",
+  "vi": "{name} vừa đăng bài mới",
+  "fr": "{name} a publié du nouveau",
+  "ar": "{name} نشر منشورًا جديدًا",
+  "es": "{name} publicó algo nuevo",
+  "ru": "{name}: новая запись",
+  "ja": "{name} さんが新しく投稿しました",
+  "my": "{name} က ပို့စ်အသစ် တင်လိုက်သည်",
+  "km": "{name} បានបង្ហោះថ្មី"
  }
 }

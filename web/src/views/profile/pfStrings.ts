@@ -15,7 +15,7 @@ extend({
   'pf.report': ['举报', 'Report'],
   'pf.block': ['拉黑', 'Block'],
   'pf.unblock': ['取消拉黑', 'Unblock'],
-  'pf.no_dm': ['同一个群的群友才能私聊；不能加好友，也看不到对方手机号', 'Only people in the same group can message each other. No adding friends, and numbers stay hidden'],
+  'pf.no_dm': ['同一个群的群友、互相关注的人才能私聊；看不到对方手机号', 'Only people in the same group, or who follow each other, can message in private. Numbers stay hidden'],
   'pf.fan': ['粉丝群群友', 'Member of this group'],
   'pf.mine_note': ['别人点你的头像看到的就是这样', 'This is what others see when they tap your picture'],
   'pf.month_note': ['TA 只公开最近 30 天的动态', 'They show their last 30 days only'],

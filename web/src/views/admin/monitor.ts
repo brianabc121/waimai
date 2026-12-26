@@ -5,7 +5,7 @@ import { get } from '../../api'
 import type { WorkerStatus } from './types'
 import { waiting } from './themeAdmin'
 
-export const monitor = reactive({ failedJobs: 0, supportUnread: 0, newApplications: 0, walletProblems: 0, newStores: 0, aiProblems: 0, community: 0, appeals: 0, communityPaused: false, openAlerts: 0, themesWaiting: 0, feePayWaiting: 0, heatWaiting: 0, tgTopups: 0, tgRefunds: 0 })
+export const monitor = reactive({ failedJobs: 0, supportUnread: 0, newApplications: 0, walletProblems: 0, newStores: 0, aiProblems: 0, community: 0, appeals: 0, communityPaused: false, openAlerts: 0, themesWaiting: 0, feePayWaiting: 0, heatWaiting: 0, followWaiting: 0, tgTopups: 0, tgRefunds: 0 })
 
 // loadNewApplications counts the applications to join nobody has contacted
 // yet (most come from the company website), for the "Customers" link.
@@ -51,6 +51,9 @@ export async function loadCommunity() {
   // hot posts that wait for the platform before they are read further away
   // (docs/PLAZA_HEAT_DESIGN.md §9.4)
   monitor.heatWaiting = c.heat_wait ?? 0
+  // accounts whose followers look made up, and those reported for following
+  // to pester (docs/FOLLOW_DESIGN.md §15)
+  monitor.followWaiting = c.follow_wait ?? 0
   monitor.appeals = c.appeals ?? 0
   // the platform's switch (§12.5): while it is on every page says so
   monitor.communityPaused = (await get<{ paused?: boolean }>('/admin/community/settings')).paused ?? false

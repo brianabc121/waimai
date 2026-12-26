@@ -6,8 +6,9 @@ import { computed, ref } from 'vue'
 import { t } from '../../i18n'
 import { GROUP_REPORT_REASONS, GROUP_VIDEO_REASONS, groupError, groupReasonLine } from '../../groups'
 
-const props = defineProps<{ title: string; send: (reason: string, note: string) => Promise<unknown>; video?: boolean }>()
-const reasons = computed<readonly string[]>(() => props.video ? GROUP_VIDEO_REASONS : GROUP_REPORT_REASONS)
+// extra: reasons of the thing reported alone, listed first (a person's page: following to pester)
+const props = defineProps<{ title: string; send: (reason: string, note: string) => Promise<unknown>; video?: boolean; extra?: readonly string[] }>()
+const reasons = computed<readonly string[]>(() => [...(props.extra ?? []), ...(props.video ? GROUP_VIDEO_REASONS : GROUP_REPORT_REASONS)])
 const emit = defineEmits<{ close: []; done: [] }>()
 const reason = ref(''), note = ref(''), busy = ref(false), error = ref('')
 async function go() {

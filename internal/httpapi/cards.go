@@ -258,6 +258,8 @@ func (s *Server) customerSetMessageSettings(c *gin.Context) {
 		PromoOn     *bool `json:"promo_on"`
 		PushPreview *bool `json:"push_preview"`
 		ShowOnline  *bool `json:"show_online"`
+		FansPush    *bool `json:"fans_push"`
+		StarPush    *bool `json:"star_push"`
 	}
 	if !ok || !bind(c, &in) {
 		return
@@ -278,6 +280,14 @@ func (s *Server) customerSetMessageSettings(c *gin.Context) {
 		if err := s.App.SetShowOnline(c, cu.ID, *in.ShowOnline); err != nil {
 			reply(c, nil, err)
 			return
+		}
+	}
+	for which, on := range map[string]*bool{"fans": in.FansPush, "star": in.StarPush} {
+		if on != nil {
+			if err := s.App.SetFollowPush(c, cu.ID, which, *on); err != nil {
+				reply(c, nil, err)
+				return
+			}
 		}
 	}
 	out, err := s.App.MessageSettings(c, cu.ID)
