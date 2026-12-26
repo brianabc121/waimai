@@ -520,6 +520,8 @@ expect((await api(admin, 'GET', '/admin/community/heat/rules')).rules.countries.
 step('the Philippines with its own table (250 km where the platform says 200) and its posts kept in: saved and noted; the post stays at 200 km until the platform lets it through, then is read 250 km further; the overview says how many are read past their city')
 
 // ---- a follow from the post is counted for the post ----
+// (the page tells of the post opened some seconds later: waited for, so that it is in the heat below)
+const openTold = reader.waitForRequest(r => r.url().includes('/posts/events') && (r.postData() || '').includes('"open"'), { timeout: 15000 })
 await reader.goto(BASE + `/p/${bait.id}`)
 const followBtn = reader.locator(`${tid('follow-btn')}[data-look=follow]`).first()
 await followBtn.waitFor()
@@ -527,6 +529,7 @@ const followed = reader.waitForRequest(r => r.method() === 'PUT' && r.url().incl
 await followBtn.click()
 await followed
 await reader.locator(`${tid('follow-btn')}:not([data-look=follow])`).first().waitFor()
+await openTold
 await reader.goto(BASE + farPath)
 await api(admin, 'POST', '/admin/community/heat/run', {})
 detail = await api(admin, 'GET', `/admin/community/heat/posts/${bait.id}`)
@@ -534,8 +537,10 @@ const followLine = detail.lines.find(l => l.kind === 'follow')
 // by hand: the reader, a new customer who met the post from another city, counts 0.5 × 1.2 = 0.6 for all they did on it:
 // two at home (0.5 + 10) × 2 = 21, the reader's like and comment (1 + 20) × 0.6 = 12.6, the opens 0.1 + 0.12,
 // the follow 4 × 0.6 = 2.4; 36.22, heat 36
-expect(followLine && followLine.people === 1 && followLine.new === 1 && followLine.heat === 2.4 && detail.base === 36.2 && detail.heat === 36,
-  `the follow in the heat: ${JSON.stringify(followLine)} ${detail.base} ${detail.heat}`)
+// (the likes and comments are some minutes old by now and count a little less each minute: the points are read to the whole number)
+expect(followLine && followLine.people === 1 && followLine.new === 1 && followLine.heat === 2.4 && detail.lines.find(l => l.kind === 'open').people === 2 &&
+  detail.base > 35.5 && detail.base <= 36.2 && detail.heat === 36,
+  `the follow in the heat: ${JSON.stringify(followLine)} ${JSON.stringify(detail.lines.find(l => l.kind === 'open'))} ${detail.base} ${detail.heat}`)
 step(`a reader follows the writer with the button on the post: the follow is counted for that post (${followLine.heat} of its ${detail.heat})`)
 
 // ---- a switch sent along is not kept: there is none to turn the heat off with ----
