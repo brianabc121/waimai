@@ -1446,6 +1446,13 @@ func (a *App) DecideCase(ctx context.Context, actor AdminActor, id int64, in Dec
 				if err := enqueue(ctx, tx, "community_store_note", storeNote); err != nil {
 					return err
 				}
+				// a store's home or its message in a home's conversation:
+				// 停用房源 of the store (docs/HOMES_DESIGN.md FY68)
+				if in.MuteDays != 0 && (t.Kind == "house" || t.House) {
+					if _, err := a.houseOffStore(ctx, tx, actor, t.BranchID, in.MuteDays, in.Rule, in.Note, id); err != nil {
+						return err
+					}
+				}
 			}
 		}
 		// a store kept out of the plaza for a while (§11.4)
@@ -1750,6 +1757,8 @@ func storeRemovedText(t *modTarget, in DecideIn, appealDays int) string {
 			cutText(strings.SplitN(t.Body, "\n", 2)[0], 30), rule)
 	case "job", "deal":
 		what, where = hireTargetText(t)
+	case "house":
+		what, where = "房源", "房源"
 	}
 	why := fmt.Sprintf("违反社区规范第 %d 条", rule)
 	if in.Copied {
@@ -2260,6 +2269,12 @@ func (a *App) DecideAppeal(ctx context.Context, actor AdminActor, actionID int64
 				if _, err := tx.Exec(ctx, `UPDATE community_profiles SET house_off_until=NULL WHERE customer_id=$1`, customerID); err != nil {
 					return err
 				}
+				// a store's (homes_store.go houseOffStore)
+				if branchID != nil {
+					if _, err := tx.Exec(ctx, `UPDATE branches SET house_off_until=NULL WHERE id=$1`, *branchID); err != nil {
+						return err
+					}
+				}
 				if _, err := tx.Exec(ctx, `UPDATE moderation_actions SET lifted_at=now() WHERE id=$1`, actionID); err != nil {
 					return err
 				}
@@ -2330,6 +2345,10 @@ func (a *App) DecideAppeal(ctx context.Context, actor AdminActor, actionID int64
 			switch {
 			case in.Overturn && kind == "hire_off":
 				text = "你的申诉通过了，门店招聘已恢复。"
+			case in.Overturn && kind == "house_off":
+				text = "你的申诉通过了，门店可以照常发房源了；下架的房源要自己重新上架。"
+			case in.Overturn && tk == "house":
+				text = "你的申诉通过了，房源已恢复显示。"
 			case in.Overturn && kind == "plaza_pause":
 				text = "你的申诉通过了，门店可以照常进附近广场。"
 			case in.Overturn && kind == "plaza_out":

@@ -161,6 +161,9 @@ func hireTargetText(t *modTarget) (what, where string) {
 	if t.Kind == "deal" && t.Yp {
 		return "黄页咨询里的消息", "黄页"
 	}
+	if t.Kind == "deal" && t.House {
+		return "房屋会话里的消息", "房源"
+	}
 	if t.Kind == "deal" {
 		return "应聘会话里的消息", "招聘"
 	}
@@ -572,7 +575,23 @@ func (a *App) ResumeHiring(ctx context.Context, actor AdminActor, branchID int64
 // StoreHireActions are the platform's decisions about the store's jobs and
 // its hiring, with their appeals, for the store's page.
 func (a *App) StoreHireActions(ctx context.Context, branchID int64) ([]ModAction, error) {
-	list, err := a.modActions(ctx, `m.branch_id=$1 AND (m.target_kind IN ('job', 'deal') OR m.kind='hire_off')`, branchID)
+	list, err := a.modActions(ctx, `m.branch_id=$1 AND (m.target_kind = 'job' OR m.target_kind = 'deal' AND NOT `+houseDealActionSQL+` OR m.kind='hire_off')`,
+		branchID)
+	for i := range list {
+		list[i].By, list[i].AppealBy, list[i].Note, list[i].Who = "", "", "", ""
+	}
+	return list, err
+}
+
+// houseDealActionSQL: a decision (m) about a message of a home's conversation.
+const houseDealActionSQL = `EXISTS (SELECT 1 FROM deal_messages hdm JOIN deal_threads hdt ON hdt.id = hdm.thread_id
+	WHERE hdm.id = m.target_id AND hdt.kind = 'house')`
+
+// StoreHouseActions are the platform's decisions about the store's homes,
+// its messages about them and 停用房源, with their appeals (FY68).
+func (a *App) StoreHouseActions(ctx context.Context, branchID int64) ([]ModAction, error) {
+	list, err := a.modActions(ctx, `m.branch_id=$1 AND (m.target_kind = 'house' OR m.target_kind = 'deal' AND `+houseDealActionSQL+` OR m.kind='house_off')`,
+		branchID)
 	for i := range list {
 		list[i].By, list[i].AppealBy, list[i].Note, list[i].Who = "", "", "", ""
 	}
