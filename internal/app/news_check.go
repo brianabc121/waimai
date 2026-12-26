@@ -790,19 +790,24 @@ func (a *App) DoneNewsStyleReport(ctx context.Context, d NewsDesk, id int64) err
 
 // newsMissingOf is what a saved story lacks to go out, for the desk's list.
 func (a *App) newsMissingOf(ctx context.Context, id int64) ([]string, error) {
-	n, err := loadNews(ctx, a.DB, id, false)
+	return a.newsMissingOfTx(ctx, a.DB, id)
+}
+
+// newsMissingOfTx is newsMissingOf in the caller's transaction q.
+func (a *App) newsMissingOfTx(ctx context.Context, q Querier, id int64) ([]string, error) {
+	n, err := loadNews(ctx, q, id, false)
 	if err != nil {
 		return nil, err
 	}
-	sec, err := newsSection(ctx, a.DB, n.SectionID)
+	sec, err := newsSection(ctx, q, n.SectionID)
 	if err != nil && err != ErrNotFound {
 		return nil, err
 	}
 	var refs string
-	if err := a.DB.QueryRow(ctx, `SELECT coalesce((SELECT text FROM news_refs WHERE article_id=$1), '')`, id).Scan(&refs); err != nil {
+	if err := q.QueryRow(ctx, `SELECT coalesce((SELECT text FROM news_refs WHERE article_id=$1), '')`, id).Scan(&refs); err != nil {
 		return nil, err
 	}
-	lic, err := newsLicOf(ctx, a.DB, n.LicenseID)
+	lic, err := newsLicOf(ctx, q, n.LicenseID)
 	if err != nil {
 		return nil, err
 	}

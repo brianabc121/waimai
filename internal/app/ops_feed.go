@@ -49,27 +49,15 @@ func opsCommentRoom(ctx context.Context, tx pgx.Tx, accountID, postID, postCusto
 			return errOpsTurnedOff
 		}
 	}
-	var mine, all, day, city int
-	var last *time.Time
+	var mine, all int
 	if err := tx.QueryRow(ctx, `SELECT
 			(SELECT count(*) FROM post_comments WHERE post_id=$2 AND customer_id=$1 AND parent_id IS NULL AND status NOT IN ('deleted', 'removed')),
 			(SELECT count(*) FROM post_comments c JOIN customers o ON o.id = c.customer_id AND o.ops_at IS NOT NULL
-				WHERE c.post_id=$2 AND c.parent_id IS NULL AND c.status NOT IN ('deleted', 'removed')),
-			(SELECT count(*) FROM post_comments WHERE customer_id=$1 AND created_at >= `+opsDayStart+`),
-			(SELECT count(*) FROM post_comments c JOIN customers o ON o.id = c.customer_id AND o.ops_at IS NOT NULL
-				JOIN community_profiles op ON op.customer_id = o.id
-				WHERE c.created_at >= `+opsDayStart+` AND op.plaza_id IS NOT DISTINCT FROM (SELECT plaza_id FROM community_profiles WHERE customer_id=$1)),
-			(SELECT max(created_at) FROM post_comments WHERE customer_id=$1)`, accountID, postID).Scan(&mine, &all, &day, &city, &last); err != nil {
+				WHERE c.post_id=$2 AND c.parent_id IS NULL AND c.status NOT IN ('deleted', 'removed'))`, accountID, postID).Scan(&mine, &all); err != nil {
 		return err
 	}
-	switch {
-	case day >= rules.CommentDay:
-		return errOpsLimit("account_day", rules.CommentDay)
-	case city >= rules.CommentCityDay:
-		return errOpsLimit("city_day", rules.CommentCityDay)
-	}
-	if gap := time.Duration(rules.CommentGap) * time.Second; last != nil && time.Since(*last) < gap {
-		return errTooSoon(gap - time.Since(*last))
+	if err := opsCommentPace(ctx, tx, rules, accountID); err != nil {
+		return err
 	}
 	if replyTo == 0 {
 		if mine >= 1 {
@@ -91,6 +79,34 @@ func opsCommentRoom(ctx context.Context, tx pgx.Tx, accountID, postID, postCusto
 	}
 	if !answered {
 		return ErrD(http.StatusForbidden, "OPS_REPLY_RULE", "an account of the platform answers only one who answered it", map[string]any{"field": "reply_to"})
+	}
+	return nil
+}
+
+// opsCommentPace: an account's comments under posts and under the news
+// together (YY30): so many a day, so many of its city's, not too soon
+// after its last.
+func opsCommentPace(ctx context.Context, tx pgx.Tx, rules OpsRules, accountID int64) error {
+	var day, city int
+	var last *time.Time
+	if err := tx.QueryRow(ctx, `WITH mine AS (SELECT plaza_id FROM community_profiles WHERE customer_id=$1),
+			said AS (SELECT customer_id, created_at FROM post_comments WHERE created_at >= `+opsDayStart+`
+				UNION ALL SELECT customer_id, created_at FROM news_comments WHERE created_at >= `+opsDayStart+` AND customer_id IS NOT NULL)
+		SELECT (SELECT count(*) FROM said WHERE customer_id=$1),
+			(SELECT count(*) FROM said s JOIN customers o ON o.id = s.customer_id AND o.ops_at IS NOT NULL
+				JOIN community_profiles op ON op.customer_id = o.id WHERE op.plaza_id IS NOT DISTINCT FROM (SELECT plaza_id FROM mine)),
+			greatest((SELECT max(created_at) FROM post_comments WHERE customer_id=$1), (SELECT max(created_at) FROM news_comments WHERE customer_id=$1))`,
+		accountID).Scan(&day, &city, &last); err != nil {
+		return err
+	}
+	switch {
+	case day >= rules.CommentDay:
+		return errOpsLimit("account_day", rules.CommentDay)
+	case city >= rules.CommentCityDay:
+		return errOpsLimit("city_day", rules.CommentCityDay)
+	}
+	if gap := time.Duration(rules.CommentGap) * time.Second; last != nil && time.Since(*last) < gap {
+		return errTooSoon(gap - time.Since(*last))
 	}
 	return nil
 }

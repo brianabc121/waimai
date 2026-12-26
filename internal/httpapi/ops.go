@@ -94,7 +94,7 @@ func (s *Server) opsRoutes(r *gin.Engine) {
 	s.opsHandle(g, "POST", "/videos/:id/parts/:n/done", classWrite, "post", "A piece sent to the object store", s.videoPartDone(s.opsVideoActor))
 	s.opsHandle(g, "POST", "/videos/:id/finish", classWrite, "post", "Every piece is sent: make the video", s.finishVideo(s.opsVideoActor))
 	// batches (YY34, YY40)
-	s.opsHandle(g, "POST", "/jobs", classWrite, "", "Start a batch (kind posts: post; directory: directory): up to 100 items, or a JSONL file of 2,000 (Content-Type application/x-ndjson)", s.opsCreateJob)
+	s.opsHandle(g, "POST", "/jobs", classWrite, "", "Start a batch (kind posts: post; directory: directory; news_leads: news): up to 100 items, or a JSONL file of 2,000 (Content-Type application/x-ndjson)", s.opsCreateJob)
 	s.opsHandle(g, "GET", "/jobs", classRead, "", "The key's batches, newest first", s.opsJobs)
 	s.opsHandle(g, "GET", "/jobs/:id", classRead, "", "A batch and how far it is", s.opsJob)
 	s.opsHandle(g, "GET", "/jobs/:id/items", classRead, "", "A batch's items and what came of each; status= only one result", s.opsJobItems)
@@ -103,6 +103,8 @@ func (s *Server) opsRoutes(r *gin.Engine) {
 	s.opsChatRoutes(g)
 	// the directory (YY61–YY70)
 	s.opsDirectoryRoutes(g)
+	// the news (YY71–YY79)
+	s.opsNewsRoutes(g)
 }
 
 func opsKeyOf(c *gin.Context) *app.OpsKey {
@@ -248,7 +250,7 @@ func opsBigOf(method, route string) opsBig {
 	switch method + " " + route {
 	case "POST /ops/v1/jobs":
 		return opsBig{bytes: app.OpsJobFileBytes, wait: 30 * time.Second}
-	case "POST /ops/v1/photos", "PUT /ops/v1/accounts/:id/avatar":
+	case "POST /ops/v1/photos", "PUT /ops/v1/accounts/:id/avatar", "POST /ops/v1/news/images":
 		return opsBig{bytes: media.PictureInMax, wait: time.Minute}
 	case "POST /ops/v1/posts":
 		return opsBig{bytes: 1 << 20, wait: 2 * time.Minute}
@@ -646,9 +648,12 @@ func (s *Server) opsCreateJob(c *gin.Context) {
 	if file {
 		in = app.OpsJobIn{Kind: c.Query("kind"), ValidateOnly: c.Query("validate_only") == "true", Note: c.Query("note")}
 		var err error
-		if in.Kind == "directory" {
+		switch in.Kind {
+		case "directory":
 			in.Entries, err = app.ParseOpsYpFile(c.Request.Body)
-		} else {
+		case "news_leads":
+			in.Leads, err = app.ParseOpsLeadFile(c.Request.Body)
+		default:
 			in.Items, err = app.ParseOpsJobFile(c.Request.Body)
 		}
 		if err != nil {
@@ -768,6 +773,7 @@ func (s *Server) opsAdminRoutes(admin *gin.RouterGroup) {
 	s.opsWatchAdminRoutes(admin)
 	s.opsChatAdminRoutes(admin)
 	s.opsDirectoryAdminRoutes(admin)
+	admin.GET("/ops/news", s.adminOpsNews)
 }
 
 // The back office sees every key's batches, and stops any.

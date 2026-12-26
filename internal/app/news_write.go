@@ -740,6 +740,11 @@ type NewsDeskRow struct {
 	Mentioned     bool `json:"mentioned,omitempty"`
 	Pending       bool `json:"pending,omitempty"`
 	PendingReview bool `json:"pending_review,omitempty"`
+	// Ops: written through the platform's operations API, by this key
+	// (docs/OPS_API_DESIGN.md YY74, "来自接口"); OpsPending: its 修改稿 is
+	// the key's
+	Ops        string `json:"ops,omitempty"`
+	OpsPending bool   `json:"ops_pending,omitempty"`
 }
 
 // NewsDeskFilter picks the desk's news.
@@ -750,7 +755,8 @@ type NewsDeskFilter struct {
 	Country   string
 	Mine      bool
 	// View is a quick pick (§12.1): mine (my drafts), review_me (waiting for
-	// me to review)
+	// me to review), ops_me (written through the operations API for me to
+	// look at and publish, docs/OPS_API_DESIGN.md YY74)
 	View string
 	Q    string
 	Page Page
@@ -778,6 +784,7 @@ func (a *App) NewsDeskList(ctx context.Context, d NewsDesk, f NewsDeskFilter) (*
 	// my drafts; the news waiting for another editor who may review, me
 	const mineSQL = `(n.status = 'draft' AND n.author_id = $6)`
 	const reviewSQL = `((n.status = 'review' OR n.pending_review AND n.status = 'published') AND n.author_id IS DISTINCT FROM $6 AND (n.pending->>'asked_by')::bigint IS DISTINCT FROM $6 AND $8)`
+	opsSQL := strings.ReplaceAll(newsOpsMineSQL, "$1", "$6")
 	where := `($1 = '' OR n.status = $1 OR $1 = 'review' AND n.pending_review AND n.status = 'published') AND ($2 = '' OR n.kind = $2) AND ($3::bigint = 0 OR n.section_id = $3)
 		AND ($4 = '' OR n.country = $4) AND (NOT $5 OR n.author_id = $6)
 		AND ($7 = '' OR n.title ILIKE $7 OR n.dek ILIKE $7 OR ` + newsBodyHas + `)`
@@ -787,6 +794,8 @@ func (a *App) NewsDeskList(ctx context.Context, d NewsDesk, f NewsDeskFilter) (*
 		where += ` AND ` + mineSQL
 	case "review_me":
 		where += ` AND ` + reviewSQL
+	case "ops_me":
+		where += ` AND ` + opsSQL
 	default:
 		return nil, ErrValidation("unknown view")
 	}
@@ -802,7 +811,8 @@ func (a *App) NewsDeskList(ctx context.Context, d NewsDesk, f NewsDeskFilter) (*
 			n.submitted_at, n.expires_at, n.submits,
 			CASE WHEN n.editing_by <> $6 AND n.editing_at > now() - make_interval(secs => $11) THEN n.editing_by ELSE 0 END,
 			EXISTS (SELECT 1 FROM news_note_reads r JOIN news_notes o ON o.id = r.note_id WHERE o.article_id = n.id AND r.user_id = $6 AND r.read_at IS NULL),
-			n.pending IS NOT NULL AND n.status = 'published', n.pending_review AND n.status = 'published'
+			n.pending IS NOT NULL AND n.status = 'published', n.pending_review AND n.status = 'published',
+			coalesce((SELECT k.name FROM ops_keys k WHERE k.id = n.ops_key_id), ''), n.status = 'published' AND (n.pending->>'ops_key') IS NOT NULL
 		FROM news_articles n JOIN news_sections s ON s.id = n.section_id LEFT JOIN plazas p ON p.id = n.plaza_id
 		WHERE `+where+` AND ($8 OR true) ORDER BY n.updated_at DESC, n.id DESC LIMIT $9 OFFSET $10`, append(args, limit, offset, newsLockFor.Seconds())...)
 	if err != nil {
@@ -813,7 +823,7 @@ func (a *App) NewsDeskList(ctx context.Context, d NewsDesk, f NewsDeskFilter) (*
 		return x, r.Scan(&x.ID, &x.Kind, &x.Status, &x.Title, &x.SectionID, &x.Section, &x.Alert, &x.Scope, &x.Country, &x.Plaza,
 			&x.Weight, &x.Pinned, &x.AuthorID, &x.PublishAt, &x.PublishedAt, &x.RemovedAt, &x.UpdatedAt,
 			&x.Views, &x.Likes, &x.Comments, &x.Shares, &x.Waiting, &x.byline, &x.SubmittedAt, &x.ExpiresAt, &x.Submits, &x.editingBy,
-			&x.Mentioned, &x.Pending, &x.PendingReview)
+			&x.Mentioned, &x.Pending, &x.PendingReview, &x.Ops, &x.OpsPending)
 	})
 	if err != nil {
 		return nil, err
@@ -844,13 +854,14 @@ func (a *App) NewsDeskList(ctx context.Context, d NewsDesk, f NewsDeskFilter) (*
 		}
 	}
 	out.Items = list
-	var mine, review int
+	var mine, review, ops int
 	if err := a.DB.QueryRow(ctx, `SELECT count(*) FILTER (WHERE n.status = 'draft' AND n.author_id = $1),
-			count(*) FILTER (WHERE (n.status = 'review' OR n.pending_review AND n.status = 'published') AND n.author_id IS DISTINCT FROM $1 AND (n.pending->>'asked_by')::bigint IS DISTINCT FROM $1 AND $2)
-		FROM news_articles n`, d.UserID, d.lead()).Scan(&mine, &review); err != nil {
+			count(*) FILTER (WHERE (n.status = 'review' OR n.pending_review AND n.status = 'published') AND n.author_id IS DISTINCT FROM $1 AND (n.pending->>'asked_by')::bigint IS DISTINCT FROM $1 AND $2),
+			count(*) FILTER (WHERE `+newsOpsMineSQL+`)
+		FROM news_articles n`, d.UserID, d.lead()).Scan(&mine, &review, &ops); err != nil {
 		return nil, err
 	}
-	out.Counts["mine"], out.Counts["review_me"] = mine, review
+	out.Counts["mine"], out.Counts["review_me"], out.Counts["ops_me"] = mine, review, ops
 	// the review tab holds the published news whose change waits for a
 	// reviewer too: they are in both lists, and counted in both (review
 	// d70f746 B25…-21)
@@ -1109,6 +1120,9 @@ type NewsDeskArticle struct {
 	Editing *NewsEditing `json:"editing,omitempty"`
 	// UnreadNotes: the notes that @ the one asking, not read yet (§10.1)
 	UnreadNotes int `json:"unread_notes,omitempty"`
+	// Ops: written through the platform's operations API
+	// (docs/OPS_API_DESIGN.md YY72–YY75)
+	Ops *NewsOpsMark `json:"ops,omitempty"`
 }
 
 // mayEdit: an editor changes their own news; one who may review, anyone's (§6.10).
@@ -1203,9 +1217,15 @@ func (a *App) NewsDeskArticleOf(ctx context.Context, d NewsDesk, id int64) (*New
 	if h := n.lockedBy(d.UserID); h != 0 {
 		out.Editing = &NewsEditing{By: a.newsPersonName(ctx, a.DB, h), ByID: h, At: &n.UpdatedAt}
 	}
+	if err := a.newsOpsMarkOf(ctx, out); err != nil {
+		return nil, err
+	}
 	if out.Pending != nil {
 		p := *out.Pending
 		p.By = a.newsPersonName(ctx, a.DB, n.PendingByID)
+		if p.OpsKey != 0 && n.PendingByID == 0 && out.Ops != nil {
+			p.By = out.Ops.PendingKey
+		}
 		out.Pending = &p
 	}
 	out.MayRemove = d.mayEdit(n) && (n.Status == "published" || n.Status == "scheduled")

@@ -45,11 +45,11 @@ var (
 )
 
 // OpsJobKinds are what a batch writes: posts, the directory's entries
-// (ops_directory.go); the news's leads come with their part.
-var OpsJobKinds = []string{"posts", "directory"}
+// (ops_directory.go), the news's leads (ops_news.go).
+var OpsJobKinds = []string{"posts", "directory", "news_leads"}
 
 // opsJobPerms: what a key may do to start a batch of a kind
-var opsJobPerms = map[string]string{"posts": "post", "directory": "directory"}
+var opsJobPerms = map[string]string{"posts": "post", "directory": "directory", "news_leads": "news"}
 
 // OpsSpread lays a batch's items out evenly between two times (YY40).
 type OpsSpread struct {
@@ -57,13 +57,15 @@ type OpsSpread struct {
 	To   time.Time `json:"to"`
 }
 
-// OpsJobIn is a batch as asked for: its items posts, or the directory's
-// entries (Entries) for kind directory.
+// OpsJobIn is a batch as asked for: its items posts, the directory's
+// entries (Entries) for kind directory, the news's leads (Leads) for kind
+// news_leads.
 type OpsJobIn struct {
-	Kind         string      `json:"kind"`
-	Items        []OpsPostIn `json:"items"`
-	Entries      []OpsYpIn   `json:"-"`
-	ValidateOnly bool        `json:"validate_only"`
+	Kind         string          `json:"kind"`
+	Items        []OpsPostIn     `json:"items"`
+	Entries      []OpsYpIn       `json:"-"`
+	Leads        []OpsNewsLeadIn `json:"-"`
+	ValidateOnly bool            `json:"validate_only"`
 	// PublishAt: every item at that time, but one that names its own
 	PublishAt *time.Time `json:"publish_at"`
 	Spread    *OpsSpread `json:"spread"`
@@ -84,8 +86,11 @@ func (in *OpsJobIn) UnmarshalJSON(b []byte) error {
 	if len(raw.Items) == 0 || string(raw.Items) == "null" {
 		return nil
 	}
-	if in.Kind == "directory" {
+	switch in.Kind {
+	case "directory":
 		return json.Unmarshal(raw.Items, &in.Entries)
+	case "news_leads":
+		return json.Unmarshal(raw.Items, &in.Leads)
 	}
 	return json.Unmarshal(raw.Items, &in.Items)
 }
@@ -96,6 +101,9 @@ func ParseOpsJobFile(r io.Reader) ([]OpsPostIn, error) { return parseOpsLines[Op
 
 // ParseOpsYpFile reads a JSONL file of the directory's entries.
 func ParseOpsYpFile(r io.Reader) ([]OpsYpIn, error) { return parseOpsLines[OpsYpIn](r) }
+
+// ParseOpsLeadFile reads a JSONL file of the news's leads.
+func ParseOpsLeadFile(r io.Reader) ([]OpsNewsLeadIn, error) { return parseOpsLines[OpsNewsLeadIn](r) }
 
 func parseOpsLines[T any](r io.Reader) ([]T, error) {
 	sc := bufio.NewScanner(r)
@@ -141,6 +149,8 @@ type OpsJob struct {
 	CreatedAt    time.Time      `json:"created_at"`
 	StartedAt    *time.Time     `json:"started_at,omitempty"`
 	FinishedAt   *time.Time     `json:"finished_at,omitempty"`
+	// pool: the leads of the last two days, for a turn of a batch of leads
+	pool *newsLeadPool
 }
 
 // OpsJobItem is one item and what came of it.
@@ -149,8 +159,10 @@ type OpsJobItem struct {
 	Ref    string `json:"ref,omitempty"`
 	Status string `json:"status"`
 	PostID *int64 `json:"post_id,omitempty"`
-	// EntryID, Code: the directory's entry an item put in
+	// EntryID, Code: the directory's entry an item put in; LeadID: the
+	// inbox's lead a lead went in, Code new or joined (one it had)
 	EntryID   *int64         `json:"entry_id,omitempty"`
+	LeadID    *int64         `json:"lead_id,omitempty"`
 	Code      string         `json:"code,omitempty"`
 	PublishAt *time.Time     `json:"publish_at,omitempty"`
 	Error     map[string]any `json:"error,omitempty"`
@@ -186,7 +198,7 @@ func (a *App) OpsCreateJob(ctx context.Context, key *OpsKey, in OpsJobIn, fromFi
 		in.Kind = "posts"
 	}
 	if !slices.Contains(OpsJobKinds, in.Kind) {
-		return nil, OpenFieldError("kind", "posts or directory")
+		return nil, OpenFieldError("kind", "posts, directory or news_leads")
 	}
 	if p := opsJobPerms[in.Kind]; !key.Can(p) {
 		return nil, ErrD(http.StatusForbidden, "KEY_NOT_ALLOWED", "this key may not do this", map[string]any{"perm": p})
@@ -196,14 +208,14 @@ func (a *App) OpsCreateJob(ctx context.Context, key *OpsKey, in OpsJobIn, fromFi
 		most = OpsJobFileMax
 	}
 	n := len(in.Items)
-	if in.Kind == "directory" {
-		n = len(in.Entries)
+	if in.Kind == "directory" || in.Kind == "news_leads" {
+		n = len(in.Entries) + len(in.Leads)
 		if len(in.Items) > 0 {
-			return nil, OpenFieldError("items", "the directory's entries")
+			return nil, OpenFieldError("items", "the items of the kind")
 		}
-		// put in as the worker comes to them: never at a time (YY61)
+		// put in as the worker comes to them: never at a time (YY61, YY71)
 		if in.PublishAt != nil || in.Spread != nil {
-			return nil, OpenFieldError("spread", "the directory's entries are put in as the batch goes")
+			return nil, OpenFieldError("spread", "the entries and the leads go in as the batch goes")
 		}
 	}
 	if n == 0 || n > most {
@@ -276,6 +288,10 @@ func (a *App) OpsCreateJob(ctx context.Context, key *OpsKey, in OpsJobIn, fromFi
 			b, _ := json.Marshal(it)
 			rows = append(rows, []any{id, i, strings.TrimSpace(it.Ref), b})
 		}
+		for i, it := range in.Leads {
+			b, _ := json.Marshal(it)
+			rows = append(rows, []any{id, i, "", b})
+		}
 		if _, err := tx.CopyFrom(ctx, pgx.Identifier{"ops_job_items"}, []string{"job_id", "seq", "ref", "input"}, pgx.CopyFromRows(rows)); err != nil {
 			return err
 		}
@@ -326,7 +342,8 @@ func (a *App) OpsJobs(ctx context.Context, key *OpsKey, offset int) ([]*OpsJob, 
 
 // OpsJobItems lists a batch's items in order, of one result when asked.
 func (a *App) OpsJobItems(ctx context.Context, key *OpsKey, id int64, status string, offset int) ([]OpsJobItem, bool, error) {
-	if _, err := a.OpsJobOf(ctx, key, id); err != nil {
+	j, err := a.OpsJobOf(ctx, key, id)
+	if err != nil {
 		return nil, false, err
 	}
 	if status != "" && !slices.Contains(OpsJobItemStatuses, status) {
@@ -334,11 +351,14 @@ func (a *App) OpsJobItems(ctx context.Context, key *OpsKey, id int64, status str
 	}
 	const page = 200
 	out := []OpsJobItem{}
-	err := rowsEach(ctx, a.DB, `SELECT seq, ref, status, post_id, object_id, code, publish_at, error, at FROM ops_job_items
+	err = rowsEach(ctx, a.DB, `SELECT seq, ref, status, post_id, object_id, code, publish_at, error, at FROM ops_job_items
 		WHERE job_id=$1 AND ($2 = '' OR status = $2) ORDER BY seq LIMIT $3 OFFSET $4`, []any{id, status, page + 1, max(offset, 0)},
 		func(r pgx.Rows) error {
 			var x OpsJobItem
 			err := r.Scan(&x.Seq, &x.Ref, &x.Status, &x.PostID, &x.EntryID, &x.Code, &x.PublishAt, &x.Error, &x.At)
+			if j.Kind == "news_leads" {
+				x.LeadID, x.EntryID = x.EntryID, nil
+			}
 			out = append(out, x)
 			return err
 		})
@@ -515,8 +535,11 @@ func opsErrJSON(e *Error) []byte {
 // opsJobItem writes one item, or checks it, and keeps what came of it. Only
 // our own trouble (the database) is returned.
 func (a *App) opsJobItem(ctx context.Context, key *OpsKey, j *OpsJob, it opsJobItemRow) error {
-	if j.Kind == "directory" {
+	switch j.Kind {
+	case "directory":
 		return a.opsJobYpItem(ctx, key, j, it)
+	case "news_leads":
+		return a.opsJobLeadItem(ctx, key, j, it)
 	}
 	var in OpsPostIn
 	if err := json.Unmarshal(it.input, &in); err != nil {
@@ -630,6 +653,31 @@ func (a *App) opsJobYpItem(ctx context.Context, key *OpsKey, j *OpsJob, it opsJo
 	}
 	_, err = a.DB.Exec(ctx, `UPDATE ops_job_items SET status=$3, object_id=$4, code=$5, at=now() WHERE job_id=$1 AND seq=$2`,
 		j.ID, it.seq, status, saved.ID, saved.Code)
+	return err
+}
+
+// opsJobLeadItem pushes one of the news's leads, or checks it: one whose
+// address the inbox has is a duplicate.
+func (a *App) opsJobLeadItem(ctx context.Context, key *OpsKey, j *OpsJob, it opsJobItemRow) error {
+	var in OpsNewsLeadIn
+	if err := json.Unmarshal(it.input, &in); err != nil {
+		return a.opsItemDone(ctx, j.ID, it.seq, "refused", nil, nil, opsErrJSON(ErrValidation("the item is not a lead")), "", "")
+	}
+	if j.ValidateOnly {
+		return a.opsItemResult(ctx, j.ID, it.seq, a.opsCheckLead(ctx, in), "valid", nil, nil, "", "")
+	}
+	if j.pool == nil {
+		var err error
+		if j.pool, err = a.newsLeadPool(ctx, a.DB); err != nil {
+			return err
+		}
+	}
+	out, err := a.opsPushLead(ctx, key, in, j.pool)
+	if err != nil {
+		return a.opsItemResult(ctx, j.ID, it.seq, err, "", nil, nil, "", "")
+	}
+	_, err = a.DB.Exec(ctx, `UPDATE ops_job_items SET status='ok', object_id=$3, code=$4, at=now() WHERE job_id=$1 AND seq=$2`,
+		j.ID, it.seq, out.LeadID, out.Status)
 	return err
 }
 
