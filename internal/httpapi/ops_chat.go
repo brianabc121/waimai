@@ -23,6 +23,7 @@ func (s *Server) opsChatRoutes(g *gin.RouterGroup) {
 	s.opsHandle(g, "POST", "/store-chats", classWrite, "chat", "Write to a store as an account (as, store: its page, body; ai=true when a model wrote it)", s.opsStartStoreChat)
 	s.opsHandle(g, "GET", "/store-chats/:id/messages", classRead, "chat", "A chat with a store and its messages (before= older ones); reading it reads what the store wrote", s.opsStoreChatMessages)
 	s.opsHandle(g, "POST", "/store-chats/:id/messages", classWrite, "chat", "Write in a chat with a store as its account", s.opsSendStoreChat)
+	s.opsSupportRoutes(g)
 }
 
 func (s *Server) opsStoreChats(c *gin.Context) {
@@ -244,6 +245,7 @@ func (s *Server) opsChatAdminRoutes(admin *gin.RouterGroup) {
 	admin.GET("/ops/chats/:tid", s.adminOpsChat)
 	admin.POST("/ops/chats/:tid/messages", s.adminOpsChatSend)
 	admin.POST("/ops/chats/:tid/handback", s.adminOpsChatHandback)
+	admin.POST("/ops/support/:tid/handback", s.adminSupportHandback)
 }
 
 func (s *Server) adminOpsChats(c *gin.Context) {
@@ -279,4 +281,61 @@ func (s *Server) adminOpsChatHandback(c *gin.Context) {
 		return
 	}
 	ok(c, s.App.AdminOpsChatHandback(c, adminActor(c), id))
+}
+
+// ---- 平台客服由程序接着回 (app/ops_support.go, YY49, YY50) ----
+
+func (s *Server) opsSupportRoutes(g *gin.RouterGroup) {
+	s.opsHandle(g, "GET", "/support/threads", classRead, "support", "The platform's support conversations, newest first; status=open|resolved|all, unread=1, human=yes|no", s.opsSupportThreads)
+	s.opsHandle(g, "GET", "/support/threads/:id/messages", classRead, "support", "A support conversation and its messages (before= older ones); reading it reads them while the key has it", s.opsSupportMessages)
+	s.opsHandle(g, "POST", "/support/threads/:id/messages", classWrite, "support", "Answer as the platform (body; ai=true when a model wrote it)", s.opsSupportSend)
+	s.opsHandle(g, "POST", "/support/threads/:id/handoff", classWrite, "support", "Give a support conversation to the platform's people: the key reads it only from then on", s.opsSupportHandoff)
+}
+
+func (s *Server) opsSupportThreads(c *gin.Context) {
+	l, more, err := s.App.OpsSupportThreads(c, app.OpsSupportFilter{Status: c.Query("status"), Unread: c.Query("unread") == "1" || c.Query("unread") == "true",
+		Human: c.Query("human"), Offset: int(queryInt(c, "offset"))})
+	reply(c, gin.H{"threads": l, "more": more}, err)
+}
+
+func (s *Server) opsSupportMessages(c *gin.Context) {
+	id, ok := idParam(c, "id")
+	if !ok {
+		return
+	}
+	v, err := s.App.OpsSupportOf(c, id, queryInt(c, "before"))
+	reply(c, v, err)
+}
+
+func (s *Server) opsSupportSend(c *gin.Context) {
+	id, ok := idParam(c, "id")
+	if !ok {
+		return
+	}
+	var in app.OpsSupportIn
+	if !bind(c, &in) {
+		return
+	}
+	out, err := s.App.OpsSupportSend(c, opsKeyOf(c), id, in)
+	if err != nil {
+		fail(c, err)
+		return
+	}
+	c.JSON(http.StatusCreated, out)
+}
+
+func (s *Server) opsSupportHandoff(c *gin.Context) {
+	id, found := idParam(c, "id")
+	if !found {
+		return
+	}
+	ok(c, s.App.OpsSupportHandoff(c, opsKeyOf(c), id))
+}
+
+func (s *Server) adminSupportHandback(c *gin.Context) {
+	id, found := idParam(c, "tid")
+	if !found {
+		return
+	}
+	ok(c, s.App.AdminSupportHandback(c, adminActor(c), id))
 }

@@ -17,7 +17,7 @@ import (
 // the key's own secret, tried for three days (YY10).
 
 // OpsCallbackTypes are what an ops key's address hears.
-var OpsCallbackTypes = []string{"ops.job.finished", "ops.content.decided", "ops.chat.message"}
+var OpsCallbackTypes = []string{"ops.job.finished", "ops.content.decided", "ops.chat.message", "support.message"}
 
 // OpsCallbackHours is how long a callback is tried (YY10: three days).
 const OpsCallbackHours = 72

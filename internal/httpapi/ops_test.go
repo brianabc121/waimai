@@ -463,3 +463,62 @@ func TestOpsStoreChatAPI(t *testing.T) {
 	oc.want(404, "CHAT_NOT_FOUND", "GET", "/store-chats/999999999999/messages", nil)
 	oc.want(404, "CHAT_NOT_FOUND", "POST", "/store-chats/999999999999/messages", map[string]any{"body": "你好"}, "Idempotency-Key", uniq("i"))
 }
+
+// 平台客服由程序接着回 (YY49, YY50): a key with "support" reads and answers
+// as the platform; the customer's page shows the answer as the platform's,
+// the AI one marked; an administrator answering takes the conversation.
+func TestOpsSupportAPI(t *testing.T) {
+	opsFastWrites(t)
+	admin := opsAdminClient(t)
+	me := newClient(t)
+	out := admin.want(201, "", "POST", "/admin/ops/keys", map[string]any{"name": uniq("客服"), "perms": []string{"support"},
+		"allowed_ips": []string{me.ip}, "password": "password1"})
+	kid := int64(out["key"].(map[string]any)["id"].(float64))
+	t.Cleanup(func() {
+		_, _ = a.DB.Exec(context.Background(), `UPDATE ops_keys SET revoked_at = coalesce(revoked_at, now()) WHERE id=$1`, kid)
+	})
+	oc := &opsCall{t: t, ip: me.ip, token: out["token"].(string)}
+	cust := verifiedCustomer(t)
+	cid := int64(cust.want(200, "", "GET", "/customer/me", nil)["id"].(float64))
+	cIM := fmt.Sprintf("c_%d", cid)
+	if why := say(t, cIM, "p_1", uniq("退款"), 0); why != "" {
+		t.Fatalf("the customer writes: %q", why)
+	}
+	var tid int64
+	if err := a.DB.QueryRow(context.Background(), `SELECT id FROM support_threads WHERE party=$1`, cIM).Scan(&tid); err != nil {
+		t.Fatal(err)
+	}
+	path := fmt.Sprintf("/support/threads/%d", tid)
+	_, got := oc.want(200, "", "GET", "/support/threads?unread=1", nil)
+	found := false
+	for _, x := range got["threads"].([]any) {
+		found = found || int64(x.(map[string]any)["id"].(float64)) == tid
+	}
+	if !found {
+		t.Fatalf("the key's list: %v", got)
+	}
+	oc.want(422, "VALIDATION", "GET", "/support/threads?status=x", nil)
+	if _, v := oc.want(200, "", "GET", path+"/messages", nil); v["can_write"] != true || len(v["messages"].([]any)) != 1 {
+		t.Fatalf("the key reads it: %v", v)
+	}
+	oc.want(201, "", "POST", path+"/messages", map[string]any{"body": uniq("三个工作日到账"), "ai": true}, "Idempotency-Key", uniq("i"))
+	s := cust.want(200, "", "GET", "/customer/support", nil)
+	if s["unread"].(float64) != 1 {
+		t.Fatalf("the customer has the answer: %v", s)
+	}
+	oc.want(404, "THREAD_NOT_FOUND", "POST", "/support/threads/999999999999/messages", map[string]any{"body": "你好"}, "Idempotency-Key", uniq("i"))
+
+	// an administrator answers: the key only reads it; handed back, it writes
+	adminID := int64(admin.want(200, "", "GET", "/auth/me", nil)["id"].(float64))
+	if why := say(t, "p_1", cIM, uniq("我是客服"), adminID); why != "" {
+		t.Fatalf("the administrator answers: %q", why)
+	}
+	if _, v := oc.want(200, "", "GET", path+"/messages", nil); v["can_write"] != false {
+		t.Fatalf("the people's now: %v", v)
+	}
+	oc.want(409, "SUPPORT_HUMAN", "POST", path+"/messages", map[string]any{"body": uniq("你好")}, "Idempotency-Key", uniq("i"))
+	admin.want(200, "", "POST", fmt.Sprintf("/admin/ops/support/%d/handback", tid), nil)
+	oc.want(201, "", "POST", path+"/messages", map[string]any{"body": uniq("你好")}, "Idempotency-Key", uniq("i"))
+	oc.want(200, "", "POST", path+"/handoff", nil, "Idempotency-Key", uniq("i"))
+	oc.want(409, "SUPPORT_HUMAN", "POST", path+"/messages", map[string]any{"body": uniq("你好")}, "Idempotency-Key", uniq("i"))
+}

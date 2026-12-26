@@ -355,6 +355,10 @@ func (a *App) supportKeep(ctx context.Context, h ChatIn) (read int64, err error)
 		if err != nil {
 			return err
 		}
+		// a program answering for the platform (ops_support.go)
+		if err := supportAPIHeard(ctx, tx, m, threadID, msgID); err != nil {
+			return err
+		}
 		unread := `platform_unread = platform_unread + 1,
 			party_unread = 0, party_read_id = $7, resolved_at = NULL, resolved_by = NULL`
 		if gate.Quiet {
@@ -975,7 +979,7 @@ func (a *App) AdminResolveSupport(ctx context.Context, actor AdminActor, party s
 	return a.inTx(ctx, func(tx pgx.Tx) error {
 		var id int64
 		err := tx.QueryRow(ctx, `UPDATE support_threads SET resolved_at = CASE WHEN $2 THEN now() END,
-			resolved_by = CASE WHEN $2 THEN $3::bigint END WHERE party=$1 RETURNING id`, party, resolved, actor.ID).Scan(&id)
+			resolved_by = CASE WHEN $2 THEN $3::bigint END`+supportResolvedBack+` WHERE party=$1 RETURNING id`, party, resolved, actor.ID).Scan(&id)
 		if isNoRows(err) {
 			return ErrNotFound
 		}
