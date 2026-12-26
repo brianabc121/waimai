@@ -73,3 +73,72 @@ func TestOverlay(t *testing.T) {
 		t.Fatal("alike")
 	}
 }
+
+// The platform's own tips and calendar (§12.9): its tip is served with what
+// it says, a paused one is not, its id is known by IsTipIn; the calendar is
+// the platform's when it changed it, and its greetings come with the texts.
+func TestOverlayTips(t *testing.T) {
+	hols, err := Holidays()
+	if err != nil || len(hols) < 6 {
+		t.Fatalf("the files' holidays: %d %v", len(hols), err)
+	}
+	eid := slices.IndexFunc(hols, func(h Holiday) bool { return h.ID == "h.eid" })
+	if eid < 0 || !slices.Contains(hols[eid].Countries, "MY") || len(hols[0].Countries) != 0 {
+		t.Fatal("eid in its countries, the new year everywhere")
+	}
+	id := PlatformTipID("merchant", 5)
+	if id != "t.m.pf.5" || PlatformTipKey(5) != "fh.tip.pf.5" {
+		t.Fatal(id)
+	}
+	if s, n := PlatformTipN(id); s != "merchant" || n != 5 {
+		t.Fatal("the tip by its id")
+	}
+	if s, n := PlatformTipN("t.m.menu.import"); s != "" || n != 0 {
+		t.Fatal("a file's tip is not the platform's")
+	}
+	mine := Tip{ID: id, Kind: TNews, Text: PlatformTipKey(5), Go: "m.p.menu", From: "2026-12-25", Until: "2027-01-31", For: &For{Kinds: []string{"services"}}}
+	quiet := Tip{ID: PlatformTipID("merchant", 6), Kind: TTrick, Text: PlatformTipKey(6)}
+	ov := &Overlay{Version: "9",
+		Tips:     map[string][]Tip{"merchant": {mine, quiet}},
+		Paused:   map[string]bool{quiet.ID: true},
+		Holidays: []Holiday{{ID: "h.spring", Days: []string{"2027-02-06"}, Hat: "party", Text: "fh.hol.spring", Countries: []string{"PH"}}, {ID: PlatformHolidayID(2), Days: []string{"06-12"}, Hat: "party", Text: PlatformHolidayKey(2), Countries: []string{"PH"}}},
+		Texts: map[string]Text{
+			PlatformTipKey(5): {"zh": "预约到店有新的排班表了", "en": "Bookings have a new rota"}, PlatformTipKey(6): {"zh": "停着的"},
+			PlatformHolidayKey(2): {"zh": "独立日快乐！", "en": "Happy Independence Day!"},
+		},
+	}
+	b, _, err := JSONWith(ov, "merchant")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got Served
+	if err := json.Unmarshal(b, &got); err != nil {
+		t.Fatal(err)
+	}
+	at := slices.IndexFunc(got.Tips, func(x Tip) bool { return x.ID == id })
+	if at < 0 || got.Tips[at].Until != "2027-01-31" || got.Tips[at].For == nil || got.Tips[at].For.Kinds[0] != "services" {
+		t.Fatalf("the platform's tip: %+v", got.Tips)
+	}
+	if slices.ContainsFunc(got.Tips, func(x Tip) bool { return x.ID == quiet.ID }) || got.Texts[PlatformTipKey(6)] != nil {
+		t.Fatal("a paused tip is not served, nor what it says")
+	}
+	if got.Texts[PlatformTipKey(5)]["en"] != "Bookings have a new rota" || got.Texts[PlatformHolidayKey(2)]["zh"] != "独立日快乐！" || got.Texts["fh.tip.m.import"] == nil {
+		t.Fatalf("texts: %v", got.Texts[PlatformTipKey(5)])
+	}
+	if len(got.Holidays) != 2 || got.Holidays[0].Countries[0] != "PH" {
+		t.Fatalf("the platform's calendar: %+v", got.Holidays)
+	}
+	if !IsTipIn(ov, id) || IsTip(id) || IsTipIn(nil, id) || !IsTipIn(ov, "t.m.menu.import") {
+		t.Fatal("IsTipIn")
+	}
+	// another side has none of them
+	b, _, _ = JSONWith(ov, "customer")
+	var c Served
+	_ = json.Unmarshal(b, &c)
+	if slices.ContainsFunc(c.Tips, func(x Tip) bool { return x.ID == id }) || c.Texts[PlatformTipKey(5)] != nil || len(c.Holidays) != 2 {
+		t.Fatal("the customer side")
+	}
+	if !HolidayDay("02-29") || !HolidayDay("2027-03-10") || HolidayDay("13-01") || HolidayDay("2027-3-10") {
+		t.Fatal("HolidayDay")
+	}
+}

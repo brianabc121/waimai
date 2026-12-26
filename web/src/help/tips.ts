@@ -8,7 +8,7 @@
 import { reactive } from 'vue'
 import { get, post } from '../api'
 import { customer } from '../customer'
-import { session } from '../session'
+import { session, storeCountry } from '../session'
 import { lastChime } from '../tones'
 import { txt, type Entry } from './catalog'
 import { helper, lookOf, type Prefs, save, said as saidLine, stir, tipPath, visitor } from './helper'
@@ -86,6 +86,9 @@ function holds(c: string, server: string[]): boolean {
   if (TODO[c]) return TODO[c]() > 0
   return server.includes(c)
 }
+// forStore: the platform's tips for some kinds of store only, in those
+// stores (§12.9); reach knows the store
+const forStore = (ts: Tip[]) => ts.filter(t => !t.for?.kinds?.length || !reach(helper.side, { for: t.for }).why)
 const entryOf = (id?: string): Entry | null => id ? helper.cat?.entries.find(e => e.id === id) ?? null : null
 const anchorHere = (name: string) => !!document.querySelector(`[data-help~="${CSS.escape(name)}"]`)
 // samePage: the entry is about the page the person is on (its tab too)
@@ -134,7 +137,7 @@ export function tick(ok: boolean) {
     return
   }
   // the holiday's greeting: the day's first stop, not one of the day's (ZS44)
-  const hol = holidayOf(cat.holidays ?? [], day)
+  const hol = holidayOf(cat.holidays ?? [], day, country())
   if (hol && (!why || why === 'gap' || why === 'day') && localStorage.getItem(HOL) !== day) {
     spoke = true
     try { localStorage.setItem(HOL, day) } catch { /* private mode: once a page then */ }
@@ -152,7 +155,7 @@ export function tick(ok: boolean) {
   }
   const server = helper.side === 'customer' ? helper.prefs.facts ?? [] : helper.side === 'merchant' ? storeFacts() : []
   if (!server) return // asked; the next second
-  const t = pick(cat.tips ?? [], m, {
+  const t = pick(forStore(cat.tips ?? []), m, {
     path: location.pathname, day, holds: c => holds(c, server),
     open: id => { const e = entryOf(id); return !!e && !reach(helper.side, e).why }, there,
   }, now)
@@ -235,12 +238,22 @@ export function toPanel(t: Tip) {
 
 // the hat: a holiday today, on all day for the hippo (ZS42 4.)
 const HOL = 'hm.fh.hol'
-export const hatOn = (day: string): '' | Holiday['hat'] => holidayOf(helper.cat?.holidays ?? [], day)?.hat ?? ''
+export const hatOn = (day: string): '' | Holiday['hat'] => holidayOf(helper.cat?.holidays ?? [], day, country())?.hat ?? ''
+// country: where the person is, for the holidays (§12.9): the customer's as
+// the mall keeps it (web/src/mall.ts: the place picked, else the country the
+// server found), the store's in the back office and the work app
+function country(): string {
+  if (helper.side !== 'customer') return storeCountry()
+  try {
+    const l = JSON.parse(localStorage.getItem('mall_loc') || 'null') as { region?: { country_code?: string } } | null
+    return (l?.region?.country_code || localStorage.getItem('mall_cc') || '').toUpperCase()
+  } catch { return '' }
+}
 
 // news: what is new for this person (ZS30), for the panel's 新功能; the
 // placard when they keep it quiet and have not seen one yet
 const openEntry = (id: string) => { const e = entryOf(id); return !!e && !reach(helper.side, e).why }
-export const newsNow = (): Tip[] => news(helper.cat?.tips ?? [], mine(), localDay(new Date()), openEntry)
+export const newsNow = (): Tip[] => news(forStore(helper.cat?.tips ?? []), mine(), localDay(new Date()), openEntry)
 export function placard(): boolean {
   if (bubble.tip) return bubble.tip.kind === 'news'
   const lim = helper.cat?.tip_limits

@@ -38,7 +38,27 @@ export interface TipRow {
   id: string; side: Side; page: string; kind: string; text: string; go: string; go_title: string; from: string
   shown: number; clicked: number; ok: number; ignored: number; never: number; quieted: number
   paused: boolean; auto: boolean; paused_at?: string; paused_by?: string
+  // the platform wrote it (n: its number), said until that day
+  own: boolean; n?: number; until?: string
 }
+
+// the platform's own tip (docs/HELPER_DESIGN.md §12.9) and what one can pick
+export interface OwnTip {
+  id: number; tip_id: string; side: Side; kind: 'trick' | 'news'; page: string; if: string[]; unless: string[]
+  text: Record<string, string>; go: string; go_title: string; kinds: string[]; from: string; until: string; by: string; updated_at: string
+}
+export interface OwnTipForm {
+  tips: OwnTip[]; pages: { page: string; title: string }[]; conds: string[]; entries: Pick[]; kinds: string[]; langs: string[]
+}
+// a holiday of the calendar: the files' (off, other countries) or the platform's own
+export interface Holiday {
+  id: string; n?: number; own: boolean; days: string[]; hat: string; text: Record<string, string>
+  countries: string[]; file_countries: string[]; set: boolean; off: boolean; next: string; by: string; updated_at?: string
+}
+// countriesOf: what the platform types, "PH, my sg" → ["MY", "PH", "SG"]
+export const countriesOf = (s: string) => [...new Set(s.split(/[\s,，、;]+/).map(x => x.trim().toUpperCase()).filter(Boolean))].sort()
+// daysOf: "01-01, 2027-03-10" → the days as typed
+export const daysOf = (s: string) => [...new Set(s.split(/[\s,，、;]+/).map(x => x.trim()).filter(Boolean))]
 
 // the app's languages by their own names
 export const LANG_NAMES: Record<string, string> = {
@@ -128,4 +148,30 @@ extend({
   'ad.fh.t.pause': ['暂停', 'Pause'], 'ad.fh.t.resume': ['恢复', 'Let go'],
   'ad.fh.t.kind.todo': ['没办完的事', 'To do'], 'ad.fh.t.kind.trick': ['小技巧', 'Trick'], 'ad.fh.t.kind.news': ['新功能', 'New'],
   'ad.fh.t.goes': ['带去：{v}', 'Leads to: {v}'],
+  // the platform's own tips and the holiday calendar (§12.9, 第四批下)
+  'ad.fh.o.new': ['写一条提示', 'Write a tip'], 'ad.fh.o.own': ['平台写的', 'Platform’s'], 'ad.fh.o.until': ['说到 {d}', 'Until {d}'],
+  'ad.fh.o.form': ['平台自己的提示', 'The platform’s own tip'],
+  'ad.fh.o.hint': ['只能挑这一端现成的页面、条件和目录条目；不推销、不报金额。中文最多 40 个字，其他语言空着的保存时自动翻译（配了翻译服务），存好了再看一眼。',
+    'Pick a page, conditions and an entry the side has; no selling, no amounts. At most 40 characters in Chinese; empty languages are translated on save (with a translation service): look them over after.'],
+  'ad.fh.o.side': ['哪一端', 'Side'], 'ad.fh.o.kind': ['种类', 'Kind'],
+  'ad.fh.o.kind_hint.trick': ['这一页的小技巧：人在页面上停下来时说', 'A trick of the page: said when someone stops on it'],
+  'ad.fh.o.kind_hint.news': ['新功能公告：从上线那天起 60 天算新功能，每周最多说一次，面板“新功能”一栏照样看得到', 'News: new for 60 days from its day, said once a week at most, and listed in the panel’s What’s new'],
+  'ad.fh.o.page': ['在哪一页说', 'Said on'], 'ad.fh.o.if': ['都要满足', 'Only when'], 'ad.fh.o.unless': ['有一条就不说', 'Not when'],
+  'ad.fh.o.text': ['说什么', 'What it says'], 'ad.fh.o.go': ['带我去 / 看看在哪 指向', '带我去 / 看看在哪 lead to'], 'ad.fh.o.no_go': ['不带按钮', 'No button'],
+  'ad.fh.o.kinds': ['只给这几种店（不选是都给）', 'Only these stores (none: all)'],
+  'ad.fh.o.from': ['从哪天起', 'From'], 'ad.fh.o.from_news': ['上线日期', 'Launch day'], 'ad.fh.o.to': ['说到哪天（可空）', 'Until (may be empty)'],
+  'ad.fh.o.count': ['{n}/40 字', '{n}/40'],
+  'ad.fh.cond.desktop': ['电脑（宽屏、鼠标）', 'A computer (wide, a mouse)'], 'ad.fh.cond.phone': ['手机（窄屏）', 'A phone (narrow)'],
+  'ad.fh.cond.installed': ['从主屏幕打开的', 'Opened from the home screen'], 'ad.fh.cond.push': ['开了消息提醒', 'Notifications on'],
+  'ad.fh.cond.signed_in': ['登录了', 'Signed in'], 'ad.fh.cond.has:orders': ['下过单', 'Has ordered'], 'ad.fh.cond.used:menu_import': ['这家店批量导入过商品', 'The store imported items'],
+  'ad.fh.h.open': ['节日日历', 'Holiday calendar'],
+  'ad.fh.h.hint': ['节日当天小河马戴上帽子，第一次停下时问候一句（不带链接、不算当天的句数）。按国家：后台按店铺所在国家，顾客端按顾客所在的地方；不填国家是所有国家。',
+    'On the day the hippo wears its hat and greets at the first stop (no link, not one of the day’s). By country: the store’s in the back office, where the customer is on the customer side; no countries: everywhere.'],
+  'ad.fh.h.next': ['下一次', 'Next'], 'ad.fh.h.days': ['日子', 'Days'], 'ad.fh.h.hat': ['帽子', 'Hat'], 'ad.fh.h.greet': ['问候', 'Greeting'],
+  'ad.fh.h.countries': ['国家（两个字母，逗号隔开）', 'Countries (two letters, commas)'], 'ad.fh.h.everywhere': ['所有国家', 'Everywhere'],
+  'ad.fh.h.file': ['代码里带的', 'Built in'], 'ad.fh.h.own': ['平台加的', 'Platform’s'], 'ad.fh.h.off': ['关了', 'Off'], 'ad.fh.h.on': ['开着', 'On'],
+  'ad.fh.h.turn_off': ['关掉', 'Turn off'], 'ad.fh.h.turn_on': ['打开', 'Turn on'], 'ad.fh.h.as_file': ['照代码里的（{v}）', 'As built in ({v})'],
+  'ad.fh.h.changed': ['改过国家', 'Countries changed'], 'ad.fh.h.past': ['都过了', 'All past'],
+  'ad.fh.h.new': ['加一个节日', 'Add a holiday'], 'ad.fh.h.days_hint': ['每年同一天写 MM-DD（12-25），农历这种每年不同的写日期（2027-02-06），逗号隔开', 'Every year MM-DD (12-25); ones that move as dates (2027-02-06); commas between'],
+  'ad.fh.h.hat.santa': ['圣诞帽', 'Santa hat'], 'ad.fh.h.hat.party': ['派对帽', 'Party hat'],
 })

@@ -69,7 +69,7 @@ const before = (await api('GET', '/admin/settings')).items.filter(i => KEYS.incl
 const restore = Object.fromEntries(KEYS.map(k => { const i = before.find(x => x.key === k); return [k, i?.source === 'admin' ? i.value : ''] }))
 await api('PUT', '/admin/settings', { values: { HELPER_CUSTOMER_ON: 'true', HELPER_MERCHANT_ON: 'true', HELPER_WORK_ON: 'true', HELPER_LOOK: 'pet', HELPER_TIPS_ON: 'false', HELPER_TIP_LIMITS: '' } })
 
-let addedWord = ''
+let addedWord = '', ownText = ''
 try {
   // ---- a visitor on a phone ----
   const cust = await open({ width: 390, height: 844 }, true)
@@ -314,6 +314,46 @@ try {
   await shot(admin, 'fh9-tips')
   await firstTip.locator(tid('fh-tip-resume')).click()
   await firstTip.locator(tid('fh-tip-pause')).waitFor()
+  // the platform's own tip (§12.9): picked from the side's pages and entries
+  ownText = '平台小技巧' + String(Date.now()).slice(-5)
+  await admin.click(tid('fh-own-new'))
+  await admin.waitForSelector(`${tid('fh-own-page')} option[value="/merchant/menu"]`, { state: 'attached' })
+  await admin.selectOption(tid('fh-own-page'), '/merchant/menu')
+  await admin.fill(tid('fh-own-text'), ownText + '：拍价目表建商品')
+  await admin.fill(tid('fh-own-find'), '价目表')
+  await admin.locator(tid('fh-own-found')).first().click()
+  await admin.waitForSelector(tid('fh-own-go'))
+  await shot(admin, 'fh9-own')
+  await admin.click(tid('fh-own-save'))
+  const ownRow = admin.locator(tid('fh-tip'), { hasText: ownText })
+  await ownRow.waitFor()
+  const ownID = await ownRow.getAttribute('data-tip')
+  expect(/^t\.m\.pf\.\d+$/.test(ownID), `the platform's tip id: ${ownID}`)
+  let pcat = await (await admin.request.get(BASE + '/api/v1/help/catalog?side=merchant', { headers: HA })).json()
+  const ownTip = pcat.tips.find(x => x.id === ownID)
+  expect(ownTip?.page === '/merchant/menu' && ownTip.go && pcat.texts[ownTip.text]?.zh?.startsWith(ownText), 'served with what it says')
+  admin.once('dialog', d => d.accept())
+  await ownRow.locator(tid('fh-own-drop')).click()
+  await ownRow.waitFor({ state: 'detached' })
+  // the calendar: a holiday of the platform's, today, in the Philippines
+  await admin.click(tid('fh-hol-open'))
+  await admin.waitForSelector(`${tid('fh-hol')}[data-hol="h.eid"]`)
+  await admin.click(tid('fh-hol-new'))
+  const today = new Date().toISOString().slice(5, 10)
+  await admin.fill(tid('fh-hol-days'), today)
+  await admin.fill(tid('fh-hol-zh'), ownText + '节日快乐！')
+  await admin.fill(tid('fh-hol-countries'), 'ph')
+  await admin.click(tid('fh-hol-save'))
+  const holRow = admin.locator(tid('fh-hol'), { hasText: ownText })
+  await holRow.waitFor()
+  await shot(admin, 'fh9-holidays')
+  pcat = await (await admin.request.get(BASE + '/api/v1/help/catalog?side=customer', { headers: HA })).json()
+  const hol = pcat.holidays.find(h => pcat.texts[h.text]?.zh?.startsWith(ownText))
+  expect(hol && hol.countries.join() === 'PH' && hol.days.includes(today), `served in the calendar: ${JSON.stringify(hol)}`)
+  admin.once('dialog', d => d.accept())
+  await holRow.locator(tid('fh-hol-drop')).click()
+  await holRow.waitFor({ state: 'detached' })
+  step('the platform writes its own tip (served with what it says, gone again) and a holiday of its own for one country')
   await admin.click(tid('fh-tab-settings'))
   await admin.waitForSelector(`${tid('fh-on-merchant')}:checked`)
   step('the word taken away again; every tip with its numbers, paused and let go; the switches as they are')
@@ -437,6 +477,10 @@ try {
   // a word left by a run that stopped half way would answer the next run's questions
   if (addedWord) {
     for (const w of (await api('GET', '/admin/helper/added?side=merchant')).words.filter(x => x.word === addedWord)) await api('DELETE', '/admin/helper/words/' + w.id)
+  }
+  if (ownText) {
+    for (const x of (await api('GET', '/admin/helper/own-tips?side=merchant')).tips.filter(x => x.text.zh?.startsWith(ownText))) await api('DELETE', '/admin/helper/own-tips/' + x.id)
+    for (const h of (await api('GET', '/admin/helper/holidays')).holidays.filter(h => h.own && h.text.zh?.startsWith(ownText))) await api('DELETE', '/admin/helper/own-holidays/' + h.n)
   }
 }
 

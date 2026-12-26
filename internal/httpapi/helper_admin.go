@@ -27,6 +27,92 @@ func (s *Server) helperAdminRoutes(admin *gin.RouterGroup) {
 	admin.GET("/helper/tips", s.adminHelperTips)
 	admin.POST("/helper/tips/:tip/pause", s.adminHelperPauseTip)
 	admin.POST("/helper/tips/:tip/resume", s.adminHelperPauseTip)
+	// the platform's own tips and the holiday calendar (§12.9, 第四批下)
+	admin.GET("/helper/own-tips", s.adminHelperOwnTips)
+	admin.POST("/helper/own-tips", s.adminHelperSaveOwnTip)
+	admin.PUT("/helper/own-tips/:id", s.adminHelperSaveOwnTip)
+	admin.DELETE("/helper/own-tips/:id", s.adminHelperDropOwnTip)
+	admin.GET("/helper/holidays", s.adminHelperHolidays)
+	admin.PUT("/helper/holidays/:id", s.adminHelperSetHoliday)
+	admin.POST("/helper/own-holidays", s.adminHelperSaveHoliday)
+	admin.PUT("/helper/own-holidays/:id", s.adminHelperSaveHoliday)
+	admin.DELETE("/helper/own-holidays/:id", s.adminHelperDropHoliday)
+}
+
+func (s *Server) adminHelperOwnTips(c *gin.Context) {
+	out, err := s.App.HelperOwnTipsOf(c, c.Query("side"))
+	if err != nil {
+		fail(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, out)
+}
+
+func (s *Server) adminHelperSaveOwnTip(c *gin.Context) {
+	id, okID := optID(c, "id")
+	if !okID {
+		return
+	}
+	var in app.HelperOwnTipIn
+	if !bind(c, &in) {
+		return
+	}
+	out, err := s.App.HelperSaveOwnTip(c, currentUser(c).ID, id, in)
+	if err != nil {
+		fail(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, out)
+}
+
+func (s *Server) adminHelperDropOwnTip(c *gin.Context) {
+	id, okID := idParam(c, "id")
+	if !okID {
+		return
+	}
+	ok(c, s.App.HelperDropOwnTip(c, id))
+}
+
+func (s *Server) adminHelperHolidays(c *gin.Context) {
+	out, err := s.App.HelperHolidays(c)
+	if err != nil {
+		fail(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, out)
+}
+
+func (s *Server) adminHelperSetHoliday(c *gin.Context) {
+	var in app.HelperHolidaySetIn
+	if !bind(c, &in) {
+		return
+	}
+	ok(c, s.App.HelperSetHoliday(c, currentUser(c).ID, c.Param("id"), in))
+}
+
+func (s *Server) adminHelperSaveHoliday(c *gin.Context) {
+	id, okID := optID(c, "id")
+	if !okID {
+		return
+	}
+	var in app.HelperHolidayIn
+	if !bind(c, &in) {
+		return
+	}
+	out, err := s.App.HelperSaveHoliday(c, currentUser(c).ID, id, in)
+	if err != nil {
+		fail(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, out)
+}
+
+func (s *Server) adminHelperDropHoliday(c *gin.Context) {
+	id, okID := idParam(c, "id")
+	if !okID {
+		return
+	}
+	ok(c, s.App.HelperDropHoliday(c, id))
 }
 
 func helperDaysOf(c *gin.Context) int {

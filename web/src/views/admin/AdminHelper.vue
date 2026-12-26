@@ -4,15 +4,19 @@
 // alike ones the helper did not find together, to make a word, an answer or
 // a "没有" of; 最难找的地方 is what people had to ask for most; 同义词和答案
 // is what the platform added (ZS28); 设置 and 提示 are the HELPER_* keys of
-// /admin/settings, and how each tip does (ZS47). Nothing here is money.
+// /admin/settings, and how each tip does (ZS47); 提示 also has the
+// platform's own tips and its holiday calendar (§12.9, 第四批下: HelperOwnTip,
+// HelperHolidays). Nothing here is money.
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { del, get, post, put } from '../../api'
 import { t } from '../../i18n'
 import { usd } from './aiUsage'
 import { fmtDateTime } from './util'
+import HelperHolidays from './HelperHolidays.vue'
+import HelperOwnTip from './HelperOwnTip.vue'
 import {
   ASK_KEYS, SIDES, TIP_KEYS, askLimits, askLimitsText, langName, pct, tipLimits, tipLimitsText, wordsOf,
-  type Added, type AskLimits, type Card, type Hard, type Miss, type Overview, type Pick, type Side, type TipLimits, type TipRow,
+  type Added, type AskLimits, type Card, type Hard, type Miss, type OwnTip, type OwnTipForm, type Overview, type Pick, type Side, type TipLimits, type TipRow,
 } from './helperAdmin'
 
 type Tab = 'overview' | 'misses' | 'hard' | 'added' | 'settings' | 'tips'
@@ -157,6 +161,22 @@ const loadTips = () => run(async () => {
   tips.value = r.items; rules.value = r.rules
 })
 const pauseTip = (x: TipRow, paused: boolean) => run(() => post(`/admin/helper/tips/${encodeURIComponent(x.id)}/${paused ? 'pause' : 'resume'}`), '').then(loadTips)
+// the platform's own tips (§12.9): the form, a change of one, gone
+const ownForm = ref<{ edit: OwnTip | null } | null>(null)
+const holOpen = ref(false)
+function newOwn() { ownForm.value = { edit: null }; window.scrollTo({ top: 0 }) }
+async function editOwn(x: TipRow) {
+  const r = await run(() => get<OwnTipForm>(`/admin/helper/own-tips?side=${x.side}`))
+  const tip = r?.tips.find(o => o.id === x.n)
+  if (tip) ownForm.value = { edit: tip }
+}
+function ownDone(saved: boolean) {
+  ownForm.value = null
+  if (saved) { note.value = t('ad.fh.a.saved'); void loadTips() }
+}
+async function dropOwn(x: TipRow) {
+  if (confirm(t('ad.fh.a.delete_q'))) await run(() => del(`/admin/helper/own-tips/${x.n}`), t('ad.fh.a.saved')).then(loadTips)
+}
 
 function load() {
   switch (tab.value) {
@@ -399,6 +419,12 @@ const sideName = (s: string) => t('ad.fh.side.' + s)
           </table></div>
         <div class="row"><button class="btn primary" :disabled="busy" data-testid="fh-tips-save" @click="saveSettings(['HELPER_TIPS_ON', 'HELPER_TIP_LIMITS'])">{{ t('save') }}</button></div>
       </div>
+      <div class="row wrap">
+        <button class="btn" :disabled="!!ownForm" data-testid="fh-own-new" @click="newOwn">{{ t('ad.fh.o.new') }}</button>
+        <button class="btn" :class="{ on: holOpen }" data-testid="fh-hol-open" @click="holOpen = !holOpen">{{ t('ad.fh.h.open') }}</button>
+      </div>
+      <HelperOwnTip v-if="ownForm" :key="ownForm.edit?.id ?? 'new'" :edit="ownForm.edit" :side="side || 'merchant'" @done="ownDone" />
+      <HelperHolidays v-if="holOpen" @note="note = $event" />
       <p class="muted small">{{ t('ad.fh.t.rules', { n: rules.shown, p: Math.round(rules.ignored * 100) + '%' }) }}</p>
       <div class="card flush">
         <table class="data" data-testid="fh-tips">
@@ -406,7 +432,8 @@ const sideName = (s: string) => t('ad.fh.side.' + s)
             <th class="right">{{ t('ad.fh.t.ignored') }}</th><th class="right">{{ t('ad.fh.t.never') }}</th><th class="right">{{ t('ad.fh.t.quieted') }}</th><th class="right">{{ t('ad.fh.t.rate') }}</th><th></th></tr></thead>
           <tbody>
             <tr v-for="x in tips" :key="x.id" :class="{ 'fh-auto-paused': x.auto }" data-testid="fh-tip" :data-tip="x.id">
-              <td><div>{{ x.text }}</div><div class="muted small">{{ sideName(x.side) }} · {{ t('ad.fh.t.kind.' + x.kind) }} · {{ x.page || t('ad.fh.t.any_page') }}<template v-if="x.go_title"> · {{ t('ad.fh.t.goes', { v: x.go_title }) }}</template></div></td>
+              <td><div><span v-if="x.own" class="fh-chip on">{{ t('ad.fh.o.own') }}</span> {{ x.text }}</div><div class="muted small">{{ sideName(x.side) }} · {{ t('ad.fh.t.kind.' + x.kind) }} · {{ x.page || t('ad.fh.t.any_page') }}<template v-if="x.go_title"> · {{ t('ad.fh.t.goes', { v: x.go_title }) }}</template><template v-if="x.until"> · {{ t('ad.fh.o.until', { d: x.until }) }}</template></div>
+                <div v-if="x.own" class="row small"><button class="btn small" data-testid="fh-own-edit" @click="editOwn(x)">{{ t('edit') }}</button><button class="btn small link" data-testid="fh-own-drop" @click="dropOwn(x)">{{ t('delete') }}</button></div></td>
               <td class="right">{{ x.shown }}</td><td class="right">{{ x.clicked }}</td><td class="right">{{ x.ok }}</td><td class="right">{{ x.ignored }}</td>
               <td class="right">{{ x.never }}</td><td class="right">{{ x.quieted }}</td><td class="right">{{ pct(x.ignored, x.shown) }}</td>
               <td class="nowrap"><span class="fh-chip" :class="{ down: x.auto, none: x.paused && !x.auto }">{{ x.auto ? t('ad.fh.t.auto') : x.paused ? t('ad.fh.t.paused') : t('ad.fh.t.saying') }}</span>
@@ -433,7 +460,7 @@ const sideName = (s: string) => t('ad.fh.side.' + s)
 .fh-chip.none, .fh-chip.down { background: #fde8e3; color: #b3261e; } .fh-chip.support { background: #fff3d6; } .fh-chip.on, .fh-chip.answer { background: #e6f2ea; }
 .fh-chip button.link { padding: 0; min-height: 0; }
 .fh-form { display: grid; gap: 8px; padding: 10px; background: #f8f9fa; border-radius: 10px; }
-.fh-form label { display: grid; gap: 4px; font-size: 13px; }
+.fh-form label { display: grid; gap: 4px; font-size: 13px; } .fh-form label.fh-chip { display: inline-flex; gap: 4px; }
 .fh-card-form { margin-bottom: 12px; }
 .fh-lang { display: grid; grid-template-columns: 90px minmax(0, 1fr) minmax(0, 2fr); gap: 6px; align-items: center; margin-top: 6px; }
 .fh-found { display: grid; gap: 2px; justify-items: start; padding: 4px 0; }

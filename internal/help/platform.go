@@ -25,6 +25,16 @@ type Overlay struct {
 	Entries map[string][]Entry
 	// Paused: the tips not said now (ZS47, or by hand)
 	Paused map[string]bool
+	// Tips: side → the platform's own tips (§12.9), ids PlatformTipID's,
+	// their texts in Texts
+	Tips map[string][]Tip
+	// Holidays: the holidays as served when the platform changed any: the
+	// files' it did not turn off, with its countries, then its own (ids
+	// h.pf.<n>); nil: the files' as they are
+	Holidays []Holiday
+	// Texts: what the platform's tips and holidays say, by the keys they name
+	// (fh.tip.pf.<n>, fh.hol.pf.<n>), in the languages written
+	Texts map[string]Text
 
 	mu     sync.Mutex
 	merged map[string][]Entry
@@ -49,8 +59,32 @@ func PlatformN(side, id string) int64 {
 	return n
 }
 
+// PlatformTipID is the id of the platform's own tip n on a side: t.m.pf.3;
+// PlatformTipKey the key of what it says.
+func PlatformTipID(side string, n int64) string {
+	return "t." + prefix[side] + "pf." + strconv.FormatInt(n, 10)
+}
+func PlatformTipKey(n int64) string { return "fh.tip.pf." + strconv.FormatInt(n, 10) }
+
+// PlatformTipN is the number of a platform's own tip by its id and its side,
+// 0 when it is not one.
+func PlatformTipN(id string) (string, int64) {
+	for _, side := range Sides {
+		if s, ok := strings.CutPrefix(id, "t."+prefix[side]+"pf."); ok {
+			if n, err := strconv.ParseInt(s, 10, 64); err == nil && n > 0 {
+				return side, n
+			}
+		}
+	}
+	return "", 0
+}
+
+// PlatformHolidayID, PlatformHolidayKey: the platform's own holiday n.
+func PlatformHolidayID(n int64) string  { return "h.pf." + strconv.FormatInt(n, 10) }
+func PlatformHolidayKey(n int64) string { return "fh.hol.pf." + strconv.FormatInt(n, 10) }
+
 func (o *Overlay) empty() bool {
-	return o == nil || (len(o.Words) == 0 && len(o.Entries) == 0 && len(o.Paused) == 0)
+	return o == nil || (len(o.Words) == 0 && len(o.Entries) == 0 && len(o.Paused) == 0 && len(o.Tips) == 0 && o.Holidays == nil)
 }
 
 // EntriesIn is a side's entries as served with what the platform added: its
@@ -137,7 +171,7 @@ func JSONWith(o *Overlay, side string) ([]byte, string, error) {
 	if err != nil {
 		return nil, "", err
 	}
-	var tips []Tip
+	tips := []Tip{}
 	if f := tipFiles[side]; f != nil {
 		for _, t := range f.Tips {
 			if !o.Paused[t.ID] {
@@ -145,16 +179,40 @@ func JSONWith(o *Overlay, side string) ([]byte, string, error) {
 			}
 		}
 	}
-	if tips == nil {
-		tips = []Tip{}
+	for _, t := range o.Tips[side] {
+		if !o.Paused[t.ID] {
+			tips = append(tips, t)
+		}
 	}
-	// the texts the files' entries name are the same: only the platform's
-	// entries are added, and they name none (their words are their own)
+	hols := holidays
+	if o.Holidays != nil {
+		hols = o.Holidays
+	}
+	// the texts the files' entries name are the same: the platform's entries
+	// name none (their words are their own); its tips and holidays name
+	// theirs
 	var base Served
 	if err := json.Unmarshal(b, &base); err != nil {
 		return nil, "", fmt.Errorf("help: served %s: %w", side, err)
 	}
-	out, err := json.Marshal(Served{Side: side, Version: v, Entries: es, Tips: tips, Holidays: holidays, Texts: base.Texts})
+	named := base.Texts
+	if len(o.Texts) > 0 {
+		named = make(map[string]Text, len(base.Texts)+len(o.Texts))
+		for k, t := range base.Texts {
+			named[k] = t
+		}
+		for _, t := range tips {
+			if x, ok := o.Texts[t.Text]; ok {
+				named[t.Text] = x
+			}
+		}
+		for _, h := range hols {
+			if x, ok := o.Texts[h.Text]; ok {
+				named[h.Text] = x
+			}
+		}
+	}
+	out, err := json.Marshal(Served{Side: side, Version: v, Entries: es, Tips: tips, Holidays: hols, Texts: named})
 	if err != nil {
 		return nil, "", err
 	}

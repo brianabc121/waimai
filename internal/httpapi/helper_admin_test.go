@@ -239,3 +239,179 @@ func served(t *testing.T, side, tip string) bool {
 	}
 	return false
 }
+
+// TestHelperOwnTips: the platform's own tips and its holiday calendar
+// (§12.9, 第四批下). A tip is picked from what is there (a page, the side's
+// conditions, an entry with a page) and says at most 40 characters in
+// Chinese; it is served with what it says, counted and paused like the
+// files', and gone with its numbers. The files' holidays are turned off or
+// given other countries; the platform's own come with their greeting.
+func TestHelperOwnTips(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	admin := adminClient(t)
+	owner := login(t, f.owner)
+	mark := fmt.Sprintf("qzt%d", 1000+rand.Intn(9000))
+	t.Cleanup(func() {
+		for _, q := range []string{`DELETE FROM helper_tips WHERE text->>'zh' LIKE '%' || $1 || '%'`, `DELETE FROM helper_holidays WHERE text->>'zh' LIKE '%' || $1 || '%'`,
+			`DELETE FROM helper_holiday_set WHERE holiday_id IN ('h.spring', 'h.diwali') AND $1 <> ''`} {
+			if _, err := a.DB.Exec(ctx, q, mark); err != nil {
+				t.Error(err)
+			}
+		}
+		// the next ask reads it again
+		_, _ = a.DB.Exec(ctx, `UPDATE helper_platform SET v = v + 1 WHERE id = 1`)
+	})
+	owner.want(401, "UNAUTHENTICATED", "GET", "/admin/helper/own-tips?side=merchant", nil)
+
+	form := admin.want(200, "", "GET", "/admin/helper/own-tips?side=merchant", nil)
+	if !slices.ContainsFunc(list(form, "pages"), func(x any) bool { return x.(map[string]any)["page"] == "/merchant/menu" }) ||
+		!slices.Contains(list(form, "conds"), any("used:menu_import")) || slices.Contains(list(form, "conds"), any("todo:guide")) ||
+		!slices.ContainsFunc(list(form, "entries"), func(x any) bool { return x.(map[string]any)["id"] == "m.h.import_photo" }) || len(list(form, "kinds")) == 0 {
+		t.Fatalf("what a tip can pick: %v", form)
+	}
+	good := func() map[string]any {
+		return map[string]any{"side": "merchant", "kind": "trick", "page": "/merchant/menu", "unless": []string{"used:menu_import"},
+			"text": map[string]string{"zh": mark + "：价目表拍一张照片就能建好商品", "en": mark + ": snap a price list to add items"}, "go": "m.h.import_photo"}
+	}
+	bad := func(k string, v any) {
+		t.Helper()
+		in := good()
+		in[k] = v
+		admin.want(422, "VALIDATION", "POST", "/admin/helper/own-tips", in)
+	}
+	bad("side", "admin")
+	bad("kind", "todo")
+	bad("page", "/merchant/nowhere")
+	bad("unless", []string{"todo:guide"})
+	bad("if", []string{"has:orders"})
+	bad("text", map[string]string{"en": "no Chinese"})
+	bad("text", map[string]string{"zh": mark + "这一句话写得实在是太长了已经超过了四十个字的上限所以不能保存下来的吧"})
+	bad("text", map[string]string{"zh": mark + "还有{n}步"})
+	bad("go", "m.f.no_perm")
+	bad("go", "m.pf.1")
+	bad("kinds", []string{"rich"})
+	bad("from", "25/12")
+	in := good()
+	in["kind"] = "news"
+	admin.want(422, "VALIDATION", "POST", "/admin/helper/own-tips", in)
+	in["from"], in["until"] = "2027-01-02", "2027-01-01"
+	admin.want(422, "VALIDATION", "POST", "/admin/helper/own-tips", in)
+
+	// written: served with what it says
+	tip := admin.want(200, "", "POST", "/admin/helper/own-tips", good())
+	id := tip["tip_id"].(string)
+	if s, n := help.PlatformTipN(id); s != "merchant" || n == 0 || tip["go_title"] == "" || tip["by"] == "" {
+		t.Fatalf("written: %v", tip)
+	}
+	cat, _ := catalogETag(t, "merchant")
+	var got map[string]any
+	for _, x := range cat["tips"].([]any) {
+		if x.(map[string]any)["id"] == id {
+			got = x.(map[string]any)
+		}
+	}
+	key := got["text"].(string)
+	if got == nil || got["page"] != "/merchant/menu" || got["go"] != "m.h.import_photo" || cat["texts"].(map[string]any)[key].(map[string]any)["en"] != mark+": snap a price list to add items" {
+		t.Fatalf("served: %v", got)
+	}
+	// changed into news for the stores that sell services, until a day
+	ch := good()
+	ch["kind"], ch["from"], ch["until"], ch["kinds"], ch["side"] = "news", "2026-12-25", "2027-02-01", []string{"services"}, "customer"
+	ch2 := admin.want(200, "", "PUT", "/admin/helper/own-tips/"+fmt.Sprint(tip["id"]), ch)
+	if ch2["side"] != "merchant" || ch2["kind"] != "news" || ch2["until"] != "2027-02-01" {
+		t.Fatalf("changed, the side stays: %v", ch2)
+	}
+	cat, _ = catalogETag(t, "merchant")
+	for _, x := range cat["tips"].([]any) {
+		if x.(map[string]any)["id"] == id {
+			got = x.(map[string]any)
+		}
+	}
+	if got["until"] != "2027-02-01" || got["for"].(map[string]any)["kinds"].([]any)[0] != "services" {
+		t.Fatalf("served changed: %v", got)
+	}
+	// counted like the files': a report of it is taken, the tab has it
+	day := time.Now().Format("2006-01-02")
+	owner.want(200, "", "POST", "/help/tips", map[string]any{"tip": id, "outcome": "shown", "day": day})
+	owner.want(200, "", "POST", "/help/tips", map[string]any{"tip": id, "outcome": "clicked", "day": day})
+	owner.want(422, "VALIDATION", "POST", "/help/tips", map[string]any{"tip": "t.m.pf.999999", "outcome": "shown", "day": day})
+	var st map[string]any
+	for _, x := range list(admin.want(200, "", "GET", "/admin/helper/tips?days=1&side=merchant", nil), "items") {
+		if x.(map[string]any)["id"] == id {
+			st = x.(map[string]any)
+		}
+	}
+	if st == nil || st["own"] != true || st["shown"].(float64) != 1 || st["clicked"].(float64) != 1 || st["text"] != mark+"：价目表拍一张照片就能建好商品" {
+		t.Fatalf("counted: %v", st)
+	}
+	admin.want(200, "", "POST", "/admin/helper/tips/"+id+"/pause", nil)
+	if served(t, "merchant", id) {
+		t.Fatal("paused")
+	}
+	// gone, with its numbers
+	admin.want(200, "", "DELETE", "/admin/helper/own-tips/"+fmt.Sprint(tip["id"]), nil)
+	admin.want(404, "NOT_FOUND", "DELETE", "/admin/helper/own-tips/"+fmt.Sprint(tip["id"]), nil)
+	var left int
+	if err := a.DB.QueryRow(ctx, `SELECT (SELECT count(*) FROM helper_tip_daily WHERE tip_id = $1) + (SELECT count(*) FROM helper_tip_paused WHERE tip_id = $1)`, id).Scan(&left); err != nil || left != 0 {
+		t.Fatalf("its numbers: %d %v", left, err)
+	}
+
+	// the calendar
+	hols := func() map[string]map[string]any {
+		out := map[string]map[string]any{}
+		for _, x := range list(admin.want(200, "", "GET", "/admin/helper/holidays", nil), "holidays") {
+			out[x.(map[string]any)["id"].(string)] = x.(map[string]any)
+		}
+		return out
+	}
+	h := hols()
+	if h["h.eid"] == nil || !slices.Contains(h["h.eid"]["countries"].([]any), any("MY")) || h["h.christmas"]["text"].(map[string]any)["zh"] == "" || h["h.spring"]["next"] == "" {
+		t.Fatalf("the files' holidays: %v", h["h.eid"])
+	}
+	admin.want(200, "", "PUT", "/admin/helper/holidays/h.spring", map[string]any{"countries": []string{"ph", "MY"}})
+	admin.want(200, "", "PUT", "/admin/helper/holidays/h.diwali", map[string]any{"off": true})
+	admin.want(422, "VALIDATION", "PUT", "/admin/helper/holidays/h.spring", map[string]any{"countries": []string{"PHL"}})
+	admin.want(404, "NOT_FOUND", "PUT", "/admin/helper/holidays/h.nothing", map[string]any{"off": true})
+	if h = hols(); h["h.spring"]["set"] != true || fmt.Sprint(h["h.spring"]["countries"]) != "[MY PH]" || h["h.diwali"]["off"] != true {
+		t.Fatalf("set: %v %v", h["h.spring"], h["h.diwali"])
+	}
+	bh := func(in map[string]any) {
+		t.Helper()
+		admin.want(422, "VALIDATION", "POST", "/admin/helper/own-holidays", in)
+	}
+	bh(map[string]any{"days": []string{"13-01"}, "hat": "party", "text": map[string]string{"zh": mark}})
+	bh(map[string]any{"days": []string{"06-12"}, "hat": "crown", "text": map[string]string{"zh": mark}})
+	bh(map[string]any{"days": []string{"06-12"}, "hat": "party", "text": map[string]string{"en": mark}})
+	bh(map[string]any{"days": []string{}, "hat": "party", "text": map[string]string{"zh": mark}})
+	own := admin.want(200, "", "POST", "/admin/helper/own-holidays", map[string]any{"days": []string{"06-12", " "}, "hat": "party",
+		"text": map[string]string{"zh": mark + "独立日快乐！", "en": "Happy Independence Day!"}, "countries": []string{"ph"}})
+	oid := own["id"].(string)
+	if own["own"] != true || fmt.Sprint(own["days"]) != "[06-12]" || fmt.Sprint(own["countries"]) != "[PH]" || own["next"] == "" {
+		t.Fatalf("own: %v", own)
+	}
+	cat, _ = catalogETag(t, "customer")
+	var spring, mine map[string]any
+	for _, x := range cat["holidays"].([]any) {
+		switch x.(map[string]any)["id"] {
+		case "h.spring":
+			spring = x.(map[string]any)
+		case oid:
+			mine = x.(map[string]any)
+		case "h.diwali":
+			t.Fatal("diwali is off")
+		}
+	}
+	if spring == nil || fmt.Sprint(spring["countries"]) != "[MY PH]" || mine == nil || cat["texts"].(map[string]any)[mine["text"].(string)].(map[string]any)["zh"] != mark+"独立日快乐！" {
+		t.Fatalf("served calendar: %v %v", spring, mine)
+	}
+	admin.want(200, "", "PUT", "/admin/helper/own-holidays/"+fmt.Sprint(own["n"]), map[string]any{"days": []string{"2027-06-12"}, "hat": "santa", "text": map[string]string{"zh": mark + "独立日快乐！"}})
+	// back to the file's, and the own one gone
+	admin.want(200, "", "PUT", "/admin/helper/holidays/h.spring", map[string]any{})
+	admin.want(200, "", "PUT", "/admin/helper/holidays/h.diwali", map[string]any{})
+	admin.want(200, "", "DELETE", "/admin/helper/own-holidays/"+fmt.Sprint(own["n"]), nil)
+	admin.want(404, "NOT_FOUND", "DELETE", "/admin/helper/own-holidays/"+fmt.Sprint(own["n"]), nil)
+	if h = hols(); h["h.spring"]["set"] == true || h["h.diwali"]["off"] == true || h[oid] != nil {
+		t.Fatalf("back: %v", h["h.spring"])
+	}
+}

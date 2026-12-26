@@ -119,6 +119,13 @@ test('news: sixty days from its day, one a week, the panel’s list and the plac
   assert.equal(unheard(news(tips, h, '2027-01-01', () => true), h).length, 0, 'seen in the panel')
   assert.equal(h.today, m.today, 'seen in the panel is not one of the day’s')
   assert.equal(news(tips, ended(h, 't.m.news.a', 'never', T0), '2027-01-01', () => true).length, 1, '这条别再说 leaves the list')
+  // the platform's own: not after its last day (§12.9)
+  const short = { ...n1, id: 't.m.pf.3', until: '2027-01-10' }
+  assert.equal(isNews(short, '2027-01-10'), true, 'its last day')
+  assert.equal(isNews(short, '2027-01-11'), false, 'over')
+  const trick = { id: 't.m.pf.4', kind: 'trick', text: 'x', until: '2026-12-31' }
+  assert.equal(pick([trick], fresh0(), here('/merchant/menu', { day: '2026-12-31' }), T0)?.id, 't.m.pf.4')
+  assert.equal(pick([trick], fresh0(), here('/merchant/menu', { day: '2027-01-01' }), T0), null, 'not after until')
 })
 
 test('a holiday, a doze, and looking for something (ZS42, ZS29)', () => {
@@ -127,6 +134,11 @@ test('a holiday, a doze, and looking for something (ZS42, ZS29)', () => {
   assert.equal(holidayOf(hs, '2027-12-25')?.id, 'h.christmas', 'every year')
   assert.equal(holidayOf(hs, '2027-02-06')?.id, 'h.spring')
   assert.equal(holidayOf(hs, '2028-02-06'), null, 'a lunar day moves')
+  // by country (§12.9): where it is greeted; nowhere known, only the ones of everywhere
+  const eid = [{ id: 'h.eid', days: ['2027-03-10'], text: 'x', countries: ['MY', 'ID'] }, { id: 'h.pf.2', days: ['03-10'], text: 'y' }]
+  assert.equal(holidayOf(eid, '2027-03-10', 'MY')?.id, 'h.eid')
+  assert.equal(holidayOf(eid, '2027-03-10', 'PH')?.id, 'h.pf.2', 'not in the Philippines')
+  assert.equal(holidayOf(eid, '2027-03-10')?.id, 'h.pf.2', 'no country known')
   const c = { act: T0, page: T0, back: 0 }
   assert.equal(dozing(c, 'customer', T0 + 2 * MIN - 1), false)
   assert.equal(dozing(c, 'customer', T0 + 2 * MIN), true, 'a customer: two minutes')
