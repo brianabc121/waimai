@@ -114,6 +114,43 @@ func TestYellowPagesOverHTTP(t *testing.T) {
 	if one := admin.want(200, "", "GET", fmt.Sprintf("/admin/community/yp/%d", id), nil); one["verified"] != true || one["post"] == nil {
 		t.Fatalf("one: %v", one)
 	}
+	// the platform's own (HY60, HY61): 常用电话 on the first page, an entry it lists
+	if _, err := a.DB.Exec(ctx, `DELETE FROM yp_hotlines WHERE country_code=$1`, cc); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _, _ = a.DB.Exec(context.Background(), `DELETE FROM yp_hotlines WHERE country_code=$1`, cc) })
+	admin.want(422, "VALIDATION", "POST", "/admin/community/yp-hotlines", map[string]any{"country": cc, "names": map[string]string{"en": "Police"}, "phone": "911"})
+	hl := admin.want(200, "", "POST", "/admin/community/yp-hotlines", map[string]any{"country": cc, "names": map[string]string{"zh": "报警", "en": "Police"}, "phone": "911"})
+	hid := int64(hl["id"].(float64))
+	if h := anon.want(200, "", "GET", fmt.Sprintf("/yp/home?plaza=%d", plaza), nil)["hotlines"].([]any); len(h) != 1 || h[0].(map[string]any)["phone"] != "911" {
+		t.Fatalf("常用电话 on the first page: %v", h)
+	}
+	admin.want(200, "", "PUT", fmt.Sprintf("/admin/community/yp-hotlines/%d", hid), map[string]any{"country": cc, "names": map[string]string{"zh": "报警急救"}, "phone": "911"})
+	if h := admin.want(200, "", "POST", fmt.Sprintf("/admin/community/yp-hotlines/%d/check", hid), map[string]any{}); h["due"] == true {
+		t.Fatalf("checked: %v", h)
+	}
+	if l := admin.want(200, "", "GET", "/admin/community/yp-hotlines?country="+cc, nil)["hotlines"].([]any); len(l) != 1 || l[0].(map[string]any)["names"].(map[string]any)["zh"] != "报警急救" {
+		t.Fatalf("the platform's list: %v", l)
+	}
+	admin.want(200, "", "DELETE", fmt.Sprintf("/admin/community/yp-hotlines/%d", hid), nil)
+	org := map[string]any{"kind": "org", "category": "embassy", "name": "测试国使馆 " + uniq("e"), "phones": []string{"+63 2 8231 1033"},
+		"place_mode": "shop", "address": "Roxas Blvd 2330", "at": []float64{lat + 0.005, lng}, "hours": map[string]any{"mode": "24h"}, "langs": []string{"zh"}}
+	pe := admin.want(200, "", "POST", "/admin/community/yp", org)
+	peID := int64(pe["id"].(float64))
+	if p := anon.want(200, "", "GET", "/yp/entries/"+pe["code"].(string), nil); p["by_platform"] != true || p["numbers"] == nil {
+		t.Fatalf("the platform's entry: %v", p)
+	}
+	admin.want(200, "", "POST", fmt.Sprintf("/admin/community/yp/%d/confirm", peID), map[string]any{})
+	org["tagline"] = "领事保护"
+	admin.want(200, "", "PUT", fmt.Sprintf("/admin/community/yp/%d", peID), org)
+	admin.want(403, "YP_NOT_PLATFORM", "PUT", fmt.Sprintf("/admin/community/yp/%d", id), org)
+	if tab := admin.want(200, "", "GET", "/admin/community/yp?tab=platform&q="+pe["code"].(string), nil)["entries"].([]any); len(tab) != 1 ||
+		tab[0].(map[string]any)["tagline"] != "领事保护" {
+		t.Fatalf("the platform's tab: %v", tab)
+	}
+	admin.want(200, "", "DELETE", fmt.Sprintf("/admin/community/yp/%d?note=closed", peID), nil)
+	anon.want(404, "YP_NOT_FOUND", "GET", "/yp/entries/"+pe["code"].(string), nil)
+
 	rules := admin.want(200, "", "GET", "/admin/community/yp-rules", nil)
 	saved := admin.want(200, "", "PUT", "/admin/community/yp-rules", map[string]any{"reveals_day": 40})
 	if saved["reveals_day"].(float64) != 40 || saved["max_own"] != rules["max_own"] {
