@@ -602,11 +602,15 @@ type HouseMine struct {
 	Favs      int        `json:"favs"`
 	Chats     int        `json:"chats"`
 	Reveals   int        `json:"reveals"`
+	// PostID: the post it went to the feed as (FY29), 0 none yet
+	PostID int64 `json:"post_id,omitempty"`
 }
 
 // HouseDetail is a home's page.
 type HouseDetail struct {
 	*HouseCard
+	// CardID: what its card in a chat goes by (FY18); its address is its code
+	CardID    int64           `json:"card_id"`
 	Role      string          `json:"role"`
 	Intro     string          `json:"intro"`
 	Lang      string          `json:"lang,omitempty"`
@@ -695,7 +699,7 @@ func (a *App) houseOf(ctx context.Context, code string, viewer, store int64, at 
 	if err != nil {
 		return nil, err
 	}
-	d := &HouseDetail{HouseCard: card, Role: card.Lister.Role, Furnish: card.furnish, Cook: card.cook, Pets: card.pets, Fees: card.fees, Langs: card.langs}
+	d := &HouseDetail{HouseCard: card, CardID: card.id, Role: card.Lister.Role, Furnish: card.furnish, Cook: card.cook, Pets: card.pets, Fees: card.fees, Langs: card.langs}
 	var status, country, licenseNo string
 	var items, amenities []string
 	var mates, photos, plans, msgrs, renders []byte
@@ -864,6 +868,9 @@ func (a *App) houseOf(ctx context.Context, code string, viewer, store int64, at 
 		mine.Status, mine.ExpiresAt, mine.Talking = status, expires, talking
 		if mine.Flags == nil {
 			mine.Flags = []string{}
+		}
+		if mine.PostID, err = houseFedOf(ctx, a.DB, card.id); err != nil {
+			return nil, err
 		}
 		d.Mine = &mine
 	} else if viewer != 0 {

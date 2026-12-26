@@ -43,7 +43,8 @@ export interface HouseAgentFee { how: string; tenths?: number; amount?: number; 
 export interface HouseFees { assoc: HouseFee; utilities: HouseFee; internet: HouseFee; parking: HouseFee; agent_fee: HouseAgentFee }
 export interface HouseRoommates { people: number; gender: 'any' | 'female' | 'male'; bath: 'own' | 'shared' }
 export interface HouseUpfront { advance: number; deposit: number; agent_fee: number; total: number }
-export interface HouseMine { status: string; flags: string[]; expires_at: string; talking_until?: string; views: number; favs: number; chats: number; reveals: number }
+export interface HouseMine { status: string; flags: string[]; expires_at: string; talking_until?: string; views: number; favs: number; chats: number; reveals: number
+  post_id?: number } // its post in the feed, once sent there (FY29)
 export interface HouseDetail extends HouseCard {
   role: string; intro: string; lang?: string; floor?: number; street?: string; furnish: string; items: string[]; amenities: string[]
   cook: string; pets: string; roommates?: HouseRoommates; fees: HouseFees; upfront_of?: HouseUpfront
@@ -51,6 +52,7 @@ export interface HouseDetail extends HouseCard {
   min_months?: number; view_times?: string; langs: string[]; photos_list: PostPhoto[]; plans_list: PostPhoto[]; videos: PostMedia[]
   point: { lat: number; lng: number; circle_m: number }; prices: { price: number; at: string }[]
   phone: boolean; messengers: string[]; published_at?: string; ended?: string; my_thread?: number; mine?: HouseMine
+  card_id: number // what its card in a chat goes by (FY18)
   area_unit: string; mode: HouseMode
   // a home not built yet (FY16, FY58): the month it is handed over, its license, what it will look like
   handover?: string; presale_no?: HouseLicense; renders: PostPhoto[]
@@ -132,7 +134,8 @@ export const chatHouse = (code: string, body: string, clientId: string) =>
 export const favHouse = (code: string, on: boolean) => put(one(code) + '/fav', { on })
 export const reportHouse = (code: string, reason: string, note: string) => post(one(code) + '/report', { reason, note })
 // a store's page (FY55): its brand's homes out, and its license number
-export interface BrandHomes { homes: HouseCard[]; more: boolean; total: number; store_no?: HouseLicense }
+// seen: the brand's visits of 90 days and what those who went said (FY40)
+export interface BrandHomes { homes: HouseCard[]; more: boolean; total: number; store_no?: HouseLicense; seen?: { viewings: number; said: number; same_pct: number } }
 export const brandHomes = (id: number, offset = 0) => get<BrandHomes>(`/homes/brands/${id}` + query({ ...at(), offset: offset || undefined }))
 export const houseForm = () => get<HouseForm>(`${C}/form` + query(at()))
 export const myHouses = (tab: string) => get<{ homes: MyHouse[] }>(`${C}?tab=${tab}`).then(r => r.homes)
@@ -143,6 +146,9 @@ export const editHouse = (code: string, h: HouseIn) => put<SavedHouse>(`${C}/${e
 export const deleteHouse = (code: string) => del(`${C}/${encodeURIComponent(code)}`)
 export const setHousePhase = (code: string, phase: 'open' | 'talking' | 'done' | 'off') => post(`${C}/${encodeURIComponent(code)}/phase`, { phase })
 export const renewHouse = (code: string) => post(`${C}/${encodeURIComponent(code)}/renew`, {})
+// 同时发到动态 (FY29): once a home, with a line of one's own or none
+export const houseToFeed = (code: string, words = '') =>
+  post<{ post_id: number; status: string }>(`${C}/${encodeURIComponent(code)}/feed`, { words, lang: locale.value })
 
 // ---- how things are said ----
 
@@ -226,6 +232,8 @@ export function homesError(e: unknown): string {
     case 'TOO_EARLY': return t('fy.e.too_early')
     case 'COMMUNITY_GATE': return Array.isArray(d.need) && d.need.length === 1 && d.need[0] === 'avatar' ? t('fy.f.need_avatar') : t('fy.e.gate')
     case 'VIDEO_FAILED': return t('fy.e.video_failed')
+    case 'HOUSE_FED': return t('fy.e.fed')
+    case 'HOUSE_NO_PLAZA': return t('fy.e.no_plaza')
     case 'DAILY_LIMIT':
       if (d.what === 'homes') return t('fy.e.daily', { n: d.limit ?? 3 })
       if (d.what === 'house_chats') return t('fy.e.chats', { n: d.limit ?? 0 })
@@ -265,7 +273,7 @@ extend({
   'fy.mine_side': ['在租在售 {n} 套', '{n} up now'],
   // a card (FY4)
   'fy.per_month': ['{p}/月', '{p}/mo'], 'fy.per_sqm': ['{p}/㎡', '{p}/m²'],
-  'fy.beds_baths': ['{b} 房 {w} 卫', '{b} bed {w} bath'], 'fy.studio': ['单间', 'Studio'], 'fy.sqm': ['{n}㎡', '{n} m²'],
+  'fy.beds_baths': ['{b} 房 {w} 卫', '{b} bed {w} bath'],
   'fy.band.low': ['低层', 'Low floor'], 'fy.band.mid': ['中层', 'Mid floor'], 'fy.band.high': ['高层', 'High floor'],
   'fy.km': ['{n} 公里', '{n} km'], 'fy.m': ['{n} 米', '{n} m'],
   'fy.photos_n': ['{n} 张', '{n}'], 'fy.plans': ['户型图', 'Floor plan'],
@@ -279,8 +287,6 @@ extend({
   'fy.unchecked': ['未核验', 'Not verified'],
   'fy.updated_n': ['{n} 天前更新', 'Updated {n}d ago'], 'fy.updated_today': ['今天更新', 'Updated today'],
   'fy.move_now': ['现在能住', 'Ready now'], 'fy.move_on': ['{d} 可住', 'From {d}'],
-  'fy.kind.whole': ['整租', 'Whole home'], 'fy.kind.room': ['合租单间', 'Room'], 'fy.kind.bed': ['床位', 'Bed'], 'fy.kind.ready': ['现房', 'Ready'],
-  'fy.kind.presale': ['期房', 'Pre-selling'], 'fy.kind.shop': ['商铺', 'Shop'], 'fy.kind.office': ['写字楼', 'Office'], 'fy.kind.warehouse': ['仓库厂房', 'Warehouse'],
   'fy.biz.rent': ['出租', 'For rent'], 'fy.biz.sale': ['出售', 'For sale'], 'fy.biz.transfer': ['转让', 'Lease handover'],
   'fy.transfer_fee': ['转让费 {p}', 'Handover {p}'],
   'fy.ph.open_rent': ['在租', 'For rent'], 'fy.ph.open_sale': ['在售', 'For sale'], 'fy.ph.talking': ['有人在谈', 'Under offer'],
@@ -350,6 +356,26 @@ extend({
   'fy.msg.whatsapp': ['WhatsApp', 'WhatsApp'], 'fy.msg.viber': ['Viber', 'Viber'], 'fy.msg.wechat': ['微信', 'WeChat'], 'fy.msg.line': ['LINE', 'LINE'], 'fy.msg.telegram': ['Telegram', 'Telegram'],
   'fy.no_pay': ['看房前、签约前别付任何钱', 'Pay nothing before you see it and sign'],
   'fy.menu': ['更多', 'More'], 'fy.share': ['复制链接', 'Copy link'], 'fy.report': ['举报', 'Report'],
+  // 分享 (FY18): its link, QR, a poster, its card to a chat or one's group
+  'fy.sh.menu': ['分享', 'Share'], 'fy.sh.title': ['分享这套房', 'Share this home'], 'fy.sh.copy': ['复制链接', 'Copy link'],
+  'fy.sh.note': ['打开链接就能看；看电话、聊一聊要登录。', 'Anyone with the link can look; the number and messages need signing in.'],
+  'fy.sh.qr': ['这套房的二维码', 'QR code of this home'], 'fy.sh.system': ['用手机分享', 'Share from your phone'],
+  'fy.sh.poster': ['保存海报', 'Save a poster'], 'fy.sh.group': ['发到群聊', 'Send to a group'], 'fy.sh.card': ['复制卡片', 'Copy card'],
+  'fy.sh.scan': ['扫码看这套房', 'Scan to see this home'], 'fy.sh.card_words': ['房源：{title} {price}', 'Home: {title} {price}'],
+  'fy.sh.personal': ['个人房源', 'Listed by its owner'],
+  // 同时发到动态 (FY29)
+  'fy.feed.check': ['同时发到动态', 'Also post it in the feed'],
+  'fy.feed.check_sub': ['大家在广场动态里能看到、点赞、评论；算你今天的一条动态。', 'People see it in the plaza feed, like and comment; it counts as your post of the day.'],
+  'fy.feed.check_store': ['算店铺今天的一条广场动态。', 'It counts as the store’s plaza post of the day.'],
+  'fy.feed.send': ['发到动态', 'Post in the feed'], 'fy.feed.words_ph': ['说一句（可以不写）', 'Say something (optional)'],
+  'fy.feed.go': ['发出去', 'Post'], 'fy.feed.done': ['已发到动态', 'Posted in the feed'], 'fy.feed.see': ['已发到动态 ›', 'In the feed ›'],
+  'fy.feed.waiting': ['发到动态了，房源审核通过后大家就能看到', 'Posted; people see it once the home is approved'],
+  'fy.feed.failed': ['这次没发到动态，可以在下面点“发到动态”再试', 'It did not go to the feed this time; tap “Post in the feed” below to try again'],
+  // the brand's page (FY40)
+  'fy.brand_seen': ['最近 90 天约看 {n} 次，{p}% 看过的人说和房源一样', '{n} viewings in 90 days; {p}% of visitors said it was as listed'],
+  'fy.e.fed': ['这套房已经发到动态了', 'This home is in the feed already'],
+  'fy.e.no_plaza': ['这套房所在的城市还没开广场动态', 'The plaza feed is not open in this home’s city yet'],
+  'fy.brand_seen_none': ['最近 90 天约看 {n} 次', '{n} viewings in 90 days'],
   'fy.edit': ['编辑', 'Edit'], 'fy.talking': ['有人在谈', 'Under offer'], 'fy.reopen_rent': ['回到在租', 'Back to for rent'], 'fy.reopen_sale': ['回到在售', 'Back to for sale'],
   'fy.done_rent': ['已租出', 'Rented'], 'fy.done_sale': ['已卖了', 'Sold'], 'fy.renew': ['续期', 'Renew'], 'fy.relist': ['再上架', 'Put up again'],
   'fy.take_off': ['下架', 'Take off'], 'fy.delete': ['删除', 'Delete'],

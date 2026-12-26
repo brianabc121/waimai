@@ -36,6 +36,8 @@ const quota = ref<YpQuota | null>(null), cats = ref<YpCategory[]>([])
 const step = ref(1), error = ref(''), busy = ref(false), uploading = ref(0), picking = ref(false), notesOK = ref(false)
 // 同时发到动态 (HY26): not unless said; it is the day's post
 const toFeed = ref(false)
+// a home to rent or sell goes to 房屋, not the directory (HY50): the error leads there
+const goHomes = ref(false)
 const plazaID = ref(0)
 const same = ref<YpSame[]>([]), notSame = ref(false)
 const day = (): [string, string][] => [['09:00', '18:00']]
@@ -208,6 +210,7 @@ async function publish() {
     }
   } catch (e) {
     error.value = ypError(e)
+    goHomes.value = e instanceof ApiError && e.code === 'YP_GO_HOMES'
     if (e instanceof ApiError && e.code === 'YP_SAME') { same.value = ((e.details ?? {}) as { entries?: YpSame[] }).entries ?? []; step.value = 1 }
     if (e instanceof ApiError && ['YP_PHONE_UNCHECKED', 'YP_PERSONAL_NUMBER', 'YP_PHONE_FULL'].includes(e.code)) step.value = step.value === 3 ? 2 : step.value
   }
@@ -337,7 +340,8 @@ function next() { error.value = ''; if (step.value === 1 && ok1.value) step.valu
           <p v-if="!editing" class="small muted">{{ t('yp.f.quota', { own: quota.own, max: quota.max, adds: quota.adds_today, day: quota.adds_day }) }}</p>
         </template>
 
-        <div v-if="error" class="banner bad" data-testid="yp-form-error">⚠ {{ error }}</div>
+        <div v-if="error" class="banner bad" data-testid="yp-form-error">⚠ {{ error }}
+          <router-link v-if="goHomes" to="/homes/new" class="lnk" data-testid="yp-go-homes">{{ t('yp.go_homes') }} ›</router-link></div>
         <div class="foot">
           <button v-if="step > 1" type="button" class="btn" @click="step--">{{ t('yp.f.back') }}</button>
           <button v-if="step < 3" class="btn primary" :disabled="step === 1 ? !ok1 : !ok2" data-testid="yp-f-next">{{ t('yp.f.next') }}</button>

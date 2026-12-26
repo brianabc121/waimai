@@ -24,7 +24,8 @@ func meetupCodeOK(s string) bool { return meetupCodeRe.MatchString(s) }
 // on its writer's page, nor given to search engines, when it is not. An
 // entry's post of the directory likewise (docs/YELLOW_PAGES_DESIGN.md HY30),
 // and only while the entry is out: one paused or folded leaves the feed.
-const meetupOutSQL = `(p.meetup_id IS NULL AND p.shot_of IS NULL AND p.yp_id IS NULL OR p.plaza = 'in' AND ` + ypPostOutSQL + `)`
+// A home's only while the home is out (houseOutSQL, docs/HOMES_DESIGN.md FY29).
+const meetupOutSQL = `(p.meetup_id IS NULL AND p.shot_of IS NULL AND p.yp_id IS NULL OR p.plaza = 'in' AND ` + ypPostOutSQL + `) AND ` + houseOutSQL
 
 // ypPostOutSQL: a post (p) is no entry's of the directory, or its entry is out
 const ypPostOutSQL = `(p.yp_id IS NULL OR EXISTS (SELECT 1 FROM yp_entries ype WHERE ype.id = p.yp_id AND ype.status = 'live'))`
@@ -36,7 +37,7 @@ const ypPostOutSQL = `(p.yp_id IS NULL OR EXISTS (SELECT 1 FROM yp_entries ype W
 // not for "those with the link" or "our groups" alone (HZ12; review d70f746
 // B38…-3). Never one of a directory entry: that is on the entry's own page
 // (docs/YELLOW_PAGES_DESIGN.md HY44).
-const brandPublicSQL = `(` + postPublicSQL + ` AND p.yp_id IS NULL AND (p.meetup_id IS NULL OR EXISTS (SELECT 1 FROM meetups bm WHERE bm.id = p.meetup_id AND bm.audience = 'public')))`
+const brandPublicSQL = `(` + postPublicSQL + ` AND p.yp_id IS NULL AND (p.meetup_id IS NULL OR EXISTS (SELECT 1 FROM meetups bm WHERE bm.id = p.meetup_id AND bm.audience = 'public')) AND ` + houseOutSQL + `)`
 
 // meetupSendableSQL: a meetup's card goes in a message while it is to come
 // and its post is out; one only for those with its link, with its link now

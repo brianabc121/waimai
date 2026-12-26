@@ -306,6 +306,7 @@ export function ypError(e: unknown): string {
     case 'YP_KIND_CATEGORY': return t('yp.e.kind_category')
     case 'YP_CATEGORY_BANNED': return t('yp.e.category_banned')
     case 'YP_LINK': return t('yp.e.link')
+    case 'YP_GO_HOMES': return t('yp.e.go_homes', { word: String(d.word ?? '') })
     case 'YP_PERSON_OWN': return t('yp.e.person_own')
     case 'YP_REVEAL_LIMIT': return t('yp.e.reveal_limit', { n: d.max ?? 30 })
     case 'YP_REVEAL_STOP': return t('yp.e.reveal_stop', { day: day(d.until) })
@@ -553,6 +554,8 @@ extend({
   'yp.e.kind_category': ['这个分类不收这一种', 'This category does not take this type'],
   'yp.e.category_banned': ['这一类不能在黄页登', 'This cannot be listed here'],
   'yp.e.link': ['介绍里不能放链接，网址填在“网站”一栏', 'No links in the text; put it in “Website”'],
+  'yp.e.go_homes': ['出租、出售房子请发到“房屋”（写了“{word}”），黄页只登房产中介这样的门店', 'Homes to rent or sell go in Homes (it says “{word}”); the directory takes agencies only'],
+  'yp.go_homes': ['去发房源', 'List a home'],
   'yp.e.person_own': ['个人服务只能本人登', 'A personal service is listed by the person'],
   'yp.e.reveal_limit': ['每人每天看 {n} 个号码，明天再看', '{n} numbers a day; more tomorrow'],
   'yp.e.reveal_stop': ['一下子看了太多号码，{day} 后再看', 'Too many numbers too fast; try after {day}'],

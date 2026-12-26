@@ -70,3 +70,11 @@ test('a meetup card keeps the code of its link, and links to its page (docs/MEET
   assert.equal(clipLinkFor('https://order.example.com', got[0], at), 'https://order.example.com/events/AB12CD34')
   assert.equal(clipLinkFor('https://order.example.com', got[1], at), 'https://order.example.com/events')
 })
+
+test('a home card keeps the code of its page, and links to it (docs/HOMES_DESIGN.md FY18)', () => {
+  const got = readRefs([{ k: 'house', id: 31, n: 'H7K2M9QA', b: 4 }, { k: 'house', id: 32, n: 'h7k2m9qa' }])
+  assert.deepEqual(got, [{ k: 'house', id: 31, n: 'H7K2M9QA' }, { k: 'house', id: 32 }])
+  const at = { store: '/mall/s/x', offers: '/offers/x' }
+  assert.equal(clipLinkFor('https://order.example.com', got[0], at), 'https://order.example.com/homes/H7K2M9QA')
+  assert.equal(clipLinkFor('https://order.example.com', got[1], at), 'https://order.example.com/homes')
+})

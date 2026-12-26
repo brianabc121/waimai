@@ -93,6 +93,9 @@ expect(amounts(await rider.locator('[data-act=deliver]').innerText()).includes(b
 step(`rider1 set off and is at the door to collect ₱${before}`)
 
 // ---- the desk gives 10% off on the way: a reason, and the door before and after ----
+// the rider's 到达 changed the order: the sheet is opened on the order as it is now, or it is
+// saved against the order as it was and refused (VERSION_CONFLICT)
+await desk.locator('.detail', { hasText: '骑手已到达' }).waitFor()
 await desk.click(tid('detail-more'))
 await desk.click(tid('adj-edit'))
 await desk.waitForSelector(tid('adj-departed'))

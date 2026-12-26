@@ -20,6 +20,19 @@ export function viewingEvent(d: Record<string, any>): string {
   const line = t('dl.ev.' + d.event, { at, d: differs })
   return d.note ? line + ' · ' + d.note : line
 }
+// a home's card (FY18): in a chat, on its post in the feed (FY29); the
+// server's words for it, short: "1 房 · 52㎡", "合租单间 · 18㎡", "商铺 · 80㎡"
+export interface HouseCardBit { deal: string; kind: string; biz_deal?: string; beds: number; size_sqm: number }
+const ROOMS_OF_KIND = ['room', 'bed', 'shop', 'office', 'warehouse']
+export function houseCardShape(h: HouseCardBit): string {
+  const rooms = ROOMS_OF_KIND.includes(h.kind) ? t('fy.kind.' + h.kind) : h.beds ? t('fy.card.beds', { n: h.beds }) : t('fy.studio')
+  return [rooms, h.size_sqm > 0 ? t('fy.sqm', { n: +h.size_sqm.toFixed(1) }) : ''].filter(Boolean).join(' · ')
+}
+// its tag: 租房, 买房, 商铺写字楼
+export const houseCardTag = (h: HouseCardBit) => t('fy.pin.' + (h.deal === 'sale' || h.deal === 'biz' ? h.deal : 'rent'))
+// its price: "₱38,000/月" for a month's rent
+export const houseCardPrice = (v: { price?: number; currency?: string; unit?: string }) =>
+  v.price == null ? '' : v.unit === 'month' ? t('fy.pin.month', { p: money(v.price, v.currency ?? '') }) : money(v.price, v.currency ?? '')
 export const houseMode = (country: string) =>
   get<{ mode: HouseMode }>('/homes/mode?country=' + encodeURIComponent(country)).then(r => r.mode)
 
@@ -33,6 +46,10 @@ extend({
   'fy.pin.month': ['{p}/月', '{p}/mo'], 'fy.pin.gone': ['房源已删除', 'The home was deleted'], 'fy.pin.about': ['房源', 'The home'],
   'fy.pin.ph.open': ['可以谈', 'Open'], 'fy.pin.ph.talking': ['有人在谈', 'Being talked about'], 'fy.pin.ph.done': ['已结束', 'Ended'],
   'fy.pin.ph.off': ['已下架', 'Taken off'], 'fy.pin.ph.expired': ['已到期', 'Expired'],
+  // its card and its shape (FY18), here so a chat has them without the channel's words
+  'fy.kind.whole': ['整租', 'Whole home'], 'fy.kind.room': ['合租单间', 'Room'], 'fy.kind.bed': ['床位', 'Bed'], 'fy.kind.ready': ['现房', 'Ready'],
+  'fy.kind.presale': ['期房', 'Pre-selling'], 'fy.kind.shop': ['商铺', 'Shop'], 'fy.kind.office': ['写字楼', 'Office'], 'fy.kind.warehouse': ['仓库厂房', 'Warehouse'],
+  'fy.studio': ['单间', 'Studio'], 'fy.sqm': ['{n}㎡', '{n} m²'], 'fy.card.beds': ['{n} 房', '{n} bed'],
   // a visit's card and what was done to it (FY35, FY37)
   'fy.vc.title': ['约看房', 'Viewing'], 'fy.vc.at': ['时间', 'When'], 'fy.vc.people': ['人数', 'People'], 'fy.vc.n': ['{n} 人', '{n}'],
   'fy.vc.note': ['留言', 'Note'], 'fy.vc.st.asked': ['等房东确认', 'Waiting for the lister'], 'fy.vc.st.offered': ['房东提议了这个时间', 'The lister offered this time'],
