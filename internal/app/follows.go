@@ -41,10 +41,19 @@ type FollowRules struct {
 	PushDay int `json:"push_day"`
 	// Paused: no new follows for now (GS85); what is followed stays
 	Paused bool `json:"paused"`
+	// what looks made up (GS81): SuspectDay new followers in a day of whom
+	// SuspectShare in a hundred never ordered and never wrote, or SuspectRing
+	// who followed each other the same day; FakeDays: how long an account
+	// whose followers were found made up is out of "推荐关注" (GS82)
+	SuspectDay   int `json:"suspect_day"`
+	SuspectShare int `json:"suspect_share"`
+	SuspectRing  int `json:"suspect_ring"`
+	FakeDays     int `json:"fake_days"`
 }
 
 func defaultFollowRules() FollowRules {
-	return FollowRules{Max: 2000, Day: 100, NewDay: 20, NewDays: 7, Hour: 30, Again: 3, Star: 20, Mix: 2, MixHours: 72, FeedDays: 30, PushDay: 3}
+	return FollowRules{Max: 2000, Day: 100, NewDay: 20, NewDays: 7, Hour: 30, Again: 3, Star: 20, Mix: 2, MixHours: 72, FeedDays: 30, PushDay: 3,
+		SuspectDay: 30, SuspectShare: 70, SuspectRing: 10, FakeDays: 30}
 }
 
 func readFollowRules(ctx context.Context, q Querier) (FollowRules, error) {
@@ -94,6 +103,17 @@ type FollowState struct {
 	Starred   bool `json:"starred,omitempty"`
 	// Followers of the account followed, now
 	Followers int `json:"followers"`
+	// First: the first account the reader ever followed (GS46: the button
+	// then says what "特别关注" is for)
+	First bool `json:"first,omitempty"`
+}
+
+// firstFollow says whether the follow just written down is the only one the
+// customer made in the days the record is kept.
+func firstFollow(ctx context.Context, q Querier, customerID int64) (bool, error) {
+	var n int
+	err := q.QueryRow(ctx, `SELECT count(*) FROM (SELECT 1 FROM follow_log WHERE customer_id=$1 AND followed LIMIT 2) x`, customerID).Scan(&n)
+	return n == 1, err
 }
 
 // followersSQL and followingSQL count a customer's (cp.customer_id) numbers
@@ -102,15 +122,18 @@ type FollowState struct {
 // (dropFollowsOf), and nothing but a follow or an unfollow changes a row, so
 // a number kept is right until the next of them. What a store or an account
 // is like is not in the count: a store that closed counts until it is let
-// go, and is not in the list.
+// go, and is not in the list. Followers the platform found made up are not
+// counted (GS18, GS82; fake_fans), and a number is counted again when it
+// finds some or takes that back.
 const (
 	// the platform's accounts follow and are listed, never counted
-	// (docs/OPS_API_DESIGN.md YY16, YY17)
-	followersSQL = `(SELECT count(*) FROM customer_follows f WHERE f.target_id = cp.customer_id AND NOT f.by_ops)`
+	// (docs/OPS_API_DESIGN.md YY16, YY17); nor are the followers the platform
+	// found not to be real (docs/FOLLOW_DESIGN.md GS81)
+	followersSQL = `(SELECT count(*) FROM customer_follows f WHERE f.target_id = cp.customer_id AND NOT f.by_ops AND ` + notFakePersonSQL + `)`
 	followingSQL = `((SELECT count(*) FROM customer_follows f WHERE f.follower_id = cp.customer_id)
 		+ (SELECT count(*) FROM customer_favorites f WHERE f.customer_id = cp.customer_id))`
 	// a brand's own followers
-	brandFollowersSQL = `(SELECT count(*) FROM customer_favorites f WHERE f.brand_id = br.id AND NOT f.by_ops)`
+	brandFollowersSQL = `(SELECT count(*) FROM customer_favorites f WHERE f.brand_id = br.id AND NOT f.by_ops AND ` + notFakeBrandSQL + `)`
 	// storeFollowersSQL is the number a store's page shows: its brand's, and
 	// for an outlet of a head office brand every outlet's together (GS78;
 	// the brand is followed once, at one outlet: FollowStore)
@@ -149,12 +172,17 @@ func followRoom(ctx context.Context, tx pgx.Tx, rules FollowRules, customerID in
 	var off bool
 	var total int
 	var joined time.Time
-	if err := tx.QueryRow(ctx, `SELECT cp.off_at IS NOT NULL, `+followingSQL+`, c.created_at FROM community_profiles cp
-		JOIN customers c ON c.id = cp.customer_id WHERE cp.customer_id=$1 FOR UPDATE OF cp`, customerID).Scan(&off, &total, &joined); err != nil {
+	var stopped *time.Time
+	if err := tx.QueryRow(ctx, `SELECT cp.off_at IS NOT NULL, `+followingSQL+`, c.created_at, cp.follow_stop_until FROM community_profiles cp
+		JOIN customers c ON c.id = cp.customer_id WHERE cp.customer_id=$1 FOR UPDATE OF cp`, customerID).Scan(&off, &total, &joined, &stopped); err != nil {
 		return err
 	}
 	if off {
 		return errFollowOff
+	}
+	// kept from following for a while by the platform (GS83)
+	if stopped != nil && stopped.After(time.Now()) {
+		return errFollowStopped(*stopped)
 	}
 	if total >= rules.Max {
 		return errFollowLimit("FOLLOW_MAX", rules.Max)
@@ -268,7 +296,16 @@ func (a *App) FollowPerson(ctx context.Context, customerID int64, handle, source
 		if err := recountPeople(ctx, tx, customerID, id); err != nil {
 			return err
 		}
-		return state()
+		if err := state(); err != nil {
+			return err
+		}
+		if out.FollowsMe {
+			if err := tellMutual(ctx, tx, customerID, id); err != nil {
+				return err
+			}
+		}
+		out.First, err = firstFollow(ctx, tx, customerID)
+		return err
 	})
 	if err != nil {
 		return nil, err
@@ -347,7 +384,11 @@ func (a *App) FollowStore(ctx context.Context, customerID int64, slug, source st
 		if err := recountPeople(ctx, tx, customerID); err != nil {
 			return err
 		}
-		return state()
+		if err := state(); err != nil {
+			return err
+		}
+		out.First, err = firstFollow(ctx, tx, customerID)
+		return err
 	})
 	if err != nil {
 		return nil, err
@@ -390,7 +431,7 @@ func (a *App) StarPerson(ctx context.Context, customerID int64, handle string, o
 				return err
 			}
 		}
-		_, err = tx.Exec(ctx, `UPDATE customer_follows f SET starred=$3 FROM community_profiles p
+		_, err = tx.Exec(ctx, `UPDATE customer_follows f SET starred=$3, starred_at = CASE WHEN $3 THEN now() END FROM community_profiles p
 			WHERE p.customer_id = f.target_id AND f.follower_id=$1 AND p.handle=$2`, customerID, handle, on)
 		return err
 	})
@@ -428,7 +469,7 @@ func (a *App) StarStore(ctx context.Context, customerID int64, slug string, on b
 				return err
 			}
 		}
-		_, err = tx.Exec(ctx, `UPDATE customer_favorites f SET starred=$3 WHERE `+kept, customerID, br.ID, on)
+		_, err = tx.Exec(ctx, `UPDATE customer_favorites f SET starred=$3, starred_at = CASE WHEN $3 THEN now() END WHERE `+kept, customerID, br.ID, on)
 		return err
 	})
 }
@@ -485,6 +526,25 @@ func dropFollowsOf(ctx context.Context, tx pgx.Tx, customerID int64) error {
 		return err
 	}
 	if _, err := tx.Exec(ctx, `DELETE FROM follow_log WHERE customer_id=$1 OR target_customer=$1`, customerID); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, `DELETE FROM follow_skips WHERE customer_id=$1 OR (kind = 'person' AND target_id=$1)`, customerID); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, `DELETE FROM follow_mutuals WHERE low_id=$1 OR high_id=$1`, customerID); err != nil {
+		return err
+	}
+	// what the platform thought of their followers, or of them as one
+	if _, err := tx.Exec(ctx, `DELETE FROM follow_suspects WHERE customer_id=$1`, customerID); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, `DELETE FROM fake_fans WHERE customer_id=$1 OR target_customer=$1`, customerID); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, `UPDATE follow_suspects SET fans = array_remove(fans, $1) WHERE $1 = ANY(fans)`, customerID); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, `DELETE FROM follow_visits WHERE customer_id=$1`, customerID); err != nil {
 		return err
 	}
 	if err := recountBrands(ctx, tx, brands...); err != nil {
@@ -581,6 +641,13 @@ func (a *App) StoreFollowBySlug(ctx context.Context, customerID int64, slug stri
 // older than 90 days goes with it.
 func (a *App) checkFollowCounts(ctx context.Context, since time.Time, part int) (checked int, faults []storedFault, err error) {
 	if _, err := a.DB.Exec(ctx, `DELETE FROM follow_log WHERE at < now() - interval '90 days'`); err != nil {
+		return 0, nil, err
+	}
+	if _, err := a.DB.Exec(ctx, `DELETE FROM follow_skips WHERE created_at < now() - make_interval(days => $1)`, followSkipDays); err != nil {
+		return 0, nil, err
+	}
+	// who opened the page "关注" is kept only so that nobody counts twice a day
+	if _, err := a.DB.Exec(ctx, `DELETE FROM follow_visits WHERE day < current_date - 3`); err != nil {
 		return 0, nil, err
 	}
 	var people, brands []int64

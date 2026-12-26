@@ -304,6 +304,11 @@ type CustomerPostIn struct {
 	// goKept: an edit of such a post, which keeps it
 	GoCode string `json:"go_code"`
 	goKept bool
+	// ops: a post of an account of the platform (ops_posts.go): in the
+	// middle of its city, where it is from, so many a day; opsEdit: an edit
+	// of one, which may have no topic
+	ops     *opsPostHook
+	opsEdit bool
 }
 
 func (in *CustomerPostIn) clean() error {
@@ -327,7 +332,8 @@ func (in *CustomerPostIn) clean() error {
 	}
 	// a news passed on has no topic of its own: it shows under 全部; a
 	// group order's is 拼单 (GC6)
-	if !slices.Contains(customerTopics, in.Topic) && (!passed || in.Topic != "") {
+	// an account of the platform's is under 全部, or 新店 (OpsPostIn.clean)
+	if !slices.Contains(customerTopics, in.Topic) && (!passed && in.ops == nil && !in.opsEdit || in.Topic != "") {
 		return ErrValidation("pick a topic")
 	}
 	if in.GoCode != "" || in.goKept {
@@ -439,6 +445,11 @@ func (a *App) CreateCustomerPost(ctx context.Context, customerID int64, in Custo
 		if err != nil {
 			return err
 		}
+		if in.ops != nil {
+			if err := in.ops.room(ctx, tx, in.Body); err != nil {
+				return err
+			}
+		}
 		// where it is and its city (PLAZA_RADIUS_DESIGN §7): the tagged
 		// store's; else where they are, their address, their last order's
 		// store, some hundred metres off, or the middle of the city they look at
@@ -471,7 +482,14 @@ func (a *App) CreateCustomerPost(ctx context.Context, customerID int64, in Custo
 				return err
 			}
 		}
-		if pt == nil && plazaID != 0 {
+		if in.ops != nil {
+			// an account of the platform's: in the middle of its city (docs/OPS_API_DESIGN.md YY48)
+			p, err := loadPlaza(ctx, tx, in.ops.plazaID)
+			if err != nil {
+				return err
+			}
+			plazaID, pt = p.ID, p.Center
+		} else if pt == nil && plazaID != 0 {
 			// a store not on the map yet: the middle of its own city, never
 			// where the customer is (review d70f746 B24-3: the post of a group
 			// order at it went to the city of the customer, from their point)
@@ -537,6 +555,10 @@ func (a *App) CreateCustomerPost(ctx context.Context, customerID int64, in Custo
 			if src, err = heldBy(ctx, tx, rules, w, chk, key, tokens, pc.held, 0, 0); err != nil {
 				return err
 			}
+			// the ones of an account picked for a person's look (运营内容抽查, docs/OPS_API_DESIGN.md YY23)
+			if src == "" && in.ops != nil && in.ops.check != "" {
+				src = "ops_check"
+			}
 			switch {
 			case src != "":
 				status = "pending"
@@ -545,6 +567,10 @@ func (a *App) CreateCustomerPost(ctx context.Context, customerID int64, in Custo
 			default:
 				status = "published"
 			}
+		}
+		// one of an account's put off till later: looked at again when it goes out (PublishDuePosts)
+		if in.ops != nil && in.ops.in.PublishAt != nil {
+			status, src = "scheduled", ""
 		}
 		mediaJSON, _ := json.Marshal(media)
 		tagJSON, _ := json.Marshal(tag)
@@ -559,8 +585,11 @@ func (a *App) CreateCustomerPost(ctx context.Context, customerID int64, in Custo
 			return err
 		}
 		out.Status = status
-		if _, err := tx.Exec(ctx, `UPDATE community_profiles SET plaza_id=$2 WHERE customer_id=$1`, customerID, plazaID); err != nil {
-			return err
+		// an account of the platform writing in another city stays in its own
+		if in.ops == nil {
+			if _, err := tx.Exec(ctx, `UPDATE community_profiles SET plaza_id=$2 WHERE customer_id=$1`, customerID, plazaID); err != nil {
+				return err
+			}
 		}
 		if err := a.attachNews(ctx, tx, out.ID, in.NewsID); err != nil {
 			return err
@@ -568,9 +597,15 @@ func (a *App) CreateCustomerPost(ctx context.Context, customerID int64, in Custo
 		if err := attachGo(ctx, tx, out.ID, customerID, goT); err != nil {
 			return err
 		}
-		if in.Video != nil {
+		if in.ops != nil {
+			if err := in.ops.saved(ctx, tx, out.ID, status); err != nil {
+				return err
+			}
+		}
+		switch {
+		case in.Video != nil:
 			out.Status, err = a.customerPostOut(ctx, tx, rules, out.ID)
-		} else {
+		case status != "scheduled":
 			err = a.afterCustomerPost(ctx, tx, rules, out.ID, customerID, status, src, chk)
 		}
 		if err != nil {

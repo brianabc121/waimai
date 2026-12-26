@@ -44,6 +44,8 @@ export interface CommunityPerson {
   market_off_until?: string; market_off_forever?: boolean; listings: number
   // 房屋 (docs/HOMES_DESIGN.md FY68)
   house_off_until?: string; house_off_forever?: boolean; houses: number
+  // may not follow anyone until then; kept out of "推荐关注", until then or for good (docs/FOLLOW_DESIGN.md §15)
+  follow_stop_until?: string; no_suggest?: boolean; no_suggest_until?: string
 }
 export interface ModCaseDetail extends ModCase { report_list: ModReport[]; person?: CommunityPerson; actions: ModAction[]; video?: ModVideo }
 export interface PeopleRow { customer_id: number; handle: string; nickname: string; phone: string; strikes: number; muted_until?: string; muted_forever?: boolean; writes: number; last?: string }
@@ -111,7 +113,7 @@ export interface OverviewDay extends Partial<OverviewMarket> { day: string; open
 
 export const RULES = [1, 2, 3, 4, 5, 6] as const
 export const MUTE_DAYS = [0, 1, 7, 30, -1] as const
-export const SOURCES = ['', 'report', 'words', 'ai', 'prereview', 'video_new', 'video_long', 'video_unseen', 'stopped', 'risk', 'dupe', 'strict', 'plaza', 'industry', 'sample', 'rescan', 'manual'] as const
+export const SOURCES = ['', 'report', 'words', 'ai', 'prereview', 'video_new', 'video_long', 'video_unseen', 'stopped', 'risk', 'dupe', 'strict', 'plaza', 'industry', 'sample', 'ops_check', 'rescan', 'manual'] as const
 export const PAUSE_DAYS = [0, 7, 30] as const
 export const PLAZA_STATES = ['normal', 'slow', 'strict', 'readonly'] as const
 
@@ -178,7 +180,7 @@ extend({
   'cy.open': ['待处理', 'Open'], 'cy.closed': ['已处理', 'Done'],
   'cy.k_all': ['全部', 'All'], 'cy.k_post': ['动态', 'Posts'], 'cy.k_comment': ['评论', 'Comments'],
   'cy.src.report': ['举报', 'Reports'], 'cy.src.words': ['词库', 'Words'], 'cy.src.ai': ['AI', 'AI'], 'cy.src.prereview': ['新用户先审', 'New writer'],
-  'cy.src.sample': ['抽检', 'Sample'], 'cy.src.rescan': ['词库回查', 'Word check'], 'cy.src.': ['全部来源', 'Any source'],
+  'cy.src.sample': ['抽检', 'Sample'], 'cy.src.ops_check': ['运营内容抽查', 'Platform account check'], 'cy.src.rescan': ['词库回查', 'Word check'], 'cy.src.': ['全部来源', 'Any source'],
   'cy.src.video_new': ['新人的视频', 'A new writer\'s video'], 'cy.src.video_long': ['长视频', 'Long video'], 'cy.src.video_unseen': ['视频 AI 没看', 'Video not looked at by AI'],
   'cy.src.stopped': ['处罚期间的视频', 'Video while limited'], 'cy.src.manual': ['手工打开', 'Opened by hand'], 'cy.src.appeal': ['群视频申诉', 'Appeal of a group video'],
   'cy.src.dupe': ['疑似刷屏', 'Same again'], 'cy.src.strict': ['城市严格模式', 'Strict city'], 'cy.src.plaza': ['进广场前审核', 'Before the plaza'], 'cy.src.industry': ['按摩类店铺', 'Massage store'],
@@ -426,7 +428,8 @@ extend({
   'cy.under_news': ['新闻：', 'On the news: '], 'cy.open_news': ['打开新闻', 'Open the news'], 'cy.src.risk': ['会话风险', 'Chat risk'],
   'cy.rr.video': ['视频内容不当', 'The video is not fit to send'],
   'cy.rr.banned': ['禁售品', 'Not allowed'], 'cy.rr.fake': ['假货', 'Fake'], 'cy.rr.untrue': ['价格或描述不实', 'Untrue'], 'cy.rr.sold': ['已卖了还挂着', 'Already sold'],
-  'cy.a.market_off': ['停用二手', 'Market stopped'], 'cy.open_listing': ['打开闲置页', 'Open the listing'],
+  'cy.a.market_off': ['停用二手', 'Market stopped'],
+  'cy.a.follow_stop': ['不能关注别人', 'Kept from following'], 'cy.a.fans_fake': ['认定刷粉', 'Followers made up'], 'cy.d.follow_stop': ['一段时间不能关注别人', 'Kept from following for a time'], 'cy.open_listing': ['打开闲置页', 'Open the listing'],
   'cy.side_m.customer': ['买家', 'Buyer'], 'cy.side_m.other': ['卖家', 'Seller'], 'cy.side_m.system': ['系统', 'System'],
   'cy.side_dm.it': ['被举报的人', 'The one reported'], 'cy.side_dm.them': ['对方', 'The other'],
   'cy.dm_thread': ['这段私聊里被举报的消息', 'The reported messages of this chat'],

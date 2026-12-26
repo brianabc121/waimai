@@ -7,7 +7,7 @@
 // device's own.
 import { onMounted, ref, watch } from 'vue'
 import { extend, intlTag, t } from '../../i18n'
-import { cardOptIn, messageSettings, setPromoOn, setPushPreview, setShowOnline, type MessageSettings } from '../../cardSends'
+import { cardOptIn, messageSettings, setFollowPush, setPromoOn, setPushPreview, setShowOnline, type MessageSettings } from '../../cardSends'
 import { setTrTarget } from '../../chat'
 import { LANGS } from '../../langs'
 import { chatPush, disableChatPush, enableChatPush, setupChatPush } from '../../webpush'
@@ -39,6 +39,12 @@ extend({
   // one switch for being seen online and when one read (docs/READ_RECEIPT_DESIGN.md §11, Q3)
   'mst.online': ['显示我的在线状态和已读时间', 'Show when I’m online and when I read messages'],
   'mst.online_hint': ['关掉后，商家、骑手和二手、招聘里聊天的人都看不到你是否在线、多久前在线、几点读的消息（仍会看到“已读”），你也看不到其他顾客的。平台客服仍能看到。', 'When off, stores, riders and people you chat with about second-hand items or jobs can’t see whether or when you were last online or when you read their messages (they still see “Read”), and you can’t see other customers’. Platform support still can.'],
+  // the two pushes of following (docs/FOLLOW_DESIGN.md GS65)
+  'mst.h_follow': ['关注', 'Following'],
+  'mst.star_push': ['特别关注的人发新动态时提醒我', 'Alert me when a starred account posts'],
+  'mst.star_push_hint': ['每个账号一天最多提醒 1 次，晚上 10 点到早上 8 点不提醒。关掉后，新动态仍然出现在“关注”里。', 'Once a day an account at most, never between 10 pm and 8 am. When off, new posts still show under “Following”.'],
+  'mst.fans_push': ['有新粉丝时提醒我', 'Alert me about new followers'],
+  'mst.fans_push_hint': ['一天最多提醒 1 次。不管开没开，新粉丝都会写在“通知”里；想完全不收，到隐私设置里关掉“新粉丝通知”。', 'Once a day at most. On or off, new followers are listed under Notices; to get none at all, turn off “New follower notices” in the privacy settings.'],
   'mst.kept': ['本机存了 {n} 个聊天，约 {size}', '{n} chats kept on this device, about {size}'],
   'mst.kept_none': ['本机没有存聊天记录', 'Nothing kept on this device'],
   'mst.clear': ['清除本机聊天记录', 'Clear chats on this device'],
@@ -65,6 +71,7 @@ async function run(fn: () => Promise<unknown>) {
 const toggle = (on: boolean) => run(() => setPromoOn(on))
 const preview = (on: boolean) => run(() => setPushPreview(on))
 const showOnline = (on: boolean) => run(() => setShowOnline(on))
+const followPush = (which: 'fans' | 'star', on: boolean) => run(() => setFollowPush(which, on))
 const restore = (brand: number) => run(() => cardOptIn(brand))
 const day = (at: string) => new Date(at).toLocaleDateString(intlTag(), { month: 'long', day: 'numeric' })
 const on = (e: Event) => (e.target as HTMLInputElement).checked
@@ -130,6 +137,16 @@ async function clearDevice() {
     <p class="note mst-note">{{ t('mst.tr_hint') }}</p>
 
     <template v-if="set">
+      <h3 class="mst-h">{{ t('mst.h_follow') }}</h3>
+      <div class="card me-rows" data-help="mst-follow">
+        <label class="mst-on"><span class="grow">{{ t('mst.star_push') }}<small>{{ t('mst.star_push_hint') }}</small></span>
+          <input :key="'mst-star' + redrawn" type="checkbox" class="switch" :checked="set.star_push" :disabled="busy" data-testid="mst-star-push"
+            @change="followPush('star', on($event))" /></label>
+        <label class="mst-on"><span class="grow">{{ t('mst.fans_push') }}<small>{{ t('mst.fans_push_hint') }}</small></span>
+          <input :key="'mst-fans' + redrawn" type="checkbox" class="switch" :checked="set.fans_push" :disabled="busy" data-testid="mst-fans-push"
+            @change="followPush('fans', on($event))" /></label>
+      </div>
+
       <h3 class="mst-h">{{ t('mst.h_offers') }}</h3>
       <div class="card me-rows">
         <label class="mst-on"><span>{{ t('mst.promo_on') }}</span>

@@ -37,9 +37,9 @@ func noPlatformCard(c *gin.Context, bid int64) bool {
 // cardScope checks the person may open the page the card was opened from.
 func (s *Server) cardScope(c *gin.Context) (bid, cid int64, in app.CardFrom, ok bool) {
 	in = app.CardFrom{From: c.Query("from"), Ref: queryInt(c, "ref")}
-	perms := map[string][]string{"chat": pChat, "group": pGroupDesk, "order": pOrderView, "rider": pRiderChat}[in.From]
+	perms := map[string][]string{"chat": pChat, "group": pGroupDesk, "order": pOrderView, "rider": pRiderChat, "fan": pPost}[in.From]
 	if perms == nil {
-		fail(c, app.ErrValidation("from: chat, group, order or rider"))
+		fail(c, app.ErrValidation("from: chat, group, order, rider or fan"))
 		return 0, 0, in, false
 	}
 	if bid, ok = branchScope(c, perms); !ok || noPlatformCard(c, bid) {

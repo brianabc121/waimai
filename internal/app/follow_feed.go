@@ -187,6 +187,131 @@ func (a *App) followedPosts(ctx context.Context, fs []*followedAccount, since ti
 	return pgx.CollectRows(rows, scanPost)
 }
 
+// followMixMax: the followed's posts a customer's "推荐" may have at most
+// (docs/FOLLOW_DESIGN.md §17.3)
+const followMixMax = 20
+
+// followMix reads what "推荐" of a city mixes in for a customer (GS39,
+// GS40): the newest posts of the accounts they follow, of the hours the
+// rules say, wherever they were written, and how many of any six may be
+// theirs. The newest first, so what is new since the customer opened "关注"
+// the last time comes before what they have seen there. Each says whether
+// it is from past the city (far): one in the city's circle, or of the city
+// itself where it has no middle, is not.
+func (a *App) followMix(ctx context.Context, customerID int64, p *plazaInfo, stores []int64) ([]*postRow, int, error) {
+	rules, err := readFollowRules(ctx, a.DB)
+	if err != nil || rules.Mix <= 0 || rules.MixHours <= 0 {
+		return nil, 0, err
+	}
+	fs, err := a.followedOf(ctx, customerID)
+	if err != nil || len(fs) == 0 {
+		return nil, 0, err
+	}
+	ps, err := a.followedPosts(ctx, fs, time.Now().Add(-time.Duration(rules.MixHours)*time.Hour), nil, followMixMax)
+	if err != nil || len(ps) == 0 {
+		return nil, 0, err
+	}
+	for _, r := range ps {
+		r.mix = true
+		switch {
+		case p.Center != nil && r.lat != nil && r.lng != nil:
+			r.far = circleKm(*p.Center, LatLng{*r.lat, *r.lng}) > float64(p.RadiusKm)
+		case r.brandID != 0:
+			r.far = !slices.Contains(stores, r.branchID)
+		default:
+			r.far = r.PlazaID != p.ID
+		}
+	}
+	return ps, rules.Mix, nil
+}
+
+// markMixPost says on a post opened from a city's plaza that the reader sees
+// it there because they follow who wrote it (GS45): one from past that city,
+// not there for its heat. A page opened from elsewhere says nothing.
+func (a *App) markMixPost(ctx context.Context, r *postRow, plazaID int64, at *LatLng) error {
+	if !r.Followed || r.far || r.Status != "published" {
+		return nil
+	}
+	z, err := loadPlaza(ctx, a.DB, plazaID)
+	if err == errPlazaNotFound {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	switch {
+	case z.Center != nil && r.lat != nil && r.lng != nil:
+		here := LatLng{*r.lat, *r.lng}
+		if circleKm(*z.Center, here) <= float64(z.RadiusKm) {
+			return nil
+		}
+		from := z.Center
+		if at != nil && validLatLng(*at) {
+			g := plazaGrid(*at)
+			from = &g
+		}
+		km := plazaKm(*from, here)
+		r.Km = &km
+	case r.brandID != 0:
+		stores, _, err := plazaStores(ctx, a.DB, plazaID)
+		if err != nil || slices.Contains(stores, r.branchID) {
+			return err
+		}
+	case r.PlazaID == plazaID:
+		return nil
+	}
+	r.far, r.mix, r.Area = true, true, r.area
+	r.Far, r.Mix = true, true
+	return nil
+}
+
+// postOthersMax: "TA 的其他动态" under a post (GS45)
+const postOthersMax = 3
+
+// PostOthers are a few more posts of who wrote a post, the newest first
+// ("TA 的其他动态", GS45): a person's as their page shows them to the reader
+// (none of one whose page is not public to them), a store's as its feed does.
+func (a *App) PostOthers(ctx context.Context, v PostViewer, id int64) ([]FeedPost, error) {
+	p, err := a.visiblePost(ctx, v, id)
+	if err != nil {
+		return nil, err
+	}
+	var ps []*postRow
+	if p.customerID != 0 {
+		var handle string
+		if err := a.DB.QueryRow(ctx, `SELECT handle FROM community_profiles WHERE customer_id=$1`, p.customerID).Scan(&handle); err != nil && !isNoRows(err) {
+			return nil, err
+		}
+		s, err := a.seePerson(ctx, v, handle)
+		if err == errPersonNotFound || err == nil && s.hidden {
+			return []FeedPost{}, nil
+		}
+		if err != nil {
+			return nil, err
+		}
+		if ps, err = a.personPosts(ctx, s, postOthersMax+1, 0); err != nil {
+			return nil, err
+		}
+	} else {
+		rows, err := a.DB.Query(ctx, `SELECT `+postCols+` FROM posts p WHERE p.brand_id=$1 AND `+followBrandPostSQL+`
+			ORDER BY p.publish_at DESC, p.id DESC LIMIT $2`, p.brandID, postOthersMax+1)
+		if err != nil {
+			return nil, err
+		}
+		if ps, err = pgx.CollectRows(rows, scanPost); err != nil {
+			return nil, err
+		}
+	}
+	ps = slices.DeleteFunc(ps, func(r *postRow) bool { return r.ID == id })
+	if len(ps) > postOthersMax {
+		ps = ps[:postOthersMax]
+	}
+	if err := a.dressPosts(ctx, v, ps, false); err != nil {
+		return nil, err
+	}
+	return postsOf(ps), nil
+}
+
 // followState reads when the customer opened "关注" the last time and how
 // many accounts they follow.
 func (a *App) followState(ctx context.Context, customerID int64) (seen *time.Time, following, fans int, err error) {
@@ -219,6 +344,12 @@ func (a *App) Following(ctx context.Context, v PostViewer, q FollowingQuery) (*F
 	}
 	if out.SeenAt, out.Following, _, err = a.followState(ctx, v.CustomerID); err != nil {
 		return nil, err
+	}
+	// the page opened: once a person a day, for the platform's numbers (GS84)
+	if q.After == "" {
+		if err := followVisit(ctx, a.DB, v.CustomerID); err != nil {
+			return nil, err
+		}
 	}
 	fs, err := a.followedOf(ctx, v.CustomerID)
 	if err != nil {

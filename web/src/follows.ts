@@ -16,7 +16,8 @@ export { followStore, storeFollow } from './followStore'
 
 // what a press of the button answers: how the two stand now, and the
 // account's followers
-export interface FollowState { followed: boolean; follows_me?: boolean; starred?: boolean; followers: number }
+// first: the first account the reader ever followed (GS46)
+export interface FollowState { followed: boolean; follows_me?: boolean; starred?: boolean; followers: number; first?: boolean }
 // on a person's page and card. can: a button shows ('closed': grey, they take
 // no new followers, GS7); lists: the reader may open their two lists (GS17)
 export interface PersonFollow { followers: number; following: number; followed?: boolean; follows_me?: boolean; starred?: boolean; can?: '' | 'yes' | 'closed'; lists?: boolean }
@@ -63,6 +64,16 @@ export function following(q: { filter: string; who: string; after: string }) {
 export const followingStrip = () => get<FollowStrip>(`/plaza/following/strip?${lang()}`)
 export const followingSeen = () => post('/plaza/following/seen')
 
+// ---- whom to follow (§11) and the accounts a search finds (GS47) ----
+export type SuggestWhy = 'fan' | 'ordered' | 'group' | 'liked' | 'new' | 'city'
+export interface Suggestion extends FollowRow { why: SuggestWhy }
+// city: the plaza's city the reader reads (0: none); round: which five ("换一批")
+export const followSuggest = (city: number, round: number) =>
+  get<{ rows: Suggestion[]; more: boolean }>(`/plaza/following/suggest?${lang()}&round=${round}${city ? `&plaza=${city}` : ''}`)
+export const skipSuggest = (kind: 'person' | 'store', id: string) => post('/customer/follows/suggest/skip', { kind, id })
+export interface AccountsFound { people: FollowRow[]; stores: FollowRow[] }
+export const findAccounts = (q: string) => get<AccountsFound>(`/plaza/accounts?${lang()}&q=${enc(q)}`)
+
 // ---- the dot on "关注" in the plaza's bar (GS22) ----
 // Asked at most once a minute while someone is signed in; the page "关注"
 // puts it out when it is opened.
@@ -92,6 +103,8 @@ export function followError(e: unknown): string {
     switch (e.code) {
       case 'FOLLOW_PAUSED': return t('fo.e.paused')
       case 'FOLLOW_OFF': return t('fo.e.off')
+      // the platform keeps them from following for a time (GS83): until when
+      case 'FOLLOW_STOPPED': return t('fo.e.stopped', { day: e.details?.until ? new Date(String(e.details.until)).toLocaleString(intlTag(), { dateStyle: 'medium', timeStyle: 'short' }) : '' })
       case 'FOLLOW_BLOCKED': return t('fo.e.blocked')
       case 'FOLLOW_HIDDEN': return t('fo.e.hidden')
       case 'FOLLOW_CLOSED': return t('fo.closed')
@@ -115,6 +128,8 @@ extend({
   'fo.mutual': ['互相关注', 'Mutual'],
   'fo.closed': ['TA 不接受新的关注', 'Not taking new followers'],
   'fo.done': ['已关注，TA 的新动态会出现在“关注”里', 'Following: their new posts show under “Following”'],
+  // the first account one ever follows (GS46): said in place of fo.done
+  'fo.done_first': ['已关注。想第一时间看到新动态，可以把 TA 设成“特别关注”，发了会提醒你', 'Following. To see new posts first, star them: you get an alert when they post'],
   'fo.done_store': ['已关注，店铺的新动态会出现在广场的“关注”里', 'Following: the store’s new posts show under “Following” in the plaza'],
   'fo.undone': ['已取消关注', 'Unfollowed'],
   'fo.unfollow': ['取消关注', 'Unfollow'],
@@ -179,6 +194,7 @@ extend({
   // what stops a follow (GS9, GS10, GS12)
   'fo.e.paused': ['关注功能暂时关闭，请稍后再试', 'Following is paused for now. Try again later.'],
   'fo.e.off': ['你的账号现在不能关注别人', 'Your account cannot follow others right now'],
+  'fo.e.stopped': ['你暂时不能关注别人，{day} 恢复。原因见“我的 → 社区记录”。', 'You cannot follow anyone until {day}. See Me → Community record for why.'],
   'fo.e.blocked': ['不能关注这个账号', 'This account cannot be followed'],
   'fo.e.hidden': ['TA 没有公开主页，不能关注', 'Their page is private and cannot be followed'],
   'fo.e.max': ['最多关注 {n} 个，先取消几个再关注', 'You can follow up to {n}. Unfollow some first.'],
@@ -196,8 +212,33 @@ extend({
   'fo.pv.suggest': ['把我推荐给别人', 'Suggest me to others'],
   'fo.pv.suggest_s': ['只有发过公开动态的人才会被推荐', 'Only people with public posts are suggested'],
   'fo.pv.notify': ['新粉丝通知', 'New follower notices'],
-  'fo.pv.notify_s': ['合并成一条，不推送', 'Grouped into one, never pushed'],
+  'fo.pv.notify_s': ['合并成一条；要不要在设备上提醒，在“消息设置”里选', 'Grouped into one; choose in Message settings whether your device alerts you'],
   'fo.pv.self_note': ['设成“仅自己”就不能被关注', 'A page for you alone cannot be followed'],
   // "我的 → 我的关注"
+  'fo.badge': ['关注', 'Following'],
+  'fo.mix_t': ['你关注了 {name}，所以在这里看到', 'You follow {name}, so it shows here'],
+  'fo.mix_s': ['这条动态来自{city}，离这里约 {km} 公里', 'This post is from {city}, about {km} km from here'],
+  'fo.mix_s1': ['这条动态来自{city}', 'This post is from {city}'],
+  'fo.mix_s0': ['这条动态不在本城的范围里', 'This post is from outside this city'],
+  'fo.others': ['TA 的其他动态', 'More from them'],
+  'fo.others_store': ['这家店的其他动态', 'More from this store'],
+  'fo.others_pic': ['[图片]', '[Photo]'],
+  'fo.others_likes': ['{n} 赞', '{n} likes'],
+  'fo.strip_t': ['关注的人有新动态', 'New from people you follow'],
+  'fo.sg.title': ['推荐关注', 'Who to follow'],
+  'fo.sg.title_guest': ['本城受欢迎的账号', 'Popular in this city'],
+  'fo.sg.next': ['换一批', 'Show others'],
+  'fo.sg.skip': ['不感兴趣', 'Not interested'],
+  'fo.sg.skipped': ['好的，90 天内不再推荐这个账号', 'OK, this account will not be suggested for 90 days'],
+  'fo.sg.note': ['只按你在这里下过的单、点过的赞和本城的公开动态来推荐，不读通讯录，也不会替你关注任何人', 'Suggested only from your orders and likes here and from public posts in this city. We never read your contacts or follow anyone for you.'],
+  'fo.sg.w.fan': ['关注了你', 'Follows you'],
+  'fo.sg.w.ordered': ['你下过单', 'You ordered here'],
+  'fo.sg.w.group': ['你在这家店的粉丝群里', 'You are in this store\'s group'],
+  'fo.sg.w.liked': ['你赞过或评论过 TA 的动态', 'You liked or commented on their posts'],
+  'fo.sg.w.new': ['本城新店', 'New in this city'],
+  'fo.sg.w.city': ['本城 · 最近常发动态', 'This city · posts often lately'],
+  'fo.sr.people': ['用户', 'People'],
+  'fo.sr.stores': ['店铺', 'Stores'],
+  'fo.sr.more': ['展开全部 {n} 个', 'Show all {n}'],
   'fo.me_people': ['关注的人和粉丝', 'People you follow, and followers'],
 })

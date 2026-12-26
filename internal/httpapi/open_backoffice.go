@@ -38,8 +38,9 @@ const keyHeadOffice = "/api/v1/hq/"
 // keyHQNeverParts and keyHQNeverRoutes: at the head office a key never
 // gives roles, adds people or sets the stores' permissions, opens or closes
 // a store, reads a price list with the platform's model or accepts the
-// stored value terms for the merchant (§6.3).
-var keyHQNeverParts = []string{"/roles", "/people", "/perms", "/staff", "/image-imports", "/stored/terms"}
+// stored value terms for the merchant (§6.3). Nor the head office brands'
+// ads and their 推广金, as at a store (docs/MALL_ADS_DESIGN.md §17, §18.7).
+var keyHQNeverParts = []string{"/roles", "/people", "/perms", "/staff", "/image-imports", "/stored/terms", "/tg/"}
 
 var keyHQNeverRoutes = map[string]bool{
 	"POST /api/v1/hq/:mid/stores":                true,
@@ -73,9 +74,10 @@ var keyNeverParts = []string{
 	// customers' and staff's chats: their words stay out of the API
 	"/chats", "/im/", "/support", "/rider-chats", "/messages", "/typing", "/chat-location", "/chat-order",
 	"/chat-unfurl", "/chat-cards", "/memories", "/assist-cases",
-	// the videos sent in a job application's conversation and in a customer
-	// group, as their words (docs/CHAT_VIDEO_DESIGN.md 第 25、26 节)
-	"/hire/applications/:id/videos", "/groups/:id/videos",
+	// the videos sent in a job application's conversation, in a customer
+	// group and in a conversation about a home, as their words
+	// (docs/CHAT_VIDEO_DESIGN.md 第 25、26 节, docs/HOMES_DESIGN.md §23.4)
+	"/hire/applications/:id/videos", "/groups/:id/videos", "/homes/talks/:id/videos",
 	// whether a number has a customer account: no list to check numbers against
 	"/phone-account",
 	// what spends the platform's AI tokens
@@ -90,6 +92,9 @@ var keyNeverParts = []string{
 	"/presence",
 	// a customer's community page as a store sees it (docs/PROFILE_MOMENTS_DESIGN.md §8.4): a person tapping a picture, never a program going through customers
 	"/customer-card",
+	// who follows the store: a page read by a person, nothing to take away
+	// (docs/FOLLOW_DESIGN.md GS74)
+	"/branches/:bid/fans",
 	// the numbers in the back office's menu, the chats' among them: a page's
 	"/badges",
 	// the 推广金, the owner's money paid ahead for the ads: the first
@@ -219,6 +224,12 @@ var keyNeverRoutes = map[string]bool{
 	"POST /api/v1/merchant/branches/:bid/post-actions/:id/appeal":      true,
 	"POST /api/v1/merchant/branches/:bid/homes/talks/:id/report":       true,
 	"POST /api/v1/merchant/branches/:bid/homes/actions/:id/appeal":     true,
+	// a visit, the answer to what a visitor said, whether they came, a home
+	// sent to one who wants: words to a customer (docs/HOMES_DESIGN.md FY35–FY44)
+	"POST /api/v1/merchant/branches/:bid/homes/viewings/:id":        true,
+	"POST /api/v1/merchant/branches/:bid/homes/viewings/:id/reply":  true,
+	"POST /api/v1/merchant/branches/:bid/homes/viewings/:id/came":   true,
+	"POST /api/v1/merchant/branches/:bid/homes/wanted/:code/answer": true,
 	// a person's own stickers (the ones they keep and used last), like the
 	// notes they write often
 	"POST /api/v1/merchant/branches/:bid/stickers/picked":    true,

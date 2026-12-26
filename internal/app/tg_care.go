@@ -50,6 +50,12 @@ type TgAppealList struct {
 // AppealTgClick is a merchant's appeal of a paid click of one of its
 // stores (TG38): within 30 days, once a click, with why.
 func (a *App) AppealTgClick(ctx context.Context, user *User, branchID, clickID int64, note string) (*TgClick, error) {
+	return a.appealTgClick(ctx, user, tgScope{branch: branchID}, clickID, note)
+}
+
+// appealTgClick is a store's appeal of a click of a brand of its own, or a
+// head office's of a click of one of its head office brands (§18.7).
+func (a *App) appealTgClick(ctx context.Context, user *User, sc tgScope, clickID int64, note string) (*TgClick, error) {
 	note = strings.TrimSpace(note)
 	if n := len([]rune(note)); n < 2 || n > 200 {
 		return nil, ErrValidation("write why (2 to 200 characters)")
@@ -61,8 +67,8 @@ func (a *App) AppealTgClick(ctx context.Context, user *User, branchID, clickID i
 		var appealed bool
 		err := tx.QueryRow(ctx, `SELECT c.merchant_id, c.charged, c.backed_at, c.created_at <= now() - $3::interval,
 				EXISTS (SELECT 1 FROM tg_appeals ap WHERE ap.click_id = c.id)
-			FROM tg_clicks c JOIN branches b ON b.merchant_id = c.merchant_id
-			WHERE c.id = $1 AND b.id = $2 AND c.branch_id = b.id FOR UPDATE OF c`, clickID, branchID, fmt.Sprintf("%d days", tgAppealDays)).
+			FROM tg_clicks c JOIN tg_plans p ON p.id = c.plan_id
+			WHERE c.id = $1 AND `+sc.clicks(2)+` FOR UPDATE OF c`, clickID, sc.id(), fmt.Sprintf("%d days", tgAppealDays)).
 			Scan(&merchant, &charged, &backed, &old, &appealed)
 		if isNoRows(err) {
 			return ErrNotFound
@@ -291,9 +297,10 @@ func (a *App) ReportTgAd(ctx context.Context, in TgReportInput) error {
 		if seen {
 			return Err(http.StatusConflict, "TG_REPORTED", "you reported this ad today already")
 		}
+		// the card's store and brand: an outlet's, of a head office brand's plan
 		_, err := tx.Exec(ctx, `INSERT INTO tg_reports (plan_id, merchant_id, branch_id, brand_id, kind, term, reason, detail, viewer)
-			SELECT p.id, p.merchant_id, p.branch_id, p.brand_id, $2, $3, $4, $5, $6 FROM tg_plans p WHERE p.id = $1`,
-			c.Plan, kind, c.Term, in.Reason, detail, viewer)
+			SELECT p.id, p.merchant_id, $7, $8, $2, $3, $4, $5, $6 FROM tg_plans p WHERE p.id = $1 AND p.merchant_id = $9`,
+			c.Plan, kind, c.Term, in.Reason, detail, viewer, c.Branch, c.Brand, c.Merchant)
 		return err
 	})
 }

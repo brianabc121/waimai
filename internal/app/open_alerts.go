@@ -34,6 +34,8 @@ const (
 	AlertKeyCountries   = "key_countries"   // a key called from 3 countries or more in an hour
 	AlertRevokedTried   = "revoked_tried"   // a revoked key still tried in the last hour
 	AlertBusy           = "busy"            // the server made the open API wait (§8.5)
+	// a source of the platform's accounts whose licence ends within 14 days (docs/OPS_API_DESIGN.md YY94)
+	AlertOpsSourceEnding = "ops_source_ending"
 )
 
 const (
@@ -246,6 +248,13 @@ func (a *App) openAlertHits(ctx context.Context) ([]alertHit, error) {
 	}
 	if busy > 0 {
 		hits = append(hits, alertHit{kind: AlertBusy, facts: map[string]any{"refused": busy}})
+	}
+	ending, err := opsSourcesEnding(ctx, a.DB)
+	if err != nil {
+		return nil, err
+	}
+	if len(ending) > 0 {
+		hits = append(hits, alertHit{kind: AlertOpsSourceEnding, facts: map[string]any{"sources": ending}})
 	}
 	return hits, nil
 }
@@ -505,6 +514,8 @@ func (al OpenAlert) Text() string {
 		return fmt.Sprintf("已作废的%s 1 小时内还被试了 %d 次，最近一次来自 %s", al.who(), factInt(f, "tries"), factStr(f, "last_ip"))
 	case AlertBusy:
 		return fmt.Sprintf("服务器忙，开放接口在让路：5 分钟内 %d 次请求回了 503 SERVER_BUSY", factInt(f, "refused"))
+	case AlertOpsSourceEnding:
+		return fmt.Sprintf("运营内容的来源授权 14 天内到期：%s。到期后用它的内容自动收起来，要续就到“社区管理 › 冷启动 › 来源”改到期日", strings.Join(factStrs(f, "sources"), "、"))
 	}
 	return al.Kind
 }

@@ -8,14 +8,15 @@
 // beside it the merchant's two other books with the platform, each kept on
 // its own (brian 2026-12-24: "两边是彼此独立的两个额度"). Every amount is
 // the server's. Looking is for those who see the bills; paying in and
-// asking back are the owner's, as paying the platform's fees is.
+// asking back are the owner's, as paying the platform's fees is. With hq,
+// the head office's page (HqTg, §18.7): its brands' campaigns on the same
+// book, the boss as the owner (tgWhere).
 import { computed, onMounted, reactive, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { blob, get, post } from '../api'
 import { exactMinor } from '../amountText'
 import { money, t } from '../i18n'
 import { latest, refused, stableKey } from '../retry'
-import { isOwner, session } from '../session'
 import { type TgPage, type TgRefund, type TgTopup, tgError, tgSigned } from '../tg'
 import '../fees'
 import '../officeStrings'
@@ -25,9 +26,13 @@ import TgPlanEdit from './TgPlanEdit.vue'
 import TgClicks from './TgClicks.vue'
 import TgRules from './TgRules.vue'
 import TgData from './TgData.vue'
+import { provideTgWhere, tgWhereFor } from '../tgWhere'
 import { clock, dayOf } from './staff/time'
 
-const base = `/merchant/branches/${session.branchId!}/tg`
+const props = defineProps<{ hq?: number }>()
+const where = tgWhereFor(props.hq)
+provideTgWhere(where)
+const base = where.base
 type Tab = 'overview' | 'plan' | 'clicks' | 'data' | 'wallet' | 'rules'
 const TABS: Tab[] = ['overview', 'plan', 'clicks', 'data', 'wallet', 'rules']
 const route = useRoute(), router = useRouter()
@@ -48,7 +53,7 @@ const available = computed(() => wallet.value?.available ?? 0)
 const signed = (v: number) => tgSigned(v, cur.value, money)
 const waiting = computed(() => page.value?.topups.topups.filter(p => p.status === 'submitted') ?? [])
 const asked = computed(() => page.value?.refunds.refunds.find(r => r.status === 'asked') ?? null)
-const owner = computed(() => isOwner())
+const owner = computed(() => where.owner)
 
 const reads = latest()
 async function load() {
@@ -114,9 +119,10 @@ async function withdrawRefund(r: TgRefund) {
 
 <template>
   <div class="ox warm">
-  <div class="page ox-page tg" data-testid="tg-page">
+  <div class="page ox-page tg" data-testid="tg-page" :data-hq="where.hq || undefined">
     <div class="ox-head">
-      <div><h1>{{ t('tg.nav') }}</h1><p v-if="tab === 'wallet'" class="ox-sub">{{ t('tg.hint') }}</p></div>
+      <div><h1>{{ t('tg.nav') }}</h1><p v-if="tab === 'wallet'" class="ox-sub">{{ t('tg.hint') }}</p>
+        <p v-else-if="where.hq" class="ox-sub" data-testid="tg-hq-hint">{{ t('tg.hq.hint') }}</p></div>
     </div>
     <div class="ox-tabs" role="tablist">
       <button v-for="k in TABS" :key="k" role="tab" :class="{ on: tab === k }" :aria-selected="tab === k" :data-testid="'tg-tab-' + k" @click="go(k)">{{ t('tg.t.' + k) }}</button>

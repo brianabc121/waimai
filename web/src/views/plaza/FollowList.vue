@@ -16,11 +16,13 @@ import { blockPerson, personPath, plazaError } from '../../plaza'
 import { avatarOf, type PostFace } from '../../posts'
 import { storePath } from '../../site'
 import LevelBadge from '../../level/LevelBadge.vue'
+import OpsBadge from '../ops/OpsBadge.vue'
 import { lvRing } from '../../level/look'
 import MerchantBadge from '../im/MerchantBadge.vue'
 import MePage from '../me/MePage.vue'
 import '../profile/pfStrings'
 import FollowButton from './FollowButton.vue'
+import FollowSuggest from './FollowSuggest.vue'
 
 const props = defineProps<{ handle?: string }>()
 const route = useRoute(), router = useRouter()
@@ -137,6 +139,8 @@ const login = () => router.push(loginRoute(route.fullPath))
           <button type="button" :class="{ on: ask.sort === '' }" data-testid="follow-sort-new" @click="ask.sort = ''">{{ t('fo.l.sort_new') }}</button>
           <button type="button" :class="{ on: ask.sort === 'posted' }" data-testid="follow-sort-posted" @click="ask.sort = 'posted'">{{ t('fo.l.sort_posted') }}</button>
         </div>
+        <!-- whom to follow, over one's own list of people (GS57) -->
+        <FollowSuggest v-if="list.mine && tab === 'people' && !ask.q && list.done" class="lsg" />
         <div v-if="list.error" class="banner bad" data-testid="follow-list-error">{{ list.error }}</div>
         <div v-else-if="list.done && !list.rows.length" class="card empty" data-testid="follow-list-empty">{{ none }}</div>
         <div v-else-if="list.rows.length" class="card rows">
@@ -144,7 +148,7 @@ const login = () => router.push(loginRoute(route.fullPath))
             <component :is="to(r.face) && !r.hidden ? 'router-link' : 'span'" :to="to(r.face)" class="who">
               <span class="av" :class="[r.face.kind === 'brand' ? 'sq' : tone(r.face)]" :style="[r.face.kind === 'brand' && r.face.color && !avatarOf(r.face) ? { background: r.face.color } : {}, r.face.kind === 'customer' ? lvRing(r.face.lv) : {}]">
                 <img v-if="avatarOf(r.face)" :src="avatarOf(r.face)" alt="" loading="lazy" /><template v-else>{{ [...nameOf(r.face)][0] ?? '' }}</template></span>
-              <span class="nm"><b><span>{{ nameOf(r.face) }}</span><MerchantBadge v-if="r.face.kind === 'brand'" /><LevelBadge v-else :lv="r.face.lv" /><i v-if="r.new" class="new" data-testid="follow-row-new">{{ t('fo.l.new') }}</i></b>
+              <span class="nm"><b><span>{{ nameOf(r.face) }}</span><MerchantBadge v-if="r.face.kind === 'brand'" /><LevelBadge v-else :lv="r.face.lv" /><OpsBadge :tag="r.face.ops" /><i v-if="r.new" class="new" data-testid="follow-row-new">{{ t('fo.l.new') }}</i></b>
                 <small>{{ sub(r) }}</small></span>
             </component>
             <button v-if="list.mine && tab !== 'fans' && r.followed" type="button" class="star" :class="{ on: r.starred }" :aria-pressed="!!r.starred" :aria-label="t(r.starred ? 'fo.unstar' : 'fo.star')" :title="t(r.starred ? 'fo.unstar' : 'fo.star')"
@@ -189,6 +193,7 @@ const login = () => router.push(loginRoute(route.fullPath))
 .sorts button { border: 0; background: none; padding: 2px 0; font: inherit; font-size: 13px; color: var(--muted); cursor: pointer; }
 .sorts button.on { color: var(--red); font-weight: 600; }
 .rows { padding: 2px 14px; }
+.lsg { margin: 0 0 10px; }
 .row { display: flex; align-items: center; gap: 8px; padding: 11px 0; border-bottom: 1px solid var(--line); min-width: 0; }
 .row:last-child { border-bottom: 0; }
 .row.dim .who { opacity: .55; }

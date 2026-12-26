@@ -14,6 +14,7 @@ import { ypChatLast, ypChatPath, type YpChatRow } from './yp'
 import { brandName, statusName, type MyApplication } from './jobs'
 import type { HiringConv } from './personHire'
 import { messageText, type Message } from './views/me/me'
+import './views/me/messageStrings' // the texts of the notices messageText reads: here and not in me.ts, see there
 import { ownSite, ownSlug } from './site'
 import type { Presence } from './presence'
 import './cardSends' // the store's offer line

@@ -106,15 +106,22 @@ func tgDays(from, to string, today time.Time) (time.Time, time.Time, error) {
 // click brings it. Clicks of people not signed in bring none (who placed
 // an order is an account).
 func (a *App) MerchantTgData(ctx context.Context, branchID, brandID int64, from, to, by string) (*TgData, error) {
+	b, err := a.BranchByID(ctx, branchID)
+	if err != nil {
+		return nil, err
+	}
+	return a.tgData(ctx, tgScope{branch: branchID}, b, brandID, from, to, by)
+}
+
+// tgData is a store's data, or its head office's (its head office brands
+// at all their outlets, brandID one of them; an order brought is one of
+// the brand at any outlet, §18.7), in the days and currency of the store b.
+func (a *App) tgData(ctx context.Context, sc tgScope, b *Branch, brandID int64, from, to, by string) (*TgData, error) {
 	if by == "" {
 		by = "day"
 	}
 	if by != "day" && by != "place" {
 		return nil, ErrValidation("by is day or place")
-	}
-	b, err := a.BranchByID(ctx, branchID)
-	if err != nil {
-		return nil, err
 	}
 	loc := zoneOf(b.Timezone)
 	today, _ := time.Parse("2006-01-02", time.Now().In(loc).Format("2006-01-02"))
@@ -150,13 +157,13 @@ func (a *App) MerchantTgData(ctx context.Context, branchID, brandID int64, from,
 		}
 	}
 	brand := "true"
-	args := []any{branchID, out.From, out.To, b.Currency}
+	args := []any{sc.id(), out.From, out.To, b.Currency}
 	if brandID > 0 {
-		brand = "p.brand_id = $5"
+		brand = sc.brand(5)
 		args = append(args, brandID)
 	}
 	err = rowsEach(ctx, a.DB, `SELECT s.day::text, s.kind, s.term, sum(s.shows)::int FROM tg_shows s JOIN tg_plans p ON p.id = s.plan_id
-		WHERE p.branch_id = $1 AND s.day BETWEEN $2::date AND $3::date AND p.currency = $4 AND `+brand+` GROUP BY 1, 2, 3`, args, func(r pgx.Rows) error {
+		WHERE `+sc.plans(1)+` AND s.day BETWEEN $2::date AND $3::date AND p.currency = $4 AND `+brand+` GROUP BY 1, 2, 3`, args, func(r pgx.Rows) error {
 		var day, kind, term string
 		var n int
 		if err := r.Scan(&day, &kind, &term, &n); err != nil {
@@ -171,7 +178,7 @@ func (a *App) MerchantTgData(ctx context.Context, branchID, brandID int64, from,
 	err = rowsEach(ctx, a.DB, `SELECT c.day::text, c.kind, c.term, count(*)::int, (count(*) FILTER (WHERE c.charged AND c.backed_at IS NULL))::int,
 			COALESCE(sum(c.price) FILTER (WHERE c.charged AND c.backed_at IS NULL), 0)::bigint
 		FROM tg_clicks c JOIN tg_plans p ON p.id = c.plan_id
-		WHERE c.branch_id = $1 AND c.day BETWEEN $2::date AND $3::date AND c.currency = $4 AND `+brand+` GROUP BY 1, 2, 3`, args, func(r pgx.Rows) error {
+		WHERE `+sc.clicks(1)+` AND c.day BETWEEN $2::date AND $3::date AND c.currency = $4 AND `+brand+` GROUP BY 1, 2, 3`, args, func(r pgx.Rows) error {
 		var day, kind, term string
 		var n, paid int
 		var spent int64
@@ -195,9 +202,10 @@ func (a *App) MerchantTgData(ctx context.Context, branchID, brandID int64, from,
 		at              time.Time
 		day, kind, term string
 	}
-	clicks := map[string][]click{} // brand and person → clicks, the oldest first
-	err = rowsEach(ctx, a.DB, `SELECT c.brand_id, c.viewer, c.created_at, c.day::text, c.kind, c.term FROM tg_clicks c JOIN tg_plans p ON p.id = c.plan_id
-		WHERE c.branch_id = $1 AND c.day BETWEEN $2::date AND $3::date AND c.currency = $4 AND c.viewer <> '' AND `+brand+` ORDER BY c.created_at, c.id`, args,
+	clicks := map[string][]click{} // brand (a head office brand) and person → clicks, the oldest first
+	err = rowsEach(ctx, a.DB, `SELECT COALESCE(p.chain_brand_id, c.brand_id), c.viewer, c.created_at, c.day::text, c.kind, c.term
+		FROM tg_clicks c JOIN tg_plans p ON p.id = c.plan_id
+		WHERE `+sc.clicks(1)+` AND c.day BETWEEN $2::date AND $3::date AND c.currency = $4 AND c.viewer <> '' AND `+brand+` ORDER BY c.created_at, c.id`, args,
 		func(r pgx.Rows) error {
 			var brand int64
 			var viewer string
@@ -213,15 +221,22 @@ func (a *App) MerchantTgData(ctx context.Context, branchID, brandID int64, from,
 		return nil, err
 	}
 	if len(clicks) > 0 {
-		oargs := []any{branchID, start, end.Add(tgBrought), b.Currency}
+		oargs := []any{sc.id(), start, end.Add(tgBrought), b.Currency}
+		// a store's orders of its brands; a head office's, of its head
+		// office brands at any outlet
+		okey, oscope := "o.brand_id", "o.branch_id = $1"
+		if sc.branch == 0 {
+			okey, oscope = "obr.chain_brand_id", "ob.merchant_id = $1 AND obr.chain_brand_id IS NOT NULL"
+		}
 		obrand := "true"
 		if brandID > 0 {
-			obrand = "o.brand_id = $5"
+			obrand = okey + " = $5"
 			oargs = append(oargs, brandID)
 		}
 		seen := map[int64]string{} // customer → its hash
-		err = rowsEach(ctx, a.DB, `SELECT o.brand_id, o.customer_id, o.created_at, o.total FROM orders o
-			WHERE o.branch_id = $1 AND o.order_type = 'mall' AND o.customer_id IS NOT NULL AND o.created_at >= $2 AND o.created_at < $3
+		err = rowsEach(ctx, a.DB, `SELECT `+okey+`, o.customer_id, o.created_at, o.total FROM orders o
+			JOIN brands obr ON obr.id = o.brand_id JOIN branches ob ON ob.id = o.branch_id
+			WHERE `+oscope+` AND o.order_type = 'mall' AND o.customer_id IS NOT NULL AND o.created_at >= $2 AND o.created_at < $3
 				AND o.currency = $4 AND o.acceptance_status NOT IN ('rejected', 'cancelled') AND `+obrand, oargs, func(r pgx.Rows) error {
 			var brand, customer, total int64
 			var at time.Time
@@ -320,6 +335,12 @@ func (a *App) MerchantTgBill(ctx context.Context, branchID int64, month string) 
 	if err != nil {
 		return nil, err
 	}
+	return a.tgBill(ctx, tgScope{branch: branchID}, b, month)
+}
+
+// tgBill is a store's bill, or its head office's (a row a day and head
+// office brand, §18.7), in the days and currency of the store b.
+func (a *App) tgBill(ctx context.Context, sc tgScope, b *Branch, month string) (*TgBill, error) {
 	now := time.Now().In(zoneOf(b.Timezone))
 	if month == "" {
 		month = now.Format("2006-01")
@@ -338,9 +359,10 @@ func (a *App) MerchantTgBill(ctx context.Context, branchID int64, month string) 
 		}
 		return rows[k]
 	}
-	err = rowsEach(ctx, a.DB, `SELECT s.day::text, p.brand_id, br.name, sum(s.shows)::int FROM tg_shows s JOIN tg_plans p ON p.id = s.plan_id
-		JOIN brands br ON br.id = p.brand_id WHERE p.branch_id = $1 AND s.day BETWEEN $2::date AND $3::date GROUP BY 1, 2, 3`,
-		[]any{branchID, first, last}, func(r pgx.Rows) error {
+	err = rowsEach(ctx, a.DB, `SELECT s.day::text, COALESCE(p.chain_brand_id, p.brand_id), COALESCE(cb.name, br.name), sum(s.shows)::int
+		FROM tg_shows s JOIN tg_plans p ON p.id = s.plan_id LEFT JOIN brands br ON br.id = p.brand_id LEFT JOIN chain_brands cb ON cb.id = p.chain_brand_id
+		WHERE `+sc.plans(1)+` AND s.day BETWEEN $2::date AND $3::date AND p.currency = $4 GROUP BY 1, 2, 3`,
+		[]any{sc.id(), first, last, b.Currency}, func(r pgx.Rows) error {
 			var day, name string
 			var brand int64
 			var n int
@@ -353,11 +375,12 @@ func (a *App) MerchantTgBill(ctx context.Context, branchID int64, month string) 
 	if err != nil {
 		return nil, err
 	}
-	err = rowsEach(ctx, a.DB, `SELECT c.day::text, c.brand_id, br.name, count(*)::int, (count(*) FILTER (WHERE c.charged))::int,
+	err = rowsEach(ctx, a.DB, `SELECT c.day::text, COALESCE(p.chain_brand_id, c.brand_id), COALESCE(cb.name, br.name), count(*)::int,
+			(count(*) FILTER (WHERE c.charged))::int,
 			COALESCE(sum(c.price) FILTER (WHERE c.charged), 0)::bigint, COALESCE(sum(c.price) FILTER (WHERE c.backed_at IS NOT NULL), 0)::bigint
-		FROM tg_clicks c JOIN brands br ON br.id = c.brand_id
-		WHERE c.branch_id = $1 AND c.day BETWEEN $2::date AND $3::date AND c.currency = $4 GROUP BY 1, 2, 3`,
-		[]any{branchID, first, last, b.Currency}, func(r pgx.Rows) error {
+		FROM tg_clicks c JOIN tg_plans p ON p.id = c.plan_id JOIN brands br ON br.id = c.brand_id LEFT JOIN chain_brands cb ON cb.id = p.chain_brand_id
+		WHERE `+sc.clicks(1)+` AND c.day BETWEEN $2::date AND $3::date AND c.currency = $4 GROUP BY 1, 2, 3`,
+		[]any{sc.id(), first, last, b.Currency}, func(r pgx.Rows) error {
 			var day, name string
 			var brand, taken, back int64
 			var n, paid int

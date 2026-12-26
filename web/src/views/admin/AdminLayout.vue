@@ -11,6 +11,7 @@ import './trainingAdminStrings'
 import './stockAdminStrings'
 import './community/community'
 import './community/heat'
+import './community/followAdmin'
 import './community/videos'
 import './levels/levels'
 import './community/groupsAdmin'
@@ -19,6 +20,7 @@ import './community/meetupsAdmin'
 import './community/ypAdmin'
 import './community/homesAdmin'
 import './openAdminStrings'
+import './opsAdmin'
 import './themeAdminStrings'
 import './channels/channels'
 import './news/newsAdmin'
@@ -28,6 +30,8 @@ import { useRoute, useRouter } from 'vue-router'
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { dropHere, keepHere } from '../../presence'
 import TwoStepDialog from '../TwoStepDialog.vue'
+import HelperNav from '../../help/HelperNav.vue'
+import { onReveal } from '../../help/walk'
 import '../twoStepStrings'
 import { locale, setLocale, t } from '../../i18n'
 import { logout, session } from '../../session'
@@ -61,7 +65,9 @@ onMounted(() => {
   stop = poll(() => Promise.all([loadWorkerStatus(), loadWalletCheck(), loadNewStores(), loadAIProblems(), loadOpenAlerts(), loadThemesWaiting(), loadFeePayWaiting(), loadTgWaiting()]).catch(() => {}), 60)
   stopSupport = poll(() => Promise.all([loadSupportUnread(), loadNewApplications(), loadCommunity()]).catch(() => {}), 20)
 })
-onUnmounted(() => { stop(); stopSupport(); stopNews() })
+// the helper's 看看在哪 (docs/HELPER_DESIGN.md ZS16, Q4): the drawer opens on a phone
+const unReveal = onReveal((_p, open) => { if (open && drawer.value) shell.open.value = true })
+onUnmounted(() => { stop(); stopSupport(); stopNews(); unReveal() })
 async function out() { if (!(await logout())) return; session.loaded = true; router.replace('/admin/login') }
 </script>
 
@@ -72,6 +78,7 @@ async function out() { if (!(await logout())) return; session.loaded = true; rou
       <div class="brand row between"><span>{{ t('ad.product') }}<small>{{ t('ad.title') }}</small></span>
         <button v-if="!shell.narrow.value && !compact" class="shell-fold" :title="t('nav_fold')" :aria-label="t('nav_fold')" @click="shell.fold()">«</button>
         <button v-else class="shell-fold" :aria-label="t('close')" @click="shell.open.value = false">×</button></div>
+      <HelperNav v-if="!drawer" part="search" />
       <template v-if="platform">
       <div class="grp">{{ t('ad.g_monitor') }}</div>
       <router-link to="/admin/dashboard">{{ t('ad.dashboard') }}</router-link>
@@ -81,6 +88,7 @@ async function out() { if (!(await logout())) return; session.loaded = true; rou
       <router-link to="/admin/open-api" data-testid="nav-open-api">{{ t('ad.oa.nav') }}<span v-if="monitor.openAlerts" class="badge" data-testid="open-alerts-badge">{{ monitor.openAlerts }}</span></router-link>
       <router-link to="/admin/open-partners" data-testid="nav-open-partners">{{ t('ad.op.nav') }}</router-link>
       <router-link to="/admin/open-limits" data-testid="nav-open-limits">{{ t('ad.ol.nav') }}</router-link>
+      <router-link to="/admin/ops-keys" data-testid="nav-ops-keys">{{ t('ad.ops.keys_nav') }}</router-link>
       <div class="grp">{{ t('ad.g_merchants') }}</div>
       <router-link to="/admin/merchants">{{ t('ad.merchants') }}<span v-if="monitor.newStores" class="badge" data-testid="new-stores-badge">{{ monitor.newStores }}</span></router-link>
       <router-link to="/admin/items">{{ t('ad.items') }}</router-link>
@@ -125,12 +133,14 @@ async function out() { if (!(await logout())) return; session.loaded = true; rou
       <router-link to="/admin/community/own-groups" data-testid="nav-community-own-groups">{{ t('ad.ug.nav') }}</router-link>
       <router-link to="/admin/community/meetups" data-testid="nav-community-meetups">{{ t('ad.hz.nav') }}</router-link>
       <router-link to="/admin/community/yp" data-testid="nav-community-yp">{{ t('ad.yp.nav') }}</router-link>
+      <router-link to="/admin/community/cold-start" data-testid="nav-cold-start">{{ t('ad.ops.cold_nav') }}</router-link>
       <router-link to="/admin/community/homes" data-testid="nav-community-homes">{{ t('ad.fy.nav') }}</router-link>
       <router-link to="/admin/community/appeals" data-testid="nav-community-appeals">{{ t('cy.appeals') }}<span v-if="monitor.appeals" class="badge">{{ monitor.appeals }}</span></router-link>
       <router-link to="/admin/community/words" data-testid="nav-community-words">{{ t('cy.words') }}</router-link>
       <router-link to="/admin/community/plazas" data-testid="nav-community-plazas">{{ t('cy.plazas') }}<span v-if="monitor.communityPaused" class="badge" data-testid="community-paused-badge">!</span></router-link>
       <router-link to="/admin/community/videos" data-testid="nav-community-videos">{{ t('cy.vd') }}</router-link>
       <router-link to="/admin/community/heat" data-testid="nav-community-heat">{{ t('cy.heat') }}<span v-if="monitor.heatWaiting" class="badge" data-testid="heat-waiting-badge">{{ monitor.heatWaiting > 99 ? '99+' : monitor.heatWaiting }}</span></router-link>
+      <router-link to="/admin/community/follows" data-testid="nav-community-follows">{{ t('ad.fo.nav') }}<span v-if="monitor.followWaiting" class="badge" data-testid="follow-waiting-badge">{{ monitor.followWaiting > 99 ? '99+' : monitor.followWaiting }}</span></router-link>
       <router-link to="/admin/community/overview" data-testid="nav-community-overview">{{ t('cy.overview') }}</router-link>
       <router-link to="/admin/community/settings" data-testid="nav-community-settings">{{ t('cy.settings') }}</router-link>
       <router-link to="/admin/hire-stores" data-testid="nav-hire-stores">{{ t('ad.hs.nav') }}</router-link>
@@ -152,6 +162,7 @@ async function out() { if (!(await logout())) return; session.loaded = true; rou
       <router-link to="/admin/settings">{{ t('ad.settings') }}</router-link>
       <router-link to="/admin/ai-relays" data-testid="nav-ai-relays">{{ t('ad.ai_relays') }}<span v-if="monitor.aiProblems" class="badge" data-testid="ai-relays-badge">{{ monitor.aiProblems }}</span></router-link>
       <router-link to="/admin/ai-usage" data-testid="nav-ai-usage">{{ t('ad.ai_usage') }}</router-link>
+      <router-link to="/admin/helper" data-testid="nav-helper">{{ t('ad.fh.nav') }}</router-link>
       <router-link to="/admin/address-paste" data-testid="nav-address-paste">{{ t('ad.paste.nav') }}</router-link>
       <router-link to="/admin/storage" data-testid="nav-storage">{{ t('ad.storage') }}</router-link>
       <router-link to="/admin/rates" data-testid="nav-rates">{{ t('ad.fx.nav') }}</router-link>
@@ -161,6 +172,7 @@ async function out() { if (!(await logout())) return; session.loaded = true; rou
       <router-link to="/admin/audit">{{ t('ad.audit') }}</router-link>
       <router-link to="/admin/view-logs" data-testid="nav-view-logs">{{ t('ad.views') }}</router-link>
       </template>
+      <div class="adm-helper"><HelperNav part="row" /></div>
     </nav>
     <div class="adm-main">
       <div class="adm-top">

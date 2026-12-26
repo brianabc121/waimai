@@ -11,12 +11,14 @@ import { computed, onMounted, ref } from 'vue'
 import { get, post } from '../api'
 import { money, t } from '../i18n'
 import { latest } from '../retry'
-import { isOwner, session } from '../session'
 import { type TgBrandPlan, type TgPlansPage, tgError, tgLeast } from '../tg'
 import { dayOf } from './staff/time'
+import { useTgWhere } from '../tgWhere'
+import { hqOfStore, openHQ } from '../session'
 
 const emit = defineEmits<{ (e: 'go', tab: string, brand?: number): void }>()
-const base = `/merchant/branches/${session.branchId!}/tg`
+const where = useTgWhere()
+const base = where.base
 const page = ref<TgPlansPage | null>(null)
 const error = ref(''), busy = ref(false)
 const reads = latest()
@@ -32,7 +34,12 @@ onMounted(load)
 
 const cur = computed(() => page.value?.currency ?? '')
 const m = (v: number) => money(v, cur.value)
-const owner = computed(() => isOwner())
+const owner = computed(() => where.owner)
+// a store's chain row: into the head office, for those who read its bills there
+const office = computed(() => {
+  const h = where.hq ? null : hqOfStore()
+  return h?.perms.includes('hq.finance') ? h : null
+})
 const available = computed(() => page.value?.available ?? 0)
 const plans = computed(() => (page.value?.brands ?? []).flatMap(b => b.plan ? [b.plan] : []))
 const running = computed(() => plans.value.filter(p => p.active && !p.paused))
@@ -46,9 +53,12 @@ const days = computed(() => budgets.value > 0 ? Math.floor(Math.max(available.va
 const pct = (a: number, b: number) => b > 0 ? Math.min(100, Math.round(a / b * 100)) : 0
 const rate = (c: number, s: number) => s > 0 ? `${(c / s * 100).toFixed(1)}%` : '—'
 
-type State = 'none' | 'off' | 'paused' | 'blocked' | 'country_off' | 'low_rating' | 'stopped' | 'short' | 'on'
+type State = 'none' | 'chain' | 'off' | 'paused' | 'blocked' | 'country_off' | 'low_rating' | 'stopped' | 'short' | 'on'
 function state(b: TgBrandPlan): State {
   const p = b.plan
+  // an outlet of a head office brand: the head office's plan (§18.7), even
+  // when the store's own from before its brand went up is still there
+  if (b.chain) return 'chain'
   if (!p) return 'none'
   if (!p.active) return 'off'
   if (p.paused) return 'paused'
@@ -125,8 +135,8 @@ async function stop(b: TgBrandPlan) {
               <th class="r">{{ t('tg.o.paid') }}</th><th class="r">{{ t('tg.o.c.avg') }}</th><th>{{ t('tg.o.c.hours') }}</th><th>{{ t('tg.o.c.state') }}</th><th></th></tr></thead>
             <tbody>
               <tr v-for="b in page.brands" :key="b.brand_id" data-testid="tg-o-plan" :data-brand="b.brand_id" :data-state="state(b)">
-                <td><b>{{ b.brand_name }}</b><div class="small muted">{{ b.rating_made ? t('tg.o.rating_made') : t('tg.o.rating', { v: b.rating?.toFixed(1) ?? '—' }) }}</div></td>
-                <template v-if="b.plan">
+                <td><b>{{ b.brand_name }}</b><div class="small muted">{{ b.rating_made ? t('tg.o.rating_made') : t('tg.o.rating', { v: b.rating?.toFixed(1) ?? '—' }) }}<template v-if="b.outlets"> · {{ t('tg.o.outlets', { n: b.outlets }) }}</template></div></td>
+                <template v-if="b.plan && !b.chain">
                   <td><span v-if="b.plan.nearby_bid" class="where">{{ t('tg.o.nearby_bid', { v: m(b.plan.nearby_bid) }) }}</span>
                     <span v-if="b.plan.words?.length" class="where">{{ t('tg.o.words', { n: b.plan.words.length }) }}</span>
                     <span v-if="b.plan.services_bid" class="where">{{ t('tg.o.services_bid', { v: m(b.plan.services_bid) }) }}</span></td>
@@ -136,7 +146,8 @@ async function stop(b: TgBrandPlan) {
                   <td class="r">{{ b.plan.paid ? m(Math.round(b.plan.spent / b.plan.paid)) : '—' }}</td>
                   <td class="small">{{ hours(b.plan.hours) }}</td>
                 </template>
-                <td v-else colspan="6" class="muted small">{{ b.chain ? t('tg.o.chain') : '' }}</td>
+                <td v-else colspan="6" class="muted small" :data-testid="b.chain ? 'tg-o-chain' : undefined">{{ b.chain ? t('tg.o.chain') : '' }}
+                  <a v-if="b.chain && office" href="#" data-testid="tg-o-to-hq" @click.prevent="openHQ(office.merchant_id, '/hq/tg')">{{ t('tg.o.to_hq') }}</a></td>
                 <td><span class="tag" :class="{ ok: state(b) === 'on', warn: ['stopped', 'short', 'country_off', 'low_rating'].includes(state(b)), bad: state(b) === 'paused' || state(b) === 'blocked' }">{{ t('tg.s.' + state(b)) }}</span></td>
                 <td class="r nowrap">
                   <template v-if="!b.chain">

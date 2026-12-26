@@ -112,10 +112,18 @@ func (a *App) TgEstimate(ctx context.Context, branchID, brandID int64, in TgPlan
 	if err != nil {
 		return nil, err
 	}
-	page, err := a.MerchantTgPlans(ctx, branchID)
+	page, err := a.tgPlansPage(ctx, b, false)
 	if err != nil {
 		return nil, err
 	}
+	return a.tgEstimate(ctx, b, page, brandID, in)
+}
+
+// tgEstimate is a store's estimate, or its head office's for a head office
+// brand (page its 推广计划 page): the city and the goods are the store b's
+// (§18.7).
+func (a *App) tgEstimate(ctx context.Context, b *Branch, page *TgPlansPage, brandID int64, in TgPlanInput) (*TgEstimate, error) {
+	branchID := b.ID
 	var brand *TgBrandPlan
 	for i := range page.Brands {
 		if page.Brands[i].BrandID == brandID {

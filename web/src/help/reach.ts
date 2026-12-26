@@ -3,7 +3,7 @@
 // and the helper answers by the same ones, so that what it says one can
 // open is what the menu shows. The head office's menu (views/hq/HqLayout.vue)
 // goes by hqCan and is here too.
-import { can, currentRole, hqCan, isOwner, sellsGoods, sellsHome, sellsParcel, sellsServices } from '../session'
+import { can, currentRole, hqCan, isOwner, sellsGoods, sellsHome, sellsParcel, sellsServices, session } from '../session'
 import { customer } from '../customer'
 import { pagePerms } from '../perms'
 
@@ -15,6 +15,12 @@ export const hireOnly = () => !!currentRole()?.hire_only
 const HIRE_ONLY_PAGES = ['/merchant/start', '/merchant/hiring', '/merchant/staff', '/merchant/messages', '/merchant/support',
   '/merchant/media', '/merchant/settings', '/merchant/delivery-map', '/merchant/membership']
 export const hireOnlyPage = (path: string) => under(HIRE_ONLY_PAGES, path)
+// A real estate agent (docs/HOMES_DESIGN.md FY55) has one too: its guide,
+// 房源, staff, messages, its profile and settings.
+export const homesOnly = () => !!currentRole()?.homes_only
+const HOMES_ONLY_PAGES = ['/merchant/start', '/merchant/homes', '/merchant/hiring', '/merchant/staff', '/merchant/messages', '/merchant/support',
+  '/merchant/media', '/merchant/settings', '/merchant/delivery-map', '/merchant/membership']
+export const homesOnlyPage = (path: string) => under(HOMES_ONLY_PAGES, path)
 // The pages of goods orders (docs/ORDER_KIND_DESIGN.md §8.1): ordering, the
 // goods orders, the kitchen, tables, delivery. A store that only sells
 // services has none of them; stored value is sold at the desk either way.
@@ -35,6 +41,7 @@ export const parcelOnly = () => sellsParcel() && !sellsGoods() && !sellsServices
 // kindShown: the store's kind of business has the page (whoever looks).
 export function kindShown(path: string): boolean {
   if (hireOnly() && !hireOnlyPage(path)) return false
+  if (homesOnly() && !homesOnlyPage(path)) return false
   if (path.startsWith('/merchant/parcel/') && !sellsParcel()) return false
   if (parcelOnly() && under(['/merchant/menu', '/merchant/queue', '/merchant/item-promos'], path)) return false
   if (!sellsGoods() && under(GOODS_PAGES, path) && !(sellsHome() && under(HOME_PAGES, path)) && !(sellsParcel() && PARCEL_DELIVERY.includes(path))) return false
@@ -95,10 +102,19 @@ const IS: Record<string, () => boolean> = {
   hire: hireOnly, nohire: () => !hireOnly(),
 }
 
+// The platform's back office (views/admin/AdminLayout.vue): a platform admin
+// has every page; a news editor signs in there too and has the news only,
+// without its editors (docs/NEWS_DESIGN.md §6.10).
+export function adminShows(path: string): boolean {
+  if (session.user?.is_platform_admin) return true
+  return !!session.user?.news_editor && (path === '/admin/news' || path.startsWith('/admin/news/')) && path !== '/admin/news/editors'
+}
+
 export function reach(side: string, e: Reachable): Reach {
   const path = e.page || e.route || ''
   const extra = e.who?.perm ?? []
   if (side === 'customer') return e.who?.login && !customer.verified ? { why: 'login', perms: [] } : { why: '', perms: [] }
+  if (side === 'admin') return path && !adminShows(path) ? { why: 'perm', perms: ['platform'] } : { why: '', perms: [] }
   if (side === 'hq') {
     const need = hqNeeds(path)
     return need && !hqCan(need) ? { why: 'perm', perms: [need] } : { why: '', perms: [] }

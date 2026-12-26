@@ -24,6 +24,10 @@ import FeedDialogs from '../feed/FeedDialogs.vue'
 import { fx, gonePost, note, signedIn } from '../feed/feed'
 import { loadProfile } from '../me/me'
 import { goneOf, keptOf } from './listKeep'
+import { customer } from '../../customer'
+import { followingStrip, type StripEntry } from '../../follows'
+import FollowFresh from './FollowFresh.vue'
+import FollowFound from './FollowFound.vue'
 import PlazaFrame from './PlazaFrame.vue'
 import PlazaCards from './PlazaCards.vue'
 import PlazaCities from './PlazaCities.vue'
@@ -201,6 +205,18 @@ onActivated(async () => {
     fresh.value = p.posts.filter(x => !state.posts.some(y => y.id === x.id)).length
   } catch { /* the list stands */ }
 })
+// "关注的人有新动态" over the plain 推荐 (docs/FOLLOW_DESIGN.md GS43): asked
+// when the page is opened or come back to, by one signed in
+const freshFaces = ref<StripEntry[]>([])
+// the people and stores the search found: with some, "没有找到相关内容" is not said
+const accounts = ref(0)
+function askFaces() {
+  if (!customer.verified) { freshFaces.value = []; return }
+  void followingStrip().then(s => { freshFaces.value = s.dot ? s.accounts : [] }).catch(() => null)
+}
+onMounted(askFaces)
+onActivated(askFaces)
+watch(() => customer.verified, askFaces)
 function showFresh() { fresh.value = 0; window.scrollTo({ top: 0 }); void load(true) }
 
 // someone blocked from a post's sheet goes from both lists too, and so do a
@@ -242,9 +258,11 @@ async function write() {
     <div v-if="banner" class="pz-note" data-testid="plaza-banner">
       <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9" /><path d="M12 11v5M12 8h.01" /></svg>{{ banner }}</div>
     <div v-if="state.error" class="banner bad" data-testid="plaza-error">{{ state.error }}</div>
+    <!-- the people and the stores a search finds, over the posts it finds (GS47) -->
+    <FollowFound v-if="ask.q && city" :q="ask.q" @found="accounts = $event" />
     <div v-if="!city && !choosing && !state.error" class="pz-empty">{{ t('pz.pick_hint') }}
       <div class="acts"><button type="button" class="btn primary" @click="choosing = true">{{ t('pz.choose_city') }}</button></div></div>
-    <div v-else-if="state.done && !state.busy && !state.posts.length" class="pz-empty" data-testid="plaza-empty">
+    <div v-else-if="state.done && !state.busy && !state.posts.length && !(ask.q && accounts)" class="pz-empty" data-testid="plaza-empty">
       <template v-if="ask.q || ask.tab === 'hot'"><p class="quiet">{{ ask.q ? t('pz.none_q') : t('pz.none_hot') }}</p></template>
       <template v-else>
         <svg class="ill" viewBox="0 0 120 104" width="120" height="104" aria-hidden="true"><ellipse cx="60" cy="94" rx="46" ry="7" fill="#efdcc0" /><path d="M18 52h84c0 22-18.8 36-42 36S18 74 18 52z" fill="#a02c20" /><path d="M18 52h84" stroke="#f4cf73" stroke-width="4" stroke-linecap="round" /><path d="M30 62c8 10 18 14 30 14s22-4 30-14" fill="none" stroke="#f4cf73" stroke-opacity=".55" stroke-width="2" /><path d="M44 40c-4-6 4-10 0-17M60 38c-4-6 4-10 0-17M76 40c-4-6 4-10 0-17" fill="none" stroke="#d9b98a" stroke-width="3" stroke-linecap="round" /></svg>
@@ -253,6 +271,7 @@ async function write() {
         <div class="acts"><router-link to="/" class="btn primary">{{ t('pz.go_mall') }}</router-link><button type="button" class="btn" @click="choosing = true">{{ t('pz.cities') }}</button></div>
       </template>
     </div>
+    <FollowFresh v-if="ask.tab === 'rec' && !ask.topic && !ask.q && own.length" :accounts="freshFaces" />
     <PlazaCards :posts="own" />
     <template v-if="hotFar.length">
       <div class="farline hot" data-testid="plaza-far-hot">{{ t('pz.far_hot') }}</div>

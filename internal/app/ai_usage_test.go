@@ -248,7 +248,7 @@ func TestAIRelayAnthropicReadsPictures(t *testing.T) {
 	if list.Total != 3 || list.Items[0].Detail != "drinks-2.jpg" || list.Items[0].BranchName == "" || list.Items[0].MerchantName == "" {
 		t.Fatalf("calls: %+v", list)
 	}
-	d, err := a.AICallDetail(ctx, list.Items[2].ID)
+	d, err := a.AICallDetail(ctx, list.Items[2].ID, "zh")
 	noErr(t, err)
 	if d.Import == nil || d.Import.ID != id || len(d.Import.Images) != 2 || d.Import.Images[0].Filename != "drinks.jpg" ||
 		len(d.Related) != 3 || d.RelatedTotals.Tokens != 3080 {

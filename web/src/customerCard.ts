@@ -1,13 +1,15 @@
 // A store tapping a customer's picture (docs/PROFILE_MOMENTS_DESIGN.md §8):
 // what the store knew of them, their community page as anyone sees it, and
 // what they did about this store; opened only from a conversation, the
-// fans' group, an order or a rider's conversation (from and ref say which).
+// fans' group, an order, a rider's conversation or the list of its followers
+// (from and ref say which).
 import { get } from './api'
 import { locale } from './i18n'
 import type { FeedPost } from './posts'
 import type { MomentThumb } from './profile'
 
-export type CardFrom = 'chat' | 'group' | 'order' | 'rider'
+// fan: from the store's list of followers (docs/FOLLOW_DESIGN.md GS70)
+export type CardFrom = 'chat' | 'group' | 'order' | 'rider' | 'fan'
 
 export interface ShopKnows {
   name: string; phone_tail?: string; orders: number; going: number; first_at?: string; last_at?: string

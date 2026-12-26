@@ -540,7 +540,28 @@ func (a *App) HouseSweep(ctx context.Context) (int, error) {
 			return err
 		}
 		n += int(tag.RowsAffected())
+		// 约看房, 有人说已经租出了, 求租求购 (homes_viewings.go, homes_wants.go)
+		r, err := houseRules(ctx, tx)
+		if err != nil {
+			return err
+		}
+		for _, round := range []func() (int, error){
+			func() (int, error) { return a.houseViewingRound(ctx, tx) },
+			func() (int, error) { return a.houseGoneRound(ctx, tx, r) },
+			func() (int, error) { return houseWantRound(ctx, tx) },
+		} {
+			m, err := round()
+			if err != nil {
+				return err
+			}
+			n += m
+		}
 		return nil
 	})
-	return n, err
+	if err != nil {
+		return n, err
+	}
+	// 找房提醒: one search at a time, outside the round's transaction
+	m, err := a.houseAlertRound(ctx, time.Now())
+	return n + m, err
 }

@@ -38,6 +38,10 @@ const (
 	plazaTagItems = 6
 	// plazaStoreRun: of any six posts in a row at most three are stores' (Q6)
 	plazaStoreRun, plazaStoreMax = 6, 3
+	// plazaFarAll: of any six in a row, from past the city's circle at most,
+	// what is hot and what the reader follows together (FOLLOW_DESIGN GS41):
+	// half are the city's own
+	plazaFarAll = 3
 	// plazaStoreWait: this many stores' posts waiting for customers' to
 	// come in between are shown all the same: too few customers' (none in a
 	// city of stores only) fill no more (review 5b80f72 B24-1)
@@ -572,7 +576,9 @@ func (a *App) PlazaFeed(ctx context.Context, v PostViewer, plazaID int64, q Plaz
 		return out, nil
 	}
 	if v.CustomerID != 0 && q.Offset == 0 && !far {
-		if _, err := a.DB.Exec(ctx, `UPDATE community_profiles SET plaza_id=$2 WHERE customer_id=$1`, v.CustomerID, plazaID); err != nil {
+		// an account of the platform reading another city stays in its own (docs/OPS_API_DESIGN.md YY11)
+		if _, err := a.DB.Exec(ctx, `UPDATE community_profiles SET plaza_id=$2 WHERE customer_id=$1
+			AND customer_id NOT IN (SELECT c.id FROM customers c WHERE c.id = $1 AND c.ops_at IS NOT NULL)`, v.CustomerID, plazaID); err != nil {
 			return nil, err
 		}
 	}
@@ -604,7 +610,7 @@ func (a *App) PlazaFeed(ctx context.Context, v PostViewer, plazaID int64, q Plaz
 		// across a border only where both countries have it open (§6.5)
 		reached := `false`
 		if heatOn && p.HeatIn {
-			reached = `(p.reach_km > 0 AND p.lat IS NOT NULL AND ` + circleDistSQL("p.lat", "p.lng", *p.Center, arg) + ` <= ` + arg(float64(p.RadiusKm)) + `::float8 + p.reach_km
+			reached = `(p.reach_km > 0 AND p.ops_src IS NULL AND p.lat IS NOT NULL AND ` + circleDistSQL("p.lat", "p.lng", *p.Center, arg) + ` <= ` + arg(float64(p.RadiusKm)) + `::float8 + p.reach_km
 				AND p.plaza_id IN (SELECT z.id FROM plazas z WHERE z.country_code = ANY(` + arg(hr.sources(p.Country)) + `)))`
 		}
 		if far {
@@ -615,7 +621,8 @@ func (a *App) PlazaFeed(ctx context.Context, v PostViewer, plazaID int64, q Plaz
 		}
 	}
 	if hot {
-		in += ` AND p.heat >= ` + arg(heatHotMin)
+		// the platform's accounts' posts are not in 热门 (docs/OPS_API_DESIGN.md YY39)
+		in += ` AND p.heat >= ` + arg(heatHotMin) + ` AND p.ops_src IS NULL`
 	}
 	// the customer's own posts waiting for their video, or to be checked, show
 	// to them in their city
@@ -671,6 +678,16 @@ func (a *App) PlazaFeed(ctx context.Context, v PostViewer, plazaID int64, q Plaz
 	if hot {
 		limit = heatHotMax
 	}
+	// what the accounts the reader follows wrote lately, wherever they are
+	// (FOLLOW_DESIGN GS39): in the plain "推荐" only, not under a topic or a
+	// search, nor in "最新" or "热门" (GS42)
+	var mix []*postRow
+	mixMax := 0
+	if q.Tab == "rec" && !far && v.CustomerID != 0 && q.Topic == "" && q.Q == "" {
+		if mix, mixMax, err = a.followMix(ctx, v.CustomerID, p, stores); err != nil {
+			return nil, err
+		}
+	}
 	query := `SELECT ` + postCols + ` FROM posts p WHERE ` + where + ` ORDER BY ` + order + ` LIMIT ` + arg(limit+1)
 	var ps []*postRow
 	var complete bool
@@ -703,12 +720,15 @@ func (a *App) PlazaFeed(ctx context.Context, v PostViewer, plazaID int64, q Plaz
 		// at, what waits goes on (review d70f746 B24-2: the list ended after
 		// a few, before any of the city's own)
 		most := limit >= plazaFetchMax
-		list := plazaAssemble(ps, complete || most, hr.FarMax)
+		list := plazaAssemble(ps, complete || most, hr.FarMax, mix, mixMax)
 		if complete || most || len(list) > q.Offset+plazaPageSize {
 			ps = list
 			break
 		}
 		limit = min(limit*2, plazaFetchMax)
+	}
+	if q.Tab == "rec" {
+		ps = opsSpaced(ps, complete)
 	}
 	if q.Offset >= len(ps) {
 		return out, nil
@@ -738,6 +758,36 @@ func (a *App) PlazaFeed(ctx context.Context, v PostViewer, plazaID int64, q Plaz
 	}
 	out.Posts = postsOf(ps)
 	return out, nil
+}
+
+// opsRecEvery: in 推荐 at most one post of the platform's accounts in any
+// so many (docs/OPS_API_DESIGN.md YY39)
+const opsRecEvery = 5
+
+// opsSpaced moves a post of the platform's accounts that comes too soon
+// after another down 推荐 to where it may be. What still waits when the
+// list ends is at its end, or, when there is more of the list, waits for it.
+func opsSpaced(ps []*postRow, complete bool) []*postRow {
+	out := make([]*postRow, 0, len(ps))
+	var wait []*postRow
+	last := -opsRecEvery
+	for _, p := range ps {
+		if len(wait) > 0 && len(out)-last >= opsRecEvery {
+			out, last, wait = append(out, wait[0]), len(out), wait[1:]
+		}
+		switch {
+		case p.Src == nil:
+			out = append(out, p)
+		case len(wait) == 0 && len(out)-last >= opsRecEvery:
+			out, last = append(out, p), len(out)
+		default:
+			wait = append(wait, p)
+		}
+	}
+	if complete {
+		out = append(out, wait...)
+	}
+	return out
 }
 
 // markFar says which posts of a city's list are from past its circle, or
@@ -776,6 +826,10 @@ func markFar(ctx context.Context, q Querier, p *plazaInfo, ps []*postRow) error 
 // tier and on every post of the tab.
 func (hr HeatRules) mark(r *postRow, hotTab bool) {
 	r.Far = r.far
+	// there for whom the reader follows, not for its heat (FOLLOW_DESIGN GS39)
+	if r.Mix = r.mix; r.mix {
+		return
+	}
 	switch {
 	case r.far && r.reachMode == "manual":
 		r.Hot = "pick"
@@ -818,8 +872,18 @@ const plazaTopicSQL = `$5 = ''
 // follow, and then what is from afar, the first of them marked: "外地热门"
 // is a line over them. Each step goes by what came before it only, so a
 // longer window starts as a shorter one did: the pages, read by offset, fit.
-func plazaAssemble(ps []*postRow, complete bool, farMax int) []*postRow {
-	out := make([]*postRow, 0, len(ps))
+//
+// mix is what the accounts the reader follows wrote lately (FOLLOW_DESIGN
+// GS39–GS41), in the order to show them: mixMax of any six in a row are
+// theirs, at places a fixed step apart and never the first; of one account
+// one a page; and with what is hot from afar no more than plazaFarAll of six
+// are from past the circle, so that half are the city's own. One of them the
+// city's list has anyway shows once: mixed in ahead of its place there
+// (GS41), or where the list has it when that comes first. With all shown,
+// those left follow the city's own: the newest of each account that has none
+// on that page.
+func plazaAssemble(ps []*postRow, complete bool, farMax int, mix []*postRow, mixMax int) []*postRow {
+	out := make([]*postRow, 0, len(ps)+len(mix))
 	var waiting []*postRow
 	last := func(is func(*postRow) bool) int {
 		n := 0
@@ -831,9 +895,34 @@ func plazaAssemble(ps []*postRow, complete bool, farMax int) []*postRow {
 		return n
 	}
 	store := func(p *postRow) bool { return p.brandID != 0 }
-	far := func(p *postRow) bool { return p.far }
+	hotFar := func(p *postRow) bool { return p.far && !p.mix }
+	anyFar := func(p *postRow) bool { return p.far }
 	fits := func(p *postRow) bool {
-		return (!store(p) || last(store) < plazaStoreMax) && (!p.far || last(far) < farMax)
+		return (!store(p) || last(store) < plazaStoreMax) && (!p.far || last(hotFar) < farMax && last(anyFar) < plazaFarAll)
+	}
+	// the followed: one is due at every step-th place, the second of the list first
+	step := 0
+	if mixMax > 0 && len(mix) > 0 {
+		step = plazaStoreRun / min(mixMax, plazaStoreRun/2)
+	}
+	account := func(p *postRow) [2]int64 { return [2]int64{p.customerID, p.brandID} }
+	gone := map[int64]bool{}    // shown, or in the city's list and to be shown there
+	paged := map[[2]int64]int{} // the page an account's last was mixed in on, from 1
+	var push func(p *postRow)
+	push = func(p *postRow) {
+		out = append(out, p)
+		if step == 0 || len(out)%step != 1 {
+			return
+		}
+		page := len(out)/plazaPageSize + 1
+		for _, m := range mix {
+			if gone[m.ID] || paged[account(m)] == page || m.far && last(anyFar) >= plazaFarAll {
+				continue
+			}
+			gone[m.ID], paged[account(m)] = true, page
+			push(m)
+			return
+		}
 	}
 	// those waiting go on as soon as they fit, the longest waiting first
 	release := func() {
@@ -842,15 +931,27 @@ func plazaAssemble(ps []*postRow, complete bool, farMax int) []*postRow {
 				i++
 				continue
 			}
-			out = append(out, waiting[i])
+			w := waiting[i]
 			waiting = slices.Delete(waiting, i, i+1)
+			push(w)
 			i = 0
 		}
 	}
+	inMix := map[int64]bool{}
+	for _, m := range mix {
+		inMix[m.ID] = true
+	}
 	for _, p := range ps {
+		if gone[p.ID] {
+			continue
+		}
+		// the city's list has it: there it stays, and is not mixed in again
+		if inMix[p.ID] {
+			gone[p.ID] = true
+		}
 		release()
 		if fits(p) {
-			out = append(out, p)
+			push(p)
 			continue
 		}
 		waiting = append(waiting, p)
@@ -862,14 +963,18 @@ func plazaAssemble(ps []*postRow, complete bool, farMax int) []*postRow {
 		}
 		if own >= plazaStoreWait {
 			kept := waiting[:0:0]
+			var theirs []*postRow
 			for _, w := range waiting {
 				if w.far {
 					kept = append(kept, w)
 				} else {
-					out = append(out, w)
+					theirs = append(theirs, w)
 				}
 			}
 			waiting = kept
+			for _, w := range theirs {
+				push(w)
+			}
 		}
 	}
 	release()
@@ -878,7 +983,18 @@ func plazaAssemble(ps []*postRow, complete bool, farMax int) []*postRow {
 	}
 	for _, w := range waiting {
 		if !w.far {
-			out = append(out, w)
+			push(w)
+		}
+	}
+	// the followed not shown yet: the newest of each account that has none
+	// on this page
+	if mixMax > 0 {
+		page := len(out)/plazaPageSize + 1
+		for _, m := range mix {
+			if !gone[m.ID] && paged[account(m)] != page {
+				gone[m.ID], paged[account(m)] = true, page
+				out = append(out, m)
+			}
 		}
 	}
 	head := true

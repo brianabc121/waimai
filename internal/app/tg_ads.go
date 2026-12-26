@@ -317,13 +317,17 @@ func (a *App) SetTgFloor(ctx context.Context, actor AdminActor, in TgFloorInput)
 
 // TgPlan is a brand's plan, with its day so far.
 type TgPlan struct {
-	ID           int64      `json:"id"`
-	MerchantID   int64      `json:"merchant_id"`
-	MerchantName string     `json:"merchant_name,omitempty"`
-	BranchID     int64      `json:"branch_id"`
-	BranchName   string     `json:"branch_name,omitempty"`
-	BrandID      int64      `json:"brand_id"`
-	BrandName    string     `json:"brand_name"`
+	ID           int64  `json:"id"`
+	MerchantID   int64  `json:"merchant_id"`
+	MerchantName string `json:"merchant_name,omitempty"`
+	BranchID     int64  `json:"branch_id"`
+	BranchName   string `json:"branch_name,omitempty"`
+	BrandID      int64  `json:"brand_id"`
+	BrandName    string `json:"brand_name"`
+	// ChainBrandID: a head office brand's plan (§18.7), no brand of a
+	// store's own (BrandID 0 but on the head office's page, where it is the
+	// head office brand's); BranchID is then its store, whose day it keeps
+	ChainBrandID int64      `json:"chain_brand_id,omitempty"`
 	Currency     string     `json:"currency"`
 	DailyBudget  int64      `json:"daily_budget"`
 	Hours        [][]string `json:"hours"`
@@ -348,7 +352,7 @@ type TgPlan struct {
 	Stopped bool   `json:"stopped"`
 }
 
-const tgPlanCols = `p.id, p.merchant_id, m.name, p.branch_id, b.name, p.brand_id, br.name, p.currency, p.daily_budget, p.hours, p.active,
+const tgPlanCols = `p.id, p.merchant_id, m.name, p.branch_id, b.name, COALESCE(p.brand_id, 0), COALESCE(cb.name, br.name), p.currency, p.daily_budget, p.hours, p.active,
 	p.paused_at IS NOT NULL, p.pause_note, p.paused_at,
 	COALESCE((SELECT x.bid FROM tg_bids x WHERE x.plan_id = p.id AND x.kind = 'nearby' AND x.term = ''), 0),
 	COALESCE((SELECT x.bid FROM tg_bids x WHERE x.plan_id = p.id AND x.kind = 'services' AND x.term = ''), 0), p.created_at, p.updated_at,
@@ -356,10 +360,11 @@ const tgPlanCols = `p.id, p.merchant_id, m.name, p.branch_id, b.name, p.brand_id
 	COALESCE(d.spent, 0), COALESCE(d.stopped, false),
 	(SELECT count(*) FROM tg_clicks c WHERE c.plan_id = p.id AND c.day = (now() AT TIME ZONE b.timezone)::date),
 	(SELECT count(*) FROM tg_clicks c WHERE c.plan_id = p.id AND c.day = (now() AT TIME ZONE b.timezone)::date AND c.charged AND c.backed_at IS NULL),
-	COALESCE((SELECT sum(s.shows) FROM tg_shows s WHERE s.plan_id = p.id AND s.day = (now() AT TIME ZONE b.timezone)::date), 0)`
+	COALESCE((SELECT sum(s.shows) FROM tg_shows s WHERE s.plan_id = p.id AND s.day = (now() AT TIME ZONE b.timezone)::date), 0),
+	COALESCE(p.chain_brand_id, 0)`
 
 const tgPlanFrom = ` FROM tg_plans p JOIN merchants m ON m.id = p.merchant_id JOIN branches b ON b.id = p.branch_id
-	JOIN brands br ON br.id = p.brand_id
+	LEFT JOIN brands br ON br.id = p.brand_id LEFT JOIN chain_brands cb ON cb.id = p.chain_brand_id
 	LEFT JOIN tg_day_spend d ON d.plan_id = p.id AND d.day = (now() AT TIME ZONE b.timezone)::date`
 
 func scanTgPlan(r pgx.Row, platform bool) (*TgPlan, error) {
@@ -367,7 +372,7 @@ func scanTgPlan(r pgx.Row, platform bool) (*TgPlan, error) {
 	var hours []byte
 	err := r.Scan(&p.ID, &p.MerchantID, &p.MerchantName, &p.BranchID, &p.BranchName, &p.BrandID, &p.BrandName, &p.Currency, &p.DailyBudget,
 		&hours, &p.Active, &p.Paused, &p.PauseNote, &p.PausedAt, &p.NearbyBid, &p.ServicesBid, &p.CreatedAt, &p.UpdatedAt, &p.Day, &p.Spent, &p.Stopped,
-		&p.Clicks, &p.Paid, &p.Shows)
+		&p.Clicks, &p.Paid, &p.Shows, &p.ChainBrandID)
 	if err != nil {
 		return nil, err
 	}
@@ -391,10 +396,13 @@ type TgBrandPlan struct {
 	// E is the brand's part of the quality (TG21); 0 below 3.5, when it
 	// cannot show
 	E int `json:"e"`
-	// Chain: an outlet of a head office brand, whose plan comes with the
-	// head office's pages (the third batch)
-	Chain bool    `json:"chain"`
-	Plan  *TgPlan `json:"plan"`
+	// Chain: an outlet of a head office brand, whose plan is the head
+	// office's (§18.7): not on the store's page
+	Chain bool `json:"chain"`
+	// Outlets: on the head office's page, how many outlets of the brand
+	// deliver
+	Outlets int     `json:"outlets,omitempty"`
+	Plan    *TgPlan `json:"plan"`
 }
 
 // TgPlansPage is the store's 推广计划 page.
@@ -422,6 +430,15 @@ func (a *App) MerchantTgPlans(ctx context.Context, branchID int64) (*TgPlansPage
 	if err != nil {
 		return nil, err
 	}
+	return a.tgPlansPage(ctx, b, false)
+}
+
+// tgPlansPage is a store's 推广计划 page (b's delivery brands of its own),
+// or its head office's (hq: the merchant's head office brands, each with
+// its one plan, served through the store b, §18.7). On the head office's
+// page a brand's brand_id, and its plan's, is the head office brand's.
+func (a *App) tgPlansPage(ctx context.Context, b *Branch, hq bool) (*TgPlansPage, error) {
+	var err error
 	out := &TgPlansPage{Currency: b.Currency, Timezone: b.Timezone, Country: b.CountryCode, Brands: []TgBrandPlan{}}
 	if out.On, err = tgOn(ctx, a.DB, b.CountryCode); err != nil {
 		return nil, err
@@ -453,31 +470,52 @@ func (a *App) MerchantTgPlans(ctx context.Context, branchID int64) (*TgPlansPage
 	if err != nil {
 		return nil, err
 	}
-	err = rowsEach(ctx, a.DB, `SELECT br.id, br.name, br.chain_brand_id IS NOT NULL,
+	// a store's brands of its own; a head office's brands, scored by the
+	// reviews of all their outlets (each card is scored by its own, §7.3)
+	brandsSQL, args := `SELECT br.id, br.name, br.chain_brand_id IS NOT NULL,
 			(SELECT count(*) FROM reviews r WHERE r.brand_id = br.id AND r.created_at >= $2),
-			coalesce((SELECT round(avg(r.rating), 1) FROM reviews r WHERE r.brand_id = br.id AND r.created_at >= $2), 0)::float8
+			coalesce((SELECT round(avg(r.rating), 1) FROM reviews r WHERE r.brand_id = br.id AND r.created_at >= $2), 0)::float8, 0
 		FROM brands br WHERE br.branch_id = $1 AND br.status = 'active' AND br.delivery ORDER BY br.is_main DESC, br.sort, br.id`,
-		[]any{branchID, rules.since(time.Now())}, func(r pgx.Rows) error {
-			var x TgBrandPlan
-			var n int
-			var avg float64
-			if err := r.Scan(&x.BrandID, &x.BrandName, &x.Chain, &n, &avg); err != nil {
-				return err
-			}
-			score, made := rules.score(avg, n)
-			x.Rating, x.RatingMade = &score, made
-			x.E, _ = pricing.TgExperience(score, made)
-			out.Brands = append(out.Brands, x)
-			return nil
-		})
+		[]any{b.ID, rules.since(time.Now())}
+	if hq {
+		brandsSQL, args = `WITH o AS (SELECT br.id, br.chain_brand_id FROM brands br JOIN branches b ON b.id = br.branch_id
+				WHERE br.status = 'active' AND br.delivery AND b.deleted_at IS NULL AND b.merchant_id = $1 AND br.chain_brand_id IS NOT NULL)
+			SELECT c.id, c.name, false,
+				(SELECT count(*) FROM reviews r JOIN o ON o.id = r.brand_id WHERE o.chain_brand_id = c.id AND r.created_at >= $2),
+				coalesce((SELECT round(avg(r.rating), 1) FROM reviews r JOIN o ON o.id = r.brand_id WHERE o.chain_brand_id = c.id
+					AND r.created_at >= $2), 0)::float8,
+				(SELECT count(*) FROM o WHERE o.chain_brand_id = c.id)::int
+			FROM chain_brands c WHERE c.merchant_id = $1 AND c.status = 'active' ORDER BY c.sort, c.id`,
+			[]any{b.MerchantID, rules.since(time.Now())}
+	}
+	err = rowsEach(ctx, a.DB, brandsSQL, args, func(r pgx.Rows) error {
+		var x TgBrandPlan
+		var n int
+		var avg float64
+		if err := r.Scan(&x.BrandID, &x.BrandName, &x.Chain, &n, &avg, &x.Outlets); err != nil {
+			return err
+		}
+		score, made := rules.score(avg, n)
+		x.Rating, x.RatingMade = &score, made
+		x.E, _ = pricing.TgExperience(score, made)
+		out.Brands = append(out.Brands, x)
+		return nil
+	})
 	if err != nil {
 		return nil, err
 	}
 	var plans []*TgPlan
-	err = rowsEach(ctx, a.DB, `SELECT `+tgPlanCols+tgPlanFrom+` WHERE p.branch_id = $1`, []any{branchID}, func(r pgx.Rows) error {
+	plansSQL, of := ` WHERE p.branch_id = $1 AND p.chain_brand_id IS NULL`, b.ID
+	if hq {
+		plansSQL, of = ` WHERE p.merchant_id = $1 AND p.chain_brand_id IS NOT NULL`, b.MerchantID
+	}
+	err = rowsEach(ctx, a.DB, `SELECT `+tgPlanCols+tgPlanFrom+plansSQL, []any{of}, func(r pgx.Rows) error {
 		p, err := scanTgPlan(r, false)
 		if err != nil {
 			return err
+		}
+		if hq {
+			p.BrandID = p.ChainBrandID
 		}
 		plans = append(plans, p)
 		for i := range out.Brands {
@@ -497,8 +535,12 @@ func (a *App) MerchantTgPlans(ctx context.Context, branchID int64) (*TgPlansPage
 			return nil, err
 		}
 	}
-	if err := rowsEach(ctx, a.DB, `SELECT r.plan_id, r.kind, r.c FROM tg_rates r JOIN tg_plans p ON p.id = r.plan_id WHERE p.branch_id = $1`,
-		[]any{branchID}, func(r pgx.Rows) error {
+	ids := make([]int64, len(plans))
+	for i, p := range plans {
+		ids[i] = p.ID
+	}
+	if err := rowsEach(ctx, a.DB, `SELECT r.plan_id, r.kind, r.c FROM tg_rates r WHERE r.plan_id = ANY($1)`,
+		[]any{ids}, func(r pgx.Rows) error {
 			var plan int64
 			var kind string
 			var c int
@@ -543,46 +585,61 @@ func (a *App) SaveTgPlan(ctx context.Context, user *User, branchID, brandID int6
 	if err != nil {
 		return nil, err
 	}
+	if err := a.saveTgPlan(ctx, user, b, tgPlanOf{brand: brandID}, in); err != nil {
+		return nil, err
+	}
+	return a.MerchantTgPlans(ctx, branchID)
+}
+
+// tgPlanOf is whose plan: a brand of a store's own, or a head office
+// brand (§18.7).
+type tgPlanOf struct{ brand, chain int64 }
+
+// saveTgPlan opens or changes the plan of a brand of the store b's own, or
+// of one of its merchant's head office brands, b then the store the head
+// office's page is served through: a new plan's store, whose day and
+// currency it keeps (the store again when the plan's was closed).
+func (a *App) saveTgPlan(ctx context.Context, user *User, b *Branch, of tgPlanOf, in TgPlanInput) error {
 	if in.Hours == nil {
 		in.Hours = [][]string{}
 	}
 	if len(in.Hours) > 3 {
-		return nil, ErrValidation("at most three spans of hours")
+		return ErrValidation("at most three spans of hours")
 	}
 	for _, h := range in.Hours {
 		if len(h) != 2 || !tgClockRe.MatchString(h[0]) || !tgClockRe.MatchString(h[1]) || h[0] >= h[1] {
-			return nil, ErrValidation("hours are like 11:00–14:00, the end after the start")
+			return ErrValidation("hours are like 11:00–14:00, the end after the start")
 		}
 	}
 	if in.DailyBudget <= 0 || in.DailyBudget > moneyMax || in.NearbyBid < 0 || in.ServicesBid < 0 {
-		return nil, ErrValidation("say a day's budget")
+		return ErrValidation("say a day's budget")
 	}
 	if len(in.Words) > tgWordsMax {
-		return nil, ErrValidation(fmt.Sprintf("at most %d search words", tgWordsMax))
+		return ErrValidation(fmt.Sprintf("at most %d search words", tgWordsMax))
 	}
 	seen := map[string]bool{}
 	for i, w := range in.Words {
 		t, ok := tgTerm(w.Term)
 		if !ok || w.Bid <= 0 {
-			return nil, ErrValidation("a search word is 1 to 40 characters, with a bid")
+			return ErrValidation("a search word is 1 to 40 characters, with a bid")
 		}
 		if seen[t] {
-			return nil, ErrD(http.StatusUnprocessableEntity, "TG_WORD_TWICE", "a search word is there twice", map[string]any{"term": t})
+			return ErrD(http.StatusUnprocessableEntity, "TG_WORD_TWICE", "a search word is there twice", map[string]any{"term": t})
 		}
 		seen[t] = true
 		in.Words[i].Term = t
 	}
 	if in.NearbyBid == 0 && in.ServicesBid == 0 && len(in.Words) == 0 {
-		return nil, ErrValidation("bid at one place at least")
+		return ErrValidation("bid at one place at least")
 	}
 	// each bid at its kind of place's floor, none more than the day's
 	// budget; the budget at the most any of them asks for (TG17, TG39)
 	floor, err := tgFloorNow(ctx, a.DB, b.CountryCode, tgNearby)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	if floor == nil || floor.Currency != b.Currency {
-		return nil, Err(http.StatusConflict, "TG_NOT_HERE", "the platform has not set ads up in the store's country yet")
+		return Err(http.StatusConflict, "TG_NOT_HERE", "the platform has not set ads up in the store's country yet")
 	}
 	least := int64(0)
 	check := func(kind, term string, bid int64) error {
@@ -608,53 +665,74 @@ func (a *App) SaveTgPlan(ctx context.Context, user *User, branchID, brandID int6
 		return nil
 	}
 	if err := check(tgNearby, "", in.NearbyBid); err != nil {
-		return nil, err
+		return err
 	}
 	if err := check(tgServices, "", in.ServicesBid); err != nil {
-		return nil, err
+		return err
 	}
 	for _, w := range in.Words {
 		if err := check(tgSearch, w.Term, w.Bid); err != nil {
-			return nil, err
+			return err
 		}
 	}
 	if in.DailyBudget < least {
-		return nil, ErrD(http.StatusUnprocessableEntity, "TG_BUDGET_LOW", "the day's budget is below the least", map[string]any{"least": least})
+		return ErrD(http.StatusUnprocessableEntity, "TG_BUDGET_LOW", "the day's budget is below the least", map[string]any{"least": least})
 	}
 	hours, _ := json.Marshal(in.Hours)
-	err = a.inTx(ctx, func(tx pgx.Tx) error {
-		var chain bool
-		err := tx.QueryRow(ctx, `SELECT chain_brand_id IS NOT NULL FROM brands WHERE id = $1 AND branch_id = $2 AND status = 'active' AND delivery`,
-			brandID, branchID).Scan(&chain)
-		if isNoRows(err) {
-			return ErrNotFound
-		} else if err != nil {
-			return err
-		}
-		if chain {
-			return Err(http.StatusConflict, "TG_CHAIN_LATER", "a head office brand's plan comes with the head office's pages")
-		}
+	return a.inTx(ctx, func(tx pgx.Tx) error {
 		var id int64
 		var was *TgPlan
-		err = tx.QueryRow(ctx, `SELECT id FROM tg_plans WHERE brand_id = $1 FOR UPDATE`, brandID).Scan(&id)
-		switch {
-		case isNoRows(err):
-			if err := tx.QueryRow(ctx, `INSERT INTO tg_plans (merchant_id, branch_id, brand_id, currency, daily_budget, hours, active,
-					created_by, updated_by) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$8) RETURNING id`, b.MerchantID, branchID, brandID, b.Currency,
-				in.DailyBudget, hours, in.Active, user.ID).Scan(&id); err != nil {
+		if of.chain == 0 {
+			var chain bool
+			err := tx.QueryRow(ctx, `SELECT chain_brand_id IS NOT NULL FROM brands WHERE id = $1 AND branch_id = $2 AND status = 'active' AND delivery`,
+				of.brand, b.ID).Scan(&chain)
+			if isNoRows(err) {
+				return ErrNotFound
+			} else if err != nil {
 				return err
 			}
-		case err != nil:
-			return err
+			if chain {
+				return Err(http.StatusConflict, "TG_CHAIN_HQ", "a head office brand's plan is the head office's")
+			}
+			err = tx.QueryRow(ctx, `SELECT id FROM tg_plans WHERE brand_id = $1 FOR UPDATE`, of.brand).Scan(&id)
+			if err != nil && !isNoRows(err) {
+				return err
+			}
+		} else {
+			var mine bool
+			err := tx.QueryRow(ctx, `SELECT merchant_id = $2 AND status = 'active' FROM chain_brands WHERE id = $1 FOR SHARE`, of.chain, b.MerchantID).
+				Scan(&mine)
+			if isNoRows(err) || err == nil && !mine {
+				return ErrNotFound
+			} else if err != nil {
+				return err
+			}
+			err = tx.QueryRow(ctx, `SELECT id FROM tg_plans WHERE chain_brand_id = $1 FOR UPDATE`, of.chain).Scan(&id)
+			if err != nil && !isNoRows(err) {
+				return err
+			}
+		}
+		switch {
+		case id == 0:
+			if err := tx.QueryRow(ctx, `INSERT INTO tg_plans (merchant_id, branch_id, brand_id, chain_brand_id, currency, daily_budget, hours, active,
+					created_by, updated_by) VALUES ($1,$2,NULLIF($3, 0),NULLIF($4, 0),$5,$6,$7,$8,$9,$9) RETURNING id`, b.MerchantID, b.ID,
+				of.brand, of.chain, b.Currency, in.DailyBudget, hours, in.Active, user.ID).Scan(&id); err != nil {
+				return err
+			}
 		default:
+			var err error
 			if was, err = scanTgPlan(tx.QueryRow(ctx, `SELECT `+tgPlanCols+tgPlanFrom+` WHERE p.id = $1`, id), false); err != nil {
 				return err
 			}
 			if was.Currency != b.Currency {
 				return Err(http.StatusConflict, "TG_CURRENCY", "the store's currency changed: the plan's day was in another")
 			}
-			if _, err := tx.Exec(ctx, `UPDATE tg_plans SET daily_budget = $2, hours = $3, active = $4, updated_by = $5, updated_at = now()
-				WHERE id = $1`, id, in.DailyBudget, hours, in.Active, user.ID); err != nil {
+			// a head office brand's plan whose store was closed keeps the
+			// day of the store the head office's page is served through now
+			if _, err := tx.Exec(ctx, `UPDATE tg_plans p SET daily_budget = $2, hours = $3, active = $4, updated_by = $5, updated_at = now(),
+					branch_id = CASE WHEN p.chain_brand_id IS NOT NULL AND (SELECT deleted_at IS NOT NULL FROM branches WHERE id = p.branch_id)
+						THEN $6 ELSE p.branch_id END
+				WHERE id = $1`, id, in.DailyBudget, hours, in.Active, user.ID, b.ID); err != nil {
 				return err
 			}
 		}
@@ -677,23 +755,24 @@ func (a *App) SaveTgPlan(ctx context.Context, user *User, branchID, brandID int6
 			return err
 		}
 		// a higher budget lets a day stopped at the old one go on
-		if _, err := tx.Exec(ctx, `UPDATE tg_day_spend d SET stopped = false FROM branches b
-			WHERE d.plan_id = $1 AND b.id = $2 AND d.day = (now() AT TIME ZONE b.timezone)::date AND d.stopped AND d.spent + $4 <= $3`,
-			id, branchID, in.DailyBudget, floor.Floor); err != nil {
+		if _, err := tx.Exec(ctx, `UPDATE tg_day_spend d SET stopped = false FROM tg_plans p JOIN branches b ON b.id = p.branch_id
+			WHERE d.plan_id = $1 AND p.id = $1 AND d.day = (now() AT TIME ZONE b.timezone)::date AND d.stopped AND d.spent + $3 <= $2`,
+			id, in.DailyBudget, floor.Floor); err != nil {
 			return err
 		}
-		detail := map[string]any{"brand": brandID, "active": in.Active, "daily_budget": in.DailyBudget, "nearby_bid": in.NearbyBid,
+		detail := map[string]any{"brand": of.brand, "active": in.Active, "daily_budget": in.DailyBudget, "nearby_bid": in.NearbyBid,
 			"services_bid": in.ServicesBid, "words": in.Words, "hours": in.Hours}
 		if was != nil {
 			detail["was"] = map[string]any{"active": was.Active, "daily_budget": was.DailyBudget, "nearby_bid": was.NearbyBid,
 				"services_bid": was.ServicesBid, "hours": was.Hours}
 		}
-		return audit(ctx, tx, branchID, 0, Actor{Type: "user", ID: user.ID}, "tg.plan_saved", detail)
+		if of.chain != 0 {
+			delete(detail, "brand")
+			detail["chain_brand"] = of.chain
+			return hqLog(ctx, tx, b.MerchantID, user.ID, "tg.plan_saved", detail)
+		}
+		return audit(ctx, tx, b.ID, 0, Actor{Type: "user", ID: user.ID}, "tg.plan_saved", detail)
 	})
-	if err != nil {
-		return nil, err
-	}
-	return a.MerchantTgPlans(ctx, branchID)
 }
 
 // StopTgPlan turns a brand's plan off: anyone who reads the store's
@@ -918,14 +997,17 @@ func inHours(hours [][]string, clock string) bool {
 // brings, extra being its place among those), its score, how far it is,
 // and R at this kind of place.
 type tgSpot struct {
-	brand    int64
-	currency string
-	card     int
-	extra    int
-	rating   *float64
-	made     bool
-	distance int
-	r        int
+	brand int64
+	// chain: the card is an outlet of this head office brand, whose plan
+	// bids for it (§18.7); branch: the card's store
+	chain, branch int64
+	currency      string
+	card          int
+	extra         int
+	rating        *float64
+	made          bool
+	distance      int
+	r             int
 }
 
 // tgAuctionIn is one auction: a country and a kind of place, the words
@@ -962,10 +1044,18 @@ func (a *App) tgAuction(ctx context.Context, in tgAuctionIn) ([]tgWon, error) {
 	if err != nil || floor == nil {
 		return nil, err
 	}
-	at := map[int64]int{} // brand → its spot
-	var brands []int64
+	at := map[int64]int{}      // a brand of a store's own → its spot
+	chainAt := map[int64]int{} // a head office brand → its first spot (§18.7)
+	var brands, chains []int64
 	for i, sp := range in.spots {
 		if sp.currency != floor.Currency {
+			continue
+		}
+		if sp.chain != 0 {
+			if _, ok := chainAt[sp.chain]; !ok {
+				chainAt[sp.chain] = i
+				chains = append(chains, sp.chain)
+			}
 			continue
 		}
 		if _, ok := at[sp.brand]; ok {
@@ -974,13 +1064,14 @@ func (a *App) tgAuction(ctx context.Context, in tgAuctionIn) ([]tgWon, error) {
 		at[sp.brand] = i
 		brands = append(brands, sp.brand)
 	}
-	if len(brands) == 0 {
+	if len(brands) == 0 && len(chains) == 0 {
 		return nil, nil
 	}
 	byPlan := map[int64]int{} // a plan's place in bidders: a search's best word
 	var bidders []tgBidder
 	avail := map[int64]int64{} // merchant → its 推广金 available
-	err = rowsEach(ctx, a.DB, `SELECT p.id, p.merchant_id, p.branch_id, p.brand_id, p.currency, p.daily_budget, p.hours, x.bid, x.term,
+	err = rowsEach(ctx, a.DB, `SELECT p.id, p.merchant_id, p.branch_id, COALESCE(p.brand_id, 0), COALESCE(p.chain_brand_id, 0), p.currency,
+			p.daily_budget, p.hours, x.bid, x.term,
 			COALESCE(d.spent, 0), COALESCE(d.stopped, false), to_char(now() AT TIME ZONE b.timezone, 'HH24:MI'), COALESCE(rt.c, 100)
 		FROM tg_plans p JOIN tg_bids x ON x.plan_id = p.id AND x.kind = $3 AND x.status = 'ok'
 			AND (($4 = '' AND x.term = '') OR ($4 <> '' AND x.term <> ''
@@ -988,18 +1079,24 @@ func (a *App) tgAuction(ctx context.Context, in tgAuctionIn) ([]tgWon, error) {
 		JOIN branches b ON b.id = p.branch_id
 		LEFT JOIN tg_day_spend d ON d.plan_id = p.id AND d.day = (now() AT TIME ZONE b.timezone)::date
 		LEFT JOIN tg_rates rt ON rt.plan_id = p.id AND rt.kind = $3
-		WHERE p.brand_id = ANY($1) AND p.active AND p.paused_at IS NULL AND p.currency = $2 AND NOT tg_blocked(p.merchant_id)
+		WHERE (p.brand_id = ANY($1) OR p.chain_brand_id = ANY($5)) AND p.active AND p.paused_at IS NULL AND p.currency = $2
+			AND NOT tg_blocked(p.merchant_id)
 			AND NOT EXISTS (SELECT 1 FROM tg_refunds r WHERE r.merchant_id = p.merchant_id AND r.currency = p.currency AND r.status = 'asked')`,
-		[]any{brands, floor.Currency, in.kind, in.query},
+		[]any{brands, floor.Currency, in.kind, in.query, chains},
 		func(r pgx.Rows) error {
 			var t tgBidder
-			var budget, spent int64
+			var chain, budget, spent int64
 			var stopped bool
 			var hours []byte
 			var clock string
-			if err := r.Scan(&t.plan, &t.merchant, &t.branch, &t.brand, &t.currency, &budget, &hours, &t.bid, &t.term, &spent, &stopped,
+			if err := r.Scan(&t.plan, &t.merchant, &t.branch, &t.brand, &chain, &t.currency, &budget, &hours, &t.bid, &t.term, &spent, &stopped,
 				&clock, &t.c); err != nil {
 				return err
+			}
+			k := at[t.brand]
+			if chain != 0 { // the outlet's card: its brand and store (TG8)
+				k = chainAt[chain]
+				t.brand, t.branch = in.spots[k].brand, in.spots[k].branch
 			}
 			var hs [][]string
 			if json.Unmarshal(hours, &hs) != nil || !inHours(hs, clock) {
@@ -1010,7 +1107,7 @@ func (a *App) tgAuction(ctx context.Context, in tgAuctionIn) ([]tgWon, error) {
 			if stopped || spent+floor.Floor > budget || t.bid < floor.Floor {
 				return nil
 			}
-			sp := in.spots[at[t.brand]]
+			sp := in.spots[k]
 			rating, made := 0.0, true // no score at all: as a made-up one
 			if sp.rating != nil {
 				rating, made = *sp.rating, sp.made
@@ -1019,7 +1116,7 @@ func (a *App) tgAuction(ctx context.Context, in tgAuctionIn) ([]tgWon, error) {
 			if !ok {
 				return nil
 			}
-			t.spot, t.card, t.distance = at[t.brand], sp.card, sp.distance
+			t.spot, t.card, t.distance = k, sp.card, sp.distance
 			t.e, t.r = e, sp.r
 			t.q = pricing.TgQuality(t.e, t.c, t.r)
 			t.score = pricing.TgScore(t.bid, t.q)
@@ -1155,13 +1252,16 @@ func (a *App) tgAds(ctx context.Context, country string, cards []MallStore, page
 }
 
 // mallSpot is a store's card as a spot of an auction, when it may take a
-// place: a brand of its own (not a head office brand's outlet, whose plan
-// is the head office's), delivering there and taking orders now (TG12).
+// place: delivering there and taking orders now (TG12). An outlet of a head
+// office brand is the head office's plan's spot (§18.7).
 func mallSpot(s *MallStore, card int) (tgSpot, bool) {
-	if s.brand == nil || s.Chain != nil || s.Status != "open" || s.Delivery == nil {
+	if s.brand == nil || s.Status != "open" || s.Delivery == nil {
 		return tgSpot{}, false
 	}
-	sp := tgSpot{brand: s.brand.ID, currency: s.Currency, card: card, extra: -1, rating: s.Rating, made: s.RatingDefault}
+	sp := tgSpot{brand: s.brand.ID, branch: s.brand.BranchID, currency: s.Currency, card: card, extra: -1, rating: s.Rating, made: s.RatingDefault}
+	if s.brand.ChainBrandID != nil {
+		sp.chain = *s.brand.ChainBrandID
+	}
 	if s.DistanceM != nil {
 		sp.distance = *s.DistanceM
 	}
@@ -1311,12 +1411,16 @@ func (a *App) ClickTgAd(ctx context.Context, in TgClickInput) (*TgClickResult, e
 		// on: the plan as it was, the store still in the mall as far as the
 		// merchant goes (stopped for its fees: no ads, no charge, TG15), and
 		// no 推广金 asked back meanwhile (its plans stop for it, TG47)
+		// a head office brand's plan: the card an outlet of the brand still,
+		// the outlet's store not closed (§18.7)
 		err := tx.QueryRow(ctx, `SELECT b.timezone, b.country_code, p.daily_budget, p.active AND p.paused_at IS NULL AND p.merchant_id = $2
-				AND p.brand_id = $3 AND p.currency = $4 AND b.deleted_at IS NULL AND m.deleted_at IS NULL AND m.status = 'active'
+				AND (p.brand_id = $3 OR p.chain_brand_id = (SELECT chain_brand_id FROM brands WHERE id = $3 AND branch_id = $5))
+				AND NOT EXISTS (SELECT 1 FROM branches x WHERE x.id = $5 AND x.deleted_at IS NOT NULL)
+				AND p.currency = $4 AND b.deleted_at IS NULL AND m.deleted_at IS NULL AND m.status = 'active'
 				AND fee_locked(m.id) IS NULL AND NOT tg_blocked(m.id) AND NOT EXISTS (SELECT 1 FROM tg_refunds r WHERE r.merchant_id = p.merchant_id
 					AND r.currency = p.currency AND r.status = 'asked')
 			FROM tg_plans p JOIN branches b ON b.id = p.branch_id JOIN merchants m ON m.id = p.merchant_id WHERE p.id = $1`,
-			c.Plan, c.Merchant, c.Brand, c.Currency).
+			c.Plan, c.Merchant, c.Brand, c.Currency, c.Branch).
 			Scan(&tz, &country, &budget, &on)
 		if isNoRows(err) {
 			return nil
@@ -1348,11 +1452,11 @@ func (a *App) ClickTgAd(ctx context.Context, in TgClickInput) (*TgClickResult, e
 			var again bool
 			var minute, day, netTen int
 			err := tx.QueryRow(ctx, `SELECT
-					EXISTS (SELECT 1 FROM tg_clicks WHERE viewer = $1 AND brand_id = $2 AND created_at > now() - interval '24 hours'),
+					EXISTS (SELECT 1 FROM tg_clicks WHERE viewer = $1 AND (brand_id = $2 OR plan_id = $4) AND created_at > now() - interval '24 hours'),
 					(SELECT count(*) FROM tg_clicks WHERE viewer = $1 AND created_at > now() - interval '1 minute'),
 					(SELECT count(*) FROM tg_clicks WHERE viewer = $1 AND charged AND created_at > now() - interval '24 hours'),
 					(SELECT count(*) FROM tg_clicks WHERE $3 <> '' AND net = $3 AND created_at > now() - interval '10 minutes')`,
-				viewer, c.Brand, net).Scan(&again, &minute, &day, &netTen)
+				viewer, c.Brand, net, c.Plan).Scan(&again, &minute, &day, &netTen)
 			if err != nil {
 				return err
 			}
@@ -1482,11 +1586,13 @@ func (a *App) SeeTgAds(ctx context.Context, in TgShowsInput) (int, error) {
 // TgClick is a click as the merchant reads it (TG29): what the auction
 // knew and what it cost, never who clicked.
 type TgClick struct {
-	ID        int64      `json:"id"`
-	PlanID    int64      `json:"plan_id"`
-	BrandID   int64      `json:"brand_id"`
-	BrandName string     `json:"brand_name"`
-	BranchID  int64      `json:"branch_id"`
+	ID        int64  `json:"id"`
+	PlanID    int64  `json:"plan_id"`
+	BrandID   int64  `json:"brand_id"`
+	BrandName string `json:"brand_name"`
+	BranchID  int64  `json:"branch_id"`
+	// Store: the card's store (an outlet's, on the head office's page)
+	Store     string     `json:"store"`
 	Merchant  string     `json:"merchant_name,omitempty"`
 	Currency  string     `json:"currency"`
 	Kind      string     `json:"kind"`
@@ -1535,19 +1641,19 @@ type TgClickList struct {
 
 func (a *App) tgClicks(ctx context.Context, platform bool, where string, args []any) (*TgClickList, error) {
 	out := &TgClickList{Clicks: []TgClick{}}
-	err := rowsEach(ctx, a.DB, `SELECT c.id, c.plan_id, c.brand_id, br.name, c.branch_id, m.name, c.currency, c.kind, c.term, c.slot, c.bid,
+	err := rowsEach(ctx, a.DB, `SELECT c.id, c.plan_id, c.brand_id, br.name, c.branch_id, bb.name, m.name, c.currency, c.kind, c.term, c.slot, c.bid,
 			c.q_e, c.q_c, c.q_r, c.quality, c.next_score, c.floor, c.price, c.charged, c.reason, c.journal_id IS NOT NULL, c.backed_at,
 			c.back_note, c.day::text, c.created_at, c.viewer, c.net,
 			ap.id, COALESCE(ap.status, ''), COALESCE(ap.note, ''), COALESCE(ap.answer, ''), ap.created_at, ap.decided_at,
 			c.charged AND c.backed_at IS NULL AND ap.id IS NULL AND c.created_at > now() - $`+fmt.Sprint(len(args)+1)+`::interval
-		FROM tg_clicks c JOIN brands br ON br.id = c.brand_id JOIN merchants m ON m.id = c.merchant_id
-			LEFT JOIN tg_appeals ap ON ap.click_id = c.id
+		FROM tg_clicks c JOIN tg_plans p ON p.id = c.plan_id JOIN brands br ON br.id = c.brand_id JOIN branches bb ON bb.id = c.branch_id
+			JOIN merchants m ON m.id = c.merchant_id LEFT JOIN tg_appeals ap ON ap.click_id = c.id
 		WHERE `+where+` ORDER BY c.id DESC LIMIT 101`, append(args, fmt.Sprintf("%d days", tgAppealDays)), func(r pgx.Rows) error {
 		var x TgClick
 		var apID *int64
 		var ap TgAppealOf
 		var apAt *time.Time
-		if err := r.Scan(&x.ID, &x.PlanID, &x.BrandID, &x.BrandName, &x.BranchID, &x.Merchant, &x.Currency, &x.Kind, &x.Term, &x.Slot, &x.Bid,
+		if err := r.Scan(&x.ID, &x.PlanID, &x.BrandID, &x.BrandName, &x.BranchID, &x.Store, &x.Merchant, &x.Currency, &x.Kind, &x.Term, &x.Slot, &x.Bid,
 			&x.E, &x.C, &x.R, &x.Quality, &x.NextScore, &x.Floor, &x.Price, &x.Charged, &x.Reason, &x.Booked, &x.BackedAt, &x.BackNote,
 			&x.Day, &x.At, &x.Viewer, &x.Net, &apID, &ap.Status, &ap.Note, &ap.Answer, &apAt, &ap.DecidedAt, &x.CanAppeal); err != nil {
 			return err
@@ -1569,12 +1675,54 @@ func (a *App) tgClicks(ctx context.Context, platform bool, where string, args []
 }
 
 // MerchantTgClicks is the store's clicks, the newest first: of a brand, of
-// a day of the store.
+// a day of the store. A head office brand's clicks at the store are the
+// head office's (§18.7).
 func (a *App) MerchantTgClicks(ctx context.Context, branchID, brandID int64, day string, before int64) (*TgClickList, error) {
-	where, args := "c.branch_id = $1", []any{branchID}
+	return a.tgClicksOf(ctx, tgScope{branch: branchID}, brandID, day, before)
+}
+
+// tgScope is whose ads a page reads: a store's, its brands of its own, or
+// a head office's, its head office brands' at all their outlets (§18.7).
+type tgScope struct{ branch, merchant int64 }
+
+func (s tgScope) id() int64 {
+	if s.branch != 0 {
+		return s.branch
+	}
+	return s.merchant
+}
+
+// clicks says a click c of the plan p is the scope's, the scope's id the
+// argument $n.
+func (s tgScope) clicks(n int) string {
+	if s.branch != 0 {
+		return fmt.Sprintf("c.branch_id = $%d AND p.chain_brand_id IS NULL", n)
+	}
+	return fmt.Sprintf("c.merchant_id = $%d AND p.chain_brand_id IS NOT NULL", n)
+}
+
+// plans says a plan p is the scope's.
+func (s tgScope) plans(n int) string {
+	if s.branch != 0 {
+		return fmt.Sprintf("p.branch_id = $%d AND p.chain_brand_id IS NULL", n)
+	}
+	return fmt.Sprintf("p.merchant_id = $%d AND p.chain_brand_id IS NOT NULL", n)
+}
+
+// brand says the plan p is the brand's ($n): a store's brand, a head
+// office's head office brand.
+func (s tgScope) brand(n int) string {
+	if s.branch != 0 {
+		return fmt.Sprintf("p.brand_id = $%d", n)
+	}
+	return fmt.Sprintf("p.chain_brand_id = $%d", n)
+}
+
+func (a *App) tgClicksOf(ctx context.Context, sc tgScope, brandID int64, day string, before int64) (*TgClickList, error) {
+	where, args := sc.clicks(1), []any{sc.id()}
 	if brandID > 0 {
 		args = append(args, brandID)
-		where += fmt.Sprintf(" AND c.brand_id = $%d", len(args))
+		where += " AND " + sc.brand(len(args))
 	}
 	if day != "" {
 		if _, err := time.Parse("2006-01-02", day); err != nil {

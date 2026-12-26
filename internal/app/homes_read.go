@@ -103,12 +103,19 @@ type HouseCard struct {
 	furnish    string
 	pets, cook string
 	fees       HouseFees
+	// a shop's: on the street, may serve food
+	frontage, foodOK *bool
+	// 看过的人说 (FY40): visitors who said it is as listed, and who said worse
+	seenSame, seenBad int
+	// SaidGone: people said it is rented or sold (FY50), the yellow bar
+	SaidGone bool `json:"said_gone,omitempty"`
 }
 
 const houseCardCols = `h.id, h.code, h.deal, h.kind, h.title, h.price, h.currency, h.was_price, h.advance_months, h.deposit_months, h.beds, h.baths,
 	h.size_sqm, h.floor_band, h.building, h.tower, h.area, h.photos, jsonb_array_length(h.plans) > 0, h.videos, h.phase, h.move_in,
 	coalesce(h.first_published_at, h.created_at), h.updated_at, h.shown_lat, h.shown_lng, h.customer_id, h.role, h.langs, h.furnish, h.pets,
-	h.cook, h.fees, coalesce(h.branch_id, 0), coalesce(h.brand_id, 0), coalesce(h.agent_user_id, 0), h.biz_deal, h.transfer_fee`
+	h.cook, h.fees, coalesce(h.branch_id, 0), coalesce(h.brand_id, 0), coalesce(h.agent_user_id, 0), h.biz_deal, h.transfer_fee,
+	h.frontage, h.food_ok, h.seen_same, h.seen_bad, h.said_gone_at IS NOT NULL`
 
 func scanHouseCard(r pgx.CollectableRow) (*HouseCard, error) { return scanHouseCardWith(r) }
 
@@ -120,7 +127,8 @@ func scanHouseCardWith(r pgx.CollectableRow, more ...any) (*HouseCard, error) {
 	dest := []any{&c.id, &c.Code, &c.Deal, &c.Kind, &c.Title, &c.Price, &c.Currency, &c.WasPrice, &c.Advance, &c.Deposit, &c.Beds, &c.Baths,
 		&c.SizeSqm, &c.FloorBand, &c.Building, &c.Tower, &c.Area, &photos, &c.Plans, &videos, &c.Phase, &c.MoveIn, &c.FirstAt, &c.UpdatedAt,
 		&c.shown[0], &c.shown[1], &customer, &c.Lister.Role, &c.langs, &c.furnish, &c.pets, &c.cook, &fees,
-		&c.Lister.branch, &c.Lister.brand, &c.Lister.agent, &c.BizDeal, &c.TransferFee}
+		&c.Lister.branch, &c.Lister.brand, &c.Lister.agent, &c.BizDeal, &c.TransferFee, &c.frontage, &c.foodOK,
+		&c.seenSame, &c.seenBad, &c.SaidGone}
 	if err := r.Scan(append(dest, more...)...); err != nil {
 		return nil, err
 	}
@@ -154,18 +162,31 @@ func scanHouseCardWith(r pgx.CollectableRow, more ...any) (*HouseCard, error) {
 	return c, nil
 }
 
-// tag picks the card's four marks (FY4).
+// tag picks the card's four marks (FY4): first that visitors said it is as
+// listed (FY40); a shop's are of a shop (FY17); a store's people, not a
+// landlord, speak Chinese.
 func (c *HouseCard) tag() {
 	add := func(t string, on bool) {
 		if on && len(c.Tags) < 4 {
 			c.Tags = append(c.Tags, t)
 		}
 	}
-	add("furnished", c.furnish == "full")
-	add("pets", c.pets == "yes")
-	add("cook", c.cook == "fire" || c.cook == "electric")
-	add("move_now", c.MoveIn == nil || !c.MoveIn.After(time.Now()))
-	add("zh", slices.Contains(c.langs, "zh"))
+	// three or more visitors said it is as listed, and none said worse (FY40)
+	add("seen_same", c.seenSame >= 3 && c.seenBad == 0)
+	if c.Deal == "biz" {
+		add("frontage", c.frontage != nil && *c.frontage)
+		add("food", c.foodOK != nil && *c.foodOK)
+	} else {
+		add("furnished", c.furnish == "full")
+		add("pets", c.pets == "yes")
+		add("cook", c.cook == "fire" || c.cook == "electric")
+		add("move_now", c.Kind != "presale" && (c.MoveIn == nil || !c.MoveIn.After(time.Now())))
+	}
+	if c.Lister.Kind == "store" {
+		add("zh_store", slices.Contains(c.langs, "zh"))
+	} else {
+		add("zh", slices.Contains(c.langs, "zh"))
+	}
 }
 
 // dressHouses fills in who listed them, and their first videos that are out.
@@ -634,6 +655,15 @@ type HouseDetail struct {
 	Mine     *HouseMine `json:"mine,omitempty"`
 	AreaUnit string     `json:"area_unit"`
 	Mode     string     `json:"mode"`
+	// 看过的人说 (FY40); ListerMissed: the lister did not come to two visits
+	// of late (FY38); SaidGone: people said it is rented or sold (FY50)
+	Seen         *HouseSeen `json:"seen"`
+	ListerMissed bool       `json:"lister_missed,omitempty"`
+	SaidGone     *time.Time `json:"said_gone_at,omitempty"`
+	// MyGone: what the reader said of it (done, gone); MyViewing: the visit
+	// they asked for, still to come
+	MyGone    string        `json:"my_gone,omitempty"`
+	MyViewing *HouseViewing `json:"my_viewing,omitempty"`
 }
 
 // HouseOf reads a home's page for a reader (0 none signed in). A home
@@ -676,11 +706,11 @@ func (a *App) houseOf(ctx context.Context, code string, viewer, store int64, at 
 	var mine HouseMine
 	err = a.DB.QueryRow(ctx, `SELECT status, flags, country_code, intro, lang, floor, street, items, amenities, roommates, title_type, foreign_ok, loan,
 			finish, built_year, tax_note, min_months, view_times, photos, plans, phone, messengers, show_phone, exact, published_at, expires_at,
-			talking_until, views, favs, chats, reveals, handover, license_no, renders, frontage, food_ok
+			talking_until, views, favs, chats, reveals, handover, license_no, renders, frontage, food_ok, said_gone_at
 		FROM house_listings WHERE id=$1`, card.id).
 		Scan(&status, &mine.Flags, &country, &d.Intro, &d.Lang, &d.Floor, &d.Street, &items, &amenities, &mates, &d.TitleType, &d.ForeignOK, &d.Loan,
 			&d.Finish, &d.BuiltYear, &d.TaxNote, &d.MinMonths, &d.ViewTimes, &photos, &plans, &phone, &msgrs, &showPhone, &exact, &d.Published,
-			&expires, &talking, &mine.Views, &mine.Favs, &mine.Chats, &mine.Reveals, &d.Handover, &licenseNo, &renders, &d.Frontage, &d.FoodOK)
+			&expires, &talking, &mine.Views, &mine.Favs, &mine.Chats, &mine.Reveals, &d.Handover, &licenseNo, &renders, &d.Frontage, &d.FoodOK, &d.SaidGone)
 	if err != nil {
 		return nil, err
 	}
@@ -820,6 +850,16 @@ func (a *App) houseOf(ctx context.Context, code string, viewer, store int64, at 
 			return nil, err
 		}
 	}
+	if d.Seen, err = houseSeenOf(ctx, a.DB, card.id); err != nil {
+		return nil, err
+	}
+	col, who := "customer_id", card.Lister.id
+	if card.Lister.branch != 0 {
+		col, who = "branch_id", card.Lister.branch
+	}
+	if d.ListerMissed, err = houseListerMissed(ctx, a.DB, col, who); err != nil {
+		return nil, err
+	}
 	if own {
 		mine.Status, mine.ExpiresAt, mine.Talking = status, expires, talking
 		if mine.Flags == nil {
@@ -827,9 +867,26 @@ func (a *App) houseOf(ctx context.Context, code string, viewer, store int64, at 
 		}
 		d.Mine = &mine
 	} else if viewer != 0 {
-		if err := a.DB.QueryRow(ctx, `SELECT coalesce((SELECT id FROM deal_threads WHERE house_id=$1 AND customer_id=$2), 0)`, card.id, viewer).
-			Scan(&d.MyThread); err != nil {
+		if err := a.DB.QueryRow(ctx, `SELECT coalesce((SELECT id FROM deal_threads WHERE house_id=$1 AND customer_id=$2), 0),
+				coalesce((SELECT what FROM house_gone WHERE house_id=$1 AND customer_id=$2), '')`, card.id, viewer).
+			Scan(&d.MyThread, &d.MyGone); err != nil {
 			return nil, err
+		}
+		vrows, err := a.DB.Query(ctx, `SELECT `+houseViewingCols+` FROM house_viewings v JOIN house_listings h ON h.id = v.house_id
+			LEFT JOIN users u ON u.id = h.agent_user_id LEFT JOIN house_feedback f ON f.viewing_id = v.id
+			WHERE v.house_id=$1 AND v.customer_id=$2 AND (v.state IN ('asked', 'offered', 'confirmed') AND v.at > now()
+				OR v.state = 'confirmed' AND f.viewing_id IS NULL AND v.at > now() - interval '7 days')
+			ORDER BY v.at DESC LIMIT 1`, card.id, viewer)
+		if err != nil {
+			return nil, err
+		}
+		if vs, err := pgx.CollectRows(vrows, scanHouseViewing); err != nil {
+			return nil, err
+		} else if len(vs) > 0 {
+			d.MyViewing = vs[0]
+			if err := dressHouseViewings(ctx, a.DB, vs, func(*HouseViewing) bool { return true }); err != nil {
+				return nil, err
+			}
 		}
 		if d.Ended == "" {
 			if _, err := a.DB.Exec(ctx, `WITH v AS (INSERT INTO house_views (house_id, customer_id) VALUES ($1, $2) ON CONFLICT DO NOTHING RETURNING 1)

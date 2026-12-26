@@ -922,6 +922,13 @@ func (a *App) assistSupportMessage(ctx context.Context, tx pgx.Tx, m *supportMsg
 		}
 		return g, a.assistStaffWrote(ctx, tx, "support", threadID, msgID, m.staffID, m.kind, m.body)
 	}
+	if m.msgKind == "cards" {
+		if refs := cardsOfBody(m.body); len(refs) > 0 && refs[0].K == "helper" {
+			// the helper's question, taken here (helper_support.go): the
+			// person's own words come next, and they are what is answered
+			return g, nil
+		}
+	}
 	if m.kind == "customer" {
 		if err := memoryWrote(ctx, tx, 0, m.id, time.Now()); err != nil {
 			return g, err

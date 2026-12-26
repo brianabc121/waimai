@@ -20,6 +20,8 @@ func (s *Server) postRoutes(api, auth, admin *gin.RouterGroup) {
 	api.GET("/stores/:slug/posts", s.storeFeed)
 	api.GET("/posts/:id", s.postDetail)
 	api.GET("/posts/:id/translation", s.postTranslation("post"))
+	// "TA 的其他动态" under a post (docs/FOLLOW_DESIGN.md GS45)
+	api.GET("/posts/:id/others", s.postOthers)
 	api.GET("/post-comments/:id/translation", s.postTranslation("comment"))
 	api.POST("/posts/:id/like", w, s.likePost)
 	api.POST("/posts/:id/comments", w, s.addComment)
@@ -136,6 +138,15 @@ func (s *Server) postDetail(c *gin.Context) {
 	// there from afar (docs/PLAZA_HEAT_DESIGN.md §7.3)
 	out, err := s.App.PostDetailIn(c, s.viewer(c), id, queryInt(c, "plaza"), position(c))
 	reply(c, out, err)
+}
+
+func (s *Server) postOthers(c *gin.Context) {
+	id, ok := idParam(c, "id")
+	if !ok {
+		return
+	}
+	out, err := s.App.PostOthers(c, s.viewer(c), id)
+	reply(c, gin.H{"posts": out}, err)
 }
 
 func (s *Server) postTranslation(kind string) gin.HandlerFunc {

@@ -241,6 +241,18 @@ const svcStatus = (v: CardView) => v.status?.startsWith('svc_') ? t('bk.st.' + v
           <small v-else-if="v.state === 'full'" class="cm-full">{{ t(v.class ? 'cm.svc_class_full' : 'cm.svc_full') }}</small>
           <button v-if="viewer === 'customer' && v.state !== 'off'" type="button" class="btn small go" @click="go(v)">{{ t(v.class ? 'cm.svc_class_book' : 'cm.svc_book') }}</button>
         </div>
+        <!-- a question of the helper, taken to the platform's support (docs/HELPER_DESIGN.md ZS31) -->
+        <div v-else-if="v.k === 'helper'" class="cm-card cm-helper" data-testid="card-helper" :data-state="v.state">
+          <span class="body"><i class="kd">{{ t('cm.helper_from') }}</i>
+            <small v-if="v.state === 'ended'">{{ t('cm.helper_gone') }}</small>
+            <template v-else>
+              <b class="q">“{{ v.name }}”</b>
+              <small v-if="v.where">{{ t('cm.helper_where', { p: v.where }) }}</small>
+              <small v-if="v.text">{{ t('cm.helper_gave', { e: v.text }) }}</small>
+              <small v-else-if="v.answer === 'none'">{{ t('cm.helper_none') }}</small>
+              <small v-if="v.vote" data-testid="card-helper-vote">{{ t(v.vote === 'up' ? 'cm.helper_up' : 'cm.helper_down') }}<template v-if="v.note">：{{ v.note }}</template></small>
+            </template></span>
+        </div>
         <!-- an order -->
         <button v-else-if="v.k === 'order'" type="button" class="cm-card cm-order" data-testid="card-order" @click="go(v)">
           <span class="body"><b>{{ v.order_kind === 'service' ? t('cm.svc_order', { no: v.public_no ?? '' }) : t('ch.order_card', { no: v.public_no ?? '' }) }}</b>
@@ -313,6 +325,10 @@ const svcStatus = (v: CardView) => v.status?.startsWith('svc_') ? t('bk.st.' + v
 .cm-store .logo img { width: 100%; height: 100%; object-fit: cover; }
 .cm-store .logo i { font-style: normal; font-weight: 700; color: #a02c20; }
 .cm-order { padding: 10px 12px; }
+.cm-helper { cursor: default; padding: 10px 12px; }
+.cm-helper .body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.cm-helper .kd { font-style: normal; font-size: 11px; color: var(--red, #a02c20); }
+.cm-helper .q { font-size: 14px; overflow-wrap: anywhere; }
 .cm-group { align-items: flex-start; gap: 10px; padding: 10px 12px; background: #fffaf2; border-color: #ecd6ad; }
 .cm-group .logo { position: relative; flex: none; width: 44px; height: 44px; border-radius: 12px; overflow: visible; background: #a02c20; display: grid; place-items: center; }
 .cm-group .logo img { width: 100%; height: 100%; object-fit: cover; border-radius: 12px; }

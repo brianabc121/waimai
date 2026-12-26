@@ -118,6 +118,24 @@ func TestFollowsOverHTTP(t *testing.T) {
 		t.Fatalf("when it was opened: %v", feed)
 	}
 
+	// whom to follow, the accounts a search finds, and a post's others
+	// (the second batch): anyone may read them, "不感兴趣" is for one signed in
+	for _, c := range []*client{anon, ann} {
+		if out := c.want(200, "", "GET", "/plaza/following/suggest?round=0", nil); out["rows"] == nil {
+			t.Fatalf("suggestions: %v", out)
+		}
+		if out := c.want(200, "", "GET", "/plaza/accounts?q="+f.slug, nil); out["people"] == nil || out["stores"] == nil {
+			t.Fatalf("the accounts found: %v", out)
+		}
+	}
+	ann.want(422, "VALIDATION", "GET", "/plaza/following/suggest?round=5000", nil)
+	anon.want(403, "PHONE_NOT_VERIFIED", "POST", "/customer/follows/suggest/skip", map[string]any{"kind": "store", "id": f.slug})
+	ann.want(200, "", "POST", "/customer/follows/suggest/skip", map[string]any{"kind": "store", "id": f.slug})
+	ann.want(200, "", "POST", "/customer/follows/suggest/skip", map[string]any{"kind": "person", "id": bobH})
+	ann.want(404, "PERSON_NOT_FOUND", "POST", "/customer/follows/suggest/skip", map[string]any{"kind": "person", "id": "nobody"})
+	ann.want(422, "VALIDATION", "POST", "/customer/follows/suggest/skip", map[string]any{"kind": "x", "id": bobH})
+	anon.want(404, "POST_NOT_FOUND", "GET", "/posts/999999999/others", nil)
+
 	// bob takes ann off; she lets the store go
 	bob.want(200, "", "DELETE", "/customer/fans/"+annH, nil)
 	if out := ann.want(200, "", "DELETE", "/customer/follows/people/"+bobH, nil); out["followed"] != false || out["followers"].(float64) != 0 {

@@ -1,0 +1,10 @@
+{
+  "side": "hq",
+  "tips": [
+    {"id": "t.h.any.search", "kind": "trick", "if": ["desktop"], "text": "fh.tip.search", "from": "2026-12-25"},
+    {"id": "t.h.items.publish", "page": "/hq/items", "kind": "trick", "text": "fh.tip.h.publish", "go": "h.h.publish", "from": "2026-12-25"},
+    {"id": "t.h.plans.new", "page": "/hq/plans", "kind": "trick", "text": "fh.tip.h.plan", "go": "h.h.plan_new", "from": "2026-12-25"},
+    {"id": "t.h.stores.groups", "page": "/hq/stores", "kind": "trick", "text": "fh.tip.h.groups", "go": "h.h.group_new", "from": "2026-12-25"},
+    {"id": "t.h.any.drag", "kind": "trick", "text": "fh.tip.drag", "from": "2026-12-25"}
+  ]
+}

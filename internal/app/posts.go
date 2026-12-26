@@ -182,6 +182,13 @@ type FeedPost struct {
 	Far     bool   `json:"far,omitempty"`
 	Hot     string `json:"hot,omitempty"`
 	FarHead bool   `json:"far_head,omitempty"`
+	// Mix: it is in "推荐" because the reader follows who wrote it, not
+	// because of where it is (docs/FOLLOW_DESIGN.md GS39); with Far it is
+	// from past the city's circle, and the page says why it is there (GS45)
+	Mix bool `json:"mix,omitempty"`
+	// Src: where a post of an account of the platform is from, shown under
+	// its words (docs/OPS_API_DESIGN.md YY36, YY46)
+	Src *OpsSrc `json:"src,omitempty"`
 }
 
 // PostTag is the store a customer's post is about: one they ordered from
@@ -882,6 +889,9 @@ type postRow struct {
 	heatNow, heatTier, reachKm int
 	reachMode                  string
 	far                        bool
+	// mix: in "推荐" because the reader follows who wrote it (FOLLOW_DESIGN
+	// GS39), wherever it was written
+	mix bool
 }
 
 // tagItem is a product of a customer's post ("同款"): its name as it was, to search by.
@@ -893,16 +903,20 @@ type tagItem struct {
 const postCols = `p.id, p.author, coalesce(p.branch_id, 0), coalesce(p.brand_id, 0), coalesce(p.customer_id, 0), p.body, p.lang, p.media, p.cards,
 	p.status, p.pinned_at IS NOT NULL, p.comments_on, p.publish_at, p.edited_at IS NOT NULL, p.likes, p.comments, p.template, p.held,
 	coalesce(p.plaza_id, 0), p.plaza, p.topic, coalesce(p.tag_brand_id, 0), p.tag_items, p.created_at, p.lat, p.lng, p.area, p.audience,
-	p.heat, p.heat_tier, p.reach_km, p.reach_mode`
+	p.heat, p.heat_tier, p.reach_km, p.reach_mode, p.ops_src`
 
 func scanPost(row pgx.CollectableRow) (*postRow, error) {
 	var p postRow
-	var media, cards, items []byte
+	var media, cards, items, src []byte
 	if err := row.Scan(&p.ID, &p.Author.Kind, &p.branchID, &p.brandID, &p.customerID, &p.Body, &p.Lang, &media, &cards,
 		&p.Status, &p.Pinned, &p.CommentsOn, &p.At, &p.Edited, &p.Likes, &p.Comments, &p.Template, &p.held,
 		&p.PlazaID, &p.Plaza, &p.Topic, &p.tagBrandID, &items, &p.createdAt, &p.lat, &p.lng, &p.area, &p.Audience,
-		&p.heatNow, &p.heatTier, &p.reachKm, &p.reachMode); err != nil {
+		&p.heatNow, &p.heatTier, &p.reachKm, &p.reachMode, &src); err != nil {
 		return nil, err
+	}
+	if src != nil {
+		p.Src = &OpsSrc{}
+		_ = json.Unmarshal(src, p.Src)
 	}
 	p.Media = []PostMedia{}
 	_ = json.Unmarshal(media, &p.Media)
@@ -1405,6 +1419,9 @@ func (a *App) PostDetailIn(ctx context.Context, v PostViewer, id, plazaID int64,
 		if err := a.markFarPost(ctx, p, plazaID, at); err != nil {
 			return nil, err
 		}
+		if err := a.markMixPost(ctx, p, plazaID, at); err != nil {
+			return nil, err
+		}
 	}
 	return &p.FeedPost, nil
 }
@@ -1424,6 +1441,9 @@ type StorePostList struct {
 	Reach *PlazaReach `json:"reach"`
 	// Heat: the platform works out the heat of posts in the plaza (PLAZA_HEAT_DESIGN §8)
 	Heat bool `json:"heat"`
+	// Fans: who follows the store, and how many came since it last looked
+	// (docs/FOLLOW_DESIGN.md GS63, GS75)
+	Fans *StoreFansNote `json:"fans"`
 }
 
 // videoWay fills in how far the video of a post is while it is not out, for
@@ -1459,6 +1479,9 @@ type StorePostWeek struct {
 	Views    int   `json:"views"`
 	Orders   int   `json:"orders"`
 	Amount   int64 `json:"amount"`
+	// who followed the store in those days, and who let go (GS63)
+	Fans     int `json:"fans"`
+	FansGone int `json:"fans_gone"`
 }
 
 // StorePosts lists a store's posts for its back office: every state, with
@@ -1552,6 +1575,9 @@ func (a *App) StorePosts(ctx context.Context, branchID, brandID int64, status st
 		return nil, err
 	}
 	if err := a.storePostWeek(ctx, branchID, brandID, 14, 7, &out.LastWeek); err != nil {
+		return nil, err
+	}
+	if out.Fans, err = a.storeFansNote(ctx, branchID, brandID); err != nil {
 		return nil, err
 	}
 	ids := make([]int64, len(out.Posts))

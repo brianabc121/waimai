@@ -1,5 +1,6 @@
 // Store posts and the community under them (docs/FEED_PLAZA_DESIGN.md):
 // what the pages read and send, and the texts customers and stores see.
+import type { OpsTag } from './ops'
 import { ref } from 'vue'
 import { ApiError, del, get, newKey, post, put } from './api'
 import { extend, intlTag, t } from './i18n'
@@ -14,7 +15,9 @@ export interface PostMedia { t: 'image' | 'video'; url: string; poster?: string;
   // a video's bytes, and those of its copy at 480p, where it has one
   size?: number; small?: number }
 // lv: a customer's level as others see it (docs/USER_LEVEL_DESIGN.md §9.4); none or 0 shows nothing
-export interface PostFace { kind: 'brand' | 'customer'; slug?: string; name: string; name_en?: string; logo?: string; color?: string; handle?: string; avatar?: boolean; lv?: number }
+export interface PostFace { kind: 'brand' | 'customer'; slug?: string; name: string; name_en?: string; logo?: string; color?: string; handle?: string; avatar?: boolean; lv?: number
+  // an account of the platform (docs/OPS_API_DESIGN.md YY12): its label, shown where it says
+  ops?: OpsTag }
 export interface PostComment {
   id: number; post_id: number; parent_id?: number; author: PostFace; reply_to?: string; body: string; lang: string
   status: string; folded?: boolean; at: string; mine?: boolean
@@ -65,16 +68,22 @@ export interface FeedPost {
   // more than three in a row of the same account ("还发了 N 条", GS28); no_delivery, its store does not
   // bring orders to where the reader is (GS31)
   followed?: boolean; tucked?: boolean; no_delivery?: boolean
+  // mix: in "推荐" because the reader follows who wrote it (docs/FOLLOW_DESIGN.md GS39)
+  mix?: boolean
 }
 // people who saw, opened, went to the store; finished orders within 24 hours and their total
-export interface PostStats { views: number; opens: number; enters: number; orders: number; amount: number }
+// follow_views of views: who saw it on the page “关注” (docs/FOLLOW_DESIGN.md GS76)
+export interface PostStats { views: number; opens: number; enters: number; orders: number; amount: number; follow_views?: number }
 // meetups: the store page's first page, the brand's own meetups to come (docs/MEETUP_DESIGN.md §9, at most 6)
 // numbers: the line over the store page's posts, 粉丝 · 动态 · 获赞 (docs/FOLLOW_DESIGN.md GS50), on its first page
 export interface FeedPage { posts: FeedPost[]; more: boolean; brand?: PostFace; meetups?: MeetupCard[]; numbers?: { followers: number; posts: number; likes: number } }
-export interface StorePostWeek { posts: number; likes: number; comments: number; views: number; orders: number; amount: number }
+// fans, fans_gone: who followed the store in the week and who let go (GS63)
+export interface StorePostWeek { posts: number; likes: number; comments: number; views: number; orders: number; amount: number; fans?: number; fans_gone?: number }
 // reach: where its posts show in the plaza, or that the store is not on the map (PLAZA_RADIUS_DESIGN §12)
 export interface PlazaReach { city: string; radius_km: number; located: boolean }
-export interface StorePostList { posts: FeedPost[]; more: boolean; new_comments: number; week: StorePostWeek; last_week: StorePostWeek; ai_write: boolean; reach?: PlazaReach | null; heat?: boolean }
+// fans: who follows the store, and how many came since it last read its list (GS63, GS75)
+export interface StorePostList { posts: FeedPost[]; more: boolean; new_comments: number; week: StorePostWeek; last_week: StorePostWeek; ai_write: boolean; reach?: PlazaReach | null; heat?: boolean
+  fans?: { followers: number; new: number } | null }
 // the line on the orders page (§5.1): no post yet, or none for some days
 export interface PostNudge { kind: '' | 'first' | 'quiet'; days?: number; new?: boolean }
 export interface PostIn {
@@ -103,6 +112,8 @@ export const POST_IMAGES_MAX = 9
 export const REPORT_REASONS = ['illegal', 'sexual', 'violence', 'harass', 'privacy', 'scam', 'fake', 'spam', 'minor', 'other'] as const
 // more of them for pictures and a video (docs/PLAZA_VIDEO_DESIGN.md §10.4)
 export const MEDIA_REASONS = ['copied', 'filmed'] as const
+// one more of a person's page: following again and again to pester (docs/FOLLOW_DESIGN.md GS72)
+export const PERSON_REASON = 'follow_spam'
 export const TEMPLATES = ['new', 'special', 'event', 'closed', 'soldout', ''] as const
 
 // ---- customers ----
@@ -113,6 +124,8 @@ export const storeFeed = (slug: string, offset = 0, brand = 0) =>
 // not in any plaza (review d70f746 F12-6)
 export const postDetail = (id: number, plaza = false) =>
   get<FeedPost>(`/posts/${id}${plaza && reading.city ? `?plaza=${reading.city}${reading.at ? `&lat=${reading.at[0]}&lng=${reading.at[1]}` : ''}` : ''}`)
+// "TA 的其他动态" under a post (docs/FOLLOW_DESIGN.md GS45)
+export const postOthers = (id: number) => get<{ posts: FeedPost[] }>(`/posts/${id}/others`)
 export const likePost = (id: number, on: boolean) => post<{ likes: number; liked: boolean }>(`/posts/${id}/like`, { on })
 export const addComment = (id: number, body: string, replyTo = 0, anyway = false) =>
   post<{ id: number; status: string }>(`/posts/${id}/comments`, { body, reply_to: replyTo, anyway })
@@ -277,6 +290,7 @@ extend({
   'fd.r.scam': ['诈骗或导流', 'Scam or contacts'], 'fd.r.fake': ['虚假晒单', 'Fake review'], 'fd.r.spam': ['广告刷屏', 'Spam'],
   'fd.r.copied': ['不是 TA 自己拍的', 'Not their own work'], 'fd.r.filmed': ['拍到我了，我没同意', 'I am in it and did not agree'],
   'fd.r.minor': ['涉及未成年人', 'About a child'], 'fd.r.other': ['其他', 'Other'],
+  'fd.r.follow_spam': ['反复关注骚扰我', 'Keeps following me to pester me'],
   'fd.report_note': ['补充说明（可不填）', 'Anything to add (optional)'],
   'fd.report_send': ['提交举报', 'Report'],
   'fd.report_done': ['已收到举报，处理结果会发到“我的 → 消息”', 'Thanks. You will find the outcome in My > Messages.'],
@@ -314,6 +328,11 @@ extend({
   'fd.a.reach_local': ['动态只在本城显示', 'Post kept in its own city'],
   'fd.a.heat_gamed': ['认定刷热度', 'Heat found to be pushed up'],
   'fd.a_why': ['原因：{why}', 'Why: {why}'],
+  'fd.a.follow_stop': ['不能关注别人', 'Cannot follow anyone'],
+  'fd.a.fans_fake': ['部分粉丝不计入粉丝数', 'Some followers not counted'],
+  'fd.a_fans': ['{n} 位粉丝', '{n} followers'],
+  'fd.a_fans_why': ['平台认定这些粉丝不是真实关注', 'The platform found these followers not to be real'],
+  'fd.a_fans_days': ['{days} 天内不出现在“推荐关注”里', 'Not among the suggested accounts for {days} days'],
   'fd.a.remove': ['删除内容', 'Taken down'], 'fd.a.severe': ['删除并永久禁言', 'Taken down and muted for good'],
   'fd.a.mute': ['禁言', 'Muted'], 'fd.a.cleanup': ['清理发言', 'Cleaned up'],
   // a person stopped from posting jobs (docs/OPEN_HIRING_DESIGN.md §7.3); ordering goes on

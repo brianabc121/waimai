@@ -150,6 +150,9 @@ var workerTasks = []struct {
 	// 黄页: the stores' entries kept from their shops, who saw what
 	// forgotten after its days (docs/YELLOW_PAGES_DESIGN.md §16.5)
 	{"yp_sweep", cleanupInterval},
+	// 关注: new followers told in one notice, the new posts of "特别关注"
+	// pushed (docs/FOLLOW_DESIGN.md §12)
+	{"follow_sweep", followSweepInterval},
 }
 
 // levelDailyInterval is how often the worker looks whether the day's run
@@ -205,6 +208,7 @@ type Worker struct {
 	lastOpenAlerts  time.Time
 	lastThemeWatch  time.Time
 	lastHeat        time.Time
+	lastFollows     time.Time
 	lastLevels      time.Time
 }
 
@@ -484,6 +488,10 @@ func (w *Worker) tickSlow(ctx context.Context) {
 		w.runTask(ctx, "post_heat", a.RunPostHeat)
 		w.lastHeat = time.Now()
 	}
+	if time.Since(w.lastFollows) > followSweepInterval {
+		w.runTask(ctx, "follow_sweep", a.FollowSweep)
+		w.lastFollows = time.Now()
+	}
 	if time.Since(w.lastLevels) > levelDailyInterval {
 		w.runTask(ctx, "level_daily", a.LevelDaily)
 		w.lastLevels = time.Now()
@@ -543,9 +551,10 @@ func (w *Worker) tickSlow(ctx context.Context) {
 		w.runTask(ctx, "stock_alerts", a.StockAlerts)
 		// and the platforms' customers' numbers and doors, kept to deliver
 		// their orders, hidden once those are 30 days over
-		// (and the record of the ops keys: two years, their refs 90 days; docs/OPS_API_DESIGN.md §13)
+		// (and the record of the ops keys: two years, their refs 90 days; what came
+		// from a source whose licence ended put away; docs/OPS_API_DESIGN.md §13, YY94)
 		w.runTask(ctx, "open_api_roll", taskSteps(func(ctx context.Context) (int, error) { return 0, a.RollOpenStats(ctx) }, a.MaskPushContacts,
-			a.RollOpsActions))
+			a.RollOpsActions, a.RollOpsSources))
 		w.runTask(ctx, "open_key_remind", a.RemindOpenKeys)
 		w.runTask(ctx, "yp_sweep", a.SweepYp)
 		w.lastCleanup = time.Now()
