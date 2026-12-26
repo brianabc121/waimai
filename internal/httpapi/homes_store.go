@@ -31,6 +31,7 @@ func (s *Server) homesStoreRoutes(api, auth, admin *gin.RouterGroup) {
 	auth.DELETE(b+"/one/:code", s.deleteStoreHome)
 	auth.GET(b+"/one/:code/page", s.storeHomePage)
 	auth.POST(b+"/one/:code/phase", s.storeHomePhase)
+	auth.POST(b+"/one/:code/feed", s.storeHomeToFeed)
 	auth.GET(b+"/talks", s.storeHomeTalks)
 	auth.POST(b+"/talks/read-all", s.storeHomeTalksReadAll)
 	auth.GET(b+"/talks/:id", s.storeHomeTalk)
@@ -186,6 +187,17 @@ func (s *Server) storeHomePhase(c *gin.Context) {
 		return
 	}
 	reply(c, gin.H{"ok": true}, s.App.SetStoreHousePhase(c, bid, currentUser(c).ID, homeCode(c), in))
+}
+
+// storeHomeToFeed: 同时发到动态 as the brand's post of the day (FY29).
+func (s *Server) storeHomeToFeed(c *gin.Context) {
+	bid, ok := branchScope(c, pHouse)
+	var in app.HouseFeedIn
+	if !ok || !bind(c, &in) {
+		return
+	}
+	out, err := s.App.HouseToFeed(c, app.HouseByStore(bid, currentUser(c).ID), homeCode(c), in)
+	reply(c, out, err)
 }
 
 // ---- the conversations (FY54) ----

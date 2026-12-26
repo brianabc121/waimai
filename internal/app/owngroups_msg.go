@@ -62,8 +62,8 @@ func (a *App) ownSys(ctx context.Context, tx pgx.Tx, g *chatGroup, actor int64, 
 // ownCardKinds are the cards a member may pass on in an own group (§7.3):
 // what anyone can open. Never their own coupons, orders or where they are.
 // A meetup's (its 分享 sheet, MEETUP_DESIGN HZ32) and a directory entry's
-// (YELLOW_PAGES_DESIGN HY16) too.
-var ownCardKinds = []string{"item", "store", "promo", "coupon", "group", "listing", "job", "news", "svc", "meetup", "yp"}
+// (YELLOW_PAGES_DESIGN HY16) and a home's (HOMES_DESIGN FY18) too.
+var ownCardKinds = []string{"item", "store", "promo", "coupon", "group", "listing", "job", "news", "svc", "meetup", "yp", "house"}
 
 func (a *App) ownCardsOK(ctx context.Context, q Querier, refs []CardRef) ([]CardRef, error) {
 	for _, r := range refs {

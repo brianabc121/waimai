@@ -64,11 +64,12 @@ export interface YpRules {
   phone_max: number; codes_day: number; reveals_day: number; reveals_hour: number; reveal_stop_hours: number
   confirm_days: number; stale_days: number; fold_days: number; flag_min: number; flag_days: number; held_recs: number
   age_min: number; new_days: number; reserved_words: string[]; banned_words: string[]; held_words: string[]
+  homes_words: string[] // a home to rent or sell, sent to 房屋 (docs/HOMES_DESIGN.md, HY50)
 }
-export type YpRuleNumber = Exclude<keyof YpRules, 'reserved_words' | 'banned_words' | 'held_words'>
+export type YpRuleNumber = Exclude<keyof YpRules, 'reserved_words' | 'banned_words' | 'held_words' | 'homes_words'>
 export const YP_RULE_KEYS: YpRuleNumber[] = ['max_own', 'newbie_own', 'newbie_days', 'adds_day', 'adds_max', 'new_day', 'phone_max', 'codes_day',
   'reveals_day', 'reveals_hour', 'reveal_stop_hours', 'confirm_days', 'stale_days', 'fold_days', 'flag_min', 'flag_days', 'held_recs', 'age_min', 'new_days']
-export const YP_WORD_KEYS = ['reserved_words', 'banned_words', 'held_words'] as const
+export const YP_WORD_KEYS = ['reserved_words', 'banned_words', 'held_words', 'homes_words'] as const
 export type YpCountryMode = 'open' | 'view' | 'off'
 export const YP_COUNTRY_MODES: YpCountryMode[] = ['open', 'view', 'off']
 export interface YpCountry { code: string; mode: YpCountryMode; entries: number }
@@ -198,6 +199,7 @@ extend({
   'ad.yp.r.reserved_words': ['冒充词（名称里有就只能平台登，一行一个）', 'Reserved words in a name (one a line)'],
   'ad.yp.r.banned_words': ['不能登的词（一行一个）', 'Banned words (one a line)'],
   'ad.yp.r.held_words': ['先审的词（一行一个）', 'Words checked first (one a line)'],
+  'ad.yp.r.homes_words': ['出租出售房子的词，引到“房屋”（一行一个，房产中介分类不管）', 'Words of a home to rent or sell, sent to Homes (one a line; not for agencies)'],
   // countries (HY62)
   'ad.yp.countries_h': ['按国家开放、只能看或关闭黄页。关闭后广场不显示这个频道。', 'Open, read-only or off per country. Off hides the channel.'],
   'ad.yp.k_country': ['国家', 'Country'], 'ad.yp.k_mode': ['黄页', 'Directory'], 'ad.yp.k_entries': ['条目', 'Entries'],
