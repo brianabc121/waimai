@@ -266,6 +266,12 @@ func (a *App) runHouseAlert(ctx context.Context, t *dealThread, j dealAlertJob) 
 	if j.To == "other" {
 		to, unread, blocked, key = t.SellerID, otherUnread, t.OtherBlocked, "sys.push.homes.asker_wrote"
 	}
+	switch j.Key {
+	case "viewing": // 约看房 (homes_viewings.go)
+		key = "sys.push.homes.viewing"
+	case "house_want": // a home for one's want (homes_wants.go)
+		key = "sys.push.homes.want_answer"
+	}
 	if j.To == "other" && t.BranchID != 0 {
 		// a store's home: who handles it, else those who may list homes there
 		if blocked || unread == 0 && j.Key != "new_deal" {

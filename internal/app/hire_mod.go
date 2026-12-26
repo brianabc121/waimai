@@ -301,6 +301,10 @@ func (a *App) ReportHire(ctx context.Context, who Reporter, in ReportIn) error {
 		if !slices.Contains(houseReasons, in.Reason) || who.CustomerID == 0 {
 			return ErrValidation("pick a reason")
 		}
+	case "house_want": // homes_wants.go
+		if !slices.Contains(houseWantReasons, in.Reason) || who.CustomerID == 0 {
+			return ErrValidation("pick a reason")
+		}
 	case "review":
 		if !slices.Contains(reviewReasons, in.Reason) || who.CustomerID == 0 {
 			return ErrValidation("pick a reason")
@@ -321,7 +325,7 @@ func (a *App) ReportHire(ctx context.Context, who Reporter, in ReportIn) error {
 			return err
 		}
 		weight := 1.0
-		if in.Kind == "job" || in.Kind == "listing" || in.Kind == "house" {
+		if in.Kind == "job" || in.Kind == "listing" || in.Kind == "house" || in.Kind == "house_want" {
 			if t.Status != "published" && t.Status != "folded" || t.CustomerID != 0 && t.CustomerID == who.CustomerID {
 				return Err(http.StatusNotFound, "NOT_FOUND", "nothing to report")
 			}
@@ -331,6 +335,10 @@ func (a *App) ReportHire(ctx context.Context, who Reporter, in ReportIn) error {
 			}
 			if in.Kind == "house" {
 				knows = `EXISTS (SELECT 1 FROM deal_threads WHERE customer_id=$1 AND house_id=$2)`
+			}
+			if in.Kind == "house_want" {
+				// one who answered it with a home of theirs
+				knows = `EXISTS (SELECT 1 FROM house_want_answers WHERE customer_id=$1 AND want_id=$2)`
 			}
 			var today int
 			var hasOrder, applied bool
@@ -398,6 +406,9 @@ func (a *App) ReportHire(ctx context.Context, who Reporter, in ReportIn) error {
 		if in.Kind == "house" {
 			// folded by people, not by a score (FY63)
 			return houseReported(ctx, tx, t, caseID)
+		}
+		if in.Kind == "house_want" {
+			return houseWantReported(ctx, tx, t, caseID)
 		}
 		var score float64
 		if err := tx.QueryRow(ctx, `SELECT report_score FROM moderation_cases WHERE id=$1`, caseID).Scan(&score); err != nil {

@@ -171,6 +171,8 @@ func readTarget(ctx context.Context, q Querier, kind string, id int64, lock bool
 		err = loadListingTarget(ctx, q, t, forUpdate)
 	case "house": // homes_admin.go
 		err = loadHouseTarget(ctx, q, t, forUpdate)
+	case "house_want": // homes_wants.go
+		err = loadHouseWantTarget(ctx, q, t, forUpdate)
 	case "review": // market_more.go
 		err = loadReviewTarget(ctx, q, t, forUpdate)
 	case "news_comment": // news_comments.go
@@ -205,6 +207,9 @@ func setTargetStatus(ctx context.Context, q Querier, t *modTarget, status string
 	}
 	if t.Kind == "house" {
 		return setHouseStatus(ctx, q, t, status)
+	}
+	if t.Kind == "house_want" {
+		return setHouseWantStatus(ctx, q, t, status)
 	}
 	if t.Kind == "review" {
 		return setReviewStatus(ctx, q, t, status)
@@ -341,7 +346,7 @@ func (a *App) aiReview(ctx context.Context, r CommunityRules, t *modTarget) aiVe
 		u.Feature, system = "hire_review", hireReviewPrompt
 	case "listing":
 		u.Feature, system = "market_review", marketReviewPrompt
-	case "house":
+	case "house", "house_want":
 		u.Feature, system = "house_review", houseReviewPrompt
 	}
 	ctx = withAIUse(ctx, u)
@@ -566,6 +571,9 @@ func (a *App) contentOut(ctx context.Context, tx pgx.Tx, t *modTarget) error {
 	}
 	if t.Kind == "house" {
 		return a.houseOut(ctx, tx, t)
+	}
+	if t.Kind == "house_want" {
+		return setHouseWantStatus(ctx, tx, t, "published")
 	}
 	if t.Kind == "group" && t.Own {
 		return a.setOwnGroupStatus(ctx, tx, t, "published")
@@ -1056,6 +1064,11 @@ func (a *App) modContent(ctx context.Context, kind string, id int64) (*ModConten
 		if customerID, err = a.houseModContent(ctx, id, out); err != nil || out.Gone {
 			return out, err
 		}
+	case "house_want": // homes_wants.go
+		var err error
+		if customerID, err = a.houseWantModContent(ctx, id, out); err != nil || out.Gone {
+			return out, err
+		}
 	case "review": // market_more.go
 		var err error
 		if customerID, err = a.reviewModContent(ctx, id, out); err != nil || out.Gone {
@@ -1427,7 +1440,7 @@ func (a *App) DecideCase(ctx context.Context, actor AdminActor, id int64, in Dec
 				}
 				// in the market, the seller or the buyer is stopped there, not in the community (§8.6)
 				switch {
-				case in.MuteDays != 0 && (t.Kind == "house" || t.House):
+				case in.MuteDays != 0 && (t.Kind == "house" || t.Kind == "house_want" || t.House):
 					// homes: 停用房源 (docs/HOMES_DESIGN.md FY68)
 					if _, err := a.houseOff(ctx, tx, actor, t.CustomerID, in.MuteDays, in.Rule, in.Note, id); err != nil {
 						return err
@@ -1759,6 +1772,8 @@ func storeRemovedText(t *modTarget, in DecideIn, appealDays int) string {
 		what, where = hireTargetText(t)
 	case "house":
 		what, where = "房源", "房源"
+	case "house_want":
+		what, where = "求租求购", "房屋 > 求租求购"
 	}
 	why := fmt.Sprintf("违反社区规范第 %d 条", rule)
 	if in.Copied {
@@ -1934,6 +1949,12 @@ func (a *App) noticeRestored(ctx context.Context, tx pgx.Tx, t *modTarget) error
 			return err
 		}
 		link = "/homes/" + code
+	case t.Kind == "house_want":
+		var code string
+		if err := tx.QueryRow(ctx, `SELECT code FROM house_wants WHERE id=$1`, t.ID).Scan(&code); err != nil {
+			return err
+		}
+		link = "/homes/wanted/" + code
 	case t.Kind == "review":
 		link = fmt.Sprintf("/market/%d", t.PostID)
 	case t.Kind == "deal" && t.DM:
@@ -2346,9 +2367,11 @@ func (a *App) DecideAppeal(ctx context.Context, actor AdminActor, actionID int64
 			case in.Overturn && kind == "hire_off":
 				text = "你的申诉通过了，门店招聘已恢复。"
 			case in.Overturn && kind == "house_off":
-				text = "你的申诉通过了，门店可以照常发房源了；下架的房源要自己重新上架。"
+				text = "你的申诉通过了，门店可以照常发房源了；停用时下架的房源要重新发布。"
 			case in.Overturn && tk == "house":
 				text = "你的申诉通过了，房源已恢复显示。"
+			case in.Overturn && tk == "house_want":
+				text = "你的申诉通过了，求租求购已恢复显示。"
 			case in.Overturn && kind == "plaza_pause":
 				text = "你的申诉通过了，门店可以照常进附近广场。"
 			case in.Overturn && kind == "plaza_out":
@@ -2502,6 +2525,8 @@ func (a *App) CommunityPersonOf(ctx context.Context, customerID int64) (*Communi
 		UNION ALL (SELECT 'comment', id, post_id, left(body, 200), status, created_at FROM post_comments WHERE customer_id=$1 ORDER BY id DESC LIMIT 30)
 		UNION ALL (SELECT 'listing', id, id, left(title || ' ' || body, 200), status, created_at FROM market_listings WHERE customer_id=$1 ORDER BY id DESC LIMIT 20)
 		UNION ALL (SELECT 'house', id, id, left(title || ' ' || intro, 200), status, created_at FROM house_listings WHERE customer_id=$1 ORDER BY id DESC LIMIT 20)
+		UNION ALL (SELECT 'house_want', id, id, left(array_to_string(places, ' ') || ' ' || note, 200), status, created_at FROM house_wants
+			WHERE customer_id=$1 ORDER BY id DESC LIMIT 10)
 		UNION ALL (SELECT 'job', id, id, left(title || ' ' || body, 200), status, created_at FROM hire_posts WHERE customer_id=$1 ORDER BY id DESC LIMIT 20)
 		ORDER BY 6 DESC LIMIT 30`, customerID)
 	if err != nil {

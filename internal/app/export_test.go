@@ -1016,3 +1016,14 @@ func (a *App) FollowCountFaults(ctx context.Context) (int, error) {
 // HashTokenOf is how a session's token is kept, for a test that makes a
 // session no page would hand out.
 func HashTokenOf(token string) []byte { return hashToken(token) }
+
+// HouseAlertRoundAt tells the searches kept and the wants of homes as if
+// it were then (homes_alerts.go); HouseQuietAt says whether then is night
+// at a place.
+func (a *App) HouseAlertRoundAt(ctx context.Context, now time.Time) (int, error) {
+	return a.houseAlertRound(ctx, now)
+}
+
+func HouseQuietAt(now time.Time, cc string, lat, lng float64) bool {
+	return houseQuietNow(now, cc, lat, lng)
+}

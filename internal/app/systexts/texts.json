@@ -1091,6 +1091,48 @@
   "my": "သင့်အိမ်ကို စိတ်ဝင်စားသူ ရှိနေသည်",
   "km": "មាននរណាម្នាក់ចាប់អារម្មណ៍នឹងផ្ទះរបស់អ្នក"
  },
+ "sys.push.homes.viewing": {
+  "zh": "看房有新消息",
+  "en": "News about a viewing",
+  "zh-Hant": "看房有新消息",
+  "th": "มีข่าวเรื่องการนัดดูบ้าน",
+  "vi": "Có tin mới về lịch xem nhà",
+  "fr": "Du nouveau sur une visite",
+  "ar": "مستجدات بشأن موعد معاينة",
+  "es": "Novedades sobre una visita",
+  "ru": "Новости о просмотре жилья",
+  "ja": "内見について新しいお知らせがあります",
+  "my": "အိမ်ကြည့်ချိန်းဆိုမှုအကြောင်း သတင်းအသစ် ရှိသည်",
+  "km": "មានព័ត៌មានថ្មីអំពីការណាត់មើលផ្ទះ"
+ },
+ "sys.push.homes.want_answer": {
+  "zh": "有人回应了你的求租求购",
+  "en": "Someone answered what you are looking for",
+  "zh-Hant": "有人回應了你的求租求購",
+  "th": "มีคนตอบประกาศหาบ้านของคุณ",
+  "vi": "Có người trả lời tin tìm nhà của bạn",
+  "fr": "Quelqu'un a répondu à votre recherche",
+  "ar": "ردّ أحدهم على طلبك للسكن",
+  "es": "Alguien respondió a tu búsqueda",
+  "ru": "Кто-то ответил на ваш запрос жилья",
+  "ja": "住まい探しの投稿に返信がありました",
+  "my": "သင့်အိမ်ရှာကြော်ငြာကို တစ်စုံတစ်ယောက် ပြန်ဖြေထားသည်",
+  "km": "មានអ្នកឆ្លើយតបការស្វែងរកផ្ទះរបស់អ្នក"
+ },
+ "sys.push.homes.alert": {
+  "zh": "有新房源符合你的找房提醒",
+  "en": "New homes match your saved search",
+  "zh-Hant": "有新房源符合你的找房提醒",
+  "th": "มีบ้านใหม่ตรงกับการค้นหาที่คุณบันทึกไว้",
+  "vi": "Có nhà mới khớp với tìm kiếm đã lưu của bạn",
+  "fr": "De nouveaux logements correspondent à votre alerte",
+  "ar": "منازل جديدة تطابق بحثك المحفوظ",
+  "es": "Hay viviendas nuevas para tu búsqueda guardada",
+  "ru": "Новые объявления по вашему сохранённому поиску",
+  "ja": "保存した条件に合う新しい物件があります",
+  "my": "သင်သိမ်းထားသော ရှာဖွေမှုနှင့် ကိုက်ညီသည့် အိမ်အသစ်များ ရှိသည်",
+  "km": "មានផ្ទះថ្មីត្រូវនឹងការស្វែងរកដែលអ្នកបានរក្សាទុក"
+ },
  "sys.push.market.meet": {
   "zh": "对方约你见面",
   "en": "You are asked to meet",
