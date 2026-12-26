@@ -88,6 +88,16 @@ func (s *Server) ypRoutes(api, auth, admin *gin.RouterGroup) {
 	admin.GET("/community/yp-store-map", s.ypStoreMap)
 	admin.PUT("/community/yp-store-map", s.setYpStoreMap)
 	admin.PUT("/community/yp-countries", s.setYpCountry)
+	// the platform's own (HY60, HY61): its entries and 常用电话
+	admin.POST("/community/yp", s.adminCreateYp)
+	admin.PUT("/community/yp/:id", s.adminEditYp)
+	admin.POST("/community/yp/:id/confirm", s.adminConfirmYp)
+	admin.DELETE("/community/yp/:id", s.adminDeleteYp)
+	admin.GET("/community/yp-hotlines", s.adminYpHotlines)
+	admin.POST("/community/yp-hotlines", s.adminSaveYpHotline)
+	admin.PUT("/community/yp-hotlines/:id", s.adminSaveYpHotline)
+	admin.POST("/community/yp-hotlines/:id/check", s.adminCheckYpHotline)
+	admin.DELETE("/community/yp-hotlines/:id", s.adminDeleteYpHotline)
 }
 
 func (s *Server) ypHome(c *gin.Context) {
@@ -380,6 +390,71 @@ func (s *Server) adminYpBlock(c *gin.Context) {
 		return
 	}
 	reply(c, gin.H{"ok": true}, s.App.BlockYpKeeper(c, adminActor(c), id, in.Days, in.Note))
+}
+
+func (s *Server) adminCreateYp(c *gin.Context) {
+	var in app.AdminYpEntryIn
+	if !bind(c, &in) {
+		return
+	}
+	out, err := s.App.AdminCreateYp(c, adminActor(c), in)
+	reply(c, out, err)
+}
+
+func (s *Server) adminEditYp(c *gin.Context) {
+	id, ok := idParam(c, "id")
+	var in app.AdminYpEntryIn
+	if !ok || !bind(c, &in) {
+		return
+	}
+	out, err := s.App.AdminEditYp(c, adminActor(c), id, in)
+	reply(c, out, err)
+}
+
+func (s *Server) adminConfirmYp(c *gin.Context) {
+	if id, ok := idParam(c, "id"); ok {
+		reply(c, gin.H{"ok": true}, s.App.AdminConfirmYp(c, adminActor(c), id))
+	}
+}
+
+func (s *Server) adminDeleteYp(c *gin.Context) {
+	if id, ok := idParam(c, "id"); ok {
+		reply(c, gin.H{"ok": true}, s.App.AdminDeleteYp(c, adminActor(c), id, c.Query("note")))
+	}
+}
+
+func (s *Server) adminYpHotlines(c *gin.Context) {
+	list, err := s.App.AdminYpHotlines(c, c.Query("country"))
+	reply(c, gin.H{"hotlines": list}, err)
+}
+
+func (s *Server) adminSaveYpHotline(c *gin.Context) {
+	var id int64
+	if c.Param("id") != "" {
+		var ok bool
+		if id, ok = idParam(c, "id"); !ok {
+			return
+		}
+	}
+	var in app.YpHotlineIn
+	if !bind(c, &in) {
+		return
+	}
+	out, err := s.App.SaveYpHotline(c, adminActor(c), id, in)
+	reply(c, out, err)
+}
+
+func (s *Server) adminCheckYpHotline(c *gin.Context) {
+	if id, ok := idParam(c, "id"); ok {
+		out, err := s.App.CheckYpHotline(c, adminActor(c), id)
+		reply(c, out, err)
+	}
+}
+
+func (s *Server) adminDeleteYpHotline(c *gin.Context) {
+	if id, ok := idParam(c, "id"); ok {
+		reply(c, gin.H{"ok": true}, s.App.DeleteYpHotline(c, adminActor(c), id))
+	}
 }
 
 func (s *Server) adminYpClaims(c *gin.Context) {

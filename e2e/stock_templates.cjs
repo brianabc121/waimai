@@ -235,10 +235,17 @@ expect(wt.reason_id, reason.id, 'its reason kept')
 expect(wt.lines.map(l => l.how).join(), 'blank', 'its row blank')
 step(`${w.no} written off; 存成模板？ kept "${wname}" with its row blank`)
 
+// the template used before the reasons are read: its reason is picked once they are
+let reasonsRead
+const gate = new Promise(done => { reasonsRead = done })
+const holdReasons = async r => { await gate; await r.fallback() }
+await owner.route('**/stock/waste-reasons', holdReasons)
 await owner.click(tid('stock-waste-new'))
 await ws.waitFor()
 await ws.locator(`${tid('tpl-use')}[data-name="${wname}"]`).click()
 await ws.locator(`${tid('waste-notice')}:has-text("${wname}")`).waitFor()
+reasonsRead()
+await owner.unroute('**/stock/waste-reasons', holdReasons)
 expect(JSON.stringify(await rowsOf('waste-grid')), JSON.stringify([[STRAW, '']]), 'the straws with nothing filled')
 await ws.locator(`${tid('grid-watch-item')}:has-text("还没选原因")`).waitFor({ state: 'detached' })
 await ws.locator(tid('waste-close')).click()

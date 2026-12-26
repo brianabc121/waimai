@@ -6,7 +6,10 @@
 // categories with their modes; the numbers; each country's switch. Approving
 // or taking one down is its post's case in the queue (one place decides,
 // with its rule and appeal). 报错多的 lists those people said are wrong;
-// 号码投诉 and 认领申请 are CommunityYpAsks (HY34, HY56, HY58).
+// 号码投诉 and 认领申请 are CommunityYpAsks (HY34, HY56, HY58). 平台登的 lists
+// the platform's own entries, the longest not checked first; "+ 平台登记"
+// lists one (CommunityYpForm, HY61), and its editors change, check again
+// or delete theirs; 常用电话 is CommunityYpHotlines (HY60).
 import { computed, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ApiError } from '../../../api'
@@ -16,19 +19,22 @@ import { YP_KINDS, catName, hoursLines, whereText, type YpCategory } from '../..
 import { fmtDate } from '../util'
 import './community'
 import CommunityYpAsks from './CommunityYpAsks.vue'
+import CommunityYpForm from './CommunityYpForm.vue'
+import CommunityYpHotlines from './CommunityYpHotlines.vue'
 import {
-  ADMIN_YP_TABS, YP_CAT_MODES, YP_COUNTRY_MODES, YP_RULE_KEYS, YP_WORD_KEYS, adminYp, adminYpCategories, adminYps, blockYpKeeper, deleteYpCategory,
+  ADMIN_YP_TABS, YP_CAT_MODES, YP_COUNTRY_MODES, YP_RULE_KEYS, YP_WORD_KEYS, adminYp, adminYpCategories, adminYps, blockYpKeeper, confirmAdminYp,
+  deleteAdminYp, deleteYpCategory,
   saveYpCategory, saveYpRules, setAdminYp, setYpCountry, ypCountries, ypRules,
   type AdminYp, type AdminYpPage, type AdminYpTab, type YpCountry, type YpRules, setYpStoreMap, ypStoreMap, type YpStoreMapRow,
 } from './ypAdmin'
 
 const route = useRoute(), router = useRouter()
-type Tab = AdminYpTab | 'numbers' | 'claims' | 'cats' | 'rules' | 'countries'
-// HY56's order: 待审核、举报、报错多的、号码投诉、认领申请、收起来的、全部、分类、设置、各国开关
-const TABS: Tab[] = ['review', 'reported', 'flagged', 'numbers', 'claims', 'folded', 'all', 'cats', 'rules', 'countries']
+type Tab = AdminYpTab | 'numbers' | 'claims' | 'cats' | 'hotlines' | 'rules' | 'countries'
+// HY56's order: 待审核、举报、报错多的、号码投诉、认领申请、收起来的、全部、平台登的、分类、常用电话、设置、各国开关
+const TABS: Tab[] = ['review', 'reported', 'flagged', 'numbers', 'claims', 'folded', 'all', 'platform', 'cats', 'hotlines', 'rules', 'countries']
 const tabOf = (q: unknown): Tab => TABS.includes(q as Tab) ? q as Tab : 'review'
 const tab = ref<Tab>(tabOf(route.query.tab))
-watch(tab, v => void router.replace({ query: { ...route.query, tab: v === 'review' ? undefined : v, id: undefined } }))
+watch(tab, v => void router.replace({ query: { ...route.query, tab: v === 'review' ? undefined : v, id: undefined, form: undefined } }))
 watch(() => route.query.tab, q => { if (tab.value !== tabOf(q)) tab.value = tabOf(q) })
 const listTab = computed<AdminYpTab | null>(() => (ADMIN_YP_TABS as string[]).includes(tab.value) ? tab.value as AdminYpTab : null)
 const error = ref(''), note = ref('')
@@ -36,17 +42,19 @@ const say = (e: unknown) => e instanceof ApiError ? e.message : String(e)
 
 // ---- the list ----
 const f = reactive({ q: '', country: '' })
-const list = ref<AdminYp[]>([]), more = ref(false), counts = reactive({ review: 0, reported: 0, folded: 0, flagged: 0, numbers: 0, claims: 0 })
+const list = ref<AdminYp[]>([]), more = ref(false)
+const counts = reactive({ review: 0, reported: 0, folded: 0, flagged: 0, numbers: 0, claims: 0, platform: 0, hotlines: 0 })
 const turn = latest()
 async function load(next = false) {
-  const lt = listTab.value ?? (tab.value === 'numbers' || tab.value === 'claims' ? 'flagged' : null)
+  const lt = listTab.value ?? (['numbers', 'claims', 'hotlines'].includes(tab.value) ? 'flagged' : null)
   if (!lt) return
   const mine = turn.next()
   error.value = ''
   try {
     const r = await adminYps({ tab: lt, q: f.q.trim(), country: f.country.trim(), offset: next ? list.value.length : 0 })
     if (!mine()) return
-    Object.assign(counts, { review: r.review, reported: r.reported, folded: r.folded, flagged: r.flagged, numbers: r.numbers, claims: r.claims })
+    Object.assign(counts, { review: r.review, reported: r.reported, folded: r.folded, flagged: r.flagged, numbers: r.numbers, claims: r.claims,
+      platform: r.platform, hotlines: r.hotlines })
     if (!listTab.value) return // the numbers of the tabs only
     list.value = next ? [...list.value, ...r.entries] : r.entries
     more.value = r.more
@@ -61,7 +69,7 @@ onMounted(() => void load())
 const whyLine = (e: AdminYp) => [e.held ? t('ad.yp.held') : '', e.reports ? t('ad.yp.reports', { n: Math.round(e.reports * 10) / 10 }) : '',
   ...e.sources.map(s => t('cy.src.' + s)), e.flag_until ? t('ad.yp.bar_until', { d: fmtDate(e.flag_until) }) : '',
   ...Object.entries(e.flag_counts ?? {}).map(([k, n]) => `${t('yp.fr.' + k)} ×${n}`)].filter(Boolean).join(' · ')
-const whoName = (e: AdminYp) => e.keeper ? `${e.keeper.nickname} @${e.keeper.handle}` : e.adder ? `${e.adder.nickname} @${e.adder.handle}` : '—'
+const whoName = (e: AdminYp) => e.by_platform ? t('ad.yp.by_platform') : e.keeper ? `${e.keeper.nickname} @${e.keeper.handle}` : e.adder ? `${e.adder.nickname} @${e.adder.handle}` : '—'
 const stBad = (s: string) => ['folded', 'removed', 'deleted'].includes(s)
 
 // ---- one entry ----
@@ -76,7 +84,36 @@ async function read() {
     if (openId.value === id) { cur.value = v; moveTo.value = '' }
   } catch (e) { if (openId.value === id) error.value = say(e) }
 }
-const show = (id: number) => router.replace({ query: { ...route.query, id: String(id) } })
+const show = (id: number) => router.replace({ query: { ...route.query, id: String(id), form: undefined } })
+// the form (HY61): form=new lists one, form=edit changes the open one, the platform's
+const form = computed(() => route.query.form === 'new' ? 'new' : route.query.form === 'edit' && cur.value?.by_platform ? 'edit' : '')
+const openForm = (v: 'new' | 'edit') => router.replace({ query: { ...route.query, form: v, id: v === 'new' ? undefined : route.query.id } })
+const closeForm = () => router.replace({ query: { ...route.query, form: undefined } })
+async function formSaved(id: number) {
+  note.value = t('ad.yp.saved')
+  await router.replace({ query: { ...route.query, form: undefined, id: String(id) } })
+  await Promise.all([read(), load()])
+}
+async function confirmCur() {
+  const e = cur.value
+  if (!e || busy.value) return
+  busy.value = true; note.value = ''
+  try { await confirmAdminYp(e.id); note.value = t('ad.yp.pf.confirmed'); await Promise.all([read(), load()]) } catch (err) { note.value = say(err) } finally { busy.value = false }
+}
+async function deleteCur() {
+  const e = cur.value
+  if (!e || busy.value) return
+  note.value = ''
+  if (!why.value.trim()) { note.value = t('ad.yp.need_why'); return }
+  if (!window.confirm(t('ad.yp.pf.del_confirm', { name: e.name }))) return
+  busy.value = true
+  try {
+    await deleteAdminYp(e.id, why.value.trim())
+    why.value = ''; note.value = t('ad.yp.done')
+    await router.replace({ query: { ...route.query, id: undefined } })
+    await load()
+  } catch (err) { note.value = say(err) } finally { busy.value = false }
+}
 const why = ref(''), busy = ref(false), moveTo = ref('')
 watch(openId, () => { why.value = ''; void read() }, { immediate: true })
 const who = computed(() => cur.value?.keeper ?? cur.value?.adder ?? null)
@@ -201,6 +238,8 @@ watch(tab, async v => {
 }, { immediate: true })
 // the categories to move an entry to
 watch(cur, async v => { if (v && !cats.value.length) await loadCats() })
+// the form's categories, the platform's own among them
+watch(() => route.query.form, async v => { if (v && !cats.value.length) await loadCats() }, { immediate: true })
 </script>
 
 <template>
@@ -210,7 +249,9 @@ watch(cur, async v => { if (v && !cats.value.length) await loadCats() })
       <button v-for="k in TABS" :key="k" type="button" :class="{ on: tab === k }" :data-testid="'cyy-t-' + k" @click="tab = k">{{ t('ad.yp.t.' + k) }}
         <i v-if="k === 'review' && counts.review" class="n">{{ counts.review }}</i><i v-if="k === 'reported' && counts.reported" class="n hot">{{ counts.reported }}</i>
         <i v-if="k === 'folded' && counts.folded" class="n">{{ counts.folded }}</i><i v-if="k === 'flagged' && counts.flagged" class="n">{{ counts.flagged }}</i>
-        <i v-if="k === 'numbers' && counts.numbers" class="n hot">{{ counts.numbers }}</i><i v-if="k === 'claims' && counts.claims" class="n">{{ counts.claims }}</i></button>
+        <i v-if="k === 'numbers' && counts.numbers" class="n hot">{{ counts.numbers }}</i><i v-if="k === 'claims' && counts.claims" class="n">{{ counts.claims }}</i>
+        <i v-if="k === 'platform' && counts.platform" class="n hot" :title="t('ad.yp.due_h')">{{ counts.platform }}</i>
+        <i v-if="k === 'hotlines' && counts.hotlines" class="n hot" :title="t('ad.yp.due_h')" data-testid="cyy-hot-due">{{ counts.hotlines }}</i></button>
     </div>
     <div v-if="error" class="banner bad">{{ error }}</div>
     <div v-if="note" class="banner ok" data-testid="cyy-note" @click="note = ''">{{ note }}</div>
@@ -219,7 +260,9 @@ watch(cur, async v => { if (v && !cats.value.length) await loadCats() })
       <div class="cyy-bar">
         <input v-model="f.q" type="search" maxlength="40" :placeholder="t('ad.yp.q')" data-testid="cyy-q" />
         <input v-model="f.country" class="cc" maxlength="2" :placeholder="t('ad.yp.country')" data-testid="cyy-country" />
+        <button type="button" class="btn small primary" data-testid="cyy-new" @click="openForm('new')">+ {{ t('ad.yp.pf.new') }}</button>
       </div>
+      <p v-if="tab === 'platform'" class="small muted" style="margin:0">{{ t('ad.yp.pf.tab_note') }}</p>
       <div class="cyy-cols">
         <div class="card cyy-list">
           <div v-if="!list.length" class="muted small none">{{ t('ad.yp.none') }}</div>
@@ -230,14 +273,17 @@ watch(cur, async v => { if (v && !cats.value.length) await loadCats() })
                 <td><b>{{ e.category?.icon }} {{ e.name }}</b><small>{{ catName(e.category) }} · {{ whereText(e) }} · {{ e.country }} · {{ e.code }}</small></td>
                 <td><small :class="{ hot: e.reports > 0 }">{{ whyLine(e) || '—' }}</small></td>
                 <td><small>{{ whoName(e) }}</small><small>{{ fmtDate(e.created_at) }}</small></td>
-                <td><span class="tag" :class="{ bad: stBad(e.state), warn: e.state === 'review' }">{{ t('ad.yp.st.' + e.state) }}</span></td>
+                <td><span class="tag" :class="{ bad: stBad(e.state), warn: e.state === 'review' }">{{ t('ad.yp.st.' + e.state) }}</span>
+                  <small v-if="e.by_platform" :class="{ hot: e.due }">{{ e.due ? t('ad.yp.pf.due') : t('ad.yp.pf.checked', { d: fmtDate(e.confirmed_at) }) }}</small></td>
               </tr>
             </tbody>
           </table>
           <button v-if="more" type="button" class="btn link small more" @click="load(true)">{{ t('ad.yp.more', { n: 20 }) }}</button>
         </div>
 
-        <div v-if="!cur" class="card muted small none">{{ t('ad.yp.pick_one') }}</div>
+        <CommunityYpForm v-if="form === 'new'" key="new" :cats="cats" @saved="formSaved" @close="closeForm" />
+        <CommunityYpForm v-else-if="form === 'edit' && cur" :key="'edit' + cur.id" :cats="cats" :entry="cur" @saved="formSaved" @close="closeForm" />
+        <div v-else-if="!cur" class="card muted small none">{{ t('ad.yp.pick_one') }}</div>
         <div v-else class="cyy-detail" data-testid="cyy-detail" :data-id="cur.id">
           <div class="card">
             <div class="row between"><h3>{{ cur.name }}</h3><span class="tag" :class="{ bad: stBad(cur.state) }">{{ t('ad.yp.st.' + cur.state) }}</span></div>
@@ -261,6 +307,17 @@ watch(cur, async v => { if (v && !cats.value.length) await loadCats() })
               <dt>{{ t('ad.yp.d.made') }}</dt><dd>{{ fmtDate(cur.created_at) }}<template v-if="cur.changed_at"> · {{ t('ad.yp.d.changed') }} {{ fmtDate(cur.changed_at) }}</template></dd>
             </dl>
             <p v-if="cur.post" class="small muted">{{ t('ad.yp.talk', { n: cur.post.comment_count }) }} · 👍 {{ cur.post.likes }}</p>
+          </div>
+
+          <div v-if="cur.by_platform" class="card" data-testid="cyy-platform">
+            <h3>{{ t('ad.yp.by_platform') }}</h3>
+            <p class="small" :class="{ 'warn-text': cur.due }">{{ cur.due ? t('ad.yp.pf.due') + ' · ' : '' }}{{ t('ad.yp.pf.checked', { d: fmtDate(cur.confirmed_at) }) }}</p>
+            <div class="cyy-acts">
+              <button type="button" class="btn small primary" data-testid="cyy-edit" @click="openForm('edit')">{{ t('ad.yp.pf.edit') }}</button>
+              <button type="button" class="btn small" :disabled="busy" data-testid="cyy-confirm" @click="confirmCur">{{ t('ad.yp.pf.confirm') }}</button>
+              <button type="button" class="btn small bad" :disabled="busy" data-testid="cyy-delete" @click="deleteCur">{{ t('ad.yp.pf.delete') }}</button>
+            </div>
+            <small class="muted">{{ t('ad.yp.pf.del_note') }}</small>
           </div>
 
           <div class="card" data-testid="cyy-ops">
@@ -295,6 +352,8 @@ watch(cur, async v => { if (v && !cats.value.length) await loadCats() })
     </template>
 
     <CommunityYpAsks v-else-if="tab === 'numbers' || tab === 'claims'" :key="tab" :kind="tab" @changed="load()" />
+
+    <CommunityYpHotlines v-else-if="tab === 'hotlines'" @changed="load()" />
 
     <div v-else-if="tab === 'cats'" class="card" data-testid="cyy-cats">
       <p class="small muted">{{ t('ad.yp.cat_h') }}</p>

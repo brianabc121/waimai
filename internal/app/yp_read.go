@@ -278,13 +278,15 @@ type YpHome struct {
 	New     []*YpCard `json:"new"`
 	Top     []*YpCard `json:"top"`
 	NewDays int       `json:"new_days"`
+	// Hotlines: 常用电话 of the city's country and its own (HY60)
+	Hotlines []*YpHotline `json:"hotlines"`
 }
 
 const ypHomeSize = 6
 
 // YpHomeOf reads the first page of the directory for the city.
 func (a *App) YpHomeOf(ctx context.Context, viewer, plazaID int64, at *LatLng) (*YpHome, error) {
-	out := &YpHome{Mode: "open", Categories: []*YpCategory{}, New: []*YpCard{}, Top: []*YpCard{}}
+	out := &YpHome{Mode: "open", Categories: []*YpCategory{}, New: []*YpCard{}, Top: []*YpCard{}, Hotlines: []*YpHotline{}}
 	yr, err := a.ypRules(ctx, a.DB)
 	if err != nil {
 		return nil, err
@@ -301,6 +303,9 @@ func (a *App) YpHomeOf(ctx context.Context, viewer, plazaID int64, at *LatLng) (
 	out.Country = city.plaza.Country
 	if out.Mode, err = ypMode(ctx, a.DB, city.plaza.Country); err != nil || out.Mode == "off" {
 		return out, err
+	}
+	if out.Hotlines, err = ypHotlinesOf(ctx, a.DB, city.plaza.Country, city.plaza.ID); err != nil {
+		return nil, err
 	}
 	args := []any{viewer}
 	arg := func(v any) string { args = append(args, v); return fmt.Sprintf("$%d", len(args)) }
@@ -560,6 +565,8 @@ type YpPage struct {
 	Confirm  time.Time   `json:"confirmed_at"`
 	Created  time.Time   `json:"created_at"`
 	ByOthers bool        `json:"by_others,omitempty"`
+	// ByPlatform: listed and kept by the platform (HY61)
+	ByPlatform bool `json:"by_platform,omitempty"`
 	// Messengers it has (their names; shown with the numbers)
 	Messengers []string `json:"messengers"`
 	// PhonesShown false: only 站内咨询 (a person's choice); Numbers: an
@@ -720,7 +727,7 @@ func (a *App) YpByCode(ctx context.Context, viewer int64, code, lang string, at 
 	}
 	out := &YpPage{ID: e.ID, YpCard: *e.card(yr, cats, from, time.Now()), Extra: []*YpCatRef{}, Intro: e.Intro, Price: e.PriceNote, Photos: e.Photos,
 		Hours: e.Hours, TZ: e.TZ, Website: e.Website, Country: e.Country, PlazaID: e.PlazaID, Confirm: e.ConfirmedAt, Created: e.CreatedAt,
-		ByOthers: !e.own(), PhonesShown: e.PhonesShown, Messengers: []string{}, State: st, Logo: e.Logo}
+		ByOthers: !e.own(), ByPlatform: e.ByAdmin != 0, PhonesShown: e.PhonesShown, Messengers: []string{}, State: st, Logo: e.Logo}
 	if len(out.Photos) == 0 && e.Cover != "" {
 		// a store's cover, as its page in the mall has it
 		out.Photos = []PostMedia{{T: "image", URL: e.Cover}}
@@ -741,7 +748,8 @@ func (a *App) YpByCode(ctx context.Context, viewer int64, code, lang string, at 
 		lat, lng := e.Lat, e.Lng
 		out.Address, out.Lat, out.Lng = e.Address, &lat, &lng
 	}
-	if e.Kind == "org" || mine {
+	if e.Kind == "org" || e.ByAdmin != 0 || mine {
+		// an institution's, and what the platform lists, at once (HY12)
 		out.Numbers = e.numbers()
 	}
 	if mine {

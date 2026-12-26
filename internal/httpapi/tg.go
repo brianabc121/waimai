@@ -46,6 +46,21 @@ func (s *Server) tgRoutes(api, auth, admin *gin.RouterGroup) {
 	admin.GET("/tg/words", s.adminTgWords)
 	admin.POST("/tg/words/:id/ok", s.adminTgWordOK)
 	admin.POST("/tg/words/:id/refuse", s.adminTgWordRefuse)
+	// the third batch, its last part: appeals, reports, keeping a merchant
+	// off, the numbers and the month's bill, the platform's day
+	auth.POST("/merchant/branches/:bid/tg/clicks/:id/appeal", s.appealTgClick)
+	auth.GET("/merchant/branches/:bid/tg/data", s.tgData)
+	auth.GET("/merchant/branches/:bid/tg/bill", s.tgBill)
+	api.POST("/mall/tg/report", s.limit(s.publicWrites), s.reportTgAd)
+	admin.GET("/tg/overview", s.adminTgOverview)
+	admin.GET("/tg/appeals", s.adminTgAppeals)
+	admin.POST("/tg/appeals/:id/ok", s.adminTgAppealOK)
+	admin.POST("/tg/appeals/:id/refuse", s.adminTgAppealRefuse)
+	admin.GET("/tg/reports", s.adminTgReports)
+	admin.POST("/tg/reports/:id/done", s.adminTgReportDone)
+	admin.GET("/tg/blocks", s.adminTgBlocks)
+	admin.POST("/tg/merchants/:mid/block", s.adminTgBlock)
+	admin.POST("/tg/blocks/:id/lift", s.adminTgLift)
 	admin.GET("/tg/banned", s.adminTgBanned)
 	admin.POST("/tg/banned", s.adminBanTgWord)
 	admin.DELETE("/tg/banned/:id", s.adminUnbanTgWord)
@@ -515,4 +530,137 @@ func (s *Server) adminUnbanTgWord(c *gin.Context) {
 	}
 	out, err := s.App.UnbanTgWord(c, adminActor(c), id)
 	reply(c, gin.H{"banned": out}, err)
+}
+
+func (s *Server) appealTgClick(c *gin.Context) {
+	bid, ok := branchScope(c, pBills)
+	if !ok {
+		return
+	}
+	id, ok := idParam(c, "id")
+	if !ok {
+		return
+	}
+	var in tgNoteIn
+	if !bind(c, &in) {
+		return
+	}
+	out, err := s.App.AppealTgClick(c, currentUser(c), bid, id, in.Note)
+	reply(c, gin.H{"click": out}, err)
+}
+
+// tgData is a store's numbers of its ads (?from=&to=&brand=&by=day|place),
+// or the same as a file (&format=xlsx).
+func (s *Server) tgData(c *gin.Context) {
+	bid, ok := branchScope(c, pBills)
+	if !ok {
+		return
+	}
+	out, err := s.App.MerchantTgData(c, bid, queryInt(c, "brand"), c.Query("from"), c.Query("to"), c.Query("by"))
+	if err != nil || c.Query("format") != "xlsx" {
+		reply(c, out, err)
+		return
+	}
+	sendTgData(c, out)
+}
+
+// tgBill is a store's month of ads (?month=2026-12), or its file.
+func (s *Server) tgBill(c *gin.Context) {
+	bid, ok := branchScope(c, pBills)
+	if !ok {
+		return
+	}
+	out, err := s.App.MerchantTgBill(c, bid, c.Query("month"))
+	if err != nil || c.Query("format") != "xlsx" {
+		reply(c, out, err)
+		return
+	}
+	sendTgBill(c, out)
+}
+
+func (s *Server) reportTgAd(c *gin.Context) {
+	var in app.TgReportInput
+	if !bind(c, &in) {
+		return
+	}
+	if cu, err := s.customer(c); err == nil {
+		in.CustomerID = cu.ID
+	}
+	err := s.App.ReportTgAd(c, in)
+	reply(c, gin.H{"ok": err == nil}, err)
+}
+
+func (s *Server) adminTgOverview(c *gin.Context) {
+	out, err := s.App.AdminTgOverview(c)
+	reply(c, out, err)
+}
+
+func (s *Server) adminTgAppeals(c *gin.Context) {
+	out, err := s.App.AdminTgAppeals(c, c.Query("status"), queryInt(c, "merchant_id"), queryInt(c, "before"))
+	reply(c, out, err)
+}
+
+func (s *Server) adminTgAppealOK(c *gin.Context)     { s.adminDecideTgAppeal(c, true) }
+func (s *Server) adminTgAppealRefuse(c *gin.Context) { s.adminDecideTgAppeal(c, false) }
+
+func (s *Server) adminDecideTgAppeal(c *gin.Context, ok bool) {
+	id, good := idParam(c, "id")
+	if !good {
+		return
+	}
+	var in tgNoteIn
+	if !bind(c, &in) {
+		return
+	}
+	out, err := s.App.DecideTgAppeal(c, adminActor(c), id, ok, in.Note, c.GetHeader("Idempotency-Key"))
+	reply(c, gin.H{"appeal": out}, err)
+}
+
+func (s *Server) adminTgReports(c *gin.Context) {
+	out, err := s.App.AdminTgReports(c, c.Query("done") == "1", queryInt(c, "before"))
+	reply(c, out, err)
+}
+
+func (s *Server) adminTgReportDone(c *gin.Context) {
+	id, ok := idParam(c, "id")
+	if !ok {
+		return
+	}
+	var in tgNoteIn
+	if !bind(c, &in) {
+		return
+	}
+	err := s.App.DoneTgReport(c, adminActor(c), id, in.Note)
+	reply(c, gin.H{"ok": err == nil}, err)
+}
+
+func (s *Server) adminTgBlocks(c *gin.Context) {
+	out, err := s.App.AdminTgBlocks(c, queryInt(c, "merchant_id"))
+	reply(c, gin.H{"blocks": out}, err)
+}
+
+func (s *Server) adminTgBlock(c *gin.Context) {
+	mid, ok := idParam(c, "mid")
+	if !ok {
+		return
+	}
+	var in app.TgBlockInput
+	if !bind(c, &in) {
+		return
+	}
+	out, err := s.App.BlockTgMerchant(c, adminActor(c), mid, in)
+	reply(c, gin.H{"block": out}, err)
+}
+
+func (s *Server) adminTgLift(c *gin.Context) {
+	id, ok := idParam(c, "id")
+	if !ok {
+		return
+	}
+	var in tgNoteIn
+	if !bind(c, &in) {
+		return
+	}
+	out, err := s.App.LiftTgBlock(c, adminActor(c), id, in.Note)
+	reply(c, gin.H{"block": out}, err)
 }
