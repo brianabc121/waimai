@@ -44,6 +44,8 @@ export interface CommunityPerson {
   market_off_until?: string; market_off_forever?: boolean; listings: number
   // 房屋 (docs/HOMES_DESIGN.md FY68)
   house_off_until?: string; house_off_forever?: boolean; houses: number
+  // may not follow anyone until then; kept out of "推荐关注", until then or for good (docs/FOLLOW_DESIGN.md §15)
+  follow_stop_until?: string; no_suggest?: boolean; no_suggest_until?: string
 }
 export interface ModCaseDetail extends ModCase { report_list: ModReport[]; person?: CommunityPerson; actions: ModAction[]; video?: ModVideo }
 export interface PeopleRow { customer_id: number; handle: string; nickname: string; phone: string; strikes: number; muted_until?: string; muted_forever?: boolean; writes: number; last?: string }
@@ -427,7 +429,8 @@ extend({
   'cy.under_news': ['新闻：', 'On the news: '], 'cy.open_news': ['打开新闻', 'Open the news'], 'cy.src.risk': ['会话风险', 'Chat risk'],
   'cy.rr.video': ['视频内容不当', 'The video is not fit to send'],
   'cy.rr.banned': ['禁售品', 'Not allowed'], 'cy.rr.fake': ['假货', 'Fake'], 'cy.rr.untrue': ['价格或描述不实', 'Untrue'], 'cy.rr.sold': ['已卖了还挂着', 'Already sold'],
-  'cy.a.market_off': ['停用二手', 'Market stopped'], 'cy.open_listing': ['打开闲置页', 'Open the listing'],
+  'cy.a.market_off': ['停用二手', 'Market stopped'],
+  'cy.a.follow_stop': ['不能关注别人', 'Kept from following'], 'cy.a.fans_fake': ['认定刷粉', 'Followers made up'], 'cy.d.follow_stop': ['一段时间不能关注别人', 'Kept from following for a time'], 'cy.open_listing': ['打开闲置页', 'Open the listing'],
   'cy.side_m.customer': ['买家', 'Buyer'], 'cy.side_m.other': ['卖家', 'Seller'], 'cy.side_m.system': ['系统', 'System'],
   'cy.side_dm.it': ['被举报的人', 'The one reported'], 'cy.side_dm.them': ['对方', 'The other'],
   'cy.dm_thread': ['这段私聊里被举报的消息', 'The reported messages of this chat'],

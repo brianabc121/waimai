@@ -12,6 +12,7 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"github.com/brianabc121/waimai/internal/app"
+	"github.com/brianabc121/waimai/internal/help"
 )
 
 // ---- customer ----
@@ -1300,7 +1301,7 @@ func (s *Server) publicConfig(c *gin.Context) {
 	// helper_look: how its button looks to one who did not choose (pet, plain),
 	// so that the first button (HelperStub) is the right one before the catalog
 	helper := gin.H{}
-	for _, side := range []string{"customer", "merchant", "hq", "work"} {
+	for _, side := range help.Sides {
 		helper[side] = s.App.HelperSwitchesFor(side).On
 	}
 	c.JSON(200, gin.H{"maps_key": mapsKey, "push_key": pushKey, "app_push": appPush, "sandbox": s.App.OpenSandbox, "helper": helper,

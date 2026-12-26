@@ -13,7 +13,16 @@ import (
 // and the plaza's page "关注" with its row of faces. Following a store is
 // keeping it, as it always was (/customer/favorites/:slug, me.go).
 
-func (s *Server) followRoutes(api *gin.RouterGroup) {
+func (s *Server) followRoutes(api, auth, admin *gin.RouterGroup) {
+	// the store's followers (§14): for whoever may see its posts (GS79)
+	auth.GET("/merchant/branches/:bid/fans", s.storeFans)
+	auth.POST("/merchant/branches/:bid/fans/seen", s.storeFansSeen)
+
+	// the platform's: the notices and pushes of following sent now, not at
+	// the worker's next turn (§12)
+	admin.POST("/community/follows/sweep", s.runFollowSweep)
+	s.followAdminRoutes(admin)
+
 	w := s.limit(s.publicWrites)
 	api.PUT("/customer/follows/people/:handle", w, s.followPerson)
 	api.DELETE("/customer/follows/people/:handle", w, s.followPerson)
@@ -25,6 +34,54 @@ func (s *Server) followRoutes(api *gin.RouterGroup) {
 	api.GET("/plaza/following", s.following)
 	api.GET("/plaza/following/strip", s.followingStrip)
 	api.POST("/plaza/following/seen", w, s.followingSeen)
+	// whom to follow (§11) and the accounts a search finds (GS47): for anyone
+	api.GET("/plaza/following/suggest", s.followSuggest)
+	api.POST("/customer/follows/suggest/skip", w, s.followSuggestSkip)
+	api.GET("/plaza/accounts", s.followSearch)
+}
+
+// storeFans: ?brand= one of the store's brands, ?q= a name, ?offset=.
+func (s *Server) storeFans(c *gin.Context) {
+	bid, ok := branchScope(c, pPost)
+	if !ok {
+		return
+	}
+	out, err := s.App.StoreFans(c, bid, queryInt(c, "brand"), myBrands(c, bid), c.Query("q"), offsetOf(c))
+	reply(c, out, err)
+}
+
+func (s *Server) storeFansSeen(c *gin.Context) {
+	if bid, ok := branchScope(c, pPost); ok {
+		reply(c, gin.H{"ok": true}, s.App.StoreFansSeen(c, bid))
+	}
+}
+
+func (s *Server) runFollowSweep(c *gin.Context) {
+	n, err := s.App.FollowSweep(c)
+	reply(c, gin.H{"sent": n}, err)
+}
+
+// followSuggest: ?plaza= the city read, ?round= which five ("换一批").
+func (s *Server) followSuggest(c *gin.Context) {
+	out, err := s.App.FollowSuggest(c, s.viewer(c), queryInt(c, "plaza"), int(queryInt(c, "round")))
+	reply(c, out, err)
+}
+
+func (s *Server) followSuggestSkip(c *gin.Context) {
+	cu, ok := s.me(c)
+	var in struct {
+		Kind string `json:"kind"`
+		ID   string `json:"id"`
+	}
+	if !ok || !bind(c, &in) {
+		return
+	}
+	reply(c, gin.H{"ok": true}, s.App.FollowSuggestSkip(c, cu.ID, in.Kind, in.ID))
+}
+
+func (s *Server) followSearch(c *gin.Context) {
+	out, err := s.App.FollowSearch(c, s.viewer(c), c.Query("q"))
+	reply(c, out, err)
 }
 
 // followSource is where the button pressed was (GS14): ?source=, or in the

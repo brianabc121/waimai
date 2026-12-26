@@ -2,15 +2,20 @@
 // The helper as a page first gets it (docs/HELPER_DESIGN.md §5, 18.1): only
 // the floating button. The rest (the panel and its search, the catalog, 带我去,
 // the close question) is HelperRoot, loaded the first time it is needed: a
-// finger or the mouse on the button, Ctrl/⌘ K, or anything that opens the
+// finger or the mouse on the button, Ctrl/⌘ K, anything that opens the
 // panel or the close question (the back office's 搜功能 box, 我的 → 帮助, the
-// workbench's "?"). From then on HelperRoot draws the button, in the same place.
+// workbench's "?"), or a stop on the page: the hippo's tips (§12) are
+// HelperRoot's, so it comes once the person has done nothing for 10 seconds,
+// before a stop is long enough for a tip (ZS39: 20 seconds and more), and
+// goes on counting the same stop (helper.ts stir); in the back office also
+// at the first menu group or tab pressed (找什么, ZS29). From then on HelperRoot
+// draws the button, in the same place.
 import { computed, onBeforeUnmount, onMounted, reactive, ref, shallowRef, watch, type Component } from 'vue'
 import { useRoute } from 'vue-router'
 import { extend, t } from '../i18n'
 import { calls } from '../riderCall'
 import { covered, free, lift } from '../dock'
-import { helper, hidden, isDesk, look, openPanel, platformOn, setSide, sideOf } from './helper'
+import { helper, hidden, isDesk, look, lookOf, openPanel, platformOn, setSide, sideOf, stir } from './helper'
 import { STILL } from './hippoArt'
 
 // the button's name is here, not in helpStrings.ts: the rest of the texts come with HelperRoot
@@ -19,14 +24,15 @@ extend({ 'fh.name': ['功能助手', 'Feature helper'] })
 const props = defineProps<{ on: Record<string, boolean>; look?: string }>()
 watch(() => [props.on, props.look] as const, ([o, l]) => { helper.on = o; helper.look = l ?? '' }, { immediate: true })
 const route = useRoute()
-watch(() => route.path, p => setSide(sideOf(p)), { immediate: true })
+watch(() => route.path, p => { setSide(sideOf(p)); stir.looks = [] }, { immediate: true })
+watch(() => route.fullPath, () => { stir.page = stir.act = Date.now() })
 
 const Root = shallowRef<Component | null>(null)
 let loading = false
 function load() {
   if (loading) return
   loading = true
-  void import('./HelperRoot.vue').then(m => { Root.value = m.default }, () => { loading = false })
+  void import('./rootLoad').then(m => m.loadRoot()).then(m => { Root.value = m.default }, () => { loading = false })
 }
 watch(() => helper.panel || helper.asking, v => { if (v) load() })
 
@@ -39,6 +45,10 @@ function looked() {
   near.rtl = document.documentElement.dir === 'rtl'
   near.narrow = window.innerWidth < 720
   near.covered = covered(root.value)
+  // a stop: HelperRoot, for the tips (only with the button out and the tab in front;
+  // the platform's back office has no tips)
+  const now = Date.now()
+  if (show.value && helper.side !== 'admin' && document.hasFocus() && now - stir.act >= STOP && now - stir.page >= 5000) load()
   if (near.covered) return
   const x = at.value === 'left' ? 42 : window.innerWidth - 42
   near.lift = lift(x, root.value)
@@ -53,6 +63,18 @@ const style = computed(() => ({ [at.value]: '16px', bottom: `calc(${base() + nea
 const half = ref(false)
 const halfTimer = window.setTimeout(() => { half.value = near.narrow }, 4000)
 
+// what the person does on the page ends a stop, as in HelperRoot (tips.ts acted)
+const STOP = 10_000
+const ACTS = ['pointerdown', 'keydown', 'wheel', 'touchmove', 'input', 'pointermove'] as const
+function stirred(e: Event) {
+  if (e.type === 'pointermove' && (e as PointerEvent).pointerType !== 'mouse') return
+  stir.act = Date.now()
+  // 找什么 (ZS29, the back office): the first menu group or tab pressed loads HelperRoot, which counts on
+  if (e.type !== 'pointerdown' || helper.side === 'customer' || helper.side === 'admin' || Root.value) return
+  const k = lookOf(e.target as Element | null)
+  if (k) { stir.looks.push({ k, at: stir.act }); load() } else if (k === null) stir.looks = []
+}
+
 function key(e: KeyboardEvent) {
   if (!Root.value && (e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'k' && helper.side && platformOn()) {
     e.preventDefault()
@@ -64,11 +86,13 @@ onMounted(() => {
   poll = window.setInterval(looked, 500)
   looked()
   window.addEventListener('keydown', key)
+  for (const a of ACTS) window.addEventListener(a, stirred, { capture: true, passive: true })
 })
 onBeforeUnmount(() => {
   if (!Root.value) setSide('')
   clearInterval(poll); clearTimeout(halfTimer)
   window.removeEventListener('keydown', key)
+  for (const a of ACTS) window.removeEventListener(a, stirred, { capture: true })
 })
 </script>
 

@@ -529,6 +529,20 @@ onUnmounted(() => { window.removeEventListener('keydown', onKey); close(false) }
             <router-link :to="refLink(open.call)" class="small" data-testid="ai-ref-link">{{ refLinkText(open.call) }}</router-link>
           </template>
 
+          <!-- the floating helper: the question the call answered -->
+          <template v-if="open.helper">
+            <h3>{{ t('ai.d.trace') }} · {{ t('ai.r.helper_ask', { id: open.helper.id }) }}</h3>
+            <dl class="kv" data-testid="ai-helper">
+              <dt>{{ t('ai.h.text') }}</dt><dd>{{ open.helper.text || t('ai.h.gone') }}<span v-if="open.helper.follows" class="small muted"> · {{ t('ai.h.follows', { id: open.helper.follows }) }}</span></dd>
+              <dt>{{ t('ai.h.page') }}</dt><dd>{{ open.helper.page_title || '—' }} <span class="mono small muted">{{ open.helper.page }}</span> · {{ open.helper.side }} · {{ open.helper.lang }}</dd>
+              <dt>{{ t('ai.h.answer') }}</dt><dd>{{ open.helper.kind ? label('ai.h.kind.', open.helper.kind) : label('ai.h.why.', open.helper.why || 'none') }}
+                <div v-if="open.helper.say">{{ open.helper.say }}</div>
+                <div v-if="open.helper.entries.length" class="small muted">{{ open.helper.entries.map(e => e.title).join(' · ') }}</div></dd>
+              <dt>{{ t('ai.h.then') }}</dt><dd>{{ label('ai.h.res.', open.helper.result || 'none') }}<template v-if="open.helper.feedback"> · {{ open.helper.feedback === 'up' ? '👍' : '👎' }}</template>
+                <div v-if="open.helper.note" class="small">{{ open.helper.note }}</div></dd>
+            </dl>
+          </template>
+
           <template v-if="open.related.length > 1">
             <h3>{{ t(isThread(open.call) ? 'ai.d.related_thread' : 'ai.d.related', { n: open.related.length }) }}</h3>
             <div v-if="open.related_totals" class="small" data-testid="ai-related-sum">{{ t('ai.d.related_sum', { t: open.related_totals.tokens.toLocaleString('en-US'), c: usd(open.related_totals.cost_usd) }) }}</div>

@@ -12,7 +12,7 @@ import { useRouter } from 'vue-router'
 import { t } from '../../i18n'
 import { blockPerson, plazaError, reportPerson } from '../../plaza'
 import { dmError, dmPath, startDM } from '../../dm'
-import { avatarOf } from '../../posts'
+import { avatarOf, PERSON_REASON } from '../../posts'
 import { count, type FollowState } from '../../follows'
 import { personCard, type PersonCard } from '../../profile'
 import { opsAboutPath } from '../../ops'
@@ -132,5 +132,5 @@ async function chat() {
       </template>
     </template>
   </ProfileSheet>
-  <GroupReport v-else :title="t('pz.report_page')" :send="sendReport" @close="reporting = false" @done="reporting = false; emit('note', t('grp.report_done')); emit('close')" />
+  <GroupReport v-else :title="t('pz.report_page')" :send="sendReport" :extra="[PERSON_REASON]" @close="reporting = false" @done="reporting = false; emit('note', t('grp.report_done')); emit('close')" />
 </template>

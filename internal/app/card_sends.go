@@ -1215,8 +1215,12 @@ type MessageSettings struct {
 	PushPreview bool `json:"push_preview"`
 	// ShowOnline: stores, riders and other customers see whether the
 	// customer is online, and since when not (docs/IM_UX_DESIGN.md §6.18)
-	ShowOnline bool         `json:"show_online"`
-	OptOuts    []CardOptRow `json:"optouts"`
+	ShowOnline bool `json:"show_online"`
+	// FansPush: new followers are pushed, once a day; StarPush: a new post
+	// of an account marked "特别关注" is (docs/FOLLOW_DESIGN.md GS65)
+	FansPush bool         `json:"fans_push"`
+	StarPush bool         `json:"star_push"`
+	OptOuts  []CardOptRow `json:"optouts"`
 }
 
 type CardOptRow struct {
@@ -1228,7 +1232,8 @@ type CardOptRow struct {
 
 func (a *App) MessageSettings(ctx context.Context, customerID int64) (*MessageSettings, error) {
 	out := &MessageSettings{OptOuts: []CardOptRow{}}
-	if err := a.DB.QueryRow(ctx, `SELECT promo_off_at IS NULL, push_preview, NOT online_hidden FROM customers WHERE id=$1`, customerID).Scan(&out.PromoOn, &out.PushPreview, &out.ShowOnline); err != nil {
+	if err := a.DB.QueryRow(ctx, `SELECT promo_off_at IS NULL, push_preview, NOT online_hidden, fans_push, star_push FROM customers WHERE id=$1`, customerID).
+		Scan(&out.PromoOn, &out.PushPreview, &out.ShowOnline, &out.FansPush, &out.StarPush); err != nil {
 		return nil, err
 	}
 	rows, err := a.DB.Query(ctx, `SELECT x.brand_id, CASE WHEN br.is_main AND br.chain_brand_id IS NULL THEN b.name ELSE br.name END, CASE WHEN br.is_main THEN b.slug ELSE br.slug END, x.at

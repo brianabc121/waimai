@@ -29,6 +29,10 @@ import (
 //
 // It is a third kind of the conversations of deals.go ("member"): whoever
 // opened it is its customer side, the other its seller side; one for a pair.
+//
+// Two who follow each other may write the same way, in a group together or
+// not (docs/FOLLOW_DESIGN.md GS13, Q13): every rule above holds for them,
+// "允许群友私聊我" too.
 
 var (
 	errDMNoGroup = Err(http.StatusForbidden, "DM_NO_GROUP", "you two are not in a group together now")
@@ -57,7 +61,16 @@ type dmState struct {
 	// pre: the two are in a meetup's group only, and one of them is in it
 	// before signing up (HZ86): no group for this
 	pre bool
+	// mutual: the two follow each other (FOLLOW_DESIGN GS13): as good as a
+	// group together. Not with an account of the platform: it follows and is
+	// followed, and is written to in a conversation of its own kind
+	// (docs/OPS_API_DESIGN.md YY51)
+	mutual bool
 }
+
+// together: the two may start a private chat, by a group or by following
+// each other.
+func (s dmState) together() bool { return s.group != 0 || s.mutual }
 
 func dmStateOf(ctx context.Context, q Querier, me, other int64) (dmState, error) {
 	var s dmState
@@ -71,8 +84,10 @@ func dmStateOf(ctx context.Context, q Querier, me, other int64) (dmState, error)
 				JOIN chat_groups g ON g.id = a.group_id AND g.status = 'active'
 			WHERE a.customer_id = $1 AND a.left_at IS NULL AND (a.meetup_until IS NOT NULL OR b.meetup_until IS NOT NULL)),
 			coalesce((SELECT p.dm_ok FROM community_profiles p WHERE p.customer_id = $2), true),
-			coalesce((SELECT c.closed_at IS NOT NULL FROM customers c WHERE c.id = $2), true)`, me, other).Scan(&s.group, &s.pre, &s.ok, &s.gone)
-	s.pre = s.pre && s.group == 0
+			coalesce((SELECT c.closed_at IS NOT NULL FROM customers c WHERE c.id = $2), true),
+			EXISTS (SELECT 1 FROM customer_follows x JOIN customer_follows y ON y.follower_id = x.target_id AND y.target_id = x.follower_id
+				WHERE x.follower_id = $1 AND x.target_id = $2 AND NOT x.by_ops AND NOT y.by_ops)`, me, other).Scan(&s.group, &s.pre, &s.ok, &s.gone, &s.mutual)
+	s.pre = s.pre && !s.together()
 	return s, err
 }
 
@@ -175,13 +190,13 @@ func (a *App) StartDM(ctx context.Context, customerID int64, handle string) (*St
 		switch {
 		case st.pre:
 			return errDMMeetupPre
-		case st.group == 0:
+		case !st.together():
 			return errDMNoGroup
 		case !st.ok:
 			return errDMOff
 		}
 		return tx.QueryRow(ctx, `INSERT INTO deal_threads (kind, customer_id, seller_id, group_id, delete_at)
-			VALUES ('member', $1, $2, $3, now() + interval '1 day') RETURNING id`, customerID, other, st.group).Scan(&out.ID)
+			VALUES ('member', $1, $2, nullif($3::bigint, 0), now() + interval '1 day') RETURNING id`, customerID, other, st.group).Scan(&out.ID)
 	})
 	if err != nil {
 		return nil, err
@@ -230,7 +245,7 @@ func (a *App) mayDM(ctx context.Context, tx pgx.Tx, t *dealThread, me int64, w *
 	switch {
 	case st.pre:
 		return errDMMeetupPre
-	case st.group == 0:
+	case !st.together():
 		return errDMNoGroup
 	case !st.ok:
 		return errDMOff
@@ -385,6 +400,9 @@ type DMView struct {
 	// in a group together), meetup_pre (in an event's group only, one of the
 	// two not signed up), gone (their account is closed), muted
 	Wait string `json:"wait,omitempty"`
+	// Mutual: the two follow each other (what the page says of how they
+	// came to write, where no group is told)
+	Mutual bool `json:"mutual,omitempty"`
 }
 
 // DMOf is a private chat as one of the two reads it.
@@ -419,6 +437,7 @@ func (a *App) DMOf(ctx context.Context, customerID, threadID, before int64) (*DM
 	if err != nil {
 		return nil, err
 	}
+	out.Mutual = st.mutual
 	mine, theirs, err := dmCounts(ctx, a.DB, t, customerID)
 	if err != nil {
 		return nil, err
@@ -439,7 +458,7 @@ func (a *App) DMOf(ctx context.Context, customerID, threadID, before int64) (*DM
 		case out.Wait != "":
 		case st.pre:
 			out.Wait = "meetup_pre"
-		case st.group == 0:
+		case !st.together():
 			out.Wait = "no_group"
 		case !st.ok:
 			out.Wait = "off"
@@ -538,7 +557,7 @@ func (a *App) personDM(ctx context.Context, me, other int64) (*PersonDM, error) 
 		return nil, nil
 	case st.pre:
 		return &PersonDM{Why: "meetup_pre"}, nil
-	case st.group == 0:
+	case !st.together():
 		return nil, nil
 	case !st.ok:
 		return &PersonDM{Why: "off"}, nil

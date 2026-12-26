@@ -23,8 +23,9 @@ export const walk = reactive({
   found: 0,
 })
 
-// The side menus (views/StaffLayout.vue, views/hq/HqLayout.vue) open the
-// group a page is in, and the drawer on a phone, when they are asked to.
+// The side menus (views/StaffLayout.vue, views/hq/HqLayout.vue,
+// views/admin/AdminLayout.vue) open the group a page is in, and the drawer
+// on a phone, when they are asked to.
 // drawer: open the drawer on a phone too (看看在哪; 带我去 goes to the page instead)
 const REVEAL = 'fh:reveal'
 export function onReveal(f: (path: string, drawer: boolean) => void): () => void {
@@ -41,13 +42,15 @@ const reveal = (path: string, drawer: boolean) => window.dispatchEvent(new Custo
 function menuLink(e: Entry): HTMLElement | null {
   if (!e.page) return null
   const page = e.page
-  const sel = document.querySelector('nav.staffbar') ? 'nav.staffbar a[href]' : 'nav.ctabs a[href], nav.mlinks a[href]'
+  // the back office's menu, the platform's (views/admin/AdminLayout.vue), or the customer's tabs
+  const office = document.querySelector('nav.staffbar') ? 'nav.staffbar' : document.querySelector('nav.adm-side') ? 'nav.adm-side' : ''
+  const sel = office ? office + ' a[href]' : 'nav.ctabs a[href], nav.mlinks a[href]'
   const links = [...document.querySelectorAll<HTMLAnchorElement>(sel)].filter(a => a.offsetParent !== null)
   const at = (a: HTMLAnchorElement) => new URL(a.href, location.href)
   const exact = links.filter(a => at(a).pathname === page)
   const want = (a: HTMLAnchorElement) => (!e.hash || at(a).hash === e.hash) && Object.entries(e.query ?? {}).every(([k, v]) => at(a).searchParams.get(k) === v)
   if (exact.length) return exact.find(want) ?? exact[0]
-  if (sel.startsWith('nav.staffbar')) return null
+  if (office) return null
   return links.filter(a => at(a).pathname !== '/' && page.startsWith(at(a).pathname + '/'))
     .sort((x, y) => at(y).pathname.length - at(x).pathname.length)[0] ?? null
 }
@@ -111,6 +114,17 @@ export async function takeMe(e: Entry, router: Router) {
   }
   if (!steps().length) { found(); return }
   look(0)
+}
+
+// firstHere: the first of the entry's steps whose place is on the page now (-1: none)
+export const firstHere = (e: Entry) => (e.steps ?? []).findIndex(st => anchorsOf(st.anchor).length > 0)
+
+// walkHere walks the entry's steps from the first one on this page, without
+// going anywhere (the hippo's 看看在哪 on the page a tip is about, ZS48)
+export function walkHere(e: Entry, from: number) {
+  stop()
+  walk.entry = e; walk.waiting = false; walk.box = null; walk.on = ''
+  look(Math.max(0, from))
 }
 
 // look waits for step i's place, then lights it up

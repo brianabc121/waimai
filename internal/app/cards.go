@@ -102,6 +102,9 @@ var cardKinds = map[string]bool{
 	// a 商家拼单 and a 顾客拼单 on a post in the plaza
 	// (docs/MERCHANT_GROUP_ORDER_DESIGN.md GC7): never sent in a chat
 	"run": true, "gorder": true,
+	// a question of the helper taken to the platform's support
+	// (docs/HELPER_DESIGN.md ZS31): the person's own, there only
+	"helper": true,
 }
 
 // cardsFor says which cards each side may send (§5.1): a customer their
@@ -109,8 +112,8 @@ var cardKinds = map[string]bool{
 // what a store sells; the platform also a platform coupon it has just
 // given the customer (§7.4).
 var cardsFor = map[string][]string{
-	"customer": {"item", "coupon", "mycoupon", "order", "loc", "listing", "news", "meetup", "yp"},
-	"store":    {"item", "promo", "coupon", "tier", "store", "order", "group", "job", "svc", "meetup"},
+	"customer": {"item", "coupon", "mycoupon", "order", "loc", "listing", "news", "meetup", "yp", "helper"},
+	"store":    {"item", "promo", "coupon", "tier", "store", "order", "group", "job", "svc", "meetup", "helper"},
 	"platform": {"item", "promo", "coupon", "tier", "store", "order", "pcoupon", "listing", "job", "news", "svc", "meetup"},
 }
 
@@ -172,6 +175,9 @@ type cardScope struct {
 	// platform's support, §5.1); orders and coupons are still the
 	// conversation's own.
 	AnyStore bool
+	// Support: the conversation is with the platform's support (a helper's
+	// question goes there only)
+	Support bool
 }
 
 var errCardNotHere = Err(http.StatusForbidden, "CARD_NOT_HERE", "this card cannot be sent in this conversation")
@@ -281,6 +287,8 @@ func (a *App) cardSendable(ctx context.Context, q Querier, s cardScope, r CardRe
 		err = q.QueryRow(ctx, ypSendableSQL, s.CustomerID, r.ID).Scan(&ok)
 	case "run": // a store's run still taking orders, on its post (plaza_runs.go)
 		err = q.QueryRow(ctx, runSendableSQL, r.ID, scope).Scan(&ok)
+	case "helper": // helper_support.go
+		ok, err = helperCardSendable(ctx, q, s, r.ID)
 	case "pcoupon":
 		// the platform tells a customer about a coupon of a manual batch it
 		// gave them (GivePlatformCoupon): the card never gives one itself
@@ -413,6 +421,13 @@ type CardView struct {
 	Run     *PerkRun    `json:"run,omitempty"`
 	GOrder  *GOrderCard `json:"gorder,omitempty"`
 	StoreNo int         `json:"store_no,omitempty"`
+	// a question of the helper (helper_support.go): Name its words, Where its
+	// page, Text the cards it gave, Answer how the model answered (answer,
+	// choose, none or "" when only the browser's search did), Vote 👍👎 and
+	// Note what was wrong, Status what came of it
+	Answer string `json:"answer,omitempty"`
+	Vote   string `json:"vote,omitempty"`
+	Note   string `json:"note,omitempty"`
 }
 
 // cardViewMax is how many cards one look-up reads (a page of messages).
@@ -460,6 +475,7 @@ func (a *App) cardViewsAll(ctx context.Context, v CardViewer, refs []CardRef, la
 		{"store", a.viewStores}, {"order", a.viewOrders}, {"mycoupon", a.viewMyCoupons}, {"pcoupon", a.viewPlatformCoupons}, {"loc", a.viewLocations},
 		{"group", a.viewGroupCards}, {"listing", a.viewListings}, {"job", a.viewJobs}, {"news", a.viewNews},
 		{"svc", a.viewServiceCards}, {"meetup", a.viewMeetups}, {"yp", a.viewYps}, {"run", a.viewRunCards}, {"gorder", a.viewGOrderCards},
+		{"helper", a.viewHelperCards},
 	}
 	for _, s := range steps {
 		if cs := byKind[s.k]; len(cs) > 0 {
@@ -961,6 +977,9 @@ func cardsPreviewOf(vs []CardView) string {
 	names := []string{}
 	for _, v := range vs {
 		switch {
+		case v.K == "helper":
+			// only "[功能助手]": the question's words go after 30 days, the
+			// conversation list's copy would not (helper_support.go)
 		case v.K == "order" && v.PublicNo != "":
 			names = append(names, "#"+v.PublicNo)
 		case v.K == "pcoupon" && v.Name != "":

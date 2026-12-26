@@ -22,6 +22,7 @@ import MerchantBadge from '../im/MerchantBadge.vue'
 import MePage from '../me/MePage.vue'
 import '../profile/pfStrings'
 import FollowButton from './FollowButton.vue'
+import FollowSuggest from './FollowSuggest.vue'
 
 const props = defineProps<{ handle?: string }>()
 const route = useRoute(), router = useRouter()
@@ -138,6 +139,8 @@ const login = () => router.push(loginRoute(route.fullPath))
           <button type="button" :class="{ on: ask.sort === '' }" data-testid="follow-sort-new" @click="ask.sort = ''">{{ t('fo.l.sort_new') }}</button>
           <button type="button" :class="{ on: ask.sort === 'posted' }" data-testid="follow-sort-posted" @click="ask.sort = 'posted'">{{ t('fo.l.sort_posted') }}</button>
         </div>
+        <!-- whom to follow, over one's own list of people (GS57) -->
+        <FollowSuggest v-if="list.mine && tab === 'people' && !ask.q && list.done" class="lsg" />
         <div v-if="list.error" class="banner bad" data-testid="follow-list-error">{{ list.error }}</div>
         <div v-else-if="list.done && !list.rows.length" class="card empty" data-testid="follow-list-empty">{{ none }}</div>
         <div v-else-if="list.rows.length" class="card rows">
@@ -190,6 +193,7 @@ const login = () => router.push(loginRoute(route.fullPath))
 .sorts button { border: 0; background: none; padding: 2px 0; font: inherit; font-size: 13px; color: var(--muted); cursor: pointer; }
 .sorts button.on { color: var(--red); font-weight: 600; }
 .rows { padding: 2px 14px; }
+.lsg { margin: 0 0 10px; }
 .row { display: flex; align-items: center; gap: 8px; padding: 11px 0; border-bottom: 1px solid var(--line); min-width: 0; }
 .row:last-child { border-bottom: 0; }
 .row.dim .who { opacity: .55; }

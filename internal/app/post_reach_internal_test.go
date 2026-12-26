@@ -18,8 +18,8 @@ func TestPlazaAssembleFar(t *testing.T) {
 		ps = append(ps, p)
 	}
 	for _, farMax := range []int{0, 1, 2, 3} {
-		short := plazaAssemble(ps[:25], false, farMax)
-		long := plazaAssemble(ps, false, farMax)
+		short := plazaAssemble(ps[:25], false, farMax, nil, 0)
+		long := plazaAssemble(ps, false, farMax, nil, 0)
 		for i, p := range short {
 			if long[i].ID != p.ID {
 				t.Fatalf("farMax %d, place %d: %d in the short window, %d in the long one", farMax, i, p.ID, long[i].ID)
@@ -42,7 +42,7 @@ func TestPlazaAssembleFar(t *testing.T) {
 		for _, p := range ps {
 			p.FarHead = false
 		}
-		all := plazaAssemble(ps, true, farMax)
+		all := plazaAssemble(ps, true, farMax, nil, 0)
 		if len(all) != len(ps) {
 			t.Fatalf("farMax %d: %d of %d shown when all are read", farMax, len(all), len(ps))
 		}
@@ -75,7 +75,7 @@ func TestPlazaAssembleFar(t *testing.T) {
 		p.ID = int64(i + 1)
 		own = append(own, p)
 	}
-	for i, p := range plazaAssemble(own, true, 2) {
+	for i, p := range plazaAssemble(own, true, 2, nil, 0) {
 		if p.ID != int64(i+1) || p.FarHead {
 			t.Fatalf("a city's own posts changed place: %d at %d", p.ID, i)
 		}

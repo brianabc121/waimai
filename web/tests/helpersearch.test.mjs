@@ -5,7 +5,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
-import { fit, matches, norm, onPage, search } from '../src/help/search.ts'
+import { fit, isQuestion, matches, norm, onPage, search, sure } from '../src/help/search.ts'
 
 const texts = JSON.parse(readFileSync(new URL('../../internal/help/texts.json', import.meta.url), 'utf8'))
 const cat = side => ({ ...JSON.parse(readFileSync(new URL(`../../internal/help/catalog/${side}.json`, import.meta.url), 'utf8')), texts, on: true, look: 'pet', version: '' })
@@ -27,6 +27,10 @@ test('what people type finds its entry in the first three', () => {
     ['merchant', '桌台', 'zh', 'm.p.tables'],
     ['merchant', '删除门店', 'zh', 'm.n.delete_store'],
     ['hq', '价格方案', 'zh', 'h.p.plans'],
+    // the platform's back office (Q4): its pages by their names in the menu
+    ['admin', '汇率', 'zh', 'a.p.rates'],
+    ['admin', '失败的任务', 'zh', 'a.p.worker'],
+    ['admin', 'token usage', 'en', 'a.p.ai_usage'],
   ]
   for (const [side, q, lang, want] of cases) assert.ok(top(side, q, lang).includes(want), `${side} “${q}”: ${top(side, q, lang).join(' ')}`)
 })
@@ -45,18 +49,23 @@ test('nothing for nonsense, at most eight, the page first on a tie', () => {
   assert.ok(search(cat('merchant'), '设置', { lang: 'zh' }).length <= 8)
 })
 
-// The common questions (docs/HELPER_DESIGN.md 11.3 item 6): 300 of them, in
-// Chinese 150, English 60 and 10 in each other language; at least 90 in a
-// hundred find what they want in the first three. A miss is mended in the
-// catalog's words, not in the question.
-test('300 common questions: at least 90% find their entry in the first three', () => {
+// The common questions (docs/HELPER_DESIGN.md 11.3 item 6): 300 of them on
+// the first four sides, in Chinese 150, English 60 and 10 in each other
+// language, and the platform's back office's since the fourth batch; then the
+// questions people asked, from the platform's questions not found (from:
+// asked). At least 90 in a hundred find what they want in the first three. A
+// miss is mended in the catalog's words, not in the question.
+test('the common questions: at least 90% find their entry in the first three', () => {
   const { questions } = JSON.parse(readFileSync(new URL('../../internal/help/testdata/questions.json', import.meta.url), 'utf8'))
-  assert.equal(questions.length, 300)
+  const written = questions.filter(x => !x.from && x.side !== 'admin')
+  assert.equal(written.length, 300)
   const n = {}
-  for (const x of questions) n[x.lang] = (n[x.lang] ?? 0) + 1
+  for (const x of written) n[x.lang] = (n[x.lang] ?? 0) + 1
   assert.equal((n.zh ?? 0) + (n['zh-Hant'] ?? 0), 150, 'Chinese')
   assert.equal(n.en, 60, 'English')
   for (const l of ['ja', 'fr', 'es', 'ru', 'vi', 'th', 'ar', 'my', 'km']) assert.equal(n[l], 10, l)
+  assert.ok(questions.filter(x => x.side === 'admin').length >= 30, 'the platform\'s back office')
+  for (const x of questions) assert.ok(!x.from || x.from === 'asked', `${x.q}: from is asked or nothing`)
   const cats = {}, misses = []
   for (const x of questions) {
     const c = cats[x.side] ??= cat(x.side)
@@ -83,4 +92,14 @@ test('the parts it is made of', () => {
   assert.ok(!matches('/merchant/menu', '/merchant/menus'))
   const c = cat('merchant'), on = c.entries.find(e => e.on?.length)
   if (on) assert.ok(onPage(c, on.on[0]).includes(on))
+})
+
+test('问: the card at once when the first hit is called just so, else the model (§7.3)', () => {
+  const hits = (side, q) => search(cat(side), q, { lang: 'zh' })
+  // a name the catalog has, and nothing close behind
+  for (const [side, q] of [['merchant', '烹饪进度'], ['merchant', '售罄'], ['customer', '收货地址'], ['customer', '广场']]) assert.ok(sure(hits(side, q), q), q)
+  // two that fit as well, a question, nothing found
+  for (const [side, q] of [['merchant', '营业时间'], ['merchant', '为什么顾客看不到我的店？'], ['merchant', '怎么退钱给顾客'], ['customer', 'qqqzzz']]) assert.ok(!sure(hits(side, q), q), q)
+  for (const q of ['为什么看不到订单', '能退款吗', 'why is my store hidden', 'can I change it?', 'ทำไมไม่เห็นร้าน', '收货地址？']) assert.ok(isQuestion(q), q)
+  for (const q of ['收货地址', 'opening hours', '标记售罄', 'refund']) assert.ok(!isQuestion(q), q)
 })

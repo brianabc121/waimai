@@ -1,0 +1,22 @@
+{
+  "side": "customer",
+  "tips": [
+    {"id": "t.c.home.place", "page": "/", "kind": "trick", "text": "fh.tip.c.place", "from": "2026-12-25"},
+    {"id": "t.c.orders.again", "page": "/orders", "kind": "trick", "if": ["has:orders"], "text": "fh.tip.c.again", "go": "c.h.order_again", "from": "2026-12-25"},
+    {"id": "t.c.order.edit", "page": "/o/:token", "kind": "trick", "text": "fh.tip.c.order_edit", "go": "c.h.order_edit", "at": "od-edit", "from": "2026-12-25"},
+    {"id": "t.c.order.contact", "page": "/o/:token", "kind": "trick", "text": "fh.tip.c.contact", "go": "c.h.contact_store", "at": "od-chat", "from": "2026-12-25"},
+    {"id": "t.c.me.push", "page": "/me", "kind": "trick", "if": ["signed_in"], "unless": ["push"], "text": "fh.tip.c.push", "go": "c.h.push_on", "from": "2026-12-25"},
+    {"id": "t.c.me.home", "page": "/me", "kind": "trick", "if": ["phone"], "unless": ["installed"], "text": "fh.tip.c.home", "go": "c.h.home_screen", "from": "2026-12-25"},
+    {"id": "t.c.me.language", "page": "/me", "kind": "trick", "if": ["signed_in"], "text": "fh.tip.c.language", "go": "c.h.language", "from": "2026-12-25"},
+    {"id": "t.c.privacy.dm", "page": "/me/privacy", "kind": "trick", "text": "fh.tip.c.no_dm", "go": "c.h.no_dm", "from": "2026-12-25"},
+    {"id": "t.c.any.ask", "kind": "trick", "text": "fh.tip.c.ask", "from": "2026-12-25"},
+    {"id": "t.c.order.addon", "page": "/o/:token", "kind": "trick", "text": "fh.tip.c.addon", "go": "c.h.add_items", "at": "od-addon", "from": "2026-12-25"},
+    {"id": "t.c.orders.review", "page": "/orders", "kind": "trick", "text": "fh.tip.c.review", "go": "c.h.review", "at": "co-review", "from": "2026-12-25"},
+    {"id": "t.c.fav.add", "page": "/me/favorites", "kind": "trick", "text": "fh.tip.c.favorite", "go": "c.h.favorite", "at": "fav-add", "from": "2026-12-25"},
+    {"id": "t.c.listings.sold", "page": "/me/listings", "kind": "trick", "text": "fh.tip.c.sold", "go": "c.h.listing_sold", "at": "ml-sold", "from": "2026-12-25"},
+    {"id": "t.c.privacy.city", "page": "/me/privacy", "kind": "trick", "text": "fh.tip.c.city", "go": "c.h.hide_city", "at": "pv-city", "from": "2026-12-25"},
+    {"id": "t.c.any.drag", "kind": "trick", "text": "fh.tip.drag", "from": "2026-12-25"},
+    {"id": "t.c.news.events", "kind": "news", "text": "fh.tip.c.news_events", "go": "c.p.events", "from": "2026-12-25"},
+    {"id": "t.c.news.video", "kind": "news", "text": "fh.tip.c.news_video", "go": "c.p.messages", "from": "2026-12-25"}
+  ]
+}

@@ -29,12 +29,12 @@ import (
 	"sync"
 )
 
-//go:embed catalog/*.json texts.json
+//go:embed catalog/*.json texts.json tips/*.json
 var files embed.FS
 
-// Sides are the four sides of the app that have a helper in its first
-// batch; the platform's back office comes with the fourth (Q4).
-var Sides = []string{"customer", "merchant", "hq", "work"}
+// Sides are the sides of the app that have a helper: four from its first
+// batch, and the platform's back office from the fourth (Q4).
+var Sides = []string{"customer", "merchant", "hq", "work", "admin"}
 
 // Kinds of entries (§4).
 const (
@@ -162,10 +162,12 @@ type Side struct {
 // language, from texts.json (written by `cd web && node scripts/i18n.mjs
 // help`): the helper names a page or a button as the screen does, on any page.
 type Served struct {
-	Side    string          `json:"side"`
-	Version string          `json:"version"`
-	Entries []Entry         `json:"entries"`
-	Texts   map[string]Text `json:"texts"`
+	Side     string          `json:"side"`
+	Version  string          `json:"version"`
+	Entries  []Entry         `json:"entries"`
+	Tips     []Tip           `json:"tips"`
+	Holidays []Holiday       `json:"holidays"`
+	Texts    map[string]Text `json:"texts"`
 }
 
 // keysOf are the app's texts an entry names by key.
@@ -211,13 +213,15 @@ var texts map[string]Text
 var (
 	loadOnce sync.Once
 	loaded   map[string]*Side
+	tipFiles map[string]*TipFile
+	holidays []Holiday
 	served   map[string][]byte
 	versions map[string]string
 	loadErr  error
 )
 
 func load() {
-	loaded, served, versions = map[string]*Side{}, map[string][]byte{}, map[string]string{}
+	loaded, tipFiles, served, versions = map[string]*Side{}, map[string]*TipFile{}, map[string][]byte{}, map[string]string{}
 	tb, err := files.ReadFile("texts.json")
 	if err == nil {
 		err = json.Unmarshal(tb, &texts)
@@ -226,6 +230,19 @@ func load() {
 		loadErr = fmt.Errorf("help: texts.json: %w", err)
 		return
 	}
+	// the holidays (§12.5 ZS42 4.), the same on every side
+	var hf struct {
+		Holidays []Holiday `json:"holidays"`
+	}
+	hb, err := files.ReadFile("tips/holidays.json")
+	if err == nil {
+		err = json.Unmarshal(hb, &hf)
+	}
+	if err != nil {
+		loadErr = fmt.Errorf("help: tips/holidays.json: %w", err)
+		return
+	}
+	holidays = hf.Holidays
 	for _, side := range Sides {
 		b, err := files.ReadFile("catalog/" + side + ".json")
 		if err != nil {
@@ -241,25 +258,46 @@ func load() {
 			loadErr = fmt.Errorf("help: %s.json says it is the %q side", side, s.Side)
 			return
 		}
+		// the side's tips (§12.5): none when it has no file
+		tf := &TipFile{Side: side, Tips: []Tip{}}
+		pb, err := files.ReadFile("tips/" + side + ".json")
+		if err == nil {
+			if err := json.Unmarshal(pb, tf); err != nil {
+				loadErr = fmt.Errorf("help: tips/%s.json: %w", side, err)
+				return
+			}
+			if tf.Side != side {
+				loadErr = fmt.Errorf("help: tips/%s.json says it is the %q side", side, tf.Side)
+				return
+			}
+			tipFiles[side] = tf
+		}
 		named := map[string]Text{}
+		var keys []string
 		for i := range s.Entries {
-			for _, k := range keysOf(&s.Entries[i]) {
-				if t, ok := texts[k]; ok {
-					named[k] = t
-					for _, r := range refsOf(t) {
-						if rt, ok := texts[r]; ok {
-							named[r] = rt
-						}
+			keys = append(keys, keysOf(&s.Entries[i])...)
+		}
+		for _, h := range holidays {
+			keys = append(keys, h.Text)
+		}
+		for _, k := range append(keys, tipKeys(tf)...) {
+			if t, ok := texts[k]; ok {
+				named[k] = t
+				for _, r := range refsOf(t) {
+					if rt, ok := texts[r]; ok {
+						named[r] = rt
 					}
 				}
 			}
 		}
 		h := sha256.New()
 		h.Write(b)
+		h.Write(pb)
+		h.Write(hb)
 		nb, _ := json.Marshal(named) // map keys come sorted
 		h.Write(nb)
 		v := hex.EncodeToString(h.Sum(nil)[:6])
-		out, err := json.Marshal(Served{Side: s.Side, Version: v, Entries: s.Entries, Texts: named})
+		out, err := json.Marshal(Served{Side: s.Side, Version: v, Entries: s.Entries, Tips: tf.Tips, Holidays: holidays, Texts: named})
 		if err != nil {
 			loadErr = err
 			return
@@ -313,7 +351,7 @@ var (
 )
 
 // prefix: an entry's id starts with its side's letter.
-var prefix = map[string]string{"customer": "c.", "merchant": "m.", "hq": "h.", "work": "w."}
+var prefix = map[string]string{"customer": "c.", "merchant": "m.", "hq": "h.", "work": "w.", "admin": "a."}
 
 // SideOf is the side a page of the app belongs to.
 // shared: pages every back office may send people to (they sit with the
@@ -383,6 +421,8 @@ func Check() []string {
 		}
 	}
 	bad = append(bad, sameWords(sides, ids)...)
+	checkTips(ids, add)
+	checkHolidays(add)
 	sort.Strings(bad)
 	return bad
 }
@@ -390,6 +430,9 @@ func Check() []string {
 func checkEntry(side string, e *Entry, ids map[string]*Entry, add func(string, string, ...any)) {
 	if !idRe.MatchString(e.ID) || !strings.HasPrefix(e.ID, prefix[side]) {
 		add(e.ID, "id must be %s<name>, lower case", prefix[side])
+	}
+	if strings.HasPrefix(e.ID, prefix[side]+"pf.") {
+		add(e.ID, "%spf. is the platform's own entries' (platform.go)", prefix[side])
 	}
 	if !slices.Contains(kinds, e.Kind) {
 		add(e.ID, "kind %q is not one of %v", e.Kind, kinds)

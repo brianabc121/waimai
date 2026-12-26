@@ -1,0 +1,14 @@
+{
+  "side": "work",
+  "tips": [
+    {"id": "t.w.checklist", "page": "/work", "kind": "trick", "text": "fh.tip.w.checklist", "go": "w.h.checklist", "from": "2026-12-25"},
+    {"id": "t.w.request", "page": "/work", "kind": "trick", "text": "fh.tip.w.request", "go": "w.h.request", "from": "2026-12-25"},
+    {"id": "t.w.learn", "page": "/work", "kind": "trick", "text": "fh.tip.w.learn", "go": "w.h.learn", "from": "2026-12-25"},
+    {"id": "t.w.swap", "page": "/work", "kind": "trick", "text": "fh.tip.w.swap", "go": "w.h.swap", "from": "2026-12-25"},
+    {"id": "t.w.language", "page": "/work", "kind": "trick", "text": "fh.tip.w.language", "go": "w.h.language", "from": "2026-12-25"},
+    {"id": "t.w.duty", "page": "/work", "kind": "trick", "text": "fh.tip.w.duty", "go": "w.h.duty", "at": "rd-duty", "from": "2026-12-25"},
+    {"id": "t.w.problem", "page": "/work", "kind": "trick", "text": "fh.tip.w.problem", "go": "w.h.cannot_deliver", "at": "rd-open", "from": "2026-12-25"},
+    {"id": "t.w.done", "page": "/work", "kind": "trick", "text": "fh.tip.w.done", "go": "w.h.done", "at": "wk-done", "from": "2026-12-25"},
+    {"id": "t.w.any.drag", "kind": "trick", "text": "fh.tip.drag", "from": "2026-12-25"}
+  ]
+}

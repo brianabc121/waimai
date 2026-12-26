@@ -223,6 +223,12 @@ table.data th { font-size: 12px; color: var(--muted); font-weight: 600; backgrou
 .adm-side .brand { color: #fff; font-weight: 700; font-size: 16px; padding: 4px 4px 14px 10px; align-items: flex-start; }
 .adm-side .brand small { display: block; font-weight: 400; font-size: 12px; color: #8b949e; }
 .adm-side .grp { font-size: 11px; color: #8b949e; padding: 14px 10px 4px; letter-spacing: .04em; }
+/* the helper's 搜功能 box and the row that turns it on again (help/HelperNav.vue), on the dark menu */
+.adm .adm-side .fh-sbox { width: 100%; margin: 0 0 6px; background: rgba(255,255,255,.07); border-color: rgba(255,255,255,.14); color: #c9ced6; }
+.adm .adm-side .fh-sbox:hover { background: rgba(255,255,255,.12); }
+.adm .adm-side .fh-sbox kbd { color: #8b949e; border-color: rgba(255,255,255,.2); }
+.adm-side .adm-helper { padding: 14px 10px 0; }
+.adm .adm-side .fh-row { color: #8b949e; }
 .adm-side a { display: flex; align-items: center; justify-content: space-between; color: #c9ced6; padding: 8px 10px; border-radius: 8px; font-weight: 600; }
 .adm-side a.router-link-active { background: #2d333b; color: #fff; box-shadow: inset 3px 0 0 var(--brand); }
 .adm-side a .badge { background: var(--bad); color: #fff; border-radius: 999px; font-size: 11px; padding: 0 6px; }

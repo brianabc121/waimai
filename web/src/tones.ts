@@ -25,7 +25,12 @@ export type Note = [freq: number, at: number, len: number, vol: number]
 // it wakes at once; later it is old news and is dropped.
 const LATE_MS = 1500
 
+// lastChime: when the page last asked for a chime (a new order, a message):
+// the helper keeps quiet for a while after one (docs/HELPER_DESIGN.md ZS40)
+export let lastChime = 0
+
 export function tones(notes: Note[]) {
+  lastChime = Date.now()
   const c = audio()
   if (!c) return
   if (c.state === 'running') { play(c, notes); return }

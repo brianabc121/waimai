@@ -623,7 +623,8 @@ func (a *App) contentOut(ctx context.Context, tx pgx.Tx, t *modTarget) error {
 // contentReasons are what a report can say (§8.5); the severe ones hide at once (§11.3).
 var (
 	// video: what a video shows is not fit (视频内容不当, docs/CHAT_VIDEO_DESIGN.md §11)
-	contentReasons = []string{"illegal", "sexual", "violence", "harass", "privacy", "scam", "fake", "spam", "minor", "copied", "filmed", "video", "other"}
+	// follow_spam: of a person's page alone, "反复关注骚扰我" (docs/FOLLOW_DESIGN.md GS72)
+	contentReasons = []string{"illegal", "sexual", "violence", "harass", "privacy", "scam", "fake", "spam", "minor", "copied", "filmed", "video", "follow_spam", "other"}
 	severeReasons  = []string{"illegal", "violence", "minor", "filmed"}
 	// mediaReasons are about a post's pictures or its video: it is not the
 	// writer's own, or the reporter is in it (docs/PLAZA_VIDEO_DESIGN.md §10.4)
@@ -655,7 +656,7 @@ const reportsPerDay = 30
 // Report puts a report on a post or a comment (§11.3). Enough of them, or
 // one about a child, safety or the law, hide it until the platform decides.
 func (a *App) Report(ctx context.Context, who Reporter, in ReportIn) error {
-	if !slices.Contains(contentReasons, in.Reason) {
+	if !slices.Contains(contentReasons, in.Reason) || in.Reason == "follow_spam" && in.Kind != "person" {
 		return ErrValidation("pick a reason")
 	}
 	in.Note = strings.TrimSpace(in.Note)
@@ -960,6 +961,11 @@ func (a *App) ModQueue(ctx context.Context, f ModQueueFilter) ([]ModCase, int, m
 		return nil, 0, nil, err
 	}
 	counts["heat_wait"] = heat.Waiting
+	// followers that look made up and reports of following to pester: the
+	// number on the menu's "关注" (docs/FOLLOW_DESIGN.md §15)
+	if counts["follow_wait"], err = a.FollowWaiting(ctx); err != nil {
+		return nil, 0, nil, err
+	}
 	// the posts with a video that wait, and those that do for more than a
 	// day: people are told a day at most (docs/PLAZA_VIDEO_DESIGN.md §18)
 	var videos, late int
@@ -2302,6 +2308,21 @@ func (a *App) DecideAppeal(ctx context.Context, actor AdminActor, actionID int64
 					return err
 				}
 			}
+			// following (docs/FOLLOW_DESIGN.md GS82, GS83): may follow again;
+			// the followers count again
+			if kind == "follow_stop" && customerID != nil {
+				if _, err := followStopLift(ctx, tx, *customerID); err != nil {
+					return err
+				}
+				if _, err := tx.Exec(ctx, `UPDATE moderation_actions SET lifted_at=now() WHERE id=$1 AND lifted_at IS NULL`, actionID); err != nil {
+					return err
+				}
+			}
+			if kind == "fans_fake" {
+				if err := fansFakeUndo(ctx, tx, actionID); err != nil {
+					return err
+				}
+			}
 			if kind == "mute" || kind == "severe" {
 				// this decision's mute goes (a severe one's: the mute of its
 				// case); the others still running stand (review 5b80f72 B24-3)
@@ -2316,7 +2337,8 @@ func (a *App) DecideAppeal(ctx context.Context, actor AdminActor, actionID int64
 				}
 			}
 			// (a decision about a hot post's reach never counted against them)
-			if customerID != nil && kind != "mute" && kind != "market_off" && kind != "house_off" && kind != "plaza_out" && !slices.Contains(heatActionKinds, kind) {
+			if customerID != nil && kind != "mute" && kind != "market_off" && kind != "house_off" && kind != "plaza_out" && !slices.Contains(heatActionKinds, kind) &&
+				!slices.Contains(followActionKinds, kind) {
 				if _, err := tx.Exec(ctx, `UPDATE community_profiles SET strikes = greatest(strikes - 1, 0),
 					struck_at = CASE WHEN strikes <= 1 THEN NULL ELSE struck_at END WHERE customer_id=$1`, *customerID); err != nil {
 					return err
@@ -2356,6 +2378,8 @@ func (a *App) DecideAppeal(ctx context.Context, actor AdminActor, actionID int64
 				text = "你的申诉通过了，动态回到附近广场。"
 			case in.Overturn && slices.Contains(heatActionKinds, kind):
 				text = "你的申诉通过了，动态恢复按热度展示。"
+			case in.Overturn && kind == "fans_fake":
+				text = "你的申诉通过了，粉丝数已恢复。"
 			case in.Overturn && tk == "job":
 				text = "你的申诉通过了，职位已恢复显示。"
 			case in.Overturn && tk == "deal":
@@ -2403,16 +2427,22 @@ type CommunityPerson struct {
 	HouseNo  bool       `json:"house_off_forever,omitempty"`
 	Houses   int        `json:"houses"`
 	// HireOff: stopped posting jobs (OPEN_HIRING_DESIGN §7.3); Jobs: the jobs they posted
-	HireOff  *time.Time  `json:"hire_off_until,omitempty"`
-	HireNo   bool        `json:"hire_off_forever,omitempty"`
-	Jobs     int         `json:"jobs"`
-	Off      bool        `json:"off"`
-	Posts    int         `json:"posts"`
-	Comments int         `json:"comments"`
-	Reported int         `json:"reported"`
-	Reports  int         `json:"reports"`
-	Actions  []ModAction `json:"actions"`
-	Recent   []ModRecent `json:"recent"`
+	HireOff *time.Time `json:"hire_off_until,omitempty"`
+	HireNo  bool       `json:"hire_off_forever,omitempty"`
+	Jobs    int        `json:"jobs"`
+	// FollowStop: may not follow anyone until then (docs/FOLLOW_DESIGN.md
+	// GS83); NoSuggest: kept out of "推荐关注" by the platform (GS59), with
+	// NoSuggestUntil when it ends by itself
+	FollowStop     *time.Time  `json:"follow_stop_until,omitempty"`
+	NoSuggest      bool        `json:"no_suggest,omitempty"`
+	NoSuggestUntil *time.Time  `json:"no_suggest_until,omitempty"`
+	Off            bool        `json:"off"`
+	Posts          int         `json:"posts"`
+	Comments       int         `json:"comments"`
+	Reported       int         `json:"reported"`
+	Reports        int         `json:"reports"`
+	Actions        []ModAction `json:"actions"`
+	Recent         []ModRecent `json:"recent"`
 }
 
 // ModRecent is something a person wrote lately.
@@ -2441,13 +2471,20 @@ func (a *App) CommunityPersonOf(ctx context.Context, customerID int64) (*Communi
 	p := &CommunityPerson{CustomerID: customerID, Handle: w.handle, Nickname: w.nickname, Joined: w.joined, Level: w.level(rules), Off: w.off}
 	if err := a.DB.QueryRow(ctx, `SELECT c.phone, c.avatar_at IS NOT NULL, p.strikes, p.muted_until, p.market_off_until, c.hire_off_until, p.house_off_until,
 			(SELECT count(*) FROM house_listings WHERE customer_id=c.id AND status <> 'deleted'),
+			CASE WHEN p.follow_stop_until > now() THEN p.follow_stop_until END, CASE WHEN p.no_suggest_until > now() THEN p.no_suggest_until END,
 			(SELECT count(*) FROM posts WHERE customer_id=c.id), (SELECT count(*) FROM post_comments WHERE customer_id=c.id),
 			(SELECT count(*) FROM market_listings WHERE customer_id=c.id), (SELECT count(*) FROM hire_posts WHERE customer_id=c.id AND status <> 'deleted'),
 			(SELECT count(*) FROM moderation_cases WHERE customer_id=c.id AND 'report' = ANY(sources)),
 			(SELECT count(*) FROM content_reports WHERE customer_id=c.id)
 		FROM customers c JOIN community_profiles p ON p.customer_id = c.id WHERE c.id=$1`, customerID).
-		Scan(&p.Phone, &p.Avatar, &p.Strikes, &p.Muted, &p.MarketOff, &p.HireOff, &p.HouseOff, &p.Houses, &p.Posts, &p.Comments, &p.Listings, &p.Jobs, &p.Reported, &p.Reports); err != nil {
+		Scan(&p.Phone, &p.Avatar, &p.Strikes, &p.Muted, &p.MarketOff, &p.HireOff, &p.HouseOff, &p.Houses, &p.FollowStop, &p.NoSuggestUntil,
+			&p.Posts, &p.Comments, &p.Listings, &p.Jobs, &p.Reported, &p.Reports); err != nil {
 		return nil, err
+	}
+	if p.NoSuggestUntil != nil {
+		if p.NoSuggest = true; p.NoSuggestUntil.Year() >= 9000 {
+			p.NoSuggestUntil = nil
+		}
 	}
 	if p.HireOff != nil {
 		switch {

@@ -23,6 +23,9 @@ import (
 type HelperSwitches struct {
 	On   bool   `json:"on"`
 	Look string `json:"look"` // pet, plain: what a person who did not choose sees
+	// Tips: the hippo's tips when a person stops (§12, HELPER_TIPS_ON), and
+	// how often on this side (ZS39, ZS44, HELPER_TIP_LIMITS)
+	Tips TipLimits `json:"tips"`
 }
 
 // HelperSwitchesFor: the switches of one side of the catalog (customer,
@@ -48,15 +51,19 @@ func (a *App) HelperSwitchesFor(side string) HelperSwitches {
 		look = "pet"
 	}
 	// on unless switched off (Q1: everyone has it, and may close it)
-	return HelperSwitches{On: on != "false", Look: look}
+	lim := tipLimitsFor(cfg.HelperTipLimits, side)
+	// the platform's back office has no tips written for it: the hippo there
+	// only answers (docs/HELPER_DESIGN.md 18.1, the fourth batch)
+	lim.On = cfg.HelperTipsOn != "false" && side != "admin"
+	return HelperSwitches{On: on != "false", Look: look, Tips: lim}
 }
 
-// HelperCatalog: one side's catalog as it is served, with the version the
-// browser keeps it by.
-func (a *App) HelperCatalog(side string) ([]byte, string, error) {
-	b, v, err := help.JSON(side)
+// HelperCatalog: one side's catalog as it is served, with what the platform
+// added (helper_admin.go), and the version the browser keeps it by.
+func (a *App) HelperCatalog(ctx context.Context, side string) ([]byte, string, error) {
+	b, v, err := help.JSONWith(a.helperOverlay(ctx), side)
 	if errors.Is(err, help.ErrNoSide) {
-		return nil, "", ErrValidation("side is one of customer, merchant, hq, work")
+		return nil, "", ErrValidation("side is one of customer, merchant, hq, work, admin")
 	}
 	return b, v, err
 }
@@ -69,6 +76,10 @@ type HelperPrefs struct {
 	Y        *float64   `json:"y"`    // from the bottom, a share of the screen's height
 	Look     string     `json:"look"` // '', pet, plain
 	Saved    bool       `json:"saved"`
+	HelperTipState
+	// Facts: what the person's tips may ask of the server (has:orders), on
+	// a customer's
+	Facts []string `json:"facts"`
 }
 
 // helperKinds: whose choices they are.
@@ -80,14 +91,25 @@ func (a *App) HelperPrefsOf(ctx context.Context, kind string, id int64) (*Helper
 	if !helperKinds[kind] {
 		return nil, ErrValidation("bad account kind")
 	}
-	p := HelperPrefs{State: "on"}
+	p := HelperPrefs{State: "on", HelperTipState: HelperTipState{Seen: map[string]HelperTipSeen{}}}
 	var y *float32
-	err := a.DB.QueryRow(ctx, `SELECT state, off_until, side, y, look FROM helper_prefs WHERE account_kind=$1 AND account_id=$2`, kind, id).
-		Scan(&p.State, &p.OffUntil, &p.Side, &y, &p.Look)
+	var day *time.Time
+	err := a.DB.QueryRow(ctx, `SELECT state, off_until, side, y, look, tips, quiet_until, ignored_run, intro_done, tips_day, tips_today, last_tip_at
+		FROM helper_prefs WHERE account_kind=$1 AND account_id=$2`, kind, id).
+		Scan(&p.State, &p.OffUntil, &p.Side, &y, &p.Look, &p.Tips, &p.QuietUntil, &p.IgnoredRun, &p.IntroDone, &day, &p.TipsToday, &p.LastTipAt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return &p, nil
 	}
 	if err != nil {
+		return nil, err
+	}
+	if day != nil {
+		p.TipsDay = day.Format("2006-01-02")
+	}
+	if p.QuietUntil != nil && !p.QuietUntil.After(time.Now()) {
+		p.QuietUntil = nil
+	}
+	if err := a.helperSeen(ctx, kind, id, p.Seen); err != nil {
 		return nil, err
 	}
 	p.Saved = true
@@ -114,6 +136,11 @@ type HelperPrefsIn struct {
 	Y        *float64   `json:"y"`
 	ClearY   bool       `json:"clear_y"`
 	Look     *string    `json:"look"`
+	// the tips (ZS49, ZS50): how many, the hello said; ClearQuiet ends the
+	// week of quiet that three tips nobody heard began (ZS46: 想听提示点这里)
+	Tips       *string `json:"tips"`
+	IntroDone  *bool   `json:"intro_done"`
+	ClearQuiet bool    `json:"clear_quiet"`
 }
 
 // SaveHelperPrefs keeps what a person changed and gives back where it stands.
@@ -158,11 +185,28 @@ func (a *App) SaveHelperPrefs(ctx context.Context, kind string, id int64, in Hel
 		}
 		cur.Look = *in.Look
 	}
-	_, err = a.DB.Exec(ctx, `INSERT INTO helper_prefs (account_kind, account_id, state, off_until, side, y, look)
-		VALUES ($1, $2, $3, $4, $5, $6, $7)
+	if in.Tips != nil {
+		switch *in.Tips {
+		case "", "some":
+			cur.Tips = ""
+		case "more", "quiet":
+			cur.Tips = *in.Tips
+		default:
+			return nil, ErrValidation("tips is some, more or quiet")
+		}
+	}
+	if in.IntroDone != nil {
+		cur.IntroDone = *in.IntroDone
+	}
+	if in.ClearQuiet {
+		cur.QuietUntil, cur.IgnoredRun = nil, 0
+	}
+	_, err = a.DB.Exec(ctx, `INSERT INTO helper_prefs (account_kind, account_id, state, off_until, side, y, look, tips, intro_done, quiet_until, ignored_run)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
 		ON CONFLICT (account_kind, account_id) DO UPDATE SET state=EXCLUDED.state, off_until=EXCLUDED.off_until,
-			side=EXCLUDED.side, y=EXCLUDED.y, look=EXCLUDED.look, updated_at=now()`,
-		kind, id, cur.State, cur.OffUntil, cur.Side, cur.Y, cur.Look)
+			side=EXCLUDED.side, y=EXCLUDED.y, look=EXCLUDED.look, tips=EXCLUDED.tips, intro_done=EXCLUDED.intro_done,
+			quiet_until=EXCLUDED.quiet_until, ignored_run=EXCLUDED.ignored_run, updated_at=now()`,
+		kind, id, cur.State, cur.OffUntil, cur.Side, cur.Y, cur.Look, cur.Tips, cur.IntroDone, cur.QuietUntil, cur.IgnoredRun)
 	if err != nil {
 		return nil, err
 	}

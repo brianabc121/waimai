@@ -196,3 +196,16 @@ const order = (e: Entry) => ({ page: 0, place: 1, howto: 2, faq: 3, none: 4 })[e
 // onPage: what is often asked on this page (ZS10), before there are numbers
 export const onPage = (cat: Catalog, path: string, max = 4) =>
   cat.entries.filter(e => e.on?.some(r => matches(r, path))).slice(0, max)
+
+// a question rather than words to look up (§7.3): it goes to the model even
+// when the search found something
+const QUESTION = /[?？]\s*$|为什么|怎么办|能不能|可不可以|是不是|吗\s*$|為什麼|怎麼辦|\b(why|how come|can i|can't|cannot|doesn't|won't|what if|is it possible)\b|なぜ|どうして|pourquoi|por qué|почему|tại sao|ทำไม|لماذا|ဘာကြောင့်|ហេតុអ្វី/i
+export const isQuestion = (q: string) => QUESTION.test(q.trim())
+
+// sure: the first hit is called just so (a title or one of its words, near
+// enough) and the second is far behind; and it is not a question
+export function sure(hits: Hit[], q: string): boolean {
+  if (!hits.length || isQuestion(q)) return false
+  const [a, b] = hits
+  return a.score >= 0.85 && (!b || a.score - b.score >= 0.15)
+}

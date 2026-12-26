@@ -6,7 +6,7 @@ import { computed, nextTick, reactive, ref, watch } from 'vue'
 import { ApiError } from '../../api'
 import { pick, t } from '../../i18n'
 import { blockPerson, plazaError, reportPerson } from '../../plaza'
-import { addComment, COMMENT_MAX, joinCommunity, myCommunity, MEDIA_REASONS, report, REPORT_REASONS } from '../../posts'
+import { addComment, COMMENT_MAX, joinCommunity, myCommunity, MEDIA_REASONS, PERSON_REASON, report, REPORT_REASONS } from '../../posts'
 import VideoPlayer from '../../video/VideoPlayer.vue'
 import { blocked, fresh, fx, gateOr, note } from './feed'
 
@@ -71,7 +71,8 @@ async function join() {
 }
 
 // ---- a report ----
-const reasons = computed(() => fx.report?.media ? [...MEDIA_REASONS, ...REPORT_REASONS] : REPORT_REASONS)
+// of a person's page there is one more: following again and again to pester (docs/FOLLOW_DESIGN.md GS72)
+const reasons = computed(() => fx.report?.media ? [...MEDIA_REASONS, ...REPORT_REASONS] : fx.report?.kind === 'person' ? [PERSON_REASON, ...REPORT_REASONS] : REPORT_REASONS)
 const rep = reactive({ reason: '', note: '', block: false, busy: false, error: '' })
 watch(() => fx.report, () => Object.assign(rep, { reason: '', note: '', block: false, busy: false, error: '' }))
 async function sendReport() {
