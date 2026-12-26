@@ -7,14 +7,15 @@
 // workbench's "?"), or a stop on the page: the hippo's tips (§12) are
 // HelperRoot's, so it comes once the person has done nothing for 10 seconds,
 // before a stop is long enough for a tip (ZS39: 20 seconds and more), and
-// goes on counting the same stop (helper.ts stir). From then on HelperRoot
+// goes on counting the same stop (helper.ts stir); in the back office also
+// at the first menu group or tab pressed (找什么, ZS29). From then on HelperRoot
 // draws the button, in the same place.
 import { computed, onBeforeUnmount, onMounted, reactive, ref, shallowRef, watch, type Component } from 'vue'
 import { useRoute } from 'vue-router'
 import { extend, t } from '../i18n'
 import { calls } from '../riderCall'
 import { covered, free, lift } from '../dock'
-import { helper, hidden, isDesk, look, openPanel, platformOn, setSide, sideOf, stir } from './helper'
+import { helper, hidden, isDesk, look, lookOf, openPanel, platformOn, setSide, sideOf, stir } from './helper'
 import { STILL } from './hippoArt'
 
 // the button's name is here, not in helpStrings.ts: the rest of the texts come with HelperRoot
@@ -23,7 +24,7 @@ extend({ 'fh.name': ['功能助手', 'Feature helper'] })
 const props = defineProps<{ on: Record<string, boolean>; look?: string }>()
 watch(() => [props.on, props.look] as const, ([o, l]) => { helper.on = o; helper.look = l ?? '' }, { immediate: true })
 const route = useRoute()
-watch(() => route.path, p => setSide(sideOf(p)), { immediate: true })
+watch(() => route.path, p => { setSide(sideOf(p)); stir.looks = [] }, { immediate: true })
 watch(() => route.fullPath, () => { stir.page = stir.act = Date.now() })
 
 const Root = shallowRef<Component | null>(null)
@@ -64,7 +65,14 @@ const halfTimer = window.setTimeout(() => { half.value = near.narrow }, 4000)
 // what the person does on the page ends a stop, as in HelperRoot (tips.ts acted)
 const STOP = 10_000
 const ACTS = ['pointerdown', 'keydown', 'wheel', 'touchmove', 'input', 'pointermove'] as const
-const stirred = (e: Event) => { if (e.type !== 'pointermove' || (e as PointerEvent).pointerType === 'mouse') stir.act = Date.now() }
+function stirred(e: Event) {
+  if (e.type === 'pointermove' && (e as PointerEvent).pointerType !== 'mouse') return
+  stir.act = Date.now()
+  // 找什么 (ZS29, the back office): the first menu group or tab pressed loads HelperRoot, which counts on
+  if (e.type !== 'pointerdown' || helper.side === 'customer' || Root.value) return
+  const k = lookOf(e.target as Element | null)
+  if (k) { stir.looks.push({ k, at: stir.act }); load() } else if (k === null) stir.looks = []
+}
 
 function key(e: KeyboardEvent) {
   if (!Root.value && (e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'k' && helper.side && platformOn()) {

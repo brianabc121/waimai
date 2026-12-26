@@ -45,11 +45,29 @@ type TipFile struct {
 	Tips []Tip  `json:"tips"`
 }
 
+// Holiday is a day the hippo wears its hat and greets once (§12.5 ZS42 4.,
+// tips/holidays.json, the same on every side): days are MM-DD every year, or
+// dates for the ones that move (the lunar new year); hat: santa or party
+// (web/src/help/HippoPet.vue). No link, and not one of the day's tips (ZS44).
+// The platform's own calendar by country is the fourth batch's (§12.9).
+type Holiday struct {
+	ID   string   `json:"id"`
+	Days []string `json:"days"`
+	Hat  string   `json:"hat"`
+	Text string   `json:"text"`
+}
+
+var hats = []string{"santa", "party"}
+
 const (
 	TTodo  = "todo"
 	TTrick = "trick"
 	TNews  = "news"
 )
+
+// StuckTip is 找什么？问我 (ZS29), said when someone opens and closes menu
+// groups or tabs; the browser has it (web/src/help/tips.ts), not a file.
+const StuckTip = "t.any.stuck"
 
 var tipKinds = []string{TTodo, TTrick, TNews}
 
@@ -79,6 +97,8 @@ var Langs = []string{"zh", "en", "zh-Hant", "ja", "fr", "es", "ru", "vi", "th", 
 
 var (
 	tipIDRe  = regexp.MustCompile(`^t\.[cmhw]\.[a-z0-9_]+(\.[a-z0-9_]+)*$`)
+	holIDRe  = regexp.MustCompile(`^h\.[a-z0-9_]+$`)
+	holDayRe = regexp.MustCompile(`^(\d{4}-)?\d{2}-\d{2}$`)
 	holeRe   = regexp.MustCompile(`\{([a-z]+)\}`)
 	tipHoles = map[string]bool{"n": true, "k": true}
 )
@@ -103,10 +123,13 @@ func TipsOf(side string) ([]Tip, error) {
 	return nil, nil
 }
 
-// IsTip: a tip of some side.
+// IsTip: a tip of some side, or 找什么？问我.
 func IsTip(id string) bool {
 	if _, err := Catalog(Sides[0]); err != nil {
 		return false
+	}
+	if id == StuckTip {
+		return true
 	}
 	for _, f := range tipFiles {
 		for _, t := range f.Tips {
@@ -178,14 +201,56 @@ func checkTip(side string, t Tip, ids map[string]*Entry, add func(string, string
 		if _, err := time.Parse("2006-01-02", t.From); err != nil {
 			add(t.ID, "from %q is not a day (2006-01-02)", t.From)
 		}
+	} else if t.Kind == TNews {
+		add(t.ID, "news needs a from: it is news for 60 days from it (ZS30)")
 	}
 	if !strings.HasPrefix(t.Text, "fh.tip.") || !keyRe.MatchString(t.Text) {
 		add(t.ID, "text %q: a tip's text is a key fh.tip.…", t.Text)
 		return
 	}
-	tx, ok := texts[t.Text]
+	checkSaid(t.ID, t.Text, t.Kind, add)
+}
+
+// checkHolidays: ids, days and greetings of tips/holidays.json.
+func checkHolidays(add func(string, string, ...any)) {
+	seen := map[string]bool{}
+	for _, h := range holidays {
+		if !holIDRe.MatchString(h.ID) {
+			add(h.ID, "a holiday's id is h.<name>, lower case")
+		}
+		if seen[h.ID] {
+			add(h.ID, "two holidays with this id")
+		}
+		seen[h.ID] = true
+		if len(h.Days) == 0 {
+			add(h.ID, "a holiday needs its days")
+		}
+		if !slices.Contains(hats, h.Hat) {
+			add(h.ID, "hat %q is not one of %v", h.Hat, hats)
+		}
+		for _, d := range h.Days {
+			full := d
+			if len(d) == 5 {
+				full = "2028-" + d // a leap year: 02-29 is a day
+			}
+			if _, err := time.Parse("2006-01-02", full); err != nil || !holDayRe.MatchString(d) {
+				add(h.ID, "day %q is MM-DD or 2006-01-02", d)
+			}
+		}
+		if !strings.HasPrefix(h.Text, "fh.hol.") || !keyRe.MatchString(h.Text) {
+			add(h.ID, "text %q: a greeting is a key fh.hol.…", h.Text)
+			continue
+		}
+		checkSaid(h.ID, h.Text, "holiday", add)
+	}
+}
+
+// checkSaid: a text the hippo says is in texts.json in every language with
+// the same holes, at most 40 characters in Chinese (ZS41).
+func checkSaid(id, key, kind string, add func(string, string, ...any)) {
+	tx, ok := texts[key]
 	if !ok {
-		add(t.ID, "text %s is not in texts.json: run cd web && node scripts/i18n.mjs help", t.Text)
+		add(id, "text %s is not in texts.json: run cd web && node scripts/i18n.mjs help", key)
 		return
 	}
 	holes := func(s string) []string {
@@ -198,30 +263,30 @@ func checkTip(side string, t Tip, ids map[string]*Entry, add func(string, string
 	}
 	want := holes(tx["zh"])
 	for _, h := range want {
-		if !tipHoles[h] {
-			add(t.ID, "text %s: {%s} is not filled in (only {n} and {k})", t.Text, h)
+		if !tipHoles[h] || kind == "holiday" {
+			add(id, "text %s: {%s} is not filled in (only {n} and {k} in a tip)", key, h)
 		}
-		if h == "n" && t.Kind != TTodo {
-			add(t.ID, "text %s: only a todo has a count {n}", t.Text)
+		if h == "n" && kind != TTodo {
+			add(id, "text %s: only a todo has a count {n}", key)
 		}
 	}
 	for _, l := range Langs {
 		s := strings.TrimSpace(tx[l])
 		if s == "" {
-			add(t.ID, "text %s has no %s", t.Text, l)
+			add(id, "text %s has no %s", key, l)
 			continue
 		}
 		if got := holes(s); !slices.Equal(got, want) {
-			add(t.ID, "text %s in %s has %v, the Chinese %v", t.Text, l, got, want)
+			add(id, "text %s in %s has %v, the Chinese %v", key, l, got, want)
 		}
 	}
 	for _, r := range refsOf(tx) {
 		if _, ok := texts[r]; !ok {
-			add(t.ID, "text %s names %s, which is not in texts.json: run cd web && node scripts/i18n.mjs help", t.Text, r)
+			add(id, "text %s names %s, which is not in texts.json: run cd web && node scripts/i18n.mjs help", key, r)
 		}
 	}
 	if n := utf8.RuneCountInString(said(tx["zh"])); n > 40 {
-		add(t.ID, "text %s says %d characters in Chinese; at most 40 (ZS41)", t.Text, n)
+		add(id, "text %s says %d characters in Chinese; at most 40 (ZS41)", key, n)
 	}
 }
 

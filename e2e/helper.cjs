@@ -8,7 +8,8 @@
 // menu (kept on the server), the "?" of a desk instead of the button, and the
 // platform's switch taking all of it away. The hippo's tips (§12): quiet while
 // typing, the hello first, a tip of the page heard and the next one leading
-// there, kept on the server; 安静 in the ⋯ menu.
+// there, kept on the server; a holiday's hat and greeting; 找什么？问我 after
+// opening and closing menu groups, and 新功能 in the panel; 安静 in the ⋯ menu.
 // Usage: BASE_URL=http://localhost:8080 node e2e/helper.cjs (needs seed data)
 // The other scripts run with the helper off (CI starts the server with
 // HELPER_*_ON=false, Makefile); this one turns it on and back off.
@@ -233,6 +234,9 @@ try {
   await api('PUT', '/admin/settings', { values: { HELPER_TIPS_ON: 'true', HELPER_TIP_LIMITS: 'idle:4,4,4 gap:0,0,0 day:20,20,20' } })
   const pet = await open({ width: 1366, height: 860 })
   await login(pet, 'owner1')
+  // as one who never heard the hippo (a run before this one on the same data heard it)
+  const staffHdr = { 'X-Requested-With': 'waimai-web', 'X-Session': 'staff', 'Content-Type': 'application/json' }
+  await pet.request.fetch(BASE + '/api/v1/help/me', { method: 'PUT', headers: staffHdr, data: { intro_done: false, tips: 'some', clear_quiet: true } })
   await pet.goto(BASE + '/merchant/menu')
   await pet.waitForSelector(tid('helper-fab'))
   await pet.focus(tid('menu-search'))
@@ -245,7 +249,17 @@ try {
   await shot(pet, 'fh5-hello')
   await pet.click(tid('helper-hello-ok'))
   await pet.keyboard.press('Shift')
-  await pet.waitForSelector(`${tid('helper-bubble')}[data-tip^="t.m."]`, { timeout: 15000 })
+  // on a holiday the day's first stop after the hello is the greeting (its hat on all day)
+  await pet.waitForSelector(`${tid('helper-bubble')}:is([data-tip^="t.m."], [data-tip^="h."])`, { timeout: 15000 })
+  if ((await pet.getAttribute(tid('helper-bubble'), 'data-tip')).startsWith('h.')) {
+    expect(await pet.locator(`${tid('helper-fab')} [data-hat]`).count() === 1, 'the hat on a holiday')
+    expect(await pet.locator(tid('helper-bubble-go')).count() === 0, 'a greeting has no link')
+    await shot(pet, 'fh6-holiday')
+    await pet.click(tid('helper-bubble-ok'))
+    await pet.keyboard.press('Shift')
+    await pet.waitForSelector(`${tid('helper-bubble')}[data-tip^="t.m."]`, { timeout: 15000 })
+    step('a holiday: the hat and the greeting, with no link, not one of the day\'s')
+  }
   const first = await pet.getAttribute(tid('helper-bubble'), 'data-tip')
   expect((await pet.locator(tid('helper-bubble-text')).innerText()).length > 8, 'it says something')
   await shot(pet, 'fh5-tip')
@@ -259,6 +273,26 @@ try {
   const mine = await (await pet.request.fetch(BASE + '/api/v1/help/me', { headers: { 'X-Requested-With': 'waimai-web', 'X-Session': 'staff' } })).json()
   expect(mine.intro_done && mine.seen[first]?.outcome === 'ok' && mine.seen[second]?.outcome === 'clicked' && mine.tips_today >= 2, `kept on the server: ${JSON.stringify(mine.seen)}`)
   step(`the hello, then a tip of the page (${first}) heard with 知道了, the next (${second}) leads there; kept on the server`)
+
+  // opening and closing menu groups is looking for something (ZS29): 找什么？问我
+  await pet.goto(BASE + '/merchant/orders')
+  await pet.waitForSelector(tid('helper-fab'))
+  for (const g of ['nav-fin', 'nav-dlv', 'nav-fin']) await pet.click(tid(g))
+  await pet.waitForSelector(`${tid('helper-bubble')}[data-tip="t.any.stuck"]`, { timeout: 5000 })
+  await shot(pet, 'fh6-stuck')
+  await pet.click(tid('helper-bubble-go'))
+  await pet.waitForSelector(tid('helper-panel'))
+  // the panel's 新功能 (ZS30): what is new for the owner (60 days from its day), seen once shown
+  const cat = await (await pet.request.fetch(BASE + '/api/v1/help/catalog?side=merchant')).json()
+  const isNew = cat.tips.some(x => x.id === 't.m.news.meetups' && x.from <= new Date().toISOString().slice(0, 10) && (Date.now() - Date.parse(x.from)) / 864e5 < 59)
+  if (isNew) {
+    await pet.waitForSelector(`${tid('helper-news')} [data-tip="t.m.news.meetups"]`)
+    await shot(pet, 'fh6-news')
+  }
+  await pet.keyboard.press('Escape')
+  const after = await (await pet.request.fetch(BASE + '/api/v1/help/me', { headers: { 'X-Requested-With': 'waimai-web', 'X-Session': 'staff' } })).json()
+  expect(after.seen['t.any.stuck']?.outcome === 'clicked' && (!isNew || after.seen['t.m.news.meetups']?.outcome === 'ok'), `stuck and news kept: ${JSON.stringify(after.seen)}`)
+  step('three menu groups in a few seconds: 找什么？问我 opens the panel, with 新功能 in it')
   await pet.goto(BASE + '/merchant/menu')
   await pet.waitForSelector(tid('helper-fab'))
   await pet.click(tid('helper-fab'))

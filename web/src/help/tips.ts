@@ -3,23 +3,36 @@
 // idle.ts, shows it in the bubble (HelperTip.vue) and keeps how it ended
 // (ZS45, ZS46): on the server for someone signed in, in this browser for a
 // visitor. HelperRoot.vue calls tick() every second and acted() on every move.
+// Also the holiday's hat and greeting, the doze, 找什么？问我 when someone
+// opens and closes menu groups or tabs (ZS29), and the placard of news (ZS30).
 import { reactive } from 'vue'
 import { get, post } from '../api'
 import { customer } from '../customer'
 import { session } from '../session'
 import { lastChime } from '../tones'
 import { txt, type Entry } from './catalog'
-import { helper, type Prefs, save, said as saidLine, stir, tipPath, visitor } from './helper'
-import { ended, fresh0, localDay, may, MIN, night, pick, said, SHOW_FOR, stopped, AWAY, type Clock, type Mine, type Outcome, type Tip } from './idle'
+import { helper, lookOf, type Prefs, save, said as saidLine, stir, tipPath, visitor } from './helper'
+import { dozing, ended, fresh, fresh0, heard, holidayOf, localDay, LOOK_FOR, looking, may, MIN, news, night, pick, said, SHOW_FOR, stopped, unheard, AWAY,
+  type Clock, type Holiday, type Look, type Mine, type Outcome, type Tip } from './idle'
 import { busyNow, quietPage } from './quiet'
 import { reach } from './reach'
 import { todo } from './todo'
 import { firstHere } from './walk'
 import './tipStrings'
 
-// the bubble: a tip, or the hello (ZS49); held while a finger, the mouse or
-// the keyboard is on it (ZS48)
-export const bubble = reactive({ tip: null as Tip | null, intro: false, at: 0, held: false })
+// the bubble: a tip, the hello (ZS49) or the holiday's greeting; held while
+// a finger, the mouse or the keyboard is on it (ZS48). doze: the eyes closed.
+export const bubble = reactive({ tip: null as Tip | null, intro: false, holiday: null as Holiday | null, at: 0, held: false, doze: false })
+const talkingNow = () => !!(bubble.tip || bubble.intro || bubble.holiday)
+
+// 找什么？问我 (ZS29): said when someone opens and closes menu groups or tabs
+export const STUCK: Tip = { id: 't.any.stuck', kind: 'stuck', text: 'fh.stuck' }
+// from HelperStub, which loads HelperRoot at the first press of 找什么
+let looks: { k: Look; at: number }[] = stir.looks.slice()
+// wokeAt: when a move woke the dozing hippo; a tap on it says 我在呢 (ZS42 5.)
+let wokeAt = 0
+export const justWoke = () => Date.now() - wokeAt < 2000
+let lookPath = ''
 
 // from HelperStub's count: HelperRoot, and this with it, is loaded in a stop
 const clock: Clock = { act: stir.act, page: stir.page, back: 0 }
@@ -93,15 +106,18 @@ function there(t: Tip): boolean {
 // helper's is on (the panel, a walk, the close question).
 export function tick(ok: boolean) {
   const now = Date.now()
-  if (bubble.tip || bubble.intro) {
+  if (talkingNow()) {
     if (!ok) end('ignored')
     else if (!bubble.held && now - bubble.at >= SHOW_FOR) end('ignored')
     return
   }
   const cat = helper.cat, lim = cat?.tip_limits
-  if (!ok || spoke || !cat || !lim || !helper.side) return
+  if (!ok || !cat || !lim || !helper.side) { bubble.doze = false; return }
   if (document.visibilityState !== 'visible' || !document.hasFocus()) return
-  if (!stopped(clock, lim.idle, now)) return
+  // looking for something is a stop too (ZS29), only in the back office
+  const look = helper.side !== 'customer' && looking(looks, now)
+  if (spoke && !look) { bubble.doze = lim.on && dozing(clock, helper.side, now); return }
+  if (!look && !stopped(clock, lim.idle, now)) return
   // the quiet times (ZS40): paying, signing in, typing, a call or a video, a
   // chime a moment ago (a new order), a customer's night, too small a window
   if (quietPage(location.pathname) || busyNow()) return
@@ -109,10 +125,29 @@ export function tick(ok: boolean) {
   if (helper.side === 'customer' && night(new Date().getHours())) return
   if (window.innerHeight < 420) return
   const day = localDay(new Date()), m = mine()
-  if (may(m, lim, now, day)) return
+  looks = []
+  const why = may(m, lim, now, day)
+  // the hello comes first (ZS49)
   if (!m.intro) {
     spoke = true
-    bubble.intro = true; bubble.at = now
+    if (!why) { bubble.intro = true; bubble.at = now }
+    return
+  }
+  // the holiday's greeting: the day's first stop, not one of the day's (ZS44)
+  const hol = holidayOf(cat.holidays ?? [], day)
+  if (hol && (!why || why === 'gap' || why === 'day') && localStorage.getItem(HOL) !== day) {
+    spoke = true
+    try { localStorage.setItem(HOL, day) } catch { /* private mode: once a page then */ }
+    bubble.holiday = hol; bubble.at = now
+    return
+  }
+  if (why) { spoke = true; return }
+  if (look) {
+    spoke = true
+    if (!fresh(m.seen[STUCK.id], now, 'stuck')) return
+    bubble.tip = STUCK; bubble.at = now
+    keep(said(m, STUCK.id, now, day))
+    report(STUCK.id, 'shown', day)
     return
   }
   const server = helper.side === 'customer' ? helper.prefs.facts ?? [] : helper.side === 'merchant' ? storeFacts() : []
@@ -128,9 +163,10 @@ export function tick(ok: boolean) {
   report(t.id, 'shown', day)
 }
 
-// end: the bubble goes, and how (ZS45); the hello is said once whatever
+// end: the bubble goes, and how (ZS45); the hello and the greeting are said
+// once whatever
 export function end(how: Outcome) {
-  if (bubble.intro) { bubble.intro = false; bubble.held = false; return }
+  if (bubble.intro || bubble.holiday) { bubble.intro = false; bubble.holiday = null; bubble.held = false; return }
   const t = bubble.tip
   if (!t) return
   bubble.tip = null; bubble.held = false
@@ -143,19 +179,33 @@ export function end(how: Outcome) {
 export function acted(move = false) {
   clock.act = Date.now()
   spoke = false
-  if (!move && (bubble.tip || bubble.intro) && !bubble.held) end('ignored')
+  if (bubble.doze) wokeAt = clock.act
+  bubble.doze = false
+  if (!move && talkingNow() && !bubble.held) end('ignored')
 }
-// newPage: another page; its own stop and its own tip
+// newPage: another page; its own stop and its own tip. A tab of the same
+// page (?tab=, #part) is the same page to 找什么 (ZS29).
 export function newPage() {
-  if (bubble.tip || bubble.intro) end('ignored')
+  if (talkingNow()) end('ignored')
   clock.page = clock.act = Date.now()
   spoke = false
+  bubble.doze = false
+  if (location.pathname !== lookPath) { lookPath = location.pathname; looks = [] }
+}
+// pressed: a press on the page (not the helper's): a menu group or a tab is
+// looking for something (ZS29); anything else, or a page, starts it again
+export function pressed(el: Element | null) {
+  const k = lookOf(el)
+  if (k === undefined) return
+  if (!k) { looks = []; return }
+  const now = Date.now()
+  looks = [...looks.filter(x => now - x.at <= LOOK_FOR), { k, at: now }]
 }
 // seen: the tab hidden and shown again; back from ten minutes away is a
 // moment too (ZS39)
 export function seen(visible: boolean) {
   const now = Date.now()
-  if (!visible) { hiddenAt = now; if (bubble.tip || bubble.intro) end('ignored'); return }
+  if (!visible) { hiddenAt = now; if (talkingNow()) end('ignored'); return }
   if (hiddenAt && now - hiddenAt >= AWAY) { clock.back = now; clock.act = now; spoke = false }
   hiddenAt = 0
 }
@@ -167,8 +217,10 @@ export function words(t: Tip): string {
   const mac = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent)
   return txt(t.text, helper.cat).replace('{n}', String(n)).replace('{k}', mac ? '⌘K' : 'Ctrl K')
 }
-// button: 看看在哪 on the page it is about, 带我去 to another, none without go
-export function button(t: Tip): '' | 'go' | 'show' {
+// button: 看看在哪 on the page it is about, 带我去 to another, none without
+// go; 问一问 for 找什么 (ZS29)
+export function button(t: Tip): '' | 'go' | 'show' | 'ask' {
+  if (t.kind === 'stuck') return 'ask'
   const e = entryOf(t.go)
   if (!e) return ''
   if (t.at && anchorHere(t.at)) return 'show'
@@ -179,4 +231,28 @@ export const tipEntry = (t: Tip) => entryOf(t.go)
 export function toPanel(t: Tip) {
   saidLine.text = words(t)
   saidLine.go = t.go ?? ''
+}
+
+// the hat: a holiday today, on all day for the hippo (ZS42 4.)
+const HOL = 'hm.fh.hol'
+export const hatOn = (day: string): '' | Holiday['hat'] => holidayOf(helper.cat?.holidays ?? [], day)?.hat ?? ''
+
+// news: what is new for this person (ZS30), for the panel's 新功能; the
+// placard when they keep it quiet and have not seen one yet
+const openEntry = (id: string) => { const e = entryOf(id); return !!e && !reach(helper.side, e).why }
+export const newsNow = (): Tip[] => news(helper.cat?.tips ?? [], mine(), localDay(new Date()), openEntry)
+export function placard(): boolean {
+  if (bubble.tip) return bubble.tip.kind === 'news'
+  const lim = helper.cat?.tip_limits
+  if (!lim?.on) return false
+  const m = mine(), why = may(m, lim, Date.now(), localDay(new Date()))
+  return (why === 'quiet' || why === 'resting') && unheard(newsNow(), m).length > 0
+}
+// newsSeen: the panel showed its 新功能: seen, not one of the day's (ZS30)
+export function newsSeen(ids: string[]) {
+  const m = mine(), fresh = ids.filter(id => !m.seen[id]?.shown)
+  if (!fresh.length) return
+  keep(heard(m, fresh, Date.now()))
+  const day = localDay(new Date())
+  for (const id of fresh) report(id, 'ok', day)
 }

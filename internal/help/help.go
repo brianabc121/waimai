@@ -162,11 +162,12 @@ type Side struct {
 // language, from texts.json (written by `cd web && node scripts/i18n.mjs
 // help`): the helper names a page or a button as the screen does, on any page.
 type Served struct {
-	Side    string          `json:"side"`
-	Version string          `json:"version"`
-	Entries []Entry         `json:"entries"`
-	Tips    []Tip           `json:"tips"`
-	Texts   map[string]Text `json:"texts"`
+	Side     string          `json:"side"`
+	Version  string          `json:"version"`
+	Entries  []Entry         `json:"entries"`
+	Tips     []Tip           `json:"tips"`
+	Holidays []Holiday       `json:"holidays"`
+	Texts    map[string]Text `json:"texts"`
 }
 
 // keysOf are the app's texts an entry names by key.
@@ -213,6 +214,7 @@ var (
 	loadOnce sync.Once
 	loaded   map[string]*Side
 	tipFiles map[string]*TipFile
+	holidays []Holiday
 	served   map[string][]byte
 	versions map[string]string
 	loadErr  error
@@ -228,6 +230,19 @@ func load() {
 		loadErr = fmt.Errorf("help: texts.json: %w", err)
 		return
 	}
+	// the holidays (§12.5 ZS42 4.), the same on every side
+	var hf struct {
+		Holidays []Holiday `json:"holidays"`
+	}
+	hb, err := files.ReadFile("tips/holidays.json")
+	if err == nil {
+		err = json.Unmarshal(hb, &hf)
+	}
+	if err != nil {
+		loadErr = fmt.Errorf("help: tips/holidays.json: %w", err)
+		return
+	}
+	holidays = hf.Holidays
 	for _, side := range Sides {
 		b, err := files.ReadFile("catalog/" + side + ".json")
 		if err != nil {
@@ -262,6 +277,9 @@ func load() {
 		for i := range s.Entries {
 			keys = append(keys, keysOf(&s.Entries[i])...)
 		}
+		for _, h := range holidays {
+			keys = append(keys, h.Text)
+		}
 		for _, k := range append(keys, tipKeys(tf)...) {
 			if t, ok := texts[k]; ok {
 				named[k] = t
@@ -275,10 +293,11 @@ func load() {
 		h := sha256.New()
 		h.Write(b)
 		h.Write(pb)
+		h.Write(hb)
 		nb, _ := json.Marshal(named) // map keys come sorted
 		h.Write(nb)
 		v := hex.EncodeToString(h.Sum(nil)[:6])
-		out, err := json.Marshal(Served{Side: s.Side, Version: v, Entries: s.Entries, Tips: tf.Tips, Texts: named})
+		out, err := json.Marshal(Served{Side: s.Side, Version: v, Entries: s.Entries, Tips: tf.Tips, Holidays: holidays, Texts: named})
 		if err != nil {
 			loadErr = err
 			return
@@ -403,6 +422,7 @@ func Check() []string {
 	}
 	bad = append(bad, sameWords(sides, ids)...)
 	checkTips(ids, add)
+	checkHolidays(add)
 	sort.Strings(bad)
 	return bad
 }

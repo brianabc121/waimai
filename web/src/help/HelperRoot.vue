@@ -9,10 +9,12 @@ import { useRoute, useRouter } from 'vue-router'
 import { t } from '../i18n'
 import { calls } from '../riderCall'
 import { covered, free, lift } from '../dock'
-import { closeAs, closePanel, hello, helper, hidden, isDesk, look, openPanel, place, platformOn, setSide, sideOf, undoClose, wantCat } from './helper'
-import { stepWords } from './catalog'
+import { closePanel, helper, hidden, isDesk, look, openPanel, platformOn, said, setSide, sideOf, wantCat } from './helper'
+import { closeAs, hello, place, undoClose } from './acts'
+import { stepWords, txt } from './catalog'
 import { endWalk, firstHere, goOn, next, takeMe, walk, walkHere } from './walk'
-import { acted, bubble, button, end, newPage, seen, tick, tipEntry, toPanel, words } from './tips'
+import { localDay } from './idle'
+import { acted, bubble, button, end, hatOn, justWoke, newPage, placard, pressed, seen, tick, tipEntry, toPanel, words } from './tips'
 import HelperPanel from './HelperPanel.vue'
 import HelperTip from './HelperTip.vue'
 import HelpSpot from './HelpSpot.vue'
@@ -137,23 +139,30 @@ function key(e: KeyboardEvent) {
 }
 
 // the hippo's tips (§12): a stop on the page, a line in the bubble
-const talking = computed(() => !!bubble.tip || bubble.intro)
-const tipText = computed(() => bubble.tip ? words(bubble.tip) : '')
+const talking = computed(() => !!bubble.tip || bubble.intro || !!bubble.holiday)
+const tipText = computed(() => bubble.tip ? words(bubble.tip) : bubble.holiday ? txt(bubble.holiday.text, helper.cat) : '')
+// the hat on a holiday, the placard of news, asleep (ZS42, ZS30); a minute is fine for the day's hat
+const today = ref(localDay(new Date()))
+const hat = computed(() => hatOn(today.value))
+const sign = computed(() => talking.value || bubble.doze || helper.panel ? bubble.tip?.kind === 'news' : placard())
 const tipAct = computed(() => bubble.tip ? button(bubble.tip) : '')
 // what the person does on the page; on the bubble it is an answer, not a move
 const onBubble = (e: Event) => !!(e.target as Element | null)?.closest?.('[data-testid=helper-bubble]')
 function moved(e: Event) { if (!onBubble(e)) acted() }
 function mouse(e: PointerEvent) { if (e.pointerType === 'mouse' && !onBubble(e)) acted(true) }
+// a press on the page: a menu group or a tab back and forth is looking for something (ZS29)
+function press(e: Event) { const el = e.target as Element | null; if (!onBubble(e) && !root.value?.contains(el)) pressed(el) }
 const ACTS = ['pointerdown', 'keydown', 'wheel', 'touchmove', 'input'] as const
 const shown = () => seen(document.visibilityState === 'visible')
 let tipTimer = 0
 watch(talking, v => { if (v) wake() })
 function tipGo() {
   const tp = bubble.tip, e = tp && tipEntry(tp)
-  if (!tp || !e) return
+  if (!tp || (!e && tp.kind !== 'stuck')) return
   const how = button(tp)
   end('clicked')
-  if (how === 'show') walkHere(e, tp.at ? (e.steps ?? []).findIndex(st => st.anchor === tp.at) : firstHere(e))
+  if (how === 'ask' || !e) openPanel()
+  else if (how === 'show') walkHere(e, tp.at ? (e.steps ?? []).findIndex(st => st.anchor === tp.at) : firstHere(e))
   else void takeMe(e, router)
 }
 function tipOpen() {
@@ -176,8 +185,12 @@ onMounted(() => {
   window.addEventListener('resize', looked)
   for (const a of ACTS) window.addEventListener(a, moved, { capture: true, passive: true })
   window.addEventListener('pointermove', mouse, { capture: true, passive: true })
+  window.addEventListener('click', press, { capture: true, passive: true })
   document.addEventListener('visibilitychange', shown)
-  tipTimer = window.setInterval(() => tick(showButton.value && !walk.entry && !helper.asking && !helper.closed && !drag.on), 1000)
+  tipTimer = window.setInterval(() => {
+    tick(showButton.value && !walk.entry && !helper.asking && !helper.closed && !drag.on)
+    if (new Date().getSeconds() === 0) today.value = localDay(new Date())
+  }, 1000)
 })
 onBeforeUnmount(() => {
   // gone from the page (a side the platform has off): so is its side, or the
@@ -188,9 +201,14 @@ onBeforeUnmount(() => {
   window.removeEventListener('resize', looked)
   for (const a of ACTS) window.removeEventListener(a, moved, { capture: true })
   window.removeEventListener('pointermove', mouse, { capture: true })
+  window.removeEventListener('click', press, { capture: true })
   document.removeEventListener('visibilitychange', shown)
 })
-watch(() => helper.panel, o => { if (!o) wake() })
+watch(() => helper.panel, o => {
+  if (!o) wake()
+  // a tap on the dozing hippo: 我在呢，有不懂的问我
+  else if (justWoke() && !said.text) said.text = t('fh.doze_hi')
+})
 </script>
 
 <template>
@@ -198,7 +216,8 @@ watch(() => helper.panel, o => { if (!o) wake() })
     <button v-if="showButton" type="button" class="fh-fab" :class="[at, { pet: look() === 'pet', half: half && !drag.on && !talking, drag: drag.on && drag.moved }]"
       :style="fabStyle" :aria-label="t('fh.name')" :title="narrow ? undefined : t('fh.name') + ' (Ctrl K)'" data-testid="helper-fab"
       @pointerdown="down" @pointermove="move" @pointerup="up" @pointercancel="drag.on = false" @keydown.enter.prevent="openPanel()" @keydown.space.prevent="openPanel()">
-      <HippoPet v-if="look() === 'pet'" :eyes="happy ? 'happy' : blink ? 'blink' : 'open'" :mouth="happy || talking ? 'talk' : 'smile'" :flag="!!walk.entry" :spark="happy" />
+      <HippoPet v-if="look() === 'pet'" :eyes="happy ? 'happy' : bubble.doze ? 'sleep' : blink ? 'blink' : 'open'" :mouth="happy || talking ? 'talk' : bubble.doze ? 'o' : 'smile'"
+        :flag="!!walk.entry" :spark="happy" :hat="hat" :sign="sign" :z="bubble.doze" />
       <svg v-else viewBox="0 0 24 24" class="fh-icon" fill="none" stroke="#fff" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
         <path d="M12 3.6c4.7 0 8.5 3.3 8.5 7.4s-3.8 7.4-8.5 7.4c-1 0-1.9-.13-2.8-.37L5 19.9l1.05-3.55C4.5 15 3.5 13.1 3.5 11c0-4.1 3.8-7.4 8.5-7.4z" />
         <path d="M9.9 9.2a2.15 2.15 0 1 1 3.1 1.95c-.62.33-1 .76-1 1.45" /><path d="M12 14.9h.01" stroke-width="2.4" />

@@ -1,6 +1,7 @@
-// When the hippo speaks and what it says (docs/HELPER_DESIGN.md §12.3–§12.6):
-// a stop long enough (ZS39), may it speak now (ZS44, ZS46), which tip (ZS42),
-// and what hearing one or not does to the count (ZS45, ZS46). No browser, no
+// When the hippo speaks and what it says (docs/HELPER_DESIGN.md §12.3–§12.6,
+// §12.10): a stop long enough (ZS39), may it speak now (ZS44, ZS46), which tip
+// (ZS42), what hearing one or not does to the count (ZS45, ZS46), a holiday,
+// a doze, looking for something (ZS29) and news once a week (ZS30). No browser, no
 // Vue: web/tests/helperidle.test.mjs runs it on a clock of its own; tips.ts
 // feeds it the page.
 import { pageRe } from './quiet.ts'
@@ -9,7 +10,7 @@ export type Outcome = 'clicked' | 'ok' | 'ignored' | 'never'
 export interface Tip {
   id: string
   page?: string
-  kind: 'todo' | 'trick' | 'news'
+  kind: 'todo' | 'trick' | 'news' | 'stuck'
   if?: string[]
   unless?: string[]
   text: string
@@ -35,6 +36,7 @@ export interface Mine {
 }
 
 export const MIN = 60_000, DAY = 86_400_000, WEEK = 7 * DAY
+export const NEWS_FOR = 60 // days a feature is news from its from (ZS30)
 export const QUIET_RUN = 3 // three nobody heard: a week of quiet (ZS46)
 export const SHOW_FOR = 8000 // the bubble goes by itself (ZS48)
 
@@ -71,8 +73,10 @@ export function may(m: Mine, l: Limits, now: number, day: string): '' | 'off' | 
 }
 
 // fresh: a tip may be said (ZS45): never said; or said once, nobody heard
-// it, and a week ago. 带我去, 知道了 and 这条别再说 end it.
-export function fresh(s: Seen | undefined, now: number): boolean {
+// it, and a week ago. 带我去, 知道了 and 这条别再说 end it. 找什么？问我 (ZS29)
+// is said whenever someone looks for something, until 这条别再说.
+export function fresh(s: Seen | undefined, now: number, kind: Tip['kind'] = 'trick'): boolean {
+  if (kind === 'stuck') return s?.outcome !== 'never'
   if (!s || !s.shown) return true
   if (s.outcome === 'clicked' || s.outcome === 'ok' || s.outcome === 'never') return false
   if (s.shown >= 2) return false
@@ -92,14 +96,64 @@ export interface Here {
 // those of any page, then news (ZS42)
 const rank = (t: Tip) => t.kind === 'todo' ? 0 : t.kind === 'trick' ? (t.page ? 1 : 2) : 3
 
+// news: a feature is news for NEWS_FOR days from its from (ZS30)
+export function isNews(t: Tip, day: string): boolean {
+  if (t.kind !== 'news' || !t.from || t.from > day) return false
+  return (Date.parse(day) - Date.parse(t.from)) / DAY < NEWS_FOR
+}
+// newsLately: a feature was told this week; one a week (ZS30)
+export const newsLately = (tips: Tip[], m: Mine, now: number) =>
+  tips.some(t => t.kind === 'news' && (m.seen[t.id]?.shown ?? 0) > 0 && now - m.seen[t.id].last < WEEK)
+
 // pick: the tip to say now, or none
 export function pick(tips: Tip[], m: Mine, h: Here, now: number): Tip | null {
-  const ok = (t: Tip) => (!t.from || t.from <= h.day) && (!t.page || pageRe(t.page).test(h.path)) &&
+  const lately = newsLately(tips, m, now)
+  const ok = (t: Tip) => t.kind !== 'stuck' && (!t.from || t.from <= h.day) && (!t.page || pageRe(t.page).test(h.path)) &&
+    (t.kind !== 'news' || (!lately && isNews(t, h.day))) &&
     (t.if ?? []).every(h.holds) && !(t.unless ?? []).some(h.holds) &&
     (!t.go || h.open(t.go)) && fresh(m.seen[t.id], now) && h.there(t)
   let best: Tip | null = null
   for (const t of tips) if ((!best || rank(t) < rank(best)) && ok(t)) best = t
   return best
+}
+
+// news: the features still news for the person, for the panel's 新功能 and
+// the placard (ZS30): the ones they may use, not 这条别再说
+export function news(tips: Tip[], m: Mine, day: string, open: (go: string) => boolean): Tip[] {
+  return tips.filter(t => isNews(t, day) && (!t.go || open(t.go)) && m.seen[t.id]?.outcome !== 'never')
+}
+// unheard: news the person has not seen yet, the placard's (ZS30)
+export const unheard = (ns: Tip[], m: Mine) => ns.filter(t => !m.seen[t.id]?.shown)
+
+// heard: seen in the panel's 新功能, not one of the day's (ZS30)
+export function heard(m: Mine, ids: string[], now: number): Mine {
+  const seen = { ...m.seen }
+  for (const id of ids) seen[id] = { shown: Math.max(1, seen[id]?.shown ?? 0), ignored: seen[id]?.ignored ?? 0, last: now, outcome: 'ok' }
+  return { ...m, seen }
+}
+
+// Holiday: a day of the year (MM-DD) or a date (lunar ones move) with its
+// greeting (ZS42 4.); the hat is on all day, the greeting is the day's first
+// stop, and neither counts as one of the day's (ZS44)
+export interface Holiday { id: string; days: string[]; hat: 'santa' | 'party'; text: string }
+export function holidayOf(hs: Holiday[], day: string): Holiday | null {
+  const md = day.slice(5)
+  return hs.find(h => h.days.some(d => d === day || d === md)) ?? null
+}
+
+// dozing: nothing to say and long without a move: the eyes close (ZS42 5.),
+// a customer after two minutes, the back office and the work app after five
+export const dozeAfter = (side: string) => (side === 'customer' ? 2 : 5) * MIN
+export const dozing = (c: Clock, side: string, now: number) => now - c.page >= 5000 && now - c.act >= dozeAfter(side)
+
+// Looking for something (ZS29): in 20 seconds three menu groups opened or
+// closed, or four tabs of one page, with no page opened and nothing else
+// pressed (a page or another press starts it again)
+export type Look = 'group' | 'tab'
+export const LOOK_FOR = 20_000
+export function looking(moves: { k: Look; at: number }[], now: number): boolean {
+  const recent = moves.filter(x => now - x.at <= LOOK_FOR)
+  return recent.filter(x => x.k === 'group').length >= 3 || recent.filter(x => x.k === 'tab').length >= 4
 }
 
 // said: one more today (by the person's own day) and the last one now

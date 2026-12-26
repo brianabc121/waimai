@@ -1,0 +1,8 @@
+{
+  "holidays": [
+    {"id": "h.newyear", "days": ["01-01"], "hat": "party", "text": "fh.hol.newyear"},
+    {"id": "h.spring", "days": ["2027-02-06", "2028-01-26", "2029-02-13"], "hat": "party", "text": "fh.hol.spring"},
+    {"id": "h.midautumn", "days": ["2027-09-15", "2028-10-03", "2029-09-22"], "hat": "party", "text": "fh.hol.midautumn"},
+    {"id": "h.christmas", "days": ["12-25"], "hat": "santa", "text": "fh.hol.christmas"}
+  ]
+}

@@ -142,8 +142,11 @@ func TestHelperTips(t *testing.T) {
 	if len(tips) < 10 || lim["on"] != true || lim["idle"] != 30.0 || lim["gap"] != 5.0 || lim["day"] != 5.0 {
 		t.Fatalf("merchant tips: %d, %v", len(tips), lim)
 	}
-	if texts := out["texts"].(map[string]any); texts["fh.tip.m.import"] == nil || texts["rp.nav"] == nil {
-		t.Fatal("the tips' texts, and the buttons they name, come with the catalog")
+	if texts := out["texts"].(map[string]any); texts["fh.tip.m.import"] == nil || texts["rp.nav"] == nil || texts["fh.hol.christmas"] == nil {
+		t.Fatal("the tips' texts, the buttons they name and the greetings come with the catalog")
+	}
+	if hol, _ := out["holidays"].([]any); len(hol) < 4 {
+		t.Fatalf("the holidays come with the catalog: %v", out["holidays"])
 	}
 	if lim := anon.want(200, "", "GET", "/help/catalog?side=work", nil)["tip_limits"].(map[string]any); lim["idle"] != 45.0 || lim["day"] != 2.0 {
 		t.Fatalf("work limits: %v", lim)
@@ -207,6 +210,11 @@ func TestHelperTips(t *testing.T) {
 	if p := owner.want(200, "", "POST", "/help/tips", map[string]any{"tip": "t.m.menu.import", "outcome": "never", "day": day}); p["seen"].(map[string]any)["t.m.menu.import"].(map[string]any)["outcome"] != "never" {
 		t.Fatalf("staff: %v", p)
 	}
+	// 找什么？问我 (ZS29) is a tip of the browser's own; one not in any file is not
+	if p := owner.want(200, "", "POST", "/help/tips", map[string]any{"tip": "t.any.stuck", "outcome": "shown", "day": day}); p["seen"].(map[string]any)["t.any.stuck"].(map[string]any)["shown"] != 1.0 {
+		t.Fatalf("stuck: %v", p)
+	}
+	owner.want(422, "VALIDATION", "POST", "/help/tips", map[string]any{"tip": "t.any.nothing", "outcome": "shown", "day": day})
 	base := fmt.Sprintf("/merchant/branches/%d/help/facts", f.branchID)
 	if facts := owner.want(200, "", "GET", base, nil)["facts"].([]any); len(facts) != 0 {
 		t.Fatalf("no import yet: %v", facts)
