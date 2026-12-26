@@ -53,6 +53,8 @@
 "ad.oa.nav": {"zh":"调用监控","en":"API calls"},
 "ad.ol.nav": {"zh":"额度规则","en":"Limits"},
 "ad.op.nav": {"zh":"接入方","en":"Partners"},
+"ad.ops.cold_nav": {"zh":"冷启动","en":"Cold start"},
+"ad.ops.keys_nav": {"zh":"运营密钥","en":"Ops keys"},
 "ad.ord.nav": {"zh":"订单查询","en":"Find an order"},
 "ad.paste.nav": {"zh":"粘贴识别","en":"Paste reading"},
 "ad.pay": {"zh":"支付方式","en":"Payment methods"},
