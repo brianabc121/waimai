@@ -46,6 +46,11 @@ type AdminYp struct {
 	// what people said is wrong, open, by reason, and the yellow bar's end (HY33)
 	FlagCounts map[string]int `json:"flag_counts,omitempty"`
 	FlagUntil  *time.Time     `json:"flag_until,omitempty"`
+	// ByPlatform: the platform's own (HY61), Due when not checked for 90
+	// days; ConfirmedAt: last said to be still there
+	ByPlatform  bool      `json:"by_platform,omitempty"`
+	Due         bool      `json:"due,omitempty"`
+	ConfirmedAt time.Time `json:"confirmed_at"`
 }
 
 // AdminYpWho is a customer as the tab names them.
@@ -70,6 +75,9 @@ type AdminYpList struct {
 	Flagged int `json:"flagged"`
 	Numbers int `json:"numbers"`
 	Claims  int `json:"claims"`
+	// the platform's own entries and 常用电话 due to be checked again (HY60, HY61)
+	Platform int `json:"platform"`
+	Hotlines int `json:"hotlines"`
 }
 
 const ypFlaggedSQL = `(e.flag_until IS NOT NULL OR EXISTS (SELECT 1 FROM yp_flags f WHERE f.entry_id = e.id AND f.status = 'open'))`
@@ -96,9 +104,11 @@ func (a *App) AdminYps(ctx context.Context, tab, q, country string, offset int) 
 		where += ` AND (e.status = 'folded' OR p.status = 'folded')`
 	case "flagged":
 		where += ` AND ` + ypFlaggedSQL
+	case "platform":
+		where += ` AND e.by_admin IS NOT NULL`
 	case "all":
 	default:
-		return nil, ErrValidation("review, reported, folded or all")
+		return nil, ErrValidation("review, reported, folded, flagged, platform or all")
 	}
 	if cc := strings.ToUpper(strings.TrimSpace(country)); cc != "" {
 		where += ` AND e.country_code = ` + arg(cc)
@@ -119,7 +129,12 @@ func (a *App) AdminYps(ctx context.Context, tab, q, country string, offset int) 
 		}
 		where += `)`
 	}
-	rows, err := a.DB.Query(ctx, `SELECT `+ypCols+`, p.held`+ypFrom+` WHERE `+where+` ORDER BY e.created_at DESC, e.id DESC`+
+	order := `e.created_at DESC, e.id DESC`
+	if tab == "platform" {
+		// the longest not checked first
+		order = `e.confirmed_at, e.id`
+	}
+	rows, err := a.DB.Query(ctx, `SELECT `+ypCols+`, p.held`+ypFrom+` WHERE `+where+` ORDER BY `+order+
 		fmt.Sprintf(` LIMIT %d OFFSET %d`, ypPageSize+1, offset), args...)
 	if err != nil {
 		return nil, err
@@ -154,8 +169,11 @@ func (a *App) AdminYps(ctx context.Context, tab, q, country string, offset int) 
 			count(*) FILTER (WHERE e.status = 'folded' OR p.status = 'folded'),
 			count(*) FILTER (WHERE `+ypFlaggedSQL+`),
 			(SELECT count(*) FROM yp_number_complaints WHERE status = 'open'),
-			(SELECT count(*) FROM yp_claims WHERE status = 'pending')
-		`+ypFrom+` WHERE e.status <> 'deleted'`).Scan(&out.Review, &out.Reported, &out.Folded, &out.Flagged, &out.Numbers, &out.Claims); err != nil {
+			(SELECT count(*) FROM yp_claims WHERE status = 'pending'),
+			count(*) FILTER (WHERE e.by_admin IS NOT NULL AND e.confirmed_at < now() - make_interval(days => $1)),
+			(SELECT count(*) FROM yp_hotlines WHERE checked_at < current_date - $1::int)
+		`+ypFrom+` WHERE e.status <> 'deleted'`, ypCheckDays).Scan(&out.Review, &out.Reported, &out.Folded, &out.Flagged, &out.Numbers, &out.Claims,
+		&out.Platform, &out.Hotlines); err != nil {
 		return nil, err
 	}
 	return out, nil
@@ -172,7 +190,8 @@ func (a *App) adminYp(ctx context.Context, e *ypRow, held bool) (*AdminYp, error
 	}
 	r := &AdminYp{YpCard: *e.card(yr, cats, nil, time.Now()), ID: e.ID, State: e.state(), FoldWhy: e.FoldWhy, Intro: e.Intro, Price: e.PriceNote,
 		Address: e.Address, Phones: e.Phones, Messengers: e.Messengers, Website: e.Website, Country: e.Country, Verified: e.Verified,
-		PostID: e.PostID, PostStatus: e.PostStatus, Held: held, CreatedAt: e.CreatedAt, ChangedAt: e.ChangedAt, Sources: []string{}}
+		PostID: e.PostID, PostStatus: e.PostStatus, Held: held, CreatedAt: e.CreatedAt, ChangedAt: e.ChangedAt, Sources: []string{},
+		ByPlatform: e.ByAdmin != 0, Due: e.due(), ConfirmedAt: e.ConfirmedAt}
 	if r.Phones == nil {
 		r.Phones = []ypPhone{}
 	}
@@ -220,6 +239,8 @@ type AdminYpPage struct {
 	Lat   float64   `json:"lat"`
 	Lng   float64   `json:"lng"`
 	Post  *FeedPost `json:"post,omitempty"`
+	// Extra: its other categories' slugs (to change the platform's own with)
+	Extra []string `json:"extra"`
 }
 
 // AdminYpOf reads one entry for the platform, in any state.
@@ -241,7 +262,18 @@ func (a *App) AdminYpOf(ctx context.Context, id int64) (*AdminYpPage, error) {
 	if err != nil {
 		return nil, err
 	}
-	out := &AdminYpPage{AdminYp: *r, Hours: e.Hours, Lat: e.Lat, Lng: e.Lng}
+	out := &AdminYpPage{AdminYp: *r, Hours: e.Hours, Lat: e.Lat, Lng: e.Lng, Extra: []string{}}
+	if len(e.ExtraCats) > 0 {
+		_, cats, err := ypCategories(ctx, a.DB, true)
+		if err != nil {
+			return nil, err
+		}
+		for _, id := range e.ExtraCats {
+			if c := cats[id]; c != nil {
+				out.Extra = append(out.Extra, c.Slug)
+			}
+		}
+	}
 	if e.PostID != 0 {
 		post, err := a.PostDetail(ctx, PostViewer{Platform: true, Lang: "zh"}, e.PostID)
 		if err != nil && err != errPostNotFound {
