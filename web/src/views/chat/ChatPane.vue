@@ -238,7 +238,7 @@ const lastBot = computed(() => {
 // the line "X took over" where a member of staff first writes after the assistant (the desk only)
 function tookOver(i: number): string {
   const m = list.value[i]
-  if (props.self === 'customer' || !m.mine || m.bot || m.auto) return ''
+  if (props.self === 'customer' || !m.mine || m.bot || m.auto || m.api) return ''
   for (let j = i - 1; j >= 0; j--) {
     const p = list.value[j]
     if (p.mine) return p.bot ? (m.staff ? t('ast.taken_line', { name: m.staff }) : t('ast.staff_line')) : ''
@@ -721,7 +721,7 @@ function showToast(text: string) { toast.value = text; clearTimeout(toastTimer);
 onBeforeUnmount(() => clearTimeout(toastTimer))
 const canCopy = (m: ChatMsg) => m.kind === 'text' && !!m.text && !gone(m)
 const canQuote = (m: ChatMsg) => acts.value && realId(m) && !m.recalled && !props.blocked
-const recallable = (m: ChatMsg) => acts.value && realId(m) && m.mine && !m.bot && !m.auto && !m.recalled && Date.now() - m.at < RECALL_MS
+const recallable = (m: ChatMsg) => acts.value && realId(m) && m.mine && !m.bot && !m.auto && !m.api && !m.recalled && Date.now() - m.at < RECALL_MS
 const hasMenu = (m: ChatMsg) => realId(m) && !gone(m) && (acts.value || canCopy(m))
 // the pictures of the album a message heads, or the message alone
 function albumOf(m: ChatMsg): ChatMsg[] {
@@ -862,6 +862,8 @@ onMounted(() => { if (props.draftKey && !draft.value) draft.value = draftOf(prop
         <div v-if="m.id === newId" class="ix-new" data-new data-testid="chat-new-line">{{ newCount > 1 ? t('ix.new_line', { n: newCount }) : t('ix.new_line_1') }}</div>
         <div v-if="brandAt(i)" class="cp-brand" data-testid="chat-msg-brand"><i :style="{ background: brandAt(i)!.color || '#a02c20' }">{{ brandAt(i)!.name }}</i> {{ brandNote || t('ch.from_brand') }}</div>
         <div v-if="tookOver(i)" class="cp-sys" data-testid="chat-took-over">{{ tookOver(i) }}</div>
+        <!-- the first words a model wrote for the platform here say what it is (docs/OPS_API_DESIGN.md YY50) -->
+        <div v-if="m.aiFirst && !gone(m)" class="cp-sys" data-testid="chat-ai-first">{{ t('ch.ai_first') }}</div>
         <div v-if="m.bot && lay.head[i]" class="cp-who" :class="{ me: m.mine }" data-testid="chat-bot-name">{{ botOwner ? botOwner + ' · ' : '' }}{{ m.botName || t('ast.default_name') }}<i>{{ t('ast.ai') }}</i></div>
         <!-- a recalled message: a line, with the words back to the box for its sender (§6.9) -->
         <div v-if="gone(m)" class="cp-sys ix-recalled" data-testid="chat-recalled" :data-mid="m.id" :data-mine="m.mine" :data-seq="m.seq || null">
@@ -906,7 +908,8 @@ onMounted(() => { if (props.draftKey && !draft.value) draft.value = draftOf(prop
             <span v-else class="muted">{{ m.text || t('ch.other') }}</span>
             <!-- the other side's words in the reader's language (§6.13), after the chain above -->
             <small v-if="m.kind === 'text' && m.tr && !m.mine && trShown(m.id)" class="cp-tr" data-testid="chat-tr"><i>{{ t('rc.tr') }}</i>{{ m.tr }}</small>
-            <em v-if="m.auto">{{ t('ch.auto') }}</em>
+            <em v-if="m.ai" class="cp-ai" data-testid="chat-ai">{{ t('ch.ai') }}</em>
+            <em v-else-if="m.auto">{{ t('ch.auto') }}</em>
             <em v-else-if="m.staff && (m.mine ? self !== 'customer' : self === 'platform')">{{ m.staff }}</em>
             <MsgMeta :over="m.kind === 'image' || m.kind === 'video'" :at="m.at" :tick="tick(m)" :label="self !== 'customer'" :data-testid="m.id === lastRead ? 'chat-read' : undefined" />
           </div>

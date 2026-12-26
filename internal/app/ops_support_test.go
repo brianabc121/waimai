@@ -124,5 +124,30 @@ func TestOpsSupport(t *testing.T) {
 	if v.Thread.HumanWhy != "script" {
 		t.Fatalf("handed over by the script: %+v", v.Thread)
 	}
+	// the back office's page says so while a key may answer support
+	d, err := a.AdminSupportChat(ctx, party)
+	noErr(t, err)
+	if d.APIHuman != "script" {
+		t.Fatalf("the back office sees it handed over: %q", d.APIHuman)
+	}
+	sl, err := a.AdminSupport(ctx, app.SupportFilter{Q: annName(t, ann)})
+	noErr(t, err)
+	if !sl.API {
+		t.Fatal("a key answers support")
+	}
+	noErr(t, a.AdminSupportHandback(ctx, admin, thread))
+	d, err = a.AdminSupportChat(ctx, party)
+	noErr(t, err)
+	if d.APIHuman != "" {
+		t.Fatalf("handed back: %q", d.APIHuman)
+	}
 	wantCode(t, a.OpsSupportHandoff(ctx, k, 999999999999), "THREAD_NOT_FOUND")
+}
+
+// annName is how the platform's list finds a customer: their number.
+func annName(t *testing.T, id int64) string {
+	t.Helper()
+	var phone string
+	noErr(t, testApp.DB.QueryRow(context.Background(), `SELECT phone FROM customers WHERE id=$1`, id).Scan(&phone))
+	return phone
 }

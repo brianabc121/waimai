@@ -62,8 +62,12 @@ const (
 	opsChatKeepDays = 180
 )
 
-// opsHumanWords are what a person writes to ask for someone (YY50).
-var opsHumanWords = []string{"转人工", "轉人工", "人工客服", "人工服务", "找人工", "真人客服", "human agent", "real person", "talk to a human"}
+// opsHumanWords are what a person writes to ask for someone (YY50); the
+// pages' "转人工" button says it in the reader's language (oc.human in
+// web/src/opsChat.ts and its locales), each of those is here too.
+var opsHumanWords = []string{"转人工", "轉人工", "人工客服", "人工服务", "找人工", "真人客服", "human agent", "real person", "talk to a human",
+	"talk to a person", "担当者と話す", "hablar con una persona", "parler à une personne", "связаться с человеком", "gặp nhân viên",
+	"คุยกับเจ้าหน้าที่", "និយាយជាមួយបុគ្គលិក", "ဝန်ထမ်းနှင့် စကားပြောရန်", "التحدث إلى موظف"}
 
 func opsAskedHuman(body string) bool {
 	b := strings.ToLower(strings.TrimSpace(body))

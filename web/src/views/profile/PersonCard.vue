@@ -12,6 +12,7 @@ import { useRouter } from 'vue-router'
 import { t } from '../../i18n'
 import { blockPerson, plazaError, reportPerson } from '../../plaza'
 import { dmError, dmPath, startDM } from '../../dm'
+import { opsChatError, opsChatPath, startOpsChat } from '../../opsChat'
 import { avatarOf, PERSON_REASON } from '../../posts'
 import { count, type FollowState } from '../../follows'
 import { personCard, type PersonCard } from '../../profile'
@@ -75,6 +76,16 @@ async function chat() {
     void router.push(dmPath(r.id))
   } catch (e) { error.value = dmError(e) } finally { busy.value = false }
 }
+// 私聊 an account of the platform (docs/OPS_API_DESIGN.md YY52)
+async function opsChat() {
+  if (busy.value) return
+  busy.value = true; error.value = ''
+  try {
+    const r = await startOpsChat(props.handle)
+    emit('close')
+    void router.push(opsChatPath(r.id))
+  } catch (e) { error.value = opsChatError(e) } finally { busy.value = false }
+}
 </script>
 
 <template>
@@ -111,7 +122,10 @@ async function chat() {
         <p class="pf-foot">{{ t('pf.mine_note') }}</p>
       </template>
       <template v-else>
-        <button v-if="card.dm?.can" type="button" class="pf-btn line" style="margin-top:10px" :disabled="busy" data-testid="pf-chat" @click="chat">
+        <button v-if="card.ops && !card.blocked" type="button" class="pf-btn line" style="margin-top:10px" :disabled="busy" data-testid="pf-ops-chat" @click="opsChat">
+          <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5.5h16v11H9.500L5.500 20v-3.500H4z" /></svg>
+          {{ t('oc.go') }}</button>
+        <button v-else-if="card.dm?.can" type="button" class="pf-btn line" style="margin-top:10px" :disabled="busy" data-testid="pf-chat" @click="chat">
           <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5.5h16v11H9.500L5.500 20v-3.500H4z" /></svg>
           {{ t('dm.go') }}</button>
         <p v-else-if="card.dm?.why === 'off'" class="pf-foot" data-testid="pf-chat-off">{{ t('dm.off') }}</p>
@@ -128,7 +142,7 @@ async function chat() {
         </div>
         <!-- what the place it was opened from adds: a group's owner managing its member -->
         <slot />
-        <p class="pf-foot">{{ t('pf.no_dm') }}</p>
+        <p v-if="!card.ops" class="pf-foot">{{ t('pf.no_dm') }}</p>
       </template>
     </template>
   </ProfileSheet>

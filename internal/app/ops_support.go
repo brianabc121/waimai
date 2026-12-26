@@ -305,6 +305,9 @@ func supportAPIHeard(ctx context.Context, tx pgx.Tx, m *supportMsg, threadID, ms
 	return err
 }
 
+// opsSupportOn: some working key may answer support conversations.
+const opsSupportOn = `EXISTS (SELECT 1 FROM ops_keys k WHERE 'support' = ANY(k.perms) AND k.revoked_at IS NULL AND k.expires_at > now())`
+
 // supportResolvedBack: a conversation marked dealt with goes back to the
 // script; its next question is the script's again.
 const supportResolvedBack = `, api_human_at = CASE WHEN $2 THEN NULL ELSE api_human_at END,
