@@ -122,7 +122,7 @@ func (s *Server) ypList(c *gin.Context) {
 	q := app.YpQuery{Viewer: s.viewer(c).CustomerID, At: position(c), PlazaID: queryInt(c, "plaza"), Category: c.Query("cat"),
 		Sort: c.Query("sort"), Zh: c.Query("zh") == "1", Open: c.Query("open") == "1", Visit: c.Query("visit") == "1",
 		Online: c.Query("online") == "1", Marked: c.Query("marked") == "1", Kind: c.Query("kind"), Q: app.SearchText(c.Query("q"), 60),
-		Offset: offsetOf(c)}
+		Offset: offsetOf(c), Ads: c.Query("ads") == "1", Seen: seenQuery(c)}
 	out, err := s.App.YpEntries(c, q)
 	reply(c, out, err)
 }

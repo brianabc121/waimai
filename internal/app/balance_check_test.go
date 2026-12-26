@@ -3492,3 +3492,57 @@ func TestBalanceSampleTgChain(t *testing.T) {
 	}
 	walletClean(t)
 }
+
+// B-S100 (docs/LISTING_ADS_DESIGN.md §8.1, §13.2, TG92): a merchant's hour
+// of clicks in the mall and on its homes is one tg_charge: the mall 4.17 +
+// 3.68 + 4.17 + 4.17 + 4.66 = 20.85, the homes 4.77 × 3 = 14.31, together
+// 35.16 (tg_balance −35.16, tg_spent +35.16); the clicks of each channel
+// add up to their part, of the one journal.
+func TestBalanceSampleTgListing(t *testing.T) {
+	tgAdsOn(t)
+	ctx, a := context.Background(), testApp
+	_, err := a.SetTgChannel(ctx, adminActor(t), "PH", "homes", true)
+	noErr(t, err)
+	t.Cleanup(func() { _, _ = testApp.SetTgChannel(context.Background(), adminActor(t), "PH", "homes", false) })
+	s := tgShopAt(t, tgSpot(), 100, nil)
+	s.fund(t, 100000)
+	s.tg(t, "B-S100 1,000.00", tgAccts{Balance: 100000, Paid: -100000})
+	s.bid(t, 500, 30000)
+	// its homes plan (the Philippines: ₱2.00 a click the least, ₱50.00 a day)
+	_, err = a.SaveTgChannelPlan(ctx, s.owner, s.branchID, "homes", s.brand, app.TgChannelPlanInput{Active: true, DailyBudget: 30000,
+		Bids: map[string]int64{"homes_rent": 600}})
+	noErr(t, err)
+	var homes int64
+	noErr(t, a.DB.QueryRow(ctx, `SELECT id FROM tg_plans WHERE brand_id = $1 AND channel = 'homes'`, s.brand).Scan(&homes))
+	if homes == s.plan {
+		t.Fatal("B-S100 the homes plan is the mall's")
+	}
+	for _, p := range []int64{417, 368, 417, 417, 466} {
+		if r := tgClick(t, s.token(p, 500, 0), app.TgClickInput{}); !r.Charged {
+			t.Fatalf("B-S100 a click in the mall at %d: %+v", p, r)
+		}
+	}
+	house := int64(seq.Add(1)) + 1e9
+	for range 3 {
+		tok := a.TgTokenForTest(app.TgCardForTest{Plan: homes, Merchant: s.merchantID, Branch: s.branchID, Brand: s.brand, Currency: "PHP",
+			Slot: 2, Bid: 600, Floor: 200, Price: 477, Q: 125, Kind: "homes_rent", Ch: "homes", Tk: "house", Ti: house})
+		if r := tgClick(t, tok, app.TgClickInput{}); !r.Charged {
+			t.Fatalf("B-S100 a click on the home: %+v", r)
+		}
+	}
+	s.tg(t, "B-S100 eight clicks, not booked", tgAccts{Balance: 100000, Paid: -100000})
+	tgBookHour(t, s.merchantID)
+	s.tg(t, "B-S100 the hour", tgAccts{Balance: 96484, Paid: -100000, Spent: 3516})
+	lines := tgJournals(t, s.merchantID)
+	if len(lines) != 2 || lines[1].Kind != "tg_charge" || lines[1].Balance != -3516 || lines[1].Other != "tg_spent" || lines[1].OtherBy != 3516 ||
+		lines[1].Note != "8 次点击" {
+		t.Fatalf("B-S100 the hour's journal: %+v", lines)
+	}
+	var mall, onHomes, journals int64
+	noErr(t, a.DB.QueryRow(ctx, `SELECT COALESCE(sum(price) FILTER (WHERE channel = 'mall'), 0), COALESCE(sum(price) FILTER (WHERE channel = 'homes'), 0),
+		count(DISTINCT journal_id) FROM tg_clicks WHERE merchant_id = $1`, s.merchantID).Scan(&mall, &onHomes, &journals))
+	if mall != 2085 || onHomes != 1431 || journals != 1 {
+		t.Fatalf("B-S100 the clicks: the mall %d, the homes %d, in %d journals; hand-worked 20.85 and 14.31 in one", mall, onHomes, journals)
+	}
+	walletClean(t)
+}

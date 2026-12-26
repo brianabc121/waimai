@@ -1,8 +1,9 @@
-# 广场分类信息竞价推广（房屋、二手闲置、黄页、招聘的“广告”位）· 设计方案 v0.1
+# 广场分类信息竞价推广（房屋、二手闲置、黄页、招聘的“广告”位）· 设计方案 v0.2
 
-> **状态（2026-12-26）：只有方案** · 方案 PR（本 PR）· 全部文档见[总目录](README.md)。接着[商城竞价推广](MALL_ADS_DESIGN.md)（已落实）做：同一套竞价引擎、同一本商家推广金，推的从“一家店”变成“一条信息”。**落实时会推翻的旧决定**（落实那一批在它们的状态格和总目录里写上）：[HOMES_DESIGN.md](HOMES_DESIGN.md) 的 FY57、Q17“第一版不置顶、不卖排名”；[YELLOW_PAGES_DESIGN.md](YELLOW_PAGES_DESIGN.md) 的 Q9“不卖排名”；[SECONDHAND_JOBS_DESIGN.md](SECONDHAND_JOBS_DESIGN.md) 的 Q28“两个模块都免费”（发布照样免费，只是多了付费推广；Q11“不做擦亮”不变）；[MALL_ADS_DESIGN.md](MALL_ADS_DESIGN.md) 的 TG1“广场、二手、招聘、黄页不出广告”。
+> **状态（2026-12-26）：落实中**。brian 2026-12-26 13:07 UTC 在卡上选“全部按推荐落实”（第 18 节 Q1–Q13 全 A），按第 16 节分三批。方案 PR #800；**第一批上（商家推房屋和黄页的后端，本 PR，迁移 00530）**；第一批下（页面）、第二批、第三批还没做。实现记录（定的做法、和正文不一样的地方）见第 20 节 · 全部文档见[总目录](README.md)。接着[商城竞价推广](MALL_ADS_DESIGN.md)（已落实）做：同一套竞价引擎、同一本商家推广金，推的从“一家店”变成“一条信息”。**落实时会推翻的旧决定**（落实那一批在它们的状态格和总目录里写上）：[HOMES_DESIGN.md](HOMES_DESIGN.md) 的 FY57、Q17“第一版不置顶、不卖排名”；[YELLOW_PAGES_DESIGN.md](YELLOW_PAGES_DESIGN.md) 的 Q9“不卖排名”；[SECONDHAND_JOBS_DESIGN.md](SECONDHAND_JOBS_DESIGN.md) 的 Q28“两个模块都免费”（发布照样免费，只是多了付费推广；Q11“不做擦亮”不变）；[MALL_ADS_DESIGN.md](MALL_ADS_DESIGN.md) 的 TG1“广场、二手、招聘、黄页不出广告”。
 
 - v0.1（2026-12-26）：现状、业内做法、规则 TG63–TG104、8 张效果图、13 个问题。只有文档，不改代码。
+- v0.2（2026-12-26）：brian 选“全部按推荐落实”；第一批上（后端）落实，第 20 节实现记录。
 
 brian 2026-12-26 的原话：“再给我为 房屋/二手闲置/黄页 等页面数据也新增竞价展示的功能。先给我调研下业内专家的做法，再给我写一份设计方案和效果图”
 
@@ -592,3 +593,27 @@ W74 照旧（商户那本的 `tg_charge` 现在挂着五个频道的点击，“
 - 菲律宾网络交易法：[Baker McKenzie：Implementing rules of the Internet Transactions Act](https://insightplus.bakermckenzie.com/bm/consumer-goods-retail_1/philippines-implementing-rules-of-the-internet-transactions-act-issued)；[Forvis Mazars：Internet Transactions Act of 2023](https://www.forvismazars.com/ph/en/insights/corporate-secretarial-alerts/internet-transactions-act-of-2023)
 - 研究：[Sahni、Nair：Does Advertising Serve as a Signal?（Review of Economic Studies 2020）](https://econpapers.repec.org/RePEc:oup:restud:v:87:y:2020:i:3:p:1529-1564.)
 - 房产法规、迪拜许可证：见 [HOMES_DESIGN.md](HOMES_DESIGN.md) 第 3.7、3.12 节和它的资料出处；谷歌、亚马逊、美团、外卖平台、中国和美国的广告法规：见 [MALL_ADS_DESIGN.md](MALL_ADS_DESIGN.md) 第 21 节
+
+## 20. 实现记录
+
+### 20.1 第一批上：商家推房屋和黄页的后端（2026-12-26，迁移 00530）
+
+做了什么：
+
+- **计划按频道**：`tg_plans` 加 `channel`（mall、homes、yp，招聘第三批）和 `items_mode`（all / picked），一个品牌每个频道一个计划（唯一索引从“品牌”改成“品牌 × 频道”）；选中的条目在 `tg_plan_items`。房屋计划三个出价（`tg_bids` 的 `homes_rent`、`homes_sale`、`homes_biz`），黄页一个（`yp`）。商城原来的查询都加了 `channel = 'mall'`，商城的计划、竞价、数据、账单不变。
+- **平台按国家 × 频道开关**（`tg_channels`，默认关；总开关 `tg_setup` 也要开）和底价（`tg_floors` 的 homes、yp、jobs、market，菲律宾 ₱2.00 / ₱1.00 / ₱1.00 / ₱0.50，每天最少 ₱50.00 / ₱50.00 / ₱50.00 / ₱20.00）。
+- **竞价**（`internal/app/tg_listing.go`）：`tgListingAuction` 用商城同一套 `tgPlace`、`TgPrice`、推广码，候选是这一次请求本来就列出来的条目（TG68），一个商户只拿 q 最高的一条（TG88）；E 按完整度（`tg_complete.go`、`TgListingE`），C 按条目的点击率（`tg_item_shows`、`tg_item_rates`，整点任务里和商城的 C 一起算），R 按 TG86。房屋接在 `Houses`（`ads=1`，默认排序“最新”、不是“更远的”），黄页接在 `YpEntries`（`ads=1`，默认排序“离我近”）。
+- **点击和曝光**走商城同一个 `/mall/tg/click`、`/mall/tg/seen`：推广码多签频道和条目；点击记录多写 `channel`、`target_kind`、`target_id`；同一个人 24 小时内点同一个条目第二次起不收钱（TG90）；频道关了之前的卡不收钱。一个小时所有频道的收费点击合成同一张 `tg_charge`（B-S100）。
+- **商家后台接口**：`GET /merchant/branches/:bid/tg/channels/:channel`（计划、建议出价、每一条能不能推和为什么、完整度缺什么、上周数据）、`PUT …/brands/:brand`（存计划）、`POST …/brands/:brand/stop`、`POST /merchant/branches/:bid/tg/reviews`（推广先审交资料）。平台：`PUT /admin/tg/countries/:cc/channels/:channel`、`GET/PUT /admin/tg/cat-rules`、`GET /admin/tg/reviews`、`POST /admin/tg/reviews/:id/ok|refuse`。页面在第一批下。
+
+我定的、和正文不一样或正文没写到的（brian 没逐条表态）：
+
+1. **计划按门店的品牌开**（分店的品牌也一样），总部品牌的频道计划放到第三批（商城的总部计划不受影响）。
+2. **预售的房子先不能推**：要等房屋第三批的预售许可核验。**以中介身份发的房源（`role = agent`）要门店或经纪人的执照一年内核对过**（`house_licenses.checked_at`）；平台核对执照的页面在房屋第三批，这之前中介身份的房源推不了，房东身份（自己的房）发的可以推。只有门店发的房源能推，个人的等第二批。
+3. 黄页分类里**没有“借贷”“博彩”分类**，“换汇”用现在的“汇款换汇”（`remittance`）代表：不能推；签证移民、诊所、牙科、中医、律师、留学先审；使领馆、政府机构不出广告。平台在“分类规则”里可以改，上一级分类的规则管到下面（取两个里更严的）。
+4. 推广先审的资料用商家付服务费时上传截图的同一套（`fee_files`，上传 `/merchant/branches/:bid/fees/proofs`）；通过一年有效，过期要重新交。
+5. 黄页的“电话核过”：门店自动有的那条算核过，别的条目要号码验证过。有没处理完的举报的条目（社区审核里来源是举报、还开着的）暂时不出广告。
+6. **翻页**：每一页一次竞价，候选从这一页起往后数（黄页最多往下看 200 条）；推广位上的条目如果自然排在后面几页，就插进这一页（这一页多一条），前几页出过的广告由前端带 `seen`（最多 60 条）不再进推广位，前端按条目码去重。
+7. 条目的 C 按城市圈（广场）算，城市圈这个频道 14 天曝光不到 1,000 次的用全国。点击和曝光记录的“搜索词”一栏，分类信息的都是空的（不买搜索词）。
+8. 首屏 HTML（给搜索引擎的）没有广告，只有前端带 `ads=1` 读的才有。
+

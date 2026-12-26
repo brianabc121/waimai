@@ -1,5 +1,7 @@
 package pricing
 
+import "slices"
+
 // 竞价推广's arithmetic (docs/MALL_ADS_DESIGN.md §7.3–§7.5, rules TG20–TG26
 // of docs/PRICING_CHECK.md §2.2s). A click on an ad costs the merchant what
 // it takes to stay ahead of the next one, never more than it bid: nothing
@@ -97,4 +99,71 @@ func TgPrice(next int64, quality int, bid, floor int64) int64 {
 	q := int64(quality)
 	p := (next+q-1)/q + 1
 	return max(floor, min(bid, p))
+}
+
+// ---- the plaza's listings (docs/LISTING_ADS_DESIGN.md §7.3–§7.5, rules
+// TG82–TG89 of docs/PRICING_CHECK.md §2.2s) ----
+
+// TgListingE is E of a listing (TG83), from how complete it is (0–100,
+// TG84): 90 and up 1.2, from 75 1.1, from 60 1.0, from 40 0.8; below 40 it
+// may not be promoted (TG75).
+func TgListingE(complete int) (int, bool) {
+	switch {
+	case complete >= 90:
+		return 120, true
+	case complete >= 75:
+		return 110, true
+	case complete >= 60:
+		return 100, true
+	case complete >= 40:
+		return 80, true
+	}
+	return 0, false
+}
+
+// TgReachListing is R of a listing in a list (TG86): within 3 km of the
+// one who looks 1.1, within 10 km 1.0, farther 0.9. The homes' lists, one
+// who goes to people or works online, and a reader with no place are 1.0
+// (the caller passes far false, metres 3001 for them).
+func TgReachListing(metres int) int {
+	switch {
+	case metres <= 3000:
+		return 110
+	case metres <= 10000:
+		return 100
+	}
+	return 90
+}
+
+// TgReachTitle is R of a listing in a search (TG86): the words typed are in
+// its title (its name) 1.2; only in its other words (the introduction, the
+// building, the area, the category) 1.0.
+func TgReachTitle(inTitle bool) int {
+	if inTitle {
+		return 120
+	}
+	return 100
+}
+
+// TgSuggest is the bid suggested (TG81): the median of the prices of the
+// paid clicks at the channel's places for ads in the city in the last 7
+// days, with 5 of them at least (an even number of them: the two in the
+// middle, their mean up to the currency's smallest unit); fewer, the floor
+// × 1.5, up to the smallest unit. Never below the floor, nor above 5 times
+// it.
+func TgSuggest(prices []int64, floor int64) int64 {
+	var s int64
+	if len(prices) < 5 {
+		s = (floor*3 + 1) / 2
+	} else {
+		p := slices.Clone(prices)
+		slices.Sort(p)
+		m := len(p) / 2
+		if len(p)%2 == 1 {
+			s = p[m]
+		} else {
+			s = (p[m-1] + p[m] + 1) / 2
+		}
+	}
+	return max(floor, min(5*floor, s))
 }

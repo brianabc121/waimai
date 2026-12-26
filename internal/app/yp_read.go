@@ -80,6 +80,8 @@ type YpCard struct {
 	Pin *YpPin `json:"pin,omitempty"`
 	// Ask: 咨询 on its line (HY5, HY13), its keeper takes messages here
 	Ask bool `json:"ask,omitempty"`
+	// Ad: the line is at a place for ads (docs/LISTING_ADS_DESIGN.md TG69)
+	Ad *ListingAd `json:"ad,omitempty"`
 }
 
 // YpPin is a point on the map; AreaM, a round of so many metres about it.
@@ -409,6 +411,10 @@ type YpQuery struct {
 	Kind                            string
 	Q                               string
 	Offset                          int
+	// Ads: the browser's list, with ads by 离我近 (TG63, TG72); Seen the
+	// codes of the ads the pages before showed (TG67)
+	Ads  bool
+	Seen []string
 }
 
 // YpList is a page of a list.
@@ -549,6 +555,7 @@ func (a *App) YpEntries(ctx context.Context, q YpQuery) (*YpList, error) {
 		return nil, err
 	}
 	now := time.Now()
+	var pool []*ypRow
 	if q.Open {
 		kept := list[:0]
 		for _, e := range list {
@@ -557,14 +564,29 @@ func (a *App) YpEntries(ctx context.Context, q YpQuery) (*YpList, error) {
 			}
 		}
 		list = kept[min(offset, len(kept)):]
+		pool = list
 	}
 	if len(list) > size {
 		list, out.More = list[:size], true
 	}
-	for _, e := range list {
+	card := func(e *ypRow) *YpCard {
 		c := e.card(yr, cats, city.origin, now)
 		c.Ask = ypAskable(e) && e.CustomerID != q.Viewer
-		out.Entries = append(out.Entries, c)
+		return c
+	}
+	for _, e := range list {
+		out.Entries = append(out.Entries, card(e))
+	}
+	// ads by 离我近 (the default) and in a search by it (TG63, TG64), from
+	// the entries the list has anyway (TG68)
+	if q.Ads && (q.Sort == "" || q.Sort == "near") && len(list) > 0 {
+		in := ypAdsIn{city: city, q: q, rows: list, cards: out.Entries, pool: pool, where: where, order: order, args: args, card: card}
+		if q.Open {
+			in.pool = slices.Clone(pool)
+		}
+		if out.Entries, err = a.ypAds(ctx, in); err != nil {
+			return nil, err
+		}
 	}
 	return out, nil
 }

@@ -21,6 +21,7 @@ import (
 // plan with why, and gives back a click that should not have been paid. A
 // customer's browser says when an ad's card was opened (a click) and seen.
 func (s *Server) tgRoutes(api, auth, admin *gin.RouterGroup) {
+	s.tgChannelRoutes(auth, admin)
 	api.POST("/mall/tg/click", s.limit(s.publicWrites), s.clickTgAd)
 	api.POST("/mall/tg/shows", s.limit(s.publicWrites), s.seeTgAds)
 	auth.GET("/merchant/branches/:bid/tg/plans", s.tgPlans)

@@ -109,6 +109,8 @@ type HouseCard struct {
 	seenSame, seenBad int
 	// SaidGone: people said it is rented or sold (FY50), the yellow bar
 	SaidGone bool `json:"said_gone,omitempty"`
+	// Ad: the card is at a place for ads (docs/LISTING_ADS_DESIGN.md TG69)
+	Ad *ListingAd `json:"ad,omitempty"`
 }
 
 const houseCardCols = `h.id, h.code, h.deal, h.kind, h.title, h.price, h.currency, h.was_price, h.advance_months, h.deposit_months, h.beds, h.baths,
@@ -349,6 +351,11 @@ type HouseQuery struct {
 	Q         string
 	Sort      string // new (default), near, price_asc, price_desc
 	Offset    int
+	// Ads: the browser's list, with ads by its default order (never the
+	// first HTML a search engine reads, TG72); Seen the codes of the ads
+	// the pages before showed (TG67)
+	Ads  bool
+	Seen []string
 }
 
 // HousePage is a page of the channel.
@@ -363,7 +370,9 @@ type HousePage struct {
 
 // Houses lists the channel: in the city's circle (and past it), filtered,
 // newest first by the day each home first went out; homes rented or sold
-// lately come after the rest (FY6). Nobody pays to come first (Q17).
+// lately come after the rest (FY6). The order is never paid for: ads take
+// their places on the page after it is worked out, from the homes it lists
+// anyway (docs/LISTING_ADS_DESIGN.md TG68, TG100).
 func (a *App) Houses(ctx context.Context, q HouseQuery) (*HousePage, error) {
 	if q.Offset < 0 || q.Offset > 3000 {
 		return nil, ErrValidation("offset out of range")
@@ -516,6 +525,12 @@ func (a *App) Houses(ctx context.Context, q HouseQuery) (*HousePage, error) {
 		end := min(q.Offset+housePageSize, len(list))
 		out.Homes = list[q.Offset:end]
 		out.More = end < len(list)
+		// ads by the default order, in the circle only (TG63, TG64)
+		if q.Ads && (q.Sort == "" || q.Sort == "new") && !q.Far {
+			if out.Homes, err = a.houseAds(ctx, city.Country, deal, q, list[q.Offset:], end-q.Offset); err != nil {
+				return nil, err
+			}
+		}
 	}
 	return out, dressHouses(ctx, a.DB, q.Viewer, out.Homes)
 }
