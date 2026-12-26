@@ -105,6 +105,8 @@ func (s *Server) opsRoutes(r *gin.Engine) {
 	s.opsDirectoryRoutes(g)
 	// the news (YY71–YY79)
 	s.opsNewsRoutes(g)
+	// the rates (YY80–YY88)
+	s.fxOpsRoutes(g)
 }
 
 func opsKeyOf(c *gin.Context) *app.OpsKey {
