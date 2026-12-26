@@ -89,6 +89,9 @@ type modTarget struct {
 	// sealed: a message's words, kept sealed in its table (chat_seal.go)
 	sealed      []byte
 	sealedTable string
+	// reco: what the model said a post is about, in the call that checked it
+	// (reco_tags.go)
+	reco *aiTagging
 }
 
 // loadTarget reads what is reported or looked at, a message's words opened.
@@ -350,8 +353,22 @@ func (a *App) aiReview(ctx context.Context, r CommunityRules, t *modTarget) aiVe
 		u.Feature, system = "house_review", houseReviewPrompt
 	}
 	ctx = withAIUse(ctx, u)
+	// the call that checks a post also says what it is about and how far it
+	// may travel (docs/PLAZA_RECO_DESIGN.md RC5, RC38): no second call
+	schema, maxTokens := reviewSchema, 300
+	var tags []*RecoTag
+	if t.Kind == "post" {
+		if tags, _ = recoTags(ctx, a.DB, true); len(tags) > 0 {
+			system += recoPrompt(tags)
+			schema, maxTokens = recoSchema(tags), 700
+		}
+	}
 	if isStubModel(r.AIModel) {
-		return a.stubReview(ctx, r, t)
+		v := a.stubReview(ctx, r, t)
+		if len(tags) > 0 && v.Verdict != "error" {
+			t.reco = stubTagging(t, tags)
+		}
+		return v
 	}
 	parts := []aiPart{{Text: "Text:\n" + t.Body}}
 	pics := 0
@@ -402,22 +419,29 @@ func (a *App) aiReview(ctx context.Context, r CommunityRules, t *modTarget) aiVe
 	}
 	cctx, cancel := context.WithTimeout(ctx, 40*time.Second)
 	defer cancel()
-	res, err := a.aiGateway().Call(cctx, aiRequest{Model: r.AIModel, System: system, Parts: parts, MaxTokens: 300,
-		Schema: reviewSchema, SchemaName: "review", Retries: 1, CacheSystem: true})
+	res, err := a.aiGateway().Call(cctx, aiRequest{Model: r.AIModel, System: system, Parts: parts, MaxTokens: maxTokens,
+		Schema: schema, SchemaName: "review", Retries: 1, CacheSystem: true})
 	if err != nil {
 		return aiVerdict{Verdict: "error", Reason: cutText(err.Error(), 200)}
 	}
 	if res.Stop == "refusal" {
 		return aiVerdict{Verdict: "suspect", Reason: "模型拒绝回答"}
 	}
-	var v aiVerdict
-	if err := json.Unmarshal([]byte(replyJSON(res.Text)), &v); err != nil || !slices.Contains([]string{"pass", "suspect", "violation"}, v.Verdict) {
+	var ans struct {
+		aiVerdict
+		aiTagging
+	}
+	if err := json.Unmarshal([]byte(replyJSON(res.Text)), &ans); err != nil || !slices.Contains([]string{"pass", "suspect", "violation"}, ans.Verdict) {
 		return aiVerdict{Verdict: "error", Reason: "读不懂模型的回答"}
 	}
+	v := ans.aiVerdict
 	if v.Rule < 0 || v.Rule > 6 {
 		v.Rule = 0
 	}
 	v.Reason = cutText(v.Reason, 300)
+	if len(tags) > 0 {
+		t.reco = &ans.aiTagging
+	}
 	return v
 }
 
@@ -463,6 +487,7 @@ func (a *App) runCommunityReview(ctx context.Context, j communityReviewJob) erro
 	if a.aiReviewOn(rules) {
 		v = a.aiReview(ctx, rules, t)
 	}
+	said := t.reco
 	return a.inTx(ctx, func(tx pgx.Tx) error {
 		t, err := a.loadTarget(ctx, tx, j.Kind, j.ID, true)
 		if err == ErrNotFound {
@@ -471,7 +496,15 @@ func (a *App) runCommunityReview(ctx context.Context, j communityReviewJob) erro
 		if err != nil {
 			return err
 		}
-		return a.applyVerdict(ctx, tx, rules, t, v)
+		if err := a.applyVerdict(ctx, tx, rules, t, v); err != nil {
+			return err
+		}
+		// what the model said the post is about (reco_tags.go); a post it
+		// could not read is worked out by the rules when it is out (RunPostTags)
+		if j.Kind == "post" && said != nil {
+			return a.tagPost(ctx, tx, j.ID, said)
+		}
+		return nil
 	})
 }
 
@@ -2827,7 +2860,14 @@ var communityCleanup = []string{
 	`DELETE FROM content_reports WHERE created_at < now() - interval '400 days'`,
 	// the raw marks behind the posts' numbers (post_stats.go); who opened
 	// and shared a post is kept for its heat and the heat's "试算" (post_heat.go)
-	`DELETE FROM post_seen WHERE kind NOT IN ('open', 'share') AND day < current_date - 7`,
+	// who saw a post is kept 30 days: what a reader saw is not recommended
+	// again, and a post's quality is counted by the people who saw it
+	// (docs/PLAZA_RECO_DESIGN.md §16.1)
+	`DELETE FROM post_seen WHERE kind = 'enter' AND day < current_date - 7`,
+	`DELETE FROM post_seen WHERE kind = 'view' AND day < current_date - 30`,
+	// a keyword's count of posts, after posts went (reco_tags.go)
+	`UPDATE reco_keywords k SET posts = n.n FROM (SELECT k2.id, (SELECT count(*) FROM post_keywords pk WHERE pk.kw_id = k2.id) n FROM reco_keywords k2) n
+		WHERE n.id = k.id AND k.posts <> n.n`,
 	fmt.Sprintf(`DELETE FROM post_seen WHERE day < current_date - %d`, heatSeenDays),
 	`DELETE FROM post_touches WHERE at < now() - interval '7 days'`,
 	`DELETE FROM post_writes WHERE day < current_date - 7`,

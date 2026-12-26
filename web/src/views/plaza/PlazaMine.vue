@@ -42,6 +42,7 @@ const ICON: Record<string, string> = {
 // [where, text, its id for the tests, icon, the channel it belongs to]
 const OWN: [string, string, string, string, string][] = [
   ['/me/community', 'fd.me_title', 'plaza-mine', 'rec', 'feed'],
+  ['/me/saves', 'fd.saves', 'mine-saves', 'mark', 'feed'],
   ['/plaza/following/list', 'fo.list', 'mine-follows', 'people', 'feed'],
   ['/me/events', 'hz.mine_nav', 'meetups-mine', 'cal', 'events'],
   ['/me/listings', 'xz.mine', 'market-mine', 'market', 'market'],

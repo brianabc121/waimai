@@ -7,12 +7,15 @@ import { extend, intlTag, locale, money, t } from './i18n'
 import './im/msgs' // "已撤回"
 import type { PostFace } from './posts'
 import type { DealMessage, DealView } from './jobs'
+import type { ListingAd } from './tgAd'
 
 export interface ListingPhoto { url: string; w: number; h: number }
 export interface ListingCard {
   id: number; title: string; category: string; condition: string; price: number; currency: string; free: boolean; haggle: boolean
   deliver: boolean; cover?: ListingPhoto; photos: number; area: string; distance_km?: number; phase: string; leaving_on?: string
   seller: PostFace; at: string; wants: number
+  // an ad: the seller's own 推一推 (docs/LISTING_ADS_DESIGN.md TG69)
+  ad?: ListingAd
 }
 export interface SellerCard extends PostFace {
   real: boolean; joined_at: string; selling: number; sold: number; reply_mins?: number; leaving_on?: string
@@ -29,8 +32,11 @@ export interface ListingDetail extends ListingCard {
   photo_list: ListingPhoto[]; body: string; lang: string; deliver_note?: string; lat: number; lng: number
   updated_at: string; expires_at: string; seller_card: SellerCard; mine: boolean; wanted: boolean
   status?: string; flags?: string[]; views?: number; deals?: number; thread_id?: number; market: string; sold_to_you?: boolean
+  // where to meet, what it cost new, the month it was bought (docs/LISTING_ADS_DESIGN.md TG84)
+  meet_note?: string; orig_price?: number; bought_on?: string
 }
-export interface ListingPage { listings: ListingCard[]; more: boolean; cats: string[]; market: string }
+// next: where the next page starts (an ad from further down makes a page longer, TG66)
+export interface ListingPage { listings: ListingCard[]; more: boolean; cats: string[]; market: string; next?: number }
 export interface MarketHome { on: boolean; market: string; count: number; free: number; covers: ListingPhoto[] }
 export interface MarketForm {
   categories: string[]; conditions: string[]; currency: string; country: string; market: string
@@ -40,6 +46,7 @@ export interface MarketForm {
 export interface ListingIn {
   category: string; title: string; body: string; lang?: string; condition: string; price: number; free: boolean; haggle: boolean
   deliver: boolean; deliver_note: string; leaving_on: string; photos: ListingPhoto[]; lat: number; lng: number; area: string
+  meet_note?: string; orig_price?: number; bought_on?: string
 }
 export interface SavedListing { id: number; status: string; flags: string[] }
 export interface MyListing extends ListingCard { status: string; flags: string[]; views: number; deals: number; unread: number; expires_at: string }
@@ -76,6 +83,8 @@ export interface ListingAsk {
   km?: number; deliver?: boolean; leaving?: boolean; offset?: number
   // the plaza's city (docs/PLAZA_RADIUS_DESIGN.md §6.5); far: past its circle
   plaza?: number; far?: 1
+  // ads by 附近 in the city (docs/LISTING_ADS_DESIGN.md TG63), and the ads of the pages before (TG67)
+  ads?: 1; seen?: string
 }
 export const marketHome = (lat?: number, lng?: number, country?: string) => get<MarketHome>('/market/home' + query({ lat, lng, country }))
 export const listings = (a: ListingAsk) => get<ListingPage>('/market/listings' + query({ ...a }))
@@ -351,6 +360,10 @@ extend({
   'xz.rv.r.untrue': ['不是事实', 'Not true'], 'xz.rv.r.harass': ['辱骂或骚扰', 'Abuse or harassment'], 'xz.rv.r.privacy': ['泄露隐私', 'Private details'], 'xz.rv.r.other': ['其他', 'Other'],
   'xz.clip': ['二手闲置：{title}', 'Second-hand: {title}'],
   'xz.good_n': ['好评 {n}', '{n} good'], 'xz.rv.recent': ['买家评价', 'What buyers said'],
+  'xz.f_meet': ['见面点（可不填）', 'Where to meet (optional)'], 'xz.f_meet_ph': ['如 SM 北门星巴克', 'e.g. the café by the north gate'],
+  'xz.f_orig': ['原价（可不填）', 'Price new (optional)'], 'xz.f_bought': ['购买时间（可不填）', 'Bought in (optional)'],
+  'xz.f_more_hint': ['填了信息更完整，推一推时排得更前', 'The more you fill in, the better it ranks when promoted'],
+  'xz.orig': ['原价 {v}', 'New: {v}'], 'xz.bought': ['{d} 买的', 'Bought {d}'], 'xz.meet_at': ['见面：{s}', 'Meet: {s}'],
   'xz.fill': ['帮我填', 'Fill in for me'], 'xz.fill_hint': ['AI 看第一张照片填分类、标题、成色和描述，你改好再发布；不给价格', 'AI reads the first picture for the kind, title, condition and description; check them before you publish. No price is suggested'],
   'xz.fill_replace': ['用 AI 写的描述替换你已经写的？', 'Replace what you wrote with the AI description?'],
   'xz.filling': ['正在看照片…', 'Looking at the picture…'], 'xz.filled': ['已填好草稿，请检查后再发布', 'Draft filled in. Check it before you publish'],

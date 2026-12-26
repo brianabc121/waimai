@@ -88,6 +88,25 @@ export const vAdSeen: Directive<Element, string | undefined> = {
   unmounted(el) { unwatchAd(el) },
 }
 
+// an ad in the plaza's lists (docs/LISTING_ADS_DESIGN.md §5.3): the card of
+// a home, a directory entry or a thing for sale, marked; kind is where it
+// was bought (homes_rent, homes_sale, homes_biz, yp, market), by the store
+// that pays for it, or by the person who listed it (person, 推一推)
+export interface ListingAd { token: string; kind: string; by?: string; person?: boolean }
+
+// The next page of a list with ads (TG66, TG67): a card that came up as an ad
+// from further down is not shown again where it naturally is; the codes of
+// the ads shown so far go with the next ask, so they do not take a place again.
+// A list whose cards are known by their number (二手) says which one is which.
+export function adMore<T extends { code: string }>(had: T[], got: T[]): T[] { return adMoreBy(had, got, x => x.code) }
+export function adMoreBy<T>(had: T[], got: T[], key: (x: T) => string | number): T[] {
+  const have = new Set(had.map(key))
+  return [...had, ...got.filter(x => !have.has(key(x)))]
+}
+export const adSeenCodes = (list: { code: string; ad?: unknown }[] | null | undefined) => adSeenBy(list, x => x.code)
+export const adSeenBy = <T extends { ad?: unknown }>(list: T[] | null | undefined, key: (x: T) => string | number) =>
+  (list ?? []).filter(x => x.ad).map(key).slice(-60).join(',') || undefined
+
 // the card's own texts; the box's (why, report) are in AdWhy.vue, which
 // the mall loads only when the ⓘ is tapped
 extend({

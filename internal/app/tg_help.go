@@ -305,7 +305,8 @@ func (a *App) tgRules(ctx context.Context, country string, platform bool) (*TgRu
 	if out.On, err = tgOn(ctx, a.DB, country); err != nil {
 		return nil, err
 	}
-	for _, k := range []string{tgNearby, tgSearch, tgServices} {
+	// the mall's places, then the plaza's channels with ads (docs/LISTING_ADS_DESIGN.md §7.6)
+	for _, k := range []string{tgNearby, tgSearch, tgServices, tgChHomes, tgChYp} {
 		if out.Floors[k], err = tgFloorNow(ctx, a.DB, country, k); err != nil {
 			return nil, err
 		}
@@ -359,8 +360,14 @@ func tgTellRaise(ctx context.Context, tx pgx.Tx, was *TgFloor, kind string, floo
 		tz string
 	}
 	var stores []store
+	// the plans of the floor's channel: the mall's three kinds of place, or
+	// a channel of the plaza (docs/LISTING_ADS_DESIGN.md TG79)
+	channel := "mall"
+	if slices.Contains(tgChannels, kind) {
+		channel = kind
+	}
 	err := rowsEach(ctx, tx, `SELECT DISTINCT b.id, b.timezone FROM tg_plans p JOIN branches b ON b.id = p.branch_id
-		WHERE b.country_code = $1 AND p.active ORDER BY b.id`, []any{was.CountryCode}, func(r pgx.Rows) error {
+		WHERE b.country_code = $1 AND p.active AND p.channel = $2 ORDER BY b.id`, []any{was.CountryCode, channel}, func(r pgx.Rows) error {
 		var s store
 		if err := r.Scan(&s.id, &s.tz); err != nil {
 			return err
@@ -371,7 +378,8 @@ func tgTellRaise(ctx context.Context, tx pgx.Tx, was *TgFloor, kind string, floo
 	if err != nil {
 		return err
 	}
-	where := map[string][2]string{tgNearby: {"附近的店", "stores nearby"}, tgSearch: {"搜索", "search"}, tgServices: {"到店服务", "in-store services"}}[kind]
+	where := map[string][2]string{tgNearby: {"附近的店", "stores nearby"}, tgSearch: {"搜索", "search"}, tgServices: {"到店服务", "in-store services"},
+		tgChHomes: {"房屋", "homes"}, tgChYp: {"黄页", "the directory"}, tgChJobs: {"招聘", "jobs"}, tgChMarket: {"二手闲置", "second-hand"}}[kind]
 	m := func(v int64) string { return fmtMoney(v, was.Currency) }
 	for _, s := range stores {
 		loc, err := time.LoadLocation(s.tz)

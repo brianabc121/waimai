@@ -7,7 +7,7 @@ import { ApiError } from '../../api'
 import type { Router } from 'vue-router'
 import { loadCustomer, loginRoute } from '../../customer'
 import { t } from '../../i18n'
-import { communityError, likePost, postDetail, type FeedPost, type PostComment, type PostMedia } from '../../posts'
+import { communityError, likePost, postDetail, savePost, type FeedPost, type PostComment, type PostMedia } from '../../posts'
 
 export const fx = reactive({
   // the box to write a comment, or an answer to one
@@ -76,6 +76,38 @@ export async function toggleLike(router: Router, p: FeedPost, slug = '') {
     p.likes = Math.max(0, p.likes + (on ? -1 : 1))
     note(communityError(e))
   }
+}
+
+// 收藏: kept at once on the page, put back when the server says no
+const saving = new Map<number, Promise<unknown>>()
+export async function toggleSave(router: Router, p: FeedPost, slug = '') {
+  if (!(await signedIn(router, slug))) return
+  const on = !p.saved
+  p.saved = on
+  p.saves = Math.max(0, (p.saves ?? 0) + (on ? 1 : -1))
+  const req = (saving.get(p.id) ?? Promise.resolve()).catch(() => null).then(() => savePost(p.id, on))
+  saving.set(p.id, req)
+  try {
+    const out = await req
+    if (saving.get(p.id) !== req) return
+    saving.delete(p.id)
+    p.saves = out.saves; p.saved = out.saved
+    if (on && firstSave()) note(t('fd.save_done'))
+  } catch (e) {
+    if (saving.get(p.id) !== req) return
+    saving.delete(p.id)
+    p.saved = !on
+    p.saves = Math.max(0, (p.saves ?? 0) + (on ? -1 : 1))
+    note(e instanceof ApiError && e.code === 'TOO_SOON' ? t('fd.save_soon') : communityError(e))
+  }
+}
+// where the kept posts are is said the first time on this device only
+function firstSave(): boolean {
+  try {
+    if (localStorage.getItem('post-save-told')) return false
+    localStorage.setItem('post-save-told', '1')
+  } catch { return false }
+  return true
 }
 
 export async function writeComment(router: Router, p: FeedPost, slug: string, reply?: PostComment) {

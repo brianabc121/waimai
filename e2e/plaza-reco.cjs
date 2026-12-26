@@ -1,0 +1,253 @@
+// The ground the plaza's recommendations stand on, in a real browser
+// (docs/PLAZA_RECO_DESIGN.md §19, the first part of 第一批): what a post is
+// about is worked out when it goes out, a reader keeps a post and reads it
+// with care, and the platform looks after the interest tags and the keywords.
+// With no model reading posts, a customer writes "周末去吃了重庆火锅" in
+// Makati's plaza: by the rules that is 吃喝 · 火锅 (the word) and 探店 (a post
+// under #晒一晒 with no store), so the platform's "兴趣标签" counts one more
+// post under 火锅. A reader keeps it with the mark under the post, is told
+// once where kept posts are, finds it under "我 → 收藏的动态", opens it there
+// and stays ten seconds (the mark "read" goes out with the others), takes it
+// off again; kept once more and deleted by its writer, it stays in the list
+// as one that is no longer there until the reader takes it off.
+// The platform adds a tag of its own with one word, a post with the word
+// gets it ("现在补算"), and the tag is merged into another: off for good, its
+// posts under the other. Then the model reads posts (the stand-in takes
+// "#词" for keywords): the post's two keywords are on the "关键词" tab, one
+// merged into the other, the other switched off and on again.
+// Usage: BASE_URL=http://localhost:8080 node e2e/plaza-reco.cjs   (needs seed data and OTP_DEV_ECHO=true)
+const { chromium } = require('playwright')
+const { mkdirSync } = require('node:fs')
+const { randomUUID } = require('node:crypto')
+
+;(async () => {
+
+const BASE = process.env.BASE_URL || 'http://localhost:8080'
+const SHOTS = process.env.SHOTS_DIR || 'e2e/shots'
+mkdirSync(SHOTS, { recursive: true })
+const browser = await chromium.launch()
+const errors = []
+async function open(viewport) {
+  const ctx = await browser.newContext({ viewport, locale: 'zh-CN', deviceScaleFactor: 2 })
+  const page = await ctx.newPage()
+  page.on('pageerror', e => errors.push(`pageerror: ${e.message}`))
+  page.on('console', m => { if (m.type() === 'error' && !/favicon|Failed to load resource/.test(m.text())) errors.push(`console: ${m.text()}`) })
+  page.on('dialog', d => d.accept())
+  return page
+}
+const step = (s) => console.log('✓ ' + s)
+const shot = (page, name) => page.screenshot({ path: `${SHOTS}/${name}.png` })
+const expect = (ok, what) => { if (!ok) throw new Error(what) }
+const tid = (id) => `[data-testid=${id}]`
+const sleep = (ms) => new Promise(r => setTimeout(r, ms))
+const stamp = Date.now() % 100000
+const phone = () => '9' + String(Math.floor(Math.random() * 1e9)).padStart(9, '0')
+const api = async (page, method, path, data) => {
+  const r = await page.request.fetch(BASE + '/api/v1' + path, { method, data, headers: { 'X-Requested-With': 'e2e', 'Idempotency-Key': randomUUID() } })
+  if (!r.ok()) throw new Error(`${method} ${path}: ${r.status()} ${await r.text()}`)
+  return r.json()
+}
+// a customer with a new number, signed in and in the community
+async function customer(viewport) {
+  const p = await open(viewport)
+  await p.goto(BASE + `/account/login?next=${encodeURIComponent('/plaza')}`)
+  await p.fill(tid('login-phone'), phone())
+  await p.check(tid('login-agree'))
+  await p.click(tid('login-send'))
+  await p.waitForURL('**/plaza')
+  await api(p, 'POST', '/customer/community/join', { age_ok: true, rules_ok: true })
+  return p
+}
+
+// ---- the platform: customers write at once, no model reads, the city is on ----
+const admin = await open({ width: 1440, height: 900 })
+await admin.goto(BASE + '/admin/login')
+await admin.fill('input[autocomplete=username]', 'admin')
+await admin.fill('input[type=password]', 'demo1234')
+await admin.click('button.primary')
+await admin.waitForURL(u => !/\/login$/.test(u.pathname))
+const rulesBefore = await api(admin, 'GET', '/admin/community/settings')
+const quiet = { ...rulesBefore, ai_on: false, new_held: 0, post_gap_minutes: 0, comment_gap_secs: 0, new: { ...rulesBefore.new, posts: 20 } }
+await api(admin, 'PUT', '/admin/community/settings', quiet)
+const places = await api(admin, 'GET', '/admin/community/plazas')
+const phBefore = places.countries.find(c => c.code === 'PH') ?? { mode: 'open', age_min: 0, phone_prefix: '' }
+const makati = places.plazas.find(p => p.country === 'PH' && p.name === 'Makati')
+expect(makati, 'Makati is a city of the plaza')
+await api(admin, 'PUT', '/admin/community/countries/PH', { mode: 'open', age_min: phBefore.age_min, phone_prefix: '' })
+await api(admin, 'PUT', `/admin/community/plazas/${makati.id}`, { name: makati.name, open: 'on', names: makati.names ?? {} })
+// whatever other scripts left is worked out first, 200 posts at a time
+const settle = async () => { for (let i = 0; i < 30 && (await api(admin, 'POST', '/admin/community/reco/tags/run', {})).tagged > 0; i++); }
+await settle()
+const tagsOf = async () => Object.fromEntries((await api(admin, 'GET', '/admin/community/reco/tags')).tags.map(x => [x.code, x]))
+const before = await tagsOf()
+expect(Object.keys(before).length >= 31 && before.hotpot && before.eatout, 'the platform starts with its tags')
+
+// "现在补算" is there while a post waits: the sweep works them out within the
+// minute, so it may have been here first
+async function runNow() {
+  if (await admin.locator(tid('rt-run')).count() === 0) return
+  await admin.click(tid('rt-run'))
+  await admin.waitForSelector(tid('rt-ran'))
+}
+
+// ---- a post: what it is about, by the rules ----
+const writer = await customer({ width: 390, height: 844 })
+const body = `周末去吃了重庆火锅，排了一个小时 藏${stamp}`
+const post = await api(writer, 'POST', '/customer/posts', { body, topic: 'show', plaza_id: makati.id, anyway: true })
+expect(post.status === 'published', `the post went out: ${post.status}`)
+await admin.goto(BASE + '/admin/community')
+await admin.click(tid('nav-community-heat'))
+await admin.waitForSelector(tid('community-heat'))
+expect((await admin.locator(tid('nav-community-heat')).innerText()).includes('推荐和热度'), 'the menu names the page 推荐和热度')
+await admin.click(tid('cyh-tab-tags'))
+await admin.waitForSelector(tid('rt-table'))
+expect(await admin.locator(tid('cyh-save')).count() === 0, 'the rules\' buttons are not over the tags')
+await runNow()
+const row = (code) => admin.locator(`${tid('rt-row')}[data-code="${code}"]`)
+expect(Number(await row('hotpot').getAttribute('data-posts')) === before.hotpot.posts + 1, `火锅 has one more post: ${await row('hotpot').getAttribute('data-posts')} after ${before.hotpot.posts}`)
+expect(Number(await row('eatout').getAttribute('data-posts')) === before.eatout.posts + 1, `探店 has one more post: ${await row('eatout').getAttribute('data-posts')} after ${before.eatout.posts}`)
+expect(await admin.locator(tid('rt-row')).count() >= 31 && await admin.locator(tid('rt-sum')).getAttribute('data-waiting') === '0', 'every tag is listed and no post waits')
+await shot(admin, 'reco-01-tags')
+step(`a customer writes #${post.id} about hotpot; "推荐和热度 → 兴趣标签" works it out by the rules: 火锅 and 探店 have one more post each`)
+
+// ---- a reader keeps it ----
+const reader = await customer({ width: 390, height: 844 })
+await reader.goto(BASE + `/plaza/ph/${makati.slug}`)
+await reader.locator(`${tid('plaza-card')}[data-id="${post.id}"]`).click()
+await reader.waitForURL(u => u.pathname === `/p/${post.id}`)
+const mark = reader.locator(`${tid('post')}[data-id="${post.id}"] ${tid('post-save')}`)
+await mark.waitFor()
+expect(await mark.getAttribute('aria-pressed') === 'false' && (await mark.innerText()).includes('收藏'), `the mark under the post: ${await mark.innerText()}`)
+await mark.click()
+// told where kept posts are, the first time on this device
+await reader.waitForSelector(tid('feed-note'))
+expect((await reader.locator(tid('feed-note')).innerText()).includes('收藏的动态'), 'the reader is told where kept posts are')
+await reader.waitForSelector(`${tid('post-save')}[aria-pressed=true]`)
+expect((await mark.innerText()).trim() === '1' && await reader.locator(tid('detail-save')).first().getAttribute('aria-pressed') === 'true',
+  `the number of those who kept it, and the bar below says so too: ${await mark.innerText()}`)
+await shot(reader, 'reco-02-saved')
+await writer.goto(BASE + `/p/${post.id}`)
+await writer.waitForSelector(tid('post-like'))
+expect(await writer.locator(tid('post-save')).count() === 0 && await writer.locator(tid('detail-save')).count() === 0, 'nobody keeps their own post')
+// under "我的" on a phone
+await reader.goto(BASE + '/me')
+await reader.click(tid('me-saves'))
+await reader.waitForURL('**/me/saves')
+const kept = reader.locator(`${tid('save-row')}[data-id="${post.id}"]`)
+await kept.waitFor()
+expect((await kept.innerText()).includes('重庆火锅') && (await reader.locator(tid('saves-total')).innerText()).includes('1'), `what the reader kept: ${await kept.innerText()}`)
+await shot(reader, 'reco-03-saves')
+// opened from there and read with care: ten seconds on its page
+const read = reader.waitForRequest(r => r.url().endsWith('/posts/events') && (r.postData() ?? '').includes('"read"'), { timeout: 30000 })
+await kept.locator(tid('save-open')).click()
+await reader.waitForURL(u => u.pathname === `/p/${post.id}`)
+await reader.waitForSelector(tid('detail-save'))
+expect(await reader.locator(tid('detail-save')).first().getAttribute('aria-pressed') === 'true', 'the post\'s own page says it is kept')
+await read
+step('a reader keeps the post with the mark under it, is told where kept posts are, finds it under "收藏的动态", opens it and reads it with care')
+await reader.goto(BASE + '/me/saves')
+await kept.waitFor()
+await kept.locator(tid('save-remove')).click()
+await reader.waitForSelector(tid('saves-none'))
+// kept again, and its writer deletes the post: the row stays, as gone
+await api(reader, 'POST', `/customer/posts/${post.id}/save`, {})
+await api(writer, 'DELETE', `/customer/posts/${post.id}`)
+await reader.reload()
+await kept.waitFor()
+expect(await kept.getAttribute('data-gone') === 'true' && (await kept.innerText()).includes('已经看不到了'), `a deleted post stays in the list as gone: ${await kept.innerText()}`)
+await shot(reader, 'reco-04-gone')
+// on a wide screen the plaza's own menu "我" has it too
+const pc = await open({ width: 1440, height: 900 })
+await pc.goto(BASE + `/plaza/ph/${makati.slug}`)
+await pc.click(tid('plaza-me'))
+expect((await pc.locator(tid('mine-saves')).innerText()).includes('收藏的动态'), 'the plaza\'s menu "我" has the kept posts')
+await pc.close()
+await kept.locator(tid('save-remove')).click()
+await reader.waitForSelector(tid('saves-none'))
+step('taken off the list; kept again and deleted by its writer, it stays as "已经看不到了" until the reader takes it off')
+
+// ---- the platform's own tag ----
+const code = `e2e_${stamp}`, word = `藏${stamp}`
+await admin.click(tid('rt-add'))
+await admin.waitForSelector(tid('rt-form'))
+expect(await admin.isDisabled(tid('rt-f-save')), 'a tag needs a code and a Chinese name')
+await admin.fill(tid('rt-f-code'), code)
+await admin.selectOption(tid('rt-f-group'), 'fun')
+await admin.fill(tid('rt-f-name-zh'), `测试标签${stamp}`)
+await admin.fill(tid('rt-f-name-en'), `Test tag ${stamp}`)
+await admin.fill(tid('rt-f-words'), `${word}\n`)
+await shot(admin, 'reco-05-tag-form')
+await admin.click(tid('rt-f-save'))
+await row(code).waitFor()
+expect(await row(code).getAttribute('data-posts') === '0' && (await row(code).innerText()).includes(word), `the new tag: ${await row(code).innerText()}`)
+const second = await api(writer, 'POST', '/customer/posts', { body: `新开的那家店 ${word}`, topic: 'new', plaza_id: makati.id, anyway: true })
+await admin.reload()
+await admin.click(tid('cyh-tab-tags'))
+await admin.waitForSelector(tid('rt-table'))
+await runNow()
+expect(await row(code).getAttribute('data-posts') === '1', `a post with its word has the tag: ${await row(code).getAttribute('data-posts')}`)
+const funBefore = Number(await row('fun').getAttribute('data-posts'))
+await row(code).locator(tid('rt-merge')).click()
+await admin.waitForSelector(tid('rt-merge-box'))
+expect(await admin.isDisabled(tid('rt-merge-go')), 'a tag to merge into is chosen first')
+await admin.selectOption(tid('rt-merge-into'), String(before.fun.id))
+await admin.click(tid('rt-merge-go'))
+await admin.waitForSelector(`${tid('rt-row')}[data-code="${code}"][data-off]`)
+expect((await row(code).innerText()).includes('已合并到') && await row(code).locator(tid('rt-edit')).count() === 0, `merged for good: ${await row(code).innerText()}`)
+expect(Number(await row('fun').getAttribute('data-posts')) === funBefore + 1 && await row(code).getAttribute('data-posts') === '0', 'its post is under the other tag')
+expect((await tagsOf()).fun.words.includes(word), 'its word went along')
+await shot(admin, 'reco-06-merged')
+step(`the platform adds the tag ${code} with one word; a post with the word gets it; merged into 娱乐, its post and its word go there`)
+
+// ---- the model reads posts: keywords ----
+await api(admin, 'PUT', '/admin/community/settings', { ...quiet, ai_on: true, ai_model: 'stub', sample_pct: 0 })
+const kw1 = `红烧肉${stamp}`, kw2 = `东坡肉${stamp}`
+const third = await api(writer, 'POST', '/customer/posts', { body: `在家做了一锅 #${kw1} #${kw2}`, topic: 'show', plaza_id: makati.id, anyway: true })
+const find = async (q, state = '') => (await api(admin, 'GET', `/admin/community/reco/keywords?state=${state}&q=${encodeURIComponent(q)}`)).items
+for (let i = 0; i < 40 && (await find(String(stamp))).length < 2; i++) await sleep(500)
+expect((await find(String(stamp))).length === 2, `the post's keywords: ${JSON.stringify(await find(String(stamp)))}`)
+await admin.click(tid('rt-sub-kw'))
+await admin.waitForSelector(tid('rk-table'))
+await admin.fill(tid('rk-q'), String(stamp))
+await admin.click(tid('rk-go'))
+await admin.waitForFunction(() => document.querySelectorAll('[data-testid=rk-row]').length === 2)
+const kw = (w) => admin.locator(`${tid('rk-row')}[data-word="${w}"]`)
+expect(await kw(kw1).getAttribute('data-posts') === '1' && await kw(kw2).getAttribute('data-posts') === '1', 'each is on one post')
+await shot(admin, 'reco-07-keywords')
+// one means the same as the other
+await kw(kw2).locator(tid('rk-merge')).click()
+await admin.waitForSelector(tid('rk-merge-box'))
+await admin.fill(tid('rk-merge-q'), kw1)
+await admin.locator(`${tid('rk-merge-pick')}[data-word="${kw1}"]`).click()
+await admin.waitForFunction(() => document.querySelectorAll('[data-testid=rk-row]').length === 1)
+expect(await kw(kw1).getAttribute('data-posts') === '1', 'the post has the one that stays once')
+await admin.click(tid('rk-s-all'))
+await admin.waitForFunction(() => document.querySelectorAll('[data-testid=rk-row]').length === 2)
+expect((await kw(kw2).innerText()).includes('已合并到') && await kw(kw2).locator(tid('rk-turn')).count() === 0, `the merged one: ${await kw(kw2).innerText()}`)
+// switched off it comes off the post; on again it waits for new posts
+await admin.click(tid('rk-s-on'))
+await admin.waitForFunction(() => document.querySelectorAll('[data-testid=rk-row]').length === 1)
+await kw(kw1).locator(tid('rk-turn')).click()
+await admin.waitForFunction(() => document.querySelectorAll('[data-testid=rk-row]').length === 0)
+await admin.waitForSelector(tid('rk-none'))
+await admin.click(tid('rk-s-off'))
+await kw(kw1).waitFor()
+expect(await kw(kw1).getAttribute('data-posts') === '0' && await kw(kw1).getAttribute('data-off') === 'true', 'off, and on no post')
+// the merged one is listed with those that are off, and stays there
+expect(await admin.locator(tid('rk-row')).count() === 2, 'off: the one switched off and the one merged')
+await kw(kw1).locator(tid('rk-turn')).click()
+await admin.waitForFunction(() => document.querySelectorAll('[data-testid=rk-row]').length === 1)
+expect((await find(String(stamp))).length === 1 && (await find(String(stamp)))[0].word === kw1.toLowerCase(), 'in use again')
+await shot(admin, 'reco-08-keywords-off')
+step('with the model reading, the post\'s two keywords are on the "关键词" tab; one is merged into the other, which is switched off (it comes off the post) and on again')
+
+// clean up: the posts go; the rules, the country and the city as they were
+for (const id of [second.id, third.id]) await api(writer, 'DELETE', `/customer/posts/${id}`)
+await api(admin, 'PUT', '/admin/community/countries/PH', { mode: phBefore.mode, age_min: phBefore.age_min, phone_prefix: phBefore.phone_prefix })
+await api(admin, 'PUT', `/admin/community/plazas/${makati.id}`, { name: makati.name, open: makati.open, names: makati.names ?? {} })
+await api(admin, 'PUT', '/admin/community/settings', { ...rulesBefore, paused: false })
+
+await browser.close()
+if (errors.length) { console.error(errors.join('\n')); process.exit(1) }
+console.log('plaza-reco: all good')
+})().catch(e => { console.error(e); process.exit(1) })

@@ -192,8 +192,14 @@ func (a *App) AddFeeFile(ctx context.Context, kind string, branchID, by int64, u
 		return 0, err
 	}
 	var id int64
-	err = a.DB.QueryRow(ctx, `INSERT INTO fee_files (kind, merchant_id, branch_id, image, object, created_by) VALUES ($1,$2,$3,$4,$5,$6)
-		RETURNING id`, kind, merchant, branch, f.Data, f.Object, by).Scan(&id)
+	// a proof's fingerprint: the same picture is of one transfer, a
+	// person's top-up and a merchant's never share it (W83)
+	var sum []byte
+	if kind == "proof" {
+		sum = a.shotSum(ctx, up.Data, f.Object)
+	}
+	err = a.DB.QueryRow(ctx, `INSERT INTO fee_files (kind, merchant_id, branch_id, image, object, created_by, sha256)
+		VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING id`, kind, merchant, branch, f.Data, f.Object, by, sum).Scan(&id)
 	return id, err
 }
 

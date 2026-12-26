@@ -229,16 +229,22 @@ func TestReviewR12B6HotFromAcrossTheBorder(t *testing.T) {
 	q.mode(t, "open", "")
 	openCity(t, st, q)
 	abroad := plazaOf(t, st)
-	reachOn(t, func(r *app.HeatRules) {
-		r.Countries = map[string]app.HeatCountry{p.cc: {Out: true, In: true}, q.cc: {Out: true, In: true}}
-	})
+	// (what is read everywhere crosses borders, for those who read its
+	// language: docs/PLAZA_RECO_DESIGN.md RC15, RC16)
+	reachOn(t, nil)
 	post, err := customerPost(t, writer, s, "隔着边境也能看到 "+word("b"))
 	noErr(t, err)
-	if _, by := plazaPosts(t, abroad, "new"); len(by) != 0 {
-		t.Fatalf("not hot, it is read across the border: %v", by)
+	tamper(t, `UPDATE posts SET lang = 'zh' WHERE id=$1`, post.ID)
+	if _, by := plazaPostsIn(t, abroad, "new", "zh"); by[post.ID].ID != 0 {
+		t.Fatalf("not hot, it is read across the border: %v", by[post.ID])
 	}
+	// pushed by kilometres it stays in its country, though the city is 56 km off
 	noErr(t, a.SetPostReach(ctx, admin, post.ID, app.ReachIn{Do: "manual", Km: 100, Days: 1}))
-	_, by := plazaPosts(t, abroad, "new")
+	if _, by := plazaPostsIn(t, abroad, "new", "zh"); by[post.ID].ID != 0 {
+		t.Fatalf("pushed 100 km, it is read across the border: %v", by[post.ID])
+	}
+	noErr(t, a.SetPostReach(ctx, admin, post.ID, app.ReachIn{Do: "manual", Scope: "world", Days: 1}))
+	_, by := plazaPostsIn(t, abroad, "new", "zh")
 	if f, ok := by[post.ID]; !ok || !f.Far || f.Hot != "pick" {
 		t.Fatalf("across the border: there %v, far %v, marked %q", ok, f.Far, f.Hot)
 	}
@@ -249,8 +255,12 @@ func TestReviewR12B6HotFromAcrossTheBorder(t *testing.T) {
 	}
 	d, err := a.HeatPostOf(ctx, post.ID)
 	noErr(t, err)
-	if d.Cities != 1 {
-		t.Fatalf("read in %d cities from afar, want the one across the border", d.Cities)
+	there := false
+	for _, c := range d.CityList {
+		there = there || (c.ID == abroad && c.Now && !c.Home)
+	}
+	if !there || d.Cities < 1 || !d.ReachWorld {
+		t.Fatalf("read in %d cities from afar, the one across the border among them: %v", d.Cities, there)
 	}
 	if _, by := plazaPosts(t, plazaOf(t, s), "new"); by[post.ID].Far {
 		t.Fatal("at home it is not from afar")

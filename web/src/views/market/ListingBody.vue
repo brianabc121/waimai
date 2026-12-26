@@ -13,7 +13,7 @@ import '../../sendGroupStrings'
 import { computed, defineAsyncComponent, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { copyCard } from '../../cardClip'
-import { intlTag, t } from '../../i18n'
+import { intlTag, money, t } from '../../i18n'
 import { dayAgo } from '../../jobs'
 import { LISTING_REPORT_REASONS, catName, condName, deleteListing, kmText, leavingText, listingDetail, marketError, priceText, replyText,
   reportListing, setPhase, sinceText, startDeal, wantListing, type ListingDetail } from '../../market'
@@ -214,7 +214,10 @@ async function remove() {
                 <circle cx="180" cy="55" r="42" fill="rgba(155,28,28,.14)" stroke="#9b6b5a" stroke-width="2" /></svg>
               <small>{{ t('xz.circle') }}</small>
             </div>
-            <div><span>{{ t('xz.how') }}</span><p>{{ t('xz.face') }}<template v-if="it.deliver"> · {{ it.deliver_note ? t('xz.deliver_to', { to: it.deliver_note }) : t('xz.deliver_any') }}</template></p></div>
+            <div><span>{{ t('xz.how') }}</span><p>{{ t('xz.face') }}<template v-if="it.deliver"> · {{ it.deliver_note ? t('xz.deliver_to', { to: it.deliver_note }) : t('xz.deliver_any') }}</template>
+              <template v-if="it.meet_note"> · {{ t('xz.meet_at', { s: it.meet_note }) }}</template></p></div>
+            <p v-if="it.orig_price || it.bought_on" class="small muted was" data-testid="listing-was">{{ [it.orig_price ? t('xz.orig', { v: money(it.orig_price, it.currency) }) : '',
+              it.bought_on ? t('xz.bought', { d: it.bought_on }) : ''].filter(Boolean).join(' · ') }}</p>
           </div>
 
           <div v-if="it.body" class="card"><p class="body" :lang="it.lang || undefined" data-testid="listing-body">{{ it.body }}</p></div>

@@ -95,9 +95,11 @@ jobs:
       # tests added since, the app package takes 13–22 minutes, as fast as the
       # machine the run gets (770–1330 s over eight runs of main, 2026-12-23),
       # and on a slow one it was cut off at 25 minutes with nothing hanging
-      # (pull request 640). So a package has 40 minutes: a test that hangs
+      # (pull request 640). Three days on the app package took 39 of its 40
+      # minutes with nothing hanging (2344 s and 2350 s, main and a pull
+      # request, 2026-12-26). So a package has 60 minutes: a test that hangs
       # still fails well before the job's own limit.
-      - run: go test -count=1 -race -p 1 -timeout 40m ./...
+      - run: go test -count=1 -race -p 1 -timeout 60m ./...
       # the address rules against brian's whole test sets (36400 addresses, the
       # pasted messages; docs/ADDRESS_PASTE_DESIGN.md section 10): minutes under
       # -race, which skips them, seconds without it

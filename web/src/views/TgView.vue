@@ -11,7 +11,7 @@
 // asking back are the owner's, as paying the platform's fees is. With hq,
 // the head office's page (HqTg, §18.7): its brands' campaigns on the same
 // book, the boss as the owner (tgWhere).
-import { computed, onMounted, reactive, ref } from 'vue'
+import { computed, defineAsyncComponent, onMounted, reactive, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { blob, get, post } from '../api'
 import { exactMinor } from '../amountText'
@@ -27,6 +27,8 @@ import TgClicks from './TgClicks.vue'
 import TgRules from './TgRules.vue'
 import TgData from './TgData.vue'
 import { provideTgWhere, tgWhereFor } from '../tgWhere'
+import { TG_CHANNELS, type TgChannel } from '../tgChannel'
+const TgChannelPlan = defineAsyncComponent(() => import('./TgChannelPlan.vue'))
 import { clock, dayOf } from './staff/time'
 
 const props = defineProps<{ hq?: number }>()
@@ -38,9 +40,13 @@ const TABS: Tab[] = ['overview', 'plan', 'clicks', 'data', 'wallet', 'rules']
 const route = useRoute(), router = useRouter()
 const tab = computed<Tab>(() => TABS.includes(route.query.tab as Tab) ? route.query.tab as Tab : 'overview')
 const planBrand = computed(() => Number(route.query.brand) || undefined)
-function go(k: string, brand?: number) {
+// the plan's channel (docs/LISTING_ADS_DESIGN.md §9.3): the mall, or the plaza's homes or directory;
+// a head office plans in the mall only for now
+const planCh = computed<'mall' | TgChannel>(() => !where.hq && TG_CHANNELS.includes(route.query.ch as TgChannel) ? route.query.ch as TgChannel : 'mall')
+function go(k: string, brand?: number, ch?: string) {
   notice.value = ''
-  router.replace({ query: k === 'overview' ? {} : { tab: k, ...(brand ? { brand: String(brand) } : {}) } })
+  const c = k === 'plan' ? ch ?? (planCh.value === 'mall' ? undefined : planCh.value) : undefined
+  router.replace({ query: k === 'overview' ? {} : { tab: k, ...(brand ? { brand: String(brand) } : {}), ...(c && c !== 'mall' ? { ch: c } : {}) } })
   if (k === 'wallet') load()
 }
 const page = ref<TgPage | null>(null)
@@ -128,7 +134,15 @@ async function withdrawRefund(r: TgRefund) {
       <button v-for="k in TABS" :key="k" role="tab" :class="{ on: tab === k }" :aria-selected="tab === k" :data-testid="'tg-tab-' + k" @click="go(k)">{{ t('tg.t.' + k) }}</button>
     </div>
     <TgOverview v-if="tab === 'overview'" class="tabbed" @go="go" />
-    <TgPlanEdit v-else-if="tab === 'plan'" class="tabbed" :brand="planBrand" @go="go" />
+    <template v-else-if="tab === 'plan'">
+      <div v-if="!where.hq" class="chs" role="tablist" data-testid="tg-channels">
+        <button v-for="c in ['mall', ...TG_CHANNELS]" :key="c" type="button" role="tab" :aria-selected="planCh === c" :class="{ on: planCh === c }"
+          :data-testid="'tg-ch-' + c" @click="go('plan', undefined, c)">{{ t('tg.ch.' + c) }}</button>
+        <span class="s">{{ t('tg.ch.hint') }}</span>
+      </div>
+      <TgPlanEdit v-if="planCh === 'mall'" class="tabbed" :brand="planBrand" @go="go" />
+      <TgChannelPlan v-else :key="planCh" class="tabbed" :channel="planCh" :brand="planBrand" @go="(k: string, b?: number) => go(k, b)" />
+    </template>
     <TgClicks v-else-if="tab === 'clicks'" class="tabbed" />
     <TgData v-else-if="tab === 'data'" class="tabbed" />
     <TgRules v-else-if="tab === 'rules'" class="tabbed" />
@@ -268,6 +282,10 @@ async function withdrawRefund(r: TgRefund) {
 
 <style scoped>
 .tabbed { margin-top: 12px; }
+.chs { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-top: 12px; }
+.chs button { border: 1px solid #e3d2bb; background: #fff; color: #6f5a4b; border-radius: 999px; padding: 5px 14px; font: inherit; font-size: 14px; cursor: pointer; }
+.chs button.on { background: #9a2a1c; border-color: #9a2a1c; color: #fff; font-weight: 600; }
+.chs .s { color: var(--muted); font-size: 12.5px; }
 .cols { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 16px; align-items: start; margin-top: 12px; }
 @media (max-width: 1000px) { .cols { grid-template-columns: 1fr; } }
 .now { display: flex; gap: 16px; align-items: center; flex-wrap: wrap; border-color: #e7b9a4; background: #fff7f1; }

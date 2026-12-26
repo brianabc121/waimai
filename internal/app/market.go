@@ -180,6 +180,12 @@ type ListingIn struct {
 	Lat         float64     `json:"lat"`
 	Lng         float64     `json:"lng"`
 	Area        string      `json:"area"`
+	// what makes it complete for 推一推 (docs/LISTING_ADS_DESIGN.md TG84):
+	// where to meet (见面点), what it cost new, the month it was bought
+	// (YYYY-MM); none needed to post
+	MeetNote  string `json:"meet_note"`
+	OrigPrice int64  `json:"orig_price,omitempty"`
+	BoughtOn  string `json:"bought_on,omitempty"`
 }
 
 func (in *ListingIn) clean(cats []string) error {
@@ -188,6 +194,8 @@ func (in *ListingIn) clean(cats []string) error {
 	in.DeliverNote = strings.TrimSpace(in.DeliverNote)
 	in.Area = strings.TrimSpace(in.Area)
 	in.LeavingOn = strings.TrimSpace(in.LeavingOn)
+	in.MeetNote = strings.TrimSpace(in.MeetNote)
+	in.BoughtOn = strings.TrimSpace(in.BoughtOn)
 	if !IsLang(in.Lang) {
 		in.Lang = ""
 	}
@@ -206,8 +214,16 @@ func (in *ListingIn) clean(cats []string) error {
 		return ErrValidation(fmt.Sprintf("at most %d pictures", marketPhotosMax))
 	case !validLatLng(LatLng{in.Lat, in.Lng}):
 		return ErrValidation("say where it is")
-	case utf8.RuneCountInString(in.Area) > 60 || utf8.RuneCountInString(in.DeliverNote) > 60:
+	case utf8.RuneCountInString(in.Area) > 60 || utf8.RuneCountInString(in.DeliverNote) > 60 || utf8.RuneCountInString(in.MeetNote) > 60:
 		return ErrValidation("the place is at most 60 characters")
+	case in.OrigPrice < 0 || in.OrigPrice > 1e13:
+		return ErrValidation("what it cost new, or nothing")
+	}
+	if in.BoughtOn != "" {
+		d, err := time.Parse("2006-01", in.BoughtOn)
+		if err != nil || d.After(time.Now()) || d.Year() < 1950 {
+			return ErrValidation("the month it was bought (YYYY-MM), not after this one")
+		}
 	}
 	// a price, or given away: never "ask me" (§6.3, Q12)
 	if in.Free {
@@ -469,7 +485,7 @@ func (c *listingCheck) held() bool { return len(c.flags) > 0 }
 // checkListing runs the checks of §6.3 and §8.2 that hold a listing or turn it back.
 func (a *App) checkListing(ctx context.Context, tx pgx.Tx, rules ChannelRules, cr CommunityRules, w *marketWriter, place *plazaInfo,
 	customerID, id int64, in *ListingIn, currency string, tokens []string) (*listingCheck, error) {
-	text := in.Title + "\n" + in.Body + "\n" + in.Area + "\n" + in.DeliverNote
+	text := in.Title + "\n" + in.Body + "\n" + in.Area + "\n" + in.DeliverNote + "\n" + in.MeetNote
 	if k, words := marketBannedIn(text); k > 0 {
 		return nil, errListingBanned(k, words)
 	}
@@ -702,6 +718,15 @@ func (a *App) writeListing(ctx context.Context, customerID, id int64, in Listing
 		}
 		photosJSON, _ := json.Marshal(photos)
 		key := sameKey(in.Title, 2)
+		var orig *int64
+		if in.OrigPrice > 0 {
+			orig = &in.OrigPrice
+		}
+		var bought *string
+		if in.BoughtOn != "" {
+			b := in.BoughtOn + "-01"
+			bought = &b
+		}
 		if id == 0 {
 			err = tx.QueryRow(ctx, `INSERT INTO market_listings (customer_id, plaza_id, country_code, category, title, body, lang, condition, price, currency,
 					free, haggle, deliver, deliver_note, leaving_on, photos, lat, lng, area, shown_lat, shown_lng, status, held, flags, same_key, idem_key,
@@ -721,6 +746,10 @@ func (a *App) writeListing(ctx context.Context, customerID, id int64, in Listing
 				status, status == "pending", chk.flags, key)
 		}
 		if err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `UPDATE market_listings SET meet_note = $2, orig_price = $3, bought_on = $4::date WHERE id = $1`,
+			id, in.MeetNote, orig, bought); err != nil {
 			return err
 		}
 		if old.status != "" && (in.Price != old.price || in.Free != old.free || currency != old.currency) {
@@ -1010,6 +1039,8 @@ type ListingCard struct {
 	Seller     PostFace  `json:"seller"`
 	At         time.Time `json:"at"`
 	Wants      int       `json:"wants"`
+	// Ad: it is at a place for an ad (推一推, docs/LISTING_ADS_DESIGN.md TG69)
+	Ad *ListingAd `json:"ad,omitempty"`
 
 	sellerID int64
 	shown    LatLng
@@ -1129,13 +1160,19 @@ type ListingQuery struct {
 	// §6.5): "全城" is its circle; Far what is past it, in its country
 	PlazaID int64
 	Far     bool
+	// Ads: the list with its ads (推一推, docs/LISTING_ADS_DESIGN.md §5.1):
+	// 附近 and a search in it; Seen the ads of the pages before (TG67)
+	Ads  bool
+	Seen []string
 }
 
 // ListingPage is a page of the channel.
 type ListingPage struct {
 	Listings []*ListingCard `json:"listings"`
 	More     bool           `json:"more"`
-	Cats     []string       `json:"cats"`
+	// Next: where the next page starts (an ad from further down makes a page longer, TG66)
+	Next int      `json:"next"`
+	Cats []string `json:"cats"`
 	// Market: open, view or off where the reader is
 	Market string `json:"market"`
 }
@@ -1248,7 +1285,13 @@ func (a *App) Listings(ctx context.Context, q ListingQuery) (*ListingPage, error
 	if q.Offset < len(list) {
 		end := min(q.Offset+marketPageSize, len(list))
 		out.Listings = list[q.Offset:end]
-		out.More = end < len(list)
+		out.More, out.Next = end < len(list), end
+		// ads on 附近 and a search in it, in the circle only (TG63, TG64)
+		if q.Ads && (q.Tab == "" || q.Tab == "near") && !q.Far && city != nil {
+			if out.Listings, err = a.marketAds(ctx, city.Country, q, list[q.Offset:], end-q.Offset); err != nil {
+				return nil, err
+			}
+		}
 	}
 	return out, dressListings(ctx, a.DB, out.Listings)
 }
@@ -1333,6 +1376,9 @@ type ListingDetail struct {
 	Body        string      `json:"body"`
 	Lang        string      `json:"lang"`
 	DeliverNote string      `json:"deliver_note,omitempty"`
+	MeetNote    string      `json:"meet_note,omitempty"`
+	OrigPrice   int64       `json:"orig_price,omitempty"`
+	BoughtOn    string      `json:"bought_on,omitempty"`
 	// the shown point, for the circle on the map: never the real one (§10)
 	Lat       float64    `json:"lat"`
 	Lng       float64    `json:"lng"`
@@ -1354,7 +1400,7 @@ type ListingDetail struct {
 // seller and those who talked about it.
 func (a *App) ListingOf(ctx context.Context, id, viewer int64, at *LatLng) (*ListingDetail, error) {
 	rows, err := a.DB.Query(ctx, `SELECT `+listingCardCols+`, l.body, l.lang, l.deliver_note, l.updated_at, l.expires_at, l.flags, l.views, l.deals,
-			coalesce(l.sold_to, 0), l.expires_at > now()
+			coalesce(l.sold_to, 0), l.expires_at > now(), l.meet_note, COALESCE(l.orig_price, 0), COALESCE(to_char(l.bought_on, 'YYYY-MM'), '')
 		FROM market_listings l JOIN customers c ON c.id = l.customer_id AND c.closed_at IS NULL WHERE l.id=$1`, id)
 	if err != nil {
 		return nil, err
@@ -1369,7 +1415,8 @@ func (a *App) ListingOf(ctx context.Context, id, viewer int64, at *LatLng) (*Lis
 		c := &dd.ListingCard
 		if err := rows.Scan(&c.ID, &c.sellerID, &c.Category, &c.Title, &c.Condition, &c.Price, &c.Currency, &c.Free, &c.Haggle, &c.Deliver, &photos,
 			&c.Area, &c.shown[0], &c.shown[1], &c.Phase, &c.Leaving, &c.At, &c.Wants, &c.country, &c.status,
-			&dd.Body, &dd.Lang, &dd.DeliverNote, &dd.Updated, &dd.Expires, &flags, &dd.Views, &dd.Deals, &soldTo, &current); err != nil {
+			&dd.Body, &dd.Lang, &dd.DeliverNote, &dd.Updated, &dd.Expires, &flags, &dd.Views, &dd.Deals, &soldTo, &current,
+			&dd.MeetNote, &dd.OrigPrice, &dd.BoughtOn); err != nil {
 			rows.Close()
 			return nil, err
 		}
@@ -1585,9 +1632,10 @@ func (a *App) MyListingOf(ctx context.Context, customerID, id int64) (*ListingIn
 	var photos []byte
 	var leaving *string
 	err := a.DB.QueryRow(ctx, `SELECT category, title, body, lang, condition, price, free, haggle, deliver, deliver_note, to_char(leaving_on, 'YYYY-MM-DD'),
-			photos, lat, lng, area FROM market_listings WHERE id=$1 AND customer_id=$2 AND status <> 'deleted'`, id, customerID).
+			photos, lat, lng, area, meet_note, COALESCE(orig_price, 0), COALESCE(to_char(bought_on, 'YYYY-MM'), '')
+		FROM market_listings WHERE id=$1 AND customer_id=$2 AND status <> 'deleted'`, id, customerID).
 		Scan(&in.Category, &in.Title, &in.Body, &in.Lang, &in.Condition, &in.Price, &in.Free, &in.Haggle, &in.Deliver, &in.DeliverNote, &leaving,
-			&photos, &in.Lat, &in.Lng, &in.Area)
+			&photos, &in.Lat, &in.Lng, &in.Area, &in.MeetNote, &in.OrigPrice, &in.BoughtOn)
 	if isNoRows(err) {
 		return nil, errListingNotFound
 	}

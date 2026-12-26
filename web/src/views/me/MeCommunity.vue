@@ -4,11 +4,14 @@
 // the heat of their posts in the plaza, and with hot posts read in cities
 // further away, the tier of each, which cities read it and why one stays at
 // home; what the platform decided about a post's reach is in the record with
-// its reason, to appeal (docs/PLAZA_HEAT_DESIGN.md §8).
+// its reason, to appeal (docs/PLAZA_HEAT_DESIGN.md §8). 热度 2.0
+// (docs/PLAZA_RECO_DESIGN.md §11, RC34, RC73): what each heat is made of, what
+// the next tier still asks for, and how the post does against posts of its
+// kind, in three words and no number.
 import { nextTick, onMounted, reactive, ref } from 'vue'
 import { useRoute } from 'vue-router'
 import { intlTag, t } from '../../i18n'
-import { appealMine, communityError, HEAT_ACTIONS, myActions, myHeat, reachWords, type ModAction, type MyHeat } from '../../posts'
+import { appealMine, communityError, HEAT_ACTIONS, heatParts, myActions, myHeat, reachWords, type ModAction, type MyHeat, type MyHeatPost } from '../../posts'
 import { clock } from '../../video/plan'
 import MeIntro from './MeIntro.vue'
 import PlazaPage from '../plaza/PlazaPage.vue'
@@ -33,6 +36,8 @@ onMounted(async () => {
   if (lit) { await nextTick(); document.querySelector(`[data-action="${lit}"]`)?.scrollIntoView({ block: 'center' }) }
 })
 
+// "点开 120 · 认真看 80 · 点赞 40"
+const madeOf = (p: MyHeatPost) => heatParts(p.lines).map(l => `${t('fd.ht.k.' + l.kind)} ${l.people}`).join(' · ')
 const day = (s?: string) => s ? new Date(s).toLocaleString(intlTag(), { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : ''
 const canAppeal = (a: ModAction) => !a.appeal && !!a.appeal_until && new Date(a.appeal_until).getTime() > Date.now()
 async function send(a: ModAction) {
@@ -50,18 +55,18 @@ async function send(a: ModAction) {
   <PlazaPage channel="feed" :title="t('fd.me_title')" back="/me" :open="false" narrow tab="me">
     <MeIntro :title="t('mi.community')" :sub="t('mi.community_sub')" icon="M8.5 4h7v3h-7zM8.5 5.5H5.5v15h13v-15h-3M8.5 11.5h7M8.5 15h4.5" />
     <div v-if="error" class="banner bad" data-testid="community-error">{{ error }}</div>
-    <div v-if="heat?.on" class="card heat" data-testid="my-heat">
+    <div v-if="heat" class="card heat" data-testid="my-heat">
       <b>🔥 {{ t('fd.ht.title') }}</b>
-      <p class="small muted">{{ t('fd.ht.sub', { days: heat.days }) }}<template v-if="heat.far"> {{ t('fd.ht.far_sub') }}</template></p>
-      <p v-if="heat.far && !heat.far_ok" class="small off" data-testid="my-heat-off">{{ t('fd.ht.off_hint') }} <router-link to="/me/privacy">{{ t('fd.ht.off_go') }}</router-link></p>
+      <p class="small muted">{{ t('fd.ht.sub', { days: heat.days }) }} {{ t('fd.ht.far_sub') }}</p>
+      <p v-if="!heat.far_ok" class="small off" data-testid="my-heat-off">{{ t('fd.ht.off_hint') }} <router-link to="/me/privacy">{{ t('fd.ht.off_go') }}</router-link></p>
       <p v-if="!heat.posts.length" class="small muted" data-testid="my-heat-none">{{ t('fd.ht.none') }}</p>
       <router-link v-for="p in heat.posts" :key="p.id" :to="'/p/' + p.id" class="hp" data-testid="my-heat-post" :data-id="p.id" :data-heat="p.heat">
         <img v-small="80" v-if="p.thumb" :src="p.thumb" alt="" />
         <span class="tx"><span class="bd">{{ p.body }}</span><small class="muted">{{ day(p.at) }} · {{ t('fd.ht.nums', { likes: p.likes, comments: p.comments }) }}</small>
-          <template v-if="heat.far">
-            <small class="rc" :class="{ far: (p.city_n ?? 0) > 0 || p.all }" data-testid="my-heat-reach" :data-tier="p.tier ?? 0" :data-cities="p.city_n ?? 0">{{ reachWords(p).where }}</small>
-            <small v-if="reachWords(p).note" class="rn" :class="{ stay: !!p.stay }" data-testid="my-heat-note" :data-stay="p.stay || undefined">{{ reachWords(p).note }}</small>
-          </template></span>
+          <small class="rc" :class="{ far: (p.city_n ?? 0) > 0 || p.all || p.world }" data-testid="my-heat-reach" :data-tier="p.tier ?? 0" :data-cities="p.city_n ?? 0">{{ reachWords(p).where }}</small>
+          <small v-if="reachWords(p).note" class="rn" :class="{ stay: !!p.stay || !!p.back }" data-testid="my-heat-note" :data-stay="p.stay || undefined" :data-back="p.back ? '1' : undefined">{{ reachWords(p).note }}</small>
+          <small v-if="p.vs || p.people" class="vs" :class="p.vs" data-testid="my-heat-vs" :data-vs="p.vs || undefined"><template v-if="p.vs">{{ t('fd.ht.vs.' + p.vs) }}</template><template v-if="p.vs && p.people"> · </template><template v-if="p.people">{{ t('fd.ht.people', { n: p.people }) }}</template></small>
+          <small v-if="madeOf(p)" class="mo muted" data-testid="my-heat-lines">{{ madeOf(p) }}</small></span>
         <b class="n">{{ t('fd.ht.heat', { n: p.heat }) }}</b>
       </router-link>
     </div>
@@ -110,6 +115,10 @@ async function send(a: ModAction) {
 .hp .rc.far { color: #b3401f; font-weight: 600; }
 .hp .rn { color: var(--muted); }
 .hp .rn.stay { color: #b7791f; }
+.hp .vs { color: #6f5a4b; }
+.hp .vs.more { color: #2f7d4f; }
+.hp .mo { overflow-wrap: anywhere; }
+.hp { align-items: flex-start; }
 .heat .off { color: #b7791f; }
 .heat .off a { color: var(--red); font-weight: 600; }
 .hp .n { color: #c0561b; white-space: nowrap; font-variant-numeric: tabular-nums; font-size: 14px; }

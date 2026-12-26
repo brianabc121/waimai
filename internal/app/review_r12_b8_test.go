@@ -124,26 +124,29 @@ func TestReviewR12B8ApplicationNeedsAPhone(t *testing.T) {
 	}
 }
 
-// B28a…B32-9: a post is pushed further by hand only while posts go further.
-func TestReviewR12B8PushedFurtherOnlyWhileOn(t *testing.T) {
+// B28a…B32-9 was "a post is pushed further by hand only while posts go
+// further": the switch it guarded is gone (brian, 2026-12-26), posts always
+// go further, so the platform's hand always takes one where it says, and
+// the record says so.
+func TestReviewR12B8PushedFurtherByHand(t *testing.T) {
 	need(t)
 	ctx, a := context.Background(), testApp
 	_, s, writer := heatCity(t)
-	for _, mode := range []string{"off", "watch"} {
-		reachOn(t, func(r *app.HeatRules) { r.Mode = mode })
-		post, err := customerPost(t, writer, s, "排队三小时的烧鹅 "+word("r"))
-		noErr(t, err)
-		wantCode(t, a.SetPostReach(ctx, adminActor(t), post.ID, app.ReachIn{Do: "manual", Km: 300, Days: 3}), "HEAT_OFF")
-		if l := heatLogs(t, post.ID); len(l) != 0 {
-			t.Fatalf("%s: written down as done: %v", mode, l)
-		}
-		// keeping one where it is works whatever the heat is
-		noErr(t, a.SetPostReach(ctx, adminActor(t), post.ID, app.ReachIn{Do: "local", Note: "只在本城"}))
-	}
 	reachOn(t, nil)
 	post, err := customerPost(t, writer, s, "排队三小时的烧鹅 "+word("r"))
 	noErr(t, err)
 	noErr(t, a.SetPostReach(ctx, adminActor(t), post.ID, app.ReachIn{Do: "manual", Km: 300, Days: 3}))
+	if r := reachOf(t, post.ID); r.km != 300 {
+		t.Fatalf("pushed 300 km by hand: %+v", r)
+	}
+	if l := heatLogs(t, post.ID); len(l) == 0 {
+		t.Fatal("pushed by hand, nothing written down")
+	}
+	// keeping one where it is works as well
+	noErr(t, a.SetPostReach(ctx, adminActor(t), post.ID, app.ReachIn{Do: "local", Note: "只在本城"}))
+	if r := reachOf(t, post.ID); r.km != 0 {
+		t.Fatalf("kept in its city: %+v", r)
+	}
 }
 
 // B28a…B32-11: the search engines that take IndexNow hear of a meetup that

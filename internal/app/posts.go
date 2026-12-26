@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/jackc/pgx/v5"
@@ -122,6 +123,10 @@ type FeedPost struct {
 	Likes      int         `json:"likes"`
 	Comments   int         `json:"comment_count"`
 	Liked      bool        `json:"liked,omitempty"`
+	// Saves: how many customers kept it (收藏); Saved: the reader did
+	// (post_saves.go)
+	Saves int  `json:"saves"`
+	Saved bool `json:"saved,omitempty"`
 	// Likers are the first names of those who liked it
 	Likers []string `json:"likers"`
 	// Shown are the comments shown under it; Folded counts those the store folded
@@ -145,6 +150,9 @@ type FeedPost struct {
 	// Heat: its heat in the plaza, for its store's list (PLAZA_HEAT_DESIGN
 	// §8), and in the plaza on a hot post's card (§7.1)
 	Heat int `json:"heat,omitempty"`
+	// Rising: where the number shows, it is half as much again as some
+	// hours ago (the small arrow, docs/PLAZA_RECO_DESIGN.md RC32)
+	Rising bool `json:"rising,omitempty"`
 	// Reach: how far it is read and what each city saw of it, and
 	// HeatAction: what the platform decided about that, for its store's list (§8)
 	Reach      *PostReach  `json:"reach,omitempty"`
@@ -887,8 +895,10 @@ type postRow struct {
 	// by whose doing (PLAZA_HEAT_DESIGN §6); far: past the circle of the
 	// city it is read in
 	heatNow, heatTier, reachKm int
-	reachMode                  string
-	far                        bool
+	// heatPrev: its heat three to six hours ago
+	heatPrev  int
+	reachMode string
+	far       bool
 	// mix: in "推荐" because the reader follows who wrote it (FOLLOW_DESIGN
 	// GS39), wherever it was written
 	mix bool
@@ -903,7 +913,7 @@ type tagItem struct {
 const postCols = `p.id, p.author, coalesce(p.branch_id, 0), coalesce(p.brand_id, 0), coalesce(p.customer_id, 0), p.body, p.lang, p.media, p.cards,
 	p.status, p.pinned_at IS NOT NULL, p.comments_on, p.publish_at, p.edited_at IS NOT NULL, p.likes, p.comments, p.template, p.held,
 	coalesce(p.plaza_id, 0), p.plaza, p.topic, coalesce(p.tag_brand_id, 0), p.tag_items, p.created_at, p.lat, p.lng, p.area, p.audience,
-	p.heat, p.heat_tier, p.reach_km, p.reach_mode, p.ops_src`
+	p.heat, p.heat_tier, p.reach_km, p.reach_mode, p.ops_src, p.heat_prev`
 
 func scanPost(row pgx.CollectableRow) (*postRow, error) {
 	var p postRow
@@ -911,7 +921,7 @@ func scanPost(row pgx.CollectableRow) (*postRow, error) {
 	if err := row.Scan(&p.ID, &p.Author.Kind, &p.branchID, &p.brandID, &p.customerID, &p.Body, &p.Lang, &media, &cards,
 		&p.Status, &p.Pinned, &p.CommentsOn, &p.At, &p.Edited, &p.Likes, &p.Comments, &p.Template, &p.held,
 		&p.PlazaID, &p.Plaza, &p.Topic, &p.tagBrandID, &items, &p.createdAt, &p.lat, &p.lng, &p.area, &p.Audience,
-		&p.heatNow, &p.heatTier, &p.reachKm, &p.reachMode, &src); err != nil {
+		&p.heatNow, &p.heatTier, &p.reachKm, &p.reachMode, &src, &p.heatPrev); err != nil {
 		return nil, err
 	}
 	if src != nil {
@@ -1033,6 +1043,21 @@ func (a *App) dressPosts(ctx context.Context, v PostViewer, ps []*postRow, allCo
 			liked[id] = true
 		}
 	}
+	// 收藏: how many kept each post, and whether the reader did
+	saves, saved := map[int64]int{}, map[int64]bool{}
+	if err := rowsEach(ctx, a.DB, `SELECT p.id, p.saves, $1::bigint <> 0 AND EXISTS (SELECT 1 FROM post_saves s WHERE s.post_id = p.id AND s.customer_id = $1)
+		FROM posts p WHERE p.id = ANY($2) AND (p.saves > 0)`, []any{v.CustomerID, ids}, func(r pgx.Rows) error {
+		var id int64
+		var n int
+		var mine bool
+		if err := r.Scan(&id, &n, &mine); err != nil {
+			return err
+		}
+		saves[id], saved[id] = n, mine
+		return nil
+	}); err != nil {
+		return err
+	}
 	// whom of the writers the reader follows: people, and stores by the
 	// brand or its head office brand
 	followedPeople, followedBrands := map[int64]bool{}, map[int64]bool{}
@@ -1097,6 +1122,7 @@ func (a *App) dressPosts(ctx context.Context, v PostViewer, ps []*postRow, allCo
 			}
 		}
 		p.Liked = liked[p.ID]
+		p.Saves, p.Saved = saves[p.ID], saved[p.ID]
 		p.Followed = p.customerID != 0 && followedPeople[p.customerID] || p.customerID == 0 && followedBrands[p.brandID]
 		p.Likers = likers[p.ID]
 		if p.Likers == nil {
@@ -1439,8 +1465,6 @@ type StorePostList struct {
 	AIWrite bool `json:"ai_write"`
 	// Reach: where its posts show in the plaza (PLAZA_RADIUS_DESIGN §12)
 	Reach *PlazaReach `json:"reach"`
-	// Heat: the platform works out the heat of posts in the plaza (PLAZA_HEAT_DESIGN §8)
-	Heat bool `json:"heat"`
 	// Fans: who follows the store, and how many came since it last looked
 	// (docs/FOLLOW_DESIGN.md GS63, GS75)
 	Fans *StoreFansNote `json:"fans"`
@@ -1588,11 +1612,10 @@ func (a *App) StorePosts(ctx context.Context, branchID, brandID int64, status st
 	if err != nil {
 		return nil, err
 	}
-	heats, on, err := a.postHeats(ctx, ids)
+	heats, err := a.postHeats(ctx, ids)
 	if err != nil {
 		return nil, err
 	}
-	out.Heat = on
 	for i := range out.Posts {
 		out.Posts[i].Stats = stats[out.Posts[i].ID]
 		out.Posts[i].Heat = heats[out.Posts[i].ID]
@@ -1746,6 +1769,21 @@ func (in *CommentIn) clean() error {
 	return nil
 }
 
+// commentChars counts the letters and digits of a comment, up to a hundred:
+// one of fewer than five, or of emoji and marks only, is worth less to the
+// post's heat (docs/PLAZA_RECO_DESIGN.md §7.1).
+func commentChars(body string) int {
+	n := 0
+	for _, r := range body {
+		if unicode.IsLetter(r) || unicode.IsDigit(r) {
+			if n++; n >= 100 {
+				break
+			}
+		}
+	}
+	return n
+}
+
 // replyPlace finds where an answer goes: under the comment at the top of
 // its thread (one level only), naming the one answered.
 func replyPlace(ctx context.Context, tx pgx.Tx, postID, replyTo int64) (parent, to *int64, who *int64, err error) {
@@ -1890,8 +1928,9 @@ func (a *App) AddComment(ctx context.Context, customerID, postID int64, in Comme
 		case a.aiReviewOn(rules):
 			status = "checking"
 		}
-		if err := tx.QueryRow(ctx, `INSERT INTO post_comments (post_id, parent_id, reply_to, author, customer_id, body, lang, status, held, same_key)
-			VALUES ($1,$2,$3,'customer',$4,$5,$6,$7,$8,$9) RETURNING id`, postID, parent, to, customerID, in.Body, in.Lang, status, held, key).Scan(&out.ID); err != nil {
+		if err := tx.QueryRow(ctx, `INSERT INTO post_comments (post_id, parent_id, reply_to, author, customer_id, body, lang, status, held, same_key, chars)
+			VALUES ($1,$2,$3,'customer',$4,$5,$6,$7,$8,$9,$10) RETURNING id`, postID, parent, to, customerID, in.Body, in.Lang, status, held, key,
+			commentChars(in.Body)).Scan(&out.ID); err != nil {
 			return err
 		}
 		out.Status = status
@@ -2075,8 +2114,9 @@ func (a *App) StoreComment(ctx context.Context, branchID, userID, postID int64, 
 		if err != nil {
 			return err
 		}
-		if err := tx.QueryRow(ctx, `INSERT INTO post_comments (post_id, parent_id, reply_to, author, brand_id, by_user_id, body, lang, status)
-			VALUES ($1,$2,$3,'brand',$4,nullif($5,0),$6,$7,'published') RETURNING id`, postID, parent, to, brandID, userID, in.Body, in.Lang).
+		if err := tx.QueryRow(ctx, `INSERT INTO post_comments (post_id, parent_id, reply_to, author, brand_id, by_user_id, body, lang, status, chars)
+			VALUES ($1,$2,$3,'brand',$4,nullif($5,0),$6,$7,'published',$8) RETURNING id`, postID, parent, to, brandID, userID, in.Body, in.Lang,
+			commentChars(in.Body)).
 			Scan(&out.ID); err != nil {
 			return err
 		}

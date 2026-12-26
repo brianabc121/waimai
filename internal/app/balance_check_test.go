@@ -3492,3 +3492,390 @@ func TestBalanceSampleTgChain(t *testing.T) {
 	}
 	walletClean(t)
 }
+
+// B-S100 (docs/LISTING_ADS_DESIGN.md §8.1, §13.2, TG92): a merchant's hour
+// of clicks in the mall and on its homes is one tg_charge: the mall 4.17 +
+// 3.68 + 4.17 + 4.17 + 4.66 = 20.85, the homes 4.77 × 3 = 14.31, together
+// 35.16 (tg_balance −35.16, tg_spent +35.16); the clicks of each channel
+// add up to their part, of the one journal.
+func TestBalanceSampleTgListing(t *testing.T) {
+	tgAdsOn(t)
+	ctx, a := context.Background(), testApp
+	_, err := a.SetTgChannel(ctx, adminActor(t), "PH", "homes", true)
+	noErr(t, err)
+	t.Cleanup(func() { _, _ = testApp.SetTgChannel(context.Background(), adminActor(t), "PH", "homes", false) })
+	s := tgShopAt(t, tgSpot(), 100, nil)
+	s.fund(t, 100000)
+	s.tg(t, "B-S100 1,000.00", tgAccts{Balance: 100000, Paid: -100000})
+	s.bid(t, 500, 30000)
+	// its homes plan (the Philippines: ₱2.00 a click the least, ₱50.00 a day)
+	_, err = a.SaveTgChannelPlan(ctx, s.owner, s.branchID, "homes", s.brand, app.TgChannelPlanInput{Active: true, DailyBudget: 30000,
+		Bids: map[string]int64{"homes_rent": 600}})
+	noErr(t, err)
+	var homes int64
+	noErr(t, a.DB.QueryRow(ctx, `SELECT id FROM tg_plans WHERE brand_id = $1 AND channel = 'homes'`, s.brand).Scan(&homes))
+	if homes == s.plan {
+		t.Fatal("B-S100 the homes plan is the mall's")
+	}
+	for _, p := range []int64{417, 368, 417, 417, 466} {
+		if r := tgClick(t, s.token(p, 500, 0), app.TgClickInput{}); !r.Charged {
+			t.Fatalf("B-S100 a click in the mall at %d: %+v", p, r)
+		}
+	}
+	house := int64(seq.Add(1)) + 1e9
+	for range 3 {
+		tok := a.TgTokenForTest(app.TgCardForTest{Plan: homes, Merchant: s.merchantID, Branch: s.branchID, Brand: s.brand, Currency: "PHP",
+			Slot: 2, Bid: 600, Floor: 200, Price: 477, Q: 125, Kind: "homes_rent", Ch: "homes", Tk: "house", Ti: house})
+		if r := tgClick(t, tok, app.TgClickInput{}); !r.Charged {
+			t.Fatalf("B-S100 a click on the home: %+v", r)
+		}
+	}
+	s.tg(t, "B-S100 eight clicks, not booked", tgAccts{Balance: 100000, Paid: -100000})
+	tgBookHour(t, s.merchantID)
+	s.tg(t, "B-S100 the hour", tgAccts{Balance: 96484, Paid: -100000, Spent: 3516})
+	lines := tgJournals(t, s.merchantID)
+	if len(lines) != 2 || lines[1].Kind != "tg_charge" || lines[1].Balance != -3516 || lines[1].Other != "tg_spent" || lines[1].OtherBy != 3516 ||
+		lines[1].Note != "8 次点击" {
+		t.Fatalf("B-S100 the hour's journal: %+v", lines)
+	}
+	var mall, onHomes, journals int64
+	noErr(t, a.DB.QueryRow(ctx, `SELECT COALESCE(sum(price) FILTER (WHERE channel = 'mall'), 0), COALESCE(sum(price) FILTER (WHERE channel = 'homes'), 0),
+		count(DISTINCT journal_id) FROM tg_clicks WHERE merchant_id = $1`, s.merchantID).Scan(&mall, &onHomes, &journals))
+	if mall != 2085 || onHomes != 1431 || journals != 1 {
+		t.Fatalf("B-S100 the clicks: the mall %d, the homes %d, in %d journals; hand-worked 20.85 and 14.31 in one", mall, onHomes, journals)
+	}
+	walletClean(t)
+}
+
+// B-S103 (W80, W83, W84; docs/LISTING_ADS_DESIGN.md §8.2, TG93–TG96): a
+// person's 推广金 is paid first and booked only when the platform finds the
+// money; a photo is of one transfer; what the platform takes back says why;
+// it goes back only to the account of the transfer confirmed last.
+//
+//	the person sends in 200.00 from GCash …2468 with its photo: nothing booked
+//	the platform confirms it: tgc_balance 200.00, tgc_paid −200.00
+//	the same photo again, or the same picture uploaded again: refused
+//	a second one, 500.00 said, 480.00 arrived: confirmed at 480.00 with why:
+//	  tgc_balance 200.00 + 480.00 = 680.00, tgc_paid −680.00
+//	the second one did not arrive after all: taken back, with why:
+//	  tgc_balance 680.00 − 480.00 = 200.00, tgc_paid −200.00
+//	a third, 150.00 from Maya …1357, confirmed:
+//	  tgc_balance 200.00 + 150.00 = 350.00, tgc_paid −350.00
+//	350.01 asked back: refused, 350.00 at most
+//	all of it asked back: 350.00, to …1357 (the transfer confirmed last);
+//	  nothing booked until it is sent; sent (GC-5521): tgc_balance 0, tgc_out 350.00
+//	the transfer came back to the platform: the payment back taken back:
+//	  tgc_balance 350.00, tgc_out 0
+//	each step: tgc_balance + tgc_paid + tgc_spent + tgc_out = 0 (at the end
+//	350.00 − 350.00 + 0 + 0 = 0); the person has no other account
+func TestBalanceSampleTgcTopups(t *testing.T) {
+	ctx, a := context.Background(), testApp
+	admin := adminActor(t)
+	me, _ := customer(t)
+	acc := feePayAccount(t)
+	day := time.Now().In(time.FixedZone("PHT", 8*3600)).Format("2006-01-02")
+	at := time.Now().Add(-time.Hour)
+
+	pic := shotJPEG(t)
+	in := app.TgcTopupInput{Amount: 20000, AccountID: acc.ID, PaidAt: &at, RefTail: "8173", Payer: "GCash 0917 555 2468",
+		ProofID: tgcShot(t, me, pic)}
+	p1, err := a.SubmitTgcTopup(ctx, me, uniq("tgc"), in)
+	noErr(t, err)
+	tgc(t, "B-S103 200.00 sent in", me, tgcAccts{})
+	p1, err = a.ConfirmTgcTopup(ctx, admin, p1.ID, 0, "", uniq("c"))
+	noErr(t, err)
+	if p1.Status != "confirmed" || p1.Confirmed == nil || *p1.Confirmed != 20000 || p1.PayerTail != "2468" {
+		t.Fatalf("B-S103 confirmed: %+v", p1)
+	}
+	tgc(t, "B-S103 200.00 confirmed", me, tgcAccts{Balance: 20000, Paid: -20000})
+	_, err = a.ConfirmTgcTopup(ctx, admin, p1.ID, 0, "", uniq("c"))
+	wantCode(t, err, "TG_TOPUP_DECIDED")
+	_, err = a.SubmitTgcTopup(ctx, me, uniq("tgc"), in)
+	wantCode(t, err, "TG_SHOT_USED")
+	again := in
+	again.ProofID = tgcShot(t, me, pic)
+	_, err = a.SubmitTgcTopup(ctx, me, uniq("tgc"), again)
+	wantCode(t, err, "TG_SHOT_USED")
+
+	// what arrived, not what was said
+	p2 := tgcSay(t, me, acc.ID, 50000, "9041")
+	_, err = a.ConfirmTgcTopup(ctx, admin, p2.ID, 48000, "", uniq("c"))
+	wantCode(t, err, "VALIDATION")
+	p2, err = a.ConfirmTgcTopup(ctx, admin, p2.ID, 48000, "到账少了 20.00 手续费", uniq("c"))
+	noErr(t, err)
+	tgc(t, "B-S103 480.00 confirmed", me, tgcAccts{Balance: 68000, Paid: -68000})
+	_, err = a.RevokeTgcTopup(ctx, admin, p2.ID, "", uniq("v"))
+	wantCode(t, err, "VALIDATION")
+	p2, err = a.RevokeTgcTopup(ctx, admin, p2.ID, "其实没到账，GCash 退回了", uniq("v"))
+	noErr(t, err)
+	if p2.Status != "revoked" || p2.RevokeNote != "其实没到账，GCash 退回了" {
+		t.Fatalf("B-S103 taken back: %+v", p2)
+	}
+	tgc(t, "B-S103 480.00 taken back", me, tgcAccts{Balance: 20000, Paid: -20000})
+	p3, err := a.SubmitTgcTopup(ctx, me, uniq("tgc"), app.TgcTopupInput{Amount: 15000, AccountID: acc.ID, PaidAt: &at, RefTail: "6620",
+		Payer: "Maya 0918-777-1357", ProofID: tgcShot(t, me, nil)})
+	noErr(t, err)
+	p3, err = a.ConfirmTgcTopup(ctx, admin, p3.ID, 0, "", uniq("c"))
+	noErr(t, err)
+	tgc(t, "B-S103 150.00 confirmed", me, tgcAccts{Balance: 35000, Paid: -35000})
+
+	// asked back: never more than it holds, to the account paid from last,
+	// booked when it is sent
+	_, err = a.AskTgcRefund(ctx, me, uniq("f"), app.TgcRefundAsk{Currency: "PHP", Amount: 35001})
+	if most := mostOf(t, err, "TG_SHORT"); most != 35000 {
+		t.Fatalf("B-S103 at most %d paid back, hand-worked 350.00", most)
+	}
+	f, err := a.AskTgcRefund(ctx, me, uniq("f"), app.TgcRefundAsk{Currency: "PHP"})
+	noErr(t, err)
+	if f.Amount != 35000 || f.TopupID != p3.ID || f.PayerTail != "1357" || f.Status != "asked" {
+		t.Fatalf("B-S103 asked back: %+v; hand-worked 350.00 to …1357", f)
+	}
+	_, err = a.AskTgcRefund(ctx, me, uniq("f"), app.TgcRefundAsk{Currency: "PHP", Amount: 100})
+	wantCode(t, err, "TG_REFUND_WAITING")
+	tgc(t, "B-S103 350.00 asked back", me, tgcAccts{Balance: 35000, Paid: -35000})
+	key := uniq("p")
+	f, err = a.PayTgcRefund(ctx, admin, f.ID, app.TgRefundPay{PaidOn: day, TransferRef: "GC-5521"}, key)
+	noErr(t, err)
+	if f.Status != "paid" || f.Paid == nil || *f.Paid != 35000 || f.TransferRef != "GC-5521" {
+		t.Fatalf("B-S103 paid back: %+v", f)
+	}
+	tgc(t, "B-S103 350.00 paid back", me, tgcAccts{Paid: -35000, Out: 35000})
+	same, err := a.PayTgcRefund(ctx, admin, f.ID, app.TgRefundPay{PaidOn: day, TransferRef: "GC-5521"}, key)
+	noErr(t, err)
+	if same.ID != f.ID {
+		t.Fatalf("B-S103 the same key paid back another: %+v", same)
+	}
+	tgc(t, "B-S103 the same key again", me, tgcAccts{Paid: -35000, Out: 35000})
+	_, err = a.RevokeTgcRefund(ctx, admin, f.ID, "转账被退回，钱没出去", uniq("v"))
+	noErr(t, err)
+	tgc(t, "B-S103 the payment back taken back", me, tgcAccts{Balance: 35000, Paid: -35000})
+
+	want := []tgBookLine{
+		{"tgc_pay", fmt.Sprintf("tgc_pay:%d", p1.ID), 20000, "tgc_paid", -20000, 20000, "转账到账"},
+		{"tgc_pay", fmt.Sprintf("tgc_pay:%d", p2.ID), 48000, "tgc_paid", -48000, 68000, "到账少了 20.00 手续费"},
+		{"tgc_pay_revoke", fmt.Sprintf("tgc_pay_revoke:%d", p2.ID), -48000, "tgc_paid", 48000, 20000, "其实没到账，GCash 退回了"},
+		{"tgc_pay", fmt.Sprintf("tgc_pay:%d", p3.ID), 15000, "tgc_paid", -15000, 35000, "转账到账"},
+		{"tgc_refund", fmt.Sprintf("tgc_refund:%d", f.ID), -35000, "tgc_out", 35000, 0, "GC-5521"},
+		{"tgc_refund_revoke", fmt.Sprintf("tgc_refund_revoke:%d", f.ID), 35000, "tgc_out", -35000, 35000, "转账被退回，钱没出去"},
+	}
+	if got := tgcJournals(t, me); !slices.Equal(got, want) {
+		t.Fatalf("B-S103 the person's 推广金:\n got %+v\nwant %+v", got, want)
+	}
+	// the person has no other account, and the journals are of no store (W84)
+	var others, stores int
+	noErr(t, a.DB.QueryRow(ctx, `SELECT (SELECT count(*) FROM wallet_accounts WHERE customer_id = $1 AND NOT starts_with(kind, 'tgc_')),
+		(SELECT count(*) FROM wallet_journals j WHERE starts_with(j.kind, 'tgc_') AND (j.branch_id IS NOT NULL OR j.merchant_id IS NOT NULL))`, me).
+		Scan(&others, &stores))
+	if others != 0 || stores != 0 {
+		t.Fatalf("B-S103 %d other accounts, %d journals at a store", others, stores)
+	}
+	walletClean(t)
+}
+
+// B-S102 (W83; docs/LISTING_ADS_DESIGN.md TG94): a photo of a transfer is
+// of one transfer in the three books together (服务费付款、商家推广金、
+// 个人推广金), the same picture uploaded again too.
+//
+//	a merchant's top-up of 1,000.00 with photo X, confirmed: tg_balance 1,000.00
+//	a person uploads the same picture X for a top-up of 1,000.00: refused
+//	  TG_SHOT_USED, no journal; the person's 推广金 0, 0, 0, 0
+//	a person's top-up of 300.00 with photo Y, confirmed: tgc_balance 300.00
+//	the merchant uploads Y: for the fees refused (VALIDATION), for the
+//	  推广金 refused (TG_PROOF_USED); the merchant's 推广金 stays 1,000.00
+func TestBalanceSampleTgShotOnce(t *testing.T) {
+	s := plainFeeStore(t, nil)
+	ctx, a := context.Background(), testApp
+	admin := adminActor(t)
+	owner := hireOwner(t, s.store)
+	acc := feePayAccount(t)
+	at := time.Now().Add(-time.Hour)
+	me, _ := customer(t)
+
+	x := shotJPEG(t)
+	merchantShot := func(pic []byte) int64 {
+		id, err := a.AddFeeFile(ctx, "proof", s.branchID, owner.ID, app.Upload{Data: pic, By: app.UploadActor{Type: "staff", ID: owner.ID}})
+		noErr(t, err)
+		return id
+	}
+	mp, err := a.SubmitTgTopup(ctx, owner, s.branchID, uniq("tg"), app.TgTopupInput{Amount: 100000, AccountID: acc.ID, PaidAt: &at,
+		RefTail: "4410", ProofID: merchantShot(x)})
+	noErr(t, err)
+	_, err = a.ConfirmTgTopup(ctx, admin, mp.ID, 0, "", uniq("c"))
+	noErr(t, err)
+	s.tg(t, "B-S102 the merchant's 1,000.00", tgAccts{Balance: 100000, Paid: -100000})
+	_, err = a.SubmitTgcTopup(ctx, me, uniq("tgc"), app.TgcTopupInput{Amount: 100000, AccountID: acc.ID, PaidAt: &at, RefTail: "4410",
+		Payer: "GCash 0917 555 2468", ProofID: tgcShot(t, me, x)})
+	wantCode(t, err, "TG_SHOT_USED")
+	tgc(t, "B-S102 refused", me, tgcAccts{})
+	if lines := tgcJournals(t, me); len(lines) != 0 {
+		t.Fatalf("B-S102 journals: %+v", lines)
+	}
+
+	y := shotJPEG(t)
+	p, err := a.SubmitTgcTopup(ctx, me, uniq("tgc"), app.TgcTopupInput{Amount: 30000, AccountID: acc.ID, PaidAt: &at, RefTail: "7702",
+		Payer: "GCash 0917 555 2468", ProofID: tgcShot(t, me, y)})
+	noErr(t, err)
+	_, err = a.ConfirmTgcTopup(ctx, admin, p.ID, 0, "", uniq("c"))
+	noErr(t, err)
+	tgc(t, "B-S102 the person's 300.00", me, tgcAccts{Balance: 30000, Paid: -30000})
+	_, err = a.SubmitFeePayment(ctx, owner, s.branchID, uniq("pay"), app.FeePayInput{Amount: 30000, AccountID: acc.ID, PaidAt: &at,
+		RefTail: "7702", ProofID: merchantShot(y)})
+	wantCode(t, err, "VALIDATION")
+	_, err = a.SubmitTgTopup(ctx, owner, s.branchID, uniq("tg"), app.TgTopupInput{Amount: 30000, AccountID: acc.ID, PaidAt: &at,
+		RefTail: "7702", ProofID: merchantShot(y)})
+	wantCode(t, err, "TG_PROOF_USED")
+	// it was the photo: with a picture of its own the same payment is sent in
+	fp, err := a.SubmitFeePayment(ctx, owner, s.branchID, uniq("pay"), app.FeePayInput{Amount: 30000, AccountID: acc.ID, PaidAt: &at,
+		RefTail: "7702", ProofID: merchantShot(shotJPEG(t))})
+	noErr(t, err)
+	if fp.Status != "submitted" {
+		t.Fatalf("B-S102 the fees with a photo of its own: %+v", fp)
+	}
+	s.tg(t, "B-S102 the merchant's stays", tgAccts{Balance: 100000, Paid: -100000})
+	walletClean(t)
+}
+
+// B-S99 (W80–W82; docs/LISTING_ADS_DESIGN.md §8.2, TG89–TG96): a person's
+// 推广金 all the way round, with 推一推 on their fridge.
+//
+//	a transfer of 200.00 confirmed: tgc_balance 200.00, tgc_paid −200.00
+//	three paid clicks in an hour, 0.62 + 0.55 + 0.80 = 1.97: nothing booked
+//	  yet (what may be spent 200.00 − 1.97 = 198.03)
+//	the hour's one tgc_charge: tgc_balance 200.00 − 1.97 = 198.03, tgc_spent 1.97
+//	the 0.80 one appealed and let through (tgc_click_back):
+//	  tgc_balance 198.03 + 0.80 = 198.83, tgc_spent 1.97 − 0.80 = 1.17
+//	all of it asked back (the 推一推 stops), paid to the GCash it came from:
+//	  tgc_balance 0, tgc_out 198.83
+//	each step the four add up to 0: at the end 0 − 200.00 + 1.17 + 198.83 = 0
+func TestBalanceSampleTgcBoost(t *testing.T) {
+	ctx, a := context.Background(), testApp
+	admin := adminActor(t)
+	m := tgMarket(t)
+	amy := m.seller(t)
+	tgcFunded(t, amy, 20000)
+	tgc(t, "B-S99 200.00", amy, tgcAccts{Balance: 20000, Paid: -20000})
+	fridge := m.tgThing(t, amy, "冰箱 "+word(""), 1)
+	b, err := a.StartTgBoost(ctx, amy, uniq("b"), app.TgBoostInput{TargetKind: "market", Ref: fmt.Sprint(fridge), Daily: 2000, Days: 3, Bid: 80})
+	noErr(t, err)
+	for _, p := range []int64{62, 55, 80} {
+		if r := tgClick(t, tgcToken(b, amy, 80, p), app.TgClickInput{}); !r.Charged {
+			t.Fatalf("B-S99 a click at %d: %+v", p, r)
+		}
+	}
+	tgc(t, "B-S99 three clicks, not booked", amy, tgcAccts{Balance: 20000, Paid: -20000})
+	offer, err := a.TgBoostOfferOf(ctx, amy, "market", fmt.Sprint(fridge))
+	noErr(t, err)
+	if offer.Available != 19803 {
+		t.Fatalf("B-S99 may spend %d, hand-worked 198.03", offer.Available)
+	}
+	tgcBookHour(t, amy)
+	tgc(t, "B-S99 the hour", amy, tgcAccts{Balance: 19803, Paid: -20000, Spent: 197})
+	lines := tgcJournals(t, amy)
+	if last := lines[len(lines)-1]; len(lines) != 2 || last.Kind != "tgc_charge" || last.Balance != -197 || last.Other != "tgc_spent" ||
+		last.OtherBy != 197 || last.After != 19803 || last.Note != "3 次点击" {
+		t.Fatalf("B-S99 the hour's journal: %+v", lines)
+	}
+	// the 0.80 one appealed, let through
+	clicks, err := a.MyTgcClicks(ctx, amy, b.ID, 0)
+	noErr(t, err)
+	var click int64
+	for _, c := range clicks.Clicks {
+		if c.Price == 80 && c.Booked && c.CanAppeal {
+			click = c.ID
+		}
+	}
+	if len(clicks.Clicks) != 3 || click == 0 {
+		t.Fatalf("B-S99 the clicks: %+v", clicks.Clicks)
+	}
+	_, err = a.AppealTgcClick(ctx, amy, click, "同一个人连着点了两次")
+	noErr(t, err)
+	_, err = a.AppealTgcClick(ctx, amy, click, "再申诉一次")
+	wantCode(t, err, "TG_APPEALED")
+	appeals, err := a.AdminTgcAppeals(ctx, "asked")
+	noErr(t, err)
+	var appeal int64
+	for _, x := range appeals {
+		if x.ClickID == click {
+			appeal = x.ID
+		}
+	}
+	if appeal == 0 {
+		t.Fatal("B-S99 the platform does not see the appeal")
+	}
+	back, err := a.DecideTgcAppeal(ctx, admin, appeal, true, "", uniq("d"))
+	noErr(t, err)
+	if back.BackedAt == nil || back.Appeal == nil || back.Appeal.Status != "backed" {
+		t.Fatalf("B-S99 let through: %+v %+v", back, back.Appeal)
+	}
+	tgc(t, "B-S99 given back", amy, tgcAccts{Balance: 19883, Paid: -20000, Spent: 117})
+	lines = tgcJournals(t, amy)
+	if last := lines[len(lines)-1]; len(lines) != 3 || last.Kind != "tgc_click_back" || last.Balance != 80 || last.Other != "tgc_spent" ||
+		last.OtherBy != -80 || last.After != 19883 {
+		t.Fatalf("B-S99 the click given back: %+v", lines)
+	}
+	// all of it back
+	f, err := a.AskTgcRefund(ctx, amy, uniq("f"), app.TgcRefundAsk{Currency: "PHP"})
+	noErr(t, err)
+	if f.Amount != 19883 || f.PayerTail != "2468" {
+		t.Fatalf("B-S99 asked back: %+v", f)
+	}
+	stopped, err := a.MyTgBoosts(ctx, amy, 0)
+	noErr(t, err)
+	if stopped.Boosts[0].Status != "stopped" || stopped.Boosts[0].StoppedBy != "refund" {
+		t.Fatalf("B-S99 the 推一推 once the money is asked back: %+v", stopped.Boosts[0])
+	}
+	day := time.Now().In(time.FixedZone("PHT", 8*3600)).Format("2006-01-02")
+	_, err = a.PayTgcRefund(ctx, admin, f.ID, app.TgRefundPay{PaidOn: day, TransferRef: "GC-6630"}, uniq("p"))
+	noErr(t, err)
+	tgc(t, "B-S99 paid back", amy, tgcAccts{Balance: 0, Paid: -20000, Spent: 117, Out: 19883})
+	walletClean(t)
+}
+
+// B-S101 (W80, W83; docs/LISTING_ADS_DESIGN.md §9.4): what was spent cannot
+// be taken back.
+//
+//	500.00 confirmed: tgc_balance 500.00
+//	two clicks of 60.20 booked: 500.00 − 120.40 = 379.60, tgc_spent 120.40
+//	the photo was false, the platform takes the 500.00 back: refused
+//	  (TG_REVOKE_SHORT: 379.60 at most), nothing booked
+//	the person barred instead: every 推一推 stops, a card shown before is not
+//	  paid for; the 379.60 stays as it is (tgc_balance 379.60, tgc_paid
+//	  −500.00, tgc_spent 120.40: 379.60 − 500.00 + 120.40 = 0)
+func TestBalanceSampleTgcSpentStays(t *testing.T) {
+	ctx, a := context.Background(), testApp
+	admin := adminActor(t)
+	m := tgMarket(t)
+	cy := m.seller(t)
+	tgcFunded(t, cy, 0)
+	p := tgcSay(t, cy, feePayAccount(t).ID, 50000, "5150")
+	_, err := a.ConfirmTgcTopup(ctx, admin, p.ID, 0, "", uniq("c"))
+	noErr(t, err)
+	thing := m.tgThing(t, cy, "冰箱 "+word(""), 1)
+	b, err := a.StartTgBoost(ctx, cy, uniq("b"), app.TgBoostInput{TargetKind: "market", Ref: fmt.Sprint(thing), Daily: 20000, Days: 1, Bid: 6020})
+	noErr(t, err)
+	for range 2 {
+		if r := tgClick(t, tgcToken(b, cy, 6020, 6020), app.TgClickInput{}); !r.Charged {
+			t.Fatalf("B-S101 a click of 60.20: %+v", r)
+		}
+	}
+	tgcBookHour(t, cy)
+	tgc(t, "B-S101 120.40 spent", cy, tgcAccts{Balance: 37960, Paid: -50000, Spent: 12040})
+	_, err = a.RevokeTgcTopup(ctx, admin, p.ID, "截图是假的", uniq("v"))
+	if most := mostOf(t, err, "TG_REVOKE_SHORT"); most != 37960 {
+		t.Fatalf("B-S101 may take back %d, hand-worked 379.60", most)
+	}
+	tgc(t, "B-S101 not taken back", cy, tgcAccts{Balance: 37960, Paid: -50000, Spent: 12040})
+	card := tgcToken(b, cy, 6020, 6020)
+	_, err = a.BlockTgc(ctx, admin, app.TgcBlockInput{CustomerID: cy, Note: "截图是假的，先禁投"})
+	noErr(t, err)
+	mine, err := a.MyTgBoosts(ctx, cy, 0)
+	noErr(t, err)
+	if mine.Boosts[0].Status != "stopped" || mine.Boosts[0].StoppedBy != "platform" {
+		t.Fatalf("B-S101 barred: %+v", mine.Boosts[0])
+	}
+	if r := tgClick(t, card, app.TgClickInput{}); r.Charged || lastTgcClick(t, b.ID).reason != "off" {
+		t.Fatalf("B-S101 a card shown before: %+v %+v", r, lastTgcClick(t, b.ID))
+	}
+	tgc(t, "B-S101 stays", cy, tgcAccts{Balance: 37960, Paid: -50000, Spent: 12040})
+	walletClean(t)
+}

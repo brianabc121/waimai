@@ -584,9 +584,13 @@ func (a *App) CreateCustomerPost(ctx context.Context, customerID int64, in Custo
 		if pt != nil {
 			lat, lng = &pt[0], &pt[1]
 		}
+		// (one that asks for a recommendation never leaves its city, from the
+		// first minute: docs/PLAZA_RECO_DESIGN.md RC5; the rest of what it is
+		// about is worked out once it is out, reco_tags.go)
 		if err := tx.QueryRow(ctx, `INSERT INTO posts (author, customer_id, body, lang, media, status, held, plaza_id, plaza, topic,
-				tag_brand_id, tag_order_id, tag_items, same_key, lat, lng, area)
-			VALUES ('customer',$1,$2,$3,$4,$5,$6,$7,'in',$8,nullif($9,0),nullif($10,0),$11,$12,$13,$14,left($15, 80)) RETURNING id`,
+				tag_brand_id, tag_order_id, tag_items, same_key, lat, lng, area, travel)
+			VALUES ('customer',$1,$2,$3,$4,$5,$6,$7,'in',$8,nullif($9,0),nullif($10,0),$11,$12,$13,$14,left($15, 80),
+				CASE WHEN $8 = 'ask' THEN 'local_only' ELSE 'local' END) RETURNING id`,
 			customerID, in.Body, in.Lang, mediaJSON, status, src != "", plazaID, in.Topic, brandID, in.OrderID, tagJSON, key, lat, lng, area).Scan(&out.ID); err != nil {
 			return err
 		}
@@ -684,13 +688,13 @@ func (a *App) EditCustomerPost(ctx context.Context, customerID, postID int64, in
 	}
 	out := &SavedPost{ID: postID}
 	err = a.inTx(ctx, func(tx pgx.Tx) error {
-		var status, wasBody string
+		var status, wasBody, wasTopic string
 		var since time.Time
 		var plazaID int64
 		var raw []byte
 		err := tx.QueryRow(ctx, `SELECT status, body, CASE WHEN `+postVideoID+` IS NULL THEN created_at ELSE publish_at END,
-				coalesce(plaza_id, 0), media FROM posts WHERE id=$1 AND customer_id=$2 FOR UPDATE`,
-			postID, customerID).Scan(&status, &wasBody, &since, &plazaID, &raw)
+				coalesce(plaza_id, 0), media, topic FROM posts WHERE id=$1 AND customer_id=$2 FOR UPDATE`,
+			postID, customerID).Scan(&status, &wasBody, &since, &plazaID, &raw, &wasTopic)
 		if isNoRows(err) || err == nil && (status == "deleted" || status == "removed") {
 			return errPostNotFound
 		}
@@ -789,6 +793,12 @@ func (a *App) EditCustomerPost(ctx context.Context, customerID, postID int64, in
 		// (review d70f746 B24-13)
 		if in.Body != wasBody || !sameMedia(raw, media) {
 			if err := heatEdited(ctx, tx, postID); err != nil {
+				return err
+			}
+		} else if in.Topic != wasTopic {
+			// another topic says how far it may travel ("求推荐" stays in its
+			// city, docs/PLAZA_RECO_DESIGN.md RC5): worked out again
+			if err := recoEdited(ctx, tx, postID); err != nil {
 				return err
 			}
 		}

@@ -8,9 +8,10 @@ import (
 	"github.com/brianabc121/waimai/internal/app"
 )
 
-// The heat of posts in the plaza (docs/PLAZA_HEAT_DESIGN.md): the
-// platform's rules, their "试算", the posts with a heat and what the
-// platform does to how far one is read; the writer's own.
+// The heat of posts in the plaza (docs/PLAZA_RECO_DESIGN.md §7, §16; the
+// pages are docs/PLAZA_HEAT_DESIGN.md's): the platform's rules, their
+// "试算", the posts with a heat and what the platform does to how far one is
+// read; the writer's own.
 func (s *Server) heatRoutes(api, admin *gin.RouterGroup) {
 	api.GET("/customer/community/heat", s.myHeat)
 
@@ -56,10 +57,16 @@ func (s *Server) tryHeatRules(c *gin.Context) {
 }
 
 // runHeat works the heat out now, as the worker does every five minutes:
-// for the platform after it changed the rules.
+// for the platform after it changed the rules. Where the tiers start today
+// is worked out first when the night has not yet done it (a new server).
 func (s *Server) runHeat(c *gin.Context) {
+	night, err := s.App.RunHeatNight(c)
+	if err != nil {
+		reply(c, nil, err)
+		return
+	}
 	n, err := s.App.RunPostHeat(c)
-	reply(c, gin.H{"changed": n}, err)
+	reply(c, gin.H{"changed": n, "night": night}, err)
 }
 
 func (s *Server) heatPosts(c *gin.Context) {

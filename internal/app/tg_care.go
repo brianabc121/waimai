@@ -268,6 +268,11 @@ func (a *App) ReportTgAd(ctx context.Context, in TgReportInput) error {
 	if !ok || time.Since(time.Unix(c.Shown, 0)) > 24*time.Hour {
 		return ErrValidation("this ad's card is too old to report: open the page again")
 	}
+	if c.Boost > 0 {
+		// a person's 推一推 is their own listing: it is reported as the
+		// listing is, by the channel's own 举报 (docs/LISTING_ADS_DESIGN.md §20.4)
+		return Err(http.StatusConflict, "TG_REPORT_LISTING", "report the listing itself: its page has 举报")
+	}
 	if !slices.Contains(TgReportReasons, in.Reason) {
 		return ErrValidation("reason is wrong, misleading, offensive or other")
 	}

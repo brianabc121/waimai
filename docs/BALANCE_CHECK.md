@@ -18,6 +18,7 @@
 - 平台服务费（docs/PLATFORM_FEE_DESIGN.md）：商户的服务费账（`fee_due`、`fee_charged`）、订单完成时记、退款退回、费率表 `fee_rates`、`order_fees`、`order_fee_returns`；文件 `internal/app/platform_fee.go`、`platform_fee_views.go`、`web/src/fees.ts`。同时要走 PRICING_CHECK.md 第 2.3a 节（FW 规则）。**付服务费**（第二批）：商家提交的付款 `fee_payments`、平台确认和撤销、平台记收款、减免、更正、退预存、从商家余额转来充服务费的（`fee_offset`，见下一条商家余额）、收款账户 `fee_pay_accounts`、月账单；文件 `internal/app/platform_fee_pay.go`、`platform_fee_pay_check.go`、`platform_fee_notes.go`。**收尾**（第四批）不加账户、不加凭证：总部后台的平台服务费页和付款（`internal/app/platform_fee_hq.go`、`internal/httpapi/platform_fee_hq.go`）、明细 / 月账单 / 付款记录导出（`platform_fee_export.go`），读和提交的还是同一本账。**欠费停用**（第三批）不加账户、不加凭证，但它读 `fee_due` 决定商户能不能用，所以也算：上限 `fee_limits`、商户单独上限 `fee_merchant_limits`、每本账的状态 `fee_book_states`、临时放行、只读拦截；文件 `internal/app/platform_fee_lock.go`、`platform_fee_lock_views.go`、`platform_fee_alert.go`、`internal/httpapi/platform_fee_gate.go`（规则 W69，PRICING_CHECK.md 的 FW12–FW14）
 - 商家余额（docs/PLATFORM_FEE_DESIGN.md 第 13.6、13.7 节，brian 2026-12-24 定）：顾客用平台券减掉的钱是平台欠商户的，**订单一完成**，这张单的平台券补贴就记进商户的**商家余额**（`mb_balance`、`mb_coupon`、`mb_back`、`mb_paid`、`mb_fee`；每月的平台券月结单只是当月的汇总，用来对账，不入账），平台管理员从里面打款给商户或手动转去充平台服务费，记错了撤销；**订单完成以后又按商品退款，平台券不再补的那部分跟着退款从余额收回**（第 13.8 节，brian 2026-12-24 定；`returnOrderSubsidy`，表 `order_subsidy_returns`，`internal/app/voids.go` 的 `Refund`）；表 `merchant_withdrawals`、订单上的 `subsidy_booked`、`subsidy_statement_id`、`platform_settlements.booked_at`（只有改成按订单入账以前整张入账的月结单有值）；文件 `internal/app/merchant_balance.go`、`merchant_balance_check.go`、订单完成的六处（都走 `booksOnCompletion`）、`bills.go` 里写月结单的地方、`internal/httpapi/bills.go`、`web/src/views/admin/AdminBills.vue`、`web/src/views/BillsView.vue`、`web/src/views/RefundSheet.vue`（规则 W66、W70、W71、W72）。**商家余额和平台服务费是两本独立的账：任何改动都不能让它们自动互抵，钱从这边到那边只有管理员手动转这一条路。**
 - 推广金（docs/MALL_ADS_DESIGN.md 第 9 节，brian 2026-12-25 定“单独推广金”）：商户在商城竞价推广花的钱，是第三本账（`tg_balance`、`tg_paid`、`tg_from_mb`、`tg_spent`、`tg_out`；商家余额那边加 `mb_tg`），先充后用、永远不欠；进来只有线下转账（平台确认到账才记）和平台管理员手动从商家余额转，出去只有点击费（第二批：商城“附近的店”的广告，每个整点把上一小时的收费点击记一张）和退回；表 `tg_topups`、`tg_refunds`、`merchant_withdrawals` 里 `kind` = `tg` 的行、`tg_clicks`、`tg_day_spend`；文件 `internal/app/tg_wallet.go`、`tg_ads.go`、`tg_check.go`、`merchant_balance.go`、`internal/httpapi/tg.go`（规则 W70、W71、W73–W78）。**推广金、商家余额、平台服务费三本账之间没有任何自动抵扣；推广金和服务费之间连手动转的路都没有。**
+- 个人推广金（docs/LISTING_ADS_DESIGN.md 第 8.2 节，广场竞价推广第二批）：个人在房屋、二手、黄页“推一推”自己的条目花的钱，是第四本账，挂在顾客身上（`tgc_balance`、`tgc_paid`、`tgc_spent`、`tgc_out`），先充后用、永远不欠；进来只有线下转账（平台确认到账才记），出去只有点击费和退回（只退回最近一次确认的充值付款的那个账户）；表 `tgc_topups`、`tgc_refunds`、`tgc_limits`；推一推（第二批上②）的表 `tg_boosts`、`tgc_clicks`、`tgc_day_spend`、`tgc_shows`、`tgc_appeals`、`tgc_blocks`、`tgc_tells`；文件 `internal/app/tgc_wallet.go`、`tg_boost.go`、`tg_boost_ads.go`、`tgc_check.go`、`internal/httpapi/tgc.go`（规则 W80–W84）。**和商家推广金、商家余额、服务费、店铺余额、储值、次卡之间没有任何凭证。**
 - 账户种类、凭证种类、记账规则表 `wallet_journal_rules`
 - 对账、账单里和余额、储值有关的数（钱箱里的储值现金、储值卡片）
 - 文件：`internal/app/wallet*.go`、`day_range.go`（余额账本、对账、服务费“哪几笔算哪一天”）、`stored.go`、`service_packs*.go`（次卡）、`class_forfeits.go` 和 `classes.go`（课程扣课包）、`voids.go`（退款拆分）、`me.go`、`me_admin.go`（平台钱包）、`reconcile.go`、`bills.go` 里的余额部分，`web/src/walletLedger.ts`、`stored.ts`、`credit.ts`
@@ -60,6 +61,8 @@ make balance-check      # = make pricing-check + 余额接口测试
 | 推广金第三批上：搜索和到店服务的广告（点击费照第二批） | `internal/app/tg_search_test.go`（`TestTgSearchAds`、`TestTgServiceAds`、`TestTgWords`、`TestTgRates`）、`internal/httpapi/tg_ads_test.go`（`TestTgWordsOverHTTP`） | 不加凭证种类、不改记账：搜索和到店服务的收费点击照附近的店那样当场减当天预算和推广金可用、整点合进同一张 `tg_charge`（W74、W75 照查）；`TestTgSearchAds` 点一次搜索广告 3.61、整点记账后推广金 100.00 − 3.61 = **96.39**，最后 `walletClean`；平台看词、不能买的词、点击率 C 都不动钱 |
 | 推广金第三批下：申诉、禁投、推广数据和月账单 | `internal/app/balance_check_test.go`（`TestBalanceSampleTgAppeal`）、`tg_care_test.go`（`TestTgAppeals`、`TestTgBlocks`、`TestTgDataAndBill`、`TestTgForget`）、`internal/httpapi/tg_ads_test.go`（`TestTgAdsOverHTTP`） | 第 4 节 B-S97 逐分相等；不加凭证种类：申诉同意走平台退回点击那条路（`tg_click_back`，同一个键，一次点击最多一张，退回不还预算），驳回、举报、禁投都不动钱；禁投时广告不出、之前的卡点了不收钱（`off`）；月账单的实际花费 = 推广金的 `tg_spent`（PRICING_CHECK.md 的 TG-S16，推广金 91.49）；13 个月前的点击只去掉是谁点的，金额、凭证、当天收的不动，W74、W75 照查；最后都 `walletClean` |
 | 推广金第三批下之三：总部品牌的计划 | `internal/app/balance_check_test.go`（`TestBalanceSampleTgChain`）、`tg_chain_test.go`（`TestTgChainPlan`）、`internal/httpapi/tg_hq_test.go`（`TestTgHQOverHTTP`） | 第 4 节 B-S98 逐分相等；不加凭证种类、不加账户：总部计划的点击记在各分店，整点和门店的一样合成商户那一本推广金的一张 `tg_charge`（键 `tg_charge:商户:币种:小时`，一小时一张，不按门店拆）；总部申诉同意走同一条 `tg_click_back`；总部的充值、退回申请就是商户那一本（只有总部老板能做），平台管理员进总部只读；门店页看不到总部计划的点击，推广金余额两边一样 |
+| 个人推广金（广场竞价推广第二批上①）：充值、撤销、退回 | `internal/app/balance_check_test.go`（`TestBalanceSampleTgcTopups`、`TestBalanceSampleTgShotOnce`）、`tgc_wallet_test.go`（`TestTgcRefusals`、`TestTgcCloseAccount`、`TestTgcCheckCatches`）、`internal/httpapi/tgc_test.go`（`TestTgcWalletOverHTTP`） | 第 4 节 B-S103、B-S102 逐分相等（每张凭证、个人推广金的四个账户、商家推广金不动）；提交、撤回、驳回、申请退回都不记账，平台确认、退回转出去以后才记；确认的金额可以和提交的不一样（必写原因）；撤销必写原因；一次 ₱100.00–₱5,000.00（`TGC_TOPUP_LIMIT`），存的加等着确认的最多 ₱20,000.00（`TGC_CAP`，告诉还能充多少）；付款的账户必填、存成密文，平台看一次记一行操作记录；一张截图在服务费付款、商家推广金、个人推广金里加起来只能用一次，**个人传的按图片内容比**（同一张图重新上传也拦，`TG_SHOT_USED`）；退回不超过可用的（`TG_SHORT`），一种币种同时只能等一笔（`TG_REFUND_WAITING`），退回记着最近一次确认的充值和它付款账户的末四位；同一个键再按一次不重记；有个人推广金、等着确认的充值或等着的退回不能注销账号；直接改坏（确认了没记账、退回到别的账户、个人和商家用同一张截图），W83 查得出来；接口：只有本人看得到、提交和撤回（没验证手机 403、别人的截图 404），提交、确认、退回都要幂等键，付款的账户不在回答里，平台接口没有平台登录 401；最后都 `walletClean` |
+| 推一推（广场竞价推广第二批上②）：点击费、退回无效点击和申诉、禁投 | `internal/app/balance_check_test.go`（`TestBalanceSampleTgcBoost`、`TestBalanceSampleTgcSpentStays`）、`tg_boost_test.go`（`TestTgBoostMarket`、`TestTgBoostHome`、`TestTgBoostShort`、`TestTgBoostRefusals`、`TestTgcClicksCheckCatches`）、`internal/httpapi/tgc_test.go`（`TestTgBoostsOverHTTP`） | 第 4 节 B-S99、B-S101 逐分相等（每张凭证、个人推广金的四个账户）；收费点击当时不记账，整点一张 `tgc_charge`，没记账的点击从“能花的”里先减掉；一天收到每天最多就停到第二天（TG-S21），一共不超过每天最多 × 天数；能花的不够一次出价就不参加竞价、不出广告、发一次平台消息（TG-S24）；本人自己点、同一个人 24 小时内再点同一条不收钱；申诉同意 = 退回那次点击（`tgc_click_back`），同一次点击只能申诉一次；申请退回个人推广金时所有推一推停下、不能新开；禁投时所有推一推停下，以前展示出去的广告卡点了也不收钱，个人推广金不动；花掉的撤销不了（`TG_REVOKE_SHORT`）；直接改坏（一天记的和点击对不上、点击的“之前收的”不对、记了账的点击从凭证上拿下来），W81、W82 查得出来；接口：只有本人看得到自己的推一推和点击，平台的列表、暂停、禁投、退回点击、申诉、二手分类只有管理员能用，开推一推要 `Idempotency-Key` |
 | 平台服务费第三批：欠费停用 | `internal/app/balance_check_test.go`（`TestBalanceSampleFeeLock`）、`platform_fee_lock_test.go`、`platform_fee_alert_test.go`、`internal/httpapi/platform_fee_gate_internal_test.go`、`platform_fee_lock_test.go` | 第 4 节 B-S78、B-S88 逐分相等（每张凭证、每一步欠多少、哪一步提醒、停用、恢复；B-S88 在 `review_r12_b1_fees_test.go` 的 `TestBalanceSampleFeePaySentBeforeStopped`）；停用、放行、恢复都不记凭证，五个账户照旧相加 = 0；付一部分、减免一部分不恢复，付清和全部减免恢复；没设上限不停用、调低上限给 3 天、调高上限恢复、拖满天数停用（`TestPlatformFeeLimitAndStanding`）；正式站建平台管理员时写上限的初始值，那一刻已经欠到上限的不当场停用、给 3 天，已经有上限的站不动，不记凭证（`TestPlatformFeeLimitsBegin`，#653）；状态和账对不上、停用期间有新订单能被 W69 抓到（`TestPlatformFeeLockChecks`）；每一条写路由要么登记放行要么被拦（`TestFeeGateRoutes`、`TestPlatformFeeLockOverHTTP`）；停用和待确认的付款告诉平台、只说一次（`TestPlatformFeeTellsThePlatform`） |
 | 平台服务费第四批：收尾（总部付款、导出） | `internal/app/balance_check_test.go`（`TestBalanceSampleFeeHeadOffice`）、`platform_fee_hq_test.go`、`internal/httpapi/platform_fee_hq_test.go` | 第 4 节 B-S79 逐分相等（两家门店各一单记在商户的一本账上，总部提交、平台确认，3 张凭证、每一步欠多少）；不加账户、不加凭证种类、不改记账：总部的付款走门店那一个函数（`SubmitFeePayment`），到账才记（W65）；只管得到一部分门店的总部角色读不到别的门店订单的服务费行，付款和平台改动的行都读得到；总部的非老板、平台只读、别的商户提交不了付款；停用期间总部的付款接口照常开；导出的 Excel 读的是页面读的同一份明细，金额不重新算 |
 | 商家拼单（不成团、取消拼单） | `internal/app/balance_check_test.go`（`TestBalanceSampleGroupRun`）、`group_runs_test.go`（`TestGroupRunCancel`） | 第 4 节 B-S80 逐分相等：余额付的单下单记 `spend`、不成团拒单记 `return`，C 的余额 300.00 → 110.00 → 300.00；没用余额的单不记凭证；拼单不加新凭证种类；每步 `checked`、`walletClean` |
@@ -133,6 +136,10 @@ DATABASE_URL='postgres://...' make pricing-check-db DAYS=0
 | `tg_from_mb` | 商户 × 币种 | ≤ 0 | 平台管理员从商家余额转来的累计，减去撤销的（W77） |
 | `tg_spent` | 商户 × 币种 | ≥ 0 | 点击费累计（整点记的 `tg_charge`），减去退回的无效点击（`tg_click_back`）（W74） |
 | `tg_out` | 商户 × 币种 | ≥ 0 | 平台线下退回给商户的累计，减去撤销的（W78） |
+| `tgc_balance` | 顾客 × 币种（不属于门店和商户） | ≥ 0 | **个人推广金**（docs/LISTING_ADS_DESIGN.md 第 8.2 节）：个人推一推能花的钱，先充后用，任何时候都不小于 0（W80）。能花的（可用的）= 它减去已经收了钱、还没到整点记账的点击（第二批上②有点击以前两者相等） |
+| `tgc_paid` | 顾客 × 币种 | ≤ 0 | 线下转账充进来、平台确认到账的累计，减去撤销的（W83）。这是唯一一种挂在顾客身上、可以小于 0 的账户（W2 对它例外） |
+| `tgc_spent` | 顾客 × 币种 | ≥ 0 | 推一推的点击费累计（整点记的 `tgc_charge`），减去退回的无效点击（第二批上②，W81） |
+| `tgc_out` | 顾客 × 币种 | ≥ 0 | 平台线下退回给本人的累计，减去撤销的（W83） |
 | `staff_due` | 员工 × 门店 × 币种 | 任意 | 员工往来（docs/STAFF_REQUEST_DESIGN.md 第 7.5 节）：正 = 店里欠员工（报销还没付），负 = 员工欠店里（借钱没还）。账户带 `staff_user_id`，没有 `customer_id`；不算顾客账户，所以可以是负数（W28） |
 | `store_staff_cash` | 门店 × 币种 | 任意 | 钱箱现金和员工之间：从钱箱付给员工 +，员工交回钱箱 −（W29；对账和交班点钞的“付给员工”“员工交回”，PRICING_CHECK.md 规则 P7） |
 | `store_staff_bank` | 门店 × 币种 | 任意 | 钱箱以外（转账、店主自己掏钱付的）：付给员工 +，员工转账交回 −（W29） |
@@ -165,6 +172,10 @@ DATABASE_URL='postgres://...' make pricing-check-db DAYS=0
 **商家余额账**（docs/PLATFORM_FEE_DESIGN.md 第 13.6、13.7 节，brian 2026-12-24 定）：顾客用平台券减掉的钱是平台欠商户的。每个商户每种币种一本，也在商户账本里（`scope_id` = −商户号），六个账户 `mb_balance`、`mb_coupon`、`mb_back`、`mb_paid`、`mb_fee`、`mb_tg`（最后一个是推广金第一批加的）相加 = 0，所以 余额 = 入账的 − 退款收回的 − 打款的 − 转去充服务费的 − 转去充推广金的；只有 `mb_` 开头的凭证能动它们（规则表）。**它和平台服务费账是两本独立的账**：写月结单、订单完成、付服务费、欠费停用，都不会让两边互相抵；商户欠着服务费、甚至因为欠费被停用着，余额里的钱也原样留着。唯一把钱从这边挪到那边的是平台管理员手动的“转去充服务费”：同一个事务里两边各记一张凭证、各带一条备注（商家余额这边默认“用于充值商家服务费”，服务费那边默认“商家余额充值”，都能改），转多少由管理员填，最多转完余额，比欠的多的部分在服务费账上算预存。**入账时间是订单完成那一刻**（brian 2026-12-24 定：“改为订单一完成就进入余额”，第 13.7 节）：订单完成的同一个事务里（六处完成点都走 `booksOnCompletion`，先记商家余额、再记服务费），把这张单的 `platform_subsidy` 记一张 `mb_coupon`，并在订单上记下 `subsidy_booked`。算哪些单和月结单一样（PRICING_CHECK.md 的 P8：已完成、不是外卖平台单）。**完成以后按商品退款，平台券不再补的部分跟着退款收回**（brian 2026-12-24 定，第 13.8 节）：退款本来就把订单按“去掉退掉的商品”重算一遍，重算后平台券还抵多少，平台就还补多少（PRICING_CHECK.md 的 BT1：只减不增，退到最后一件是 0）；比退款前少的那部分，在退款的同一个事务里记一张 `mb_coupon_back` 从余额拿出来，并在 `order_subsidy_returns` 记一行（哪笔退款、之前补多少、之后补多少）。订单自己的 `platform_subsidy` 和 `subsidy_booked` 不改（订单金额的快照、当初入账的数）。**余额不够收回**（钱已经打款或转去充了服务费）时照记，余额变成负数：这是商户欠平台的，之后的订单进来的补贴先把它补平；余额不大于 0 时打款和转去充服务费都拒绝。它仍然不和服务费互抵：服务费那边的退回是 `fee_return`，各记各的。月结单（每家门店每月每种币种一张，`MakeSettlements`）照旧每月写，只是当月的汇总，用来对账，**不入账**，也不一张张“标记已付款”；连锁店几家门店共一个余额。改成按订单入账以前已经整张入账的月结单（`booked_at` 不空）照旧算数，它后面的订单在迁移 00401 里打了标记 `subsidy_statement_id`，不再按单重复记；那以前完成、补贴还没进余额的订单，由后台任务的下一轮一次补完（`bookMerchantBalances`，和写月结单同一轮，在每小时的全账本检查之前）。每一笔从余额拿出去的钱是 `merchant_withdrawals` 的一行（`kind` = `payout` 打款 / `fee` 转去充服务费 / `tg` 转去充推广金），记错了由管理员撤销：加反向凭证，原来的不动。操作在平台后台“账单 → 商家余额”；商家后台“财务 → 账单 → 汇总”只读，显示余额和提现记录。凭证的门店：订单的那张用订单的门店（带 `order_id`），提现的用这个商户用这种币种的门店（和平台自己动服务费账的凭证一样）；W47 对 `mb_` 凭证也只要求是这个商户的门店。商家后台“余额账本”页是顾客的钱，不列这六个账户。
 
 **推广金账**（docs/MALL_ADS_DESIGN.md 第 9 节，brian 2026-12-25 定“单独推广金”；推广金第一批，迁移 00435）：商户在商城竞价推广花的钱。每个商户每种币种一本，也在商户账本里（`scope_id` = −商户号；连锁店全连锁共用一本），五个账户 `tg_balance`、`tg_paid`、`tg_from_mb`、`tg_spent`、`tg_out` 相加 = 0，所以 推广金 = 转账充进来的 + 商家余额转来的 − 点击费 − 退回的；只有 `tg_` 开头的凭证能动它们，`tg_` 凭证也只能动它们（规则表，W78）。**先充后用、永远不欠**：每张凭证记完以后 `tg_balance` 都不小于 0（W73），所以撤销确认、撤销转入、退回都不能超过现在可用的（`TG_REVOKE_SHORT`、`TG_SHORT`）：花掉的、退掉的撤不回。钱进来只有两条路：① 商家在“推广金”页提交一笔线下转账（金额、收款账户、转账时间、单号末几位、截图；和付服务费同一套收款账户和截图上传），**平台确认到账才记** `tg_pay`，确认的金额可以和提交的不一样（必写原因），确认错了撤销；平台也可以直接记一笔自己收到的（`RecordTgReceipt`：业务员收的现金之类，必写原因，记成一行平台来源、已确认的充值）。一张截图在服务费付款和推广金充值里加起来只能用一次（提交时锁住截图那一行再查两边，`proofFree`，W76）。② 平台管理员在“账单 → 商家余额”手动“转去充推广金”（`merchant_withdrawals` 的 `kind` = `tg`）：同一个事务里商家余额记 `mb_to_tg`、推广金记 `tg_from_mb`，各带一条备注（商家余额这边默认“用于充值推广金”，推广金这边默认“商家余额转入”，存在提现的 `note`、`tg_note`），最多转完商家余额（`MB_SHORT`）；撤销时两边一起回去，推广金可用的不够就整笔拒绝。钱出去只有两条路：点击费和退回。**点击费**（推广金第二批，迁移 00441，docs/MALL_ADS_DESIGN.md 第 8、9.4 节）：顾客点了广告卡、店铺页打开了，收费的点击（`tg_clicks` 一行，`charged`）当场锁住计划当天那一行（`tg_day_spend`）和推广金账户，从当天预算和推广金“可用”里减掉，**这时不记凭证**；可用 = `tg_balance` − 还没记账的收费点击（`tgAvailable`），撤销、转出、退回、下一次点击都按可用算，所以记账之前也永远不会花超。每个整点过 5 分钟，后台任务（`tg_charge`）把上一小时的收费点击按商户 × 币种合成一张 `tg_charge`（固定幂等键 `tg_charge:商户id:币种:那个小时（UTC）`），点击上记下这张凭证。平台核实某次点击无效可以退回（写原因）：还没记账的就不记了，记了账的再记一张 `tg_click_back`，原来那张不动；退回不还当天的预算（那天的预算确实用掉了）。退回：店主申请（一个商户一种币种同时只能有一笔等着的 `TG_REFUND_WAITING`，不超过可用的），平台线下转回去、填付款日期和转账单号以后才记 `tg_refund`，金额可以比申请的少、不能多（`TG_REFUND_OVER`）；从商家余额转来的那部分也线下转回，不回到商家余额（免得两本账来回绕）。**推广金、商家余额、平台服务费三本账之间没有任何自动抵扣，推广金和服务费之间连手动的路都没有**（没有任何凭证同时动 `tg_` 账户和别的账户，W77）；欠着服务费、甚至停用着，推广金照样留着。第一版平台不送推广金。还有推广金的商户不能删（`TG_OPEN`）。凭证的门店：用这个商户用这种币种的门店（和平台自己动服务费账的凭证一样；W47 对 `tg_` 凭证也只要求是这个商户的门店）。表：`tg_topups`（一笔充值：`source` = `merchant` 商家提交 / `platform` 平台自己记的；`status` submitted → confirmed / rejected / withdrawn，confirmed → revoked）、`tg_refunds`（一笔退回：asked → paid / rejected / withdrawn，paid → revoked）。商家后台“余额账本”页、店铺对账、连锁店的店间往来都不碰推广金。
+
+**推广金也付广场分类信息的点击**（docs/LISTING_ADS_DESIGN.md 第 8.1 节，广场竞价推广第一批）：商户在房屋、黄页频道推自己的条目，点击照样从这本推广金扣，**不加账户、不加凭证种类**：一个小时里所有频道（商城、房屋、黄页）的收费点击合成同一张 `tg_charge`（键还是 `tg_charge:商户:币种:UTC 小时`），点击记录多写一列频道（`tg_clicks.channel`）和条目；W73、W74、W75 照旧对所有频道一起成立（W75 的每日预算按计划算，一个频道一个计划）。个人的“推一推”是另一本账（第二批）。
+
+**个人推广金账**（docs/LISTING_ADS_DESIGN.md 第 8.2 节 TG93–TG97，brian 2026-12-26 选“全部按推荐落实”；广场竞价推广第二批上①，迁移 00531）：个人（顾客）在房屋、二手、黄页推一推自己的条目花的钱。每人每种币种一本，挂在顾客身上（`customer_id`，门店、商户都是空，`scope_id` = 0，和以前的平台余额一样在平台账本里），四个账户 `tgc_balance`、`tgc_paid`、`tgc_spent`、`tgc_out` 相加 = 0，所以 个人推广金 = 转账充进来的 − 点击费 − 退回的；只有 `tgc_` 开头的凭证能动它们，`tgc_` 凭证也只能动它们、只动一个人的（规则表，W84），凭证不属于门店和商户。**先充后用、永远不欠**：每张凭证记完以后 `tgc_balance` 都不小于 0（W80），撤销确认、退回都不能超过现在可用的（`TG_REVOKE_SHORT`、`TG_SHORT`）。钱进来只有一条路：本人在“我的 → 我的推广”提交一笔线下转账（金额、平台的收款账户、转账时间、单号末几位、**付款的账户**、截图；收款账户和服务费、商家推广金是同一套），**平台确认到账才记** `tgc_pay`，确认的金额可以和提交的不一样（必写原因），确认错了撤销（必写原因）。一次 ₱100.00–₱5,000.00，存的加等着确认的最多 ₱20,000.00（表 `tgc_limits`，按币种，平台能改；只有菲律宾比索有默认的一行，别的币种没设就不能充）。付款的账户存成密文（`payer`，金库用途 `payer`），表上只留末四位，平台看全号记一行 `tgc.payer_read`。**一张截图只用一次**：服务费付款、商家推广金、个人推广金三本账加起来；个人传的截图存图片内容的 sha256，三本账里任何一张同样内容的都拦（`TG_SHOT_USED`）；商家传的照旧按上传的那一张拦，另外也不能和个人用过的同样内容（提交时先锁住这张图片内容，W83）。钱出去只有两条路：点击费（第二批上②）和退回。退回：本人申请（一种币种同时只能等一笔 `TG_REFUND_WAITING`，不超过可用的，0 = 全部），申请时记下最近一次确认、没撤销的充值和它付款账户的末四位，**平台只转回那个账户**，填付款日期和转账单号以后才记 `tgc_refund`，金额可以比申请的少、不能多（`TG_REFUND_OVER`）；转账被退回可以撤销（必写原因）。平台不送个人推广金（TG96）。还有个人推广金、有等着确认的充值或等着的退回，不能注销账号（`ACCOUNT_HAS_BALANCE`）；`tgc_paid`、`tgc_spent`、`tgc_out` 是累计数，不挡注销。表：`tgc_topups`（submitted → confirmed / rejected / withdrawn，confirmed → revoked）、`tgc_refunds`（asked → paid / rejected / withdrawn，paid → revoked）。“我的 → 店铺余额”不列个人推广金（TG97）。
 
 ### 2.3 凭证（每种业务记哪几行）
 
@@ -231,6 +242,12 @@ DATABASE_URL='postgres://...' make pricing-check-db DAYS=0
 | `tg_refund_revoke` | 退回记错了（比如转账被银行退回），撤销（`RevokeTgRefund`；固定幂等键 `tg_refund_revoke:退回id`，`reverses` 指向那张 `tg_refund`，必写原因）；钱回到推广金 | `tg_balance` +x，`tg_out` −x |
 | `tg_charge` | 每个整点过 5 分钟，后台任务（`TgCharge`）把上一小时每个商户每种币种的收费点击（附近的店、搜索、到店服务的都一样，第三批起）合成一张（固定幂等键 `tg_charge:商户id:币种:小时`，小时按 UTC 写成 `2006-01-02T15`；操作人是系统，备注“n 次点击”）。x = 这一小时还没记账、没退回的收费点击之和，点击上记下这张凭证（`tg_clicks.journal_id`）。同一小时再跑一遍没有要记的；万一同一个键已经记过还有没记的点击，整个事务回滚、报错 | `tg_balance` −x，`tg_spent` +x |
 | `tg_click_back` | 平台核实一次记了账的收费点击无效，退回（`BackTgClick`，必写原因；固定幂等键 `tg_click_back:点击id`，一次点击最多一张；按钮带 `Idempotency-Key`）。商家申诉、平台同意（`DecideTgAppeal`，第三批下，按钮带 `Idempotency-Key`，原因默认“申诉通过 / appeal let through: ”加商家写的理由）走同一条路、同一个键，不是新的凭证种类；驳回申诉不记凭证。x = 这次点击的价格。还没记账的点击退回不记凭证，只在点击上记下退回（之后的整点不记它） | `tg_balance` +x，`tg_spent` −x |
+| `tgc_pay` | 平台确认一笔个人推广金充值到账（`ConfirmTgcTopup`）；固定幂等键 `tgc_pay:充值id`，一笔充值最多一张（W83）。x = 确认的金额：可以和提交的不一样，不一样要写原因（写进凭证备注，默认“转账到账”）。操作人是管理员，按钮带 `Idempotency-Key` | `tgc_balance` +x，`tgc_paid` −x |
+| `tgc_pay_revoke` | 确认错了，撤销（`RevokeTgcTopup`；固定幂等键 `tgc_pay_revoke:充值id`，`reverses` 指向那张 `tgc_pay`，必写原因）。x ≤ 现在可用的，多了 `TG_REVOKE_SHORT`：花掉的、退掉的撤不回 | `tgc_balance` −x，`tgc_paid` +x |
+| `tgc_refund` | 本人申请退回，平台转回最近一次确认的充值付款的那个账户以后记（`PayTgcRefund`；固定幂等键 `tgc_refund:退回id`；要付款日期和转账单号，备注默认是转账单号）。x ≤ 申请的（`TG_REFUND_OVER`）、≤ 可用的（`TG_SHORT`） | `tgc_balance` −x，`tgc_out` +x |
+| `tgc_refund_revoke` | 退回记错了（比如转账被退回），撤销（`RevokeTgcRefund`；固定幂等键 `tgc_refund_revoke:退回id`，`reverses` 指向那张 `tgc_refund`，必写原因）；钱回到个人推广金 | `tgc_balance` +x，`tgc_out` −x |
+| `tgc_charge` | 推一推的点击费：每个整点把上一小时这个人这种币种的收费点击合成一张（键 `tgc_charge:顾客:币种:UTC 小时`；系统记；备注“N 次点击”；`tgcChargeUntil`，和商家的 `tg_charge` 同一个整点任务） | `tgc_balance` −x，`tgc_spent` +x |
+| `tgc_click_back` | 记了账的推一推点击被判无效、退回（平台“退回无效点击”或同意本人的申诉；必写原因；键 `tgc_click_back:点击id`，一次点击最多一张；还没记账就退回的点击不记凭证，整点也不再记它；`backTgcClick`） | `tgc_balance` +x，`tgc_spent` −x |
 | `fee_waive` | 平台减免一部分欠费（`WaiveFee`，必写原因）。x ≤ 现在欠的，多了拒绝 `FEE_WAIVE_OVER`（减免不会减出预存）。幂等键 `fee_waive:商户id:按钮的键` | `fee_due` −x，`fee_waived` +x |
 | `fee_adjust` | 平台更正记错的服务费（`AdjustFee`，必写原因）：x > 0 补收，x < 0 少收。**少收要指明是哪张订单**（凭证的 `order_id`，`order_fees.adjusted` 记下合计；PRICING_CHECK.md 的 FW15），最多减到这张单的服务费为 0；不指明订单的只能减掉以前不指明订单补收过的（没有就 `FEE_ADJUST_ORDER`），多了都是 `FEE_ADJUST_OVER`。补收可以指明订单也可以不指明。原来只看“记的服务费累计”，更正少收以后订单再退款，同一笔服务费退两次（审查 d70f746 B44-3，样例 B-S89）。幂等键 `fee_adjust:商户id:按钮的键` | `fee_due` +x，`fee_charged` −x |
 | `fee_refund` | 平台把商户预存的钱退给商户（线下转回去以后记，`RefundFeePrepaid`，必写原因）。x ≤ min(预存的, `fee_received`)，多了拒绝 `FEE_REFUND_OVER`。幂等键 `fee_refund:商户id:按钮的键` | `fee_due` +x，`fee_received` −x |
@@ -352,6 +369,11 @@ W1–W15 原来写在 PRICING_CHECK.md 第 2.3 节，这里是全量；新增的
 | W77 | **商家余额转推广金：两边相等，只有管理员手动这一条路；推广金和别的账之间没有别的路**（同 W66）：每条 `kind` = `tg` 的提现在推广金账恰好一张 `tg_from_mb`（键 `tg_from_mb:提现id`），金额 = 提现金额 = 商家余额那边 `mb_to_tg` 的金额（W71）；撤销了的恰好再有一张 `tg_from_mb_revoke` 指着它、金额相等，没撤销的没有；没有不属于任何提现的 `tg_from_mb` / `tg_from_mb_revoke`；每个商户每种币种 `tg_from_mb` 账户的余额 = −(没撤销的 `tg` 提现之和) = −`mb_tg`。**没有任何凭证同时动推广金的账户和别的账户**（服务费的、商家余额的、顾客的）：转一笔是两本账各一张凭证 | 全账本（`checkTgBooks`） |
 | W78 | **只追加、按规则表；平台动推广金的每一笔都有人、有原因、有记录**：规则表里 `tg_` 凭证只能动推广金的五个账户，`mb_to_tg`、`mb_to_tg_revoke` 只能动 `mb_balance`、`mb_tg`；推广金的每张凭证操作人是管理员（整点的点击费 `tg_charge` 是系统），平台退回点击的 `tg_click_back` 有原因、有一行 `tg.click_back`，撤销的凭证备注不空、`reverses` 指着原来那张；每笔退回了的（`tg_refunds.status` = paid 或 revoked）恰好一张 `tg_refund`（键 `tg_refund:退回id`），金额 = 退回的金额，有付款日期和转账单号、一行 `tg.refund_paid`；撤销了的恰好再有一张 `tg_refund_revoke` 指着它、金额相等，有一行 `tg.refund_revoked`；申请着、驳回、撤回的没有凭证；没有不属于任何充值或退回的 `tg_pay`、`tg_refund` 和它们的撤销凭证；`tg_out` 账户记的 = 没撤销的退回之和 | 全账本（`checkTgBooks`）+ 数据库约束（一个商户一种币种只有一笔等着的退回） |
 | W79 | **过完的月份存下来的服务费 = 账本从第一笔加起来的**（docs/RECOMPUTE_DESIGN.md CF9）：每本服务费账（`fee_due`）存到哪个月记在 `fee_months_closed`，那个月和以前的每个月，按凭证种类和订单来源（只有 `fee_charge` 分来源），笔数和金额和账本现算的一样，不多一行也不少一行。每晚验算（`stored_check`：昨天新存的，加三十分之一的账本，30 天一遍）；对不上的记进 `stored_faults`、发告警，这本账的月账单**当场改回从第一笔现算**，存的数等平台管理员看过、点“按现算的重算”才重写。欠多少、停用、付款都不看存的这份，只看账户余额 |
+| W80 | **个人推广金加起来 = 0，永远不欠**（docs/LISTING_ADS_DESIGN.md 第 8.2 节）：每个人每种币种，`tgc_balance` + `tgc_paid` + `tgc_spent` + `tgc_out` = 0；`tgc_balance` ≥ 0，而且账本里它的每一行记完后的余额都 ≥ 0；`tgc_paid` ≤ 0，`tgc_spent`、`tgc_out` ≥ 0；这四种账户只挂在顾客身上，不属于门店和商户 | 全账本（`checkTgcBooks`）+ 数据库约束（账户种类、只能挂顾客、`tgc_balance` 不小于 0） |
+| W81 | **推一推的点击费和点击记录对得上**（同 W74，docs/LISTING_ADS_DESIGN.md 第 8.2 节）：每次收费、没退回的推一推点击（`tgc_clicks`），在它那个小时过完一个小时以后一定记在一张 `tgc_charge` 上；每张 `tgc_charge` 是一个人、一种币种、一个 UTC 小时（它的键），金额 = 挂在它上面的点击加起来，挂的都是这个人这个小时的收费点击；记了账以后退回的点击恰好一张 `tgc_click_back`（键 `tgc_click_back:点击id`），金额 = 那次点击的价钱，没记账就退回的没有；没有不属于任何点击的 `tgc_click_back`；每个人每种币种 `tgc_spent` = 记了账的点击 − 退回的，没记账的收费点击加起来不超过 `tgc_balance` | 全账本（`checkTgcClicks`） |
+| W82 | **推一推一天收的不超过每天最多，一共不超过每天最多 × 天数，每次不超过出价、不低于底价**（同 W75；PRICING_CHECK.md 的 TG89 在账上的那一半）：每个推一推每天（条目所在地时区）`tgc_day_spend` 记的金额和次数 = 那天它的收费点击加起来；每次收费点击：价钱 ≤ 推广码里的出价、≥ 底价，那天它之前收的（`spent_before`）= 那天在它前面的收费点击加起来、加上它不超过当时的每天最多（`budget`），整个推一推它之前收的（`total_before`）= 在它前面的收费点击加起来、加上它不超过当时的一共最多（`total` = 每天最多 × 天数）；点击记的人、条目、币种都是它那个推一推的 | 全账本（`checkTgcClicks`）+ 数据库约束（`tgc_clicks_price`） |
+| W83 | **个人推广金充值到账才记、一笔只记一次，一张截图只用一次，退回只回付款的账户**（同 W76、W78）：每笔确认了的充值（confirmed 或 revoked）恰好一张 `tgc_pay`（键 `tgc_pay:充值id`），金额 = 确认的金额，有一行 `tgc.topup_confirmed`；撤销了的恰好再有一张 `tgc_pay_revoke` 指着它、金额相等，有一行 `tgc.topup_revoked`；提交着、驳回、撤回的没有凭证。截图是这个人自己传的；它不能是服务费付款、商家推广金充值、另一笔个人推广金充值的那一张，**图片内容也不能一样**（sha256）。每笔退回了的（paid 或 revoked）恰好一张 `tgc_refund`，金额 = 退回的金额，有一行 `tgc.refund_paid`；撤销了的恰好再有一张 `tgc_refund_revoke` 指着它，有一行 `tgc.refund_revoked`；每笔退回记的充值和末四位 = 申请那一刻这个人最近一次确认、没撤销的那笔充值的。没有不属于任何充值或退回的这几种凭证；每个人每种币种 `tgc_paid` = −(没撤销的确认金额之和)，`tgc_out` = 没撤销的退回之和 | 全账本（`checkTgcBooks`）+ 数据库约束（一张截图一笔充值；一个人一种币种只有一笔等着的退回；状态和金额、谁、什么时候一起填） |
+| W84 | **个人推广金和任何别的账之间没有凭证；只追加、按规则表；平台动它的每一笔都有人、有原因**：规则表里 `tgc_` 凭证只能动这四个账户；动到个人推广金的每张凭证只动一个人的这几个账户，不动商家推广金、商家余额、服务费、店铺余额、储值、次卡，凭证不属于门店和商户；平台记的（确认、撤销、退回和它的撤销）操作人是管理员，撤销的备注不空、`reverses` 指着原来那张；`tgc_click_back` 有原因；`tgc_charge` 是系统记的 | 全账本（`checkTgcBooks`）+ 数据库约束（规则表、凭证不属于门店） |
 
 逐单的规则每个 `checked` 都验；全账本的由 `CheckWallet` 查（测试最后、`make pricing-check-db`、线上每小时/每天）。
 
@@ -1992,6 +2014,81 @@ B-S96 先被另一个线程用了，这里接着用 B-S97。出价 3.00，每日
 
 - 推广金：294.85 − 300.00 + 5.15 = **0**（W73）；`tg_spent` 5.15 = 记了账的 7.00 − 退回的 1.85（W74）
 - 推广金三张凭证：`tg_pay`、`tg_charge`、`tg_click_back`；S、T 两家门店的点击明细都是空的，总部的点击明细三行（S、T、S）
+
+### B-S100 一小时里商城的点击和房屋的点击合成一张 `tg_charge`（`TestBalanceSampleTgListing`，凭证 `tg_pay`、`tg_charge`，规则 W73、W74、W75；PRICING_CHECK.md 的 TG92、TG104；docs/LISTING_ADS_DESIGN.md 第 8.1、13.2 节）
+
+一个商户一家店，商城计划出价 5.00、房屋计划租房出价 6.00，每日预算都是 300.00。同一个小时里不同的人点了商城的卡 5 次、这家的房子 3 次。
+
+| 步骤 | 凭证 | `tg_balance` | `tg_paid` | `tg_spent` | 可用 |
+|---|---|---|---|---|---|
+| 平台记一笔收款 1,000.00 | `tg_pay` | **1,000.00** | −1,000.00 | 0 | 1,000.00 |
+| 商城 4.17 + 3.68 + 4.17 + 4.17 + 4.66 = **20.85**，房屋 4.77 × 3 = **14.31**，还没到整点 | 无 | 1,000.00 | −1,000.00 | 0 | 1,000.00 − 35.16 = **964.84** |
+| 整点记账：**一张**，不按频道拆，20.85 + 14.31 = **35.16**，备注“8 次点击” | `tg_charge` | 1,000.00 − 35.16 = **964.84** | −1,000.00 | **35.16** | 964.84 |
+
+- 推广金：964.84 − 1,000.00 + 35.16 = **0**（W73）
+- 点击记录：商城频道的收费点击加起来 **20.85**、房屋频道 **14.31**，8 次都挂在同一张凭证上，35.16 = 凭证金额（W74）
+- 两个计划当天各收 20.85、14.31，都不超过 300.00（W75）
+
+### B-S99 个人推广金一圈：充值、推一推的点击费、申诉退回、全部退回（`TestBalanceSampleTgcBoost`，凭证 `tgc_pay`、`tgc_charge`、`tgc_click_back`、`tgc_refund`，规则 W80–W82；docs/LISTING_ADS_DESIGN.md 第 8.2 节 TG89–TG96）
+
+菲律宾的一个人（₱）推一推自己的冰箱（每天最多 20.00、3 天、出价 0.80）。
+
+| 步骤 | 凭证 | `tgc_balance` | `tgc_paid` | `tgc_spent` | `tgc_out` |
+|---|---|---|---|---|---|
+| 转账 200.00，平台确认 | `tgc_pay` | +200.00 | −200.00 | | |
+| 一个小时里三次收费点击 0.62 + 0.55 + 0.80 = 1.97 | 无（等整点）；能花的 200.00 − 1.97 = **198.03** | 200.00 | −200.00 | 0 | 0 |
+| 整点记账 | `tgc_charge`（备注“3 次点击”） | −1.97 → **198.03** | | +1.97 | |
+| 0.80 那次本人申诉“同一个人连着点了两次”，平台同意；再申诉一次 `TG_APPEALED` | `tgc_click_back`（键 `tgc_click_back:点击id`） | +0.80 → **198.83** | | −0.80 → **1.17** | |
+| 申请全部退回：198.83，转回付款的 GCash …2468；推一推停下（停在“申请退回”） | 无（等平台转回去） | 198.83 | | | |
+| 平台转回去（GC-6630） | `tgc_refund` | −198.83 → **0** | | | +198.83 |
+
+最后：`tgc_balance` 0、`tgc_paid` −200.00、`tgc_spent` 1.17、`tgc_out` 198.83，相加 0 − 200.00 + 1.17 + 198.83 = 0（W80）；三次点击都挂在那一张 `tgc_charge` 上，1.97 = 0.62 + 0.55 + 0.80，`tgc_spent` 1.17 = 记了账的 1.97 − 退回的 0.80（W81）；那天推一推记的 1.97 = 三次点击加起来，申诉退回不还当天的额度（W82，照商城 18.1 节）。
+
+### B-S101 花掉的撤销不了：改成禁投，剩下的不动（`TestBalanceSampleTgcSpentStays`，凭证 `tgc_pay`、`tgc_charge`，规则 W80、W83；docs/LISTING_ADS_DESIGN.md 第 9.4 节）
+
+| 步骤 | 凭证 | `tgc_balance` | `tgc_paid` | `tgc_spent` |
+|---|---|---|---|---|
+| 转账 500.00，平台确认 | `tgc_pay` | **500.00** | −500.00 | |
+| 推一推两次收费点击 60.20 + 60.20，整点记账 | `tgc_charge` | 500.00 − 120.40 = **379.60** | | 120.40 |
+| 平台发现截图是假的，撤销这笔 500.00 | 无：`TG_REVOKE_SHORT`，最多 379.60（花掉的撤不回） | 379.60 | −500.00 | 120.40 |
+| 平台改成禁投这个人（原因“截图是假的，先禁投”）：推一推停下（停在“平台”），以前展示出去的广告卡点了不收钱（`off`） | 无 | **379.60** | −500.00 | 120.40 |
+
+最后：379.60 − 500.00 + 120.40 = 0（W80）；剩下的 379.60 不动，等平台另外处理，更正只能加新凭证（第 6 节第 5 条）。
+
+### B-S103 个人推广金：转账充值确认了才记，确认错了撤销，申请退回只回最近付款的账户（`TestBalanceSampleTgcTopups`，凭证 `tgc_pay`、`tgc_pay_revoke`、`tgc_refund`、`tgc_refund_revoke`，规则 W80、W83、W84；docs/LISTING_ADS_DESIGN.md 第 8.2 节 TG93–TG96）
+
+菲律宾的一个人（₱）给自己的个人推广金充值。`tgc_spent` 这个样例一直是 0（推一推在第二批上②），不列。
+
+| 步骤 | 凭证 | `tgc_balance` | `tgc_paid` | `tgc_out` | 记完后的个人推广金 |
+|---|---|---|---|---|---|
+| 提交一笔转账 200.00（从 GCash …2468，单号末四位 8173，截图 X） | 无（等平台确认） | | | | 0 |
+| 平台确认 200.00；再确认一次 `TG_TOPUP_DECIDED` | `tgc_pay`（备注“转账到账”） | +200.00 | −200.00 | | **200.00** |
+| 截图 X 再提交一笔：`TG_SHOT_USED`；把同一张图重新上传一次再提交：也是 `TG_SHOT_USED` | 无 | | | | 200.00 |
+| 第二笔说是 500.00，到账 480.00：按 480.00 确认，不写原因 `VALIDATION`，写“到账少了 20.00 手续费”才行 | `tgc_pay`（备注是那条原因） | +480.00 | −480.00 | | 200.00 + 480.00 = **680.00** |
+| 第二笔其实没到账：撤销不写原因 `VALIDATION`；写“其实没到账，GCash 退回了” | `tgc_pay_revoke`（指着第二笔的 `tgc_pay`） | −480.00 | +480.00 | | 680.00 − 480.00 = **200.00** |
+| 第三笔 150.00，从 Maya …1357，平台确认 | `tgc_pay` | +150.00 | −150.00 | | 200.00 + 150.00 = **350.00** |
+| 申请退回 350.01 | 无：`TG_SHORT`，最多 350.00 | | | | 350.00 |
+| 申请全部退回：350.00，转回 …1357（最近一次确认的是第三笔）；再申请 1.00：`TG_REFUND_WAITING` | 无（等平台转回去） | | | | 350.00 |
+| 平台转回去，记付款日期和转账单号 GC-5521；同一个键再按一次回同一笔 | `tgc_refund`（备注 GC-5521） | −350.00 | | +350.00 | 350.00 − 350.00 = **0** |
+| 转账被退回，钱没出去：平台撤销这笔退回（原因“转账被退回，钱没出去”） | `tgc_refund_revoke`（指着那张 `tgc_refund`） | +350.00 | | −350.00 | 0 + 350.00 = **350.00** |
+
+最后：
+
+- 个人推广金：`tgc_balance` 350.00、`tgc_paid` −200.00 − 480.00 + 480.00 − 150.00 = **−350.00**、`tgc_out` 350.00 − 350.00 = **0**、`tgc_spent` 0，相加 350.00 − 350.00 = 0（W80）
+- 账本六行，记完后的个人推广金依次 200.00、680.00、200.00、350.00、0、350.00，没有一行小于 0（W80）
+- 三笔充值：第一笔、第三笔确认着，第二笔撤销了，`tgc_paid` = −(200.00 + 150.00) = −350.00（W83）；一笔退回撤销了，`tgc_out` 0
+- 这个人没有别的账户，六张凭证都不属于门店和商户（W84）
+
+### B-S102 一张截图只用一次：商家推广金和个人推广金之间也是，按图片内容比（`TestBalanceSampleTgShotOnce`，凭证 `tg_pay`、`tgc_pay`，规则 W76、W83；docs/LISTING_ADS_DESIGN.md TG94）
+
+| 步骤 | 凭证 | 商家 `tg_balance` | 个人 `tgc_balance` |
+|---|---|---|---|
+| 商家用截图 X 充推广金 1,000.00，平台确认 | `tg_pay` | **1,000.00** | 0 |
+| 一个人把同一张图 X 传上来充 1,000.00：`TG_SHOT_USED` | 无 | 1,000.00 | **0**（四个账户都是 0，没有凭证） |
+| 这个人用截图 Y 充 300.00，平台确认 | `tgc_pay` | 1,000.00 | **300.00** |
+| 商家把图 Y 传上来付服务费：`VALIDATION`；充推广金：`TG_PROOF_USED`；换一张自己的图付服务费就能提交（只提交、不确认，服务费账不动） | 无 | **1,000.00** | 300.00 |
+
+- 商家推广金 1,000.00 − 1,000.00 = 0（W73），个人推广金 300.00 − 300.00 = 0（W80）；两本账之间没有凭证（W77、W84）
 
 ### HZ-S2 收费活动：报名约名额，到店结账用店铺余额付一部分（`TestBalanceSampleHZS2_ClassMeetup`，凭证 `refund`、`spend`，规则 W1、W4；PRICING_CHECK.md 的 HZ65、样例 HZ-S2；docs/MEETUP_DESIGN.md 第 12 节）
 

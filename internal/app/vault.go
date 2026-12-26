@@ -75,6 +75,9 @@ var vaultPurposes = map[string]vaultPurpose{
 	"assist": {},
 	// the photos of customers' doors (addresses.go), kept while the address is
 	"door": {},
+	// the account a person paid their 推广金 from (tgc_wallet.go), the only
+	// one it is paid back to: kept while the top-up is
+	"payer": {},
 	// what was sent to the assistant's models and what came back
 	// (assist_call_logs), and the placeholders of a batch's requests: a
 	// month's key goes once that month's are all past keeping (7 days)
