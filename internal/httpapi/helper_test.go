@@ -53,8 +53,13 @@ func TestHelperCatalog(t *testing.T) {
 		t.Fatalf("the back office stays on: %v %v", out["on"], out["look"])
 	}
 	// every page knows from /config whether to download the helper at all (§5)
-	if h, _ := anon.want(200, "", "GET", "/config", nil)["helper"].(map[string]any); h["customer"] != false || h["merchant"] != true || h["hq"] != true || h["work"] != true {
+	conf := anon.want(200, "", "GET", "/config", nil)
+	if h, _ := conf["helper"].(map[string]any); h["customer"] != false || h["merchant"] != true || h["hq"] != true || h["work"] != true {
 		t.Fatalf("/config's helper: %v", h)
+	}
+	// and the look, for the first button before the catalog has come
+	if conf["helper_look"] != "plain" {
+		t.Fatalf("/config's helper_look: %v", conf["helper_look"])
 	}
 	admin.want(422, "VALIDATION", "PUT", "/admin/settings", map[string]any{"values": map[string]string{"HELPER_WORK_ON": "yes"}})
 	admin.want(422, "VALIDATION", "PUT", "/admin/settings", map[string]any{"values": map[string]string{"HELPER_LOOK": "cat"}})

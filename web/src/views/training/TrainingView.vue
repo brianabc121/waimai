@@ -199,9 +199,10 @@ function trainerPost(tr: TTrainer, ref: string | null) {
 }
 function newTrainer() {
   const id = Number(addTrainer.value)
-  if (!id || (trainers.value ?? []).some(x => x.user_id === id)) return
+  // the whole list is sent: not before it is read, or the others were dropped
+  if (!id || !trainers.value || trainers.value.some(x => x.user_id === id)) return
   addTrainer.value = ''
-  void saveTrainers([...(trainers.value ?? []), { user_id: id, posts: [] }])
+  void saveTrainers([...trainers.value, { user_id: id, posts: [] }])
 }
 const dropTrainer = (tr: TTrainer) => saveTrainers((trainers.value ?? []).filter(x => x.user_id !== tr.user_id))
 </script>
@@ -336,10 +337,10 @@ const dropTrainer = (tr: TTrainer) => saveTrainers((trainers.value ?? []).filter
                   @click="trainerPost(tr, x.ref)">{{ postName(x.ref) }}</button></div>
             </div>
             <p v-if="trainers && !trainers.length" class="small muted">{{ t('trn.tr.none') }}</p>
-            <form v-if="!viewing" class="row" @submit.prevent="newTrainer">
+            <form v-if="!viewing && trainers" class="row" @submit.prevent="newTrainer">
               <select v-model="addTrainer" class="grow" data-testid="trainer-add">
                 <option value="">{{ t('trn.tr.pick') }}</option>
-                <option v-for="x in people.filter(p => !(trainers ?? []).some(tr => String(tr.user_id) === p.ref))" :key="x.ref" :value="x.ref">{{ x.name }}</option></select>
+                <option v-for="x in people.filter(p => !trainers!.some(tr => String(tr.user_id) === p.ref))" :key="x.ref" :value="x.ref">{{ x.name }}</option></select>
               <button class="btn small" :disabled="busy || !addTrainer" data-act="add-trainer">＋ {{ t('trn.tr.add') }}</button></form>
           </section>
           <section class="ox-panel">

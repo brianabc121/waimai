@@ -485,6 +485,7 @@ const notePacked = (o: Order) => o.packing_status === 'packed' || !['none', 'awa
 const noteEdit = (o: Order) => corner(o) === 'edit' && o.kind === 'goods' && !notePacked(o)
 function openEdit(o: Order, focus?: EditPart) {
   const off = editOff(o)
+  editDone.value = '' // of the edit before this one
   editing.value = off ? { o, tab: 'log', off } : { o, focus }
 }
 const openLog = (o: Order, only = false) => { editing.value = { o, tab: 'log', only, off: editOff(o) } }
@@ -498,9 +499,9 @@ async function edited() {
   editDone.value = t('oe.saved')
   await refreshNow()
 }
-// the customer's request answered (§7)
-async function requestDone(_o: Order, text: string) {
-  editDone.value = text
+// the customer's request answered (§7); said on that order, not on another opened meanwhile
+async function requestDone(o: Order, text: string) {
+  if (selected.value?.id === o.id) editDone.value = text
   await refreshNow()
 }
 const waitingRequest = (o: Order) => o.change_request?.status === 'pending' ? o.change_request : null
