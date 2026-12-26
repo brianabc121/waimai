@@ -19,6 +19,8 @@ Object.assign(U, {
   dv2: { c: '#4a7a8c', l: 'T', name: 'Tony', lv: 2, bio: '' },
   hot: { s: 1, c: '#b3261e', l: '渝', name: '渝味老火锅', bio: '营业中 · 1.2 公里' },
   zhou2: { s: 1, c: '#8a6a2a', l: '粥', name: '潮汕砂锅粥', bio: '达沃' },
+  qing: { c: '#3d7a5a', l: '晴', name: '晴天去哪玩', lv: 3, bio: '' },
+  lily: { c: '#7a6a9a', l: 'L', name: 'Lily', lv: 2, bio: '' },
 })
 // 手机红色顶栏：可以换城市
 const rtop = (city = 'Makati', on = 'fd') => `${sbar()}<div class="z-ptop qibao"><div class="r1"><span class="ct">${I.pin(16)}${city} <small>100 公里内</small>${I.dn(13)}</span><span class="sr">${I.search(19)}</span><span class="sr" style="margin-left:0">${I.me(20)}</span></div>
@@ -37,18 +39,20 @@ function rcard(u, o) {
   const body = o.em ? cv(o.em, o.g, `height:${o.h || 120}px`, o.v ? vid(o.v) : '') : ''
   const card = `<div class="f-card ${o.em ? '' : 'txt'} ${o.hl ? 'hl' : ''} ${o.dim ? 'r-dim' : ''}" ${o.st ? `style="${o.st}"` : ''}>${bd}${body}<span class="r-dots ${o.em ? 'on' : ''}">${I.dots(15)}</span><div class="tt" ${!o.em && bd ? 'style="padding-top:30px"' : ''}>${o.t}</div>
     ${o.why ? `<div class="r-whyrow">${why(o.why, o.wk || '')}</div>` : ''}
-    <div class="lc ${o.far ? 'far' : ''}">${I.pin(11)}${o.loc}</div><div class="by">${av(u, 20)}<span>${u.name.split(' ')[0]}</span>${u.s ? '<i class="f-biz">商家</i>' : `<i class="f-lv">Lv${u.lv}</i>`}<span class="lk">${I.heart(12)}${o.n}</span></div></div>`
+    <div class="lc ${o.far ? 'far' : ''}">${I.pin(11)}${o.loc}</div><div class="by">${av(u, 20)}<span>${u.name.split(' ')[0]}</span>${u.s ? '<i class="f-biz">商家</i>' : `<i class="f-lv">Lv${u.lv}</i>`}<span class="lk ${o.liked ? 'on' : ''}">${I.heart(12)}${o.n}</span></div></div>`
   return o.mk ? `<div class="r-wrap">${o.mk}${card}</div>` : card
 }
 const wf = (L, R, st = '') => `<div class="f-wf" style="${st}"><div>${L}</div><div>${R}</div></div>`
 // 读者是谁（手机底下的小牌子）
 const reader = (u, t, tags) => `<div class="r-reader">${av(u, 38)}<span><b>${t}</b><small>${tags}</small></span></div>`
+// 推荐设置里“我的兴趣”的一行：标签、最常看的关键词、删掉
+const rint = (t, kw, nw) => `<div class="r-int"><span class="g"><b>${t}</b>${nw ? '<i class="f-tag rd">新</i>' : ''}<small>${kw}</small></span><span class="v">${I.x(14)}</span></div>`
 const rtag = (t, k = '') => `<span class="r-tag ${k}">${t}</span>`
 // 后台外框
 const adminNav = () => `<div class="nav"><div class="store">平台后台</div><div class="who"><i>管理员</i> admin</div>
   <a>首页</a><a>商户</a><a>订单</a><a class="on">社区管理</a><a class="sub">待审</a><a class="sub">举报</a><a class="sub" style="color:#fff;font-weight:700">推荐和热度<i class="new">新</i></a><a class="sub">关注</a><a class="sub">活动</a><a class="sub">房屋</a><a class="sub">广场城市</a><a>设置</a></div>`
 const adminTabs = on => `<div class="tabs" style="padding:0;flex:none">${['总览', '热度规则', '推荐规则', '试算', '热门动态 <b class="am">3</b>', '查一查', '兴趣标签'].map((t, i) => `<span class="${(Array.isArray(on) ? on.includes(i) : i === on) ? 'on' : ''}">${t}</span>`).join('')}</div>`
-const desk = (w, h, on, sub, body, master = 2) => `<div style="display:flex;justify-content:center"><div class="screenwrap"><div class="desk" style="width:${w}px;height:${h}px">${adminNav()}<div class="main"><div class="phead"><h1>推荐和热度</h1><span class="sub">${sub}</span><span class="r-master"><i>总开关</i>${['关闭', '只算不用（观察）', '打开'].map((t, i) => `<span class="${i === master ? (i === 1 ? 'on am' : 'on') : ''}">${t}</span>`).join('')}</span></div>${adminTabs(on)}${body}</div></div></div></div>`
+const desk = (w, h, on, sub, body) => `<div style="display:flex;justify-content:center"><div class="screenwrap"><div class="desk" style="width:${w}px;height:${h}px">${adminNav()}<div class="main"><div class="phead"><h1>推荐和热度</h1><span class="sub">${sub}</span></div>${adminTabs(on)}${body}</div></div></div></div>`
 // 小输入框
 const inp = (v, u = '', w = '') => `<span class="m-in r-in" ${w ? `style="width:${w}px"` : ''}>${v}${u ? `<span class="u">${u}</span>` : ''}</span>`
 // 一行横条（一种颜色，数字写在条的末端）

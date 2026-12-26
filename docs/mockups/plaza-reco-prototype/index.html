@@ -18,10 +18,10 @@
 <script src="phone.js"></script>
 <script src="wide.js"></script>
 <script>
-// 广场动态推荐系统和热度值重做（docs/PLAZA_RECO_DESIGN.md）· 效果图原型。?s=1..9 每一张图。
+// 广场动态推荐系统和热度值重做（docs/PLAZA_RECO_DESIGN.md）· 效果图原型。?s=1..10 每一张图。
 // 示意：马尼拉，现在是 12 月 26 日（周六）傍晚 6 点半。人名、店名、数字都是示意；图片用表情画的，不是真照片。
 // 图标、头像、手机外框这些小零件用的是关注方案原型的 ../follow-prototype/parts.js，这里只加新的（r 开头）。
-const screens = [s1, s2, s3, s4, s5, s6, s7, s8, s9]
+const screens = [s1, s2, s3, s4, s5, s6, s7, s8, s9, s10]
 const n = Number(new URLSearchParams(location.search).get('s') || 1)
 document.getElementById('app').innerHTML = screens[n - 1]()
 </script>

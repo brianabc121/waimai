@@ -5,8 +5,8 @@ const { mkdirSync } = require('fs')
 const { execFileSync } = require('child_process')
 const { chromium } = require('playwright')
 
-const names = ['how', 'heat', 'feed-phone', 'controls-phone', 'tabs-detail-phone', 'author', 'admin-overview', 'admin-rules', 'admin-check']
-const widths = { 1: 1500, 2: 1500, 3: 1240, 4: 1560, 5: 1240, 6: 1560, 7: 1500, 8: 1500, 9: 1500 }
+const names = ['how', 'heat', 'feed-phone', 'controls-phone', 'tabs-detail-phone', 'author', 'admin-overview', 'admin-rules', 'admin-check', 'live-phone']
+const widths = { 1: 1500, 2: 1500, 3: 1240, 4: 1560, 5: 1240, 6: 1560, 7: 1500, 8: 1500, 9: 1500, 10: 1240 }
 const only = process.argv.slice(2).map(Number)
 const out = process.env.OUT || path.resolve(__dirname, '../plaza-reco-screens')
 mkdirSync(out, { recursive: true })
