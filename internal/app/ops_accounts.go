@@ -67,6 +67,11 @@ type OpsRules struct {
 	CheckFirst int `json:"check_first"`
 	CheckShare int `json:"check_share"`
 	CheckDay   int `json:"check_day"`
+	// videos (YY45): an account's a day; the minutes every account sends in
+	// a day, and of those the ones converted here
+	VideoDay   int `json:"video_day"`
+	VideoMins  int `json:"video_mins"`
+	RenderMins int `json:"render_mins"`
 	// Off: every write of every key is refused for now (YY102 紧急开关)
 	Off bool `json:"off"`
 }
@@ -74,7 +79,7 @@ type OpsRules struct {
 func defaultOpsRules() OpsRules {
 	return OpsRules{Max: 200, CityMax: 10, CommentDay: 30, CommentCityDay: 100, CommentGap: 10, CommentPost: 3, FollowDay: 50,
 		FollowMax: 2000, Read: 10, Write: 2, Running: 3, Daily: 50000, PostDay: 5, CityPostDay: 20, CapFrom: 20, CapShare: 30, CapInfo: 100,
-		CheckFirst: 10, CheckShare: 5, CheckDay: 5}
+		CheckFirst: 10, CheckShare: 5, CheckDay: 5, VideoDay: 3, VideoMins: 600, RenderMins: 120}
 }
 
 func readOpsRules(ctx context.Context, q Querier) (OpsRules, error) {
@@ -106,7 +111,8 @@ func (a *App) AdminSaveOpsRules(ctx context.Context, actor AdminActor, r OpsRule
 		{r.Running, "running", 1, 20}, {r.Daily, "daily", 100, 1000000}, {r.PostDay, "post_day", 0, 50},
 		{r.CityPostDay, "city_post_day", 0, 500}, {r.CapFrom, "cap_from", 1, 10000}, {r.CapShare, "cap_share", 0, 100},
 		{r.CapInfo, "cap_info", 1, 10000}, {r.CheckFirst, "check_first", 0, 100}, {r.CheckShare, "check_share", 0, 100},
-		{r.CheckDay, "check_day", 0, 50}} {
+		{r.CheckDay, "check_day", 0, 50}, {r.VideoDay, "video_day", 0, 20}, {r.VideoMins, "video_mins", 0, 6000},
+		{r.RenderMins, "render_mins", 0, 1440}} {
 		if n.v < n.min || n.v > n.max {
 			return r, OpenFieldError(n.name, fmt.Sprintf("between %d and %d", n.min, n.max))
 		}
@@ -176,20 +182,23 @@ type OpsAccount struct {
 	Following int       `json:"following"`
 	CreatedAt time.Time `json:"created_at"`
 	KeyID     int64     `json:"key_id,omitempty"`
+	// Avatar: it has a face (PUT /ops/v1/accounts/{id}/avatar), at
+	// /api/v1/people/{handle}/avatar
+	Avatar bool `json:"avatar"`
 }
 
 const opsAccountCols = `c.id, coalesce(p.handle, ''), c.nickname, c.ops_old_name, c.ops_named_at, c.ops_intro, coalesce(p.plaza_id, 0),
 	coalesce((SELECT z.name FROM plazas z WHERE z.id = p.plaza_id), ''), c.lang, c.ops_topic, c.ops_note, coalesce(c.ops_owner, 0),
 	coalesce((SELECT u.display_name FROM users u WHERE u.id = c.ops_owner), ''), c.ops_label, c.ops_label_text,
 	CASE WHEN c.closed_at IS NOT NULL THEN 'closed' WHEN c.ops_paused_at IS NOT NULL THEN 'paused' ELSE 'active' END,
-	c.ops_pause_why, coalesce(p.followers, 0), coalesce(p.following, 0), c.ops_at, coalesce(c.ops_key_id, 0)`
+	c.ops_pause_why, coalesce(p.followers, 0), coalesce(p.following, 0), c.ops_at, coalesce(c.ops_key_id, 0), c.avatar_at IS NOT NULL`
 
 const opsAccountFrom = ` FROM customers c LEFT JOIN community_profiles p ON p.customer_id = c.id WHERE c.ops_at IS NOT NULL`
 
 func scanOpsAccount(row pgx.Row) (*OpsAccount, error) {
 	o := &OpsAccount{}
 	if err := row.Scan(&o.ID, &o.Handle, &o.Name, &o.OldName, &o.NamedAt, &o.Intro, &o.PlazaID, &o.PlazaName, &o.Lang, &o.Topic, &o.Note,
-		&o.OwnerID, &o.Owner, &o.Label, &o.LabelText, &o.State, &o.PauseWhy, &o.Followers, &o.Following, &o.CreatedAt, &o.KeyID); err != nil {
+		&o.OwnerID, &o.Owner, &o.Label, &o.LabelText, &o.State, &o.PauseWhy, &o.Followers, &o.Following, &o.CreatedAt, &o.KeyID, &o.Avatar); err != nil {
 		return nil, err
 	}
 	o.LabelText = opsLabelText(o.LabelText)

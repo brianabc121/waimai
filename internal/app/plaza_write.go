@@ -49,6 +49,12 @@ type PostPhoto struct {
 // shrunk it and taken its location out (§8.2, §18.3). Its fingerprint is
 // kept to find the same picture again (§12.3).
 func (a *App) SavePostPhoto(ctx context.Context, customerID int64, up Upload, w, h int) (*PostPhoto, error) {
+	return a.savePostPhoto(ctx, customerID, up, w, h, photosPerHour)
+}
+
+// savePostPhoto is SavePostPhoto with so many an hour: a customer's, or an
+// account of the platform's (ops_media.go).
+func (a *App) savePostPhoto(ctx context.Context, customerID int64, up Upload, w, h, perHour int) (*PostPhoto, error) {
 	if up.Token == "" && !isJPEG(up.Data, ImageMaxBytes) {
 		return nil, ErrValidation("the picture must be a JPEG of at most 1 MB")
 	}
@@ -57,7 +63,7 @@ func (a *App) SavePostPhoto(ctx context.Context, customerID int64, up Upload, w,
 		customerID).Scan(&n); err != nil {
 		return nil, err
 	}
-	if n >= photosPerHour {
+	if n >= perHour {
 		return nil, errUploadLimit
 	}
 	f, err := a.place(ctx, "post_photo", 0, up, jpegOnly)

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
+	"fmt"
 	"io"
 	"log"
 	"net/http"
@@ -55,18 +56,16 @@ func (s *Server) idemOf(c *gin.Context, oc *openContext, keyID int64) (finish fu
 			map[string]any{"field": "Idempotency-Key"}))
 		return nil, false
 	}
-	// a batch's JSONL file is larger than any other write (docs/OPS_API_DESIGN.md YY34)
-	limit := int64(1 << 20)
-	if c.FullPath() == "/ops/v1/jobs" {
-		limit = app.OpsJobFileBytes
-	}
+	// a batch's JSONL file, a picture: larger than any other write (docs/OPS_API_DESIGN.md YY34, YY43)
+	limit := opsBigOf(c.Request.Method, c.FullPath()).bytes
 	body, err := io.ReadAll(io.LimitReader(c.Request.Body, limit+1))
 	if err != nil {
 		fail(c, app.ErrValidation("the request's body could not be read"))
 		return nil, false
 	}
 	if int64(len(body)) > limit && limit > 1<<20 {
-		fail(c, app.ErrD(http.StatusRequestEntityTooLarge, "TOO_LARGE", "the file is larger than 20 MB", map[string]any{"max_bytes": limit}))
+		fail(c, app.ErrD(http.StatusRequestEntityTooLarge, "FILE_TOO_LARGE", fmt.Sprintf("the body is larger than %d MB", limit>>20),
+			map[string]any{"max_bytes": limit}))
 		return nil, false
 	}
 	body = body[:min(int64(len(body)), limit)]

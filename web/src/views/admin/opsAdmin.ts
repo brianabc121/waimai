@@ -20,7 +20,7 @@ export interface OpsRules {
   max: number; city_max: number; comment_day: number; comment_city_day: number; comment_gap: number; comment_post: number
   follow_day: number; follow_max: number; read: number; write: number; running: number; daily: number
   post_day: number; city_post_day: number; cap_from: number; cap_share: number; cap_info: number
-  check_first: number; check_share: number; check_day: number; off: boolean
+  check_first: number; check_share: number; check_day: number; video_day: number; video_mins: number; render_mins: number; off: boolean
 }
 export interface OpsAction {
   id: number; at: string; key_id?: number; key_name?: string; admin_name?: string; account_id?: number; account?: string; action: string
@@ -34,6 +34,7 @@ export const opsRuleRows: { k: Exclude<keyof OpsRules, 'off'>; min: number; max:
   { k: 'read', min: 1, max: 100 }, { k: 'write', min: 1, max: 50 }, { k: 'running', min: 1, max: 20 }, { k: 'daily', min: 100, max: 1000000 },
   { k: 'post_day', min: 0, max: 50 }, { k: 'city_post_day', min: 0, max: 500 }, { k: 'cap_from', min: 1, max: 10000 }, { k: 'cap_share', min: 0, max: 100 },
   { k: 'cap_info', min: 1, max: 10000 }, { k: 'check_first', min: 0, max: 100 }, { k: 'check_share', min: 0, max: 100 }, { k: 'check_day', min: 0, max: 50 },
+  { k: 'video_day', min: 0, max: 20 }, { k: 'video_mins', min: 0, max: 6000 }, { k: 'render_mins', min: 0, max: 1440 },
 ]
 
 extend({
@@ -138,5 +139,8 @@ extend({
   'ad.ops.r.cap_info': ['真实动态每天达到几条后，只发信息类', 'Real posts a day from which accounts write information only'],
   'ad.ops.r.check_first': ['每个批量任务前几条先审', 'First items of a batch checked'], 'ad.ops.r.check_share': ['之后随机抽查百分之几', 'Then per cent checked at random'],
   'ad.ops.r.check_day': ['单条发的每把密钥每天前几条先审', 'First single posts of a key a day checked'],
+  'ad.ops.r.g_videos': ['视频', 'Videos'], 'ad.ops.r.video_day': ['每个运营号每天最多几条视频', 'Videos an account a day'],
+  'ad.ops.r.video_mins': ['所有运营号每天合计最多几分钟', 'Minutes of video a day (all accounts)'],
+  'ad.ops.r.render_mins': ['其中要服务器重新压缩的最多几分钟', 'Of those, minutes the server converts'],
   'ad.ops.r.foot': ['服务器忙时运营密钥第一个让路（p95 超过 500 毫秒先拒运营密钥）。', 'When the server is busy ops keys are the first refused (p95 over 500 ms).'],
 })
