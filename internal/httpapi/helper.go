@@ -1,6 +1,8 @@
 package httpapi
 
 import (
+	"crypto/sha256"
+	"encoding/json"
 	"fmt"
 	"net/http"
 
@@ -22,6 +24,20 @@ func (s *Server) helperRoutes(api, auth *gin.RouterGroup) {
 	api.PUT("/customer/helper", w, s.customerSaveHelper)
 	auth.GET("/help/me", s.staffHelper)
 	auth.PUT("/help/me", s.staffSaveHelper)
+	// the hippo's tips (§12): what was heard and how it ended; the facts a
+	// store's tips ask about
+	api.POST("/customer/helper/tips", w, s.customerTipSeen)
+	auth.POST("/help/tips", s.staffTipSeen)
+	auth.GET("/merchant/branches/:bid/help/facts", s.withBranch(pAny, s.storeTipFacts))
+	// a question for the model (§10), and what came of it
+	ask := s.limit(s.helperLimit)
+	api.POST("/customer/helper/ask", ask, s.customerHelperAsk)
+	api.POST("/customer/helper/asks/:id/result", w, s.customerHelperResult)
+	auth.POST("/help/ask", ask, s.staffHelperAsk)
+	auth.POST("/help/asks/:id/result", s.staffHelperResult)
+	// 问人工客服 (ZS31): the question's card to the platform's support
+	api.POST("/customer/helper/support", w, s.customerHelperSupport)
+	auth.POST("/help/support", s.staffHelperSupport)
 }
 
 // helperCatalog: a side's catalog with the platform's switches. It changes
@@ -29,28 +45,47 @@ func (s *Server) helperRoutes(api, auth *gin.RouterGroup) {
 // has and mostly gets 304.
 func (s *Server) helperCatalog(c *gin.Context) {
 	side := c.Query("side")
-	b, version, err := s.App.HelperCatalog(side)
+	b, version, err := s.App.HelperCatalog(c, side)
 	if err != nil {
 		fail(c, err)
 		return
 	}
 	sw := s.App.HelperSwitchesFor(side)
-	etag := fmt.Sprintf(`W/"%s-%t-%s"`, version, sw.On, sw.Look)
+	tips, _ := json.Marshal(sw.Tips)
+	th := sha256.Sum256(tips)
+	etag := fmt.Sprintf(`W/"%s-%t-%s-%x"`, version, sw.On, sw.Look, th[:4])
 	c.Header("ETag", etag)
 	c.Header("Cache-Control", "no-cache")
 	if c.GetHeader("If-None-Match") == etag {
 		c.Status(http.StatusNotModified)
 		return
 	}
-	head := fmt.Sprintf(`{"on":%t,"look":%q,`, sw.On, sw.Look)
+	head := fmt.Sprintf(`{"on":%t,"look":%q,"tip_limits":%s,`, sw.On, sw.Look, tips)
 	c.Data(http.StatusOK, "application/json; charset=utf-8", append([]byte(head), b[1:]...))
 }
 
+// customerHelper: a customer's choices, and what their tips may ask of the
+// server (has:orders)
 func (s *Server) customerHelper(c *gin.Context) {
 	if cu, ok := s.me(c); ok {
 		out, err := s.App.HelperPrefsOf(c, "customer", cu.ID)
+		if err != nil {
+			fail(c, err)
+			return
+		}
+		out.Facts, err = s.App.CustomerTipFacts(c, cu.ID)
 		reply(c, out, err)
 	}
+}
+
+func (s *Server) customerTipSeen(c *gin.Context) {
+	cu, ok := s.me(c)
+	var in app.TipSeenIn
+	if !ok || !bind(c, &in) {
+		return
+	}
+	out, err := s.App.HelperTipSeen(c, "customer", cu.ID, in)
+	reply(c, out, err)
 }
 
 func (s *Server) customerSaveHelper(c *gin.Context) {
@@ -85,5 +120,133 @@ func (s *Server) staffSaveHelper(c *gin.Context) {
 		return
 	}
 	out, err := s.App.SaveHelperPrefs(c, staffKind(u), u.ID, in)
+	reply(c, out, err)
+}
+
+func (s *Server) staffTipSeen(c *gin.Context) {
+	u := currentUser(c)
+	var in app.TipSeenIn
+	if !bind(c, &in) {
+		return
+	}
+	out, err := s.App.HelperTipSeen(c, staffKind(u), u.ID, in)
+	reply(c, out, err)
+}
+
+// storeTipFacts: what a store's tips may ask of the server (used:menu_import).
+func (s *Server) storeTipFacts(c *gin.Context, bid int64) {
+	facts, err := s.App.StoreTipFacts(c, bid)
+	reply(c, gin.H{"facts": facts}, err)
+}
+
+// customerAsker: a signed-in customer, or a visitor by their browser's device
+// and their address.
+func (s *Server) customerAsker(c *gin.Context, device string) app.HelperAsker {
+	w := app.HelperAsker{Device: device, IP: c.ClientIP()}
+	if cu, err := s.customer(c); err == nil && cu != nil {
+		w.Kind, w.ID = "customer", cu.ID
+	}
+	return w
+}
+
+func (s *Server) customerHelperAsk(c *gin.Context) {
+	var in app.HelperAskIn
+	if !bind(c, &in) {
+		return
+	}
+	if in.Side != "customer" {
+		fail(c, app.ErrValidation("a customer asks on the customer side"))
+		return
+	}
+	in.BranchID = 0
+	out, err := s.App.HelperAsk(c, s.customerAsker(c, in.Device), in)
+	reply(c, out, err)
+}
+
+func (s *Server) customerHelperResult(c *gin.Context) {
+	id, ok := idParam(c, "id")
+	var in app.HelperAskResultIn
+	if !ok || !bind(c, &in) {
+		return
+	}
+	err := s.App.HelperAskResult(c, s.customerAsker(c, in.Device), id, in)
+	reply(c, gin.H{"ok": true}, err)
+}
+
+// staffAsker: the staff member (or the administrator looking at a store), in
+// the store they say when they may see it.
+func staffAsker(c *gin.Context, branchID int64) app.HelperAsker {
+	u := currentUser(c)
+	w := app.HelperAsker{Kind: staffKind(u), ID: u.ID, Name: u.DisplayName, IP: c.ClientIP()}
+	if w.Name == "" {
+		w.Name = u.Username
+	}
+	if branchID > 0 && permError(c, branchID, pAny) == nil {
+		w.BranchID = branchID
+	}
+	return w
+}
+
+func (s *Server) staffHelperAsk(c *gin.Context) {
+	var in app.HelperAskIn
+	if !bind(c, &in) {
+		return
+	}
+	// the platform's own side is for those who sign in to it (a platform
+	// admin looking at a store asks on the store's side)
+	if in.Side == "customer" || in.Side == "admin" && staffKind(currentUser(c)) != "admin" {
+		fail(c, app.ErrValidation("the back office asks on its own side"))
+		return
+	}
+	out, err := s.App.HelperAsk(c, staffAsker(c, in.BranchID), in)
+	reply(c, out, err)
+}
+
+func (s *Server) staffHelperResult(c *gin.Context) {
+	id, ok := idParam(c, "id")
+	var in app.HelperAskResultIn
+	if !ok || !bind(c, &in) {
+		return
+	}
+	err := s.App.HelperAskResult(c, staffAsker(c, 0), id, in)
+	reply(c, gin.H{"ok": true}, err)
+}
+
+// customerHelperSupport: a signed-in customer takes the question to the
+// platform's support; a visitor logs in first.
+func (s *Server) customerHelperSupport(c *gin.Context) {
+	var in app.HelperSupportIn
+	if !bind(c, &in) {
+		return
+	}
+	if in.Side != "customer" {
+		fail(c, app.ErrValidation("a customer asks on the customer side"))
+		return
+	}
+	in.BranchID = 0
+	out, err := s.App.HelperSupport(c, s.customerAsker(c, in.Device), in)
+	reply(c, out, err)
+}
+
+// staffHelperSupport: a member of staff who may write to the platform for
+// the store (平台消息) takes the question there.
+func (s *Server) staffHelperSupport(c *gin.Context) {
+	var in app.HelperSupportIn
+	if !bind(c, &in) {
+		return
+	}
+	if in.Side != "merchant" {
+		fail(c, app.ErrValidation("a store's staff ask on the back office's side"))
+		return
+	}
+	if in.BranchID <= 0 {
+		fail(c, app.ErrValidation("say which store"))
+		return
+	}
+	if err := permError(c, in.BranchID, pSupport); err != nil {
+		fail(c, err)
+		return
+	}
+	out, err := s.App.HelperSupport(c, staffAsker(c, in.BranchID), in)
 	reply(c, out, err)
 }

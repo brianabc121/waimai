@@ -688,9 +688,11 @@ type AICallDetail struct {
 	Related       []AICall       `json:"related"`
 	RelatedTotals *AIUsageTotals `json:"related_totals,omitempty"`
 	Import        *AIImportTrace `json:"import,omitempty"`
+	// Helper: the question of the helper the call answered (helper_support.go)
+	Helper *HelperAskTrace `json:"helper,omitempty"`
 }
 
-func (a *App) AICallDetail(ctx context.Context, id int64) (*AICallDetail, error) {
+func (a *App) AICallDetail(ctx context.Context, id int64, lang string) (*AICallDetail, error) {
 	c, err := scanAICall(a.DB.QueryRow(ctx, `SELECT `+aiCallCols+aiCallFrom+` WHERE c.id = $1`, id))
 	if isNoRows(err) {
 		return nil, ErrNotFound
@@ -718,6 +720,10 @@ func (a *App) AICallDetail(ctx context.Context, id int64) (*AICallDetail, error)
 	}
 	t.sum()
 	out.RelatedTotals = &t
+	if c.RefKind == "helper_ask" {
+		out.Helper, err = a.helperAskTrace(ctx, *c.RefID, lang)
+		return out, err
+	}
 	if c.RefKind != "menu_import" {
 		return out, nil
 	}

@@ -77,7 +77,7 @@ async function addPhoto(e: Event) {
         </component>
         <span class="grow"><b data-testid="dm-name">{{ v.other.name }}</b>
           <small v-if="v.group" class="muted" data-testid="dm-group">{{ t(v.group_kind === 'fan' ? 'dm.from_fan' : 'dm.from_own', { name: v.group }) }}</small>
-          <small v-else class="muted">{{ t('dm.tag') }}</small></span>
+          <small v-else class="muted" :data-testid="v.mutual ? 'dm-mutual' : undefined">{{ t(v.mutual ? 'dm.from_follow' : 'dm.tag') }}</small></span>
       </div>
       <div class="card chat">
         <p v-if="empty && writable" class="hello muted small" data-testid="dm-hello">{{ t('dm.hello') }}</p>

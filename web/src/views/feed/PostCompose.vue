@@ -18,11 +18,13 @@ import { job, mediaOf } from '../../video/send'
 import { clock } from '../../video/plan'
 import { videoError } from '../../video/strings'
 import VideoCard from '../../video/VideoCard.vue'
+import '../../storeFans'
 
 // aiWrite: "帮我写" is set up (Q20); reach: where its posts show in the
 // plaza, or that the store is not on the map (docs/PLAZA_RADIUS_DESIGN.md §12)
 // group: start as a post to this fans' group only (docs/PROFILE_MOMENTS_DESIGN.md §9)
-const props = defineProps<{ bid: number; brands: BrandRef[]; brand: number; post?: FeedPost | null; aiWrite?: boolean; reach?: PlazaReach | null; group?: number }>()
+// fans: how many follow the store, who see the post on “关注” whether or not it goes to the plaza (docs/FOLLOW_DESIGN.md GS75)
+const props = defineProps<{ bid: number; brands: BrandRef[]; brand: number; post?: FeedPost | null; aiWrite?: boolean; reach?: PlazaReach | null; group?: number; fans?: number }>()
 const emit = defineEmits<{ done: [note: string]; cancel: [] }>()
 
 const editing = !!props.post
@@ -313,6 +315,7 @@ async function save() {
             <p v-else-if="reach && reach.city" class="small pz-reach" data-testid="pc-reach">✓ {{ t('ps.reach', { city: reach.city, km: reach.radius_km }) }}</p>
             <p class="muted small pz-hint">{{ t('ps.to_plaza_hint') }}</p>
           </template>
+          <p v-if="fans && !toGroups && !editing" class="small pz-fans" data-testid="pc-fans">👥 {{ t('fo.sm.compose', { n: fans.toLocaleString() }) }}</p>
         </div>
       </section>
 
@@ -360,6 +363,7 @@ textarea { font: inherit; font-size: 15px; border: 1px solid var(--line); border
 .chk { display: flex; gap: 8px; align-items: center; }
 .pz-hint { margin: -4px 0 0 26px; }
 .pz-reach { margin: -4px 0 0 26px; color: var(--green, #2f7d4f); }
+.pz-fans { margin: 8px 0 0; padding: 8px 10px; border-radius: 8px; background: #fbf1dc; color: #5b4636; }
 .pz-nomap { margin: 0 0 0 26px; }
 .pz-nomap a { white-space: nowrap; }
 .media { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }

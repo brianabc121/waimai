@@ -2,11 +2,11 @@
 // customers made, one taps another's picture on a message, 私聊 on the card
 // opens the chat with the group the two share on top; three messages go
 // before the other answers and the box closes with the reason; the other
-// finds it in 消息 marked 群友私聊, answers, and the box opens again; a
+// finds it in 消息 marked 私聊, answers, and the box opens again; a
 // message is reported from the chat and the platform's queue shows that
 // message only, marked 群友私聊; 屏蔽 stops the other's messages and is
-// taken back; 允许群友私聊我 turned off in 隐私设置 leaves “TA 关闭了群友私聊”
-// on the card. Two fans of a store's group write to each other the same way,
+// taken back; 允许群友和互相关注的人私聊我 turned off in 隐私设置 leaves
+// “TA 关闭了私聊” on the card. Two fans of a store's group write to each other the same way,
 // the chat saying which fan group they share.
 // Usage: BASE_URL=http://localhost:8080 node e2e/member-chat.cjs   (needs seed data and OTP_DEV_ECHO=true)
 const { chromium } = require('playwright')
@@ -92,7 +92,7 @@ await hello.waitFor()
 await hello.locator(tid('gm-who')).click()
 const card = ann.locator(tid('person-card'))
 await card.locator(tid('pf-chat')).waitFor()
-expect((await card.innerText()).includes('同一个群的群友才能私聊'), 'the card says who may write')
+expect((await card.innerText()).includes('同一个群的群友、互相关注的人才能私聊'), 'the card says who may write')
 await shot(ann, 'dm-01-card')
 await card.locator(tid('pf-chat')).click()
 await ann.waitForURL(u => /^\/me\/chats\/\d+$/.test(u.pathname))
@@ -121,7 +121,7 @@ step('three messages go, a contact and a link among them; the box closes saying 
 await ben.goto(BASE + '/messages')
 const row = ben.locator(`${tid('dm-row')}[data-id="${chat}"]`)
 await row.waitFor()
-expect((await row.innerText()).includes(`小安${stamp}`) && (await row.innerText()).includes('群友私聊'), 'the row: who, and that it is a group mate')
+expect((await row.innerText()).includes(`小安${stamp}`) && (await row.innerText()).includes('私聊'), 'the row: who, and that it is a private chat')
 expect((await row.locator(tid('dm-row-unread')).innerText()).trim() === '3', 'three unread')
 await shot(ben, 'dm-03-inbox')
 await row.click()
@@ -135,7 +135,7 @@ await ann.waitForSelector(tid('deal-input'))
 expect(await ann.locator(tid('dm-wait')).count() === 0 && await ann.locator(tid('dm-left')).count() === 0, 'no limit once answered')
 await say(ann, '好，周六上午到')
 await shot(ann, 'dm-04-talking')
-step('he finds it in 消息 marked 群友私聊 with 3 unread and answers; her box opens again with no limit')
+step('he finds it in 消息 marked 私聊 with 3 unread and answers; her box opens again with no limit')
 
 // ---- a message reported from the chat: the platform sees that one only ----
 const theirs = ben.locator(`${tid('deal-msg')}[data-mine=false]:has-text("annlou88")`)
@@ -177,7 +177,7 @@ await ben.click(tid('deal-block'))
 await ben.waitForSelector(tid('deal-input'))
 step('屏蔽 stops her messages and tells her so; taken back, the two write again')
 
-// ---- 允许群友私聊我 off: the card says so ----
+// ---- 允许群友和互相关注的人私聊我 off: the card says so ----
 await cat.goto(BASE + '/me/privacy')
 const sw = cat.locator(tid('privacy-dm'))
 await sw.waitFor()
@@ -193,7 +193,7 @@ expect(await ann.locator(`${tid('person-card')} ${tid('pf-chat')}`).count() === 
 const catHandle = (await api(cat, 'GET', '/customer/community')).handle
 expect(await refused(ann, 'POST', '/customer/dms', { handle: catHandle }) === 'DM_OFF', 'and none begun by the address')
 await shot(ann, 'dm-06-off')
-step('允许群友私聊我 turned off in 隐私设置: her card says TA 关闭了群友私聊 and no chat begins')
+step('允许群友和互相关注的人私聊我 turned off in 隐私设置: her card says TA 关闭了私聊 and no chat begins')
 
 // ---- two fans of a store's group ----
 const desk = await open({ width: 1440, height: 900 })

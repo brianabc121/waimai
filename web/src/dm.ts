@@ -13,7 +13,7 @@ import { communityError, type PostFace } from './posts'
 // wait: why nothing can be written now, beyond a block
 export type DMWait = '' | 'wait' | 'off' | 'no_group' | 'gone' | 'muted' | 'meetup_pre'
 export interface DMView extends DealView {
-  other: PostFace; group?: string; group_kind?: 'own' | 'fan'
+  other: PostFace; group?: string; group_kind?: 'own' | 'fan'; mutual?: boolean
   left: number; first: number; wait?: DMWait
 }
 export interface DMRow {
@@ -61,16 +61,17 @@ export function dmError(e: unknown): string {
 extend({
   'dm.title': ['私聊', 'Private chat'],
   'dm.go': ['私聊', 'Message'],
-  'dm.tag': ['群友私聊', 'Group mate'],
-  'dm.off': ['TA 关闭了群友私聊', 'They take no private messages from group mates'],
+  'dm.tag': ['私聊', 'Private chat'],
+  'dm.off': ['TA 关闭了私聊', 'They take no private messages'],
   'dm.from_own': ['你们都在群聊“{name}”里', 'You are both in the group "{name}"'],
+  'dm.from_follow': ['你们互相关注', 'You follow each other'],
   'dm.from_fan': ['你们都在粉丝群“{name}”里', 'You are both in the fan group "{name}"'],
   'dm.hello': ['还没有消息，打个招呼吧', 'No messages yet. Say hello'],
   'dm.left': ['对方回复前还能发 {n} 条', '{n} more before they answer'],
   'dm.first_note': ['对方回复前你最多能发 {n} 条消息，回复后就不限了', 'You can send up to {n} messages before they answer, and freely after'],
   'dm.w.wait': ['你已经发了 {n} 条，等对方回复后才能继续发', 'You sent {n} messages. Wait for their answer to write more'],
-  'dm.w.off': ['对方关闭了“允许群友私聊我”，现在不能给 TA 发消息', 'They turned off private messages from group mates'],
-  'dm.w.no_group': ['你们已经不在同一个群里，对方回复前不能再发消息', 'You are no longer in a group together, so you cannot write until they answer'],
+  'dm.w.off': ['对方关闭了私聊，现在不能给 TA 发消息', 'They turned off private messages'],
+  'dm.w.no_group': ['你们已经不在同一个群里，也没有互相关注，对方回复前不能再发消息', 'You are no longer in a group together and do not follow each other, so you cannot write until they answer'],
   'dm.w.gone': ['对方的账号已注销，不能再发消息', 'Their account is closed'],
   'dm.w.muted': ['你在社区被禁言了，暂时不能发私聊', 'You are muted in the community and cannot write for now'],
   'dm.w.meetup_pre': ['你们只在活动群里见过，有人还没报名：报名以后才能私聊', 'You share only an event group, and one of you has not signed up: private chats come once you do'],
@@ -79,8 +80,8 @@ extend({
   'dm.photo': ['图片', 'Photo'],
   'dm.page': ['看 TA 的主页', 'Their page'],
   'dm.e.nobody': ['找不到这个人，或者对方不接收你的消息', 'This person cannot be found, or does not take your messages'],
-  'dm.e.daily': ['新账号每天最多和 {n} 位新群友开始私聊，明天再试', 'A new account can start chats with up to {n} new group mates a day. Try again tomorrow'],
+  'dm.e.daily': ['新账号每天最多和 {n} 个人开始私聊，明天再试', 'A new account can start chats with up to {n} people a day. Try again tomorrow'],
   'dm.e.photo': ['图片没发出去，再试一次', 'The photo was not sent. Try again'],
-  'dm.set': ['允许群友私聊我', 'Group mates can message me'],
-  'dm.set_hint': ['关掉后，同一个群的群友不能再主动给你发私聊；你回复过的人还能接着聊。', 'When off, people in your groups cannot start a private chat with you. Those you have answered can still write.'],
+  'dm.set': ['允许群友和互相关注的人私聊我', 'Group mates and mutual follows can message me'],
+  'dm.set_hint': ['关掉后，同一个群的群友和互相关注的人都不能再主动给你发私聊；你回复过的人还能接着聊。', 'When off, people in your groups and people you follow each other with cannot start a private chat with you. Those you have answered can still write.'],
 })

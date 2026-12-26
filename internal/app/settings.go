@@ -121,6 +121,12 @@ var settingDefs = []settingDef{
 	{"HELPER_WORK_ON", "helper", false, func(c *config.Config) *string { return &c.HelperWorkOn }},
 	{"HELPER_ADMIN_ON", "helper", false, func(c *config.Config) *string { return &c.HelperAdminOn }},
 	{"HELPER_LOOK", "helper", false, func(c *config.Config) *string { return &c.HelperLook }},
+	{"HELPER_TIPS_ON", "helper", false, func(c *config.Config) *string { return &c.HelperTipsOn }},
+	{"HELPER_TIP_LIMITS", "helper", false, func(c *config.Config) *string { return &c.HelperTipLimits }},
+	{"HELPER_MODEL_ON", "helper", false, func(c *config.Config) *string { return &c.HelperModelOn }},
+	{"HELPER_LIMITS", "helper", false, func(c *config.Config) *string { return &c.HelperLimits }},
+	{"HELPER_DAY_BUDGET", "helper", false, func(c *config.Config) *string { return &c.HelperDayBudget }},
+	{"HELPER_MODEL", "helper", false, func(c *config.Config) *string { return &c.HelperModel }},
 	// typed on the message assistant's "models" tab
 	{"AI_MODEL_PRICES", "ai_prices", false, func(c *config.Config) *string { return &c.AIModelPrices }},
 	// the human check of the self-service sign-up
@@ -838,7 +844,23 @@ func checkSetting(key, v string) error {
 		if v != "true" && v != "false" {
 			return ErrValidation(key + " must be true or false")
 		}
-	case "HELPER_CUSTOMER_ON", "HELPER_MERCHANT_ON", "HELPER_WORK_ON", "HELPER_ADMIN_ON":
+	case "HELPER_TIP_LIMITS":
+		if _, err := parseTipLimits(v); err != nil {
+			return err
+		}
+	case "HELPER_LIMITS":
+		if _, err := parseHelperLimits(v); err != nil {
+			return err
+		}
+	case "HELPER_DAY_BUDGET":
+		if f, err := strconv.ParseFloat(v, 64); err != nil || f < 0 || f > 10000 {
+			return ErrValidation("HELPER_DAY_BUDGET is dollars a day, from 0 to 10000")
+		}
+	case "HELPER_MODEL":
+		if v != "stub" {
+			return ErrValidation(`HELPER_MODEL is "stub" (the tests' stand-in) or empty (the model of the message assistant's "models" tab)`)
+		}
+	case "HELPER_CUSTOMER_ON", "HELPER_MERCHANT_ON", "HELPER_WORK_ON", "HELPER_ADMIN_ON", "HELPER_TIPS_ON", "HELPER_MODEL_ON":
 		if v != "true" && v != "false" {
 			return ErrValidation(key + " must be true or false")
 		}

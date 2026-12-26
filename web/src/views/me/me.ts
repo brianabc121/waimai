@@ -10,7 +10,6 @@ import { couponTitle } from '../../coupons'
 import { clockOf, dayOf } from '../../meetupWhen'
 import { offerParts as offerSplit } from '../../offerText'
 import { HOME_DIAL, splitPhone } from '../../dial'
-import './messageStrings'
 import '../../deliveryFail'
 import { fieldNames } from '../../orderFields'
 import type { Promotion } from '../../types'
@@ -49,6 +48,9 @@ export interface Message { id: number; kind: 'order' | 'service' | 'wallet' | 'c
 // are kept as a text key and its values (docs/I18N_DESIGN.md §10). Older
 // messages, and parts without a text of their own, show the stored Chinese
 // or English.
+// The texts themselves (./messageStrings, about 15 KB as sent) come with
+// inbox.ts, where notices are listed and read, and not with this file, which
+// the mall's home and every store's page download (e2e/pageweight.json).
 export function messageText(m: Message): { title: string; body: string } {
   const plain = { title: pick(m.title, m.title_en), body: pick(m.body, m.body_en) }
   if (!m.key || !has('msg.' + m.key)) return plain
@@ -197,6 +199,7 @@ extend({
   'me.no_offers': ['暂无可用优惠，去店铺看看吧', 'No offers right now. Have a look at a store.'],
   'me.favorites': ['我的关注', 'Following'], 'me.support': ['我的客服', 'Support'], 'me.rates': ['汇率', 'Rates'], 'me.reviews': ['我的评价', 'My reviews'],
   'me.messages': ['我的消息', 'Messages'], 'me.apply': ['免费开店', 'Open your store'], 'me.addresses': ['收货地址', 'Addresses'],
+  'me.level': ['我的等级', 'My level'], // the menu's own word: not with the notices' texts, which come with inbox.ts
   'me.store_credit': ['店铺余额', 'Store balances'], 'me.about': ['关于我们', 'About us'], 'me.feedback': ['意见反馈', 'Feedback'], 'me.community': ['社区记录', 'Community record'], 'me.privacy': ['隐私设置', 'Privacy'],
   'me.e_name_soon': ['昵称 7 天只能改一次，{day} 以后再改', 'The name can be changed once in 7 days: after {day}'], 'me.help': ['账号疑问', 'Account help'],
   'me.common': ['常用服务', 'Everyday'], 'me.more_services': ['更多服务', 'More'],

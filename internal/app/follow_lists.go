@@ -142,7 +142,7 @@ func (a *App) followList(ctx context.Context, owner, reader int64, q FollowListQ
 	out.Public = own && public
 	if own {
 		if err := a.DB.QueryRow(ctx, `SELECT count(*) FROM customer_follows f
-			WHERE f.target_id=$1 AND ($2::timestamptz IS NULL OR f.created_at > $2)`, owner, seen).Scan(&out.NewFans); err != nil {
+			WHERE f.target_id=$1 AND ($2::timestamptz IS NULL OR f.created_at > $2) AND `+notFakePersonSQL, owner, seen).Scan(&out.NewFans); err != nil {
 			return nil, err
 		}
 	}
@@ -175,8 +175,10 @@ func (a *App) followPeople(ctx context.Context, owner, reader int64, seen *time.
 	own := owner == reader
 	// x is the other end of each follow: whom the owner follows, or who follows them
 	x, mine := `f.target_id`, `f.follower_id`
+	real := `true`
 	if q.Tab == "fans" {
-		x, mine = `f.follower_id`, `f.target_id`
+		// those the platform found made up are in no list, as in no number (GS82)
+		x, mine, real = `f.follower_id`, `f.target_id`, notFakePersonSQL
 	}
 	order := `f.created_at DESC, ` + x + ` DESC`
 	if q.Sort == "posted" {
@@ -192,7 +194,7 @@ func (a *App) followPeople(ctx context.Context, owner, reader int64, seen *time.
 			EXISTS (SELECT 1 FROM customer_follows y WHERE y.follower_id = $2 AND y.target_id = `+x+`),
 			EXISTS (SELECT 1 FROM customer_follows y WHERE y.follower_id = `+x+` AND y.target_id = $2)
 		FROM customer_follows f JOIN community_profiles tp ON tp.customer_id = `+x+` JOIN customers c ON c.id = `+x+`
-		WHERE `+mine+` = $1 AND c.closed_at IS NULL AND tp.off_at IS NULL
+		WHERE `+mine+` = $1 AND c.closed_at IS NULL AND tp.off_at IS NULL AND `+real+`
 			AND ($3 OR `+x+` = $2 OR (tp.visibility <> 'self' AND NOT EXISTS (SELECT 1 FROM customer_blocks k
 				WHERE (k.customer_id = $2 AND k.blocked_id = `+x+`) OR (k.customer_id = `+x+` AND k.blocked_id = $2))))
 			AND ($4 = '' OR strpos(lower(coalesce(nullif(c.nickname, ''), '食客')), lower($4)) > 0)
@@ -286,24 +288,9 @@ func (a *App) followStores(ctx context.Context, owner, reader int64, q FollowLis
 	if err != nil {
 		return nil, err
 	}
-	open := map[int64]bool{}
-	if len(branches) > 0 {
-		rows, err := a.DB.Query(ctx, `SELECT `+branchCols+` FROM branches WHERE id = ANY($1)`, branches)
-		if err != nil {
-			return nil, err
-		}
-		defer rows.Close()
-		now := time.Now()
-		for rows.Next() {
-			b, err := scanBranch(rows)
-			if err != nil {
-				return nil, err
-			}
-			open[b.ID] = b.takesOrders() && b.isOpen(now)
-		}
-		if err := rows.Err(); err != nil {
-			return nil, err
-		}
+	open, err := a.branchesOpen(ctx, branches)
+	if err != nil {
+		return nil, err
 	}
 	out := []FollowRow{}
 	for _, l := range lines {

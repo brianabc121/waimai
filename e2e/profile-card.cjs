@@ -147,7 +147,7 @@ expect((await card.locator(tid('pf-bio')).innerText()).includes(line), 'the card
 expect(await card.locator(tid('pf-thumb')).count() === 2, 'two posts as squares')
 expect((await card.locator(tid('pf-sub')).innerText()).includes('粉丝群群友'), 'a member of the group')
 for (const id of ['pf-page', 'pf-hide', 'pf-report', 'pf-block']) expect(await card.locator(tid(id)).count() === 1, `${id} on the card`)
-expect(await card.locator(tid('pf-chat')).count() === 1 && (await card.innerText()).includes('同一个群的群友才能私聊'), '私聊 for a group mate, and it says who may write')
+expect(await card.locator(tid('pf-chat')).count() === 1 && (await card.innerText()).includes('同一个群的群友、互相关注的人才能私聊'), '私聊 for a group mate, and it says who may write')
 await shot(bob, 'pf-02-person-card')
 step('in the group, Ann\'s picture opens her card: the name, the line, two posts as squares, 不看 TA 的消息 · 举报 · 拉黑, 私聊 for a group mate')
 

@@ -995,6 +995,35 @@ func (a *App) OrdersToCheck(ctx context.Context, since time.Time, part int) ([]i
 	return a.ordersToCheck(ctx, since, part)
 }
 
+// FollowSweepAt is the worker's sweep of following as if it were then: the
+// pushes keep to the reader's clock (docs/FOLLOW_DESIGN.md GS62).
+func (a *App) FollowSweepAt(ctx context.Context, now time.Time) (int, error) {
+	return a.followSweepAt(ctx, now)
+}
+
+// CustomerZoneOf is the clock a customer lives by.
+func (a *App) CustomerZoneOf(ctx context.Context, customerID int64) (*time.Location, error) {
+	return a.customerZone(ctx, customerID, map[int64]*time.Location{})
+}
+
+// FollowCountFaults compares every kept number of following with its rows,
+// as the night's check does, and answers how many were not right.
+func (a *App) FollowCountFaults(ctx context.Context) (int, error) {
+	_, faults, err := a.checkFollowCounts(ctx, time.Now(), -1)
+	return len(faults), err
+}
+
 // HashTokenOf is how a session's token is kept, for a test that makes a
 // session no page would hand out.
 func HashTokenOf(token string) []byte { return hashToken(token) }
+
+// HouseAlertRoundAt tells the searches kept and the wants of homes as if
+// it were then (homes_alerts.go); HouseQuietAt says whether then is night
+// at a place.
+func (a *App) HouseAlertRoundAt(ctx context.Context, now time.Time) (int, error) {
+	return a.houseAlertRound(ctx, now)
+}
+
+func HouseQuietAt(now time.Time, cc string, lat, lng float64) bool {
+	return houseQuietNow(now, cc, lat, lng)
+}

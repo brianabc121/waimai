@@ -23,7 +23,7 @@ const route = useRoute(), router = useRouter()
 const post = ref<FeedPost | null>(null)
 const error = ref('')
 const from = String(route.query.from ?? '')
-const src: PostSrc = from === 'plaza' || from === 'person' || from === 'store' ? from : 'detail'
+const src: PostSrc = from === 'plaza' || from === 'person' || from === 'store' || from === 'mix' ? from : 'detail'
 const slug = computed(() => post.value?.author.slug ?? '')
 const film = computed(() => props.kind === 'p' && !!post.value && wideVideo(post.value.media))
 const solo = computed(() => props.kind === 'p' && !!post.value && !post.value.media.length)
@@ -34,7 +34,7 @@ async function load() {
   const n = ++seq
   error.value = ''
   try {
-    const p = await postDetail(Number(props.id), src === 'plaza')
+    const p = await postDetail(Number(props.id), src === 'plaza' || src === 'mix')
     if (n !== seq) return
     post.value = p
     postEvent(p.id, 'open', src)

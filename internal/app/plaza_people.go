@@ -55,6 +55,9 @@ type PersonPage struct {
 	// Follow: the numbers under their name and the follow button
 	// (docs/FOLLOW_DESIGN.md GS15, GS48); nil on a page that is not public
 	Follow *PersonFollow `json:"follow,omitempty"`
+	// DM: whether the reader may write to them in private, as on their card:
+	// the two follow each other, or are in a group together (GS48)
+	DM *PersonDM `json:"dm,omitempty"`
 	// Ops: an account of the platform says so at the top of its page,
 	// whatever its label shows (docs/OPS_API_DESIGN.md YY12a, YY13)
 	Ops *OpsProfile `json:"ops,omitempty"`
@@ -81,6 +84,11 @@ func (a *App) PersonPageOf(ctx context.Context, v PostViewer, handle string, off
 	id := s.id
 	if out.Follow, err = a.personFollow(ctx, v, s); err != nil {
 		return nil, err
+	}
+	if v.CustomerID != 0 && !s.mine && !s.plain && offset == 0 {
+		if out.DM, err = a.personDM(ctx, v.CustomerID, id); err != nil {
+			return nil, err
+		}
 	}
 	if err := a.DB.QueryRow(ctx, `SELECT count(*), coalesce(sum(likes), 0) FROM posts p WHERE p.customer_id=$1 AND `+s.status+s.window, id).
 		Scan(&out.Posts, &out.Likes); err != nil {
@@ -671,8 +679,9 @@ func (a *App) CloseAccount(ctx context.Context, customerID int64, confirm string
 			`DELETE FROM community_profiles WHERE customer_id=$1`,
 			`DELETE FROM customer_avatars WHERE customer_id=$1`,
 			`DELETE FROM customer_favorites WHERE customer_id=$1`,
-			// the helper's switch and place (docs/HELPER_DESIGN.md §16.1)
+			// the helper's switch and place, and the tips they heard (docs/HELPER_DESIGN.md §16.1)
 			`DELETE FROM helper_prefs WHERE account_kind='customer' AND account_id=$1`,
+			`DELETE FROM helper_tip_seen WHERE account_kind='customer' AND account_id=$1`,
 			// the notes they wrote and kept to tap again (docs/NOTE_MEMORY_DESIGN.md §7)
 			`DELETE FROM note_memory WHERE owner_kind='customer' AND owner_id=$1`,
 			`DELETE FROM customer_sessions WHERE customer_id=$1`,

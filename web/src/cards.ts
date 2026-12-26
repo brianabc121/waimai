@@ -42,6 +42,9 @@ export interface CardView {
   // the fan groups' card shows it, a 顾客拼单 (code: its link, while it lets people in)
   run?: PerkRun; gorder?: GOrderCard; store_no?: number
   yp?: YpCard // an entry of the directory as it is now, code its page (docs/YELLOW_PAGES_DESIGN.md HY16)
+  // a question of the helper (name its words, where its page, text the cards it gave): how the
+  // model answered, 👍👎 and what was wrong; status what came of it
+  answer?: '' | 'answer' | 'choose' | 'none'; vote?: '' | 'up' | 'down'; note?: string
 }
 // What a card message has beside its cards: the prices it was sent with, and
 // for the store that sent it, what the customer did (Q15).
@@ -156,6 +159,11 @@ extend({
   'cm.state_groups': ['这是群里的活动，你看不到', 'For some groups only'],
   'cm.kind_yp': ['[黄页]', '[Directory]'], 'cm.see_yp': ['看看', 'Have a look'],
   'cm.kind_run': ['[拼单]', '[Group order]'], 'cm.kind_gorder': ['[拼单]', '[Group order]'],
+  'cm.kind_helper': ['[功能助手]', '[Feature helper]'], 'cm.helper_from': ['来自功能助手', 'From the feature helper'],
+  'cm.helper_where': ['在「{p}」问的', 'Asked on “{p}”'], 'cm.helper_gave': ['助手给了：{e}', 'The helper gave: {e}'],
+  'cm.helper_none': ['助手没找到能做这件事的地方', 'The helper found nothing that does this'],
+  'cm.helper_up': ['点了 👍', 'Marked 👍'], 'cm.helper_down': ['点了 👎', 'Marked 👎'],
+  'cm.helper_gone': ['这次提问已过 30 天，问句已清空', 'Over 30 days old: the question was cleared'],
   'cm.svc_staff': ['找 {name}', 'With {name}'], 'cm.svc_free': ['最近有空', 'Next free times'], 'cm.svc_full': ['这几天约满了，点开看更多时间', 'Fully booked for now; open it for more times'],
   'cm.book': ['可预约', 'Bookings'],
   'cm.svc_class_free': ['有名额的课', 'Classes with places'], 'cm.svc_class_full': ['这几天的课满了，点开看课程表', 'Classes full for now; open the timetable'],

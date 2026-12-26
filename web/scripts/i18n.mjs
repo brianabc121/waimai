@@ -48,10 +48,18 @@ export function fileKeys() {
   return out
 }
 
-function* texts() {
+// adminSource: the platform's back office's texts, which have Chinese and
+// English only (they are not translated): key -> { zh, en, file }.
+export function adminSource() {
+  const out = {}
+  for (const [file, key, zh, en] of texts(true)) out[key] = { zh: str(zh), en: str(en), file }
+  return out
+}
+
+function* texts(admin = false) {
   for (const f of files(root)) {
     const rel = relative(root, f)
-    if (rel.startsWith('views/admin') || rel.startsWith('views/developers') || rel.startsWith('locales')) continue
+    if (admin !== rel.startsWith('views/admin') || rel.startsWith('views/developers') || rel.startsWith('locales')) continue
     const s = readFileSync(f, 'utf8')
     if (rel !== 'i18n.ts' && !s.includes('extend(')) continue
     const body = rel === 'i18n.ts' ? s.slice(s.indexOf('const dict'), s.indexOf('export function extend')) : s
@@ -98,13 +106,16 @@ export function offers() {
 }
 
 // help: the texts the helper's catalog names by key (docs/HELPER_DESIGN.md
-// 18.1): a page's name in the side menu, the button a step lights up. The
+// 18.1): a page's name in the side menu, the button a step lights up (those of
+// the platform's back office in Chinese and English only, as it has them). The
 // helper shows them as the screen does, in every language, on any page,
 // whether or not that page's texts are loaded; the server sends them with the
 // catalog (internal/help/texts.json).
 export const helpFile = join(root, '../../internal/help/texts.json')
 export function helpTexts() {
-  const src = source(), dir = join(root, '../../internal/help/catalog'), keys = new Set()
+  // the platform's back office's catalog (admin.json) names its pages' own
+  // texts, in Chinese and English as its pages have them
+  const src = { ...adminSource(), ...source() }, dir = join(root, '../../internal/help/catalog'), keys = new Set()
   for (const n of readdirSync(dir).filter(n => n.endsWith('.json')).sort()) {
     for (const e of JSON.parse(readFileSync(join(dir, n), 'utf8')).entries) {
       if (e.label) keys.add(e.label)
@@ -115,6 +126,13 @@ export function helpTexts() {
       }
       for (const x of [e.say, e.note]) if (typeof x === 'string') keys.add(x)
     }
+  }
+  // what the hippo says (internal/help/tips, docs/HELPER_DESIGN.md §12.5)
+  const tips = join(root, '../../internal/help/tips')
+  for (const n of readdirSync(tips).filter(n => n.endsWith('.json')).sort()) {
+    const f = JSON.parse(readFileSync(join(tips, n), 'utf8'))
+    for (const tip of f.tips ?? []) keys.add(tip.text)
+    for (const h of f.holidays ?? []) keys.add(h.text)
   }
   // and the texts those name: {@mx.restore}, {@settings>stations} (src/help/catalog.ts fill)
   for (const k of keys) for (const m of String(src[k]?.zh ?? '').matchAll(/\{@([\w.>-]+)\}/g)) for (const r of m[1].split('>')) keys.add(r)

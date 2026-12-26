@@ -23,6 +23,7 @@ import FeedDialogs from '../feed/FeedDialogs.vue'
 import PostItem from '../feed/PostItem.vue'
 import { fx, gonePost, signedIn } from '../feed/feed'
 import FollowStrip from './FollowStrip.vue'
+import FollowSuggest from './FollowSuggest.vue'
 import PlazaCities from './PlazaCities.vue'
 import PlazaFrame from './PlazaFrame.vue'
 
@@ -161,12 +162,14 @@ const login = () => signedIn(router)
 
     <div class="fw" :class="{ pc: wide }">
       <div class="fw-main">
-        <div v-if="state.needLogin" class="pz-empty fw-empty" data-testid="following-login">
+        <template v-if="state.needLogin"><div class="pz-empty fw-empty" data-testid="following-login">
           <span class="ico"><svg viewBox="0 0 24 24" width="30" height="30" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M9 11.500a3.500 3.500 0 1 0 0-7 3.500 3.500 0 0 0 0 7zM2.500 20c.800-3.400 3.200-5.200 6.500-5.200s5.700 1.800 6.500 5.200M16 4.800a3.500 3.500 0 0 1 0 6.400M18.200 15.200c1.700.800 2.800 2.400 3.300 4.800" /></svg></span>
           <h3>{{ t('fo.login_t') }}</h3>
           <div class="acts"><button type="button" class="btn primary" data-testid="following-login-btn" @click="login">{{ t('me.login') }}</button>
             <router-link to="/plaza" class="btn">{{ t('fo.go_feed') }}</router-link></div>
         </div>
+          <!-- the city's popular accounts for one not signed in (GS57) -->
+          <FollowSuggest class="fw-sg" :city="city?.id" /></template>
         <template v-else>
           <FollowStrip v-if="strip?.accounts.length" :accounts="strip.accounts" :who="ask.who" :total="strip.following" @pick="w => { ask.who = w }" />
           <div v-if="!wide && state.following > 0" class="fw-bar">
@@ -212,6 +215,8 @@ const login = () => signedIn(router)
               </template>
             </div>
           </template>
+          <!-- whom to follow (GS57): following nobody yet, and on a phone under "都看完了"; a computer has it at the side -->
+          <FollowSuggest v-if="state.done && (!state.following || (!wide && ended && !ask.who && !ask.filter))" class="fw-sg" :city="city?.id" :explain="!state.following" />
           <div ref="end" class="end">
             <button v-if="state.next" type="button" class="btn" :disabled="state.busy" data-testid="following-more" @click="next()">{{ t('fd.more') }}</button>
           </div>
@@ -227,6 +232,7 @@ const login = () => signedIn(router)
             <router-link to="/plaza/following/list?tab=fans"><b>{{ count(strip.fans) }}</b><small>{{ t('fo.n_fans') }}</small></router-link>
           </div>
         </div>
+        <FollowSuggest v-if="state.following" :city="city?.id" compact />
       </aside>
     </div>
 
@@ -240,6 +246,7 @@ const login = () => signedIn(router)
 <style scoped>
 .fw { display: grid; gap: 10px; min-width: 0; }
 .fw-main { display: grid; gap: 10px; align-content: start; min-width: 0; }
+.fw-sg { margin: 0 2px; }
 .fw-bar { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .fw-bar .pz-chips { flex: 1 1 auto; min-width: 0; }
 .fw-list { flex: none; color: var(--red); font-size: 13.5px; text-decoration: none; white-space: nowrap; }

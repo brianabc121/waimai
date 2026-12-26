@@ -10,7 +10,8 @@ import { cardKey, cardLink, type CardView } from '../../cards'
 import { locale, pick, t } from '../../i18n'
 import { money } from '../../moneyFmt'
 import { blockPerson, canEdit, coverOf, deleteCommentOnMine, deleteMyPost, hideBrand, itemName, personPath, plazaError, topicName } from '../../plaza'
-import { avatarOf, communityError, deleteMyComment, translatePost, when, type FeedPost, type PostComment, type PostFace } from '../../posts'
+import { avatarOf, communityError, deleteMyComment, postOthers, translatePost, when, type FeedPost, type PostComment, type PostFace } from '../../posts'
+import { overFrom } from '../../plazaOverlay'
 import { postEvent, reading, vPostSeen, type PostSrc } from '../../postStats'
 import { storePath } from '../../site'
 import { clock } from '../../video/plan'
@@ -44,13 +45,35 @@ const nameOf = (f: PostFace) => f.kind === 'brand' ? pick(f.name, f.name_en || f
 // §7.3): where it is from, how far, and why this city sees it
 const farNote = computed(() => {
   if (!props.detail || !p.value.far) return null
+  // there because the reader follows who wrote it (docs/FOLLOW_DESIGN.md GS45)
+  if (p.value.mix) {
+    const city = p.value.city || p.value.area || '', km = p.value.km
+    return {
+      pick: false, mix: true, title: t('fo.mix_t', { name: nameOf(p.value.author) }),
+      text: city && km != null && km >= 1 ? t('fo.mix_s', { city, km }) : city ? t('fo.mix_s1', { city }) : t('fo.mix_s0'),
+    }
+  }
   const pick = p.value.hot === 'pick', km = p.value.km, here = reading.name || t('pz.far_here')
   return {
-    pick, title: t(pick ? 'pz.far_pick_t' : 'pz.far_t', { city: p.value.city || p.value.area || '' }),
+    pick, mix: false, title: t(pick ? 'pz.far_pick_t' : 'pz.far_t', { city: p.value.city || p.value.area || '' }),
     text: km != null && km >= 1 ? t(pick ? 'pz.far_pick_s' : 'pz.far_s', { km, here }) : t(pick ? 'pz.far_pick_s0' : 'pz.far_s0', { here }),
   }
 })
 const initial = (f: PostFace) => [...nameOf(f)][0] ?? ''
+// "TA 的其他动态" under the comments: three more of who wrote it (GS45)
+const others = ref<FeedPost[]>([])
+watch(() => props.detail && props.part !== 'says' && p.value.status === 'published' ? p.value.id : 0, async id => {
+  others.value = []
+  if (!id) return
+  try {
+    const list = (await postOthers(id)).posts
+    if (id === p.value.id) others.value = list
+  } catch { /* the post reads without them */ }
+}, { immediate: true })
+function otherTo(o: FeedPost) {
+  const over = overFrom(), to = { path: `/p/${o.id}`, query: { from: 'detail' } }
+  return over ? { ...to, state: { over } } : to
+}
 
 // the text: six lines, then "全文"
 const textEl = ref<HTMLElement | null>(null)
@@ -197,7 +220,7 @@ async function remove() {
 
 <template>
   <article v-post-seen="[p.id, src ?? '']" class="fp" :class="{ detail, says: part === 'says' }" :data-testid="part === 'says' ? 'post-says' : 'post'" :data-id="p.id">
-    <div v-if="farNote && part !== 'says'" class="farnote" :class="{ pick: farNote.pick }" data-testid="post-far">
+    <div v-if="farNote && part !== 'says'" class="farnote" :class="{ pick: farNote.pick, mix: farNote.mix }" :data-testid="farNote.mix ? 'post-mix' : 'post-far'">
       <b>{{ farNote.title }}</b><span>{{ farNote.text }}</span></div>
     <span v-if="part !== 'says'" class="av" :style="[p.author.color && !avatarOf(p.author) ? { background: p.author.color } : {}, lvRing(p.author.lv)]">
       <img v-if="avatarOf(p.author)" :src="avatarOf(p.author)" alt="" loading="lazy" /><i v-else>{{ initial(p.author) }}</i></span>
@@ -344,6 +367,13 @@ async function remove() {
       </div>
       <button v-if="foldedHere && !openFolded" type="button" class="link folded" data-testid="post-folded" @click="openFolded = true">{{ t('fd.folded', { n: foldedHere }) }}</button>
     </section>
+    <section v-if="others.length" class="others" data-testid="post-others">
+      <h3>{{ t(p.author.kind === 'brand' ? 'fo.others_store' : 'fo.others') }}</h3>
+      <router-link v-for="o in others" :key="o.id" :to="otherTo(o)" class="oth" data-testid="post-other" :data-id="o.id">
+        <span v-if="coverOf(o)" class="oth-pic"><img v-small="60" :src="coverOf(o)!.url" alt="" loading="lazy" /></span>
+        <span class="oth-tx"><b>{{ o.body || t('fo.others_pic') }}</b><small>{{ when(o.at) }}<template v-if="o.likes"> · {{ t('fo.others_likes', { n: o.likes }) }}</template></small></span>
+      </router-link>
+    </section>
   </article>
 </template>
 
@@ -354,6 +384,16 @@ async function remove() {
 .farnote b { color: #b3401f; font-size: 13px; }
 .farnote.pick { background: #fdf4dc; border-color: #ecd596; }
 .farnote.pick b { color: var(--red-deep, #7a1f17); }
+.farnote.mix { background: #f3f6fb; border-color: #d5deec; color: #4b5668; }
+.farnote.mix b { color: #2f4a78; }
+.others { grid-column: 1 / -1; margin: 12px -16px 0; border-top: 8px solid #f4ede3; padding: 12px 16px 4px; display: grid; gap: 10px; }
+.others h3 { margin: 0; font-size: 14px; font-weight: 700; color: #3b2a1f; }
+.oth { display: flex; gap: 10px; align-items: center; color: inherit; text-decoration: none; min-width: 0; }
+.oth-pic { flex: none; width: 52px; height: 52px; border-radius: 8px; overflow: hidden; background: #f1e9dd; }
+.oth-pic img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.oth-tx { display: grid; gap: 3px; min-width: 0; }
+.oth-tx b { font-weight: 500; font-size: 14px; line-height: 1.4; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
+.oth-tx small { font-size: 12px; color: #8a7a6a; }
 .av { width: 44px; height: 44px; border-radius: 10px; background: var(--red, #9b1c1c); color: #fff; display: grid; place-items: center; overflow: hidden; flex: none; font-weight: 700; font-size: 18px; }
 .av img { width: 100%; height: 100%; object-fit: cover; }
 .av i { font-style: normal; }
