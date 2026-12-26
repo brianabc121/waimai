@@ -2608,4 +2608,66 @@ func TestPricingCheckSamplesTg(t *testing.T) {
 	if p := TgPrice(27500, 100, 300, 100); p != 276 || 2*p != 552 {
 		t.Fatalf("TG-S17 pays %d, hand-worked 2.76", p)
 	}
+	// ---- the plaza's listings (docs/LISTING_ADS_DESIGN.md §7.3–§7.5, §13.1) ----
+	// TG-S18 homes for rent in Makati, 12 homes so two places, floor ₱2.00:
+	// 嘉华 ₱6.00 × (1.2 × 1.04 × 1.00 = 1.248 → 1.25) = 7.50, 王姐 ₱4.50 ×
+	// (1.1 × 1.20 × 1.00 = 1.32) = 5.94, 安居 ₱5.00 × (1.0 × 0.90 × 1.00) = 4.50,
+	// 阿杰 ₱3.00 × (0.8 × 0.80 × 1.00 = 0.64) = 1.92 below the floor
+	if q := TgQuality(120, 104, 100); q != 125 || TgScore(600, q) != 75000 {
+		t.Fatalf("TG-S18 嘉华's q %d, hand-worked 1.25 and 7.50", q)
+	}
+	if q := TgQuality(110, 120, 100); q != 132 || TgScore(450, q) != 59400 {
+		t.Fatalf("TG-S18 王姐's q %d, hand-worked 1.32 and 5.94", q)
+	}
+	if TgScore(500, TgQuality(100, 90, 100)) != 45000 || TgScore(300, TgQuality(80, 80, 100)) >= 200*100 {
+		t.Fatal("TG-S18 安居 4.50, 阿杰 1.92 below the floor 2.00")
+	}
+	// 嘉华: 5.94 ÷ 1.25 = 4.752 → 4.76 + 0.01 = 4.77; 王姐: 4.50 ÷ 1.32 = 3.4091 → 3.41 + 0.01 = 3.42
+	if p := TgPrice(59400, 125, 600, 200); p != 477 {
+		t.Fatalf("TG-S18 嘉华 pays %d, hand-worked 4.77", p)
+	}
+	if p := TgPrice(45000, 132, 450, 200); p != 342 {
+		t.Fatalf("TG-S18 王姐 pays %d, hand-worked 3.42", p)
+	}
+	// TG-S20 one promoter, its best listing (TG88): 嘉华's three at ₱6.00 of
+	// q 1.25, 1.10, 0.95 bid with the 1.25 one, the next is 王姐's 5.94 →
+	// ₱4.77; its own 1.10 one (6.60) next would be 6.60 ÷ 1.25 = 5.28 → 5.29
+	if p := TgPrice(TgScore(600, 110), 125, 600, 200); p != 529 {
+		t.Fatalf("TG-S20 the wrong price %d, hand-worked 5.29", p)
+	}
+	// TG-S22 an ad fits the filters: 阿杰's 3-bedroom ₱52,000 one (6.20) is
+	// not in the list, 嘉华 still pays by 王姐's 5.94 (₱4.77), not
+	// 6.20 ÷ 1.25 = 4.96 → 4.97
+	if p := TgPrice(62000, 125, 600, 200); p != 497 {
+		t.Fatalf("TG-S22 the wrong price %d, hand-worked 4.97", p)
+	}
+	// TG83 E from how complete (TG84): 90 and up 1.2, 75 1.1, 60 1.0, 40 0.8, below 40 none
+	for _, x := range []struct {
+		score, e int
+		ok       bool
+	}{{100, 120, true}, {90, 120, true}, {89, 110, true}, {75, 110, true}, {74, 100, true}, {60, 100, true}, {59, 80, true}, {40, 80, true},
+		{39, 0, false}, {0, 0, false}} {
+		if e, ok := TgListingE(x.score); e != x.e || ok != x.ok {
+			t.Fatalf("TG83 complete %d: E %d %v, want %d %v", x.score, e, ok, x.e, x.ok)
+		}
+	}
+	// TG86 R: within 3 km 1.1, to 10 km 1.0, farther 0.9; the words in the title 1.2
+	if TgReachListing(3000) != 110 || TgReachListing(3001) != 100 || TgReachListing(10000) != 100 || TgReachListing(10001) != 90 ||
+		TgReachTitle(true) != 120 || TgReachTitle(false) != 100 {
+		t.Fatal("TG86 R at 3 km and 10 km, in the title")
+	}
+	// TG-S23 the bid suggested (TG81): 2.40, 3.10, 3.42, 4.77, 5.00 → the
+	// median 3.42 (floor 2.00, at most 10.00); only three clicks → 2.00 × 1.5 = 3.00
+	if s := TgSuggest([]int64{477, 240, 500, 342, 310}, 200); s != 342 {
+		t.Fatalf("TG-S23 suggests %d, hand-worked 3.42", s)
+	}
+	if s := TgSuggest([]int64{240, 310, 342}, 200); s != 300 {
+		t.Fatalf("TG-S23 with three clicks suggests %d, hand-worked 3.00", s)
+	}
+	// six: 2.40 3.10 [3.42 4.77] 5.00 5.10 → (3.42 + 4.77) ÷ 2 = 4.095 → 4.10;
+	// a median below the floor goes up to it, one past five times it down
+	if TgSuggest([]int64{240, 310, 342, 477, 500, 510}, 200) != 410 || TgSuggest([]int64{100, 100, 100, 100, 100}, 200) != 200 ||
+		TgSuggest([]int64{2000, 2000, 2000, 2000, 2000}, 200) != 1000 || TgSuggest(nil, 50) != 75 {
+		t.Fatal("TG81 the even median and the bounds")
+	}
 }

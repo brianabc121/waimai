@@ -1,6 +1,7 @@
 package app
 
 import (
+	"cmp"
 	"context"
 	"crypto/hmac"
 	"crypto/rand"
@@ -103,6 +104,9 @@ type TgCountry struct {
 	// begin later.
 	Floors []TgFloor `json:"floors"`
 	Coming []TgFloor `json:"coming"`
+	// Channels: the plaza's channels (homes, yp, jobs, market) on there
+	// (docs/LISTING_ADS_DESIGN.md TG73)
+	Channels map[string]bool `json:"channels"`
 }
 
 // TgSetup is the platform's page of switches and floors.
@@ -154,7 +158,10 @@ func (a *App) AdminTgSetup(ctx context.Context) (*TgSetup, error) {
 		if c, ok := byCode[code]; ok {
 			return c
 		}
-		c := &TgCountry{CountryCode: code, Currency: CurrencyOf(code), Floors: []TgFloor{}, Coming: []TgFloor{}}
+		c := &TgCountry{CountryCode: code, Currency: CurrencyOf(code), Floors: []TgFloor{}, Coming: []TgFloor{}, Channels: map[string]bool{}}
+		for _, ch := range tgChannels {
+			c.Channels[ch] = false
+		}
 		byCode[code] = c
 		codes = append(codes, code)
 		return c
@@ -167,6 +174,18 @@ func (a *App) AdminTgSetup(ctx context.Context) (*TgSetup, error) {
 			return err
 		}
 		add(code).Enabled = on
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	err = rowsEach(ctx, a.DB, `SELECT country_code, channel, enabled FROM tg_channels ORDER BY 1, 2`, nil, func(r pgx.Rows) error {
+		var code, ch string
+		var on bool
+		if err := r.Scan(&code, &ch, &on); err != nil {
+			return err
+		}
+		add(code).Channels[ch] = on
 		return nil
 	})
 	if err != nil {
@@ -260,8 +279,8 @@ func (a *App) SetTgFloor(ctx context.Context, actor AdminActor, in TgFloorInput)
 	switch {
 	case !tgCountryRe.MatchString(in.CountryCode) || cur == "":
 		return nil, ErrValidation("unknown country")
-	case in.Kind != tgNearby && in.Kind != "search" && in.Kind != "services":
-		return nil, ErrValidation("kind is nearby, search or services")
+	case in.Kind != tgNearby && in.Kind != "search" && in.Kind != "services" && !slices.Contains(tgChannels, in.Kind):
+		return nil, ErrValidation("kind is nearby, search, services or a channel of the plaza (homes, yp, jobs, market)")
 	case in.Floor <= 0 || in.Floor > 100000 || in.MinDaily <= 0 || in.MinDaily > moneyMax:
 		return nil, ErrValidation("say the floor and the least a day's budget may be")
 	case in.MinDaily < in.Floor:
@@ -327,17 +346,26 @@ type TgPlan struct {
 	// ChainBrandID: a head office brand's plan (§18.7), no brand of a
 	// store's own (BrandID 0 but on the head office's page, where it is the
 	// head office brand's); BranchID is then its store, whose day it keeps
-	ChainBrandID int64      `json:"chain_brand_id,omitempty"`
-	Currency     string     `json:"currency"`
-	DailyBudget  int64      `json:"daily_budget"`
-	Hours        [][]string `json:"hours"`
-	Active       bool       `json:"active"`
-	Paused       bool       `json:"paused"`
-	PauseNote    string     `json:"pause_note"`
-	PausedAt     *time.Time `json:"paused_at,omitempty"`
-	NearbyBid    int64      `json:"nearby_bid"`
-	ServicesBid  int64      `json:"services_bid"`
-	Words        []TgWord   `json:"words"`
+	ChainBrandID int64 `json:"chain_brand_id,omitempty"`
+	// Channel: mall (附近的店, the search, 到店服务), or a channel of the
+	// plaza (homes, yp: docs/LISTING_ADS_DESIGN.md TG78), whose plan
+	// promotes all its listings that may be or those picked (ItemsMode)
+	Channel     string     `json:"channel"`
+	ItemsMode   string     `json:"items_mode"`
+	Currency    string     `json:"currency"`
+	DailyBudget int64      `json:"daily_budget"`
+	Hours       [][]string `json:"hours"`
+	Active      bool       `json:"active"`
+	Paused      bool       `json:"paused"`
+	PauseNote   string     `json:"pause_note"`
+	PausedAt    *time.Time `json:"paused_at,omitempty"`
+	NearbyBid   int64      `json:"nearby_bid"`
+	ServicesBid int64      `json:"services_bid"`
+	Words       []TgWord   `json:"words"`
+	// a plan of a channel of the plaza: its bid at each kind (homes_rent
+	// …), the codes of the listings it picked
+	Bids   map[string]int64 `json:"bids,omitempty"`
+	Picked []string         `json:"picked,omitempty"`
 	// C at each kind of place it was shown at in the last 14 days (TG22);
 	// none: 1.00
 	C         map[string]int `json:"c,omitempty"`
@@ -361,7 +389,7 @@ const tgPlanCols = `p.id, p.merchant_id, m.name, p.branch_id, b.name, COALESCE(p
 	(SELECT count(*) FROM tg_clicks c WHERE c.plan_id = p.id AND c.day = (now() AT TIME ZONE b.timezone)::date),
 	(SELECT count(*) FROM tg_clicks c WHERE c.plan_id = p.id AND c.day = (now() AT TIME ZONE b.timezone)::date AND c.charged AND c.backed_at IS NULL),
 	COALESCE((SELECT sum(s.shows) FROM tg_shows s WHERE s.plan_id = p.id AND s.day = (now() AT TIME ZONE b.timezone)::date), 0),
-	COALESCE(p.chain_brand_id, 0)`
+	COALESCE(p.chain_brand_id, 0), p.channel, p.items_mode`
 
 const tgPlanFrom = ` FROM tg_plans p JOIN merchants m ON m.id = p.merchant_id JOIN branches b ON b.id = p.branch_id
 	LEFT JOIN brands br ON br.id = p.brand_id LEFT JOIN chain_brands cb ON cb.id = p.chain_brand_id
@@ -372,7 +400,7 @@ func scanTgPlan(r pgx.Row, platform bool) (*TgPlan, error) {
 	var hours []byte
 	err := r.Scan(&p.ID, &p.MerchantID, &p.MerchantName, &p.BranchID, &p.BranchName, &p.BrandID, &p.BrandName, &p.Currency, &p.DailyBudget,
 		&hours, &p.Active, &p.Paused, &p.PauseNote, &p.PausedAt, &p.NearbyBid, &p.ServicesBid, &p.CreatedAt, &p.UpdatedAt, &p.Day, &p.Spent, &p.Stopped,
-		&p.Clicks, &p.Paid, &p.Shows, &p.ChainBrandID)
+		&p.Clicks, &p.Paid, &p.Shows, &p.ChainBrandID, &p.Channel, &p.ItemsMode)
 	if err != nil {
 		return nil, err
 	}
@@ -505,9 +533,9 @@ func (a *App) tgPlansPage(ctx context.Context, b *Branch, hq bool) (*TgPlansPage
 		return nil, err
 	}
 	var plans []*TgPlan
-	plansSQL, of := ` WHERE p.branch_id = $1 AND p.chain_brand_id IS NULL`, b.ID
+	plansSQL, of := ` WHERE p.branch_id = $1 AND p.chain_brand_id IS NULL AND p.channel = 'mall'`, b.ID
 	if hq {
-		plansSQL, of = ` WHERE p.merchant_id = $1 AND p.chain_brand_id IS NOT NULL`, b.MerchantID
+		plansSQL, of = ` WHERE p.merchant_id = $1 AND p.chain_brand_id IS NOT NULL AND p.channel = 'mall'`, b.MerchantID
 	}
 	err = rowsEach(ctx, a.DB, `SELECT `+tgPlanCols+tgPlanFrom+plansSQL, []any{of}, func(r pgx.Rows) error {
 		p, err := scanTgPlan(r, false)
@@ -694,7 +722,7 @@ func (a *App) saveTgPlan(ctx context.Context, user *User, b *Branch, of tgPlanOf
 			if chain {
 				return Err(http.StatusConflict, "TG_CHAIN_HQ", "a head office brand's plan is the head office's")
 			}
-			err = tx.QueryRow(ctx, `SELECT id FROM tg_plans WHERE brand_id = $1 FOR UPDATE`, of.brand).Scan(&id)
+			err = tx.QueryRow(ctx, `SELECT id FROM tg_plans WHERE brand_id = $1 AND channel = 'mall' FOR UPDATE`, of.brand).Scan(&id)
 			if err != nil && !isNoRows(err) {
 				return err
 			}
@@ -707,7 +735,7 @@ func (a *App) saveTgPlan(ctx context.Context, user *User, b *Branch, of tgPlanOf
 			} else if err != nil {
 				return err
 			}
-			err = tx.QueryRow(ctx, `SELECT id FROM tg_plans WHERE chain_brand_id = $1 FOR UPDATE`, of.chain).Scan(&id)
+			err = tx.QueryRow(ctx, `SELECT id FROM tg_plans WHERE chain_brand_id = $1 AND channel = 'mall' FOR UPDATE`, of.chain).Scan(&id)
 			if err != nil && !isNoRows(err) {
 				return err
 			}
@@ -779,7 +807,8 @@ func (a *App) saveTgPlan(ctx context.Context, user *User, b *Branch, of tgPlanOf
 // 推广 may (a manager stops it, only the owner changes it, TG14).
 func (a *App) StopTgPlan(ctx context.Context, user *User, branchID, brandID int64) (*TgPlansPage, error) {
 	err := a.inTx(ctx, func(tx pgx.Tx) error {
-		tag, err := tx.Exec(ctx, `UPDATE tg_plans SET active = false, updated_by = $3, updated_at = now() WHERE brand_id = $1 AND branch_id = $2`,
+		tag, err := tx.Exec(ctx, `UPDATE tg_plans SET active = false, updated_by = $3, updated_at = now() WHERE brand_id = $1 AND branch_id = $2
+			AND channel = 'mall'`,
 			brandID, branchID, user.ID)
 		if err != nil {
 			return err
@@ -927,6 +956,11 @@ type tgCard struct {
 	Price    int64  `json:"pr"`
 	Shown    int64  `json:"at"`
 	Nonce    string `json:"n"`
+	// a listing's of the plaza (docs/LISTING_ADS_DESIGN.md): its channel,
+	// what it is and which; none of the mall's
+	Ch string `json:"ch,omitempty"`
+	Tk string `json:"tk,omitempty"`
+	Ti int64  `json:"ti,omitempty"`
 }
 
 func (a *App) tgSign(c tgCard) string {
@@ -1079,7 +1113,7 @@ func (a *App) tgAuction(ctx context.Context, in tgAuctionIn) ([]tgWon, error) {
 		JOIN branches b ON b.id = p.branch_id
 		LEFT JOIN tg_day_spend d ON d.plan_id = p.id AND d.day = (now() AT TIME ZONE b.timezone)::date
 		LEFT JOIN tg_rates rt ON rt.plan_id = p.id AND rt.kind = $3
-		WHERE (p.brand_id = ANY($1) OR p.chain_brand_id = ANY($5)) AND p.active AND p.paused_at IS NULL AND p.currency = $2
+		WHERE (p.brand_id = ANY($1) OR p.chain_brand_id = ANY($5)) AND p.channel = 'mall' AND p.active AND p.paused_at IS NULL AND p.currency = $2
 			AND NOT tg_blocked(p.merchant_id)
 			AND NOT EXISTS (SELECT 1 FROM tg_refunds r WHERE r.merchant_id = p.merchant_id AND r.currency = p.currency AND r.status = 'asked')`,
 		[]any{brands, floor.Currency, in.kind, in.query, chains},
@@ -1419,15 +1453,20 @@ func (a *App) ClickTgAd(ctx context.Context, in TgClickInput) (*TgClickResult, e
 				AND p.currency = $4 AND b.deleted_at IS NULL AND m.deleted_at IS NULL AND m.status = 'active'
 				AND fee_locked(m.id) IS NULL AND NOT tg_blocked(m.id) AND NOT EXISTS (SELECT 1 FROM tg_refunds r WHERE r.merchant_id = p.merchant_id
 					AND r.currency = p.currency AND r.status = 'asked')
-			FROM tg_plans p JOIN branches b ON b.id = p.branch_id JOIN merchants m ON m.id = p.merchant_id WHERE p.id = $1`,
-			c.Plan, c.Merchant, c.Brand, c.Currency, c.Branch).
+			FROM tg_plans p JOIN branches b ON b.id = p.branch_id JOIN merchants m ON m.id = p.merchant_id WHERE p.id = $1 AND p.channel = $6`,
+			c.Plan, c.Merchant, c.Brand, c.Currency, c.Branch, cmp.Or(c.Ch, "mall")).
 			Scan(&tz, &country, &budget, &on)
 		if isNoRows(err) {
 			return nil
 		} else if err != nil {
 			return err
 		}
-		if on {
+		if on && c.Ch != "" {
+			// a listing's: its channel on there (TG73)
+			if on, err = tgChannelOn(ctx, tx, country, c.Ch); err != nil {
+				return err
+			}
+		} else if on {
 			if on, err = tgOn(ctx, tx, country); err != nil {
 				return err
 			}
@@ -1451,12 +1490,15 @@ func (a *App) ClickTgAd(ctx context.Context, in TgClickInput) (*TgClickResult, e
 		if reason == "" {
 			var again bool
 			var minute, day, netTen int
+			// again: of the mall the same brand or plan, of a listing the
+			// same listing, within 24 hours (TG34, TG90)
 			err := tx.QueryRow(ctx, `SELECT
-					EXISTS (SELECT 1 FROM tg_clicks WHERE viewer = $1 AND (brand_id = $2 OR plan_id = $4) AND created_at > now() - interval '24 hours'),
+					EXISTS (SELECT 1 FROM tg_clicks WHERE viewer = $1 AND created_at > now() - interval '24 hours'
+						AND (($5 = '' AND channel = 'mall' AND (brand_id = $2 OR plan_id = $4)) OR ($5 <> '' AND target_kind = $5 AND target_id = $6))),
 					(SELECT count(*) FROM tg_clicks WHERE viewer = $1 AND created_at > now() - interval '1 minute'),
 					(SELECT count(*) FROM tg_clicks WHERE viewer = $1 AND charged AND created_at > now() - interval '24 hours'),
 					(SELECT count(*) FROM tg_clicks WHERE $3 <> '' AND net = $3 AND created_at > now() - interval '10 minutes')`,
-				viewer, c.Brand, net, c.Plan).Scan(&again, &minute, &day, &netTen)
+				viewer, c.Brand, net, c.Plan, c.Tk, c.Ti).Scan(&again, &minute, &day, &netTen)
 			if err != nil {
 				return err
 			}
@@ -1519,12 +1561,16 @@ func (a *App) ClickTgAd(ctx context.Context, in TgClickInput) (*TgClickResult, e
 			budgetAt, spentBefore = &budget, &spent
 		}
 		var id int64
+		var target *int64
+		if c.Ti != 0 {
+			target = &c.Ti
+		}
 		err = tx.QueryRow(ctx, `INSERT INTO tg_clicks (plan_id, merchant_id, branch_id, brand_id, currency, kind, term, slot, bid, q_e, q_c, q_r,
-				quality, next_score, floor, price, charged, reason, budget, spent_before, day, viewer, net, nonce, shown_at)
-			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21::date,$22,$23,$24,$25)
+				quality, next_score, floor, price, charged, reason, budget, spent_before, day, viewer, net, nonce, shown_at, channel, target_kind, target_id)
+			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21::date,$22,$23,$24,$25,$26,$27,$28)
 			ON CONFLICT (nonce) DO NOTHING RETURNING id`, c.Plan, c.Merchant, c.Branch, c.Brand, c.Currency, c.Kind, c.Term, c.Slot, c.Bid,
 			c.E, c.C, c.R, c.Q, next, c.Floor, c.Price, charged, reason, budgetAt, spentBefore, dayStr, viewer, net, c.Nonce,
-			time.Unix(c.Shown, 0)).Scan(&id)
+			time.Unix(c.Shown, 0), cmp.Or(c.Ch, "mall"), c.Tk, target).Scan(&id)
 		if isNoRows(err) {
 			return errTgAgain // counted by another call at the same moment: what this one did goes
 		} else if err != nil {
@@ -1571,9 +1617,17 @@ func (a *App) SeeTgAds(ctx context.Context, in TgShowsInput) (int, error) {
 			tag, err = tx.Exec(ctx, `INSERT INTO tg_shows (plan_id, kind, term, day, shows)
 				SELECT p.id, $2, $3, (now() AT TIME ZONE b.timezone)::date, 1 FROM tg_plans p JOIN branches b ON b.id = p.branch_id WHERE p.id = $1
 				ON CONFLICT (plan_id, kind, term, day) DO UPDATE SET shows = tg_shows.shows + 1`, c.Plan, c.Kind, c.Term)
-			if err == nil && tag.RowsAffected() > 0 {
-				n++
+			if err != nil || tag.RowsAffected() == 0 {
+				return err
 			}
+			n++
+			if c.Ti == 0 {
+				return nil
+			}
+			// a listing's, for its C (TG85)
+			_, err = tx.Exec(ctx, `INSERT INTO tg_item_shows (target_kind, target_id, day, shows)
+				SELECT $2, $3, (now() AT TIME ZONE b.timezone)::date, 1 FROM tg_plans p JOIN branches b ON b.id = p.branch_id WHERE p.id = $1
+				ON CONFLICT (target_kind, target_id, day) DO UPDATE SET shows = tg_item_shows.shows + 1`, c.Plan, c.Tk, c.Ti)
 			return err
 		})
 		if err != nil {
