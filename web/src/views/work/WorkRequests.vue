@@ -310,7 +310,7 @@ onMounted(loadBalances)
   <div class="card stack wr" data-testid="my-requests">
     <div class="row between">
       <b class="wr-h">📄 {{ t('rq.w.title') }}</b>
-      <button v-if="mine && !mine.owner && mine.kinds.length" class="btn primary small" data-testid="rq-new" @click="newOne">＋ {{ t('rq.w.new') }}</button>
+      <button data-help="wk-rq-new" v-if="mine && !mine.owner && mine.kinds.length" class="btn primary small" data-testid="rq-new" @click="newOne">＋ {{ t('rq.w.new') }}</button>
     </div>
     <button v-if="mine?.on_leave" class="wr-leave" data-testid="rq-on-leave" @click="openOne(mine.on_leave.request_id)">
       🏖️ {{ t('rq.w.on_leave', { name: leaveName(mine.on_leave.type_code, mine.on_leave.type_name), day: dayText(mine.on_leave.last) }) }}</button>

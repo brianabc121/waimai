@@ -206,7 +206,7 @@ async function restore(h: ThemeHistoryEntry) {
         <p v-if="c.ct.hq" class="small muted hq-note" data-test="hq-note">{{ t('tm.hq.' + c.ct.hq + '_card') }}</p>
         <div class="row wrap" style="gap:8px">
           <router-link class="btn primary" :to="editTo(c)" data-test="edit">{{ t('tm.card.edit') }}</router-link>
-          <button v-if="c.ct.hq !== 'lock'" class="btn" data-test="change" @click="changeTo(c)">{{ t('tm.card.change') }}</button>
+          <button data-help="tm-change" v-if="c.ct.hq !== 'lock'" class="btn" data-test="change" @click="changeTo(c)">{{ t('tm.card.change') }}</button>
           <button class="btn" data-test="history" @click="toggleHistory(c)">{{ open?.key === c.key ? t('tm.card.hide') : t('tm.card.history') }}</button>
         </div>
       </div>

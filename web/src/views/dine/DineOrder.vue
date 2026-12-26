@@ -387,7 +387,7 @@ const cartOpen = ref(false)
             <img v-small="64" v-if="photos && items.get(l.item_id)?.image_url" class="th" :src="items.get(l.item_id)!.image_url" alt="" />
             <div class="lt"><b>{{ items.get(l.item_id) ? mn(items.get(l.item_id)!) : '—' }}</b>
               <ItemRows :rows="lineRows(l)" />
-              <button v-if="!lineHasNote(l)" class="dd-lnote" data-testid="dd-line-note" @click.stop="editLine(l, true)">{{ t('dd.line_note') }}</button></div>
+              <button data-help="dd-note" v-if="!lineHasNote(l)" class="dd-lnote" data-testid="dd-line-note" @click.stop="editLine(l, true)">{{ t('dd.line_note') }}</button></div>
             <div class="lp">{{ m(unit(l) * l.qty) }}
               <span class="dd-stp s" @click.stop><button @click="setQty(l, -1)">−</button><b>{{ l.qty }}</b><button class="f" @click="setQty(l, 1)">＋</button></span></div>
           </div>
@@ -407,13 +407,13 @@ const cartOpen = ref(false)
             <button class="dd-ch on sm" data-testid="dd-send-new" @click="sendNew">{{ t('dd.send_new') }}</button></div>
           <div class="tt"><span>{{ t('dd.round_total', { n: count }) }}</span><b>{{ m(total) }}</b></div>
           <div class="row2"><button class="dd-big ghost" @click="cancel">{{ t('dd.cancel') }}</button>
-            <button class="dd-big" :disabled="!count || busy" data-testid="dd-send" @click="send()">{{ t('dd.send', { n: count }) }}</button></div>
+            <button data-help="dd-send" class="dd-big" :disabled="!count || busy" data-testid="dd-send" @click="send()">{{ t('dd.send', { n: count }) }}</button></div>
         </div>
       </aside>
     </div>
     <div v-if="phone && !cartOpen" class="dd-pbar">
       <button class="l" data-testid="dd-open-round" @click="cartOpen = true">{{ t('dd.this_round') }} <span class="n">{{ count }}</span><b>{{ m(total) }}</b></button>
-      <button class="go" :disabled="!count || busy" data-testid="dd-send-bar" @click="send()">{{ t('send_to_kitchen') }}</button>
+      <button data-help="dd-send" class="go" :disabled="!count || busy" data-testid="dd-send-bar" @click="send()">{{ t('send_to_kitchen') }}</button>
     </div>
 
     <!-- options and flavour notes of one dish -->

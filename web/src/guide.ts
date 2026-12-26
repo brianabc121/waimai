@@ -1,51 +1,49 @@
 // The step-by-step tips of the opening guide (docs/MERCHANT_SIGNUP_DESIGN.md
-// §7.6). A page that the guide sends the owner to (?guide=<step>) highlights
+// §7.6). A page that the guide sends the owner to (?guide=<step>) lights up
 // a few places on it, one after another, each with a line saying what to do
-// there. The places are marked in the pages with data-help="..."; a place
-// that is not on the screen (folded away on a phone) is passed over. Pages
-// only carry the marks: the tips themselves are all here.
+// there. The places and their lines are the steps of how-tos in the helper's
+// catalog (internal/help/catalog/merchant.json, docs/HELPER_DESIGN.md §11):
+// one list of where things are, for the guide and the helper's 带我去. The
+// places are marked in the pages with data-help="..."; a place that is not on
+// the screen (folded away on a phone) is passed over.
 
-export interface Tip { anchor: string; text: string }
 export interface TipSet {
   // page: what "seen" is remembered under, once per account
   page: string
   // scroll: the section of the page to bring up first
   scroll?: string
-  tips: Tip[]
+  // entry: the how-to whose steps these are; from..to-1: only those steps
+  // (the others are how the owner got here, or on the next set)
+  entry: string
+  from?: number
+  to?: number
+  // say: a place's line in the guide where it says more than the how-to
+  // ("…and this step is ticked")
+  say?: Record<string, string>
 }
-
-const tip = (anchor: string, text: string): Tip => ({ anchor, text })
 
 // For each step, the sets of tips: the first comes up on arriving, the
 // others once one of their places shows up (a form or an order opened from
 // the page).
 export const TIPS: Record<string, TipSet[]> = {
-  profile: [{ page: 'settings', scroll: 'set-store', tips: [
-    tip('set-phone', 'gt.set.phone'), tip('set-hours', 'gt.set.hours'), tip('set-modes', 'gt.set.modes'), tip('set-save', 'gt.set.save')] }],
-  payments: [{ page: 'pay', scroll: 'set-pay', tips: [
-    tip('pay-basic', 'gt.pay.basic'), tip('pay-online', 'gt.pay.online'), tip('pay-save', 'gt.pay.save')] }],
-  place: [
-    { page: 'map', tips: [tip('map-loc', 'gt.map.loc'), tip('map-draw', 'gt.map.draw'), tip('map-circle', 'gt.map.circle')] },
-    { page: 'map-zone', tips: [tip('map-fee', 'gt.map.fee'), tip('map-save', 'gt.map.save')] }],
+  profile: [{ page: 'settings', scroll: 'set-store', entry: 'm.h.store_basics', say: { 'set-save': 'gt.set.save' } }],
+  payments: [{ page: 'pay', scroll: 'set-pay', entry: 'm.h.pay_methods', say: { 'pay-save': 'gt.pay.save' } }],
+  place: [{ page: 'map', entry: 'm.h.zone_draw' }, { page: 'map-zone', entry: 'm.h.zone_fee', from: 1 }],
   // a store that delivers nothing (services, parcels, dine-in only) has only its pin to check
-  pin: [{ page: 'map-pin', tips: [tip('map-loc', 'gt.map.loc')] }],
-  // the tips follow the page: the two ways to import, then adding by hand (a
-  // category first: without one "new item" is greyed out); in the form, the
-  // fields in their order and the on-sale switch on the form's second tab
-  goods: [
-    { page: 'import', tips: [tip('imp-photo', 'gt.imp.photo'), tip('imp-excel', 'gt.imp.excel'), tip('cat-new', 'gt.imp.cat'), tip('item-new', 'gt.imp.new')] },
-    { page: 'item-form', tips: [tip('item-name', 'gt.item.name'), tip('item-cat', 'gt.item.cat'), tip('item-price', 'gt.item.price'),
-      tip('item-image', 'gt.item.image'), tip('item-pub', 'gt.item.pub')] }],
-  tables: [{ page: 'tables', tips: [tip('tbl-new', 'gt.tbl.new')] }],
-  images: [{ page: 'pictures', scroll: 'set-pictures', tips: [tip('pic-logo', 'gt.tpl.logo'), tip('pic-cover', 'gt.tpl.cover'), tip('pic-save', 'gt.pic.save')] }],
-  try: [
-    { page: 'orders', tips: [tip('ord-card', 'gt.ord.card')] },
-    { page: 'order-open', tips: [tip('ord-accept', 'gt.ord.accept'), tip('ord-cancel', 'gt.ord.cancel')] }],
+  pin: [{ page: 'map-pin', entry: 'm.h.store_pin' }],
+  // the two ways to import, then adding by hand (a category first: without
+  // one "new item" is greyed out); in the form, the fields in their order and
+  // the on-sale switch on the form's second tab
+  goods: [{ page: 'import', entry: 'm.h.goods_first' }, { page: 'item-form', entry: 'm.h.item_add', from: 1 }],
+  tables: [{ page: 'tables', entry: 'm.h.table_add' }],
+  images: [{ page: 'pictures', scroll: 'set-pictures', entry: 'm.h.pictures' }],
+  try: [{ page: 'orders', entry: 'm.h.try_order', to: 1 }, { page: 'order-open', entry: 'm.h.try_order', from: 1 }],
 }
 
-// anchorsOf finds the marked places that are on the screen.
+// anchorsOf finds the marked places that are on the screen. A place may have
+// more than one name: data-help="item-pub item-tab-sales".
 export function anchorsOf(name: string): HTMLElement[] {
-  return [...document.querySelectorAll<HTMLElement>(`[data-help="${name}"]`)]
+  return [...document.querySelectorAll<HTMLElement>(`[data-help~="${name}"]`)]
     .filter(e => e.offsetParent !== null || getComputedStyle(e).position === 'fixed')
 }
 

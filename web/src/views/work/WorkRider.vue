@@ -653,7 +653,7 @@ const geoText = computed(() => !duty.on ? t('wk.duty.off_hint') : !props.active 
             <button class="btn primary block big" :disabled="busy || (due(cur) && door.online && !door.channel) || (due(cur) && !door.online && !!planBlock)" data-act="deliver" @click="deliver(cur)">
               {{ due(cur) && door.online ? t('wk.confirm_deliver') : due(cur) ? t('wk.confirm_deliver_cash', { amt: money(collect(cur), cur.currency) }) : t('wk.confirm_deliver') }}</button>
           </template>
-          <button class="btn link block" style="color:var(--bad)" data-act="problem" @click="openProblem()">{{ t('wk.cannot_deliver') }}</button>
+          <button data-help="rd-problem" class="btn link block" style="color:var(--bad)" data-act="problem" @click="openProblem()">{{ t('wk.cannot_deliver') }}</button>
         </template>
       </div>
 
@@ -702,7 +702,7 @@ const geoText = computed(() => !duty.on ? t('wk.duty.off_hint') : !props.active 
         <div class="row between">
           <div><b>{{ duty.on ? t('wk.duty.on') : t('wk.duty.off') }}</b>
             <div class="small muted" data-testid="geo-text">{{ geoText }}</div></div>
-          <button class="btn" :class="{ primary: !duty.on }" :disabled="dutyBusy" data-act="duty" @click="toggleDuty">{{ duty.on ? t('wk.duty.end') : t('wk.duty.start') }}</button>
+          <button data-help="rd-duty" class="btn" :class="{ primary: !duty.on }" :disabled="dutyBusy" data-act="duty" @click="toggleDuty">{{ duty.on ? t('wk.duty.end') : t('wk.duty.start') }}</button>
         </div>
         <div v-if="duty.on && active && duty.geo !== 'denied' && duty.geo !== 'unsupported'" class="small muted">{{ t(native ? 'wk.geo.app' : 'wk.geo.screen') }}</div>
         <button v-if="native && duty.on && duty.geo === 'denied'" class="btn small" @click="openAppSettings">{{ t('wk.app_settings') }}</button>
@@ -761,7 +761,7 @@ const geoText = computed(() => !duty.on ? t('wk.duty.off_hint') : !props.active 
           <div v-if="wayLine(o)" class="small" :style="{ color: o.tender_change?.why ? 'var(--warn)' : 'var(--brand-dark)' }" data-testid="rider-way-card">{{ wayLine(o) }}</div>
           <div v-else-if="said(o).text" class="small" :style="{ color: said(o).short ? 'var(--bad)' : 'var(--brand-dark)' }" data-testid="rider-tender-card">{{ said(o).text }}</div>
           <div v-if="o.delivery?.change" class="small muted" data-testid="rider-change-card">{{ t('rf.w.change', { s: money(o.delivery.change, o.currency) }) }}</div>
-          <button class="btn block" :class="{ primary: st(o) === 'assigned' }" data-act="open" @click="open(o)">{{ st(o) === 'assigned' ? t('wk.go_pickup') : t('wk.continue') }}</button>
+          <button data-help="rd-open" class="btn block" :class="{ primary: st(o) === 'assigned' }" data-act="open" @click="open(o)">{{ st(o) === 'assigned' ? t('wk.go_pickup') : t('wk.continue') }}</button>
         </div>
       </template>
 

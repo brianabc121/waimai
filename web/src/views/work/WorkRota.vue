@@ -72,7 +72,7 @@ const pickup = (s: MyRotaShift) => { if (confirm(t('ro.sw.pickup_confirm', { day
 
 <template>
   <div v-if="now && now.uses" class="card stack wro" data-testid="my-rota">
-    <button class="row between wro-row" data-testid="ro-mine-open" @click="show(now.monday)">
+    <button data-help="wk-rota" class="row between wro-row" data-testid="ro-mine-open" @click="show(now.monday)">
       <b>🗓️ {{ t('ro.w.title') }}</b>
       <span class="muted small">{{ now.published ? t('ro.w.hours', { n: trimHours(now.hours) }) : t('ro.w.not_sent') }} <span class="rtl-flip">›</span></span>
     </button>
@@ -103,7 +103,7 @@ const pickup = (s: MyRotaShift) => { if (confirm(t('ro.sw.pickup_confirm', { day
         <template v-else>
           <div class="row between">
             <p class="small muted">{{ t('ro.w.sent_at', { at: whenText(week.published_at!) }) }}</p>
-            <button v-if="week.swaps && !swapping" class="btn small" data-testid="ro-swap" @click="startSwap()">🔁 {{ t('ro.sw.ask') }}</button>
+            <button data-help="wk-swap" v-if="week.swaps && !swapping" class="btn small" data-testid="ro-swap" @click="startSwap()">🔁 {{ t('ro.sw.ask') }}</button>
           </div>
           <div v-if="sent" class="banner ok small" data-testid="ro-swap-sent">{{ sent }}</div>
           <div v-if="error" class="banner bad small" data-testid="ro-swap-error">{{ error }}</div>

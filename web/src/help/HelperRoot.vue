@@ -10,9 +10,10 @@ import { t } from '../i18n'
 import { calls } from '../riderCall'
 import { covered, free, lift } from '../dock'
 import { closeAs, closePanel, helper, hidden, isDesk, look, openPanel, place, platformOn, setSide, sideOf, undoClose, wantCat } from './helper'
-import { txt } from './catalog'
+import { stepWords } from './catalog'
 import { endWalk, goOn, next, walk } from './walk'
 import HelperPanel from './HelperPanel.vue'
+import HelpSpot from './HelpSpot.vue'
 import HippoPet from './HippoPet.vue'
 
 const route = useRoute()
@@ -99,26 +100,12 @@ watch(() => walk.found, v => { if (v) { happy.value = true; setTimeout(() => { h
 const steps = computed(() => walk.entry?.steps?.length ?? 0)
 const badge = computed(() => walk.entry && walk.on === 'step' && steps.value ? `${walk.i + 1}/${steps.value}` : '')
 
-// the ring and the line beside it
-const pad = 6
-const ring = computed(() => walk.box && {
-  left: walk.box.left - pad + 'px', top: walk.box.top - pad + 'px', width: walk.box.width + pad * 2 + 'px', height: walk.box.height + pad * 2 + 'px' })
+// the step lit up and its line
 const step = computed(() => walk.on === 'step' ? walk.entry?.steps?.[walk.i] ?? null : null)
-const tip = computed(() => {
-  const b = walk.box
-  if (!b || narrow.value) return {}
-  const w = 300, below = b.top + b.height + pad + 12
-  // beside the side menu, not over its other items
-  if (b.left + b.width < window.innerWidth * 0.3) return { left: b.left + b.width + pad + 14 + 'px', top: Math.max(12, Math.min(b.top - 8, window.innerHeight - 150)) + 'px' }
-  const left = Math.min(Math.max(12, b.left), window.innerWidth - w - 12)
-  return below + 150 < window.innerHeight ? { left: left + 'px', top: below + 'px' } : { left: left + 'px', bottom: window.innerHeight - b.top + pad + 12 + 'px' }
-})
-const tipTop = computed(() => !!walk.box && narrow.value && walk.box.top + walk.box.height > window.innerHeight - 220)
 const stepText = computed(() => {
   const s = step.value
   if (!s) return ''
-  const x = txt(s.text)
-  return x.includes('{b}') ? x.replace('{b}', s.label ? `「${t(s.label)}」` : '') : x
+  return stepWords(helper.cat, s)
 })
 
 // the close question and the line after it (ZS3)
@@ -181,21 +168,13 @@ watch(() => helper.panel, o => { if (!o) wake() })
     <HelperPanel v-if="helper.panel" :class="{ left: at === 'left' }" @close-ask="helper.asking = true" @move="s => place(s, helper.prefs.y)" />
 
     <!-- 带我去 / 看看在哪 -->
-    <template v-if="walk.entry && (walk.on || walk.waiting)">
-      <div v-if="ring" class="fh-ring" :style="ring" aria-hidden="true"></div>
-      <div class="fh-tip" :class="{ sheet: narrow || !walk.box, top: tipTop }" :style="tip" role="dialog" aria-live="polite" data-testid="helper-tip">
-        <template v-if="walk.on === 'step' && step">
-          <div class="fh-n">{{ t('fh.step', { a: walk.i + 1, b: steps }) }}</div>
-          <p>{{ walk.waiting ? t('fh.wait') : stepText }}</p>
-        </template>
-        <p v-else>{{ t('fh.menu_here') }}</p>
-        <div class="fh-tacts">
-          <button type="button" class="btn link small" data-testid="helper-walk-end" @click="endWalk()">{{ t('fh.end') }}</button>
-          <button v-if="walk.on === 'step' && walk.waiting" type="button" class="btn small" @click="goOn()">{{ t('fh.go_on') }}</button>
-          <button v-else-if="walk.on === 'step'" type="button" class="btn primary small" data-testid="helper-walk-next" @click="next()">{{ walk.i + 1 >= steps ? t('fh.end') : t('fh.next') }}</button>
-        </div>
-      </div>
-    </template>
+    <HelpSpot v-if="walk.entry && (walk.on || walk.waiting)" :box="walk.box" testid="helper-tip"
+      :count="walk.on === 'step' && step ? t('fh.step', { a: walk.i + 1, b: steps }) : ''"
+      :text="walk.on === 'step' && step ? (walk.waiting ? t('fh.wait') : stepText) : t('fh.menu_here')">
+      <button type="button" class="btn link small" data-testid="helper-walk-end" @click="endWalk()">{{ t('fh.end') }}</button>
+      <button v-if="walk.on === 'step' && walk.waiting" type="button" class="btn small" @click="goOn()">{{ t('fh.go_on') }}</button>
+      <button v-else-if="walk.on === 'step'" type="button" class="btn primary small" data-testid="helper-walk-next" @click="next()">{{ walk.i + 1 >= steps ? t('fh.end') : t('fh.next') }}</button>
+    </HelpSpot>
 
     <!-- the close question -->
     <div v-if="helper.asking" class="fh-askmask" @click.self="helper.asking = false">
@@ -232,13 +211,6 @@ watch(() => helper.panel, o => { if (!o) wake() })
   color: #fff; font-size: 28px; display: grid; place-items: center; line-height: 1; }
 .fh-drop small { position: absolute; top: 70px; font-size: 12px; white-space: nowrap; color: #4a2c20; background: #fff; padding: 2px 8px; border-radius: 8px; }
 .fh-drop.over { background: #b3261e; transform: translateX(-50%) scale(1.12); }
-.fh-ring { position: fixed; z-index: 92; border: 2.5px solid #f59f00; border-radius: 10px; box-shadow: 0 0 0 4px rgba(245, 159, 0, .25); pointer-events: none; transition: all .15s; }
-.fh-tip { position: fixed; z-index: 93; width: 300px; background: #fff; border-radius: 12px; box-shadow: 0 10px 30px rgba(0, 0, 0, .25); padding: 12px 14px 8px; }
-.fh-tip.sheet { left: 12px !important; right: 12px; bottom: calc(12px + env(safe-area-inset-bottom)) !important; top: auto !important; width: auto; }
-.fh-tip.sheet.top { top: calc(12px + env(safe-area-inset-top)) !important; bottom: auto !important; }
-.fh-tip p { margin: 4px 0 8px; line-height: 1.6; font-size: 14.5px; color: #2f1810; }
-.fh-n { font-size: 12px; color: #b45309; font-weight: 600; }
-.fh-tacts { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
 .fh-askmask { position: fixed; inset: 0; z-index: 96; background: rgba(20, 12, 8, .35); display: flex; align-items: flex-end; justify-content: center; }
 .fh-ask { background: #fff; width: 100%; max-width: 420px; border-radius: 16px 16px 0 0; padding: 16px 16px calc(12px + env(safe-area-inset-bottom)); display: flex; flex-direction: column; gap: 8px; }
 @media (min-width: 720px) { .fh-askmask { align-items: center; } .fh-ask { border-radius: 14px; } }
@@ -247,5 +219,5 @@ watch(() => helper.panel, o => { if (!o) wake() })
 .fh-toast { position: fixed; z-index: 94; left: 50%; transform: translateX(-50%); bottom: calc(20px + env(safe-area-inset-bottom)); background: #2f1810; color: #fff; border-radius: 10px;
   padding: 8px 8px 8px 14px; display: flex; align-items: center; gap: 8px; font-size: 13.5px; max-width: calc(100vw - 24px); box-shadow: 0 6px 18px rgba(0, 0, 0, .3); }
 .fh-toast .btn { color: #f8d27a; }
-@media (prefers-reduced-motion: reduce) { .fh-fab, .fh-ring { transition: none; } }
+@media (prefers-reduced-motion: reduce) { .fh-fab { transition: none; } }
 </style>

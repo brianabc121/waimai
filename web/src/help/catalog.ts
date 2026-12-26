@@ -6,8 +6,11 @@
 import { has, shown, t } from '../i18n'
 import type { Reachable } from './reach'
 
-export type Text = Record<string, string>
-export interface Step { anchor: string; label?: string; text: Text; wait?: boolean }
+// Text: written in the catalog (zh, en, perhaps more), or the key of a text
+// of the app (web/src/help/catalogStrings.ts), whose every language comes
+// with the catalog in texts
+export type Text = Record<string, string> | string
+export interface Step { anchor: string; label?: string; text?: Text; wait?: boolean }
 export interface Entry extends Reachable {
   id: string
   kind: 'page' | 'place' | 'howto' | 'faq' | 'none'
@@ -32,7 +35,7 @@ export interface Catalog {
   side: string
   version: string
   entries: Entry[]
-  texts: Record<string, Text>
+  texts: Record<string, Record<string, string>>
 }
 
 const KEY = 'hm.fh.cat.'
@@ -76,10 +79,21 @@ function keep(side: string, cat: Catalog, etag: string): Catalog {
 
 // txt is a text of the catalog in the page's language: Traditional Chinese
 // reads the Chinese when it has none of its own, every other language English.
-export function txt(x?: Text): string {
+export function txt(x?: Text, cat: Catalog | null = null): string {
   if (!x) return ''
+  if (typeof x === 'string') return fill(cat, named(cat, x))
   const l = shown.value
-  return x[l] ?? (l === 'zh-Hant' ? x.zh : undefined) ?? x.en ?? x.zh ?? ''
+  return fill(cat, x[l] ?? (l === 'zh-Hant' ? x.zh : undefined) ?? x.en ?? x.zh ?? '')
+}
+
+// fill: the texts a text names, as the screen says them: {@mx.restore} is a
+// button, in quotes (「恢复供应」); {@settings>stations} is where something is
+// in the side menu (设置 › 后厨工作台). internal/help serves them with the catalog.
+export function fill(cat: Catalog | null, s: string): string {
+  return s.includes('{@') ? s.replace(/\{@([\w.>-]+)\}/g, (_, p: string) => {
+    const ks = p.split('>')
+    return ks.length > 1 ? ks.map(k => named(cat, k)).join(' › ') : quoted(named(cat, p))
+  }) : s
 }
 
 // named is a text of the app the catalog names by key, as the screen says it:
@@ -94,6 +108,22 @@ export function named(cat: Catalog | null, key: string): string {
   return c ? txt(c) : key
 }
 
-export const titleOf = (cat: Catalog | null, e: Entry) => e.label ? named(cat, e.label) : txt(e.title)
+export const titleOf = (cat: Catalog | null, e: Entry) => e.label ? named(cat, e.label) : txt(e.title, cat)
+// quoted: a button's name in the quotes of the language
+export function quoted(x: string): string {
+  const l = shown.value
+  if (l === 'zh' || l === 'zh-Hant' || l === 'ja') return `「${x}」`
+  if (l === 'fr') return `«\u00a0${x}\u00a0»`
+  if (l === 'ar' || l === 'ru' || l === 'es' || l === 'km') return `«${x}»`
+  return `“${x}”`
+}
+// stepWords: what a step says, its button named as the screen does
+// (「保存」); a step with a button and nothing to say says "点「保存」"
+export function stepWords(cat: Catalog | null, s: Step): string {
+  const b = s.label ? quoted(named(cat, s.label)) : ''
+  const x = txt(s.text, cat)
+  if (!x) return b ? t('fh.s.tap', { b }) : ''
+  return x.replace('{b}', b)
+}
 // where an entry is, by the side menu: 商品管理 › 选项模板
 export const pathOf = (cat: Catalog | null, e: Entry) => (e.nav ?? []).map(k => named(cat, k)).filter((x, i, a) => a.indexOf(x) === i)

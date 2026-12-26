@@ -44,20 +44,20 @@ func (a *App) StartHouseDeal(ctx context.Context, customerID int64, code string,
 	}
 	out := &StartedDeal{SentDeal: SentDeal{Tips: []string{}}}
 	err = a.inTx(ctx, func(tx pgx.Tx) error {
-		var id int64
-		var owner *int64
+		var id, owner, store int64
 		var status, phase, country string
 		var plazaID *int64
-		var current bool
-		err := tx.QueryRow(ctx, `SELECT id, customer_id, status, phase, country_code, plaza_id, expires_at > now() FROM house_listings WHERE code=$1
-			FOR NO KEY UPDATE`, code).Scan(&id, &owner, &status, &phase, &country, &plazaID, &current)
-		if isNoRows(err) || owner == nil {
+		var current, live bool
+		err := tx.QueryRow(ctx, `SELECT id, coalesce(customer_id, 0), coalesce(branch_id, 0), status, phase, country_code, plaza_id, expires_at > now(),
+				branch_id IS NULL OR `+houseStoreLiveSQL+` FROM house_listings h WHERE code=$1
+			FOR NO KEY UPDATE`, code).Scan(&id, &owner, &store, &status, &phase, &country, &plazaID, &current, &live)
+		if isNoRows(err) || owner == 0 && store == 0 || !live {
 			return errHouseNotFound
 		}
 		if err != nil {
 			return err
 		}
-		if *owner == customerID {
+		if owner == customerID {
 			return ErrValidation("this is your own home")
 		}
 		var threadID int64
@@ -67,11 +67,13 @@ func (a *App) StartHouseDeal(ctx context.Context, customerID int64, code string,
 		}
 		isNew := threadID == 0
 		if isNew {
-			if err := a.mayStartHouseDeal(ctx, tx, r, cr, customerID, *owner, status, phase, country, plazaID, current); err != nil {
+			if err := a.mayStartHouseDeal(ctx, tx, r, cr, customerID, owner, status, phase, country, plazaID, current); err != nil {
 				return err
 			}
-			if err := tx.QueryRow(ctx, `INSERT INTO deal_threads (kind, house_id, customer_id, seller_id, delete_at)
-				VALUES ('house', $1, $2, $3, now() + make_interval(days => $4)) RETURNING id`, id, customerID, *owner, rules.DealKeepDays).Scan(&threadID); err != nil {
+			// a person's home: the two of them; a store's: the asker and the store (FY54)
+			if err := tx.QueryRow(ctx, `INSERT INTO deal_threads (kind, house_id, customer_id, seller_id, branch_id, delete_at)
+				VALUES ('house', $1, $2, nullif($3, 0), nullif($4, 0), now() + make_interval(days => $5)) RETURNING id`,
+				id, customerID, owner, store, rules.DealKeepDays).Scan(&threadID); err != nil {
 				return err
 			}
 			if _, err := tx.Exec(ctx, `UPDATE house_listings SET chats = chats + 1 WHERE id=$1`, id); err != nil {
@@ -108,13 +110,15 @@ func (a *App) mayStartHouseDeal(ctx context.Context, tx pgx.Tx, r HouseRules, cr
 	case cr.Paused:
 		return errCommunityPaused
 	}
-	var blocked bool
-	if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM customer_blocks WHERE (customer_id=$1 AND blocked_id=$2) OR (customer_id=$2 AND blocked_id=$1))`,
-		customerID, owner).Scan(&blocked); err != nil {
-		return err
-	}
-	if blocked {
-		return errHouseNotFound
+	if owner != 0 {
+		var blocked bool
+		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM customer_blocks WHERE (customer_id=$1 AND blocked_id=$2) OR (customer_id=$2 AND blocked_id=$1))`,
+			customerID, owner).Scan(&blocked); err != nil {
+			return err
+		}
+		if blocked {
+			return errHouseNotFound
+		}
 	}
 	c, err := houseCountry(ctx, tx, country)
 	if err != nil {
@@ -213,7 +217,8 @@ func scanHousePin(r pgx.Row, pin *HousePin) error {
 // for MyDeals (market_deal.go).
 func (a *App) houseDeals(ctx context.Context, customerID int64) ([]*DealRow, error) {
 	rows, err := a.DB.Query(ctx, `SELECT t.id, t.customer_id, coalesce(t.seller_id, 0), t.last_text, t.last_sender, t.last_at, t.customer_unread, t.other_unread,
-			t.closes_at IS NULL OR t.closes_at > now(), t.customer_blocked_at IS NOT NULL, t.other_blocked_at IS NOT NULL, `+housePinCols+`, t.last_sealed
+			t.closes_at IS NULL OR t.closes_at > now(), t.customer_blocked_at IS NOT NULL, t.other_blocked_at IS NOT NULL, `+housePinCols+`, t.last_sealed,
+			CASE WHEN t.branch_id IS NOT NULL THEN coalesce(h.brand_id, 0) ELSE 0 END
 		FROM deal_threads t JOIN house_listings h ON h.id = t.house_id
 		WHERE t.kind='house' AND (t.customer_id=$1 OR t.seller_id=$1) AND (t.closes_at IS NULL OR t.closes_at > now() - interval '30 days')
 		ORDER BY t.last_at DESC LIMIT 200`, customerID)
@@ -229,7 +234,7 @@ func (a *App) houseDeals(ctx context.Context, customerID int64) ([]*DealRow, err
 		var status string
 		pin := d.House
 		err := r.Scan(&d.ID, &asker, &owner, &d.LastText, &d.LastSender, &d.LastAt, &cu, &ou, &d.Open, &cb, &ob,
-			&pin.Code, &pin.Deal, &pin.Kind, &pin.Title, &pin.Price, &pin.Currency, &pin.Phase, &photos, &status, &current, &sealed)
+			&pin.Code, &pin.Deal, &pin.Kind, &pin.Title, &pin.Price, &pin.Currency, &pin.Phase, &photos, &status, &current, &sealed, &d.otherBrand)
 		if err != nil {
 			return nil, err
 		}
@@ -261,6 +266,17 @@ func (a *App) runHouseAlert(ctx context.Context, t *dealThread, j dealAlertJob) 
 	if j.To == "other" {
 		to, unread, blocked, key = t.SellerID, otherUnread, t.OtherBlocked, "sys.push.homes.asker_wrote"
 	}
+	if j.To == "other" && t.BranchID != 0 {
+		// a store's home: who handles it, else those who may list homes there
+		if blocked || unread == 0 && j.Key != "new_deal" {
+			return nil
+		}
+		if j.Key == "new_deal" {
+			key = "sys.push.homes.new_deal"
+		}
+		return a.pushHouseStore(ctx, t, PushMessage{TitleKey: key, Body: title, Tag: fmt.Sprintf("deal-%d", t.ID),
+			URL: fmt.Sprintf("/merchant/homes/talks/%d", t.ID)})
+	}
 	if to == 0 || blocked {
 		return nil
 	}
@@ -270,6 +286,37 @@ func (a *App) runHouseAlert(ctx context.Context, t *dealThread, j dealAlertJob) 
 		return nil
 	}
 	return a.pushConv(ctx, to, InboxDeal, t.ID, PushMessage{TitleKey: key, Body: title, Tag: fmt.Sprintf("deal-%d", t.ID), URL: fmt.Sprintf("/me/deals/%d", t.ID)})
+}
+
+// pushHouseStore reminds the store of a message about one of its homes: the
+// member of staff who handles it when they have a device, else those of the
+// store who may list homes.
+func (a *App) pushHouseStore(ctx context.Context, t *dealThread, m PushMessage) error {
+	var agent int64
+	if err := a.DB.QueryRow(ctx, `SELECT coalesce(h.agent_user_id, 0) FROM deal_threads t JOIN house_listings h ON h.id = t.house_id WHERE t.id=$1`, t.ID).
+		Scan(&agent); err != nil {
+		return err
+	}
+	users, err := permUsers(ctx, a.DB, t.BranchID, PermHouseWrite)
+	if err != nil {
+		return err
+	}
+	if agent != 0 {
+		var reach bool
+		if err := a.DB.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM rider_devices d WHERE d.user_id=$1)
+			AND EXISTS (SELECT 1 FROM user_branch_roles r WHERE r.user_id=$1 AND r.branch_id=$2)`, agent, t.BranchID).Scan(&reach); err != nil {
+			return err
+		}
+		if reach {
+			users = []int64{agent}
+		}
+	}
+	for _, u := range users {
+		if err := a.sendPush(ctx, pushJob{UserID: u, Message: m}); err != nil && err != ErrNotFound {
+			continue
+		}
+	}
+	return nil
 }
 
 // ---- the number, one home at a time (FY34) ----
@@ -304,9 +351,10 @@ func (a *App) RevealHouse(ctx context.Context, customerID int64, code string) (*
 		var owner *int64
 		var status, phase, phone string
 		var msgrs []byte
-		var show, current bool
-		err := tx.QueryRow(ctx, `SELECT id, customer_id, status, phase, phone, messengers, show_phone, expires_at > now() FROM house_listings WHERE code=$1`, code).
-			Scan(&id, &owner, &status, &phase, &phone, &msgrs, &show, &current)
+		var show, current, live bool
+		err := tx.QueryRow(ctx, `SELECT id, customer_id, status, phase, phone, messengers, show_phone, expires_at > now(),
+				branch_id IS NULL OR `+houseStoreLiveSQL+` FROM house_listings h WHERE code=$1`, code).
+			Scan(&id, &owner, &status, &phase, &phone, &msgrs, &show, &current, &live)
 		if isNoRows(err) {
 			return errHouseNotFound
 		}
@@ -319,7 +367,7 @@ func (a *App) RevealHouse(ctx context.Context, customerID int64, code string) (*
 			out = num
 			return nil
 		}
-		if status != "published" || (phase != "open" && phase != "talking") || !current || !show || phone == "" {
+		if status != "published" || (phase != "open" && phase != "talking") || !current || !show || phone == "" || !live {
 			return errHouseNotFound
 		}
 		if owner != nil {
@@ -425,32 +473,15 @@ func (a *App) MyHouseFavs(ctx context.Context, customerID int64) ([]*HouseCard, 
 		return nil, err
 	}
 	list, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (*HouseCard, error) {
-		c := &HouseCard{Tags: []string{}}
-		var photos, videos, fees []byte
-		var customer *int64
 		var status string
 		var current bool
-		err := r.Scan(&c.id, &c.Code, &c.Deal, &c.Kind, &c.Title, &c.Price, &c.Currency, &c.WasPrice, &c.Advance, &c.Deposit, &c.Beds, &c.Baths,
-			&c.SizeSqm, &c.FloorBand, &c.Building, &c.Tower, &c.Area, &photos, &c.Plans, &videos, &c.Phase, &c.MoveIn, &c.FirstAt, &c.UpdatedAt,
-			&c.shown[0], &c.shown[1], &customer, &c.Lister.Role, &c.langs, &c.furnish, &c.pets, &c.cook, &fees, &status, &current)
+		c, err := scanHouseCardWith(r, &status, &current)
 		if err != nil {
 			return nil, err
-		}
-		var ph []PostPhoto
-		_ = json.Unmarshal(photos, &ph)
-		c.Photos = len(ph)
-		if len(ph) > 0 {
-			c.Cover = &ph[0]
-		}
-		_ = json.Unmarshal(videos, &c.videos)
-		_ = json.Unmarshal(fees, &c.fees)
-		if customer != nil {
-			c.Lister.Kind, c.Lister.id = "customer", *customer
 		}
 		if (c.Phase == "open" || c.Phase == "talking") && !current {
 			c.Phase = "expired"
 		}
-		c.tag()
 		return c, nil
 	})
 	if err != nil {

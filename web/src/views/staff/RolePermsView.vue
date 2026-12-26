@@ -58,7 +58,7 @@ async function doCopy() {
     <StaffTabs />
     <div class="row between wrap" style="margin-bottom:12px">
       <h1 style="font-size:20px">{{ t('rp.nav') }}</h1>
-      <button v-if="others.length && !readOnly" class="btn small" data-testid="perm-copy" @click="copy.open = true; copy.to = []">{{ t('rp.copy') }}</button>
+      <button data-help="perm-copy" v-if="others.length && !readOnly" class="btn small" data-testid="perm-copy" @click="copy.open = true; copy.to = []">{{ t('rp.copy') }}</button>
     </div>
     <div v-if="!isOwner()" class="banner warn">{{ t('rp.no_page') }}</div>
     <template v-else>
@@ -76,7 +76,7 @@ async function doCopy() {
           <span class="grow small muted" data-testid="perm-changes"><template v-if="changes"><span class="chgdot" style="margin:0 6px 0 0"></span>{{ t('rp.changes', { n: changes }) }}</template></span>
           <button class="btn" data-testid="perm-reset" @click="restoreDefaults">{{ t('rp.reset') }}</button>
           <button class="btn" :disabled="!changes" @click="discard">{{ t('rp.discard') }}</button>
-          <button class="btn primary" :disabled="!changes || busy" data-testid="perm-save" @click="save">{{ t('rp.save') }}</button>
+          <button data-help="perm-save" class="btn primary" :disabled="!changes || busy" data-testid="perm-save" @click="save">{{ t('rp.save') }}</button>
         </div>
       </div>
     </template>

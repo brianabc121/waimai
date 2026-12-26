@@ -131,9 +131,9 @@ const stClass = (s: string) => s === 'active' ? 'ok' : s === 'failed' || s === '
         <div class="stack" style="min-width:0">
           <a class="slurl mono" :href="url" target="_blank" rel="noopener" data-testid="sl-url">{{ url }}</a>
           <div class="row wrap" style="gap:8px">
-            <button class="btn primary" data-testid="sl-copy" @click="copy">{{ copied ? t('sl.copied') : t('sl.copy') }}</button>
+            <button data-help="sl-copy" class="btn primary" data-testid="sl-copy" @click="copy">{{ copied ? t('sl.copied') : t('sl.copy') }}</button>
             <a class="btn" :href="url" target="_blank" rel="noopener">{{ t('sl.open') }}</a>
-            <a v-if="qr" class="btn" :href="qr" :download="`store-${links.store_no}.png`">{{ t('sl.qr') }}</a>
+            <a data-help="sl-qr" v-if="qr" class="btn" :href="qr" :download="`store-${links.store_no}.png`">{{ t('sl.qr') }}</a>
           </div>
         </div>
       </div>

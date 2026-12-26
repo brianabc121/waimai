@@ -109,8 +109,8 @@ async function remove() {
     <div class="ox-head">
       <div><h1>{{ t('ls.s.title') }}</h1><p class="ox-sub">{{ t('ls.s.sub', { n: data?.stores.length ?? 0 }) }}</p></div>
       <div class="ox-acts">
-        <button v-if="mayEdit" class="btn" data-testid="hq-group-new" @click="edit()">{{ t('ls.g.new') }}</button>
-        <button v-if="mayOpen" class="btn primary" data-testid="hq-open-store" :disabled="!data || !canOpen" :title="data && !canOpen ? t(merchant?.self_open ? 'ls.e.MAX_STORES' : 'ls.e.SELF_OPEN_OFF') : ''" @click="opening = true">+ {{ t('ls.o.open') }}</button>
+        <button data-help="hq-group-new" v-if="mayEdit" class="btn" data-testid="hq-group-new" @click="edit()">{{ t('ls.g.new') }}</button>
+        <button data-help="hq-open-store" v-if="mayOpen" class="btn primary" data-testid="hq-open-store" :disabled="!data || !canOpen" :title="data && !canOpen ? t(merchant?.self_open ? 'ls.e.MAX_STORES' : 'ls.e.SELF_OPEN_OFF') : ''" @click="opening = true">+ {{ t('ls.o.open') }}</button>
       </div>
     </div>
     <div v-if="error" class="banner bad">{{ error }}</div>
@@ -136,8 +136,8 @@ async function remove() {
               <td><span v-for="b in s.brands" :key="b.id" class="ox-tag brand">{{ b.name }}</span></td>
               <td class="small">{{ leaderText(s) }}</td>
               <td><span class="st" :class="s.status">{{ s.status === 'paused' ? t('ls.st.paused0') : t('ls.st.' + s.status) }}</span></td>
-              <td class="right nowrap"><button v-if="mayOpen && (data?.stores.length ?? 0) > 1" class="btn link small bad" data-testid="hq-store-close" @click="askClose(s)">{{ t('ls.x.close') }}</button>
-                <button v-if="myRole(s.id)" class="btn small" data-testid="hq-store-enter" @click="open(s)">{{ t('ls.s.enter') }}</button></td>
+              <td class="right nowrap"><button data-help="hq-store-close" v-if="mayOpen && (data?.stores.length ?? 0) > 1" class="btn link small bad" data-testid="hq-store-close" @click="askClose(s)">{{ t('ls.x.close') }}</button>
+                <button data-help="hq-store-enter" v-if="myRole(s.id)" class="btn small" data-testid="hq-store-enter" @click="open(s)">{{ t('ls.s.enter') }}</button></td>
             </tr>
           </tbody>
         </table>

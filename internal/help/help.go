@@ -51,19 +51,48 @@ var kinds = []string{KPage, KPlace, KHowTo, KFAQ, KNone}
 // (web/src/views/StaffLayout.vue).
 var storeKinds = []string{"goods", "services", "parcel", "home", "classes", "tables", "hire", "nohire"}
 
-// Text is one text in the languages it is written in: zh and en always
-// (§10.3); other languages may be added, and fall back to English.
+// Text is one text: written in the catalog in zh and en (other languages
+// may be added, and fall back to English), or the key of a text of the app
+// ("hc.m.sold_out" in web/src/help/catalogStrings.ts), which has all twelve
+// languages (§10.3). In the file a key is a plain string; it is kept here as
+// {"key": …} and served as the string again.
 type Text map[string]string
+
+// Key is the text's key, when it is one.
+func (t Text) Key() string { return t["key"] }
+
+func (t *Text) UnmarshalJSON(b []byte) error {
+	var k string
+	if json.Unmarshal(b, &k) == nil {
+		*t = Text{"key": k}
+		return nil
+	}
+	var m map[string]string
+	if err := json.Unmarshal(b, &m); err != nil {
+		return err
+	}
+	*t = m
+	return nil
+}
+
+func (t Text) MarshalJSON() ([]byte, error) {
+	if k := t.Key(); k != "" {
+		return json.Marshal(k)
+	}
+	return json.Marshal(map[string]string(t))
+}
 
 // Step is one place to light up on "带我去" (§8): the page marks it with
 // data-help="<Anchor>". Label is the key of the button's own text in the app
 // (web/src/i18n.ts and the files that extend it), so the card names it as
-// the screen does in every language (ZS12). Wait: the place shows up only
-// after something is picked (an order opened); the guide waits for it.
+// the screen does in every language (ZS12); {b} in Text stands for it, and a
+// step with a label and no text says "点「…」" (fh.s.tap). Wait: the place
+// shows up only after something is picked (an order opened); the guide
+// waits for it.
 type Step struct {
 	Anchor string `json:"anchor"`
 	Label  string `json:"label,omitempty"`
-	Text   Text   `json:"text"`
+	Text   Text   `json:"text,omitempty"`
 	Wait   bool   `json:"wait,omitempty"`
 }
 
@@ -150,6 +179,28 @@ func keysOf(e *Entry) []string {
 		if st.Label != "" {
 			out = append(out, st.Label)
 		}
+		if k := st.Text.Key(); k != "" {
+			out = append(out, k)
+		}
+	}
+	for _, t := range []Text{e.Title, e.Say, e.Note} {
+		if k := t.Key(); k != "" {
+			out = append(out, k)
+		}
+	}
+	return out
+}
+
+// refRe: a text naming another, {@mx.restore} (a button, in quotes) or
+// {@settings>stations} (where it is in the side menu); web/src/help/catalog.ts
+// fill() writes them as the screen says them.
+var refRe = regexp.MustCompile(`\{@([\w.>-]+)\}`)
+
+// refsOf are the texts a text names.
+func refsOf(t Text) []string {
+	var out []string
+	for _, m := range refRe.FindAllStringSubmatch(t["zh"], -1) {
+		out = append(out, strings.Split(m[1], ">")...)
 	}
 	return out
 }
@@ -195,6 +246,11 @@ func load() {
 			for _, k := range keysOf(&s.Entries[i]) {
 				if t, ok := texts[k]; ok {
 					named[k] = t
+					for _, r := range refsOf(t) {
+						if rt, ok := texts[r]; ok {
+							named[r] = rt
+						}
+					}
 				}
 			}
 		}
@@ -309,8 +365,14 @@ func Check() []string {
 			e := &s.Entries[i]
 			checkEntry(s.Side, e, ids, add)
 			for _, k := range keysOf(e) {
-				if _, ok := texts[k]; !ok {
+				t, ok := texts[k]
+				if !ok {
 					add(e.ID, "text %s is not in texts.json: run cd web && node scripts/i18n.mjs help", k)
+				}
+				for _, r := range refsOf(t) {
+					if _, ok := texts[r]; !ok {
+						add(e.ID, "text %s names %s, which is not in texts.json: run cd web && node scripts/i18n.mjs help", k, r)
+					}
 				}
 			}
 		}
@@ -334,6 +396,9 @@ func checkEntry(side string, e *Entry, ids map[string]*Entry, add func(string, s
 	}
 	if e.Label == "" && !full(e.Title) {
 		add(e.ID, "a title in zh and en, or a label")
+	}
+	if e.Title.Key() != "" {
+		add(e.ID, "a title that is a text's key is a label")
 	}
 	if e.Label != "" && (!keyRe.MatchString(e.Label) || len(e.Title) > 0) {
 		add(e.ID, "a label is a text's key, and then no title")
@@ -376,8 +441,8 @@ func checkEntry(side string, e *Entry, ids map[string]*Entry, add func(string, s
 		if st.Label != "" && !keyRe.MatchString(st.Label) {
 			add(e.ID, "step %d: label %q is not a text's key", i+1, st.Label)
 		}
-		if !full(st.Text) {
-			add(e.ID, "step %d says what to do, in zh and en", i+1)
+		if !full(st.Text) && (st.Label == "" || len(st.Text) > 0) {
+			add(e.ID, "step %d says what to do, in zh and en or by a text's key (or names its button by label alone)", i+1)
 		}
 	}
 	if (e.Page == "" && e.Route == "") && len(e.Steps) > 0 {
@@ -416,7 +481,13 @@ func checkEntry(side string, e *Entry, ids map[string]*Entry, add func(string, s
 	}
 }
 
-func full(t Text) bool { return strings.TrimSpace(t["zh"]) != "" && strings.TrimSpace(t["en"]) != "" }
+// full: a text in zh and en, or a text's key.
+func full(t Text) bool {
+	if k := t.Key(); k != "" {
+		return keyRe.MatchString(k) && len(t) == 1
+	}
+	return strings.TrimSpace(t["zh"]) != "" && strings.TrimSpace(t["en"]) != ""
+}
 
 // Norm is a word as searches compare it: lower case, the spaces trimmed.
 func Norm(w string) string { return strings.ToLower(strings.Join(strings.Fields(w), " ")) }

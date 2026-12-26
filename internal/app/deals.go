@@ -692,7 +692,13 @@ func (a *App) MarkStoreDeal(ctx context.Context, branchID, threadID, by int64, u
 // conversation with something unread or marked, read to its last message.
 // It says how many.
 func (a *App) ReadAllStoreDeals(ctx context.Context, branchID, by int64) (int, error) {
-	rows, err := a.DB.Query(ctx, `SELECT id FROM deal_threads WHERE branch_id=$1 AND kind='application' AND (other_unread > 0 OR other_marked_at IS NOT NULL)`, branchID)
+	return a.readAllStoreDeals(ctx, branchID, by, "application")
+}
+
+// readAllStoreDeals reads the store's conversations of a kind (application,
+// house: the conversations of its homes, homes_store.go).
+func (a *App) readAllStoreDeals(ctx context.Context, branchID, by int64, kind string) (int, error) {
+	rows, err := a.DB.Query(ctx, `SELECT id FROM deal_threads WHERE branch_id=$1 AND kind=$2 AND (other_unread > 0 OR other_marked_at IS NOT NULL)`, branchID, kind)
 	if err != nil {
 		return 0, err
 	}

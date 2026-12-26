@@ -210,11 +210,11 @@ const kindText = (e: Entry) => [e.percent_bp ? pctText(e.percent_bp) : '', e.mod
   <div class="page ox-page rc" data-testid="reconcile">
     <div class="ox-head">
       <div><h1>{{ t('rc.nav') }}</h1><p class="ox-sub">{{ t('ox.rc.sub') }}</p></div>
-      <div class="ox-acts"><router-link class="btn" to="/merchant/cash">{{ t('cash') }}</router-link><a class="btn" data-testid="rc-export" :href="exportHref" download>{{ t('rc.export') }}</a></div>
+      <div class="ox-acts"><router-link class="btn" to="/merchant/cash">{{ t('cash') }}</router-link><a data-help="rc-export" class="btn" data-testid="rc-export" :href="exportHref" download>{{ t('rc.export') }}</a></div>
     </div>
     <div class="ox-tabs" role="tablist">
       <button type="button" role="tab" :class="{ on: tab === 'sum' }" data-testid="rc-tab-sum" @click="setTab('sum')">{{ t('rc.tab_sum') }}</button>
-      <button type="button" role="tab" :class="{ on: tab === 'online' }" data-testid="rc-tab-online" @click="setTab('online')">{{ t('rc.tab_online') }}
+      <button data-help="rc-online" type="button" role="tab" :class="{ on: tab === 'online' }" data-testid="rc-tab-online" @click="setTab('online')">{{ t('rc.tab_online') }}
         <span v-if="sum?.problems" class="badge bad">{{ sum.problems }}</span></button>
       <button type="button" role="tab" :class="{ on: tab === 'disc' }" data-testid="rc-tab-disc" @click="setTab('disc')">{{ t('rc.tab_disc') }}</button>
     </div>
@@ -423,7 +423,7 @@ const kindText = (e: Entry) => [e.percent_bp ? pctText(e.percent_bp) : '', e.mod
                   <div v-if="p.checked_by" class="small muted">{{ t('rc.checked_by', { name: p.checked_by, at: when(p.checked_at!) }) }}</div></td>
                 <td class="nowrap r">
                   <template v-if="!p.status">
-                    <button class="btn small primary" data-testid="rc-ok" @click="mark([p.order_id], 'ok')">{{ t('rc.mark_ok') }}</button>
+                    <button data-help="rc-ok" class="btn small primary" data-testid="rc-ok" @click="mark([p.order_id], 'ok')">{{ t('rc.mark_ok') }}</button>
                     <button class="btn small" data-testid="rc-bad" @click="writing = p.order_id; badNote = ''">{{ t('rc.mark_bad') }}</button>
                   </template>
                   <button v-else class="btn small" data-testid="rc-undo" @click="mark([p.order_id], '')">{{ t('rc.mark_undo') }}</button>
