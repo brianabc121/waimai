@@ -155,23 +155,8 @@ func mayOpsFirst(ctx context.Context, tx pgx.Tx, rules OpsRules, keyID, accountI
 	case recent:
 		return errOpsChatRecent
 	}
-	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtext('opschat:first'))`); err != nil {
-		return err
-	}
-	var mine, key, all int
-	if err := tx.QueryRow(ctx, `SELECT count(*) FILTER (WHERE account_id = $1), count(*) FILTER (WHERE key_id = $2), count(*)
-		FROM ops_chats WHERE first_by = 'ops' AND created_at >= `+opsDayStart, accountID, keyID).Scan(&mine, &key, &all); err != nil {
-		return err
-	}
-	switch {
-	case mine >= rules.ChatDay:
-		return errOpsLimit("chat_account_day", rules.ChatDay)
-	case key >= rules.ChatKeyDay:
-		return errOpsLimit("chat_key_day", rules.ChatKeyDay)
-	case all >= rules.ChatAllDay:
-		return errOpsLimit("chat_all_day", rules.ChatAllDay)
-	}
-	return nil
+	// people and stores (ops_store_chat.go) together
+	return opsFirstToday(ctx, tx, rules, keyID, accountID)
 }
 
 // OpsChatIn is a key's message as an account: As and Handle begin a

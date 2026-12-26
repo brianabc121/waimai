@@ -27,7 +27,6 @@ var opsFaces = map[string]string{
 	"AdminYpWho":     "the back office's yellow pages; its phone says ops:N",
 	"BlockedPerson":  "a customer's own blocked list: a name and a face, the page it opens says it is an account",
 	"CommunityMe":    "the customer signed in: an account never signs in (TestOpsAccountSignsInNowhere)",
-	"CustomerCard":   "the store's card of a customer who ordered or wrote under its posts; the accounts' private chats with stores bring theirs (third batch, YY51)",
 	"GOrderPerson":   "group orders: the accounts never order",
 	"GroupBan":       "fan groups: the accounts never join groups",
 	"GroupMember":    "fan groups: the accounts never join groups",

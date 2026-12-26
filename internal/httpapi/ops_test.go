@@ -441,3 +441,25 @@ func TestOpsChatAPI(t *testing.T) {
 	cu.want(404, "DEAL_NOT_FOUND", "POST", "/customer/ops-chats/999999999999/messages", map[string]any{"body": "你好"})
 	newClient(t).want(403, "PHONE_NOT_VERIFIED", "GET", "/customer/ops-chats/1", nil)
 }
+
+// Chats with stores over the wire (YY51): the routes are there and the key
+// with "chat" reaches them; the rules are in internal/app/ops_store_chat_test.go.
+func TestOpsStoreChatAPI(t *testing.T) {
+	admin := opsAdminClient(t)
+	me := newClient(t)
+	out := admin.want(201, "", "POST", "/admin/ops/keys", map[string]any{"name": uniq("找店"), "perms": []string{"chat"},
+		"allowed_ips": []string{me.ip}, "password": "password1"})
+	kid := int64(out["key"].(map[string]any)["id"].(float64))
+	t.Cleanup(func() {
+		_, _ = a.DB.Exec(context.Background(), `UPDATE ops_keys SET revoked_at = coalesce(revoked_at, now()) WHERE id=$1`, kid)
+	})
+	oc := &opsCall{t: t, ip: me.ip, token: out["token"].(string)}
+	_, got := oc.want(200, "", "GET", "/store-chats", nil)
+	if _, ok := got["chats"].([]any); !ok {
+		t.Fatalf("the key's chats with stores: %v", got)
+	}
+	oc.want(422, "VALIDATION", "POST", "/store-chats", map[string]any{"as": 1, "body": "你好"}, "Idempotency-Key", uniq("i"))
+	oc.want(404, "ACCOUNT_NOT_FOUND", "POST", "/store-chats", map[string]any{"as": -1, "store": "x", "body": "你好"}, "Idempotency-Key", uniq("i"))
+	oc.want(404, "CHAT_NOT_FOUND", "GET", "/store-chats/999999999999/messages", nil)
+	oc.want(404, "CHAT_NOT_FOUND", "POST", "/store-chats/999999999999/messages", map[string]any{"body": "你好"}, "Idempotency-Key", uniq("i"))
+}

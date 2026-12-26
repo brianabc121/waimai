@@ -18,6 +18,55 @@ func (s *Server) opsChatRoutes(g *gin.RouterGroup) {
 	s.opsHandle(g, "GET", "/chats/:id/messages", classRead, "chat", "A chat and its messages (before= older ones); reading it reads what the person wrote", s.opsChatMessages)
 	s.opsHandle(g, "POST", "/chats/:id/messages", classWrite, "chat", "Write in a chat as its account (body; ai=true when a model wrote it)", s.opsSendChat)
 	s.opsHandle(g, "POST", "/chats/:id/handoff", classWrite, "chat", "Give a chat to a person of the platform: the key reads it only from then on", s.opsChatHandoff)
+	// with stores, in the store's chat (YY51, YY52)
+	s.opsHandle(g, "GET", "/store-chats", classRead, "chat", "The accounts' chats with stores, newest first; unread=1, account_id=", s.opsStoreChats)
+	s.opsHandle(g, "POST", "/store-chats", classWrite, "chat", "Write to a store as an account (as, store: its page, body; ai=true when a model wrote it)", s.opsStartStoreChat)
+	s.opsHandle(g, "GET", "/store-chats/:id/messages", classRead, "chat", "A chat with a store and its messages (before= older ones); reading it reads what the store wrote", s.opsStoreChatMessages)
+	s.opsHandle(g, "POST", "/store-chats/:id/messages", classWrite, "chat", "Write in a chat with a store as its account", s.opsSendStoreChat)
+}
+
+func (s *Server) opsStoreChats(c *gin.Context) {
+	l, more, err := s.App.OpsStoreChats(c, opsKeyOf(c), opsChatFilter(c))
+	reply(c, gin.H{"chats": l, "more": more}, err)
+}
+
+func (s *Server) opsStartStoreChat(c *gin.Context) {
+	var in app.OpsStoreChatIn
+	if !bind(c, &in) {
+		return
+	}
+	out, err := s.App.OpsStartStoreChat(c, opsKeyOf(c), in)
+	if err != nil {
+		fail(c, err)
+		return
+	}
+	c.JSON(http.StatusCreated, out)
+}
+
+func (s *Server) opsStoreChatMessages(c *gin.Context) {
+	id, ok := idParam(c, "id")
+	if !ok {
+		return
+	}
+	v, err := s.App.OpsStoreChatOf(c, opsKeyOf(c), id, queryInt(c, "before"))
+	reply(c, v, err)
+}
+
+func (s *Server) opsSendStoreChat(c *gin.Context) {
+	id, ok := idParam(c, "id")
+	if !ok {
+		return
+	}
+	var in app.OpsChatMsgIn
+	if !bind(c, &in) {
+		return
+	}
+	out, err := s.App.OpsSendStoreChat(c, opsKeyOf(c), id, in)
+	if err != nil {
+		fail(c, err)
+		return
+	}
+	c.JSON(http.StatusCreated, out)
 }
 
 func opsChatFilter(c *gin.Context) app.OpsChatFilter {
