@@ -1,7 +1,7 @@
 {
-  "about": "首次打开时最多下载多少 KB（docs/PERFORMANCE_DESIGN.md P17）。files_kb：程序文件（JS、CSS、文字、字体），按 gzip 后算；pictures_kb：演示数据里的图片。确实要变大时改这里，并在 PR 里说明原因。量的时候功能助手开着（平台默认开）。商城首页 310→314：功能助手的按钮（小河马，约 6 KB；面板、搜索和目录点开才加载，docs/HELPER_DESIGN.md 18.1）。",
+  "about": "首次打开时最多下载多少 KB（docs/PERFORMANCE_DESIGN.md P17）。files_kb：程序文件（JS、CSS、文字、字体），按 gzip 后算；pictures_kb：演示数据里的图片。确实要变大时改这里，并在 PR 里说明原因。量的时候功能助手开着（平台默认开）。商城首页 310→314：功能助手的按钮（小河马，约 6 KB；面板、搜索和目录点开才加载，docs/HELPER_DESIGN.md 18.1）。314→315：房屋第二批②上的通知文字（约看房、看过的人说、找房提醒，约 1 KB；通知文字 web/src/views/me/messageStrings.ts 现在跟着 me.ts 进每个页面，#777 改成跟着 inbox.ts 加载后就不进商城首页了）。",
   "pages": {
-    "商城首页": { "path": "/", "files_kb": 314, "pictures_kb": 105 },
+    "商城首页": { "path": "/", "files_kb": 315, "pictures_kb": 105 },
     "店铺页（中文）": { "path": "/s/makati", "files_kb": 415, "pictures_kb": 680 },
     "店铺页（泰文）": { "path": "/s/makati", "lang": "th", "files_kb": 515, "pictures_kb": 680 },
     "订单台": { "path": "/merchant/orders", "user": "owner1", "files_kb": 860 }
