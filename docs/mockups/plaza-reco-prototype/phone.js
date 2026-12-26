@@ -1,4 +1,4 @@
-// 手机版四张：三个人的“推荐”、读者能管的、附近和热门和详情、发的人看到的。
+// 手机版五张：三个人的“推荐”、读者能管的、附近和热门和详情、发的人看到的、边刷边调。
 
 // 几条在各张图里反复出现的动态（数字和方案第 7.2、8.3 节的例子一致）
 const C = {
@@ -57,13 +57,12 @@ function s4() {
       <li><i>2</i><span>这条在新加坡很受欢迎<small>看到的人里互动的比平均多 60%</small></span></li>
       <li><i>3</i><span>做法这类内容哪里的人都能看<small>先在当地试过，大家喜欢才给更远的人</small></span></li></ul>
     <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:2px"><span class="cbtn" style="height:38px;font-size:13.5px">少看这类内容</span><span class="cbtn" style="height:38px;font-size:13.5px;border-color:#d9c9b4;color:#5b4638">去推荐设置 ${I.chev(13)}</span></div></div>`
-  const x = t => rtag(`${t}${il(I.x(11))}`, 'sm')
   const d = `${wbar('推荐设置')}${col(`<div class="r-how"><b>推荐是怎么来的</b>：内容本身好不好（看到的人里有多少人互动）、你可能有多喜欢、新不新、离你近不近。四样乘在一起排先后，本城的内容优先。</div>
     <div class="f-sh">按兴趣</div>
     <div class="f-set"><div><span class="g">按我的兴趣推荐<small>关掉以后人人看到的一样，已经记下的兴趣马上清掉</small></span>${sw(true)}</div>
-      <div style="flex-wrap:wrap;position:relative">${mka(3, 'left:auto;right:-8px;top:8px')}<span class="g" style="flex-basis:100%">我的兴趣<small>系统现在认为你喜欢这些，按强弱排。不对的点 × 删掉</small></span>
-        <span style="display:flex;flex-wrap:wrap;gap:6px">${x('家常做法')}${x('育儿上学')}${x('探店')}${x('超市好物')}${x('周末去哪')}${rtag(il(I.add(11)).replace('<svg', '<svg style="color:#a02c20"') + '添加', 'sm add')}</span>
-        <span style="flex-basis:100%;display:flex;align-items:center;gap:6px;font-size:12px;color:var(--muted)">少看：${rtag('火锅烧烤 · 还有 22 天', 'sm less')}<b style="color:#a02c20;font-weight:700">恢复</b></span></div>
+      <div style="position:relative">${mka(3, 'left:auto;right:-8px;top:8px')}<span class="g">我的兴趣<small>按强弱排，小字是你最常看的；不对的点 × 删掉</small></span></div>
+      ${rint('家常做法', '红烧肉 · 辅食 · 电饭煲')}${rint('育儿上学', '幼儿园 · 入学材料')}${rint('超市好物', 'Landers · 老干妈')}
+      <div style="flex-wrap:wrap;gap:6px">${rtag(il(I.add(11)).replace('<svg', '<svg style="color:#a02c20"') + '添加', 'sm add')}<span style="display:flex;align-items:center;gap:6px;font-size:12px;color:var(--muted);margin-left:auto">少看：${rtag('火锅烧烤 · 还有 22 天', 'sm less')}<b style="color:#a02c20;font-weight:700">恢复</b></span></div>
       <div><span class="g">用我的点单记录来推荐<small>只用到店铺的大类，不用具体买了什么、花了多少</small></span>${sw(true)}</div></div>
     <div class="f-sh">本地和各地</div>
     <div class="f-set"><div style="flex-wrap:wrap"><span class="g" style="flex-basis:100%">想多看哪里的<small>均衡：每 6 条里至少 3 条是本城的</small></span><div class="r-seg3" style="margin-top:0"><span>多看本地</span><span class="on">均衡</span><span>多看各地</span></div></div></div>
@@ -149,4 +148,42 @@ function s6() {
       ${phone(b, `<b>② 社区记录</b>：${il(mk(2))}新发的动态显示保底的进度；每条写一句和同类比怎么样，只有三种说法，不写倍数（RC28、RC73）。`)}
       ${phone(c, `<b>③ 一条动态的数据</b>：${il(mk(3))}本城和外地各多少人看到，外地列出城市；${il(mk(4))}热度的明细、现在哪里能看到、离下一档差什么（RC34、RC73）。`)}
       ${phone(d, `<b>④ 通知</b>：${il(mk(5))}每天最多一条汇总；升档的通知照旧。试水没过、外地读者不买账退回来，都不通知，只在记录里如实写（RC74、RC75）。`)}</div>`)
+}
+
+// ================= 第 10 张：千人千面，边刷边调（v0.2） =================
+function s10() {
+  const like = t => il(I.heart(10)).replace('<svg', '<svg fill="#a02c20"') + t
+  const a = `${rtop('Makati')}${col(`${rseg(0, rset())}${rtopics()}${wf(
+    C.bbq({ h: 84 }) + C.trip({ h: 104, liked: 1, n: 46, hl: 1, mk: mka(1, 'left:-9px;top:-9px') }),
+    C.may({ h: 90 }) + C.fish({ h: 100 }))}`)}${tabbar(1)}`
+  const b = `${rtop('Makati')}${col(`${rseg(0, rset())}${wf(
+    rcard(U.qing, { em: '🌋', g: 'tl', h: 104, t: 'Tagaytay 看火山湖，这三家餐厅景最好', loc: 'Tagaytay · 58 公里', why: like('和你刚赞的相似'), wk: 'like', n: 30, mk: mka(2, 'left:-9px;top:-9px') })
+      + rcard({ ...U.hot, name: '渝味火锅' }, { em: '🥘', g: 'red', h: 92, t: '冬至羊肉锅上新，前 50 桌送酸梅汤', loc: 'Makati · 1.2 公里', why: '你常看 火锅烧烤', n: 33 })
+      + rcard(U.yu, { t: '周日 BGC 夜市，哪几摊值得排队？', loc: 'BGC · 4 公里', n: 12 }),
+    rcard(U.xiang, { em: '🌶️', g: 'red', h: 84, t: '一品湘本周新品：小炒黄牛肉', loc: 'Makati · 2.1 公里', n: 52 })
+      + rcard(U.lily, { em: '🏡', g: 'gr', h: 96, t: '大雅台这家民宿能看日出，带厨房', loc: 'Tagaytay · 61 公里', why: '喜欢那条的人也在看', wk: 'like', n: 22, mk: mka(3, 'left:-9px;top:-9px') })
+      + C.tea({ h: 80 }), 'padding-top:10px')}`)}${tabbar(1)}`
+  const c = `${wbar('推荐设置')}${col(`<div class="r-how"><b>推荐是怎么来的</b>：内容本身好不好、你可能有多喜欢、新不新、离你近不近。你点开、点赞、收藏过什么，会马上用来猜你接下来想看的。</div>
+    <div class="f-sh">按兴趣</div>
+    <div class="f-set"><div><span class="g">按我的兴趣推荐<small>关掉以后人人看到的一样，已经记下的兴趣马上清掉</small></span>${sw(true)}</div></div>
+    <div class="f-set" style="position:relative;margin-top:10px">${mka(4, 'left:232px;top:182px')}<div><span class="g">我的兴趣<small>系统现在认为你喜欢这些，按强弱排；小字是你最常看的。不对的点 × 删掉</small></span></div>
+      ${rint('火锅烧烤', '重庆火锅 · 烤串 · 毛肚')}${rint('探店', 'Poblacion · BGC')}${rint('夜宵小吃', '烧烤摊 · 砂锅粥')}${rint('周末去哪', 'Tagaytay · 一日游', 1)}${rint('奶茶咖啡甜品', '桂花乌龙')}
+      <div>${rtag(il(I.add(11)).replace('<svg', '<svg style="color:#a02c20"') + '添加', 'sm add')}</div></div>`)}`
+  const step = (i, t, body, k = '') => `<div class="r-step ${k}"><b><i>${i}</i>${t}</b>${body}</div>`
+  const flow = `<div class="r-box"><h3>阿杰点赞的那一刻，系统做了什么<small>方案第 8.4 节算的例子</small></h3>
+    <div class="r-flow">
+      ${step(1, '当场记进兴趣', '<p>点开 +1、认真看 +2、点赞 +3，一共 <b>+6</b>，记在这条的标签和关键词上。</p><div class="r-chips"><span class="g">标签：周末去哪</span><span class="g">关键词：Tagaytay</span></div><p>和点赞是同一次请求，不等后台任务。</p>')}
+      ${step(2, '找相似的，补进候选池', '<div class="r-chips"><span>关键词相同的</span><span>同一个标签里质量高的</span><span>喜欢它的人还喜欢的</span><span>同一位作者最新的</span></div><p>合起来最多 30 条。</p>')}
+      ${step(3, '下一批 10 条现排', '<div class="r-fx">推荐分 0.92 <em>→</em> 2.11</div><p>“Tagaytay 看火山湖”那条：对得上 0 → <b>0.48</b>，喜欢 0.60 → <b>1.37</b>。池里没出过的几百条都按这一刻的兴趣重新算。</p>', 'live')}
+      ${step(4, '管住，别一下全是一类', '<div class="r-chips"><span class="k">10 条里最多 2 条相似的</span><span class="k">同一条最多带出 6 条</span><span class="k">划过 2 条不点就停</span><span>同类最多连着 2 条</span></div><p>火锅、烧烤的分没有变，下一批里照样有。</p>')}</div></div>`
+  const pct = (h, rows, note) => `<div class="r-box"><h3>${h}</h3><table class="r-trv r-pct">${rows.map(([a, b, c]) => `<tr><td style="white-space:nowrap"><b>${a}</b></td><td>${b}</td><td>${c}</td></tr>`).join('')}</table><span style="font-size:12.5px;color:#6b7280;line-height:1.6">${note}</span></div>`
+  const two = `<div style="display:grid;grid-template-columns:1fr 1fr;gap:16px;align-items:stretch">
+    ${pct('一条动态对不对得上，看三层', [['兴趣标签', '约 30 个大类：火锅烧烤、周末去哪', '50%'], ['关键词', 'AI 从正文里提的，细一层：重庆火锅、Tagaytay', '30%'], ['口味相近的人', '喜欢他最近互动过的那些动态的人，还喜欢什么', '20%']], '动态没有关键词，或者互动的人太少算不出来的时候，那一份分给另外两层。')}
+    ${pct('每个人的兴趣记三本账', [['长期', '每 30 天减一半：他一直喜欢什么', '40%'], ['最近', '每 3 天减一半：这几天在看什么', '40%'], ['此刻', '这一次打开以来做过什么，过了就没有', '20%']], '比例平台能改。读者关掉“按我的兴趣推荐”，这些都不记、不用；没登录的人也不记。')}</div>`
+  return board('千人千面：边刷边调，点了赞往下翻就变',
+    '同一个人，点赞前后看到的不一样。行为当场记进兴趣；往下翻的下一批 10 条按新的兴趣现排，还补一两条和刚赞的那条相似的。兴趣记两层、三本账，再看口味相近的人喜欢什么。',
+    `<div class="f-row3">${phone(a, `${reader(U.jie, '阿杰 · 住 Makati', '常看 火锅烧烤、探店、夜宵小吃')}<span><b>① 刷到一条“换换口味”，点了赞</b>：阿杰没看过“周末去哪”这类内容。${il(mk(1))}这是每 10 条 1 条的换换口味位，他点开看了一会儿，点了赞（RC63、RC78）。</span>`)}
+      ${phone(b, `<b>② 往下翻，下一批 10 条是现排的</b>：${il(mk(2))}和刚赞的那条相似的，卡片上写明；${il(mk(3))}喜欢那条的人也喜欢的。10 条里最多 2 条，火锅和湘菜照样有（RC65、RC79、RC81）。`)}
+      ${phone(c, `<b>③ “我的兴趣”里多了一个</b>：${il(mk(4))}“周末去哪”标着“新”，小字是最常看的关键词。觉得不对，点 × 删掉，后面就不再多推（RC69、RC77）。`)}</div>
+    <div class="r-wide" style="width:1184px;margin-top:22px">${flow}${two}</div>`)
 }

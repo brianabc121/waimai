@@ -5,8 +5,9 @@ function s1() {
   const v = (k, o, n) => `<div class="k">${k}</div><div class="o">${o}</div><div class="a">${I.arrow(22)}</div><div class="n">${n}</div>`
   const vs = `<div class="r-box"><h3><i>1</i>现在和以后差在哪</h3>
     <div class="r-vs"><div class="h k"></div><div class="h o">现在</div><div class="h a"></div><div class="h n">以后</div>
-      ${v('内容从哪来', '所选城市 100 公里内的，加上关注的人发的。外地热门的总开关默认没开', '三圈：<b>本城永远优先，至少一半</b>；不够的时候用本国和各地的好内容补，页面不会空')}
-      ${v('怎么排', '新不新 + 互动多不多 + 离得近不近。同一个城市的人看到的一模一样', '质量 × 喜欢 × 新鲜 × 远近。<b>按每个人的兴趣排</b>，爱看火锅的和带孩子的看到的不一样')}
+      ${v('内容从哪来', '所选城市 100 公里内的，加上关注的人发的。外地的只有热度过了 100 的少数几条', '三圈：<b>本城永远优先，至少一半</b>；不够的时候用本国和各地的好内容补，页面不会空')}
+      ${v('怎么排', '新不新 + 互动多不多 + 离得近不近。同一个城市的人看到的一模一样', '质量 × 喜欢 × 新鲜 × 远近。<b>千人千面</b>：按每个人的兴趣排，爱看火锅的和带孩子的看到的不一样')}
+      ${v('点了赞以后', '没有变化，下次打开还是那一页', '<b>边刷边调</b>：行为当场记进兴趣，往下翻 10 条以内就变，还补一两条相似的')}
       ${v('看过的', '还在。每次打开，顶上是同样几条', '看到过 2 次或者点开过的，<b>14 天内不再推</b>')}
       ${v('新发的动态', '没人互动，很快沉下去', '24 小时内<b>保底 50 个人看到</b>，再按大家的反应决定推不推')}
       ${v('热度', '数人头：7 天里多少人点赞评论。门槛固定 100 / 300 / 1000', '互动分 × 质量系数；门槛自动跟着平台长；<b>每走远一步先看那边的人</b>')}
@@ -31,15 +32,16 @@ function s1() {
       <div class="r-step"><b><i>3</i>算热度<small style="font-weight:400;font-size:12px;color:#6b5a4c">每 5 分钟</small></b><div class="r-fx">热度 <em>=</em> 互动分 <em>×</em> 质量系数</div><p>看到的人里互动的比例高，热度就高。只有 120 个人看到的好内容也能上热门（效果图 02）。</p></div>
       <div class="r-step"><b><i>4</i>走多远</b><p>本城的人一直能看到。出城有两条路：</p><div class="r-chips"><span class="k">够热 → 周边 → 全国 → 各地</span><span class="b">内容本身能走远 → 给兴趣对得上的人</span></div><p>每走远一步，先看那边 50 个人的反应，不买账就退回来。</p></div></div></div>`
   const mini = (em, g, t) => `<span style="background:${G[g]}">${em}<small>${t}</small></span>`
-  const read = `<div class="r-box"><h3><i>4</i>一个读者打开“推荐”时<small>四步，不到一秒</small></h3>
-    <div class="r-flow">
-      <div class="r-step"><b><i>1</i>找候选</b><p>八个来源，各取一两百条：</p><div class="r-chips"><span class="k">本城 · 新的</span><span class="k">本城 · 好的</span><span>关注的人和店</span><span>外地热门</span><span class="b">本国 · 能走远的</span><span class="b">各地 · 能走远的</span><span class="g">试水中的新动态</span><span class="g">换换口味</span></div></div>
+  const read = `<div class="r-box"><h3><i>4</i>一个读者打开“推荐”时<small>四步，不到一秒；往下翻的时候边刷边调</small></h3>
+    <div class="r-flow f5">
+      <div class="r-step"><b><i>1</i>找候选</b><p>九个来源，各取一两百条：</p><div class="r-chips"><span class="k">本城 · 新的</span><span class="k">本城 · 好的</span><span>关注的人和店</span><span>外地热门</span><span class="b">本国 · 能走远的</span><span class="b">各地 · 能走远的</span><span class="g">试水中的新动态</span><span class="g">换换口味</span><span class="g">喜欢这条的人还喜欢</span></div></div>
       <div class="r-step"><b><i>2</i>过滤</b><p>去掉：</p><div class="r-chips"><span>看过的（14 天）</span><span>拉黑的</span><span>点过不感兴趣的</span><span>读不懂的语言</span><span>群专享、审核中的</span></div></div>
-      <div class="r-step"><b><i>3</i>打分</b><div class="r-fx">质量 <em>×</em> 喜欢 <em>×</em> 新鲜 <em>×</em> 远近</div><p><b>质量</b>：看到的人里互动的比例　<b>喜欢</b>：按这个人的兴趣　<b>新鲜</b>：越新越高　<b>远近</b>：本城 1.5，各地 0.8</p></div>
+      <div class="r-step"><b><i>3</i>打分</b><div class="r-fx">质量 <em>×</em> 喜欢 <em>×</em> 新鲜 <em>×</em> 远近</div><p><b>质量</b>：看到的人里互动的比例　<b>喜欢</b>：按这个人的兴趣档案　<b>新鲜</b>：越新越高　<b>远近</b>：本城 1.5，各地 0.8</p></div>
       <div class="r-step"><b><i>4</i>混排</b><div class="r-chips"><span class="k">本城至少一半</span><span>同一作者不挨着</span><span>同类最多连 2 条</span><span>商家最多一半</span><span class="g">新动态位</span><span class="g">换换口味位</span></div>
-        <div class="r-mini">${mini('🍲', 'red', '本城')}${mini('🍢', 'or', '本城')}${mini('🦀', 'bl', '关注')}${mini('🎒', 'gr', '本城')}${mini('🐟', 'or', '热门')}${mini('🥘', 'br', '各地')}</div></div></div></div>`
+        <div class="r-mini">${mini('🍲', 'red', '本城')}${mini('🍢', 'or', '本城')}${mini('🦀', 'bl', '关注')}${mini('🎒', 'gr', '本城')}${mini('🐟', 'or', '热门')}${mini('🥘', 'br', '各地')}</div></div>
+      <div class="r-step live"><b><i>5</i>边刷边调</b><p>一次只排 <b>10 条</b>。每翻 10 条，用这一刻的兴趣把没出过的重新排。</p><div class="r-chips"><span class="k">行为当场记进兴趣</span><span class="k">刚赞过的，补 1–2 条相似的</span><span>出过的不重复</span></div><p>效果图 10。</p></div></div></div>`
   return board('一张图看懂：广场的“推荐”以后怎么来',
-    '两件事一起改：人少的城市也有东西看（本城优先，不够就用本国和各地的好内容补）；同一个城市的人看到的不一样（按每个人的兴趣排）。热度值跟着重做，并进同一套规则。',
+    '两件事一起改：人少的城市也有东西看（本城优先，不够就用本国和各地的好内容补）；千人千面（按每个人的兴趣排，点了赞往下翻就变）。热度值跟着重做，并进同一套规则。没有总开关，合并就生效。',
     `<div class="r-wide"><div style="display:grid;grid-template-columns:1.12fr 1fr;gap:16px;align-items:stretch">${vs}${rings}</div>${post}${read}
       <div class="f-rules" style="width:auto;margin:0"><div><b>本城永远优先</b>外面的内容是“不够才补”，不来抢本城的位置。读者还能自己选“多看本地”。</div>
         <div><b>先用规则，数据够了再上模型</b>没上线就没有数据可以训练。每个数都看得懂、后台能调，改之前能试算。</div>
@@ -97,8 +99,8 @@ function s7() {
   const k = (v, t, d, c = 'up') => `<div><b>${v}</b><span>${t}</span><em class="${c}">${d}</em></div>`
   const kpi = `<div class="r-kpi" style="position:relative">${mka(1, 'left:-10px;top:-10px')}${k('12,480', '看“推荐”的人', '↑ 8%')}${k('23.6', '每人平均看几条', '↑ 2.1 条')}${k('14.2%', '点开的比例', '↑ 1.3 个点')}${k('4.8%', '互动的比例', '↑ 0.6 个点')}${k('1,126', '发动态的人', '↑ 12%')}${k('91%', '新动态保底完成', '↓ 2 个点', 'dn')}${k('0.6%', '被点“不感兴趣”', '和上周一样', 'eq')}</div>`
   const src = `<div class="m-box" style="position:relative">${mka(2, 'left:-12px;top:-12px')}<h3>内容从哪来 <small>“推荐”里看到的每 100 条</small></h3>
-    ${bars([['本城', 52, '新的和好的'], ['关注的人和店', 12], ['本国 · 能走远的', 11], ['外地热门', 9], ['各地 · 能走远的', 8], ['试水中的新动态', 6], ['换换口味', 2]], 60, '%', 130)}
-    <span class="m-hint">关注的、试水的、换换口味的里面也有本城的；连它们一起算，本城占 59%。</span></div>`
+    ${bars([['本城', 52, '新的和好的'], ['关注的人和店', 12], ['本国 · 能走远的', 9], ['外地热门', 9], ['各地 · 能走远的', 6], ['试水中的新动态', 6], ['喜欢这条的人还喜欢', 4, '含点赞后追推的'], ['换换口味', 2]], 60, '%', 130)}
+    <span class="m-hint">关注的、试水的、追推的、换换口味的里面也有本城的；连它们一起算，本城占 59%。</span></div>`
   const fair = `<div class="m-box"><h3>曝光分得匀不匀</h3>
     <div class="f-kpi" style="grid-template-columns:1fr 1fr"><div><b>94%</b><span>发过动态的 1,126 人里，1,058 人的动态有人看到</span></div><div><b>41%</b><span>最热的前 10% 的动态拿走的曝光</span></div></div>
     <span class="m-hint">只有少数人拿到曝光，其他人就不发了。第二个数越低越匀，超过 60% 这里会标黄。</span></div>`
@@ -146,6 +148,8 @@ function s8() {
     <div class="r-fs">${f('新动态最低', '0.6')}${f('新动态最高', '1.4')}${f('第 1 档 ×', '1.1')}${f('第 2 档 ×', '1.2')}${f('第 3 档 ×', '1.3')}</div>
     <div class="r-sec">喜欢</div>
     <div class="r-fs">${f('起步', '0.6')}${f('兴趣最多加', '1.6')}${f('关注的作者 +', '0.5')}${f('互动过、点过单 +', '0.3')}${f('喜欢的形式 +', '0.2')}${f('少看这类 ×', '0.3')}</div>
+    <div class="r-sec">千人千面：兴趣怎么算对得上，边刷边调</div>
+    <div class="r-fs">${f('兴趣标签占', '50', '%', 76)}${f('关键词占', '30', '%', 76)}${f('口味相近的人占', '20', '%', 76)}${f('长期占', '40', '%', 76)}${f('最近占', '40', '%', 76)}${f('此刻占', '20', '%', 76)}${f('每批排', '10', '条', 76)}${f('点赞后每批最多追', '2', '条', 76)}${f('同一条最多带出', '6', '条', 76)}</div>
     <div class="r-sec">新鲜：每过多久减一半</div>
     <div class="r-fs">${f('很快过期的', '12', '小时', 92)}${f('一般的', '48', '小时', 92)}${f('一直有用的', '7', '天', 76)}</div>
     <div class="r-sec">远近</div>
@@ -175,10 +179,10 @@ function s8() {
           ${nrow(6, '带娃去 Tagaytay 一日游', '陈太太 · 周末去哪、育儿上学', src('换换口味位', 'var'), '1.50', '0.60', '0.50', '1.65', '0.74', chg('新进第一页', 'nw'))}</table>
         <span class="m-hint" style="display:block;margin-top:6px">掉出第一页：幼儿园名额那条（这位读者的“喜欢”只有 0.60，推荐分 1.15，排第 7）；奶茶求推荐那条（0.89，排第 8）。换一个常看“育儿上学”的读者再算，幼儿园那条排第 1。</span></div></div></div>`
   return board('平台后台：热度规则、推荐规则、试算',
-    '每个数都看得懂、能改；改之前先试算，看同一个读者的第一页会变成什么样。（三个标签画在一张图上。总开关在“只算不用（观察）”时，读者看到的还是旧排法，后台先看新排法的结果。）',
-    desk(1840, 1330, [1, 2, 3], '菲律宾 · 规则存在平台设置里，可以按国家单独设', `<div style="display:grid;grid-template-columns:1fr 1fr;gap:14px;align-items:stretch;flex:none">${heat}${reco}</div>${tryit}`, 1) +
+    '每个数都看得懂、能改；改之前先试算，看同一个读者的第一页会变成什么样。（三个标签画在一张图上。没有总开关：规则保存就生效，想先看效果用试算。）',
+    desk(1840, 1445, [1, 2, 3], '菲律宾 · 规则存在平台设置里，可以按国家单独设', `<div style="display:grid;grid-template-columns:1fr 1fr;gap:14px;align-items:stretch;flex:none">${heat}${reco}</div>${tryit}`) +
     notes(['<b>热度规则</b>：每种互动的分数、三个折算系数、质量系数的上下限、档位表（门槛自动还是固定、范围、要多少人互动、怎么放）、试水的人数、每走远一步的验证（方案第 7 节）。',
-      '<b>推荐规则</b>：四个因子里的每个数、混排的各种上限和位、看过不再推的次数和天数、跨国的开关（方案第 8.3、9.3 节）。',
+      '<b>推荐规则</b>：四个因子里的每个数、千人千面的几个比例（兴趣看哪几层、三本账各占多少、每批排几条、点赞后追几条）、混排的各种上限和位、看过不再推的次数和天数、跨国的开关（方案第 8.2–8.4、9.3 节）。',
       '<b>推荐试算</b>：选一个城市和一种读者（没有兴趣的新人、选几个兴趣标签、一个真实的账号），左边是现在的第一页，右边是按没保存的参数排出来的，每条写来源和四个因子（方案第 12.3 节）。图里的例子：旧排法把幼儿园名额排在第 1，爱看火锅的读者看到的也一样；新排法里火锅和烧烤排前面，试水的新动态拿到第 3 位，最后一位留给“换换口味”。'], 'max-width:1420px;grid-template-columns:1fr 1fr 1.5fr'))
 }
 
@@ -189,7 +193,8 @@ function s9() {
   const reader = `<div class="m-box" style="position:relative">${mka(1, 'left:-12px;top:-12px')}<h3>查一个读者 <span class="m-in w3 ph" style="height:30px;font-weight:400">${I.search(14)}昵称、手机号或编号</span><span class="r"><span class="m-hint" style="font-weight:400">${il(I.lock(12))} 查看会记进管理员操作记录</span></span></h3>
     <div style="display:flex;gap:10px;align-items:center">${av(U.jie, 40)}<span style="display:grid"><b style="font-size:15px;color:#2f1810;display:flex;gap:6px;align-items:center">阿杰 ${lv(U.jie)}</b><small style="color:var(--muted);font-size:12.5px">所选城市 Makati · 按兴趣推荐：开 · 本地和各地：均衡 · 用点单记录：开</small></span></div>
     <div style="display:grid;grid-template-columns:1fr 1fr;gap:18px;align-items:start">
-      <div><div class="r-sec" style="margin-bottom:8px">兴趣标签（分数，每 30 天减一半）</div>${bars([['火锅烧烤', 32], ['探店', 27], ['夜宵小吃', 14], ['周末去哪', 9], ['家乡菜', 6]], 36, ' 分', 80)}</div>
+      <div><div class="r-sec" style="margin-bottom:8px">兴趣标签（长期那本账的分，每 30 天减一半）</div>${bars([['火锅烧烤', 32], ['探店', 27], ['夜宵小吃', 14], ['奶茶咖啡甜品', 9], ['家乡菜', 6]], 36, ' 分', 96)}
+        <div style="font-size:12.5px;color:#5b4638;line-height:1.7;margin-top:8px"><b style="color:#2f1810">常看的关键词</b>　重庆火锅 22 · 烤串 17 · 毛肚 11 · Poblacion 9 · BGC 8<br><b style="color:#2f1810">最近 3 天</b>　火锅烧烤 12 · 探店 7　<b style="color:#2f1810;margin-left:8px">这一次打开</b>　还没有互动</div></div>
       <div style="display:grid;gap:8px"><div class="r-sec">亲近的作者和店</div>
         <div style="display:grid;gap:6px;font-size:13px;color:#2f1810"><span style="display:flex;gap:8px;align-items:center">${av(U.bbq, 24)}老街烧烤<small style="color:var(--muted)">点过 3 次单</small></span><span style="display:flex;gap:8px;align-items:center">${av(U.may, 24)}阿May<small style="color:var(--muted)">关注的</small></span><span style="display:flex;gap:8px;align-items:center">${av(U.maria, 24)}Maria 爱吃辣<small style="color:var(--muted)">赞过 4 次</small></span></div>
         <div class="r-sec">最近点的“不感兴趣”</div><span style="font-size:13px;color:#2f1810">12 月 24 日 · 不看这位作者：小K探店</span></div></div>
@@ -223,6 +228,6 @@ function s9() {
   return board('平台后台：推荐和热度 → 查一查',
     '有人问“为什么我看到这个”“为什么我的动态没人看”，在这里能查到原因。查一个读者：他的兴趣和现在的第一页；查一条动态：它的标签、走到哪了、给了谁。',
     desk(1840, 850, 5, '菲律宾', `<div style="display:grid;grid-template-columns:minmax(0,1.22fr) minmax(0,1fr);gap:14px;flex:1;min-height:0;align-items:start">${reader}${post}</div>`) +
-    notes(['<b>查一个读者</b>：兴趣标签和分数、亲近的作者和店、他的设置、最近点的“不感兴趣”；他现在打开“推荐”的第一页，每条写来源、四个因子和为什么在这个位置。这是在看一个人的喜好，每次查看都留痕（方案第 12.5 节）。',
+    notes(['<b>查一个读者</b>：兴趣标签和关键词的分数（长期、最近、这一次打开三本账）、亲近的作者和店、他的设置、最近点的“不感兴趣”；他现在打开“推荐”的第一页，每条写来源、四个因子和为什么在这个位置。这是在看一个人的喜好，每次查看都留痕（方案第 12.5 节）。',
       '<b>查一条动态</b>：标签、能走多远、时效、内容分各是规则定的、AI 定的还是平台改的；试水和热度；每个范围多少人看到、那里的读者买不买账；推荐给了什么兴趣的人。可以改标签、改范围、不进推荐、手动推远（RC7、RC40）。'], 'max-width:1420px'))
 }
