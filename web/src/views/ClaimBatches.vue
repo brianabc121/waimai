@@ -95,16 +95,17 @@ const sample = computed(() => ({ kind: f.kind, value: toMinor(f.value), threshol
     </form>
     <div v-if="!list.length && !editing" class="muted small">{{ t('cb.none') }}</div>
     <div v-for="b in list" :key="b.id" class="cb-row" :class="b.status" data-testid="claim-row">
-      <div class="grow"><b>{{ b.name || couponTitle(b, b.currency) }}</b><span v-if="b.source === 'group'" class="tag cb-group" data-testid="claim-group-tag">{{ t('cb.group') }}</span>
+      <div class="grow"><b>{{ b.name || couponTitle(b, b.currency) }}</b><span v-if="b.source === 'group'" class="tag cb-group" data-testid="claim-group-tag">{{ t('cb.group') }}</span><span v-else-if="b.source === 'follow'" class="tag cb-group" data-testid="claim-follow-tag">{{ t('cb.fg.name') }}</span>
         <div class="small muted">{{ couponTitle(b, b.currency) }} · {{ t('cb.days_n', { n: b.valid_days }) }} ·
           <template v-if="kindChoices.length > 1">{{ t('ok.k.' + kindsValue(b.order_kinds)) }} ·</template>
           {{ b.total_quota ? t('cb.left', { n: b.total_quota - b.issued_count, of: b.total_quota }) : t('cb.no_quota') }}</div>
         <div class="small">{{ t('cb.stats', { issued: b.stats.issued, used: b.stats.used, spent: money(b.stats.spent, b.currency) }) }}</div></div>
       <span class="tag" :class="{ ok: b.status === 'active' }">{{ t('cb.st.' + b.status) }}</span>
       <div v-if="b.status !== 'ended'" class="acts">
-        <!-- a group coupon is set and sent in the groups (docs/CUSTOMER_GROUP_DESIGN.md §10.2): here it is only paused or ended -->
-        <button v-if="b.source !== 'group'" class="btn small" @click="edit(b)">{{ t('edit') }}</button>
-        <button v-if="b.source !== 'group' && b.status === 'active' && can('chat.reply') && (!b.total_quota || b.issued_count < b.total_quota)" class="btn small" data-testid="claim-send" @click="sendRefs = [{ k: 'coupon', id: b.id }]">{{ t('sd.send_to') }}</button>
+        <!-- a group coupon is set and sent in the groups (docs/CUSTOMER_GROUP_DESIGN.md §10.2), the gift to new followers with the
+          followers (docs/FOLLOW_DESIGN.md GS77): here they are only paused or ended -->
+        <button v-if="b.source === 'claim'" class="btn small" @click="edit(b)">{{ t('edit') }}</button>
+        <button v-if="b.source === 'claim' && b.status === 'active' && can('chat.reply') && (!b.total_quota || b.issued_count < b.total_quota)" class="btn small" data-testid="claim-send" @click="sendRefs = [{ k: 'coupon', id: b.id }]">{{ t('sd.send_to') }}</button>
         <button v-if="b.status === 'active'" class="btn small" data-testid="claim-pause" @click="status(b, 'paused')">{{ t('cb.pause') }}</button>
         <button v-else class="btn small" @click="status(b, 'active')">{{ t('cb.resume') }}</button>
         <button class="btn small danger" @click="status(b, 'ended')">{{ t('cb.end') }}</button>

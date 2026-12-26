@@ -3,7 +3,7 @@
 // list of who follows (a community name, a picture, a level: never a phone
 // number, nothing to download), and what the page of the store's posts says
 // of them.
-import { get, post } from './api'
+import { get, post, put } from './api'
 import { extend } from './i18n'
 import type { PostFace } from './posts'
 
@@ -31,6 +31,17 @@ export interface StoreFansFake {
 export const storeFans = (bid: number, brand = 0, q = '', offset = 0) =>
   get<StoreFans>(`/merchant/branches/${bid}/fans?offset=${offset}${brand ? '&brand=' + brand : ''}${q ? '&q=' + encodeURIComponent(q) : ''}`)
 export const storeFansSeen = (bid: number) => post(`/merchant/branches/${bid}/fans/seen`)
+
+// 关注礼 (GS77): the brand's coupon for a new follower as the store sets it,
+// and how it went. total, day: the most in all and a day of the store's, null
+// no limit. sells: the store takes orders (one that only hires has no gift)
+export interface FollowGift {
+  brand_id: number; on: boolean; kind: 'store_free' | 'store_threshold' | 'store_delivery'; value: number; threshold: number; valid_days: number
+  total: number | null; day: number | null; currency: string; sells: boolean; given: number; today: number; used: number; spent: number
+}
+export const followGift = (bid: number, brand = 0) => get<FollowGift>(`/merchant/branches/${bid}/follow-gift${brand ? '?brand=' + brand : ''}`)
+export const saveFollowGift = (bid: number, g: Pick<FollowGift, 'brand_id' | 'on' | 'kind' | 'value' | 'threshold' | 'valid_days' | 'total' | 'day'>) =>
+  put<FollowGift>(`/merchant/branches/${bid}/follow-gift`, g)
 
 extend({
   'fo.sm.tab': ['粉丝', 'Followers'], 'fo.sm.tab_posts': ['动态', 'Posts'],
@@ -67,6 +78,19 @@ extend({
   'fo.sm.privacy': ['只显示社区昵称、头像和等级。没有手机号，不能导出；看不到粉丝还关注了哪些别的店。',
     'Only the community name, picture and level. No phone numbers and nothing to export; you cannot see which other stores a follower follows.'],
   'fo.sm.today': ['今天 {t}', 'Today {t}'], 'fo.sm.yesterday': ['昨天 {t}', 'Yesterday {t}'],
+  // 关注礼 (GS77, GS79)
+  'fo.sm.g.title': ['关注礼', 'Follower gift'], 'fo.sm.g.on': ['开着', 'On'], 'fo.sm.g.off': ['没开', 'Off'],
+  'fo.sm.g.what': ['新粉丝关注时自动领到一张券。每位顾客每个品牌只领一次，取消关注再关注不再给。', 'A new follower gets a coupon on following. Each customer gets it once a brand: following again after unfollowing gives no other.'],
+  'fo.sm.g.line': ['给新粉丝：{c}，领取后 {n} 天内有效', 'To a new follower: {c}, valid {n} days'],
+  'fo.sm.g.day': ['每天最多送 {n} 张，今天已送 {m} 张', 'At most {n} a day; {m} given today'], 'fo.sm.g.day_none': ['每天不限张数，今天已送 {m} 张', 'No limit a day; {m} given today'],
+  'fo.sm.g.total': ['一共最多送 {n} 张', 'at most {n} in all'], 'fo.sm.g.total_none': ['总数不限', 'no limit in all'],
+  'fo.sm.g.stats': ['已送 {g} 张 · 已用 {u} 张 · 店铺承担 {m}', '{g} given · {u} used · cost you {m}'],
+  'fo.sm.g.set': ['设置', 'Set up'], 'fo.sm.g.edit': ['修改', 'Change'], 'fo.sm.g.turn_off': ['关掉', 'Turn off'], 'fo.sm.g.save_on': ['保存并打开', 'Save and turn on'],
+  'fo.sm.g.f_day': ['每天最多送几张', 'Most a day'], 'fo.sm.g.f_total': ['一共最多送几张', 'Most in all'], 'fo.sm.g.f_blank': ['不填就是不限', 'Blank: no limit'],
+  'fo.sm.g.cost': ['券由店铺承担，和店铺的其他优惠券一样在下单时抵扣。修改不影响已经送出的券。', 'The store bears the coupon, as with its other coupons. Changes leave coupons already given as they are.'],
+  'fo.sm.g.saved': ['关注礼已保存，新粉丝关注时就会领到', 'Saved: new followers get it on following'],
+  'fo.sm.g.off_done': ['关注礼已关掉。已经送出的券到期前照样能用', 'Turned off. Coupons already given stay usable until they expire'],
+  'fo.sm.g.no_right': ['设置关注礼需要“优惠活动和优惠券”的权限。', 'Setting the gift needs the “Offers and coupons” permission.'],
   // on the page of the store's posts
   'fo.sm.w_fans': ['本周新增粉丝', 'New followers this week'], 'fo.sm.w_gone': ['取消 {n}', '{n} unfollowed'],
   'fo.sm.p_views': ['关注页看过 {n}', 'Seen on Following {n}'],

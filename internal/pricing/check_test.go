@@ -1248,6 +1248,16 @@ func TestPricingCheckSamples(t *testing.T) {
 		// charged by the time: its own price and nothing of the room, moved or not.
 		{"S78 台球课 60 分钟 500，不收场地的时间", Input{Lines: []Line{{Key: "class", Amount: 50000}}},
 			want{total: 50000, disc: []int64{0}, svcs: []int64{0}, taxs: []int64{0}}},
+		// S82 (docs/FOLLOW_DESIGN.md §23.7, GS77): the gift to a new follower is a store coupon. No
+		// minimum 25.00, alone, on 338.00 / 30.00: 22.9620 / 2.0380 → 22.96 + 2.03, the cent to the
+		// water (the larger fraction): 22.96 / 2.04; net 315.04 / 27.96 = 343.00. Service 17.15: 15.752 /
+		// 1.398 → 15.75 + 1.39, the cent to the water: 15.75 / 1.40. Tax (343.00 + 10.00 + 17.15) × 12% =
+		// 44.418 → 44.42; by 330.79 / 29.36 / 10.00: 39.6966 / 3.5234 / 1.2001 → 39.69 + 3.52 + 1.20, the
+		// cent to the chicken: 39.70 / 3.52. 368 + 10 + 69 + 17.15 − 25 + 44.42 = 483.57.
+		{"S82 外卖关注礼无门槛券25", Input{Lines: two, Fees: store, Adjustments: []Adjustment{
+			{Kind: "store_free", Stage: StageOrder, Amount: 2500}}},
+			want{goods: 2500, svc: 1715, tax: 4442, total: 48357,
+				disc: []int64{2296, 204}, svcs: []int64{1575, 140}, taxs: []int64{3970, 352}}},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {

@@ -159,7 +159,11 @@ func (s *Server) setMyFavorite(c *gin.Context) {
 			reply(c, nil, err)
 			return
 		}
-		reply(c, gin.H{"favorite": st.Followed, "followed": st.Followed, "starred": st.Starred, "followers": st.Followers}, nil)
+		out := gin.H{"favorite": st.Followed, "followed": st.Followed, "starred": st.Starred, "followers": st.Followers}
+		if st.Gift != nil { // the store's coupon for this follow (关注礼)
+			out["gift"] = st.Gift
+		}
+		reply(c, out, nil)
 	}
 }
 
