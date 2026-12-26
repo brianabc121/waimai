@@ -6,6 +6,7 @@ import type { Presence } from './presence'
 import { ApiError, get, newKey, post, put } from './api'
 import { extend, has, intlTag, isZh, money, pick, shown, t } from './i18n'
 import type { PostFace, PostMedia } from './posts'
+import type { ListingAd } from './tgAd'
 import { dayRuns, presetOf, startsNow } from './seekerCard'
 import { metresText } from './metres'
 
@@ -31,6 +32,8 @@ export interface JobCard {
   gig_dates?: GigDate[]; gig_hours?: number
   // store or person; live_in: living in the employer's home (§6.2)
   poster?: string; live_in?: boolean
+  // an ad (广告 ⓘ, docs/LISTING_ADS_DESIGN.md TG69): a store's plan or the person's 推一推
+  ad?: ListingAd
 }
 export interface JobDetail extends JobCard {
   shifts: JobShift[]; hours_note?: string; days_week?: number; hours_week?: number; body: string; lang: string
@@ -38,6 +41,8 @@ export interface JobDetail extends JobCard {
   has_card: boolean; apply_age: number
 }
 export interface JobPage { jobs: JobCard[]; more: boolean; on: boolean; cats: string[]
+  // where the next page starts: an ad from further down makes a page longer (TG66)
+  next?: number
   // the industries with jobs where the page looks, the most first (§5.2)
   inds?: { code: string; n: number }[] }
 // the industries and their kinds of job (docs/OPEN_HIRING_DESIGN.md §5.1):
@@ -104,7 +109,9 @@ export const DEAL_REPORT_REASONS = ['scam', 'harass', 'sexual', 'privacy', 'vide
 // ---- anyone ----
 export interface JobAsk { lat?: number; lng?: number; cat?: string; ind?: string; poster?: string; q?: string; sort?: string; kind?: string; perks?: string[]; lang?: string; min_pay?: number; min_unit?: string; km?: number; offset?: number
   // the plaza's city (docs/PLAZA_RADIUS_DESIGN.md §6.5); far: past its circle
-  plaza?: number; far?: 1 }
+  plaza?: number; far?: 1
+  // ads by 附近 in the city (docs/LISTING_ADS_DESIGN.md TG63), and the ads of the pages before (TG67)
+  ads?: 1; seen?: string }
 function query(a: Record<string, unknown>): string {
   const p = new URLSearchParams()
   for (const [k, v] of Object.entries(a)) {

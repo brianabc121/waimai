@@ -3547,6 +3547,91 @@ func TestBalanceSampleTgListing(t *testing.T) {
 	walletClean(t)
 }
 
+// B-S104 (W74, W81, W84; docs/LISTING_ADS_DESIGN.md §8, the third batch):
+// the jobs' clicks are paid as the other channels' are, each from its own
+// book. In one hour:
+//
+//	好味餐厅's 推广金 (₱500.00): 2 clicks in the mall ₱3.10 + ₱2.85 = ₱5.95
+//	  and 3 on its waiter's job ₱2.10 × 3 = ₱6.30 → at the hour one
+//	  tg_charge of 5.95 + 6.30 = ₱12.25: tg_balance 500.00 − 12.25 =
+//	  487.75, tg_spent 12.25 (the clicks by channel add up to the journal)
+//	李太太's 推广金 (₱200.00): 2 clicks on her childcare job ₱1.00 × 2 → one
+//	  tgc_charge of ₱2.00: tgc_balance 198.00, tgc_paid −200.00, tgc_spent
+//	  2.00; 198.00 − 200.00 + 2.00 = 0
+//
+// Neither journal moves the other's accounts (W84).
+func TestBalanceSampleTgJobs(t *testing.T) {
+	tgAdsOn(t)
+	ctx, a := context.Background(), testApp
+	_, err := a.SetTgChannel(ctx, adminActor(t), "PH", "jobs", true)
+	noErr(t, err)
+	t.Cleanup(func() { _, _ = testApp.SetTgChannel(context.Background(), adminActor(t), "PH", "jobs", false) })
+	s := tgShopAt(t, tgSpot(), 100, nil)
+	s.fund(t, 50000)
+	s.bid(t, 500, 30000)
+	// its jobs plan (the Philippines: ₱1.00 a click the least, ₱50.00 a day)
+	_, err = a.SaveTgChannelPlan(ctx, s.owner, s.branchID, "jobs", s.brand, app.TgChannelPlanInput{Active: true, DailyBudget: 5000,
+		Bids: map[string]int64{"jobs": 300}})
+	noErr(t, err)
+	var jobsPlan int64
+	noErr(t, a.DB.QueryRow(ctx, `SELECT id FROM tg_plans WHERE brand_id = $1 AND channel = 'jobs'`, s.brand).Scan(&jobsPlan))
+	for _, p := range []int64{310, 285} {
+		if r := tgClick(t, s.token(p, 500, 0), app.TgClickInput{}); !r.Charged {
+			t.Fatalf("B-S104 a click in the mall at %d: %+v", p, r)
+		}
+	}
+	job := int64(seq.Add(1)) + 1e9
+	for range 3 {
+		tok := a.TgTokenForTest(app.TgCardForTest{Plan: jobsPlan, Merchant: s.merchantID, Branch: s.branchID, Brand: s.brand, Currency: "PHP",
+			Slot: 2, Bid: 300, Floor: 100, Price: 210, Q: 132, Kind: "jobs", Ch: "jobs", Tk: "job", Ti: job})
+		if r := tgClick(t, tok, app.TgClickInput{}); !r.Charged {
+			t.Fatalf("B-S104 a click on the job: %+v", r)
+		}
+	}
+	// 李太太's job and her 推一推 (₱2.50 a click at most, ₱20.00 a day)
+	m := tgJobsCity(t)
+	li := poster(t)
+	tgcFunded(t, li, 20000)
+	in := m.homeJob("育儿阿姨 " + word(""))
+	in.Category, in.Body, in.Perks, in.DaysWeek = "childcare", "照顾一岁半的宝宝，喂饭、洗澡、哄睡，陪玩讲故事，宝宝睡觉时做点家务。"+word(" "), []string{"meals"}, 6
+	in.Shifts = []app.JobShift{{Name: "白天", Start: "08:00", End: "18:00"}}
+	nj := postHome(t, m, li, in)
+	_, err = a.DB.Exec(ctx, `UPDATE hire_posts SET currency = 'PHP' WHERE id = $1`, nj.ID)
+	noErr(t, err)
+	b, err := a.StartTgBoost(ctx, li, uniq("b"), app.TgBoostInput{TargetKind: "job", Ref: fmt.Sprint(nj.ID), Daily: 2000, Days: 3, Bid: 250})
+	noErr(t, err)
+	for range 2 {
+		tok := a.TgTokenForTest(app.TgCardForTest{Boost: b.ID, Person: li, Currency: "PHP", Slot: 6, Bid: 250, Floor: 100, Price: 100, Q: 110,
+			Kind: "jobs", Ch: "jobs", Tk: "job", Ti: nj.ID})
+		if r := tgClick(t, tok, app.TgClickInput{}); !r.Charged {
+			t.Fatalf("B-S104 a click on 李太太's job: %+v", r)
+		}
+	}
+	s.tg(t, "B-S104 five clicks, not booked", tgAccts{Balance: 50000, Paid: -50000})
+	tgc(t, "B-S104 two clicks, not booked", li, tgcAccts{Balance: 20000, Paid: -20000})
+	tgBookHour(t, s.merchantID)
+	tgcBookHour(t, li)
+	s.tg(t, "B-S104 the store's hour", tgAccts{Balance: 48775, Paid: -50000, Spent: 1225})
+	tgc(t, "B-S104 李太太's hour", li, tgcAccts{Balance: 19800, Paid: -20000, Spent: 200})
+	lines := tgJournals(t, s.merchantID)
+	if len(lines) != 2 || lines[1].Kind != "tg_charge" || lines[1].Balance != -1225 || lines[1].Other != "tg_spent" || lines[1].OtherBy != 1225 ||
+		lines[1].Note != "5 次点击" {
+		t.Fatalf("B-S104 the store's journal: %+v", lines)
+	}
+	var mall, onJobs, journals int64
+	noErr(t, a.DB.QueryRow(ctx, `SELECT COALESCE(sum(price) FILTER (WHERE channel = 'mall'), 0), COALESCE(sum(price) FILTER (WHERE channel = 'jobs'), 0),
+		count(DISTINCT journal_id) FROM tg_clicks WHERE merchant_id = $1`, s.merchantID).Scan(&mall, &onJobs, &journals))
+	if mall != 595 || onJobs != 630 || journals != 1 {
+		t.Fatalf("B-S104 the clicks: the mall %d, the jobs %d, in %d journals; hand-worked 5.95 and 6.30 in one", mall, onJobs, journals)
+	}
+	pl := tgcJournals(t, li)
+	if last := pl[len(pl)-1]; len(pl) != 2 || last.Kind != "tgc_charge" || last.Balance != -200 || last.Other != "tgc_spent" || last.OtherBy != 200 ||
+		last.Note != "2 次点击" {
+		t.Fatalf("B-S104 李太太's journal: %+v", pl)
+	}
+	walletClean(t)
+}
+
 // B-S103 (W80, W83, W84; docs/LISTING_ADS_DESIGN.md §8.2, TG93–TG96): a
 // person's 推广金 is paid first and booked only when the platform finds the
 // money; a photo is of one transfer; what the platform takes back says why;

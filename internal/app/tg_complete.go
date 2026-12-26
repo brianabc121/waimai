@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"slices"
+	"strings"
 	"time"
 	"unicode/utf8"
 
@@ -154,6 +155,57 @@ func (e *ypRow) complete() *TgComplete {
 	}
 	c.add("marked", tgIf(e.Verified || e.BranchID != 0, 20), 20)
 	return c
+}
+
+// jobComplete scores jobs (TG84, 招聘):
+//
+//	工资写了数或范围 25       写了上班时间和休息 15    写了地点（到区）10
+//	职责 30 字以上 15         写了吃住和福利 10        有门店或工作环境照片 10
+//	近 30 天的投递一半以上 48 小时内回过 15
+//
+// The hours: the shifts or a note of them, and the days a week (the rest);
+// a one-off job its days and hours. The place: the store's district, or
+// the area a person showed. A photo: the job's own, or the store's cover.
+// An application is answered when the one who posted it opened it within
+// 48 hours (the applicant is told it was seen, OPEN_HIRING §7.4); those of
+// the last 30 days counted once they had their 48 hours, withdrawn ones
+// not; none, no points (as 好评 and 推荐 of the others). The items are
+// named apart from the directory's (shifts, workplace) as the pages say
+// them by name.
+func jobComplete(ctx context.Context, q Querier, ids []int64) (map[int64]*TgComplete, error) {
+	out := map[int64]*TgComplete{}
+	if len(ids) == 0 {
+		return out, nil
+	}
+	err := rowsEach(ctx, q, `SELECT j.id, j.pay_min > 0, j.kind, jsonb_array_length(j.shifts) > 0 OR btrim(j.hours_note) <> '', j.days_week > 0,
+			jsonb_array_length(j.gig_dates) > 0 AND j.gig_hours > 0,
+			btrim(CASE WHEN j.poster = 'person' THEN j.place_area ELSE COALESCE(b.district, '') END) <> '', j.body, cardinality(j.perks) > 0 OR j.live_in,
+			jsonb_array_length(j.photos) > 0 OR j.poster = 'store' AND COALESCE(b.cover_url, '') <> '',
+			(SELECT count(*) FROM hire_applications x WHERE x.post_id = j.id AND x.withdrawn_at IS NULL
+				AND x.created_at > now() - interval '30 days' AND x.created_at <= now() - interval '48 hours')::int,
+			(SELECT count(*) FROM hire_applications x WHERE x.post_id = j.id AND x.withdrawn_at IS NULL
+				AND x.created_at > now() - interval '30 days' AND x.created_at <= now() - interval '48 hours'
+				AND x.seen_at IS NOT NULL AND x.seen_at <= x.created_at + interval '48 hours')::int
+		FROM hire_posts j LEFT JOIN branches b ON b.id = j.branch_id WHERE j.id = ANY($1)`, []any{ids}, func(r pgx.Rows) error {
+		var id int64
+		var pay, shifts, days, gig, place, perks, photo bool
+		var kind, body string
+		var asked, answered int
+		if err := r.Scan(&id, &pay, &kind, &shifts, &days, &gig, &place, &body, &perks, &photo, &asked, &answered); err != nil {
+			return err
+		}
+		c := &TgComplete{Missing: []TgMiss{}}
+		c.add("pay", tgIf(pay, 25), 25)
+		c.add("shifts", tgIf(kind == "gig" && gig || kind != "gig" && shifts && days, 15), 15)
+		c.add("place", tgIf(place, 10), 10)
+		c.add("duties", tgIf(utf8.RuneCountInString(strings.TrimSpace(body)) >= 30, 15), 15)
+		c.add("perks", tgIf(perks, 10), 10)
+		c.add("workplace", tgIf(photo, 10), 10)
+		c.add("replies", tgIf(asked > 0 && answered*2 >= asked, 15), 15)
+		out[id] = c
+		return nil
+	})
+	return out, err
 }
 
 func tgIf(on bool, points int) int {
