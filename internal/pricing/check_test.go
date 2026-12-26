@@ -2670,4 +2670,25 @@ func TestPricingCheckSamplesTg(t *testing.T) {
 		TgSuggest([]int64{2000, 2000, 2000, 2000, 2000}, 200) != 1000 || TgSuggest(nil, 50) != 75 {
 		t.Fatal("TG81 the even median and the bounds")
 	}
+	// TG-S19 二手's q: 4 photos 25 + how worn 10 + 42 characters of intro 15
+	// + where to meet 15 + 2 good reviews 10 + no price new 0 = 75 → E 1.1;
+	// its 12 clicks of 300 shown, the city's 3% (90 of 3,000): (12 + 10) ×
+	// 3,000 ÷ (300 × 90 + 10 × 3,000) = 66,000 ÷ 57,000 = 1.1579 → C 1.16;
+	// "冰箱" in the title → R 1.2; q = 1.1 × 1.16 × 1.2 = 1.5312 → 1.53
+	e19, ok := TgListingE(25 + 10 + 15 + 15 + 10 + 0)
+	c19 := TgClickRate(12, 300, 90, 3000)
+	if !ok || e19 != 110 || c19 != 116 || TgQuality(e19, c19, TgReachTitle(true)) != 153 {
+		t.Fatalf("TG-S19 E %d C %d q %d, hand-worked 1.10, 1.16, 1.53", e19, c19, TgQuality(e19, c19, TgReachTitle(true)))
+	}
+	// TG-S21 a 推一推's most (TG89): ₱20.00 a day, 3 days, the bid ₱0.80;
+	// the day took ₱19.60, this click ₱0.62: 19.60 + 0.62 = 20.22 > 20.00 →
+	// not paid, the day stops; ₱0.40 fits (20.00); all of it ₱60.00 at most:
+	// begun at noon it runs into a fourth day of the calendar, which took
+	// nothing yet, all of it took 59.60: + 0.62 = 60.22 > 60.00, + 0.40 fits
+	if TgBoostRoom(1960, 1960, 62, 2000, 3) != "budget" || TgBoostRoom(1960, 1960, 40, 2000, 3) != "" {
+		t.Fatal("TG-S21 the day's most: 19.60 + 0.62 over 20.00, 19.60 + 0.40 not")
+	}
+	if TgBoostRoom(0, 5960, 62, 2000, 3) != "total" || TgBoostRoom(0, 5960, 40, 2000, 3) != "" {
+		t.Fatal("TG-S21 the whole's most: 59.60 + 0.62 over 60.00, 59.60 + 0.40 not")
+	}
 }

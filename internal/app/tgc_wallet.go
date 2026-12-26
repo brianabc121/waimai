@@ -57,10 +57,13 @@ func tgcAvailable(ctx context.Context, q Querier, bal *walletAcct, customerID in
 	return bal.Balance - pending, err
 }
 
-// tgcPending is what a person's clicks paid for and not booked yet come to.
-// The clicks come with 推一推 (the second batch's second part): none yet.
+// tgcPending is what a person's clicks paid for and not booked yet come to
+// (their 推一推's, tg_boost_ads.go).
 func tgcPending(ctx context.Context, q Querier, customerID int64, currency string) (int64, error) {
-	return 0, nil
+	var v int64
+	err := q.QueryRow(ctx, `SELECT COALESCE(sum(price), 0)::bigint FROM tgc_clicks WHERE customer_id = $1 AND currency = $2 AND charged
+		AND journal_id IS NULL AND backed_at IS NULL`, customerID, currency).Scan(&v)
+	return v, err
 }
 
 // TgcLimits are a currency's limits of a person's 推广金 (TG94, Q9).
@@ -833,6 +836,10 @@ func (a *App) AskTgcRefund(ctx context.Context, customerID int64, idemKey string
 		if err := tx.QueryRow(ctx, `INSERT INTO tgc_refunds (customer_id, currency, amount, topup_id, payer_tail, note)
 			VALUES ($1,$2,$3,$4,$5,$6) RETURNING id`, customerID, in.Currency, x, topup, tail, in.Note).Scan(&id); err != nil {
 			return wrap("tgc refund", err)
+		}
+		// 推一推 stop first (TG95): nothing more is taken while it is paid back
+		if err := tgcStopAll(ctx, tx, customerID, in.Currency, "refund", "", 0); err != nil {
+			return err
 		}
 		return idemSave(ctx, tx, scope, idemKey, id)
 	})

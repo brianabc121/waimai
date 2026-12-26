@@ -961,6 +961,10 @@ type tgCard struct {
 	Ch string `json:"ch,omitempty"`
 	Tk string `json:"tk,omitempty"`
 	Ti int64  `json:"ti,omitempty"`
+	// a person's 推一推 (tg_boost.go): its id and the person; no plan,
+	// merchant, store or brand
+	Boost  int64 `json:"bo,omitempty"`
+	Person int64 `json:"pe,omitempty"`
 }
 
 func (a *App) tgSign(c tgCard) string {
@@ -988,7 +992,9 @@ func (a *App) tgRead(token string) (*tgCard, bool) {
 		return nil, false
 	}
 	var c tgCard
-	if json.Unmarshal(body, &c) != nil || c.Plan <= 0 || c.Nonce == "" || c.Price <= 0 {
+	// a store's plan's, or a person's 推一推's (docs/LISTING_ADS_DESIGN.md §9.2)
+	if json.Unmarshal(body, &c) != nil || c.Plan <= 0 && (c.Boost <= 0 || c.Person <= 0) || c.Plan > 0 && c.Boost > 0 || c.Nonce == "" ||
+		c.Price <= 0 {
 		return nil, false
 	}
 	return &c, true
@@ -1010,6 +1016,9 @@ type tgBidder struct {
 	distance                      int
 	spot                          int // its spot in the auction
 	card                          int // the card's place in the natural list; -1: not in it
+	// a person's 推一推: its id and the person (merchant is then minus the
+	// person, a promoter of its own in the auction, TG88)
+	boost, customer int64
 }
 
 // inHours says whether the time (the store's) is in one of a plan's spans
@@ -1436,8 +1445,12 @@ func (a *App) ClickTgAd(ctx context.Context, in TgClickInput) (*TgClickResult, e
 	}
 	err := a.inTx(ctx, func(tx pgx.Tx) error {
 		var seen bool
-		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM tg_clicks WHERE nonce = $1)`, c.Nonce).Scan(&seen); err != nil || seen {
+		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM tg_clicks WHERE nonce = $1) OR EXISTS (SELECT 1 FROM tgc_clicks WHERE nonce = $1)`,
+			c.Nonce).Scan(&seen); err != nil || seen {
 			return err
+		}
+		if c.Boost > 0 {
+			return a.clickTgcAd(ctx, tx, c, viewer, net, in, out) // a person's 推一推
 		}
 		var tz, country string
 		var budget int64
@@ -1495,9 +1508,12 @@ func (a *App) ClickTgAd(ctx context.Context, in TgClickInput) (*TgClickResult, e
 			err := tx.QueryRow(ctx, `SELECT
 					EXISTS (SELECT 1 FROM tg_clicks WHERE viewer = $1 AND created_at > now() - interval '24 hours'
 						AND (($5 = '' AND channel = 'mall' AND (brand_id = $2 OR plan_id = $4)) OR ($5 <> '' AND target_kind = $5 AND target_id = $6))),
-					(SELECT count(*) FROM tg_clicks WHERE viewer = $1 AND created_at > now() - interval '1 minute'),
-					(SELECT count(*) FROM tg_clicks WHERE viewer = $1 AND charged AND created_at > now() - interval '24 hours'),
-					(SELECT count(*) FROM tg_clicks WHERE $3 <> '' AND net = $3 AND created_at > now() - interval '10 minutes')`,
+					(SELECT count(*) FROM tg_clicks WHERE viewer = $1 AND created_at > now() - interval '1 minute')
+						+ (SELECT count(*) FROM tgc_clicks WHERE viewer = $1 AND created_at > now() - interval '1 minute'),
+					(SELECT count(*) FROM tg_clicks WHERE viewer = $1 AND charged AND created_at > now() - interval '24 hours')
+						+ (SELECT count(*) FROM tgc_clicks WHERE viewer = $1 AND charged AND created_at > now() - interval '24 hours'),
+					(SELECT count(*) FROM tg_clicks WHERE $3 <> '' AND net = $3 AND created_at > now() - interval '10 minutes')
+						+ (SELECT count(*) FROM tgc_clicks WHERE $3 <> '' AND net = $3 AND created_at > now() - interval '10 minutes')`,
 				viewer, c.Brand, net, c.Plan, c.Tk, c.Ti).Scan(&again, &minute, &day, &netTen)
 			if err != nil {
 				return err
@@ -1613,6 +1629,14 @@ func (a *App) SeeTgAds(ctx context.Context, in TgShowsInput) (int, error) {
 			tag, err := tx.Exec(ctx, `INSERT INTO tg_seen (nonce) VALUES ($1) ON CONFLICT DO NOTHING`, c.Nonce)
 			if err != nil || tag.RowsAffected() == 0 {
 				return err
+			}
+			if c.Boost > 0 {
+				// a person's 推一推
+				if ok, err := seeTgcAd(ctx, tx, c); err != nil || !ok {
+					return err
+				}
+				n++
+				return nil
 			}
 			tag, err = tx.Exec(ctx, `INSERT INTO tg_shows (plan_id, kind, term, day, shows)
 				SELECT p.id, $2, $3, (now() AT TIME ZONE b.timezone)::date, 1 FROM tg_plans p JOIN branches b ON b.id = p.branch_id WHERE p.id = $1
@@ -1991,6 +2015,11 @@ func (a *App) tgChargeUntil(ctx context.Context, until time.Time) (int, error) {
 		if err != nil {
 			return n, err
 		}
+	}
+	// the people's (W81): their own journals, the same hours
+	m, err := a.tgcChargeUntil(ctx, until)
+	if n += m; err != nil {
+		return n, err
 	}
 	// the nonces of cards seen go after two days: their tokens are long dead
 	if _, err := a.DB.Exec(ctx, `DELETE FROM tg_seen WHERE seen_at < now() - interval '2 days'`); err != nil {

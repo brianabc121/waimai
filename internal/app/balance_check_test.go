@@ -3734,3 +3734,148 @@ func TestBalanceSampleTgShotOnce(t *testing.T) {
 	s.tg(t, "B-S102 the merchant's stays", tgAccts{Balance: 100000, Paid: -100000})
 	walletClean(t)
 }
+
+// B-S99 (W80–W82; docs/LISTING_ADS_DESIGN.md §8.2, TG89–TG96): a person's
+// 推广金 all the way round, with 推一推 on their fridge.
+//
+//	a transfer of 200.00 confirmed: tgc_balance 200.00, tgc_paid −200.00
+//	three paid clicks in an hour, 0.62 + 0.55 + 0.80 = 1.97: nothing booked
+//	  yet (what may be spent 200.00 − 1.97 = 198.03)
+//	the hour's one tgc_charge: tgc_balance 200.00 − 1.97 = 198.03, tgc_spent 1.97
+//	the 0.80 one appealed and let through (tgc_click_back):
+//	  tgc_balance 198.03 + 0.80 = 198.83, tgc_spent 1.97 − 0.80 = 1.17
+//	all of it asked back (the 推一推 stops), paid to the GCash it came from:
+//	  tgc_balance 0, tgc_out 198.83
+//	each step the four add up to 0: at the end 0 − 200.00 + 1.17 + 198.83 = 0
+func TestBalanceSampleTgcBoost(t *testing.T) {
+	ctx, a := context.Background(), testApp
+	admin := adminActor(t)
+	m := tgMarket(t)
+	amy := m.seller(t)
+	tgcFunded(t, amy, 20000)
+	tgc(t, "B-S99 200.00", amy, tgcAccts{Balance: 20000, Paid: -20000})
+	fridge := m.tgThing(t, amy, "冰箱 "+word(""), 1)
+	b, err := a.StartTgBoost(ctx, amy, uniq("b"), app.TgBoostInput{TargetKind: "market", Ref: fmt.Sprint(fridge), Daily: 2000, Days: 3, Bid: 80})
+	noErr(t, err)
+	for _, p := range []int64{62, 55, 80} {
+		if r := tgClick(t, tgcToken(b, amy, 80, p), app.TgClickInput{}); !r.Charged {
+			t.Fatalf("B-S99 a click at %d: %+v", p, r)
+		}
+	}
+	tgc(t, "B-S99 three clicks, not booked", amy, tgcAccts{Balance: 20000, Paid: -20000})
+	offer, err := a.TgBoostOfferOf(ctx, amy, "market", fmt.Sprint(fridge))
+	noErr(t, err)
+	if offer.Available != 19803 {
+		t.Fatalf("B-S99 may spend %d, hand-worked 198.03", offer.Available)
+	}
+	tgcBookHour(t, amy)
+	tgc(t, "B-S99 the hour", amy, tgcAccts{Balance: 19803, Paid: -20000, Spent: 197})
+	lines := tgcJournals(t, amy)
+	if last := lines[len(lines)-1]; len(lines) != 2 || last.Kind != "tgc_charge" || last.Balance != -197 || last.Other != "tgc_spent" ||
+		last.OtherBy != 197 || last.After != 19803 || last.Note != "3 次点击" {
+		t.Fatalf("B-S99 the hour's journal: %+v", lines)
+	}
+	// the 0.80 one appealed, let through
+	clicks, err := a.MyTgcClicks(ctx, amy, b.ID, 0)
+	noErr(t, err)
+	var click int64
+	for _, c := range clicks.Clicks {
+		if c.Price == 80 && c.Booked && c.CanAppeal {
+			click = c.ID
+		}
+	}
+	if len(clicks.Clicks) != 3 || click == 0 {
+		t.Fatalf("B-S99 the clicks: %+v", clicks.Clicks)
+	}
+	_, err = a.AppealTgcClick(ctx, amy, click, "同一个人连着点了两次")
+	noErr(t, err)
+	_, err = a.AppealTgcClick(ctx, amy, click, "再申诉一次")
+	wantCode(t, err, "TG_APPEALED")
+	appeals, err := a.AdminTgcAppeals(ctx, "asked")
+	noErr(t, err)
+	var appeal int64
+	for _, x := range appeals {
+		if x.ClickID == click {
+			appeal = x.ID
+		}
+	}
+	if appeal == 0 {
+		t.Fatal("B-S99 the platform does not see the appeal")
+	}
+	back, err := a.DecideTgcAppeal(ctx, admin, appeal, true, "", uniq("d"))
+	noErr(t, err)
+	if back.BackedAt == nil || back.Appeal == nil || back.Appeal.Status != "backed" {
+		t.Fatalf("B-S99 let through: %+v %+v", back, back.Appeal)
+	}
+	tgc(t, "B-S99 given back", amy, tgcAccts{Balance: 19883, Paid: -20000, Spent: 117})
+	lines = tgcJournals(t, amy)
+	if last := lines[len(lines)-1]; len(lines) != 3 || last.Kind != "tgc_click_back" || last.Balance != 80 || last.Other != "tgc_spent" ||
+		last.OtherBy != -80 || last.After != 19883 {
+		t.Fatalf("B-S99 the click given back: %+v", lines)
+	}
+	// all of it back
+	f, err := a.AskTgcRefund(ctx, amy, uniq("f"), app.TgcRefundAsk{Currency: "PHP"})
+	noErr(t, err)
+	if f.Amount != 19883 || f.PayerTail != "2468" {
+		t.Fatalf("B-S99 asked back: %+v", f)
+	}
+	stopped, err := a.MyTgBoosts(ctx, amy, 0)
+	noErr(t, err)
+	if stopped.Boosts[0].Status != "stopped" || stopped.Boosts[0].StoppedBy != "refund" {
+		t.Fatalf("B-S99 the 推一推 once the money is asked back: %+v", stopped.Boosts[0])
+	}
+	day := time.Now().In(time.FixedZone("PHT", 8*3600)).Format("2006-01-02")
+	_, err = a.PayTgcRefund(ctx, admin, f.ID, app.TgRefundPay{PaidOn: day, TransferRef: "GC-6630"}, uniq("p"))
+	noErr(t, err)
+	tgc(t, "B-S99 paid back", amy, tgcAccts{Balance: 0, Paid: -20000, Spent: 117, Out: 19883})
+	walletClean(t)
+}
+
+// B-S101 (W80, W83; docs/LISTING_ADS_DESIGN.md §9.4): what was spent cannot
+// be taken back.
+//
+//	500.00 confirmed: tgc_balance 500.00
+//	two clicks of 60.20 booked: 500.00 − 120.40 = 379.60, tgc_spent 120.40
+//	the photo was false, the platform takes the 500.00 back: refused
+//	  (TG_REVOKE_SHORT: 379.60 at most), nothing booked
+//	the person barred instead: every 推一推 stops, a card shown before is not
+//	  paid for; the 379.60 stays as it is (tgc_balance 379.60, tgc_paid
+//	  −500.00, tgc_spent 120.40: 379.60 − 500.00 + 120.40 = 0)
+func TestBalanceSampleTgcSpentStays(t *testing.T) {
+	ctx, a := context.Background(), testApp
+	admin := adminActor(t)
+	m := tgMarket(t)
+	cy := m.seller(t)
+	tgcFunded(t, cy, 0)
+	p := tgcSay(t, cy, feePayAccount(t).ID, 50000, "5150")
+	_, err := a.ConfirmTgcTopup(ctx, admin, p.ID, 0, "", uniq("c"))
+	noErr(t, err)
+	thing := m.tgThing(t, cy, "冰箱 "+word(""), 1)
+	b, err := a.StartTgBoost(ctx, cy, uniq("b"), app.TgBoostInput{TargetKind: "market", Ref: fmt.Sprint(thing), Daily: 20000, Days: 1, Bid: 6020})
+	noErr(t, err)
+	for range 2 {
+		if r := tgClick(t, tgcToken(b, cy, 6020, 6020), app.TgClickInput{}); !r.Charged {
+			t.Fatalf("B-S101 a click of 60.20: %+v", r)
+		}
+	}
+	tgcBookHour(t, cy)
+	tgc(t, "B-S101 120.40 spent", cy, tgcAccts{Balance: 37960, Paid: -50000, Spent: 12040})
+	_, err = a.RevokeTgcTopup(ctx, admin, p.ID, "截图是假的", uniq("v"))
+	if most := mostOf(t, err, "TG_REVOKE_SHORT"); most != 37960 {
+		t.Fatalf("B-S101 may take back %d, hand-worked 379.60", most)
+	}
+	tgc(t, "B-S101 not taken back", cy, tgcAccts{Balance: 37960, Paid: -50000, Spent: 12040})
+	card := tgcToken(b, cy, 6020, 6020)
+	_, err = a.BlockTgc(ctx, admin, app.TgcBlockInput{CustomerID: cy, Note: "截图是假的，先禁投"})
+	noErr(t, err)
+	mine, err := a.MyTgBoosts(ctx, cy, 0)
+	noErr(t, err)
+	if mine.Boosts[0].Status != "stopped" || mine.Boosts[0].StoppedBy != "platform" {
+		t.Fatalf("B-S101 barred: %+v", mine.Boosts[0])
+	}
+	if r := tgClick(t, card, app.TgClickInput{}); r.Charged || lastTgcClick(t, b.ID).reason != "off" {
+		t.Fatalf("B-S101 a card shown before: %+v %+v", r, lastTgcClick(t, b.ID))
+	}
+	tgc(t, "B-S101 stays", cy, tgcAccts{Balance: 37960, Paid: -50000, Spent: 12040})
+	walletClean(t)
+}

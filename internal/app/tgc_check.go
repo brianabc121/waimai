@@ -286,5 +286,163 @@ func checkTgcBooks(ctx context.Context, q Querier) ([]string, error) {
 		fail("W84 %s journal %d does not say which administrator did it, or why it takes something back (a charge: not the system's)", kind, id)
 		return nil
 	})
+	if err != nil {
+		return nil, err
+	}
+	more, err := checkTgcClicks(ctx, q)
+	return append(bad, more...), err
+}
+
+// checkTgcClicks checks the clicks of the people's 推一推 (W81, W82): each
+// paid one booked on its hour's tgc_charge an hour after the hour, each
+// tgc_charge the sum of its clicks, a click given back after it was booked
+// paid back once by a tgc_click_back, each book's tgc_spent what was booked
+// less what was given back; a 推一推's day took what its paid clicks add up
+// to, and each of them fitted in the day's most, the whole's, its bid and
+// its floor.
+func checkTgcClicks(ctx context.Context, q Querier) ([]string, error) {
+	var bad []string
+	fail := func(f string, v ...any) { bad = append(bad, fmt.Sprintf(f, v...)) }
+	// W81 a paid click not booked an hour after its hour ended
+	err := rowsEach(ctx, q, `SELECT id, customer_id, currency, price, created_at::text FROM tgc_clicks
+		WHERE charged AND journal_id IS NULL AND backed_at IS NULL AND created_at < date_trunc('hour', now()) - interval '1 hour'
+		ORDER BY id LIMIT 100`, nil, func(r pgx.Rows) error {
+		var id, c, price int64
+		var cur, at string
+		if err := r.Scan(&id, &c, &cur, &price, &at); err != nil {
+			return err
+		}
+		fail("W81 click %d of person %d's 推一推 (%s, %d at %s) was paid for and is not booked", id, c, cur, price, at)
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	// ... a tgc_charge is of one person, currency and hour (its key), the
+	// sum of the clicks it books, every click on it theirs
+	err = rowsEach(ctx, q, `SELECT j.id, j.idem_key, -COALESCE((SELECT sum(g.amount) FROM wallet_postings g JOIN wallet_accounts w ON w.id = g.account_id
+				WHERE g.journal_id = j.id AND w.kind = 'tgc_balance'), 0),
+			COALESCE(x.n, 0), COALESCE(x.sum, 0), COALESCE(x.odd, 0)
+		FROM wallet_journals j LEFT JOIN LATERAL (SELECT count(*) AS n, sum(c.price) AS sum,
+				count(*) FILTER (WHERE NOT c.charged OR j.idem_key <> 'tgc_charge:' || c.customer_id || ':' || c.currency || ':'
+					|| to_char(date_trunc('hour', c.created_at) AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24')) AS odd
+			FROM tgc_clicks c WHERE c.journal_id = j.id) x ON true
+		WHERE j.kind = 'tgc_charge' AND (COALESCE(x.n, 0) = 0 OR COALESCE(x.odd, 0) > 0 OR COALESCE(x.sum, 0) <> -COALESCE((SELECT sum(g.amount)
+				FROM wallet_postings g JOIN wallet_accounts w ON w.id = g.account_id WHERE g.journal_id = j.id AND w.kind = 'tgc_balance'), 0))
+		ORDER BY j.id`, nil, func(r pgx.Rows) error {
+		var id, booked, n, sum, odd int64
+		var key string
+		if err := r.Scan(&id, &key, &booked, &n, &sum, &odd); err != nil {
+			return err
+		}
+		fail("W81 tgc_charge journal %d (%s) takes %d; the clicks on it: %d of %d, %d not of its person, currency or hour", id, key, booked, n, sum, odd)
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	// ... given back once booked: one tgc_click_back of its price; before:
+	// none; no tgc_click_back without its click
+	err = rowsEach(ctx, q, `SELECT c.id, c.price, c.journal_id IS NOT NULL, c.back_journal_id, x.n, x.back
+		FROM tgc_clicks c CROSS JOIN LATERAL (SELECT count(DISTINCT j.id) AS n, COALESCE(sum(g.amount) FILTER (WHERE w.kind = 'tgc_balance'), 0) AS back
+			FROM wallet_journals j LEFT JOIN wallet_postings g ON g.journal_id = j.id LEFT JOIN wallet_accounts w ON w.id = g.account_id
+			WHERE j.kind = 'tgc_click_back' AND j.idem_key = 'tgc_click_back:' || c.id) x
+		WHERE (c.backed_at IS NOT NULL OR x.n > 0)
+			AND ((c.journal_id IS NOT NULL AND c.backed_at IS NOT NULL) <> (c.back_journal_id IS NOT NULL)
+				OR (c.back_journal_id IS NOT NULL AND (x.n <> 1 OR x.back <> c.price OR c.back_journal_id <> (SELECT j.id FROM wallet_journals j
+					WHERE j.idem_key = 'tgc_click_back:' || c.id)))
+				OR (c.back_journal_id IS NULL AND x.n > 0))
+		ORDER BY c.id`, nil, func(r pgx.Rows) error {
+		var id, price, n, back int64
+		var booked bool
+		var bj *int64
+		if err := r.Scan(&id, &price, &booked, &bj, &n, &back); err != nil {
+			return err
+		}
+		fail("W81 click %d of %d (booked %v) given back: its journal %v, %d tgc_click_back of %d", id, price, booked, bj, n, back)
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	err = rowsEach(ctx, q, `SELECT j.id, j.idem_key FROM wallet_journals j WHERE j.kind = 'tgc_click_back'
+			AND NOT EXISTS (SELECT 1 FROM tgc_clicks c WHERE c.back_journal_id = j.id AND j.idem_key = 'tgc_click_back:' || c.id)
+		ORDER BY 1`, nil, func(r pgx.Rows) error {
+		var id int64
+		var key string
+		if err := r.Scan(&id, &key); err != nil {
+			return err
+		}
+		fail("W81 tgc_click_back journal %d (%s) is of no click given back", id, key)
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	// ... each book's tgc_spent is what was booked less what was given
+	// back; what is not booked yet fits in what it holds
+	err = rowsEach(ctx, q, `SELECT COALESCE(a.customer_id, c.customer_id), COALESCE(a.currency, c.currency), COALESCE(a.spent, 0),
+			COALESCE(c.booked, 0) - COALESCE(c.back, 0), COALESCE(a.bal, 0), COALESCE(c.pending, 0)
+		FROM (SELECT w.customer_id, w.currency, COALESCE(sum(w.balance) FILTER (WHERE w.kind = 'tgc_spent'), 0) AS spent,
+				COALESCE(sum(w.balance) FILTER (WHERE w.kind = 'tgc_balance'), 0) AS bal
+			FROM wallet_accounts w WHERE w.kind IN ('tgc_spent', 'tgc_balance') GROUP BY 1, 2) a
+		FULL JOIN (SELECT customer_id, currency, sum(price) FILTER (WHERE journal_id IS NOT NULL) AS booked,
+				sum(price) FILTER (WHERE back_journal_id IS NOT NULL) AS back,
+				sum(price) FILTER (WHERE journal_id IS NULL AND backed_at IS NULL) AS pending
+			FROM tgc_clicks WHERE charged GROUP BY 1, 2) c ON c.customer_id = a.customer_id AND c.currency = a.currency
+		WHERE COALESCE(a.spent, 0) <> COALESCE(c.booked, 0) - COALESCE(c.back, 0) OR COALESCE(a.bal, 0) < COALESCE(c.pending, 0)
+		ORDER BY 1, 2`, nil, func(r pgx.Rows) error {
+		var c, spent, clicks, bal, pending int64
+		var cur string
+		if err := r.Scan(&c, &cur, &spent, &clicks, &bal, &pending); err != nil {
+			return err
+		}
+		fail("W81 person %d's 推广金 (%s): spent %d, the booked clicks less those given back %d; holds %d, clicks not booked yet %d",
+			c, cur, spent, clicks, bal, pending)
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	// W82 a 推一推's day took what its paid clicks add up to
+	err = rowsEach(ctx, q, `SELECT COALESCE(d.boost_id, c.boost_id), COALESCE(d.day, c.day)::text, COALESCE(d.spent, 0), COALESCE(c.sum, 0),
+			COALESCE(d.clicks, 0), COALESCE(c.n, 0)
+		FROM tgc_day_spend d FULL JOIN (SELECT boost_id, day, sum(price) AS sum, count(*) AS n FROM tgc_clicks WHERE charged GROUP BY 1, 2) c
+			ON c.boost_id = d.boost_id AND c.day = d.day
+		WHERE COALESCE(d.spent, 0) <> COALESCE(c.sum, 0) OR COALESCE(d.clicks, 0) <> COALESCE(c.n, 0) ORDER BY 1, 2`, nil, func(r pgx.Rows) error {
+		var boost, spent, sum, n, clicks int64
+		var day string
+		if err := r.Scan(&boost, &day, &spent, &sum, &clicks, &n); err != nil {
+			return err
+		}
+		fail("W82 推一推 %d on %s: the day says it took %d in %d clicks, its paid clicks are %d in %d", boost, day, spent, clicks, sum, n)
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	// ... each paid click: of its 推一推's person and listing, at most its
+	// bid and at least its floor; what the day and the whole took before
+	// it are the clicks before it; within the day's most and the whole's as
+	// the 推一推 says them now (a change to the most a day keeps the clicks
+	// before it: the most the click says is never above the whole)
+	err = rowsEach(ctx, q, `SELECT c.id, c.boost_id, c.day::text, c.price, c.bid, c.floor, c.budget, c.spent_before, c.total, c.total_before,
+			c.spent_before <> COALESCE(sum(c.price) OVER (PARTITION BY c.boost_id, c.day ORDER BY c.id ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING), 0),
+			c.total_before <> COALESCE(sum(c.price) OVER (PARTITION BY c.boost_id ORDER BY c.id ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING), 0),
+			c.customer_id <> b.customer_id OR c.target_kind <> b.target_kind OR c.target_id <> b.target_id OR c.currency <> b.currency
+				OR c.total <> c.budget * b.days OR c.total < 0
+		FROM tgc_clicks c JOIN tg_boosts b ON b.id = c.boost_id WHERE c.charged ORDER BY c.id`, nil, func(r pgx.Rows) error {
+		var id, boost, price, bid, floor, budget, before, total, totalBefore int64
+		var day string
+		var oddDay, oddAll, oddOf bool
+		if err := r.Scan(&id, &boost, &day, &price, &bid, &floor, &budget, &before, &total, &totalBefore, &oddDay, &oddAll, &oddOf); err != nil {
+			return err
+		}
+		if price > bid || price < floor || before+price > budget || totalBefore+price > total || oddDay || oddAll || oddOf {
+			fail("W82 click %d of 推一推 %d on %s: %d (bid %d, floor %d), the day %d + it of %d, the whole %d + it of %d; before it: the day's %v, the whole's %v; not its 推一推's %v",
+				id, boost, day, price, bid, floor, before, budget, totalBefore, total, !oddDay, !oddAll, oddOf)
+		}
+		return nil
+	})
 	return bad, err
 }
