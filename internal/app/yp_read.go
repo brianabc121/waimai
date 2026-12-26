@@ -82,6 +82,10 @@ type YpCard struct {
 	Ask bool `json:"ask,omitempty"`
 	// Ad: the line is at a place for ads (docs/LISTING_ADS_DESIGN.md TG69)
 	Ad *ListingAd `json:"ad,omitempty"`
+	// Ops: put in by the platform, where it is from (平台整理 · 待商家确认
+	// until the platform checks it, then 平台核实 with it), until its owner
+	// claims it (YY63, YY66)
+	Ops *OpsSrc `json:"ops,omitempty"`
 }
 
 // YpPin is a point on the map; AreaM, a round of so many metres about it.
@@ -256,8 +260,11 @@ func ypCatRef(cats map[int64]*YpCategory, id int64) *YpCatRef {
 func (e *ypRow) card(r YpRules, cats map[int64]*YpCategory, from *LatLng, now time.Time) *YpCard {
 	c := &YpCard{Code: e.Code, Kind: e.Kind, Name: e.Name, Tagline: e.Tagline, Category: ypCatRef(cats, e.CategoryID), Area: e.Area,
 		PlaceMode: e.PlaceMode, Open: e.open(now), Langs: e.Langs, Recs: e.Likes, Comments: e.Comments, Marks: e.marks(),
-		Stale: e.stale(r), PostID: e.PostID, Phones: e.PhonesShown && len(e.Phones) > 0 && e.HeldAt == nil, Unclaimed: !e.own(),
+		Stale: e.stale(r), PostID: e.PostID, Phones: e.PhonesShown && len(e.Phones) > 0 && e.HeldAt == nil, Unclaimed: !e.own() && e.OpsSrc == nil,
 		NumbersHeld: e.HeldAt != nil, Flag: e.flag(now)}
+	if e.opsKept() {
+		c.Ops = e.OpsSrc
+	}
 	if c.Langs == nil {
 		c.Langs = []string{}
 	}
@@ -778,7 +785,7 @@ func (a *App) YpByCode(ctx context.Context, viewer int64, code, lang string, at 
 	}
 	out := &YpPage{ID: e.ID, YpCard: *e.card(yr, cats, from, time.Now()), Extra: []*YpCatRef{}, Intro: e.Intro, Price: e.PriceNote, Photos: e.Photos,
 		Hours: e.Hours, TZ: e.TZ, Website: e.Website, Country: e.Country, PlazaID: e.PlazaID, Confirm: e.ConfirmedAt, Created: e.CreatedAt,
-		ByOthers: !e.own(), ByPlatform: e.ByAdmin != 0, PhonesShown: e.PhonesShown, Messengers: []string{}, State: st, Logo: e.Logo}
+		ByOthers: !e.own() && e.OpsSrc == nil, ByPlatform: e.ByAdmin != 0, PhonesShown: e.PhonesShown, Messengers: []string{}, State: st, Logo: e.Logo}
 	if len(out.Photos) == 0 && e.Cover != "" {
 		// a store's cover, as its page in the mall has it
 		out.Photos = []PostMedia{{T: "image", URL: e.Cover}}

@@ -79,6 +79,13 @@ type OpsRules struct {
 	ChatKeyDay int `json:"chat_key_day"`
 	ChatAllDay int `json:"chat_all_day"`
 	ChatFirst  int `json:"chat_first"`
+	// the directory (YY70): entries every key puts in a day; of a kind in a
+	// city so many first, then more once they were out so many days with
+	// fewer than so many per cent said to be wrong
+	YpDay        int `json:"yp_day"`
+	YpTrial      int `json:"yp_trial"`
+	YpTrialDays  int `json:"yp_trial_days"`
+	YpTrialFlags int `json:"yp_trial_flags"`
 	// Off: every write of every key is refused for now (YY102 紧急开关)
 	Off bool `json:"off"`
 }
@@ -87,7 +94,7 @@ func defaultOpsRules() OpsRules {
 	return OpsRules{Max: 200, CityMax: 10, CommentDay: 30, CommentCityDay: 100, CommentGap: 10, CommentPost: 3, FollowDay: 50,
 		FollowMax: 2000, Read: 10, Write: 2, Running: 3, Daily: 50000, PostDay: 5, CityPostDay: 20, CapFrom: 20, CapShare: 30, CapInfo: 100,
 		CheckFirst: 10, CheckShare: 5, CheckDay: 5, VideoDay: 3, VideoMins: 600, RenderMins: 120,
-		ChatDay: 50, ChatKeyDay: 300, ChatAllDay: 1000, ChatFirst: 2}
+		ChatDay: 50, ChatKeyDay: 300, ChatAllDay: 1000, ChatFirst: 2, YpDay: 2000, YpTrial: 50, YpTrialDays: 7, YpTrialFlags: 5}
 }
 
 func readOpsRules(ctx context.Context, q Querier) (OpsRules, error) {
@@ -121,7 +128,8 @@ func (a *App) AdminSaveOpsRules(ctx context.Context, actor AdminActor, r OpsRule
 		{r.CapInfo, "cap_info", 1, 10000}, {r.CheckFirst, "check_first", 0, 100}, {r.CheckShare, "check_share", 0, 100},
 		{r.CheckDay, "check_day", 0, 50}, {r.VideoDay, "video_day", 0, 20}, {r.VideoMins, "video_mins", 0, 6000},
 		{r.RenderMins, "render_mins", 0, 1440}, {r.ChatDay, "chat_day", 0, 500}, {r.ChatKeyDay, "chat_key_day", 0, 5000},
-		{r.ChatAllDay, "chat_all_day", 0, 20000}, {r.ChatFirst, "chat_first", 1, 5}} {
+		{r.ChatAllDay, "chat_all_day", 0, 20000}, {r.ChatFirst, "chat_first", 1, 5}, {r.YpDay, "yp_day", 0, 20000},
+		{r.YpTrial, "yp_trial", 0, 2000}, {r.YpTrialDays, "yp_trial_days", 0, 60}, {r.YpTrialFlags, "yp_trial_flags", 1, 100}} {
 		if n.v < n.min || n.v > n.max {
 			return r, OpenFieldError(n.name, fmt.Sprintf("between %d and %d", n.min, n.max))
 		}

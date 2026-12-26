@@ -410,7 +410,7 @@ func (a *App) ypUpkeep(ctx context.Context) (int, error) {
 	}
 	// not said to be there for long: folded
 	if err := run(`UPDATE yp_entries SET status='folded', fold_why='stale', updated_at=now()
-		WHERE status='live' AND branch_id IS NULL AND by_admin IS NULL AND confirmed_at < now() - make_interval(days => $1)
+		WHERE status='live' AND branch_id IS NULL AND by_admin IS NULL AND NOT `+ypOpsKeptSQL+` AND confirmed_at < now() - make_interval(days => $1)
 		RETURNING code, name, `+keeper, func(t told) Message {
 		return Message{Kind: "community", Title: fmt.Sprintf("%s 很久没确认还在营业，先收起来了：点“还在营业”马上恢复", t.name),
 			TitleEn: fmt.Sprintf("%s was folded: it was not said to be open for long. Tap “Still open” to bring it back", t.name),
@@ -420,7 +420,7 @@ func (a *App) ypUpkeep(ctx context.Context) (int, error) {
 	}
 	// half a year: asked once
 	if err := run(`UPDATE yp_entries SET asked_at=now()
-		WHERE id IN (SELECT id FROM yp_entries WHERE status='live' AND branch_id IS NULL AND by_admin IS NULL
+		WHERE id IN (SELECT id FROM yp_entries WHERE status='live' AND branch_id IS NULL AND by_admin IS NULL AND NOT `+ypOpsKeptSQL+`
 			AND confirmed_at < now() - make_interval(days => $1) AND (asked_at IS NULL OR asked_at < confirmed_at) ORDER BY id LIMIT 500)
 		RETURNING code, name, `+keeper, func(t told) Message {
 		return Message{Kind: "community", Title: fmt.Sprintf("%s 还在营业吗？点一下“还在营业”", t.name),
