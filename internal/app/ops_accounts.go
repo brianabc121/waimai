@@ -185,20 +185,25 @@ type OpsAccount struct {
 	// Avatar: it has a face (PUT /ops/v1/accounts/{id}/avatar), at
 	// /api/v1/people/{handle}/avatar
 	Avatar bool `json:"avatar"`
+	// Watched: the platform paused it because people reported or blocked it
+	// (YY24); only the back office resumes it
+	Watched bool `json:"watched"`
 }
 
 const opsAccountCols = `c.id, coalesce(p.handle, ''), c.nickname, c.ops_old_name, c.ops_named_at, c.ops_intro, coalesce(p.plaza_id, 0),
 	coalesce((SELECT z.name FROM plazas z WHERE z.id = p.plaza_id), ''), c.lang, c.ops_topic, c.ops_note, coalesce(c.ops_owner, 0),
 	coalesce((SELECT u.display_name FROM users u WHERE u.id = c.ops_owner), ''), c.ops_label, c.ops_label_text,
 	CASE WHEN c.closed_at IS NOT NULL THEN 'closed' WHEN c.ops_paused_at IS NOT NULL THEN 'paused' ELSE 'active' END,
-	c.ops_pause_why, coalesce(p.followers, 0), coalesce(p.following, 0), c.ops_at, coalesce(c.ops_key_id, 0), c.avatar_at IS NOT NULL`
+	c.ops_pause_why, coalesce(p.followers, 0), coalesce(p.following, 0), c.ops_at, coalesce(c.ops_key_id, 0), c.avatar_at IS NOT NULL,
+	c.ops_watch_at IS NOT NULL`
 
 const opsAccountFrom = ` FROM customers c LEFT JOIN community_profiles p ON p.customer_id = c.id WHERE c.ops_at IS NOT NULL`
 
 func scanOpsAccount(row pgx.Row) (*OpsAccount, error) {
 	o := &OpsAccount{}
 	if err := row.Scan(&o.ID, &o.Handle, &o.Name, &o.OldName, &o.NamedAt, &o.Intro, &o.PlazaID, &o.PlazaName, &o.Lang, &o.Topic, &o.Note,
-		&o.OwnerID, &o.Owner, &o.Label, &o.LabelText, &o.State, &o.PauseWhy, &o.Followers, &o.Following, &o.CreatedAt, &o.KeyID, &o.Avatar); err != nil {
+		&o.OwnerID, &o.Owner, &o.Label, &o.LabelText, &o.State, &o.PauseWhy, &o.Followers, &o.Following, &o.CreatedAt, &o.KeyID, &o.Avatar,
+		&o.Watched); err != nil {
 		return nil, err
 	}
 	o.LabelText = opsLabelText(o.LabelText)
@@ -827,10 +832,15 @@ func (a *App) OpsAccountState(ctx context.Context, key *OpsKey, actor *AdminActo
 	}
 	switch action {
 	case "pause", "resume":
+		if action == "resume" && o.Watched && key != nil {
+			return nil, errOpsAccountWatched
+		}
 		err = a.inTx(ctx, func(tx pgx.Tx) error {
 			q, args := `UPDATE customers SET ops_paused_at = coalesce(ops_paused_at, now()), ops_pause_why = $2 WHERE id=$1`, []any{id, reason}
 			if action == "resume" {
-				q, args = `UPDATE customers SET ops_paused_at = NULL, ops_pause_why = '' WHERE id=$1`, args[:1]
+				// the watch counts again from now (YY24)
+				q, args = `UPDATE customers SET ops_paused_at = NULL, ops_pause_why = '', ops_watch_from = CASE WHEN ops_watch_at IS NULL
+					THEN ops_watch_from ELSE now() END, ops_watch_at = NULL WHERE id=$1`, args[:1]
 			}
 			if _, err := tx.Exec(ctx, q, args...); err != nil {
 				return err
@@ -954,6 +964,7 @@ func (a *App) RollOpsActions(ctx context.Context) (int, error) {
 		`DELETE FROM ops_refs WHERE created_at < now() - interval '90 days'`,
 		`DELETE FROM ops_jobs WHERE created_at < now() - interval '30 days' AND status IN ('done', 'cancelled')`,
 		`DELETE FROM ops_callbacks WHERE created_at < now() - interval '30 days' AND status <> 'pending'`,
+		`DELETE FROM ops_takedowns WHERE status <> 'open' AND handled_at < now() - interval '1 year'`,
 	} {
 		tag, err := a.DB.Exec(ctx, q)
 		if err != nil {
@@ -969,6 +980,9 @@ func (a *App) RollOpsActions(ctx context.Context) (int, error) {
 // followers, the stores' and the platform's numbers. col is a customer's
 // number (NULL: a store's, counted). TestOpsNeverCounts and
 // TestOpsCountSites keep every count of people honest.
+// opsPhone says the number is an account's of the platform (it has none of its own).
+func opsPhone(phone string) bool { return strings.HasPrefix(phone, "ops:") }
+
 func opsOut(col string) string {
 	return `NOT EXISTS (SELECT 1 FROM customers ops_x WHERE ops_x.id = ` + col + ` AND ops_x.ops_at IS NOT NULL)`
 }

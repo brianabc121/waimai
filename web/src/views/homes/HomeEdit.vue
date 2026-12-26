@@ -20,14 +20,14 @@ import { mall, shortPlace } from '../../mall'
 import { shrink } from '../../photo'
 import type { Picked } from '../../picked'
 import { postPhoto, type PostPhoto } from '../../plaza'
-import { createStoreHome, editStoreHome, storeHome, storeHomeForm, storeHomesError, type StoreHouseForm, type StoreHouseIn } from '../../storeHomes'
+import { createStoreHome, editStoreHome, storeHome, storeHomeForm, storeHomeToFeed, storeHomesError, type StoreHouseForm, type StoreHouseIn } from '../../storeHomes'
 import { useOwnVideo } from '../../video/ours'
 import { job, oncemore, PERSON } from '../../video/send'
 import VideoCard from '../../video/VideoCard.vue'
 import {
   HOUSE_BIZ_DEALS, HOUSE_BIZ_KINDS, HOUSE_FEE_HOWS, HOUSE_FURNISH, HOUSE_INTRO_MAX, HOUSE_LANGS, HOUSE_MESSENGERS, HOUSE_RENT_KINDS, HOUSE_ROLES,
   HOUSE_SALE_KINDS, HOUSE_STORE_ROLES, HOUSE_TITLE_MAX, HOUSE_VIDEO_NAMES,
-  createHouse, editHouse, homesError, houseForm, houseMoney, langLabel, monthly, myHouse,
+  createHouse, editHouse, homesError, houseToFeed, houseForm, houseMoney, langLabel, monthly, myHouse,
   type HouseCard, type HouseDeal, type HouseForm, type HouseIn, type HouseVideo,
 } from '../../homes'
 import { uploadPostImage } from '../feed/postUpload'
@@ -49,6 +49,8 @@ const sf = computed(() => store ? form.value as StoreHouseForm | null : null)
 const oops = (e: unknown) => store ? storeHomesError(e) : homesError(e)
 const step = ref(1), error = ref(''), busy = ref(false), uploading = ref(0), picking = ref(false), notesOK = ref(false), avatarBusy = ref(false)
 const status = ref('')
+// 同时发到动态 (FY29): left off unless ticked
+const toFeed = ref(false)
 let key = newKey()
 const fee = () => ({ how: '', amount: '' })
 const f = reactive({
@@ -275,8 +277,14 @@ async function publish() {
     if (!editing.value) key = newKey()
     posted()
     status.value = out.status
-    if (b) void router.replace({ path: '/merchant/homes', query: { saved: out.code, ...out.status === 'pending' ? { held: '1' } : {} } })
-    else void router.replace({ path: `/homes/${out.code}`, query: out.status === 'pending' ? { held: '1' } : {} })
+    // the home is saved whatever the feed says; its page offers 发到动态 again
+    let unfed = false
+    if (toFeed.value && !editing.value) {
+      try { if (b) await storeHomeToFeed(b, out.code); else await houseToFeed(out.code) } catch { unfed = true }
+    }
+    const more = { ...out.status === 'pending' ? { held: '1' } : {}, ...unfed ? { unfed: '1' } : {} }
+    if (b) void router.replace({ path: '/merchant/homes', query: { saved: out.code, ...more } })
+    else void router.replace({ path: `/homes/${out.code}`, query: more })
   } catch (e) {
     error.value = oops(e)
     const c = e instanceof ApiError ? e.code : ''
@@ -529,6 +537,8 @@ async function pickAvatar(e: Event) {
             <ol><li v-for="i in 6" :key="i">{{ t('fy.notes.' + i) }}</li></ol>
             <label class="ck"><input v-model="notesOK" type="checkbox" data-testid="home-notes-ok" />{{ t('fy.f.notes_ok') }}</label>
           </div>
+          <label v-if="!editing" class="sw feed" data-testid="home-f-feed"><span><b>📣 {{ t('fy.feed.check') }}</b><small>{{ t(store ? 'fy.feed.check_store' : 'fy.feed.check_sub') }}</small></span>
+            <input v-model="toFeed" type="checkbox" data-testid="home-f-feed-on" /></label>
           <p v-if="store && !editing" class="note small" data-testid="home-held">ⓘ {{ t('fy.sm.f.held') }}</p>
           <p v-else-if="form.held && !editing" class="note small" data-testid="home-held">ⓘ {{ t('fy.f.held') }}</p>
           <p v-if="!editing" class="small muted">{{ t('fy.f.count', { live: form.live, max: form.live_max, today: form.today, day: form.today_max }) }}</p>
@@ -587,6 +597,7 @@ async function pickAvatar(e: Event) {
 .feerow b { font-weight: 400; color: #6b5444; }
 .msg { display: grid; grid-template-columns: 90px minmax(0, 1fr); align-items: center; gap: 8px; }
 .sw { display: flex; align-items: center; justify-content: space-between; gap: 10px; font-size: 14px; }
+.sw.feed { background: #fffaf2; border: 1px solid #ecdcc2; border-radius: 12px; padding: 10px 12px; margin: 4px 0 8px; }
 .sw > span { display: grid; } .sw small { color: var(--muted); font-size: 12px; }
 .sw input { width: 20px; height: 20px; accent-color: var(--red); }
 .ck { display: flex; align-items: center; gap: 6px; font-size: 14px; }

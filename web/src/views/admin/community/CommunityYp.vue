@@ -202,14 +202,14 @@ async function delCat(c: YpCategory) {
 
 // ---- the numbers (HY62) ----
 const rules = ref<YpRules | null>(null)
-const words = reactive<Record<string, string>>({ reserved_words: '', banned_words: '', held_words: '' })
+const words = reactive<Record<string, string>>({ reserved_words: '', banned_words: '', held_words: '', homes_words: '' })
 const lines = (s: string) => s.split(/[\n,，、]/).map(w => w.trim()).filter(Boolean)
 function wordsFrom(r: YpRules) { for (const k of YP_WORD_KEYS) words[k] = r[k].join('\n') }
 async function saveRules() {
   if (!rules.value) return
   note.value = ''
   try {
-    rules.value = await saveYpRules({ ...rules.value, reserved_words: lines(words.reserved_words), banned_words: lines(words.banned_words), held_words: lines(words.held_words) })
+    rules.value = await saveYpRules({ ...rules.value, reserved_words: lines(words.reserved_words), banned_words: lines(words.banned_words), held_words: lines(words.held_words), homes_words: lines(words.homes_words) })
     wordsFrom(rules.value)
     note.value = t('ad.yp.saved')
   } catch (e) { note.value = say(e) }

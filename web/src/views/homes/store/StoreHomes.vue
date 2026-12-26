@@ -15,7 +15,7 @@ import { latest } from '../../../retry'
 import { session } from '../../../session'
 import {
   STORE_HOUSE_TABS, bulkStoreHomes, noOrNone, offUntil, saveStoreHomeLicense, storeHomeActions, storeHomeAppeal, storeHomeLicenses,
-  storeHomePhase, storeHomeStats, storeHomeTalks, storeHomes, storeHomesError,
+  storeHomePhase, storeHomeStats, storeHomeTalks, storeHomeToFeed, storeHomes, storeHomesError,
   type StoreHouse, type StoreHouseLicenses, type StoreHouseList, type StoreHouseStats, type StoreHouseTalk,
 } from '../../../storeHomes'
 import { homesBadge } from '../../../storeHomesNav'
@@ -85,7 +85,8 @@ watch(days, () => void loadStats())
 onMounted(async () => {
   const saved = typeof route.query.saved === 'string' ? route.query.saved : ''
   if (saved) {
-    say(route.query.held ? t('fy.sm.f.saved_review') : t('fy.sm.f.saved'))
+    if (route.query.unfed) say(t('fy.sm.unfed'), true)
+    else say(route.query.held ? t('fy.sm.f.saved_review') : t('fy.sm.f.saved'))
     void router.replace({ query: {} })
   }
   void load()
@@ -109,6 +110,13 @@ async function phase(h: StoreHouse, p: 'open' | 'talking' | 'done' | 'off' | 're
   if ((p === 'done' && !confirm(t('fy.done_confirm'))) || (p === 'off' && !confirm(t('fy.off_confirm')))) return
   busy.value = h.code
   try { await storeHomePhase(bid, h.code, p); await load(); if (p === 'renew') say(t('fy.f.saved')) } catch (e) { say(storeHomesError(e), true) }
+  busy.value = ''
+}
+// 发到动态 (FY29): once a home, as the brand's post of the day
+async function toFeed(h: StoreHouse) {
+  if (!confirm(t('fy.sm.feed_q'))) return
+  busy.value = h.code
+  try { const r = await storeHomeToFeed(bid, h.code); h.post_id = r.post_id; say(t(r.status === 'published' ? 'fy.feed.done' : 'fy.feed.waiting')) } catch (e) { say(storeHomesError(e), true) }
   busy.value = ''
 }
 const pick = (code: string) => { const i = picked.value.indexOf(code); if (i >= 0) picked.value.splice(i, 1); else picked.value.push(code) }
@@ -218,6 +226,8 @@ async function sendFit(w: HouseWant) {
                   <router-link v-if="h.status === 'published' && live(h)" :to="`/homes/${h.code}`" class="op" target="_blank">{{ t('fy.sm.view') }}</router-link>
                   <button v-if="h.said_gone" type="button" class="op red" :disabled="busy === h.code" data-testid="store-home-keep" @click="keep(h)">{{ t(dealOf(h) === 'rent' ? 'fy.g.keep_rent' : 'fy.g.keep_sale') }}</button>
                   <button v-if="h.status === 'published' && live(h) && h.deal !== 'biz'" type="button" class="op" data-testid="store-home-fits" @click="openFit(h)">{{ t('fy.sm.fits') }}</button>
+                  <a v-if="h.post_id" :href="`/p/${h.post_id}`" class="op" target="_blank" data-testid="store-home-fed">{{ t('fy.feed.done') }}</a>
+                  <button v-else-if="(h.status === 'published' || h.status === 'pending') && live(h)" type="button" class="op" :disabled="busy === h.code" data-testid="store-home-feed" @click="toFeed(h)">{{ t('fy.feed.send') }}</button>
                   <button v-if="h.status === 'published' && h.phase === 'open'" type="button" class="op" :disabled="busy === h.code" data-testid="store-home-talking" @click="phase(h, 'talking')">{{ t('fy.talking') }}</button>
                   <button v-if="h.status === 'published' && h.phase === 'talking'" type="button" class="op" :disabled="busy === h.code" data-testid="store-home-reopen" @click="phase(h, 'open')">{{ t('fy.reopen_' + dealOf(h)) }}</button>
                   <button v-if="h.status === 'published' && live(h)" type="button" class="op" :disabled="busy === h.code" data-testid="store-home-done" @click="phase(h, 'done')">{{ t('fy.done_' + dealOf(h)) }}</button>

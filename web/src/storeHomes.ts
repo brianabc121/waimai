@@ -29,6 +29,7 @@ export interface StoreHouseIn extends HouseIn {
 export interface HouseStats { views: number; favs: number; chats: number; reveals: number }
 export interface StoreHouse extends HouseCard {
   status: string; flags: string[]; expires_at: string; agent_id: number; agent_name: string; week: HouseStats; unread: number; missing: string[]
+  post_id?: number // its post in the feed, once sent there (FY29)
 }
 export interface StoreHouseList {
   homes: StoreHouse[]; more: boolean; tabs: Record<string, number>; agents: HouseAgentRow[]; brands: HouseBrandRow[]
@@ -63,6 +64,8 @@ export const createStoreHome = (bid: number, h: StoreHouseIn, key: string) => po
 export const storeHome = (bid: number, code: string) => get<StoreHouseIn>(one(bid, code))
 export const editStoreHome = (bid: number, code: string, h: StoreHouseIn) => put<SavedHouse>(one(bid, code), h)
 export const deleteStoreHome = (bid: number, code: string) => del(one(bid, code))
+// 同时发到动态 (FY29): as the brand's post of the day, once a home
+export const storeHomeToFeed = (bid: number, code: string, words = '') => post<{ post_id: number; status: string }>(one(bid, code) + '/feed', { words })
 export const storeHomePhase = (bid: number, code: string, phase: 'open' | 'talking' | 'done' | 'off' | 'renew') => post(one(bid, code) + '/phase', { phase })
 export const bulkStoreHomes = (bid: number, codes: string[], action: 'renew' | 'off') =>
   post<{ done: string[]; failed: Record<string, string> }>(b(bid) + '/bulk', { codes, action })
@@ -122,6 +125,8 @@ extend({
   'fy.sm.bulk_renew': ['批量续期', 'Renew'], 'fy.sm.bulk_off': ['批量下架', 'Take off'], 'fy.sm.picked': ['选了 {n} 套', '{n} picked'],
   'fy.sm.bulk_done': ['{n} 套已处理', '{n} done'], 'fy.sm.bulk_failed': ['{n} 套没成：{why}', '{n} failed: {why}'],
   'fy.sm.off_q': ['下架后不能再上架，确定吗？', 'Taken off, they cannot be put back up. Sure?'],
+  'fy.sm.feed_q': ['发到广场动态？算店铺今天的一条广场动态，只能发一次。', 'Post it in the plaza feed? It counts as the store’s plaza post of the day, once a home.'],
+  'fy.sm.unfed': ['房源存好了，但这次没发到动态，可以在列表里点“发到动态”再试', 'The home is saved but did not go to the feed; tap “Post in the feed” in the list to try again'],
   'fy.sm.edit': ['改', 'Edit'], 'fy.sm.view': ['看', 'View'], 'fy.sm.more': ['更多', 'More'], 'fy.sm.none': ['还没有房源，发第一套吧', 'No homes yet. List the first one'],
   'fy.sm.none_tab': ['这里没有房源', 'Nothing here'], 'fy.sm.limits': ['在架 {live}/{max} 套 · 今天发了 {today}/{day} 套', '{live}/{max} up · {today}/{day} listed today'],
   'fy.sm.unread': ['{n} 条没读', '{n} unread'],

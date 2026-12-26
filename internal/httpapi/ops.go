@@ -55,6 +55,7 @@ func (s *Server) opsRoutes(r *gin.Engine) {
 	g := r.Group("/ops/v1", s.opsDoor)
 	s.opsHandle(g, "GET", "/me", classRead, "", "This key: its permissions, accounts and what it used today", s.opsMe)
 	s.opsHandle(g, "GET", "/plazas", classRead, "", "The cities of the plaza", s.opsPlazas)
+	s.opsHandle(g, "GET", "/openapi.json", classRead, "", "This description", s.opsAPIDoc)
 	// the accounts (YY11–YY24)
 	s.opsHandle(g, "GET", "/accounts", classRead, "accounts", "The accounts of the platform this key writes as", s.opsAccounts)
 	s.opsHandle(g, "POST", "/accounts/batch", classWrite, "accounts", "Make up to 100 accounts; validate_only checks them only", s.opsCreateAccounts)
@@ -755,6 +756,7 @@ func (s *Server) opsAdminRoutes(admin *gin.RouterGroup) {
 	admin.POST("/ops/jobs/:jid/cancel", s.adminOpsCancelJob)
 	admin.PUT("/ops/keys/:kid/webhook", s.adminSetOpsWebhook)
 	admin.GET("/ops/keys/:kid/callbacks", s.adminOpsCallbacks)
+	s.opsWatchAdminRoutes(admin)
 }
 
 // The back office sees every key's batches, and stops any.

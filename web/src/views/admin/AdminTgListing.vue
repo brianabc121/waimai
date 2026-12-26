@@ -5,10 +5,13 @@
 // stricter of its own and its parent's, TG76), and the proof stores send for
 // an entry of a category looked at first (推广先审): yes, holding a year, or
 // no with why the store reads. The platform never starts or changes a plan
-// for a store (TG98). Chinese and English, as the back office.
+// for a store (TG98). Below, 二手's categories: a person's 推一推 there may
+// be turned off by category (TG77, §20.4). Chinese and English, as the back
+// office.
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { blob, get, post, put } from '../../api'
 import { extend, locale, t } from '../../i18n'
+import { catName as marketCat } from '../../market'
 import type { TgItemReview } from '../../tgChannel'
 import { clock, dayOf } from '../staff/time'
 
@@ -28,6 +31,10 @@ extend({
   'ad.tgl.v.why': ['不通过的原因（必填，店家看得到）', 'Why not (needed; the store reads it)'],
   'ad.tgl.v.until': ['到 {d}', 'Until {d}'], 'ad.tgl.v.none': ['没有这样的资料。', 'Nothing here.'],
   'ad.tgl.e.why': ['写一下原因（至少 2 个字）', 'Say why (2 characters or more)'],
+  'ad.tgl.mk_h': ['二手分类', 'Second-hand categories'],
+  'ad.tgl.mk_hint': ['二手只有个人自己“推一推”。哪个分类不能推，那个分类里推着的马上不出广告，本人看到“这个分类平台不让推”。',
+    'In second-hand only people promote their own (推一推). A category turned off stops showing its ads at once, and the person reads that the platform does not let it be promoted.'],
+  'ad.tgl.mk.ok': ['能推', 'Yes'], 'ad.tgl.mk.no': ['不能推', 'No'],
 })
 
 const props = defineProps<{ part: 'cats' | 'reviews' }>()
@@ -57,6 +64,27 @@ async function saveRule(r: CatRule) {
   try {
     rules.value = (await put<{ rules: CatRule[] }>('/admin/tg/cat-rules', { channel: 'yp', category_id: r.category_id, ...edits[r.category_id] })).rules
     for (const x of rules.value) edits[x.category_id] = { rule: x.rule, note: x.note }
+    notice.value = t('ad.tgl.saved')
+  } catch (e) { error.value = (e as Error).message } finally { busy.value = false }
+}
+
+// ---- 二手's categories ----
+interface MarketCat { category: string; rule: string; note: string }
+const mcats = ref<MarketCat[]>([])
+const medits = reactive<Record<string, { rule: string; note: string }>>({})
+function setMcats(cs: MarketCat[]) {
+  mcats.value = cs
+  for (const c of cs) medits[c.category] = { rule: c.rule, note: c.note }
+}
+async function loadMcats() {
+  try { setMcats((await get<{ cats: MarketCat[] }>('/admin/tg/market-cats')).cats) } catch (e) { error.value = (e as Error).message }
+}
+const mChanged = (c: MarketCat) => medits[c.category] && (medits[c.category].rule !== c.rule || medits[c.category].note !== c.note)
+async function saveMcat(c: MarketCat) {
+  if (busy.value) return
+  busy.value = true; error.value = ''; notice.value = ''
+  try {
+    setMcats((await put<{ cats: MarketCat[] }>('/admin/tg/market-cats', { category: c.category, ...medits[c.category] })).cats)
     notice.value = t('ad.tgl.saved')
   } catch (e) { error.value = (e as Error).message } finally { busy.value = false }
 }
@@ -93,7 +121,7 @@ async function decide(r: TgItemReview, ok: boolean) {
   try { await post(`/admin/tg/reviews/${r.id}/${ok ? 'ok' : 'refuse'}`, { answer }); await loadReviews() } catch (e) { error.value = (e as Error).message } finally { busy.value = false }
 }
 
-function loadPart() { if (props.part === 'cats') void loadRules(); else void loadReviews() }
+function loadPart() { if (props.part === 'cats') { void loadRules(); void loadMcats() } else void loadReviews() }
 onMounted(loadPart)
 watch(() => props.part, loadPart)
 watch(status, () => void loadReviews())
@@ -116,6 +144,21 @@ watch(status, () => void loadReviews())
               <td><input v-model="edits[r.category_id].note" maxlength="200" style="width:100%;min-width:180px" /></td>
               <td class="small muted nowrap">{{ when(r.updated_at) }}</td>
               <td><button class="btn small" :class="{ primary: changed(r) }" :disabled="busy || !changed(r)" data-testid="atgl-rule-save" @click="saveRule(r)">{{ t('ad.tgl.save') }}</button></td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <h3 style="margin:8px 0 0">{{ t('ad.tgl.mk_h') }}</h3>
+      <p class="small muted" style="margin:0">{{ t('ad.tgl.mk_hint') }}</p>
+      <div class="card" style="padding:0;overflow:auto">
+        <table class="data" data-testid="atgl-market">
+          <thead><tr><th>{{ t('ad.tgl.c.cat') }}</th><th>{{ t('ad.tgl.c.rule') }}</th><th>{{ t('ad.tgl.c.note') }}</th><th></th></tr></thead>
+          <tbody>
+            <tr v-for="c in mcats" :key="c.category" data-testid="atgl-mcat" :data-cat="c.category" :data-rule="c.rule">
+              <td><b>{{ marketCat(c.category) }}</b> <span class="small muted">{{ c.category }}</span></td>
+              <td><select v-model="medits[c.category].rule" data-testid="atgl-mcat-pick"><option v-for="k in ['ok', 'no']" :key="k" :value="k">{{ t('ad.tgl.mk.' + k) }}</option></select></td>
+              <td><input v-model="medits[c.category].note" maxlength="200" style="width:100%;min-width:180px" /></td>
+              <td><button class="btn small" :class="{ primary: mChanged(c) }" :disabled="busy || !mChanged(c)" data-testid="atgl-mcat-save" @click="saveMcat(c)">{{ t('ad.tgl.save') }}</button></td>
             </tr>
           </tbody>
         </table>

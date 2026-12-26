@@ -8,10 +8,11 @@
 // svc: a booking card, a service with its next free times (docs/BOOKING_DESIGN.md §13)
 // meetup: a meetup, n the code of its link (docs/MEETUP_DESIGN.md HZ33)
 // run, gorder: a 商家拼单 and a 顾客拼单 on a post in the plaza (docs/MERCHANT_GROUP_ORDER_DESIGN.md GC7)
+// house: a home to rent or sell, n the code of its page (docs/HOMES_DESIGN.md FY18)
 // yp: an entry of the directory (docs/YELLOW_PAGES_DESIGN.md HY16)
 // helper: a question of the helper taken to the platform's support (docs/HELPER_DESIGN.md ZS31)
-export type CardKind = 'item' | 'promo' | 'coupon' | 'tier' | 'store' | 'order' | 'mycoupon' | 'pcoupon' | 'loc' | 'group' | 'listing' | 'job' | 'news' | 'svc' | 'meetup' | 'run' | 'gorder' | 'yp' | 'helper'
-export const cardKinds: CardKind[] = ['item', 'promo', 'coupon', 'tier', 'store', 'order', 'mycoupon', 'pcoupon', 'loc', 'group', 'listing', 'job', 'news', 'svc', 'meetup', 'run', 'gorder', 'yp', 'helper']
+export type CardKind = 'item' | 'promo' | 'coupon' | 'tier' | 'store' | 'order' | 'mycoupon' | 'pcoupon' | 'loc' | 'group' | 'listing' | 'job' | 'news' | 'svc' | 'meetup' | 'run' | 'gorder' | 'yp' | 'helper' | 'house'
+export const cardKinds: CardKind[] = ['item', 'promo', 'coupon', 'tier', 'store', 'order', 'mycoupon', 'pcoupon', 'loc', 'group', 'listing', 'job', 'news', 'svc', 'meetup', 'run', 'gorder', 'yp', 'helper', 'house']
 // One card of a message. b is the brand a product or a store is shown as
 // (0: the store's main one), or for a booking card the person (0: anyone);
 // p, kept by the server, the price it was sent with; d the day a booking
@@ -47,7 +48,7 @@ export function readRefs(raw: unknown, max = CARD_MAX): CardRef[] {
     const r: CardRef = { k: c.k, id: Number(c.id) }
     if ((c.k === 'item' || c.k === 'store' || c.k === 'svc') && Number(c.b) > 0) r.b = Number(c.b)
     if (c.k === 'svc' && isDay(c.d)) r.d = c.d
-    if (c.k === 'meetup' && isMeetupCode(c.n)) r.n = c.n
+    if ((c.k === 'meetup' || c.k === 'house') && isMeetupCode(c.n)) r.n = c.n
     if (!out.some(x => cardKey(x) === cardKey(r))) out.push(r)
   }
   return out.slice(0, max)
@@ -68,6 +69,7 @@ export function clipLinkFor(origin: string, card: CardRef, at: { store: string; 
     case 'news': return `${origin}/news/${card.id}`
     case 'meetup': return card.n ? `${origin}/events/${card.n}` : `${origin}/events`
     case 'yp': return `${origin}/directory`
+    case 'house': return card.n ? `${origin}/homes/${card.n}` : `${origin}/homes`
     case 'svc': return `${origin}${at.store}?book=${card.id}${card.b ? '&staff=' + card.b : ''}`
     default: return `${origin}${at.store}`
   }

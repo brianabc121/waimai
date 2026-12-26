@@ -35,6 +35,8 @@ func (s *Server) homesRoutes(api, admin *gin.RouterGroup) {
 	api.DELETE("/customer/homes/:code", w, s.deleteHome)
 	api.POST("/customer/homes/:code/phase", w, s.homePhase)
 	api.POST("/customer/homes/:code/renew", w, s.renewHome)
+	// 同时发到动态 (FY29, homes_feed.go)
+	api.POST("/customer/homes/:code/feed", w, s.homeToFeed)
 
 	admin.GET("/community/homes", s.adminHomes)
 	admin.POST("/community/homes/:id/queue", s.adminHomeQueue)
@@ -206,6 +208,16 @@ func (s *Server) homePhase(c *gin.Context) {
 		return
 	}
 	reply(c, gin.H{"ok": true}, s.App.SetHousePhase(c, cu.ID, homeCode(c), in))
+}
+
+func (s *Server) homeToFeed(c *gin.Context) {
+	cu, ok := s.me(c)
+	var in app.HouseFeedIn
+	if !ok || !bind(c, &in) {
+		return
+	}
+	out, err := s.App.HouseToFeed(c, app.HouseByCustomer(cu.ID), homeCode(c), in)
+	reply(c, out, err)
 }
 
 func (s *Server) renewHome(c *gin.Context) {

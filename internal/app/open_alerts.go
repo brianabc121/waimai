@@ -36,6 +36,14 @@ const (
 	AlertBusy           = "busy"            // the server made the open API wait (§8.5)
 	// a source of the platform's accounts whose licence ends within 14 days (docs/OPS_API_DESIGN.md YY94)
 	AlertOpsSourceEnding = "ops_source_ending"
+	// the accounts paused by the watch, waiting for the back office (YY24)
+	AlertOpsAccountWatch = "ops_account_watch"
+	// a batch with more than 20% (and 5) refused, the day it finished (YY9)
+	AlertOpsJobRefused = "ops_job_refused"
+	// a city with more of the accounts' posts today than it may have
+	AlertOpsCityOver = "ops_city_over"
+	// a revoked key of the platform still tried in the last hour
+	AlertOpsKeyTried = "ops_key_tried"
 )
 
 const (
@@ -256,7 +264,11 @@ func (a *App) openAlertHits(ctx context.Context) ([]alertHit, error) {
 	if len(ending) > 0 {
 		hits = append(hits, alertHit{kind: AlertOpsSourceEnding, facts: map[string]any{"sources": ending}})
 	}
-	return hits, nil
+	ops, err := a.opsAlertHits(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return append(hits, ops...), nil
 }
 
 // ---- telling ----
@@ -516,6 +528,14 @@ func (al OpenAlert) Text() string {
 		return fmt.Sprintf("服务器忙，开放接口在让路：5 分钟内 %d 次请求回了 503 SERVER_BUSY", factInt(f, "refused"))
 	case AlertOpsSourceEnding:
 		return fmt.Sprintf("运营内容的来源授权 14 天内到期：%s。到期后用它的内容自动收起来，要续就到“社区管理 › 冷启动 › 来源”改到期日", strings.Join(factStrs(f, "sources"), "、"))
+	case AlertOpsAccountWatch:
+		return fmt.Sprintf("运营号被举报或拉黑太多，已经自动暂停：%s。看过以后到“社区管理 › 冷启动 › 运营号”恢复，密钥不能自己恢复", strings.Join(factStrs(f, "accounts"), "、"))
+	case AlertOpsJobRefused:
+		return fmt.Sprintf("运营批量任务被拦下的超过两成：%s。多半是来源或内容有问题，看“冷启动 › 批量任务”", strings.Join(factStrs(f, "jobs"), "、"))
+	case AlertOpsCityOver:
+		return fmt.Sprintf("今天运营动态超过城市上限：%s。多半是上限改小了，或者真实动态少了", strings.Join(factStrs(f, "cities"), "、"))
+	case AlertOpsKeyTried:
+		return fmt.Sprintf("已作废的运营密钥 1 小时内还被试：%s。看看是不是还有脚本没换新密钥，或者密钥泄露了", strings.Join(factStrs(f, "keys"), "、"))
 	}
 	return al.Kind
 }
