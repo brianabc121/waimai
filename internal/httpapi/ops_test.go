@@ -248,10 +248,10 @@ func TestOpsPostAPI(t *testing.T) {
 // Batches over the wire: items as JSON or a JSONL file larger than any
 // other write, the same Idempotency-Key the same batch, two at work a key,
 // stopped; the back office reads every key's and sets the key's address.
-func TestOpsJobAPI(t *testing.T) {
-	ctx := context.Background()
-	// the writes of this test one after another: more than two a second
-	if _, err := a.DB.Exec(ctx, `UPDATE community_settings SET ops_rules = '{"write": 50}'`); err != nil {
+// opsFastWrites lets a test's writes come one after another: more than two a second.
+func opsFastWrites(t *testing.T) {
+	t.Helper()
+	if _, err := a.DB.Exec(context.Background(), `UPDATE community_settings SET ops_rules = '{"write": 50}'`); err != nil {
 		t.Fatal(err)
 	}
 	httpSrv.ForgetOpsRules()
@@ -259,6 +259,10 @@ func TestOpsJobAPI(t *testing.T) {
 		_, _ = a.DB.Exec(context.Background(), `UPDATE community_settings SET ops_rules = '{}'`)
 		httpSrv.ForgetOpsRules()
 	})
+}
+
+func TestOpsJobAPI(t *testing.T) {
+	opsFastWrites(t)
 	admin := opsAdminClient(t)
 	me := newClient(t)
 	out := admin.want(201, "", "POST", "/admin/ops/keys", map[string]any{"name": uniq("批量"), "perms": []string{"post"},
@@ -327,4 +331,28 @@ func TestOpsJobAPI(t *testing.T) {
 		t.Fatalf("the address: %v", set)
 	}
 	admin.want(200, "", "GET", fmt.Sprintf("/admin/ops/keys/%d/callbacks", kid), nil)
+}
+
+// Pictures come as the body, larger than a JSON write; a piece of a video
+// needs no Idempotency-Key.
+func TestOpsMediaAPI(t *testing.T) {
+	opsFastWrites(t)
+	admin := opsAdminClient(t)
+	me := newClient(t)
+	out := admin.want(201, "", "POST", "/admin/ops/keys", map[string]any{"name": uniq("图片"), "perms": []string{"post", "accounts"},
+		"allowed_ips": []string{me.ip}, "password": "password1"})
+	kid := int64(out["key"].(map[string]any)["id"].(float64))
+	t.Cleanup(func() {
+		_, _ = a.DB.Exec(context.Background(), `UPDATE ops_keys SET revoked_at = coalesce(revoked_at, now()) WHERE id=$1`, kid)
+	})
+	oc := &opsCall{t: t, ip: me.ip, token: out["token"].(string)}
+	big := bytes.Repeat([]byte{0xFF}, 3<<19) // 1.5 MB: past a JSON body, read whole
+	oc.want(404, "ACCOUNT_NOT_FOUND", "POST", "/photos?as=999999999999", big, "Idempotency-Key", uniq("i"), "Content-Type", "image/png")
+	oc.want(413, "FILE_TOO_LARGE", "POST", "/photos?as=999999999999", bytes.Repeat([]byte{0xFF}, 10<<20+1), "Idempotency-Key", uniq("i"),
+		"Content-Type", "image/png")
+	oc.want(404, "ACCOUNT_NOT_FOUND", "PUT", "/accounts/999999999999/avatar", []byte{0xFF, 0xD8, 0xFF}, "Idempotency-Key", uniq("i"),
+		"Content-Type", "image/jpeg")
+	oc.want(404, "ACCOUNT_NOT_FOUND", "POST", "/videos", map[string]any{"as": 999999999999, "route": "copy"}, "Idempotency-Key", uniq("i"))
+	oc.want(404, "VIDEO_NOT_FOUND", "PUT", "/videos/999999999999/parts/1", []byte("piece"), "Content-Type", "application/octet-stream")
+	oc.want(404, "VIDEO_NOT_FOUND", "GET", "/videos/999999999999", nil)
 }

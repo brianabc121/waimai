@@ -127,6 +127,7 @@ const groups: { g: string; keys: string[] }[] = [
   { g: 'follows', keys: ['follow_day', 'follow_max'] },
   { g: 'posts', keys: ['post_day', 'city_post_day', 'cap_from', 'cap_share', 'cap_info'] },
   { g: 'checks', keys: ['check_first', 'check_share', 'check_day'] },
+  { g: 'videos', keys: ['video_day', 'video_mins', 'render_mins'] },
   { g: 'calls', keys: ['read', 'write', 'running', 'daily'] },
 ]
 const rowOf = (k: string) => opsRuleRows.find(r => r.k === k)!

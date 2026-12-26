@@ -102,6 +102,8 @@ type OpsPostIn struct {
 	Ref       string     `json:"ref"`
 	PublishAt *time.Time `json:"publish_at"`
 	Anyway    bool       `json:"anyway"`
+	// Media: up to 9 pictures, or one video (YY35, YY43, YY44; ops_media.go)
+	Media []OpsMediaIn `json:"media"`
 }
 
 // opsTopics: an account's post is under 全部, or 新店; never 晒单, 求推荐 or 优惠 (YY37, YY96)
@@ -148,6 +150,9 @@ func (in *OpsPostIn) clean(now time.Time) error {
 	}
 	if in.Kind != opsKindInfo && in.Kind != opsKindLife {
 		return OpenFieldError("kind", "info or life")
+	}
+	if err := in.cleanMedia(); err != nil {
+		return err
 	}
 	in.Ref = strings.TrimSpace(in.Ref)
 	if utf8.RuneCountInString(in.Ref) > 100 {
@@ -239,6 +244,8 @@ type opsPostHook struct {
 	url     string
 	// jobID: the batch that writes it
 	jobID int64
+	// photos: its pictures, compared with the plaza's of the year (YY42)
+	photos []string
 	// check: why a person looks at it before it is out (YY23), worked out in room
 	check string
 }
@@ -273,6 +280,9 @@ func (h *opsPostHook) room(ctx context.Context, tx pgx.Tx, body string) error {
 		return errOpsInfoOnly
 	}
 	if err := opsSeen(ctx, tx, h.url, sameKey(body, postSameLeast), 0); err != nil {
+		return err
+	}
+	if err := opsSamePhoto(ctx, tx, h.photos); err != nil {
 		return err
 	}
 	// a batch's first ones and one in so many after; a key's first single ones of the day
@@ -439,6 +449,9 @@ func (a *App) opsCreatePost(ctx context.Context, key *OpsKey, in OpsPostIn, jobI
 	for _, c := range in.Cards {
 		cin.NewsID = c.ID
 	}
+	if cin.Photos, cin.Video, h.photos, err = a.opsMedia(ctx, h, in.Media, true); err != nil {
+		return nil, err
+	}
 	saved, err := a.CreateCustomerPost(ctx, h.account.ID, cin, "")
 	if err != nil {
 		return nil, err
@@ -460,7 +473,13 @@ func (a *App) opsCheckPost(ctx context.Context, key *OpsKey, in OpsPostIn) error
 	for _, c := range in.Cards {
 		cin.NewsID = c.ID
 	}
+	if cin.Photos, cin.Video, h.photos, err = a.opsMedia(ctx, h, in.Media, false); err != nil {
+		return err
+	}
 	if err := cin.clean(); err != nil {
+		return err
+	}
+	if err := opsSamePhoto(ctx, a.DB, h.photos); err != nil {
 		return err
 	}
 	chk, err := a.checkText(ctx, in.Body, false)
