@@ -8,10 +8,12 @@ import { del, get, put } from './api'
 import { customer } from './customer'
 import { forgetLocal, type MemField, type NoteMemory } from './noteMemory'
 import './noteMemoryStrings'
+import { oneList } from './retry'
 
 export const customerMemory = ref<NoteMemory | null>(null)
 let readFor = '' // the account the list is of
 let stale = true
+const turns = oneList()
 
 // The list is one account's. Signed out, or another account signed in, it
 // is gone at once: on a shared device the next customer saw the phrases the
@@ -30,10 +32,11 @@ export async function loadCustomerMemory(force = false) {
   if (!force && !stale && readFor === customer.phone) return
   const who = customer.phone
   try {
-    const list = await get<NoteMemory>('/customer/note-memory')
-    if (!customer.verified || customer.phone !== who) return // signed out, or someone else, while it was read
-    customerMemory.value = list
-    readFor = who; stale = false
+    await turns.read(() => get<NoteMemory>('/customer/note-memory'), list => {
+      if (!customer.verified || customer.phone !== who) return // signed out, or someone else, while it was read
+      customerMemory.value = list
+      readFor = who; stale = false
+    })
   } catch { /* the note works without it */ }
 }
 
@@ -45,11 +48,13 @@ export function customerMemoryStale() { stale = true }
 // phrases of the one before under their own note (review d70f746 F02…-8).
 async function changed(ask: () => Promise<NoteMemory>): Promise<boolean> {
   const who = customer.phone
-  const list = await ask()
-  if (!customer.verified || customer.phone !== who) return false
-  customerMemory.value = list
-  readFor = who
-  return true
+  const same = () => customer.verified && customer.phone === who
+  await turns.change(() => same() ? ask() : Promise.reject(new Error('another account')), list => {
+    if (!same()) return
+    customerMemory.value = list
+    readFor = who
+  })
+  return same()
 }
 
 export async function forgetCustomerNote(field: MemField, text: string) {
