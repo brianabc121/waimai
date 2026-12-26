@@ -50,6 +50,18 @@ async function login(page, user) {
 }
 const boxOf = async (page, sel) => page.locator(sel).first().boundingBox()
 const overlaps = (a, b) => !!a && !!b && a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height
+// the staff's tips as the server keeps them, once ok says they are all there:
+// the browser tells the server how a tip ended without waiting for it
+// (tips.ts report), so a read just after a click can come before it
+async function helpMeWhen(page, ok) {
+  let mine
+  for (let i = 0; i < 25; i++) {
+    mine = await (await page.request.fetch(BASE + '/api/v1/help/me', { headers: { 'X-Requested-With': 'waimai-web', 'X-Session': 'staff' } })).json()
+    if (ok(mine)) break
+    await page.waitForTimeout(200)
+  }
+  return mine
+}
 
 // ---- the platform turns it on for every side ----
 const admin = await open({ width: 1280, height: 900 })
@@ -425,8 +437,9 @@ try {
   const url = pet.url()
   await pet.click(tid('helper-bubble-go'))
   await pet.waitForFunction(u => location.href !== u || !!document.querySelector('.hs-ring'), url, { timeout: 8000 })
-  const mine = await (await pet.request.fetch(BASE + '/api/v1/help/me', { headers: { 'X-Requested-With': 'waimai-web', 'X-Session': 'staff' } })).json()
-  expect(mine.intro_done && mine.seen[first]?.outcome === 'ok' && mine.seen[second]?.outcome === 'clicked' && mine.tips_today >= 2, `kept on the server: ${JSON.stringify(mine.seen)}`)
+  const keptAll = m => m.intro_done && m.seen[first]?.outcome === 'ok' && m.seen[second]?.outcome === 'clicked' && m.tips_today >= 2
+  const mine = await helpMeWhen(pet, keptAll)
+  expect(keptAll(mine), `kept on the server: ${JSON.stringify(mine.seen)}`)
   step(`the hello, then a tip of the page (${first}) heard with 知道了, the next (${second}) leads there; kept on the server`)
 
   // opening and closing menu groups is looking for something (ZS29): 找什么？问我
@@ -445,8 +458,9 @@ try {
     await shot(pet, 'fh6-news')
   }
   await pet.keyboard.press('Escape')
-  const after = await (await pet.request.fetch(BASE + '/api/v1/help/me', { headers: { 'X-Requested-With': 'waimai-web', 'X-Session': 'staff' } })).json()
-  expect(after.seen['t.any.stuck']?.outcome === 'clicked' && (!isNew || after.seen['t.m.news.meetups']?.outcome === 'ok'), `stuck and news kept: ${JSON.stringify(after.seen)}`)
+  const stuckKept = m => m.seen['t.any.stuck']?.outcome === 'clicked' && (!isNew || m.seen['t.m.news.meetups']?.outcome === 'ok')
+  const after = await helpMeWhen(pet, stuckKept)
+  expect(stuckKept(after), `stuck and news kept: ${JSON.stringify(after.seen)}`)
   step('three menu groups in a few seconds: 找什么？问我 opens the panel, with 新功能 in it')
   await pet.goto(BASE + '/merchant/menu')
   await pet.waitForSelector(tid('helper-fab'))

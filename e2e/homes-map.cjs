@@ -27,6 +27,18 @@ const MAKATI = { latitude: 14.5547, longitude: 121.0244 }
 const TOWER = { latitude: 14.5652, longitude: 121.0362 }
 async function open(viewport = { width: 390, height: 844 }, geolocation = MAKATI) {
   const ctx = await browser.newContext({ viewport, locale: 'zh-CN', timezoneId: 'Asia/Manila', deviceScaleFactor: 2, geolocation, permissions: ['geolocation'] })
+  // the pages people browse allow about 120 reads a minute from one address
+  // (internal/httpapi mallLimit), and the scripts of the group before this one
+  // read from the same: a read turned away with 429 waits and goes again,
+  // as a person would try again, rather than the list staying as it was
+  await ctx.route(u => /^\/api\/v1\/(homes|mall)\//.test(u.pathname), async route => {
+    if (route.request().method() !== 'GET') return route.fallback()
+    for (let i = 0; ; i++) {
+      const res = await route.fetch()
+      if (res.status() !== 429 || i >= 20) return route.fulfill({ response: res })
+      await new Promise(r => setTimeout(r, 3000))
+    }
+  })
   const page = await ctx.newPage()
   page.on('pageerror', e => errors.push(`pageerror: ${e.message}`))
   page.on('console', m => { if (m.type() === 'error' && !/favicon|Failed to load resource/.test(m.text())) errors.push(`console: ${m.text()}`) })
