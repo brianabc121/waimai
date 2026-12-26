@@ -94,8 +94,9 @@ func defaultYpRules() YpRules {
 			"减肥药", "处方药", "枪支", "管制刀具", "查人", "查开房", "黑客"},
 		HeldWords: []string{"先付定金", "先交定金", "付定金", "押金", "先转账", "预付", "保下签", "包下签", "下签", "返现",
 			"加我领", "推荐送", "推荐有礼", "好评返现", "点赞领", "点赞送"},
+		// words that offer a home; a layout alone (两房一厅) is not one: movers and cleaners say it too
 		HomesWords: []string{"房屋出租", "房间出租", "单间出租", "整套出租", "整租", "合租", "招租", "转租", "床位出租", "求租",
-			"一房一厅", "两房一厅", "房子出售", "房屋出售", "卖房", "room for rent", "unit for rent", "condo for rent", "condo for sale",
+			"房子出售", "房屋出售", "卖房", "room for rent", "unit for rent", "condo for rent", "condo for sale",
 			"house for rent", "house for sale", "bedspace", "for lease"},
 	}
 }

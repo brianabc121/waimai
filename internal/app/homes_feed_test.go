@@ -188,4 +188,9 @@ func TestYpHomesWords(t *testing.T) {
 		in.Category, in.Name, in.Intro = "real-estate", "ABC Realty "+wordOf("w", 4), "房屋出租、出售，带看房"
 	})
 	noErr(t, err)
+	// a layout alone offers no home: a mover says 两房一厅 too
+	_, err = c.ypShop(t, old(t), func(in *app.YpIn) {
+		in.Name, in.Tagline = "林记搬家 "+wordOf("w", 4), "两房一厅半天搬完"
+	})
+	noErr(t, err)
 }
