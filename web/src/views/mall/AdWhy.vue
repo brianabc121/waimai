@@ -4,7 +4,7 @@
 // ranked and what they are not; and reporting the ad (§11, §18.6 point 2),
 // from the card's own token, signed in or not. A sheet from the bottom on
 // a phone, a box in the middle from a tablet up. StoreCard, the in-store
-// services list, and the plaza's homes, directory and 二手 (AdMark,
+// services list, and the plaza's homes, directory, 二手 and jobs (AdMark,
 // docs/LISTING_ADS_DESIGN.md TG71: who pays for it, why it fits; a person's
 // own 推一推 is reported as the listing itself, on its page, §20.4).
 import { computed, ref } from 'vue'
@@ -53,6 +53,11 @@ extend({
   'tg.ad.why_market_3': ['广告不超过两成（搜索时三成），同一个人一页最多一条，其他闲置照“附近”排。', 'Ads are at most one in five (three in ten in a search), one per person on a page; the other listings keep their order by distance.'],
   'tg.ad.why_market_4': ['卖家评价和价钱不能花钱买，点进去和自己找进来的一样。', 'Reviews and prices cannot be bought; the listing is the same as when you find it yourself.'],
   'tg.ad.rp.listing': ['个人推的广告，请到信息页里举报这条信息。', 'For an ad a person paid for, report the listing itself on its page.'],
+  // a job (docs/LISTING_ADS_DESIGN.md §20.7)
+  'tg.ad.why_jobs_2': ['给你看是因为它在这个城市圈里，也符合你搜的和选的条件。广告按出价和信息质量（写得全不全、投递有没有及时看、点的人多不多、离你多远）排，不按你的个人资料投。',
+    'You see it because it is in this city and fits what you searched and chose. Ads are ranked by the bid and how good the job post is (how complete, whether applications are opened in time, whether people tap it, how far it is); nothing about you is used.'],
+  'tg.ad.why_jobs_3': ['广告不超过两成（搜索时三成），同一个招聘方一页最多一条，其他职位照“附近”排。', 'Ads are at most one in five (three in ten in a search), one per employer on a page; the other jobs keep their order by distance.'],
+  'tg.ad.why_jobs_4': ['认证和评分不能花钱买，投递和自己找进来的一样。', 'Checks and ratings cannot be bought; applying is the same as when you find the job yourself.'],
 })
 
 // reporting an ad's card (§11, §18.6 point 2): what is wrong with it; the
@@ -81,6 +86,7 @@ const lines = computed(() => {
   if (k?.startsWith('homes_')) return [by, t('tg.ad.why_home_2'), t('tg.ad.why_home_3'), t('tg.ad.why_home_4')]
   if (k === 'yp') return [by, t('tg.ad.why_yp_2'), t('tg.ad.why_yp_3'), t('tg.ad.why_yp_4')]
   if (k === 'market') return [by, t('tg.ad.why_market_2'), t('tg.ad.why_market_3'), t('tg.ad.why_market_4')]
+  if (k === 'jobs') return [by, t('tg.ad.why_jobs_2'), t('tg.ad.why_jobs_3'), t('tg.ad.why_jobs_4')]
   if (k === 'search') return [t('tg.ad.why_search', { w: props.ad.term ?? '' }), t('tg.ad.why_2_search'), t('tg.ad.why_3_search'), t('tg.ad.why_4')]
   if (k === 'services') return [t('tg.ad.why_services'), t('tg.ad.why_2_services'), t('tg.ad.why_3_services'), t('tg.ad.why_4')]
   return [t('tg.ad.why_1'), t('tg.ad.why_2'), t('tg.ad.why_3'), t('tg.ad.why_4')]

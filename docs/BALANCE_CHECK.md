@@ -63,6 +63,7 @@ make balance-check      # = make pricing-check + 余额接口测试
 | 推广金第三批下之三：总部品牌的计划 | `internal/app/balance_check_test.go`（`TestBalanceSampleTgChain`）、`tg_chain_test.go`（`TestTgChainPlan`）、`internal/httpapi/tg_hq_test.go`（`TestTgHQOverHTTP`） | 第 4 节 B-S98 逐分相等；不加凭证种类、不加账户：总部计划的点击记在各分店，整点和门店的一样合成商户那一本推广金的一张 `tg_charge`（键 `tg_charge:商户:币种:小时`，一小时一张，不按门店拆）；总部申诉同意走同一条 `tg_click_back`；总部的充值、退回申请就是商户那一本（只有总部老板能做），平台管理员进总部只读；门店页看不到总部计划的点击，推广金余额两边一样 |
 | 个人推广金（广场竞价推广第二批上①）：充值、撤销、退回 | `internal/app/balance_check_test.go`（`TestBalanceSampleTgcTopups`、`TestBalanceSampleTgShotOnce`）、`tgc_wallet_test.go`（`TestTgcRefusals`、`TestTgcCloseAccount`、`TestTgcCheckCatches`）、`internal/httpapi/tgc_test.go`（`TestTgcWalletOverHTTP`） | 第 4 节 B-S103、B-S102 逐分相等（每张凭证、个人推广金的四个账户、商家推广金不动）；提交、撤回、驳回、申请退回都不记账，平台确认、退回转出去以后才记；确认的金额可以和提交的不一样（必写原因）；撤销必写原因；一次 ₱100.00–₱5,000.00（`TGC_TOPUP_LIMIT`），存的加等着确认的最多 ₱20,000.00（`TGC_CAP`，告诉还能充多少）；付款的账户必填、存成密文，平台看一次记一行操作记录；一张截图在服务费付款、商家推广金、个人推广金里加起来只能用一次，**个人传的按图片内容比**（同一张图重新上传也拦，`TG_SHOT_USED`）；退回不超过可用的（`TG_SHORT`），一种币种同时只能等一笔（`TG_REFUND_WAITING`），退回记着最近一次确认的充值和它付款账户的末四位；同一个键再按一次不重记；有个人推广金、等着确认的充值或等着的退回不能注销账号；直接改坏（确认了没记账、退回到别的账户、个人和商家用同一张截图），W83 查得出来；接口：只有本人看得到、提交和撤回（没验证手机 403、别人的截图 404），提交、确认、退回都要幂等键，付款的账户不在回答里，平台接口没有平台登录 401；最后都 `walletClean` |
 | 推一推（广场竞价推广第二批上②）：点击费、退回无效点击和申诉、禁投 | `internal/app/balance_check_test.go`（`TestBalanceSampleTgcBoost`、`TestBalanceSampleTgcSpentStays`）、`tg_boost_test.go`（`TestTgBoostMarket`、`TestTgBoostHome`、`TestTgBoostShort`、`TestTgBoostRefusals`、`TestTgcClicksCheckCatches`）、`internal/httpapi/tgc_test.go`（`TestTgBoostsOverHTTP`） | 第 4 节 B-S99、B-S101 逐分相等（每张凭证、个人推广金的四个账户）；收费点击当时不记账，整点一张 `tgc_charge`，没记账的点击从“能花的”里先减掉；一天收到每天最多就停到第二天（TG-S21），一共不超过每天最多 × 天数；能花的不够一次出价就不参加竞价、不出广告、发一次平台消息（TG-S24）；本人自己点、同一个人 24 小时内再点同一条不收钱；申诉同意 = 退回那次点击（`tgc_click_back`），同一次点击只能申诉一次；申请退回个人推广金时所有推一推停下、不能新开；禁投时所有推一推停下，以前展示出去的广告卡点了也不收钱，个人推广金不动；花掉的撤销不了（`TG_REVOKE_SHORT`）；直接改坏（一天记的和点击对不上、点击的“之前收的”不对、记了账的点击从凭证上拿下来），W81、W82 查得出来；接口：只有本人看得到自己的推一推和点击，平台的列表、暂停、禁投、退回点击、申诉、二手分类只有管理员能用，开推一推要 `Idempotency-Key` |
+| 招聘的广告（广场竞价推广第三批上）：门店的招聘计划、个人推一推职位 | `internal/app/balance_check_test.go`（`TestBalanceSampleTgJobs`）、`tg_jobs_test.go`（`TestTgJobsList`） | 第 4 节 B-S104 逐分相等；不加凭证种类、不加账户：门店招聘的收费点击挂在商户那一本推广金的整点 `tg_charge` 上（和商城、房屋、黄页合成一张），个人的挂在本人的整点 `tgc_charge` 上；两本账之间没有凭证（W84）；本人自己点、同一个人 24 小时内再点不收钱 |
 | 平台服务费第三批：欠费停用 | `internal/app/balance_check_test.go`（`TestBalanceSampleFeeLock`）、`platform_fee_lock_test.go`、`platform_fee_alert_test.go`、`internal/httpapi/platform_fee_gate_internal_test.go`、`platform_fee_lock_test.go` | 第 4 节 B-S78、B-S88 逐分相等（每张凭证、每一步欠多少、哪一步提醒、停用、恢复；B-S88 在 `review_r12_b1_fees_test.go` 的 `TestBalanceSampleFeePaySentBeforeStopped`）；停用、放行、恢复都不记凭证，五个账户照旧相加 = 0；付一部分、减免一部分不恢复，付清和全部减免恢复；没设上限不停用、调低上限给 3 天、调高上限恢复、拖满天数停用（`TestPlatformFeeLimitAndStanding`）；正式站建平台管理员时写上限的初始值，那一刻已经欠到上限的不当场停用、给 3 天，已经有上限的站不动，不记凭证（`TestPlatformFeeLimitsBegin`，#653）；状态和账对不上、停用期间有新订单能被 W69 抓到（`TestPlatformFeeLockChecks`）；每一条写路由要么登记放行要么被拦（`TestFeeGateRoutes`、`TestPlatformFeeLockOverHTTP`）；停用和待确认的付款告诉平台、只说一次（`TestPlatformFeeTellsThePlatform`） |
 | 平台服务费第四批：收尾（总部付款、导出） | `internal/app/balance_check_test.go`（`TestBalanceSampleFeeHeadOffice`）、`platform_fee_hq_test.go`、`internal/httpapi/platform_fee_hq_test.go` | 第 4 节 B-S79 逐分相等（两家门店各一单记在商户的一本账上，总部提交、平台确认，3 张凭证、每一步欠多少）；不加账户、不加凭证种类、不改记账：总部的付款走门店那一个函数（`SubmitFeePayment`），到账才记（W65）；只管得到一部分门店的总部角色读不到别的门店订单的服务费行，付款和平台改动的行都读得到；总部的非老板、平台只读、别的商户提交不了付款；停用期间总部的付款接口照常开；导出的 Excel 读的是页面读的同一份明细，金额不重新算 |
 | 商家拼单（不成团、取消拼单） | `internal/app/balance_check_test.go`（`TestBalanceSampleGroupRun`）、`group_runs_test.go`（`TestGroupRunCancel`） | 第 4 节 B-S80 逐分相等：余额付的单下单记 `spend`、不成团拒单记 `return`，C 的余额 300.00 → 110.00 → 300.00；没用余额的单不记凭证；拼单不加新凭证种类；每步 `checked`、`walletClean` |
@@ -2104,6 +2105,20 @@ B-S96 先被另一个线程用了，这里接着用 B-S97。出价 3.00，每日
 - 店铺的账：`store_refund` −300.00 + `store_sales` +300.00 = 0 = 顾客手里的余额 0 取负。
 - 换一种情况：另一节课 3 个名额都约满了，Dan 在候补第一位；Bea（也有退款余额 300.00）开课前在活动页退出：订单照约课取消，没收过钱，**没有凭证**（这家店的凭证张数前后一样），Bea 的余额一直是 **300.00**；活动报名 3 → 2，Dan 自动补上、这时才建单（800.00，那一刻的价钱，不收钱），又是 3 / 3。
 - 活动不加任何凭证种类，也没有金额：活动页上的“₱800”是从课程读的，页面不加减。每一步订单 `checked`，结账以后和退出以后都跑全账本检查（`walletClean`）。
+
+### B-S104 招聘的点击：门店的和商城的合成一张 `tg_charge`，个人的记在自己那本（`TestBalanceSampleTgJobs`，凭证 `tg_pay`、`tg_charge`、`tgc_pay`、`tgc_charge`，规则 W73、W74、W80、W81、W84；docs/LISTING_ADS_DESIGN.md 第 8、20.7 节）
+
+好味餐厅的商城计划出价 5.00、招聘计划出价 3.00；李太太推一推她的育儿阿姨（每天最多 20.00、3 天、出价 2.50）。同一个小时里：
+
+| 步骤 | 凭证 | 好味 `tg_balance` | 好味 `tg_spent` | 李太太 `tgc_balance` | 李太太 `tgc_spent` |
+|---|---|---|---|---|---|
+| 平台记好味一笔收款 500.00；李太太转账 200.00 确认 | `tg_pay`、`tgc_pay` | **500.00** | 0 | **200.00** | 0 |
+| 好味：商城 3.10 + 2.85 = **5.95**，招聘 2.10 × 3 = **6.30**；李太太的职位 1.00 × 2 = **2.00**，还没到整点 | 无 | 500.00 | 0 | 200.00 | 0 |
+| 整点：好味**一张**，5.95 + 6.30 = **12.25**，备注“5 次点击”；李太太一张 **2.00**，备注“2 次点击” | `tg_charge`、`tgc_charge` | 500.00 − 12.25 = **487.75** | **12.25** | 200.00 − 2.00 = **198.00** | **2.00** |
+
+- 好味的推广金：487.75 − 500.00 + 12.25 = **0**（W73）；点击记录：商城 **5.95**、招聘 **6.30**，5 次挂在同一张凭证上，12.25 = 凭证金额（W74）
+- 李太太的个人推广金：198.00 − 200.00 + 2.00 = **0**（W80）；2 次挂在她那张 `tgc_charge` 上（W81）
+- 好味的凭证没动李太太的账户，李太太的也没动好味的（W84）
 
 ## 5. 运行时的保护（不靠测试也成立的）
 

@@ -18,7 +18,7 @@ extend({
   'ad.tgcb.boosts_hint': ['平台只能暂停一个推一推（写原因，本人收到消息），不能替人开、改或者充钱；禁投一个人在“禁投”里。',
     'The platform may only pause a 推一推 (with why; the person is told), never start or change one or put money in; barring a person is under Barred.'],
   'ad.tgcb.st.on': ['推广中', 'On'], 'ad.tgcb.st.stopped': ['已停', 'Stopped'], 'ad.tgcb.st.ended': ['推完了', 'Ended'],
-  'ad.tgcb.ch.homes': ['房屋', 'Homes'], 'ad.tgcb.ch.yp': ['黄页', 'Directory'], 'ad.tgcb.ch.market': ['二手', 'Second-hand'],
+  'ad.tgcb.ch.homes': ['房屋', 'Homes'], 'ad.tgcb.ch.yp': ['黄页', 'Directory'], 'ad.tgcb.ch.market': ['二手', 'Second-hand'], 'ad.tgcb.ch.jobs': ['招聘', 'Jobs'],
   'ad.tgcb.c.who': ['顾客', 'Customer'], 'ad.tgcb.c.what': ['推的什么', 'Promoting'], 'ad.tgcb.c.plan': ['每天最多 · 天数 · 出价', 'A day · days · bid'],
   'ad.tgcb.c.got': ['今天 / 一共 · 点击 · 曝光', 'Today / in all · clicks · shown'], 'ad.tgcb.c.state': ['状态', 'State'],
   'ad.tgcb.stopped_by': ['{b}：{s}', '{b}: {s}'], 'ad.tgcb.by.self': ['本人停的', 'Stopped by them'], 'ad.tgcb.by.platform': ['平台停的', 'Stopped by the platform'],

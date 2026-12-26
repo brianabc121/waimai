@@ -507,14 +507,15 @@ type TgcClickList struct {
 	More   bool       `json:"more"`
 }
 
-const tgcClickCols = `k.id, k.boost_id, k.channel, k.kind, COALESCE(h.title, y.name, m.title, ''), k.currency, k.slot, k.bid, k.q_e, k.q_c, k.q_r,
+const tgcClickCols = `k.id, k.boost_id, k.channel, k.kind, COALESCE(h.title, y.name, m.title, j.title, ''), k.currency, k.slot, k.bid, k.q_e, k.q_c, k.q_r,
 	k.quality, k.next_score, k.floor, k.price, k.charged, k.reason, k.journal_id IS NOT NULL, k.backed_at, k.back_note, k.day::text, k.created_at,
 	a.id, a.status, a.note, a.answer, a.created_at, a.decided_at, k.customer_id, COALESCE(k.viewer, ''), k.net`
 
 const tgcClickFrom = ` FROM tgc_clicks k LEFT JOIN tgc_appeals a ON a.click_id = k.id
 	LEFT JOIN house_listings h ON k.target_kind = 'house' AND h.id = k.target_id
 	LEFT JOIN yp_entries y ON k.target_kind = 'yp' AND y.id = k.target_id
-	LEFT JOIN market_listings m ON k.target_kind = 'market' AND m.id = k.target_id`
+	LEFT JOIN market_listings m ON k.target_kind = 'market' AND m.id = k.target_id
+	LEFT JOIN hire_posts j ON k.target_kind = 'job' AND j.id = k.target_id`
 
 func scanTgcClick(r pgx.Row, platform bool) (TgcClick, error) {
 	var c TgcClick

@@ -1,5 +1,5 @@
 // A person's own ads (docs/LISTING_ADS_DESIGN.md §7.2, §8.2, §9.2, 效果图 04):
-// 推一推 on a home, a directory entry or a thing for sale of theirs, and the
+// 推一推 on a home, a directory entry, a thing for sale or a job of theirs, and the
 // 个人推广金 it is paid from. What the pages ask the server and their words;
 // nothing here works out a price (the server's TgBoostOffer and the clicks
 // it charged say what is what). Texts are [zh, en], the prefix is tb.; the
@@ -8,7 +8,7 @@ import { ApiError, get, newKey, post, put } from './api'
 import { sendFile } from './directUpload'
 import { extend, money, t } from './i18n'
 
-export type BoostKind = 'house' | 'yp' | 'market'
+export type BoostKind = 'house' | 'yp' | 'market' | 'job'
 export interface TgcWallet { currency: string; available: number; balance: number; pending: number; paid_in: number; spent: number; paid_back: number }
 export interface TgcLine { journal_id: number; kind: string; amount: number; after: number; note: string; at: string; of: number }
 export interface TgcTopup {
@@ -67,7 +67,7 @@ export const myClicks = (boost = 0, before = 0) =>
   get<{ clicks: TgcClick[]; more: boolean }>(`${C}/clicks?` + new URLSearchParams({ ...(boost ? { boost_id: String(boost) } : {}), ...(before ? { before: String(before) } : {}) }))
 export const appealClick = (id: number, note: string) => post<{ click: TgcClick }>(`${C}/clicks/${id}/appeal`, { note }, { 'Idempotency-Key': newKey() })
 
-// the page of 推一推 for a listing, from 我的闲置 / 我的房源 / 我的黄页
+// the page of 推一推 for a listing, from 我的闲置 / 我的房源 / 我的黄页 / 我的招聘
 export const boostTo = (kind: BoostKind, ref: string | number) => `/me/promote/boost?kind=${kind}&ref=${encodeURIComponent(String(ref))}`
 export const boostKey = (kind: string, ref: string | number) => `${kind}:${ref}`
 // the 推一推 on now, by listing: for the lists of one's own listings
@@ -112,14 +112,14 @@ extend({
   'tb.topup': ['充值', 'Top up'],
   'tb.refund': ['申请退回', 'Ask for it back'],
   'tb.t.boosts': ['推一推', 'Promotions'], 'tb.t.lines': ['记录', 'Records'], 'tb.t.clicks': ['点击明细', 'Clicks'], 'tb.t.rules': ['规则', 'Rules'],
-  'tb.none': ['还没有推过。到“我的闲置”“我的房源”“我的黄页”点“推一推”。', 'Nothing promoted yet. Tap “Promote” in My listings, My homes or My directory.'],
-  'tb.go_listings': ['我的闲置', 'My listings'], 'tb.go_homes': ['我的房源', 'My homes'], 'tb.go_yp': ['我的黄页', 'My directory'],
+  'tb.none': ['还没有推过。到“我的闲置”“我的房源”“我的黄页”“我的招聘”点“推一推”。', 'Nothing promoted yet. Tap “Promote” in My listings, My homes, My directory or My hiring.'],
+  'tb.go_listings': ['我的闲置', 'My listings'], 'tb.go_homes': ['我的房源', 'My homes'], 'tb.go_yp': ['我的黄页', 'My directory'], 'tb.go_hiring': ['我的招聘', 'My hiring'],
   'tb.st.on': ['推广中', 'On'], 'tb.st.stopped': ['已停', 'Stopped'], 'tb.st.ended': ['推完了', 'Ended'],
   'tb.on_line': ['推广中 · 还剩 {n} 天 · 今天 {v} / {d}', 'On · {n} days left · today {v} / {d}'],
   'tb.stats': ['曝光 {s} · 点击 {c} · 花了 {v}', '{s} views · {c} clicks · {v} spent'],
   'tb.per': ['每天最多 {d} × {n} 天 · 出价 {b}', 'Up to {d} a day × {n} days · bid {b}'],
   'tb.stopped_by': ['平台暂停：{s}', 'Paused by the platform: {s}'],
-  'tb.ch.homes': ['房屋', 'Homes'], 'tb.ch.yp': ['黄页', 'Directory'], 'tb.ch.market': ['二手', 'Second-hand'],
+  'tb.ch.homes': ['房屋', 'Homes'], 'tb.ch.yp': ['黄页', 'Directory'], 'tb.ch.market': ['二手', 'Second-hand'], 'tb.ch.jobs': ['招聘', 'Jobs'],
   'tb.l.tgc_pay': ['充值', 'Top-up'], 'tb.l.tgc_pay_revoke': ['平台撤销充值', 'Top-up revoked by the platform'], 'tb.l.tgc_refund': ['退回', 'Paid back'],
   'tb.l.tgc_refund_revoke': ['平台撤销退回', 'Pay-back revoked by the platform'], 'tb.l.tgc_charge': ['点击费', 'Clicks'], 'tb.l.tgc_click_back': ['无效点击退回', 'Click given back'],
   'tb.after': ['余 {v}', 'Left {v}'],
@@ -146,7 +146,7 @@ extend({
   'tb.ck.appeal': ['申诉', 'Appeal'],
   'tb.ck.appeal_ask': ['为什么这次点击不该收钱？（30 天内能申诉一次）', 'Why should this click not be charged? (once, within 30 days)'],
   'tb.ck.ap.asked': ['申诉中', 'Appealed'], 'tb.ck.ap.backed': ['申诉通过，已退回', 'Appeal granted, given back'], 'tb.ck.ap.refused': ['申诉驳回：{s}', 'Appeal turned down: {s}'],
-  'tb.rules_1': ['广告只出现在房屋“最新”、黄页“离我近”和搜索、二手“附近”和搜索里，每页不超过两成（搜索三成），一个人一页最多一条。', 'Ads appear only in homes by newest, the directory by distance and its search, and second-hand nearby and its search; at most one in five on a page (three in ten in a search), one per person.'],
+  'tb.rules_1': ['广告只出现在房屋“最新”、黄页“离我近”和搜索、二手和招聘的“附近”和搜索里，每页不超过两成（搜索三成），一个人一页最多一条。', 'Ads appear only in homes by newest, the directory by distance and its search, and second-hand and jobs nearby and their search; at most one in five on a page (three in ten in a search), one per person.'],
   'tb.rules_2': ['排名分 = 出价 × 质量分；质量分看信息完整度、点的人多不多、离看的人多远。完整度不到 40 分不能推。', 'Rank = bid × quality; quality is how complete the post is, how often people tap it and how far it is. Under 40 points complete it cannot be promoted.'],
   'tb.rules_3': ['点了才收钱，每次只扣刚好赢过下一名的钱，不超过你的出价；一天不超过每天最多，一共不超过每天 × 天数。', 'You pay only for clicks, just enough to beat the next one and never more than your bid; never more than the day’s most, nor the days × that in all.'],
   'tb.rules_4': ['自己点的、同一个人 24 小时内再点、点得太快或太多的不收钱；收了的 30 天内能申诉一次。', 'Your own clicks, the same person within 24 hours, and clicks too fast or too many are free; a charged click can be appealed once within 30 days.'],
@@ -212,6 +212,7 @@ extend({
   'tb.why.complete': ['完整度不到 40 分', 'less than 40 points complete'], 'tb.why.new_account': ['账号注册不满 7 天', 'your account is less than 7 days old'],
   'tb.why.struck': ['30 天内被平台处理过', 'the platform acted on your account in the last 30 days'], 'tb.why.blocked': ['平台禁止你投广告', 'the platform barred you from ads'],
   'tb.why.channel_off': ['这里还没开推广', 'promotion is not open here yet'],
+  'tb.why.filled': ['已经招满或停止招人', 'filled, or no longer hiring'], 'tb.why.hire_off': ['平台暂停了你发招聘', 'the platform has stopped you posting jobs'],
   // what a listing lacks (TG84)
   'tb.m.photos': ['多传照片', 'More photos'], 'tb.m.video': ['视频', 'A video'], 'tb.m.layout': ['楼层', 'The floor'],
   'tb.m.fees': ['入住先付和每项费用', 'What is paid up front and each fee'], 'tb.m.unsaid': ['“签之前要知道的”', '“Before you sign”'],
@@ -221,6 +222,9 @@ extend({
   'tb.m.recs': ['推荐 5 个以上', '5 recommendations or more'], 'tb.m.marked': ['平台核实', 'Checked by the platform'],
   'tb.m.condition': ['成色', 'Condition'], 'tb.m.handover': ['见面点或能送', 'A place to meet, or delivery'],
   'tb.m.bought': ['原价或购买时间', 'The original price or when it was bought'], 'tb.m.reviews': ['买家好评', 'Good reviews from buyers'],
+  'tb.m.pay': ['工资写清楚', 'The pay written out'], 'tb.m.shifts': ['上班时间', 'Working hours'], 'tb.m.place': ['上班地点', 'Where the work is'],
+  'tb.m.duties': ['工作内容 30 字以上', 'Duties of 30 characters or more'], 'tb.m.perks': ['福利或包吃住', 'Perks, or meals and a bed'],
+  'tb.m.workplace': ['工作环境照片', 'A photo of the workplace'], 'tb.m.replies': ['一半以上的投递 48 小时内看过', 'Half the applications or more opened within 48 hours'],
   // the top-up (TG94)
   'tb.p.title': ['充值个人推广金', 'Top up promotion credit'],
   'tb.p.step1': ['① 转到平台的收款账户', '① Send to the platform’s account'],

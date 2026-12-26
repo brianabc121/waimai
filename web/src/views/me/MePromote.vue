@@ -104,7 +104,7 @@ const chName = (ch: string) => t('tb.ch.' + ch)
         <div v-if="!boosts" class="muted">{{ t('loading') }}</div>
         <div v-else-if="!boosts.length" class="card empty" data-testid="tb-boosts-none">{{ t('tb.none') }}
           <span class="go"><router-link to="/me/listings">{{ t('tb.go_listings') }}</router-link> · <router-link to="/me/homes">{{ t('tb.go_homes') }}</router-link> ·
-            <router-link to="/me/directory">{{ t('tb.go_yp') }}</router-link></span></div>
+            <router-link to="/me/directory">{{ t('tb.go_yp') }}</router-link> · <router-link to="/me/hiring">{{ t('tb.go_hiring') }}</router-link></span></div>
         <router-link v-for="b in boosts ?? []" :key="b.id" :to="boostTo(b.target_kind, b.ref)" class="card brow" data-testid="tb-boost" :data-id="b.id" :data-status="b.status">
           <span class="hd"><b>{{ b.title }}</b><i class="st" :class="b.status">{{ chName(b.channel) }} · {{ t('tb.st.' + b.status) }}</i></span>
           <small v-if="b.status === 'on'" class="on">{{ boostLine(b) }}</small>

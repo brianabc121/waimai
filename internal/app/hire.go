@@ -1179,6 +1179,8 @@ type JobCard struct {
 	// in the employer's home
 	Poster string `json:"poster"`
 	LiveIn bool   `json:"live_in,omitempty"`
+	// Ad: the card is an ad (广告 ⓘ, docs/LISTING_ADS_DESIGN.md TG69)
+	Ad *ListingAd `json:"ad,omitempty"`
 
 	branchID, brandID, customerID int64
 	lat, lng                      *float64
@@ -1398,13 +1400,20 @@ type JobQuery struct {
 	// §6.5): "全城" is its circle; Far what is past it, in its country
 	PlazaID int64
 	Far     bool
+	// Ads: the list with its ads (docs/LISTING_ADS_DESIGN.md §5.1): 附近,
+	// the default order, and a search in it; Seen the ads of the pages
+	// before (TG67)
+	Ads  bool
+	Seen []string
 }
 
 // JobPage is a page of the channel.
 type JobPage struct {
 	Jobs []*JobCard `json:"jobs"`
 	More bool       `json:"more"`
-	On   bool       `json:"on"`
+	// Next: where the next page starts (an ad from further down makes a page longer, TG66)
+	Next int  `json:"next"`
+	On   bool `json:"on"`
 	// Cats: the kinds of job the platform has on, for the row of kinds
 	Cats []string `json:"cats"`
 	// Inds: the industries with jobs where the page looks, the most first
@@ -1644,7 +1653,14 @@ func (a *App) Jobs(ctx context.Context, q JobQuery) (*JobPage, error) {
 	if q.Offset < len(list) {
 		end := min(q.Offset+hirePageSize, len(list))
 		out.Jobs = list[q.Offset:end]
-		out.More = end < len(list)
+		out.More, out.Next = end < len(list), end
+		// ads by the default order (附近) and a search in it, in the circle
+		// only (TG63, TG64)
+		if q.Ads && (q.Sort == "" || q.Sort == "near") && !q.Far && city != nil {
+			if out.Jobs, err = a.jobAds(ctx, city.Country, q, list[q.Offset:], end-q.Offset); err != nil {
+				return nil, err
+			}
+		}
 	}
 	return out, a.dressJobs(ctx, out.Jobs)
 }

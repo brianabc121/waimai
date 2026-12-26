@@ -142,7 +142,9 @@ func TestTgBoostsOverHTTP(t *testing.T) {
 		t.Fatalf("no clicks yet: %v", l)
 	}
 	me.want(404, "NOT_FOUND", "GET", "/customer/tg/boosts/offer?target_kind=market&ref=999999999", nil)
-	me.want(422, "VALIDATION", "GET", "/customer/tg/boosts/offer?target_kind=job&ref=1", nil)
+	// a job may be promoted since the third batch: one not theirs is not found; a store is no listing
+	me.want(404, "NOT_FOUND", "GET", "/customer/tg/boosts/offer?target_kind=job&ref=999999999", nil)
+	me.want(422, "VALIDATION", "GET", "/customer/tg/boosts/offer?target_kind=store&ref=1", nil)
 	in := map[string]any{"target_kind": "market", "ref": "999999999", "daily": 2000, "days": 3, "bid": 80}
 	me.want(422, "VALIDATION", "POST", "/customer/tg/boosts", in) // no key
 	me.want(404, "NOT_FOUND", "POST", "/customer/tg/boosts", in, "Idempotency-Key", uniq("k"))
