@@ -63,7 +63,8 @@ function fill() {
     bids[k] = v ? major(v) : !p && fl ? major(page.value?.suggest[k] ?? fl.floor) : ''
   }
   Object.assign(f, {
-    bids, mode: p?.items_mode === 'picked' ? 'picked' : 'all', picked: [...(p?.picked ?? [])],
+    // a listing picked once and gone since (deleted, closed) is not sent back: the server would refuse the plan (TG_ITEM)
+    bids, mode: p?.items_mode === 'picked' ? 'picked' : 'all', picked: (p?.picked ?? []).filter(c => page.value?.items.some(i => i.code === c)),
     budget: p ? major(p.daily_budget) : fl ? major(fl.min_daily) : '', active: p ? p.active : true, own: !!p?.hours.length,
     spans: p?.hours.length ? p.hours.map(h => ({ from: h[0], to: h[1] })) : [{ from: '08:00', to: '22:00' }], error: '',
   })

@@ -15,6 +15,8 @@ import {
   deleteMyJob, myHiringActions, myHiringApps, myHiringJobs, myHiringSeen, myJobPhase, personHireError, personHireForm, renewMyJob,
   type MyHiringJob, type PersonHireForm,
 } from '../../personHire'
+import { boostKey, boostsOn, type TgBoost } from '../../tgBoost'
+import BoostChip from '../me/BoostChip.vue'
 import MeIntro from '../me/MeIntro.vue'
 import PlazaPage from '../plaza/PlazaPage.vue'
 import HiringDesk from './HiringDesk.vue'
@@ -31,6 +33,8 @@ const apps = ref<StoreApplication[] | null>(null)
 const counts = ref<Record<string, number>>({})
 const actions = ref<ModAction[]>([])
 const openId = ref(0)
+// 推一推 on now, by job (docs/LISTING_ADS_DESIGN.md §20.8)
+const boosts = ref(new Map<string, TgBoost>())
 const error = ref(''), busy = ref(false), note = ref('')
 // the shared one: no listener left behind by each visit (F11b-27)
 const wide = wideShared
@@ -52,7 +56,7 @@ async function load() {
   error.value = ''
   try { await Promise.all([loadJobs(), loadApps()]) } catch (e) { error.value = personHireError(e) }
 }
-onMounted(async () => { await load(); void myHiringSeen().catch(() => null) })
+onMounted(async () => { void boostsOn().then(b => { boosts.value = b }); await load(); void myHiringSeen().catch(() => null) })
 // the open applicant beside the list too (their words, whether they are online), as HiringApplicant does
 const desk = ref<InstanceType<typeof HiringDesk> | null>(null)
 useLive(() => '/customer/events', () => { void load(); void desk.value?.load() }, { quiet: true })
@@ -142,6 +146,7 @@ const offDay = computed(() => form.value?.off_until ? new Date(form.value.off_un
           <p v-else-if="j.status === 'pending'" class="small held">{{ t('hp.f.held') }}</p>
           <p v-else-if="j.waiting" class="small newl">{{ t('hr.waiting', { n: j.waiting }) }}</p>
           <div class="ops">
+            <BoostChip kind="job" :code="j.id" :boost="boosts.get(boostKey('job', j.id))" :can="stateOf(j) === 'published'" />
             <button v-if="j.applies" type="button" class="btn small" @click="seeApps(j)">{{ t('hr.see_apps') }}</button>
             <template v-if="j.status === 'published' || j.status === 'pending'">
               <router-link :to="`/me/hiring/${j.id}/edit`" class="btn small" data-testid="my-hiring-edit">{{ t('hr.edit') }}</router-link>

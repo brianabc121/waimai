@@ -377,6 +377,7 @@ const myHQ = computed(() => viewing.value ? null : hqOfStore())
         <router-link v-else-if="hireOnly || homesOnly" to="/merchant/start" data-testid="nav-home">{{ t('ho.home') }}</router-link>
         <template v-if="hireOnly">
           <router-link v-if="show('/merchant/hiring')" to="/merchant/hiring" data-testid="nav-hiring">{{ t('hr.nav') }}<span v-if="hireNew" class="navnum" data-testid="nav-hiring-new">{{ hireNew > 99 ? '99+' : hireNew }}</span></router-link>
+          <router-link v-if="show('/merchant/tg')" :to="{ path: '/merchant/tg', query: { tab: 'plan', ch: 'jobs' } }" data-testid="nav-jobs-tg">{{ t('tg.ch.nav_jobs') }}</router-link>
           <router-link v-if="show('/merchant/staff')" to="/merchant/staff" data-testid="nav-staff">{{ t('staff') }}</router-link>
           <router-link v-if="show('/merchant/messages')" to="/merchant/messages" data-testid="nav-messages" @click="count('chat')">{{ t('msg.nav') }}<span v-if="chatUnread + supportUnread" class="navnum">{{ chatUnread + supportUnread > 99 ? '99+' : chatUnread + supportUnread }}</span></router-link>
           <router-link v-if="show('/merchant/settings')" :to="{ path: '/merchant/settings', hash: '#set-pictures' }" data-testid="nav-profile">{{ t('ho.profile') }}</router-link>

@@ -38,7 +38,7 @@ const (
 // a home's by its tab (租房、买房、商铺写字楼), the others one.
 var (
 	tgChannels     = []string{tgChHomes, tgChYp, tgChJobs, tgChMarket}
-	tgChannelKinds = map[string][]string{tgChHomes: {"homes_rent", "homes_sale", "homes_biz"}, tgChYp: {"yp"}}
+	tgChannelKinds = map[string][]string{tgChHomes: {"homes_rent", "homes_sale", "homes_biz"}, tgChYp: {"yp"}, tgChJobs: {"jobs"}}
 )
 
 // tgHomesKind is the kind of bid of a homes' tab.
@@ -635,11 +635,12 @@ func tgItemRates(ctx context.Context, tx pgx.Tx) error {
 			WHERE day >= (now() AT TIME ZONE 'UTC')::date - $1::int AND day < (now() AT TIME ZONE 'UTC')::date
 				AND reason NOT IN ('staff', 'fast', 'net', 'self') GROUP BY 1, 2)
 		SELECT s.target_kind, s.target_id, COALESCE(c.clicks, 0), s.shows, COALESCE(h.plaza_id, y.plaza_id, m.plaza_id, 0),
-			COALESCE(h.country_code, y.country_code, m.country_code, '')
+			COALESCE(h.country_code, y.country_code, m.country_code, upper(nullif(CASE WHEN j.poster = 'person' THEN j.country_code ELSE jb.country_code END, '')), '')
 		FROM s LEFT JOIN c ON c.target_kind = s.target_kind AND c.target_id = s.target_id
 			LEFT JOIN house_listings h ON s.target_kind = 'house' AND h.id = s.target_id
 			LEFT JOIN yp_entries y ON s.target_kind = 'yp' AND y.id = s.target_id
-			LEFT JOIN market_listings m ON s.target_kind = 'market' AND m.id = s.target_id`, []any{tgRateDays}, func(r pgx.Rows) error {
+			LEFT JOIN market_listings m ON s.target_kind = 'market' AND m.id = s.target_id
+			LEFT JOIN hire_posts j ON s.target_kind = 'job' AND j.id = s.target_id LEFT JOIN branches jb ON jb.id = j.branch_id`, []any{tgRateDays}, func(r pgx.Rows) error {
 		var x row
 		if err := r.Scan(&x.kind, &x.id, &x.clicks, &x.shows, &x.plaza, &x.country); err != nil {
 			return err
@@ -746,6 +747,95 @@ func marketAdChecks(ctx context.Context, q Querier, ids []int64) (map[int64]int,
 		return nil, err
 	}
 	scores, err := marketComplete(ctx, q, ok)
+	if err != nil {
+		return nil, err
+	}
+	out := map[int64]int{}
+	for id, c := range scores {
+		if c.Score >= 40 {
+			out[id] = c.Score
+		}
+	}
+	return out, nil
+}
+
+// ---- the jobs' list (招聘, §5.1) ----
+
+// jobAds holds the auction of a page of jobs (附近, the default order, and a
+// search in it) and puts the winners at the places for ads: a store's job
+// by its brand's plan of the channel, a person's by their 推一推 (TG74).
+// cards are the natural list from the page's first; page how many of them
+// the page shows; R by how far the reader is when they said where (TG86).
+func (a *App) jobAds(ctx context.Context, country string, q JobQuery, cards []*JobCard, page int) ([]*JobCard, error) {
+	seen := tgSeenCodes(q.Seen)
+	var ids []int64
+	for _, c := range cards {
+		if (c.Poster == "store" && c.brandID != 0 || c.Poster == "person" && c.customerID != 0) && !seen[strconv.FormatInt(c.ID, 10)] {
+			ids = append(ids, c.ID)
+		}
+	}
+	if len(ids) == 0 {
+		return cards[:page], nil
+	}
+	ok, err := jobAdChecks(ctx, a.DB, ids)
+	if err != nil {
+		return nil, err
+	}
+	search := strings.TrimSpace(q.Q) != ""
+	at := q.Lat != nil && q.Lng != nil
+	in := tgListingIn{country: country, channel: tgChJobs, kind: "jobs", search: search, n: len(cards), page: page}
+	for k, c := range cards {
+		score, yes := ok[c.ID]
+		if !yes || seen[strconv.FormatInt(c.ID, 10)] {
+			continue
+		}
+		r := 100
+		switch {
+		case search:
+			r = pricing.TgReachTitle(tgTitleHit(c.Title, q.Q))
+		case at && c.DistanceM != nil:
+			r = pricing.TgReachListing(*c.DistanceM)
+		}
+		it := tgItem{target: "job", id: c.ID, branch: c.branchID, brand: c.brandID, card: k, complete: score, r: r}
+		if c.Poster == "person" {
+			it = tgItem{target: "job", id: c.ID, customer: c.customerID, card: k, complete: score, r: r}
+		}
+		in.items = append(in.items, it)
+	}
+	won, err := a.tgListingAuction(ctx, in)
+	if err != nil || len(won) == 0 {
+		return cards[:page], err
+	}
+	return tgListingMerge(cards, page, won, in.items, func(c *JobCard, ad *ListingAd) *JobCard {
+		x := *c
+		x.Ad = ad
+		return &x
+	}), nil
+}
+
+// jobAdChecks is of the jobs those that may be promoted (TG75), with their
+// scores (TG84): out and hiring (a held one is not out), no report being
+// looked at, complete 40 or more. The pay is always written (a job cannot
+// be posted without it). What the list shows anyway (the store standing
+// and not stopped from hiring, the person's account) is not asked again.
+func jobAdChecks(ctx context.Context, q Querier, ids []int64) (map[int64]int, error) {
+	var ok []int64
+	err := rowsEach(ctx, q, `SELECT j.id FROM hire_posts j WHERE j.id = ANY($1) AND j.status = 'published' AND j.phase = 'open'
+			AND j.expires_at > now() AND NOT j.held AND j.pay_min > 0
+			AND NOT EXISTS (SELECT 1 FROM moderation_cases c WHERE c.target_kind = 'job' AND c.target_id = j.id AND c.status = 'open'
+				AND 'report' = ANY(c.sources))`,
+		[]any{ids}, func(r pgx.Rows) error {
+			var id int64
+			if err := r.Scan(&id); err != nil {
+				return err
+			}
+			ok = append(ok, id)
+			return nil
+		})
+	if err != nil {
+		return nil, err
+	}
+	scores, err := jobComplete(ctx, q, ok)
 	if err != nil {
 		return nil, err
 	}

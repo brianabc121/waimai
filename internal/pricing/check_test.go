@@ -2691,4 +2691,28 @@ func TestPricingCheckSamplesTg(t *testing.T) {
 	if TgBoostRoom(0, 5960, 62, 2000, 3) != "total" || TgBoostRoom(0, 5960, 40, 2000, 3) != "" {
 		t.Fatal("TG-S21 the whole's most: 59.60 + 0.62 over 60.00, 59.60 + 0.40 not")
 	}
+	// TG-S25 招聘 (TG84, TG86): ten jobs by 附近, so the 2nd and 6th places;
+	// the floor ₱1.00.
+	//   好味餐厅 (a store, ₱3.00): the pay 25 + its shifts and 5 days a week
+	//     15 + the district 10 + 31 characters of duties 15 + meals 10 + the
+	//     store's cover 10 + 4 applications, 2 of them opened within 48 hours
+	//     (half is enough) 15 = 100 → E 1.2; 1.8 km off → R 1.1; C 1.00;
+	//     q = 1.2 × 1.00 × 1.1 = 1.32; 3.00 × 1.32 = 3.96
+	//   李太太 (a person, ₱2.50): 25 + 15 + 10 + 15 + 10 + no photo 0 + no
+	//     application 0 = 75 → E 1.1; 4.2 km → R 1.0; q 1.10; 2.50 × 1.10 = 2.75
+	//   阿明 (a person): 25 + the area 10 = 35 → below 40, not promoted
+	// 好味 2nd: 2.75 ÷ 1.32 = 2.0833 → 2.09 + 0.01 = ₱2.10; 李太太 6th,
+	// nobody after her: the floor ₱1.00
+	e25a, okA := TgListingE(25 + 15 + 10 + 15 + 10 + 10 + 15)
+	e25b, okB := TgListingE(25 + 15 + 10 + 15 + 10 + 0 + 0)
+	_, okC := TgListingE(25 + 10)
+	qa, qb := TgQuality(e25a, 100, TgReachListing(1800)), TgQuality(e25b, 100, TgReachListing(4200))
+	if !okA || !okB || okC || e25a != 120 || e25b != 110 || qa != 132 || qb != 110 {
+		t.Fatalf("TG-S25 E %d %d q %d %d (阿明 %v), hand-worked 1.2 1.1, 1.32 1.10 and 阿明 out", e25a, e25b, qa, qb, okC)
+	}
+	sa, sb := TgScore(300, qa), TgScore(250, qb)
+	if sa != 39600 || sb != 27500 || TgPrice(sb, qa, 300, 100) != 210 || TgPrice(0, qb, 250, 100) != 100 {
+		t.Fatalf("TG-S25 scores %d %d, prices %d %d; hand-worked 3.96 2.75, ₱2.10 and the floor ₱1.00", sa, sb, TgPrice(sb, qa, 300, 100),
+			TgPrice(0, qb, 250, 100))
+	}
 }

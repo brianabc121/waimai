@@ -1,13 +1,13 @@
 // The plaza's channels in 竞价推广 (docs/LISTING_ADS_DESIGN.md §9.3, mockup
-// 05): a brand's plan for its homes (租房 / 买房 / 商铺写字楼, each its bid)
-// and for its directory entry, each listing's score of how complete it is,
+// 05): a brand's plan for its homes (租房 / 买房 / 商铺写字楼, each its bid),
+// for its directory entry and for its jobs (§20.8), each listing's score of how complete it is,
 // whether it may be promoted and why not. Every number is the server's: the
 // page sends what the owner typed and shows what comes back.
 import { extend } from './i18n'
 import type { TgBlock, TgFloor, TgPlan } from './tg'
 
-export type TgChannel = 'homes' | 'yp'
-export const TG_CHANNELS: TgChannel[] = ['homes', 'yp']
+export type TgChannel = 'homes' | 'yp' | 'jobs'
+export const TG_CHANNELS: TgChannel[] = ['homes', 'yp', 'jobs']
 
 export interface TgMiss { item: string; points: number }
 export interface TgItemReview {
@@ -35,11 +35,13 @@ extend({
   'tg.ch.mall': ['商城', 'Mall'],
   'tg.ch.homes': ['房屋', 'Homes'],
   'tg.ch.yp': ['黄页', 'Directory'],
+  'tg.ch.jobs': ['招聘', 'Jobs'],
   'tg.ch.hint': ['一个品牌每个频道一个计划，各自的出价和每日预算；钱都从这一本推广金扣。', 'One plan per brand in each channel, each with its own bids and daily budget; all of it is paid from the same ads credit.'],
   'tg.ch.k.homes_rent': ['租房', 'To rent'],
   'tg.ch.k.homes_sale': ['买房', 'For sale'],
   'tg.ch.k.homes_biz': ['商铺写字楼', 'Shops & offices'],
   'tg.ch.k.yp': ['黄页', 'Directory'],
+  'tg.ch.k.jobs': ['招聘', 'Jobs'],
   'tg.ch.country_off': ['平台还没在你的国家开这个频道的推广。计划可以先存好，开了以后才出广告、才扣钱。',
     'The platform has not opened ads in this channel in your country yet. You can save the plan now; ads show and cost money only once it opens.'],
   'tg.ch.not_here': ['你的国家还没有这个频道的底价，暂时不能推。', 'There is no floor price for this channel in your country yet, so it cannot be promoted.'],
@@ -65,6 +67,10 @@ extend({
   'tg.ch.m.photo': ['照片或门头', 'A photo or the shop front'], 'tg.ch.m.hours': ['营业时间', 'Opening hours'], 'tg.ch.m.price': ['价钱', 'Prices'],
   'tg.ch.m.intro': ['介绍 30 字以上', 'An introduction of 30 characters or more'], 'tg.ch.m.langs': ['会说的语言', 'Languages spoken'],
   'tg.ch.m.recs': ['推荐 5 个以上', '5 recommendations or more'], 'tg.ch.m.marked': ['平台核实', 'Checked by the platform'],
+  // a job's (docs/LISTING_ADS_DESIGN.md §20.7)
+  'tg.ch.m.pay': ['工资写清楚', 'The pay written out'], 'tg.ch.m.shifts': ['上班时间', 'Working hours'], 'tg.ch.m.place': ['上班地点', 'Where the work is'],
+  'tg.ch.m.duties': ['工作内容 30 字以上', 'Duties of 30 characters or more'], 'tg.ch.m.perks': ['福利或包吃住', 'Perks, or meals and a bed'],
+  'tg.ch.m.workplace': ['工作环境照片', 'A photo of the workplace'], 'tg.ch.m.replies': ['一半以上的投递 48 小时内看过', 'Half the applications or more opened within 48 hours'],
   'tg.ch.why.pending': ['还在审核', 'Still being looked at'],
   'tg.ch.why.store_off': ['房源不在架上（下架、租出、卖出）', 'Not listed now (taken down, rented or sold)'],
   'tg.ch.why.said_gone': ['有人说已经租出或卖出，先确认一下', 'People said it is gone: confirm it first'],
@@ -81,6 +87,7 @@ extend({
   'tg.ch.why.phone': ['电话要先验证', 'Verify the phone number first'],
   'tg.ch.why.review': ['这个分类要先交资质给平台看', 'This category needs proof for the platform first'],
   'tg.ch.why.complete': ['完整度不到 40 分', 'Less than 40 points complete'],
+  'tg.ch.why.hire_off': ['平台暂停了这家店发招聘', 'The platform has stopped this store posting jobs'],
   'tg.ch.rv.ask': ['交资料', 'Send proof'],
   'tg.ch.rv.asked': ['资料在审核', 'Proof being looked at'],
   'tg.ch.rv.ok': ['资质通过，到 {d}', 'Proof accepted until {d}'],
@@ -102,7 +109,7 @@ extend({
   'tg.ch.preview': ['顾客看到的样子', 'What customers see'],
   'tg.ch.preview_hint': ['普通的卡片加“广告 ⓘ”，内容一个字不改；只在默认排序的列表和频道搜索里出。', 'The usual card with “Ad ⓘ”, not a word changed; only in lists by the default order and in the channel’s search.'],
   'tg.ch.wallet': ['推广金可用 {v}', 'Ads credit available: {v}'],
-  'tg.ch.wallet_hint': ['商城、房屋、黄页共用这一本推广金，每小时合成一笔点击费。', 'The mall, homes and directory share this one ads credit; clicks are booked once an hour.'],
+  'tg.ch.wallet_hint': ['商城、房屋、黄页、招聘共用这一本推广金，每小时合成一笔点击费。', 'The mall, homes, directory and jobs share this one ads credit; clicks are booked once an hour.'],
   'tg.ch.how': ['怎么排、怎么收钱', 'How ads rank and what they cost'],
   'tg.ch.how_1': ['排名分 = 出价 × 质量分。质量分看信息完整度、点击率和相关程度；完整度不到 40 分不能推。', 'Rank = bid × quality. Quality is how complete the listing is, how often it is tapped and how well it fits; under 40 points complete it cannot be promoted.'],
   'tg.e.TG_KIND': ['这个频道没有这种出价', 'This channel has no such bid'],
