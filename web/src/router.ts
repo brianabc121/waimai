@@ -151,6 +151,8 @@ export const router = createRouter({
     },
     { path: '/me/messages', redirect: to => to.query.tab === 'notices' ? '/messages/notices' : '/messages' },
     { path: '/me/community', component: () => import('./views/me/MeCommunity.vue') },
+    // 收藏的动态 (docs/PLAZA_RECO_DESIGN.md Q14)
+    { path: '/me/saves', component: () => import('./views/me/MeSaves.vue') },
     // 求职招聘 (docs/SECONDHAND_JOBS_DESIGN.md §7)
     { path: '/jobs', component: () => import('./views/jobs/JobsHome.vue') },
     { path: '/jobs/:id(\\d+)', component: () => import('./views/jobs/JobView.vue'), props: true },

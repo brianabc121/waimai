@@ -1,5 +1,5 @@
 <script setup lang="ts">
-// "热度和跨地区" (docs/PLAZA_HEAT_DESIGN.md §9): the heat's rules, their
+// "推荐和热度" (docs/PLAZA_HEAT_DESIGN.md §9): the heat's rules, their
 // "试算" on the last 30 days by the numbers on the page, saved or not, and
 // the posts with a heat taken apart. Hot posts are read in cities further
 // away (§6), and there is no switch over it (brian, 2026-12-26: "不需要设置
@@ -10,7 +10,7 @@
 // The third part: what each country sets apart (its own tiers, whether hot
 // posts cross its border, §6.5), and the posts the platform should look at
 // before they go further ("可疑", §10).
-import { computed, onMounted, reactive, ref, watch } from 'vue'
+import { computed, defineAsyncComponent, onMounted, reactive, ref, watch } from 'vue'
 import { ApiError } from '../../../api'
 import { countryName } from '../../../coupons'
 import { t } from '../../../i18n'
@@ -25,7 +25,9 @@ import {
 import { blank, blanks, firstPush, handDays, pushKms } from './heatForm'
 import HeatTiers from './HeatTiers.vue'
 
-const tab = ref<'rules' | 'try' | 'posts'>('rules')
+// "兴趣标签" is its own part, loaded when opened (docs/PLAZA_RECO_DESIGN.md §12.6)
+const RecoTags = defineAsyncComponent(() => import('./RecoTags.vue'))
+const tab = ref<'rules' | 'try' | 'posts' | 'tags'>('rules')
 const page = ref<HeatRulesPage | null>(null), r = ref<HeatRules | null>(null)
 const error = ref(''), saved = ref(false), busy = ref(false)
 const savedJSON = ref('')
@@ -257,17 +259,21 @@ const who = (p: HeatPostRow | { store: boolean }) => p.store ? t('cy.ht.store') 
         <button type="button" :class="{ on: tab === 'rules' }" data-testid="cyh-tab-rules" @click="tab = 'rules'">{{ t('cy.ht.tab_rules') }}</button>
         <button type="button" :class="{ on: tab === 'try' }" data-testid="cyh-tab-try" @click="tab = 'try'">{{ t('cy.ht.tab_try') }}</button>
         <button type="button" :class="{ on: tab === 'posts' }" data-testid="cyh-tab-posts" @click="tab = 'posts'">{{ t('cy.ht.tab_posts') }}</button>
+        <button type="button" :class="{ on: tab === 'tags' }" data-testid="cyh-tab-tags" @click="tab = 'tags'">{{ t('cy.ht.tab_tags') }}</button>
       </div>
       <span v-if="dirty" class="tag warn" data-testid="cyh-dirty">{{ t('cy.ht.dirty') }}</span>
       <span class="grow"></span>
-      <template v-if="tab !== 'posts' && r">
+      <template v-if="tab !== 'posts' && tab !== 'tags' && r">
         <span v-if="saved && !dirty" class="small ok" data-testid="cyh-saved">✓ {{ t('cy.ht.saved') }}</span>
         <button v-if="tab === 'rules'" type="button" class="btn" :disabled="trying || missing > 0" data-testid="cyh-try" @click="goTry">{{ t('cy.ht.try_btn') }}</button>
         <button type="button" class="btn primary" :disabled="busy || !dirty || missing > 0" data-testid="cyh-save" @click="save">{{ tab === 'try' ? t('cy.ht.try_save') : t('cy.ht.save') }}</button>
       </template>
     </div>
     <div v-if="error" class="banner bad" data-testid="cyh-error">{{ error }}</div>
-    <div v-if="missing && tab !== 'posts'" class="banner warn" data-testid="cyh-missing">{{ t('cy.ht.missing', { n: missing }) }}</div>
+    <div v-if="missing && tab !== 'posts' && tab !== 'tags'" class="banner warn" data-testid="cyh-missing">{{ t('cy.ht.missing', { n: missing }) }}</div>
+
+    <!-- 兴趣标签 -->
+    <RecoTags v-if="tab === 'tags'" />
 
     <!-- 规则 -->
     <template v-if="tab === 'rules' && r && page">

@@ -17,7 +17,7 @@ import { coverOf } from '../../plaza'
 import { wideVideo } from '../../video/watch'
 import { storePath } from '../../site'
 import { wayText } from '../../video/strings'
-import { fx, toggleLike, writeComment } from './feed'
+import { fx, toggleLike, toggleSave, writeComment } from './feed'
 import VideoPlayer from '../../video/VideoPlayer.vue'
 import PostItem from './PostItem.vue'
 
@@ -44,7 +44,7 @@ const order = () => { if (props.slug) { postEvent(props.post.id, 'enter', props.
     <div class="pp-media" data-testid="post-media">
       <!-- one's own, not made yet -->
       <div v-if="waiting" class="pp-wait" data-testid="post-media-wait"><img v-if="coverOf(post)" :src="coverOf(post)!.url" alt="" /><span>{{ wayText(waiting) }}</span></div>
-      <VideoPlayer v-else-if="shown.t === 'video'" :key="shown.url" :m="shown" :autoplay="opened" :hold="opened" :seek="seek" />
+      <VideoPlayer v-else-if="shown.t === 'video'" :key="shown.url" :m="shown" :autoplay="opened" :hold="opened" :seek="seek" @half="postEvent(post.id, 'read', src)" />
       <button v-else type="button" class="pp-pic" :aria-label="t('pz.zoom')" @click="zoom"><img :src="shown.url" alt="" /></button>
       <template v-if="media.length > 1">
         <button type="button" class="pp-turn prev" aria-label="‹" data-testid="post-media-prev" @click="turn(-1)">‹</button>
@@ -63,6 +63,9 @@ const order = () => { if (props.slug) { postEvent(props.post.id, 'enter', props.
         <button type="button" class="lk" :class="{ on: post.liked }" data-testid="detail-like" @click="toggleLike(router, post, slug)">
           <svg viewBox="0 0 24 24" width="20" height="20"><path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z" :fill="post.liked ? 'currentColor' : 'none'" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" /></svg>
           {{ post.likes }}</button>
+        <button v-if="!post.mine" type="button" class="lk sv" :class="{ on: post.saved }" data-testid="detail-save" :aria-pressed="!!post.saved" :aria-label="t(post.saved ? 'fd.saved' : 'fd.save')" @click="toggleSave(router, post, slug)">
+          <svg viewBox="0 0 24 24" width="20" height="20"><path d="M6.5 4.5h11V20l-5.5-3.6L6.5 20z" :fill="post.saved ? 'currentColor' : 'none'" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" /></svg>
+          {{ post.saves || '' }}</button>
         <button v-if="post.author.kind === 'brand' && slug" type="button" class="order" data-testid="detail-order" @click="order">{{ t('pz.order_now') }}</button>
       </div>
     </div>
@@ -94,6 +97,7 @@ const order = () => { if (props.slug) { postEvent(props.post.id, 'enter', props.
 .ph { flex: 1; min-width: 0; text-align: start; border: 0; background: #f4ede3; color: var(--muted); border-radius: 999px; padding: 10px 16px; font-size: 14px; cursor: text; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .lk { display: inline-flex; align-items: center; gap: 4px; border: 0; background: none; color: var(--muted); cursor: pointer; font-size: 14px; flex: none; }
 .lk.on { color: var(--red); }
+.lk.sv.on { color: #b7791f; }
 .order { flex: none; border: 0; border-radius: 999px; background: var(--red); color: #fff; font-weight: 700; padding: 10px 18px; cursor: pointer; font-size: 14px; }
 .order:hover { background: var(--red-deep); }
 </style>

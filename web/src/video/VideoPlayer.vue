@@ -16,7 +16,9 @@ import './strings'
 // press. hold: the keys are its own from the start (a window on a computer)
 const props = defineProps<{ m: PostMedia; autoplay?: boolean; seek?: { at: number; n: number } | null; hold?: boolean }>()
 // failed: it cannot be played (the page asks whether it is there still)
-const emit = defineEmits<{ failed: [] }>()
+// half: played past its middle, once (认真看 of a post's video, docs/PLAZA_RECO_DESIGN.md §4)
+const emit = defineEmits<{ failed: []; half: [] }>()
+let halfSaid = false
 const v = ref<HTMLVideoElement | null>(null), box = ref<HTMLElement | null>(null)
 const at = ref(0), long = ref(props.m.secs ?? 0), loaded = ref(0), playing = ref(false), waiting = ref(false), muted = ref(false), bad = ref(false)
 const SPEEDS = [1, 1.25, 1.5, 2]
@@ -93,6 +95,7 @@ function tick() {
   if (!v.value || seeking || back) return
   at.value = v.value.currentTime
   if (Math.abs(at.value - kept) > 5) { kept = at.value; keep() }
+  if (!halfSaid && long.value > 0 && at.value >= long.value / 2) { halfSaid = true; emit('half') }
 }
 function buffered() {
   const b = v.value?.buffered

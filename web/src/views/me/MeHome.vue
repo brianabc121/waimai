@@ -94,6 +94,7 @@ const allMore = computed<Entry[]>(() => [
   { key: 'jobs', to: '/me/jobs', icon: 'M4 8h16v11H4zM9 8V5.5h6V8M4 13h16' },
   ...(profile.value?.hiring ? [{ key: 'hiring', to: '/me/hiring', dot: (profile.value.hiring_new ?? 0) > 0, icon: 'M9 11a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7zM2.5 20a6.5 6.5 0 0 1 13 0M17 8v6M14 11h6' }] : []),
   { key: 'news', to: '/me/news', icon: 'M5 4h11l3 3v13H5zM8 9h8M8 13h8M8 17h5' },
+  { key: 'saves', to: '/me/saves', icon: 'M6.5 4.5h11V20l-5.5-3.6L6.5 20z' },
   { key: 'community', to: '/me/community', icon: 'M12 3.5 5 6.5v5c0 4.2 2.9 7.9 7 9 4.1-1.1 7-4.8 7-9v-5zM9 12l2 2 4-4' },
   { key: 'privacy', to: '/me/privacy', icon: 'M7 10.5V8a5 5 0 0 1 10 0v2.5M5.5 10.5h13v10h-13zM12 14.5v2.5' },
   { key: 'feedback', to: '/me/feedback', icon: 'M4 6.500h16v11H4zM4.5 7l7.5 6 7.5-6' },

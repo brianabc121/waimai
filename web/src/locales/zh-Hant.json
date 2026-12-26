@@ -24278,5 +24278,21 @@
 "fy.vd.price":"價錢不一樣",
 "fy.vd.other":"其他",
 "dl.viewing":"[約看房]",
-"fy.tag.said_gone":"有人說可能已經租出或賣了"
+"fy.tag.said_gone":"有人說可能已經租出或賣了",
+"fd.save":"收藏",
+"fd.saved":"已收藏",
+"fd.saves":"收藏的動態",
+"fd.save_done":"已收藏，在「我的 → 收藏的動態」裡找得到",
+"fd.save_soon":"收藏得太快了，稍等一下再試",
+"fd.save_full":"收藏已經滿了，先取消一些再收藏",
+"me.saves":"收藏的動態",
+"sv.title":"收藏的動態，隨時回來看",
+"sv.sub":"在動態下面點「收藏」就會出現在這裡。只有你自己看得到。",
+"sv.none":"還沒有收藏。看到有用的動態，點一下「收藏」。",
+"sv.total":"共 {n} 則",
+"sv.gone":"這則動態已經看不到了",
+"sv.no_words":"（沒有文字）",
+"sv.remove":"取消收藏",
+"sv.by":"{name} · {day} 收藏",
+"sv.at":"{day} 收藏"
 }
