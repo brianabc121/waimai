@@ -19,7 +19,7 @@ import { session } from '../session'
 import type { Brand, Channel, ChannelTheme, ThemeDef, ThemeFit, ThemeHistoryEntry, ThemeLook, ThemeVolunteering } from '../types'
 import { changesText, learnPresets, presetName, schemeName, themeErr, themeName, themeOfficial, themeShot, themeSummary, themeText } from './themes/catalog'
 import { covers, industryOf, INDUSTRY_KEYS, marketList, offeredPresets, type Industry, type MarketSort } from './themes/market'
-import { lookChanges } from './themes/themeLook'
+import { filledLook, lookChanges } from './themes/themeLook'
 import './themes/editor.css' // the switch
 
 interface Card { key: string; brand: Brand | null; ct: ChannelTheme }
@@ -135,7 +135,10 @@ async function setVolunteer(box: HTMLInputElement) {
 
 const title = (c: Card) => c.brand ? t('tm.card.brand', { name: c.brand.name, channel: t('ch.' + c.ct.channel) }) : t('ch.' + c.ct.channel)
 const editTo = (c: Card) => ({ path: `/merchant/templates/edit/${c.ct.channel}`, query: c.brand ? { brand: String(c.brand.id) } : {} })
-const draftText = (c: Card) => c.ct.draft ? changesText(lookChanges(c.ct.published, c.ct.draft), c.ct.draft.theme) : ''
+// what changed between two looks, each with the settings its template has by
+// now: one put in the template since is not a change the owner made
+const full = (l: ThemeLook, ch: Channel) => { const d = themes.value.find(x => x.key === l.theme); return d ? filledLook(d, l, ch) : l }
+const draftText = (c: Card) => c.ct.draft ? changesText(lookChanges(full(c.ct.published, c.ct.channel), full(c.ct.draft, c.ct.channel)), c.ct.draft.theme) : ''
 
 async function loadHistory(c: Card) {
   history.value = (await get<{ history: ThemeHistoryEntry[] }>(`/merchant/branches/${bid}/themes/${c.ct.channel}/history${brandQ(c.brand)}`)).history
@@ -154,7 +157,7 @@ const rows = computed(() => history.value.map((h, i) => {
     const from = history.value.find(x => x.id === h.restored_from)
     what = from ? t('tm.chg.restored', { when: whenText(from.published_at) }) : t('tm.chg.restored_old')
   } else if (!prev && history.value.length >= 20) what = presetName(h.look.theme, h.look.preset)
-  else what = changesText(lookChanges(prev, h.look), h.look.theme)
+  else what = changesText(lookChanges(prev && full(prev, open.value!.ct.channel), full(h.look, open.value!.ct.channel)), h.look.theme)
   return { h, what, name: `${themeName(h.look.theme)} ${versionOf(h.look)}`.trim() }
 }))
 async function restore(h: ThemeHistoryEntry) {

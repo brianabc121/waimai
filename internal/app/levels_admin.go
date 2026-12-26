@@ -3,7 +3,9 @@ package app
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"net/http"
 	"reflect"
 	"slices"
 	"sort"
@@ -211,6 +213,20 @@ func levelRuleDiff(from, to levels.Rules) []LevelRuleChange {
 // moves here: everyone worked out before is put with those to work out,
 // and the next day's run does it by the new rules (or "现在重算").
 func (a *App) SaveLevelRules(ctx context.Context, actor AdminActor, in levels.Rules) (*LevelRulesView, error) {
+	return a.saveLevelRules(ctx, actor, in, nil)
+}
+
+// errLevelRulesChanged: someone else saved the rules after the page was read.
+var errLevelRulesChanged = Err(http.StatusConflict, "LEVEL_RULES_CHANGED", "the level rules were changed meanwhile: read them again")
+
+// SaveLevelRulesFrom saves the rules as someone changed them on a page that
+// had read version from: the page sends every rule, so what another admin
+// saved since would be put back without a word (review d70f746 F23-3).
+func (a *App) SaveLevelRulesFrom(ctx context.Context, actor AdminActor, in levels.Rules, from int) (*LevelRulesView, error) {
+	return a.saveLevelRules(ctx, actor, in, &from)
+}
+
+func (a *App) saveLevelRules(ctx context.Context, actor AdminActor, in levels.Rules, from *int) (*LevelRulesView, error) {
 	if err := in.Check(); err != nil {
 		return nil, ErrValidation(err.Error())
 	}
@@ -225,6 +241,9 @@ func (a *App) SaveLevelRules(ctx context.Context, actor AdminActor, in levels.Ru
 		changes := levelRuleDiff(old, in)
 		if len(changes) == 0 && ver > 0 {
 			return nil
+		}
+		if from != nil && *from != ver {
+			return errLevelRulesChanged
 		}
 		raw, err := json.Marshal(in)
 		if err != nil {
@@ -270,18 +289,22 @@ func (a *App) LevelRunNow(ctx context.Context, actor AdminActor) (LevelRunResult
 		return LevelRunResult{}, ErrInvalidState("the levels are switched off")
 	}
 	now := time.Now()
-	res, err := a.runLevels(ctx, r, ver, now, now.Add(20*time.Second))
-	if err != nil {
-		return res, err
-	}
-	return res, a.inTx(ctx, func(tx pgx.Tx) error {
+	res, _, failed := a.runLevels(ctx, r, ver, now, now.Add(20*time.Second))
+	// some could not be worked out: the others were, and got their coupons,
+	// so the run and who asked for it are kept all the same (review d70f746
+	// B46-24)
+	err = a.inTx(ctx, func(tx pgx.Tx) error {
 		if _, err := tx.Exec(ctx, `INSERT INTO level_runs (kind, day, started_at, finished_at, people, ups, coupons, by_admin)
 			VALUES ('manual', $1, $2, now(), $3, $4, $6, $5)`, levels.Day(now), now, res.People, res.Ups, actor.ID, res.Coupons); err != nil {
 			return err
 		}
-		return adminAudit(ctx, tx, actor, "level.run", "level_rules", 0,
-			map[string]any{"people": res.People, "ups": res.Ups, "coupons": res.Coupons, "left": res.Left})
+		detail := map[string]any{"people": res.People, "ups": res.Ups, "coupons": res.Coupons, "left": res.Left}
+		if failed != nil {
+			detail["error"] = failed.Error()
+		}
+		return adminAudit(ctx, tx, actor, "level.run", "level_rules", 0, detail)
 	})
+	return res, errors.Join(failed, err)
 }
 
 // LevelTryPerson is one customer before and after the rules tried.
@@ -342,6 +365,11 @@ func (a *App) TryLevels(ctx context.Context, in levels.Rules) (*LevelTry, error)
 		return nil, err
 	}
 	out.After = slices.Clone(out.Now)
+	// fewer levels: whoever is above the new top is at it (review d70f746 B46-13)
+	for i := len(in.Levels); i < len(out.After); i++ {
+		out.After[len(in.Levels)-1] += out.After[i]
+		out.After[i] = 0
+	}
 	since := start.AddDate(0, 0, -levelFactDays)
 	if in.Window != "rolling" || cur.Window != "rolling" {
 		since = time.Time{}
@@ -587,7 +615,7 @@ func (a *App) LevelUsers(ctx context.Context, q, filter string) ([]LevelUserRow,
 		FROM customers c LEFT JOIN customer_levels l ON l.customer_id = c.id LEFT JOIN community_profiles p ON p.customer_id = c.id
 		WHERE `+where+` AND c.closed_at IS NULL
 			AND ($1 = '' OR c.nickname ILIKE '%' || $1 || '%' OR p.handle = lower($1) OR `+phoneHas("c.phone", "$2")+`)
-		ORDER BY l.suspect_at DESC NULLS LAST, coalesce(l.growth, 0) DESC, c.id DESC LIMIT 100`, q, phoneSearch(q))
+		ORDER BY l.suspect_at DESC NULLS LAST, coalesce(l.growth, 0) DESC, c.id DESC LIMIT 100`, q, phoneLook(q))
 	if err != nil {
 		return nil, err
 	}
@@ -670,13 +698,56 @@ type LevelUser struct {
 	ComputedAt *time.Time       `json:"computed_at"`
 	Waiting    bool             `json:"waiting"`
 	Changes    []LevelChangeRow `json:"changes"`
-	Records    []LevelRecord    `json:"records"`
+	// Records: the latest lines (levelRecordsMax); More: there are older
+	// ones (LevelRecordsOf)
+	Records []LevelRecord `json:"records"`
+	More    bool          `json:"more"`
 	// Coupons: the level coupons they were given (DJ35), newest first
 	Coupons []LevelGrantRow `json:"coupons"`
 }
 
-// levelRecordsMax: the lines of a record shown, the latest first.
+// levelRecordsMax: the lines of a record shown at a time, the latest first.
 const levelRecordsMax = 300
+
+// levelRecords gives the lines before the one with the id (0: the latest),
+// and whether there are still older ones.
+func levelRecords(facts []levelFactRow, s levels.Score, before int64) ([]LevelRecord, bool) {
+	out, i := []LevelRecord{}, len(facts)-1
+	if before > 0 {
+		for i >= 0 && facts[i].ID != before {
+			i--
+		}
+		i--
+	}
+	for ; i >= 0 && len(out) < levelRecordsMax; i-- {
+		f, l := facts[i], s.Lines[i]
+		out = append(out, LevelRecord{ID: f.ID, Kind: f.Kind, Class: levels.ClassOf(f.Kind), Ref: f.Ref, At: f.At, Title: f.Title,
+			Amount: f.Amount, Currency: f.Currency, N: f.N, Flag: f.Flag, Raw: l.Raw, Pts: l.Pts, Why: l.Why, Void: f.Void,
+			Struck: f.Struck, Note: f.Note, Shown: f.Shown})
+	}
+	return out, i >= 0
+}
+
+// LevelRecordsOf answers a customer's older lines: those the page does not
+// show at first, so that every line can be read and, gamed, taken out
+// (review d70f746 F23-7).
+func (a *App) LevelRecordsOf(ctx context.Context, id, before int64) ([]LevelRecord, bool, error) {
+	r, _, err := levelRules(ctx, a.DB)
+	if err != nil {
+		return nil, false, err
+	}
+	at := time.Now()
+	err = a.DB.QueryRow(ctx, `SELECT coalesce(computed_at, now()) FROM customer_levels WHERE customer_id = $1`, id).Scan(&at)
+	if err != nil && !isNoRows(err) {
+		return nil, false, err
+	}
+	facts, err := loadLevelFacts(ctx, a.DB, r, id, at)
+	if err != nil {
+		return nil, false, err
+	}
+	list, more := levelRecords(facts, r.Score(levelFactsOf(facts), at), before)
+	return list, more, nil
+}
 
 // LevelUserOf answers one customer: their level, the five classes, and
 // their record line by line, as the last run left them.
@@ -729,12 +800,7 @@ func (a *App) LevelUserOf(ctx context.Context, id int64) (*LevelUser, error) {
 		}
 		u.SuspectWhy = &why
 	}
-	for i := len(facts) - 1; i >= 0 && len(u.Records) < levelRecordsMax; i-- {
-		f, l := facts[i], u.Score.Lines[i]
-		u.Records = append(u.Records, LevelRecord{ID: f.ID, Kind: f.Kind, Class: levels.ClassOf(f.Kind), Ref: f.Ref, At: f.At, Title: f.Title,
-			Amount: f.Amount, Currency: f.Currency, N: f.N, Flag: f.Flag, Raw: l.Raw, Pts: l.Pts, Why: l.Why, Void: f.Void,
-			Struck: f.Struck, Note: f.Note, Shown: f.Shown})
-	}
+	u.Records, u.More = levelRecords(facts, u.Score, 0)
 	rows, err := a.DB.Query(ctx, `SELECT g.created_at, g.from_level, g.to_level, g.growth, g.reason, coalesce(x.display_name, '')
 		FROM level_changes g LEFT JOIN users x ON x.id = g.by_admin WHERE g.customer_id = $1 ORDER BY g.id DESC LIMIT 30`, id)
 	if err != nil {
@@ -768,6 +834,10 @@ func (a *App) levelAct(ctx context.Context, actor AdminActor, id int64, action s
 			}
 			return err
 		}
+		if !open {
+			// nobody is behind it any more (review d70f746 B46-22)
+			return ErrInvalidState("this account is closed")
+		}
 		row, err := lockLevelRow(ctx, tx, id, now)
 		if err != nil {
 			return err
@@ -778,7 +848,7 @@ func (a *App) levelAct(ctx context.Context, actor AdminActor, id int64, action s
 		if _, err := tx.Exec(ctx, `DELETE FROM level_dirty WHERE customer_id = $1`, id); err != nil {
 			return err
 		}
-		if err := syncLevelFacts(ctx, tx, id, now); err != nil {
+		if err := syncLevelFacts(ctx, tx, r, id, now); err != nil {
 			return err
 		}
 		done, err := recalcLevel(ctx, tx, r, ver, id, now, step, actor.ID)
@@ -807,7 +877,13 @@ type LevelAdjustIn struct {
 	// customer is told
 	Note  string `json:"note"`
 	Shown string `json:"shown"`
+	// Key: the request's Idempotency-Key. Sent again after an answer that
+	// was lost, it is found and not counted twice (review d70f746 F23-6)
+	Key string `json:"-"`
 }
+
+// errLevelAgain: the adjustment is there already, nothing is done again.
+var errLevelAgain = errors.New("level: adjusted already")
 
 // AdjustLevel adds to or takes from a customer's 成长值 by hand. It counts
 // as a fact of now, in no class, with no limit of a day.
@@ -819,12 +895,31 @@ func (a *App) AdjustLevel(ctx context.Context, actor AdminActor, id int64, in Le
 	if in.Note == "" || len([]rune(in.Note)) > 500 || len([]rune(in.Shown)) > 200 {
 		return nil, ErrValidation("say why (500 characters at most); the words for the customer are 200 at most")
 	}
-	return a.levelAct(ctx, actor, id, "level.adjust", map[string]any{"points": in.Points, "note": in.Note, "shown": in.Shown}, levelRun,
+	if len(in.Key) > 100 {
+		return nil, ErrValidation("the Idempotency-Key is 100 characters at most")
+	}
+	u, err := a.levelAct(ctx, actor, id, "level.adjust", map[string]any{"points": in.Points, "note": in.Note, "shown": in.Shown}, levelRun,
 		func(tx pgx.Tx, _ levelRow, now time.Time) error {
-			_, err := tx.Exec(ctx, `INSERT INTO growth_facts (customer_id, kind, ref, at, n, note, shown, by_admin)
-				VALUES ($1, 'adjust', 'adjust:' || nextval('growth_facts_id_seq'), $2, $3, $4, $5, $6)`, id, now, in.Points, in.Note, in.Shown, actor.ID)
-			return err
+			tag, err := tx.Exec(ctx, `INSERT INTO growth_facts (customer_id, kind, ref, at, n, note, shown, by_admin)
+				VALUES ($1, 'adjust', 'adjust:' || coalesce(nullif($7, ''), nextval('growth_facts_id_seq')::text), $2, $3, $4, $5, $6)
+				ON CONFLICT (customer_id, kind, ref) DO NOTHING`, id, now, in.Points, in.Note, in.Shown, actor.ID, in.Key)
+			if err != nil || tag.RowsAffected() == 1 {
+				return err
+			}
+			var same bool
+			if err := tx.QueryRow(ctx, `SELECT n = $3 AND note = $4 AND shown = $5 FROM growth_facts
+				WHERE customer_id = $1 AND kind = 'adjust' AND ref = 'adjust:' || $2`, id, in.Key, in.Points, in.Note, in.Shown).Scan(&same); err != nil {
+				return err
+			}
+			if !same {
+				return Err(http.StatusConflict, "IDEMPOTENCY_CONFLICT", "this Idempotency-Key was used for another adjustment")
+			}
+			return errLevelAgain
 		})
+	if errors.Is(err, errLevelAgain) {
+		return a.LevelUserOf(ctx, id)
+	}
+	return u, err
 }
 
 // LevelFreezeIn freezes a customer's level (DJ33) or lets it go.
@@ -931,7 +1026,8 @@ func (a *App) ConfirmLevelSpam(ctx context.Context, actor AdminActor, id int64, 
 		if int(tag.RowsAffected()) != len(in.Facts) {
 			return ErrValidation(fmt.Sprintf("%d of the lines are not this customer's, were taken out already, or cannot be", len(in.Facts)-int(tag.RowsAffected())))
 		}
-		// decided: no longer among the marked, and not marked again at once
+		// decided: no longer among the marked, and not marked again at once.
+		// The platform's yes to the top level goes too (recalcLevel)
 		sql := `UPDATE customer_levels SET suspect = '{}', suspect_at = NULL, suspect_ok_at = $2`
 		args := []any{id, now}
 		if until != nil {

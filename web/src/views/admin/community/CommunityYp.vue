@@ -5,7 +5,8 @@
 // 平台核实, putting it away or back and keeping its lister from listing; the
 // categories with their modes; the numbers; each country's switch. Approving
 // or taking one down is its post's case in the queue (one place decides,
-// with its rule and appeal).
+// with its rule and appeal). 报错多的 lists those people said are wrong;
+// 号码投诉 and 认领申请 are CommunityYpAsks (HY34, HY56, HY58).
 import { computed, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ApiError } from '../../../api'
@@ -14,6 +15,7 @@ import { latest } from '../../../retry'
 import { YP_KINDS, catName, hoursLines, whereText, type YpCategory } from '../../../yp'
 import { fmtDate } from '../util'
 import './community'
+import CommunityYpAsks from './CommunityYpAsks.vue'
 import {
   ADMIN_YP_TABS, YP_CAT_MODES, YP_COUNTRY_MODES, YP_RULE_KEYS, YP_WORD_KEYS, adminYp, adminYpCategories, adminYps, blockYpKeeper, deleteYpCategory,
   saveYpCategory, saveYpRules, setAdminYp, setYpCountry, ypCountries, ypRules,
@@ -21,8 +23,9 @@ import {
 } from './ypAdmin'
 
 const route = useRoute(), router = useRouter()
-type Tab = AdminYpTab | 'cats' | 'rules' | 'countries'
-const TABS: Tab[] = [...ADMIN_YP_TABS, 'cats', 'rules', 'countries']
+type Tab = AdminYpTab | 'numbers' | 'claims' | 'cats' | 'rules' | 'countries'
+// HY56's order: 待审核、举报、报错多的、号码投诉、认领申请、收起来的、全部、分类、设置、各国开关
+const TABS: Tab[] = ['review', 'reported', 'flagged', 'numbers', 'claims', 'folded', 'all', 'cats', 'rules', 'countries']
 const tabOf = (q: unknown): Tab => TABS.includes(q as Tab) ? q as Tab : 'review'
 const tab = ref<Tab>(tabOf(route.query.tab))
 watch(tab, v => void router.replace({ query: { ...route.query, tab: v === 'review' ? undefined : v, id: undefined } }))
@@ -33,27 +36,31 @@ const say = (e: unknown) => e instanceof ApiError ? e.message : String(e)
 
 // ---- the list ----
 const f = reactive({ q: '', country: '' })
-const list = ref<AdminYp[]>([]), more = ref(false), counts = reactive({ review: 0, reported: 0, folded: 0 })
+const list = ref<AdminYp[]>([]), more = ref(false), counts = reactive({ review: 0, reported: 0, folded: 0, flagged: 0, numbers: 0, claims: 0 })
 const turn = latest()
 async function load(next = false) {
-  const lt = listTab.value
+  const lt = listTab.value ?? (tab.value === 'numbers' || tab.value === 'claims' ? 'flagged' : null)
   if (!lt) return
   const mine = turn.next()
   error.value = ''
   try {
     const r = await adminYps({ tab: lt, q: f.q.trim(), country: f.country.trim(), offset: next ? list.value.length : 0 })
     if (!mine()) return
+    Object.assign(counts, { review: r.review, reported: r.reported, folded: r.folded, flagged: r.flagged, numbers: r.numbers, claims: r.claims })
+    if (!listTab.value) return // the numbers of the tabs only
     list.value = next ? [...list.value, ...r.entries] : r.entries
-    more.value = r.more; counts.review = r.review; counts.reported = r.reported; counts.folded = r.folded
+    more.value = r.more
   } catch (e) { if (mine()) error.value = say(e) }
 }
 let typing = 0
 onUnmounted(() => clearTimeout(typing))
-watch(listTab, () => void load())
+// the tabs' numbers again on every tab, 号码投诉 to 认领申请 too
+watch(tab, () => void load())
 watch(() => [f.q, f.country], () => { clearTimeout(typing); typing = window.setTimeout(() => void load(), 300) })
 onMounted(() => void load())
 const whyLine = (e: AdminYp) => [e.held ? t('ad.yp.held') : '', e.reports ? t('ad.yp.reports', { n: Math.round(e.reports * 10) / 10 }) : '',
-  ...e.sources.map(s => t('cy.src.' + s))].filter(Boolean).join(' · ')
+  ...e.sources.map(s => t('cy.src.' + s)), e.flag_until ? t('ad.yp.bar_until', { d: fmtDate(e.flag_until) }) : '',
+  ...Object.entries(e.flag_counts ?? {}).map(([k, n]) => `${t('yp.fr.' + k)} ×${n}`)].filter(Boolean).join(' · ')
 const whoName = (e: AdminYp) => e.keeper ? `${e.keeper.nickname} @${e.keeper.handle}` : e.adder ? `${e.adder.nickname} @${e.adder.handle}` : '—'
 const stBad = (s: string) => ['folded', 'removed', 'deleted'].includes(s)
 
@@ -202,7 +209,8 @@ watch(cur, async v => { if (v && !cats.value.length) await loadCats() })
     <div class="seg">
       <button v-for="k in TABS" :key="k" type="button" :class="{ on: tab === k }" :data-testid="'cyy-t-' + k" @click="tab = k">{{ t('ad.yp.t.' + k) }}
         <i v-if="k === 'review' && counts.review" class="n">{{ counts.review }}</i><i v-if="k === 'reported' && counts.reported" class="n hot">{{ counts.reported }}</i>
-        <i v-if="k === 'folded' && counts.folded" class="n">{{ counts.folded }}</i></button>
+        <i v-if="k === 'folded' && counts.folded" class="n">{{ counts.folded }}</i><i v-if="k === 'flagged' && counts.flagged" class="n">{{ counts.flagged }}</i>
+        <i v-if="k === 'numbers' && counts.numbers" class="n hot">{{ counts.numbers }}</i><i v-if="k === 'claims' && counts.claims" class="n">{{ counts.claims }}</i></button>
     </div>
     <div v-if="error" class="banner bad">{{ error }}</div>
     <div v-if="note" class="banner ok" data-testid="cyy-note" @click="note = ''">{{ note }}</div>
@@ -248,6 +256,8 @@ watch(cur, async v => { if (v && !cats.value.length) await loadCats() })
               <template v-if="cur.price_note"><dt>{{ t('ad.yp.d.price') }}</dt><dd>{{ cur.price_note }}</dd></template>
               <template v-if="cur.intro"><dt>{{ t('ad.yp.d.intro') }}</dt><dd>{{ cur.intro }}</dd></template>
               <dt>{{ t('yp.hours') }}</dt><dd>{{ cur.hours.mode === 'week' ? hoursLines(cur.hours).map(h => `${h.day} ${h.text}`).join('；') : t('yp.hours.' + cur.hours.mode) }}</dd>
+              <template v-if="cur.flag_until || Object.keys(cur.flag_counts ?? {}).length"><dt>{{ t('ad.yp.d.flags') }}</dt>
+                <dd data-testid="cyy-flags">{{ [cur.flag_until ? t('ad.yp.bar_until', { d: fmtDate(cur.flag_until) }) : '', ...Object.entries(cur.flag_counts ?? {}).map(([k, n]) => `${t('yp.fr.' + k)} ×${n}`)].filter(Boolean).join(' · ') }}</dd></template>
               <dt>{{ t('ad.yp.d.made') }}</dt><dd>{{ fmtDate(cur.created_at) }}<template v-if="cur.changed_at"> · {{ t('ad.yp.d.changed') }} {{ fmtDate(cur.changed_at) }}</template></dd>
             </dl>
             <p v-if="cur.post" class="small muted">{{ t('ad.yp.talk', { n: cur.post.comment_count }) }} · 👍 {{ cur.post.likes }}</p>
@@ -283,6 +293,8 @@ watch(cur, async v => { if (v && !cats.value.length) await loadCats() })
         </div>
       </div>
     </template>
+
+    <CommunityYpAsks v-else-if="tab === 'numbers' || tab === 'claims'" :key="tab" :kind="tab" @changed="load()" />
 
     <div v-else-if="tab === 'cats'" class="card" data-testid="cyy-cats">
       <p class="small muted">{{ t('ad.yp.cat_h') }}</p>

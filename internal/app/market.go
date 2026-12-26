@@ -13,11 +13,12 @@ import (
 	"slices"
 	"sort"
 	"strings"
-	"sync"
 	"time"
 	"unicode/utf8"
 
 	"github.com/jackc/pgx/v5"
+
+	"github.com/brianabc121/waimai/internal/keep"
 )
 
 // 二手闲置 (docs/SECONDHAND_JOBS_DESIGN.md §6): a customer who has had an
@@ -1262,15 +1263,7 @@ type MarketHome struct {
 	Covers []PostPhoto `json:"covers"`
 }
 
-type marketHomeCache struct {
-	at  time.Time
-	out *MarketHome
-}
-
-var (
-	marketHomeMu    sync.Mutex
-	marketHomeCells = map[string]marketHomeCache{}
-)
+var marketHomes = keep.New[*MarketHome](jobsHomeFor, 5000)
 
 // MarketHomeOf answers the card for a place; the numbers are kept ten minutes.
 func (a *App) MarketHomeOf(ctx context.Context, at *LatLng, country string) (*MarketHome, error) {
@@ -1285,12 +1278,11 @@ func (a *App) MarketHomeOf(ctx context.Context, at *LatLng, country string) (*Ma
 	if at != nil {
 		key += fmt.Sprintf(":%.2f:%.2f", at[0], at[1])
 	}
-	marketHomeMu.Lock()
-	cell, ok := marketHomeCells[key]
-	marketHomeMu.Unlock()
-	if ok && time.Since(cell.at) < jobsHomeFor {
-		return cell.out, nil
-	}
+	out, _, err := marketHomes.Get(ctx, key, func(ctx context.Context) (*MarketHome, error) { return a.marketHome(ctx, at, c) })
+	return out, err
+}
+
+func (a *App) marketHome(ctx context.Context, at *LatLng, c ChannelCountry) (*MarketHome, error) {
 	// with no place, the country's: never the whole world's (review 5b80f72 B25-9)
 	where, args := "", []any{}
 	if at == nil {
@@ -1309,21 +1301,11 @@ func (a *App) MarketHomeOf(ctx context.Context, at *LatLng, country string) (*Ma
 			out.Covers = append(out.Covers, *l.Cover)
 		}
 	}
-	marketHomeMu.Lock()
-	if len(marketHomeCells) > 5000 {
-		marketHomeCells = map[string]marketHomeCache{}
-	}
-	marketHomeCells[key] = marketHomeCache{at: time.Now(), out: out}
-	marketHomeMu.Unlock()
 	return out, nil
 }
 
 // forgetMarketHome drops the cached cards (a listing changed, and tests).
-func forgetMarketHome() {
-	marketHomeMu.Lock()
-	marketHomeCells = map[string]marketHomeCache{}
-	marketHomeMu.Unlock()
-}
+func forgetMarketHome() { marketHomes.Forget(nil) }
 
 // ---- one listing ----
 

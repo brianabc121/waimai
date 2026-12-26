@@ -5,7 +5,8 @@
 // its chat's page is left, and the pill at the bottom says how far it is.
 import { computed, markRaw, reactive, watch } from 'vue'
 import { get } from '../api'
-import { awake, leaving, net, newSender, onCellular, onItsWay, watchJob, type Job, type Sender } from './sender'
+import { awake, leaving, net, newSender, onItsWay, watchJob, type Job, type Sender } from './sender'
+import { ahead as aheadOf, isWifi } from './rules'
 import { job as postJob, pause as pausePost } from './send'
 import { chatVideoOn } from './shown'
 import { ofWho, onSignedOut } from '../signedOut'
@@ -28,11 +29,12 @@ export const shownChat = reactive({ base: '' })
 // how many may wait behind the one that is made (Q9)
 export const QUEUE_MOST = 3
 const done = (j: Job) => ['sent', 'ready', 'failed'].includes(j.step)
-const live = () => items.filter(i => i.job.step && !done(i.job))
+// one left half sent waits for its file, not for its turn
+const live = () => items.filter(i => i.job.step && i.job.step !== 'left' && !done(i.job))
 export const full = () => live().length > QUEUE_MOST
 export const of = (base: string) => items.filter(i => i.to.base === base)
-// ahead: how many are before it still
-export const ahead = (it: Item) => { const k = items.indexOf(it); return items.slice(0, Math.max(0, k)).filter(i => i.job.step && !done(i.job)).length }
+// ahead: how many it waits for still
+export const ahead = (it: Item) => { const k = items.indexOf(it); return k < 0 ? 0 : aheadOf(items.map(i => i.job.step), k) }
 
 const until = (ok: () => boolean) => new Promise<void>(go => {
   if (ok()) return go()
@@ -45,10 +47,12 @@ function newItem(to: To, reply = '', cid = cidOf()): Item {
   let it: Item = null as unknown as Item
   const s = markRaw(newSender({ chat: {
     more: () => ({ client_id: it.cid, reply: it.reply || undefined, brand: it.to.brand || undefined }),
-    // begun once those before it are all sent, or gone
-    turn: () => until(() => !items.includes(it) || items.slice(0, items.indexOf(it)).every(i => !i.job.step || done(i.job))),
+    // begun once those before it are all sent, or gone, or wait for a person
+    turn: () => until(() => ahead(it) === 0),
     // one that was picked and never sent, which this page does not show
     replaces: (w: Way) => !w.chat?.asked && !items.some(i => i.job.id === w.id),
+    // the one that gave way to it is no more
+    replaced: id => { const x = items.find(i => i.job.id === id && i !== it); if (x) { x.s.clear(); remove(x) } },
   } }))
   it = reactive({ cid, to: markRaw(to), s, job: s.job, reply }) as unknown as Item
   watchJob(s.job)
@@ -57,7 +61,14 @@ function newItem(to: To, reply = '', cid = cidOf()): Item {
 
 // pick puts a video in a chat's queue and begins it: it is read, tried and
 // sent ahead while it is looked at (§6.2), and goes in once it is sent (send).
-export function pick(to: To, f: File, room: Room, reply = ''): Item {
+// The file of one left half sent in this chat brings that one on instead.
+export async function pick(to: To, f: File, room: Room, reply = ''): Promise<Item> {
+  const half = items.find(i => i.to.base === to.base && i.job.step === 'left' && i.job.size === f.size && i.job.name === f.name)
+  const print = half && (room.mine ?? half.job.room?.mine)?.find(w => w.id === half.job.id)?.source.print
+  if (half && print) {
+    if (await half.s.again(f, print)) return half
+    half.job.wrong = false
+  }
   const it = newItem(to, reply)
   items.push(it)
   void it.s.pick(to.base, f, room)
@@ -65,10 +76,12 @@ export function pick(to: To, f: File, room: Room, reply = ''): Item {
 }
 export function send(it: Item) { it.s.send() }
 // drop gives it up, and what was sent of it; a put away one that did not go
-// is taken off the chat
-export async function drop(it: Item) {
-  remove(it)
-  await it.s.drop()
+// is taken off the chat. It answers why the server keeps it: it went into
+// the chat meanwhile (review d70f746 B49-11).
+export async function drop(it: Item): Promise<string> {
+  const why = await it.s.drop()
+  if (!why) remove(it)
+  return why
 }
 function remove(it: Item) { const k = items.indexOf(it); if (k >= 0) items.splice(k, 1) }
 
@@ -106,17 +119,23 @@ watch(() => pinging.value.length > 0, on => {
 // a post's video waits while a chat's is made and sent; it goes on after
 let heldPost = false
 const chatGoing = computed(() => items.some(i => i.job.asked && ['try', 'run'].includes(i.job.step)))
-watch(chatGoing, on => {
-  if (on && postJob.step === 'run' && !postJob.paused) { heldPost = true; pausePost(true) } else if (!on && heldPost) { heldPost = false; if (postJob.paused) pausePost(false) }
+// also one that comes to be sent only then (review d70f746 F22-13); gone on
+// with by hand, it is left alone
+watch([chatGoing, () => postJob.step === 'run'], ([on, run]) => {
+  if (on && run && !postJob.paused) { heldPost = true; pausePost(true) } else if (!on && heldPost) { heldPost = false; if (postJob.paused) pausePost(false) }
 })
+// while a post's is tried the chat's is not made, or this phone would seem
+// slower than it is
+watch(() => postJob.step === 'try', on => { for (const i of items) i.s.still(on) })
 
 // the one the pill shows: the first still going, of a chat not on screen
-export const pillItem = computed(() => items.find(i => i.job.asked && onItsWay(i.job) && i.to.base !== shownChat.base)
+// (one left half sent goes nowhere, and is said in its chat: F22-23)
+export const pillItem = computed(() => items.find(i => i.job.asked && i.job.step !== 'left' && onItsWay(i.job) && i.to.base !== shownChat.base)
   ?? items.find(i => i.job.step === 'failed' && i.job.asked && i.to.base !== shownChat.base))
 
 if (typeof window !== 'undefined') {
   watch(() => items.length > 0, on => { chatVideoOn.value = on })
   watch(() => items.map(i => `${i.job.step}${i.job.paused}`).join(), () => { void awake(); leaving() })
   document.addEventListener('visibilitychange', () => { void awake() })
-  net()?.addEventListener?.('change', () => { if (!onCellular()) for (const i of items) if (i.job.hold) i.s.holdForWifi(false) })
+  net()?.addEventListener?.('change', () => { if (isWifi(net()?.type)) for (const i of items) if (i.job.hold) i.s.holdForWifi(false) })
 }

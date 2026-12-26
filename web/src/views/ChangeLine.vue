@@ -6,7 +6,7 @@
 import { computed, ref } from 'vue'
 import { ApiError, post } from '../api'
 import { money, t } from '../i18n'
-import { apiChangeError, changeChoices, planError, type ChangeTo } from '../change'
+import { apiChangeError, changeChoices, planError, wayText, type ChangeTo } from '../change'
 import type { Order } from '../types'
 
 const props = defineProps<{ order: Order; token: string }>()
@@ -88,10 +88,7 @@ async function pick(to: ChangeTo) {
       <small v-if="saved" class="zl-ok" data-testid="od-change-saved">{{ t('zl.o.saved') }}</small>
       <div v-if="open" class="zl-ways" data-testid="od-change-ways">
         <button v-for="c in choices" :key="c.to" type="button" :class="{ on: way === c.to }" :disabled="busy || !!c.err" :data-way="c.to" @click="pick(c.to)">
-          <template v-if="c.to === 'cash'">{{ t('zl.cash', { s: m(c.back) }) }}</template>
-          <template v-else-if="c.err">{{ t('zl.credit', { s: m(change) }) }} · {{ planError(c, cur) }}</template>
-          <template v-else-if="c.to === 'credit'">{{ t('zl.credit', { s: m(c.store) }) }}</template>
-          <template v-else>{{ t('zl.notes', { b: m(c.back), s: m(c.store) }) }}</template>
+          {{ wayText(c.to, change, order.change_open, cur) }}<template v-if="c.err"> · {{ planError(c, cur) }}</template>
         </button>
       </div>
       <small v-if="error" class="zl-warn" data-testid="od-change-error">{{ error }}</small>

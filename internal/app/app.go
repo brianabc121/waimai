@@ -16,6 +16,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/brianabc121/waimai/internal/keep"
 	"github.com/brianabc121/waimai/internal/storage"
 
 	"github.com/jackc/pgx/v5"
@@ -54,6 +55,9 @@ type App struct {
 	Secret []byte
 	// vault seals the stored sensitive data with DATA_KEY (vault.go)
 	vault *vault
+	// emptiedDone: this worker looked for the orders given back whole before
+	// 00402 (bookMerchantBalances)
+	emptiedDone int32 // atomic
 	// media runs ffmpeg and reads uploaded spreadsheets: in the media
 	// container when MEDIA_URL is set (docs/SECURITY_DESIGN.md Q18)
 	media      media.Worker
@@ -143,8 +147,10 @@ type App struct {
 
 	// fixed caches the language page's corrections of system texts.
 	fixed *sysFixCache
-	// sales keeps the sales shown on the stores' pages.
-	sales *salesCache
+	// sales keeps the sales shown on the stores' pages, monthly the month's
+	// of every brand on the mall's cards.
+	sales   *keep.Store[storeSales]
+	monthly *keep.Store[map[int64]int]
 	// users keeps who is signed in, for the requests that only read.
 	users *userCache
 	// helper keeps what the platform added to the helper's catalog
@@ -167,7 +173,7 @@ func (a *App) forCustomer(b *Branch) *Branch {
 // New makes the App; the stored data is sealed with a master key made from
 // the secret until UseDataKey sets DATA_KEY.
 func New(pool *pgxpool.Pool, secret string) *App {
-	a := &App{DB: pool, Secret: []byte(secret), SMS: LogSMS{}, mu: &sync.RWMutex{}, fixed: &sysFixCache{}, sales: &salesCache{}, users: &userCache{}, helper: &helperPlatform{},
+	a := &App{DB: pool, Secret: []byte(secret), SMS: LogSMS{}, mu: &sync.RWMutex{}, fixed: &sysFixCache{}, sales: newSales(), monthly: newMonthSales(), users: &userCache{}, helper: &helperPlatform{},
 		relayRT: newRelayRuntime(), media: media.Local{}}
 	a.UseDataKey("", "")
 	return a
@@ -341,6 +347,9 @@ type Event struct {
 	// stopped, changed the password): nobody answers them from memory
 	// (user_cache.go).
 	SignedOut []int64 `json:"so,omitempty"`
+	// Forget: the platform changed something: pages kept in memory for a
+	// while are worked out anew (internal/httpapi/kept.go).
+	Forget bool `json:"fg,omitempty"`
 }
 
 // HintArea says what part of a store's work a Typing or Chat hint for the
@@ -375,6 +384,16 @@ func notify(ctx context.Context, q Querier, ev Event) error {
 	b, _ := json.Marshal(ev)
 	_, err := q.Exec(ctx, `SELECT pg_notify($1, $2)`, NotifyChannel, string(b))
 	return err
+}
+
+// TellForget tells every process to forget the pages it keeps in memory. One
+// that does not hear it shows them for a few minutes more, with their time.
+func (a *App) TellForget(ctx context.Context) {
+	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+	if err := notify(ctx, a.DB, Event{Forget: true}); err != nil {
+		log.Printf("forget kept pages: %v", err)
+	}
 }
 
 // ---- idempotency ----

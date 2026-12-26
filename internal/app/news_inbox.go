@@ -328,7 +328,9 @@ func (a *App) LinkNewsLead(ctx context.Context, d NewsDesk, id int64, in NewsLin
 		}
 		if review {
 			status = "review"
-			if _, err := tx.Exec(ctx, `UPDATE news_articles SET status='review', submitted_at=now(), updated_at=now() WHERE id=$1`, article); err != nil {
+			// sent as any other: counted, kept and noted, so that the next time
+			// is its second (review d70f746 B25…-22)
+			if err := submitNewsTx(ctx, tx, row, d.UserID); err != nil {
 				return err
 			}
 		} else if status, err = a.goOut(ctx, tx, row, 0); err != nil {

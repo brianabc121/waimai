@@ -26,6 +26,7 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"github.com/brianabc121/waimai/internal/app"
+	"github.com/brianabc121/waimai/internal/keep"
 )
 
 func (s *Server) seoRoutes(r *gin.Engine) {
@@ -34,7 +35,7 @@ func (s *Server) seoRoutes(r *gin.Engine) {
 	both("/__page", s.page)
 	both("/robots.txt", s.robots)
 	for _, p := range []string{"/sitemap.xml", "/sitemap-mall.xml", "/sitemap-stores.xml", "/sitemap-jobs.xml", "/sitemap-market.xml", "/sitemap-plaza.xml",
-		"/sitemap-events.xml", "/sitemap-news.xml", "/sitemap-news-archive.xml", "/sitemap-news-pages.xml"} {
+		"/sitemap-events.xml", "/sitemap-directory.xml", "/sitemap-news.xml", "/sitemap-news-archive.xml", "/sitemap-news-pages.xml"} {
 		both(p, s.sitemap)
 	}
 }
@@ -125,7 +126,7 @@ func (s *Server) seoAdminRoutes(admin *gin.RouterGroup) {
 }
 
 // flushGeo writes this process's latest counts before they are shown.
-func (s *Server) flushGeo(c *gin.Context) {
+func (s *Server) flushGeo(c context.Context) {
 	if err := s.Geo.Flush(c); err != nil {
 		log.Printf("geo: flush: %v", err)
 	}
@@ -177,9 +178,11 @@ func (s *Server) merchantSEO(c *gin.Context) {
 		return
 	}
 	brand, _ := strconv.ParseInt(c.Query("brand"), 10, 64)
-	s.flushGeo(c)
-	v, err := s.App.MerchantSEOOf(c, bid, brand, pageOrigin(c))
-	reply(c, v, err)
+	origin := pageOrigin(c)
+	s.kept(c, s.overviews, func(ctx context.Context) (any, error) {
+		s.flushGeo(ctx)
+		return s.App.MerchantSEOOf(ctx, bid, brand, origin)
+	}, origin)
 }
 
 func (s *Server) saveSameAs(c *gin.Context) {
@@ -345,17 +348,15 @@ func (s *Server) servePage(c *gin.Context, uri string) bool {
 	}
 	origin, lang := requestOrigin(c), visitorLang(c, uri)
 	key := origin + "\x00" + c.Request.Host + "\x00" + uri + "\x00" + lang
-	h, ok := s.pages.get(key)
-	if ok && !s.App.PageCurrent(c, h) {
-		ok = false // a person changed who may see their page (review 2e50bcc M06)
+	host := c.Request.Host
+	if h, _, ok := s.pages.Peek(key); ok && !s.App.PageCurrent(c, h) {
+		// a person changed who may see their page (review 2e50bcc M06)
+		s.pages.Forget(func(k string) bool { return k == key })
 	}
-	if !ok {
-		var err error
-		if h, err = s.App.PageHead(c, origin, c.Request.Host, uri, lang); err != nil {
-			log.Printf("page %s: %v", uri, err)
-			return false
-		}
-		s.pages.put(key, h)
+	h, _, err := s.pages.Get(c, key, func(ctx context.Context) (*app.PageHead, error) { return s.App.PageHead(ctx, origin, host, uri, lang) })
+	if err != nil {
+		log.Printf("page %s: %v", uri, err)
+		return false
 	}
 	if h != nil && h.Status == http.StatusMovedPermanently {
 		s.notePage(c, h, uri, http.StatusMovedPermanently)
@@ -486,56 +487,13 @@ func (s *Server) sitemap(c *gin.Context) {
 
 // ---- what was read for a page ----
 
-// pageCache keeps the head of each public page a minute, so that a crawler
-// reading many pages at once, or a link shared in a large group, reads the
-// database once a minute per page; a store's change shows within the minute.
-// The page is put together with the current index.html every time.
-type pageCache struct {
-	mu  sync.Mutex
-	ttl time.Duration
-	m   map[string]cachedPage
-}
-
-type cachedPage struct {
-	h  *app.PageHead
-	at time.Time
-}
-
-// pageCacheMax is how many pages are kept; past it the cache starts over.
-const pageCacheMax = 5000
-
-// newPageCache keeps pages for PAGE_CACHE_SECONDS; "" (a test's server) keeps none.
-func newPageCache(seconds string) *pageCache {
-	n, err := strconv.Atoi(strings.TrimSpace(seconds))
-	if err != nil || n < 0 {
-		n = 0
-	}
-	return &pageCache{ttl: time.Duration(n) * time.Second, m: map[string]cachedPage{}}
-}
-
-func (pc *pageCache) get(key string) (*app.PageHead, bool) {
-	if pc == nil || pc.ttl == 0 {
-		return nil, false
-	}
-	pc.mu.Lock()
-	defer pc.mu.Unlock()
-	x, ok := pc.m[key]
-	if !ok || time.Since(x.at) >= pc.ttl {
-		return nil, false
-	}
-	return x.h, true
-}
-
-func (pc *pageCache) put(key string, h *app.PageHead) {
-	if pc == nil || pc.ttl == 0 {
-		return
-	}
-	pc.mu.Lock()
-	defer pc.mu.Unlock()
-	if len(pc.m) >= pageCacheMax {
-		pc.m = map[string]cachedPage{}
-	}
-	pc.m[key] = cachedPage{h: h, at: time.Now()}
+// newPages keeps the head of each public page a minute (PAGE_CACHE_SECONDS),
+// so that a crawler reading many pages at once, or a link shared in a large
+// group, reads the database once a minute per page; a store's change shows
+// within the minute. The page is put together with the current index.html
+// every time.
+func newPages(seconds string) *keep.Store[*app.PageHead] {
+	return keep.New[*app.PageHead](keepSeconds(seconds), 5000)
 }
 
 // ---- the built index.html ----

@@ -459,6 +459,10 @@ func (al ThemeAlert) Text() string {
 		return fmt.Sprintf("店铺模板 %s %s 自动停用：%d 次打开里 %d 次出错换成了经典（%s），%d 家店退回经典",
 			name, al.Version, factInt(f, "opens"), factInt(f, "bad"), share(factInt(f, "bad"), factInt(f, "opens")), factInt(f, "stores"))
 	case "few_sources":
+		if _, few := f["trial_stores"]; few {
+			return fmt.Sprintf("店铺模板 %s %s（试用中，%d 家店）：%d 次打开里 %d 次出错（%s），出错只来自 %d 个网络地址。一家店的设备通常共用一个地址，试用的店又少，所以没有自动停用；可能真的坏了，请尽快看一下，要停就在后台手动停用",
+				name, al.Version, factInt(f, "trial_stores"), factInt(f, "opens"), factInt(f, "bad"), share(factInt(f, "bad"), factInt(f, "opens")), factInt(f, "sources"))
+		}
 		if factInt(f, "sources") >= factInt(f, "need") {
 			// enough addresses, but most of it told by few of them
 			return fmt.Sprintf("店铺模板 %s %s：%d 次打开里 %d 次出错（%s），但大多来自个别网络地址（每个地址最多算 %d 次，只算 %d 次），可能是伪造的上报：没有自动停用，请看一下",
@@ -471,6 +475,14 @@ func (al ThemeAlert) Text() string {
 			name, share(factInt(f, "checkouts"), factInt(f, "adds")), share(factInt(f, "week_checkouts"), factInt(f, "week_adds")), factInt(f, "drop"))
 	}
 	return al.Kind
+}
+
+// themeTrying is how many stores try the template out while it is on trial;
+// one listed for every store is at themeWatchSources or more, whoever uses it.
+func themeTrying(ctx context.Context, q Querier, key string) (n int, err error) {
+	err = q.QueryRow(ctx, `SELECT CASE WHEN t.state = 'trial' THEN (SELECT count(*) FROM theme_trials tt JOIN branches b ON b.id = tt.branch_id
+			WHERE tt.theme = t.key AND b.deleted_at IS NULL) ELSE $2 END FROM themes t WHERE t.key = $1`, key, themeWatchSources).Scan(&n)
+	return n, err
 }
 
 // ThemeWatch is the worker's look at the templates stores show (§9, Q12):
@@ -527,12 +539,23 @@ func (a *App) ThemeWatchAt(ctx context.Context, now time.Time) (int, error) {
 			if w.opens < themeWatchOpens || bad*100 <= w.opens*themeWatchBadPct {
 				continue
 			}
+			trying, err := themeTrying(ctx, tx, w.key)
+			if err != nil {
+				return err
+			}
 			if w.sources < themeWatchSources || w.counted*100 <= w.opens*themeWatchBadPct {
 				// broken by the counts, told by too few to believe, or most
 				// of it by one: the platform is told and looks, nothing is
 				// blocked
-				facts, _ := json.Marshal(map[string]any{"opens": w.opens, "errors": w.e, "fallbacks": w.f, "bad": bad, "sources": w.sources,
-					"need": themeWatchSources, "counted": w.counted, "each": themeSourceBad})
+				f := map[string]any{"opens": w.opens, "errors": w.e, "fallbacks": w.f, "bad": bad, "sources": w.sources,
+					"need": themeWatchSources, "counted": w.counted, "each": themeSourceBad}
+				// on trial at a few stores: the devices of a store share its
+				// one address, so the line may never be reached though it is
+				// broken for all of them (review d70f746 B38…-11)
+				if trying < themeWatchSources {
+					f["trial_stores"] = trying
+				}
+				facts, _ := json.Marshal(f)
 				tag, err := tx.Exec(ctx, `INSERT INTO theme_alerts (theme, version, kind, hour, facts) VALUES ($1,$2,'few_sources',$3,$4)
 					ON CONFLICT (theme, kind, hour) DO NOTHING`, w.key, w.version, hour, facts)
 				if err != nil {

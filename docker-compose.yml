@@ -7,8 +7,8 @@ services:
     # (docs/DEPLOY.md §10.6): memory by the server's size, the price of a
     # random read as an SSD has it, and counting the queries for the back
     # office's "slow queries" page. track_utility off: a statement that sets
-    # a role's password would be kept with the password in it. jit is turned
-    # off by migrate, for managed databases too.
+    # a role's password would be kept with the password in it. jit stays on:
+    # migrate turns it on where it was turned off, for managed databases too.
     command:
       - postgres
       - -c

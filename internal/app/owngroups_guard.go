@@ -57,11 +57,13 @@ func ownBlock(ctx context.Context, q Querier, r OwnRules, customerID int64) (boo
 
 // ---- the brakes on coming in (ZQ17) ----
 
-// ownJoinsLately: the own groups the customer came into in the last hour.
+// ownJoinsLately: the own groups the customer came into in the last hour, by
+// a link; a meetup's group they came into by signing up is not one of them
+// (review d70f746 B48-13).
 func ownJoinsLately(ctx context.Context, q Querier, customerID int64) (int, error) {
 	var n int
 	err := q.QueryRow(ctx, `SELECT count(*) FROM chat_group_log l JOIN chat_groups g ON g.id = l.group_id AND g.kind = 'own'
-		WHERE l.customer_id=$1 AND l.action='join' AND l.at > now() - interval '1 hour'`, customerID).Scan(&n)
+		WHERE l.customer_id=$1 AND l.action='join' AND l.source='link' AND l.at > now() - interval '1 hour'`, customerID).Scan(&n)
 	return n, err
 }
 
@@ -195,12 +197,12 @@ func lockOwnGroupOf(ctx context.Context, tx pgx.Tx, kind string, id int64) error
 // ownReporters counts the customers who reported an own group, or something
 // said in it, within the week; what the platform found nothing wrong with
 // does not count again, nor what came before it last let the group take
-// people in.
+// people in, or gave it back (review d70f746 B48-2).
 func ownReporters(ctx context.Context, q Querier, groupID int64) (int, error) {
 	var n int
 	err := q.QueryRow(ctx, `SELECT count(DISTINCT r.customer_id) FROM content_reports r
 		WHERE r.created_at > now() - interval '7 days' AND r.customer_id IS NOT NULL AND r.outcome <> 'kept'
-			AND r.created_at > coalesce((SELECT max(at) FROM chat_group_log WHERE group_id=$1 AND action='joins_on'), '-infinity')
+			AND r.created_at > coalesce((SELECT max(at) FROM chat_group_log WHERE group_id=$1 AND action IN ('joins_on', 'restore')), '-infinity')
 			AND (r.target_kind = 'group' AND r.target_id = $1
 				OR r.target_kind = 'gmsg' AND r.target_id IN (SELECT id FROM chat_group_messages WHERE group_id=$1))`, groupID).Scan(&n)
 	return n, err
@@ -322,7 +324,8 @@ func (a *App) ReportOwnByLink(ctx context.Context, customerID int64, code, reaso
 
 // setOwnGroupStatus is what a decision does to an own group: taken down, it
 // is closed in the platform's name (ZQ25 counts it against its owner); put
-// back, it is open again with those who were in it.
+// back, it is open again with those who were in it, where it can be
+// (restoreOwnGroup): the decision stands undone all the same.
 func (a *App) setOwnGroupStatus(ctx context.Context, tx pgx.Tx, t *modTarget, status string) error {
 	g, err := loadOwnGroup(ctx, tx, t.PostID, true)
 	if err == ErrNotFound {
@@ -337,7 +340,7 @@ func (a *App) setOwnGroupStatus(ctx context.Context, tx pgx.Tx, t *modTarget, st
 			return err
 		}
 	case "published":
-		if err := a.restoreOwnGroup(ctx, tx, g); err != nil {
+		if back, err := a.restoreOwnGroup(ctx, tx, g); err != nil || !back {
 			return err
 		}
 	default:
@@ -349,14 +352,35 @@ func (a *App) setOwnGroupStatus(ctx context.Context, tx pgx.Tx, t *modTarget, st
 
 // restoreOwnGroup opens a group the platform closed again (an appeal that
 // was right): those who were in it when it closed are back, up to what a
-// group holds. Their links are new ones when they next ask for one.
-func (a *App) restoreOwnGroup(ctx context.Context, tx pgx.Tx, g *chatGroup) error {
-	if g.Status != "dissolved" {
-		return nil
+// group holds. Their links are new ones when they next ask for one. false:
+// it stays as it is. One its owner closed stays closed, also when an appeal
+// about an earlier decision is right later (§20.3, review d70f746 B48-12); a
+// meetup's comes back only to a meetup still on, with its host in it and no
+// other group since, and is the meetup's group again (B48-11).
+func (a *App) restoreOwnGroup(ctx context.Context, tx pgx.Tx, g *chatGroup) (bool, error) {
+	var ours bool
+	if err := tx.QueryRow(ctx, `SELECT status='dissolved' AND dissolved_how='platform' FROM chat_groups WHERE id=$1`, g.ID).Scan(&ours); err != nil || !ours {
+		return false, err
+	}
+	if g.meetupLive() {
+		var on bool
+		err := tx.QueryRow(ctx, `SELECT m.status IN ('open', 'on') AND EXISTS (SELECT 1 FROM chat_group_members o JOIN customers c ON c.id = o.customer_id
+				WHERE o.group_id=$2 AND o.role='owner' AND o.left_how='dissolved' AND c.closed_at IS NULL
+					AND NOT EXISTS (SELECT 1 FROM own_group_bans b WHERE b.group_id = o.group_id AND b.customer_id = o.customer_id))
+			FROM meetups m WHERE m.id=$1 FOR UPDATE OF m`, g.MeetupID, g.ID).Scan(&on)
+		if isNoRows(err) || err == nil && !on {
+			return false, nil
+		}
+		if err != nil {
+			return false, err
+		}
+		if other, err := meetupGroupOf(ctx, tx, g.MeetupID, true); err != nil || other != nil {
+			return false, err
+		}
 	}
 	rules, err := a.ownRules(ctx)
 	if err != nil {
-		return err
+		return false, err
 	}
 	at := time.Now()
 	if g.DissolvedAt != nil {
@@ -364,7 +388,7 @@ func (a *App) restoreOwnGroup(ctx context.Context, tx pgx.Tx, g *chatGroup) erro
 	}
 	if _, err := tx.Exec(ctx, `UPDATE chat_groups SET status='active', dissolved_note='', dissolved_how='', dissolved_at=NULL,
 		platform_staff_only=false, staff_only_note='', joins_paused_at=NULL, joins_paused_how='' WHERE id=$1`, g.ID); err != nil {
-		return err
+		return false, err
 	}
 	rows, err := tx.Query(ctx, `UPDATE chat_group_members u SET left_at=NULL, left_how='' WHERE u.group_id=$1 AND u.customer_id IN (
 			SELECT m.customer_id FROM chat_group_members m JOIN customers c ON c.id = m.customer_id AND c.closed_at IS NULL
@@ -373,34 +397,88 @@ func (a *App) restoreOwnGroup(ctx context.Context, tx pgx.Tx, g *chatGroup) erro
 			ORDER BY m.role = 'owner' DESC, m.joined_at, m.customer_id LIMIT $3)
 		RETURNING u.customer_id`, g.ID, at, rules.MaxMembers)
 	if err != nil {
-		return err
+		return false, err
 	}
 	back, err := pgx.CollectRows(rows, pgx.RowTo[int64])
 	if err != nil {
-		return err
+		return false, err
 	}
 	if _, err := tx.Exec(ctx, `UPDATE chat_groups SET members=$2 WHERE id=$1`, g.ID, len(back)); err != nil {
-		return err
+		return false, err
 	}
 	g.Status, g.Members, g.DissolvedAt, g.PlatformStaffOnly, g.JoinsPausedAt, g.JoinsPausedHow = "active", len(back), nil, false, nil, ""
 	if err := groupLog(ctx, tx, groupLogIn{GroupID: g.ID, Action: "restore", Platform: true, Detail: map[string]any{"members": len(back)}}); err != nil {
-		return err
+		return false, err
+	}
+	if g.meetupLive() {
+		if _, err := tx.Exec(ctx, `UPDATE meetups SET group_on=true, updated_at=now() WHERE id=$1`, g.MeetupID); err != nil {
+			return false, err
+		}
+		// those who signed up or went while it was closed
+		rows, err := tx.Query(ctx, `SELECT customer_id FROM meetup_people WHERE meetup_id=$1 ORDER BY updated_at, customer_id`, g.MeetupID)
+		if err != nil {
+			return false, err
+		}
+		people, err := pgx.CollectRows(rows, pgx.RowTo[int64])
+		if err != nil {
+			return false, err
+		}
+		if err := a.meetupGroupSync(ctx, tx, g.MeetupID, people...); err != nil {
+			return false, err
+		}
 	}
 	if err := a.ownKeepOwner(ctx, tx, g); err != nil {
-		return err
+		return false, err
 	}
 	for _, c := range back {
 		if err := notify(ctx, tx, Event{CustomerID: c}); err != nil {
-			return err
+			return false, err
 		}
 	}
-	return notify(ctx, tx, Event{GroupID: g.ID})
+	return g.active(), notify(ctx, tx, Event{GroupID: g.ID})
+}
+
+// ownNextOwner is who a group goes to when its owner (but) no longer is:
+// the admin who came first, or else the member who came first; before the
+// others, one who may speak and has not turned the community off: who never
+// can looks after no group (§20.4, review d70f746 B48-10). may says the one
+// found is such; 0 is nobody.
+func ownNextOwner(ctx context.Context, tx pgx.Tx, groupID, but int64) (next int64, may bool, err error) {
+	err = tx.QueryRow(ctx, `SELECT m.customer_id, `+ownMayOwn+` AS may
+		FROM chat_group_members m LEFT JOIN community_profiles p ON p.customer_id = m.customer_id
+		WHERE m.group_id=$1 AND m.left_at IS NULL AND m.customer_id <> $2
+		ORDER BY may DESC, m.role = 'admin' DESC, m.joined_at, m.customer_id LIMIT 1`, groupID, but).Scan(&next, &may)
+	if isNoRows(err) {
+		return 0, false, nil
+	}
+	return next, may, err
+}
+
+// ownMayOwn: the person p (community_profiles) may look after a group: not
+// muted for good, the community not turned off.
+const ownMayOwn = `(p.off_at IS NULL AND (p.muted_until IS NULL OR p.muted_until < '9999-01-01'))`
+
+// errOwnCannotOwn: the one offered the group may not look after one.
+var errOwnCannotOwn = Err(http.StatusConflict, "CANNOT_OWN", "they cannot look after a group now")
+
+// ownMayTake says whether the customer may be given a group.
+func ownMayTake(ctx context.Context, q Querier, customerID int64) error {
+	var may bool
+	err := q.QueryRow(ctx, `SELECT `+ownMayOwn+` FROM community_profiles p WHERE p.customer_id=$1`, customerID).Scan(&may)
+	if isNoRows(err) || err == nil && may {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	return errOwnCannotOwn
 }
 
 // ownKeepOwner sees that a group with people in it has an owner (ZQ16): when
 // its owner is no longer in it, the admin who came first is, or else the
 // member who came first; the group says so in a grey line. An empty group is
-// closed.
+// closed, and a meetup's too: it is nobody's but its host's (HZ40, review
+// d70f746 B48-9).
 func (a *App) ownKeepOwner(ctx context.Context, tx pgx.Tx, g *chatGroup) error {
 	if !g.active() {
 		return nil
@@ -410,14 +488,14 @@ func (a *App) ownKeepOwner(ctx context.Context, tx pgx.Tx, g *chatGroup) error {
 		Scan(&has); err != nil || has {
 		return err
 	}
-	var next int64
-	err := tx.QueryRow(ctx, `SELECT customer_id FROM chat_group_members WHERE group_id=$1 AND left_at IS NULL
-		ORDER BY role = 'admin' DESC, joined_at, customer_id LIMIT 1`, g.ID).Scan(&next)
-	if isNoRows(err) {
-		return ownDissolveAs(ctx, tx, g, "auto", "群里没有人了")
-	}
-	if err != nil {
+	next, _, err := ownNextOwner(ctx, tx, g.ID, 0)
+	switch {
+	case err != nil:
 		return err
+	case next == 0:
+		return ownDissolveAs(ctx, tx, g, "auto", "群里没有人了")
+	case g.meetupLive():
+		return a.ownHostGone(ctx, tx, g)
 	}
 	return a.ownHandOver(ctx, tx, g, g.OwnerID, next)
 }

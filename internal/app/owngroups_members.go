@@ -45,6 +45,9 @@ type OwnMembers struct {
 	// gets its owner and admins
 	Hidden bool   `json:"hidden"`
 	Role   string `json:"role"`
+	// Fixed: a meetup's group stays its host's, so nobody is offered it
+	// (OfferOwnGroup refuses)
+	Fixed bool `json:"fixed,omitempty"`
 }
 
 // OwnGroupMembers lists the members: the owner, the admins, then the rest
@@ -65,10 +68,10 @@ func (a *App) OwnGroupMembers(ctx context.Context, customerID, groupID int64) (*
 	if err != nil {
 		return nil, err
 	}
-	out := &OwnMembers{Members: []OwnMember{}, Total: g.Members, Hidden: g.MembersHidden && !me.admin(), Role: me.Role}
+	out := &OwnMembers{Members: []OwnMember{}, Total: g.Members, Hidden: g.MembersHidden && !me.admin(), Role: me.Role, Fixed: g.meetupLive()}
 	rows, err := a.DB.Query(ctx, `SELECT m.customer_id, m.role, m.nick, m.joined_at, m.muted_until, coalesce(m.invited_by, 0),
 			c.created_at > now() - make_interval(days => $3) AND NOT EXISTS (SELECT 1 FROM orders o WHERE o.customer_id = c.id
-				AND o.fulfillment_status IN ('delivered', 'picked_up')),
+				AND `+levelDoneSQL+`),
 			EXISTS (SELECT 1 FROM group_links l WHERE l.group_id = m.group_id AND l.customer_id = m.customer_id AND l.revoked_how = 'auto' AND l.reopened_at IS NULL),
 			m.meetup_until
 		FROM chat_group_members m JOIN customers c ON c.id = m.customer_id
@@ -633,6 +636,9 @@ func (a *App) OfferOwnGroup(ctx context.Context, customerID, groupID int64, hand
 		if target == customerID {
 			return ErrValidation("not yourself")
 		}
+		if err := ownMayTake(ctx, tx, target); err != nil {
+			return err
+		}
 		if _, err := tx.Exec(ctx, `UPDATE chat_groups SET transfer_to=$2, transfer_at=now() WHERE id=$1`, groupID, target); err != nil {
 			return err
 		}
@@ -665,6 +671,9 @@ func (a *App) AnswerOwnOffer(ctx context.Context, customerID, groupID int64, acc
 			}
 			return notify(ctx, tx, Event{GroupID: groupID})
 		}
+		if err := ownMayTake(ctx, tx, customerID); err != nil {
+			return err
+		}
 		return a.ownHandOver(ctx, tx, g, g.OwnerID, customerID)
 	})
 }
@@ -690,14 +699,12 @@ func (a *App) ownGroupQuit(ctx context.Context, tx pgx.Tx, groupID, customerID i
 		return true, ownDissolve(ctx, tx, g, customerID, false, "")
 	}
 	if m.Role == "owner" {
-		var next int64
-		err := tx.QueryRow(ctx, `SELECT customer_id FROM chat_group_members WHERE group_id=$1 AND left_at IS NULL AND customer_id <> $2
-			ORDER BY (role = 'admin') DESC, joined_at, customer_id LIMIT 1`, groupID, customerID).Scan(&next)
-		if isNoRows(err) {
-			return true, ownDissolve(ctx, tx, g, customerID, false, "")
-		}
+		next, _, err := ownNextOwner(ctx, tx, groupID, customerID)
 		if err != nil {
 			return true, err
+		}
+		if next == 0 {
+			return true, ownDissolve(ctx, tx, g, customerID, false, "")
 		}
 		if err := a.ownHandOver(ctx, tx, g, customerID, next); err != nil {
 			return true, err

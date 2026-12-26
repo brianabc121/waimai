@@ -201,6 +201,7 @@ func (a *App) SaveFeeRate(ctx context.Context, actor AdminActor, idemKey string,
 	}
 	var ids []int64
 	err := a.inTx(ctx, func(tx pgx.Tx) error {
+		ids = nil // a second try after a deadlock wrote the first one's too (review d70f746 B44-16)
 		const scope = "admin-fee-rate"
 		if replayed, err := idemBegin(ctx, tx, scope, idemKey, hashJSON(in), &ids); err != nil || replayed {
 			return err
@@ -488,13 +489,16 @@ type FeeBookLimit struct {
 
 // FeeRateNow is what a store's orders of a kind from a source are charged now.
 type FeeRateNow struct {
-	Kind     string     `json:"kind"`
-	Source   string     `json:"source"`
-	RateBP   int        `json:"rate_bp"`
-	Cap      int64      `json:"cap"`
-	Scope    string     `json:"scope"` // whose rate it is: default, country, merchant
-	EndsAt   *time.Time `json:"ends_at,omitempty"`
-	NextBP   *int       `json:"next_bp,omitempty"` // the rate to come, when one is set
+	Kind   string     `json:"kind"`
+	Source string     `json:"source"`
+	RateBP int        `json:"rate_bp"`
+	Cap    int64      `json:"cap"`
+	Scope  string     `json:"scope"` // whose rate it is: default, country, merchant
+	EndsAt *time.Time `json:"ends_at,omitempty"`
+	// NextBP and NextCap: what is asked from NextFrom on, the first time it
+	// is something else than now, whatever changes it.
+	NextBP   *int       `json:"next_bp,omitempty"`
+	NextCap  int64      `json:"next_cap,omitempty"`
 	NextFrom *time.Time `json:"next_from,omitempty"`
 }
 
@@ -542,31 +546,31 @@ func (a *App) FeeSummary(ctx context.Context, branchID int64) (*FeeSummary, erro
 	// the rates for this store's orders, the kinds it takes
 	err = rowsEach(ctx, a.DB, `SELECT k.kind, s.source, COALESCE(r.rate_bp, 0),
 			CASE WHEN r.rate_bp > 0 AND r.cap_currency = b.currency THEN r.cap ELSE 0 END, COALESCE(r.scope, 'default'), r.ends_at,
-			n.rate_bp, n.starts_at
+			n.rate_bp, n.cap, n.at
 		FROM branches b CROSS JOIN unnest(ARRAY['goods', 'service', 'parcel']) WITH ORDINALITY k(kind, kn)
 			CROSS JOIN unnest(ARRAY['mall', 'web', 'dine_in', 'staff', 'walk_in', 'platform']) WITH ORDINALITY s(source, sn)
 			LEFT JOIN LATERAL fee_rate_at(b.merchant_id, b.country_code, k.kind, s.source, now()) r ON true
-			LEFT JOIN LATERAL (SELECT x.starts_at, (SELECT y.rate_bp FROM fee_rate_at(b.merchant_id, b.country_code, k.kind, s.source,
-					x.starts_at) y) AS rate_bp
-				FROM fee_rates x WHERE x.kind = k.kind AND x.source = s.source AND x.cancelled_at IS NULL AND x.starts_at > now()
-					AND (x.scope = 'default' OR (x.scope = 'country' AND x.country = upper(b.country_code))
-						OR (x.scope = 'merchant' AND x.merchant_id = b.merchant_id))
-				ORDER BY x.starts_at LIMIT 1) n ON true
+			-- a rate to come may change nothing for this store, and what does
+			-- change it may be an own rate running out
+			LEFT JOIN LATERAL (SELECT c.at, COALESCE(y.rate_bp, 0) AS rate_bp,
+					CASE WHEN y.rate_bp > 0 AND y.cap_currency = b.currency THEN y.cap ELSE 0 END AS cap
+				FROM (SELECT x.starts_at AS at FROM fee_rates x WHERE x.kind = k.kind AND x.source = s.source AND x.cancelled_at IS NULL
+						AND (x.scope = 'default' OR (x.scope = 'country' AND x.country = upper(b.country_code))
+							OR (x.scope = 'merchant' AND x.merchant_id = b.merchant_id))
+					UNION SELECT x.ends_at FROM fee_rates x WHERE x.kind = k.kind AND x.source = s.source AND x.cancelled_at IS NULL
+						AND x.scope = 'merchant' AND x.merchant_id = b.merchant_id) c
+					LEFT JOIN LATERAL fee_rate_at(b.merchant_id, b.country_code, k.kind, s.source, c.at) y ON true
+				WHERE c.at > now() AND (COALESCE(y.rate_bp, 0), CASE WHEN y.rate_bp > 0 AND y.cap_currency = b.currency THEN y.cap ELSE 0 END)
+					IS DISTINCT FROM (COALESCE(r.rate_bp, 0), CASE WHEN r.rate_bp > 0 AND r.cap_currency = b.currency THEN r.cap ELSE 0 END)
+				ORDER BY c.at LIMIT 1) n ON true
 		WHERE b.id = $1 ORDER BY k.kn, s.sn`, []any{branchID}, func(r pgx.Rows) error {
 		var x FeeRateNow
-		var next *int
-		var from *time.Time
-		if err := r.Scan(&x.Kind, &x.Source, &x.RateBP, &x.Cap, &x.Scope, &x.EndsAt, &next, &from); err != nil {
+		var cap *int64
+		if err := r.Scan(&x.Kind, &x.Source, &x.RateBP, &x.Cap, &x.Scope, &x.EndsAt, &x.NextBP, &cap, &x.NextFrom); err != nil {
 			return err
 		}
-		if from != nil {
-			n := 0
-			if next != nil {
-				n = *next
-			}
-			if n != x.RateBP {
-				x.NextBP, x.NextFrom = &n, from
-			}
+		if cap != nil {
+			x.NextCap = *cap
 		}
 		out.Rates = append(out.Rates, x)
 		return nil
@@ -748,8 +752,19 @@ func (a *App) feeLines(ctx context.Context, f FeeLineFilter) (*FeeLineList, erro
 	}
 	days := f.From != "" || f.To != ""
 	if days {
-		if err := billDays(f.From, f.To); err != nil {
+		// one of the two alone is every day from it on, or up to it: the page
+		// and the file said nothing of a day alone and gave every line
+		// (review d70f746 F18-13)
+		if f.From != "" && f.To != "" {
+			if err := billDays(f.From, f.To); err != nil {
+				return nil, err
+			}
+		} else if err := billDays(f.From+f.To, f.From+f.To); err != nil {
 			return nil, err
+		} else if f.From == "" {
+			f.From = "2000-01-01"
+		} else {
+			f.To = "9999-12-31"
 		}
 		tz := f.tz
 		if tz == "" {

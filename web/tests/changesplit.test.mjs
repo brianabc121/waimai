@@ -4,7 +4,7 @@
 // of TestPricingCheckChange worked out by hand (not copied from the program).
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { changeChoices, changePlan, changeSplit, doorPlans, notesUpTo, planAtDoor, storesMore } from '../src/changeSplit.ts'
+import { changeChoices, changePlan, changeSplit, doorPlans, notesUpTo, planAtDoor, storesMore, wayOut } from '../src/changeSplit.ts'
 
 // notes in cents: the Philippines ₱50–₱1,000 (₱20 is a coin now), the US $1–$100,
 // Singapore S$2–S$1,000 (no S$1 note), Malaysia RM1–RM100, Japan ¥1,000–¥10,000
@@ -163,4 +163,15 @@ test('two orders of one customer on a rider\'s sheet share what the customer may
   assert.deepEqual(doorPlans([small, ann]).map(p => p.store), [10000, 57000])
   // no most: every one goes in
   assert.deepEqual(doorPlans([ann, ann].map(o => ({ ...o, rule: rule(PH) }))).map(p => p.store), [57000, 57000])
+})
+
+test('a way that cannot be done now is said with what it would come to (review d70f746 F18-17)', () => {
+  // ₱570 of change, room for ₱10 more: both ways that store are refused
+  const r = rule(PH, { room: 1000 })
+  const ways = changeChoices(57000, r)
+  assert.deepEqual(ways.map(c => [c.to, c.err]), [['cash', undefined], ['credit', 'STORED_CAP'], ['notes', 'STORED_CAP']])
+  // keep it all is ₱570; by notes it is ₱550 back and ₱20 kept
+  assert.deepEqual(wayOut('credit', 57000, r), { back: 0, store: 57000 })
+  assert.deepEqual(wayOut('notes', 57000, r), { back: 55000, store: 2000 })
+  assert.deepEqual(wayOut('cash', 57000, r), { back: 57000, store: 0 })
 })

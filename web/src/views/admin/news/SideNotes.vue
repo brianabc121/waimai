@@ -6,7 +6,7 @@
 // click on it goes back there. Sent back with its reason, sent for review,
 // approved and taken over are written here on their own. Readers never see
 // them; one who only reads the story may write too.
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, onActivated, ref, watch } from 'vue'
 import { t } from '../../../i18n'
 import { fmtDateTime } from '../util'
 import { addNote, articleNotes, deskError, type NewsNote, type NewsPerson } from './newsAdmin'
@@ -18,9 +18,11 @@ const body = ref(''), quote = ref(''), to = ref<number[]>([])
 const error = ref(''), busy = ref(false)
 
 async function load() {
+  error.value = ''
   try { notes.value = await articleNotes(props.id); emit('read') } catch (e) { error.value = deskError(e) }
 }
-onMounted(load)
+// each time the tab is opened: it is kept while others are looked at
+onActivated(load)
 watch(() => props.id, load)
 const others = computed(() => props.people.filter(p => p.id !== props.me && !to.value.includes(p.id)))
 const named = (id: number) => props.people.find(p => p.id === id)?.name ?? '#' + id

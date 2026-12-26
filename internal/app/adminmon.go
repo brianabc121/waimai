@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"maps"
 	"regexp"
 	"slices"
@@ -64,8 +65,18 @@ type WorkerStatus struct {
 	Tasks     []WorkerTask     `json:"tasks"`
 	Queue     QueueStats       `json:"queue"`
 	// Faults are the amounts worked out once and kept that did not match
-	// when they were compared (docs/RECOMPUTE_DESIGN.md 5.1).
+	// when they were compared (docs/RECOMPUTE_DESIGN.md 5.1), and what else the
+	// nightly checks found.
 	Faults []StoredFault `json:"faults"`
+	// OrderCheck is the last night's check of the orders' money (CF13).
+	OrderCheck *NightCheck `json:"order_check"`
+}
+
+// NightCheck is one run of a nightly check.
+type NightCheck struct {
+	RanAt   time.Time `json:"ran_at"`
+	Checked int       `json:"checked"`
+	Wrong   int       `json:"wrong"`
 }
 
 // jobState is the status shown to administrators: a pending job whose lease
@@ -152,8 +163,18 @@ func (a *App) WorkerStatus(ctx context.Context) (*WorkerStatus, error) {
 	if err != nil {
 		return nil, err
 	}
-	out.Faults, err = a.StoredFaults(ctx)
-	return out, err
+	if out.Faults, err = a.StoredFaults(ctx); err != nil {
+		return nil, err
+	}
+	var last NightCheck
+	err = a.DB.QueryRow(ctx, `SELECT ran_at, checked, wrong FROM stored_checks WHERE kind = $1 ORDER BY ran_at DESC LIMIT 1`, faultOrderMoney).
+		Scan(&last.RanAt, &last.Checked, &last.Wrong)
+	if err == nil {
+		out.OrderCheck = &last
+	} else if !errors.Is(err, pgx.ErrNoRows) {
+		return nil, err
+	}
+	return out, nil
 }
 
 type JobRow struct {

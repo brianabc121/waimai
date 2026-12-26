@@ -133,20 +133,33 @@ func (s *Server) myStores(c *gin.Context) {
 }
 
 // myFavorite answers for anyone: someone who is not logged in keeps no store.
+// myFavorite is what a store's button "关注" shows: whether the customer
+// follows it (nobody signed in: no), and its followers, which anyone sees
+// (docs/FOLLOW_DESIGN.md GS16, GS50).
 func (s *Server) myFavorite(c *gin.Context) {
-	cu, err := s.customer(c)
+	var id int64
+	if cu, err := s.customer(c); err == nil {
+		id = cu.ID
+	}
+	st, err := s.App.StoreFollowBySlug(c, id, c.Param("slug"))
 	if err != nil {
-		c.JSON(200, gin.H{"favorite": false})
+		reply(c, nil, err)
 		return
 	}
-	on, err := s.App.IsFavorite(c, cu.ID, c.Param("slug"))
-	reply(c, gin.H{"favorite": on}, err)
+	reply(c, gin.H{"favorite": st.Followed, "followed": st.Followed, "starred": st.Starred, "followers": st.Followers}, nil)
 }
 
+// setMyFavorite keeps a store or lets it go: following it (follows.go). The
+// answer says so in the old word and the new, with the store's followers.
 func (s *Server) setMyFavorite(c *gin.Context) {
 	if cu, ok := s.me(c); ok {
 		on := c.Request.Method == http.MethodPut
-		reply(c, gin.H{"favorite": on}, s.App.SetFavorite(c, cu.ID, c.Param("slug"), on))
+		st, err := s.App.FollowStore(c, cu.ID, c.Param("slug"), followSource(c), on)
+		if err != nil {
+			reply(c, nil, err)
+			return
+		}
+		reply(c, gin.H{"favorite": st.Followed, "followed": st.Followed, "starred": st.Starred, "followers": st.Followers}, nil)
 	}
 }
 

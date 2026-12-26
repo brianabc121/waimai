@@ -17,6 +17,7 @@ import './community/groupsAdmin'
 import './community/ownGroupsAdmin'
 import './community/meetupsAdmin'
 import './community/ypAdmin'
+import './community/homesAdmin'
 import './openAdminStrings'
 import './themeAdminStrings'
 import './channels/channels'
@@ -108,6 +109,7 @@ async function out() { if (!(await logout())) return; session.loaded = true; rou
       <router-link to="/admin/stored" data-testid="nav-stored">{{ t('ad.sv.nav') }}</router-link>
       <router-link to="/admin/fees" data-testid="nav-fees">{{ t('ad.fee.nav') }}<span v-if="monitor.feePayWaiting" class="badge" data-testid="fees-badge">{{ monitor.feePayWaiting > 99 ? '99+' : monitor.feePayWaiting }}</span></router-link>
       <router-link to="/admin/tg" data-testid="nav-tg">{{ t('ad.tg.nav') }}<span v-if="monitor.tgTopups + monitor.tgRefunds" class="badge" data-testid="tg-badge">{{ monitor.tgTopups + monitor.tgRefunds }}</span></router-link>
+      <router-link to="/admin/tg-ads" data-testid="nav-tg-ads">{{ t('ad.tga.nav') }}</router-link>
       <router-link to="/admin/ledger" data-testid="nav-ledger">{{ t('wl.title') }}<span v-if="monitor.walletProblems" class="badge" data-testid="ledger-badge">!</span></router-link>
       <router-link to="/admin/orders" data-testid="nav-orders">{{ t('ad.ord.nav') }}</router-link>
       <router-link to="/admin/support" data-testid="nav-support">{{ t('ad.support') }}<span v-if="monitor.supportUnread" class="badge" data-testid="support-badge">{{ monitor.supportUnread > 99 ? '99+' : monitor.supportUnread }}</span></router-link>
@@ -123,6 +125,7 @@ async function out() { if (!(await logout())) return; session.loaded = true; rou
       <router-link to="/admin/community/own-groups" data-testid="nav-community-own-groups">{{ t('ad.ug.nav') }}</router-link>
       <router-link to="/admin/community/meetups" data-testid="nav-community-meetups">{{ t('ad.hz.nav') }}</router-link>
       <router-link to="/admin/community/yp" data-testid="nav-community-yp">{{ t('ad.yp.nav') }}</router-link>
+      <router-link to="/admin/community/homes" data-testid="nav-community-homes">{{ t('ad.fy.nav') }}</router-link>
       <router-link to="/admin/community/appeals" data-testid="nav-community-appeals">{{ t('cy.appeals') }}<span v-if="monitor.appeals" class="badge">{{ monitor.appeals }}</span></router-link>
       <router-link to="/admin/community/words" data-testid="nav-community-words">{{ t('cy.words') }}</router-link>
       <router-link to="/admin/community/plazas" data-testid="nav-community-plazas">{{ t('cy.plazas') }}<span v-if="monitor.communityPaused" class="badge" data-testid="community-paused-badge">!</span></router-link>

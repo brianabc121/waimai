@@ -16,7 +16,7 @@ export interface MallDish { name: string; name_en: string; price: number; image_
 export interface MallStore {
   slug: string; name: string; name_en: string; logo_url: string; cover_url: string; tagline: string; categories: string[]
   // rating: the store's score under the platform's rules, rating_default: the default one (docs/RATING_DESIGN.md)
-  currency: string; city: string; district: string; rating: number | null; rating_default?: boolean; monthly_sales: number
+  currency: string; city: string; district: string; rating: number | null; rating_default?: boolean; rated?: boolean; monthly_sales: number
   status: 'open' | 'closed' | 'paused'; opens_at: string; opens_tomorrow: boolean; scheduling: boolean
   delivery: { fee: number; min_order: number; eta_minutes: number | null } | null; pickup: boolean
   // near the customer (within 50 km) but does not deliver to them
@@ -28,6 +28,10 @@ export interface MallStore {
   // whose one card this is with how many more outlets (docs/CHAIN_DESIGN.md §8.3)
   store?: string
   chain?: ChainRef
+  // a card at a place for ads, with the token its showing and its click
+  // come back with (docs/MALL_ADS_DESIGN.md §5.3, src/tgAd.ts)
+  // an ad's card (docs/MALL_ADS_DESIGN.md §5.3): its token, where the store paid to be and the word bought
+  ad?: { token: string; kind?: 'nearby' | 'search' | 'services'; term?: string }
 }
 export interface RegionRef { country_code: string; country?: string; province?: string; city: string; district: string }
 export interface MallList { region: RegionRef | null; stores: MallStore[]; frequent: string[] }
@@ -203,5 +207,5 @@ extend({
   'ml.cities_none': ['还没有商家', 'No stores yet'],
   'ml.first_title': ['正在找你附近的店…', 'Looking for stores near you…'], 'ml.first_hint': ['需要用一下你现在的位置，只用来判断哪些店能送到', 'Your location is used only to find the stores that deliver to you'],
   'ml.back_mall': ['返回商城', 'Back to the market'], 'ml.banner': ['活动', 'Promotion'],
-  'ml.load_failed': ['加载失败', 'Could not load'], 'ml.orders': ['订单', 'Orders'], 'ml.favorites': ['收藏', 'Favourites'],
+  'ml.load_failed': ['加载失败', 'Could not load'], 'ml.orders': ['订单', 'Orders'], 'ml.favorites': ['关注', 'Following'],
 })

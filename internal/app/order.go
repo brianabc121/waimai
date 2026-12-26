@@ -688,10 +688,19 @@ func scanOrder(row interface{ Scan(...any) error }) (*Order, error) {
 	return o, nil
 }
 
-// queryOrders loads orders matching a WHERE clause (on alias o) together with
-// their items, delivery task and cash collection in three batched queries.
+// queryOrders loads orders matching a WHERE clause (on alias o), in the order
+// it asks for, together with their items, delivery task and cash collection
+// in three batched queries.
+//
+// Which orders is asked of the orders alone; orderCols, some 150 columns with
+// 25 lookups in other tables, are read for the ids that came out. In one
+// step PostgreSQL's estimate is every order the condition might meet times
+// all those lookups: at a busy store past the cost where it compiles a query
+// to machine code first, seconds of it for a list of 40
+// (docs/PERFORMANCE_DESIGN.md P18).
 func queryOrders(ctx context.Context, q Querier, where string, args ...any) ([]*Order, error) {
-	rows, err := q.Query(ctx, `SELECT `+orderCols+` FROM orders o WHERE `+where, args...)
+	rows, err := q.Query(ctx, `SELECT `+orderCols+` FROM unnest(ARRAY(SELECT o.id FROM orders o WHERE `+where+`))
+		WITH ORDINALITY AS want(id, n) JOIN orders o ON o.id = want.id ORDER BY want.n`, args...)
 	if err != nil {
 		return nil, err
 	}
