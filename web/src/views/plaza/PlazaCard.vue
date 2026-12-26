@@ -8,7 +8,9 @@
 // A hot post read here from a city further away says "热门" (with its heat
 // when the platform shows it) or "平台推荐" in the corner, and "来自大马尼拉 ·
 // 572 公里" (docs/PLAZA_HEAT_DESIGN.md §7.1); in the tab "热门" every card
-// has the mark.
+// has the mark. Whatever "推荐" shows from past the city says where it is
+// from (docs/PLAZA_RECO_DESIGN.md RC3): with how far inside the country,
+// the city alone from abroad ("来自新加坡").
 import { computed } from 'vue'
 import { useRoute } from 'vue-router'
 import '../../follows'
@@ -69,7 +71,9 @@ const goLine = computed(() => {
   if (c.run) return `${t('rn.orders', { n: c.run.orders })} · ${t('rn.left', { s: runLeft(c.run.closes_at) })}`
   return c.gorder ? `${t('gc.people', { n: c.gorder.people })} · ${t('rn.left', { s: runLeft(c.gorder.closes_at) })}` : ''
 })
-const where = computed(() => [p.value.far ? t('pz.from', { city: p.value.city || p.value.area || '' }) : p.value.area, p.value.km != null ? kmName(p.value.km) : ''].filter(Boolean).join(' · '))
+const outside = computed(() => !!p.value.far || !!p.value.ring)
+const where = computed(() => [outside.value ? t('pz.from', { city: p.value.city || p.value.area || '' }) : p.value.area,
+  p.value.km != null && p.value.ring !== 'world' ? kmName(p.value.km) : ''].filter(Boolean).join(' · '))
 const hot = computed(() => p.value.hot === 'pick' ? t('pz.pick') : p.value.hot ? (p.value.heat ? t('pz.hot_n', { n: p.value.heat }) : t('pz.hot')) : '')
 const checking = computed(() => p.value.status !== 'published' && !!p.value.mine)
 // on a computer it opens over the list (docs/PLAZA_PC_DESIGN.md §7)
@@ -80,7 +84,7 @@ const to = computed(() => meetup.value ? meetupPath(meetup.value) : yp.value?.co
 </script>
 
 <template>
-  <router-link v-post-seen="[p.id, from]" :to="to" class="pc" :class="{ marked: (hot || p.followed) && !checking }" data-testid="plaza-card" :data-id="p.id" :data-kind="p.author.kind" :data-far="p.far ? '1' : undefined">
+  <router-link v-post-seen="[p.id, from]" :to="to" class="pc" :class="{ marked: (hot || p.followed) && !checking }" data-testid="plaza-card" :data-id="p.id" :data-kind="p.author.kind" :data-far="p.far ? '1' : undefined" :data-ring="p.ring">
     <div v-if="meetup && look" class="mtp" data-testid="card-meetup" :data-code="meetup.code">
       <span class="mcv" :style="meetup.cover ? {} : { background: look.bg }"><img v-small="190" v-if="meetup.cover" :src="meetup.cover" alt="" loading="lazy" decoding="async" /><i v-else aria-hidden="true">{{ look.icon }}</i>
         <em>{{ t('hz.nav') }}</em></span>
@@ -113,7 +117,7 @@ const to = computed(() => meetup.value ? meetupPath(meetup.value) : yp.value?.co
     <span v-if="p.followed && !checking" class="hotb fo" data-testid="card-followed">{{ t('fo.badge') }}</span>
     <span v-else-if="hot && !checking" class="hotb" :class="p.hot" data-testid="card-hot">
       <svg v-if="p.hot === 'hot'" viewBox="0 0 24 24" width="11" height="11" aria-hidden="true"><path fill-rule="evenodd" clip-rule="evenodd" d="M12.963 2.286a.75.75 0 0 0-1.071-.136 9.742 9.742 0 0 0-3.539 6.177A7.547 7.547 0 0 1 6.648 6.61a.75.75 0 0 0-1.152-.082A9 9 0 1 0 15.68 4.534a7.46 7.46 0 0 1-2.717-2.248zM15.75 14.25a3.75 3.75 0 1 1-7.313-1.172c.628.465 1.35.81 2.133 1a5.99 5.99 0 0 1 1.925-3.545 3.75 3.75 0 0 1 3.255 3.717z" fill="currentColor" /></svg>{{ hot }}<b v-if="p.rising && p.hot === 'hot'" class="up" data-testid="card-rising" aria-hidden="true">↑</b></span>
-    <div v-if="where" class="loc" :class="{ far, from: p.far }" data-testid="card-where">
+    <div v-if="where" class="loc" :class="{ far, from: outside }" data-testid="card-where">
       <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"><path d="M12 21.5s7-6.2 7-11.5a7 7 0 1 0-14 0c0 5.3 7 11.5 7 11.5z" /><circle cx="12" cy="10" r="2.6" /></svg>
       <span>{{ where }}</span></div>
     <div class="by">

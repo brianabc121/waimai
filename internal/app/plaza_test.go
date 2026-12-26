@@ -738,7 +738,9 @@ func TestPlazaMix(t *testing.T) {
 	if kinds != "SSSCCSSS" {
 		t.Fatalf("order %s", kinds)
 	}
-	// "推荐" and the topics answer too
+	// "推荐" and the topics answer too (of the city's own: what other cities
+	// of its country may send it is none of this test's)
+	ownOnly(t, plaza)
 	rec, err := testApp.PlazaFeed(ctx, app.PostViewer{}, plaza, app.PlazaQuery{At: &app.LatLng{p.lat, p.lng}})
 	noErr(t, err)
 	if len(rec.Posts) != 8 {

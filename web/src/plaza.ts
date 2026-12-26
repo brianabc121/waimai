@@ -17,8 +17,14 @@ import { reading, readingCity } from './postStats'
 export interface PlazaCity { id: number; name: string; country: string; stores: number; open: boolean; mode: 'open' | 'stores' | 'closed'; state: string; age_min: number; phone?: string; slug: string; radius_km: number; places?: string[]; center?: [number, number] }
 export interface PlazaCountry { code: string; cities: PlazaCity[] }
 export interface PlazaCityList { countries: PlazaCountry[]; current: PlazaCity | null; by: '' | 'position' | 'order' | 'last'; paused?: boolean }
-// hot_tab: the city has the tab "热门" (docs/PLAZA_HEAT_DESIGN.md §7.2)
-export interface PlazaPage { posts: FeedPost[]; more: boolean; city: PlazaCity; paused?: boolean; hot_tab?: boolean }
+// hot_tab: the city has the tab "热门" (docs/PLAZA_HEAT_DESIGN.md §7.2), and
+// hot_scopes its lists: the city's, the country's, everywhere's
+// (docs/PLAZA_RECO_DESIGN.md RC33). Of "推荐": cursor, what the next ten are
+// asked for with (RC65); local_end, before the post at this place the city's
+// own ran out and what follows is from further away (RC11)
+export type HotScope = 'city' | 'country' | 'world'
+export interface PlazaPage { posts: FeedPost[]; more: boolean; city: PlazaCity; paused?: boolean; hot_tab?: boolean; hot_scopes?: HotScope[]
+  cursor?: string; local_end?: number }
 export interface PostPhoto { url: string; w: number; h: number }
 export interface TagOrderItem { id: number; name: string; name_en?: string }
 // open: its city's plaza takes posts now, for "晒一晒" on the order (§15)
@@ -101,12 +107,17 @@ export async function chosenCity(): Promise<PlazaCity | null> {
   const all = l.countries.flatMap(c => c.cities).filter(c => c.open)
   return all.find(x => x.id === plaza.city) ?? (l.current?.open ? l.current : null)
 }
-// far: what is past the city's circle, in its country (PLAZA_RADIUS_DESIGN §6.4)
-export function plazaFeed(id: number, q: { tab: string; topic: string; q: string; offset: number; far?: boolean }) {
+// far: what is past the city's circle, in its country (PLAZA_RADIUS_DESIGN §6.4).
+// cursor: of "推荐", the reading the next ten belong to; scope: of "热门",
+// which list; sort: of "附近", near for the nearest first
+export function plazaFeed(id: number, q: { tab: string; topic: string; q: string; offset: number; far?: boolean; cursor?: string; scope?: string; sort?: string }) {
   // the city read now: what is seen and opened is counted for it (postStats.ts)
   readingCity(id, here())
   const p = new URLSearchParams({ tab: q.tab, topic: q.topic, q: q.q, offset: String(q.offset), lang: locale.value })
   if (q.far) p.set('far', '1')
+  if (q.cursor && q.tab === 'rec') p.set('cursor', q.cursor)
+  if (q.scope && q.scope !== 'city' && q.tab === 'hot') p.set('scope', q.scope)
+  if (q.sort && q.tab === 'new' && !q.far) p.set('sort', q.sort)
   const h = here()
   if (h) { p.set('lat', String(h[0])); p.set('lng', String(h[1])) }
   return get<PlazaPage>(`/plaza/${id}/feed?${p}`).then(page => {
@@ -239,12 +250,18 @@ extend({
   // the plaza's "我的" menu on a computer (docs/PLAZA_PC_DESIGN.md §21); the page itself is personHire.ts
   'hp.nav': ['我的招聘', 'My hiring'],
   // the top (§7.2)
-  'pz.t.rec': ['推荐', 'For you'], 'pz.t.new': ['最新', 'Latest'],
+  'pz.t.rec': ['推荐', 'For you'], 'pz.t.new': ['附近', 'Nearby'],
+  'pz.sort.new': ['最新', 'Newest'], 'pz.sort.near': ['离我最近', 'Nearest'],
+  'pz.hs.city': ['本城', 'This city'], 'pz.hs.country': ['全国', 'Nationwide'], 'pz.hs.world': ['各地', 'Everywhere'],
+  'pz.le.t': ['{city}附近的新动态都看过了，下面是全国和各地的精选', 'You have seen what is new around {city}. Below: picks from the rest of the country and beyond'],
+  'pz.le.end': ['{city}附近的新动态都看过了', 'You have seen what is new around {city}'],
+  'pz.le.write': ['发一条动态', 'Write a post'], 'pz.le.invite': ['邀请朋友', 'Invite friends'],
+  'pz.le.share': ['来{city}广场看看大家在聊什么', 'See what people around {city} are talking about'],
+  'pz.le.copied': ['链接已复制，发给朋友吧', 'Link copied. Send it to a friend'],
   // hot posts read in cities further away (docs/PLAZA_HEAT_DESIGN.md §7)
   'pz.t.hot': ['热门', 'Hot'],
   'pz.hot': ['热门', 'Hot'], 'pz.hot_n': ['热门 {n}', 'Hot {n}'], 'pz.pick': ['平台推荐', 'Featured'],
   'pz.from': ['来自{city}', 'From {city}'],
-  'pz.far_hot': ['外地热门', 'Hot from other cities'],
   'pz.none_hot': ['这里最近还没有热门动态', 'No hot posts here lately'],
   'pz.far_t': ['外地热门 · 来自{city}', 'Hot from elsewhere · {city}'],
   'pz.far_pick_t': ['平台推荐 · 来自{city}', 'Featured · from {city}'],

@@ -78,9 +78,13 @@ export interface FeedPost {
   stats?: PostStats; heat?: number; reach?: PostReach; heat_action?: PostAction
   // in a city's plaza, one read there from past the city's circle because it
   // is hot (PLAZA_HEAT_DESIGN §7): hot says how, by its heat or by the
-  // platform's hand ("平台推荐"), and marks every post of the tab "热门";
-  // far_head: the first of those under the line "外地热门"
-  far?: boolean; hot?: 'hot' | 'pick'; far_head?: boolean
+  // platform's hand ("平台推荐"), and marks every post of the tab "热门"
+  far?: boolean; hot?: 'hot' | 'pick'
+  // in "推荐", one from past the city's circle: ring says from where (near by,
+  // the rest of the country, another country), and why says it is there by
+  // what it is ("travel": of use anywhere), not by its heat
+  // (docs/PLAZA_RECO_DESIGN.md RC3, §6.2)
+  ring?: 'near' | 'country' | 'world'; why?: 'travel'
   // rising: its heat is half as much again as some hours ago (the card's small arrow, RC32)
   rising?: boolean
   // in the plaza's list: the city of the address where it is, and how far in whole km, 0 within one (PLAZA_RADIUS_DESIGN §6.3)

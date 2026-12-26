@@ -97,21 +97,73 @@ func plazaPosts(t *testing.T, plazaID int64, tab string) ([]app.FeedPost, map[in
 }
 
 // plazaPostsIn is plazaPosts as someone whose pages are in a language: what
-// comes from abroad is shown to those who read it (RC16).
+// comes from abroad is shown to those who read it (RC16). "推荐" (rec) is
+// read ten at a time from its pool; the other tabs page by page.
 func plazaPostsIn(t *testing.T, plazaID int64, tab, lang string) ([]app.FeedPost, map[int64]app.FeedPost) {
+	t.Helper()
+	return plazaPostsAs(t, app.PostViewer{}, plazaID, app.PlazaQuery{Tab: tab, Lang: lang})
+}
+
+// plazaPostsAs reads all of a list as a reader.
+func plazaPostsAs(t *testing.T, v app.PostViewer, plazaID int64, q app.PlazaQuery) ([]app.FeedPost, map[int64]app.FeedPost) {
 	t.Helper()
 	var all []app.FeedPost
 	byID := map[int64]app.FeedPost{}
-	for off := 0; ; {
-		page, err := testApp.PlazaFeed(context.Background(), app.PostViewer{}, plazaID, app.PlazaQuery{Tab: tab, Lang: lang, Offset: off})
+	for turn := 0; ; turn++ {
+		if turn > 200 {
+			t.Fatalf("the list of %d never ends", plazaID)
+		}
+		page, err := testApp.PlazaFeed(context.Background(), v, plazaID, q)
 		noErr(t, err)
 		for _, p := range page.Posts {
+			if _, twice := byID[p.ID]; twice {
+				t.Fatalf("post %d is in the list of %d twice", p.ID, plazaID)
+			}
 			all = append(all, p)
 			byID[p.ID] = p
 		}
-		off += len(page.Posts)
+		q.Offset += len(page.Posts)
+		q.Cursor = page.Cursor
 		if !page.More || len(page.Posts) == 0 {
 			return all, byID
+		}
+	}
+}
+
+// recoRead reads all of a city's "推荐" as a reader, ten at a time, and
+// where in it the city's own posts ran out (the page's LocalEnd), -1 when
+// no page says so.
+func recoRead(t *testing.T, v app.PostViewer, plazaID int64, q app.PlazaQuery) ([]app.FeedPost, int) {
+	t.Helper()
+	q.Tab = "rec"
+	var all []app.FeedPost
+	seen := map[int64]bool{}
+	end := -1
+	for turn := 0; ; turn++ {
+		if turn > 200 {
+			t.Fatalf("推荐 of %d never ends", plazaID)
+		}
+		page, err := testApp.PlazaFeed(context.Background(), v, plazaID, q)
+		noErr(t, err)
+		if len(page.Posts) > 10 {
+			t.Fatalf("推荐 of %d: %d at a time", plazaID, len(page.Posts))
+		}
+		if page.LocalEnd != nil {
+			if end >= 0 {
+				t.Fatalf("推荐 of %d says twice where the city's own end: %d, %d", plazaID, end, len(all)+*page.LocalEnd)
+			}
+			end = len(all) + *page.LocalEnd
+		}
+		for _, p := range page.Posts {
+			if seen[p.ID] {
+				t.Fatalf("post %d is in 推荐 of %d twice", p.ID, plazaID)
+			}
+			seen[p.ID] = true
+			all = append(all, p)
+		}
+		q.Cursor = page.Cursor
+		if !page.More || len(page.Posts) == 0 {
+			return all, end
 		}
 	}
 }
@@ -154,7 +206,7 @@ func TestReachTiers(t *testing.T) {
 	fans := crowd(t, 51, false)
 	reads := func(plazaID int64) (app.FeedPost, bool) {
 		t.Helper()
-		_, byID := plazaPosts(t, plazaID, "new")
+		_, byID := plazaPosts(t, plazaID, "rec")
 		f, ok := byID[id]
 		return f, ok
 	}
@@ -355,7 +407,7 @@ func TestReachFalls(t *testing.T) {
 	}
 	reads := func() bool {
 		t.Helper()
-		_, byID := plazaPosts(t, near, "new")
+		_, byID := plazaPosts(t, near, "rec")
 		return byID[id].ID != 0
 	}
 	// three comments taken away: 60, below the tier; the reach stays
@@ -405,8 +457,14 @@ func TestReachFalls(t *testing.T) {
 	}
 	_, err = testApp.DB.Exec(ctx, `UPDATE posts SET publish_at = now() - interval '31 days' WHERE id=$1`, id)
 	noErr(t, err)
-	if r := reachOf(t, id); r.km != 100 || r.heat != 120 || !reads() {
-		t.Fatalf("31 days old and hot: %+v", r)
+	// (read there in "热门"; "推荐" has no post of more than two weeks, §8.3)
+	hotThere := func() bool {
+		t.Helper()
+		_, byID := plazaPosts(t, near, "hot")
+		return byID[id].ID != 0
+	}
+	if r := reachOf(t, id); r.km != 100 || r.heat != 120 || !hotThere() || reads() {
+		t.Fatalf("31 days old and hot: %+v, in 热门 there %v, in 推荐 %v", r, hotThere(), reads())
 	}
 	// its comments older than the fourteen days: no heat; then it is no
 	// longer worked out, and read nowhere else from the next run on
@@ -415,7 +473,7 @@ func TestReachFalls(t *testing.T) {
 	if r := reachOf(t, id); r.heat != 0 || r.tier != 0 || r.km != 100 {
 		t.Fatalf("31 days old, its heat just gone: %+v", r)
 	}
-	if r := reachOf(t, id); r.km != 0 || r.heat != 0 || reads() {
+	if r := reachOf(t, id); r.km != 0 || r.heat != 0 || reads() || hotThere() {
 		t.Fatalf("31 days old with no heat: %+v", r)
 	}
 	// and one its writer deleted
@@ -454,7 +512,7 @@ func TestReachHands(t *testing.T) {
 	}
 	reads := func(plazaID, postID int64) (app.FeedPost, bool) {
 		t.Helper()
-		_, byID := plazaPosts(t, plazaID, "new")
+		_, byID := plazaPosts(t, plazaID, "rec")
 		f, ok := byID[postID]
 		return f, ok
 	}
@@ -732,7 +790,7 @@ func TestReachWho(t *testing.T) {
 	if r := reachNow(t, sp); r.km != 0 || r.okKm != 0 {
 		t.Fatalf("changed while hot: %+v", r)
 	}
-	if _, byID := plazaPosts(t, near, "new"); byID[sp].ID != 0 {
+	if _, byID := plazaPosts(t, near, "rec"); byID[sp].ID != 0 {
 		t.Fatal("changed while hot, it is still read 150 km away")
 	}
 	if r := reachOf(t, sp); r.km != 100 {
@@ -762,9 +820,12 @@ func TestReachWho(t *testing.T) {
 	}
 }
 
-// What a city reads from afar is mixed into its list, at most two of any
-// six in a row; the rest follows the city's own under a line. What people
-// see is counted city by city, for the store and the platform.
+// What a city reads from afar is mixed into its "推荐": while the city has
+// posts of its own at least three of any six in a row are its own and at
+// most two are hot from afar; where its own run out the page says so (the
+// card "本城的看完了", RC11) and the rest follows. "附近" has the city's own
+// alone. What people see is counted city by city, for the store and the
+// platform.
 func TestReachMix(t *testing.T) {
 	need(t)
 	ctx := context.Background()
@@ -789,70 +850,69 @@ func TestReachMix(t *testing.T) {
 		own = append(own, post.ID)
 	}
 	runHeat(t)
-	check := func(tab string) {
-		t.Helper()
-		list, byID := plazaPosts(t, near, tab)
-		for _, id := range append(append([]int64{}, hot...), own...) {
-			if byID[id].ID == 0 {
-				t.Fatalf("%s: post %d is not in the list", tab, id)
-			}
-		}
-		// the tests' own posts, in the order shown (other runs left posts in the country)
-		ours := map[int64]bool{}
-		for _, id := range append(append([]int64{}, hot...), own...) {
-			ours[id] = true
-		}
-		heads := 0
-		for i, f := range list {
-			if f.FarHead {
-				heads++
-			}
-			if heads > 0 || i+6 > len(list) {
-				continue
-			}
-			far := 0
-			for _, x := range list[i : i+6] {
-				if x.Far {
-					far++
-				}
-			}
-			// before the line: never more than two of six
-			tail := false
-			for _, x := range list[i : i+6] {
-				tail = tail || x.FarHead
-			}
-			if far > 2 && !tail {
-				t.Fatalf("%s: %d of six from afar at %d", tab, far, i)
-			}
-		}
-		if heads != 1 {
-			t.Fatalf("%s: %d lines 外地热门", tab, heads)
-		}
-		// under the line only what is from afar
-		under := false
-		for _, f := range list {
-			under = under || f.FarHead
-			if under && !f.Far {
-				t.Fatalf("%s: a post of the city under the line: %d", tab, f.ID)
-			}
+	// "附近": the city's own, none from afar
+	_, nearby := plazaPosts(t, near, "new")
+	for _, id := range own {
+		if nearby[id].ID == 0 {
+			t.Fatalf("附近: the city's own post %d is not in the list", id)
 		}
 	}
-	check("new")
-	check("rec")
-	// none mixed in when the platform says 0: all of them under the line
-	reachOn(t, func(r *app.HeatRules) { r.FarMax = 0 })
-	list, _ := plazaPosts(t, near, "new")
-	seenOwn := 0
-	for _, f := range list {
-		if f.Far && seenOwn < len(own) && (f.ID == hot[0] || f.ID == hot[4]) {
-			t.Fatalf("0 of six: a post from afar before the city's own: %+v", f.ID)
+	for _, id := range hot {
+		if nearby[id].ID != 0 {
+			t.Fatalf("附近: post %d from 150 km away is in the list", id)
 		}
-		if !f.Far {
-			for _, id := range own {
-				if f.ID == id {
-					seenOwn++
-				}
+	}
+	// "推荐", all of it, and where the city's own ran out
+	list, end := recoRead(t, app.PostViewer{}, near, app.PlazaQuery{})
+	at := map[int64]int{}
+	lastOwn := -1
+	for i, f := range list {
+		at[f.ID] = i
+		if f.Ring == "" {
+			lastOwn = i
+		}
+	}
+	for _, id := range append(append([]int64{}, hot...), own...) {
+		if _, ok := at[id]; !ok {
+			t.Fatalf("推荐: post %d is not in the list", id)
+		}
+	}
+	for _, id := range hot {
+		if f := list[at[id]]; !f.Far || f.Hot != "hot" || f.Ring != "near" {
+			t.Fatalf("推荐: the hot post from 150 km away: far %v hot %q ring %q", f.Far, f.Hot, f.Ring)
+		}
+	}
+	// the five from afar are more than three of the city's own let in: some
+	// are left for after them, and the page says where
+	if lastOwn < 0 || lastOwn == len(list)-1 || end != lastOwn+1 {
+		t.Fatalf("推荐: the city's own end at %d of %d, the page says %d", lastOwn, len(list), end)
+	}
+	for i := 0; i+6 <= end; i++ {
+		away, hots := 0, 0
+		for _, x := range list[i : i+6] {
+			if x.Ring != "" {
+				away++
 			}
+			if x.Far && x.Hot == "hot" {
+				hots++
+			}
+		}
+		if away > 3 || hots > 2 {
+			t.Fatalf("推荐: %d from past the circle (%d of them hot) of six at %d", away, hots, i)
+		}
+	}
+	// none mixed in when the platform says 0: all of them after the city's own
+	reachOn(t, func(r *app.HeatRules) { r.FarMax = 0 })
+	list, end = recoRead(t, app.PostViewer{}, near, app.PlazaQuery{})
+	if end < 0 {
+		t.Fatal("0 of six: the page does not say where the city's own end")
+	}
+	for i, f := range list {
+		if slices.Contains(hot, f.ID) && i < end {
+			t.Fatalf("0 of six: a post from afar at %d, before the city's own end at %d", i, end)
+		}
+		if slices.Contains(own, f.ID) && i >= end {
+			t.Fatalf("0 of six: one of the city's own at %d, after they end at %d", i, end)
 		}
 	}
 

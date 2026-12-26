@@ -26,8 +26,6 @@ const (
 	plazaFetchMax = 500
 	// plazaNearKm: a position belongs to the city of the nearest store this close
 	plazaNearKm = 50.0
-	// plazaDecayKm: "推荐" favours what is near the reader, by this much less each this many km (§6.2)
-	plazaDecayKm = 20.0
 	// plazaAreaKm: a point is said to be in the city of a store this close (Makati, §6.3)
 	plazaAreaKm = 20.0
 	// plazaFarDays: "更远的动态" are of these last days (§6.4)
@@ -38,10 +36,6 @@ const (
 	plazaTagItems = 6
 	// plazaStoreRun: of any six posts in a row at most three are stores' (Q6)
 	plazaStoreRun, plazaStoreMax = 6, 3
-	// plazaFarAll: of any six in a row, from past the city's circle at most,
-	// what is hot and what the reader follows together (FOLLOW_DESIGN GS41):
-	// half are the city's own
-	plazaFarAll = 3
 	// plazaStoreWait: this many stores' posts waiting for customers' to
 	// come in between are shown all the same: too few customers' (none in a
 	// city of stores only) fill no more (review 5b80f72 B24-1)
@@ -490,12 +484,21 @@ func plazaStores(ctx context.Context, q Querier, plazaID int64) ([]int64, *LatLn
 
 // PlazaQuery is what a page of the plaza asks for.
 type PlazaQuery struct {
-	Tab    string // rec (推荐, the default), new (最新), hot (热门, PLAZA_HEAT_DESIGN §7.2)
+	// Tab: rec (推荐, the default: reco_feed.go), new (附近: the city's circle,
+	// the newest first), hot (热门, PLAZA_HEAT_DESIGN §7.2)
+	Tab    string
 	Topic  string
 	Q      string
 	Offset int
 	At     *LatLng
 	Lang   string
+	// Cursor: of 推荐, the pool the next ten come from (RC65); none starts one
+	Cursor string
+	// Scope: of 热门, which of its three lists (RC33): city (the default),
+	// country, world
+	Scope string
+	// Sort: of 附近, near: the nearest first, from the reader or the city's middle
+	Sort string
 	// Far: what is past the city's circle, in its country, of the last 30
 	// days, nearest first ("更远的动态", PLAZA_RADIUS_DESIGN §6.4)
 	Far bool
@@ -507,18 +510,26 @@ type PlazaPage struct {
 	More   bool       `json:"more"`
 	City   PlazaCity  `json:"city"`
 	Paused bool       `json:"paused,omitempty"`
-	// HotTab: the plaza has the tab "热门" (PLAZA_HEAT_DESIGN §7.2)
-	HotTab bool `json:"hot_tab,omitempty"`
+	// HotTab: the plaza has the tab "热门" (PLAZA_HEAT_DESIGN §7.2);
+	// HotScopes: the lists it has (RC33): city, country, and world where the
+	// city takes posts from abroad
+	HotTab    bool     `json:"hot_tab,omitempty"`
+	HotScopes []string `json:"hot_scopes,omitempty"`
+	// of 推荐 (reco_feed.go): Cursor, to ask for the next ten with; LocalEnd:
+	// before the post at this place the city's own ran out, and what follows
+	// is from further away (the card between them, RC11)
+	Cursor   string `json:"cursor,omitempty"`
+	LocalEnd *int   `json:"local_end,omitempty"`
 }
 
-// PlazaFeed is a page of a city's plaza (§7.2, §7.5, §18.5): what is in the
-// circle around the city's middle, in its country (PLAZA_RADIUS_DESIGN §6),
-// or with Far what is past it. A city with no middle yet (none of its
-// stores is on the map) has what is its own. With the heat switched on
-// (PLAZA_HEAT_DESIGN §6.2, §7) a hot post is in the list of every city whose
-// circle it is no further past than its reach: marked, and at most the
-// rules' few of any six in a row; the tab "热门" is the hottest of the
-// city's list.
+// PlazaFeed is a page of a city's plaza (§7.2, §7.5, §18.5;
+// docs/PLAZA_RECO_DESIGN.md §10). "推荐" is put together from several places
+// and mixed, ten at a time (reco_feed.go). "附近" is what is in the circle
+// around the city's middle, in its country (PLAZA_RADIUS_DESIGN §6), the
+// newest or the nearest first; with Far what is past it. A city with no
+// middle yet (none of its stores is on the map) has what is its own. "热门"
+// is the hottest: of the city's list with what is hot enough to be read
+// there, of the whole country, or of everywhere (RC33).
 func (a *App) PlazaFeed(ctx context.Context, v PostViewer, plazaID int64, q PlazaQuery) (*PlazaPage, error) {
 	if q.Offset < 0 || q.Offset > plazaFetchMax {
 		return nil, ErrValidation("offset out of range")
@@ -531,6 +542,18 @@ func (a *App) PlazaFeed(ctx context.Context, v PostViewer, plazaID int64, q Plaz
 	}
 	if !slices.Contains(plazaTopics, q.Topic) {
 		return nil, ErrValidation("unknown topic")
+	}
+	if q.Scope == "" {
+		q.Scope = "city"
+	}
+	if !slices.Contains([]string{"city", "country", "world"}, q.Scope) || (q.Scope != "city" && q.Tab != "hot") {
+		return nil, ErrValidation("unknown scope")
+	}
+	if !slices.Contains([]string{"", "near"}, q.Sort) || (q.Sort != "" && q.Tab != "new") {
+		return nil, ErrValidation("unknown sort")
+	}
+	if len(q.Cursor) > 64 {
+		return nil, ErrValidation("unknown cursor")
 	}
 	q.Q = strings.TrimSpace(q.Q)
 	if len([]rune(q.Q)) > 40 {
@@ -572,7 +595,7 @@ func (a *App) PlazaFeed(ctx context.Context, v PostViewer, plazaID int64, q Plaz
 	if q.Far && !circle {
 		return out, nil
 	}
-	if v.CustomerID != 0 && q.Offset == 0 && !far {
+	if v.CustomerID != 0 && q.Offset == 0 && q.Cursor == "" && !far {
 		// an account of the platform reading another city stays in its own (docs/OPS_API_DESIGN.md YY11)
 		if _, err := a.DB.Exec(ctx, `UPDATE community_profiles SET plaza_id=$2 WHERE customer_id=$1
 			AND customer_id NOT IN (SELECT c.id FROM customers c WHERE c.id = $1 AND c.ops_at IS NOT NULL)`, v.CustomerID, plazaID); err != nil {
@@ -583,80 +606,71 @@ func (a *App) PlazaFeed(ctx context.Context, v PostViewer, plazaID int64, q Plaz
 	if err != nil {
 		return nil, err
 	}
+	// the lists of 热门 (RC33): a city that takes nothing from afar has its own alone
+	if hr.HotTab {
+		out.HotScopes = []string{"city"}
+		if circle && p.HeatIn {
+			out.HotScopes = append(out.HotScopes, "country")
+			if p.Country != "" && !hr.Countries[p.Country].InOff {
+				out.HotScopes = append(out.HotScopes, "world")
+			}
+		}
+	}
+	if hot && !slices.Contains(out.HotScopes, q.Scope) {
+		return out, nil
+	}
+	// 推荐 is put together by itself (reco_feed.go)
+	if q.Tab == "rec" && !far {
+		return a.recoFeed(ctx, v, p, stores, rules, hr, q, out)
+	}
 	args := []any{plazaID, stores, p.Mode == "open", v.CustomerID, q.Topic, q.Q}
 	arg := func(x any) string { args = append(args, x); return fmt.Sprintf("$%d", len(args)) }
 	// what is in the city's plaza: by its own stores and its own posts while
 	// it has no middle. What the accounts a customer follows wrote is the
 	// page "关注" (follow_feed.go), wherever they are.
-	in := `((p.author = 'brand' AND p.branch_id = ANY($2)) OR (p.author = 'customer' AND p.plaza_id = $1 AND $3))`
+	in := plazaOwnSQL
 	// the distance of a post from the city's middle, in km (flat: fine within some hundred km)
 	dist := ""
 	if circle {
-		// one rule for what is in a circle (circleKm, review 2e50bcc L04)
-		inCircle := circleSQL("p.lat", "p.lng", *p.Center, float64(p.RadiusKm), arg)
+		cs, err := a.plazaClauses(ctx, p, hr, v, q.Lang, arg)
+		if err != nil {
+			return nil, err
+		}
 		if far {
 			dist = circleDistSQL("p.lat", "p.lng", *p.Center, arg)
 		}
-		// the same country only (§6.6); a customer's where the country lets
-		// them write, a store's while it is in the mall (the city's own stores are)
-		home := `p.plaza_id IN (SELECT z.id FROM plazas z WHERE z.country_code = (SELECT x.country_code FROM plazas x WHERE x.id = $1))`
-		who := `((p.author = 'customer' AND $3) OR (p.author = 'brand' AND (p.branch_id = ANY($2)
-				OR p.branch_id IN (SELECT b.id FROM branches b WHERE ` + plazaStoreSQL + `))))`
-		// a hot post is read as far past the circle as its reach
-		// (PLAZA_RECO_DESIGN §7.4), in a city that takes posts from afar. One
-		// read everywhere crosses borders too, unless its country keeps its
-		// posts in or this one takes none (RC15), for those who read its
-		// language (RC16)
-		reached := `false`
-		if p.HeatIn {
-			abroad := `false`
-			if p.Country != "" && !hr.Countries[p.Country].InOff {
-				langs, err := a.readLangs(ctx, v.CustomerID, q.Lang)
-				if err != nil {
-					return nil, err
-				}
-				abroad = `(p.reach_km >= ` + arg(heatWorldKm) + ` AND p.lang = ANY(` + arg(langs) + `) AND p.plaza_id IN (SELECT z.id FROM plazas z
-					WHERE z.country_code <> ` + arg(p.Country) + ` AND NOT z.country_code = ANY(` + arg(hr.outOff()) + `)))`
-			}
-			reached = `(p.reach_km > 0 AND p.ops_src IS NULL AND p.lat IS NOT NULL AND ` + circleDistSQL("p.lat", "p.lng", *p.Center, arg) + ` <= ` + arg(float64(p.RadiusKm)) + `::float8 + p.reach_km
-				AND (p.plaza_id IN (SELECT z.id FROM plazas z WHERE z.country_code = ` + arg(p.Country) + `) OR ` + abroad + `))`
-		}
-		if far {
+		switch {
+		case far:
 			// what was in the city's own list as hot is not again here (§7.1)
-			in = `(p.lat IS NOT NULL AND NOT ` + inCircle + ` AND NOT ` + reached + ` AND p.publish_at > now() - make_interval(days => ` + arg(plazaFarDays) + `) AND ` + home + ` AND ` + who + `)`
-		} else {
-			in = `(((` + inCircle + ` AND ` + home + `) OR ` + reached + `) AND ` + who + `)`
+			in = `(p.lat IS NOT NULL AND NOT ` + cs.inCircle() + ` AND NOT ` + cs.reached() + ` AND p.publish_at > now() - make_interval(days => ` + arg(plazaFarDays) + `) AND ` + cs.home() + ` AND ` + cs.who() + `)`
+		case hot && q.Scope == "country":
+			// 全国: what the whole country reads (RC33)
+			in = `(p.reach_km >= ` + arg(heatAllKm) + ` AND p.ops_src IS NULL AND ` + cs.home() + ` AND ` + cs.who() + `)`
+		case hot && q.Scope == "world":
+			// 各地: what is read everywhere, by those who read its language
+			in = `(` + cs.world() + ` AND ` + cs.who() + `)`
+		case q.Tab == "new":
+			// 附近: the city's circle and nothing from past it (RC66)
+			in = `(` + cs.inCircle() + ` AND ` + cs.home() + ` AND ` + cs.who() + `)`
+		default:
+			in = `(((` + cs.inCircle() + ` AND ` + cs.home() + `) OR ` + cs.reached() + `) AND ` + cs.who() + `)`
 		}
+	} else if hot && q.Scope != "city" {
+		// a city with no middle has its own list only
+		return out, nil
 	}
 	if hot {
-		// the platform's accounts' posts are not in 热门 (docs/OPS_API_DESIGN.md YY39)
-		in += ` AND p.heat >= ` + arg(heatHotMin) + ` AND p.ops_src IS NULL`
+		// the platform's accounts' posts are not in 热门 (docs/OPS_API_DESIGN.md YY39);
+		// nor what is over: a group order closed, a meetup held (RC26)
+		in += ` AND p.heat >= ` + arg(heatHotMin) + ` AND p.ops_src IS NULL AND NOT ` + postOverSQL
 	}
 	// the customer's own posts waiting for their video, or to be checked, show
 	// to them in their city
-	mine := ` OR ($4::bigint <> 0 AND p.customer_id = $4 AND p.plaza_id = $1 AND p.status IN ('preparing', 'checking', 'pending', 'folded') AND p.plaza <> '')`
+	mine := plazaMineSQL
 	if far || hot {
 		mine = ""
 	}
-	// Whom the list leaves out is looked up once, as IN (SELECT …), not asked
-	// of each post by an EXISTS that names it: even where PostgreSQL then does
-	// look it up once, it prices it as once a post (docs/PERFORMANCE_DESIGN.md P18).
-	//
-	// num_nulls names each of $1–$6 with its type, whichever of them the tab
-	// uses: a parameter used nowhere has no type and the query is refused
-	// a directory entry's post (docs/YELLOW_PAGES_DESIGN.md) only once sent to the plaza, while the entry is out
-	where := `num_nulls($1::bigint, $2::bigint[], $3::bool, $4::bigint, $5::text, $6::text) >= 0 AND ` + postPublicSQL + `
-		AND (p.yp_id IS NULL OR p.plaza = 'in' AND ` + ypPostOutSQL + `)
-		AND ((p.status = 'published' AND p.plaza = 'in' AND ` + in + `)` + mine + `)
-		AND (p.author = 'customer' OR p.branch_id IS NULL OR p.branch_id NOT IN (SELECT ma.branch_id FROM moderation_actions ma WHERE ma.kind = 'plaza_pause'
-			AND ma.branch_id IS NOT NULL AND ma.until > now() AND ma.lifted_at IS NULL AND ma.appeal <> 'overturned'))
-		AND (p.customer_id IS NULL OR p.customer_id NOT IN (SELECT cp.customer_id FROM community_profiles cp WHERE cp.off_at IS NOT NULL))
-		AND ($4::bigint = 0 OR p.customer_id IS NULL OR p.customer_id = $4 OR p.customer_id NOT IN (SELECT k.blocked_id FROM customer_blocks k WHERE k.customer_id = $4
-			UNION ALL SELECT k.customer_id FROM customer_blocks k WHERE k.blocked_id = $4))
-		AND ($4::bigint = 0 OR p.brand_id IS NULL OR p.brand_id NOT IN (SELECT h.brand_id FROM customer_hidden_brands h WHERE h.customer_id = $4))
-		AND (` + plazaTopicSQL + `)
-		AND ($6 = '' OR strpos(lower(p.body), lower($6)) > 0 OR strpos(lower(p.tag_items::text), lower($6)) > 0
-			OR p.brand_id IN (` + plazaNamedSQL + `) OR p.tag_brand_id IN (` + plazaNamedSQL + `))`
+	where := plazaWhere(in, mine)
 	order := `p.publish_at DESC, p.id DESC`
 	switch {
 	case hot:
@@ -664,37 +678,19 @@ func (a *App) PlazaFeed(ctx context.Context, v PostViewer, plazaID int64, q Plaz
 	case far:
 		// nearest first, then the newest
 		order = dist + `, p.publish_at DESC, p.id DESC`
-	case q.Tab == "rec":
-		score := plazaFreshSQL + ` + 15 * ln(1 + p.likes + 3 * p.comments)
-			+ CASE WHEN jsonb_array_length(p.media) > 0 THEN 10 ELSE 0 END
-			+ CASE WHEN p.tag_brand_id IS NOT NULL THEN 8 ELSE 0 END
-			+ CASE WHEN p.author = 'brand' AND jsonb_array_length(p.cards) > 0 THEN 5 ELSE 0 END
-			- CASE WHEN p.id IN (SELECT m.target_id FROM moderation_cases m WHERE m.target_kind = 'post' AND m.status = 'open'
-				AND 'report' = ANY(m.sources)) THEN 30 ELSE 0 END`
+	case q.Sort == "near":
+		// the nearest first: from the reader, or from the city's middle
+		from := p.Center
 		if q.At != nil {
-			// near the reader: where the post is, or the middle of the city for one with no point
-			centreKm := plazaNearKm
-			if p.Center != nil {
-				centreKm = metresBetween(*q.At, *p.Center) / 1000
-			}
-			score += ` + 20 * exp(-coalesce(` + circleDistSQL("p.lat", "p.lng", *q.At, arg) + `,
-				` + arg(centreKm) + `::float8) / ` + arg(plazaDecayKm) + `)`
+			from = q.At
 		}
-		order = `(` + score + `) DESC, p.id DESC`
+		if from != nil {
+			order = `coalesce(` + circleDistSQL("p.lat", "p.lng", *from, arg) + `, 1e9), p.publish_at DESC, p.id DESC`
+		}
 	}
 	limit := min(q.Offset+plazaPageSize*3, plazaFetchMax)
 	if hot {
 		limit = heatHotMax
-	}
-	// what the accounts the reader follows wrote lately, wherever they are
-	// (FOLLOW_DESIGN GS39): in the plain "推荐" only, not under a topic or a
-	// search, nor in "最新" or "热门" (GS42)
-	var mix []*postRow
-	mixMax := 0
-	if q.Tab == "rec" && !far && v.CustomerID != 0 && q.Topic == "" && q.Q == "" {
-		if mix, mixMax, err = a.followMix(ctx, v.CustomerID, p, stores); err != nil {
-			return nil, err
-		}
 	}
 	query := `SELECT ` + postCols + ` FROM posts p WHERE ` + where + ` ORDER BY ` + order + ` LIMIT ` + arg(limit+1)
 	var ps []*postRow
@@ -723,20 +719,16 @@ func (a *App) PlazaFeed(ctx context.Context, v PostViewer, plazaID int64, q Plaz
 		if hot {
 			break
 		}
-		// what was looked at was mostly from afar, which waits: the page is
-		// not full while there is more. Look at more; at the most one looks
-		// at, what waits goes on (review d70f746 B24-2: the list ended after
-		// a few, before any of the city's own)
+		// what was looked at was mostly stores', which wait: the page is not
+		// full while there is more. Look at more; at the most one looks at,
+		// what waits goes on (review d70f746 B24-2: the list ended after a few)
 		most := limit >= plazaFetchMax
-		list := plazaAssemble(ps, complete || most, hr.FarMax, mix, mixMax)
+		list := plazaAssemble(ps, complete || most)
 		if complete || most || len(list) > q.Offset+plazaPageSize {
 			ps = list
 			break
 		}
 		limit = min(limit*2, plazaFetchMax)
-	}
-	if q.Tab == "rec" {
-		ps = opsSpaced(ps, complete)
 	}
 	if q.Offset >= len(ps) {
 		return out, nil
@@ -768,35 +760,136 @@ func (a *App) PlazaFeed(ctx context.Context, v PostViewer, plazaID int64, q Plaz
 	return out, nil
 }
 
-// opsRecEvery: in 推荐 at most one post of the platform's accounts in any
-// so many (docs/OPS_API_DESIGN.md YY39)
-const opsRecEvery = 5
+// plazaOwnSQL: what is a city's own while it has no middle: its stores'
+// posts and its customers' ($1 the city, $2 its stores, $3 whether customers write there).
+const plazaOwnSQL = `((p.author = 'brand' AND p.branch_id = ANY($2)) OR (p.author = 'customer' AND p.plaza_id = $1 AND $3))`
 
-// opsSpaced moves a post of the platform's accounts that comes too soon
-// after another down 推荐 to where it may be. What still waits when the
-// list ends is at its end, or, when there is more of the list, waits for it.
-func opsSpaced(ps []*postRow, complete bool) []*postRow {
-	out := make([]*postRow, 0, len(ps))
-	var wait []*postRow
-	last := -opsRecEvery
-	for _, p := range ps {
-		if len(wait) > 0 && len(out)-last >= opsRecEvery {
-			out, last, wait = append(out, wait[0]), len(out), wait[1:]
-		}
-		switch {
-		case p.Src == nil:
-			out = append(out, p)
-		case len(wait) == 0 && len(out)-last >= opsRecEvery:
-			out, last = append(out, p), len(out)
-		default:
-			wait = append(wait, p)
-		}
-	}
-	if complete {
-		out = append(out, wait...)
-	}
-	return out
+// plazaMineSQL: the reader's ($4) own posts in the city ($1) that wait for
+// their video or to be checked: shown to them alone.
+const plazaMineSQL = ` OR ($4::bigint <> 0 AND p.customer_id = $4 AND p.plaza_id = $1 AND p.status IN ('preparing', 'checking', 'pending', 'folded') AND p.plaza <> '')`
+
+// plazaWhere is what a reader may be shown of the posts picked by in (and
+// mine, their own that wait): out and in the plaza, not of a store kept out
+// of it, of an account closed, of someone blocked either way or a store
+// hidden, of the topic ($5) and with the words ($6) asked for.
+//
+// Whom the list leaves out is looked up once, as IN (SELECT …), not asked
+// of each post by an EXISTS that names it: even where PostgreSQL then does
+// look it up once, it prices it as once a post (docs/PERFORMANCE_DESIGN.md P18).
+//
+// num_nulls names each of $1–$6 with its type, whichever of them the tab
+// uses: a parameter used nowhere has no type and the query is refused.
+// A directory entry's post (docs/YELLOW_PAGES_DESIGN.md) only once sent to
+// the plaza, while the entry is out.
+func plazaWhere(in, mine string) string {
+	return `num_nulls($1::bigint, $2::bigint[], $3::bool, $4::bigint, $5::text, $6::text) >= 0 AND ` + postPublicSQL + `
+		AND (p.yp_id IS NULL OR p.plaza = 'in' AND ` + ypPostOutSQL + `)
+		AND ((p.status = 'published' AND p.plaza = 'in' AND ` + in + `)` + mine + `)
+		AND (p.author = 'customer' OR p.branch_id IS NULL OR p.branch_id NOT IN (SELECT ma.branch_id FROM moderation_actions ma WHERE ma.kind = 'plaza_pause'
+			AND ma.branch_id IS NOT NULL AND ma.until > now() AND ma.lifted_at IS NULL AND ma.appeal <> 'overturned'))
+		AND (p.customer_id IS NULL OR p.customer_id NOT IN (SELECT cp.customer_id FROM community_profiles cp WHERE cp.off_at IS NOT NULL))
+		AND ($4::bigint = 0 OR p.customer_id IS NULL OR p.customer_id = $4 OR p.customer_id NOT IN (SELECT k.blocked_id FROM customer_blocks k WHERE k.customer_id = $4
+			UNION ALL SELECT k.customer_id FROM customer_blocks k WHERE k.blocked_id = $4))
+		AND ($4::bigint = 0 OR p.brand_id IS NULL OR p.brand_id NOT IN (SELECT h.brand_id FROM customer_hidden_brands h WHERE h.customer_id = $4))
+		AND (` + plazaTopicSQL + `)
+		AND ($6 = '' OR strpos(lower(p.body), lower($6)) > 0 OR strpos(lower(p.tag_items::text), lower($6)) > 0
+			OR p.brand_id IN (` + plazaNamedSQL + `) OR p.tag_brand_id IN (` + plazaNamedSQL + `))`
 }
+
+// plazaParts writes the pieces a city with a middle picks its posts by, as
+// SQL over posts p. $1–$3 are the city, its stores and whether customers
+// write there, as in plazaWhere; arg adds what else a piece needs, so each
+// is written only where it is used (a parameter no part of a query names
+// has no type, and the query is refused).
+type plazaParts struct {
+	p   *plazaInfo
+	hr  HeatRules
+	arg func(any) string
+	// langs: the languages the reader reads (RC16); abroadOK: the city takes
+	// posts from other countries at all (RC15, RC17)
+	langs    []string
+	abroadOK bool
+}
+
+// plazaClauses starts them for a city and a reader.
+func (a *App) plazaClauses(ctx context.Context, p *plazaInfo, hr HeatRules, v PostViewer, lang string, arg func(any) string) (*plazaParts, error) {
+	cs := &plazaParts{p: p, hr: hr, arg: arg}
+	cs.abroadOK = p.HeatIn && p.Country != "" && !hr.Countries[p.Country].InOff
+	if cs.abroadOK {
+		langs, err := a.readLangs(ctx, v.CustomerID, lang)
+		if err != nil {
+			return nil, err
+		}
+		cs.langs = langs
+	}
+	return cs, nil
+}
+
+// with is the same pieces for another query: its own arguments.
+func (cs *plazaParts) with(arg func(any) string) *plazaParts {
+	c := *cs
+	c.arg = arg
+	return &c
+}
+
+// inCircle: in the city's circle. One rule for what is in a circle
+// (circleKm, review 2e50bcc L04).
+func (cs *plazaParts) inCircle() string {
+	return circleSQL("p.lat", "p.lng", *cs.p.Center, float64(cs.p.RadiusKm), cs.arg)
+}
+
+// home: in the city's country (§6.6).
+func (cs *plazaParts) home() string {
+	return `p.plaza_id IN (SELECT z.id FROM plazas z WHERE z.country_code = (SELECT x.country_code FROM plazas x WHERE x.id = $1))`
+}
+
+// who: a customer's where the country lets them write, a store's while it
+// is in the mall (the city's own stores are).
+func (cs *plazaParts) who() string {
+	return `((p.author = 'customer' AND $3) OR (p.author = 'brand' AND (p.branch_id = ANY($2)
+		OR p.branch_id IN (SELECT b.id FROM branches b WHERE ` + plazaStoreSQL + `))))`
+}
+
+// abroad: of another country, one that lets its posts out, in a language
+// the reader reads (RC15, RC16); false where the city takes none.
+func (cs *plazaParts) abroad() string {
+	if !cs.abroadOK {
+		return `false`
+	}
+	return `(p.lang = ANY(` + cs.arg(cs.langs) + `) AND p.plaza_id IN (SELECT z.id FROM plazas z
+		WHERE z.country_code <> ` + cs.arg(cs.p.Country) + ` AND NOT z.country_code = ANY(` + cs.arg(cs.hr.outOff()) + `)))`
+}
+
+// reached: hot enough to be read here from past the circle: as far past it
+// as its reach (PLAZA_RECO_DESIGN §7.4), in a city that takes posts from
+// afar; one read everywhere crosses borders too.
+func (cs *plazaParts) reached() string {
+	if !cs.p.HeatIn {
+		return `false`
+	}
+	return `(p.reach_km > 0 AND p.ops_src IS NULL AND p.lat IS NOT NULL AND ` + circleDistSQL("p.lat", "p.lng", *cs.p.Center, cs.arg) + ` <= ` + cs.arg(float64(cs.p.RadiusKm)) + `::float8 + p.reach_km
+		AND (p.plaza_id IN (SELECT z.id FROM plazas z WHERE z.country_code = ` + cs.arg(cs.p.Country) + `) OR (p.reach_km >= ` + cs.arg(heatWorldKm) + ` AND ` + cs.abroad() + `)))`
+}
+
+// world: read everywhere: the city's own country's, and other countries'
+// in a language the reader reads.
+func (cs *plazaParts) world() string {
+	return `(p.reach_km >= ` + cs.arg(heatWorldKm) + ` AND p.ops_src IS NULL AND (` + cs.home() + ` OR ` + cs.abroad() + `))`
+}
+
+// postOverSQL: a post (p) of something that is over (RC26): a group order
+// closed, a meetup held or called off, a coupon none of which is left.
+// Its heat goes on; it is no longer among what is hot or recommended.
+const postOverSQL = `((p.run_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM group_runs gr WHERE gr.id = p.run_id AND gr.status = 'open' AND gr.closes_at > now()))
+	OR (p.gorder_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM group_carts gc WHERE gc.id = p.gorder_id AND gc.status = 'open' AND gc.closes_at > now()))
+	OR (p.meetup_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM meetups mu WHERE mu.id = p.meetup_id AND mu.status IN ('open', 'on') AND mu.ends_at > now()))
+	OR (p.cards @> '[{"k":"coupon"}]' AND NOT EXISTS (SELECT 1 FROM jsonb_array_elements(p.cards) c WHERE c->>'k' <> 'coupon')
+		AND NOT EXISTS (SELECT 1 FROM jsonb_array_elements(p.cards) c JOIN coupon_batches cb ON cb.id = (c->>'id')::bigint
+			WHERE c->>'k' = 'coupon' AND cb.status = 'active' AND (cb.total_quota IS NULL OR cb.issued_count < cb.total_quota))))`
+
+// opsRecEvery: in 推荐 at most one post of the platform's accounts in any
+// so many (docs/OPS_API_DESIGN.md YY39; the mixing keeps it, reco_mix.go)
+const opsRecEvery = 5
 
 // markFar says which posts of a city's list are from past its circle, or
 // from another country's side of it: there because they are hot (cityBook.far
@@ -853,9 +946,6 @@ func (hr HeatRules) mark(r *postRow, hotTab bool) {
 	}
 }
 
-// plazaFreshSQL: a post loses half its freshness each 12 hours, so after two days little is left (§7.5).
-const plazaFreshSQL = `100 * power(0.5::float8, greatest(extract(epoch FROM now() - p.publish_at), 0)::float8 / 43200)`
-
 // plazaNamedSQL is the brands whose name, or the store's for its main one,
 // has the words looked for ($6).
 const plazaNamedSQL = `SELECT br.id FROM brands br JOIN branches b ON b.id = br.branch_id
@@ -872,67 +962,31 @@ const plazaTopicSQL = `$5 = ''
 	OR ($5 = 'deal' AND p.author = 'brand' AND (p.cards @> '[{"k":"coupon"}]' OR p.cards @> '[{"k":"promo"}]' OR p.template = 'special'))
 	OR ($5 = 'new' AND p.author = 'brand' AND EXISTS (SELECT 1 FROM branches b WHERE b.id = p.branch_id AND b.opened_at > now() - interval '30 days'))`
 
-// plazaAssemble puts the posts in the order shown: of any six in a row at
-// most three are stores' (Q6), and at most farMax are from past the city's
-// circle (PLAZA_HEAT_DESIGN §7.1). One too many waits for others to come
-// first, and goes on as soon as it fits. When plazaStoreWait of the city's
-// own stores' wait, there are too few customers' to fill in: the waiting go
-// on (review 5b80f72 B24-1: a city of stores only showed three and
-// stopped). Once all are shown (complete), the city's stores' still waiting
-// follow, and then what is from afar, the first of them marked: "外地热门"
-// is a line over them. Each step goes by what came before it only, so a
-// longer window starts as a shorter one did: the pages, read by offset, fit.
+// plazaAssemble puts the posts of "附近" and of "更远的动态" in the order
+// shown: of any six in a row at most three are stores' (Q6). One too many
+// waits for others to come first, and goes on as soon as it fits. When
+// plazaStoreWait of them wait, there are too few customers' to fill in: the
+// waiting go on (review 5b80f72 B24-1: a city of stores only showed three
+// and stopped). Once all are shown (complete), those still waiting follow.
+// Each step goes by what came before it only, so a longer window starts as
+// a shorter one did: the pages, read by offset, fit.
 //
-// mix is what the accounts the reader follows wrote lately (FOLLOW_DESIGN
-// GS39–GS41), in the order to show them: mixMax of any six in a row are
-// theirs, at places a fixed step apart and never the first; of one account
-// one a page; and with what is hot from afar no more than plazaFarAll of six
-// are from past the circle, so that half are the city's own. One of them the
-// city's list has anyway shows once: mixed in ahead of its place there
-// (GS41), or where the list has it when that comes first. With all shown,
-// those left follow the city's own: the newest of each account that has none
-// on that page.
-func plazaAssemble(ps []*postRow, complete bool, farMax int, mix []*postRow, mixMax int) []*postRow {
-	out := make([]*postRow, 0, len(ps)+len(mix))
+// What is from past the circle and what the accounts a reader follows wrote
+// are mixed into "推荐" alone, by its own rules (recoMix).
+func plazaAssemble(ps []*postRow, complete bool) []*postRow {
+	out := make([]*postRow, 0, len(ps))
 	var waiting []*postRow
-	last := func(is func(*postRow) bool) int {
+	fits := func(p *postRow) bool {
+		if p.brandID == 0 {
+			return true
+		}
 		n := 0
-		for _, p := range out[max(0, len(out)-(plazaStoreRun-1)):] {
-			if is(p) {
+		for _, o := range out[max(0, len(out)-(plazaStoreRun-1)):] {
+			if o.brandID != 0 {
 				n++
 			}
 		}
-		return n
-	}
-	store := func(p *postRow) bool { return p.brandID != 0 }
-	hotFar := func(p *postRow) bool { return p.far && !p.mix }
-	anyFar := func(p *postRow) bool { return p.far }
-	fits := func(p *postRow) bool {
-		return (!store(p) || last(store) < plazaStoreMax) && (!p.far || last(hotFar) < farMax && last(anyFar) < plazaFarAll)
-	}
-	// the followed: one is due at every step-th place, the second of the list first
-	step := 0
-	if mixMax > 0 && len(mix) > 0 {
-		step = plazaStoreRun / min(mixMax, plazaStoreRun/2)
-	}
-	account := func(p *postRow) [2]int64 { return [2]int64{p.customerID, p.brandID} }
-	gone := map[int64]bool{}    // shown, or in the city's list and to be shown there
-	paged := map[[2]int64]int{} // the page an account's last was mixed in on, from 1
-	var push func(p *postRow)
-	push = func(p *postRow) {
-		out = append(out, p)
-		if step == 0 || len(out)%step != 1 {
-			return
-		}
-		page := len(out)/plazaPageSize + 1
-		for _, m := range mix {
-			if gone[m.ID] || paged[account(m)] == page || m.far && last(anyFar) >= plazaFarAll {
-				continue
-			}
-			gone[m.ID], paged[account(m)] = true, page
-			push(m)
-			return
-		}
+		return n < plazaStoreMax
 	}
 	// those waiting go on as soon as they fit, the longest waiting first
 	release := func() {
@@ -943,76 +997,24 @@ func plazaAssemble(ps []*postRow, complete bool, farMax int, mix []*postRow, mix
 			}
 			w := waiting[i]
 			waiting = slices.Delete(waiting, i, i+1)
-			push(w)
+			out = append(out, w)
 			i = 0
 		}
 	}
-	inMix := map[int64]bool{}
-	for _, m := range mix {
-		inMix[m.ID] = true
-	}
 	for _, p := range ps {
-		if gone[p.ID] {
-			continue
-		}
-		// the city's list has it: there it stays, and is not mixed in again
-		if inMix[p.ID] {
-			gone[p.ID] = true
-		}
 		release()
 		if fits(p) {
-			push(p)
+			out = append(out, p)
 			continue
 		}
-		waiting = append(waiting, p)
-		own := 0
-		for _, w := range waiting {
-			if !w.far {
-				own++
-			}
-		}
-		if own >= plazaStoreWait {
-			kept := waiting[:0:0]
-			var theirs []*postRow
-			for _, w := range waiting {
-				if w.far {
-					kept = append(kept, w)
-				} else {
-					theirs = append(theirs, w)
-				}
-			}
-			waiting = kept
-			for _, w := range theirs {
-				push(w)
-			}
+		if waiting = append(waiting, p); len(waiting) >= plazaStoreWait {
+			out = append(out, waiting...)
+			waiting = nil
 		}
 	}
 	release()
-	if !complete {
-		return out
-	}
-	for _, w := range waiting {
-		if !w.far {
-			push(w)
-		}
-	}
-	// the followed not shown yet: the newest of each account that has none
-	// on this page
-	if mixMax > 0 {
-		page := len(out)/plazaPageSize + 1
-		for _, m := range mix {
-			if !gone[m.ID] && paged[account(m)] != page {
-				gone[m.ID], paged[account(m)] = true, page
-				out = append(out, m)
-			}
-		}
-	}
-	head := true
-	for _, w := range waiting {
-		if w.far {
-			w.FarHead, head = head, false
-			out = append(out, w)
-		}
+	if complete {
+		out = append(out, waiting...)
 	}
 	return out
 }

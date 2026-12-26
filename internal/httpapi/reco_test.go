@@ -119,3 +119,54 @@ func TestRecoOverHTTP(t *testing.T) {
 	admin.want(404, "RECO_KEYWORD_NOT_FOUND", "PUT", "/admin/community/reco/keywords/999999999", map[string]any{"off": true})
 	admin.want(404, "RECO_KEYWORD_NOT_FOUND", "POST", "/admin/community/reco/keywords/999999999/merge", map[string]any{"into": 999999998})
 }
+
+// "推荐 · 附近 · 热门" over HTTP (docs/PLAZA_RECO_DESIGN.md §10): 推荐 comes ten
+// at a time and gives what to ask the next ten with; 附近 may be sorted by
+// distance; 热门 has its lists. What a tab does not have is refused.
+func TestRecoFeedOverHTTP(t *testing.T) {
+	newFixture(t)
+	anon, admin := newClient(t), adminClient(t)
+	// a city anyone may read
+	feed := ""
+	for _, x := range admin.want(200, "", "GET", "/admin/community/plazas", nil)["plazas"].([]any) {
+		path := fmt.Sprintf("/plaza/%d/feed", int64(x.(map[string]any)["id"].(float64)))
+		if status, _ := anon.do("GET", path, nil); status == 200 {
+			feed = path
+			break
+		}
+	}
+	if feed == "" {
+		t.Skip("no city of the plaza is open")
+	}
+	page := anon.want(200, "", "GET", feed, nil)
+	cursor, _ := page["cursor"].(string)
+	if len(page["posts"].([]any)) > 10 || len(cursor) != 32 {
+		t.Fatalf("推荐: %d posts, cursor %q", len(page["posts"].([]any)), cursor)
+	}
+	next := anon.want(200, "", "GET", feed+"?cursor="+cursor, nil)
+	if next["cursor"] != cursor && page["more"] == true {
+		t.Fatalf("the next ten of the same reading: cursor %v, was %q", next["cursor"], cursor)
+	}
+	// one that is nobody's starts a reading
+	if again := anon.want(200, "", "GET", feed+"?cursor="+strings.Repeat("0", 32), nil); again["cursor"] == nil {
+		t.Fatalf("an unknown cursor: %v", again)
+	}
+	anon.want(422, "VALIDATION", "GET", feed+"?cursor="+strings.Repeat("x", 65), nil)
+	// 附近
+	anon.want(200, "", "GET", feed+"?tab=new", nil)
+	anon.want(200, "", "GET", feed+"?tab=new&sort=near&lat=14.55&lng=121.02", nil)
+	anon.want(422, "VALIDATION", "GET", feed+"?tab=new&sort=far", nil)
+	anon.want(422, "VALIDATION", "GET", feed+"?sort=near", nil)
+	// 热门
+	hot := anon.want(200, "", "GET", feed+"?tab=hot", nil)
+	if hot["hot_tab"] == true {
+		scopes, _ := hot["hot_scopes"].([]any)
+		if len(scopes) == 0 || scopes[0] != "city" {
+			t.Fatalf("热门 has its lists, the city's first: %v", hot["hot_scopes"])
+		}
+	}
+	anon.want(200, "", "GET", feed+"?tab=hot&scope=country", nil)
+	anon.want(200, "", "GET", feed+"?tab=hot&scope=world", nil)
+	anon.want(422, "VALIDATION", "GET", feed+"?tab=hot&scope=town", nil)
+	anon.want(422, "VALIDATION", "GET", feed+"?scope=country", nil)
+}
