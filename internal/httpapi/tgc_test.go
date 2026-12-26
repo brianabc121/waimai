@@ -122,3 +122,48 @@ func TestTgcWalletOverHTTP(t *testing.T) {
 	admin.want(422, "VALIDATION", "PUT", "/admin/tgc/limits", map[string]any{"currency": "PHP", "topup_min": 500, "topup_max": 100, "cap": 100,
 		"min_daily": 2000})
 }
+
+// 推一推 over HTTP (§9.2, §9.4): the person's own pages and the platform's,
+// each to whom it is; one not of the person's is not found; a 推一推 asks
+// an Idempotency-Key; the platform's lists and its categories of 二手.
+func TestTgBoostsOverHTTP(t *testing.T) {
+	me, admin := verifiedCustomer(t), adminClient(t)
+	newClient(t).want(403, "PHONE_NOT_VERIFIED", "GET", "/customer/tg/boosts", nil)
+	for _, c := range []*client{newClient(t), me} {
+		c.want(401, "UNAUTHENTICATED", "GET", "/admin/tgc/boosts", nil)
+		c.want(401, "UNAUTHENTICATED", "POST", "/admin/tgc/blocks", map[string]any{})
+		c.want(401, "UNAUTHENTICATED", "POST", "/admin/tgc/clicks/1/back", map[string]any{"note": "无效"}, "Idempotency-Key", uniq("k"))
+		c.want(401, "UNAUTHENTICATED", "PUT", "/admin/tg/market-cats", map[string]any{})
+	}
+	if l := me.want(200, "", "GET", "/customer/tg/boosts", nil); len(l["boosts"].([]any)) != 0 || l["more"] != false {
+		t.Fatalf("no 推一推 yet: %v", l)
+	}
+	if l := me.want(200, "", "GET", "/customer/tg/clicks", nil); len(l["clicks"].([]any)) != 0 {
+		t.Fatalf("no clicks yet: %v", l)
+	}
+	me.want(404, "NOT_FOUND", "GET", "/customer/tg/boosts/offer?target_kind=market&ref=999999999", nil)
+	me.want(422, "VALIDATION", "GET", "/customer/tg/boosts/offer?target_kind=job&ref=1", nil)
+	in := map[string]any{"target_kind": "market", "ref": "999999999", "daily": 2000, "days": 3, "bid": 80}
+	me.want(422, "VALIDATION", "POST", "/customer/tg/boosts", in) // no key
+	me.want(404, "NOT_FOUND", "POST", "/customer/tg/boosts", in, "Idempotency-Key", uniq("k"))
+	me.want(404, "NOT_FOUND", "POST", "/customer/tg/boosts/999999999/stop", map[string]any{})
+	me.want(404, "NOT_FOUND", "POST", "/customer/tg/clicks/999999999/appeal", map[string]any{"note": "点错了"})
+
+	admin.want(200, "", "GET", "/admin/tgc/boosts", nil)
+	admin.want(200, "", "GET", "/admin/tgc/clicks", nil)
+	admin.want(200, "", "GET", "/admin/tgc/appeals", nil)
+	admin.want(200, "", "GET", "/admin/tgc/blocks", nil)
+	admin.want(404, "NOT_FOUND", "POST", "/admin/tgc/clicks/999999999/back", map[string]any{"note": "无效点击"}, "Idempotency-Key", uniq("k"))
+	cats := admin.want(200, "", "PUT", "/admin/tg/market-cats", map[string]any{"category": "furniture", "rule": "no", "note": "测试"})["cats"].([]any)
+	found := false
+	for _, c := range cats {
+		if x := c.(map[string]any); x["category"] == "furniture" && x["rule"] == "no" {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("the categories: %v", cats)
+	}
+	admin.want(200, "", "PUT", "/admin/tg/market-cats", map[string]any{"category": "furniture", "rule": "ok"})
+	admin.want(422, "VALIDATION", "PUT", "/admin/tg/market-cats", map[string]any{"category": "no-such-thing", "rule": "no"})
+}

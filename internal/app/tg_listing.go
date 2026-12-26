@@ -61,18 +61,22 @@ type ListingAd struct {
 	Token string `json:"token"`
 	Kind  string `json:"kind"`
 	By    string `json:"by"`
+	// Person: its own lister promotes it (推一推); By is then empty
+	Person bool `json:"person,omitempty"`
 }
 
 // tgItem is a listing of a natural list that may take a place for an ad
 // (TG75): what it is, its store and brand, its place among the cards from
 // the page's first, how complete it is and R where it is listed.
 type tgItem struct {
-	target        string // house, yp
+	target        string // house, yp, market
 	id            int64
 	branch, brand int64
-	card          int
-	complete      int
-	r             int
+	// customer: a person's listing (推一推), no store nor brand
+	customer int64
+	card     int
+	complete int
+	r        int
 }
 
 // tgListingIn is one auction of a channel's page: the country, the
@@ -117,7 +121,7 @@ func (a *App) tgListingAuction(ctx context.Context, in tgListingIn) ([]tgListing
 	}
 	var brands, ids []int64
 	for _, it := range in.items {
-		if !slices.Contains(brands, it.brand) {
+		if it.brand != 0 && !slices.Contains(brands, it.brand) {
 			brands = append(brands, it.brand)
 		}
 		ids = append(ids, it.id)
@@ -174,7 +178,12 @@ func (a *App) tgListingAuction(ctx context.Context, in tgListingIn) ([]tgListing
 			plans = append(plans, p)
 			return nil
 		})
-	if err != nil || len(plans) == 0 {
+	if err != nil {
+		return nil, err
+	}
+	// the people's 推一推 on their own listings (tg_boost_ads.go)
+	boosts, err := a.tgcBidders(ctx, in, floor.Currency, floor.Floor)
+	if err != nil || len(plans) == 0 && len(boosts) == 0 {
 		return nil, err
 	}
 	// the listings a plan picked (只推选中的, TG78)
@@ -225,6 +234,28 @@ func (a *App) tgListingAuction(ctx context.Context, in tgListingIn) ([]tgListing
 			}
 		}
 	}
+	// of each person the same: their 推一推's listing with the best quality
+	for k, it := range in.items {
+		t, ok := boosts[it.id]
+		if !ok || it.customer != t.customer {
+			continue
+		}
+		e, ok := pricing.TgListingE(it.complete)
+		if !ok {
+			continue
+		}
+		c, ok := rate[it.id]
+		if !ok {
+			c = 100
+		}
+		t.spot, t.card, t.e, t.c, t.r = k, it.card, e, c, it.r
+		t.q = pricing.TgQuality(t.e, t.c, t.r)
+		t.score = pricing.TgScore(t.bid, t.q)
+		was, ok := best[t.merchant]
+		if !ok || t.q > was.q || t.q == was.q && t.card < was.card {
+			best[t.merchant] = t
+		}
+	}
 	var bidders []tgBidder
 	for _, t := range best {
 		if t.score >= floor.Floor*100 { // TG25
@@ -239,7 +270,8 @@ func (a *App) tgListingAuction(ctx context.Context, in tgListingIn) ([]tgListing
 	if err != nil {
 		return nil, err
 	}
-	bidders = slices.DeleteFunc(bidders, func(t tgBidder) bool { return avail[t.merchant] < t.bid })
+	// (a person's was looked at with their 推一推, tgcBidders)
+	bidders = slices.DeleteFunc(bidders, func(t tgBidder) bool { return t.boost == 0 && avail[t.merchant] < t.bid })
 	// by score; the same score: the earlier in the list, then the plan opened first
 	sort.SliceStable(bidders, func(i, j int) bool {
 		x, y := bidders[i], bidders[j]
@@ -249,7 +281,10 @@ func (a *App) tgListingAuction(ctx context.Context, in tgListingIn) ([]tgListing
 		if x.card != y.card {
 			return x.card < y.card
 		}
-		return x.plan < y.plan
+		if x.plan != y.plan {
+			return x.plan < y.plan
+		}
+		return x.boost < y.boost
 	})
 	shownAt := time.Now().Unix()
 	var out []tgListingWon
@@ -261,6 +296,12 @@ func (a *App) tgListingAuction(ctx context.Context, in tgListingIn) ([]tgListing
 		}
 		price := pricing.TgPrice(next, t.q, t.bid, floor.Floor)
 		it := in.items[t.spot]
+		if t.boost != 0 {
+			out = append(out, tgListingWon{item: t.spot, slot: w.slot, ad: &ListingAd{Token: a.tgSign(tgCard{Boost: t.boost, Person: t.customer,
+				Currency: t.currency, Kind: in.kind, Slot: w.slot, Bid: t.bid, E: t.e, C: t.c, R: t.r, Q: t.q, Next: next, Floor: floor.Floor,
+				Price: price, Shown: shownAt, Nonce: tgNonce(), Ch: in.channel, Tk: it.target, Ti: it.id}), Kind: in.kind, Person: true}})
+			continue
+		}
 		out = append(out, tgListingWon{item: t.spot, slot: w.slot, ad: &ListingAd{Token: a.tgSign(tgCard{Plan: t.plan, Merchant: t.merchant,
 			Branch: t.branch, Brand: t.brand, Currency: t.currency, Kind: in.kind, Slot: w.slot, Bid: t.bid, E: t.e, C: t.c, R: t.r, Q: t.q,
 			Next: next, Floor: floor.Floor, Price: price, Shown: shownAt, Nonce: tgNonce(), Ch: in.channel, Tk: it.target, Ti: it.id}),
@@ -275,7 +316,7 @@ func tgAvailableOf(ctx context.Context, q Querier, bidders []tgBidder, currency 
 	avail := map[int64]int64{}
 	var ms []int64
 	for _, t := range bidders {
-		if _, ok := avail[t.merchant]; !ok {
+		if _, ok := avail[t.merchant]; !ok && t.boost == 0 {
 			avail[t.merchant] = 0
 			ms = append(ms, t.merchant)
 		}
@@ -342,7 +383,8 @@ func (a *App) houseAds(ctx context.Context, country, deal string, q HouseQuery, 
 	seen := tgSeenCodes(q.Seen)
 	var ids []int64
 	for _, c := range cards {
-		if c.Lister.Kind == "store" && c.Lister.brand != 0 && !seen[c.Code] {
+		// a store's, or a person's own (推一推, TG93)
+		if (c.Lister.Kind == "store" && c.Lister.brand != 0 || c.Lister.Kind == "customer" && c.Lister.id != 0) && !seen[c.Code] {
 			ids = append(ids, c.id)
 		}
 	}
@@ -365,7 +407,11 @@ func (a *App) houseAds(ctx context.Context, country, deal string, q HouseQuery, 
 		if search {
 			r = pricing.TgReachTitle(tgTitleHit(c.Title, q.Q))
 		}
-		in.items = append(in.items, tgItem{target: "house", id: c.id, branch: c.Lister.branch, brand: c.Lister.brand, card: k, complete: score, r: r})
+		it := tgItem{target: "house", id: c.id, branch: c.Lister.branch, brand: c.Lister.brand, card: k, complete: score, r: r}
+		if c.Lister.Kind == "customer" {
+			it = tgItem{target: "house", id: c.id, customer: c.Lister.id, card: k, complete: score, r: r}
+		}
+		in.items = append(in.items, it)
 	}
 	won, err := a.tgListingAuction(ctx, in)
 	if err != nil || len(won) == 0 {
@@ -378,17 +424,19 @@ func (a *App) houseAds(ctx context.Context, country, deal string, q HouseQuery, 
 	}), nil
 }
 
-// houseAdChecks is of the stores' homes those that may be promoted (TG75),
-// with their scores (TG84): not rented or sold, nobody said it is gone, no
-// report being looked at, someone of the store handling it, an agent's
-// license checked within a year, not one not built yet (its permit is
-// checked with the homes' third batch), complete 40 or more.
+// houseAdChecks is of the homes those that may be promoted (TG75), with
+// their scores (TG84): not rented or sold, nobody said it is gone, no
+// report being looked at, not one not built yet (its permit is checked
+// with the homes' third batch), complete 40 or more; a store's, someone of
+// the store handling it and an agent's license checked within a year; a
+// person's, their own (推一推, tgcTargetOf says the same of it).
 func houseAdChecks(ctx context.Context, q Querier, ids []int64) (map[int64]int, error) {
 	var ok []int64
-	err := rowsEach(ctx, q, `SELECT h.id FROM house_listings h WHERE h.id = ANY($1) AND h.branch_id IS NOT NULL AND h.status = 'published'
-			AND h.phase IN ('open', 'talking') AND h.said_gone_at IS NULL AND h.kind <> 'presale' AND h.agent_user_id IS NOT NULL
-			AND (h.role <> 'agent' OR EXISTS (SELECT 1 FROM house_licenses l WHERE (l.brand_id = h.brand_id OR l.user_id = h.agent_user_id)
-				AND l.checked_at > now() - interval '365 days'))
+	err := rowsEach(ctx, q, `SELECT h.id FROM house_listings h WHERE h.id = ANY($1) AND h.status = 'published'
+			AND h.phase IN ('open', 'talking') AND h.said_gone_at IS NULL AND h.kind <> 'presale'
+			AND (h.branch_id IS NULL AND h.customer_id IS NOT NULL OR h.branch_id IS NOT NULL AND h.agent_user_id IS NOT NULL
+				AND (h.role <> 'agent' OR EXISTS (SELECT 1 FROM house_licenses l WHERE (l.brand_id = h.brand_id OR l.user_id = h.agent_user_id)
+					AND l.checked_at > now() - interval '365 days')))
 			AND NOT EXISTS (SELECT 1 FROM moderation_cases c WHERE c.target_kind = 'house' AND c.target_id = h.id AND c.status = 'open'
 				AND 'report' = ANY(c.sources))`,
 		[]any{ids}, func(r pgx.Rows) error {
@@ -448,8 +496,10 @@ func (a *App) ypAds(ctx context.Context, x ypAdsIn) ([]*YpCard, error) {
 		at := map[int64]int{}
 		var ids []int64
 		err := rowsEach(ctx, a.DB, `SELECT x.id, x.pos FROM (SELECT e.id, e.brand_id, row_number() OVER (ORDER BY `+x.order+`) AS pos`+ypFrom+
-			` WHERE `+x.where+`) x WHERE x.pos > `+strconv.Itoa(x.q.Offset+len(x.rows))+` AND x.brand_id IN (SELECT pl.brand_id FROM tg_plans pl
-				WHERE pl.channel = 'yp' AND pl.active AND pl.paused_at IS NULL) ORDER BY x.pos LIMIT `+strconv.Itoa(ypAdsFar), x.args,
+			` WHERE `+x.where+`) x WHERE x.pos > `+strconv.Itoa(x.q.Offset+len(x.rows))+` AND (x.brand_id IN (SELECT pl.brand_id FROM tg_plans pl
+				WHERE pl.channel = 'yp' AND pl.active AND pl.paused_at IS NULL)
+				OR x.id IN (SELECT b.target_id FROM tg_boosts b WHERE b.target_kind = 'yp' AND b.status = 'on' AND b.ends_at > now()))
+			ORDER BY x.pos LIMIT `+strconv.Itoa(ypAdsFar), x.args,
 			func(r pgx.Rows) error {
 				var id int64
 				var pos int
@@ -530,7 +580,8 @@ func (a *App) ypAds(ctx context.Context, x ypAdsIn) ([]*YpCard, error) {
 		case e.PlaceMode == "shop" && x.q.At != nil:
 			r = pricing.TgReachListing(int(shownKm(*x.q.At, e.Lat, e.Lng) * 1000))
 		}
-		in.items = append(in.items, tgItem{target: "yp", id: e.ID, branch: e.BranchID, brand: e.BrandID, card: k, complete: score, r: r})
+		in.items = append(in.items, tgItem{target: "yp", id: e.ID, branch: e.BranchID, brand: e.BrandID, customer: e.CustomerID, card: k,
+			complete: score, r: r})
 	}
 	won, err := a.tgListingAuction(ctx, in)
 	if err != nil || len(won) == 0 {
@@ -551,13 +602,16 @@ func (a *App) ypAds(ctx context.Context, x ypAdsIn) ([]*YpCard, error) {
 	}), nil
 }
 
-// ypAdOK says whether a store's entry may be promoted as it reads (TG74,
-// TG75): its store's (auto, claimed or its own), not one the platform
-// keeps, not made one with another, no yellow bar, its numbers not held,
-// its number checked (a store's own entry takes the store's).
+// ypAdOK says whether an entry may be promoted as it reads (TG74, TG75):
+// a store's (auto, claimed or its own) or a person's own (推一推: not one
+// they recommended), not one the platform keeps, not made one with
+// another, live, no yellow bar, its numbers not held, its number checked (a
+// store's own entry takes the store's).
 func (e *ypRow) ypAdOK(now time.Time) bool {
-	return e.BranchID != 0 && e.BrandID != 0 && e.ByAdmin == 0 && e.MergedInto == 0 && e.Status == "live" && e.flag(now) == "" &&
-		e.HeldAt == nil && (e.Auto || slices.ContainsFunc(e.Phones, func(p ypPhone) bool { return p.OK != nil }))
+	store := e.BranchID != 0 && e.BrandID != 0
+	person := e.BranchID == 0 && e.CustomerID != 0
+	return (store || person) && e.ByAdmin == 0 && e.MergedInto == 0 && e.Status == "live" && e.state() == "live" && e.flag(now) == "" &&
+		e.HeldAt == nil && (store && e.Auto || slices.ContainsFunc(e.Phones, func(p ypPhone) bool { return p.OK != nil }))
 }
 
 // tgItemRates works out C of each listing shown at the places for ads in
@@ -575,14 +629,17 @@ func tgItemRates(ctx context.Context, tx pgx.Tx) error {
 	nation := map[[2]string][2]int64{} // kind, country
 	err := rowsEach(ctx, tx, `WITH s AS (SELECT target_kind, target_id, sum(shows)::bigint AS shows FROM tg_item_shows
 			WHERE day >= (now() AT TIME ZONE 'UTC')::date - $1::int AND day < (now() AT TIME ZONE 'UTC')::date GROUP BY 1, 2),
-		c AS (SELECT target_kind, target_id, count(*)::bigint AS clicks FROM tg_clicks
-			WHERE target_id IS NOT NULL AND day >= (now() AT TIME ZONE 'UTC')::date - $1::int AND day < (now() AT TIME ZONE 'UTC')::date
-				AND reason NOT IN ('staff', 'fast', 'net') GROUP BY 1, 2)
-		SELECT s.target_kind, s.target_id, COALESCE(c.clicks, 0), s.shows, COALESCE(h.plaza_id, y.plaza_id, 0),
-			COALESCE(h.country_code, y.country_code, '')
+		c AS (SELECT target_kind, target_id, count(*)::bigint AS clicks FROM (SELECT target_kind, target_id, day, reason FROM tg_clicks
+				WHERE target_id IS NOT NULL
+				UNION ALL SELECT target_kind, target_id, day, reason FROM tgc_clicks) k
+			WHERE day >= (now() AT TIME ZONE 'UTC')::date - $1::int AND day < (now() AT TIME ZONE 'UTC')::date
+				AND reason NOT IN ('staff', 'fast', 'net', 'self') GROUP BY 1, 2)
+		SELECT s.target_kind, s.target_id, COALESCE(c.clicks, 0), s.shows, COALESCE(h.plaza_id, y.plaza_id, m.plaza_id, 0),
+			COALESCE(h.country_code, y.country_code, m.country_code, '')
 		FROM s LEFT JOIN c ON c.target_kind = s.target_kind AND c.target_id = s.target_id
 			LEFT JOIN house_listings h ON s.target_kind = 'house' AND h.id = s.target_id
-			LEFT JOIN yp_entries y ON s.target_kind = 'yp' AND y.id = s.target_id`, []any{tgRateDays}, func(r pgx.Rows) error {
+			LEFT JOIN yp_entries y ON s.target_kind = 'yp' AND y.id = s.target_id
+			LEFT JOIN market_listings m ON s.target_kind = 'market' AND m.id = s.target_id`, []any{tgRateDays}, func(r pgx.Rows) error {
 		var x row
 		if err := r.Scan(&x.kind, &x.id, &x.clicks, &x.shows, &x.plaza, &x.country); err != nil {
 			return err
@@ -616,4 +673,87 @@ func tgItemRates(ctx context.Context, tx pgx.Tx) error {
 	// one not shown in the 14 days goes back to 1.00
 	_, err = tx.Exec(ctx, `DELETE FROM tg_item_rates WHERE day < (now() AT TIME ZONE 'UTC')::date`)
 	return err
+}
+
+// ---- the second-hand's list (二手, §5.1) ----
+
+// marketAds holds the auction of a page of 二手 (附近, the default, and a
+// search in it; not 最新 nor 免费送, TG63) and puts the winners at the
+// places for ads. Only people list there, so only 推一推 bids (TG93).
+// cards are the natural list from the page's first; page how many of them
+// the page shows; at the reader's place (R by how far, TG86).
+func (a *App) marketAds(ctx context.Context, country string, q ListingQuery, cards []*ListingCard, page int) ([]*ListingCard, error) {
+	seen := tgSeenCodes(q.Seen)
+	var ids []int64
+	for _, c := range cards {
+		if c.sellerID != 0 && !c.Free && c.Phase == "selling" && !seen[strconv.FormatInt(c.ID, 10)] {
+			ids = append(ids, c.ID)
+		}
+	}
+	if len(ids) == 0 {
+		return cards[:page], nil
+	}
+	ok, err := marketAdChecks(ctx, a.DB, ids)
+	if err != nil {
+		return nil, err
+	}
+	search := strings.TrimSpace(q.Q) != ""
+	in := tgListingIn{country: country, channel: tgChMarket, kind: "market", search: search, n: len(cards), page: page}
+	for k, c := range cards {
+		score, yes := ok[c.ID]
+		if !yes || seen[strconv.FormatInt(c.ID, 10)] {
+			continue
+		}
+		r := 100
+		switch {
+		case search:
+			r = pricing.TgReachTitle(tgTitleHit(c.Title, q.Q))
+		case q.At != nil && c.DistanceKm != nil:
+			r = pricing.TgReachListing(int(*c.DistanceKm * 1000))
+		}
+		in.items = append(in.items, tgItem{target: "market", id: c.ID, customer: c.sellerID, card: k, complete: score, r: r})
+	}
+	won, err := a.tgListingAuction(ctx, in)
+	if err != nil || len(won) == 0 {
+		return cards[:page], err
+	}
+	return tgListingMerge(cards, page, won, in.items, func(c *ListingCard, ad *ListingAd) *ListingCard {
+		x := *c
+		x.Ad = ad
+		return &x
+	}), nil
+}
+
+// marketAdChecks is of the listings those that may be promoted (TG75,
+// TG77), with their scores (TG84): on sale (not reserved, not ended), not
+// given away, not held, its category not one the platform took out, no
+// case being looked at, complete 40 or more (tgcTargetOf says the same).
+func marketAdChecks(ctx context.Context, q Querier, ids []int64) (map[int64]int, error) {
+	var ok []int64
+	err := rowsEach(ctx, q, `SELECT l.id FROM market_listings l WHERE l.id = ANY($1) AND l.status = 'published' AND l.phase = 'selling'
+			AND l.expires_at > now() AND NOT l.free AND NOT l.held
+			AND NOT EXISTS (SELECT 1 FROM tg_market_cats r WHERE r.category = l.category AND r.rule = 'no')
+			AND NOT EXISTS (SELECT 1 FROM moderation_cases c WHERE c.target_kind = 'listing' AND c.target_id = l.id AND c.status = 'open')`,
+		[]any{ids}, func(r pgx.Rows) error {
+			var id int64
+			if err := r.Scan(&id); err != nil {
+				return err
+			}
+			ok = append(ok, id)
+			return nil
+		})
+	if err != nil {
+		return nil, err
+	}
+	scores, err := marketComplete(ctx, q, ok)
+	if err != nil {
+		return nil, err
+	}
+	out := map[int64]int{}
+	for id, c := range scores {
+		if c.Score >= 40 {
+			out[id] = c.Score
+		}
+	}
+	return out, nil
 }

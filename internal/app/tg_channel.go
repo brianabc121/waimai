@@ -441,21 +441,8 @@ func tgSuggestOf(ctx context.Context, q Querier, b *Branch, channel, kind string
 	if err := q.QueryRow(ctx, sql, b.ID).Scan(&plaza); err != nil {
 		return 0, err
 	}
-	var prices []int64
-	err := rowsEach(ctx, q, `SELECT c.price FROM tg_clicks c JOIN branches cb ON cb.id = c.branch_id
-			LEFT JOIN house_listings h ON c.target_kind = 'house' AND h.id = c.target_id
-			LEFT JOIN yp_entries y ON c.target_kind = 'yp' AND y.id = c.target_id
-		WHERE c.kind = $1 AND c.currency = $2 AND c.charged AND c.backed_at IS NULL AND c.created_at > now() - interval '7 days'
-			AND (($3::bigint = 0 AND cb.country_code = $4) OR COALESCE(h.plaza_id, y.plaza_id) = $3)`,
-		[]any{kind, b.Currency, plaza, b.CountryCode}, func(r pgx.Rows) error {
-			var p int64
-			if err := r.Scan(&p); err != nil {
-				return err
-			}
-			prices = append(prices, p)
-			return nil
-		})
-	return pricing.TgSuggest(prices, floor), err
+	// the stores' clicks and the people's (推一推): the same auction (TG81)
+	return tgcSuggestOf(ctx, q, kind, b.Currency, b.CountryCode, plaza, floor)
 }
 
 // TgChannelPlanInput is what the owner sets of a brand's plan of a channel.

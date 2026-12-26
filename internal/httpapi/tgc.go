@@ -34,6 +34,189 @@ func (s *Server) tgcRoutes(api, admin *gin.RouterGroup) {
 	admin.POST("/tgc/refunds/:id/pay", s.adminPayTgcRefund)
 	admin.POST("/tgc/refunds/:id/reject", s.adminRejectTgcRefund)
 	admin.POST("/tgc/refunds/:id/revoke", s.adminRevokeTgcRefund)
+	// 推一推 (§9.2, §9.4): the person's on their own listings, their
+	// clicks and 申诉; the platform's look, pause, bar, give back
+	api.GET("/customer/tg/boosts", s.myTgBoosts)
+	api.GET("/customer/tg/boosts/offer", s.tgBoostOffer)
+	api.POST("/customer/tg/boosts", w, s.startTgBoost)
+	api.PUT("/customer/tg/boosts/:id", w, s.changeTgBoost)
+	api.POST("/customer/tg/boosts/:id/stop", w, s.stopTgBoost)
+	api.GET("/customer/tg/clicks", s.myTgcClicks)
+	api.POST("/customer/tg/clicks/:id/appeal", w, s.appealTgcClick)
+	admin.GET("/tgc/boosts", s.adminTgBoosts)
+	admin.POST("/tgc/boosts/:id/pause", s.adminPauseTgBoost)
+	admin.GET("/tgc/blocks", s.adminTgcBlocks)
+	admin.POST("/tgc/blocks", s.adminBlockTgc)
+	admin.POST("/tgc/blocks/:id/lift", s.adminLiftTgcBlock)
+	admin.GET("/tgc/clicks", s.adminTgcClicks)
+	admin.POST("/tgc/clicks/:id/back", s.adminBackTgcClick)
+	admin.GET("/tgc/appeals", s.adminTgcAppeals)
+	admin.POST("/tgc/appeals/:id/decide", s.adminDecideTgcAppeal)
+	admin.GET("/tg/market-cats", s.adminTgMarketCats)
+	admin.PUT("/tg/market-cats", s.adminSetTgMarketCat)
+}
+
+// ---- 推一推 ----
+
+func (s *Server) myTgBoosts(c *gin.Context) {
+	if cu, ok := s.me(c); ok {
+		out, err := s.App.MyTgBoosts(c, cu.ID, queryInt(c, "before"))
+		reply(c, out, err)
+	}
+}
+
+// tgBoostOffer is what the page shows before a 推一推 begins: whether the
+// listing may be promoted and why not, the floor, the bid it suggests.
+func (s *Server) tgBoostOffer(c *gin.Context) {
+	if cu, ok := s.me(c); ok {
+		out, err := s.App.TgBoostOfferOf(c, cu.ID, c.Query("target_kind"), c.Query("ref"))
+		reply(c, out, err)
+	}
+}
+
+func (s *Server) startTgBoost(c *gin.Context) {
+	cu, ok := s.me(c)
+	var in app.TgBoostInput
+	if !ok || !bind(c, &in) {
+		return
+	}
+	out, err := s.App.StartTgBoost(c, cu.ID, c.GetHeader("Idempotency-Key"), in)
+	reply(c, gin.H{"boost": out}, err)
+}
+
+func (s *Server) changeTgBoost(c *gin.Context) {
+	cu, ok := s.me(c)
+	if !ok {
+		return
+	}
+	id, ok := idParam(c, "id")
+	var in app.TgBoostChange
+	if !ok || !bind(c, &in) {
+		return
+	}
+	out, err := s.App.ChangeTgBoost(c, cu.ID, id, in)
+	reply(c, gin.H{"boost": out}, err)
+}
+
+func (s *Server) stopTgBoost(c *gin.Context) {
+	cu, ok := s.me(c)
+	if !ok {
+		return
+	}
+	id, ok := idParam(c, "id")
+	if !ok {
+		return
+	}
+	out, err := s.App.StopTgBoost(c, cu.ID, id)
+	reply(c, gin.H{"boost": out}, err)
+}
+
+func (s *Server) myTgcClicks(c *gin.Context) {
+	if cu, ok := s.me(c); ok {
+		out, err := s.App.MyTgcClicks(c, cu.ID, queryInt(c, "boost_id"), queryInt(c, "before"))
+		reply(c, out, err)
+	}
+}
+
+func (s *Server) appealTgcClick(c *gin.Context) {
+	cu, ok := s.me(c)
+	if !ok {
+		return
+	}
+	id, ok := idParam(c, "id")
+	var in tgNoteIn
+	if !ok || !bind(c, &in) {
+		return
+	}
+	out, err := s.App.AppealTgcClick(c, cu.ID, id, in.Note)
+	reply(c, gin.H{"click": out}, err)
+}
+
+func (s *Server) adminTgBoosts(c *gin.Context) {
+	out, err := s.App.AdminTgBoosts(c, queryInt(c, "customer_id"), c.Query("status"), queryInt(c, "before"))
+	reply(c, out, err)
+}
+
+func (s *Server) adminPauseTgBoost(c *gin.Context) {
+	id, ok := idParam(c, "id")
+	var in tgNoteIn
+	if !ok || !bind(c, &in) {
+		return
+	}
+	out, err := s.App.PauseTgBoost(c, adminActor(c), id, in.Note)
+	reply(c, gin.H{"boost": out}, err)
+}
+
+func (s *Server) adminTgcBlocks(c *gin.Context) {
+	out, err := s.App.AdminTgcBlocks(c)
+	reply(c, gin.H{"blocks": out}, err)
+}
+
+func (s *Server) adminBlockTgc(c *gin.Context) {
+	var in app.TgcBlockInput
+	if !bind(c, &in) {
+		return
+	}
+	out, err := s.App.BlockTgc(c, adminActor(c), in)
+	reply(c, gin.H{"block": out}, err)
+}
+
+func (s *Server) adminLiftTgcBlock(c *gin.Context) {
+	id, ok := idParam(c, "id")
+	var in tgNoteIn
+	if !ok || !bind(c, &in) {
+		return
+	}
+	reply(c, gin.H{"ok": true}, s.App.LiftTgcBlock(c, adminActor(c), id, in.Note))
+}
+
+func (s *Server) adminTgcClicks(c *gin.Context) {
+	out, err := s.App.AdminTgcClicks(c, queryInt(c, "customer_id"), queryInt(c, "boost_id"), c.Query("viewer"), queryInt(c, "before"))
+	reply(c, out, err)
+}
+
+// adminBackTgcClick gives a click back (退回无效点击): its price goes back
+// to the person's 推广金 (tgc_click_back once it was booked).
+func (s *Server) adminBackTgcClick(c *gin.Context) {
+	id, ok := idParam(c, "id")
+	var in tgNoteIn
+	if !ok || !bind(c, &in) {
+		return
+	}
+	out, err := s.App.BackTgcClick(c, adminActor(c), id, in.Note, c.GetHeader("Idempotency-Key"))
+	reply(c, gin.H{"click": out}, err)
+}
+
+func (s *Server) adminTgcAppeals(c *gin.Context) {
+	out, err := s.App.AdminTgcAppeals(c, c.Query("status"))
+	reply(c, gin.H{"appeals": out}, err)
+}
+
+func (s *Server) adminDecideTgcAppeal(c *gin.Context) {
+	id, ok := idParam(c, "id")
+	var in struct {
+		OK     bool   `json:"ok"`
+		Answer string `json:"answer"`
+	}
+	if !ok || !bind(c, &in) {
+		return
+	}
+	out, err := s.App.DecideTgcAppeal(c, adminActor(c), id, in.OK, in.Answer, c.GetHeader("Idempotency-Key"))
+	reply(c, gin.H{"click": out}, err)
+}
+
+func (s *Server) adminTgMarketCats(c *gin.Context) {
+	out, err := s.App.AdminTgMarketCats(c)
+	reply(c, gin.H{"cats": out}, err)
+}
+
+func (s *Server) adminSetTgMarketCat(c *gin.Context) {
+	var in app.TgMarketCat
+	if !bind(c, &in) {
+		return
+	}
+	out, err := s.App.SetTgMarketCat(c, adminActor(c), in)
+	reply(c, gin.H{"cats": out}, err)
 }
 
 func (s *Server) myTgc(c *gin.Context) {

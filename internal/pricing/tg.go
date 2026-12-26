@@ -167,3 +167,19 @@ func TgSuggest(prices []int64, floor int64) int64 {
 	}
 	return max(floor, min(5*floor, s))
 }
+
+// TgBoostRoom says whether a 推一推's click at price fits (TG89,
+// docs/LISTING_ADS_DESIGN.md §7.5): what its day took with it within the
+// most a day, what all its days took with it within the most a day × the
+// days. "" fits; "budget" the day is full (it stops for the day, nothing
+// is paid); "total" all of it is. A day is never paid past its most, the
+// whole never past daily × days.
+func TgBoostRoom(day, all, price, daily int64, days int) string {
+	switch {
+	case day+price > daily:
+		return "budget"
+	case all+price > daily*int64(days):
+		return "total"
+	}
+	return ""
+}
