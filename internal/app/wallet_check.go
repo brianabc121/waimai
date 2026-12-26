@@ -71,6 +71,8 @@ func (a *App) checkWalletSince(ctx context.Context, sinceJ, sinceP int64) ([]str
 		return nil, err
 	}
 	// W2: the whole books are added up from each account's first posting;
+	// a customer's account is never below 0, but tgc_paid, a person's
+	// 推广金's count of what came in (≤ 0, W80);
 	// the hourly check goes on from what an account held before the first
 	// posting written since, which the checks before this one went over
 	// (docs/RECOMPUTE_DESIGN.md CF10)
@@ -85,15 +87,16 @@ func (a *App) checkWalletSince(ctx context.Context, sinceJ, sinceP int64) ([]str
 	}
 	if err := rowsEach(ctx, a.DB, `SELECT w.id, w.kind, w.balance, k.sum, w.posting_seq, k.n
 		FROM (`+adds+`) k JOIN wallet_accounts w ON w.id = k.account_id
-		WHERE w.balance <> k.sum OR (w.customer_id IS NOT NULL AND w.balance < 0) OR w.posting_seq <> k.n`, []any{sinceP}, func(r pgx.Rows) error {
-		var id, bal, sum, seq, n int64
-		var kind string
-		if err := r.Scan(&id, &kind, &bal, &sum, &seq, &n); err != nil {
-			return err
-		}
-		fail("W2 account %d (%s): balance %d, postings add up to %d, numbered %d of %d", id, kind, bal, sum, seq, n)
-		return nil
-	}); err != nil {
+		WHERE w.balance <> k.sum OR (w.customer_id IS NOT NULL AND w.balance < 0 AND w.kind <> 'tgc_paid') OR w.posting_seq <> k.n`,
+		[]any{sinceP}, func(r pgx.Rows) error {
+			var id, bal, sum, seq, n int64
+			var kind string
+			if err := r.Scan(&id, &kind, &bal, &sum, &seq, &n); err != nil {
+				return err
+			}
+			fail("W2 account %d (%s): balance %d, postings add up to %d, numbered %d of %d", id, kind, bal, sum, seq, n)
+			return nil
+		}); err != nil {
 		return nil, err
 	}
 	// W15 (the platform's accounts are the book without a store), W48 a
@@ -212,6 +215,11 @@ func (a *App) checkWalletSince(ctx context.Context, sinceJ, sinceP int64) ([]str
 	bad = append(bad, more...)
 	// the merchants' 推广金 (W73–W78)
 	if more, err = checkTgBooks(ctx, a.DB); err != nil {
+		return nil, err
+	}
+	bad = append(bad, more...)
+	// the persons' 推广金 (W80, W83, W84)
+	if more, err = checkTgcBooks(ctx, a.DB); err != nil {
 		return nil, err
 	}
 	bad = append(bad, more...)

@@ -440,6 +440,8 @@ extend({
   'ad.task.market_sweep': ['二手到期和提醒', 'Second-hand listings ending and reminders'], 'ad.count.market_sweep': ['处理 {n} 条', '{n} handled'],
   'ad.task.plaza_merge': ['相近的城市自动合并', 'Merging cities that are one place'], 'ad.count.plaza_merge': ['合并 {n} 个', '{n} merged'],
   'ad.task.post_heat': ['广场动态的热度重算', 'The heat of posts in the plaza worked out'], 'ad.count.post_heat': ['有变化 {n} 条', '{n} changed'],
+  'ad.task.post_tag': ['广场动态补打兴趣标签', 'Interest tags for posts in the plaza'], 'ad.count.post_tag': ['打了 {n} 条', '{n} tagged'],
+  'ad.task.heat_night': ['每天算热度的档位门槛和同类基准', 'Daily heat tier thresholds and averages'], 'ad.count.heat_night': ['算了 {n} 个国家', '{n} countries worked out'],
   'ad.task.level_daily': ['用户等级每天计算（每月 1 号接着复核）', 'Customer levels worked out once a day (reviewed on the 1st)'], 'ad.count.level_daily': ['算了 {n} 人', '{n} worked out'],
   'ad.task.yp_sweep': ['黄页：门店那一条跟着店铺更新、问还在营业、到期收起来、过期的记录清掉', 'Directory: store entries kept up with their shops, keepers asked whether still open, unanswered ones folded, old marks dropped'], 'ad.count.yp_sweep': ['动了 {n} 条', '{n} changed'],
   'ad.task.ops_watch': ['运营号自动暂停（7 天里举报和拉黑太多）', 'Platform accounts paused by the watch (too many reports or blocks in 7 days)'], 'ad.count.ops_watch': ['暂停 {n} 个', '{n} paused'],

@@ -20,8 +20,9 @@ const props = defineProps<{
   followed?: boolean; followsMe?: boolean; starred?: boolean
   // they take no new followers
   closed?: boolean
-  // where it is pressed (GS14)
+  // where it is pressed (GS14); post: on which post, when on one (its heat counts the follow)
   source?: FollowSource
+  post?: number
   menu?: boolean
   // the menu opens above the button (at the foot of a card, GS49)
   up?: boolean
@@ -45,7 +46,7 @@ async function set(on: boolean) {
   if (busy.value || !(await signedIn(router, props.slug))) return
   busy.value = true
   try {
-    const st = props.kind === 'person' ? await followPerson(props.id, on, props.source) : await followStore(props.id, on, props.source)
+    const st = props.kind === 'person' ? await followPerson(props.id, on, props.source, props.post) : await followStore(props.id, on, props.source, props.post)
     emit('change', st)
     // a store's coupon for this follow (关注礼, GS77) is said first: it is what is new
     if (st.gift) say(t('fo.done_gift', { c: (await import('../../coupons')).couponTitle(st.gift, st.gift.currency) }))

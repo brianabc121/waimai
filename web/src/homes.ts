@@ -15,6 +15,7 @@ import type { PostPhoto } from './plaza'
 import type { HouseMode } from './homesNav'
 import type { HouseSeen, HouseViewing } from './homesMore'
 import './homesNav'
+import type { ListingAd } from './tgAd'
 
 export type { HouseMode }
 export type HouseDeal = 'rent' | 'sale' | 'biz'
@@ -35,8 +36,10 @@ export interface HouseCard {
   biz_deal?: string; transfer_fee?: number
   // people said it is rented or sold (FY50): the yellow bar
   said_gone?: boolean
+  // a store pays for it to be here (docs/LISTING_ADS_DESIGN.md TG69)
+  ad?: ListingAd
 }
-export interface HousePage { homes: HouseCard[]; more: boolean; total: number; mode: HouseMode; currency?: string }
+export interface HousePage { homes: HouseCard[]; more: boolean; next?: number; total: number; mode: HouseMode; currency?: string }
 export interface HousesHome { mode: HouseMode; country?: string; currency?: string; rent: number; sale: number; biz: number }
 export interface HouseFee { how: string; amount?: number }
 export interface HouseAgentFee { how: string; tenths?: number; amount?: number; note?: string }
@@ -84,6 +87,8 @@ export interface HouseAsk {
   plaza?: number; far?: boolean; tab?: HouseDeal; kind?: string; min_price?: number; max_price?: number; beds?: string
   furnish?: string; pets?: boolean; cook?: boolean; short?: boolean; move?: string; video?: boolean; foreign?: boolean
   q?: string; sort?: string; offset?: number; biz_deal?: string
+  // ads by the default order (TG63); seen: the ads' codes of the pages before (TG67)
+  ads?: boolean; seen?: string
 }
 
 export const HOUSE_TABS: HouseDeal[] = ['rent', 'sale', 'biz']

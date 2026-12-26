@@ -24,6 +24,7 @@ import MallLocation from '../mall/MallLocation.vue'
 import PlazaCities from '../plaza/PlazaCities.vue'
 import PlazaFrame from '../plaza/PlazaFrame.vue'
 import PzPick from '../plaza/PzPick.vue'
+import { adMoreBy, adSeenBy } from '../../tgAd'
 import ListingGrid from './ListingGrid.vue'
 
 const router = useRouter()
@@ -55,7 +56,12 @@ const asked = (offset: number, isFar = false) => ({
   lat: spot.value?.lat, lng: spot.value?.lng, cat: ask.cat, q: ask.q, tab: ask.tab, condition: ask.condition,
   min_price: minor(ask.min), max_price: minor(ask.max), km: ranged.value ? ask.km : undefined, deliver: ask.deliver, leaving: ask.leaving,
   plaza: city.value?.id, far: isFar ? 1 as const : undefined, offset,
+  // ads by 附近 in the city's circle (docs/LISTING_ADS_DESIGN.md TG63, §20.4); the ads of the pages before (TG67)
+  ads: !isFar && ask.tab === 'near' && city.value ? 1 as const : undefined,
+  seen: !isFar && offset ? adSeenBy(list.value, l => l.id) : undefined,
 })
+// where the next page starts: an ad from further down makes a page longer (TG66)
+let next = 0
 // what the filter asks, and what the list on the page was read for
 function filterKey() { return [ask.condition, ask.min, ask.max, ask.deliver, ask.leaving].join('|') }
 let listedFilter = ''
@@ -64,9 +70,10 @@ async function load(reset = true) {
   busy.value = true; error.value = ''
   if (reset) { far.value = []; farMore.value = false; listedFilter = filterKey() }
   try {
-    const p = await listings(asked(reset ? 0 : list.value?.length ?? 0))
+    const p = await listings(asked(reset ? 0 : next))
     if (n !== seq) return
-    list.value = reset ? p.listings : [...(list.value ?? []), ...p.listings]
+    list.value = reset ? p.listings : adMoreBy(list.value ?? [], p.listings, l => l.id)
+    next = p.next ?? list.value.length
     more.value = p.more; cats.value = p.cats; market.value = p.market
     if (!p.more && !ask.km && city.value) {
       const f = await listings(asked(0, true))

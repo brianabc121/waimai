@@ -15,6 +15,8 @@ import {
   type HouseCard, type MyHouse,
 } from '../../homes'
 import { daysAgo, dropAlert, houseAlerts, moreError, myWants, wantBudget, type HouseAlert, type HouseWant } from '../../homesMore'
+import { boostKey, boostsOn, type TgBoost } from '../../tgBoost'
+import BoostChip from '../me/BoostChip.vue'
 import MeIntro from '../me/MeIntro.vue'
 import PlazaPage from '../plaza/PlazaPage.vue'
 import HomeCard from './HomeCard.vue'
@@ -37,7 +39,13 @@ async function load() {
   } catch (e) { error.value = moreError(e) }
 }
 watch(tab, v => { list.value = null; void router.replace({ query: v === 'live' ? {} : { tab: v } }); void load() })
-onMounted(async () => { if (await loadCustomer()) void load(); else void router.replace(loginRoute(route.fullPath)) })
+// 推一推 on now, by home (docs/LISTING_ADS_DESIGN.md §9.2)
+const boosts = ref(new Map<string, TgBoost>())
+onMounted(async () => {
+  if (!(await loadCustomer())) { void router.replace(loginRoute(route.fullPath)); return }
+  void load()
+  boosts.value = await boostsOn()
+})
 const say = (s: string) => { note.value = s }
 const soon = (h: MyHouse) => h.phase === 'expired' || new Date(h.expires_at).getTime() - Date.now() < 3 * 86400000
 const live = (h: MyHouse) => h.phase === 'open' || h.phase === 'talking'
@@ -113,6 +121,7 @@ const alertTo = (a: HouseAlert) => `/homes${a.query.tab === 'sale' || a.query.ta
           <small>{{ t('fy.mine_stats', { v: h.views, f: h.favs, c: h.chats, r: h.reveals }) }}</small>
           <router-link v-if="h.unread" to="/messages" class="unread" data-testid="homes-mine-unread">{{ t('fy.unread', { n: h.unread }) }}</router-link>
           <router-link v-if="h.said_gone" :to="`/homes/${h.code}`" class="gone" data-testid="homes-mine-said-gone">⚠ {{ t('fy.sm.said_gone') }}</router-link>
+          <BoostChip kind="house" :code="h.code" :boost="boosts.get(boostKey('house', h.code))" :can="live(h) && h.status === 'published'" />
           <span class="grow" />
           <router-link :to="`/homes/${h.code}`" class="btn small">{{ t('fy.page') }}</router-link>
           <router-link v-if="live(h) || h.phase === 'expired'" :to="`/homes/${h.code}/edit`" class="btn small" data-testid="homes-mine-edit">{{ t('fy.edit') }}</router-link>

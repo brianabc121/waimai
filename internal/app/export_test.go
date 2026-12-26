@@ -962,6 +962,11 @@ type TgCardForTest struct {
 	Age                           time.Duration
 	// Kind and Term: nearby when not said
 	Kind, Term string
+	// a listing's of the plaza: its channel, what it is and which
+	Ch, Tk string
+	Ti     int64
+	// a person's 推一推 (Plan, Merchant, Branch, Brand none)
+	Boost, Person int64
 }
 
 // TgTokenForTest signs a card.
@@ -972,7 +977,7 @@ func (a *App) TgTokenForTest(c TgCardForTest) string {
 	}
 	return a.tgSign(tgCard{Plan: c.Plan, Merchant: c.Merchant, Branch: c.Branch, Brand: c.Brand, Currency: c.Currency, Kind: kind, Term: c.Term,
 		Slot: c.Slot, Bid: c.Bid, E: 100, C: 100, R: c.Q, Q: c.Q, Next: c.Next, Floor: c.Floor, Price: c.Price,
-		Shown: time.Now().Add(-c.Age).Unix(), Nonce: tgNonce()})
+		Shown: time.Now().Add(-c.Age).Unix(), Nonce: tgNonce(), Ch: c.Ch, Tk: c.Tk, Ti: c.Ti, Boost: c.Boost, Person: c.Person})
 }
 
 // FxForgetForTest drops the rates page's cached answers and version.

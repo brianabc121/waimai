@@ -75,7 +75,7 @@ func (s *Server) homesList(c *gin.Context) {
 		Tab: c.Query("tab"), BizDeal: c.Query("biz_deal"), Kinds: splitQuery(c, "kind"), MinPrice: queryInt(c, "min_price"), MaxPrice: queryInt(c, "max_price"),
 		Furnish: c.Query("furnish"), Pets: c.Query("pets") == "1", Cook: c.Query("cook") == "1", Short: c.Query("short") == "1",
 		MoveBy: c.Query("move"), Video: c.Query("video") == "1", ForeignOK: c.Query("foreign") == "1", Q: app.SearchText(c.Query("q"), 60),
-		Sort: c.Query("sort"), Offset: offsetOf(c)}
+		Sort: c.Query("sort"), Offset: offsetOf(c), Ads: c.Query("ads") == "1", Seen: seenQuery(c)}
 	for _, b := range splitQuery(c, "beds") {
 		if n, err := strconv.Atoi(b); err == nil && n >= 0 && n <= 3 {
 			q.Beds = append(q.Beds, n)

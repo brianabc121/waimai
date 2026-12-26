@@ -501,6 +501,12 @@ func (a *App) tgForget(ctx context.Context) error {
 		tgForgetAfter); err != nil {
 		return err
 	}
+	// the people's 推一推 the same (docs/LISTING_ADS_DESIGN.md TG59)
+	if _, err := a.DB.Exec(ctx, `UPDATE tgc_clicks SET viewer = NULL, net = '', forgot_at = now()
+		WHERE id IN (SELECT id FROM tgc_clicks WHERE forgot_at IS NULL AND created_at < now() - $1::interval ORDER BY created_at LIMIT 5000)`,
+		tgForgetAfter); err != nil {
+		return err
+	}
 	_, err := a.DB.Exec(ctx, `UPDATE tg_reports SET viewer = ''
 		WHERE id IN (SELECT id FROM tg_reports WHERE viewer <> '' AND created_at < now() - $1::interval ORDER BY id LIMIT 5000)`, tgForgetAfter)
 	return err

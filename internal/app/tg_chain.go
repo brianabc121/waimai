@@ -48,7 +48,7 @@ func (a *App) StopHQTgPlan(ctx context.Context, user *User, sc *HQScope, office,
 	}
 	err = a.inTx(ctx, func(tx pgx.Tx) error {
 		tag, err := tx.Exec(ctx, `UPDATE tg_plans SET active = false, updated_by = $3, updated_at = now()
-			WHERE chain_brand_id = $1 AND merchant_id = $2`, chainID, sc.MerchantID, user.ID)
+			WHERE chain_brand_id = $1 AND merchant_id = $2 AND channel = 'mall'`, chainID, sc.MerchantID, user.ID)
 		if err != nil {
 			return err
 		}

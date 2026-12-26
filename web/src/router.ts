@@ -151,6 +151,8 @@ export const router = createRouter({
     },
     { path: '/me/messages', redirect: to => to.query.tab === 'notices' ? '/messages/notices' : '/messages' },
     { path: '/me/community', component: () => import('./views/me/MeCommunity.vue') },
+    // 收藏的动态 (docs/PLAZA_RECO_DESIGN.md Q14)
+    { path: '/me/saves', component: () => import('./views/me/MeSaves.vue') },
     // 求职招聘 (docs/SECONDHAND_JOBS_DESIGN.md §7)
     { path: '/jobs', component: () => import('./views/jobs/JobsHome.vue') },
     { path: '/jobs/:id(\\d+)', component: () => import('./views/jobs/JobView.vue'), props: true },
@@ -169,6 +171,9 @@ export const router = createRouter({
     { path: '/market/:id(\\d+)', component: () => import('./views/market/ListingView.vue'), props: true },
     { path: '/market/:id(\\d+)/edit', component: () => import('./views/market/ListingForm.vue'), props: true },
     { path: '/me/listings', component: () => import('./views/market/MyListings.vue') },
+    // a person's own ads (docs/LISTING_ADS_DESIGN.md §9.2)
+    { path: '/me/promote', component: () => import('./views/me/MePromote.vue') },
+    { path: '/me/promote/boost', component: () => import('./views/me/PromoteBoost.vue') },
     // 活动召集 (docs/MEETUP_DESIGN.md §7, §14.4): the plaza's channel 活动, a meetup by its code
     { path: '/events', component: () => import('./views/meetups/MeetupsHome.vue') },
     // a city's (HZ68): /events/ph/makati

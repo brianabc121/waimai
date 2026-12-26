@@ -46,11 +46,13 @@ export type FollowTab = 'people' | 'stores' | 'fans'
 export type FollowSource = '' | 'page' | 'post' | 'card' | 'store' | 'list' | 'suggest' | 'search' | 'share'
 
 const enc = encodeURIComponent
-const from = (s: FollowSource) => s ? `?source=${s}` : ''
+// post: the post the button is on; a follow from a post counts for its heat
+// (docs/PLAZA_RECO_DESIGN.md §7.1)
+const from = (s: FollowSource, post = 0) => s ? `?source=${s}${s === 'post' && post > 0 ? `&post=${post}` : ''}` : ''
 const lang = () => `lang=${enc(locale.value)}`
 
-export const followPerson = (handle: string, on: boolean, source: FollowSource = '') =>
-  on ? put<FollowState>(`/customer/follows/people/${enc(handle)}${from(source)}`, {}) : del<FollowState>(`/customer/follows/people/${enc(handle)}`)
+export const followPerson = (handle: string, on: boolean, source: FollowSource = '', post = 0) =>
+  on ? put<FollowState>(`/customer/follows/people/${enc(handle)}${from(source, post)}`, {}) : del<FollowState>(`/customer/follows/people/${enc(handle)}`)
 export const starPerson = (handle: string, on: boolean) => put(`/customer/follows/people/${enc(handle)}/star`, { on })
 export const starStore = (slug: string, on: boolean) => put(`/customer/favorites/${enc(slug)}/star`, { on })
 export const removeFan = (handle: string) => del(`/customer/fans/${enc(handle)}`)

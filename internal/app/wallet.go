@@ -62,10 +62,12 @@ var bookKinds = map[string]bool{acctCredit: true, acctRefund: true, acctSales: t
 	acctTopup: true, acctBonusFund: true, acctStoredSales: true, acctCashout: true, acctClawback: true, acctBonusVoid: true,
 	acctMerge: true}
 
-// customerAcct says whether an account kind belongs to a customer.
+// customerAcct says whether an account kind belongs to a customer: their
+// balances, and the four accounts of a person's 推广金 (tgc_wallet.go).
 func customerAcct(kind string) bool {
 	return kind == acctCredit || kind == acctPrincipal || kind == acctBonus ||
-		kind == acctPlatformBalance || kind == acctPlatformBonus || kind == acctPack
+		kind == acctPlatformBalance || kind == acctPlatformBonus || kind == acctPack ||
+		kind == acctTgcBalance || kind == acctTgcPaid || kind == acctTgcSpent || kind == acctTgcOut
 }
 
 type walletAcct struct {

@@ -1,0 +1,121 @@
+package httpapi_test
+
+import (
+	"fmt"
+	"strings"
+	"testing"
+)
+
+// The first part of the plaza's recommendations over HTTP
+// (docs/PLAZA_RECO_DESIGN.md §12.6, §16.4): a reader keeps a post and finds
+// it again in a list only they read; the interest tags and the keywords
+// need the platform's sign-in.
+func TestRecoOverHTTP(t *testing.T) {
+	f := newFixture(t)
+	anon, ann, bob, owner, admin := newClient(t), verifiedCustomer(t), verifiedCustomer(t), login(t, f.owner), adminClient(t)
+
+	// ---- 收藏 ----
+	ids := owner.want(200, "", "POST", fmt.Sprintf("/merchant/branches/%d/posts", f.branchID), map[string]any{"body": "今天的新品 " + uniq("x")})["ids"].([]any)
+	pid := int64(ids[0].(float64))
+	save := fmt.Sprintf("/customer/posts/%d/save", pid)
+	anon.want(403, "PHONE_NOT_VERIFIED", "POST", save, map[string]any{})
+	anon.want(403, "PHONE_NOT_VERIFIED", "GET", "/customer/saves", nil)
+	if out := ann.want(200, "", "POST", save, map[string]any{}); out["saves"].(float64) != 1 || out["saved"] != true {
+		t.Fatalf("kept: %v", out)
+	}
+	if out := ann.want(200, "", "POST", save, map[string]any{}); out["saves"].(float64) != 1 {
+		t.Fatalf("kept twice is kept once: %v", out)
+	}
+	if out := bob.want(200, "", "POST", save, map[string]any{}); out["saves"].(float64) != 2 {
+		t.Fatalf("kept by two: %v", out)
+	}
+	ann.want(404, "POST_NOT_FOUND", "POST", "/customer/posts/999999999/save", map[string]any{})
+	// the number for anyone, the mark for the one who kept it
+	if d := anon.want(200, "", "GET", fmt.Sprintf("/posts/%d", pid), nil); d["saves"].(float64) != 2 || d["saved"] != nil {
+		t.Fatalf("read by anyone: saves %v, saved %v", d["saves"], d["saved"])
+	}
+	if d := ann.want(200, "", "GET", fmt.Sprintf("/posts/%d", pid), nil); d["saved"] != true {
+		t.Fatalf("read by the one who kept it: %v", d["saved"])
+	}
+	mine := ann.want(200, "", "GET", "/customer/saves", nil)
+	items := mine["items"].([]any)
+	if mine["total"].(float64) != 1 || len(items) != 1 || items[0].(map[string]any)["post"].(map[string]any)["saved"] != true {
+		t.Fatalf("what I kept: %v", mine)
+	}
+	if out := ann.want(200, "", "DELETE", save, nil); out["saves"].(float64) != 1 || out["saved"] != false {
+		t.Fatalf("no longer kept: %v", out)
+	}
+	if mine := ann.want(200, "", "GET", "/customer/saves", nil); mine["total"].(float64) != 0 || len(mine["items"].([]any)) != 0 {
+		t.Fatalf("after taking it off: %v", mine)
+	}
+	// read with care: a mark like the others
+	ann.want(200, "", "POST", "/posts/events", map[string]any{"events": []map[string]any{{"id": pid, "k": "read", "src": "plaza"}}})
+
+	// ---- 兴趣标签 ----
+	for _, path := range []string{"/admin/community/reco/tags", "/admin/community/reco/keywords"} {
+		anon.want(401, "UNAUTHENTICATED", "GET", path, nil)
+		ann.want(401, "UNAUTHENTICATED", "GET", path, nil)
+	}
+	anon.want(401, "UNAUTHENTICATED", "POST", "/admin/community/reco/tags", map[string]any{})
+	ann.want(401, "UNAUTHENTICATED", "POST", "/admin/community/reco/tags/run", map[string]any{})
+	ann.want(401, "UNAUTHENTICATED", "PUT", "/admin/community/reco/tags/1", map[string]any{})
+	ann.want(401, "UNAUTHENTICATED", "POST", "/admin/community/reco/tags/1/merge", map[string]any{"into": 2})
+	ann.want(401, "UNAUTHENTICATED", "PUT", "/admin/community/reco/keywords/1", map[string]any{"off": true})
+	ann.want(401, "UNAUTHENTICATED", "POST", "/admin/community/reco/keywords/1/merge", map[string]any{"into": 2})
+
+	page := admin.want(200, "", "GET", "/admin/community/reco/tags", nil)
+	if len(page["groups"].([]any)) != 8 || page["posts"] == nil || page["waiting"] == nil {
+		t.Fatalf("the page: %v", page)
+	}
+	// what the sweep does within the minute, now (200 posts at a time, so
+	// other tests' posts may still wait after it)
+	if out := admin.want(200, "", "POST", "/admin/community/reco/tags/run", map[string]any{}); out["tagged"] == nil {
+		t.Fatalf("worked out now: %v", out)
+	}
+	if after := admin.want(200, "", "GET", "/admin/community/reco/tags", nil); after["tagged"].(float64) < 1 {
+		t.Fatalf("after working them out: tagged %v of %v", after["tagged"], after["posts"])
+	}
+	byCode := map[string]map[string]any{}
+	for _, x := range page["tags"].([]any) {
+		tag := x.(map[string]any)
+		byCode[tag["code"].(string)] = tag
+	}
+	eat := byCode["eatout"]
+	if eat == nil || eat["group"] != "food" || len(eat["names"].(map[string]any)) != 12 || len(eat["words"].([]any)) == 0 {
+		t.Fatalf("a tag the platform starts with: %v", eat)
+	}
+	code := "h" + strings.ToLower(strings.NewReplacer("-", "_").Replace(uniq("")))
+	in := map[string]any{"code": code, "group": "fun", "life": "normal", "sort": 990, "names": map[string]any{"zh": "测试标签", "en": "A test tag"}, "words": []string{"测试词甲", "测试词乙"}}
+	admin.want(422, "VALIDATION", "POST", "/admin/community/reco/tags", map[string]any{"code": "Bad Code", "group": "fun", "life": "normal", "names": map[string]any{"zh": "x"}})
+	admin.want(422, "VALIDATION", "POST", "/admin/community/reco/tags", map[string]any{"code": code, "group": "nowhere", "life": "normal", "names": map[string]any{"zh": "x"}})
+	admin.want(422, "VALIDATION", "POST", "/admin/community/reco/tags", map[string]any{"code": code, "group": "fun", "life": "normal", "names": map[string]any{"en": "no Chinese name"}})
+	made := admin.want(200, "", "POST", "/admin/community/reco/tags", in)
+	id := int64(made["id"].(float64))
+	if made["code"] != code || made["off"] != false || len(made["words"].([]any)) != 2 {
+		t.Fatalf("a tag added: %v", made)
+	}
+	admin.want(409, "RECO_TAG_TAKEN", "POST", "/admin/community/reco/tags", in)
+	in["life"], in["words"] = "ever", []string{"测试词甲"}
+	in["code"] = "another" // its code stays whatever is sent
+	if saved := admin.want(200, "", "PUT", fmt.Sprintf("/admin/community/reco/tags/%d", id), in); saved["life"] != "ever" || saved["code"] != code || len(saved["words"].([]any)) != 1 {
+		t.Fatalf("a tag changed: %v", saved)
+	}
+	admin.want(404, "RECO_TAG_NOT_FOUND", "PUT", "/admin/community/reco/tags/999999999", in)
+	admin.want(422, "RECO_MERGE_SELF", "POST", fmt.Sprintf("/admin/community/reco/tags/%d/merge", id), map[string]any{"into": id})
+	admin.want(404, "RECO_TAG_NOT_FOUND", "POST", fmt.Sprintf("/admin/community/reco/tags/%d/merge", id), map[string]any{"into": 999999999})
+	admin.want(200, "", "POST", fmt.Sprintf("/admin/community/reco/tags/%d/merge", id), map[string]any{"into": int64(byCode["fun"]["id"].(float64))})
+	for _, x := range admin.want(200, "", "GET", "/admin/community/reco/tags", nil)["tags"].([]any) {
+		if tag := x.(map[string]any); tag["code"] == code && (tag["off"] != true || tag["merged_into"] != byCode["fun"]["id"]) {
+			t.Fatalf("merged: %v", tag)
+		}
+	}
+
+	// ---- 关键词 ----
+	list := admin.want(200, "", "GET", "/admin/community/reco/keywords?state=all&q="+uniq("nothing"), nil)
+	if list["total"].(float64) != 0 || len(list["items"].([]any)) != 0 || list["size"].(float64) != 50 {
+		t.Fatalf("no such keyword: %v", list)
+	}
+	admin.want(422, "VALIDATION", "GET", "/admin/community/reco/keywords?state=nowhere", nil)
+	admin.want(404, "RECO_KEYWORD_NOT_FOUND", "PUT", "/admin/community/reco/keywords/999999999", map[string]any{"off": true})
+	admin.want(404, "RECO_KEYWORD_NOT_FOUND", "POST", "/admin/community/reco/keywords/999999999/merge", map[string]any{"into": 999999998})
+}

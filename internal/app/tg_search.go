@@ -613,8 +613,10 @@ func (a *App) tgRates(ctx context.Context) error {
 		var rows []row
 		city := map[[3]string][2]int64{}    // country, city, kind → clicks, shows
 		country := map[[2]string][2]int64{} // country, kind
+		// the mall's: a listing's C is its own (tgItemRates)
 		err := rowsEach(ctx, tx, `WITH s AS (SELECT plan_id, kind, sum(shows)::bigint AS shows FROM tg_shows
-				WHERE day >= (now() AT TIME ZONE 'UTC')::date - $1::int AND day < (now() AT TIME ZONE 'UTC')::date GROUP BY 1, 2),
+				WHERE day >= (now() AT TIME ZONE 'UTC')::date - $1::int AND day < (now() AT TIME ZONE 'UTC')::date
+					AND kind IN ('nearby', 'search', 'services') GROUP BY 1, 2),
 			c AS (SELECT plan_id, kind, count(*)::bigint AS clicks FROM tg_clicks
 				WHERE day >= (now() AT TIME ZONE 'UTC')::date - $1::int AND day < (now() AT TIME ZONE 'UTC')::date
 				AND reason NOT IN ('staff', 'fast', 'net') GROUP BY 1, 2)
@@ -653,6 +655,9 @@ func (a *App) tgRates(ctx context.Context) error {
 		}
 		// a plan not shown in the 14 days goes back to 1.00
 		if _, err := tx.Exec(ctx, `DELETE FROM tg_rates WHERE day < (now() AT TIME ZONE 'UTC')::date`); err != nil {
+			return err
+		}
+		if err := tgItemRates(ctx, tx); err != nil {
 			return err
 		}
 		_, err = tx.Exec(ctx, `UPDATE tg_setup SET rates_on = (now() AT TIME ZONE 'UTC')::date`)

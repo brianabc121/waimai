@@ -46,24 +46,18 @@ type OverviewQueue struct {
 }
 
 // OverviewHeat is how the hot posts stand now (docs/PLAZA_HEAT_DESIGN.md
-// §9.4): On: they are read further away at all; Far: posts read past
-// their city; Waiting: those that wait for the platform to go further.
+// §9.4): Far: posts read past their city; Waiting: those that wait for
+// the platform to go further.
 type OverviewHeat struct {
-	On      bool `json:"on"`
-	Far     int  `json:"far"`
-	Waiting int  `json:"waiting"`
+	Far     int `json:"far"`
+	Waiting int `json:"waiting"`
 }
 
 // heatStanding counts the posts read past their city now and those that
 // wait for the platform: for "社区总览" and the menu's number.
 func heatStanding(ctx context.Context, q Querier) (OverviewHeat, error) {
 	var h OverviewHeat
-	rules, err := readHeatRules(ctx, q)
-	if err != nil || rules.Mode != "on" {
-		return h, err
-	}
-	h.On = true
-	err = q.QueryRow(ctx, `SELECT count(*) FILTER (WHERE p.reach_km > 0), count(*) FILTER (WHERE `+heatStates["wait"]+`)
+	err := q.QueryRow(ctx, `SELECT count(*) FILTER (WHERE p.reach_km > 0), count(*) FILTER (WHERE `+heatStates["wait"]+`)
 		FROM posts p WHERE (p.reach_km > 0 OR p.reach_wait <> '') AND `+heatLiveSQL).Scan(&h.Far, &h.Waiting)
 	return h, err
 }

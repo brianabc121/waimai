@@ -21,6 +21,7 @@ import { stableKey } from '../../retry'
 import { type TgBanned, type TgClick, type TgClickList, type TgCountry, type TgKind, type TgPlan, type TgPlanList, type TgRules, type TgSetup, type TgWordList, type TgWordToLook, hundredths, tgScore } from '../../tg'
 import { clock, dayOf } from '../staff/time'
 import AdminTgCare from './AdminTgCare.vue'
+import AdminTgListing from './AdminTgListing.vue'
 
 // The back office is Chinese and English only.
 extend({
@@ -68,6 +69,9 @@ extend({
   'ad.tga.e.note': ['写一下原因（至少 2 个字）', 'Say why (2 characters or more)'],
   'ad.tga.e.FLOOR_NOTICE': ['抬底价最早 7 天后生效：最早 {d}', 'A higher floor begins 7 days on at the soonest: {d}'],
   'ad.tga.t.overview': ['总览', 'Today'], 'ad.tga.t.appeals': ['申诉', 'Appeals'], 'ad.tga.t.reports': ['举报', 'Reports'], 'ad.tga.t.blocks': ['禁投', 'Kept off'],
+  'ad.tga.c.homes': ['房屋', 'Homes'], 'ad.tga.c.yp': ['黄页', 'Directory'],
+  'ad.tga.ch_floor': ['底价 {f} · 每天最少 {m}', 'Floor {f} · least a day {m}'],
+  'ad.tga.t.cats': ['黄页分类', 'Directory categories'], 'ad.tga.t.reviews': ['推广先审', 'Proof first'],
   'ad.tga.t.words': ['搜索词', 'Search words'], 'ad.tga.t.banned': ['不能买的词', 'Words kept off'], 'ad.tga.t.log': ['规则更新记录', 'Rule changes'],
   'ad.tga.w.hint': ['店里没有这个东西的词等平台看：能用就出广告；不能用写原因，店主看得到。含别家店名、或者是不能买的词的，平台也放不开。',
     'A word nothing of the store holds waits for the platform: yes, and its ads show; no, with why the owner reads. A word holding another store’s name, or one kept off, stays off whatever the platform says.'],
@@ -97,8 +101,10 @@ extend({
 const TZ = 'Asia/Manila'
 const when = (iso: string) => `${dayOf(iso, TZ)} ${clock(iso, TZ)}`
 const route = useRoute(), router = useRouter()
-type Tab = 'setup' | 'overview' | 'plans' | 'appeals' | 'reports' | 'blocks' | 'words' | 'banned' | 'clicks' | 'log'
-const TABS: Tab[] = ['setup', 'overview', 'plans', 'appeals', 'reports', 'blocks', 'words', 'banned', 'clicks', 'log']
+type Tab = 'setup' | 'overview' | 'plans' | 'appeals' | 'reports' | 'blocks' | 'words' | 'banned' | 'cats' | 'reviews' | 'clicks' | 'log'
+const TABS: Tab[] = ['setup', 'overview', 'plans', 'appeals', 'reports', 'blocks', 'words', 'banned', 'cats', 'reviews', 'clicks', 'log']
+// the plaza's channels (docs/LISTING_ADS_DESIGN.md §9.4): the directory's categories and 推广先审
+const LISTING: Tab[] = ['cats', 'reviews']
 const CARE: Tab[] = ['overview', 'appeals', 'reports', 'blocks']
 const tab = computed<Tab>(() => TABS.includes(route.query.tab as Tab) ? route.query.tab as Tab : 'setup')
 const setTab = (k: Tab, query: Record<string, string> = {}) => router.replace({ query: k === 'setup' ? {} : { tab: k, ...query } })
@@ -111,13 +117,22 @@ function said(e: unknown): string {
 
 // ---- switches and floors ----
 const KINDS: TgKind[] = ['nearby', 'search', 'services']
+// the plaza's channels, each with its own switch by country and its own floor (§7.6, TG73)
+type Ch = 'homes' | 'yp'
+const CHANNELS: Ch[] = ['homes', 'yp']
+type FloorKind = TgKind | Ch
+async function channel(code: string, ch: Ch, on: boolean) {
+  if (busy.value) return
+  busy.value = true; error.value = ''
+  try { setup.value = await put<TgSetup>(`/admin/tg/countries/${code}/channels/${ch}`, { enabled: on }) } catch (e) { error.value = said(e) } finally { busy.value = false }
+}
 const setup = ref<TgSetup | null>(null)
 async function loadSetup() {
   error.value = ''
   try { setup.value = await get<TgSetup>('/admin/tg/setup') } catch (e) { error.value = (e as Error).message }
 }
-const floorOf = (c: TgCountry, k: TgKind) => c.floors.find(f => f.kind === k) ?? null
-const comingOf = (c: TgCountry, k: TgKind) => c.coming.filter(f => f.kind === k)
+const floorOf = (c: TgCountry, k: FloorKind) => c.floors.find(f => f.kind === k) ?? null
+const comingOf = (c: TgCountry, k: FloorKind) => c.coming.filter(f => f.kind === k)
 async function flip() {
   const s = setup.value
   if (!s || busy.value || !confirm(t(s.enabled ? 'ad.tga.switch_ask_off' : 'ad.tga.switch_ask_on'))) return
@@ -136,7 +151,7 @@ async function addCountry() {
   await country(code, true)
   if (!error.value) newCode.value = ''
 }
-const ff = reactive({ country: 'PH', kind: 'nearby' as TgKind, floor: '', min: '', at: '', note: '', error: '' })
+const ff = reactive({ country: 'PH', kind: 'nearby' as FloorKind, floor: '', min: '', at: '', note: '', error: '' })
 async function saveFloor() {
   if (busy.value) return
   ff.error = ''
@@ -287,7 +302,7 @@ async function loadLog() {
   error.value = ''
   try { rules.value = await get<TgRules>('/admin/tg/rules?country=' + encodeURIComponent(lq.value.trim().toUpperCase())) } catch (e) { error.value = (e as Error).message }
 }
-const kindName = (k: TgKind) => t('ad.tga.c.' + k)
+const kindName = (k: string) => t('ad.tga.c.' + k)
 const at = (c: TgClick) => c.kind === 'search' ? t('ad.tga.k.at_search', { w: c.term, n: c.slot }) : c.kind === 'services' ? t('ad.tga.k.at_services', { n: c.slot }) : t('ad.tga.k.at', { n: c.slot })
 
 function loadTab() {
@@ -297,7 +312,7 @@ function loadTab() {
   else if (tab.value === 'words') loadWords()
   else if (tab.value === 'banned') loadBanned()
   else if (tab.value === 'log') loadLog()
-  else if (CARE.includes(tab.value)) return
+  else if (CARE.includes(tab.value) || LISTING.includes(tab.value)) return
   else {
     if (route.query.plan) kq.plan = String(route.query.plan)
     if (route.query.viewer) kq.viewer = String(route.query.viewer)
@@ -318,6 +333,7 @@ watch(tab, loadTab)
     <div v-if="notice" class="banner ok" data-testid="atga-notice" @click="notice = ''">{{ notice }}</div>
 
     <AdminTgCare v-if="CARE.includes(tab)" :part="tab as 'overview' | 'appeals' | 'reports' | 'blocks'" @go="(k: string) => setTab(k as Tab)" />
+    <AdminTgListing v-else-if="LISTING.includes(tab)" :part="tab as 'cats' | 'reviews'" />
 
     <template v-else-if="tab === 'setup' && setup">
       <div class="card row between wrap" style="gap:10px">
@@ -328,7 +344,7 @@ watch(tab, loadTab)
       <div class="card" style="padding:0;overflow:auto">
         <table class="data" data-testid="atga-countries">
           <thead><tr><th>{{ t('ad.tga.c.country') }}</th><th>{{ t('ad.tga.c.cur') }}</th><th v-for="k in KINDS" :key="k" class="r">{{ t('ad.tga.c.' + k) }}</th>
-            <th class="r">{{ t('ad.tga.c.min') }}</th><th>{{ t('ad.tga.c.open') }}</th></tr></thead>
+            <th class="r">{{ t('ad.tga.c.min') }}</th><th>{{ t('ad.tga.c.open') }}</th><th v-for="ch in CHANNELS" :key="ch">{{ t('ad.tga.c.' + ch) }}</th></tr></thead>
           <tbody>
             <tr v-for="c in setup.countries" :key="c.country_code" data-testid="atga-country" :data-cc="c.country_code" :data-on="c.enabled ? '1' : undefined">
               <td><b>{{ c.country_code }}</b></td><td>{{ c.currency }}</td>
@@ -340,6 +356,10 @@ watch(tab, loadTab)
                 <div v-for="f in comingOf(c, 'nearby')" :key="f.id" class="small coming">{{ t('ad.tga.coming', { d: when(f.starts_at), v: money(f.min_daily, c.currency) }) }}</div></td>
               <td><button class="btn small" :class="{ primary: !c.enabled }" :disabled="busy" data-testid="atga-country-flip" @click="country(c.country_code, !c.enabled)">
                 {{ c.enabled ? t('ad.tga.turn_off') : t('ad.tga.turn_on') }}</button> <span class="tag" :class="c.enabled ? 'ok' : ''">{{ c.enabled ? t('ad.tga.on') : t('ad.tga.off') }}</span></td>
+              <td v-for="ch in CHANNELS" :key="ch" :data-testid="'atga-ch-' + ch" :data-on="c.channels?.[ch] ? '1' : undefined">
+                <div class="small">{{ floorOf(c, ch) ? t('ad.tga.ch_floor', { f: money(floorOf(c, ch)!.floor, c.currency), m: money(floorOf(c, ch)!.min_daily, c.currency) }) : t('ad.tga.none_set') }}</div>
+                <button class="btn small" :class="{ primary: !c.channels?.[ch] }" :disabled="busy || !floorOf(c, ch)" :data-testid="'atga-ch-flip-' + ch" @click="channel(c.country_code, ch, !c.channels?.[ch])">
+                  {{ c.channels?.[ch] ? t('ad.tga.turn_off') : t('ad.tga.turn_on') }}</button></td>
             </tr>
           </tbody>
         </table>
@@ -352,7 +372,7 @@ watch(tab, loadTab)
         <div><b>{{ t('ad.tga.floor') }}</b><div class="small muted">{{ t('ad.tga.floor_hint') }}</div></div>
         <div class="row wrap" style="gap:8px;align-items:flex-end">
           <label class="field">{{ t('ad.tga.c.country') }}<select v-model="ff.country" data-testid="atga-f-cc"><option v-for="c in setup.countries" :key="c.country_code" :value="c.country_code">{{ c.country_code }}</option></select></label>
-          <label class="field">{{ t('ad.tga.f.kind') }}<select v-model="ff.kind" data-testid="atga-f-kind"><option v-for="k in KINDS" :key="k" :value="k">{{ t('ad.tga.c.' + k) }}</option></select></label>
+          <label class="field">{{ t('ad.tga.f.kind') }}<select v-model="ff.kind" data-testid="atga-f-kind"><option v-for="k in [...KINDS, ...CHANNELS]" :key="k" :value="k">{{ t('ad.tga.c.' + k) }}</option></select></label>
           <label class="field">{{ t('ad.tga.f.floor') }}<input v-model="ff.floor" inputmode="decimal" style="width:100px" data-testid="atga-f-floor" /></label>
           <label class="field">{{ t('ad.tga.f.min') }}<input v-model="ff.min" inputmode="decimal" style="width:110px" data-testid="atga-f-min" /></label>
           <label class="field">{{ t('ad.tga.f.at') }}<input v-model="ff.at" type="datetime-local" data-testid="atga-f-at" /></label>
