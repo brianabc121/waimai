@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/brianabc121/waimai/internal/app"
@@ -334,12 +335,19 @@ func TestTgHomesPages(t *testing.T) {
 	if len(codes) != 21 || codes[1] != j1 || len(ads) != 1 {
 		t.Fatalf("page 1: %d %v %v", len(codes), codes, ads)
 	}
-	q.Offset, q.Seen = 20, []string{j1}
+	// the ad came from further down: 21 cards, yet the next page starts at the 21st
+	if !page.More || page.Next != 20 || page.Total != 32 {
+		t.Fatalf("page 1 ends: more %v next %d total %d", page.More, page.Next, page.Total)
+	}
+	q.Offset, q.Seen = page.Next, []string{j1}
 	page, err = a.Houses(ctx, q)
 	noErr(t, err)
 	codes, ads = houseCodes(page)
 	if codes[1] != j2 || ads[j2] == nil || ads[j1] != nil {
 		t.Fatalf("page 2: %v %v", codes, ads)
+	}
+	if page.More || page.Next != 32 {
+		t.Fatalf("page 2 ends: more %v next %d", page.More, page.Next)
 	}
 }
 
@@ -397,8 +405,8 @@ func TestTgYpList(t *testing.T) {
 		}
 	}
 	// the farthest of six, natural 6th: at the 2nd place
-	if at != 1 || len(list.Entries) != 6 {
-		t.Fatalf("the ad at %d of %d", at, len(list.Entries))
+	if at != 1 || len(list.Entries) != 6 || list.Next != 6 {
+		t.Fatalf("the ad at %d of %d, next %d", at, len(list.Entries), list.Next)
 	}
 	// 推荐多 and 最新登记: no ads (TG63)
 	for _, s := range []string{"rec", "new"} {
@@ -472,3 +480,22 @@ func TestTgYpList(t *testing.T) {
 
 // lastOf is the last entry.
 func lastOf(list []*app.StoreYp) *app.StoreYp { return list[len(list)-1] }
+
+// The platform's page of the directory's rules (§6.3): every category, with
+// its names for the page and its parent for the tree, remittance not promoted.
+func TestTgCatRulesPage(t *testing.T) {
+	need(t)
+	rules, err := testApp.AdminTgCatRules(context.Background())
+	noErr(t, err)
+	seen := map[string]app.TgCatRule{}
+	for _, r := range rules {
+		seen[r.Slug] = r
+	}
+	rem, visa := seen["remittance"], seen["visa"]
+	if rem.Rule != "no" || visa.Rule != "review" || len(rem.Names) < 2 || !strings.Contains(string(rem.Names), "zh") {
+		t.Fatalf("remittance %+v, visa %+v", rem, visa)
+	}
+	if rem.ParentID == 0 {
+		t.Fatalf("remittance has no parent: %+v", rem)
+	}
+}

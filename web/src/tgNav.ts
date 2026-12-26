@@ -5,4 +5,7 @@ import { extend } from './i18n'
 
 extend({
   'tg.nav': ['竞价推广', 'Sponsored listings'],
+  // a real estate agent's 房源 → 推广 and the helper's names (docs/LISTING_ADS_DESIGN.md §9.3)
+  'tg.ch.nav_homes': ['推广房源', 'Promote homes'],
+  'tg.ch.nav_yp': ['推广黄页', 'Promote the directory entry'],
 })

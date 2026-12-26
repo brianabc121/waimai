@@ -3,8 +3,9 @@
 // to be (stores nearby, a search word, in-store services), how ads are
 // ranked and what they are not; and reporting the ad (§11, §18.6 point 2),
 // from the card's own token, signed in or not. A sheet from the bottom on
-// a phone, a box in the middle from a tablet up. StoreCard and the
-// in-store services list.
+// a phone, a box in the middle from a tablet up. StoreCard, the in-store
+// services list, and the plaza's homes and directory (AdMark,
+// docs/LISTING_ADS_DESIGN.md TG71: who pays for it, why it fits).
 import { computed, ref } from 'vue'
 import { ApiError, post } from '../../api'
 import { extend, t } from '../../i18n'
@@ -32,6 +33,18 @@ extend({
     'Ads are at most one in five on a page; the other stores keep their order by distance. Prices and offers are the same as when you find the store yourself.'],
   'tg.ad.why_4': ['评分和评价不能花钱买。', 'Ratings and reviews cannot be bought.'],
   'tg.ad.ok': ['知道了', 'Got it'],
+  // the plaza's lists (docs/LISTING_ADS_DESIGN.md TG71): who pays, why it fits, how it is ranked
+  'tg.ad.why_by': ['这是广告，由“{b}”付费推广。', 'This is an ad, paid for by “{b}”.'],
+  'tg.ad.why_home_2': ['给你看是因为它符合你选的条件（这个城市圈、这个标签和你勾的筛选）。广告按推广人的出价和信息质量（写得全不全、执照核对过没有、看的人点不点）排，只从符合条件的房源里挑，不按你的个人资料投。',
+    'You see it because it fits what you chose (this city, this tab and your filters). Ads are ranked by what the advertiser bids and how good the listing is (how complete, whether the licence was checked, whether people tap it); they are picked only from homes that fit, and nothing about you is used.'],
+  'tg.ad.why_home_3': ['广告不超过两成（搜索时三成），同一个推广人一页最多一条，其他房源照“最新发布”排。',
+    'Ads are at most one in five (three in ten in a search), one per advertiser on a page; the other homes keep the newest-first order.'],
+  'tg.ad.why_home_4': ['“看过的人说”、核对标记和评价不能花钱买。', 'What viewers said, checked marks and reviews cannot be bought.'],
+  'tg.ad.why_yp_2': ['给你看是因为它在这个城市圈和分类里，也符合你选的条件。广告按推广人的出价和信息质量（资料全不全、推荐多不多、点的人多不多、离你多远）排，不按你的个人资料投。',
+    'You see it because it is in this city and category and fits what you chose. Ads are ranked by what the advertiser bids and how good the entry is (how complete, how many recommend it, whether people tap it, how far it is); nothing about you is used.'],
+  'tg.ad.why_yp_3': ['广告不超过两成（搜索时三成），同一个推广人一页最多一条，其他条目照“离我近”排。',
+    'Ads are at most one in five (three in ten in a search), one per advertiser on a page; the other entries keep their order by distance.'],
+  'tg.ad.why_yp_4': ['推荐、评论和“平台核实”不能花钱买。', 'Recommendations, comments and the platform\'s check cannot be bought.'],
 })
 
 // reporting an ad's card (§11, §18.6 point 2): what is wrong with it; the
@@ -52,10 +65,13 @@ extend({
   'tg.e.TG_REPORTED': ['你今天已经举报过这个广告了', 'You reported this ad today already'],
 })
 
-const props = defineProps<{ ad: { kind?: string; term?: string; token?: string } }>()
+const props = defineProps<{ ad: { kind?: string; term?: string; token?: string; by?: string } }>()
 const emit = defineEmits<{ (e: 'close'): void }>()
 const lines = computed(() => {
   const k = props.ad.kind
+  const by = t('tg.ad.why_by', { b: props.ad.by ?? '' })
+  if (k?.startsWith('homes_')) return [by, t('tg.ad.why_home_2'), t('tg.ad.why_home_3'), t('tg.ad.why_home_4')]
+  if (k === 'yp') return [by, t('tg.ad.why_yp_2'), t('tg.ad.why_yp_3'), t('tg.ad.why_yp_4')]
   if (k === 'search') return [t('tg.ad.why_search', { w: props.ad.term ?? '' }), t('tg.ad.why_2_search'), t('tg.ad.why_3_search'), t('tg.ad.why_4')]
   if (k === 'services') return [t('tg.ad.why_services'), t('tg.ad.why_2_services'), t('tg.ad.why_3_services'), t('tg.ad.why_4')]
   return [t('tg.ad.why_1'), t('tg.ad.why_2'), t('tg.ad.why_3'), t('tg.ad.why_4')]

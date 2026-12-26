@@ -17,6 +17,8 @@ import { catName, langNameYp, openText, whereText, ypError, ypIcon, ypReveal, yp
 import { copyText } from '../../voids'
 import { flush, postEvent } from '../../postStats'
 import { storePath } from '../../site'
+import { adOpened, vAdSeen } from '../../tgAd'
+import AdMark from '../mall/AdMark.vue'
 
 const props = defineProps<{ e: YpCard; still?: boolean; small?: boolean; n?: number; lit?: boolean }>()
 const route = useRoute(), router = useRouter()
@@ -25,6 +27,7 @@ const nums = ref<YpNumbers | null>(null), busy = ref(false), error = ref(''), co
 const langs = computed(() => props.e.langs.slice(0, 3))
 async function reveal() {
   if (props.still || busy.value) return
+  opened()
   if (props.e.kind === 'org') { void router.push(to.value); return }
   if (!customer.verified && !(await loadCustomer())) { void router.push(loginRoute(route.fullPath)); return }
   busy.value = true; error.value = ''
@@ -34,27 +37,32 @@ async function reveal() {
 // a store's 在线点单: its page in the mall, counted as gone in from the directory (HY14, HY47)
 function order() {
   if (props.still || !props.e.store) return
+  opened()
   if (props.e.post_id) { postEvent(props.e.post_id, 'enter'); flush() }
   void router.push(storePath(props.e.store))
 }
 // 咨询: its page, with the first message's sheet (or the conversation there is)
 async function askIt() {
   if (props.still) return
+  opened()
   const p = `${to.value}?ask=1`
   void router.push((customer.verified || (await loadCustomer())) ? p : loginRoute(p))
 }
+// an ad's line (docs/LISTING_ADS_DESIGN.md TG69, TG90): opening it sends its token back
+function opened() { if (props.e.ad && !props.still) adOpened(props.e.ad.token) }
 async function copy(n: string) { await copyText(n); copied.value = n; setTimeout(() => { if (copied.value === n) copied.value = '' }, 1500) }
 </script>
 
 <template>
-  <article class="ypi" :class="{ stale: e.stale, small, lit }" data-testid="yp-item" :data-code="e.code" :data-kind="e.kind">
-    <component :is="still ? 'span' : RouterLink" :to="still ? undefined : to" class="ypi-face" :style="e.photo ? {} : { background: ypTone(e.category) }" aria-hidden="true" tabindex="-1">
+  <article v-ad-seen="e.ad?.token" class="ypi" :class="{ stale: e.stale, small, lit }" data-testid="yp-item" :data-code="e.code" :data-kind="e.kind" :data-ad="e.ad ? '1' : undefined">
+    <component :is="still ? 'span' : RouterLink" :to="still ? undefined : to" class="ypi-face" :style="e.photo ? {} : { background: ypTone(e.category) }" aria-hidden="true" tabindex="-1" @click="opened">
       <img v-if="e.photo" :src="e.photo" alt="" loading="lazy" decoding="async" /><i v-else>{{ ypIcon(e.category) }}</i>
       <b v-if="n" class="ypi-no" data-testid="yp-item-no">{{ n }}</b>
     </component>
     <div class="ypi-bd">
       <div class="ypi-h">
-        <component :is="still ? 'b' : RouterLink" :to="still ? undefined : to" class="ypi-name" data-testid="yp-item-name">{{ e.name }}</component>
+        <component :is="still ? 'b' : RouterLink" :to="still ? undefined : to" class="ypi-name" data-testid="yp-item-name" @click="opened">{{ e.name }}</component>
+        <AdMark v-if="e.ad" :ad="e.ad" />
         <span v-if="e.kind === 'person'" class="yk">{{ t('yp.kind.person') }}</span>
         <span v-for="m in e.marks" :key="m" class="ymk" :class="'m-' + m" :data-mark="m">{{ m === 'phone' ? '✓ ' : '' }}{{ t('yp.mark.' + m) }}</span>
         <span v-if="e.unclaimed" class="yk dim" data-testid="yp-item-unclaimed">{{ t('yp.unclaimed') }}</span>

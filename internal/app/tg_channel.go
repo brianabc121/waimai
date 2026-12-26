@@ -678,12 +678,15 @@ func (a *App) StopTgChannelPlan(ctx context.Context, user *User, branchID int64,
 // TgCatRule is how a category of a channel may be promoted: ok, review
 // (推广先审), no, none (不出广告: not a business).
 type TgCatRule struct {
-	Channel    string     `json:"channel"`
-	CategoryID int64      `json:"category_id"`
-	Slug       string     `json:"slug,omitempty"`
-	Rule       string     `json:"rule"`
-	Note       string     `json:"note"`
-	UpdatedAt  *time.Time `json:"updated_at,omitempty"`
+	Channel    string `json:"channel"`
+	CategoryID int64  `json:"category_id"`
+	Slug       string `json:"slug,omitempty"`
+	ParentID   int64  `json:"parent_id,omitempty"`
+	// Names: the category's in each language, for the platform's page
+	Names     json.RawMessage `json:"names,omitempty"`
+	Rule      string          `json:"rule"`
+	Note      string          `json:"note"`
+	UpdatedAt *time.Time      `json:"updated_at,omitempty"`
 }
 
 var tgCatRuleKinds = []string{"ok", "review", "no", "none"}
@@ -720,11 +723,11 @@ func tgCatRuleOf(rules map[int64]string, cats map[int64]*YpCategory, id int64) s
 // AdminTgCatRules are the directory's categories with their rules.
 func (a *App) AdminTgCatRules(ctx context.Context) ([]TgCatRule, error) {
 	out := []TgCatRule{}
-	err := rowsEach(ctx, a.DB, `SELECT c.id, c.slug, COALESCE(r.rule, 'ok'), COALESCE(r.note, ''), r.updated_at FROM yp_categories c
-			LEFT JOIN tg_cat_rules r ON r.channel = 'yp' AND r.category_id = c.id
+	err := rowsEach(ctx, a.DB, `SELECT c.id, c.slug, COALESCE(c.parent_id, 0), c.names, COALESCE(r.rule, 'ok'), COALESCE(r.note, ''), r.updated_at
+			FROM yp_categories c LEFT JOIN tg_cat_rules r ON r.channel = 'yp' AND r.category_id = c.id
 		ORDER BY COALESCE(c.parent_id, c.id), c.parent_id IS NOT NULL, c.sort, c.id`, nil, func(r pgx.Rows) error {
 		x := TgCatRule{Channel: tgChYp}
-		if err := r.Scan(&x.CategoryID, &x.Slug, &x.Rule, &x.Note, &x.UpdatedAt); err != nil {
+		if err := r.Scan(&x.CategoryID, &x.Slug, &x.ParentID, &x.Names, &x.Rule, &x.Note, &x.UpdatedAt); err != nil {
 			return err
 		}
 		out = append(out, x)

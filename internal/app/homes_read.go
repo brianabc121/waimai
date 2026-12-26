@@ -362,7 +362,10 @@ type HouseQuery struct {
 type HousePage struct {
 	Homes []*HouseCard `json:"homes"`
 	More  bool         `json:"more"`
-	Total int          `json:"total"`
+	// Next: where the next page starts; an ad from further down makes a
+	// page one card longer, so it is not where the page ends (TG66)
+	Next  int `json:"next"`
+	Total int `json:"total"`
 	// Mode: open, view or off where the reader is
 	Mode     string `json:"mode"`
 	Currency string `json:"currency,omitempty"`
@@ -524,7 +527,7 @@ func (a *App) Houses(ctx context.Context, q HouseQuery) (*HousePage, error) {
 	if q.Offset < len(list) {
 		end := min(q.Offset+housePageSize, len(list))
 		out.Homes = list[q.Offset:end]
-		out.More = end < len(list)
+		out.More, out.Next = end < len(list), end
 		// ads by the default order, in the circle only (TG63, TG64)
 		if q.Ads && (q.Sort == "" || q.Sort == "new") && !q.Far {
 			if out.Homes, err = a.houseAds(ctx, city.Country, deal, q, list[q.Offset:], end-q.Offset); err != nil {
