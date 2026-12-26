@@ -2,6 +2,7 @@ package httpapi_test
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"strings"
 	"testing"
@@ -121,6 +122,108 @@ func TestHelperPrefs(t *testing.T) {
 	cust.want(200, "", "POST", "/customer/close", map[string]any{"confirm": "注销"})
 	var left int
 	if err := a.DB.QueryRow(ctx, `SELECT count(*) FROM helper_prefs WHERE account_kind='customer' AND account_id=$1`, custID).Scan(&left); err != nil || left != 0 {
+		t.Fatalf("closed: %d rows, %v", left, err)
+	}
+}
+
+// TestHelperTips: the hippo's tips (docs/HELPER_DESIGN.md §12): the catalog
+// brings a side's tips and limits; a person's heard tips and day count are
+// kept (ZS44, ZS45); three in a row nobody heard is a week of quiet, and
+// 想听提示点这里 ends it (ZS46); the hello and 偶尔 / 多一点 / 安静 (ZS49, ZS50);
+// the facts a tip may ask; the platform's limits.
+func TestHelperTips(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	anon, admin := newClient(t), adminClient(t)
+	keepIntegrations(t)
+	out := anon.want(200, "", "GET", "/help/catalog?side=merchant", nil)
+	tips, _ := out["tips"].([]any)
+	lim, _ := out["tip_limits"].(map[string]any)
+	if len(tips) < 10 || lim["on"] != true || lim["idle"] != 30.0 || lim["gap"] != 5.0 || lim["day"] != 5.0 {
+		t.Fatalf("merchant tips: %d, %v", len(tips), lim)
+	}
+	if texts := out["texts"].(map[string]any); texts["fh.tip.m.import"] == nil || texts["rp.nav"] == nil {
+		t.Fatal("the tips' texts, and the buttons they name, come with the catalog")
+	}
+	if lim := anon.want(200, "", "GET", "/help/catalog?side=work", nil)["tip_limits"].(map[string]any); lim["idle"] != 45.0 || lim["day"] != 2.0 {
+		t.Fatalf("work limits: %v", lim)
+	}
+	admin.want(422, "VALIDATION", "PUT", "/admin/settings", map[string]any{"values": map[string]string{"HELPER_TIP_LIMITS": "idle:5"}})
+	admin.want(422, "VALIDATION", "PUT", "/admin/settings", map[string]any{"values": map[string]string{"HELPER_TIP_LIMITS": "nap:1,2,3"}})
+	admin.want(422, "VALIDATION", "PUT", "/admin/settings", map[string]any{"values": map[string]string{"HELPER_TIPS_ON": "maybe"}})
+	admin.want(200, "", "PUT", "/admin/settings", map[string]any{"values": map[string]string{"HELPER_TIP_LIMITS": "idle:4,6,8 gap:0,0.5,1", "HELPER_TIPS_ON": "false"}})
+	if lim := anon.want(200, "", "GET", "/help/catalog?side=customer", nil)["tip_limits"].(map[string]any); lim["on"] != false || lim["idle"] != 4.0 || lim["gap"] != 0.0 || lim["day"] != 3.0 {
+		t.Fatalf("set by the platform: %v", lim)
+	}
+	admin.want(200, "", "PUT", "/admin/settings", map[string]any{"values": map[string]string{"HELPER_TIP_LIMITS": "", "HELPER_TIPS_ON": ""}})
+
+	cust := verifiedCustomer(t)
+	p := cust.want(200, "", "GET", "/customer/helper", nil)
+	if p["tips"] != "" || p["intro_done"] != false || p["tips_today"] != 0.0 || len(p["seen"].(map[string]any)) != 0 || p["facts"] == nil {
+		t.Fatalf("never heard one: %v", p)
+	}
+	if facts := p["facts"].([]any); len(facts) != 0 {
+		t.Fatalf("no orders yet: %v", facts)
+	}
+	day := time.Now().Format("2006-01-02")
+	cust.want(422, "VALIDATION", "POST", "/customer/helper/tips", map[string]any{"tip": "t.c.nothing", "outcome": "shown", "day": day})
+	cust.want(422, "VALIDATION", "POST", "/customer/helper/tips", map[string]any{"tip": "t.c.any.ask", "outcome": "loved", "day": day})
+	cust.want(422, "VALIDATION", "POST", "/customer/helper/tips", map[string]any{"tip": "t.c.any.ask", "outcome": "shown", "day": "2020-01-01"})
+	p = cust.want(200, "", "POST", "/customer/helper/tips", map[string]any{"tip": "t.c.any.ask", "outcome": "shown", "day": day})
+	seen := p["seen"].(map[string]any)["t.c.any.ask"].(map[string]any)
+	if p["tips_today"] != 1.0 || p["tips_day"] != day || p["last_tip_at"] == nil || seen["shown"] != 1.0 || seen["outcome"] != "" {
+		t.Fatalf("one heard: %v", p)
+	}
+	p = cust.want(200, "", "POST", "/customer/helper/tips", map[string]any{"tip": "t.c.any.ask", "outcome": "ok", "day": day})
+	if p["seen"].(map[string]any)["t.c.any.ask"].(map[string]any)["outcome"] != "ok" || p["ignored_run"] != 0.0 {
+		t.Fatalf("知道了: %v", p)
+	}
+	// three in a row nobody heard: quiet for a week
+	for i, tip := range []string{"t.c.home.place", "t.c.me.push", "t.c.privacy.dm"} {
+		cust.want(200, "", "POST", "/customer/helper/tips", map[string]any{"tip": tip, "outcome": "shown", "day": day})
+		p = cust.want(200, "", "POST", "/customer/helper/tips", map[string]any{"tip": tip, "outcome": "ignored", "day": day})
+		if i < 2 && (p["ignored_run"] != float64(i+1) || p["quiet_until"] != nil) {
+			t.Fatalf("ignored %d: %v", i+1, p)
+		}
+	}
+	q, _ := time.Parse(time.RFC3339Nano, p["quiet_until"].(string))
+	if p["ignored_run"] != 0.0 || q.Before(time.Now().Add(6*24*time.Hour)) || p["tips_today"] != 4.0 {
+		t.Fatalf("a week of quiet: %v", p)
+	}
+	if s := p["seen"].(map[string]any)["t.c.privacy.dm"].(map[string]any); s["ignored"] != 1.0 || s["outcome"] != "ignored" {
+		t.Fatalf("ignored once: %v", s)
+	}
+	p = cust.want(200, "", "PUT", "/customer/helper", map[string]any{"clear_quiet": true, "tips": "more", "intro_done": true})
+	if p["quiet_until"] != nil || p["tips"] != "more" || p["intro_done"] != true || p["tips_today"] != 4.0 {
+		t.Fatalf("想听提示点这里: %v", p)
+	}
+	cust.want(422, "VALIDATION", "PUT", "/customer/helper", map[string]any{"tips": "loud"})
+	if p := cust.want(200, "", "PUT", "/customer/helper", map[string]any{"tips": "some"}); p["tips"] != "" {
+		t.Fatalf("偶尔 is the default: %v", p)
+	}
+
+	// the staff's, and a store's facts
+	owner := login(t, f.owner)
+	if p := owner.want(200, "", "POST", "/help/tips", map[string]any{"tip": "t.m.menu.import", "outcome": "never", "day": day}); p["seen"].(map[string]any)["t.m.menu.import"].(map[string]any)["outcome"] != "never" {
+		t.Fatalf("staff: %v", p)
+	}
+	base := fmt.Sprintf("/merchant/branches/%d/help/facts", f.branchID)
+	if facts := owner.want(200, "", "GET", base, nil)["facts"].([]any); len(facts) != 0 {
+		t.Fatalf("no import yet: %v", facts)
+	}
+	if _, err := a.DB.Exec(ctx, `INSERT INTO menu_imports (branch_id, filename) VALUES ($1, 'x.xlsx')`, f.branchID); err != nil {
+		t.Fatal(err)
+	}
+	if facts := owner.want(200, "", "GET", base, nil)["facts"].([]any); len(facts) != 1 || facts[0] != "used:menu_import" {
+		t.Fatalf("imported: %v", facts)
+	}
+	newClient(t).want(401, "UNAUTHENTICATED", "GET", base, nil)
+
+	// closing the account takes the tips heard too
+	custID := int64(cust.want(200, "", "GET", "/customer/me", nil)["id"].(float64))
+	cust.want(200, "", "POST", "/customer/close", map[string]any{"confirm": "注销"})
+	var left int
+	if err := a.DB.QueryRow(ctx, `SELECT count(*) FROM helper_tip_seen WHERE account_kind='customer' AND account_id=$1`, custID).Scan(&left); err != nil || left != 0 {
 		t.Fatalf("closed: %d rows, %v", left, err)
 	}
 }

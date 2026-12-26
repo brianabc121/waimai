@@ -129,6 +129,29 @@ func WebCheck(web string) []string {
 			}
 		}
 	}
+	// 3b. the pages the hippo's tips are said on (§11.3 item 7), and the pages
+	// it says nothing on (web/src/help/quiet.ts, ZS40)
+	for id, sp := range tipPages() {
+		if !known[sp[1]] && !matchesRoute(routes, sp[1]) {
+			add("%s: page %s is not a page of the router", id, sp[1])
+		}
+	}
+	if q, err := os.ReadFile(filepath.Join(src, "help", "quiet.ts")); err != nil {
+		add("help/quiet.ts: %v", err)
+	} else {
+		ps := quietRe.FindAllStringSubmatch(string(q), -1)
+		if len(ps) == 0 {
+			add("help/quiet.ts: no QUIET pages found")
+		}
+		for _, m := range ps {
+			for _, p := range strings.Split(m[1], ",") {
+				p = strings.Trim(strings.TrimSpace(p), "'")
+				if p != "" && !known[p] {
+					add("help/quiet.ts: %s is not a route of the router", p)
+				}
+			}
+		}
+	}
 	// 4. the opening guide's tips are how-tos of the merchant side (web/src/guide.ts)
 	if g, err := os.ReadFile(filepath.Join(src, "guide.ts")); err != nil {
 		add("guide.ts: %v", err)
@@ -168,6 +191,9 @@ func WebCheck(web string) []string {
 	sort.Strings(bad)
 	return bad
 }
+
+// quietRe: the routes of web/src/help/quiet.ts's QUIET = [ ... ]
+var quietRe = regexp.MustCompile(`(?s)export const QUIET = \[(.*?)\]`)
 
 // guideSetRe: a set of web/src/guide.ts's TIPS, { page: 'map', entry: 'm.h.zone_draw', from: 1, say: { 'set-save': 'gt.set.save' } }
 var (

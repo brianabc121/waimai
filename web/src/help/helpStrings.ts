@@ -66,4 +66,17 @@ extend({
   'fh.me.hint': ['右下角那个按钮，问它功能、按钮在哪，还能带你过去。', 'The button at the bottom right: ask it where things are and it takes you there.'],
   'fh.me.search': ['搜一搜：想做什么？', 'Search: what do you want to do?'],
   'fh.desk': ['功能助手', 'Feature helper'],
+  // the hippo's tips (§12): the bubble, its hello, the ⋯ menu's 提示
+  'fh.b.ok': ['知道了', 'Got it'],
+  'fh.b.never': ['这条别再说', 'Don’t say this again'],
+  'fh.b.said': ['小河马说：', 'The hippo says: '],
+  'fh.b.aria': ['小河马的提示', 'A tip from the hippo'],
+  'fh.intro': ['我是小河马。你停下来的时候，我偶尔提醒一句有用的。', 'I’m the little hippo. When you pause, I’ll now and then mention something useful.'],
+  'fh.intro.ok': ['好的', 'OK'],
+  'fh.intro.quiet': ['安静点', 'Keep quiet'],
+  'fh.m.tips': ['提示', 'Tips'],
+  'fh.m.tips_some': ['偶尔', 'Now and then'],
+  'fh.m.tips_more': ['多一点', 'More often'],
+  'fh.m.tips_quiet': ['安静', 'Quiet'],
+  'fh.quiet_line': ['小河马最近很安静，想听提示点这里', 'The hippo has been quiet lately. Tap here to hear tips again'],
 })

@@ -1,6 +1,8 @@
 package httpapi
 
 import (
+	"crypto/sha256"
+	"encoding/json"
 	"fmt"
 	"net/http"
 
@@ -22,6 +24,11 @@ func (s *Server) helperRoutes(api, auth *gin.RouterGroup) {
 	api.PUT("/customer/helper", w, s.customerSaveHelper)
 	auth.GET("/help/me", s.staffHelper)
 	auth.PUT("/help/me", s.staffSaveHelper)
+	// the hippo's tips (§12): what was heard and how it ended; the facts a
+	// store's tips ask about
+	api.POST("/customer/helper/tips", w, s.customerTipSeen)
+	auth.POST("/help/tips", s.staffTipSeen)
+	auth.GET("/merchant/branches/:bid/help/facts", s.withBranch(pAny, s.storeTipFacts))
 }
 
 // helperCatalog: a side's catalog with the platform's switches. It changes
@@ -35,22 +42,41 @@ func (s *Server) helperCatalog(c *gin.Context) {
 		return
 	}
 	sw := s.App.HelperSwitchesFor(side)
-	etag := fmt.Sprintf(`W/"%s-%t-%s"`, version, sw.On, sw.Look)
+	tips, _ := json.Marshal(sw.Tips)
+	th := sha256.Sum256(tips)
+	etag := fmt.Sprintf(`W/"%s-%t-%s-%x"`, version, sw.On, sw.Look, th[:4])
 	c.Header("ETag", etag)
 	c.Header("Cache-Control", "no-cache")
 	if c.GetHeader("If-None-Match") == etag {
 		c.Status(http.StatusNotModified)
 		return
 	}
-	head := fmt.Sprintf(`{"on":%t,"look":%q,`, sw.On, sw.Look)
+	head := fmt.Sprintf(`{"on":%t,"look":%q,"tip_limits":%s,`, sw.On, sw.Look, tips)
 	c.Data(http.StatusOK, "application/json; charset=utf-8", append([]byte(head), b[1:]...))
 }
 
+// customerHelper: a customer's choices, and what their tips may ask of the
+// server (has:orders)
 func (s *Server) customerHelper(c *gin.Context) {
 	if cu, ok := s.me(c); ok {
 		out, err := s.App.HelperPrefsOf(c, "customer", cu.ID)
+		if err != nil {
+			fail(c, err)
+			return
+		}
+		out.Facts, err = s.App.CustomerTipFacts(c, cu.ID)
 		reply(c, out, err)
 	}
+}
+
+func (s *Server) customerTipSeen(c *gin.Context) {
+	cu, ok := s.me(c)
+	var in app.TipSeenIn
+	if !ok || !bind(c, &in) {
+		return
+	}
+	out, err := s.App.HelperTipSeen(c, "customer", cu.ID, in)
+	reply(c, out, err)
 }
 
 func (s *Server) customerSaveHelper(c *gin.Context) {
@@ -86,4 +112,20 @@ func (s *Server) staffSaveHelper(c *gin.Context) {
 	}
 	out, err := s.App.SaveHelperPrefs(c, staffKind(u), u.ID, in)
 	reply(c, out, err)
+}
+
+func (s *Server) staffTipSeen(c *gin.Context) {
+	u := currentUser(c)
+	var in app.TipSeenIn
+	if !bind(c, &in) {
+		return
+	}
+	out, err := s.App.HelperTipSeen(c, staffKind(u), u.ID, in)
+	reply(c, out, err)
+}
+
+// storeTipFacts: what a store's tips may ask of the server (used:menu_import).
+func (s *Server) storeTipFacts(c *gin.Context, bid int64) {
+	facts, err := s.App.StoreTipFacts(c, bid)
+	reply(c, gin.H{"facts": facts}, err)
 }

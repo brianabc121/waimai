@@ -171,8 +171,12 @@ type Config struct {
 	// (true/false, on when empty) and what a person who did not choose sees
 	// (pet or plain, pet when empty).
 	HelperCustomerOn, HelperMerchantOn, HelperWorkOn, HelperAdminOn, HelperLook string
-	AssistantDailyCases, AssistantDailyTokens                                   string
-	AssistantMonthlyTokens, AssistantMaxTurns                                   string
+	// the hippo's tips (§12): on when empty; how long a stop is, the minutes
+	// between two and how many a day, for customers, the back office and the
+	// workbench ("idle:20,30,45 gap:3,5,10 day:3,5,2" when empty)
+	HelperTipsOn, HelperTipLimits             string
+	AssistantDailyCases, AssistantDailyTokens string
+	AssistantMonthlyTokens, AssistantMaxTurns string
 	// AssistantLearnOn: the assistant learns from the staff (true/false, on
 	// when empty; docs/MESSAGE_ASSISTANT_V2_DESIGN.md §7).
 	AssistantLearnOn string
@@ -333,6 +337,8 @@ func Load() Config {
 		HelperWorkOn:            env("HELPER_WORK_ON", ""),
 		HelperAdminOn:           env("HELPER_ADMIN_ON", ""),
 		HelperLook:              env("HELPER_LOOK", ""),
+		HelperTipsOn:            env("HELPER_TIPS_ON", ""),
+		HelperTipLimits:         env("HELPER_TIP_LIMITS", ""),
 		TurnstileSiteKey:        env("TURNSTILE_SITE_KEY", ""),
 		TurnstileSecretKey:      env("TURNSTILE_SECRET_KEY", ""),
 		SupportAssistantOn:      env("SUPPORT_ASSISTANT_ON", ""),

@@ -5,12 +5,12 @@
 // 看看在哪, or why the person cannot use it (ZS19). A sheet from the bottom
 // on a phone, a window at the corner on a computer that leaves the page usable.
 import './helpStrings'
-import { computed, nextTick, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { shown, t } from '../i18n'
 import { type Entry, pathOf, stepWords, titleOf, txt } from './catalog'
 import './catalogStrings'
-import { closePanel, forget, helper, look, recent, remember, setLook, shared } from './helper'
+import { closePanel, forget, helper, look, recent, remember, resting, said, setLook, setTips, shared, unquiet } from './helper'
 import { reach, type Reach } from './reach'
 import { groupOf, onPage, search, type Group } from './search'
 import { showWhere, takeMe } from './walk'
@@ -108,6 +108,12 @@ const rtl = () => document.documentElement.dir === 'rtl'
 const onLeft = computed(() => (helper.prefs.side || (rtl() ? 'left' : 'right')) === 'left')
 
 onMounted(() => { void nextTick(() => box.value?.focus()) })
+// what the hippo said, on top when its bubble opened the panel (ZS48)
+const saidEntry = computed(() => said.go ? cat.value?.entries.find(e => e.id === said.go) ?? null : null)
+onBeforeUnmount(() => { said.text = ''; said.go = '' })
+// 提示：偶尔 / 多一点 / 安静 (ZS50)
+const TIPS = [['', 'fh.m.tips_some'], ['more', 'fh.m.tips_more'], ['quiet', 'fh.m.tips_quiet']] as const
+const tipsOn = computed(() => !!cat.value?.tip_limits?.on && !!cat.value?.tips?.length)
 watch(() => helper.query, v => { if (v) { q.value = v; open.value = null } })
 </script>
 
@@ -123,6 +129,11 @@ watch(() => helper.query, v => { if (v) { q.value = v; open.value = null } })
           <button v-else type="button" role="menuitem" @click="emit('move', 'right'); menu = false">{{ t('fh.m.right') }}</button>
           <button v-if="!shared()" type="button" role="menuitem" @click="clearAll">{{ t('fh.m.clear') }}</button>
           <button type="button" role="menuitem" data-testid="helper-look" @click="setLook(look() === 'pet' ? 'plain' : 'pet'); menu = false">{{ t(look() === 'pet' ? 'fh.m.plain' : 'fh.m.pet') }}</button>
+          <div v-if="tipsOn" class="fh-tipsrow" role="group" :aria-label="t('fh.m.tips')">
+            <span class="muted">{{ t('fh.m.tips') }}</span>
+            <button v-for="[v, k] in TIPS" :key="v" type="button" role="menuitemradio" :aria-checked="helper.prefs.tips === v" :class="{ on: helper.prefs.tips === v }"
+              :data-testid="'helper-tips-' + (v || 'some')" @click="setTips(v)">{{ t(k) }}</button>
+          </div>
           <button type="button" role="menuitem" class="bad" data-testid="helper-off" @click="menu = false; emit('close-ask')">{{ t('fh.m.off') }}</button>
         </div>
       </div>
@@ -175,6 +186,11 @@ watch(() => helper.query, v => { if (v) { q.value = v; open.value = null } })
 
       <!-- before typing -->
       <template v-else>
+        <div v-if="said.text" class="fh-said" data-testid="helper-said">
+          <p><b>{{ t('fh.b.said') }}</b>{{ said.text }}</p>
+          <button v-if="saidEntry" type="button" class="fh-hit" @click="pick(saidEntry)"><span class="fh-t">{{ titleOf(cat, saidEntry) }}</span></button>
+        </div>
+        <button v-if="tipsOn && resting()" type="button" class="fh-quietline" data-testid="helper-unquiet" @click="unquiet()">{{ t('fh.quiet_line') }}</button>
         <section v-if="here.length" class="fh-group">
           <h4>{{ t('fh.on_page') }}</h4>
           <button v-for="e in here" :key="e.id" type="button" class="fh-hit" :class="{ off: !usable(e) }" @click="pick(e)"><span class="fh-t">{{ titleOf(cat, e) }}</span></button>
@@ -210,6 +226,13 @@ watch(() => helper.query, v => { if (v) { q.value = v; open.value = null } })
 .fh-menu button { text-align: start; background: none; border: 0; padding: 9px 10px; border-radius: 8px; font-size: 14px; cursor: pointer; color: inherit; }
 .fh-menu button:hover { background: #f6ead9; }
 .fh-menu .bad { color: #b3261e; }
+.fh-tipsrow { display: flex; align-items: center; gap: 4px; padding: 6px 10px; flex-wrap: wrap; font-size: 13px; }
+.fh-tipsrow button { padding: 4px 8px; border: 1px solid #ecd9bf; border-radius: 12px; font-size: 13px; }
+.fh-tipsrow button.on { background: #a02c20; border-color: #a02c20; color: #fff; }
+.fh-said { background: #fff6e3; border: 1px solid #f0d9a8; border-radius: 12px; padding: 10px 12px; margin-bottom: 10px; }
+.fh-said p { margin: 0 0 6px; font-size: 14px; }
+.fh-quietline { display: block; width: 100%; text-align: start; background: #f8f1e7; border: 1px dashed #e0c9a6; border-radius: 10px; padding: 8px 12px;
+  color: #6b4a3a; font-size: 13px; margin-bottom: 10px; cursor: pointer; }
 .fh-search { padding: 10px 14px 4px; }
 .fh-search input { width: 100%; box-sizing: border-box; border: 1.5px solid #e2c9a6; border-radius: 10px; padding: 10px 12px; font-size: 15px; background: #fff; }
 .fh-search input:focus { outline: none; border-color: #a02c20; }

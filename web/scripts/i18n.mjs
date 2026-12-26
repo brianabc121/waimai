@@ -116,6 +116,11 @@ export function helpTexts() {
       for (const x of [e.say, e.note]) if (typeof x === 'string') keys.add(x)
     }
   }
+  // what the hippo says (internal/help/tips, docs/HELPER_DESIGN.md §12.5)
+  const tips = join(root, '../../internal/help/tips')
+  for (const n of readdirSync(tips).filter(n => n.endsWith('.json')).sort()) {
+    for (const tip of JSON.parse(readFileSync(join(tips, n), 'utf8')).tips) keys.add(tip.text)
+  }
   // and the texts those name: {@mx.restore}, {@settings>stations} (src/help/catalog.ts fill)
   for (const k of keys) for (const m of String(src[k]?.zh ?? '').matchAll(/\{@([\w.>-]+)\}/g)) for (const r of m[1].split('>')) keys.add(r)
   const tr = Object.fromEntries(LANGS.map(l => [l, JSON.parse(readFileSync(join(root, 'locales', l + '.json'), 'utf8'))]))
