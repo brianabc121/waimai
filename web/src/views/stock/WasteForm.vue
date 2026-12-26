@@ -63,6 +63,9 @@ let sentAs = ''
 // the lines came written (临期和过期), not from the cells
 const pre = ref<WastePrefill | null>(props.prefill ?? null)
 
+// the reason of a template used before the reasons were read: it was dropped,
+// and the page said no reason was picked; now it is picked once they are
+let laterReason = 0
 onMounted(async () => {
   try {
     const [r, p] = await Promise.all([get<{ reasons: WasteReason[] }>(`${props.base}/stock/waste-reasons`),
@@ -70,6 +73,7 @@ onMounted(async () => {
     reasons.value = r.reasons; products.value = p.products
     const want = props.prefill?.reason
     if (want) f.reason_id = r.reasons.find(x => x.code === want)?.id ?? 0
+    else if (laterReason && !f.reason_id && r.reasons.some(x => x.id === laterReason)) f.reason_id = laterReason
   } catch (e) { error.value = stockError(e) }
 })
 const itemOf = (id: number) => props.items.find(x => x.id === id)
@@ -217,7 +221,8 @@ const tplKeeper = computed(() => !props.work && can('inventory.manage'))
 function useFill(x: TemplateFill, tpl: StockTemplate | null) {
   if (f.lines.some(l => l.stock_item_id) && !confirm(t('kc.tp.replace'))) return
   mode.value = 'stock'
-  if (x.reason_id && reasons.value.some(r => r.id === x.reason_id)) f.reason_id = x.reason_id
+  if (!reasons.value.length) laterReason = x.reason_id ?? 0
+  else if (x.reason_id && reasons.value.some(r => r.id === x.reason_id)) f.reason_id = x.reason_id
   const on = x.lines.filter(l => !l.off && itemOf(l.stock_item_id)).slice(0, MAX)
   f.lines = on.map(l => ({ stock_item_id: l.stock_item_id, unit_id: l.unit_id ?? 0, qty: fillQty(l), tpl: true }))
   if (!f.lines.length) f.lines.push(blank())
@@ -313,7 +318,7 @@ function again(p: WastePrefill | null = null) {
   pre.value = p; doneW.value = null; error.value = ''; notice.value = moreText(p); preview.value = null
   mode.value = 'stock'; active.value = -1; used.value = null; bar.value = !p; keepTpl.value = false
   f.lines = p?.lines.length ? p.lines.map(l => ({ stock_item_id: l.stock_item_id, unit_id: 0, qty: qtyNum(l.qty), batch_id: l.batch_id, expires_on: l.expires_on })) : [blank()]
-  f.item_id = 0; f.choices = []; f.portions = '1'; f.note = ''; photos.value = []
+  f.item_id = 0; f.choices = []; f.portions = '1'; f.note = ''; photos.value = []; laterReason = 0
   f.reason_id = p?.reason ? reasons.value.find(x => x.code === p.reason)?.id ?? 0 : 0
   key = newKey()
 }

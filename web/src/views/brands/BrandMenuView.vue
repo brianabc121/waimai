@@ -57,10 +57,14 @@ function fill(m: Menu) {
   // the brand's order first, then the rest of the store's dishes
   order.value = [...m.items.map(i => i.item_id).filter(i => rows[i]), ...dishes.value.map(d => d.id).filter(i => !picked.has(i))]
 }
+// ready: this brand's menu is read. Saved before that, the form said "sells
+// what the store sells", and the brand lost its own goods and prices.
+const ready = ref(false)
 async function load() {
   try {
     lib.value = (await get<{ categories: Category[] }>(`${base}/menu`)).categories
     fill(await get<Menu>(`${base}/brands/${id}/menu`))
+    ready.value = true
   } catch (e) { error.value = (e as Error).message }
 }
 onMounted(load)
@@ -156,7 +160,8 @@ function priceErr(e: unknown): string {
       <span>{{ t('ls.bm.st.hq', { at: hqAt ? whenText(hqAt) : '—' }) }}</span>
       <span>{{ localOK ? t('ls.bm.st.local') : t('ls.bm.st.local_off') }}</span>
     </div>
-    <section v-if="!hqMenu" class="ox-panel stack">
+    <p v-if="!ready && !error" class="muted">{{ t('loading') }}</p>
+    <section v-if="ready && !hqMenu" class="ox-panel stack">
       <label class="check"><input v-model="own" type="checkbox" data-testid="bm-own" /><b>{{ t('bm.own') }}</b></label>
       <p class="muted small" style="margin:0">{{ own ? t('bm.own_hint') : t('bm.store_hint') }}</p>
       <div v-if="own" class="row wrap" style="gap:8px">
@@ -215,7 +220,7 @@ function priceErr(e: unknown): string {
       </section>
     </template>
 
-    <div class="row" style="justify-content:flex-end"><button class="btn primary" :disabled="busy" data-testid="bm-save" @click="save">{{ t('save') }}</button></div>
+    <div v-if="ready" class="row" style="justify-content:flex-end"><button class="btn primary" :disabled="busy" data-testid="bm-save" @click="save">{{ t('save') }}</button></div>
 
     <template v-if="pic">
       <div class="sheet-mask" @click="pic = 0"></div>

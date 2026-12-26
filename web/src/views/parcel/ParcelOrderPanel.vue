@@ -8,7 +8,7 @@
 // receiver's ID read apart (§8.4), the claim (§5.7).
 import OrderNoLine from '../OrderNoLine.vue'
 import { computed, ref, watch } from 'vue'
-import { get, post, put, upload } from '../../api'
+import { ApiError, get, post, put, upload } from '../../api'
 import { money, pick, t, whenText } from '../../i18n'
 import { shopPhone } from '../../phoneText'
 import { shrink } from '../../photo'
@@ -74,7 +74,12 @@ async function act(path: string, body: unknown = {}, done = t('jy.o.saved')) {
     emit('changed', got)
     if (id === props.id) { took(got); notice.value = done }
     return true
-  } catch (e) { if (id === props.id) error.value = (e as Error).message; return false } finally { busy.value = false }
+  } catch (e) {
+    // read again, or the next try goes out with the old version too
+    if (e instanceof ApiError && e.code === 'VERSION_CONFLICT') { await load(); if (id === props.id && !error.value) error.value = t('conflict') }
+    else if (id === props.id) error.value = (e as Error).message
+    return false
+  } finally { busy.value = false }
 }
 
 // ---- packing: the boxes, and the extras done ----
