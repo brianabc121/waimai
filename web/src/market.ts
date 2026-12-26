@@ -45,7 +45,7 @@ export interface SavedListing { id: number; status: string; flags: string[] }
 export interface MyListing extends ListingCard { status: string; flags: string[]; views: number; deals: number; unread: number; expires_at: string }
 export interface ListingPin { id: number; title: string; price: number; currency: string; free: boolean; phase: string; cover?: ListingPhoto; gone?: boolean; sold_to_me?: boolean }
 // a conversation of a home is one of these too (docs/HOMES_DESIGN.md FY33): kind house, house its pin
-export interface HousePin { code: string; deal: 'rent' | 'sale'; kind: string; title: string; price: number; currency: string; phase: string; cover?: ListingPhoto; gone?: boolean }
+export interface HousePin { code: string; deal: 'rent' | 'sale' | 'biz'; kind: string; title: string; price: number; currency: string; phase: string; cover?: ListingPhoto; gone?: boolean }
 export interface ListingDealView extends DealView { side: 'buyer' | 'seller'; listing: ListingPin; house?: HousePin; other: PostFace; review?: DealReview; buyer?: BuyerRecord }
 export interface DealRow {
   id: number; side: 'buyer' | 'seller'; listing: ListingPin; kind?: 'listing' | 'house'; house?: HousePin; other: PostFace; last_text: string; last_sender: string; last_at: string

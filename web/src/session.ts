@@ -95,10 +95,10 @@ export function hqOfStore(): HQRole | null {
 }
 // Opening the head office, or one of its stores from there: a full load, so
 // every page starts on it (as choosing a store does).
-export function openHQ(mid: number) {
+export function openHQ(mid: number, path = '/hq') {
   localStorage.setItem(HQ_KEY, String(mid))
   localStorage.setItem('pick_last', 'hq:' + mid)
-  location.href = '/hq'
+  location.href = path
 }
 export function enterStore(r: BranchRole, path?: string) {
   setBranch(r.branch_id)

@@ -922,6 +922,11 @@ func (a *App) writeHouse(ctx context.Context, by houseBy, code string, in HouseI
 				if _, err := tx.Exec(ctx, `INSERT INTO house_prices (house_id, price, currency) VALUES ($1, $2, $3)`, old.id, in.Price, currency); err != nil {
 					return err
 				}
+				if cut && status == "published" {
+					if err := houseCheaper(ctx, tx, old.id, code, in.Title, currency, old.price, in.Price); err != nil {
+						return err
+					}
+				}
 			}
 		}
 		out.ID, out.Code, out.Status, out.Flags = old.id, code, status, chk.flags

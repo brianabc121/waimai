@@ -82,6 +82,7 @@ group-run-plaza.cjs  拼单发到广场: the store posts its run from the share 
 helper.cjs  The feature helper: the hippo above the bottom tabs, search, why not, 带我去 and 看看在哪, put away and on again, Ctrl K, a desk's "?", the platform's switch
 quiet-tabs.cjs  看不见的标签页少刷新：顾客页只问一次是谁登录；订单台打开时订单、骑手、左侧数字各读一次；左侧数字一个请求，20 秒问消息、1 分钟问其他；切到后台后新订单照样响、别的不再读，切回来马上全部刷新
 settings-early.cjs  设置页在慢网络下：门店原来的设置没读出来以前，没有可填的表格和“保存”，读出来以后显示原来的（商家会员的价格说明、班次、门店和总部的品牌商品目录、带教人、集运设置、技师级别）；班次读不出来时说明并可以重试；品牌商品目录读出来马上保存，商品和品牌价都在
+ops_api.cjs  平台运营接口第一批：后台建运营密钥（再输密码、只显示一次），脚本建运营号、在顾客动态下评论；顾客看到紫色“平台运营”小标和主页说明；冷启动页改成只在主页和资料卡显示；顾客关掉隐私开关后评论被拒；记录、紧急开关、作废密钥
 
 [2]
 rates.cjs  汇率: the platform reads the rates now, a phone with no place, one pair's chart, table and converting, another country, my own list, a computer's two columns, a currency's note; sharing with a QR code, the server's first screen for search engines, the ways in from the mall, the news, Me and the forwarder's settings, 数字不对？ with the number written into the support chat
@@ -169,7 +170,9 @@ tg.cjs  推广金 第一批: the owner tops up the ads credit on 市场营销 �
 tg_ads.cjs  竞价推广 第二批: the platform turns ads on and the Philippines (a higher floor tomorrow refused); 金黄鸡排's owner starts a campaign (below the floor refused) and the overview says the credit cannot pay a click until ₱100.00 is written in; a customer at the Makati spot sees it second, marked 广告 ⓘ with why; the first open is charged the floor, the second not (the same customer); the owner reads both with the sum and the reason; the platform gives the click back and pauses the campaign with why, then resumes; the campaign and the switch off again
 tg_search.cjs  Search words: 金黄鸡排 buys “鸡” (usable), “宵夜” (the platform lets it go) and “最便宜” (kept off), first in the search for “鸡” marked 广告, charged the search floor, the rules tab
 tg_care.cjs  竞价推广 第三批下: a customer reports the ad (again the same day refused) and opens it; the owner appeals the click; the platform's 总览 counts both, lets the appeal through (the credit whole again) and marks the report done; the 数据 tab and the month's bill agree and export; kept off, no ad and the owner reads why; lifted, back
+tg_chain.cjs  竞价推广 总部品牌: out at sea, a store's page says 一品湘's campaign is the head office's (saving it there refused) and opens the head office's page, which lists the brand with its 2 outlets; the boss starts its campaign and the platform writes ₱100.00 in; the mall shows the brand's one card, its nearest outlet BGC's, second, marked 广告, opened to the brand's page and charged the floor; the head office's clicks list it at BGC, the store's none; stopped, no ad
 homes.cjs  房屋 第一批: a new customer lists their flat to rent in Makati (four steps, three photos, ₱25,000 with one ahead and two of deposit = ₱75,000 on moving in), the platform lets it out, a neighbour filters, opens it, sees the number and asks 还在租吗 into a conversation pinned to the home; the lister marks it 谈着呢 and 已租出
+homes-store.cjs  房屋 第二批①: an agent signs up from the homes channel as 房产中介 (nothing sold), its guide asks the PRC numbers, it lists a shop for rent through the customers' form (临街, 可做餐饮, a month of agent fee), the platform lets it out; a customer finds it in 商铺写字楼 with the numbers and asks, the store answers on 房源会话; the store's page lists it; the platform stops the store's homes for 7 days and lets it list again
 
 [3]
 optiontemplates.cjs  Option templates: sizes, extras and flavours written once, the item note on every item, a different note a line of its own

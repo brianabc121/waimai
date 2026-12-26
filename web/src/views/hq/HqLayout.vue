@@ -23,6 +23,7 @@ import '../../hqInterstore'
 import '../../hqSettings'
 // the words of 平台服务费 in the menu: it read "fw.nav" until the fee page was opened (review d70f746 F06…F09b-11)
 import '../../fees'
+import '../../tgNav'
 import '../openapi/openApiStrings'
 import { useShell } from '../../shell'
 import FeeLockBar from '../FeeLockBar.vue'
@@ -136,6 +137,7 @@ async function out() { if (!(await logout())) return; session.loaded = true; rou
           <div class="hq-nav-h">{{ t('ls.nav.finance') }}</div>
           <router-link to="/hq/finance" data-testid="hq-nav-finance">{{ t('ls.nav.recon') }}</router-link>
           <router-link to="/hq/fees" data-testid="hq-nav-fees">{{ t('fw.nav') }}</router-link>
+          <router-link to="/hq/tg" data-testid="hq-nav-tg">{{ t('tg.nav') }}</router-link>
         </template>
         <template v-if="hqCan('hq.settings') || hqCan('hq.wallet')">
           <div class="hq-nav-h">{{ t('ls.nav.settings') }}</div>

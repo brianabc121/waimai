@@ -16,18 +16,25 @@ import type { HouseMode } from './homesNav'
 import './homesNav'
 
 export type { HouseMode }
-export type HouseDeal = 'rent' | 'sale'
+export type HouseDeal = 'rent' | 'sale' | 'biz'
 export type HousePhase = 'open' | 'talking' | 'done' | 'off' | 'expired'
-export interface HouseLister { kind: string; role: string; face: PostFace; joined?: string; listed?: number }
+// a number as a home's page shows it (FY56, FY58): what the country calls
+// it (PRC REB), the number, the day the platform checked it, where to look it up
+export interface HouseLicense { name: string; number: string; checked_at?: string; url?: string }
+// a store's (FY54, FY56): who handles the home, the store's number
+export interface HouseLister { kind: string; role: string; face: PostFace; joined?: string; listed?: number
+  agent?: { name: string; no?: HouseLicense }; store_no?: HouseLicense }
 export interface HouseCard {
   code: string; deal: HouseDeal; kind: string; title: string; price: number; currency: string; was_price?: number
   per_sqm?: number; upfront?: number; advance_months?: number; deposit_months?: number
   beds: number; baths: number; size_sqm: number; floor_band?: string; building?: string; tower?: string; area?: string
   cover?: PostPhoto; photos: number; plans?: boolean; video_secs?: number; tags: string[]; lister: HouseLister
   phase: HousePhase; move_in?: string; first_at: string; updated_at: string; distance_km?: number; fav?: boolean
+  // a shop's or an office's (FY17): rented, sold or 转让, and what is handed over costs
+  biz_deal?: string; transfer_fee?: number
 }
 export interface HousePage { homes: HouseCard[]; more: boolean; total: number; mode: HouseMode; currency?: string }
-export interface HousesHome { mode: HouseMode; country?: string; currency?: string; rent: number; sale: number }
+export interface HousesHome { mode: HouseMode; country?: string; currency?: string; rent: number; sale: number; biz: number }
 export interface HouseFee { how: string; amount?: number }
 export interface HouseAgentFee { how: string; tenths?: number; amount?: number; note?: string }
 export interface HouseFees { assoc: HouseFee; utilities: HouseFee; internet: HouseFee; parking: HouseFee; agent_fee: HouseAgentFee }
@@ -42,6 +49,9 @@ export interface HouseDetail extends HouseCard {
   point: { lat: number; lng: number; circle_m: number }; prices: { price: number; at: string }[]
   phone: boolean; messengers: string[]; published_at?: string; ended?: string; my_thread?: number; mine?: HouseMine
   area_unit: string; mode: HouseMode
+  // a home not built yet (FY16, FY58): the month it is handed over, its license, what it will look like
+  handover?: string; presale_no?: HouseLicense; renders: PostPhoto[]
+  frontage?: boolean; food_ok?: boolean
 }
 export interface HouseNumber { phone: string; messengers: Record<string, string>; left?: number }
 export interface MyHouse extends HouseCard { status: string; flags: string[]; expires_at: string; views: number; favs: number; chats: number; reveals: number; unread: number }
@@ -67,12 +77,17 @@ export interface SavedHouse { id: number; code: string; status: 'pending' | 'pub
 export interface HouseAsk {
   plaza?: number; far?: boolean; tab?: HouseDeal; kind?: string; min_price?: number; max_price?: number; beds?: string
   furnish?: string; pets?: boolean; cook?: boolean; short?: boolean; move?: string; video?: boolean; foreign?: boolean
-  q?: string; sort?: string; offset?: number
+  q?: string; sort?: string; offset?: number; biz_deal?: string
 }
 
-export const HOUSE_TABS: HouseDeal[] = ['rent', 'sale']
+export const HOUSE_TABS: HouseDeal[] = ['rent', 'sale', 'biz']
 export const HOUSE_RENT_KINDS = ['whole', 'room', 'bed'] as const
 export const HOUSE_ROLES = ['owner', 'family', 'sublet', 'roommate'] as const
+// what only a store lists (FY17, FY58), and how it lists (FY54)
+export const HOUSE_SALE_KINDS = ['ready', 'presale'] as const
+export const HOUSE_BIZ_KINDS = ['shop', 'office', 'warehouse'] as const
+export const HOUSE_BIZ_DEALS = ['rent', 'sale', 'transfer'] as const
+export const HOUSE_STORE_ROLES = ['agent', 'developer', 'property', 'own'] as const
 export const HOUSE_SORTS = ['new', 'near', 'price_asc', 'price_desc'] as const
 export const HOUSE_BEDS = [0, 1, 2, 3] as const
 export const HOUSE_FURNISH = ['full', 'half', 'none'] as const
@@ -110,6 +125,9 @@ export const chatHouse = (code: string, body: string, clientId: string) =>
   post<{ id: number }>(one(code) + '/chat', { body, client_id: clientId, lang: locale.value }, { 'Idempotency-Key': newKey() })
 export const favHouse = (code: string, on: boolean) => put(one(code) + '/fav', { on })
 export const reportHouse = (code: string, reason: string, note: string) => post(one(code) + '/report', { reason, note })
+// a store's page (FY55): its brand's homes out, and its license number
+export interface BrandHomes { homes: HouseCard[]; more: boolean; total: number; store_no?: HouseLicense }
+export const brandHomes = (id: number, offset = 0) => get<BrandHomes>(`/homes/brands/${id}` + query({ ...at(), offset: offset || undefined }))
 export const houseForm = () => get<HouseForm>(`${C}/form` + query(at()))
 export const myHouses = (tab: string) => get<{ homes: MyHouse[] }>(`${C}?tab=${tab}`).then(r => r.homes)
 export const myHouseFavs = () => get<{ homes: HouseCard[] }>(`${C}/favs`).then(r => r.homes)
@@ -123,12 +141,16 @@ export const renewHouse = (code: string) => post(`${C}/${encodeURIComponent(code
 // ---- how things are said ----
 
 export const houseMoney = (n: number, currency: string) => money(n, currency)
-// the price: "₱38,000/月", "₱18,500,000"
-export const housePrice = (h: Pick<HouseCard, 'deal' | 'price' | 'currency'>) =>
-  h.deal === 'rent' ? t('fy.per_month', { p: money(h.price, h.currency) }) : money(h.price, h.currency)
+// a month's rent: to rent, and a shop rented or handed over (转让)
+export const monthly = (h: { deal: string; biz_deal?: string }) => h.deal === 'rent' || h.deal === 'biz' && h.biz_deal !== 'sale'
+// the price: "₱38,000/月", "₱18,500,000"; a shop handed over adds what that costs
+export const housePrice = (h: Pick<HouseCard, 'deal' | 'price' | 'currency' | 'biz_deal' | 'transfer_fee'>) =>
+  (monthly(h) ? t('fy.per_month', { p: money(h.price, h.currency) }) : money(h.price, h.currency)) +
+  (h.biz_deal === 'transfer' && h.transfer_fee ? ' · ' + t('fy.transfer_fee', { p: money(h.transfer_fee, h.currency) }) : '')
 // "1 房 1 卫 · 52㎡ · 高层"; a studio "单间"; a room or bed its kind
 export function houseShape(h: Pick<HouseCard, 'kind' | 'beds' | 'baths' | 'size_sqm' | 'floor_band'>): string {
-  const rooms = h.kind === 'room' || h.kind === 'bed' ? t('fy.kind.' + h.kind) : h.beds ? t('fy.beds_baths', { b: h.beds, w: h.baths }) : t('fy.studio')
+  const rooms = (HOUSE_BIZ_KINDS as readonly string[]).includes(h.kind) || h.kind === 'room' || h.kind === 'bed' ? t('fy.kind.' + h.kind)
+    : h.beds ? t('fy.beds_baths', { b: h.beds, w: h.baths }) : t('fy.studio')
   return [rooms, t('fy.sqm', { n: +h.size_sqm.toFixed(1) }), h.floor_band ? t('fy.band.' + h.floor_band) : ''].filter(Boolean).join(' · ')
 }
 // where: "Palm Grove Tower · Makati · 0.8 公里"
@@ -145,8 +167,12 @@ export function houseUpfrontLine(h: Pick<HouseCard, 'upfront' | 'advance_months'
 }
 // who listed it: 个人房东, 转租, 找室友 …
 export const roleName = (r: string) => t('fy.role.' + r)
-export const phaseName = (h: Pick<HouseCard, 'phase' | 'deal'>) =>
-  h.phase === 'open' || h.phase === 'done' ? t(`fy.ph.${h.phase}_${h.deal}`) : t('fy.ph.' + h.phase)
+export const phaseName = (h: Pick<HouseCard, 'phase' | 'deal' | 'biz_deal'>) =>
+  h.phase === 'open' || h.phase === 'done' ? t(`fy.ph.${h.phase}_${h.deal === 'biz' ? (h.biz_deal === 'sale' ? 'sale' : 'rent') : h.deal}`) : t('fy.ph.' + h.phase)
+// "PRC REB No. 0012345"
+export const licenseText = (l: HouseLicense) => t('fy.no', { name: l.name, n: l.number })
+// the platform found it in the official list within a year (FY56)
+export const licenseChecked = (l: HouseLicense) => !!l.checked_at && Date.now() - new Date(l.checked_at).getTime() < 365 * 86400000
 const days = (iso: string) => Math.max(0, Math.floor((Date.now() - new Date(iso).getTime()) / 86400000))
 // "3 天前更新", "今天更新"
 export const updatedText = (iso: string) => { const n = days(iso); return n ? t('fy.updated_n', { n }) : t('fy.updated_today') }
@@ -206,7 +232,8 @@ extend({
   // the channel (FY1–FY10)
   'fy.title': ['{city} 附近的房子', 'Homes near {city}'], 'fy.title_here': ['附近的房子', 'Homes nearby'],
   'fy.search_ph': ['搜楼盘、区、街道', 'Search buildings, areas, streets'],
-  'fy.tab.rent': ['租房', 'Rent'], 'fy.tab.sale': ['买房', 'Buy'],
+  'fy.tab.rent': ['租房', 'Rent'], 'fy.tab.sale': ['买房', 'Buy'], 'fy.tab.biz': ['商铺写字楼', 'Shops & offices'],
+  'fy.fl.biz_deal': ['怎么交易', 'Deal'], 'fy.fl.sale_kind': ['现房期房', 'Built or not'], 'fy.fl.biz_kind': ['类型', 'Type'],
   'fy.sort.new': ['最新发布', 'Newest'], 'fy.sort.near': ['离我近', 'Nearest'], 'fy.sort.price_asc': ['价钱低到高', 'Price: low to high'], 'fy.sort.price_desc': ['价钱高到低', 'Price: high to low'],
   'fy.filters': ['筛选', 'Filters'], 'fy.fl.reset': ['重设', 'Reset'], 'fy.fl.show': ['看 {n} 套', 'Show {n}'], 'fy.fl.done': ['好了', 'Done'],
   'fy.fl.kind': ['怎么租', 'Type'], 'fy.fl.any': ['不限', 'Any'], 'fy.fl.price_rent': ['月租', 'Rent a month'], 'fy.fl.price_sale': ['总价', 'Price'],
@@ -236,11 +263,16 @@ extend({
   'fy.cut': ['降 {p}', '{p} off'],
   'fy.tag.furnished': ['全配家具', 'Furnished'], 'fy.tag.pets': ['能养宠物', 'Pets OK'], 'fy.tag.cook': ['能做饭', 'Cooking OK'],
   'fy.tag.move_now': ['现在能住', 'Ready now'], 'fy.tag.zh': ['房东说中文', 'Speaks Chinese'],
+  'fy.tag.seen_same': ['看过的人说一样', 'Visitors: as listed'], 'fy.tag.frontage': ['临街', 'Street front'], 'fy.tag.food': ['可做餐饮', 'Food allowed'], 'fy.tag.zh_store': ['能说中文', 'Speaks Chinese'],
+  'fy.role.agent': ['中介', 'Agent'], 'fy.role.developer': ['开发商', 'Developer'], 'fy.role.property': ['物业', 'Property manager'], 'fy.role.own': ['商家自有', 'The business\'s own'],
   'fy.role.owner': ['个人房东', 'Owner'], 'fy.role.family': ['家人代发', 'For family'], 'fy.role.sublet': ['转租 · 房东同意', 'Sublet · owner agrees'], 'fy.role.roommate': ['找室友', 'Roommate wanted'],
   'fy.unchecked': ['未核验', 'Not verified'],
   'fy.updated_n': ['{n} 天前更新', 'Updated {n}d ago'], 'fy.updated_today': ['今天更新', 'Updated today'],
   'fy.move_now': ['现在能住', 'Ready now'], 'fy.move_on': ['{d} 可住', 'From {d}'],
   'fy.kind.whole': ['整租', 'Whole home'], 'fy.kind.room': ['合租单间', 'Room'], 'fy.kind.bed': ['床位', 'Bed'], 'fy.kind.ready': ['现房', 'Ready'],
+  'fy.kind.presale': ['期房', 'Pre-selling'], 'fy.kind.shop': ['商铺', 'Shop'], 'fy.kind.office': ['写字楼', 'Office'], 'fy.kind.warehouse': ['仓库厂房', 'Warehouse'],
+  'fy.biz.rent': ['出租', 'For rent'], 'fy.biz.sale': ['出售', 'For sale'], 'fy.biz.transfer': ['转让', 'Lease handover'],
+  'fy.transfer_fee': ['转让费 {p}', 'Handover {p}'],
   'fy.ph.open_rent': ['在租', 'For rent'], 'fy.ph.open_sale': ['在售', 'For sale'], 'fy.ph.talking': ['有人在谈', 'Under offer'],
   'fy.ph.done_rent': ['已租出', 'Rented'], 'fy.ph.done_sale': ['已卖', 'Sold'], 'fy.ph.off': ['已下架', 'Taken off'], 'fy.ph.expired': ['已过期', 'Expired'],
   'fy.fav': ['收藏', 'Save'], 'fy.faved': ['已收藏', 'Saved'],
@@ -285,6 +317,18 @@ extend({
   'fy.where_building': ['只写楼盘和栋，不写房号', 'The building and tower only, never the unit'],
   'fy.floor': ['{n} 楼', 'Floor {n}'], 'fy.view_times': ['可以看房的时间', 'Viewing times'], 'fy.langs': ['会说', 'Speaks'],
   'fy.prices_h': ['价钱记录', 'Price history'],
+  // a store's home (FY54, FY56, FY58)
+  'fy.agent_h': ['负责的经纪人', 'Handled by'], 'fy.no': ['{name} No. {n}', '{name} No. {n}'], 'fy.no_check': ['怎么核对', 'How to check'],
+  'fy.no_checked': ['平台核对过', 'Checked by us'], 'fy.store_homes': ['这家店在租在售的房', 'More homes from this business'],
+  // a real estate agent's page (FY55)
+  'fy.st_badge': ['房产中介', 'Real estate agency'], 'fy.st_phone': ['手机号已验证', 'Phone checked'], 'fy.st_map': ['地址在地图上', 'On the map'],
+  'fy.st_mapl': ['地图', 'Map'], 'fy.no_waiting': ['平台还没核对', 'Not checked by us yet'], 'fy.st_none': ['现在没有在租在售的房', 'No homes up right now'],
+  'fy.st_more': ['更多', 'More'],
+  'fy.st_note': ['平台核对执照号，不经手房款和中介费。签约、付钱之前请先看房，核对产权和执照。', 'We check license numbers and never hold rent, prices or fees. Before you sign or pay, see the home and check the title and the license.'],
+  'fy.agent_free': ['不收中介费', 'No agent fee'], 'fy.agent_months': ['{n} 个月租金', '{n} months\' rent'],
+  'fy.n.biz': ['交易', 'Deal'], 'fy.n.transfer': ['转让费', 'Handover fee'], 'fy.n.frontage': ['临街', 'On the street'], 'fy.n.food': ['能做餐饮', 'Food allowed'],
+  'fy.n.handover': ['交房', 'Handover'], 'fy.n.presale_no': ['预售许可', 'License to sell'], 'fy.handover_on': ['{d} 交房', 'Handover {d}'],
+  'fy.yn.yes': ['是', 'Yes'], 'fy.yn.no': ['否', 'No'], 'fy.renders': ['效果图', 'Renderings'],
   'fy.lister_h': ['发布人', 'Listed by'], 'fy.joined': ['{d} 注册', 'Joined {d}'], 'fy.listed_n': ['发过 {n} 套', '{n} listed before'],
   'fy.chat': ['聊一聊', 'Message'], 'fy.chat_open': ['继续聊', 'Open chat'], 'fy.chat_ph': ['问问房东…', 'Ask the lister…'],
   'fy.q.1': ['还在租吗？', 'Is it still available?'], 'fy.q.2': ['能约看房吗？', 'Can I see it?'], 'fy.q.3': ['能养猫吗？', 'Can I keep a cat?'], 'fy.q.4': ['最短租多久？', 'What is the shortest stay?'],
@@ -330,7 +374,8 @@ extend({
   'fy.f.role': ['你是', 'You are'],
   'fy.f.role.owner': ['房东本人', 'The owner'], 'fy.f.role.family': ['帮家人朋友发（房东同意）', 'Listing for family or friends (owner agrees)'],
   'fy.f.role.sublet': ['转租（房东同意）', 'Subletting (owner agrees)'], 'fy.f.role.roommate': ['找室友', 'Looking for a roommate'],
-  'fy.f.agent_note': ['中介、开发商请用门店发布（房产中介门店下一版开放）', 'Agents and developers list as a store (coming next)'],
+  'fy.f.agent_note': ['中介、开发商、物业请开一家“房产中介”门店，用门店发布', 'Agents, developers and property managers open a real estate store and list from it'],
+  'fy.f.agent_go': ['开房产中介门店', 'Open a real estate store'],
   'fy.f.photos': ['房间照片（{min}–{max} 张）', 'Photos of the home ({min}–{max})'], 'fy.f.photos_hint': ['第一张要是房间实拍（客厅或卧室），不能是户型图、效果图或广告；照片上别有电话、二维码、门牌号', 'The first must be a real room (living room or bedroom), not a plan, a render or an advert; no numbers, QR codes or door numbers on the photos'],
   'fy.f.plans': ['户型图（选填，最多 {n} 张）', 'Floor plans (optional, up to {n})'],
   'fy.f.add_photo': ['加照片', 'Add photos'], 'fy.f.add_plan': ['加户型图', 'Add a plan'], 'fy.f.cover': ['第一张', 'First'],

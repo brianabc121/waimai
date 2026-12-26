@@ -20,7 +20,7 @@ extend({
   // a phone's red bar (FY1): the long names elsewhere
   'fy.short_market': ['二手', 'Second-hand'], 'fy.short_jobs': ['招聘', 'Jobs'],
   // a home's conversation in the inbox and its page (docs/HOMES_DESIGN.md FY33)
-  'fy.pin.rent': ['租房', 'To rent'], 'fy.pin.sale': ['买房', 'For sale'], 'fy.you_lister': ['你发的房源', 'Your home'],
+  'fy.pin.rent': ['租房', 'To rent'], 'fy.pin.sale': ['买房', 'For sale'], 'fy.pin.biz': ['商铺写字楼', 'Shop or office'], 'fy.you_lister': ['你发的房源', 'Your home'],
   'fy.pin.month': ['{p}/月', '{p}/mo'], 'fy.pin.gone': ['房源已删除', 'The home was deleted'], 'fy.pin.about': ['房源', 'The home'],
   'fy.pin.ph.open': ['可以谈', 'Open'], 'fy.pin.ph.talking': ['有人在谈', 'Being talked about'], 'fy.pin.ph.done': ['已结束', 'Ended'],
   'fy.pin.ph.off': ['已下架', 'Taken off'], 'fy.pin.ph.expired': ['已到期', 'Expired'],

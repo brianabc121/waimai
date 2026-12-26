@@ -18,6 +18,7 @@ import MePage from './MePage.vue'
 import '../profile/pfStrings'
 import '../../dm' // 允许群友私聊我
 import '../../follows' // 关注
+import '../../ops' // 平台运营号
 import { myLevel, setLevelShown } from '../../level/level'
 
 const p = reactive<Privacy>({ visibility: 'all', show_city: true, show_stores: false, search: true, shops_see: true, dm: true, far: true })
@@ -110,6 +111,11 @@ const tiers = ['all', 'month', 'self'] as const
         <label class="sw"><span>{{ t('fo.pv.lists') }}<small>{{ t('fo.pv.lists_s') }}</small></span><input v-model="p.lists_public" type="checkbox" role="switch" data-testid="privacy-lists" @change="save" /></label>
         <label class="sw"><span>{{ t('fo.pv.suggest') }}<small>{{ t('fo.pv.suggest_s') }}</small></span><input v-model="p.suggest_ok" type="checkbox" role="switch" data-testid="privacy-suggest" @change="save" /></label>
         <label class="sw"><span>{{ t('fo.pv.notify') }}<small>{{ t('fo.pv.notify_s') }}</small></span><input v-model="p.fans_notify" type="checkbox" role="switch" data-testid="privacy-fans-notify" @change="save" /></label>
+      </div>
+      <!-- 平台运营号 (docs/OPS_API_DESIGN.md YY18) -->
+      <div v-if="got && p.ops_ok !== undefined" class="card me-rows" data-testid="privacy-ops">
+        <label class="sw"><span>{{ t('ops.pv.ok') }}<small>{{ t('ops.pv.ok_s') }}</small></span><input v-model="p.ops_ok" type="checkbox" role="switch" data-testid="privacy-ops-ok" @change="save" /></label>
+        <router-link to="/about/ops-accounts" data-testid="privacy-ops-about">{{ t('ops.about_link') }}<span class="v">›</span></router-link>
       </div>
       <div v-if="levelShown !== null" class="card me-rows">
         <label class="sw"><span>{{ t('lv.shown') }}<small>{{ t('lv.shown_sub') }}</small></span><input :checked="levelShown" type="checkbox" role="switch" data-testid="privacy-level" @change="saveLevel" /></label>

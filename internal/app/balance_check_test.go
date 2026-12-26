@@ -3434,3 +3434,61 @@ func TestBalanceSampleTgAppeal(t *testing.T) {
 	}
 	walletClean(t)
 }
+
+// B-S98 一个总部品牌的点击记在两家分店，整点合成商户的一张 tg_charge；总部申诉通过退回一次
+// （docs/MALL_ADS_DESIGN.md §18.7，凭证 tg_pay、tg_charge、tg_click_back，规则 W73–W75、W78）：
+// 商户收 300.00；总部品牌 一品湘 的计划在 S 店卡上点了 2.40、在 T 店卡上点了 1.85、
+// S 店又点了 2.75（不同的人）。整点：一张 tg_charge 2.40 + 1.85 + 2.75 = 7.00，
+// 推广金 300.00 − 7.00 = 293.00。T 店自己申诉那次 NOT_FOUND、不动钱；总部对 T 店那次（1.85）申诉，平台通过：
+// tg_click_back 1.85，推广金 293.00 + 1.85 = 294.85，花掉的 7.00 − 1.85 = 5.15；
+// 当天预算还是记 7.00、3 次（退回不还预算）。S 店、T 店自己的页面都看不到这些点击。
+func TestBalanceSampleTgChain(t *testing.T) {
+	tgAdsOn(t)
+	ctx, a := context.Background(), testApp
+	x := tgChainAt(t)
+	x.fund(t, 30000)
+	for _, c := range []struct{ store, outlet, price int64 }{{x.s, x.sMain, 240}, {x.t, x.tMain, 185}, {x.s, x.sMain, 275}} {
+		if r := tgClick(t, x.tokenAt(c.store, c.outlet, c.price), app.TgClickInput{}); !r.Charged {
+			t.Fatalf("B-S98 a click: %+v", r)
+		}
+	}
+	tgBookHour(t, x.merchantID)
+	x.tg(t, "B-S98 the hour", tgAccts{Balance: 29300, Paid: -30000, Spent: 700})
+	l, err := a.HQTgClicks(ctx, x.scope, x.brand, "", 0)
+	noErr(t, err)
+	var journals int
+	noErr(t, a.DB.QueryRow(ctx, `SELECT count(DISTINCT journal_id) FROM tg_clicks WHERE plan_id = $1`, x.plan).Scan(&journals))
+	if len(l.Clicks) != 3 || l.Clicks[1].BranchID != x.t || l.Clicks[1].Price != 185 || !l.Clicks[1].Booked || journals != 1 {
+		t.Fatalf("B-S98 the clicks, in one journal: %d %+v", journals, l.Clicks)
+	}
+	for _, b := range []int64{x.t, x.s} {
+		if own, err := a.MerchantTgClicks(ctx, b, 0, "", 0); err != nil || len(own.Clicks) != 0 {
+			t.Fatalf("B-S98 store %d reads the head office's clicks: %v %v", b, own, err)
+		}
+	}
+	// T's store cannot appeal it: not the store's plan, nothing moves
+	_, err = a.AppealTgClick(ctx, x.owner, x.t, l.Clicks[1].ID, "同一个网络连点")
+	wantCode(t, err, "NOT_FOUND")
+	x.tg(t, "B-S98 the store's appeal", tgAccts{Balance: 29300, Paid: -30000, Spent: 700})
+	_, err = a.AppealHQTgClick(ctx, x.owner, x.scope, l.Clicks[1].ID, "同一个网络连点")
+	noErr(t, err)
+	ap, err := a.AdminTgAppeals(ctx, "asked", x.merchantID, 0)
+	noErr(t, err)
+	if len(ap.Appeals) != 1 {
+		t.Fatalf("B-S98 the appeal: %+v", ap.Appeals)
+	}
+	_, err = a.DecideTgAppeal(ctx, adminActor(t), ap.Appeals[0].ID, true, "", uniq("ap"))
+	noErr(t, err)
+	x.tg(t, "B-S98 1.85 given back", tgAccts{Balance: 29485, Paid: -30000, Spent: 515})
+	var kinds []string
+	for _, j := range tgJournals(t, x.merchantID) {
+		kinds = append(kinds, j.Kind)
+	}
+	if !slices.Equal(kinds, []string{"tg_pay", "tg_charge", "tg_click_back"}) {
+		t.Fatalf("B-S98 the journals: %v", kinds)
+	}
+	if spent, n, _ := x.day(t); spent != 700 || n != 3 {
+		t.Fatalf("B-S98 the day: %d in %d", spent, n)
+	}
+	walletClean(t)
+}

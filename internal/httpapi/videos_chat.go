@@ -36,6 +36,8 @@ func (s *Server) chatVideoRoutes(api, auth, admin *gin.RouterGroup) {
 		{api, "/customer/job-applications/:id", s.dealVideoTo("application", s.myThread), w, pieces},
 		{api, "/customer/hire/applications/:id", s.dealVideoTo("application", s.hiringThread), w, pieces},
 		{auth, "/merchant/branches/:bid/hire/applications/:id", s.dealVideoTo("application", s.storeThread), pass, pass},
+		// a store's conversation of a home (docs/HOMES_DESIGN.md FY54): as the customer's side of it
+		{auth, "/merchant/branches/:bid/homes/talks/:id", s.dealVideoTo("listing", s.storeHouseThread), pass, pass},
 		// the groups: a store's customer group, a group customers made
 		{api, "/customer/groups/:id", s.groupVideoTo, w, pieces},
 		{auth, "/merchant/branches/:bid/groups/:id", s.storeGroupVideoTo, pass, pass},

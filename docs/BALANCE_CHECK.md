@@ -59,6 +59,7 @@ make balance-check      # = make pricing-check + 余额接口测试
 | 推广金第二批：附近的店的广告（点击费） | `internal/app/balance_check_test.go`（`TestBalanceSampleTgFeeStopped`、`TestBalanceSampleTgClicksBooked`）、`tg_ads_test.go`（`TestTgClicksThatDoNotCount`、`TestTgBudgetLastClick`、`TestTgClickBack`、`TestTgClickCheckCatches`、`TestTgOrderFromAd`、`TestTgAdsInTheMall`）、`internal/httpapi/tg_ads_test.go`（`TestTgAdsOverHTTP`） | 第 4 节 B-S94、B-S95 逐分相等（每张凭证、推广金的五个账户、可用和还没记账的、当天收的、服务费账）；收费的点击当场从当天预算和推广金可用里减，不记凭证，整点一张 `tg_charge` = 这一小时的收费点击之和，同一小时再跑不重记；退回还没记账的点击不记凭证，记了账的记一张 `tg_click_back`，一次点击只能退一次，退回不还当天的预算；不收钱的点击（同一个人 24 小时第二次、店铺自己的人、太快、同一个网络太多、一天 10 次、计划关了、平台暂停、国家关了、欠费停用、预算到了、推广金不够）只记一行、不动钱；当天收的永远不超过预算（TG-S5）；欠费停用时广告不出、展示过的卡再点不扣钱、两本账都没有新凭证，付清以后接着扣；订单金额和服务费不受广告影响（TG-S8）；直接改坏（收费点击一个多小时没记账、点击价和凭证对不上、当天收的和点击对不上、点击记的“之前已收”和前面的点击对不上），W74、W75 查得出来；接口：只有店主能开计划改出价（`OWNER_ONLY`），能看账单的看计划和点击明细（看不到是谁点的），平台暂停写原因、退回点击要幂等键 |
 | 推广金第三批上：搜索和到店服务的广告（点击费照第二批） | `internal/app/tg_search_test.go`（`TestTgSearchAds`、`TestTgServiceAds`、`TestTgWords`、`TestTgRates`）、`internal/httpapi/tg_ads_test.go`（`TestTgWordsOverHTTP`） | 不加凭证种类、不改记账：搜索和到店服务的收费点击照附近的店那样当场减当天预算和推广金可用、整点合进同一张 `tg_charge`（W74、W75 照查）；`TestTgSearchAds` 点一次搜索广告 3.61、整点记账后推广金 100.00 − 3.61 = **96.39**，最后 `walletClean`；平台看词、不能买的词、点击率 C 都不动钱 |
 | 推广金第三批下：申诉、禁投、推广数据和月账单 | `internal/app/balance_check_test.go`（`TestBalanceSampleTgAppeal`）、`tg_care_test.go`（`TestTgAppeals`、`TestTgBlocks`、`TestTgDataAndBill`、`TestTgForget`）、`internal/httpapi/tg_ads_test.go`（`TestTgAdsOverHTTP`） | 第 4 节 B-S97 逐分相等；不加凭证种类：申诉同意走平台退回点击那条路（`tg_click_back`，同一个键，一次点击最多一张，退回不还预算），驳回、举报、禁投都不动钱；禁投时广告不出、之前的卡点了不收钱（`off`）；月账单的实际花费 = 推广金的 `tg_spent`（PRICING_CHECK.md 的 TG-S16，推广金 91.49）；13 个月前的点击只去掉是谁点的，金额、凭证、当天收的不动，W74、W75 照查；最后都 `walletClean` |
+| 推广金第三批下之三：总部品牌的计划 | `internal/app/balance_check_test.go`（`TestBalanceSampleTgChain`）、`tg_chain_test.go`（`TestTgChainPlan`）、`internal/httpapi/tg_hq_test.go`（`TestTgHQOverHTTP`） | 第 4 节 B-S98 逐分相等；不加凭证种类、不加账户：总部计划的点击记在各分店，整点和门店的一样合成商户那一本推广金的一张 `tg_charge`（键 `tg_charge:商户:币种:小时`，一小时一张，不按门店拆）；总部申诉同意走同一条 `tg_click_back`；总部的充值、退回申请就是商户那一本（只有总部老板能做），平台管理员进总部只读；门店页看不到总部计划的点击，推广金余额两边一样 |
 | 平台服务费第三批：欠费停用 | `internal/app/balance_check_test.go`（`TestBalanceSampleFeeLock`）、`platform_fee_lock_test.go`、`platform_fee_alert_test.go`、`internal/httpapi/platform_fee_gate_internal_test.go`、`platform_fee_lock_test.go` | 第 4 节 B-S78、B-S88 逐分相等（每张凭证、每一步欠多少、哪一步提醒、停用、恢复；B-S88 在 `review_r12_b1_fees_test.go` 的 `TestBalanceSampleFeePaySentBeforeStopped`）；停用、放行、恢复都不记凭证，五个账户照旧相加 = 0；付一部分、减免一部分不恢复，付清和全部减免恢复；没设上限不停用、调低上限给 3 天、调高上限恢复、拖满天数停用（`TestPlatformFeeLimitAndStanding`）；正式站建平台管理员时写上限的初始值，那一刻已经欠到上限的不当场停用、给 3 天，已经有上限的站不动，不记凭证（`TestPlatformFeeLimitsBegin`，#653）；状态和账对不上、停用期间有新订单能被 W69 抓到（`TestPlatformFeeLockChecks`）；每一条写路由要么登记放行要么被拦（`TestFeeGateRoutes`、`TestPlatformFeeLockOverHTTP`）；停用和待确认的付款告诉平台、只说一次（`TestPlatformFeeTellsThePlatform`） |
 | 平台服务费第四批：收尾（总部付款、导出） | `internal/app/balance_check_test.go`（`TestBalanceSampleFeeHeadOffice`）、`platform_fee_hq_test.go`、`internal/httpapi/platform_fee_hq_test.go` | 第 4 节 B-S79 逐分相等（两家门店各一单记在商户的一本账上，总部提交、平台确认，3 张凭证、每一步欠多少）；不加账户、不加凭证种类、不改记账：总部的付款走门店那一个函数（`SubmitFeePayment`），到账才记（W65）；只管得到一部分门店的总部角色读不到别的门店订单的服务费行，付款和平台改动的行都读得到；总部的非老板、平台只读、别的商户提交不了付款；停用期间总部的付款接口照常开；导出的 Excel 读的是页面读的同一份明细，金额不重新算 |
 | 商家拼单（不成团、取消拼单） | `internal/app/balance_check_test.go`（`TestBalanceSampleGroupRun`）、`group_runs_test.go`（`TestGroupRunCancel`） | 第 4 节 B-S80 逐分相等：余额付的单下单记 `spend`、不成团拒单记 `return`，C 的余额 300.00 → 110.00 → 300.00；没用余额的单不记凭证；拼单不加新凭证种类；每步 `checked`、`walletClean` |
@@ -1976,6 +1977,21 @@ B-S96 先被另一个线程用了，这里接着用 B-S97。出价 3.00，每日
 
 - 推广金：495.75 − 500.00 + 4.25 = **0**（W73）；`tg_spent` 4.25 = 记了账的 7.00 − 退回的 2.75（W74）
 - 推广金三张凭证：`tg_pay`、`tg_charge`、`tg_click_back`；申诉本身（`tg_appeals`）和驳回都不是凭证
+
+### B-S98 总部品牌的点击记在两家分店，整点合成商户的一张 `tg_charge`；总部申诉同意退回一次（`TestBalanceSampleTgChain`，凭证 `tg_pay`、`tg_charge`、`tg_click_back`，规则 W73、W74、W75、W78；PRICING_CHECK.md 的 TG8、TG16；docs/MALL_ADS_DESIGN.md 第 18.7 节）
+
+一个商户两家店 S、T，总部品牌一品湘在两家都有分店；总部开计划，出价 3.00，每日预算 100.00。同一个小时里三个不同的人：S 的卡 2.40、T 的卡 1.85、S 的卡 2.75。
+
+| 步骤 | 凭证 | `tg_balance` | `tg_paid` | `tg_spent` | 可用 |
+|---|---|---|---|---|---|
+| 平台记一笔收款 300.00 | `tg_pay` | **300.00** | −300.00 | 0 | 300.00 |
+| 三次点击 2.40（S）+ 1.85（T）+ 2.75（S）= **7.00**，整点记账：一张，不按门店拆 | `tg_charge` | 300.00 − 7.00 = **293.00** | −300.00 | **7.00** | 293.00 |
+| 门店 T 想申诉 T 的那次：不是门店的计划，`NOT_FOUND` | 无 | 293.00 | −300.00 | 7.00 | 293.00 |
+| 总部（能看总部财务的人）对 T 的 1.85 申诉，平台同意（键 `tg_click_back:点击id`） | `tg_click_back` | 293.00 + 1.85 = **294.85** | −300.00 | 7.00 − 1.85 = **5.15** | 294.85 |
+| 计划当天收的还是 **7.00**（3 次）：退回不还预算 | | | | | |
+
+- 推广金：294.85 − 300.00 + 5.15 = **0**（W73）；`tg_spent` 5.15 = 记了账的 7.00 − 退回的 1.85（W74）
+- 推广金三张凭证：`tg_pay`、`tg_charge`、`tg_click_back`；S、T 两家门店的点击明细都是空的，总部的点击明细三行（S、T、S）
 
 ### HZ-S2 收费活动：报名约名额，到店结账用店铺余额付一部分（`TestBalanceSampleHZS2_ClassMeetup`，凭证 `refund`、`spend`，规则 W1、W4；PRICING_CHECK.md 的 HZ65、样例 HZ-S2；docs/MEETUP_DESIGN.md 第 12 节）
 
