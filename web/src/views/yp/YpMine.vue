@@ -13,6 +13,8 @@ import { loadCustomer, loginRoute } from '../../customer'
 import { t } from '../../i18n'
 import { mallCountry } from '../../mall'
 import { confirmYp, deleteYp, myYp, pauseYp, ypDate, ypError, ypToFeed, type YpMineCard, type YpQuota } from '../../yp'
+import { boostKey, boostsOn, type TgBoost } from '../../tgBoost'
+import BoostChip from '../me/BoostChip.vue'
 import MeIntro from '../me/MeIntro.vue'
 import PlazaPage from '../plaza/PlazaPage.vue'
 import YpItem from './YpItem.vue'
@@ -28,7 +30,13 @@ async function load() {
   } catch (e) { error.value = ypError(e) }
 }
 const route = useRoute(), router = useRouter()
-onMounted(async () => { if (await loadCustomer()) void load(); else void router.replace(loginRoute(route.fullPath)) })
+// 推一推 on now, by entry: one's own entries only (docs/LISTING_ADS_DESIGN.md §9.2)
+const boosts = ref(new Map<string, TgBoost>())
+onMounted(async () => {
+  if (!(await loadCustomer())) { void router.replace(loginRoute(route.fullPath)); return }
+  void load()
+  boosts.value = await boostsOn()
+})
 async function pause(e: YpMineCard, on: boolean) {
   note.value = ''
   try { await pauseYp(e.code, on); await load() } catch (err) { note.value = ypError(err) }
@@ -77,6 +85,7 @@ async function remove(e: YpMineCard) {
               <span class="st" :class="e.state">{{ t('yp.st.' + e.state) }}<template v-if="e.state === 'folded' && e.fold_why"> · {{ t('yp.fold_why.' + e.fold_why) }}</template></span>
               <small>{{ t('yp.mine_stats', { r: e.reveals, v: e.views }) }}</small>
               <small v-if="e.feed === 'in' || e.feed === 'held'" class="fed" data-testid="yp-mine-fed" :data-feed="e.feed">· {{ t('yp.fed.' + e.feed) }}</small>
+              <BoostChip v-if="e.own" kind="yp" :code="e.code" :boost="boosts.get(boostKey('yp', e.code))" :can="e.state === 'live'" />
               <span class="grow" />
               <button v-if="e.feedable" type="button" class="btn small" data-testid="yp-mine-feed" @click="toFeed(e)">{{ t('yp.to_feed') }}</button>
               <router-link :to="`/directory/${e.code}/edit`" class="btn small" data-testid="yp-mine-edit">{{ t('yp.edit') }}</router-link>

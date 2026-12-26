@@ -1,0 +1,191 @@
+<script setup lang="ts">
+// 我的推广, /me/promote (docs/LISTING_ADS_DESIGN.md §9.2, 效果图 04 ③): the
+// person's 个人推广金 (what may be spent now, and how much of it is clicks
+// of this hour not booked yet), top up and ask for it back; then their
+// 推一推, the book, every click with why it was or was not charged and an
+// appeal, and the rules. Nothing is worked out here: the server's numbers.
+import { computed, onMounted, ref, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
+import { intlTag, money, t } from '../../i18n'
+import {
+  appealClick, askRefund, boostLine, boostTo, myBoosts, myClicks, myTgc, tbError, withdrawRefund, withdrawTopup,
+  type TgBoost, type TgcClick, type TgcPage, type TgcWallet,
+} from '../../tgBoost'
+import MeIntro from './MeIntro.vue'
+import MePage from './MePage.vue'
+import PromoteTopup from './PromoteTopup.vue'
+
+const TABS = ['boosts', 'lines', 'clicks', 'rules'] as const
+type Tab = typeof TABS[number]
+const route = useRoute(), router = useRouter()
+const tab = ref<Tab>(TABS.includes(route.query.tab as Tab) ? route.query.tab as Tab : 'boosts')
+const page = ref<TgcPage | null>(null), boosts = ref<TgBoost[] | null>(null), clicks = ref<TgcClick[] | null>(null)
+const clicksMore = ref(false)
+const error = ref(''), note = ref(''), busy = ref(false), paying = ref(false)
+
+const cur = computed(() => page.value?.currency || 'PHP')
+const wallet = computed<TgcWallet>(() => page.value?.wallets.find(w => w.currency === cur.value)
+  ?? { currency: cur.value, available: 0, balance: 0, pending: 0, paid_in: 0, spent: 0, paid_back: 0 })
+const waitingTopups = computed(() => (page.value?.topups.topups ?? []).filter(x => x.status === 'submitted'))
+const waitingRefund = computed(() => (page.value?.refunds.refunds ?? []).find(x => x.status === 'asked'))
+const doneTopups = computed(() => (page.value?.topups.topups ?? []).filter(x => x.status !== 'submitted'))
+const doneRefunds = computed(() => (page.value?.refunds.refunds ?? []).filter(x => x.status !== 'asked'))
+
+async function loadWallet() { page.value = await myTgc(page.value?.currency ?? '') }
+async function load() {
+  error.value = ''
+  try {
+    await loadWallet()
+    if (tab.value === 'boosts') boosts.value = (await myBoosts()).boosts
+    if (tab.value === 'clicks') { const r = await myClicks(); clicks.value = r.clicks; clicksMore.value = r.more }
+  } catch (e) { error.value = tbError(e) }
+}
+onMounted(load)
+watch(tab, v => { void router.replace({ query: v === 'boosts' ? {} : { tab: v } }); void load() })
+
+async function moreClicks() {
+  const last = clicks.value?.[clicks.value.length - 1]
+  if (!last) return
+  try { const r = await myClicks(0, last.id); clicks.value = [...(clicks.value ?? []), ...r.clicks]; clicksMore.value = r.more } catch (e) { note.value = tbError(e) }
+}
+async function act(f: () => Promise<unknown>, done = '') {
+  if (busy.value) return
+  busy.value = true; note.value = ''
+  try { await f(); if (done) note.value = done; await load() } catch (e) { note.value = tbError(e) } finally { busy.value = false }
+}
+function refund() {
+  const w = wallet.value
+  if (w.available <= 0) { note.value = t('tb.rf.none'); return }
+  if (!confirm(t('tb.rf.ask', { v: money(w.available, w.currency), p: page.value?.payer_tail || '····' }))) return
+  void act(() => askRefund(w.currency, ''), t('tb.rf.sent'))
+}
+function appeal(c: TgcClick) {
+  const why = prompt(t('tb.ck.appeal_ask'))?.trim()
+  if (why) void act(() => appealClick(c.id, why))
+}
+function sent() { paying.value = false; note.value = t('tb.p.sent'); void load() }
+
+const when = (iso: string) => new Date(iso).toLocaleString(intlTag(), { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })
+// a word joiner keeps the sign on the amount's line
+const signed = (v: number, c: string) => (v > 0 ? '+' : v < 0 ? '−' : '') + '⁠' + money(Math.abs(v), c)
+const chName = (ch: string) => t('tb.ch.' + ch)
+</script>
+
+<template>
+  <MePage :title="t('tb.title')">
+    <MeIntro :title="t('tb.title')" :sub="t('tb.intro')" icon="M4 15V9l11-4.5v15L4 15zM15 8.5h2.5a3.5 3.5 0 0 1 0 7H15M7 15.5 8.5 20h3L10 16.5" />
+    <div v-if="error" class="banner bad">{{ error }}</div>
+    <div v-if="note" class="banner" role="status" data-testid="tb-note" @click="note = ''">{{ note }}</div>
+    <div v-if="!page && !error" class="muted">{{ t('loading') }}</div>
+    <template v-else-if="page">
+      <div class="card wal" data-testid="tb-wallet" :data-currency="cur">
+        <small>{{ t('tb.avail') }}</small>
+        <b class="big" data-testid="tb-available">{{ money(wallet.available, cur) }}</b>
+        <small v-if="wallet.pending" class="muted" data-testid="tb-pending">{{ t('tb.pending', { v: money(wallet.pending, cur) }) }}</small>
+        <div class="acts">
+          <button type="button" class="btn primary" :disabled="busy || !!waitingRefund" data-testid="tb-topup" @click="paying = true">{{ t('tb.topup') }}</button>
+          <button type="button" class="btn" :disabled="busy || !!waitingRefund || wallet.available <= 0" data-testid="tb-refund" @click="refund">{{ t('tb.refund') }}</button>
+        </div>
+        <div v-for="x in waitingTopups" :key="'t' + x.id" class="wait" data-testid="tb-topup-waiting" :data-id="x.id">
+          <span>{{ t('tb.tp.line', { v: money(x.amount, x.currency), w: x.method, p: x.payer_tail }) }} · {{ t('tb.tp.st.submitted') }}</span>
+          <button type="button" class="btn small link" :disabled="busy" @click="act(() => withdrawTopup(x.id))">{{ t('tb.withdraw') }}</button>
+        </div>
+        <div v-if="waitingRefund" class="wait" data-testid="tb-refund-waiting">
+          <span>{{ t('tb.rf.line', { v: money(waitingRefund.amount, waitingRefund.currency), p: waitingRefund.payer_tail }) }} · {{ t('tb.rf.st.asked') }}</span>
+          <button type="button" class="btn small link" :disabled="busy" @click="act(() => withdrawRefund(waitingRefund!.id))">{{ t('tb.withdraw') }}</button>
+        </div>
+      </div>
+
+      <div class="tabs" role="tablist" data-testid="tb-tabs">
+        <button v-for="k in TABS" :key="k" type="button" role="tab" :aria-selected="tab === k" :class="{ on: tab === k }" :data-tab="k" @click="tab = k">{{ t('tb.t.' + k) }}</button>
+      </div>
+
+      <template v-if="tab === 'boosts'">
+        <div v-if="!boosts" class="muted">{{ t('loading') }}</div>
+        <div v-else-if="!boosts.length" class="card empty" data-testid="tb-boosts-none">{{ t('tb.none') }}
+          <span class="go"><router-link to="/me/listings">{{ t('tb.go_listings') }}</router-link> · <router-link to="/me/homes">{{ t('tb.go_homes') }}</router-link> ·
+            <router-link to="/me/directory">{{ t('tb.go_yp') }}</router-link></span></div>
+        <router-link v-for="b in boosts ?? []" :key="b.id" :to="boostTo(b.target_kind, b.ref)" class="card brow" data-testid="tb-boost" :data-id="b.id" :data-status="b.status">
+          <span class="hd"><b>{{ b.title }}</b><i class="st" :class="b.status">{{ chName(b.channel) }} · {{ t('tb.st.' + b.status) }}</i></span>
+          <small v-if="b.status === 'on'" class="on">{{ boostLine(b) }}</small>
+          <small v-else-if="b.stopped_by === 'platform' && b.stop_note" class="bad">{{ t('tb.stopped_by', { s: b.stop_note }) }}</small>
+          <small class="muted" data-testid="tb-boost-stats">{{ t('tb.stats', { s: b.shows, c: b.clicks, v: money(b.spent, b.currency) }) }}</small>
+          <small class="muted">{{ t('tb.per', { d: money(b.daily, b.currency), n: b.days, b: money(b.bid, b.currency) }) }}</small>
+        </router-link>
+      </template>
+
+      <template v-else-if="tab === 'lines'">
+        <div v-if="!page.lines.length" class="card empty">{{ t('tb.lines_none') }}</div>
+        <div v-else class="card lines">
+          <div v-for="l in page.lines" :key="l.journal_id" class="ln" data-testid="tb-line" :data-kind="l.kind">
+            <span><b>{{ t('tb.l.' + l.kind) }}</b><small>{{ when(l.at) }}<template v-if="l.note"> · {{ l.note }}</template></small></span>
+            <span class="amt"><b :class="{ plus: l.amount > 0 }">{{ signed(l.amount, cur) }}</b><small>{{ t('tb.after', { v: money(l.after, cur) }) }}</small></span>
+          </div>
+        </div>
+        <div v-if="doneTopups.length || doneRefunds.length" class="card lines">
+          <div v-for="x in doneTopups" :key="'t' + x.id" class="ln" data-testid="tb-topup-row" :data-status="x.status">
+            <span><b>{{ t('tb.tp.line', { v: money(x.confirmed ?? x.amount, x.currency), w: x.method, p: x.payer_tail }) }}</b>
+              <small>{{ when(x.created_at) }} · {{ t('tb.tp.st.' + x.status) }}<template v-if="x.decide_note"> · {{ x.decide_note }}</template></small></span>
+          </div>
+          <div v-for="x in doneRefunds" :key="'r' + x.id" class="ln" data-testid="tb-refund-row" :data-status="x.status">
+            <span><b>{{ t('tb.rf.line', { v: money(x.paid ?? x.amount, x.currency), p: x.payer_tail }) }}</b>
+              <small>{{ when(x.created_at) }} · {{ t('tb.rf.st.' + x.status) }}<template v-if="x.decide_note"> · {{ x.decide_note }}</template></small></span>
+          </div>
+        </div>
+      </template>
+
+      <template v-else-if="tab === 'clicks'">
+        <div v-if="!clicks" class="muted">{{ t('loading') }}</div>
+        <div v-else-if="!clicks.length" class="card empty">{{ t('tb.ck.none') }}</div>
+        <div v-else class="card lines">
+          <div v-for="c in clicks" :key="c.id" class="ln" data-testid="tb-click" :data-id="c.id" :data-charged="c.charged ? '1' : '0'">
+            <span><b>{{ c.title }}</b>
+              <small>{{ when(c.at) }} · {{ t('tb.ck.line', { s: c.slot, b: money(c.bid, c.currency), q: (c.quality / 100).toFixed(2), f: money(c.floor, c.currency) }) }}</small>
+              <small v-if="!c.charged" class="muted">{{ t('tb.ck.free', { s: t('tb.ck.r.' + c.reason) }) }}</small>
+              <small v-if="c.backed_at" class="ok">{{ t('tb.ck.back', { s: c.back_note }) }}</small>
+              <small v-if="c.appeal" class="muted" data-testid="tb-click-appeal">{{ t('tb.ck.ap.' + c.appeal.status, { s: c.appeal.answer }) }}</small></span>
+            <span class="amt"><b>{{ c.charged ? money(c.price, c.currency) : money(0, c.currency) }}</b>
+              <button v-if="c.can_appeal" type="button" class="btn small link" :disabled="busy" data-testid="tb-click-appeal-go" @click="appeal(c)">{{ t('tb.ck.appeal') }}</button></span>
+          </div>
+        </div>
+        <button v-if="clicksMore" type="button" class="btn block" @click="moreClicks">{{ t('tb.more') }}</button>
+      </template>
+
+      <ul v-else class="card rules" data-testid="tb-rules">
+        <li v-for="n in 5" :key="n">{{ t('tb.rules_' + n) }}</li>
+      </ul>
+      <p class="small muted fine">ⓘ {{ t('tb.not_shop') }}</p>
+    </template>
+    <PromoteTopup v-if="paying && page" :page="page" :available="wallet.available" @close="paying = false" @sent="sent" />
+  </MePage>
+</template>
+
+<style scoped>
+.wal { display: grid; gap: 6px; }
+.wal .big { font-size: 30px; line-height: 1.2; color: var(--ink); font-variant-numeric: tabular-nums; }
+.acts { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 4px; }
+.wait { display: flex; align-items: center; gap: 8px; justify-content: space-between; font-size: 13px; color: #9a5b00; background: #fff8e8; border-radius: 8px; padding: 6px 10px; }
+.tabs { display: flex; gap: 18px; overflow-x: auto; scrollbar-width: none; font-size: 15px; padding: 2px 2px 0; }
+.tabs button { flex: none; border: 0; background: none; padding: 4px 0; color: var(--muted); cursor: pointer; font: inherit; }
+.tabs button.on { color: var(--ink); font-weight: 700; box-shadow: inset 0 -3px 0 var(--red, #9b1c1c); }
+.empty { text-align: center; color: var(--muted); padding: 24px 12px; display: grid; gap: 8px; }
+.empty .go a { color: var(--red); }
+.brow { display: grid; gap: 4px; color: var(--ink); text-decoration: none; }
+.hd { display: flex; gap: 8px; align-items: baseline; justify-content: space-between; }
+.hd b { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.st { flex: none; font-style: normal; font-size: 12px; color: var(--muted); }
+.st.on { color: #23784b; }
+small.on { color: #23784b; }
+small.bad { color: #9b1c1c; }
+small.ok { color: #23784b; }
+.lines { display: grid; gap: 0; padding-top: 4px; padding-bottom: 4px; }
+.ln { display: flex; justify-content: space-between; gap: 10px; padding: 10px 0; border-bottom: 1px solid var(--line); }
+.ln:last-child { border-bottom: 0; }
+.ln > span:first-child { display: grid; gap: 2px; min-width: 0; }
+.ln small { font-size: 12px; color: var(--muted); }
+.amt { display: grid; justify-items: end; gap: 2px; flex: none; }
+.amt b { font-variant-numeric: tabular-nums; }
+.amt b.plus { color: #23784b; }
+.rules { margin: 0; padding: 12px 14px 12px 30px; display: grid; gap: 8px; font-size: 13.5px; line-height: 1.6; }
+.fine { margin: 4px 2px 0; background: #fff8e8; border-radius: 8px; padding: 8px 10px; color: #8a6116; }
+</style>

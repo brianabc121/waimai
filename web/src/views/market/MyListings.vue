@@ -8,6 +8,8 @@ import { useRoute, useRouter } from 'vue-router'
 import { t } from '../../i18n'
 import { MY_TABS, deleteListing, marketError, myListings, myWants, phaseName, priceText, renewListing, setPhase, takeAllOff, type ListingCard, type MyListing } from '../../market'
 import { mall } from '../../mall'
+import { boostKey, boostsOn, type TgBoost } from '../../tgBoost'
+import BoostChip from '../me/BoostChip.vue'
 import MeIntro from '../me/MeIntro.vue'
 import PlazaPage from '../plaza/PlazaPage.vue'
 import ListingGrid from './ListingGrid.vue'
@@ -40,7 +42,9 @@ async function load() {
     if (renewID.value && !renewing.value) renewing.value = got.find(l => l.id === renewID.value) ?? null
   } catch (e) { if (n === seq) error.value = marketError(e) }
 }
-onMounted(load)
+// 推一推 on now, by listing (docs/LISTING_ADS_DESIGN.md §9.2)
+const boosts = ref(new Map<string, TgBoost>())
+onMounted(async () => { void load(); boosts.value = await boostsOn() })
 watch(tab, v => { list.value = null; void router.replace({ query: { tab: v } }); void load() })
 
 const say = (s: string) => { note.value = s; window.setTimeout(() => { note.value = '' }, 2600) }
@@ -108,6 +112,7 @@ async function allOff() {
           </router-link>
           <div class="ops">
             <template v-if="live(l)">
+              <BoostChip kind="market" :code="l.id" :boost="boosts.get(boostKey('market', l.id))" :can="l.phase === 'selling' && !l.free && !stateOf(l)" />
               <router-link :to="`/market/${l.id}/edit`" class="btn small">{{ t('xz.edit') }}</router-link>
               <button v-if="daysLeft(l.expires_at) <= 3" type="button" class="btn small" :disabled="busy" @click="renew(l)">{{ t('xz.renew') }}</button>
               <button type="button" class="btn small" :disabled="busy" data-testid="my-reserve" @click="reserve(l)">{{ l.phase === 'reserved' ? t('xz.unreserve') : t('xz.reserve') }}</button>

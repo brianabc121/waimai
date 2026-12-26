@@ -42,6 +42,7 @@ const allGroups = computed<{ key: string; links: Link[] }[]>(() => [
     { to: '/me/reviews', key: 'me.reviews', icon: 'M19 12v5.5a2 2 0 0 1-2 2H6.5a2 2 0 0 1-2-2v-11a2 2 0 0 1 2-2H14M8 10h4M8 14h3M14.5 13.5l6-6-2-2-6 6-.5 2.5z' },
     { to: '/me/events', key: 'me.events', icon: 'M4 5.5h16V20H4zM4 10h16M8.5 3.5v4M15.5 3.5v4' },
     { to: '/me/listings', key: 'me.listings', icon: 'M5 8h14l-1.2 11.5H6.2zM9 8V6.5a3 3 0 0 1 6 0V8' },
+    { to: '/me/promote', key: 'me.promote', icon: 'M4 15V9l11-4.5v15L4 15zM15 8.5h2.5a3.5 3.5 0 0 1 0 7H15M7 15.5 8.5 20h3L10 16.5' },
     { to: '/me/jobs', key: 'me.jobs', icon: 'M4 8h16v11H4zM9 8V5.5h6V8M4 13h16' },
     { to: '/me/news', key: 'me.news', icon: 'M5 4h11l3 3v13H5zM8 9h8M8 13h8M8 17h5' },
     { to: '/me/saves', key: 'me.saves', icon: 'M6.5 4.5h11V20l-5.5-3.6L6.5 20z' },
