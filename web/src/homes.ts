@@ -13,6 +13,7 @@ import { money } from './moneyFmt'
 import { communityError, type PostFace, type PostMedia } from './posts'
 import type { PostPhoto } from './plaza'
 import type { HouseMode } from './homesNav'
+import type { HouseSeen, HouseViewing } from './homesMore'
 import './homesNav'
 
 export type { HouseMode }
@@ -32,6 +33,8 @@ export interface HouseCard {
   phase: HousePhase; move_in?: string; first_at: string; updated_at: string; distance_km?: number; fav?: boolean
   // a shop's or an office's (FY17): rented, sold or 转让, and what is handed over costs
   biz_deal?: string; transfer_fee?: number
+  // people said it is rented or sold (FY50): the yellow bar
+  said_gone?: boolean
 }
 export interface HousePage { homes: HouseCard[]; more: boolean; total: number; mode: HouseMode; currency?: string }
 export interface HousesHome { mode: HouseMode; country?: string; currency?: string; rent: number; sale: number; biz: number }
@@ -52,6 +55,9 @@ export interface HouseDetail extends HouseCard {
   // a home not built yet (FY16, FY58): the month it is handed over, its license, what it will look like
   handover?: string; presale_no?: HouseLicense; renders: PostPhoto[]
   frontage?: boolean; food_ok?: boolean
+  // 看过的人说 (FY40), the lister missed visits of late (FY38), when people said it is gone (FY50),
+  // what the reader said of it, the reader's visit (homesMore.ts)
+  seen?: HouseSeen | null; lister_missed?: boolean; said_gone_at?: string; my_gone?: string; my_viewing?: HouseViewing
 }
 export interface HouseNumber { phone: string; messengers: Record<string, string>; left?: number }
 export interface MyHouse extends HouseCard { status: string; flags: string[]; expires_at: string; views: number; favs: number; chats: number; reveals: number; unread: number }
@@ -233,6 +239,10 @@ extend({
   'fy.title': ['{city} 附近的房子', 'Homes near {city}'], 'fy.title_here': ['附近的房子', 'Homes nearby'],
   'fy.search_ph': ['搜楼盘、区、街道', 'Search buildings, areas, streets'],
   'fy.tab.rent': ['租房', 'Rent'], 'fy.tab.sale': ['买房', 'Buy'], 'fy.tab.biz': ['商铺写字楼', 'Shops & offices'],
+  // the fourth tab (HomesWanted.vue) and 有新房源提醒我 (FY9; the rest in homesMore.ts)
+  'fy.tab.want': ['求租求购', 'Wanted'], 'fy.tab.want_short': ['求租', 'Wanted'], 'fy.al.keep': ['有新房源提醒我', 'Tell me of new homes'],
+  'fy.al.kept': ['存好了：有新的符合条件的房源会告诉你', 'Kept: we will tell you of new homes like these'], 'fy.al.no_city': ['先选一个城市', 'Pick a city first'],
+  'fy.al.from': ['找房提醒：{name}', 'Saved search: {name}'],
   'fy.fl.biz_deal': ['怎么交易', 'Deal'], 'fy.fl.sale_kind': ['现房期房', 'Built or not'], 'fy.fl.biz_kind': ['类型', 'Type'],
   'fy.sort.new': ['最新发布', 'Newest'], 'fy.sort.near': ['离我近', 'Nearest'], 'fy.sort.price_asc': ['价钱低到高', 'Price: low to high'], 'fy.sort.price_desc': ['价钱高到低', 'Price: high to low'],
   'fy.filters': ['筛选', 'Filters'], 'fy.fl.reset': ['重设', 'Reset'], 'fy.fl.show': ['看 {n} 套', 'Show {n}'], 'fy.fl.done': ['好了', 'Done'],
@@ -263,7 +273,7 @@ extend({
   'fy.cut': ['降 {p}', '{p} off'],
   'fy.tag.furnished': ['全配家具', 'Furnished'], 'fy.tag.pets': ['能养宠物', 'Pets OK'], 'fy.tag.cook': ['能做饭', 'Cooking OK'],
   'fy.tag.move_now': ['现在能住', 'Ready now'], 'fy.tag.zh': ['房东说中文', 'Speaks Chinese'],
-  'fy.tag.seen_same': ['看过的人说一样', 'Visitors: as listed'], 'fy.tag.frontage': ['临街', 'Street front'], 'fy.tag.food': ['可做餐饮', 'Food allowed'], 'fy.tag.zh_store': ['能说中文', 'Speaks Chinese'],
+  'fy.tag.seen_same': ['看过的人说一样', 'Visitors: as listed'], 'fy.tag.said_gone': ['有人说可能已经租出或卖了', 'People say it may be gone'], 'fy.tag.frontage': ['临街', 'Street front'], 'fy.tag.food': ['可做餐饮', 'Food allowed'], 'fy.tag.zh_store': ['能说中文', 'Speaks Chinese'],
   'fy.role.agent': ['中介', 'Agent'], 'fy.role.developer': ['开发商', 'Developer'], 'fy.role.property': ['物业', 'Property manager'], 'fy.role.own': ['商家自有', 'The business\'s own'],
   'fy.role.owner': ['个人房东', 'Owner'], 'fy.role.family': ['家人代发', 'For family'], 'fy.role.sublet': ['转租 · 房东同意', 'Sublet · owner agrees'], 'fy.role.roommate': ['找室友', 'Roommate wanted'],
   'fy.unchecked': ['未核验', 'Not verified'],

@@ -22,7 +22,7 @@ export interface ModContent {
   link?: string; flags?: string[]; thread?: DealMessage[]
 }
 export interface ModCase {
-  id: number; kind: 'post' | 'comment' | 'person' | 'gmsg' | 'group' | 'job' | 'deal' | 'listing' | 'house' | 'news_comment'; target_id: number; priority: number; sources: string[]; status: string
+  id: number; kind: 'post' | 'comment' | 'person' | 'gmsg' | 'group' | 'job' | 'deal' | 'listing' | 'house' | 'house_want' | 'news_comment'; target_id: number; priority: number; sources: string[]; status: string
   ai_verdict: string; ai_rule: number; ai_reason: string; hit_words: string[]; report_score: number; reports: number
   opened_at: string; closed_at?: string; decision: string; rule: number; note: string; closed_by?: string
   content: ModContent | null; customer_id?: number; branch_id?: number
@@ -418,6 +418,7 @@ extend({
   'cy.k_review': ['交易评价', 'Sale reviews'], 'cy.kind_review': ['交易评价', 'Sale review'],
   'cy.k_listing': ['闲置', 'Listings'], 'cy.kind_listing': ['闲置', 'Listing'],
   'cy.k_house': ['房源', 'Homes'], 'cy.kind_house': ['房源', 'Home'], 'cy.open_house': ['打开房源页', 'Open the home'],
+  'cy.k_house_want': ['求租求购', 'Wanted homes'], 'cy.kind_house_want': ['求租求购', 'Wanted home'], 'cy.open_want': ['打开求租求购', 'Open what they look for'],
   'cy.mute_house': ['停用房屋', 'Stop in homes'], 'cy.a.house_off': ['停用房屋', 'Homes stopped'],
   'cy.side_h.customer': ['问房的人', 'Asking'], 'cy.side_h.other': ['发布人', 'Lister'], 'cy.side_h.system': ['系统', 'System'],
   'cy.rr.fee': ['先收看房费、定金', 'Asks money first'], 'cy.rr.impersonate': ['冒充房东或中介', 'Not the owner or an agent'],

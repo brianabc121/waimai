@@ -40,6 +40,7 @@ import { receiptLine } from '../../im/receipt'
 import QuoteBlock from '../im/MsgQuote.vue'
 import MsgReacts from '../im/MsgReacts.vue'
 import { sendKey } from '../../im/prefs'
+import { viewingEvent, type ViewingDo } from '../../homesNav'
 
 const props = defineProps<{
   deal: DealView; side: 'customer' | 'store'; at: DealSide
@@ -56,7 +57,9 @@ const props = defineProps<{
   locked?: boolean; errorOf?: (e: unknown) => string
   title?: string // who a video goes to, for the pill on other pages
 }>()
-const emit = defineEmits<{ changed: []; interview: [reply: 'ok' | 'change' | 'meet', note: string]; phone: []; meet: [id: number, ok: boolean] }>()
+const emit = defineEmits<{ changed: []; interview: [reply: 'ok' | 'change' | 'meet', note: string]; phone: []; meet: [id: number, ok: boolean]
+  // a home's visit (docs/HOMES_DESIGN.md FY35): the page answers it as its side
+  viewing: [id: number, what: ViewingDo, at: string, note: string] }>()
 
 const body = ref(''), busy = ref(false), error = ref(''), note = ref('')
 const reporting = ref<number | null>(null)
@@ -78,7 +81,7 @@ const newId = ref(0)
 const picAt = ref(-1)
 const pics = computed<ViewPic[]>(() => props.deal.messages.filter(m => m.kind === 'photo' && m.data?.url).map(m => ({ key: String(m.id), src: String(m.data.url), at: m.at })))
 // a listing's conversation says who did what (both sides are people)
-const who = (m: { sender: string; mine: boolean }) => props.deal.kind === 'listing' && m.sender !== 'system'
+const who = (m: { sender: string; mine: boolean }) => (props.deal.kind === 'listing' || props.deal.kind === 'house') && m.sender !== 'system'
   ? (m.mine ? t('dl.you') : t('dl.them')) + (/^(zh|ja)/.test(locale.value) ? '' : ' ') : ''
 // a text of a person's job, where it says "the store" otherwise
 const pt = (key: string, args: Record<string, string | number> = {}) => t(props.person && has(key + '_p') ? key + '_p' : key, args)
@@ -86,6 +89,24 @@ const replied = (r: string) => r === 'ok' ? t('dl.iv.replied_ok') : r === 'meet'
 // the place of an interview: a person's at the place of work, a place to meet or a public place
 const placeLine = (d: Record<string, any>) => d.place && d.place !== 'work' ? [t('dl.iv.place.' + d.place), d.name, d.address].filter(Boolean).join(' · ') : d.address
 const lastMeet = computed(() => [...props.deal.messages].reverse().find(m => m.kind === 'meet')?.id ?? 0)
+// a home's visit (FY35): the lister confirms, offers another time or says no;
+// the visitor takes the time offered; either calls it off, a confirmed one
+// with a reason
+const lister = computed(() => props.side === 'store' || props.deal.me === 'other')
+const vAct = ref<{ id: number; what: 'offer' | 'cancel'; at: string; note: string } | null>(null)
+function viewAsk(id: number, what: 'offer' | 'cancel') {
+  const d = new Date(Date.now() + 24 * 3600000)
+  d.setMinutes(0, 0, 0)
+  const pad = (n: number) => String(n).padStart(2, '0')
+  vAct.value = { id, what, note: '', at: `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:00` }
+}
+function viewSend(state: string) {
+  const a = vAct.value
+  if (!a || a.what === 'offer' && !a.at || a.what === 'cancel' && state === 'confirmed' && !a.note.trim()) return
+  emit('viewing', a.id, a.what, a.what === 'offer' ? new Date(a.at).toISOString() : '', a.note.trim())
+  vAct.value = null
+}
+const evText = (m: DealMessage) => String(m.data.event).startsWith('viewing_') ? viewingEvent(m.data) : pt('dl.ev.' + m.data.event, { title: m.data.title ?? '' })
 
 async function send() {
   const text = body.value.trim()
@@ -247,7 +268,7 @@ function key(e: KeyboardEvent) {
         <div v-if="m.id === newId" class="ix-new" data-new data-testid="deal-new-line">{{ t('ix.new_line_1') }}</div>
         <!-- what happened: centred -->
         <div v-if="m.kind === 'event'" class="ev" data-testid="deal-event" :data-event="m.data.event" :data-seq="m.id">
-          {{ who(m) }}{{ pt('dl.ev.' + m.data.event, { title: m.data.title ?? '' }) }}<template v-if="m.body"> · {{ m.body }}</template></div>
+          {{ who(m) }}{{ evText(m) }}<template v-if="m.body"> · {{ m.body }}</template></div>
         <!-- the platform's warning, to one side -->
         <div v-else-if="m.kind === 'tip'" class="tip" data-testid="deal-tip" :data-seq="m.id">
           <b>⚠ {{ t('dl.tip') }}</b><p v-for="tg in m.data.tags ?? []" :key="tg">{{ riskText(tg) }}</p></div>
@@ -293,6 +314,39 @@ function key(e: KeyboardEvent) {
             </div>
             <small v-else class="muted">{{ t('xz.m.asked') }}</small>
             <small class="muted">{{ t('xz.m.note') }}</small>
+          </div>
+        </div>
+        <!-- a home's visit (docs/HOMES_DESIGN.md FY35) -->
+        <div v-else-if="m.kind === 'viewing'" class="row" :class="{ mine: m.mine }" :data-seq="m.id">
+          <div class="ivc meet view" data-testid="deal-viewing" :data-state="m.data.state" :data-id="m.data.id">
+            <b class="mh">🏠 {{ t('fy.vc.title') }}</b>
+            <p><span>{{ t('fy.vc.at') }}</span>{{ timeText(m.data.at) }}</p>
+            <p><span>{{ t('fy.vc.people') }}</span>{{ t('fy.vc.n', { n: m.data.people ?? 1 }) }}</p>
+            <p v-if="m.body"><span>{{ t('fy.vc.note') }}</span><em class="pl">{{ m.body }}</em></p>
+            <small class="st" :class="m.data.state" data-testid="deal-viewing-state">{{ t('fy.vc.st.' + m.data.state) }}</small>
+            <template v-if="writable && ['asked', 'offered', 'confirmed'].includes(m.data.state)">
+              <div v-if="vAct && vAct.id === m.data.id" class="chg col">
+                <input v-if="vAct.what === 'offer'" v-model="vAct.at" type="datetime-local" data-testid="viewing-offer-at" />
+                <input v-else v-model="vAct.note" maxlength="100" :placeholder="t(m.data.state === 'confirmed' ? 'fy.vc.why' : 'fy.vc.why_opt')" data-testid="viewing-cancel-note" />
+                <div class="acts">
+                  <button type="button" class="btn small" @click="vAct = null">{{ t('fy.vc.back') }}</button>
+                  <button type="button" class="btn primary small" data-testid="viewing-act-send" @click="viewSend(m.data.state)">{{ t(vAct.what === 'offer' ? 'fy.vc.offer_send' : 'fy.vc.cancel_send') }}</button>
+                </div>
+              </div>
+              <div v-else-if="lister && m.data.state === 'asked'" class="acts">
+                <button type="button" class="btn small" data-testid="viewing-decline" @click="emit('viewing', m.data.id, 'decline', '', '')">{{ t('fy.vc.decline') }}</button>
+                <button type="button" class="btn small" data-testid="viewing-offer" @click="viewAsk(m.data.id, 'offer')">{{ t('fy.vc.offer') }}</button>
+                <button type="button" class="btn primary small" data-testid="viewing-confirm" @click="emit('viewing', m.data.id, 'confirm', '', '')">{{ t('fy.vc.confirm') }}</button>
+              </div>
+              <div v-else-if="!lister && m.data.state === 'offered'" class="acts">
+                <button type="button" class="btn small" data-testid="viewing-cancel" @click="viewAsk(m.data.id, 'cancel')">{{ t('fy.vc.cancel') }}</button>
+                <button type="button" class="btn primary small" data-testid="viewing-accept" @click="emit('viewing', m.data.id, 'accept', '', '')">{{ t('fy.vc.accept') }}</button>
+              </div>
+              <div v-else class="acts">
+                <button type="button" class="btn small" data-testid="viewing-cancel" @click="viewAsk(m.data.id, 'cancel')">{{ t('fy.vc.cancel') }}</button>
+              </div>
+            </template>
+            <small class="muted">{{ t(m.data.state === 'confirmed' ? 'fy.vc.note_ok' : 'fy.vc.note_ask') }}</small>
           </div>
         </div>
         <!-- the store asks for the phone number -->
@@ -423,6 +477,10 @@ function key(e: KeyboardEvent) {
 .ivc.meet .spot .sp { flex: 1; min-width: 0; font-size: 12px; color: #6b5a48; overflow-wrap: anywhere; }
 .ivc.meet .spot a { color: var(--red, #9b1c1c); margin-inline-start: 4px; }
 .ivc.meet .mh { margin: 0 0 4px; padding: 8px 12px; background: var(--red, #9b1c1c); color: #fff; }
+.ivc.view .st { font-weight: 600; color: #8a5a12; }
+.ivc.view .st.confirmed { color: #23784b; }
+.ivc.view .st.declined, .ivc.view .st.cancelled, .ivc.view .st.lapsed { color: var(--muted); }
+.ivc .chg.col { flex-direction: column; }
 .pic img { display: block; max-width: min(220px, 100%); max-height: 260px; border-radius: 10px; object-fit: cover; }
 .dbox { display: flex; gap: 8px; align-items: flex-end; }
 .dbox textarea { flex: 1; min-width: 0; resize: none; font: inherit; font-size: 15px; border: 1px solid var(--line); border-radius: 12px; padding: 8px 10px; max-height: 120px; }

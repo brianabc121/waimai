@@ -189,6 +189,12 @@ export const router = createRouter({
     // 房屋 (docs/HOMES_DESIGN.md §5–§8): the plaza's channel (租房, 买房), listing one, a home by its code, 我的房源
     { path: '/homes/:tab(sale|biz)?', component: () => import('./views/homes/HomesHome.vue'), props: true },
     { path: '/homes/new', component: () => import('./views/homes/HomeEdit.vue') },
+    // 求租求购 (docs/HOMES_DESIGN.md FY41–FY45) and 我的看房 (FY35)
+    { path: '/homes/wanted', component: () => import('./views/homes/HomesWanted.vue') },
+    { path: '/homes/wanted/new', component: () => import('./views/homes/WantEdit.vue') },
+    { path: '/homes/wanted/:code([A-Za-z0-9]{8})', component: () => import('./views/homes/WantPage.vue'), props: true },
+    { path: '/homes/wanted/:code([A-Za-z0-9]{8})/edit', component: () => import('./views/homes/WantEdit.vue'), props: true },
+    { path: '/me/viewings', component: () => import('./views/homes/MyViewings.vue') },
     { path: '/homes/:code([A-Za-z0-9]{8})', component: () => import('./views/homes/HomePage.vue'), props: true },
     { path: '/homes/:code([A-Za-z0-9]{8})/edit', component: () => import('./views/homes/HomeEdit.vue'), props: true },
     { path: '/me/homes', component: () => import('./views/homes/HomeMine.vue') },
@@ -288,6 +294,7 @@ export const router = createRouter({
         { path: 'homes/new', component: () => import('./views/homes/HomeEdit.vue'), props: () => ({ bid: session.branchId ?? 0 }) },
         { path: 'homes/:code([A-Za-z0-9]{8})/edit', component: () => import('./views/homes/HomeEdit.vue'), props: r => ({ code: r.params.code, bid: session.branchId ?? 0 }) },
         { path: 'homes/talks', component: () => import('./views/homes/store/StoreHomeTalks.vue') },
+        { path: 'homes/viewings', component: () => import('./views/homes/store/StoreHomeViewings.vue') },
         { path: 'homes/stats', component: () => import('./views/homes/store/StoreHomeStats.vue') },
         { path: 'meetups/new', component: () => import('./views/meetups/StoreMeetupForm.vue') },
         { path: 'meetups/:id(\\d+)', component: () => import('./views/meetups/StoreMeetupManage.vue'), props: true },

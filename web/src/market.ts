@@ -147,6 +147,7 @@ export function dealLast(text: string): string {
     case 'photo': return t('dl.photo')
     case 'video': return t('dl.video')
     case 'meet': return t('dl.meet')
+    case 'viewing': return t('dl.viewing')
     case 'recalled': return t('ix.recalled_tag')
     case 'quiet': return ''
     default: return text
@@ -302,7 +303,7 @@ extend({
   'dl.ev.off': ['卖家下架了这件闲置', 'The seller took it off'], 'dl.ev.meet_ok': ['确认了见面', 'Confirmed the meeting'],
   'dl.ev.meet_no': ['想换个见面时间', 'Asked for another time to meet'], 'dl.ev.expired': ['这件闲置已过期', 'This listing expired'],
   'dl.risk.fakebuyer': ['这是常见的假买家骗局：平台没有担保付款，也不会发收款链接；任何人要验证码都不要给。', 'A common fake-buyer scam: the platform holds no payments and sends no payment links; never give anyone a code.'],
-  'dl.photo': ['[照片]', '[Picture]'], 'dl.video': ['[视频]', '[Video]'], 'dl.meet': ['[约见面]', '[Meet]'], 'dl.them': ['对方', 'They'],
+  'dl.photo': ['[照片]', '[Picture]'], 'dl.video': ['[视频]', '[Video]'], 'dl.meet': ['[约见面]', '[Meet]'], 'dl.viewing': ['[约看房]', '[Viewing]'], 'dl.them': ['对方', 'They'],
   // reports (§8.5)
   'xz.r.banned': ['禁售品（药、烟酒、证件、卡、动物……）', 'Not allowed (medicine, alcohol, IDs, cards, animals…)'],
   'xz.r.fake': ['假货', 'Fake'], 'xz.r.untrue': ['价格或描述不实', 'Price or description untrue'], 'xz.r.sold': ['已经卖了还挂着', 'Already sold'],

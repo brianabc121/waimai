@@ -9,7 +9,10 @@
 // scams. No comments (FY36). One rented, sold, run out or taken off still
 // opens and says so, with its first photo only (FY19). The lister sees more:
 // its state, how many looked, and the buttons to change it.
-import { computed, onMounted, ref } from 'vue'
+// 第二批② (§23.6): 约看房 beside 聊一聊, 看过的人说, the yellow bar of 有人说
+// 已经租出了 ("还在租" for the lister, with a code), and for the lister the
+// wants nearby the home fits (FY44).
+import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { customer, loadCustomer, loginRoute } from '../../customer'
 import { prettyPhone, telHref, waHref } from '../../dial'
@@ -25,6 +28,8 @@ import {
   roleName, setHousePhase, type HouseDetail, type HouseLicense, type HouseNumber,
 } from '../../homes'
 import { storePath } from '../../site'
+import { answerWant, keepCode, keepHouse, moreError, saidText, sayGone, wantBudget, wantShape, wantsForHome, whenText, type HouseWant } from '../../homesMore'
+import HouseViewingSheet from './HouseViewingSheet.vue'
 import VideoPlayer from '../../video/VideoPlayer.vue'
 import PlazaPage from '../plaza/PlazaPage.vue'
 
@@ -169,6 +174,42 @@ async function remove() {
   if (!confirm(t('fy.del_confirm'))) return
   try { await deleteHouse(props.code); void router.replace('/me/homes') } catch (e) { say(homesError(e)) }
 }
+// 约看房 (FY35) and the reader's visit
+const viewing = ref(false)
+async function openViewing() { if (await signedIn()) viewing.value = true }
+function viewed(thread: number) { viewing.value = false; void router.push(`/me/deals/${thread}`) }
+const mv = computed(() => h.value?.my_viewing)
+const mvPast = computed(() => !!mv.value && mv.value.state === 'confirmed' && new Date(mv.value.at).getTime() < Date.now())
+// 看过的人说 (FY40)
+const seen = computed(() => h.value?.seen)
+// 有人说已经租出了 (FY50): anyone but the lister says it; the lister says
+// "还在租" with the code of their phone
+const going = ref(false)
+async function openGone() { menu.value = false; if (await signedIn()) going.value = true }
+async function sendGone(what: 'done' | 'gone') {
+  try { await sayGone(props.code, what); going.value = false; say(t('fy.g.thanks')); await load() } catch (e) { say(moreError(e)) }
+}
+const keeping = ref(false), keepOtp = ref(''), keepSent = ref(false)
+async function sendKeepCode() {
+  try { const r = await keepCode(props.code); keepSent.value = true; if (r.dev_code) keepOtp.value = r.dev_code } catch (e) { say(moreError(e)) }
+}
+async function keep() {
+  if (!keepOtp.value.trim()) return
+  try {
+    await keepHouse(props.code, keepOtp.value.trim())
+    keeping.value = false; keepOtp.value = ''; keepSent.value = false
+    say(t('fy.g.kept')); await load()
+  } catch (e) { say(moreError(e)) }
+}
+// the wants nearby this home fits (FY44), for its lister
+const fits = ref<HouseWant[]>([]), fitsOpen = ref(false), fitBody = ref('')
+watch(() => [h.value?.code, !!mine.value, h.value?.phase] as const, ([c, own, p]) => {
+  if (!c || !own || h.value?.deal === 'biz' || (p !== 'open' && p !== 'talking') || mine.value?.status !== 'published') { fits.value = []; return }
+  wantsForHome(c).then(l => { fits.value = l }).catch(() => { fits.value = [] })
+})
+async function sendFit(w: HouseWant) {
+  try { await answerWant(w.code, props.code, fitBody.value.trim()); w.answered = [...(w.answered ?? []), props.code]; say(t('fy.w.sent')) } catch (e) { say(moreError(e)) }
+}
 const canRenew = computed(() => {
   const d = h.value, m = mine.value
   if (!d || !m || (d.phase !== 'open' && d.phase !== 'talking' && d.phase !== 'expired')) return false
@@ -186,6 +227,11 @@ const canRenew = computed(() => {
     <article v-else class="hp" :class="{ pc: wide }" data-testid="home-page" :data-code="h.code" :data-phase="h.phase" :data-ended="ended">
       <div v-if="endedText" class="banner hp-ended" data-testid="home-ended">{{ endedText }}
         <router-link to="/homes" class="lnk">{{ t('fy.see_like') }} ›</router-link></div>
+      <div v-if="h.said_gone_at && !endedText" class="banner hp-gone" data-testid="home-said-gone">
+        <template v-if="mine">{{ t('fy.g.bar_mine', { k: t(monthly(h) ? 'fy.g.keep_rent' : 'fy.g.keep_sale') }) }}
+          <button type="button" class="btn small primary" data-testid="home-keep" @click="keeping = true">{{ t(monthly(h) ? 'fy.g.keep_rent' : 'fy.g.keep_sale') }}</button></template>
+        <template v-else>⚠ {{ t('fy.g.bar') }}</template>
+      </div>
       <div v-if="mine" class="card hp-mine" data-testid="home-mine" :data-status="mine.status">
         <div class="st"><b :class="mine.status">{{ t('fy.st.' + mine.status) }}</b>
           <span>{{ phaseName(h) }}</span>
@@ -201,6 +247,18 @@ const canRenew = computed(() => {
           <button v-if="h.phase === 'open' || h.phase === 'talking'" type="button" class="btn small" :disabled="busy" data-testid="home-off" @click="phase('off')">{{ t('fy.take_off') }}</button>
           <button type="button" class="btn small link bad" data-testid="home-delete" @click="remove">{{ t('fy.delete') }}</button>
         </div>
+        <template v-if="fits.length">
+          <button type="button" class="btn link small fit-b" data-testid="home-fits" @click="fitsOpen = !fitsOpen">🔎 {{ t('fy.fit.n', { n: fits.length }) }} {{ fitsOpen ? '▴' : '▾' }}</button>
+          <div v-if="fitsOpen" class="fits" data-testid="home-fits-list">
+            <input v-model="fitBody" maxlength="200" :placeholder="t('fy.w.body_ph')" data-testid="home-fit-body" />
+            <div v-for="w in fits" :key="w.code" class="fit" data-testid="home-fit" :data-code="w.code">
+              <router-link :to="`/homes/wanted/${w.code}`" class="grow"><b>{{ wantBudget(w) }}</b><small>{{ wantShape(w) }}</small>
+                <small v-if="w.note" class="muted">“{{ w.note }}”</small></router-link>
+              <small v-if="w.answered?.includes(h.code)" class="muted">{{ t('fy.w.sent') }}</small>
+              <button v-else type="button" class="btn small primary" data-testid="home-fit-send" @click="sendFit(w)">{{ t('fy.fit.send') }}</button>
+            </div>
+          </div>
+        </template>
       </div>
 
       <section class="hp-media" data-testid="home-media">
@@ -251,6 +309,18 @@ const canRenew = computed(() => {
             </dl>
           </section>
 
+          <section v-if="seen && seen.total" class="card seen" data-testid="home-seen">
+            <h3>{{ t('fy.seen.h') }}</h3>
+            <p class="sum" data-testid="home-seen-sum">{{ t('fy.seen.sum', { t: seen.total, s: seen.same }) }}</p>
+            <div v-for="(s, i) in seen.said.slice(0, 5)" :key="i" class="said" data-testid="home-seen-said" :data-answer="s.answer">
+              <span class="who">{{ s.who || '·' }}</span>
+              <span class="grow"><b :class="s.answer">{{ saidText(s) }}</b><small v-if="s.note">{{ s.note }}</small>
+                <small v-if="s.reply" class="reply">{{ t('fy.seen.reply', { r: s.reply }) }}</small></span>
+              <small class="muted">{{ houseDay(s.at) }}</small>
+            </div>
+            <small class="muted">{{ t('fy.seen.note') }}</small>
+          </section>
+
           <section v-if="h.items.length || h.amenities.length" class="card">
             <template v-if="h.items.length"><h3>{{ t('fy.items_h') }}</h3>
               <p class="icons"><span v-for="x in h.items" :key="x">{{ t('fy.item.' + x) }}</span></p></template>
@@ -293,6 +363,7 @@ const canRenew = computed(() => {
                 <a v-else-if="x.no.url" :href="x.no.url" target="_blank" rel="noopener nofollow" class="small">{{ t('fy.no_check') }}</a></p>
             </div>
             <router-link v-if="store && faceTo" :to="faceTo" class="small more-homes" data-testid="home-store-link">{{ t('fy.store_homes') }} ›</router-link>
+            <p v-if="h.lister_missed" class="small missed" data-testid="home-lister-missed">⚠ {{ t('fy.missed') }}</p>
             <template v-if="!mine && !ended">
               <router-link v-if="h.my_thread" :to="`/me/deals/${h.my_thread}`" class="btn primary block" data-testid="home-chat-open">{{ t('fy.chat_open') }}</router-link>
               <form v-else class="ask" data-testid="home-ask" @submit.prevent="sendAsk()">
@@ -300,6 +371,11 @@ const canRenew = computed(() => {
                 <textarea id="h-ask" v-model="ask" rows="2" maxlength="500" :placeholder="t('fy.chat_ph')" data-testid="home-ask-text"></textarea>
                 <button class="btn primary block" :disabled="!ask.trim() || asking" data-testid="home-chat">{{ t('fy.chat') }}</button>
               </form>
+              <div v-if="mv" class="mv" data-testid="home-my-viewing" :data-state="mv.state">
+                <template v-if="mvPast">{{ t('fy.v.mine.how') }} <router-link :to="`/me/viewings?said=${mv.id}`" data-testid="home-my-viewing-say">{{ t('fy.mv.say') }} ›</router-link></template>
+                <template v-else>{{ t('fy.v.mine.' + mv.state, { d: whenText(mv.at) }) }} <router-link :to="`/me/deals/${mv.thread_id}`">{{ t('fy.v.go_chat') }} ›</router-link></template>
+              </div>
+              <button v-else-if="h.phase === 'open' || h.phase === 'talking'" type="button" class="btn block" data-testid="home-viewing" @click="openViewing">🏠 {{ t('fy.v.ask') }}</button>
               <template v-if="h.phone">
                 <div v-if="nums" class="nums" data-testid="home-numbers">
                   <p><b>{{ prettyPhone(nums.phone) }}</b> <a :href="telHref(nums.phone)" class="btn small">{{ t('fy.call') }}</a>
@@ -325,6 +401,10 @@ const canRenew = computed(() => {
     <div v-if="menu && h" class="sheet-mask" @click.self="menu = false">
       <div class="sheet hp-sheet" data-testid="home-menu-sheet">
         <button type="button" class="it" data-testid="home-share" @click="share">{{ t('fy.share') }}</button>
+        <template v-if="!mine && !ended">
+          <span v-if="h.my_gone" class="it muted" data-testid="home-gone-said">{{ t('fy.g.said') }}</span>
+          <button v-else type="button" class="it" data-testid="home-gone" @click="openGone">{{ t(monthly(h) ? 'fy.g.say' : 'fy.g.say_sale') }}</button>
+        </template>
         <button v-if="!mine && !reported" type="button" class="it" data-testid="home-report" @click="openReport">{{ t('fy.report') }}</button>
         <button type="button" class="it muted" @click="menu = false">{{ t('close') }}</button>
       </div>
@@ -338,6 +418,26 @@ const canRenew = computed(() => {
           <small class="muted">{{ t('fy.rp.rule') }}</small>
         </div>
         <div class="sheet-foot"><button class="btn primary block" :disabled="!rp.reason" data-testid="home-report-send">{{ t('fy.rp.go') }}</button></div>
+      </form>
+    </div>
+    <HouseViewingSheet v-if="viewing && h" :code="h.code" :view-times="h.view_times" @close="viewing = false" @done="viewed" />
+    <div v-if="going && h" class="sheet-mask" @click.self="going = false">
+      <div class="sheet hp-sheet" data-testid="home-gone-sheet">
+        <div class="sheet-head"><b>{{ t('fy.g.h') }}</b></div>
+        <button type="button" class="it" data-testid="home-gone-done" @click="sendGone('done')">{{ t('fy.g.done') }}</button>
+        <button type="button" class="it" data-testid="home-gone-gone" @click="sendGone('gone')">{{ t('fy.g.gone') }}</button>
+        <button type="button" class="it muted" @click="going = false">{{ t('close') }}</button>
+      </div>
+    </div>
+    <div v-if="keeping && h" class="sheet-mask" @click.self="keeping = false">
+      <form class="sheet" data-testid="home-keep-sheet" @submit.prevent="keep">
+        <div class="sheet-head"><b>{{ t('fy.g.code_h') }}</b></div>
+        <div class="sheet-body rps">
+          <p v-if="keepSent" class="small muted">{{ t('fy.g.code_sent') }}</p>
+          <div class="kc"><input v-model="keepOtp" inputmode="numeric" maxlength="8" :placeholder="t('fy.g.code_ph')" data-testid="home-keep-code" />
+            <button type="button" class="btn small" data-testid="home-keep-send-code" @click="sendKeepCode">{{ t('fy.g.send_code') }}</button></div>
+        </div>
+        <div class="sheet-foot"><button class="btn primary block" :disabled="!keepOtp.trim()" data-testid="home-keep-ok">{{ t('fy.g.ok') }}</button></div>
       </form>
     </div>
     <div v-if="note" class="hp-note" role="status" data-testid="home-note">{{ note }}</div>
@@ -419,5 +519,24 @@ const canRenew = computed(() => {
 .rps { display: grid; gap: 8px; }
 .rp { display: flex; gap: 8px; align-items: center; font-size: 14px; }
 .rps textarea { font: inherit; font-size: 14px; border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; resize: none; }
+.hp-gone { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; background: #fff3d0; color: #7a5208; border: 1px solid #f0d58c; }
+.fit-b { justify-self: start; color: var(--red); }
+.fits { display: grid; gap: 8px; }
+.fits input { font: inherit; font-size: 14px; border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; }
+.fit { display: flex; gap: 10px; align-items: center; border-top: 1px solid var(--line); padding-top: 8px; }
+.fit a { text-decoration: none; color: var(--ink); }
+.fit small { display: block; font-size: 12.5px; }
+.seen .sum { margin: 0 0 8px; font-size: 14px; color: #23784b; font-weight: 600; }
+.said { display: flex; gap: 10px; align-items: flex-start; padding: 6px 0; border-top: 1px solid var(--line); font-size: 13.5px; }
+.said .who { flex: none; width: 26px; height: 26px; border-radius: 50%; background: #efe3d1; display: grid; place-items: center; font-size: 12px; color: #6b5444; }
+.said b { font-weight: 600; } .said b.same { color: #23784b; } .said b.differs { color: #a15c07; }
+.said small { display: block; color: #6b5444; }
+.said .reply { color: var(--muted); }
+.missed { margin: 0; color: #a15c07; }
+.mv { font-size: 13.5px; background: #f1f8f3; border: 1px solid #cfe6d6; border-radius: 10px; padding: 8px 10px; color: #23583a; }
+.mv a { color: var(--red); }
+.hp-sheet .sheet-head { padding: 6px 18px 10px; }
+.kc { display: flex; gap: 8px; }
+.kc input { flex: 1; min-width: 0; font: inherit; font-size: 16px; letter-spacing: 2px; border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; }
 .hp-note { position: fixed; left: 50%; bottom: calc(86px + env(safe-area-inset-bottom)); transform: translateX(-50%); z-index: 95; max-width: calc(100% - 32px); background: rgba(30, 20, 14, .88); color: #fff; padding: 9px 16px; border-radius: 10px; font-size: 14px; }
 </style>

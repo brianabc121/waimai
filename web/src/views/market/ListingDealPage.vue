@@ -10,7 +10,7 @@ import { useLive } from '../../live'
 import { RATINGS, REVIEW_REPORT_REASONS, dealSide, listingDeal, marketError, meetSpots, phaseName, priceText, proposeMeet, replyMeet, reportReview, reviewDeal,
   sendDealPhoto, type ListingDealView, type MeetSpot, type Rating } from '../../market'
 import { personPath, postPhoto } from '../../plaza'
-import { pinPrice } from '../../homesNav'
+import { pinPrice, type ViewingDo } from '../../homesNav'
 import { avatarOf, type PostFace } from '../../posts'
 import { clientId } from '../../riderChat'
 import DealChat from '../jobs/DealChat.vue'
@@ -111,6 +111,13 @@ async function sendReport() {
   try { await reportReview(r.id, reportWhy.value, ''); reported.value = true; reporting.value = false } catch (e) { say(marketError(e)) }
 }
 const answerMeet = (msg: number, ok: boolean) => act(() => replyMeet(id, msg, ok))
+// 约看房's card in a home's conversation (FY35): its words load with it
+async function answerViewing(vid: number, what: ViewingDo, when: string, why: string) {
+  const m = await import('../../homesMore')
+  busy.value = true
+  try { await m.answerViewing(vid, what, when || undefined, why); await load() } catch (e) { say(m.moreError(e)) }
+  busy.value = false
+}
 </script>
 
 <template>
@@ -140,7 +147,7 @@ const answerMeet = (msg: number, ok: boolean) => act(() => replyMeet(id, msg, ok
         <span class="side small muted">{{ v.side === 'seller' ? t(house ? 'fy.you_lister' : 'xz.you_seller') : '' }}</span>
       </div>
       <div class="card chat">
-        <DealChat :deal="v" side="customer" :at="at" :draft-key="`deal:${id}`" :typing-key="`deal:${id}`" :title="v.other.name" @changed="load" @meet="answerMeet" />
+        <DealChat :deal="v" side="customer" :at="at" :draft-key="`deal:${id}`" :typing-key="`deal:${id}`" :title="v.other.name" @changed="load" @meet="answerMeet" @viewing="answerViewing" />
         <div v-if="writable" class="tools">
           <label class="tool" data-testid="ldeal-photo"><input type="file" accept="image/*" hidden data-testid="ldeal-photo-input" :disabled="busy" @change="addPhoto" />🖼 <span>{{ t('xz.photo') }}</span></label>
           <button v-if="!house" type="button" class="tool" :disabled="busy" data-testid="ldeal-meet" @click="openMeet">📅 <span>{{ t('xz.meet') }}</span></button>
