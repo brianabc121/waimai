@@ -32,11 +32,18 @@ import HeatTiers from './HeatTiers.vue'
 const RecoTags = defineAsyncComponent(() => import('./RecoTags.vue'))
 // "总览" too (§12.1): the page opens on it; ?tab= opens another
 const RecoBoard = defineAsyncComponent(() => import('./RecoBoard.vue'))
-const tabs = ['board', 'rules', 'try', 'posts', 'tags'] as const
-const asked = String(useRoute().query.tab ?? '')
+// "推荐规则", "推荐试算" and "查一查" (§12.2, §12.3, §12.5) too
+const RecoRulesForm = defineAsyncComponent(() => import('./RecoRulesForm.vue'))
+const RecoTry = defineAsyncComponent(() => import('./RecoTry.vue'))
+const RecoLook = defineAsyncComponent(() => import('./RecoLook.vue'))
+const tabs = ['board', 'rules', 'reco', 'try', 'posts', 'look', 'tags'] as const
+const query = useRoute().query
+const asked = String(query.tab ?? (query.post || query.reader ? 'look' : ''))
 const tab = ref<typeof tabs[number]>(tabs.find(x => x === asked) ?? 'board')
-// the two with numbers to save
-const editing = computed(() => tab.value === 'rules' || tab.value === 'try')
+// "试算" has two parts: the heat's, and what "推荐" would give a reader (?try=reco)
+const tryWhat = ref<'heat' | 'reco'>(query.try === 'reco' ? 'reco' : 'heat')
+// the two with the heat's numbers to save
+const editing = computed(() => tab.value === 'rules' || (tab.value === 'try' && tryWhat.value === 'heat'))
 const page = ref<HeatRulesPage | null>(null), r = ref<HeatRules | null>(null)
 const error = ref(''), saved = ref(false), busy = ref(false)
 const savedJSON = ref('')
@@ -124,10 +131,11 @@ async function runTry() {
   try { out.value = await tryHeatRules(rules); triedJSON.value = JSON.stringify(rules) } catch (e) { out.value = null; triedJSON.value = ''; error.value = communityError(e) } finally { trying.value = false }
 }
 // the tab tries by itself when the numbers are others (it was tried twice at once)
-function goTry() { tab.value = 'try' }
-watch(tab, v => {
+function goTry() { tryWhat.value = 'heat'; tab.value = 'try' }
+function goRecoTry() { tryWhat.value = 'reco'; tab.value = 'try' }
+watch([tab, tryWhat], ([v, what]) => {
   error.value = ''
-  if (v === 'try' && r.value && triedJSON.value !== JSON.stringify(cleanRules(r.value))) void runTry()
+  if (v === 'try' && what === 'heat' && r.value && triedJSON.value !== JSON.stringify(cleanRules(r.value))) void runTry()
   if (v === 'posts') void loadPosts()
 })
 const bandTop = computed(() => Math.max(1, ...(out.value?.bands ?? []).map(b => b.posts)))
@@ -288,8 +296,10 @@ const who = (p: HeatPostRow | { store: boolean }) => p.store ? t('cy.ht.store') 
       <div class="seg light tabs">
         <button type="button" :class="{ on: tab === 'board' }" data-testid="cyh-tab-board" @click="tab = 'board'">{{ t('cy.ht.tab_board') }}</button>
         <button type="button" :class="{ on: tab === 'rules' }" data-testid="cyh-tab-rules" @click="tab = 'rules'">{{ t('cy.ht.tab_rules') }}</button>
+        <button type="button" :class="{ on: tab === 'reco' }" data-testid="cyh-tab-reco" @click="tab = 'reco'">{{ t('cy.ht.tab_reco') }}</button>
         <button type="button" :class="{ on: tab === 'try' }" data-testid="cyh-tab-try" @click="tab = 'try'">{{ t('cy.ht.tab_try') }}</button>
         <button type="button" :class="{ on: tab === 'posts' }" data-testid="cyh-tab-posts" @click="tab = 'posts'">{{ t('cy.ht.tab_posts') }}</button>
+        <button type="button" :class="{ on: tab === 'look' }" data-testid="cyh-tab-look" @click="tab = 'look'">{{ t('cy.ht.tab_look') }}</button>
         <button type="button" :class="{ on: tab === 'tags' }" data-testid="cyh-tab-tags" @click="tab = 'tags'">{{ t('cy.ht.tab_tags') }}</button>
       </div>
       <span v-if="dirty" class="tag warn" data-testid="cyh-dirty">{{ t('cy.ht.dirty') }}</span>
@@ -308,6 +318,12 @@ const who = (p: HeatPostRow | { store: boolean }) => p.store ? t('cy.ht.store') 
 
     <!-- 兴趣标签 -->
     <RecoTags v-if="tab === 'tags'" />
+
+    <!-- 推荐规则 -->
+    <RecoRulesForm v-if="tab === 'reco'" @try="goRecoTry" />
+
+    <!-- 查一查 -->
+    <RecoLook v-if="tab === 'look'" />
 
     <!-- 规则 -->
     <template v-if="tab === 'rules' && r && page">
@@ -529,8 +545,13 @@ const who = (p: HeatPostRow | { store: boolean }) => p.store ? t('cy.ht.store') 
       </div>
     </template>
 
-    <!-- 试算 -->
-    <template v-if="tab === 'try'">
+    <!-- 试算：热度的，和“推荐”的 -->
+    <div v-if="tab === 'try'" class="seg light trywhat">
+      <button type="button" :class="{ on: tryWhat === 'heat' }" data-testid="cyh-try-heat" @click="tryWhat = 'heat'">{{ t('cy.ht.try_heat') }}</button>
+      <button type="button" :class="{ on: tryWhat === 'reco' }" data-testid="cyh-try-reco" @click="tryWhat = 'reco'">{{ t('cy.ht.try_reco') }}</button>
+    </div>
+    <RecoTry v-if="tab === 'try' && tryWhat === 'reco'" @rules="tab = 'reco'" />
+    <template v-if="tab === 'try' && tryWhat === 'heat'">
       <div class="card row wrap">
         <span class="small grow" data-testid="cyh-try-intro">{{ out ? t('cy.ht.try_intro', { days: out.days, n: out.posts }) : trying ? t('cy.ht.try_running') : t('cy.ht.try_nothing') }}
           <template v-if="out?.capped"> {{ t('cy.ht.try_capped', { n: out.posts }) }}</template></span>
@@ -785,6 +806,7 @@ h3 small { font-weight: 400; font-size: 12px; margin-inline-start: 6px; }
 .modebar { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; }
 .modebar .wide { flex-basis: 100%; margin: 0; }
 .seg.light button:disabled { opacity: .45; cursor: not-allowed; }
+.trywhat { justify-self: start; }
 .cols { display: grid; grid-template-columns: minmax(0, 4fr) minmax(0, 5fr); gap: 12px; align-items: start; }
 .cols.even { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
 .col { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; min-width: 0; }

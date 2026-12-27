@@ -33,6 +33,9 @@ const one = (n: number) => (Math.round(n * 10) / 10).toFixed(1)
 const whole = (n: number) => n.toLocaleString()
 
 interface Tile { key: string; value: string; raw: number | null; delta: string; dir: 'up' | 'down' | 'same' | 'none'; tip?: string }
+// more of it is worse (不感兴趣): the colours of up and down change places
+const worse = new Set(['no'])
+const tone = (x: Tile) => worse.has(x.key) && x.dir !== 'same' && x.dir !== 'none' ? (x.dir === 'up' ? 'down' : 'up') : x.dir
 // count: against the period before in a hundred; avg: so many more or
 // fewer; pct: so many points more or fewer
 function tile(key: string, kind: 'count' | 'avg' | 'pct', now: number | null, was: number | null, days: number, tip?: string): Tile {
@@ -56,6 +59,8 @@ const tiles = computed<Tile[]>(() => {
     tile('act', 'pct', pct(n.acts, n.views), pct(w.acts, w.views), d, t('cy.rb.t.act_tip')),
     tile('writers', 'count', n.writers, w.writers, d),
     tile('trial', 'pct', pct(n.trials_done, n.trials), pct(w.trials_done, w.trials), d, t('cy.rb.t.trial_tip', { n: v.trial_views, done: n.trials_done, all: n.trials })),
+    // RC70's seventh: how often what "推荐" shows is turned down
+    tile('no', 'pct', pct(n.no, n.views), pct(w.no, w.views), d, t('cy.rb.t.no_tip', { n: whole(n.no) })),
   ]
 })
 
@@ -92,7 +97,7 @@ const topPct = computed(() => b.value ? pct(b.value.even.top_views, b.value.even
         <div v-for="x in tiles" :key="x.key" class="tile" data-testid="rb-tile" :data-key="x.key" :data-value="x.raw ?? ''" :data-dir="x.dir" :title="x.tip">
           <b>{{ x.value }}</b>
           <span>{{ t('cy.rb.t.' + x.key) }}</span>
-          <small :class="'d-' + x.dir">{{ x.delta }}</small>
+          <small :class="'d-' + tone(x)">{{ x.delta }}</small>
         </div>
       </div>
       <p class="small muted how">{{ t('cy.rb.how') }}</p>

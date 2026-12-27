@@ -47,6 +47,10 @@ type RecoBoardNums struct {
 	// TrialsDone: those of them that had their readers by then
 	Trials     int `json:"trials"`
 	TrialsDone int `json:"trials_done"`
+	// No: the "不感兴趣" said in the period and not taken back, of posts
+	// their readers met in "推荐" of a city of the country (held against
+	// Views: §12.1, §17)
+	No int `json:"no"`
 }
 
 // RecoBoardSrc is one of the places what "推荐" shows comes from.
@@ -215,6 +219,14 @@ func (a *App) recoBoard(ctx context.Context, country string) (*RecoBoard, error)
 			WHERE p.plaza = 'in' AND p.status IN ('published', 'folded') AND p.ops_src IS NULL
 				AND p.publish_at > now() - make_interval(days => $1::int) AND p.publish_at <= now() - make_interval(days => $2::int)
 				AND ($3 = '' OR z.country_code = $3)`, from, to, country, rr.TrialViews).Scan(&n.Writers, &n.Trials, &n.TrialsDone); err != nil {
+			return n, err
+		}
+		// "不感兴趣" said of a post its reader met in "推荐" of a city of the country
+		if err := a.DB.QueryRow(ctx, `SELECT count(*) FROM post_feedback fb
+			WHERE fb.created_at >= (current_date - $1::int + 1)::timestamptz AND fb.created_at < (current_date - $2::int + 1)::timestamptz
+				AND EXISTS (SELECT 1 FROM post_seen s LEFT JOIN plazas z ON z.id = s.city
+					WHERE s.post_id = fb.post_id AND s.who = 'c:' || fb.customer_id AND s.via LIKE 'rec:%'
+						AND ($3 = '' OR z.country_code = $3))`, from, to, country).Scan(&n.No); err != nil {
 			return n, err
 		}
 		return n, nil

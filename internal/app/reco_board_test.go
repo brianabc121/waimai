@@ -27,9 +27,13 @@ func metVia(t *testing.T, who int64, device string, city int64, kind, src, via s
 func recoRulesAs(t *testing.T, raw string) {
 	t.Helper()
 	ctx := context.Background()
+	// the row is made by the first save of any rules: on a database nothing
+	// saved to yet (this test alone on a new one) it is not there
+	_, err := testApp.DB.Exec(ctx, `INSERT INTO community_settings (id) VALUES (true) ON CONFLICT (id) DO NOTHING`)
+	noErr(t, err)
 	var was []byte
 	noErr(t, testApp.DB.QueryRow(ctx, `SELECT reco_rules FROM community_settings`).Scan(&was))
-	_, err := testApp.DB.Exec(ctx, `UPDATE community_settings SET reco_rules = $1::jsonb`, raw)
+	_, err = testApp.DB.Exec(ctx, `UPDATE community_settings SET reco_rules = $1::jsonb`, raw)
 	noErr(t, err)
 	t.Cleanup(func() {
 		_, err := testApp.DB.Exec(context.Background(), `UPDATE community_settings SET reco_rules = $1`, was)
@@ -217,6 +221,23 @@ func TestRecoBoard(t *testing.T) {
 	}
 	_, err = testApp.RecoBoardOf(ctx, "nowhere", false)
 	wantCode(t, err, "VALIDATION")
+
+	// the seventh number (§12.1): "不感兴趣" said of a post its reader met in
+	// "推荐" of a city of the country. The first reader of A, the fifth of E
+	// (of its writer); the fourth met B in "热门" alone, which is not "推荐"'s
+	noErr(t, testApp.PostFeedback(ctx, r[0], a, "post", 0, true))
+	noErr(t, testApp.PostFeedback(ctx, r[4], e, "author", 0, true))
+	noErr(t, testApp.PostFeedback(ctx, r[3], b, "post", 0, true))
+	said, err := testApp.RecoBoardOf(ctx, p.cc, true)
+	noErr(t, err)
+	if said.Now.No != 2 || said.Was.No != 0 || said.Now.Views != 13 {
+		t.Fatalf("不感兴趣: %d this week, %d the week before, of %d seen; want 2, 0, 13", said.Now.No, said.Was.No, said.Now.Views)
+	}
+	// taken back: not counted any more
+	noErr(t, testApp.PostFeedback(ctx, r[0], a, "", 0, false))
+	if said, err = testApp.RecoBoardOf(ctx, p.cc, true); err != nil || said.Now.No != 1 {
+		t.Fatalf("one taken back: %v, %d", err, said.Now.No)
+	}
 }
 
 // What a store reads of a post source by source (PLAZA_RECO_DESIGN §11,

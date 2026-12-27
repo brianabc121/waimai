@@ -104,6 +104,12 @@ func TestQueryCosts(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	// and who wrote it, for what the platform looks up of a reader
+	var readerID int64
+	if err := pool.QueryRow(ctx, `SELECT customer_id FROM posts WHERE id = $1`, postID).Scan(&readerID); err != nil {
+		t.Fatal(err)
+	}
+
 	base := fmt.Sprintf("/merchant/branches/%d", f.branchID)
 	day := time.Now().AddDate(0, 0, -30).Format(time.DateOnly)
 	for _, page := range []struct {
@@ -138,6 +144,12 @@ func TestQueryCosts(t *testing.T) {
 		{cust, "/plaza/100001/feed?tab=new"},
 		{cust, fmt.Sprintf("/posts/%d/more", postID)},
 		{cust, fmt.Sprintf("/posts/%d/more?offset=10&plaza=100001&lat=14.55&lng=121.02", postID)},
+		// what the platform looks up of "推荐" (while the city above is there:
+		// a page further down has it joined to the one the seed made)
+		{admin, "/admin/community/reco/rules"},
+		{admin, "/admin/community/reco/readers?q=917"},
+		{admin, fmt.Sprintf("/admin/community/reco/readers/%d?plaza=100001", readerID)},
+		{admin, fmt.Sprintf("/admin/community/reco/posts/%d", postID)},
 		{cust, "/plaza/following"},
 		{cust, "/plaza/following/strip"},
 		{cust, "/customer/follows"},
